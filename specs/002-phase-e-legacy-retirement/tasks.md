@@ -11,7 +11,7 @@
 - [X] T001 [P] [US1] Probe `writer-conflict-sites` and its Node check (FR-001) Owner: Claude Code; Status: Implemented, #840 `9c9fdc1d`
 - [X] T002 [P] [US4] Probe `s1-skill-episodes` and its Node check (FR-009) Owner: Claude Code; Status: Implemented, #840 `9c9fdc1d`
 - [X] T004 [P] [US3] Hot-path profiler controller rows and the profile workflow `query` input (FR-006) Owner: Claude Code; Status: Implemented, #840 `9c9fdc1d`
-- [ ] T003 [US5] Node check listing every `controller*` URL flag with its module and class (legacy-selecting or controller-variant) and failing on an unclassified one (FR-013) Owner: Claude Code; Status: Planned
+- [X] T003 [US5] Node check listing every `controller*` URL flag with its module and class (legacy-selecting or controller-variant) and failing on an unclassified one (FR-013) Owner: Claude Code; Status: Implemented, #843 (`tools/ai-sim-harness/controller-flag-classes-check.js`)
 
 ## Phase 2: User Story 1 - One writer per field on the defense maps (P1)
 
