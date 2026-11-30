@@ -75,6 +75,15 @@ The controller arm ran 1.825x / 1.674x / 1.635x legacy wall (hosted, meeting / U
 
 **Why this priority**: the owner dropped the 1.25x gate on 2026-11-30 because legacy AI will not be used again; speed is recorded, not gated. Retirement itself removes some cost, so the record must also show what each slice saves.
 
+**Measured (Kit, `cf696f6b`, 600 s, one seed each, inclusive profiler rows, [notes](https://gist.github.com/Teethree89/9d21067e5737030df994ef4cf6cd257e)):**
+
+| Map, seed | Legacy wall | Controller wall | Ratio | Controller rows (inclusive) | Main differences |
+| --- | --- | --- | --- | --- | --- |
+| US defense `-0008` | 24.8 s | 53.9 s | x2.17 | 21.4 s (39.7%): fireAndMovement 6.5, squadCommand 5.5 (83 µs per call), selectSoldier 5.0 (2.0 M calls), engagement 3.1 | resolver +3.2 s on fewer calls (9.7 to 18.4 µs per call); hooks +2.3 s; legacy squad work skipped about -1.6 s |
+| Meeting `-0001` | 29.6 s | 35.2 s | x1.19 | 14.0 s (39.8%): fireAndMovement 6.3, selectSoldier 2.8, squadCommand 2.4, engagement 1.5 | legacy resolver and navigation work skipped about -3 s; path finding +0.5 s |
+
+First reading: the defense map's extra cost is the S1 defense skill re-planning posts on every `squadCommand` dispatch (83 µs against 33 µs on the meeting map; the audit's frequency candidate) and resolver work per call doubling under the controller. Inclusive rows nest, so the class split (FR-006) waits for exclusive time from profiler 1.6.
+
 **Requirements**: FR-006, FR-007, FR-008
 
 **Owner (layer and capability)**: each fix at the module that owns the wasted work; profiling tooling is diagnostics only.
