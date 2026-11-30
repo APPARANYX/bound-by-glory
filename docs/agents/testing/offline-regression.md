@@ -142,7 +142,11 @@ refused/stale plan authority, interruption, mission/roster/possession invalidati
 independent rollback flags and legacy publication, and (#840) that a fled man's lone squad is
 controlled from creation (`?controllerTakeNew=0`) and that an interrupted retreat order is asked
 for again (`?controllerRetreatReask=0`). `tactical-structure-gate-check.js` also
-checks that the real structure chain's observation effector recognizes the adopted action.
+checks that the real structure chain's observation effector recognizes the adopted action, and
+(#840 building drill) that a structure order re-keyed at the same point keeps its adopted action
+(`?controllerSkillRenew=0`) and that leaving an accepted building leg records the handback
+(`?controllerHandbackNote=0`). `controller-goal-owner-check.js` checks that a controlled man's
+stale fallback slot does not swallow the next owner's nearby order (`?controllerGoalOwner=0`).
 These are controlled fixtures; use Muse's exact-head Skills Lab and matched-seed battle
 validation for natural behavior and performance acceptance.
 

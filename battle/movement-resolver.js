@@ -34,6 +34,14 @@
     !/[?&]releasedOrder=0(?:&|#|$)/i.test(
       (root.location && root.location.search) || (typeof location !== 'undefined' && location.search) || ''
     );
+  /* ?controllerGoalOwner=0: for a controlled squad a new owner's goal within ORDER_EPS of the previous goal is
+     still coalesced onto that goal's point. With it on, only the same owner's re-request is: a released man's
+     stale squad-orders fallback (his last formation slot) no longer swallows the next real order nearby
+     (#840 building drill: the door guard stood 1.7 m short of his post for 40 s, so the doorway watch never
+     confirmed). Legacy squads are unchanged. */
+  var GOAL_OWNER = !/[?&]controllerGoalOwner=(?:0|off|false)(?:&|#|$)/i.test(
+    (root.location && root.location.search) || (typeof location !== 'undefined' && location.search) || ''
+  );
   var ORDER_COMMIT = 1.35,
     COMBAT_TTL = 0.75,
     ORDER_EPS = 2.4,
@@ -591,9 +599,19 @@
     }
     pick.signature = signature(soldier);
     var previous = st.goal,
-      oldValid = previous && valid(soldier, previous, battle);
+      oldValid = previous && valid(soldier, previous, battle),
+      newOwner = !!(
+        GOAL_OWNER &&
+        previous &&
+        previous.owner !== pick.owner &&
+        soldier.squad &&
+        root.BattleTacticalController &&
+        root.BattleTacticalController.controls &&
+        root.BattleTacticalController.controls(battle, soldier.squad)
+      );
     if (
       previous &&
+      !newOwner &&
       previous.kind === pick.kind &&
       previous.signature === pick.signature &&
       distance(previous.point, pick.point) <= tolerance(pick.kind)
@@ -644,7 +662,7 @@
       physical = space.resolveDestination(battle, soldier, physical, pick.kind, !!routed);
 
     var epsilon =
-      routed || soldier._personalSpaceDestination || !previous || previous.kind !== pick.kind
+      routed || soldier._personalSpaceDestination || !previous || newOwner || previous.kind !== pick.kind
         ? 0.1
         : tolerance(pick.kind);
     var current = point(soldier.destination),

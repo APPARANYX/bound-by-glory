@@ -34,6 +34,11 @@
        next General tick again before the controller takes it. With it on, the controller takes the squad when
        its creator announces it, so no legacy Squad Leader tick runs for it in between (#840: that window wrote
        the lone squad's homeward extraction through the legacy publisher on US defense -0008/-0010/-0018). */
+    /* ?controllerSkillRenew=0: a skill order whose native key changes at the same point (the structure chain
+       re-keys every man on each stage or sector change) is ended and asked for again, so every man waits for a
+       second adoption and loses his native post and facing meanwhile (#840 building drill: the chain cycled
+       survey/watch for 34 s and never confirmed the doorway watch). With it on, the live order is renewed. */
+    RENEW = !/[?&]controllerSkillRenew=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
     TAKE_NEW = !/[?&]controllerTakeNew=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
     /* ?controllerRetreatReask=0: an owner-ended retreat order (an emergency or reaction interrupt) is not asked
        for again on the same intent. Retreat does not yield to reactions (see squadSkill), so nothing else asks
@@ -102,6 +107,16 @@
         return;
       }
       seen.add(id);
+      if (
+        cur &&
+        RENEW &&
+        cur.key !== intent.key &&
+        !cur.receipt &&
+        !intent.receipt &&
+        dist(cur.point, intent.point) <= S.epsilon &&
+        Q.controllerMovement.renew(ctx.squad, ctx.sim, o.man, cur.id, kind, intent.key)
+      )
+        cur.key = intent.key;
       if (cur && !sameSkillOrder(cur, intent)) {
         ctx.finish(cur.id, 'squad-skill-order-changed');
         st.men.delete(id);

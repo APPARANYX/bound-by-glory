@@ -154,6 +154,27 @@ test('a wait is bounded by the General’s stall-replan budget and then reports 
   assert.equal(row(w).entryTimedOut, 1, 'and the summary says which leg it left without acceptance');
 });
 
+for (const off of [false, true])
+  test(
+    'leaving an accepted building leg notes the handback while routeIndex is still that leg' +
+      (off ? ' (?controllerHandbackNote=0: only after the write, where it can never match)' : ''),
+    () => {
+      const w = world(off ? '&controllerHandbackNote=0' : ''),
+        g = approach(w),
+        notes = [];
+      /* The chain's own acceptance is keyed on routeIndex; record which leg each note sees. */
+      w.P.noteStructureHandback = (sim, sq, target) => notes.push({ leg: +sq.routeIndex, target });
+      stepFor(w, 1);
+      g.leader.root.position.x = g.p.inside.x;
+      g.leader.root.position.z = g.p.inside.z;
+      for (let i = 0; i < 6 && row(w).leg === 1; i++) step(w);
+      assert.equal(row(w).leg, 2, 'the chain accepted the entry and the march went on');
+      assert.equal(w.q.routeIndex, 2);
+      const onLeg = notes.filter(x => x.leg === 1 && x.target === w.q.route[1]);
+      assert.equal(onLeg.length, off ? 0 : 1);
+    }
+  );
+
 test('?controllerStructure=0 is the old march: no wait, no routeIndex publication', () => {
   const w = world('&controllerStructure=0');
   approach(w);
@@ -227,6 +248,54 @@ for (const off of [false, true])
       );
     });
   });
+
+for (const off of [false, true])
+  test(
+    'a structure order re-keyed at the same point ' +
+      (off ? 'is asked for again (?controllerSkillRenew=0)' : 'keeps its adopted action'),
+    () => {
+      const w = world(
+          off ? '&controllerSkillRenew=0' : '',
+          CHAIN + '&localSurvey=1&localWatch=1&localContactResume=1&localContinuity=1&localStructureOrders=1'
+        ),
+        g = approach(w);
+      stepFor(w, 1);
+      g.leader.root.position.x = g.p.inside.x;
+      g.leader.root.position.z = g.p.inside.z;
+      for (let i = 0; i < 4; i++) {
+        step(w);
+        w.r.SquadAI.updateSquad(w.q, w.b);
+      }
+      const first = w.P.currentStructureOrders(w.b, w.q).orders,
+        men = first.map(o => w.q.members.find(s => String(s.id) === o.soldierId)),
+        before = men.map(s => s._fireteamPublishKey);
+      before.forEach(k => assert.match(k, /^controller:/));
+      /* The same map installed again: a new Navigation version re-keys every order (as a stage or sector
+         change does), and the men whose post did not move are the ones that must keep their action. */
+      w.r.BattleNavigation.installScenario(w.b.scene.metadata.battleScenario);
+      step(w);
+      w.r.SquadAI.updateSquad(w.q, w.b);
+      const next = w.P.currentStructureOrders(w.b, w.q).orders;
+      let kept = 0;
+      men.forEach((s, i) => {
+        const was = first[i],
+          o = next.find(x => x.soldierId === String(s.id));
+        if (!o || Math.hypot(o.point.x - was.point.x, o.point.z - was.point.z) > 1e-6) return;
+        assert.notEqual(o.key, was.key, 're-keyed at the same point');
+        kept++;
+        if (off) assert.notEqual(s._fireteamPublishKey, before[i], 'a second action and a second adoption');
+        else {
+          assert.equal(s._fireteamPublishKey, before[i], 'the same adopted controller action');
+          assert.equal(
+            w.S.controllerMovement.nativeCurrent(s, 'structure', o.key),
+            true,
+            'under the new key'
+          );
+        }
+      });
+      assert.ok(kept >= 2, 'men whose post stayed put: ' + kept);
+    }
+  );
 
 test('a wait that was left starts afresh when the squad is back on the leg', () => {
   const w = world();
