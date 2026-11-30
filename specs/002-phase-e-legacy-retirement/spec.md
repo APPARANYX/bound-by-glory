@@ -71,9 +71,9 @@ An audit of every decision entry point names, per capability, the intended owner
 
 ### User Story 3 - The speed gap is measured, waste is removed, and the rest is a stated owner decision (Priority: P2)
 
-The controller arm ran 1.825x / 1.674x / 1.635x legacy wall (hosted, meeting / US / GE) against the 1.25x gate. The gap is split into legitimate extra tactical work, duplicate processing, decision frequency, repeated geometry and perception, diagnostics, allocation, and conflict churn. Confirmed waste is fixed inside the current architecture; the remainder is quantified for an owner decision. The gate is not waived and tactical activity is not cut to pass it.
+The controller arm ran 1.825x / 1.674x / 1.635x legacy wall (hosted, meeting / US / GE) against the old 1.25x gate. The gap is split into legitimate extra tactical work, duplicate processing, decision frequency, repeated geometry and perception, diagnostics, allocation, and conflict churn. Confirmed waste is fixed inside the current architecture and the remainder is recorded. Tactical activity is not cut to save time.
 
-**Why this priority**: the owner keeps the 1.25x gate for Phase E too (2026-11-28); retirement itself will remove some cost, so the measurement must also show what retirement saves.
+**Why this priority**: the owner dropped the 1.25x gate on 2026-11-30 because legacy AI will not be used again; speed is recorded, not gated. Retirement itself removes some cost, so the record must also show what each slice saves.
 
 **Requirements**: FR-006, FR-007, FR-008
 
@@ -85,7 +85,7 @@ The controller arm ran 1.825x / 1.674x / 1.635x legacy wall (hosted, meeting / U
 
 1. **Given** the two profiles, **When** their rows are differenced, **Then** each extra second is assigned to one of the seven classes in FR-006.
 2. **Given** a behavior-preserving waste fix, **When** run on the same seed with its flag on and off, **Then** the final state fingerprint is identical and wall is lower.
-3. **Given** the gap left after waste fixes, **When** reported, **Then** the owner gets one decision card with the numbers.
+3. **Given** the gap left after waste fixes, **When** reported, **Then** the deciding numbers (wall ratio per map, controller share of wall, what each fix saved) are recorded in the slice's PR and the roadmap.
 
 ---
 
@@ -140,7 +140,7 @@ The plan below names, for Meso, Macro and Micro, exactly what each slice removes
 - **FR-005**: For each capability the audit MUST distinguish legacy decision code (removal candidate) from shared skills, scorers, effectors and execution services (retained).
 - **FR-006**: The wall-time gap MUST be attributed to: legitimate extra tactical work; duplicate legacy/controller processing; decision frequency; repeated geometry and perception queries; diagnostics and telemetry; allocation and copying; conflict-driven churn.
 - **FR-007**: Confirmed waste MUST be fixed within the current architecture, each behavior-preserving fix proven by same-seed identity and each behavior-changing fix behind its own flag; none of the excluded experiments may be ported.
-- **FR-008**: The speed gate MUST stay 1.25x. Before the first retirement slice, the benchmark MUST be able to run the off arm on the pinned pre-Phase E reference with `?tacticalController=legacy` in the same run as the candidate, so each slice's speed is still judged against legacy on the same runner.
+- **FR-008**: There is no wall-ratio gate (owner, 2026-11-30). Each gate run MUST record the deciding numbers: wall ratio per map against the pinned pre-Phase E reference (`baseline/pre-phase-e`, controller arm; its legacy arm where the benchmark can still run it), and the controller share of wall from the profiler. A slice that is slower than the baseline controller arm on the same seeds is reported, with its cause, before merge.
 - **FR-009**: Each S1 skill (S1b defensive posts, S1c regroup, S1d recon, S1e structure clearing, S1f retreat) MUST show natural adoption, physical movement, completion or a named termination, on the controller, on the pinned head; absence on natural battles MUST get a staged drill.
 - **FR-010**: Physical gates on the pinned head MUST cover: Skills Lab and repeatable reset; covered bounds and the post-#810 undeliverable-order cancellation; multi-leg march into contact; strategic transport (quote, board, ride, dismount, follow-on mission, seat legality, a possessed passenger); retreat, rally, reconstitution; 900 s late recovery; native fire-silence explanations; K1 firsthand versus reported death knowledge.
 - **FR-011**: Rollback identity MUST be shown for `?tacticalController=legacy` (the full off, per #815 batch 9) and each Macro, Meso and Micro slice flag independently.
@@ -218,7 +218,7 @@ Annotated tag **`baseline/pre-phase-e`** on the `main` squash commit that carrie
 - **Rollback:** revert the E1 PR. `?tacticalController=legacy` still exists after E1 (E3 removes it) but no longer restores Meso legacy decisions; E1's PR body says so, and the battle page warns when the flag names a removed layer.
 - **Gates:** CI; a Node check that no legacy Meso decision function is reachable from a dispatch site; Skills Lab preflight; drills; `s1-skill-episodes` and `writer-conflict-sites` on the ten #840 seeds; standard paired benchmark, three maps, 60 seeds, off arm `baseline/pre-phase-e` legacy, on arm the E1 head; causal and probe packs; 900 s meeting.
 - **Expected simplification:** the largest of the three: 15j, 15l, 16, Engagement and 20 lose their dual paths; most `TC.controls` checks in those files go.
-- **Speed:** measured as the E1 head with no flags versus `baseline/pre-phase-e` with no flags, same seeds (controller-to-controller, should be equal or faster: deleted code did not run), and versus the baseline's legacy arm for the 1.25x gate.
+- **Speed:** recorded as the E1 head with no flags versus `baseline/pre-phase-e` with no flags, same seeds (controller-to-controller, should be equal or faster: deleted code did not run). No ratio gate.
 
 ### E2, Macro (the General)
 
@@ -254,7 +254,7 @@ Annotated tag **`baseline/pre-phase-e`** on the `main` squash commit that carrie
 - **Regression**: US 1 Node replay of the traced conflict (fails before); E1-E3 each a reachability check that no removed decider is callable; existing `writer-conflict-sites-check.js` and `s1-skill-episodes-check.js` for the probes.
 - **Deterministic equivalence**: probe runs with `PROBE_CONTROL=1` (`sameBattle`); waste fixes by same-seed fingerprints; E slices controller-to-controller same-seed identity against `baseline/pre-phase-e` where the deleted code was unreachable.
 - **Physical validation**: Muse/Kit Skills Lab, drills, natural S1 episodes, transport, retreat and 900 s on each exact head.
-- **Paired benchmark**: three-part gate per slice and for US 1; speed gate 1.25x against the baseline legacy arm (FR-008).
+- **Paired benchmark**: three-part gate per slice and for US 1; wall numbers recorded, not gated (FR-008).
 - **Rollback**: US 1 and waste fixes by their own off flags; E1-E3 by revert under the approved exception, with `baseline/pre-phase-e` as the legacy reference.
 
 ## Assumptions

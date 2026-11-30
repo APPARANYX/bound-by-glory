@@ -32,8 +32,8 @@
 - [ ] T014 [US3] [EV] Muse/Kit hot-path profiles, legacy and controller arms, US defense `-0008` and meeting `-0001`, 600 s (FR-006) Owner: Muse/Kit; Depends: T004; Status: Assigned, request on #840
 - [ ] T015 [US3] Attribute the wall gap to the FR-006 classes and file each waste fix as its own PR (FR-006, FR-007) Owner: Claude Code; Depends: T014
 - [ ] T016 [US3] [EV] Same-seed identity and wall for each behavior-preserving fix (FR-007) Owner: Muse/Kit; Depends: T015
-- [ ] T017 [US3] Owner decision card on the residual gap with numbers (FR-008) Owner: Claude Code; Depends: T016
-- [ ] T018 [US3] Standard benchmark off-arm ref so the gate can compare against `baseline/pre-phase-e` legacy (FR-008) Owner: Claude Code
+- [ ] T017 [US3] Record the deciding wall numbers per map (ratio, controller share, savings per fix) in the roadmap; no gate (FR-008, owner 2026-11-30) Owner: Claude Code; Depends: T016
+- [ ] T018 [US3] Standard benchmark off-arm ref so each slice is recorded against `baseline/pre-phase-e` (FR-008) Owner: Claude Code
 
 ## Phase 5: User Story 4 - Physical acceptance (P2)
 
