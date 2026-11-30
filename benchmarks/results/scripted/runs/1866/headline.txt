@@ -1,0 +1,1 @@
+WEAK: 24 of 24 pairs changed (median first part 353.1 s); 3 of 42 counters under p 0.05 (about 2.1 by chance); casualties +0.7% (p 0.6476)
