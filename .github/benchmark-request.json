@@ -1,0 +1,1 @@
+{"benchmark": "standard", "ref": "main", "seeds": "1", "battle_type": "meeting", "ref_off": "claude/project-thread-9savpi", "query_off": "strategicInterception=0", "query_on": "strategicInterception=0", "runner_pool": "mac"}
