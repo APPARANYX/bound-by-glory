@@ -8,42 +8,37 @@
   root._squadLeaderLocalPlan = function (ctx) {
     var A = root.SquadAI,
       L = root.BattleLeases,
-      on = /[?&]localPlan=(?:1|on|true)(?:&|#|$)/i.test((root.location && root.location.search) || ''),
+      SEARCH = (root.location && root.location.search) || '',
+      /* The building-clearance chain (plan, tasks, structures, entry and its gate, survey, watch, contact
+         resume, continuity, structure orders) is on by default under the tactical controller.
+         `?controllerStructureChain=0` restores opt-in (each flag off unless set to 1); `?localX=0` turns
+         one link off. Legacy play (`?tacticalController=legacy`) keeps it opt-in, as on main. */
+      CHAIN_DEFAULT =
+        /[?&]tacticalController=new(?:&|#|$)/i.test(SEARCH) &&
+        !/[?&]controllerStructureChain=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
+      chainFlag = function (name) {
+        return (
+          new RegExp('[?&]' + name + '=(?:1|on|true)(?:&|#|$)', 'i').test(SEARCH) ||
+          (CHAIN_DEFAULT && !new RegExp('[?&]' + name + '=(?:0|off|false)(?:&|#|$)', 'i').test(SEARCH))
+        );
+      },
+      on = chainFlag('localPlan'),
       resourcesOn =
         on &&
         /[?&]localResources=(?:1|on|true)(?:&|#|$)/i.test((root.location && root.location.search) || ''),
       degradationOn =
         on && /[?&]localDegrade=(?:1|on|true)(?:&|#|$)/i.test((root.location && root.location.search) || ''),
-      tasksOn =
-        on && /[?&]localTasks=(?:1|on|true)(?:&|#|$)/i.test((root.location && root.location.search) || ''),
-      structuresOn =
-        tasksOn &&
-        /[?&]localStructures=(?:1|on|true)(?:&|#|$)/i.test((root.location && root.location.search) || ''),
-      entryOn =
-        structuresOn &&
-        /[?&]localEntry=(?:1|on|true)(?:&|#|$)/i.test((root.location && root.location.search) || ''),
-      entryGateOn =
-        entryOn &&
-        /[?&]localEntryGate=(?:1|on|true)(?:&|#|$)/i.test((root.location && root.location.search) || ''),
-      surveyOn =
-        entryGateOn &&
-        /[?&]localSurvey=(?:1|on|true)(?:&|#|$)/i.test((root.location && root.location.search) || ''),
-      watchOn =
-        surveyOn &&
-        /[?&]localWatch=(?:1|on|true)(?:&|#|$)/i.test((root.location && root.location.search) || ''),
-      contactResumeOn =
-        watchOn &&
-        /[?&]localContactResume=(?:1|on|true)(?:&|#|$)/i.test((root.location && root.location.search) || ''),
-      continuityOn =
-        contactResumeOn &&
-        /[?&]localContinuity=(?:1|on|true)(?:&|#|$)/i.test((root.location && root.location.search) || ''),
+      tasksOn = on && chainFlag('localTasks'),
+      structuresOn = tasksOn && chainFlag('localStructures'),
+      entryOn = structuresOn && chainFlag('localEntry'),
+      entryGateOn = entryOn && chainFlag('localEntryGate'),
+      surveyOn = entryGateOn && chainFlag('localSurvey'),
+      watchOn = surveyOn && chainFlag('localWatch'),
+      contactResumeOn = watchOn && chainFlag('localContactResume'),
+      continuityOn = contactResumeOn && chainFlag('localContinuity'),
       presence = new WeakMap(),
       revokedPresence = new WeakMap(),
-      structureOrdersOn =
-        continuityOn &&
-        /[?&]localStructureOrders=(?:1|on|true)(?:&|#|$)/i.test(
-          (root.location && root.location.search) || ''
-        ),
+      structureOrdersOn = continuityOn && chainFlag('localStructureOrders'),
       structureOrders = new WeakMap(),
       structureStats = new WeakMap(),
       tuning = {

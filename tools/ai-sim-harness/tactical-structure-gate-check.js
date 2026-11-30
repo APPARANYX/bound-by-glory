@@ -9,20 +9,23 @@ const H = require('./harness');
 const CONTRACT = require('../../battle/tactical-capability-contract');
 const { loadModule, quietConsole } = require('./module-loader');
 const { loadSquadCommandStack } = require('./squad-command-stack');
-/* Entry gate on, structure orders off: the case where the wait must still be able to end. */
-const CHAIN = '&localPlan=1&localTasks=1&localStructures=1&localEntry=1&localEntryGate=1';
+/* Entry gate on, structure orders off: the case where the wait must still be able to end. The chain is on
+   by default under the controller, so these fixtures opt out of the default and name each link they use. */
+const CHAIN =
+  '&controllerStructureChain=0&localPlan=1&localTasks=1&localStructures=1&localEntry=1&localEntryGate=1';
 let n = 0;
 function test(name, fn) {
   fn();
   n++;
   console.log('PASS ' + name);
 }
-function world(extra, chain) {
+function world(extra, chain, controller) {
   H.resetIds();
   const r = H.bootstrap({
       modules: false,
       search:
-        '?coa=0&fireControl=0&slStress=0&scoutsForward=0&stressAct=0&commandMovement=0&commandRelay=0&tacticalController=new' +
+        '?coa=0&fireControl=0&slStress=0&scoutsForward=0&stressAct=0&commandMovement=0&commandRelay=0&tacticalController=' +
+        (controller || 'new') +
         (chain || CHAIN) +
         (extra || '')
     }),
@@ -87,7 +90,7 @@ function world(extra, chain) {
   b._objectiveById = { a: { id: 'a', def: { radius: 30 }, handler: {}, state: { owner: 'us' } } };
   b._movementRoot = r;
   b.time = 1;
-  systems['tactical-march-provider'].onBattleStart(b);
+  if (systems['tactical-march-provider']) systems['tactical-march-provider'].onBattleStart(b);
   const S = r.BattleSquadStability;
   S.executeMission(b, q, null);
   return { r, b, q, S, P: S.localPlan, TC: r.BattleTacticalController, MP: r.BattleTacticalMarchProvider };
@@ -114,6 +117,23 @@ function step(w) {
 function stepFor(w, seconds) {
   for (let t = 0; t < seconds; t += 0.45) step(w);
 }
+
+test('the whole building-clearance chain is on by default under the controller', () => {
+  const P = world('', '&none=1').P;
+  for (const k of ['on', 'tasksOn', 'structuresOn', 'entryOn', 'entryGateOn', 'surveyOn', 'watchOn'])
+    assert.equal(P[k], true, k);
+  assert.equal(P.structureOrdersOn, true);
+});
+test('?controllerStructureChain=0 restores opt-in; ?localX=0 turns one link off', () => {
+  assert.equal(world('&controllerStructureChain=0', '&none=1').P.on, false);
+  const P = world('&localWatch=0', '&none=1').P;
+  assert.equal(P.surveyOn, true);
+  assert.equal(P.watchOn, false);
+  assert.equal(P.structureOrdersOn, false, 'links after it depend on it');
+});
+test('legacy play keeps the chain opt-in, as on main', () => {
+  assert.equal(world('', '&none=1', 'legacy').P.on, false);
+});
 
 test('the chain sees the provider’s leg: Squad Leader execution publishes it into routeIndex', () => {
   const w = world();
