@@ -14,7 +14,7 @@
       sq.members.push(soldier);sim._roster[faction].push(soldier);sim.factions[faction].alive++;units.push(soldier);root.BattleModules.addUnit(sim,soldier,{unitType:'infantry',captureWeight:1});
     }
     if(dealt)nextId+=root.SquadAI.COMPOSITION.length;
-    sim.factions[faction].squads.push(sq);if(scenario&&root.BattleCommanderAI&&root.BattleCommanderAI.assignSquad)root.BattleCommanderAI.assignSquad(sim,sq,scenario,index);if(root.BattleSquadStability&&root.BattleSquadStability.placeAtSlots)root.BattleSquadStability.placeAtSlots(sim,sq);return{squad:sq,units:units,count:units.length};
+    sim.factions[faction].squads.push(sq);if(scenario&&root.BattleCommanderAI&&root.BattleCommanderAI.assignSquad)root.BattleCommanderAI.assignSquad(sim,sq,scenario,index);if(root.BattleSquadStability&&root.BattleSquadStability.placeAtSlots)root.BattleSquadStability.placeAtSlots(sim,sq);if(root.BattleModules.runHook)root.BattleModules.runHook('onSquadCreated',sim,{squad:sq});return{squad:sq,units:units,count:units.length};
   }
   root.BattleModules.registerUnitType('infantry-squad',{version:'20',label:'Infantry squad',category:'infantry',capabilities:['capture','direct-fire','screen','defend'],operatorSpawn:true,spawnCount:10,buttonLabel:'Infantry',captureWeight:1,spawn:spawn});
 })(typeof window!=='undefined'?window:globalThis);

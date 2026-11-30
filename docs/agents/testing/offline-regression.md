@@ -138,7 +138,9 @@ new check.
 `tactical-squad-skills-check.js` covers S1b–S1f personal action ownership, stable prepared
 posts and regroup targets, non-spatial recon receipt holds, remnant survival extraction,
 refused/stale plan authority, interruption, mission/roster/possession invalidation, restart,
-independent rollback flags and legacy publication. `tactical-structure-gate-check.js` also
+independent rollback flags and legacy publication, and (#840) that a fled man's lone squad is
+controlled from creation (`?controllerTakeNew=0`) and that an interrupted retreat order is asked
+for again (`?controllerRetreatReask=0`). `tactical-structure-gate-check.js` also
 checks that the real structure chain's observation effector recognizes the adopted action.
 These are controlled fixtures; use Muse's exact-head Skills Lab and matched-seed battle
 validation for natural behavior and performance acceptance.
