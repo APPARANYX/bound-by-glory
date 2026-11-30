@@ -1,0 +1,23 @@
+{
+  "branch": "work/benchmark-launch/pr835-control",
+  "launch_parent_sha": "d15687b3d09cacffc8196ade973594529ca59e70",
+  "launch_sha": "b0738773d81e0f2fcf3efab7d37f1539e16a41e4",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "main-ancestor",
+  "request": {
+    "battle_type": "meeting",
+    "benchmark": "standard",
+    "correlation_id": "pr835-gate-control",
+    "origin_agent": "kit",
+    "purpose": "PR #835 gate dispatch 1/3: control (both arms empty) - expect stop after 20 seeds, inert reason",
+    "query_off": "",
+    "query_on": "",
+    "ref": "claude/project-thread-m7x8vq",
+    "runner_pool": "github",
+    "seeds": 40,
+    "sim_seconds": 600
+  },
+  "schema_version": 1,
+  "source_ref": "claude/project-thread-m7x8vq",
+  "source_sha_at_archive": null
+}
