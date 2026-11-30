@@ -52,7 +52,7 @@ jobs:
           if kind == 'matrix-full' and req.get('confirm_full_matrix') is not True:
               raise SystemExit('Full 300-battle matrix needs confirm_full_matrix: true')
           allowed = {
-              'standard': ('seed', 'seeds', 'query_off', 'query_on', 'battle_type', 'windows', 'sim_seconds', 'origin_agent', 'correlation_id', 'purpose', 'runner_pool'),
+              'standard': ('seed', 'seeds', 'query_off', 'query_on', 'ref_off', 'battle_type', 'windows', 'sim_seconds', 'origin_agent', 'correlation_id', 'purpose', 'runner_pool'),
               'causal': ('exact_seed', 'seeds', 'seconds', 'side', 'role', 'ids', 'squads', 'query', 'geometry', 'lifecycle', 'navtrace', 'route_trace'),
               'targeted-fire': ('seeds', 'seconds', 'side', 'role', 'ids', 'squads'),
               'timescale': ('seed', 'seconds'),
@@ -67,6 +67,11 @@ jobs:
               raise SystemExit('Invalid runner_pool; choose github or mac')
           if kind == 'standard' and req.get('runner_pool') == 'mac' and ref != 'main':
               raise SystemExit('Mac pool launcher accepts trusted main only; do not run unreviewed source on personal hardware')
+          ref_off = req.get('ref_off', '')
+          if not isinstance(ref_off, str) or (ref_off and (not re.fullmatch(r'[A-Za-z0-9._/-]{1,120}', ref_off) or '..' in ref_off)):
+              raise SystemExit('Invalid ref_off')
+          if kind == 'standard' and req.get('runner_pool') == 'mac' and ref_off and ref_off != 'main' and not ref_off.startswith('baseline/'):
+              raise SystemExit('Mac pool off arm accepts main or a baseline/ tag only')
           if 'battle_type' in req and req['battle_type'] not in ('meeting', 'us-defend', 'ge-defend'):
               raise SystemExit('Invalid battle_type')
           if kind == 'probe-pack' and req.get('map', 'tactical') not in ('tactical', 'strategic'):
