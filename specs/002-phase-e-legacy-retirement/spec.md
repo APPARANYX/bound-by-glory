@@ -73,7 +73,7 @@ An audit of every decision entry point names, per capability, the intended owner
 
 The controller arm ran 1.825x / 1.674x / 1.635x legacy wall (hosted, meeting / US / GE) against the old 1.25x gate. The gap is split into legitimate extra tactical work, duplicate processing, decision frequency, repeated geometry and perception, diagnostics, allocation, and conflict churn. Confirmed waste is fixed inside the current architecture and the remainder is recorded. Tactical activity is not cut to save time.
 
-**Why this priority**: the owner dropped the 1.25x gate on 2026-11-30 because legacy AI will not be used again; speed is recorded, not gated. Retirement itself removes some cost, so the record must also show what each slice saves.
+**Why this priority**: the owner dropped the 1.25x gate on 2026-11-30 because legacy AI will not be used again; speed is recorded, not gated (owner, 2026-11-30: "keep it recorded, ie walltime etc from legacy so we can compare, but don't make it a blocker"). Every speed record therefore keeps the legacy wall beside the controller wall, so the two stay comparable after legacy is gone, and no speed number blocks a slice or a merge. Retirement itself removes some cost, so the record must also show what each slice saves.
 
 **Measured (Kit, `cf696f6b`, 600 s, one seed each, inclusive profiler rows, [notes](https://gist.github.com/Teethree89/9d21067e5737030df994ef4cf6cd257e)):**
 
@@ -81,6 +81,15 @@ The controller arm ran 1.825x / 1.674x / 1.635x legacy wall (hosted, meeting / U
 | --- | --- | --- | --- | --- | --- |
 | US defense `-0008` | 24.8 s | 53.9 s | x2.17 | 21.4 s (39.7%): fireAndMovement 6.5, squadCommand 5.5 (83 µs per call), selectSoldier 5.0 (2.0 M calls), engagement 3.1 | resolver +3.2 s on fewer calls (9.7 to 18.4 µs per call); hooks +2.3 s; legacy squad work skipped about -1.6 s |
 | Meeting `-0001` | 29.6 s | 35.2 s | x1.19 | 14.0 s (39.8%): fireAndMovement 6.3, selectSoldier 2.8, squadCommand 2.4, engagement 1.5 | legacy resolver and navigation work skipped about -3 s; path finding +0.5 s |
+
+**Measured (Kit, `11b4214`, 600 s, profiler 1.6 self time, [gate](https://github.com/APPARANYX/bound-by-glory/pull/840#issuecomment-7273984123)):**
+
+| Map | Legacy wall | Controller wall | Ratio | Controller self time |
+| --- | --- | --- | --- | --- |
+| US defense | 34.5 s | 31.6 s | x0.92 | 12.5 s (39.6%) |
+| Meeting | 29.5 s | 47.9 s | x1.63 | 18.8 s (39.2%) |
+
+Single seeds on a shared VM: wall varies run to run (US defense controller 53.9 s on `cf696f6b`, 31.6 s here), so these are records, not verdicts. The paired 60-seed benchmark on `11b4214` (fix on against fix off) measured x0.986 meeting, x0.992 US defense, x0.996 GE defense.
 
 First reading: the defense map's extra cost is the S1 defense skill re-planning posts on every `squadCommand` dispatch (83 µs against 33 µs on the meeting map; the audit's frequency candidate) and resolver work per call doubling under the controller. Inclusive rows nest, so the class split (FR-006) waits for exclusive time from profiler 1.6.
 
@@ -227,7 +236,7 @@ Annotated tag **`baseline/pre-phase-e`** on the `main` squash commit that carrie
 - **Rollback:** revert the E1 PR. `?tacticalController=legacy` still exists after E1 (E3 removes it) but no longer restores Meso legacy decisions; E1's PR body says so, and the battle page warns when the flag names a removed layer.
 - **Gates:** CI; a Node check that no legacy Meso decision function is reachable from a dispatch site; Skills Lab preflight; drills; `s1-skill-episodes` and `writer-conflict-sites` on the ten #840 seeds; standard paired benchmark, three maps, 60 seeds, off arm `baseline/pre-phase-e` legacy, on arm the E1 head; causal and probe packs; 900 s meeting.
 - **Expected simplification:** the largest of the three: 15j, 15l, 16, Engagement and 20 lose their dual paths; most `TC.controls` checks in those files go.
-- **Speed:** recorded as the E1 head with no flags versus `baseline/pre-phase-e` with no flags, same seeds (controller-to-controller, should be equal or faster: deleted code did not run). No ratio gate.
+- **Speed:** recorded as the E1 head with no flags versus `baseline/pre-phase-e` with no flags, same seeds (controller-to-controller, should be equal or faster: deleted code did not run), plus the legacy wall of `baseline/pre-phase-e` with `?tacticalController=legacy` on the same seeds, so the record still compares against legacy. No ratio gate; speed never blocks.
 
 ### E2, Macro (the General)
 
