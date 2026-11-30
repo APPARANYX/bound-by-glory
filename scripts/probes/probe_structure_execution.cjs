@@ -17,6 +17,7 @@ const { requestPreview } = require('./preview_request.cjs');
       'staged single ground-floor footprint on real terrain; autonomous own soldiers; stationary hostile scenario event; no multiroom clearance claim',
     stages: []
   };
+  const ARM = process.env.STRUCTURE_ARM === 'controller' ? 'controller' : 'legacy';
   try {
     const context = await browser.newContext({
       ignoreHTTPSErrors: true,
@@ -31,8 +32,15 @@ const { requestPreview } = require('./preview_request.cjs');
     );
     // These seeded urban/cover fixtures belong to the original 2 km scenario.
     url.searchParams.set('strategicInterception', '0');
-    // Legacy tactical path features (the controller is the page default since #785).
-    url.searchParams.set('tacticalController', 'legacy');
+    // Legacy tactical path features by default (the controller is the page default since #785).
+    // STRUCTURE_ARM=controller runs the same drill under the controller's S1e structure skill.
+    if (ARM === 'legacy') url.searchParams.set('tacticalController', 'legacy');
+    for (const extra of (process.env.STRUCTURE_QUERY || '').split('&').filter(Boolean)) {
+      const [k, v = ''] = extra.split('=');
+      url.searchParams.set(k, v);
+    }
+    evidence.arm = ARM;
+    evidence.url = url.search;
     url.searchParams.set('seed', 'phase-c-building-security');
     for (const flag of [
       'localPlan',
@@ -288,11 +296,51 @@ const { requestPreview } = require('./preview_request.cjs');
             dead: s.dead,
             state: s.eng?.state,
             target: s.target?.id,
-            order: s._fireteamPublishKey
-          }))
+            order: s._fireteamPublishKey,
+            dest: s._fireteamDestination && { x: s._fireteamDestination.x, z: s._fireteamDestination.z }
+          })),
+          /* Who owns the squad's movement at this step: the chain's orders, the retained skill the
+             Squad Leader reports, and (under the controller) the provider's skill row and live actions. */
+          chain: (() => {
+            const LP = BattleSquadStability.localPlan,
+              cur = LP.currentStructureOrders && LP.currentStructureOrders(b, q),
+              se = q._localTask?.inputs.structureExecution,
+              TC = window.BattleTacticalController,
+              MP = window.BattleTacticalMarchProvider,
+              row = MP && MP.summary && MP.summary(b).find(r => r.squad === 'us:' + q.id);
+            return {
+              task: q._localTask?.kind || null,
+              execution: q._localTask?.inputs.execution?.kind || null,
+              stage: se?.stage || null,
+              orders: se?.orders?.length || 0,
+              current: !!cur,
+              routeLease: !!BattleLeases.get(q, 'route-transition'),
+              retained: BattleSquadStability.retainedSkill ? BattleSquadStability.retainedSkill(q, b) : null,
+              controlled: !!(TC && TC.controls(b, q)),
+              idle: row?.idle || null,
+              skill: row?.squadSkill || null,
+              live: TC
+                ? (TC.summary(b).live || [])
+                    .filter(a => a.squad === q.id)
+                    .map(a => a.capability + ':' + (a.skill || '') + ':' + a.stage)
+                    .slice(0, 12)
+                : []
+            };
+          })()
         };
       });
       evidence.last = state;
+      if (batch % 10 === 0)
+        (evidence.trace = evidence.trace || []).push({
+          t: state.time,
+          mode: state.mode,
+          routeIndex: state.routeIndex,
+          inContact: state.inContact,
+          survey: !!state.survey?.complete,
+          watch: state.watch?.status || null,
+          chain: state.chain,
+          orders: state.members.map(m => m.id + ':' + (m.order || '-'))
+        });
       let name = null;
       if (state.mode === 'approach-door' && !captured.has('approach')) name = 'approach';
       else if (state.entry?.entryVerified && !captured.has('doorway-crossing')) name = 'doorway-crossing';
@@ -316,7 +364,7 @@ const { requestPreview } = require('./preview_request.cjs');
     }
     evidence.runtime = await page.evaluate(() => BattleSquadStability.localPlan.summary(__battle__));
     evidence.errors = errors;
-    fs.writeFileSync(`${dir}/structure-report.json`, JSON.stringify(evidence, null, 2));
+    fs.writeFileSync(`${dir}/structure-report-${ARM}.json`, JSON.stringify(evidence, null, 2));
     for (const name of [
       'approach',
       'doorway-crossing',
@@ -339,7 +387,7 @@ const { requestPreview } = require('./preview_request.cjs');
     assert.deepEqual(errors, []);
     console.log('PASS staged autonomous building execution', JSON.stringify(evidence));
   } finally {
-    fs.writeFileSync(`${dir}/structure-report.json`, JSON.stringify(evidence, null, 2));
+    fs.writeFileSync(`${dir}/structure-report-${ARM}.json`, JSON.stringify(evidence, null, 2));
     await browser.close();
   }
 })().catch(e => {
