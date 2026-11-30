@@ -1,0 +1,9 @@
+{
+  "benchmark": "standard",
+  "ref": "claude/project-thread-9savpi",
+  "seeds": "1",
+  "battle_type": "meeting",
+  "ref_off": "main",
+  "query_off": "strategicInterception=0",
+  "query_on": "strategicInterception=0"
+}
