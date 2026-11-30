@@ -1,0 +1,23 @@
+{
+  "branch": "work/benchmark-launch/pr835-real-flag",
+  "launch_parent_sha": "d15687b3d09cacffc8196ade973594529ca59e70",
+  "launch_sha": "2b952ae11a1497769238f0124cda49c949cf7326",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "main-ancestor",
+  "request": {
+    "battle_type": "meeting",
+    "benchmark": "standard",
+    "correlation_id": "pr835-gate-real-flag",
+    "origin_agent": "kit",
+    "purpose": "PR #835 gate dispatch 2/3: real flag (query_on=controllerDefault=0) - expect all 40 seeds, or stop with stated decided reason",
+    "query_off": "",
+    "query_on": "controllerDefault=0",
+    "ref": "claude/project-thread-m7x8vq",
+    "runner_pool": "github",
+    "seeds": 40,
+    "sim_seconds": 600
+  },
+  "schema_version": 1,
+  "source_ref": "claude/project-thread-m7x8vq",
+  "source_sha_at_archive": null
+}
