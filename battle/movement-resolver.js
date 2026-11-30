@@ -34,9 +34,10 @@
     !/[?&]releasedOrder=0(?:&|#|$)/i.test(
       (root.location && root.location.search) || (typeof location !== 'undefined' && location.search) || ''
     );
-  /* ?controllerGoalOwner=0: for a controlled squad a new owner's goal within ORDER_EPS of the previous goal is
-     still coalesced onto that goal's point. With it on, only the same owner's re-request is: a released man's
-     stale squad-orders fallback (his last formation slot) no longer swallows the next real order nearby
+  /* ?controllerGoalOwner=0: for a controlled squad a real formation order within ORDER_EPS of a released man's
+     squad-orders fallback goal (his stale last formation slot) is still coalesced onto that slot. With it on,
+     the fallback never absorbs the next real order; every other owner pair coalesces as before (an earlier
+     any-owner version broke the Skills Lab staggered covered bounds on e988082)
      (#840 building drill: the door guard stood 1.7 m short of his post for 40 s, so the doorway watch never
      confirmed). Legacy squads are unchanged. */
   var GOAL_OWNER = !/[?&]controllerGoalOwner=(?:0|off|false)(?:&|#|$)/i.test(
@@ -603,7 +604,9 @@
       newOwner = !!(
         GOAL_OWNER &&
         previous &&
-        previous.owner !== pick.owner &&
+        previous.owner === 'squad-orders' &&
+        pick.owner !== 'squad-orders' &&
+        pick.kind === 'formation' &&
         soldier.squad &&
         root.BattleTacticalController &&
         root.BattleTacticalController.controls &&
