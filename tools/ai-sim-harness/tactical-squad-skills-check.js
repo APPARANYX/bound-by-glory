@@ -45,6 +45,7 @@ function world(extra = '', legacy = false) {
     r,
     b,
     q,
+    systems,
     Q: r.BattleSquadStability,
     TC: r.BattleTacticalController,
     MP: r.BattleTacticalMarchProvider,
@@ -186,6 +187,61 @@ test('S1f: remnant extraction uses the owned survival exception and releases it 
   assert.equal(w.TC.requestMode(w.b, w.q, 'legacy').ok, true);
   assert.equal(live(w).length, 0);
   alive.forEach(s => assert.equal(s._survivalMovementKey, null));
+});
+
+/* #840 (US defense -0008/-0010/-0018): a fled man's lone squad ran one legacy Squad Leader tick before the
+   General's tick handed it over; that tick published his homeward extraction through the legacy writer. The
+   controller then adopted it and an emergency interrupt released it for good. */
+function fledMan(extra = '') {
+  const w = world(extra),
+    run = w.r.BattleModules.runHook;
+  /* This harness keeps registered systems local; deliver the creation hook to them as the registry would. */
+  w.r.BattleModules.runHook = (name, sim, payload) => {
+    run(name, sim, payload);
+    Object.values(w.systems).forEach(h => typeof h[name] === 'function' && h[name](sim, payload || {}));
+  };
+  w.q.members.slice(4).forEach(s => (s.dead = true));
+  w.q.state = w.q.commandPhase = 'retreat';
+  const s = w.q.members[1];
+  w.Q.detachFled(w.q, w.b, [s]);
+  const lone = s.squad;
+  assert.notEqual(lone, w.q);
+  return { w, s, lone };
+}
+test("a fled man's lone squad is the controller's from creation; its extraction carries a controller key", () => {
+  const { w, s, lone } = fledMan();
+  assert.equal(w.TC.controls(w.b, lone), true);
+  w.r.SquadAI.updateSquad(lone, w.b);
+  assert.match(String(s._fireteamPublishKey), /^controller:/);
+  assert.deepEqual(s._fireteamDestination, w.r.SquadAI.extractionHome(lone));
+});
+test('controllerTakeNew=0 restores the wait for the General tick (one legacy extraction)', () => {
+  const { w, s, lone } = fledMan('&controllerTakeNew=0');
+  assert.equal(w.TC.controls(w.b, lone), false);
+  w.r.SquadAI.updateSquad(lone, w.b);
+  assert.match(String(s._fireteamPublishKey), /^remnant-extract\|/);
+});
+test('an interrupted retreat order is asked for again, so the man keeps his homeward destination', () => {
+  const { w, s, lone } = fledMan();
+  const home = w.r.SquadAI.extractionHome(lone);
+  w.r.SquadAI.updateSquad(lone, w.b);
+  w.TC.interrupt(w.b, lone, s.id, 'soldier-reaction:cower');
+  assert.equal(s._fireteamDestination, null, 'the interrupt ends the controller order at its owner');
+  w.b.time += 0.15;
+  w.r.SquadAI.updateSquad(lone, w.b);
+  assert.deepEqual(s._fireteamDestination, home);
+  assert.match(String(s._fireteamPublishKey), /^controller:/);
+  assert.deepEqual(s.orderDestination, home);
+});
+test('controllerRetreatReask=0 restores the old stop after an interrupt', () => {
+  const { w, s, lone } = fledMan('&controllerRetreatReask=0');
+  w.r.SquadAI.updateSquad(lone, w.b);
+  w.TC.interrupt(w.b, lone, s.id, 'soldier-reaction:cower');
+  for (let i = 0; i < 3; i++) {
+    w.b.time += 0.15;
+    w.r.SquadAI.updateSquad(lone, w.b);
+  }
+  assert.equal(s._fireteamDestination, null);
 });
 
 test('skill movement rejects an unplanned point or wrong skill instead of granting urgent authority', () => {

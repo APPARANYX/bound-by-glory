@@ -1,4 +1,7 @@
-/* Benchmark-only inclusive wall-time profiler.
+/* Benchmark-only wall-time profiler: inclusive time per row, plus exclusive (self) time for each wrapped
+   function (its time minus the time of wrapped functions it called). Inclusive rows nest (a sight query
+   inside a controller dispatch counts in both), so add up `selfMs`, never `totalMs`, to split wall time;
+   wall not covered by any self time is the unattributed remainder (`snapshot().unattributedMs`).
    Inject this after the Battle Sim page has loaded. It wraps public runtime entry points and
    registered system hooks without changing their arguments, return values, scheduling or state.
    Production never loads this file. */
@@ -7,9 +10,13 @@
   if(root.BattleHotpathProfiler)return;
 
   var clock=(root.performance&&typeof root.performance.now==='function')?function(){return root.performance.now();}:function(){return Date.now();};
-  var startedAt=clock(),stats=Object.create(null),wrapped=[],scope=[];
+  var startedAt=clock(),stats=Object.create(null),wrapped=[],scope=[],frames=[];
 
-  function bucket(label){return stats[label]||(stats[label]={label:label,calls:0,totalMs:0,maxMs:0});}
+  function bucket(label){return stats[label]||(stats[label]={label:label,calls:0,totalMs:0,maxMs:0,selfMs:0});}
+  /* Exclusive time: each wrapped call opens a frame; on exit its elapsed time is charged to the parent frame's
+     children, and its own row gets elapsed minus its children. Breakdown rows (label@scope, cache reuse) get none. */
+  function enter(){var f={child:0};frames.push(f);return f;}
+  function leave(f,label,elapsed){if(frames[frames.length-1]===f)frames.pop();var parent=frames[frames.length-1];if(parent)parent.child+=elapsed;bucket(label).selfMs+=Math.max(0,elapsed-f.child);}
   function record(label,elapsed){var b=bucket(label);b.calls++;b.totalMs+=elapsed;if(elapsed>b.maxMs)b.maxMs=elapsed;}
   function recordCount(label){var b=bucket(label);b.calls++;}
   function safeLabel(v){return String(v==null||v===''?'unknown':v).replace(/[^a-zA-Z0-9_.:-]+/g,'_').slice(0,80);}
@@ -28,13 +35,13 @@
   function wrap(obj,key,label){
     if(!obj||typeof obj[key]!=='function')return false;
     var fn=obj[key];if(fn.__battleHotpathWrapped)return false;
-    function profiled(){var start=clock();try{return fn.apply(this,arguments);}finally{record(label,clock()-start);}}
+    function profiled(){var f=enter(),start=clock();try{return fn.apply(this,arguments);}finally{var e=clock()-start;record(label,e);leave(f,label,e);}}
     profiled.__battleHotpathWrapped=true;profiled.__battleHotpathOriginal=fn;obj[key]=profiled;wrapped.push({obj:obj,key:key,fn:fn});return true;
   }
   function wrapScoped(obj,key,label){
     if(!obj||typeof obj[key]!=='function')return false;
     var fn=obj[key];if(fn.__battleHotpathWrapped)return false;
-    function profiled(){var start=clock();scope.push(label);try{return fn.apply(this,arguments);}finally{scope.pop();record(label,clock()-start);}}
+    function profiled(){var f=enter(),start=clock();scope.push(label);try{return fn.apply(this,arguments);}finally{scope.pop();var e=clock()-start;record(label,e);leave(f,label,e);}}
     profiled.__battleHotpathWrapped=true;profiled.__battleHotpathOriginal=fn;obj[key]=profiled;wrapped.push({obj:obj,key:key,fn:fn});return true;
   }
   function wrapMany(obj,prefix,names){for(var i=0;i<names.length;i++)wrap(obj,names[i],prefix+'.'+names[i]);}
@@ -43,8 +50,21 @@
     var obj=root.BattleObstacleField;if(!obj||typeof obj[key]!=='function')return false;
     var fn=obj[key];if(fn.__battleHotpathWrapped)return false;
     var label='obstacle.'+key;
-    function profiled(){var parent=currentScope(),start=clock();try{return fn.apply(this,arguments);}finally{var elapsed=clock()-start;record(label,elapsed);record(label+'@'+parent,elapsed);}}
+    function profiled(){var parent=currentScope(),f=enter(),start=clock();try{return fn.apply(this,arguments);}finally{var elapsed=clock()-start;record(label,elapsed);record(label+'@'+parent,elapsed);leave(f,label,elapsed);}}
     profiled.__battleHotpathWrapped=true;profiled.__battleHotpathOriginal=fn;obj[key]=profiled;wrapped.push({obj:obj,key:key,fn:fn});return true;
+  }
+  /* Tactical controller cost per entry point (dispatch(sim, unit, point, ...)), scoped so the sight queries a
+     provider asks are attributed to its point. Legacy battles never reach a provider, so the rows show only
+     the cheap legacy answer there. selectSoldier is the Micro per-soldier policy slot. */
+  function wrapController(){
+    var TC=root.BattleTacticalController;if(!TC)return;
+    ['dispatch'].forEach(function(key){
+      if(typeof TC[key]!=='function'||TC[key].__battleHotpathWrapped)return;
+      var fn=TC[key];
+      function profiled(sim,unit,point){var label='controller.dispatch.'+safeLabel(point),f=enter(),start=clock();scope.push(label);try{return fn.apply(this,arguments);}finally{scope.pop();var e=clock()-start;record(label,e);leave(f,label,e);}}
+      profiled.__battleHotpathWrapped=true;profiled.__battleHotpathOriginal=fn;TC[key]=profiled;wrapped.push({obj:TC,key:key,fn:fn});
+    });
+    wrapScoped(TC,'selectSoldier','controller.selectSoldier');
   }
   function physicalVersion(sim){
     var N=root.BattleNavigation,o=sim&&sim.obstacles;if(!N||!o)return null;
@@ -79,11 +99,11 @@
     if(!obj||typeof obj[key]!=='function')return false;
     var fn=obj[key];if(fn.__battleHotpathWrapped)return false;
     function profiled(sim,soldier,dest){
-      var beforeNav=soldier&&soldier._navCache,beforePhysical=soldier&&soldier._physicalPath,start=clock();
+      var beforeNav=soldier&&soldier._navCache,beforePhysical=soldier&&soldier._physicalPath,f=enter(),start=clock();
       try{return fn.apply(this,arguments);}
       finally{
         var elapsed=clock()-start,afterNav=soldier&&soldier._navCache,afterPhysical=soldier&&soldier._physicalPath;
-        record('navigation.nextWaypoint',elapsed);
+        record('navigation.nextWaypoint',elapsed);leave(f,'navigation.nextWaypoint',elapsed);
         if(afterNav!==beforeNav){
           var br=baseRebuildReason(sim,soldier,dest,beforeNav);
           record('navigation.nextWaypoint.baseCacheRebuild',elapsed);recordCount('navigation.baseRebuildReason.'+br);
@@ -124,16 +144,17 @@
     wrapMany(root.BattleCommanderRoutes,'commander-routes',['ensureAssignments','assignSquad','initForce','routeFor']);
     wrapMany(root.BattleCommanderDoctrine,'commander-doctrine',['chooseObjective','buildContext','nearestEnemyToSquad','objectiveValueScore','forceScore']);
     wrapScoped(root.BattleEngagement,'updateSoldier','engagement.updateSoldier');wrapScoped(root.BattleEngagement,'updateSquad','engagement.updateSquad');
+    wrapController();
     wrapSystems();
   }
-  function reset(){stats=Object.create(null);startedAt=clock();scope.length=0;}
+  function reset(){stats=Object.create(null);startedAt=clock();scope.length=0;frames.length=0;}
   function snapshot(limit){
-    var wallMs=Math.max(0,clock()-startedAt),rows=Object.keys(stats).map(function(k){var b=stats[k];return{label:b.label,calls:b.calls,totalMs:+b.totalMs.toFixed(3),maxMs:+b.maxMs.toFixed(3),avgUs:b.calls?+(b.totalMs*1000/b.calls).toFixed(2):0,wallPct:wallMs?+(b.totalMs/wallMs*100).toFixed(2):0};});
+    var wallMs=Math.max(0,clock()-startedAt),selfSum=0,rows=Object.keys(stats).map(function(k){var b=stats[k];selfSum+=b.selfMs;return{label:b.label,calls:b.calls,totalMs:+b.totalMs.toFixed(3),selfMs:+b.selfMs.toFixed(3),maxMs:+b.maxMs.toFixed(3),avgUs:b.calls?+(b.totalMs*1000/b.calls).toFixed(2):0,wallPct:wallMs?+(b.totalMs/wallMs*100).toFixed(2):0,selfPct:wallMs?+(b.selfMs/wallMs*100).toFixed(2):0};});
     rows.sort(function(a,b){return b.totalMs-a.totalMs||b.calls-a.calls;});if(limit>0)rows=rows.slice(0,limit);
-    return{version:'1.4',wallMs:+wallMs.toFixed(3),rows:rows};
+    return{version:'1.6',wallMs:+wallMs.toFixed(3),attributedSelfMs:+selfSum.toFixed(3),unattributedMs:+Math.max(0,wallMs-selfSum).toFixed(3),rows:rows};
   }
-  function restore(){for(var i=wrapped.length-1;i>=0;i--){var w=wrapped[i];if(w.obj&&w.obj[w.key]&&w.obj[w.key].__battleHotpathWrapped)w.obj[w.key]=w.fn;}wrapped=[];scope.length=0;}
+  function restore(){for(var i=wrapped.length-1;i>=0;i--){var w=wrapped[i];if(w.obj&&w.obj[w.key]&&w.obj[w.key].__battleHotpathWrapped)w.obj[w.key]=w.fn;}wrapped=[];scope.length=0;frames.length=0;}
 
   install();
-  root.BattleHotpathProfiler={version:'1.4',reset:reset,snapshot:snapshot,restore:restore};
+  root.BattleHotpathProfiler={version:'1.6',reset:reset,snapshot:snapshot,restore:restore};
 })(typeof window!=='undefined'?window:globalThis);

@@ -682,7 +682,7 @@
       var action = list[i],
         req = action.request,
         st = stageOf(action);
-      (out.live = out.live || []).push({
+      var row = {
         squad: sq.id,
         actionId: req.actionId,
         capability: req.capability,
@@ -692,7 +692,10 @@
         stage: (st && st.stage) || 'unknown',
         reason: (st && st.reason) || null,
         since: st && Number.isFinite(st.at) ? st.at : null
-      });
+      };
+      /* The retained skill a movement.move was asked for (read model only; probes credit men by it). */
+      if (req.params && req.params.skill) row.skill = req.params.skill;
+      (out.live = out.live || []).push(row);
     }
   }
   function summary(sim) {

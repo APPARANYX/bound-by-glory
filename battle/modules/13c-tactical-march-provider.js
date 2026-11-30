@@ -30,6 +30,20 @@
        assault/defend (us-defend #793 seed -0011: 0.45 s of defend handed the squad to the Squad
        Leader's defense skill and back). The band is the objective's radius, not a tuned constant. */
     PHASE_BAND = !/[?&]controllerPhaseBand=0(?:&|#|$)/i.test(SEARCH),
+    /* ?controllerTakeNew=0: a squad formed mid-battle (a fled man's lone squad, a reinforcement) waits for the
+       next General tick again before the controller takes it. With it on, the controller takes the squad when
+       its creator announces it, so no legacy Squad Leader tick runs for it in between (#840: that window wrote
+       the lone squad's homeward extraction through the legacy publisher on US defense -0008/-0010/-0018). */
+    /* ?controllerSkillRenew=0: a skill order whose native key changes at the same point (the structure chain
+       re-keys every man on each stage or sector change) is ended and asked for again, so every man waits for a
+       second adoption and loses his native post and facing meanwhile (#840 building drill: the chain cycled
+       survey/watch for 34 s and never confirmed the doorway watch). With it on, the live order is renewed. */
+    RENEW = !/[?&]controllerSkillRenew=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
+    TAKE_NEW = !/[?&]controllerTakeNew=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
+    /* ?controllerRetreatReask=0: an owner-ended retreat order (an emergency or reaction interrupt) is not asked
+       for again on the same intent. Retreat does not yield to reactions (see squadSkill), so nothing else asks
+       again: the man kept no homeward destination for the rest of the retreat. */
+    RETREAT_REASK = !/[?&]controllerRetreatReask=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
     ID = 'march';
   var squads = new WeakMap(),
     skillSquads = new WeakMap(),
@@ -93,6 +107,16 @@
         return;
       }
       seen.add(id);
+      if (
+        cur &&
+        RENEW &&
+        cur.key !== intent.key &&
+        !cur.receipt &&
+        !intent.receipt &&
+        dist(cur.point, intent.point) <= S.epsilon &&
+        Q.controllerMovement.renew(ctx.squad, ctx.sim, o.man, cur.id, kind, intent.key)
+      )
+        cur.key = intent.key;
       if (cur && !sameSkillOrder(cur, intent)) {
         ctx.finish(cur.id, 'squad-skill-order-changed');
         st.men.delete(id);
@@ -105,7 +129,10 @@
         st.men.delete(id);
         st.stopped.set(
           id,
-          Object.assign({}, intent, { reason: stage ? stage.reason : 'interrupted', retry: false })
+          Object.assign({}, intent, {
+            reason: stage ? stage.reason : 'interrupted',
+            retry: RETREAT_REASK && kind === 'retreat'
+          })
         );
       }
       var stopped = st.stopped.get(id);
@@ -510,6 +537,15 @@
       if (unit && !TC.controls(sim, unit)) TC.requestMode(sim, unit, 'new', ID);
     });
   }
+  /* A squad's creator announces it (`onSquadCreated`); the controller takes it at once, as takeAll would on
+     the next General tick. A refused switch is retried there. */
+  function takeNew(sim, payload) {
+    var TC = root.BattleTacticalController,
+      sq = payload && payload.squad;
+    if (!TAKE_NEW || !TC || !sim || !sq || !root.BattleTacticalCapabilityContract) return;
+    if (!root.BattleTacticalContactSkills || TC.controls(sim, sq)) return;
+    TC.requestMode(sim, sq, 'new', ID);
+  }
   /* Per squad: the leg it is on, and each man's action with the stage its owner reports, or why the
      provider stopped asking for him. */
   function summary(sim) {
@@ -646,7 +682,8 @@
     root.BattleModules.registerSystem('tactical-march-provider', {
       version: '2-march-contact',
       onBattleStart: takeAll,
-      onCommanderTick: takeAll
+      onCommanderTick: takeAll,
+      onSquadCreated: takeNew
     });
   if (root.GTLog)
     root.GTLog('[TACTICAL] foundational provider on (?tacticalController=new): march and contact skills');

@@ -307,6 +307,9 @@
           s._engagementTask = null;
           s._engagementPlanSerial = null;
           list.push(lone);
+          /* The controller (13c) takes the new squad before any Squad Leader tick of its own runs. */
+          if (root.BattleModules && root.BattleModules.runHook)
+            root.BattleModules.runHook('onSquadCreated', battle, { squad: lone });
           telemetry(battle, 'decision-fled-detach', {
             faction: sq.faction,
             squad: sq.id,

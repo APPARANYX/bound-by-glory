@@ -2889,6 +2889,26 @@
       current: function (s, order) {
         return !!(s && order && _controllerMoves.get(s) === order);
       },
+      /* The skill re-keyed a man's order without moving his point (a structure stage or sector change): the
+         live controller order takes this tick's native key, so the man keeps his adopted publication and
+         his native effector sees the new key at once, with no second publish and no second adoption. */
+      renew: function (sq, battle, s, actionId, skill, nativeKey) {
+        var order = s && _controllerMoves.get(s),
+          planned = order && order.skill === skill && controllerSkillOrder(sq, battle, s, skill, order.point);
+        if (
+          !planned ||
+          order.key !== 'controller:' + String(actionId) ||
+          planned.key !== nativeKey ||
+          !!planned.urgent !== !!order.urgent ||
+          !!(planned.options && planned.options.adoptHere) !== !!(order.options && order.options.adoptHere)
+        )
+          return false;
+        order.nativeKey = planned.key;
+        order.kind = planned.kind;
+        order.reason = planned.reason;
+        order.options = planned.options;
+        return true;
+      },
       end: endControllerMove
     },
     planSeconds: { assault: ASSAULT_LEASE, defense: DEFENSE_LEASE },

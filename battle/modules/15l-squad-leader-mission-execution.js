@@ -336,6 +336,22 @@
         p.phase,
         'controller mission ' + ((sq._macroMission && sq._macroMission.intent) || 'route')
       );
+      /* The march leaves an accepted building leg here, so the chain records the handback while routeIndex
+         is still that leg (its acceptance is keyed on it); afterwards the note can never match.
+         ?controllerHandbackNote=0: the note is attempted only after the write, as before (#840 drill:
+         routeHandbacks 0 although the leg was accepted). Diagnostics only. */
+      var LPC = ctx.localPlan && ctx.localPlan(),
+        from = +sq.routeIndex;
+      if (
+        !/(?:^|[?&])controllerHandbackNote=(?:0|off|false)(?:&|$)/i.test(
+          (root.location && root.location.search) || ''
+        ) &&
+        p.leg > from &&
+        LPC &&
+        LPC.noteStructureHandback &&
+        sq.route[from]
+      )
+        LPC.noteStructureHandback(sim, sq, sq.route[from]);
       sq.routeIndex = p.leg;
       sq.objective = copy(p.point);
       return true;

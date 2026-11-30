@@ -1,5 +1,10 @@
 <!--
-Sync Impact Report (2.0.0, 2026-11-28)
+Sync Impact Report (3.0.0, 2026-11-30)
+- Version: 2.0.0 -> 3.0.0 (MAJOR: Principle VII redefined). The owner dropped the 1.25x wall gate
+  against legacy on 2026-11-30 (legacy AI will not be used again): wall numbers are recorded, not gated.
+  Migration: in-flight PRs record their wall ratio instead of passing 1.25x.
+
+Previous report (2.0.0, 2026-11-28)
 - Version: 1.1.0 -> 2.0.0 (MAJOR: principles regrouped into ten, Principle VII "AGENTS.md is the
   entry point" and the "#706 is protected" rule removed, governance and workflow sections rewritten).
 - Approved by the owner on 2026-11-28 (PR #839); in force from that PR's merge. Previous version:
@@ -47,7 +52,7 @@ Tactical behavior is accepted on real simulated soldiers moving, firing and repo
 A/B evidence comes from the GitHub standard paired benchmark (same seeds, same flags, pinned control), not local probe arms. A probe is for one seed and a few minutes. Same-seed reruns are not independent samples. Claims carry their seeds, flags, SHAs and statistics.
 
 ### VII. Performance accountability
-A change is neutral-or-better on performance. The integrated controller's wall-clock requirement is at most 1.25x legacy overhead; a candidate that fails its gate is rejected or reverted even when behavior-preserving. This gate applies to Phase E retirement too (owner, 2026-11-28). Performance claims come from paired uninstrumented benchmarks, never from an instrumented profile alone. Current gate scenarios: [acceptance](../../docs/agents/testing/acceptance.md#current-gate-parameters).
+A change is neutral-or-better on performance against the current controller. There is no wall-clock ratio gate against legacy AI (owner, 2026-11-30: legacy AI will not be used again); each gate run records the deciding wall numbers instead, and a slowdown is reported with its cause before merge. Performance claims come from paired uninstrumented benchmarks, never from an instrumented profile alone. Current gate scenarios: [acceptance](../../docs/agents/testing/acceptance.md#current-gate-parameters).
 
 ### VIII. Safe agent coordination and handoffs
 GitHub is the shared record; agent memory and chat supplement it. Each agent works on its own branch and never edits another agent's active branch. A handoff records owner and scope, source SHA, branch and pushed head, findings, evidence and next step, and the receiver verifies the remote head before relying on it. Muse/Kit owns browser testing and benchmark launches.
@@ -68,4 +73,4 @@ Agents start from `AGENTS.md` and choose a path in [development workflows](../..
 
 This constitution supersedes other practices where they conflict. Amendments need documentation, the owner's explicit approval and a migration note for in-flight work, and bump the version: MAJOR for removing or redefining a principle, MINOR for adding one, PATCH for wording. Reviews check changes against these principles; added complexity is justified against them.
 
-**Version**: 2.0.0 | **Ratified**: 2026-11-03 | **Last Amended**: 2026-11-28 (owner-approved)
+**Version**: 3.0.0 | **Ratified**: 2026-11-03 | **Last Amended**: 2026-11-30 (owner-approved)
