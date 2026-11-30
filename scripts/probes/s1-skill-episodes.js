@@ -8,7 +8,8 @@
    kind changes, the old episode ends and a new one starts. For each episode it keeps the squad's
    phase and state at the start, how long it lasted, the most men it moved at once, the stop reasons
    the provider counted, and physical evidence from the men themselves: every man whose published
-   movement key was a controller key during the episode, how far he actually moved, and whether he
+   movement key was this skill's own live movement.move action (13a summary `live[].skill`; another
+   controller key such as a march slot does not count), how far he actually moved, and whether he
    ended within 1.5 m of his adopted destination. Staged drills prove a skill can run; this asks
    whether it does, unprompted. `selected` is not arrival: only the displacement and the end distance
    are physical evidence.
@@ -35,16 +36,24 @@
     for (var i = 0; i < a.length; i++) if (String(a[i].id) === id) return a[i];
     return null;
   }
-  function controllerKey(s) {
-    return !!(
-      s &&
-      typeof s._fireteamPublishKey === 'string' &&
-      s._fireteamPublishKey.indexOf('controller:') === 0
-    );
+  /* A man counts for an episode only while his published key is this skill's own live movement.move action
+     (`controller:<actionId>` with `skill` equal to the episode's kind), never any other controller key. */
+  function skillKeys(sim) {
+    var TC = root.BattleTacticalController,
+      out = {};
+    ((TC && TC.summary && TC.summary(sim).live) || []).forEach(function (a) {
+      if (a.capability === 'movement.move' && a.skill && a.actorId != null)
+        out[String(a.actorId)] = { key: 'controller:' + a.actionId, skill: a.skill };
+    });
+    return out;
   }
-  function track(ep, sq) {
+  function skillKey(s, kind, keys) {
+    var k = s && keys && keys[String(s.id)];
+    return !!(k && k.skill === kind && s._fireteamPublishKey === k.key);
+  }
+  function track(ep, sq, keys) {
     (sq.members || []).forEach(function (s) {
-      if (!s || s.dead || s.isPlayer || !controllerKey(s)) return;
+      if (!s || s.dead || s.isPlayer || !skillKey(s, ep.kind, keys)) return;
       var id = String(s.id),
         m = ep.men[id];
       if (!m) m = ep.men[id] = { from: pos(s), last: pos(s), path: 0 };
@@ -56,12 +65,12 @@
         : m.dest;
     });
   }
-  function close(sim, key, reason) {
+  function close(sim, key, reason, keys) {
     var ep = open[key];
     if (!ep) return;
     delete open[key];
     var sq = squadOf(sim, key);
-    if (sq) track(ep, sq);
+    if (sq) track(ep, sq, keys || skillKeys(sim));
     var men = Object.keys(ep.men).map(function (id) {
         var m = ep.men[id],
           s =
@@ -123,6 +132,7 @@
       if (!MP || !MP.summary) return;
       samples++;
       var rows = MP.summary(sim) || [],
+        keys = skillKeys(sim),
         seen = {};
       rows.forEach(function (row) {
         var key = row.squad,
@@ -131,7 +141,7 @@
         seen[key] = true;
         var ep = open[key];
         if (ep && (ep.kind !== kind || !row.controlled))
-          close(sim, key, !row.controlled ? 'left-controller' : kind ? 'skill:' + kind : 'no-skill');
+          close(sim, key, !row.controlled ? 'left-controller' : kind ? 'skill:' + kind : 'no-skill', keys);
         if (!kind || !row.controlled || KINDS.indexOf(kind) < 0 || !sq) return;
         ep = open[key];
         if (!ep)
@@ -149,10 +159,10 @@
         Object.keys(row.squadSkill.stopped || {}).forEach(function (why) {
           ep.stopped[why] = Math.max(ep.stopped[why] || 0, row.squadSkill.stopped[why]);
         });
-        track(ep, sq);
+        track(ep, sq, keys);
       });
       Object.keys(open).forEach(function (key) {
-        if (!seen[key]) close(sim, key, 'squad-gone');
+        if (!seen[key]) close(sim, key, 'squad-gone', keys);
       });
     },
     report: function (sim) {
@@ -170,7 +180,7 @@
           withArrival: t.withArrival
         };
       });
-      return { schema: 's1-skill-episodes-v1', samples: samples, byKind: byKind, episodes: episodes };
+      return { schema: 's1-skill-episodes-v2', samples: samples, byKind: byKind, episodes: episodes };
     }
   };
 })(window);

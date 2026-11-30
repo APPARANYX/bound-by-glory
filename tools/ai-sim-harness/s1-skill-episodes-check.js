@@ -35,18 +35,28 @@ const sq = {
 const sim = { time: 0, factions: { us: { squads: [sq] }, ge: { squads: [] } } };
 let row = { squad: 'us:us-0', controlled: true, squadSkill: { kind: 'defense', actions: 2, stopped: {} } };
 root.BattleTacticalMarchProvider = { summary: () => [row] };
+/* Live controller actions: men 1 and 2 hold the defense skill's own moves; man 3 holds an unrelated
+   controller key (a march slot), which must not be credited to the skill (#840 review). */
+let live = [
+  { capability: 'movement.move', actorId: '1', actionId: 'squadCommand-1', skill: 'defense' },
+  { capability: 'movement.move', actorId: '2', actionId: 'squadCommand-2', skill: 'defense' },
+  { capability: 'movement.move', actorId: '3', actionId: 'squadCommand-3', skill: null }
+];
+root.BattleTacticalController = { summary: () => ({ live }) };
 
 probe.start(sim);
-a._fireteamPublishKey = 'controller:post-1';
-b._fireteamPublishKey = 'controller:post-2';
-c._fireteamPublishKey = 'formation';
+a._fireteamPublishKey = 'controller:squadCommand-1';
+b._fireteamPublishKey = 'controller:squadCommand-2';
+c._fireteamPublishKey = 'controller:squadCommand-3';
 a._fireteamDestination = { x: 10, z: 0 };
 b._fireteamDestination = { x: 0, z: 20 };
+c._fireteamDestination = { x: 5, z: 0 };
 probe.sample(sim);
 for (let t = 1; t <= 10; t++) {
   sim.time = t;
   a.root.position.x = t; // walks onto his post
   b.root.position.z = t; // still on the way
+  c.root.position.x = Math.min(t, 5); // walks onto an unrelated controller destination
   probe.sample(sim);
 }
 sim.time = 11;
@@ -56,6 +66,7 @@ row = {
   controlled: true,
   squadSkill: { kind: 'retreat', actions: 3, stopped: { 'refused:x': 1 } }
 };
+live = [];
 probe.sample(sim);
 sim.time = 15;
 row = { squad: 'us:us-0', controlled: false, squadSkill: { kind: 'retreat', actions: 0, stopped: {} } };
@@ -65,14 +76,14 @@ row = { squad: 'us:us-0', controlled: true, squadSkill: { kind: null, actions: 0
 probe.sample(sim);
 const rep = probe.report(sim);
 
-assert.equal(rep.schema, 's1-skill-episodes-v1');
+assert.equal(rep.schema, 's1-skill-episodes-v2');
 assert.equal(rep.episodes.length, 2, JSON.stringify(rep.episodes));
 const [d, r] = rep.episodes;
 assert.equal(d.kind, 'defense');
 assert.equal(d.startPhase, 'defend');
 assert.equal(d.endedBy, 'skill:retreat');
 assert.equal(d.seconds, 11);
-assert.equal(d.men, 2, 'only the men holding a controller key are counted');
+assert.equal(d.men, 2, "only the men holding this skill's own live action key are counted");
 assert.equal(d.menMoved, 2);
 assert.equal(d.menArrived, 1, 'one man ended on his adopted post, the other short of it');
 assert.equal(d.maxActions, 2);

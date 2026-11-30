@@ -83,7 +83,7 @@ The controller arm ran 1.825x / 1.674x / 1.635x legacy wall (hosted, meeting / U
 
 **Acceptance Scenarios**:
 
-1. **Given** the two profiles, **When** their rows are differenced, **Then** each extra second is assigned to one of the seven classes in FR-006.
+1. **Given** the two profiles, **When** their exclusive (self) times are differenced (inclusive rows nest and would double count), **Then** each extra second is assigned to one of the seven classes in FR-006 or to the stated unattributed remainder (wall no wrapped function covers).
 2. **Given** a behavior-preserving waste fix, **When** run on the same seed with its flag on and off, **Then** the final state fingerprint is identical and wall is lower.
 3. **Given** the gap left after waste fixes, **When** reported, **Then** the deciding numbers (wall ratio per map, controller share of wall, what each fix saved) are recorded in the slice's PR and the roadmap.
 
@@ -202,7 +202,7 @@ Annotated tag **`baseline/pre-phase-e`** on the `main` squash commit that carrie
 1. US 1 fix merged and the six seeds at 0 conflicts.
 2. FR-008: the standard benchmark (and launcher) gains an optional off-arm ref, so `query_off=strategicInterception=0&tacticalController=legacy` can run on `baseline/pre-phase-e` while the on arm runs the slice head, in the same run and runner pool. Without it, every slice's wall ratio would be against itself.
 3. The flag inventory below confirmed by a Node check that lists every `controller*` flag with its module and class.
-4. Final combined acceptance verdict on the pinned head (US 4) and the speed decision (US 3).
+4. Final combined acceptance verdict on the pinned head (US 4) and the recorded speed numbers (US 3).
 
 ### Flag classes
 
@@ -244,7 +244,7 @@ Annotated tag **`baseline/pre-phase-e`** on the `main` squash commit that carrie
 ### Measurable Outcomes
 
 - **SC-001**: 0 writer conflicts on the controller arm on the six #815 defense seeds, and none new on the 60-seed paired run.
-- **SC-002**: every extra wall second on the profiled seeds assigned to one FR-006 class; the residual gap stated per map.
+- **SC-002**: every extra wall second on the profiled seeds assigned, by exclusive time, to one FR-006 class or to the explicit unattributed remainder; the residual gap stated per map.
 - **SC-003**: each of the five S1 kinds shows natural or staged physical completion on the pinned head.
 - **SC-004**: `?tacticalController=legacy` identical to `main` in every field on the pinned head; each slice flag independently identical to its documented rollback.
 - **SC-005**: after E3, `grep -c "TC.controls\|TC.dispatch"` in legacy owner files drops to the retained-service gates only, and no `?tacticalController` read remains.

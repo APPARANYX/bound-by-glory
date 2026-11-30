@@ -143,7 +143,13 @@ try {
     '| Rank | Path | Calls | Inclusive ms | Wall % | Avg µs | Max ms |',
     '|---:|---|---:|---:|---:|---:|---:|',
     ...top.map((r, i) => `| ${i + 1} | ${r.label} | ${r.calls} | ${r.totalMs} | ${r.wallPct}% | ${r.avgUs} | ${r.maxMs} |`), '',
-    '> Times are inclusive. Nested rows can overlap, so percentages are diagnostic and do not sum to 100%.', ''
+    '> Times are inclusive. Nested rows can overlap, so percentages are diagnostic and do not sum to 100%.', '',
+    '## Exclusive (self) time', '',
+    `Self time sums without double counting. Attributed ${result.profile?.attributedSelfMs ?? 'n/a'} ms; unattributed remainder ${result.profile?.unattributedMs ?? 'n/a'} ms of ${result.profile?.wallMs ?? 'n/a'} ms profiled wall.`, '',
+    '| Rank | Path | Calls | Self ms | Self % |',
+    '|---:|---|---:|---:|---:|',
+    ...(result.profile?.rows || []).filter(r => r.selfMs > 0).sort((a, b) => b.selfMs - a.selfMs).slice(0, 25)
+      .map((r, i) => `| ${i + 1} | ${r.label} | ${r.calls} | ${r.selfMs} | ${r.selfPct}% |`), ''
   ];
   fs.writeFileSync(path.join(outputDir, 'battle-hotpath-profile.md'), md.join('\n'));
   console.log(`PROFILE_SUMMARY ${JSON.stringify({ seed, battleType, wallSeconds: result.wallSeconds, simulatedSeconds: result.simulatedSeconds, realtimeMultiplier: result.realtimeMultiplier, top: top.slice(0, 12) })}`);
