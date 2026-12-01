@@ -47,7 +47,10 @@ function fixture() {
   s.root.position.x = 0;
   s.root.position.z = 0;
   s.destination = { x: 0, z: 0 };
-  r.SquadAI.updateSquad(q, b);
+  /* The Squad Leader's formation services (anchor stride, fireteam commitments), as the tactical controller's
+     skill plans run them since the legacy march retired (Phase E E1). */
+  r.BattleSquadStability.advanceSquadAnchor(q, b);
+  r.BattleSquadStability.updateFireteams(q, b);
   return { r, b, q, s, M: r.BattleMovementResolver, E: r.BattleEngagement };
 }
 function combat(f, visible = true) {
