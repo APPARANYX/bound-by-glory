@@ -60,8 +60,9 @@ function duel(opts) {
   const root = H.bootstrap(
     Object.assign(
       {
+        controller: true,
         search:
-          '?morale=0&coa=0&stressAct=0&fireControl=0&stanceVis=0&slStress=0&soldierBeliefs=0&incomingFireReveal=0&leaderlessIntent=0&pinBridge=0'
+          '?morale=0&coa=0&stressAct=0&fireControl=0&stanceVis=0&slStress=0&soldierBeliefs=0&incomingFireReveal=0&leaderlessIntent=0&pinBridge=0&tacticalController=new'
       },
       opts
     )
@@ -88,6 +89,20 @@ function duel(opts) {
     composition: opts.composition,
     seed: SEED + 1
   });
+  /* Under the controller a squad marches its General's brief: each side is briefed to take the other's ground. */
+  [us, ge].forEach(sq => {
+    const point = { x: sq.objective.x, z: sq.objective.z };
+    sq._macroMission = {
+      owner: 'force-command',
+      intent: 'capture',
+      status: 'executing',
+      version: 1,
+      point: point
+    };
+    sq.route = [point];
+    sq.routeIndex = 0;
+  });
+  H.startBattle(root, battle);
   return { root, battle, us, ge };
 }
 
@@ -630,10 +645,15 @@ section('the firing line holds while the contact is current');
     'squad state=' + us.state
   );
 
-  const dummy = { dead: false, root: { position: { x: 0, z: 26 } } };
-  us.contact = { unit: dummy, x: 0, z: 26, at: battle.time, seenBy: 999, stance: 'stand' };
-  H.run(root, battle, root.BattleEngagement.tuning.ALERT_HOLD + 2);
-  us.contact = { unit: dummy, x: 0, z: 26, at: battle.time, seenBy: 999, stance: 'stand' }; // still current
+  /* The controller suppresses only a position one of the squad's own men has seen (13d seenSectors), so the
+     report names a living rifleman and stays current through the alert hold. */
+  const dummy = { dead: false, root: { position: { x: 0, z: 26 } } },
+    eye = alive.find(s => s.role === 'rifleman') || alive[0],
+    report = () =>
+      (us.contact = { unit: dummy, x: 0, z: 26, at: battle.time, seenBy: eye.id, stance: 'stand' });
+  report();
+  H.run(root, battle, root.BattleEngagement.tuning.ALERT_HOLD + 2, report);
+  report(); // still current
   const suppressors = alive.filter(s => !s.dead && root.BattleEngagement.stateOf(s).suppressOrder);
   check('somebody is still working the position', suppressors.length > 0, 'no suppressors left');
   check(
@@ -690,8 +710,12 @@ section('knowing about an enemy is not the same as being in contact');
 
   /* Close enough to shoot at, and it becomes a firefight rather than a march. */
   const near = { dead: false, root: { position: { x: 0, z: endZ + 70 } } };
-  us.contact = { unit: near, x: 0, z: endZ + 70, at: battle.time, seenBy: 999, stance: 'stand' };
-  root.SquadAI.updateSquad(us, battle);
+  /* The controller puts a suppressor on a reported position through its contact skill (13d), which answers on
+     its own dispatch, so the squad gets a few ticks with the report kept current. */
+  const eye = us.members.find(s => !s.dead && s.role === 'rifleman');
+  H.run(root, battle, 2, () => {
+    us.contact = { unit: near, x: 0, z: endZ + 70, at: battle.time, seenBy: eye.id, stance: 'stand' };
+  });
   check('a reachable contact does count as contact', us.inContact, 'squad did not register the firefight');
   check('and somebody is put on it', (us.suppressorCount || 0) > 0, 'no suppressors assigned');
 }

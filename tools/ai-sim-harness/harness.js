@@ -146,8 +146,13 @@ function bootstrap(opts) {
   load(root, 'battle/modules/19b-engagement-fire-stance.js');
   load(root, 'battle/modules/13k-tactical-soldier-policy.js');
   if (opts.modules !== false) {
+    /* {controller:true} records the module systems so startBattle and run() can drive their battle-start and
+       General-tick hooks, as the page's runtime does; otherwise registration is a no-op. */
+    const systems = (root._harnessSystems = opts.controller ? [] : null);
     root.BattleModules = {
-      registerSystem() {},
+      registerSystem(id, hooks) {
+        if (systems) systems.push({ id: id, hooks: hooks || {} });
+      },
       registerUnitType() {},
       registerObjectiveType() {},
       runHook() {},
@@ -172,9 +177,36 @@ function bootstrap(opts) {
     load(root, 'battle/modules/18a-execution-outcome.js');
     /* Tactical callouts (`?callouts=1`): inert unless the flag is on. */
     load(root, 'battle/modules/09-tactical-callouts.js');
+    /* The tactical controller and its providers, as the page loads them by default (#785). The page's
+       battle_sim.html adds ?tacticalController=new; a {controller:true} fixture passes it in {search}. */
+    if (opts.controller) {
+      if (!/[?&]tacticalController=new(?:&|#|$)/.test((root.location && root.location.search) || ''))
+        throw new Error('{controller:true} needs ?tacticalController=new in {search}');
+      root.BattleTacticalCapabilityContract = require('../../battle/tactical-capability-contract');
+      load(root, 'battle/movement-resolver.js');
+      for (const f of CONTROLLER_MODULES) load(root, f);
+    }
   }
   return root;
 }
+const CONTROLLER_MODULES = [
+  'battle/modules/13a-tactical-controller.js',
+  'battle/modules/13b-tactical-owner-adapters.js',
+  'battle/modules/13c-tactical-march-provider.js',
+  'battle/modules/13d-tactical-contact-skills.js',
+  'battle/modules/13e-tactical-covered-maneuver.js',
+  'battle/modules/13f-tactical-station-skill.js',
+  'battle/modules/13g-tactical-contact-route.js',
+  'battle/modules/13h-tactical-ambush-skill.js',
+  'battle/modules/13i-tactical-flank-assault.js'
+];
+/* Battle start for a {controller:true} fixture: every recorded system's onBattleStart (the march provider takes
+   every squad here, as on the page). Call after the squads are added. */
+function startBattle(root, battle) {
+  for (const s of root._harnessSystems || []) if (s.hooks.onBattleStart) s.hooks.onBattleStart(battle);
+}
+/* The page's General tick (battle-sim.js): every 3 AI ticks. */
+const COMMANDER_EVERY = 3;
 
 function vec(x, y, z) {
   return {
@@ -330,11 +362,17 @@ function run(root, battle, seconds, onTick) {
         SquadAI.updateSoldier(s, battle);
       });
     });
+    if (
+      root._harnessSystems &&
+      (battle._harnessTicks = (battle._harnessTicks || 0) + 1) % COMMANDER_EVERY === 0
+    )
+      for (const s of root._harnessSystems) if (s.hooks.onCommanderTick) s.hooks.onCommanderTick(battle, {});
     if (onTick) onTick(battle);
   }
 }
 module.exports = {
   bootstrap,
+  startBattle,
   makeBattle,
   addSquad,
   run,
