@@ -117,6 +117,10 @@ function world(search) {
     };
   };
   r.SquadAI.squadContact = () => w.contact;
+  /* Every squad is the controller's, as in play since #785; the controller's own decisions are not under test
+     here, so it takes every dispatch and does nothing. Clearing the last contact stays the Squad Leader's. */
+  r.BattleTacticalController = { controls: () => true, dispatch: () => true };
+  r.BattleTacticalMarchProvider = { clear: true, leg: () => null };
   w.enemy = H.addSquad(r, b, {
     id: 'ge-0',
     faction: 'ge',
@@ -196,17 +200,14 @@ test('a quiet first-hand picture becomes a clearing order after CLEAR_AFTER; hea
   assert.ok(!hq.clearContact, 'heard gunfire alone is not the squad’s own contact');
 });
 
-test('a hold-fire order on a contact nobody can see is opened when clearing begins', () => {
+test('clearing moves only the anchor: a hold-fire order stays the controller’s', () => {
   const w = world(''),
     sq = squad(w);
   w.contact = seen(w, 0, 150, 0);
   sq.fireControl = { state: 'hold', targetId: 7, startedAt: 0 };
-  tick(w, sq, 5.5);
-  assert.equal(sq.fireControl.state, 'hold', 'still holding before the order');
-  tick(w, sq, 1);
+  tick(w, sq, 6.5);
   assert.ok(sq.clearContact);
-  assert.equal(sq.fireControl.state, 'open');
-  assert.equal(sq.fireControl.reason, 'contact quiet: clearing');
+  assert.equal(sq.fireControl.state, 'hold', 'fire permission belongs to the controller’s contact skills');
 });
 
 test('a sighting, fire, a holding phase or retreat ends it and restarts the clock', () => {
