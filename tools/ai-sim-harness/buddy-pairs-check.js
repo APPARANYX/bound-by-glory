@@ -164,12 +164,7 @@ test('suppression/incompatibility degrades cooperation without deadlocking the o
   w.b.time = 20;
   w.S.updateBuddyPairs(q, w.b);
   assert.equal(pairForTeam(w, q, 'alpha').state, 'suppressed');
-  w.S.fireAndMovement(q, w.b);
-  assert.ok(w.sent.length, 'a bound still issues');
-  assert.ok(w.sent[0].includes(b.id), 'the unsuppressed buddy can still move');
   a.suppressedUntil = 0;
-  w.r.BattleLeases.end(q, 'bound', w.b.time, 'test');
-  w.r.BattleLeases.end(q, 'bound-cycle', w.b.time, 'test');
   w.b.time = 21;
   w.S.updateBuddyPairs(q, w.b);
   assert.equal(
@@ -243,50 +238,9 @@ test('plan refreshes do not create fake break/reform churn and separation uses h
   assert.equal(pairForTeam(w, q, 'alpha').state, 'ready');
 });
 
-test('cover/move cooperation narrows an authorized bound but never becomes a movement writer', () => {
-  const w = world(),
-    q = squad(w),
-    p = pairForTeam(w, q, 'alpha'),
-    before = q.members.map(s => JSON.stringify(s.destination || null));
-  let orderWrites = 0,
-    combatWrites = 0;
-  /* This focused harness does not load module 18. Install a spy at the resolver boundary instead:
-     any buddy code calling it is itself a contract violation. */
-  w.r.BattleMovementResolver = {
-    proposeOrder() {
-      orderWrites++;
-    },
-    proposeCombat() {
-      combatWrites++;
-    }
-  };
-  w.b.time = 20;
-  w.S.updateBuddyPairs(q, w.b);
-  assert.equal(orderWrites + combatWrites, 0, 'pair maintenance sends no resolver proposal');
-  w.S.fireAndMovement(q, w.b);
-  assert.equal(w.sent.length, 1);
-  const alpha = q.members.filter(s => w.S.teamKeyFor(s) === 'alpha');
-  assert.equal(
-    w.sent[0].filter(id => alpha.some(s => s.id === id)).length,
-    2,
-    'one buddy covers while buddy + singleton move'
-  );
-  const live = pairForTeam(w, q, 'alpha');
-  assert.equal(live.state, 'cover-move');
-  assert.ok(live.moving != null && live.covering != null);
-  assert.ok(w.sent[0].includes(live.moving));
-  assert.ok(!w.sent[0].includes(live.covering));
-  assert.deepEqual(
-    q.members.map(s => JSON.stringify(s.destination || null)),
-    before,
-    'buddy/Squad Leader path did not write physical destinations'
-  );
-  const dose = w.S.buddyTelemetry(w.b);
-  assert.equal(dose.coverMoves, 1);
-  assert.equal(dose.cooperationActivations, 1);
-});
-
-test('flag defaults on; flag off is inert and preserves the legacy whole-fireteam bound', () => {
+/* 'cover/move cooperation narrows an authorized bound' tested the Squad Leader's legacy bound rotation, which a
+   controlled squad never runs (its bounds are 13e's). Pair state stays inspectable for scouts (15c) and telemetry. */
+test('flag defaults on; flag off is inert', () => {
   const parser = world();
   assert.equal(parser.S.parseBuddyPairs(''), true);
   assert.equal(parser.S.parseBuddyPairs('?buddyPairs=0'), false);
@@ -301,17 +255,6 @@ test('flag defaults on; flag off is inert and preserves the legacy whole-firetea
   assert.equal(w.S.buddyPairsOn(), false);
   assert.equal(w.S.updateBuddyPairs(q, w.b), null);
   assert.equal(q._buddyPairs, undefined);
-  const alpha = q.members
-    .filter(s => w.S.teamKeyFor(s) === 'alpha')
-    .map(s => s.id)
-    .sort((a, b) => a - b);
-  w.b.time = 20;
-  w.S.fireAndMovement(q, w.b);
-  assert.deepEqual(
-    w.sent[0].filter(id => alpha.includes(id)).sort((a, b) => a - b),
-    alpha,
-    'all legacy alpha movers receive the bound'
-  );
   assert.equal(w.S.buddyTelemetry(w.b), null);
 });
 
