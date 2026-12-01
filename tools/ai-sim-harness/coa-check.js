@@ -88,6 +88,10 @@ function world(search) {
       fireSupport: sq.members.filter(s => !s.dead)
     };
   };
+  /* Every squad is the controller's, as in play since #785; it takes every dispatch and does nothing here. The
+     course of action stays a Squad Leader judgement for a controlled squad (15j); bounds are the controller's,
+     and its COA gate is in tactical-covered-maneuver-check.js. */
+  r.BattleTacticalController = { controls: () => true, dispatch: () => true };
   return w;
 }
 /* A ten-man squad in fireteams alpha/bravo/charlie, `dead` casualties taken from the end of the list (the
@@ -120,7 +124,6 @@ function tick(w, sq, seconds, per) {
   }
   return out;
 }
-const bounds = w => w.events.filter(e => e.type === 'decision-bound').length;
 /* Bring a squad into contact and hold it there `seconds` seconds. */
 function contact(w, sq, seconds) {
   w.report.inContact = true;
@@ -214,7 +217,7 @@ test('the inputs are read off the squad: casualties over its establishment, the 
    rule itself; leaderless-intent continuation owns whether an absent Squad Leader is allowed to make a fresh
    COA decision during succession. Testing those two behaviors in the same assertion would weaken both contracts. */
 
-test('the COA follows the squad inside a contact, in both directions, and the bounds follow it', () => {
+test('the COA follows the squad inside a contact, in both directions', () => {
   const w = world('?coa=1'),
     sq = squad(w, { phase: 'assault' });
   calm(w, sq, 1);
@@ -222,17 +225,14 @@ test('the COA follows the squad inside a contact, in both directions, and the bo
   contact(w, sq, 0.3);
   assert.equal(sq.coa, 'assault', 'a fresh squad: assault');
   for (let i = 0; i < 4; i++) sq.members[9 - i].dead = true; /* four down: a tie, and assault wins a tie */
-  let auth = contact(w, sq, 1);
+  contact(w, sq, 1);
   assert.equal(sq.coa, 'assault');
-  assert.ok(auth.at(-1));
   sq.mind = { mean: 0.1, n: 6 }; /* shaken: defend now leads by 0.15 */
-  auth = contact(w, sq, 0.3);
+  contact(w, sq, 0.3);
   assert.equal(sq.coa, 'defend', 'no margin: the better score at once, inside the contact');
-  assert.ok(!auth.at(-1), 'and the bounds are held from that tick');
   sq.mind = { mean: 0, n: 6 }; /* the men calm down: the tie is assault again */
-  auth = contact(w, sq, 0.3);
+  contact(w, sq, 0.3);
   assert.equal(sq.coa, 'assault', 'it follows the inputs back too');
-  assert.ok(auth.at(-1));
   for (let i = 0; i < 6; i++) sq.members[9 - i].dead = true; /* six down, mid-contact */
   contact(w, sq, 0.3);
   assert.equal(sq.coa, 'defend', 'six of ten: defend');
@@ -266,72 +266,11 @@ test('a blink is not a decision: the COA is a function of the inputs, so the sam
   );
 });
 
-test('the COA gates bounds only in the bounding phases; outside them assault and defend are the same squad', () => {
-  const phases = Object.keys(world('?coa=1').S.states),
-    bounding = ['assault', 'capture', 'clear-town'];
-  assert.equal(phases.length, 11);
-  for (const phase of phases)
-    for (const leaderDown of [false, true]) {
-      const w = world('?coa=1&leaderlessIntent=0'),
-        sq = squad(w, { phase, leaderDown }),
-        auth = contact(w, sq, 1);
-      assert.equal(sq.coa, leaderDown ? 'defend' : 'assault');
-      assert.equal(
-        auth.every(Boolean),
-        bounding.includes(phase) && !leaderDown,
-        `${phase}, leader down ${leaderDown}`
-      );
-      assert.ok(
-        auth.every(a => a === auth[0]),
-        'no flicker inside a contact'
-      );
-    }
-});
-
-test('assault bounds a fireteam after BOUND_CYCLE; defend never does, and never rotates a team', () => {
-  for (const phase of ['assault', 'capture', 'clear-town']) {
-    const a = world('?coa=1'),
-      sa = squad(a, { phase });
-    contact(a, sa, 6.5);
-    assert.equal(bounds(a), 0, 'the first ' + a.S.boundCycle + ' s of a contact hold the bounds');
-    contact(a, sa, 1.5);
-    assert.equal(bounds(a), 1, phase + ': one bound in the first cycle after it');
-    assert.equal(a.events.find(e => e.type === 'decision-bound').data.team, 'alpha');
-    const d = world('?coa=1&leaderlessIntent=0'),
-      sd = squad(d, { phase, leaderDown: true });
-    contact(d, sd, 60);
-    assert.equal(sd.coa, 'defend');
-    assert.equal(bounds(d), 0, phase + ': defend sends no bound in a minute');
-    assert.equal(sd._boundTurn == null, true, 'and the team rotation never starts');
-    assert.equal(d.r.BattleLeases.get(sd, 'bound'), null);
-  }
-});
-
-test('explicitly off: sq.coa is never set and a squad with the leader down bounds like any other', () => {
+test('explicitly off: sq.coa is never set', () => {
   const w = world('?coa=0&leaderlessIntent=0'),
     sq = squad(w, { phase: 'assault', leaderDown: true, dead: 5, stress: 0.9 });
   contact(w, sq, 12);
   assert.equal(sq.coa, undefined);
-  assert.equal(bounds(w), 1);
-});
-
-test('a contact that blinks faster than BOUND_CYCLE never bounds, under either COA (each start renews the wait)', () => {
-  for (const search of ['', '?coa=1']) {
-    const w = world(search),
-      sq = squad(w, { phase: 'assault' });
-    for (let i = 0; i < 12; i++) {
-      contact(w, sq, 6); /* 6 s of contact, one tick of quiet, and again */
-      calm(w, sq, 0.15);
-    }
-    assert.equal(bounds(w), 0, search + ': 12 contacts of 6 s, no bound');
-    const steady = world(search),
-      ss = squad(steady, { phase: 'assault' });
-    contact(steady, ss, 100);
-    assert.ok(
-      bounds(steady) >= 8,
-      search + ': the same 100 s of unbroken contact bounds about every 7 s (' + bounds(steady) + ')'
-    );
-  }
 });
 
 test('_assaultAuthorized has one writer file (the Squad Leader)', () => {
