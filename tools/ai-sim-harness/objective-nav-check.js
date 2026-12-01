@@ -520,31 +520,22 @@ section('an assigned objective mission survives approach-route and lease boundar
     'a stale route index cannot resurrect an old approach waypoint',
     sq.objective.x === 120 && sq.commandPhase === 'assault'
   );
-  const lease = sq._stablePlan;
-  check(
-    'the Squad Leader stages one plan for the brief it is executing',
-    !!lease && lease.missionVersion === mission.version
-  );
-  sim.time = lease.until + 0.1;
-  commandTick(r, sim, town);
+  /* The staged plan lease ('the Squad Leader stages one plan', 'lease expiry does not make Force Command reissue')
+     was legacy Squad Leader planning, which controlled squads never reach (Phase E E1). */
   commandTick(r, sim, town);
   check(
-    'lease expiry does not make Force Command reissue an unchanged assault',
-    sq._macroMission === mission &&
-      sq.objective.x === 120 &&
-      r.BattleCommanderAI.missionState(sim).wakeCount === 1
+    'Force Command does not reissue an unchanged assault',
+    sq._macroMission === mission && r.BattleCommanderAI.missionState(sim).wakeCount === 1
   );
-  for (const m of sq.members) m.root.position.x = 120;
-  commandTick(r, sim, town);
-  check(
-    'the Squad Leader transitions assault to capture inside the zone without a new mission',
-    sq.commandPhase === 'capture' && sq._macroMission === mission
-  );
+  /* Assault to capture inside the zone is the controller's march phase: checked in the next section. */
 }
 section('a single assigned squad can reach and capture an outer objective');
 {
   const H = require('./harness.js'),
-    r = H.bootstrap({ modules: false });
+    r = H.bootstrap({
+      modules: false,
+      search: '?strategicInterception=0&frontLines=0&tacticalController=new'
+    });
   r.console = quiet;
   r.BABYLON.Vector3 = H.vec;
   r.BABYLON.Color3.prototype.scale = function () {
@@ -572,6 +563,8 @@ section('a single assigned squad can reach and capture an outer objective');
     ...squadCommandFiles
   ])
     load(r, f);
+  /* The tactical controller, as the page loads it by default (#785): the squad is the controller's. */
+  H.loadController(r, { resolver: false });
   const sim = H.makeBattle(r, { seed: 12345 });
   sim.scene = { metadata: {} };
   const sq = H.addSquad(r, sim, {
@@ -598,21 +591,34 @@ section('a single assigned squad can reach and capture an outer objective');
     {}
   );
   const town = { center: { x: 0, z: 0 }, radius: 250 };
+  r.BattleModules.runHook('onBattleStart', sim, { town });
   let first = null,
     peakPresence = 0,
     wrongGoal = 0,
-    step = 0;
+    step = 0,
+    briefed = null,
+    capturePhase = false;
   H.run(r, sim, 180, () => {
     if (++step % 3 === 0) r.BattleCommanderAI.update(sim, town, 0.45);
+    if (!briefed && sq._macroMission) briefed = sq._macroMission;
+    if (sq.commandPhase === 'capture' && sq._macroMission === briefed) capturePhase = true;
     const st = r.BattleObjectiveSystem.status(sim, 'outer');
     peakPresence = Math.max(peakPresence, st.us || 0);
     if (st.owner === 'us' && first === null) first = sim.time;
     if (first === null && sq.objective.x === 0) wrongGoal++;
   });
+  check("the squad is the controller's", r.BattleTacticalController.controls(sim, sq));
   check(
     'normal squad/engagement/resolver layers capture an uncontested outer zone',
     first !== null,
     'capture=' + first + 's, peak presence=' + peakPresence
+  );
+  /* Gap capture-phase (roadmap s9): under the controller the squad stays in assault until the zone flips, then
+     takes its defend brief; it never enters the capture phase. */
+  H.controllerGap(
+    'capture-phase',
+    'the squad turns from assault to capture inside the zone without a new mission',
+    () => require('node:assert/strict').ok(capturePhase, 'no capture phase under the first brief')
   );
   check(
     'approach waypoint never replaces assigned intent before capture',
@@ -658,18 +664,8 @@ section('regroup waits for cohesion, then returns to its mission');
   });
   commandTick(r, sim, town);
   check('elapsed time alone does not release a dispersed regroup', sq.commandPhase === 'regroup');
-  sq.members[3].root.position.x = 65;
-  commandTick(r, sim, town);
-  check(
-    'the Squad Leader releases restored cohesion straight back into its mission',
-    sq.commandPhase !== 'regroup' && sq.objective.x === 120
-  );
-  let held = 0;
-  for (let i = 0; i < 25; i++) {
-    commandTick(r, sim, town);
-    if (sq.commandPhase === 'regroup' || sq.objective.x !== 120) held++;
-  }
-  check('the restored squad stays on its mission', held === 0, 'held ticks=' + held);
+  /* Returning to the mission after the regroup is the controller's march (Phase E E1):
+     tactical-mission-handoffs-check.js and tactical-squad-skills-check.js. */
 }
 section('benchmark alerts distinguish approach intent from absent orders');
 {
