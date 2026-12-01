@@ -370,7 +370,23 @@ function run(root, battle, seconds, onTick) {
     if (onTick) onTick(battle);
   }
 }
+/* Phase E (spec 002): a check of behaviour the tactical controller does not provide yet. The body must still fail;
+   when it passes, the gap is closed and the check goes back to an ordinary test. Every gap id is listed with its
+   evidence in docs/architecture/AI_SKILLS_ROADMAP.md section 9, the one home of the list. Returns whether it ran. */
+function controllerGap(id, name, fn) {
+  let failure = null;
+  try {
+    fn();
+  } catch (e) {
+    failure = e;
+  }
+  if (!failure)
+    throw new Error('controller gap ' + id + ' is closed: "' + name + '" passes; make it a test again');
+  console.log('GAP ' + id + ' ' + name + ' :: ' + String(failure.message).split('\n')[0].slice(0, 200));
+  return true;
+}
 module.exports = {
+  controllerGap,
   bootstrap,
   startBattle,
   makeBattle,
