@@ -218,92 +218,71 @@ section('cover is used when it is there');
 
 section('a squad in contact stops marching (base of fire)');
 {
-  /* Covered field at rifle range, so the fight lasts long enough to observe the bound cycle
+  /* Covered field at rifle range, so the fight lasts long enough to observe a bound cycle
      instead of both squads wiping each other out in the open. */
   const obstacles = [];
   for (let x = -40; x <= 40; x += 7) obstacles.push(cover(x, -46, 'hedge'));
   for (let x = -40; x <= 40; x += 7) obstacles.push(cover(x, 46, 'hedge'));
   const { root, battle, us } = duel({ gap: 130, obstacles });
-  /* Only an assault-authorized Squad Leader phase may bound (16-squad-plan-stability.js fireAndMovement). */
-  us.commandPhase = 'assault';
+  /* An assault brief is what lets the controller's covered maneuver (13e) bound from the approach phase. */
+  us._macroMission.action = 'assault';
   H.run(root, battle, 3);
   const L = root.BattleLeases,
-    boundUntil = () => L.until(us, 'bound'),
+    CM = root.BattleTacticalCoveredManeuver,
     bounding = () => L.holds(us, 'bound', battle.time);
-  /* The Squad Leader's own rule (fireAndMovement): some fireteam has a man free to move (not suppressed, reloading, on a
-     gun or short of ammunition) while at least two others keep shooting. A squad cut to five with two men pinned has
-     three shooters and no team that can leave without stripping the base of fire: it cannot bound, and that is
-     right. (Found by sweeping seeds 1..40 with cover chosen to be fought from: 15, 27 and 29 reached that state and
-     the weaker precondition below called it a missed bound.) */
-  const TEAMS = ['alpha', 'bravo', 'charlie'],
-    SQ = root.SquadAI;
-  const free = m =>
-    !m.dead &&
-    !(m.suppressedUntil > battle.time) &&
-    !m.reloading &&
-    !m.clearingStoppage &&
-    !m.outOfAmmo &&
-    !SQ.isMachineGun(m);
-  const shooting = m =>
-    !m.dead && m.eng && m.eng.state === 'engage' && !(m.suppressedUntil > battle.time) && !m.reloading;
-  const aTeamCouldGo = () =>
-    TEAMS.some(t => {
-      const movers = us.members.filter(m => free(m) && (!m._fireteamKey || m._fireteamKey === t));
-      return movers.length > 0 && us.members.filter(m => shooting(m) && movers.indexOf(m) < 0).length >= 2;
-    });
-  /* Men change state after the Leader's command tick, so a team that could go this tick goes the next: a miss is the
-     condition holding on two ticks running (a leader that never grants misses every one). */
-  let couldStreak = 0,
-    boundSeconds = 0,
+  /* Phase E E1: the bound is the controller's (13e covered maneuver). The old miss detector read the Squad
+     Leader's _assaultAuthorized, which nothing writes any more, so it could never fire; these checks read the
+     controller's own window record instead. `eligibleTicks` is the canary: ticks in contact with a threat
+     report the covered maneuver can bound against (its own precondition, 13e reports()). */
+  let boundSeconds = 0,
     contactSeconds = 0,
-    missedBounds = 0,
+    eligibleTicks = 0,
     creepInContact = 0,
     last = { x: us.orderAnchor.x, z: us.orderAnchor.z, contact: us.inContact, bound: bounding() };
   H.run(root, battle, 40, () => {
-    /* In contact the anchor advances only during an authorised bound (Squad Leader advanceSquadAnchor);
-       once contact breaks it may march. Total distance is the dice, creeping outside a bound is not. */
+    /* In contact the anchor advances only during a bound; once contact breaks it may march. */
     if (last.contact && us.inContact && !last.bound && !bounding() && us.state !== 'retreat')
       creepInContact += Math.hypot(us.orderAnchor.x - last.x, us.orderAnchor.z - last.z);
-    /* With a shorter BOUND_CYCLE (7s), contact blips between ticks can briefly make the squad
-       not-in-contact, allowing the anchor to advance. Tolerate a small amount of creep from
-       these blips — the test was calibrated for BOUND_CYCLE=9. */
     last = { x: us.orderAnchor.x, z: us.orderAnchor.z, contact: us.inContact, bound: bounding() };
     if (us.inContact) contactSeconds += H.AI_TICK;
     if (bounding()) boundSeconds += H.AI_TICK;
-    /* Whether a bound actually happens in any given 40 seconds depends on whether the squad spent
-       them pinned, which is the dice talking. What must always hold is that a squad which COULD
-       bound did: every precondition satisfied and still no bound is the regression that stopped
-       squads advancing. fireAndMovement authorises on the same tick the conditions are met, so from
-       out here this should never be observable. A squad that breaks this tick is not one: the
-       counts were taken before its men turned to withdraw, and a retreat outranks a bound. */
+    const lead = root.SquadAI.leaderOf(us);
     if (
       us.inContact &&
       us.state !== 'retreat' &&
-      us._assaultAuthorized &&
-      (us.effectiveCount || 0) >= 2 &&
-      (us.pinnedCount || 0) < (us.effectiveCount || 0) &&
-      !L.holds(us, 'bound-cycle', battle.time) &&
-      !bounding() &&
-      aTeamCouldGo()
-    ) {
-      if (++couldStreak >= 2) missedBounds++;
-    } else couldStreak = 0;
+      lead &&
+      root.BattleCoverPositions.boundThreats(lead, battle).length
+    )
+      eligibleTicks++;
   });
+  const cm = CM.summary(us);
   check(
     'the squad spends the fight in contact',
     contactSeconds > 10,
     'contact seconds=' + contactSeconds.toFixed(1)
   );
-  check(
-    'a squad that could bound, did',
-    missedBounds === 0,
-    missedBounds + ' ticks with a base of fire and no bound'
+  /* Gap duel-bound (roadmap s9): in this duel the squad is in contact for 20-30 s on every seed, but its leader
+     never holds a threat report the covered maneuver accepts, so no window starts (reason
+     no-authorized-contact). Cause not yet traced; recorded per the owner's 2026-12-01 call. */
+  gapCheck(
+    'duel-bound',
+    'a squad on an assault brief in contact starts a covered bound',
+    cm.windowsStarted > 0,
+    'contact ' +
+      contactSeconds.toFixed(1) +
+      's, threat-report ticks ' +
+      eligibleTicks +
+      ', windows ' +
+      cm.windowsStarted +
+      ', reason ' +
+      cm.reason
   );
-  check(
-    'bounds are a fraction of the fight, not the default',
-    boundSeconds < contactSeconds * 0.6,
-    'bound ' + boundSeconds.toFixed(1) + 's of ' + contactSeconds.toFixed(1) + 's in contact'
-  );
+  if (cm.windowsStarted > 0)
+    check(
+      'bounds are a fraction of the fight, not the default',
+      boundSeconds < contactSeconds * 0.6,
+      'bound ' + boundSeconds.toFixed(1) + 's of ' + contactSeconds.toFixed(1) + 's in contact'
+    );
   check(
     'the order anchor advances in contact only during a bound',
     creepInContact <= 15,

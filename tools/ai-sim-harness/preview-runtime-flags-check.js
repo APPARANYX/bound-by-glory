@@ -8,7 +8,8 @@ const path = require('node:path');
 const { loadModule } = require('./module-loader');
 const repo = path.resolve(__dirname, '../..');
 const names = ['strategicInterception', 'motorTransport', 'aerialRecon', 'interception', 'truckCollision'];
-const skillFlags = [
+/* The S1 rollback flags were deleted in Phase E E1; the page no longer forwards them. */
+const deletedSkillFlags = [
   'controllerDefensivePosts',
   'controllerRegroup',
   'controllerRecon',
@@ -19,7 +20,7 @@ const inputs = Array.from({ length: 32 }, (_, mask) =>
   Object.fromEntries(
     names
       .map((name, bit) => [name, mask & (1 << bit) ? '1' : '0'])
-      .concat(skillFlags.map((name, bit) => [name, mask & (1 << bit) ? '1' : '0']))
+      .concat(deletedSkillFlags.map(name => [name, '0']))
   )
 );
 inputs.forEach((q, i) => {
@@ -63,8 +64,8 @@ for (const profile of ['strategic', 'legacy'])
     assert.equal(forwarded.get('controllerGrenadeArea'), inputs[index].controllerGrenadeArea);
     assert.equal(forwarded.get('controllerReleaseFinal'), inputs[index].controllerReleaseFinal);
     assert.equal(forwarded.get('controllerBoundRecovery'), inputs[index].controllerBoundRecovery);
-    skillFlags.forEach(name =>
-      assert.equal(forwarded.get(name), inputs[index][name], 'S1 rollback forwarding: ' + name)
+    deletedSkillFlags.forEach(name =>
+      assert.equal(forwarded.get(name), null, 'deleted S1 rollback flag still forwarded: ' + name)
     );
     const hooks = {};
     const root = {

@@ -302,6 +302,7 @@ Not blockers for the default switch. Each needs a confirmed failure before a fix
 - `defender-leaves-covered-post` (`hill-stalemate-check.js`): behind a crest that blocks every shot, the defender's phase drops to approach within 10 s and it walks about 40 m off its post (legacy under 12 m).
 - `blocked-report` (`execution-contract-check.js`, 7 tests): each renewed formation order restarts a sealed man's blocked episode, so a mostly blocked squad is never reported to the General.
 - `route-transition-plain-legs` (`route-transition-check.js`): the route-transition lease is granted only on building legs, so the route stall diagnostic is silent on ordinary legs.
+- `duel-bound` (`run.js`, all 8 seeds): a squad on an assault brief in a hedged duel is in contact 20-30 s, but its leader never holds a threat report the covered maneuver accepts (13e `no-authorized-contact`), so it never bounds. Cause not yet traced.
 - `run.js` (seed-dependent): men rarely take nearby cover (Engagement's cover seek is skipped for controlled squads), contact-broken alert hold fails on 4 of 8 seeds, no suppression of a lost target's known position on seed 21.
 
 **Diagnostics and benchmark harness:**
