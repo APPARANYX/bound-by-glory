@@ -187,6 +187,11 @@ function bootstrap(opts) {
       for (const f of CONTROLLER_MODULES) load(root, f);
     }
   }
+  /* {ownedSquads:true}: every squad is the controller's but no skill runs, so a unit fixture exercises the retained
+     Squad Leader services (casualties, succession, regroup, retreat, recon, transport) exactly as controlled squads
+     reach them in play. A fixture that needs the controller's own skills uses {controller:true}. */
+  if (opts.ownedSquads || process.env.HARNESS_OWNED_SQUADS === '1')
+    root.BattleTacticalController = { controls: () => true, dispatch: () => true };
   return root;
 }
 const CONTROLLER_MODULES = [

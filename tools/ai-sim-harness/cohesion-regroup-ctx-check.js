@@ -62,7 +62,7 @@ function test(name, fn) {
   console.log('PASS ' + name);
 }
 function world(audit) {
-  const r = H.bootstrap({ modules: false }),
+  const r = H.bootstrap({ modules: false, ownedSquads: true }),
     systems = {},
     events = [];
   r.BattleModules = {

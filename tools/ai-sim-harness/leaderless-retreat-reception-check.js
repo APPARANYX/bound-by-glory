@@ -19,7 +19,7 @@ function test(name, fn) {
 
 function world() {
   H.resetIds();
-  const r = H.bootstrap({ search: '' });
+  const r = H.bootstrap({ search: '', ownedSquads: true });
   const b = H.makeBattle(r, { seed: 41 });
   const q = H.addSquad(r, b, { id: 'us-0', faction: 'us', x: 0, z: 100, objective: { x: 0, z: 260 } });
   q.home = { x: 0, z: 0 };
