@@ -450,19 +450,16 @@ test('a controller order is carried by Squad Command, not by the legacy fireteam
   assert.equal(again.data.publishKey, 'controller:' + res.actionId, 'no fireteam slot was published over it');
 });
 
-test('switching back ends the controller order at its owner; legacy fireteams publish again', () => {
-  const w = moving(),
-    res = w.ctx.request('movement.move', w.s.id, { point: { x: 5, z: 20 } }),
-    req = w.seen[w.seen.length - 1],
-    CR = w.r.BattleCommandReception;
+test('switching back ends the controller order at its owner', () => {
+  const w = moving();
+  w.ctx.request('movement.move', w.s.id, { point: { x: 5, z: 20 } });
+  const req = w.seen[w.seen.length - 1];
   assert.equal(w.TC.requestMode(w.b, w.q, 'legacy').reason, 'switched');
   assert.equal(w.TC.summary(w.b).actions, 0);
   assert.equal(w.OA.stage(req).stage, 'cancelled');
   assert.equal(w.r.BattleSquadStability.controllerMovement.current(w.s, null), false);
-  w.b.time += 0.5;
-  w.r.SquadAI.updateSquad(w.q, w.b);
-  const rec = CR.peek(w.s, w.b, 'movement', 'soldier:' + String(w.s.id));
-  assert.notEqual(rec.data.publishKey, 'controller:' + res.actionId, 'Meso’s own slot replaced it');
+  /* Before Phase E E1 the Squad Leader's own fireteam slot published again here; a squad nobody controls now
+     gets no Meso order. */
 });
 
 /* us-defend seed pr793-m3-20261108-0011, ge-3 soldier 86 at t 549-556: the controller released his

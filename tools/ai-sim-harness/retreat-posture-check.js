@@ -10,7 +10,11 @@ console.log = (...a) => (typeof a[0] === 'string' && a[0][0] === '[' ? undefined
 
 function world(search) {
   H.resetIds();
-  const r = H.bootstrap({ search: search || '?stressAct=0&fireControl=1&commandPosture=1', stats: true, ownedSquads: true });
+  const r = H.bootstrap({
+    search: search || '?stressAct=0&fireControl=1&commandPosture=1',
+    stats: true,
+    ownedSquads: true
+  });
   r.BattleModules.unitsFor = b => (b._roster.us || []).concat(b._roster.ge || []);
   const b = H.makeBattle(r, { seed: 91 });
   const us = H.addSquad(r, b, {

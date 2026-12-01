@@ -5,129 +5,204 @@
    The Squad Leader still owns the shared fire-control decision. Command Reception owns only the
    per-man receipt/adoption sidecar, and Engagement remains the sole executor of stance/fire permission.
    The behavior is opt-in with ?commandPosture=1 while benchmark validation is pending. */
-const assert=require('node:assert/strict'),H=require('./harness');
-const log=console.log;console.log=(...a)=>(typeof a[0]==='string'&&a[0][0]==='['?undefined:log(...a));
-let n=0;function test(name,fn){fn();n++;console.log('PASS '+name);}
+const assert = require('node:assert/strict'),
+  H = require('./harness');
+const log = console.log;
+console.log = (...a) => (typeof a[0] === 'string' && a[0][0] === '[' ? undefined : log(...a));
+let n = 0;
+function test(name, fn) {
+  fn();
+  n++;
+  console.log('PASS ' + name);
+}
 
-function world(search,range){
+function world(search, range) {
   H.resetIds();
-  const r=H.bootstrap({search:(search||'?stressAct=0&fireControl=1&commandPosture=1')+'&tacticalController=new',stats:true,controller:true});
-  r.BattleModules.unitsFor=b=>(b._roster.us||[]).concat(b._roster.ge||[]);
-  const b=H.makeBattle(r,{seed:91});
-  const us=H.addSquad(r,b,{id:'us-0',faction:'us',x:0,z:0,objective:{x:0,z:200},facing:0});
-  const ge=H.addSquad(r,b,{id:'ge-0',faction:'ge',x:0,z:range||100,objective:{x:0,z:-200},facing:Math.PI});
-  const foe=ge.members[0];ge.members.slice(1).forEach(s=>s.dead=true);
-  H.startBattle(r,b);
-  assert.ok(r.BattleTacticalController.controls(b,us),"the squad is the controller's");
-  us.commandPhase='assault';
-  us.members.forEach(s=>{s.target=foe;s.root.rotation.y=0;s.moving=false;s.moveSpeed=0;s.suppressedUntil=0;});
-  if(r.SquadAI.soldierBeliefsOn&&r.SquadAI.soldierBeliefsOn())
-    us.members.forEach(s=>r.SquadAI.rememberSeen(s,foe,b,true,'fixture-first-sight'));
-  us.contact={unit:foe,x:foe.root.position.x,z:foe.root.position.z,at:b.time,seenBy:us.members[2].id,stance:'stand',firstHandAt:b.time};
-  return{r,b,us,ge,foe,E:r.BattleEngagement,Q:r.BattleSquadStability,C:r.BattleCommandReception};
+  const r = H.bootstrap({
+    search: (search || '?stressAct=0&fireControl=1&commandPosture=1') + '&tacticalController=new',
+    stats: true,
+    controller: true
+  });
+  r.BattleModules.unitsFor = b => (b._roster.us || []).concat(b._roster.ge || []);
+  const b = H.makeBattle(r, { seed: 91 });
+  const us = H.addSquad(r, b, {
+    id: 'us-0',
+    faction: 'us',
+    x: 0,
+    z: 0,
+    objective: { x: 0, z: 200 },
+    facing: 0
+  });
+  const ge = H.addSquad(r, b, {
+    id: 'ge-0',
+    faction: 'ge',
+    x: 0,
+    z: range || 100,
+    objective: { x: 0, z: -200 },
+    facing: Math.PI
+  });
+  const foe = ge.members[0];
+  ge.members.slice(1).forEach(s => (s.dead = true));
+  H.startBattle(r, b);
+  assert.ok(r.BattleTacticalController.controls(b, us), "the squad is the controller's");
+  us.commandPhase = 'assault';
+  us.members.forEach(s => {
+    s.target = foe;
+    s.root.rotation.y = 0;
+    s.moving = false;
+    s.moveSpeed = 0;
+    s.suppressedUntil = 0;
+  });
+  if (r.SquadAI.soldierBeliefsOn && r.SquadAI.soldierBeliefsOn())
+    us.members.forEach(s => r.SquadAI.rememberSeen(s, foe, b, true, 'fixture-first-sight'));
+  us.contact = {
+    unit: foe,
+    x: foe.root.position.x,
+    z: foe.root.position.z,
+    at: b.time,
+    seenBy: us.members[2].id,
+    stance: 'stand',
+    firstHandAt: b.time
+  };
+  return { r, b, us, ge, foe, E: r.BattleEngagement, Q: r.BattleSquadStability, C: r.BattleCommandReception };
 }
 /* The controller's fire-control skill decides HOLD or OPEN (13d) and publishes through 13b fire.control into the
    Squad Leader's single writer (16 controllerFireControl -> 15a). The fixture publishes that decision directly. */
-function command(w,state){
-  const fc=w.Q.controllerFireControl.publish(w.us,w.b,{state:state||'hold',targetId:String(w.foe.id)});
-  assert.ok(fc,'the controller publishes '+(state||'hold'));
+function command(w, state) {
+  const fc = w.Q.controllerFireControl.publish(w.us, w.b, {
+    state: state || 'hold',
+    targetId: String(w.foe.id)
+  });
+  assert.ok(fc, 'the controller publishes ' + (state || 'hold'));
   return w.us.fireControl;
 }
-function rec(w,s){return w.C.snapshot(s,w.b).records['posture-fire|squad'];}
-function adopted(w,s){return w.C.adopted(s,w.b,'posture-fire','squad');}
+function rec(w, s) {
+  return w.C.snapshot(s, w.b).records['posture-fire|squad'];
+}
+function adopted(w, s) {
+  return w.C.adopted(s, w.b, 'posture-fire', 'squad');
+}
 
-test('posture adoption is default-on after Phase 0E benchmark validation',()=>{
-  assert.equal(world('?stressAct=0&fireControl=1').C.postureEnabled(),true,'default battle now uses posture adoption');
-  assert.equal(world('?stressAct=0&fireControl=1&commandPosture=0').C.postureEnabled(),false,'?commandPosture=0 is the legacy control arm');
-  assert.equal(world('?stressAct=0&fireControl=1&commandPosture=1').C.postureEnabled(),true);
+test('posture adoption is default-on after Phase 0E benchmark validation', () => {
+  assert.equal(
+    world('?stressAct=0&fireControl=1').C.postureEnabled(),
+    true,
+    'default battle now uses posture adoption'
+  );
+  assert.equal(
+    world('?stressAct=0&fireControl=1&commandPosture=0').C.postureEnabled(),
+    false,
+    '?commandPosture=0 is the legacy control arm'
+  );
+  assert.equal(world('?stressAct=0&fireControl=1&commandPosture=1').C.postureEnabled(), true);
 });
 
-test('a fresh HOLD order is not personal truth until that soldier adopts it',()=>{
-  const w=world(),man=w.us.members[4];
-  const fc=command(w);
-  assert.equal(fc.state,'hold');
-  const pending=rec(w,man);
-  assert.ok(pending&&pending.adoptedAt>w.b.time,JSON.stringify(pending));
-  assert.equal(adopted(w,man),null,'no previously adopted posture order');
-  assert.equal(w.E.fireAuthorized(man,w.b),true,'the new squad HOLD is not psychic');
+test('a fresh HOLD order is not personal truth until that soldier adopts it', () => {
+  const w = world(),
+    man = w.us.members[4];
+  const fc = command(w);
+  assert.equal(fc.state, 'hold');
+  const pending = rec(w, man);
+  assert.ok(pending && pending.adoptedAt > w.b.time, JSON.stringify(pending));
+  assert.equal(adopted(w, man), null, 'no previously adopted posture order');
+  assert.equal(w.E.fireAuthorized(man, w.b), true, 'the new squad HOLD is not psychic');
 
-  w.b.time=pending.adoptedAt+0.001;
-  const active=adopted(w,man);
-  assert.equal(active.data.state,'hold');
-  assert.equal(w.E.fireAuthorized(man,w.b),false,'HOLD applies after personal adoption');
-  w.E.updateSoldier(man,w.b);
-  assert.equal(man.prone,true,'Engagement, not Command Reception, executes the adopted low posture');
+  w.b.time = pending.adoptedAt + 0.001;
+  const active = adopted(w, man);
+  assert.equal(active.data.state, 'hold');
+  assert.equal(w.E.fireAuthorized(man, w.b), false, 'HOLD applies after personal adoption');
+  w.E.updateSoldier(man, w.b);
+  assert.equal(man.prone, true, 'Engagement, not Command Reception, executes the adopted low posture');
 });
 
-test('one HOLD command yields staggered individual execution instead of a same-tick squad flip',()=>{
-  const w=world();command(w);
-  const men=w.us.members.filter(s=>!s.dead),rows=men.map(s=>({s,r:rec(w,s)}));
-  const times=rows.map(x=>x.r.adoptedAt).sort((a,b)=>a-b);
-  assert.ok(new Set(times).size>1,'personal adoption deadlines differ');
-  const probe=(times[2]+times[7])/2;
-  w.b.time=probe;
-  const blocked=rows.filter(x=>!w.E.fireAuthorized(x.s,w.b)).length;
-  assert.ok(blocked>0&&blocked<men.length,'some men have HOLD while others have not: '+blocked+'/'+men.length);
-});
-
-test('an adopted HOLD remains effective until the replacement OPEN is personally adopted',()=>{
-  const w=world(),man=w.us.members[6];
+test('one HOLD command yields staggered individual execution instead of a same-tick squad flip', () => {
+  const w = world();
   command(w);
-  let hold=rec(w,man);
-  w.b.time=hold.adoptedAt+0.01;
-  assert.equal(w.E.fireAuthorized(man,w.b),false);
+  const men = w.us.members.filter(s => !s.dead),
+    rows = men.map(s => ({ s, r: rec(w, s) }));
+  const times = rows.map(x => x.r.adoptedAt).sort((a, b) => a - b);
+  assert.ok(new Set(times).size > 1, 'personal adoption deadlines differ');
+  const probe = (times[2] + times[7]) / 2;
+  w.b.time = probe;
+  const blocked = rows.filter(x => !w.E.fireAuthorized(x.s, w.b)).length;
+  assert.ok(
+    blocked > 0 && blocked < men.length,
+    'some men have HOLD while others have not: ' + blocked + '/' + men.length
+  );
+});
+
+test('an adopted HOLD remains effective until the replacement OPEN is personally adopted', () => {
+  const w = world(),
+    man = w.us.members[6];
+  command(w);
+  let hold = rec(w, man);
+  w.b.time = hold.adoptedAt + 0.01;
+  assert.equal(w.E.fireAuthorized(man, w.b), false);
 
   /* The controller replaces the HOLD with OPEN. */
-  w.b.time=Math.max(w.b.time+0.15,2.0);
-  const fc=command(w,'open');
-  assert.equal(fc.state,'open','the replacement order is published');
-  const open=rec(w,man);
-  assert.equal(open.data.state,'open');
-  assert.equal(adopted(w,man).data.state,'hold','old adopted order remains active while OPEN is pending');
-  assert.equal(w.E.fireAuthorized(man,w.b),false);
+  w.b.time = Math.max(w.b.time + 0.15, 2.0);
+  const fc = command(w, 'open');
+  assert.equal(fc.state, 'open', 'the replacement order is published');
+  const open = rec(w, man);
+  assert.equal(open.data.state, 'open');
+  assert.equal(adopted(w, man).data.state, 'hold', 'old adopted order remains active while OPEN is pending');
+  assert.equal(w.E.fireAuthorized(man, w.b), false);
 
-  w.b.time=open.adoptedAt+0.001;
-  assert.equal(adopted(w,man).data.state,'open');
-  assert.equal(w.E.fireAuthorized(man,w.b),true);
+  w.b.time = open.adoptedAt + 0.001;
+  assert.equal(adopted(w, man).data.state, 'open');
+  assert.equal(w.E.fireAuthorized(man, w.b), true);
 });
 
-test('personal incoming fire bypasses an adopted HOLD immediately without rewriting the command',()=>{
-  const w=world(),man=w.us.members[5];
+test('personal incoming fire bypasses an adopted HOLD immediately without rewriting the command', () => {
+  const w = world(),
+    man = w.us.members[5];
   command(w);
-  const hold=rec(w,man);
-  w.b.time=hold.adoptedAt+0.001;
-  assert.equal(w.E.fireAuthorized(man,w.b),false);
-  man.mind=man.mind||{};man.mind.lastIncomingAt=w.b.time;
-  assert.equal(w.E.fireAuthorized(man,w.b),true,'survival return fire beats the squad HOLD');
-  assert.equal(adopted(w,man).data.state,'hold','the personal reflex did not mutate Squad Leader intent');
+  const hold = rec(w, man);
+  w.b.time = hold.adoptedAt + 0.001;
+  assert.equal(w.E.fireAuthorized(man, w.b), false);
+  man.mind = man.mind || {};
+  man.mind.lastIncomingAt = w.b.time;
+  assert.equal(w.E.fireAuthorized(man, w.b), true, 'survival return fire beats the squad HOLD');
+  assert.equal(adopted(w, man).data.state, 'hold', 'the personal reflex did not mutate Squad Leader intent');
 });
 
-test('precision permission is also personal: only the adopted designated shooter may fire',()=>{
-  const w=world(),shot=w.us.members[3],other=w.us.members[4];
-  w.b.time=7;
-  w.C.publish(w.us,w.b,'posture-fire',w.us.members,{
-    scope:'squad',action:'fire-control-precision',signature:'precision|enemy|'+shot.id,
-    spatial:false,data:{state:'precision',targetId:String(w.foe.id),shooterId:String(shot.id)}
+test('precision permission is also personal: only the adopted designated shooter may fire', () => {
+  const w = world(),
+    shot = w.us.members[3],
+    other = w.us.members[4];
+  w.b.time = 7;
+  w.C.publish(w.us, w.b, 'posture-fire', w.us.members, {
+    scope: 'squad',
+    action: 'fire-control-precision',
+    signature: 'precision|enemy|' + shot.id,
+    spatial: false,
+    data: { state: 'precision', targetId: String(w.foe.id), shooterId: String(shot.id) }
   });
-  const sr=rec(w,shot),or=rec(w,other);
-  w.b.time=Math.max(sr.adoptedAt,or.adoptedAt)+0.001;
-  assert.equal(w.E.fireAuthorized(shot,w.b),true);
-  assert.equal(w.E.fireAuthorized(other,w.b),false);
+  const sr = rec(w, shot),
+    or = rec(w, other);
+  w.b.time = Math.max(sr.adoptedAt, or.adoptedAt) + 0.001;
+  assert.equal(w.E.fireAuthorized(shot, w.b), true);
+  assert.equal(w.E.fireAuthorized(other, w.b), false);
 });
 
-test('legacy/control arm still reads shared squad fireControl immediately',()=>{
-  const w=world('?stressAct=0&fireControl=1&commandPosture=0&commandMovement=0&commandRelay=0'),man=w.us.members[4];
-  const fc=command(w);
-  assert.equal(fc.state,'hold');
-  assert.equal(w.E.fireAuthorized(man,w.b),false,'legacy shared HOLD is immediate');
-  assert.equal(w.C.telemetry(w.b).behaviorNeutral,true);
+test('legacy/control arm still reads shared squad fireControl immediately', () => {
+  const w = world('?stressAct=0&fireControl=1&commandPosture=0&commandMovement=0&commandRelay=0'),
+    man = w.us.members[4];
+  const fc = command(w);
+  assert.equal(fc.state, 'hold');
+  assert.equal(w.E.fireAuthorized(man, w.b), false, 'legacy shared HOLD is immediate');
+  assert.equal(w.C.telemetry(w.b).behaviorNeutral, true);
 });
 
-test('Command Reception remains a sidecar and does not become a stance/fire owner',()=>{
-  const fs=require('node:fs'),path=require('node:path');
-  const src=fs.readFileSync(path.join(H.REPO,'battle/modules/18-command-reception.js'),'utf8');
-  assert.doesNotMatch(src,/\.(?:destination|orderDestination|target|prone|crawling|tacticalCrouch|fireReadyAt)\s*=/);
-  assert.doesNotMatch(src,/\b(?:Math\.random|battle\.random)\s*\(/);
+test('Command Reception remains a sidecar and does not become a stance/fire owner', () => {
+  const fs = require('node:fs'),
+    path = require('node:path');
+  const src = fs.readFileSync(path.join(H.REPO, 'battle/modules/18-command-reception.js'), 'utf8');
+  assert.doesNotMatch(
+    src,
+    /\.(?:destination|orderDestination|target|prone|crawling|tacticalCrouch|fireReadyAt)\s*=/
+  );
+  assert.doesNotMatch(src, /\b(?:Math\.random|battle\.random)\s*\(/);
 });
 
-console.log(n+' command-posture checks passed');
+console.log(n + ' command-posture checks passed');

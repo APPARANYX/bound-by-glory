@@ -198,7 +198,7 @@ test('actor requests respect the transport owner through boarding, ride and the 
   }
 });
 
-test('fireAndMovement: contact reporting stays with Engagement; fire control and bounds go to the provider', () => {
+test("fireAndMovement: contact reporting stays with Engagement; fire control and bounds are the provider's alone", () => {
   const w = world();
   owned(w);
   run(w, 6);
@@ -214,7 +214,8 @@ test('fireAndMovement: contact reporting stays with Engagement; fire control and
   );
   assert.equal(w.us.fireControl == null, true, 'no legacy fire-control order');
   assert.equal(w.r.BattleLeases.get(w.us, 'bound'), null, 'no legacy bound lease');
-  assert.ok(w.ge.fireControl, 'the legacy side still runs fire control');
+  /* Phase E E1: no legacy Squad Leader decision is reachable; the uncontrolled side gets no fire control. */
+  assert.equal(w.ge.fireControl == null, true, 'the uncontrolled side runs no legacy fire control');
 });
 
 test('engagement: retreat, grenade completion and station execution stay; ordinary drills and suppressors go', () => {
@@ -358,7 +359,7 @@ test('controller handoff clears native fire control, local task and tactical pos
   assert.equal(w.TC.mode(w.b, w.us), 'new');
 });
 
-test('station selection: maintenance stays with the hardpoint owner; automatic claims go to the provider', () => {
+test("station selection: maintenance stays with the hardpoint owner; automatic claims are the provider's alone", () => {
   const w = world(),
     threats = [];
   w.r.BattleNavigation = { firingStations: [], movementClear: () => true, rejectedWindows: [] };
@@ -376,10 +377,8 @@ test('station selection: maintenance stays with the hardpoint owner; automatic c
   hp.onCommanderTick(w.b);
   assert.equal(count(w, 'stationSelection', w.us), 1);
   assert.equal(count(w, 'stationSelection', w.ge), 0);
-  assert.ok(
-    threats.length > 0 && threats.every(id => id === 'ge-0'),
-    'only the legacy side searches for posts'
-  );
+  /* Phase E E1: the hardpoint owner's automatic selection for uncontrolled squads was deleted. */
+  assert.deepEqual(threats, [], 'no side searches for posts outside the provider');
   assert.ok(w.b._tacticalPositionSummary, 'the owner still maintains and publishes');
 });
 

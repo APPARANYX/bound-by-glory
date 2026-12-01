@@ -518,9 +518,6 @@
   function telemetry(sim, type, data) {
     if (root.BattleTelemetry) root.BattleTelemetry.record(type, data, sim);
   }
-  function leaseSeconds(phase) {
-    return DEFENSIVE[phase] ? DEFENSE_LEASE : ASSAULT_LEASE;
-  }
   function signature(sq) {
     var p = (sq && sq.objective) || {};
     return [
@@ -618,12 +615,7 @@
       : function () {
           return null;
         },
-    clearFireControl = _fc ? _fc.clearFireControl : function () {},
-    updateFireControl = _fc
-      ? _fc.updateFireControl
-      : function () {
-          return null;
-        };
+    clearFireControl = _fc ? _fc.clearFireControl : function () {};
   /* Leaderless-intent functions are extracted to 15d-squad-leader-leaderless-intent.js.
      The factory is called after the shared utilities and the LEADERLESS_INTENT_ON flag are
      in scope; teamKeyFor and missionVersion are hoisted function declarations, so passing
@@ -1581,17 +1573,6 @@
     return null;
   }
 
-  function tasksFor(phase) {
-    if (phase === 'defend' || phase === 'hold')
-      return { command: 'control', alpha: 'hold-left', bravo: 'hold-right', charlie: 'local-reserve' };
-    if (phase === 'flank')
-      return { command: 'control', alpha: 'support-by-fire', bravo: 'flank', charlie: 'follow-assault' };
-    if (phase === 'capture' || phase === 'clear-town')
-      return { command: 'control', alpha: 'support-by-fire', bravo: 'clear/maneuver', charlie: 'secure' };
-    if (phase === 'support-hold')
-      return { command: 'control', alpha: 'support-by-fire', bravo: 'support-by-fire', charlie: 'security' };
-    return { command: 'control', alpha: 'support-by-fire', bravo: 'maneuver', charlie: 'assault/reserve' };
-  }
   function teamKeyFor(s) {
     var i = +s.slotIndex || 0;
     if (i <= 1) return 'command';
@@ -1639,49 +1620,6 @@
     syncTasks(sq, null);
     return true;
   }
-  function stagePlan(sim, sq) {
-    var phase = String(sq.commandPhase || '');
-    if (!TACTICAL[phase] || sq.state === 'retreat' || EMERGENCY[phase]) return null;
-    var serial = (+sq._engagementPlanSerial || 0) + 1,
-      p = {
-        serial: serial,
-        status: sq.inContact ? 'active' : 'staged',
-        phase: phase,
-        targetObjective: sq.targetObjective || null,
-        objective: copy(sq.objective),
-        missionVersion: missionVersion(sq),
-        signature: signature(sq),
-        createdAt: sim.time,
-        activatedAt: sq.inContact ? sim.time : null,
-        lastContactAt: sq.inContact ? sim.time : null,
-        tasks: tasksFor(phase)
-      };
-    /* A staged plan lapses on the clock; contact holds it open; once contact stops it closes after
-       QUIET_CLOSE quiet seconds. */
-    L.grant(
-      sq,
-      'tactical-plan',
-      'squad-leader',
-      sim.time,
-      sim.time + leaseSeconds(phase),
-      phase + ' plan #' + serial,
-      'lease expiry, intent replaced, retreat, or ' + QUIET_CLOSE + ' s without contact',
-      { quietSince: null }
-    );
-    sq._engagementPlanSerial = serial;
-    sq._engagementPlan = p;
-    sq._stablePlan = p;
-    syncTasks(sq, p);
-    telemetry(sim, 'decision-plan-commit', {
-      faction: sq.faction,
-      squad: sq.id,
-      serial: serial,
-      phase: phase,
-      targetObjective: p.targetObjective,
-      seconds: leaseSeconds(phase)
-    });
-    return p;
-  }
   function missionVersion(sq) {
     return sq && sq._macroMission ? +sq._macroMission.version || 0 : 0;
   }
@@ -1709,70 +1647,6 @@
       reason: 'doctrine-review',
       why: why
     });
-  }
-  function updatePlan(sim, sq) {
-    var p = sq._engagementPlan,
-      phase = String(sq.commandPhase || ''),
-      sig = signature(sq);
-    /* Preserve the last valid parent tactical plan during succession. Contact remains a Micro fact,
-       but there is nobody present to stage, replace, close or renew a Meso plan. */
-    if (leaderlessActive(sq) && sq.state !== 'retreat') {
-      if (p) sq._stablePlan = p;
-      return;
-    }
-    if (sq.state === 'retreat' || phase === 'retreat') {
-      closePlan(sim, sq, 'retreat');
-      sq._planDormantSignature = null;
-      return;
-    }
-    if (sq._planDormantSignature && sq._planDormantSignature !== sig) sq._planDormantSignature = null;
-    var lease = p && L.get(sq, 'tactical-plan');
-    if (p) {
-      if (sq.inContact) {
-        sq._planDormantSignature = null;
-        if (p.status !== 'active' && p.activatedAt == null) p.activatedAt = sim.time;
-        p.status = 'active';
-        p.lastContactAt = sim.time;
-        lease.data.quietSince = null;
-        lease.until = Infinity;
-        lease.reason = p.phase + ' plan #' + p.serial + ' in contact';
-        L.extend(sq, 'regroup-bypass', 'squad-leader', sim.time, sim.time + 1.25, 'firefight in progress');
-      } else if (p.status === 'active' || p.status === 'quiet') {
-        if (lease.data.quietSince == null) {
-          lease.data.quietSince = sim.time;
-          lease.until = sim.time + QUIET_CLOSE;
-          lease.reason = p.phase + ' plan #' + p.serial + ' going quiet';
-        }
-        p.status = 'quiet';
-        if (sim.time - lease.data.quietSince >= QUIET_CLOSE) {
-          sq._planDormantSignature = p.signature;
-          closePlan(sim, sq, 'contact clear');
-          requestReview(sim, sq, 'contact clear');
-          p = null;
-        } else
-          L.extend(sq, 'regroup-bypass', 'squad-leader', sim.time, sim.time + 1.25, 'firefight going quiet');
-      }
-      if (p && p.status === 'staged' && sig !== p.signature) {
-        closePlan(sim, sq, 'intent replaced');
-        p = null;
-      }
-      if (p && p.status === 'staged' && !L.holds(sq, 'tactical-plan', sim.time)) {
-        closePlan(sim, sq, 'lease expired');
-        requestReview(sim, sq, 'lease expired');
-        p = null;
-      }
-    }
-    if (
-      !sq._engagementPlan &&
-      TACTICAL[phase] &&
-      !EMERGENCY[phase] &&
-      (sq.inContact || sq._planDormantSignature !== sig)
-    )
-      stagePlan(sim, sq);
-    else if (sq._engagementPlan) {
-      sq._stablePlan = sq._engagementPlan;
-      syncTasks(sq, sq._engagementPlan);
-    }
   }
 
   /* Cohesion is directional. A lagging man may be temporarily excluded so nine men do not march
@@ -2513,34 +2387,15 @@
   var _fa = root._squadLeaderFireAndMovement
     ? root._squadLeaderFireAndMovement({
         root: root,
-        telemetry: telemetry,
         detachFled: detachFled,
         updateRecon: updateRecon,
-        resolveLeaseConflicts: resolveLeaseConflicts,
-        boundLeaseBlocker: boundLeaseBlocker,
-        LEASE_CONFLICTS_ON: LEASE_CONFLICTS_ON,
         localPlan: _lp,
-        tacticalPostures: _postures,
-        leaderlessActive: leaderlessActive,
-        noteLeaderlessAction: noteLeaderlessAction,
-        updateLeaderlessLocalTask: updateLeaderlessLocalTask,
         controllerSuccession: controllerSuccession,
         updateClearContact: updateClearContact,
         updateCOA: updateCOA,
-        updateFireControl: updateFireControl,
-        clearFireControl: clearFireControl,
-        buddyBoundPreview: buddyBoundPreview,
-        commitBuddyCooperation: commitBuddyCooperation,
         requestReview: requestReview,
         SL_STRESS: SL_STRESS,
         LEAD_TUNING: LEAD_TUNING,
-        COAS: COAS,
-        BOUND_CYCLE: BOUND_CYCLE,
-        BOUND_DURATION: BOUND_DURATION,
-        BOUND_TEAMS: BOUND_TEAMS,
-        ASSAULT_PHASES: ASSAULT_PHASES,
-        FIRETEAM_SPLIT_ON: FIRETEAM_SPLIT_ON,
-        FIRE_CONTROL_ON: FIRE_CONTROL_ON,
         COA_ON: COA_ON
       })
     : null;
@@ -2605,24 +2460,12 @@
             ? 'defense'
             : null;
   }
-  /* S1b-f share the existing skill logic, but select it under the provider and publish
-     every personal intent as movement.move. Each rollback restores just that retained path. */
-  var SKILL_FLAGS = {
-      defense: 'controllerDefensivePosts',
-      regroup: 'controllerRegroup',
-      recon: 'controllerRecon',
-      structure: 'controllerStructureClearing',
-      retreat: 'controllerRetreatSkill'
-    },
-    _skillPlans = new WeakMap();
-  var _skillEnabled = {};
-  Object.keys(SKILL_FLAGS).forEach(function (kind) {
-    _skillEnabled[kind] = !new RegExp('[?&]' + SKILL_FLAGS[kind] + '=(?:0|off|false)(?:&|#|$)', 'i').test(
-      (root.location && root.location.search) || ''
-    );
-  });
-  function controllerSkillEnabled(kind) {
-    return !!_skillEnabled[kind];
+  /* S1b-f share the existing skill logic, but select it under the provider and publish every personal
+     intent as movement.move. Phase E E1 deleted the per-skill legacy rollbacks (?controllerDefensivePosts,
+     ?controllerRegroup, ?controllerRecon, ?controllerStructureClearing, ?controllerRetreatSkill). */
+  var _skillPlans = new WeakMap();
+  function controllerSkillEnabled() {
+    return true;
   }
   function controllerSkillKind(sq, battle) {
     if (sq.state === 'retreat' || sq.commandPhase === 'retreat')
@@ -2695,7 +2538,9 @@
     /* Casualties, succession, assembly and retreat above are retained services. Under a replacement
        controller the anchor, fireteam and forward-line policy below is the provider's. */
     var TC = root.BattleTacticalController;
-    if (TC && TC.dispatch(battle, sq, 'squadCommand')) {
+    /* Phase E E1: a squad no controller has taken yet gets no Meso anchor, slot or forward-line decision. */
+    if (!TC || !TC.dispatch(battle, sq, 'squadCommand')) return;
+    {
       carryControllerMoves(sq, battle);
       var skill = controllerSkillKind(sq, battle);
       /* A refusal stays a controller refusal; it must never reactivate legacy publication. */
@@ -2792,8 +2637,6 @@
           q._buddyPairHistory = [];
         }
         L.clear(q);
-        q._boundTurn = null;
-        q._assaultAuthorized = false;
         q.fireControl = null;
         (q.members || []).forEach(function (s) {
           s._regroupUnstick = null;
@@ -2821,16 +2664,14 @@
         if (q._transport && q._transport.phase === 'embarked') continue;
         /* Local plan, posture, regroup and engagement-plan choices are policy; mission acceptance and
            transport adoption (inside executeMission) and lease expiry stay with their owners. */
-        var legacy = !TC || !TC.dispatch(sim, q, 'commanderTick');
-        if (legacy) {
-          if (_lp && _lp.on) _lp.update(sim, q);
-          if (_postures && _postures.on) _postures.update(sim, q);
-        }
+        /* Phase E E1 deleted the uncontrolled branch here (local plan, postures, cohesion, lease conflicts,
+           engagement plan): a squad no controller has taken yet still accepts its mission. */
+        var controlled = !!(TC && TC.dispatch(sim, q, 'commanderTick'));
+        /* Cohesion review for a provider that does not run the regroup skill itself (13c runs it as its own
+           commander-tick review). */
         var skills = root.BattleTacticalMarchProvider;
-        if (legacy || !skills || !skills.skillOn || !skills.skillOn('regroup')) updateCohesion(sim, q);
-        if (legacy && (LEASE_CONFLICTS_ON || (_lp && _lp.on))) resolveLeaseConflicts(sim, q);
+        if (controlled && (!skills || !skills.skillOn || !skills.skillOn('regroup'))) updateCohesion(sim, q);
         executeMission(sim, q, town);
-        if (legacy) updatePlan(sim, q);
         L.prune(q, sim.time);
       }
     });
@@ -3050,10 +2891,13 @@
         return sq.fireControl !== order;
       }
     },
-    updateFireControl: updateFireControl,
     clearFireControl: clearFireControl,
     advanceSquadAnchor: advanceSquadAnchor,
     updateFireteams: updateFireteams,
+    /* The formation services the controller's skill plans run (planControllerSkill), callable by the checks. */
+    publishForwardLine: function (sq, battle) {
+      publishForwardLine(sq, battle);
+    },
     updateCohesion: updateCohesion,
     coaOn: function () {
       return COA_ON;

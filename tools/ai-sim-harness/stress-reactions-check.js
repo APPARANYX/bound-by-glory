@@ -999,7 +999,7 @@ test('a squad that is already retreating is not reacted for', () => {
   assert.equal(t2.s.eng.state, 'withdraw');
 });
 
-test('the squad report names the men reacting; they are not base of fire, not movers and not suppressors', () => {
+test('the squad report names the men reacting; they are not base of fire and not suppressors', () => {
   // Isolate the stress report/exclusion contract from C3 aiming/readiness gates.
   const ctx = world('?stressAct=freeze&effectiveFire=0'),
     men = ctx.us.members.filter(s => s.role === 'rifleman').slice(0, 6),
@@ -1021,24 +1021,9 @@ test('the squad report names the men reacting; they are not base of fire, not mo
     [frozen.id]
   );
   assert.ok(!r.fireSupport.includes(frozen), 'not in the base of fire');
-  /* The Squad Leader's bound: he is never among the movers. */
-  const seen = [];
-  const realOrder = ctx.E.orderBound;
-  ctx.E.orderBound = movers => (seen.push(...movers.map(s => s.id)), realOrder.call(ctx.E, movers));
-  ctx.us.commandPhase = 'assault';
-  ctx.us.inContact = true;
+  /* The Squad Leader's own bound rotation that this also checked was deleted in Phase E E1. */
   ctx.us.contact = { x: 0, z: 170, at: ctx.b.time };
-  men.forEach((s, i) => {
-    if (i) s.slotIndex = i;
-  });
-  /* Alpha (with the frozen man) may go while bravo holds the base of fire. */
-  ctx.us.members.forEach(s => (s._fireteamKey = 'charlie'));
-  men.forEach((s, i) => (s._fireteamKey = i < 3 ? 'alpha' : 'bravo'));
-  frozen.suppressedUntil = 0; // the old exclusion (suppressed) must not be what keeps him out
-  ctx.r.BattleSquadStability.fireAndMovement(ctx.us, ctx.b);
-  assert.ok(seen.length > 0, 'a bound was ordered (the control: the squad can bound)');
-  assert.ok(!seen.includes(frozen.id), 'the frozen man is not sent forward');
-  /* Nor does a suppression job go to him. */
+  /* A suppression job never goes to him. */
   ctx.E.assignSuppressors(ctx.us, ctx.b, ctx.us.members, { x: 0, z: 170, at: ctx.b.time });
   assert.equal(frozen.eng.suppressOrder, false);
 });

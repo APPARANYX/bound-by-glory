@@ -23,6 +23,7 @@ function world(search) {
      This test measures Phase 0A telemetry (behavior-neutral), so turn them off
      to preserve the original test conditions. */
   const r = H.bootstrap({
+    ownedSquads: true,
     search: search == null ? '?commandReception=1&commandMovement=0&commandRelay=0' : search
   });
   const b = H.makeBattle(r, { seed: 31 });
@@ -68,9 +69,11 @@ function issueBaseline(ctx) {
     z: foe.root.position.z,
     at: 10,
     seenBy: ctx.us.members[0].id,
-    stance: 'stand'
+    stance: 'stand',
+    firstHandAt: 10
   };
-  ctx.Q.updateFireControl(ctx.us, ctx.b, { underFire: 0 });
+  /* The controller's HOLD FIRE (13d fire.control), published through the Squad Leader (Phase E E1). */
+  ctx.Q.controllerFireControl.publish(ctx.us, ctx.b, { state: 'hold', targetId: String(foe.id) });
   return behaviorShape(ctx);
 }
 

@@ -26,7 +26,7 @@ function test(name, fn) {
   console.log('PASS ' + name);
 }
 function root() {
-  const r = H.bootstrap({ modules: false }),
+  const r = H.bootstrap({ modules: false, ownedSquads: true }),
     systems = {};
   r.BattleModules = {
     registerSystem(id, s) {
@@ -45,6 +45,15 @@ function root() {
   load(r, 'battle/movement-resolver.js');
   loadSquadCommandStack(load, r);
   return { r, leader: systems['squad-command'] };
+}
+/* The squad's step (status, casualties, retreat) and then the Squad Leader's formation services, which the tactical
+   controller's skill plans run (16 planControllerSkill) since the legacy march retired (Phase E E1). */
+function command(r, q, b) {
+  const S = r.BattleSquadStability;
+  r.SquadAI.updateSquad(q, b);
+  S.advanceSquadAnchor(q, b);
+  S.updateFireteams(q, b);
+  S.publishForwardLine(q, b);
 }
 const HEADINGS = [0, Math.PI / 2, Math.PI, -Math.PI / 3, 2.4],
   near = (a, b, eps, msg) =>
@@ -79,7 +88,7 @@ const along = (p, f) => p.x * f.x + p.z * f.z;
 test('two up front, one behind them, two far back: the line is between the front pair and the middle man', () => {
   for (const h of HEADINGS) {
     const { r, b, q } = squad(h, { 0: [-2, 40], 1: [2, 40], 2: [0, 32], 3: [-3, 10], 4: [3, 10] });
-    r.SquadAI.updateSquad(q, b);
+    command(r, q, b);
     const L = q._forwardLine,
       ax = L.axis,
       at = q.members
@@ -104,7 +113,7 @@ test('two up front, one behind them, two far back: the line is between the front
 test('men a few metres deeper in cover along the same line count as on it', () => {
   for (const h of HEADINGS) {
     const { r, b, q } = squad(h, { 0: [-6, 40], 1: [6, 40], 2: [0, 36], 3: [-3, 32], 4: [3, 5] });
-    r.SquadAI.updateSquad(q, b);
+    command(r, q, b);
     const L = q._forwardLine;
     assert.equal(
       L.men,
@@ -114,7 +123,7 @@ test('men a few metres deeper in cover along the same line count as on it', () =
         ': the man 4 m behind the middle man is within the cover band and joins the line'
     );
     const { r: r2, b: b2, q: q2 } = squad(h, { 0: [-6, 40], 1: [6, 40], 2: [0, 36], 3: [-3, 29], 4: [3, 5] });
-    r2.SquadAI.updateSquad(q2, b2);
+    command(r2, q2, b2);
     assert.equal(
       q2._forwardLine.men,
       3,
@@ -135,7 +144,7 @@ test('each fireteam gets its own line; a retreating squad has none', () => {
     8: [0, 15],
     9: [1, 15]
   });
-  r.SquadAI.updateSquad(q, b);
+  command(r, q, b);
   const L = q._forwardLine;
   assert.ok(L && L.teams && L.teams.alpha && L.teams.bravo, 'fireteam lines are published');
   const team = k => q.members.filter(s => !s.dead && s._fireteamKey === k);
@@ -146,7 +155,7 @@ test('each fireteam gets its own line; a retreating squad has none', () => {
   q.members.slice(4).forEach(s => {
     s.dead = true;
   });
-  r.SquadAI.updateSquad(q, b);
+  command(r, q, b);
   assert.equal(q.state, 'retreat', 'six of ten down: the squad retreats');
   assert.equal(q._forwardLine, null, 'no forward line in retreat: backward is the order');
 });

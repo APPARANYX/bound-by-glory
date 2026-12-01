@@ -215,11 +215,12 @@ test("a fled man's lone squad is the controller's from creation; its extraction 
   assert.match(String(s._fireteamPublishKey), /^controller:/);
   assert.deepEqual(s._fireteamDestination, w.r.SquadAI.extractionHome(lone));
 });
-test('controllerTakeNew=0 restores the wait for the General tick (one legacy extraction)', () => {
+test('controllerTakeNew=0 restores the wait for the General tick (no order before it since Phase E E1)', () => {
   const { w, s, lone } = fledMan('&controllerTakeNew=0');
   assert.equal(w.TC.controls(w.b, lone), false);
+  const before = s._fireteamPublishKey;
   w.r.SquadAI.updateSquad(lone, w.b);
-  assert.match(String(s._fireteamPublishKey), /^remnant-extract\|/);
+  assert.equal(s._fireteamPublishKey, before, 'no Squad Leader extraction for a squad nobody has taken');
 });
 test('an interrupted retreat order is asked for again, so the man keeps his homeward destination', () => {
   const { w, s, lone } = fledMan();
@@ -318,36 +319,5 @@ test('death, possession and mission supersession cancel the old tuple; restart l
   w.q.members.filter(s => !s.dead).forEach(s => assert.equal(w.Q.controllerMovement.current(s, null), false));
 });
 
-for (const [kind, flag, setup] of [
-  ['defense', 'controllerDefensivePosts', defend],
-  ['regroup', 'controllerRegroup', regroup],
-  ['recon', 'controllerRecon', recon],
-  [
-    'retreat',
-    'controllerRetreatSkill',
-    w => {
-      w.q.state = w.q.commandPhase = 'retreat';
-    }
-  ]
-])
-  test(`${flag}=0 restores only the ${kind} retained publisher`, () => {
-    const w = world('&' + flag + '=0');
-    setup(w);
-    w.r.SquadAI.updateSquad(w.q, w.b);
-    assert.equal(live(w).length, 0);
-    const records = w.q.members.map(s => record(w, s)).filter(Boolean);
-    assert.ok(records.length > 0);
-    assert.ok(records.every(rec => !rec.data.publishKey.startsWith('controller:')));
-    assert.equal(w.Q.controllerSkills.enabled(kind), false);
-    const other = kind === 'defense' ? 'regroup' : 'defense';
-    assert.equal(w.Q.controllerSkills.enabled(other), true);
-  });
-
-test('legacy controller publishes its original posts without creating skill actions', () => {
-  const w = world('', true);
-  defend(w);
-  w.r.SquadAI.updateSquad(w.q, w.b);
-  assert.equal(live(w).length, 0);
-  assert.ok(w.q.members.every(s => !record(w, s).data.publishKey.startsWith('controller:')));
-});
+/* The S1 rollback flags and the legacy (uncontrolled) post publisher were deleted in Phase E E1. */
 console.log(checks + ' tactical squad skill checks passed');

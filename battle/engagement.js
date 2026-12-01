@@ -2149,14 +2149,12 @@
       );
     /* A hold/precision order is silent preparation. Clear old suppressor jobs while it is active;
        otherwise a stale suppressOrder would make the squad look like a base of fire before permission. */
-    /* Automatic suppressor assignment is policy: a replacement controller clears legacy jobs on its switch. */
+    /* Suppressor jobs are the controller's (13d); Phase E E1 deleted the automatic assignment for uncontrolled
+       squads. assignSuppressors stays as the cleanup a controller switch runs. */
     var TC = root.BattleTacticalController,
-      suppressing =
-        TC && TC.controls(battle, sq)
-          ? members.filter(function (s) {
-              return s && !s.dead && !s.isPlayer && state(s).suppressOrder;
-            }).length
-          : assignSuppressors(sq, battle, members, controlled ? null : undefined),
+      suppressing = members.filter(function (s) {
+        return s && !s.dead && !s.isPlayer && state(s).suppressOrder;
+      }).length,
       broken = [],
       fled = [];
     if (TC && TC.controls(battle, sq)) sq.suppressorCount = suppressing;

@@ -20,16 +20,6 @@
     STRUCTURE = !/[?&]controllerStructure=0(?:&|#|$)/i.test(SEARCH),
     /* ?controllerClear=0: a quiet contact no longer sends the controlled squad up on the last place the enemy was seen. */
     CLEAR = !/[?&]controllerClear=0(?:&|#|$)/i.test(SEARCH),
-    /* ?controllerSingleWriter=0: the march keeps its own private leg counter again. With it on, the leg is
-       the one Squad Leader execution (15l) holds in sq.routeIndex; the march proposes the next leg through
-       mission.execute and follows only what the owner recorded. */
-    SINGLE = !/[?&]controllerSingleWriter=0(?:&|#|$)/i.test(SEARCH),
-    /* ?controllerPhaseBand=0: the objective phase flips again at the commit radius in both directions.
-       With it on, a squad already in the objective's inside phase (defend, capture) keeps it until it
-       leaves the objective's own radius, so a centroid hovering at the commit edge no longer flickers
-       assault/defend (us-defend #793 seed -0011: 0.45 s of defend handed the squad to the Squad
-       Leader's defense skill and back). The band is the objective's radius, not a tuned constant. */
-    PHASE_BAND = !/[?&]controllerPhaseBand=0(?:&|#|$)/i.test(SEARCH),
     /* ?controllerTakeNew=0: a squad formed mid-battle (a fled man's lone squad, a reinforcement) waits for the
        next General tick again before the controller takes it. With it on, the controller takes the squad when
        its creator announces it, so no legacy Squad Leader tick runs for it in between (#840: that window wrote
@@ -267,7 +257,7 @@
     }
     /* The owner never records a leg for a brief without a point (publishMission skips it), so with one writer the
        march stays on the owner's leg; say why instead of marching where nobody recorded. */
-    st.idle = SINGLE && m && !point(m.point) ? 'brief-without-point' : null;
+    st.idle = m && !point(m.point) ? 'brief-without-point' : null;
     st.retry = true; // refusals are asked again once per mission tick, not every squad tick
     st.check = true; // so are the men's stages and the slots: Squad Command runs every step, the march does not
     var last = legs.length - 1,
@@ -284,7 +274,9 @@
     }
     /* One writer: the leg is the owner's. A squad taken mid-route, a refused publication or the owner's own
        adoption all start from what the owner holds, never from a counter only this provider keeps. */
-    if (SINGLE) st.leg = ownerLeg(sq, last);
+    /* The leg is the one Squad Leader execution (15l) holds in sq.routeIndex; the march proposes the next leg
+       through mission.execute and follows only what the owner recorded. */
+    st.leg = ownerLeg(sq, last);
     st.leg = Math.min(st.leg, last);
     /* A leg inside a building waits for the chain, but only for the General's own stall-replan budget (the
        one the legacy route-transition lease uses); the wait says why, and a timeout moves on. */
@@ -318,7 +310,7 @@
     aim(st, legs, here);
     publishMission(ctx, st, here);
     /* The proposal is only a proposal: the men march to the leg the owner recorded after it answered. */
-    if (SINGLE && st.leg !== ownerLeg(sq, last)) {
+    if (st.leg !== ownerLeg(sq, last)) {
       st.leg = ownerLeg(sq, last);
       aim(st, legs, here);
     }
@@ -370,7 +362,9 @@
       } else if (m.point) {
         phase = M.objectivePhase(sim, sq, m, cfg, here);
         var inside = m.intent === 'defend' ? 'defend' : 'capture';
-        if (PHASE_BAND && phase === 'assault' && sq.commandPhase === inside) {
+        /* A squad already in the objective's inside phase keeps it until it leaves the objective's own radius, so a
+           centroid hovering at the commit edge does not flicker assault/defend (us-defend #793 seed -0011). */
+        if (phase === 'assault' && sq.commandPhase === inside) {
           var O = root.BattleObjectiveSystem && root.BattleObjectiveSystem.get(sim, m.objectiveId),
             radius = +(O && O.def && O.def.radius) || 30;
           if (dist(here, m.point) <= radius) phase = inside;
@@ -600,7 +594,7 @@
     on: ON,
     structure: STRUCTURE,
     clear: CLEAR,
-    singleWriter: SINGLE,
+    singleWriter: true,
     skillOn: skillOn,
     ownsSkill: function (sq, sim) {
       var st = skillSquads.get(sq);

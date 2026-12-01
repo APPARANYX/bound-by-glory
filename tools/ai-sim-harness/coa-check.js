@@ -25,8 +25,6 @@
    Engagement's contact report is scripted (the Squad Leader reads it and nothing else here); the module is
    loaded from its shipping source with a stub `location`. */
 const assert = require('node:assert/strict'),
-  fs = require('node:fs'),
-  path = require('node:path'),
   H = require('./harness');
 const { loadSquadPlan } = require('./squad-plan-fixture');
 const SEED = +(process.env.HARNESS_SEED || 12345);
@@ -273,26 +271,6 @@ test('explicitly off: sq.coa is never set', () => {
   assert.equal(sq.coa, undefined);
 });
 
-test('_assaultAuthorized has one writer file (the Squad Leader)', () => {
-  const dir = path.join(H.REPO, 'battle'),
-    files = fs
-      .readdirSync(dir)
-      .filter(f => f.endsWith('.js'))
-      .concat(
-        fs
-          .readdirSync(path.join(dir, 'modules'))
-          .filter(f => f.endsWith('.js'))
-          .map(f => 'modules/' + f)
-      ),
-    writers = files.filter(f =>
-      /\._assaultAuthorized\s*=(?!=)/.test(
-        fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '')
-      )
-    );
-  assert.deepEqual(writers.sort(), [
-    'modules/15j-squad-leader-fire-and-movement.js',
-    'modules/16-squad-plan-stability.js'
-  ]);
-});
-
+/* The Squad Leader's assault authorization (_assaultAuthorized) was its bound rotation's, deleted in Phase E E1;
+   Engagement's orderedBound still reads it (false) until E3. */
 console.log('PASS ' + n + ' COA checks');

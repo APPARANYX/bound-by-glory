@@ -71,16 +71,6 @@ function world(on = true) {
     L: r.BattleLeases
   };
 }
-function publish(w) {
-  const original = w.E.updateSquad;
-  // Isolate upward evidence; the publisher, resource/ammo owners and bound executor are real.
-  w.E.updateSquad = () => w.report;
-  try {
-    w.S.fireAndMovement(w.q, w.b);
-  } finally {
-    w.E.updateSquad = original;
-  }
-}
 for (const mutation of [
   s => {
     s.dead = true;
@@ -130,8 +120,6 @@ for (const mutation of [
   assert.equal(w.P.update(w.b, w.q).kind, 'support', 'cached supporter is revalidated immediately');
   assert.equal(w.q._localTask.inputs.supporting, 1);
   assert.equal(w.P.moverEligible(s, w.q, w.b), false);
-  publish(w);
-  assert.equal(w.L.get(w.q, 'bound'), null, 'no new bound with only one usable supporter');
 }
 const duplicate = world();
 duplicate.report.fireSupport = [duplicate.q.members[3], duplicate.q.members[3]];
@@ -169,15 +157,9 @@ assert.equal(
   3,
   'removed roster member cannot survive as a scalar count'
 );
-const unknown = world();
-delete unknown.r.BattleAmmunition;
-publish(unknown);
-assert.equal(unknown.L.get(unknown.q, 'bound'), null, 'missing readiness owner fails closed');
 const budget = world();
 budget.report.fireSupport = Array(33).fill(budget.q.members[0]);
 assert.equal(budget.P.update(budget.b, budget.q, budget.report).inputs.resources.status, 'over-budget');
-publish(budget);
-assert.equal(budget.L.get(budget.q, 'bound'), null);
 const station = world();
 station.r.BattleTacticalPositions = {
   current: s => (s === station.q.members[0] ? { status: 'holding' } : null)
@@ -187,68 +169,11 @@ assert.equal(
   false,
   'existing station retains its man'
 );
-// Reject unusable movers while keeping enough valid support; player control remains untouched.
-for (const on of [false, true]) {
-  const w = world(on),
-    held = w.q.members[0];
-  held.incapacitated = true;
-  w.report.fireSupport = w.q.members.slice(2);
-  publish(w);
-  assert.equal(!!held.eng.boundOrder, !on, 'resource gate is opt-in');
-  assert.ok(w.q.members[1].eng.boundOrder, 'usable partner still receives the actual bound');
-  assert.ok(w.L.get(w.q, 'bound'));
-}
-// Actual positive outcome through existing Engagement, Resolver and physical execution.
-const w = world(),
-  mover = w.q.members[1];
+/* The bound publisher that consumed these resources (15j, uncontrolled squads) was deleted in Phase E E1, with its
+   opt-in gate and physical outcome cases; the controller's covered bounds are 13e (covered-bounds-check). */
+const w = world();
 w.report.fireSupport = w.q.members.slice(2);
-const wall = {
-  id: 'wall',
-  physicalId: 'wall',
-  shape: 'obb',
-  type: 'wall',
-  x: 0,
-  z: 0,
-  hx: 14,
-  hz: 1,
-  ux: 1,
-  uz: 0,
-  vx: 0,
-  vz: 1,
-  radius: 1,
-  y: 0,
-  height: 1.1,
-  cover: 0.62
-};
-w.b.obstacles = [wall];
-w.b.obstacles.__physicalFootprints = w.b.obstacles;
-w.b.obstacles.__physicalVersion = 1;
-const target = H.addSquad(w.r, w.b, {
-  id: 'ge-fire',
-  faction: 'ge',
-  x: 0,
-  z: 60,
-  objective: { x: 0, z: -50 },
-  composition: ['rifleman']
-}).members[0];
-mover.root.position.x = 0;
-mover.target = target;
-const start = { x: mover.root.position.x, z: mover.root.position.z };
-publish(w);
-assert.ok(mover.eng.boundOrder, 'Meso resource eligibility reaches real Engagement order');
-w.E.updateSoldier(mover, w.b);
-assert.equal(mover.eng.state, 'bound');
-const finish = { x: mover.eng.cover.x, z: mover.eng.cover.z };
-for (let i = 0; i < 80; i++) {
-  w.b.time += 0.15;
-  w.E.updateSoldier(mover, w.b);
-  w.r.BattleMovementResolver.resolve(mover, w.b);
-  H.stepMovement(w.b, mover, 0.15);
-}
-const metres = Math.hypot(mover.root.position.x - start.x, mover.root.position.z - start.z),
-  arrivedDistance = Math.hypot(mover.root.position.x - finish.x, mover.root.position.z - finish.z);
-assert.ok(metres > 0.75 && arrivedDistance < 0.45, 'eligible bound makes physical progress to cover');
-assert.ok(w.b.events.fired > 0, 'real fire resumes afterward');
+assert.equal(w.P.update(w.b, w.q, w.report).kind, 'maneuver');
 const inherited = w.q._localTask;
 w.r.SquadAI.leaderOf(w.q).dead = true;
 assert.equal(w.P.update(w.b, w.q, w.report), null);
@@ -257,7 +182,4 @@ w.q.state = 'retreat';
 assert.equal(w.P.update(w.b, w.q, w.report), null);
 w.systems['squad-command'].onBattleRestart(w.b);
 assert.equal(w.q._localTask, null, 'nonempty resources cleared by shipping restart owner');
-console.log(
-  'PASS bounded local resources, readiness/roster invalidation, opt-in actual publisher, succession/restart; causal outcome ' +
-    JSON.stringify({ metres, arrivedDistance, shots: w.b.events.fired })
-);
+console.log('PASS bounded local resources, readiness/roster invalidation, succession/restart');

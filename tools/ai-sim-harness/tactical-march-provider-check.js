@@ -219,33 +219,8 @@ test('a hold the owner ended is listed with its reason and not asked for again o
   assert.equal(live.length, 0, 'not asked for again: reissuing is not recovery');
 });
 
-test('retreat wins: every order is finished at its owner, nothing is published, and the march resumes after', () => {
-  const w = world(
-    '?stressAct=0&commandRelay=0&scoutsForward=0&tacticalController=new&controllerRetreatSkill=0'
-  );
-  w.systems['tactical-march-provider'].onBattleStart(w.b);
-  tick(w);
-  const men = alive(w),
-    keys = men.map(s => record(w, s).envelopeId);
-  assert.equal(w.TC.summary(w.b).actions, men.length);
-  w.q.state = 'retreat';
-  w.TC.dispatch(w.b, w.q, 'squadCommand');
-  assert.equal(w.TC.summary(w.b).actions, 0, 'every controller order finished on the retreat');
-  assert.equal(w.TC.summary(w.b).pending, 0);
-  men.forEach(s => assert.equal(w.r.BattleSquadStability.controllerMovement.current(s, null), false));
-  w.b.time += 0.5;
-  w.TC.dispatch(w.b, w.q, 'squadCommand');
-  assert.deepEqual(
-    men.map(s => record(w, s).envelopeId),
-    keys,
-    'nothing is published for a retreating squad'
-  );
-  w.q.state = 'advance';
-  w.b.time += 0.5;
-  tick(w);
-  assert.equal(w.TC.summary(w.b).actions, men.length, 'the men are asked again once the retreat ends');
-});
-
+/* The S1 rollback cases (?controllerRetreatSkill=0, ?controllerRegroup=0, ?controllerDefensivePosts=0) and
+   ?controllerPhaseBand=0 were deleted with those flags in Phase E E1. */
 test('live contact stands down march without issuing distant route-leg orders', () => {
   const w = world();
   w.systems['tactical-march-provider'].onBattleStart(w.b);
@@ -273,48 +248,6 @@ test('live contact stands down march without issuing distant route-leg orders', 
   assert.equal(w.TC.summary(w.b).actions, alive(w).length, 'march resumes after contact ends');
 });
 
-test('with regroup rollback the lease holds the squad and the march resumes when it ends', () => {
-  const w = world('?stressAct=0&commandRelay=0&scoutsForward=0&tacticalController=new&controllerRegroup=0'),
-    L = w.r.BattleLeases;
-  w.systems['tactical-march-provider'].onBattleStart(w.b);
-  tick(w);
-  assert.equal(w.TC.summary(w.b).actions, alive(w).length);
-  L.grant(w.q, 'regroup', 'squad-leader', w.b.time, w.b.time + 30, 'test', 'test', {});
-  w.b.time += 0.15;
-  w.TC.dispatch(w.b, w.q, 'squadCommand');
-  assert.equal(w.TC.summary(w.b).actions, 0, 'the lease owner is the only mover');
-  assert.equal(row(w).idle, 'yield:regroup');
-  L.end(w.q, 'regroup', w.b.time, 'test done');
-  w.b.time += 0.15;
-  w.TC.dispatch(w.b, w.q, 'squadCommand'); // no mission tick in between
-  assert.equal(w.TC.summary(w.b).actions, alive(w).length, 'no gap with the men standing orderless');
-});
-
-test('with defensive-post rollback the march yields to the retained fireteam owner', () => {
-  const w = world(
-    '?stressAct=0&commandRelay=0&scoutsForward=0&tacticalController=new&controllerDefensivePosts=0'
-  );
-  w.systems['tactical-march-provider'].onBattleStart(w.b);
-  tick(w);
-  assert.equal(w.TC.summary(w.b).actions, alive(w).length);
-  w.q.commandPhase = 'defend';
-  w.b.time += 0.15;
-  w.TC.dispatch(w.b, w.q, 'squadCommand');
-  assert.equal(w.TC.summary(w.b).actions, 0, 'the march orders are finished');
-  assert.equal(row(w).idle, 'yield:defense');
-  w.b.time += 0.5;
-  /* Squad ticks only: the phase here is written by the test, and a mission tick would have the owner publish
-     the brief's own phase over it (the brief carries a point, as every brief the General issues does). */
-  w.r.SquadAI.updateSquad(w.q, w.b);
-  w.b.time += 0.5;
-  w.r.SquadAI.updateSquad(w.q, w.b);
-  assert.equal(w.TC.summary(w.b).actions, 0, 'and none are asked while the phase is defensive');
-  w.q.commandPhase = 'approach';
-  w.b.time += 0.15;
-  w.TC.dispatch(w.b, w.q, 'squadCommand');
-  assert.equal(w.TC.summary(w.b).actions, alive(w).length, 'the march resumes when the phase ends');
-});
-
 test('a squad holding a defensive phase is marched when it is given a new brief', () => {
   const w = world();
   w.systems['tactical-march-provider'].onBattleStart(w.b);
@@ -327,17 +260,6 @@ test('a squad holding a defensive phase is marched when it is given a new brief'
   tick(w);
   assert.equal(w.TC.summary(w.b).actions, alive(w).length, 'and the men are given march orders');
   assert.notEqual(row(w).idle, 'yield:defense');
-});
-
-test('a retreat phase alone also stands the provider down, as it does the resolver', () => {
-  const w = world(
-    '?stressAct=0&commandRelay=0&scoutsForward=0&tacticalController=new&controllerRetreatSkill=0'
-  );
-  w.systems['tactical-march-provider'].onBattleStart(w.b);
-  tick(w);
-  w.q.commandPhase = 'retreat';
-  w.TC.dispatch(w.b, w.q, 'squadCommand');
-  assert.equal(w.TC.summary(w.b).actions, 0);
 });
 
 test('a leg that ends inside a building waits for the structure chain to accept the entry, as Squad Leader execution does', () => {
@@ -441,15 +363,8 @@ function edgeOfObjective(search) {
   tick(w);
   return w.q.commandPhase;
 }
-test('a defending squad at the commit edge keeps its phase inside the objective radius (?controllerPhaseBand=0)', () => {
+test('a defending squad at the commit edge keeps its phase inside the objective radius', () => {
   assert.equal(edgeOfObjective(), 'defend');
-  assert.equal(
-    edgeOfObjective(
-      '?stressAct=0&commandRelay=0&scoutsForward=0&tacticalController=new&controllerPhaseBand=0'
-    ),
-    'assault',
-    'the old rule flips at the commit radius'
-  );
 });
 
 test('static: the provider adds no timer, RNG draw, movement writer or squad/soldier field', () => {

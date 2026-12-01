@@ -6,6 +6,10 @@
    Used by reconstitution-check.js and fled-man-check.js when GENERAL_CONTROLLER=1, and by
    tactical-general-check.js. */
 function loadGeneralController(r, load, search) {
+  /* A fixture whose squads are owned ({ownedSquads:true}, the stub controller) keeps them owned: since Phase E E1
+     an uncontrolled squad makes no Squad Leader decision. Only the command unit goes to the real controller. */
+  const owned =
+    r.BattleTacticalController && !r.BattleTacticalController.registerProvider && r.BattleTacticalController;
   load(r, 'battle/tactical-capability-contract.js', search);
   load(r, 'battle/modules/13a-tactical-controller.js', search);
   load(r, 'battle/modules/13b-tactical-owner-adapters.js', search);
@@ -13,6 +17,16 @@ function loadGeneralController(r, load, search) {
   const TC = r.BattleTacticalController,
     OA = r.BattleTacticalOwnerAdapters,
     policies = {};
+  if (owned) {
+    const controls = TC.controls,
+      dispatch = TC.dispatch;
+    TC.controls = (b, unit) => (unit && unit.commandUnit ? controls(b, unit) : owned.controls(b, unit));
+    TC.dispatch = function (b, unit) {
+      return unit && unit.commandUnit
+        ? dispatch.apply(this, arguments)
+        : owned.dispatch.apply(this, arguments);
+    };
+  }
   TC.points.forEach(p => (policies[p] = () => {}));
   policies.generalTick = ctx => r.BattleTacticalGeneral.update(ctx);
   const reg = TC.registerProvider({

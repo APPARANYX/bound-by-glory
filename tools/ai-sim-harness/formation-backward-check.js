@@ -24,7 +24,7 @@ function test(name, fn) {
   console.log('PASS ' + name);
 }
 function root() {
-  const r = H.bootstrap({ modules: false }),
+  const r = H.bootstrap({ modules: false, ownedSquads: true }),
     systems = {};
   r.BattleModules = {
     registerSystem(id, s) {
@@ -43,6 +43,15 @@ function root() {
   load(r, 'battle/movement-resolver.js');
   loadSquadCommandStack(load, r);
   return r;
+}
+/* The squad's step (status, casualties, retreat) and then the Squad Leader's formation services, which the tactical
+   controller's skill plans run (16 planControllerSkill) since the legacy march retired (Phase E E1). */
+function command(r, q, b) {
+  const S = r.BattleSquadStability;
+  r.SquadAI.updateSquad(q, b);
+  S.advanceSquadAnchor(q, b);
+  S.updateFireteams(q, b);
+  S.publishForwardLine(q, b);
 }
 const HEADINGS = [0, Math.PI / 2, Math.PI, -Math.PI / 3, 2.4];
 const along = (p, f) => p.x * f.x + p.z * f.z;
@@ -63,7 +72,7 @@ function marching(heading) {
   q.state = 'advance';
   for (let i = 0; i < 4; i++) {
     b.time += 0.45;
-    r.SquadAI.updateSquad(q, b);
+    command(r, q, b);
   }
   return { r, b, q, f };
 }
@@ -103,7 +112,7 @@ test('men who ran ahead are not sent back when the fireteam orders are renewed',
     q.commandPhase = 'flank'; // a new command signature renews every fireteam order
     for (let i = 0; i < 3; i++) {
       b.time += 0.45;
-      r.SquadAI.updateSquad(q, b);
+      command(r, q, b);
     }
     const { w, who } = worst(q, f);
     assert.ok(
@@ -125,7 +134,7 @@ test('men who ran ahead are not sent back when a teammate falls', () => {
     q.members.find(s => s._fireteamKey === 'alpha' && !s.dead).dead = true; // the team's slots are dealt again
     for (let i = 0; i < 3; i++) {
       b.time += 0.45;
-      r.SquadAI.updateSquad(q, b);
+      command(r, q, b);
     }
     const { w, who } = worst(q, f);
     assert.ok(

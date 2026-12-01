@@ -207,123 +207,8 @@
       }
       sq.fireControl = null;
     }
-    function updateFireControl(sq, battle, report) {
-      if (!FIRE_CONTROL_ON || !sq || !battle) return null;
-      var fc = sq.fireControl;
-      var postures = ctx.tacticalPostures && ctx.tacticalPostures(),
-        posture = postures && postures.current(battle, sq);
-      if (posture && posture.mode === 'ambush') {
-        var contact = firstHandContact(sq, battle),
-          ambushCounts = fireControlCounts(commanded(sq), battle, root.BattleEngagement),
-          open =
-            (report && report.underFire > 0) ||
-            (posture.readyAt != null && contact && ambushCounts.ready >= 2),
-          desired = open ? 'open' : 'hold';
-        if (fc && fc.state === desired && fc.reason === 'coordinated masked ambush') return fc;
-        return setFireControl(sq, battle, fc, desired, 'coordinated masked ambush', {
-          targetId: contact && contact.unit.id,
-          ready: ambushCounts.ready,
-          requiredReady: 2,
-          living: posture.members.length
-        });
-      }
-      if (fc && fc.state === 'reposition' && battle.time - fc.since >= FIRE_CONTROL_TUNING.repositionTimeout)
-        return setFireControl(sq, battle, fc, 'open', 'reposition timed out: resume maneuver fire');
-      var c = firstHandContact(sq, battle);
-      if (!c) return fc || null;
-      if (fc && fc.state === 'open') return fc;
-      if (!fc || (fc.targetId != null && String(fc.targetId) !== String(c.unit.id))) {
-        fc = setFireControl(sq, battle, null, 'hold', 'first visual contact', { targetId: c.unit.id });
-      }
-      if ((report && report.underFire) > 0) {
-        return setFireControl(sq, battle, fc, 'open', 'enemy fire received', { targetId: c.unit.id });
-      }
-      var men = commanded(sq),
-        living = men.length,
-        sum = 0,
-        E = root.BattleEngagement,
-        counts = fireControlCounts(men, battle, E),
-        i;
-      for (i = 0; i < living; i++) sum += mkm(men[i]);
-      var strength = living / Math.max(1, root.SquadAI.establishment(sq)),
-        meanMkm = living ? sum / living : 0,
-        range = fireControlRange(sq, c),
-        needed = Math.min(
-          living,
-          Math.max(FIRE_CONTROL_TUNING.minReady, Math.ceil(living * FIRE_CONTROL_TUNING.readyFraction))
-        ),
-        elapsed = battle.time - fc.startedAt,
-        ready = counts.ready;
-      fc.range = range;
-      fc.strength = strength;
-      fc.marksmanship = meanMkm;
-      fc.ready = ready;
-      fc.requiredReady = needed;
-      fc.living = living;
-      fc.visualLine = counts.visualLine;
-      fc.ballisticLine = counts.ballisticLine;
-      fc.terrainCrestBlocked = counts.terrainCrestBlocked;
-      fc.proneReady = counts.proneReady;
-      fc.targetId = c.unit.id;
-      fc.trail = (sq._fireControlTrail || []).slice();
-
-      if (!leaderAlive(sq)) return fc;
-      if (fc.state === 'precision') return fc;
-
-      if (range >= FIRE_CONTROL_TUNING.longRange && elapsed >= FIRE_CONTROL_TUNING.prepMin) {
-        var shot = precisionShooter(men, c.unit, battle);
-        if (
-          shot &&
-          mkm(shot) >= FIRE_CONTROL_TUNING.precisionMarksmanship &&
-          E &&
-          E.fireControlReady &&
-          E.fireControlReady(shot, battle)
-        )
-          return setFireControl(sq, battle, fc, 'precision', 'long-range marksman', {
-            targetId: c.unit.id,
-            shooterId: shot.id,
-            range: range,
-            strength: strength,
-            marksmanship: meanMkm,
-            ready: ready,
-            living: living
-          });
-      }
-
-      var prepared = ready >= needed && elapsed >= FIRE_CONTROL_TUNING.prepMin,
-        willing =
-          range <= FIRE_CONTROL_TUNING.closeRange ||
-          (strength >= FIRE_CONTROL_TUNING.minStrength && meanMkm >= FIRE_CONTROL_TUNING.minMarksmanship);
-      if (prepared && willing)
-        return setFireControl(sq, battle, fc, 'open', 'squad prepared', {
-          targetId: c.unit.id,
-          range: range,
-          strength: strength,
-          marksmanship: meanMkm,
-          ready: ready,
-          living: living
-        });
-
-      if (elapsed >= FIRE_CONTROL_TUNING.maxHold && ready === 0 && fc.state !== 'reposition')
-        return setFireControl(sq, battle, fc, 'reposition', 'no viable prone firing line', {
-          targetId: c.unit.id,
-          range: range,
-          strength: strength,
-          marksmanship: meanMkm,
-          ready: ready,
-          living: living
-        });
-      if (elapsed >= FIRE_CONTROL_TUNING.maxHold && ready > 0)
-        return setFireControl(sq, battle, fc, 'open', 'leader accepted partial firing line', {
-          targetId: c.unit.id,
-          range: range,
-          strength: strength,
-          marksmanship: meanMkm,
-          ready: ready,
-          living: living
-        });
-      return fc;
-    }
+    /* Phase E E1 deleted updateFireControl, the Squad Leader's own fire-control decider for uncontrolled
+       squads: the controller's fire.control (13d) publishes through 16 controllerFireControl. */
 
     return {
       mkm: mkm,
@@ -336,7 +221,6 @@
       fireControlCounts: fireControlCounts,
       setFireControl: setFireControl,
       clearFireControl: clearFireControl,
-      updateFireControl: updateFireControl,
       FIRE_CONTROL_ON: FIRE_CONTROL_ON,
       FIRETEAM_SPLIT_ON: FIRETEAM_SPLIT_ON,
       FIRE_CONTROL_TUNING: FIRE_CONTROL_TUNING

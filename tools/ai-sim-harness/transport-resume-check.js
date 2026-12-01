@@ -5,7 +5,10 @@ const H = require('./harness');
 const { loadModule } = require('./module-loader');
 for (const phase of ['dismounted', 'aborted', 'boarding-abort']) {
   H.resetIds();
-  const r = H.bootstrap({ search: '?commandMovement=1&commandRelay=0&stressAct=0&scoutsForward=0', ownedSquads: true });
+  const r = H.bootstrap({
+    search: '?commandMovement=1&commandRelay=0&stressAct=0&scoutsForward=0',
+    ownedSquads: true
+  });
   loadModule(r, 'battle/movement-resolver.js');
   const b = H.makeBattle(r, { seed: 57 });
   const q = H.addSquad(r, b, { id: 'us-0', faction: 'us', x: 0, z: 0, objective: { x: 0, z: 300 } });
