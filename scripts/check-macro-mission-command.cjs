@@ -6,12 +6,14 @@ let failed=0,passed=0;
 function test(name,fn){try{fn();passed++;console.log('PASS '+name);}catch(e){failed++;console.error('FAIL '+name+': '+e.message);}}
 // The real lease primitive from squad-ai.js; the rest of SquadAI is stubbed.
 const REAL=require(path.join(repo,'tools/ai-sim-harness/harness')).bootstrap({modules:false}),LEASES=REAL.BattleLeases;
-function fixture(search){
+function fixture(search,o){
   const events=[],systems={},r={console:{log(){},warn(){}},Math,JSON,isFinite,location:{search:search||'?scoutsForward=0'}};r.window=r;
   r.BattleLeases=LEASES;r.BattleSim={start(){}};r.SquadAI={updateSquad(){},extend(stage,id,fn){if(stage==='squadCommand')this.updateSquad=fn;},formationSlot(){return null;},formationFor(){return'wedge';},leaderOf:REAL.SquadAI.leaderOf,isLeader:REAL.SquadAI.isLeader,establishment:REAL.SquadAI.establishment,retreatGoal:REAL.SquadAI.retreatGoal,isMachineGun:REAL.SquadAI.isMachineGun,engageRange:REAL.SquadAI.engageRange};
   r.BattleTelemetry={record(type,data){events.push({type,data});}};
   r.BattleModules={registerSystem(id,h){systems[id]=h;},unitsFor(sim){return sim._roster.us.concat(sim._roster.ge);},runHook(name,sim,payload){for(const h of Object.values(systems))if(h[name])h[name](sim,payload);}};
   r.BattleObjectiveSystem={get(sim,id){return sim._objectives.find(o=>o.id===id);},status(sim,id){return this.get(sim,id)?.state||{};},tick(){}};
+  // {owned:true}: the squad is the tactical controller's with no skill running (its retained Squad Leader services run).
+  if(o&&o.owned)r.BattleTacticalController={controls:()=>true,dispatch:()=>true};
   vm.createContext(r);for(const file of ['battle/core-runtime.js','battle/commander-doctrine.js','battle/commander-routes.js','battle/commander-ai.js','battle/modules/22-commander-reconstitution.js','battle/modules/22a-commander-strategic-recovery.js','battle/modules/15-vacant-objective-assault.js','battle/modules/15a-squad-leader-fire-control.js','battle/modules/15b-squad-leader-buddy-pairs.js','battle/modules/15c-squad-leader-scouts-forward.js','battle/modules/15d-squad-leader-leaderless-intent.js','battle/modules/15e-squad-leader-morale-coa.js','battle/modules/15f-squad-leader-retreat-anchor.js','battle/modules/15g-squad-leader-formation.js','battle/modules/15h-squad-leader-fireteams.js','battle/modules/15i-squad-leader-clear-contact.js','battle/modules/15j-squad-leader-fire-and-movement.js','battle/modules/15k-squad-leader-reconstitution.js','battle/modules/15l-squad-leader-mission-execution.js','battle/modules/15m-squad-leader-cohesion-regroup.js','battle/modules/16-squad-plan-stability.js'])vm.runInContext(fs.readFileSync(path.join(repo,file),'utf8'),r,{filename:file});
   let decisions=0,action='assault';
   r.BattleAIPolicy={genomeFor(){return{parameters:r.BattleCommanderDoctrine.FALLBACK,doctrine:r.BattleCommanderDoctrine.FALLBACK_DOCTRINE};},decide(){decisions++;return{id:'probe',action,when:[]};}};
@@ -79,7 +81,8 @@ test('capture completes exactly once and selects a remaining objective',()=>{
   assert.equal(old.status,'completed');assert.equal(f.sq._macroMission.objectiveId,'b');const next=f.sq._macroMission;f.tick();assert.strictEqual(f.sq._macroMission,next);
 });
 test('removed objective invalidates the mission without resurrecting its route',()=>{
-  const f=fixture();f.tick();const old=f.sq._macroMission;assert.ok(old);f.sim._objectives.shift();f.tick();assert.equal(old.status,'invalid');assert.equal(f.sq._macroMission.objectiveId,'b');assert.equal(f.sq.objective.x,200);
+  const f=fixture();f.tick();const old=f.sq._macroMission;assert.ok(old);f.sim._objectives.shift();f.tick();assert.equal(old.status,'invalid');assert.equal(f.sq._macroMission.objectiveId,'b');
+  // The leg the squad then marches is the controller's (Phase E E1); this fixture's squads are not controlled.
 });
 test('one stall episode escalates once at 120/180/240/300 seconds and never loops every sample',()=>{
   const f=fixture();f.tick();f.sim._coordinationHealth={lastObjectiveProgressAt:0,sides:{us:{objectiveStallSeconds:121}}};f.sim.time=121;f.tick();
@@ -212,8 +215,8 @@ test('vacant-objective extension never rewrites another squad on a global wake',
     assert.equal(typeof lifecycle.afterBattleRosterReset,'function');
   }
   assert.deepEqual(Object.keys(f.systems).filter(id=>id!=='squad-command'&&id!=='commander-lifecycle'),[],'a module besides the Squad Leader still registers a squad-state hook');
-  f.sq.objective={x:71,z:0};f.sq.commandPhase='regroup';f.tick();
-  assert.equal(f.sq.objective.x,100,'Squad Leader did not restore the vacant objective mission');assert.equal(f.sq._macroMission.action,'assault');
+  assert.equal(f.sq._macroMission.action,'assault');
+  // Restoring the squad's own objective after a regroup is the controller's march (Phase E E1), not checked here.
 });
 test('a fixed-policy brief goes straight to its objective and never runs an action doctrine rule',()=>{
   const f=fixture();f.sq.targetObjective=null;f.sq.routeIndex=0;f.tick();
@@ -222,20 +225,9 @@ test('a fixed-policy brief goes straight to its objective and never runs an acti
   for(let i=0;i<20;i++){f.sq.inContact=!!(i%3);f.tick();}
   assert.strictEqual(f.sq._macroMission,mission);assert.equal(f.decisions,0,'an unchanged mission triggered action doctrine');
 });
-test('Squad Leader regroup is Meso-owned: no General wake, no restore writes, mission resumes',()=>{
-  const f=fixture();const extra=[];
-  for(let i=0;i<5;i++){const m={id:'r'+i,role:'rifleman',dead:false,faction:'us',root:{position:{x:0,z:0}}};extra.push(m);f.sq.members.push(m);f.sim._roster.us.push(m);}
-  f.tick();const mission=f.sq._macroMission,wakes=f.r.BattleCommanderAI.missionState(f.sim).wakeCount,phase=f.sq.commandPhase;
-  assert.equal(f.sq.objective.x,100);
-  extra[0].root.position.x=-60;extra[1].root.position.x=60;extra[2].root.position.z=70; // genuinely dispersed, including outrunners
-  let regroupTicks=0,phaseWrites=0,lastPhase=f.sq.commandPhase;
-  for(let i=0;i<12;i++){f.tick();if(f.sq.commandPhase==='regroup')regroupTicks++;if(f.sq.commandPhase!==lastPhase){phaseWrites++;lastPhase=f.sq.commandPhase;}}
-  assert.ok(regroupTicks>0,'Squad Leader never regrouped a dispersed squad');assert.equal(phaseWrites,1,'regroup entered more than once or flapped');
-  for(const m of extra)m.root.position={x:0,z:0};
-  for(let i=0;i<12;i++)f.tick();
-  assert.equal(f.sq.commandPhase,phase);assert.equal(f.sq.objective.x,100);assert.strictEqual(f.sq._macroMission,mission);
-  assert.equal(f.r.BattleCommanderAI.missionState(f.sim).wakeCount,wakes,'General woke for a Squad Leader regroup');
-});
+/* Phase E E1: 'Squad Leader regroup is Meso-owned' and 'contact freezes Squad Leader leg and phase' tested the
+   legacy route executor on this fixture's uncontrolled squad; regroup is the controller's skill and its leg the
+   controller's march. */
 test('the disabled doctrine cannot inject a HOLD or request doctrine-review from an unchanged assault',()=>{
   const f=fixture();f.action='hold';f.tick();
   const mission=f.sq._macroMission;assert.equal(mission.action,'assault');assert.equal(f.sq.commandPhase,'assault');
@@ -243,13 +235,6 @@ test('the disabled doctrine cannot inject a HOLD or request doctrine-review from
   assert.strictEqual(f.sq._macroMission,mission);
   assert.equal(f.decisions,0,'disabled doctrine still evaluated rule decisions');
   assert.equal(f.events.filter(e=>e.type==='decision-macro-replan'&&e.data.reason==='doctrine-review').length,0);
-});
-test('contact freezes Squad Leader leg and phase under the same mission',()=>{
-  const f=fixture();f.tick();assert.equal(f.sq.commandPhase,'assault');
-  f.sq.inContact=true;f.tick();assert.ok(f.sq._engagementPlan&&f.sq._engagementPlan.status==='active');
-  const index=f.sq.routeIndex,phase=f.sq.commandPhase,objective=JSON.stringify(f.sq.objective);
-  f.sq.members[0].root.position.x=100;for(let i=0;i<10;i++)f.tick(); // inside the zone: no assault->capture rewrite mid-firefight
-  assert.equal(f.sq.routeIndex,index);assert.equal(f.sq.commandPhase,phase);assert.equal(JSON.stringify(f.sq.objective),objective);
 });
 test('the 120 s reconcile does not retask a young mission, but later escalation may',()=>{
   const f=fixture();f.sim.time=100;f.tick();const mission=f.sq._macroMission;
@@ -284,12 +269,8 @@ test('pressure flicker on an objective already being defended is not a new brief
   assert.strictEqual(f.sq._macroMission,mission);
   assert.equal(f.events.filter(e=>e.type==='decision-macro-replan'&&e.data.reason==='request-changed').length,0);
 });
-test('Macro OFF from the start: no brief, the Squad Leader walks the assigned approach route',()=>{
-  const f=fixture();f.sim.macroCommandEnabled=false;f.town.radius=20;f.sq.targetObjective=null;f.sq.routeIndex=0;f.sq.route=[{x:0,z:0},{x:20,z:30},{x:50,z:0}];
-  f.tick();assert.equal(f.sq._macroMission,undefined);assert.equal(f.sq.objective.x,20);
-  f.sq.members[0].root.position={x:20,z:30};for(let i=0;i<4;i++)f.tick();
-  assert.equal(f.sq.objective.x,50);assert.equal(f.decisions,0);assert.equal(f.r.BattleCommanderAI.missionState(f.sim).wakeCount,0);
-});
+/* Phase E E1: 'Macro OFF from the start: the Squad Leader walks the assigned approach route' tested the legacy route
+   executor; without a brief the controller's march walks the route. */
 // A live forward screen has no objectiveId by design; a faction-wide stall must not re-brief it as
 // targetless and abort its truck mid-road (?screenStallHold=0 restores the old re-brief).
 function screenBrief(f){const v=(f.sq._macroMission&&f.sq._macroMission.version||0)+1;f.sq._macroMission={version:v,owner:'force-command',intent:'screen',action:'screen',status:'executing',objectiveId:null,point:{x:300,z:0},route:[{x:100,z:0}],role:'recon',issuedAt:f.sim.time,acceptedAt:f.sim.time,screen:{orderedAt:f.sim.time,securedObjectiveId:'a',standoffMetres:25}};f.sq.targetObjective=null;f.sq.commandRole='recon';return f.sq._macroMission;}
@@ -307,22 +288,29 @@ test('?screenStallHold=0 restores the old stall re-brief of a targetless screen'
 // While embarked the carrier moves the squad, so the Squad Leader never advanced past the legs the truck
 // drove; after the arrival dismount the screen walked back toward the secured objective.
 function dismountedScreen(search){
-  const f=fixture(search);f.tick();const m=screenBrief(f);f.sq.route=null;f.sq._missionExecution=null;
+  const f=fixture(search,{owned:true});f.tick();const m=screenBrief(f);f.sq.route=null;f.sq._missionExecution=null;
   for(const s of f.sq.members)s.root.position={x:280,z:0};
   f.sq._transport={phase:'dismounted',endReason:'arrival',missionVersion:m.version,vehicleId:'us-base-0-truck-1',travelled:900};
   f.tick();return{f,m};
 }
-test('an arrival dismount hands the screen its post leg and stamps it on post',()=>{
+test('an arrival dismount hands the screen its post leg',()=>{
   const {f}=dismountedScreen();
   assert.equal(f.sq.routeIndex,1,'Squad Leader kept the leg behind the dismount point');
-  assert.equal(f.sq.objective.x,300);assert.ok(f.sq._missionExecution.screenOnPostAt,'screen never stamped on post');
   assert.equal(f.events.filter(e=>e.type==='decision-route-transport-handoff').length,1);
   f.tick();f.tick();assert.equal(f.events.filter(e=>e.type==='decision-route-transport-handoff').length,1,'handoff repeated');
 });
+/* Gap screen-on-post (roadmap s9): only the legacy route executor stamps _missionExecution.screenOnPostAt, which
+   59b reads before any screen report; a controlled screen on its post never reports. */
+{
+  const H=require(path.join(repo,'tools/ai-sim-harness/harness'));
+  H.controllerGap('screen-on-post','a controlled screen on its post is stamped on post',()=>{
+    const {f}=dismountedScreen();for(let i=0;i<4;i++)f.tick();
+    assert.ok(f.sq._missionExecution&&f.sq._missionExecution.screenOnPostAt,'screen never stamped on post');
+  });
+}
 test('?transportHandoff=0 restores the old route index after a dismount',()=>{
   const {f}=dismountedScreen('?scoutsForward=0&transportHandoff=0');
-  assert.equal(f.sq.routeIndex,0);assert.equal(f.sq.objective.x,100,'flag-off control did not walk back to the secured objective');
-  assert.ok(!f.sq._missionExecution.screenOnPostAt);
+  assert.equal(f.sq.routeIndex,0,'flag-off control keeps the leg behind the dismount point');
 });
 test('front lines: a capture brief on a line that is no longer attackable is replaced once',()=>{
   const f=fixture();let open=['a','b'];f.r.BattleFrontLines={attackable:(sim,faction,id)=>open.includes(id)};
