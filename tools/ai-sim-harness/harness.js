@@ -179,13 +179,7 @@ function bootstrap(opts) {
     load(root, 'battle/modules/09-tactical-callouts.js');
     /* The tactical controller and its providers, as the page loads them by default (#785). The page's
        battle_sim.html adds ?tacticalController=new; a {controller:true} fixture passes it in {search}. */
-    if (opts.controller) {
-      if (!/[?&]tacticalController=new(?:&|#|$)/.test((root.location && root.location.search) || ''))
-        throw new Error('{controller:true} needs ?tacticalController=new in {search}');
-      root.BattleTacticalCapabilityContract = require('../../battle/tactical-capability-contract');
-      load(root, 'battle/movement-resolver.js');
-      for (const f of CONTROLLER_MODULES) load(root, f);
-    }
+    if (opts.controller) loadController(root);
   }
   /* {ownedSquads:true}: every squad is the controller's but no skill runs, so a unit fixture exercises the retained
      Squad Leader services (casualties, succession, regroup, retreat, recon, transport) exactly as controlled squads
@@ -213,6 +207,16 @@ const CONTROLLER_MODULES = [
   'battle/modules/13h-tactical-ambush-skill.js',
   'battle/modules/13i-tactical-flank-assault.js'
 ];
+/* The controller on a fixture's own registry (a {modules:false} fixture): the capability contract, the Movement
+   Resolver (unless the fixture loaded it: {resolver:false}) and 13a-13i, after the Squad Leader stack. The
+   bootstrap's {search} must hold ?tacticalController=new. */
+function loadController(root, o) {
+  if (!/[?&]tacticalController=new(?:&|#|$)/.test((root.location && root.location.search) || ''))
+    throw new Error('the tactical controller needs ?tacticalController=new in the bootstrap {search}');
+  root.BattleTacticalCapabilityContract = require('../../battle/tactical-capability-contract');
+  if (!o || o.resolver !== false) load(root, 'battle/movement-resolver.js');
+  for (const f of CONTROLLER_MODULES) load(root, f);
+}
 /* Battle start for a {controller:true} fixture: every recorded system's onBattleStart (the march provider takes
    every squad here, as on the page). Call after the squads are added. */
 function startBattle(root, battle) {
@@ -400,6 +404,7 @@ function controllerGap(id, name, fn) {
 }
 module.exports = {
   controllerGap,
+  loadController,
   bootstrap,
   startBattle,
   makeBattle,

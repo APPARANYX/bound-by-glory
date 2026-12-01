@@ -63,21 +63,7 @@ function fixture(source = SOURCE) {
   };
   new Function('window', 'globalThis', 'console', source)(r, r, { log() {} });
   /* The tactical controller, as the page loads it by default (#785): the squad is the controller's. */
-  r.BattleTacticalCapabilityContract = require('../../battle/tactical-capability-contract');
-  for (const f of ['movement-resolver.js'].concat(
-    fs
-      .readdirSync(path.join(H.REPO, 'battle/modules'))
-      .filter(n => /^13[a-i]-/.test(n))
-      .sort()
-      .map(n => 'modules/' + n)
-  ))
-    new Function(
-      'window',
-      'globalThis',
-      'console',
-      'location',
-      fs.readFileSync(path.join(H.REPO, 'battle', f), 'utf8')
-    )(r, r, { log() {}, warn() {} }, r.location);
+  H.loadController(r);
   const b = H.makeBattle(r, { seed: +(process.env.HARNESS_SEED || 12345) });
   const q = H.addSquad(r, b, { id: 'us-0', faction: 'us', x: 0, z: 0, objective: { x: 0, z: 100 } });
   for (const id in systems) if (systems[id] && systems[id].onBattleStart) systems[id].onBattleStart(b);
@@ -168,7 +154,11 @@ function semantics(source = SOURCE) {
   q.commandRole = 'reserve';
   S.executeMission(b, q, null);
   assert.equal(q.commandPhase, 'reserve');
-  assert.equal(q._commandPhaseTransition.reason, 'controller mission route', 'the controller sets the reserve phase');
+  assert.equal(
+    q._commandPhaseTransition.reason,
+    'controller mission route',
+    'the controller sets the reserve phase'
+  );
   assert.equal(events.at(-1).type, 'decision-phase');
   // A dispersed squad enters and maintains regroup without decision-phase events.
   q.commandRole = 'center';
