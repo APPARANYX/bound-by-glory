@@ -556,13 +556,13 @@
         if (m && TCN && TCN.controls(sim, sq) && QS && QS.defensivePhase && QS.defensivePhase(sq))
           setPhase(sim, sq, 'approach', 'new brief ends the hold');
       }
-      /* Macro acceptance above and transport-arrival adoption stay here; route progression, phase, recon and
-         hold decisions belong to the controller (13c mission.execute and the S1 skills). Phase E E1 deleted the
-         Squad Leader's own route, phase, recon and hold branch: a squad no controller has taken yet only
-         accepts its brief. */
+      /* Macro acceptance above and transport-arrival adoption stay here for every squad, controlled or not;
+         route progression, phase, recon and hold decisions belong to the controller (13c mission.execute and
+         the S1 skills). Phase E E1 deleted the Squad Leader's own route, phase, recon and hold branch: a squad
+         no controller has taken yet only accepts its brief and adopts its transport arrival. */
+      adoptTransportArrival(sim, sq, m, ex, sq.route || []);
       var TC = root.BattleTacticalController;
       if (!TC || !TC.controls(sim, sq)) return;
-      adoptTransportArrival(sim, sq, m, ex, sq.route || []);
       /* Not a mission hold: the replacement executes the brief. Loop Watch keeps judging its progress,
          and the controller counts these dispatches in its summary. */
       TC.dispatch(sim, sq, 'executeMission');

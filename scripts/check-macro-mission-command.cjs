@@ -287,18 +287,28 @@ test('?screenStallHold=0 restores the old stall re-brief of a targetless screen'
 });
 // While embarked the carrier moves the squad, so the Squad Leader never advanced past the legs the truck
 // drove; after the arrival dismount the screen walked back toward the secured objective.
-function dismountedScreen(search){
-  const f=fixture(search,{owned:true});f.tick();const m=screenBrief(f);f.sq.route=null;f.sq._missionExecution=null;
+function dismountedScreen(search,owned=true){
+  const f=fixture(search,owned?{owned:true}:undefined);f.tick();const m=screenBrief(f);f.sq.route=null;f.sq._missionExecution=null;
   for(const s of f.sq.members)s.root.position={x:280,z:0};
   f.sq._transport={phase:'dismounted',endReason:'arrival',missionVersion:m.version,vehicleId:'us-base-0-truck-1',travelled:900};
   f.tick();return{f,m};
 }
-test('an arrival dismount hands the screen its post leg',()=>{
-  const {f}=dismountedScreen();
-  assert.equal(f.sq.routeIndex,1,'Squad Leader kept the leg behind the dismount point');
-  assert.equal(f.events.filter(e=>e.type==='decision-route-transport-handoff').length,1);
-  f.tick();f.tick();assert.equal(f.events.filter(e=>e.type==='decision-route-transport-handoff').length,1,'handoff repeated');
-});
+/* Transport arrival adoption is a retained service (spec 002 Keep list): it runs whether or not a controller has
+   taken the squad (a squad formed mid-battle waits for the General tick under ?controllerTakeNew=0). */
+for(const owned of [true,false]){
+  const who=owned?'a controlled':'an uncontrolled';
+  test('an arrival dismount hands '+who+' screen its post leg',()=>{
+    const {f}=dismountedScreen(undefined,owned);
+    assert.equal(f.sq.routeIndex,1,'Squad Leader kept the leg behind the dismount point');
+    assert.equal(f.events.filter(e=>e.type==='decision-route-transport-handoff').length,1);
+    f.tick();f.tick();assert.equal(f.events.filter(e=>e.type==='decision-route-transport-handoff').length,1,'handoff repeated');
+  });
+  test('?transportHandoff=0 restores the old route index after a dismount ('+who+' squad)',()=>{
+    const {f}=dismountedScreen('?scoutsForward=0&transportHandoff=0',owned);
+    assert.equal(f.sq.routeIndex,0,'flag-off control keeps the leg behind the dismount point');
+    assert.equal(f.events.filter(e=>e.type==='decision-route-transport-handoff').length,0);
+  });
+}
 /* Gap screen-on-post (roadmap s9): only the legacy route executor stamps _missionExecution.screenOnPostAt, which
    59b reads before any screen report; a controlled screen on its post never reports. */
 {
@@ -308,10 +318,6 @@ test('an arrival dismount hands the screen its post leg',()=>{
     assert.ok(f.sq._missionExecution&&f.sq._missionExecution.screenOnPostAt,'screen never stamped on post');
   });
 }
-test('?transportHandoff=0 restores the old route index after a dismount',()=>{
-  const {f}=dismountedScreen('?scoutsForward=0&transportHandoff=0');
-  assert.equal(f.sq.routeIndex,0,'flag-off control keeps the leg behind the dismount point');
-});
 test('front lines: a capture brief on a line that is no longer attackable is replaced once',()=>{
   const f=fixture();let open=['a','b'];f.r.BattleFrontLines={attackable:(sim,faction,id)=>open.includes(id)};
   f.tick();const old=f.sq._macroMission;assert.equal(old.objectiveId,'a');

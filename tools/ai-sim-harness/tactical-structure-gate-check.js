@@ -216,7 +216,6 @@ test('after a firefight on the building leg the lease is re-granted through the 
 });
 
 /* The ?controllerStructureClearing=0 rollback publisher was deleted in Phase E E1. */
-const off = false;
 test('structure orders use controller actions', () => {
   const w = world(
       '',
@@ -233,16 +232,13 @@ test('structure orders use controller actions', () => {
   const orders = w.P.currentStructureOrders(w.b, w.q);
   assert.ok(orders && orders.orders.length > 0, 'the chain issued structure orders');
   assert.equal(w.r.BattleSquadStability.retainedSkill(w.q, w.b), 'structure');
-  assert.equal(row(w).idle, off ? 'yield:structure' : 'skill:structure');
-  assert.equal(row(w).squadSkill.actions, off ? 0 : orders.orders.length);
+  assert.equal(row(w).idle, 'skill:structure');
+  assert.equal(row(w).squadSkill.actions, orders.orders.length);
   assert.deepEqual(row(w).stages, {}, 'the provider holds no movement action for any man');
   orders.orders.forEach(o => {
     const man = w.q.members.find(s => String(s.id) === o.soldierId);
-    if (off) assert.equal(man._fireteamPublishKey, o.key);
-    else {
-      assert.match(man._fireteamPublishKey, /^controller:/);
-      assert.equal(w.S.controllerMovement.nativeCurrent(man, 'structure', o.key), true);
-    }
+    assert.match(man._fireteamPublishKey, /^controller:/);
+    assert.equal(w.S.controllerMovement.nativeCurrent(man, 'structure', o.key), true);
     assert.ok(
       w.P.structureSoldierOrder(man, w.b),
       'the native observation effector recognizes the adopted action'
