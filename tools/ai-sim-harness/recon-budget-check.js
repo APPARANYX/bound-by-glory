@@ -18,7 +18,9 @@ function load(root, rel) {
 function world(extra = '', opts = {}) {
   H.resetIds();
   const r = H.bootstrap({
-    search: '?scoutsForward=1&commandMovement=0&commandRelay=0&stressAct=0' + extra
+    search:
+      '?scoutsForward=1&commandMovement=0&commandRelay=0&stressAct=0' + extra + '&tacticalController=new',
+    controller: true
   });
   r.BattleNavigation = {
     movementClear() {
@@ -52,6 +54,8 @@ function world(extra = '', opts = {}) {
     status: 'executing'
   };
   if (opts.pace) for (const m of q.members) m._locomotionGroundSpeed = opts.pace;
+  H.startBattle(r, b);
+  assert.ok(r.BattleTacticalController.controls(b, q), "the defender is the controller's");
   return { r, b, q, S: r.BattleSquadStability };
 }
 function budget(w) {
