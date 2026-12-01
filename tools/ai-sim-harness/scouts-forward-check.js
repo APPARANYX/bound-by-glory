@@ -16,7 +16,10 @@ function world(opts = {}) {
   H.resetIds();
   let navCalls = 0;
   const r = H.bootstrap({
-    search: opts.search == null ? '?scoutsForward=1&commandMovement=0&commandRelay=0' : opts.search
+    search:
+      (opts.search == null ? '?scoutsForward=1&commandMovement=0&commandRelay=0' : opts.search) +
+      '&tacticalController=new',
+    controller: true
   });
   r.BattleNavigation = {
     movementClear() {
@@ -49,6 +52,15 @@ function world(opts = {}) {
   q.route = [Object.assign({}, opts.objective || { x: 0, z: 64 })];
   q.routeIndex = 0;
   q.objective = Object.assign({}, q.route[0]);
+  q._macroMission = {
+    owner: 'force-command',
+    intent: 'capture',
+    status: 'executing',
+    version: 1,
+    point: q.objective
+  };
+  H.startBattle(r, b);
+  assert.ok(r.BattleTacticalController.controls(b, q), "the squad is the controller's");
   return { r, b, q, S: r.BattleSquadStability, navCalls: () => navCalls };
 }
 function enemy(r, b, id = 900, x = 0, z = 42) {
