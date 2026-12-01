@@ -190,8 +190,16 @@ function bootstrap(opts) {
   /* {ownedSquads:true}: every squad is the controller's but no skill runs, so a unit fixture exercises the retained
      Squad Leader services (casualties, succession, regroup, retreat, recon, transport) exactly as controlled squads
      reach them in play. A fixture that needs the controller's own skills uses {controller:true}. */
-  if (opts.ownedSquads || process.env.HARNESS_OWNED_SQUADS === '1')
+  if (opts.ownedSquads || process.env.HARNESS_OWNED_SQUADS)
     root.BattleTacticalController = { controls: () => true, dispatch: () => true };
+  /* {ownedSquads:'march'} adds the controller's march: each squad's leg is its objective, paced by the Squad
+     Leader's own anchor stride (16 squadCommand -> advanceSquadAnchor), with no controller skill running. */
+  if (opts.ownedSquads === 'march' || process.env.HARNESS_OWNED_SQUADS === 'march')
+    root.BattleTacticalMarchProvider = {
+      leg: sq => (sq && sq.objective ? { point: sq.objective } : null),
+      ownsSkill: () => false,
+      skillOn: () => false
+    };
   return root;
 }
 const CONTROLLER_MODULES = [

@@ -42,7 +42,7 @@ function test(name, fn) {
    so the Squad Leader loads first, as it does in the page (16 before 36). */
 function world() {
   H.resetIds();
-  const r = H.bootstrap({ modules: false });
+  const r = H.bootstrap({ modules: false, ownedSquads: 'march' });
   const systems = {};
   r.BattleModules = {
     registerSystem(id, s) {
