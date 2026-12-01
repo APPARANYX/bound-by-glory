@@ -10,7 +10,7 @@ let n=0;function test(name,fn){fn();n++;console.log('PASS '+name);}
 
 function world(search='?leaderlessIntent=1&commandMovement=0&commandRelay=0'){
   H.resetIds();
-  const r=H.bootstrap({search}),events=[];
+  const r=H.bootstrap({search:search+(search?'&':'?')+'tacticalController=new',controller:true}),events=[];
   r.BattleTelemetry={record(type,data){events.push({type,data:JSON.parse(JSON.stringify(data||{}))});}};
   load(r,'battle/movement-resolver.js');
   const b=H.makeBattle(r),q=H.addSquad(r,b,{id:'us-0',faction:'us',x:0,z:0,objective:{x:0,z:160}});
@@ -24,6 +24,8 @@ function world(search='?leaderlessIntent=1&commandMovement=0&commandRelay=0'){
     version:1,intent:'attack',action:'attack',point:{x:0,z:160},
     route:[{x:0,z:80}],status:'executing',objectiveId:'obj-1'
   };
+  H.startBattle(r,b);
+  assert.ok(r.BattleTacticalController.controls(b,q),"the squad is the controller's");
   return{r,b,q,events,S:r.SquadAI,Q:r.BattleSquadStability,L:r.BattleLeases,E:r.BattleEngagement};
 }
 function leader(w){return w.S.leaderOf(w.q);}
@@ -99,20 +101,8 @@ test('already-published movement may finish but no fresh Meso order is published
   );
 });
 
-test('an inherited bound can finish; succession cannot authorize a new bound',()=>{
-  const w=world(),man=survivor(w);
-  w.q._assaultAuthorized=true;
-  w.L.grant(w.q,'bound','squad-leader',w.b.time,w.b.time+3.6,'pre-loss bound','expiry',{team:'alpha'});
-  w.E.orderBound([man]);
-  killLeader(w);H.run(w.r,w.b,.6);
-  assert.ok(w.L.holds(w.q,'bound',w.b.time),'already-authorized short move remains live');
-  assert.equal(w.q._leaderlessIntent.lastAction,'finish-committed-move');
-  const oldUntil=w.L.until(w.q,'bound');
-  H.run(w.r,w.b,3.6);
-  assert.ok(!w.L.holds(w.q,'bound',w.b.time),'inherited bound expires normally');
-  assert.equal(w.L.until(w.q,'bound'),oldUntil,'no replacement bound was granted');
-  assert.equal(w.E.stateOf(man).boundOrder,false,'stale Micro bound order is cleared');
-});
+/* 'an inherited bound can finish' tested the legacy bound lease, which controlled squads never hold. The
+   controller's inherited covered bound is tactical-leaderless-check.js's. */
 
 test('immediate contact remains Engagement-owned without manufacturing a new parent mission',()=>{
   const w=world();
@@ -164,9 +154,9 @@ test('successor receives an explicit hand-back and normal Meso ownership resumes
 test('feature-off arm keeps the pre-slice command behavior',()=>{
   const w=world('?leaderlessIntent=0&commandMovement=0&commandRelay=0');
   const before=point(w.q.orderAnchor);
-  killLeader(w);H.run(w.r,w.b,.3);
+  killLeader(w);H.run(w.r,w.b,3);
   assert.equal(w.q._leaderlessIntent==null,true,'legacy arm creates no leaderless-intent owner record');
-  assert.ok(!samePoint(point(w.q.orderAnchor),before),'legacy leaderless squad still advances its Meso anchor');
+  assert.ok(!samePoint(point(w.q.orderAnchor),before),'the leaderless squad still advances its march anchor');
 });
 
 test('same leader-loss episode is deterministic',()=>{
