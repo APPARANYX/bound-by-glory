@@ -17,8 +17,10 @@ function test(name, fn) {
   n++;
   console.log('PASS ' + name);
 }
-function root() {
-  const r = H.bootstrap({ modules: false }),
+/* {owned:true}: the squad is the controller's, as in play; the Engagement and resolver tests keep the plain fixture
+   until Engagement's legacy drills retire (Phase E E3). */
+function root(o) {
+  const r = H.bootstrap({ modules: false, ownedSquads: !!(o && o.owned) }),
     systems = {};
   r.BattleModules = {
     registerSystem(id, s) {
@@ -62,33 +64,9 @@ test('engagement proposes combat locomotion straight to the movement resolver', 
   );
   assert.doesNotMatch(src, /BattleCombatMobility/);
 });
-test('fireteam slots are produced by the squad-command owner', () => {
-  const { r } = root(),
-    b = H.makeBattle(r),
-    q = H.addSquad(r, b, { id: 'us-0', faction: 'us', x: 0, z: 0, objective: { x: 0, z: 100 } });
-  q.commandPhase = 'assault';
-  r.SquadAI.updateSquad(q, b);
-  assert.ok(q.members.every(s => s._fireteamKey && s._fireteamDestination));
-});
-test('committed combat plan suppresses transient cohesion regroup', () => {
-  const { r, systems } = root(),
-    b = H.makeBattle(r),
-    q = H.addSquad(r, b, { id: 'us-0', faction: 'us', x: 0, z: 0, objective: { x: 0, z: 100 } });
-  q.commandPhase = 'assault';
-  q.inContact = true;
-  systems['squad-command'].onCommanderTick(b, { town: null });
-  assert.ok(q._engagementPlan && q._engagementPlan.status === 'active');
-  // The Squad Leader is the only regroup producer; a dispersed squad in a firefight is deployed, not scattered.
-  q.members.forEach((s, i) => {
-    s.root.position.x = (i % 2 ? -1 : 1) * 60;
-  });
-  for (let i = 0; i < 10; i++) {
-    b.time += 0.45;
-    systems['squad-command'].onCommanderTick(b, { town: null });
-    assert.equal(q.commandPhase, 'assault');
-  }
-  assert.equal(systems['squad-command'].onSimulationStep, undefined, 'no per-step phase revert should exist');
-});
+/* 'fireteam slots are produced by the squad-command owner' and 'committed combat plan suppresses transient cohesion
+   regroup' tested the legacy march's fireteam publication and the local plan, which controlled squads never reach
+   (Phase E E1). */
 test('personal contact reactions rate-limit sector churn and ignore sound-only holds', () => {
   const setup = source => {
     const { r } = root(),
@@ -322,7 +300,7 @@ test('meso cohesion may forgive laggers but never forward outrunners', () => {
 });
 
 test('defensive fireteam posts survive contact flicker without A-B-A formation rewrites', () => {
-  const { r } = root(),
+  const { r } = root({ owned: true }),
     b = H.makeBattle(r),
     q = H.addSquad(r, b, { id: 'ge-0', faction: 'ge', x: 0, z: 0, objective: { x: 0, z: -100 } });
   q.commandPhase = 'defend';
