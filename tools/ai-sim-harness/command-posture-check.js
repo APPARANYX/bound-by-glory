@@ -11,12 +11,14 @@ let n=0;function test(name,fn){fn();n++;console.log('PASS '+name);}
 
 function world(search,range){
   H.resetIds();
-  const r=H.bootstrap({search:search||'?stressAct=0&fireControl=1&commandPosture=1',stats:true});
+  const r=H.bootstrap({search:(search||'?stressAct=0&fireControl=1&commandPosture=1')+'&tacticalController=new',stats:true,controller:true});
   r.BattleModules.unitsFor=b=>(b._roster.us||[]).concat(b._roster.ge||[]);
   const b=H.makeBattle(r,{seed:91});
   const us=H.addSquad(r,b,{id:'us-0',faction:'us',x:0,z:0,objective:{x:0,z:200},facing:0});
   const ge=H.addSquad(r,b,{id:'ge-0',faction:'ge',x:0,z:range||100,objective:{x:0,z:-200},facing:Math.PI});
   const foe=ge.members[0];ge.members.slice(1).forEach(s=>s.dead=true);
+  H.startBattle(r,b);
+  assert.ok(r.BattleTacticalController.controls(b,us),"the squad is the controller's");
   us.commandPhase='assault';
   us.members.forEach(s=>{s.target=foe;s.root.rotation.y=0;s.moving=false;s.moveSpeed=0;s.suppressedUntil=0;});
   if(r.SquadAI.soldierBeliefsOn&&r.SquadAI.soldierBeliefsOn())
@@ -24,7 +26,13 @@ function world(search,range){
   us.contact={unit:foe,x:foe.root.position.x,z:foe.root.position.z,at:b.time,seenBy:us.members[2].id,stance:'stand',firstHandAt:b.time};
   return{r,b,us,ge,foe,E:r.BattleEngagement,Q:r.BattleSquadStability,C:r.BattleCommandReception};
 }
-function command(w){w.Q.fireAndMovement(w.us,w.b);return w.us.fireControl;}
+/* The controller's fire-control skill decides HOLD or OPEN (13d) and publishes through 13b fire.control into the
+   Squad Leader's single writer (16 controllerFireControl -> 15a). The fixture publishes that decision directly. */
+function command(w,state){
+  const fc=w.Q.controllerFireControl.publish(w.us,w.b,{state:state||'hold',targetId:String(w.foe.id)});
+  assert.ok(fc,'the controller publishes '+(state||'hold'));
+  return w.us.fireControl;
+}
 function rec(w,s){return w.C.snapshot(s,w.b).records['posture-fire|squad'];}
 function adopted(w,s){return w.C.adopted(s,w.b,'posture-fire','squad');}
 
@@ -69,17 +77,10 @@ test('an adopted HOLD remains effective until the replacement OPEN is personally
   w.b.time=hold.adoptedAt+0.01;
   assert.equal(w.E.fireAuthorized(man,w.b),false);
 
-  /* Let the physically ready squad complete its preparation and cause the real Squad Leader path
-     to publish OPEN. */
-  w.us.members.filter(s=>!s.dead).forEach(s=>w.E.updateSoldier(s,w.b));
-  w.us.members.forEach(s=>{s.moving=false;s.moveSpeed=0;});
+  /* The controller replaces the HOLD with OPEN. */
   w.b.time=Math.max(w.b.time+0.15,2.0);
-  let fc=command(w);
-  if(fc.state!=='open'){
-    w.b.time+=w.Q.tuning.fireControl.maxHold+0.2;
-    fc=command(w);
-  }
-  assert.equal(fc.state,'open','shipping Meso published the replacement order');
+  const fc=command(w,'open');
+  assert.equal(fc.state,'open','the replacement order is published');
   const open=rec(w,man);
   assert.equal(open.data.state,'open');
   assert.equal(adopted(w,man).data.state,'hold','old adopted order remains active while OPEN is pending');
