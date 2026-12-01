@@ -19,22 +19,8 @@ test('one station has one assignee, including soldier id zero and another factio
   assert.equal(f.P.current(f.s), t);
   assert.equal(f.P.summary(f.sim).claimCollisionsPrevented, 1);
 });
-test('selection skips a held window without calling it a collision', () => {
-  const f = fixture();
-  assert.ok(f.claim());
-  f.P.release(f.other, f.sim, 'test');
-  f.other._nextStationClaimAt = 0;
-  /* The selector now consumes each candidate man's personal threat picture. This fixture is testing
-     reservation selection, not information propagation, so give the squad members the same direct
-     sighting before asking another man to evaluate the occupied window. */
-  f.sq.members.forEach(m => f.r.SquadAI.rememberSeen(m, f.enemy, f.sim, true, 'station-selection-test'));
-  const before = f.P.summary(f.sim);
-  f.systems['building-hardpoints'].onCommanderTick(f.sim);
-  const after = f.P.summary(f.sim);
-  assert.equal(after.claimCollisionsPrevented, before.claimCollisionsPrevented);
-  assert.ok(after.reservedStationsSkipped > before.reservedStationsSkipped, 'the held window was skipped');
-  assert.equal(f.P.current(f.other), null);
-});
+/* 'selection skips a held window without calling it a collision' tested the Squad Leader's automatic station
+   selection, which Phase E E1 removes; the controller's station skill (13f) selects. */
 test('personal target loss, target death and a target behind the window retain the same task', () => {
   const f = fixture();
   const t = f.claim();
@@ -133,7 +119,7 @@ test('Micro task, target and engagement-plan churn cannot revoke a Squad Leader-
   const f = fixture(),
     t = f.claim();
   f.s._engagementTask = 'maneuver';
-  f.sq._engagementPlan.serial++;
+  if (f.sq._engagementPlan) f.sq._engagementPlan.serial++;
   f.s.target = null;
   f.sq.inContact = false;
   f.sq.contact = null;
@@ -143,15 +129,14 @@ test('Micro task, target and engagement-plan churn cannot revoke a Squad Leader-
   assert.equal(f.P.current(f.s), t);
   assert.equal(f.P.summary(f.sim).assignmentsReleased, 0);
 });
-test('normal allocation excludes the squad leader and maneuver team; occupied slots count without personal targets', () => {
+test('a claim excludes the squad leader and the maneuver team', () => {
   const f = fixture();
   assert.equal(f.claim(f.leader), null);
   f.other._engagementTask = 'maneuver';
   assert.equal(f.claim(f.other), null);
-  f.P.assign(f.sim);
+  /* Automatic allocation (P.assign) is the controller's station skill since Phase E E1. */
   assert.equal(f.P.current(f.leader), null);
   assert.equal(f.P.summary(f.sim).captainWindowAssignments, 0);
-  assert.equal(f.P.summary(f.sim).currentLiveAssignments, 1);
 });
 test('rear door, complete ingress and station hold survive target flicker without path replanning', () => {
   const f = fixture(),
@@ -247,23 +232,8 @@ test('engagement quiet closure cannot revoke a still-valid Squad Leader position
   assert.equal(f.P.current(f.s), t);
   assert.equal(f.P.summary(f.sim).assignmentsReleased, 0);
 });
-test('stable Meso fireteam orders are coalesced before the movement resolver', () => {
-  const f = fixture();
-  f.sq.commandPhase = 'support-hold';
-  f.sq.inContact = false;
-  f.sq.members.forEach(s => {
-    s.target = null;
-  });
-  for (let i = 0; i < 80; i++) {
-    f.r.SquadAI.updateSquad(f.sq, f.sim);
-    f.sim.time += 0.15;
-  }
-  const p = f.sim._squadCommandPublishStats,
-    m = f.sim._movementGoalStats?.bySource?.['squad-stability'] || { requests: 0 };
-  assert.ok(p.intentChecks >= 300, p);
-  assert.ok(p.intentCoalesced > p.intentPublishes * 5, p);
-  assert.ok(m.requests <= p.intentPublishes, m);
-});
+/* 'stable Meso fireteam orders are coalesced before the movement resolver' tested the legacy march's fireteam
+   publication, which controlled squads never reach (Phase E E1). */
 test('unreachable station is rejected; real obstacle changes invalidate one cached route', () => {
   const f = fixture(),
     t = f.claim(),
