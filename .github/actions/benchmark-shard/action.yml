@@ -38,6 +38,26 @@ runs:
           npx playwright install --with-deps chromium
         fi
 
+    - name: Check out the off-arm ref
+      if: ${{ env.REF_OFF != '' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        # The OFF arm plays another commit (Phase E: the baseline/pre-phase-e tag) served beside the head; the harness
+        # scripts and the comparison stay the head's, so both arms are measured the same way on the same runner.
+        if [ "${{ inputs.runner_pool }}" = mac ] && [ "$REF_OFF" != main ] && [[ "$REF_OFF" != baseline/* ]]; then
+          echo "::error::Mac pool off arm may play only main or a baseline/ tag. Refusing: $REF_OFF" >&2
+          exit 2
+        fi
+        git fetch --no-tags --depth=1 origin "$REF_OFF"
+        off_tree="$RUNNER_TEMP/bbg-off-tree"
+        rm -rf "$off_tree"
+        git worktree add --detach "$off_tree" FETCH_HEAD
+        off_sha="$(git -C "$off_tree" rev-parse HEAD)"
+        echo "OFF arm: $REF_OFF = $off_sha"
+        echo "OFF arm plays \`$REF_OFF\` (\`$off_sha\`); ON arm plays \`$GITHUB_SHA\`." >> "$GITHUB_STEP_SUMMARY"
+        printf 'BBG_OFF_TREE=%s\nBBG_OFF_SHA=%s\n' "$off_tree" "$off_sha" >> "$GITHUB_ENV"
+
     - name: Start local battle server
       shell: bash
       run: |
@@ -64,6 +84,10 @@ runs:
         server_log="$site_root/battle-php.log"
         server_pidfile="$site_root/battle-php.pid"
         printf 'BBG_BATTLE_BASE_URL=http://127.0.0.1:%s/grasstex/battle_sim_local.php\n' "$port" >> "$GITHUB_ENV"
+        if [ -n "${BBG_OFF_TREE:-}" ]; then
+          ln -s "$BBG_OFF_TREE" "$site_root/grasstex-off"
+          printf 'BBG_BATTLE_BASE_URL_OFF=http://127.0.0.1:%s/grasstex-off/battle_sim_local.php\n' "$port" >> "$GITHUB_ENV"
+        fi
         printf 'BBG_BATTLE_LOG=%s\n' "$server_log" >> "$GITHUB_ENV"
         printf 'BBG_BATTLE_PIDFILE=%s\n' "$server_pidfile" >> "$GITHUB_ENV"
         echo "Runner $RUNNER_NAME on $RUNNER_OS: isolated PHP port $port"
@@ -92,12 +116,16 @@ runs:
           ge-defend) defender_query='defender=ge' ;;
           *) echo "Unknown battle type: $BATTLE_TYPE" >&2; exit 2 ;;
         esac
+        head_sha="$BATTLE_BENCHMARK_SOURCE_SHA"
         for arm in off on; do
           if [ "$arm" = off ]; then extra="$QUERY_OFF"; else extra="$QUERY_ON"; fi
           extra="${extra#[?&]}"
           query="$defender_query"
           if [ -n "$extra" ]; then if [ -n "$query" ]; then query="${query}&${extra}"; else query="$extra"; fi; fi
-          export BATTLE_BENCHMARK_URL="${BBG_BATTLE_BASE_URL}${query:+?$query}"
+          base="$BBG_BATTLE_BASE_URL"; sha="$head_sha"
+          if [ "$arm" = off ] && [ -n "${BBG_BATTLE_BASE_URL_OFF:-}" ]; then base="$BBG_BATTLE_BASE_URL_OFF"; sha="$BBG_OFF_SHA"; fi
+          export BATTLE_BENCHMARK_URL="${base}${query:+?$query}"
+          export BATTLE_BENCHMARK_SOURCE_SHA="$sha"
           export BATTLE_BENCHMARK_OUTPUT="reports/$arm"
           echo "::group::shard ${{ inputs.shard }}, arm ${arm} (${query:-no flags}), seeds ${BATTLE_BENCHMARK_SEED}-NNNN from index ${BATTLE_BENCHMARK_FIRST} x ${BATTLE_BENCHMARK_COUNT}, windows ${BATTLE_BENCHMARK_WINDOWS}"
           node scripts/run_battle_benchmark.mjs
