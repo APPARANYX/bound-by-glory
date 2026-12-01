@@ -29,7 +29,7 @@ function test(name, fn) {
 const SEED = +(process.env.HARNESS_SEED || 12345);
 function fixture() {
   H.resetIds();
-  const r = H.bootstrap({ modules: false }),
+  const r = H.bootstrap({ modules: false, ownedSquads: true }),
     systems = {};
   r.BattleModules = {
     registerSystem(id, s) {

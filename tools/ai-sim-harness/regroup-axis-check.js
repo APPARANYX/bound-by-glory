@@ -26,7 +26,7 @@ function test(name, fn) {
   console.log('PASS ' + name);
 }
 function root() {
-  const r = H.bootstrap({ modules: false }),
+  const r = H.bootstrap({ modules: false, ownedSquads: true }),
     systems = {};
   r.BattleModules = {
     registerSystem(id, s) {

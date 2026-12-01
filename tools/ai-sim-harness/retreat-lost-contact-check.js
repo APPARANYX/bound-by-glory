@@ -8,7 +8,7 @@ const H = require('./harness');
 
 function world(search) {
   H.resetIds();
-  const r = H.bootstrap({ search: search || '' });
+  const r = H.bootstrap({ search: search || '', ownedSquads: true });
   const b = H.makeBattle(r, { seed: 437 });
   const q = H.addSquad(r, b, {
     id: 'us-0',

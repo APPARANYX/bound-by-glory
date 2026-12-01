@@ -35,7 +35,7 @@ const C_TICK = 0.45,
 function world(opts) {
   opts = opts || {};
   H.resetIds();
-  const r = H.bootstrap({ modules: false }),
+  const r = H.bootstrap({ modules: false, ownedSquads: true }),
     systems = {},
     events = [];
   r.BattleModules = {
