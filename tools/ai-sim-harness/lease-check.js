@@ -18,7 +18,7 @@ function test(name, fn) {
   console.log('PASS ' + name);
 }
 function root() {
-  const r = H.bootstrap({ modules: false }),
+  const r = H.bootstrap({ modules: false, ownedSquads: true }),
     systems = {};
   r.BattleModules = {
     registerSystem(id, s) {
@@ -79,45 +79,8 @@ test('the lease primitive grants, extends, holds, ends and logs', () => {
   assert.equal(q._leases.ended.at(-1).kind, 'hold');
   assert.equal(L.end(q, 'hold', 3, 'again'), null);
 });
-test('a staged tactical plan is one Squad Leader lease that lapses on the clock', () => {
-  const { r, leader } = root(),
-    L = r.BattleLeases,
-    { b, q } = squad(r);
-  q.commandPhase = 'assault';
-  tick(leader, b);
-  const lease = L.get(q, 'tactical-plan');
-  assert.ok(q._engagementPlan && lease, 'plan and lease exist together');
-  assert.equal(lease.owner, 'squad-leader');
-  assert.match(lease.release, /lease expiry/);
-  const serial = q._engagementPlan.serial;
-  while (b.time < lease.until + 0.5) tick(leader, b);
-  const log = q._leases.ended.filter(l => l.kind === 'tactical-plan');
-  assert.equal(log[0].endReason, 'lease expired', 'the first plan ended by its own lease');
-  assert.notEqual(q._engagementPlan && q._engagementPlan.serial, serial);
-});
-test('contact holds the plan lease open; quiet closes it after the quiet window', () => {
-  const { r, leader } = root(),
-    L = r.BattleLeases,
-    { b, q } = squad(r);
-  q.commandPhase = 'assault';
-  q.inContact = true;
-  tick(leader, b);
-  tick(leader, b);
-  assert.equal(L.until(q, 'tactical-plan'), Infinity, 'held by contact, not the clock');
-  assert.equal(q._missionHold, 'tactical-plan', 'the firefight lease holds route execution');
-  q.inContact = false;
-  tick(leader, b);
-  const quietAt = b.time,
-    lease = L.get(q, 'tactical-plan');
-  assert.equal(lease.until, quietAt + 9);
-  while (b.time < quietAt + 9 - 0.01) {
-    tick(leader, b);
-    assert.ok(L.get(q, 'tactical-plan'), 'still open while quiet');
-  }
-  tick(leader, b);
-  assert.equal(L.get(q, 'tactical-plan'), null);
-  assert.equal(q._leases.ended.filter(l => l.kind === 'tactical-plan').at(-1).endReason, 'contact clear');
-});
+/* The staged tactical plan lease (the local plan) is legacy Squad Leader planning that controlled squads never reach
+   (Phase E E1); its two cases are dropped. */
 test('a regroup is a Squad Leader lease; contact ends it and starts the re-entry cooldown', () => {
   const { r, leader } = root(),
     L = r.BattleLeases,
