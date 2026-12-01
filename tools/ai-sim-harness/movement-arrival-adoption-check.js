@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const H = require('./harness');
-const r = H.bootstrap({search:'?commandMovement=1&stressAct=0&scoutsForward=0'});
+const r = H.bootstrap({search:'?commandMovement=1&stressAct=0&scoutsForward=0',ownedSquads:true});
 new Function('window','globalThis','console',fs.readFileSync(H.REPO+'/battle/movement-resolver.js','utf8'))(r,r,console);
 const b = H.makeBattle(r), q = H.addSquad(r,b,{id:'us-0',faction:'us',x:0,z:0,objective:{x:0,z:300}});
 const Q = r.BattleSquadStability;
@@ -22,13 +22,21 @@ console.log(JSON.stringify(trace));
 assert.ok(q.orderAnchor.z<=26,'waiting soldiers cannot acknowledge successive 13 m strides: '+q.orderAnchor.z);
 console.log('PASS: pending movement cannot repeatedly advance the squad anchor');
 
-function fixture() {
+/* {march:true}: the tactical controller marches the squad on a General brief, as in play. Otherwise the squad is
+   the controller's with no skill running, so the retained regroup and fireteam services are exercised alone. */
+function fixture(o) {
   H.resetIds();
-  const r=H.bootstrap({search:'?commandMovement=1&stressAct=0&scoutsForward=0'});
+  const march=!!(o&&o.march);
+  const r=H.bootstrap(march?{search:'?commandMovement=1&stressAct=0&scoutsForward=0&tacticalController=new',controller:true}:{search:'?commandMovement=1&stressAct=0&scoutsForward=0',ownedSquads:true});
   new Function('window','globalThis','console',fs.readFileSync(H.REPO+'/battle/movement-resolver.js','utf8'))(r,r,console);
   const b=H.makeBattle(r,{seed:+process.env.HARNESS_SEED||57});
   const q=H.addSquad(r,b,{id:'us-0',faction:'us',x:0,z:0,objective:{x:0,z:300}});
   q.commandPhase='approach'; q.state='advance'; q.route=[{x:0,z:300}];
+  if(march){
+    q.routeIndex=0;
+    q._macroMission={owner:'force-command',intent:'capture',status:'executing',version:1,point:{x:0,z:300}};
+    H.startBattle(r,b);
+  }
   return {r,b,q,Q:r.BattleSquadStability};
 }
 function run(w,seconds) {
@@ -38,12 +46,15 @@ function run(w,seconds) {
   });
 }
 {
-  const w=fixture();run(w,60);
+  const w=fixture({march:true});run(w,75);
+  assert.ok(w.r.BattleTacticalController.controls(w.b,w.q),'the controller marches the squad');
   assert.equal(w.q._regroupHysteresis.entries,0,'ordinary open-ground travel needs no regroup');
-  assert.ok(w.q.members.every(s=>s.root.position.z>100),'every man makes physical mission progress');
+  assert.ok(w.q.members.every(s=>s.root.position.z>100),'every man makes physical mission progress (controller pace: 75 s)');
   assert.ok(w.q._cohesionAssessment.coreSpread<34,'travel keeps the main body together');
-  const teams=w.q._fireteamOrders;
-  assert.ok(Math.hypot(teams.alpha.anchor.x-teams.bravo.anchor.x,teams.alpha.anchor.z-teams.bravo.anchor.z)>=5,'travel retains distinct fireteam lanes');
+  /* The controller publishes each man's place, not legacy fireteam anchors: the teams themselves stay apart. */
+  const team=k=>{const m=w.q.members.filter(s=>!s.dead&&w.Q.teamKeyFor(s)===k);return {x:m.reduce((a,s)=>a+s.root.position.x,0)/m.length,z:m.reduce((a,s)=>a+s.root.position.z,0)/m.length};};
+  const ta=team('alpha'),tb=team('bravo');
+  assert.ok(Math.hypot(ta.x-tb.x,ta.z-tb.z)>=5,'travel retains distinct fireteam lanes: '+Math.hypot(ta.x-tb.x,ta.z-tb.z).toFixed(1));
   console.log('PASS: individually adopted travel preserves physical progress, cohesion and fireteam lanes');
 }
 {
@@ -77,7 +88,8 @@ function run(w,seconds) {
   assert.equal(stats.byEnd['cohesion restored'],1,'actual movement completes recovery');
   assert.equal(w.r.BattleLeases.get(w.q,'regroup'),null);
   assert.equal(w.q.commandPhase,'approach');
-  assert.deepEqual(w.q.objective,{x:0,z:300},'original mission is restored');
+  /* Legacy restored sq.objective from the route; the controller marches on the route itself, which regroup keeps. */
+  assert.deepEqual(w.q.route,[{x:0,z:300}],'original mission route is kept');
   console.log('PASS: genuine separation recovers physically and resumes the original mission without repeated regroup');
 }
 {
