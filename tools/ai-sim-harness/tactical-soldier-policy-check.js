@@ -327,36 +327,37 @@ test('U4 the contact slot chooses fire/march from native line observations witho
   assert.equal(w.T.summary(w.b).stats.faults, 0);
 });
 
-test('all four off flags restore the pre-U controller path and legacy never selects Micro', () => {
-  for (const [flags, controller] of [
-    ['&controllerStance=0&controllerSoldierFire=0&controllerReactions=0&controllerDrill=0', 'new'],
-    ['', 'legacy']
-  ]) {
-    const w = world(flags, controller);
-    ready(w);
-    w.E.fireAllowed(w.s, w.b);
-    w.T.dispatch(w.b, w.q, 'engagement', w.s);
-    w.E.updateSoldier(w.s, w.b);
-    assert.deepEqual(w.calls, []);
-    assert.deepEqual(rows(w), []);
-  }
-  for (const [flag, prefix] of [
-    ['controllerStance', 'posture.'],
-    ['controllerSoldierFire', 'fire.'],
-    ['controllerReactions', 'stress.'],
-    ['controllerDrill', 'drill.']
-  ]) {
-    const w = world('&' + flag + '=0');
-    ready(w);
-    broken(w, 'freeze');
-    w.E.fireAllowed(w.s, w.b);
-    w.T.dispatch(w.b, w.q, 'engagement', w.s);
-    w.E.updateSoldier(w.s, w.b);
+test('Phase E E3a: the deleted Micro flags change nothing, and an uncontrolled man gets the same pure choice', () => {
+  const w = world('&controllerStance=0&controllerSoldierFire=0&controllerReactions=0&controllerDrill=0');
+  ready(w);
+  w.E.fireAllowed(w.s, w.b);
+  w.T.dispatch(w.b, w.q, 'engagement', w.s);
+  w.E.updateSoldier(w.s, w.b);
+  for (const prefix of ['posture.', 'fire.', 'drill.'])
     assert.ok(
-      !w.calls.some(slot => slot.startsWith(prefix)),
-      flag + ' leaves that decision with its pre-U owner'
+      w.calls.some(slot => slot.startsWith(prefix)),
+      prefix + ' still decided by the controller with a deleted flag in the URL'
     );
-  }
+  const legacy = world('', 'legacy');
+  ready(legacy);
+  legacy.E.fireAllowed(legacy.s, legacy.b);
+  legacy.E.updateSoldier(legacy.s, legacy.b);
+  assert.deepEqual(legacy.calls, [], 'no controller selection for a man it does not hold');
+  assert.deepEqual(rows(legacy), [], 'and no receipt');
+  const P = legacy.r.BattleTacticalSoldierPolicy;
+  assert.equal(P.enabled(legacy.s, legacy.b), false);
+  const facts = Object.freeze({
+    want: 'stand',
+    current: 'crouch',
+    reloading: true,
+    reloadHold: true,
+    possession: false
+  });
+  assert.deepEqual(
+    P.select(legacy.s, legacy.b, 'posture.commit', facts),
+    P.choose('posture.commit', facts),
+    'the direct choice is the 13k chooser itself'
+  );
 });
 
 test('selection receipts are immutable snapshots, hidden after rebrief/switch/restart, and never physical-success claims', () => {

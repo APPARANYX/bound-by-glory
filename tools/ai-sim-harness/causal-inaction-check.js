@@ -234,13 +234,19 @@ assert.equal(denied.confidence, 'verified');
 assert.equal(denied.scope, 'decision-gate');
 assert.equal(denied.evidence.directFireDenials['fire-not-authorized'], 4);
 
-// The production firing gate must emit directly at the actual denial branch.
+// The production firing gate must emit directly at the actual denial branch. Since Phase E E3a
+// the soldier policy (13k drill.fire) names the denial and 19b reports that reason unchanged.
 const fireSource = fs.readFileSync(
   path.join(__dirname, '../../battle/modules/19b-engagement-fire-stance.js'),
   'utf8'
 );
-assert.ok(fireSource.includes("return reportFireDenial(s, battle, 'fire-not-authorized')"));
-assert.ok(fireSource.includes("return reportFireDenial(s, battle, 'mg-not-setup')"));
+const policySource = fs.readFileSync(
+  path.join(__dirname, '../../battle/modules/13k-tactical-soldier-policy.js'),
+  'utf8'
+);
+assert.ok(fireSource.includes('return reportFireDenial(s, battle, selection.reason)'));
+assert.ok(policySource.includes("? 'fire-not-authorized'"));
+assert.ok(policySource.includes("? 'mg-not-setup'"));
 
 // Bounded storage reports how many direct decisions could not be retained.
 const f = fixture('?probeIds=76', 'executing');

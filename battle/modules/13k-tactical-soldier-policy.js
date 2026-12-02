@@ -1,22 +1,20 @@
 /* Micro U0–U4. Pure soldier choices from detached owner facts. No actor, battle, enemy,
    RNG, clocks, leases or effectors enter choose(). Engagement, ammunition and the resolver
-   retain execution and revalidation. Slots use the existing soldier/weapon tick; off flags
-   restore the pre-U controller paths. Selection receipts are not physical success receipts. */
+   retain execution and revalidation. Slots use the existing soldier/weapon tick. Selection
+   receipts are not physical success receipts.
+
+   Phase E slice E3a: this is the only soldier chooser. A man whose squad the controller holds
+   decides through the controller (selectSoldier: authority, staleness and validation, with a
+   receipt); any other man (a crew or straggler with no controlled squad, a passenger locked to a
+   truck, a man in a ?tacticalController=legacy battle) gets the same pure choice directly. The
+   four rollback flags (controllerStance, controllerSoldierFire, controllerReactions,
+   controllerDrill) and the inline legacy choosers in Engagement were deleted. */
 (function (root) {
   'use strict';
-  var search = typeof location !== 'undefined' ? location.search || '' : '',
-    flags = {
-      posture: !/[?&]controllerStance=0(?:&|#|$)/i.test(search),
-      cover: !/[?&]controllerStance=0(?:&|#|$)/i.test(search),
-      fire: !/[?&]controllerSoldierFire=0(?:&|#|$)/i.test(search),
-      weapon: !/[?&]controllerSoldierFire=0(?:&|#|$)/i.test(search),
-      stress: !/[?&]controllerReactions=0(?:&|#|$)/i.test(search),
-      drill: !/[?&]controllerDrill=0(?:&|#|$)/i.test(search)
-    };
-  function enabled(s, sim, slot) {
+  /* Whether the controller holds this man's decision (it then records the receipt). */
+  function enabled(s, sim) {
     var T = root.BattleTacticalController;
     return !!(
-      flags[slot.split('.')[0]] &&
       T &&
       T.selectSoldier &&
       s &&
@@ -28,7 +26,9 @@
     );
   }
   function select(s, sim, slot, facts) {
-    return root.BattleTacticalController.selectSoldier(sim, s, slot, facts);
+    return enabled(s, sim)
+      ? root.BattleTacticalController.selectSoldier(sim, s, slot, facts)
+      : choose(slot, facts);
   }
   function answer(value, reason) {
     return { value: value, reason: reason };

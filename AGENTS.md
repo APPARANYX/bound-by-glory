@@ -18,7 +18,7 @@ Bound by Glory (repo `APPARANYX/bound-by-glory`, formerly grasstex): a WW2 squad
 - **One owner per capability.** No second movement writer, timer or competing order path. Fix at the owning layer.
 - **Every controller or skills change has its own off flag**, and legacy play (`?tacticalController=legacy`) stays equal to `main`. Exception (owner-approved 2026-11-28): owner-authorized Phase E retirement slices roll back by revert instead ([contract](docs/agents/spec-kit.md#phase-e-rollback-exception)).
 - **`[PARKED]` PRs are reference only.** Do not continue, test, label, ready or merge one unless the owner reactivates that PR. You may adapt its ideas into separately authorized work.
-- **Phase E (legacy retirement) runs one owner-authorized slice at a time** as a full spec-driven project ([spec 002](specs/002-phase-e-legacy-retirement/spec.md), Authorization line). E1 Meso merged (#844); E2 Macro authorized 2026-12-02 ([owner's comment](https://github.com/APPARANYX/bound-by-glory/pull/846#issuecomment-7347654099)); E3 Micro needs the owner's word.
+- **Phase E (legacy retirement) runs one owner-authorized slice at a time** as a full spec-driven project ([spec 002](specs/002-phase-e-legacy-retirement/spec.md), Authorization line). E1 Meso merged (#844); E2 Macro authorized 2026-12-02 ([owner's comment](https://github.com/APPARANYX/bound-by-glory/pull/846#issuecomment-7347654099)); E3 Micro authorized 2026-12-02 and runs as E3a, E3b, E3c (spec 002).
 - Stay in scope: no audio, assets or animation changes unless asked. Never print secrets. ElevenLabs generation only when the owner starts it.
 
 ## Controller philosophy
