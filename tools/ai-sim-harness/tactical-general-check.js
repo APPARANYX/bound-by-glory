@@ -3,12 +3,12 @@
 /* The General under the tactical controller (roadmap section 8, slices M0 to M4): the command scope in
    the capability contract, the per-side command unit in the controller (13a), and reconstitution and the
    fled pickup decided by the command policy (13j) through `command.reconstitute` / `command.pickup`
-   (adapters in 13b, owner 22). The scenario checks are reconstitution-check.js and fled-man-check.js run
-   again with GENERAL_CONTROLLER=1, which also asserts that every group and pickup went through an action. */
+   (adapters in 13b, owner 22). Since Phase E E2 the policy is the only Macro decision path, so the scenario
+   checks (reconstitution-check.js, fled-man-check.js, strategic-recovery-review-check.js) always run under
+   it and assert that every group, pickup and recovery stage went through an action. */
 const assert = require('node:assert/strict'),
   fs = require('node:fs'),
   path = require('node:path'),
-  { execFileSync } = require('node:child_process'),
   H = require('./harness'),
   C = require('../../battle/tactical-capability-contract.js');
 let n = 0;
@@ -126,57 +126,60 @@ test('a legacy battle gains no controller state: commandUnit only reads unless t
   assert.equal(TC.commandUnit(sim, 'us'), u, 'one unit per side');
   assert.equal(TC.controls(sim, u), false, 'and it starts legacy');
 });
-test('each Macro slice has its own off flag; with both off 13c never takes the command unit', () => {
-  function owned(search) {
-    const r = {};
-    load(r, 'battle/modules/13j-tactical-general.js', '?tacticalController=new' + search);
-    const facts = { squads: [], town: null, owned: {}, recoveryWoke: false, wakeReasons: {} };
-    r.BattleTacticalGeneral.update({ sim: {}, squad: { faction: 'us', id: '@us' }, facts });
-    return { on: r.BattleTacticalGeneral.on, owned: facts.owned };
-  }
-  const all = { reconstitution: true, recovery: true, briefs: true, transport: true };
-  assert.deepEqual(owned(''), { on: true, owned: all });
-  [
-    ['controllerReconstitution', 'reconstitution'],
-    ['controllerRecovery', 'recovery'],
-    ['controllerBriefs', 'briefs'],
-    ['controllerTransport', 'transport']
-  ].forEach(([flag, key]) => {
-    const rest = Object.assign({}, all);
-    delete rest[key];
-    assert.deepEqual(owned('&' + flag + '=0'), { on: true, owned: rest }, flag);
-  });
-  assert.deepEqual(
-    owned('&controllerReconstitution=0&controllerRecovery=0&controllerBriefs=0&controllerTransport=0'),
-    {
-      on: false,
-      owned: {}
-    }
+test('the General policy runs every Macro decision with no off flag, and 13c always takes the command unit', () => {
+  const r = {};
+  load(
+    r,
+    'battle/modules/13j-tactical-general.js',
+    '?controllerReconstitution=0&controllerRecovery=0&controllerBriefs=0&controllerTransport=0'
   );
+  const G = r.BattleTacticalGeneral;
+  ['on', 'reconstitution', 'recovery', 'briefs', 'transport'].forEach(k =>
+    assert.equal(G[k], undefined, 'Phase E E2 deleted the Macro rollback flag ' + k)
+  );
+  const src13j = fs.readFileSync(path.join(H.REPO, 'battle/modules/13j-tactical-general.js'), 'utf8');
+  assert.doesNotMatch(src13j, /controller(?:Reconstitution|Recovery|Briefs|Transport)=/);
   const src = fs.readFileSync(path.join(H.REPO, 'battle/modules/13c-tactical-march-provider.js'), 'utf8');
-  assert.match(src, /G && G\.on && TC\.commandUnit \? TC\.commandUnit\(sim, f, true\)/);
+  assert.match(src, /root\.BattleTacticalGeneral && TC\.commandUnit \? TC\.commandUnit\(sim, f, true\)/);
 });
-test('commander-ai runs each legacy Macro decision unless the General tick marked it owned', () => {
-  const src = fs.readFileSync(path.join(H.REPO, 'battle/commander-ai.js'), 'utf8');
-  assert.match(
-    src,
-    /if \(!owned \|\| !facts\.owned\.reconstitution\) \{\s*reconstitute\(sim, faction\);\s*pickUpFled\(sim, faction\);\s*\}/
-  );
-  assert.match(
-    src,
-    /owned && facts\.owned\.recovery \? facts\.recoveryWoke : runStrategicRecovery\(sim, faction, squads, town\)/
-  );
-  assert.match(src, /reason = briefsOwned \? null : wakeReason\(sim, sq\)/);
-  assert.match(src, /!\(owned && facts\.owned\.transport\) &&\s*mission &&/);
+test('commander-ai reaches no legacy Macro decision: the General tick is the only path (Phase E E2)', () => {
+  const src = fs.readFileSync(path.join(H.REPO, 'battle/commander-ai.js'), 'utf8'),
+    body = src.slice(
+      src.indexOf('function updateFactionCommander('),
+      src.indexOf('function updateCommander(')
+    );
+  assert.match(body, /TC\.dispatch\(sim, unit, 'generalTick', facts\)/);
+  for (const call of [
+    'reconstitute(',
+    'pickUpFled(',
+    'runStrategicRecovery(',
+    'wakeReason(',
+    'reconsiderMission(',
+    'considerMission('
+  ])
+    assert.equal(body.includes(call), false, 'legacy Macro call left in updateFactionCommander: ' + call);
 });
-['reconstitution-check.js', 'fled-man-check.js', 'strategic-recovery-review-check.js'].forEach(file =>
-  test(file + ' passes with the General under the controller', () => {
-    const out = execFileSync(process.execPath, [path.join(__dirname, file)], {
-      env: Object.assign({}, process.env, { GENERAL_CONTROLLER: '1' }),
-      encoding: 'utf8',
-      maxBuffer: 64 * 1024 * 1024
-    });
-    assert.match(out, /PASS controller: /);
-  })
-);
+test('13c takes the command units back on a battle restart, before the first General tick', () => {
+  const r = {},
+    systems = {};
+  r.BattleModules = { registerSystem: (id, h) => (systems[id] = h) };
+  r.BattleTacticalCapabilityContract = C;
+  r.BattleTacticalContactSkills = {};
+  const q = '?tacticalController=new';
+  load(r, 'battle/modules/13a-tactical-controller.js', q);
+  load(r, 'battle/modules/13b-tactical-owner-adapters.js', q);
+  load(r, 'battle/modules/13j-tactical-general.js', q);
+  load(r, 'battle/modules/13c-tactical-march-provider.js', q);
+  const TC = r.BattleTacticalController,
+    hooks = systems['tactical-march-provider'],
+    sim = { time: 0, factions: { us: { squads: [] }, ge: { squads: [] } } },
+    owned = () => ['us', 'ge'].every(f => TC.commandUnit(sim, f) && TC.controls(sim, TC.commandUnit(sim, f)));
+  hooks.onBattleStart(sim);
+  assert.ok(owned(), 'taken at battle start');
+  TC.beforeRestart(sim);
+  assert.equal(owned(), false, 'a restart drops the command units');
+  assert.equal(typeof hooks.onBattleRestart, 'function');
+  hooks.onBattleRestart(sim);
+  assert.ok(owned(), 'taken again before the first commander tick after the restart');
+});
 console.log(n + ' tactical General checks passed');

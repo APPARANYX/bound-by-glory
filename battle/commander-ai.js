@@ -646,47 +646,28 @@
       reasons = {},
       TC = root.BattleTacticalController,
       unit = TC && TC.commandUnit ? TC.commandUnit(sim, faction) : null,
-      facts = { squads: squads, town: town, owned: {}, recoveryWoke: false, wakeReasons: {} },
+      facts = { squads: squads, town: town, recoveryWoke: false, wakeReasons: {} },
       owned = !!unit && TC.dispatch(sim, unit, 'generalTick', facts);
-    /* Under the tactical controller the General's command policy (13j, roadmap section 8) owns each
-       decision it marks in facts.owned (reconstitution and the fled pickup: M1; strategic recovery: M2; briefs: M3; per-tick truck allocation: M4);
-       every decision it does not own runs here as before. */
-    if (!owned || !facts.owned.reconstitution) {
-      reconstitute(sim, faction);
-      pickUpFled(sim, faction);
+    /* The General's command policy (13j, roadmap section 8) owns reconstitution and the fled pickup,
+       strategic recovery, briefs and per-tick truck allocation. Phase E slice E2 removed the legacy
+       calls that ran here when no controller had taken the side's command unit: a side nobody commands
+       makes no Macro decision (spec 002). */
+    /* Say once per battle and side when nobody commands the side, so a missing General is loud, not silent. */
+    if (!owned && general.uncommandedAt == null) {
+      general.uncommandedAt = +sim.time || 0;
+      telemetry(sim, 'general-uncommanded', { faction: faction, unit: !!unit });
+      if (root.GTLog)
+        root.GTLog('[COMMAND] ' + faction + ' General has no controller: no Macro decisions (Phase E E2)');
     }
-    if (
-      owned && facts.owned.recovery ? facts.recoveryWoke : runStrategicRecovery(sim, faction, squads, town)
-    ) {
+    if (owned && facts.recoveryWoke) {
       woke = true;
       reasons['@' + faction] = 'strategic-recovery';
     }
-    var briefsOwned = owned && facts.owned.briefs;
-    if (briefsOwned)
+    if (owned)
       Object.keys(facts.wakeReasons).forEach(function (id) {
         woke = true;
         reasons[id] = facts.wakeReasons[id];
       });
-    for (var i = 0; i < squads.length; i++) {
-      var sq = squads[i],
-        reason = briefsOwned ? null : wakeReason(sim, sq);
-      if (reason) {
-        woke = true;
-        reasons[sq.id] = reason;
-        reconsiderMission(sim, sq, town, reason, null);
-      }
-      // Transport is a Macro allocation decision even when the objective is
-      // unchanged: a marching squad can come across a truck after briefing.
-      var mission = sq._macroMission;
-      if (
-        !(owned && facts.owned.transport) &&
-        mission &&
-        mission.status === 'executing' &&
-        root.BattleSquadTransport &&
-        root.BattleSquadTransport.considerMission
-      )
-        root.BattleSquadTransport.considerMission(sim, sq, mission);
-    }
     general.lastTickAt = +sim.time || 0;
     return { wake: woke, reasons: reasons };
   }

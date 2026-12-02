@@ -3,8 +3,8 @@
    (roadmap section 8 slice M1): loads the capability contract, the controller (13a), its owner adapters
    (13b) and the command policy (13j), registers a provider that owns only `generalTick`, and returns
    `take(battle)`, which hands both sides' command units to it (what 13c's takeAll does in the page).
-   Used by reconstitution-check.js and fled-man-check.js when GENERAL_CONTROLLER=1, and by
-   tactical-general-check.js. */
+   Since Phase E E2 the policy is the only Macro decision path, so every fixture that runs the commander tick
+   loads it (reconstitution-check.js, fled-man-check.js, strategic-recovery-review-check.js and others). */
 function loadGeneralController(r, load, search) {
   /* A fixture whose squads are owned ({ownedSquads:true}, the stub controller) keeps them owned: since Phase E E1
      an uncontrolled squad makes no Squad Leader decision. Only the command unit goes to the real controller. */
@@ -37,7 +37,6 @@ function loadGeneralController(r, load, search) {
   });
   if (!reg.ok && reg.reason !== 'duplicate-provider') throw new Error('provider: ' + reg.reason);
   return function take(b) {
-    if (!r.BattleTacticalGeneral.on) return;
     ['us', 'ge'].forEach(f => {
       const unit = TC.commandUnit(b, f, true);
       if (!TC.controls(b, unit)) {

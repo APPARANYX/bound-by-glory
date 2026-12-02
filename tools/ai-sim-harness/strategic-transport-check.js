@@ -1066,8 +1066,8 @@ console.log(
 }
 console.log('PASS independent safe exits and reachable dismount assembly around blocked rear space');
 /* Roadmap section 8 slice M4: under the tactical controller the General grants the truck on his own
-   tick as one command.transport action that follows the ride; ?controllerTransport=0 leaves it to the
-   legacy commander loop. */
+   tick as one command.transport action that follows the ride. Phase E E2 deleted the legacy loop and
+   its ?controllerTransport=0 flag: an untaken command unit grants nothing. */
 {
   const { loadGeneralController } = require('./general-controller-stack');
   function world(search) {
@@ -1084,7 +1084,6 @@ console.log('PASS independent safe exits and reachable dismount assembly around 
       const facts = {
         squads: a.sim.factions.us.squads,
         town: null,
-        owned: {},
         recoveryWoke: false,
         wakeReasons: {}
       };
@@ -1096,7 +1095,6 @@ console.log('PASS independent safe exits and reachable dismount assembly around 
   a.brief().status = 'executing';
   const first = tick();
   assert.equal(first.owned, true);
-  assert.equal(first.facts.owned.transport, true, 'the General owns the per-tick truck allocation');
   assert.equal(a.squad._transport.phase, 'boarding', 'the truck was granted through the action');
   let G = a.root.BattleTacticalGeneral.summary(a.sim).us.transport;
   assert.deepEqual([G.granted, G.live], [1, 1]);
@@ -1122,8 +1120,7 @@ console.log('PASS independent safe exits and reachable dismount assembly around 
 
   const off = world('?controllerTransport=0');
   off.a.brief().status = 'executing';
-  const t = off.tick();
-  assert.equal(!!t.facts.owned.transport, false, '?controllerTransport=0: the legacy loop allocates');
-  assert.equal(off.a.squad._transport, null);
+  off.tick();
+  assert.equal(off.a.squad._transport.phase, 'boarding', 'the deleted flag no longer turns allocation off');
 }
 console.log('PASS controller: the General grants trucks as command.transport actions (M4)');

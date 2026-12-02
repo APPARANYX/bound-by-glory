@@ -2,6 +2,7 @@
 'use strict';
 const { loadSquadCommandStack } = require('./squad-command-stack');
 const { loadModule, quietConsole } = require('./module-loader');
+const { loadGeneralController } = require('./general-controller-stack');
 /* Commander strategic-recovery factory ctx + firing (battle/commander-ai.js split 2/2).
    The strategic-recovery machine (stall detection, effort pickers, the reconcile/release/
    main-effort/reset stage machine and the mission issuing it drives) moved verbatim to
@@ -160,9 +161,12 @@ function macroWorld(events, withRecovery) {
   load(r, 'battle/movement-resolver.js');
   loadSquadCommandStack(load, r);
   load(r, 'battle/modules/46-ammunition-stoppages.js');
+  /* The General's command policy (13j) under the controller: since Phase E E2 the only Macro decision path. */
+  const take = loadGeneralController(r, load, '');
   const b = H.makeBattle(r);
   b.macroCommandEnabled = true;
   b.scene = { metadata: {} };
+  take(b);
   const q = H.addSquad(r, b, { id: 'us-0', faction: 'us', x: 0, z: -500, objective: { x: 0, z: 0 } });
   q.route = [];
   q.commandRole = 'center';
@@ -202,14 +206,18 @@ test('firing: a stalled commander tick runs the recovery machine through the sea
 test('commander-ai.js without the module fails loudly on the commander tick', () => {
   const events = [],
     w = macroWorld(events, false),
-    { b, C, ammo } = w;
+    { b, r, C, ammo } = w;
   if (ammo) ammo.onBattleStart(b);
   b.time += C.strategicStallReplan + 1;
   if (ammo) ammo.onSimulationStep(b, { dt: H.AI_TICK });
-  assert.throws(
-    () => C.update(b, null, C.commandTick),
-    /strategic recovery missing/,
-    'no silent never-recovering front: the tick reaches the recovery machine and says so'
+  C.update(b, null, C.commandTick);
+  /* The General's tick runs under the controller (Phase E E2), which records a policy that throws as a
+     fault with its message instead of stopping the battle. */
+  const stats = r.BattleTacticalController.summary(b).stats;
+  assert.ok(
+    stats.faultExamples.some(f => /strategic recovery missing/.test(f.message)),
+    'no silent never-recovering front: the tick reaches the recovery machine and says so: ' +
+      JSON.stringify(stats.faultExamples)
   );
 });
 

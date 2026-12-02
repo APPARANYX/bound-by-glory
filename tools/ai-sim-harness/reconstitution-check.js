@@ -64,9 +64,9 @@ function world(opts) {
     (root, file) => load(root, file, /(?:15a-|15c-|16-)/.test(file) ? opts.search : undefined),
     r
   );
-  /* GENERAL_CONTROLLER=1 (tactical-general-check.js): the same scenarios with the General's reconstitution
-     and fled pickup under the tactical controller (roadmap section 8 slice M1). */
-  const take = process.env.GENERAL_CONTROLLER === '1' ? loadGeneralController(r, load, opts.search) : null;
+  /* The General's command policy (13j) under the tactical controller (roadmap section 8): since Phase E E2
+     it is the only Macro decision path, so every scenario runs with it. */
+  const take = loadGeneralController(r, load, opts.search);
   const b = H.makeBattle(r);
   b.macroCommandEnabled = opts.macro !== false;
   b.scene = { metadata: {} };
@@ -749,7 +749,7 @@ test('too few without the waiting fled man: the group closes with a reason inste
   assert.ok(ended, 'the group is closed');
   assert.notEqual(ended.status, 'merged');
 });
-if (process.env.GENERAL_CONTROLLER === '1') {
+{
   test('controller: every group was formed and ended through command.reconstitute actions', () => {
     let formed = 0,
       merged = 0,

@@ -90,7 +90,7 @@ function world(opts) {
   /* The tactical controller is the default (#785): the squads here are the controller's, as on the page. */
   r.BattleTacticalCapabilityContract = require('../../battle/tactical-capability-contract');
   fs.readdirSync(path.join(H.REPO, 'battle/modules'))
-    .filter(x => /^13[a-i]-/.test(x))
+    .filter(x => /^13[a-j]-/.test(x))
     .sort()
     .forEach(x => load(r, 'battle/modules/' + x));
   load(r, 'battle/modules/52-survival-tactical-route.js');
@@ -225,37 +225,35 @@ gap('A: the block is attributed to the sealed men, with their envelope and missi
   );
 });
 
-gap(
-  'A: a squad most of whose men are blocked tells the General once; the General reconsiders that brief',
-  () => {
-    const { w, q } = blockedWorld('?stressAct=0&morale=0&coa=0&fireControl=0', 6);
-    w.r.BattleObjectiveSystem.attach(
-      w.b,
-      [
-        { id: 'obj-a', type: 'capture-zone', x: 0, z: 150, radius: 30, value: 1 },
-        { id: 'obj-b', type: 'capture-zone', x: 150, z: 20, radius: 30, value: 1 }
-      ],
-      {}
-    );
-    w.run(3);
-    const m1 = q._macroMission;
-    assert.ok(m1 && m1.intent === 'capture', 'the General briefed a capture');
-    w.run(57);
-    const heard = wakes(w, 'execution-blocked', 'us-0');
-    assert.equal(heard.length, 1, 'one wake for this brief, however long the block lasts: ' + heard.length);
-    assert.ok(
-      w.events.some(
-        e =>
-          e.type === 'decision-captain-request' &&
-          e.data.reason === 'execution-blocked' &&
-          e.data.version === m1.version
-      )
-    );
-    w.run(120);
-    assert.equal(wakes(w, 'execution-blocked', 'us-0').length, 1, 'no repeat while the same brief stands');
-    assert.equal(q._macroMissionRequest, null, 'the General acknowledged the request');
-  }
-);
+/* Closed by Phase E E2: under the controlled General (13j) the blocked squad's report is heard once. */
+test('A: a squad most of whose men are blocked tells the General once; the General reconsiders that brief', () => {
+  const { w, q } = blockedWorld('?stressAct=0&morale=0&coa=0&fireControl=0', 6);
+  w.r.BattleObjectiveSystem.attach(
+    w.b,
+    [
+      { id: 'obj-a', type: 'capture-zone', x: 0, z: 150, radius: 30, value: 1 },
+      { id: 'obj-b', type: 'capture-zone', x: 150, z: 20, radius: 30, value: 1 }
+    ],
+    {}
+  );
+  w.run(3);
+  const m1 = q._macroMission;
+  assert.ok(m1 && m1.intent === 'capture', 'the General briefed a capture');
+  w.run(57);
+  const heard = wakes(w, 'execution-blocked', 'us-0');
+  assert.equal(heard.length, 1, 'one wake for this brief, however long the block lasts: ' + heard.length);
+  assert.ok(
+    w.events.some(
+      e =>
+        e.type === 'decision-captain-request' &&
+        e.data.reason === 'execution-blocked' &&
+        e.data.version === m1.version
+    )
+  );
+  w.run(120);
+  assert.equal(wakes(w, 'execution-blocked', 'us-0').length, 1, 'no repeat while the same brief stands');
+  assert.equal(q._macroMissionRequest, null, 'the General acknowledged the request');
+});
 
 test('A: the report is off with ?executionReport=0 (main)', () => {
   const { w } = blockedWorld('?stressAct=0&morale=0&coa=0&fireControl=0&executionReport=0', 6);
@@ -271,8 +269,11 @@ const TWO = [
 test('B: a higher-priority movement authority is held, never blocked and never progressing', () => {
   const { w, q } = blockedWorld('?stressAct=0&morale=0&coa=0&fireControl=0', 0);
   w.run(12);
-  const s = q.members[7],
-    o0 = w.O.man(s, w.b);
+  const s = q.members[7];
+  /* The controller's march renews his order on each leg; read him between renewals, executing the one he holds. */
+  for (let i = 0; i < 40 && w.O.man(s, w.b).state !== 'executing'; i++) w.run(H.AI_TICK);
+  const o0 = w.O.man(s, w.b);
+  assert.equal(o0.state, 'executing', 'he is carrying out a current order: ' + JSON.stringify(o0));
   assert.ok(o0.envelopeId, 'he holds a current order: ' + JSON.stringify(o0));
   ['firing-station', 'contact-reaction', 'retreat', 'regroup', 'reload-hold'].forEach(kind => {
     s._movementResolver.last = { owner: 'test', kind };
@@ -309,7 +310,8 @@ test('C: a living man with no order from a brief the squad holds reads pending, 
   );
 });
 
-gap('D: a report about a replaced brief never wakes the new one, and the new brief starts unreported', () => {
+/* Closed by Phase E E2 (the controlled General hears the report). */
+test('D: a report about a replaced brief never wakes the new one, and the new brief starts unreported', () => {
   const { w, q } = blockedWorld('?stressAct=0&morale=0&coa=0&fireControl=0', 6);
   w.r.BattleObjectiveSystem.attach(w.b, TWO, {});
   w.run(60);
@@ -354,7 +356,8 @@ test('E: a squad holding a prepared defence is neither blocked nor reported', ()
   assert.equal(q._macroMissionRequest || null, null);
 });
 
-gap('F: another squad making objective progress does not hide a blocked squad from the General', () => {
+/* Closed by Phase E E2 (the controlled General hears the report). */
+test('F: another squad making objective progress does not hide a blocked squad from the General', () => {
   const w = world({ search: '?stressAct=0&morale=0&coa=0&fireControl=0', objectives: TWO }),
     q = w.squad('us-0', 'us', 0, 0, { x: 0, z: 150 });
   q.commandRole = 'center';

@@ -10,39 +10,33 @@
    the adapters (13b): no new timer, order writer or movement writer.
 
    What the General reads is unchanged: his own squads' state, assembly phase and contact, never enemy
-   actor truth. ?controllerReconstitution=0 hands reconstitution and the pickup back to the legacy calls.
+   actor truth.
 
    Slice M2, strategic recovery: when the side's objective stall crosses a ladder stage, this policy
    opens one `command.recover` action for the stall episode and runs each crossed stage (reconcile,
    release, main effort, reset) and the later review passes through the owner's own stage functions
    (22a runStage, runReviewPass), holding a stage while a brief the previous stage issued is still in
    its adoption window (22a adoptionHold). The action reports the last stage run and ends `recovered`
-   when the side makes objective progress (a new episode). ?controllerRecovery=0 hands recovery back to
-   the legacy call.
+   when the side makes objective progress (a new episode).
 
    Slice M3, briefs: on each commander tick the policy asks the General's wake rules (22a wakeReason)
    which squads need a new brief and opens one `command.brief` action per wake; its adapter re-selects
    through the owner (22a reconsiderMission, objective scoring in commander-doctrine) and the brief goes
    out through the ordinary issueMission path. The action stays `issued` until the Squad Leader accepts
-   the brief, so a brief nobody adopted is visible instead of silently reissued. ?controllerBriefs=0
-   hands the wakes back to the legacy loop.
+   the brief, so a brief nobody adopted is visible instead of silently reissued.
 
    Slice M4, transport: after the briefs, the policy asks the transport owner (58 quoteMission, pure)
    whether a truck can serve each squad's executing brief and grants it as one `command.transport`
    action, which follows the ride (boarding, embarked) until it ends. Module 58 keeps the quote, the
    seats and the journey. The reserve commit needs no slice of its own: it is a General wake
    (`reserve-commit`, 22a reserveDue) and so already a `command.brief` since M3. A truck granted with a
-   brief at publication stays inside the owner's issueMission. ?controllerTransport=0 hands the per-tick
-   allocation back to the legacy loop. With every flag off the command units stay untaken. */
+   brief at publication stays inside the owner's issueMission.
+
+   Phase E slice E2 deleted the four rollback flags and the legacy calls they selected
+   (commander-ai.js updateFactionCommander): this policy is the only Macro decision path. */
 (function (root) {
   'use strict';
-  var SEARCH = typeof location !== 'undefined' ? location.search || '' : '',
-    RECON_ON = !/[?&]controllerReconstitution=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
-    RECOVERY_ON = !/[?&]controllerRecovery=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
-    BRIEFS_ON = !/[?&]controllerBriefs=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
-    TRANSPORT_ON = !/[?&]controllerTransport=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
-    ON = RECON_ON || RECOVERY_ON || BRIEFS_ON || TRANSPORT_ON,
-    units = new WeakMap(),
+  var units = new WeakMap(),
     towns = new WeakMap();
 
   function stateOf(unit) {
@@ -78,23 +72,11 @@
     st.refused[why] = (st.refused[why] || 0) + 1;
   }
   function update(ctx) {
-    var owned = ctx.facts && ctx.facts.owned;
-    if (RECON_ON) {
-      if (owned) owned.reconstitution = true;
-      reconstitution(ctx);
-    }
-    if (RECOVERY_ON && ctx.facts) {
-      owned.recovery = true;
-      ctx.facts.recoveryWoke = recovery(ctx, ctx.facts);
-    }
-    if (BRIEFS_ON && ctx.facts) {
-      owned.briefs = true;
-      briefs(ctx, ctx.facts);
-    }
-    if (TRANSPORT_ON && ctx.facts) {
-      owned.transport = true;
-      transport(ctx, ctx.facts);
-    }
+    reconstitution(ctx);
+    if (!ctx.facts) return;
+    ctx.facts.recoveryWoke = recovery(ctx, ctx.facts);
+    briefs(ctx, ctx.facts);
+    transport(ctx, ctx.facts);
   }
   /* M4. After the briefs, one command.transport per squad on an executing brief that the transport owner
      quotes a truck for (58 quoteMission is pure; considerMission re-quotes and grants in the adapter). */
@@ -294,11 +276,6 @@
   }
 
   root.BattleTacticalGeneral = {
-    on: ON,
-    reconstitution: RECON_ON,
-    recovery: RECOVERY_ON,
-    briefs: BRIEFS_ON,
-    transport: TRANSPORT_ON,
     update: update,
     /* The town the commander tick is running with, for the brief adapter (13b); scenario data, not a decision. */
     townFor: function (sim) {

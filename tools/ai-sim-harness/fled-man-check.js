@@ -77,9 +77,9 @@ function world(search) {
     r
   );
   load(r, 'battle/modules/46-ammunition-stoppages.js', search);
-  /* GENERAL_CONTROLLER=1 (tactical-general-check.js): the same scenarios with the General's reconstitution
-     and fled pickup under the tactical controller (roadmap section 8 slice M1). */
-  const take = process.env.GENERAL_CONTROLLER === '1' ? loadGeneralController(r, load, search) : null;
+  /* The General's command policy (13j) under the tactical controller (roadmap section 8): since Phase E E2
+     it is the only Macro decision path, so every scenario runs with it. */
+  const take = loadGeneralController(r, load, search);
   const b = H.makeBattle(r);
   b.macroCommandEnabled = true;
   b.scene = { metadata: {} };
@@ -930,23 +930,22 @@ test('a soldier who flees twice never reuses a disbanded squad ID', () => {
   );
 });
 
-if (process.env.GENERAL_CONTROLLER === '1')
-  test('controller: every fled pickup went through a command.pickup action', () => {
-    let pickups = 0,
-      events = 0;
-    WORLDS.forEach(w => {
-      const st = w.r.BattleTacticalController.summary(w.b),
-        g = w.r.BattleTacticalGeneral.summary(w.b).us;
-      if (!st.stats) return; // a world that never ran a commander tick
-      assert.equal(st.stats.faults, 0, 'no controller fault: ' + JSON.stringify(st.stats.faultExamples));
-      const seen = w.events.filter(e => e.type === 'decision-fled-pickup').length;
-      events += seen;
-      if (g) {
-        pickups += g.pickups;
-        assert.equal(g.pickups, seen, 'one action per pickup');
-        assert.deepEqual(g.refused, {}, 'no command request was refused');
-      }
-    });
-    assert.ok(pickups > 0 && pickups === events, 'pickups ' + pickups + ' of ' + events);
+test('controller: every fled pickup went through a command.pickup action', () => {
+  let pickups = 0,
+    events = 0;
+  WORLDS.forEach(w => {
+    const st = w.r.BattleTacticalController.summary(w.b),
+      g = w.r.BattleTacticalGeneral.summary(w.b).us;
+    if (!st.stats) return; // a world that never ran a commander tick
+    assert.equal(st.stats.faults, 0, 'no controller fault: ' + JSON.stringify(st.stats.faultExamples));
+    const seen = w.events.filter(e => e.type === 'decision-fled-pickup').length;
+    events += seen;
+    if (g) {
+      pickups += g.pickups;
+      assert.equal(g.pickups, seen, 'one action per pickup');
+      assert.deepEqual(g.refused, {}, 'no command request was refused');
+    }
   });
+  assert.ok(pickups > 0 && pickups === events, 'pickups ' + pickups + ' of ' + events);
+});
 console.log('fled-man-check: ' + n + ' tests passed');

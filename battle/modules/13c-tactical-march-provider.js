@@ -525,9 +525,8 @@
     ['us', 'ge'].forEach(function (f) {
       var a = (sim.factions[f] && sim.factions[f].squads) || [];
       for (var i = 0; i < a.length; i++) if (!TC.controls(sim, a[i])) TC.requestMode(sim, a[i], 'new', ID);
-      /* The General's command unit (13j, roadmap section 8 slice M1); ?controllerReconstitution=0 leaves it legacy. */
-      var G = root.BattleTacticalGeneral,
-        unit = G && G.on && TC.commandUnit ? TC.commandUnit(sim, f, true) : null;
+      /* The General's command unit (13j, roadmap section 8 slices M0 to M4). */
+      var unit = root.BattleTacticalGeneral && TC.commandUnit ? TC.commandUnit(sim, f, true) : null;
       if (unit && !TC.controls(sim, unit)) TC.requestMode(sim, unit, 'new', ID);
     });
   }
@@ -676,6 +675,9 @@
     root.BattleModules.registerSystem('tactical-march-provider', {
       version: '2-march-contact',
       onBattleStart: takeAll,
+      /* A restart drops the command units (13a beforeRestart); take them back before the first General tick,
+         or that tick would run with no Macro owner (Phase E E2 left no legacy fallback). */
+      onBattleRestart: takeAll,
       onCommanderTick: takeAll,
       onSquadCreated: takeNew
     });
