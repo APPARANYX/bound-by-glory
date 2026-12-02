@@ -1226,7 +1226,20 @@ def poll_once(opts, repo_slug, self_login):
             log(f"PR #{num}: parked, skipping")
             continue
         if pr["headRefName"].startswith(SELF_BRANCH_PREFIXES) and not INCLUDE_SELF:
-            log(f"PR #{num}: watcher's own branch, skipping")
+            if state["prs"].get(num, {}).get("head") != pr["headRefOid"]:
+                log(f"PR #{num}: watcher's own branch, skipping")
+            state["prs"][num] = {
+                "head": pr["headRefOid"],
+                "state": pr["state"],
+                "isDraft": pr.get("isDraft"),
+                "title": title,
+                "updatedAt": pr.get("updatedAt"),
+                "comment_ids": [c.get("id") for c in pr.get("comments") or []],
+                "review_ids": [r.get("id") for r in pr.get("reviews") or []],
+                "last_reviewed_head": state["prs"].get(num, {}).get("last_reviewed_head"),
+                "last_review_at": state["prs"].get(num, {}).get("last_review_at"),
+            }
+            save_state(state)
             continue
         prev = state["prs"].get(num)
         reasons = []
