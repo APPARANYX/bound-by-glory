@@ -85,12 +85,13 @@ R.cancel=()=>{};
 load(root,'battle/modules/20-building-hardpoints.js');
 const P=root.BattleTacticalPositions;
 assert.ok(P);
-P.assign(b);
-assert.equal(P.current(s),null,'#299 security assignment beats new window reservation');
+// The controller's station skill (13f) selects from module 20's shortlist; #299 structure duty empties it.
+const threat={x:-30,z:3};
+assert.equal(P.candidates(s,b,threat,true).length,0,'#299 security assignment beats new window reservation');
 assert.ok(P.summary(b).structureEntryStationClaimsDeferred>0);
 structure=false;
 s._nextStationClaimAt=0;
-P.assign(b);
-assert.ok(P.current(s),'window becomes available once structure priority ends');
-assert.equal(P.current(s).station,st.id);
+const offered=P.candidates(s,b,threat,true);
+assert.ok(offered.length,'window becomes available once structure priority ends');
+assert.equal((offered[0].station||offered[0]).id,st.id);
 console.log('PASS building ingress: indoor rebase, exterior rejection, #299 entry priority, isolated A/B');

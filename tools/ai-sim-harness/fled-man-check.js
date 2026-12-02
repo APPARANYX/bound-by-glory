@@ -43,7 +43,7 @@ const C_TICK = 0.45,
 function world(search) {
   search = search == null ? '?stressAct=flee&tacticalController=new' : search;
   H.resetIds();
-  const r = H.bootstrap({ modules: false, search }),
+  const r = H.bootstrap({ modules: false, search, ownedSquads: true }),
     systems = {},
     events = [];
   r.BattleModules = {

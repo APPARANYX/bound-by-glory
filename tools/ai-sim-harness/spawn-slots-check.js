@@ -5,7 +5,7 @@
    regard for their team, and about half of all cross-team body crossings came in the first minute.
    - Before its first brief a squad's objective is its own home, so its axis collapses: the squad
      faces the scenario centre instead, and its fireteams stand apart instead of on one point.
-   - The first order the Squad Leader publishes is the ground each man already stands on.
+   - Before its first brief the controller orders no man off his slot (legacy published each man's own ground).
    - A defending garrison is left to module 21, which places it on its prepared posts. */
 const assert = require('node:assert/strict'),
   H = require('./harness');
@@ -17,14 +17,19 @@ function test(name, fn) {
   n++;
   console.log('PASS ' + name);
 }
-function setup() {
+function setup(garrisons) {
   H.resetIds();
-  const r = H.bootstrap({search:'?commandMovement=0&commandRelay=0'}),
+  const r = H.bootstrap({
+      search: '?commandMovement=0&commandRelay=0&tacticalController=new',
+      controller: true
+    }),
     b = H.makeBattle(r);
+  if (garrisons) r.BattleDefenseWorks = { garrisons };
   b.scene = { metadata: { battleScenario: { center: { x: 300, z: 0 } } } };
   /* At spawn the objective is the squad's home until Force Command's first brief. */
   const us = H.addSquad(r, b, { id: 'us-0', faction: 'us', x: 0, z: -400, objective: { x: 0, z: -400 } }),
     ge = H.addSquad(r, b, { id: 'ge-0', faction: 'ge', x: 0, z: 400, objective: { x: 0, z: 400 } });
+  H.startBattle(r, b);
   return { r, b, us, ge, S: r.BattleSquadStability };
 }
 const at = s => ({ x: s.root.position.x, z: s.root.position.z });
@@ -59,21 +64,20 @@ test('a squad with no brief yet faces the battle and its fireteams stand apart',
   assert.ok(min >= 1.2, 'no two men start within arm reach: closest ' + min.toFixed(2) + ' m');
 });
 
-test("the Squad Leader's first order is the ground each man already stands on", () => {
+test('before its first brief the controller orders no man off the slot he stands on', () => {
   const { r, b, us, S } = setup();
   S.placeAtSlots(b, us);
   r.SquadAI.updateSquad(us, b);
+  assert.ok(r.BattleTacticalController.controls(b, us), "the squad is the controller's");
   let worst = 0;
   us.members.forEach(s => {
-    assert.ok(s._fireteamDestination, 'man ' + s.id + ' has a fireteam order');
-    worst = Math.max(worst, d(s._fireteamDestination, at(s)));
+    for (const p of [s._fireteamDestination, s.orderDestination]) if (p) worst = Math.max(worst, d(p, at(s)));
   });
-  assert.ok(worst <= 1, 'furthest first order ' + worst.toFixed(2) + ' m from where he stands');
+  assert.ok(worst <= 1, 'furthest order ' + worst.toFixed(2) + ' m from where the man stands');
 });
 
 test("a defending garrison is module 21's to place", () => {
-  const { r, b, us, ge, S } = setup();
-  r.BattleDefenseWorks = { garrisons: (sim, sq) => sq.faction === 'ge' };
+  const { b, us, ge, S } = setup((sim, sq) => sq.faction === 'ge');
   const before = ge.members.map(at);
   S.placeAtSlots(b, ge);
   S.placeAtSlots(b, us);

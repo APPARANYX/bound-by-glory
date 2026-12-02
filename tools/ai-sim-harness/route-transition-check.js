@@ -3,9 +3,16 @@ const assert = require('node:assert/strict');
 const H = require('./harness');
 const { loadModule, quietConsole } = require('./module-loader');
 const { loadSquadCommandStack } = require('./squad-command-stack');
-function world(search = '') {
+function centre(q) {
+  const m = q.members.filter(s => !s.dead);
+  return {
+    x: m.reduce((a, s) => a + s.root.position.x, 0) / m.length,
+    z: m.reduce((a, s) => a + s.root.position.z, 0) / m.length
+  };
+}
+function world(search = '', o = {}) {
   H.resetIds();
-  const r = H.bootstrap({ modules: false, search }),
+  const r = H.bootstrap({ modules: false, search: (search || '?') + '&tacticalController=new' }),
     systems = {},
     events = [];
   r.BattleModules = {
@@ -36,8 +43,12 @@ function world(search = '') {
     (root, file) => loadModule(root, file, { console: quietConsole, location: root.location }),
     r
   );
+  /* The tactical controller, as the page loads it by default (#785): the squad is the controller's. */
+  H.loadController(r);
   const b = H.makeBattle(r),
     q = H.addSquad(r, b, { id: 'us-0', faction: 'us', x: 0, z: 0, objective: { x: 0, z: 400 } });
+  for (const id in systems) if (systems[id].onBattleStart) systems[id].onBattleStart(b);
+  assert.ok(r.BattleTacticalController.controls(b, q), "the squad is the controller's");
   q.members.forEach(s => {
     s.root.position.x = 0;
     s.root.position.z = 0;
@@ -57,6 +68,37 @@ function world(search = '') {
   b.time = 1;
   r.BattleSquadStability.executeMission(b, q, null);
   assert.equal(q.routeIndex, 1, 'existing route advancement activates the observer');
+  /* Gap route-transition-plain-legs (roadmap s9): the controller's Mission Execution grants the lease only on
+     structure legs. The observer below is tested on the lease the plain-leg grant would make (15l grantRouteLeg). */
+  if (o.controllerGrant) return { r, b, q, L: r.BattleLeases };
+  if (r.BattleSquadStability.routeTransitionOn() && !r.BattleLeases.get(q, 'route-transition')) {
+    const p = centre(q),
+      wp = q.route[1],
+      d = Math.hypot(p.x - wp.x, p.z - wp.z);
+    r.BattleLeases.grant(
+      q,
+      'route-transition',
+      'squad-leader',
+      b.time,
+      b.time + r.BattleCommanderAI.strategicStallReplan,
+      'leg 0 -> 1',
+      'arrival, contact, blocked, superseded, retreat or no progress',
+      {
+        from: 0,
+        leg: 1,
+        missionVersion: q._macroMission.version,
+        target: { x: wp.x, z: wp.z },
+        arrivalRadius: 8,
+        startDistance: d,
+        distance: d,
+        bestDistance: d,
+        traveled: 0,
+        lastPosition: p,
+        lastProgressAt: b.time,
+        noProgressBudget: r.BattleCommanderAI.strategicStallReplan
+      }
+    );
+  }
   assert.equal(!!r.BattleLeases.get(q, 'route-transition'), r.BattleSquadStability.routeTransitionOn());
   return { r, b, q, L: r.BattleLeases, S: r.BattleSquadStability, systems, events };
 }
@@ -201,6 +243,10 @@ for (const reason of ['arrival', 'crew-sighting', 'road-blocked', 'contact']) {
   assert.equal(w.q.objective.x, 200);
   assert.equal(w.q.objective.z, 200);
 }
+H.controllerGap('route-transition-plain-legs', 'a plain leg change grants the route-transition lease', () => {
+  const g = world('', { controllerGrant: true });
+  assert.ok(g.L.get(g.q, 'route-transition'), 'the controller granted no lease for the plain leg 0 -> 1');
+});
 console.log(
   'PASS route transition activation, distance/time progress, read-only execution, aborts, bounded independent history and restart'
 );

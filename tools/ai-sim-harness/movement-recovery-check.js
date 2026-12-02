@@ -599,40 +599,7 @@ test('cover hysteresis retains the incumbent, then switches on meaningful gain',
   assert.equal(switched.obstacle, obC);
 });
 
-test('identical fireteam slots are proposed once, not every squad tick', () => {
-  /* This synthetic two-rifleman squad has no Squad Leader by construction. The test owns command-publish
-     coalescing, not succession behavior, so isolate the pre-#197 leaderless control rather than making the
-     fixture accidentally enter the six-second command-vacancy contract. */
-  const r = H.bootstrap({ search: '?leaderlessIntent=0&commandMovement=0&commandRelay=0' }); // full squad modules, as in the live game
-  load(r, 'battle/movement-resolver.js');
-  const b = H.makeBattle(r);
-  const q = H.addSquad(r, b, {
-    id: 'us-0',
-    faction: 'us',
-    x: 0,
-    z: 0,
-    objective: { x: 0, z: 100 },
-    composition: ['rifleman', 'rifleman']
-  });
-  q.state = 'engaged';
-  q.commandPhase = 'assault';
-  q.inContact = false;
-  const req = () => (b._movementGoalStats && b._movementGoalStats.requests) || 0;
-  r.SquadAI.updateSquad(q, b);
-  const afterFirst = req();
-  assert.ok(afterFirst > 0);
-  // Nothing changed: no layer may re-propose a full second set per member. Growth per
-  // identical update stays bounded by one refresh set, and settles to zero.
-  r.SquadAI.updateSquad(q, b);
-  assert.ok(req() - afterFirst <= 2);
-  r.SquadAI.updateSquad(q, b);
-  assert.ok(req() - afterFirst <= 2);
-  const beforeChange = req();
-  q.objective = { x: 60, z: 120 }; // genuine intent change proposes again
-  r.SquadAI.updateSquad(q, b);
-  assert.ok(req() - beforeChange >= q.members.length); // every member receives the new slot once
-  // And the slots are still correct destinations.
-  for (const m of q.members) assert.deepEqual(m.orderDestination, m._fireteamDestination);
-});
+/* 'identical fireteam slots are proposed once, not every squad tick' tested the legacy march's fireteam publication,
+   which controlled squads never reach (Phase E E1). */
 
 console.log('All ' + checks + ' movement-recovery checks passed.');

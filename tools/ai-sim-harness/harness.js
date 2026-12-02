@@ -146,8 +146,13 @@ function bootstrap(opts) {
   load(root, 'battle/modules/19b-engagement-fire-stance.js');
   load(root, 'battle/modules/13k-tactical-soldier-policy.js');
   if (opts.modules !== false) {
+    /* {controller:true} records the module systems so startBattle and run() can drive their battle-start and
+       General-tick hooks, as the page's runtime does; otherwise registration is a no-op. */
+    const systems = (root._harnessSystems = opts.controller ? [] : null);
     root.BattleModules = {
-      registerSystem() {},
+      registerSystem(id, hooks) {
+        if (systems) systems.push({ id: id, hooks: hooks || {} });
+      },
       registerUnitType() {},
       registerObjectiveType() {},
       runHook() {},
@@ -172,9 +177,53 @@ function bootstrap(opts) {
     load(root, 'battle/modules/18a-execution-outcome.js');
     /* Tactical callouts (`?callouts=1`): inert unless the flag is on. */
     load(root, 'battle/modules/09-tactical-callouts.js');
+    /* The tactical controller and its providers, as the page loads them by default (#785). The page's
+       battle_sim.html adds ?tacticalController=new; a {controller:true} fixture passes it in {search}. */
+    if (opts.controller) loadController(root);
   }
+  /* {ownedSquads:true}: every squad is the controller's but no skill runs, so a unit fixture exercises the retained
+     Squad Leader services (casualties, succession, regroup, retreat, recon, transport) exactly as controlled squads
+     reach them in play. A fixture that needs the controller's own skills uses {controller:true}. */
+  if (opts.ownedSquads || process.env.HARNESS_OWNED_SQUADS)
+    root.BattleTacticalController = { controls: () => true, dispatch: () => true };
+  /* {ownedSquads:'march'} adds the controller's march: each squad's leg is its objective, paced by the Squad
+     Leader's own anchor stride (16 squadCommand -> advanceSquadAnchor), with no controller skill running. */
+  if (opts.ownedSquads === 'march' || process.env.HARNESS_OWNED_SQUADS === 'march')
+    root.BattleTacticalMarchProvider = {
+      leg: sq => (sq && sq.objective ? { point: sq.objective } : null),
+      ownsSkill: () => false,
+      skillOn: () => false
+    };
   return root;
 }
+const CONTROLLER_MODULES = [
+  'battle/modules/13a-tactical-controller.js',
+  'battle/modules/13b-tactical-owner-adapters.js',
+  'battle/modules/13c-tactical-march-provider.js',
+  'battle/modules/13d-tactical-contact-skills.js',
+  'battle/modules/13e-tactical-covered-maneuver.js',
+  'battle/modules/13f-tactical-station-skill.js',
+  'battle/modules/13g-tactical-contact-route.js',
+  'battle/modules/13h-tactical-ambush-skill.js',
+  'battle/modules/13i-tactical-flank-assault.js'
+];
+/* The controller on a fixture's own registry (a {modules:false} fixture): the capability contract, the Movement
+   Resolver (unless the fixture loaded it: {resolver:false}) and 13a-13i, after the Squad Leader stack. The
+   bootstrap's {search} must hold ?tacticalController=new. */
+function loadController(root, o) {
+  if (!/[?&]tacticalController=new(?:&|#|$)/.test((root.location && root.location.search) || ''))
+    throw new Error('the tactical controller needs ?tacticalController=new in the bootstrap {search}');
+  root.BattleTacticalCapabilityContract = require('../../battle/tactical-capability-contract');
+  if (!o || o.resolver !== false) load(root, 'battle/movement-resolver.js');
+  for (const f of CONTROLLER_MODULES) load(root, f);
+}
+/* Battle start for a {controller:true} fixture: every recorded system's onBattleStart (the march provider takes
+   every squad here, as on the page). Call after the squads are added. */
+function startBattle(root, battle) {
+  for (const s of root._harnessSystems || []) if (s.hooks.onBattleStart) s.hooks.onBattleStart(battle);
+}
+/* The page's General tick (battle-sim.js): every 3 AI ticks. */
+const COMMANDER_EVERY = 3;
 
 function vec(x, y, z) {
   return {
@@ -330,11 +379,34 @@ function run(root, battle, seconds, onTick) {
         SquadAI.updateSoldier(s, battle);
       });
     });
+    if (
+      root._harnessSystems &&
+      (battle._harnessTicks = (battle._harnessTicks || 0) + 1) % COMMANDER_EVERY === 0
+    )
+      for (const s of root._harnessSystems) if (s.hooks.onCommanderTick) s.hooks.onCommanderTick(battle, {});
     if (onTick) onTick(battle);
   }
 }
+/* Phase E (spec 002): a check of behaviour the tactical controller does not provide yet. The body must still fail;
+   when it passes, the gap is closed and the check goes back to an ordinary test. Every gap id is listed with its
+   evidence in docs/architecture/AI_SKILLS_ROADMAP.md section 9, the one home of the list. Returns whether it ran. */
+function controllerGap(id, name, fn) {
+  let failure = null;
+  try {
+    fn();
+  } catch (e) {
+    failure = e;
+  }
+  if (!failure)
+    throw new Error('controller gap ' + id + ' is closed: "' + name + '" passes; make it a test again');
+  console.log('GAP ' + id + ' ' + name + ' :: ' + String(failure.message).split('\n')[0].slice(0, 200));
+  return true;
+}
 module.exports = {
+  controllerGap,
+  loadController,
   bootstrap,
+  startBattle,
   makeBattle,
   addSquad,
   run,

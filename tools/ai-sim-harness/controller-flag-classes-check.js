@@ -16,7 +16,8 @@ function files(dir) {
     return e.isDirectory() ? files(p) : /\.(js|html)$/.test(e.name) ? [p] : [];
   });
 }
-/* A URL flag is read as `controllerX=` in a pattern, or named as a string value in a flag table (16 SKILL_FLAGS). */
+/* A URL flag is read as `controllerX=` in a pattern, or named as a string value in a flag table (`SKILL_FLAGS`,
+   which held 16's per-skill rollbacks until Phase E E1 deleted them). */
 function flagsInCode() {
   const found = new Map();
   for (const f of files(path.join(REPO, 'battle'))) {
@@ -49,9 +50,9 @@ function test(name, fn) {
   console.log('PASS ' + name);
 }
 test('the scan finds the known flag tables', () => {
-  assert.ok(code.has('controllerDefensivePosts'), 'SKILL_FLAGS not read');
+  assert.ok(code.has('controllerMissionHold'), 'battle/modules not read');
   assert.ok(code.has('controllerDefault'), 'battle_sim.html not read');
-  assert.ok(code.size >= 40, 'only ' + code.size + ' flags found');
+  assert.ok(code.size >= 35, 'only ' + code.size + ' flags found'); // scan-sanity floor: 39 after Phase E E1 deleted 7 Meso flags
 });
 test('no flag is in both classes', () => {
   const both = [...cls.legacy].filter(f => cls.variant.has(f));

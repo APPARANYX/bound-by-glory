@@ -59,6 +59,12 @@ for (const file of [
 ]) {
   vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
 }
+/* The Squad Leader's formation services: the anchor stride and the fireteam commitments, which the tactical
+   controller's skill plans run (16 planControllerSkill) since the legacy march retired (Phase E E1). */
+function formation(sq, battle) {
+  context.BattleSquadStability.advanceSquadAnchor(sq, battle);
+  context.BattleSquadStability.updateFireteams(sq, battle);
+}
 
 function soldier(id, slotIndex, x) {
   return {
@@ -87,7 +93,7 @@ const sq = {
   members: [soldier('a1', 2, -0.5), soldier('a2', 4, 0), soldier('a3', 5, 0.5)]
 };
 const battle = { time: 0 };
-context.SquadAI.updateSquad(sq, battle);
+formation(sq, battle);
 const firstProposalCount = proposals.length;
 const firstDestinations = sq.members.map(s => ({ x: s._fireteamDestination.x, z: s._fireteamDestination.z }));
 assert.strictEqual(firstProposalCount, 3, 'initial fireteam commitment should publish one destination per member');
@@ -95,7 +101,7 @@ assert.ok(sq._fireteamOrders.alpha, 'alpha fireteam commitment should exist');
 const signature = sq._fireteamOrders.alpha.signature;
 sq.objective = { x: -1.9, z: 10 };
 battle.time = 0.45;
-context.SquadAI.updateSquad(sq, battle);
+formation(sq, battle);
 assert.strictEqual(sq._fireteamOrders.alpha.signature, signature, 'test setup must keep the same Meso commitment signature');
 assert.strictEqual(proposals.length, firstProposalCount, 'same-signature command-ray jitter must not republish formation slots');
 for (let i = 0; i < sq.members.length; i++) {
@@ -119,7 +125,7 @@ const sq2 = {
   members: [soldier('b1', 2, -0.5), soldier('b2', 4, 0), soldier('b3', 5, 0.5)]
 };
 const battle2 = { time: 0 };
-context.SquadAI.updateSquad(sq2, battle2);
+formation(sq2, battle2);
 const committed = sq2._fireteamOrders.alpha;
 assert.ok(committed, 'moving-goal test needs an alpha commitment');
 const committedAnchor = { x: committed.anchor.x, z: committed.anchor.z };
@@ -141,7 +147,7 @@ for (const s of sq2.members) {
   s.orderDestination = { x: 999, z: 999 }; // prevent the squad-wide cohesion gate advancing again
 }
 battle2.time = 0.45;
-context.SquadAI.updateSquad(sq2, battle2);
+formation(sq2, battle2);
 
 assert.strictEqual(sq2._fireteamOrders.alpha.signature, committedSignature, 'moving-goal test must stay inside one Meso signature');
 assert.deepStrictEqual({ x: sq2._fireteamOrders.alpha.anchor.x, z: sq2._fireteamOrders.alpha.anchor.z }, committedAnchor, 'fireteam anchor moved before the fireteam arrived');

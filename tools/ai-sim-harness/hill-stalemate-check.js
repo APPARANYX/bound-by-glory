@@ -40,7 +40,7 @@ function ridge(at, top, half, skirt) {
 }
 function world(heightAt) {
   H.resetIds();
-  const r = H.bootstrap({ modules: false }),
+  const r = H.bootstrap({ modules: false, search: '?tacticalController=new' }),
     systems = {};
   r.BattleModules = {
     registerSystem(id, s) {
@@ -71,6 +71,8 @@ function world(heightAt) {
     'battle/modules/44-combat-urgency.js',
     'battle/modules/52-survival-tactical-route.js'
   ].forEach(f => load(r, f));
+  /* The tactical controller, as the page loads it by default (#785). */
+  H.loadController(r, { resolver: false });
   const b = H.makeBattle(r, { seed: 7, heightAt });
   return { r, b, systems };
 }
@@ -102,6 +104,17 @@ function pair(heightAt, defenderAttacks) {
   if (!defenderAttacks) {
     ge.home = { x: 0, z: RANGE };
   }
+  const brief = (q, intent, p) =>
+    (q._macroMission = {
+      owner: 'force-command',
+      intent,
+      status: 'executing',
+      version: 1,
+      point: p,
+      objectiveId: q.id + '-obj'
+    });
+  brief(us, 'capture', { x: 0, z: RANGE });
+  brief(ge, 'defend', { x: 0, z: RANGE });
   return { ...w, us, ge };
 }
 function centre(sq) {
@@ -115,9 +128,13 @@ function centre(sq) {
 }
 function drive(w, seconds, probe) {
   let tick = 0;
+  for (const id in w.systems) if (w.systems[id].onBattleStart) w.systems[id].onBattleStart(w.b);
+  assert.ok(w.r.BattleTacticalController.controls(w.b, w.us), "the squads are the controller's");
   H.run(w.r, w.b, seconds, b => {
     tick++;
-    if (tick % 3 === 0) w.systems['squad-command'].onCommanderTick(b, { town: null });
+    if (tick % 3 === 0)
+      for (const id in w.systems)
+        if (w.systems[id].onCommanderTick) w.systems[id].onCommanderTick(b, { town: null });
     if (probe) probe(b);
   });
 }
@@ -169,21 +186,35 @@ test('a centerline-obstructed sighting still transitions to a moving assault', (
   assert.ok(w.b.events.fired > 20, 'a real firefight followed the advance');
 });
 
-test('a defending squad does not abandon a fully covered position', () => {
-  const w = pair(ridge(RANGE / 2, 1.8, 4, 20));
-  w.us.commandPhase = 'defend';
-  w.us.route = [];
-  w.us.objective = { x: 0, z: 0 };
-  w.us.home = { x: 0, z: 0 };
-  const start = { us: centre(w.us), ge: centre(w.ge) };
-  drive(w, 240);
-  const moved = (sq, from) => Math.hypot(centre(sq).x - from.x, centre(sq).z - from.z);
-  assert.ok(moved(w.us, start.us) < 12, 'US defenders remain at their post');
-  assert.ok(moved(w.ge, start.ge) < 12, 'GE defenders remain at their post');
-  assert.equal(w.b.events.fired, 0, 'a completely blocked crest admits no shots');
-  assert.equal(w.us.commandPhase, 'defend');
-  assert.equal(w.ge.commandPhase, 'defend');
-});
+/* Gap defender-leaves-covered-post (roadmap s9): under the controller the US defender's phase falls to approach
+   and the squad walks about 40 m off its fully covered post toward an enemy it cannot shoot. */
+H.controllerGap(
+  'defender-leaves-covered-post',
+  'a defending squad does not abandon a fully covered position',
+  () => {
+    const w = pair(ridge(RANGE / 2, 1.8, 4, 20));
+    w.us.commandPhase = 'defend';
+    w.us.route = [{ x: 0, z: 0 }];
+    w.us.routeIndex = 0;
+    w.us.objective = { x: 0, z: 0 };
+    w.us.home = { x: 0, z: 0 };
+    w.us._macroMission = {
+      owner: 'force-command',
+      intent: 'defend',
+      status: 'executing',
+      version: 1,
+      point: { x: 0, z: 0 }
+    };
+    const start = { us: centre(w.us), ge: centre(w.ge) };
+    drive(w, 240);
+    const moved = (sq, from) => Math.hypot(centre(sq).x - from.x, centre(sq).z - from.z);
+    assert.ok(moved(w.us, start.us) < 12, 'US defenders remain at their post');
+    assert.ok(moved(w.ge, start.ge) < 12, 'GE defenders remain at their post');
+    assert.equal(w.b.events.fired, 0, 'a completely blocked crest admits no shots');
+    assert.equal(w.us.commandPhase, 'defend');
+    assert.equal(w.ge.commandPhase, 'defend');
+  }
+);
 
 test('open ground is still a firefight: sightings with a clear line stay contact indefinitely', () => {
   const w = pair(() => 0);

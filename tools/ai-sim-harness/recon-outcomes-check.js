@@ -17,7 +17,10 @@ function load(root, rel) {
 function defendWorld(opts = {}) {
   H.resetIds();
   const r = H.bootstrap({
-    search: opts.search == null ? '?scoutsForward=1&commandMovement=0&commandRelay=0' : opts.search
+    search:
+      (opts.search == null ? '?scoutsForward=1&commandMovement=0&commandRelay=0' : opts.search) +
+      '&tacticalController=new',
+    controller: true
   });
   r.BattleNavigation = {
     movementClear() {
@@ -62,6 +65,8 @@ function defendWorld(opts = {}) {
     route: [],
     status: 'executing'
   };
+  H.startBattle(r, b);
+  assert.ok(r.BattleTacticalController.controls(b, q), "the defender is the controller's");
   return { r, b, q, S: r.BattleSquadStability };
 }
 function member(q, id) {
@@ -167,7 +172,7 @@ function countTasks(w, rounds) {
     total >= 10,
     'legacy centroid keying re-triggers on every out-and-back swing (' + total + ' tasks)'
   );
-  assert.equal(w.q._reconLedger, undefined, 'control arm keeps the ledger off');
+  assert.ok(!w.q._reconLedger, 'control arm keeps the ledger off (battle start resets it to null)');
 }
 
 /* 2. Follow-on past a screen survives (the #388 regression guard): a crest mid-axis yields a
@@ -287,7 +292,10 @@ function countTasks(w, rounds) {
    acquire the attacker — without the churn that used to walk them off the objective. */
 {
   H.resetIds();
-  const r = H.bootstrap({ search: '?scoutsForward=1&commandMovement=0&commandRelay=0' });
+  const r = H.bootstrap({
+    search: '?scoutsForward=1&commandMovement=0&commandRelay=0&tacticalController=new',
+    controller: true
+  });
   r.BattleNavigation = {
     movementClear() {
       return true;
@@ -342,6 +350,14 @@ function countTasks(w, rounds) {
   ge.commandRole = 'center';
   ge.route = [{ x: 0, z: 0 }];
   ge.routeIndex = 0;
+  ge._macroMission = {
+    owner: 'force-command',
+    intent: 'capture',
+    status: 'executing',
+    version: 1,
+    point: { x: 0, z: 0 }
+  };
+  H.startBattle(r, b);
   let contactSeen = false;
   const signatures = new Set();
   H.run(r, b, 60, battle => {
@@ -359,7 +375,10 @@ function countTasks(w, rounds) {
    re-trigger on the same approach, and releases the main body to advance (parent mission). */
 {
   H.resetIds();
-  const r = H.bootstrap({ search: '?scoutsForward=1&commandMovement=0&commandRelay=0' });
+  const r = H.bootstrap({
+    search: '?scoutsForward=1&commandMovement=0&commandRelay=0&tacticalController=new',
+    controller: true
+  });
   r.BattleNavigation = {
     movementClear() {
       return true;
@@ -387,6 +406,14 @@ function countTasks(w, rounds) {
   q.route = [{ x: 0, z: 64 }];
   q.routeIndex = 0;
   q.objective = { x: 0, z: 64 };
+  q._macroMission = {
+    owner: 'force-command',
+    intent: 'capture',
+    status: 'executing',
+    version: 1,
+    point: { x: 0, z: 64 }
+  };
+  H.startBattle(r, b);
   const S = r.BattleSquadStability;
   S.executeMission(b, q, null);
   const task = q._reconTask;

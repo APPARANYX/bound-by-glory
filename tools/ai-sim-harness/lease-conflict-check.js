@@ -105,22 +105,7 @@ leader.dead = true;
 assert.equal(leaderless.S.leaderlessActive(leaderless.q), true);
 leaderless.S.resolveLeaseConflicts(leaderless.b, leaderless.q);
 assert.ok(leaderless.L.get(leaderless.q, 'bound'), 'succession preserves inherited committed bound');
-for (const enabled of [false, true]) {
-  const w = world('?coa=0&fireControl=0&slStress=0' + (enabled ? '&leaseConflicts=1' : ''));
-  hold(w);
-  w.L.end(w.q, 'bound', w.b.time, 'fixture starts between bounds');
-  w.q.inContact = true;
-  w.E.updateSquad = () => ({
-    contactStarted: false,
-    effective: 8,
-    pinned: 0,
-    underFire: 0,
-    fireSupport: w.q.members.slice(0, 2),
-    fled: []
-  });
-  w.S.fireAndMovement(w.q, w.b);
-  assert.equal(w.q._assaultAuthorized, !enabled, 'real bound publisher applies the opt-in parent hold gate');
-}
+// The bound publisher and commander hook that applied this gate for uncontrolled squads were deleted in Phase E E1.
 const corner = world();
 corner.q._engagementPlan = { status: 'active', missionVersion: 1, serial: 7 };
 corner.L.grant(corner.q, 'tactical-plan', 'squad-leader', 0, Infinity, 'contact');
@@ -137,13 +122,6 @@ for (let i = 0; i < 20; i++) {
 assert.equal(corner.q._leases.conflicts.length, 8, 'bounded independent history');
 corner.systems['squad-command'].onBattleRestart(corner.b);
 assert.equal(corner.q._leases.conflicts, undefined, 'nonempty history clears on same-object restart');
-// Actual commander hook must resolve the conflict; querying the new API alone is insufficient.
-const hook = world();
-hold(hook);
-hook.q.commandPhase = 'regroup';
-hook.b.time = 1.5; // The real regroup owner retains its minimum commitment before releasing cohesion.
-hook.systems['squad-command'].onCommanderTick(hook.b, { town: null });
-assert.equal(hook.L.get(hook.q, 'bound'), null, 'shipping commander hook invokes resolution');
 console.log(
-  'PASS Meso lease precedence, Engagement cleanup, pure queries, OFF control, parent versions, compatible child bounds, possession/succession, bounded history and actual hook/restart'
+  'PASS Meso lease precedence, Engagement cleanup, pure queries, OFF control, parent versions, compatible child bounds, possession/succession, bounded history and restart'
 );

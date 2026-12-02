@@ -6,7 +6,6 @@
   'use strict';
   if (!root.BattleModules || !root.BattleNavigation) return;
   var N = root.BattleNavigation,
-    MAX_PER_SQUAD = 3,
     CLAIM_RETRY = 2;
   var contexts = new WeakMap(),
     assignments = new WeakMap();
@@ -403,16 +402,6 @@
     });
     return available;
   }
-  function select(s, sim, threat) {
-    /* Legacy selection deliberately uses the same owner query as the new skill.
-       Its statistics and two-candidate bounded ingress policy are preserved. */
-    var available = candidates(s, sim, threat, true);
-    for (var i = 0; i < Math.min(2, available.length); i++) {
-      var t = claim(s, sim, available[i], threat);
-      if (t) return t;
-    }
-    return null;
-  }
   function maintain(sim) {
     context(sim).live.forEach(function (t, s) {
       update(s, sim);
@@ -422,27 +411,10 @@
     maintain(sim);
     ['us', 'ge'].forEach(function (f) {
       (sim.factions[f].squads || []).forEach(function (sq) {
-        /* Automatic selection is tactical policy; maintenance above stays with this owner. */
+        /* Automatic selection is tactical policy (the controller's stationSelection dispatch); maintenance above
+           stays with this owner. Phase E E1 deleted the Squad Leader's own selection for uncontrolled squads. */
         var TC = root.BattleTacticalController;
-        if (TC && TC.dispatch(sim, sq, 'stationSelection')) return;
-        var count = sq.members.filter(function (s) {
-          return !!current(s);
-        }).length;
-        if (count >= MAX_PER_SQUAD) return;
-        var members = sq.members.slice().sort(function (a, b) {
-          return (root.SquadAI.isMachineGun(a) ? 0 : 1) - (root.SquadAI.isMachineGun(b) ? 0 : 1);
-        });
-        for (var i = 0; i < members.length; i++) {
-          var s = members[i];
-          if (!canAssign(s) || current(s) || s._nextStationClaimAt > sim.time) continue;
-          var R = root.BattleTacticalRoute,
-            threat = R && R.knownThreat(s, sim);
-          if (!threat) continue;
-          var t = select(s, sim, threat);
-          if (!t) s._nextStationClaimAt = sim.time + CLAIM_RETRY;
-          // Amortize even failed route searches, not just successful claims.
-          break;
-        }
+        if (TC) TC.dispatch(sim, sq, 'stationSelection');
       });
     });
     publish(sim);

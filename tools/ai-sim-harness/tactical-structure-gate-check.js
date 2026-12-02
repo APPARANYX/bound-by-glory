@@ -215,39 +215,36 @@ test('after a firefight on the building leg the lease is re-granted through the 
   assert.equal(w.q._missionExecution.contactRouteResume, null);
 });
 
-for (const off of [false, true])
-  test('structure orders use ' + (off ? 'the rollback publisher' : 'controller actions'), () => {
-    const w = world(
-        off ? '&controllerStructureClearing=0' : '',
-        CHAIN + '&localSurvey=1&localWatch=1&localContactResume=1&localContinuity=1&localStructureOrders=1'
-      ),
-      g = approach(w);
-    stepFor(w, 1);
-    g.leader.root.position.x = g.p.inside.x;
-    g.leader.root.position.z = g.p.inside.z;
-    for (let i = 0; i < 4; i++) {
-      step(w);
-      w.r.SquadAI.updateSquad(w.q, w.b);
-    }
-    const orders = w.P.currentStructureOrders(w.b, w.q);
-    assert.ok(orders && orders.orders.length > 0, 'the chain issued structure orders');
-    assert.equal(w.r.BattleSquadStability.retainedSkill(w.q, w.b), 'structure');
-    assert.equal(row(w).idle, off ? 'yield:structure' : 'skill:structure');
-    assert.equal(row(w).squadSkill.actions, off ? 0 : orders.orders.length);
-    assert.deepEqual(row(w).stages, {}, 'the provider holds no movement action for any man');
-    orders.orders.forEach(o => {
-      const man = w.q.members.find(s => String(s.id) === o.soldierId);
-      if (off) assert.equal(man._fireteamPublishKey, o.key);
-      else {
-        assert.match(man._fireteamPublishKey, /^controller:/);
-        assert.equal(w.S.controllerMovement.nativeCurrent(man, 'structure', o.key), true);
-      }
-      assert.ok(
-        w.P.structureSoldierOrder(man, w.b),
-        'the native observation effector recognizes the adopted action'
-      );
-    });
+/* The ?controllerStructureClearing=0 rollback publisher was deleted in Phase E E1. */
+test('structure orders use controller actions', () => {
+  const w = world(
+      '',
+      CHAIN + '&localSurvey=1&localWatch=1&localContactResume=1&localContinuity=1&localStructureOrders=1'
+    ),
+    g = approach(w);
+  stepFor(w, 1);
+  g.leader.root.position.x = g.p.inside.x;
+  g.leader.root.position.z = g.p.inside.z;
+  for (let i = 0; i < 4; i++) {
+    step(w);
+    w.r.SquadAI.updateSquad(w.q, w.b);
+  }
+  const orders = w.P.currentStructureOrders(w.b, w.q);
+  assert.ok(orders && orders.orders.length > 0, 'the chain issued structure orders');
+  assert.equal(w.r.BattleSquadStability.retainedSkill(w.q, w.b), 'structure');
+  assert.equal(row(w).idle, 'skill:structure');
+  assert.equal(row(w).squadSkill.actions, orders.orders.length);
+  assert.deepEqual(row(w).stages, {}, 'the provider holds no movement action for any man');
+  orders.orders.forEach(o => {
+    const man = w.q.members.find(s => String(s.id) === o.soldierId);
+    assert.match(man._fireteamPublishKey, /^controller:/);
+    assert.equal(w.S.controllerMovement.nativeCurrent(man, 'structure', o.key), true);
+    assert.ok(
+      w.P.structureSoldierOrder(man, w.b),
+      'the native observation effector recognizes the adopted action'
+    );
   });
+});
 
 for (const off of [false, true])
   test(

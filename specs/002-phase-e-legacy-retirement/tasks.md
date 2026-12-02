@@ -45,8 +45,8 @@
 
 ## Phase 6: User Story 5 - Retirement slices (P3, each needs the owner's word)
 
-- [ ] T030 [US5] Tag `baseline/pre-phase-e` on the accepted `main` (FR-014) Depends: T013, T017, T020, T021, T022, T023 (the recorded speed numbers and the S1 evidence are E0 gates; T031 inherits them)
-- [ ] T031 [US5] E1 Meso retirement PR (FR-013, FR-015) Depends: T030, T018, T003
+- [X] T030 [US5] Tag `baseline/pre-phase-e` on the accepted `main` (FR-014) Depends: T013, T017, T020, T021, T022, T023 (the recorded speed numbers and the S1 evidence are E0 gates; T031 inherits them); Status: `baseline/pre-phase-e` -> `a712b5a` (#843 merge)
+- [ ] T031 [US5] E1 Meso retirement PR (FR-013, FR-015) Depends: T030, T018, T003; Status: Draft on `claude/project-thread-9savpi` (offline suite green; controller gaps recorded per the owner's 2026-12-01 call)
 - [ ] T032 [US5] [EV] E1 gates on its exact head (FR-015) Owner: Muse/Kit; Depends: T031
 - [ ] T033 [US5] E2 Macro retirement PR (FR-013, FR-015) Depends: T032
 - [ ] T034 [US5] [EV] E2 gates incl. 5 km transport and 900 s (FR-015) Owner: Muse/Kit; Depends: T033

@@ -379,12 +379,15 @@ check('the page loads the contract as a plain runtime (slice 2) and it registers
       true,
       file
     );
-  for (const file of ['runtime-contract.php', 'tools/ai-sim-harness/harness.js'])
-    assert.equal(
-      fs.readFileSync(path.join(REPO, file), 'utf8').includes('tactical-capability-contract'),
-      false,
-      file
-    );
+  assert.equal(
+    fs.readFileSync(path.join(REPO, 'runtime-contract.php'), 'utf8').includes('tactical-capability-contract'),
+    false,
+    'runtime-contract.php'
+  );
+  /* The harness loads it beside the controller (loadController), as the page loaders do, never by discovery. */
+  const harness = fs.readFileSync(path.join(REPO, 'tools/ai-sim-harness/harness.js'), 'utf8');
+  assert.equal(harness.match(/tactical-capability-contract/g).length, 1, 'harness.js loads it once');
+  assert.match(harness, /function loadController[\s\S]*?tactical-capability-contract/);
   assert.equal(fs.existsSync(path.join(REPO, 'battle/modules/tactical-capability-contract.js')), false);
   const root = {},
     source = fs.readFileSync(path.join(REPO, 'battle/tactical-capability-contract.js'), 'utf8');

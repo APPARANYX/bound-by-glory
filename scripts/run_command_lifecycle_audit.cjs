@@ -46,7 +46,8 @@ function ridge(x, z) {
 }
 function world(variant) {
   H.resetIds();
-  const r = H.bootstrap({ modules: false, search: '?log=0' });
+  const r = H.bootstrap({ modules: false, search: '?log=0&tacticalController=new' });
+  r.BattleTacticalCapabilityContract = require(path.join(sourceRoot, 'battle/tactical-capability-contract'));
   r.BattleTelemetry = { record() {} };
   r.BattleSim = { start() {} };
   const files = [
@@ -56,6 +57,12 @@ function world(variant) {
     'commander-routes.js',
     'commander-ai.js',
     'movement-resolver.js',
+    /* The tactical controller is the default (#785): squads are controlled, as on the page. */
+    ...fs
+      .readdirSync(path.join(sourceRoot, 'battle/modules'))
+      .filter(n => /^13[a-i]-/.test(n))
+      .sort()
+      .map(n => 'modules/' + n),
     'modules/01-capture-zone.js',
     'modules/08-soldier-events.js',
     'modules/09-tactical-callouts.js',
@@ -244,6 +251,11 @@ function run(variant) {
     z = w.b._roster.ge.find(s => !s.dead);
   const initialVisible = w.r.SquadAI.hasLineOfSight(a, z, w.b.heightAt, w.b.obstacles);
   assert.equal(initialVisible, false, 'controlled hill must initially block real terrain LOS');
+  for (const side of ['us', 'ge'])
+    assert.ok(
+      w.r.BattleTacticalController.controls(w.b, w.b.factions[side].squads[0]),
+      'the tactical controller must own each audited squad, as on the page'
+    );
   let acc = 0;
   while (!w.b.winner && w.b.time < seconds)
     H.run(w.r, w.b, H.AI_TICK, () => {

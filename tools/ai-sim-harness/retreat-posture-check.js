@@ -10,7 +10,11 @@ console.log = (...a) => (typeof a[0] === 'string' && a[0][0] === '[' ? undefined
 
 function world(search) {
   H.resetIds();
-  const r = H.bootstrap({ search: search || '?stressAct=0&fireControl=1&commandPosture=1', stats: true });
+  const r = H.bootstrap({
+    search: search || '?stressAct=0&fireControl=1&commandPosture=1',
+    stats: true,
+    ownedSquads: true
+  });
   r.BattleModules.unitsFor = b => (b._roster.us || []).concat(b._roster.ge || []);
   const b = H.makeBattle(r, { seed: 91 });
   const us = H.addSquad(r, b, {
@@ -53,7 +57,11 @@ function world(search) {
 function staleCase(search) {
   const w = world(search),
     man = w.us.members[4];
-  w.Q.fireAndMovement(w.us, w.b);
+  /* The controller's fire-control skill publishes the HOLD (13b fire.control -> 16 controllerFireControl). */
+  assert.ok(
+    w.Q.controllerFireControl.publish(w.us, w.b, { state: 'hold', targetId: String(w.us.contact.unit.id) }),
+    'the controller publishes a HOLD'
+  );
   w.b.time = w.C.snapshot(man, w.b).records['posture-fire|squad'].adoptedAt + 0.01;
   assert.equal(
     w.C.adopted(man, w.b, 'posture-fire', 'squad').data.state,

@@ -1,5 +1,5 @@
 'use strict';
-/* One owner for the controlled squad's route leg (?controllerSingleWriter=0 restores the old private leg).
+/* One owner for the controlled squad's route leg (Phase E E1 deleted the provider's old private leg counter).
    Squad Leader execution (15l) owns sq.routeIndex and the published objective. The march provider (13c) only
    proposes the next leg through mission.execute; its target, and so every man's march order, is the leg the
    owner holds. Fails on code where the provider keeps its own leg counter: a squad taken mid-route walks
@@ -97,17 +97,12 @@ function legs(w) {
 
 test('a squad the controller takes mid-route keeps the leg its Squad Leader holds', () => {
   const w = world('', false);
-  /* Legacy execution marches the brief: the squad reaches legs 0 and 1 before the controller takes it. */
+  /* The owner accepts the brief, and holds leg 2 when the controller takes the squad (stands for a transport
+     arrival it adopted; before Phase E E1, legacy route execution got it there). */
   tick(w);
-  placeAll(w, 60);
-  w.b.time += 0.45;
-  tick(w);
-  placeAll(w, 140);
-  w.b.time += 0.45;
-  tick(w);
-  assert.equal(w.TC.controls(w.b, w.q), false, 'legacy still owns the squad');
-  assert.equal(w.q.routeIndex, 2, 'legacy advanced the route');
+  w.q.routeIndex = 2;
   placeAll(w, 180);
+  assert.equal(w.TC.controls(w.b, w.q), false, 'not yet taken');
   w.take();
   assert.equal(w.TC.controls(w.b, w.q), true);
   w.b.time += 0.45;
@@ -149,20 +144,6 @@ test('a leg change made by the owner itself is the leg the march resumes on', ()
   tick(w);
   assert.equal(w.q.routeIndex, 2);
   assert.deepEqual(w.MP.target(w.q), legs(w)[2]);
-});
-
-test('?controllerSingleWriter=0 restores the private leg counter', () => {
-  const w = world('&controllerSingleWriter=0');
-  tick(w);
-  const M = w.Q.controllerMission,
-    publish = M.publish;
-  M.publish = () => false;
-  placeAll(w, 60);
-  w.b.time += 0.45;
-  tick(w);
-  M.publish = publish;
-  assert.equal(w.q.routeIndex, 0);
-  assert.deepEqual(w.MP.target(w.q), legs(w)[1], 'old behaviour: the provider marches ahead of the owner');
 });
 
 console.log(checks + ' controller single-writer checks passed');

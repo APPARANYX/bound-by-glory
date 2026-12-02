@@ -3,13 +3,7 @@
 /* The Squad Leader reads its men's stress for local execution (module 16 `fireAndMovement`, `?slStress=pick,hold,review`,
    all three on by default, `0`/`off` none; `1`/`all` is all three, a list exactly those named). This file pins:
 
-     - the flag parse, and that with it off (`0`, `off`, an unknown name) the Squad Leader sends the same teams in the
-       same order and writes the same telemetry whatever its men's stress (the rotation is stress-blind);
-     - `pick`: of the teams that can bound (movers and two men left shooting), the one whose movers' mean stress is
-       lowest goes; a tie keeps the rotation's order; a team that cannot go is never picked however calm;
-     - `hold`: when every team that could go is at the shaken band (`tuning.lead.holdAt`, 0.30) no bound is sent and the
-       cycle waits `BOUND_CYCLE` (a `bound-cycle` lease, `decision-bound-held`); one team under the band and it bounds;
-       with `hold` alone the rotation's team goes even if it is the shaken one;
+     - the flag parse (`pick` and `hold` steered the Squad Leader's own bound rotation, deleted in Phase E E1);
      - `review`: a squad on a hold/support/regroup brief whose mean stays at or over `reviewAt` (1/3) for `reviewAfter`
        (10 s) of contact with `reviewMin` (3) living men asks for a doctrine review, once per brief; not sooner, not with
        fewer men, not on an attack brief, not after the mean dips (the clock starts again), not with the flag off;
@@ -37,7 +31,8 @@ const TEAMS = ['alpha', 'bravo', 'charlie'];
 
 function world(flags) {
   H.resetIds();
-  const r = H.bootstrap({ modules: false }),
+  /* The squad is a controlled one (Phase E E1): stress review runs for it; bounds are the controller's. */
+  const r = H.bootstrap({ modules: false, ownedSquads: true }),
     events = [],
     sent = [];
   r.BattleModules = {
@@ -149,63 +144,8 @@ test('the flag: all three by default, 0/off none, 1/all/on all three, a list exa
   assert.ok(Math.abs(S.tuning.lead.reviewAt - 1 / 3) < 1e-12);
 });
 
-test('off: the rotation is stress-blind, the same teams in the same order and the same telemetry as calm men', () => {
-  const run = (flags, stress) => {
-    const w = world(flags),
-      sq = squad(w, stress);
-    fight(w, sq, 60);
-    return { sent: w.sent.slice(), events: JSON.stringify(of(w, 'decision-bound').map(e => e.data)) };
-  };
-  const calm = run('slStress=0', null);
-  assert.ok(calm.sent.length >= 5, 'it bounds: ' + calm.sent.length);
-  assert.deepEqual(calm.sent.slice(0, 3), ['alpha', 'bravo', 'charlie'], 'round robin');
-  for (const f of ['slStress=0', 'slStress=off', 'slStress=bogus', 'slStress=review'])
-    assert.deepEqual(run(f, { alpha: 0.9, bravo: 0.05, charlie: 0.5 }), calm, String(f));
-});
-
-test('pick: the calmest team that can go is sent, a tie keeps the rotation', () => {
-  let w = world('slStress=pick'),
-    sq = squad(w, { alpha: 0.6, bravo: 0.1, charlie: 0.3 });
-  fight(w, sq, 12);
-  assert.equal(w.sent[0], 'bravo', 'the rotation would send alpha');
-  const d = of(w, 'decision-bound')[0].data;
-  assert.equal(d.reason, 'calmest');
-  assert.equal(d.rotation, 'alpha');
-  assert.equal(d.stress, 0.1);
-  w = world('slStress=pick');
-  sq = squad(w, { alpha: 0.2, bravo: 0.2, charlie: 0.2 });
-  fight(w, sq, 12);
-  assert.equal(w.sent[0], 'alpha', 'tie: rotation order');
-  assert.equal(of(w, 'decision-bound')[0].data.reason, 'rotation');
-  /* bravo is the calmest but every bravo man is suppressed: it cannot go, so charlie (calmer than alpha) does. */
-  w = world('slStress=pick');
-  sq = squad(w, { alpha: 0.6, bravo: 0, charlie: 0.3 });
-  sq.members.forEach(s => {
-    if (s._fireteamKey === 'bravo') s.suppressedUntil = 1e9;
-  });
-  fight(w, sq, 12);
-  assert.equal(w.sent[0], 'charlie');
-});
-
-test('hold: every team at the shaken band holds the cycle; one under it and the squad bounds', () => {
-  let w = world('slStress=hold'),
-    sq = squad(w, { alpha: 0.4, bravo: 0.3, charlie: 0.8 });
-  fight(w, sq, 30);
-  assert.equal(w.sent.length, 0, 'no bound while every team is shaken');
-  const held = of(w, 'decision-bound-held');
-  assert.ok(held.length >= 2, 'held once a cycle: ' + held.length);
-  assert.ok(held.length <= 4, 'not every tick: ' + held.length);
-  assert.equal(held[0].data.teams, 3);
-  const cycle = w.r.BattleLeases.get(sq, 'bound-cycle');
-  assert.ok(cycle && /bound held/.test(cycle.reason), 'the cycle waits: ' + (cycle && cycle.reason));
-  /* calm one team down and the next cycle bounds; with hold alone the rotation's team goes, shaken or not. */
-  w = world('slStress=hold');
-  sq = squad(w, { alpha: 0.5, bravo: 0.29, charlie: 0.5 });
-  fight(w, sq, 12);
-  assert.equal(of(w, 'decision-bound-held').length, 0);
-  assert.equal(w.sent[0], 'alpha', 'hold does not pick');
-});
-
+/* The off, pick and hold cases tested the Squad Leader's own bound rotation, deleted in Phase E E1; the
+   controller's covered bounds (13e) read the course of action instead (covered-bounds-check). */
 function brief(sq, action, version) {
   sq._macroMission = {
     version: version || 1,

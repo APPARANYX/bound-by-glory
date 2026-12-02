@@ -296,6 +296,15 @@ Not blockers for the default switch. Each needs a confirmed failure before a fix
 - #701: unexplained GE fire-silence rise.
 - Probe `contacts-cleared` 44 to 23 after #772 (more under-fire endings).
 
+**Controller gaps recorded in Phase E E1** (Ivan 2026-12-01: record, fix after Phase E). Each is a gap test (`H.controllerGap`, or `gapCheck` in `run.js`) that fails while the gap stands and fails the suite once the controller meets it, so the mark cannot go stale:
+- `screen-on-post` (`check-macro-mission-command.cjs`), **strategic map**: only the deleted legacy route executor stamped `screenOnPostAt`, so a controlled forward screen never sends 59b screen reports (`interceptOnPostAt` telemetry likewise).
+- `capture-phase` (`objective-nav-check.js`): a controlled squad assaulting an empty outer zone never enters `capture`; after the flip its defend phase flaps defend/assault at the zone edge under one brief.
+- `defender-leaves-covered-post` (`hill-stalemate-check.js`): behind a crest that blocks every shot, the defender's phase drops to approach within 10 s and it walks about 40 m off its post (legacy under 12 m).
+- `blocked-report` (`execution-contract-check.js`, 7 tests): each renewed formation order restarts a sealed man's blocked episode, so a mostly blocked squad is never reported to the General.
+- `route-transition-plain-legs` (`route-transition-check.js`): the route-transition lease is granted only on building legs, so the route stall diagnostic is silent on ordinary legs.
+- `duel-bound` (`run.js`, all 8 seeds): a squad on an assault brief in a hedged duel is in contact 20-30 s, but its leader never holds a threat report the covered maneuver accepts (13e `no-authorized-contact`), so it never bounds. Cause not yet traced.
+- `run.js` (seed-dependent): men rarely take nearby cover (Engagement's cover seek is skipped for controlled squads), contact-broken alert hold fails on 4 of 8 seeds, no suppression of a lost target's known position on seed 21.
+
 **Diagnostics and benchmark harness:**
 - `order-handoff-churn` (32-ai-loop-watch) counts a firing line holding ground as "no progress" (6 to 594 alerts). Fix the detector only after the contact/march flip above is judged valid.
 - Benchmark records carry `winReason: null` for time-limit battles; `movementGoals` counters accumulate across battles in one shard worker.

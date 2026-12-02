@@ -147,15 +147,7 @@ assert.equal(P.update(w.b, w.q), null);
 assert.equal(w.q._localTask, inherited, 'succession preserves inherited task without new Meso choices');
 w.q.state = 'retreat';
 assert.equal(P.update(w.b, w.q), null, 'retreat keeps its existing owner');
-// Actual publisher, not just pure scores: high pressure revokes assault authorization.
-for (const enabled of [false, true]) {
-  const hook = world('?coa=0&fireControl=0&slStress=0' + (enabled ? '&localPlan=1' : ''));
-  hook.q.inContact = true;
-  hook.E.updateSquad = () => report(hook, hook.q.members.length);
-  hook.S.fireAndMovement(hook.q, hook.b);
-  assert.equal(hook.q._assaultAuthorized, !enabled, 'shipping bound publisher consumes policy');
-  if (enabled) assert.equal(hook.q._localTask.kind, 'protect');
-}
+// The bound publisher that consumed this policy (15j, uncontrolled squads) was deleted in Phase E E1.
 const recon = world();
 recon.q.members.forEach(s => {
   s.suppressedUntil = 50;
@@ -167,11 +159,11 @@ assert.equal(
 assert.equal(recon.q._reconTask, undefined, 'real recon owner rejects a fresh scouting task under pressure');
 assert.equal(recon.q._localTask.kind, 'protect');
 const restart = world();
-restart.systems['squad-command'].onCommanderTick(restart.b, {});
-assert.ok(restart.q._localTask.history.length, 'shipping commander hook activates policy');
+restart.S.localPlan.update(restart.b, restart.q);
+assert.ok(restart.q._localTask.history.length, 'policy recorded a transition');
 restart.systems['squad-command'].onBattleRestart(restart.b);
 assert.equal(restart.q._localTask, null, 'same-object restart clears nonempty policy/history');
 assert.equal(restart.S.localPlanTelemetry(restart.b).transitions, 0);
 console.log(
-  'PASS situational weighting, actual bound/recon consumers, pressure hysteresis, mission/succession/possession, report isolation and restart'
+  'PASS situational weighting, recon consumer, pressure hysteresis, mission/succession/possession, report isolation and restart'
 );

@@ -47,7 +47,10 @@ function fixture() {
   s.root.position.x = 0;
   s.root.position.z = 0;
   s.destination = { x: 0, z: 0 };
-  r.SquadAI.updateSquad(q, b);
+  /* The Squad Leader's formation services (anchor stride, fireteam commitments), as the tactical controller's
+     skill plans run them since the legacy march retired (Phase E E1). */
+  r.BattleSquadStability.advanceSquadAnchor(q, b);
+  r.BattleSquadStability.updateFireteams(q, b);
   return { r, b, q, s, M: r.BattleMovementResolver, E: r.BattleEngagement };
 }
 function combat(f, visible = true) {
@@ -146,34 +149,7 @@ test('one authorized no-cover bound commits once through target loss and arrival
   assert.equal(s.destination.z, goal.z, 'completion must hold at arrival instead of starting another push');
 });
 
-test('Squad Leader never calls the moving fireteam its own base of fire', () => {
-  const { r, q, b, E } = fixture();
-  q.members = q.members.filter(s => [2, 4, 5].includes(s.slotIndex));
-  for (const s of q.members) {
-    s._fireteamKey = 'alpha';
-    s.target = { id: 99, root: { position: { x: 0, y: 0, z: 100 } } };
-    E.stateOf(s).state = 'engage';
-  }
-  q.inContact = true;
-  r.BattleSquadStability.fireAndMovement(q, b);
-  assert.equal(
-    r.BattleLeases.holds(q, 'bound', b.time),
-    false,
-    'a fireteam cannot move when that leaves no base of fire'
-  );
-  assert.ok(q.members.every(s => !E.stateOf(s).boundOrder));
-});
-
-test('a defensive Squad Leader mission does not issue offensive bounds', () => {
-  const { r, q, b, E } = fixture();
-  q.commandPhase = 'defend';
-  q.inContact = true;
-  for (const s of q.members) {
-    s.target = { id: 99, root: { position: { x: 0, y: 0, z: 100 } } };
-    E.stateOf(s).state = 'engage';
-  }
-  r.BattleSquadStability.fireAndMovement(q, b);
-  assert.equal(r.BattleLeases.holds(q, 'bound', b.time), false);
-  assert.ok(q.members.every(s => !E.stateOf(s).boundOrder));
-});
+/* Phase E E1 removed the Squad Leader's legacy bound rotation ('never calls the moving fireteam its own base of
+   fire', 'a defensive mission does not issue offensive bounds'). The controller's covered bound has the same rules:
+   tactical-covered-maneuver-check.js and coa-check.js. */
 if (failed) process.exitCode = 1;

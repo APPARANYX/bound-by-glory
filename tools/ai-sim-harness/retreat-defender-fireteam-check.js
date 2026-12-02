@@ -11,7 +11,7 @@ function load(r, file) {
   return loadModule(r, file, { console: quietConsole });
 }
 function fixture() {
-  const r = H.bootstrap({ modules: false });
+  const r = H.bootstrap({ modules: false, ownedSquads: true });
   r.BattleModules = { registerSystem() {}, unitsFor: b => b._roster.us.concat(b._roster.ge) };
   r.BattleCommanderAI = {
     policyFor() {
