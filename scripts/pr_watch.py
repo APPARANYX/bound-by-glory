@@ -46,7 +46,8 @@ from urllib.parse import unquote, urlparse
 SCRIPT_REPO = Path(__file__).resolve().parent.parent
 REPO = Path(os.environ.get("PR_WATCH_REPO", SCRIPT_REPO)).resolve()
 STATE_DIR = Path(os.environ.get("PR_WATCH_STATE_DIR", REPO / ".runtime" / "pr-watch")).resolve()
-WORK_DIR = STATE_DIR / "worktrees"
+WORK_DIR = Path(os.environ.get("PR_WATCH_WORK_DIR",
+                            Path(tempfile.gettempdir()) / "pr-watch-worktrees"))
 REPORT_DIR = STATE_DIR / "reports"
 STATE_PATH = STATE_DIR / "state.json"
 LOG_PATH = STATE_DIR / "watch.log"
@@ -270,35 +271,36 @@ def static_findings(files, added, pr_files):
                         "The added line matches a secret pattern (value redacted).",
                         "Remove the secret, rotate it, and load it from the environment.",
                     ))
-            if re.search(r"\bdebugger\s*;", text):
+            code_text = strip_strings(text)
+            if re.search(r"\bdebugger\s*;", code_text):
                 findings.append(finding(
                     f"debugger:{path}:{lineno}", "BROKEN",
                     f"`debugger` statement in `{path}:{lineno}`",
                     "A debugger statement was added.",
                     "Remove it.",
                 ))
-            if re.search(r"\.only\s*\(", text) and is_test_file(path):
+            if re.search(r"\.only\s*\(", code_text) and is_test_file(path):
                 findings.append(finding(
                     f"only-test:{path}:{lineno}", "BROKEN",
                     f"`.only(` in `{path}:{lineno}`",
                     "A focused test makes the rest of the file skip, so CI would go quiet.",
                     "Remove `.only`.",
                 ))
-            if path.startswith("battle/") and re.search(r"\bMath\.random\s*\(", text):
+            if path.startswith("battle/") and re.search(r"\bMath\.random\s*\(", code_text):
                 findings.append(finding(
                     f"rng:{path}:{lineno}", "GAP",
                     f"`Math.random()` in simulation code `{path}:{lineno}`",
                     "Simulation code is deterministic; an unseeded draw changes replays and benchmarks.",
                     "Use the battle's seeded RNG, or keep the draw out of simulation truth.",
                 ))
-            if path.startswith("battle/") and re.search(r"\b(setTimeout|setInterval)\s*\(", text):
+            if path.startswith("battle/") and re.search(r"\b(setTimeout|setInterval)\s*\(", code_text):
                 findings.append(finding(
                     f"timer:{path}:{lineno}", "GAP",
                     f"New timer in `{path}:{lineno}`",
                     "A new timer is a second clock; controller/skills changes need one owner and an off flag.",
                     "Drive the behavior from the existing simulation tick, or document the owner and off flag.",
                 ))
-            if path.startswith("battle/") and not is_test_file(path) and re.search(r"\bconsole\.log\s*\(", text):
+            if path.startswith("battle/") and not is_test_file(path) and re.search(r"\bconsole\.log\s*\(", code_text):
                 findings.append(finding(
                     f"console:{path}:{lineno}", "NOTE",
                     f"`console.log` in `{path}:{lineno}`",
@@ -413,6 +415,8 @@ def assertion_messages(test_src):
 
 def gap_failure_findings(test_path, test_src, output):
     findings = []
+    if not re.search(r"controllerGap\s*\(", strip_strings(test_src)) and not gap_output_ids(output):
+        return findings
     declared = set(re.findall(r"controllerGap\(\s*['\"]([^'\"]+)", test_src))
     seen = gap_output_ids(output) | gap_pass_ids(output)
     closed = closed_gap_ids(output)
@@ -1054,9 +1058,10 @@ def review_test_file(rel, head_wt, base_wt, base_sha, is_added, support_files,
     shutil.rmtree(cov_dir, ignore_errors=True)
     rc, out = run_test(head_wt, rel, opts.test_timeout,
                        coverage_dir=cov_dir if rel.endswith((".js", ".cjs", ".mjs")) else None)
-    gap_lines = [l for l in out.splitlines() if re.match(r"^\s*GAP\s+", l)]
-    closed_lines = [l for l in out.splitlines() if re.match(r"^\s*CLOSED\s+", l)]
-    is_gap = bool(gap_lines or closed_lines) or bool(gap_ids_in(test_src))
+    is_js = rel.endswith((".js", ".cjs", ".mjs"))
+    gap_lines = [l for l in out.splitlines() if re.match(r"^\s*GAP\s+", l)] if is_js else []
+    closed_lines = [l for l in out.splitlines() if re.match(r"^\s*CLOSED\s+", l)] if is_js else []
+    is_gap = is_js and (bool(gap_lines or closed_lines) or bool(gap_ids_in(test_src)))
     evidence.append(f"`{rel}` on head → exit {rc}" +
                     (f", {len(gap_output_ids(out))} GAP id(s)" if gap_lines else ""))
     if rc != 0 and not is_gap:

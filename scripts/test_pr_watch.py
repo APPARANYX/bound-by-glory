@@ -119,6 +119,10 @@ class GapTests(unittest.TestCase):
         findings = pr_watch.gap_failure_findings("t.js", src, "controller gap g1 is closed: passes")
         self.assertEqual([f["key"] for f in findings], ["gap-closed:t.js:g1"])
 
+    def test_python_fixture_strings_are_not_gap_declarations(self):
+        src = "src = \"H.controllerGap('a-b', 'n', fn);\""
+        self.assertEqual(pr_watch.gap_failure_findings("test_x.py", src, "Ran 3 tests\nOK"), [])
+
 
 class AssertionParseTests(unittest.TestCase):
     def test_multiline_assertion_names_and_message(self):
@@ -156,6 +160,16 @@ class StaticFindingTests(unittest.TestCase):
         added = {"tools/ai-sim-harness/x-check.js": [(4, "test.only('x', fn);")]}
         keys = {f["key"] for f in pr_watch.static_findings(files, added, set())}
         self.assertIn("only-test:tools/ai-sim-harness/x-check.js:4", keys)
+
+    def test_code_patterns_inside_strings_are_ignored(self):
+        files = [{"status": "M", "path": "scripts/test_pr_watch.py"}]
+        added = {"scripts/test_pr_watch.py": [
+            (4, 'added = {"x": [(1, "test.only(\'x\', fn);")]}'),
+            (5, 'added = {"battle/x.js": [(2, "Math.random()")]}'),
+        ]}
+        keys = {f["key"] for f in pr_watch.static_findings(files, added, set())}
+        self.assertNotIn("only-test:scripts/test_pr_watch.py:4", keys)
+        self.assertNotIn("rng:battle/x.js:2", keys)
 
 
 class MutationSelectionTests(unittest.TestCase):
