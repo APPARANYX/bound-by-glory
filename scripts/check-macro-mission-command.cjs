@@ -359,4 +359,11 @@ test('a threatened front-line garrison survives the short capture-security timer
   const m=f.sq._macroMission;f.sim.time=45;f.tick();assert.strictEqual(f.sq._macroMission,m,'the exposed guard was sent away on a timer');
   exposed=false;f.tick();assert.notStrictEqual(f.sq._macroMission,m,'guard was not released when the front advanced');
 });
+test('a side nobody commands says so once per battle and makes no Macro decision (Phase E E2)',()=>{
+  const f=fixture();f.r.BattleTacticalController=null;f.sq._macroMission=null;f.sq.targetObjective=null;
+  for(let i=0;i<5;i++)f.tick();
+  const said=f.events.filter(e=>e.type==='general-uncommanded');
+  assert.deepEqual(said.map(e=>e.data.faction).sort(),['ge','us'],'one notice per side');
+  assert.equal(f.events.filter(e=>e.type==='decision-macro-replan').length,0,'no General wake ran');
+});
 console.log(`macro-mission-command: ${passed} passed, ${failed} failed`);if(failed)process.exitCode=1;

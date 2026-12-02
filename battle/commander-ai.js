@@ -652,6 +652,13 @@
        strategic recovery, briefs and per-tick truck allocation. Phase E slice E2 removed the legacy
        calls that ran here when no controller had taken the side's command unit: a side nobody commands
        makes no Macro decision (spec 002). */
+    /* Say once per battle and side when nobody commands the side, so a missing General is loud, not silent. */
+    if (!owned && general.uncommandedAt == null) {
+      general.uncommandedAt = +sim.time || 0;
+      telemetry(sim, 'general-uncommanded', { faction: faction, unit: !!unit });
+      if (root.GTLog)
+        root.GTLog('[COMMAND] ' + faction + ' General has no controller: no Macro decisions (Phase E E2)');
+    }
     if (owned && facts.recoveryWoke) {
       woke = true;
       reasons['@' + faction] = 'strategic-recovery';
