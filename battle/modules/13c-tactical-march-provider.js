@@ -675,6 +675,9 @@
     root.BattleModules.registerSystem('tactical-march-provider', {
       version: '2-march-contact',
       onBattleStart: takeAll,
+      /* A restart drops the command units (13a beforeRestart); take them back before the first General tick,
+         or that tick would run with no Macro owner (Phase E E2 left no legacy fallback). */
+      onBattleRestart: takeAll,
       onCommanderTick: takeAll,
       onSquadCreated: takeNew
     });

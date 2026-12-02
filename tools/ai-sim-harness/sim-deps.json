@@ -6887,6 +6887,7 @@
   "battle/battle-sim.js",
   "battle/commander-ai.js",
   "battle/modules/13a-tactical-controller.js",
+  "battle/modules/13b-tactical-owner-adapters.js",
   "battle/modules/13c-tactical-march-provider.js",
   "battle/modules/13j-tactical-general.js",
   "battle/tactical-capability-contract.js",

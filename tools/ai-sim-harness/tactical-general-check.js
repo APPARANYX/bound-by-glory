@@ -159,4 +159,27 @@ test('commander-ai reaches no legacy Macro decision: the General tick is the onl
   ])
     assert.equal(body.includes(call), false, 'legacy Macro call left in updateFactionCommander: ' + call);
 });
+test('13c takes the command units back on a battle restart, before the first General tick', () => {
+  const r = {},
+    systems = {};
+  r.BattleModules = { registerSystem: (id, h) => (systems[id] = h) };
+  r.BattleTacticalCapabilityContract = C;
+  r.BattleTacticalContactSkills = {};
+  const q = '?tacticalController=new';
+  load(r, 'battle/modules/13a-tactical-controller.js', q);
+  load(r, 'battle/modules/13b-tactical-owner-adapters.js', q);
+  load(r, 'battle/modules/13j-tactical-general.js', q);
+  load(r, 'battle/modules/13c-tactical-march-provider.js', q);
+  const TC = r.BattleTacticalController,
+    hooks = systems['tactical-march-provider'],
+    sim = { time: 0, factions: { us: { squads: [] }, ge: { squads: [] } } },
+    owned = () => ['us', 'ge'].every(f => TC.commandUnit(sim, f) && TC.controls(sim, TC.commandUnit(sim, f)));
+  hooks.onBattleStart(sim);
+  assert.ok(owned(), 'taken at battle start');
+  TC.beforeRestart(sim);
+  assert.equal(owned(), false, 'a restart drops the command units');
+  assert.equal(typeof hooks.onBattleRestart, 'function');
+  hooks.onBattleRestart(sim);
+  assert.ok(owned(), 'taken again before the first commander tick after the restart');
+});
 console.log(n + ' tactical General checks passed');
