@@ -245,6 +245,9 @@ const policySource = fs.readFileSync(
   'utf8'
 );
 assert.ok(fireSource.includes('return reportFireDenial(s, battle, selection.reason)'));
+// One denial path: the inline legacy gate that named these reasons itself is gone (Phase E E3a).
+assert.ok(!fireSource.includes("reportFireDenial(s, battle, 'fire-not-authorized')"));
+assert.ok(!fireSource.includes("reportFireDenial(s, battle, 'mg-not-setup')"));
 assert.ok(policySource.includes("? 'fire-not-authorized'"));
 assert.ok(policySource.includes("? 'mg-not-setup'"));
 
