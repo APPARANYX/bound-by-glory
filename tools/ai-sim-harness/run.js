@@ -190,32 +190,7 @@ section('a soldier in the open goes to ground rather than standing');
   );
 }
 
-section('cover is used when it is there');
-{
-  const obstacles = [];
-  for (let x = -14; x <= 14; x += 7) obstacles.push(cover(x, -24, 'hedge'));
-  const { root, battle, us } = duel({ gap: 70, obstacles });
-  let reached = 0;
-  H.run(root, battle, 20, () => {
-    us.members.forEach(s => {
-      if (s.dead) return;
-      const q = root.BattleObstacleField.coverPotentialAt(
-        battle.obstacles,
-        s.root.position.x,
-        s.root.position.z
-      );
-      if (q <= root.BattleEngagement.tuning.USEFUL_COVER) s._reachedCover = true;
-    });
-  });
-  reached = us.members.filter(s => s._reachedCover).length;
-  gapCheck(
-    'nearby-cover',
-    'men move into nearby cover',
-    reached >= 2,
-    'reached=' + reached + ' of ' + us.members.length
-  );
-}
-
+/* Cover is pinned once, as gap nearby-cover in controller-gaps-check.js (strict, fixed seed). */
 section('a squad in contact stops marching (base of fire)');
 {
   /* Covered field at rifle range, so the fight lasts long enough to observe a bound cycle
@@ -394,8 +369,7 @@ section('contact broken is held, not forgotten');
   check('has a target after 3s', !!man.target, 'no target');
   ge.members.forEach(s => battle.killSoldier(s));
   H.run(root, battle, 1.5);
-  const e = root.BattleEngagement.stateOf(man);
-  gapCheck('alert-hold', 'loses the target and holds the sector', e.state === 'alert', 'state=' + e.state);
+  // The alert hold itself is pinned once, as gap alert-hold in controller-gaps-check.js.
   H.run(root, battle, root.BattleEngagement.tuning.ALERT_HOLD + 1);
   check(
     'resumes the advance once the sector is clear',
