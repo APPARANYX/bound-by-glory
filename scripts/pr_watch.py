@@ -168,10 +168,39 @@ def short(sha):
     return (sha or "")[:8]
 
 
+# PR code runs with a minimal environment. It must never inherit GitHub tokens,
+# host NODE_OPTIONS/NODE_PATH preloads, cloud credentials or other secrets.
+ENV_ALLOW = {
+    "PATH", "HOME", "TMPDIR", "TMP", "TEMP", "LANG", "LC_ALL", "LC_CTYPE",
+    "SHELL", "USER", "LOGNAME", "TERM", "SystemRoot", "SYSTEMROOT", "WINDIR",
+    "COMSPEC", "PATHEXT", "NUMBER_OF_PROCESSORS", "GRASSTEX_SOURCE_ROOT",
+}
+
+
+def clean_env():
+    env = {k: v for k, v in os.environ.items() if k in ENV_ALLOW}
+    env.setdefault("PATH", os.defpath)
+    env.setdefault("HOME", str(Path.home()))
+    return env
+
+
+def redact_host_paths(text):
+    replacements = (
+        (str(REPO), "<repo>"),
+        (str(WORK_DIR), "<worktrees>"),
+        (str(Path.home()), "<home>"),
+        (tempfile.gettempdir(), "<tmp>"),
+    )
+    for path, label in replacements:
+        if path and path != "/":
+            text = text.replace(path, label)
+    return text
+
+
 def redact(text):
     for _name, pattern in SECRET_PATTERNS:
         text = pattern.sub("[redacted]", text)
-    return text
+    return redact_host_paths(text)
 
 
 def read_source(path):
@@ -792,7 +821,7 @@ def test_command(path):
 
 
 def run_test(worktree, rel_path, timeout, coverage_dir=None):
-    env = dict(os.environ)
+    env = clean_env()
     if coverage_dir:
         write_preloader(worktree)
         Path(coverage_dir).mkdir(parents=True, exist_ok=True)
@@ -883,7 +912,7 @@ def review_pr(pr, state, opts, repo_slug):
             if not full.is_file():
                 continue
             if path.endswith((".js", ".cjs", ".mjs")):
-                rc, out = run(["node", "--check", path], cwd=head_wt, timeout=60)
+                rc, out = run(["node", "--check", path], cwd=head_wt, timeout=60, env=clean_env())
                 evidence.append(f"`node --check {path}` → {rc}")
                 if rc:
                     findings.append(finding(
@@ -894,7 +923,7 @@ def review_pr(pr, state, opts, repo_slug):
             elif path.endswith(".py"):
                 rc, out = run([sys.executable, "-c",
                                f"compile(open({path!r}).read(), {path!r}, 'exec')"],
-                              cwd=head_wt, timeout=60)
+                              cwd=head_wt, timeout=60, env=clean_env())
                 evidence.append(f"`py_compile {path}` → {rc}")
                 if rc:
                     findings.append(finding(
@@ -903,7 +932,7 @@ def review_pr(pr, state, opts, repo_slug):
                         "Fix the syntax error.",
                     ))
             elif path.endswith(".php"):
-                rc, out = run(["php", "-l", path], cwd=head_wt, timeout=60)
+                rc, out = run(["php", "-l", path], cwd=head_wt, timeout=60, env=clean_env())
                 evidence.append(f"`php -l {path}` → {rc}")
                 if rc:
                     findings.append(finding(
@@ -1002,12 +1031,12 @@ def review_pr(pr, state, opts, repo_slug):
             changed_file = STATE_DIR / f"pr{num}-changed.txt"
             changed_file.write_text("\n".join(sorted(pr_paths)) + "\n")
             rc, dry = run([sys.executable, "scripts/run_sim_checks.py", "--changed", str(changed_file),
-                           "--dry-run"], cwd=head_wt, timeout=180)
+                           "--dry-run"], cwd=head_wt, timeout=180, env=clean_env())
             selected = [l for l in dry.splitlines() if l and not l.startswith("Sim regressions:")]
             evidence.append(f"`run_sim_checks.py --changed --dry-run` → {len(selected)} selected")
             if rc == 0 and 0 < len(selected) <= opts.max_checks:
                 rc, out = run([sys.executable, "scripts/run_sim_checks.py", "--changed", str(changed_file),
-                               "--jobs", "4"], cwd=head_wt, timeout=opts.checks_timeout)
+                               "--jobs", "4"], cwd=head_wt, timeout=opts.checks_timeout, env=clean_env())
                 evidence.append(f"`run_sim_checks.py --changed` → exit {rc}")
                 if rc:
                     tail = "\n".join(out.splitlines()[-60:])
@@ -1110,7 +1139,8 @@ def review_test_file(rel, head_wt, base_wt, base_sha, is_added, support_files,
         original, mutated = result
         try:
             Path(mutant["file"]).write_text(mutated)
-            rc_check, _ = run(["node", "--check", mutant["rel"]], cwd=head_wt, timeout=60)
+            rc_check, _ = run(["node", "--check", mutant["rel"]], cwd=head_wt, timeout=60,
+                              env=clean_env())
             if rc_check:
                 continue
             m_rc, m_out = run_test(head_wt, rel, opts.test_timeout)
@@ -1204,6 +1234,34 @@ def post_comment(num, body, findings, existing_text, repo_slug):
 # Polling
 
 
+def movement(pr, prev, self_login):
+    """Return (review_reasons, notes). Foreign comments are notes only.
+
+    A review runs for a new PR, new commits, a state change or draft/ready.
+    Review comments are recorded but never retrigger a local test pass: two
+    watchers commenting on the same PRs must not wake each other in a loop.
+    """
+    reasons = []
+    notes = []
+    if prev is None:
+        return ["new PR"], notes
+    if pr["headRefOid"] != prev.get("head"):
+        reasons.append(f"new commits {short(prev.get('head'))}..{short(pr['headRefOid'])}")
+    if pr["state"] != prev.get("state"):
+        reasons.append(f"state {prev.get('state')} -> {pr['state']}")
+    if pr.get("isDraft") != prev.get("isDraft"):
+        reasons.append("ready for review" if not pr.get("isDraft") else "converted to draft")
+    seen_comments = set(prev.get("comment_ids") or [])
+    new_comments = [c for c in pr.get("comments") or []
+                    if c.get("id") not in seen_comments
+                    and (c.get("author") or {}).get("login") != self_login
+                    and MARKER not in (c.get("body") or "")]
+    if new_comments:
+        notes.append("new comment(s) from " +
+                     ", ".join(sorted({(c.get("author") or {}).get("login", "?") for c in new_comments})))
+    return reasons, notes
+
+
 def poll_once(opts, repo_slug, self_login):
     fields = "number,title,author,headRefName,headRefOid,baseRefName,baseRefOid,state,isDraft,labels,mergeable,url,updatedAt"
     prs = gh_json(["pr", "list", "--author", "@me", "--state", "all", "--limit", "100",
@@ -1242,24 +1300,7 @@ def poll_once(opts, repo_slug, self_login):
             save_state(state)
             continue
         prev = state["prs"].get(num)
-        reasons = []
-        if prev is None:
-            reasons.append("new PR")
-        else:
-            if pr["headRefOid"] != prev.get("head"):
-                reasons.append(f"new commits {short(prev.get('head'))}..{short(pr['headRefOid'])}")
-            if pr["state"] != prev.get("state"):
-                reasons.append(f"state {prev.get('state')} -> {pr['state']}")
-            if pr.get("isDraft") != prev.get("isDraft"):
-                reasons.append("ready for review" if not pr.get("isDraft") else "converted to draft")
-            seen_comments = set(prev.get("comment_ids") or [])
-            new_comments = [c for c in pr.get("comments") or []
-                            if c.get("id") not in seen_comments
-                            and (c.get("author") or {}).get("login") != self_login
-                            and MARKER not in (c.get("body") or "")]
-            if new_comments:
-                reasons.append("new comment(s) from " +
-                               ", ".join(sorted({(c.get("author") or {}).get("login", "?") for c in new_comments})))
+        reasons, notes = movement(pr, prev, self_login)
         should_review = bool(reasons) and pr["state"] == "OPEN"
         if opts.review_existing and pr["state"] == "OPEN":
             should_review = True
@@ -1274,8 +1315,8 @@ def poll_once(opts, repo_slug, self_login):
                 reviewed_ok = True
             except Exception as exc:
                 log(f"PR #{num}: review failed: {exc}\n{traceback.format_exc()}")
-        elif reasons:
-            log(f"PR #{num}: movement noted ({'; '.join(reasons)}), no review needed")
+        elif reasons or notes:
+            log(f"PR #{num}: movement noted ({'; '.join(reasons + notes)}), no review needed")
         if should_review and not reviewed_ok:
             # Leave the previous head in place so the next poll retries the review.
             save_state(state)
@@ -1296,6 +1337,19 @@ def poll_once(opts, repo_slug, self_login):
         save_state(state)
     state["last_poll"] = now_iso()
     save_state(state)
+
+
+def default_base_remote():
+    configured = os.environ.get("PR_WATCH_BASE_REMOTE")
+    if configured:
+        return configured
+    rc, out = run(["git", "remote"], cwd=REPO, timeout=30)
+    remotes = out.split() if rc == 0 else []
+    if "upstream" in remotes:
+        return "upstream"
+    if "origin" in remotes:
+        return "origin"
+    return remotes[0] if remotes else "origin"
 
 
 def acquire_lock():
@@ -1324,7 +1378,8 @@ def main(argv=None):
     ap.add_argument("--no-comment", action="store_true", help="write reports but do not post PR comments")
     ap.add_argument("--pr", type=int, help="only this PR number")
     ap.add_argument("--repo", help="GitHub repo slug (default: from gh repo view)")
-    ap.add_argument("--base-remote", default=os.environ.get("PR_WATCH_BASE_REMOTE", "upstream"))
+    ap.add_argument("--base-remote", default=None,
+                    help="git remote for the base branch (default: upstream, else origin)")
     ap.add_argument("--max-mutants", type=int, default=8)
     ap.add_argument("--max-test-files", type=int, default=4)
     ap.add_argument("--max-checks", type=int, default=40)
@@ -1335,6 +1390,8 @@ def main(argv=None):
     ap.add_argument("--include-self", action="store_true",
                     help="also review the watcher's own work/pr-watch-* branch")
     opts = ap.parse_args(argv)
+    if not opts.base_remote:
+        opts.base_remote = default_base_remote()
     if opts.include_self:
         globals()["INCLUDE_SELF"] = True
     if not opts.once and not opts.loop:

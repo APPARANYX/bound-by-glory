@@ -11,6 +11,10 @@ class RiskClassificationTests(unittest.TestCase):
         self.assertEqual(risk.classify(["README.md", "docs/agents/ci-workflows.md"])["tier"], "docs")
     def test_housekeeping(self):
         self.assertEqual(risk.classify(["scripts/housekeeping-old-runs.py", "docs/readme.md"])["tier"], "housekeeping")
+    def test_pr_watch_is_housekeeping(self):
+        result = risk.classify(["scripts/pr_watch.py", "scripts/test_pr_watch.py"])
+        self.assertEqual(result["tier"], "housekeeping")
+        self.assertEqual(result["checks"], {"syntax": True, "sim": False, "battle_checks": False})
     def test_audio(self):
         self.assertEqual(risk.classify(["Assets/audio/manifest.json"])["tier"], "audio")
     def test_gameplay(self):

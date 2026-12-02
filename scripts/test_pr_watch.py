@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Unit tests for pr_watch.py's pure review logic (no GitHub, no browser)."""
 import importlib.util
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location("pr_watch", Path(__file__).with_name("pr_watch.py"))
 pr_watch = importlib.util.module_from_spec(spec)
@@ -239,6 +241,66 @@ class MutationSelectionTests(unittest.TestCase):
         self.assertEqual(original, src)
         self.assertIn("function used(a) { return undefined; }", mutated)
         self.assertNotIn("return a + 1", mutated)
+
+
+class EnvironmentTests(unittest.TestCase):
+    def test_clean_env_drops_tokens_and_preloads(self):
+        host = {
+            "PATH": "/usr/bin",
+            "HOME": "/home/test",
+            "LANG": "en_US.UTF-8",
+            "GH_TOKEN": "secret",
+            "GITHUB_TOKEN": "secret",
+            "NODE_OPTIONS": "--require /host/preload.js",
+            "NODE_PATH": "/host/modules",
+            "AWS_SECRET_ACCESS_KEY": "secret",
+        }
+        with mock.patch.dict(os.environ, host, clear=True):
+            env = pr_watch.clean_env()
+        self.assertEqual(env["PATH"], "/usr/bin")
+        self.assertEqual(env["HOME"], "/home/test")
+        self.assertEqual(env["LANG"], "en_US.UTF-8")
+        for key in ("GH_TOKEN", "GITHUB_TOKEN", "NODE_OPTIONS", "NODE_PATH", "AWS_SECRET_ACCESS_KEY"):
+            self.assertNotIn(key, env)
+
+    def test_host_paths_are_redacted(self):
+        text = str(pr_watch.REPO) + "/x " + str(Path.home()) + "/y"
+        red = pr_watch.redact(text)
+        self.assertNotIn(str(pr_watch.REPO), red)
+        self.assertNotIn(str(Path.home()), red)
+        self.assertIn("<repo>", red)
+        self.assertIn("<home>", red)
+
+
+class MovementTests(unittest.TestCase):
+    def test_new_pr_is_a_review_reason(self):
+        reasons, notes = pr_watch.movement({"headRefOid": "a"}, None, "me")
+        self.assertEqual(reasons, ["new PR"])
+        self.assertEqual(notes, [])
+
+    def test_new_head_is_a_review_reason(self):
+        pr = {"headRefOid": "b", "state": "OPEN", "isDraft": False, "comments": []}
+        prev = {"head": "a", "state": "OPEN", "isDraft": False, "comment_ids": []}
+        reasons, notes = pr_watch.movement(pr, prev, "me")
+        self.assertEqual(reasons, ["new commits a..b"])
+        self.assertEqual(notes, [])
+
+    def test_foreign_comment_is_a_note_not_a_review(self):
+        pr = {"headRefOid": "b", "state": "OPEN", "isDraft": False,
+              "comments": [{"id": "c2", "author": {"login": "cursor"}, "body": "review"}]}
+        prev = {"head": "b", "state": "OPEN", "isDraft": False, "comment_ids": ["c1"]}
+        reasons, notes = pr_watch.movement(pr, prev, "me")
+        self.assertEqual(reasons, [])
+        self.assertIn("cursor", notes[0])
+
+    def test_own_marker_comment_is_not_movement(self):
+        pr = {"headRefOid": "b", "state": "OPEN", "isDraft": False,
+              "comments": [{"id": "c2", "author": {"login": "cursor"},
+                            "body": "<!-- pr-watch --> findings"}]}
+        prev = {"head": "b", "state": "OPEN", "isDraft": False, "comment_ids": ["c1"]}
+        reasons, notes = pr_watch.movement(pr, prev, "me")
+        self.assertEqual(reasons, [])
+        self.assertEqual(notes, [])
 
 
 class DedupeTests(unittest.TestCase):
