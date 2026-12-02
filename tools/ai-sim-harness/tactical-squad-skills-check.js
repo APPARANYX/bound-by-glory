@@ -11,13 +11,11 @@ function test(name, fn) {
   checks++;
   console.log('PASS ' + name);
 }
+/* legacy=true: a squad the provider has not taken, so no controller holds it. */
 function world(extra = '', legacy = false) {
   H.resetIds();
   const r = H.bootstrap({
-    search:
-      '?stressAct=0&commandRelay=0&commandMovement=1&scoutsForward=0' +
-      (legacy ? '&tacticalController=legacy' : '&tacticalController=new') +
-      extra
+    search: '?stressAct=0&commandRelay=0&commandMovement=1&scoutsForward=0' + extra
   });
   const systems = {};
   r.BattleModules.registerSystem = (id, hooks) => (systems[id] = hooks);

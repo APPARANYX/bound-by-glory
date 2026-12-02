@@ -51,8 +51,8 @@ function test(name, fn) {
 }
 test('the scan finds the known flag tables', () => {
   assert.ok(code.has('controllerMissionHold'), 'battle/modules not read');
-  assert.ok(code.has('controllerDefault'), 'battle_sim.html not read');
-  assert.ok(code.size >= 31, 'only ' + code.size + ' flags found'); // scan-sanity floor: 31 after Phase E E1 (7 Meso), E2 (4 Macro) and E3a (4 Micro) deleted theirs
+  assert.ok(!code.has('controllerDefault'), 'Phase E E3c deleted the default switch');
+  assert.ok(code.size >= 30, 'only ' + code.size + ' flags found'); // scan-sanity floor: 30 after Phase E E1 (7 Meso), E2 (4 Macro), E3a (4 Micro) and E3c (the switch) deleted theirs
 });
 test('the flags Phase E deleted are read nowhere in battle code', () => {
   for (const f of ['controllerStance', 'controllerSoldierFire', 'controllerReactions', 'controllerDrill'])

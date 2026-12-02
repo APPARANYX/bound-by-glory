@@ -21,7 +21,7 @@ on:
         required: false
         default: '120'
       query:
-        description: 'Extra page flags, added after the defender (e.g. strategicInterception=0&tacticalController=legacy for the legacy arm). Default: the 2 km tactical benchmark map with the default controller.'
+        description: 'Extra page flags, added after the defender (e.g. strategicInterception=0). Default: the 2 km tactical benchmark map with the default controller.'
         required: false
         default: 'strategicInterception=0'
   push:

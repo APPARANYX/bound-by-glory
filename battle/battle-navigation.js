@@ -37,8 +37,7 @@
      one resolveStep slides along) is the same wall. Long queries crossing many cells keep the full scan.
      ?fastRouteChecks=0 keeps the full scan everywhere. */
   var SEARCH = typeof location !== 'undefined' ? location.search || '' : '',
-    WALL_GRID_ON =
-      /[?&]tacticalController=new(?:&|#|$)/i.test(SEARCH) && !/[?&]fastRouteChecks=0(?:&|#|$)/i.test(SEARCH),
+    WALL_GRID_ON = !/[?&]fastRouteChecks=0(?:&|#|$)/i.test(SEARCH),
     WALL_CELL = 16,
     WALL_GRID_MAX_CELLS = 9,
     wallGrid = null,

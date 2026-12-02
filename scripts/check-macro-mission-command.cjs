@@ -23,7 +23,7 @@ function fixture(search,o){
   const sq={id:'us-0',faction:'us',state:'advance',commandRole:'center',commandPhase:'assault',targetObjective:'a',objective:{x:100,z:0},rally:{x:0,z:0},home:{x:0,z:0},route:[{x:0,z:0},{x:50,z:0}],routeIndex:1,members:[soldier],aliveCount:1};
   const sim={time:0,factions:{us:{squads:[sq]},ge:{squads:[]}},_roster:{us:[soldier],ge:[]},_objectives:[{id:'a',def:{x:100,z:0,radius:20,value:1},state:{owner:'neutral'}},{id:'b',def:{x:200,z:0,radius:20,value:1},state:{owner:'neutral'}}],objectiveControl:{counts:{us:0,ge:0}},objectiveHold:{us:0,ge:0}};
   const town={center:{x:50,z:0},radius:80};
-  // {general:false}: nobody takes the command units, as under ?tacticalController=legacy (13c never registers).
+  // {general:false}: nobody takes the command units (13c not loaded), the General with no controller.
   function tick(){if(!(o&&o.general===false))take(sim);sim.time+=.45;r.BattleCommanderAI.update(sim,town,.45);} // Squad Leader executes from its own onCommanderTick hook
   return{r,sq,sim,town,events,tick,systems,get decisions(){return decisions;},set action(v){action=v;}};
 }
@@ -361,7 +361,7 @@ test('a threatened front-line garrison survives the short capture-security timer
   exposed=false;f.tick();assert.notStrictEqual(f.sq._macroMission,m,'guard was not released when the front advanced');
 });
 test('a side nobody commands says so once per battle and makes no Macro decision (Phase E E2)',()=>{
-  const f=fixture('?scoutsForward=0&tacticalController=legacy',{general:false});f.sq._macroMission=null;f.sq.targetObjective=null;
+  const f=fixture('?scoutsForward=0',{general:false});f.sq._macroMission=null;f.sq.targetObjective=null;
   assert.equal(typeof f.r.BattleTacticalController.commandUnit,'function','the real controller (13a) and 13j are loaded');
   for(let i=0;i<5;i++)f.tick();
   const said=f.events.filter(e=>e.type==='general-uncommanded');

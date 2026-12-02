@@ -11,7 +11,7 @@
 
 ## Rollback
 
-- Every controller or skills change ships behind its own off flag that restores the old behavior (owner rule 2026-10-31), and legacy play (`?tacticalController=legacy`) must stay equal to `main`. Exception (owner-approved 2026-11-28): an owner-authorized Phase E retirement slice rolls back by reverting its PR to a pinned pre-retirement reference ([contract](../spec-kit.md#phase-e-rollback-exception)).
+- Every controller or skills change ships behind its own off flag that restores the old behavior (owner rule 2026-10-31); the legacy reference is the tag `baseline/pre-phase-e` (Phase E E3c removed `?tacticalController`). Exception (owner-approved 2026-11-28): an owner-authorized Phase E retirement slice rolls back by reverting its PR to a pinned pre-retirement reference ([contract](../spec-kit.md#phase-e-rollback-exception)).
 - A candidate that regresses movement feel is reverted as a unit.
 - `main` deploys to production on every push; a bad merge is rolled back by reverting its squash commit in a new PR, through the same CI gates.
 

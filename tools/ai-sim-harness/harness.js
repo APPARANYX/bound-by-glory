@@ -177,8 +177,8 @@ function bootstrap(opts) {
     load(root, 'battle/modules/18a-execution-outcome.js');
     /* Tactical callouts (`?callouts=1`): inert unless the flag is on. */
     load(root, 'battle/modules/09-tactical-callouts.js');
-    /* The tactical controller and its providers, as the page loads them by default (#785). The page's
-       battle_sim.html adds ?tacticalController=new; a {controller:true} fixture passes it in {search}. */
+    /* The tactical controller and its providers, as the page loads them (the only tactical AI since
+       Phase E E3c). A fixture without {controller:true} leaves its squads untaken. */
     if (opts.controller) loadController(root);
   }
   /* {ownedSquads:true}: every squad is the controller's but no skill runs, so a unit fixture exercises the retained
@@ -209,11 +209,8 @@ const CONTROLLER_MODULES = [
   'battle/modules/13j-tactical-general.js'
 ];
 /* The controller on a fixture's own registry (a {modules:false} fixture): the capability contract, the Movement
-   Resolver (unless the fixture loaded it: {resolver:false}) and 13a-13j, after the Squad Leader stack. The
-   bootstrap's {search} must hold ?tacticalController=new. */
+   Resolver (unless the fixture loaded it: {resolver:false}) and 13a-13j, after the Squad Leader stack. */
 function loadController(root, o) {
-  if (!/[?&]tacticalController=new(?:&|#|$)/.test((root.location && root.location.search) || ''))
-    throw new Error('the tactical controller needs ?tacticalController=new in the bootstrap {search}');
   root.BattleTacticalCapabilityContract = require('../../battle/tactical-capability-contract');
   if (!o || o.resolver !== false) load(root, 'battle/movement-resolver.js');
   for (const f of CONTROLLER_MODULES) load(root, f);

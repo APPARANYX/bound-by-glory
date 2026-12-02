@@ -26,16 +26,14 @@
     function leaderlessActive(sq) {
       return !!(LEADERLESS_INTENT_ON && sq && !leaderAlive(sq) && alive(sq).length);
     }
-    /* Succession under the tactical controller (`?tacticalController=new`; `?controllerLeaderless=0`
+    /* Succession under the tactical controller (`?controllerLeaderless=0`
        turns it off). The rule is the one above: while nobody commands the squad no new Meso command
        is started; what the dead leader already set (fire discipline, a clearing order, a mission leg)
        stands, the men fight through Engagement and a retreat is never held. This is the one test the
        controller's skills read, and the one place the episode's actions are noted, so the leaderless
        telemetry covers controlled squads as it does legacy ones. Read-only: it writes no order. */
     var SEARCH = typeof location !== 'undefined' ? location.search || '' : '',
-      CONTROLLER_LEADERLESS =
-        /[?&]tacticalController=new(?:&|#|$)/i.test(SEARCH) &&
-        !/[?&]controllerLeaderless=(?:0|off|false)(?:&|#|$)/i.test(SEARCH);
+      CONTROLLER_LEADERLESS = !/[?&]controllerLeaderless=(?:0|off|false)(?:&|#|$)/i.test(SEARCH);
     function controllerSuccession(sim, sq) {
       var TC = root.BattleTacticalController;
       return !!(

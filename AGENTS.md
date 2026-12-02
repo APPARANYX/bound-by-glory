@@ -16,14 +16,14 @@ Bound by Glory (repo `APPARANYX/bound-by-glory`, formerly grasstex): a WW2 squad
 - **Muse/Kit owns browser testing and benchmark launches** (Playwright, CDP, Skills Lab, battle benchmarks). Request it with the `needs-kit-testing` label plus a comment giving the exact head SHA, runs, flags and acceptance; mentions do nothing. **Every push to a PR Kit tests gets its request in the same step.** [Protocol](docs/agents/handoffs.md#route-work-to-muse).
 - **Evidence over inspection.** A handoff, task tick, label or green launcher is not a test. Report only what you verified, pinned to a SHA.
 - **One owner per capability.** No second movement writer, timer or competing order path. Fix at the owning layer.
-- **Every controller or skills change has its own off flag**, and legacy play (`?tacticalController=legacy`) stays equal to `main`. Exception (owner-approved 2026-11-28): owner-authorized Phase E retirement slices roll back by revert instead ([contract](docs/agents/spec-kit.md#phase-e-rollback-exception)).
+- **Every controller or skills change has its own off flag** that restores the previous controller behavior; the legacy reference is the tag `baseline/pre-phase-e` (Phase E E3c removed `?tacticalController`). Exception (owner-approved 2026-11-28): owner-authorized Phase E retirement slices roll back by revert instead ([contract](docs/agents/spec-kit.md#phase-e-rollback-exception)).
 - **`[PARKED]` PRs are reference only.** Do not continue, test, label, ready or merge one unless the owner reactivates that PR. You may adapt its ideas into separately authorized work.
-- **Phase E (legacy retirement) runs one owner-authorized slice at a time** as a full spec-driven project ([spec 002](specs/002-phase-e-legacy-retirement/spec.md), Authorization line). E1 Meso merged (#844); E2 Macro authorized 2026-12-02 ([owner's comment](https://github.com/APPARANYX/bound-by-glory/pull/846#issuecomment-7347654099)); E3 Micro authorized 2026-12-02 and runs as E3a, E3b, E3c (spec 002).
+- **Phase E (legacy retirement) runs one owner-authorized slice at a time** as a full spec-driven project ([spec 002](specs/002-phase-e-legacy-retirement/spec.md), Authorization line). E1 Meso merged (#844); E2 Macro authorized 2026-12-02 ([owner's comment](https://github.com/APPARANYX/bound-by-glory/pull/846#issuecomment-7347654099)); E3 Micro authorized 2026-12-02 ([owner's comment](https://github.com/APPARANYX/bound-by-glory/pull/849#issuecomment-7396729751)) and runs as E3a, E3b, E3c (spec 002).
 - Stay in scope: no audio, assets or animation changes unless asked. Never print secrets. ElevenLabs generation only when the owner starts it.
 
 ## Controller philosophy
 
-The tactical controller is the default since #785 (`?tacticalController=legacy` rolls back). It is a **rebuild, not a reformat**: port each skill to one controller owner, reusing existing skill logic. Do not tune it to match legacy numbers; behavior will change and tuning comes later. Judge controller runs by real broken behavior (errors, writer conflicts, stalls, unexplained silence, lost skills).
+The tactical controller is the only tactical AI (default since #785; Phase E E3c removed the legacy switch). It is a **rebuild, not a reformat**: port each skill to one controller owner, reusing existing skill logic. Do not tune it to match legacy numbers; behavior will change and tuning comes later. Judge controller runs by real broken behavior (errors, writer conflicts, stalls, unexplained silence, lost skills).
 
 ## Reuse before rewriting
 

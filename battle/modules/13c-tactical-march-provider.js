@@ -1,4 +1,4 @@
-/* Foundational provider (slices 2/3 of the legacy replacement, `?tacticalController=new`). It takes
+/* Foundational provider: the only tactical AI since Phase E E3c removed the legacy switch. It takes
    every squad on both sides. Each squad walks
    its brief's route legs in Meso's formation layout and holds at the last leg; acceptance, transport,
    casualties, succession, retreat, rally recovery, physiology and reactions stay with their owners.
@@ -8,12 +8,10 @@
    It decides and asks; it writes nothing. Every effect is a capability request through the owner
    adapters (13b), and every man's progress is the stage his owner reports. A man the provider
    stopped asking for says why in summary(). State lives in a WeakMap keyed by the squad; no squad or
-   soldier field, timer, RNG draw or movement writer is added. Without the flag the module does
-   nothing, so a default battle is unchanged. */
+   soldier field, timer, RNG draw or movement writer is added. */
 (function (root) {
   'use strict';
   var SEARCH = typeof location !== 'undefined' ? location.search || '' : '',
-    ON = /[?&]tacticalController=new(?:&|#|$)/i.test(SEARCH),
     /* ?supportWait=0 restores the controller marching support squads at once (no staged wait). */
     SUPPORT_WAIT = !/[?&]supportWait=0(?:&|#|$)/i.test(SEARCH),
     /* ?controllerStructure=0: a leg inside a building no longer waits for the structure chain. */
@@ -502,7 +500,7 @@
   function noop() {}
   function skillOn(kind) {
     var Q = root.BattleSquadStability;
-    return !!(ON && Q && Q.controllerSkills && Q.controllerSkills.enabled(kind));
+    return !!(Q && Q.controllerSkills && Q.controllerSkills.enabled(kind));
   }
 
   /* Take every squad on both sides; a refused switch is retried by the controller's own backoff. */
@@ -513,13 +511,11 @@
     if (!root.BattleTacticalCapabilityContract && !warned) {
       warned = true;
       if (typeof console !== 'undefined' && console.warn)
-        console.warn(
-          '[TACTICAL] ?tacticalController=new but the capability contract is not loaded: legacy keeps every squad'
-        );
+        console.warn('[TACTICAL] the capability contract is not loaded: no squad can be taken');
     }
     if (!root.BattleTacticalContactSkills) {
       if (typeof console !== 'undefined' && console.warn)
-        console.warn('[TACTICAL] contact skills missing: legacy keeps every squad');
+        console.warn('[TACTICAL] contact skills missing: no squad can be taken');
       return;
     }
     ['us', 'ge'].forEach(function (f) {
@@ -590,7 +586,7 @@
   }
 
   root.BattleTacticalMarchProvider = {
-    on: ON,
+    on: true,
     structure: STRUCTURE,
     clear: CLEAR,
     singleWriter: true,
@@ -626,7 +622,6 @@
       if (st.stopped) st.stopped.delete(id);
     }
   };
-  if (!ON) return;
   var TC = root.BattleTacticalController,
     OA = root.BattleTacticalOwnerAdapters;
   if (!TC || !OA) throw new Error('The march provider needs the tactical controller and its owner adapters');
@@ -681,6 +676,5 @@
       onCommanderTick: takeAll,
       onSquadCreated: takeNew
     });
-  if (root.GTLog)
-    root.GTLog('[TACTICAL] foundational provider on (?tacticalController=new): march and contact skills');
+  if (root.GTLog) root.GTLog('[TACTICAL] foundational provider on: march and contact skills');
 })(typeof window !== 'undefined' ? window : globalThis);

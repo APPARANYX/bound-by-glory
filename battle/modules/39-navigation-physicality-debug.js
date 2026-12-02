@@ -49,14 +49,12 @@
     occupiedRevision = -1,
     legacyCache = null,
     physicalIndexCache = null;
-  /* Cheaper collision checks under the controller (`?tacticalController=new`): footprint axes and the
+  /* Cheaper collision checks under the controller: footprint axes and the
      physical version string are cached, and a yes/no clearance query walks the footprint grid with an
      exact bounding-circle rejection and stops at the first hit instead of collecting every candidate.
      Every answer is the same; only the work changes. `?controllerFastChecks=0` restores the old path. */
   var NAV_SEARCH = typeof location !== 'undefined' ? location.search || '' : '',
-    FAST_CHECKS =
-      /[?&]tacticalController=new(?:&|#|$)/i.test(NAV_SEARCH) &&
-      !/[?&]controllerFastChecks=0(?:&|#|$)/i.test(NAV_SEARCH),
+    FAST_CHECKS = !/[?&]controllerFastChecks=0(?:&|#|$)/i.test(NAV_SEARCH),
     axesCache = typeof WeakMap === 'function' ? new WeakMap() : null,
     versionCache = { nav: null, physical: null, count: -1, text: '' };
   var debug = {

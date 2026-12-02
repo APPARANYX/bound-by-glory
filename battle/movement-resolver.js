@@ -14,26 +14,19 @@
 */
 (function (root) {
   'use strict';
-  /* Under ?tacticalController=new only; ?fledGoalKeep=0 restores the old behavior. */
-  var COMBAT_REBRIEF_RENEW =
-    /[?&]tacticalController=new(?:&|#|$)/i.test(
-      typeof location !== 'undefined' ? location.search || '' : ''
-    ) &&
-    !/[?&]combatRebriefRenew=0(?:&|#|$)/i.test(typeof location !== 'undefined' ? location.search || '' : '');
-  var FLED_GOAL_KEEP =
-    /[?&]tacticalController=new(?:&|#|$)/i.test(
-      typeof location !== 'undefined' ? location.search || '' : ''
-    ) && !/[?&]fledGoalKeep=0(?:&|#|$)/i.test(typeof location !== 'undefined' ? location.search || '' : '');
+  /* Controller behavior; ?fledGoalKeep=0 restores the old behavior. */
+  var COMBAT_REBRIEF_RENEW = !/[?&]combatRebriefRenew=0(?:&|#|$)/i.test(
+    typeof location !== 'undefined' ? location.search || '' : ''
+  );
+  var FLED_GOAL_KEEP = !/[?&]fledGoalKeep=0(?:&|#|$)/i.test(
+    typeof location !== 'undefined' ? location.search || '' : ''
+  );
 
-  /* Under ?tacticalController=new a released squad-order proposal retires the order itself; without the
+  /* Under the controller a released squad-order proposal retires the order itself; without the
      controller, and with ?releasedOrder=0, the man keeps the release-time position as before. */
-  var RELEASE_RETIRES =
-    /[?&]tacticalController=new(?:&|#|$)/i.test(
-      (root.location && root.location.search) || (typeof location !== 'undefined' && location.search) || ''
-    ) &&
-    !/[?&]releasedOrder=0(?:&|#|$)/i.test(
-      (root.location && root.location.search) || (typeof location !== 'undefined' && location.search) || ''
-    );
+  var RELEASE_RETIRES = !/[?&]releasedOrder=0(?:&|#|$)/i.test(
+    (root.location && root.location.search) || (typeof location !== 'undefined' && location.search) || ''
+  );
   /* ?controllerGoalOwner=0: for a controlled squad a real formation order within ORDER_EPS of a released man's
      squad-orders fallback goal (his stale last formation slot) is still coalesced onto that slot. With it on,
      the fallback never absorbs the next real order; every other owner pair coalesces as before (an earlier

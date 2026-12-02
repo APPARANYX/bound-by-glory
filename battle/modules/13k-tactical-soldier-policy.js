@@ -6,7 +6,7 @@
    Phase E slice E3a: this is the only soldier chooser. A man whose squad the controller holds
    decides through the controller (selectSoldier: authority, staleness and validation, with a
    receipt); any other man (a crew or straggler with no controlled squad, a passenger locked to a
-   truck, a man in a ?tacticalController=legacy battle) gets the same pure choice directly. The
+   truck, a man in a squad not yet taken) gets the same pure choice directly. The
    four rollback flags (controllerStance, controllerSoldierFire, controllerReactions,
    controllerDrill) and the inline legacy choosers in Engagement were deleted. */
 (function (root) {

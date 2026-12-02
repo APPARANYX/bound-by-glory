@@ -26,7 +26,7 @@
       SL_STRESS = ctx.SL_STRESS,
       LEAD_TUNING = ctx.LEAD_TUNING,
       COA_ON = ctx.COA_ON;
-    /* Opt-out for the controlled-squad reviews above, which exist only under ?tacticalController=new. */
+    /* Opt-out for the controlled-squad reviews above, which exist only under the controller. */
     var CONTROLLER_REVIEWS = !/[?&]controllerSquadReviews=(?:0|off|false)(?:&|#|$)/i.test(
       typeof location !== 'undefined' ? location.search || '' : ''
     );

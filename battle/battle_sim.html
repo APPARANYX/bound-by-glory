@@ -3,16 +3,13 @@
 <head>
 <meta charset="utf-8">
 <script id="tactical-controller-default">
-/* The guarded tactical controller is the default AI (?tacticalController=new). Runs before every other
-   script, so each module's own query read sees the same answer. Rollback: ?tacticalController=legacy
-   (any value other than "new" keeps legacy); ?controllerDefault=0 restores the old default (legacy
-   unless the page asks for the controller). */
+/* The tactical controller is the only tactical AI (Phase E E3c removed the legacy switch). An old
+   ?tacticalController=legacy link (or the old default-off link) still opens the controller; say so. */
 (function () {
   try {
     var q = new URLSearchParams(location.search);
-    if (q.has('tacticalController') || q.get('controllerDefault') === '0') return;
-    q.set('tacticalController', 'new');
-    history.replaceState(history.state, '', location.pathname + '?' + q.toString() + location.hash);
+    if ((q.has('tacticalController') && q.get('tacticalController') !== 'new') || q.get('controllerDefault') === '0')
+      console.warn('[TACTICAL] legacy tactical AI was removed in Phase E; this battle runs the controller');
   } catch (e) {}
 })();
 </script>

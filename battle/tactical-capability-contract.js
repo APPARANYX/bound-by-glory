@@ -17,13 +17,11 @@
     CORRELATION = TOKEN.concat(['actionId', 'actorId', 'capability']),
     REQUEST = CORRELATION.concat(['params']);
   /* A normalized request is deeply frozen and shape() is a pure function of it, so under the controller
-     (`?tacticalController=new`) re-validating one (every held action, each resourceConflicts call)
+     re-validating one (every held action, each resourceConflicts call)
      returns its first result instead of rebuilding it. `?controllerFastChecks=0` restores the rebuild. */
   var SEARCH = typeof location !== 'undefined' ? location.search || '' : '',
     shaped =
-      typeof WeakMap === 'function' &&
-      /[?&]tacticalController=new(?:&|#|$)/i.test(SEARCH) &&
-      !/[?&]controllerFastChecks=0(?:&|#|$)/i.test(SEARCH)
+      typeof WeakMap === 'function' && !/[?&]controllerFastChecks=0(?:&|#|$)/i.test(SEARCH)
         ? new WeakMap()
         : null;
   function frozen(value) {

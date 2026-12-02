@@ -482,7 +482,6 @@
       '<p>Native soldier AI · 280 × 240 m uncluttered range · stationary sandbag standees</p>' +
       '<div class="sub">Targets are real native actors with visual standees. Shots, ballistics, suppression, ' +
       'perception, orders and movement use their shipping owners. Target damage/movement/fire disabled.</div>' +
-      '<label for="skillController">Controller</label><select id="skillController"></select>' +
       '<label for="skillPace">Movement gait policy (explicit A/B selection)</label>' +
       '<select id="skillPace"></select>' +
       '<label for="skillFocus">Inspect skill (observational filter; no forced AI actions)</label>' +
@@ -529,16 +528,6 @@
       if (event.key === 'Escape') open(false);
     });
     open(true);
-    options(
-      '#skillController',
-      [
-        ['new', 'New tactical controller'],
-        ['legacy', 'Existing controller']
-      ],
-      params.get('tacticalController') === 'new' ? 'new' : 'legacy'
-    ).onchange = function () {
-      configure('tacticalController', this.value);
-    };
     options(
       '#skillPace',
       [
@@ -843,7 +832,7 @@
       seed:
         (scene && scene.metadata && scene.metadata.battleScenario && scene.metadata.battleScenario.seed) ||
         null,
-      controller: params.get('tacticalController') || 'legacy',
+      controller: 'new',
       focus: focus,
       rangeScale: scale,
       rangeDistanceM: distanceM,

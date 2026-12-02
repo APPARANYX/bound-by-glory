@@ -227,12 +227,11 @@ test('transport release retires controlled foot intent without a new position or
   });
   movement.publish(w.q, w.b, s, { x: 26, z: 111 }, 'after-foreign-write');
   assert.ok(P.conflicts(w.b).length > 0, 'real foreign movement remains detectable');
-  for (const controller of [false, true]) {
-    const legacy = world('screen', controller ? '&releasedOrder=0' : '', controller),
-      man = legacy.q.members[4];
-    legacy.R.restoreAfterTransport(man);
-    assert.deepEqual(man.orderDestination, { x: man.root.position.x, z: man.root.position.z });
-  }
+  /* ?releasedOrder=0 restores the old release: a position order at the release point. */
+  const old = world('screen', '&releasedOrder=0', true),
+    man = old.q.members[4];
+  old.R.restoreAfterTransport(man);
+  assert.deepEqual(man.orderDestination, { x: man.root.position.x, z: man.root.position.z });
 });
 
 test('a transport reset of a final-leg hold gets a fresh move after native adoption on that same leg', () => {
@@ -317,14 +316,14 @@ test('?releasedOrder=0 keeps the old release position as the order destination',
   assert.ok(s.orderDestination, 'the release position is still stored with the flag off');
   assert.ok(Math.abs(s.orderDestination.z - s.root.position.z) < 1e-6);
 });
-test('without the controller a released order keeps the release position, exactly as before', () => {
-  const w = world('capture', '', false);
+test('?releasedOrder=0 keeps the old release: the order stays at the release position', () => {
+  const w = world('capture', '&releasedOrder=0', false);
   w.b.time += 1;
   const s = w.q.members[3];
   const order = w.R.proposeOrder(s, { x: 0, z: 120 }, w.b, false, 'squad-stability');
   s.root.position.z += 7;
   w.R.endOrder(s, order);
-  assert.ok(s.orderDestination, 'legacy release stores the release position');
+  assert.ok(s.orderDestination, 'the old release stores the release position');
   assert.ok(Math.abs(s.orderDestination.z - s.root.position.z) < 1e-6);
 });
 test('a support squad waits at its second leg until the support delay ends or the assault is committed', () => {

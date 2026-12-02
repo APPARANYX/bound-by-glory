@@ -78,12 +78,11 @@ function row(w) {
   return w.MP.summary(w.b).find(x => x.squad === 'us:us-0');
 }
 
-test('without the flag the provider registers nothing and the squad stays legacy', () => {
+test('a page with no flags registers the provider (Phase E E3c removed the legacy switch)', () => {
   const w = world('?stressAct=0&commandRelay=0');
-  assert.equal(w.MP.on, false);
-  assert.equal(w.systems['tactical-march-provider'], undefined);
-  assert.equal(w.TC.requestMode(w.b, w.q, 'new', 'march').reason, 'unknown-provider');
-  assert.equal(w.TC.controls(w.b, w.q), false);
+  assert.equal(w.MP.on, true);
+  assert.ok(w.systems['tactical-march-provider'], 'the provider system is registered');
+  assert.notEqual(w.TC.requestMode(w.b, w.q, 'new', 'march').reason, 'unknown-provider');
 });
 
 test('with the flag it takes every squad at battle start through the guarded switch', () => {

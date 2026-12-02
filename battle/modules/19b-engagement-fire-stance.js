@@ -25,12 +25,10 @@
    decision instead of silently fielding men who neither kneel nor shoot. */
 (function (root) {
   'use strict';
-  /* Under ?tacticalController=new only; ?reloadStanceHold=0 restores the old behavior. */
-  var RELOAD_STANCE_HOLD =
-    /[?&]tacticalController=new(?:&|#|$)/i.test(
-      typeof location !== 'undefined' ? location.search || '' : ''
-    ) &&
-    !/[?&]reloadStanceHold=0(?:&|#|$)/i.test(typeof location !== 'undefined' ? location.search || '' : '');
+  /* Controller behavior; ?reloadStanceHold=0 restores the old behavior. */
+  var RELOAD_STANCE_HOLD = !/[?&]reloadStanceHold=0(?:&|#|$)/i.test(
+    typeof location !== 'undefined' ? location.search || '' : ''
+  );
   if (root._engagementFireStance) return;
 
   /* Factory: the module calls it itself at load time with engagement.js's ctx (see above). */

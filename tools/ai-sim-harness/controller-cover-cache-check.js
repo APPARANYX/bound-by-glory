@@ -150,10 +150,10 @@ function standChecksOnRefused(search) {
 const ON = '?tacticalController=new',
   OFF = '?tacticalController=new&controllerCoverCache=0';
 
-test('the controller cache plays exactly like the full scan and like legacy', () => {
+test('the controller cache plays exactly like the full scan', () => {
   const on = script(ON),
     off = script(OFF),
-    legacy = script('');
+    plain = script('');
   assert.ok(on[0].length >= 8, 'the fixture yields real hedge slots (' + on[0].length + ')');
   assert.ok(on[1].length > 0 && on[1].length < on[0].length, 'the corridor keeps some slots, not all');
   assert.equal(on[2], true, 'first reservation taken');
@@ -161,7 +161,7 @@ test('the controller cache plays exactly like the full scan and like legacy', ()
   assert.notDeepEqual(on[5], on[0], 'claims change what is available');
   assert.equal(on[11], 'dead claim dropped');
   assert.deepEqual(on, off, 'cache on equals ?controllerCoverCache=0');
-  assert.deepEqual(on, legacy, 'cache on equals the controller off');
+  assert.deepEqual(on, plain, 'a page with no flags plays the same');
 });
 
 test('the corridor-aware answer is the full scan minus the refused slots, in order', () => {
@@ -178,16 +178,16 @@ test('the corridor-aware answer is the full scan minus the refused slots, in ord
 test('a refused slot still sweeps stale claims, as the full scan does', () => {
   assert.equal(staleSweep(OFF), 'claim swept', 'the full scan drops the stale claim');
   assert.equal(staleSweep(ON), 'claim swept', 'the corridor-aware scan drops it too');
-  assert.equal(staleSweep(''), 'claim swept', 'legacy drops it');
+  assert.equal(staleSweep(''), 'claim swept', 'a page with no flags drops it');
 });
 
 test('refused slots skip the stand check only under the controller', () => {
   const on = standChecksOnRefused(ON),
     off = standChecksOnRefused(OFF),
-    legacy = standChecksOnRefused('');
+    plain = standChecksOnRefused('');
   assert.equal(on, 0, 'no stand check for a slot the caller will discard');
   assert.ok(off > 0, 'the off switch runs the full scan (' + off + ')');
-  assert.equal(off, legacy, 'the off switch is the legacy scan');
+  assert.equal(plain, on, 'a page with no flags runs the cache (Phase E E3c removed the legacy switch)');
 });
 
 test('a slot whose coordinates move is re-keyed, not read from stale cells', () => {

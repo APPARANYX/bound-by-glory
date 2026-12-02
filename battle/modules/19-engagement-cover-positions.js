@@ -38,14 +38,12 @@
       COVER_CELL = ctx.COVER_CELL;
     var coverClaims = new WeakMap();
     var query = (root.location && root.location.search) || '',
-      /* ?controllerCoverCache=0: under ?tacticalController=new two per-slot facts that cannot change
+      /* ?controllerCoverCache=0: under the controller two per-slot facts that cannot change
          while the slot exists are computed once instead of on every cover search (the controller's
          route planner scans ~400 slots per call): the nine neighbour-cell keys an availability check
          reads, and the slot's prone cover quality on the obstacle set it was built from. Same keys,
          same order, same values, same checks: play is identical, and legacy is untouched. */
-      CACHED_COVER_KEYS =
-        /[?&]tacticalController=new(?:&|#|$)/i.test(query) &&
-        !/[?&]controllerCoverCache=0(?:&|#|$)/i.test(query),
+      CACHED_COVER_KEYS = !/[?&]controllerCoverCache=0(?:&|#|$)/i.test(query),
       neighbourKeyCache = new WeakMap(),
       COVERED_BOUNDS =
         /[?&]coveredBounds=(1|on|true)\b/.test(query) && /[?&]localPlan=(1|on|true)\b/.test(query);

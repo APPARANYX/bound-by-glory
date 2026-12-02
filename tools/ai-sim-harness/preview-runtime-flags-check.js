@@ -23,7 +23,9 @@ const deletedSkillFlags = [
   'controllerStance',
   'controllerSoldierFire',
   'controllerReactions',
-  'controllerDrill'
+  'controllerDrill',
+  'tacticalController',
+  'controllerDefault'
 ];
 const inputs = Array.from({ length: 32 }, (_, mask) =>
   Object.fromEntries(

@@ -14,14 +14,10 @@
    phase, route leg, squad objective point or soldier destination. */
 (function (root) {
   'use strict';
-  /* Under ?tacticalController=new only; ?retreatObjectiveRelease=0 restores the old behavior. */
-  var RETREAT_OBJECTIVE_RELEASE =
-    /[?&]tacticalController=new(?:&|#|$)/i.test(
-      typeof location !== 'undefined' ? location.search || '' : ''
-    ) &&
-    !/[?&]retreatObjectiveRelease=0(?:&|#|$)/i.test(
-      typeof location !== 'undefined' ? location.search || '' : ''
-    );
+  /* Controller behavior; ?retreatObjectiveRelease=0 restores the old behavior. */
+  var RETREAT_OBJECTIVE_RELEASE = !/[?&]retreatObjectiveRelease=0(?:&|#|$)/i.test(
+    typeof location !== 'undefined' ? location.search || '' : ''
+  );
   /* The build id belongs to the page, not to a runtime: stamping one here overwrote it. */
   root.GTLog('[COMMAND] objective commander module loaded');
   if (!root.BattleSim || !root.SquadAI || !root.BattleCommanderDoctrine || !root.BattleCommanderRoutes) {

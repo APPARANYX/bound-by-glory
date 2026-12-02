@@ -1,4 +1,4 @@
-/* Exclusive-controller ambush skill (`?tacticalController=new`; `?controllerAmbush=0` turns it off).
+/* Exclusive-controller ambush skill (`?controllerAmbush=0` turns it off).
    The legacy concealed-firing-line posture (module 15o) decided which three men take which masked
    post from fresh own-faction reports; this skill keeps that decision and its tests of a post
    (BattleCoverPositions.maskedPost / maskedApproach, real LOS) and changes who carries it out. Every
@@ -12,9 +12,7 @@
 (function (root) {
   'use strict';
   var SEARCH = typeof location !== 'undefined' ? location.search || '' : '',
-    ON =
-      /[?&]tacticalController=new(?:&|#|$)/i.test(SEARCH) &&
-      !/[?&]controllerAmbush=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
+    ON = !/[?&]controllerAmbush=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
     /* ?controllerAmbushRelease=0 restores the old reset: a new token key dropped the line's state while
        the controller (rosterKeep) kept the living men's move/hold actions, so nobody ever released them. */
     RELEASE_ON_RESET = !/[?&]controllerAmbushRelease=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),

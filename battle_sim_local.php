@@ -92,7 +92,6 @@ if ($labRequested) {
         /* The skills lab defaults to the EXCLUSIVE controller. Never inject the legacy Phase C
            flags: they masked the architecture under test in earlier benchmarks. */
         if (!isset($labParams['combatLab']) || $labParams['combatLab'] !== '1') {$labParams['combatLab']='1';$changed=true;}
-        if (!isset($labParams['tacticalController'])) {$labParams['tacticalController']='new';$changed=true;}
         if (empty($labParams['seed'])) {$labParams['seed']='skills-range-0001';$changed=true;}
     } else {
     foreach(array('localPlan','localAmbush','localManeuver','coveredBounds','fireCoverCycle','squadReturnFire') as $flag) {
