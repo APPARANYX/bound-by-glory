@@ -52,7 +52,7 @@ function test(name, fn) {
 test('the scan finds the known flag tables', () => {
   assert.ok(code.has('controllerMissionHold'), 'battle/modules not read');
   assert.ok(code.has('controllerDefault'), 'battle_sim.html not read');
-  assert.ok(code.size >= 35, 'only ' + code.size + ' flags found'); // scan-sanity floor: 39 after Phase E E1 deleted 7 Meso flags
+  assert.ok(code.size >= 35, 'only ' + code.size + ' flags found'); // scan-sanity floor: 35 after Phase E E1 (7 Meso) and E2 (4 Macro) deleted theirs
 });
 test('no flag is in both classes', () => {
   const both = [...cls.legacy].filter(f => cls.variant.has(f));

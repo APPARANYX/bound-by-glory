@@ -15,13 +15,15 @@ function fixture(search,o){
   // {owned:true}: the squad is the tactical controller's with no skill running (its retained Squad Leader services run).
   if(o&&o.owned)r.BattleTacticalController={controls:()=>true,dispatch:()=>true};
   vm.createContext(r);for(const file of ['battle/core-runtime.js','battle/commander-doctrine.js','battle/commander-routes.js','battle/commander-ai.js','battle/modules/22-commander-reconstitution.js','battle/modules/22a-commander-strategic-recovery.js','battle/modules/15-vacant-objective-assault.js','battle/modules/15a-squad-leader-fire-control.js','battle/modules/15b-squad-leader-buddy-pairs.js','battle/modules/15c-squad-leader-scouts-forward.js','battle/modules/15d-squad-leader-leaderless-intent.js','battle/modules/15e-squad-leader-morale-coa.js','battle/modules/15f-squad-leader-retreat-anchor.js','battle/modules/15g-squad-leader-formation.js','battle/modules/15h-squad-leader-fireteams.js','battle/modules/15i-squad-leader-clear-contact.js','battle/modules/15j-squad-leader-fire-and-movement.js','battle/modules/15k-squad-leader-reconstitution.js','battle/modules/15l-squad-leader-mission-execution.js','battle/modules/15m-squad-leader-cohesion-regroup.js','battle/modules/16-squad-plan-stability.js'])vm.runInContext(fs.readFileSync(path.join(repo,file),'utf8'),r,{filename:file});
+  // The General's command policy (13j) under the real controller: since Phase E E2 it is the only Macro decision path.
+  const take=require(path.join(repo,'tools/ai-sim-harness/general-controller-stack')).loadGeneralController(r,(_,file)=>vm.runInContext(fs.readFileSync(path.join(repo,file),'utf8'),r,{filename:file}),r.location.search);
   let decisions=0,action='assault';
   r.BattleAIPolicy={genomeFor(){return{parameters:r.BattleCommanderDoctrine.FALLBACK,doctrine:r.BattleCommanderDoctrine.FALLBACK_DOCTRINE};},decide(){decisions++;return{id:'probe',action,when:[]};}};
   const soldier={id:'sergeant',role:'sergeant',dead:false,faction:'us',root:{position:{x:0,z:0}}};
   const sq={id:'us-0',faction:'us',state:'advance',commandRole:'center',commandPhase:'assault',targetObjective:'a',objective:{x:100,z:0},rally:{x:0,z:0},home:{x:0,z:0},route:[{x:0,z:0},{x:50,z:0}],routeIndex:1,members:[soldier],aliveCount:1};
   const sim={time:0,factions:{us:{squads:[sq]},ge:{squads:[]}},_roster:{us:[soldier],ge:[]},_objectives:[{id:'a',def:{x:100,z:0,radius:20,value:1},state:{owner:'neutral'}},{id:'b',def:{x:200,z:0,radius:20,value:1},state:{owner:'neutral'}}],objectiveControl:{counts:{us:0,ge:0}},objectiveHold:{us:0,ge:0}};
   const town={center:{x:50,z:0},radius:80};
-  function tick(){sim.time+=.45;r.BattleCommanderAI.update(sim,town,.45);} // Squad Leader executes from its own onCommanderTick hook
+  function tick(){take(sim);sim.time+=.45;r.BattleCommanderAI.update(sim,town,.45);} // Squad Leader executes from its own onCommanderTick hook
   return{r,sq,sim,town,events,tick,systems,get decisions(){return decisions;},set action(v){action=v;}};
 }
 test('genome absent and action doctrine off: fixed baseline issues a normal assault without any rule',()=>{
@@ -345,7 +347,8 @@ test('front lines: a lone garrison squad at an ambush post is recalled once its 
 });
 test('General considers nearby transport on an unchanged accepted foot mission',()=>{
   const f=fixture();f.tick();const m=f.sq._macroMission;let calls=0;
-  f.r.BattleSquadTransport={considerMission(sim,sq,mission){assert.strictEqual(mission,m);assert.equal(mission.status,'executing');calls++;return false;}};
+  // The General's policy (13j) asks the transport owner's pure quote on every tick (Phase E E2: the legacy per-squad considerMission loop is gone).
+  f.r.BattleSquadTransport={quoteMission(sim,sq,mission){assert.strictEqual(mission,m);assert.equal(mission.status,'executing');calls++;return null;}};
   f.tick();f.tick();assert.equal(calls,2,'a walking mission never reconsidered the trucks it passed');
   assert.strictEqual(f.sq._macroMission,m,'transport availability must not churn the mission');
 });

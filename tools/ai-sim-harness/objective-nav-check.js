@@ -451,6 +451,8 @@ function commandFixture() {
   load(r, 'battle/commander-ai.js');
   load(r, 'battle/modules/22-commander-reconstitution.js');
   load(r, 'battle/modules/22a-commander-strategic-recovery.js');
+  /* The General's command policy (13j) under the controller: since Phase E E2 the only Macro decision path. */
+  const takeGeneral = require('./general-controller-stack').loadGeneralController(r, load, '');
   /* Load callouts with ?callouts=0 so reconCandidate's gate works the same as the old test
      (callouts loaded but disabled = recon blocked). The live game has callouts on by default,
      so recon fires; this test was written before defend was added to RECON_PHASES. */
@@ -495,6 +497,7 @@ function commandFixture() {
     [{ id: 'outer', type: 'capture-zone', x: 120, z: 0, radius: 30, value: 1 }],
     {}
   );
+  takeGeneral(sim);
   return { r, sq, sim, town: { center: { x: 0, z: 0 }, radius: 250 } };
 }
 /* General issues the brief; the Squad Leader hook executes it in the same command tick. */

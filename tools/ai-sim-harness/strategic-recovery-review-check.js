@@ -69,9 +69,9 @@ function world(events, defs) {
   load(r, 'battle/modules/16-squad-plan-stability.js');
   load(r, 'battle/objective-system.js');
   load(r, 'battle/modules/40-ai-coordination-health.js');
-  /* GENERAL_CONTROLLER=1 (tactical-general-check.js): the same scenarios with the General's strategic
-     recovery under the tactical controller (roadmap section 8 slice M2). */
-  const take = process.env.GENERAL_CONTROLLER === '1' ? loadGeneralController(r, load) : null;
+  /* The General's command policy (13j) under the tactical controller (roadmap section 8): since Phase E E2
+     it is the only Macro decision path, so every scenario runs with it. */
+  const take = loadGeneralController(r, load);
   const b = H.makeBattle(r);
   b.macroCommandEnabled = true;
   b.scene = { metadata: {} };
@@ -495,35 +495,34 @@ test('strategic main-effort preserves a progressing carrier bound for a differen
   assert.equal(strategicWakes(events, q.id).length, 0, 'no strategic re-task of the moving vehicle');
 });
 
-if (process.env.GENERAL_CONTROLLER === '1')
-  test('controller: every recovery stage ran inside a command.recover action and every wake was a command.brief', () => {
-    let stages = 0,
-      episodes = 0,
-      recovered = 0,
-      briefed = 0;
-    WORLDS.forEach(w => {
-      const st = w.r.BattleTacticalController.summary(w.b);
-      if (!st.stats) return;
-      assert.equal(st.stats.faults, 0, 'no controller fault: ' + JSON.stringify(st.stats.faultExamples));
-      const g = w.r.BattleTacticalGeneral.summary(w.b);
-      ['us', 'ge'].forEach(f => {
-        const row = g[f],
-          ran = w.events.filter(e => e.type === 'decision-strategic-recovery' && e.data.faction === f).length;
-        if (!row) return assert.equal(ran, 0);
-        assert.deepEqual(row.refused, {}, 'no command request was refused');
-        assert.ok(ran === 0 || row.recovery.episodes > 0, 'a stage ran only inside an action');
-        assert.equal(
-          row.briefs.live + row.briefs.accepted + row.briefs.unchanged + row.briefs.superseded,
-          row.briefs.briefed
-        );
-        briefed += row.briefs.briefed;
-        stages += ran;
-        episodes += row.recovery.episodes;
-        recovered += row.recovery.recovered;
-      });
+test('controller: every recovery stage ran inside a command.recover action and every wake was a command.brief', () => {
+  let stages = 0,
+    episodes = 0,
+    recovered = 0,
+    briefed = 0;
+  WORLDS.forEach(w => {
+    const st = w.r.BattleTacticalController.summary(w.b);
+    if (!st.stats) return;
+    assert.equal(st.stats.faults, 0, 'no controller fault: ' + JSON.stringify(st.stats.faultExamples));
+    const g = w.r.BattleTacticalGeneral.summary(w.b);
+    ['us', 'ge'].forEach(f => {
+      const row = g[f],
+        ran = w.events.filter(e => e.type === 'decision-strategic-recovery' && e.data.faction === f).length;
+      if (!row) return assert.equal(ran, 0);
+      assert.deepEqual(row.refused, {}, 'no command request was refused');
+      assert.ok(ran === 0 || row.recovery.episodes > 0, 'a stage ran only inside an action');
+      assert.equal(
+        row.briefs.live + row.briefs.accepted + row.briefs.unchanged + row.briefs.superseded,
+        row.briefs.briefed
+      );
+      briefed += row.briefs.briefed;
+      stages += ran;
+      episodes += row.recovery.episodes;
+      recovered += row.recovery.recovered;
     });
-    assert.ok(stages > 0 && episodes > 0, 'stages ' + stages + ', episodes ' + episodes);
-    assert.ok(recovered > 0, 'an episode that made objective progress ended recovered');
-    assert.ok(briefed > 0, 'General wakes went out as command.brief actions');
   });
+  assert.ok(stages > 0 && episodes > 0, 'stages ' + stages + ', episodes ' + episodes);
+  assert.ok(recovered > 0, 'an episode that made objective progress ended recovered');
+  assert.ok(briefed > 0, 'General wakes went out as command.brief actions');
+});
 console.log('PASS ' + n + ' strategic-recovery review checks');

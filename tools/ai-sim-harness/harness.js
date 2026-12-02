@@ -205,10 +205,11 @@ const CONTROLLER_MODULES = [
   'battle/modules/13f-tactical-station-skill.js',
   'battle/modules/13g-tactical-contact-route.js',
   'battle/modules/13h-tactical-ambush-skill.js',
-  'battle/modules/13i-tactical-flank-assault.js'
+  'battle/modules/13i-tactical-flank-assault.js',
+  'battle/modules/13j-tactical-general.js'
 ];
 /* The controller on a fixture's own registry (a {modules:false} fixture): the capability contract, the Movement
-   Resolver (unless the fixture loaded it: {resolver:false}) and 13a-13i, after the Squad Leader stack. The
+   Resolver (unless the fixture loaded it: {resolver:false}) and 13a-13j, after the Squad Leader stack. The
    bootstrap's {search} must hold ?tacticalController=new. */
 function loadController(root, o) {
   if (!/[?&]tacticalController=new(?:&|#|$)/.test((root.location && root.location.search) || ''))

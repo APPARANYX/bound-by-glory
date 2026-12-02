@@ -277,28 +277,28 @@ retained skill, a mission change, lost contact, a depleted team or base of fire,
 flank budget (its length at 0.6 m/s) or closing to 8 m ends it with a reason in `summary()` (also
 `BattleTacticalMarchProvider.summary()[].flank`), and the frontal hop is the answer again.
 
-`13j-tactical-general.js` (`BattleTacticalGeneral`, `?controllerReconstitution=0` turns it off) is the
-first Macro slice (roadmap `docs/architecture/AI_SKILLS_ROADMAP.md` section 8, M0 and M1). The controller
+`13j-tactical-general.js` (`BattleTacticalGeneral`) is the
+General's command policy, built as the Macro slices (roadmap `docs/architecture/AI_SKILLS_ROADMAP.md` section 8, M0 and M1). The controller
 keeps one command unit per side (`TC.commandUnit(sim, faction)`, id `@us`/`@ge`, no men) taken by 13c's
-`takeAll`; commander-ai's `updateFactionCommander` dispatches `generalTick` on it and skips its legacy
-`reconstitute`/`pickUpFled` when the policy owns it. The policy reuses 22's chooser (`planGroups`), asks
+`takeAll`; commander-ai's `updateFactionCommander` dispatches `generalTick` on it, and since Phase E E2 that
+is its only Macro decision path (a side whose unit nobody took makes no Macro decision). The policy reuses 22's chooser (`planGroups`), asks
 `command.reconstitute` for each group (adapter: 22 `formGroup`; stage `briefed`, then `merged` or cancelled
 with the owner's dissolve reason), runs 22's own merge/dissolve step (`progressGroups`) and asks
 `command.pickup` for each fled pickup (`bestPickup`/`absorbFled`). A cancel (restart, switch) dissolves an
-assembling group through its owner. Slice M2 (`?controllerRecovery=0`): the policy also runs the
+assembling group through its owner. Slice M2: the policy also runs the
 strategic recovery ladder. 22a exposes `planRecovery`, `adoptionHold`, `runStage`, `reviewDue` and
 `runReviewPass`; the policy opens one `command.recover` action per stall episode (`episode` = the side's
 last objective-progress time) before the first stage or review it runs, and finishes it `recovered`
-when the episode changes. Slice M3 (`?controllerBriefs=0`): the
+when the episode changes. Slice M3: the
 policy runs the General's per-squad wake rules (22a `wakeReason`) and opens one `command.brief` per wake;
 its adapter re-selects through 22a `reconsiderMission` and the brief goes out through `issueMission`. The
 action stays `issued` until the Squad Leader accepts it (`accepted`, or `unchanged` when the wake deduped)
-or the brief is replaced. Slice M4 (`?controllerTransport=0`): after the briefs the policy asks 58
+or the brief is replaced. Slice M4: after the briefs the policy asks 58
 `quoteMission` (pure) whether a truck can serve each squad's executing brief and opens one
 `command.transport` per grant (adapter: 58 `considerMission`; stages `boarding`, `embarked`, released
 when the ride ends; a cancel calls 58 `finish`). The reserve commit is a wake (`reserve-commit`) and so a
-`command.brief` since M3; a truck granted at publication stays inside `issueMission`. Each slice marks what it owns in the dispatch facts (`facts.owned`), and
-commander-ai runs every Macro decision not marked there as before. Readout:
+`command.brief` since M3; a truck granted at publication stays inside `issueMission`. Phase E E2 deleted
+the four slice off flags and commander-ai's legacy calls (spec 002). Readout:
 `BattleTacticalGeneral.summary(sim)` and `TC.summary(sim).commanders`.
 
 `fire.control` asks `controllerFireControl.publish` in Meso to use 15a's existing publisher;

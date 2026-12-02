@@ -60,7 +60,7 @@ function world(variant) {
     /* The tactical controller is the default (#785): squads are controlled, as on the page. */
     ...fs
       .readdirSync(path.join(sourceRoot, 'battle/modules'))
-      .filter(n => /^13[a-i]-/.test(n))
+      .filter(n => /^13[a-j]-/.test(n))
       .sort()
       .map(n => 'modules/' + n),
     'modules/01-capture-zone.js',
