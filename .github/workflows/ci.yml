@@ -153,6 +153,9 @@ jobs:
 
       - name: Benchmark housekeeping safety tests
         run: python3 -m unittest discover -s scripts -p 'test_housekeeping_benchmark_launches.py'
+      - name: PR watch tests
+        run: python3 -m unittest discover -s scripts -p 'test_pr_watch.py'
+
 
       - name: Housekeeping embedded Python syntax
         run: |

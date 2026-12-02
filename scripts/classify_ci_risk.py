@@ -20,6 +20,13 @@ DOC_FILES = {"AGENTS.md", "README.md", "LICENSE", ".github/PULL_REQUEST_TEMPLATE
 RANK = {"docs": 0, "housekeeping": 1, "ci-config": 1, "audio": 2, "ui": 2, "deployment": 3, "gameplay": 3, "architecture": 4}
 # Files that only steer CI itself. Benchmark and probe scripts are NOT here: they decide
 # what a benchmark measures, so they stay architecture and keep every check.
+# Local PR-watch tooling: not loaded by the game, so Syntax only. Its unit tests run
+# in the Syntax job (ci.yml). Keep these explicit rather than letting unknown scripts/*.py
+# fall through to architecture.
+HOUSEKEEPING_FILES = {
+    "scripts/pr_watch.py",
+    "scripts/test_pr_watch.py",
+}
 CI_CONFIG_FILES = {
     "scripts/classify_ci_risk.py", "scripts/test_classify_ci_risk.py",
     # Sim test selection: the runner, its tests, the read recorder and the recorded map.
@@ -50,7 +57,7 @@ def classify_path(path):
         return "ci-config"
     if path in ("package.json", "package-lock.json"):
         return "architecture"
-    if path.startswith("scripts/housekeeping") or path.startswith("scripts/test_housekeeping"):
+    if path in HOUSEKEEPING_FILES or path.startswith("scripts/housekeeping") or path.startswith("scripts/test_housekeeping"):
         return "housekeeping"
     if path.startswith("Assets/audio/") or path.startswith("scripts/recipes/") or any(s in path for s in ("audio_tracker", "normalize_audio", "voice_manifest", "weapon_clips")):
         return "audio"
