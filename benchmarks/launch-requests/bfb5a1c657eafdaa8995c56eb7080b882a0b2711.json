@@ -1,0 +1,25 @@
+{
+  "branch": "work/benchmark-launch/pr840-fix-gedef",
+  "launch_parent_sha": "f0e64f568919afdafa85a37166648a93a0bb3011",
+  "launch_sha": "bfb5a1c657eafdaa8995c56eb7080b882a0b2711",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "main-ancestor",
+  "request": {
+    "battle_type": "ge-defend",
+    "benchmark": "standard",
+    "correlation_id": "pr840-fix-gate-gedef",
+    "origin_agent": "kit",
+    "purpose": "PR #840 fix-head gate ge-defend: fix ON (default controller) vs fix OFF (controllerTakeNew=0&controllerRetreatReask=0) on fb6740d, 60 seeds, early stop first stage 20",
+    "query_off": "strategicInterception=0&controllerTakeNew=0&controllerRetreatReask=0",
+    "query_on": "strategicInterception=0",
+    "ref": "claude/project-thread-9savpi",
+    "runner_pool": "github",
+    "seed": "815-accept-20261110",
+    "seeds": "60",
+    "sim_seconds": "600",
+    "windows": "0+600"
+  },
+  "schema_version": 1,
+  "source_ref": "claude/project-thread-9savpi",
+  "source_sha_at_archive": "4728cb62336697646d6226cf98bbcc0aead106b5"
+}
