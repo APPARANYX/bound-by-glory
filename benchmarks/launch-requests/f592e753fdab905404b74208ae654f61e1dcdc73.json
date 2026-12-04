@@ -1,0 +1,20 @@
+{
+  "branch": "work/benchmark-launch/pr846-probepack",
+  "launch_parent_sha": "fdda0f8caedd556b34995f26d265155eb34f2ce5",
+  "launch_sha": "f592e753fdab905404b74208ae654f61e1dcdc73",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "archive/benchmark-source/fdda0f8caedd556b34995f26d265155eb34f2ce5",
+  "request": {
+    "benchmark": "probe-pack",
+    "map": "tactical",
+    "purpose": "PR #846 E2 gate probe pack on fdda0f8",
+    "query_off": "strategicInterception=0",
+    "query_on": "strategicInterception=0",
+    "ref": "claude/project-thread-9savpi",
+    "seed": "846-fresh-20261202",
+    "seeds": "40"
+  },
+  "schema_version": 1,
+  "source_ref": "claude/project-thread-9savpi",
+  "source_sha_at_archive": "96df026bd054ca3c11fde1014caa3d33c458fa21"
+}
