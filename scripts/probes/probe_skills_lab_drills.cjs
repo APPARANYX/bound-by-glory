@@ -27,12 +27,10 @@ for (const [name, value] of EXTRA_FLAGS) {
   if (!OPTIONAL_FLAGS.has(name) || (value !== '0' && value !== '1'))
     throw new Error('Unsupported SKILLS_DRILL_EXTRA_FLAGS entry: ' + name + '=' + value);
 }
+/* Phase E E3c removed the legacy tactical switch, so every case runs the controller ('new'). */
 const CASES = [
-  { distance: 35, arm: 'legacy', retreat: false },
   { distance: 35, arm: 'new', retreat: false },
-  { distance: 70, arm: 'legacy', retreat: false },
   { distance: 70, arm: 'new', retreat: false },
-  { distance: 120, arm: 'legacy', retreat: false },
   { distance: 120, arm: 'new', retreat: false },
   { distance: 70, arm: 'new', retreat: true },
   { distance: 120, arm: 'new', cover: 'hedgerow', retreat: false },
@@ -204,7 +202,6 @@ function summarizeSamples(samples) {
         labDistance: String(c.distance),
         labCover: c.cover || 'staggered',
         labRange: '1',
-        tacticalController: c.arm,
         strategicInterception: '0',
         labDuration: String(SIM_SECONDS),
         labMove: c.arm === 'new' && c.cover === 'mixed' ? 'autonomous' : 'baseline',
@@ -223,7 +220,7 @@ function summarizeSamples(samples) {
       await page.addScriptTag({ path: 'scripts/probes/causal-inaction.cjs' });
       await page.evaluate(() => (window.coveredTrace = installCoveredManeuverObserver(__battle__)));
       const first = await page.evaluate(() => BattleSkillsLab.snapshot());
-      assert.equal(first.controller, c.arm, 'matched requested controller flag');
+      assert.equal(first.controller, 'new', 'the lab runs the tactical controller');
       assert.equal(first.rangeDistanceM, c.distance, 'matched native starting distance');
       assert.equal(first.targetDeaths, 0, 'targets begin inert');
       assert.equal(first.durationLimitSeconds, SIM_SECONDS, 'native lab has explicit time cap');
