@@ -13,7 +13,7 @@ const CONTROLLER = { search: '?tacticalController=new&controllerRouteSight=0&con
 const OFF = {
   search: '?tacticalController=new&fastRouteChecks=0&controllerRouteSight=0&controllerRoutePrune=0'
 };
-const LEGACY = { search: '' };
+const PLAIN = { search: '' }; // no flags: since Phase E E3c the controller's fast paths are on
 
 function rng(seed) {
   let s = seed >>> 0;
@@ -60,7 +60,7 @@ for (const seed of [1, 7, 42]) {
   const scenario = town(seed),
     fast = nav(CONTROLLER, scenario),
     full = nav(OFF, scenario),
-    legacy = nav(LEGACY, scenario),
+    plain = nav(PLAIN, scenario),
     r = rng(seed * 31 + 5);
   assert.deepEqual(
     fast.findPath({ x: -320, z: -220 }, { x: 180, z: 100 }),
@@ -76,7 +76,7 @@ for (const seed of [1, 7, 42]) {
       b = { x: a.x + Math.cos(h) * len, z: a.z + Math.sin(h) * len };
     const m = fast.movementClear(a, b);
     assert.equal(m, full.movementClear(a, b), 'movementClear identical');
-    assert.equal(m, legacy.movementClear(a, b), 'movementClear identical to legacy');
+    assert.equal(m, plain.movementClear(a, b), 'movementClear identical on a page with no flags');
     assert.equal(
       wallKey(fast, fast.lineOfSightBlocked(a, b, 1, 1)),
       wallKey(full, full.lineOfSightBlocked(a, b, 1, 1)),
@@ -195,12 +195,15 @@ for (const goal of [
     eb = full.root.BattleTacticalContactRoute.evaluate(full.root.soldier, full.sim, a.point, reports, false);
   assert.deepEqual(ea, eb, 'evaluate identical');
 }
-/* Legacy page never takes the fast path, even in 13g. */
+/* A page with no flags takes the fast path in 13g (Phase E E3c removed the legacy switch). */
 {
-  const legacy = route(LEGACY, cover, los),
+  const plain = route(PLAIN, cover, los),
     full = route(OFF, cover, los);
-  legacy.root.BattleTacticalContactRoute.pick(legacy.root.soldier, legacy.sim, reports, { x: 0, z: 80 }, []);
+  plain.root.BattleTacticalContactRoute.pick(plain.root.soldier, plain.sim, reports, { x: 0, z: 80 }, []);
   full.root.BattleTacticalContactRoute.pick(full.root.soldier, full.sim, reports, { x: 0, z: 80 }, []);
-  assert.equal(legacy.counts.los, full.counts.los, 'legacy page keeps the full LOS work');
+  assert.ok(
+    plain.counts.los < full.counts.los,
+    'a page with no flags does less LOS work than ?fastRouteChecks=0'
+  );
 }
 console.log('fast-route-checks-check: ok');

@@ -7,8 +7,8 @@
 ### Tactical controller replacement contract (#602)
 
 The October 25 direction replaces tactical **decisions** while retaining the existing
-simulation owners. Since #785 the controller is the default (`?tacticalController=legacy`
-rolls a battle back). Closed PR #630 holds the first registry, fact projection, selector
+simulation owners. The controller is the only tactical AI (default since #785;
+Phase E E3c removed the legacy switch). Closed PR #630 holds the first registry, fact projection, selector
 and bounded executor experiments (reference only). The #651 directional-bound findings remain evidence. Its earlier requirement that 15n
 score tactics and 15j decide bound leases is superseded for new-controller squads:
 the selected controller chooses and commits; an extracted owner service may publish the
@@ -51,9 +51,9 @@ still unconfirmed at that point is an accepted loss, counted in `stats.restartDr
 logged. A controlled squad sets no `_missionHold`, so Loop Watch still judges its progress. Requests are
 validated by the contract below, so a stale tuple or an actor outside the squad is rejected.
 The page loads the contract beside the Commander. The only provider is the march provider
-(13c), registered only under `?tacticalController=new`. Since #785 the battle page adds that
-parameter when the URL names no controller (`?tacticalController=legacy` or `?controllerDefault=0` keeps
-legacy); module code still reads only the query, so Node checks without it run legacy. The controller keeps its state in WeakMaps and adds no squad or soldier field.
+(13c), always registered since Phase E E3c removed `?tacticalController` and `?controllerDefault`
+(an old legacy link opens the controller and the page warns). A Node fixture without
+`{controller:true}` does not load 13c, so its squads stay untaken. The controller keeps its state in WeakMaps and adds no squad or soldier field.
 
 
 Micro U0–U4 uses the same active provider's `soldierPolicy` slot (13k). Owners project only detached

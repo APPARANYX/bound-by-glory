@@ -350,7 +350,11 @@ test('a man who breaks mid-reload leaves the reload with his rifle (?fledReloadC
   assert.equal(s.weapon, null);
   assert.equal(s.reloading, true, 'old behavior: the stale reload stays');
   s = brokenMidReload('?stressAct=flee');
-  assert.equal(s.reloading, true, 'controller off: unchanged from main');
+  assert.equal(
+    s.reloading,
+    false,
+    'a page with no flags clears it too (Phase E E3c removed the legacy switch)'
+  );
 });
 
 test("his squad's safe point is the last place it stood out of contact with nobody known near", () => {

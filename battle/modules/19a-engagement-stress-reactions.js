@@ -24,19 +24,16 @@
    says so on the first reaction instead of silently fielding men who cannot break. */
 (function (root) {
   'use strict';
-  /* Under ?tacticalController=new only; ?refugeHold=0 restores the old behavior. */
-  var REFUGE_HOLD =
-    /[?&]tacticalController=new(?:&|#|$)/i.test(
-      typeof location !== 'undefined' ? location.search || '' : ''
-    ) && !/[?&]refugeHold=0(?:&|#|$)/i.test(typeof location !== 'undefined' ? location.search || '' : '');
-  /* Under ?tacticalController=new only; ?fledReloadClear=0 restores the old behavior (a man who breaks
+  /* Controller behavior; ?refugeHold=0 restores the old behavior. */
+  var REFUGE_HOLD = !/[?&]refugeHold=0(?:&|#|$)/i.test(
+    typeof location !== 'undefined' ? location.search || '' : ''
+  );
+  /* Controller behavior; ?fledReloadClear=0 restores the old behavior (a man who breaks
      mid-reload keeps s.reloading with no weapon: nothing ever finishes it, and #776's reload stance
      hold keeps him crouched while he runs). */
-  var FLED_RELOAD_CLEAR =
-    /[?&]tacticalController=new(?:&|#|$)/i.test(
-      typeof location !== 'undefined' ? location.search || '' : ''
-    ) &&
-    !/[?&]fledReloadClear=0(?:&|#|$)/i.test(typeof location !== 'undefined' ? location.search || '' : '');
+  var FLED_RELOAD_CLEAR = !/[?&]fledReloadClear=0(?:&|#|$)/i.test(
+    typeof location !== 'undefined' ? location.search || '' : ''
+  );
   if (root._engagementStressReactions) return;
 
   /* Factory: the module calls it itself at load time with engagement.js's ctx (see above). */

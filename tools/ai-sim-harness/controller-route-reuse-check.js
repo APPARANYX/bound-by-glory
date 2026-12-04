@@ -182,15 +182,18 @@ function route(p) {
   );
   assert.ok(on.counts.paths <= off.counts.paths, 'no extra native detours');
 }
-/* ---------- both, and the legacy page ---------- */
+/* ---------- both, and a page with no flags (Phase E E3c removed the legacy switch) ---------- */
 {
   const on = world(ON, sight),
     off = world(BOTH_OFF, sight),
-    legacy = world('', sight),
-    full = world(BOTH_OFF + '&fastRouteChecks=0', sight);
+    plain = world('', sight);
   assert.deepEqual(plans(on).map(route), plans(off).map(route), 'same routes with both on');
-  assert.deepEqual(plans(legacy), plans(full), 'legacy page: same plans and full stats');
-  assert.equal(legacy.counts.los, full.counts.los, 'legacy page keeps the full work');
+  assert.deepEqual(
+    plans(plain).map(route),
+    plans(on).map(route),
+    'a page with no flags plans the same routes'
+  );
+  assert.equal(plain.counts.los, on.counts.los, 'a page with no flags does the reduced work');
   assert.ok(
     on.counts.los < off.counts.los * 0.3,
     'both together (' + on.counts.los + ' vs ' + off.counts.los + ')'

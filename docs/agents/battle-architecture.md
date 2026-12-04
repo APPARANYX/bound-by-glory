@@ -12,7 +12,7 @@ file needs an entry there, which a reviewer sees; a fix that removes a writer mu
 `General (Macro) → Squad Leader (Meso) → Engagement → Movement Resolver → Movement Execution → Navigation`.
 Intent flows down and status flows up. No layer rewrites another's state.
 
-The tactical controller is the default since #785 (`?tacticalController=legacy` or `?controllerDefault=0` rolls a battle back). Legacy retirement (Phase E) waits on the owner's word and runs as a [full spec-driven project](development-workflows.md#a-full-spec-driven-development).
+The tactical controller is the only tactical AI: default since #785, and Phase E E3c removed `?tacticalController` and `?controllerDefault`. Legacy retirement (Phase E) runs one owner-authorized slice at a time as a [full spec-driven project](development-workflows.md#a-full-spec-driven-development); the legacy reference is the tag `baseline/pre-phase-e`.
 
 ## Subsystem pages
 

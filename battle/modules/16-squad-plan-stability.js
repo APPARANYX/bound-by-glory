@@ -301,7 +301,7 @@
      the retreat anchor, to the morale rally point a recovering squad must physically reform on, and to a
      reconstitution rally. Without them each man fell back to `sq.home`: rally recovery never found its
      squad reformed and a reconstitution group never converged (#339). A controller covered bound keeps
-     a retreat in contact. Only read under ?tacticalController=new; ?controllerRetreat=0 restores the old
+     a retreat in contact. Controller only; ?controllerRetreat=0 restores the old
      controlled path. */
   var CONTROLLER_RETREAT_ON = !/[?&]controllerRetreat=(?:0|off|false)(?:&|#|$)/i.test(
     typeof location !== 'undefined' ? location.search || '' : ''

@@ -2,7 +2,7 @@
 
 **Status snapshot:** 2026-11-07. **Read sections 7 to 9 first.** Sections 2 to 6 are the 2026-10-25 record of the #630 integration attempt, kept as history; #630 was not merged.
 
-**Where we are:** the guarded tactical controller (Meso layer, `?tacticalController=new`) is on `main` with every pre-takeover item done, and the controller is the default since #785 (main aed0165, rollback `?tacticalController=legacy`). Next phase: port the Macro and Micro layers onto the same controller so all three M3C layers have one owner per decision (section 8 has the ordered slice plan). Follow-ups and known issues parked for later: section 9.
+**Where we are:** the guarded tactical controller (Meso layer, `?tacticalController=new`) is on `main` with every pre-takeover item done, and the controller is the default since #785 (main aed0165); Phase E E3c removed the legacy switch, so the legacy reference is the tag `baseline/pre-phase-e`. Next phase: port the Macro and Micro layers onto the same controller so all three M3C layers have one owner per decision (section 8 has the ordered slice plan). Follow-ups and known issues parked for later: section 9.
 
 **Track:** [Issue #602 — AI Skills V1](https://github.com/APPARANYX/grasstex/issues/602) · tracker #786 (was PR #299, record in `docs/reference/AI_TACTICS_CAMPAIGN_V1_PR299_RECORD.md`) · switch #785.
 **Decision rule (unchanged):** do **not** merge, deploy, or enable new gameplay by default solely because an implementation or unit test exists. Separate *implemented*, *natural-battle validated*, *accepted*, and *merged*.
@@ -205,7 +205,7 @@ The controller today owns the **Meso** layer: squad decisions through 13 capabil
 - **Reuse.** The policy calls the existing scorer or chooser (for example `chooseGroup`, `selectMission`, `fightingStance`) as a pure function; a slice adds a new capability only when no existing one fits, and its PR says so.
 - **One owner per decision.** When the slice is on, the legacy decision path for that decision does not run for controlled squads or soldiers. No new timers (a policy runs on an existing entry point: the 0.45 s commander tick or the soldier drill tick), no new movement or order writers (the Movement Resolver stays the sole destination writer; briefs go out through `issueMission` and Command Reception).
 - **Nothing omniscient.** Macro reads own-side squad status and objective status only, never enemy actor truth. Micro reads the soldier's own beliefs and what his squad told him.
-- **Flags.** Each slice has its own off flag (below) that restores the pre-slice controller behaviour. `?tacticalController=legacy` and `?controllerDefault=0` must stay identical to `main` (deterministic rollback check in every PR).
+- **Flags.** Each slice has its own off flag (below) that restores the pre-slice controller behaviour. Until Phase E E3c, `?tacticalController=legacy` and `?controllerDefault=0` had to stay identical to `main`; E3c removed both.
 - **Interface first.** A slice that adds a scope, entry point or capability updates `battle/tactical-capability-contract.js` and this section before the code.
 
 ### 8.2 Gate (same for every slice)

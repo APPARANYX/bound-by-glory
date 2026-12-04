@@ -12,10 +12,10 @@ function test(name, fn) {
   count++;
   console.log('PASS ' + name);
 }
-function world(flags = '', controller = 'new') {
+function world(flags = '', taken = true) {
   H.resetIds();
   const r = H.bootstrap({
-    search: '?tacticalController=' + controller + '&commandPosture=0&commandRelay=0&stressAct=all' + flags
+    search: '?commandPosture=0&commandRelay=0&stressAct=all' + flags
   });
   const systems = {};
   r.BattleModules.registerSystem = (id, system) => (systems[id] = system);
@@ -51,7 +51,8 @@ function world(flags = '', controller = 'new') {
   q._macroMission = { version: 1, intent: 'capture', status: 'executing', owner: 'force-command' };
   q.route = [{ x: 0, z: 300 }];
   q.commandPhase = 'assault';
-  systems['tactical-march-provider']?.onBattleStart(b);
+  /* taken=false: a squad the provider has not taken (yet), so no controller holds its men. */
+  if (taken) systems['tactical-march-provider'].onBattleStart(b);
   const s = q.members.find(s => s.role === 'rifleman'),
     target = ge.members.find(s => s.role === 'rifleman');
   target.root.position.x = s.root.position.x;
@@ -338,7 +339,7 @@ test('Phase E E3a: the deleted Micro flags change nothing, and an uncontrolled m
       w.calls.some(slot => slot.startsWith(prefix)),
       prefix + ' still decided by the controller with a deleted flag in the URL'
     );
-  const legacy = world('', 'legacy');
+  const legacy = world('', false);
   ready(legacy);
   legacy.E.fireAllowed(legacy.s, legacy.b);
   legacy.E.updateSoldier(legacy.s, legacy.b);

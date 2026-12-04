@@ -6,12 +6,10 @@
    position-seeking traps the AI lab is meant to eliminate. */
 (function (root) {
   'use strict';
-  /* Under ?tacticalController=new only; ?loopAbsentOrder=0 restores the old behavior. */
-  var ABSENT_ORDER_FIX =
-    /[?&]tacticalController=new(?:&|#|$)/i.test(
-      typeof location !== 'undefined' ? location.search || '' : ''
-    ) &&
-    !/[?&]loopAbsentOrder=0(?:&|#|$)/i.test(typeof location !== 'undefined' ? location.search || '' : '');
+  /* Controller behavior; ?loopAbsentOrder=0 restores the old behavior. */
+  var ABSENT_ORDER_FIX = !/[?&]loopAbsentOrder=0(?:&|#|$)/i.test(
+    typeof location !== 'undefined' ? location.search || '' : ''
+  );
   if (!root.BattleModules || root.BattleAILoopWatch) return;
 
   var SAMPLE_SECONDS = 0.9,

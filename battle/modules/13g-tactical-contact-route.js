@@ -25,8 +25,7 @@
        point is asked once and the straight-leg wall check is not repeated. Same answers, same plan.
        Controller only; ?fastRouteChecks=0 asks every sample again (the old cost). */
     SEARCH = typeof location !== 'undefined' ? location.search || '' : '',
-    FAST =
-      /[?&]tacticalController=new(?:&|#|$)/i.test(SEARCH) && !/[?&]fastRouteChecks=0(?:&|#|$)/i.test(SEARCH),
+    FAST = !/[?&]fastRouteChecks=0(?:&|#|$)/i.test(SEARCH),
     /* The exposure samples of a plan sit on the straight lines between fixed cover slots, and every
        squadmate's plan, and the next plan, samples the same lines toward the same reported positions.
        Whether one sample point sees one reported position is a question about terrain and static
@@ -34,9 +33,7 @@
        later plan (see geometryEpoch for when it is dropped, STORE_LIMIT for the bound). Same answers,
        same plans.
        Controller only; ?controllerRouteSight=0 asks every line again (the old cost). */
-    SIGHT_STORE =
-      /[?&]tacticalController=new(?:&|#|$)/i.test(SEARCH) &&
-      !/[?&]controllerRouteSight=0(?:&|#|$)/i.test(SEARCH),
+    SIGHT_STORE = !/[?&]controllerRouteSight=0(?:&|#|$)/i.test(SEARCH),
     /* Dijkstra never lowers a node's distance through an edge whose cheapest possible cost (its
        length plus the node's cover penalty, i.e. no exposure at all) already fails to beat it, so
        such an edge is not walked and sampled. It still spends the plan's edge budget and, when its
@@ -44,9 +41,7 @@
        sees the same budgets: same distances, same route. Only the rejection counters of the
        planner's audit no longer count edges that could not matter (stats.pruned counts them).
        Controller only; ?controllerRoutePrune=0 walks every edge (the old cost). */
-    PRUNE =
-      /[?&]tacticalController=new(?:&|#|$)/i.test(SEARCH) &&
-      !/[?&]controllerRoutePrune=0(?:&|#|$)/i.test(SEARCH),
+    PRUNE = !/[?&]controllerRoutePrune=0(?:&|#|$)/i.test(SEARCH),
     /* The sight store starts over once it holds this many answers, about 4 MB at roughly 165 bytes
        an answer. Reuse is short-lived (squadmates' plans and the next step's plan against the same
        reports), so the bound costs little: on two 600 s meeting battles an unbounded store grew to

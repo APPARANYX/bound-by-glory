@@ -34,16 +34,15 @@ const { chromium } = require('playwright');
     const initial = await page.evaluate(() => ({
       url: location.search,
       lab: BattleSkillsLab.snapshot(),
+      provider: !!(window.BattleTacticalMarchProvider && window.BattleTacticalMarchProvider.on),
       targetMeshes: __battle__.scene.meshes.filter(m => m.metadata && m.metadata.skillsLabTarget).length,
       oldFlags: ['localPlan', 'localAmbush', 'localManeuver', 'coveredBounds'].filter(
         k => new URLSearchParams(location.search).get(k) === '1'
       )
     }));
-    assert.match(
-      initial.url,
-      /tacticalController=new/,
-      'Skills Lab must enable EXCLUSIVE new controller by default'
-    );
+    /* Phase E E3c: the controller is the only tactical AI, so no URL flag selects it. */
+    assert.equal(initial.provider, true, 'Skills Lab must run the tactical controller (march provider on)');
+    assert.equal(initial.lab.controller, 'new', 'Skills Lab reports the tactical controller');
     assert.equal(initial.oldFlags.length, 0, 'skills mode must not silently enable old Phase C flags');
     assert.equal(initial.lab.type, 'native-tactical-skills-lab');
     assert.equal(initial.lab.isolated, true);

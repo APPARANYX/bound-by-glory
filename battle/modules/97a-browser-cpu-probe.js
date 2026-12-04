@@ -192,8 +192,7 @@
       status.textContent =
         'Ready. Seed: ' +
         ((root.__scenario__ && root.__scenario__.seed) || 'page default') +
-        '\nController: ' +
-        q.get('tacticalController') +
+        '\nController: tactical controller' +
         '\nStarts from current state; reload to reproduce. Keep this tab visible.';
     }
     controlsState();
@@ -360,7 +359,7 @@
         id: scenario.id || null,
         seed: scenario.seed || null,
         skillsLab: !!root.BattleSkillsLab,
-        controller: q.get('tacticalController') || 'legacy',
+        controller: 'new',
         flags: location.search
       },
       run: {

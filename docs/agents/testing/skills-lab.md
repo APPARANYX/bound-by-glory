@@ -2,7 +2,7 @@
 
 **Kind:** current testing contract. Index: [testing](../testing.md). **Read when:** a change touches a tactical skill, or a battle benchmark is about to be requested.
 
-The [native Tactical Skills Lab](../../../battle/skills-lab.js) (`?skillsLab=1`; the controller is the default, `&tacticalController=legacy` for the legacy arm) is the standard skills test. CI runs [Native Tactical Skills Lab QA](../../../.github/workflows/tactical-skills-lab-qa.yml) on runtime PRs; Muse runs it by hand when asked.
+The [native Tactical Skills Lab](../../../battle/skills-lab.js) (`?skillsLab=1`; it runs the tactical controller, the only tactical AI since Phase E E3c) is the standard skills test. CI runs [Native Tactical Skills Lab QA](../../../.github/workflows/tactical-skills-lab-qa.yml) on runtime PRs; Muse runs it by hand when asked.
 
 ## Preflight before any battle benchmark
 

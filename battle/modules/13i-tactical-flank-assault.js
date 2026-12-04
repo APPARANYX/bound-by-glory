@@ -1,4 +1,4 @@
-/* Exclusive-controller flank and assault skill (`?tacticalController=new`; `?controllerAssault=0` turns it
+/* Exclusive-controller flank and assault skill (`?controllerAssault=0` turns it
    off). Legacy fire-and-movement (15j) bounded a fireteam straight at the objective and labelled the
    fireteams' flank tasks (16 tasksFor: alpha support-by-fire, bravo flank) without ever moving a team
    round the enemy. This skill is the Squad Leader's decision to do that: one fireteam (15h membership,
@@ -20,9 +20,7 @@
 (function (root) {
   'use strict';
   var SEARCH = typeof location !== 'undefined' ? location.search || '' : '',
-    ON =
-      /[?&]tacticalController=new(?:&|#|$)/i.test(SEARCH) &&
-      !/[?&]controllerAssault=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
+    ON = !/[?&]controllerAssault=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
     states = new WeakMap(),
     /* Doctrine geometry, not tuning to a result:
        flankAngle  the flank point sits this far round the enemy from the squad's frontal axis, at the

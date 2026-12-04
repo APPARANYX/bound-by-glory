@@ -19,12 +19,10 @@
    tools/ai-sim-harness. */
 (function (root) {
   'use strict';
-  /* Under ?tacticalController=new only; ?arrivedProneDown=0 restores the old behavior. */
-  var ARRIVED_PRONE_DOWN =
-    /[?&]tacticalController=new(?:&|#|$)/i.test(
-      typeof location !== 'undefined' ? location.search || '' : ''
-    ) &&
-    !/[?&]arrivedProneDown=0(?:&|#|$)/i.test(typeof location !== 'undefined' ? location.search || '' : '');
+  /* Controller behavior; ?arrivedProneDown=0 restores the old behavior. */
+  var ARRIVED_PRONE_DOWN = !/[?&]arrivedProneDown=0(?:&|#|$)/i.test(
+    typeof location !== 'undefined' ? location.search || '' : ''
+  );
   /* C3 correction; explicit legacy control for paired causal benchmarks. */
   var EFFECTIVE_FIRE = !(
     typeof location !== 'undefined' &&
