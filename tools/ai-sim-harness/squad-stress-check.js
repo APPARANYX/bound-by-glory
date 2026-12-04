@@ -33,8 +33,7 @@ function world(flags) {
   H.resetIds();
   /* The squad is a controlled one (Phase E E1): stress review runs for it; bounds are the controller's. */
   const r = H.bootstrap({ modules: false, ownedSquads: true }),
-    events = [],
-    sent = [];
+    events = [];
   r.BattleModules = {
     registerSystem() {},
     registerUnitType() {},
@@ -74,7 +73,6 @@ function world(flags) {
       b,
       S: r.BattleSquadStability,
       events,
-      sent,
       made: 0,
       report: { inContact: false, effective: 6, pinned: 0 }
     };
@@ -87,11 +85,6 @@ function world(flags) {
       pinned: w.report.pinned,
       fireSupport: sq.members.filter(s => !s.dead)
     };
-  };
-  const order = r.BattleEngagement.orderBound;
-  r.BattleEngagement.orderBound = function (movers) {
-    sent.push(movers[0]._fireteamKey);
-    return order.apply(this, arguments);
   };
   return w;
 }

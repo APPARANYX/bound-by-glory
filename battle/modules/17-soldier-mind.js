@@ -38,7 +38,7 @@
   if (!root.SquadAI || !root.BattleModules || !root.BattleSoldierEvents || root.BattleSoldierMind) return;
 
   /* `hesitate` (the wait before an ordered bound) went with that bound in Phase E E3b: `?mind=hesitate` now
-     names no lever. Its record fields (`hesitations`, `lapsed`, `decisions.hesitate`) stay, always 0, so a
+     names no lever (controller gap `bound-hesitation`, roadmap section 9). Its record fields (`hesitations`, `lapsed`, `decisions.hesitate`) stay, always 0, so a
      benchmark record still compares with the pre-Phase-E baseline. */
   var LEVERS = ['react', 'aim', 'shock', 'morale', 'act', 'lead'];
   /* The levers a man's own decisions are counted for (the Squad Leader's `morale` and `lead` are squad decisions, not a
@@ -89,8 +89,7 @@
      suppression spell. ?pinNerve=0 restores the uncapped legacy rule for A/B tests.
      Pin duration, shooting, stance, movement and suppression ownership are unchanged. */
   var PIN_NERVE = !(
-    typeof location !== 'undefined' &&
-    /[?&]pinNerve=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
+    typeof location !== 'undefined' && /[?&]pinNerve=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
   );
   var MODE = parse(typeof location !== 'undefined' ? location.search : '');
 
@@ -161,9 +160,9 @@
       lever: 'shock',
       layer: 'Micro (Engagement)',
       file: 'engagement.js',
-      reader: 'shockUntil: fireAllowed, suppress, orderedBound, advance',
+      reader: 'shockUntil: fireAllowed, suppress, advance',
       reads: { shockUntil: 1 },
-      unit: 'until when he is frozen: no aimed fire, no bound start, no march (at most 1 s)',
+      unit: 'until when he is frozen: no aimed fire, no march (at most 1 s)',
       flag: '?mind= (default on)'
     },
     {
@@ -171,7 +170,7 @@
       lever: 'shock',
       layer: 'Micro (Engagement)',
       file: 'engagement.js',
-      reader: 'noteShock: fireAllowed, suppress, orderedBound, advance',
+      reader: 'noteShock: fireAllowed, suppress, advance',
       reads: { noteShock: 1 },
       unit: 'count of decisions the freeze blocked, by which decision',
       flag: 'always'

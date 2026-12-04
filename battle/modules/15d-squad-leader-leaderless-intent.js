@@ -112,17 +112,12 @@
     }
     function inheritedMemberIntent(sq) {
       return alive(sq).map(function (man) {
-        var e =
-            root.BattleEngagement && root.BattleEngagement.stateOf
-              ? root.BattleEngagement.stateOf(man)
-              : man.eng || null,
-          d = point(man._fireteamDestination) || point(man.orderDestination);
+        var d = point(man._fireteamDestination) || point(man.orderDestination);
         return {
           id: String(man.id),
           team: man._fireteamKey || teamKeyFor(man) || null,
           task: man._engagementTask || null,
-          destination: d ? copy(d) : null,
-          bound: !!(e && e.boundOrder)
+          destination: d ? copy(d) : null
         };
       });
     }

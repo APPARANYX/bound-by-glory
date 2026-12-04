@@ -178,8 +178,6 @@
         contactAt: -999,
         reviewAt: 0,
         setUpSince: 0,
-        boundOrder: false,
-        boundWaitFrom: 0,
         suppressOrder: false,
         burstLeft: SUPPRESS_BURST,
         burstPauseUntil: 0,
@@ -324,11 +322,10 @@
     state(s).setUpSince = 0;
   }
   /* ---- firing stations (module 20 claims and releases them) ---------------------------------------- */
-  // A firing station was claimed: the cover and bound/suppress orders he held are dropped.
+  // A firing station was claimed: the cover and suppress order he held are dropped.
   function stationClaimed(s) {
     if (!s.eng) return;
     s.eng.cover = null;
-    s.eng.boundOrder = false;
     s.eng.suppressOrder = false;
   }
   // A firing station was released: the look direction it set goes, and the gun is no longer set up.
@@ -1499,8 +1496,7 @@
       }
     }
     if (!disabled && (personal || contact)) {
-      var bounding = root.BattleLeases.holds(sq, 'bound', battle.time),
-        candidates = [];
+      var candidates = [];
       for (i = 0; i < members.length; i++) {
         s = members[i];
         if (
@@ -1521,7 +1517,6 @@
           ACTING[es.state] === 1
         )
           continue;
-        if (bounding && es.boundOrder) continue;
         var own = personal ? api.soldierContact(s, battle) : contact;
         if (!own || !isFinite(+own.x) || !isFinite(+own.z)) continue;
         /* A callout or gunshot is enough to orient and prepare a man, not enough to make him

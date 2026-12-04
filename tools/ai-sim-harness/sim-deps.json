@@ -831,7 +831,6 @@
  "tools/ai-sim-harness/benchmark-compare-check.js": [
   "scripts/compare_benchmark_arms.cjs",
   "scripts/format_benchmark_compare.cjs",
-  "scripts/lib/stress-summary.mjs",
   "scripts/plan_benchmark_shards.cjs",
   "scripts/process_benchmark_results.cjs"
  ],
@@ -3356,9 +3355,6 @@
  ],
  "tools/ai-sim-harness/matrix-diagnostics-merge-check.js": [
   "scripts/lib/matrix-diagnostic-audit.cjs",
-  "scripts/lib/squad-performance.mjs",
-  "scripts/lib/stress-summary.mjs",
-  "scripts/merge_battle_benchmarks.mjs",
   "tools/ai-sim-harness/matrix-diagnostics-merge-check.cjs"
  ],
  "tools/ai-sim-harness/medic-check.js": [
@@ -5577,9 +5573,7 @@
  "tools/ai-sim-harness/squad-local-starvation-check.js": [
   "scripts/probes/squad-local-starvation.js"
  ],
- "tools/ai-sim-harness/squad-performance-check.js": [
-  "scripts/lib/squad-performance.mjs"
- ],
+ "tools/ai-sim-harness/squad-performance-check.js": [],
  "tools/ai-sim-harness/squad-phase-check.js": [
   "battle",
   "battle/acoustics.js",

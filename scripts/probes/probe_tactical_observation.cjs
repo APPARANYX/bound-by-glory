@@ -331,8 +331,7 @@ const { requestPreview } = require('./preview_request.cjs');
         const b = __battle__,
           q = b.factions.us.squads[0],
           L = BattleLeases,
-          S = BattleSquadStability,
-          E = BattleEngagement;
+          S = BattleSquadStability;
         if (!S.leaseConflictsOn()) throw Error('conflict flag lost');
         const gameplay = () =>
           JSON.stringify([
@@ -348,14 +347,12 @@ const { requestPreview } = require('./preview_request.cjs');
         L.grant(q, 'regroup', 'squad-leader', b.time, b.time + 20, 'browser fixture', 'release', {
           missionVersion: q._macroMission?.version || 0
         });
-        E.orderBound(q.members);
         const loops = 1000,
           start = performance.now();
         for (let i = 0; i < loops; i++) S.leaseConflictDecision(q, b.time);
         const msPerQuery = (performance.now() - start) / loops;
         S.resolveLeaseConflicts(b, q);
-        if (L.get(q, 'bound') || q.members.some(s => !s.dead && !s.isPlayer && s.eng?.boundOrder))
-          throw Error('conflicting bound was not cleaned up');
+        if (L.get(q, 'bound')) throw Error('conflicting bound was not cleaned up');
         if (gameplay() !== before) throw Error('resolution changed strategic/route/stance state');
         return {
           fixture: 'owner API lease/order fixture on paused real squad; no movement injection',
@@ -421,15 +418,10 @@ const { requestPreview } = require('./preview_request.cjs');
         }
         const members = q.members.filter(s => !s.dead);
         L.grant(q, 'bound', 'squad-leader', b.time, b.time + 10, 'local pressure fixture');
-        E.orderBound(members);
         P.update(b, q, { underFire: members.length, fireSupport: members.slice(0, 2) });
         S.resolveLeaseConflicts(b, q);
-        if (
-          q._localTask.kind !== 'protect' ||
-          L.get(q, 'bound') ||
-          members.some(s => !s.isPlayer && s.eng?.boundOrder)
-        )
-          throw Error('situational protection did not reach Engagement cleanup');
+        if (q._localTask.kind !== 'protect' || L.get(q, 'bound'))
+          throw Error('situational protection did not end the bound lease');
         if (snapshot() !== before) throw Error('local policy changed strategic/route/stance state');
         return {
           natural,
@@ -758,16 +750,14 @@ const { requestPreview } = require('./preview_request.cjs');
         const msPerValidation = (performance.now() - start) / loops;
         q._macroMission.version++;
         L.grant(q, 'bound', 'squad-leader', b.time, b.time + 10, 'superseded leaderless fixture');
-        E.orderBound(members.filter(s => s !== leader));
         S.fireAndMovement(q, b);
         const validity = q._leaderlessIntent.localValidity;
         if (
           validity.status !== 'hold' ||
           validity.reason !== 'mission-replaced' ||
-          L.get(q, 'bound') ||
-          members.some(s => !s.dead && !s.isPlayer && s.eng?.boundOrder)
+          L.get(q, 'bound')
         )
-          throw Error('leaderless invalid task did not withdraw pending orders');
+          throw Error('leaderless invalid task did not end the bound lease');
         if (JSON.stringify(q._localTask) !== task)
           throw Error('absent leader invented or changed local task');
         return { loops, msPerValidation, validity, taskPreserved: true, cleanup: true };
@@ -781,18 +771,9 @@ const { requestPreview } = require('./preview_request.cjs');
       const priorBriefs = ['us', 'ge']
         .flatMap(f => b.factions[f].squads.map(q => q._macroMission))
         .filter(Boolean);
-      // Exercise actual same-page restart with a NONEMPTY Micro audit, not a zero-to-zero check.
-      const q = b.factions.us.squads.find(q =>
-          q.members.some(s => !s.dead && !s.isPlayer && !SquadAI.isMachineGun(s))
-        ),
-        s = q.members.find(s => !s.dead && !s.isPlayer && !SquadAI.isMachineGun(s));
-      q._assaultAuthorized = true;
-      BattleLeases.grant(q, 'bound', 'squad-leader', b.time, b.time + 10, 'covered restart fixture');
-      BattleEngagement.stateOf(s).state = 'engage';
-      BattleEngagement.orderBound([s]);
-      BattleEngagement.updateSoldier(s, b);
-      const coveredAttemptsBefore = BattleEngagement.coveredBoundTelemetry(b).attempts;
-      if (!coveredAttemptsBefore) throw Error('restart fixture did not consume a real bound order');
+      /* Phase E E3b deleted Engagement's ordered bound (orderBound/orderedBound), the only writer of the per-man
+         covered-bound audit, so it can no longer be made nonempty here; it is reported and must stay 0 after. */
+      const coveredAttemptsBefore = BattleEngagement.coveredBoundTelemetry(b)?.attempts || 0;
       const leaderlessBefore = b.factions.us.squads.filter(q => q._leaderlessIntent?.localValidity).length;
       if (!leaderlessBefore) throw Error('restart needs nonempty local validity');
       b.restart();

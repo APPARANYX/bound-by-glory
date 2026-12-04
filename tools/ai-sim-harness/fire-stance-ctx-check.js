@@ -9,11 +9,11 @@ globalThis.location = { search: '?tacticalController=new' };
    modules/19b-engagement-fire-stance.js. Same reversed wiring as the cover and stress modules:
    engagement.js publishes _engagementFireStanceCtx (its closure utilities plus the constants
    its export's tuning reads - they stay there) and the _engagementFireStanceAttach sink, and
-   the module calls its own factory at load time and installs the twenty-six names back. This
+   the module calls its own factory at load time and installs the twenty-four names back. This
    file pins:
 
      - install: the module global exists, the factory takes exactly one ctx, every name the
-       moved bodies consume reaches it defined (the 21 closure utilities and 19 constants);
+       moved bodies consume reaches it defined (the 17 closure utilities and 16 constants);
      - seam: the parent's delegating closures keep the pre-split names and arities, the tuning
        export still reads the parent-side constants (same objects the ctx hands over), and a
        bad api is rejected by the attach sink without disturbing the installed one;

@@ -272,5 +272,5 @@ test('explicitly off: sq.coa is never set', () => {
 });
 
 /* The Squad Leader's assault authorization (_assaultAuthorized) was its bound rotation's, deleted in Phase E E1;
-   Engagement's orderedBound still reads it (false) until E3. */
+   its last battle reader, Engagement's orderedBound, went in E3b (only the compact-range status panel shows it). */
 console.log('PASS ' + n + ' COA checks');
