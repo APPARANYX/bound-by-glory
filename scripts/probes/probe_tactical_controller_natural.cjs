@@ -13,7 +13,10 @@ const { chromium } = require('playwright');
   const limit = Math.max(30, Number(process.env.TC_NATURAL_SECONDS || 210));
   const prefix = process.env.TC_NATURAL_PREFIX || 'tactical-controller-natural';
   const base = process.env.TC_NATURAL_URL || 'http://127.0.0.1:8765/grasstex/battle_sim_local.php';
-  const flags = 'tacticalController=new';
+  /* Phase E E3c removed the legacy switch from this page. The OFF arm plays the legacy reference
+     (the baseline/pre-phase-e preview) only when TC_NATURAL_OFF_URL names it; otherwise only ON runs. */
+  const offBase = process.env.TC_NATURAL_OFF_URL || '';
+  const ARMS = offBase ? ['off', 'on'] : ['on'];
   const dir = 'reports/tactical-controller-natural';
   fs.mkdirSync(dir, { recursive: true });
   const browser = await chromium.launch({
@@ -29,11 +32,9 @@ const { chromium } = require('playwright');
       assert.equal((await meta.json()).sha, process.env.TC_NATURAL_SHA,
         'preview source SHA must match the tested PR head');
     }
-    for (const arm of ['off', 'on']) {
+    for (const arm of ARMS) {
       const query = new URLSearchParams(type === 'meeting' ? '' : 'defender=' + (type === 'us-defend' ? 'us' : 'ge'));
-      if (arm === 'on') for (const [k, v] of new URLSearchParams(flags)) query.set(k, v);
-      // The controller is the page default since #785: the OFF arm names legacy explicitly.
-      else query.set('tacticalController', 'legacy');
+      if (arm === 'off') query.set('tacticalController', 'legacy');
       query.set('seed', prefix + '-bootstrap');
       query.set('pinSeed', '1');
       query.set('strategicInterception', '0');
@@ -47,7 +48,7 @@ const { chromium } = require('playwright');
       await page.route('**/*', route =>
         ['media', 'font'].includes(route.request().resourceType()) ? route.abort() : route.continue()
       );
-      await page.goto(base + '?' + query.toString(), { waitUntil: 'domcontentloaded', timeout: 120000 });
+      await page.goto((arm === 'off' ? offBase : base) + '?' + query.toString(), { waitUntil: 'domcontentloaded', timeout: 120000 });
       await page.waitForFunction(() => !!(
         window.__battle__ && window.BattleSquadStability && window.BattleTownObjectives &&
         window.BattleCommanderAI && window.BattleAIPolicy &&
@@ -263,10 +264,10 @@ const { chromium } = require('playwright');
       console.log('PHASE_C_ASSET_NOISE', JSON.stringify({ type, arm, privateAudio404: audioNoise.length }));
       assert.deepEqual(gameErrors, [], 'non-asset browser runtime errors during natural battle');
     }
-    assert.equal(results.length, 2 * count);
+    assert.equal(results.length, ARMS.length * count);
     const summary = {
       type, commit: process.env.TC_NATURAL_SHA || 'local', count, limit,
-      arms: Object.fromEntries(['off', 'on'].map(arm => {
+      arms: Object.fromEntries(ARMS.map(arm => {
         const a = results.filter(x => x.arm === arm);
         const sum = key => a.reduce((n, x) => n + (Number(x[key]) || 0), 0);
         return [arm, {
@@ -294,7 +295,7 @@ const { chromium } = require('playwright');
         controller: x.controller
       }))
     }));
-    assert.equal(summary.arms.off.controllerSamples, 0, 'OFF must have zero new-controller ownership');
+    if (summary.arms.off) assert.equal(summary.arms.off.controllerSamples, 0, 'OFF must have zero new-controller ownership');
     assert.ok(summary.arms.on.controllerSamples > 0, 'ON must really exercise the new controller');
     assert.equal(summary.arms.on.writerConflicts, 0, 'new controller cannot introduce writer conflicts');
     for (const x of results.filter(x => x.arm === 'on'))
