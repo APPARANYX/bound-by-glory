@@ -94,41 +94,8 @@ test('a terrain hedge\'s approximating circles do not erase the hedge\'s own slo
 /* A Squad Leader's bound is a move forward. 44's forward guard covers only the `assault` phase and
    bounds are also ordered in `capture` and `clear-town`: there the ordered bound took the best cover
    even behind the man (backward-orders probe). Only cover behind: he rushes toward the objective. */
-function orderBound(f,phase){
-  const L=f.r.BattleLeases;L.define('bound',{priority:1});
-  f.q.commandPhase=phase;f.q._assaultAuthorized=true;L.grant(f.q,'bound','squad-leader',0,10,'test bound','expiry');
-  f.s.eng=null;const e=f.E.stateOf(f.s);e.state='engage';e.boundOrder=true;
-  f.E.updateSoldier(f.s,f.b);return e;
-}
-test('an ordered bound never takes cover behind the man, whatever the phase',()=>{
-  for(const phase of ['assault','capture','clear-town']){
-    const f=fixture([{type:'rock',x:0,z:-16,y:0,radius:1.3,height:1,cover:.55}]),e=orderBound(f,phase);
-    assert.notEqual(e.state,'bound',phase+': bounded back to cover 8 m behind him');
-    assert.equal(e.state,'assault',phase+': no cover ahead, so he rushes');
-    assert.ok(e.assaultGoal&&e.assaultGoal.z>-8,phase+': toward the objective, not back');
-  }
-});
-test('an ordered bound still takes cover ahead of him',()=>{
-  const f=fixture([{type:'rock',x:0,z:0,y:0,radius:1.3,height:1,cover:.55}]),e=orderBound(f,'capture');
-  assert.equal(e.state,'bound');assert.ok(e.cover&&e.cover.z>-8,'cover ahead: '+JSON.stringify(e.cover));
-});
-/* Same rule for the man who has just spotted the enemy (Engagement `decide`): while his squad
-   advances and he is not under fire he takes cover ahead or beside him, not behind. */
-function decideWith(phase,suppressed){
-  const f=fixture([{type:'rock',x:0,z:-16,y:0,radius:1.3,height:1,cover:.55}]);
-  f.q.commandPhase=phase;f.s.suppressedUntil=suppressed?f.b.time+5:0;f.s.eng=null;f.E.stateOf(f.s);
-  f.E.decide(f.s,f.b,'oriented');return f.E.stateOf(f.s);
-}
-test('an advancing man not under fire does not go back to cover; under fire or defending he may',()=>{
-  for(const phase of ['approach','assault','capture','clear-town','flank']){
-    const e=decideWith(phase,false);
-    assert.notEqual(e.state,'bound',phase+': went back to cover 8 m behind him');
-    assert.equal(e.state,'engage',phase+': fights from where he is');
-  }
-  const pinned=decideWith('assault',true);
-  assert.ok(pinned.state==='bound'||pinned.state==='pinned','under fire any cover is survival: '+pinned.state);
-  assert.equal(decideWith('defend',false).state,'bound','a defender may still take cover behind him');
-});
+/* Phase E E3b deleted the Squad Leader's ordered bound (orderedBound) and decide()'s cover choice; their
+   tests went with them. The cover search itself (findCover) stays: module 44's urgent cover uses it. */
 /* A bound is a dash with its own window. A live battle held men in `bound` for minutes, 0.4-2 m
    short of a slot they could not reach (inside movement progress's 3 m near band, so never
    flagged): past its window he re-decides, and that cover is marked failed so he does not take it
@@ -137,7 +104,7 @@ test('a bound that overruns its window re-decides and does not retake the same c
   const f=fixture([{type:'rock',x:0,z:0,y:0,radius:1.3,height:1,cover:.55}]);
   f.q.commandPhase='defend';f.b.time=10;
   const e=f.E.stateOf(f.s),cover=f.E.findCover(f.s,f.b);assert.ok(cover,'fixture cover');
-  e.state='bound';e.since=2;e.cover=cover;e.until=f.b.time+3;
+  e.state='bound';e.urgentBound=true;e.since=2;e.cover=cover;e.until=f.b.time+3;
   f.E.updateSoldier(f.s,f.b);
   assert.equal(e.state,'bound','inside its window the bound goes on');assert.equal(e.cover.x,cover.x);
   f.b.time=14;f.E.updateSoldier(f.s,f.b);
@@ -164,20 +131,13 @@ test('?coverFire=0 is the old choice: any slot that shelters him',()=>{
   assert.equal(f.E.tuning.COVER_FIRE,false);
   assert.ok(f.E.findCover(f.s,f.b),'the hedge shelters him, and that was all that was asked');
 });
-test('a man who sees the enemy does not run for a hedge he could not fight from; under fire he does',()=>{
-  const calm=decideWith('approach',false),tall=fixture([hedge()]);
-  assert.equal(calm.state==='bound',false,'no fightable cover here');
-  /* a scout: a rifleman under fire in the open is pinned there (PRONE_ROLES), which never reaches cover selection */
-  tall.s.role='scout';tall.s.suppressedUntil=tall.b.time+5;tall.s.eng=null;tall.E.stateOf(tall.s);tall.E.decide(tall.s,tall.b,'oriented');
-  assert.equal(tall.E.stateOf(tall.s).state,'bound','under fire he takes the hedge to save himself');
-  const open=fixture([hedge()]);open.s.eng=null;open.E.stateOf(open.s);open.E.decide(open.s,open.b,'oriented');
-  assert.equal(open.E.stateOf(open.s).state,'engage','not under fire he fights from where he is');
-});
 /* A man at a wall slot with a live target: the stance he fights in is the lowest that still sees over it. */
 function atWall(height,suppressed){
   const f=fixture([height===1.1?lowWall():hedge()]),cover=f.E.findCover(f.s,f.b,{evade:true});
   assert.ok(cover);Object.assign(f.s.root.position,{x:cover.x,z:cover.z});
   f.s.eng=null;const e=f.E.stateOf(f.s);e.state='engage';e.stanceUntil=0;f.s.suppressedUntil=suppressed?f.b.time+9:0;
+  /* Phase E E3b: he fights on the controller's fire task. */
+  f.r.BattleTacticalController={controls:()=>true,dispatch:()=>true};assert.ok(f.E.controllerCombat.start(f.s,f.b,'fire'));
   return{f,e,cover};
 }
 test('at a low wall he rises far enough to see over it; behind a hedge nothing helps and he stays low; under fire he stays down',()=>{
@@ -190,26 +150,10 @@ test('at a low wall he rises far enough to see over it; behind a hedge nothing h
 });
 test('reaching cover ends the run\'s crouch: engage picks the stance he fights in',()=>{
   const w=atWall(1.1,false);
-  w.e.state='bound';w.e.cover=w.cover;w.e.until=w.f.b.time+9;w.f.E.commitStance(w.f.s,w.f.b,'crouch',5);
+  w.e.state='bound';w.e.urgentBound=true;w.e.cover=w.cover;w.e.until=w.f.b.time+9;w.f.E.commitStance(w.f.s,w.f.b,'crouch',5);
   w.f.E.updateSoldier(w.f.s,w.f.b);
   assert.equal(w.e.state,'engage','arrived');
   assert.equal(w.e.stance,'stand','the 5 s crouch of the run did not hold him under the wall');
 });
-/* A crawl is for cover he can crawl to inside the bound's window, from a standing start. The window is sized for a run
-   and a crawl covers 0.23 of it: `d < 14` sent men to ground at 3 m/s for cover that took 20 s to crawl to in a 10 s
-   window (bound-motion probe: the dive-and-slide, then 'bound overran'). */
-function boundTo(dist,speed,flagOff){
-  if(flagOff)globalThis.location={search:'?crawlFit=0'};
-  let f;try{f=fixture([{type:'rock',x:0,z:0,y:0,radius:1.3,height:1,cover:.55}]);}finally{delete globalThis.location;}
-  const s=f.s,e=(s.eng=null,f.E.stateOf(s));
-  s.suppressedUntil=f.b.time+9;s.moveSpeed=speed;
-  e.state='bound';e.cover={x:s.root.position.x,z:s.root.position.z+dist};e.until=f.b.time+Math.max(3,dist/(s.speed*.6)+2.5);
-  f.E.updateSoldier(s,f.b);return e.stance;
-}
-test('he crawls only to cover he can crawl to in the window, and only from a standing start',()=>{
-  assert.equal(boundTo(10,0),'crouch','10 m takes ~14 s to crawl, the window is ~7 s: he runs, crouched');
-  assert.equal(boundTo(1.5,0),'crawl','1.5 m from rest: a crawl fits');
-  assert.equal(boundTo(1.5,3),'crouch','already running: no dive at a run');
-  assert.equal(boundTo(10,0,true),'crawl','?crawlFit=0 is the old d < 14 rule');
-});
+/* The legacy crawl to cover (and ?crawlFit) went in Phase E E3b: module 44's urgent run never crawls. */
 console.log(checks+' cover checks passed; '+failures+' failed.');if(failures)process.exitCode=1;

@@ -228,13 +228,9 @@
     var decisions = leaseConflictDecision(sq, sim.time),
       out = [];
     for (var i = 0; i < decisions.length; i++) {
-      var d = decisions[i],
-        E = root.BattleEngagement;
-      if (d.action === 'release-bound') {
-        if (!E || !E.clearBoundOrders) continue;
-        if (!L.end(sq, 'bound', sim.time, d.winner + ' owns movement')) continue;
-        E.clearBoundOrders(sq);
-      }
+      var d = decisions[i];
+      if (d.action === 'release-bound' && !L.end(sq, 'bound', sim.time, d.winner + ' owns movement'))
+        continue;
       var table = sq._leases,
         history = table.conflicts || (table.conflicts = []),
         last = history[history.length - 1];

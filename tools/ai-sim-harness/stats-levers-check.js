@@ -337,6 +337,9 @@ test('PHY: a stronger gunner emplaces the machine gun sooner (1.4 s for an avera
     const foe = ge.members.find(s => s.role === 'rifleman');
     foe.root.position.x = 0;
     foe.root.position.z = 110;
+    /* Phase E E3b: the gun is emplaced on the controller's fire task (the legacy engage drill is gone). */
+    r.BattleTacticalController = { controls: () => true, dispatch: () => true };
+    assert.ok(r.BattleEngagement.controllerCombat.start(g, b, 'fire'), 'the fire task starts');
     for (let i = 0; i < 80; i++) {
       b.time += H.AI_TICK;
       r.SquadAI.updateSoldier(g, b);

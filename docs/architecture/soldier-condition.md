@@ -14,12 +14,12 @@ leader down within 60 m (0.20), aimed rounds (0.02 each, by range, nothing from 
 within 30 m, and a neighbour within 8 m who is worse off (never past the neighbour). It decays (tau 22 s), faster
 with the leader within 12 m, in useful cover and among steady men, x2.5 slower while under fire. Nerve (a hash of
 faction and id, +15% for a sergeant) scales every gain; the module draws nothing from the combat RNG and writes
-only `mind`. Engagement and the shot model read four levers, and the Squad Leader a fifth (`morale`, below), each separately switchable: `react` (recognition up to
+only `mind`. Engagement and the shot model read three levers, and the Squad Leader a fourth (`morale`, below), each separately switchable: `react` (recognition up to
 x1.6: `reactTime`, the orient window, the re-orient), `aim` (shot group up to x1.8: `14-z` `dispersionSigma`),
-`hesitate` (an ordered bound waits 2.2 s per unit of stress over 0.35, at most 2 s, under the 3.6 s bound window;
-the wait is cleared with the order) and `shock` (a friend down within 10 m, or the leader within 30 m, freezes his
-trigger for 0.35 s plus 2 s per unit of stress it added, at most 1 s, and stops him if he is only advancing; not
-again within 3 s). `?mind=0` is off, `?mind=observe` keeps the state and reads none of it (identical to off:
+and `shock` (a friend down within 10 m, or the leader within 30 m, freezes his trigger for 0.35 s plus 2 s per
+unit of stress it added, at most 1 s; not again within 3 s. The halt of a man only advancing lived in the
+uncontrolled advance drill: controller gap `march-shock`). `hesitate` (the wait before an ordered bound) went with
+that bound in Phase E E3b; its record fields stay, always 0, so benchmark records compare with the baseline. `?mind=0` is off, `?mind=observe` keeps the state and reads none of it (identical to off:
 `soldier-mind-check.js` and a control on six full battles), `?mind=react,aim,...` only those levers. `squad.mind`
 (mean, max, men per band) is Micro status upward; the export reads it and so does the Squad Leader, through the `morale` lever (`BattleSoldierMind.squadStress`: group morale, on by default, and COA (on by default; `?coa=0` disables it); see Group morale and course of action). A squad with nobody living is rolled up over nobody (`n` 0, everything 0) and settled once by the module (`settle`), so a wiped-out squad does not keep its last living reading. Measured 2026-09-29 (`experience`
 and `mind` probes, six 600 s battles, 216,000 man-seconds, no constants tuned): 88% of aimed rounds arrive from

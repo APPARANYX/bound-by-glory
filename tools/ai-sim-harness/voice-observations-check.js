@@ -17,7 +17,8 @@ function load(root, rel) {
 }
 function battle(voice) {
   H.resetIds();
-  const root = H.bootstrap(),
+  /* Phase E E3b: only squads the controller holds fight. */
+  const root = H.bootstrap({ controller: true }),
     b = H.makeBattle(root, { seed: 4242 });
   b.scene = { metadata: { battleScenario: { seed: 'voice-observations' } }, activeCamera: null };
   const sq = [
@@ -77,6 +78,7 @@ function battle(voice) {
       spoken[type] = (spoken[type] || 0) + 1;
     };
   }
+  H.startBattle(root, b);
   let draws = 0;
   const random = b.random;
   b.random = function () {

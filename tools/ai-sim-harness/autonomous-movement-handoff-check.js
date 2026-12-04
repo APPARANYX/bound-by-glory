@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const H = require('./harness');
 const { loadModule } = require('./module-loader');
 
-function fixture(personal = false) {
+function fixture(personal = false, drill = 'march') {
   H.resetIds();
   const r = H.bootstrap({
     search:
@@ -21,6 +21,9 @@ function fixture(personal = false) {
   b.time = 10;
   const q = H.addSquad(r, b, { id: 'us-0', faction: 'us', x: 0, z: 0, objective: { x: 0, z: 200 } });
   const s = q.members.find(m => m.role === 'rifleman');
+  /* Phase E E3b: Engagement executes the controller's task for an owned squad (the uncontrolled drills are gone). */
+  r.BattleTacticalController = { controls: () => true, dispatch: () => true };
+  assert.ok(r.BattleEngagement.controllerCombat.start(s, b, drill), 'the ' + drill + ' task starts');
   s.target = null;
   s.eng = null;
   r.BattleEngagement.stateOf(s).stanceUntil = 0;
@@ -50,18 +53,7 @@ function tick(f) {
   f.r.BattleMovementResolver.resolve(f.s, f.b);
 }
 
-{
-  const f = fixture();
-  const e = f.s.eng;
-  e.state = 'bound';
-  e.until = f.b.time + 10;
-  e.cover = { x: f.s.root.position.x, z: f.s.root.position.z + 3, slotId: 'crawl-cover' };
-  f.s.suppressedUntil = f.b.time + 5;
-  f.s.moveSpeed = 0;
-  tick(f);
-  assert.equal(e.stance, 'crawl', 'a viable native suppression crawl can start from standing');
-  assert.equal(f.r.BattleSoldierIndividuality.desiredGait(f.s, f.b), 'proneFast');
-}
+/* The legacy suppression crawl to cover went in Phase E E3b (module 44's urgent run never crawls). */
 
 {
   const f = fixture();
@@ -90,6 +82,7 @@ function tick(f) {
   const f = fixture();
   const e = f.s.eng;
   e.state = 'bound';
+  e.urgentBound = true;
   e.until = f.b.time + 10;
   e.cover = { x: f.s.root.position.x, z: f.s.root.position.z + 1.2, slotId: 'near-cover' };
   tick(f);
@@ -98,17 +91,8 @@ function tick(f) {
   assert.equal(f.r.BattleSoldierIndividuality.desiredGait(f.s, f.b), 'crouchRun');
 }
 
-{
-  const f = fixture();
-  f.q.inContact = true;
-  for (let i = 0; i < 12; i++) {
-    tick(f);
-    assert.equal(f.s.eng.stance, 'stand', 'open contact transit retains the autonomous run');
-    assert.equal(f.r.BattleSoldierIndividuality.desiredGait(f.s, f.b), 'run');
-    f.b.time += 0.15;
-  }
-  assert.equal(f.s.eng.stanceTrail.length, 0, 'no crouch/stand intermediate commits or aim-reset churn');
-}
+/* The upright open-contact run belonged to the uncontrolled advance drill (deleted in Phase E E3b); the
+   controller's march task keeps its contact-low posture (marchPosture). */
 
 {
   const f = fixture();
@@ -132,7 +116,7 @@ function tick(f) {
 }
 
 {
-  const f = fixture();
+  const f = fixture(false, 'fire');
   f.q.inContact = true;
   f.q.fireControl = { state: 'hold' };
   for (let i = 0; i < 12; i++) {

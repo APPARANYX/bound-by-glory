@@ -123,7 +123,10 @@ const unauth = world('&commandPosture=0'),
   su = unauth.q.members.find(s => s.role === 'rifleman');
 unauth.q.fireControl = { state: 'hold' };
 assert.equal(unauth.E.supportReady(su, unauth.b), false, 'HOLD cannot manufacture supporting fire');
-// Native Engagement yields out-of-range visual hold to the existing squad order.
+// Native Engagement yields out-of-range visual hold to the existing squad order. Phase E E3b: the men fire on
+// the controller's fire task (the legacy engage drill is gone).
+w.r.BattleTacticalController = { controls: () => true, dispatch: () => true };
+assert.ok(w.E.controllerCombat.start(leader, w.b, 'fire') && w.E.controllerCombat.start(rifle, w.b, 'fire'));
 w.E.updateSoldier(leader, w.b);
 assert.ok(
   !leader._movementResolver ||
@@ -134,23 +137,6 @@ assert.ok(
 const before = w.b.events.fired;
 w.E.updateSoldier(rifle, w.b);
 assert.ok(w.b.events.fired > before, 'capable rifleman actually returns fire');
-// Range boundary: no 20% dead band and no 10% return into impossible firing.
-const def = world(),
-  sd = def.q.members.find(s => s.role === 'sergeant');
-def.q.commandPhase = 'support-hold';
-def.q.orderAnchor = { x: -20, z: 0 };
-sd.eng.state = 'orient';
-sd.eng.until = def.b.time;
-def.E.updateSoldier(sd, def.b);
-assert.equal(sd.eng.state, 'withdraw', '151m threat invokes existing MP40 break-contact fallback');
-def.target.root.position.z = 155;
-def.b.time += 0.15;
-def.E.updateSoldier(sd, def.b);
-assert.equal(sd.eng.state, 'withdraw', 'cannot return to engage while still outside 150m');
-def.target.root.position.z = 150;
-def.b.time += 0.15;
-def.E.updateSoldier(sd, def.b);
-assert.equal(sd.eng.state, 'orient', 'exact weapon boundary permits reorientation');
 const legacy = world('&effectiveFire=0'),
   sl = legacy.q.members.find(s => s.role === 'sergeant');
 assert.ok(
@@ -158,5 +144,5 @@ assert.ok(
   'explicit legacy control retains state-only support'
 );
 console.log(
-  'PASS effective fire support, native returned fire, out-of-range hold and exact-range break-contact'
+  'PASS effective fire support, native returned fire and out-of-range hold (break-contact went in Phase E E3b)'
 );

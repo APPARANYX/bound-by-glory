@@ -20,7 +20,6 @@ function boot(withContract = true) {
   if (withContract)
     root.BattleTacticalCapabilityContract = require('../../battle/tactical-capability-contract');
   const ends = [],
-    cleared = [],
     suppressed = [],
     released = [];
   root.BattleLeases = {
@@ -29,9 +28,6 @@ function boot(withContract = true) {
     }
   };
   root.BattleEngagement = {
-    clearBoundOrders(sq) {
-      cleared.push(sq.id);
-    },
     assignSuppressors(sq, sim, members, known) {
       suppressed.push(known);
     }
@@ -47,7 +43,7 @@ function boot(withContract = true) {
     'window',
     fs.readFileSync(path.join(REPO, 'battle/modules/13a-tactical-controller.js'), 'utf8')
   )(root);
-  return { root, TC: root.BattleTacticalController, ends, cleared, suppressed, released };
+  return { root, TC: root.BattleTacticalController, ends, suppressed, released };
 }
 function squad(id, faction, ids) {
   return {
@@ -175,7 +171,6 @@ test('a complete replacement owns its squad exclusively at all six entry points;
     ),
     'policy leases end; regroup goes through its owner; retreat-anchor, rally-recovery, succession stay'
   );
-  assert.deepEqual(w.cleared, ['us-0']);
   assert.deepEqual(w.suppressed, [null], 'legacy suppressor jobs are cleared, not reassigned');
 });
 

@@ -8,9 +8,11 @@
 const assert=require('node:assert/strict'),H=require('./harness');
 function duel(voiceBusy){
   H.resetIds();
-  const root=H.bootstrap(),battle=H.makeBattle(root,{seed:777});
+  // Phase E E3b: only squads the controller holds fight.
+  const root=H.bootstrap({controller:true}),battle=H.makeBattle(root,{seed:777});
   const us=H.addSquad(root,battle,{id:'us-0',faction:'us',x:0,z:-35,objective:{x:0,z:35},facing:0,seed:777});
   const ge=H.addSquad(root,battle,{id:'ge-0',faction:'ge',x:0,z:35,objective:{x:0,z:-35},facing:Math.PI,seed:778});
+  H.startBattle(root,battle);
   let draws=0;const random=battle.random;battle.random=function(){draws++;return random.call(this);};
   // A voice module speaking sets voiceCooldown (47-contextual-voice-behavior.js); simulate it being busy.
   H.run(root,battle,20,()=>{if(voiceBusy)for(const s of us.members.concat(ge.members))s.voiceCooldown=battle.time+1;});

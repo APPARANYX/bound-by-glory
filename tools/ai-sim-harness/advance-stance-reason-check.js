@@ -14,7 +14,11 @@ function oneMan() {
     b = H.makeBattle(r),
     q = H.addSquad(r, b, { id: 'us-0', faction: 'us', x: 0, z: 0, objective: { x: 0, z: 200 } });
   H.addSquad(r, b, { id: 'ge-0', faction: 'ge', x: 0, z: 120, objective: { x: 0, z: 0 } });
-  return { r, b, s: q.members.find(m => m.role === 'rifleman') };
+  const s = q.members.find(m => m.role === 'rifleman');
+  /* Phase E E3b: the march posture runs on the controller's march task. */
+  r.BattleTacticalController = { controls: () => true, dispatch: () => true };
+  assert.ok(r.BattleEngagement.controllerCombat.start(s, b, 'march'));
+  return { r, b, s };
 }
 
 const { r, b, s } = oneMan(),

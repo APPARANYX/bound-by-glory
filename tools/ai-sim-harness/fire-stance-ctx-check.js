@@ -39,12 +39,8 @@ const CTX_KEYS = [
   'AIM_SETTLE',
   'ALERT_HOLD',
   'ALERT_LATCH',
-  'BOUND_ARRIVED',
-  'BOUND_BACK_ALLOW',
-  'BOUND_METERS',
   'CONTACT_STANCE',
   'COVER_FIRE',
-  'COVER_RANGE_UNDER_FIRE',
   'COVER_STANCE',
   'GUNNER_SETUP',
   'MOVE_FIRE_FRACTION',
@@ -55,13 +51,10 @@ const CTX_KEYS = [
   'SUPPRESS_BURST',
   'SUPPRESS_PAUSE',
   'USEFUL_COVER',
-  'assault',
-  'bound',
   'combatThreat',
   'dist',
   'facingError',
   'field',
-  'findCover',
   'holdPosition',
   'jitter',
   'knownThreat',
@@ -82,7 +75,6 @@ const API = [
   'underFireNow',
   'fireAuthorized',
   'fireControlPreparing',
-  'canCrawlTo',
   'seesFrom',
   'seeingStance',
   'applyStance',
@@ -101,8 +93,6 @@ const API = [
   'fireControlObservation',
   'fireControlReady',
   'prepareFireControl',
-  'boundForward',
-  'orderedBound',
   'station'
 ];
 
@@ -124,9 +114,7 @@ test('the module installs the verbatim set back into engagement.js through the c
   assert.equal(api.seesFrom.length, 4, 'seesFrom(pt, stance, target, battle)');
   assert.equal(api.fightingStance.length, 4, 'fightingStance(s, battle, distanceToTarget, coverValue)');
   assert.equal(api.suppress.length, 3, 'suppress(s, battle, point)');
-  assert.equal(api.canCrawlTo.length, 3, 'canCrawlTo(s, battle, d)');
   assert.equal(api.crestPrepPoint.length, 3, 'crestPrepPoint(s, target, battle)');
-  assert.equal(api.boundForward.length, 1, 'boundForward(s)');
   assert.equal(api.station.length, 2, 'station(s, battle)');
 });
 test('an active reload cannot alternate standing and kneeling as firing poses renew', () => {
@@ -176,9 +164,9 @@ test('the parent seam keeps the pre-split names and arities and the tuning expor
   assert.equal(E.tuning.STANCE_HOLD, ctx.STANCE_HOLD, 'tuning.STANCE_HOLD stays a parent constant');
   assert.equal(E.tuning.COVER_STANCE, ctx.COVER_STANCE, 'tuning.COVER_STANCE stays a parent constant');
   assert.equal(
-    E.tuning.CRAWL_FIT !== undefined && ctx.CRAWL_FIT === undefined,
-    true,
-    'CRAWL_FIT stays in the parent (the module gets it through no other channel)'
+    E.tuning.CRAWL_FIT,
+    undefined,
+    'CRAWL_FIT (?crawlFit) went with the legacy crawl in Phase E E3b'
   );
   assert.equal(E.tuning.COVER_FIRE, ctx.COVER_FIRE, 'tuning.COVER_FIRE stays a parent constant');
   assert.equal(E.tuning.ALERT_LATCH, ctx.ALERT_LATCH, 'tuning.ALERT_LATCH stays a parent constant');

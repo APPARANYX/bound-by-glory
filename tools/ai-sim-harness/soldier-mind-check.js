@@ -10,7 +10,7 @@ const { loadModule, quietConsole } = require('./module-loader');
    - Stress decays; the leader within 12 m and cover speed that up, being under fire slows it.
    - A neighbour who is worse off spreads fear but can never push a man past himself; stress stays
      in [0, 1]; bands have hysteresis.
-   - The levers are neutral when off and monotone in stress, and hesitation stays under the bound window.
+   - The levers are neutral when off and monotone in stress, and hesitate is no longer a lever (Phase E E3b).
    - The module writes only `mind`: never stance, destination, target or another layer's timer.
    - It draws nothing from the combat RNG: a battle with it observing is the same battle as one without.
    Mechanism, not dice: every check here is a deterministic consequence of the rules above. */
@@ -438,7 +438,7 @@ test('stress stays in [0, 1], and bands have hysteresis: no flapping around a th
   assert.equal(u.M.band(k), 'steady');
 });
 
-test('levers are neutral off, monotone in stress, and hesitation stays under the bound window', () => {
+test('levers are neutral off and monotone in stress; hesitate is no longer a lever (Phase E E3b)', () => {
   const on = world(),
     s = man(on.us, 'rifleman', 0),
     obs = world({ mode: '?mind=observe' }),
@@ -449,31 +449,22 @@ test('levers are neutral off, monotone in stress, and hesitation stays under the
     run(ctx, x, 0.15);
   });
   let lastR = 1,
-    lastA = 1,
-    lastH = 0;
+    lastA = 1;
   for (let v = 0; v <= 1.0001; v += 0.1) {
     s.mind.stress = o.mind.stress = v;
-    assert.ok(
-      on.M.reactScale(s) >= lastR && on.M.aimSigma(s) >= lastA && on.M.hesitation(s) >= lastH,
-      'monotone'
-    );
+    assert.ok(on.M.reactScale(s) >= lastR && on.M.aimSigma(s) >= lastA, 'monotone');
     lastR = on.M.reactScale(s);
     lastA = on.M.aimSigma(s);
-    lastH = on.M.hesitation(s);
     assert.equal(obs.M.reactScale(o), 1, 'observing: no lever moves');
     assert.equal(obs.M.aimSigma(o), 1);
-    assert.equal(obs.M.hesitation(o), 0);
     assert.equal(obs.M.shockUntil(o), 0);
   }
   s.mind.stress = 0;
   assert.equal(on.M.reactScale(s), 1);
   assert.equal(on.M.aimSigma(s), 1);
-  assert.equal(on.M.hesitation(s), 0, 'a calm man does not hesitate');
   s.mind.stress = 1;
-  assert.ok(
-    on.M.hesitation(s) <= on.M.tuning.MAX_HESITATION + 1e-9 && on.M.tuning.MAX_HESITATION < 3.6,
-    'under the 3.6 s bound window'
-  );
+  assert.equal(on.M.hesitation, undefined, 'the hesitate lever went with the ordered bound');
+  assert.ok(!on.M.LEVERS.includes('hesitate'));
   assert.ok(on.M.reactScale(s) <= 1 + on.M.tuning.REACT_GAIN + 1e-9);
   const one = world({ mode: '?mind=react' });
   const t = man(one.us, 'rifleman', 0);
@@ -482,7 +473,6 @@ test('levers are neutral off, monotone in stress, and hesitation stays under the
   t.mind.stress = 0.8;
   assert.ok(one.M.reactScale(t) > 1);
   assert.equal(one.M.aimSigma(t), 1, 'only the lever asked for');
-  assert.equal(one.M.hesitation(t), 0);
 });
 
 test('the squad aggregate counts men by band', () => {
@@ -627,7 +617,8 @@ function battleFingerprint(mode, seed) {
   /* This test predates per-man beliefs and proves only that Soldier Mind's observe mode does not
      activate its own stress levers. Keep the newer behavioral systems on their legacy controls here rather
      than forcing production tactics to reproduce the old battle. */
-  const r = H.bootstrap({ search: '?fireControl=0&soldierBeliefs=0' });
+  /* A real fight needs the controller to take the squads (Phase E E3b: an untaken squad makes no decision). */
+  const r = H.bootstrap({ search: '?fireControl=0&soldierBeliefs=0', controller: true });
   r.BattleModules.unitsFor = b => (b._roster.us || []).concat(b._roster.ge || []);
   r.BattleSoldierMind.configure(mode);
   const b = H.makeBattle(r, { seed });
@@ -647,6 +638,7 @@ function battleFingerprint(mode, seed) {
     facing: Math.PI,
     seed: seed + 1
   });
+  H.startBattle(r, b);
   H.run(r, b, 60);
   const men = b._roster.us.concat(b._roster.ge);
   return {

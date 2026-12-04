@@ -5,9 +5,8 @@ const { loadModule, quietConsole } = require('./module-loader');
 
    - react:    recognition takes longer (Engagement.reactTime and the orient window it opens);
    - aim:      his shot group is wider (the ballistic shot model's dispersion);
-   - hesitate: an ordered bound waits for him, never long enough to lose the order (3.6 s window);
-   - shock:    what he just saw stops his trigger finger and, if he is only advancing, stops him, for
-               a second or less, and he crouches.
+   - shock:    what he just saw stops his trigger finger for a second or less. (The halt and crouch of a man
+               only advancing lived in the uncontrolled advance drill: controller gap `march-shock`.)
    Each lever is separately switchable and neutral when off, so a paired benchmark can attribute an
    effect to one of them. Engagement still owns stance and combat movement: the mind only supplies
    numbers. Mechanism, not dice: every case presets stress and reads what the rules then do. */
@@ -68,6 +67,11 @@ function duel(mode, gap) {
     foe: ge.members[0]
   };
 }
+/* Phase E E3b: Engagement executes the controller's task for an owned squad (the uncontrolled drills are gone). */
+function owned(ctx, drill) {
+  ctx.r.BattleTacticalController = { controls: () => true, dispatch: () => true };
+  assert.ok(ctx.E.controllerCombat.start(ctx.man, ctx.b, drill), 'the ' + drill + ' task starts');
+}
 function stress(ctx, s, v) {
   const m = ctx.M.of(s);
   m.stress = m.pub = v;
@@ -87,7 +91,7 @@ test('react: recognition takes longer in proportion to stress, and only with the
     'exactly the scale the mind reports'
   );
   assert.ok(rattled > calm * 1.3, `a rattled man is slow to recognise: ${calm} -> ${rattled}`);
-  for (const mode of ['?mind=observe', '?mind=aim,hesitate,shock']) {
+  for (const mode of ['?mind=observe', '?mind=aim,shock']) {
     const off = duel(mode);
     const base = off.E.reactTime(off.man, off.b);
     stress(off, off.man, 0.8);
@@ -100,6 +104,7 @@ test('react: the orient window and the first shot both stretch, so he cannot fir
     const ctx = duel('?mind=react', 60);
     stress(ctx, ctx.man, v);
     ctx.man.target = ctx.foe;
+    owned(ctx, 'fire');
     tick(ctx, ctx.man);
     const e = ctx.E.stateOf(ctx.man);
     assert.equal(e.state, 'orient', 'contact opens the orient state');
@@ -143,7 +148,7 @@ test('aim: the shot group widens with stress, only with the lever on', () => {
   assert.ok(rattled > calm * 1.4);
   stress(ctx, ctx.man, 1);
   assert.ok(B.dispersionSigma(ctx.man, stats, 100, ctx.b, 0) > rattled, 'worse still when broken');
-  for (const mode of ['?mind=observe', '?mind=react,hesitate,shock']) {
+  for (const mode of ['?mind=observe', '?mind=react,shock']) {
     const off = duel(mode);
     const base = B.dispersionSigma(off.man, off.man.weapon.stats, 100, off.b, 0);
     stress(off, off.man, 1);
@@ -155,67 +160,7 @@ test('aim: the shot group widens with stress, only with the lever on', () => {
   }
 });
 
-/* An ordered bound: the Squad Leader's lease is 3.6 s and the order dies with it. */
-function orderBound(ctx, s) {
-  const sq = s.squad,
-    L = ctx.r.BattleLeases;
-  sq.inContact = true;
-  sq._assaultAuthorized = true;
-  sq.commandPhase = 'assault';
-  L.grant(sq, 'bound', 'squad-leader', ctx.b.time, ctx.b.time + 3.6, 'test bound', 'window expiry', {
-    team: 'alpha'
-  });
-  ctx.E.orderBound([s]);
-  return ctx.b.time;
-}
-function startedBound(ctx, s, v, seconds) {
-  const at = orderBound(ctx, s);
-  for (let t = 0; t < seconds; t += H.AI_TICK) {
-    stress(ctx, s, v);
-    tick(ctx, s);
-    const st = ctx.E.stateOf(s).state;
-    if (st === 'assault' || st === 'bound') return ctx.b.time - at;
-  }
-  return null;
-}
-test('hesitate: a steady man bounds at once, a rattled one waits, none waits past the lease', () => {
-  const c1 = duel('?mind=hesitate');
-  const t0 = startedBound(c1, c1.man, 0, 3.6);
-  assert.ok(t0 !== null && t0 <= H.AI_TICK + 1e-9, `a steady man goes on the next tick (${t0})`);
-  const c2 = duel('?mind=hesitate');
-  const t9 = startedBound(c2, c2.man, 0.9, 3.6);
-  const want = c2.M.tuning.MAX_HESITATION;
-  assert.ok(t9 !== null, 'a rattled man still goes: the order stands while he steels himself');
-  assert.ok(
-    t9 >= 2.2 * (0.9 - 0.35) - H.AI_TICK && t9 <= want + 2 * H.AI_TICK,
-    `he waited about ${(2.2 * 0.55).toFixed(2)} s (${t9})`
-  );
-  assert.ok(t9 < 3.6, 'inside the bound window');
-  assert.equal(c2.man.mind.hesitations, 1, 'counted once');
-  const c3 = duel('?mind=hesitate');
-  const t10 = startedBound(c3, c3.man, 1, 3.6);
-  assert.ok(
-    t10 !== null && t10 <= want + 2 * H.AI_TICK && t10 < 3.6,
-    `even broken he goes within the window (${t10})`
-  );
-  const off = duel('?mind=observe');
-  const toff = startedBound(off, off.man, 1, 3.6);
-  assert.ok(toff !== null && toff <= H.AI_TICK + 1e-9, 'lever off: no waiting at all');
-});
-
-test('hesitate: an order that lapsed while he waited is dropped, and does not carry into the next one', () => {
-  const ctx = duel('?mind=hesitate');
-  orderBound(ctx, ctx.man);
-  const e = ctx.E.stateOf(ctx.man);
-  stress(ctx, ctx.man, 1);
-  tick(ctx, ctx.man);
-  assert.ok(e.boundWaitFrom > 0, 'he is waiting');
-  ctx.r.BattleLeases.end(ctx.man.squad, 'bound', ctx.b.time, 'contact broken');
-  ctx.E.clearBoundOrders(ctx.man.squad);
-  tick(ctx, ctx.man);
-  assert.equal(e.boundWaitFrom, 0, 'the wait is forgotten with the order');
-  assert.notEqual(e.state, 'assault');
-});
+/* The hesitate lever went with the ordered bound in Phase E E3b. */
 
 /* Shock. The man has no target and a formation slot ahead of him: normally he walks. */
 function marching(mode) {
@@ -239,7 +184,7 @@ test('shock: a man who has just seen a friend fall does not fire for the moment 
   assert.equal(ctx.E.fireAllowed(ctx.man, ctx.b), false, 'shocked: no aimed fire');
   ctx.b.time += 0.9;
   assert.equal(ctx.E.fireAllowed(ctx.man, ctx.b), true, 'and it passes');
-  const off = duel('?mind=react,aim,hesitate', 60);
+  const off = duel('?mind=react,aim', 60);
   off.man.target = off.foe;
   off.man.fireCooldown = 0;
   off.E.stateOf(off.man).state = 'engage';
@@ -248,8 +193,12 @@ test('shock: a man who has just seen a friend fall does not fire for the moment 
   assert.equal(off.E.fireAllowed(off.man, off.b), true, 'lever off: a shocked man fires as before');
 });
 
-test('shock: a man who is only advancing stops and crouches for it, then goes on', () => {
+/* Phase E (spec 002) controller gap `march-shock` (AI_SKILLS_ROADMAP.md section 9): the halt and crouch of a
+   shocked man who is only advancing lived in the uncontrolled advance drill; the controller's march task does not
+   apply it. */
+H.controllerGap('march-shock', 'a shocked man on the march stops and crouches for it, then goes on', () => {
   const ctx = marching('?mind=shock');
+  owned(ctx, 'march');
   const p = ctx.man.root.position;
   ctx.M.of(ctx.man).shockUntil = ctx.b.time + 0.8;
   tick(ctx, ctx.man);
@@ -258,29 +207,6 @@ test('shock: a man who is only advancing stops and crouches for it, then goes on
     'his destination is where he stands'
   );
   assert.equal(ctx.man.tacticalCrouch, true, 'he is down on one knee');
-  ctx.b.time += 1;
-  tick(ctx, ctx.man);
-  tick(ctx, ctx.man);
-  assert.ok(
-    Math.hypot(ctx.man.destination.x - p.x, ctx.man.destination.z - p.z) > 1,
-    'once it passes he has somewhere to go again'
-  );
-  const off = marching('?mind=react');
-  const q = off.man.root.position;
-  off.M.of(off.man).shockUntil = off.b.time + 0.8;
-  tick(off, off.man);
-  assert.ok(
-    Math.hypot(off.man.destination.x - q.x, off.man.destination.z - q.z) > 1,
-    'lever off: he keeps walking'
-  );
-});
-
-test('shock: a man ordered to bound does not start one while frozen', () => {
-  const ctx = duel('?mind=shock');
-  orderBound(ctx, ctx.man);
-  ctx.M.of(ctx.man).shockUntil = ctx.b.time + 0.5;
-  tick(ctx, ctx.man);
-  assert.ok(['assault', 'bound'].indexOf(ctx.E.stateOf(ctx.man).state) < 0, 'frozen, he stays put');
 });
 
 /* The Squad Leader's group morale (module 16, on by default) reads the squad roll-up through the module, so it is a lever
@@ -295,7 +221,7 @@ test('morale lever: the squad mean the Squad Leader reads is the roll-up with th
   assert.equal(read(''), 0.5, 'no flag: every lever on');
   assert.equal(read('?mind=1'), 0.5);
   assert.equal(read('?mind=morale'), 0.5, 'the lever alone');
-  for (const m of ['?mind=0', '?mind=observe', '?mind=react,aim,hesitate,shock'])
+  for (const m of ['?mind=0', '?mind=observe', '?mind=react,aim,shock'])
     assert.equal(read(m), 0, m + ': calm men, so group morale is the flat 60% rule');
   const r = H.bootstrap();
   assert.equal(r.BattleSoldierMind.squadStress(null), 0, 'no squad');
@@ -304,12 +230,12 @@ test('morale lever: the squad mean the Squad Leader reads is the roll-up with th
 });
 
 /* All levers together across a whole firefight: they act, and they act on real men. */
-test('over a 10 v 10 firefight the levers fire: men freeze, and hesitate before bounds, and none of it throws', () => {
+test('over a 10 v 10 firefight the levers fire: men freeze, and none of it throws', () => {
   let shocks = 0,
     scaled = 0;
   for (const seed of [SEED, SEED + 7]) {
     H.resetIds();
-    const r = H.bootstrap();
+    const r = H.bootstrap({ controller: true });
     r.BattleModules.unitsFor = b => (b._roster.us || []).concat(b._roster.ge || []);
     load(r, 'battle/modules/14-z-ballistic-raycast.js');
     r.BattleSoldierMind.configure('?mind=1');
@@ -332,6 +258,7 @@ test('over a 10 v 10 firefight the levers fire: men freeze, and hesitate before 
       facing: Math.PI,
       seed: seed + 1
     });
+    H.startBattle(r, b);
     H.run(r, b, 90, () => {
       for (const s of b._roster.us.concat(b._roster.ge))
         if (!s.dead && s.mind && r.BattleSoldierMind.reactScale(s) > 1.05) scaled++;

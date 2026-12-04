@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 'use strict';
 const { loadModule, quietConsole } = require('./module-loader');
-/* What the benchmark's `stress` block counts (module 17: `noteReact`, `noteAim`, `noteBound`, `noteLapse`,
+/* What the benchmark's `stress` block counts (module 17: `noteReact`, `noteAim`,
    `noteShock`, `step`, `telemetry`), and that counting it changes nothing.
 
    - A lever's decision is counted where it is made, once: a recognition when it begins (not each tick of the
-     orient window), a round when it leaves the muzzle, a bound when it starts (and whether it waited), an
-     order that ended while he waited, and each decision the freeze blocked, by which decision it was.
+     orient window), a round when it leaves the muzzle, and each decision the freeze blocked, by which
+     decision it was.
    - The freeze is counted only when it alone stopped the decision: a man who could not have fired anyway
      (reloading, not aimed, still settling, moving) is not a shock decision. Engagement asks the same
      question in the same set of conditions as before, so its answer is the same in every combination.
@@ -86,6 +86,11 @@ function tick(ctx, s) {
   ctx.S.updateSoldier(s, ctx.b);
 }
 const D = (ctx, s, lever) => ctx.M.of(s).decided[lever];
+/* Phase E E3b: Engagement executes the controller's task for an owned squad (the uncontrolled drills are gone). */
+function owned(ctx, drill) {
+  ctx.r.BattleTacticalController = { controls: () => true, dispatch: () => true };
+  assert.ok(ctx.E.controllerCombat.start(ctx.man, ctx.b, drill), 'the ' + drill + ' task starts');
+}
 const near = (a, b, tol, what) =>
   assert.ok(Math.abs(a - b) <= tol, `${what || 'value'}: ${a} vs ${b} (±${tol})`);
 
@@ -114,6 +119,7 @@ test('react: the orient window is one recognition however many ticks it lasts, a
   const ctx = duel('?mind=react', 60);
   stress(ctx, ctx.man, 0.6);
   ctx.man.target = ctx.foe;
+  owned(ctx, 'fire');
   for (let i = 0; i < 4; i++) {
     ctx.b.time += H.AI_TICK;
     ctx.E.updateSoldier(ctx.man, ctx.b); // Engagement alone, so the preset stress stays
@@ -136,7 +142,7 @@ test('react: the orient window is one recognition however many ticks it lasts, a
 });
 
 test('react: with the lever off nothing is changed, and with the module off nothing is kept', () => {
-  for (const mode of ['?mind=observe', '?mind=aim,hesitate,shock']) {
+  for (const mode of ['?mind=observe', '?mind=aim,shock']) {
     const ctx = duel(mode);
     stress(ctx, ctx.man, 0.9);
     ctx.E.reactTime(ctx.man, ctx.b);
@@ -190,80 +196,7 @@ test('aim: each round counts once; it is changed when his group is wider, by exa
 });
 
 /* ---------------------------------------------------------------------------------------------- */
-/* hesitate */
-
-function orderBound(ctx, s) {
-  const sq = s.squad,
-    L = ctx.r.BattleLeases;
-  sq.inContact = true;
-  sq._assaultAuthorized = true;
-  sq.commandPhase = 'assault';
-  L.grant(sq, 'bound', 'squad-leader', ctx.b.time, ctx.b.time + 3.6, 'test bound', 'window expiry', {
-    team: 'alpha'
-  });
-  ctx.E.orderBound([s]);
-}
-function untilBound(ctx, s, v, seconds) {
-  for (let t = 0; t < seconds; t += H.AI_TICK) {
-    stress(ctx, s, v);
-    tick(ctx, s);
-    const st = ctx.E.stateOf(s).state;
-    if (st === 'assault' || st === 'bound') return true;
-  }
-  return false;
-}
-test('hesitate: a bound start is counted; it is changed when he waited, by the seconds he waited', () => {
-  const steady = duel('?mind=hesitate');
-  orderBound(steady, steady.man);
-  assert.ok(untilBound(steady, steady.man, 0, 3.6));
-  let d = D(steady, steady.man, 'hesitate');
-  assert.deepEqual(
-    [d.total, d.changed, d.mag, steady.man.mind.lapsed],
-    [1, 0, 0, 0],
-    'a steady man goes at once'
-  );
-  const shaky = duel('?mind=hesitate');
-  orderBound(shaky, shaky.man);
-  const from = shaky.b.time;
-  assert.ok(untilBound(shaky, shaky.man, 0.9, 3.6));
-  d = D(shaky, shaky.man, 'hesitate');
-  assert.deepEqual([d.total, d.changed], [1, 1]);
-  assert.deepEqual(d.byBand, [0, 0, 0, 1], 'broken at 0.9');
-  near(
-    d.mag,
-    shaky.b.time - from - H.AI_TICK,
-    H.AI_TICK + 1e-9,
-    'the seconds between the order and the bound'
-  );
-  assert.ok(
-    d.mag > 0.5 && d.mag <= shaky.M.tuning.MAX_HESITATION + H.AI_TICK,
-    'about what the lever asks, never past its cap'
-  );
-  assert.equal(shaky.man.mind.hesitations, 1, 'the wait itself is still counted once, as before');
-  const off = duel('?mind=observe');
-  orderBound(off, off.man);
-  assert.ok(untilBound(off, off.man, 1, 3.6));
-  d = D(off, off.man, 'hesitate');
-  assert.deepEqual([d.total, d.changed, d.mag], [1, 0, 0], 'lever off: he goes at once, nothing changed');
-});
-
-test('hesitate: an order that ended while he waited is a lapse, and no bound is counted', () => {
-  const ctx = duel('?mind=hesitate');
-  orderBound(ctx, ctx.man);
-  stress(ctx, ctx.man, 1);
-  tick(ctx, ctx.man);
-  assert.ok(ctx.E.stateOf(ctx.man).boundWaitFrom > 0, 'he is waiting');
-  ctx.r.BattleLeases.end(ctx.man.squad, 'bound', ctx.b.time, 'contact broken');
-  ctx.E.clearBoundOrders(ctx.man.squad);
-  assert.equal(ctx.man.mind.lapsed, 1, 'the wait ended without a bound');
-  assert.equal(D(ctx, ctx.man, 'hesitate').total, 0, 'so no bound was counted');
-  ctx.E.clearBoundOrders(ctx.man.squad);
-  assert.equal(ctx.man.mind.lapsed, 1, 'clearing again counts nothing: there is no wait left');
-  const idle = duel('?mind=hesitate');
-  stress(idle, idle.man, 0.2);
-  idle.E.clearBoundOrders(idle.man.squad);
-  assert.equal(idle.man.mind.lapsed, 0, 'a man who was not waiting lapses nothing');
-});
+/* hesitate: the lever went with the ordered bound in Phase E E3b; its record stays, always 0. */
 
 /* ---------------------------------------------------------------------------------------------- */
 /* shock */
@@ -319,7 +252,7 @@ test('shock: a freeze is not counted when something else stopped the decision', 
     assert.equal(ctx.E.fireAllowed(ctx.man, ctx.b), false, why);
     assert.equal(D(ctx, ctx.man, 'shock').changed, 0, why + ': the freeze did not decide it');
   }
-  const off = readyToFire('?mind=react,aim,hesitate');
+  const off = readyToFire('?mind=react,aim');
   freeze(off, off.man, 0.8);
   assert.equal(off.E.fireAllowed(off.man, off.b), true, 'lever off: a frozen man fires as before');
   assert.equal(D(off, off.man, 'shock').changed, 0);
@@ -400,23 +333,7 @@ test('shock: a burst of suppression the freeze stopped is counted, and only when
   assert.equal(D(calm, calm.man, 'shock').changed, 0, 'no freeze: nothing counted');
 });
 
-test('shock: a frozen man who was ordered to bound, or only marching, is counted by which decision it was', () => {
-  const ctx = duel('?mind=shock');
-  orderBound(ctx, ctx.man);
-  stress(ctx, ctx.man, 0.6);
-  freeze(ctx, ctx.man, 0.5);
-  tick(ctx, ctx.man);
-  assert.equal(ctx.man.mind.shockKinds.bound, 1, 'the bound he did not start');
-  assert.equal(ctx.man.mind.shockKinds.advance, 0);
-  const march = duel('?mind=shock', 400);
-  march.foe.root.position.z = 5000;
-  tick(march, march.man);
-  stress(march, march.man, 0.6);
-  freeze(march, march.man, 0.8);
-  tick(march, march.man);
-  assert.equal(march.man.mind.shockKinds.advance, 1, 'the march he did not make');
-  assert.equal(D(march, march.man, 'shock').changed, 1);
-});
+/* The frozen bound and the frozen march were uncontrolled drills (Phase E E3b; controller gap `march-shock`). */
 
 /* ---------------------------------------------------------------------------------------------- */
 /* What counting must not do. */
@@ -437,8 +354,6 @@ test("counting draws no combat RNG and writes nothing but the man's own conditio
   const dest = JSON.stringify(s.destination);
   ctx.M.noteReact(s, 0.9);
   ctx.M.noteAim(s);
-  ctx.M.noteBound(s, 1.1);
-  ctx.M.noteLapse(s);
   ctx.M.noteShock(s, 'fire');
   ctx.M.noteShock(s, 'nowhere'); // a kind nobody declared is ignored, not stored
   assert.equal(draws, 0, 'no random number');
@@ -465,13 +380,7 @@ test('a man with no condition yet, or a module that is off, is counted nowhere a
   const ctx = duel('?mind=1');
   const s = ctx.man;
   assert.equal(s.mind, undefined);
-  for (const f of [
-    () => ctx.M.noteReact(s, 1),
-    () => ctx.M.noteAim(s),
-    () => ctx.M.noteBound(s, 1),
-    () => ctx.M.noteLapse(s),
-    () => ctx.M.noteShock(s, 'fire')
-  ])
+  for (const f of [() => ctx.M.noteReact(s, 1), () => ctx.M.noteAim(s), () => ctx.M.noteShock(s, 'fire')])
     f();
   assert.equal(s.mind, undefined, 'a note never creates a condition');
   for (const f of [
@@ -484,7 +393,6 @@ test('a man with no condition yet, or a module that is off, is counted nowhere a
   stress(off, off.man, 0.9); // a condition exists, the module is off
   off.M.noteReact(off.man, 1);
   off.M.noteShock(off.man, 'fire');
-  off.M.noteBound(off.man, 2);
   assert.deepEqual(
     [D(off, off.man, 'react').total, D(off, off.man, 'shock').changed, D(off, off.man, 'hesitate').total],
     [0, 0, 0]
@@ -715,8 +623,6 @@ test('the block adds up: sides make the whole, bands make the man-seconds, bands
   ctx.M.noteReact(c, 0.8);
   ctx.M.noteShock(a, 'fire');
   ctx.M.noteShock(c, 'bound');
-  ctx.M.noteBound(c, 1.5);
-  ctx.M.noteLapse(c);
   a.mind.time = [10, 5, 3, 1];
   c.mind.time = [1, 2, 3, 4];
   a.mind.peak = 0.6;
@@ -740,11 +646,15 @@ test('the block adds up: sides make the whole, bands make the man-seconds, bands
   }
   assert.deepEqual(out.decisions.shock.kinds, { fire: 1, suppress: 0, bound: 1, advance: 0 });
   assert.equal(out.decisions.shock.total, null, 'the freeze has no denominator');
-  assert.equal(out.decisions.hesitate.lapsed, 1);
+  assert.deepEqual(
+    [out.decisions.hesitate.total, out.decisions.hesitate.lapsed],
+    [0, 0],
+    'hesitate is kept in the record, always 0 (Phase E E3b)'
+  );
   assert.deepEqual(out.decisions.react.byBand, [0, 0, 1, 1]);
   assert.equal(out.decisions.react.total, 2);
   assert.equal(
-    out.decisions.hesitate.firstAt,
+    out.decisions.react.firstAt,
     10,
     'first changed at the AI time of his last condition tick (the preset)'
   );
@@ -795,7 +705,8 @@ test('over a 10 v 10 firefight every count is consistent and the series tells th
   let saw = { react: 0, aim: 0, shock: 0, rows: 0 };
   for (const seed of [SEED, SEED + 7]) {
     H.resetIds();
-    const r = H.bootstrap();
+    /* Phase E E3b: only squads the controller holds fight. */
+    const r = H.bootstrap({ controller: true });
     r.BattleModules.unitsFor = b => (b._roster.us || []).concat(b._roster.ge || []);
     load(r, 'battle/modules/14-z-ballistic-raycast.js');
     r.BattleSoldierMind.configure('?mind=1');
@@ -818,6 +729,7 @@ test('over a 10 v 10 firefight every count is consistent and the series tells th
       facing: Math.PI,
       seed: seed + 1
     });
+    H.startBattle(r, b);
     H.run(r, b, 90, () => r.BattleSoldierMind.step(b));
     const out = r.BattleSoldierMind.telemetry(b),
       men = b._roster.us.concat(b._roster.ge).filter(s => s.mind);

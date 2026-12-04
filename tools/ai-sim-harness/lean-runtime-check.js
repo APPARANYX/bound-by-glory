@@ -67,65 +67,7 @@ test('engagement proposes combat locomotion straight to the movement resolver', 
 /* 'fireteam slots are produced by the squad-command owner' and 'committed combat plan suppresses transient cohesion
    regroup' tested the legacy march's fireteam publication and the local plan, which controlled squads never reach
    (Phase E E1). */
-test('personal contact reactions rate-limit sector churn and ignore sound-only holds', () => {
-  const setup = source => {
-    const { r } = root(),
-      b = H.makeBattle(r),
-      q = H.addSquad(r, b, {
-        id: 'us-0',
-        faction: 'us',
-        x: 0,
-        z: 0,
-        objective: { x: 0, z: 100 },
-        composition: ['rifleman']
-      });
-    const s = q.members[0];
-    q.inContact = true;
-    s.moving = true;
-    let c = { source, x: 0, z: 20, at: b.time, unit: null };
-    r.SquadAI.soldierBeliefsOn = () => true;
-    r.SquadAI.soldierContact = () => c;
-    return {
-      r,
-      b,
-      q,
-      s,
-      setContact: v => {
-        c = v;
-      }
-    };
-  };
-  const w = setup('told'),
-    E = w.r.BattleEngagement;
-  E.stateOf(w.s).state = 'advance';
-  E.updateSoldier(w.s, w.b);
-  let u = w.r.BattleCombatUrgency.summary(w.b);
-  assert.equal(u.sharedContactReactions, 1, 'first delivered report can stop and orient an advancing man');
-
-  w.b.time += 1;
-  w.setContact({ source: 'told', x: 20, z: 0, at: w.b.time, unit: null });
-  E.stateOf(w.s).state = 'advance';
-  E.updateSoldier(w.s, w.b);
-  u = w.r.BattleCombatUrgency.summary(w.b);
-  assert.equal(u.sharedContactReactions, 1, 'rapid selected-sector flip does not inject another hold');
-  assert.ok(u.sharedContactCooldownBlocks >= 1, 'rapid sector flip is counted as cooldown-blocked');
-
-  w.b.time += 5;
-  w.setContact({ source: 'told', x: 20, z: 0, at: w.b.time, unit: null });
-  E.stateOf(w.s).state = 'advance';
-  E.updateSoldier(w.s, w.b);
-  u = w.r.BattleCombatUrgency.summary(w.b);
-  assert.equal(u.sharedContactReactions, 2, 'materially different report may react again after cooldown');
-
-  const h = setup('heard'),
-    HE = h.r.BattleEngagement;
-  HE.stateOf(h.s).state = 'advance';
-  HE.updateSoldier(h.s, h.b);
-  const hu = h.r.BattleCombatUrgency.summary(h.b);
-  assert.equal(hu.sharedContactReactions, 0, 'sound-only belief does not become a movement hold');
-  assert.ok(hu.sharedContactSoundBlocks >= 1, 'sound-only movement reaction is counted as blocked');
-});
-
+/* Phase E E3b deleted module 44's shared-contact halt; its rate-limit test went with it. */
 test('resolver coalesces repeated combat intents', () => {
   const { r } = root(),
     b = H.makeBattle(r),

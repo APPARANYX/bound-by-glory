@@ -53,20 +53,6 @@ function fixture() {
   r.BattleSquadStability.updateFireteams(q, b);
   return { r, b, q, s, M: r.BattleMovementResolver, E: r.BattleEngagement };
 }
-function combat(f, visible = true) {
-  const { r, b, q, s, E } = f;
-  q.inContact = true;
-  q._assaultAuthorized = true;
-  r.BattleLeases.grant(q, 'bound', 'test', 0, 10, 'test', 'test', { team: 'alpha' });
-  s._fireteamKey = 'alpha';
-  s.target = visible ? { id: 99, dead: false, root: { position: { x: 0, y: 0, z: 40 } } } : null;
-  const e = E.stateOf(s);
-  e.state = visible ? 'engage' : 'alert';
-  e.until = 10;
-  e.reviewAt = 100;
-  e.boundOrder = true;
-  return e;
-}
 let failed = 0;
 function test(name, fn) {
   try {
@@ -96,58 +82,10 @@ test('Micro consumes Squad Leader formation without republishing Meso intent', (
   assert.equal(b._movementGoalStats.bySource['squad-stability'].requests, before);
 });
 
-test('assault mission alone does not authorize an individual rush', () => {
-  const f = fixture(),
-    e = combat(f);
-  e.boundOrder = false;
-  f.r.BattleLeases.end(f.q, 'bound', f.b.time, 'test');
-  f.E.decide(f.s, f.b, 'test no cover');
-  f.M.resolve(f.s, f.b);
-  assert.equal(e.state, 'engage');
-  assert.equal(f.s._movementResolver.last.kind, 'hold');
-});
-
-test('a consumed bound window cannot start another independent push', () => {
-  const f = fixture(),
-    e = combat(f);
-  e.boundOrder = false;
-  f.E.updateSoldier(f.s, f.b);
-  f.M.resolve(f.s, f.b);
-  assert.equal(e.state, 'engage');
-  assert.equal(f.s._movementResolver.last.kind, 'hold');
-});
-
-test('one authorized no-cover bound commits once through target loss and arrival', () => {
-  const f = fixture(),
-    e = combat(f, false),
-    { s, b, E, M } = f;
-  E.updateSoldier(s, b);
-  M.resolve(s, b);
-  assert.equal(e.state, 'assault');
-  assert.equal(e.boundOrder, false);
-  assert.equal(s._movementResolver.last.kind, 'assault-rush');
-  // The rush window is one BOUND_METERS step toward the squad goal, read live from the
-  // engagement ctx so the check follows the tactic's tuning (it was 6.5 m when written;
-  // the assertion used to hardcode it and silently rotted while unwired).
-  const bound = f.r._engagementFireStanceCtx();
-  const goal = { ...e.assaultGoal };
-  assert.ok(goal.z > bound.BOUND_ARRIVED && goal.z <= bound.BOUND_METERS);
-  b.time = 0.15;
-  E.updateSoldier(s, b);
-  M.resolve(s, b);
-  assert.deepEqual(e.assaultGoal, goal);
-  s.root.position.x = goal.x;
-  s.root.position.z = goal.z;
-  b.time = 0.3;
-  E.updateSoldier(s, b);
-  M.resolve(s, b);
-  b.time = 0.45;
-  E.updateSoldier(s, b);
-  M.resolve(s, b);
-  assert.notEqual(e.state, 'assault');
-  assert.equal(s._movementResolver.last.kind, 'hold');
-  assert.equal(s.destination.z, goal.z, 'completion must hold at arrival instead of starting another push');
-});
+/* Phase E E3b removed the Micro side of the legacy bound: the Squad Leader's bound order (`boundOrder`, consumed by
+   19b orderedBound) and decide()'s no-cover rush, with their three tests ('assault mission alone does not authorize
+   an individual rush', 'a consumed bound window cannot start another independent push', 'one authorized no-cover
+   bound commits once through target loss and arrival'). */
 
 /* Phase E E1 removed the Squad Leader's legacy bound rotation ('never calls the moving fireteam its own base of
    fire', 'a defensive mission does not issue offensive bounds'). The controller's covered bound has the same rules:
