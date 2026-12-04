@@ -53,6 +53,7 @@ STATE_PATH = STATE_DIR / "state.json"
 LOG_PATH = STATE_DIR / "watch.log"
 LOCK_PATH = STATE_DIR / "watch.lock"
 MARKER = "<!-- pr-watch -->"
+SIGNATURE = "– Ergo"
 SELF_BRANCH_PREFIXES = ("work/pr-watch-",)
 INCLUDE_SELF = os.environ.get("PR_WATCH_INCLUDE_SELF") == "1"
 PARKED_RE = re.compile(r"^\s*\[PARKED\]", re.I)
@@ -1066,7 +1067,7 @@ def review_pr(pr, state, opts, repo_slug):
         log(f"PR #{num}: {len(findings)} finding(s): " +
             "; ".join(f["key"] for f in findings) + f" — report {report}")
         if not opts.no_comment:
-            post_comment(num, body, findings, comment_text, repo_slug)
+            post_comment(num, body, findings, comment_text, repo_slug, head)
         return findings
     finally:
         remove_worktree(head_wt)
@@ -1169,7 +1170,11 @@ def compose_comment(pr, head, base_sha, findings, evidence, existing_text):
     lines = [MARKER, f"<!-- pr-watch:head={head} -->",
              f"## PR watch — `{short(head)}`", ""]
     fresh = [f for f in findings if not already_covered(f, existing_text)]
+    blocking = [f for f in findings if f["severity"] in {"BROKEN", "GAP"}]
     if fresh:
+        if not blocking:
+            lines.append("Good to test — no broken behavior or gaps found in this pass.")
+            lines.append("")
         for f in fresh:
             lines.append(f"### {f['severity']}: {f['title']}")
             lines.append(f"<!-- pr-watch:finding:{f['key']} -->")
@@ -1178,10 +1183,13 @@ def compose_comment(pr, head, base_sha, findings, evidence, existing_text):
             lines.append("**Fix:** " + f["fix"])
             lines.append("")
     elif findings:
-        lines.append("Findings in this pass are already covered by the existing review discussion.")
+        if blocking:
+            lines.append("Findings in this pass are already covered by the existing review discussion.")
+        else:
+            lines.append("Good to test — no broken behavior or gaps found in this pass.")
         lines.append("")
     else:
-        lines.append("No broken behavior found in this pass.")
+        lines.append("Good to test — no broken behavior found in this pass.")
         lines.append("")
     lines.append("### What ran")
     if evidence:
@@ -1191,6 +1199,8 @@ def compose_comment(pr, head, base_sha, findings, evidence, existing_text):
     lines.append("")
     lines.append("Browser QA, Skills Lab and benchmarks are Muse/Kit's; this pass is offline only. "
                  "Automated review by `scripts/pr_watch.py`.")
+    lines.append("")
+    lines.append(SIGNATURE)
     return "\n".join(lines) + "\n"
 
 
@@ -1206,19 +1216,25 @@ def already_covered(f, existing_text):
     return bool(f.get("keywords"))
 
 
-def post_comment(num, body, findings, existing_text, repo_slug):
+def comment_decision(findings, existing_text, head):
+    """post, already-commented, or covered (known BROKEN/GAP, nothing new)."""
+    if f"<!-- pr-watch:head={head} -->" in existing_text:
+        return "already-commented"
     fresh = [f for f in findings if not already_covered(f, existing_text)]
-    if not fresh:
-        if findings:
-            log(f"PR #{num}: all findings already covered in the discussion; not commenting")
-        elif existing_text.strip():
-            log(f"PR #{num}: no findings and discussion already exists; not commenting")
-        else:
-            body_file = STATE_DIR / f"pr{num}-comment.md"
-            body_file.write_text(body)
-            rc, out = run(["gh", "pr", "comment", str(num), "--repo", repo_slug,
-                           "--body-file", str(body_file)], timeout=120)
-            log(f"PR #{num}: clean-review comment " + ("posted" if rc == 0 else f"failed: {out[:300]}"))
+    if fresh:
+        return "post"
+    if any(f["severity"] in {"BROKEN", "GAP"} for f in findings):
+        return "covered"
+    return "post"
+
+
+def post_comment(num, body, findings, existing_text, repo_slug, head):
+    decision = comment_decision(findings, existing_text, head)
+    if decision == "already-commented":
+        log(f"PR #{num}: this head was already reviewed; not commenting")
+        return
+    if decision == "covered":
+        log(f"PR #{num}: all findings already covered in the discussion; not commenting")
         return
     body_file = STATE_DIR / f"pr{num}-comment.md"
     body_file.write_text(body)
