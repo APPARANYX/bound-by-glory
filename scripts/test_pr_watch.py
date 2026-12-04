@@ -303,6 +303,48 @@ class MovementTests(unittest.TestCase):
         self.assertEqual(notes, [])
 
 
+class CommentTests(unittest.TestCase):
+    HEAD = "a" * 40
+
+    def test_clean_comment_is_good_to_test_and_signed(self):
+        body = pr_watch.compose_comment({}, self.HEAD, "b" * 40, [], ["- `x` → 0"], "")
+        self.assertIn("Good to test", body)
+        self.assertIn("– Ergo", body)
+
+    def test_broken_finding_is_not_good_to_test(self):
+        f = pr_watch.finding("k", "BROKEN", "Something broke", "evidence", "fix it")
+        body = pr_watch.compose_comment({}, self.HEAD, "b" * 40, [f], [], "")
+        self.assertIn("### BROKEN: Something broke", body)
+        self.assertNotIn("Good to test", body)
+        self.assertIn("– Ergo", body)
+
+    def test_note_only_is_good_to_test(self):
+        f = pr_watch.finding("n", "NOTE", "A note", "evidence", "consider it")
+        body = pr_watch.compose_comment({}, self.HEAD, "b" * 40, [f], [], "")
+        self.assertIn("Good to test", body)
+        self.assertIn("### NOTE: A note", body)
+        self.assertIn("– Ergo", body)
+
+    def test_comment_decision(self):
+        head = self.HEAD
+        self.assertEqual(pr_watch.comment_decision([], "", head), "post")
+        self.assertEqual(
+            pr_watch.comment_decision([], f"<!-- pr-watch:head={head} -->", head),
+            "already-commented",
+        )
+        broken = pr_watch.finding("k", "BROKEN", "t", "e", "fix")
+        self.assertEqual(pr_watch.comment_decision([broken], "", head), "post")
+        self.assertEqual(
+            pr_watch.comment_decision([broken], "<!-- pr-watch:finding:k -->", head),
+            "covered",
+        )
+        note = pr_watch.finding("n", "NOTE", "t", "e", "fix")
+        self.assertEqual(
+            pr_watch.comment_decision([note], "<!-- pr-watch:finding:n -->", head),
+            "post",
+        )
+
+
 class DedupeTests(unittest.TestCase):
     def test_marker_and_keyword_groups(self):
         f = pr_watch.finding("k", "GAP", "t", "e", "fix", keywords=[["gap-id"], ["already", "duplicate"]])
