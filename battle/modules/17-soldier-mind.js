@@ -158,7 +158,8 @@
       lever: 'hesitate',
       layer: 'Micro (Engagement)',
       file: 'modules/19b-engagement-fire-stance.js',
-      reader: 'orderedBound',
+      reader: 'orderedBound (deleted in Phase E E3b: the controller bound does not read it yet)',
+      gap: 'bound-hesitation',
       reads: { mind: 1, hesitation: 1 },
       unit: 'seconds an ordered bound waits, 2.2 per unit of stress over 0.35 (at most 2)',
       flag: '?mind= (default on)'
@@ -168,7 +169,8 @@
       lever: 'hesitate',
       layer: 'Micro (Engagement)',
       file: 'modules/19b-engagement-fire-stance.js',
-      reader: 'orderedBound (a wait begins)',
+      reader: 'orderedBound (a wait begins; deleted in Phase E E3b)',
+      gap: 'bound-hesitation',
       reads: { noteHesitation: 1 },
       unit: 'count of waits begun',
       flag: 'always'
@@ -178,7 +180,8 @@
       lever: 'hesitate',
       layer: 'Micro (Engagement)',
       file: 'modules/19b-engagement-fire-stance.js',
-      reader: 'orderedBound (a bound starts)',
+      reader: 'orderedBound (a bound starts; deleted in Phase E E3b)',
+      gap: 'bound-hesitation',
       reads: { noteBound: 1 },
       unit: 'count of bound starts, those that waited, seconds waited',
       flag: 'always'
@@ -188,7 +191,8 @@
       lever: 'hesitate',
       layer: 'Micro (Engagement)',
       file: 'engagement.js',
-      reader: 'clearBoundOrders (the order went while he waited)',
+      reader: 'clearBoundOrders (the order went while he waited; deleted in Phase E E3b)',
+      gap: 'bound-hesitation',
       reads: { noteLapse: 1 },
       unit: 'count of waits whose order ended before the bound began',
       flag: 'always'
@@ -198,7 +202,7 @@
       lever: 'shock',
       layer: 'Micro (Engagement)',
       file: 'engagement.js',
-      reader: 'shockUntil: fireAllowed, suppress, orderedBound, advance',
+      reader: 'shockUntil: fireAllowed, suppress, advance',
       reads: { shockUntil: 1 },
       unit: 'until when he is frozen: no aimed fire, no bound start, no march (at most 1 s)',
       flag: '?mind= (default on)'
@@ -208,7 +212,7 @@
       lever: 'shock',
       layer: 'Micro (Engagement)',
       file: 'engagement.js',
-      reader: 'noteShock: fireAllowed, suppress, orderedBound, advance',
+      reader: 'noteShock: fireAllowed, suppress, advance',
       reads: { noteShock: 1 },
       unit: 'count of decisions the freeze blocked, by which decision',
       flag: 'always'
@@ -240,7 +244,7 @@
       layer: 'Micro (Engagement)',
       file: 'modules/19b-engagement-fire-stance.js',
       reader: 'underFireNow (return fire, retreat posture and squad under-fire report)',
-      reads: { recentIncoming: 1 },
+      reads: { mind: 1, recentIncoming: 1 },
       unit: 'boolean: an aimed round reached this man inside the declared under-fire window',
       flag: 'shipping/default mind mode only; false for ?mind=0, ?mind=observe and named-lever isolation arms'
     },
@@ -918,7 +922,8 @@
   function aimSigma(s) {
     return on('aim') ? 1 + AIM_GAIN * Math.pow(stressOf(s), 1.5) : 1;
   }
-  /* Seconds an ordered bound waits before he moves (Engagement.orderedBound). */
+  /* Seconds an ordered bound waits before he moves. Its reader (Engagement orderedBound) was deleted in
+     Phase E E3b; the controller's bound does not read it yet (gap bound-hesitation, roadmap section 9). */
   function hesitation(s) {
     return on('hesitate') ? clamp(HESITATE_GAIN * (stressOf(s) - HESITATE_FROM), 0, MAX_HESITATION) : 0;
   }

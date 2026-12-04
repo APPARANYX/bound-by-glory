@@ -331,8 +331,7 @@ const { requestPreview } = require('./preview_request.cjs');
         const b = __battle__,
           q = b.factions.us.squads[0],
           L = BattleLeases,
-          S = BattleSquadStability,
-          E = BattleEngagement;
+          S = BattleSquadStability;
         if (!S.leaseConflictsOn()) throw Error('conflict flag lost');
         const gameplay = () =>
           JSON.stringify([
@@ -348,14 +347,12 @@ const { requestPreview } = require('./preview_request.cjs');
         L.grant(q, 'regroup', 'squad-leader', b.time, b.time + 20, 'browser fixture', 'release', {
           missionVersion: q._macroMission?.version || 0
         });
-        E.orderBound(q.members);
         const loops = 1000,
           start = performance.now();
         for (let i = 0; i < loops; i++) S.leaseConflictDecision(q, b.time);
         const msPerQuery = (performance.now() - start) / loops;
         S.resolveLeaseConflicts(b, q);
-        if (L.get(q, 'bound') || q.members.some(s => !s.dead && !s.isPlayer && s.eng?.boundOrder))
-          throw Error('conflicting bound was not cleaned up');
+        if (L.get(q, 'bound')) throw Error('conflicting bound was not cleaned up');
         if (gameplay() !== before) throw Error('resolution changed strategic/route/stance state');
         return {
           fixture: 'owner API lease/order fixture on paused real squad; no movement injection',
@@ -421,15 +418,10 @@ const { requestPreview } = require('./preview_request.cjs');
         }
         const members = q.members.filter(s => !s.dead);
         L.grant(q, 'bound', 'squad-leader', b.time, b.time + 10, 'local pressure fixture');
-        E.orderBound(members);
         P.update(b, q, { underFire: members.length, fireSupport: members.slice(0, 2) });
         S.resolveLeaseConflicts(b, q);
-        if (
-          q._localTask.kind !== 'protect' ||
-          L.get(q, 'bound') ||
-          members.some(s => !s.isPlayer && s.eng?.boundOrder)
-        )
-          throw Error('situational protection did not reach Engagement cleanup');
+        if (q._localTask.kind !== 'protect' || L.get(q, 'bound'))
+          throw Error('situational protection did not end the bound lease');
         if (snapshot() !== before) throw Error('local policy changed strategic/route/stance state');
         return {
           natural,

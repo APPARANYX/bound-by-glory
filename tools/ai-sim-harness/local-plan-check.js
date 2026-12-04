@@ -99,7 +99,6 @@ w.r.SquadAI.squadContactsMap = () => [{ at: w.b.time, confidence: 0.1, source: '
 w.b.time = 20;
 assert.equal(P.update(w.b, w.q, report(w, Math.ceil(w.q.members.length * 0.15))).kind, 'support');
 // Immediate pressure bypasses an ordinary hold, then uses different release/entry thresholds.
-w.E.orderBound(w.q.members);
 w.q.members[0].isPlayer = true;
 w.L.grant(w.q, 'bound', 'squad-leader', 20, 30, 'fixture');
 const beforePressure = strategic(w.q);
@@ -107,11 +106,6 @@ assert.equal(P.update(w.b, w.q, report(w, Math.ceil(w.q.members.length * 0.8))).
 assert.equal(w.q._localTask.emergency, true);
 w.S.resolveLeaseConflicts(w.b, w.q);
 assert.equal(w.L.get(w.q, 'bound'), null, 'real lease resolver consumes situational protection');
-assert.ok(
-  w.q.members.slice(1).every(s => !s.eng.boundOrder),
-  'real Engagement cleanup occurs'
-);
-assert.equal(w.q.members[0].eng.boundOrder, true, 'possession is independent');
 assert.equal(strategic(w.q), beforePressure);
 assert.equal(P.update(w.b, w.q, report(w, Math.ceil(w.q.members.length * 0.3))).kind, 'protect');
 assert.notEqual(P.update(w.b, w.q, report(w, 0)).kind, 'protect', 'protection releases below exit threshold');

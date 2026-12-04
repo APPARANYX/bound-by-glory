@@ -121,8 +121,7 @@
           id: String(man.id),
           team: man._fireteamKey || teamKeyFor(man) || null,
           task: man._engagementTask || null,
-          destination: d ? copy(d) : null,
-          bound: !!(e && e.boundOrder)
+          destination: d ? copy(d) : null
         };
       });
     }

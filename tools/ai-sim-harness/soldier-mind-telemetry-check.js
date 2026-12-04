@@ -190,80 +190,9 @@ test('aim: each round counts once; it is changed when his group is wider, by exa
 });
 
 /* ---------------------------------------------------------------------------------------------- */
-/* hesitate */
-
-function orderBound(ctx, s) {
-  const sq = s.squad,
-    L = ctx.r.BattleLeases;
-  sq.inContact = true;
-  sq._assaultAuthorized = true;
-  sq.commandPhase = 'assault';
-  L.grant(sq, 'bound', 'squad-leader', ctx.b.time, ctx.b.time + 3.6, 'test bound', 'window expiry', {
-    team: 'alpha'
-  });
-  ctx.E.orderBound([s]);
-}
-function untilBound(ctx, s, v, seconds) {
-  for (let t = 0; t < seconds; t += H.AI_TICK) {
-    stress(ctx, s, v);
-    tick(ctx, s);
-    const st = ctx.E.stateOf(s).state;
-    if (st === 'assault' || st === 'bound') return true;
-  }
-  return false;
-}
-test('hesitate: a bound start is counted; it is changed when he waited, by the seconds he waited', () => {
-  const steady = duel('?mind=hesitate');
-  orderBound(steady, steady.man);
-  assert.ok(untilBound(steady, steady.man, 0, 3.6));
-  let d = D(steady, steady.man, 'hesitate');
-  assert.deepEqual(
-    [d.total, d.changed, d.mag, steady.man.mind.lapsed],
-    [1, 0, 0, 0],
-    'a steady man goes at once'
-  );
-  const shaky = duel('?mind=hesitate');
-  orderBound(shaky, shaky.man);
-  const from = shaky.b.time;
-  assert.ok(untilBound(shaky, shaky.man, 0.9, 3.6));
-  d = D(shaky, shaky.man, 'hesitate');
-  assert.deepEqual([d.total, d.changed], [1, 1]);
-  assert.deepEqual(d.byBand, [0, 0, 0, 1], 'broken at 0.9');
-  near(
-    d.mag,
-    shaky.b.time - from - H.AI_TICK,
-    H.AI_TICK + 1e-9,
-    'the seconds between the order and the bound'
-  );
-  assert.ok(
-    d.mag > 0.5 && d.mag <= shaky.M.tuning.MAX_HESITATION + H.AI_TICK,
-    'about what the lever asks, never past its cap'
-  );
-  assert.equal(shaky.man.mind.hesitations, 1, 'the wait itself is still counted once, as before');
-  const off = duel('?mind=observe');
-  orderBound(off, off.man);
-  assert.ok(untilBound(off, off.man, 1, 3.6));
-  d = D(off, off.man, 'hesitate');
-  assert.deepEqual([d.total, d.changed, d.mag], [1, 0, 0], 'lever off: he goes at once, nothing changed');
-});
-
-test('hesitate: an order that ended while he waited is a lapse, and no bound is counted', () => {
-  const ctx = duel('?mind=hesitate');
-  orderBound(ctx, ctx.man);
-  stress(ctx, ctx.man, 1);
-  tick(ctx, ctx.man);
-  assert.ok(ctx.E.stateOf(ctx.man).boundWaitFrom > 0, 'he is waiting');
-  ctx.r.BattleLeases.end(ctx.man.squad, 'bound', ctx.b.time, 'contact broken');
-  ctx.E.clearBoundOrders(ctx.man.squad);
-  assert.equal(ctx.man.mind.lapsed, 1, 'the wait ended without a bound');
-  assert.equal(D(ctx, ctx.man, 'hesitate').total, 0, 'so no bound was counted');
-  ctx.E.clearBoundOrders(ctx.man.squad);
-  assert.equal(ctx.man.mind.lapsed, 1, 'clearing again counts nothing: there is no wait left');
-  const idle = duel('?mind=hesitate');
-  stress(idle, idle.man, 0.2);
-  idle.E.clearBoundOrders(idle.man.squad);
-  assert.equal(idle.man.mind.lapsed, 0, 'a man who was not waiting lapses nothing');
-});
+/* hesitate: its telemetry tests went with 19b orderedBound in Phase E E3b (only legacy squads ordered that
+   bound). The decided.hesitate, hesitations and lapsed fields stay in the schema and read 0 until the
+   controller bound reads the lever (gap bound-hesitation, controller-gaps-check.js). */
 
 /* ---------------------------------------------------------------------------------------------- */
 /* shock */
@@ -400,14 +329,7 @@ test('shock: a burst of suppression the freeze stopped is counted, and only when
   assert.equal(D(calm, calm.man, 'shock').changed, 0, 'no freeze: nothing counted');
 });
 
-test('shock: a frozen man who was ordered to bound, or only marching, is counted by which decision it was', () => {
-  const ctx = duel('?mind=shock');
-  orderBound(ctx, ctx.man);
-  stress(ctx, ctx.man, 0.6);
-  freeze(ctx, ctx.man, 0.5);
-  tick(ctx, ctx.man);
-  assert.equal(ctx.man.mind.shockKinds.bound, 1, 'the bound he did not start');
-  assert.equal(ctx.man.mind.shockKinds.advance, 0);
+test('shock: a frozen man who was only marching is counted as the march he did not make', () => {
   const march = duel('?mind=shock', 400);
   march.foe.root.position.z = 5000;
   tick(march, march.man);

@@ -62,6 +62,9 @@ function problems(M, found, exists) {
       tooling.push(row.file);
       continue;
     }
+    /* A row whose reader was deleted with legacy (Phase E) names its controller gap and reads nothing in
+       the source; the gaps test below holds it to a pinned gap. */
+    if (row.gap) continue;
     const at = (declared[row.file] ||= { members: {}, rows: 0 });
     at.rows++;
     for (const [member, n] of Object.entries(row.reads || {}))
@@ -262,6 +265,17 @@ test('every lever has a row that reads it and a row that counts what it did', ()
   }
 });
 
+test('a row whose reader Phase E deleted names a controller gap pinned in controller-gaps-check.js and roadmap section 9', () => {
+  const gaps = fs.readFileSync(path.join(__dirname, 'controller-gaps-check.js'), 'utf8'),
+    roadmap = fs.readFileSync(path.join(__dirname, '../../docs/architecture/AI_SKILLS_ROADMAP.md'), 'utf8'),
+    ids = [...new Set(M.READERS.filter(r => r.gap).map(r => r.gap))];
+  assert.deepEqual(ids, ['bound-hesitation']);
+  for (const id of ids) {
+    assert.ok(gaps.includes("controllerGap('" + id + "'"), id + ' is pinned as a controller gap');
+    assert.ok(roadmap.includes('`' + id + '`'), id + ' is listed in the roadmap');
+  }
+});
+
 test('the source reads stress exactly where the table says, file by file and member by member', () => {
   assert.deepEqual(problems(M, found, exists), []);
 });
@@ -376,9 +390,9 @@ test('a listed read that is gone fails', () => {
     'the roll-up is no longer read'
   );
   fails(
-    mutated('modules/19b-engagement-fire-stance.js', src => src.replace(/M\.hesitation\(s\)/g, '0')),
-    /stale row: modules\/19b-engagement-fire-stance\.js no longer reads hesitation/,
-    'the hesitation lever is gone from the fire/stance module'
+    mutated('modules/19b-engagement-fire-stance.js', src => src.replace(/M\.recentIncoming\(/g, 'M.other(')),
+    /stale row: modules\/19b-engagement-fire-stance\.js no longer reads recentIncoming/,
+    'the incoming-fire read is gone from the fire/stance module'
   );
 });
 

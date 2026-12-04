@@ -186,8 +186,6 @@
         contactAt: -999,
         reviewAt: 0,
         setUpSince: 0,
-        boundOrder: false,
-        boundWaitFrom: 0,
         suppressOrder: false,
         burstLeft: SUPPRESS_BURST,
         burstPauseUntil: 0,
@@ -336,7 +334,6 @@
   function stationClaimed(s) {
     if (!s.eng) return;
     s.eng.cover = null;
-    s.eng.boundOrder = false;
     s.eng.suppressOrder = false;
   }
   // A firing station was released: the look direction it set goes, and the gun is no longer set up.
@@ -375,7 +372,7 @@
      canCrawlTo), fire permission and suppression (movingTooFast/fireAllowed/tryFire/suppress),
      fire-control targeting and observation (fireControlTarget/firingLineClear/proneLineClear/
      crestPrepPoint/fireControlObservation/fireControlReady/prepareFireControl), the bound
-     (squadForward/boundForward/orderedBound) and the fire position (PORT_ON/portTarget/
+     (squadForward/boundForward) and the fire position (PORT_ON/portTarget/
      portLines/portSolve/station/legacyStation). This file keeps the machine they serve: STATES,
      REQUESTS, transition, move and the drill, plus every constant its export's tuning reads.
      The wiring is the same reversed install as the cover and stress modules: the ctx below
@@ -409,19 +406,13 @@
       transition: transition,
       move: move,
       holdPosition: holdPosition,
-      findCover: findCover,
-      assault: assault,
       bound: bound,
       AIM_CONE: AIM_CONE,
       AIM_SETTLE: AIM_SETTLE,
       ALERT_HOLD: ALERT_HOLD,
       ALERT_LATCH: ALERT_LATCH,
-      BOUND_ARRIVED: BOUND_ARRIVED,
-      BOUND_BACK_ALLOW: BOUND_BACK_ALLOW,
-      BOUND_METERS: BOUND_METERS,
       CONTACT_STANCE: CONTACT_STANCE,
       COVER_FIRE: COVER_FIRE,
-      COVER_RANGE_UNDER_FIRE: COVER_RANGE_UNDER_FIRE,
       COVER_STANCE: COVER_STANCE,
       GUNNER_SETUP: GUNNER_SETUP,
       MOVE_FIRE_FRACTION: MOVE_FIRE_FRACTION,
@@ -520,9 +511,6 @@
   }
   function boundForward(s) {
     return fireStanceImpl().boundForward(s);
-  }
-  function orderedBound(s, battle) {
-    return fireStanceImpl().orderedBound(s, battle);
   }
   function station(s, battle) {
     return fireStanceImpl().station(s, battle);
@@ -1243,7 +1231,6 @@
     var e = state(s);
     s.state = 'advance';
     s.setUp = false;
-    if (orderedBound(s, battle)) return;
     if (s.target) {
       transition(s, battle, 'orient', reactTime(s, battle), 'contact');
       return orient(s, battle);
@@ -1610,7 +1597,6 @@
     var e = state(s),
       p = posOf(s);
     s.state = 'engage';
-    if (!controlled && orderedBound(s, battle)) return;
     if (!s.target) {
       if (controlled) return;
       transition(s, battle, 'alert', ALERT_HOLD, 'target lost');
@@ -1751,7 +1737,6 @@
     }
     s.state = 'alert';
     s.setUp = false;
-    if (orderedBound(s, battle)) return;
     if (s.target) {
       transition(s, battle, 'orient', reactTime(s, battle) * 0.6, 're-acquired');
       return orient(s, battle);
@@ -1932,7 +1917,6 @@
           ACTING[es.state] === 1
         )
           continue;
-        if (bounding && es.boundOrder) continue;
         var own = personal ? api.soldierContact(s, battle) : contact;
         if (!own || !isFinite(+own.x) || !isFinite(+own.z)) continue;
         /* A callout or gunshot is enough to orient and prepare a man, not enough to make him
@@ -2192,25 +2176,6 @@
       reacting: broken,
       fled: fled
     };
-  }
-  /* The Squad Leader's bound order, stored as Micro state and consumed once by orderedBound(). */
-  function orderBound(movers) {
-    for (var i = 0; i < movers.length; i++) {
-      if (movers[i].isPlayer) continue;
-      var e = state(movers[i]);
-      e.boundOrder = true;
-      e.suppressOrder = false;
-    }
-  }
-  function clearBoundOrders(sq) {
-    var a = (sq && sq.members) || [],
-      M = mind();
-    for (var i = 0; i < a.length; i++)
-      if (!a[i].dead && !a[i].isPlayer) {
-        if (M && state(a[i]).boundWaitFrom) M.noteLapse(a[i]); // he was still waiting: that bound never began
-        state(a[i]).boundOrder = false;
-        state(a[i]).boundWaitFrom = 0; // a wait belongs to the order it was made for
-      }
   }
 
   function resetSoldier(s) {
@@ -2613,8 +2578,6 @@
     extensionOrder: EXT.order,
     updateSoldier: updateSoldier,
     updateSquad: updateSquad,
-    orderBound: orderBound,
-    clearBoundOrders: clearBoundOrders,
     coveredBoundTelemetry: function (battle) {
       var maneuver = root.BattleTacticalCoveredManeuver,
         controller = maneuver && maneuver.telemetry(battle);

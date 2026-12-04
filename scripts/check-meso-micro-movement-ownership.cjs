@@ -64,7 +64,6 @@ function combat(f, visible = true) {
   e.state = visible ? 'engage' : 'alert';
   e.until = 10;
   e.reviewAt = 100;
-  e.boundOrder = true;
   return e;
 }
 let failed = 0;
@@ -99,7 +98,6 @@ test('Micro consumes Squad Leader formation without republishing Meso intent', (
 test('assault mission alone does not authorize an individual rush', () => {
   const f = fixture(),
     e = combat(f);
-  e.boundOrder = false;
   f.r.BattleLeases.end(f.q, 'bound', f.b.time, 'test');
   f.E.decide(f.s, f.b, 'test no cover');
   f.M.resolve(f.s, f.b);
@@ -110,44 +108,15 @@ test('assault mission alone does not authorize an individual rush', () => {
 test('a consumed bound window cannot start another independent push', () => {
   const f = fixture(),
     e = combat(f);
-  e.boundOrder = false;
   f.E.updateSoldier(f.s, f.b);
   f.M.resolve(f.s, f.b);
   assert.equal(e.state, 'engage');
   assert.equal(f.s._movementResolver.last.kind, 'hold');
 });
 
-test('one authorized no-cover bound commits once through target loss and arrival', () => {
-  const f = fixture(),
-    e = combat(f, false),
-    { s, b, E, M } = f;
-  E.updateSoldier(s, b);
-  M.resolve(s, b);
-  assert.equal(e.state, 'assault');
-  assert.equal(e.boundOrder, false);
-  assert.equal(s._movementResolver.last.kind, 'assault-rush');
-  // The rush window is one BOUND_METERS step toward the squad goal, read live from the
-  // engagement ctx so the check follows the tactic's tuning (it was 6.5 m when written;
-  // the assertion used to hardcode it and silently rotted while unwired).
-  const bound = f.r._engagementFireStanceCtx();
-  const goal = { ...e.assaultGoal };
-  assert.ok(goal.z > bound.BOUND_ARRIVED && goal.z <= bound.BOUND_METERS);
-  b.time = 0.15;
-  E.updateSoldier(s, b);
-  M.resolve(s, b);
-  assert.deepEqual(e.assaultGoal, goal);
-  s.root.position.x = goal.x;
-  s.root.position.z = goal.z;
-  b.time = 0.3;
-  E.updateSoldier(s, b);
-  M.resolve(s, b);
-  b.time = 0.45;
-  E.updateSoldier(s, b);
-  M.resolve(s, b);
-  assert.notEqual(e.state, 'assault');
-  assert.equal(s._movementResolver.last.kind, 'hold');
-  assert.equal(s.destination.z, goal.z, 'completion must hold at arrival instead of starting another push');
-});
+/* Phase E E3b deleted 19b orderedBound, the Engagement bound a legacy Squad Leader's order started ('one
+   authorized no-cover bound commits once through target loss and arrival'). Controlled squads bound through
+   the controller's covered maneuver (tactical-covered-maneuver-check.js). */
 
 /* Phase E E1 removed the Squad Leader's legacy bound rotation ('never calls the moving fireteam its own base of
    fire', 'a defensive mission does not issue offensive bounds'). The controller's covered bound has the same rules:

@@ -64,28 +64,12 @@ function obstacles(w, obs) {
   obs.__physicalFootprints = obs;
   obs.__physicalVersion = 1;
 }
-function order(w) {
-  w.E.resetSoldier(w.s);
-  const e = w.E.stateOf(w.s);
-  e.state = 'engage';
-  e.boundOrder = true;
-  w.E.updateSoldier(w.s, w.b);
-  return e;
-}
 function assess(w, point) {
   return w.C.boundRoute(w.s, w.b, point, w.C.boundThreats(w.s, w.b));
 }
-const off = world('?coveredBounds=1');
-assert.equal(off.C.coveredBoundsOn(), false, 'cannot activate without localPlan');
-const legacy = order(off);
-assert.equal(legacy.state, 'assault', 'default policy retains exposed legacy fallback');
-assert.equal(legacy.coveredBound, undefined);
-const open = world();
-const denied = order(open);
-assert.notEqual(denied.state, 'assault', 'no safe route never issues an objective rush');
-assert.equal(denied.boundOrder, false);
-assert.equal(denied.coveredBound.rejected, 1);
-assert.equal(denied.assaultGoal, undefined);
+/* Phase E E3b deleted 19b orderedBound, the only caller that executed a covered bound through Engagement
+   (findCover's coveredRoute filter went with it). What stays is the shared geometry: boundThreats and
+   boundRoute, read by the controller's covered maneuver (13e), 11 individuality and 15o postures. */
 const w = world();
 obstacles(w, [Object.assign(hedge(), { type: 'wall', height: 1.1 })]);
 // Lateral short movement stays behind the physical face from reported front contact.
@@ -98,76 +82,11 @@ assert.equal(
   'eligibility has no command/stance/movement writes'
 );
 assert.equal(w.C.current(w.s, w.b), null, 'pure preview does not reserve');
-const e = order(w);
-assert.equal(e.state, 'bound', 'shipping Engagement adopts a safe real cover slot');
-assert.equal(e.coveredBound.accepted, 1);
-assert.ok(e.cover && w.C.current(w.s, w.b), 'one existing Engagement cover reservation');
-assert.equal(e.stance, 'crouch', 'existing bound executor owns stance');
-assert.ok(e.cover.z > w.s.root.position.z, 'actual selected goal advances');
-assert.equal(
-  w.s._movementResolver.combat.kind,
-  'cover-bound',
-  'existing resolver receives the actual Micro movement proposal'
-);
-assert.deepEqual(w.s._movementResolver.combat.point, { x: e.cover.x, z: e.cover.z });
-const finish = { x: e.cover.x, z: e.cover.z },
-  start = { x: w.s.root.position.x, z: w.s.root.position.z };
-const enemy = H.addSquad(w.r, w.b, {
-  id: 'ge-fire',
-  faction: 'ge',
-  x: 0,
-  z: 60,
-  objective: { x: 0, z: -50 },
-  composition: ['rifleman']
-}).members[0];
-w.s.target = enemy;
-for (let i = 0; i < 80; i++) {
-  w.b.time += 0.15;
-  w.E.updateSoldier(w.s, w.b);
-  w.r.BattleMovementResolver.resolve(w.s, w.b);
-  H.stepMovement(w.b, w.s, 0.15);
-}
-assert.ok(
-  Math.hypot(w.s.root.position.x - finish.x, w.s.root.position.z - finish.z) < 0.45,
-  'shipping movement executor reaches the adopted cover'
-);
-assert.ok(
-  Math.hypot(w.s.root.position.x - start.x, w.s.root.position.z - start.z) > 0.75,
-  'positive fixture makes physical progress'
-);
-assert.ok(w.b.events.fired > 0, 'existing Engagement resumes real firing after the covered bound');
-console.log(
-  'covered bound causal execution: ' +
-    JSON.stringify({
-      metres: Math.hypot(w.s.root.position.x - start.x, w.s.root.position.z - start.z),
-      arrivedDistance: Math.hypot(w.s.root.position.x - finish.x, w.s.root.position.z - finish.z),
-      shots: w.b.events.fired,
-      state: e.state
-    })
-);
-// Restore simulation time/contact for subsequent independent geometry checks.
-w.b.time = 5;
-const unavailable = world();
-unavailable.q._assaultAuthorized = false;
-assert.equal(
-  order(unavailable).coveredBound,
-  undefined,
-  'no tactical authority without current squad authorization'
-);
-const possessed = world();
-possessed.s.isPlayer = true;
-possessed.E.orderBound([possessed.s]);
-assert.ok(!possessed.E.stateOf(possessed.s).boundOrder, 'shipping publisher never orders the possessed man');
-assert.equal(possessed.E.stateOf(possessed.s).coveredBound, undefined);
 // The exposed end-of-hedge flank is a negative control, not a rewarded lateral detour.
 assert.equal(assess(w, { x: 16, z: -4 }).eligible, false);
 Object.assign(w.s.root.position, { x: -18, z: 0 });
 Object.assign(w.contact, { x: 60, z: 0 });
 assert.equal(assess(w, { x: -15, z: 4 }).eligible, false, 'end-on flank loses the physical mask');
-const flank = order(w);
-assert.notEqual(flank.state, 'assault');
-if (flank.coveredBound.accepted)
-  assert.equal(assess(w, flank.cover).eligible, true, 'only a still-masked alternative can be adopted');
 // Distant cover endpoints do not excuse an exposed middle segment.
 const gap = world();
 obstacles(gap, [
@@ -206,12 +125,9 @@ assert.equal(
   0,
   'over-budget known sectors cannot be silently dropped'
 );
-// Same-object restart: the existing Engagement reset removes nonempty decision counters.
-assert.ok(w.E.coveredBoundTelemetry(w.b).attempts > 0);
-w.q.members.forEach(s => w.E.resetSoldier(s));
+// A report from after the clock (a restart rewinds it) is not a threat.
 w.b.time = 0;
-assert.equal(w.E.coveredBoundTelemetry(w.b).attempts, 0);
 assert.equal(w.C.boundThreats(w.s, w.b).length, 0);
 console.log(
-  'covered-bounds-check: PASS (safe shipping adoption, no-safe-route, exposed hedge/gap, observed-only geometry, OFF and restart)'
+  'covered-bounds-check: PASS (masked lateral route, pure assessment, exposed hedge/gap, observed-only geometry, restart)'
 );

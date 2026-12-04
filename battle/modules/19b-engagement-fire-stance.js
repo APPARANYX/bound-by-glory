@@ -10,7 +10,7 @@
    fightingStance), fire permission and suppression (movingTooFast, fireAllowed, tryFire,
    suppress), fire-control targeting and observation (fireControlTarget, stanceProxy,
    firingLineClear, proneLineClear, crestPrepPoint, fireControlObservation, fireControlReady,
-   prepareFireControl), the bound (squadForward, boundForward, orderedBound) and the fire
+   prepareFireControl), the bound (squadForward, boundForward) and the fire
    position (PORT_ON, portTarget, portLines, portSolve, station, legacyStation).
 
    Wiring is the reverse of the 15m -> 16 pattern (same as the cover and stress modules):
@@ -51,19 +51,13 @@
       transition = ctx.transition,
       move = ctx.move,
       holdPosition = ctx.holdPosition,
-      findCover = ctx.findCover,
-      assault = ctx.assault,
       bound = ctx.bound,
       AIM_CONE = ctx.AIM_CONE,
       AIM_SETTLE = ctx.AIM_SETTLE,
       ALERT_HOLD = ctx.ALERT_HOLD,
       ALERT_LATCH = ctx.ALERT_LATCH,
-      BOUND_ARRIVED = ctx.BOUND_ARRIVED,
-      BOUND_BACK_ALLOW = ctx.BOUND_BACK_ALLOW,
-      BOUND_METERS = ctx.BOUND_METERS,
       CONTACT_STANCE = ctx.CONTACT_STANCE,
       COVER_FIRE = ctx.COVER_FIRE,
-      COVER_RANGE_UNDER_FIRE = ctx.COVER_RANGE_UNDER_FIRE,
       COVER_STANCE = ctx.COVER_STANCE,
       GUNNER_SETUP = ctx.GUNNER_SETUP,
       MOVE_FIRE_FRACTION = ctx.MOVE_FIRE_FRACTION,
@@ -645,123 +639,6 @@
       return squadForward(s);
     }
 
-    /* One Squad Leader permission produces one displacement. Cover and a no-cover rush use the same
-     engagement lifecycle, so target flicker cannot create a second, invisible movement drill. */
-    function orderedBound(s, battle) {
-      var e = state(s),
-        sq = s.squad;
-      if (
-        !e.boundOrder ||
-        !sq ||
-        !sq._assaultAuthorized ||
-        !root.BattleLeases.holds(sq, 'bound', battle.time)
-      )
-        return false;
-      if (
-        SA().isMachineGun(s) ||
-        s.reloading ||
-        s.clearingStoppage ||
-        s.outOfAmmo ||
-        s.suppressedUntil > battle.time
-      )
-        return false;
-      /* A man who has been through it takes a moment before he goes. The order stands meanwhile: the wait
-       is capped under the Squad Leader's bound window, so he still moves, later and raggedly, which is
-       how a shaken fireteam bounds. A man frozen by what he just saw does not start one at all. */
-      if (battle.time < shockUntil(s)) {
-        noteShock(s, 'bound');
-        return false;
-      }
-      var M = mind(),
-        wait = M ? M.hesitation(s) : 0;
-      if (wait > 0) {
-        if (!e.boundWaitFrom) {
-          e.boundWaitFrom = battle.time;
-          M.noteHesitation(s);
-        }
-        if (battle.time - e.boundWaitFrom < wait) return false;
-      }
-      if (M) M.noteBound(s, e.boundWaitFrom ? battle.time - e.boundWaitFrom : 0);
-      e.boundWaitFrom = 0;
-      e.boundOrder = false;
-      var threat = s.target,
-        known = knownThreat(s, battle);
-      if (!threat && known) threat = { root: { position: known } };
-      var C = root.BattleCoverPositions,
-        covered = C.coveredBoundsOn(),
-        audit = null;
-      if (covered) {
-        var threats = C.boundThreats(s, battle);
-        audit = {
-          threats: threats,
-          candidates: 0,
-          samples: 0,
-          reason: threats.length ? 'no-viable-cover' : 'unknown-contact'
-        };
-        threat = threats.length ? { root: { position: threats[0] } } : null;
-      }
-      /* A bound is a move forward: its cover may sit a little to the side or behind (BOUND_BACK_ALLOW)
-       but never walk him back behind where he is. 44's forward guard only covers the `assault`
-       phase, and bounds are also ordered in `capture` and `clear-town` (backward-orders probe: most
-       backward authorized bounds). With no cover ahead he rushes toward the objective instead. */
-      var fwd = boundForward(s),
-        cover =
-          covered && !audit.threats.length
-            ? null
-            : findCover(s, battle, {
-                maxRange: covered ? C.boundTuning().maxDistance : COVER_RANGE_UNDER_FIRE,
-                forward: fwd,
-                evade: s.suppressedUntil > battle.time,
-                notBehind: fwd ? { axis: fwd, allow: BOUND_BACK_ALLOW } : null,
-                threat: threat,
-                coveredRoute: audit
-              });
-      if (covered) {
-        var stats =
-          e.coveredBound ||
-          (e.coveredBound = { attempts: 0, accepted: 0, rejected: 0, candidates: 0, samples: 0 });
-        stats.attempts++;
-        stats[cover ? 'accepted' : 'rejected']++;
-        stats.candidates += audit.candidates;
-        stats.samples += audit.samples;
-        stats.at = battle.time;
-        stats.reason = cover ? 'covered-segment' : audit.reason;
-        // Consume this order, keep fighting here. No exposed objective-rush fallback.
-        if (!cover) return false;
-      }
-      if (cover) {
-        e.cover = cover;
-        transition(
-          s,
-          battle,
-          'bound',
-          Math.max(3, cover.distance / Math.max(0.6, s.speed * 0.6) + 2),
-          'authorized fireteam bound: cover'
-        );
-        bound(s, battle);
-        return true;
-      }
-      var p = posOf(s),
-        goal = sq.objective || sq.home,
-        dx = goal && goal.x - p.x,
-        dz = goal && goal.z - p.z,
-        len = Math.hypot(dx, dz);
-      if (!isFinite(len) || len <= BOUND_ARRIVED) return false;
-      var step = Math.min(BOUND_METERS, len),
-        next = { x: p.x + (dx / len) * step, z: p.z + (dz / len) * step };
-      if (root.BattleMovementProgress && !root.BattleMovementProgress.candidateAllowed(s, battle, next))
-        return false;
-      transition(
-        s,
-        battle,
-        'assault',
-        Math.max(3, step / Math.max(0.6, s.speed * 0.6) + 2),
-        'authorized fireteam bound'
-      );
-      e.assaultGoal = next;
-      assault(s, battle);
-      return true;
-    }
     var PORT_ON = !(typeof location !== 'undefined' && /[?&]windowPort=0\b/.test(location.search || ''));
     function portTarget(s, battle) {
       var tp = posOf(s.target);
@@ -920,7 +797,6 @@
       fireControlReady: fireControlReady,
       prepareFireControl: prepareFireControl,
       boundForward: boundForward,
-      orderedBound: orderedBound,
       station: station
     };
   };

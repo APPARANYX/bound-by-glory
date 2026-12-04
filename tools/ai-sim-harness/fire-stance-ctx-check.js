@@ -13,7 +13,7 @@ globalThis.location = { search: '?tacticalController=new' };
    file pins:
 
      - install: the module global exists, the factory takes exactly one ctx, every name the
-       moved bodies consume reaches it defined (the 21 closure utilities and 19 constants);
+       moved bodies consume reaches it defined (the 18 closure utilities and 16 constants);
      - seam: the parent's delegating closures keep the pre-split names and arities, the tuning
        export still reads the parent-side constants (same objects the ctx hands over), and a
        bad api is rejected by the attach sink without disturbing the installed one;
@@ -39,12 +39,8 @@ const CTX_KEYS = [
   'AIM_SETTLE',
   'ALERT_HOLD',
   'ALERT_LATCH',
-  'BOUND_ARRIVED',
-  'BOUND_BACK_ALLOW',
-  'BOUND_METERS',
   'CONTACT_STANCE',
   'COVER_FIRE',
-  'COVER_RANGE_UNDER_FIRE',
   'COVER_STANCE',
   'GUNNER_SETUP',
   'MOVE_FIRE_FRACTION',
@@ -55,13 +51,11 @@ const CTX_KEYS = [
   'SUPPRESS_BURST',
   'SUPPRESS_PAUSE',
   'USEFUL_COVER',
-  'assault',
   'bound',
   'combatThreat',
   'dist',
   'facingError',
   'field',
-  'findCover',
   'holdPosition',
   'jitter',
   'knownThreat',
@@ -102,7 +96,6 @@ const API = [
   'fireControlReady',
   'prepareFireControl',
   'boundForward',
-  'orderedBound',
   'station'
 ];
 

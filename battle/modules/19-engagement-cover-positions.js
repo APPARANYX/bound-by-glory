@@ -778,16 +778,6 @@
           rejected('unreachable-memory');
           continue;
         }
-        if (opts.coveredRoute) {
-          var assessment = boundRoute(s, battle, pt, opts.coveredRoute.threats);
-          opts.coveredRoute.candidates++;
-          opts.coveredRoute.samples += assessment.samples;
-          opts.coveredRoute.reason = assessment.reason;
-          if (!assessment.eligible) {
-            rejected(assessment.reason);
-            continue;
-          }
-        }
         var anchor = s.orderDestination || (s.squad && s.squad.orderAnchor);
         if (leads && anchor && dist(pt.x, pt.z, anchor.x, anchor.z) > 18) {
           rejected('leader-anchor-limit');
@@ -828,7 +818,6 @@
       var incumbent = state(s).state === 'bound' && state(s).cover,
         claim = currentCover(s, battle);
       if (
-        !opts.coveredRoute &&
         best &&
         incumbent &&
         claim &&

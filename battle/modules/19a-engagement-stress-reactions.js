@@ -561,7 +561,6 @@
         e.refuge = null;
         e.refugeHere = false;
         e.refugeTries = 0;
-        e.boundOrder = false;
         e.suppressOrder = false;
         e.cover = null;
         if (want === 'rage') {

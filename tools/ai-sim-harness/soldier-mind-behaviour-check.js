@@ -155,68 +155,9 @@ test('aim: the shot group widens with stress, only with the lever on', () => {
   }
 });
 
-/* An ordered bound: the Squad Leader's lease is 3.6 s and the order dies with it. */
-function orderBound(ctx, s) {
-  const sq = s.squad,
-    L = ctx.r.BattleLeases;
-  sq.inContact = true;
-  sq._assaultAuthorized = true;
-  sq.commandPhase = 'assault';
-  L.grant(sq, 'bound', 'squad-leader', ctx.b.time, ctx.b.time + 3.6, 'test bound', 'window expiry', {
-    team: 'alpha'
-  });
-  ctx.E.orderBound([s]);
-  return ctx.b.time;
-}
-function startedBound(ctx, s, v, seconds) {
-  const at = orderBound(ctx, s);
-  for (let t = 0; t < seconds; t += H.AI_TICK) {
-    stress(ctx, s, v);
-    tick(ctx, s);
-    const st = ctx.E.stateOf(s).state;
-    if (st === 'assault' || st === 'bound') return ctx.b.time - at;
-  }
-  return null;
-}
-test('hesitate: a steady man bounds at once, a rattled one waits, none waits past the lease', () => {
-  const c1 = duel('?mind=hesitate');
-  const t0 = startedBound(c1, c1.man, 0, 3.6);
-  assert.ok(t0 !== null && t0 <= H.AI_TICK + 1e-9, `a steady man goes on the next tick (${t0})`);
-  const c2 = duel('?mind=hesitate');
-  const t9 = startedBound(c2, c2.man, 0.9, 3.6);
-  const want = c2.M.tuning.MAX_HESITATION;
-  assert.ok(t9 !== null, 'a rattled man still goes: the order stands while he steels himself');
-  assert.ok(
-    t9 >= 2.2 * (0.9 - 0.35) - H.AI_TICK && t9 <= want + 2 * H.AI_TICK,
-    `he waited about ${(2.2 * 0.55).toFixed(2)} s (${t9})`
-  );
-  assert.ok(t9 < 3.6, 'inside the bound window');
-  assert.equal(c2.man.mind.hesitations, 1, 'counted once');
-  const c3 = duel('?mind=hesitate');
-  const t10 = startedBound(c3, c3.man, 1, 3.6);
-  assert.ok(
-    t10 !== null && t10 <= want + 2 * H.AI_TICK && t10 < 3.6,
-    `even broken he goes within the window (${t10})`
-  );
-  const off = duel('?mind=observe');
-  const toff = startedBound(off, off.man, 1, 3.6);
-  assert.ok(toff !== null && toff <= H.AI_TICK + 1e-9, 'lever off: no waiting at all');
-});
-
-test('hesitate: an order that lapsed while he waited is dropped, and does not carry into the next one', () => {
-  const ctx = duel('?mind=hesitate');
-  orderBound(ctx, ctx.man);
-  const e = ctx.E.stateOf(ctx.man);
-  stress(ctx, ctx.man, 1);
-  tick(ctx, ctx.man);
-  assert.ok(e.boundWaitFrom > 0, 'he is waiting');
-  ctx.r.BattleLeases.end(ctx.man.squad, 'bound', ctx.b.time, 'contact broken');
-  ctx.E.clearBoundOrders(ctx.man.squad);
-  tick(ctx, ctx.man);
-  assert.equal(e.boundWaitFrom, 0, 'the wait is forgotten with the order');
-  assert.notEqual(e.state, 'assault');
-});
-
+/* The hesitate lever's behaviour tests (a rattled man waits before an ordered bound, a lapsed order drops the
+   wait) went with 19b orderedBound in Phase E E3b: only legacy squads ordered that bound. The lever is the
+   recorded controller gap bound-hesitation (controller-gaps-check.js, roadmap section 9). */
 /* Shock. The man has no target and a formation slot ahead of him: normally he walks. */
 function marching(mode) {
   const ctx = duel(mode, 400);
@@ -275,14 +216,6 @@ test('shock: a man who is only advancing stops and crouches for it, then goes on
   );
 });
 
-test('shock: a man ordered to bound does not start one while frozen', () => {
-  const ctx = duel('?mind=shock');
-  orderBound(ctx, ctx.man);
-  ctx.M.of(ctx.man).shockUntil = ctx.b.time + 0.5;
-  tick(ctx, ctx.man);
-  assert.ok(['assault', 'bound'].indexOf(ctx.E.stateOf(ctx.man).state) < 0, 'frozen, he stays put');
-});
-
 /* The Squad Leader's group morale (module 16, on by default) reads the squad roll-up through the module, so it is a lever
    like the others: `?mind=observe` stays identical to `?mind=0` (soldier-mind-check.js plays a whole battle both ways). */
 test('morale lever: the squad mean the Squad Leader reads is the roll-up with the lever on, calm men with it off, observing or not listed', () => {
@@ -304,7 +237,7 @@ test('morale lever: the squad mean the Squad Leader reads is the roll-up with th
 });
 
 /* All levers together across a whole firefight: they act, and they act on real men. */
-test('over a 10 v 10 firefight the levers fire: men freeze, and hesitate before bounds, and none of it throws', () => {
+test('over a 10 v 10 firefight the levers fire: men freeze, and none of it throws', () => {
   let shocks = 0,
     scaled = 0;
   for (const seed of [SEED, SEED + 7]) {
