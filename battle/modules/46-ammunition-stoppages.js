@@ -190,11 +190,8 @@
   }
   function startReload(s, battle) {
     if (!s || !s.weapon || s.reloading || s.clearingStoppage) return false;
-    var P = root.BattleTacticalSoldierPolicy;
     if (
-      P &&
-      P.enabled(s, battle, 'weapon.reload') &&
-      !P.select(s, battle, 'weapon.reload', {
+      !root.BattleTacticalSoldierPolicy.select(s, battle, 'weapon.reload', {
         armed: !!s.weapon,
         fled: !!(s.eng && s.eng.fledPhase),
         reloading: !!s.reloading,

@@ -1112,22 +1112,15 @@
         SA().isMachineGun(s) &&
         controllerCombatTasks.has(s) &&
         controllerCombatTasks.get(s).drill === 'suppress');
+    /* The soldier chooser (13k): the controller's for a man it holds, the same pure choice otherwise. */
     var microPolicy = root.BattleTacticalSoldierPolicy,
-      handback =
-        microPolicy && microPolicy.enabled(s, battle, 'drill.handoff')
-          ? microPolicy.select(s, battle, 'drill.handoff', {
-              enabled: ALERT_LATCH && COMBAT_HANDOFF_ON,
-              engaged: !!e.engaged,
-              committed: !!gunSuppressing,
-              alert: e.state === 'alert',
-              expired: now >= e.until
-            }).value
-          : ALERT_LATCH &&
-            COMBAT_HANDOFF_ON &&
-            !e.engaged &&
-            !gunSuppressing &&
-            e.state === 'alert' &&
-            now >= e.until;
+      handback = microPolicy.select(s, battle, 'drill.handoff', {
+        enabled: ALERT_LATCH && COMBAT_HANDOFF_ON,
+        engaged: !!e.engaged,
+        committed: !!gunSuppressing,
+        alert: e.state === 'alert',
+        expired: now >= e.until
+      }).value;
     if (handback) {
       e.cover = null;
       e.threatSector = null;
@@ -1144,13 +1137,10 @@
       if (e.threatSector != null && sectorDistance(e.threatSector, sector) > 1) {
         /* A threat from a materially different direction is a fresh problem: re-orient. */
         e.fireReadyAt = Math.max(e.fireReadyAt, now + AIM_SETTLE * statScale(s, 'settle'));
-        var orientNow =
-          microPolicy && microPolicy.enabled(s, battle, 'drill.orient')
-            ? microPolicy.select(s, battle, 'drill.orient', {
-                changed: true,
-                fighting: e.state === 'engage' || e.state === 'pinned'
-              }).value
-            : e.state === 'engage' || e.state === 'pinned';
+        var orientNow = microPolicy.select(s, battle, 'drill.orient', {
+          changed: true,
+          fighting: e.state === 'engage' || e.state === 'pinned'
+        }).value;
         if (orientNow) {
           var secs = recognition(s);
           noteRecognition(s, secs);
@@ -1291,32 +1281,16 @@
     var low = lowNow || (CONTACT_STANCE && battle.time < (+e.advanceLowUntil || 0));
     // An arrived rifleman already lies low. Prepare a crouched march once
     // movement actually has a leg to walk; a prone-hold is such a leg.
-    var P = root.BattleTacticalSoldierPolicy,
-      selectedPosture =
-        P && P.enabled(s, battle, 'posture.march')
-          ? P.select(s, battle, 'posture.march', {
-              low: !!low,
-              arrivedProne: !!(
-                ARRIVED_PRONE_DOWN &&
-                e.stance === 'prone' &&
-                s._movementStopReason === 'arrived'
-              )
-            }).value
-          : null;
-    if (
-      selectedPosture === 'keep' ||
-      (!selectedPosture &&
-        ARRIVED_PRONE_DOWN &&
-        low &&
-        e.stance === 'prone' &&
-        s._movementStopReason === 'arrived')
-    )
-      return true;
+    var selectedPosture = root.BattleTacticalSoldierPolicy.select(s, battle, 'posture.march', {
+      low: !!low,
+      arrivedProne: !!(ARRIVED_PRONE_DOWN && e.stance === 'prone' && s._movementStopReason === 'arrived')
+    }).value;
+    if (selectedPosture === 'keep') return true;
     if (!holdStance(s, battle))
       transitStance(
         s,
         battle,
-        selectedPosture || (low ? 'crouch' : 'stand'),
+        selectedPosture,
         1.0,
         low ? (lowNow ? 'advance:contact-low' : 'advance:contact-hold') : 'advance:quiet'
       );
@@ -1801,18 +1775,12 @@
        deliberate clearing order is the one exception because it is a Squad Leader destination. */
     var aim = clearing ? s.squad.clearContact : knownThreat(s, battle);
     /* Hold the sector low; clearing moves crouched, otherwise open-ground riflemen go prone. */
-    var watchPolicy = root.BattleTacticalSoldierPolicy,
-      watch =
-        watchPolicy && watchPolicy.enabled(s, battle, 'posture.watch')
-          ? watchPolicy.select(s, battle, 'posture.watch', {
-              clearing: clearing,
-              coverStance: COVER_STANCE,
-              proneRole: !!PRONE_ROLES[s.role],
-              inCover: inCover(s, battle)
-            }).value
-          : !clearing && COVER_STANCE && PRONE_ROLES[s.role] && !inCover(s, battle)
-            ? 'prone'
-            : 'crouch';
+    var watch = root.BattleTacticalSoldierPolicy.select(s, battle, 'posture.watch', {
+      clearing: clearing,
+      coverStance: COVER_STANCE,
+      proneRole: !!PRONE_ROLES[s.role],
+      inCover: inCover(s, battle)
+    }).value;
     if (!holdStance(s, battle))
       commitStance(s, battle, seeingStance(s, battle, watch, aim && { root: { position: aim } }), 2.0);
     s._faceHint = aim && facingError(s, aim) > AIM_CONE ? aim : null;
@@ -2545,24 +2513,16 @@
       task.reason = 'preparing:personal-fire-order';
     } else if (drill === 'fire') {
       if (e.state === 'bound' && !e.urgentBound) transition(s, battle, 'alert', 0, 'controller:bound-ended');
-      var drillPolicy = root.BattleTacticalSoldierPolicy,
-        microFire = drillPolicy && drillPolicy.enabled(s, battle, 'drill.fire'),
-        firePhase = microFire
-          ? drillPolicy.select(s, battle, 'drill.fire', {
-              hasTarget: !!s.target,
-              recognizing: e.state === 'orient',
-              engaging: e.state === 'engage',
-              expired: battle.time >= e.until
-            }).value
-          : null;
-      if (microFire ? firePhase !== 'lost' : s.target) {
-        if (microFire ? firePhase === 'recognize' : e.state !== 'orient' && e.state !== 'engage')
+      var firePhase = root.BattleTacticalSoldierPolicy.select(s, battle, 'drill.fire', {
+        hasTarget: !!s.target,
+        recognizing: e.state === 'orient',
+        engaging: e.state === 'engage',
+        expired: battle.time >= e.until
+      }).value;
+      if (firePhase !== 'lost') {
+        if (firePhase === 'recognize')
           transition(s, battle, 'orient', reactTime(s, battle), 'controller:recognize');
-        if (
-          microFire
-            ? firePhase === 'recognize' || firePhase === 'orient'
-            : e.state === 'orient' && battle.time < e.until
-        ) {
+        if (firePhase === 'recognize' || firePhase === 'orient') {
           orientExecution(s, battle);
           task.reason = 'recognizing';
         } else {

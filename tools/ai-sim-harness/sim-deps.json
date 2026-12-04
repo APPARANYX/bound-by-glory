@@ -932,6 +932,7 @@
   "battle/camera-controls.js"
  ],
  "tools/ai-sim-harness/causal-inaction-check.js": [
+  "battle/modules/13k-tactical-soldier-policy.js",
   "battle/modules/19-engagement-cover-positions.js",
   "battle/modules/19b-engagement-fire-stance.js",
   "scripts/probes/causal-inaction.cjs"
@@ -4371,7 +4372,6 @@
  ],
  "tools/ai-sim-harness/preview-runtime-flags-check.js": [
   "battle/core-runtime.js",
-  "battle/modules/13k-tactical-soldier-policy.js",
   "battle/modules/58-strategic-abstract-transport.js",
   "battle/modules/59-strategic-aerial-recon.js",
   "battle/modules/59b-strategic-interception.js",

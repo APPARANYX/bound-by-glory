@@ -52,7 +52,11 @@ function test(name, fn) {
 test('the scan finds the known flag tables', () => {
   assert.ok(code.has('controllerMissionHold'), 'battle/modules not read');
   assert.ok(code.has('controllerDefault'), 'battle_sim.html not read');
-  assert.ok(code.size >= 35, 'only ' + code.size + ' flags found'); // scan-sanity floor: 35 after Phase E E1 (7 Meso) and E2 (4 Macro) deleted theirs
+  assert.ok(code.size >= 31, 'only ' + code.size + ' flags found'); // scan-sanity floor: 31 after Phase E E1 (7 Meso), E2 (4 Macro) and E3a (4 Micro) deleted theirs
+});
+test('the flags Phase E deleted are read nowhere in battle code', () => {
+  for (const f of ['controllerStance', 'controllerSoldierFire', 'controllerReactions', 'controllerDrill'])
+    assert.ok(!code.has(f), f + ' (E3a) is still read in ' + (code.get(f) || []).join(', '));
 });
 test('no flag is in both classes', () => {
   const both = [...cls.legacy].filter(f => cls.variant.has(f));

@@ -8,8 +8,8 @@ const path = require('node:path');
 const { loadModule } = require('./module-loader');
 const repo = path.resolve(__dirname, '../..');
 const names = ['strategicInterception', 'motorTransport', 'aerialRecon', 'interception', 'truckCollision'];
-/* The S1 rollback flags were deleted in Phase E E1 and the Macro rollback flags in E2; the page no
-   longer forwards them. */
+/* The S1 rollback flags were deleted in Phase E E1, the Macro rollback flags in E2 and the Micro rollback
+   flags in E3a; the page no longer forwards them. */
 const deletedSkillFlags = [
   'controllerDefensivePosts',
   'controllerRegroup',
@@ -19,7 +19,11 @@ const deletedSkillFlags = [
   'controllerReconstitution',
   'controllerRecovery',
   'controllerBriefs',
-  'controllerTransport'
+  'controllerTransport',
+  'controllerStance',
+  'controllerSoldierFire',
+  'controllerReactions',
+  'controllerDrill'
 ];
 const inputs = Array.from({ length: 32 }, (_, mask) =>
   Object.fromEntries(
@@ -33,10 +37,6 @@ inputs.forEach((q, i) => {
   q.controllerReleaseFinal = i % 2 ? '1' : '0';
   q.controllerBoundRecovery = i % 2 ? '0' : '1';
 });
-const microNames = ['controllerStance', 'controllerSoldierFire', 'controllerReactions', 'controllerDrill'];
-const microInputs = Array.from({ length: 16 }, (_, mask) =>
-  Object.fromEntries(microNames.map((name, bit) => [name, mask & (1 << bit) ? '1' : '0']))
-);
 const extraInputs = [
   { audioSpatialWrite: 'automation', groundSteps: '48', generalIntel: '0' },
   { audioSpatialWrite: 'direct', groundSteps: '24', generalIntel: '1' }
@@ -48,7 +48,7 @@ const allQueries = JSON.parse(
       '-r',
       'require $argv[1]; $out=array(); foreach(json_decode($argv[2],true) as $q) $out[]=http_build_query(grasstex_preview_options($q)); echo json_encode($out);',
       path.join(repo, 'runtime-contract.php'),
-      JSON.stringify(inputs.concat(microInputs, extraInputs))
+      JSON.stringify(inputs.concat(extraInputs))
     ],
     { encoding: 'utf8' }
   )
@@ -124,33 +124,7 @@ for (const profile of ['strategic', 'legacy'])
   });
 console.log('PASS 64 composed PHP-forwarding / strategic-runtime activation cases');
 
-allQueries.slice(inputs.length, inputs.length + microInputs.length).forEach((query, index) => {
-  const flags = new URLSearchParams(query);
-  for (const name of microNames)
-    assert.equal(flags.get(name), microInputs[index][name], name + ' forwarded exactly');
-  const root = {
-    location: { search: '?' + query },
-    BattleTacticalController: { selectSoldier() {}, soldierPolicyAvailable: () => true }
-  };
-  loadModule(root, 'battle/modules/13k-tactical-soldier-policy.js', { location: root.location });
-  const s = { squad: {} };
-  for (const [slot, name] of [
-    ['posture.commit', 'controllerStance'],
-    ['cover.take', 'controllerStance'],
-    ['fire.personal', 'controllerSoldierFire'],
-    ['weapon.reload', 'controllerSoldierFire'],
-    ['stress.react', 'controllerReactions'],
-    ['drill.contact', 'controllerDrill']
-  ])
-    assert.equal(
-      root.BattleTacticalSoldierPolicy.enabled(s, {}, slot),
-      microInputs[index][name] !== '0',
-      slot
-    );
-});
-console.log('PASS 16 PHP-forwarding / independent Micro rollback combinations');
-
-allQueries.slice(inputs.length + microInputs.length).forEach((query, index) => {
+allQueries.slice(inputs.length).forEach((query, index) => {
   const forwarded = new URLSearchParams(query);
   for (const [name, value] of Object.entries(extraInputs[index]))
     assert.equal(forwarded.get(name), value, 'diagnostic query forwarded exactly: ' + name);

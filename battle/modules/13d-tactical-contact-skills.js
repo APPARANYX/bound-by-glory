@@ -536,67 +536,38 @@
     )
       return null;
     var P = root.BattleTacticalSoldierPolicy;
-    if (P && P.enabled(s, sim, 'drill.contact')) {
-      var pinned = s.suppressedUntil > sim.time,
-        prepare = !pinned && E.fireControlPreparing(s, sim),
-        grenade =
-          !pinned &&
-          !prepare &&
-          st &&
-          st.grenadier === String(s.id) &&
-          root.BattleGrenades &&
-          (root.BattleGrenades.pendingOf(s, sim) || root.BattleGrenades.assaultOpportunity(s, sim, GRENADE)),
-        canFire = false;
-      if (!pinned && !prepare && !grenade && s.target) {
-        var observed = observation(s, sim, st),
-          here = s.root && s.root.position;
-        canFire = !!(
-          observed.inRange &&
-          ((observed.visualLine && observed.ballisticLine) ||
-            (here &&
-              !s.moving &&
-              E.firingLineClear &&
-              (E.firingLineClear(s, s.target, here, 'crouch', sim) ||
-                E.firingLineClear(s, s.target, here, 'stand', sim))))
-        );
-      }
-      return P.select(s, sim, 'drill.contact', {
-        blocked: false,
-        pinned: pinned,
-        prepare: !!prepare,
-        grenade: !!grenade,
-        canFire: canFire,
-        suppress: !!(st && st.roles.has(String(s.id)) && st.points.has(String(s.id))),
-        underFire: E.underFireNow(s, sim)
-      }).value;
+    var pinned = s.suppressedUntil > sim.time,
+      prepare = !pinned && E.fireControlPreparing(s, sim),
+      grenade =
+        !pinned &&
+        !prepare &&
+        st &&
+        st.grenadier === String(s.id) &&
+        root.BattleGrenades &&
+        (root.BattleGrenades.pendingOf(s, sim) || root.BattleGrenades.assaultOpportunity(s, sim, GRENADE)),
+      canFire = false;
+    if (!pinned && !prepare && !grenade && s.target) {
+      var observed = observation(s, sim, st),
+        here = s.root && s.root.position;
+      canFire = !!(
+        observed.inRange &&
+        ((observed.visualLine && observed.ballisticLine) ||
+          (here &&
+            !s.moving &&
+            E.firingLineClear &&
+            (E.firingLineClear(s, s.target, here, 'crouch', sim) ||
+              E.firingLineClear(s, s.target, here, 'stand', sim))))
+      );
     }
-    if (s.suppressedUntil > sim.time) return 'pinned';
-    if (E.fireControlPreparing(s, sim)) return 'prepare';
-    if (
-      st &&
-      st.grenadier === String(s.id) &&
-      root.BattleGrenades &&
-      (root.BattleGrenades.pendingOf(s, sim) || root.BattleGrenades.assaultOpportunity(s, sim, GRENADE))
-    )
-      return 'grenade';
-    if (s.target) {
-      var o = observation(s, sim, st);
-      /* A crouched/prone man may still have a legitimate firing line above
-         cover. Let Engagement (the sole stance and shot owner) raise him,
-         rather than labelling him MARCH and never giving him that chance. */
-      var here = s.root && s.root.position,
-        peek =
-          o.inRange &&
-          here &&
-          !(s.suppressedUntil > sim.time) &&
-          !s.moving &&
-          E.firingLineClear &&
-          (E.firingLineClear(s, s.target, here, 'crouch', sim) ||
-            E.firingLineClear(s, s.target, here, 'stand', sim));
-      if (o.inRange && ((o.visualLine && o.ballisticLine) || peek)) return 'fire';
-    }
-    if (st && st.roles.has(String(s.id)) && st.points.has(String(s.id))) return 'suppress';
-    return E.underFireNow(s, sim) ? 'watch' : 'march';
+    return P.select(s, sim, 'drill.contact', {
+      blocked: false,
+      pinned: pinned,
+      prepare: !!prepare,
+      grenade: !!grenade,
+      canFire: canFire,
+      suppress: !!(st && st.roles.has(String(s.id)) && st.points.has(String(s.id))),
+      underFire: E.underFireNow(s, sim)
+    }).value;
   }
   function engagement(ctx, override) {
     var st = state(ctx),
