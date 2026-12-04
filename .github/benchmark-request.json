@@ -1,0 +1,1 @@
+{"benchmark":"standard","ref":"claude/project-thread-9savpi","seed":"850-fresh-20261204","seeds":"60","battle_type":"us-defend","windows":"0+600","sim_seconds":"600","query_on":"strategicInterception=0","query_off":"strategicInterception=0","ref_off":"0de06f4aa66271e5a2c2c28f9f239551a5879998","runner_pool":"github"}
