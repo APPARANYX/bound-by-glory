@@ -6,7 +6,7 @@
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| Page bridge | `battle/modules/99z-agent-bridge.js` | Off unless the URL has `?agentBridge=1`. Adds `window.BattleAgent` and connects out to `ws://127.0.0.1:8765` (`?agentBridgePort=N` changes the port, `0` = API only, no socket). A small badge, bottom left, shows the link state. |
+| Page bridge | `battle/modules/99z-agent-bridge.js` | An optional module (`runtime-contract.php`): the page loads it only with `?agentBridge=1`, and `preview.php` forwards `agentBridge` and `agentBridgePort`. Adds `window.BattleAgent` and connects out to `ws://127.0.0.1:8765` (`?agentBridgePort=N` changes the port, `0` = API only, no socket). A small badge, bottom left, shows the link state. |
 | MCP server | `tools/agent-bridge-mcp/server.mjs` | Local stdio MCP server. Listens on `127.0.0.1` only and accepts pages from `BBG_BRIDGE_ORIGINS` (default `https://test.ivandpopov.com`, `http://localhost`, `http://127.0.0.1`). |
 
 The bridge reads state through `BattleDiagnosticsExport`, `BattleAITimeline` and the roster. Its controls are the operator entry points the page UI and Skills Lab already use: `pause`, `resume`, `setTimeScale`, the fixed 0.15 s clock and `restart`. It never writes squad, soldier, order or movement state, and it has no eval.
