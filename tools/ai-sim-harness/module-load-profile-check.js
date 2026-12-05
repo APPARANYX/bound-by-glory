@@ -25,7 +25,12 @@ const range = [
   '97z-damage-range-view.js',
   '98-damage-range.js'
 ];
-const optional = graph.concat('97-device-benchmark.js', '97a-browser-cpu-probe.js', range);
+const optional = graph.concat(
+  '97-device-benchmark.js',
+  '97a-browser-cpu-probe.js',
+  '99z-agent-bridge.js',
+  range
+);
 const directory = path.join(repo, 'battle/modules');
 const available = fs
   .readdirSync(directory)
@@ -88,6 +93,12 @@ assert.deepEqual(
   'browser CPU probe remains opt-in'
 );
 assert.deepEqual(page('cpuBench=0'), normal, 'browser CPU probe opt-out retains normal profile');
+assert.deepEqual(
+  page('agentBridge=1'),
+  normal.concat('99z-agent-bridge.js').sort(),
+  'live playtest agent bridge remains opt-in'
+);
+assert.deepEqual(page('agentBridge=0'), normal, 'agent bridge opt-out retains normal profile');
 assert.deepEqual(page('damageRange=1'), normal.concat(range).sort(), 'damage range remains opt-in');
 for (const nonoptional of [
   '32-ai-loop-watch.js',

@@ -1,0 +1,15 @@
+{
+  "name": "bound-by-glory-agent-bridge-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local MCP server that lets an agent observe and drive a live battle page opened with ?agentBridge=1.",
+  "type": "module",
+  "bin": { "bbg-agent-bridge-mcp": "server.mjs" },
+  "scripts": { "start": "node server.mjs", "check": "node check.mjs" },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "ws": "^8.23.1",
+    "zod": "^4.6.7"
+  }
+}

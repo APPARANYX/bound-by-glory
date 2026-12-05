@@ -10,6 +10,7 @@
 | Physical and browser QA | [testing/browser-qa.md](testing/browser-qa.md) | Preview URLs, visual checks, camera and player mode, device benchmark |
 | Performance profiling and diagnostics | [testing/profiling-diagnostics.md](testing/profiling-diagnostics.md) | Replays, profilers, the AI runtime timeline |
 | Causal investigations | [causal inaction](causal-inaction-benchmark.md), [targeted fire](targeted-fire-benchmark.md), [matrix diagnostics](matrix-diagnostics.md), [timescale parity](timescale-parity.md) | Why did soldiers not fire or move? |
+| Live playtest with an agent | [testing/live-playtest-bridge.md](testing/live-playtest-bridge.md) | How does an agent watch and drive the battle I am playing? |
 | Acceptance and rollback | [testing/acceptance.md](testing/acceptance.md) | Is this accepted? What is the speed gate? How do I roll back? |
 | How CI picks checks for a PR | [ci/risk-routing.md](ci/risk-routing.md) | Why did a check skip? |
 
