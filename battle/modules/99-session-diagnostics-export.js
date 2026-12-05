@@ -1032,7 +1032,11 @@
       commandPhase: sq.commandPhase || null,
       commandRole: sq.commandRole || null,
       alive: aliveMembers(sq).length,
+      captainAlive: sq.captainAlive !== false,
       inContact: !!sq.inContact,
+      /* Squad condition roll-up (module 17): mean/max stress and band counts, so the compact
+         reading carries the squad's reaction state, not only a retreating squad's gate. */
+      mind: safePlain(sq.mind, 2),
       targetObjective: sq.targetObjective || null,
       mission: mission
         ? {

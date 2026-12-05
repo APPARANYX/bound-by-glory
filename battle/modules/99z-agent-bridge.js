@@ -1,7 +1,9 @@
 /* Live playtest agent bridge. Opt-in with ?agentBridge=1; absent the flag this file does nothing.
    Exposes window.BattleAgent (observe + operator controls) and, unless ?agentBridgePort=0, connects out
    to a local MCP server (tools/agent-bridge-mcp, default ws://127.0.0.1:8765) that relays agent calls.
-   Observe calls only read state and reuse BattleDiagnosticsExport / BattleAITimeline. Controls use the
+   Observe calls only read state and reuse BattleDiagnosticsExport / BattleAITimeline; the soldiers and
+   reactions readings carry per-man condition (module 17 stress/band, declared in its READERS table)
+   and the squad/general reaction table. Controls use the
    same operator entry points as the page UI and Skills Lab (pause, resume, setTimeScale, the fixed-step
    clock, restart); the bridge never writes squad, soldier, order or movement state and has no eval. */
 (function (root) {
@@ -10,7 +12,7 @@
   var q = new URLSearchParams(location.search || '');
   if (q.get('agentBridge') !== '1' || root.BattleAgent) return;
 
-  var VERSION = '1.0';
+  var VERSION = '1.1';
   var STEP = (root.BattleSim && root.BattleSim.AI_TICK) || 0.15;
   var MAX_STEP_SECONDS = 120;
   var MIN_SPEED = 0.1,
@@ -110,6 +112,24 @@
       });
     return { time: r(s.time, 2), squads: list };
   }
+  /* Per-man condition (module 17): stress, band, peak, floor, cover, wounds, fled. Declared in
+     module 17's READERS table as an export reader; null when the mind module is absent. */
+  function mindOf(m) {
+    return root.BattleSoldierMind ? root.BattleSoldierMind.snapshot(m) : null;
+  }
+  /* Squad condition roll-up (module 17 aggregate): mean/max stress and band counts. */
+  function squadMind(sq) {
+    var m = sq.mind;
+    if (!m) return null;
+    return {
+      n: m.n,
+      mean: r(m.mean, 3),
+      max: r(m.max, 3),
+      shaken: m.shaken,
+      rattled: m.rattled,
+      broken: m.broken
+    };
+  }
   function soldiers(params) {
     var s = sim(),
       sq = findSquad(s, params && params.squad);
@@ -120,9 +140,13 @@
       squad: sq.id,
       faction: sq.faction,
       state: sq.state || null,
+      captainAlive: sq.captainAlive !== false,
+      inContact: !!sq.inContact,
+      mind: squadMind(sq),
       soldiers: (sq.members || []).map(function (m) {
         var p = m.root && m.root.position,
           d = m.destination,
+          w = m.weapon || {},
           last = (m._movementResolver && m._movementResolver.last) || {};
         return {
           id: m.id,
@@ -136,10 +160,112 @@
           target: (m.target && m.target.id) || null,
           mover: { owner: last.owner || null, kind: last.kind || null, reason: last.reason || null },
           stop: m._movementStopReason || null,
-          suppressed: (+m.suppressedUntil || 0) > now
+          suppressed: (+m.suppressedUntil || 0) > now,
+          stance: {
+            prone: !!m.prone,
+            crouching: !!(m.crouching || m.tacticalCrouch),
+            crawling: !!m.crawling,
+            setUp: !!m.setUp
+          },
+          weapon: {
+            kind: w.kind || null,
+            ammo: r(w.ammo, 0),
+            reserveAmmo: r(w.reserveAmmo, 0),
+            reloading: !!m.reloading,
+            outOfAmmo: !!m.outOfAmmo
+          },
+          mind: mindOf(m)
         };
       })
     };
+  }
+  /* The full reaction table for a playtest: every layer's condition in one reading.
+     Individual: band counts, stress mean/max, who is reacting (cower/flee/freeze/rage),
+     suppressed. Squad: state, command phase, leader, contact, condition roll-up.
+     General: each squad's Macro mission (intent/action/status) as the General briefed it. */
+  function reactions(params) {
+    var s = sim(),
+      faction = params && params.faction,
+      now = +s.time || 0,
+      factions = {},
+      squads = [],
+      reacting = [];
+    ['us', 'ge'].forEach(function (f) {
+      if (faction && faction !== f) return;
+      var agg = {
+        alive: 0,
+        bands: { steady: 0, shaken: 0, rattled: 0, broken: 0 },
+        reacting: { cower: 0, flee: 0, freeze: 0, rage: 0 },
+        suppressed: 0,
+        meanStress: null,
+        maxStress: null
+      };
+      var stressSum = 0,
+        stressed = 0,
+        stressMax = 0;
+      ((s.factions && s.factions[f] && s.factions[f].squads) || []).forEach(function (sq) {
+        var mission = sq._macroMission || null;
+        var row = {
+          id: sq.id,
+          faction: f,
+          state: sq.state || null,
+          commandPhase: sq.commandPhase || null,
+          commandRole: sq.commandRole || null,
+          alive: alive(sq).length,
+          captainAlive: sq.captainAlive !== false,
+          inContact: !!sq.inContact,
+          mission: mission
+            ? {
+                intent: mission.intent || null,
+                action: mission.action || null,
+                status: mission.status || null,
+                objectiveId: mission.objectiveId || null
+              }
+            : null,
+          mind: squadMind(sq),
+          bands: { steady: 0, shaken: 0, rattled: 0, broken: 0 },
+          reacting: 0
+        };
+        (sq.members || []).forEach(function (m) {
+          if (!m || m.dead) return;
+          var mind = mindOf(m),
+            band = mind ? mind.band : 'steady',
+            eng = (m.eng && m.eng.state) || null,
+            suppressed = (+m.suppressedUntil || 0) > now;
+          agg.alive++;
+          if (agg.bands[band] != null) agg.bands[band]++;
+          if (row.bands[band] != null) row.bands[band]++;
+          if (mind) {
+            stressSum += mind.stress;
+            stressed++;
+            if (mind.stress > stressMax) stressMax = mind.stress;
+          }
+          if (agg.reacting[eng] != null) agg.reacting[eng]++;
+          if (suppressed) agg.suppressed++;
+          if (band !== 'steady' || agg.reacting[eng] != null || suppressed) {
+            row.reacting++;
+            reacting.push({
+              id: m.id,
+              squad: sq.id,
+              faction: f,
+              role: m.role || null,
+              band: band,
+              stress: mind ? mind.stress : null,
+              engagement: eng,
+              suppressed: suppressed,
+              hp: r(m.hp)
+            });
+          }
+        });
+        squads.push(row);
+      });
+      if (stressed) {
+        agg.meanStress = r(stressSum / stressed, 3);
+        agg.maxStress = r(stressMax, 3);
+      }
+      factions[f] = agg;
+    });
+    return { time: r(s.time, 2), factions: factions, squads: squads, reacting: reacting };
   }
   function timeline(params) {
     var s = sim(),
@@ -276,6 +402,7 @@
     status: statusOf,
     squads: squads,
     soldiers: soldiers,
+    reactions: reactions,
     timeline: timeline,
     diagnostics: diagnostics,
     pause: pause,
