@@ -27,8 +27,6 @@ on:
       - ai_flow_live.html
       - scripts/probes/probe_tactical_observation.cjs
       - scripts/probes/probe_structure_execution.cjs
-      - scripts/probes/probe_tactical_postures.cjs
-      - scripts/probes/probe_covered_maneuver.cjs
       - scripts/probes/probe_effective_fire.cjs
       - battle/modules/15h-squad-leader-fireteams.js
       - .github/workflows/tactical-observation-qa.yml
@@ -69,12 +67,6 @@ jobs:
           TACTICAL_PREVIEW: https://test.ivandpopov.com/bound-by-glory/preview.php?ref=${{ github.head_ref || github.ref_name }}
         run: node scripts/probes/probe_structure_execution.cjs
 
-      - name: Staged concealed ambush execution
-        env:
-          TACTICAL_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          TACTICAL_PREVIEW: https://test.ivandpopov.com/bound-by-glory/preview.php?ref=${{ github.head_ref || github.ref_name }}
-        run: node scripts/probes/probe_tactical_postures.cjs
-
       - name: C3 effective firing and queued voice eligibility
         env:
           TACTICAL_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -88,31 +80,9 @@ jobs:
           retention-days: 7
           path: closeups/tactical-observation/
 
-  covered-bound:
-    needs: route
-    if: needs.route.outputs.battle_checks == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install Chromium
-        run: |
-          npm install --no-save playwright@1.58.2
-          npx playwright install --with-deps chromium
-      - name: Real-map covered-bound physical evidence
-        env:
-          TACTICAL_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          TACTICAL_PREVIEW: https://test.ivandpopov.com/bound-by-glory/preview.php?ref=${{ github.head_ref || github.ref_name }}
-        run: node scripts/probes/probe_covered_maneuver.cjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: covered-bound-evidence
-          retention-days: 7
-          path: |
-            closeups/tactical-observation/covered-bound-*.png
-            closeups/tactical-observation/covered-bound-*.json
-
+  # Phase E E3b retired the concealed-ambush (15o posture) and covered-bound (legacy Squad Leader bound)
+  # probes: E1 made both paths unreachable. The controller's ambush (13h) and covered maneuver (13e) have
+  # their own offline checks.
   contact-preview:
     needs: route
     if: needs.route.outputs.battle_checks == 'true'
