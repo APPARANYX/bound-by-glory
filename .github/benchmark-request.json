@@ -1,0 +1,1 @@
+{"benchmark": "probe-pack", "ref": "work/phase-e-e3b-20261204", "seed": "851-fresh-20261204", "seeds": "40", "map": "tactical", "query_off": "strategicInterception=0", "query_on": "strategicInterception=0", "purpose": "PR #851 E3b gate probe pack on a125f6b2"}
