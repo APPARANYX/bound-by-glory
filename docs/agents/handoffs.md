@@ -14,6 +14,10 @@ changes, run non-browser Node/PHP/Python/shell checks, and review returned artif
 This ownership applies to every agent and Spec Kit workflow, including work on older
 branches whose instructions predate this rule.
 
+### Owner-attended live playtests
+
+Exception (owner-approved 2026-12-05): when the owner is present and playing, an agent may observe and drive that live battle through the [live playtest bridge](testing/live-playtest-bridge.md) (`?agentBridge=1`) in the owner's own browser. That session is playtesting, not QA: it is never evidence for a PR, a gate or a merge, and it never launches benchmarks or other browser runs. Browser QA for any change, including the bridge itself, still goes through Muse below.
+
 ### Route work to Muse
 
 Before starting a browser test, the implementing agent records a **Muse browser QA
