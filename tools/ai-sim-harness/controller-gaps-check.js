@@ -156,4 +156,19 @@ controllerGap('alert-hold', 'a man whose target died watches the sector before m
   );
 });
 
+/* Gap bound-hesitation (roadmap s9): a stressed man waited before an ordered bound (module 17's `hesitate` lever).
+   Its only reader, 19b orderedBound, was dead after E1 (only legacy squads ordered bounds), and Phase E E3b deleted
+   both the bound and the lever. Reference: tag baseline/pre-phase-e, 19b orderedBound and 17 hesitation. The gap
+   closes when module 17 offers the lever again and a controller bound start reads it. */
+controllerGap('bound-hesitation', 'a stressed man hesitates before the controller bound', () => {
+  const dir = path.join(REPO, 'battle/modules');
+  const mind = fs.readFileSync(path.join(dir, '17-soldier-mind.js'), 'utf8');
+  assert.match(mind, /var LEVERS = \[[^\]]*'hesitate'/, 'module 17 offers the hesitate lever');
+  const readers = fs
+    .readdirSync(dir)
+    .filter(f => /^13[a-z]-.*\.js$/.test(f))
+    .filter(f => /\.hesitation\(/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
+  assert.ok(readers.length > 0, 'a controller module reads the hesitate lever');
+});
+
 console.log('\n' + gaps + ' known controller gaps pinned');

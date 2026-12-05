@@ -480,8 +480,16 @@ test('freeze: down where he is, holds, no fire, and does not take a bound or the
   const real = ctx.S.tryFire;
   ctx.S.tryFire = (...a) => (shots++, real.apply(ctx.S, a));
   s.fireCooldown = 0;
-  s.eng.boundOrder = true; // the Squad Leader orders a bound
-  ctx.us._assaultAuthorized = true;
+  // His squad holds a bound (the Squad Leader's lease; the per-man bound order went in Phase E E3b).
+  ctx.r.BattleLeases.grant(
+    ctx.us,
+    'bound',
+    'squad-leader',
+    ctx.b.time,
+    ctx.b.time + 10,
+    'test bound',
+    'expiry'
+  );
   tick(ctx, s, 2);
   assert.equal(s.eng.state, 'freeze');
   assert.equal(shots, 0);

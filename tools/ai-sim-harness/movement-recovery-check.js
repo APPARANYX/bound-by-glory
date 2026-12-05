@@ -471,60 +471,13 @@ function lastKind(s) {
   return s._movementResolver && s._movementResolver.last && s._movementResolver.last.kind;
 }
 
-test('brief target loss preserves a committed assault rush', () => {
-  const { b, q, s, M, E } = engageFixture();
-  const e = E.stateOf(s);
-  e.state = 'assault';
-  e.since = b.time;
-  e.until = b.time + 30;
-  e.assaultGoal = { x: 0, z: 20 };
-  s.target = enemyAt(0, 40);
-  E.updateSoldier(s, b);
-  M.resolve(s, b);
-  assert.equal(e.state, 'assault');
-  assert.equal(lastKind(s), 'assault-rush');
-  const goal = { x: s.destination.x, z: s.destination.z };
-  s.target = null; // sight flickers for a beat
-  for (let i = 0; i < 6; i++) {
-    b.time += 0.15;
-    E.updateSoldier(s, b);
-    M.resolve(s, b);
-  }
-  assert.equal(e.state, 'assault');
-  assert.equal(lastKind(s), 'assault-rush');
-  assert.deepEqual(s.destination, goal);
-  void q;
-});
+/* The assault rush and the alert-to-advance hand-back were uncontrolled drills (deleted in Phase E E3b). */
 
-test('sustained disengagement eventually returns authority to formation', () => {
-  const { b, q, s, M, E } = engageFixture();
-  const e = E.stateOf(s);
-  M.proposeOrder(s, { x: 0, z: 50 }, b, false); // Squad Command publishes the standing order once; Engagement never republishes it
-  s.target = null;
-  q.contact = null;
-  e.state = 'alert';
-  e.since = b.time;
-  e.until = b.time + 2;
-  e.threatSector = null;
-  E.updateSoldier(s, b);
-  M.resolve(s, b);
-  assert.equal(e.state, 'alert'); // holds the sector first: aim tracking, not locomotion
-  assert.equal(lastKind(s), 'hold');
-  b.time += 3; // alert window lapses with nobody to fight
-  E.updateSoldier(s, b);
-  assert.equal(e.state, 'advance');
-  b.time += 1; // let the last alert hold expire so formation authority visibly resumes
-  E.updateSoldier(s, b);
-  M.resolve(s, b);
-  assert.equal(lastKind(s), 'formation');
-  void q;
-  void M;
-});
-
-test('authorized cover bound survives target-loss and reacquisition noise', () => {
+test('an urgent cover bound survives target-loss and reacquisition noise', () => {
   const { b, q, s, M, E } = engageFixture();
   const e = E.stateOf(s);
   e.state = 'bound';
+  e.urgentBound = true; // module 44's survival bound, the one bound Engagement still runs on its own
   e.since = b.time;
   e.until = b.time + 30;
   e.cover = { x: 0, z: 10, quality: 0.5, distance: 10 };
@@ -551,6 +504,7 @@ test('retreat still overrides a committed bound immediately', () => {
   const { b, q, s, M, E } = engageFixture();
   const e = E.stateOf(s);
   e.state = 'bound';
+  e.urgentBound = true; // module 44's survival bound, the one bound Engagement still runs on its own
   e.since = b.time;
   e.until = b.time + 30;
   e.cover = { x: 0, z: 10, quality: 0.5, distance: 10 };

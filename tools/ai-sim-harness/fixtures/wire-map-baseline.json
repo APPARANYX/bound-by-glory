@@ -552,10 +552,6 @@
           "as": "owner",
           "why": "alert, station and resetSoldier set and clear the look direction."
         },
-        "modules/44-combat-urgency.js": {
-          "as": "slot",
-          "why": "reactShared turns the man toward a shared contact from Engagement's afterDrill slot."
-        },
         "modules/19a-engagement-stress-reactions.js": {
           "as": "slot",
           "why": "The stress states stop the frozen or fled man's look direction, written through Engagement's declared ctx sink (_engagementStressCtx) after the 19a verbatim split - the owner's own code, relocated."
@@ -954,32 +950,6 @@
         "modules/44-combat-urgency.js": {
           "as": "slot",
           "why": "startUrgent records the cover it chose from Engagement's afterDrill slot."
-        }
-      }
-    },
-    "eng.lastSeen": {
-      "owner": "engagement.js",
-      "writers": {
-        "engagement.js": {
-          "as": "owner",
-          "why": "runDrill."
-        },
-        "modules/44-combat-urgency.js": {
-          "as": "slot",
-          "why": "reactShared records the contact it turned to (afterDrill slot)."
-        }
-      }
-    },
-    "eng.lastSeenAt": {
-      "owner": "engagement.js",
-      "writers": {
-        "engagement.js": {
-          "as": "owner",
-          "why": "runDrill."
-        },
-        "modules/44-combat-urgency.js": {
-          "as": "slot",
-          "why": "reactShared (afterDrill slot)."
         }
       }
     },

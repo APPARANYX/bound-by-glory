@@ -17,8 +17,7 @@ function test(name, fn) {
 function world(flag) {
   H.resetIds();
   const r = H.bootstrap({ modules: false }),
-    events = [],
-    sent = [];
+    events = [];
   r.BattleModules = {
     registerSystem() {},
     registerUnitType() {},
@@ -77,12 +76,7 @@ function world(flag) {
       fled: []
     };
   };
-  const raw = r.BattleEngagement.orderBound;
-  r.BattleEngagement.orderBound = function (movers) {
-    sent.push(movers.map(s => s.id));
-    return raw.call(this, movers);
-  };
-  return { r, b, S: r.BattleSquadStability, events, sent, report };
+  return { r, b, S: r.BattleSquadStability, events, report };
 }
 function squad(w) {
   const q = H.addSquad(w.r, w.b, { id: 'us-0', faction: 'us', x: 0, z: 0, objective: { x: 0, z: 100 } });

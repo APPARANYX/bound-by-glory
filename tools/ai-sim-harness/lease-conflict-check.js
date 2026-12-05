@@ -38,7 +38,6 @@ function world(search = '?leaseConflicts=1') {
   const L = r.BattleLeases,
     S = r.BattleSquadStability,
     E = r.BattleEngagement;
-  E.orderBound(q.members);
   L.grant(q, 'bound', 'squad-leader', 0, 10, 'fixture');
   return { r, b, q, L, S, E, systems, events };
 }
@@ -60,23 +59,13 @@ for (const kind of ['regroup', 'recon']) {
   const w = world();
   hold(w, kind);
   const before = strategic(w.q),
-    leases = JSON.stringify(w.q._leases),
-    orders = w.q.members.map(s => s.eng.boundOrder);
+    leases = JSON.stringify(w.q._leases);
   const decisions = w.S.leaseConflictDecision(w.q, w.b.time);
   assert.equal(decisions[0].winner, kind);
   assert.equal(JSON.stringify(w.q._leases), leases, 'query cannot mutate leases');
-  assert.deepEqual(
-    w.q.members.map(s => s.eng.boundOrder),
-    orders,
-    'query cannot mutate Micro orders'
-  );
   w.S.resolveLeaseConflicts(w.b, w.q);
   assert.equal(w.L.get(w.q, 'bound'), null);
   assert.ok(w.L.get(w.q, kind), 'parent hold retained');
-  assert.ok(
-    w.q.members.every(s => !s.eng.boundOrder),
-    'cleanup reaches actual Engagement state'
-  );
   assert.equal(strategic(w.q), before, 'resolution cannot replace strategic/route/stance destinations');
   assert.equal(w.q._leases.conflicts.at(-1).at, 5);
   assert.equal(w.events.at(-1).type, 'decision-lease-conflict');
@@ -92,11 +81,7 @@ const stale = world();
 hold(stale, 'regroup', 0);
 stale.S.resolveLeaseConflicts(stale.b, stale.q);
 assert.ok(stale.L.get(stale.q, 'bound'), 'superseded parent has no authority');
-const player = world();
-hold(player);
-player.q.members[0].isPlayer = true;
-player.S.resolveLeaseConflicts(player.b, player.q);
-assert.equal(player.q.members[0].eng.boundOrder, true, 'possession retains independent authority');
+// Phase E E3b: the Micro bound order (boundOrder) this resolution used to clear is gone with orderedBound.
 const leaderless = world();
 hold(leaderless);
 const leader = leaderless.r.SquadAI.leaderOf(leaderless.q);

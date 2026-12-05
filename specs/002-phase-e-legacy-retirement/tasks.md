@@ -50,7 +50,7 @@
 - [X] T032 [US5] [EV] E1 gates on its exact head (FR-015) Owner: Muse/Kit; Depends: T031; Status: Kit TEST-PASSED `3c7479d` (#844)
 - [ ] T033 [US5] E2 Macro retirement PR (FR-013, FR-015) Depends: T032; Status: Draft #846 (owner authorized E2 2026-12-02 13:25 UTC, see spec Authorization; offline suite green)
 - [ ] T034 [US5] [EV] E2 gates incl. 5 km transport and 900 s (FR-015) Owner: Muse/Kit; Depends: T033
-- [ ] T035 [US5] E3 Micro retirement and the switch (FR-013, FR-015) Depends: T034; Status: owner authorized E3 2026-12-02 18:55 UTC; E3a (13k flags, inline choosers) #849, E3c (the switch) next, then E3b
+- [ ] T035 [US5] E3 Micro retirement and the switch (FR-013, FR-015) Depends: T034; Status: owner authorized E3 2026-12-02 18:55 UTC; E3a (13k flags, inline choosers) #849 merged, E3c (the switch) #850 merged, E3b (Engagement drills, 19b ordered bound, 23 `consider`, 44 shared-contact halt) #851, then the 15n/15o bodies
 - [ ] T036 [US5] [EV] E3 gates (FR-015) Owner: Muse/Kit; Depends: T035
 
 ## Convergence

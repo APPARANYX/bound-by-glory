@@ -376,9 +376,9 @@ test('a listed read that is gone fails', () => {
     'the roll-up is no longer read'
   );
   fails(
-    mutated('modules/19b-engagement-fire-stance.js', src => src.replace(/M\.hesitation\(s\)/g, '0')),
-    /stale row: modules\/19b-engagement-fire-stance\.js no longer reads hesitation/,
-    'the hesitation lever is gone from the fire/stance module'
+    mutated('modules/19b-engagement-fire-stance.js', src => src.replace(/M\.recentIncoming\(/g, 'M.other(')),
+    /stale row: modules\/19b-engagement-fire-stance\.js no longer reads recentIncoming/,
+    'the under-fire read is gone from the fire/stance module'
   );
 });
 

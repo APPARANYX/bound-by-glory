@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 const { loadModule, quietConsole } = require('./module-loader');
-/* Clearing the last contact (module 16 `updateClearContact`, Engagement `alert`; on by default, `?alertAdvance=0`
+/* Clearing the last contact (module 16 `updateClearContact`; on by default, `?alertAdvance=0`
    is the old hold).
 
    With the alert latch an alerted man stays in the fight until it is won, lost or the squad loses contact. A
@@ -15,9 +15,7 @@ const { loadModule, quietConsole } = require('./module-loader');
        restarts the clock, as do arrival (`cleared`) and CLEAR_MAX (`timeout`), and a picture already cleared is
        not ordered again; one telemetry event per order and one per end;
      - the anchor advances on the cleared point, not the objective, and only as men arrive (no forced stride when
-       the point moves); off, the anchor stays held in contact;
-     - an alerted, engaged man past his sector hold who is not suppressing stops proposing a hold while the order
-       stands, shows `clear` and is crouched (never prone); without the order he holds his position. */
+       the point moves); off, the anchor stays held in contact. */
 const assert = require('node:assert/strict'),
   fs = require('node:fs'),
   path = require('node:path'),
@@ -311,37 +309,6 @@ function oneMan() {
   };
   return { r, b, s, enemy: g.members[0], kinds };
 }
-test('an alerted man past his sector hold follows the clearing order, crouched; without it he holds', () => {
-  for (const clearing of [false, true]) {
-    const { r, b, s, enemy, kinds } = oneMan(),
-      E = r.BattleEngagement;
-    s.target = null;
-    s.eng = null;
-    const e = E.stateOf(s);
-    s.squad.inContact = true;
-    s.squad.contact = {
-      unit: enemy,
-      x: enemy.root.position.x,
-      z: enemy.root.position.z,
-      at: b.time,
-      seenBy: s.id
-    };
-    s.squad.clearContact = clearing ? { x: 0, z: 160, since: b.time } : null;
-    e.state = 'alert';
-    e.engaged = true;
-    e.until = b.time - 1;
-    e.stanceUntil = 0;
-    E.updateSoldier(s, b);
-    assert.equal(e.state, 'alert', 'still alert: the engagement goes on');
-    if (clearing) {
-      assert.equal(s.state, 'clear');
-      assert.ok(!kinds.includes('hold'), 'no hold proposed: ' + kinds.join());
-      assert.notEqual(e.stance, 'prone', 'moving up crouched, not prone');
-    } else {
-      assert.notEqual(s.state, 'clear');
-      assert.ok(kinds.includes('hold'), 'holds his position: ' + kinds.join());
-    }
-  }
-});
-
+/* The uncontrolled alert drill's clearing follow-up went in Phase E E3b; the controller's march (13c) reads
+   `sq.clearContact` itself. */
 console.log(n + ' clear-contact checks passed');

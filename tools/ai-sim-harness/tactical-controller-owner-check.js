@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 /* Tactical controller owner integration (#602): the six entry points run the shipping Squad Leader,
-   Engagement, hardpoint and combat-urgency code. Legacy mode is behavior-identical to a page without the
-   controller; under a fixture replacement the ordinary policy goes to the provider while retained owner
+   Engagement, hardpoint and combat-urgency code. An untaken squad is behavior-identical to a page without the
+   controller and makes no decision (Phase E E3b); under a fixture replacement the ordinary policy goes to the provider while retained owner
    services (casualties/retreat, mission acceptance, transport exclusion, contact reporting, grenade
    completion, station maintenance) keep running, and the restart barrier runs before legacy state clears. */
 const assert = require('node:assert/strict'),
@@ -116,12 +116,13 @@ function snapshot(w) {
   });
 }
 
-test('legacy mode is identical to a battle without the controller', () => {
+/* Phase E E3b: a squad the controller has not taken makes no decision, so neither arm fights. */
+test('an untaken squad is identical with or without the controller loaded, and makes no decision', () => {
   const a = world({ controller: false }),
     b = world();
   run(a, 40);
   run(b, 40);
-  assert.ok(a.b.events.fired > 0, 'the fixture is a real firefight');
+  assert.equal(a.b.events.fired, 0, 'an untaken squad does not choose to fire');
   assert.equal(snapshot(b), snapshot(a));
   b.TC.points.forEach(p => assert.equal(count(b, p), 0));
 });
@@ -253,7 +254,8 @@ test('engagement: retreat, grenade completion and station execution stay; ordina
   );
 });
 
-test('combat urgency: the ordinary shared-contact halt is the provider’s, not legacy’s', () => {
+/* Phase E E3b deleted 44's legacy shared-contact halt: no squad, taken or not, reaches it. */
+test('combat urgency: the legacy shared-contact halt is gone for taken and untaken squads', () => {
   const halts = mode => {
     const w = world(),
       E = w.r.BattleEngagement,
@@ -274,7 +276,7 @@ test('combat urgency: the ordinary shared-contact halt is the provider’s, not 
     E.updateSoldier(s, w.b);
     return seen.length;
   };
-  assert.ok(halts('legacy') > 0, 'control: legacy halts on a shared contact');
+  assert.equal(halts('legacy'), 0, 'an untaken squad does not halt');
   assert.equal(halts('new'), 0);
 });
 

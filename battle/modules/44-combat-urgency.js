@@ -18,9 +18,6 @@
   var COVER_SEARCH = 22,
     COVER_ARRIVED = 1.3,
     SHARED_REACT_AGE = 2.5,
-    SHARED_HOLD = 1.8,
-    SHARED_RESET_QUIET = 4.5,
-    SHARED_REACT_COOLDOWN = 4.5,
     URGENT_TTL = 0.55,
     // On by default (Ivan 10-30); ?firstContactResponse=0 restores the old response.
     FIRST_CONTACT_RESPONSE = !/[?&]firstContactResponse=0(?:&|#|$)/.test(
@@ -76,10 +73,6 @@
         urgentCoverArrivals: 0,
         suppressedCoverStarts: 0,
         unsuppressedIncomingCoverStarts: 0,
-        sharedContactReactions: 0,
-        sharedContactRepeatBlocks: 0,
-        sharedContactCooldownBlocks: 0,
-        sharedContactSoundBlocks: 0,
         urgentFrames: 0
       });
     st[field]++;
@@ -138,17 +131,6 @@
     if (c && !c.unit && isFinite(+c.x) && isFinite(+c.z))
       return { root: { position: { x: +c.x, y: 0, z: +c.z } } };
     return null;
-  }
-  function sectorFor(s, p) {
-    var h = pos(s);
-    if (!h || !p) return null;
-    var a = Math.atan2(p.z - h.z, p.x - h.x);
-    return ((Math.round((a + Math.PI) / (Math.PI / 4)) % 8) + 8) % 8;
-  }
-  function sectorDistance(a, b) {
-    if (a == null || b == null) return 8;
-    var d = Math.abs(a - b) % 8;
-    return Math.min(d, 8 - d);
   }
   function reportCover(s, b, stage, why) {
     var O = root.BattleFirstContactObserver;
@@ -270,80 +252,13 @@
     request(s, e.cover, b, 'cover-bound', 0.8, 'suppressed cover move');
     return true;
   }
-  function reactShared(s, b, e) {
-    var q = s && s.squad;
-    if (!q || !q.inContact) {
-      if (e._sharedContactQuietAt == null) e._sharedContactQuietAt = b.time;
-      if (e._sharedContactAware && b.time - e._sharedContactQuietAt >= SHARED_RESET_QUIET) {
-        e._sharedContactAware = false;
-        e._sharedContactSector = null;
-        e._sharedContactReactedAt = -999;
-      }
-      return;
-    }
-    e._sharedContactQuietAt = null;
-    if (s.target || e.state !== 'advance' || s.reloading || s.clearingStoppage) return;
-    var c = contact(s, b);
-    if (!c) return;
-    var S = root.SquadAI,
-      personal = !!(S && S.soldierBeliefsOn && S.soldierBeliefsOn());
-    /* In the personal-information arm a gunshot is evidence that can turn the man's head and seed
-       his belief, but it is not a squad-movement order. Spoken/remembered locations may cause the
-       shared-contact halt below; raw sound alone may not repeatedly stop his advance. */
-    if (personal && c.source === 'heard') {
-      bump(b, 'sharedContactSoundBlocks');
-      return;
-    }
-    if (
-      c.unit &&
-      root.SquadAI &&
-      root.SquadAI.threatDisposition &&
-      !root.SquadAI.threatDisposition(c.unit).combatThreat
-    )
-      return;
-    var h = pos(s),
-      aim = { x: +c.x || 0, z: +c.z || 0 };
-    if (!h) return;
-    var sec = sectorFor(s, aim);
-    if (e._sharedContactAware && sectorDistance(e._sharedContactSector, sec) <= 1) {
-      bump(b, 'sharedContactRepeatBlocks');
-      return;
-    }
-    /* The selected personal belief may alternate between several valid reported threats as their
-       confidence decays/refreshes. That is information churn, not a reason to inject a new hold every
-       tick. Preserve legacy shared-contact behavior exactly when beliefs are off; in personal mode,
-       require a quiet reaction interval before a materially different reported sector can stop him
-       again. The existing timestamp was already state-owned here, so this adds no new writer. */
-    if (
-      personal &&
-      e._sharedContactAware &&
-      b.time - (e._sharedContactReactedAt == null ? -999 : +e._sharedContactReactedAt) < SHARED_REACT_COOLDOWN
-    ) {
-      bump(b, 'sharedContactCooldownBlocks');
-      return;
-    }
-    e._sharedContactAware = true;
-    e._sharedContactSector = sec;
-    e._sharedContactReactedAt = b.time;
-    root.BattleEngagement.requestState(s, b, 'shared-contact', SHARED_HOLD);
-    e.lastSeen = aim;
-    e.lastSeenAt = Math.max(+e.lastSeenAt || -999, +c.at || b.time);
-    s._faceHint = aim;
-    /* Engagement owns the visibility-aware stance. Alert may deliberately stand a man when
-       crouching would hide the shared threat behind a wall/crest, while ordinary contact advance
-       already stays crouched through squadOnHeels/contactStance. A blind lower-stance request here
-       fought that decision: stand -> request:crouch -> alert:stand, producing real posture churn
-       and briefly sacrificing the line it had just chosen to preserve. */
-    request(s, h, b, 'contact-reaction', Math.min(0.8, SHARED_HOLD), 'new shared threat');
-    bump(b, 'sharedContactReactions');
-  }
   /* Engagement's afterDrill slot runs this once the state machine has decided the soldier's tick. */
   root.BattleEngagement.extend('afterDrill', 'combat-urgency', function (s, b) {
     var e = estate(s),
       TC = root.BattleTacticalController,
       owned = !!(TC && s.squad && TC.controls(b, s.squad));
     /* Urgent cover is emergency survival: under a replacement controller it interrupts that man's
-       actions explicitly. The ordinary shared-contact halt is policy and stays with legacy. */
+       actions explicitly. The ordinary shared-contact halt (legacy policy) was deleted in Phase E E3b. */
     if (
       !maintainUrgent(s, b, e) &&
       ((+s.suppressedUntil || 0) > b.time || firstIncoming(s, b)) &&
@@ -361,7 +276,6 @@
             }
           : null
       );
-    if (!owned) reactShared(s, b, e);
   });
   function markUrgent(sim) {
     var t = +sim.time || 0,
@@ -385,14 +299,6 @@
           a[i].eng._urgentCoverArrivedAt = null;
           a[i].eng._urgentCoverCause = null;
         }
-        a[i].eng._sharedContactAware = false;
-        a[i].eng._sharedContactSector = null;
-        a[i].eng._sharedContactQuietAt = null;
-        /* Was missing: reactShared sets this at L253 and the per-soldier cooldown reads it.
-           Without the clear, a soldier who shared-reacted in battle N still carries the
-           timestamp into battle N+1, suppressing the next shared-contact reaction for up to
-           SHARED_REACT_COOLDOWN after the new battle starts. */
-        a[i].eng._sharedContactReactedAt = -999;
       }
     }
   }
@@ -410,5 +316,5 @@
       return sim && sim._combatUrgencySummary ? JSON.parse(JSON.stringify(sim._combatUrgencySummary)) : null;
     }
   };
-  root.GTLog('[ENGAGE] combat urgency drills: suppressed cover bound + shared-contact reaction');
+  root.GTLog('[ENGAGE] combat urgency drill: suppressed cover bound');
 })(typeof window !== 'undefined' ? window : globalThis);

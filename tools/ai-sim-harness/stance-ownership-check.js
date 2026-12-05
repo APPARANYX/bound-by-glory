@@ -82,7 +82,7 @@ test('only Engagement writes stance flags', () => {
   assert.ok(!WRITE.test(outside), 'squad-ai.js writes stance only in fallbackBehavior');
 });
 
-function oneMan(extra = '') {
+function oneMan(extra = '', drill = 'march') {
   H.resetIds();
   /* These stance checks exercise the historical squad-contact posture contract directly by
      injecting squad.contact. Keep that contract on the legacy shared-contact arm; personal-belief
@@ -94,7 +94,13 @@ function oneMan(extra = '') {
     q = H.addSquad(r, b, { id: 'us-0', faction: 'us', x: 0, z: 0, objective: { x: 0, z: 200 } }),
     e = H.addSquad(r, b, { id: 'ge-0', faction: 'ge', x: 0, z: 120, objective: { x: 0, z: 0 } }),
     s = q.members.find(m => m.role === 'rifleman');
+  if (drill) march(r, b, s, drill);
   return { r, b, s, enemy: e.members[0] };
+}
+/* Phase E E3b: the march posture runs on the controller's march task (the uncontrolled advance drill is gone). */
+function march(r, b, s, drill = 'march') {
+  r.BattleTacticalController = { controls: () => true, dispatch: () => true };
+  assert.ok(r.BattleEngagement.controllerCombat.start(s, b, drill), 'the ' + drill + ' task starts');
 }
 
 test('an advancing man stays low while the squad has eyes on the enemy, whatever inContact blinks; then stands', () => {
@@ -164,6 +170,7 @@ test('?contactStance=0: the raw signal, he stands the moment inContact clears', 
   const b = H.makeBattle(raw),
     q = H.addSquad(raw, b, { id: 'us-0', faction: 'us', x: 0, z: 0, objective: { x: 0, z: 200 } }),
     s = q.members[0];
+  march(raw, b, s);
   s.eng = null;
   s.target = null;
   E.stateOf(s).stanceUntil = 0;
@@ -241,7 +248,7 @@ test('requestStance only takes a man lower and goes through the commitment', () 
 });
 
 test('fire-control preparation keeps its prone lease across a brief control/contact blink', () => {
-  const { r, b, s, enemy } = oneMan(),
+  const { r, b, s, enemy } = oneMan('', 'fire'),
     E = r.BattleEngagement,
     H_ = E.tuning.ALERT_HOLD;
   s.target = null;
@@ -267,56 +274,12 @@ test('fire-control preparation keeps its prone lease across a brief control/cont
   b.time += 1.2;
   E.updateSoldier(s, b);
   assert.equal(s.eng.stance, 'prone', 'a short fire-control/contact blink cannot stand him back up');
-
-  b.time += H_;
-  E.updateSoldier(s, b);
-  assert.equal(s.eng.stance, 'stand', 'once the continuous-quiet handoff expires a quiet advance may stand');
 });
 
-test('an active bound finishes under hold fire before preparation takes over', () => {
-  const { r, b, s, enemy } = oneMan(),
-    E = r.BattleEngagement;
-  const e = E.stateOf(s),
-    cover = { x: s.root.position.x + 8, z: s.root.position.z };
-  e.state = 'bound';
-  e.since = b.time;
-  e.until = b.time + 12;
-  e.cover = cover;
-  s.squad.contact = {
-    unit: enemy,
-    x: enemy.root.position.x,
-    z: enemy.root.position.z,
-    at: b.time,
-    seenBy: s.id
-  };
-  s.squad.fireControl = { state: 'hold', targetId: enemy.id };
-  E.updateSoldier(s, b);
-  assert.equal(
-    e.state,
-    'bound',
-    'a displacement already in motion is not interrupted by hold-fire preparation'
-  );
-  assert.equal(e.cover, cover, 'the committed cover destination remains owned');
-  assert.equal(e.stance, 'crouch', 'the mover stays in its bound posture instead of flipping prone');
-
-  s.root.position.x = cover.x;
-  s.root.position.z = cover.z;
-  b.time += 0.15;
-  E.updateSoldier(s, b);
-  assert.notEqual(
-    e.state,
-    'bound',
-    'arrival completes the bound instead of leaving a resumable locomotion state'
-  );
-
-  b.time += 0.15;
-  E.updateSoldier(s, b);
-  assert.equal(e.stance, 'prone', 'once the displacement is complete, hold-fire preparation takes over');
-  assert.notEqual(e.state, 'bound', 'preparation cannot resurrect the completed bound');
-});
-
+/* The legacy non-urgent bound that HOLD FIRE preparation waited for went in Phase E E3b; the controller's bound
+   reports its own stage (controllerCombatTick). */
 test('contact march between suppression tasks keeps a prone rifleman down at his arrived position', () => {
-  const { r, b, s } = oneMan('&tacticalController=new');
+  const { r, b, s } = oneMan('', null);
   const E = r.BattleEngagement;
   r.BattleTacticalController = { controls: () => true, dispatch: () => true };
   load(r, 'battle/movement-resolver.js');
@@ -660,40 +623,7 @@ test('LoopWatch flags four committed stance changes in 8 seconds only with stabl
   );
 });
 
-test('shared-contact reaction does not lower a visibility stance chosen by Engagement', () => {
-  const { r, b, s, enemy } = oneMan(),
-    E = r.BattleEngagement;
-  /* Combat Urgency deliberately refuses to attach without the shipping Movement Resolver.
-     Load the real owner here so this regression exercises the actual shared-contact extension. */
-  load(r, 'battle/movement-resolver.js');
-  load(r, 'battle/modules/44-combat-urgency.js');
-  s.target = null;
-  s.eng = null;
-  const e = E.stateOf(s);
-  s.squad.inContact = true;
-  s.squad.contact = {
-    unit: enemy,
-    x: enemy.root.position.x,
-    z: enemy.root.position.z,
-    at: b.time,
-    seenBy: enemy.id
-  };
-  e.state = 'alert';
-  e.until = b.time;
-  e._sharedContactAware = false;
-  e._sharedContactSector = null;
-  E.commitStance(s, b, 'stand', 3, 'visibility:stand');
-  const heldUntil = e.stanceUntil;
-  E.updateSoldier(s, b);
-  assert.equal(e.state, 'alert', 'fresh shared contact re-arms the alert after its old sector hold expires');
-  assert.equal(
-    e.stance,
-    'stand',
-    'shared-contact reaction does not blindly crouch a man whose owner chose stand'
-  );
-  assert.equal(e.stanceUntil, heldUntil, 'shared-contact reaction leaves the visibility stance lease intact');
-});
-
+/* Module 44's shared-contact reaction went in Phase E E3b, and its stance test with it. */
 test('an advancing man whose squad is in contact moves crouched; on a quiet march he stands', () => {
   const { r, b, s } = oneMan(),
     E = r.BattleEngagement;

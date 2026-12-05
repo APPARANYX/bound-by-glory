@@ -5,15 +5,14 @@
    tick. The last writer won, so a soldier's visible behavior was "walk to a formation slot while
    pointing a rifle": nobody ever owned the decision to stop, get down and fight.
 
-   This module owns combat STATE, stance and fire control. It decides whether a soldier is
-   advancing, orienting, bounding, engaging, pinned, assaulting or alert. It does not own the
-   physical destination: combat movement requests go to BattleMovementResolver, which coalesces
-   them and alone writes soldier.destination; squad movement remains owned by the squad-command path.
-
-   Sequence a soldier now runs on contact:
-     advance -> orient (halt, turn, weapon up) -> react
-              -> bound (crouch-run/crawl to cover) -> engage (committed stance, aimed fire)
-              -> pinned (prone while suppressed) / assault (short rush) / alert (lost contact)
+   This module owns combat STATE, stance and fire control: it executes them. Since Phase E (E3b) it
+   chooses nothing tactical: the tactical controller's skills choose (march, fire, suppress, watch,
+   pinned, prepare, grenade, covered bound) and Engagement runs the chosen task (controllerCombatTick),
+   with physiology, stress reactions, the squad retreat, grenades in flight, firing stations and
+   module 44's urgent cover run kept here. A man whose squad the controller has not taken yet makes
+   no decision. It does not own the physical destination: combat movement requests go to
+   BattleMovementResolver, which coalesces them and alone writes soldier.destination; squad movement
+   remains owned by the squad-command path.
 
    Nothing here touches Babylon, so the whole pipeline runs in the headless harness under
    tools/ai-sim-harness. */
@@ -42,7 +41,6 @@
   var AIM_SETTLE = 0.4; // after a stance change or a major retarget
   var MOVE_FIRE_FRACTION = 0.12; // above this fraction of top speed the weapon stays down
   var ALERT_HOLD = 4.5; // hold the threat sector this long after losing sight
-  var ENGAGE_REVIEW = 7.0; // re-open the cover question this often while holding
   var NO_LINE_GRACE = 6.0; // a held target the man cannot fire on this long is observed, not engaged
   /* On by default; `?fireLineContact=0` is the old rule (every held target is contact, however long it has been unshootable). */
   var FIRE_LINE_CONTACT = !(
@@ -52,7 +50,6 @@
     PRONE_HOLD = 5.5,
     LOW_GAP_HOLD = 2.0;
   var COVER_RANGE = 26,
-    COVER_RANGE_UNDER_FIRE = 42,
     COVER_ARRIVED = 1.2;
   var GUNNER_SETUP = 1.4;
   /* ?controllerGunner=0: a controlled machine gun on a suppress task is handed to advance every tick, so it never emplaces (the old behaviour). */
@@ -68,11 +65,6 @@
   var OPEN_COVER = 0.92,
     USEFUL_COVER = 0.88;
   var PRONE_ROLES = { rifleman: 1, gunner: 1 };
-  var BOUND_METERS = 22,
-    BOUND_ARRIVED = 1.25,
-    BOUND_BACK_ALLOW = 2;
-  /* Command phases in which the squad is moving on the enemy (16-squad-plan-stability.js). */
-  var ADVANCING = { approach: 1, assault: 1, capture: 1, 'clear-town': 1, flank: 1 };
   /* Suppressing a known position. Capped per squad so it reads as suppressing fire rather than
      everyone emptying magazines into a hedge, and fired in short bursts so the sound of a
      firefight has a rhythm. */
@@ -186,8 +178,6 @@
         contactAt: -999,
         reviewAt: 0,
         setUpSince: 0,
-        boundOrder: false,
-        boundWaitFrom: 0,
         suppressOrder: false,
         burstLeft: SUPPRESS_BURST,
         burstPauseUntil: 0,
@@ -332,11 +322,10 @@
     state(s).setUpSince = 0;
   }
   /* ---- firing stations (module 20 claims and releases them) ---------------------------------------- */
-  // A firing station was claimed: the cover and bound/suppress orders he held are dropped.
+  // A firing station was claimed: the cover and suppress order he held are dropped.
   function stationClaimed(s) {
     if (!s.eng) return;
     s.eng.cover = null;
-    s.eng.boundOrder = false;
     s.eng.suppressOrder = false;
   }
   // A firing station was released: the look direction it set goes, and the gun is no longer set up.
@@ -371,11 +360,10 @@
   /* Fire control, stance and the firefight's ground game moved verbatim to
      battle/modules/19b-engagement-fire-stance.js: the per-soldier fire-permission layer
      (fireControlOf/fireAuthorized/fireControlPreparing, underFireNow), the stance engine
-     (seesFrom/seeingStance/applyStance/commitStance/requestStance/holdStance, crawlPace and
-     canCrawlTo), fire permission and suppression (movingTooFast/fireAllowed/tryFire/suppress),
+     (seesFrom/seeingStance/applyStance/commitStance/requestStance/holdStance), fire permission and suppression (movingTooFast/fireAllowed/tryFire/suppress),
      fire-control targeting and observation (fireControlTarget/firingLineClear/proneLineClear/
-     crestPrepPoint/fireControlObservation/fireControlReady/prepareFireControl), the bound
-     (squadForward/boundForward/orderedBound) and the fire position (PORT_ON/portTarget/
+     crestPrepPoint/fireControlObservation/fireControlReady/prepareFireControl) and the fire
+     position (PORT_ON/portTarget/
      portLines/portSolve/station/legacyStation). This file keeps the machine they serve: STATES,
      REQUESTS, transition, move and the drill, plus every constant its export's tuning reads.
      The wiring is the same reversed install as the cover and stress modules: the ctx below
@@ -409,19 +397,12 @@
       transition: transition,
       move: move,
       holdPosition: holdPosition,
-      findCover: findCover,
-      assault: assault,
-      bound: bound,
       AIM_CONE: AIM_CONE,
       AIM_SETTLE: AIM_SETTLE,
       ALERT_HOLD: ALERT_HOLD,
       ALERT_LATCH: ALERT_LATCH,
-      BOUND_ARRIVED: BOUND_ARRIVED,
-      BOUND_BACK_ALLOW: BOUND_BACK_ALLOW,
-      BOUND_METERS: BOUND_METERS,
       CONTACT_STANCE: CONTACT_STANCE,
       COVER_FIRE: COVER_FIRE,
-      COVER_RANGE_UNDER_FIRE: COVER_RANGE_UNDER_FIRE,
       COVER_STANCE: COVER_STANCE,
       GUNNER_SETUP: GUNNER_SETUP,
       MOVE_FIRE_FRACTION: MOVE_FIRE_FRACTION,
@@ -455,9 +436,6 @@
   }
   function fireControlPreparing(s, battle) {
     return fireStanceImpl().fireControlPreparing(s, battle);
-  }
-  function canCrawlTo(s, battle, d) {
-    return fireStanceImpl().canCrawlTo(s, battle, d);
   }
   function seesFrom(pt, stance, target, battle) {
     return fireStanceImpl().seesFrom(pt, stance, target, battle);
@@ -518,12 +496,6 @@
   function prepareFireControl(s, battle) {
     return fireStanceImpl().prepareFireControl(s, battle);
   }
-  function boundForward(s) {
-    return fireStanceImpl().boundForward(s);
-  }
-  function orderedBound(s, battle) {
-    return fireStanceImpl().orderedBound(s, battle);
-  }
   function station(s, battle) {
     return fireStanceImpl().station(s, battle);
   }
@@ -533,7 +505,6 @@
   }
   var COMBAT_HANDOFF_ON = parseCombatHandoff(typeof location !== 'undefined' ? location.search || '' : ''),
     COMBAT_HANDOFF_QUIET = 2.5;
-  var CRAWL_FIT = !(typeof location !== 'undefined' && /[?&]crawlFit=0\b/.test(location.search || ''));
   // How much of his running pace a crawl covers (module 11's gait table), 0.23 without it.
   var COVER_FIRE = !(typeof location !== 'undefined' && /[?&]coverFire=0\b/.test(location.search || ''));
   var COVER_STANCE = !(typeof location !== 'undefined' && /[?&]coverStance=0\b/.test(location.search || ''));
@@ -651,7 +622,7 @@
       meaning: 'Hold position and stance, aim and fire',
       enteredBy: 'decide, cover arrival, assault end',
       exits: 'target lost -> alert; suppression -> pinned; review -> decide; order -> bound/assault',
-      rate: '0.15 s; cover review every ENGAGE_REVIEW + id jitter',
+      rate: '0.15 s',
       next: [
         'engage',
         'orient',
@@ -813,7 +784,6 @@
       next: 'bound',
       reason: 'suppressed cover move'
     },
-    'shared-contact': { from: ['advance'], next: 'alert', reason: 'new shared threat' },
     'station-release': { from: ['station'], next: 'advance', reason: 'firing station released' }
   };
   function requestState(s, battle, request, seconds) {
@@ -1207,51 +1177,23 @@
       }
       return controllerCombatTick(s, battle);
     }
-    /* A first contact is not automatically a trigger pull. While the Squad Leader is holding fire,
-       everyone not specifically chosen for a precision shot gets low, faces the contact and creeps
-       only far enough to establish a prone line over a crest. */
-    /* HOLD/PRECISION blocks new bounds at the Squad Leader, but a displacement already in motion
-       is a commitment: finish it under HOLD FIRE instead of flipping bound -> prone prep -> bound
-       whenever the shared contact blinks. Fire permission remains closed throughout. */
-    if (ambushPost(s, battle)) return;
-    if (fireControlPreparing(s, battle) && e.state !== 'bound' && e.state !== 'assault')
-      return prepareFireControl(s, battle);
-
-    if (structureObservation(s, battle)) return;
-
-    switch (e.state) {
-      case 'orient':
-        return orient(s, battle);
-      case 'bound':
-        return bound(s, battle);
-      case 'engage':
-        return engage(s, battle);
-      case 'pinned':
-        return pinned(s, battle);
-      case 'assault':
-        return assault(s, battle);
-      case 'alert':
-        return alert(s, battle);
-      case 'withdraw':
-        return withdraw(s, battle);
-      default:
-        return advance(s, battle);
+    /* Phase E E3b: the legacy drill switch (ambush post, fire-control preparation, the orient/bound/engage/
+       pinned/assault/alert/advance drills and decide()'s cover, assault and withdrawal choices) is gone. The
+       controller takes every squad (E3c); a man whose squad it has not taken yet (its first tick, a squad
+       just formed, a refused switch in backoff) only finishes a committed survival bound (module 44) and
+       otherwise makes no decision, as an untaken squad makes no Meso decision (E1). */
+    if (e.state === 'bound' && e.urgentBound) {
+      traceFireDecision(s, battle, 'urgent-cover-bound');
+      return bound(s, battle);
     }
+    traceFireDecision(s, battle, 'squad-not-taken');
   }
 
+  /* The march executor a retreat's end hands a man back to: shock hold, march posture, published orders.
+     Since Phase E E3b contact, alert and bound choices are the controller's; this makes none. */
   function advance(s, battle) {
-    var e = state(s);
     s.state = 'advance';
     s.setUp = false;
-    if (orderedBound(s, battle)) return;
-    if (s.target) {
-      transition(s, battle, 'orient', reactTime(s, battle), 'contact');
-      return orient(s, battle);
-    }
-    if (ALERT_LATCH && e.engaged) {
-      transition(s, battle, 'alert', ALERT_HOLD, 'engagement continues');
-      return alert(s, battle);
-    }
     /* Frozen by what he just saw (a friend down beside him, the leader falling): still and down on one
        knee for the moment it lasts. The hold is renewed each tick and lapses with the shock. */
     if (battle.time < shockUntil(s)) {
@@ -1295,58 +1237,6 @@
     return low;
   }
 
-  /* A personally adopted Squad Leader observation post is quiet Micro work.
-     Targets, personal threat reports, suppression, shock, committed movement,
-     stations, grenades, stress reactions and retreat retain normal precedence.
-     Engagement alone chooses stance/facing; Meso movement keeps its resolver. */
-  function ambushPost(s, battle) {
-    var P = root.BattleSquadStability && root.BattleSquadStability.tacticalPostures,
-      o = P && P.soldierOrder(s, battle),
-      e = state(s),
-      C = root.BattleCommandReception;
-    if (
-      !o ||
-      e.suppressOrder ||
-      underFireNow(s, battle) ||
-      s.suppressedUntil > battle.time ||
-      battle.time < shockUntil(s) ||
-      ['bound', 'assault', 'pinned', 'withdraw'].indexOf(e.state) >= 0 ||
-      (C &&
-        C.movementEnabled() &&
-        !C.executionCurrent(s, battle, 'movement', 'soldier:' + String(s.id), s._fireteamAdoptedEnvelope))
-    )
-      return false;
-    var arrived = Math.hypot(posOf(s).x - o.point.x, posOf(s).z - o.point.z) <= 0.5;
-    var prepared = o.stage === 'ready' || o.stage === 'contact';
-    if (s.target && prepared && e.state === 'orient' && battle.time < e.until) return false;
-    if (s.target && arrived && prepared) {
-      if (e.state !== 'engage') transition(s, battle, 'engage', 0, 'adopted ambush line');
-      s.state = 'engage';
-      holdPosition(s, battle);
-      commitStanceRespectHold(s, battle, seeingStance(s, battle, 'stand'), 0.5, 'ambush firing line');
-      s._faceHint = posOf(s.target);
-      if (SA().isMachineGun(s)) {
-        if (!e.setUpSince) e.setUpSince = battle.time;
-        s.setUp = battle.time - e.setUpSince > GUNNER_SETUP * statScale(s, 'setup');
-      } else s.setUp = false;
-      tryFire(s, battle);
-    } else {
-      if (e.state === 'engage' || e.state === 'orient')
-        transition(s, battle, 'alert', 0, 'ambush target not actionable');
-      if (e.state !== 'advance') transition(s, battle, 'advance', 0, 'adopted ambush station');
-      s.state = 'advance';
-      commitStanceRespectHold(
-        s,
-        battle,
-        arrived && (o.stage === 'ready' || o.stage === 'contact') ? 'stand' : 'crouch',
-        0.5,
-        'masked ambush preparation'
-      );
-      s._faceHint = arrived ? o.watchPoint : null;
-      followOrders(s, battle, false);
-    }
-    return true;
-  }
   function structureObservation(s, battle) {
     var P = root.BattleSquadStability && root.BattleSquadStability.localPlan,
       e = state(s),
@@ -1378,17 +1268,6 @@
     return true;
   }
 
-  /* Recognize, stop, face the threat, weapon up. No shooting during this window - this is the
-     beat that was missing and that made the old behavior read as "aiming while strolling". */
-  function orient(s, battle) {
-    var e = state(s);
-    s.state = 'engage';
-    if (!s.target) {
-      transition(s, battle, 'alert', ALERT_HOLD, 'target lost');
-      return alert(s, battle);
-    }
-    if (orientExecution(s, battle)) decide(s, battle, 'oriented');
-  }
   function orientExecution(s, battle) {
     var e = state(s);
     holdPosition(s, battle);
@@ -1404,98 +1283,12 @@
     return battle.time >= e.until;
   }
 
-  /* The one place that answers "so what do I do about this enemy?". */
-  function decide(s, battle, why, grenadeOnly) {
-    var e = state(s),
-      F = field(),
-      p = posOf(s),
-      target = s.target;
-    var TC = root.BattleTacticalController;
-    if (TC && s.squad && TC.controls(battle, s.squad)) {
-      if (!grenadeOnly) transition(s, battle, target ? 'engage' : 'alert', 0, 'controller:execution ended');
-      return;
-    }
-    if (root.BattleGrenades && root.BattleGrenades.on() && root.BattleGrenades.consider(s, battle)) {
-      transition(s, battle, 'throw', root.BattleGrenades.TUNING.WINDUP, why + ': grenade');
-      return throwing(s, battle);
-    }
-    if (grenadeOnly) return;
-    if (!target) {
-      transition(s, battle, 'alert', ALERT_HOLD, 'no target');
-      return;
-    }
-    var d = dist(p.x, p.z, posOf(target).x, posOf(target).z),
-      role = roleOf(s);
-    var here = F ? F.coverPotentialAt(battle.obstacles, p.x, p.z) : 1;
-    var suppressed = s.suppressedUntil > battle.time;
-
-    if (suppressed && here > OPEN_COVER && PRONE_ROLES[s.role]) {
-      transition(s, battle, 'pinned', 0, 'pinned in the open');
-      return pinned(s, battle);
-    }
-    if (here <= USEFUL_COVER) {
-      /* LOS gate: if the man is at useful cover but can't actually see his target (e.g. prone
-         behind a hedgerow that blocks his eye line), don't accept the cover — fall through to
-         findCover() which already filters candidates by standing LOS. Without this gate a man
-         who goes prone behind a hedge stays there indefinitely: engage()'s review only fires
-         when he's in the open, and this "cover here" branch would bounce him back to engage()
-         at the same blind spot every time. */
-      var hasLine =
-        !target || !target.root || SA().hasLineOfSight(s, target, battle.heightAt, battle.obstacles);
-      if (hasLine) {
-        transition(s, battle, 'engage', 0, why + ': cover here');
-        return engage(s, battle);
-      }
-      /* else: at cover but blind — fall through to findCover() to relocate. */
-    }
-
-    /* A man whose squad is advancing and who is not under fire takes cover ahead of him or beside
-       him, not behind (backward-orders probe: "oriented: moving to cover" was the Micro producer
-       that walked men back behind their fireteam's line). Under fire any cover is survival. */
-    var fwd = !suppressed && ADVANCING[(s.squad && s.squad.commandPhase) || ''] ? boundForward(s) : null;
-    var cover = findCover(s, battle, {
-      maxRange: suppressed ? COVER_RANGE_UNDER_FIRE : COVER_RANGE,
-      evade: suppressed,
-      notBehind: fwd ? { axis: fwd, allow: BOUND_BACK_ALLOW } : null
-    });
-    if (cover) {
-      e.cover = cover;
-      transition(
-        s,
-        battle,
-        'bound',
-        Math.max(3, cover.distance / Math.max(0.6, s.speed * 0.6) + 2.5),
-        why + ': moving to cover'
-      );
-      telemetry(battle, 'decision-cover', {
-        soldier: s.id,
-        faction: s.faction,
-        role: s.role,
-        squad: s.squad && s.squad.id,
-        distance: +cover.distance.toFixed(1),
-        quality: +cover.quality.toFixed(2),
-        coverType: cover.type,
-        suppressed: suppressed
-      });
-      return bound(s, battle);
-    }
-    /* Nothing to hide behind. Closing the distance is only sane with an order to do it; otherwise
-       go to ground and shoot from where he is - UNLESS the target is out of effective range and
-       the squad is not assaulting. In that case, standing in the open to fire at a target he can
-       barely hit is suicide; withdraw toward the squad anchor to break contact instead. This
-       saves lone riflemen pinned by snipers/MGs at long range who would otherwise stand and die. */
-    var sq = s.squad,
-      assaulting = sq && ADVANCING[sq.commandPhase],
-      effectiveRange = SA().engageRange(s),
-      outOfRange = d > effectiveRange * (EFFECTIVE_FIRE ? 1 : 1.2),
-      anchor = sq && (sq.orderAnchor || sq.rally);
-    if (!suppressed && outOfRange && !assaulting && anchor) {
-      e.withdrawPoint = { x: +anchor.x, z: +anchor.z };
-      transition(s, battle, 'withdraw', 0, why + ': break contact (no cover, out of range)');
-      return withdraw(s, battle);
-    }
-    transition(s, battle, 'engage', 0, why + ': fight from the open');
-    return engage(s, battle);
+  /* A soldier-level execution (a bound, a pinned spell, a fire review) has ended. Since Phase E E3b the
+     choice of what comes next belongs to the controller's skills; this only hands the man back to the
+     engage or alert state they read. The legacy cover, assault, withdrawal and opportunistic grenade
+     (module 23 `consider`) choices were deleted. */
+  function decide(s, battle, why) {
+    transition(s, battle, s.target ? 'engage' : 'alert', 0, 'controller:execution ended');
   }
 
   function throwing(s, battle) {
@@ -1553,76 +1346,41 @@
       decide(s, battle, 'bound overran');
       return;
     }
-    var suppressed = s.suppressedUntil > battle.time,
-      /* An urgent cover move (module 44's drill) is a crouched run, never a crawl. A crawl is only for cover he
-         crawl to inside this bound's window, and only from a standing start: the window is sized for a run, a
-         crawl covers 0.23 of it, and the old `d < 14` sent men to ground at a run (the dive and slide) for
-         cover that took 20 s to crawl to in a 10 s window ('bound overran'). `?crawlFit=0` is the old rule. */
-      crawl =
-        suppressed &&
-        PRONE_ROLES[s.role] &&
-        !e.urgentBound &&
-        (CRAWL_FIT ? canCrawlTo(s, battle, d) : d < 14);
-    /* On a lab-only A/B trial, make a genuine committed cover displacement a
-       short DASH when it has a straight physically legal segment and enough
-       ground to justify standing up. Remaining crouched currently forces the
-       gait owner to choose crouchRun; no actual sprint can ever occur.
-       A Squad Leader's certified COVERED bound gets an additional stand-height
-       survey: crouch concealment alone is NOT permission to sprint upright.
-       Individual cover-seeking already committed here may dash over exposed
-       open ground rather than crouch-run 20m under direct pressure. There is
-       no new permission, supporter, or squad movement order. */
+    /* Since Phase E E3b this runs only module 44's urgent cover move: a crouched run, never a crawl (the
+       legacy crawl and the Squad Leader's ordered covered bound went with decide() and orderedBound).
+       On a lab-only A/B trial a committed cover displacement may be a short DASH when it has a straight
+       physically legal segment and enough ground to justify standing up. There is no new permission,
+       supporter, or squad movement order. */
     var lab = root.PhaseCCombatLab,
       N = root.BattleNavigation,
-      C = root.BattleCoverPositions,
-      orderedCovered = !!e.moveReason && e.moveReason.indexOf('authorized fireteam bound: cover') === 0,
       dash =
         !!(lab && lab.movementPace === 'purposeful') &&
-        !crawl &&
         d > 6 &&
         !s.reloading &&
         !s.clearingStoppage &&
         !SA().isMachineGun(s) &&
         !!(N && N.movementClear && N.movementClear(p, { x: cover.x, z: cover.z }));
-    if (dash && orderedCovered) {
-      var reports = C && C.boundThreats && C.boundThreats(s, battle);
-      dash = !!(
-        C &&
-        C.boundRoute &&
-        reports &&
-        reports.length &&
-        C.boundRoute(s, battle, cover, reports, 'stand').eligible
-      );
-    }
-    /* Defer the native fallback, including a viable suppression crawl. The
-       resolver may choose a faster safe plan, or decline at final placement. */
+    /* Defer the native fallback. The resolver may choose a faster safe plan, or decline at final placement. */
     transitStance(
       s,
       battle,
-      crawl ? 'crawl' : dash ? 'stand' : 'crouch',
+      dash ? 'stand' : 'crouch',
       Math.max(1, e.until - battle.time),
       dash ? 'purposeful cover dash' : 'cover-bound'
     );
     move(s, battle, { x: cover.x, z: cover.z }, 'cover-bound');
   }
 
-  function engage(s, battle, controlled) {
+  /* Fire from where he is. Since Phase E E3b the controller's skills choose cover, pinning and assault;
+     the legacy re-decide review and the open-ground pin that ran here for an uncontrolled man were deleted. */
+  function engage(s, battle) {
     var e = state(s),
       p = posOf(s);
     s.state = 'engage';
-    if (!controlled && orderedBound(s, battle)) return;
-    if (!s.target) {
-      if (controlled) return;
-      transition(s, battle, 'alert', ALERT_HOLD, 'target lost');
-      return alert(s, battle);
-    }
+    if (!s.target) return;
     var suppressed = s.suppressedUntil > battle.time,
       F = field(),
       here = F ? F.coverPotentialAt(battle.obstacles, p.x, p.z) : 1;
-    if (!controlled && suppressed && here > OPEN_COVER && PRONE_ROLES[s.role]) {
-      transition(s, battle, 'pinned', 0, 'pinned');
-      return pinned(s, battle);
-    }
 
     var d = dist(p.x, p.z, posOf(s.target).x, posOf(s.target).z);
     /* A man who sees a head he cannot hit (fireLineLive) is observing, not fighting: he proposes no hold,
@@ -1634,7 +1392,6 @@
          personal target and a true LOS + ballistic ray from the actual
          position are required before Engagement considers standing. */
       canPeek =
-        controlled &&
         !suppressed &&
         combatThreat(s.target) &&
         dist(p.x, p.z, posOf(s.target).x, posOf(s.target).z) <= SA().engageRange(s) &&
@@ -1666,28 +1423,6 @@
       s.setUp = battle.time - e.setUpSince > GUNNER_SETUP * statScale(s, 'setup');
     } else s.setUp = false;
     tryFire(s, battle);
-    if (!controlled && battle.time >= (e.reviewAt || 0)) {
-      e.reviewAt = battle.time + ENGAGE_REVIEW + jitter(s, 0.3);
-      /* Also re-decide when the man has no LOS to his target — a man behind a hedgerow who
-         can't see his enemy should reposition, not lie there indefinitely. The "cover here"
-         branch in decide() now checks LOS too, so this review will relocate him via findCover(). */
-      var noLine =
-        s.target && s.target.root && !SA().hasLineOfSight(s, s.target, battle.heightAt, battle.obstacles);
-      if (here > OPEN_COVER || noLine) decide(s, battle, noLine ? 'no firing line' : 'review');
-    }
-  }
-
-  /* Suppressed in the open: flat, still, and only shooting in the gaps between bursts. */
-  function pinned(s, battle) {
-    var e = state(s);
-    pinnedExecution(s, battle);
-    if (s.suppressedUntil <= battle.time) {
-      if (!s.target) {
-        transition(s, battle, 'alert', ALERT_HOLD, 'suppression lifted, no target');
-        return alert(s, battle);
-      }
-      decide(s, battle, 'suppression lifted');
-    }
   }
 
   function pinnedExecution(s, battle) {
@@ -1699,133 +1434,11 @@
     else traceFireDecision(s, battle, 'suppression-held-fire');
   }
 
-  function assault(s, battle) {
-    var e = state(s);
-    s.state = 'assault';
-    s.setUp = false;
-    /* A committed rush is locomotion, not aim: losing sight for a beat must not cancel it.
-       Aim tracking (target/lastSeen) may flicker, but the assaultGoal stands until arrival,
-       the window lapses, or recovery reports it unreachable. Only a rush that never had a
-       live target/goal falls back to alert. */
-    if (!combatThreat(s.target) && !e.assaultGoal) {
-      transition(s, battle, 'alert', ALERT_HOLD, 'target lost before rush');
-      return alert(s, battle);
-    }
-    if (root.BattleMovementProgress && root.BattleMovementProgress.takeUnreachable(s)) {
-      if (e.assaultGoal)
-        root.BattleMovementProgress.noteFailure(s, battle, e.assaultGoal, 'assault-unreachable');
-      transition(s, battle, 'engage', 0, 'assault unreachable');
-      return engage(s, battle);
-    }
-    var p = posOf(s),
-      hasTarget = combatThreat(s.target),
-      t = hasTarget ? posOf(s.target) : null,
-      d = t ? dist(p.x, p.z, t.x, t.z) : Infinity;
-    if (!autonomousMobilityOn()) commitStance(s, battle, 'crouch', Math.max(1, e.until - battle.time));
-    if (!e.assaultGoal) {
-      if (!t) {
-        transition(s, battle, 'alert', ALERT_HOLD, 'assault target unavailable');
-        return alert(s, battle);
-      }
-      e.assaultGoal = { x: p.x + (t.x - p.x) * 0.55, z: p.z + (t.z - p.z) * 0.55 };
-    }
-    var arrived = Math.hypot(p.x - e.assaultGoal.x, p.z - e.assaultGoal.z) <= BOUND_ARRIVED;
-    if (arrived || d < 12 || battle.time >= e.until) {
-      transition(s, battle, 'engage', 0, 'assault complete');
-      return engage(s, battle);
-    }
-    markUrgent(s, battle, 0.5);
-    move(s, battle, e.assaultGoal, 'assault-rush');
-    if (hasTarget) tryFire(s, battle);
-  }
-
-  /* Contact broken. Hold the sector briefly rather than instantly resuming the march, which is
-     what produced the old "walk, aim, walk, aim" cycle. */
-  function alert(s, battle) {
-    var e = state(s);
-    /* Cover often removes the live target. A fresh personal report is still a grenade decision,
-       without turning every remembered contact into a rifle engagement. */
-    if (root.BattleGrenades && root.BattleGrenades.on() && root.BattleGrenades.reviewDue(s, battle)) {
-      decide(s, battle, 'remembered contact', true);
-      if (root.BattleGrenades.pendingOf(s, battle)) return;
-    }
-    s.state = 'alert';
-    s.setUp = false;
-    if (orderedBound(s, battle)) return;
-    if (s.target) {
-      transition(s, battle, 'orient', reactTime(s, battle) * 0.6, 're-acquired');
-      return orient(s, battle);
-    }
-    /* Clearing (the Squad Leader's `clearContact`, module 16): once his sector hold is over, a man
-       who is not suppressing follows the squad up on the last aggregate contact point. That order is
-       Meso intent; his ordinary aim/threat decisions still come from his personal belief view. */
-    var clearing = !!(
-      s.squad &&
-      s.squad.clearContact &&
-      ALERT_LATCH &&
-      e.engaged &&
-      !e.suppressOrder &&
-      battle.time >= e.until
-    );
-    if (clearing) s.state = 'clear';
-    else holdPosition(s, battle);
-    /* His freshest personal contact/belief outranks his older Engagement last-seen point; the
-       deliberate clearing order is the one exception because it is a Squad Leader destination. */
-    var aim = clearing ? s.squad.clearContact : knownThreat(s, battle);
-    /* Hold the sector low; clearing moves crouched, otherwise open-ground riflemen go prone. */
-    var watch = root.BattleTacticalSoldierPolicy.select(s, battle, 'posture.watch', {
-      clearing: clearing,
-      coverStance: COVER_STANCE,
-      proneRole: !!PRONE_ROLES[s.role],
-      inCover: inCover(s, battle)
-    }).value;
-    if (!holdStance(s, battle))
-      commitStance(s, battle, seeingStance(s, battle, watch, aim && { root: { position: aim } }), 2.0);
-    s._faceHint = aim && facingError(s, aim) > AIM_CONE ? aim : null;
-    /* Phase 0G1: secondary threat orientation. If the man has a secondary threat (a belief in
-       a different 20m sector from the primary) and the primary is either being suppressed,
-       behind cover, or out of effective range, orient toward the secondary instead. The man
-       does not switch targets — s.target stays on the primary — but he faces the secondary
-       so he can react if it enters LOS. This is the difference between a man who only watches
-       one direction and a man who knows about threats from two. */
-    if (root.SquadAI && root.SquadAI.secondaryThreatOn && root.SquadAI.secondaryThreatOn()) {
-      var c = squadContact(s, battle);
-      if (c && c.secondary) {
-        var sec = c.secondary,
-          primaryHandled =
-            e.suppressOrder /* suppressing the primary */ ||
-            (aim && facingError(s, aim) <= AIM_CONE) /* primary is in his aim cone */ ||
-            !aim; /* no primary aim point */
-        if (primaryHandled) {
-          s._faceHint = { x: sec.x, z: sec.z };
-          e.threatSector = sec.sector;
-        }
-      }
-    }
-    if (e.suppressOrder && aim) {
-      /* A designated suppressor holds the firing line for as long as the contact is current,
-         rather than wandering off mid-burst when the alert timer lapses. */
-      e.until = Math.max(e.until, battle.time + SUPPRESS_HOLD);
-      s.state = 'suppress';
-      suppress(s, battle, aim);
-    }
-    if (battle.time >= e.until && !(ALERT_LATCH && e.engaged)) {
-      e.cover = null;
-      e.threatSector = null;
-      s._faceHint = null;
-      e.suppressOrder = false;
-      transition(s, battle, 'advance', 0, 'sector clear');
-    }
-  }
-
+  /* The squad's retreat (Meso owns its movement). The local break-contact withdrawal that legacy decide()
+     chose was deleted in Phase E E3b. */
   function withdraw(s, battle) {
-    var e = state(s),
-      squadRetreat = !!(s.squad && s.squad.state === 'retreat'),
-      localPoint = !squadRetreat && e.withdrawPoint;
-    /* A squad retreat owns persistent movement at Meso. A local break-contact withdrawal is
-       different: Engagement chose it, so Engagement must publish that temporary combat movement
-       through the resolver instead of yielding to a squad order that does not exist. */
-    if (!squadRetreat && !localPoint) {
+    var e = state(s);
+    if (!(s.squad && s.squad.state === 'retreat')) {
       transition(s, battle, 'advance', 0, 'retreat ended');
       return advance(s, battle);
     }
@@ -1845,34 +1458,7 @@
       withdrawLow ? 1.0 : 0.5,
       withdrawLow ? 'withdraw:under-fire' : 'withdraw:clear'
     );
-    if (localPoint) {
-      var p = posOf(s),
-        target = combatThreat(s.target) ? s.target : null,
-        targetDistance = target ? dist(p.x, p.z, posOf(target).x, posOf(target).z) : Infinity,
-        assaulting = s.squad && ADVANCING[s.squad.commandPhase];
-      if (!target || assaulting) {
-        transition(
-          s,
-          battle,
-          'advance',
-          0,
-          target ? 'break contact superseded by squad advance' : 'break contact clear'
-        );
-        return advance(s, battle);
-      }
-      if (targetDistance <= SA().engageRange(s) * (EFFECTIVE_FIRE ? 1 : 1.1)) {
-        transition(
-          s,
-          battle,
-          'orient',
-          reactTime(s, battle) * 0.6,
-          'break contact complete: target in range'
-        );
-        return orient(s, battle);
-      }
-      if (dist(p.x, p.z, localPoint.x, localPoint.z) > 1.8) move(s, battle, localPoint, 'withdraw');
-      else holdPosition(s, battle);
-    } else followOrders(s, battle, true);
+    followOrders(s, battle, true);
     if (s.target && dist(posOf(s).x, posOf(s).z, posOf(s.target).x, posOf(s.target).z) < 35)
       tryFire(s, battle);
     else traceFireDecision(s, battle, 'withdraw-no-close-target');
@@ -1910,8 +1496,7 @@
       }
     }
     if (!disabled && (personal || contact)) {
-      var bounding = root.BattleLeases.holds(sq, 'bound', battle.time),
-        candidates = [];
+      var candidates = [];
       for (i = 0; i < members.length; i++) {
         s = members[i];
         if (
@@ -1932,7 +1517,6 @@
           ACTING[es.state] === 1
         )
           continue;
-        if (bounding && es.boundOrder) continue;
         var own = personal ? api.soldierContact(s, battle) : contact;
         if (!own || !isFinite(+own.x) || !isFinite(+own.z)) continue;
         /* A callout or gunshot is enough to orient and prepare a man, not enough to make him
@@ -2193,26 +1777,6 @@
       fled: fled
     };
   }
-  /* The Squad Leader's bound order, stored as Micro state and consumed once by orderedBound(). */
-  function orderBound(movers) {
-    for (var i = 0; i < movers.length; i++) {
-      if (movers[i].isPlayer) continue;
-      var e = state(movers[i]);
-      e.boundOrder = true;
-      e.suppressOrder = false;
-    }
-  }
-  function clearBoundOrders(sq) {
-    var a = (sq && sq.members) || [],
-      M = mind();
-    for (var i = 0; i < a.length; i++)
-      if (!a[i].dead && !a[i].isPlayer) {
-        if (M && state(a[i]).boundWaitFrom) M.noteLapse(a[i]); // he was still waiting: that bound never began
-        state(a[i]).boundOrder = false;
-        state(a[i]).boundWaitFrom = 0; // a wait belongs to the order it was made for
-      }
-  }
-
   function resetSoldier(s) {
     controllerCombatTasks.delete(s);
     s.eng = null;
@@ -2525,7 +2089,7 @@
           task.reason = 'recognizing';
         } else {
           if (e.state !== 'engage') transition(s, battle, 'engage', 0, 'controller:fire');
-          engage(s, battle, true);
+          engage(s, battle);
           task.reason = supportReady(s, battle) ? 'firing-line-ready' : 'blocked:personal-fire-gate';
         }
       } else task.reason = 'blocked:no-personal-target';
@@ -2613,8 +2177,6 @@
     extensionOrder: EXT.order,
     updateSoldier: updateSoldier,
     updateSquad: updateSquad,
-    orderBound: orderBound,
-    clearBoundOrders: clearBoundOrders,
     coveredBoundTelemetry: function (battle) {
       var maneuver = root.BattleTacticalCoveredManeuver,
         controller = maneuver && maneuver.telemetry(battle);
@@ -2692,7 +2254,6 @@
       AIM_CONE: AIM_CONE,
       ALERT_HOLD: ALERT_HOLD,
       COVER_RANGE: COVER_RANGE,
-      BOUND_METERS: BOUND_METERS,
       USEFUL_COVER: USEFUL_COVER,
       OPEN_COVER: OPEN_COVER,
       MAX_SUPPRESSORS: MAX_SUPPRESSORS,
@@ -2704,7 +2265,6 @@
       LOW_GAP_HOLD: LOW_GAP_HOLD,
       AIM_SETTLE: AIM_SETTLE,
       COVER_FIRE: COVER_FIRE,
-      CRAWL_FIT: CRAWL_FIT,
       CONTACT_STANCE: CONTACT_STANCE,
       COVER_STANCE: COVER_STANCE,
       ALERT_LATCH: ALERT_LATCH,

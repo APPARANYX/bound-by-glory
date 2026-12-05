@@ -224,14 +224,12 @@ test('OFF has no registered grenade clock, field writes or RNG draws, including 
   const before = Object.keys(s).sort();
   const battleBefore = Object.keys(b).sort();
   assert.ok(!r.BattleModules.listSystems().some(system => /grenade/.test(system.id)));
-  assert.ok(!G.consider(s, b));
   s.isPlayer = true;
   assert.ok(!G.playerThrow(s, b, { x: 20, z: 0 }));
   delete s.isPlayer;
   G.count(s);
   G.cooldownLeft(s, b);
   G.pendingOf(s, b);
-  assert.equal(G.reviewDue(s, b), false);
   G.preview(s, b, { x: 20, z: 0 });
   G.projectiles(b);
   G.summary(b);
@@ -335,53 +333,49 @@ test('a late clock step uses casualty time to distinguish death before and after
   }
 });
 
-test('AI needs a known blocked close contact and preserves reported coordinates', () => {
-  const ctx = setup();
-  const { G, s, b, r } = ctx;
-  assert.equal(G.consider(s, b), null, 'unreported enemies cannot supply an aim');
-  const enemy = man(ctx, 'ge', 20, 0);
-  s.target = enemy;
-  assert.equal(G.consider(s, b), null, 'a clear rifle solution does not need a grenade');
-  r.SquadAI.clearTarget(s);
-  hiddenContact(ctx);
-  enemy.root.position.x = 100;
-  const plan = G.consider(s, b);
-  assert.ok(plan, 'a fresh personal report behind cover is actionable');
-  assert.deepEqual(plan.aim, { x: 20, z: 0 }, 'memory is not upgraded from the enemy live position');
-});
-
-test('AI decision rejects stale, distant, friendly-danger, empty, reload, crawl and cooldown cases', () => {
-  for (const reason of ['stale', 'range', 'friend', 'empty', 'reload', 'crawl', 'cooldown']) {
+/* Phase E E3b deleted the legacy opportunistic choice (`consider`, its review cadence and Engagement's
+   decide() path). The same owner gates guard the controller's request (`assaultAssessment`/`assaultThrow`). */
+function owned(ctx) {
+  ctx.r.BattleTacticalController = { controls: () => true, dispatch: () => false };
+}
+test('the controller grenade rejects stale, distant, friendly-danger, empty, reload and cooldown cases', () => {
+  const reasons = {
+    stale: 'no-fresh-in-range-personal-contact',
+    range: 'no-fresh-in-range-personal-contact',
+    friend: 'friendly-fragment-risk',
+    empty: 'no-grenades',
+    reload: 'thrower-unavailable',
+    cooldown: 'grenade-cooldown'
+  };
+  for (const reason of Object.keys(reasons)) {
     const ctx = setup();
+    owned(ctx);
     hiddenContact(ctx, reason === 'stale' ? { at: ctx.b.time - ctx.G.TUNING.CONTACT_FRESH - 0.1 } : {});
     if (reason === 'range') ctx.s.root.position.x = -ctx.G.TUNING.RANGE;
     if (reason === 'friend') man(ctx, 'us', 20, 0);
     if (reason === 'empty') ctx.s.grenades = 0;
     if (reason === 'reload') ctx.s.reloading = true;
-    if (reason === 'crawl') ctx.s.crawling = true;
     if (reason === 'cooldown') ctx.s._grenadeNextAt = ctx.b.time + 1;
-    assert.equal(ctx.G.consider(ctx.s, ctx.b), null, reason);
+    assert.equal(ctx.G.assaultAssessment(ctx.s, ctx.b).reason, reasons[reason], reason);
   }
+  const ok = setup();
+  owned(ok);
+  hiddenContact(ok);
+  const plan = ok.G.assaultThrow(ok.s, ok.b);
+  assert.ok(plan, 'a fresh personal report behind cover is actionable');
+  assert.deepEqual(plan.aim, { x: 20, z: 0 }, 'memory is not upgraded from an enemy live position');
 });
 
-test('Engagement orients, reserves and blocks rifle fire, then aborts if cover vanishes at release', () => {
+test('a committed throw blocks rifle fire through the windup and aborts if cover vanishes at release', () => {
   const ctx = setup();
   const { G, r, s, b } = ctx;
   const E = r.BattleEngagement;
-  const enemy = man(ctx, 'ge', 20, 0);
-  s.target = enemy;
-  s.root.rotation.y = Math.PI / 2;
-  r.SquadAI.rememberSeen(s, enemy, b, true, 'grenade-test');
-  const e = E.stateOf(s);
-  E.updateSoldier(s, b);
-  assert.equal(e.state, 'orient', 'recognition precedes the combat decision');
-  b.time = e.until;
+  owned(ctx);
   hiddenContact(ctx);
+  const plan = G.assaultThrow(s, b);
+  assert.ok(plan, 'the owner holds a real pending commitment');
   E.updateSoldier(s, b);
-  assert.equal(e.state, 'throw');
   assert.equal(s.state, 'throw');
-  const plan = G.pendingOf(s, b);
-  assert.ok(plan, 'the Engagement action owns a real pending commitment');
   b.obstacles = [];
   r.SquadAI.setFireCooldown(s, 0);
   assert.equal(r.SquadAI.tryFire(s, b), false, 'a now-clear rifle cannot fire during the windup');
@@ -389,85 +383,25 @@ test('Engagement orients, reserves and blocks rifle fire, then aborts if cover v
   assert.equal(ctx.combatDraws(), 0);
   at(ctx, plan.releaseAt);
   E.updateSoldier(s, b);
-  assert.notEqual(e.state, 'throw', 'the next Engagement tick resumes combat after clock release');
+  assert.equal(G.pendingOf(s, b), null, 'the clock release ends the commitment');
   assert.equal(G.summary(b).throws, 0, 'exposed thrower must not release into his own fragment field');
   assert.equal(G.summary(b).unsafeAborts, 1, 'release checks the lost cover before spending a grenade');
 });
 
-test('Engagement can throw at a remembered enemy after cover removes its live target', () => {
-  const ctx = setup();
-  const { G, r, s, b } = ctx;
-  hiddenContact(ctx);
-  s.squad.inContact = true;
-  r.BattleEngagement.requestState(s, b, 'shared-contact', 1);
-  r.BattleEngagement.updateSoldier(s, b);
-  assert.equal(s.target, null);
-  assert.equal(r.BattleEngagement.stateOf(s).state, 'throw');
-  assert.deepEqual(G.pendingOf(s, b).aim, { x: 20, z: 0 });
-});
-
-test('an alert with no actionable grenade preserves the existing Engagement cover-review clock', () => {
-  const ctx = setup();
-  const { G, r, s, b } = ctx;
-  const E = r.BattleEngagement;
-  s.squad.inContact = true;
-  E.requestState(s, b, 'shared-contact', 10);
-  const e = E.stateOf(s);
-  const coverReviewAt = b.time - 2;
-  e.reviewAt = coverReviewAt;
-  E.updateSoldier(s, b);
-  assert.equal(G.pendingOf(s, b), null, 'the alert has no known grenade target');
-  assert.equal(e.reviewAt, coverReviewAt, 'a failed grenade decision cannot reschedule cover review');
-  b.time += G.TUNING.DECISION_EVERY;
-  E.updateSoldier(s, b);
-  assert.equal(e.reviewAt, coverReviewAt, 'later grenade reviews still leave that clock alone');
-  assert.equal(G.summary(b).throws, 0);
-});
-
-test('grenade review cadence is per soldier, resets with the battle, and never writes Engagement state', () => {
-  const ctx = setup();
-  const { G, r, s, b } = ctx;
-  const e = r.BattleEngagement.stateOf(s);
-  e.reviewAt = 37;
-  const before = JSON.stringify(e);
-  assert.equal(G.reviewDue(s, b), true);
-  assert.equal(G.reviewDue(s, b), false, 'a repeated same-tick review is not due');
-  b.time += G.TUNING.DECISION_EVERY - 0.01;
-  assert.equal(G.reviewDue(s, b), false);
-  b.time += 0.01;
-  assert.equal(G.reviewDue(s, b), true, 'the next review becomes due at its own cadence');
-  const other = man(ctx, 'us', -100, 0);
-  assert.equal(G.reviewDue(other, b), true, 'one soldier cannot delay another soldier review');
-  assert.equal(G.reviewDue(s, b), false);
-  r.BattleModules.runHook('onBattleRestart', b, {});
-  assert.equal(G.reviewDue(s, b), true, 'restart discards the prior review cadence');
-  assert.equal(JSON.stringify(e), before, 'cadence and reset never mutate the Engagement record');
-});
-
-test('a bound without cover cannot bypass HOLD FIRE, and OPEN FIRE permits the same throw', () => {
+test('HOLD FIRE refuses the controller grenade, and OPEN FIRE permits the same throw', () => {
   const ctx = setup({ search: '?grenades=1&commandPosture=0&stressAct=0&log=0' });
   const { G, r, s, b } = ctx;
   const E = r.BattleEngagement;
-  const enemy = man(ctx, 'ge', 20, 0);
-  s.target = enemy;
+  owned(ctx);
   hiddenContact(ctx);
-  const e = E.stateOf(s);
-  e.state = 'bound';
-  e.cover = null;
   s.squad.fireControl = { state: 'hold' };
   assert.equal(E.fireAuthorized(s, b), false);
-  E.updateSoldier(s, b);
-  assert.equal(G.pendingOf(s, b), null, 'the bound recovery must honor the Squad Leader fire permission');
-  assert.equal(G.summary(b).throws, 0);
+  assert.equal(G.assaultAssessment(s, b).reason, 'personal-fire-gate');
+  assert.equal(G.assaultThrow(s, b), null, 'the grenade honors the Squad Leader fire permission');
   assert.equal(ctx.ownDraws.count, 0);
-  e.state = 'bound';
-  e.cover = null;
-  s.crawling = false;
   s.squad.fireControl = { state: 'open' };
   assert.equal(E.fireAuthorized(s, b), true);
-  E.updateSoldier(s, b);
-  assert.equal(e.state, 'throw');
-  assert.ok(G.pendingOf(s, b), 'opening fire authorizes that same bound-recovery decision');
+  assert.ok(G.assaultThrow(s, b), 'opening fire authorizes the same throw');
 });
 
 test('grenade bounce and roll follow native physics before detonation at the resting position', () => {

@@ -52,11 +52,9 @@ constant; `RETREAT_CASUALTY_FRAC` below is `squad-ai.js`'s fallback for a squad 
 - `AIM_SETTLE = 0.4` — aim settle time after stance change (s)
 - `MOVE_FIRE_FRACTION = 0.12` — max speed fraction for firing
 - `ALERT_HOLD = 4.5` — threat sector hold time (s)
-- `ENGAGE_REVIEW = 7.0` — cover re-evaluation interval (s)
 - `STANCE_HOLD = 4.0` — stance hold time (s)
 - `COVER_RANGE = 26` — cover search range (m)
 - `GUNNER_SETUP = 1.4` — gunner setup time (s)
-- `BOUND_METERS = 6.5` — bound distance (m)
 - `MAX_SUPPRESSORS = 2` — max suppressors per target
 - `PREWARNED_REACT = 0.55` — pre-warned reaction time (s)
 - `ACT_TUNING = { COWER_QUIET: 3, REACT_MIN: 4, FLEE_ARRIVED: 1.5, FLEE_REPICK: 4, FLEE_TRIES: 2, FLED_WAIT: 180, FLED_ENEMY_NEAR: 80, FLED_SAFE: 80, FLED_HOME_RADIUS: 12, FLEE_NO_THREAT: 0.3, FREEZE_NOT_UNDER_FIRE: 0.7, TROUBLE_AGE: 20, RAGE_RANGE: 120, RAGE_REACH: 160, MELEE_RANGE: 2.2, MELEE_PERIOD: 1.4, MELEE_HIT: 0.6, MELEE_ENERGY: 0.8, MELEE_POWER: 0.6, RAGE_GUARD_SECONDS: 5, RAGE_GUARD_SCALE: 0.25 }` — stress reactions (all four on by default; `?stressAct=0` disables them and a comma list selects exact reactions; s, m, weights, chances; the guard is the share of a hit a berserk man takes for the first seconds; `FLED_*` are a fled man's wait at his refuge, how near an enemy sends him home, how near a known enemy makes a refuge unsafe, and how near home he is at base); exposed as `BattleEngagement.tuning.ACT_TUNING`
@@ -129,7 +127,7 @@ constant; `RETREAT_CASUALTY_FRAC` below is `squad-ai.js`'s fallback for a squad 
 ### 23-grenades.js (on by default; `?grenades=0` disables)
 - `TARGET_EFFECTIVE_RADIUS = 5` m — controller-only area targeting may aim at a landing point within 35 m for a fresh reported enemy up to 40 m away, subject to a clear fragment line, throw arc and full friendly clearance. This is the fragment model’s 5 m reference distance, not guaranteed damage or the 22 m outer cutoff. `controllerGrenadeArea=0` restores direct-target range. Scatter, roll, cover and stance still determine actual wounds.
 - `SquadAI.LOADOUTS.*.grenades = { sergeant: 2, rifleman: 2, gunner: 1, scout: 2, engineer: 3 }`, `LOADOUT_MAX = 3` — carried inventory; no refill on possession/rearm
-- `RANGE = 30`, `CONF_MIN = 0.5`, `CONTACT_FRESH = 6`, `DECISION_EVERY = 1.5`, `FRIEND_CLEAR = 13` — throw range (m), personal-contact confidence/age (s), remembered-contact review cadence (s), friendly clearance including scatter (m)
+- `RANGE = 30`, `CONF_MIN = 0.5`, `CONTACT_FRESH = 6`, `FRIEND_CLEAR = 13` — throw range (m), personal-contact confidence/age (s), friendly clearance including scatter (m) (`DECISION_EVERY`, the legacy opportunistic review cadence, went in Phase E E3b)
 - `WINDUP = 0.9`, `COOLDOWN = 18`, `FUSE = 3.6` — decision-to-release, release cooldown, landed fuse (s)
 - `SCATTER = 3.5`, `FLIGHT_MIN = 0.7`, `FLIGHT_PER_M = 1/18`, `FLIGHT_MAX = 2.4` — independent-stream landing scatter (m) and flight-time bounds/range slope (s, s/m)
 - `SUPPRESS_RADIUS = 16`, `PIN_MIN = 1.6`, `PIN_MAX = 4.2` — burst suppression radius (m) and pin hold (s)

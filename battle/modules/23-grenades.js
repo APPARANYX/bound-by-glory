@@ -25,7 +25,6 @@
     TARGET_EFFECTIVE_RADIUS: 5, // Meaningful fragment-exposure reference, not the 22m outer cutoff.
     CONF_MIN: 0.5,
     CONTACT_FRESH: 6,
-    DECISION_EVERY: 1.5,
     WINDUP: 1.6, // Authored 1.87–2.0s FBX release peaks now play at ~1.17–1.25×.
     COOLDOWN: 18,
     SCATTER: 3.5,
@@ -119,7 +118,6 @@
         // Fragment hits draw from their own stream so scatter never depends on who stood near a burst.
         fragRng: root.BattleScenarioGenerator.rngFor(seedOf(battle), 'grenade-fragments'),
         pending: [],
-        reviewAt: new WeakMap(),
         live: [],
         seq: 0,
         stats: freshStats()
@@ -452,14 +450,6 @@
     }
     return true;
   }
-  function consider(s, battle) {
-    if (!available(s, battle) || s.isPlayer) return null;
-    if (root.BattleEngagement && !root.BattleEngagement.fireAuthorized(s, battle)) return null;
-    var aim = aimFor(s, battle);
-    if (!aim || root.SquadAI.canSuppress(s, aim, battle) || !friendClear(s, battle, aim)) return null;
-    var path = preview(s, battle, aim);
-    return path && path.legal ? commit(s, battle, aim, 'contact') : null;
-  }
   /* Read-only opportunity for an explicitly selected close-assault drill.
      Unlike the legacy opportunistic choice, a clear rifle line does not veto
      the requested grenade. Personal intel, ROE and all physical/safety gates
@@ -508,13 +498,6 @@
   function assaultThrow(s, battle, policy) {
     var aim = assaultOpportunity(s, battle, policy);
     return aim ? commit(s, battle, aim, policy ? 'contact-policy' : 'covered-assault') : null;
-  }
-  function reviewDue(s, battle) {
-    if (!ON || !s || !battle) return false;
-    var times = state(battle).reviewAt;
-    if (battle.time < (times.get(s) || 0)) return false;
-    times.set(s, battle.time + TUNING.DECISION_EVERY);
-    return true;
   }
   function freezeFlight(g) {
     Object.freeze(g.from);
@@ -743,11 +726,9 @@
     pendingOf: pendingOf,
     projectiles: projectiles,
     playerThrow: playerThrow,
-    consider: consider,
     assaultOpportunity: assaultOpportunity,
     assaultAssessment: assaultAssessment,
     assaultThrow: assaultThrow,
-    reviewDue: reviewDue,
     preview: preview,
     position: position,
     summary: summary

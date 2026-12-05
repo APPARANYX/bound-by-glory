@@ -23,7 +23,7 @@
    Who reads stress is declared below as data (`READERS`: layer, file, reader, what stress becomes there).
    mind-read-map-check.js scans the source and fails on a reader that is not in the table, so stress
    cannot be read from a new place without an edit a reviewer sees. What each lever changed is counted
-   where the decision is made (`noteReact`, `noteAim`, `noteBound`, `noteLapse`, `noteShock`: one more
+   where the decision is made (`noteReact`, `noteAim`, `noteShock`: one more
    number on the man's own `mind`, never a write to anything a layer decides with) and `telemetry(sim)`
    turns it, with a one-second series of the bands, into the benchmark record's `stress` block.
    It runs on SquadAI's declared `beforeSoldier` slot (inside the fixed 0.15 s AI tick) and drains its
@@ -32,12 +32,15 @@
    battle with the module observing is the same battle as one without it (soldier-mind-check.js).
 
    Levers, for paired benchmarks: `?mind=0` (module off), `?mind=observe` (state kept, nothing reads it),
-   `?mind=react,aim,hesitate,shock` (only those), default all. */
+   `?mind=react,aim,shock` (only those), default all. */
 (function (root) {
   'use strict';
   if (!root.SquadAI || !root.BattleModules || !root.BattleSoldierEvents || root.BattleSoldierMind) return;
 
-  var LEVERS = ['react', 'aim', 'hesitate', 'shock', 'morale', 'act', 'lead'];
+  /* `hesitate` (the wait before an ordered bound) went with that bound in Phase E E3b: `?mind=hesitate` now
+     names no lever (controller gap `bound-hesitation`, roadmap section 9). Its record fields (`hesitations`, `lapsed`, `decisions.hesitate`) stay, always 0, so a
+     benchmark record still compares with the pre-Phase-E baseline. */
+  var LEVERS = ['react', 'aim', 'shock', 'morale', 'act', 'lead'];
   /* The levers a man's own decisions are counted for (the Squad Leader's `morale` and `lead` are squad decisions, not a
      man's, and `act` is Engagement's reactions, counted as `acts`). */
   var DECIDED = ['react', 'aim', 'hesitate', 'shock'];
@@ -86,8 +89,7 @@
      suppression spell. ?pinNerve=0 restores the uncapped legacy rule for A/B tests.
      Pin duration, shooting, stance, movement and suppression ownership are unchanged. */
   var PIN_NERVE = !(
-    typeof location !== 'undefined' &&
-    /[?&]pinNerve=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
+    typeof location !== 'undefined' && /[?&]pinNerve=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
   );
   var MODE = parse(typeof location !== 'undefined' ? location.search : '');
 
@@ -155,52 +157,12 @@
     },
     {
       kind: 'lever',
-      lever: 'hesitate',
-      layer: 'Micro (Engagement)',
-      file: 'modules/19b-engagement-fire-stance.js',
-      reader: 'orderedBound',
-      reads: { mind: 1, hesitation: 1 },
-      unit: 'seconds an ordered bound waits, 2.2 per unit of stress over 0.35 (at most 2)',
-      flag: '?mind= (default on)'
-    },
-    {
-      kind: 'telemetry',
-      lever: 'hesitate',
-      layer: 'Micro (Engagement)',
-      file: 'modules/19b-engagement-fire-stance.js',
-      reader: 'orderedBound (a wait begins)',
-      reads: { noteHesitation: 1 },
-      unit: 'count of waits begun',
-      flag: 'always'
-    },
-    {
-      kind: 'telemetry',
-      lever: 'hesitate',
-      layer: 'Micro (Engagement)',
-      file: 'modules/19b-engagement-fire-stance.js',
-      reader: 'orderedBound (a bound starts)',
-      reads: { noteBound: 1 },
-      unit: 'count of bound starts, those that waited, seconds waited',
-      flag: 'always'
-    },
-    {
-      kind: 'telemetry',
-      lever: 'hesitate',
-      layer: 'Micro (Engagement)',
-      file: 'engagement.js',
-      reader: 'clearBoundOrders (the order went while he waited)',
-      reads: { noteLapse: 1 },
-      unit: 'count of waits whose order ended before the bound began',
-      flag: 'always'
-    },
-    {
-      kind: 'lever',
       lever: 'shock',
       layer: 'Micro (Engagement)',
       file: 'engagement.js',
-      reader: 'shockUntil: fireAllowed, suppress, orderedBound, advance',
+      reader: 'shockUntil: fireAllowed, suppress, advance',
       reads: { shockUntil: 1 },
-      unit: 'until when he is frozen: no aimed fire, no bound start, no march (at most 1 s)',
+      unit: 'until when he is frozen: no aimed fire, no march (at most 1 s)',
       flag: '?mind= (default on)'
     },
     {
@@ -208,7 +170,7 @@
       lever: 'shock',
       layer: 'Micro (Engagement)',
       file: 'engagement.js',
-      reader: 'noteShock: fireAllowed, suppress, orderedBound, advance',
+      reader: 'noteShock: fireAllowed, suppress, advance',
       reads: { noteShock: 1 },
       unit: 'count of decisions the freeze blocked, by which decision',
       flag: 'always'
@@ -240,7 +202,7 @@
       layer: 'Micro (Engagement)',
       file: 'modules/19b-engagement-fire-stance.js',
       reader: 'underFireNow (return fire, retreat posture and squad under-fire report)',
-      reads: { recentIncoming: 1 },
+      reads: { mind: 1, recentIncoming: 1 },
       unit: 'boolean: an aimed round reached this man inside the declared under-fire window',
       flag: 'shipping/default mind mode only; false for ?mind=0, ?mind=observe and named-lever isolation arms'
     },
@@ -441,9 +403,6 @@
   /* What each lever costs a man. */
   var REACT_GAIN = 0.6, // recognition takes up to 1.6x as long
     AIM_GAIN = 0.8, // shot group up to 1.8x as wide
-    HESITATE_FROM = 0.35,
-    HESITATE_GAIN = 2.2, // seconds a bound order waits per unit of stress above HESITATE_FROM ...
-    MAX_HESITATION = 2, // ... never more than this: the order lives for BOUND_DURATION (3.6 s)
     SHOCK_BASE = 0.35,
     SHOCK_PER_GAIN = 2,
     SHOCK_MAX = 1,
@@ -918,10 +877,6 @@
   function aimSigma(s) {
     return on('aim') ? 1 + AIM_GAIN * Math.pow(stressOf(s), 1.5) : 1;
   }
-  /* Seconds an ordered bound waits before he moves (Engagement.orderedBound). */
-  function hesitation(s) {
-    return on('hesitate') ? clamp(HESITATE_GAIN * (stressOf(s) - HESITATE_FROM), 0, MAX_HESITATION) : 0;
-  }
   /* Until when he is frozen by what he just saw: no aimed fire, halts if advancing (Engagement). */
   function shockUntil(s) {
     return on('shock') && s && s.mind ? s.mind.shockUntil : 0;
@@ -1094,14 +1049,6 @@
   function noteAim(s) {
     var k = aimSigma(s);
     decided(s, 'aim', k > 1, k - 1);
-  }
-  /* An ordered bound started, after `waited` seconds of hesitation (0 if he went at once). */
-  function noteBound(s, waited) {
-    decided(s, 'hesitate', waited > 0, waited);
-  }
-  /* The order ended while he was still hesitating: that bound never began. */
-  function noteLapse(s) {
-    if (MODE.on && s && s.mind) s.mind.lapsed++;
   }
   /* A reaction began (`what` 'start'), ran for `dt` more seconds ('time') or, for the charge, struck ('strike') and
      landed it ('hit'). Counted for the benchmark; nothing reads the numbers back. */
@@ -1592,7 +1539,6 @@
       DOWN: DOWN,
       REACT_GAIN: REACT_GAIN,
       AIM_GAIN: AIM_GAIN,
-      MAX_HESITATION: MAX_HESITATION,
       SHOCK_MAX: SHOCK_MAX,
       SHOCK_REFRACTORY: SHOCK_REFRACTORY,
       RECENT_STRESS_WINDOW: RECENT_STRESS_WINDOW,
@@ -1625,7 +1571,6 @@
     band: bandName,
     reactScale: reactScale,
     aimSigma: aimSigma,
-    hesitation: hesitation,
     shockUntil: shockUntil,
     squadStress: squadStress,
     squadFloor: squadFloor,
@@ -1633,13 +1578,8 @@
     freezeProfile: freezeProfile,
     view: view,
     noteAct: noteAct,
-    noteHesitation: function (s) {
-      if (s && s.mind) s.mind.hesitations++;
-    },
     noteReact: noteReact,
     noteAim: noteAim,
-    noteBound: noteBound,
-    noteLapse: noteLapse,
     noteShock: noteShock,
     snapshot: snapshot,
     summary: summary,

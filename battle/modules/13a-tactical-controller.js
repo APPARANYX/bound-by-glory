@@ -254,10 +254,7 @@
       if (Q.localPlan && Q.localPlan.reset) Q.localPlan.reset(sq);
     }
     if (L) for (var k = 0; k < POLICY_LEASES.length; k++) L.end(sq, POLICY_LEASES[k], t, reason);
-    if (E) {
-      E.clearBoundOrders(sq);
-      if (E.assignSuppressors) E.assignSuppressors(sq, sim, a, null);
-    }
+    if (E && E.assignSuppressors) E.assignSuppressors(sq, sim, a, null);
     if (P) for (var i = 0; i < a.length; i++) if (a[i] && P.current(a[i])) P.release(a[i], sim, reason);
     return holdouts(sq);
   }

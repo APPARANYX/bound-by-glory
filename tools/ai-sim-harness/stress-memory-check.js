@@ -385,6 +385,7 @@ test('relief: reaching cover under fire is reported once, not reaching it, and n
       e = E.stateOf(s);
     e.cover = { x: p.x, z: p.z, slotId: 'c1', distance: 0, type: 'wall' };
     e.state = 'bound';
+    e.urgentBound = true; // module 44's survival bound, the one Engagement still runs on its own (Phase E E3b)
     e.since = ctx.b.time;
     e.until = ctx.b.time + 5;
     if (suppressed) ctx.S.pin(s, ctx.b, 2);
