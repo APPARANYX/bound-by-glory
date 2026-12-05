@@ -162,10 +162,23 @@ server.registerTool(
   'battle_soldiers',
   {
     description:
-      'Every man in one squad: role, hp, position, destination, engagement state, movement owner, suppression.',
+      'Every man in one squad: role, hp, position, destination, engagement state, movement owner, suppression, stance, weapon, and condition (stress, band, peak, floor, cover, wounds).',
     inputSchema: { squad: z.union([z.string(), z.number()]).describe('Squad id from battle_squads') }
   },
   relay('soldiers', a => ({ squad: a.squad }))
+);
+server.registerTool(
+  'battle_reactions',
+  {
+    description:
+      'The full reaction table: per faction band counts (steady/shaken/rattled/broken), reacting counts (cower/flee/freeze/rage), suppressed, mean/max stress; per squad state, command phase, leader, contact, Macro mission (General intent/action/status) and condition roll-up; every man currently reacting or suppressed.',
+    inputSchema: { faction: z.enum(['us', 'ge']).optional(), maxChars }
+  },
+  relay(
+    'reactions',
+    a => ({ faction: a.faction }),
+    a => a.maxChars || DEFAULT_MAX_CHARS
+  )
 );
 server.registerTool(
   'battle_timeline',

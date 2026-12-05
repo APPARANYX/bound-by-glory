@@ -99,6 +99,8 @@ assert.deepEqual(
   'live playtest agent bridge remains opt-in'
 );
 assert.deepEqual(page('agentBridge=0'), normal, 'agent bridge opt-out retains normal profile');
+for (const opt of ['agentBridge', 'agentBridgePort'])
+  assert.ok(contract.includes("'" + opt + "'"), 'preview launcher forwards the bridge flag: ' + opt);
 assert.deepEqual(page('damageRange=1'), normal.concat(range).sort(), 'damage range remains opt-in');
 for (const nonoptional of [
   '32-ai-loop-watch.js',

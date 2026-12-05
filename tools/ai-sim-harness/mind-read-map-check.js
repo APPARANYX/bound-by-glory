@@ -277,7 +277,8 @@ test('the runtime readers are the declared decision, command-observer, display a
     'modules/19a-engagement-stress-reactions.js',
     'modules/19b-engagement-fire-stance.js',
     'modules/40-world-debug-overlay.js',
-    'modules/99-session-diagnostics-export.js'
+    'modules/99-session-diagnostics-export.js',
+    'modules/99z-agent-bridge.js'
   ]);
   const decides = M.READERS.filter(r => r.kind === 'lever' || r.kind === 'status').map(r => r.layer);
   assert.deepEqual([...new Set(decides)].sort(), [

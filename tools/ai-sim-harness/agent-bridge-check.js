@@ -21,7 +21,27 @@ function fakeSim() {
       { id, role: 'rifleman', hp: 100, dead: false, root: { position: { x, y: 0, z } }, moveSpeed: 1.2 },
       extra
     );
-  const usSquad = { id: 'us-1', faction: 'us', state: 'advance', members: [man(1, 0, 0), man(2, 2, 0)] };
+  const usSquad = {
+    id: 'us-1',
+    faction: 'us',
+    state: 'advance',
+    captainAlive: true,
+    inContact: true,
+    _macroMission: { intent: 'attack', action: 'advance', status: 'active', objectiveId: 'obj-1' },
+    mind: { n: 2, mean: 0.4, max: 0.7, shaken: 0, rattled: 1, broken: 0 },
+    members: [
+      man(1, 0, 0),
+      man(2, 2, 0, {
+        eng: { state: 'cower' },
+        suppressedUntil: 99,
+        prone: true,
+        weapon: { kind: 'rifle', ammo: 3, reserveAmmo: 40 },
+        reloading: true,
+        _stress: 0.7,
+        _band: 'rattled'
+      })
+    ]
+  };
   const geSquad = {
     id: 'ge-1',
     faction: 'ge',
@@ -95,6 +115,13 @@ function load(search) {
       }
     },
     BattleSim: { AI_TICK: 0.15 },
+    /* Module 17 stand-in: snapshot reads the fake man's stress fields, writes nothing. */
+    BattleSoldierMind: {
+      snapshot: m =>
+        m && m._stress != null
+          ? { stress: m._stress, band: m._band, peak: m._stress, inCover: false, wounds: 0, fled: false }
+          : { stress: 0, band: 'steady', peak: 0, inCover: false, wounds: 0, fled: false }
+    },
     WebSocket: function (url) {
       sockets.push(url);
       this.readyState = 0;
@@ -150,6 +177,34 @@ function load(search) {
   assert.deepEqual(plain(sq.squads.map(s => s.id)), ['ge-1']);
   const men = await A.call('soldiers', { squad: 'us-1' });
   assert.deepEqual(plain(men.soldiers[1].pos), [2, 0]);
+  assert.equal(men.captainAlive, true);
+  assert.equal(men.mind.mean, 0.4, 'squad condition roll-up rides the soldiers reading');
+  assert.equal(men.soldiers[0].mind.band, 'steady');
+  assert.equal(men.soldiers[1].mind.stress, 0.7, 'per-man stress in the soldiers reading');
+  assert.equal(men.soldiers[1].mind.band, 'rattled');
+  assert.equal(men.soldiers[1].stance.prone, true);
+  assert.equal(men.soldiers[1].weapon.ammo, 3);
+  assert.equal(men.soldiers[1].weapon.reloading, true);
+  const rx = await A.call('reactions');
+  assert.equal(rx.factions.us.alive, 2);
+  assert.equal(rx.factions.us.bands.rattled, 1);
+  assert.equal(rx.factions.us.bands.steady, 1);
+  assert.equal(rx.factions.us.reacting.cower, 1);
+  assert.equal(rx.factions.us.suppressed, 1);
+  assert.equal(rx.factions.us.maxStress, 0.7);
+  assert.equal(rx.factions.ge.alive, 1, 'dead men are not counted as reacting or alive');
+  const usRow = rx.squads.find(s => s.id === 'us-1');
+  assert.equal(usRow.mission.intent, 'attack', "the General's mission rides the reaction table");
+  assert.equal(usRow.mind.max, 0.7);
+  assert.equal(usRow.reacting, 1);
+  assert.deepEqual(
+    plain(rx.reacting.map(m => [m.id, m.band, m.engagement])),
+    [[2, 'rattled', 'cower']],
+    'only the reacting man is listed'
+  );
+  const rxGe = await A.call('reactions', { faction: 'ge' });
+  assert.deepEqual(Object.keys(rxGe.factions), ['ge'], 'faction filter narrows the table');
+  console.log('PASS soldiers carry condition and reactions tables every layer');
   await assert.rejects(A.call('timeline'), /timeline recorder not loaded/);
   await assert.rejects(A.call('eval', { code: '1' }), /unknown method/);
   await assert.rejects(A.call('constructor'), /unknown method/);

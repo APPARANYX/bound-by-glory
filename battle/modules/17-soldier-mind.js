@@ -295,10 +295,20 @@
       lever: null,
       layer: 'Diagnostics',
       file: 'modules/99-session-diagnostics-export.js',
-      reader: 'squad (per-squad export)',
-      reads: { mind: 1 },
+      reader: 'squad (per-squad export) and compactSquad (compact export)',
+      reads: { mind: 2 },
       unit: 'the squad roll-up as it stands',
       flag: 'diagnostics export'
+    },
+    {
+      kind: 'export',
+      lever: null,
+      layer: 'Live playtest bridge',
+      file: 'modules/99z-agent-bridge.js',
+      reader: 'soldiers/reactions (per-man reading) and reactions (squad roll-up)',
+      reads: { snapshot: 1, mind: 1 },
+      unit: "the man's stress, band, peak, floor, cover and reaction state, and the squad roll-up, for the playtesting agent",
+      flag: '?agentBridge=1'
     },
     {
       kind: 'tooling',
@@ -956,8 +966,12 @@
       out = {
         stress: r(m.stress),
         band: BANDS[m.band],
+        bandSince: r(m.bandSince),
         peak: r(m.peak),
         nerve: r(m.nerve),
+        wounds: m.wounds,
+        inCover: !!m.inCover,
+        fled: !!m.fled,
         shocks: m.shocks,
         hesitations: m.hesitations,
         incomingRounds: m.incomingRounds,
