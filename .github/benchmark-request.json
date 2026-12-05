@@ -1,0 +1,1 @@
+{"benchmark":"standard","ref":"work/phase-e-e3b-20261204","seed":"851-fresh-20261204","seeds":"60","battle_type":"ge-defend","windows":"0+600","sim_seconds":"600","query_on":"strategicInterception=0","query_off":"strategicInterception=0","ref_off":"1dac0f073d0d234ce07fe8ca41c273dc06f52a8c","runner_pool":"github"}
