@@ -1,0 +1,20 @@
+{
+  "branch": "work/benchmark-launch/pr849-probepack",
+  "launch_parent_sha": "4728cb62336697646d6226cf98bbcc0aead106b5",
+  "launch_sha": "8af32192ef6dc9ca98dbae3828c17063193b9c05",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "archive/benchmark-source/4728cb62336697646d6226cf98bbcc0aead106b5",
+  "request": {
+    "benchmark": "probe-pack",
+    "map": "tactical",
+    "purpose": "PR #849 E3a gate probe pack on 4728cb62",
+    "query_off": "strategicInterception=0",
+    "query_on": "strategicInterception=0",
+    "ref": "claude/project-thread-9savpi",
+    "seed": "849-fresh-20261203",
+    "seeds": "40"
+  },
+  "schema_version": 1,
+  "source_ref": "claude/project-thread-9savpi",
+  "source_sha_at_archive": "dfd614fa7116ee257de4d0662b6bfb7ec88087f5"
+}
