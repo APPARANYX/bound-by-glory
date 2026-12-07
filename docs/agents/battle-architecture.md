@@ -22,6 +22,7 @@ The tactical controller is the only tactical AI: default since #785, and Phase E
 | Macro command (the General) | [macro-command.md](../architecture/macro-command.md) | objectives, main effort, briefs, strategic recovery, reconstitution |
 | Meso tactical coordination (Squad Leader) | [meso-squad-leader.md](../architecture/meso-squad-leader.md) | squad phases, morale and COA, buddy pairs, scouts and recon, leaderless continuation |
 | Command Reception and order lifecycle | [command-reception.md](../architecture/command-reception.md) | how a published order reaches, is adopted and executed by each man |
+| Soldier actions (ownership chart) | [soldier-actions.md](../architecture/soldier-actions.md) | anything one soldier does: who asks, decides and executes it, its resolver priority, whether he must hear an order first, and the known short circuits |
 | Perception and knowledge | [perception-knowledge.md](../architecture/perception-knowledge.md) | ranks, perception, beliefs, contact memory, callouts |
 | Micro soldier condition | [soldier-condition.md](../architecture/soldier-condition.md) | stress, reactions, soldier events and stats |
 | Engagement and physical execution | [engagement-execution.md](../architecture/engagement-execution.md) | Engagement states, stance, fire, stations, window port, loadouts, weapons, wounds, frozen physical rules |
