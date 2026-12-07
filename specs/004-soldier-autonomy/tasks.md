@@ -9,19 +9,19 @@
 
 ## Phase 1: Setup and ownership
 
-- [ ] T001 Open a tracking issue for spec 004 linking the spec folder and PR #859; record capability owners from plan.md (FR-016) Status: Planned
-- [ ] T002 [P] Confirm the wire-map baseline gains no writer for any slice, or list each with a role and reason (FR-002, FR-016) Status: Planned
+- [x] T001 Open a tracking issue for spec 004 linking the spec folder and PR #859; record capability owners from plan.md (FR-016) Status: Done — [issue #860](https://github.com/APPARANYX/bound-by-glory/issues/860), owners from plan.md
+- [x] T002 [P] Confirm the wire-map baseline gains no writer for any slice, or list each with a role and reason (FR-002, FR-016) Status: Done at `ad9eb49e5decff2007d5805e66b3df5fcddd3f32` — `wire-map-check.js` passed in the 303-check run; the manifest check asserts 13l writes no soldier/squad field; `wire-map-baseline.json` unchanged
 
 ## Phase 2: User Story 1 - Soldier skill manifest by class (P1, slice S0)
 
 **Goal**: one declared list of soldier skills by class, dispatched from Engagement; today's self-started behaviors listed unchanged.
 **Rollback**: `?soldierSkills=0`
 
-- [ ] T003 [US1] [EV] Add `tools/ai-sim-harness/soldier-skills-manifest-check.js`: every skill has classes, trigger, owner action, rank and flag; the contract validates skill ids; a gunner and a rifleman with the same facts differ only by their lists; fails without the module Depends: T001
-- [ ] T004 [US1] Add `battle/modules/13l-soldier-skills.js` and the contract entries; list module 44 urgent cover, return fire under HOLD, pin and stress reactions as descriptors calling existing code; move their role gates into the descriptors Depends: T003
-- [ ] T005 [US1] Dispatch soldier skills from Engagement `controllerCombatTick` and the untaken-squad branch of `runDrill` by the plan's rank order Depends: T004
-- [ ] T006 [US1] Extend `soldier-action-map-check.js` and `docs/architecture/soldier-actions.md` to cover the manifest and classes (FR-021) Depends: T004
-- [ ] T007 [US1] [EV] Same-seed equivalence: `?soldierSkills=0` and default give identical battles on the standard seeds (S0 is behavior-neutral) Depends: T005
+- [x] T003 [US1] [EV] Add `tools/ai-sim-harness/soldier-skills-manifest-check.js`: every skill has classes, trigger, owner action, rank and flag; the contract validates skill ids; a gunner and a rifleman with the same facts differ only by their lists; fails without the module Depends: T001; Status: Done at `ad9eb49e5decff2007d5805e66b3df5fcddd3f32` — `node tools/ai-sim-harness/soldier-skills-manifest-check.js`: 9 passed
+- [x] T004 [US1] Add `battle/modules/13l-soldier-skills.js` and the contract entries; list module 44 urgent cover, return fire under HOLD, pin and stress reactions as descriptors calling existing code; move their role gates into the descriptors Depends: T003; Status: Done at `ad9eb49e5decff2007d5805e66b3df5fcddd3f32` — manifest `every skill is a complete descriptor the contract accepts`, `classes differ by their lists`, `Engagement reads go-prone from the list` passed
+- [x] T005 [US1] Dispatch soldier skills from Engagement `controllerCombatTick` and the untaken-squad branch of `runDrill` by the plan's rank order Depends: T004; Status: Done at `ad9eb49e5decff2007d5805e66b3df5fcddd3f32` — `soldierSkillTick` wired in both paths (S0 has no runners); covered by the 303-check suite and base-vs-head equivalence
+- [x] T006 [US1] Extend `soldier-action-map-check.js` and `docs/architecture/soldier-actions.md` to cover the manifest and classes (FR-021) Depends: T004; Status: Done at `ad9eb49e5decff2007d5805e66b3df5fcddd3f32` — `node tools/ai-sim-harness/soldier-action-map-check.js`: 5 passed; chart has "Soldier skills by class"
+- [x] T007 [US1] [EV] Same-seed equivalence: `?soldierSkills=0` and default give identical battles on the standard seeds (S0 is behavior-neutral) Depends: T005; Status: Done at `ad9eb49e5decff2007d5805e66b3df5fcddd3f32` — `soldier-skills-manifest-check.js` seed 11/23/57 equivalence passed; additionally `main` `af12086` vs head identical across 9 snapshots per seed (5 s steps to 45 s)
 - [ ] T008 [US1] [EV] Request Muse/Kit Skills Lab on the exact head (label `needs-kit-testing`, handoff with SHA, flags, seeds) Depends: T007
 
 ## Phase 3: User Story 2 - Take cover on his own (P1, slice S1)
