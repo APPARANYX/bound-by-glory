@@ -1,0 +1,70 @@
+# Tasks: Soldier autonomy (skills by class, own cover, orders as directions, the cut-off man)
+
+**Input**: [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md)
+**Prerequisites**: spec approved by Ivan before T003 (constitution IX).
+
+**Evidence is not optional.** Each story has `[EV]` tasks: a regression that fails on old code, same-seed equivalence for its off flag, Muse/Kit physical validation on the exact head, and the paired benchmark gate.
+
+## Format: `- [ ] TNNN [P?] [USn] [EV?] Description (FR-NNN, ...) Owner: <agent>; Depends: TNNN; Status: <state>`
+
+## Phase 1: Setup and ownership
+
+- [ ] T001 Open a tracking issue for spec 004 linking the spec folder and PR #859; record capability owners from plan.md (FR-016) Status: Planned
+- [ ] T002 [P] Confirm the wire-map baseline gains no writer for any slice, or list each with a role and reason (FR-002, FR-016) Status: Planned
+
+## Phase 2: User Story 1 - Soldier skill manifest by class (P1, slice S0)
+
+**Goal**: one declared list of soldier skills by class, dispatched from Engagement; today's self-started behaviors listed unchanged.
+**Rollback**: `?soldierSkills=0`
+
+- [ ] T003 [US1] [EV] Add `tools/ai-sim-harness/soldier-skills-manifest-check.js`: every skill has classes, trigger, owner action, rank and flag; the contract validates skill ids; a gunner and a rifleman with the same facts differ only by their lists; fails without the module Depends: T001
+- [ ] T004 [US1] Add `battle/modules/13l-soldier-skills.js` and the contract entries; list module 44 urgent cover, return fire under HOLD, pin and stress reactions as descriptors calling existing code; move their role gates into the descriptors Depends: T003
+- [ ] T005 [US1] Dispatch soldier skills from Engagement `controllerCombatTick` and the untaken-squad branch of `runDrill` by the plan's rank order Depends: T004
+- [ ] T006 [US1] Extend `soldier-action-map-check.js` and `docs/architecture/soldier-actions.md` to cover the manifest and classes (FR-021) Depends: T004
+- [ ] T007 [US1] [EV] Same-seed equivalence: `?soldierSkills=0` and default give identical battles on the standard seeds (S0 is behavior-neutral) Depends: T005
+- [ ] T008 [US1] [EV] Request Muse/Kit Skills Lab on the exact head (label `needs-kit-testing`, handoff with SHA, flags, seeds) Depends: T007
+
+## Phase 3: User Story 2 - Take cover on his own (P1, slice S1)
+
+**Goal**: a man in contact with usable cover in reach takes it and fights from it.
+**Rollback**: `?soldierCover=0`
+
+- [ ] T009 [US2] [EV] Add `tools/ai-sim-harness/soldier-take-cover-check.js`: a man in the open with cover 8 m away and an enemy in view reserves it, moves under `cover-bound` and engages from it with no order; a controller bound or station keeps precedence; behind-cover only when suppressed; fails on S0 Depends: T005
+- [ ] T010 [US2] Add the `take-cover` skill (all classes; gunner prefers a field of fire) through `findCover`, `cover.score`/`cover.take` and module 44's reserve and bound path without the urgent marker Depends: T009
+- [ ] T011 [US2] [EV] Same-seed equivalence for `?soldierCover=0` against S0 Depends: T010
+- [ ] T012 [US2] [EV] Kit: Skills Lab plus the #858 agent-bridge playtest; SC-001 (8 of 10 men with usable cover in reach in it within about 10 s) and SC-002 against #858's baseline Depends: T011
+- [ ] T013 [US2] [EV] Paired benchmark gate, flag off vs on, three maps; causal-inaction and probe pack read (SC-004, SC-005) Depends: T012
+
+## Phase 4: User Story 3 - Orders as directions (P2, slice S2)
+
+**Goal**: an adopted order names an area; he moves toward it when able, cover to cover, and holds the best cover inside it.
+**Rollback**: `?orderDirections=0`
+
+- [ ] T014 [US3] [EV] Add `tools/ai-sim-harness/order-directions-check.js`: movement only after personal adoption and only when able; pinned then released starts without a new order; inside the area no shuffle to the exact slot; fails on S1 Depends: T010
+- [ ] T015 [US3] Add the order area radius to 16 `publishPersonalMovement` envelope data (derived from formation spacing) Depends: T014
+- [ ] T016 [US3] Add the `follow-direction` skill using `take-cover` with the order point as the forward goal Depends: T015
+- [ ] T017 [US3] [EV] Same-seed equivalence for `?orderDirections=0` against S1 Depends: T016
+- [ ] T018 [US3] [EV] Kit Skills Lab and playtest; paired benchmark gate, flag off vs on (SC-002, SC-004, SC-005) Depends: T017
+
+## Phase 5: User Story 4 - The cut-off man (P3, slice S3)
+
+**Goal**: retreat and regroup reach a man only by receipt, by seeing squadmates pull back, or by the "oh no, I'm alone" checklist; he falls back to the last safe rally point he knows.
+**Rollback**: `?personalRetreat=0`
+
+- [ ] T019 [US4] [EV] Flip `tools/ai-sim-harness/retreat-reception-gap-check.js` to the contract and add cases: unreachable man keeps fighting; seen withdraw switches him after his reaction time; the checklist (no sight, none heard, unanswered callout) switches him with no fixed timer; heard retreat switches him at adoption (SC-003) Depends: T004
+- [ ] T020 [US4] Change the retreat/regroup readers in `movement-resolver.js`, `engagement.js` and `19b` to his adopted envelope or cut-off state Depends: T019
+- [ ] T021 [US4] Add Perception beliefs `squadmate-withdrawing` and `cut-off` in `squad-ai.js`, with the callout check through `09-tactical-callouts.js` Depends: T019
+- [ ] T022 [US4] Add the `fall-back` skill to the stamped `safePoint` (base if none) through 16's survival-fallback publication Depends: T020, T021
+- [ ] T023 [US4] Remove the retreat and regroup entries from the chart's short-circuit list (FR-016) Depends: T022
+- [ ] T024 [US4] [EV] Same-seed equivalence for `?personalRetreat=0` against `main` Depends: T022
+- [ ] T025 [US4] [EV] Kit Skills Lab and playtest; paired benchmark gate, flag off vs on (SC-003, SC-004, SC-005) Depends: T024
+
+## Phase 6: Convergence
+
+- [ ] T026 Run `speckit.converge` on `main` after each merged slice and reconcile task states
+- [ ] T027 [EV] Run `python3 scripts/check_agent_docs.py` and record the final evidence for every FR
+
+## Dependencies
+
+- T001 before everything; S0 (T003-T008) before S1 and S3; S1 before S2; S3 can run beside S1 and S2 once S0 merges.
+- Each story's regression task comes before its implementation; Kit and benchmark evidence come after the exact head exists.
