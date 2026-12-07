@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain (three open: FR-012 isolation delay, FR-013 fall-back target, SC-001 cover target)
+- [ ] No [NEEDS CLARIFICATION] markers remain (one open: SC-001 cover target; FR-012 and FR-013 answered by Ivan 2026-12-07)
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic where the repository allows
