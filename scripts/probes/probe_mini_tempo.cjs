@@ -30,7 +30,7 @@ fs.mkdirSync(DIR, { recursive: true });
         ['media', 'font'].includes(route.request().resourceType()) ? route.abort() : route.continue());
       const params = new URLSearchParams({
         combatLab: '1', balancedMeeting: '1', labPreset: 'A', labRange: '1',
-        tacticalController: 'new', seed, pinSeed: '1',
+        seed, pinSeed: '1',
         meetingStartHalf: variant === 'half' ? '1' : '0'
       });
       await page.goto(BASE + '?' + params, { waitUntil: 'domcontentloaded', timeout: 120000 });

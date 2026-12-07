@@ -9,7 +9,7 @@ const audioTestDelivery = require('../lib/audio-test-delivery.cjs');
 
 const URL_TO_RUN =
   process.env.AUDIO_LAB_URL ||
-  'https://test.ivandpopov.com/grasstex/battle/audio_lab.html?log=0&tacticalController=new&fullMix=1&squads=5&occlusion=mixed';
+  'https://test.ivandpopov.com/grasstex/battle/audio_lab.html?log=0&fullMix=1&squads=5&occlusion=mixed';
 const OUT = process.env.AUDIO_LAB_REPORT || path.resolve(process.cwd(), 'audio-lab-report.json');
 const TIMEOUT = Math.max(15000, Number(process.env.AUDIO_LAB_TIMEOUT_MS) || 240000);
 

@@ -209,7 +209,7 @@ jobs:
             curl --fail --silent --show-error --location "$lab_js_url" -o /tmp/skills-lab-preview.js
             test "$(wc -c </tmp/skills-lab-preview.js)" -gt 15000
             grep -Fq 'root.BattleSkillsLab = {' /tmp/skills-lab-preview.js
-            lab_html="$(curl --fail --silent --show-error --location "$url?skillsLab=1&seed=skills-preview-verify&labDistance=70&tacticalController=new")"
+            lab_html="$(curl --fail --silent --show-error --location "$url?skillsLab=1&seed=skills-preview-verify&labDistance=70")"
             grep -Fq "window.SKILLS_LAB=true" <<<"$lab_html"
             grep -Fq "/${WEB_ROOT}/preview/$SLUG/battle/skills-lab.js" <<<"$lab_html"
             grep -Fq "window.BattleSkillsLab.attachBattle(battle,scene,camera)" <<<"$lab_html"

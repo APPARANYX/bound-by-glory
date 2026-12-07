@@ -230,7 +230,6 @@
   var MOVING_ORDERS = {
     formation: 1,
     'cover-bound': 1,
-    'assault-rush': 1,
     'firing-station': 1,
     withdraw: 1,
     retreat: 1,
@@ -247,10 +246,6 @@
     rage: 1,
     throw: 1
   };
-  function authorizedAmbushIngress(s, sim) {
-    var t = root.BattleSquadStability && root.BattleSquadStability.tacticalPostures;
-    return !!(t && t.soldierOrder && t.soldierOrder(s, sim));
-  }
   function transitPlan(s, sim, pick, point) {
     if (
       !autonomousOn() ||
@@ -271,7 +266,7 @@
       suppressed = (+s.suppressedUntil || 0) > now,
       contact = !!((s.squad && s.squad.inContact) || s.target),
       urgent = !!pick.urgent || now < (+s._combatUrgentUntil || 0),
-      bound = pick.kind === 'cover-bound' || pick.kind === 'assault-rush',
+      bound = pick.kind === 'cover-bound',
       stationary = !!SURVIVAL_STATES[e.state] || s.reloading || s.clearingStoppage;
     /* No local body autonomy can create or resurrect a committed displacement.
        A surviving fire-support rifle, reload, and a pinned man keep their
@@ -285,14 +280,6 @@
     if (bound && e.state !== 'bound' && e.state !== 'assault') return null;
     if (pick.kind === 'firing-station' && d <= 1.5) return null;
     if (d <= 1.5) return null;
-    var stealth = authorizedAmbushIngress(s, sim);
-    if (stealth && !bound && pick.kind !== 'firing-station')
-      return {
-        stance: 'crouch',
-        gait: 'crouchWalk',
-        reason: 'masked-ambush-ingress',
-        caution: 'concealment'
-      };
     if (pick.kind === 'firing-station')
       return {
         stance: 'crouch',
@@ -329,24 +316,9 @@
     if (bound) {
       var N = root.BattleNavigation,
         straight = !!(N && N.movementClear && N.movementClear(current, point)),
-        cover = root.BattleCoverPositions,
-        ordered = !!(e.moveReason && e.moveReason.indexOf('authorized fireteam bound: cover') === 0),
-        mayStand = !ordered;
-      /* The Meso covered route was certified only at CROUCH height.
-         A subsequent stand-height check is mandatory; otherwise speed
-         optimization would quietly invalidate the Squad Leader's safety gate. */
-      if (ordered) {
-        var reports = cover && cover.boundThreats && cover.boundThreats(s, sim);
-        mayStand = !!(
-          cover &&
-          cover.boundRoute &&
-          reports &&
-          reports.length &&
-          cover.boundRoute(s, sim, point, reports, 'stand').eligible
-        );
-      }
-      if (pick.kind === 'assault-rush') mayStand = true;
-      var dash = d >= 7 && straight && mayStand;
+        dash = d >= 7 && straight;
+      /* The owner that committed the bound already certified its route. Body
+         autonomy only chooses pace for the straight committed segment. */
       return dash
         ? {
             stance: 'stand',
@@ -358,7 +330,7 @@
             stance: 'crouch',
             gait: 'crouchRun',
             reason: 'committed-low-bound',
-            caution: ordered ? 'covered-route' : 'contact'
+            caution: 'contact'
           };
     }
     if (suppressed && !urgent) return null;
@@ -457,7 +429,7 @@
           d > 2.5 &&
           !!(s.target || (s.squad && s.squad.inContact)) &&
           !!goal &&
-          (goal.kind === 'cover-bound' || goal.kind === 'firing-station' || goal.kind === 'assault-rush');
+          (goal.kind === 'cover-bound' || goal.kind === 'firing-station');
       return urgent ||
         e.state === 'bound' ||
         briskContact ||

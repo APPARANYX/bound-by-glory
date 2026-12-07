@@ -132,11 +132,7 @@
         return;
       }
       var local = localPlan && localPlan(),
-        postures = root.BattleSquadStability && root.BattleSquadStability.tacticalPostures,
-        posture = postures && postures.current(battle, sq),
-        security =
-          (local && local.currentStructureOrders(battle, sq)) ||
-          (posture && posture.mode === 'ambush' ? posture : null);
+        security = local && local.currentStructureOrders(battle, sq);
       if (security) {
         var securityStats = publishStats(battle);
         security.orders.forEach(function (o) {
