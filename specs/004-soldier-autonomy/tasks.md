@@ -22,7 +22,7 @@
 - [x] T005 [US1] Dispatch soldier skills from Engagement `controllerCombatTick` and the untaken-squad branch of `runDrill` by the plan's rank order Depends: T004; Status: Done at `ad9eb49e5decff2007d5805e66b3df5fcddd3f32` — `soldierSkillTick` wired in both paths (S0 has no runners); covered by the 303-check suite and base-vs-head equivalence
 - [x] T006 [US1] Extend `soldier-action-map-check.js` and `docs/architecture/soldier-actions.md` to cover the manifest and classes (FR-021) Depends: T004; Status: Done at `ad9eb49e5decff2007d5805e66b3df5fcddd3f32` — `node tools/ai-sim-harness/soldier-action-map-check.js`: 5 passed; chart has "Soldier skills by class"
 - [x] T007 [US1] [EV] Same-seed equivalence: `?soldierSkills=0` and default give identical battles on the standard seeds (S0 is behavior-neutral) Depends: T005; Status: Done at `ad9eb49e5decff2007d5805e66b3df5fcddd3f32` — `soldier-skills-manifest-check.js` seed 11/23/57 equivalence passed; additionally `main` `af12086` vs head identical across 9 snapshots per seed (5 s steps to 45 s)
-- [ ] T008 [US1] [EV] Request Muse/Kit Skills Lab on the exact head (label `needs-kit-testing`, handoff with SHA, flags, seeds) Depends: T007
+- [x] T008 [US1] [EV] Request Muse/Kit Skills Lab on the exact head (label `needs-kit-testing`, handoff with SHA, flags, seeds) Depends: T007; Status: Done on [PR #861](https://github.com/APPARANYX/bound-by-glory/pull/861) at `5a42ed90ac854326c6add3827bfbc88dbd1b015d` — label `needs-kit-testing`; [handoff comment](https://github.com/APPARANYX/bound-by-glory/pull/861#issuecomment-7496026221) requests Skills Lab (120 m), `?soldierSkills=0` vs default, seeds 11/23/57, acceptance "identical battles, no errors"
 
 ## Phase 3: User Story 2 - Take cover on his own (P1, slice S1)
 
