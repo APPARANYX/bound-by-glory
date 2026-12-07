@@ -1,6 +1,6 @@
 # Soldier actions: who asks, who decides, who carries it out
 
-**Kind:** current implementation contract (ownership chart). **Read when:** adding or changing anything a single soldier does, or chasing a man who switched task "too fast" or "never". Index and layer map: [battle architecture](../agents/battle-architecture.md). How an order travels to the man: [Command Reception](command-reception.md). `soldier-action-map-check.js` fails when an Engagement state, a Movement Resolver kind or a soldier decision slot has no row here.
+**Kind:** current implementation contract (ownership chart). **Read when:** adding or changing anything a single soldier does, or chasing a man who switched task "too fast" or "never". Index and layer map: [battle architecture](../agents/battle-architecture.md). How an order travels to the man: [Command Reception](command-reception.md). `soldier-action-map-check.js` fails when an Engagement state, a Movement Resolver kind, a soldier decision slot, a soldier skill or a class has no row here.
 
 ## How to read a row
 
@@ -46,6 +46,21 @@
 | Freeze (`freeze`) | broken (17) | Engagement, 13k `stress.break` | Engagement | `hold` (85) | Own; takes no order | at least 4 s, then below broken |
 | Flee (`flee`) | broken (17) | Engagement, 13k `stress.break` | 19a, Movement Resolver | `flee` (92) | Own; leaves the squad | only reaching base |
 | Rage charge (`rage`) | broken, enemy within 120 m (17) | Engagement, 13k `stress.break` | 19a, Movement Resolver | `rage-charge` (72) | Own; beats his squad's retreat | at least 4 s, then below broken |
+
+## Soldier skills by class
+
+What a soldier can start on his own, by class, is declared in one list: `battle/modules/13l-soldier-skills.js` (spec 004). A class is its list. A controller task that moves him outranks every soldier skill; one that only holds him lets a skill run first. `?soldierSkills=0` switches the list off.
+
+| Skill | Kind | Classes | Trigger | Owner |
+| --- | --- | --- | --- | --- |
+| `urgent-cover` | retained | all | suppressed or under fire in the open | module 44 |
+| `return-fire` | retained | all | he is taking fire himself | 19b |
+| `pinned` | retained | all | rounds close enough to pin him | Engagement |
+| `stress-reaction` | retained | all | rattled under fire, or broken | 19a |
+| `reload` | retained | all | empty magazine, reserve carried | 46 |
+| `go-prone` | retained | `rifleman`, `gunner` | pinned, suppressed or fighting without useful cover (others crouch) | Engagement |
+
+Classes: `sergeant`, `gunner`, `scout`, `rifleman` (the squad composition). Retained skills run at their owner unchanged; dispatched skills (none yet; spec 004 S1 adds `take-cover`) run from Engagement's soldier tick.
 
 ## Known short circuits
 
