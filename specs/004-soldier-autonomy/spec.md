@@ -22,6 +22,14 @@
 | Stranded retreat fallback | 15h: a man who heard a retreat, then lost contact and stood still 6 s more than 20 m from base, goes to base on his own (`lost-contact-retreat-base`). Only after a heard retreat. |
 | Seeing squadmates | Perception owns view cones and per-man beliefs with provenance (`seen`/`told`/`heard`); #824 added seen deaths (`?seenDeath=0`). No belief records "I saw my squad pull back" or "nobody near me answers". |
 
+## Clarifications
+
+### Session 2026-12-07
+
+- Q: How long until a cut-off man realizes he is alone? → A: No fixed timer; a cue checklist with realistic reaction times (FR-012).
+- Q: Where does he fall back to? → A: The last safe rally point he knows (FR-013).
+- Q: Cover success target? → A: 8 of 10 men with usable cover in reach are in it within about 10 s (SC-001).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Each soldier has a declared set of skills by class (Priority: P1, foundation)
@@ -157,7 +165,7 @@ Retreat and regroup reach a man only when he hears them, by voice, sight or rela
 
 ### Measurable Outcomes
 
-- **SC-001**: A man who comes under fire or sees an enemy, with usable cover in reach (cover the cover owner accepts: it blocks the threat's line, he can fight from it, he can reach it, nobody else holds it), is in it soon after in most cases; men with no cover in reach are not counted. [NEEDS CLARIFICATION: target? Proposed: 8 of 10 such men in cover within about 10 s, read by Kit's agent-bridge playtest against #858's baseline.]
+- **SC-001**: A man who comes under fire or sees an enemy, with usable cover in reach (cover the cover owner accepts: it blocks the threat's line, he can fight from it, he can reach it, nobody else holds it), is in it soon after in most cases; men with no cover in reach are not counted. Target (Ivan, 2026-12-07): 8 of 10 such men in cover within about 10 s, read by Kit's agent-bridge playtest against #858's baseline.
 - **SC-002**: Engagement `engage` and `bound` states appear in a meaningful share of in-contact samples (today 52 and 7 of ~23,300 in #858), so men are seen fighting from positions, not walking in `advance`.
 - **SC-003**: An unreached man no longer switches on the squad's decision tick: in the harness 0 of N unreachable men switch before their seen-withdraw or isolation trigger; in natural battles the time from squad retreat to each man's withdraw has a spread, not a single tick.
 - **SC-004**: No new writer in `wire-map-baseline.json`, no rise in writer conflicts, order churn, stalls or runtime errors in the paired gate; casualties and stress may change (new behavior, not tuned to match).
