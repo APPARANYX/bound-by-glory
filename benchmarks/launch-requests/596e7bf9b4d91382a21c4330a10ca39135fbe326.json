@@ -1,0 +1,20 @@
+{
+  "branch": "work/benchmark-launch/pr851-probepack",
+  "launch_parent_sha": "a125f6b22cc5d7e94a6161a3e340e8fa3c3506c1",
+  "launch_sha": "596e7bf9b4d91382a21c4330a10ca39135fbe326",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "archive/benchmark-source/a125f6b22cc5d7e94a6161a3e340e8fa3c3506c1",
+  "request": {
+    "benchmark": "probe-pack",
+    "map": "tactical",
+    "purpose": "PR #851 E3b gate probe pack on a125f6b2",
+    "query_off": "strategicInterception=0",
+    "query_on": "strategicInterception=0",
+    "ref": "work/phase-e-e3b-20261204",
+    "seed": "851-fresh-20261204",
+    "seeds": "40"
+  },
+  "schema_version": 1,
+  "source_ref": "work/phase-e-e3b-20261204",
+  "source_sha_at_archive": null
+}
