@@ -60,6 +60,14 @@ test('every soldier decision slot has a row', () => {
   assert.deepEqual(missing(slots), [], 'soldier decision slots missing from soldier-actions.md');
 });
 
+test('every soldier skill and class has a row', () => {
+  const r = H.bootstrap({ search: '?stressAct=0' });
+  const K = r.BattleSoldierSkills;
+  assert.ok(K, 'soldier skill list loaded');
+  assert.deepEqual(missing(K.skills.map(k => k.id)), [], 'soldier skills missing from soldier-actions.md');
+  assert.deepEqual(missing(Object.keys(K.classes)), [], 'classes missing from soldier-actions.md');
+});
+
 test('the retreat short circuit is charted beside its pinning check', () => {
   assert.ok(fs.existsSync(path.join(__dirname, 'retreat-reception-gap-check.js')));
   assert.ok(chart.includes('retreat-reception-gap-check.js'));

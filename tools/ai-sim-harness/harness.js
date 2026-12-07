@@ -145,6 +145,8 @@ function bootstrap(opts) {
      checks fight and take stances), so this sub-module loads here too. */
   load(root, 'battle/modules/19b-engagement-fire-stance.js');
   load(root, 'battle/modules/13k-tactical-soldier-policy.js');
+  /* The soldier skill list by class (spec 004 S0): class gates such as go-prone read it. */
+  load(root, 'battle/modules/13l-soldier-skills.js');
   if (opts.modules !== false) {
     /* {controller:true} records the module systems so startBattle and run() can drive their battle-start and
        General-tick hooks, as the page's runtime does; otherwise registration is a no-op. */

@@ -104,6 +104,29 @@
     'drill.handoff': 'combat.march',
     'drill.orient': 'combat.contact'
   });
+  /* Soldier skills (spec 004): self-started actions declared by 13l-soldier-skills.js. A descriptor names
+     its classes, trigger, owner file, the owner action it asks for, its rank and its off flag. Retained
+     skills keep running at their owner; a dispatched skill's trigger is a pure function of detached facts. */
+  var SOLDIER_SKILL_RANKS = frozen([
+    'player',
+    'received-retreat',
+    'stress-reaction',
+    'survival',
+    'controller-moving-task',
+    'soldier-skill',
+    'controller-holding-task'
+  ]);
+  function validateSoldierSkill(k) {
+    if (!k || typeof k !== 'object') return false;
+    if (!text(k.id) || !/^[a-z][a-z-]*$/.test(k.id)) return false;
+    if (k.kind !== 'retained' && k.kind !== 'dispatched') return false;
+    if (k.classes !== 'all' && !(Array.isArray(k.classes) && k.classes.length && k.classes.every(text)))
+      return false;
+    if (k.kind === 'dispatched' ? typeof k.trigger !== 'function' : !text(k.trigger)) return false;
+    if (!text(k.owner) || !/^battle\/.+\.js$/.test(k.owner)) return false;
+    if (!text(k.action) || !text(k.flag)) return false;
+    return SOLDIER_SKILL_RANKS.indexOf(k.rank) >= 0;
+  }
   function validateSoldierDecision(slot, result) {
     if (
       !Object.hasOwn(SOLDIER_DECISIONS, slot) ||
@@ -634,6 +657,8 @@
     capabilities: CAPABILITIES,
     soldierDecisions: SOLDIER_DECISIONS,
     validateSoldierDecision: validateSoldierDecision,
+    soldierSkillRanks: SOLDIER_SKILL_RANKS,
+    validateSoldierSkill: validateSoldierSkill,
     reasons: REASONS,
     validateRequest: validateRequest,
     createReceipt: createReceipt,
