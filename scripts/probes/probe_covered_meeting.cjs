@@ -18,7 +18,6 @@ const { chromium } = require('playwright');
       balancedMeeting: '1',
       labPreset: 'A',
       labRange: '1',
-      tacticalController: 'new',
       seed: 'mini-meeting-676-001',
       pinSeed: '1',
       meetingStartHalf: '1',

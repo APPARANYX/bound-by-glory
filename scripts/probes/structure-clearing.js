@@ -9,7 +9,7 @@
     report: function (sim) {
       var P = root.BattleSquadStability && root.BattleSquadStability.localPlan;
       return {
-        controller: /[?&]tacticalController=new/.test(root.location.search),
+        controller: !!root.BattleTacticalController,
         summary: P && P.summary ? P.summary(sim) : null
       };
     }

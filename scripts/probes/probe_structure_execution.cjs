@@ -17,7 +17,7 @@ const { requestPreview } = require('./preview_request.cjs');
       'staged single ground-floor footprint on real terrain; autonomous own soldiers; stationary hostile scenario event; no multiroom clearance claim',
     stages: []
   };
-  const ARM = process.env.STRUCTURE_ARM === 'controller' ? 'controller' : 'legacy';
+  const ARM = 'controller';
   try {
     const context = await browser.newContext({
       ignoreHTTPSErrors: true,
@@ -32,9 +32,6 @@ const { requestPreview } = require('./preview_request.cjs');
     );
     // These seeded urban/cover fixtures belong to the original 2 km scenario.
     url.searchParams.set('strategicInterception', '0');
-    // Legacy tactical path features by default (the controller is the page default since #785).
-    // STRUCTURE_ARM=controller runs the same drill under the controller's S1e structure skill.
-    if (ARM === 'legacy') url.searchParams.set('tacticalController', 'legacy');
     for (const extra of (process.env.STRUCTURE_QUERY || '').split('&').filter(Boolean)) {
       const [k, v = ''] = extra.split('=');
       url.searchParams.set(k, v);

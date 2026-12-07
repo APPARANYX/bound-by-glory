@@ -33,7 +33,6 @@ const { requestPreview } = require('./preview_request.cjs');
       assert.ok(url.pathname.includes('ref-' + process.env.TACTICAL_SHA.slice(0, 12)));
     }
     evidence.source = { sha: process.env.TACTICAL_SHA, url: url.href, loader: 'branch preview' };
-    url.searchParams.set('tacticalController', 'new');
     url.searchParams.set('seed', 'controller-contact-20261026');
     url.searchParams.set('pinSeed', '1');
     url.searchParams.set('strategicInterception', '0');

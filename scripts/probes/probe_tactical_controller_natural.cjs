@@ -144,8 +144,7 @@ const { chromium } = require('playwright');
                       });
                     }
                   }
-                  const current = root.BattleSquadStability?.tacticalPostures?.current?.(b, sq);
-                  const mode = current?.mode || 'none';
+                  const mode = 'none';
                   const task = sq._localTask;
                   const pressure = +task?.inputs?.pressure || 0;
                   const reports = root.SquadAI?.squadContactsMap?.(sq, b) || [];
@@ -218,7 +217,7 @@ const { chromium } = require('playwright');
                         : 'masked-subelement-or-other-geometry';
                     active.rejectionSamples[reason] = (active.rejectionSamples[reason] || 0) + 1;
                   }
-                  prev.mode = mode; prev.prepared = current?.readyAt != null;
+                  prev.mode = mode; prev.prepared = false;
                   prev.bound = bound; prev.contact = !!sq.inContact;
                   prev.pressure = sq.inContact && pressure >= 0.25;
                   last.set(key, prev);
@@ -229,7 +228,6 @@ const { chromium } = require('playwright');
             active.wallSeconds = +((performance.now() - wallStart) / 1000).toFixed(3);
             active.winner = b.winner || 'none';
             active.kills = { us: b.factions?.us?.kills || 0, ge: b.factions?.ge?.kills || 0 };
-            active.postures = root.BattleSquadStability?.localPlanTelemetry?.(b)?.postures || null;
             active.coveredBounds = root.BattleEngagement?.coveredBoundTelemetry?.(b) || null;
             active.writerConflicts = root.BattleOrderProvenance?.conflicts?.(b)?.length || 0;
             const controller = root.BattleTacticalController.summary(b);

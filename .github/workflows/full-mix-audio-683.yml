@@ -67,7 +67,7 @@ jobs:
             backend="${variant%%-*}"
             quality="${variant#*-}"
             export AUDIO_LAB_REPORT="reports/full-mix-audio-683/${variant}.json"
-            export AUDIO_LAB_URL="https://test.ivandpopov.com/grasstex/preview/ref-${HEAD_SHA:0:12}/battle/audio_lab.html?fullMix=1&tacticalController=new&duration=145&speed=4&squads=5&occlusion=mixed&audioBackend=${backend}&acoustics=${quality}"
+            export AUDIO_LAB_URL="https://test.ivandpopov.com/grasstex/preview/ref-${HEAD_SHA:0:12}/battle/audio_lab.html?fullMix=1&duration=145&speed=4&squads=5&occlusion=mixed&audioBackend=${backend}&acoustics=${quality}"
             node scripts/probes/probe_audio_lab.cjs || required_status=1
           done
           exit "$required_status"
@@ -80,7 +80,7 @@ jobs:
           AUDIO_LAB_FETCH_CONCURRENCY: '4'
           AUDIO_LAB_REPORT: reports/full-mix-audio-683/babylon-standard.json
         run: |
-          export AUDIO_LAB_URL="https://test.ivandpopov.com/grasstex/preview/ref-${HEAD_SHA:0:12}/battle/audio_lab.html?fullMix=1&tacticalController=new&duration=145&speed=4&squads=5&occlusion=mixed&audioBackend=babylon&acoustics=standard"
+          export AUDIO_LAB_URL="https://test.ivandpopov.com/grasstex/preview/ref-${HEAD_SHA:0:12}/battle/audio_lab.html?fullMix=1&duration=145&speed=4&squads=5&occlusion=mixed&audioBackend=babylon&acoustics=standard"
           node scripts/probes/probe_audio_lab.cjs
       - name: Upload actual output/owner diagnostic history
         if: always()

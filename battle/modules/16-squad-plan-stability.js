@@ -176,16 +176,6 @@
       regroup = L.get(sq, 'regroup'),
       recon = L.get(sq, 'recon'),
       task = sq._reconTask;
-    var local = _lp && _lp.on && sq._localTask;
-    if (
-      local &&
-      local.missionVersion === version &&
-      (local.kind === 'protect' ||
-        local.kind === 'support' ||
-        local.kind === 'objective-security' ||
-        local.kind === 'structure-security')
-    )
-      return 'local-' + local.kind;
     if (regroup && regroup.data && regroup.data.missionVersion === version) return 'regroup';
     if (recon && task && task.missionVersion === version) return 'recon';
     return null;
@@ -224,7 +214,7 @@
     return decisions;
   }
   function resolveLeaseConflicts(sim, sq) {
-    if ((!LEASE_CONFLICTS_ON && !(_lp && _lp.on)) || !sim || !sq) return [];
+    if (!LEASE_CONFLICTS_ON || !sim || !sq) return [];
     var decisions = leaseConflictDecision(sq, sim.time),
       out = [];
     for (var i = 0; i < decisions.length; i++) {
@@ -564,10 +554,7 @@
         leaderAlive: leaderAlive,
         FIRE_CONTROL_ON: FIRE_CONTROL_ON,
         FIRETEAM_SPLIT_ON: FIRETEAM_SPLIT_ON,
-        FIRE_CONTROL_TUNING: FIRE_CONTROL_TUNING,
-        tacticalPostures: function () {
-          return _postures;
-        }
+        FIRE_CONTROL_TUNING: FIRE_CONTROL_TUNING
       })
     : null;
   var mkm = _fc
@@ -627,10 +614,7 @@
         copy: copy,
         teamKeyFor: teamKeyFor,
         missionVersion: missionVersion,
-        LEADERLESS_INTENT_ON: LEADERLESS_INTENT_ON,
-        localPlan: function () {
-          return _lp;
-        }
+        LEADERLESS_INTENT_ON: LEADERLESS_INTENT_ON
       })
     : null;
   var leaderlessActive = _ll
@@ -650,11 +634,6 @@
         },
     captureLeaderlessIntent = _ll
       ? _ll.captureLeaderlessIntent
-      : function () {
-          return null;
-        },
-    updateLeaderlessLocalTask = _ll
-      ? _ll.updateLeaderlessLocalTask
       : function () {
           return null;
         },
@@ -2362,21 +2341,8 @@
     ? root._squadLeaderLocalPlan({
         root: root,
         commanded: commanded,
-        policy: cfg,
-        cohesionAssessment: cohesionAssessment,
         missionVersion: missionVersion,
         leaderlessActive: leaderlessActive,
-        BOUND_DURATION: BOUND_DURATION,
-        telemetry: telemetry
-      })
-    : null;
-  var _postures = root._squadLeaderTacticalPostures
-    ? root._squadLeaderTacticalPostures({
-        root: root,
-        localPlan: _lp,
-        commanded: commanded,
-        leaderlessActive: leaderlessActive,
-        FIRE_CONTROL_ON: FIRE_CONTROL_ON,
         telemetry: telemetry
       })
     : null;
@@ -2592,7 +2558,6 @@
       }
     });
     sim._squadCommandSummary = out;
-    if (_postures && _postures.on) out.tacticalPostures = _postures.summary(sim);
     sim._engagementPlanSummary = { live: out.plans, active: out.active, quiet: out.quiet };
     sim._regroupHysteresisSummary = {
       active: out.regroups,
@@ -2611,7 +2576,6 @@
       for (var i = 0; i < a.length; i++) {
         var q = a[i];
         if (_lp) _lp.reset(q);
-        if (_postures) _postures.reset(q);
         q._engagementPlan = null;
         q._stablePlan = null;
         q._engagementPlanSerial = 0;
@@ -2944,11 +2908,8 @@
       return !!(_lp && _lp.on);
     },
     localPlan: _lp,
-    tacticalPostures: _postures,
     localPlanTelemetry: function (sim) {
-      var out = _lp ? _lp.summary(sim) : null;
-      if (out && _postures && _postures.on) out.postures = _postures.summary(sim);
-      return out;
+      return _lp ? _lp.summary(sim) : null;
     },
     routeTransitionOn: function () {
       return ROUTE_TRANSITION_ON;

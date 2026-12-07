@@ -1,7 +1,7 @@
 /* Uninstrumented wall time per simulated window, for finding what grows over a battle.
    One battle per process, stepped exactly as run_battle_benchmark.mjs steps it (0.15 s step plus
    the commander tick), with no diagnostics sampling. Prints wall ms per WALL_WINDOW simulated
-   seconds and the living count, so two arms (legacy vs ?tacticalController=new) can be laid side
+   seconds and the living count, so two arms (legacy vs controller) can be laid side
    by side. Optional WALL_PROFILE=1 injects battle-hotpath-profiler.cjs and dumps a cumulative
    profile at each window boundary (instrumented; use only for attribution, never for the ratio).
    Env: WALL_URL (page with flags), WALL_SEED, WALL_SECONDS (600), WALL_WINDOW (60), WALL_OUT,

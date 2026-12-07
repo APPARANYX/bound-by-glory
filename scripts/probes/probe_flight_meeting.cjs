@@ -37,7 +37,6 @@ fs.mkdirSync(DIR, { recursive: true });
             balancedMeeting: '1',
             labPreset: 'A',
             labRange: '1',
-            tacticalController: 'new',
             seed,
             pinSeed: '1',
             meetingStartHalf: variant === 'half' ? '1' : '0',

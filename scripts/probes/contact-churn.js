@@ -1,4 +1,4 @@
-/* Contact-fire churn under the tactical controller (13d, ?tacticalController=new). Per squad: fire-control
+/* Contact-fire churn under the tactical controller (13d). Per squad: fire-control
    state changes and how short each state lasted, hold->open->hold cycles inside 20 s, and per man the
    contact-drill changes (fire, march, watch, pinned, prepare, suppress, grenade) in each other's way.
    Squad-seconds in contact give the rate denominator. Observe only: reads BattleTacticalContactSkills.summary. */

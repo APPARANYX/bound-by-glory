@@ -6,7 +6,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 let shelter = 1;
-let standRouteSafe = false;
 let lastStance = null;
 const root = {
   GTLog() {},
@@ -27,16 +26,6 @@ const root = {
   },
   BattleObstacleField: { coverPotentialAt() { return shelter; } },
   BattleNavigation: { movementClear() { return true; } },
-  BattleCoverPositions: {
-    boundThreats() { return [{ x: 20, z: 10, confidence: 1, at: 0 }]; },
-    boundRoute(s, battle, p, reports, stance) {
-      assert.equal(stance, 'stand');
-      return { eligible: standRouteSafe };
-    }
-  },
-  BattleSquadStability: {
-    tacticalPostures: { soldierOrder(s) { return s._masked ? { point: s.destination } : null; } }
-  },
   PhaseCCombatLab: { movementPace: 'autonomous' }
 };
 vm.runInNewContext(fs.readFileSync('battle/modules/11-soldier-individuality.js', 'utf8'),
@@ -50,8 +39,7 @@ function soldier(kind = 'formation', distance = 12, extra = {}) {
     root: { position: { x: 0, z: 0 } }, destination: { x: distance, z: 0 },
     _movementResolver: { goal: { kind } },
     squad: { inContact: true, commandPhase: 'defend' },
-    eng: { state: kind === 'cover-bound' ? 'bound' :
-      kind === 'assault-rush' ? 'assault' : kind === 'firing-station' ? 'station' : 'advance' },
+    eng: { state: kind === 'cover-bound' ? 'bound' : kind === 'firing-station' ? 'station' : 'advance' },
     prone: false, tacticalCrouch: false, crawling: false,
     suppressedUntil: 0, moving: true, woundSpeed: 1
   }, extra);
@@ -98,10 +86,6 @@ const personallyContacted = soldier('formation', 12, {
 });
 assert.equal(choose(personallyContacted, 'formation', 12).gait, 'run',
   'personal contact must not wait for the Squad Leader contact tick');
-const ambush = soldier('formation', 10, { _masked: true });
-plan = choose(ambush, 'formation', 10);
-assert.equal(plan.gait, 'crouchWalk', 'masked ambush ingress is exempt from contact speed floor');
-assert.equal(plan.stance, 'crouch');
 const crest = soldier('contact-reaction', 4);
 assert.equal(choose(crest, 'contact-reaction', 4), null,
   'fire-control crest micro-positioning is outside the floor');
@@ -125,14 +109,6 @@ const bound = soldier('cover-bound', 12, { eng: { state: 'bound', moveReason: 'o
 plan = choose(bound, 'cover-bound', 12);
 assert.equal(plan.gait, 'sprint', 'real committed Micro cover dash can sprint');
 assert.equal(plan.stance, 'stand');
-const ordered = soldier('cover-bound', 10, {
-  eng: { state: 'bound', moveReason: 'authorized fireteam bound: cover' }
-});
-plan = choose(ordered, 'cover-bound', 10);
-assert.equal(plan.gait, 'crouchRun', 'crouch-certified Meso bound is not automatically safe standing');
-standRouteSafe = true;
-assert.equal(choose(ordered, 'cover-bound', 10).gait, 'sprint',
-  'independent stand-height terrain check grants faster gait on safe Meso bound');
 const crawl = soldier('cover-bound', 3, {
   eng: { state: 'bound' }, prone: true, crawling: true, suppressedUntil: 20
 });
