@@ -1,0 +1,20 @@
+{
+  "branch": "work/benchmark-launch/pr850-probepack",
+  "launch_parent_sha": "96df026bd054ca3c11fde1014caa3d33c458fa21",
+  "launch_sha": "ea3f1f4ebb166c4996c660de79cd91076d526bee",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "archive/benchmark-source/96df026bd054ca3c11fde1014caa3d33c458fa21",
+  "request": {
+    "benchmark": "probe-pack",
+    "map": "tactical",
+    "purpose": "PR #850 E3c gate probe pack on 96df026b",
+    "query_off": "strategicInterception=0",
+    "query_on": "strategicInterception=0",
+    "ref": "claude/project-thread-9savpi",
+    "seed": "850-fresh-20261204",
+    "seeds": "40"
+  },
+  "schema_version": 1,
+  "source_ref": "claude/project-thread-9savpi",
+  "source_sha_at_archive": "dfd614fa7116ee257de4d0662b6bfb7ec88087f5"
+}
