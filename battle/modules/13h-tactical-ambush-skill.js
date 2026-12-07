@@ -1,11 +1,11 @@
 /* Exclusive-controller ambush skill (`?controllerAmbush=0` turns it off).
-   The legacy concealed-firing-line posture (module 15o) decided which three men take which masked
-   post from fresh own-faction reports; this skill keeps that decision and its tests of a post
-   (BattleCoverPositions.maskedPost / maskedApproach, real LOS) and changes who carries it out. Every
-   effect is a capability request: the post is a `movement.move` and then a `movement.hold`, so Meso
-   and the resolver alone move the men, and the contact skills (13d) fire once there is first-hand
-   contact. It writes no destination, stance, fire permission or squad/soldier field and adds no
-   timer or RNG draw; its state lives in a WeakMap keyed by the squad.
+   The legacy concealed-firing-line posture (module 15o, removed in Phase E E3b) decided which three
+   men take which masked post from fresh own-faction reports; this skill keeps that decision and its
+   tests of a post (BattleCoverPositions.maskedPost / maskedApproach, real LOS) and changes who carries
+   it out. Every effect is a capability request: the post is a `movement.move` and then a
+   `movement.hold`, so Meso and the resolver alone move the men, and the contact skills (13d) fire once
+   there is first-hand contact. It writes no destination, stance, fire permission or squad/soldier field
+   and adds no timer or RNG draw; its state lives in a WeakMap keyed by the squad.
 
    Pre-contact only. Contact, pressure, a lost threat, a retained Squad Leader skill, a retreat, a
    casualty or an owner ending a man's action ends it and releases every man through his owner. */

@@ -78,7 +78,6 @@ fs.mkdirSync(out, { recursive: true });
         Object.entries({
           skillsLab: 1,
           combatLab: 1,
-          tacticalController: 'new',
           labDistance: 120,
           labCover: 'mixed',
           seed: 'skills-range-0001',

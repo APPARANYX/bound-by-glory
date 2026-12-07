@@ -27,8 +27,6 @@ const { requestPreview } = require('./preview_request.cjs');
     url.searchParams.set('urbanPicture', '1');
     url.searchParams.set('leaseConflicts', '1');
     url.searchParams.set('localPlan', '1');
-    url.searchParams.set('localResources', '1');
-    url.searchParams.set('localDegrade', '1');
     url.searchParams.set('localTasks', '1');
     for (const flag of [
       'localStructures',
@@ -366,84 +364,6 @@ const { requestPreview } = require('./preview_request.cjs');
       const conflictAfter = await cdp.send('Runtime.getHeapUsage');
       evidence.conflicts.sampledAllocationBytes = allocated(conflictProfile.profile.head);
       evidence.conflicts.collectedHeapDeltaBytes = conflictAfter.usedSize - conflictBefore.usedSize;
-    }
-    if (await page.evaluate(() => !!window.BattleSquadStability?.localPlan)) {
-      await cdp.send('HeapProfiler.collectGarbage');
-      await cdp.send('HeapProfiler.startSampling', {
-        samplingInterval: 1024,
-        includeObjectsCollectedByMajorGC: true,
-        includeObjectsCollectedByMinorGC: true
-      });
-      const localBefore = await cdp.send('Runtime.getHeapUsage');
-      evidence.localPlanning = await page.evaluate(() => {
-        const b = __battle__,
-          S = BattleSquadStability,
-          P = S.localPlan,
-          q = b.factions.us.squads.find(q => SquadAI.leaderOf(q)),
-          E = BattleEngagement,
-          L = BattleLeases;
-        if (!S.localPlanOn() || !P.resourcesOn || !P.tasksOn || !q)
-          throw Error('local policy flag/leader missing');
-        const natural = S.localPlanTelemetry(b);
-        const snapshot = () =>
-          JSON.stringify([
-            q._macroMission,
-            q.commandPhase,
-            q.route,
-            q.routeIndex,
-            q.members.map(s => [s.destination, s.prone, s.crawling, s.tacticalCrouch])
-          ]);
-        const before = snapshot(),
-          loops = 1000,
-          start = performance.now();
-        for (let i = 0; i < loops; i++) P.update(b, q);
-        const msPerUpdate = (performance.now() - start) / loops;
-        const stable = JSON.stringify(P.update(b, q)) === JSON.stringify(P.update(b, q));
-        const resourceReport = E.updateSquad(q, b),
-          resourceStart = performance.now();
-        for (let i = 0; i < loops; i++) P.read(b, q, resourceReport);
-        const resourceMsPerRead = (performance.now() - resourceStart) / loops;
-        const resource = P.read(b, q, resourceReport).resources;
-        if (!resource || resource.supportingIds.length > P.tuning.resourceLimit)
-          throw Error('bounded resource contract missing');
-        const ready = q.members.find(s => P.moverEligible(s, q, b));
-        if (ready) {
-          const owned = ready.isPlayer;
-          ready.isPlayer = true;
-          if (P.moverEligible(ready, q, b) || P.supportMembers(b, q, { fireSupport: [ready] }).length)
-            throw Error('possession became a tactical resource');
-          ready.isPlayer = owned;
-        }
-        const members = q.members.filter(s => !s.dead);
-        L.grant(q, 'bound', 'squad-leader', b.time, b.time + 10, 'local pressure fixture');
-        P.update(b, q, { underFire: members.length, fireSupport: members.slice(0, 2) });
-        S.resolveLeaseConflicts(b, q);
-        if (q._localTask.kind !== 'protect' || L.get(q, 'bound'))
-          throw Error('situational protection did not end the bound lease');
-        if (snapshot() !== before) throw Error('local policy changed strategic/route/stance state');
-        return {
-          natural,
-          loops,
-          msPerUpdate,
-          resourceMsPerRead,
-          resource,
-          stable,
-          cleanup: true,
-          winner: q._localTask.kind,
-          fixture: 'own-squad pressure report through policy and existing lease/Engagement owners',
-          bytes: JSON.stringify(q._localTask).length
-        };
-      });
-      const localProfile = await cdp.send('HeapProfiler.stopSampling');
-      await cdp.send('HeapProfiler.collectGarbage');
-      const localAfter = await cdp.send('Runtime.getHeapUsage');
-      evidence.localPlanning.sampledAllocationBytes = allocated(localProfile.profile.head);
-      evidence.localPlanning.collectedHeapDeltaBytes = localAfter.usedSize - localBefore.usedSize;
-      assert.equal(evidence.localPlanning.stable, true);
-      assert.ok(
-        evidence.localPlanning.natural.transitions > 0,
-        'real commander hook activated before fixture'
-      );
     }
     await cdp.send('HeapProfiler.collectGarbage');
     await cdp.send('HeapProfiler.startSampling', {

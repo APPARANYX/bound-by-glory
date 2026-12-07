@@ -142,14 +142,6 @@
           lastActionAt: null,
           actionCounts: {}
         };
-      var local = ctx.localPlan && ctx.localPlan(),
-        task = sq._localTask;
-      if (local && local.degradationOn) {
-        intent.localTask = task
-          ? { kind: task.kind, serial: task.serial, missionVersion: task.missionVersion }
-          : null;
-        intent.localValidity = null;
-      }
       sq._leaderlessIntent = intent;
       var st = leaderlessStats(battle);
       if (st) st.episodes++;
@@ -165,24 +157,6 @@
         members: intent.members.length
       });
       return intent;
-    }
-    function updateLeaderlessLocalTask(sq, battle, report) {
-      var local = ctx.localPlan && ctx.localPlan(),
-        intent = sq._leaderlessIntent;
-      if (!intent || !local || !local.degradationOn) return null;
-      var previous = intent.localValidity,
-        validity =
-          previous && previous.status === 'hold'
-            ? Object.assign({}, previous, { at: +battle.time || 0 })
-            : local.degradation(battle, sq, intent.localTask, report);
-      intent.localValidity = validity;
-      if (!previous || previous.status !== validity.status || previous.reason !== validity.reason)
-        telemetry(
-          battle,
-          'decision-leaderless-local-validity',
-          Object.assign({ faction: sq.faction, squad: sq.id }, validity)
-        );
-      return validity;
     }
     function noteLeaderlessAction(sq, battle, action, why) {
       var intent = sq && sq._leaderlessIntent;
@@ -244,7 +218,6 @@
       leaderlessStats: leaderlessStats,
       leaderlessTelemetry: leaderlessTelemetry,
       captureLeaderlessIntent: captureLeaderlessIntent,
-      updateLeaderlessLocalTask: updateLeaderlessLocalTask,
       noteLeaderlessAction: noteLeaderlessAction,
       endLeaderlessIntent: endLeaderlessIntent,
       controllerSuccession: controllerSuccession,

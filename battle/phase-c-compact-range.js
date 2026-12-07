@@ -252,14 +252,7 @@
       p.set('seed', s.seed);
       if (s.defender) p.set('defender', s.defender);
       else p.delete('defender');
-      [
-        'localPlan',
-        'localAmbush',
-        'localManeuver',
-        'coveredBounds',
-        'fireCoverCycle',
-        'squadReturnFire'
-      ].forEach(function (key) {
+      ['localPlan', 'coveredBounds', 'fireCoverCycle', 'squadReturnFire'].forEach(function (key) {
         p.set(key, '1');
       });
       root.location.search = p.toString();
@@ -443,13 +436,6 @@
           );
         });
       }).length;
-      var posture = null;
-      if (
-        root.BattleSquadLeader &&
-        root.BattleSquadLeader.tacticalPostures &&
-        root.BattleSquadLeader.tacticalPostures.current
-      )
-        posture = root.BattleSquadLeader.tacticalPostures.current(battle, s);
       var trail = s._fireControlTrail || [];
       var last = trail.length ? trail[trail.length - 1] : null;
       var status = {
@@ -461,7 +447,6 @@
         effective: effective,
         authorized: !!s._assaultAuthorized,
         bound: !!s._boundTurn,
-        posture: (posture && posture.mode) || null,
         lastReason: (last && last.reason) || null
       };
       if (status.fireControl || status.bound)

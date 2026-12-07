@@ -16,7 +16,6 @@ on:
       - battle/modules/15c-squad-leader-scouts-forward.js
       - battle/modules/15d-squad-leader-leaderless-intent.js
       - battle/modules/15n-squad-leader-local-plan.js
-      - battle/modules/15o-squad-leader-tactical-postures.js
       - battle/modules/15l-squad-leader-mission-execution.js
       - battle/modules/16-squad-plan-stability.js
       - battle/commander-ai.js

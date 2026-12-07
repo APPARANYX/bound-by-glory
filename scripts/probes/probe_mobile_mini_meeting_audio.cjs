@@ -176,7 +176,6 @@ function summary(result) {
         balancedMeeting: '1',
         labPreset: 'A',
         labRange: '1',
-        tacticalController: 'new',
         seed: 'mobile-mini-audio-683',
         pinSeed: '1',
         acoustics: 'high',

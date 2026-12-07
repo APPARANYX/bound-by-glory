@@ -39,7 +39,7 @@ fs.mkdirSync(OUT, { recursive: true });
       const errors = [];
       page.on('pageerror', e => errors.push(String(e)));
       const params = new URLSearchParams({
-        skillsLab: '1', combatLab: '1', tacticalController: 'new', labDistance: '120',
+        skillsLab: '1', combatLab: '1', labDistance: '120',
         labCover: 'mixed', labRange: '1', seed: SEED, pinSeed: '1', labDuration: String(SECONDS),
         labMove: mode, stressAct: '0', strategicInterception: '0'
       });

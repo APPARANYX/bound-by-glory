@@ -41,7 +41,7 @@ fs.mkdirSync(out, { recursive: true });
 
 function urlFor(variant) {
   const u = new URL(base);
-  const config = { log: '0', tacticalController: 'new', squads: '5',
+  const config = { log: '0', squads: '5',
     occlusion: 'mixed', duration: '60', speed: '1', farVoices: '32',
     audioQueues: 'single', acousticPriority: '1', acousticHoldMs: '0',
     ...variant };

@@ -891,6 +891,12 @@ simulation-time ledger exposed in full/focused diagnostics and cleared by battle
 
 ### Phase C — Squad Leader local planner
 
+> **Phase E E3b (2026-12-07):** the C situational arbitration, bounded local resources, leaderless
+> local-task degradation and the 15o concealed firing-line/covered-maneuver postures were removed.
+> `15n-squad-leader-local-plan.js` now keeps only the execution read model and structure-clearance
+> chain (entry, survey, doorway watch, continuity, structure orders, handback) that the controller's
+> S1e skill calls. The paragraphs below are the historical design record.
+
 First C foundation (`?localPlan=1`, default OFF): `15n-squad-leader-local-plan.js`
 is a factory inside the existing Squad Leader owner, not another registered commander.
 It reads the standing mission version, own-member pressure/cohesion and the same

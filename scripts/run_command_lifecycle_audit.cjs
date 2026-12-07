@@ -46,7 +46,7 @@ function ridge(x, z) {
 }
 function world(variant) {
   H.resetIds();
-  const r = H.bootstrap({ modules: false, search: '?log=0&tacticalController=new' });
+  const r = H.bootstrap({ modules: false, search: '?log=0' });
   r.BattleTacticalCapabilityContract = require(path.join(sourceRoot, 'battle/tactical-capability-contract'));
   r.BattleTelemetry = { record() {} };
   r.BattleSim = { start() {} };

@@ -55,7 +55,7 @@ test('owned defense is an ongoing mission, not completion every commander tick',
   const mission=f.sq._macroMission;assert.ok(mission);for(let i=0;i<30;i++)f.tick();assert.strictEqual(f.sq._macroMission,mission);assert.equal(mission.intent,'defend');assert.equal(mission.status,'executing');
 });
 test('?retreatObjectiveRelease=0 keeps the old assignment on a withdrawing squad', () => {
-  const f = fixture('?scoutsForward=0&tacticalController=new&retreatObjectiveRelease=0');
+  const f = fixture('?scoutsForward=0&retreatObjectiveRelease=0');
   f.tick();
   const old = f.sq._macroMission;
   f.sq.state = 'retreat';
@@ -64,7 +64,7 @@ test('?retreatObjectiveRelease=0 keeps the old assignment on a withdrawing squad
   assert.notEqual(f.sq.targetObjective, null);
 });
 test('a withdrawing squad releases its capture assignment and can resume it after rally', () => {
-  const f = fixture('?scoutsForward=0&tacticalController=new');
+  const f = fixture('?scoutsForward=0');
   f.tick();
   const old = f.sq._macroMission;
   f.sq.state = 'retreat';

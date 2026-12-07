@@ -253,7 +253,8 @@ suppression and native firing gates continue to run, and shared eyewitness secto
 position-only intelligence.
 
 `13h-tactical-ambush-skill.js` (`BattleTacticalAmbushSkill`, `?controllerAmbush=0` turns it off) carries
-the legacy concealed firing line (15o, `?localPlan=1&localAmbush=1`, which never ran under a controller)
+the legacy concealed firing line (15o, `?localPlan=1&localAmbush=1`, removed in Phase E E3b; it never
+ran under a controller)
 through capability requests. From fresh own-faction reports, with no contact and no pressure, each
 uncommitted rifleman takes the first post that `BattleCoverPositions.maskedPost`/`maskedApproach` accept
 (three men minimum): `movement.move`, then `movement.hold` on arrival, `minimumHold` 4 s, then the line is

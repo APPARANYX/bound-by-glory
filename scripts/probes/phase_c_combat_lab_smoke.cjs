@@ -38,8 +38,8 @@ const { chromium } = require('playwright');
       const params = new URLSearchParams({
         combatLab: '1', labPreset: preset, labRange: String(rangeScale),
         labMove: mode, defender: 'ge',
-        seed: 'phase-c-natural-20261012-0015', localPlan: '1', localAmbush: '1',
-        localManeuver: '1', coveredBounds: '1', fireCoverCycle: '1', squadReturnFire: '1'
+        seed: 'phase-c-natural-20261012-0015', localPlan: '1',
+        coveredBounds: '1', fireCoverCycle: '1', squadReturnFire: '1'
         // No legacy tactical path since Phase E E3c: the Phase C features run beside the controller.
       });
       // 50webs occasionally refuses a connection between consecutive preview page loads.
