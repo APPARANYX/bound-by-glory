@@ -4,11 +4,11 @@
 
 **Created**: 2026-12-07
 
-**Status**: Draft
+**Status**: Active
 
 **Input**: User description: "I want them to fight and move autonomously and the orders come in as directions so to where to fight, which they act on when able if not entirely safe, and yes a man no one can reach is cut off essentially unless he sees his other squadmates run off or finds himself alone with no response from others, the realism in that last scenario wouldn't be instant it would be like mid engagement" (Ivan, 2026-12-07). Scope chosen by Ivan the same day: own cover, orders as directions, the cut-off man. Then: "make a plan for soldier autonomy, using the skills ... define a list of skills a soldier can do and there make his capabilities and class" (Ivan, 2026-12-07 13:17Z). Flee and rally tuning stays a separate job.
 
-**Authorization**: this spec asks for the owner's go-ahead before implementation (path A, constitution IX). Phase E slices E1 to E3c are all on `main`.
+**Authorization**: approved by Ivan on 2026-12-07 20:23Z ("Go, start with S0" on the thread's decision card). Each slice still merges only on his word naming its PR. Phase E slices E1 to E3c are all on `main`.
 
 ## Current state (verified 2026-12-07 on `main` `c4099bc`)
 
