@@ -19,7 +19,12 @@
         postureTiming = root.BattlePostureTiming,
         coverLocomotion = !/[?&]coverLocomotion=(?:0|off|false)(?:&|#|$)/i.test(
           (root.location && root.location.search) || ''
-        );
+        ),
+        /* Recoil is a short impulse, not a held aim pose. Normalize authored stance clips to one
+           cadence and let automatic weapons loop at their real cyclic rate, capped to avoid strobing. */
+        FIRE_RECOIL_SECONDS = 0.15,
+        FIRE_HOLD_SECONDS = 0.3,
+        AUTO_RECOIL_MIN_SECONDS = 0.12;
       /* ---- simulation-side state machine -------------------------------------------------------- */
 
       function play(tag, data, soldier) {
@@ -556,7 +561,7 @@
         fx.hitHold = Math.max(0, (fx.hitHold || 0) - dt);
         if (fx.fireShot !== fx.fireSeen) {
           fx.fireSeen = fx.fireShot;
-          fx.fireHold = 0.9;
+          fx.fireHold = FIRE_HOLD_SECONDS;
           restart = !fx.fireBurst && !pistol;
         }
         if (reloadVisible && fx.reloadShot !== fx.reloadSeen) {
@@ -630,7 +635,10 @@
                   : stance === 'crouch'
                     ? 'fireCrouch'
                     : 'fire';
-            orate = auto ? 1 : 1.3;
+            var cyclic = soldier.weapon && soldier.weapon.stats && +soldier.weapon.stats.cyclic,
+              autoSeconds =
+                auto && cyclic > 0 ? Math.max(AUTO_RECOIL_MIN_SECONDS, 1 / cyclic) : FIRE_RECOIL_SECONDS;
+            orate = auto ? clips[over].duration / autoSeconds : clips[over].duration / FIRE_RECOIL_SECONDS;
           }
         } else if ((soldier.target || playerAt || visualAt) && stance !== 'prone') {
           over = pistol

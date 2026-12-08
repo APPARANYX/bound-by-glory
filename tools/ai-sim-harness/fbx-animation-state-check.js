@@ -330,6 +330,54 @@ function step(s, speed = 0, count = 1) {
   step(s, 0, 30);
   assert.equal(mixer.topEntry(f.lower).clip.key, 'idleFidget', 'relaxed idle returns after shooting');
 }
+/* Fire presentation is a short impulse at 1x, not a slow shoulder move. Stance clips are
+ * normalized to one recoil window, and auto clips follow the weapon's cyclic rate with
+ * a visual floor that avoids strobing. */
+for (const [stance, key] of [
+  ['stand', 'fire'],
+  ['crouch', 'fireCrouch'],
+  ['prone', 'fireProne']
+]) {
+  const s = man(),
+    f = s._fbx;
+  s.crouching = stance === 'crouch';
+  s.prone = stance === 'prone';
+  f.stance = stance;
+  step(s);
+  live.play(tags.fire, { delay: 0 }, s);
+  step(s);
+  const entry = mixer.topEntry(f.upper);
+  assert.equal(entry.clip.key, key);
+  assert.ok(
+    Math.abs(entry.rate - entry.clip.duration / 0.15) < 1e-9,
+    stance + ' recoil uses the 150 ms presentation window'
+  );
+  step(s, 0, 2);
+  assert.equal(
+    mixer.topEntry(f.upper).t,
+    entry.clip.duration,
+    stance + ' recoil reaches its authored kick at 1x'
+  );
+}
+for (const [cyclic, seconds] of [
+  [10, 0.12],
+  [8, 0.125],
+  [20, 0.12]
+]) {
+  const s = man(),
+    f = s._fbx;
+  s.weapon.stats = { cyclic: cyclic };
+  step(s);
+  live.play(tags.fire, { delay: 0 }, s);
+  live.play(tags.fire, { delay: 1 / cyclic }, s);
+  step(s);
+  const entry = mixer.topEntry(f.upper);
+  assert.equal(entry.clip.key, 'fireAuto');
+  assert.ok(
+    Math.abs(entry.rate - entry.clip.duration / seconds) < 1e-9,
+    'automatic recoil follows cyclic rate with a visual floor'
+  );
+}
 for (const stance of ['stand', 'crouch', 'prone']) {
   const s = man(),
     f = s._fbx;
