@@ -43,7 +43,8 @@ function fakeSim() {
     ]
   };
   /* man 1 faces +x (yaw pi/2) and is tracking the GE man at (100, 50). */
-  usSquad.members[0].root.rotation = { x: 0, y: Math.PI / 2, z: 0 };
+  /* Yaw accumulates in play (several full turns), so the fixture carries an unwrapped one. */
+  usSquad.members[0].root.rotation = { x: 0, y: Math.PI / 2 + 4 * Math.PI, z: 0 };
   const geSquad = {
     id: 'ge-1',
     faction: 'ge',
@@ -211,7 +212,8 @@ function load(search) {
 
   // 3b. Facing and aim: what a man is looking at and shooting at.
   const shooter = men.soldiers.find(m => m.id === 1);
-  assert.equal(shooter.facing.deg, 90, 'yaw pi/2 reads as 90 degrees');
+  assert.equal(shooter.facing.deg, 90, 'an unwrapped yaw of pi/2 + 4pi still reads as 90 degrees');
+  assert.ok(Math.abs(shooter.facing.yaw) <= Math.PI + 1e-6, 'reported yaw is wrapped to [-pi, pi]');
   assert.deepEqual(plain(shooter.facing.forward), [1, 0], 'forward is (sin yaw, cos yaw)');
   assert.equal(shooter.aim.targetId, 3, 'aim resolves perception target to the man');
   assert.deepEqual(plain(shooter.aim.pos), [100, 50]);
@@ -296,6 +298,29 @@ function load(search) {
   assert.equal(far.radius, 42);
   assert.equal(far.moved, true);
   await assert.rejects(A.call('camera', { squad: 'us-1', mode: 'forward' }), /needs a soldier/);
+  /* Free cameras derive rotation from where they stand, so placeCamera must move them before it
+     aims them. Record the order and the position seen at aim time. */
+  const order = [];
+  const cameraStub = sim.scene.activeCamera;
+  const freeCam = {
+    name: 'cam',
+    position: { x: 0, y: 0, z: 0 },
+    setTarget(v) {
+      order.push(['setTarget', this.position.x, this.position.y, this.position.z, v.x, v.y, v.z]);
+    }
+  };
+  sim.scene.activeCamera = freeCam;
+  sim.winner = null;
+  const freeShot = await A.call('camera', { soldier: 1, mode: 'forward', distance: 10 });
+  assert.equal(freeShot.moved, true, 'a free camera has a writable position');
+  assert.equal(order.length, 1);
+  assert.notDeepEqual(
+    [order[0][1], order[0][2], order[0][3]],
+    [0, 0, 0],
+    'the camera was moved to its new spot BEFORE setTarget derived its rotation'
+  );
+  assert.equal(freeCam.position.x, order[0][1], 'and that spot is where it stayed');
+  sim.scene.activeCamera = cameraStub;
   await A.call('restart');
   assert.ok(calls.some(c => c[0] === 'restart'));
   const re = await A.call('reload', { flags: { seed: '9', follow: '1', agentBridgePort: null } });
