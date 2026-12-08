@@ -231,6 +231,46 @@ function step(s, speed = 0, count = 1) {
     'AI sprint correction does not select upright FBX during crouch movement'
   );
 }
+/* The soldier lab starts him STANDING and stationary, and Engagement commits the bound a tick
+ * before the integrator first moves him (battle-sim sets soldier.moving after advancing the
+ * position). The earlier covered-gait case begins from prone, which takes the proneToCrouch branch
+ * and never exercises the `still` gate, so it passed while the man still slid. Assert on the clip
+ * the legs actually play: a correct gait label or an advancing clip clock does not prove the legs move. */
+{
+  const s = man(),
+    f = s._fbx;
+  s.isPlayer = false;
+  step(s, 0, 10);
+  assert.equal(f.stance, 'stand');
+  s.eng = { state: 'bound' };
+  s.crouching = true;
+  s._locomotionGait = 'crouchRun';
+  s.moving = false;
+  step(s, 0, 1);
+  assert.notEqual(
+    mixer.topEntry(f.lower).clip.key,
+    'standToCrouch',
+    'a committed cover bound never installs the planted stand-to-crouch rise'
+  );
+  s.moving = true;
+  step(s, 2.6, 2);
+  assert.match(mixer.topEntry(f.lower).clip.key, /^crouchRun/, 'the legs run as the root departs');
+}
+/* The planted rise is still correct for a man who simply crouches where he stands. */
+{
+  const s = man(),
+    f = s._fbx;
+  s.isPlayer = false;
+  step(s, 0, 10);
+  s.crouching = true;
+  s._locomotionGait = 'crouchWalk';
+  step(s, 0, 1);
+  assert.equal(
+    mixer.topEntry(f.lower).clip.key,
+    'standToCrouch',
+    'an in-place crouch keeps the authored planted rise'
+  );
+}
 /* A target may remain tracked throughout a covered dash, but the authored
  * Sprint FBX must own the upper body until the man slows; otherwise he sprints
  * with the lower body and visibly fires/aims with the upper body. */
