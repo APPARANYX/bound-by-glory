@@ -6,7 +6,7 @@
 
 ## Summary
 
-Add a lab-scoped, owner-backed tuning framework to the existing single-soldier Skills Lab. Operators and authorized local agents will be able to adjust declared skill parameters, apply them with a same-seed in-place reset, observe native trigger/refusal/effect evidence, and export the complete effective configuration. Production AI defaults remain unchanged. Fast actor resets handle numeric changes; distance and cover-layout changes rebuild the coherent scenario geometry.
+Add a lab-scoped, owner-backed tuning framework to the existing single-soldier Skills Lab. Operators and authorized local agents will be able to adjust declared skill parameters, apply them with a same-seed in-place reset, observe native trigger/refusal/effect evidence, and export the complete effective configuration. Production AI defaults remain unchanged. Fast actor resets handle numeric changes; distance and cover-layout changes rebuild the coherent scenario geometry. Before a drill starts, operators can also drag the soldier's start marker and author physical wall/hedge features so range and cover questions use real geometry rather than a single fixed fixture.
 
 ## Technical Context
 
@@ -43,7 +43,7 @@ Add a lab-scoped, owner-backed tuning framework to the existing single-soldier S
 | VII Performance | Record reset/rebuild timings and simulation wall time; numeric tuning avoids geometry rebuilds. |
 | VIII Coordination | Spec PR first, then independent implementation slices on their own branches; handoffs pin exact heads. |
 | IX Authorization | This spec requires Ivan's go before implementation. `?skillLabTuning=0` disables runtime/agent tuning. |
-| X Traceability | FR-001 through FR-014 map to tasks and evidence in `tasks.md`. |
+| X Traceability | FR-001 through FR-018 map to tasks and evidence in `tasks.md`. |
 
 Gate: passes. No principle needs an exception.
 
@@ -59,6 +59,10 @@ Owner adapters expose `getTuning()` and `applyTuning(patch)` with validation. In
 
 `BattleSkillsLab.reset({config, tunables, preserveTunables})` performs the full lab cleanup and native restart. Numeric/skill-only changes reuse the existing scenario and actor reset. Distance, cover layout or cover offset changes rebuild the scenario and physical cover once, update obstacle/physical versions and navigation consistently, dispose old meshes, then run the same native restart. Tunables survive reset intentionally; transient skill state does not.
 
+### Layout editing and placement
+
+Drill configuration owns an optional `soldierStart` (`{x, z}`) and optional `coverFeatures` list. Dragging a lab-only start marker is enabled only while the drill is paused at time zero; releasing it calls `moveSoldierStart`, which writes the scenario spawn zone and performs the normal reset rather than moving a live actor. Feature add/remove calls rebuild the scenario and physical cover through the same `scatterCover` path as other lab cover, so the visual mesh, nav/LOS/ballistic obstacle and cover registry stay one coherent object. The first feature added to an own-cover drill preserves the existing default wall as a feature. Feature lists are capped at 20 and validated atomically; removed meshes are disposed. All layout edits stay disabled under `?skillLabTuning=0`.
+
 ### Skill drills and observability
 
 Each manifest skill gets a drill descriptor naming its stimulus, eligible classes and observables. Incoming fire, near misses, sustained fire and magazine depletion are produced through native fire/ammunition owners. The target remains a real native actor; lab-only permissions allow the stimulus but do not write suppression, stress, ammo or orders.
@@ -67,7 +71,7 @@ The existing timeline is extended with effective tunables and native trigger/ref
 
 ### Agent surface
 
-The bridge adds `skillsLabSnapshot`, `skillsLabConfigure`, `skillsLabSetTunables` and `skillsLabReset`, with matching MCP tools. They are available only when Skills Lab isolation is active. Schemas allowlist keys, types, ranges and payload size; responses include effective configuration and audit entries. Raw `battle_restart` remains available but is documented as insufficient for a lab reset. No eval, arbitrary object-path writes or production remote-control method is added.
+The bridge adds `skillsLabSnapshot`, `skillsLabConfigure`, `skillsLabSetTunables`, `skillsLabReset`, `skillsLabMoveSoldierStart`, `skillsLabAddCoverFeature` and `skillsLabRemoveCoverFeature`, with matching MCP tools. They are available only when Skills Lab isolation is active. Schemas allowlist keys, types, ranges and payload size; responses include effective configuration and audit entries. Raw `battle_restart` remains available but is documented as insufficient for a lab reset. No eval, arbitrary object-path writes or production remote-control method is added.
 
 ## Project Structure
 
