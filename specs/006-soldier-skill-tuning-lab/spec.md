@@ -74,6 +74,28 @@ An authorized local agent can read the effective lab configuration, apply a vali
 
 ---
 
+### User Story 4 - Place the soldier and author cover geometry (Priority: P1)
+
+Before starting a drill, the operator can drag the soldier's start marker to a new position and add, remove or clear physical cover features on the range. The drill resets in place with the new layout, uses the same native spawn, collision, LOS and cover owners as before, and replays identically for the same seed and layout.
+
+**Why this priority**: Cover behavior depends on distance and geometry. Tuning only numeric ranges against one fixed wall cannot answer whether a soldier will use a hedge at 40 m, approach from an exposed flank, or refuse cover that is physically unreachable.
+
+**Requirements**: FR-003, FR-012, FR-013, FR-015, FR-016, FR-017, FR-018
+
+**Owner (layer and capability)**: Skills Lab owns the editable drill layout, marker interaction and cover-feature list. The scenario generator/spawn owner places the soldier, TerrainFeatures/shared geometry owns the physical cover, and Engagement/cover, navigation and LOS consume that same geometry. Layout editing MUST NOT write soldier position, cover slots, destinations or combat state directly.
+
+**Independent Test**: Drag the soldier to a new start, add a wall and a hedge, remove one feature, and verify that the soldier spawns at the dropped point, the surviving features are physical obstacles, and reset reproduces the same timeline. Verify that adding the first feature preserves the existing default wall unless the operator clears it.
+
+**Acceptance Scenarios**:
+
+1. **Given** a paused single-soldier drill at time zero, **When** the operator drags the blue start marker and releases it, **Then** the soldier respawns at the dropped point and the effective configuration records `soldierStart`.
+2. **Given** the drill is running or has advanced, **When** the operator attempts to drag the start marker, **Then** placement is unavailable until reset returns the drill to its initial paused state.
+3. **Given** an own-cover drill, **When** the operator adds the first cover feature, **Then** the existing default wall is preserved as the first feature and the new feature is appended.
+4. **Given** authored features, **When** the drill resets, **Then** every surviving feature has the same visual mesh and shared physical footprint, and removed features are disposed.
+5. **Given** identical seed, soldier start and feature list, **When** reset and replay run repeatedly, **Then** the native timeline and effective-configuration export are identical.
+
+---
+
 ### Edge Cases
 
 - A distance or cover-layout change must rebuild physical geometry, navigation, LOS and the cover registry together; stale obstacles or meshes must not survive.
@@ -83,6 +105,9 @@ An authorized local agent can read the effective lab configuration, apply a vali
 - Class-restricted skills must not be forced onto a class that lacks them.
 - A lab override must never change normal battle defaults or a later non-lab session.
 - The agent surface must not expose arbitrary JS, generic state writes or production remote control.
+- Dragging the soldier must be available only before the drill starts; a running drill must not teleport an actor.
+- A feature list must remain bounded, validated and free of duplicate ids; a failed layout edit must leave the prior geometry and configuration untouched.
+- Adding the first feature to an own-cover drill must not silently delete the existing default wall.
 
 ## Requirements *(mandatory)*
 
@@ -102,10 +127,16 @@ An authorized local agent can read the effective lab configuration, apply a vali
 - **FR-012**: Deterministic replay, existing wire-map/contract checks, and same-seed reset equality MUST hold with default and tuned configurations.
 - **FR-013**: The current single-soldier wall/open fixtures, role selector, timeline and same-seed reset behavior MUST remain available with unchanged defaults.
 - **FR-014**: The lab MUST provide a `?skillLabTuning=0` rollback that disables runtime tuning and agent tuning controls and restores the current URL/default behavior.
+- **FR-015**: Drill configuration MUST include an optional soldier start and an optional bounded list of cover features, with validation for coordinates, dimensions, angle, type and duplicate ids; invalid layout patches MUST be atomic.
+- **FR-016**: Before the drill starts, the lab MUST allow drag/drop placement of the soldier through the native spawn owner; placement MUST be disabled once the drill is running and MUST NOT write the live actor position directly.
+- **FR-017**: Cover features MUST be created and removed through the lab configuration, use the same visual and physical geometry owners as other lab cover, and preserve the default wall when the first feature is added unless the operator clears features.
+- **FR-018**: Soldier placement and cover-feature edits MUST replay deterministically with the same seed and layout, leave no stale meshes/obstacles, and remain disabled under `?skillLabTuning=0`.
 
 ### Key Entities
 
 - **Drill Configuration**: role, seed, target distance, cover layout, cover offset/distance, duration and URL-derived flags.
+- **Soldier Start**: optional `{x, z}` spawn position for the single-soldier drill, applied through the scenario spawn owner before reset.
+- **Cover Feature**: stable id, type (`wall` or `hedge`), center `{x, z}`, width, depth, angle and height; rendered and consumed as one physical terrain-prism obstacle.
 - **Tunable Descriptor**: skill id, owner id, parameter name, units, type, default, minimum, maximum, apply mode and optional URL key.
 - **Effective Lab Configuration**: the complete resolved drill configuration, owner defaults, overrides and adapter versions used for a run.
 - **Skill Observation**: native trigger facts, selected skill/action, refusal reason, deadlines, owner effect and movement/firing result.
@@ -121,6 +152,7 @@ An authorized local agent can read the effective lab configuration, apply a vali
 - **SC-004**: Repeated runs with identical seed, drill configuration and tunables produce identical native timelines and effective-configuration exports.
 - **SC-005**: An agent can complete the configure → reset → advance → snapshot loop using only allowlisted Skills Lab methods, and invalid patches leave the prior configuration untouched.
 - **SC-006**: No new soldier/squad/order/destination writer is introduced, and default lab behavior is equivalent to the current implementation.
+- **SC-007**: An operator can drag the soldier to a new start and add/remove physical cover features without a reload; the same seed and layout replay identically, and invalid layouts leave the prior state untouched.
 
 ## Acceptance Evidence *(mandatory, this repository)*
 

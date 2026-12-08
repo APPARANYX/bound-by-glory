@@ -9,8 +9,28 @@
 - `coverOffsetM`: number, 0–300 (distance from the soldier to the drill cover)
 - `durationSeconds`: integer, 0 or 30–900
 - `pace`: `baseline | purposeful | autonomous`
+- `soldierStart`: `{x, z}` or null; coordinates in [-500, 500]; applied through the scenario spawn owner
+- `coverFeatures`: CoverFeature[] or null; at most 20 entries; null preserves the drill's default wall/open layout
 
 Validation: unknown keys rejected; all fields resolved before any mutation; current URL defaults remain valid.
+
+## SoldierStart
+
+- `x`: number, -500–500
+- `z`: number, -500–500
+
+Invariant: placement changes the scenario spawn zone and resets; it never writes the live soldier root/destination. Drag placement is available only while the drill is paused at time zero.
+
+## CoverFeature
+
+- `id`: stable `^[\w-]{1,40}$`, unique within the list
+- `type`: `wall | hedge`
+- `x`, `z`: numbers, -500–500
+- `width`, `depth`: numbers, 0.5–50 (default by type)
+- `angle`: number, -π–π radians (default 0)
+- `height`: number, 0.3–5 (default by type)
+
+Invariant: each feature produces exactly one visual terrain-prism mesh and one shared physical obstacle consumed by nav/LOS/ballistics; removal disposes the old geometry on rebuild. When the first feature is added to an own-cover drill, the existing default wall is preserved as the first entry.
 
 ## TunableDescriptor
 

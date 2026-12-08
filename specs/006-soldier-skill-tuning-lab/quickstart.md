@@ -20,7 +20,18 @@ Expected: the default 26 m range refuses a 100 m cover; the 120 m override consi
 
 Run each manifest skill with its native stimulus. Verify trigger/refusal/effect evidence, class restrictions and owner-specific deadlines. Confirm no direct fixture state writes and no runtime errors.
 
-## 3. Agent loop
+## 3. Layout editing
+
+1. Reset the drill and confirm the blue start marker is visible under the soldier.
+2. Drag the marker to a new point; the soldier respawns there and `effectiveConfig.drill.soldierStart` records it.
+3. Select `+ Wall` and `+ Hedge`; confirm the default wall remains, both features appear in the list, and they are physical cover.
+4. Remove one feature and confirm it disappears from the scene and the exported feature list.
+5. Reset and replay the same seed/layout; timelines must match.
+6. Advance time and confirm the start marker can no longer be dragged until reset.
+
+Expected: invalid coordinates/dimensions are rejected without changing geometry, and `?skillLabTuning=0` hides layout controls and disables layout mutation methods.
+
+## 4. Agent loop
 
 1. Connect the local bridge/MCP to the isolated lab.
 2. Call `skillsLabConfigure` for a 100 m cover drill.
@@ -28,7 +39,7 @@ Run each manifest skill with its native stimulus. Verify trigger/refusal/effect 
 4. Call `skillsLabReset`, advance, and read `skillsLabSnapshot`.
 5. Submit an unknown key and an out-of-range patch; both must fail without mutation.
 
-## 4. Offline checks
+## 5. Offline checks
 
 ```bash
 node tools/ai-sim-harness/soldier-skills-lab-check.js

@@ -45,19 +45,30 @@
 - [ ] T016 [US3] Document agent/operator usage, security boundaries and rollback in `docs/agents/` and the feature quickstart (FR-010, FR-013) Depends: T015; Status: Planned
 - [ ] T017 [US3] [EV] Muse/Kit: exact-head agent configure → reset → advance → snapshot loop and invalid-patch checks (FR-008, FR-009, FR-010) Depends: T015; Status: Planned
 
-## Phase 5: Convergence
+## Phase 5: User Story 4 - Place the soldier and author cover geometry (Priority: P1)
+
+**Goal**: drag/drop soldier placement and editable physical wall/hedge features with deterministic same-seed replay.
+**Rollback**: `?skillLabTuning=0` disables layout mutation methods and hides layout controls
+
+- [ ] T021 [US4] [EV] Extend `soldier-skill-tuning-check.js` with soldierStart/coverFeatures validation, default-wall preservation, physical geometry/disposal and deterministic replay (FR-003, FR-012, FR-013, FR-015, FR-017, FR-018) Depends: T005; Status: Planned
+- [ ] T022 [US4] Add `soldierStart` to drill config, apply it through the scenario spawn owner, and add the paused-at-zero drag marker plus `moveSoldierStart` (FR-015, FR-016) Depends: T021; Status: Planned
+- [ ] T023 [US4] Add `addCoverFeature`, `removeCoverFeature` and clear controls with physical geometry, default-wall preservation and mesh disposal (FR-015, FR-017) Depends: T021; Status: Planned
+- [ ] T024 [US4] [EV] Muse/Kit: exact-head drag/drop placement, cover feature add/remove/clear, reset replay and rollback (FR-016, FR-017, FR-018) Depends: T022, T023; Status: Planned
+
+## Phase 6: Convergence
 
 - [ ] T018 Update `docs/architecture/soldier-actions.md` and manifest/contract checks for the tuning registry and drill coverage (FR-007, FR-013) Depends: T012, T016; Status: Planned
-- [ ] T019 [EV] Run the full offline suite and `python3 scripts/check_agent_docs.py`; record exact-head evidence for every FR and confirm only the known environment failures remain (FR-012, FR-014) Depends: T009, T013, T017, T018; Status: Planned
+- [ ] T019 [EV] Run the full offline suite and `python3 scripts/check_agent_docs.py`; record exact-head evidence for every FR and confirm only the known environment failures remain (FR-012, FR-014) Depends: T009, T013, T017, T018, T024; Status: Planned
 - [ ] T020 Run `speckit.converge` on `main` after each merged slice and reconcile task states Depends: T019; Status: Planned
 
 ## Dependencies
 
 - T001 before all implementation. T003 precedes owner adapters; T005 precedes UI/agent work.
 - US1 (T003-T009) is the MVP and must land before the all-skill matrix and agent surface.
+- US4 (T021-T024) extends the US1 loop with editable layout and can land with or immediately after US1; it does not require US2/US3.
 - US2 and US3 can proceed in parallel after T005, but both need T004's adapters.
 - Physical and benchmark evidence follows the exact implementation head. No production benchmark is required while defaults are unchanged.
 
 ## MVP Scope
 
-US1: take-cover tuning and fast reset. It proves the ownership, validation, reset and 100 m cover cases before expanding to all skills and agent controls.
+US1: take-cover tuning and fast reset. It proves the ownership, validation, reset and 100 m cover cases before expanding to all skills and agent controls. US4 adds the editable geometry needed to ask realistic distance/cover questions.
