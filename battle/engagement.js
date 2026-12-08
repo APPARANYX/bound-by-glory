@@ -1705,6 +1705,28 @@
       (e.state === 'engage' || e.state === 'station' || e.suppressOrder)
     );
   }
+  /* Historical support receipt: a shot that genuinely happened in the recent window remains
+     evidence even if the soldier has since begun reloading or handed back to march. The live
+     support test above intentionally stays stricter for current holder/relocation choices. */
+  function supportReceipt(s, battle, since) {
+    var A = root.BattleAmmunition,
+      shot = A && A.shotEvidence && A.shotEvidence(s, battle);
+    return !!(
+      s &&
+      battle &&
+      shot &&
+      Number.isFinite(shot.at) &&
+      shot.at >= since &&
+      shot.at <= battle.time &&
+      battle.time - shot.at <= 3 &&
+      !s.dead &&
+      !s.isPlayer &&
+      !s.incapacitated &&
+      s.hp > 0 &&
+      s.weapon &&
+      !s.outOfAmmo
+    );
+  }
   /* Squad contact report. Micro state flows up: who can see the enemy, who is pinned, who is
      actually putting rounds out (the base of fire). The Squad Leader (16-squad-plan-stability.js) reads
      this report to decide fire and movement; Engagement only executes a bound it is ordered to. */
@@ -2393,6 +2415,7 @@
     fireAuthorized: fireAuthorized,
     supportReady: supportReady,
     supportDischarged: supportDischarged,
+    supportReceipt: supportReceipt,
     effectiveFireOn: function () {
       return EFFECTIVE_FIRE;
     },
