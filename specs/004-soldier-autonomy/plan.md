@@ -74,6 +74,8 @@ Gate: passes. No principle needs an exception.
 
 ## Slices (one PR each, in order)
 
+The single-soldier range is a tooling PR before S1. Extend the existing Skills Lab with a scenario preset, one actor per side via native spawn, a nearby physical wall and an open control, and a fixed-step observation timeline. A paused seed reset recreates both actors and the evidence starts fresh. The mode is opt-in via `labMode=soldier`; the squad lab is the fallback. The lab can record the S0 baseline while S1 is pending. S2 and S3 add their respective drills when their behavior lands.
+
 | Slice | Content | Flag | Depends |
 | --- | --- | --- | --- |
 | S0 | Manifest module, contract entries, existing self-started behaviors as descriptors, chart and map check cover it | `?soldierSkills=0` | spec approved |

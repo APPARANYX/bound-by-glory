@@ -29,6 +29,9 @@
 **Goal**: a man in contact with usable cover in reach takes it and fights from it.
 **Rollback**: `?soldierCover=0`
 
+- [ ] T028 [EV] Add a single-soldier Skills Lab mode with an own-cover fixture, open-ground control, class selector and same-seed timeline; verify its spawn, physical cover and reset contracts offline (FR-022) Owner: Codex; Depends: T005; Status: Assigned
+- [ ] T029 [EV] Kit: verify the single-soldier lab UI, visible contact, owner timeline and replay on its exact head; repeat the own-cover drill on the S1 head for autonomous arrival and engagement (FR-022) Owner: Kit; Depends: T028; Status: Planned
+
 - [ ] T009 [US2] [EV] Add `tools/ai-sim-harness/soldier-take-cover-check.js`: a man in the open with cover 8 m away and an enemy in view reserves it, moves under `cover-bound` and engages from it with no order; a controller bound or station keeps precedence; behind-cover only when suppressed; fails on S0 Depends: T005
 - [ ] T010 [US2] Add the `take-cover` skill (all classes; gunner prefers a field of fire) through `findCover`, `cover.score`/`cover.take` and module 44's reserve and bound path without the urgent marker Depends: T009
 - [ ] T011 [US2] [EV] Same-seed equivalence for `?soldierCover=0` against S0 Depends: T010

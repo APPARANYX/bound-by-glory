@@ -4,6 +4,12 @@
 
 The [native Tactical Skills Lab](../../../battle/skills-lab.js) (`?skillsLab=1`; it runs the tactical controller, the only tactical AI since Phase E E3c) is the standard skills test. CI runs [Native Tactical Skills Lab QA](../../../.github/workflows/tactical-skills-lab-qa.yml) on runtime PRs; Muse runs it by hand when asked.
 
+## Single-soldier range
+
+Choose **Single soldier** in the range-mode menu, or append `skillsLab=1&labMode=soldier` to a direct battle preview URL. Choose a class and a drill, then play or step. The same seed places one soldier opposite one stationary target at 35 m. **Nearby wall** supplies real cover off the initial sightline. **Open ground** repeats the encounter with the wall removed.
+
+The timeline reports personal contact, Engagement decisions, posture, movement receipts, cover reservation and occupancy, weapon interruptions and shots. **Reset seed** starts a fresh trace. **Export JSON** includes the latest reading and the timeline under `soldier`. The **Own cover** status shows whether Spec 004's `take-cover` skill is pending, on or off.
+
 ## Preflight before any battle benchmark
 
 <!-- Moved from AGENTS.md at d15687b. -->
