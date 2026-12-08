@@ -1431,6 +1431,9 @@
      which is the whole tactical point - it is what makes a bound survivable and what stops a
      squad falling silent the instant line of sight breaks. No damage also means it can never be
      used to farm kills through cover. */
+  function areaFireAim(point, battle) {
+    return { x: point.x, y: battle.heightAt(point.x, point.z) + AREA_AIM_HEIGHT, z: point.z };
+  }
   /* Can this man put rounds on that spot at all - in range, and with something other than a hill
      in the way? Asked during suppression assignment as well as at the trigger, because a man who
      cannot reach the position should be left to get on with the advance rather than stood in the
@@ -1443,33 +1446,21 @@
       d = dist2(p.x, p.z, point.x, point.z);
     if (d > stats.range * 0.95) return false;
     var eyeY = battle.heightAt(p.x, p.z) + eyeHeight(shooter),
-      aimY = battle.heightAt(point.x, point.z) + AREA_AIM_HEIGHT,
+      aim = areaFireAim(point, battle),
       F = field();
     /* The obstacle field lets him shoot at the cover a man is behind without letting him shoot
        through a hill. */
-    if (
-      F &&
-      F.sightBlocked(battle.obstacles, { x: p.x, z: p.z, y: eyeY }, { x: point.x, z: point.z, y: aimY })
-    )
-      return false;
+    if (F && F.sightBlocked(battle.obstacles, { x: p.x, z: p.z, y: eyeY }, aim)) return false;
     if (
       root.BattleNavigation &&
-      root.BattleNavigation.lineOfSightBlocked({ x: p.x, z: p.z }, { x: point.x, z: point.z }, eyeY, aimY)
+      root.BattleNavigation.lineOfSightBlocked({ x: p.x, z: p.z }, point, eyeY, aim.y)
     )
       return false;
-    /* Ballistics owns terrain intersection. Suppressive fire used to stop at obstacles and walls
-       but never sampled the ground, so rifles could visibly fire through a hill at a remembered contact. */
-    var B = root.BattleBallistics;
-    if (
-      B &&
-      typeof B.pointLineBlocked === 'function' &&
-      B.pointLineBlocked(shooter, point, battle, AREA_AIM_HEIGHT)
-    ) {
-      if (!readOnly)
-        shooter._terrainBlockedSuppressiveFire = (shooter._terrainBlockedSuppressiveFire || 0) + 1;
-      return false;
-    }
-    return true;
+    var B = root.BattleBallistics,
+      obstruction = B && B.pointLineObstruction && B.pointLineObstruction(shooter, aim, battle);
+    if (obstruction === 'terrain' && !readOnly)
+      shooter._terrainBlockedSuppressiveFire = (shooter._terrainBlockedSuppressiveFire || 0) + 1;
+    return !obstruction;
   }
   /* Owned command leases. A lease is a commitment that holds a squad's intent for a while: one
      table per squad (sq._leases) says which commitments are live, who owns each, why it was taken,
@@ -1737,6 +1728,8 @@
 
   function areaFire(shooter, point, battle) {
     if (root.PhaseCCombatLab && root.PhaseCCombatLab.blockShot(shooter, battle, 'area')) return 0;
+    var G = root.BattleGrenades;
+    if (G && G.recovering && G.recovering(shooter, battle)) return 0;
     if (!EXT.pass('areaFireGate', shooter, battle, point)) return 0;
     if (shooter.fireCooldown > 0 || !canSuppress(shooter, point, battle)) return 0;
     var stats = shooter.weapon.stats,
@@ -2080,7 +2073,8 @@
       return false;
     /* Same lifecycle gate as the sim's own frame: a paused or finished battle takes no shots. */
     if (battle.paused || battle.winner) return false;
-    if (root.BattleGrenades && root.BattleGrenades.on() && root.BattleGrenades.pendingOf(soldier, battle))
+    var G = root.BattleGrenades;
+    if (G && G.on() && (G.pendingOf(soldier, battle) || (G.recovering && G.recovering(soldier, battle))))
       return false;
     if (soldier.fireCooldown > 0) return false;
     var A = root.BattleAmmunition;
@@ -2532,6 +2526,7 @@
     pin: pin,
     SUPPRESSION_TIME: SUPPRESSION_TIME,
     canSuppress: canSuppress,
+    areaFireAim: areaFireAim,
     shareContact: shareContact,
     squadContact: squadContact,
     squadContactsMap: squadContactsMap,

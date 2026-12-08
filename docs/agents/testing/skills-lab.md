@@ -10,6 +10,8 @@ Choose **Single soldier** in the range-mode menu, or append `skillsLab=1&labMode
 
 The timeline reports personal contact, Engagement decisions, posture, movement receipts, cover reservation and occupancy, weapon interruptions and shots. **Reset seed** starts a fresh trace. **Export JSON** includes the latest reading and the timeline under `soldier`. The **Own cover** status shows whether Spec 004's `take-cover` skill is pending, on or off.
 
+**Seen** means the soldier is tracking the contact. **Last seen** marks a retained sighting after tracking ends. The weapon line shows when the soldier is recovering his rifle after a grenade throw.
+
 ## Preflight before any battle benchmark
 
 <!-- Moved from AGENTS.md at d15687b. -->

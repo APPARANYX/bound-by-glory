@@ -81,7 +81,14 @@
         return slot.soldierId === s.id;
       });
     var actions = {
-      contact: contact ? { id: contact.targetId, source: contact.source } : null,
+      contact: contact
+        ? {
+            id: contact.targetId,
+            source: contact.source,
+            tracked:
+              contact.source === 'seen' && !!s.target && String(s.target.id) === String(contact.targetId)
+          }
+        : null,
       state: eng.state || s.state,
       reason: transition ? transition.reason : null,
       entry: transition ? transition.entry : null,
@@ -91,7 +98,16 @@
       movement: move ? { kind: move.kind, owner: move.owner, reason: move.reason } : null,
       stopReason: s._movementStopReason || null,
       cover: claim ? { id: claim.id, status: claim.status, x: claim.x, z: claim.z } : null,
-      weapon: s.clearingStoppage ? 'clearing stoppage' : s.reloading ? 'reloading' : null,
+      weapon:
+        root.BattleGrenades &&
+        root.BattleGrenades.recovering(s, sim) &&
+        !root.BattleGrenades.pendingOf(s, sim)
+          ? 'recovering rifle after throw'
+          : s.clearingStoppage
+            ? 'clearing stoppage'
+            : s.reloading
+              ? 'reloading'
+              : null,
       shots: shots
     };
     var signature = JSON.stringify(actions);
@@ -1151,7 +1167,12 @@
             ', ' +
             row.position.z.toFixed(1) +
             ' m' +
-            (row.contact ? ' · ' + row.contact.source + ' #' + row.contact.id : '') +
+            (row.contact
+              ? ' · ' +
+                (row.contact.source === 'seen' && !row.contact.tracked ? 'last seen' : row.contact.source) +
+                ' #' +
+                row.contact.id
+              : '') +
             (row.movement ? ' · ' + row.movement.kind + ' (' + row.movement.owner + ')' : '') +
             (row.stopReason ? ' · ' + row.stopReason : '') +
             (row.cover ? ' · cover ' + row.cover.status : '') +

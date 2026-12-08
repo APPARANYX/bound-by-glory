@@ -316,9 +316,11 @@
         /* To where the round really ended: past a man it went through, into whatever stopped it. */
         var impact = vec3((shot.final && shot.final.impact) || shot.impact),
           draw = function () {
-            var f = flight ? from : muzzleWorld(shooter) || ballisticFrom || from;
-            if (hit) hitTracer(sim.scene, f, impact);
-            else missTracer(sim.scene, f, impact);
+            var f = flight ? from : muzzleWorld(shooter) || ballisticFrom || from,
+              B = root.BattleBallistics,
+              end = B && B.coverLineEnd ? vec3(B.coverLineEnd(f, impact, sim)) : impact;
+            if (hit) hitTracer(sim.scene, f, end);
+            else missTracer(sim.scene, f, end);
           };
         if (shot.delay > 0 && sim.presentAfter) sim.presentAfter(shot.delay, draw);
         else draw();

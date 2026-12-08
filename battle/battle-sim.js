@@ -1072,11 +1072,11 @@
     /* Suppressing fire is aimed at a place, not a man, so the tracer goes to the place. Without
        this the operator sees a soldier firing at nothing. */
     this.onSuppressiveShot = function (shooter, point) {
-      spawnTracer(
-        self.scene,
-        muzzleWorld(shooter),
-        new BABYLON.Vector3(point.x, self.heightAt(point.x, point.z) + 1, point.z)
-      );
+      var from = muzzleWorld(shooter),
+        aim = SquadAI.areaFireAim(point, self),
+        B = root.BattleBallistics,
+        end = B && B.coverLineEnd ? B.coverLineEnd(from, aim, self) : aim;
+      spawnTracer(self.scene, from, new BABYLON.Vector3(end.x, end.y, end.z));
     };
   };
   function start(scene, opts) {
