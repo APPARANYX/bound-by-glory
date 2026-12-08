@@ -15,7 +15,11 @@
         FLINCH_RATE = deps.FLINCH_RATE,
         setClip = deps.setClip,
         advanceLayer = deps.advanceLayer,
-        topEntry = deps.topEntry;
+        topEntry = deps.topEntry,
+        postureTiming = root.BattlePostureTiming,
+        coverLocomotion = !/[?&]coverLocomotion=(?:0|off|false)(?:&|#|$)/i.test(
+          (root.location && root.location.search) || ''
+        );
       /* ---- simulation-side state machine -------------------------------------------------------- */
 
       function play(tag, data, soldier) {
@@ -313,7 +317,13 @@
           }
         }
 
-        var stance = soldier.prone ? 'prone' : soldier.crouching ? 'crouch' : 'stand';
+        var stance = soldier.prone ? 'prone' : soldier.crouching ? 'crouch' : 'stand',
+          movingToCover = !!(
+            coverLocomotion &&
+            soldier.moving &&
+            soldier.eng &&
+            soldier.eng.state === 'bound'
+          );
         var reaction = reactionOf(soldier),
           oldReaction = fx.reaction;
         if (reaction !== oldReaction) {
@@ -358,7 +368,11 @@
             setClip(
               fx.lower,
               clips[fx.transition],
-              root.BattlePostureTiming.clips[fx.transition].rate,
+              postureTiming
+                ? postureTiming.clips[fx.transition].rate
+                : { crouchToProne: 1.35, proneToCrouch: 1.35, standToCrouch: 1.8, crouchToStand: 1.5 }[
+                    fx.transition
+                  ],
               0.2,
               true,
               false
@@ -373,7 +387,8 @@
           if (
             tr &&
             tr.clip.key === fx.transition &&
-            tr.t < tr.clip.duration - root.BattlePostureTiming.exitLead * tr.rate &&
+            tr.t < tr.clip.duration - (postureTiming ? postureTiming.exitLead : 0.3) * tr.rate &&
+            !movingToCover &&
             !(quick && fx.speed > 0.5)
           ) {
             fx.overlayTarget = 0;
@@ -389,13 +404,14 @@
         fx.bipod = stance === 'prone';
         var speed = fx.speed,
           moving =
-            stance === 'prone'
+            movingToCover ||
+            (stance === 'prone'
               ? fx.moving
                 ? speed > 0.1
                 : speed > 0.22
               : fx.moving
                 ? speed > 0.18
-                : speed > 0.35;
+                : speed > 0.35);
         fx.moving = moving;
         var yaw = soldier.root.rotation.y || 0,
           sin = Math.sin(yaw),
@@ -506,13 +522,17 @@
               speed >= (clips.sprint0.speed || 4.5) * 0.85
                 ? 'sprint'
                 : null,
-            family = playerFamily || aiSprintFamily || familyOf(fx, clips, speed, families);
+            coverFamily =
+              movingToCover && stance === 'crouch' && soldier._locomotionGait === 'crouchRun'
+                ? 'crouchRun'
+                : null,
+            family = playerFamily || aiSprintFamily || coverFamily || familyOf(fx, clips, speed, families);
           fx.family = family;
           fx.sector = sectorOf(fx, angle);
           clip = clips[family + fx.sector];
           rate = clamp(speed / (clip.speed || 1.5), 0.55, 1.8);
         }
-        setClip(fx.lower, clip, rate, root.BattlePostureTiming.exitBlend, false, true);
+        setClip(fx.lower, clip, rate, postureTiming ? postureTiming.exitBlend : 0.25, false, true);
 
         /* During an actual upright AI sprint, the authored Sprint clip must
          * own BOTH halves of the pose. Target memory stays with Engagement;

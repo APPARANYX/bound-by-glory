@@ -2031,13 +2031,29 @@
           if (e.state !== 'bound' && e.transition.reason !== 'reached cover') releaseOwnCover(s, battle);
           return true;
         }
-        if (threat && (!drill || drill === 'march')) {
+        if (s.target && fireAuthorized(s, battle) && (!drill || drill === 'march' || drill === 'watch')) {
+          /* A watch assignment cannot supply a fire role while the soldier
+             is below the wall. Let the native fighting posture test the
+             muzzle line from his slot, then allow the controller to reclassify him. */
           if (e.state !== 'engage') transition(s, battle, 'engage', 0, 'holding personal cover');
           holdPosition(s, battle);
           engage(s, battle);
           return true;
         }
-        if (threat) return false;
+        if (
+          !s.target &&
+          e.lastSeen &&
+          e.lastSeenAt + ALERT_HOLD > battle.time &&
+          (!drill || drill === 'march' || drill === 'watch')
+        ) {
+          /* Check the last observed bearing while Perception reacquires.
+             The recorded point never serves as an aimed-fire target. */
+          holdPosition(s, battle);
+          s._faceHint = e.lastSeen;
+          if (!holdStance(s, battle)) commitStance(s, battle, 'stand', 0.6, 'checking sightline from cover');
+          return true;
+        }
+        if (threat || e.lastSeenAt + ALERT_HOLD > battle.time) return false;
       }
       releaseOwnCover(s, battle);
       if (e.state === 'bound' && !e.urgentBound) decide(s, battle, 'personal cover lost');
@@ -2067,10 +2083,11 @@
     var forward = !suppressed && length > 0 ? { x: dx / length, z: dz / length } : null,
       cover = findCover(s, battle, {
         threat: threat,
+        personalTarget: threat === s.target,
         forward: forward,
         notBehind: forward && { axis: forward, allow: 0 },
         evade: suppressed,
-        preferFire: SA().isMachineGun(s)
+        preferFire: threat === s.target && SA().isMachineGun(s)
       });
     if (!cover) return false;
     e.cover = e.ownCover = cover;

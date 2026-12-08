@@ -395,6 +395,9 @@
       ]
     }
   };
+  var COVER_LOCOMOTION = !/[?&]coverLocomotion=(?:0|off|false)(?:&|#|$)/i.test(
+    (root.location && root.location.search) || ''
+  );
   function desiredStance(s) {
     return s.prone ? 'prone' : s.crouching ? 'crouch' : 'stand';
   }
@@ -444,6 +447,13 @@
     var next = desiredStance(s),
       tr = s._stanceTransition,
       previous = tr ? tr.to : s._visualStance || 'stand';
+    if (COVER_LOCOMOTION && s.moving && s.eng && s.eng.state === 'bound') {
+      if (tr) releaseStancePose(s);
+      s._stanceTransition = null;
+      s._visualStance = next;
+      s._stanceSupport = 0;
+      return false;
+    }
     if (previous !== next) {
       // Snapshot an interrupted action too; repeated stance assignments never restart the clock.
       var from = poseSnapshot(s),

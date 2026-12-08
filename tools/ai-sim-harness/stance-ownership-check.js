@@ -236,7 +236,10 @@ test('requestStance only takes a man lower and goes through the commitment', () 
   assert.equal(s.tacticalCrouch, true);
   assert.equal(s.eng.stance, 'crouch');
   assert.ok(s.eng.postureEndsAt > b.time, 'the request starts a physical posture transition');
-  assert.ok(s.eng.postureFireAt >= s.eng.postureEndsAt + 0.25, 'the request pays the post-transition recovery');
+  assert.ok(
+    s.eng.postureFireAt >= s.eng.postureEndsAt + 0.25,
+    'the request pays the post-transition recovery'
+  );
   assert.ok(Math.abs(s.eng.stanceUntil - (b.time + 2)) < 1e-9, 'and holds for the requested time');
   E.commitStance(s, b, 'prone');
   const until = s.eng.stanceUntil;
