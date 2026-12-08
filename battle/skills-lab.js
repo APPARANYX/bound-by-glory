@@ -39,6 +39,7 @@
         ? requestedDuration
         : 0,
     durationReached = false;
+  var tuningEnabled = !/^(?:0|off|false)$/i.test(params.get('skillLabTuning'));
   var battle = null,
     scene = null,
     panel = null,
@@ -61,6 +62,22 @@
   var soldierTrace = [],
     soldierReading = null,
     soldierSignature = null;
+  var drill = {
+      role: soldierRange ? soldierRange.role : 'rifleman',
+      drill: soldierRange ? soldierRange.drill : 'own-cover',
+      targetDistanceM: soldierRange ? soldierRange.distanceM : distanceM,
+      coverOffsetM: soldierRange ? 5.5 : 0,
+      seed: params.get('seed') || 'skills-range-0001',
+      soldierStart: null,
+      coverFeatures: null
+    },
+    coverHandle = null,
+    coverGeneration = 4,
+    tuningAudit = [],
+    dragHandle = null,
+    dragState = null,
+    dragObserver = null,
+    featureListSignature = '';
 
   function sampleSoldier(sim) {
     if (!soldierRange) return;
@@ -309,6 +326,377 @@
     p.set('combatLab', '1');
     root.location.search = p.toString();
   }
+  var TUNING_DESCRIPTORS = [
+    {
+      id: 'take-cover.maxRange',
+      skillId: 'take-cover',
+      owner: 'engagement.cover',
+      parameter: 'maxRange',
+      units: 'm',
+      type: 'number',
+      min: 5,
+      max: 300,
+      applyMode: 'reset'
+    },
+    {
+      id: 'take-cover.searchInterval',
+      skillId: 'take-cover',
+      owner: 'engagement.cover',
+      parameter: 'searchInterval',
+      units: 's',
+      type: 'number',
+      min: 0.1,
+      max: 10,
+      applyMode: 'reset'
+    },
+    {
+      id: 'take-cover.personalPaceFraction',
+      skillId: 'take-cover',
+      owner: 'engagement.cover',
+      parameter: 'personalPaceFraction',
+      units: 'ratio',
+      type: 'number',
+      min: 0.1,
+      max: 2,
+      applyMode: 'reset'
+    }
+  ];
+  function tuningOwner() {
+    return root.BattleEngagement && root.BattleEngagement.coverTuning;
+  }
+  function descriptorById(id) {
+    for (var i = 0; i < TUNING_DESCRIPTORS.length; i++)
+      if (TUNING_DESCRIPTORS[i].id === id) return TUNING_DESCRIPTORS[i];
+    return null;
+  }
+  function descriptorValue(d) {
+    var owner = tuningOwner(),
+      values = owner && owner.get ? owner.get() : null;
+    return values && values[d.parameter];
+  }
+  function tunablesSnapshot() {
+    var out = {};
+    TUNING_DESCRIPTORS.forEach(function (d) {
+      out[d.id] = descriptorValue(d);
+    });
+    return out;
+  }
+  function paramsObject() {
+    var out = {};
+    params.forEach(function (value, key) {
+      out[key] = value;
+    });
+    return out;
+  }
+  function effectiveConfig() {
+    return {
+      schemaVersion: 1,
+      drill: {
+        role: drill.role,
+        drill: drill.drill,
+        targetDistanceM: drill.targetDistanceM,
+        coverOffsetM: drill.coverOffsetM,
+        seed: drill.seed,
+        durationSeconds: durationLimit,
+        soldierStart: drill.soldierStart,
+        coverFeatures: drill.coverFeatures
+      },
+      tunables: tunablesSnapshot(),
+      adapterVersions: { 'engagement.cover': 1 },
+      urlFlags: paramsObject(),
+      audit: tuningAudit.slice(-100)
+    };
+  }
+  function labError(code, message, field) {
+    return { ok: false, error: { code: code, message: message, field: field || null } };
+  }
+  /* Legacy URL controls still reload intentionally; runtime tuning uses configure() below. */
+  function configureUrl(name, value) {
+    var p = new URLSearchParams(root.location.search);
+    p.set(name, value);
+    p.set('skillsLab', '1');
+    p.set('combatLab', '1');
+    root.location.search = p.toString();
+  }
+  function validNumber(value, min, max) {
+    return typeof value === 'number' && isFinite(value) && value >= min && value <= max;
+  }
+  function validateTunable(d, value) {
+    if (typeof value !== 'number' || !isFinite(value))
+      return { code: 'invalid-type', message: d.id + ' must be a finite number' };
+    if (value < d.min || value > d.max)
+      return { code: 'out-of-range', message: d.id + ' must be in [' + d.min + ', ' + d.max + ']' };
+    return null;
+  }
+  function applyTunables(patch, options) {
+    if (!tuningEnabled) return labError('tuning-disabled', 'runtime tuning is disabled');
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch))
+      return labError('invalid-type', 'patch must be an object');
+    var owner = tuningOwner();
+    if (!owner) return labError('internal-error', 'cover tuning owner unavailable');
+    var ownerPatch = {},
+      changes = [];
+    for (var id in patch) {
+      var d = descriptorById(id);
+      if (!d) return labError('unknown-key', 'unknown tunable ' + id, id);
+      var invalid = validateTunable(d, patch[id]);
+      if (invalid) return labError(invalid.code, invalid.message, id);
+      ownerPatch[d.parameter] = patch[id];
+      changes.push({ id: id, previous: descriptorValue(d), next: patch[id] });
+    }
+    var valid = owner.validate(ownerPatch);
+    if (!valid.ok) return labError('out-of-range', valid.error);
+    if (options && options.validateOnly) return { ok: true };
+    var before = owner.get(),
+      applied = owner.apply(ownerPatch);
+    if (!applied.ok) {
+      owner.apply(before);
+      tuningAudit.push({ at: battle ? battle.time : 0, source: 'api', changes: changes, result: 'rejected' });
+      return labError('internal-error', applied.error || 'tunable apply failed');
+    }
+    tuningAudit.push({
+      at: battle ? battle.time : 0,
+      source: 'api',
+      changes: changes,
+      result: 'applied',
+      mode: 'actor-reset'
+    });
+    if (tuningAudit.length > 100) tuningAudit.shift();
+    var shouldReset = !options || options.reset !== false;
+    if (shouldReset && battle) reset({ preserveTunables: true });
+    return {
+      ok: true,
+      mode: 'actor-reset',
+      effectiveConfig: effectiveConfig(),
+      snapshot: snapshot()
+    };
+  }
+  function validateDrillPatch(patch) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch))
+      return labError('invalid-type', 'drill patch must be an object');
+    var next = {
+      role: drill.role,
+      drill: drill.drill,
+      targetDistanceM: drill.targetDistanceM,
+      coverOffsetM: drill.coverOffsetM,
+      seed: drill.seed,
+      durationSeconds: durationLimit,
+      soldierStart: drill.soldierStart,
+      coverFeatures: drill.coverFeatures
+    };
+    for (var key in patch) {
+      if (!Object.hasOwn(next, key)) return labError('unknown-key', 'unknown drill setting ' + key, key);
+      next[key] = patch[key];
+    }
+    if (!Object.hasOwn(classes, next.role)) return labError('out-of-range', 'unknown soldier class', 'role');
+    if (next.drill !== 'own-cover' && next.drill !== 'open-ground')
+      return labError('out-of-range', 'unknown soldier drill', 'drill');
+    if (!validNumber(next.targetDistanceM, 5, 300))
+      return labError('out-of-range', 'targetDistanceM must be in [5, 300]', 'targetDistanceM');
+    if (!validNumber(next.coverOffsetM, 0, 300))
+      return labError('out-of-range', 'coverOffsetM must be in [0, 300]', 'coverOffsetM');
+    if (typeof next.seed !== 'string' || !next.seed.length || next.seed.length > 64)
+      return labError('invalid-type', 'seed must be a non-empty string', 'seed');
+    if (
+      !Number.isInteger(next.durationSeconds) ||
+      (next.durationSeconds !== 0 && (next.durationSeconds < 30 || next.durationSeconds > 900))
+    )
+      return labError('out-of-range', 'durationSeconds must be 0 or in [30, 900]', 'durationSeconds');
+    if (next.soldierStart != null) {
+      if (
+        typeof next.soldierStart !== 'object' ||
+        !validNumber(next.soldierStart.x, -500, 500) ||
+        !validNumber(next.soldierStart.z, -500, 500)
+      )
+        return labError('out-of-range', 'soldierStart must be {x, z} in [-500, 500]', 'soldierStart');
+      next.soldierStart = { x: next.soldierStart.x, z: next.soldierStart.z };
+    }
+    if (next.coverFeatures != null) {
+      if (!Array.isArray(next.coverFeatures) || next.coverFeatures.length > 20)
+        return labError(
+          'out-of-range',
+          'coverFeatures must be an array of at most 20 entries',
+          'coverFeatures'
+        );
+      var features = [],
+        ids = {};
+      for (var i = 0; i < next.coverFeatures.length; i++) {
+        var f = next.coverFeatures[i],
+          type = f && (f.type || 'wall');
+        if (!f || (type !== 'wall' && type !== 'hedge'))
+          return labError('out-of-range', 'cover feature type must be wall or hedge', 'coverFeatures');
+        var feature = {
+          id: String(f.id || type + '-' + (i + 1)),
+          type: type,
+          x: +f.x,
+          z: +f.z,
+          width: f.width == null ? (type === 'hedge' ? 9 : 7) : +f.width,
+          depth: f.depth == null ? (type === 'hedge' ? 3 : 1.25) : +f.depth,
+          angle: f.angle == null ? 0 : +f.angle,
+          height: f.height == null ? (type === 'hedge' ? 3.3 : 1.05) : +f.height
+        };
+        if (
+          !/^[\w-]{1,40}$/.test(feature.id) ||
+          ids[feature.id] ||
+          !validNumber(feature.x, -500, 500) ||
+          !validNumber(feature.z, -500, 500) ||
+          !validNumber(feature.width, 0.5, 50) ||
+          !validNumber(feature.depth, 0.5, 50) ||
+          !validNumber(feature.angle, -Math.PI, Math.PI) ||
+          !validNumber(feature.height, 0.3, 5)
+        )
+          return labError('out-of-range', 'invalid cover feature at index ' + i, 'coverFeatures');
+        ids[feature.id] = true;
+        features.push(feature);
+      }
+      next.coverFeatures = features;
+    }
+    return { ok: true, value: next };
+  }
+  function applySpawnToScenario(scenario) {
+    if (!scenario || !scenario.spawnZones || !scenario.spawnZones.us) return;
+    scenario.spawnZones.us.z = drill.soldierStart ? drill.soldierStart.z : -drill.targetDistanceM / 2;
+    scenario.spawnZones.us.lanes = [drill.soldierStart ? drill.soldierStart.x : 0];
+  }
+  function applyDrillConfig(next) {
+    drill = {
+      role: next.role,
+      drill: next.drill,
+      targetDistanceM: next.targetDistanceM,
+      coverOffsetM: next.coverOffsetM,
+      seed: next.seed,
+      soldierStart: next.soldierStart,
+      coverFeatures: next.coverFeatures
+    };
+    durationLimit = next.durationSeconds;
+    if (soldierRange) {
+      soldierRange.role = next.role;
+      soldierRange.drill = next.drill;
+      soldierRange.distanceM = next.targetDistanceM;
+      distanceM = next.targetDistanceM;
+      coverLayout = next.drill;
+      scale = 1;
+      focus = 'all';
+    } else {
+      distanceM = next.targetDistanceM;
+      coverLayout = next.drill;
+    }
+    applySpawnToScenario(scene && scene.metadata.battleScenario);
+  }
+  function rebuildDrillGeometry() {
+    var scenario = root.BattleScenarioGenerator.activate(drill.seed),
+      previousCover = coverHandle;
+    scene.metadata.battleScenario = scenario;
+    applySpawnToScenario(scenario);
+    if (root.BattleNavigation && root.BattleNavigation.installScenario)
+      root.BattleNavigation.installScenario(scenario);
+    var nextCover = scatterCover(scene, root.BattleSim.heightAt);
+    battle.obstacles = nextCover.obstacles;
+    coverHandle = nextCover;
+    if (previousCover && previousCover !== nextCover && previousCover.dispose) previousCover.dispose();
+  }
+  function configure(drillPatch, options) {
+    if (!tuningEnabled) return labError('tuning-disabled', 'runtime drill configuration is disabled');
+    var valid = validateDrillPatch(drillPatch);
+    if (!valid.ok) return valid;
+    if (options && options.validateOnly) return { ok: true, value: valid.value };
+    var next = valid.value,
+      geometryChanged =
+        next.drill !== drill.drill ||
+        next.targetDistanceM !== drill.targetDistanceM ||
+        next.coverOffsetM !== drill.coverOffsetM ||
+        next.seed !== drill.seed ||
+        JSON.stringify(next.coverFeatures) !== JSON.stringify(drill.coverFeatures),
+      roleChanged = next.role !== drill.role,
+      placementChanged = JSON.stringify(next.soldierStart) !== JSON.stringify(drill.soldierStart),
+      previous = {
+        drill: drill,
+        distanceM: distanceM,
+        coverLayout: coverLayout,
+        durationSeconds: durationLimit,
+        scenario: scene && scene.metadata.battleScenario,
+        cover: coverHandle
+      };
+    if (!battle || !scene) {
+      applyDrillConfig(next);
+      return { ok: true, mode: 'config', effectiveConfig: effectiveConfig(), snapshot: null };
+    }
+    try {
+      applyDrillConfig(next);
+      if (geometryChanged) rebuildDrillGeometry();
+      var shouldReset = !options || options.reset !== false;
+      if (
+        shouldReset &&
+        (geometryChanged ||
+          roleChanged ||
+          placementChanged ||
+          next.durationSeconds !== previous.durationSeconds)
+      )
+        reset({ preserveTunables: true });
+      return {
+        ok: true,
+        mode: geometryChanged ? 'geometry-rebuild' : 'actor-reset',
+        effectiveConfig: effectiveConfig(),
+        snapshot: snapshot()
+      };
+    } catch (e) {
+      drill = previous.drill;
+      distanceM = previous.distanceM;
+      coverLayout = previous.coverLayout;
+      durationLimit = previous.durationSeconds;
+      if (scene) scene.metadata.battleScenario = previous.scenario;
+      if (previous.cover) coverHandle = previous.cover;
+      return labError('internal-error', String((e && e.message) || e));
+    }
+  }
+  function soldierStartPoint() {
+    var man = battle && battle._roster && battle._roster.us[0];
+    return {
+      x: drill.soldierStart ? drill.soldierStart.x : man ? man.root.position.x : 0,
+      z: drill.soldierStart ? drill.soldierStart.z : man ? man.root.position.z : -drill.targetDistanceM / 2
+    };
+  }
+  function baseCoverFeatures() {
+    if (drill.drill !== 'own-cover') return [];
+    return [
+      {
+        id: 'soldier-wall',
+        type: 'wall',
+        x: 5.5,
+        z: -drill.targetDistanceM / 2 + drill.coverOffsetM,
+        width: 7,
+        depth: 1.25,
+        angle: 0,
+        height: 1.05
+      }
+    ];
+  }
+  var coverSerial = 0;
+  function addCoverFeature(feature) {
+    if (!tuningEnabled) return labError('tuning-disabled', 'runtime tuning is disabled');
+    if (!feature || typeof feature !== 'object' || Array.isArray(feature))
+      return labError('invalid-type', 'feature must be an object');
+    var features = drill.coverFeatures ? drill.coverFeatures.slice() : baseCoverFeatures(),
+      at = soldierStartPoint(),
+      next = Object.assign({ type: 'wall', x: at.x + 4, z: at.z + 8 }, feature);
+    if (!next.id) next.id = 'feature-' + ++coverSerial;
+    features.push(next);
+    return configure({ coverFeatures: features });
+  }
+  function removeCoverFeature(id) {
+    if (!tuningEnabled) return labError('tuning-disabled', 'runtime tuning is disabled');
+    var current = drill.coverFeatures || [],
+      features = current.filter(function (f) {
+        return f.id !== id;
+      });
+    if (features.length === current.length)
+      return { ok: true, mode: 'config', effectiveConfig: effectiveConfig(), snapshot: snapshot() };
+    return configure({ coverFeatures: features });
+  }
+  function moveSoldierStart(x, z) {
+    if (!tuningEnabled) return labError('tuning-disabled', 'runtime tuning is disabled');
+    return configure({ soldierStart: { x: x, z: z } });
+  }
   function installCamera(opts) {
     var old = root.BattleDesktopCamera.current;
     if (old && old.stop) old.stop();
@@ -358,7 +746,12 @@
       var original = root.BattleSkillsLab.scatterCover;
       root.BattleSkillsLab.scatterCover = null;
       try {
-        return root.BattleTerrainFeatures.scatter(scn, heightAt, opts);
+        var originalResult = root.BattleTerrainFeatures.scatter(scn, heightAt, opts);
+        if (originalResult && originalResult.obstacles) {
+          originalResult.obstacles.__physicalVersion = ++coverGeneration;
+          coverHandle = originalResult;
+        }
+        return originalResult;
       } finally {
         root.BattleSkillsLab.scatterCover = original;
       }
@@ -416,8 +809,32 @@
       physicalCover(id, x, z, width, depth, angle, 3.3, 'hedge', '#486638');
     }
     if (soldierRange) {
-      if (soldierRange.drill === 'own-cover')
-        physicalCover('soldier-wall', 5.5, -12, 7, 1.25, 0, 1.05, 'wall', '#787568');
+      if (drill.coverFeatures && drill.coverFeatures.length) {
+        drill.coverFeatures.forEach(function (feature) {
+          physicalCover(
+            feature.id,
+            feature.x,
+            feature.z,
+            feature.width,
+            feature.depth,
+            feature.angle,
+            feature.height,
+            feature.type,
+            feature.type === 'hedge' ? '#486638' : '#787568'
+          );
+        });
+      } else if (soldierRange.drill === 'own-cover')
+        physicalCover(
+          'soldier-wall',
+          5.5,
+          -drill.targetDistanceM / 2 + drill.coverOffsetM,
+          7,
+          1.25,
+          0,
+          1.05,
+          'wall',
+          '#787568'
+        );
     } else if (coverLayout === 'mixed') {
       /* Reduced-height physical cover with generous walkable corridors. A few
          real bocage pieces break sight lines; the rest are waist/chest-high
@@ -489,8 +906,8 @@
       });
     }
     obstacles.__physicalFootprints = footprints;
-    obstacles.__physicalVersion = 4;
-    return {
+    obstacles.__physicalVersion = ++coverGeneration;
+    var result = {
       obstacles: obstacles,
       physicalFootprints: footprints,
       dispose: function () {
@@ -499,6 +916,8 @@
         });
       }
     };
+    coverHandle = result;
+    return result;
   }
   function buildMaterials() {
     if (materials) return;
@@ -508,6 +927,113 @@
       ring: material('skill-range-ring', '#a63629'),
       sand: material('skill-range-sand', '#89805c')
     };
+  }
+  function canMoveSoldierStart() {
+    return !!(soldierRange && tuningEnabled && battle && battle.paused && battle.time === 0 && !dragState);
+  }
+  function dragCanvas() {
+    if (!scene || !scene.getEngine) return null;
+    var engine = scene.getEngine();
+    return engine && engine.getRenderingCanvas ? engine.getRenderingCanvas() : null;
+  }
+  function ensureSoldierStartHandle() {
+    if (!soldierRange || !scene) return null;
+    if (!dragHandle) {
+      dragHandle = BABYLON.MeshBuilder.CreateCylinder(
+        'skill-soldier-start-handle',
+        { height: 0.08, diameter: 1.8, tessellation: 24 },
+        scene
+      );
+      dragHandle.material = material('skill-soldier-start-handle-mat', '#3aa7ff');
+      dragHandle.isPickable = true;
+      dragHandle.checkCollisions = false;
+      dragHandle.metadata = { skillsLabSoldierStart: true };
+    }
+    return dragHandle;
+  }
+  function updateSoldierStartHandle() {
+    if (!soldierRange) return;
+    var handle = ensureSoldierStartHandle();
+    if (!handle) return;
+    var man = battle && battle._roster && battle._roster.us[0];
+    if (!man || !man.root) {
+      handle.isVisible = false;
+      return;
+    }
+    if (!dragState) handle.position.set(man.root.position.x, man.root.position.y + 0.06, man.root.position.z);
+    handle.isVisible = canMoveSoldierStart() || !!dragState;
+  }
+  function dragGroundPoint() {
+    if (!scene || !scene.activeCamera || !scene.createPickingRay) return null;
+    var ray = scene.createPickingRay(
+      scene.pointerX,
+      scene.pointerY,
+      BABYLON.Matrix.Identity(),
+      scene.activeCamera
+    );
+    if (!ray || !ray.direction || Math.abs(ray.direction.y) < 1e-5) return null;
+    var man = battle && battle._roster && battle._roster.us[0],
+      y = man && man.root ? man.root.position.y : root.BattleSim.heightAt(0, 0),
+      x = 0,
+      z = 0;
+    /* Re-project onto the terrain height a few times so dragging up/down
+       slopes does not slide the marker away from the cursor. */
+    for (var i = 0; i < 3; i++) {
+      var t = (y - ray.origin.y) / ray.direction.y;
+      if (!isFinite(t) || t < 0) return null;
+      x = ray.origin.x + ray.direction.x * t;
+      z = ray.origin.z + ray.direction.z * t;
+      var scenario = scene.metadata && scene.metadata.battleScenario,
+        map = scenario && scenario.map,
+        halfX = map ? map.width / 2 - 2 : 138,
+        halfZ = map ? map.depth / 2 - 2 : 118;
+      x = Math.max(-halfX, Math.min(halfX, x));
+      z = Math.max(-halfZ, Math.min(halfZ, z));
+      y = root.BattleSim.heightAt(x, z);
+    }
+    return { x: x, z: z };
+  }
+  function finishSoldierDrag(drop) {
+    if (!dragState) return;
+    dragState = null;
+    if (scene && scene.activeCamera && scene.activeCamera.attachControl)
+      scene.activeCamera.attachControl(dragCanvas(), true);
+    if (dragHandle && dragHandle.material && dragHandle.material.diffuseColor)
+      dragHandle.material.diffuseColor = BABYLON.Color3.FromHexString('#3aa7ff');
+    if (drop) moveSoldierStart(drop.x, drop.z);
+    else render();
+  }
+  function installDragControls() {
+    if (dragObserver || !scene || !scene.onPointerObservable || !scene.onPointerObservable.add) return;
+    var PE = root.BABYLON && root.BABYLON.PointerEventTypes;
+    if (!PE) return;
+    dragObserver = scene.onPointerObservable.add(function (info) {
+      if (!soldierRange) return;
+      if (info.type === PE.POINTERDOWN) {
+        if (!canMoveSoldierStart()) return;
+        var picked = info.pickInfo && info.pickInfo.pickedMesh;
+        if (picked !== dragHandle) return;
+        dragState = { pointerId: info.event && info.event.pointerId };
+        if (scene.activeCamera && scene.activeCamera.detachControl)
+          scene.activeCamera.detachControl(dragCanvas());
+        if (dragHandle.material && dragHandle.material.diffuseColor)
+          dragHandle.material.diffuseColor = BABYLON.Color3.FromHexString('#ffd166');
+        dragHandle.isVisible = true;
+      } else if (info.type === PE.POINTERMOVE) {
+        if (!dragState) return;
+        var point = dragGroundPoint();
+        if (!point) return;
+        dragHandle.position.set(point.x, root.BattleSim.heightAt(point.x, point.z) + 0.06, point.z);
+      } else if (info.type === PE.POINTERUP) {
+        if (!dragState) return;
+        finishSoldierDrag(dragGroundPoint());
+      }
+    });
+    /* Releasing outside the canvas must not leave camera controls detached. */
+    if (root.addEventListener)
+      root.addEventListener('pointerup', function () {
+        if (dragState) finishSoldierDrag(dragGroundPoint());
+      });
   }
   function decorate() {
     if (!battle || !scene) return;
@@ -545,6 +1071,7 @@
       });
       part('box', { width: 1.1, height: 0.32, depth: 0.42 }, [0, 0.21, 0], materials.sand);
     });
+    updateSoldierStartHandle();
   }
   function options(id, pairs, val) {
     var select = panel.querySelector(id);
@@ -556,6 +1083,41 @@
     });
     select.value = val;
     return select;
+  }
+  function renderFeatureList() {
+    if (!panel) return;
+    var host = panel.querySelector('#skillFeatureList');
+    if (!host) return;
+    var features = drill.coverFeatures || [],
+      signature = JSON.stringify(features);
+    if (signature === featureListSignature) return;
+    featureListSignature = signature;
+    host.innerHTML = '';
+    if (!features.length) {
+      var empty = document.createElement('p');
+      empty.className = 'sub';
+      empty.textContent = drill.drill === 'own-cover' ? 'Default wall only' : 'No physical cover';
+      host.appendChild(empty);
+      return;
+    }
+    features.forEach(function (feature) {
+      var row = document.createElement('div');
+      row.className = 'buttons';
+      var label = document.createElement('span');
+      label.className = 'sub';
+      label.textContent =
+        feature.id + ' · ' + feature.type + ' @ ' + feature.x.toFixed(1) + ', ' + feature.z.toFixed(1);
+      var remove = document.createElement('button');
+      remove.textContent = 'Remove';
+      remove.onclick = function () {
+        var result = removeCoverFeature(feature.id);
+        if (!result.ok) lastError = result.error.message;
+        render();
+      };
+      row.appendChild(label);
+      row.appendChild(remove);
+      host.appendChild(row);
+    });
   }
   function makePanel() {
     if (panel) return;
@@ -571,6 +1133,7 @@
       '#skillsLab p{color:#9db6cb;margin:3px 0 8px}' +
       '#skillsLab label{display:block;color:#b7cddd;font-size:11px;margin:9px 0 3px}' +
       '#skillsLab select{width:100%;background:#1a3044;color:#fff;border:1px solid #52748b;padding:9px;border-radius:6px}' +
+      '#skillsLab input{width:100%;box-sizing:border-box;background:#1a3044;color:#fff;border:1px solid #52748b;padding:9px;border-radius:6px}' +
       '#skillsLab button,#skillsLabToggle{background:#234359;color:#f7fbff;border:1px solid #57788f;' +
       'border-radius:7px;padding:9px 10px;font-weight:650;cursor:pointer;min-height:40px}' +
       '#skillsLab button:focus-visible{outline:2px solid #a0d7ff}' +
@@ -602,7 +1165,29 @@
       (soldierRange
         ? '<label for="skillDrill">Drill</label><select id="skillDrill"></select>' +
           '<label for="skillRole">Soldier class</label><select id="skillRole"></select>' +
-          '<p>One soldier faces a stationary 35 m target. Play or step to observe his response.</p>'
+          '<p>One soldier faces a stationary target. Play or step to observe his response.</p>' +
+          '<div id="skillTuning">' +
+          '<h3>Skill tuning · apply + reset</h3>' +
+          '<label for="skillTargetDistance">Target distance (m)</label>' +
+          '<input id="skillTargetDistance" type="number" min="5" max="300" step="1">' +
+          '<label for="skillCoverOffset">Cover distance from soldier (m)</label>' +
+          '<input id="skillCoverOffset" type="number" min="0" max="300" step="0.5">' +
+          '<label for="skillCoverRange">Take-cover search range (m)</label>' +
+          '<input id="skillCoverRange" type="number" min="5" max="300" step="1">' +
+          '<label for="skillSearchInterval">Take-cover search interval (s)</label>' +
+          '<input id="skillSearchInterval" type="number" min="0.1" max="10" step="0.1">' +
+          '<label for="skillPaceFraction">Personal cover pace fraction</label>' +
+          '<input id="skillPaceFraction" type="number" min="0.1" max="2" step="0.01">' +
+          '<div class="buttons"><button class="primary" id="skillApplyTune">Apply + Reset</button></div>' +
+          '<h3>Layout editing</h3>' +
+          '<div class="buttons"><button id="skillAddWall">+ Wall</button>' +
+          '<button id="skillAddHedge">+ Hedge</button>' +
+          '<button id="skillClearFeatures">Clear features</button></div>' +
+          '<div id="skillFeatureList"></div>' +
+          '<p class="sub">Drag the blue start marker to move the soldier before Play. ' +
+          'Features are real collision/LOS cover and replay with the same seed.</p>' +
+          '<h3>Effective configuration</h3><pre id="skillEffective">Loading…</pre>' +
+          '</div>'
         : '<p>Native soldier AI · 280 × 240 m uncluttered range · stationary sandbag standees</p>') +
       (soldierRange ? '<div hidden>' : '<div>') +
       '<div class="sub">Targets are real native actors with visual standees. Shots, ballistics, suppression, ' +
@@ -671,7 +1256,7 @@
       ],
       soldierRange ? 'soldier' : 'squad'
     ).onchange = function () {
-      configure('labMode', this.value);
+      configureUrl('labMode', this.value);
     };
     if (soldierRange) {
       options(
@@ -682,7 +1267,7 @@
         ],
         soldierRange.drill
       ).onchange = function () {
-        configure('labDrill', this.value);
+        configureUrl('labDrill', this.value);
       };
       options(
         '#skillRole',
@@ -694,8 +1279,60 @@
         ],
         soldierRange.role
       ).onchange = function () {
-        configure('labRole', this.value);
+        configureUrl('labRole', this.value);
       };
+      var tuningPanel = panel.querySelector('#skillTuning');
+      if (!tuningEnabled) tuningPanel.hidden = true;
+      else {
+        panel.querySelector('#skillTargetDistance').value = drill.targetDistanceM;
+        panel.querySelector('#skillCoverOffset').value = drill.coverOffsetM;
+        panel.querySelector('#skillCoverRange').value = descriptorValue(
+          descriptorById('take-cover.maxRange')
+        );
+        panel.querySelector('#skillSearchInterval').value = descriptorValue(
+          descriptorById('take-cover.searchInterval')
+        );
+        panel.querySelector('#skillPaceFraction').value = descriptorValue(
+          descriptorById('take-cover.personalPaceFraction')
+        );
+        panel.querySelector('#skillApplyTune').onclick = function () {
+          var tunePatch = {
+            'take-cover.maxRange': Number(panel.querySelector('#skillCoverRange').value),
+            'take-cover.searchInterval': Number(panel.querySelector('#skillSearchInterval').value),
+            'take-cover.personalPaceFraction': Number(panel.querySelector('#skillPaceFraction').value)
+          };
+          var drillPatch = {
+            targetDistanceM: Number(panel.querySelector('#skillTargetDistance').value),
+            coverOffsetM: Number(panel.querySelector('#skillCoverOffset').value)
+          };
+          var validTune = applyTunables(tunePatch, { validateOnly: true }),
+            validDrill = configure(drillPatch, { validateOnly: true });
+          if (!validTune.ok || !validDrill.ok) {
+            lastError = (validTune.error || validDrill.error).message;
+            render();
+            return;
+          }
+          applyTunables(tunePatch, { reset: false });
+          configure(drillPatch, { reset: false });
+          reset({ preserveTunables: true });
+        };
+        panel.querySelector('#skillAddWall').onclick = function () {
+          var result = addCoverFeature({ type: 'wall' });
+          if (!result.ok) lastError = result.error.message;
+          render();
+        };
+        panel.querySelector('#skillAddHedge').onclick = function () {
+          var result = addCoverFeature({ type: 'hedge' });
+          if (!result.ok) lastError = result.error.message;
+          render();
+        };
+        panel.querySelector('#skillClearFeatures').onclick = function () {
+          var result = configure({ coverFeatures: [] });
+          if (!result.ok) lastError = result.error.message;
+          render();
+        };
+        renderFeatureList();
+      }
     }
     options(
       '#skillPace',
@@ -706,7 +1343,7 @@
       ],
       pace
     ).onchange = function () {
-      configure('labMove', this.value);
+      configureUrl('labMove', this.value);
     };
     options(
       '#skillFocus',
@@ -733,7 +1370,7 @@
       ],
       coverLayout
     ).onchange = function () {
-      configure('labCover', this.value);
+      configureUrl('labCover', this.value);
     };
     options(
       '#skillRange',
@@ -744,7 +1381,7 @@
       ],
       String(scale)
     ).onchange = function () {
-      configure('labRange', this.value);
+      configureUrl('labRange', this.value);
     };
     options(
       '#skillDistance',
@@ -756,7 +1393,7 @@
       ],
       String(distanceM)
     ).onchange = function () {
-      configure('labDistance', this.value);
+      configureUrl('labDistance', this.value);
     };
     options(
       '#skillDuration',
@@ -767,7 +1404,7 @@
       ],
       String(durationLimit)
     ).onchange = function () {
-      configure('labDuration', this.value);
+      configureUrl('labDuration', this.value);
     };
     play = panel.querySelector('#skillPlay');
     play.onclick = async function () {
@@ -859,9 +1496,15 @@
     battle.pause();
     render();
   }
-  function reset() {
-    if (!battle) return;
+  function reset(options) {
+    options = options && typeof options === 'object' && !options.target ? options : {};
+    if (!battle) return labError('internal-error', 'battle not started');
     battle.pause();
+    if (options.preserveTunables === false) {
+      var owner = tuningOwner();
+      if (owner && owner.reset) owner.reset();
+      tuningAudit = [];
+    }
     shots = hits = supporters = ticks = 0;
     lastTime = -1;
     lastError = null;
@@ -878,6 +1521,7 @@
     decorate();
     log('reset', 'Exact same seed, new native actor generation');
     render();
+    return { ok: true, mode: 'actor-reset', effectiveConfig: effectiveConfig() };
   }
   function stageRetreat() {
     if (soldierRange) return;
@@ -1040,6 +1684,7 @@
       lastError: lastError
     };
     if (soldierRange) result.soldier = soldierSnapshot();
+    result.effectiveConfig = effectiveConfig();
     return result;
   }
   function draw() {
@@ -1142,6 +1787,7 @@
   function render() {
     if (!panel || !battle) return;
     decorate();
+    renderFeatureList();
     if (battle.time !== lastTime) {
       lastTime = battle.time;
       ticks++;
@@ -1192,6 +1838,8 @@
           );
         })
         .join('\n');
+      var effective = panel.querySelector('#skillEffective');
+      if (effective) effective.textContent = JSON.stringify(d.effectiveConfig, null, 2);
       return;
     }
     var covered = d.gaitTelemetry.coveredBounds,
@@ -1443,6 +2091,7 @@
     };
     decorate();
     resetSoldierTrace(battle);
+    installDragControls();
     log('range ready', 'Real native soldiers; German target actors cannot move, shoot, die or wound US');
     if (!timer) timer = setInterval(render, 250);
     render();
@@ -1499,6 +2148,25 @@
     snapshot: snapshot,
     advance: advance,
     reset: reset,
+    configure: configure,
+    applyTunables: applyTunables,
+    effectiveConfig: effectiveConfig,
+    moveSoldierStart: moveSoldierStart,
+    addCoverFeature: addCoverFeature,
+    removeCoverFeature: removeCoverFeature,
+    tuningDescriptors: TUNING_DESCRIPTORS.map(function (d) {
+      return {
+        id: d.id,
+        skillId: d.skillId,
+        owner: d.owner,
+        parameter: d.parameter,
+        units: d.units,
+        type: d.type,
+        min: d.min,
+        max: d.max,
+        applyMode: d.applyMode
+      };
+    }),
     stageRetreat: stageRetreat,
     scatterCover: scatterCover,
     setRunning: setRunning

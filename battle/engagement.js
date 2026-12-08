@@ -50,7 +50,17 @@
     PRONE_HOLD = 5.5,
     LOW_GAP_HOLD = 2.0;
   var COVER_RANGE = 26,
-    COVER_ARRIVED = 1.2;
+    COVER_ARRIVED = 1.2,
+    COVER_TUNING = {
+      maxRange: 26,
+      searchInterval: 0.9,
+      personalPaceFraction: 0.58
+    },
+    COVER_TUNING_DEFAULTS = {
+      maxRange: 26,
+      searchInterval: 0.9,
+      personalPaceFraction: 0.58
+    };
   var GUNNER_SETUP = 1.4;
   /* ?controllerGunner=0: a controlled machine gun on a suppress task is handed to advance every tick, so it never emplaces (the old behaviour). */
   /* ?contactActionStable=0 limits the quiet-alert hold below to a suppressing machine gun, as before. */
@@ -574,11 +584,23 @@
   function resetCoverSearch(s) {
     if (s.eng) s.eng._urgentCoverSearchAt = 0;
   }
+  /* S1 has its own lab-tunable search clock so urgent cover keeps its independent timing. */
+  function beginPersonalCoverSearch(s, battle) {
+    var e = state(s);
+    if (battle.time < (+e._personalCoverSearchAt || 0)) return false;
+    e._personalCoverSearchAt = battle.time + COVER_TUNING.searchInterval * statScale(s, 'coverSearch');
+    return true;
+  }
+  function resetPersonalCoverSearch(s) {
+    if (s.eng) s.eng._personalCoverSearchAt = 0;
+  }
   function coverTravelWindow(s, cover, personal) {
     var speed = +s.crouchRunSpeed || +s.runSpeed || +s.speed || 3;
     /* A personal move must also reach the wall in the baseline lab, where
        the native integrator applies crouch pace to the actor's base speed. */
-    var pace = personal ? Math.min(speed, Math.max(0.5, (+s.speed || speed) * 0.58)) : Math.max(2.4, speed);
+    var pace = personal
+      ? Math.min(speed, Math.max(0.5, (+s.speed || speed) * COVER_TUNING.personalPaceFraction))
+      : Math.max(2.4, speed);
     return Math.max(2, cover.distance / pace + 1);
   }
   function currentCover(s, battle) {
@@ -2087,7 +2109,7 @@
       s.reloading ||
       s.clearingStoppage ||
       STATES[e.state].next.indexOf('bound') < 0 ||
-      !beginCoverSearch(s, battle)
+      !beginPersonalCoverSearch(s, battle)
     )
       return false;
     var p = posOf(s),
@@ -2106,6 +2128,7 @@
       cover = findCover(s, battle, {
         threat: threat,
         personalTarget: threat === s.target,
+        maxRange: COVER_TUNING.maxRange,
         forward: forward,
         notBehind: forward && { axis: forward, allow: 0 },
         evade: suppressed,
@@ -2336,6 +2359,45 @@
     task.at = battle.time;
   }
 
+  function coverTuningSnapshot() {
+    return {
+      maxRange: COVER_TUNING.maxRange,
+      searchInterval: COVER_TUNING.searchInterval,
+      personalPaceFraction: COVER_TUNING.personalPaceFraction
+    };
+  }
+  function validateCoverTuning(patch) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch))
+      return { ok: false, error: 'patch object required' };
+    var limits = {
+      maxRange: [5, 300],
+      searchInterval: [0.1, 10],
+      personalPaceFraction: [0.1, 2]
+    };
+    for (var key in patch) {
+      if (!Object.hasOwn(limits, key)) return { ok: false, error: 'unknown tunable ' + key };
+      var value = patch[key],
+        range = limits[key];
+      if (typeof value !== 'number' || !isFinite(value) || value < range[0] || value > range[1])
+        return { ok: false, error: key + ' must be a number in [' + range[0] + ', ' + range[1] + ']' };
+    }
+    return { ok: true };
+  }
+  function applyCoverTuning(patch) {
+    var valid = validateCoverTuning(patch);
+    if (!valid.ok) return valid;
+    Object.keys(patch).forEach(function (key) {
+      COVER_TUNING[key] = patch[key];
+    });
+    return { ok: true, tuning: coverTuningSnapshot() };
+  }
+  function resetCoverTuning() {
+    COVER_TUNING.maxRange = COVER_TUNING_DEFAULTS.maxRange;
+    COVER_TUNING.searchInterval = COVER_TUNING_DEFAULTS.searchInterval;
+    COVER_TUNING.personalPaceFraction = COVER_TUNING_DEFAULTS.personalPaceFraction;
+    return coverTuningSnapshot();
+  }
+
   root.BattleCoverPositions = {
     beginSearch: beginCoverSearch,
     resetSearch: resetCoverSearch,
@@ -2416,6 +2478,17 @@
     supportReady: supportReady,
     supportDischarged: supportDischarged,
     supportReceipt: supportReceipt,
+    coverTuning: {
+      get: coverTuningSnapshot,
+      validate: validateCoverTuning,
+      apply: applyCoverTuning,
+      reset: resetCoverTuning,
+      defaults: {
+        maxRange: COVER_TUNING_DEFAULTS.maxRange,
+        searchInterval: COVER_TUNING_DEFAULTS.searchInterval,
+        personalPaceFraction: COVER_TUNING_DEFAULTS.personalPaceFraction
+      }
+    },
     effectiveFireOn: function () {
       return EFFECTIVE_FIRE;
     },
