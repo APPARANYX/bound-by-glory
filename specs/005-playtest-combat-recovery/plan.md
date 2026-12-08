@@ -94,6 +94,8 @@ Gate: passes after this specification is approved. No constitution exception is 
 
 Spec 004 S1 owns `take-cover`, `?soldierCover=0`, cover reservation and `cover-bound`. R1 can increase the supply of genuine supporting shooters, so it should land before the S1 physical/benchmark gate when practical. R1-R7 do not edit the cover owner. Final environment-realism claims require S1 on the tested head.
 
+**Integration check (2026-12-08):** R1 and PR #868's S1 branch were combined on local branch `work/integration-r1-s1` at `3f691177` (including #866's Skills Lab base). There is no runtime-file overlap. R1 contact-target-fire 6/6, tactical contact 28/28, soldier-skills manifest 9/9, native cover/fire lab, cover positions 13/13, and stance ownership 21/21 passed; the full combined suite passed 301/303, with only the two sandbox PHP `libgd.so.3` failures. Recommendation: keep the PRs separate and combine them for final validation. #868's own CI and Kit gates remain independent and were still pending at that head.
+
 ## Delivery order
 
 1. R1 (contact role) and R2 (terminal-flee contact): small, independent Micro corrections.
