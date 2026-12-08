@@ -1647,11 +1647,9 @@
     )
       return false;
     var post = root.BattleTacticalPositions && root.BattleTacticalPositions.current(s);
-    if (!(
-      e.state === 'engage' ||
-      (e.state === 'station' && post && post.occupiedAt != null) ||
-      e.suppressOrder
-    ))
+    if (
+      !(e.state === 'engage' || (e.state === 'station' && post && post.occupiedAt != null) || e.suppressOrder)
+    )
       return false;
     if (SA().isMachineGun(s) && !s.setUp) return false;
     if (e.suppressOrder) {
@@ -2107,8 +2105,9 @@
     var Q = root.BattleSquadStability,
       role = Q && Q.controllerBound && Q.controllerBound.role(s, battle);
     if (role) return true;
-    var CM = root.BattleTacticalCoveredManeuver;
-    return !!(CM && CM.plannedMover && CM.plannedMover(s));
+    var CM = root.BattleTacticalCoveredManeuver,
+      summary = CM && CM.summary && s.squad ? CM.summary(s.squad) : null;
+    return !!(summary && summary.pendingCover);
   }
   function soldierSkillTick(s, battle, task, drill) {
     var K = root.BattleSoldierSkills;

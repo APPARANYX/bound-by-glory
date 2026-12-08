@@ -132,10 +132,7 @@ for (const control of [open, disabled]) {
 
 const claimed = range('labMode=soldier&labRole=gunner&labDistance=180&labRange=0.25&labCover=original');
 const claimedMan = claimed.sim.rosterOf('us')[0];
-claimed.root.BattleTacticalCoveredManeuver = {
-  plannedMover: s => s === claimedMan,
-  summary: () => null
-};
+claimed.root.BattleTacticalCoveredManeuver = { summary: () => ({ pendingCover: true }) };
 claimed.lab.advance(65);
 assert.equal(
   claimedMan.eng.ownCover,
