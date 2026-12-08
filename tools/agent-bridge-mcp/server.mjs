@@ -140,7 +140,8 @@ server.registerTool(
 server.registerTool(
   'battle_status',
   {
-    description: 'Battle clock, pause/speed, winner, alive and kills per side, seed, URL flags, build.',
+    description:
+      'Battle clock, pause/speed, winner, seed, URL flags, build, and per side alive/kills plus roster and dead (alive rises when reinforcements arrive, so dead is the loss measure).',
     inputSchema: {}
   },
   relay('status')
@@ -150,11 +151,18 @@ server.registerTool(
   {
     description:
       'Compact per-squad state (state, command phase, Macro mission, fire control, local task, route, movement) from the diagnostics exporter.',
-    inputSchema: { faction: z.enum(['us', 'ge']).optional(), maxChars }
+    inputSchema: {
+      faction: z.enum(['us', 'ge']).optional(),
+      verbose: z
+        .boolean()
+        .optional()
+        .describe('Include the full mission.observations evidence blob (very large; off by default)'),
+      maxChars
+    }
   },
   relay(
     'squads',
-    a => ({ faction: a.faction }),
+    a => ({ faction: a.faction, verbose: a.verbose }),
     a => a.maxChars || DEFAULT_MAX_CHARS
   )
 );
@@ -162,10 +170,16 @@ server.registerTool(
   'battle_soldiers',
   {
     description:
-      'Every man in one squad: role, hp, position, destination, engagement state, movement owner, suppression, stance, weapon, and condition (stress, band, peak, floor, cover, wounds).',
-    inputSchema: { squad: z.union([z.string(), z.number()]).describe('Squad id from battle_squads') }
+      'Every man in one squad: role, hp, position, destination, engagement state, facing (yaw and forward vector), aim (target id, position, range, bearing off his bore), movement owner, suppression, stance, weapon, and condition (stress, band, peak, floor, cover, wounds). Living men only unless includeDead.',
+    inputSchema: {
+      squad: z.union([z.string(), z.number()]).describe('Squad id from battle_squads'),
+      includeDead: z
+        .boolean()
+        .optional()
+        .describe('Dead men keep engagement/mover/mind fields; off by default')
+    }
   },
-  relay('soldiers', a => ({ squad: a.squad }))
+  relay('soldiers', a => ({ squad: a.squad, includeDead: a.includeDead }))
 );
 server.registerTool(
   'battle_reactions',
@@ -187,13 +201,23 @@ server.registerTool(
       'AI timeline markers since a sim time (default last 30 s) plus the latest 1 s samples and the focused observer.',
     inputSchema: {
       since: z.number().optional().describe('Sim seconds'),
-      samples: z.number().int().min(0).max(120).optional(),
+      samples: z.number().int().min(0).max(120).optional().describe('1 s samples to include (default 0)'),
+      kinds: z
+        .array(z.string())
+        .optional()
+        .describe('Only these marker kinds, e.g. ["loop-alert","phase-change"]'),
+      observer: z
+        .boolean()
+        .optional()
+        .describe(
+          'Include the focused observer windows (full per-frame rosters; megabytes - off by default)'
+        ),
       maxChars
     }
   },
   relay(
     'timeline',
-    a => ({ since: a.since, samples: a.samples }),
+    a => ({ since: a.since, samples: a.samples, kinds: a.kinds, observer: a.observer }),
     a => a.maxChars || DEFAULT_MAX_CHARS
   )
 );
@@ -201,12 +225,60 @@ server.registerTool(
   'battle_diagnostics',
   {
     description:
-      'Diagnostics export payload: compact (default), full, loops (Loop Watch) or orders (order provenance and writer conflicts). Large: use maxChars.',
-    inputSchema: { kind: z.enum(['compact', 'full', 'loops', 'orders']).optional(), maxChars }
+      'Diagnostics export payload: compact (default), full, loops or orders. kind=loops returns just the Loop Watch alerts unless verbose is set. full and orders are very large: use maxChars.',
+    inputSchema: {
+      kind: z.enum(['compact', 'full', 'loops', 'orders']).optional(),
+      verbose: z
+        .boolean()
+        .optional()
+        .describe('For kind=loops, return the whole payload instead of the alerts'),
+      maxChars
+    }
   },
   relay(
     'diagnostics',
-    a => ({ kind: a.kind }),
+    a => ({ kind: a.kind, verbose: a.verbose }),
+    a => a.maxChars || DEFAULT_MAX_CHARS
+  )
+);
+server.registerTool(
+  'battle_engagement',
+  {
+    description:
+      'Who is actually fighting. Per faction: engagement-state histogram plus counts of men holding a target, in `engage`, in cover, prone, crouching, suppressed and stopped. Per squad the same counts. Use this instead of digging a histogram out of battle_timeline samples.',
+    inputSchema: { faction: z.enum(['us', 'ge']).optional(), maxChars }
+  },
+  relay(
+    'engagement',
+    a => ({ faction: a.faction }),
+    a => a.maxChars || DEFAULT_MAX_CHARS
+  )
+);
+server.registerTool(
+  'battle_find',
+  {
+    description:
+      'Find the squads worth looking at: filter by faction, contact, squads where no man holds a target, or squads where every man is stopped at "arrived". Returns one compact row per match.',
+    inputSchema: {
+      faction: z.enum(['us', 'ge']).optional(),
+      inContact: z.boolean().optional(),
+      noTargets: z.boolean().optional().describe('Only squads where no living man holds a target'),
+      stalled: z.boolean().optional().describe('Only squads where every living man is stopped at "arrived"'),
+      minAlive: z.number().int().min(0).optional(),
+      includeEmpty: z.boolean().optional().describe('Include squads with nobody alive (husk rows)'),
+      maxChars
+    }
+  },
+  relay(
+    'find',
+    a => ({
+      faction: a.faction,
+      inContact: a.inContact,
+      noTargets: a.noTargets,
+      stalled: a.stalled,
+      minAlive: a.minAlive,
+      includeEmpty: a.includeEmpty
+    }),
     a => a.maxChars || DEFAULT_MAX_CHARS
   )
 );
@@ -251,13 +323,19 @@ server.registerTool(
   'battle_camera',
   {
     description:
-      'Aim the active camera at a soldier, a squad centre, or a map point (x, z). Optional distance for orbit cameras.',
+      'Move and aim the active camera at a soldier, a squad centre, or a map point. mode="forward" or "shoulder" puts the camera behind a soldier looking down his own bore (what he is facing and shooting at); mode="eyes" puts it at his head. The reply says which camera answered, whether it actually moved, and the soldier\'s facing and aim.',
     inputSchema: {
       soldier: z.union([z.string(), z.number()]).optional(),
       squad: z.union([z.string(), z.number()]).optional(),
       x: z.number().optional(),
       z: z.number().optional(),
-      distance: z.number().optional()
+      distance: z.number().optional().describe('Metres behind the subject (default 12)'),
+      height: z.number().optional().describe('Camera height above ground (default 2.4)'),
+      lookAhead: z.number().optional().describe('How far down the bore to look, metres (default 60)'),
+      mode: z
+        .enum(['target', 'forward', 'shoulder', 'eyes'])
+        .optional()
+        .describe('target (default) aims where it stands; forward/shoulder/eyes need a soldier')
     }
   },
   relay('camera')
@@ -265,18 +343,37 @@ server.registerTool(
 server.registerTool(
   'battle_screenshot',
   {
-    description: 'Screenshot of the active camera as a PNG image.',
-    inputSchema: { width: z.number().int().min(160).max(1600).optional() }
+    description:
+      'Screenshot as a PNG. Accepts the same framing arguments as battle_camera (soldier/squad/x,z, mode, distance), applied before the shot, so an over-the-shoulder frame is one call.',
+    inputSchema: {
+      width: z.number().int().min(160).max(1600).optional(),
+      soldier: z.union([z.string(), z.number()]).optional(),
+      squad: z.union([z.string(), z.number()]).optional(),
+      x: z.number().optional(),
+      z: z.number().optional(),
+      distance: z.number().optional(),
+      height: z.number().optional(),
+      lookAhead: z.number().optional(),
+      mode: z.enum(['target', 'forward', 'shoulder', 'eyes']).optional()
+    }
   },
   async a => {
     try {
-      const res = await callPage('screenshot', { width: a && a.width });
+      const res = await callPage('screenshot', a || {});
       const m = /^data:(image\/\w+);base64,(.*)$/.exec(res.dataUrl || '');
       if (!m) throw new Error('page returned no image');
       return {
         content: [
           { type: 'image', mimeType: m[1], data: m[2] },
-          { type: 'text', text: `sim time ${res.time}s, width ${res.width}px` }
+          {
+            type: 'text',
+            text:
+              `sim time ${res.time}s, width ${res.width}px` +
+              (res.framed
+                ? ` — ${res.framed.mode} on ${res.framed.camera}, moved=${res.framed.moved}` +
+                  (res.framed.note ? ` (${res.framed.note})` : '')
+                : '')
+          }
         ]
       };
     } catch (e) {

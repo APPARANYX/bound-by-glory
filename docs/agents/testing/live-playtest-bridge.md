@@ -13,7 +13,40 @@ The bridge reads state through `BattleDiagnosticsExport`, `BattleAITimeline`, `B
 
 ## Tools
 
-`battle_connection`, `battle_status`, `battle_squads`, `battle_soldiers`, `battle_reactions`, `battle_timeline`, `battle_diagnostics` (compact, full, loops, orders), `battle_pause`, `battle_resume`, `battle_set_speed`, `battle_step` (N sim-seconds on the fixed clock, then paused), `battle_restart`, `battle_reload` (change URL flags; the bridge reconnects), `battle_camera` (soldier, squad or x/z), `battle_screenshot` (PNG).
+`battle_connection`, `battle_status`, `battle_squads`, `battle_soldiers`, `battle_reactions`, `battle_engagement`, `battle_find`, `battle_timeline`, `battle_diagnostics` (compact, full, loops, orders), `battle_pause`, `battle_resume`, `battle_set_speed`, `battle_step` (N sim-seconds on the fixed clock, then paused), `battle_restart`, `battle_reload` (change URL flags; the bridge reconnects), `battle_camera` (soldier, squad or x/z; `mode` for an over-the-shoulder view), `battle_screenshot` (PNG, takes the same framing arguments).
+
+### Seeing the battle: use a follow camera
+
+The page's default camera `cam` is a `UniversalCamera` with no orbit radius, so `battle_camera` can aim it but a distant battle still fills one pixel. **Open the page with `?follow=1` for playtesting.** `follow=1` builds a close `ArcRotateCamera` that follows the busiest living soldier (`createPersistentFollow`, `battle/camera-controls.js`); `orbit=1` implies follow and slowly circles him. Both take `followDist`, `followHeight`, `followBeta`, `followAlpha` and `orbitSpeed`, all URL-driven so a frame is reproducible.
+
+To see **what a soldier is looking at and shooting at**, use `battle_camera` with `mode`:
+
+| mode | where the camera sits |
+| --- | --- |
+| `target` (default) | aims from where it already is |
+| `forward` / `shoulder` | behind the man, looking down his own bore |
+| `eyes` | at his head, looking where he looks |
+
+The reply carries his `facing` (yaw, degrees, forward vector), his `aim` (target id, position, range, bearing off his bore), and `moved` — so a camera that cannot be moved says so instead of silently doing nothing. `battle_screenshot` accepts the same arguments and frames itself before the shot.
+
+### Keeping readings small
+
+Several payloads are far larger than a reply budget, and truncation cuts the head, so the interesting part was unreachable. These are now opt-in:
+
+| reading | default | full payload |
+| --- | --- | --- |
+| `battle_diagnostics kind=loops` | the Loop Watch alerts only | `verbose: true` |
+| `battle_timeline` | markers only (`kinds` filters them) | `samples: N`, `observer: true` |
+| `battle_squads` | slim rows | `verbose: true` (adds `mission.observations`) |
+| `battle_soldiers` | living men, with a `dead` count | `includeDead: true` |
+
+`battle_engagement` gives the per-faction engagement histogram and per-squad participation counts (men holding a target, in `engage`, in cover, prone, suppressed, stopped) in one small call. `battle_find` filters squads by `inContact`, `noTargets` or `stalled` so you can go straight to the one worth reading.
+
+`battle_status` carries `roster` and `dead` per side as well as `alive`: reinforcement squads lift `alive`, so `dead` is the loss measure.
+
+### Determinism
+
+Free-running at a high `timeScale` is wall-clock coupled, so the same seed does not replay between two loads with different rendering cost. Pin anything you intend to quote to `battle_step`, which advances the fixed 0.15 s clock.
 
 ## Reaction readings
 
