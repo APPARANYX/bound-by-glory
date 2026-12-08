@@ -30,18 +30,18 @@ Repair the broken ownership chains exposed by the playtests without tuning outco
 
 ## Constitution Check
 
-| Principle | How this plan meets it |
-|---|---|
-| I Evidence | Every story gets a deterministic check that fails on `fba67dea`, CI on its exact head, Kit physical validation and the paired gate before ready. |
-| II Equivalence | Each off flag restores its subsystem's current behavior on same-seed snapshots; diagnostics on/off leaves gameplay identical. |
-| III One owner | Contact role: 13d/13k. Contact report: Engagement. Condition: 17. Stand-down: 13c/16. Order validity: resolver. Alert classification: 32/43/97. Cover: Spec 004 S1 only. |
-| IV Knowledge | No target sharing and no enemy-truth shortcuts; terminal flee keeps knowledge but stops counting it as combat capability. |
-| V Physical validation | Kit Skills Lab and agent-bridge playtests on exact heads; a final fixed-step seed 13-24 replay compares behavior, not staged counters alone. |
-| VI Benchmarks | Standard paired benchmark, flag off vs on on the same head, three maps; causal-inaction and probe pack read; same-seed reruns are not independent samples. |
-| VII Performance | Reuse existing policy/condition/resolver paths and cadences. Record wall numbers and explain regressions. |
-| VIII Coordination | One tracking record (#863 links the spec), one branch and PR per slice, exact-SHA handoffs to Kit. |
-| IX Authorization | This spec requires Ivan's go before implementation. Every behavior slice has its own off flag; each merge needs Ivan naming its PR. |
-| X Traceability | FR-001..FR-020 map to tasks and evidence in `tasks.md`; each story has `[EV]` tasks. |
+| Principle             | How this plan meets it                                                                                                                                                   |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| I Evidence            | Every story gets a deterministic check that fails on `fba67dea`, CI on its exact head, Kit physical validation and the paired gate before ready.                         |
+| II Equivalence        | Each off flag restores its subsystem's current behavior on same-seed snapshots; diagnostics on/off leaves gameplay identical.                                            |
+| III One owner         | Contact role: 13d/13k. Contact report: Engagement. Condition: 17. Stand-down: 13c/16. Order validity: resolver. Alert classification: 32/43/97. Cover: Spec 004 S1 only. |
+| IV Knowledge          | No target sharing and no enemy-truth shortcuts; terminal flee keeps knowledge but stops counting it as combat capability.                                                |
+| V Physical validation | Kit Skills Lab and agent-bridge playtests on exact heads; a final fixed-step seed 13-24 replay compares behavior, not staged counters alone.                             |
+| VI Benchmarks         | Standard paired benchmark, flag off vs on on the same head, three maps; causal-inaction and probe pack read; same-seed reruns are not independent samples.               |
+| VII Performance       | Reuse existing policy/condition/resolver paths and cadences. Record wall numbers and explain regressions.                                                                |
+| VIII Coordination     | One tracking record (#863 links the spec), one branch and PR per slice, exact-SHA handoffs to Kit.                                                                       |
+| IX Authorization      | This spec requires Ivan's go before implementation. Every behavior slice has its own off flag; each merge needs Ivan naming its PR.                                      |
+| X Traceability        | FR-001..FR-020 map to tasks and evidence in `tasks.md`; each story has `[EV]` tasks.                                                                                     |
 
 Gate: passes after this specification is approved. No constitution exception is requested.
 
@@ -49,7 +49,7 @@ Gate: passes after this specification is approved. No constitution exception is 
 
 ### Slice R1 — Eligible target-holder chooses fire (US1, FR-001..004)
 
-- Extend 13d's role facts with an explicit personal-combat-threat-target fact; 13k chooses `fire` for an eligible target-holder even when instantaneous `canFire` is false.
+- Extend 13d's role facts with an explicit personal-combat-threat-target-in-range fact; 13k chooses `fire` for an eligible in-range target-holder even when instantaneous `canFire` is false.
 - Preserve pinned, prepare, grenade, stress reaction, retreat, station and moving-task precedence. Keep targetless suppression/watch behavior unchanged.
 - Let the existing `drill.fire` / `engage()` observing and physical fire gates handle a blocked line. Do not touch `stillTracking()` or `decide()`.
 - Off flag: `?contactTargetFire=0`.

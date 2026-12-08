@@ -9,18 +9,18 @@
 
 ## Phase 1: Setup and ownership
 
-- [X] T001 Link this spec and plan from tracking issue #863 and record the owner of each capability in `specs/005-playtest-combat-recovery/plan.md` (FR-001, FR-005, FR-008, FR-011, FR-014, FR-017, FR-020) Status: Done — [tracking comment](https://github.com/APPARANYX/bound-by-glory/issues/863#issuecomment-7503106463), [PR #867](https://github.com/APPARANYX/bound-by-glory/pull/867), commit `5a62046a`
-- [ ] T002 [P] Confirm in `tools/ai-sim-harness/fixtures/wire-map-baseline.json` that no runtime writer is added, or list each approved exception with role and reason; run `tools/ai-sim-harness/wire-map-check.js` (FR-001, FR-011, FR-014) Status: Planned
+- [x] T001 Link this spec and plan from tracking issue #863 and record the owner of each capability in `specs/005-playtest-combat-recovery/plan.md` (FR-001, FR-005, FR-008, FR-011, FR-014, FR-017, FR-020) Status: Done — [tracking comment](https://github.com/APPARANYX/bound-by-glory/issues/863#issuecomment-7503106463), [PR #867](https://github.com/APPARANYX/bound-by-glory/pull/867), commit `5a62046a`
+- [x] T002 [P] Confirm in `tools/ai-sim-harness/fixtures/wire-map-baseline.json` that no runtime writer is added, or list each approved exception with role and reason; run `tools/ai-sim-harness/wire-map-check.js` (FR-001, FR-011, FR-014) Status: Done — `wire-map-check.js` passed in the 302-check run; baseline unchanged, [PR #867](https://github.com/APPARANYX/bound-by-glory/pull/867)
 
 ## Phase 2: User Story 1 - A target-bearing soldier fights instead of being diverted (P1, slice R1)
 
 **Goal**: an eligible personal target leads to the existing fire/orient/engage path; targetless suppression/watch remains unchanged.
 **Rollback**: `?contactTargetFire=0`
 
-- [ ] T003 [US1] [EV] Add `tools/ai-sim-harness/contact-target-fire-check.js`: seeded eligible target-holders choose `fire` and reach `orient`/`engage`; blocked lines keep physical gates; targetless controls retain suppress/watch; higher-priority states win; fails on `fba67dea` (FR-001, FR-002, FR-003) Status: Planned
-- [ ] T004 [US1] Pass personal-combat-threat-target facts through `battle/modules/13d-tactical-contact-skills.js` and select `fire` for eligible target-holders in `battle/modules/13k-tactical-soldier-policy.js` behind `?contactTargetFire=0`; leave Perception and `decide()` unchanged Depends: T003; Status: Planned
-- [ ] T005 [US1] [EV] Add same-seed role/state/destination equivalence snapshots for `?contactTargetFire=0` against `fba67dea` in `tools/ai-sim-harness/contact-target-fire-check.js` Depends: T004; Status: Planned
-- [ ] T006 [US1] Update the contact-role ownership and short-circuit entries in `docs/architecture/soldier-actions.md` (FR-001, FR-002, FR-003) Depends: T004; Status: Planned
+- [x] T003 [US1] [EV] Add `tools/ai-sim-harness/contact-target-fire-check.js`: seeded eligible target-holders choose `fire` and reach `orient`/`engage`; blocked lines keep physical gates; targetless controls retain suppress/watch; higher-priority states win; fails on `fba67dea` (FR-001, FR-002, FR-003) Status: Done — failed on `fba67dea` with `suppress !== fire`; 6 checks pass on R1, [PR #867](https://github.com/APPARANYX/bound-by-glory/pull/867)
+- [x] T004 [US1] Pass personal-combat-threat-target-in-range facts through `battle/modules/13d-tactical-contact-skills.js` and select `fire` for eligible in-range target-holders in `battle/modules/13k-tactical-soldier-policy.js` behind `?contactTargetFire=0`; leave Perception and `decide()` unchanged Depends: T003; Status: Done — R1 implementation in [PR #867](https://github.com/APPARANYX/bound-by-glory/pull/867)
+- [x] T005 [US1] [EV] Add same-seed role/state/destination equivalence snapshots for `?contactTargetFire=0` against `fba67dea` in `tools/ai-sim-harness/contact-target-fire-check.js` Depends: T004; Status: Done — SHA-256 snapshots match pristine `main` for seeds 11/23/57 across wall, open and out-of-range scenarios, [PR #867](https://github.com/APPARANYX/bound-by-glory/pull/867)
+- [x] T006 [US1] Update the contact-role ownership and short-circuit entries in `docs/architecture/soldier-actions.md` (FR-001, FR-002, FR-003) Depends: T004; Status: Done — chart now distinguishes in-range personal targets from route movement, [PR #867](https://github.com/APPARANYX/bound-by-glory/pull/867)
 - [ ] T007 [US1] [EV] Request Muse/Kit Skills Lab and agent-bridge contact validation on the exact R1 head using the handoff fields in `docs/agents/handoffs.md`; record the verdict on R1's PR Depends: T005; Status: Planned
 - [ ] T008 [US1] [EV] Request the three-map paired benchmark gate, off vs on, plus causal-inaction and playtester probe pack on R1's exact head; record wall numbers and verdict on R1's PR Depends: T007; Status: Planned
 
@@ -97,11 +97,13 @@
 - [ ] T041 [EV] Confirm Spec 004 S1 (`?soldierCover=0`) is present on the final playtest head and link its PR/evidence from `specs/005-playtest-combat-recovery/tasks.md`; do not add a second cover implementation here (SC-007) Depends: T002; Status: Planned
 - [ ] T042 [EV] Through Muse/Kit, replay fixed-step seeds 13-24 on the final combined head and record target-holder-to-`engage`, contact participation, useful cover with S1 present, suppression/reaction distributions, alert subtypes, writer conflicts, stalls, errors and wall time in `specs/005-playtest-combat-recovery/tasks.md` (SC-006, SC-007, SC-008) Depends: T008, T013, T018, T024, T030, T035, T040, T041; Status: Planned
 - [ ] T043 [P] Run `tools/ai-sim-harness/wire-map-check.js` on every behavior head and confirm the writer list did not grow (SC-008) Depends: T002; Status: Planned
+- [x] T044 [P] Open a separate follow-up issue for the seeds 101-112 presentation/physics findings (truck grounding, corpse interpenetration, prop clipping, skybox seam, contact shadows) and link it from #863; keep it out of R1-R7 rather than expanding their AI scope (SC-006) Depends: T001; Status: Done — [issue #869](https://github.com/APPARANYX/bound-by-glory/issues/869), [PR #867](https://github.com/APPARANYX/bound-by-glory/pull/867)
+- [ ] T045 [EV] Add a one-seed offline trace for target-bearing men in `orient` and `cower`: measure target-acquisition-to-engage time, recognition expiry and stress band before changing recognition or reaction behavior; record the findings on #863 (FR-003, SC-006) Depends: T001; Status: Planned
 
 ## Phase 10: Convergence
 
-- [ ] T044 Run `speckit.converge` on `main` after each merged slice and reconcile task states in `specs/005-playtest-combat-recovery/tasks.md` Depends: T042; Status: Planned
-- [ ] T045 [EV] Run `python3 scripts/check_agent_docs.py` and `python3 scripts/run_sim_checks.py --all`; record final requirement-to-evidence links for FR-001..FR-020 in `specs/005-playtest-combat-recovery/tasks.md` Depends: T044; Status: Planned
+- [ ] T046 Run `speckit.converge` on `main` after each merged slice and reconcile task states in `specs/005-playtest-combat-recovery/tasks.md` Depends: T042; Status: Planned
+- [ ] T047 [EV] Run `python3 scripts/check_agent_docs.py` and `python3 scripts/run_sim_checks.py --all`; record final requirement-to-evidence links for FR-001..FR-020 in `specs/005-playtest-combat-recovery/tasks.md` Depends: T046; Status: Planned
 
 ## Dependencies
 

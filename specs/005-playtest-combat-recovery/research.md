@@ -33,6 +33,16 @@ No browser benchmark or gameplay code was run as part of this design phase. No f
 
 **Remaining evidence task**: instrument rejection reasons (range, FOV, threat class, LOS) before any Perception change.
 
+### New visual-playtest correction (seeds 101-112, v650/v651)
+
+A later 12-battle visual playtest, posted on #863 on 2026-12-08, narrows the claim:
+
+- `engage` is inconsistent, not globally broken. At seed 103 t=580, `ge-1` had 7 of 10 men engaged with muzzle flashes, while `us-2` was `engaged`, in contact, holding a target, with zero men in `engage`. R1 addresses the latter role-selection/ownership path; it must not claim that every target-holder can always fire.
+- `cower` and `orient` can also hold men who already have targets. Those are higher-priority reaction/recognition states. Seed 101 `ge-2` had six of seven men holding targets but only one engaged, with three cowering and two orienting. R1 does not override them; a recognition-duration or stress-sensitivity change needs its own timing evidence and owner.
+- Acquisition failure remains real: seed 108 at t=286 had 27 men in contact with only three targets and zero engaged. R1 does not claim to fix that acquisition gap.
+- The cover sensor is working; cover behavior is missing. Seed 111 had four GE men in cover and zero US men in cover, and visual review showed men walking past a concrete barrier. This strengthens the Spec 004 S1 dependency rather than changing R1.
+- Truck floating, corpse interpenetration, prop clipping, skybox seams and missing contact shadows are separate presentation/physics defects. They are recorded for follow-up and are not folded into the AI slices.
+
 ## Decision 2: Exclude terminal flee from combat contact, not from knowledge
 
 **Verified chain**
@@ -100,16 +110,16 @@ Module 43's efficiency is objective-distance improvement divided by centroid tra
 
 ## Existing checks to reuse
 
-| Area | Existing check/probe |
-|---|---|
-| Contact role | `controller-gaps-check.js`, `run.js` seeded contact, `tactical-controller-owner-check.js` |
-| Flee/contact | `fled-man-check.js`, `reconstitution-check.js`, `threat-disposition-check.js` |
-| Passenger/condition | `soldier-mind-check.js`, `stress-memory-check.js`, `stress-reactions-ctx-check.js` |
+| Area                | Existing check/probe                                                                                                                            |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Contact role        | `controller-gaps-check.js`, `run.js` seeded contact, `tactical-controller-owner-check.js`                                                       |
+| Flee/contact        | `fled-man-check.js`, `reconstitution-check.js`, `threat-disposition-check.js`                                                                   |
+| Passenger/condition | `soldier-mind-check.js`, `stress-memory-check.js`, `stress-reactions-ctx-check.js`                                                              |
 | Controller movement | `tactical-march-provider-check.js`, `order-churn-population-check.js`, `movement-arrival-adoption-check.js`, `tactical-owner-adapters-check.js` |
-| Resolver | `movement-state-check.js`, `controller-goal-owner-check.js`, `controller-single-writer-check.js`, `retreat-reception-gap-check.js` |
-| Reverse/progress | `formation-backward-check.js`, `forward-progress-check.js`, `scripts/probes/backward-orders.js`, `scripts/probes/lfp.js` |
-| Stalls | `scripts/probes/move-stalls.js`, `stall-onsets.js`, `stall-wakes.js`, `movement-recovery-check.js` |
-| Diagnostics | `order-churn-population-check.js`, `stance-ownership-check.js`, `scripts/probes/loop-alerts.js` |
+| Resolver            | `movement-state-check.js`, `controller-goal-owner-check.js`, `controller-single-writer-check.js`, `retreat-reception-gap-check.js`              |
+| Reverse/progress    | `formation-backward-check.js`, `forward-progress-check.js`, `scripts/probes/backward-orders.js`, `scripts/probes/lfp.js`                        |
+| Stalls              | `scripts/probes/move-stalls.js`, `stall-onsets.js`, `stall-wakes.js`, `movement-recovery-check.js`                                              |
+| Diagnostics         | `order-churn-population-check.js`, `stance-ownership-check.js`, `scripts/probes/loop-alerts.js`                                                 |
 
 ## Unknowns that must remain explicit
 

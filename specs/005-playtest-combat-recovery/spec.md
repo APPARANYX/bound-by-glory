@@ -4,24 +4,24 @@
 
 **Created**: 2026-12-08
 
-**Status**: Draft
+**Status**: Active
 
 **Input**: User description: "okay, for all the issues you found, make a fix pr, dig deep to the root of the issues please" (Ivan, 2026-12-08). Evidence: the twelve fixed-step battles on issue #863 and the consolidated realism playtest comment.
 
-**Authorization**: this specification asks for Ivan's explicit go-ahead before implementation (Path A, constitution IX). One PR per independent behavior slice; each merge separately needs Ivan's word naming that PR.
+**Authorization**: approved by Ivan on 2026-12-08 ("go ahead and make the pr"). R1 is authorized for implementation in PR #867; each later slice still ships as its own PR, and every merge separately needs Ivan's word naming that PR.
 
 ## Current state (verified 2026-12-08 on `main` `fba67dea`, production v651)
 
-| Finding | Verified owning-layer chain and current gap |
-|---|---|
-| Contacted men rarely enter `engage` | Perception owns `soldier.target`. The tactical contact-role chooser only selects `fire` when the target is immediately shootable; a target-holder can instead be assigned `suppress`, `watch`, or `march`. `watch` returns him to `alert`, `march` to `advance`. `Engagement.decide()` is only a post-execution handoff and is not the normal contact path. |
-| Contacted men rarely use useful cover | Ordinary own-cover has no executor after Phase E E3b. The surviving routes are controller covered bounds (13e), retained urgent cover (44), and firing stations. Spec 004 S1 already owns the replacement `take-cover` soldier skill; this feature must not create a second cover owner. |
-| Suppressed men have no target | `sq.inContact` also comes from suppression and incoming fire, not only personal targets. That part is intentional. There is not yet candidate-level evidence for a broad `findTarget()`/LOS defect, so Perception acquisition must not be changed on suspicion. |
-| Fled singleton stays in contact and cannot return | A terminal `fledPhase` man still acquires targets; his target counts toward `sq.inContact` even though `fledTick()` cannot fight. Meso requires `!inContact` for at-base and reconstitution, so the man can block his own return path. |
-| Transport distorts condition history | `SquadAI.updateSoldier()` returns early for passengers before the `beforeSoldier` extension that ticks Soldier Mind. Stress, recovery, events and band dwell freeze, then the next tick is capped, under-reporting elapsed band time. |
-| Orders and stances churn | Tactical march yields finish a man's movement action on transient contact/skill conditions, then re-publish it when the condition clears. The resolver can also return a persistent order without a validity gate and re-stamp its signature during resolution. These are separate owners. |
-| Alert totals mix unlike phenomena | 830 of 1,195 retained alerts in seeds 14-24 were `low-forward-progress`; most were distance from the objective increasing during withdrawal/flight, not path oscillation. 85 of 105 `position-seeking` alerts had only retreat-labelled sources. Loop Watch deliberately retains retreat-only soldier detection. |
-| Outcome/readability | Survivor count does not always predict the objective winner, and reinforcement/fled squads make `side.squads.length` a historical entity count rather than an active-squad count. These are diagnostics/presentation concerns, not permission to tune combat outcomes. |
+| Finding                                           | Verified owning-layer chain and current gap                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Contacted men rarely enter `engage`               | Perception owns `soldier.target`. The tactical contact-role chooser only selects `fire` when the target is immediately shootable; a target-holder can instead be assigned `suppress`, `watch`, or `march`. `watch` returns him to `alert`, `march` to `advance`. `Engagement.decide()` is only a post-execution handoff and is not the normal contact path. |
+| Contacted men rarely use useful cover             | Ordinary own-cover has no executor after Phase E E3b. The surviving routes are controller covered bounds (13e), retained urgent cover (44), and firing stations. Spec 004 S1 already owns the replacement `take-cover` soldier skill; this feature must not create a second cover owner.                                                                    |
+| Suppressed men have no target                     | `sq.inContact` also comes from suppression and incoming fire, not only personal targets. That part is intentional. There is not yet candidate-level evidence for a broad `findTarget()`/LOS defect, so Perception acquisition must not be changed on suspicion.                                                                                             |
+| Fled singleton stays in contact and cannot return | A terminal `fledPhase` man still acquires targets; his target counts toward `sq.inContact` even though `fledTick()` cannot fight. Meso requires `!inContact` for at-base and reconstitution, so the man can block his own return path.                                                                                                                      |
+| Transport distorts condition history              | `SquadAI.updateSoldier()` returns early for passengers before the `beforeSoldier` extension that ticks Soldier Mind. Stress, recovery, events and band dwell freeze, then the next tick is capped, under-reporting elapsed band time.                                                                                                                       |
+| Orders and stances churn                          | Tactical march yields finish a man's movement action on transient contact/skill conditions, then re-publish it when the condition clears. The resolver can also return a persistent order without a validity gate and re-stamp its signature during resolution. These are separate owners.                                                                  |
+| Alert totals mix unlike phenomena                 | 830 of 1,195 retained alerts in seeds 14-24 were `low-forward-progress`; most were distance from the objective increasing during withdrawal/flight, not path oscillation. 85 of 105 `position-seeking` alerts had only retreat-labelled sources. Loop Watch deliberately retains retreat-only soldier detection.                                            |
+| Outcome/readability                               | Survivor count does not always predict the objective winner, and reinforcement/fled squads make `side.squads.length` a historical entity count rather than an active-squad count. These are diagnostics/presentation concerns, not permission to tune combat outcomes.                                                                                      |
 
 ## Clarifications
 
@@ -30,8 +30,9 @@
 - Q: Should this feature reimplement own cover? -> A: No. Spec 004 S1 remains its sole implementation. This feature fixes the independent contact, condition, order-lifetime and diagnostics defects, and its final playtest gate runs after S1 when environment realism is being scored.
 - Q: Should the alert counts be reduced by loosening Loop Watch? -> A: No. Classify unlike phenomena honestly and fix real authority churn; do not hide alerts.
 - Q: Should winners, casualties or stress be tuned to match the old simulation? -> A: No. Acceptance targets ownership, legal transitions, stable authority and physical behavior, not legacy outcome equality.
+- Q: The later seeds 101-112 visual playtest shows some squads fighting properly; does that change R1? -> A: It narrows the claim. R1 fixes eligible in-range target-holders diverted by contact-role selection. It does not override `cower`/`orient`, prove every acquisition failure is fixed, or address the newly observed truck, corpse, prop, skybox and shadow defects. Those need separate evidence and PRs.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - A target-bearing soldier fights instead of being diverted (Priority: P1)
 
@@ -47,7 +48,7 @@ A soldier who has his own combat-threat target and is not under a higher-priorit
 
 **Acceptance Scenarios**:
 
-1. **Given** a non-reacting man with a personal combat-threat target and no higher-priority moving task, **When** the contact role is selected, **Then** the role is `fire` rather than `suppress`, `watch`, or `march` solely because `canFire` is momentarily false.
+1. **Given** a non-reacting man with a personal combat-threat target inside his engagement range and no higher-priority moving task, **When** the contact role is selected, **Then** the role is `fire` rather than `suppress`, `watch`, or `march` solely because his line is momentarily blocked.
 2. **Given** that man's line is blocked, **When** the fire drill executes, **Then** he uses the existing observing/blocked-line behavior and physical fire permission remains authoritative.
 3. **Given** a man with no personal combat-threat target, **When** the contact role is selected, **Then** suppression/watch remains available exactly as before.
 4. **Given** `?contactTargetFire=0`, **Then** same-seed behavior equals current `main`.
@@ -185,14 +186,14 @@ Nerve scaling is applied consistently to the condition gains that the Soldier Mi
 - Resolver stability must not preserve an order across a real plan-serial change or explicit release.
 - Diagnostics classification must not suppress genuine oscillation or writer conflicts.
 - Own cover remains Spec 004 S1; no `findCover`, `cover-bound`, or cover-reservation writer is added here.
-- Flee/rally tuning, battle-ending rules, reinforcement balance, presentation, audio, assets and animation are out of scope.
+- Flee/rally tuning, battle-ending rules, reinforcement balance, truck grounding, corpse interpenetration, prop clipping, skybox seams, contact shadows, other presentation, audio, assets and animation are out of scope for R1-R7. The seeds 101-112 visual findings are follow-up work, not silently added acceptance criteria.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
-- **FR-001**: The tactical contact-role decision MUST distinguish a personal combat-threat target from instantaneous `canFire` and select the existing `fire` role for an eligible target-holder.
-- **FR-002**: A target-holder MUST NOT be assigned automatic area suppression/watch/march solely because his current shot is blocked; physical fire gates and higher-priority states remain authoritative.
+- **FR-001**: The tactical contact-role decision MUST distinguish a personal combat-threat target inside engagement range from instantaneous `canFire` and select the existing `fire` role for an eligible target-holder.
+- **FR-002**: An in-range target-holder MUST NOT be assigned automatic area suppression/watch/march solely because his current shot is blocked; physical fire gates and higher-priority states remain authoritative. An out-of-range target MUST continue to yield to route movement.
 - **FR-003**: A man without a personal combat-threat target MUST retain the existing suppression/watch choices; Perception target acquisition changes require a separately reproduced LOS/acquisition defect.
 - **FR-004**: `?contactTargetFire=0` MUST restore current contact-role behavior exactly.
 - **FR-005**: Engagement's squad contact report MUST exclude terminal `fledPhase` men from target-derived combat contact while preserving their Perception targets and independent incoming-fire contact.
@@ -220,11 +221,11 @@ Nerve scaling is applied consistently to the condition gains that the Soldier Mi
 - **Movement identity**: the controller/Meso-owned adopted order plus its key; the resolver selects proposals but does not invent a stale replacement.
 - **Loop alert**: a diagnostics-owned classification of a measured movement/condition episode, with enough provenance to assign the owning layer.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 
-- **SC-001**: In the seeded contact-role fixture, at least 9 of 10 eligible target-holders select `fire` and reach the existing orient/engage path when their line opens; targetless suppression/watch controls remain unchanged.
+- **SC-001**: In the seeded contact-role fixture, at least 9 of 10 eligible in-range target-holders select `fire` and reach the existing orient/engage path when their line opens; targetless suppression/watch controls and out-of-range route movement remain unchanged.
 - **SC-002**: In the terminal-flee fixture, target-derived contact is zero while the man cannot fight, real incoming-fire contact remains, and at-base/reconstitution completes after rearm. Off mode reproduces the old lockout.
 - **SC-003**: In the passenger fixture, 20 simulated seconds produce 20 seconds of condition/band accounting within one tick, no unrelated extension runs, and dismount produces no long-gap jump.
 - **SC-004**: In the contact-flap and stale-order fixtures, order-handoff/destination-cycling alerts are zero, source alternation is zero, and no old goal survives under a new signature. Off modes reproduce the old behavior.
@@ -233,7 +234,7 @@ Nerve scaling is applied consistently to the condition gains that the Soldier Mi
 - **SC-007**: Environment realism is evaluated only after Spec 004 S1 is present; its SC-001 (8 of 10 men with usable cover in reach in cover within about 10 seconds) remains the cover acceptance target.
 - **SC-008**: Paired benchmark wall numbers are recorded and any slowdown is explained; no new writer appears in the wire map.
 
-## Acceptance Evidence *(mandatory, this repository)*
+## Acceptance Evidence _(mandatory, this repository)_
 
 - **Regression**: one offline check per story that fails on `fba67dea`: contact-role fixture; terminal-flee contact/reconstitution fixture; passenger condition fixture; contact-flap movement fixture; stale-order fixture; diagnostics classification fixtures; nerve-scaling fixture.
 - **Deterministic equivalence**: `?contactTargetFire=0`, `?fleeContact=0`, `?passengerCondition=0`, `?stableStandDown=0`, `?orderLifetime=0`, `?loopDiagnostics=0`, and `?nerveGainContract=0` each restore same-seed current-`main` behavior for their affected subsystem. Diagnostics on/off leaves gameplay identical.
