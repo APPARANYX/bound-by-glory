@@ -9,7 +9,7 @@
 
 ## Phase 1: Setup and ownership
 
-- [ ] T001 Open a GitHub tracking issue for spec 006 and record the owner of Skills Lab config, each tuning adapter, agent transport and MCP schema (FR-001, FR-008) Status: Planned
+- [x] T001 Open a GitHub tracking issue for spec 006 and record the owner of Skills Lab config, each tuning adapter, agent transport and MCP schema (FR-001, FR-008) Status: Done — [issue #876](https://github.com/APPARANYX/bound-by-glory/issues/876), owners in plan.md, [PR #877](https://github.com/APPARANYX/bound-by-glory/pull/877)
 - [ ] T002 [P] Confirm no new soldier/squad/order/destination writer is introduced; record that the wire-map baseline stays unchanged (FR-006, FR-012) Status: Planned
 
 ## Phase 2: User Story 1 - Tune a skill and retry without reloading (Priority: P1)
