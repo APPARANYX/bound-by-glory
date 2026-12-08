@@ -76,7 +76,10 @@
   function facingOf(m) {
     var rot = m && m.root && m.root.rotation;
     if (!rot || !Number.isFinite(+rot.y)) return null;
-    var yaw = +rot.y;
+    /* root.rotation.y accumulates without wrapping as a man turns, so it reaches several full
+       turns (968 degrees seen in play). The engine does not care - facingError normalises with
+       atan2(sin, cos) - but a reading has to be wrapped to be legible. */
+    var yaw = wrapPi(+rot.y);
     return {
       yaw: r(yaw, 3),
       deg: deg(yaw),
@@ -629,10 +632,17 @@
      The reply now says which camera answered and whether it actually moved. */
   function placeCamera(cam, from, look) {
     var V = root.BABYLON && root.BABYLON.Vector3,
+      aim = typeof cam.setTarget === 'function',
+      /* ArcRotate orbits a target, so the target must be set before setPosition recomputes
+         alpha/beta/radius around it. A free camera instead derives its rotation from wherever it
+         currently stands, so it has to be moved BEFORE it is aimed - aiming first leaves the old
+         rotation and the shot points at the ground. */
+      arc = typeof cam.setPosition === 'function',
       moved = false;
-    if (typeof cam.setTarget === 'function' && V) cam.setTarget(new V(look.x, look.y, look.z));
+    if (!V) return false;
+    if (arc && aim) cam.setTarget(new V(look.x, look.y, look.z));
     if (from) {
-      if (typeof cam.setPosition === 'function' && V) {
+      if (arc) {
         cam.setPosition(new V(from.x, from.y, from.z));
         moved = true;
       } else if (cam.position && Number.isFinite(+cam.position.x)) {
@@ -642,6 +652,7 @@
         moved = true;
       }
     }
+    if (!arc && aim) cam.setTarget(new V(look.x, look.y, look.z));
     return moved;
   }
   function camera(params) {
