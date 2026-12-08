@@ -60,7 +60,7 @@
       ACT_TUNING = ctx.ACT_TUNING,
       AIM_CONE = ctx.AIM_CONE,
       PRONE_HOLD = ctx.PRONE_HOLD,
-      PRONE_ROLES = ctx.PRONE_ROLES,
+      proneRole = ctx.proneRole,
       RAGE_GUARD_CHARGE = ctx.RAGE_GUARD_CHARGE,
       RAGE_LOCK = ctx.RAGE_LOCK,
       RAGE_TRANCE = ctx.RAGE_TRANCE;
@@ -227,7 +227,7 @@
       s.state = 'engage';
       s.setUp = false;
       holdPosition(s, battle);
-      commitStance(s, battle, PRONE_ROLES[s.role] ? 'prone' : 'crouch', PRONE_HOLD);
+      commitStance(s, battle, proneRole(s) ? 'prone' : 'crouch', PRONE_HOLD);
     }
     function freeze(s, battle) {
       /* A frozen man is out of the fight for this spell. Perception may have handed him a target earlier
@@ -411,7 +411,7 @@
           (REFUGE_HOLD ? ctx.commitStanceRespectHold : commitStance)(
             s,
             battle,
-            PRONE_ROLES[s.role] && s.suppressedUntil > now ? 'prone' : 'crouch',
+            proneRole(s) && s.suppressedUntil > now ? 'prone' : 'crouch',
             1.0
           );
           return;

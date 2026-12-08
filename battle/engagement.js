@@ -65,6 +65,12 @@
   var OPEN_COVER = 0.92,
     USEFUL_COVER = 0.88;
   var PRONE_ROLES = { rifleman: 1, gunner: 1 };
+  /* Which classes go prone is the soldier skill list's (13l `go-prone`, spec 004 S0); `?soldierSkills=0`
+     reads this table again. Same members either way. */
+  function proneRole(s) {
+    var K = root.BattleSoldierSkills;
+    return K && K.on() ? K.has(s, 'go-prone') : !!(s && PRONE_ROLES[s.role]);
+  }
   /* Suppressing a known position. Capped per squad so it reads as suppressing fire rather than
      everyone emptying magazines into a hedge, and fired in short bursts so the sound of a
      firefight has a rhythm. */
@@ -407,7 +413,7 @@
       GUNNER_SETUP: GUNNER_SETUP,
       MOVE_FIRE_FRACTION: MOVE_FIRE_FRACTION,
       PRONE_HOLD: PRONE_HOLD,
-      PRONE_ROLES: PRONE_ROLES,
+      proneRole: proneRole,
       STANCE_HOLD: STANCE_HOLD,
       SUPPRESS_BURST: SUPPRESS_BURST,
       SUPPRESS_PAUSE: SUPPRESS_PAUSE,
@@ -977,7 +983,7 @@
       ACT_TUNING: ACT_TUNING,
       AIM_CONE: AIM_CONE,
       PRONE_HOLD: PRONE_HOLD,
-      PRONE_ROLES: PRONE_ROLES,
+      proneRole: proneRole,
       RAGE_GUARD_CHARGE: RAGE_GUARD_CHARGE,
       RAGE_LOCK: RAGE_LOCK,
       RAGE_TRANCE: RAGE_TRANCE
@@ -1185,6 +1191,13 @@
     if (e.state === 'bound' && e.urgentBound) {
       traceFireDecision(s, battle, 'urgent-cover-bound');
       return bound(s, battle);
+    }
+    /* T005: an untaken squad has no controller task at all, so his own skills may start here too.
+       S0 dispatches none; this keeps the rank order (no moving task) and returns when one runs. */
+    var untakenTask = { drill: 'untaken', since: battle.time, at: battle.time, reason: 'squad-not-taken' };
+    if (soldierSkillTick(s, battle, untakenTask, null)) {
+      traceFireDecision(s, battle, untakenTask.reason);
+      return;
     }
     traceFireDecision(s, battle, 'squad-not-taken');
   }
@@ -1429,7 +1442,7 @@
     s.state = 'pinned';
     s.setUp = false;
     holdPosition(s, battle);
-    commitStance(s, battle, PRONE_ROLES[s.role] ? 'prone' : 'crouch', PRONE_HOLD);
+    commitStance(s, battle, proneRole(s) ? 'prone' : 'crouch', PRONE_HOLD);
     if (s.suppressedUntil - battle.time < 0.4) tryFire(s, battle);
     else traceFireDecision(s, battle, 'suppression-held-fire');
   }
@@ -1976,6 +1989,29 @@
     }
     return { stage: task.executed ? 'executing' : 'accepted', reason: task.reason, at: task.at };
   }
+  /* Engagement's runners for dispatched soldier skills (13l), keyed by skill id. Each returns true when it
+     took the tick. S1 adds take-cover. */
+  var SOLDIER_SKILL_RUNNERS = {};
+  function soldierSkillTick(s, battle, task, drill) {
+    var K = root.BattleSoldierSkills;
+    if (!K || !K.on()) return false;
+    /* The rank order (13l): a controller task that moves him keeps him; one that only holds him lets
+       a skill run. A null drill is an untaken squad, where no controller task exists at all. */
+    var id = K.select(s, {
+      role: s.role,
+      drill: drill,
+      movingTask: drill === 'bound' || drill === 'grenade' || drill === 'pinned' || drill === 'station',
+      reacting: reacting(s),
+      receivedRetreat: false
+    });
+    var run = id && SOLDIER_SKILL_RUNNERS[id];
+    if (!run || !run(s, battle, task)) return false;
+    if (task) {
+      task.reason = 'soldier-skill:' + id;
+      task.at = battle.time;
+    }
+    return true;
+  }
   function controllerCombatTick(s, battle) {
     var task = controllerCombatTasks.get(s),
       e = state(s);
@@ -1995,6 +2031,10 @@
       before = s._movementResolver && s._movementResolver.combat;
     if (drill !== 'bound' && fireControlPreparing(s, battle)) drill = 'prepare';
     e.suppressOrder = drill === 'suppress';
+    /* Soldier skills (13l, spec 004): under a controller task that only holds him, a skill he has by class
+       may start on his own facts. Runners are Engagement's; S0 declares no dispatched skill, so this asks and
+       finds none. A moving task (bound, grenade, pinned, station) keeps him. */
+    if (soldierSkillTick(s, battle, task, drill)) return;
     if (drill === 'bound') {
       if (controllerBoundRole(s, battle) !== 'move') return;
       if (task.failed) {

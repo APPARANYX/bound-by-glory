@@ -61,7 +61,7 @@
       GUNNER_SETUP = ctx.GUNNER_SETUP,
       MOVE_FIRE_FRACTION = ctx.MOVE_FIRE_FRACTION,
       PRONE_HOLD = ctx.PRONE_HOLD,
-      PRONE_ROLES = ctx.PRONE_ROLES,
+      proneRole = ctx.proneRole,
       STANCE_HOLD = ctx.STANCE_HOLD,
       SUPPRESS_BURST = ctx.SUPPRESS_BURST,
       SUPPRESS_PAUSE = ctx.SUPPRESS_PAUSE,
@@ -324,12 +324,12 @@
       var suppressed = s.suppressedUntil > battle.time,
         P = micro(s, battle, 'posture.fight');
       return P.select(s, battle, 'posture.fight', {
-        proneRole: !!PRONE_ROLES[s.role],
+        proneRole: !!proneRole(s),
         suppressed: suppressed,
         coverStance: COVER_STANCE,
         usefulCover: coverValue <= USEFUL_COVER,
         crouchCovered:
-          !(PRONE_ROLES[s.role] && COVER_STANCE && coverValue <= USEFUL_COVER && suppressed) ||
+          !(proneRole(s) && COVER_STANCE && coverValue <= USEFUL_COVER && suppressed) ||
           crouchCover(s, battle) <= USEFUL_COVER,
         longRange: distanceToTarget > Math.max(70, SA().engageRange(s) * 0.55)
       }).value;
