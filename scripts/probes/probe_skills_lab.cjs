@@ -17,17 +17,28 @@ async function soldierDrills(page, out) {
       const lab = BattleSkillsLab;
       const start = lab.snapshot();
       const wall = __battle__.obstacles.some(obstacle => obstacle.id === 'lab-soldier-wall');
+      const markerMeshes = () =>
+        __battle__.scene.meshes.filter(mesh => mesh.name.startsWith('objective-')).map(mesh => mesh.name);
+      const markers = markerMeshes();
       lab.advance(60);
       const first = lab.snapshot();
       lab.reset();
       const reset = lab.snapshot();
+      const resetMarkers = markerMeshes();
       lab.advance(60);
-      return { wall, start, first, reset, replay: lab.snapshot() };
+      return { wall, markers, resetMarkers, start, first, reset, replay: lab.snapshot() };
     });
     assert.equal(result.start.soldier.drill, drill);
     assert.equal(result.start.units.length, 1);
     assert.equal(result.start.targetCount, 1);
     assert.equal(result.wall, drill === 'own-cover');
+    for (const meshes of [result.markers, result.resetMarkers]) {
+      assert.ok(
+        meshes.some(name => name.startsWith('objective-flag-')),
+        'the objective flag is visible'
+      );
+      assert.ok(!meshes.some(name => name.startsWith('objective-sandbag')), 'no decorative cover meshes');
+    }
     assert.ok(result.first.soldier.timeline.some(row => row.contact?.source === 'seen'));
     assert.equal(result.first.targetDeaths, 0);
     assert.equal(result.first.writerConflicts, 0);

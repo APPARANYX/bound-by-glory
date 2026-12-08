@@ -1,5 +1,5 @@
 /* Real imported models: compare live pose/IK output against the frozen pre-extraction owner.
-   The baseline is read from Git, never copied into runtime. */
+   The throw socket is checked against its current animated torso mount. */
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -118,7 +118,9 @@ const out = process.env.POSE_OUT || 'closeups/render-pose-ci';
       const models = new Map();
       for (const s of roster) if (s._fbx) models.set(s._fbx.lib.file, s);
       let cases = 0,
-        worst = 0;
+        worst = 0,
+        slingCases = 0,
+        slingWorst = 0;
       const coverage = {};
       const scalar = [
         'cupRamp',
@@ -197,8 +199,36 @@ const out = process.env.POSE_OUT || 'closeups/render-pose-ci';
                 } else if (a !== b) throw Error('state mismatch ' + file + '/' + key + ': ' + a + ' vs ' + b);
               };
               compare(a.nodes, b.nodes);
-              compare(a.socket, b.socket);
               compare(a.state, b.state);
+              if (fx.throwing) {
+                // Scale, animation bones and pose state still match the reference. The sling's
+                // position and orientation follow the live hip and upper-spine transforms.
+                compare(a.socket.slice(7), b.socket.slice(7));
+                const inverseRoot = fx.root.computeWorldMatrix(true).clone().invert();
+                const rootPosition = node =>
+                  BABYLON.Vector3.TransformCoordinates(
+                    node.computeWorldMatrix(true).getTranslation(),
+                    inverseRoot
+                  );
+                const expected = {
+                  position: new BABYLON.Vector3(),
+                  rotationQuaternion: new BABYLON.Quaternion()
+                };
+                current.slingRifle(
+                  expected,
+                  rootPosition(fx.nodes[fx.st.hips]),
+                  rootPosition(fx.path[fx.spineAt])
+                );
+                const angleError =
+                  1 -
+                  Math.abs(BABYLON.Quaternion.Dot(fx.socket.rotationQuaternion, expected.rotationQuaternion));
+                slingWorst = Math.max(
+                  slingWorst,
+                  BABYLON.Vector3.Distance(fx.socket.position, expected.position),
+                  angleError
+                );
+                slingCases++;
+              } else compare(a.socket, b.socket);
               if (
                 kind === 'pistol' &&
                 !fx.throwing &&
@@ -212,11 +242,13 @@ const out = process.env.POSE_OUT || 'closeups/render-pose-ci';
         fx.weaponKind = originalKind;
         fx.weaponModel = originalModel;
       }
-      return { models: models.size, cases, worst, coverage };
+      return { models: models.size, cases, worst, slingCases, slingWorst, coverage };
     }, baseline);
     assert.equal(result.models, 10);
     assert.equal(result.cases, 7080);
     assert.equal(result.worst, 0);
+    assert.equal(result.slingCases, 180, 'three throw clips at three phases for each model and weapon kind');
+    assert.ok(result.slingWorst < 0.0001, 'the sling follows the animated torso on all real models');
     assert.deepEqual(errors, []);
     const visual = await page.evaluate(async baseline => {
       const sim = __battle__,

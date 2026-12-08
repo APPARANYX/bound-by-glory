@@ -411,11 +411,17 @@
     flag.material = flagMaterial;
     flag._targetY = y + FLAG_LOW;
 
-    var sandbagMaterial = new BABYLON.StandardMaterial('objective-sandbag-mat-' + obj.id, scene);
-    sandbagMaterial.diffuseColor = new BABYLON.Color3(0.57, 0.51, 0.36);
-    sandbagMaterial.ambientColor = new BABYLON.Color3(0.34, 0.3, 0.2);
-    sandbagMaterial.specularColor = BABYLON.Color3.Black();
-    var sandbags = objectiveSandbags(scene, sim, obj, cx, cz, r, sandbagMaterial);
+    var scenario = scene.metadata && scene.metadata.battleScenario,
+      sandbagMaterial = null,
+      sandbags = null;
+    // Every cover-shaped prop in the single-soldier drill should have a physical footprint.
+    if (!(root.SKILLS_LAB && scenario && scenario.soldierLab)) {
+      sandbagMaterial = new BABYLON.StandardMaterial('objective-sandbag-mat-' + obj.id, scene);
+      sandbagMaterial.diffuseColor = new BABYLON.Color3(0.57, 0.51, 0.36);
+      sandbagMaterial.ambientColor = new BABYLON.Color3(0.34, 0.3, 0.2);
+      sandbagMaterial.specularColor = BABYLON.Color3.Black();
+      sandbags = objectiveSandbags(scene, sim, obj, cx, cz, r, sandbagMaterial);
+    }
 
     var base = flag.getVerticesData(BABYLON.VertexBuffer.PositionKind).slice(),
       waved = base.slice(),
