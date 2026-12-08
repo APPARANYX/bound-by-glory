@@ -154,7 +154,7 @@
                 ? 'prepare'
                 : f.grenade
                   ? 'grenade'
-                  : f.canFire
+                  : f.personalTarget || f.canFire
                     ? 'fire'
                     : f.suppress
                       ? 'suppress'
