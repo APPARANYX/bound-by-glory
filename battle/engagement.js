@@ -1647,9 +1647,11 @@
     )
       return false;
     var post = root.BattleTacticalPositions && root.BattleTacticalPositions.current(s);
-    if (
-      !(e.state === 'engage' || (e.state === 'station' && post && post.occupiedAt != null) || e.suppressOrder)
-    )
+    if (!(
+      e.state === 'engage' ||
+      (e.state === 'station' && post && post.occupiedAt != null) ||
+      e.suppressOrder
+    ))
       return false;
     if (SA().isMachineGun(s) && !s.setUp) return false;
     if (e.suppressOrder) {
@@ -2097,6 +2099,17 @@
     return true;
   }
   var SOLDIER_SKILL_RUNNERS = { 'take-cover': takeCover };
+  /* A controller movement claim outranks a self-started soldier skill. The bound lease names
+     active movers and holders; the covered-maneuver plan names men before their personal
+     bound action is submitted. Without both, S1 can steal a planned mover and break the
+     squad's covered window. */
+  function controllerMovementTask(s, battle) {
+    var Q = root.BattleSquadStability,
+      role = Q && Q.controllerBound && Q.controllerBound.role(s, battle);
+    if (role) return true;
+    var CM = root.BattleTacticalCoveredManeuver;
+    return !!(CM && CM.plannedMover && CM.plannedMover(s));
+  }
   function soldierSkillTick(s, battle, task, drill) {
     var K = root.BattleSoldierSkills;
     if (!K || !K.on()) return false;
@@ -2108,7 +2121,12 @@
           ? { root: { position: { x: contact.x, z: contact.z } } }
           : null;
     var id = K.select(s, {
-      movingTask: drill === 'bound' || drill === 'grenade' || drill === 'pinned' || drill === 'station',
+      movingTask:
+        drill === 'bound' ||
+        drill === 'grenade' ||
+        drill === 'pinned' ||
+        drill === 'station' ||
+        controllerMovementTask(s, battle),
       reacting: reacting(s),
       receivedRetreat: s.squad && s.squad.commandPhase === 'regroup',
       personalContact: !!threat,

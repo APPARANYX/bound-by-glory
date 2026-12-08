@@ -1081,6 +1081,19 @@
       var st = s && states.get(s.squad);
       return !!(st && st.window && root.BattleSquadStability.controllerBound.role(s, sim));
     },
+    /* Read-only: a man named by the current covered-maneuver plan still belongs to that
+       controller movement, even before his personal bound action is submitted. S1 own-cover
+       yields to this claim so it cannot steal a planned mover or holder. */
+    plannedMover: function (s) {
+      var st = s && states.get(s.squad);
+      if (!st || !st.window || !st.plan) return false;
+      var id = String(s.id);
+      for (var i = 0; i < st.plan.length; i++) {
+        var p = st.plan[i];
+        if (String(p.man.id) === id) return !st.arrived.has(id) && !st.interrupted.has(id);
+      }
+      return false;
+    },
     summary: function (sq) {
       var st = states.get(sq);
       return st

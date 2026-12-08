@@ -130,6 +130,23 @@ for (const control of [open, disabled]) {
   );
 }
 
+const claimed = range('labMode=soldier&labRole=gunner&labDistance=180&labRange=0.25&labCover=original');
+const claimedMan = claimed.sim.rosterOf('us')[0];
+claimed.root.BattleTacticalCoveredManeuver = {
+  plannedMover: s => s === claimedMan,
+  summary: () => null
+};
+claimed.lab.advance(65);
+assert.equal(
+  claimedMan.eng.ownCover,
+  undefined,
+  'a controller planned mover must not be stolen by self-directed cover'
+);
+assert.ok(
+  claimed.lab.snapshot().soldier.timeline.every(row => row.reason !== 'soldier-skill:take-cover'),
+  'the planned mover stays with the controller, not the personal cover skill'
+);
+
 const opposed = range('labMode=soldier&labRole=rifleman');
 const man = opposed.sim.rosterOf('us')[0];
 man.orderDestination = { x: 0, z: -100 };
