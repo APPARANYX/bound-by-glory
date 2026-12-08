@@ -98,6 +98,14 @@
       movement: move ? { kind: move.kind, owner: move.owner, reason: move.reason } : null,
       stopReason: s._movementStopReason || null,
       cover: claim ? { id: claim.id, status: claim.status, x: claim.x, z: claim.z } : null,
+      posture:
+        sim.time < eng.postureFireAt
+          ? {
+              phase: sim.time < eng.postureEndsAt ? 'changing pose' : 'settling aim',
+              endsAt: eng.postureEndsAt,
+              fireAt: eng.postureFireAt
+            }
+          : null,
       weapon:
         root.BattleGrenades &&
         root.BattleGrenades.recovering(s, sim) &&
@@ -1176,6 +1184,9 @@
             (row.movement ? ' · ' + row.movement.kind + ' (' + row.movement.owner + ')' : '') +
             (row.stopReason ? ' · ' + row.stopReason : '') +
             (row.cover ? ' · cover ' + row.cover.status : '') +
+            (row.posture
+              ? ' · ' + row.posture.phase + ' · fire ready at ' + row.posture.fireAt.toFixed(2) + 's'
+              : '') +
             (row.weapon ? ' · ' + row.weapon : '') +
             (row.shots ? ' · ' + row.shots + ' shots' : '')
           );

@@ -59,6 +59,7 @@ Gate: passes. No principle needs an exception.
 
 - Skill `take-cover` (all classes; the gunner prefers cover with a field of fire). Trigger: personal contact (his own seen threat or incoming fire), not in usable cover, no moving task. Request: `findCover` with the existing `cover.score` / `cover.take` slots, direction bias toward his adopted order point (`forward` term already in `cover.score`), the existing evade rule when suppressed.
 - Execution reuses module 44's urgent-cover path without its urgency: reserve the slot, Engagement `bound`, resolver `cover-bound` (60), arrival within 0.45 m, then `engage` from cover. Search cadence is the cover owner's existing `coverSearch` agility stat.
+- Posture and discharge (FR-023, owner authorized with S1): Engagement owns readiness. It uses the shared pose durations and the existing agility settle scale for 0.25–0.50 s of aim recovery. SquadAI applies the same deadline to each trigger path. Native projectile flight discards queued burst rounds interrupted before launch. The independently reversible flag is `?postureFireSettle=0`.
 
 ### Orders as directions (US3, FR-006 to FR-009)
 

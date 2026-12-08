@@ -128,6 +128,7 @@
       remainingM: Math.max(0, +wp.range || 0),
       traveledM: 0,
       flightS: 0,
+      firedAt: +sim.time || 0,
       time: +sim.time || 0,
       readyAt: (+sim.time || 0) + Math.max(0, +delay || 0),
       round: round || 0,
@@ -341,6 +342,14 @@
         start = Math.max(p.time, p.readyAt),
         remaining = Math.min(0.25, Math.max(0, now - start)),
         loops = 0;
+      if (
+        p.readyAt > p.firedAt &&
+        p.time <= p.readyAt &&
+        root.BattlePostureTiming.interruptedRound(p.shooter, p.firedAt, p.readyAt)
+      ) {
+        st.expired++;
+        continue;
+      }
       /* Each bullet advances once per simulation frame; pause and replay
          do not depend on wall-clock timers or GPU frame presentation. */
       p.time = now;

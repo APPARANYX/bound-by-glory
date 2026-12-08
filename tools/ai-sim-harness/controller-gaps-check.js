@@ -115,9 +115,8 @@ function duel(opts) {
   return { root: root, battle: battle, us: us, ge: ge };
 }
 
-/* Gap nearby-cover (roadmap s9): Engagement's cover seek is skipped for controlled squads, so men under
-   fire stay in the open beside usable cover. */
-controllerGap('nearby-cover', 'men under fire step into nearby cover', () => {
+/* Spec 004 S1 closes the nearby-cover gap in a controlled squad. */
+{
   const obstacles = [];
   for (let x = -14; x <= 14; x += 7) obstacles.push(cover(x, -24, 'hedge'));
   const { root, battle, us } = duel({ gap: 70, obstacles: obstacles });
@@ -137,7 +136,8 @@ controllerGap('nearby-cover', 'men under fire step into nearby cover', () => {
   const reached = us.members.filter(s => s._reachedCover).length;
   assert.ok(underFire > 0, 'the squad was actually under fire');
   assert.ok(reached >= 2, 'at least two men reached useful cover (reached=' + reached + ')');
-});
+  console.log('PASS men under fire step into nearby cover');
+}
 
 /* Gap alert-hold (roadmap s9): after the last visible enemy dies the man goes straight back to the march
    instead of holding the sector for ALERT_HOLD. The seed-dependent form is in run.js; this one is fixed. */

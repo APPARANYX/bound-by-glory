@@ -32,11 +32,12 @@
 - [x] T028 [EV] Add a single-soldier Skills Lab mode with an own-cover fixture, open-ground control, class selector and same-seed timeline (FR-022) Owner: Codex; Depends: T005; Status: Implemented at `2b14883e0dad2b9102e0724cf9fb7489df08ee11`; `soldier-skills-lab-check.js` verified native spawn, visual contact, a usable wall candidate, open-ground control, exact reset replay and the squad default.
 - [ ] T029 [EV] Kit: verify the single-soldier lab UI, visible contact, owner timeline and replay on its exact head; repeat the own-cover drill on the S1 head for autonomous arrival and engagement (FR-022) Owner: Kit; Depends: T028; Status: Planned
 
-- [ ] T009 [US2] [EV] Add `tools/ai-sim-harness/soldier-take-cover-check.js`: a man in the open with cover 8 m away and an enemy in view reserves it, moves under `cover-bound` and engages from it with no order; a controller bound or station keeps precedence; behind-cover only when suppressed; fails on S0 Depends: T005
+- [ ] T009 [US2] [EV] Extend the soldier lab, manifest and nearby-cover checks to show a personal reservation, physical arrival and fire from the same slot, higher task precedence, forward choice and open-ground and flag-off controls Depends: T005
 - [ ] T010 [US2] Add the `take-cover` skill (all classes; gunner prefers a field of fire) through `findCover`, `cover.score`/`cover.take` and module 44's reserve and bound path without the urgent marker Depends: T009
 - [ ] T011 [US2] [EV] Same-seed equivalence for `?soldierCover=0` against S0 Depends: T010
 - [ ] T012 [US2] [EV] Kit: Skills Lab plus the #858 agent-bridge playtest; SC-001 (8 of 10 men with usable cover in reach in it within about 10 s) and SC-002 against #858's baseline Depends: T011
 - [ ] T013 [US2] [EV] Paired benchmark gate, flag off vs on, three maps; causal-inaction and probe pack read (SC-004, SC-005) Depends: T012
+- [ ] T030 [US2] [EV] Gate aimed, area and possessed fire on pose completion plus agility-scaled recovery. Exercise the timing, automatic rounds interrupted before launch, and `?postureFireSettle=0` (FR-023) Depends: T010
 
 ## Phase 4: User Story 3 - Orders as directions (P2, slice S2)
 

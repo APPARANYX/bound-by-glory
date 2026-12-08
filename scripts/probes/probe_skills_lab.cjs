@@ -40,6 +40,25 @@ async function soldierDrills(page, out) {
       assert.ok(!meshes.some(name => name.startsWith('objective-sandbag')), 'no decorative cover meshes');
     }
     assert.ok(result.first.soldier.timeline.some(row => row.contact?.source === 'seen'));
+    if (result.start.soldier.ownCover === 'on') {
+      const timeline = result.first.soldier.timeline;
+      const reserved = timeline.find(row => row.state === 'bound' && row.cover?.status === 'reserved');
+      const arrived = timeline.find(
+        row => row.reason === 'reached cover' && row.cover?.status === 'occupied'
+      );
+      if (drill === 'own-cover') {
+        assert.ok(reserved && arrived, 'the native soldier reserves and reaches a physical wall slot');
+        assert.equal(arrived.cover.id, reserved.cover.id);
+        assert.ok(arrived.at > reserved.at && arrived.at < 10);
+        assert.ok(timeline.some(row => row.shots > 0 && row.cover?.id === arrived.cover.id));
+      } else {
+        assert.ok(!reserved && !arrived, 'open ground offers no native cover destination');
+      }
+      for (let i = 1; i < timeline.length; i++) {
+        if (timeline[i].posture)
+          assert.equal(timeline[i].shots, timeline[i - 1].shots, 'discharges wait for posture and aim');
+      }
+    }
     assert.equal(result.first.targetDeaths, 0);
     assert.equal(result.first.writerConflicts, 0);
     assert.deepEqual(result.reset.soldier, result.start.soldier);

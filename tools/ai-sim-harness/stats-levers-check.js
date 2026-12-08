@@ -27,7 +27,7 @@ const near = (a, b, tol, what) =>
 /* A world with the stats module (opt-in), or without it for the flat-constant control. */
 function world({ stats = true, search } = {}) {
   H.resetIds();
-  const r = H.bootstrap({ stats });
+  const r = H.bootstrap({ stats, search });
   r.BattleModules.unitsFor = b => (b._roster.us || []).concat(b._roster.ge || []);
   if (stats && search != null) r.BattleSoldierStats.configure(search);
   const b = H.makeBattle(r);
@@ -120,7 +120,7 @@ test('FOR: the same wound costs a shakier man more stress than a steadier one, i
 
 /* ---- AGI: how fast he settles his aim, looks for cover, and sprints -------------------------- */
 
-test('AGI: a nimbler man settles his aim sooner after a stance change; the average man in exactly 0.4 s', () => {
+test('AGI: aim settles 0.25 to 0.50 seconds after the new pose is complete', () => {
   const { b, r, St, us } = world();
   const E = r.BattleEngagement;
   const nimble = set(St, rifleman(us, 0), { agi: 1 }),
@@ -130,13 +130,63 @@ test('AGI: a nimbler man settles his aim sooner after a stance change; the avera
     E.stateOf(s).fireReadyAt = 0;
     E.commitStance(s, b, 'crouch');
   }
-  near(E.stateOf(nimble).fireReadyAt - b.time, 0.4 * 0.6, 1e-9, 'agility 1');
-  near(E.stateOf(mid).fireReadyAt - b.time, 0.4, 1e-9, 'agility 0.5');
-  near(E.stateOf(clumsy).fireReadyAt - b.time, 0.4 * 1.4, 1e-9, 'agility 0');
+  for (const [s, settle] of [
+    [nimble, 0.25],
+    [mid, 0.375],
+    [clumsy, 0.5]
+  ]) {
+    const e = E.stateOf(s);
+    near(e.postureEndsAt - b.time, 1.5 / 1.8 - 0.3 + 0.2, 1e-9, 'transition');
+    near(e.postureFireAt - e.postureEndsAt, settle, 1e-9, 'posture recovery');
+  }
   const flat = world({ stats: false }),
     f = rifleman(flat.us, 0);
   flat.r.BattleEngagement.commitStance(f, flat.b, 'crouch');
-  near(flat.r.BattleEngagement.stateOf(f).fireReadyAt - flat.b.time, 0.4, 1e-9, 'without the module');
+  near(f.eng.postureFireAt - f.eng.postureEndsAt, 0.375, 1e-9, 'without the module');
+});
+
+test('posture blocks aimed, area and possessed fire until the same deadline', () => {
+  const { b, r, S, us, ge } = world();
+  const s = rifleman(us, 0);
+  const t = rifleman(ge, 0);
+  const p = t.root.position;
+  p.z = 30;
+  let fired = 0;
+  b.onFire = () => fired++;
+  r.BattleBallistics = { resolvePlayerRay: () => ({}) };
+  const E = r.BattleEngagement;
+  E.commitStance(s, b, 'prone');
+  const e = s.eng;
+  const ready = e.postureFireAt;
+  b.time += 0.1;
+  E.commitStance(s, b, 'crawl');
+  assert.equal(e.postureFireAt, ready, 'prone to crawl keeps the original physical-pose deadline');
+  b.time += 0.1;
+  E.commitStance(s, b, 'crouch');
+  assert.ok(e.postureFireAt > ready, 'an interrupted transition waits for the replacement pose');
+  for (const time of [e.postureStartedAt + 0.05, e.postureEndsAt + 0.01, e.postureFireAt - 0.001]) {
+    b.time = time;
+    s.target = t;
+    s.isPlayer = true;
+    assert.equal(S.playerFireRay(s, p, b), false);
+    s.isPlayer = false;
+    assert.equal(S.tryFire(s, b), false);
+    assert.equal(S.areaFire(s, p, b), 0);
+    assert.equal(fired, 0);
+  }
+  b.time = e.postureFireAt;
+  s.target = t;
+  assert.equal(S.tryFire(s, b), true);
+  S.setFireCooldown(s, 0);
+  assert.ok(S.areaFire(s, p, b) > 0);
+  S.setFireCooldown(s, 0);
+  s.isPlayer = true;
+  assert.equal(S.playerFireRay(s, p, b), true);
+  const off = world({ stats: false, search: '?postureFireSettle=0' });
+  const soldier = rifleman(off.us, 0);
+  off.r.BattleEngagement.commitStance(soldier, off.b, 'crouch');
+  assert.equal(soldier.eng.postureFireAt, undefined);
+  near(soldier.eng.fireReadyAt - off.b.time, 0.4, 1e-9, 'legacy aim timing');
 });
 
 test('AGI: a nimbler pinned man looks for cover again sooner (0.9 s for an average man)', () => {

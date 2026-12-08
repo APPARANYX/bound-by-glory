@@ -354,9 +354,15 @@
                   : still && stance === 'stand'
                     ? 'crouchToStand'
                     : null;
-          var TR_RATE = { crouchToProne: 1.35, proneToCrouch: 1.35, standToCrouch: 1.8, crouchToStand: 1.5 };
           if (fx.transition && clips[fx.transition])
-            setClip(fx.lower, clips[fx.transition], TR_RATE[fx.transition], 0.2, true, false);
+            setClip(
+              fx.lower,
+              clips[fx.transition],
+              root.BattlePostureTiming.clips[fx.transition].rate,
+              root.BattlePostureTiming.blend,
+              true,
+              false
+            );
           else fx.transition = null;
           fx.stance = stance;
         }
@@ -367,7 +373,7 @@
           if (
             tr &&
             tr.clip.key === fx.transition &&
-            tr.t < tr.clip.duration - 0.3 * tr.rate &&
+            tr.t < tr.clip.duration - root.BattlePostureTiming.exitLead * tr.rate &&
             !(quick && fx.speed > 0.5)
           ) {
             fx.overlayTarget = 0;

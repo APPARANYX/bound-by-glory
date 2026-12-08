@@ -799,6 +799,7 @@
             distance: moveD,
             forward: projection
           }).value;
+        if (opts.preferFire && seesFrom(pt, 'crouch', target, battle)) score += 4;
         if (score <= bestScore) {
           rejected('lower-ranked-slot');
           continue;

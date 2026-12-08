@@ -339,21 +339,21 @@
   STANCE_POSES.prone.angles[3] = -0.24;
   var STANCE_CLIPS = {
     'stand>crouch': {
-      duration: 0.48,
+      duration: root.BattlePostureTiming.procedural['stand>crouch'],
       keys: [
         [0.35, 'dip'],
         [1, 'crouch']
       ]
     },
     'crouch>stand': {
-      duration: 0.55,
+      duration: root.BattlePostureTiming.procedural['crouch>stand'],
       keys: [
         [0.65, 'dip'],
         [1, 'stand']
       ]
     },
     'stand>prone': {
-      duration: 1.2,
+      duration: root.BattlePostureTiming.procedural['stand>prone'],
       keys: [
         [0.22, 'crouch'],
         [0.4, 'kneel'],
@@ -364,7 +364,7 @@
       ]
     },
     'crouch>prone': {
-      duration: 0.9,
+      duration: root.BattlePostureTiming.procedural['crouch>prone'],
       keys: [
         [0.25, 'kneel'],
         [0.38, 'tuck'],
@@ -374,7 +374,7 @@
       ]
     },
     'prone>crouch': {
-      duration: 1.05,
+      duration: root.BattlePostureTiming.procedural['prone>crouch'],
       keys: [
         [0.25, 'brace'],
         [0.43, 'extend'],
@@ -384,7 +384,7 @@
       ]
     },
     'prone>stand': {
-      duration: 1.4,
+      duration: root.BattlePostureTiming.procedural['prone>stand'],
       keys: [
         [0.2, 'brace'],
         [0.34, 'extend'],

@@ -53,6 +53,7 @@ What a soldier can start on his own, by class, is declared in one list: `battle/
 
 | Skill | Kind | Classes | Trigger | Owner |
 | --- | --- | --- | --- | --- |
+| `take-cover` | dispatched | all | personal visual contact or incoming fire in the open | Engagement and the physical cover owner |
 | `urgent-cover` | retained | all | suppressed or under fire in the open | module 44 |
 | `return-fire` | retained | all | he is taking fire himself | 19b |
 | `pinned` | retained | all | rounds close enough to pin him | Engagement |
@@ -60,7 +61,7 @@ What a soldier can start on his own, by class, is declared in one list: `battle/
 | `reload` | retained | all | empty magazine, reserve carried | 46 |
 | `go-prone` | retained | `rifleman`, `gunner` | pinned, suppressed or fighting without useful cover (others crouch) | Engagement |
 
-Classes: `sergeant`, `gunner`, `scout`, `rifleman` (the squad composition). Retained skills run at their owner unchanged; dispatched skills (none yet; spec 004 S1 adds `take-cover`) run from Engagement's soldier tick.
+Classes: `sergeant`, `gunner`, `scout`, `rifleman` (the squad composition). Retained skills run at their owner. Dispatched skills run from Engagement's soldier tick. `?soldierCover=0` disables `take-cover`.
 
 ## Known short circuits
 

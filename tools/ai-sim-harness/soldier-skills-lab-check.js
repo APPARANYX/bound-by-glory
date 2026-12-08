@@ -59,7 +59,7 @@ function range(query) {
     document,
     setInterval() {}
   };
-  for (const file of ['scenario-generator', 'battle-sim', 'skills-lab']) {
+  for (const file of ['scenario-generator', 'movement-resolver', 'battle-sim', 'skills-lab']) {
     loadModule(root, 'battle/' + file + '.js', globals);
   }
   const scenario = root.BattleScenarioGenerator.activate('soldier-lab-004'),
@@ -77,6 +77,7 @@ function range(query) {
 
 const covered = range('labMode=soldier&labRole=gunner&labDistance=180&labRange=0.25&labCover=original');
 const open = range('labMode=soldier&labRole=gunner&labDrill=open-ground');
+const disabled = range('labMode=soldier&labRole=gunner&soldierCover=0');
 for (const { sim, lab } of [covered, open]) {
   const first = lab.snapshot();
   assert.equal(first.units.length, 1);
@@ -88,7 +89,7 @@ for (const { sim, lab } of [covered, open]) {
   assert.deepEqual(first.soldier.current.position, { x: 0, z: -17.5 });
   assert.equal(first.soldier.current.contact, null);
   assert.equal(sim.rosterOf('ge')[0].root.position.z, 17.5);
-  lab.advance(30);
+  lab.advance(65);
   const replay = lab.snapshot();
   assert.ok(
     replay.soldier.timeline.some(row => row.contact?.source === 'seen'),
@@ -98,9 +99,45 @@ for (const { sim, lab } of [covered, open]) {
   assert.equal(replay.targetDeaths, 0);
   lab.reset();
   assert.deepEqual(lab.snapshot().soldier, first.soldier, 'reset clears the old generation trace');
-  lab.advance(30);
+  lab.advance(65);
   assert.deepEqual(lab.snapshot().soldier, replay.soldier, 'equal fixed steps reproduce the trace');
 }
+
+const coveredTimeline = covered.lab.snapshot().soldier.timeline;
+const reserve = coveredTimeline.find(row => row.cover?.status === 'reserved' && row.state === 'bound');
+const arrival = coveredTimeline.find(
+  row => row.cover?.status === 'occupied' && row.reason === 'reached cover'
+);
+const firedFromCover = coveredTimeline.find(row => row.shots > 0);
+assert.ok(reserve && arrival && firedFromCover, 'reserve, physically arrive and fire from the native slot');
+assert.ok(
+  coveredTimeline.some(row => row.state === 'bound' && row.movement?.kind === 'cover-bound'),
+  'physical movement belongs to the existing cover-bound proposal'
+);
+assert.equal(arrival.cover.id, reserve.cover.id, 'one cover bound reaches the original slot');
+assert.ok(arrival.at > reserve.at && arrival.at < 10);
+assert.ok(Math.hypot(arrival.position.x - arrival.cover.x, arrival.position.z - arrival.cover.z) <= 0.35);
+assert.equal(firedFromCover.cover?.id, arrival.cover.id);
+assert.ok(firedFromCover.at >= arrival.at);
+assert.ok(coveredTimeline.some(row => row.posture?.phase === 'changing pose'));
+assert.ok(coveredTimeline.some(row => row.posture?.phase === 'settling aim'));
+assert.ok(coveredTimeline.every(row => !row.posture || row.shots === 0));
+disabled.lab.advance(65);
+for (const control of [open, disabled]) {
+  assert.ok(
+    control.lab.snapshot().soldier.timeline.every(row => !row.cover && row.state !== 'bound'),
+    'the open and flag-off controls have no self-directed cover bound'
+  );
+}
+
+const opposed = range('labMode=soldier&labRole=rifleman');
+const man = opposed.sim.rosterOf('us')[0];
+man.orderDestination = { x: 0, z: -100 };
+opposed.lab.advance(2);
+assert.equal(man.eng.ownCover, undefined, 'a calm man rejects a wall behind the adopted movement direction');
+man.suppressedUntil = opposed.sim.time + 3;
+opposed.lab.advance(8);
+assert.ok(man.eng.ownCover, 'the same wall is usable as an evade destination under suppression');
 
 assert.equal(covered.cover.physicalFootprints.length, 1);
 assert.equal(open.cover.physicalFootprints.length, 0);
@@ -117,5 +154,5 @@ assert.equal(squad.lab.snapshot().units.length, 20);
 assert.equal(squad.lab.snapshot().targetCount, 10);
 assert.equal(squad.lab.snapshot().soldier, undefined);
 console.log(
-  'PASS one-soldier spawn, native visual contact, physical cover control, deterministic replay and squad default'
+  'PASS native visual contact, one cover reservation and arrival before shots, open and flag-off controls, deterministic replay and squad default'
 );
