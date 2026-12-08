@@ -137,11 +137,11 @@ claimed.lab.advance(65);
 assert.equal(
   claimedMan.eng.ownCover,
   undefined,
-  'a controller planned mover must not be stolen by self-directed cover'
+  'an open controller covered window must not be raided by self-directed cover'
 );
 assert.ok(
   claimed.lab.snapshot().soldier.timeline.every(row => row.reason !== 'soldier-skill:take-cover'),
-  'the planned mover stays with the controller, not the personal cover skill'
+  'the squad stays with the controller window, not the personal cover skill'
 );
 
 const opposed = range('labMode=soldier&labRole=rifleman');

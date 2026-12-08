@@ -2098,9 +2098,9 @@
   }
   var SOLDIER_SKILL_RUNNERS = { 'take-cover': takeCover };
   /* A controller movement claim outranks a self-started soldier skill. The bound lease names
-     active movers and holders; the covered-maneuver plan names men before their personal
-     bound action is submitted. Without both, S1 can steal a planned mover and break the
-     squad's covered window. */
+     active movers and holders; an open covered-maneuver window also claims the supporters
+     whose cover posts the hop needs. Without both, S1 can steal a planned mover or a
+     supporter's slot and break the squad's covered window. */
   function controllerMovementTask(s, battle) {
     var Q = root.BattleSquadStability,
       role = Q && Q.controllerBound && Q.controllerBound.role(s, battle);
