@@ -7,6 +7,13 @@
   'use strict';
   if (!root.SKILLS_LAB || !root.PHASE_C_COMBAT_LAB || !root.BATTLE_PREVIEW) return;
   var params = new URLSearchParams(root.location.search);
+  var classes = root.BattleSoldierSkills.classes,
+    role = params.get('labRole'),
+    soldierRange = params.get('labMode') === 'soldier' && {
+      role: Object.hasOwn(classes, role) ? role : 'rifleman',
+      drill: params.get('labDrill') === 'open-ground' ? 'open-ground' : 'own-cover',
+      distanceM: 35
+    };
   var scale = Number(params.get('labRange') || 1);
   if (![1, 0.5, 0.25].includes(scale)) scale = 1;
   var distanceM = Number(params.get('labDistance') || 70);
@@ -18,6 +25,12 @@
   if (['baseline', 'purposeful', 'autonomous'].indexOf(pace) < 0) pace = 'baseline';
   var focus = params.get('labFocus') || 'all';
   if (!['all', 'fire', 'bounds', 'station'].includes(focus)) focus = 'all';
+  if (soldierRange) {
+    scale = 1;
+    distanceM = soldierRange.distanceM;
+    coverLayout = soldierRange.drill;
+    focus = 'all';
+  }
   /* Opt-in observation cap, NOT a battle time limit or victory trigger.
      Without labDuration the original open-ended exploratory range remains. */
   var requestedDuration = Number(params.get('labDuration') || 0),
@@ -45,6 +58,99 @@
   var lastError = null;
   var gaitObservations = new Map(),
     gaitTotals = null;
+  var soldierTrace = [],
+    soldierReading = null,
+    soldierSignature = null;
+
+  function sampleSoldier(sim) {
+    if (!soldierRange) return;
+    var s = sim._roster.us[0];
+    if (!s) return;
+    var at = +sim.time.toFixed(3),
+      gait = gaitReading(s, at),
+      beliefs = root.SquadAI.beliefSnapshot(s, sim),
+      contact =
+        beliefs &&
+        beliefs.beliefs.find(function (belief) {
+          return belief.key === beliefs.selectedKey;
+        }),
+      eng = s.eng || {},
+      transition = eng.transition,
+      move = s._movementResolver && s._movementResolver.last,
+      claim = root.BattleCoverPositions.snapshot(sim).find(function (slot) {
+        return slot.soldierId === s.id;
+      });
+    var actions = {
+      contact: contact
+        ? {
+            id: contact.targetId,
+            source: contact.source,
+            tracked:
+              contact.source === 'seen' && !!s.target && String(s.target.id) === String(contact.targetId)
+          }
+        : null,
+      state: eng.state || s.state,
+      reason: transition ? transition.reason : null,
+      entry: transition ? transition.entry : null,
+      stance: gait.stance,
+      gait: gait.gait,
+      moving: !!s.moving,
+      movement: move ? { kind: move.kind, owner: move.owner, reason: move.reason } : null,
+      stopReason: s._movementStopReason || null,
+      cover: claim ? { id: claim.id, status: claim.status, x: claim.x, z: claim.z } : null,
+      weapon:
+        root.BattleGrenades &&
+        root.BattleGrenades.recovering(s, sim) &&
+        !root.BattleGrenades.pendingOf(s, sim)
+          ? 'recovering rifle after throw'
+          : s.clearingStoppage
+            ? 'clearing stoppage'
+            : s.reloading
+              ? 'reloading'
+              : null,
+      shots: shots
+    };
+    var signature = JSON.stringify(actions);
+    soldierReading = Object.assign(
+      {
+        at: at,
+        position: { x: +gait.x.toFixed(3), z: +gait.z.toFixed(3) },
+        observedAt: contact ? contact.observedAt : null
+      },
+      actions
+    );
+    if (signature === soldierSignature) return;
+    soldierSignature = signature;
+    if (soldierTrace.length >= 240) soldierTrace.shift();
+    soldierTrace.push(soldierReading);
+  }
+
+  function resetSoldierTrace(sim) {
+    if (!soldierRange) return;
+    soldierTrace = [];
+    soldierReading = soldierSignature = null;
+    sampleSoldier(sim);
+  }
+
+  function soldierSnapshot() {
+    var s = battle._roster.us[0],
+      skills = root.BattleSoldierSkills,
+      hasOwnCover = !!skills.skill('take-cover');
+    return {
+      drill: soldierRange.drill,
+      stimulus: 'Stationary training target in view at start',
+      id: s.id,
+      role: s.role,
+      skills: skills.skillsOf(s),
+      ownCover: !hasOwnCover
+        ? 'pending S1'
+        : !skills.on() || /^(?:0|off|false)$/i.test(params.get('soldierCover'))
+          ? 'off'
+          : 'on',
+      current: soldierReading,
+      timeline: soldierTrace.slice()
+    };
+  }
 
   function newGaitTotals() {
     return {
@@ -198,12 +304,14 @@
   function installCamera(opts) {
     var old = root.BattleDesktopCamera.current;
     if (old && old.stop) old.stop();
+    var centerZ = soldierRange ? -12 : 0,
+      centerY = soldierRange ? root.BattleSim.heightAt(0, centerZ) + 0.6 : 0;
     var c = new BABYLON.ArcRotateCamera(
       'skills-range-camera',
       -Math.PI / 2,
       0.7,
-      205,
-      new BABYLON.Vector3(0, 0, 0),
+      soldierRange ? 29 : 205,
+      new BABYLON.Vector3(0, centerY, centerZ),
       opts.scene
     );
     c.lowerRadiusLimit = 12;
@@ -299,7 +407,10 @@
     function hedge(id, x, z, width, depth, angle) {
       physicalCover(id, x, z, width, depth, angle, 3.3, 'hedge', '#486638');
     }
-    if (coverLayout === 'mixed') {
+    if (soldierRange) {
+      if (soldierRange.drill === 'own-cover')
+        physicalCover('soldier-wall', 5.5, -12, 7, 1.25, 0, 1.05, 'wall', '#787568');
+    } else if (coverLayout === 'mixed') {
       /* Reduced-height physical cover with generous walkable corridors. A few
          real bocage pieces break sight lines; the rest are waist/chest-high
          stone/rubble banks. Neither cover slots nor troop paths are scripted. */
@@ -479,7 +590,13 @@
     panel.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' +
       '<h2>TACTICAL · SKILLS LAB</h2><button id="skillClose">Close</button></div>' +
-      '<p>Native soldier AI · 280 × 240 m uncluttered range · stationary sandbag standees</p>' +
+      '<label for="skillMode">Range mode</label><select id="skillMode"></select>' +
+      (soldierRange
+        ? '<label for="skillDrill">Drill</label><select id="skillDrill"></select>' +
+          '<label for="skillRole">Soldier class</label><select id="skillRole"></select>' +
+          '<p>One soldier faces a stationary 35 m target. Play or step to observe his response.</p>'
+        : '<p>Native soldier AI · 280 × 240 m uncluttered range · stationary sandbag standees</p>') +
+      (soldierRange ? '<div hidden>' : '<div>') +
       '<div class="sub">Targets are real native actors with visual standees. Shots, ballistics, suppression, ' +
       'perception, orders and movement use their shipping owners. Target damage/movement/fire disabled.</div>' +
       '<label for="skillPace">Movement gait policy (explicit A/B selection)</label>' +
@@ -490,19 +607,29 @@
       '<label for="skillDistance">Starting range (native spawn positions)</label><select id="skillDistance"></select>' +
       '<label for="skillRange">Native weapon and visual detection range</label><select id="skillRange"></select>' +
       '<label for="skillDuration">Auto-pause after simulated time (no victory)</label>' +
-      '<select id="skillDuration"></select>' +
+      '<select id="skillDuration"></select></div>' +
       '<div class="buttons"><button class="primary" id="skillPlay">Play</button>' +
       '<button id="skillStep">+0.15s</button><button id="skillSecond">+1s</button>' +
       '<button id="skillSpeed">1×</button><button id="skillReset">Reset seed</button></div>' +
-      '<div class="buttons"><button id="skillRetreat">Stage US retreat</button>' +
-      '<button id="skillTrace">Vectors ON</button><button id="skillRoutesToggle">Routes ON</button>' +
+      '<div class="buttons"><button id="skillRetreat"' +
+      (soldierRange ? ' hidden' : '') +
+      '>Stage US retreat</button>' +
+      '<button id="skillTrace">Vectors ON</button><button id="skillRoutesToggle"' +
+      (soldierRange ? ' hidden' : '') +
+      '>Routes ON</button>' +
       '<button id="skillExport">Export JSON</button><button id="skillAudioSilence" hidden>Silence happened</button></div>' +
-      '<div class="sub">Stage retreat sets only the initial squad retreat state; it does NOT inject bounds, ' +
-      'target reports or firing receipts. Never count it as autonomous retreat authorization.</div>' +
+      (soldierRange
+        ? ''
+        : '<div class="sub">Stage retreat sets only the initial squad retreat state; it does NOT inject bounds, ' +
+          'target reports or firing receipts. Never count it as autonomous retreat authorization.</div>') +
       '<div class="stats"><span><strong id="skillTime">0</strong>sim sec</span>' +
       '<span><strong id="skillShots">0</strong>US shots</span>' +
       '<span><strong id="skillHits">0</strong>hits</span>' +
       '<span><strong id="skillConflicts">0</strong>order conflicts</span></div>' +
+      (soldierRange
+        ? '<p id="skillSoldierStatus" role="status"></p>' +
+          '<h3>Soldier timeline</h3><pre id="skillSoldierTimeline">Waiting for battle…</pre><div hidden>'
+        : '<div>') +
       '<p id="skillGrenades">Assault finish: close through cover → safe native grenade throw</p>' +
       '<h3>Squad decisions &amp; covered movement</h3><pre id="skillSquads">Initializing…</pre>' +
       '<h3>Native route plan · A → B → C → D</h3><pre id="skillRoutes">No route yet</pre>' +
@@ -511,7 +638,7 @@
       '<h3>Native covered-route gates</h3><pre id="skillGates">Awaiting controller…</pre>' +
       '<h3>Individual actions (native owner)</h3><pre id="skillMen">Initializing…</pre>' +
       '<h3>Physical gait speeds · covered bounds</h3><pre id="skillGaits">No movement yet</pre>' +
-      '<h3>Event timeline</h3><pre id="skillEvents">Waiting for events…</pre>' +
+      '<h3>Event timeline</h3><pre id="skillEvents">Waiting for events…</pre></div>' +
       '<p class="sub">Same-seed replay. Experimental range only; green range drills do not prove natural combat acceptance.</p>';
     document.body.appendChild(panel);
     function open(value) {
@@ -528,6 +655,40 @@
       if (event.key === 'Escape') open(false);
     });
     open(true);
+    options(
+      '#skillMode',
+      [
+        ['squad', 'Squad range'],
+        ['soldier', 'Single soldier']
+      ],
+      soldierRange ? 'soldier' : 'squad'
+    ).onchange = function () {
+      configure('labMode', this.value);
+    };
+    if (soldierRange) {
+      options(
+        '#skillDrill',
+        [
+          ['own-cover', 'Visual contact · nearby wall'],
+          ['open-ground', 'Visual contact · open ground']
+        ],
+        soldierRange.drill
+      ).onchange = function () {
+        configure('labDrill', this.value);
+      };
+      options(
+        '#skillRole',
+        [
+          ['rifleman', 'Rifleman'],
+          ['gunner', 'Gunner'],
+          ['scout', 'Scout'],
+          ['sergeant', 'Sergeant']
+        ],
+        soldierRange.role
+      ).onchange = function () {
+        configure('labRole', this.value);
+      };
+    }
     options(
       '#skillPace',
       [
@@ -648,7 +809,8 @@
       var url = URL.createObjectURL(blob),
         a = document.createElement('a');
       a.href = url;
-      a.download = 'skills-lab-' + result.seed + '-' + result.controller + '.json';
+      a.download =
+        'skills-lab-' + result.seed + '-' + (soldierRange ? soldierRange.drill : result.controller) + '.json';
       a.click();
       setTimeout(function () {
         URL.revokeObjectURL(url);
@@ -710,6 +872,7 @@
     render();
   }
   function stageRetreat() {
+    if (soldierRange) return;
     if (!battle) return;
     /* A scripted *casualty* premise, not a fabricated retreat order. Native
        soldier death and squad casualty policy own the resulting transition.
@@ -825,7 +988,7 @@
   function snapshot() {
     if (!battle) return null;
     var data = diagnostics();
-    return {
+    var result = {
       type: 'native-tactical-skills-lab',
       audio: root.__battleAudioDiagnostics__ ? root.__battleAudioDiagnostics__() : null,
       isolated: true,
@@ -868,6 +1031,8 @@
       events: history.slice(),
       lastError: lastError
     };
+    if (soldierRange) result.soldier = soldierSnapshot();
+    return result;
   }
   function draw() {
     if (!battle || !scene) return;
@@ -979,6 +1144,45 @@
     panel.querySelector('#skillShots').textContent = String(d.shots);
     panel.querySelector('#skillHits').textContent = String(d.hits);
     panel.querySelector('#skillConflicts').textContent = String(d.writerConflicts ?? '?');
+    if (d.soldier) {
+      var solo = d.soldier;
+      var status = 'Own cover · ' + solo.ownCover + ' | Class skills · ' + solo.skills.join(', ');
+      var statusElement = panel.querySelector('#skillSoldierStatus');
+      if (statusElement.textContent !== status) statusElement.textContent = status;
+      panel.querySelector('#skillSoldierTimeline').textContent = solo.timeline
+        .slice(-12)
+        .map(function (row) {
+          return (
+            row.at.toFixed(2) +
+            's · ' +
+            row.state +
+            ' / ' +
+            row.stance +
+            ' / ' +
+            row.gait +
+            (row.reason ? ' · ' + row.reason : '') +
+            '\n' +
+            '  ' +
+            row.position.x.toFixed(1) +
+            ', ' +
+            row.position.z.toFixed(1) +
+            ' m' +
+            (row.contact
+              ? ' · ' +
+                (row.contact.source === 'seen' && !row.contact.tracked ? 'last seen' : row.contact.source) +
+                ' #' +
+                row.contact.id
+              : '') +
+            (row.movement ? ' · ' + row.movement.kind + ' (' + row.movement.owner + ')' : '') +
+            (row.stopReason ? ' · ' + row.stopReason : '') +
+            (row.cover ? ' · cover ' + row.cover.status : '') +
+            (row.weapon ? ' · ' + row.weapon : '') +
+            (row.shots ? ' · ' + row.shots + ' shots' : '')
+          );
+        })
+        .join('\n');
+      return;
+    }
     var covered = d.gaitTelemetry.coveredBounds,
       gaitLines = Object.keys(covered)
         .sort(function (a, b) {
@@ -1227,6 +1431,7 @@
       if (previousGrenade) return previousGrenade.apply(this, arguments);
     };
     decorate();
+    resetSoldierTrace(battle);
     log('range ready', 'Real native soldiers; German target actors cannot move, shoot, die or wound US');
     if (!timer) timer = setInterval(render, 250);
     render();
@@ -1262,15 +1467,23 @@
   }
   if (root.BattleModules && root.BattleModules.registerSystem)
     root.BattleModules.registerSystem('skills-lab-gait-observer', {
-      onSimulationStep: sampleGaits,
+      onSimulationStep: function (sim) {
+        sampleGaits(sim);
+        if (sim === battle) sampleSoldier(sim);
+      },
       afterBattleRestartComplete: function (sim) {
         if (sim !== battle) return;
         durationReached = false;
         resetGaitTelemetry();
+        if (soldierRange) {
+          shots = hits = 0;
+          resetSoldierTrace(sim);
+        }
       }
     });
   makePanel();
   root.BattleSkillsLab = {
+    soldierRange: soldierRange || null,
     attachBattle: attachBattle,
     snapshot: snapshot,
     advance: advance,

@@ -17,6 +17,9 @@
     return !m || m[1] === '1';
   }
   var ON = parseOn(typeof location !== 'undefined' ? location.search : ''),
+    RIFLE_RECOVERY_ON = !(
+      typeof location !== 'undefined' && /[?&]grenadeRifleRecovery=0(?:&|$)/.test(location.search || '')
+    ),
     AREA_TARGET = !/[?&]controllerGrenadeArea=0(?:&|#|$)/.test(
       typeof location !== 'undefined' ? location.search : ''
     );
@@ -26,6 +29,8 @@
     CONF_MIN: 0.5,
     CONTACT_FRESH: 6,
     WINDUP: 1.6, // Authored 1.87–2.0s FBX release peaks now play at ~1.17–1.25×.
+    // Authored follow-through at the windup playback rate, plus time to regrip the rifle.
+    RIFLE_RECOVERY: Object.freeze({ stand: 0.8, crouch: 1.6, prone: 1.5 }),
     COOLDOWN: 18,
     SCATTER: 3.5,
     FLIGHT_MIN: 0.7,
@@ -118,6 +123,7 @@
         // Fragment hits draw from their own stream so scatter never depends on who stood near a burst.
         fragRng: root.BattleScenarioGenerator.rngFor(seedOf(battle), 'grenade-fragments'),
         pending: [],
+        rifleReady: new WeakMap(),
         live: [],
         seq: 0,
         stats: freshStats()
@@ -139,6 +145,10 @@
     if (!st) return null;
     for (var i = 0; i < st.pending.length; i++) if (st.pending[i].s === s) return st.pending[i];
     return null;
+  }
+  function recovering(s, battle) {
+    var st = ON && RIFLE_RECOVERY_ON && battle && battle._grenades;
+    return !!st && st.rifleReady.get(s) > battle.time;
   }
   function projectiles(battle) {
     return Object.freeze(ON && battle && battle._grenades ? battle._grenades.live.slice() : []);
@@ -322,7 +332,7 @@
   function available(s, battle) {
     if (!ON || !s || !battle || s.dead || !s.root || battle.paused || battle.winner) return false;
     if (count(s) <= 0 || cooldownLeft(s, battle) > 0 || s.reloading || s.crawling || !s.weapon) return false;
-    if (pendingOf(s, battle)) return false;
+    if (pendingOf(s, battle) || recovering(s, battle)) return false;
     var live = (battle._grenades && battle._grenades.live) || [];
     for (var i = 0; i < live.length; i++) if (live[i].by === s.id) return false;
     return true;
@@ -359,7 +369,9 @@
       releaseAt: battle.time + TUNING.WINDUP,
       stance: stanceOf(s)
     });
-    state(battle).pending.push(plan);
+    var st = state(battle);
+    st.pending.push(plan);
+    if (RIFLE_RECOVERY_ON) st.rifleReady.set(s, plan.releaseAt + TUNING.RIFLE_RECOVERY[plan.stance]);
     record(battle, 'decision-grenade', {
       soldier: s.id,
       faction: s.faction,
@@ -724,6 +736,7 @@
     count: count,
     cooldownLeft: cooldownLeft,
     pendingOf: pendingOf,
+    recovering: recovering,
     projectiles: projectiles,
     playerThrow: playerThrow,
     assaultOpportunity: assaultOpportunity,
@@ -735,7 +748,7 @@
   };
   if (ON) {
     root.SquadAI.extend('fireGate', 'grenades', function (s, battle) {
-      return !pendingOf(s, battle);
+      return !pendingOf(s, battle) && !recovering(s, battle);
     });
     root.BattleModules.registerSystem('grenades', {
       version: '1.0',

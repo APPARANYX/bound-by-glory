@@ -743,8 +743,14 @@
       scenario.roads = [];
       scenario.terrain.roughness = 0.18;
       /* Pre-spawn range geometry, not scripted soldier locomotion. */
-      var gap = Number(new URLSearchParams(root.location.search).get('labDistance') || 70);
-      if ([35, 70, 120, 180].indexOf(gap) < 0) gap = 70;
+      var solo = root.BattleSkillsLab && root.BattleSkillsLab.soldierRange,
+        gap = Number(new URLSearchParams(root.location.search).get('labDistance') || 70);
+      if (solo) {
+        gap = solo.distanceM;
+        scenario.soldierLab = solo;
+        scenario.spawnZones.us.lanes = [0];
+        scenario.spawnZones.ge.lanes = [0];
+      } else if ([35, 70, 120, 180].indexOf(gap) < 0) gap = 70;
       scenario.spawnZones.us.z = -gap / 2;
       scenario.spawnZones.ge.z = gap / 2;
     }
@@ -753,7 +759,8 @@
       /* This drill assaults the target line. A midpoint capture incorrectly
          switched Macro to DEFEND before the covered approach was complete. */
       scenario.objectives[0].z = scenario.spawnZones.ge.z;
-      scenario.objectives[0].label = 'Target-line assault';
+      scenario.objectives[0].label = solo ? 'Training target' : 'Target-line assault';
+      if (solo) scenario.objectives[0].x = 0;
     }
     scenario.sectors = scenario.objectives;
     scenario.center = { x: cx, z: cz };

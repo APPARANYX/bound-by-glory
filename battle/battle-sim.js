@@ -521,7 +521,8 @@
   };
   BattleSim.prototype.spawnAll = function () {
     var scene = this.scene,
-      scenario = scene.metadata && scene.metadata.battleScenario;
+      scenario = scene.metadata && scene.metadata.battleScenario,
+      soldierLab = root.SKILLS_LAB && scenario && scenario.soldierLab;
     this._resetRandom();
     this.factions = { us: makeFaction(), ge: makeFaction() };
     this._roster = { us: [], ge: [] };
@@ -546,6 +547,8 @@
         lanes = zn.lanes || LANES,
         strategicBases = scenario && scenario.profile === 'strategic' ? zn.bases : null,
         count = strategicBases && strategicBases.length ? 5 : lanes.length,
+        roles = soldierLab ? [faction === 'us' ? soldierLab.role : 'sergeant'] : SquadAI.COMPOSITION,
+        scatter = soldierLab ? 0 : 1,
         facingObjectiveZ = faction === 'us' ? Math.abs(z) : -Math.abs(z);
       for (var li = 0; li < count; li++) {
         /* Five squads across three bases: first three one each, remaining two reinforce.
@@ -568,15 +571,15 @@
         }
         var dealt =
           root.BattleSoldierStats && root.BattleSoldierStats.deal
-            ? root.BattleSoldierStats.deal(faction, nextId, SquadAI.COMPOSITION)
+            ? root.BattleSoldierStats.deal(faction, nextId, roles)
             : null;
-        for (var si = 0; si < SquadAI.COMPOSITION.length; si++) {
+        for (var si = 0; si < roles.length; si++) {
           /* The two squads sharing a base use distinct 28 m assembly pads, rather
              than occupying the same 8 x 6 m initial infantry footprint. */
           var assemblyOffset = base ? (li >= strategicBases.length ? 28 : -28) : 0;
-          var role = SquadAI.COMPOSITION[si],
-            jx = laneX + assemblyOffset + (self.random() - 0.5) * 8,
-            jz = laneZ + (self.random() - 0.5) * 6,
+          var role = roles[si],
+            jx = laneX + assemblyOffset + (self.random() - 0.5) * 8 * scatter,
+            jz = laneZ + (self.random() - 0.5) * 6 * scatter,
             model = BattleSoldierModel.createSoldier(scene, faction, role, null);
           model.root.position.set(jx, sampleAt(jx, jz), jz);
           model.root.rotation.y = faction === 'us' ? 0 : Math.PI;
@@ -602,7 +605,7 @@
           if (root.BattleModules)
             root.BattleModules.addUnit(self, soldier, { unitType: 'infantry', captureWeight: 1 });
         }
-        if (dealt) nextId += SquadAI.COMPOSITION.length;
+        if (dealt) nextId += roles.length;
         self.factions[faction].squads.push(squad);
       }
     }
@@ -1069,11 +1072,11 @@
     /* Suppressing fire is aimed at a place, not a man, so the tracer goes to the place. Without
        this the operator sees a soldier firing at nothing. */
     this.onSuppressiveShot = function (shooter, point) {
-      spawnTracer(
-        self.scene,
-        muzzleWorld(shooter),
-        new BABYLON.Vector3(point.x, self.heightAt(point.x, point.z) + 1, point.z)
-      );
+      var from = muzzleWorld(shooter),
+        aim = SquadAI.areaFireAim(point, self),
+        B = root.BattleBallistics,
+        end = B && B.coverLineEnd ? B.coverLineEnd(from, aim, self) : aim;
+      spawnTracer(self.scene, from, new BABYLON.Vector3(end.x, end.y, end.z));
     };
   };
   function start(scene, opts) {

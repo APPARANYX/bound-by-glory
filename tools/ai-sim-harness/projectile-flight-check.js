@@ -100,13 +100,20 @@ function setup(search = '?projectileFlight=1', preview = true) {
 {
   const x = setup();
   assert.equal(x.root.BattleProjectileFlight.enabled, true);
+  let emittedOrigin;
+  x.sim.onProjectileLaunch = (shooter, origin) => {
+    assert.equal(shooter, x.shooter);
+    emittedOrigin = origin;
+  };
   x.fire();
+  assert.ok(emittedOrigin, 'the launch observer receives the projectile origin at discharge');
   assert.equal(x.hits.length, 0, 'firing must not apply a wound');
   x.advance(0.05);
   assert.equal(x.hits.length, 0, '100m rifle round cannot arrive at 50ms');
   x.advance(0.15);
   assert.equal(x.hits.length, 1, 'stationary zeroed target struck after flight');
   assert.equal(x.resolved.length, 1, 'one impact callback, not at trigger time');
+  assert.equal(x.resolved[0][4].origin, emittedOrigin, 'launch and impact identify the same round');
   assert.ok(x.resolved[0][4].flightSeconds > 0.1);
   assert.ok(x.hits[0].energy > 0 && x.hits[0].energy < 1, 'drag removes impact energy');
   assert.ok(x.resolved[0][4].impactVelocity < 853);

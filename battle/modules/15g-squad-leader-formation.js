@@ -242,6 +242,8 @@
     }
     function placeForce(sim) {
       if (!sim || +sim.time > 0) return;
+      var scenario = sim.scene && sim.scene.metadata && sim.scene.metadata.battleScenario;
+      if (root.SKILLS_LAB && scenario && scenario.soldierLab) return;
       ['us', 'ge'].forEach(function (f) {
         var a = (sim.factions && sim.factions[f] && sim.factions[f].squads) || [];
         for (var i = 0; i < a.length; i++) placeAtSlots(sim, a[i]);

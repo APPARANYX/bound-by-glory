@@ -5,6 +5,51 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { chromium } = require('playwright');
 
+async function soldierDrills(page, out) {
+  await Promise.all([page.waitForURL(/labMode=soldier/), page.selectOption('#skillMode', 'soldier')]);
+  const drills = [];
+  for (const drill of ['own-cover', 'open-ground']) {
+    if (drill === 'open-ground') {
+      await Promise.all([page.waitForURL(/labDrill=open-ground/), page.selectOption('#skillDrill', drill)]);
+    }
+    await page.waitForFunction(() => !!(window.__battle__ && window.BattleSkillsLab?.snapshot()?.soldier));
+    const result = await page.evaluate(() => {
+      const lab = BattleSkillsLab;
+      const start = lab.snapshot();
+      const wall = __battle__.obstacles.some(obstacle => obstacle.id === 'lab-soldier-wall');
+      const markerMeshes = () =>
+        __battle__.scene.meshes.filter(mesh => mesh.name.startsWith('objective-')).map(mesh => mesh.name);
+      const markers = markerMeshes();
+      lab.advance(60);
+      const first = lab.snapshot();
+      lab.reset();
+      const reset = lab.snapshot();
+      const resetMarkers = markerMeshes();
+      lab.advance(60);
+      return { wall, markers, resetMarkers, start, first, reset, replay: lab.snapshot() };
+    });
+    assert.equal(result.start.soldier.drill, drill);
+    assert.equal(result.start.units.length, 1);
+    assert.equal(result.start.targetCount, 1);
+    assert.equal(result.wall, drill === 'own-cover');
+    for (const meshes of [result.markers, result.resetMarkers]) {
+      assert.ok(
+        meshes.some(name => name.startsWith('objective-flag-')),
+        'the objective flag is visible'
+      );
+      assert.ok(!meshes.some(name => name.startsWith('objective-sandbag')), 'no decorative cover meshes');
+    }
+    assert.ok(result.first.soldier.timeline.some(row => row.contact?.source === 'seen'));
+    assert.equal(result.first.targetDeaths, 0);
+    assert.equal(result.first.writerConflicts, 0);
+    assert.deepEqual(result.reset.soldier, result.start.soldier);
+    assert.deepEqual(result.replay.soldier, result.first.soldier);
+    drills.push(result);
+    await page.screenshot({ path: `${out}/soldier-${drill}.png` });
+  }
+  return drills;
+}
+
 (async () => {
   const url = process.env.SKILLS_LAB_URL || 'http://127.0.0.1:8765/grasstex/battle_sim_local.php';
   const out = 'reports/skills-lab';
@@ -76,6 +121,7 @@ const { chromium } = require('playwright');
     assert.equal(reset.shots, 0, 'shot metrics reset without firing fake rounds');
     assert.equal(reset.targetCount, initial.lab.targetCount, 'same targets each replay');
     assert.equal(reset.seed, initial.lab.seed, 'identical range seed on replay');
+    const singleSoldier = await soldierDrills(page, out);
     fs.writeFileSync(
       out + '/skills-lab.json',
       JSON.stringify(
@@ -84,6 +130,7 @@ const { chromium } = require('playwright');
           advanced,
           staged,
           reset,
+          singleSoldier,
           errors
         },
         null,

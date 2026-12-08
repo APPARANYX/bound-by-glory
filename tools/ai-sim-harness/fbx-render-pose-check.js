@@ -12,7 +12,7 @@ assert.match(backend, /!root\.BattleFbxRenderPose\s*\|\|/);
 assert.match(backend, /applyPose = RENDER_POSE\.applyPose/);
 assert.doesNotMatch(backend, /function applyPose\(/);
 assert.doesNotMatch(code, /Math\.random|\bsoldier\.weapon\s*=/);
-// Pin the pre-extraction algorithm, normalizing whitespace and the explicit live LOD injection.
+// Pin the pose algorithm, including the torso-relative sling exercised below.
 // Formatter may wrap the return across lines; use the last return-object boundary instead.
 const end = code.lastIndexOf('      return {');
 const normalized = code
@@ -21,15 +21,21 @@ const normalized = code
   .replace(/\s+/g, '');
 assert.equal(
   crypto.createHash('sha256').update(normalized).digest('hex'),
-  '7912cafd0e9ec91ba988eedf9a60b154eed90de7dba89e466618e6e74ec7413a'
+  '349d54899888c3280b7c4acd7aab185686a88b9e363b8481cbc0c647f57497dd'
 );
 class Vec {
   constructor(x = 0, y = 0, z = 0) {
     Object.assign(this, { x, y, z });
   }
+  set(x, y, z) {
+    Object.assign(this, { x, y, z });
+  }
 }
 class Quat {
   static RotationYawPitchRollToRef(y, x, z, out) {
+    Object.assign(out, { x, y, z });
+  }
+  static FromEulerAnglesToRef(x, y, z, out) {
     Object.assign(out, { x, y, z });
   }
 }
@@ -55,6 +61,15 @@ assert.equal(ctx.globalThis.BattleFbxRenderPose, factory);
 let lod = false;
 const deps = { Q: Quat, V3: Vec, MX: Matrix, lodOn: () => lod };
 const pose = factory.create(deps);
+const sling = { position: new Vec(), rotationQuaternion: new Quat() };
+pose.slingRifle(sling, new Vec(0, 1, 0), new Vec(0, 1.5, 0));
+assert.deepEqual(sling.position, new Vec(-0.16, 1.25, -0.15));
+assert.equal(sling.rotationQuaternion.x, -Math.PI / 2);
+pose.slingRifle(sling, new Vec(1, 0.5, 0), new Vec(1, 0.8, 0.4));
+assert.ok(Math.abs(sling.position.x - 0.84) < 1e-9, 'the sling follows the torso sideways');
+assert.ok(Math.abs(sling.position.y - 0.77) < 1e-9, 'the sling follows the crouched torso height');
+assert.ok(Math.abs(sling.position.z - 0.11) < 1e-9, 'the sling stays behind the leaning torso');
+assert.ok(Math.abs(sling.rotationQuaternion.x + Math.atan2(0.3, 0.4)) < 1e-9);
 const other = factory.create(deps);
 assert.notEqual(pose.dialQuat([1, 2, 3]), other.dialQuat([1, 2, 3]), 'scratch belongs to each instance');
 const dial = pose.dialQuat([90, 180, 45], 0.5);
@@ -96,5 +111,5 @@ for (let i = 0; i < 5; i++) pose.cupReleaseWeight(fx);
 assert.equal(fx.cupW, 1, 'support recaptures after release');
 assert.equal(pose.applyPistolCup({ lib: {}, path: [], pathL: [] }, null, 1), null);
 console.log(
-  'PASS render pose original algorithm SHA, private scratch, dial axes, full/partial hand chains, cup envelope release/recapture and live LOD timing'
+  'PASS torso sling, pose algorithm SHA, private scratch, hand chains, support recapture and live LOD timing'
 );

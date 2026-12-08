@@ -8,7 +8,9 @@
 
   var S = root.SquadAI;
   var EPS = 0.08,
-    FIRE_LINE_BODY = 0.5, // a fire line that reaches this close to the body centre reaches the body
+    SUPPRESSION_MUZZLE_COVER = !(
+      typeof location !== 'undefined' && /[?&]suppressionMuzzleCover=0(?:&|$)/.test(location.search || '')
+    ),
     GROUND_STEPS = groundSteps(),
     REFINE_STEPS = 9,
     GROUP90 = 4.291932052578694;
@@ -48,8 +50,8 @@
   /* Gameplay cannot depend on a skinned weapon mesh: animation LOD and headless benchmarks do not
      have the same presentation state. Use one semantic muzzle for the trigger gate and the round,
      projected forward on the firing axis from the calibrated stance eye/bore line. Shoulder-fired
-     bores stay near the eye line; moving them lower changed the established combat grouping. Tracers read shot.origin,
-     so the visible line starts where the simulated round did. */
+     bores stay near the eye line; moving them lower changed the established combat grouping.
+     Tracer presentation falls back to this origin when the rendered muzzle is unavailable. */
   var MUZZLE_HEIGHT = { stand: 1.55, crouch: 1.05, prone: 0.42 },
     MUZZLE_FORWARD = { rifle: 0.78, carbine: 0.68, smg: 0.62, lmg: 0.82, pistol: 0.45 };
   function muzzleOrigin(shooter, target, battle) {
@@ -383,6 +385,13 @@
     var ob = obstacleStop(o, d, maxT, battle),
       ground = groundStop(o, d, maxT, battle);
     return ground < ob.travel ? { travel: ground, ground: true } : ob;
+  }
+  function coverLineEnd(from, to, battle) {
+    var span = pointDistance(from, to);
+    if (!(span > EPS)) return to;
+    var direction = { x: (to.x - from.x) / span, y: (to.y - from.y) / span, z: (to.z - from.z) / span },
+      stop = obstacleStop(from, direction, span, battle);
+    return stop.travel < span ? pointAt(from, direction, stop.travel) : to;
   }
   /* Explosives and throw previews use the same physical cover, walls and terrain as rounds. */
   function environmentLineBlocked(from, to, battle) {
@@ -901,16 +910,6 @@
     return meta;
   }
 
-  /* One authoritative terrain test for every trigger path. The sight system may still see a head
-     over a crest; this asks whether the actual muzzle-to-aim line intersects the ground first. */
-  function groundLineBlocked(o, aim, battle, clearance) {
-    if (!o || !aim || !battle || !battle.heightAt) return false;
-    var span = Math.hypot(aim.x - o.x, aim.y - o.y, aim.z - o.z);
-    clearance = clearance == null ? FIRE_LINE_BODY : Math.max(0, +clearance || 0);
-    if (!(span > clearance)) return false;
-    var d = { x: (aim.x - o.x) / span, y: (aim.y - o.y) / span, z: (aim.z - o.z) / span };
-    return groundStop(o, d, span, battle) < span - clearance;
-  }
   /* Pick an aim point on the actual target ellipsoid whose incoming muzzle ray
      enters the body before hitting terrain or physical cover. This is deterministic:
      the gate and the subsequent dispersed round choose the same nominal aim without
@@ -956,15 +955,15 @@
   function fireLineBlocked(shooter, target, battle) {
     return !exposedAim(shooter, target, battle);
   }
-  /* Suppressive fire aims at a point rather than a body, but it must obey the same terrain geometry.
-     Use the same semantic muzzle and groundStop scan as aimed fire so a rifle cannot draw a tracer
-     through a hill simply because it is firing at a remembered position. */
-  function pointLineBlocked(shooter, point, battle, aimHeight) {
-    if (!shooter || !shooter.root || !point || !battle || !battle.heightAt) return false;
-    var proxy = { root: { position: { x: point.x, z: point.z } } },
-      o = muzzleOrigin(shooter, proxy, battle),
-      aim = { x: point.x, y: battle.heightAt(point.x, point.z) + (+aimHeight || 0), z: point.z };
-    return groundLineBlocked(o, aim, battle, 0.08);
+  /* Area fire needs the same muzzle clearance as an aimed round. Keep terrain refusals
+     distinct so the existing terrain diagnostics retain their meaning. */
+  function pointLineObstruction(shooter, aim, battle) {
+    var origin = muzzleOrigin(shooter, { root: { position: aim } }, battle),
+      span = pointDistance(origin, aim);
+    if (!(span > EPS)) return null;
+    var d = { x: (aim.x - origin.x) / span, y: (aim.y - origin.y) / span, z: (aim.z - origin.z) / span };
+    if (groundStop(origin, d, span, battle) < span - EPS) return 'terrain';
+    return SUPPRESSION_MUZZLE_COVER && segmentBlocked(origin, d, span, battle) ? 'cover' : null;
   }
   function pointDistance(a, b) {
     return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -1019,7 +1018,8 @@
     environmentLineBlocked: environmentLineBlocked,
     fireLineBlocked: fireLineBlocked,
     exposedAim: exposedAim,
-    pointLineBlocked: pointLineBlocked,
+    pointLineObstruction: pointLineObstruction,
+    coverLineEnd: coverLineEnd,
     flightCollision: flightCollision,
     failClosed: function () {
       return FAIL_CLOSED;

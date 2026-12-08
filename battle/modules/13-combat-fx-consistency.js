@@ -295,22 +295,32 @@
     if (!sim || sim._combatFxConsistencyInstalled) return sim;
     sim._combatFxConsistencyInstalled = true;
     prewarm(sim.scene);
-    var oldShot = sim.onShot;
+    var oldShot = sim.onShot,
+      launchMuzzles = new WeakMap();
+    /* A flight result can arrive after the shooter has moved, changed weapons or disappeared. */
+    sim.onProjectileLaunch = function (shooter, origin) {
+      var muzzle = muzzleWorld(shooter);
+      if (muzzle) launchMuzzles.set(origin, muzzle);
+    };
     /* The muzzle flash itself is drawn by the core onFire through BattleMuzzleFlash.show. */
     sim.onShot = function (shooter, target, hit, d, shot) {
-      var ballisticFrom = shot && shot.mode === 'raycast' && shot.origin ? vec3(shot.origin) : null,
-        renderedFrom = muzzleWorld(shooter),
+      var flight = shot && shot.mode === 'flight-raycast',
+        ballistic = shot && (flight || shot.mode === 'raycast'),
+        ballisticFrom = ballistic && shot.origin ? vec3(shot.origin) : null,
+        renderedFrom = flight ? launchMuzzles.get(shot.origin) : muzzleWorld(shooter),
         from = renderedFrom || ballisticFrom;
       /* Ballistic shots get their tracer here; the shot is marked so the core's legacy tracer
          skips it, but the event still travels down the chain (hit reactions listen there). */
-      if (shot && shot.mode === 'raycast' && shot.impact && from) {
+      if (ballistic && shot.impact && from) {
         /* A later round of a burst flies when its muzzle flash shows, not when the tick resolved it. */
         /* To where the round really ended: past a man it went through, into whatever stopped it. */
         var impact = vec3((shot.final && shot.final.impact) || shot.impact),
           draw = function () {
-            var f = muzzleWorld(shooter) || ballisticFrom || from;
-            if (hit) hitTracer(sim.scene, f, impact);
-            else missTracer(sim.scene, f, impact);
+            var f = flight ? from : muzzleWorld(shooter) || ballisticFrom || from,
+              B = root.BattleBallistics,
+              end = B && B.coverLineEnd ? vec3(B.coverLineEnd(f, impact, sim)) : impact;
+            if (hit) hitTracer(sim.scene, f, end);
+            else missTracer(sim.scene, f, end);
           };
         if (shot.delay > 0 && sim.presentAfter) sim.presentAfter(shot.delay, draw);
         else draw();

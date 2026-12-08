@@ -388,6 +388,37 @@ test('a committed throw blocks rifle fire through the windup and aborts if cover
   assert.equal(G.summary(b).unsafeAborts, 1, 'release checks the lost cover before spending a grenade');
 });
 
+test('rifle and area fire wait through grenade follow-through', () => {
+  for (const mode of ['aimed', 'area', 'player']) {
+    for (const rollback of [false, true]) {
+      const ctx = setup({ search: rollback ? '?grenades=1&grenadeRifleRecovery=0&log=0' : undefined });
+      const { G, r, s, b } = ctx;
+      const enemy = man(ctx, 'ge', 30, 0);
+      s.isPlayer = true;
+      s.tacticalCrouch = true;
+      const plan = G.playerThrow(s, b, { x: 30, z: 0 });
+      at(ctx, plan.releaseAt);
+      assert.equal(G.pendingOf(s, b), null, 'the grenade has left the hand');
+      const fire = () => {
+        s.isPlayer = mode === 'player';
+        s.target = enemy;
+        r.SquadAI.setFireCooldown(s, 0);
+        const before = b.events.fired;
+        if (mode === 'area') r.SquadAI.areaFire(s, { x: 30, z: 0 }, b);
+        else if (mode === 'player') r.SquadAI.playerFireRay(s, { x: 30, y: 0.9, z: 0 }, b);
+        else r.SquadAI.tryFire(s, b);
+        return b.events.fired > before;
+      };
+      assert.equal(fire(), rollback, mode + ' at grenade release');
+      if (rollback) continue;
+      at(ctx, plan.releaseAt + G.TUNING.RIFLE_RECOVERY.crouch - 0.001);
+      assert.equal(fire(), false, mode + ' just before the rifle is ready');
+      at(ctx, plan.releaseAt + G.TUNING.RIFLE_RECOVERY.crouch);
+      assert.equal(fire(), true, mode + ' with the rifle back in hand');
+    }
+  }
+});
+
 test('HOLD FIRE refuses the controller grenade, and OPEN FIRE permits the same throw', () => {
   const ctx = setup({ search: '?grenades=1&commandPosture=0&stressAct=0&log=0' });
   const { G, r, s, b } = ctx;

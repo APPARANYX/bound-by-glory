@@ -34,6 +34,7 @@
         sScale = new V3(),
         sRot = new Q(),
         sPos = new V3(),
+        slingHip = new V3(),
         ONE = new V3(1, 1, 1);
       /* Clip frame interpolation and sign-safe cross-fade are owned by the pure clip mixer. */
       function showBipod(fx) {
@@ -478,18 +479,40 @@
         socketWorld.multiplyToRef(rootInv, socketWorld);
         socketWorld.decompose(sScale, fx.socket.rotationQuaternion, fx.socket.position);
         fx.socket.scaling.copyFrom(sScale);
-        /* The rifle is slung down the back during the throw, leaving the animated right palm
-       for the imported grenade. No weapon or inventory state changes. */
+        /* Carry the rifle against the animated torso so crouching or pitching forward
+           cannot leave it suspended at an old root-relative point. */
         if (fx.throwing) {
-          var lying = fx.throwing.stance === 'prone',
-            carryY = lying ? 0.38 : fx.throwing.stance === 'crouch' ? 0.54 : 0.91;
-          fx.socket.position.set(-0.18, carryY, -0.22);
-          Q.FromEulerAnglesToRef(lying ? 0 : -1.25, -0.28, 0, fx.socket.rotationQuaternion);
+          var hipAt = fx.path.indexOf(fx.nodes[st.hips]);
+          if (hipAt >= 0 && fx.spineAt > hipAt) {
+            fx.chain[hipAt].getTranslationToRef(slingHip);
+            fx.chain[fx.spineAt].getTranslationToRef(sPos);
+            V3.TransformCoordinatesToRef(slingHip, rootInv, slingHip);
+            V3.TransformCoordinatesToRef(sPos, rootInv, sPos);
+            slingRifle(fx.socket, slingHip, sPos);
+          } else {
+            var lying = fx.throwing.stance === 'prone',
+              carryY = lying ? 0.38 : fx.throwing.stance === 'crouch' ? 0.54 : 0.91;
+            fx.socket.position.set(-0.18, carryY, -0.22);
+            Q.FromEulerAnglesToRef(lying ? 0 : -1.25, -0.28, 0, fx.socket.rotationQuaternion);
+          }
         }
         if (on) {
           poseLayer('weapon', perfNow() - t);
           poseInputs(fx, ran);
         }
+      }
+      function slingRifle(socket, hip, chest) {
+        var upY = chest.y - hip.y,
+          upZ = chest.z - hip.z,
+          length = Math.hypot(upY, upZ);
+        if (!(length > 1e-3)) return;
+        // Place the grip below the shoulder and behind the spine, and pitch the barrel with the torso.
+        socket.position.set(
+          (hip.x + chest.x) * 0.5 - 0.16,
+          (hip.y + chest.y) * 0.5 + (0.15 * upZ) / length,
+          (hip.z + chest.z) * 0.5 - (0.15 * upY) / length
+        );
+        Q.FromEulerAnglesToRef(-Math.atan2(upY, upZ), -0.28, 0, socket.rotationQuaternion);
       }
       /* Two-hand hold. The right web and left web are the two attachment points. Pick the point within
    the weapon's fore-end range whose distance from the grip equals the posed hand spacing, then
@@ -670,7 +693,8 @@
         dialQuat: dialQuat,
         cupEnvelopeWeight: cupEnvelopeWeight,
         cupReleaseWeight: cupReleaseWeight,
-        applyPistolCup: applyPistolCup
+        applyPistolCup: applyPistolCup,
+        slingRifle: slingRifle
       };
     }
   };

@@ -74,6 +74,14 @@ When a man comes under fire or sees an enemy, he finds the nearest cover he can 
 3. **Given** cover lies behind him relative to his squad's direction, **When** he is not suppressed, **Then** he prefers cover toward the direction; he accepts cover behind him only when suppressed (the existing evade rule).
 4. **Given** `?soldierCover=0`, **Then** behavior equals today's `main`.
 
+### Single-soldier Skills Lab
+
+The range operator can select one infantry class and replay the same visual contact on open ground or beside a low wall. Each replay starts with one native soldier and one stationary training target. The operator can pause, step, reset and export a timeline of the soldier's perception, Engagement transitions, posture, physical movement, movement owner, cover and discharges. Use the same range to add adopted-order and cut-off scenarios with S2 and S3.
+
+**Owner (layer and capability)**: Skills Lab owns the scenario premises and display. Normal spawn, Perception, Engagement, the cover owner and Movement Resolver retain their respective authority. The range uses the live controller and records its actions so they can be distinguished from an individual cover choice.
+
+**Acceptance**: the paired fixtures start at identical positions on the same seed and differ in the presence of physical cover. Contact appears through the soldier's own sight. Reset clears the previous trace and reproduces the same observations at the same simulation steps. The ordinary squad range remains available through its existing URL.
+
 ---
 
 ### User Story 3 - Orders are directions he acts on when able (Priority: P2)
@@ -152,6 +160,7 @@ Retreat and regroup reach a man only when he hears them, by voice, sight or rela
 - **FR-019**: A soldier class MUST be defined by its skill list (plus its existing loadout and stats); role checks scattered in code that decide what a class may do MUST move into the manifest as each skill is added.
 - **FR-020**: The first manifest entries MUST be the behaviors of stories 2 to 4 (take cover, move toward an adopted order when able, fall back when cut off), and existing self-started behavior (urgent cover under suppression, return fire, pin, stress reactions) MUST be listed as skills without changing it.
 - **FR-021**: Each soldier skill MUST appear in the [soldier action chart](../../docs/architecture/soldier-actions.md) with its classes; `soldier-action-map-check.js` MUST cover the manifest.
+- **FR-022**: The opt-in single-soldier Skills Lab MUST provide the paired own-cover and open-ground fixtures, class selection, same-seed replay and an exportable timeline from live simulation observations. It MUST identify whether the S1 skill is available and retain distinct evidence of cover reservation, physical arrival and subsequent action.
 
 ### Key Entities
 
@@ -176,6 +185,7 @@ Retreat and regroup reach a man only when he hears them, by voice, sight or rela
 - **Regression**: one offline check per story that fails on today's code (manifest check and class fixture; own cover fixture; order-area adoption fixture; the flipped `retreat-reception-gap-check.js`). `soldier-action-map-check.js` keeps the chart complete.
 - **Deterministic equivalence**: each off flag (`?soldierCover=0`, `?orderDirections=0`, `?personalRetreat=0`) gives a same-seed battle identical to `main`.
 - **Physical validation**: Muse/Kit Skills Lab and the agent-bridge playtest from #858 on each slice's exact head, with in-cover and state counts compared to #858's baseline.
+- **Single-soldier range**: verify setup, class, same-seed reset and native perception on the lab PR's exact head. Validate actual autonomous cover selection with the S1 implementation on its own head, alongside the natural-battle evidence above.
 - **Paired benchmark**: the three-part merge gate (standard paired over meeting, us-defend, ge-defend; causal-inaction; probe pack) per slice, flag off vs on on the same head.
 - **Rollback**: one off flag per story, named above.
 

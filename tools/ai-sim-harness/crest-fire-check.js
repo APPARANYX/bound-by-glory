@@ -34,12 +34,12 @@ function ridge(at, top, half, skirt) {
     return top * (1 - (d - half) / skirt);
   };
 }
-function setup(heightAt) {
+function setup(heightAt, search) {
   H.resetIds();
-  const r = H.bootstrap();
+  const r = H.bootstrap({ search });
   r.BattleModules.unitsFor = b => (b._roster.us || []).concat(b._roster.ge || []);
   load(r, 'battle/modules/14-direct-fire-los-gate.js');
-  load(r, 'battle/modules/14-z-ballistic-raycast.js');
+  loadModule(r, 'battle/modules/14-z-ballistic-raycast.js', { console: quietConsole, location: r.location });
   const b = H.makeBattle(r, { seed: 7, heightAt });
   const shots = [];
   b.onShot = (shooter, target, hit, d, meta) => shots.push(meta);
@@ -128,6 +128,53 @@ test('suppressive fire uses the same terrain crest gate', () => {
     true,
     'a low crest that clears the suppression line still permits fire'
   );
+});
+
+test('suppression refuses a prone muzzle behind cover when the eye ray clears', () => {
+  for (const search of ['', '?suppressionMuzzleCover=0']) {
+    const { r, b, S, shooter } = setup(() => 0, search);
+    shooter.prone = true;
+    const point = { x: 0, z: RANGE };
+    b.obstacles = [
+      { x: 0, y: 0, z: 2.5, height: 0.427, shape: 'obb', hx: 3, hz: 0.1, ux: 1, uz: 0, vx: 0, vz: 1 }
+    ];
+    const eye = { x: 0, y: S.eyeHeight(shooter), z: 0 };
+    const aim = { x: 0, y: 0.85, z: RANGE };
+    const muzzle = r.BattleBallistics.muzzleOrigin(shooter, { root: { position: aim } }, b);
+    assert.equal(r.BattleObstacleField.sightBlocked(b.obstacles, eye, aim), false, 'eye ray clears');
+    assert.equal(r.BattleBallistics.environmentLineBlocked(muzzle, aim, b), true, 'muzzle ray meets cover');
+    const end = r.BattleBallistics.coverLineEnd(muzzle, aim, b);
+    assert.ok(end.z >= 2.4 && end.z < 2.6, 'the visible streak stops at the cover face');
+    assert.equal(r.BattleBallistics.coverLineEnd(eye, aim, b), aim, 'a clear line retains its endpoint');
+    const accepted = search !== '';
+    assert.equal(S.canSuppress(shooter, point, b), accepted);
+    let discharges = 0;
+    b.onFire = () => discharges++;
+    S.areaFire(shooter, point, b);
+    assert.equal(discharges > 0, accepted, 'trigger uses the same check as suppression assignment');
+    shooter.fireCooldown = 0;
+    shooter.prone = false;
+    assert.equal(S.canSuppress(shooter, point, b), true, 'a raised muzzle clears the same low cover');
+  }
+});
+
+test('opaque cover ends tracking while retaining the last visual contact', () => {
+  const { b, S, shooter, target } = setup(() => 0);
+  b._roster.ge = [target];
+  b.time = 10;
+  S.perceive(shooter, b);
+  assert.equal(S.soldierContact(shooter, b).unit, target);
+  shooter.prone = true;
+  b.obstacles = [
+    { x: 0, y: 0, z: 2.5, height: 1.05, shape: 'obb', hx: 3, hz: 0.1, ux: 1, uz: 0, vx: 0, vz: 1 }
+  ];
+  b.time += 0.15;
+  S.perceive(shooter, b);
+  const remembered = S.soldierContact(shooter, b);
+  assert.equal(shooter.target, null);
+  assert.equal(remembered.source, 'seen');
+  assert.equal(remembered.unit, null);
+  assert.equal(remembered.at, 10, 'cover does not refresh the sighting');
 });
 
 test('no combat-RNG draws from the gate itself', () => {
