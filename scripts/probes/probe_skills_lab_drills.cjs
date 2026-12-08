@@ -275,7 +275,25 @@ function summarizeSamples(samples) {
                 id: s.id,
                 x: +s.root.position.x.toFixed(3),
                 z: +s.root.position.z.toFixed(3)
-              }))
+              })),
+              support: sim._roster.us.map(s => {
+                const E = window.BattleEngagement,
+                  A = window.BattleAmmunition,
+                  shot = A && A.shotEvidence && A.shotEvidence(s, sim);
+                return {
+                  id: s.id,
+                  squad: s.squad && s.squad.id,
+                  state: s.eng && s.eng.state,
+                  stance: s.eng && s.eng.stance,
+                  postureFireAt: s.eng && s.eng.postureFireAt,
+                  fireReadyAt: s.eng && s.eng.fireReadyAt,
+                  reloading: !!s.reloading,
+                  suppressed: (s.suppressedUntil || 0) > sim.time,
+                  target: s.target ? String(s.target.id) : null,
+                  shotAt: shot && Number.isFinite(+shot.at) ? +shot.at : null,
+                  supportDischarged: !!(E && E.supportDischarged && E.supportDischarged(s, sim, sim.time - 3))
+                };
+              })
             };
           }
           samples.push(sample());
