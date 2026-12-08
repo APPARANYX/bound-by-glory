@@ -2097,6 +2097,18 @@
     return true;
   }
   var SOLDIER_SKILL_RUNNERS = { 'take-cover': takeCover };
+  /* A controller movement claim outranks a self-started soldier skill. The bound lease names
+     active movers and holders; an open covered-maneuver window also claims the supporters
+     whose cover posts the hop needs. Without both, S1 can steal a planned mover or a
+     supporter's slot and break the squad's covered window. */
+  function controllerMovementTask(s, battle) {
+    var Q = root.BattleSquadStability,
+      role = Q && Q.controllerBound && Q.controllerBound.role(s, battle);
+    if (role) return true;
+    var CM = root.BattleTacticalCoveredManeuver,
+      summary = CM && CM.summary && s.squad ? CM.summary(s.squad) : null;
+    return !!(summary && summary.pendingCover);
+  }
   function soldierSkillTick(s, battle, task, drill) {
     var K = root.BattleSoldierSkills;
     if (!K || !K.on()) return false;
@@ -2108,7 +2120,12 @@
           ? { root: { position: { x: contact.x, z: contact.z } } }
           : null;
     var id = K.select(s, {
-      movingTask: drill === 'bound' || drill === 'grenade' || drill === 'pinned' || drill === 'station',
+      movingTask:
+        drill === 'bound' ||
+        drill === 'grenade' ||
+        drill === 'pinned' ||
+        drill === 'station' ||
+        controllerMovementTask(s, battle),
       reacting: reacting(s),
       receivedRetreat: s.squad && s.squad.commandPhase === 'regroup',
       personalContact: !!threat,
