@@ -559,9 +559,12 @@
     ensureEngineer();
     var scenario = scenarioOf(sim),
       defender = defenderOf(sim),
+      soldierLab = !!(scenario && scenario.soldierLab),
       sides = root.BattleSides.build(scenario, { defender: defender }),
       plan = root.BattleDefensePlan.build(scenario, sides, {
-        heightAt: sim.heightAt,
+        /* A soldier-lab plan must be identical on first start and every restart. Commander
+           runs before macro relief installs its runtime sampler on the first start. */
+        heightAt: (soldierLab && root.BattleMacroRelief && root.BattleMacroRelief.heightAt) || sim.heightAt,
         obstacles: sim.obstacles
       });
     sim._sides = sides;
@@ -578,7 +581,9 @@
       addWork(sim, w);
     });
     seedOwnership(sim, sides);
-    var n = deploy(sim, sides);
+    /* A soldier-lab target is a fixed 35 m training actor, not a garrison unit. Keep the
+       prepared works for the requested defender, but never teleport the target into a post. */
+    var n = soldierLab ? 0 : deploy(sim, sides);
     telemetry(sim, 'defense-plan', {
       defender: defender,
       commander: sides.commander,
@@ -642,6 +647,7 @@
       var d = defenderOf(sim);
       if (!d || !sq || sq.faction !== d) return false;
       var scenario = scenarioOf(sim);
+      if (scenario && scenario.soldierLab) return false;
       if (!scenario || scenario.profile !== 'strategic') return true;
       var all = (sim.factions[d] && sim.factions[d].squads) || [];
       return all.indexOf(sq) >= 0 && all.indexOf(sq) < strategicGarrisonCount(sim, sim._sides);
