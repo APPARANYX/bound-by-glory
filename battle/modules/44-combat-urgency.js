@@ -183,13 +183,10 @@
       reportCover(s, b, 'blocked', 'no-credible-location-or-cover-owner');
       return false;
     }
-    if (e._urgentCoverSearchAt && b.time < e._urgentCoverSearchAt) {
+    if (!root.BattleCoverPositions.beginSearch(s, b)) {
       reportCover(s, b, 'held', 'native-cover-search-cooldown');
       return false;
     }
-    /* How soon he looks again for cover is his agility (module 10; 0.9 s for an average man). */
-    var stats = root.BattleSoldierStats;
-    e._urgentCoverSearchAt = b.time + 0.9 * (stats ? stats.scale(s, 'coverSearch') : 1);
     var cover = root.BattleEngagement.findCover(s, b, {
       maxRange: COVER_SEARCH,
       threat: threat,
@@ -208,7 +205,7 @@
       s,
       b,
       'urgent-cover',
-      Math.max(2, cover.distance / Math.max(2.4, +s.crouchRunSpeed || +s.runSpeed || +s.speed || 3) + 1)
+      root.BattleCoverPositions.travelWindow(s, cover)
     );
     e._urgentCover = true;
     e.urgentBound = true;
@@ -293,7 +290,7 @@
       root.BattleEngagement.clearUrgent(a[i]);
       if (a[i].eng) {
         a[i].eng._urgentCover = false;
-        a[i].eng._urgentCoverSearchAt = 0;
+        root.BattleCoverPositions.resetSearch(a[i]);
         if (FIRST_CONTACT_RESPONSE) {
           a[i].eng._urgentCoverStartedAt = null;
           a[i].eng._urgentCoverArrivedAt = null;

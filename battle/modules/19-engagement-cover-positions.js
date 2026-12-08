@@ -799,6 +799,8 @@
             distance: moveD,
             forward: projection
           }).value;
+        if (opts.preferFire && root.BattleEngagement.firingLineClear(s, target, pt, 'crouch', battle))
+          score += 4;
         if (score <= bestScore) {
           rejected('lower-ranked-slot');
           continue;
@@ -806,6 +808,14 @@
         // Cover to fight from keeps a line to the threat (standing is the highest he can rise); evading takes any.
         if (COVER_FIRE && !opts.evade && !seesFrom(pt, 'stand', target, battle)) {
           rejected('no-standing-los');
+          continue;
+        }
+        if (
+          opts.personalTarget &&
+          !opts.evade &&
+          !root.BattleEngagement.firingLineClear(s, target, pt, 'stand', battle)
+        ) {
+          rejected('no-standing-muzzle-line');
           continue;
         }
         if (!reachable(p, pt)) {

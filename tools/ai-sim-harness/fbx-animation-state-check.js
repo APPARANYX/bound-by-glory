@@ -238,6 +238,20 @@ function step(s, speed = 0, count = 1) {
   const s = man(),
     f = s._fbx;
   s.isPlayer = false;
+  s.eng = { state: 'bound' };
+  f.stance = 'prone';
+  s.crouching = true;
+  s._locomotionGait = 'crouchRun';
+  s.moving = true;
+  step(s, 0.4, 2);
+  assert.equal(f.transition, null, 'the planted rise hands off once the cover bound moves');
+  assert.equal(f.family, 'crouchRun', 'the AI crouch-run drives the legs from the first moving steps');
+  assert.match(mixer.topEntry(f.lower).clip.key, /^crouchRun/);
+}
+{
+  const s = man(),
+    f = s._fbx;
+  s.isPlayer = false;
   s.target = { root: { position: { x: 0, y: 0, z: 20 } } };
   s._locomotionGait = 'run';
   step(s, 3, 20);

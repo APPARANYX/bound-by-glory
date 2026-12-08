@@ -1726,7 +1726,12 @@
     return setFireCooldown(soldier, (+soldier.fireCooldown || 0) - Math.max(0, +dt || 0));
   }
 
+  function postureBlocksShot(soldier, battle) {
+    return !!(soldier.eng && battle.time < soldier.eng.postureFireAt);
+  }
+
   function areaFire(shooter, point, battle) {
+    if (postureBlocksShot(shooter, battle)) return 0;
     if (root.PhaseCCombatLab && root.PhaseCCombatLab.blockShot(shooter, battle, 'area')) return 0;
     var G = root.BattleGrenades;
     if (G && G.recovering && G.recovering(shooter, battle)) return 0;
@@ -2073,6 +2078,7 @@
       return false;
     /* Same lifecycle gate as the sim's own frame: a paused or finished battle takes no shots. */
     if (battle.paused || battle.winner) return false;
+    if (postureBlocksShot(soldier, battle)) return false;
     var G = root.BattleGrenades;
     if (G && G.on() && (G.pendingOf(soldier, battle) || (G.recovering && G.recovering(soldier, battle))))
       return false;
@@ -2362,6 +2368,10 @@
   function tryFire(soldier, battle) {
     if (!soldier.weapon) {
       traceFireDecision(soldier, battle, 'weapon-missing');
+      return false;
+    }
+    if (postureBlocksShot(soldier, battle)) {
+      traceFireDecision(soldier, battle, 'posture-not-ready');
       return false;
     }
     if (root.PhaseCCombatLab && root.PhaseCCombatLab.blockShot(soldier, battle, 'aimed')) {

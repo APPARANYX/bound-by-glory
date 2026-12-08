@@ -565,6 +565,22 @@
   function findCover(s, battle, opts) {
     return coverImpl().findCover(s, battle, opts);
   }
+  function beginCoverSearch(s, battle) {
+    var e = state(s);
+    if (battle.time < (+e._urgentCoverSearchAt || 0)) return false;
+    e._urgentCoverSearchAt = battle.time + 0.9 * statScale(s, 'coverSearch');
+    return true;
+  }
+  function resetCoverSearch(s) {
+    if (s.eng) s.eng._urgentCoverSearchAt = 0;
+  }
+  function coverTravelWindow(s, cover, personal) {
+    var speed = +s.crouchRunSpeed || +s.runSpeed || +s.speed || 3;
+    /* A personal move must also reach the wall in the baseline lab, where
+       the native integrator applies crouch pace to the actor's base speed. */
+    var pace = personal ? Math.min(speed, Math.max(0.5, (+s.speed || speed) * 0.58)) : Math.max(2.4, speed);
+    return Math.max(2, cover.distance / pace + 1);
+  }
   function currentCover(s, battle) {
     return coverImpl().currentCover(s, battle);
   }
@@ -806,6 +822,13 @@
     entry = entry || 'drill';
     if (!STATES[from] || !STATES[next] || STATES[from].next.indexOf(next) < 0)
       throw new Error('Illegal Engagement transition: ' + from + ' -> ' + next);
+    if (
+      e.ownCover &&
+      ['advance', 'withdraw', 'station', 'cower', 'flee', 'freeze', 'rage', 'pinned', 'throw'].indexOf(
+        next
+      ) >= 0
+    )
+      releaseOwnCover(s, battle);
     if (from !== next || entry !== 'drill')
       e.transition = { from: from, to: next, at: battle.time, reason: why || next, entry: entry };
     if (entry !== 'drill') {
@@ -1192,8 +1215,7 @@
       traceFireDecision(s, battle, 'urgent-cover-bound');
       return bound(s, battle);
     }
-    /* T005: an untaken squad has no controller task at all, so his own skills may start here too.
-       S0 dispatches none; this keeps the rank order (no moving task) and returns when one runs. */
+    /* An untaken squad has no controller task, so his own skills may start here too. */
     var untakenTask = { drill: 'untaken', since: battle.time, at: battle.time, reason: 'squad-not-taken' };
     if (soldierSkillTick(s, battle, untakenTask, null)) {
       traceFireDecision(s, battle, untakenTask.reason);
@@ -1313,7 +1335,7 @@
     s._faceHint = plan.aim;
   }
 
-  function bound(s, battle) {
+  function bound(s, battle, fightOnArrival) {
     var e = state(s),
       cover = e.cover;
     s.state = 'engage';
@@ -1346,7 +1368,8 @@
       holdPosition(s, battle);
       e.stanceUntil = 0; // the run's crouch ends here; engage picks the stance he fights in
       transition(s, battle, 'engage', 0, 'reached cover');
-      return engage(s, battle);
+      if (fightOnArrival !== false) return engage(s, battle);
+      return;
     }
     /* A bound is a dash with its own window (enter: distance over speed plus slack). One that
        overruns it without arriving is not getting there - blocked short of the slot by another
@@ -1359,9 +1382,8 @@
       decide(s, battle, 'bound overran');
       return;
     }
-    /* Since Phase E E3b this runs only module 44's urgent cover move: a crouched run, never a crawl (the
-       legacy crawl and the Squad Leader's ordered covered bound went with decide() and orderedBound).
-       On a lab-only A/B trial a committed cover displacement may be a short DASH when it has a straight
+    /* A short crouched run to a native cover claim. On a lab-only A/B trial a committed cover
+       displacement may be a short DASH when it has a straight
        physically legal segment and enough ground to justify standing up. There is no new permission,
        supporter, or squad movement order. */
     var lab = root.PhaseCCombatLab,
@@ -1618,6 +1640,7 @@
       reacting(s) ||
       fledPhase(s) ||
       battle.time < e.fireReadyAt ||
+      battle.time < e.postureFireAt ||
       !fireAuthorized(s, battle) ||
       battle.time < shockUntil(s) ||
       (ammo && !ammo.available(s))
@@ -1680,6 +1703,28 @@
       !fledPhase(s) &&
       fireAuthorized(s, battle) &&
       (e.state === 'engage' || e.state === 'station' || e.suppressOrder)
+    );
+  }
+  /* Historical support receipt: a shot that genuinely happened in the recent window remains
+     evidence even if the soldier has since begun reloading or handed back to march. The live
+     support test above intentionally stays stricter for current holder/relocation choices. */
+  function supportReceipt(s, battle, since) {
+    var A = root.BattleAmmunition,
+      shot = A && A.shotEvidence && A.shotEvidence(s, battle);
+    return !!(
+      s &&
+      battle &&
+      shot &&
+      Number.isFinite(shot.at) &&
+      shot.at >= since &&
+      shot.at <= battle.time &&
+      battle.time - shot.at <= 3 &&
+      !s.dead &&
+      !s.isPlayer &&
+      !s.incapacitated &&
+      s.hp > 0 &&
+      s.weapon &&
+      !s.outOfAmmo
     );
   }
   /* Squad contact report. Micro state flows up: who can see the enemy, who is pinned, who is
@@ -1989,23 +2034,131 @@
     }
     return { stage: task.executed ? 'executing' : 'accepted', reason: task.reason, at: task.at };
   }
-  /* Engagement's runners for dispatched soldier skills (13l), keyed by skill id. Each returns true when it
-     took the tick. S1 adds take-cover. */
-  var SOLDIER_SKILL_RUNNERS = {};
+  function releaseOwnCover(s, battle) {
+    var e = state(s);
+    if (e.cover === e.ownCover) {
+      releaseCover(s, battle, 'engagement');
+      e.cover = null;
+    }
+    e.ownCover = null;
+  }
+  function takeCover(s, battle, drill, threat) {
+    var e = state(s),
+      fight = !drill || drill === 'fire' || drill === 'march';
+    if (e.ownCover) {
+      if (e.cover === e.ownCover && currentCover(s, battle)) {
+        if (e.state === 'bound') {
+          e.suppressOrder = false;
+          bound(s, battle, fight);
+          if (e.state !== 'bound' && e.transition.reason !== 'reached cover') releaseOwnCover(s, battle);
+          return true;
+        }
+        if (s.target && fireAuthorized(s, battle) && (!drill || drill === 'march' || drill === 'watch')) {
+          /* A watch assignment cannot supply a fire role while the soldier
+             is below the wall. Let the native fighting posture test the
+             muzzle line from his slot, then allow the controller to reclassify him. */
+          if (e.state !== 'engage') transition(s, battle, 'engage', 0, 'holding personal cover');
+          holdPosition(s, battle);
+          engage(s, battle);
+          return true;
+        }
+        if (
+          !s.target &&
+          e.lastSeen &&
+          e.lastSeenAt + ALERT_HOLD > battle.time &&
+          (!drill || drill === 'march' || drill === 'watch')
+        ) {
+          /* Check the last observed bearing while Perception reacquires.
+             The recorded point never serves as an aimed-fire target. */
+          holdPosition(s, battle);
+          s._faceHint = e.lastSeen;
+          if (!holdStance(s, battle)) commitStance(s, battle, 'stand', 0.6, 'checking sightline from cover');
+          return true;
+        }
+        if (threat || e.lastSeenAt + ALERT_HOLD > battle.time) return false;
+      }
+      releaseOwnCover(s, battle);
+      if (e.state === 'bound' && !e.urgentBound) decide(s, battle, 'personal cover lost');
+    }
+    if (
+      !threat ||
+      inCover(s, battle) ||
+      currentCover(s, battle) ||
+      s.reloading ||
+      s.clearingStoppage ||
+      STATES[e.state].next.indexOf('bound') < 0 ||
+      !beginCoverSearch(s, battle)
+    )
+      return false;
+    var p = posOf(s),
+      suppressed = s.suppressedUntil > battle.time,
+      goal = s._fireteamDestination || s.orderDestination || posOf(threat),
+      dx = goal.x - p.x,
+      dz = goal.z - p.z,
+      length = Math.hypot(dx, dz);
+    if (length <= 1) {
+      goal = posOf(threat);
+      dx = goal.x - p.x;
+      dz = goal.z - p.z;
+      length = Math.hypot(dx, dz);
+    }
+    var forward = !suppressed && length > 0 ? { x: dx / length, z: dz / length } : null,
+      cover = findCover(s, battle, {
+        threat: threat,
+        personalTarget: threat === s.target,
+        forward: forward,
+        notBehind: forward && { axis: forward, allow: 0 },
+        evade: suppressed,
+        preferFire: threat === s.target && SA().isMachineGun(s)
+      });
+    if (!cover) return false;
+    e.cover = e.ownCover = cover;
+    e.suppressOrder = false;
+    transition(s, battle, 'bound', coverTravelWindow(s, cover, true), 'soldier-skill:take-cover');
+    bound(s, battle, fight);
+    return true;
+  }
+  var SOLDIER_SKILL_RUNNERS = { 'take-cover': takeCover };
+  /* A controller movement claim outranks a self-started soldier skill. The bound lease names
+     active movers and holders; an open covered-maneuver window also claims the supporters
+     whose cover posts the hop needs. Without both, S1 can steal a planned mover or a
+     supporter's slot and break the squad's covered window. */
+  function controllerMovementTask(s, battle) {
+    var Q = root.BattleSquadStability,
+      role = Q && Q.controllerBound && Q.controllerBound.role(s, battle);
+    if (role) return true;
+    var CM = root.BattleTacticalCoveredManeuver,
+      summary = CM && CM.summary && s.squad ? CM.summary(s.squad) : null;
+    return !!(summary && summary.pendingCover);
+  }
   function soldierSkillTick(s, battle, task, drill) {
     var K = root.BattleSoldierSkills;
     if (!K || !K.on()) return false;
-    /* The rank order (13l): a controller task that moves him keeps him; one that only holds him lets
-       a skill run. A null drill is an untaken squad, where no controller task exists at all. */
+    var e = state(s),
+      contact = !s.target && SA().soldierContact(s, battle),
+      threat = combatThreat(s.target)
+        ? s.target
+        : contact && contact.source === 'incoming' && underFireNow(s, battle)
+          ? { root: { position: { x: contact.x, z: contact.z } } }
+          : null;
     var id = K.select(s, {
-      role: s.role,
-      drill: drill,
-      movingTask: drill === 'bound' || drill === 'grenade' || drill === 'pinned' || drill === 'station',
+      movingTask:
+        drill === 'bound' ||
+        drill === 'grenade' ||
+        drill === 'pinned' ||
+        drill === 'station' ||
+        controllerMovementTask(s, battle),
       reacting: reacting(s),
-      receivedRetreat: false
+      receivedRetreat: s.squad && s.squad.commandPhase === 'regroup',
+      personalContact: !!threat,
+      ownCover: !!e.ownCover
     });
     var run = id && SOLDIER_SKILL_RUNNERS[id];
-    if (!run || !run(s, battle, task)) return false;
+    if (!run) {
+      if (e.ownCover) releaseOwnCover(s, battle);
+      return false;
+    }
+    if (!run(s, battle, drill, threat)) return false;
     if (task) {
       task.reason = 'soldier-skill:' + id;
       task.at = battle.time;
@@ -2016,10 +2169,15 @@
     var task = controllerCombatTasks.get(s),
       e = state(s);
     if (!task || task.battle !== battle) {
-      traceFireDecision(s, battle, 'controller-no-combat-task');
+      traceFireDecision(
+        s,
+        battle,
+        soldierSkillTick(s, battle, null, null) ? 'soldier-skill:take-cover' : 'controller-no-combat-task'
+      );
       return;
     }
     if (task.drill === 'march' && fireControlPreparing(s, battle)) {
+      if (soldierSkillTick(s, battle, task, 'prepare')) return;
       task.reason = 'blocked:requires-contact-resource';
       traceFireDecision(s, battle, 'preparation-held-fire');
       task.at = battle.time;
@@ -2031,9 +2189,7 @@
       before = s._movementResolver && s._movementResolver.combat;
     if (drill !== 'bound' && fireControlPreparing(s, battle)) drill = 'prepare';
     e.suppressOrder = drill === 'suppress';
-    /* Soldier skills (13l, spec 004): under a controller task that only holds him, a skill he has by class
-       may start on his own facts. Runners are Engagement's; S0 declares no dispatched skill, so this asks and
-       finds none. A moving task (bound, grenade, pinned, station) keeps him. */
+    /* A holding drill yields to a personal skill. A moving task keeps its precedence. */
     if (soldierSkillTick(s, battle, task, drill)) return;
     if (drill === 'bound') {
       if (controllerBoundRole(s, battle) !== 'move') return;
@@ -2181,6 +2337,9 @@
   }
 
   root.BattleCoverPositions = {
+    beginSearch: beginCoverSearch,
+    resetSearch: resetCoverSearch,
+    travelWindow: coverTravelWindow,
     warm: warmCover,
     candidates: coverCandidates,
     candidatesWhere: coverCandidatesWhere,
@@ -2256,6 +2415,7 @@
     fireAuthorized: fireAuthorized,
     supportReady: supportReady,
     supportDischarged: supportDischarged,
+    supportReceipt: supportReceipt,
     effectiveFireOn: function () {
       return EFFECTIVE_FIRE;
     },

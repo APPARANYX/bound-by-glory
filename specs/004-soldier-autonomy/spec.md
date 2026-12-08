@@ -161,6 +161,7 @@ Retreat and regroup reach a man only when he hears them, by voice, sight or rela
 - **FR-020**: The first manifest entries MUST be the behaviors of stories 2 to 4 (take cover, move toward an adopted order when able, fall back when cut off), and existing self-started behavior (urgent cover under suppression, return fire, pin, stress reactions) MUST be listed as skills without changing it.
 - **FR-021**: Each soldier skill MUST appear in the [soldier action chart](../../docs/architecture/soldier-actions.md) with its classes; `soldier-action-map-check.js` MUST cover the manifest.
 - **FR-022**: The opt-in single-soldier Skills Lab MUST provide the paired own-cover and open-ground fixtures, class selection, same-seed replay and an exportable timeline from live simulation observations. It MUST identify whether the S1 skill is available and retain distinct evidence of cover reservation, physical arrival and subsequent action.
+- **FR-023**: A soldier cannot discharge a weapon during a physical posture change. Direct fire, area fire and possessed fire all wait for an agility-scaled 0.25–0.50 s after the new pose is complete. An interrupted transition uses the replacement pose's timing. `?postureFireSettle=0` restores the prior fire readiness behavior.
 
 ### Key Entities
 

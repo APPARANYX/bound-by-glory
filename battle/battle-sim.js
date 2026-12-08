@@ -1046,10 +1046,13 @@
       else audio.play(key, pos, 0.18, 1);
     };
     this.onFire = function (soldier, delay) {
-      if (delay > 0)
+      if (delay > 0) {
+        var firedAt = self.time;
         return self.presentAfter(delay, function () {
-          if (!soldier.dead) fire(soldier);
+          if (!soldier.dead && !root.BattlePostureTiming.interruptedRound(soldier, firedAt, firedAt + delay))
+            fire(soldier);
         });
+      }
       fire(soldier);
     };
     this.onCallout = function (soldier, type) {

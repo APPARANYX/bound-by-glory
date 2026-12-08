@@ -99,7 +99,7 @@ test('react: recognition takes longer in proportion to stress, and only with the
   }
 });
 
-test('react: the orient window and the first shot both stretch, so he cannot fire before he has recognised', () => {
+test('react: a stretched orient window and posture readiness both gate the first shot', () => {
   function orientFor(v) {
     const ctx = duel('?mind=react', 60);
     stress(ctx, ctx.man, v);
@@ -108,13 +108,14 @@ test('react: the orient window and the first shot both stretch, so he cannot fir
     tick(ctx, ctx.man);
     const e = ctx.E.stateOf(ctx.man);
     assert.equal(e.state, 'orient', 'contact opens the orient state');
-    return { window: e.until - e.since, ready: e.fireReadyAt - e.since };
+    return { window: e.until - e.since, ready: e.fireReadyAt - e.since, posture: e.postureFireAt - e.since };
   }
   const calm = orientFor(0),
     rattled = orientFor(0.8);
   assert.ok(rattled.window > calm.window * 1.3, `orient window ${calm.window} -> ${rattled.window}`);
-  assert.ok(rattled.ready >= calm.ready * 1.3 - 1e-9, `earliest shot ${calm.ready} -> ${rattled.ready}`);
-  assert.ok(rattled.ready >= rattled.window - 0.2, 'and he is not allowed to shoot before the window ends');
+  assert.ok(rattled.ready >= calm.ready * 1.3 - 1e-9, 'recognition keeps its independent readiness floor');
+  assert.ok(rattled.ready >= rattled.window - 0.2, 'fire waits for recognition');
+  assert.ok(calm.posture > 0 && rattled.posture > 0, 'posture has its own readiness deadline');
 });
 
 test('a new threat sector re-orients him at the same stretched pace', () => {

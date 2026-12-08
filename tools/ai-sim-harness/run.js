@@ -190,7 +190,7 @@ section('a soldier in the open goes to ground rather than standing');
   );
 }
 
-/* Cover is pinned once, as gap nearby-cover in controller-gaps-check.js (strict, fixed seed). */
+/* The nearby-cover acceptance case uses a strict fixed seed in controller-gaps-check.js. */
 section('a squad in contact stops marching (base of fire)');
 {
   /* Covered field at rifle range, so the fight lasts long enough to observe a bound cycle
@@ -524,6 +524,7 @@ section('suppressing fire pins but does not kill through cover');
   const point = { x: victim.root.position.x, z: victim.root.position.z };
   const hpBefore = victim.hp,
     killsBefore = battle.events.kills;
+  battle.time = Math.max(battle.time, man.eng.postureFireAt || 0);
   const reached = root.SquadAI.areaFire(man, point, battle);
   check(
     'rounds on the position pin whoever is there',

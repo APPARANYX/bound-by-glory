@@ -27,6 +27,54 @@
   };
   root.GTMath = GTMath;
 
+  /* Ship the pose timing with the simulation so a headless run and the FBX
+     and procedural rigs agree even before any animation assets load. */
+  var postureClips = Object.freeze({
+      crouchToProne: Object.freeze({ duration: 1.8, rate: 1.35 }),
+      proneToCrouch: Object.freeze({ duration: 1.8, rate: 1.35 }),
+      standToCrouch: Object.freeze({ duration: 1.5, rate: 1.8 }),
+      crouchToStand: Object.freeze({ duration: 1.1, rate: 1.5 })
+    }),
+    proceduralPosture = Object.freeze({
+      'stand>crouch': 0.48,
+      'crouch>stand': 0.55,
+      'stand>prone': 1.2,
+      'crouch>prone': 0.9,
+      'prone>crouch': 1.05,
+      'prone>stand': 1.4
+    }),
+    exitLead = 0.3,
+    exitBlend = 0.25;
+  root.BattlePostureTiming = Object.freeze({
+    clips: postureClips,
+    procedural: proceduralPosture,
+    exitLead: exitLead,
+    exitBlend: exitBlend,
+    interruptedRound: function (s, firedAt, launchAt) {
+      var e = s && s.eng;
+      return !!(e && e.postureStartedAt >= firedAt && e.postureStartedAt <= launchAt);
+    },
+    duration: function (from, to) {
+      if (from === 'crawl') from = 'prone';
+      if (to === 'crawl') to = 'prone';
+      if (from === to) return 0;
+      var authored =
+        postureClips[
+          to === 'prone'
+            ? 'crouchToProne'
+            : from === 'prone'
+              ? 'proneToCrouch'
+              : to === 'crouch'
+                ? 'standToCrouch'
+                : 'crouchToStand'
+        ];
+      return Math.max(
+        proceduralPosture[from + '>' + to] || 0,
+        authored.duration / authored.rate - exitLead + exitBlend
+      );
+    }
+  });
+
   /* Presentation eligibility shared by producers and both playback schedulers.
      Read the current Micro reaction; never change a soldier or draw combat RNG. */
   root.BattleVoiceEligibility = {

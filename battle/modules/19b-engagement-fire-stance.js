@@ -66,6 +66,9 @@
       SUPPRESS_BURST = ctx.SUPPRESS_BURST,
       SUPPRESS_PAUSE = ctx.SUPPRESS_PAUSE,
       USEFUL_COVER = ctx.USEFUL_COVER;
+    var POSTURE_FIRE_SETTLE = !/[?&]postureFireSettle=(?:0|off|false)(?:&|#|$)/i.test(
+      (root.location && root.location.search) || ''
+    );
 
     /* The soldier chooser (13k): the controller's for a man it holds, the same pure choice otherwise. */
     function micro() {
@@ -253,7 +256,15 @@
         var from = e.stance,
           ctx = stanceContext(s, battle, e),
           trail = e.stanceTrail || (e.stanceTrail = []);
-        e.fireReadyAt = Math.max(e.fireReadyAt, battle.time + AIM_SETTLE * statScale(s, 'settle'));
+        var scale = statScale(s, 'settle');
+        if (POSTURE_FIRE_SETTLE) {
+          var poseSeconds = root.BattlePostureTiming.duration(from, stance);
+          if (poseSeconds > 0) {
+            e.postureStartedAt = battle.time;
+            e.postureEndsAt = battle.time + poseSeconds;
+            e.postureFireAt = e.postureEndsAt + root.GTMath.clamp(0.375 + (scale - 1) * 0.3125, 0.25, 0.5);
+          }
+        } else e.fireReadyAt = Math.max(e.fireReadyAt, battle.time + AIM_SETTLE * scale);
         e.stance = stance;
         trail.push({
           at: battle.time,
@@ -365,7 +376,7 @@
         selection = P.select(s, battle, 'fire.personal', {
           threat: !!target,
           reloading: !!s.reloading,
-          settled: battle.time >= e.fireReadyAt,
+          settled: battle.time >= e.fireReadyAt && !(battle.time < e.postureFireAt),
           stationary: !movingTooFast(s) && !s.crawling,
           facing: !!target && facingError(s, posOf(s.target)) <= AIM_CONE,
           setup: !(SA().isMachineGun(s) && !s.setUp && (e.state === 'engage' || s.state === 'hardpoint')),
@@ -422,7 +433,10 @@
           busy: !!s.reloading,
           stationary: !movingTooFast(s) && !s.crawling,
           authorized: fireAuthorized(s, battle),
-          ready: battle.time >= e.burstPauseUntil && battle.time >= e.fireReadyAt,
+          ready:
+            battle.time >= e.burstPauseUntil &&
+            battle.time >= e.fireReadyAt &&
+            !(battle.time < e.postureFireAt),
           facing: !!point && facingError(s, point) <= AIM_CONE
         }).value
       )

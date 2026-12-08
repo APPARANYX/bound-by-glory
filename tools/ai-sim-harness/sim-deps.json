@@ -4339,6 +4339,7 @@
   "scripts/merge_probe_pack.cjs"
  ],
  "tools/ai-sim-harness/projectile-flight-check.js": [
+  "battle/core-runtime.js",
   "battle/modules/14-zz-projectile-flight.js"
  ],
  "tools/ai-sim-harness/prone-terrain-check.js": [
@@ -5531,6 +5532,7 @@
   "battle/modules/21-defender-engineers.js",
   "battle/modules/23-grenades.js",
   "battle/modules/46-macro-relief.js",
+  "battle/movement-resolver.js",
   "battle/obstacle-field.js",
   "battle/scenario-generator.js",
   "battle/skills-lab.js",

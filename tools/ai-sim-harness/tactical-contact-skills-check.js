@@ -772,6 +772,8 @@ test('native emergency cover cancels contact without changing the transition ben
   loadModule(w.r, 'battle/modules/44-combat-urgency.js', { location: w.r.location });
   squad(w);
   micro(w);
+  // Let the shared cover-search interval expire before supplying the emergency cue.
+  w.b.time = Math.max(w.b.time, s.eng._urgentCoverSearchAt || 0);
   w.E.findCover = man => ({
     x: man.root.position.x + 10,
     z: man.root.position.z,

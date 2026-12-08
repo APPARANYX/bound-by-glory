@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('battle/modules/14-zz-projectile-flight.js', 'utf8');
+const core = fs.readFileSync('battle/core-runtime.js', 'utf8');
 function setup(search = '?projectileFlight=1', preview = true) {
   let system,
     hits = [],
@@ -69,7 +70,9 @@ function setup(search = '?projectileFlight=1', preview = true) {
       }
     }
   };
-  vm.runInNewContext(source, { window: root, globalThis: root, console });
+  const globals = { window: root, globalThis: root, console };
+  vm.runInNewContext(core, globals);
+  vm.runInNewContext(source, globals);
   const sim = {
     time: 0,
     random: () => 0.99,
@@ -82,20 +85,35 @@ function setup(search = '?projectileFlight=1', preview = true) {
     faction: 'us',
     weapon: { kind: 'rifle', profile: 'm1-garand', stats: { model: 'm1-garand', range: 450, power: 1 } }
   };
-  function fire(player = false) {
+  function fire(player = false, delay = 0) {
     const shot = {
       origin: { x: 0, y: 1.55, z: 0 },
       dir: { x: 0, y: 0, z: 1 },
       aim: { x: 0, y: 1.55, z: sim.target.z },
       sigma: 0.001
     };
-    return root.BattleProjectileFlight.launch(shooter, sim.target, sim, 0, 0, shot, player);
+    return root.BattleProjectileFlight.launch(shooter, sim.target, sim, 0, delay, shot, player);
   }
   function advance(time) {
     sim.time = time;
     system.onSimulationStep(sim);
   }
   return { root, sim, shooter, fire, advance, hits, resolved, crossing, pins, system };
+}
+{
+  const x = setup();
+  x.fire();
+  x.fire(false, 0.2);
+  x.advance(0.05);
+  x.shooter.eng = { postureStartedAt: 0.1 };
+  x.advance(0.15);
+  x.advance(0.4);
+  assert.equal(
+    x.hits.length,
+    1,
+    'a posture change interrupts the queued round and preserves the airborne one'
+  );
+  assert.equal(x.root.BattleProjectileFlight.summary(x.sim).inFlight, 0);
 }
 {
   const x = setup();

@@ -7,6 +7,10 @@ const { chromium } = require('playwright');
 
 async function soldierDrills(page, out) {
   await Promise.all([page.waitForURL(/labMode=soldier/), page.selectOption('#skillMode', 'soldier')]);
+  await page.waitForSelector('#skillDrill');
+  const soloURL = new URL(page.url());
+  soloURL.searchParams.set('seed', 'soldier-lab-004');
+  await page.goto(soloURL.toString(), { waitUntil: 'domcontentloaded' });
   const drills = [];
   for (const drill of ['own-cover', 'open-ground']) {
     if (drill === 'open-ground') {
@@ -20,13 +24,24 @@ async function soldierDrills(page, out) {
       const markerMeshes = () =>
         __battle__.scene.meshes.filter(mesh => mesh.name.startsWith('objective-')).map(mesh => mesh.name);
       const markers = markerMeshes();
-      lab.advance(60);
+      const motion = [];
+      function sample() {
+        for (let i = 0; i < 65; i++) {
+          lab.advance(1);
+          const soldier = __battle__.rosterOf('us')[0];
+          const lower = soldier._fbx?.lower?.entries.at(-1);
+          if (soldier.moving && soldier.eng?.state === 'bound' && lower)
+            motion.push({ stance: soldier.eng.stance, key: lower.clip.key, phase: lower.t });
+        }
+      }
+      sample();
       const first = lab.snapshot();
       lab.reset();
       const reset = lab.snapshot();
       const resetMarkers = markerMeshes();
-      lab.advance(60);
-      return { wall, markers, resetMarkers, start, first, reset, replay: lab.snapshot() };
+      const movement = motion.slice();
+      sample();
+      return { wall, markers, resetMarkers, start, first, reset, movement, replay: lab.snapshot() };
     });
     assert.equal(result.start.soldier.drill, drill);
     assert.equal(result.start.units.length, 1);
@@ -40,6 +55,36 @@ async function soldierDrills(page, out) {
       assert.ok(!meshes.some(name => name.startsWith('objective-sandbag')), 'no decorative cover meshes');
     }
     assert.ok(result.first.soldier.timeline.some(row => row.contact?.source === 'seen'));
+    if (result.start.soldier.ownCover === 'on') {
+      const timeline = result.first.soldier.timeline;
+      const reserved = timeline.find(row => row.state === 'bound' && row.cover?.status === 'reserved');
+      const arrived = timeline.find(
+        row => row.reason === 'reached cover' && row.cover?.status === 'occupied'
+      );
+      if (drill === 'own-cover') {
+        assert.ok(reserved && arrived, 'the native soldier reserves and reaches a physical wall slot');
+        assert.equal(arrived.cover.id, reserved.cover.id);
+        assert.ok(arrived.at > reserved.at && arrived.at < 10);
+        const crouch = result.movement.filter(row => row.stance === 'crouch');
+        if (crouch.length) {
+          assert.ok(
+            crouch.some(row => /^crouch(?:Run)?[0-9]/.test(row.key)),
+            'moving crouch uses locomotion'
+          );
+          assert.ok(new Set(crouch.map(row => row.phase)).size > 1, 'the lower-body clip advances');
+        }
+        assert.ok(
+          timeline.some(row => row.shots > 0 && row.cover?.id === arrived.cover.id),
+          'fire from the occupied wall slot: ' + JSON.stringify(timeline.slice(-12))
+        );
+      } else {
+        assert.ok(!reserved && !arrived, 'open ground offers no native cover destination');
+      }
+      for (let i = 1; i < timeline.length; i++) {
+        if (timeline[i].posture)
+          assert.equal(timeline[i].shots, timeline[i - 1].shots, 'discharges wait for posture and aim');
+      }
+    }
     assert.equal(result.first.targetDeaths, 0);
     assert.equal(result.first.writerConflicts, 0);
     assert.deepEqual(result.reset.soldier, result.start.soldier);

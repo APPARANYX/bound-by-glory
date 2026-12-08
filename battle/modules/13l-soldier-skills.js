@@ -12,7 +12,7 @@
      record is complete; its owner runs it unchanged. A class gate moved here is read back by its owner
      through `has` (S0: `go-prone`, formerly Engagement's PRONE_ROLES).
    - `dispatched`: a skill Engagement asks `select` for in the soldier tick and executes through existing
-     owners. S0 declares none; S1 (`take-cover`), S2 (`follow-direction`) and S3 (`fall-back`) add them.
+   owners.
 
    Rank, highest first (plan.md): player > received retreat or regroup > stress reaction > controller task
    that moves him (bound, grenade, pinned, station) > soldier skill > controller task that holds him
@@ -25,7 +25,8 @@
   if (root.BattleSoldierSkills) return;
 
   var SEARCH = typeof location !== 'undefined' ? location.search || '' : '',
-    ON = !/[?&]soldierSkills=(?:0|off|false)(?:&|#|$)/i.test(SEARCH);
+    ON = !/[?&]soldierSkills=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
+    TAKE_COVER = !/[?&]soldierCover=(?:0|off|false)(?:&|#|$)/i.test(SEARCH);
 
   function frozen(value) {
     if (value && typeof value === 'object') {
@@ -58,6 +59,18 @@
   });
 
   var SKILLS = frozen([
+    {
+      id: 'take-cover',
+      kind: 'dispatched',
+      classes: 'all',
+      trigger: function (facts) {
+        return TAKE_COVER && (facts.ownCover || facts.personalContact);
+      },
+      owner: 'battle/engagement.js',
+      action: 'claim physical cover, bound to it and fight from it',
+      rank: 'soldier-skill',
+      flag: '?soldierCover=0'
+    },
     {
       id: 'urgent-cover',
       kind: 'retained',
@@ -177,7 +190,7 @@
     });
 
   root.BattleSoldierSkills = frozen({
-    version: 'S0-manifest',
+    version: 'S1-take-cover',
     on: function () {
       return ON;
     },

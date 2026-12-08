@@ -6,7 +6,7 @@
    capability contract accepts it; the ranks match the contract; every infantry class in
    SquadAI.COMPOSITION is a class; classes differ by their lists (go-prone: rifleman and gunner, not
    scout or sergeant, exactly Engagement's old PRONE_ROLES); `?soldierSkills=0` returns the gate to the
-   old table with the same answer; S0 dispatches nothing; the module writes no squad or soldier field.
+   old table with the same answer; cover requires personal contact and yields to senior tasks.
    Fails on code without the module. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -55,7 +55,7 @@ test('every skill is a complete descriptor the contract accepts', () => {
     'unknown rank rejected'
   );
   assert.equal(
-    contract.validateSoldierSkill(Object.assign({}, K.skills[0], { kind: 'dispatched' })),
+    contract.validateSoldierSkill(Object.assign({}, K.skill('go-prone'), { kind: 'dispatched' })),
     false,
     'a dispatched skill needs a pure trigger function'
   );
@@ -99,11 +99,16 @@ test('Engagement reads go-prone from the list, and the old table when the list i
     );
 });
 
-test('S0 dispatches nothing', () => {
+test('take-cover needs personal contact and yields to a moving task, reaction or retreat', () => {
   const { K } = world();
-  assert.equal(K.skills.filter(k => k.kind === 'dispatched').length, 0);
-  for (const drill of ['fire', 'watch', 'suppress', 'prepare', 'march'])
-    assert.equal(K.select({ role: 'rifleman' }, { drill }), null);
+  for (const role of Object.keys(K.classes)) {
+    const soldier = { role };
+    assert.equal(K.select(soldier, {}), null);
+    assert.equal(K.select(soldier, { personalContact: true }), 'take-cover');
+    for (const higher of ['movingTask', 'reacting', 'receivedRetreat'])
+      assert.equal(K.select(soldier, { personalContact: true, [higher]: true }), null);
+  }
+  assert.equal(world('?soldierCover=0').K.select({ role: 'rifleman' }, { personalContact: true }), null);
 });
 
 test('the module writes no squad or soldier field and draws no RNG', () => {
@@ -154,9 +159,9 @@ function fight(search, seed) {
   );
 }
 
-test('same-seed equivalence: ?soldierSkills=0 and the default play the same fight', () => {
+test('same-seed equivalence: the take-cover off flag preserves the S0 fight', () => {
   for (const seed of [11, 23, 57]) {
-    const on = fight('?stressAct=all', seed),
+    const on = fight('?stressAct=all&soldierCover=0', seed),
       off = fight('?stressAct=all&soldierSkills=0', seed);
     assert.equal(on, off, 'seed ' + seed + ' differs');
   }

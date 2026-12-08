@@ -86,6 +86,7 @@ function world(flags = '', taken = true) {
 function ready(w) {
   w.E.commitStance(w.s, w.b, 'crouch', 0.1);
   w.E.stateOf(w.s).fireReadyAt = 0;
+  w.b.time = Math.max(w.b.time, w.s.eng.postureFireAt || 0);
   w.s.root.rotation.y = 0;
 }
 function rows(w) {

@@ -344,6 +344,10 @@ function harness(search) {
           intentPoint: point
         })
       },
+      BattleCoverPositions: {
+        beginSearch: () => true,
+        travelWindow: () => 5
+      },
       BattleEngagement: {
         extend: (slot, name, fn) => {
           if (slot === 'afterDrill') afterDrill = fn;
