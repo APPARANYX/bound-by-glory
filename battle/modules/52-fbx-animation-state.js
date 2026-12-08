@@ -318,12 +318,11 @@
         }
 
         var stance = soldier.prone ? 'prone' : soldier.crouching ? 'crouch' : 'stand',
-          movingToCover = !!(
-            coverLocomotion &&
-            soldier.moving &&
-            soldier.eng &&
-            soldier.eng.state === 'bound'
-          );
+          /* Committed to a cover bound. `soldier.moving` only turns true after the integrator has
+             advanced him (battle-sim stepMovement), so on the tick the bound starts it is still
+             false; commitment, not displacement, decides whether he is changing stance on the move. */
+          boundToCover = !!(coverLocomotion && soldier.eng && soldier.eng.state === 'bound'),
+          movingToCover = !!(boundToCover && soldier.moving);
         var reaction = reactionOf(soldier),
           oldReaction = fx.reaction;
         if (reaction !== oldReaction) {
@@ -352,7 +351,10 @@
           /* Crouch<->prone clips carry the body through the ground change (from standing too). The
          stand<->crouch clips only play from a standstill; on the move the change is a blend, so the
          legs keep walking. */
-          var still = !fx.moving,
+          /* `fx.moving` is this frame's input but last frame's value - it is not assigned until the
+             locomotion block below. A man who crouches and sets off on the same tick would therefore
+             read as still, take the planted stand-to-crouch rise, and slide to cover on in-place legs. */
+          var still = !fx.moving && !boundToCover,
             from = fx.stance;
           fx.transition =
             stance === 'prone'
