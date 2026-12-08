@@ -210,6 +210,20 @@ test('no-window early exits do not build unused maneuver basis; eligible updates
   A.shotEvidence = original;
   clean(w);
 });
+test('recent support receipts survive reload and quiet handback while live support stays strict', () => {
+  const w = world();
+  const s = w.q.members[0];
+  const A = w.r.BattleAmmunition;
+  const original = A.shotEvidence;
+  A.shotEvidence = man => (man === s ? { at: w.b.time - 1 } : original(man, w.b));
+  s.reloading = true;
+  s.eng.state = 'advance';
+  s.target = null;
+  assert.equal(w.E.supportReceipt(s, w.b, w.b.time - 3), true);
+  assert.equal(w.E.supportDischarged(s, w.b, w.b.time - 3), false);
+  A.shotEvidence = original;
+  clean(w);
+});
 test('leader and machine gun require two real forward firing riflemen before a single covered relocation', () => {
   const w = world();
   const Q = w.r.BattleSquadStability;

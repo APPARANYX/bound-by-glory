@@ -1705,6 +1705,28 @@
       (e.state === 'engage' || e.state === 'station' || e.suppressOrder)
     );
   }
+  /* Historical support receipt: a shot that genuinely happened in the recent window remains
+     evidence even if the soldier has since begun reloading or handed back to march. The live
+     support test above intentionally stays stricter for current holder/relocation choices. */
+  function supportReceipt(s, battle, since) {
+    var A = root.BattleAmmunition,
+      shot = A && A.shotEvidence && A.shotEvidence(s, battle);
+    return !!(
+      s &&
+      battle &&
+      shot &&
+      Number.isFinite(shot.at) &&
+      shot.at >= since &&
+      shot.at <= battle.time &&
+      battle.time - shot.at <= 3 &&
+      !s.dead &&
+      !s.isPlayer &&
+      !s.incapacitated &&
+      s.hp > 0 &&
+      s.weapon &&
+      !s.outOfAmmo
+    );
+  }
   /* Squad contact report. Micro state flows up: who can see the enemy, who is pinned, who is
      actually putting rounds out (the base of fire). The Squad Leader (16-squad-plan-stability.js) reads
      this report to decide fire and movement; Engagement only executes a bound it is ordered to. */
@@ -2097,6 +2119,18 @@
     return true;
   }
   var SOLDIER_SKILL_RUNNERS = { 'take-cover': takeCover };
+  /* A controller movement claim outranks a self-started soldier skill. The bound lease names
+     active movers and holders; an open covered-maneuver window also claims the supporters
+     whose cover posts the hop needs. Without both, S1 can steal a planned mover or a
+     supporter's slot and break the squad's covered window. */
+  function controllerMovementTask(s, battle) {
+    var Q = root.BattleSquadStability,
+      role = Q && Q.controllerBound && Q.controllerBound.role(s, battle);
+    if (role) return true;
+    var CM = root.BattleTacticalCoveredManeuver,
+      summary = CM && CM.summary && s.squad ? CM.summary(s.squad) : null;
+    return !!(summary && summary.pendingCover);
+  }
   function soldierSkillTick(s, battle, task, drill) {
     var K = root.BattleSoldierSkills;
     if (!K || !K.on()) return false;
@@ -2108,7 +2142,12 @@
           ? { root: { position: { x: contact.x, z: contact.z } } }
           : null;
     var id = K.select(s, {
-      movingTask: drill === 'bound' || drill === 'grenade' || drill === 'pinned' || drill === 'station',
+      movingTask:
+        drill === 'bound' ||
+        drill === 'grenade' ||
+        drill === 'pinned' ||
+        drill === 'station' ||
+        controllerMovementTask(s, battle),
       reacting: reacting(s),
       receivedRetreat: s.squad && s.squad.commandPhase === 'regroup',
       personalContact: !!threat,
@@ -2376,6 +2415,7 @@
     fireAuthorized: fireAuthorized,
     supportReady: supportReady,
     supportDischarged: supportDischarged,
+    supportReceipt: supportReceipt,
     effectiveFireOn: function () {
       return EFFECTIVE_FIRE;
     },

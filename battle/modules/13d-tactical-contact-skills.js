@@ -12,6 +12,11 @@
     RESUME = !(
       typeof location !== 'undefined' && /[?&]contactFireResume=0(?:&|#|$)/i.test(location.search || '')
     ),
+    /* ?contactTargetFire=0 restores the old role choice: a man whose personal target is not
+       immediately shootable can be diverted to suppress, watch, or march. */
+    TARGET_FIRE = !(
+      typeof location !== 'undefined' && /[?&]contactTargetFire=0(?:&|#|$)/i.test(location.search || '')
+    ),
     /* Grenade policy (see chooseGrenadier). ?controllerGrenade=0 restores the close-assault finisher alone:
        only while the squad's contact is live, only a man standing still, the first eligible in roster order. */
     GRENADE = !(
@@ -399,7 +404,9 @@
           (s.eng && s.eng.urgentBound)
         )
           return;
-        if (s.target && observation(s, sim, st).ready) return;
+        if (TARGET_FIRE) {
+          if (s.target && personalThreatTarget(s) && observation(s, sim, st).inRange) return;
+        } else if (s.target && observation(s, sim, st).ready) return;
         var best = null,
           rating = Infinity;
         if (SUPPRESSOR_SCAN) {
@@ -518,6 +525,15 @@
       if (GRENADE) st.grenadeDiagnostic.rifleBlocked = best.rifleBlocked;
     }
   }
+  /* A personal target is Perception-owned knowledge. For role selection it must be a combat
+     threat: a visible non-threat must not pull a man into the fire drill. */
+  function personalThreatTarget(s) {
+    if (!s || !s.target) return false;
+    var D = root.SquadAI && root.SquadAI.threatDisposition;
+    if (!D) return true;
+    var d = D(s.target);
+    return !!(d && d.combatThreat);
+  }
   /* No shared report becomes a personal target or a permission to shoot. A man without a usable
      line yields locomotion to the march provider; the later covered-bound skill will choose cover. */
   function drill(s, sim, st) {
@@ -536,7 +552,9 @@
     )
       return null;
     var P = root.BattleTacticalSoldierPolicy;
-    var pinned = s.suppressedUntil > sim.time,
+    var observed = null,
+      personalTarget = false,
+      pinned = s.suppressedUntil > sim.time,
       prepare = !pinned && E.fireControlPreparing(s, sim),
       grenade =
         !pinned &&
@@ -547,8 +565,8 @@
         (root.BattleGrenades.pendingOf(s, sim) || root.BattleGrenades.assaultOpportunity(s, sim, GRENADE)),
       canFire = false;
     if (!pinned && !prepare && !grenade && s.target) {
-      var observed = observation(s, sim, st),
-        here = s.root && s.root.position;
+      observed = observation(s, sim, st);
+      var here = s.root && s.root.position;
       canFire = !!(
         observed.inRange &&
         ((observed.visualLine && observed.ballisticLine) ||
@@ -559,12 +577,17 @@
               E.firingLineClear(s, s.target, here, 'stand', sim))))
       );
     }
+    /* A target outside the weapon's engagement range still yields to route movement. An in-range
+       target with a temporarily blocked line stays in the fire drill, which owns observation and
+       physical fire permission. */
+    personalTarget = TARGET_FIRE && personalThreatTarget(s) && !!(observed && observed.inRange);
     return P.select(s, sim, 'drill.contact', {
       blocked: false,
       pinned: pinned,
       prepare: !!prepare,
       grenade: !!grenade,
       canFire: canFire,
+      personalTarget: personalTarget,
       suppress: !!(st && st.roles.has(String(s.id)) && st.points.has(String(s.id))),
       underFire: E.underFireNow(s, sim)
     }).value;

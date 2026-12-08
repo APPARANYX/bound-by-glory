@@ -37,6 +37,12 @@
     states = new WeakMap(),
     teams = ['alpha', 'bravo', 'charlie'],
     MAX_PARALLEL_MOVERS = 3,
+    /* A genuine discharge remains a support receipt after the shooter reloads or
+       hands back to march. ?controllerSupportReceipt=0 restores the old live-support
+       filter for a paired comparison. */
+    SUPPORT_RECEIPT = !/[?&]controllerSupportReceipt=(?:0|off|false)(?:&|#|$)/i.test(
+      typeof location !== 'undefined' ? location.search || '' : ''
+    ),
     /* The read-only command-link preflight is paired with Engagement's delivery
        recovery. One off flag restores the old publish-and-wait behavior. */
     BOUND_RECOVERY = !/[?&]controllerBoundRecovery=0(?:&|#|$)/i.test(
@@ -764,6 +770,12 @@
       note(ctx, st, 'moving', 'replacement-native-mover:' + id);
     }
   }
+  function supportReceipt(ctx, s, since) {
+    var E = root.BattleEngagement;
+    return SUPPORT_RECEIPT && E.supportReceipt
+      ? E.supportReceipt(s, ctx.sim, since)
+      : E.supportDischarged(s, ctx.sim, since);
+  }
   function supports(ctx, st) {
     var E = root.BattleEngagement;
     return men(ctx.squad)
@@ -771,7 +783,7 @@
         return (
           !st.plan.some(function (p) {
             return p.man === s;
-          }) && E.supportDischarged(s, ctx.sim, st.startedAt - 3)
+          }) && supportReceipt(ctx, s, st.startedAt - 3)
         );
       })
       .map(function (s) {
