@@ -136,7 +136,7 @@ test('AGI: aim settles 0.25 to 0.50 seconds after the new pose is complete', () 
     [clumsy, 0.5]
   ]) {
     const e = E.stateOf(s);
-    near(e.postureEndsAt - b.time, 1.5 / 1.8 - 0.3 + 0.2, 1e-9, 'transition');
+    near(e.postureEndsAt - b.time, 1.5 / 1.8 - 0.3 + 0.25, 1e-9, 'transition');
     near(e.postureFireAt - e.postureEndsAt, settle, 1e-9, 'posture recovery');
   }
   const flat = world({ stats: false }),

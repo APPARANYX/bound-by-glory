@@ -44,12 +44,12 @@
       'prone>stand': 1.4
     }),
     exitLead = 0.3,
-    blend = 0.2;
+    exitBlend = 0.25;
   root.BattlePostureTiming = Object.freeze({
     clips: postureClips,
     procedural: proceduralPosture,
     exitLead: exitLead,
-    blend: blend,
+    exitBlend: exitBlend,
     interruptedRound: function (s, firedAt, launchAt) {
       var e = s && s.eng;
       return !!(e && e.postureStartedAt >= firedAt && e.postureStartedAt <= launchAt);
@@ -70,7 +70,7 @@
         ];
       return Math.max(
         proceduralPosture[from + '>' + to] || 0,
-        authored.duration / authored.rate - exitLead + blend
+        authored.duration / authored.rate - exitLead + exitBlend
       );
     }
   });

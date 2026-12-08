@@ -359,7 +359,7 @@
               fx.lower,
               clips[fx.transition],
               root.BattlePostureTiming.clips[fx.transition].rate,
-              root.BattlePostureTiming.blend,
+              0.2,
               true,
               false
             );
@@ -512,7 +512,7 @@
           clip = clips[family + fx.sector];
           rate = clamp(speed / (clip.speed || 1.5), 0.55, 1.8);
         }
-        setClip(fx.lower, clip, rate, 0.25, false, true);
+        setClip(fx.lower, clip, rate, root.BattlePostureTiming.exitBlend, false, true);
 
         /* During an actual upright AI sprint, the authored Sprint clip must
          * own BOTH halves of the pose. Target memory stays with Engagement;
