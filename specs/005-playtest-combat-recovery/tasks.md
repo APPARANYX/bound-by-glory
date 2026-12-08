@@ -9,7 +9,7 @@
 
 ## Phase 1: Setup and ownership
 
-- [ ] T001 Link this spec and plan from tracking issue #863 and record the owner of each capability in `specs/005-playtest-combat-recovery/plan.md` (FR-001, FR-005, FR-008, FR-011, FR-014, FR-017, FR-020) Status: Planned
+- [X] T001 Link this spec and plan from tracking issue #863 and record the owner of each capability in `specs/005-playtest-combat-recovery/plan.md` (FR-001, FR-005, FR-008, FR-011, FR-014, FR-017, FR-020) Status: Done — [tracking comment](https://github.com/APPARANYX/bound-by-glory/issues/863#issuecomment-7503106463), [PR #867](https://github.com/APPARANYX/bound-by-glory/pull/867), commit `5a62046a`
 - [ ] T002 [P] Confirm in `tools/ai-sim-harness/fixtures/wire-map-baseline.json` that no runtime writer is added, or list each approved exception with role and reason; run `tools/ai-sim-harness/wire-map-check.js` (FR-001, FR-011, FR-014) Status: Planned
 
 ## Phase 2: User Story 1 - A target-bearing soldier fights instead of being diverted (P1, slice R1)
