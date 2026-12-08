@@ -33,6 +33,10 @@ const json = res => JSON.parse(res.content[0].text);
 try {
   const names = (await client.listTools()).tools.map(t => t.name).sort();
   assert.ok(names.includes('battle_status') && names.includes('battle_screenshot'), names.join(','));
+  assert.ok(
+    names.includes('battle_engagement') && names.includes('battle_find'),
+    'participation readings are registered: ' + names.join(',')
+  );
   assert.ok(!names.some(n => /eval|script|exec/.test(n)), 'no code-execution tool');
 
   let res = await call('battle_status');

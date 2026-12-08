@@ -3,9 +3,13 @@
    to a local MCP server (tools/agent-bridge-mcp, default ws://127.0.0.1:8765) that relays agent calls.
    Observe calls only read state and reuse BattleDiagnosticsExport / BattleAITimeline; the soldiers and
    reactions readings carry per-man condition (module 17 stress/band, declared in its READERS table)
-   and the squad/general reaction table. Controls use the
+   and the squad/general reaction table, plus each man's facing and what he is aiming at. `engagement`
+   and `find` answer "who is actually fighting" and "which squad is worth looking at" without walking
+   the timeline. Heavy payloads (the loops body, the timeline observer, mission evidence, the dead) are
+   opt-in so a reading fits a reply budget. Controls use the
    same operator entry points as the page UI and Skills Lab (pause, resume, setTimeScale, the fixed-step
-   clock, restart); the bridge never writes squad, soldier, order or movement state and has no eval. */
+   clock, restart); the bridge never writes squad, soldier, order or movement state and has no eval.
+   The camera is presentation only: it may be moved and pointed, and the reply says whether it moved. */
 (function (root) {
   'use strict';
   if (typeof document === 'undefined' || typeof location === 'undefined') return;
@@ -56,6 +60,53 @@
     for (var i = 0; i < all.length; i++) if (String(all[i].id) === String(id)) return all[i];
     return null;
   }
+  function heightAtOf(s, x, z) {
+    return (s.heightAt && s.heightAt(x, z)) || 0;
+  }
+  function wrapPi(a) {
+    while (a > Math.PI) a -= 2 * Math.PI;
+    while (a < -Math.PI) a += 2 * Math.PI;
+    return a;
+  }
+  function deg(rad) {
+    return r((rad * 180) / Math.PI, 1);
+  }
+  /* Where a man is looking. Module 15g writes root.rotation.y = atan2(forward.x, forward.z),
+     so forward is (sin yaw, cos yaw) on the x/z plane. */
+  function facingOf(m) {
+    var rot = m && m.root && m.root.rotation;
+    if (!rot || !Number.isFinite(+rot.y)) return null;
+    var yaw = +rot.y;
+    return {
+      yaw: r(yaw, 3),
+      deg: deg(yaw),
+      forward: [r(Math.sin(yaw), 3), r(Math.cos(yaw), 3)]
+    };
+  }
+  /* What a man is actually aiming at: perception's target resolved to a position, a range and a
+     bearing off his own bore. Null when perception has given him no target - which is itself the
+     reading you want, since `engage` is gated on this field. */
+  function aimOf(m) {
+    var t = m && m.target;
+    if (!t || !t.root || !t.root.position) return null;
+    var p = m.root && m.root.position;
+    if (!p) return null;
+    var tp = t.root.position,
+      dx = tp.x - p.x,
+      dz = tp.z - p.z,
+      bearing = Math.atan2(dx, dz),
+      rot = m.root.rotation,
+      off = rot && Number.isFinite(+rot.y) ? wrapPi(bearing - +rot.y) : null;
+    return {
+      targetId: t.id != null ? t.id : null,
+      targetFaction: t.faction || null,
+      targetDead: !!t.dead,
+      pos: [r(tp.x), r(tp.z)],
+      range: r(Math.sqrt(dx * dx + dz * dz)),
+      bearingDeg: deg(bearing),
+      offBoreDeg: off == null ? null : deg(off)
+    };
+  }
   function flags() {
     var out = {};
     new URLSearchParams(location.search || '').forEach(function (v, k) {
@@ -70,6 +121,23 @@
   }
 
   /* ---- observe ---- */
+  /* `alive` rises again when reinforcement squads arrive, so it is not a loss measure. `roster`
+     (every man ever fielded) and `dead` (men actually down) make attrition readable alongside it. */
+  function sideOf(s, f) {
+    var side = (s.factions && s.factions[f]) || null,
+      roster = (s._roster && s._roster[f]) || [],
+      dead = 0;
+    roster.forEach(function (m) {
+      if (m && m.dead) dead++;
+    });
+    return {
+      alive: side ? side.alive : null,
+      kills: side ? side.kills : null,
+      squads: side ? side.squads.length : 0,
+      roster: roster.length,
+      dead: dead
+    };
+  }
   function statusOf() {
     var s = sim(),
       f = s.factions || {};
@@ -84,22 +152,35 @@
       paused: !!s.paused,
       timeScale: r(s.timeScale, 2),
       winner: s.winner || null,
-      us: {
-        alive: f.us ? f.us.alive : null,
-        kills: f.us ? f.us.kills : null,
-        squads: f.us ? f.us.squads.length : 0
-      },
-      ge: {
-        alive: f.ge ? f.ge.alive : null,
-        kills: f.ge ? f.ge.kills : null,
-        squads: f.ge ? f.ge.squads.length : 0
-      },
+      us: sideOf(s, 'us'),
+      ge: sideOf(s, 'ge'),
       camera: (s.scene && s.scene.activeCamera && s.scene.activeCamera.name) || null
     };
+  }
+  /* The exporter embeds the whole `mission.observations` evidence blob in every squad row, which
+     overflows any sane reply budget at five squads. Default to a slim row; `verbose` restores it. */
+  function slimSquadRow(row) {
+    if (!row || typeof row !== 'object') return row;
+    var out = {},
+      k;
+    for (k in row) if (Object.prototype.hasOwnProperty.call(row, k)) out[k] = row[k];
+    if (out.mission && typeof out.mission === 'object') {
+      var mission = {},
+        j;
+      for (j in out.mission)
+        if (Object.prototype.hasOwnProperty.call(out.mission, j) && j !== 'observations')
+          mission[j] = out.mission[j];
+      if (out.mission.observations) mission.observationsOmitted = true;
+      out.mission = mission;
+    }
+    if (out.fireControlTrail && out.fireControlTrail.length != null)
+      out.fireControlTrail = out.fireControlTrail.length;
+    return out;
   }
   function squads(params) {
     var s = sim(),
       faction = params && params.faction,
+      verbose = !!(params && params.verbose),
       X = root.BattleDiagnosticsExport,
       list = X && X.compact ? X.compact(s).squads || [] : null;
     if (!list)
@@ -110,7 +191,8 @@
       list = list.filter(function (x) {
         return x.faction === faction;
       });
-    return { time: r(s.time, 2), squads: list };
+    if (!verbose) list = list.map(slimSquadRow);
+    return { time: r(s.time, 2), verbose: verbose, squads: list };
   }
   /* Per-man condition (module 17): stress, band, peak, floor, cover, wounds, fled. Declared in
      module 17's READERS table as an export reader; null when the mind module is absent. */
@@ -134,7 +216,18 @@
     var s = sim(),
       sq = findSquad(s, params && params.squad);
     if (!sq) throw new Error('unknown squad ' + (params && params.squad));
-    var now = +s.time || 0;
+    var now = +s.time || 0,
+      includeDead = !!(params && params.includeDead),
+      all = sq.members || [],
+      deadCount = 0;
+    all.forEach(function (m) {
+      if (m && m.dead) deadCount++;
+    });
+    /* Dead men keep their engagement, mover and mind fields, so they otherwise pollute a squad
+       reading. Default to the living; `includeDead` brings the bodies back for corpse-state work. */
+    var members = all.filter(function (m) {
+      return m && (includeDead || !m.dead);
+    });
     return {
       time: r(s.time, 2),
       squad: sq.id,
@@ -142,8 +235,10 @@
       state: sq.state || null,
       captainAlive: sq.captainAlive !== false,
       inContact: !!sq.inContact,
+      dead: deadCount,
+      includeDead: includeDead,
       mind: squadMind(sq),
-      soldiers: (sq.members || []).map(function (m) {
+      soldiers: members.map(function (m) {
         var p = m.root && m.root.position,
           d = m.destination,
           w = m.weapon || {},
@@ -158,6 +253,8 @@
           speed: r(m.moveSpeed || 0),
           engagement: (m.eng && m.eng.state) || null,
           target: (m.target && m.target.id) || null,
+          facing: facingOf(m),
+          aim: aimOf(m),
           mover: { owner: last.owner || null, kind: last.kind || null, reason: last.reason || null },
           stop: m._movementStopReason || null,
           suppressed: (+m.suppressedUntil || 0) > now,
@@ -267,33 +364,200 @@
     });
     return { time: r(s.time, 2), factions: factions, squads: squads, reacting: reacting };
   }
+  /* Who is actually in the fight. One small reading instead of digging a faction engagement
+     histogram out of the timeline samples: per faction the engagement-state counts, and per squad
+     how many men hold a target, are in `engage`, are in cover, prone, suppressed or stopped.
+     `engage` is gated on a man holding a target, so withTarget and engaged move together. */
+  function engagement(params) {
+    var s = sim(),
+      faction = params && params.faction,
+      now = +s.time || 0,
+      factions = {},
+      rows = [];
+    ['us', 'ge'].forEach(function (f) {
+      if (faction && faction !== f) return;
+      var agg = {
+        alive: 0,
+        inContactSquads: 0,
+        menInContactSquads: 0,
+        withTarget: 0,
+        engaged: 0,
+        inCover: 0,
+        prone: 0,
+        crouching: 0,
+        suppressed: 0,
+        stopped: 0,
+        states: {}
+      };
+      ((s.factions && s.factions[f] && s.factions[f].squads) || []).forEach(function (sq) {
+        var row = {
+          id: sq.id,
+          faction: f,
+          state: sq.state || null,
+          inContact: !!sq.inContact,
+          alive: 0,
+          withTarget: 0,
+          engaged: 0,
+          inCover: 0,
+          prone: 0,
+          suppressed: 0,
+          stopped: 0,
+          states: {}
+        };
+        (sq.members || []).forEach(function (m) {
+          if (!m || m.dead) return;
+          var eng = (m.eng && m.eng.state) || 'none',
+            mind = mindOf(m);
+          agg.alive++;
+          row.alive++;
+          agg.states[eng] = (agg.states[eng] || 0) + 1;
+          row.states[eng] = (row.states[eng] || 0) + 1;
+          if (m.target) {
+            agg.withTarget++;
+            row.withTarget++;
+          }
+          if (eng === 'engage') {
+            agg.engaged++;
+            row.engaged++;
+          }
+          if (mind && mind.inCover) {
+            agg.inCover++;
+            row.inCover++;
+          }
+          if (m.prone) {
+            agg.prone++;
+            row.prone++;
+          }
+          if (m.crouching || m.tacticalCrouch) agg.crouching++;
+          if ((+m.suppressedUntil || 0) > now) {
+            agg.suppressed++;
+            row.suppressed++;
+          }
+          if (!+m.moveSpeed) {
+            agg.stopped++;
+            row.stopped++;
+          }
+        });
+        if (sq.inContact) {
+          agg.inContactSquads++;
+          agg.menInContactSquads += row.alive;
+        }
+        rows.push(row);
+      });
+      factions[f] = agg;
+    });
+    return { time: r(s.time, 2), factions: factions, squads: rows };
+  }
+  /* Jump straight to the squad worth looking at instead of polling each one. Filters read the same
+     state the other observe calls expose and write nothing. */
+  function find(params) {
+    var s = sim(),
+      p = params || {},
+      out = [];
+    allSquads(s).forEach(function (sq) {
+      if (p.faction && sq.faction !== p.faction) return;
+      var men = alive(sq);
+      if (!men.length && !p.includeEmpty) return;
+      var withTarget = 0,
+        engaged = 0,
+        stoppedArrived = 0,
+        inCover = 0;
+      men.forEach(function (m) {
+        if (m.target) withTarget++;
+        if (m.eng && m.eng.state === 'engage') engaged++;
+        if (!+m.moveSpeed && m._movementStopReason === 'arrived') stoppedArrived++;
+        var mind = mindOf(m);
+        if (mind && mind.inCover) inCover++;
+      });
+      if (p.inContact != null && !!sq.inContact !== !!p.inContact) return;
+      if (p.noTargets && withTarget > 0) return;
+      if (p.stalled && !(men.length && stoppedArrived === men.length)) return;
+      if (p.minAlive != null && men.length < +p.minAlive) return;
+      out.push({
+        id: sq.id,
+        faction: sq.faction,
+        state: sq.state || null,
+        commandPhase: sq.commandPhase || null,
+        alive: men.length,
+        inContact: !!sq.inContact,
+        withTarget: withTarget,
+        engaged: engaged,
+        stoppedArrived: stoppedArrived,
+        inCover: inCover
+      });
+    });
+    return { time: r(s.time, 2), matches: out.length, squads: out };
+  }
   function timeline(params) {
     var s = sim(),
       T = root.BattleAITimeline;
     if (!T || !T.snapshot) throw new Error('AI timeline recorder not loaded');
     var snap = T.snapshot(s),
       since = Number(params && params.since),
-      maxSamples = Math.max(0, Math.min(120, Number((params && params.samples) || 10)));
+      kinds = params && params.kinds,
+      /* The observer carries full per-frame rosters and dwarfs everything else - a 176 s window ran
+         to about 4 MB. Both it and the 1 s samples are now opt-in. */
+      wantObserver = !!(params && params.observer),
+      maxSamples = Math.max(0, Math.min(120, Number((params && params.samples) || 0)));
     if (!Number.isFinite(since)) since = Math.max(0, (+s.time || 0) - 30);
+    var markers = (snap.markers || []).filter(function (m) {
+      return (+m.t || 0) >= since;
+    });
+    if (Array.isArray(kinds) && kinds.length)
+      markers = markers.filter(function (m) {
+        return kinds.indexOf(m.kind) >= 0;
+      });
     return {
       time: r(s.time, 2),
       since: since,
-      markers: (snap.markers || []).filter(function (m) {
-        return (+m.t || 0) >= since;
-      }),
+      markerCount: markers.length,
+      markers: markers,
       samples: (snap.samples || []).slice(-maxSamples),
-      observer: snap.observer || null
+      observer: wantObserver ? snap.observer || null : null,
+      observerOmitted: !wantObserver
     };
+  }
+  /* Pull the loop alerts out of the loops payload. The payload is dominated by the tactical
+     snapshot, and a reply budget truncates the head, so the alerts - the only reason to ask for
+     this kind - were unreachable. Bounded walk: skips the known-huge evidence subtree. */
+  function collectAlerts(node, out, depth) {
+    out = out || [];
+    depth = depth || 0;
+    if (!node || typeof node !== 'object' || depth > 6 || out.length >= 500) return out;
+    if (Array.isArray(node)) {
+      for (var i = 0; i < node.length && out.length < 500; i++) collectAlerts(node[i], out, depth + 1);
+      return out;
+    }
+    if (node.kind === 'loop-alert' || node.diagnosticKind) {
+      out.push(node);
+      return out;
+    }
+    for (var k in node)
+      if (Object.prototype.hasOwnProperty.call(node, k) && k !== 'observations' && out.length < 500)
+        collectAlerts(node[k], out, depth + 1);
+    return out;
   }
   function diagnostics(params) {
     var s = sim(),
       X = root.BattleDiagnosticsExport,
-      kind = (params && params.kind) || 'compact';
+      kind = (params && params.kind) || 'compact',
+      verbose = !!(params && params.verbose);
     if (!X) throw new Error('diagnostics export not loaded');
     if (kind === 'compact') return X.compact(s);
     if (kind !== 'full' && kind !== 'loops' && kind !== 'orders')
       throw new Error('kind must be compact|full|loops|orders');
-    return X.snapshot(kind, s);
+    var payload = X.snapshot(kind, s);
+    if (kind === 'loops' && !verbose) {
+      var alerts = collectAlerts(payload);
+      return {
+        type: 'battle-ai-loop-alerts',
+        time: r(s.time, 2),
+        count: alerts.length,
+        alerts: alerts,
+        note: 'alerts only; pass verbose for the full loops payload'
+      };
+    }
+    return payload;
   }
 
   /* ---- operator controls (same entry points as the page UI and Skills Lab) ---- */
@@ -358,19 +622,44 @@
     }, 150);
     return { reloading: url };
   }
+  /* Move the active camera, not just its aim. The page's default `cam` is a UniversalCamera, which
+     has no `radius`, so the old distance argument was silently dropped and setTarget only swung the
+     camera where it stood - from a kilometre away that looked like nothing happened. ArcRotate
+     cameras (?follow=1 / ?orbit=1) take setPosition; free cameras take a direct position write.
+     The reply now says which camera answered and whether it actually moved. */
+  function placeCamera(cam, from, look) {
+    var V = root.BABYLON && root.BABYLON.Vector3,
+      moved = false;
+    if (typeof cam.setTarget === 'function' && V) cam.setTarget(new V(look.x, look.y, look.z));
+    if (from) {
+      if (typeof cam.setPosition === 'function' && V) {
+        cam.setPosition(new V(from.x, from.y, from.z));
+        moved = true;
+      } else if (cam.position && Number.isFinite(+cam.position.x)) {
+        cam.position.x = from.x;
+        cam.position.y = from.y;
+        cam.position.z = from.z;
+        moved = true;
+      }
+    }
+    return moved;
+  }
   function camera(params) {
     var s = sim(),
       cam = s.scene && s.scene.activeCamera,
+      p = params || {},
+      mode = p.mode || 'target',
+      man = null,
       at = null;
     if (!cam || typeof cam.setTarget !== 'function') throw new Error('active camera cannot be aimed');
-    if (params && params.soldier != null) {
-      var m = findSoldier(s, params.soldier);
-      if (!m || !m.root) throw new Error('unknown soldier ' + params.soldier);
-      at = m.root.position;
-    } else if (params && params.squad != null) {
-      var sq = findSquad(s, params.squad),
+    if (p.soldier != null) {
+      man = findSoldier(s, p.soldier);
+      if (!man || !man.root) throw new Error('unknown soldier ' + p.soldier);
+      at = man.root.position;
+    } else if (p.squad != null) {
+      var sq = findSquad(s, p.squad),
         men = alive(sq);
-      if (!men.length) throw new Error('squad ' + params.squad + ' has nobody alive');
+      if (!men.length) throw new Error('squad ' + p.squad + ' has nobody alive');
       var x = 0,
         z = 0;
       men.forEach(function (o) {
@@ -378,23 +667,86 @@
         z += o.root.position.z;
       });
       at = { x: x / men.length, z: z / men.length };
-    } else if (params && Number.isFinite(+params.x) && Number.isFinite(+params.z))
-      at = { x: +params.x, z: +params.z };
+    } else if (Number.isFinite(+p.x) && Number.isFinite(+p.z)) at = { x: +p.x, z: +p.z };
     else throw new Error('give soldier, squad, or x and z');
-    var y = s.heightAt ? s.heightAt(at.x, at.z) || 0 : 0;
-    cam.setTarget(new BABYLON.Vector3(at.x, y + 1, at.z));
-    if (params && Number.isFinite(+params.distance) && 'radius' in cam) cam.radius = +params.distance;
-    return { camera: cam.name || null, target: [r(at.x), r(y + 1), r(at.z)] };
+
+    var ground = heightAtOf(s, at.x, at.z),
+      distance = Number.isFinite(+p.distance) ? +p.distance : 12,
+      height = Number.isFinite(+p.height) ? +p.height : 2.4,
+      out = {
+        camera: cam.name || null,
+        mode: mode,
+        target: [r(at.x), r(ground + 1), r(at.z)],
+        moved: false
+      };
+
+    if (mode === 'forward' || mode === 'shoulder' || mode === 'eyes') {
+      if (!man) throw new Error('mode ' + mode + ' needs a soldier');
+      var facing = facingOf(man);
+      if (!facing) throw new Error('soldier ' + p.soldier + ' has no facing to follow');
+      var fx = facing.forward[0],
+        fz = facing.forward[1],
+        /* eyes: sit at the man's head. forward/shoulder: sit behind him looking down his bore. */
+        back = mode === 'eyes' ? 0 : distance,
+        eye = mode === 'eyes' ? 1.7 : height,
+        px = at.x - fx * back,
+        pz = at.z - fz * back,
+        ahead = Number.isFinite(+p.lookAhead) ? +p.lookAhead : 60,
+        lx = at.x + fx * ahead,
+        lz = at.z + fz * ahead;
+      out.moved = placeCamera(
+        cam,
+        { x: px, y: heightAtOf(s, px, pz) + eye, z: pz },
+        { x: lx, y: ground + 1.6, z: lz }
+      );
+      out.facing = facing;
+      out.lookAt = [r(lx), r(ground + 1.6), r(lz)];
+      out.aim = aimOf(man);
+      if (!out.moved) out.note = 'camera has no movable position; aim only';
+      return out;
+    }
+
+    /* Plain aim. Honour distance on any camera: ArcRotate keeps using radius, everything else gets
+       pulled to the requested distance along its current look direction. */
+    if (Number.isFinite(+p.distance) && 'radius' in cam) {
+      cam.radius = +p.distance;
+      out.moved = true;
+      out.radius = +p.distance;
+    }
+    var placed = null;
+    if (!out.moved && Number.isFinite(+p.distance) && cam.position && Number.isFinite(+cam.position.x)) {
+      var dx = cam.position.x - at.x,
+        dz = cam.position.z - at.z,
+        len = Math.sqrt(dx * dx + dz * dz) || 1,
+        nx = at.x + (dx / len) * distance,
+        nz = at.z + (dz / len) * distance;
+      placed = { x: nx, y: heightAtOf(s, nx, nz) + height, z: nz };
+    }
+    var m = placeCamera(cam, placed, { x: at.x, y: ground + 1, z: at.z });
+    out.moved = out.moved || m;
+    if (man) {
+      out.facing = facingOf(man);
+      out.aim = aimOf(man);
+    }
+    if (!out.moved && Number.isFinite(+p.distance))
+      out.note = 'camera has no movable position or radius; distance ignored';
+    return out;
   }
+  /* Frame and shoot in one call: any camera argument is applied first, so an over-the-shoulder
+     screenshot of one man no longer needs two round trips. */
   function screenshot(params) {
     var s = sim(),
-      engine = s.scene.getEngine(),
+      p = params || {},
+      framed = null;
+    if (p.soldier != null || p.squad != null || (Number.isFinite(+p.x) && Number.isFinite(+p.z)))
+      framed = camera(p);
+    var engine = s.scene.getEngine(),
       cam = s.scene.activeCamera,
-      width = Math.max(160, Math.min(1600, Number((params && params.width) || 800)));
+      width = Math.max(160, Math.min(1600, Number(p.width || 800)));
     if (!root.BABYLON || !BABYLON.Tools || !BABYLON.Tools.CreateScreenshotAsync)
       throw new Error('Babylon screenshot API unavailable');
     return BABYLON.Tools.CreateScreenshotAsync(engine, cam, { width: width }).then(function (dataUrl) {
-      return { time: r(s.time, 2), width: width, dataUrl: dataUrl };
+      return { time: r(s.time, 2), width: width, framed: framed, dataUrl: dataUrl };
     });
   }
 
@@ -405,6 +757,8 @@
     reactions: reactions,
     timeline: timeline,
     diagnostics: diagnostics,
+    engagement: engagement,
+    find: find,
     pause: pause,
     resume: resume,
     setSpeed: setSpeed,

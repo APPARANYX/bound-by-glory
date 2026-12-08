@@ -30,7 +30,7 @@ function fakeSim() {
     _macroMission: { intent: 'attack', action: 'advance', status: 'active', objectiveId: 'obj-1' },
     mind: { n: 2, mean: 0.4, max: 0.7, shaken: 0, rattled: 1, broken: 0 },
     members: [
-      man(1, 0, 0),
+      man(1, 0, 0, { eng: { state: 'engage' }, _movementStopReason: 'arrived', moveSpeed: 0 }),
       man(2, 2, 0, {
         eng: { state: 'cower' },
         suppressedUntil: 99,
@@ -42,12 +42,15 @@ function fakeSim() {
       })
     ]
   };
+  /* man 1 faces +x (yaw pi/2) and is tracking the GE man at (100, 50). */
+  usSquad.members[0].root.rotation = { x: 0, y: Math.PI / 2, z: 0 };
   const geSquad = {
     id: 'ge-1',
     faction: 'ge',
     state: 'defend',
-    members: [man(3, 100, 50), man(4, 0, 0, { dead: true })]
+    members: [man(3, 100, 50, { faction: 'ge' }), man(4, 0, 0, { dead: true, eng: { state: 'cower' } })]
   };
+  usSquad.members[0].target = geSquad.members[0];
   const sim = {
     time: 12.3456,
     timeLimit: 600,
@@ -205,6 +208,54 @@ function load(search) {
   const rxGe = await A.call('reactions', { faction: 'ge' });
   assert.deepEqual(Object.keys(rxGe.factions), ['ge'], 'faction filter narrows the table');
   console.log('PASS soldiers carry condition and reactions tables every layer');
+
+  // 3b. Facing and aim: what a man is looking at and shooting at.
+  const shooter = men.soldiers.find(m => m.id === 1);
+  assert.equal(shooter.facing.deg, 90, 'yaw pi/2 reads as 90 degrees');
+  assert.deepEqual(plain(shooter.facing.forward), [1, 0], 'forward is (sin yaw, cos yaw)');
+  assert.equal(shooter.aim.targetId, 3, 'aim resolves perception target to the man');
+  assert.deepEqual(plain(shooter.aim.pos), [100, 50]);
+  assert.equal(shooter.aim.range, 111.8, 'range to the target');
+  assert.equal(shooter.aim.bearingDeg, 63.4, 'bearing to the target');
+  assert.equal(shooter.aim.offBoreDeg, -26.6, 'bearing off his own bore');
+  assert.equal(men.soldiers[1].aim, null, 'no target means no aim, which is the reading we want');
+
+  // 3c. Dead men are out of the reading unless asked for.
+  const geLiving = await A.call('soldiers', { squad: 'ge-1' });
+  assert.deepEqual(plain(geLiving.soldiers.map(m => m.id)), [3], 'dead men are excluded by default');
+  assert.equal(geLiving.dead, 1, 'but they are counted');
+  const geAll = await A.call('soldiers', { squad: 'ge-1', includeDead: true });
+  assert.deepEqual(plain(geAll.soldiers.map(m => m.id)), [3, 4], 'includeDead brings the bodies back');
+  console.log('PASS soldiers carry facing and aim, and exclude the dead by default');
+
+  // 3d. Engagement: who is actually fighting.
+  const eng = await A.call('engagement', { faction: 'us' });
+  assert.equal(eng.factions.us.alive, 2);
+  assert.equal(eng.factions.us.withTarget, 1, 'one man holds a target');
+  assert.equal(eng.factions.us.engaged, 1, 'engage is gated on holding a target');
+  assert.equal(eng.factions.us.prone, 1);
+  assert.equal(eng.factions.us.suppressed, 1);
+  assert.equal(eng.factions.us.states.engage, 1);
+  assert.equal(eng.factions.us.states.cower, 1);
+  assert.equal(Object.keys(eng.factions).length, 1, 'faction filter narrows the table');
+
+  // 3e. Find: jump to the squad worth looking at.
+  const noTargets = await A.call('find', { noTargets: true });
+  assert.deepEqual(plain(noTargets.squads.map(x => x.id)), ['ge-1'], 'us-1 has a target, ge-1 does not');
+  const contact = await A.call('find', { inContact: true });
+  assert.deepEqual(plain(contact.squads.map(x => x.id)), ['us-1']);
+  const everySquad = await A.call('find', {});
+  assert.equal(everySquad.matches, 2);
+  console.log('PASS engagement and find report participation without digging through the timeline');
+
+  // 3f. Attrition is readable even though reinforcements lift `alive`.
+  assert.equal(st.us.dead, 0);
+  assert.equal(st.ge.dead, 1, 'dead counts men actually down, unlike alive');
+  assert.equal(st.ge.roster, 2);
+
+  // 3g. Big payloads are opt-in.
+  const slim = await A.call('squads', {});
+  assert.equal(slim.verbose, false);
   await assert.rejects(A.call('timeline'), /timeline recorder not loaded/);
   await assert.rejects(A.call('eval', { code: '1' }), /unknown method/);
   await assert.rejects(A.call('constructor'), /unknown method/);
@@ -230,6 +281,21 @@ function load(search) {
   assert.equal(sim.timeScale, 16, 'speed restored after stepping');
   const cam = await A.call('camera', { squad: 'us-1' });
   assert.deepEqual(plain(cam.target), [1, 3, 0]);
+  assert.equal(cam.mode, 'target');
+  /* Forward mode looks down the man's own bore. The fake camera has no movable position, so the
+     reply must say so rather than reporting a move it did not make. */
+  const fwd = await A.call('camera', { soldier: 1, mode: 'forward', distance: 10, lookAhead: 50 });
+  assert.equal(fwd.mode, 'forward');
+  assert.equal(fwd.facing.deg, 90);
+  assert.deepEqual(plain(fwd.lookAt), [50, 3.6, 0], 'looks 50 m down the bore (+x)');
+  assert.equal(fwd.aim.targetId, 3, 'forward mode reports what he is aiming at');
+  assert.equal(fwd.moved, false, 'this camera cannot be moved');
+  assert.match(fwd.note, /aim only/, 'and says so instead of failing silently');
+  /* A radius camera still honours distance the old way. */
+  const far = await A.call('camera', { squad: 'us-1', distance: 42 });
+  assert.equal(far.radius, 42);
+  assert.equal(far.moved, true);
+  await assert.rejects(A.call('camera', { squad: 'us-1', mode: 'forward' }), /needs a soldier/);
   await A.call('restart');
   assert.ok(calls.some(c => c[0] === 'restart'));
   const re = await A.call('reload', { flags: { seed: '9', follow: '1', agentBridgePort: null } });
