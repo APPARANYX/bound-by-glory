@@ -142,6 +142,8 @@
     st.rounds.push(projectile);
     st.fired++;
     st.maxConcurrent = Math.max(st.maxConcurrent, st.rounds.length);
+    // Presentation can snapshot its muzzle against the immutable origin reported at impact.
+    if (sim.onProjectileLaunch) sim.onProjectileLaunch(shooter, origin);
     /* A pending launch is NOT a confirmed hit. The player HUD updates only
        when the actual later segment intersects an enemy body. */
     return player ? { pending: true, origin: origin, aim: shot.aim, flight: true } : null;
