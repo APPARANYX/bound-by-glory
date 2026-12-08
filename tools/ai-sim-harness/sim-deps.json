@@ -4339,6 +4339,7 @@
   "scripts/merge_probe_pack.cjs"
  ],
  "tools/ai-sim-harness/projectile-flight-check.js": [
+  "battle/core-runtime.js",
   "battle/modules/14-zz-projectile-flight.js"
  ],
  "tools/ai-sim-harness/prone-terrain-check.js": [
