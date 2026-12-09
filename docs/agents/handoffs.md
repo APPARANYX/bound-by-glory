@@ -1,6 +1,6 @@
 # Muse QA requests and agent handoffs
 
-**Kind:** mandatory procedure, read when you request browser QA or a benchmark, push to a PR Kit is testing, or hand work to another agent. Index: [working rules](working-rules.md).
+**Kind:** mandatory procedure, read when you request browser QA or a benchmark, push to a PR Kit is testing, or hand work to another agent. Index: [working rules](working-rules.md). Assigned a loop role instead? Start at [agent roles](roles/README.md).
 
 <!-- Moved from docs/agents/working-rules.md at d15687b. -->
 
