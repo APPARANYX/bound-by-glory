@@ -304,6 +304,12 @@
   var ORDER_LIFETIME = !/[?&]orderLifetime=(?:0|off|false)(?:&|#|$)/i.test(
     typeof location !== 'undefined' ? location.search || '' : ''
   );
+  /* R4: a transient contact/skill stand-down keeps the adopted movement identity and resolver
+     authority; it does not release and recreate the order. ?stableStandDown=0 restores the old
+     finish/re-publish behavior. */
+  var STABLE_STAND_DOWN = !/[?&]stableStandDown=(?:0|off|false)(?:&|#|$)/i.test(
+    typeof location !== 'undefined' ? location.search || '' : ''
+  );
   function retainedRetreat(sq) {
     /* The provider stands down on either, as the resolver does; so the Squad Leader carries either. */
     return (
@@ -1151,6 +1157,9 @@
   }
   function carryControllerMove(sq, battle, s, order) {
     if (s.dead || s.isPlayer || s.squad !== sq) return false;
+    /* A transient stand-down keeps the adopted order and its key, but does not drive the man.
+       The resolver holds the explicit stable authority until resume. */
+    if (STABLE_STAND_DOWN && order.standDown) return false;
     if (
       order.options &&
       order.options.adoptHere &&
@@ -1264,6 +1273,29 @@
       return !s || _controllerMoves.get(s) !== order;
     });
   }
+  /* R4: transient stand-down of the controller's personal movement. The action, adopted key and
+     resolver order stay; only physical authority is parked. */
+  function controllerStandDown(s, actionId, reason) {
+    if (!STABLE_STAND_DOWN || !s) return false;
+    var order = _controllerMoves.get(s);
+    if (!order || order.key !== 'controller:' + String(actionId)) return false;
+    if (order.standDown) return true;
+    order.standDown = reason || true;
+    var R = root.BattleMovementResolver;
+    if (R && R.standDown) R.standDown(s, 'squad-stability', reason || 'stand-down', null, order.key);
+    return true;
+  }
+  function controllerResume(s, actionId) {
+    if (!STABLE_STAND_DOWN || !s) return false;
+    var order = _controllerMoves.get(s);
+    if (!order || order.key !== 'controller:' + String(actionId)) return false;
+    if (!order.standDown) return true;
+    order.standDown = null;
+    var R = root.BattleMovementResolver;
+    if (R && R.resume) R.resume(s, order.key);
+    return true;
+  }
+
   /* The selected controller chooses a team and direction. Meso alone leases a finite window;
      the resolver and Engagement ask this owner before retaining a role during retreat. */
   var _controllerBounds = new WeakMap();
@@ -2758,7 +2790,9 @@
         order.options = planned.options;
         return true;
       },
-      end: endControllerMove
+      end: endControllerMove,
+      standDown: controllerStandDown,
+      resume: controllerResume
     },
     planSeconds: { assault: ASSAULT_LEASE, defense: DEFENSE_LEASE },
     teamOrderSeconds: TEAM_LEASE,
