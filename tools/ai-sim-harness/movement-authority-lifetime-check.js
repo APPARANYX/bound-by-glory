@@ -38,7 +38,14 @@ function movementWorld(search, seed) {
   });
   const b = H.makeBattle(r, { seed: seed == null ? 57 : seed });
   b.time = 10;
-  const q = H.addSquad(r, b, { id: 'us-0', faction: 'us', x: 0, z: 0, objective: { x: 0, z: 80 }, facing: 0 }),
+  const q = H.addSquad(r, b, {
+      id: 'us-0',
+      faction: 'us',
+      x: 0,
+      z: 0,
+      objective: { x: 0, z: 80 },
+      facing: 0
+    }),
     s = q.members[0];
   q.state = 'advance';
   q.commandPhase = 'approach';
@@ -59,7 +66,9 @@ function movementRow(w) {
   return {
     key: w.s._fireteamPublishKey || null,
     envelope: w.s._fireteamAdoptedEnvelope || null,
-    fireteamDestination: w.s._fireteamDestination ? { x: w.s._fireteamDestination.x, z: w.s._fireteamDestination.z } : null,
+    fireteamDestination: w.s._fireteamDestination
+      ? { x: w.s._fireteamDestination.x, z: w.s._fireteamDestination.z }
+      : null,
     orderDestination: w.s.orderDestination ? { x: w.s.orderDestination.x, z: w.s.orderDestination.z } : null,
     destination: w.s.destination ? { x: w.s.destination.x, z: w.s.destination.z } : null,
     order: st && st.order ? { signature: st.order.signature, point: st.order.point } : null,
