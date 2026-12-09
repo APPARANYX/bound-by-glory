@@ -30,7 +30,7 @@
   /* R4: while a controller movement action is transiently stood down, the resolver holds one
      explicit stable authority (same owner) instead of synthesizing a new squad-orders/formation
      proposal from stale fields. ?stableStandDown=0 restores the old fallback. */
-  var STABLE_STAND_DOWN = !/[?&]stableStandDown=0(?:&|#|$)/i.test(
+  var STABLE_STAND_DOWN = !/[?&]stableStandDown=(?:0|off|false)(?:&|#|$)/i.test(
     (root.location && root.location.search) || (typeof location !== 'undefined' && location.search) || ''
   );
 
@@ -911,7 +911,9 @@
     resume: function (s, token) {
       var st = s && s._movementResolver;
       if (!st || !st.stable) return false;
-      if (token != null && st.stable.token !== token) return false;
+      /* A token-less released hold belongs to the order being ended; a different live
+         stand-down token must not be cleared by an older order's release. */
+      if (token != null && st.stable.token != null && st.stable.token !== token) return false;
       st.stable = null;
       return true;
     },
@@ -923,8 +925,9 @@
            formation destination when a later combat bound ends somewhere else. */
         s.orderDestination = RELEASE_RETIRES ? null : { x: s.root.position.x, z: s.root.position.z };
         /* R4: keep one explicit authority for the released order's owner rather than letting the
-           next resolve synthesize squad-orders/formation from stale fields. */
-        if (STABLE_STAND_DOWN) stableAuthority(s, null, proposal.owner, 'order-released', null);
+           next resolve synthesize squad-orders/formation from stale fields. An existing
+           token-bearing stand-down hold is owned by 16 and is cleared there on release. */
+        if (STABLE_STAND_DOWN && !st.stable) stableAuthority(s, null, proposal.owner, 'order-released', null);
       }
     },
     proposePlayer: proposePlayer,

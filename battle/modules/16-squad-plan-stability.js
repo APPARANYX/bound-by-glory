@@ -304,9 +304,9 @@
   var ORDER_LIFETIME = !/[?&]orderLifetime=(?:0|off|false)(?:&|#|$)/i.test(
     typeof location !== 'undefined' ? location.search || '' : ''
   );
-  /* R4: a transient contact/skill stand-down keeps the adopted movement identity and resolver
-     authority; it does not release and recreate the order. ?stableStandDown=0 restores the old
-     finish/re-publish behavior. */
+  /* R4: a transient contact stand-down keeps the adopted movement identity and resolver
+     authority; it does not release and recreate the order. contact-skill is a real locomotion
+     handoff and still releases. ?stableStandDown=0 restores the old finish/re-publish behavior. */
   var STABLE_STAND_DOWN = !/[?&]stableStandDown=(?:0|off|false)(?:&|#|$)/i.test(
     typeof location !== 'undefined' ? location.search || '' : ''
   );
@@ -1246,6 +1246,10 @@
         if (!s || !order) return true;
         if (_controllerMoves.get(s) === order) _controllerMoves.delete(s);
         retireControllerOrder(s, order);
+        /* The action ended while parked. Its token-bearing stable hold must end with it;
+           otherwise it holds the man forever. */
+        if (order.standDown && root.BattleMovementResolver && root.BattleMovementResolver.resume)
+          root.BattleMovementResolver.resume(s, order.key);
         return true;
       }
       if (s && _controllerMoves.get(s) === order) {
@@ -1258,6 +1262,8 @@
         }
         if (root.BattleMovementResolver) root.BattleMovementResolver.endOrder(s, order.proposal);
       }
+      if (order && order.standDown && root.BattleMovementResolver && root.BattleMovementResolver.resume)
+        root.BattleMovementResolver.resume(s, order.key);
       return !s || _controllerMoves.get(s) !== order;
     });
   }

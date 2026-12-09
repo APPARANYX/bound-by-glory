@@ -285,24 +285,42 @@ test('transient contact stands the march down without releasing its adopted iden
   assert.equal(w.TC.summary(w.b).actions, men.length, 'no replacement action is created on resume');
 });
 
-test('?stableStandDown=0 restores the old finish and re-publish on contact', () => {
-  const w = world('?stressAct=0&commandRelay=0&scoutsForward=0&tacticalController=new&stableStandDown=0');
-  w.systems['tactical-march-provider'].onBattleStart(w.b);
-  tick(w);
-  const men = alive(w),
-    man = men[0];
-  assert.equal(w.TC.summary(w.b).actions, men.length);
-  w.q.inContact = true;
-  w.TC.dispatch(w.b, w.q, 'squadCommand');
-  assert.equal(w.TC.summary(w.b).actions, 0, 'rollback releases every march action at its owner');
-  assert.equal(man._fireteamPublishKey == null, true, 'rollback clears the adopted key');
+test('?stableStandDown=0/off/false restores the old finish and re-publish on contact', () => {
+  for (const flag of ['0', 'off', 'false']) {
+    const w = world(
+      '?stressAct=0&commandRelay=0&scoutsForward=0&tacticalController=new&stableStandDown=' + flag
+    );
+    w.systems['tactical-march-provider'].onBattleStart(w.b);
+    tick(w);
+    const men = alive(w),
+      man = men[0];
+    assert.equal(w.TC.summary(w.b).actions, men.length);
+    w.q.inContact = true;
+    w.TC.dispatch(w.b, w.q, 'squadCommand');
+    assert.equal(w.TC.summary(w.b).actions, 0, flag + ': rollback releases every march action');
+    assert.equal(man._fireteamPublishKey == null, true, flag + ': rollback clears the adopted key');
+    w.r.BattleMovementResolver.resolve(man, w.b);
+    assert.equal(
+      man._movementResolver.last.owner,
+      'squad-orders',
+      flag + ': rollback restores the synthesized fallback'
+    );
+    assert.equal(man._movementResolver.stable == null, true, flag + ': no stable hold survives rollback');
+    assert.equal(w.r.BattleSquadStability.controllerMovement.current(man, null), false);
+  }
+});
+
+test('ending a stood-down pending action clears its stable hold', () => {
+  const w = world(),
+    man = alive(w)[0],
+    Q = w.r.BattleSquadStability,
+    order = Q.controllerMovement.publish(w.q, w.b, man, { x: 0, z: 30 }, 'k');
+  assert.equal(Q.controllerMovement.standDown(man, 'k', 'test'), true);
+  assert.ok(man._movementResolver.stable, 'stand-down parked the pending order');
+  Q.controllerMovement.end(man, order);
+  assert.equal(man._movementResolver.stable, null, 'the hold ends with its action');
   w.r.BattleMovementResolver.resolve(man, w.b);
-  assert.equal(
-    man._movementResolver.last.owner,
-    'squad-orders',
-    'rollback restores the synthesized fallback'
-  );
-  assert.equal(w.r.BattleSquadStability.controllerMovement.current(man, null), false);
+  assert.notEqual(man._movementResolver.last.kind, 'hold', 'the man is not held after release');
 });
 
 test('a squad holding a defensive phase is marched when it is given a new brief', () => {

@@ -32,7 +32,7 @@
        for again on the same intent. Retreat does not yield to reactions (see squadSkill), so nothing else asks
        again: the man kept no homeward destination for the rest of the retreat. */
     RETREAT_REASK = !/[?&]controllerRetreatReask=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
-    /* ?stableStandDown=0: transient contact/skill yields finish and re-create the movement action
+    /* ?stableStandDown=0: transient contact yields finish and re-create the movement action
        as before. With it on, the action and adopted key are kept and the resolver holds one
        explicit stand-down authority until the same yield clears. */
     STABLE_STAND_DOWN = !/[?&]stableStandDown=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
@@ -117,7 +117,7 @@
          Retreat and regroup keep their native urgent precedence in the resolver. */
       var why = kind !== 'retreat' && kind !== 'regroup' && yields(ctx.squad, o.man, ctx.sim);
       if (why) {
-        /* Transient contact/skill yield: keep the action and adopted key, park the resolver. */
+        /* Transient contact yield: keep the action and adopted key, park the resolver. */
         if (cur && transientStandDown(why) && latchStandDown(o.man, cur, cur.id, why)) {
           seen.add(id);
           st.stopped.delete(id);
