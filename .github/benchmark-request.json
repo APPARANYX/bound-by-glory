@@ -1,0 +1,16 @@
+{
+  "benchmark": "standard",
+  "ref": "work/spec005-r5-receipt-rework",
+  "seed": "885-fresh-20261209",
+  "seeds": "60",
+  "battle_type": "ge-defend",
+  "query_off": "strategicInterception=0&orderLifetime=0",
+  "query_on": "strategicInterception=0",
+  "ref_off": "b7ba539595acbcd8a3d504ddcec32bdf67130e93",
+  "windows": "0+600",
+  "sim_seconds": "600",
+  "runner_pool": "github",
+  "origin_agent": "kit",
+  "correlation_id": "PR885-5e1850cb",
+  "purpose": "PR #885 Spec 005 R5 rework gate, ge-defend, main b7ba5395+orderLifetime=0 vs head 5e1850cb"
+}
