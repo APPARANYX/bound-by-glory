@@ -8,6 +8,7 @@
 
 | Workflow | Trigger | Purpose |
 | --- | --- | --- |
+| [`merge-eligibility-report.yml`](#merge-eligibility-reportyml) | Target-main PR label/head events; CI, Skills Lab and production deploy completion; manual dispatch on main | Report-only exact-head owner approval and docs-only eligibility; never merges or publishes a required check. |
 | [`ci.yml`](#ciyml) | PR, manual dispatch | Change detection skips the private-audio job unless actual audio inputs change and skips the full deploy-plan job unless audio/deployment inputs change… |
 | [`deploy-50webs-php.yml`](#deploy-50webs-phpyml) | push to main (verify merged PR head passed CI; manual override for non-merge pushes) | Stamps `build-v<N>`, validates the merged commit independently (without duplicating the full PR CI workflow), reruns deployment checks and deploy safety, upload… |
 | [`deploy-50webs-preview.yml`](#deploy-50webs-previewyml) | push `work/**`, `preview/**` | `https://test.ivandpopov.com/grasstex/preview/<slug>/battle_sim.php`… |
@@ -71,6 +72,16 @@ These existed in `.github/workflows/` but had no entry in the old page. Descript
 ## Workflow details
 
 One section per workflow above; read only the one you need.
+
+### `merge-eligibility-report.yml`
+
+**Mode:** report only ([#893](https://github.com/APPARANYX/bound-by-glory/issues/893)). This workflow has read-only GitHub permissions and does not publish statuses, change PRs, configure repository settings, or merge. It runs only trusted main code, not a PR's code. The owner's existing named-PR merge rule remains mandatory.
+
+After this workflow is on main, an owner-applied `auto-merge` label captures the exact PR head and base from the webhook in a short-lived Actions artifact. Only the configured owner's GitHub identity and an unambiguous current label event count. The reporter checks the evidence's originating workflow, actor, run and repository. Label removal/reapplication, force-push, changed head/base, missing records and expired artifacts hold the candidate; reapply the label on the new head/base if still wanted. The capture binds the PR update timestamp to the corresponding issue event; any ambiguity fails closed. Run summaries (Actions tab) show the decision, checked run IDs and reason.
+
+Initial scope is added/modified regular Markdown files in the standard numbered Spec Kit documents/checklists and `docs/reference/` or `docs/audits/`, excluding security/governance paths. No renames, deletes, symlinks, code, agent rules or CI config. Kit is not applicable only after this independent allowlist passes; all other changes are held, even if tagged `test-passed`. Authenticating exact-head Kit verdicts for a later runtime expansion is a separate activation prerequisite, not a comment/label parser.
+
+The report requires current, clean, non-parked same-repo PRs, no blocking labels or outstanding change requests, both exact-head/current-base CI and Native Skills Lab routing runs (only known docs-only job skips accepted), and the successful **actual upload** job of the production deploy on current main. Dependencies on any other open PR head hold. When several candidates qualify, only the lowest-numbered eligible one is reported next; this is a snapshot, not an execution lock or a merge promise. Re-evaluate manually from the default branch if an event races or evidence is missing. Before activation, demonstrate live owner-label capture, CI completion, head invalidation and deployment sequencing, and separately approve trusted required-check publication, protection, native auto-merge and production event delivery.
 
 ### `ci.yml`
 
