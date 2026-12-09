@@ -21,6 +21,13 @@
   var FLED_GOAL_KEEP = !/[?&]fledGoalKeep=0(?:&|#|$)/i.test(
     typeof location !== 'undefined' ? location.search || '' : ''
   );
+  /* A persistent order belongs to the phase/plan that created it. With this on, the resolver
+     rejects a persistent order whose validity predicate fails instead of re-stamping its
+     signature as current, and a rejected order's published point cannot drive him either.
+     ?orderLifetime=0 restores the legacy re-stamp/stale-selection behavior. */
+  var ORDER_LIFETIME = !/[?&]orderLifetime=0(?:&|#|$)/i.test(
+    (root.location && root.location.search) || (typeof location !== 'undefined' && location.search) || ''
+  );
 
   /* Under the controller a released squad-order proposal retires the order itself; without the
      controller, and with ?releasedOrder=0, the man keeps the release-time position as before. */
@@ -176,7 +183,6 @@
       until: now(battle) + (ttl == null ? Infinity : ttl)
     };
   }
-
   /* One physical invariant: an authoritative movement point may not overlap a hard terrain
      footprint. If a producer asks for an impossible point, walk BACK toward the soldier along the
      incoming path/ray until the body-clearance envelope is clear. This is deterministic, keeps the
@@ -494,6 +500,16 @@
       return hold;
     }
     if (player) st.player = null;
+    /* A persistent order belongs to the phase/plan that created it. Reject it before any
+       signature update, and retire the published point with it when no newer publisher has
+       replaced that field, so the old point cannot be resurrected by the fallback. */
+    if (ORDER_LIFETIME && st.order && !valid(soldier, st.order, battle)) {
+      var stale = st.order,
+        stalePoint = point(stale.point);
+      st.order = null;
+      if (stalePoint && distance(point(soldier.orderDestination), stalePoint) <= ORDER_WRITE_EPS)
+        soldier.orderDestination = null;
+    }
     var P = root.BattleTacticalPositions,
       task = P && P.update(soldier, battle),
       sq = soldier.squad || {};
@@ -517,12 +533,14 @@
         escape =
           st.order && st.order.signature === signature(soldier)
             ? st.order.point
-            : extraction || sq.home || soldier.orderDestination;
-      return proposal('squad-command', escape, battle, 'retreat', true, Infinity);
+            : extraction || sq.home || soldier.orderDestination,
+        retreat = proposal('squad-command', escape, battle, 'retreat', true, Infinity);
+      if (retreat) retreat.signature = signature(soldier);
+      return retreat;
     }
     if (sq.commandPhase === 'regroup' && !fled) {
       st.combat = null;
-      return proposal(
+      var regroup = proposal(
         'squad-command',
         (st.order && st.order.point) || soldier.orderDestination || sq.rally,
         battle,
@@ -530,14 +548,18 @@
         true,
         Infinity
       );
+      if (regroup) regroup.signature = signature(soldier);
+      return regroup;
     }
     if (task) {
       if (soldier.reloading || soldier.clearingStoppage) {
         if (!st.positionPause) st.positionPause = point(soldier.root.position);
-        return proposal('tactical-positions', st.positionPause, battle, 'reload-hold', true, Infinity);
+        var reload = proposal('tactical-positions', st.positionPause, battle, 'reload-hold', true, Infinity);
+        if (reload) reload.signature = signature(soldier);
+        return reload;
       }
       st.positionPause = null;
-      return proposal(
+      var station = proposal(
         'tactical-positions',
         (P.anchor && P.anchor(soldier)) || task.position,
         battle,
@@ -545,6 +567,8 @@
         true,
         Infinity
       );
+      if (station) station.signature = signature(soldier);
+      return station;
     }
     st.positionPause = null;
     if (P && combat && combat.kind === 'firing-station') {
@@ -556,17 +580,17 @@
       return combat;
     }
     if (combat) st.combat = null;
-    return (
-      st.order ||
-      proposal(
-        'squad-orders',
-        soldier.orderDestination || (RELEASE_RETIRES ? soldier.root.position : null),
-        battle,
-        'formation',
-        false,
-        Infinity
-      )
+    if (st.order) return st.order;
+    var fallback = proposal(
+      'squad-orders',
+      soldier.orderDestination || (RELEASE_RETIRES ? soldier.root.position : null),
+      battle,
+      'formation',
+      false,
+      Infinity
     );
+    if (fallback) fallback.signature = signature(soldier);
+    return fallback;
   }
   function tacticalWaypoint(soldier, battle, pick) {
     /* The player steers himself: no cover detour or door ingress substituted for his input. */
@@ -591,7 +615,10 @@
         root.BattleSoldierIndividuality.applyTransit(soldier, battle, null, null);
       return null;
     }
-    pick.signature = signature(soldier);
+    /* ?orderLifetime=0 restores the old behavior of re-stamping the selected proposal (including a
+       persistent order) as current on every resolve. With it on, persistent orders keep the
+       signature they were published with; validity was enforced in choose(). */
+    if (!ORDER_LIFETIME) pick.signature = signature(soldier);
     var previous = st.goal,
       oldValid = previous && valid(soldier, previous, battle),
       newOwner = !!(
