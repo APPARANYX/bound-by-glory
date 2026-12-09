@@ -70,6 +70,8 @@
 - [ ] T029 [US5] [EV] Request Muse/Kit Skills Lab and agent-bridge order-lifetime validation on the exact R5 head using `docs/agents/handoffs.md`; record the verdict on R5's PR Depends: T028; Status: Planned
 - [ ] T030 [US5] [EV] Request the three-map paired benchmark gate, off vs on, plus causal-inaction and playtester probe pack on R5's exact head; record wall numbers and verdict on R5's PR Depends: T029; Status: Planned
 
+**Named follow-ups (before #879, per Ivan's call on #885):** receipt-gated controller release (13a/13b instant-release gap) and orderless autonomy (Spec 004 S2/S3). R5's receipt guarantee is at the resolver/16 boundary; controller replacements still release the old action before receipt.
+
 ## Phase 7: User Story 6 - Diagnostics distinguish regression, withdrawal and authority churn (P2, slice R6)
 
 **Goal**: alert categories and retained provenance name the real phenomenon and owner.

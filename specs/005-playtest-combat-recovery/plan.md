@@ -78,6 +78,7 @@ Gate: passes after this specification is approved. No constitution exception is 
 - Never re-stamp an adopted order in `resolve()`. A plan-serial change alone neither kills nor re-signs it; the man keeps the order until its replacement or release is received.
 - Match pending/adopted release and replacement keys explicitly with 16. The old order drives while the replacement is pending and ends when the replacement's receipt adopts it; no newer pending order is shadowed. Keep the existing arrival-adoption safeguard and stable regroup targets.
 - Off flag: `?orderLifetime=0`.
+- Named follow-ups before #879: receipt-gated controller release (13a/13b) and orderless autonomy (Spec 004 S2/S3). R5's receipt guarantee is at the resolver/16 boundary; controller replacements still release the old action before receipt.
 
 ### Slice R6 — Honest loop diagnostics (US6, FR-017..019)
 
