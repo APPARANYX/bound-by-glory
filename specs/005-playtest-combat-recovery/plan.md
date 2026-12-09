@@ -68,7 +68,7 @@ Gate: passes after this specification is approved. No constitution exception is 
 
 ### Slice R4 — Stable controller stand-down (US4, FR-011..013)
 
-- Latch a transient contact stand-down in the existing 13c per-squad skill state instead of repeatedly finishing and recreating the same movement action. Resume the same adopted identity when the same owner/lease remains valid. `contact-skill` is a real locomotion handoff and still releases.
+- Latch a transient contact stand-down in the existing 13c per-squad skill state instead of repeatedly finishing and recreating the same movement action. Resume the same adopted identity when the same owner/lease remains valid. `contact-skill` is a real locomotion handoff, checked before the transient latch so it cannot resource-conflict with the retained movement action.
 - Make 16's release/adoption key handling symmetric. During a genuine stand-down or release, the resolver holds current/stable authority rather than manufacturing a new `squad-orders/formation` destination from stale fields.
 - Do not add a second movement writer, a resolver cooldown, or a new timer.
 - Off flag: `?stableStandDown=0`.

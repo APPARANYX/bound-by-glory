@@ -523,7 +523,13 @@
 
     /* The Squad Leader's clearing order (15i) is the one contact state in which the squad moves up on a point nobody
        has confirmed, so a man without a personal target follows the march then. */
-    if (sq.inContact && !s.target && !(CLEAR && sq.clearContact)) return 'unconfirmed-personal-contact';
+    if (sq.inContact && !s.target && !(CLEAR && sq.clearContact)) {
+      /* A contact role (suppress/pinned/...) owns the man's locomotion too. Hand him off before
+         treating the contact as a bare flap, or the retained movement action rejects the contact
+         skill's own request as a resource conflict. */
+      if ((M && M.wants(s, sim)) || (C && C.wants(s, sim))) return 'contact-skill';
+      return 'unconfirmed-personal-contact';
+    }
     if ((M && M.wants(s, sim)) || (C && C.wants(s, sim))) return 'contact-skill';
     return null;
   }

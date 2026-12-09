@@ -285,6 +285,25 @@ test('transient contact stands the march down without releasing its adopted iden
   assert.equal(w.TC.summary(w.b).actions, men.length, 'no replacement action is created on resume');
 });
 
+test('a contact skill that wants the man takes him over instead of latching movement', () => {
+  const w = world();
+  w.systems['tactical-march-provider'].onBattleStart(w.b);
+  tick(w);
+  const men = alive(w),
+    man = men[0];
+  assert.equal(w.TC.summary(w.b).actions, men.length);
+  w.q.inContact = true;
+  men.forEach(s => (s.target = null));
+  w.r.BattleTacticalContactSkills.wants = () => true;
+  w.TC.dispatch(w.b, w.q, 'squadCommand');
+  assert.equal(w.TC.summary(w.b).actions, 0, 'the contact role takes the locomotion resource');
+  assert.equal(
+    !(man._movementResolver && man._movementResolver.stable),
+    true,
+    'no movement latch blocks the skill'
+  );
+});
+
 test('?stableStandDown=0/off/false restores the old finish and re-publish on contact', () => {
   for (const flag of ['0', 'off', 'false']) {
     const w = world(

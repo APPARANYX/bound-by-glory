@@ -207,7 +207,8 @@
       signature: signature(s),
       reason: reason || 'stand-down',
       intentPoint: { x: here.x, z: here.z },
-      token: token == null ? null : token
+      token: token == null ? null : token,
+      refresh: false
     };
     return st.stable;
   }
@@ -603,15 +604,19 @@
     }
     if (combat) st.combat = null;
     if (STABLE_STAND_DOWN && st.stable) {
-      /* A stable hold is "where the man is now", not a point captured before a later combat
-         displacement. Re-read the current position each time it wins, so a released hold cannot
-         pull him back to where he was before a bound/retreat. */
-      var stableHere = point(soldier.root && soldier.root.position);
-      if (!stableHere) return st.stable;
-      return Object.assign({}, st.stable, {
-        point: stableHere,
-        intentPoint: { x: stableHere.x, z: stableHere.z }
-      });
+      /* A stable hold is "where the man was when the authority took over", not a point chased
+         every tick. Refresh it once when control returns from another authority (combat, a new
+         order, retreat), so a combat displacement cannot pull him back and a stationary hold
+         does not write a new destination every step. */
+      if (st.stable.refresh) {
+        var stableHere = point(soldier.root && soldier.root.position);
+        if (stableHere) {
+          st.stable.point = stableHere;
+          st.stable.intentPoint = { x: stableHere.x, z: stableHere.z };
+        }
+        st.stable.refresh = false;
+      }
+      return st.stable;
     }
     if (st.order) return st.order;
     var fallback = proposal(
@@ -648,6 +653,9 @@
         root.BattleSoldierIndividuality.applyTransit(soldier, battle, null, null);
       return null;
     }
+    /* The stable hold is a fallback. Whenever another authority wins, the next time the hold is
+       selected it re-anchors once to the man's then-current position. */
+    if (st.stable && pick !== st.stable) st.stable.refresh = true;
     /* ?orderLifetime=0 restores the old behavior of re-stamping the selected proposal (including a
        persistent order) as current on every resolve. With it on, persistent orders keep the
        signature they were published with; the owner's receipt/release path controls lifetime. */

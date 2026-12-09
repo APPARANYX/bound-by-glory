@@ -112,6 +112,7 @@ A soldier whose controller movement is temporarily stood down for contact does n
 **Acceptance Scenarios**:
 
 1. **Given** a controller movement action stood down transiently, **When** the same contact condition clears, **Then** the existing adopted movement identity resumes rather than being released and recreated.
+2. **Given** a contact skill that wants the man's locomotion, **When** contact is evaluated, **Then** the movement action is handed off before the transient latch, so the skill's combat request is not rejected as a resource conflict.
 2. **Given** a true owner change or final arrival, **When** movement ends, **Then** the resolver holds one explicit stable authority instead of manufacturing a fallback destination from a stale order.
 3. **Given** the contact-flap fixture, **When** Loop Watch samples it, **Then** no order-handoff-churn or same-men destination-cycling alert is produced.
 4. **Given** `?stableStandDown=0`, **Then** same-seed behavior equals current `main`.
@@ -205,7 +206,7 @@ Nerve scaling is applied consistently to the condition gains that the Soldier Mi
 - **FR-008**: `SquadAI.updateSoldier()` MUST run a Soldier-Mind condition-only tick for passengers before its passenger return, without enabling unrelated extensions.
 - **FR-009**: Passenger condition accounting MUST preserve elapsed band time and MUST NOT create a long-gap integration jump on dismount.
 - **FR-010**: `?passengerCondition=0` MUST restore current passenger behavior exactly.
-- **FR-011**: Tactical controller stand-down/resume MUST preserve the current adopted movement identity across transient contact conditions unless a real owner change or release occurs. `contact-skill` is a real locomotion handoff, not a transient stand-down.
+- **FR-011**: Tactical controller stand-down/resume MUST preserve the current adopted movement identity across transient contact conditions unless a real owner change or release occurs. `contact-skill` is a real locomotion handoff and is checked before the transient latch, so it never conflicts with the contact request.
 - **FR-012**: The resolver MUST expose one stable authority during controller stand-down/release and MUST NOT synthesize a different formation destination from stale fields.
 - **FR-013**: `?stableStandDown=0` MUST restore current controller/resolver stand-down behavior exactly.
 - **FR-014**: The Movement Resolver MUST NOT re-stamp an adopted persistent order on its own authority. A plan-serial change alone neither kills nor re-signs it: the order ends only when its replacement or release is received/heard through the owner's publication path.
