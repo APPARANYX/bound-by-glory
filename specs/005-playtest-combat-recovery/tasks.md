@@ -60,13 +60,13 @@
 
 ## Phase 6: User Story 5 - A stale or released movement order cannot keep driving a soldier (P1, slice R5)
 
-**Goal**: persistent resolver orders are valid only for their own phase/plan and release/replacement keys match.
+**Goal**: adopted persistent orders survive until their replacement or release is received; the resolver never re-stamps on its own authority, and release/replacement keys match.
 **Rollback**: `?orderLifetime=0`
 
-- [ ] T025 [US5] [EV] Add `tools/ai-sim-harness/movement-authority-lifetime-check.js`: invalid persistent orders are rejected before signature update, release/replacement keys match, and no old point survives a plan-serial change; fails on `fba67dea` (FR-014, FR-015) Status: Planned
-- [ ] T026 [US5] Enforce persistent-order validity and remove signature re-stamping in `battle/movement-resolver.js` behind `?orderLifetime=0` Depends: T025; Status: Planned
-- [ ] T027 [US5] Make pending/adopted release and replacement keys symmetric in `battle/modules/16-squad-plan-stability.js` behind `?orderLifetime=0` Depends: T025; Status: Planned
-- [ ] T028 [US5] [EV] Add same-seed stale-order, release, arrival-adoption and destination equivalence snapshots for `?orderLifetime=0` against `fba67dea` in `tools/ai-sim-harness/movement-authority-lifetime-check.js` Depends: T026, T027; Status: Planned
+- [ ] T025 [US5] [EV] Add `tools/ai-sim-harness/movement-authority-lifetime-check.js`: a plan-serial change does not kill or re-sign the adopted order, a replacement ends it only on receipt, a pending replacement is not shadowed, and release/replacement keys match; fails on `fba67dea` (FR-014, FR-015) Status: Planned
+- [ ] T026 [US5] Remove resolver signature re-stamping and keep the adopted order until its owner delivers a replacement or release in `battle/movement-resolver.js` behind `?orderLifetime=0` Depends: T025; Status: Planned
+- [ ] T027 [US5] Make pending/adopted release and replacement keys symmetric in `battle/modules/16-squad-plan-stability.js` behind `?orderLifetime=0`; the old order drives until the replacement's receipt, then the new one replaces it Depends: T025; Status: Planned
+- [ ] T028 [US5] [EV] Add same-seed receipt, release, arrival-adoption and destination equivalence snapshots for `?orderLifetime=0` against `fba67dea` in `tools/ai-sim-harness/movement-authority-lifetime-check.js` Depends: T026, T027; Status: Planned
 - [ ] T029 [US5] [EV] Request Muse/Kit Skills Lab and agent-bridge order-lifetime validation on the exact R5 head using `docs/agents/handoffs.md`; record the verdict on R5's PR Depends: T028; Status: Planned
 - [ ] T030 [US5] [EV] Request the three-map paired benchmark gate, off vs on, plus causal-inaction and playtester probe pack on R5's exact head; record wall numbers and verdict on R5's PR Depends: T029; Status: Planned
 

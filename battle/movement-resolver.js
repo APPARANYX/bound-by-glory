@@ -350,13 +350,11 @@
     ) {
       old.urgent = !!urgent;
       old.until = Infinity;
-      st.orderRejected = null;
       return old;
     }
     var p = legalizeGoal(soldier, battle, raw, 'formation', source);
     if (!cur || distance(cur, p) > ORDER_WRITE_EPS) soldier.orderDestination = { x: p.x, z: p.z };
     st.order = proposal(source, p, battle, 'formation', urgent, Infinity);
-    st.orderRejected = null;
     st.order.signature = sig;
     st.order.reason = 'squad intent';
     st.order.intentPoint = { x: raw.x, z: raw.z };
@@ -502,19 +500,9 @@
       return hold;
     }
     if (player) st.player = null;
-    /* A persistent order belongs to the phase/plan that created it. Reject it before any
-       signature update, and retire the published point with it when no newer publisher has
-       replaced that field, so the old point cannot be resurrected by the fallback. */
-    if (ORDER_LIFETIME && st.order && !valid(soldier, st.order, battle)) {
-      var stale = st.order,
-        stalePoint = point(stale.point);
-      st.order = null;
-      /* Remember only the rejected point, so module 16 can distinguish this explicit rejection
-         from an order it released itself (or a resolver-less fixture). */
-      st.orderRejected = stalePoint;
-      if (stalePoint && distance(point(soldier.orderDestination), stalePoint) <= ORDER_WRITE_EPS)
-        soldier.orderDestination = null;
-    }
+    /* Receipt contract (Ivan's R5 rework): an adopted persistent order survives a squad plan
+       change until its owner delivers a replacement or release. The resolver does not kill or
+       re-sign it on its own authority; 16 ends it when the replacement is received/adopted. */
     var P = root.BattleTacticalPositions,
       task = P && P.update(soldier, battle),
       sq = soldier.squad || {};
@@ -878,18 +866,10 @@
       var st = s && s._movementResolver;
       if (proposal && st && st.order === proposal) {
         st.order = null;
-        st.orderRejected = null;
         /* Retire the command itself. A release-position snapshot must not become a new
            formation destination when a later combat bound ends somewhere else. */
         s.orderDestination = RELEASE_RETIRES ? null : { x: s.root.position.x, z: s.root.position.z };
       }
-    },
-    /* Did the resolver reject the persistent order at this point? Module 16 uses this to tell
-       its own live re-carry (re-sign it) from an order released elsewhere. */
-    rejectedOrder: function (s, pt) {
-      var st = s && s._movementResolver,
-        p = point(pt);
-      return !!(st && st.orderRejected && p && distance(st.orderRejected, p) <= ORDER_WRITE_EPS);
     },
     proposePlayer: proposePlayer,
     playerIntent: function (s, battle) {

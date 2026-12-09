@@ -36,8 +36,8 @@ This feature changes state ownership and transitions, not storage. No database o
 
 ### Persistent resolver order (Movement-Resolver-owned)
 
-- **Fields**: order key/point, owner/source, phase/plan signature and validity predicate.
-- **Invariant**: invalid orders are rejected before selection and never re-stamped as current. The resolver remains sole destination writer and does not invent a replacement from stale fields.
+- **Fields**: order key/point, owner/source, publish-time signature, and owner release/replacement receipt state.
+- **Invariant**: the resolver never re-stamps an adopted order on its own authority. It remains selected until its replacement or release is received through the owner path; a plan-serial change alone neither kills nor re-signs it. The resolver remains sole destination writer and does not invent a replacement from stale fields.
 - **Off switch**: `?orderLifetime=0`.
 
 ### Loop alert record (diagnostics-owned)
