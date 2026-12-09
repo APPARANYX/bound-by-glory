@@ -1,0 +1,16 @@
+{
+  "benchmark": "standard",
+  "ref": "work/spec005-r4-review-fixes",
+  "seed": "887-fresh-20261209",
+  "seeds": "60",
+  "battle_type": "meeting",
+  "query_off": "stableStandDown=0",
+  "query_on": "",
+  "ref_off": "12b78074dc5088008b7ba7f0a4d8ebbf6245e0a7",
+  "windows": "0+600",
+  "sim_seconds": "600",
+  "runner_pool": "github",
+  "origin_agent": "kit",
+  "correlation_id": "PR887-c18301cd",
+  "purpose": "PR #887 Spec 005 R4 gate, meeting, main 12b78074+stableStandDown=0 vs head c18301cd"
+}
