@@ -1,0 +1,7 @@
+{
+  "benchmark": "causal",
+  "ref": "work/spec005-r4-review-fixes",
+  "seeds": "20",
+  "seconds": "600",
+  "query": ""
+}
