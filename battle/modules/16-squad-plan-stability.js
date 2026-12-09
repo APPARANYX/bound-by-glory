@@ -297,6 +297,13 @@
   var CONTROLLER_RELEASE_FINAL_ON = !/[?&]controllerReleaseFinal=(?:0|off|false)(?:&|#|$)/i.test(
     typeof location !== 'undefined' ? location.search || '' : ''
   );
+  /* R5: a persistent controller order belongs to its own phase/plan. With this on, replacement
+     records the order it supersedes and release retires the matching pending/adopted keys in both
+     directions, so a released or superseded order cannot keep driving the man. ?orderLifetime=0
+     restores the old identity-only release. */
+  var ORDER_LIFETIME = !/[?&]orderLifetime=(?:0|off|false)(?:&|#|$)/i.test(
+    typeof location !== 'undefined' ? location.search || '' : ''
+  );
   function retainedRetreat(sq) {
     /* The provider stands down on either, as the resolver does; so the Squad Leader carries either. */
     return (
@@ -1189,6 +1196,9 @@
       order.urgent = planned.urgent;
       order.options = planned.options;
     }
+    /* A replacement owns the lifetime of the order it supersedes, not just its own key: release of
+       the replacement must also retire an adopted order that is still waiting to be replaced. */
+    if (ORDER_LIFETIME) order.supersedes = _controllerMoves.get(s) || null;
     _controllerMoves.set(s, order);
     carryControllerMove(sq, battle, s, order);
     return order;
@@ -1200,8 +1210,47 @@
       if (order && order.squad === sq) carryControllerMove(sq, battle, a[i], order);
     }
   }
+  /* Clear the applied movement fields only when they belong to this order. A superseded order
+     released after its replacement must not clear the replacement's key, and a replacement
+     released while still pending must retire the order it superseded. */
+  function retireControllerOrder(s, order) {
+    if (!s || !order) return false;
+    var retired = false;
+    if (s._survivalMovementKey === order.key) {
+      s._survivalMovementKey = null;
+      retired = true;
+    }
+    if (s._fireteamPublishKey === order.key) {
+      s._fireteamDestination = null;
+      s._fireteamPublishKey = null;
+      s._fireteamAdoptedEnvelope = null;
+      if (root.BattleMovementResolver) root.BattleMovementResolver.endOrder(s, order.proposal);
+      retired = true;
+    }
+    return retired;
+  }
   function endControllerMove(s, order) {
     return controllerMovementOwner('Meso controller movement release', function () {
+      if (ORDER_LIFETIME) {
+        if (!s || !order) return true;
+        var current = _controllerMoves.get(s);
+        if (current === order) {
+          _controllerMoves.delete(s);
+          /* The replacement may still be pending while the order it superseded is the one
+             actually applied. Retire down the replacement chain so neither key survives. */
+          var cursor = order,
+            guard = 0;
+          while (cursor && guard++ < 32) {
+            retireControllerOrder(s, cursor);
+            cursor = cursor.supersedes || null;
+          }
+        } else if (s._fireteamPublishKey === order.key || s._survivalMovementKey === order.key) {
+          /* Superseded but still the applied order: its owner released it, so it must not keep
+             driving. A live replacement's own key is untouched. */
+          retireControllerOrder(s, order);
+        }
+        return true;
+      }
       if (s && _controllerMoves.get(s) === order) {
         _controllerMoves.delete(s);
         if (s._survivalMovementKey === order.key) s._survivalMovementKey = null;
@@ -1215,7 +1264,6 @@
       return !s || _controllerMoves.get(s) !== order;
     });
   }
-
   /* The selected controller chooses a team and direction. Meso alone leases a finite window;
      the resolver and Engagement ask this owner before retaining a role during retreat. */
   var _controllerBounds = new WeakMap();
