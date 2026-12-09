@@ -194,6 +194,58 @@ test('?orderLifetime=0 keeps a released replacement from clearing the old adopte
   assert.ok(w.s._movementResolver.order, 'legacy keeps the old resolver order driving');
 });
 
+test('?orderLifetime=off and false are full rollbacks, not half rollbacks', () => {
+  for (const flag of ['off', 'false']) {
+    const w = resolverWorld('?orderLifetime=' + flag);
+    w.M.proposeOrder(w.s, { x: 10, z: 10 }, w.b, false, 'squad-stability');
+    w.M.resolve(w.s, w.b);
+    const order = w.s._movementResolver.order,
+      oldSignature = order.signature;
+    w.q._engagementPlan = { serial: 1 };
+    w.M.resolve(w.s, w.b);
+    assert.equal(w.s._movementResolver.order, order, flag + ' keeps stale selection');
+    assert.notEqual(order.signature, oldSignature, flag + ' keeps signature re-stamping');
+
+    const m = movementWorld('&orderLifetime=' + flag);
+    adopt(m, { x: 5, z: 5 }, 'k1');
+    const B = m.M.publish(m.q, m.b, m.s, { x: 20, z: 20 }, 'k2');
+    m.M.end(m.s, B);
+    assert.equal(m.s._fireteamPublishKey, 'controller:k1', flag + ' keeps legacy release');
+  }
+});
+
+test('a depth-2 replacement chain retires the applied ancestor without retaining history', () => {
+  const w = movementWorld(),
+    A = adopt(w, { x: 5, z: 5 }, 'k1');
+  w.M.publish(w.q, w.b, w.s, { x: 20, z: 20 }, 'k2');
+  const C = w.M.publish(w.q, w.b, w.s, { x: 30, z: 30 }, 'k3');
+  assert.equal(w.M.current(w.s, C), true);
+  assert.equal(C.supersedes, A, 'the live order links only the still-applied predecessor');
+  assert.equal(A.supersedes, null, 'the applied predecessor does not retain older orders');
+
+  w.M.end(w.s, C);
+  assert.equal(w.s._fireteamPublishKey, null, 'releasing depth 2 still retires the applied ancestor');
+  assert.equal(w.s._fireteamDestination, null);
+  assert.equal(w.s._movementResolver.order, null);
+});
+
+test('a live owner re-carry re-signs a stale order the resolver rejected', () => {
+  const w = movementWorld(),
+    point = { x: 5, z: 5 };
+  adopt(w, point, 'k1');
+  w.q._engagementPlan = { serial: 1 };
+  w.R.resolve(w.s, w.b);
+  assert.equal(w.s._movementResolver.order, null, 'the plan change rejected the persistent order');
+
+  w.M.publish(w.q, w.b, w.s, point, 'k1');
+  assert.ok(w.s._movementResolver.order, 'dedupe does not hide the rejected order');
+  assert.equal(
+    w.s._movementResolver.order.signature,
+    w.R.signature(w.s),
+    'the re-carried order is signed with the current plan'
+  );
+});
+
 /* --- T028: off-flag equivalence snapshots against pristine fba67dea --- */
 
 function snapshot(seed, kind) {

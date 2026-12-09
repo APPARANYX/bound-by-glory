@@ -1115,12 +1115,21 @@
       !(_controllerMoves.get(s) && _controllerMoves.get(s).key === adoptedKey)
     )
       return false;
+    /* The dedupe is only valid while the resolver still holds the published order. R5 can reject a
+       stale persistent order while 16's adopted key/point still match, so let the live owner re-carry
+       and re-sign it; otherwise the man sits on the formation fallback forever. A resolver-less
+       fixture or an order released elsewhere keeps the old dedupe, which the lost-contact retreat
+       survival path depends on. With the rollback flag off the old dedupe is preserved. */
     if (
       !s._survivalMovementKey &&
       s._fireteamAdoptedEnvelope === adopted.envelopeId &&
       previous &&
       dist(previous, appliedPoint) <= ORDER_PUBLISH_EPS &&
-      s._fireteamPublishKey === adoptedKey
+      s._fireteamPublishKey === adoptedKey &&
+      (!ORDER_LIFETIME ||
+        !root.BattleMovementResolver ||
+        typeof root.BattleMovementResolver.rejectedOrder !== 'function' ||
+        !root.BattleMovementResolver.rejectedOrder(s, previous))
     )
       return false;
 
@@ -1197,8 +1206,17 @@
       order.options = planned.options;
     }
     /* A replacement owns the lifetime of the order it supersedes, not just its own key: release of
-       the replacement must also retire an adopted order that is still waiting to be replaced. */
-    if (ORDER_LIFETIME) order.supersedes = _controllerMoves.get(s) || null;
+       the replacement must also retire an adopted order that is still waiting to be replaced.
+       Retain only the predecessor whose key is still applied; linking every predecessor would
+       keep the man's whole order history alive for the battle (the release walk is capped, the
+       retention was not). */
+    if (ORDER_LIFETIME) {
+      var prev = _controllerMoves.get(s) || null;
+      while (prev && prev.key !== s._fireteamPublishKey && prev.key !== s._survivalMovementKey)
+        prev = prev.supersedes || null;
+      if (prev) prev.supersedes = null;
+      order.supersedes = prev;
+    }
     _controllerMoves.set(s, order);
     carryControllerMove(sq, battle, s, order);
     return order;
