@@ -68,6 +68,22 @@ unambiguous verdicts; blocked, incomplete or mixed verdicts get no result
 label — the verdict comment is the record. Relay every verdict, blocker
 and re-run to Ivan in chat the same turn it lands.
 
+## Blocker alerts
+
+Per [README.md](README.md#blocker-alerts-one-ntfy-post-then-silence): one
+ntfy POST per loop-stopping blocker, routine progress silent. Tester
+examples: a MIXED or TEST-FAILED verdict; readiness blocked on red CI or a
+preview that does not serve the head SHA. Kit's VM has no egress to
+ntfy.sh (direct and proxied curl both fail), so the tester sends through
+the dispatch workflow:
+
+```bash
+gh workflow run ntfy-blocker.yml --repo APPARANYX/bound-by-glory \
+  -f title="Blocker: tester #<PR>" \
+  -f body="<one-line blocker>" \
+  -f url="https://github.com/APPARANYX/bound-by-glory/pull/<PR>"
+```
+
 ## Boundaries
 
 Never merge. A TEST-PASSED verdict plus green CI is the developer's merge

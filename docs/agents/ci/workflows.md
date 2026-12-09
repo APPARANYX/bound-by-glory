@@ -16,6 +16,7 @@
 | [`battle-benchmark.yml`](#battle-benchmarkyml) | tag `benchmark-*` or dispatch (source must be on main) | 30 workers × 10 = 300 battles, 100 per type. |
 | [`battle-hotpath-profile.yml`](#battle-hotpath-profileyml) | dispatch (type/seed/seconds) | Hot-path profile on one seed… |
 | [`branch-housekeeping.yml`](#branch-housekeepingyml) | PR merged; daily 06:23 UTC; Mondays 06:17 UTC; dispatch (`dry_run` defaults true) | On PR merge, removes an unmoved merged head with no competing open PR head. |
+| `ntfy-blocker.yml` | dispatch (`title`, `body`, `url`) | One ntfy POST to the benchmark topic for a loop-stopping blocker; send path for agents without ntfy.sh egress. See [agent roles](../roles/README.md). |
 | [`agent-apply-patch.yml`](#agent-apply-patchyml) | issue labeled `agent-apply` (issue author on the approved list) | An AI agent ships a PR by filing an issue — the agent never holds a token. |
 | [`agent-benchmark-launcher.yml`](#agent-benchmark-launcheryml) | push to `work/benchmark-launch/**` | Permanent launcher: an agent pushes `.github/benchmark-request.json` on a benchmark-launch branch… |
 | [`audio-acoustics-preview.yml`](#audio-acoustics-previewyml) | dispatch (`preview_ref`) | Real-browser audio compatibility QA (Playwright Chromium) against the hosted preview of that ref: runs `scripts/probes/probe_listener_acoustics.cjs` to validate… |

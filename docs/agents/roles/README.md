@@ -57,6 +57,34 @@ Default cadence is 10 minutes for developer and reviewer; the tester's
 label hook polls every 5 minutes. Cadence is a ceiling on latency, not a
 reason to wake: unchanged state means stay asleep.
 
+## Blocker alerts: one ntfy POST, then silence
+
+Routine progress is silent. A loop-stopping blocker is not: any role that
+hits one sends exactly ONE ntfy POST to the benchmark topic,
+`https://ntfy.sh/ww2battlesim`, so Ivan hears about it without watching the
+thread. Loop-stopping means the loop cannot proceed without Ivan or another
+agent acting: a MIXED or TEST-FAILED verdict, red CI that is not yours to
+fix, a design call needed, review findings blocking testing. One POST per
+blocker, never per poll — a poll that re-observes the same blocker sends
+nothing. The GitHub comment remains the record; the POST is only the bell.
+
+```bash
+curl -fsS \
+  -H "Title: Blocker: developer #863" \
+  -H "Tags: rotating_light" \
+  -H "Click: https://github.com/APPARANYX/bound-by-glory/issues/863" \
+  -d "One-line blocker: what stopped, and whose call unblocks it" \
+  https://ntfy.sh/ww2battlesim
+```
+
+Title is `Blocker: <role> #<PR/issue>`, body is one line, Click is the
+PR/issue URL, Tags is `rotating_light`. Developer and reviewer agents POST
+directly with curl. Kit's VM has no egress to ntfy.sh, so the tester sends
+through the dispatch workflow instead:
+`gh workflow run ntfy-blocker.yml -f title="Blocker: tester #<PR>" -f body="<one line>" -f url="<PR URL>"`.
+That workflow is also the fallback for any agent whose direct POST fails.
+Dispatch works once the workflow file is on `main`.
+
 ## Shared rules
 
 - Plain GitHub comments, no @mentions — all agents share one account, so

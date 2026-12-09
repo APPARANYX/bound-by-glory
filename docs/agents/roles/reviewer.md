@@ -50,6 +50,16 @@ each with file/line and what would satisfy it. Distinguish blockers from
 nits. If you approve, say so explicitly so the developer can label
 `needs-kit-testing` immediately.
 
+## Blocker alerts
+
+Per [README.md](README.md#blocker-alerts-one-ntfy-post-then-silence): one
+ntfy POST per loop-stopping blocker, direct curl, routine progress silent.
+Reviewer examples: findings that block testing and need Ivan's design call
+to resolve; a head that cannot be reviewed because CI is red and not the
+author's to fix. An ordinary changes-requested review is not a blocker
+alert — it goes back to the author in the thread. Title
+`Blocker: reviewer #<PR>`.
+
 ## Boundaries
 
 Do not merge, do not label, do not implement fixes yourself — findings go

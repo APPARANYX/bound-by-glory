@@ -1,0 +1,41 @@
+name: ntfy blocker alert
+
+# Send path for agents without egress to ntfy.sh (Kit's VM). Mirrors the
+# ntfy step in battle-benchmark.yml; same public topic, no secrets.
+# One dispatch per blocker, never per poll. See docs/agents/roles/README.md.
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: 'Notification title, e.g. "Blocker: tester #883"'
+        required: true
+        type: string
+      body:
+        description: "One-line blocker description"
+        required: true
+        type: string
+      url:
+        description: "PR/issue URL for the Click header"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send ntfy blocker notification
+        env:
+          TITLE: ${{ inputs.title }}
+          BODY: ${{ inputs.body }}
+          URL: ${{ inputs.url }}
+        run: |
+          set -euo pipefail
+          curl -fsS \
+            -H "Title: ${TITLE}" \
+            -H "Tags: rotating_light" \
+            -H "Click: ${URL}" \
+            -d "${BODY}" \
+            https://ntfy.sh/ww2battlesim

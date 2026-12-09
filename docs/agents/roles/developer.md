@@ -46,6 +46,14 @@ to stack.
    each merge and each blocker in the PR thread when it happens, not in a
    batch later.
 
+## Blocker alerts
+
+Per [README.md](README.md#blocker-alerts-one-ntfy-post-then-silence): one
+ntfy POST per loop-stopping blocker, direct curl, routine progress silent.
+Developer examples: a MIXED or TEST-FAILED verdict stops the slice for
+Ivan's call; red CI on a head you do not own; a slice that needs a design
+call before it can be implemented. Title `Blocker: developer #<PR/issue>`.
+
 ## Boundaries
 
 - Stay inside the slice. Scope creep into later slices is a review finding;
