@@ -34,7 +34,7 @@ Repair the broken ownership chains exposed by the playtests without tuning outco
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | I Evidence            | Every story gets a deterministic check that fails on `fba67dea`, CI on its exact head, Kit physical validation and the paired gate before ready.                         |
 | II Equivalence        | Each off flag restores its subsystem's current behavior on same-seed snapshots; diagnostics on/off leaves gameplay identical.                                            |
-| III One owner         | Contact role: 13d/13k. Contact report: Engagement. Condition: 17. Stand-down: 13c/16. Order validity: resolver. Alert classification: 32/43/97. Cover: Spec 004 S1 only. |
+| III One owner         | Contact role: 13d/13k. Contact report: Engagement. Condition: 17. Stand-down: 13c/16. Order lifetime: resolver + 16/Command Reception. Alert classification: 32/43/97. Cover: Spec 004 S1 only. |
 | IV Knowledge          | No target sharing and no enemy-truth shortcuts; terminal flee keeps knowledge but stops counting it as combat capability.                                                |
 | V Physical validation | Kit Skills Lab and agent-bridge playtests on exact heads; a final fixed-step seed 13-24 replay compares behavior, not staged counters alone.                             |
 | VI Benchmarks         | Standard paired benchmark, flag off vs on on the same head, three maps; causal-inaction and probe pack read; same-seed reruns are not independent samples.               |
@@ -73,11 +73,12 @@ Gate: passes after this specification is approved. No constitution exception is 
 - Do not add a second movement writer, a resolver cooldown, or a new timer.
 - Off flag: `?stableStandDown=0`.
 
-### Slice R5 — Resolver order validity and key lifetime (US5, FR-014..016)
+### Slice R5 — Receipt-based resolver order lifetime (US5, FR-014..016)
 
-- Reject persistent `st.order` when its `valid()` predicate fails. Never re-stamp an old order with a new phase/plan signature in `resolve()`.
-- Match pending/adopted release and replacement keys explicitly with 16. Keep the existing arrival-adoption safeguard and stable regroup targets.
+- Never re-stamp an adopted order in `resolve()`. A plan-serial change alone neither kills nor re-signs it; the man keeps the order until its replacement or release is received.
+- Match pending/adopted release and replacement keys explicitly with 16. The old order drives while the replacement is pending and ends when the replacement's receipt adopts it; no newer pending order is shadowed. Keep the existing arrival-adoption safeguard and stable regroup targets.
 - Off flag: `?orderLifetime=0`.
+- Named follow-ups before #879: receipt-gated controller release (13a/13b) and orderless autonomy (Spec 004 S2/S3). R5's receipt guarantee is at the resolver/16 boundary; controller replacements still release the old action before receipt.
 
 ### Slice R6 — Honest loop diagnostics (US6, FR-017..019)
 

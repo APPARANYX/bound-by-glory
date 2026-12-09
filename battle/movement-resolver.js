@@ -21,11 +21,10 @@
   var FLED_GOAL_KEEP = !/[?&]fledGoalKeep=0(?:&|#|$)/i.test(
     typeof location !== 'undefined' ? location.search || '' : ''
   );
-  /* A persistent order belongs to the phase/plan that created it. With this on, the resolver
-     rejects a persistent order whose validity predicate fails instead of re-stamping its
-     signature as current, and a rejected order's published point cannot drive him either.
-     ?orderLifetime=0 restores the legacy re-stamp/stale-selection behavior. */
-  var ORDER_LIFETIME = !/[?&]orderLifetime=0(?:&|#|$)/i.test(
+  /* Receipt contract: an adopted persistent order keeps the signature it was published with
+     until its owner delivers a replacement or release. The resolver never re-stamps it on its
+     own authority; ?orderLifetime=0 restores the legacy re-stamp/stale-selection behavior. */
+  var ORDER_LIFETIME = !/[?&]orderLifetime=(?:0|off|false)(?:&|#|$)/i.test(
     (root.location && root.location.search) || (typeof location !== 'undefined' && location.search) || ''
   );
 
@@ -500,16 +499,9 @@
       return hold;
     }
     if (player) st.player = null;
-    /* A persistent order belongs to the phase/plan that created it. Reject it before any
-       signature update, and retire the published point with it when no newer publisher has
-       replaced that field, so the old point cannot be resurrected by the fallback. */
-    if (ORDER_LIFETIME && st.order && !valid(soldier, st.order, battle)) {
-      var stale = st.order,
-        stalePoint = point(stale.point);
-      st.order = null;
-      if (stalePoint && distance(point(soldier.orderDestination), stalePoint) <= ORDER_WRITE_EPS)
-        soldier.orderDestination = null;
-    }
+    /* Receipt contract (Ivan's R5 rework): an adopted persistent order survives a squad plan
+       change until its owner delivers a replacement or release. The resolver does not kill or
+       re-sign it on its own authority; 16 ends it when the replacement is received/adopted. */
     var P = root.BattleTacticalPositions,
       task = P && P.update(soldier, battle),
       sq = soldier.squad || {};
@@ -617,7 +609,7 @@
     }
     /* ?orderLifetime=0 restores the old behavior of re-stamping the selected proposal (including a
        persistent order) as current on every resolve. With it on, persistent orders keep the
-       signature they were published with; validity was enforced in choose(). */
+       signature they were published with; the owner's receipt/release path controls lifetime. */
     if (!ORDER_LIFETIME) pick.signature = signature(soldier);
     var previous = st.goal,
       oldValid = previous && valid(soldier, previous, battle),

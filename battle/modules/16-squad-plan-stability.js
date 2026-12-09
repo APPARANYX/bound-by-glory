@@ -297,10 +297,10 @@
   var CONTROLLER_RELEASE_FINAL_ON = !/[?&]controllerReleaseFinal=(?:0|off|false)(?:&|#|$)/i.test(
     typeof location !== 'undefined' ? location.search || '' : ''
   );
-  /* R5: a persistent controller order belongs to its own phase/plan. With this on, replacement
-     records the order it supersedes and release retires the matching pending/adopted keys in both
-     directions, so a released or superseded order cannot keep driving the man. ?orderLifetime=0
-     restores the old identity-only release. */
+  /* R5 receipt contract: an adopted order survives until its replacement or release is received.
+     With this on, release clears only its own applied key; a pending replacement does not retire
+     the adopted order the man is still executing. ?orderLifetime=0 restores the old
+     identity-only release. */
   var ORDER_LIFETIME = !/[?&]orderLifetime=(?:0|off|false)(?:&|#|$)/i.test(
     typeof location !== 'undefined' ? location.search || '' : ''
   );
@@ -1115,6 +1115,10 @@
       !(_controllerMoves.get(s) && _controllerMoves.get(s).key === adoptedKey)
     )
       return false;
+    /* Receipt contract: an adopted order stays live until its replacement is received. CR's
+       adopted view advances only on receipt/adoption, so dedupe against it keeps the old order
+       driving until then and never shadows a newer pending envelope: the pending envelope is
+       not the adopted view, and the old one is only replaced when its own key/point changes. */
     if (
       !s._survivalMovementKey &&
       s._fireteamAdoptedEnvelope === adopted.envelopeId &&
@@ -1196,9 +1200,6 @@
       order.urgent = planned.urgent;
       order.options = planned.options;
     }
-    /* A replacement owns the lifetime of the order it supersedes, not just its own key: release of
-       the replacement must also retire an adopted order that is still waiting to be replaced. */
-    if (ORDER_LIFETIME) order.supersedes = _controllerMoves.get(s) || null;
     _controllerMoves.set(s, order);
     carryControllerMove(sq, battle, s, order);
     return order;
@@ -1210,9 +1211,10 @@
       if (order && order.squad === sq) carryControllerMove(sq, battle, a[i], order);
     }
   }
-  /* Clear the applied movement fields only when they belong to this order. A superseded order
-     released after its replacement must not clear the replacement's key, and a replacement
-     released while still pending must retire the order it superseded. */
+  /* Clear the applied movement fields only when they belong to this order. Receipt contract: a
+     pending replacement is not the applied order, so releasing it must not retire the adopted
+     order the man is still executing. The adopted order ends only when its own key is released
+     or its replacement is received. */
   function retireControllerOrder(s, order) {
     if (!s || !order) return false;
     var retired = false;
@@ -1233,22 +1235,8 @@
     return controllerMovementOwner('Meso controller movement release', function () {
       if (ORDER_LIFETIME) {
         if (!s || !order) return true;
-        var current = _controllerMoves.get(s);
-        if (current === order) {
-          _controllerMoves.delete(s);
-          /* The replacement may still be pending while the order it superseded is the one
-             actually applied. Retire down the replacement chain so neither key survives. */
-          var cursor = order,
-            guard = 0;
-          while (cursor && guard++ < 32) {
-            retireControllerOrder(s, cursor);
-            cursor = cursor.supersedes || null;
-          }
-        } else if (s._fireteamPublishKey === order.key || s._survivalMovementKey === order.key) {
-          /* Superseded but still the applied order: its owner released it, so it must not keep
-             driving. A live replacement's own key is untouched. */
-          retireControllerOrder(s, order);
-        }
+        if (_controllerMoves.get(s) === order) _controllerMoves.delete(s);
+        retireControllerOrder(s, order);
         return true;
       }
       if (s && _controllerMoves.get(s) === order) {

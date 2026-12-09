@@ -89,9 +89,9 @@ if (process.env.PRINT_SNAPSHOTS === '1') {
   process.exit(0);
 }
 
-/* --- T025: persistent-order validity and no signature re-stamping --- */
+/* --- T025: receipt-based persistent-order lifetime --- */
 
-test('a persistent order whose phase/plan signature changed is rejected, not re-stamped', () => {
+test('a plan change does not kill or re-sign an adopted persistent order', () => {
   const w = resolverWorld();
   w.M.proposeOrder(w.s, { x: 10, z: 10 }, w.b, false, 'squad-stability');
   w.M.resolve(w.s, w.b);
@@ -100,16 +100,13 @@ test('a persistent order whose phase/plan signature changed is rejected, not re-
   assert.ok(order, 'the order was published');
   assert.deepEqual(w.s.destination, { x: 10, z: 10 });
 
-  /* A new tactical plan exists and has published its own destination field, but no new
-     persistent proposal has been made yet. The old order must not win under the new plan. */
   w.q._engagementPlan = { serial: 1 };
-  w.s.orderDestination = { x: 30, z: 30 };
-  w.b.time = 10; // past the destination commit window from the first resolve
+  w.b.time = 10;
   w.M.resolve(w.s, w.b);
 
-  assert.equal(w.s._movementResolver.order, null, 'invalid persistent order is rejected');
-  assert.equal(order.signature, oldSignature, 'the rejected order was not re-stamped as current');
-  assert.deepEqual(w.s.destination, { x: 30, z: 30 }, 'the old point does not survive the plan change');
+  assert.equal(w.s._movementResolver.order, order, 'the adopted order survives the plan change');
+  assert.equal(order.signature, oldSignature, 'the resolver did not re-stamp it');
+  assert.deepEqual(w.s.destination, { x: 10, z: 10 }, 'the man keeps his order until receipt');
 });
 
 test('a valid persistent order keeps its publish-time signature and point', () => {
@@ -140,9 +137,9 @@ test('?orderLifetime=0 keeps the legacy re-stamp and stale selection', () => {
 
 /* --- T025: pending/adopted release and replacement keys --- */
 
-test('ending a pending replacement retires the superseded adopted order and its resolver order', () => {
-  const w = movementWorld();
-  adopt(w, { x: 5, z: 5 }, 'k1');
+test('releasing a pending replacement leaves the adopted order driving until its own release', () => {
+  const w = movementWorld(),
+    A = adopt(w, { x: 5, z: 5 }, 'k1');
   assert.equal(w.s._fireteamPublishKey, 'controller:k1');
   const B = w.M.publish(w.q, w.b, w.s, { x: 20, z: 20 }, 'k2');
   assert.equal(w.M.current(w.s, B), true, 'the replacement is current while pending');
@@ -150,10 +147,18 @@ test('ending a pending replacement retires the superseded adopted order and its 
 
   w.M.end(w.s, B);
   assert.equal(w.M.current(w.s, B), false);
-  assert.equal(w.s._fireteamPublishKey, null, 'no stale adopted key survives the release');
+  assert.equal(
+    w.s._fireteamPublishKey,
+    'controller:k1',
+    'a replacement never received does not end the adopted order'
+  );
+  assert.deepEqual(w.s._fireteamDestination, { x: 5, z: 5 });
+  assert.ok(w.s._movementResolver.order, 'the adopted resolver order keeps driving');
+
+  w.M.end(w.s, A);
+  assert.equal(w.s._fireteamPublishKey, null, 'the adopted order ends on its own release');
   assert.equal(w.s._fireteamDestination, null);
-  assert.equal(w.s._fireteamAdoptedEnvelope, null);
-  assert.equal(w.s._movementResolver.order, null, 'the superseded resolver order is retired too');
+  assert.equal(w.s._movementResolver.order, null);
 });
 
 test('releasing the superseded order clears its adopted key but not the live replacement', () => {
@@ -192,6 +197,102 @@ test('?orderLifetime=0 keeps a released replacement from clearing the old adopte
   assert.equal(w.s._fireteamPublishKey, 'controller:k1');
   assert.deepEqual(w.s._fireteamDestination, { x: 5, z: 5 });
   assert.ok(w.s._movementResolver.order, 'legacy keeps the old resolver order driving');
+});
+
+test('?orderLifetime=off and false are full rollbacks, not half rollbacks', () => {
+  for (const flag of ['off', 'false']) {
+    const w = resolverWorld('?orderLifetime=' + flag);
+    w.M.proposeOrder(w.s, { x: 10, z: 10 }, w.b, false, 'squad-stability');
+    w.M.resolve(w.s, w.b);
+    const order = w.s._movementResolver.order,
+      oldSignature = order.signature;
+    w.q._engagementPlan = { serial: 1 };
+    w.M.resolve(w.s, w.b);
+    assert.equal(w.s._movementResolver.order, order, flag + ' keeps stale selection');
+    assert.notEqual(order.signature, oldSignature, flag + ' keeps signature re-stamping');
+
+    const m = movementWorld('&orderLifetime=' + flag);
+    adopt(m, { x: 5, z: 5 }, 'k1');
+    const B = m.M.publish(m.q, m.b, m.s, { x: 20, z: 20 }, 'k2');
+    m.M.end(m.s, B);
+    assert.equal(m.s._fireteamPublishKey, 'controller:k1', flag + ' keeps legacy release');
+  }
+});
+
+test('a depth-2 replacement chain retains no history and leaves the adopted order until release', () => {
+  const w = movementWorld(),
+    A = adopt(w, { x: 5, z: 5 }, 'k1');
+  const B = w.M.publish(w.q, w.b, w.s, { x: 20, z: 20 }, 'k2'),
+    C = w.M.publish(w.q, w.b, w.s, { x: 30, z: 30 }, 'k3');
+  assert.equal(w.M.current(w.s, C), true);
+  assert.equal(C.supersedes, undefined, 'replacement orders do not retain predecessor history');
+  assert.equal(A.supersedes, undefined);
+
+  w.M.end(w.s, C);
+  assert.equal(w.s._fireteamPublishKey, 'controller:k1', 'an unreceived replacement release leaves A');
+  assert.deepEqual(w.s._fireteamDestination, { x: 5, z: 5 });
+  w.M.end(w.s, B);
+  assert.equal(w.s._fireteamPublishKey, 'controller:k1', 'a superseded pending order has no applied key');
+  w.M.end(w.s, A);
+  assert.equal(w.s._fireteamPublishKey, null);
+  assert.equal(w.s._fireteamDestination, null);
+  assert.equal(w.s._movementResolver.order, null);
+});
+
+test('a replacement ends the old order only when the man receives it', () => {
+  const w = movementWorld(),
+    oldPoint = { x: 5, z: 5 };
+  adopt(w, oldPoint, 'k1');
+  const oldOrder = w.s._movementResolver.order,
+    oldSignature = oldOrder.signature,
+    oldEnvelope = w.s._fireteamAdoptedEnvelope;
+
+  w.q._engagementPlan = { serial: 1 };
+  w.M.publish(w.q, w.b, w.s, { x: 20, z: 20 }, 'k2');
+  w.R.resolve(w.s, w.b);
+  assert.equal(w.s._movementResolver.order, oldOrder, 'the old order drives until receipt');
+  assert.equal(oldOrder.signature, oldSignature, 'no silent re-stamp before receipt');
+  assert.deepEqual(w.s.destination, oldPoint);
+  assert.equal(w.s._fireteamPublishKey, 'controller:k1', 'the adopted key is not replaced early');
+
+  const rec = w.r.BattleCommandReception.peek(w.s, w.b, 'movement', 'soldier:' + w.s.id);
+  assert.notEqual(rec.envelopeId, oldEnvelope, 'the replacement is a new envelope');
+  assert.ok(rec.adoptedAt > w.b.time, 'the replacement has not been received yet');
+
+  w.b.time = rec.adoptedAt + 0.001;
+  w.M.publish(w.q, w.b, w.s, { x: 20, z: 20 }, 'k2');
+  w.R.resolve(w.s, w.b);
+  assert.notEqual(w.s._movementResolver.order, oldOrder, 'receipt ends the old order');
+  assert.equal(
+    w.s._movementResolver.order.signature,
+    w.R.signature(w.s),
+    'the new order carries the current plan signature'
+  );
+  assert.deepEqual(w.s._fireteamDestination, { x: 20, z: 20 }, 'the new order drives after receipt');
+});
+
+test('a same-point plan change does not re-sign or replace the adopted order', () => {
+  const w = movementWorld(),
+    point = { x: 5, z: 5 };
+  adopt(w, point, 'k1');
+  const oldOrder = w.s._movementResolver.order,
+    oldSignature = oldOrder.signature,
+    oldEnvelope = w.s._fireteamAdoptedEnvelope;
+
+  w.q._engagementPlan = { serial: 1 };
+  w.M.publish(w.q, w.b, w.s, point, 'k1');
+  w.R.resolve(w.s, w.b);
+  const rec = w.r.BattleCommandReception.peek(w.s, w.b, 'movement', 'soldier:' + w.s.id);
+  assert.equal(rec.envelopeId, oldEnvelope, 'the same key/point is the same order, not a replacement');
+  assert.equal(w.s._movementResolver.order, oldOrder, 'the old order is not replaced');
+  assert.equal(oldOrder.signature, oldSignature, 'the old point is not silently re-signed');
+
+  w.b.time = rec.adoptedAt + 0.001;
+  w.M.publish(w.q, w.b, w.s, point, 'k1');
+  w.R.resolve(w.s, w.b);
+  assert.equal(w.s._movementResolver.order, oldOrder, 'a re-carry is not a new receipt');
+  assert.equal(oldOrder.signature, oldSignature);
+  assert.deepEqual(w.s._fireteamDestination, point);
 });
 
 /* --- T028: off-flag equivalence snapshots against pristine fba67dea --- */

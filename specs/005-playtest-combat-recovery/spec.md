@@ -118,23 +118,23 @@ A soldier whose controller movement is temporarily stood down for contact does n
 
 ---
 
-### User Story 5 - A stale or released movement order cannot keep driving a soldier (Priority: P1)
+### User Story 5 - An adopted movement order survives until its replacement or release is received (Priority: P1)
 
-A persistent resolver order belongs to the phase/plan that created it. It cannot be re-stamped with a new signature and continue as if current. Release and replacement clear matching keys symmetrically.
+A persistent resolver order belongs to the man who adopted it. A squad plan-serial change does not, by itself, kill or re-sign that order: the man keeps what he was told until the replacement is received/heard, or until an explicit release ends it. The resolver never re-stamps an adopted order on its own authority, and a newer pending order is never shadowed by the old one.
 
-**Why this priority**: this is an independent authority-lifetime defect from transient stand-down and can leave a man executing an old point under new tactical semantics.
+**Why this priority**: this is an independent authority-lifetime defect from transient stand-down. Killing an order on a plan change would make the system omniscient; re-stamping it would let stale semantics drive the man. The receipt is the boundary.
 
 **Requirements**: FR-014, FR-015, FR-016
 
-**Owner (layer and capability)**: Movement Resolver owns persistent order validity and final selection. Meso (16) owns publication/release keys; the two exchange explicit keys, with no second destination writer.
+**Owner (layer and capability)**: Movement Resolver owns final selection and never re-stamps an adopted order. Meso (16) owns publication/release and replacement keys; Command Reception owns receipt/adoption; the two exchange explicit keys, with no second destination writer.
 
-**Independent Test**: adopt an order, change phase/plan serial, then end the action before and after adoption. The old point cannot remain selected under a new signature, and a subsequent order produces no A→B→A destination jump.
+**Independent Test**: adopt an order, change phase/plan serial without a replacement and confirm the old order continues with its original signature. Publish a replacement and confirm the old order continues while it is pending, then ends when the replacement is received. Release the order and confirm it ends with matching keys.
 
 **Acceptance Scenarios**:
 
-1. **Given** a persistent order whose validity predicate fails, **When** the resolver chooses a proposal, **Then** it rejects that order rather than returning it and updating its signature.
-2. **Given** a release and a pending replacement, **When** their keys match or differ, **Then** adopted fields and resolver state are cleared or retained symmetrically and no stale key survives.
-3. **Given** the stale-order fixture, **When** fixed steps run, **Then** there is no old-goal/new-signature motion and no destination A→B→A cycle.
+1. **Given** an adopted persistent order and a plan-serial change with no replacement, **When** the resolver chooses a proposal, **Then** the old order remains selected with its original signature; no silent re-stamp occurs.
+2. **Given** a replacement envelope pending receipt, **When** fixed steps run, **Then** the adopted order continues and the newer pending envelope is not shadowed; when it is received, the old order ends and the new order drives.
+3. **Given** a release and a pending replacement, **When** their keys match or differ, **Then** adopted fields and resolver state are cleared or retained symmetrically and no stale key survives.
 4. **Given** `?orderLifetime=0`, **Then** same-seed behavior equals current `main`.
 
 ---
@@ -183,7 +183,9 @@ Nerve scaling is applied consistently to the condition gains that the Soldier Mi
 - A terminal fleeing man who is genuinely shot still contributes incoming-fire contact; only his own target-derived combat contact is excluded.
 - Passenger condition ticking must not enable perception, fire, sidearm, or weapon-cycle extensions that the passenger branch previously skipped.
 - A true owner change, retreat, regroup, or final arrival must still release movement; stability must not become a stuck order.
-- Resolver stability must not preserve an order across a real plan-serial change or explicit release.
+- Resolver stability must not preserve an order across receipt of a replacement or an explicit release; a plan-serial change alone does not end it.
+- **Controller lifecycle gap (named follow-up, before #879):** R5's receipt guarantee stops at the resolver/16 boundary. The 13a/13b controller lifecycle still releases the old action before its replacement is received, so a controller replacement can end the old order early. This is pre-existing behavior, not introduced by R5; receipt-gated controller release is queued on #863 before the cover programme.
+- **Orderless autonomy (named follow-up, before #879):** a man with no current order must not default to formation-and-wait. Spec 004 S2/S3 (orders-as-directions, cut-off man) is pulled forward on #863 alongside receipt-gated release: cover, engage and squad intent until a received order overrides. Bound-resume is autonomy choosing cover while no newer order has been received.
 - Diagnostics classification must not suppress genuine oscillation or writer conflicts.
 - Own cover remains Spec 004 S1; no `findCover`, `cover-bound`, or cover-reservation writer is added here.
 - Flee/rally tuning, battle-ending rules, reinforcement balance, truck grounding, corpse interpenetration, prop clipping, skybox seams, contact shadows, other presentation, audio, assets and animation are out of scope for R1-R7. The seeds 101-112 visual findings are follow-up work, not silently added acceptance criteria.
@@ -205,8 +207,8 @@ Nerve scaling is applied consistently to the condition gains that the Soldier Mi
 - **FR-011**: Tactical controller stand-down/resume MUST preserve the current adopted movement identity across transient contact/skill conditions unless a real owner change or release occurs.
 - **FR-012**: The resolver MUST expose one stable authority during controller stand-down/release and MUST NOT synthesize a different formation destination from stale fields.
 - **FR-013**: `?stableStandDown=0` MUST restore current controller/resolver stand-down behavior exactly.
-- **FR-014**: The Movement Resolver MUST reject a persistent order whose validity predicate fails and MUST NOT re-stamp a selected order with a new phase/plan signature.
-- **FR-015**: Meso publication/release keys and resolver persistent-order keys MUST match symmetrically for pending and adopted replacements; stale keys MUST NOT survive release.
+- **FR-014**: The Movement Resolver MUST NOT re-stamp an adopted persistent order on its own authority. A plan-serial change alone neither kills nor re-signs it: the order ends only when its replacement or release is received/heard through the owner's publication path.
+- **FR-015**: Meso publication/release keys and resolver persistent-order keys MUST match symmetrically for pending and adopted replacements; stale keys MUST NOT survive release, and a newer pending replacement MUST NOT be shadowed by the old order before receipt.
 - **FR-016**: `?orderLifetime=0` MUST restore current persistent-order behavior exactly.
 - **FR-017**: Forward-progress diagnostics MUST classify survival/withdrawal regression separately from ordinary marching inefficiency.
 - **FR-018**: Loop Watch MUST NOT classify stable retreat-only movement as destination-cycling, while genuine formation oscillation MUST still alert.

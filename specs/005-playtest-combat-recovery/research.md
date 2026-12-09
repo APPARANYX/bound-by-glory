@@ -79,7 +79,7 @@ A later 12-battle visual playtest, posted on #863 on 2026-12-08, narrows the cla
 - Movement Resolver can return persistent `st.order` without checking `valid()`, then update its signature during `resolve()`. It can also synthesize `squad-orders/formation` from `orderDestination` when no explicit order exists.
 - 16 already has an arrival-adoption safeguard and 15h already stores per-man regroup targets; those existing mechanisms should be reused rather than duplicated.
 
-**Decision**: two independent slices. First, preserve adopted movement identity through transient controller stand-down. Second, reject stale persistent orders and make release/fallback keys symmetric.
+**Decision**: two independent slices. First, preserve adopted movement identity through transient controller stand-down. Second, remove resolver signature re-stamping so an adopted order ends only on receipt/release through 16/Command Reception, and make release/fallback keys symmetric.
 
 **Alternatives rejected**
 
