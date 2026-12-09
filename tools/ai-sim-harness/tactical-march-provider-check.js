@@ -252,7 +252,11 @@ test('transient contact stands the march down without releasing its adopted iden
 
   w.q.inContact = true;
   w.TC.dispatch(w.b, w.q, 'squadCommand');
-  assert.equal(w.TC.summary(w.b).actions, men.length, 'stand-down parks the actions, it does not release them');
+  assert.equal(
+    w.TC.summary(w.b).actions,
+    men.length,
+    'stand-down parks the actions, it does not release them'
+  );
   assert.equal(record(w, man).envelopeId, firstEnvelope, 'no new route publication in contact');
   assert.equal(man._fireteamPublishKey, firstKey, 'the adopted key survives');
   assert.deepEqual(man._fireteamDestination, firstPoint, 'the adopted point survives');
@@ -293,7 +297,11 @@ test('?stableStandDown=0 restores the old finish and re-publish on contact', () 
   assert.equal(w.TC.summary(w.b).actions, 0, 'rollback releases every march action at its owner');
   assert.equal(man._fireteamPublishKey == null, true, 'rollback clears the adopted key');
   w.r.BattleMovementResolver.resolve(man, w.b);
-  assert.equal(man._movementResolver.last.owner, 'squad-orders', 'rollback restores the synthesized fallback');
+  assert.equal(
+    man._movementResolver.last.owner,
+    'squad-orders',
+    'rollback restores the synthesized fallback'
+  );
   assert.equal(w.r.BattleSquadStability.controllerMovement.current(man, null), false);
 });
 
@@ -363,7 +371,11 @@ test('a clearing order keeps the march going in a quiet contact; ?controllerClea
         !(man._movementResolver && man._movementResolver.stable),
         extra ? '' : 'clearing order: the march continues'
       );
-    else assert.ok(man._movementResolver && man._movementResolver.stable, 'contact without a personal target stands down');
+    else
+      assert.ok(
+        man._movementResolver && man._movementResolver.stable,
+        'contact without a personal target stands down'
+      );
   });
 });
 

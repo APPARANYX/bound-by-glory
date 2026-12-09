@@ -130,7 +130,14 @@ function flapWorld(search) {
   )(r, r, { log() {}, warn() {} });
   const b = H.makeBattle(r, { seed: 505 });
   b.time = 10;
-  const q = H.addSquad(r, b, { id: 'us-0', faction: 'us', x: 0, z: 0, objective: { x: 0, z: 30 }, facing: 0 });
+  const q = H.addSquad(r, b, {
+    id: 'us-0',
+    faction: 'us',
+    x: 0,
+    z: 0,
+    objective: { x: 0, z: 30 },
+    facing: 0
+  });
   b.factions.ge.squads = [];
   q.state = 'advance';
   q.commandPhase = 'approach';
@@ -182,9 +189,9 @@ function runFlap(search) {
     men.forEach(s => w.R.resolve(s, w.b));
     w.r.BattleAILoopWatch.sample(w.b);
   }
-  return w.r.BattleAILoopWatch
-    .alerts(w.b)
-    .filter(a => a.kind === 'order-churn' || a.kind === 'order-handoff-churn');
+  return w.r.BattleAILoopWatch.alerts(w.b).filter(
+    a => a.kind === 'order-churn' || a.kind === 'order-handoff-churn'
+  );
 }
 assert.equal(runFlap('').length, 0, 'transient contact creates no order-churn or handoff alert');
 assert.ok(
