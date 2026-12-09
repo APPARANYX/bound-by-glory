@@ -32,6 +32,10 @@
        for again on the same intent. Retreat does not yield to reactions (see squadSkill), so nothing else asks
        again: the man kept no homeward destination for the rest of the retreat. */
     RETREAT_REASK = !/[?&]controllerRetreatReask=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
+    /* ?stableStandDown=0: transient contact/skill yields finish and re-create the movement action
+       as before. With it on, the action and adopted key are kept and the resolver holds one
+       explicit stand-down authority until the same yield clears. */
+    STABLE_STAND_DOWN = !/[?&]stableStandDown=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
     ID = 'march';
   var squads = new WeakMap(),
     skillSquads = new WeakMap(),
@@ -49,6 +53,30 @@
     });
     st.men.clear();
     st.stopped.clear();
+  }
+  /* Contact/skill yields are transient by nature: the same owner/lease remains valid and the
+     adopted order should resume, not be released and recreated. Other yields (station, ambush)
+     are real owner changes and keep the existing finish path. */
+  function transientStandDown(why) {
+    /* Only a bare contact flap is transient. `contact-skill` is a real handoff: the skill takes
+       the man's locomotion, so keeping the march action parked would block the skill's own order. */
+    return why === 'unconfirmed-personal-contact';
+  }
+  function latchStandDown(man, cur, actionId, why) {
+    var Q = root.BattleSquadStability,
+      M = Q && Q.controllerMovement;
+    if (!STABLE_STAND_DOWN || !M || !M.standDown) return false;
+    if (!M.standDown(man, actionId, why)) return false;
+    cur.standDown = why;
+    return true;
+  }
+  function resumeStandDown(man, cur, actionId) {
+    if (!cur.standDown) return true;
+    var Q = root.BattleSquadStability,
+      M = Q && Q.controllerMovement,
+      ok = !!(M && M.resume && M.resume(man, actionId));
+    if (ok) cur.standDown = null;
+    return ok;
   }
   function sameSkillOrder(a, b) {
     var S = root.BattleSquadStability.controllerSkills;
@@ -89,11 +117,18 @@
          Retreat and regroup keep their native urgent precedence in the resolver. */
       var why = kind !== 'retreat' && kind !== 'regroup' && yields(ctx.squad, o.man, ctx.sim);
       if (why) {
+        /* Transient contact/skill yield: keep the action and adopted key, park the resolver. */
+        if (cur && transientStandDown(why) && latchStandDown(o.man, cur, cur.id, why)) {
+          seen.add(id);
+          st.stopped.delete(id);
+          return;
+        }
         if (cur) ctx.finish(cur.id, why);
         st.men.delete(id);
         st.stopped.set(id, Object.assign({}, intent, { reason: why, retry: true }));
         return;
       }
+      if (cur && cur.standDown) resumeStandDown(o.man, cur, cur.id);
       seen.add(id);
       if (
         cur &&
@@ -406,7 +441,14 @@
       /* Between mission ticks only the yields run, so a skill that takes a man over is never late. */
       st.men.forEach(function (cur, id) {
         var why = yields(sq, cur.man, ctx.sim);
-        if (!why) return;
+        if (!why) {
+          resumeStandDown(cur.man, cur, cur.actionId);
+          return;
+        }
+        if (transientStandDown(why) && latchStandDown(cur.man, cur, cur.actionId, why)) {
+          if (st.stopped) st.stopped.delete(id);
+          return;
+        }
         ctx.finish(cur.actionId, why);
         st.men.delete(id);
         if (st.stopped) st.stopped.delete(id);
@@ -428,11 +470,16 @@
         cur = st.men.get(id),
         why = yields(sq, s, ctx.sim);
       if (why) {
+        if (cur && transientStandDown(why) && latchStandDown(s, cur, cur.actionId, why)) {
+          st.stopped.delete(id);
+          continue;
+        }
         if (cur) ctx.finish(cur.actionId, why);
         st.men.delete(id);
         st.stopped.delete(id);
         continue;
       }
+      if (cur && cur.standDown) resumeStandDown(s, cur, cur.actionId);
       var stage = cur && ctx.stage(cur.actionId);
       if (cur && !stage) cur = null; // the controller ended it (mission, roster, interrupt)
       if (cur && cur.target !== st.slotAnchor) {

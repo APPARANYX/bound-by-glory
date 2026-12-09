@@ -11,7 +11,9 @@
 const assert = require('node:assert/strict'),
   fs = require('node:fs'),
   path = require('node:path'),
-  H = require('./harness');
+  H = require('./harness'),
+  { loadModule } = require('./module-loader');
+const CONTRACT = require('../../battle/tactical-capability-contract');
 
 function world(search) {
   H.resetIds();
@@ -99,6 +101,104 @@ const mixed = run('', (i, s, k) => (k > 5 && i % 4 === 1 ? null : flipping(i, s,
 assert.ok(mixed.length >= 1);
 assert.ok(mixed[0].orderPopulationChanges >= 1, 'population changes are reported, not hidden');
 
+/* R4 contact-flap fixture on the real 13c -> 16 -> resolver path. A transient squad-contact
+   stand-down must keep the adopted order population intact: no moved-order churn and no
+   handoff churn. The rollback flag must still show the old authority flap. */
+function flapWorld(search) {
+  H.resetIds();
+  const r = H.bootstrap({
+      search:
+        '?stressAct=0&commandPosture=0&commandRelay=0&scoutsForward=0&tacticalController=new' + (search || '')
+    }),
+    systems = {};
+  r.BattleTacticalCapabilityContract = CONTRACT;
+  r.BattleModules.registerSystem = (id, s) => (systems[id] = s);
+  for (const f of [
+    'battle/movement-resolver.js',
+    'battle/modules/13a-tactical-controller.js',
+    'battle/modules/13b-tactical-owner-adapters.js',
+    'battle/modules/13c-tactical-march-provider.js',
+    'battle/modules/13d-tactical-contact-skills.js'
+  ])
+    loadModule(r, f, { location: r.location });
+  r.BattleCommanderAI = { policyFor: () => ({ routeArrivalRadius: 8 }) };
+  new Function(
+    'window',
+    'globalThis',
+    'console',
+    fs.readFileSync(path.join(H.REPO, 'battle/modules/32-ai-loop-watch.js'), 'utf8')
+  )(r, r, { log() {}, warn() {} });
+  const b = H.makeBattle(r, { seed: 505 });
+  b.time = 10;
+  const q = H.addSquad(r, b, {
+    id: 'us-0',
+    faction: 'us',
+    x: 0,
+    z: 0,
+    objective: { x: 0, z: 30 },
+    facing: 0
+  });
+  b.factions.ge.squads = [];
+  q.state = 'advance';
+  q.commandPhase = 'approach';
+  q.orderAnchor = { x: 0, z: 30 };
+  q.rally = { x: 0, z: 30 };
+  q.objective = { x: 0, z: 30 };
+  q._macroMission = {
+    owner: 'force-command',
+    intent: 'capture',
+    status: 'executing',
+    version: 1,
+    point: { x: 0, z: 30 }
+  };
+  q.route = [{ x: 0, z: 30 }];
+  r.BattleAILoopWatch.clear(b);
+  systems['tactical-march-provider'].onBattleStart(b);
+  return { r, b, q, TC: r.BattleTacticalController, R: r.BattleMovementResolver };
+}
+function flapTick(w) {
+  w.TC.dispatch(w.b, w.q, 'executeMission');
+  w.TC.dispatch(w.b, w.q, 'squadCommand');
+}
+function runFlap(search) {
+  const w = flapWorld(search),
+    men = w.q.members.filter(s => !s.dead && !s.isPlayer);
+  flapTick(w);
+  w.b.time =
+    Math.max(
+      ...men.map(s => w.r.BattleCommandReception.peek(s, w.b, 'movement', 'soldier:' + s.id).adoptedAt)
+    ) + 0.01;
+  /* Adoption is applied by the Squad Leader's squadCommand extension (carryControllerMoves). */
+  w.r.SquadAI.updateSquad(w.q, w.b);
+  men.forEach(s => {
+    s._slotX = s.root.position.x;
+  });
+  for (let i = 0; i < 24; i++) {
+    w.b.time += 1;
+    /* Carry/adopt through the Squad Leader extension first, then present this frame's contact
+       state to the provider: the extension's own Engagement report would clear a synthetic flap.
+       Two frames per phase let a re-published order actually reach adoption before the next flap. */
+    w.r.SquadAI.updateSquad(w.q, w.b);
+    const contact = Math.floor(i / 2) % 2 === 1;
+    w.q.inContact = contact;
+    men.forEach(s => {
+      s.root.position.x = s._slotX + (contact ? 1 : 0);
+    });
+    w.TC.dispatch(w.b, w.q, 'executeMission');
+    w.TC.dispatch(w.b, w.q, 'squadCommand');
+    men.forEach(s => w.R.resolve(s, w.b));
+    w.r.BattleAILoopWatch.sample(w.b);
+  }
+  return w.r.BattleAILoopWatch.alerts(w.b).filter(
+    a => a.kind === 'order-churn' || a.kind === 'order-handoff-churn'
+  );
+}
+assert.equal(runFlap('').length, 0, 'transient contact creates no order-churn or handoff alert');
+assert.ok(
+  runFlap('&stableStandDown=0').some(a => a.kind === 'order-handoff-churn'),
+  'the rollback flag restores the old stand-down/resume authority flap'
+);
+
 console.log(
-  'PASS order churn counts moved orders on the same men; repeated order handoffs raise their own kind'
+  'PASS order churn counts moved orders on the same men; repeated order handoffs raise their own kind; contact flaps keep identity'
 );

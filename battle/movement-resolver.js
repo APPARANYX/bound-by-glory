@@ -27,6 +27,12 @@
   var ORDER_LIFETIME = !/[?&]orderLifetime=(?:0|off|false)(?:&|#|$)/i.test(
     (root.location && root.location.search) || (typeof location !== 'undefined' && location.search) || ''
   );
+  /* R4: while a controller movement action is transiently stood down, the resolver holds one
+     explicit stable authority (same owner) instead of synthesizing a new squad-orders/formation
+     proposal from stale fields. ?stableStandDown=0 restores the old fallback. */
+  var STABLE_STAND_DOWN = !/[?&]stableStandDown=0(?:&|#|$)/i.test(
+    (root.location && root.location.search) || (typeof location !== 'undefined' && location.search) || ''
+  );
 
   /* Under the controller a released squad-order proposal retires the order itself; without the
      controller, and with ?releasedOrder=0, the man keeps the release-time position as before. */
@@ -182,6 +188,29 @@
       until: now(battle) + (ttl == null ? Infinity : ttl)
     };
   }
+  /* One explicit stand-down authority. It belongs to the owner that was stood down, so a transient
+     contact does not make the resolver alternate between squad-stability and a synthesized
+     squad-orders fallback. The point is where the man is now: stand-down means stop, not continue
+     to the old order's destination. A token lets the same owner resume its own hold. */
+  function stableAuthority(s, battle, owner, reason, token) {
+    var st = state(s),
+      here = point(s.root && s.root.position);
+    if (!here) return null;
+    if (st.stable && token != null && st.stable.token === token) return st.stable;
+    st.stable = {
+      owner: owner || 'squad-stability',
+      point: here,
+      kind: 'hold',
+      urgent: false,
+      issuedAt: now(battle),
+      until: Infinity,
+      signature: signature(s),
+      reason: reason || 'stand-down',
+      intentPoint: { x: here.x, z: here.z },
+      token: token == null ? null : token
+    };
+    return st.stable;
+  }
   /* One physical invariant: an authoritative movement point may not overlap a hard terrain
      footprint. If a producer asks for an impossible point, walk BACK toward the soldier along the
      incoming path/ray until the body-clearance envelope is clear. This is deterministic, keeps the
@@ -315,6 +344,7 @@
     var st = state(soldier),
       team = point(soldier._fireteamDestination),
       source = publisher || (team ? 'squad-stability' : 'squad-orders');
+    if (STABLE_STAND_DOWN && st.stable) st.stable = null;
     /* Only the replacement controller's squad-leader provider may publish
        routine squad-formation destinations. Previously SquadAI's legacy
        fallback and Meso alternated that same field, producing physical
@@ -572,6 +602,17 @@
       return combat;
     }
     if (combat) st.combat = null;
+    if (STABLE_STAND_DOWN && st.stable) {
+      /* A stable hold is "where the man is now", not a point captured before a later combat
+         displacement. Re-read the current position each time it wins, so a released hold cannot
+         pull him back to where he was before a bound/retreat. */
+      var stableHere = point(soldier.root && soldier.root.position);
+      if (!stableHere) return st.stable;
+      return Object.assign({}, st.stable, {
+        point: stableHere,
+        intentPoint: { x: stableHere.x, z: stableHere.z }
+      });
+    }
     if (st.order) return st.order;
     var fallback = proposal(
       'squad-orders',
@@ -861,6 +902,19 @@
     arrival: ARRIVAL,
     intentRefresh: INTENT_REFRESH,
     proposeOrder: proposeOrder,
+    /* R4 stand-down: hold the man's current position under the owner that was stood down.
+       `resume` only clears the hold that matches its token, so a newer authority is not lost. */
+    standDown: function (s, owner, reason, battle, token) {
+      if (!STABLE_STAND_DOWN || !s) return null;
+      return stableAuthority(s, battle, owner, reason, token);
+    },
+    resume: function (s, token) {
+      var st = s && s._movementResolver;
+      if (!st || !st.stable) return false;
+      if (token != null && st.stable.token !== token) return false;
+      st.stable = null;
+      return true;
+    },
     endOrder: function (s, proposal) {
       var st = s && s._movementResolver;
       if (proposal && st && st.order === proposal) {
@@ -868,6 +922,9 @@
         /* Retire the command itself. A release-position snapshot must not become a new
            formation destination when a later combat bound ends somewhere else. */
         s.orderDestination = RELEASE_RETIRES ? null : { x: s.root.position.x, z: s.root.position.z };
+        /* R4: keep one explicit authority for the released order's owner rather than letting the
+           next resolve synthesize squad-orders/formation from stale fields. */
+        if (STABLE_STAND_DOWN) stableAuthority(s, null, proposal.owner, 'order-released', null);
       }
     },
     proposePlayer: proposePlayer,
