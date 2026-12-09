@@ -611,7 +611,17 @@
       return combat;
     }
     if (combat) st.combat = null;
-    if (STABLE_STAND_DOWN && st.stable) return st.stable;
+    if (STABLE_STAND_DOWN && st.stable) {
+      /* A stable hold is "where the man is now", not a point captured before a later combat
+         displacement. Re-read the current position each time it wins, so a released hold cannot
+         pull him back to where he was before a bound/retreat. */
+      var stableHere = point(soldier.root && soldier.root.position);
+      if (!stableHere) return st.stable;
+      return Object.assign({}, st.stable, {
+        point: stableHere,
+        intentPoint: { x: stableHere.x, z: stableHere.z }
+      });
+    }
     if (st.order) return st.order;
     var fallback = proposal(
       'squad-orders',

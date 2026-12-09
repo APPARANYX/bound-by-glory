@@ -58,7 +58,9 @@
      adopted order should resume, not be released and recreated. Other yields (station, ambush)
      are real owner changes and keep the existing finish path. */
   function transientStandDown(why) {
-    return why === 'unconfirmed-personal-contact' || why === 'contact-skill';
+    /* Only a bare contact flap is transient. `contact-skill` is a real handoff: the skill takes
+       the man's locomotion, so keeping the march action parked would block the skill's own order. */
+    return why === 'unconfirmed-personal-contact';
   }
   function latchStandDown(man, cur, actionId, why) {
     var Q = root.BattleSquadStability,
