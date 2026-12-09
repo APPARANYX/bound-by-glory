@@ -304,6 +304,27 @@ test('a contact skill that wants the man takes him over instead of latching move
   );
 });
 
+test('rollback keeps the old contact reason order', () => {
+  for (const flag of ['0', 'off', 'false']) {
+    const w = world(
+      '?stressAct=0&commandRelay=0&scoutsForward=0&tacticalController=new&stableStandDown=' + flag
+    );
+    w.systems['tactical-march-provider'].onBattleStart(w.b);
+    tick(w);
+    const men = alive(w);
+    w.q.inContact = true;
+    men.forEach(s => (s.target = null));
+    let calls = 0;
+    w.r.BattleTacticalContactSkills.wants = () => {
+      calls++;
+      return true;
+    };
+    w.TC.dispatch(w.b, w.q, 'squadCommand');
+    assert.equal(calls, 0, flag + ': rollback does not consult contact-skill priority');
+    assert.equal(w.TC.summary(w.b).actions, 0, flag + ': rollback releases the march action');
+  }
+});
+
 test('?stableStandDown=0/off/false restores the old finish and re-publish on contact', () => {
   for (const flag of ['0', 'off', 'false']) {
     const w = world(

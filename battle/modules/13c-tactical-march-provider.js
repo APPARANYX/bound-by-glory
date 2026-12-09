@@ -526,8 +526,10 @@
     if (sq.inContact && !s.target && !(CLEAR && sq.clearContact)) {
       /* A contact role (suppress/pinned/...) owns the man's locomotion too. Hand him off before
          treating the contact as a bare flap, or the retained movement action rejects the contact
-         skill's own request as a resource conflict. */
-      if ((M && M.wants(s, sim)) || (C && C.wants(s, sim))) return 'contact-skill';
+         skill's own request as a resource conflict. With the rollback flag the old reason order
+         is preserved exactly. */
+      if (STABLE_STAND_DOWN && ((M && M.wants(s, sim)) || (C && C.wants(s, sim))))
+        return 'contact-skill';
       return 'unconfirmed-personal-contact';
     }
     if ((M && M.wants(s, sim)) || (C && C.wants(s, sim))) return 'contact-skill';
