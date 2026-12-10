@@ -66,6 +66,9 @@
   function round(v) {
     return Math.round(v || 0);
   }
+  function round5(v) {
+    return Math.round((v || 0) / 5);
+  }
   function livingChildren(rt, i, team) {
     var kids = rt.children[i],
       out = [];
@@ -99,10 +102,10 @@
       round(data.z),
       round(data.boundX),
       round(data.boundZ),
-      round(data.rallyX),
-      round(data.rallyZ)
+      round5(data.rallyX),
+      round5(data.rallyZ)
     ].join('|');
-    if (rt._taskKeys[to] !== key || rt.t - (rt._taskAt[to] || -1e9) > 5) {
+    if (rt._taskKeys[to] !== key || rt.t - (rt._taskAt[to] || -1e9) > 8) {
       data.issuedAt = rt.t;
       rt.send(from, to, 'directive', data, 'voice');
       rt._taskKeys[to] = key;
@@ -796,7 +799,7 @@
       if (reserve && c.t < 40 && !anyContact) {
         sendOrder(rt, c.i, j, {
           objectiveId: null,
-          x: f.safeX[c.i] + (I.side[j] ? 18 : -18),
+          x: f.safeX[c.i] + 18,
           z: f.safeZ[c.i] + (I.side[j] ? -12 : 12),
           r: 22,
           posture: 'defend',

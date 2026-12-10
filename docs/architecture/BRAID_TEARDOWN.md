@@ -269,16 +269,16 @@ Every switch records time, agent, action, reason, position and score context. Th
 
 | File               |     Lines | Purpose                                                                        |
 | ------------------ | --------: | ------------------------------------------------------------------------------ |
-| `braid/braid.js`   |       979 | Runtime: state, belief, mail, scheduler, commitment, metrics, trace            |
-| `braid/tactics.js` |     1,036 | Doctrine, soldier/squad/force tables, token protocol, allocation, explanations |
+| `braid/braid.js`   |       989 | Runtime: state, belief, mail, scheduler, commitment, metrics, trace            |
+| `braid/tactics.js` |     1,039 | Doctrine, soldier/squad/force tables, token protocol, allocation, explanations |
 | `braid/world.js`   |       726 | Independent reference body, scenarios, tactical sampling                       |
-| `braid/lab.js`     |       726 | Lab interaction, A/B, metrics, inspector, overlays, export                     |
-| `braid/lab.html`   |       375 | Lab shell                                                                      |
-| `braid/index.html` |       474 | Quick field view                                                               |
+| `braid/lab.js`     |       729 | Lab interaction, A/B, metrics, inspector, overlays, export                     |
+| `braid/lab.html`   |       376 | Lab shell                                                                      |
+| `braid/index.html` |       475 | Quick field view                                                               |
 | `braid/run.js`     |       127 | Headless runner                                                                |
-| **Total**          | **4,443** | **Complete experiment, including world and UIs**                               |
+| **Total**          | **4,461** | **Complete experiment, including world and UIs**                               |
 
-The decision code is the first two files: **2,015 lines**, versus 36,361 measured in the shipping decision slice. That is the meaningful comparison, not the total with a world and renderer that the old system already has.
+The decision code is the first two files: **2,028 lines**, versus 36,361 measured in the shipping decision slice. That is the meaningful comparison, not the total with a world and renderer that the old system already has.
 
 ### 8.1 Behaviors implemented from the docs
 
@@ -318,16 +318,16 @@ Same seed and config produced byte-identical summaries for meeting, defense and 
 
 Ten 240-second meeting runs, standard spawn, then ten with the spawn sides swapped:
 
-| Run set       | US wins | GE wins | Avg survivors US/GE | Avg kills US/GE | Avg captures |
-| ------------- | ------: | ------: | ------------------: | --------------: | -----------: |
-| Standard      |       3 |       7 |         29.0 / 29.2 |     10.8 / 11.0 |          1.9 |
-| Spawn-swapped |       3 |       7 |         31.1 / 30.0 |      10.0 / 8.9 |          2.2 |
+| Run set       | US wins | GE wins | Draws | Avg survivors US/GE | Avg kills US/GE | Avg captures |
+| ------------- | ------: | ------: | ----: | ------------------: | --------------: | -----------: |
+| Standard      |       5 |       4 |     1 |         28.4 / 30.7 |      9.3 / 11.6 |          2.9 |
+| Spawn-swapped |       3 |       7 |     0 |         29.8 / 30.2 |      9.8 / 10.2 |          2.7 |
 
-The sides are close in survivors and kills in both configurations. A residual map/objective bias is visible in the win column and is left as a tuning question, not hidden by choosing a favorable seed.
+The sides are close in survivors and kills in both configurations. The remaining win/capture variance is reported, not hidden by choosing a favorable seed.
 
 ### 9.3 Runtime
 
-A 240-second, 80-soldier headless battle completed in about **1.17 s wall time** in this sandbox (roughly 200× real time). This is not comparable to the old browser benchmark: different world, no Babylon, no animation, no navmesh, no assets. It demonstrates that the architecture itself is not the bottleneck.
+A 240-second, 80-soldier headless battle completed in about **1.18 s wall time** in this sandbox (roughly 200× real time). This is not comparable to the old browser benchmark: different world, no Babylon, no animation, no navmesh, no assets. It demonstrates that the architecture itself is not the bottleneck.
 
 ### 9.4 What the lab shows
 

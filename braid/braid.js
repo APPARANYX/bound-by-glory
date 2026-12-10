@@ -261,6 +261,10 @@
       isolations: 0,
       ordersIssued: 0,
       ordersDelivered: 0,
+      forceOrders: 0,
+      tasksIssued: 0,
+      forceOrdersDelivered: 0,
+      tasksDelivered: 0,
       orderLatencySum: 0,
       orderLatencyMax: 0,
       reports: 0,
@@ -602,7 +606,11 @@
       data: copy(data)
     });
     this.stats.messages++;
-    if (kind === 'directive') this.metrics.ordersIssued++;
+    if (kind === 'directive') {
+      this.metrics.ordersIssued++;
+      if (this.i.kind[from] === KIND.FORCE) this.metrics.forceOrders++;
+      else if (this.i.kind[from] === KIND.SQUAD) this.metrics.tasksIssued++;
+    }
     if (kind === 'sitrep' || kind === 'contact') this.metrics.reports++;
   };
 
@@ -629,6 +637,8 @@
       d = m.data || {};
     if (m.kind === 'directive') {
       this.metrics.ordersDelivered++;
+      if (I.kind[m.from] === KIND.FORCE) this.metrics.forceOrdersDelivered++;
+      else if (I.kind[m.from] === KIND.SQUAD) this.metrics.tasksDelivered++;
       if (d.issuedAt != null) {
         var latency = this.t - d.issuedAt;
         this.metrics.orderLatencySum += latency;

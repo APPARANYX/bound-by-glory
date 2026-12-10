@@ -432,7 +432,8 @@
     el('cognition').innerHTML =
       row('thinks / switches', s.runtime.thinks + ' / ' + s.runtime.switches) +
       row('messages / reports', s.runtime.messages + ' / ' + r.reports) +
-      row('orders issued / delivered', r.ordersIssued + ' / ' + r.ordersDelivered) +
+      row('force orders issued / delivered', r.forceOrders + ' / ' + r.forceOrdersDelivered) +
+      row('squad tasks issued / delivered', r.tasksIssued + ' / ' + r.tasksDelivered) +
       row('order latency mean / max', rates.orderLatencyMean + ' / ' + r.orderLatencyMax.toFixed(2) + ' s') +
       row('cover queries', s.runtime.coverQueries) +
       row('seen deaths', r.seenDeaths);
@@ -646,9 +647,11 @@
       updatePanel(true);
       return;
     }
+    state.a = makeBattle('A');
     state.b = makeBattle('B');
-    state.b.rt.doctrine = BraidTactics.doctrine(state.b.rt.doctrine);
     state.view = 'A';
+    state.selected = null;
+    state.accumulator = 0;
     state.running = true;
     el('run').textContent = 'Pause';
     el('compare').textContent = 'Stop A/B';
