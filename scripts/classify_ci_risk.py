@@ -37,6 +37,8 @@ CI_CONFIG_FILES = {
     "scripts/check_agent_docs.py", "scripts/test_check_agent_docs.py",
     # Read-only merge eligibility reporting and its gate tests.
     "scripts/merge_eligibility.py", "scripts/test_merge_eligibility.py",
+    # Label-triggered auto-merge sweep (auto-merge.yml) and its guard tests.
+    "scripts/auto_merge.py", "scripts/test_auto_merge.py",
 }
 # Tiers that may be combined without escalating to architecture: tooling that the game
 # never loads. Any runtime or unknown path mixed in still escalates.
