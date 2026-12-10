@@ -172,6 +172,8 @@ jobs:
           # lab calibrations are never deleted. preview.json is uploaded last.
           contract_upload=''
           if [[ -f .preview/runtime-contract.php ]]; then contract_upload='put runtime-contract.php'; fi
+          braid_upload=''
+          if [[ -d .preview/braid ]]; then braid_upload='mirror -R --delete --verbose=1 braid braid'; fi
           lftp -u "$FTP_USER","$FTP_PASSWORD" "$FTP_HOST" <<LFTP
           set cmd:fail-exit yes
           set net:max-retries 2
@@ -186,6 +188,7 @@ jobs:
           # on deployed previews, despite local browser QA passing.
           mirror -R --delete --verbose=1 --exclude '\.json\$' --exclude '[Ss][Ii][Dd][Ee][Cc][Aa][Rr]' battle battle
           mirror -R --verbose=1 labs labs
+          $braid_upload
           mirror -R --delete --verbose=1 --transfer-all --exclude '\.json\$' --exclude '[Ll][Aa][Bb]' --exclude '[Ss][Ii][Dd][Ee][Cc][Aa][Rr]' Assets Assets
           # lftp mirror omits hidden dotfiles; explicit upload is mandatory.
           put Assets/.htaccess -o Assets/.htaccess
@@ -257,6 +260,12 @@ jobs:
               fi
             done
             echo "Vehicle Animation Lab preview and vehicle/animation inventory verified: $vehicle_lab_url"
+          fi
+          if [[ -f braid/lab.html ]]; then
+            braid_lab_url="https://test.ivandpopov.com/${WEB_ROOT}/preview/$SLUG/braid/lab.html"
+            braid_lab_html="$(curl -fsSL "$braid_lab_url")"
+            grep -q 'BRAID LAB' <<<"$braid_lab_html"
+            echo "BRAID Lab preview verified: $braid_lab_url"
           fi
           if [[ "${{ inputs.lab_qa }}" == "true" ]]; then
             lab="$(curl -fsSL "$url?combatLab=1")"
