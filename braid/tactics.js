@@ -419,11 +419,16 @@
     var d = orderDir(c.order || c.task),
       tx = c.threat ? c.threat.x : c.x + d.x * 20,
       tz = c.threat ? c.threat.z : c.z + d.z * 20,
-      spot = null;
+      spot = null,
+      rc = c.task && c.task.roleCode,
+      // On the attack (bounding, advancing, supporting a bound) he holds
+      // the ground he has: cover behind him is the last resort.
+      pressing = rc === TASK.bound || rc === TASK.advance || rc === TASK.support ? 0.5 : 0;
+    if (pressing && c.hp < 50) pressing = 0.15; // badly hurt: get out first
     for (var k = 0; k < SEEK_RADII.length && !spot; k++) {
       rt.stats.coverQueries++;
       var res = rt.adapter.cover
-        ? rt.adapter.cover(rt.ext[i], tx, tz, SEEK_RADII[k], d.x, d.z, { near: true })
+        ? rt.adapter.cover(rt.ext[i], tx, tz, SEEK_RADII[k], d.x, d.z, { near: true, back: pressing })
         : null;
       if (res && res.spots.length) spot = res.spots[0];
     }
@@ -1270,6 +1275,148 @@
     }
   }
 
+  /* The enemy positions a squad leader knows of: his own picture (reports)
+     and what his men can see or hear, merged within 10 m. */
+  function enemyPoints(rt, sq) {
+    var out = [],
+      who = [sq].concat(livingChildren(rt, sq));
+    for (var w = 0; w < who.length; w++) {
+      var base = who[w] * 8;
+      for (var k = 0; k < 8; k++) {
+        var j = base + k;
+        if (rt.tr.sub[j] < 0 || rt.tr.conf[j] < 0.12) continue;
+        var x = rt.tr.x[j],
+          z = rt.tr.z[j],
+          dup = false;
+        for (var q = 0; q < out.length && !dup; q++) if (dist(out[q].x, out[q].z, x, z) < 10) dup = true;
+        if (!dup) out.push({ x: x, z: z });
+        if (out.length >= 10) return out;
+      }
+    }
+    return out;
+  }
+
+  /* Choose where the next bound goes. Straight at the objective is only one
+     option: the leader reads the ground for where the known enemy can see
+     (fire lanes) and picks the line with the least exposure that still gains
+     ground, with a bias against the line that just failed. After repeated
+     failures he changes the method:
+       1+ failed   flank: lines up to 80 degrees off the direct one
+       2+ failed   smoke the fire lane, then go
+       4+ failed   hold, fight from cover, try again in 25 s
+     Returns the bound point, or null when this think is spent on smoke or
+     holding. */
+  var PLAN_ANGLES = [0, 0.45, -0.45, 0.9, -0.9, 1.4, -1.4];
+  // Health of a team, the dead counting as 0: what a bound cost.
+  function teamHp(rt, sq, team) {
+    var kids = rt.children[sq],
+      s = 0;
+    for (var k = 0; k < kids.length; k++)
+      if (rt.i.team[kids[k]] === team) s += rt.i.alive[kids[k]] ? rt.f.hp[kids[k]] : 0;
+    return s;
+  }
+  function planBound(c, d, len, team) {
+    var rt = c.rt,
+      f = rt.f,
+      I = rt.i,
+      t = rt.t,
+      i = c.i,
+      size = rt.mapSize || 500,
+      fails = f.failN[i] || 0,
+      o = c.order || squadOrder(c),
+      pts = c.contact && rt.adapter.exposure ? enemyPoints(rt, i) : [];
+    function point(ang) {
+      var ca = Math.cos(ang),
+        sa = Math.sin(ang),
+        dx = d.x * ca - d.z * sa,
+        dz = d.x * sa + d.z * ca;
+      return {
+        x: clamp(c.x + dx * len + (team ? 6 : -6) * dz, 4, size - 4),
+        z: clamp(c.z + dz * len - (team ? 6 : -6) * dx, 4, size - 4)
+      };
+    }
+    if (fails >= 4 && t >= f.holdUntil[i]) {
+      f.holdUntil[i] = t + 25;
+      f.failN[i] = 2; // after the pause: smoke and a flank, not the same rush
+      rt.trace(i, 'replan', 'hold-and-fight');
+    }
+    if (t < f.holdUntil[i]) {
+      c.boundTeamNow = -1;
+      issueSquadTask(c, TASK.support);
+      f.tokenRest[i] = Math.max(f.tokenRest[i], t + 1);
+      return null;
+    }
+    if (!pts.length) {
+      f.planAng[i] = 0;
+      return point(0);
+    }
+    var best = null,
+      bs = -Infinity,
+      bestAng = 0,
+      here = dist(c.x, c.z, o.x, o.z),
+      maxAng = fails >= 1 ? 1.4 : 0.45;
+    for (var k = 0; k < PLAN_ANGLES.length; k++) {
+      var ang = PLAN_ANGLES[k];
+      if (Math.abs(ang) > maxAng + 1e-6) continue;
+      var p = point(ang),
+        mx = (c.x + p.x) / 2,
+        mz = (c.z + p.z) / 2,
+        expo = rt.adapter.exposure(p.x, p.z, pts) + 0.6 * rt.adapter.exposure(mx, mz, pts),
+        gain = (here - dist(p.x, p.z, o.x, o.z)) / len,
+        s = gain * 0.9 - expo * (fails >= 1 ? 0.7 : 0.35) - Math.abs(ang) * 0.12;
+      if (f.avoidUntil[i] > t && Math.abs(ang - f.avoidAng[i]) < 0.3) s -= 0.6 * Math.min(3, fails);
+      if (gain < -0.2) continue; // a flank still has to get somewhere
+      if (s > bs) {
+        bs = s;
+        best = p;
+        bestAng = ang;
+      }
+    }
+    if (!best) {
+      best = point(0);
+      bestAng = 0;
+    }
+    /* End the bound where the known enemy cannot see: a point in the open
+       in view of their guns is where men get shot and run back to the cover
+       they came from. Look within 9 m for ground out of sight (behind a
+       hedge, in a hole, past a wall), nearest first. */
+    if (rt.adapter.exposure(best.x, best.z, pts) > 0) {
+      var found = null;
+      for (var rr = 4; rr <= 9 && !found; rr += 5)
+        for (var a8 = 0; a8 < 8 && !found; a8++) {
+          var qx = clamp(best.x + Math.cos((a8 * Math.PI) / 4) * rr, 4, size - 4),
+            qz = clamp(best.z + Math.sin((a8 * Math.PI) / 4) * rr, 4, size - 4);
+          if (rt.adapter.exposure(qx, qz, pts) === 0 && here - dist(qx, qz, o.x, o.z) > -0.2 * len)
+            found = { x: qx, z: qz };
+        }
+      if (found) best = found;
+    }
+    if (bestAng !== 0 && bestAng !== f.planAng[i])
+      rt.trace(i, 'replan', bestAng > 0 ? 'flank-left' : 'flank-right');
+    f.planAng[i] = bestAng;
+    // Smoke the lane before going again: once per attempt, then the bound.
+    if (fails >= 2 && t - f.smokeWant[i] > 20) {
+      var near = pts[0],
+        nd = Infinity;
+      for (var q = 0; q < pts.length; q++) {
+        var dq = dist(best.x, best.z, pts[q].x, pts[q].z);
+        if (dq < nd) {
+          nd = dq;
+          near = pts[q];
+        }
+      }
+      f.smokeWant[i] = t;
+      f.smokeX[i] = best.x + (near.x - best.x) * 0.35;
+      f.smokeZ[i] = best.z + (near.z - best.z) * 0.35;
+      rt.trace(i, 'replan', 'smoke-the-lane');
+      c.boundTeamNow = -1;
+      issueSquadTask(c, TASK.support);
+      f.tokenRest[i] = t + 3; // let it build before anyone moves
+      return null;
+    }
+    return best;
+  }
+
   function tokenRun(c) {
     var rt = c.rt,
       f = rt.f,
@@ -1306,14 +1453,19 @@
         rt.trace(c.i, 'bound', 'no-base-of-fire');
         return;
       }
-      I.boundTeam[c.i] = team;
-      I.boundState[c.i] = 1;
-      f.boundStart[c.i] = t;
       // In contact: short rushes. Bounding overwatch before contact: longer
       // walked bounds, the other team kneeling and watching.
       var len = overwatch ? 35 : Math.max(10, c.doctrine.boundLength * (1 - 0.35 * clamp(c.pressure, 0, 1)));
-      f.boundX[c.i] = clamp(c.x + d.x * len + (team ? 6 : -6), 4, (c.rt.mapSize || 500) - 4);
-      f.boundZ[c.i] = clamp(c.z + d.z * len, 4, (c.rt.mapSize || 500) - 4);
+      var plan = planBound(c, d, len, team);
+      if (!plan) return; // the plan is to smoke first or to hold: see planBound
+      I.boundTeam[c.i] = team;
+      I.boundState[c.i] = 1;
+      f.boundStart[c.i] = t;
+      f.boundFromX[c.i] = c.x;
+      f.boundFromZ[c.i] = c.z;
+      f.boundHp[c.i] = teamHp(rt, c.i, team);
+      f.boundX[c.i] = plan.x;
+      f.boundZ[c.i] = plan.z;
       if (rt.metrics) rt.metrics.boundsStarted++;
       rt.trace(c.i, 'bound', 'team-' + team + '-moves');
     }
@@ -1350,6 +1502,19 @@
           ? 'boundsArrived'
           : 'boundsTimedOut';
       rt.metrics[why] = (rt.metrics[why] || 0) + 1;
+    }
+    if (done && !overwatch) {
+      /* Did it work? Failed: the movers did not get there (pinned, or out
+         of time), or got there only by losing men on the way: the route is
+         a fire lane. A planned flank that gains little ground but arrives
+         intact is a success. Failures count up and change the next plan;
+         a success resets the count. */
+      var lossHp = f.boundHp[c.i] - teamHp(rt, c.i, teamNow);
+      if (arrived < Math.ceil(movers.length * 0.6) || lossHp > 40) {
+        f.failN[c.i] = (f.failN[c.i] || 0) + 1;
+        f.avoidAng[c.i] = f.planAng[c.i];
+        f.avoidUntil[c.i] = t + 45;
+      } else f.failN[c.i] = 0;
     }
     if (done) {
       if (!aborted) I.token[c.i] = 1 - I.token[c.i];
@@ -1945,7 +2110,26 @@
     }
 
     I.smoke[c.i] = 0;
+    /* The squad leader asked for smoke on a fire lane: the first man of the
+       base of fire with a smoke grenade throws it. One per request. */
+    var sp0 = I.parent[c.i];
     if (
+      sp0 >= 0 &&
+      f.smokeWant[sp0] > 0 &&
+      c.t - f.smokeWant[sp0] < 4 &&
+      f.squadSmokeAt[sp0] < f.smokeWant[sp0] &&
+      f.smokes[c.i] > 0 &&
+      c.t >= f.smokeAt[c.i] &&
+      name !== 'break' &&
+      name !== 'grenade' &&
+      dist(c.x, c.z, f.smokeX[sp0], f.smokeZ[sp0]) > 6 &&
+      dist(c.x, c.z, f.smokeX[sp0], f.smokeZ[sp0]) < 70
+    ) {
+      I.smoke[c.i] = 1;
+      f.smokeX[c.i] = f.smokeX[sp0];
+      f.smokeZ[c.i] = f.smokeZ[sp0];
+      f.squadSmokeAt[sp0] = c.t;
+    } else if (
       name !== 'break' &&
       name !== 'fallback' &&
       f.smokes[c.i] > 0 &&

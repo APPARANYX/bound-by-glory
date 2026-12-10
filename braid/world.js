@@ -369,6 +369,17 @@
       for (var k = 0; k < l.length; k++) if (l[k]._bi === id) return buildingInfo(l[k]);
       return null;
     };
+    /* How many of the given enemy positions could see a crouched man at
+       (x, z): the fire lanes a squad leader reads off the ground. */
+    rt.adapter.exposure = function (x, z, pts) {
+      var n = 0;
+      for (var k = 0; k < pts.length; k++)
+        if (dist(x, z, pts[k].x, pts[k].z) < 160 && los(pts[k].x, pts[k].z, x, z, 'stand', 'crouch')) n++;
+      return n;
+    };
+    rt.adapter.coverCount = function (x, z) {
+      return terrain.free(x, z, 0.8) && !terrain.featureAt(x, z) ? 0 : 1;
+    };
     rt.adapter.grenadeValue = function (id, tx, tz) {
       return terrain.grenadeValue(tx, tz);
     };

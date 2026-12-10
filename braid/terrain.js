@@ -701,8 +701,13 @@
         var eyeHere = eye(x, z, st);
         if (los(x, z, tx, tz, eyeHere, 1.55)) return;
         var forward = ((x - body.x) * dx + (z - body.z) * dz) / (dd || 1);
+        /* opts.back: how much a man pressing forward resists cover behind
+           him. Cover more than 10 m back costs that much extra (0.5 is about
+           17 m of extra running), so he goes to ground ahead or to the side
+           rather than giving up the ground he just took. */
+        var backPen = opts && opts.back ? opts.back * Math.min(0, forward) * Math.min(1, dd / 10) : 0;
         var score = nearMode
-          ? 1 - dd * 0.03 + forward * 0.08 + (bonus || 0) * 0.5
+          ? 1 - dd * 0.03 + forward * 0.08 + (bonus || 0) * 0.5 + backPen
           : 1.15 - (dd / radius) * 0.42 + forward * 0.25 + (bonus || 0) + (dd < 8 ? 0.12 : 0);
         spots.push({ x: x, z: z, stance: st, type: type, score: score });
       }
