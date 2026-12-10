@@ -78,7 +78,9 @@ WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
 # (routes through its own changes job), the merged-branch cleanup, the #683-only audio
 # runs (job-level PR-number guard) and the cheap PHP contract check for the wargame site.
 UNROUTED = {"ci.yml", "branch-housekeeping.yml", "audio-limits-experiment-683.yml",
-            "full-mix-audio-683.yml", "mobile-mini-audio-683.yml", "ideation-site-check.yml"}
+            "full-mix-audio-683.yml", "mobile-mini-audio-683.yml", "ideation-site-check.yml",
+            # Read-only report; no browser or simulation QA to route.
+            "merge-eligibility-report.yml"}
 COND = "needs.route.outputs.battle_checks == 'true'"
 
 

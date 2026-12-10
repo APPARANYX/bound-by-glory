@@ -65,6 +65,7 @@ class MergeEligibilityTests(unittest.TestCase):
         self.api.events.return_value = [label_event()]
         self.api.approval.return_value = approval()
         self.api.regular_blob.return_value = True
+        self.api.blob_sha.return_value = "d" * 40
         self.api.jobs.side_effect = lambda i: self.job_map[i]
         self.api.deploy_runs.return_value = self.deploy
         self.api.pr.return_value = copy.deepcopy(self.p)
@@ -278,17 +279,26 @@ class MergeEligibilityTests(unittest.TestCase):
 
     def test_artifact_provenance(self):
         artifact = {"workflow_run": {"id": 987}}
-        trusted = {"id": 987, "path": gate.REPORTER, "event": "pull_request_target",
+        trusted = {"id": 987, "path": gate.REPORTER, "event": "pull_request",
                    "status": "completed", "conclusion": "success", "run_attempt": 1,
-                   "actor": {"id": gate.OWNER_ID}, "head_sha": MAIN, "head_branch": "main",
-                   "repository": {"id": gate.REPO_ID}, "head_repository": {"id": gate.REPO_ID}}
+                   "actor": {"id": gate.OWNER_ID}, "head_sha": HEAD, "head_branch": "docs-branch",
+                   "repository": {"id": gate.REPO_ID}, "head_repository": {"id": gate.REPO_ID},
+                   "pull_requests": [{"number": 892, "head": self.p["head"], "base": self.p["base"]}]}
         gate.trusted_capture(trusted, approval(), artifact)
-        for update in ({"event": "pull_request"}, {"path": ".github/workflows/ci.yml"},
+        for update in ({"event": "pull_request_target"}, {"pull_requests": []}, {"path": ".github/workflows/ci.yml"},
                        {"actor": {"id": 123}}, {"head_sha": OTHER},
                        {"head_branch": "untrusted"}, {"run_attempt": 2}, {"status": "in_progress"}):
             with self.subTest(update=update):
                 with self.assertRaises(gate.EvidenceError):
                     gate.trusted_capture(dict(trusted, **update), approval(), artifact)
+
+    def test_pr_must_have_unmodified_reporter_and_script(self):
+        self.api.blob_sha.side_effect = lambda sha, path, cache: "e" * 40 if sha == HEAD else "d" * 40
+        self.hold("differs from trusted main")
+
+    def test_reporter_is_never_a_required_pr_check(self):
+        self.ci.append(run(gate.REPORTER, 77, status="in_progress", conclusion=None))
+        self.assertEqual(self.report()["decision"], "eligible")
 
     def test_report_workflow_has_only_read_permissions_and_trusted_checkout(self):
         path = Path(__file__).resolve().parents[1] / gate.REPORTER
@@ -296,7 +306,8 @@ class MergeEligibilityTests(unittest.TestCase):
         # Keep the fast always-run test stdlib-only.
         self.assertIn("permissions:\n  contents: read\n  pull-requests: read\n  issues: read\n  actions: read\n", text)
         self.assertNotIn(": write", text)
-        self.assertIn("ref: ${{ github.workflow_sha }}", text)
+        self.assertIn("ref: ${{ github.event.pull_request.base.sha || github.workflow_sha }}", text)
+        self.assertNotIn("pull_request_target:", text)
         self.assertIn("persist-credentials: false", text)
         self.assertNotIn("github.event.pull_request.head.sha", text)
 
