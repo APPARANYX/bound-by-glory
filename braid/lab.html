@@ -417,6 +417,7 @@
           <label
             >scenario
             <select id="scenario">
+              <option value="countryside">Countryside (1.2 km, roads and villages)</option>
               <option value="meeting">Meeting engagement</option>
               <option value="defense">Deliberate attack vs prepared defense</option>
               <option value="trench">Trench line</option>
@@ -469,7 +470,22 @@
               <option value="3">3×</option>
               <option value="4">4×</option>
             </select></label
-          ><span>Zoom, then swipe to pan · tap a soldier</span>
+          ><button
+            id="soundToggle"
+            aria-pressed="false"
+            title="Sounds from the main game, heard from the camera centre"
+          >
+            Sound off</button
+          ><label
+            >Vol
+            <input
+              id="soundVolume"
+              type="range"
+              min="0"
+              max="150"
+              value="80"
+              aria-label="Sound volume" /></label
+          ><span id="soundNote">WASD pan · Q/E zoom · tap a soldier</span>
         </div>
         <div
           class="map-viewport"
@@ -553,9 +569,11 @@
     <script src="tactics.js"></script>
     <script src="terrain-art.js"></script>
     <script src="terrain.js"></script>
+    <script src="countryside.js"></script>
     <script src="world.js"></script>
     <script src="sprites.js"></script>
     <script src="presentation.js"></script>
+    <script src="audio.js"></script>
     <script src="lab.js"></script>
     <script src="responsive-ui.js"></script>
   </body>

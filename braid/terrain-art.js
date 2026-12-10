@@ -10,7 +10,10 @@
     /* ratio: device pixels per canvas unit. The cache is painted at device
        resolution and drawn back at logical size, so it stays sharp under the
        caller's transform on high-DPI screens and when zoomed. */
-    return function (ctx, viewXy, viewScale, features, size, ratio) {
+    return function (ctx, viewXy, viewScale, features, size, ratio, roads) {
+      roads = roads || [];
+      // Ground texture density is per square metre: a bigger map gets more.
+      var area = (size / 500) * (size / 500);
       var k = ratio || 1,
         scale = viewScale * k,
         xy =
@@ -48,7 +51,7 @@
         g.fillStyle = '#555d3c';
         g.fillRect(0, 0, w, w);
         // Broad soil and meadow washes, then fine grass, gravel and leaf litter.
-        for (var i = 0; i < 450; i++) {
+        for (var i = 0; i < 450 * area; i++) {
           var x = rnd() * w,
             y = rnd() * w,
             r = (8 + rnd() * 45) * scale;
@@ -57,7 +60,7 @@
           wash.addColorStop(1, 'rgba(65,73,42,0)');
           oval(x, y, r, r, wash);
         }
-        for (var i = 0; i < 22000; i++) {
+        for (var i = 0; i < 22000 * area; i++) {
           var x = rnd() * w,
             y = rnd() * w;
           g.fillStyle = ['#6c7048', '#404e33', '#87815a', '#55573a'][i % 4];
@@ -65,6 +68,57 @@
           g.fillRect(x, y, (0.3 + rnd()) * scale, (0.4 + rnd() * 1.5) * scale);
         }
         g.globalAlpha = 1;
+        /* Dirt roads: a worn verge, a packed bed, two wheel ruts and the odd
+           puddle-dark patch. Drawn under everything else. */
+        roads.forEach(function (rd) {
+          var pts = rd.pts.map(function (p) {
+              return xy(p[0], p[1]);
+            }),
+            wpx = rd.w * scale;
+          function path(width, col, dash) {
+            g.strokeStyle = col;
+            g.lineWidth = width;
+            g.lineCap = 'round';
+            g.lineJoin = 'round';
+            g.setLineDash(dash || []);
+            g.beginPath();
+            g.moveTo(pts[0][0], pts[0][1]);
+            for (var q = 1; q < pts.length; q++) g.lineTo(pts[q][0], pts[q][1]);
+            g.stroke();
+            g.setLineDash([]);
+          }
+          path(wpx + 2.2 * scale, 'rgba(96,90,58,.55)');
+          path(wpx, '#8a7a58');
+          path(wpx * 0.82, '#958563');
+          // Wheel ruts: two darker lines a cart's width apart.
+          for (var s = -1; s <= 1; s += 2) {
+            var off = pts.map(function (p, q) {
+              var a = pts[Math.max(0, q - 1)],
+                b = pts[Math.min(pts.length - 1, q + 1)],
+                dx = b[0] - a[0],
+                dy = b[1] - a[1],
+                l = Math.hypot(dx, dy) || 1;
+              return [p[0] - (dy / l) * s * wpx * 0.22, p[1] + (dx / l) * s * wpx * 0.22];
+            });
+            g.strokeStyle = 'rgba(90,76,52,.55)';
+            g.lineWidth = Math.max(1, 0.35 * scale);
+            g.beginPath();
+            g.moveTo(off[0][0], off[0][1]);
+            for (var q2 = 1; q2 < off.length; q2++) g.lineTo(off[q2][0], off[q2][1]);
+            g.stroke();
+          }
+          for (var pd = 0; pd < pts.length; pd += 3) {
+            var pp = pts[pd];
+            oval(
+              pp[0] + (rnd() - 0.5) * wpx * 0.5,
+              pp[1],
+              wpx * 0.18,
+              wpx * 0.1,
+              'rgba(70,62,45,.35)',
+              rnd() * 3
+            );
+          }
+        });
         /* Oriented rectangles are drawn in their own frame so the picture is
            exactly the collision footprint: concrete, hedgerow, walls, sills. */
         function rectFrame(f, shadow, body) {

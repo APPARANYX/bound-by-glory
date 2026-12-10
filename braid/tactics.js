@@ -671,7 +671,12 @@
           az = c.z - gz,
           al = Math.sqrt(ax * ax + az * az) || 1;
         I.desiredStance[i] = 0;
-        rt.move(i, clamp(gx + (ax / al) * 15, 4, 496), clamp(gz + (az / al) * 15, 4, 496), 'dash');
+        rt.move(
+          i,
+          clamp(gx + (ax / al) * 15, 4, (c.rt.mapSize || 500) - 4),
+          clamp(gz + (az / al) * 15, 4, (c.rt.mapSize || 500) - 4),
+          'dash'
+        );
       }
     },
     {
@@ -722,7 +727,12 @@
             az = c.z - c.threat.z,
             ad = Math.sqrt(ax * ax + az * az) || 1;
           c.rt.i.desiredStance[c.i] = 2;
-          moveTo(c, clamp(c.x + (ax / ad) * 4, 6, 494), clamp(c.z + (az / ad) * 4, 6, 494), 'crawl');
+          moveTo(
+            c,
+            clamp(c.x + (ax / ad) * 4, 6, (c.rt.mapSize || 500) - 6),
+            clamp(c.z + (az / ad) * 4, 6, (c.rt.mapSize || 500) - 6),
+            'crawl'
+          );
           return;
         }
         var x = f.safeX[c.i],
@@ -739,8 +749,8 @@
             var rx = c.x - c.threat.x,
               rz = c.z - c.threat.z,
               rd = Math.sqrt(rx * rx + rz * rz) || 1;
-            x = clamp(c.x + (rx / rd) * 40, 6, 494);
-            z = clamp(c.z + (rz / rd) * 40, 6, 494);
+            x = clamp(c.x + (rx / rd) * 40, 6, (c.rt.mapSize || 500) - 6);
+            z = clamp(c.z + (rz / rd) * 40, 6, (c.rt.mapSize || 500) - 6);
             commitSpot(c, { x: x, z: z, stance: 'stand' });
           }
         }
@@ -999,8 +1009,8 @@
           // The team's bound point is the centre of its line, not a rally
           // point: each man takes his own place 5 m from the next.
           var off = teamOffset(c, tk);
-          x = clamp(x + off.x, 4, 496);
-          z = clamp(z + off.z, 4, 496);
+          x = clamp(x + off.x, 4, (c.rt.mapSize || 500) - 4);
+          z = clamp(z + off.z, 4, (c.rt.mapSize || 500) - 4);
         }
         if (dist(c.x, c.z, x, z) < 2.5) {
           c.rt.hold(c.i);
@@ -1243,8 +1253,8 @@
       // In contact: short rushes. Bounding overwatch before contact: longer
       // walked bounds, the other team kneeling and watching.
       var len = overwatch ? 35 : Math.max(10, c.doctrine.boundLength * (1 - 0.35 * clamp(c.pressure, 0, 1)));
-      f.boundX[c.i] = clamp(c.x + d.x * len + (team ? 6 : -6), 4, 496);
-      f.boundZ[c.i] = clamp(c.z + d.z * len, 4, 496);
+      f.boundX[c.i] = clamp(c.x + d.x * len + (team ? 6 : -6), 4, (c.rt.mapSize || 500) - 4);
+      f.boundZ[c.i] = clamp(c.z + d.z * len, 4, (c.rt.mapSize || 500) - 4);
       if (rt.metrics) rt.metrics.boundsStarted++;
       rt.trace(c.i, 'bound', 'team-' + team + '-moves');
     }

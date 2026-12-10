@@ -7,6 +7,13 @@
   'use strict';
 
   var SCENARIOS = {
+    countryside: {
+      label: 'Countryside',
+      squads: 5,
+      enemySquads: 5,
+      perSquad: 8,
+      note: 'A 1.2 km map generated from the seed: bocage fields, dirt roads, three villages on the road (A, B at the crossroads, C), copses and shell holes. 40 vs 40 start 700 m apart. Big enough that distance matters for sight and sound: turn sound on and zoom to listen from where you look.'
+    },
     meeting: {
       label: 'Meeting engagement',
       squads: 5,
@@ -105,7 +112,8 @@
   var canvas = document.getElementById('view');
   var ctx = canvas.getContext('2d');
   var W = 800;
-  var scale = W / 500;
+  var MAP = 500; // metres across; set from the battle on reset
+  var scale = W / MAP;
   /* Zoom renders at the zoomed resolution instead of stretching an 800 px
      canvas, so sprites, walls and spacing keep their real proportions when
      you zoom in. Capped to keep memory and the terrain cache reasonable. */
@@ -118,7 +126,7 @@
     MAX_BACKING = 4096;
   function setResolution(zoom) {
     W = Math.round(800 * (zoom || 1));
-    scale = W / 500;
+    scale = W / MAP;
     fitBacking();
   }
   function fitBacking() {
@@ -194,6 +202,8 @@
 
   function reset() {
     state.a = makeBattle('A');
+    MAP = state.a.size || 500;
+    scale = W / MAP;
     el('compareResults').textContent = '';
     state.b = null;
     state.view = 'A';
@@ -210,7 +220,7 @@
   }
 
   function xy(x, z) {
-    return [x * scale, (500 - z) * scale];
+    return [x * scale, (MAP - z) * scale];
   }
   function color(side, a) {
     return side === 0
@@ -830,7 +840,7 @@
     var rect = canvas.getBoundingClientRect();
     // Logical units (W), not backing pixels: the two differ by RATIO.
     var x = ((ev.clientX - rect.left) * (W / rect.width)) / scale;
-    var z = 500 - ((ev.clientY - rect.top) * (W / rect.height)) / scale;
+    var z = MAP - ((ev.clientY - rect.top) * (W / rect.height)) / scale;
     var best = null,
       bd = (22 * W) / rect.width / scale;
     for (var k = 0; k < b.order.length; k++) {
@@ -960,12 +970,98 @@
         el('run').textContent = 'Run';
       }
     }
+    camera(realDt);
     if (state.a) {
       draw(battle());
       updatePanel(false);
+      if (sound) sound.update(battle(), listener(), state.running ? state.speed : 1);
+      if (sound && now - soundNoteAt > 1000) {
+        soundNoteAt = now;
+        var st = sound.status();
+        el('soundNote').textContent =
+          (state.speed > 2 && st.indexOf('sound on') === 0 ? 'sound pauses above 2x · ' : st + ' · ') +
+          'WASD pan · Q/E zoom';
+      }
     }
     requestAnimationFrame(frame);
   }
+
+  /* ---- camera: WASD pans, Q zooms in, E zooms out ---- */
+  var keys = Object.create(null),
+    viewport = el('mapViewport');
+  function typing(ev) {
+    var t = ev.target && ev.target.tagName;
+    return t === 'INPUT' || t === 'SELECT' || t === 'TEXTAREA';
+  }
+  window.addEventListener('keydown', function (ev) {
+    if (typing(ev) || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    var k = ev.key.toLowerCase();
+    if (k === 'w' || k === 'a' || k === 's' || k === 'd') {
+      keys[k] = true;
+      ev.preventDefault();
+    } else if ((k === 'q' || k === 'e') && !ev.repeat && zoomSelect) {
+      var opts = zoomSelect.options,
+        i = zoomSelect.selectedIndex + (k === 'q' ? 1 : -1);
+      if (i >= 0 && i < opts.length && i !== zoomSelect.selectedIndex) {
+        zoomSelect.selectedIndex = i;
+        zoomSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      ev.preventDefault();
+    }
+  });
+  window.addEventListener('keyup', function (ev) {
+    keys[ev.key.toLowerCase()] = false;
+  });
+  window.addEventListener('blur', function () {
+    keys = Object.create(null);
+  });
+  function camera(dt) {
+    if (!viewport) return;
+    var dx = (keys.d ? 1 : 0) - (keys.a ? 1 : 0),
+      dy = (keys.s ? 1 : 0) - (keys.w ? 1 : 0);
+    if (!dx && !dy) return;
+    // About a viewport width every 1.4 s, whatever the zoom.
+    var sp = (viewport.clientWidth / 1.4) * dt;
+    viewport.scrollLeft += dx * sp;
+    viewport.scrollTop += dy * sp;
+  }
+  /* The listener: the ground point at the camera centre, raised by an
+     eighth of the view's width. Zoomed out you hear from high above; zoomed
+     in you are down among the men. */
+  function listener() {
+    var cw = canvas.getBoundingClientRect().width || 1,
+      vw = viewport ? viewport.clientWidth : cw,
+      vh = viewport ? Math.min(viewport.clientHeight || cw, cw) : cw,
+      sl = viewport ? viewport.scrollLeft : 0,
+      st = viewport ? viewport.scrollTop : 0,
+      x = ((sl + Math.min(vw, cw) / 2) / cw) * MAP,
+      z = MAP - ((st + vh / 2) / cw) * MAP,
+      width = (Math.min(vw, cw) / cw) * MAP;
+    return { x: x, z: z, alt: width * 0.12 };
+  }
+
+  /* ---- sound ---- */
+  var sound = window.BraidAudio ? BraidAudio.create() : null,
+    soundNoteAt = 0,
+    soundBtn = el('soundToggle'),
+    soundVol = el('soundVolume');
+  if (soundBtn && sound)
+    soundBtn.addEventListener('click', function () {
+      var on = soundBtn.getAttribute('aria-pressed') !== 'true';
+      soundBtn.textContent = on ? 'Sound on' : 'Sound off';
+      soundBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      sound.setEnabled(on).then(function (ok) {
+        if (on && !ok) {
+          soundBtn.textContent = 'Sound off';
+          soundBtn.setAttribute('aria-pressed', 'false');
+        }
+        el('soundNote').textContent = sound.status() + ' · WASD pan · Q/E zoom';
+      });
+    });
+  if (soundVol && sound)
+    soundVol.addEventListener('input', function () {
+      sound.setVolume(+soundVol.value / 100);
+    });
 
   reset();
   requestAnimationFrame(frame);

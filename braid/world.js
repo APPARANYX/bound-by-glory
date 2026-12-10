@@ -12,9 +12,14 @@
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports)
-    module.exports = factory(require('./braid.js'), require('./tactics.js'), require('./terrain.js'));
-  else root.BraidWorld = factory(root.Braid, root.BraidTactics, root.BraidTerrain);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Braid, Tactics, Terrain) {
+    module.exports = factory(
+      require('./braid.js'),
+      require('./tactics.js'),
+      require('./terrain.js'),
+      require('./countryside.js')
+    );
+  else root.BraidWorld = factory(root.Braid, root.BraidTactics, root.BraidTerrain, root.BraidCountryside);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Braid, Tactics, Terrain, Countryside) {
   'use strict';
 
   var K = Braid.KIND;
@@ -31,7 +36,11 @@
     var perSquad = opts.perSquad == null ? 8 : opts.perSquad | 0;
     var enemySquads = opts.enemySquads == null ? squadCount : opts.enemySquads | 0;
     var scenario = opts.scenario || 'meeting';
-    var size = 500;
+    // The countryside is a generated 1.2 km map; every other scenario uses
+    // the hand-built 500 m field.
+    var country =
+      scenario === 'countryside' && Countryside ? Countryside.generate(seed, opts.size || 1200) : null;
+    var size = country ? country.size : 500;
     var dt = 0.1;
     var ACCEL = 14, // m/s^2: standstill to a full sprint in a third of a second
       SPACE = 4.5, // m: soft personal space, about the interval soldiers keep
@@ -44,51 +53,55 @@
 
     /* Battlefield geometry: tall hedges, low walls, enterable trenches,
    one-man foxholes and craters. Every feature has a tactical consequence. */
+    rt.mapSize = size;
     var terrain = Terrain.create({
-      size: 500,
-      features: [
-        { type: 'hedge', x: 60, z: 250, r: 7, h: 2.2 },
-        { type: 'hedge', x: 440, z: 250, r: 7, h: 2.2 },
-        { type: 'hedge', x: 85, z: 120, r: 5, h: 2.1 },
-        { type: 'hedge', x: 415, z: 120, r: 5, h: 2.1 },
-        { type: 'hedge', x: 85, z: 380, r: 5, h: 2.1 },
-        { type: 'hedge', x: 415, z: 380, r: 5, h: 2.1 },
-        { type: 'hedge', x: 250, z: 80, r: 5, h: 2.1 },
-        { type: 'hedge', x: 250, z: 420, r: 5, h: 2.1 },
-        { type: 'wall', x: 120, z: 205, r: 5, h: 1.15 },
-        { type: 'wall', x: 380, z: 205, r: 5, h: 1.15 },
-        { type: 'wall', x: 120, z: 295, r: 5, h: 1.15 },
-        { type: 'wall', x: 380, z: 295, r: 5, h: 1.15 },
-        { type: 'wall', x: 180, z: 250, r: 3.5, h: 1.1 },
-        { type: 'wall', x: 320, z: 250, r: 3.5, h: 1.1 },
-        { type: 'wall', x: 180, z: 185, r: 3, h: 1.05 },
-        { type: 'wall', x: 320, z: 185, r: 3, h: 1.05 },
-        { type: 'wall', x: 180, z: 315, r: 3, h: 1.05 },
-        { type: 'wall', x: 320, z: 315, r: 3, h: 1.05 },
-        { type: 'wall', x: 120, z: 175, r: 3, h: 1.1 },
-        { type: 'wall', x: 380, z: 175, r: 3, h: 1.1 },
-        { type: 'wall', x: 120, z: 325, r: 3, h: 1.1 },
-        { type: 'wall', x: 380, z: 325, r: 3, h: 1.1 },
-        { type: 'trench', x: 95, z: 215, x2: 185, z2: 215, w: 2.4, depth: 1.5 },
-        { type: 'trench', x: 95, z: 285, x2: 185, z2: 285, w: 2.4, depth: 1.5 },
-        { type: 'trench', x: 315, z: 215, x2: 405, z2: 215, w: 2.4, depth: 1.5 },
-        { type: 'trench', x: 315, z: 285, x2: 405, z2: 285, w: 2.4, depth: 1.5 },
-        { type: 'trench', x: 220, z: 250, x2: 280, z2: 250, w: 2.4, depth: 1.5 },
-        { type: 'foxhole', x: 90, z: 215, r: 1.8, depth: 1.4 },
-        { type: 'foxhole', x: 190, z: 215, r: 1.8, depth: 1.4 },
-        { type: 'foxhole', x: 90, z: 285, r: 1.8, depth: 1.4 },
-        { type: 'foxhole', x: 190, z: 285, r: 1.8, depth: 1.4 },
-        { type: 'foxhole', x: 310, z: 215, r: 1.8, depth: 1.4 },
-        { type: 'foxhole', x: 410, z: 215, r: 1.8, depth: 1.4 },
-        { type: 'foxhole', x: 310, z: 285, r: 1.8, depth: 1.4 },
-        { type: 'foxhole', x: 410, z: 285, r: 1.8, depth: 1.4 },
-        { type: 'foxhole', x: 200, z: 250, r: 1.8, depth: 1.4 },
-        { type: 'foxhole', x: 300, z: 250, r: 1.8, depth: 1.4 },
-        { type: 'crater', x: 140, z: 250, r: 3.2, depth: 0.8 },
-        { type: 'crater', x: 360, z: 250, r: 3.2, depth: 0.8 },
-        { type: 'crater', x: 250, z: 170, r: 3.2, depth: 0.8 },
-        { type: 'crater', x: 250, z: 330, r: 3.2, depth: 0.8 }
-      ].concat(mapStructures()),
+      size: size,
+      roads: country ? country.roads : [],
+      features: country
+        ? country.features
+        : [
+            { type: 'hedge', x: 60, z: 250, r: 7, h: 2.2 },
+            { type: 'hedge', x: 440, z: 250, r: 7, h: 2.2 },
+            { type: 'hedge', x: 85, z: 120, r: 5, h: 2.1 },
+            { type: 'hedge', x: 415, z: 120, r: 5, h: 2.1 },
+            { type: 'hedge', x: 85, z: 380, r: 5, h: 2.1 },
+            { type: 'hedge', x: 415, z: 380, r: 5, h: 2.1 },
+            { type: 'hedge', x: 250, z: 80, r: 5, h: 2.1 },
+            { type: 'hedge', x: 250, z: 420, r: 5, h: 2.1 },
+            { type: 'wall', x: 120, z: 205, r: 5, h: 1.15 },
+            { type: 'wall', x: 380, z: 205, r: 5, h: 1.15 },
+            { type: 'wall', x: 120, z: 295, r: 5, h: 1.15 },
+            { type: 'wall', x: 380, z: 295, r: 5, h: 1.15 },
+            { type: 'wall', x: 180, z: 250, r: 3.5, h: 1.1 },
+            { type: 'wall', x: 320, z: 250, r: 3.5, h: 1.1 },
+            { type: 'wall', x: 180, z: 185, r: 3, h: 1.05 },
+            { type: 'wall', x: 320, z: 185, r: 3, h: 1.05 },
+            { type: 'wall', x: 180, z: 315, r: 3, h: 1.05 },
+            { type: 'wall', x: 320, z: 315, r: 3, h: 1.05 },
+            { type: 'wall', x: 120, z: 175, r: 3, h: 1.1 },
+            { type: 'wall', x: 380, z: 175, r: 3, h: 1.1 },
+            { type: 'wall', x: 120, z: 325, r: 3, h: 1.1 },
+            { type: 'wall', x: 380, z: 325, r: 3, h: 1.1 },
+            { type: 'trench', x: 95, z: 215, x2: 185, z2: 215, w: 2.4, depth: 1.5 },
+            { type: 'trench', x: 95, z: 285, x2: 185, z2: 285, w: 2.4, depth: 1.5 },
+            { type: 'trench', x: 315, z: 215, x2: 405, z2: 215, w: 2.4, depth: 1.5 },
+            { type: 'trench', x: 315, z: 285, x2: 405, z2: 285, w: 2.4, depth: 1.5 },
+            { type: 'trench', x: 220, z: 250, x2: 280, z2: 250, w: 2.4, depth: 1.5 },
+            { type: 'foxhole', x: 90, z: 215, r: 1.8, depth: 1.4 },
+            { type: 'foxhole', x: 190, z: 215, r: 1.8, depth: 1.4 },
+            { type: 'foxhole', x: 90, z: 285, r: 1.8, depth: 1.4 },
+            { type: 'foxhole', x: 190, z: 285, r: 1.8, depth: 1.4 },
+            { type: 'foxhole', x: 310, z: 215, r: 1.8, depth: 1.4 },
+            { type: 'foxhole', x: 410, z: 215, r: 1.8, depth: 1.4 },
+            { type: 'foxhole', x: 310, z: 285, r: 1.8, depth: 1.4 },
+            { type: 'foxhole', x: 410, z: 285, r: 1.8, depth: 1.4 },
+            { type: 'foxhole', x: 200, z: 250, r: 1.8, depth: 1.4 },
+            { type: 'foxhole', x: 300, z: 250, r: 1.8, depth: 1.4 },
+            { type: 'crater', x: 140, z: 250, r: 3.2, depth: 0.8 },
+            { type: 'crater', x: 360, z: 250, r: 3.2, depth: 0.8 },
+            { type: 'crater', x: 250, z: 170, r: 3.2, depth: 0.8 },
+            { type: 'crater', x: 250, z: 330, r: 3.2, depth: 0.8 }
+          ].concat(mapStructures()),
       isOccupied: isClaimed
     });
 
@@ -183,14 +196,22 @@
       return false;
     }
 
-    var objectives = [
-      { id: 'A', x: 120, z: 250, r: 30 },
-      { id: 'B', x: 250, z: 250, r: 34 },
-      { id: 'C', x: 380, z: 250, r: 30 }
-    ];
+    var objectives = country
+      ? country.objectives
+      : [
+          { id: 'A', x: 120, z: 250, r: 30 },
+          { id: 'B', x: 250, z: 250, r: 34 },
+          { id: 'C', x: 380, z: 250, r: 30 }
+        ];
     for (var oi = 0; oi < objectives.length; oi++) {
       var o = objectives[oi];
-      rt.defineObjective({ id: o.id, x: o.x, z: o.z, r: o.r, priority: o.id === 'B' ? 1.35 : 1 });
+      rt.defineObjective({
+        id: o.id,
+        x: o.x,
+        z: o.z,
+        r: o.r,
+        priority: o.priority || (o.id === 'B' ? 1.35 : 1)
+      });
       o.owner = 'neutral';
       o.progress = { us: 0, ge: 0 };
     }
@@ -362,12 +383,19 @@
     function spawnSide(side) {
       var tag = sideName(side);
       var north = opts.swap ? side === 0 : side === 1;
-      var baseZ = north ? 465 : 35;
+      var sp = country ? country.spawn : null;
+      var baseZ = sp ? (north ? sp.geZ : sp.usZ) : north ? 465 : 35;
       var hq = tag + '-hq';
-      rt.spawn({ id: hq, kind: K.FORCE, side: side, x: 250, z: north ? 480 : 20 });
+      rt.spawn({
+        id: hq,
+        kind: K.FORCE,
+        side: side,
+        x: size / 2,
+        z: sp ? (north ? sp.hqGeZ : sp.hqUsZ) : north ? 480 : 20
+      });
       var count = side === 0 ? squadCount : enemySquads;
       for (var s = 0; s < count; s++) {
-        var sx = 70 + s * 90;
+        var sx = sp ? size / 2 + (s - (count - 1) / 2) * sp.spacing : 70 + s * 90;
         var sz = baseZ + (s % 2) * 10 * (north ? -1 : 1);
         var sqId = tag + '-s' + s;
         rt.spawn({
@@ -973,7 +1001,11 @@
       stats.shots++;
       rt.noise(b.x, b.z, b.side, 145, true);
       effects.push({ kind: 'shot', x: b.x, z: b.z, tx: tx, tz: tz, side: b.side, from: b.id, life: 0.09 });
-      if (b.ammo <= 0) b.reload = b.role === ROLE.gunner ? 3.4 : 2.5;
+      sound({ kind: 'fire', x: b.x, z: b.z, tx: tx, tz: tz, side: b.side, role: b.role, from: b.idx });
+      if (b.ammo <= 0) {
+        b.reload = b.role === ROLE.gunner ? 3.4 : 2.5;
+        sound({ kind: 'reload', x: b.x, z: b.z, side: b.side, role: b.role, from: b.idx, dur: b.reload });
+      }
 
       if (!target) {
         /* Suppressive fire still frightens anyone near the beaten zone. */
@@ -981,6 +1013,7 @@
         for (var k = 0; k < foes.length; k++)
           if (dist(foes[k].x, foes[k].z, tx, tz) < 7)
             rt.signal(foes[k].idx, 'suppressed', { x: b.x, z: b.z });
+        sound({ kind: 'impact', x: tx, z: tz, sx: b.x, sz: b.z, surface: surfaceAt(tx, tz), from: b.idx });
         return;
       }
       // Aimed fire from a calm man at a seen target. Everything below this cuts it.
@@ -1001,10 +1034,14 @@
         dug = !!(hole && (hole.type === 'trench' || hole.type === 'foxhole')),
         sameHole = dug && terrain.featureAt(b.x, b.z) === hole,
         headOnly = false;
+      /* A one-man foxhole is shallower: only lying flat in it takes him out
+         of the line of fire; crouched or standing he is hit as normal. */
+      if (dug && hole.type === 'foxhole' && target.stance !== 'prone') dug = false;
       if (dug && !sameHole && d > 5) {
         if (target.stance !== 'stand') {
           rt.signal(target.idx, 'suppressed', { x: b.x, z: b.z });
           effects.push({ kind: 'miss', x: tx, z: tz, life: 0.12 });
+          sound({ kind: 'impact', x: tx, z: tz, sx: b.x, sz: b.z, surface: surfaceAt(tx, tz), from: b.idx });
           return;
         }
         headOnly = true;
@@ -1041,10 +1078,21 @@
         });
         bloodAt(target.x, target.z, shotAng, wound.part === 'head' || wound.part === 'torso' ? 1 : 0.6);
         rt.signal(target.idx, 'hit', {});
-        if (target.hp <= INCAPACITATED) kill(target, b, wound.part);
+        var fatal = target.hp <= INCAPACITATED;
+        sound({
+          kind: 'flesh',
+          x: target.x,
+          z: target.z,
+          side: target.side,
+          from: target.idx,
+          // A man shot in the head makes no sound; anyone else cries out.
+          pain: wound.part === 'head' && fatal ? null : fatal ? 'down' : 'wounded'
+        });
+        if (fatal) kill(target, b, wound.part);
       } else {
         rt.signal(target.idx, 'suppressed', { x: b.x, z: b.z });
         effects.push({ kind: 'miss', x: tx, z: tz, life: 0.12 });
+        sound({ kind: 'impact', x: tx, z: tz, sx: b.x, sz: b.z, surface: surfaceAt(tx, tz), from: b.idx });
       }
     }
 
@@ -1053,6 +1101,26 @@
        a position hash, never the combat RNG, so marks cannot change a battle. */
     var marks = [],
       MAX_MARKS = 900;
+    /* Sound events for the presentation: what made a noise, where, when.
+       A ring of the last 800 with a sequence number, so a player can pick up
+       exactly the new ones each frame. Never read by the simulation. */
+    var sounds = [],
+      soundSeq = 0;
+    function sound(e) {
+      e.seq = ++soundSeq;
+      e.t = time;
+      sounds.push(e);
+      if (sounds.length > 800) sounds.shift();
+    }
+    // What the shot hit when it missed: the nearest surface at the strike.
+    function surfaceAt(x, z) {
+      var f = terrain.featureAt(x, z);
+      if (f && (f.type === 'trench' || f.type === 'foxhole' || f.type === 'crater')) return 'dirt';
+      if (f && f.type === 'floor') return 'wood';
+      var near = terrain.free(x, z, 1.2) ? null : 'solid';
+      if (!near) return 'dirt';
+      return terrain.free(x, z, 0.6) ? 'vegetation' : 'masonry';
+    }
     function hash01(v) {
       var s = Math.sin(v * 12.9898 + 78.233) * 43758.5453;
       return s - Math.floor(s);
@@ -1243,6 +1311,8 @@
       stats.grenadesThrown++;
       rt.metrics.grenadesThrown++;
       effects.push({ kind: 'throw', x: b.x, z: b.z, life: 0.2 });
+      // US Mk II: pin then spoon. German M24: pull the igniter cord.
+      sound({ kind: 'throw', x: b.x, z: b.z, side: b.side, from: b.idx });
     }
 
     function throwSmoke(b, it) {
@@ -1282,6 +1352,7 @@
       stats.explosions++;
       effects.push({ kind: 'explosion', x: g.tx, z: g.tz, life: 0.7, max: 0.7, r: 11 });
       mark({ kind: 'scorch', x: g.tx, z: g.tz, r: 1.6 + hash01(g.tx * 3.1 + g.tz) * 0.8 });
+      sound({ kind: 'explosion', x: g.tx, z: g.tz, side: g.side });
       rt.noise(g.tx, g.tz, g.side, 190, true);
       var all = bodyList(null, true);
       for (var k = 0; k < all.length; k++) {
@@ -1305,6 +1376,15 @@
           stats.grenadeHits++;
           rt.signal(b.idx, damage > 18 ? 'hit' : 'suppressed', { x: g.tx, z: g.tz });
           bloodAt(b.x, b.z, Math.atan2(b.x - g.tx, b.z - g.tz), damage > 40 ? 1.4 : 0.8);
+          if (damage > 12)
+            sound({
+              kind: 'flesh',
+              x: b.x,
+              z: b.z,
+              side: b.side,
+              from: b.idx,
+              pain: b.hp <= 0 ? 'down' : 'wounded'
+            });
           if (b.hp <= 0) {
             kill(b, { side: g.side, x: g.tx, z: g.tz });
             if (b.side !== g.side) {
@@ -1613,6 +1693,7 @@
       grenades: grenades,
       smokes: smokes,
       marks: marks,
+      sounds: sounds,
       stats: stats,
       dt: dt,
       size: size,

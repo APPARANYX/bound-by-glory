@@ -169,6 +169,36 @@
     opts = opts || {};
     var features = opts.features || [];
     var size = opts.size || 500;
+    /* Roads: polylines {pts: [[x, z], ...], w}. Not cover and not features:
+       they only make walking easier (packed earth) and are drawn. A 5 m
+       raster answers "on a road?" in constant time. */
+    var roads = opts.roads || [],
+      RCELL = 5,
+      RGRID = Math.ceil(size / RCELL),
+      roadCells = new Uint8Array(RGRID * RGRID);
+    roads.forEach(function (rd) {
+      for (var q = 1; q < rd.pts.length; q++) {
+        var a = rd.pts[q - 1],
+          b = rd.pts[q],
+          len = Math.hypot(b[0] - a[0], b[1] - a[1]),
+          steps = Math.ceil(len / 1.5);
+        for (var s = 0; s <= steps; s++) {
+          var px = a[0] + ((b[0] - a[0]) * s) / steps,
+            pz = a[1] + ((b[1] - a[1]) * s) / steps;
+          for (var ox = -rd.w / 2; ox <= rd.w / 2; ox += 1.5)
+            for (var oz = -rd.w / 2; oz <= rd.w / 2; oz += 1.5) {
+              var cx = Math.floor((px + ox) / RCELL),
+                cz = Math.floor((pz + oz) / RCELL);
+              if (cx >= 0 && cz >= 0 && cx < RGRID && cz < RGRID) roadCells[cz * RGRID + cx] = 1;
+            }
+        }
+      }
+    });
+    function onRoad(x, z) {
+      var cx = Math.floor(x / RCELL),
+        cz = Math.floor(z / RCELL);
+      return cx >= 0 && cz >= 0 && cx < RGRID && cz < RGRID && roadCells[cz * RGRID + cx] === 1;
+    }
     var occupied =
       opts.isOccupied ||
       function () {
@@ -385,7 +415,7 @@
 
     /* Grid A* on 1 m cells, used only when a wall blocks the straight walk.
        Cells are classified lazily; a path is string-pulled to few waypoints. */
-    var NAV = 500,
+    var NAV = Math.ceil(size),
       navBlocked = new Int8Array(NAV * NAV).fill(-1),
       navCount = features.length,
       navG = new Float32Array(NAV * NAV),
@@ -589,7 +619,7 @@
 
     function moveCost(x, z) {
       var f = featureAt(x, z);
-      if (!f) return 1;
+      if (!f) return onRoad(x, z) ? 1.1 : 1; // packed road beats ploughed field
       if (f.type === 'trench') return 0.78;
       if (f.type === 'foxhole') return 0.6;
       if (f.type === 'crater') return 0.85;
@@ -771,10 +801,13 @@
 
     var paint = Art.painter();
     function draw(ctx, xy, scale, ratio) {
-      paint(ctx, xy, scale, features, size, ratio);
+      paint(ctx, xy, scale, features, size, ratio, roads);
     }
 
     return {
+      size: size,
+      roads: roads,
+      onRoad: onRoad,
       features: features,
       featureAt: featureAt,
       buildingAt: buildingAt,

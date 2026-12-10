@@ -154,7 +154,7 @@ function measure(opts) {
       stack = 0;
     al.forEach(function (a) {
       if (!b.terrain.free(a.x, a.z, 0.3)) inWall++;
-      var fwd = a.side === 0 ? a.z : 500 - a.z,
+      var fwd = a.side === 0 ? a.z : (b.size || 500) - a.z,
         L = legs[a.id] || (legs[a.id] = { max: fwd, min: fwd, back: false });
       if (!L.back) {
         if (fwd > L.max) L.max = fwd;
