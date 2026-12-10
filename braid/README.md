@@ -1,0 +1,137 @@
+# BRAID — clean-room tactical cognition
+
+**Status:** experimental, draft PR, not wired into the shipping battle. Nothing in `battle/` imports this directory.
+
+BRAID is a replacement AI architecture, not a compatibility layer. It was written from a blank file after reading the current M3C system, its roadmap, and the parked AI experiments. It reuses no code from them.
+
+The name is a project label, not an industry term. It **braids** five things into one decision stream:
+
+- **Beliefs** — decaying `seen` / `told` / `heard` tracks, never hidden enemy truth.
+- **Reports** — contact reports, sitreps and objective observations travel as delayed messages.
+- **Actions** — a small utility-scored set per echelon, with commitment and hysteresis.
+- **Intents** — the only output: move, posture, weapon, facing. The world owns execution.
+- **Decisions** — every switch is traceable; the lab can show the losing candidates too.
+
+## Run it
+
+Headless battle:
+
+```bash
+node braid/run.js
+node braid/run.js --seed 11 --seconds 240 --scenario defense
+node braid/run.js --scenario cutoff --squads 1 --enemy-squads 2 --json
+```
+
+Open the lab in a browser:
+
+- `braid/index.html` — quick field view.
+- `braid/lab.html` — scenario workbench, A/B runs, tactical metrics, decision inspector.
+
+On a branch preview:
+
+```
+preview.php?ref=<branch>&braid=1
+```
+
+The launcher stages `braid/` when the branch contains it and redirects to `braid/lab.html`. The Actions preview also copies `braid/` and prints its URL.
+
+## One loop, every echelon
+
+```text
+sense -> believe -> weigh -> commit -> intend -> (maybe) tell
+```
+
+A force, a squad and a soldier are the same record: a body, a parent, children, a fixed belief table, one commitment and one inbox. They differ only in sensors, effectors and heartbeat.
+
+| Echelon | Senses                                      | Decides                                                | Acts                                               |
+| ------- | ------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------- |
+| Force   | squad sitreps, reported objective ownership | objective allocation, main effort, reserve release     | radio order: anchor + direction + radius + posture |
+| Squad   | reported contacts, own aggregate, roster    | advance, bound, defend, regroup, withdraw, scout       | voice task to each man; two-team token protocol    |
+| Soldier | own eyes, ears, messages, last rally        | cover, bound, advance, support, engage, hold, fallback | movement mode, posture, weapon, facing             |
+
+### Orders are fields, not coordinates
+
+An order is `{anchor, direction, radius, posture}`. A soldier resolves it into a loose formation point, then into local cover. Squads never publish per-man slots and soldiers never read a squad plan. This is the order-area model in `specs/004-soldier-autonomy`, implemented from scratch.
+
+### Bounds are a token protocol, not a lease chain
+
+A squad has two fireteams and one token. Only the token team moves; the other is the base of fire. The token passes when the movers arrive, abort because they are pinned, or run out of time. A bound cannot start without a living, unsuppressed base of fire. There is no 7-second lease cycle, no authorization ladder and no central formation solver.
+
+### Movement and fire are orthogonal
+
+The action chooses locomotion; `post()` independently chooses weapon and posture. Walk + crouch + shoot is one tick of three channels, not a special state. Cover-to-cover movement uses the same local cover query, not a route graph.
+
+### Communication has a physical limit
+
+- Force ↔ squad: radio, delayed.
+- Squad ↔ soldier: voice, delayed by distance.
+- Beyond 90 m: hand signals / runner, slower; beyond `runnerRange` (180 m default): no link.
+- A cut-off man calls out; if no answer arrives, he falls back to his last received rally point. Receiving a real order ends isolation.
+
+### Knowledge has a fixed budget
+
+Each agent has eight belief slots with replacement. A heard track cannot evict a seen track. Seen deaths retire a track; unseen deaths change nothing. A restart is an epoch, not a cache-invalidation project.
+
+## Files
+
+| File                  | Role                                                                                             |
+| --------------------- | ------------------------------------------------------------------------------------------------ |
+| `braid.js`            | Runtime: SoA state, beliefs, delayed mail, deadline scheduler, commitment, trace, metrics.       |
+| `tactics.js`          | Doctrine data, utility tables, token protocol, force allocation, soldier post-processing.        |
+| `terrain.js`          | Height-aware hedges, low walls, trenches, foxholes, craters; cover, blast and LOS queries.       |
+| `world.js`            | Reference body: LOS, cover, movement, fire, suppression, grenades, smoke, objectives, scenarios. |
+| `sprites.js`          | Generated top-down soldier sprites with stance, role and walk phase.                             |
+| `run.js`              | Headless runner (experiment, not a test).                                                        |
+| `lab.js` / `lab.html` | Scenario workbench, A/B comparison, metrics, inspector, overlays, export.                        |
+| `index.html`          | Quick field view.                                                                                |
+
+Decision code (`braid.js` + `tactics.js`) is about 2.4k lines including comments. The whole directory, including the independent world, terrain, sprites and both UIs, is about 5k lines. The shipping AI decision slice measured in the teardown is 36k lines before diagnostics and tooling.
+
+## Field kit
+
+- **Hedges** block movement and sight. **Low walls** are cover you can stand over, crouch behind or be grenaded behind.
+- **Trenches** are enterable: crouch to stay below the lip, fire from a fire-step, and use grenades to clear them.
+- **Foxholes** are one-man cover; **craters** are shallow prone cover.
+- Soldiers are generated top-down sprites with stance, role and walking variants. There are no external assets.
+- Fragmentation grenades have arcs, scatter, blast falloff, terrain protection, suppression and friendly-fire risk.
+- Smoke grenades are carried by leaders and scouts and block line of sight for both sides.
+- New scenarios: trench line, strongpoint assault, and the mixed-cover drill.
+
+## Adapter contract
+
+The runtime has no engine globals and no imports. To put it in a real battle, implement one adapter:
+
+```js
+// world -> runtime
+rt.observe(id, { x, z, heading, hp, ammo, visible, friends });
+rt.signal(id, 'hit' | 'suppressed' | 'death' | 'down' | 'objective' | 'arrive', data);
+rt.noise(x, z, side, range, hostileTrack);
+
+// runtime -> world
+var intent = rt.intent(id); // { move, x, z, mode, stance, fire, target, heading, throw, smoke }
+rt.adapter.cover(id, threatX, threatZ, radius, dirX, dirZ);
+// -> { sheltered, spots: [{x, z, stance, type, score}] }
+rt.adapter.grenadeValue(id, x, z); // 0..1 covered-target value
+```
+
+The world remains authoritative for movement, collision, LOS, ballistics, wounds, animation, transport and objective rules. BRAID never reads hidden enemy state and never writes a destination directly.
+
+## Lab metrics
+
+The lab samples every 0.5 simulated seconds:
+
+- exposed / sheltered / suppressed / moving share of in-contact samples;
+- cover selections, bound starts and completions, withdrawals, isolations;
+- order issue → delivery latency (mean and max), message and report counts;
+- thinks, commitment switches, cover queries, seen deaths;
+- per-side survivors, kills, shots, hits and captures.
+
+A/B mode runs the same seed and scenario with two doctrines or communication models. Export writes the config, summary and metrics as JSON. Same seed + same config replays the same battle.
+
+## Honest limits
+
+- The reference world is 2D and deliberately simple: hitscan weapons, simple terrain primitives, no buildings, vehicles, wound locations, artillery or skeletal animation. Sprites are generated, not hand-authored art.
+- It is not evidence that BRAID beats the shipping AI. It is evidence that the architecture runs, explains itself and produces measurable tactical behavior with far less machinery.
+- Playtesting exposed real defects: a terrain clamp bug, cross-trench LOS, a same-tick grenade reservation bug, and a trench-facing bug. They were fixed and the scenarios were re-run. Trench and strongpoint fights are intentionally lethal; they are tuning scenarios, not balanced game content.
+- The cut-off and command-delay scenarios are inspectable, but natural isolation is rare in an open-field reference battle; do not read that as validation of the real game's building/urban cases.
+- No CI, no test suite and no benchmark claims were added for this experiment, per the owner's instruction.

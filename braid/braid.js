@@ -1,0 +1,1044 @@
+/* BRAID 1.0 — a clean-room tactical cognition kernel.
+ *
+ * One loop, every echelon. A force, a squad and a soldier are the same record:
+ * a body, a parent, children, a decaying belief table, one commitment and one
+ * inbox. They differ only in what they can sense and what they can affect.
+ *
+ *   sense -> believe -> weigh -> commit -> intend -> (maybe) tell
+ *
+ * Design invariants (see docs/architecture/BRAID_TEARDOWN.md):
+ *   - The runtime never moves a body and never reads hidden world state.
+ *     The world writes observations in; the runtime writes intent out.
+ *   - All knowledge is a track with provenance (seen / told / heard).
+ *   - Orders, reports, callouts and answers are one delayed message stream.
+ *   - A commitment has hysteresis and explicit break conditions; no lease chains.
+ *   - Every switch is a trace record. Diagnostics are the decision path.
+ *   - One seed, one serial, one epoch: replay and restart are the same thing.
+ *
+ * No imports. No engine globals. No URL flags. ES5, browser or Node.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.Braid = factory();
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  var VERSION = '1.0.0';
+  var KIND = { SOLDIER: 0, SQUAD: 1, FORCE: 2 };
+  var SRC = { seen: 0, told: 1, heard: 2 };
+  var TRACKS = 8; // fixed belief slots per agent; replacement beats growth
+
+  function clamp(v, lo, hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+  }
+  function dist(ax, az, bx, bz) {
+    var dx = ax - bx,
+      dz = az - bz;
+    return Math.sqrt(dx * dx + dz * dz);
+  }
+  function copy(o) {
+    var out = {};
+    if (o) for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) out[k] = o[k];
+    return out;
+  }
+
+  /* Deterministic, tiny, seedable. Combat RNG stays in the world; this stream
+     only breaks ties and staggers heartbeats, so every decision replays. */
+  function Rng(seed) {
+    this.s = seed >>> 0 || 0x9e3779b9;
+  }
+  Rng.prototype.next = function () {
+    var t = (this.s += 0x6d2b79f5);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  Rng.prototype.range = function (a, b) {
+    return a + (b - a) * this.next();
+  };
+
+  /* Two deadline heaps: thought and mail. Earliest deadline wins; a stale
+     thought entry is ignored when its agent has since been woken earlier. */
+  function Heap() {
+    this.a = [];
+  }
+  Heap.prototype.less = function (x, y) {
+    return x.at < y.at || (x.at === y.at && x.seq < y.seq);
+  };
+  Heap.prototype.push = function (v) {
+    var a = this.a,
+      i = a.length;
+    a.push(v);
+    while (i > 0) {
+      var p = (i - 1) >> 1;
+      if (!this.less(a[i], a[p])) break;
+      var tmp = a[i];
+      a[i] = a[p];
+      a[p] = tmp;
+      i = p;
+    }
+  };
+  Heap.prototype.peek = function () {
+    return this.a[0];
+  };
+  Heap.prototype.pop = function () {
+    var a = this.a,
+      top = a[0],
+      last = a.pop();
+    if (a.length) {
+      a[0] = last;
+      var i = 0,
+        n = a.length;
+      for (;;) {
+        var l = i * 2 + 1,
+          r = l + 1,
+          m = i;
+        if (l < n && this.less(a[l], a[m])) m = l;
+        if (r < n && this.less(a[r], a[m])) m = r;
+        if (m === i) break;
+        var tmp = a[i];
+        a[i] = a[m];
+        a[m] = tmp;
+        i = m;
+      }
+    }
+    return top;
+  };
+
+  var DEFAULTS = {
+    capacity: 256,
+    tracks: TRACKS,
+    halfLife: 9,
+    hysteresis: 0.08,
+    thinkBudget: 96,
+    reaction: 0.16,
+    radioDelay: 1.4,
+    voiceBase: 0.25,
+    voicePerMetre: 0.012,
+    runnerRange: 180,
+    think: [0.3, 0.55, 1.5],
+    contactThink: [0.16, 0.3, 1.0],
+    reportEvery: 1.6,
+    sitrepEvery: 2.0
+  };
+
+  function Runtime(opts) {
+    opts = opts || {};
+    var cap = (opts.capacity || DEFAULTS.capacity) | 0;
+    this.cfg = {};
+    var k;
+    for (k in DEFAULTS) this.cfg[k] = DEFAULTS[k];
+    if (opts.config)
+      for (k in opts.config)
+        if (Object.prototype.hasOwnProperty.call(opts.config, k)) this.cfg[k] = opts.config[k];
+
+    this.cap = cap;
+    this.n = 0;
+    this.t = 0;
+    this.seq = 0;
+    this.epoch = 1;
+    this.rng = new Rng(opts.seed == null ? 1 : opts.seed);
+    this.adapter = opts.adapter || {};
+    this.tactics = null;
+    this.ids = new Map();
+    this.ext = new Array(cap);
+    this.children = new Array(cap);
+    this.orders = new Array(cap);
+    this.tasks = new Array(cap);
+    this.reports = new Array(cap);
+    this.objBelief = new Array(cap);
+    this.actionName = new Array(cap);
+    this.objectives = new Map();
+
+    /* Structure-of-arrays cognitive state. Hot loops touch flat typed arrays;
+       variable-length payloads (orders, reports) stay sparse and small. */
+    var f64 = [
+      'x',
+      'z',
+      'heading',
+      'hp',
+      'stress',
+      'ammo',
+      'strength',
+      'morale',
+      'intentX',
+      'intentZ',
+      'commitUntil',
+      'actionStart',
+      'thinkAt',
+      'lastDecay',
+      'lastTrace',
+      'lastSeenFriend',
+      'lastHeardFriend',
+      'lastOrderAt',
+      'lastShotAt',
+      'safeX',
+      'safeZ',
+      'safeAt',
+      'coverX',
+      'coverZ',
+      'coverSetAt',
+      'tokenRest',
+      'reportAt',
+      'sitrepAt',
+      'contactAt',
+      'answerWait',
+      'boundX',
+      'boundZ',
+      'boundStart',
+      'withdrawSeenAt',
+      'leaderlessUntil',
+      'grenades',
+      'throwAt',
+      'throwX',
+      'throwZ',
+      'squadGrenadeAt',
+      'smokes',
+      'smokeAt',
+      'smokeX',
+      'smokeZ',
+      'squadSmokeAt'
+    ];
+    var i32 = [
+      'kind',
+      'side',
+      'role',
+      'parent',
+      'team',
+      'alive',
+      'action',
+      'move',
+      'moveMode',
+      'stance',
+      'fire',
+      'target',
+      'underFire',
+      'taskRole',
+      'taskPosture',
+      'orderPosture',
+      'isolated',
+      'sawWithdraw',
+      'withdrawSeenAt',
+      'token',
+      'boundState',
+      'boundTeam',
+      'orderId',
+      'desiredStance',
+      'coverStanceTarget',
+      'throw',
+      'smoke'
+    ];
+    this.f = {};
+    this.i = {};
+    for (var a = 0; a < f64.length; a++) this.f[f64[a]] = new Float64Array(cap);
+    for (var b = 0; b < i32.length; b++) this.i[i32[b]] = new Int32Array(cap);
+    for (var c = 0; c < cap; c++) {
+      this.i.parent[c] = -1;
+      this.i.target[c] = -1;
+      this.i.taskRole[c] = -1;
+      this.i.desiredStance[c] = -1;
+      this.children[c] = [];
+      this.actionName[c] = 'idle';
+    }
+
+    /* Belief table: fixed slots per agent, no per-tick allocation, no growth. */
+    this.tr = {
+      sub: new Int32Array(cap * TRACKS),
+      src: new Uint8Array(cap * TRACKS),
+      x: new Float64Array(cap * TRACKS),
+      z: new Float64Array(cap * TRACKS),
+      vx: new Float64Array(cap * TRACKS),
+      vz: new Float64Array(cap * TRACKS),
+      conf: new Float64Array(cap * TRACKS),
+      seen: new Float64Array(cap * TRACKS)
+    };
+    for (var d = 0; d < cap * TRACKS; d++) this.tr.sub[d] = -1;
+
+    this.thinkHeap = new Heap();
+    this.mailHeap = new Heap();
+    this.traces = [];
+    this.traceMax = 512;
+    this.stats = {
+      thinks: 0,
+      switches: 0,
+      messages: 0,
+      delivered: 0,
+      dropped: 0,
+      tracksWritten: 0,
+      coverQueries: 0,
+      byKind: [0, 0, 0],
+      byAction: Object.create(null)
+    };
+    this.metrics = {
+      firstSeenAt: null,
+      firstContactAt: null,
+      coverSelections: 0,
+      boundsStarted: 0,
+      boundsCompleted: 0,
+      withdrawals: 0,
+      isolations: 0,
+      ordersIssued: 0,
+      ordersDelivered: 0,
+      forceOrders: 0,
+      tasksIssued: 0,
+      forceOrdersDelivered: 0,
+      tasksDelivered: 0,
+      orderLatencySum: 0,
+      orderLatencyMax: 0,
+      reports: 0,
+      seenDeaths: 0,
+      grenadesThrown: 0,
+      grenadeKills: 0,
+      smokesThrown: 0
+    };
+  }
+
+  Runtime.prototype.idOf = function (extId) {
+    var i = this.ids.get(extId);
+    return i == null ? -1 : i;
+  };
+
+  Runtime.prototype.spawn = function (d) {
+    if (this.n >= this.cap) throw new Error('Braid capacity exceeded');
+    var i = this.n++;
+    this.ids.set(d.id, i);
+    this.ext[i] = d.id;
+    var f = this.f,
+      I = this.i;
+    I.kind[i] = d.kind == null ? KIND.SOLDIER : d.kind;
+    I.side[i] = d.side | 0;
+    I.role[i] = d.role | 0;
+    I.team[i] = d.team | 0;
+    I.alive[i] = 1;
+    I.token[i] = 0;
+    I.boundTeam[i] = -1;
+    f.x[i] = +d.x || 0;
+    f.z[i] = +d.z || 0;
+    f.heading[i] = +d.heading || 0;
+    f.hp[i] = d.hp == null ? 100 : +d.hp;
+    f.ammo[i] = d.ammo == null ? 8 : +d.ammo;
+    f.grenades[i] =
+      d.grenades == null
+        ? I.kind[i] === KIND.SOLDIER
+          ? I.role[i] === 3
+            ? 3
+            : I.role[i] === 1
+              ? 1
+              : 2
+          : 0
+        : +d.grenades;
+    f.throwAt[i] = this.rng.range(0, 2);
+    f.smokes[i] =
+      d.smokes == null
+        ? I.kind[i] === KIND.SOLDIER
+          ? I.role[i] === 3
+            ? 2
+            : I.role[i] === 2
+              ? 1
+              : 0
+          : 0
+        : +d.smokes;
+    f.smokeAt[i] = this.rng.range(0, 2);
+    f.strength[i] = 1;
+    f.lastSeenFriend[i] = -1e9;
+    f.lastHeardFriend[i] = -1e9;
+    f.safeX[i] = f.x[i];
+    f.safeZ[i] = f.z[i];
+    f.thinkAt[i] = Infinity;
+    f.lastDecay[i] = this.t;
+    var p = d.parent == null ? -1 : this.idOf(d.parent);
+    if (p < 0 && d.parent != null) throw new Error('Braid parent must spawn first: ' + d.parent);
+    I.parent[i] = p;
+    if (p >= 0) this.children[p].push(i);
+    this.schedule(i, this.t + this.rng.range(0, 0.2));
+    return i;
+  };
+
+  Runtime.prototype.defineObjective = function (o) {
+    this.objectives.set(o.id, {
+      id: o.id,
+      x: +o.x,
+      z: +o.z,
+      r: o.r == null ? 32 : +o.r,
+      owner: o.owner || 'neutral',
+      priority: o.priority == null ? 1 : +o.priority,
+      garrison: -1
+    });
+  };
+
+  Runtime.prototype.objective = function (id) {
+    return this.objectives.get(id);
+  };
+
+  /* ---- belief ---- */
+
+  Runtime.prototype.upsertTrack = function (i, sub, x, z, vx, vz, conf, src) {
+    var T = TRACKS,
+      base = i * T,
+      match = -1,
+      empty = -1,
+      oldest = Infinity,
+      oldestSlot = -1;
+    for (var k = 0; k < T; k++) {
+      var j = base + k;
+      if (this.tr.sub[j] === sub && sub >= 0) {
+        match = j;
+        break;
+      }
+      if (sub < 0 && this.tr.sub[j] === sub) {
+        var dx = this.tr.x[j] - x,
+          dz = this.tr.z[j] - z;
+        if (dx * dx + dz * dz < 400) {
+          match = j;
+          break;
+        }
+      }
+      if (this.tr.sub[j] < 0) {
+        if (empty < 0) empty = j;
+      } else if (this.tr.seen[j] < oldest) {
+        oldest = this.tr.seen[j];
+        oldestSlot = j;
+      }
+    }
+    /* A new observation takes a free slot first. Only a full table replaces
+       its oldest occupant: a vague heard track must never evict a seen one. */
+    var slot = match >= 0 ? match : empty >= 0 ? empty : oldestSlot >= 0 ? oldestSlot : base;
+    var isNew = this.tr.sub[slot] < 0;
+    this.tr.sub[slot] = sub;
+    this.tr.src[slot] = src;
+    this.tr.x[slot] = x;
+    this.tr.z[slot] = z;
+    this.tr.vx[slot] = vx || 0;
+    this.tr.vz[slot] = vz || 0;
+    this.tr.conf[slot] = clamp(conf, 0, 1);
+    this.tr.seen[slot] = this.t;
+    this.stats.tracksWritten++;
+    if (src === SRC.seen && sub >= 0 && conf >= 0.99 && this.metrics.firstSeenAt == null) {
+      this.metrics.firstSeenAt = this.t;
+      if (this.metrics.firstContactAt == null) this.metrics.firstContactAt = this.t;
+    }
+    return isNew;
+  };
+
+  Runtime.prototype.decayTracks = function (i) {
+    var f = this.f,
+      dt = this.t - f.lastDecay[i];
+    if (dt <= 0) return;
+    f.lastDecay[i] = this.t;
+    var scale = Math.exp(-dt / this.cfg.halfLife);
+    var base = i * TRACKS;
+    for (var k = 0; k < TRACKS; k++) {
+      var j = base + k;
+      if (this.tr.sub[j] < 0) continue;
+      this.tr.conf[j] *= scale;
+      if (this.tr.conf[j] < 0.04) {
+        this.tr.sub[j] = -1;
+        this.tr.conf[j] = 0;
+      }
+    }
+  };
+
+  /* Best threat is a belief, never an actor. Callers get a plain snapshot. */
+  Runtime.prototype.bestTrack = function (i) {
+    var base = i * TRACKS,
+      best = null,
+      bestScore = 0;
+    for (var k = 0; k < TRACKS; k++) {
+      var j = base + k;
+      if (this.tr.sub[j] < 0 || this.tr.conf[j] <= 0) continue;
+      var age = this.t - this.tr.seen[j];
+      var x = this.tr.x[j] + this.tr.vx[j] * Math.min(age, 2);
+      var z = this.tr.z[j] + this.tr.vz[j] * Math.min(age, 2);
+      var d = dist(this.f.x[i], this.f.z[i], x, z);
+      var s = (this.tr.conf[j] * (this.tr.src[j] === SRC.seen ? 1.2 : 1)) / (1 + d / 70);
+      if (s > bestScore) {
+        bestScore = s;
+        best = {
+          sub: this.tr.sub[j],
+          x: x,
+          z: z,
+          vx: this.tr.vx[j],
+          vz: this.tr.vz[j],
+          conf: this.tr.conf[j],
+          src: this.tr.src[j],
+          seen: this.tr.seen[j],
+          d: d
+        };
+      }
+    }
+    return best;
+  };
+
+  Runtime.prototype.pressure = function (i) {
+    var base = i * TRACKS,
+      p = 0;
+    for (var k = 0; k < TRACKS; k++) {
+      var j = base + k;
+      if (this.tr.sub[j] < 0) continue;
+      var d = dist(this.f.x[i], this.f.z[i], this.tr.x[j], this.tr.z[j]);
+      if (d < 130) p += this.tr.conf[j] * (1 - d / 130);
+    }
+    return clamp(p, 0, 1.5);
+  };
+
+  Runtime.prototype.isContact = function (id) {
+    var i = typeof id === 'number' ? id : this.idOf(id);
+    if (i < 0 || !this.i.alive[i]) return false;
+    if (this.i.underFire[i]) return true;
+    var th = this.bestTrack(i);
+    return !!th && th.conf > 0.2;
+  };
+
+  Runtime.prototype.explain = function (id) {
+    var i = typeof id === 'number' ? id : this.idOf(id);
+    if (i < 0 || !this.tactics || !this.tactics.explain) return null;
+    return this.tactics.explain(this, i);
+  };
+
+  Runtime.prototype.beliefs = function (id) {
+    var i = typeof id === 'number' ? id : this.idOf(id);
+    var out = [],
+      base = i * TRACKS;
+    for (var k = 0; k < TRACKS; k++) {
+      var j = base + k;
+      if (this.tr.sub[j] < 0) continue;
+      out.push({
+        sub: this.tr.sub[j],
+        x: +this.tr.x[j].toFixed(1),
+        z: +this.tr.z[j].toFixed(1),
+        confidence: +this.tr.conf[j].toFixed(2),
+        source: ['seen', 'told', 'heard'][this.tr.src[j]],
+        age: +(this.t - this.tr.seen[j]).toFixed(1)
+      });
+    }
+    return out;
+  };
+
+  /* ---- observations in (the world's only write path) ---- */
+
+  Runtime.prototype.observe = function (id, o) {
+    var i = typeof id === 'number' ? id : this.idOf(id);
+    if (i < 0 || !this.i.alive[i]) return;
+    var f = this.f,
+      I = this.i;
+    f.x[i] = o.x;
+    f.z[i] = o.z;
+    f.heading[i] = o.heading || 0;
+    f.hp[i] = o.hp;
+    f.ammo[i] = o.ammo;
+    var fresh = false;
+    var vis = o.visible || [];
+    for (var v = 0; v < vis.length; v++) {
+      var e = vis[v];
+      var isNew = this.upsertTrack(i, e.sub, e.x, e.z, e.vx || 0, e.vz || 0, 1, SRC.seen);
+      if (isNew) fresh = true;
+    }
+    var friends = o.friends || [];
+    var pullingBack = 0;
+    for (var q = 0; q < friends.length; q++) {
+      var fr = friends[q];
+      f.lastSeenFriend[i] = this.t;
+      if (fr.heard) f.lastHeardFriend[i] = this.t;
+      if (fr.withdrawing) {
+        var fj = this.idOf(fr.id);
+        if (fj >= 0 && I.parent[fj] === I.parent[i]) pullingBack++;
+      }
+    }
+    /* One frightened man is not a retreat. The cue is a squad pulling back:
+       at least two visible squadmates withdrawing together. */
+    if (pullingBack >= 2 && this.t - f.lastOrderAt[i] > 0.5) {
+      if (!I.sawWithdraw[i]) fresh = true;
+      I.sawWithdraw[i] = 1;
+      f.withdrawSeenAt[i] = this.t;
+    }
+    if (fresh) this.schedule(i, this.t + this.reaction(i));
+  };
+
+  Runtime.prototype.signal = function (id, type, data) {
+    var i = typeof id === 'number' ? id : this.idOf(id);
+    if (i < 0) return;
+    var f = this.f,
+      I = this.i;
+    data = data || {};
+    if (type === 'death') {
+      if (!I.alive[i]) return;
+      I.alive[i] = 0;
+      I.move[i] = 0;
+      I.fire[i] = 0;
+      this.actionName[i] = 'dead';
+      return;
+    }
+    if (!I.alive[i]) return;
+    if (type === 'down') {
+      /* A seen death retires the track. An unseen death changes nothing. */
+      var base = i * TRACKS;
+      for (var k = 0; k < TRACKS; k++)
+        if (this.tr.sub[base + k] === data.sub) {
+          this.tr.sub[base + k] = -1;
+          this.metrics.seenDeaths++;
+        }
+      return;
+    }
+    if (type === 'hit') {
+      f.stress[i] = clamp(f.stress[i] + 0.2, 0, 1);
+      f.lastShotAt[i] = this.t;
+      I.underFire[i] = 1;
+      this.schedule(i, this.t + this.reaction(i));
+      return;
+    }
+    if (type === 'suppressed') {
+      f.stress[i] = clamp(f.stress[i] + 0.09, 0, 1);
+      f.lastShotAt[i] = this.t;
+      I.underFire[i] = 1;
+      if (data.x != null) this.upsertTrack(i, -2, data.x, data.z, 0, 0, 0.65, SRC.heard);
+      this.schedule(i, this.t + this.reaction(i) + 0.1);
+      return;
+    }
+    if (type === 'heard') {
+      f.lastHeardFriend[i] = this.t;
+      return;
+    }
+    if (type === 'objective') {
+      /* Seeing a flag is an observation; command learns by report. */
+      var p = I.parent[i];
+      if (p >= 0) this.send(i, p, 'objective', { id: data.id, owner: data.owner }, 'voice');
+      return;
+    }
+    if (type === 'arrive') {
+      this.schedule(i, this.t + 0.05);
+      return;
+    }
+  };
+
+  /* Gunfire and shouts are area facts. Friendly noise also counts as contact
+     with a squadmate; hostile noise is an imprecise heard track. */
+  Runtime.prototype.noise = function (x, z, side, range, hostileTrack) {
+    for (var i = 0; i < this.n; i++) {
+      if (!this.i.alive[i] || this.i.kind[i] !== KIND.SOLDIER) continue;
+      if (dist(this.f.x[i], this.f.z[i], x, z) > range) continue;
+      if (this.i.side[i] === side) {
+        this.f.lastHeardFriend[i] = this.t;
+      } else if (hostileTrack) {
+        this.upsertTrack(i, -2, x, z, 0, 0, 0.32, SRC.heard);
+        this.schedule(i, this.t + this.reaction(i) + 0.25);
+      }
+    }
+  };
+
+  /* ---- one message stream: orders, reports, contacts, callouts ---- */
+
+  Runtime.prototype.send = function (from, to, kind, data, channel) {
+    if (from < 0 || to < 0 || !this.i.alive[to]) return;
+    var d = dist(this.f.x[from], this.f.z[from], this.f.x[to], this.f.z[to]);
+    var delay;
+    if (channel === 'radio') delay = this.cfg.radioDelay + this.rng.range(0, 0.4);
+    else if (channel === 'direct') delay = 0;
+    else if (d > 90) {
+      if (d > this.cfg.runnerRange) {
+        this.stats.dropped++;
+        return;
+      }
+      delay = Math.min(16, 2 + d / 12); // runner / hand signals
+    } else delay = this.cfg.voiceBase + d * this.cfg.voicePerMetre + this.rng.range(0, 0.08);
+    this.mailHeap.push({
+      at: this.t + delay,
+      seq: ++this.seq,
+      from: from,
+      to: to,
+      kind: kind,
+      data: copy(data)
+    });
+    this.stats.messages++;
+    if (kind === 'directive') {
+      this.metrics.ordersIssued++;
+      if (this.i.kind[from] === KIND.FORCE) this.metrics.forceOrders++;
+      else if (this.i.kind[from] === KIND.SQUAD) this.metrics.tasksIssued++;
+    }
+    if (kind === 'sitrep' || kind === 'contact') this.metrics.reports++;
+  };
+
+  Runtime.prototype.broadcast = function (from, kind, data, radius) {
+    var p = this.i.parent[from];
+    if (p < 0) return;
+    var sib = this.children[p];
+    for (var k = 0; k < sib.length; k++) {
+      var j = sib[k];
+      if (j === from || !this.i.alive[j]) continue;
+      if (dist(this.f.x[from], this.f.z[from], this.f.x[j], this.f.z[j]) <= radius)
+        this.send(from, j, kind, data, 'voice');
+    }
+  };
+
+  Runtime.prototype.deliver = function (m) {
+    var to = m.to;
+    if (!this.i.alive[to]) {
+      this.stats.dropped++;
+      return;
+    }
+    var f = this.f,
+      I = this.i,
+      d = m.data || {};
+    if (m.kind === 'directive') {
+      this.metrics.ordersDelivered++;
+      if (I.kind[m.from] === KIND.FORCE) this.metrics.forceOrdersDelivered++;
+      else if (I.kind[m.from] === KIND.SQUAD) this.metrics.tasksDelivered++;
+      if (d.issuedAt != null) {
+        var latency = this.t - d.issuedAt;
+        this.metrics.orderLatencySum += latency;
+        if (latency > this.metrics.orderLatencyMax) this.metrics.orderLatencyMax = latency;
+      }
+      if (I.kind[to] === KIND.SQUAD) {
+        this.orders[to] = d;
+        I.orderPosture[to] = d.posture === 'defend' ? 1 : 0;
+        f.lastOrderAt[to] = this.t;
+      } else {
+        this.tasks[to] = d;
+        I.taskRole[to] = d.roleCode == null ? 0 : d.roleCode;
+        I.taskPosture[to] = d.posture === 'defend' ? 1 : 0;
+        f.lastOrderAt[to] = this.t;
+        if (d.rallyX != null) {
+          f.safeX[to] = d.rallyX;
+          f.safeZ[to] = d.rallyZ;
+        }
+        if (d.posture !== 'withdraw') {
+          I.isolated[to] = 0;
+          I.sawWithdraw[to] = 0;
+        }
+      }
+      this.schedule(to, this.t + this.reaction(to));
+    } else if (m.kind === 'contact') {
+      var fresh = this.upsertTrack(
+        to,
+        d.sub,
+        d.x,
+        d.z,
+        d.vx || 0,
+        d.vz || 0,
+        (d.conf || 0.7) * 0.9,
+        SRC.told
+      );
+      if (fresh) this.schedule(to, this.t + this.reaction(to));
+    } else if (m.kind === 'sitrep') {
+      if (!this.reports[to]) this.reports[to] = Object.create(null);
+      this.reports[to][this.ext[m.from]] = {
+        t: this.t,
+        x: d.x,
+        z: d.z,
+        strength: d.strength,
+        stress: d.stress,
+        contact: d.contact || null,
+        objective: d.objective || null,
+        status: d.status || null
+      };
+      this.schedule(to, this.t + 0.1);
+    } else if (m.kind === 'objective') {
+      if (I.kind[to] === KIND.SQUAD) {
+        var p = I.parent[to];
+        if (p >= 0) this.send(to, p, 'objective', d, 'radio');
+      } else {
+        if (!this.objBelief[to]) this.objBelief[to] = Object.create(null);
+        this.objBelief[to][d.id] = { owner: d.owner, t: this.t };
+        var o = this.objectives.get(d.id);
+        if (o && d.owner === (I.side[to] === 0 ? 'us' : 'ge')) {
+          /* The reporter's squad is the provisional garrison, not a free pass
+             to abandon the point on the same tick it was taken. */
+          o.garrison = I.parent[m.from];
+        }
+        this.schedule(to, this.t + 0.1);
+      }
+    } else if (m.kind === 'callout') {
+      f.lastHeardFriend[to] = this.t;
+      this.send(to, m.from, 'answer', {}, 'direct');
+    } else if (m.kind === 'answer') {
+      f.lastHeardFriend[to] = this.t;
+      I.isolated[to] = 0;
+      f.answerWait[to] = 0;
+      this.schedule(to, this.t + 0.05);
+    }
+    this.stats.delivered++;
+  };
+
+  /* ---- scheduling ---- */
+
+  Runtime.prototype.reaction = function (i) {
+    return this.cfg.reaction * (1 + this.f.stress[i] * 1.4) + this.rng.range(0, 0.08);
+  };
+
+  Runtime.prototype.schedule = function (i, at) {
+    if (i < 0 || !this.i.alive[i]) return;
+    if (at < this.f.thinkAt[i]) {
+      this.f.thinkAt[i] = at;
+      this.thinkHeap.push({ at: at, seq: ++this.seq, id: i });
+    }
+  };
+
+  Runtime.prototype.syncGroup = function (i) {
+    if (this.i.kind[i] === KIND.SOLDIER) return;
+    var kids = this.children[i],
+      total = 0,
+      living = 0,
+      sx = 0,
+      sz = 0,
+      stress = 0;
+    for (var k = 0; k < kids.length; k++) {
+      var j = kids[k];
+      total++;
+      if (!this.i.alive[j]) continue;
+      if (this.i.kind[j] !== KIND.SOLDIER) this.syncGroup(j);
+      living++;
+      sx += this.f.x[j];
+      sz += this.f.z[j];
+      stress += this.f.stress[j];
+    }
+    if (living) {
+      this.f.x[i] = sx / living;
+      this.f.z[i] = sz / living;
+      this.f.morale[i] = stress / living;
+    } else this.f.morale[i] = 1;
+    this.f.strength[i] = total ? living / total : 0;
+  };
+
+  Runtime.prototype.step = function (t) {
+    this.t = t;
+    var m;
+    while (this.mailHeap.a.length && (m = this.mailHeap.peek()).at <= t + 1e-9)
+      this.deliver(this.mailHeap.pop());
+    var budget = this.cfg.thinkBudget;
+    while (budget > 0 && this.thinkHeap.a.length) {
+      var e = this.thinkHeap.peek();
+      if (e.at > t + 1e-9) break;
+      this.thinkHeap.pop();
+      if (!this.i.alive[e.id] || Math.abs(this.f.thinkAt[e.id] - e.at) > 1e-9) continue;
+      this.think(e.id);
+      budget--;
+    }
+  };
+
+  /* ---- the one cognitive loop ---- */
+
+  Runtime.prototype.choose = function (table, c, current) {
+    var best = -1,
+      bestScore = -Infinity;
+    for (var k = 0; k < table.length; k++) {
+      var a = table[k];
+      if (a.when && !a.when(c)) continue;
+      var s = a.score ? a.score(c) : 0;
+      if (k === current) s += this.cfg.hysteresis;
+      if (s > bestScore) {
+        bestScore = s;
+        best = k;
+      }
+    }
+    return best < 0 ? 0 : best;
+  };
+
+  Runtime.prototype.trace = function (i, action, why, score) {
+    var r = {
+      t: +this.t.toFixed(2),
+      id: this.ext[i],
+      kind: ['soldier', 'squad', 'force'][this.i.kind[i]],
+      action: action,
+      why: why || null,
+      score: score == null ? null : +score.toFixed(3),
+      x: +this.f.x[i].toFixed(1),
+      z: +this.f.z[i].toFixed(1)
+    };
+    this.traces.push(r);
+    if (this.traces.length > this.traceMax) this.traces.shift();
+    this.f.lastTrace[i] = this.t;
+    this.stats.byAction[action] = (this.stats.byAction[action] || 0) + 1;
+    return r;
+  };
+
+  Runtime.prototype.ensureLeader = function (i) {
+    var kids = this.children[i],
+      first = -1;
+    for (var k = 0; k < kids.length; k++) {
+      var j = kids[k];
+      if (!this.i.alive[j]) continue;
+      if (first < 0) first = j;
+      if (this.i.role[j] === 3) {
+        this.f.leaderlessUntil[i] = 0;
+        return true;
+      }
+    }
+    if (first < 0) {
+      this.i.alive[i] = 0;
+      this.actionName[i] = 'destroyed';
+      return false;
+    }
+    if (!this.f.leaderlessUntil[i]) {
+      this.f.leaderlessUntil[i] = this.t + 6;
+      this.trace(i, 'leader-lost', 'succession-wait');
+      return false;
+    }
+    if (this.t < this.f.leaderlessUntil[i]) return false;
+    this.i.role[first] = 3; // senior living soldier, not a spawned commander
+    this.f.leaderlessUntil[i] = 0;
+    this.trace(i, 'succession', this.ext[first]);
+    return true;
+  };
+
+  Runtime.prototype.think = function (i) {
+    if (!this.tactics) return;
+    var f = this.f,
+      I = this.i;
+    f.thinkAt[i] = Infinity; // re-arm; stale heap entries are ignored by identity
+    if (I.kind[i] === KIND.SQUAD && !this.ensureLeader(i)) {
+      /* Leaderless continuation: published tasks keep running, but no new
+         squad decision is made until succession completes. */
+      this.schedule(i, this.t + 0.5);
+      return;
+    }
+    if (I.kind[i] !== KIND.SOLDIER) this.syncGroup(i);
+    var previousDecay = f.lastDecay[i];
+    this.decayTracks(i);
+    var dt = this.t - previousDecay;
+    if (dt > 0) {
+      f.stress[i] = clamp(f.stress[i] - dt * 0.008, 0, 1);
+    }
+    if (I.underFire[i] && this.t - f.lastShotAt[i] > 3) I.underFire[i] = 0;
+    if (I.sawWithdraw[i] && this.t - f.withdrawSeenAt[i] > 25) I.sawWithdraw[i] = 0;
+
+    var c = this.tactics.context(this, i);
+    var table = this.tactics.tables[I.kind[i]];
+    var current = I.action[i] < table.length ? I.action[i] : 0;
+    var currentAction = table[current];
+    var hard = f.commitUntil[i] > this.t && currentAction && currentAction.hard;
+    if (hard && currentAction.valid && !currentAction.valid(c)) hard = false;
+    var chosen = hard ? current : this.choose(table, c, current);
+    if (chosen !== current) {
+      var a = table[chosen];
+      I.action[i] = chosen;
+      f.actionStart[i] = this.t;
+      f.commitUntil[i] = this.t + (a.min || 0);
+      I.desiredStance[i] = -1;
+      f.coverSetAt[i] = 0;
+      this.actionName[i] = a.id;
+      if (a.id === 'cover') this.metrics.coverSelections++;
+      if (a.id === 'withdraw') this.metrics.withdrawals++;
+      this.trace(i, a.id, a.why ? a.why(c) : null);
+      this.stats.switches++;
+      current = chosen;
+    } else if (this.t - f.lastTrace[i] > 3) {
+      this.trace(i, this.actionName[i], 'continue');
+    }
+    var act = table[current];
+    if (act.run) act.run(c);
+    if (this.tactics.post) this.tactics.post(c);
+    this.stats.thinks++;
+    this.stats.byKind[I.kind[i]]++;
+    var base = c.contact ? this.cfg.contactThink[I.kind[i]] : this.cfg.think[I.kind[i]];
+    this.schedule(i, this.t + base * this.rng.range(0.85, 1.15));
+  };
+
+  /* ---- intent out (the world's only read path) ---- */
+
+  Runtime.prototype.move = function (i, x, z, mode) {
+    this.i.move[i] = 1;
+    this.f.intentX[i] = x;
+    this.f.intentZ[i] = z;
+    this.i.moveMode[i] = mode === 'dash' ? 2 : mode === 'crawl' ? 0 : 1;
+  };
+  Runtime.prototype.hold = function (i) {
+    this.i.move[i] = 0;
+  };
+  Runtime.prototype.face = function (i, x, z) {
+    var dx = x - this.f.x[i],
+      dz = z - this.f.z[i];
+    if (dx || dz) this.f.heading[i] = Math.atan2(dx, dz);
+  };
+  Runtime.prototype.intent = function (id, out) {
+    var i = typeof id === 'number' ? id : this.idOf(id);
+    out = out || {};
+    if (i < 0 || !this.i.alive[i]) {
+      out.alive = false;
+      out.move = false;
+      out.fire = 0;
+      out.throw = 0;
+      out.smoke = 0;
+      return out;
+    }
+    var I = this.i;
+    out.alive = true;
+    out.action = this.actionName[i];
+    out.move = !!I.move[i];
+    out.x = this.f.intentX[i];
+    out.z = this.f.intentZ[i];
+    out.mode = ['crawl', 'walk', 'dash'][I.moveMode[i]];
+    out.stance = ['stand', 'crouch', 'prone'][I.stance[i]];
+    out.heading = this.f.heading[i];
+    out.fire = I.fire[i];
+    out.target = I.target[i] >= 0 ? this.ext[I.target[i]] : null;
+    out.throw = I.throw[i];
+    out.throwX = this.f.throwX[i];
+    out.throwZ = this.f.throwZ[i];
+    out.grenades = this.f.grenades[i];
+    out.smoke = I.smoke[i];
+    out.smokeX = this.f.smokeX[i];
+    out.smokeZ = this.f.smokeZ[i];
+    out.smokes = this.f.smokes[i];
+    out.stress = this.f.stress[i];
+    return out;
+  };
+
+  Runtime.prototype.snapshot = function (id) {
+    var i = typeof id === 'number' ? id : this.idOf(id);
+    return {
+      id: this.ext[i],
+      kind: ['soldier', 'squad', 'force'][this.i.kind[i]],
+      side: this.i.side[i] ? 'ge' : 'us',
+      action: this.actionName[i],
+      x: +this.f.x[i].toFixed(1),
+      z: +this.f.z[i].toFixed(1),
+      hp: Math.round(this.f.hp[i]),
+      stress: +this.f.stress[i].toFixed(2),
+      strength: +this.f.strength[i].toFixed(2),
+      order: this.orders[i] || null,
+      task: this.tasks[i] || null,
+      beliefs: this.beliefs(i)
+    };
+  };
+
+  Runtime.prototype.summary = function () {
+    return {
+      version: VERSION,
+      epoch: this.epoch,
+      time: +this.t.toFixed(1),
+      agents: this.n,
+      stats: this.stats,
+      traces: this.traces.slice(-24)
+    };
+  };
+
+  Runtime.prototype.reset = function (seed) {
+    this.epoch++;
+    this.t = 0;
+    this.seq = 0;
+    this.rng = new Rng(seed == null ? 1 : seed);
+    this.thinkHeap = new Heap();
+    this.mailHeap = new Heap();
+    this.traces = [];
+    for (var i = 0; i < this.n; i++) {
+      this.f.thinkAt[i] = Infinity;
+      this.orders[i] = null;
+      this.tasks[i] = null;
+      this.reports[i] = null;
+      this.i.alive[i] = 1;
+      this.i.action[i] = 0;
+      this.actionName[i] = 'idle';
+    }
+  };
+
+  return {
+    version: VERSION,
+    KIND: KIND,
+    SRC: SRC,
+    TRACKS: TRACKS,
+    Runtime: Runtime,
+    Rng: Rng,
+    Heap: Heap,
+    clamp: clamp,
+    dist: dist
+  };
+});

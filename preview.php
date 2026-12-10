@@ -2,7 +2,9 @@
 /* Branch preview launcher: /grasstex/preview.php
    Type a branch name, a PR number or a GitHub branch/PR URL and this page stages that commit's battle
    runtime (battle/battle_sim.html, battle/*.js, battle/modules/*.js) into
-   /grasstex/preview/ref-<sha12>/ and opens it. No Actions run and no work/** branch needed.
+   /grasstex/preview/ref-<sha12>/ and opens it. When the branch has braid/ it also stages the
+   clean-room BRAID lab (braid/*.js, braid/*.html); ?braid=1 opens that lab instead of the battle.
+   No Actions run and no work/** branch needed.
 
    It reuses the branch-preview contract of battle_sim_local.php (a preview.json beside the loader):
    the preview reads production assets, audio, policy and scenario memory and makes no telemetry,
@@ -328,6 +330,7 @@ function stage($branch, $sha, $root, $previewRoot, &$error) {
         if ($path === 'battle_sim_local.php') $branchLoaderSha = $e['sha'];
         if ($path === 'runtime-contract.php') $branchContractSha = $e['sha'];
         if (preg_match('#^battle/(battle_sim\.html|audio_lab\.html|[A-Za-z0-9._-]+\.js|modules/[A-Za-z0-9._-]+\.js)$#', $path)) $files[$path] = $e;
+        elseif (preg_match('#^braid/[A-Za-z0-9._-]+\.(js|html)$#', $path)) $files[$path] = $e;
         elseif (preg_match('#^Assets/((soldiers|animations|weapons|vehicles)/[^/]+\.fbx|(weapons|vehicles)/[^/]+\.glb|animations/[^/]+\.bin|effects/.+\.png)$#', $path)
             && strpos($path, '..') === false && strpos($path, '/.') === false && preg_match('#^[A-Za-z0-9 ._()/-]+$#', $path)) $assets[] = $e;
     }
@@ -345,6 +348,7 @@ function stage($branch, $sha, $root, $previewRoot, &$error) {
     $contractMatchesBranch = $branchContractSha === null || $branchContractSha === sha1('blob ' . strlen($contract) . "\0" . $contract);
     $meta = array('ref' => $branch, 'sha' => $sha, 'deployedAt' => gmdate('Y-m-d\TH:i:s\Z'), 'source' => 'preview.php',
                   'files' => count($files), 'runtimeReused' => $runtimeReused, 'runtimeDownloaded' => count($files) - $runtimeReused, 'loaderMatchesBranch' => ($branchLoaderSha === null || $branchLoaderSha === $hostLoaderSha) && $contractMatchesBranch,
+                  'braidLab' => isset($files['braid/lab.html']),
                   'contractMatchesBranch' => $contractMatchesBranch, 'runtimeLoaderSha' => hash('sha256', $loader),
                   'runtimeContractVersion' => grasstex_runtime_contract()['version'], 'runtimeContractSha' => hash('sha256', $contract),
                   'assetsStaged' => $assetsStaged, 'assetStagingVersion' => 2, 'assets' => $assetNote);
@@ -402,7 +406,10 @@ if ($refInput !== '') {
         $slug = stage($branch, $sha, $root, $previewRoot, $error);
         if ($slug) {
             $base = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/');
-            header('Location: ' . $base . '/preview/' . $slug . '/battle_sim.php' . ($pass ? '?' . http_build_query($pass) : ''), true, 302);
+            $target = isset($_GET['braid']) && is_file($previewRoot . '/' . $slug . '/braid/lab.html')
+                ? '/braid/lab.html'
+                : '/battle_sim.php' . ($pass ? '?' . http_build_query($pass) : '');
+            header('Location: ' . $base . '/preview/' . $slug . $target, true, 302);
             exit;
         }
     }
@@ -445,11 +452,12 @@ a{color:var(--accent)}code{font-size:13px;color:var(--muted)}.tag{font-size:11px
     <div style="flex:0 0 auto"><button type="submit">Launch</button></div>
   </div>
 </form>
-<p class="sub" style="margin-top:12px;font-size:13px">A link like <code>preview.php?ref=work/my-change</code> always opens that branch's latest commit. The first open of a commit takes a few seconds to copy its runtime. The branch's own models, clips, weapons, vehicles and effect sprites come with it (unchanged files are linked from production). Branches that change <code>battle_sim_local.php</code> need the Actions preview (push to <code>work/**</code>).</p>
+<p class="sub" style="margin-top:12px;font-size:13px">A link like <code>preview.php?ref=work/my-change</code> always opens that branch's latest commit. Add <code>&amp;braid=1</code> to open the clean-room <strong>BRAID Lab</strong> when the branch has one. The first open of a commit takes a few seconds to copy its runtime. The branch's own models, clips, weapons, vehicles and effect sprites come with it (unchanged files are linked from production). Branches that change <code>battle_sim_local.php</code> need the Actions preview (push to <code>work/**</code>).</p>
 <?php if ($recent): ?>
 <h2>Recent previews</h2>
 <table><?php foreach ($recent as $r): ?>
 <tr><td><a href="preview/<?= h(rawurlencode($r['slug'])) ?>/battle_sim.php"><?= h(isset($r['ref']) ? $r['ref'] : $r['slug']) ?></a>
+  <?php if (!empty($r['braidLab'])): ?><div><a href="preview/<?= h(rawurlencode($r['slug'])) ?>/braid/lab.html">BRAID Lab</a></div><?php endif; ?>
   <?php if (isset($r['loaderMatchesBranch']) && !$r['loaderMatchesBranch']): ?><div class="warn">This branch changes the loader; served with the host's loader.</div><?php endif; ?>
   <?php if (isset($r['assetsStaged']) && !$r['assetsStaged']): ?><div class="warn">Production assets: <?= h($r['assets']) ?></div><?php endif; ?></td>
 <td><code><?= h(substr($r['sha'], 0, 7)) ?></code></td>

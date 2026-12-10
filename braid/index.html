@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BRAID — clean-room tactical AI</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0d1110;
+        --panel: #151b18;
+        --line: #2b3831;
+        --text: #d7e2dc;
+        --dim: #8aa095;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          13px/1.45 ui-monospace,
+          SFMono-Regular,
+          Menlo,
+          Consolas,
+          monospace;
+      }
+      header {
+        display: flex;
+        gap: 14px;
+        align-items: center;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--line);
+        flex-wrap: wrap;
+      }
+      header b {
+        color: #a8e6b0;
+        letter-spacing: 0.08em;
+      }
+      header .sub {
+        color: var(--dim);
+      }
+      button,
+      input,
+      select {
+        background: #1d2622;
+        color: var(--text);
+        border: 1px solid #385044;
+        border-radius: 4px;
+        padding: 5px 8px;
+        font: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:hover {
+        border-color: #6fa582;
+      }
+      label {
+        color: var(--dim);
+      }
+      main {
+        display: flex;
+        gap: 0;
+        align-items: flex-start;
+      }
+      canvas {
+        display: block;
+        background: #101612;
+        max-width: calc(100vw - 340px);
+        height: auto;
+      }
+      aside {
+        width: 340px;
+        min-width: 340px;
+        padding: 12px;
+        border-left: 1px solid var(--line);
+        height: calc(100vh - 47px);
+        overflow: auto;
+      }
+      h2 {
+        font-size: 12px;
+        color: #a8e6b0;
+        margin: 14px 0 6px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+      .row {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 2px 0;
+        border-bottom: 1px dotted #243029;
+      }
+      .row span:first-child {
+        color: var(--dim);
+      }
+      .us {
+        color: #8fc2ff;
+      }
+      .ge {
+        color: #ff9a8d;
+      }
+      .muted {
+        color: var(--dim);
+      }
+      .bar {
+        height: 5px;
+        background: #26332b;
+        border-radius: 3px;
+        overflow: hidden;
+        margin: 2px 0 6px;
+      }
+      .bar i {
+        display: block;
+        height: 100%;
+        background: #d8b36a;
+      }
+      #selected {
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .hint {
+        color: var(--dim);
+        font-size: 11px;
+        margin-top: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <b>BRAID</b>
+      <span class="sub">clean-room tactical cognition · one loop at every echelon</span>
+      <label>seed <input id="seed" type="number" value="7" style="width: 70px" /></label>
+      <button id="restart">Restart</button>
+      <button id="pause">Pause</button>
+      <button id="step">Step</button>
+      <label
+        >speed
+        <select id="speed">
+          <option>1</option>
+          <option>2</option>
+          <option selected>4</option>
+          <option>8</option>
+          <option>16</option>
+        </select>
+      </label>
+      <label><input id="orders" type="checkbox" checked /> orders</label>
+      <label><input id="beliefs" type="checkbox" checked /> beliefs</label>
+      <span class="sub" id="clock">t=0.0</span>
+      <a href="lab.html" style="color: #a8e6b0; margin-left: auto">Open the full BRAID Lab →</a>
+    </header>
+    <main>
+      <canvas id="view" width="780" height="780"></canvas>
+      <aside>
+        <h2>Battle</h2>
+        <div id="battle"></div>
+        <h2>Objectives</h2>
+        <div id="objectives"></div>
+        <h2>Selected</h2>
+        <div id="selected" class="muted">Click a soldier.</div>
+        <h2>Recent decisions</h2>
+        <div id="trace" class="muted"></div>
+        <div class="hint">
+          Blue US · red GE · ring = objective · grey = cover · yellow line = current order.<br />
+          Click a soldier to inspect its beliefs, commitment and intent. No legacy code runs here.
+        </div>
+      </aside>
+    </main>
+    <script src="braid.js"></script>
+    <script src="tactics.js"></script>
+    <script src="terrain.js"></script>
+    <script src="world.js"></script>
+    <script src="sprites.js"></script>
+    <script>
+      (function () {
+        'use strict';
+        var canvas = document.getElementById('view');
+        var ctx = canvas.getContext('2d');
+        var W = 780,
+          scale = W / 500;
+        var battle = null,
+          running = true,
+          selected = null,
+          last = performance.now(),
+          accumulator = 0;
+        var ui = {
+          clock: document.getElementById('clock'),
+          battle: document.getElementById('battle'),
+          objectives: document.getElementById('objectives'),
+          selected: document.getElementById('selected'),
+          trace: document.getElementById('trace'),
+          pause: document.getElementById('pause')
+        };
+
+        function restart() {
+          var seed = +document.getElementById('seed').value || 1;
+          battle = BraidWorld.createBattle({ seed: seed, duration: 600 });
+          selected = null;
+          accumulator = 0;
+          ui.selected.textContent = 'Click a soldier.';
+        }
+        function xy(x, z) {
+          return [x * scale, (500 - z) * scale];
+        }
+        function color(side, alpha) {
+          return side === 0
+            ? 'rgba(115,175,255,' + (alpha == null ? 1 : alpha) + ')'
+            : 'rgba(255,120,105,' + (alpha == null ? 1 : alpha) + ')';
+        }
+        function line(a, b, stroke, width, dash) {
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = width || 1;
+          ctx.setLineDash(dash || []);
+          ctx.beginPath();
+          ctx.moveTo(a[0], a[1]);
+          ctx.lineTo(b[0], b[1]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        function draw() {
+          ctx.clearRect(0, 0, W, W);
+          ctx.fillStyle = '#101612';
+          ctx.fillRect(0, 0, W, W);
+          ctx.strokeStyle = '#1b2620';
+          ctx.lineWidth = 1;
+          for (var g = 0; g <= 500; g += 50) {
+            var a = xy(g, 0),
+              b = xy(g, 500),
+              c = xy(0, g),
+              d = xy(500, g);
+            line(a, b, '#1b2620', 1);
+            line(c, d, '#1b2620', 1);
+          }
+          battle.terrain.draw(ctx, xy, scale);
+          for (var o = 0; o < battle.objectives.length; o++) {
+            var ob = battle.objectives[o],
+              q = xy(ob.x, ob.z);
+            var oc = ob.owner === 'us' ? '#73afff' : ob.owner === 'ge' ? '#ff7869' : '#8a8f88';
+            ctx.strokeStyle = oc;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(q[0], q[1], ob.r * scale, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = oc;
+            ctx.font = 'bold 13px monospace';
+            ctx.fillText(ob.id, q[0] - 4, q[1] + 4);
+          }
+          var showOrders = document.getElementById('orders').checked;
+          if (showOrders) {
+            var rt = battle.rt;
+            for (var s = 0; s < rt.n; s++) {
+              if (rt.i.kind[s] !== Braid.KIND.SQUAD || !rt.i.alive[s]) continue;
+              var order = rt.orders[s];
+              if (!order) continue;
+              var from = xy(rt.f.x[s], rt.f.z[s]),
+                to = xy(order.x, order.z);
+              line(from, to, color(rt.i.side[s], 0.3), 1, [5, 5]);
+              ctx.fillStyle = color(rt.i.side[s], 0.8);
+              ctx.font = '10px monospace';
+              ctx.fillText(rt.actionName[s], from[0] + 4, from[1] - 4);
+            }
+          }
+          for (var e = 0; e < battle.effects.length; e++) {
+            var fx = battle.effects[e];
+            if (fx.kind === 'shot') {
+              line(xy(fx.x, fx.z), xy(fx.tx, fx.tz), color(fx.side, 0.45), 1);
+            } else if (fx.kind === 'explosion') {
+              var ep = xy(fx.x, fx.z);
+              var progress = 1 - fx.life / (fx.max || 0.7);
+              ctx.fillStyle = 'rgba(255,150,60,' + (0.45 * (1 - progress)).toFixed(3) + ')';
+              ctx.beginPath();
+              ctx.arc(ep[0], ep[1], fx.r * scale * (0.35 + progress * 0.65), 0, Math.PI * 2);
+              ctx.fill();
+            } else if (fx.kind === 'hit' || fx.kind === 'death') {
+              var ep = xy(fx.x, fx.z);
+              ctx.fillStyle = fx.kind === 'death' ? 'rgba(30,30,30,.65)' : 'rgba(255,220,130,.8)';
+              ctx.beginPath();
+              ctx.arc(ep[0], ep[1], fx.kind === 'death' ? 5 : 3, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+          for (var gi = 0; gi < battle.grenades.length; gi++) {
+            var gr = battle.grenades[gi];
+            var gp = xy(gr.x, gr.z);
+            var arc = 4 * (gr.t / gr.flight) * (1 - gr.t / gr.flight);
+            ctx.fillStyle = 'rgba(0,0,0,.35)';
+            ctx.beginPath();
+            ctx.ellipse(gp[0], gp[1], 3, 2, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#332f26';
+            ctx.beginPath();
+            ctx.arc(gp[0], gp[1] - arc * scale * 1.4, 2.6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          for (var si = 0; si < battle.smokes.length; si++) {
+            var sm = battle.smokes[si];
+            var sp = xy(sm.x, sm.z);
+            var alpha = Math.min(0.58, (sm.life / sm.max) * 0.7);
+            ctx.fillStyle = 'rgba(190,195,185,' + alpha.toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(sp[0], sp[1], sm.r * scale, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          for (var b = 0; b < battle.order.length; b++) {
+            var body = battle.bodies[battle.order[b]];
+            if (!body.alive) continue;
+            var p = xy(body.x, body.z),
+              it = battle.rt.intent(body.idx);
+            BraidSprites.draw(ctx, body, p[0], p[1], scale, body.id === selected, battle.time);
+            if (it.fire) {
+              ctx.fillStyle = '#ffd77a';
+              ctx.fillRect(p[0] - 1, p[1] - 15, 2, 3);
+            }
+          }
+          if (selected && document.getElementById('beliefs').checked) {
+            var idx = battle.rt.idOf(selected);
+            if (idx >= 0) {
+              var sp = xy(battle.rt.f.x[idx], battle.rt.f.z[idx]);
+              var beliefs = battle.rt.beliefs(idx);
+              for (var n = 0; n < beliefs.length; n++) {
+                line(sp, xy(beliefs[n].x, beliefs[n].z), 'rgba(255,220,120,.5)', 1, [2, 3]);
+              }
+            }
+          }
+          updatePanel();
+        }
+        function row(label, value, cls) {
+          return (
+            '<div class="row"><span>' +
+            label +
+            '</span><span class="' +
+            (cls || '') +
+            '">' +
+            value +
+            '</span></div>'
+          );
+        }
+        function updatePanel() {
+          var s = battle.summary();
+          ui.clock.textContent =
+            't=' + s.time.toFixed(1) + (s.ended ? ' · ' + s.winner.toUpperCase() + ' wins' : '');
+          ui.battle.innerHTML =
+            row('US alive', '<span class="us">' + s.alive.us + '</span>') +
+            row('GE alive', '<span class="ge">' + s.alive.ge + '</span>') +
+            row(
+              'kills',
+              '<span class="us">' + s.kills.us + '</span> / <span class="ge">' + s.kills.ge + '</span>'
+            ) +
+            row('shots / hits', s.shots + ' / ' + s.hits) +
+            row('grenades', s.grenades + ' thrown · ' + s.grenadeKills + ' kills') +
+            row('smoke', s.smokes + ' thrown') +
+            row('thinks', s.runtime.thinks) +
+            row('switches', s.runtime.switches) +
+            row('messages', s.runtime.messages) +
+            row('cover queries', s.runtime.coverQueries);
+          var html = '';
+          for (var i = 0; i < s.objectives.length; i++)
+            html += row(s.objectives[i].id, s.objectives[i].owner);
+          ui.objectives.innerHTML = html;
+          if (selected) {
+            var idx = battle.rt.idOf(selected);
+            if (idx < 0 || !battle.rt.i.alive[idx]) {
+              ui.selected.textContent = selected + ' is dead.';
+            } else {
+              var snap = battle.rt.snapshot(idx),
+                it = battle.rt.intent(idx);
+              var lines = [];
+              lines.push(row('id', snap.id));
+              lines.push(row('action', snap.action));
+              lines.push(row('hp / stress', snap.hp + ' / ' + snap.stress));
+              lines.push(
+                '<div class="bar"><i style="width:' + Math.round(snap.stress * 100) + '%"></i></div>'
+              );
+              lines.push(
+                row(
+                  'intent',
+                  (it.move ? it.mode + ' → ' + it.x.toFixed(0) + ',' + it.z.toFixed(0) : 'hold') +
+                    ' · ' +
+                    it.stance
+                )
+              );
+              lines.push(
+                row('fire', it.fire ? (it.fire === 1 ? 'aimed at ' + it.target : 'suppressing') : 'hold')
+              );
+              if (snap.task)
+                lines.push(
+                  row(
+                    'task',
+                    ['hold', 'advance', 'bound', 'support', 'withdraw', 'regroup', 'scout'][
+                      snap.task.roleCode
+                    ] +
+                      ' · ' +
+                      snap.task.posture
+                  )
+                );
+              if (snap.order)
+                lines.push(row('order', (snap.order.objectiveId || 'point') + ' · ' + snap.order.posture));
+              lines.push(row('isolated', battle.rt.i.isolated[idx] ? 'yes' : 'no'));
+              for (var n = 0; n < snap.beliefs.length; n++) {
+                var b = snap.beliefs[n];
+                lines.push(
+                  row(b.source + ' #' + b.sub, b.x + ',' + b.z + ' c=' + b.confidence + ' ' + b.age + 's')
+                );
+              }
+              ui.selected.innerHTML = lines.join('');
+            }
+          }
+          var tr = battle.rt.traces.slice(-7).reverse();
+          ui.trace.innerHTML = tr
+            .map(function (r) {
+              return (
+                '<div class="row"><span>' +
+                r.t +
+                ' ' +
+                r.id +
+                '</span><span>' +
+                r.action +
+                (r.why ? ' · ' + r.why : '') +
+                '</span></div>'
+              );
+            })
+            .join('');
+        }
+        canvas.addEventListener('click', function (ev) {
+          var rect = canvas.getBoundingClientRect();
+          var x = ((ev.clientX - rect.left) * (canvas.width / rect.width)) / scale;
+          var z = 500 - ((ev.clientY - rect.top) * (canvas.height / rect.height)) / scale;
+          var best = null,
+            bd = 18;
+          for (var k = 0; k < battle.order.length; k++) {
+            var b = battle.bodies[battle.order[k]];
+            if (!b.alive) continue;
+            var d = Math.hypot(b.x - x, b.z - z);
+            if (d < bd) {
+              bd = d;
+              best = b.id;
+            }
+          }
+          selected = best;
+        });
+        document.getElementById('restart').addEventListener('click', restart);
+        document.getElementById('pause').addEventListener('click', function () {
+          running = !running;
+          ui.pause.textContent = running ? 'Pause' : 'Resume';
+        });
+        document.getElementById('step').addEventListener('click', function () {
+          running = false;
+          ui.pause.textContent = 'Resume';
+          battle.step();
+        });
+        function frame(now) {
+          var realDt = Math.min(0.1, (now - last) / 1000);
+          last = now;
+          if (running && battle && !battle.ended) {
+            var speed = +document.getElementById('speed').value;
+            accumulator += realDt * speed;
+            var steps = 0;
+            while (accumulator >= battle.dt && steps < 80 && !battle.ended) {
+              battle.step();
+              accumulator -= battle.dt;
+              steps++;
+            }
+          }
+          if (battle) draw();
+          requestAnimationFrame(frame);
+        }
+        restart();
+        requestAnimationFrame(frame);
+      })();
+    </script>
+  </body>
+</html>
