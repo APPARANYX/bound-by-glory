@@ -407,20 +407,36 @@
       var s = members[i],
         p = s._fireteamDestination || s.orderDestination;
       if (s.dead || !p) continue;
+      /* R4: a stable stand-down hold is not a live order. The adopted key is retained so the
+         same order can resume, but counting it as an order here invents population changes
+         when men are parked and then released (order-handoff-churn). */
+      if (s._movementResolver && s._movementResolver.stable) continue;
       x += +p.x || 0;
       z += +p.z || 0;
       n++;
     }
     return n ? { x: x / n, z: z / n } : null;
   }
-  /* Each living man's current order point, keyed by man, for the same-men comparison below. */
+  /* Each living man's current live order point, keyed by man, for the same-men comparison below.
+     A stable stand-down/release hold is parked authority, not a live order; it is tracked
+     separately so moving between order and parked does not read as gaining/losing an order. */
   function memberOrders(members) {
     var out = {};
     for (var i = 0; i < members.length; i++) {
       var s = members[i],
         p = s._fireteamDestination || s.orderDestination;
       if (s.dead || !p) continue;
+      if (s._movementResolver && s._movementResolver.stable) continue;
       out[String(s.id)] = { x: +p.x || 0, z: +p.z || 0 };
+    }
+    return out;
+  }
+  function memberParked(members) {
+    var out = {};
+    for (var i = 0; i < members.length; i++) {
+      var s = members[i];
+      if (s.dead) continue;
+      if (s._movementResolver && s._movementResolver.stable) out[String(s.id)] = true;
     }
     return out;
   }
@@ -434,15 +450,32 @@
     for (var i = 1; i < h.length; i++) {
       var a = h[i - 1].orders || {},
         b = h[i].orders || {},
+        ap = h[i - 1].parked || {},
+        bp = h[i].parked || {},
+        aKeys = {},
+        bKeys = {},
+        same = true,
         dx = 0,
         dz = 0,
         n = 0,
-        same = Object.keys(a).length === Object.keys(b).length;
-      for (var id in b) {
-        if (!a[id]) {
-          same = false;
-          continue;
-        }
+        id;
+      /* Authority presence is orders + parked holds. Moving between a live order and a stable
+         stand-down/release hold is the same man keeping authority, not a population handoff. */
+      for (id in a) aKeys[id] = 1;
+      for (id in ap) aKeys[id] = 1;
+      for (id in b) bKeys[id] = 1;
+      for (id in bp) bKeys[id] = 1;
+      if (Object.keys(aKeys).length !== Object.keys(bKeys).length) same = false;
+      else
+        for (id in bKeys)
+          if (!aKeys[id]) {
+            same = false;
+            break;
+          }
+      /* Destination movement is measured only on men with a live order in both samples;
+         parked holds are not moving order points. */
+      for (id in b) {
+        if (!a[id]) continue;
         dx += b[id].x - a[id].x;
         dz += b[id].z - a[id].z;
         n++;
@@ -850,6 +883,7 @@
           pos: pos,
           order: order,
           orders: orders,
+          parked: memberParked(members),
           orderSig: pointSig(order, 2.5),
           phase: sq.commandPhase || '',
           orderRegime: squadOrderRegime(sq),

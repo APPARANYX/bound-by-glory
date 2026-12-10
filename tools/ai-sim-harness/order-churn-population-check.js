@@ -199,6 +199,37 @@ assert.ok(
   'the rollback flag restores the old stand-down/resume authority flap'
 );
 
+/* Parked authority is not a live order, but it is still authority. A man moving between a live
+     order and a stable stand-down/release hold must not read as gaining/losing an order. */
+function runParkedAuthority(search, release) {
+  const w = world(search),
+    men = w.sq.members;
+  men.forEach((s, k) => {
+    s._slotX = s.root.position.x;
+  });
+  for (let i = 0; i < 16; i++) {
+    w.b.time = 1 + i;
+    men.forEach((s, k) => {
+      s.root.position.x = s._slotX + (i % 2 ? 1 : 0);
+      if (release) {
+        /* Order -> released hold: the key is gone but the parked authority remains. */
+        s._fireteamDestination = i % 2 ? null : { x: k * 2, z: 40 };
+        s._movementResolver = i % 2 ? { stable: { reason: 'order-released' } } : null;
+      } else {
+        /* Transient stand-down -> resume: the adopted key is retained throughout. */
+        s._fireteamDestination = { x: k * 2, z: 40 };
+        s._movementResolver = i % 2 ? null : { stable: { reason: 'stand-down' } };
+      }
+    });
+    w.r.BattleAILoopWatch.sample(w.b);
+  }
+  return w.r.BattleAILoopWatch.alerts(w.b).filter(
+    a => a.kind === 'order-churn' || a.kind === 'order-handoff-churn'
+  );
+}
+assert.equal(runParkedAuthority('', true).length, 0, 'a release hold is not a lost order');
+assert.equal(runParkedAuthority('', false).length, 0, 'a stand-down/resume is not a handoff');
+
 console.log(
   'PASS order churn counts moved orders on the same men; repeated order handoffs raise their own kind; contact flaps keep identity'
 );
