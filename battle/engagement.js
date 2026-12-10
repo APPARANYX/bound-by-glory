@@ -2133,8 +2133,14 @@
           : null;
     releaseOwnCover(s, battle);
     if (!next || Math.hypot(next.x - area.point.x, next.z - area.point.z) > gap - COVER_SPACING) {
-      /* No cover gains ground: the order drives him straight. */
-      if (e.state !== 'advance') transition(s, battle, 'advance', 0, 'soldier-skill:follow-direction');
+      /* No cover gains ground: the order drives him straight. advance ("follow the squad order") is
+         reached through alert, the same legal path the controller's march drill takes. */
+      if (e.state !== 'advance') {
+        if (e.state !== 'alert') transition(s, battle, 'alert', 0, 'soldier-skill:follow-direction');
+        transition(s, battle, 'advance', 0, 'soldier-skill:follow-direction');
+      }
+      s.state = 'advance';
+      s.setUp = false;
       followOrders(s, battle, false);
       return true;
     }
