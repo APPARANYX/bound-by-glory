@@ -28,6 +28,13 @@
     /[?&]effectiveFire=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
   );
 
+  /* Spec 005 R2: a man in terminal flee (any fledPhase: run, wait, home) still sees the enemy, but
+     that is knowledge, not combat capability. His target no longer counts as squad contact, so a
+     squad of one cannot hold itself in contact and block its own at-base/reconstitution. Incoming
+     fire still counts. ?fleeContact=0 restores the old contact report. */
+  var FLEE_CONTACT = !(
+    typeof location !== 'undefined' && /[?&]fleeContact=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
+  );
   /* ?retreatPosture=0 restores the old behavior: a retreat's end does not clear a man's withdraw state
      or void a posture order adopted before it ended. */
   var RETREAT_POSTURE_ON = !(
@@ -1801,7 +1808,8 @@
       var e = state(s);
       if (ACTING[e.state] === 1) broken.push(s);
       if (e.fledPhase === 'run' || e.fledPhase === 'wait') fled.push(s); // for the Squad Leader to let go from the roster
-      if (s.target && fireLineLive(s, e, battle)) contact++;
+      if (FLEE_CONTACT && e.fledPhase) e.noLineSince = null;
+      else if (s.target && fireLineLive(s, e, battle)) contact++;
       else if (!s.target) e.noLineSince = null;
       if (underFireNow(s, battle)) underFireCount++;
       if (e.state === 'pinned' || s.suppressedUntil > battle.time) pinnedCount++;

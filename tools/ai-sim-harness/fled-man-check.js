@@ -17,6 +17,7 @@ const { loadSquadCommandStack } = require('./squad-command-stack');
    - Nothing of it draws from the combat RNG; an unarmed man runs through the whole pipeline without a fault.
    Mechanism, not dice. */
 const assert = require('node:assert/strict'),
+  crypto = require('node:crypto'),
   fs = require('node:fs'),
   path = require('node:path'),
   H = require('./harness'),
@@ -40,7 +41,7 @@ function test(name, fn) {
 const C_TICK = 0.45,
   HOME_Z = -500,
   LANES = [-300, -100, 100, 300, 500];
-function world(search) {
+function world(search, seed) {
   search = search == null ? '?stressAct=flee&tacticalController=new' : search;
   H.resetIds();
   const r = H.bootstrap({ modules: false, search, ownedSquads: true }),
@@ -80,7 +81,7 @@ function world(search) {
   /* The General's command policy (13j) under the tactical controller (roadmap section 8): since Phase E E2
      it is the only Macro decision path, so every scenario runs with it. */
   const take = loadGeneralController(r, load, search);
-  const b = H.makeBattle(r);
+  const b = H.makeBattle(r, seed ? { seed } : undefined);
   b.macroCommandEnabled = true;
   b.scene = { metadata: {} };
   const w = {
@@ -934,6 +935,143 @@ test('a soldier who flees twice never reuses a disbanded squad ID', () => {
   );
 });
 
+/* Spec 005 R2 (?fleeContact=0): a man in terminal flee may still see the enemy, but that is knowledge,
+   not combat capability. His target must not keep his squad of one in contact, and he must not refresh
+   its first-hand contact record, or he blocks his own at-base/reconstitution road. Incoming fire still
+   counts. */
+/* One unarmed enemy rifleman standing at `at`, facing the man: a real, visible combat threat who cannot shoot. */
+function watcher(w, at) {
+  const ge = H.addSquad(w.r, w.b, {
+    id: 'ge-watch-' + w.b._roster.ge.length,
+    faction: 'ge',
+    x: at.x,
+    z: at.z,
+    objective: { x: at.x, z: at.z },
+    composition: ['rifleman'],
+    facing: Math.PI
+  });
+  const u = ge.members[0];
+  u.weapon = null;
+  u.secondary = null;
+  u.root.position.x = at.x;
+  u.root.position.z = at.z;
+  return u;
+}
+function fledWithTarget(search) {
+  const w = world(search == null ? undefined : search),
+    { s } = broken(w, { safe: { x: LANES[0], z: HOME_Z + 60 }, at: { x: LANES[0], z: HOME_Z + 400 } });
+  const enemy = watcher(w, { x: here(s).x + 8, z: here(s).z + 40 });
+  s.target = enemy;
+  return { w, s, enemy };
+}
+test('a fled man holding a target adds no contact to his squad of one (R2)', () => {
+  const { w, s } = fledWithTarget();
+  assert.ok(E(w).fledPhase(s), 'the fixture man is in a fled phase');
+  s.squad.contact = null;
+  E(w).updateSquad(s.squad, w.b);
+  assert.equal(s.squad.contactCount, 0, 'his target is not combat contact');
+  assert.equal(!!s.squad.inContact, false, 'and does not hold his squad in contact');
+  assert.ok(s.target, 'Perception keeps his target');
+});
+test('?fleeContact=0 restores the old report: his target counts as contact', () => {
+  const { w, s } = fledWithTarget('?stressAct=flee&tacticalController=new&fleeContact=0');
+  s.squad.contact = null;
+  E(w).updateSquad(s.squad, w.b);
+  assert.equal(s.squad.contactCount, 1, 'the old rule counted his target');
+  assert.equal(!!s.squad.inContact, true, 'and held his squad in contact');
+});
+test('a fighting man holding the same target still makes contact (R2 control)', () => {
+  const { w, s, enemy } = fledWithTarget();
+  const q = w.sq[0],
+    man = living(q).find(m => m !== s && !E(w).fledPhase(m));
+  man.target = enemy;
+  E(w).updateSquad(q, w.b);
+  assert.ok(q.contactCount >= 1, 'a man who can fight still reports his target');
+  assert.equal(!!q.inContact, true);
+});
+test('a fled man seeing the enemy does not refresh his squad first-hand contact record (R2)', () => {
+  for (const off of [false, true]) {
+    const { w, s } = fledWithTarget(off ? '?stressAct=flee&tacticalController=new&fleeContact=0' : undefined);
+    s.squad.contact = null;
+    w.r.SquadAI.perceive(s, w.b);
+    assert.ok(s.target, 'he still sees the enemy');
+    if (off) assert.ok(s.squad.contact && s.squad.contact.firstHandAt != null, 'the old rule shared it');
+    else assert.equal(s.squad.contact, null, 'his sighting is not squad first-hand contact');
+  }
+});
+test('a fled man with the enemy in sight of his base still reaches at-base on his own (R2)', () => {
+  const run2 = search => {
+    const w = world(search),
+      { s } = broken(w, { safe: { x: LANES[0], z: HOME_Z + 60 }, at: { x: LANES[0], z: HOME_Z + 400 } });
+    watcher(w, { x: LANES[0] + 10, z: HOME_Z + 70 });
+    let atBase = null;
+    run(w, 300, () => {
+      const a = s.squad._assembly;
+      if (atBase == null && a && a.phase === 'at-base') atBase = { t: w.b.time, fled: E(w).fledPhase(s) };
+    });
+    return { w, s, atBase };
+  };
+  const on = run2();
+  const off = run2('?stressAct=flee&tacticalController=new&fleeContact=0');
+  assert.ok(
+    on.atBase && on.atBase.fled,
+    'his squad of one reached at-base while he was still in flee: ' + JSON.stringify(on.atBase)
+  );
+  assert.ok(
+    !off.atBase || (!off.atBase.fled && off.atBase.t > on.atBase.t),
+    'control: under the old rule his own sighting held him in contact until he was rearmed: ' +
+      JSON.stringify(off.atBase)
+  );
+});
+/* Same-seed equivalence: with ?fleeContact=0 the fled-man contact, preparation and assembly path is
+   byte-identical to the spec baseline fba67dea. The hashes were produced by running this same
+   snapshot on fba67dea, where the flag does not exist; never regenerate them from a newer head. */
+function fleeContactSnapshot(seed) {
+  const w = world('?stressAct=flee&tacticalController=new&fleeContact=0', seed),
+    { q, s } = broken(w, { safe: { x: LANES[0], z: HOME_Z + 60 }, at: { x: LANES[0], z: HOME_Z + 400 } });
+  /* The seed moves the battle RNG and the watcher. The fled man's path does not depend on either
+     (no combat RNG is drawn on it), so all three seeds hash alike; that is itself checked. */
+  watcher(w, { x: LANES[0] + 4 + (seed % 9) * 2, z: HOME_Z + 60 + (seed % 5) * 6 });
+  const frames = [];
+  let next = 0;
+  run(w, 160, b => {
+    if (b.time + 1e-9 < next) return;
+    next += 2;
+    const lone = s.squad,
+      c = lone && lone.contact;
+    frames.push({
+      t: +b.time.toFixed(3),
+      x: +s.root.position.x.toFixed(4),
+      z: +s.root.position.z.toFixed(4),
+      fled: E(w).fledPhase(s),
+      state: s.eng && s.eng.state,
+      target: s.target ? s.target.id : null,
+      armed: !!s.weapon,
+      lone: lone ? lone.id : null,
+      inContact: !!(lone && lone.inContact),
+      contactCount: lone ? lone.contactCount || 0 : 0,
+      contactAt: c ? +(+c.firstHandAt || 0).toFixed(3) : null,
+      assembly: lone && lone._assembly ? lone._assembly.phase : null,
+      squad: { inContact: !!q.inContact, count: q.contactCount || 0, alive: living(q).length }
+    });
+  });
+  return frames;
+}
+test('?fleeContact=0 matches the spec baseline fba67dea, same seeds (R2)', () => {
+  const expected = {
+    11: '4f9295c23fe3574e8f60e7878ee44cf3b1ca149f75b902c89dc6339870717030',
+    23: '4f9295c23fe3574e8f60e7878ee44cf3b1ca149f75b902c89dc6339870717030',
+    57: '4f9295c23fe3574e8f60e7878ee44cf3b1ca149f75b902c89dc6339870717030'
+  };
+  for (const seed of [11, 23, 57]) {
+    const hash = crypto
+      .createHash('sha256')
+      .update(JSON.stringify(fleeContactSnapshot(seed)))
+      .digest('hex');
+    if (process.env.PRINT_FLEE_SNAPSHOT) console.log('SNAPSHOT ' + seed + ' ' + hash);
+    else assert.equal(hash, expected[seed], 'seed ' + seed + ' diverged from fba67dea');
+  }
+});
 test('controller: every fled pickup went through a command.pickup action', () => {
   let pickups = 0,
     events = 0;
