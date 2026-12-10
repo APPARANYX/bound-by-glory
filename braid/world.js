@@ -69,11 +69,11 @@
         { type: 'wall', x: 380, z: 175, r: 3, h: 1.1 },
         { type: 'wall', x: 120, z: 325, r: 3, h: 1.1 },
         { type: 'wall', x: 380, z: 325, r: 3, h: 1.1 },
-        { type: 'trench', x: 95, z: 215, x2: 185, z2: 215, w: 1.7, depth: 1.5 },
-        { type: 'trench', x: 95, z: 285, x2: 185, z2: 285, w: 1.7, depth: 1.5 },
-        { type: 'trench', x: 315, z: 215, x2: 405, z2: 215, w: 1.7, depth: 1.5 },
-        { type: 'trench', x: 315, z: 285, x2: 405, z2: 285, w: 1.7, depth: 1.5 },
-        { type: 'trench', x: 220, z: 250, x2: 280, z2: 250, w: 1.8, depth: 1.5 },
+        { type: 'trench', x: 95, z: 215, x2: 185, z2: 215, w: 2.4, depth: 1.5 },
+        { type: 'trench', x: 95, z: 285, x2: 185, z2: 285, w: 2.4, depth: 1.5 },
+        { type: 'trench', x: 315, z: 215, x2: 405, z2: 215, w: 2.4, depth: 1.5 },
+        { type: 'trench', x: 315, z: 285, x2: 405, z2: 285, w: 2.4, depth: 1.5 },
+        { type: 'trench', x: 220, z: 250, x2: 280, z2: 250, w: 2.4, depth: 1.5 },
         { type: 'foxhole', x: 90, z: 215, r: 1.8, depth: 1.4 },
         { type: 'foxhole', x: 190, z: 215, r: 1.8, depth: 1.4 },
         { type: 'foxhole', x: 90, z: 285, r: 1.8, depth: 1.4 },
@@ -318,6 +318,36 @@
       }
       return false;
     };
+    /* Buildings, for clearing and occupying: the nearest building with doors
+       within r of a point, as plain geometry (centre, half sizes, angle, doors). */
+    var buildingList = null;
+    function buildings() {
+      if (!buildingList)
+        buildingList = terrain.features.filter(function (f) {
+          return f.type === 'building' && f.doors && f.doors.length;
+        });
+      return buildingList;
+    }
+    function buildingInfo(f) {
+      return { id: f._bi, x: f.x, z: f.z, hw: f.hw, hd: f.hd, a: f.a || 0, doors: f.doors };
+    }
+    rt.adapter.buildingNear = function (x, z, r) {
+      var best = null,
+        bd = r;
+      buildings().forEach(function (f) {
+        var d = dist(x, z, f.x, f.z) - Math.min(f.hw, f.hd);
+        if (d < bd) {
+          bd = d;
+          best = f;
+        }
+      });
+      return best ? buildingInfo(best) : null;
+    };
+    rt.adapter.building = function (id) {
+      var l = buildings();
+      for (var k = 0; k < l.length; k++) if (l[k]._bi === id) return buildingInfo(l[k]);
+      return null;
+    };
     rt.adapter.grenadeValue = function (id, tx, tz) {
       return terrain.grenadeValue(tx, tz);
     };
@@ -525,10 +555,10 @@
         if (rt.idOf('ge-s0') >= 0) moveSquadTo('ge-s0', 100, 310);
       } else if (scenario === 'trench') {
         terrain.features.push(
-          { type: 'trench', x: 95, z: 230, x2: 185, z2: 230, w: 1.7, depth: 1.5 },
-          { type: 'trench', x: 95, z: 270, x2: 185, z2: 270, w: 1.7, depth: 1.5 },
-          { type: 'trench', x: 315, z: 230, x2: 405, z2: 230, w: 1.7, depth: 1.5 },
-          { type: 'trench', x: 315, z: 270, x2: 405, z2: 270, w: 1.7, depth: 1.5 }
+          { type: 'trench', x: 95, z: 230, x2: 185, z2: 230, w: 2.4, depth: 1.5 },
+          { type: 'trench', x: 95, z: 270, x2: 185, z2: 270, w: 2.4, depth: 1.5 },
+          { type: 'trench', x: 315, z: 230, x2: 405, z2: 230, w: 2.4, depth: 1.5 },
+          { type: 'trench', x: 315, z: 270, x2: 405, z2: 270, w: 2.4, depth: 1.5 }
         );
         if (rt.idOf('us-s0') >= 0) lineInTrench('us-s0', 100, 230, 180, 230);
         if (rt.idOf('us-s1') >= 0) lineInTrench('us-s1', 320, 230, 400, 230);
@@ -663,6 +693,45 @@
        and the segment does not cross one. Nothing walks through a wall. */
     function canStep(ax, az, bx, bz) {
       return free(bx, bz, WALL_MARGIN) && !terrain.segmentBlocked(ax, az, bx, bz, 0.25);
+    }
+    /* A man lying down takes ground: his head is where he was standing, his
+       rifle reaches 0.75 m ahead of it and his body and legs 1.4 m behind.
+       Neither may go into a wall. If the rifle would, he lies back from it;
+       if his legs would, he lies forward. Checked every tick he is prone. */
+    var PRONE_AHEAD = 0.75,
+      PRONE_BEHIND = 1.4;
+    function proneClear(x, z, fx, fz) {
+      var ax = x + fx * PRONE_AHEAD,
+        az = z + fz * PRONE_AHEAD,
+        bx = x - fx * PRONE_BEHIND,
+        bz = z - fz * PRONE_BEHIND;
+      return {
+        front: free(ax, az, 0.12) && !terrain.segmentBlocked(x, z, ax, az, 0.08),
+        back: free(bx, bz, 0.25) && !terrain.segmentBlocked(x, z, bx, bz, 0.2)
+      };
+    }
+    function settleProne(b) {
+      // Only once he has stopped: a crawling man is already moving this tick.
+      if (b.stance !== 'prone' || b.moving) return;
+      var fx = Math.sin(b.heading || 0),
+        fz = Math.cos(b.heading || 0),
+        ok = proneClear(b.x, b.z, fx, fz);
+      if (ok.front && ok.back) return;
+      var dir = !ok.front ? -1 : 1; // rifle in the wall: back off; legs in it: forward
+      for (var s = 0.1; s <= 1.2 + 1e-9; s += 0.1) {
+        var nx = b.x + fx * s * dir,
+          nz = b.z + fz * s * dir;
+        if (!canStep(b.x, b.z, nx, nz)) return;
+        var o = proneClear(nx, nz, fx, fz);
+        if (o.front && o.back) {
+          // He shuffles there on his elbows, 1.2 m/s at most: no jumps.
+          var step = Math.min(s, 0.12);
+          b.x += fx * step * dir;
+          b.z += fz * step * dir;
+          b.moving = true;
+          return;
+        }
+      }
     }
     function moveBody(b, it, dt) {
       b.moving = false;
@@ -1018,6 +1087,27 @@
         killer && killer.x != null
           ? Math.atan2(victim.x - killer.x, victim.z - killer.z)
           : wrapAngle((victim.heading || 0) + Math.PI);
+      /* A body cannot fall into a wall. From where he stood, the sprawled
+         corpse reaches about 1.8 m (2.5 m thrown by a blast) in the fall
+         direction. Try the shot direction first, then turn toward open
+         ground; with no room anywhere, he drops where he stands. */
+      var reach = part === 'blast' || !part ? 2.5 : 1.8,
+        turns = [0, 0.45, -0.45, 0.9, -0.9, 1.4, -1.4, 2.0, -2.0, Math.PI];
+      victim.fallRoom = 0;
+      for (var ft = 0; ft < turns.length; ft++) {
+        var fa = victim.fallAng + turns[ft],
+          ex = victim.x + Math.sin(fa) * reach,
+          ez = victim.z + Math.cos(fa) * reach;
+        if (
+          free(ex, ez, 0.2) &&
+          !terrain.segmentBlocked(victim.x, victim.z, ex, ez, 0.15) &&
+          free(victim.x - Math.sin(fa) * 0.3, victim.z - Math.cos(fa) * 0.3, 0.15)
+        ) {
+          victim.fallAng = wrapAngle(fa);
+          victim.fallRoom = 1;
+          break;
+        }
+      }
       victim.look = hash01(victim.idx * 7.31 + time);
       victim.vx = victim.vz = 0;
       victim.moving = false;
@@ -1271,6 +1361,7 @@
         turnBody(b, it, dt);
         b.aimHeading = b.heading; // one facing: sprite, sight and rifle agree
         moveBody(b, it, dt);
+        settleProne(b);
         var stepLen = Math.hypot(b.x - b.previous.x, b.z - b.previous.z);
         b.travel = (b.travel || 0) + stepLen;
         breathe(b, it, stepLen / dt, dt);
@@ -1280,6 +1371,23 @@
         if (it.smoke) throwSmoke(b, it);
       }
       separate();
+      /* Nobody covers more than a sprint's worth of ground in a tick, even
+         when separation shoves a running man: the excess waits a tick. */
+      var maxStep = 4.7 * dt;
+      for (var q = 0; q < all.length; q++) {
+        var m = all[q];
+        if (!m.alive || !m.previous) continue;
+        var mx = m.x - m.previous.x,
+          mz = m.z - m.previous.z,
+          md = Math.sqrt(mx * mx + mz * mz);
+        if (md <= maxStep) continue;
+        var cx = m.previous.x + (mx / md) * maxStep,
+          cz = m.previous.z + (mz / md) * maxStep;
+        if (canStep(m.previous.x, m.previous.z, cx, cz)) {
+          m.x = cx;
+          m.z = cz;
+        }
+      }
       updateGrenades(dt);
     }
 

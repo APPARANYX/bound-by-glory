@@ -18,6 +18,9 @@
  *   rests   times a man was blown and went down to get his breath back
  *   flipsPerMin  posture changes per minute of a man standing still (churn)
  *   quickFlipPct  share of those changes under 1 s after the previous one (bobbing)
+ *   proneClipPct  prone samples whose drawn rifle or legs reach into a wall
+ *                 (GEOM=centre for checkouts before the head-anchored sprite)
+ *   corpseClip  corpses whose sprawl ends in or crosses a wall (-1: not tracked)
  *   trips   men who fell back 30 m+ toward their own side, then came forward 30 m+
  *   openUp  share of in-contact samples standing or crouching with no cover
  *   hitsPerKill  rifle hits per rifle kill
@@ -26,6 +29,25 @@
 var path = require('path');
 var root = process.argv[2] ? path.resolve(process.argv[2]) : path.resolve(__dirname, '..');
 var World = require(path.join(root, 'braid', 'world.js'));
+
+var GEOM = process.env.GEOM || 'head';
+/* Corpses whose sprawl (1.8 m along the fall, 2.5 m for blasts) ends in or
+   crosses a wall. Before fall directions were checked, fallAng is unset on
+   old checkouts and this reports -1. */
+function corpseClip(b) {
+  var n = 0,
+    any = false;
+  b.order.forEach(function (id) {
+    var a = b.bodies[id];
+    if (a.alive || a.fallAng == null) return;
+    any = true;
+    var r = a.downedBy === 'blast' ? 2.5 : 1.8,
+      ex = a.x + Math.sin(a.fallAng) * r,
+      ez = a.z + Math.cos(a.fallAng) * r;
+    if (!b.terrain.free(ex, ez, 0) || b.terrain.segmentBlocked(a.x, a.z, ex, ez, 0)) n++;
+  });
+  return any ? n : -1;
+}
 
 function measure(opts) {
   var b = World.createBattle(Object.assign({ duration: 150 }, opts));
@@ -54,6 +76,8 @@ function measure(opts) {
     wasWinded = {},
     lastStance = {},
     flips = 0,
+    proneN = 0,
+    proneClip = 0,
     quickFlips = 0,
     lastFlipAt = {},
     stillTicks = 0,
@@ -81,6 +105,25 @@ function measure(opts) {
         lastFlipAt[a.id] = b.time;
       }
       if (!a.moving) stillTicks++;
+      /* Prone footprint in a wall: rifle tip ahead, feet behind, as drawn.
+         GEOM: 'head' = head on his position (7fec5341+1), 'centre' = the
+         older sprite centred on it (rifle 1.15 m ahead, feet 0.95 m behind). */
+      if (a.stance === 'prone') {
+        proneN++;
+        var hf = face(a),
+          fx = Math.sin(hf),
+          fz = Math.cos(hf),
+          ah = GEOM === 'centre' ? 1.15 : 0.75,
+          bh = GEOM === 'centre' ? 0.95 : 1.4,
+          T = b.terrain;
+        if (
+          !T.free(a.x + fx * ah, a.z + fz * ah, 0) ||
+          T.segmentBlocked(a.x, a.z, a.x + fx * ah, a.z + fz * ah, 0) ||
+          !T.free(a.x - fx * bh, a.z - fz * bh, 0) ||
+          T.segmentBlocked(a.x, a.z, a.x - fx * bh, a.z - fz * bh, 0)
+        )
+          proneClip++;
+      }
       lastStance[a.id] = a.stance;
       var fc = face(a);
       if (lastFace[a.id] != null) {
@@ -217,6 +260,8 @@ function measure(opts) {
     rests: rests,
     flipsPerMin: +((flips * 60) / Math.max(1, stillTicks * b.dt)).toFixed(2),
     quickFlipPct: +((100 * quickFlips) / Math.max(1, flips)).toFixed(0),
+    proneClipPct: +((100 * proneClip) / Math.max(1, proneN)).toFixed(2),
+    corpseClip: corpseClip(b),
     hitsPerKill: +(s.hits / Math.max(1, s.kills.us + s.kills.ge - (s.grenadeKills || 0))).toFixed(2),
     grenades: s.grenades,
     grenadeKills: s.grenadeKills,

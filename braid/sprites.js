@@ -7,9 +7,18 @@
   'use strict';
   var cache = Object.create(null);
   var palettes = [
-    { cloth: '#777951', shade: '#424936', helmet: '#4c593a', web: '#b2a783' },
-    { cloth: '#727c70', shade: '#3b4742', helmet: '#505c52', web: '#8d927d' }
+    { cloth: '#777951', shade: '#424936', helmet: '#4c593a', web: '#b2a783', band: '#7fb6ff' },
+    { cloth: '#727c70', shade: '#3b4742', helmet: '#505c52', web: '#8d927d', band: '#ff8a70' }
   ];
+  // A band round the upper arm, from 20% to 55% of the way from the shoulder.
+  function armBand(g, sx, sy, ex, ey, color) {
+    var ax = sx + (ex - sx) * 0.2,
+      ay = sy + (ey - sy) * 0.2,
+      bx = sx + (ex - sx) * 0.55,
+      by = sy + (ey - sy) * 0.55;
+    limb(g, [ax, ay, bx, by], 'rgba(20,24,20,.55)', 3.9);
+    limb(g, [ax, ay, bx, by], color, 3.3);
+  }
   function ellipse(g, x, y, rx, ry, fill, stroke) {
     g.beginPath();
     g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
@@ -70,6 +79,10 @@
     limb(g, [-4, -1, -5.2, reach + 2, 1.5, reach - 1], p.shade, 3.2);
     limb(g, [-4, -1, -5.2, reach + 2, 1.5, reach - 1], p.cloth, 2.3);
     limb(g, [4, 0, 6, -3, 4.2, reach - 3], p.cloth, 2.8);
+    // Side arm bands on both upper arms: they turn with the man and replace
+    // the old floor markers. Drawn a little wider than the sleeve to read small.
+    armBand(g, -4, -1, -5.2, reach + 2, p.band);
+    armBand(g, 4, 0, 6, -3, p.band);
     ellipse(g, 1.5, reach - 1, 1, 1.3, '#bc9c7c');
     ellipse(g, 4.2, reach - 3, 1, 1.2, '#bc9c7c');
     limb(g, [3.2, -2, 3.2, -10], '#594432', 2);
@@ -91,21 +104,25 @@
      high the body is: a standing man casts a blob well off his feet, a
      crouched one closer in, and a man lying down a tight, body-shaped
      shadow almost under him. */
+  /* The prone sprite's head is 6 sprite units (0.156 of its size) ahead of
+     its centre; drawing it this far back puts the head on his position. */
+  var PRONE_SHIFT = 6 / 38.4;
   var SHADOW = {
     stand: { off: 0.13, rx: 0.24, ry: 0.17, a: 0.34 },
     crouch: { off: 0.08, rx: 0.25, ry: 0.19, a: 0.36 },
     prone: { off: 0.025, rx: 0.15, ry: 0.31, a: 0.42 }
   };
-  function shadow(ctx, stance, size, facing) {
+  function shadow(ctx, stance, size, facing, corpse) {
     var s = SHADOW[stance] || SHADOW.stand;
     ctx.save();
     ctx.translate(size * s.off * 0.8, size * s.off);
-    // Lying down, the shadow is his outline: long along his body.
+    // Lying down, the shadow is his outline: long along his body, which lies
+    // behind his head (see PRONE_SHIFT).
     if (stance === 'prone') ctx.rotate(facing);
     ellipse(
       ctx,
       0,
-      stance === 'prone' ? size * 0.06 : 0,
+      stance === 'prone' ? size * (corpse ? 0.08 : PRONE_SHIFT + 0.1) : 0,
       size * s.rx,
       size * s.ry,
       'rgba(8,13,8,' + s.a + ')'
@@ -143,6 +160,8 @@
     // Arms flung out: one up past the head, one out to the side.
     limb(g, [-4 * flip, -3, -8 * flip, -7, -9 * flip, -12], cloth, 2.6);
     limb(g, [4 * flip, -2, 8.5 * flip, 0.5, 11 * flip, variant & 2 ? 3 : -1], cloth, 2.6);
+    armBand(g, -4 * flip, -3, -8 * flip, -7, p.band);
+    armBand(g, 4 * flip, -2, 8.5 * flip, 0.5, p.band);
     ellipse(g, -9 * flip, -12.6, 1.1, 1.3, blast ? '#6d5040' : '#b89a7a');
     ellipse(g, 11 * flip, variant & 2 ? 3.5 : -1.4, 1.1, 1.2, blast ? '#6d5040' : '#b89a7a');
     // Head turned to one side; helmet on (variants 0 and 1) or bare head.
@@ -193,7 +212,8 @@
       fx = Math.sin(fall),
       fy = -Math.cos(fall),
       jolt = Math.min(1, age / 0.12),
-      slide = (0.25 * jolt + 0.65 * e) * scale * (blast ? 1.8 : 1),
+      // No room to fall (the world found walls all round): he drops in place.
+      slide = body.fallRoom === 0 ? 0 : (0.25 * jolt + 0.65 * e) * scale * (blast ? 1.8 : 1),
       cx = x + fx * slide,
       cy = y + fy * slide;
 
@@ -219,7 +239,7 @@
       shadow(ctx, body.deathStance || 'stand', size, body.heading || 0);
     }
     ctx.globalAlpha = e;
-    shadow(ctx, 'prone', size, fall);
+    shadow(ctx, 'prone', size, fall, true);
     ctx.globalAlpha = 1;
     // Standing figure fading as he goes down...
     if (t < 1) {
@@ -227,6 +247,7 @@
       ctx.globalAlpha = 1 - e;
       ctx.rotate((body.heading || 0) + (fall - (body.heading || 0)) * 0.25 * e);
       var live = make(body.side, body.deathStance || 'stand', body.role, -1);
+      if (body.deathStance === 'prone') ctx.translate(0, size * PRONE_SHIFT);
       ctx.drawImage(live, -size / 2, -size / 2, size, size);
       ctx.restore();
     }
@@ -273,6 +294,9 @@
     ctx.translate(x, y);
     shadow(ctx, stance, size, facing);
     ctx.rotate(facing);
+    // Lying down, his head stays where it was: the body and legs go out
+    // behind him, not half in front (the world keeps that ground clear).
+    if (stance === 'prone') ctx.translate(0, size * PRONE_SHIFT);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(img, -size / 2, -size / 2, size, size);
     if (body.flash > 0) {
@@ -284,11 +308,6 @@
       ctx.fill();
     }
     ctx.restore();
-    ctx.strokeStyle = body.side ? '#d5a18b' : '#9db7d0';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(x, y, size * 0.32, Math.PI * 0.2, Math.PI * 0.8);
-    ctx.stroke();
     if (selected) {
       ctx.strokeStyle = '#f5e6ad';
       ctx.lineWidth = 1;

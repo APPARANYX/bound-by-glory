@@ -754,8 +754,10 @@
         if (isRect(c)) {
           /* A wall between the burst and the man takes most of the blast. */
           if (!SOLID_RECT[c.type] || rectDist(x, z, c) > 4) continue;
+          // A house wall (3.5 m brick) stops nearly all of it: a grenade
+          // thrown into a room spares the men stacked outside.
           if (segRect(fromX, fromZ, x, z, c, 0) >= 0)
-            best = Math.min(best, c.h >= 2 ? 0.25 : c.h >= 1.2 ? 0.4 : 0.6);
+            best = Math.min(best, c.h >= 3 ? 0.12 : c.h >= 2 ? 0.25 : c.h >= 1.2 ? 0.4 : 0.6);
           continue;
         }
         if (dist(x, z, c.x, c.z) > c.r + 3) continue;

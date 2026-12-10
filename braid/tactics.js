@@ -22,7 +22,7 @@
 
   var K = Braid.KIND;
   var ROLE = { rifleman: 0, gunner: 1, scout: 2, sergeant: 3 };
-  var TASK = { hold: 0, advance: 1, bound: 2, support: 3, withdraw: 4, regroup: 5, scout: 6 };
+  var TASK = { hold: 0, advance: 1, bound: 2, support: 3, withdraw: 4, regroup: 5, scout: 6, clear: 7 };
   var clamp = Braid.clamp;
   var dist = Braid.dist;
 
@@ -103,7 +103,10 @@
       round(data.boundX),
       round(data.boundZ),
       round5(data.rallyX),
-      round5(data.rallyZ)
+      round5(data.rallyZ),
+      data.bld,
+      data.door,
+      data.slot
     ].join('|');
     if (rt._taskKeys[to] !== key || rt.t - (rt._taskAt[to] || -1e9) > 8) {
       data.issuedAt = rt.t;
@@ -240,6 +243,75 @@
       x: o.x + rx * lateral + d.x * depth,
       z: o.z + rz * lateral + d.z * depth
     };
+  }
+
+  /* ---- buildings: stack, frag, enter one at a time, take the corners ---- */
+  function bLocal(B, x, z) {
+    var dx = x - B.x,
+      dz = z - B.z,
+      co = Math.cos(B.a),
+      si = Math.sin(B.a);
+    return { x: dx * co + dz * si, z: -dx * si + dz * co };
+  }
+  function bWorld(B, lx, lz) {
+    var co = Math.cos(B.a),
+      si = Math.sin(B.a);
+    return { x: B.x + lx * co - lz * si, z: B.z + lx * si + lz * co };
+  }
+  function insideB(B, x, z, m) {
+    var l = bLocal(B, x, z);
+    return Math.abs(l.x) < B.hw - (m || 0) && Math.abs(l.z) < B.hd - (m || 0);
+  }
+  /* Interior positions, in entry order: the two corners of the entry wall,
+     then the far corners, then between them at the windows. Each man
+     clears his own corner and covers a window. */
+  function roomSlot(B, doorIdx, k) {
+    var d = B.doors[doorIdx] || B.doors[0],
+      near = bLocal(B, d.x, d.z).z < 0 ? -1 : 1,
+      ix = B.hw - 1.4,
+      iz = B.hd - 1.4,
+      pat = [
+        [-ix, near * iz],
+        [ix, near * iz],
+        [-ix, -near * iz],
+        [ix, -near * iz],
+        [-B.hw * 0.4, -near * iz],
+        [B.hw * 0.4, -near * iz],
+        [-B.hw * 0.4, near * iz],
+        [B.hw * 0.4, near * iz]
+      ],
+      p = pat[k % pat.length];
+    return bWorld(B, p[0], p[1]);
+  }
+  /* Stack points: against the wall beside the door, not in front of it (the
+     doorway is the fatal funnel), 1.3 m apart in queue order. */
+  function stackPoint(B, doorIdx, side, pos) {
+    var d = B.doors[doorIdx] || B.doors[0],
+      nx = d.ox - d.x,
+      nz = d.oz - d.z,
+      nl = Math.sqrt(nx * nx + nz * nz) || 1;
+    nx /= nl;
+    nz /= nl;
+    var tx = -nz * side,
+      tz = nx * side,
+      along = 2.6 + 1.3 * pos;
+    return { x: d.x + nx * 1.3 + tx * along, z: d.z + nz * 1.3 + tz * along, nx: nx, nz: nz, tx: tx, tz: tz };
+  }
+  function entryQueue(rt, side, bld, door) {
+    var all = rt.entryQ || (rt.entryQ = Object.create(null)),
+      key = side + ':' + bld + ':' + door;
+    return all[key] || (all[key] = { list: [], nextAt: 0, nadeAt: -1e9 });
+  }
+  /* Does he believe an enemy is in there? His own best track, or squadmates'. */
+  function enemyInside(c, B) {
+    var rt = c.rt,
+      p = rt.i.parent[c.i],
+      who = p >= 0 ? livingChildren(rt, p) : [c.i];
+    for (var k = 0; k < who.length; k++) {
+      var th = rt.bestTrack(who[k]);
+      if (th && th.conf > 0.3 && insideB(B, th.x, th.z, -1)) return true;
+    }
+    return false;
   }
 
   function teamOffset(c, o) {
@@ -770,6 +842,112 @@
       }
     },
     {
+      /* Clearing a building, and then holding it. Outside: stack against the
+         wall beside the door. The first man frags the room if anyone is
+         believed inside and waits for the burst; then the stack flows in one
+         at a time, 0.9 s apart, each to his own corner. Inside, he fights from
+         his corner or window. Ranks above cover: the stack is the cover. */
+      id: 'clear',
+      min: 0.6,
+      when: function (c) {
+        return !!c.task && c.task.roleCode === TASK.clear && c.task.bld != null;
+      },
+      score: function () {
+        return 1.04;
+      },
+      why: function (c) {
+        var B = c.rt.adapter.building ? c.rt.adapter.building(c.task.bld) : null;
+        return B && insideB(B, c.x, c.z, 0.4) ? 'hold-room' : 'stack-and-enter';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          f = rt.f,
+          I = rt.i,
+          i = c.i,
+          tk = c.task,
+          B = rt.adapter.building ? rt.adapter.building(tk.bld) : null;
+        I.throw[i] = 0;
+        if (!B) {
+          rt.hold(i);
+          return;
+        }
+        var slot = roomSlot(B, tk.door, tk.slot),
+          q = entryQueue(rt, I.side[i], tk.bld, tk.door);
+        // Queue upkeep: the dead, the ones inside, and the ones who left.
+        for (var k = q.list.length - 1; k >= 0; k--) {
+          var e = q.list[k];
+          if (
+            !I.alive[e.i] ||
+            c.t - e.seen > 3 ||
+            insideB(B, f.x[e.i], f.z[e.i], 0.6) ||
+            // A man sent in stays sent; only give up on him if he is stuck
+            // far longer than any route round a building takes.
+            (e.go && c.t - e.go > 25)
+          )
+            q.list.splice(k, 1);
+        }
+        if (insideB(B, c.x, c.z, 0.6)) {
+          // In the room: take his corner and hold it.
+          I.desiredStance[i] = 1;
+          if (dist(c.x, c.z, slot.x, slot.z) > 1) moveTo(c, slot.x, slot.z, c.contact ? 'dash' : 'walk');
+          else rt.hold(i);
+          return;
+        }
+        var me = null,
+          pos = 0;
+        for (var m = 0; m < q.list.length; m++) {
+          if (q.list[m].i === i) me = q.list[m];
+          else if (!q.list[m].go && !me) pos++;
+        }
+        if (!me) {
+          me = { i: i, seen: c.t, go: 0 };
+          q.list.push(me);
+        }
+        me.seen = c.t;
+        if (me.go) {
+          // Through the door and to his corner, fast.
+          I.desiredStance[i] = 1;
+          moveTo(c, slot.x, slot.z, 'dash');
+          return;
+        }
+        var sp = stackPoint(B, tk.door, tk.side || 1, pos),
+          door = B.doors[tk.door] || B.doors[0];
+        I.desiredStance[i] = 1;
+        lookAt(c, door.x, door.z, 0.8);
+        if (dist(c.x, c.z, sp.x, sp.z) > 1.4) {
+          moveTo(c, sp.x, sp.z, c.contact && dist(c.x, c.z, sp.x, sp.z) > 5 ? 'dash' : 'walk');
+          return;
+        }
+        rt.hold(i);
+        if (pos !== 0 || c.t < q.nextAt) return;
+        // Head of the stack. Frag first if the room may be occupied.
+        if (
+          f.grenades[i] > 0 &&
+          c.t >= f.throwAt[i] &&
+          c.t - q.nadeAt > 20 &&
+          tk.frag &&
+          (enemyInside(c, B) || q.nadeAt < 0)
+        ) {
+          // Tossed round the door frame: across the doorway, deep into the room.
+          var into = {
+            x: door.x - sp.nx * 5 - sp.tx * 2.5,
+            z: door.z - sp.nz * 5 - sp.tz * 2.5
+          };
+          I.throw[i] = 1;
+          f.throwX[i] = into.x;
+          f.throwZ[i] = into.z;
+          q.nadeAt = c.t;
+          q.nextAt = c.t + 5.2; // the fuse, plus a beat
+          rt.trace(i, 'clear', 'frag-out');
+          return;
+        }
+        me.go = c.t;
+        q.nextAt = c.t + 0.9;
+        rt.trace(i, 'clear', 'entering');
+        moveTo(c, slot.x, slot.z, 'dash');
+      }
+    },
+    {
       id: 'bound',
       min: 0.55,
       when: function (c) {
@@ -1117,6 +1295,79 @@
       run: tokenRun
     },
     {
+      /* A building on the objective is taken by going into it, not by
+         standing outside its walls. Attacking: stack, frag, enter. Holding:
+         occupy the rooms (no frag). Within 70 m of it, this replaces the
+         bound and the area defence. */
+      id: 'clear',
+      min: 2.0,
+      when: function (c) {
+        if (!c.order || c.strength < 0.25 || !c.rt.adapter.buildingNear) return false;
+        var B = c.rt.adapter.buildingNear(c.order.x, c.order.z, 20);
+        if (!B) return false;
+        c._bld = B;
+        // Hysteresis: start within 70 m, keep at it until 100 m, so the squad
+        // centre drifting across one line does not flip the men between their
+        // stack points and their bound points.
+        return dist(c.x, c.z, B.x, B.z) < (c.rt.actionName[c.i] === 'clear' ? 100 : 70);
+      },
+      score: function (c) {
+        /* Above any bound (up to ~1.26 with an aggressive doctrine): a squad
+           in contact at its building keeps clearing or holding it instead of
+           flipping to bounds outside. Only a withdrawal (1.25+) overrides. */
+        return c.order.posture === 'defend' ? 1.2 : 1.3;
+      },
+      why: function (c) {
+        return c.order.posture === 'defend' ? 'occupy-building' : 'clear-building';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          B = c._bld || rt.adapter.buildingNear(c.order.x, c.order.z, 20);
+        if (!B) return;
+        rt.i.boundState[c.i] = 0;
+        var keep = (rt._clearDoor || (rt._clearDoor = []))[c.i];
+        if (!keep || keep.bld !== B.id) {
+          // The door nearest the squad, and the side of it they come from.
+          var best = 0,
+            bd = Infinity;
+          for (var k = 0; k < B.doors.length; k++) {
+            var dd = dist(c.x, c.z, B.doors[k].ox, B.doors[k].oz);
+            if (dd < bd) {
+              bd = dd;
+              best = k;
+            }
+          }
+          var dr = B.doors[best],
+            nx = dr.ox - dr.x,
+            nz = dr.oz - dr.z,
+            side = (c.x - dr.x) * -nz + (c.z - dr.z) * nx >= 0 ? 1 : -1;
+          keep = rt._clearDoor[c.i] = { bld: B.id, door: best, side: side };
+        }
+        var kids = livingChildren(rt, c.i),
+          o = squadOrder(c),
+          d = orderDir(o);
+        for (var j = 0; j < kids.length; j++)
+          sendTask(rt, c.i, kids[j], {
+            x: B.x,
+            z: B.z,
+            dx: d.x,
+            dz: d.z,
+            r: o.r || 30,
+            posture: o.posture || 'assault',
+            roleCode: TASK.clear,
+            bld: B.id,
+            door: keep.door,
+            side: keep.side,
+            // His place in the original roster, not among the living: a death
+            // must not renumber the room and send everyone to new corners.
+            slot: rt.children[c.i].indexOf(kids[j]),
+            frag: o.posture !== 'defend',
+            rallyX: rt.f.safeX[c.i],
+            rallyZ: rt.f.safeZ[c.i]
+          });
+      }
+    },
+    {
       id: 'advance',
       min: 1.0,
       when: function (c) {
@@ -1404,8 +1655,9 @@
     if (coverNow && coverNow.sheltered && !c.underFire) f.stress[c.i] = clamp(f.stress[c.i] - 0.018, 0, 1);
     if (c.friends >= 2 && !c.underFire) f.stress[c.i] = clamp(f.stress[c.i] - 0.006, 0, 1);
 
-    I.throw[c.i] = 0;
+    if (name !== 'clear') I.throw[c.i] = 0; // a clearing frag is set by the action
     if (
+      name !== 'clear' &&
       name !== 'break' &&
       name !== 'fallback' &&
       name !== 'grenade' &&

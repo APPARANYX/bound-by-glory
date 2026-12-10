@@ -186,7 +186,8 @@
             stroke(p, q, r * 2 + 7 * scale, '#6e6248');
             stroke(p, q, r * 2 + 3 * scale, '#998365');
             stroke(p, q, r * 2, '#292a20');
-            stroke(p, q, Math.max(1, r * 2 - 3 * scale), '#494130');
+            // The floor is most of the trench: a 0.5 m shadowed wall each side.
+            stroke(p, q, Math.max(1, r * 2 - 1 * scale), '#494130');
             // Duckboards sit on the floor; revetments follow the banks, not across the opening.
             for (var d = 1; d < len; d += 2.2 * scale) {
               var x = p[0] + (dx * d) / len,
