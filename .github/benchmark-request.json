@@ -1,0 +1,12 @@
+{
+  "benchmark": "probe-pack",
+  "ref": "claude/project-thread-21i9dp",
+  "seed": "907-fresh-20261210",
+  "seeds": "40",
+  "map": "tactical",
+  "sim_seconds": "600",
+  "query_off": "orderDirections=0",
+  "query_on": "",
+  "origin_agent": "kit",
+  "purpose": "PR #907 Spec 004 S2 orders as directions gate probe pack on 511b38e3"
+}
