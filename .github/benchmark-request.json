@@ -1,0 +1,12 @@
+{
+  "benchmark": "probe-pack",
+  "ref": "claude/project-thread-5839y5-receipt-release",
+  "seed": "887-fresh-20261209",
+  "seeds": "40",
+  "map": "tactical",
+  "sim_seconds": "600",
+  "query_off": "receiptRelease=0",
+  "query_on": "",
+  "origin_agent": "kit",
+  "purpose": "PR #902 R5b receipt-gated release gate probe pack on c1105421, same seed as #900"
+}
