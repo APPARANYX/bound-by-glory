@@ -107,6 +107,7 @@
   /* The prone sprite's head is 6 sprite units (0.156 of its size) ahead of
      its centre; drawing it this far back puts the head on his position. */
   var PRONE_SHIFT = 6 / 38.4;
+  var STANCE_SCALE = { stand: 1, crouch: 0.9, prone: 0.86 };
   var SHADOW = {
     stand: { off: 0.13, rx: 0.24, ry: 0.17, a: 0.34 },
     crouch: { off: 0.08, rx: 0.25, ry: 0.19, a: 0.36 },
@@ -248,7 +249,8 @@
       ctx.rotate((body.heading || 0) + (fall - (body.heading || 0)) * 0.25 * e);
       var live = make(body.side, body.deathStance || 'stand', body.role, -1);
       if (body.deathStance === 'prone') ctx.translate(0, size * PRONE_SHIFT);
-      ctx.drawImage(live, -size / 2, -size / 2, size, size);
+      var ls = size * (STANCE_SCALE[body.deathStance] || 1);
+      ctx.drawImage(live, -ls / 2, -ls / 2, ls, ls);
       ctx.restore();
     }
     // ...and the sprawled one taking its place, head toward the fall.
@@ -256,7 +258,7 @@
     ctx.globalAlpha = e;
     // Sprite "up" (the head) is the facing direction, as for the living.
     ctx.rotate(fall + (look - 0.5) * 0.6);
-    var s = size * (0.85 + 0.15 * e);
+    var s = size * STANCE_SCALE.prone * (0.92 + 0.08 * e); // lying flat, like the prone
     ctx.drawImage(makeCorpse(body.side, body.role, variant, blast), -s / 2, -s / 2, s, s);
     ctx.restore();
     ctx.restore();
@@ -288,7 +290,11 @@
     var img = make(body.side, stance, body.role, phase);
     // About 2.6 m on the ground (a man, his rifle and pack), never smaller than
     // a readable icon. Whole-map view shows squads; zoom in to see men.
-    var size = Math.max(16, Math.min(44, 2.6 * scale));
+    /* Seen from above, a man lower to the ground reads a little smaller:
+       crouched 90%, prone 86% of a standing man. Enough to tell postures
+       apart at a glance; the prone footprint the world keeps clear of walls
+       is sized for the full figure, so it stays clear. */
+    var size = Math.max(16, Math.min(44, 2.6 * scale)) * (STANCE_SCALE[stance] || 1);
     var facing = !body.moving && body.aimHeading != null ? body.aimHeading : body.heading || 0;
     ctx.save();
     ctx.translate(x, y);
