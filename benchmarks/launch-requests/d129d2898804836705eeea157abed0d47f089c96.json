@@ -1,0 +1,22 @@
+{
+  "branch": "work/benchmark-launch/pr868-probe-pack-40dd7f20",
+  "launch_parent_sha": "40dd7f2084119131c71c9468ea0259b6698e9fd3",
+  "launch_sha": "d129d2898804836705eeea157abed0d47f089c96",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "archive/benchmark-source/40dd7f2084119131c71c9468ea0259b6698e9fd3",
+  "request": {
+    "benchmark": "probe-pack",
+    "map": "tactical",
+    "origin_agent": "kit",
+    "purpose": "PR868 probe pack soldierCover+postureFireSettle on vs off same head",
+    "query_off": "strategicInterception=0&soldierCover=0&postureFireSettle=0",
+    "query_on": "strategicInterception=0",
+    "ref": "work/spec004-s1-own-cover",
+    "seed": "spec004-s1-cover-settle",
+    "seeds": "40",
+    "sim_seconds": "600"
+  },
+  "schema_version": 1,
+  "source_ref": "work/spec004-s1-own-cover",
+  "source_sha_at_archive": null
+}
