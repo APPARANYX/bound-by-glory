@@ -188,6 +188,64 @@
         if (roadDist(gx, gz) > 10 && clearOf(gx, gz, 4))
           features.push({ type: 'hedgerow', x: gx, z: gz, hw: R(18, 30), hd: 1.6, a: a, h: 2.0 });
       });
+      /* Low stone walls, waist high (0.9-1.3 m): what makes a village
+         fightable. A man crouches behind one or goes prone along it, and
+         moves wall to wall instead of standing at a window. */
+      function lowWall(x, z, half, ang, h) {
+        // Not on a road, not into another solid, inside the map.
+        for (var s = -half; s <= half; s += 2) {
+          var px = x + Math.cos(ang) * s,
+            pz = z + Math.sin(ang) * s;
+          if (roadDist(px, pz) < 1.5) return false;
+          for (var q = 0; q < solids.length; q++)
+            if (dist(px, pz, solids[q].x, solids[q].z) < solids[q].r + 1.2) return false;
+        }
+        if (x < 20 || z < 20 || x > size - 20 || z > size - 20) return false;
+        features.push({ type: 'cwall', x: x, z: z, hw: half, hd: 0.4, a: ang, h: h, kind: 'stone' });
+        for (var s2 = -half; s2 <= half; s2 += 4) claim(x + Math.cos(ang) * s2, z + Math.sin(ang) * s2, 1.6);
+        return true;
+      }
+      // Garden walls along the village street, both sides, with gaps.
+      [-1, 1].forEach(function (side) {
+        for (var al = -70; al <= 70; al += R(14, 20)) {
+          var off = 3 + 3.5 + R(0, 1.5),
+            wx = v.x + ux * al + nx * side * off,
+            wz = v.z + uz * al + nz * side * off;
+          lowWall(wx, wz, R(3.5, 6.5), a, R(1.0, 1.3));
+        }
+      });
+      // Short walls across the gaps between houses, and cross walls
+      // running back from the street (the lines men fight along).
+      for (var cw = 0; cw < 14; cw++) {
+        var al2 = R(-70, 70),
+          side2 = rnd() < 0.5 ? -1 : 1,
+          lat2 = R(12, 55),
+          across = rnd() < 0.5,
+          cx2 = v.x + ux * al2 + nx * side2 * lat2,
+          cz2 = v.z + uz * al2 + nz * side2 * lat2;
+        lowWall(cx2, cz2, R(3, 7), across ? a + Math.PI / 2 : a, R(0.9, 1.3));
+      }
+      // Rubble: shelled masonry, low mounds to go prone behind.
+      for (var rb = 0; rb < 9; rb++) {
+        var ra = R(0, Math.PI * 2),
+          rd = R(12, 70),
+          rx = v.x + Math.cos(ra) * rd,
+          rz = v.z + Math.sin(ra) * rd,
+          rr2 = R(1.4, 2.4);
+        if (roadDist(rx, rz) > 2 && clearOf(rx, rz, rr2 + 1.2)) {
+          features.push({ type: 'wall', x: rx, z: rz, r: rr2, h: 0.9 });
+          claim(rx, rz, rr2);
+        }
+      }
+      // Field walls on the approaches, out to 120 m, so an attacker has
+      // somewhere to go to ground on the way in.
+      [-1, 1].forEach(function (front) {
+        for (var fw = 0; fw < 4; fw++) {
+          var fx2 = v.x + R(-70, 70),
+            fz2 = v.z + front * R(70, 125);
+          lowWall(fx2, fz2, R(5, 10), R(-0.25, 0.25), R(1.0, 1.25));
+        }
+      });
       // Orchard trees.
       for (var t = 0; t < 7; t++) {
         var ang = R(0, Math.PI * 2),

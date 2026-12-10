@@ -280,8 +280,59 @@
       }
       return false;
     }
+    /* Through a house: a line that crosses a building, with neither end in
+       it or right at its wall (1.5 m), would have to go in one opening and
+       out another, across a dark room. That is not a sight line or a shot.
+       A man shoots out of a window or doorway by being at it. */
+    function throughHouse(ax, az, bx, bz) {
+      var l = buildings();
+      for (var k = 0; k < l.length; k++) {
+        var B = l[k],
+          R = Math.max(B.hw, B.hd) + 1.5;
+        // Quick reject: segment bounding box against the building's circle.
+        if (Math.max(ax, bx) < B.x - R || Math.min(ax, bx) > B.x + R) continue;
+        if (Math.max(az, bz) < B.z - R || Math.min(az, bz) > B.z + R) continue;
+        var co = Math.cos(B.a || 0),
+          si = Math.sin(B.a || 0);
+        function loc(x, z) {
+          var dx = x - B.x,
+            dz = z - B.z;
+          return { x: dx * co + dz * si, z: -dx * si + dz * co };
+        }
+        var p = loc(ax, az),
+          q = loc(bx, bz),
+          m = 1.5;
+        if (Math.abs(p.x) <= B.hw + m && Math.abs(p.z) <= B.hd + m) continue;
+        if (Math.abs(q.x) <= B.hw + m && Math.abs(q.z) <= B.hd + m) continue;
+        // Slab test: does the segment cross the building's rectangle?
+        var t0 = 0,
+          t1 = 1,
+          ok = true,
+          dx2 = q.x - p.x,
+          dz2 = q.z - p.z;
+        [
+          [-dx2, p.x + B.hw],
+          [dx2, B.hw - p.x],
+          [-dz2, p.z + B.hd],
+          [dz2, B.hd - p.z]
+        ].forEach(function (e) {
+          if (!ok) return;
+          if (Math.abs(e[0]) < 1e-9) {
+            if (e[1] < 0) ok = false;
+            return;
+          }
+          var r = e[1] / e[0];
+          if (e[0] < 0) t0 = Math.max(t0, r);
+          else t1 = Math.min(t1, r);
+          if (t0 > t1) ok = false;
+        });
+        if (ok) return true;
+      }
+      return false;
+    }
     function los(ax, az, bx, bz, stanceA, stanceB) {
       if (smokeBlocks(ax, az, bx, bz)) return false;
+      if (throughHouse(ax, az, bx, bz)) return false;
       var ea = terrain.eye(ax, az, stanceA || 'stand');
       var eb = terrain.eye(bx, bz, stanceB || 'stand');
       return terrain.los(ax, az, bx, bz, ea, eb);
@@ -799,10 +850,18 @@
       }
       if (b.needPath) {
         var nv = b.nav;
-        if (!nv || dist(nv.gx, nv.gz, gx, gz) > 4 || time - nv.t > 8 || nv.i >= nv.pts.length) {
+        /* A search that found no way is not retried for 3 s (it used to be
+           retried every half second, each one expanding the full budget:
+           the stutter near buildings). Searches are capped at 12000 cells,
+           plenty for any route round a village. */
+        var failedRecently = nv && !nv.pts.length && time - nv.t < 3 && dist(nv.gx, nv.gz, gx, gz) <= 4;
+        if (
+          !failedRecently &&
+          (!nv || dist(nv.gx, nv.gz, gx, gz) > 4 || time - nv.t > 8 || nv.i >= nv.pts.length)
+        ) {
           if (navBudget > 0) {
             navBudget--;
-            var pts = terrain.path(b.x, b.z, gx, gz, 30000);
+            var pts = terrain.path(b.x, b.z, gx, gz, 12000);
             nv = b.nav = { pts: pts || [], i: 0, gx: gx, gz: gz, t: time };
           }
         }
@@ -1123,6 +1182,12 @@
        exactly the new ones each frame. Never read by the simulation. */
     var sounds = [],
       soundSeq = 0;
+    // A light breeze per battle (0.3-0.7 m/s) that carries smoke.
+    var WIND = (function () {
+      var a = hash01(seed * 1.37 + 0.5) * Math.PI * 2,
+        sp = 0.3 + hash01(seed * 2.91 + 0.1) * 0.4;
+      return { x: Math.sin(a) * sp, z: Math.cos(a) * sp };
+    })();
     function sound(e) {
       e.seq = ++soundSeq;
       e.t = time;
@@ -1298,6 +1363,86 @@
       }
     }
 
+    /* A thrown grenade is a lob: released at 1.8 m, peaking at about a
+       quarter of the range (2.5-9 m), landing at the aim point. Walked in
+       0.3 m steps against the ground: it clears a low wall or hedge it is
+       high enough over, but strikes a house wall or roof, a tree or a tall
+       hedge it meets lower than their top, and drops back off it toward
+       the thrower. It gets into a house only through a window (0.95-2.1 m
+       up) or a doorway (under 2.2 m), and once inside, a far wall stops it
+       in the room. Deterministic; jitter is the caller's. */
+    function lobPath(sx, sz, tx, tz) {
+      // Under 10 m it is a low underhand toss (through a doorway, into a
+      // hole); farther, a full overarm lob.
+      var d = dist(sx, sz, tx, tz) || 0.01,
+        H = d < 10 ? clamp(d * 0.12, 0.6, 1.2) : clamp(d * 0.28, 2.5, 9),
+        n = Math.max(2, Math.ceil(d / 0.3)),
+        ux = (tx - sx) / d,
+        uz = (tz - sz) / d,
+        lastX = sx,
+        lastZ = sz,
+        inside = null; // the house it went into through an opening
+      function height(s) {
+        return 1.8 * (1 - s) + 4 * H * s * (1 - s);
+      }
+      for (var k = 1; k <= n; k++) {
+        var s = k / n,
+          x = sx + (tx - sx) * s,
+          z = sz + (tz - sz) * s,
+          h = height(s),
+          r = terrain.lobBlock(x, z, h);
+        if (r.window && r.house) inside = r.house;
+        if (r.house && !inside && r.house.doors)
+          for (var q = 0; q < r.house.doors.length; q++)
+            if (dist(x, z, r.house.doors[q].x, r.house.doors[q].z) < 1.7 && h < 2.2) inside = r.house;
+        var hit = r.solid || (r.house && r.house !== inside);
+        if (hit) {
+          return {
+            ix: lastX,
+            iz: lastZ,
+            s: (k - 1) / n,
+            H: H,
+            bounced: true,
+            // Off the wall it drops back 0.5-1.5 m toward where it came from.
+            rx: lastX - ux * (0.5 + hash01(x * 3.7 + z) * 1.0),
+            rz: lastZ - uz * (0.5 + hash01(x * 3.7 + z) * 1.0)
+          };
+        }
+        lastX = x;
+        lastZ = z;
+      }
+      return { ix: tx, iz: tz, s: 1, H: H, bounced: false, rx: tx, rz: tz };
+    }
+    // Where a throw at (tx, tz) from this man would come to rest.
+    rt.adapter.grenadeLands = function (id, tx, tz) {
+      var b = bodies[id];
+      if (!b) return null;
+      var p = lobPath(b.x, b.z, tx, tz);
+      return { x: p.rx, z: p.rz, bounced: p.bounced };
+    };
+    function launch(g, b, tx, tz, speedDiv) {
+      var d = dist(b.x, b.z, tx, tz),
+        p = lobPath(b.x, b.z, tx, tz);
+      if (!free(p.rx, p.rz, 0.1)) {
+        p.rx = p.ix;
+        p.rz = p.iz;
+      }
+      g.x = g.sx = b.x;
+      g.z = g.sz = b.z;
+      g.ix = p.ix;
+      g.iz = p.iz;
+      g.tx = p.rx;
+      g.tz = p.rz;
+      g.H = p.H;
+      g.s1 = p.s;
+      g.h = 1.8;
+      g.bounced = p.bounced;
+      // Time in the air to the strike (or the aim point), then the drop.
+      g.flightA = (0.85 + d / speedDiv) * Math.max(0.15, p.s);
+      g.flight = g.flightA + (p.bounced ? 0.45 : 0);
+      g.t = 0;
+      return g;
+    }
     function throwGrenade(b, it) {
       if (time < rt.f.throwAt[b.idx] || rt.f.grenades[b.idx] <= 0) return;
       var d = dist(b.x, b.z, it.throwX, it.throwZ);
@@ -1309,22 +1454,22 @@
       var spread = 1.5 + d * 0.07;
       var tx = clamp(it.throwX + rng.range(-spread, spread), 2, size - 2);
       var tz = clamp(it.throwZ + rng.range(-spread, spread), 2, size - 2);
-      grenades.push({
-        x: b.x,
-        z: b.z,
-        sx: b.x,
-        sz: b.z,
-        tx: tx,
-        tz: tz,
-        t: 0,
-        flight: 0.85 + d / 45,
-        /* Time fuses, not impact: the US Mk II and the German M24 both burn
-           about 4-5 s from the throw. The grenade lands and lies there for
-           the rest of it, which is the window to dive or run. */
-        fuse: 4.5 + rng.range(-0.3, 0.3),
-        side: b.side,
-        from: b.id
-      });
+      grenades.push(
+        launch(
+          {
+            /* Time fuses, not impact: the US Mk II and the German M24 both
+               burn about 4-5 s from the throw. The grenade lands and lies
+               there for the rest of it, which is the window to dive or run. */
+            fuse: 4.5 + rng.range(-0.3, 0.3),
+            side: b.side,
+            from: b.id
+          },
+          b,
+          tx,
+          tz,
+          45
+        )
+      );
       stats.grenadesThrown++;
       rt.metrics.grenadesThrown++;
       effects.push({ kind: 'throw', x: b.x, z: b.z, life: 0.2 });
@@ -1347,19 +1492,15 @@
       var parent = rt.i.parent[b.idx];
       if (parent >= 0) rt.f.squadSmokeAt[parent] = time;
       var spread = 1 + d * 0.03;
-      grenades.push({
-        kind: 'smoke',
-        x: b.x,
-        z: b.z,
-        sx: b.x,
-        sz: b.z,
-        tx: clamp(it.smokeX + rng.range(-spread, spread), 2, size - 2),
-        tz: clamp(it.smokeZ + rng.range(-spread, spread), 2, size - 2),
-        t: 0,
-        flight: 0.8 + d / 50,
-        side: b.side,
-        from: b.id
-      });
+      grenades.push(
+        launch(
+          { kind: 'smoke', side: b.side, from: b.id },
+          b,
+          clamp(it.smokeX + rng.range(-spread, spread), 2, size - 2),
+          clamp(it.smokeZ + rng.range(-spread, spread), 2, size - 2),
+          50
+        )
+      );
       stats.smokes++;
       rt.metrics.smokesThrown++;
       effects.push({ kind: 'throw', x: b.x, z: b.z, life: 0.2 });
@@ -1419,22 +1560,49 @@
       for (var k = grenades.length - 1; k >= 0; k--) {
         var g = grenades[k];
         g.t += dt;
-        g.x = g.sx + (g.tx - g.sx) * Math.min(1, g.t / g.flight);
-        g.z = g.sz + (g.tz - g.sz) * Math.min(1, g.t / g.flight);
+        if (g.t < g.flightA) {
+          // In the air: along the lob, height from the arc.
+          var u = g.t / g.flightA,
+            s = u * g.s1;
+          g.x = g.sx + (g.ix - g.sx) * u;
+          g.z = g.sz + (g.iz - g.sz) * u;
+          g.h = 1.8 * (1 - s) + 4 * g.H * s * (1 - s);
+        } else if (g.t < g.flight) {
+          // Struck a wall, roof or tree: drops off it and rolls back a little.
+          var v = (g.t - g.flightA) / (g.flight - g.flightA),
+            h0 = 1.8 * (1 - g.s1) + 4 * g.H * g.s1 * (1 - g.s1);
+          g.x = g.ix + (g.tx - g.ix) * v;
+          g.z = g.iz + (g.tz - g.iz) * v;
+          g.h = h0 * (1 - v) * (1 - v);
+        } else {
+          g.x = g.tx;
+          g.z = g.tz;
+          g.h = 0;
+        }
         g.landed = g.t >= g.flight;
-        if (g.t >= (g.kind === 'smoke' ? g.flight : g.fuse)) {
-          if (g.kind === 'smoke') {
-            smokes.push({ x: g.tx, z: g.tz, r: 8, life: 24, max: 24 });
-            effects.push({ kind: 'smokePuff', x: g.tx, z: g.tz, life: 1.2, max: 1.2 });
-          } else {
-            explodeGrenade(g);
-          }
+        if (g.kind === 'smoke' && g.landed && !g.popped) {
+          /* A smoke grenade starts to burn as it lands: the cloud builds
+             over about 6 s to 8 m across, drifts downwind and thins out
+             over half a minute. The canister keeps hissing in the middle. */
+          g.popped = true;
+          smokes.push({ x: g.tx, z: g.tz, r: 0.8, rMax: 8, age: 0, life: 32, max: 32 });
+          effects.push({ kind: 'smokePuff', x: g.tx, z: g.tz, life: 1.2, max: 1.2 });
+        }
+        if (g.kind === 'smoke' ? g.t >= g.flight + 12 : g.t >= g.fuse) {
+          if (g.kind !== 'smoke') explodeGrenade(g);
           grenades.splice(k, 1);
         }
       }
-      for (var s = smokes.length - 1; s >= 0; s--) {
-        smokes[s].life -= dt;
-        if (smokes[s].life <= 0) smokes.splice(s, 1);
+      for (var s2 = smokes.length - 1; s2 >= 0; s2--) {
+        var sm = smokes[s2];
+        sm.life -= dt;
+        sm.age = (sm.age || 0) + dt;
+        if (sm.rMax) {
+          sm.r = sm.rMax * Math.min(1, 0.1 + sm.age / 6.5) * (sm.life < 8 ? 1 + (8 - sm.life) * 0.03 : 1);
+          sm.x += WIND.x * dt;
+          sm.z += WIND.z * dt;
+        }
+        if (sm.life <= 0) smokes.splice(s2, 1);
       }
     }
 
@@ -1508,7 +1676,7 @@
 
     var navBudget = 0;
     function execute(dt) {
-      navBudget = 4;
+      navBudget = 2; // path searches per 0.1 s tick, so no single tick stalls
       for (var e = effects.length - 1; e >= 0; e--) {
         effects[e].life -= dt;
         if (effects[e].life <= 0) effects.splice(e, 1);

@@ -192,6 +192,23 @@
           g.lineWidth = 2;
           g.strokeRect(-hw, -hd, hw * 2, hd * 2);
         });
+      } else if (f.type === 'cwall' && f.kind === 'stone') {
+        // A dry-stone field or garden wall: irregular grey-brown stones.
+        rectFrame(f, 1.1, function (hw, hd) {
+          g.fillStyle = '#6f6a5c';
+          g.fillRect(-hw, -hd, hw * 2, hd * 2);
+          var st = Math.max(0.6 * scale, 1.5);
+          for (var u = -hw; u < hw; u += st) {
+            for (var row = 0; row < 2; row++) {
+              g.fillStyle = ['#8d8775', '#7b7666', '#9b9481', '#857f6c'][Math.floor(rnd() * 4)];
+              var sw = st * (0.7 + rnd() * 0.5);
+              g.fillRect(u + (row ? st * 0.4 : 0), -hd + row * hd + hd * 0.1, Math.min(sw, hw - u), hd * 0.8);
+            }
+          }
+          g.strokeStyle = 'rgba(40,36,28,.6)';
+          g.lineWidth = 1;
+          g.strokeRect(-hw, -hd, hw * 2, hd * 2);
+        });
       } else if (f.type === 'cwall') {
         rectFrame(f, 1.6, function (hw, hd) {
           g.fillStyle = '#7d7e76';
@@ -326,6 +343,23 @@
         pit.addColorStop(1, '#776246');
         oval(p[0], p[1], r, r, pit);
         oval(p[0] + r * 0.2, p[1] + r * 0.35, r * 0.48, r * 0.2, 'rgba(155,130,85,.25)');
+      } else if (f.type === 'wall' && (f.h || 1) < 1) {
+        // Rubble from shelled masonry: a low mound of broken stone and brick.
+        oval(p[0] + 1.2 * scale, p[1] + 1.2 * scale, r * 1.05, r * 0.85, 'rgba(20,25,17,.28)');
+        oval(p[0], p[1], r, r * 0.82, '#5e5a4c', rnd() * 3);
+        for (var rb = 0; rb < 26; rb++) {
+          var ra = rnd() * Math.PI * 2,
+            rrd = Math.sqrt(rnd()) * r * 1.05,
+            sz2 = (0.25 + rnd() * 0.45) * scale;
+          oval(
+            p[0] + Math.cos(ra) * rrd,
+            p[1] + Math.sin(ra) * rrd * 0.85,
+            sz2,
+            sz2 * (0.6 + rnd() * 0.4),
+            ['#8e8877', '#a39b85', '#7c6f5e', '#94604a', '#6f6a5c'][Math.floor(rnd() * 5)],
+            rnd() * 3
+          );
+        }
       } else if (f.type === 'wall') {
         // Existing walls have circular footprints: draw a ruined stone pile,
         // never a thin decorative wall that misrepresents solid terrain.
@@ -406,7 +440,7 @@
      near the screen's (device px per metre), so the ground is sharp at every
      zoom and only what is on screen is ever painted. A low-resolution
      picture of the whole map sits underneath while new tiles paint (at most
-     a few per frame, so panning never stalls). */
+     two per frame, so panning never stalls). */
   function tiles(features, size, roads) {
     var TILE = 512,
       MAX = 96,
@@ -482,7 +516,7 @@
           (sz - ez) * ppm
         );
       if (dev <= s * 1.2) return; // the backdrop is already sharp enough
-      var budget = 4,
+      var budget = 2, // new tiles painted per frame: panning never stalls a frame
         n = Math.ceil(size / T);
       for (var tz = Math.max(0, Math.floor(z0 / T)); tz <= Math.min(n - 1, Math.floor(view.z1 / T)); tz++)
         for (var tx = Math.max(0, Math.floor(view.x0 / T)); tx <= Math.min(n - 1, Math.floor(x1 / T)); tx++) {

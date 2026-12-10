@@ -1214,6 +1214,33 @@
           moveTo(c, p.x, p.z, c.contact ? 'dash' : 'walk');
           return;
         }
+        /* Holding ground is done from a position: each man takes a piece
+           of cover on the objective that faces the way the enemy will come
+           (a wall, a window, a hole, a hedge), keeps it, and watches his
+           sector from it. Standing in the open on the objective is not
+           holding it. */
+        var tk = c.task,
+          spot = heldSpot(c);
+        if (tk && spot && dist(spot.x, spot.z, tk.x, tk.z) > 34) spot = null;
+        if (tk && !spot) {
+          var cov = coverFor(c);
+          for (var k = 0; k < cov.spots.length; k++) {
+            var s = cov.spots[k];
+            if (dist(s.x, s.z, tk.x, tk.z) < 34) {
+              spot = s;
+              commitSpot(c, s);
+              break;
+            }
+          }
+        }
+        if (spot) {
+          useCoverStance(c, spot);
+          c.rt.f.coverSetAt[c.i] = c.t; // a defensive position is kept, not re-chosen
+          if (dist(c.x, c.z, spot.x, spot.z) > 1.3) moveTo(c, spot.x, spot.z, c.contact ? 'dash' : 'walk');
+          else c.rt.hold(c.i);
+          if (!c.contact) watchSector(c);
+          return;
+        }
         c.rt.hold(c.i);
       }
     },
@@ -1417,6 +1444,64 @@
     return best;
   }
 
+  function chooseRally(c, pts) {
+    var rt = c.rt,
+      f = rt.f,
+      size = rt.mapSize || 500,
+      // "Back" is toward the force's own edge of the map (US south, GE
+      // north): the HQ's position is the middle of the force, not its rear.
+      hx = 0,
+      hz = rt.i.side[c.i] === 0 ? -1 : 1,
+      hl = 1,
+      ax = 0,
+      az = 0;
+    hx /= hl;
+    hz /= hl;
+    if (pts.length) {
+      var cx = 0,
+        cz = 0;
+      pts.forEach(function (p) {
+        cx += p.x;
+        cz += p.z;
+      });
+      ax = c.x - cx / pts.length;
+      az = c.z - cz / pts.length;
+      var al = Math.sqrt(ax * ax + az * az) || 1;
+      ax /= al;
+      az /= al;
+    }
+    var dx = hx * 0.5 + ax * 0.5,
+      dz = hz * 0.5 + az * 0.5,
+      dl = Math.sqrt(dx * dx + dz * dz);
+    if (dl < 0.2) {
+      dx = hx;
+      dz = hz;
+    } else {
+      dx /= dl;
+      dz /= dl;
+    }
+    var best = null,
+      bs = -Infinity;
+    [0, 0.4, -0.4, 0.8, -0.8].forEach(function (ang) {
+      var ca = Math.cos(ang),
+        sa = Math.sin(ang),
+        ux = dx * ca - dz * sa,
+        uz = dx * sa + dz * ca;
+      [100, 70].forEach(function (r) {
+        var x = clamp(c.x + ux * r, 15, size - 15),
+          z = clamp(c.z + uz * r, 15, size - 15),
+          s = -Math.abs(ang) * 0.3;
+        if (pts.length && rt.adapter.exposure) s -= rt.adapter.exposure(x, z, pts) * 1.2;
+        for (var k = 0; k < pts.length; k++) if (dist(x, z, pts[k].x, pts[k].z) < 90) s -= 2;
+        if (s > bs) {
+          bs = s;
+          best = { x: x, z: z };
+        }
+      });
+    });
+    return best;
+  }
+
   function tokenRun(c) {
     var rt = c.rt,
       f = rt.f,
@@ -1555,6 +1640,22 @@
           f = rt.f,
           I = rt.i;
         I.boundState[c.i] = 0;
+        /* A rally point behind the squad, chosen now: about 100 m back
+           toward the company HQ and away from the enemy it knows of, on
+           ground the enemy cannot see. The last calm position could be an
+           objective since lost, which is how men withdrew into the enemy. */
+        var pts = enemyPoints(rt, c.i),
+          stale = !(f.rallyAt[c.i] > 0) || c.t - f.rallyAt[c.i] > 30;
+        // Enemy close to the rally point: choose again, but at most every 15 s.
+        for (var e0 = 0; e0 < pts.length && !stale && c.t - f.rallyAt[c.i] > 15; e0++)
+          if (dist(pts[e0].x, pts[e0].z, f.safeX[c.i], f.safeZ[c.i]) < 70) stale = true;
+        if (stale) {
+          var rally = chooseRally(c, pts);
+          f.safeX[c.i] = rally.x;
+          f.safeZ[c.i] = rally.z;
+          f.rallyAt[c.i] = c.t;
+          rt.trace(c.i, 'rally', Math.round(rally.x) + ',' + Math.round(rally.z));
+        }
         issueSquadTask(c, TASK.withdraw);
         /* A spent squad (a third or less left) that has got clear joins the
            nearest friendly squad with men to spare, instead of withdrawing
@@ -2101,6 +2202,14 @@
          trench, a building or behind a wall (value >= 0.6), or one close
          enough that a throw beats a shot (inside 20 m). A man in the open at
          30 m is shot, not bombed. */
+      /* And it has to get there: he pictures the lob. If it would strike a
+         wall, roof or tree and drop short of the enemy (more than 5 m off,
+         or within 12 m of himself), he does not throw. */
+      if (safe && rt.adapter.grenadeLands) {
+        var land = rt.adapter.grenadeLands(rt.ext[c.i], c.threat.x, c.threat.z);
+        if (land && (dist(land.x, land.z, c.threat.x, c.threat.z) > 5 || dist(land.x, land.z, c.x, c.z) < 12))
+          safe = false;
+      }
       if (safe && (value >= 0.6 || c.threat.d < 20)) {
         I.throw[c.i] = 1;
         f.throwX[c.i] = c.threat.x;
@@ -2196,7 +2305,9 @@
     var rt = c.rt,
       f = rt.f,
       I = rt.i;
-    if (!c.contact && c.strength > 0.5 && c.t - f.safeAt[c.i] > 2) {
+    // A calm squad's position is its rally point, except while it is
+    // falling back to a rally point chosen for the withdrawal.
+    if (!c.contact && c.strength > 0.5 && c.t - f.safeAt[c.i] > 2 && rt.actionName[c.i] !== 'withdraw') {
       f.safeX[c.i] = c.x;
       f.safeZ[c.i] = c.z;
       f.safeAt[c.i] = c.t;

@@ -676,9 +676,10 @@
 
     for (var gi = 0; gi < b.grenades.length; gi++) {
       var g = b.grenades[gi];
-      var gp = xy(g.x, g.z);
-      var arc = g.landed ? 0 : 4 * (g.t / g.flight) * (1 - g.t / g.flight);
-      if (g.landed && g.kind !== 'smoke') {
+      var gp = xy(g.x, g.z),
+        gh = g.h || 0,
+        isSmoke = g.kind === 'smoke';
+      if (g.landed && !isSmoke) {
         // Lying live on the ground: a pulsing ring that tightens as the fuse burns.
         var left = Math.max(0, g.fuse - g.t),
           pulse = 0.5 + 0.5 * Math.sin(g.t * (8 + (4.5 - left) * 4));
@@ -688,29 +689,60 @@
         ctx.arc(gp[0], gp[1], Math.max(5, (3 + left * 1.6) * scale * 0.5), 0, Math.PI * 2);
         ctx.stroke();
       }
-      ctx.fillStyle = 'rgba(0,0,0,.35)';
+      // The shadow stays on the ground; the grenade is drawn up the lob by
+      // its height (seen from above and a little south), and a touch larger
+      // as it nears the eye.
+      var lift = gh * scale * 0.55,
+        gr = Math.max(2.2, 0.35 * scale) * (1 + gh * 0.04);
+      ctx.fillStyle = 'rgba(0,0,0,' + Math.max(0.12, 0.38 - gh * 0.03).toFixed(2) + ')';
       ctx.beginPath();
-      ctx.ellipse(gp[0], gp[1], 3, 2, 0, 0, Math.PI * 2);
+      ctx.ellipse(gp[0] + gh * 0.4 * scale * 0.3, gp[1], gr * 1.1, gr * 0.7, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#332f26';
-      ctx.beginPath();
-      ctx.arc(gp[0], gp[1] - arc * scale * 1.4, 2.6, 0, Math.PI * 2);
-      ctx.fill();
+      if (isSmoke) {
+        // A smoke canister: pale grey, trailing a wisp while it burns.
+        ctx.fillStyle = '#9aa096';
+        ctx.fillRect(gp[0] - gr * 0.7, gp[1] - lift - gr, gr * 1.4, gr * 2);
+        ctx.fillStyle = '#e4e6de';
+        ctx.fillRect(gp[0] - gr * 0.7, gp[1] - lift - gr * 0.2, gr * 1.4, gr * 0.4);
+        if (g.landed) {
+          var hiss = (g.t * 7) % 1;
+          ctx.fillStyle = 'rgba(230,232,224,' + (0.5 * (1 - hiss)).toFixed(2) + ')';
+          ctx.beginPath();
+          ctx.arc(gp[0] + hiss * gr * 3, gp[1] - hiss * gr * 4, gr * (1 + hiss * 2), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        ctx.fillStyle = '#332f26';
+        ctx.beginPath();
+        ctx.arc(gp[0], gp[1] - lift, gr, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
+    /* Smoke: a cluster of overlapping puffs that grows from the canister,
+       drifts with the wind and thins out at the end. */
     for (var si = 0; si < b.smokes.length; si++) {
       var sm = b.smokes[si];
-      var sp = xy(sm.x, sm.z);
-      var alpha = Math.min(0.58, (sm.life / sm.max) * 0.7);
-      ctx.fillStyle = 'rgba(190,195,185,' + alpha.toFixed(3) + ')';
-      ctx.beginPath();
-      ctx.arc(sp[0], sp[1], sm.r * scale, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(225,225,215,' + (alpha * 0.6).toFixed(3) + ')';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(sp[0], sp[1], sm.r * scale * 0.78, 0, Math.PI * 2);
-      ctx.stroke();
+      var sp = xy(sm.x, sm.z),
+        build = Math.min(1, (sm.age || 99) / 6.5),
+        fade = Math.min(1, sm.life / 8),
+        alpha = 0.62 * Math.min(1, 0.35 + build) * fade,
+        R = sm.r * scale;
+      for (var pf = 0; pf < 7; pf++) {
+        var ang = pf * 2.39996 + si,
+          rr = pf === 0 ? 0 : R * (0.35 + 0.08 * (pf % 3)),
+          px = sp[0] + Math.cos(ang + (sm.age || 0) * 0.05) * rr,
+          py = sp[1] + Math.sin(ang + (sm.age || 0) * 0.05) * rr,
+          pr = R * (pf === 0 ? 0.75 : 0.55);
+        var grd = ctx.createRadialGradient(px, py, pr * 0.1, px, py, Math.max(1, pr));
+        grd.addColorStop(0, 'rgba(214,217,208,' + alpha.toFixed(3) + ')');
+        grd.addColorStop(0.7, 'rgba(196,200,190,' + (alpha * 0.7).toFixed(3) + ')');
+        grd.addColorStop(1, 'rgba(190,195,185,0)');
+        ctx.fillStyle = grd;
+        ctx.beginPath();
+        ctx.arc(px, py, Math.max(1, pr), 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     var selected = state.selected;

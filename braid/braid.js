@@ -188,6 +188,7 @@
       'avoidAng',
       'avoidUntil',
       'boundHp',
+      'rallyAt',
       'hp',
       'stress',
       'ammo',

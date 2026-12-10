@@ -393,6 +393,36 @@
       return true;
     }
 
+    /* What stops a thrown grenade at (x, z) at height h above the ground:
+       the obstacle, or null if it flies over. Walls, sills, hedges, trees
+       stop it below their height; a house stops it below its roof (6 m)
+       except through a window (0.95-2.1 m) or a door (below 2.2 m). */
+    function lobBlock(x, z, h) {
+      var list = near(x, z),
+        out = { solid: null, window: false, house: null };
+      for (var k = 0; k < list.length; k++) {
+        var f = list[k];
+        if (isRect(f)) {
+          if (f.type === 'building') {
+            if (rectDist(x, z, f) <= 0 && h < 6) out.house = f;
+            continue;
+          }
+          if (!SOLID_RECT[f.type] || rectDist(x, z, f) > 0) continue;
+          if (f.type === 'sill') {
+            if (h < 0.95 || h > 2.1) out.solid = f;
+            else out.window = true;
+            continue;
+          }
+          if (h < (f.h || 1.2)) out.solid = f;
+          continue;
+        }
+        if (f.type === 'trench' || f.type === 'foxhole' || f.type === 'crater') continue;
+        var dx = x - f.x,
+          dz = z - f.z;
+        if (dx * dx + dz * dz < f.r * f.r && h < (f.h || 2)) out.solid = f;
+      }
+      return out;
+    }
     function free(x, z, margin) {
       if (x < 2 || z < 2 || x > size - 2 || z > size - 2) return false;
       var list = near(x, z);
@@ -698,8 +728,6 @@
         if (!free(x, z, 0.8)) return;
         var dd = dist(body.x, body.z, x, z);
         if (dd < 1.2) return;
-        var eyeHere = eye(x, z, st);
-        if (los(x, z, tx, tz, eyeHere, 1.55)) return;
         var forward = ((x - body.x) * dx + (z - body.z) * dz) / (dd || 1);
         /* opts.back: how much a man pressing forward resists cover behind
            him. Cover more than 10 m back costs that much extra (0.5 is about
@@ -752,11 +780,17 @@
       spots.sort(function (a, b) {
         return b.score - a.score;
       });
-      /* Claims: a spot someone else stands on or is heading for is not offered.
-         Checked after sorting so the cost is a handful of lookups, not all spots. */
+      /* Claims and sight: a spot someone else holds, or one the enemy can
+         see, is not offered. Both are checked after sorting, best first,
+         until five are found: a village has hundreds of wall spots and the
+         line-of-sight test is the expensive part. */
       var open = [];
-      for (var q = 0; q < spots.length && open.length < 5; q++)
-        if (!occupied(spots[q].x, spots[q].z, body.id)) open.push(spots[q]);
+      for (var q = 0; q < spots.length && open.length < 5; q++) {
+        var sq = spots[q];
+        if (occupied(sq.x, sq.z, body.id)) continue;
+        if (los(sq.x, sq.z, tx, tz, eye(sq.x, sq.z, sq.stance), 1.55)) continue;
+        open.push(sq);
+      }
       return {
         sheltered: sheltered,
         hide: hide,
@@ -829,6 +863,10 @@
     }
 
     return {
+      lobBlock: lobBlock,
+      buildingAtPoint: function (x, z) {
+        return buildingAt(x, z);
+      },
       drawView: drawView,
       size: size,
       roads: roads,
