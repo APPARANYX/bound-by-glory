@@ -52,10 +52,10 @@
 - Out of contact nothing changes: the adopted order already drives him, and his first cover in contact already biases toward it.
 - A man who never hears the order is unchanged (Command Reception), so acceptance 2 already holds.
 
-- [ ] T014 [US3] [EV] Add `tools/ai-sim-harness/order-directions-check.js`: movement only after personal adoption and only when able; pinned then released starts without a new order; inside the area no shuffle to the exact slot; fails on S1 Depends: T010
-- [ ] T015 [US3] Add the order area radius to 16 `publishPersonalMovement` envelope data (derived from formation spacing) Depends: T014
-- [ ] T016 [US3] Add the `follow-direction` skill using `take-cover` with the order point as the forward goal Depends: T015
-- [ ] T017 [US3] [EV] Same-seed equivalence for `?orderDirections=0` against S1 Depends: T016
+- [x] T014 [US3] [EV] Add `tools/ai-sim-harness/order-directions-check.js`: movement only after personal adoption and only when able; pinned then released starts without a new order; inside the area no shuffle to the exact slot; fails on S1 Depends: T010 Status: Done — failed on `e792916c` (`envelope names an area`; lab trace parks him in cover); passes on S2. Pin gate exercised through the same `ableToMove` gate with reloading (lab has no deterministic pin), [PR #907](https://github.com/APPARANYX/bound-by-glory/pull/907)
+- [x] T015 [US3] Add the order area radius to 16 `publishPersonalMovement` envelope data (derived from formation spacing) Depends: T014; Status: Done — 15g `orderArea`, 16 `orderAreaData`, [PR #907](https://github.com/APPARANYX/bound-by-glory/pull/907)
+- [x] T016 [US3] Add the `follow-direction` skill using `take-cover` with the order point as the forward goal Depends: T015; Status: Done — 13l `follow-direction`, engagement `followDirection`, [PR #907](https://github.com/APPARANYX/bound-by-glory/pull/907)
+- [x] T017 [US3] [EV] Same-seed equivalence for `?orderDirections=0` against S1 Depends: T016; Status: Done — `?orderDirections=0` lab snapshot SHA-256 `79876a03…8160` equals `e792916c`, [PR #907](https://github.com/APPARANYX/bound-by-glory/pull/907)
 - [ ] T018 [US3] [EV] Kit Skills Lab and playtest; paired benchmark gate, flag off vs on (SC-002, SC-004, SC-005) Depends: T017
 
 ## Phase 5: User Story 4 - The cut-off man (P3, slice S3)
