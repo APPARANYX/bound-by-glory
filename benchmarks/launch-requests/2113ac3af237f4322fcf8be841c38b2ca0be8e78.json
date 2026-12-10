@@ -1,0 +1,22 @@
+{
+  "branch": "work/benchmark-launch/pr866-retest-probe-pack-b8ac2d9e",
+  "launch_parent_sha": "b8ac2d9e68453a99bd5bcd9d7cff76421eda1cbc",
+  "launch_sha": "2113ac3af237f4322fcf8be841c38b2ca0be8e78",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "main-ancestor",
+  "request": {
+    "benchmark": "probe-pack",
+    "map": "tactical",
+    "origin_agent": "kit",
+    "purpose": "PR866 retest probe pack flags off vs default",
+    "query_off": "strategicInterception=0&suppressionMuzzleCover=0&grenadeRifleRecovery=0",
+    "query_on": "strategicInterception=0",
+    "ref": "work/spec004-soldier-lab",
+    "seed": "spec004-866-retest-b8ac",
+    "seeds": "40",
+    "sim_seconds": "600"
+  },
+  "schema_version": 1,
+  "source_ref": "work/spec004-soldier-lab",
+  "source_sha_at_archive": null
+}
