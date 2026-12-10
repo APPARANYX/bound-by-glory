@@ -626,9 +626,28 @@
       var spots = [];
       var stance = body.stance || 'stand';
       var fHere = featureAt(body.x, body.z);
-      var sheltered = protectedAt(body.x, body.z, stance, tx, tz);
-      if (fHere && (fHere.type === 'trench' || fHere.type === 'foxhole' || fHere.type === 'crater')) {
-        sheltered = sheltered || (fHere.type === 'crater' && stance === 'prone');
+      var hole = !!(
+        fHere &&
+        (fHere.type === 'trench' || fHere.type === 'foxhole' || fHere.type === 'crater')
+      );
+      var sheltered,
+        hide = null,
+        fire = null;
+      if (hole) {
+        sheltered =
+          protectedAt(body.x, body.z, stance, tx, tz) || (fHere.type === 'crater' && stance === 'prone');
+      } else {
+        /* Behind a wall, cover is judged at the posture he hides in, not the
+           one he happens to be in: a man who stands up to fire over a wall is
+           still behind it. (Judging at the current posture made him flip
+           between standing and prone every think.) hide: the highest posture
+           that is protected; fire: the lowest posture above it that can see
+           over, or null if he cannot shoot from here (a tall wall, a hedge). */
+        if (protectedAt(body.x, body.z, 'crouch', tx, tz)) hide = 'crouch';
+        else if (protectedAt(body.x, body.z, 'prone', tx, tz)) hide = 'prone';
+        sheltered = !!hide;
+        if (hide === 'prone') fire = 'crouch';
+        else if (hide === 'crouch' && !protectedAt(body.x, body.z, 'stand', tx, tz)) fire = 'stand';
       }
 
       function addSpot(x, z, st, type, bonus) {
@@ -690,7 +709,13 @@
       var open = [];
       for (var q = 0; q < spots.length && open.length < 5; q++)
         if (!occupied(spots[q].x, spots[q].z, body.id)) open.push(spots[q]);
-      return { sheltered: sheltered, spots: open, feature: fHere ? fHere.type : null };
+      return {
+        sheltered: sheltered,
+        hide: hide,
+        fire: fire,
+        spots: open,
+        feature: fHere ? fHere.type : null
+      };
     }
 
     function grenadeValue(x, z) {

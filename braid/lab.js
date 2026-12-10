@@ -244,11 +244,68 @@
     ctx.fillText(s, p[0] + 5, p[1] - 5);
   }
 
+  /* Ground marks from the world: blood spatter, drips, grenade scorch.
+     Fresh blood is bright; it darkens over a minute as it soaks in. */
+  function drawMarks(b) {
+    var marks = b.marks || [];
+    for (var k = 0; k < marks.length; k++) {
+      var m = marks[k],
+        p = xy(m.x, m.z),
+        age = b.time - m.t;
+      if (m.kind === 'scorch') {
+        var r = Math.max(4, m.r * scale),
+          g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r);
+        g.addColorStop(0, 'rgba(18,16,12,.7)');
+        g.addColorStop(0.6, 'rgba(30,26,18,.45)');
+        g.addColorStop(1, 'rgba(40,34,22,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(p[0], p[1], r, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
+      var fresh = Math.max(0, 1 - age / 60),
+        col = 'rgba(' + Math.round(70 + 50 * fresh) + ',' + Math.round(9 + 6 * fresh) + ',10,.8)';
+      ctx.fillStyle = col;
+      if (m.kind === 'drip') {
+        ctx.beginPath();
+        ctx.arc(p[0], p[1], Math.max(0.8, (0.08 + 0.08 * m.s) * scale), 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
+      // Spatter: a streak along the shot, then droplets fanning out past it.
+      var ang = m.ang || 0,
+        sx = Math.sin(ang),
+        sy = -Math.cos(ang),
+        len = Math.max(2.5, 0.45 * m.s * scale);
+      ctx.save();
+      ctx.translate(p[0], p[1]);
+      ctx.rotate(Math.atan2(sy, sx));
+      ctx.beginPath();
+      ctx.ellipse(0, 0, len, len * 0.38, 0, 0, Math.PI * 2);
+      ctx.fill();
+      for (var d = 0; d < 5; d++) {
+        var h = (m.h * (d + 3) * 7.13) % 1;
+        ctx.beginPath();
+        ctx.arc(
+          len * (1 + h * 1.4),
+          (h - 0.5) * len * 1.3,
+          Math.max(0.7, len * (0.14 + 0.1 * ((h * 5) % 1))),
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
   function draw(b) {
     fitBacking();
     ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
     ctx.clearRect(0, 0, W, W);
     b.terrain.draw(ctx, xy, scale, RATIO);
+    drawMarks(b);
     for (var o = 0; o < b.objectives.length; o++) {
       var ob = b.objectives[o];
       var oc = ob.owner === 'us' ? '#73afff' : ob.owner === 'ge' ? '#ff7869' : '#8a8f88';
@@ -319,12 +376,25 @@
         ctx.beginPath();
         ctx.arc(ep[0], ep[1], fx.r * scale * (0.5 + progress * 0.7), 0, Math.PI * 2);
         ctx.stroke();
-      } else if (fx.kind === 'hit' || fx.kind === 'death') {
-        var ep = xy(fx.x, fx.z);
-        ctx.fillStyle = fx.kind === 'death' ? 'rgba(20,20,20,.7)' : 'rgba(255,220,130,.85)';
-        ctx.beginPath();
-        ctx.arc(ep[0], ep[1], fx.kind === 'death' ? 5 : 3, 0, Math.PI * 2);
-        ctx.fill();
+      } else if (fx.kind === 'hit') {
+        // A red mist thrown out behind him along the line of the shot.
+        var ep = xy(fx.x, fx.z),
+          pr = 1 - fx.life / (fx.max || 0.3),
+          ang = fx.ang || 0,
+          sx = Math.sin(ang),
+          sy = -Math.cos(ang),
+          reach = Math.max(6, 1.2 * scale) * (0.4 + pr),
+          big = fx.part === 'head' || fx.part === 'torso';
+        ctx.fillStyle = 'rgba(150,18,18,' + (0.75 * (1 - pr)).toFixed(3) + ')';
+        for (var dp = 0; dp < (big ? 7 : 4); dp++) {
+          var spread = ((dp * 0.618) % 1) - 0.5,
+            along = reach * (0.35 + ((dp * 0.37) % 0.65)),
+            px = ep[0] + sx * along - sy * spread * reach * 0.6,
+            py = ep[1] + sy * along + sx * spread * reach * 0.6;
+          ctx.beginPath();
+          ctx.arc(px, py, Math.max(1, (big ? 0.16 : 0.11) * scale), 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
 
@@ -369,6 +439,13 @@
 
     var selected = state.selected;
     var selectedIdx = selected ? b.rt.idOf(selected) : -1;
+    // The dead stay where they fell, under the living.
+    for (var dn = 0; dn < b.order.length; dn++) {
+      var dead = b.bodies[b.order[dn]];
+      if (dead.alive) continue;
+      var dpos = xy(dead.x, dead.z);
+      BraidSprites.drawCorpse(ctx, dead, dpos[0], dpos[1], scale, b.time);
+    }
     for (var n = 0; n < b.order.length; n++) {
       var body = b.bodies[b.order[n]];
       if (!body.alive) continue;

@@ -168,6 +168,8 @@
       'grenZ',
       'grenBlowAt',
       'coverSince',
+      'peekUntil',
+      'stanceAt',
       'hp',
       'stress',
       'ammo',
@@ -244,6 +246,7 @@
       'cornerCleared',
       'winded',
       'coverKind',
+      'peekUp',
       'throw',
       'smoke'
     ];

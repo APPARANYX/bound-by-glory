@@ -912,13 +912,55 @@
         stats.hitsBy[wound.part]++;
         if (wound.part === 'leg') target.legHits = (target.legHits || 0) + 1;
         if (wound.part === 'arm') target.armHits = (target.armHits || 0) + 1;
-        effects.push({ kind: 'hit', x: target.x, z: target.z, part: wound.part, life: 0.25 });
+        var shotAng = Math.atan2(target.x - b.x, target.z - b.z);
+        effects.push({
+          kind: 'hit',
+          x: target.x,
+          z: target.z,
+          part: wound.part,
+          ang: shotAng,
+          life: 0.3,
+          max: 0.3
+        });
+        bloodAt(target.x, target.z, shotAng, wound.part === 'head' || wound.part === 'torso' ? 1 : 0.6);
         rt.signal(target.idx, 'hit', {});
         if (target.hp <= INCAPACITATED) kill(target, b, wound.part);
       } else {
         rt.signal(target.idx, 'suppressed', { x: b.x, z: b.z });
         effects.push({ kind: 'miss', x: tx, z: tz, life: 0.12 });
       }
+    }
+
+    /* Ground marks: blood spatter behind a hit, drips from the wounded,
+       scorch where grenades burst. Presentation data only: variety comes from
+       a position hash, never the combat RNG, so marks cannot change a battle. */
+    var marks = [],
+      MAX_MARKS = 900;
+    function hash01(v) {
+      var s = Math.sin(v * 12.9898 + 78.233) * 43758.5453;
+      return s - Math.floor(s);
+    }
+    function mark(m) {
+      m.t = time;
+      m.h = hash01(m.x * 1.7 + m.z * 3.3 + time);
+      marks.push(m);
+      if (marks.length > MAX_MARKS) marks.shift();
+    }
+    // Spatter thrown out behind the man along the line of the shot.
+    function bloodAt(x, z, ang, amount) {
+      mark({
+        kind: 'blood',
+        x: x + Math.sin(ang) * 0.7,
+        z: z + Math.cos(ang) * 0.7,
+        ang: ang,
+        s: amount
+      });
+    }
+    function dripBlood(b) {
+      if (b.hp >= 60 || !b.moving) return;
+      if ((b.travel || 0) - (b.dripAt || 0) < 1.6 + (b.hp / 60) * 2) return;
+      b.dripAt = b.travel;
+      mark({ kind: 'drip', x: b.x, z: b.z, s: 1 - b.hp / 60 });
     }
 
     /* Hit location, after Rainbow Six: Rogue Spear's model where one bullet can
@@ -968,6 +1010,18 @@
       victim.alive = false;
       victim.downedBy = part || 'blast';
       victim.hp = 0;
+      /* How he fell, for the corpse: when, in what posture, and which way.
+         He goes down away from the shot or the burst. Presentation only. */
+      victim.diedAt = time;
+      victim.deathStance = victim.stance;
+      victim.fallAng =
+        killer && killer.x != null
+          ? Math.atan2(victim.x - killer.x, victim.z - killer.z)
+          : wrapAngle((victim.heading || 0) + Math.PI);
+      victim.look = hash01(victim.idx * 7.31 + time);
+      victim.vx = victim.vz = 0;
+      victim.moving = false;
+      victim.previous = null;
       stats.kills[sideName(killer.side)]++;
       rt.signal(victim.idx, 'death', {});
       effects.push({ kind: 'death', x: victim.x, z: victim.z, side: victim.side, life: 4 });
@@ -1077,6 +1131,7 @@
     function explodeGrenade(g) {
       stats.explosions++;
       effects.push({ kind: 'explosion', x: g.tx, z: g.tz, life: 0.7, max: 0.7, r: 11 });
+      mark({ kind: 'scorch', x: g.tx, z: g.tz, r: 1.6 + hash01(g.tx * 3.1 + g.tz) * 0.8 });
       rt.noise(g.tx, g.tz, g.side, 190, true);
       var all = bodyList(null, true);
       for (var k = 0; k < all.length; k++) {
@@ -1093,8 +1148,9 @@
           b.hitFlash = 0.2;
           stats.grenadeHits++;
           rt.signal(b.idx, damage > 18 ? 'hit' : 'suppressed', { x: g.tx, z: g.tz });
+          bloodAt(b.x, b.z, Math.atan2(b.x - g.tx, b.z - g.tz), damage > 40 ? 1.4 : 0.8);
           if (b.hp <= 0) {
-            kill(b, { side: g.side });
+            kill(b, { side: g.side, x: g.tx, z: g.tz });
             if (b.side !== g.side) {
               stats.grenadeKills++;
               rt.metrics.grenadeKills++;
@@ -1218,6 +1274,7 @@
         var stepLen = Math.hypot(b.x - b.previous.x, b.z - b.previous.z);
         b.travel = (b.travel || 0) + stepLen;
         breathe(b, it, stepLen / dt, dt);
+        dripBlood(b);
         fireBody(b, it, dt);
         if (it.throw) throwGrenade(b, it);
         if (it.smoke) throwSmoke(b, it);
@@ -1375,6 +1432,7 @@
       effects: effects,
       grenades: grenades,
       smokes: smokes,
+      marks: marks,
       stats: stats,
       dt: dt,
       size: size,

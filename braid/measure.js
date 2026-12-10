@@ -16,6 +16,8 @@
  *           6 m of the same corner, per sample (going round as a cluster)
  *   shelteredPct  in-contact samples behind real cover (world metric)
  *   rests   times a man was blown and went down to get his breath back
+ *   flipsPerMin  posture changes per minute of a man standing still (churn)
+ *   quickFlipPct  share of those changes under 1 s after the previous one (bobbing)
  *   trips   men who fell back 30 m+ toward their own side, then came forward 30 m+
  *   openUp  share of in-contact samples standing or crouching with no cover
  *   hitsPerKill  rifle hits per rifle kill
@@ -50,6 +52,11 @@ function measure(opts) {
     cornerCrowd = 0,
     rests = 0,
     wasWinded = {},
+    lastStance = {},
+    flips = 0,
+    quickFlips = 0,
+    lastFlipAt = {},
+    stillTicks = 0,
     lastFace = {},
     lastStep = {},
     legs = {},
@@ -67,6 +74,14 @@ function measure(opts) {
     b.step();
     var live = b.bodyList(null, true);
     live.forEach(function (a) {
+      // Posture churn: stance changes of a man who is standing still.
+      if (!a.moving && lastStance[a.id] && lastStance[a.id] !== a.stance) {
+        flips++;
+        if (b.time - (lastFlipAt[a.id] || -9) < 1) quickFlips++;
+        lastFlipAt[a.id] = b.time;
+      }
+      if (!a.moving) stillTicks++;
+      lastStance[a.id] = a.stance;
       var fc = face(a);
       if (lastFace[a.id] != null) {
         var dd = adiff(lastFace[a.id], fc);
@@ -200,6 +215,8 @@ function measure(opts) {
     openUpPct: +((100 * openUp) / Math.max(1, contactN)).toFixed(0),
     shelteredPct: +(100 * b.metrics().rates.shelteredInContact).toFixed(0),
     rests: rests,
+    flipsPerMin: +((flips * 60) / Math.max(1, stillTicks * b.dt)).toFixed(2),
+    quickFlipPct: +((100 * quickFlips) / Math.max(1, flips)).toFixed(0),
     hitsPerKill: +(s.hits / Math.max(1, s.kills.us + s.kills.ge - (s.grenadeKills || 0))).toFixed(2),
     grenades: s.grenades,
     grenadeKills: s.grenadeKills,

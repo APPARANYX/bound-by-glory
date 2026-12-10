@@ -1335,13 +1335,62 @@
        behind real cover: crouched behind it. Still, in contact, and nothing
        between him and the enemy: flat on the ground. Otherwise as asked. */
     var want = I.desiredStance[c.i],
-      sheltered = !!(coverNow && coverNow.sheltered);
-    if (I.move[c.i])
-      I.stance[c.i] = I.moveMode[c.i] === 0 ? 2 : want >= 0 ? Math.min(want, 1) : c.contact ? 1 : 0;
-    else if (sheltered) I.stance[c.i] = want >= 0 ? want : 1;
-    else if (c.contact && c.threatDist < 160) I.stance[c.i] = 2;
-    else if (want >= 0) I.stance[c.i] = want;
-    else I.stance[c.i] = c.contact ? 1 : 0;
+      sheltered = !!(coverNow && coverNow.sheltered),
+      prev = I.stance[c.i],
+      next,
+      peekToggled = false,
+      behindWall = sheltered && !!coverNow.hide;
+    if (I.move[c.i]) next = I.moveMode[c.i] === 0 ? 2 : want >= 0 ? Math.min(want, 1) : c.contact ? 1 : 0;
+    else if (behindWall) {
+      /* Fire and duck behind a wall: up at the lowest posture that sees over
+         it for 3-6 s of shooting, then down in the posture that hides him
+         (longer when he is being shot at). The cycle has fixed phases, so
+         posture changes every few seconds, never every think. */
+      var hideS = coverNow.hide === 'prone' ? 2 : 1,
+        fireS = coverNow.fire === 'stand' ? 0 : coverNow.fire === 'crouch' ? 1 : -1,
+        canPeek =
+          c.contact &&
+          fireS >= 0 &&
+          c.ammo > 0 &&
+          name !== 'break' &&
+          name !== 'grenade' &&
+          name !== 'fallback';
+      if (!canPeek) I.peekUp[c.i] = 0;
+      else if (c.t >= f.peekUntil[c.i]) {
+        I.peekUp[c.i] = I.peekUp[c.i] ? 0 : 1;
+        f.peekUntil[c.i] =
+          c.t +
+          (I.peekUp[c.i]
+            ? c.underFire
+              ? rt.rng.range(2, 3.5)
+              : rt.rng.range(3, 6)
+            : c.underFire
+              ? rt.rng.range(2.5, 4.5)
+              : rt.rng.range(1.2, 2.5));
+        peekToggled = true;
+      }
+      next = I.peekUp[c.i] ? fireS : Math.max(hideS, want);
+      if (!I.peekUp[c.i]) I.fire[c.i] = 0; // ducked: he cannot see to shoot
+    } else if (sheltered) next = want >= 0 ? want : 1;
+    else if (c.contact && c.threatDist < 160) next = 2;
+    else if (want >= 0) next = want;
+    else next = c.contact ? 1 : 0;
+    /* Posture hysteresis: getting down is quick (0.3 s), getting up again
+       waits 0.8 s, so a flickering threat or cover judgement cannot make
+       him bob. Moving, a grenade, panic and the duck cycle change it at once. */
+    if (next !== prev) {
+      var held = c.t - f.stanceAt[c.i];
+      if (
+        I.move[c.i] ||
+        peekToggled ||
+        name === 'grenade' ||
+        name === 'break' ||
+        held >= (next > prev ? 0.3 : 0.8)
+      ) {
+        I.stance[c.i] = next;
+        f.stanceAt[c.i] = c.t;
+      }
+    }
 
     /* A man sprinting (a rush to cover, a bound) runs: he does not fire, and he
        faces where he runs. Walking or holding, he fights: he faces the threat
@@ -1354,15 +1403,6 @@
 
     if (coverNow && coverNow.sheltered && !c.underFire) f.stress[c.i] = clamp(f.stress[c.i] - 0.018, 0, 1);
     if (c.friends >= 2 && !c.underFire) f.stress[c.i] = clamp(f.stress[c.i] - 0.006, 0, 1);
-    if (
-      I.fire[c.i] &&
-      coverNow &&
-      coverNow.sheltered &&
-      coverNow.feature !== 'trench' &&
-      coverNow.feature !== 'foxhole' &&
-      coverNow.feature !== 'crater'
-    )
-      I.stance[c.i] = 0;
 
     I.throw[c.i] = 0;
     if (

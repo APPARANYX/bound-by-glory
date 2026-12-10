@@ -86,6 +86,180 @@
     cache[key] = c;
     return c;
   }
+  /* Shadows follow height. The light is fixed (from the upper left), so the
+     shadow falls down and to the right by an amount proportional to how
+     high the body is: a standing man casts a blob well off his feet, a
+     crouched one closer in, and a man lying down a tight, body-shaped
+     shadow almost under him. */
+  var SHADOW = {
+    stand: { off: 0.13, rx: 0.24, ry: 0.17, a: 0.34 },
+    crouch: { off: 0.08, rx: 0.25, ry: 0.19, a: 0.36 },
+    prone: { off: 0.025, rx: 0.15, ry: 0.31, a: 0.42 }
+  };
+  function shadow(ctx, stance, size, facing) {
+    var s = SHADOW[stance] || SHADOW.stand;
+    ctx.save();
+    ctx.translate(size * s.off * 0.8, size * s.off);
+    // Lying down, the shadow is his outline: long along his body.
+    if (stance === 'prone') ctx.rotate(facing);
+    ellipse(
+      ctx,
+      0,
+      stance === 'prone' ? size * 0.06 : 0,
+      size * s.rx,
+      size * s.ry,
+      'rgba(8,13,8,' + s.a + ')'
+    );
+    ctx.restore();
+  }
+
+  /* A dead man, sprawled: on his back or front, arms flung out, legs apart,
+     rifle dropped beside him. Four variants per side so a line of dead does
+     not look stamped out. Blast deaths are torn and blackened. */
+  function makeCorpse(side, role, variant, blast) {
+    var key = ['dead', side, role, variant, blast ? 1 : 0].join(':');
+    if (cache[key]) return cache[key];
+    var c = document.createElement('canvas');
+    c.width = 192;
+    c.height = 192;
+    var g = c.getContext('2d');
+    g.translate(96, 96);
+    g.scale(5, 5);
+    var p = palettes[side ? 1 : 0],
+      flip = variant & 1 ? -1 : 1,
+      cloth = blast ? '#4a4532' : p.cloth,
+      shade = blast ? '#2b2a20' : p.shade;
+    // Legs: one straight, one bent, splayed.
+    limb(g, [-2 * flip, 4, -4.5 * flip, 9, -5.5 * flip, 14], shade, 3.3);
+    limb(g, [2 * flip, 4, 5.5 * flip, 8, 4 * flip, 13 + (variant & 2 ? -2 : 0)], cloth, 3.3);
+    ellipse(g, -5.5 * flip, 14.6, 1.6, 2, '#262a25');
+    ellipse(g, 4 * flip, 13.6 + (variant & 2 ? -2 : 0), 1.6, 2, '#262a25');
+    // Torso, slightly twisted.
+    g.save();
+    g.rotate(0.18 * flip);
+    ellipse(g, 0, 0.5, 4.6, 7.4, cloth, shade);
+    ellipse(g, 0, 2.5, 3.2, 2.3, shade, '#2a3026');
+    g.restore();
+    // Arms flung out: one up past the head, one out to the side.
+    limb(g, [-4 * flip, -3, -8 * flip, -7, -9 * flip, -12], cloth, 2.6);
+    limb(g, [4 * flip, -2, 8.5 * flip, 0.5, 11 * flip, variant & 2 ? 3 : -1], cloth, 2.6);
+    ellipse(g, -9 * flip, -12.6, 1.1, 1.3, blast ? '#6d5040' : '#b89a7a');
+    ellipse(g, 11 * flip, variant & 2 ? 3.5 : -1.4, 1.1, 1.2, blast ? '#6d5040' : '#b89a7a');
+    // Head turned to one side; helmet on (variants 0 and 1) or bare head.
+    if (variant < 2) {
+      ellipse(g, 0.8 * flip, -8.4, 3.6, 3.3, p.helmet, '#303a2e');
+      ellipse(g, 0, -9.2, 2.1, 1.6, 'rgba(194,202,151,.12)');
+    } else {
+      ellipse(g, 0.8 * flip, -8.2, 2.7, 2.9, blast ? '#5d4436' : '#a88c6e', '#5d4a3a');
+      ellipse(g, 0.5 * flip, -9.6, 2.4, 1.5, '#3b2c20');
+    }
+    if (blast) {
+      // Torn, scorched cloth and wet wounds.
+      ellipse(g, -1.5, -1, 2.4, 1.6, 'rgba(20,16,10,.75)');
+      ellipse(g, 2, 4, 1.8, 1.4, 'rgba(120,14,14,.85)');
+      ellipse(g, -3 * flip, 9, 1.5, 1.2, 'rgba(105,12,12,.85)');
+      ellipse(g, 7 * flip, -0.5, 1.3, 1, 'rgba(110,12,12,.8)');
+    } else {
+      ellipse(g, (variant & 1 ? 1 : -1) * 1.4, -1.5 + variant, 1.3, 1.1, 'rgba(120,14,14,.9)');
+    }
+    // The rifle, dropped beside him at an angle.
+    g.save();
+    g.translate(6.5 * flip, 6);
+    g.rotate(flip * (0.6 + variant * 0.25));
+    limb(g, [0, -6, 0, 3], '#594432', 1.9);
+    limb(g, [0, -6, 0, role === 1 ? -14 : -12], '#222a28', role === 1 ? 1.4 : 0.9);
+    g.restore();
+    cache[key] = c;
+    return c;
+  }
+
+  function easeOut(t) {
+    return 1 - (1 - t) * (1 - t);
+  }
+  /* The fall takes 0.7 s: a jolt with the hit, then he crumples and goes
+     over away from it, the standing figure giving way to the sprawled one.
+     A pool of blood spreads from under him over the following minute. */
+  var FALL = 0.7;
+  function drawCorpse(ctx, body, x, y, scale, now) {
+    var size = Math.max(16, Math.min(44, 2.6 * scale)),
+      age = Math.max(0, now - (body.diedAt || 0)),
+      t = Math.min(1, age / FALL),
+      e = easeOut(t),
+      fall = body.fallAng || 0,
+      blast = body.downedBy === 'blast',
+      look = body.look || 0,
+      variant = Math.floor(look * 4) & 3,
+      // Screen direction of the fall (z is up the map).
+      fx = Math.sin(fall),
+      fy = -Math.cos(fall),
+      jolt = Math.min(1, age / 0.12),
+      slide = (0.25 * jolt + 0.65 * e) * scale * (blast ? 1.8 : 1),
+      cx = x + fx * slide,
+      cy = y + fy * slide;
+
+    // Blood pool: starts as he settles and spreads toward its full size.
+    if (age > FALL * 0.8) {
+      // Full radius in metres; the pool stays smaller than the man lying in it.
+      var full = { head: 0.5, torso: 0.62, blast: 0.85, arm: 0.4, leg: 0.45 }[body.downedBy] || 0.5,
+        grow = 1 - Math.exp(-(age - FALL * 0.8) / 7),
+        r = Math.max(2, Math.min(size * 0.34, full * grow * scale));
+      var px = cx + fx * size * 0.06,
+        py = cy + fy * size * 0.06;
+      ctx.fillStyle = 'rgba(58,8,7,.72)';
+      blob(ctx, px, py, r, look);
+      ctx.fillStyle = 'rgba(88,12,10,.45)';
+      blob(ctx, px - r * 0.12, py - r * 0.1, r * 0.55, look + 0.37);
+    }
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    // A body on the ground casts only a tight shadow.
+    if (t < 1) {
+      ctx.globalAlpha = 1 - e;
+      shadow(ctx, body.deathStance || 'stand', size, body.heading || 0);
+    }
+    ctx.globalAlpha = e;
+    shadow(ctx, 'prone', size, fall);
+    ctx.globalAlpha = 1;
+    // Standing figure fading as he goes down...
+    if (t < 1) {
+      ctx.save();
+      ctx.globalAlpha = 1 - e;
+      ctx.rotate((body.heading || 0) + (fall - (body.heading || 0)) * 0.25 * e);
+      var live = make(body.side, body.deathStance || 'stand', body.role, -1);
+      ctx.drawImage(live, -size / 2, -size / 2, size, size);
+      ctx.restore();
+    }
+    // ...and the sprawled one taking its place, head toward the fall.
+    ctx.save();
+    ctx.globalAlpha = e;
+    // Sprite "up" (the head) is the facing direction, as for the living.
+    ctx.rotate(fall + (look - 0.5) * 0.6);
+    var s = size * (0.85 + 0.15 * e);
+    ctx.drawImage(makeCorpse(body.side, body.role, variant, blast), -s / 2, -s / 2, s, s);
+    ctx.restore();
+    ctx.restore();
+  }
+  // An irregular pool: a few overlapping ellipses fixed by the body's hash.
+  function blob(ctx, x, y, r, seed) {
+    for (var k = 0; k < 4; k++) {
+      var h = (Math.sin((seed + k) * 91.7) * 43758.5) % 1,
+        a = (h < 0 ? h + 1 : h) * Math.PI * 2,
+        d = r * 0.35 * (k ? 1 : 0);
+      ctx.beginPath();
+      ctx.ellipse(
+        x + Math.cos(a) * d,
+        y + Math.sin(a) * d,
+        r * (k ? 0.62 : 0.85),
+        r * (k ? 0.5 : 0.7),
+        a,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+  }
+
   function draw(ctx, body, x, y, scale, selected) {
     var stance = body.stance || 'stand';
     var stride = stance === 'prone' ? 1.1 : stance === 'crouch' ? 1.6 : 2.4;
@@ -94,11 +268,11 @@
     // About 2.6 m on the ground (a man, his rifle and pack), never smaller than
     // a readable icon. Whole-map view shows squads; zoom in to see men.
     var size = Math.max(16, Math.min(44, 2.6 * scale));
+    var facing = !body.moving && body.aimHeading != null ? body.aimHeading : body.heading || 0;
     ctx.save();
     ctx.translate(x, y);
-    // Shadow has a fixed world light direction, independent of body heading.
-    ellipse(ctx, 1.5, 2, size * 0.23, size * 0.16, 'rgba(8,13,8,.35)');
-    ctx.rotate(!body.moving && body.aimHeading != null ? body.aimHeading : body.heading || 0);
+    shadow(ctx, stance, size, facing);
+    ctx.rotate(facing);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(img, -size / 2, -size / 2, size, size);
     if (body.flash > 0) {
@@ -123,5 +297,5 @@
       ctx.stroke();
     }
   }
-  return { draw: draw, make: make };
+  return { draw: draw, drawCorpse: drawCorpse, make: make, makeCorpse: makeCorpse };
 });
