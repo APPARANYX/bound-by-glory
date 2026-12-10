@@ -96,6 +96,8 @@ The report requires current, clean, non-parked same-repo PRs, no blocking labels
 
 **Token:** `AUTO_MERGE_TOKEN` is a fine-grained personal access token (or GitHub App token) for this repository only, with Contents and Pull requests read/write and no Workflows permission. A merge made with `GITHUB_TOKEN` would not start the push-to-main production deploy; this token does. Without Workflows permission GitHub also refuses to merge any PR that changes a workflow, a second lock behind the `.github/` guard.
 
+**Live test:** 2026-12-10, a one-line docs PR labelled `auto-merge` by the owner account was the first end-to-end run (see the PR that added this line).
+
 **Who can trigger it:** only accounts with write access to the repository can add labels or push same-repo branches, so outsiders cannot label their own PR or reach the token. The trade-off to keep in view: every agent posts as the shared `Teethree89` account, so the workflow proves that account added the label, not that Ivan did. The binding rule is the agents' own: they ask Ivan before adding the label, only for quick PRs that can merge without review or Kit testing, and add it only on his "Approved for auto merge" for that PR.
 
 ### `ci.yml`
