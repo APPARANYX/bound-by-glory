@@ -1,0 +1,22 @@
+{
+  "branch": "work/benchmark-launch/pr870-probe-pack-af446cee",
+  "launch_parent_sha": "af446cee7eb6ad1b490bd28b901518efd3ba3895",
+  "launch_sha": "199c687fed2773bda6b623fd8502af50679e7e86",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "archive/benchmark-source/af446cee7eb6ad1b490bd28b901518efd3ba3895",
+  "request": {
+    "benchmark": "probe-pack",
+    "map": "tactical",
+    "origin_agent": "kit",
+    "purpose": "PR870 probe pack soldierCover+postureFireSettle on vs off same head",
+    "query_off": "strategicInterception=0&soldierCover=0&postureFireSettle=0",
+    "query_on": "strategicInterception=0",
+    "ref": "work/cover-bound-planted-rise",
+    "seed": "spec004-s1-cover-settle",
+    "seeds": "40",
+    "sim_seconds": "600"
+  },
+  "schema_version": 1,
+  "source_ref": "work/cover-bound-planted-rise",
+  "source_sha_at_archive": null
+}
