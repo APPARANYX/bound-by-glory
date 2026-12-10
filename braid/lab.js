@@ -21,6 +21,20 @@
       perSquad: 8,
       note: 'GE begins on the objectives and believes it owns them; US attacks from the south. Watch whether the attacker establishes a base of fire before bounding.'
     },
+    trench: {
+      label: 'Trench line',
+      squads: 2,
+      enemySquads: 2,
+      perSquad: 8,
+      note: 'Both sides begin inside opposing trenches. Low walls, foxholes and craters sit between them. Watch grenade use, suppression and movement along the trench.'
+    },
+    strongpoint: {
+      label: 'Strongpoint assault',
+      squads: 2,
+      enemySquads: 1,
+      perSquad: 8,
+      note: 'A GE squad holds the central trench and foxholes; two US squads attack. This is the grenade and cover-quality scenario.'
+    },
     cutoff: {
       label: 'Cut-off man',
       squads: 1,
@@ -195,17 +209,7 @@
       line(xy(g, 0), xy(g, 500), '#1a251e', 1);
       line(xy(0, g), xy(500, g), '#1a251e', 1);
     }
-    for (var k = 0; k < b.covers.length; k++) {
-      var cv = b.covers[k],
-        p = xy(cv.x, cv.z);
-      ctx.fillStyle = '#2b3a30';
-      ctx.strokeStyle = '#4a5e4e';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.arc(p[0], p[1], cv.r * scale, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
+    b.terrain.draw(ctx, xy, scale);
     for (var o = 0; o < b.objectives.length; o++) {
       var ob = b.objectives[o];
       var oc = ob.owner === 'us' ? '#73afff' : ob.owner === 'ge' ? '#ff7869' : '#8a8f88';
@@ -258,13 +262,39 @@
     for (var e = 0; e < b.effects.length; e++) {
       var fx = b.effects[e];
       if (fx.kind === 'shot') line(xy(fx.x, fx.z), xy(fx.tx, fx.tz), color(fx.side, 0.42), 1);
-      else if (fx.kind === 'hit' || fx.kind === 'death') {
+      else if (fx.kind === 'explosion') {
+        var ep = xy(fx.x, fx.z);
+        var progress = 1 - fx.life / (fx.max || 0.7);
+        ctx.fillStyle = 'rgba(255,150,60,' + (0.45 * (1 - progress)).toFixed(3) + ')';
+        ctx.beginPath();
+        ctx.arc(ep[0], ep[1], fx.r * scale * (0.35 + progress * 0.65), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(60,50,40,' + (0.6 * (1 - progress)).toFixed(3) + ')';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(ep[0], ep[1], fx.r * scale * (0.5 + progress * 0.7), 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (fx.kind === 'hit' || fx.kind === 'death') {
         var ep = xy(fx.x, fx.z);
         ctx.fillStyle = fx.kind === 'death' ? 'rgba(20,20,20,.7)' : 'rgba(255,220,130,.85)';
         ctx.beginPath();
         ctx.arc(ep[0], ep[1], fx.kind === 'death' ? 5 : 3, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+
+    for (var gi = 0; gi < b.grenades.length; gi++) {
+      var g = b.grenades[gi];
+      var gp = xy(g.x, g.z);
+      var arc = 4 * (g.t / g.flight) * (1 - g.t / g.flight);
+      ctx.fillStyle = 'rgba(0,0,0,.35)';
+      ctx.beginPath();
+      ctx.ellipse(gp[0], gp[1], 3, 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#332f26';
+      ctx.beginPath();
+      ctx.arc(gp[0], gp[1] - arc * scale * 1.4, 2.6, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     var selected = state.selected;
@@ -274,48 +304,16 @@
       if (!body.alive) continue;
       var bp = xy(body.x, body.z),
         it = b.rt.intent(body.idx);
-      var r = body.id === selected ? 5.5 : 3.6;
-      ctx.fillStyle = color(body.side, 1);
-      ctx.beginPath();
-      ctx.arc(bp[0], bp[1], r, 0, Math.PI * 2);
-      ctx.fill();
-      if (body.role === 3) {
-        ctx.strokeStyle = '#e8f2ec';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.arc(bp[0], bp[1], r + 1.8, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      if (body.stance === 'prone') {
-        ctx.strokeStyle = color(body.side, 0.55);
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.arc(bp[0], bp[1], r + 3, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      if (it.move)
-        line(
-          bp,
-          xy(body.x + Math.sin(body.heading) * 5, body.z + Math.cos(body.heading) * 5),
-          color(body.side, 0.75),
-          1
-        );
+      BraidSprites.draw(ctx, body, bp[0], bp[1], scale, body.id === selected, b.time);
       if (it.fire) {
         ctx.fillStyle = '#ffd77a';
-        ctx.fillRect(bp[0] - 1, bp[1] - r - 4, 2, 3);
+        ctx.fillRect(bp[0] - 1, bp[1] - 15, 2, 3);
       }
       if (body.hp < 70) {
         ctx.fillStyle = '#3a2020';
-        ctx.fillRect(bp[0] - 6, bp[1] + r + 3, 12, 2);
+        ctx.fillRect(bp[0] - 7, bp[1] + 11, 14, 2);
         ctx.fillStyle = '#e6b36a';
-        ctx.fillRect(bp[0] - 6, bp[1] + r + 3, 12 * Math.max(0, body.hp / 100), 2);
-      }
-      if (body.id === selected) {
-        ctx.strokeStyle = '#fff';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.arc(bp[0], bp[1], r + 5, 0, Math.PI * 2);
-        ctx.stroke();
+        ctx.fillRect(bp[0] - 7, bp[1] + 11, 14 * Math.max(0, body.hp / 100), 2);
       }
     }
 
@@ -417,6 +415,7 @@
         '<span class="us">' + s.kills.us + '</span> / <span class="ge">' + s.kills.ge + '</span>'
       ) +
       row('shots / hits', s.shots + ' / ' + s.hits + ' (' + s.accuracy + '%)') +
+      row('grenades thrown / hits / kills', s.grenades + ' / ' + s.grenadeHits + ' / ' + s.grenadeKills) +
       row('objectives', objectiveText(s)) +
       row('captures', s.captures.length);
     el('tactical').innerHTML =
@@ -570,6 +569,7 @@
         cmp('alive US', sa.alive.us, sb.alive.us) +
         cmp('alive GE', sa.alive.ge, sb.alive.ge) +
         cmp('kills US/GE', sa.kills.us + '/' + sa.kills.ge, sb.kills.us + '/' + sb.kills.ge) +
+        cmp('grenades', sa.grenades, sb.grenades) +
         cmp(
           'first contact',
           (ma.tactical.firstContactAt || 0).toFixed(1),

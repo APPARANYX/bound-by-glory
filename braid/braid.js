@@ -175,6 +175,9 @@
       'safeX',
       'safeZ',
       'safeAt',
+      'coverX',
+      'coverZ',
+      'coverSetAt',
       'tokenRest',
       'reportAt',
       'sitrepAt',
@@ -184,7 +187,11 @@
       'boundZ',
       'boundStart',
       'withdrawSeenAt',
-      'leaderlessUntil'
+      'leaderlessUntil',
+      'grenades',
+      'throwAt',
+      'throwX',
+      'throwZ'
     ];
     var i32 = [
       'kind',
@@ -209,7 +216,10 @@
       'token',
       'boundState',
       'boundTeam',
-      'orderId'
+      'orderId',
+      'desiredStance',
+      'coverStanceTarget',
+      'throw'
     ];
     this.f = {};
     this.i = {};
@@ -219,6 +229,7 @@
       this.i.parent[c] = -1;
       this.i.target[c] = -1;
       this.i.taskRole[c] = -1;
+      this.i.desiredStance[c] = -1;
       this.children[c] = [];
       this.actionName[c] = 'idle';
     }
@@ -268,7 +279,9 @@
       orderLatencySum: 0,
       orderLatencyMax: 0,
       reports: 0,
-      seenDeaths: 0
+      seenDeaths: 0,
+      grenadesThrown: 0,
+      grenadeKills: 0
     };
   }
 
@@ -296,6 +309,17 @@
     f.heading[i] = +d.heading || 0;
     f.hp[i] = d.hp == null ? 100 : +d.hp;
     f.ammo[i] = d.ammo == null ? 8 : +d.ammo;
+    f.grenades[i] =
+      d.grenades == null
+        ? I.kind[i] === KIND.SOLDIER
+          ? I.role[i] === 3
+            ? 3
+            : I.role[i] === 1
+              ? 1
+              : 2
+          : 0
+        : +d.grenades;
+    f.throwAt[i] = 0;
     f.strength[i] = 1;
     f.lastSeenFriend[i] = -1e9;
     f.lastHeardFriend[i] = -1e9;
@@ -869,6 +893,8 @@
       I.action[i] = chosen;
       f.actionStart[i] = this.t;
       f.commitUntil[i] = this.t + (a.min || 0);
+      I.desiredStance[i] = -1;
+      f.coverSetAt[i] = 0;
       this.actionName[i] = a.id;
       if (a.id === 'cover') this.metrics.coverSelections++;
       if (a.id === 'withdraw') this.metrics.withdrawals++;
@@ -910,6 +936,7 @@
       out.alive = false;
       out.move = false;
       out.fire = 0;
+      out.throw = 0;
       return out;
     }
     var I = this.i;
@@ -923,6 +950,10 @@
     out.heading = this.f.heading[i];
     out.fire = I.fire[i];
     out.target = I.target[i] >= 0 ? this.ext[I.target[i]] : null;
+    out.throw = I.throw[i];
+    out.throwX = this.f.throwX[i];
+    out.throwZ = this.f.throwZ[i];
+    out.grenades = this.f.grenades[i];
     out.stress = this.f.stress[i];
     return out;
   };

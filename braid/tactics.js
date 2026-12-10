@@ -252,6 +252,11 @@
     return best;
   }
 
+  function useCoverStance(c, spot) {
+    if (!spot) return;
+    c.rt.i.desiredStance[c.i] = spot.stance === 'prone' ? 2 : spot.stance === 'crouch' ? 1 : 0;
+  }
+
   function moveTo(c, x, z, mode) {
     c.rt.move(c.i, x, z, mode);
   }
@@ -324,6 +329,7 @@
         if (c.contact) {
           var cov = coverFor(c);
           if (cov.spots.length) {
+            useCoverStance(c, cov.spots[0]);
             moveTo(c, cov.spots[0].x, cov.spots[0].z, 'dash');
             return;
           }
@@ -355,12 +361,37 @@
         return c.underFire ? 'under-fire' : 'exposed';
       },
       run: function (c) {
-        var cov = coverFor(c);
-        if (!cov.spots.length) {
-          c.rt.hold(c.i);
+        var rt = c.rt,
+          f = rt.f,
+          I = rt.i;
+        var target = null;
+        if (f.coverSetAt[c.i] > 0 && c.t - f.coverSetAt[c.i] < 6) {
+          target = {
+            x: f.coverX[c.i],
+            z: f.coverZ[c.i],
+            stance: ['stand', 'crouch', 'prone'][I.coverStanceTarget[c.i]] || 'crouch'
+          };
+        } else {
+          var cov = coverFor(c);
+          if (cov.spots.length) {
+            var spot = cov.spots[0];
+            f.coverX[c.i] = spot.x;
+            f.coverZ[c.i] = spot.z;
+            f.coverSetAt[c.i] = c.t;
+            I.coverStanceTarget[c.i] = spot.stance === 'prone' ? 2 : 1;
+            target = spot;
+          }
+        }
+        if (!target) {
+          rt.hold(c.i);
           return;
         }
-        moveTo(c, cov.spots[0].x, cov.spots[0].z, c.underFire ? 'dash' : 'walk');
+        useCoverStance(c, target);
+        if (dist(c.x, c.z, target.x, target.z) < 1.2) {
+          rt.hold(c.i);
+          return;
+        }
+        moveTo(c, target.x, target.z, c.underFire ? 'dash' : 'walk');
       }
     },
     {
@@ -385,11 +416,13 @@
         }
         var cov = coverFor(c);
         if (cov.spots.length && dist(cov.spots[0].x, cov.spots[0].z, x, z) < 9) {
+          useCoverStance(c, cov.spots[0]);
           x = cov.spots[0].x;
           z = cov.spots[0].z;
         } else {
           var next = coverToward(c, x, z);
           if (next) {
+            useCoverStance(c, next);
             x = next.x;
             z = next.z;
           }
@@ -417,6 +450,7 @@
         if (c.contact) {
           var next = coverToward(c, p.x, p.z);
           if (next) {
+            useCoverStance(c, next);
             moveTo(c, next.x, next.z, 'dash');
             return;
           }
@@ -870,6 +904,7 @@
     }
     var coverNow = c.contact ? coverFor(c) : null;
     if (name === 'break') I.stance[c.i] = 0;
+    else if (I.desiredStance[c.i] >= 0) I.stance[c.i] = I.desiredStance[c.i];
     else if (I.move[c.i]) I.stance[c.i] = c.contact ? 1 : 0;
     else if (c.underFire && !(coverNow && coverNow.sheltered)) I.stance[c.i] = 2;
     else if (coverNow && coverNow.sheltered) I.stance[c.i] = 1;
@@ -881,6 +916,39 @@
 
     if (coverNow && coverNow.sheltered && !c.underFire) f.stress[c.i] = clamp(f.stress[c.i] - 0.018, 0, 1);
     if (c.friends >= 2 && !c.underFire) f.stress[c.i] = clamp(f.stress[c.i] - 0.006, 0, 1);
+    if (I.fire[c.i] && coverNow && coverNow.sheltered) I.stance[c.i] = 0;
+
+    I.throw[c.i] = 0;
+    if (
+      name !== 'break' &&
+      name !== 'fallback' &&
+      f.grenades[c.i] > 0 &&
+      c.t >= f.throwAt[c.i] &&
+      c.threat &&
+      (c.threat.src === 0 || (c.threat.src === 1 && c.threat.conf > 0.55)) &&
+      c.threat.d > 8 &&
+      c.threat.d < 68
+    ) {
+      var value = rt.adapter.grenadeValue ? rt.adapter.grenadeValue(rt.ext[c.i], c.threat.x, c.threat.z) : 0;
+      var safe = true;
+      var parent = I.parent[c.i];
+      if (parent >= 0) {
+        var sib = rt.children[parent];
+        for (var s = 0; s < sib.length; s++) {
+          var j = sib[s];
+          if (j === c.i || !I.alive[j]) continue;
+          if (dist(f.x[j], f.z[j], c.threat.x, c.threat.z) < 4.5) {
+            safe = false;
+            break;
+          }
+        }
+      }
+      if (value >= 0.55 && safe) {
+        I.throw[c.i] = 1;
+        f.throwX[c.i] = c.threat.x;
+        f.throwZ[c.i] = c.threat.z;
+      }
+    }
 
     if (c.threat && c.threat.src === 0 && c.threat.sub >= 0) {
       var p = I.parent[c.i];

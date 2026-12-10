@@ -12,9 +12,9 @@
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports)
-    module.exports = factory(require('./braid.js'), require('./tactics.js'));
-  else root.BraidWorld = factory(root.Braid, root.BraidTactics);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Braid, Tactics) {
+    module.exports = factory(require('./braid.js'), require('./tactics.js'), require('./terrain.js'));
+  else root.BraidWorld = factory(root.Braid, root.BraidTactics, root.BraidTerrain);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Braid, Tactics, Terrain) {
   'use strict';
 
   var K = Braid.KIND;
@@ -39,41 +39,62 @@
     rt.doctrine = Tactics.doctrine(opts.doctrine);
     var rng = new Braid.Rng((seed ^ 0x51f15e) >>> 0);
 
-    /* Static, symmetric-ish cover. Circles are hedges, rubble and low walls;
-       the same primitive drives LOS, shelter and movement collision. */
-    var covers = [
-      { x: 250, z: 250, r: 15 },
-      { x: 120, z: 205, r: 7 },
-      { x: 380, z: 205, r: 7 },
-      { x: 120, z: 295, r: 7 },
-      { x: 380, z: 295, r: 7 },
-      { x: 250, z: 150, r: 6 },
-      { x: 250, z: 350, r: 6 },
-      { x: 60, z: 250, r: 8 },
-      { x: 440, z: 250, r: 8 },
-      { x: 180, z: 250, r: 4.5 },
-      { x: 320, z: 250, r: 4.5 },
-      { x: 85, z: 120, r: 6 },
-      { x: 415, z: 120, r: 6 },
-      { x: 85, z: 380, r: 6 },
-      { x: 415, z: 380, r: 6 },
-      { x: 250, z: 80, r: 5 },
-      { x: 250, z: 420, r: 5 },
-      { x: 160, z: 345, r: 5 },
-      { x: 340, z: 345, r: 5 },
-      { x: 160, z: 155, r: 5 },
-      { x: 340, z: 155, r: 5 },
-      { x: 120, z: 175, r: 4 },
-      { x: 380, z: 175, r: 4 },
-      { x: 120, z: 325, r: 4 },
-      { x: 380, z: 325, r: 4 },
-      { x: 250, z: 205, r: 4 },
-      { x: 250, z: 295, r: 4 },
-      { x: 180, z: 185, r: 3.5 },
-      { x: 320, z: 185, r: 3.5 },
-      { x: 180, z: 315, r: 3.5 },
-      { x: 320, z: 315, r: 3.5 }
-    ];
+    /* Battlefield geometry: tall hedges, low walls, enterable trenches,
+   one-man foxholes and craters. Every feature has a tactical consequence. */
+    var terrain = Terrain.create({
+      size: 500,
+      features: [
+        { type: 'hedge', x: 60, z: 250, r: 7, h: 2.2 },
+        { type: 'hedge', x: 440, z: 250, r: 7, h: 2.2 },
+        { type: 'hedge', x: 85, z: 120, r: 5, h: 2.1 },
+        { type: 'hedge', x: 415, z: 120, r: 5, h: 2.1 },
+        { type: 'hedge', x: 85, z: 380, r: 5, h: 2.1 },
+        { type: 'hedge', x: 415, z: 380, r: 5, h: 2.1 },
+        { type: 'hedge', x: 250, z: 80, r: 5, h: 2.1 },
+        { type: 'hedge', x: 250, z: 420, r: 5, h: 2.1 },
+        { type: 'wall', x: 120, z: 205, r: 5, h: 1.15 },
+        { type: 'wall', x: 380, z: 205, r: 5, h: 1.15 },
+        { type: 'wall', x: 120, z: 295, r: 5, h: 1.15 },
+        { type: 'wall', x: 380, z: 295, r: 5, h: 1.15 },
+        { type: 'wall', x: 180, z: 250, r: 3.5, h: 1.1 },
+        { type: 'wall', x: 320, z: 250, r: 3.5, h: 1.1 },
+        { type: 'wall', x: 180, z: 185, r: 3, h: 1.05 },
+        { type: 'wall', x: 320, z: 185, r: 3, h: 1.05 },
+        { type: 'wall', x: 180, z: 315, r: 3, h: 1.05 },
+        { type: 'wall', x: 320, z: 315, r: 3, h: 1.05 },
+        { type: 'wall', x: 120, z: 175, r: 3, h: 1.1 },
+        { type: 'wall', x: 380, z: 175, r: 3, h: 1.1 },
+        { type: 'wall', x: 120, z: 325, r: 3, h: 1.1 },
+        { type: 'wall', x: 380, z: 325, r: 3, h: 1.1 },
+        { type: 'trench', x: 95, z: 215, x2: 185, z2: 215, w: 1.7, depth: 1.5 },
+        { type: 'trench', x: 95, z: 285, x2: 185, z2: 285, w: 1.7, depth: 1.5 },
+        { type: 'trench', x: 315, z: 215, x2: 405, z2: 215, w: 1.7, depth: 1.5 },
+        { type: 'trench', x: 315, z: 285, x2: 405, z2: 285, w: 1.7, depth: 1.5 },
+        { type: 'trench', x: 220, z: 250, x2: 280, z2: 250, w: 1.8, depth: 1.5 },
+        { type: 'foxhole', x: 90, z: 215, r: 1.8, depth: 1.4 },
+        { type: 'foxhole', x: 190, z: 215, r: 1.8, depth: 1.4 },
+        { type: 'foxhole', x: 90, z: 285, r: 1.8, depth: 1.4 },
+        { type: 'foxhole', x: 190, z: 285, r: 1.8, depth: 1.4 },
+        { type: 'foxhole', x: 310, z: 215, r: 1.8, depth: 1.4 },
+        { type: 'foxhole', x: 410, z: 215, r: 1.8, depth: 1.4 },
+        { type: 'foxhole', x: 310, z: 285, r: 1.8, depth: 1.4 },
+        { type: 'foxhole', x: 410, z: 285, r: 1.8, depth: 1.4 },
+        { type: 'foxhole', x: 200, z: 250, r: 1.8, depth: 1.4 },
+        { type: 'foxhole', x: 300, z: 250, r: 1.8, depth: 1.4 },
+        { type: 'crater', x: 140, z: 250, r: 3.2, depth: 0.8 },
+        { type: 'crater', x: 360, z: 250, r: 3.2, depth: 0.8 },
+        { type: 'crater', x: 250, z: 170, r: 3.2, depth: 0.8 },
+        { type: 'crater', x: 250, z: 330, r: 3.2, depth: 0.8 }
+      ],
+      isOccupied: function (x, z, exceptId) {
+        for (var k = 0; k < order.length; k++) {
+          var b = bodies[order[k]];
+          if (!b.alive || b.id === exceptId) continue;
+          if (dist(b.x, b.z, x, z) < 1.4) return true;
+        }
+        return false;
+      }
+    });
 
     var objectives = [
       { id: 'A', x: 120, z: 250, r: 30 },
@@ -90,9 +111,14 @@
     var bodies = Object.create(null);
     var order = [];
     var effects = [];
+    var grenades = [];
     var stats = {
       shots: 0,
       hits: 0,
+      grenadesThrown: 0,
+      grenadeKills: 0,
+      grenadeHits: 0,
+      explosions: 0,
       kills: { us: 0, ge: 0 },
       captures: [],
       history: []
@@ -127,63 +153,18 @@
       }
       return out;
     }
-    function segmentHitsCircle(ax, az, bx, bz, cx, cz, r) {
-      var dx = bx - ax,
-        dz = bz - az;
-      var len2 = dx * dx + dz * dz || 1e-9;
-      var t = clamp(((cx - ax) * dx + (cz - az) * dz) / len2, 0, 1);
-      var px = ax + dx * t - cx,
-        pz = az + dz * t - cz;
-      return px * px + pz * pz < r * r;
-    }
-    function los(ax, az, bx, bz) {
-      for (var k = 0; k < covers.length; k++) {
-        var c = covers[k];
-        if (segmentHitsCircle(ax, az, bx, bz, c.x, c.z, c.r * 0.78)) return false;
-      }
-      return true;
+    function los(ax, az, bx, bz, stanceA, stanceB) {
+      var ea = terrain.eye(ax, az, stanceA || 'stand');
+      var eb = terrain.eye(bx, bz, stanceB || 'stand');
+      return terrain.los(ax, az, bx, bz, ea, eb);
     }
     function free(x, z, margin) {
-      if (x < 2 || z < 2 || x > size - 2 || z > size - 2) return false;
-      for (var k = 0; k < covers.length; k++) {
-        var c = covers[k];
-        var dx = x - c.x,
-          dz = z - c.z;
-        if (dx * dx + dz * dz < (c.r + margin) * (c.r + margin)) return false;
-      }
-      return true;
+      return terrain.free(x, z, margin);
     }
     function coverInfo(extId, tx, tz, radius, dx, dz) {
       var b = bodies[extId];
       if (!b) return { sheltered: false, spots: [] };
-      var nearestCover = 1e9;
-      for (var nc = 0; nc < covers.length; nc++) {
-        var cd = dist(b.x, b.z, covers[nc].x, covers[nc].z) - covers[nc].r;
-        if (cd < nearestCover) nearestCover = cd;
-      }
-      /* Sheltered means behind cover he is actually using, not merely that
-         some distant hedge crosses the line to the threat. */
-      var sheltered = nearestCover < 4 && !los(b.x, b.z, tx, tz);
-      var spots = [];
-      for (var k = 0; k < covers.length; k++) {
-        var c = covers[k];
-        if (dist(b.x, b.z, c.x, c.z) > radius + c.r + 4) continue;
-        var d = norm(c.x - tx, c.z - tz);
-        var hx = c.x + d.x * (c.r + 1.7),
-          hz = c.z + d.z * (c.r + 1.7);
-        if (!free(hx, hz, 0.7)) continue;
-        var dd = dist(b.x, b.z, hx, hz);
-        if (dd > radius) continue;
-        if (los(hx, hz, tx, tz)) continue; // must actually break the line
-        var forward = ((hx - b.x) * dx + (hz - b.z) * dz) / (dd || 1);
-        var score = 1 - (dd / radius) * 0.55 + forward * 0.28 + (dd < 8 ? 0.16 : 0);
-        spots.push({ x: hx, z: hz, score: score });
-      }
-      spots.sort(function (a, b) {
-        return b.score - a.score;
-      });
-      if (spots.length > 4) spots.length = 4;
-      return { sheltered: sheltered, spots: spots };
+      return terrain.coverInfo(b, tx, tz, radius, dx, dz);
     }
     function norm(x, z) {
       var d = Math.sqrt(x * x + z * z) || 1;
@@ -191,6 +172,9 @@
     }
 
     rt.adapter.cover = coverInfo;
+    rt.adapter.grenadeValue = function (id, tx, tz) {
+      return terrain.grenadeValue(tx, tz);
+    };
 
     /* ---- order of battle ---- */
     function spawnSide(side) {
@@ -292,6 +276,26 @@
       rt.f.safeX[sq] = x;
       rt.f.safeZ[sq] = z;
     }
+    function lineInTrench(sqId, x1, z1, x2, z2) {
+      var sq = rt.idOf(sqId);
+      if (sq < 0) return;
+      var kids = rt.children[sq];
+      var n = 0;
+      for (var k = 0; k < kids.length; k++) if (rt.i.alive[kids[k]]) n++;
+      var idx = 0;
+      for (var j = 0; j < kids.length; j++) {
+        var id = kids[j];
+        if (!rt.i.alive[id]) continue;
+        var t = n <= 1 ? 0.5 : idx / (n - 1);
+        var x = x1 + (x2 - x1) * t;
+        var z = z1 + (z2 - z1) * t;
+        var heading = Math.atan2(x2 - x1, z2 - z1) + Math.PI / 2;
+        moveBodyTo(rt.ext[id], x, z, heading);
+        idx++;
+      }
+      rt.f.safeX[sq] = (x1 + x2) / 2;
+      rt.f.safeZ[sq] = (z1 + z2) / 2;
+    }
     function setupScenario() {
       if (scenario === 'defense') {
         var spots = {
@@ -322,6 +326,29 @@
       } else if (scenario === 'open-cover') {
         if (rt.idOf('us-s0') >= 0) moveSquadTo('us-s0', 100, 190);
         if (rt.idOf('ge-s0') >= 0) moveSquadTo('ge-s0', 100, 310);
+      } else if (scenario === 'trench') {
+        terrain.features.push(
+          { type: 'trench', x: 95, z: 230, x2: 185, z2: 230, w: 1.7, depth: 1.5 },
+          { type: 'trench', x: 95, z: 270, x2: 185, z2: 270, w: 1.7, depth: 1.5 },
+          { type: 'trench', x: 315, z: 230, x2: 405, z2: 230, w: 1.7, depth: 1.5 },
+          { type: 'trench', x: 315, z: 270, x2: 405, z2: 270, w: 1.7, depth: 1.5 }
+        );
+        if (rt.idOf('us-s0') >= 0) lineInTrench('us-s0', 100, 230, 180, 230);
+        if (rt.idOf('us-s1') >= 0) lineInTrench('us-s1', 320, 230, 400, 230);
+        if (rt.idOf('ge-s0') >= 0) lineInTrench('ge-s0', 100, 270, 180, 270);
+        if (rt.idOf('ge-s1') >= 0) lineInTrench('ge-s1', 320, 270, 400, 270);
+      } else if (scenario === 'strongpoint') {
+        if (rt.idOf('ge-s0') >= 0) lineInTrench('ge-s0', 224, 250, 276, 250);
+        if (rt.idOf('us-s0') >= 0) moveSquadTo('us-s0', 200, 200);
+        if (rt.idOf('us-s1') >= 0) moveSquadTo('us-s1', 300, 200);
+        var hq2 = rt.idOf('ge-hq');
+        rt.objBelief[hq2] = rt.objBelief[hq2] || Object.create(null);
+        for (var k2 = 0; k2 < objectives.length; k2++) {
+          objectives[k2].owner = 'ge';
+          var ro2 = rt.objective(objectives[k2].id);
+          if (ro2) ro2.owner = 'ge';
+          rt.objBelief[hq2][objectives[k2].id] = { owner: 'ge', t: 0 };
+        }
       } else if (scenario === 'command-delay') {
         rt.cfg.radioDelay = 4.5;
         rt.cfg.voicePerMetre = 0.03;
@@ -359,7 +386,7 @@
             fz = Math.cos(b.heading);
           var dot = ((o.x - b.x) * fx + (o.z - b.z) * fz) / (d || 1);
           if (d > 12 && dot < 0.38) continue; // ~68 degree focus cone
-          if (!los(b.x, b.z, o.x, o.z)) continue;
+          if (!los(b.x, b.z, o.x, o.z, b.stance, o.stance)) continue;
           visible.push({
             sub: o.idx,
             id: o.id,
@@ -398,6 +425,7 @@
       var speed = it.mode === 'dash' ? 4.7 : it.mode === 'crawl' ? 1.15 : 2.8;
       if (it.stance === 'crouch') speed *= 0.74;
       if (it.stance === 'prone') speed *= 0.42;
+      speed *= terrain.moveCost(b.x, b.z);
       if (rt.f.stress[b.idx] > 0.75) speed *= 0.82;
       var dir = { x: dx / d, z: dz / d };
 
@@ -461,7 +489,7 @@
         tz = b.z + Math.cos(b.aimHeading || b.heading) * 65;
       }
       var d = dist(b.x, b.z, tx, tz);
-      if (d > 120 || !los(b.x, b.z, tx, tz)) return;
+      if (d > 120 || !los(b.x, b.z, tx, tz, b.stance, target ? target.stance : 'crouch')) return;
       b.ammo--;
       b.cooldown = b.role === ROLE.gunner ? 0.2 : 0.7;
       b.flash = 0.08;
@@ -513,7 +541,10 @@
       for (var k = 0; k < witnesses.length; k++) {
         var w = witnesses[k];
         if (w.side === victim.side) continue;
-        if (dist(w.x, w.z, victim.x, victim.z) < 120 && los(w.x, w.z, victim.x, victim.z))
+        if (
+          dist(w.x, w.z, victim.x, victim.z) < 120 &&
+          los(w.x, w.z, victim.x, victim.z, w.stance, victim.stance)
+        )
           rt.signal(w.idx, 'down', { sub: victim.idx });
       }
     }
@@ -544,6 +575,71 @@
       }
     }
 
+    function throwGrenade(b, it) {
+      if (time < rt.f.throwAt[b.idx] || rt.f.grenades[b.idx] <= 0) return;
+      var d = dist(b.x, b.z, it.throwX, it.throwZ);
+      if (d < 5 || d > 68) return;
+      rt.f.grenades[b.idx]--;
+      rt.f.throwAt[b.idx] = time + 9 + rng.next() * 4;
+      grenades.push({
+        x: b.x,
+        z: b.z,
+        sx: b.x,
+        sz: b.z,
+        tx: it.throwX,
+        tz: it.throwZ,
+        t: 0,
+        flight: 0.85 + d / 45,
+        side: b.side,
+        from: b.id
+      });
+      stats.grenadesThrown++;
+      rt.metrics.grenadesThrown++;
+      effects.push({ kind: 'throw', x: b.x, z: b.z, life: 0.2 });
+    }
+
+    function explodeGrenade(g) {
+      stats.explosions++;
+      effects.push({ kind: 'explosion', x: g.tx, z: g.tz, life: 0.7, max: 0.7, r: 11 });
+      rt.noise(g.tx, g.tz, g.side, 190, true);
+      var all = bodyList(null, true);
+      for (var k = 0; k < all.length; k++) {
+        var b = all[k];
+        var d = dist(b.x, b.z, g.tx, g.tz);
+        if (d > 14) continue;
+        var protection = terrain.blastProtection(b.x, b.z, g.tx, g.tz);
+        var damage = 115 * clamp(1 - d / 13, 0, 1) * protection;
+        if (damage >= 1) {
+          b.hp -= damage;
+          b.hitFlash = 0.2;
+          stats.grenadeHits++;
+          rt.signal(b.idx, damage > 18 ? 'hit' : 'suppressed', { x: g.tx, z: g.tz });
+          if (b.hp <= 0) {
+            kill(b, { side: g.side });
+            if (b.side !== g.side) {
+              stats.grenadeKills++;
+              rt.metrics.grenadeKills++;
+            }
+          }
+        } else {
+          rt.signal(b.idx, 'suppressed', { x: g.tx, z: g.tz });
+        }
+      }
+    }
+
+    function updateGrenades(dt) {
+      for (var k = grenades.length - 1; k >= 0; k--) {
+        var g = grenades[k];
+        g.t += dt;
+        g.x = g.sx + (g.tx - g.sx) * Math.min(1, g.t / g.flight);
+        g.z = g.sz + (g.tz - g.sz) * Math.min(1, g.t / g.flight);
+        if (g.t >= g.flight) {
+          explodeGrenade(g);
+          grenades.splice(k, 1);
+        }
+      }
+    }
+
     function execute(dt) {
       for (var e = effects.length - 1; e >= 0; e--) {
         effects[e].life -= dt;
@@ -559,7 +655,9 @@
         b.aimHeading = it.heading;
         moveBody(b, it, dt);
         fireBody(b, it, dt);
+        if (it.throw) throwGrenade(b, it);
       }
+      updateGrenades(dt);
     }
 
     function sampleHistory() {
@@ -608,7 +706,8 @@
         if (tactical.firstContactAt == null) tactical.firstContactAt = time;
         var th = rt.bestTrack(b.idx);
         var cs = rt.coverState && rt.coverState[b.idx];
-        var sheltered = cs && time - cs.t < 2 ? cs.sheltered : !(th && los(b.x, b.z, th.x, th.z));
+        var sheltered =
+          cs && time - cs.t < 2 ? cs.sheltered : !(th && los(b.x, b.z, th.x, th.z, b.stance, 'crouch'));
         if (sheltered) {
           tactical.shelteredSamples++;
           if (tactical.firstShelteredAt == null) tactical.firstShelteredAt = time;
@@ -673,6 +772,10 @@
         kills: stats.kills,
         shots: stats.shots,
         hits: stats.hits,
+        grenades: stats.grenadesThrown,
+        grenadeHits: stats.grenadeHits,
+        grenadeKills: stats.grenadeKills,
+        explosions: stats.explosions,
         accuracy: stats.shots ? +((stats.hits / stats.shots) * 100).toFixed(1) : 0,
         captures: stats.captures,
         objectives: objectives.map(function (o) {
@@ -696,11 +799,13 @@
     return {
       rt: rt,
       tactics: Tactics,
-      covers: covers,
+      covers: terrain.features,
+      terrain: terrain,
       objectives: objectives,
       bodies: bodies,
       order: order,
       effects: effects,
+      grenades: grenades,
       stats: stats,
       dt: dt,
       size: size,
