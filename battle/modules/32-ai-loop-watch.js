@@ -418,8 +418,8 @@
     return n ? { x: x / n, z: z / n } : null;
   }
   /* Each living man's current live order point, keyed by man, for the same-men comparison below.
-     A stable stand-down/release hold is parked authority, not a live order; it is tracked
-     separately so moving between order and parked does not read as gaining/losing an order. */
+     A token-bearing transient stand-down is tracked separately as parked authority; a token-less
+     release hold means the order has ended. */
   function memberOrders(members) {
     var out = {};
     for (var i = 0; i < members.length; i++) {
@@ -431,12 +431,21 @@
     }
     return out;
   }
+  /* A transient stand-down keeps the man's adopted key and is parked authority. A release hold
+     (token-less, reason order-released) is not: it means the order has ended. A token with no
+     live order point is a pending/stale hold, not authority either. */
+  function transientParked(s) {
+    var st = s._movementResolver,
+      hold = st && st.stable,
+      p = s._fireteamDestination || s.orderDestination;
+    return !!(hold && hold.token != null && hold.reason !== 'order-released' && p);
+  }
   function memberParked(members) {
     var out = {};
     for (var i = 0; i < members.length; i++) {
       var s = members[i];
       if (s.dead) continue;
-      if (s._movementResolver && s._movementResolver.stable) out[String(s.id)] = true;
+      if (transientParked(s)) out[String(s.id)] = true;
     }
     return out;
   }
@@ -472,13 +481,27 @@
             same = false;
             break;
           }
-      /* Destination movement is measured only on men with a live order in both samples;
-         parked holds are not moving order points. */
+      /* Destination movement is measured on live orders. If a man was parked by a transient
+         stand-down, compare against his last live order before the parked gap, so a genuinely
+         different destination on resume is still counted. The backward scan stops at a release or
+         any other sample with neither live nor parked authority: those are real boundaries. */
       for (id in b) {
-        if (!a[id]) continue;
-        dx += b[id].x - a[id].x;
-        dz += b[id].z - a[id].z;
-        n++;
+        if (a[id]) {
+          dx += b[id].x - a[id].x;
+          dz += b[id].z - a[id].z;
+          n++;
+          continue;
+        }
+        for (var j = i - 1; j >= 0; j--) {
+          var prior = h[j].orders || {};
+          if (prior[id]) {
+            dx += b[id].x - prior[id].x;
+            dz += b[id].z - prior[id].z;
+            n++;
+            break;
+          }
+          if (!(h[j].parked || {})[id]) break;
+        }
       }
       if (n && Math.hypot(dx / n, dz / n) > threshold) moved++;
       if (!same) population++;

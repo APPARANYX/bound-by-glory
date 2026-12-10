@@ -200,8 +200,9 @@ assert.ok(
 );
 
 /* Parked authority is not a live order, but it is still authority. A man moving between a live
-     order and a stable stand-down/release hold must not read as gaining/losing an order. */
-function runParkedAuthority(search, release) {
+   order and a token-bearing transient stand-down hold that retains his adopted key must not read
+   as gaining/losing an order. A token-less release hold is not authority: it means the order ended. */
+function runParkedAuthority(search, mode) {
   const w = world(search),
     men = w.sq.members;
   men.forEach((s, k) => {
@@ -211,14 +212,16 @@ function runParkedAuthority(search, release) {
     w.b.time = 1 + i;
     men.forEach((s, k) => {
       s.root.position.x = s._slotX + (i % 2 ? 1 : 0);
-      if (release) {
-        /* Order -> released hold: the key is gone but the parked authority remains. */
+      if (mode === 'release') {
+        /* Order -> released hold: the key and authority are gone. */
         s._fireteamDestination = i % 2 ? null : { x: k * 2, z: 40 };
+        s._fireteamPublishKey = i % 2 ? null : 'k' + k;
         s._movementResolver = i % 2 ? { stable: { reason: 'order-released' } } : null;
       } else {
         /* Transient stand-down -> resume: the adopted key is retained throughout. */
-        s._fireteamDestination = { x: k * 2, z: 40 };
-        s._movementResolver = i % 2 ? null : { stable: { reason: 'stand-down' } };
+        s._fireteamDestination = mode === 'no-point' && i % 2 === 0 ? null : { x: k * 2, z: 40 };
+        s._fireteamPublishKey = mode === 'pending-token' && i % 2 === 0 ? 'old-key' : 'k' + k;
+        s._movementResolver = i % 2 === 0 ? { stable: { reason: 'stand-down', token: 'k' + k } } : null;
       }
     });
     w.r.BattleAILoopWatch.sample(w.b);
@@ -227,8 +230,57 @@ function runParkedAuthority(search, release) {
     a => a.kind === 'order-churn' || a.kind === 'order-handoff-churn'
   );
 }
-assert.equal(runParkedAuthority('', true).length, 0, 'a release hold is not a lost order');
-assert.equal(runParkedAuthority('', false).length, 0, 'a stand-down/resume is not a handoff');
+assert.ok(
+  runParkedAuthority('', 'release').some(a => a.kind === 'order-handoff-churn'),
+  'a released hold is a lost order'
+);
+assert.equal(runParkedAuthority('', 'stand-down').length, 0, 'a stand-down/resume is not a handoff');
+assert.equal(
+  runParkedAuthority('', 'pending-token').length,
+  0,
+  'a pending stand-down token still parks the live order authority'
+);
+assert.ok(
+  runParkedAuthority('', 'no-point').some(a => a.kind === 'order-handoff-churn'),
+  'a token without a live order point is not parked authority'
+);
+
+/* A destination change across a transient parked gap is still destination churn: the man came
+   back to a different live order point. */
+function runParkedDestination(search) {
+  const w = world(search),
+    men = w.sq.members;
+  men.forEach((s, k) => {
+    s._slotX = s.root.position.x;
+  });
+  for (let i = 0; i < 16; i++) {
+    w.b.time = 1 + i;
+    men.forEach((s, k) => {
+      s.root.position.x = s._slotX + (i % 2 ? 1 : 0);
+      if (i % 4 === 0) {
+        s._fireteamDestination = { x: k * 2, z: 40 };
+        s._fireteamPublishKey = 'k' + k;
+        s._movementResolver = null;
+      } else if (i % 4 === 2) {
+        s._fireteamDestination = { x: k * 2 + 10, z: 50 };
+        s._fireteamPublishKey = 'k' + k;
+        s._movementResolver = null;
+      } else {
+        /* The adopted order and key remain while transient stand-down parks the man. */
+        s._fireteamPublishKey = 'k' + k;
+        s._movementResolver = { stable: { reason: 'stand-down', token: 'k' + k } };
+      }
+    });
+    w.r.BattleAILoopWatch.sample(w.b);
+  }
+  return w.r.BattleAILoopWatch.alerts(w.b).filter(
+    a => a.kind === 'order-churn' || a.kind === 'order-handoff-churn'
+  );
+}
+assert.ok(
+  runParkedDestination('').some(a => a.kind === 'order-churn'),
+  'a different destination across a parked gap is still order churn'
+);
 
 console.log(
   'PASS order churn counts moved orders on the same men; repeated order handoffs raise their own kind; contact flaps keep identity'
