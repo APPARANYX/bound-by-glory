@@ -93,7 +93,7 @@ class MergeEligibilityTests(unittest.TestCase):
     def test_eligible_docs_with_known_skips(self):
         result = self.report()
         self.assertEqual(result["decision"], "eligible", result)
-        self.assertEqual(result["kit"], "not applicable (allowlisted docs only)")
+        self.assertEqual(result["kit"], "not gated (owner asked first; needs-kit-testing holds)")
         self.assertEqual(set(result["ci_runs"]), {10, 11})
         self.assertEqual(result["deploy_run"], 100)
 
@@ -154,34 +154,48 @@ class MergeEligibilityTests(unittest.TestCase):
         self.p = pr()
         self.hold("routing override", routing_off=True)
 
-    def test_runtime_mixed_config_governance_and_unknown(self):
-        for filename in ("battle/README.md", "scripts/test.md", "docs/agents/working-rules.md",
-                         ".github/workflows/ci.yml", "docs/audits/security.md", "AGENTS.md",
-                         "specs/006-lab/../tasks.md", "docs/reference/../bad.md",
-                         "docs/reference//odd.md", "docs/reference/data.json"):
+    def test_any_plain_path_is_in_scope(self):
+        # Ivan 2026-12-10: every PR, not docs only; the owner is asked before the label goes on.
+        for filename in ("battle/battle-sim.js", "scripts/test.md", "docs/agents/working-rules.md",
+                         ".github/workflows/ci.yml", "AGENTS.md", "docs/reference/data.json"):
             with self.subTest(filename=filename):
                 self.files = [{"filename": filename, "status": "modified"}]
-                self.hold("allowlist")
-                self.assertIn("out of scope", self.report()["kit"])
+                result = self.report()
+                self.assertEqual(result["decision"], "eligible", result)
+
+    def test_malformed_paths_hold(self):
+        for filename in ("specs/006-lab/../tasks.md", "docs/reference//odd.md", "./x.js", ""):
+            with self.subTest(filename=filename):
+                self.files = [{"filename": filename, "status": "modified"}]
+                self.hold("malformed path")
 
     def test_file_status_and_truncated_diff(self):
-        for status in ("removed", "renamed", "copied"):
+        for status in ("added", "removed"):
             self.files = [{"filename": DOC, "status": status}]
-            self.hold("allowlist")
+            self.assertEqual(self.report()["decision"], "eligible", status)
+        self.files = [{"filename": DOC, "status": "renamed", "previous_filename": "docs/reference/old.md"}]
+        self.assertEqual(self.report()["decision"], "eligible")
+        self.files = [{"filename": DOC, "status": "renamed", "previous_filename": "../escape.md"}]
+        self.hold("malformed path")
+        self.files = [{"filename": DOC, "status": "copied"}]
+        self.hold("unsupported file status")
+        self.files = [{"filename": DOC, "status": "modified", "previous_filename": "x.md"}]
+        self.hold("unexpected previous path")
+        self.files = [{"filename": DOC, "status": "modified"}]
         self.p["changed_files"] = 2
         self.hold("truncated")
         self.p["changed_files"] = 0
         self.files = []
         self.hold("empty")
 
-    def test_symlink_or_nonregular_docs(self):
+    def test_symlink_or_nonregular_files(self):
         self.api.regular_blob.return_value = False
-        self.hold("regular Markdown")
+        self.hold("regular file")
 
-    def test_runtime_label_test_passed_never_enables_rollout(self):
+    def test_kit_requested_pr_holds_even_with_test_passed(self):
         self.files = [{"filename": "battle/battle-sim.js", "status": "modified"}]
-        self.p["labels"].append({"name": "test-passed"})
-        self.hold("allowlist")
+        self.p["labels"].extend([{"name": "test-passed"}, {"name": "needs-kit-testing"}])
+        self.hold("blocking label")
 
     def test_missing_workflow(self):
         self.ci.pop()
