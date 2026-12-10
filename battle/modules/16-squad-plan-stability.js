@@ -499,7 +499,6 @@
     'clear-town': 1
   };
   var DEFENSIVE = { capture: 1, defend: 1, hold: 1, 'support-hold': 1 };
-  var EMERGENCY = { retreat: 1, regroup: 1 };
 
   function point(p) {
     return p && isFinite(+p.x) && isFinite(+p.z) ? { x: +p.x, z: +p.z } : null;
