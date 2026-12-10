@@ -221,7 +221,7 @@
         if (c.type === 'trench' || c.type === 'foxhole' || c.type === 'crater') continue;
         if (dist(x, z, c.x, c.z) < c.r + 3) return 0.6;
       }
-      return 0.15;
+      return 0.5;
     }
 
     function blastProtection(x, z, fromX, fromZ) {

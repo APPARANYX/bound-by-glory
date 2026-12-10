@@ -924,6 +924,7 @@
       name !== 'fallback' &&
       f.grenades[c.i] > 0 &&
       c.t >= f.throwAt[c.i] &&
+      (I.parent[c.i] < 0 || c.t - f.squadGrenadeAt[I.parent[c.i]] >= 4) &&
       c.threat &&
       (c.threat.src === 0 || (c.threat.src === 1 && c.threat.conf > 0.55)) &&
       c.threat.d > 8 &&
@@ -943,7 +944,7 @@
           }
         }
       }
-      if (value >= 0.55 && safe) {
+      if (value >= 0.5 && safe) {
         I.throw[c.i] = 1;
         f.throwX[c.i] = c.threat.x;
         f.throwZ[c.i] = c.threat.z;

@@ -191,7 +191,8 @@
       'grenades',
       'throwAt',
       'throwX',
-      'throwZ'
+      'throwZ',
+      'squadGrenadeAt'
     ];
     var i32 = [
       'kind',
@@ -319,7 +320,7 @@
               : 2
           : 0
         : +d.grenades;
-    f.throwAt[i] = 0;
+    f.throwAt[i] = this.rng.range(0, 2);
     f.strength[i] = 1;
     f.lastSeenFriend[i] = -1e9;
     f.lastHeardFriend[i] = -1e9;

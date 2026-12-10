@@ -580,14 +580,19 @@
       var d = dist(b.x, b.z, it.throwX, it.throwZ);
       if (d < 5 || d > 68) return;
       rt.f.grenades[b.idx]--;
-      rt.f.throwAt[b.idx] = time + 9 + rng.next() * 4;
+      rt.f.throwAt[b.idx] = time + 14 + rng.next() * 6;
+      var parent = rt.i.parent[b.idx];
+      if (parent >= 0) rt.f.squadGrenadeAt[parent] = time;
+      var spread = 1.5 + d * 0.07;
+      var tx = clamp(it.throwX + rng.range(-spread, spread), 2, size - 2);
+      var tz = clamp(it.throwZ + rng.range(-spread, spread), 2, size - 2);
       grenades.push({
         x: b.x,
         z: b.z,
         sx: b.x,
         sz: b.z,
-        tx: it.throwX,
-        tz: it.throwZ,
+        tx: tx,
+        tz: tz,
         t: 0,
         flight: 0.85 + d / 45,
         side: b.side,

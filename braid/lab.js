@@ -43,11 +43,11 @@
       note: 'One US rifleman is placed beyond every link with a last rally point. He must discover isolation by unanswered callouts, then fall back cover to cover.'
     },
     'open-cover': {
-      label: 'Open ground / cover drill',
+      label: 'Mixed cover / trench drill',
       squads: 1,
       enemySquads: 1,
       perSquad: 8,
-      note: 'Two squads meet beside usable cover. Exposed-in-contact and sheltered-in-contact are sampled twice per simulated second.'
+      note: 'Two squads meet among hedges, low walls, trenches, foxholes and craters. Exposed-in-contact and sheltered-in-contact are sampled twice per simulated second.'
     },
     'command-delay': {
       label: 'Command delay',
@@ -484,6 +484,9 @@
           );
         if (ex.kind === 'soldier') {
           html += row('hp / ammo', snap.hp + ' / ' + (b.bodies[selected] ? b.bodies[selected].ammo : '?'));
+          html += row('grenades', b.rt.f.grenades[idx]);
+          var feat = b.terrain.featureAt(b.bodies[selected].x, b.bodies[selected].z);
+          html += row('terrain', feat ? feat.type : 'open ground');
           html += row(
             'intent',
             (it.move ? it.mode + ' → ' + it.x.toFixed(0) + ',' + it.z.toFixed(0) : 'hold') + ' · ' + it.stance
