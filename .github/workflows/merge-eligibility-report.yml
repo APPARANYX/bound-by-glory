@@ -4,7 +4,7 @@ name: Merge eligibility report (dry run)
 # The label webhook captures exact-head owner authorization; later CI/deploy
 # completions re-read current state. A missing/expired capture always holds.
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [labeled, unlabeled, synchronize, edited, reopened, ready_for_review, converted_to_draft]
   workflow_run:
@@ -26,21 +26,26 @@ permissions:
 jobs:
   report:
     if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name != 'pull_request_target' ||
-      github.event.label.name == 'auto-merge' ||
-      contains(github.event.pull_request.labels.*.name, 'auto-merge'))
+      (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'pull_request' &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.label.name == 'auto-merge' ||
+      contains(github.event.pull_request.labels.*.name, 'auto-merge')))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
       CI_RISK_ROUTING: ${{ vars.CI_RISK_ROUTING }}
     steps:
-      # Only the trusted workflow's immutable base commit, never the PR head,
-      # its merge ref, or a workflow_run artifact's executable contents.
+      # With pull_request the event's exact base SHA is the source of the
+      # script, never the PR/merge ref. On workflow_run/dispatch use the
+      # trusted main workflow SHA. Both paths have only read permissions.
+      # The main reporter also verifies the PR workflow/script blobs before
+      # trusting a report-only capture artifact.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.workflow_sha }}
+          ref: ${{ github.event.pull_request.base.sha || github.workflow_sha }}
           sparse-checkout: scripts/merge_eligibility.py
           sparse-checkout-cone-mode: false
           persist-credentials: false

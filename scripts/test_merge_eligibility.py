@@ -65,6 +65,7 @@ class MergeEligibilityTests(unittest.TestCase):
         self.api.events.return_value = [label_event()]
         self.api.approval.return_value = approval()
         self.api.regular_blob.return_value = True
+        self.api.blob_sha.return_value = "d" * 40
         self.api.jobs.side_effect = lambda i: self.job_map[i]
         self.api.deploy_runs.return_value = self.deploy
         self.api.pr.return_value = copy.deepcopy(self.p)
@@ -92,7 +93,7 @@ class MergeEligibilityTests(unittest.TestCase):
     def test_eligible_docs_with_known_skips(self):
         result = self.report()
         self.assertEqual(result["decision"], "eligible", result)
-        self.assertEqual(result["kit"], "not applicable (allowlisted docs only)")
+        self.assertEqual(result["kit"], "not gated (owner asked first; needs-kit-testing holds)")
         self.assertEqual(set(result["ci_runs"]), {10, 11})
         self.assertEqual(result["deploy_run"], 100)
 
@@ -153,34 +154,48 @@ class MergeEligibilityTests(unittest.TestCase):
         self.p = pr()
         self.hold("routing override", routing_off=True)
 
-    def test_runtime_mixed_config_governance_and_unknown(self):
-        for filename in ("battle/README.md", "scripts/test.md", "docs/agents/working-rules.md",
-                         ".github/workflows/ci.yml", "docs/audits/security.md", "AGENTS.md",
-                         "specs/006-lab/../tasks.md", "docs/reference/../bad.md",
-                         "docs/reference//odd.md", "docs/reference/data.json"):
+    def test_any_plain_path_is_in_scope(self):
+        # Ivan 2026-12-10: every PR, not docs only; the owner is asked before the label goes on.
+        for filename in ("battle/battle-sim.js", "scripts/test.md", "docs/agents/working-rules.md",
+                         ".github/workflows/ci.yml", "AGENTS.md", "docs/reference/data.json"):
             with self.subTest(filename=filename):
                 self.files = [{"filename": filename, "status": "modified"}]
-                self.hold("allowlist")
-                self.assertIn("out of scope", self.report()["kit"])
+                result = self.report()
+                self.assertEqual(result["decision"], "eligible", result)
+
+    def test_malformed_paths_hold(self):
+        for filename in ("specs/006-lab/../tasks.md", "docs/reference//odd.md", "./x.js", ""):
+            with self.subTest(filename=filename):
+                self.files = [{"filename": filename, "status": "modified"}]
+                self.hold("malformed path")
 
     def test_file_status_and_truncated_diff(self):
-        for status in ("removed", "renamed", "copied"):
+        for status in ("added", "removed"):
             self.files = [{"filename": DOC, "status": status}]
-            self.hold("allowlist")
+            self.assertEqual(self.report()["decision"], "eligible", status)
+        self.files = [{"filename": DOC, "status": "renamed", "previous_filename": "docs/reference/old.md"}]
+        self.assertEqual(self.report()["decision"], "eligible")
+        self.files = [{"filename": DOC, "status": "renamed", "previous_filename": "../escape.md"}]
+        self.hold("malformed path")
+        self.files = [{"filename": DOC, "status": "copied"}]
+        self.hold("unsupported file status")
+        self.files = [{"filename": DOC, "status": "modified", "previous_filename": "x.md"}]
+        self.hold("unexpected previous path")
+        self.files = [{"filename": DOC, "status": "modified"}]
         self.p["changed_files"] = 2
         self.hold("truncated")
         self.p["changed_files"] = 0
         self.files = []
         self.hold("empty")
 
-    def test_symlink_or_nonregular_docs(self):
+    def test_symlink_or_nonregular_files(self):
         self.api.regular_blob.return_value = False
-        self.hold("regular Markdown")
+        self.hold("regular file")
 
-    def test_runtime_label_test_passed_never_enables_rollout(self):
+    def test_kit_requested_pr_holds_even_with_test_passed(self):
         self.files = [{"filename": "battle/battle-sim.js", "status": "modified"}]
-        self.p["labels"].append({"name": "test-passed"})
-        self.hold("allowlist")
+        self.p["labels"].extend([{"name": "test-passed"}, {"name": "needs-kit-testing"}])
+        self.hold("blocking label")
 
     def test_missing_workflow(self):
         self.ci.pop()
@@ -278,17 +293,26 @@ class MergeEligibilityTests(unittest.TestCase):
 
     def test_artifact_provenance(self):
         artifact = {"workflow_run": {"id": 987}}
-        trusted = {"id": 987, "path": gate.REPORTER, "event": "pull_request_target",
+        trusted = {"id": 987, "path": gate.REPORTER, "event": "pull_request",
                    "status": "completed", "conclusion": "success", "run_attempt": 1,
-                   "actor": {"id": gate.OWNER_ID}, "head_sha": MAIN, "head_branch": "main",
-                   "repository": {"id": gate.REPO_ID}, "head_repository": {"id": gate.REPO_ID}}
+                   "actor": {"id": gate.OWNER_ID}, "head_sha": HEAD, "head_branch": "docs-branch",
+                   "repository": {"id": gate.REPO_ID}, "head_repository": {"id": gate.REPO_ID},
+                   "pull_requests": [{"number": 892, "head": self.p["head"], "base": self.p["base"]}]}
         gate.trusted_capture(trusted, approval(), artifact)
-        for update in ({"event": "pull_request"}, {"path": ".github/workflows/ci.yml"},
+        for update in ({"event": "pull_request_target"}, {"pull_requests": []}, {"path": ".github/workflows/ci.yml"},
                        {"actor": {"id": 123}}, {"head_sha": OTHER},
                        {"head_branch": "untrusted"}, {"run_attempt": 2}, {"status": "in_progress"}):
             with self.subTest(update=update):
                 with self.assertRaises(gate.EvidenceError):
                     gate.trusted_capture(dict(trusted, **update), approval(), artifact)
+
+    def test_pr_must_have_unmodified_reporter_and_script(self):
+        self.api.blob_sha.side_effect = lambda sha, path, cache: "e" * 40 if sha == HEAD else "d" * 40
+        self.hold("differs from trusted main")
+
+    def test_reporter_is_never_a_required_pr_check(self):
+        self.ci.append(run(gate.REPORTER, 77, status="in_progress", conclusion=None))
+        self.assertEqual(self.report()["decision"], "eligible")
 
     def test_report_workflow_has_only_read_permissions_and_trusted_checkout(self):
         path = Path(__file__).resolve().parents[1] / gate.REPORTER
@@ -296,7 +320,8 @@ class MergeEligibilityTests(unittest.TestCase):
         # Keep the fast always-run test stdlib-only.
         self.assertIn("permissions:\n  contents: read\n  pull-requests: read\n  issues: read\n  actions: read\n", text)
         self.assertNotIn(": write", text)
-        self.assertIn("ref: ${{ github.workflow_sha }}", text)
+        self.assertIn("ref: ${{ github.event.pull_request.base.sha || github.workflow_sha }}", text)
+        self.assertNotIn("pull_request_target:", text)
         self.assertIn("persist-credentials: false", text)
         self.assertNotIn("github.event.pull_request.head.sha", text)
 

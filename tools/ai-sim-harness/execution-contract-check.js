@@ -466,7 +466,10 @@ gap('A: a trapped man keeps his status and rejoins the squad when his obstructio
   assert.ok(w.O.squad(q, w.b).counts.blocked < 5, 'the squad counts him again');
 });
 
-gap('Review: an older brief order and its physical blocker are not the standing brief failure', () => {
+/* Closed by receipt-gated controller release (?receiptRelease=0 reopens it): a finished controller
+   order no longer ends before the man hears it, so his stuck episode is not restarted by each
+   re-ask and the squad is reported under the first brief. */
+test('Review: an older brief order and its physical blocker are not the standing brief failure', () => {
   const { w, q, sealed } = blockedWorld('?stressAct=0&morale=0&coa=0&fireControl=0', 6);
   w.r.BattleObjectiveSystem.attach(w.b, TWO, {});
   for (let i = 0; i < 160 && !wakes(w, 'execution-blocked', 'us-0').length; i++) w.run(0.5);

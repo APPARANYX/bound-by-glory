@@ -20,11 +20,8 @@ OWNER_ID = 80078290
 OWNER = "Teethree89"
 LABEL = "auto-merge"
 REPORTER = ".github/workflows/merge-eligibility-report.yml"
+REPORTER_SCRIPT = "scripts/merge_eligibility.py"
 SHA = re.compile(r"[0-9a-f]{40}\Z")
-DOC_PATH = re.compile(
-    r"(?:specs/[0-9]{3}-[a-z0-9-]+/(?:spec|plan|tasks|research|data-model|quickstart|checklists/[a-z0-9_-]+)"
-    r"|docs/(?:reference|audits)/[A-Za-z0-9_/-]+)\.md\Z"
-)
 HOLD_LABELS = {
     "needs-kit-testing", "test-failed", "test-mixed", "blocked", "hold",
     "do-not-merge", "do not merge", "wip", "ci-full",
@@ -60,18 +57,26 @@ def labels(pr):
 
 
 def scope_paths(pr, files):
-    """A complete, nonempty diff of regular, allowlisted Markdown only."""
+    """A complete, nonempty diff of plainly named paths (Ivan 2026-12-10: any PR, not docs only).
+
+    Scope is no longer an allowlist: the owner is asked before the label goes on, and only for
+    quick PRs that can merge without review or Kit testing (a needs-kit-testing label holds)."""
     require(isinstance(pr.get("changed_files"), int) and 0 < pr["changed_files"] <= 3000
             and len(files) == pr["changed_files"], "diff missing, truncated or empty")
     paths = []
     for file in files:
-        path = file.get("filename", "")
-        require(bool(DOC_PATH.fullmatch(path)) and ".." not in PurePosixPath(path).parts
-                and not any(part in ("", ".", "..") for part in path.split("/"))
-                and not re.search(r"security|governance|working[-_]rules|agent[-_]rules|constitution", path, re.I)
-                and file.get("status") in ("added", "modified")
-                and not file.get("previous_filename"), "outside docs-only path/status allowlist")
-        paths.append(path)
+        names = [file.get("filename", "")]
+        if file.get("status") == "renamed":
+            names.append(file.get("previous_filename", ""))
+        else:
+            require(not file.get("previous_filename"), "unexpected previous path")
+        for path in names:
+            require(bool(path) and ".." not in PurePosixPath(path).parts
+                    and not any(part in ("", ".", "..") for part in path.split("/")),
+                    "malformed path in diff")
+        require(file.get("status") in ("added", "modified", "removed", "renamed"),
+                "unsupported file status in diff")
+        paths.append(names[0])
     require(len(set(paths)) == len(paths), "duplicate diff entries")
     return paths
 
@@ -129,12 +134,13 @@ def approval_from_event(event, pr, events, workflow_sha, run_id, attempt):
     require(hook.get("updated_at") == last["created_at"], "webhook cannot be bound to label event")
     require(hook.get("number") == pr.get("number") and LABEL in labels(hook) and LABEL in labels(pr)
             and hook.get("head", {}).get("sha") == pr.get("head", {}).get("sha")
+            and hook.get("head", {}).get("ref") == pr.get("head", {}).get("ref")
             and hook.get("base", {}).get("ref") == pr.get("base", {}).get("ref") == "main"
             and hook.get("base", {}).get("sha") == pr.get("base", {}).get("sha") == workflow_sha
             and hook.get("head", {}).get("repo", {}).get("id") == REPO_ID,
             "head/base changed before authorization was captured")
     return {"repository_id": REPO_ID, "owner_id": OWNER_ID, "pr": pr["number"],
-            "head": hook["head"]["sha"], "base": workflow_sha, "label_event_id": last["id"],
+            "head": hook["head"]["sha"], "head_ref": hook["head"]["ref"], "base": workflow_sha, "label_event_id": last["id"],
             "label_at": last["created_at"], "run_id": run_id}
 
 
@@ -144,22 +150,33 @@ def approval_name(pr, last):
 
 def verify_approval(pr, last, approval):
     expected = {"repository_id": REPO_ID, "owner_id": OWNER_ID, "pr": pr["number"],
-                "head": pr["head"]["sha"], "base": pr["base"]["sha"],
+                "head": pr["head"]["sha"], "head_ref": pr["head"]["ref"], "base": pr["base"]["sha"],
                 "label_event_id": last["id"], "label_at": last["created_at"]}
     require(isinstance(approval, dict) and all(approval.get(k) == v for k, v in expected.items())
             and isinstance(approval.get("run_id"), int), "missing or stale exact-head owner evidence")
 
 
 def trusted_capture(run, approval, artifact):
-    require(run.get("path") == REPORTER and run.get("event") == "pull_request_target"
+    # GitHub REST reports the PR head/branch for PR events, not the checked-out
+    # base. Bind both sides to the actual PR association. The caller separately
+    # checks exact workflow/script blob identity against current main.
+    require(run.get("path") == REPORTER and run.get("event") == "pull_request"
             and run.get("status") == "completed" and run.get("conclusion") == "success"
             and run.get("run_attempt") == 1 and run.get("actor", {}).get("id") == OWNER_ID
-            and run.get("head_sha") == approval["base"]
-            and run.get("head_branch") == "main"
+            and run.get("head_sha") == approval["head"]
+            and run.get("head_branch") == approval["head_ref"]
             and run.get("repository", {}).get("id") == REPO_ID
             and run.get("head_repository", {}).get("id") == REPO_ID
-            and run.get("id") == approval["run_id"] == artifact.get("workflow_run", {}).get("id"),
-            "artifact does not come from a trusted main owner-label capture")
+            and run.get("id") == approval["run_id"] == artifact.get("workflow_run", {}).get("id")
+            and any(p.get("number") == approval["pr"]
+                    and p.get("head", {}).get("sha") == approval["head"]
+                    and p.get("head", {}).get("ref") == approval["head_ref"]
+                    and p.get("head", {}).get("repo", {}).get("id") == REPO_ID
+                    and p.get("base", {}).get("ref") == "main"
+                    and p.get("base", {}).get("sha") == approval["base"]
+                    and p.get("base", {}).get("repo", {}).get("id") == REPO_ID
+                    for p in run.get("pull_requests", [])),
+            "artifact does not come from the exact PR/account capture")
 
 
 def require_reviews(reviews):
@@ -205,7 +222,7 @@ def associated_run(run, pr):
 
 
 def require_ci(pr, runs, jobs_for):
-    relevant = [r for r in runs if r.get("event") == "pull_request"
+    relevant = [r for r in runs if r.get("event") == "pull_request" and r.get("path") != REPORTER
                 and r.get("head_sha") == pr["head"]["sha"] and associated_run(r, pr)]
     selected = newest_runs(relevant)
     for path, (must, optional) in CI_JOBS.items():
@@ -298,7 +315,7 @@ class GitHub:
     def jobs(self, run_id):
         return self.pages(f"actions/runs/{run_id}/jobs?filter=latest", "jobs")
 
-    def regular_blob(self, sha, file, cache):
+    def blob_sha(self, sha, file, cache):
         root = self.get(f"git/commits/{sha}")["tree"]["sha"]
         parts = file.split("/")
         tree = root
@@ -309,10 +326,13 @@ class GitHub:
                 cache[tree] = {p["path"]: p for p in result["tree"]}
             entry = cache[tree].get(part, {})
             if index == len(parts) - 1:
-                return entry.get("mode") == "100644" and entry.get("type") == "blob"
-            require(entry.get("type") == "tree", "docs path is not a real directory")
+                return entry.get("sha") if entry.get("mode") in ("100644", "100755") and entry.get("type") == "blob" else None
+            require(entry.get("type") == "tree", "path is not a real directory")
             tree = entry["sha"]
-        return False
+        return None
+
+    def regular_blob(self, sha, file, cache):
+        return bool(self.blob_sha(sha, file, cache))
 
     def deploy_runs(self, sha):
         prefix = "actions/workflows/deploy-50webs-php.yml/runs?branch=main"
@@ -334,7 +354,9 @@ class GitHub:
             try:
                 # Verify workflow/actor before even downloading untrusted bytes.
                 run = self.get(f"actions/runs/{run_id}")
-                trusted_capture(run, {"base": pr["base"]["sha"], "run_id": run_id}, artifact)
+                trusted_capture(run, {"pr": pr["number"], "base": pr["base"]["sha"],
+                                      "head": pr["head"]["sha"], "head_ref": pr["head"]["ref"],
+                                      "run_id": run_id}, artifact)
                 require(0 < artifact.get("size_in_bytes", 0) <= 16384, "approval artifact too large")
                 raw = self.raw(f"actions/artifacts/{artifact['id']}/zip", limit=16384)
                 if artifact.get("digest"):
@@ -354,6 +376,18 @@ class GitHub:
         raise EvidenceError("no trusted exact-head owner capture; remove/reapply label")
 
 
+def require_reporter_identity(api, pr, cache):
+    # A PR workflow definition comes from a PR merge ref. It is not a trusted
+    # approval source merely because it has the right filename. Only an
+    # PR whose workflow and script bytes match current main can
+    # produce a report-only capture. No secret or write token is used.
+    for path in (REPORTER, REPORTER_SCRIPT):
+        base_blob = api.blob_sha(pr["base"]["sha"], path, cache)
+        head_blob = api.blob_sha(pr["head"]["sha"], path, cache)
+        require(bool(base_blob) and base_blob == head_blob,
+                "PR reporter workflow or script differs from trusted main")
+
+
 def evaluate(api, pr, main_sha, open_prs, captured=None, routing_off=False):
     number = pr["number"]
     report = {"pr": number, "head": pr.get("head", {}).get("sha"), "decision": "hold",
@@ -366,10 +400,12 @@ def evaluate(api, pr, main_sha, open_prs, captured=None, routing_off=False):
         cache = {}
         for file in files:
             path = file["filename"]
-            require(api.regular_blob(pr["head"]["sha"], path, cache), "not a regular Markdown blob")
-            if file["status"] == "modified":
+            if file["status"] != "removed":
+                require(api.regular_blob(pr["head"]["sha"], path, cache), "not a regular file blob")
+            if file["status"] in ("modified", "removed"):
                 require(api.regular_blob(pr["base"]["sha"], path, cache), "base path mode is not regular")
-        report["kit"] = "not applicable (allowlisted docs only)"
+        require_reporter_identity(api, pr, cache)
+        report["kit"] = "not gated (owner asked first; needs-kit-testing holds)"
         last = current_label_event(api.events(number))
         approval = captured if captured and captured.get("pr") == number else api.approval(pr, last)
         verify_approval(pr, last, approval)
@@ -390,7 +426,7 @@ def evaluate(api, pr, main_sha, open_prs, captured=None, routing_off=False):
         require(pr.get("mergeable_state") == "clean", "GitHub still reports non-clean mergeability")
         require_stable(pr, api.pr(number), main_sha, api.main())
         require(current_label_event(api.events(number))["id"] == last["id"], "label changed during report")
-        report.update(decision="eligible", reason="all report-only docs gates satisfied")
+        report.update(decision="eligible", reason="all report-only gates satisfied")
     except (EvidenceError, KeyError, TypeError, ValueError, AttributeError) as exc:
         if isinstance(exc, PendingEvidence):
             report["decision"] = "wait"
@@ -403,19 +439,34 @@ def main():
     parser.add_argument("mode", choices=["capture", "report"])
     parser.add_argument("--pr", default="")
     args = parser.parse_args()
-    require(os.environ.get("GITHUB_REPOSITORY") == REPO
-            and os.environ.get("GITHUB_REF") == "refs/heads/main", "reporter must run on trusted main")
+    require(os.environ.get("GITHUB_REPOSITORY") == REPO, "wrong repository")
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    source = os.environ.get("GITHUB_EVENT_NAME")
+    if source == "pull_request":
+        hook = event["pull_request"]
+        require(os.environ.get("GITHUB_REF") == f"refs/pull/{hook['number']}/merge"
+                and hook["base"]["ref"] == "main" and hook["base"]["repo"]["id"] == REPO_ID
+                and hook["head"]["repo"]["id"] == REPO_ID, "not a same-repo PR to main")
+        checkout_sha = hook["base"]["sha"]
+    else:
+        require(source in ("workflow_run", "workflow_dispatch")
+                and os.environ.get("GITHUB_REF") == "refs/heads/main", "not a trusted main event")
+        checkout_sha = os.environ["GITHUB_WORKFLOW_SHA"]
+    require(bool(SHA.fullmatch(checkout_sha)) and
+            subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == checkout_sha,
+            "reporter checkout is not the expected base")
     directory = Path(os.environ["RUNNER_TEMP"]) / "merge-approval"
     approval_file = directory / "approval.json"
     api = GitHub()
     if args.mode == "capture":
-        if os.environ.get("GITHUB_EVENT_NAME") != "pull_request_target" or event.get("action") != "labeled" or event.get("label", {}).get("name") != LABEL:
+        if source != "pull_request" or event.get("action") != "labeled" or event.get("label", {}).get("name") != LABEL:
             return
         try:
             number = event["pull_request"]["number"]
             pr = api.pr(number)
-            approval = approval_from_event(event, pr, api.events(number), os.environ["GITHUB_WORKFLOW_SHA"],
+            scope_paths(pr, api.pages(f"pulls/{number}/files"))
+            require_reporter_identity(api, pr, {})
+            approval = approval_from_event(event, pr, api.events(number), checkout_sha,
                                            int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"]))
             directory.mkdir(exist_ok=True)
             approval_file.write_text(json.dumps(approval), encoding="utf-8")
@@ -457,6 +508,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (EvidenceError, KeyError, TypeError, ValueError, AttributeError):
+    except (EvidenceError, KeyError, TypeError, ValueError, AttributeError, OSError, subprocess.SubprocessError):
         print("Report unavailable: missing or inconsistent evidence; no action taken.", file=sys.stderr)
         sys.exit(1)

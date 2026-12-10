@@ -321,6 +321,16 @@
   var ORDER_DIRECTIONS = !/[?&]orderDirections=(?:0|off|false)(?:&|#|$)/i.test(
     typeof location !== 'undefined' ? location.search || '' : ''
   );
+  /* Spec 005 receipt-gated controller release (#863 follow-up, Ivan's call on #885): when the
+     controller ends a man's movement action, the order he is executing stays live until he hears
+     either its replacement or the release itself through Command Reception. Without this the old
+     order ended at once and he stood or fell back to formation while the replacement was still in
+     the air. ?receiptRelease=0 restores the instant release. */
+  var RECEIPT_RELEASE =
+    ORDER_LIFETIME &&
+    !/[?&]receiptRelease=(?:0|off|false)(?:&|#|$)/i.test(
+      typeof location !== 'undefined' ? location.search || '' : ''
+    );
   function retainedRetreat(sq) {
     /* The provider stands down on either, as the resolver does; so the Squad Leader carries either. */
     return (
@@ -516,7 +526,6 @@
     'clear-town': 1
   };
   var DEFENSIVE = { capture: 1, defend: 1, hold: 1, 'support-hold': 1 };
-  var EMERGENCY = { retreat: 1, regroup: 1 };
 
   function point(p) {
     return p && isFinite(+p.x) && isFinite(+p.z) ? { x: +p.x, z: +p.z } : null;
@@ -1234,6 +1243,98 @@
       var order = a[i] && _controllerMoves.get(a[i]);
       if (order && order.squad === sq) carryControllerMove(sq, battle, a[i], order);
     }
+    settleControllerReleases(sq, battle);
+  }
+  /* Receipt-gated release. An ended controller order the man is still executing waits here, keyed
+     by the man, until his adopted movement envelope moves past the one that carried it: the
+     replacement or the release was heard. A replacement that commits first takes his fields, which
+     ends the wait without a release. Nothing else drives him: this only delays the retirement. */
+  var _pendingReleases = new WeakMap();
+  function settleControllerRelease(s, battle) {
+    var wait = s && _pendingReleases.get(s);
+    if (!wait) return false;
+    var order = wait.order;
+    if (s._fireteamPublishKey !== order.key) {
+      _pendingReleases.delete(s);
+      return false;
+    }
+    var CR = root.BattleCommandReception,
+      adopted =
+        !s.dead &&
+        !s.isPlayer &&
+        s.squad === order.squad &&
+        CR &&
+        CR.movementEnabled &&
+        CR.movementEnabled() &&
+        CR.adoptedView &&
+        CR.adoptedView(s, battle, 'movement', movementScope(s));
+    if (adopted && adopted.envelopeId === wait.envelopeId) {
+      /* Still waiting. A release he was out of reach of is presented again each Squad Command tick, as a
+         live order is carried, so he hears it once a link exists (#902 Kit MIXED: an unreachable release
+         was published once and never retried, leaving him on the ended order for the rest of the battle).
+         A replacement in the air is not touched. */
+      if (!_controllerMoves.get(s) && unreachableRelease(CR, s, battle, order))
+        presentControllerRelease(CR, s, order.squad, battle, order);
+      return false;
+    }
+    _pendingReleases.delete(s);
+    return controllerMovementOwner('Meso controller movement release heard', function () {
+      return retireControllerOrder(s, order);
+    });
+  }
+  function unreachableRelease(CR, s, battle, order) {
+    var rec = CR.peek && CR.peek(s, battle, 'movement', movementScope(s));
+    return !!(rec && rec.unreachable && rec.data && rec.data.publishKey === 'release:' + order.key);
+  }
+  function settleControllerReleases(sq, battle) {
+    var a = (sq && sq.members) || [];
+    for (var i = 0; i < a.length; i++)
+      if (a[i] && _pendingReleases.get(a[i])) settleControllerRelease(a[i], battle);
+  }
+  /* Tell the man his controller order is over. A live replacement is already the newer pending
+     envelope and ends the old order on its own receipt, so no release goes out over it. */
+  function publishControllerRelease(s, order, battle) {
+    var CR = root.BattleCommandReception,
+      sq = order.squad;
+    if (
+      !RECEIPT_RELEASE ||
+      !battle ||
+      !sq ||
+      !s ||
+      s.dead ||
+      s.isPlayer ||
+      s.squad !== sq ||
+      order.standDown ||
+      s._survivalMovementKey ||
+      s._fireteamPublishKey !== order.key ||
+      !(CR && CR.movementEnabled && CR.movementEnabled() && CR.adoptedView)
+    )
+      return false;
+    var scope = movementScope(s),
+      adopted = CR.adoptedView(s, battle, 'movement', scope);
+    if (!adopted || adopted.envelopeId !== s._fireteamAdoptedEnvelope) return false;
+    var live = _controllerMoves.get(s);
+    if (!live || live.squad !== sq) presentControllerRelease(CR, s, sq, battle, order);
+    _pendingReleases.set(s, { order: order, envelopeId: adopted.envelopeId });
+    return true;
+  }
+  /* Present the release envelope. Unless it is already in the air, this publishes it; presenting the same
+     signature again is how Command Reception retries a man who was out of reach, with the delivery clock
+     starting now. */
+  function presentControllerRelease(CR, s, sq, battle, order) {
+    var scope = movementScope(s),
+      key = 'release:' + order.key;
+    if (pendingMovementKey(CR, s, battle, scope) === key) return false;
+    CR.publish(sq, battle, 'movement', [s], {
+      scope: scope,
+      action: 'release',
+      signature: key,
+      reason: 'controller order released',
+      spatial: false,
+      reference: 'none',
+      data: { publishKey: key, release: true, kind: 'release', missionVersion: missionVersion(sq) }
+    });
+    return true;
   }
   /* Anchor-stride replacement: keep the same controller action and order key, update the slot
      point, and let the normal Meso publication/adoption path carry it. The old adopted order stays
@@ -1282,12 +1383,12 @@
     }
     return retired;
   }
-  function endControllerMove(s, order) {
+  function endControllerMove(s, order, battle) {
     return controllerMovementOwner('Meso controller movement release', function () {
       if (ORDER_LIFETIME) {
         if (!s || !order) return true;
         if (_controllerMoves.get(s) === order) _controllerMoves.delete(s);
-        retireControllerOrder(s, order);
+        if (!publishControllerRelease(s, order, battle)) retireControllerOrder(s, order);
         /* The action ended while parked. Its token-bearing stable hold must end with it;
            otherwise it holds the man forever. */
         if (order.standDown && root.BattleMovementResolver && root.BattleMovementResolver.resume)
@@ -2616,7 +2717,11 @@
        controller the anchor, fireteam and forward-line policy below is the provider's. */
     var TC = root.BattleTacticalController;
     /* Phase E E1: a squad no controller has taken yet gets no Meso anchor, slot or forward-line decision. */
-    if (!TC || !TC.dispatch(battle, sq, 'squadCommand')) return;
+    if (!TC || !TC.dispatch(battle, sq, 'squadCommand')) {
+      /* A man still waiting to hear his ended controller order released hears it here too. */
+      settleControllerReleases(sq, battle);
+      return;
+    }
     {
       carryControllerMoves(sq, battle);
       var skill = controllerSkillKind(sq, battle);

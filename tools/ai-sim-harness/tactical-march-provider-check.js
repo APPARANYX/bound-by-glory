@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 'use strict';
-/* March provider (13c, `?tacticalController=new`): the first provider on the tactical controller. It
-   takes the squad, walks the brief's route legs in Meso's formation layout and holds on the last leg,
-   asking only through the owner adapters; without the flag it registers nothing. */
+/* March provider (13c): the first provider on the tactical controller. It takes the squad, walks
+   the brief's route legs in Meso's formation layout and holds on the last leg, asking only through
+   the owner adapters. Phase E E3c removed the legacy switch, so it registers with no flags. */
 const assert = require('node:assert/strict'),
   crypto = require('node:crypto'),
   fs = require('node:fs'),
@@ -642,8 +642,10 @@ test('a defending squad at the commit edge keeps its phase inside the objective 
 });
 
 function snapshot(seed) {
+  /* The pristine arm predates receipt-gated release too, so its own flag is off here; R4's
+     ?stableStandDown=0 alone is pinned against the R4 head in controller-receipt-release-check.js. */
   const w = world(
-    '?stressAct=0&commandRelay=0&scoutsForward=0&tacticalController=new&stableStandDown=0',
+    '?stressAct=0&commandRelay=0&scoutsForward=0&tacticalController=new&stableStandDown=0&receiptRelease=0',
     seed
   );
   w.q.route = [{ x: 0, z: 30 }];
