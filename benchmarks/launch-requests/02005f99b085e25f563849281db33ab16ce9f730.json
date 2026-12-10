@@ -1,0 +1,17 @@
+{
+  "branch": "work/benchmark-launch/pr866-causal",
+  "launch_parent_sha": "20f87b0bc2a3341fcc2c914beb120168b52d0aa0",
+  "launch_sha": "02005f99b085e25f563849281db33ab16ce9f730",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "main-ancestor",
+  "request": {
+    "benchmark": "causal",
+    "ref": "work/spec004-soldier-lab",
+    "seconds": "600",
+    "seeds": "20",
+    "side": "all"
+  },
+  "schema_version": 1,
+  "source_ref": "work/spec004-soldier-lab",
+  "source_sha_at_archive": null
+}
