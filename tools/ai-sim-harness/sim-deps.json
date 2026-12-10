@@ -4473,6 +4473,10 @@
   "battle/camera-controls.js"
  ],
  "tools/ai-sim-harness/preview-runtime-flags-check.js": [
+  "battle/core-runtime.js",
+  "battle/modules/58-strategic-abstract-transport.js",
+  "battle/modules/59-strategic-aerial-recon.js",
+  "battle/modules/59b-strategic-interception.js",
   "tools/ai-sim-harness/module-loader.js"
  ],
  "tools/ai-sim-harness/probe-pack-check.js": [
