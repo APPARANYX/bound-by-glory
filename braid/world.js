@@ -308,7 +308,7 @@
         var t = n <= 1 ? 0.5 : idx / (n - 1);
         var x = x1 + (x2 - x1) * t;
         var z = z1 + (z2 - z1) * t;
-        var heading = Math.atan2(x2 - x1, z2 - z1) + Math.PI / 2;
+        var heading = rt.i.side[sq] === 0 ? 0 : Math.PI;
         moveBodyTo(rt.ext[id], x, z, heading);
         idx++;
       }

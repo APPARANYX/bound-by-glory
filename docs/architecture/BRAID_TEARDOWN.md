@@ -269,16 +269,18 @@ Every switch records time, agent, action, reason, position and score context. Th
 
 | File               |     Lines | Purpose                                                                        |
 | ------------------ | --------: | ------------------------------------------------------------------------------ |
-| `braid/braid.js`   |       989 | Runtime: state, belief, mail, scheduler, commitment, metrics, trace            |
-| `braid/tactics.js` |     1,039 | Doctrine, soldier/squad/force tables, token protocol, allocation, explanations |
-| `braid/world.js`   |       726 | Independent reference body, scenarios, tactical sampling                       |
-| `braid/lab.js`     |       729 | Lab interaction, A/B, metrics, inspector, overlays, export                     |
-| `braid/lab.html`   |       376 | Lab shell                                                                      |
-| `braid/index.html` |       475 | Quick field view                                                               |
-| `braid/run.js`     |       127 | Headless runner                                                                |
-| **Total**          | **4,461** | **Complete experiment, including world and UIs**                               |
+| `braid/braid.js`   |     1,044 | Runtime: state, belief, mail, scheduler, commitment, metrics, trace            |
+| `braid/tactics.js` |     1,140 | Doctrine, soldier/squad/force tables, token protocol, allocation, explanations |
+| `braid/terrain.js` |       360 | Height-aware hedges, low walls, trenches, foxholes, craters                    |
+| `braid/world.js`   |       903 | Independent body: movement, fire, grenades, smoke, scenarios, sampling         |
+| `braid/sprites.js` |       158 | Generated top-down soldier sprites                                             |
+| `braid/lab.js`     |       756 | Lab interaction, A/B, metrics, inspector, overlays, export                     |
+| `braid/lab.html`   |       380 | Lab shell                                                                      |
+| `braid/index.html` |       476 | Quick field view                                                               |
+| `braid/run.js`     |       138 | Headless runner                                                                |
+| **Total**          | **5,355** | **Complete experiment, including world, terrain, sprites and UIs**             |
 
-The decision code is the first two files: **2,028 lines**, versus 36,361 measured in the shipping decision slice. That is the meaningful comparison, not the total with a world and renderer that the old system already has.
+The decision code is the first two files: **2,184 lines**, versus 36,361 measured in the shipping decision slice. That is the meaningful comparison, not the total with a world and renderer that the old system already has.
 
 ### 8.1 Behaviors implemented from the docs
 
@@ -290,15 +292,19 @@ The decision code is the first two files: **2,028 lines**, versus 36,361 measure
 - Leader loss: six-second succession gap, then senior-survivor promotion; published tasks continue, new squad decisions pause.
 - Force allocation with assignment penalties, reserve release, garrison awareness and post-capture hold.
 - Deterministic same-seed replay, restart epoch, staggered heartbeats and a per-step think budget.
+- Height/stance-aware terrain: hedges, low walls, enterable trenches, one-man foxholes and craters. A crouched man is protected by a trench lip; a man firing over a low wall stands and becomes exposed.
+- Fragmentation grenades with arcs, scatter, blast falloff, terrain protection, suppression, friendly-fire risk and per-squad pacing; smoke grenades for leaders and scouts create real LOS-blocking volumes.
+- Generated top-down soldier sprites with stance, role and walk-phase variants. Trench-line and layered strongpoint scenarios exercise the field kit.
 
 ### 8.2 The lab
 
 The lab is part of the PR, not a future promise:
 
-- six scenarios: meeting, prepared defense, cut-off man, open-ground cover, command delay, single-squad duel;
+- Eight scenarios: meeting, prepared defense, trench line, strongpoint assault, cut-off man, mixed-cover drill, command delay, single-squad duel;
 - balanced / cautious / aggressive doctrines;
 - A/B on one seed against another doctrine, slow comms or instant comms;
 - live tactical metrics, candidate-score inspector, belief/cover/vision/message overlays;
+- generated top-down soldier sprites, terrain rendering, grenade arcs and smoke volumes;
 - pause, single-step, 0.25× to 16× speed, JSON export;
 - reachable from branch previews with `preview.php?ref=<branch>&braid=1`.
 
@@ -320,14 +326,14 @@ Ten 240-second meeting runs, standard spawn, then ten with the spawn sides swapp
 
 | Run set       | US wins | GE wins | Draws | Avg survivors US/GE | Avg kills US/GE | Avg captures |
 | ------------- | ------: | ------: | ----: | ------------------: | --------------: | -----------: |
-| Standard      |       5 |       4 |     1 |         28.4 / 30.7 |      9.3 / 11.6 |          2.9 |
-| Spawn-swapped |       3 |       7 |     0 |         29.8 / 30.2 |      9.8 / 10.2 |          2.7 |
+| Standard      |       7 |       2 |     1 |         21.9 / 14.3 |     25.7 / 18.1 |          4.0 |
+| Spawn-swapped |       5 |       5 |     0 |         15.4 / 17.6 |     22.4 / 24.6 |          4.7 |
 
-The sides are close in survivors and kills in both configurations. The remaining win/capture variance is reported, not hidden by choosing a favorable seed.
+The sides trade wins across configurations, but this is not a balance claim: survivor and kill variance is large, and the two configurations do not have identical winners. Average ordnance was 21.8 fragmentation and 16.5 smoke grenades in the standard set, and 24.6 / 18.2 in the swapped set. The point of the experiment is that those differences are visible and inspectable, not hidden.
 
 ### 9.3 Runtime
 
-A 240-second, 80-soldier headless battle completed in about **1.18 s wall time** in this sandbox (roughly 200× real time). This is not comparable to the old browser benchmark: different world, no Babylon, no animation, no navmesh, no assets. It demonstrates that the architecture itself is not the bottleneck.
+A 240-second, 80-soldier headless battle completed in about **2.23 s wall time** in this sandbox (roughly 108× real time) with terrain, grenades and smoke active. This is not comparable to the old browser benchmark: different world, no Babylon, no animation, no navmesh, no assets. It demonstrates that the architecture itself is not the bottleneck.
 
 ### 9.4 What the lab shows
 
@@ -338,6 +344,29 @@ A 240-second, 80-soldier headless battle completed in about **1.18 s wall time**
 - The candidate inspector can explain why a soldier advanced, took cover, bounded or broke.
 
 No claim is made that these are good tactics yet. That is the refinement work the lab is for.
+
+### 9.5 What visual playtesting changed
+
+The first hosted lab was correctly rejected as "dots moving back and forth." Headless checks had passed, but they had not tested the experience. The following changes came from actually running the lab and the trench/strongpoint scenarios:
+
+- Replaced abstract circles with height-aware hedges, low walls, enterable trenches, one-man foxholes and craters.
+- Added generated top-down soldier sprites with stance, role and walk-phase variants.
+- Added fragmentation and smoke grenades, including arcs, scatter, blast protection, suppression, friendly fire, inventory and per-squad pacing.
+- Fixed a terrain clamp bug, cross-trench line-of-sight, a trench-facing bug, and a same-tick reservation bug that let an entire squad throw before the first grenade was recorded.
+- Made A/B start both arms on the same tick.
+- Added trench-line, layered strongpoint and mixed-cover scenarios.
+
+Seed-7 snapshot after those changes (240 s unless noted):
+
+| Scenario             | Result       | Frag / smoke | Sheltered in contact | First fire |
+| -------------------- | ------------ | -----------: | -------------------: | ---------: |
+| Meeting              | US 27, GE 15 |      20 / 16 |                  19% |     53.3 s |
+| Prepared defense     | US 16, GE 12 |      28 / 22 |                  28% |     40.8 s |
+| Trench line (86.6 s) | US 0, GE 11  |       27 / 4 |                  35% |      0.1 s |
+| Strongpoint          | US 6, GE 16  |       10 / 4 |                  56% |      0.2 s |
+| Cut-off (180 s)      | US 1, GE 14  |        9 / 3 |                  12% |     70.5 s |
+
+The strongpoint is deliberately hard: an open-ground frontal assault should not reliably clear a prepared trench line. The trench line is a high-lethality grenade fight. These are tuning scenarios, not balanced game content. The hosted lab was re-run after each change and the console is clean.
 
 ---
 

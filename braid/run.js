@@ -121,6 +121,17 @@ if (json) {
       m.runtime.orderLatencyMax.toFixed(2) +
       's max'
   );
+  console.log(
+    'ordnance: ' +
+      s.grenades +
+      ' frag, ' +
+      s.smokes +
+      ' smoke, ' +
+      s.grenadeHits +
+      ' grenade hits, ' +
+      s.grenadeKills +
+      ' grenade kills'
+  );
 }
 
 // Keep a non-zero exit for a crashed process only; draws are valid results.

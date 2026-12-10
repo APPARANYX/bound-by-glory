@@ -74,16 +74,28 @@ Each agent has eight belief slots with replacement. A heard track cannot evict a
 
 ## Files
 
-| File                  | Role                                                                                               |
-| --------------------- | -------------------------------------------------------------------------------------------------- |
-| `braid.js`            | Runtime: SoA state, beliefs, delayed mail, deadline scheduler, commitment, trace, metrics.         |
-| `tactics.js`          | Doctrine data, utility tables, token protocol, force allocation, soldier post-processing.          |
-| `world.js`            | Reference body: LOS, cover, movement, fire, suppression, objectives, scenarios, tactical sampling. |
-| `run.js`              | Headless runner (experiment, not a test).                                                          |
-| `lab.js` / `lab.html` | Scenario workbench, A/B comparison, metrics, inspector, overlays, export.                          |
-| `index.html`          | Quick field view.                                                                                  |
+| File                  | Role                                                                                             |
+| --------------------- | ------------------------------------------------------------------------------------------------ |
+| `braid.js`            | Runtime: SoA state, beliefs, delayed mail, deadline scheduler, commitment, trace, metrics.       |
+| `tactics.js`          | Doctrine data, utility tables, token protocol, force allocation, soldier post-processing.        |
+| `terrain.js`          | Height-aware hedges, low walls, trenches, foxholes, craters; cover, blast and LOS queries.       |
+| `world.js`            | Reference body: LOS, cover, movement, fire, suppression, grenades, smoke, objectives, scenarios. |
+| `sprites.js`          | Generated top-down soldier sprites with stance, role and walk phase.                             |
+| `run.js`              | Headless runner (experiment, not a test).                                                        |
+| `lab.js` / `lab.html` | Scenario workbench, A/B comparison, metrics, inspector, overlays, export.                        |
+| `index.html`          | Quick field view.                                                                                |
 
-Decision code (`braid.js` + `tactics.js`) is about 2k lines including comments. The whole directory, including the independent world and both UIs, is about 4.4k lines. The shipping AI decision slice measured in the teardown is 36k lines before diagnostics and tooling.
+Decision code (`braid.js` + `tactics.js`) is about 2.4k lines including comments. The whole directory, including the independent world, terrain, sprites and both UIs, is about 5k lines. The shipping AI decision slice measured in the teardown is 36k lines before diagnostics and tooling.
+
+## Field kit
+
+- **Hedges** block movement and sight. **Low walls** are cover you can stand over, crouch behind or be grenaded behind.
+- **Trenches** are enterable: crouch to stay below the lip, fire from a fire-step, and use grenades to clear them.
+- **Foxholes** are one-man cover; **craters** are shallow prone cover.
+- Soldiers are generated top-down sprites with stance, role and walking variants. There are no external assets.
+- Fragmentation grenades have arcs, scatter, blast falloff, terrain protection, suppression and friendly-fire risk.
+- Smoke grenades are carried by leaders and scouts and block line of sight for both sides.
+- New scenarios: trench line, strongpoint assault, and the mixed-cover drill.
 
 ## Adapter contract
 
@@ -96,9 +108,10 @@ rt.signal(id, 'hit' | 'suppressed' | 'death' | 'down' | 'objective' | 'arrive', 
 rt.noise(x, z, side, range, hostileTrack);
 
 // runtime -> world
-var intent = rt.intent(id); // { move, x, z, mode, stance, fire, target, heading }
+var intent = rt.intent(id); // { move, x, z, mode, stance, fire, target, heading, throw, smoke }
 rt.adapter.cover(id, threatX, threatZ, radius, dirX, dirZ);
-// -> { sheltered, spots: [{x, z, score}] }
+// -> { sheltered, spots: [{x, z, stance, type, score}] }
+rt.adapter.grenadeValue(id, x, z); // 0..1 covered-target value
 ```
 
 The world remains authoritative for movement, collision, LOS, ballistics, wounds, animation, transport and objective rules. BRAID never reads hidden enemy state and never writes a destination directly.
@@ -117,7 +130,8 @@ A/B mode runs the same seed and scenario with two doctrines or communication mod
 
 ## Honest limits
 
-- The reference world is 2D and deliberately simple: circular cover, hitscan weapons, no buildings, vehicles, wounds, friendly fire, artillery or animation.
+- The reference world is 2D and deliberately simple: hitscan weapons, simple terrain primitives, no buildings, vehicles, wound locations, artillery or skeletal animation. Sprites are generated, not hand-authored art.
 - It is not evidence that BRAID beats the shipping AI. It is evidence that the architecture runs, explains itself and produces measurable tactical behavior with far less machinery.
+- Playtesting exposed real defects: a terrain clamp bug, cross-trench LOS, a same-tick grenade reservation bug, and a trench-facing bug. They were fixed and the scenarios were re-run. Trench and strongpoint fights are intentionally lethal; they are tuning scenarios, not balanced game content.
 - The cut-off and command-delay scenarios are inspectable, but natural isolation is rare in an open-field reference battle; do not read that as validation of the real game's building/urban cases.
 - No CI, no test suite and no benchmark claims were added for this experiment, per the owner's instruction.

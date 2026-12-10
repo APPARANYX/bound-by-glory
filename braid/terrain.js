@@ -100,7 +100,7 @@
       for (var k = 0; k < features.length; k++) {
         var f = features[k];
         if (f.type === 'trench') {
-          if (bTrench === f && !aTrench && eyeB < 0.45 && dist(ax, az, bx, bz) > 9) return false;
+          if (bTrench === f && aTrench !== f && eyeB < 0.45 && dist(ax, az, bx, bz) > 9) return false;
           continue;
         }
         if (f.type === 'foxhole' || f.type === 'crater') {
@@ -143,8 +143,8 @@
       var eyeHere = eye(x, z, stance);
       var threatEye = 1.55;
       if (f && f.type === 'trench') {
-        var outside = !insideTrench(tx, tz);
-        return outside && eyeHere < 0.45;
+        var tf = insideTrench(tx, tz);
+        return tf !== f && eyeHere < 0.45;
       }
       if (f && (f.type === 'foxhole' || f.type === 'crater')) {
         return eyeHere < 0.45;

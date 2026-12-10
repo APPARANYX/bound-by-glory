@@ -956,6 +956,7 @@
         I.throw[c.i] = 1;
         f.throwX[c.i] = c.threat.x;
         f.throwZ[c.i] = c.threat.z;
+        if (parent >= 0) f.squadGrenadeAt[parent] = c.t;
       }
     }
 
@@ -979,6 +980,7 @@
       I.smoke[c.i] = 1;
       f.smokeX[c.i] = c.x + (sdx / sd) * reach;
       f.smokeZ[c.i] = c.z + (sdz / sd) * reach;
+      if (I.parent[c.i] >= 0) f.squadSmokeAt[I.parent[c.i]] = c.t;
     }
 
     if (c.threat && c.threat.src === 0 && c.threat.sub >= 0) {
