@@ -487,6 +487,19 @@
         cur = st.men.get(id),
         why = yields(sq, s, ctx.sim);
       if (why) {
+        if (cur && cur.kind === 'hold') {
+          /* A hold is already a stationary locomotion claim, not a movement.move order. A bare
+             contact flap keeps it; a real skill/station/ambush handoff still ends it. Rollback
+             restores the old finish/re-publish behavior. */
+          if (STABLE_STAND_DOWN && transientStandDown(why)) {
+            st.stopped.delete(id);
+            continue;
+          }
+          ctx.finish(cur.actionId, why);
+          st.men.delete(id);
+          st.stopped.delete(id);
+          continue;
+        }
         if (cur && transientStandDown(why) && latchStandDown(s, cur, cur.actionId, why)) {
           st.stopped.delete(id);
           continue;

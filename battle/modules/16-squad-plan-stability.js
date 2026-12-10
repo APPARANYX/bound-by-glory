@@ -1247,6 +1247,9 @@
     )
       return false;
     order.point = copy(p);
+    /* carryControllerMove may decline the immediate write while the replacement is pending or the
+       man is parked; the point is already updated and the normal carry path applies it on receipt
+       or resume. Returning true keeps 13c from finishing/re-asking the action. */
     carryControllerMove(sq, battle, s, order);
     return true;
   }

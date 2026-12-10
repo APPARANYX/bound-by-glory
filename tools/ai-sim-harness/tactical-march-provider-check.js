@@ -65,6 +65,10 @@ function tick(w) {
   w.TC.dispatch(w.b, w.q, 'executeMission');
   w.r.SquadAI.updateSquad(w.q, w.b);
 }
+function missionTick(w) {
+  w.TC.dispatch(w.b, w.q, 'executeMission');
+  w.TC.dispatch(w.b, w.q, 'squadCommand');
+}
 function record(w, s) {
   return w.r.BattleCommandReception.peek(s, w.b, 'movement', 'soldier:' + String(s.id));
 }
@@ -283,29 +287,37 @@ test('a final-leg hold survives a bare contact flap; a contact skill still takes
   w.b.time += 0.15;
   w.TC.dispatch(w.b, w.q, 'squadCommand');
   let live = (w.TC.summary(w.b).live || []).filter(a => a.actorId === String(man.id));
-  assert.equal(live.length, 1, 'bare contact does not finish the hold');
+  assert.equal(live.length, 1, 'bare contact between mission ticks does not finish the hold');
   assert.equal(live[0].actionId, hold.actionId, 'the same hold action survives');
   assert.equal(man._movementResolver.combat, proposal, 'the same native hold proposal survives');
+  w.b.time += 0.15;
+  missionTick(w);
+  live = (w.TC.summary(w.b).live || []).filter(a => a.actorId === String(man.id));
+  assert.equal(live.length, 1, 'bare contact on a mission tick does not finish the hold');
+  assert.equal(live[0].actionId, hold.actionId, 'the hold action survives the mission tick too');
   w.r.BattleTacticalContactSkills.wants = () => true;
   w.b.time += 0.15;
-  w.TC.dispatch(w.b, w.q, 'squadCommand');
+  missionTick(w);
   live = (w.TC.summary(w.b).live || []).filter(a => a.actorId === String(man.id));
   assert.equal(live.length, 0, 'a contact skill takes the locomotion resource');
   assert.equal(man._movementResolver.combat, null, 'the hold proposal is released');
 });
 
 test('?stableStandDown=0 restores the old hold finish on a bare contact flap', () => {
-  const { w, man, hold } = finalLegHold(
-    '?stressAct=0&commandRelay=0&scoutsForward=0&tacticalController=new&stableStandDown=0'
-  );
-  assert.ok(hold, 'the man has a live hold action');
-  w.r.BattleTacticalContactSkills.wants = () => false;
-  w.q.inContact = true;
-  man.target = null;
-  w.b.time += 0.15;
-  w.TC.dispatch(w.b, w.q, 'squadCommand');
-  const live = (w.TC.summary(w.b).live || []).filter(a => a.actorId === String(man.id));
-  assert.equal(live.length, 0, 'rollback finishes the hold as before');
+  for (const viaMissionTick of [false, true]) {
+    const { w, man, hold } = finalLegHold(
+      '?stressAct=0&commandRelay=0&scoutsForward=0&tacticalController=new&stableStandDown=0'
+    );
+    assert.ok(hold, 'the man has a live hold action');
+    w.r.BattleTacticalContactSkills.wants = () => false;
+    w.q.inContact = true;
+    man.target = null;
+    w.b.time += 0.15;
+    if (viaMissionTick) missionTick(w);
+    else w.TC.dispatch(w.b, w.q, 'squadCommand');
+    const live = (w.TC.summary(w.b).live || []).filter(a => a.actorId === String(man.id));
+    assert.equal(live.length, 0, 'rollback finishes the hold as before');
+  }
 });
 
 test('a refusal is listed while it lasts and asked again once it clears, with no retry of accepted orders', () => {
