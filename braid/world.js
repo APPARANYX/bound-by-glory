@@ -85,16 +85,83 @@
         { type: 'crater', x: 360, z: 250, r: 3.2, depth: 0.8 },
         { type: 'crater', x: 250, z: 170, r: 3.2, depth: 0.8 },
         { type: 'crater', x: 250, z: 330, r: 3.2, depth: 0.8 }
-      ],
-      isOccupied: function (x, z, exceptId) {
-        for (var k = 0; k < order.length; k++) {
-          var b = bodies[order[k]];
-          if (!b.alive || b.id === exceptId) continue;
-          if (dist(b.x, b.z, x, z) < 1.4) return true;
-        }
-        return false;
-      }
+      ].concat(mapStructures()),
+      isOccupied: isClaimed
     });
+
+    /* Rectangular terrain: concrete walls, hedgerows, farm buildings. Mirrored
+       on both axes so neither side owns the better ground. */
+    function mapStructures() {
+      var out = [];
+      function mirror4(f) {
+        [
+          [1, 1],
+          [-1, 1],
+          [1, -1],
+          [-1, -1]
+        ].forEach(function (m) {
+          var g = {};
+          for (var k in f) g[k] = f[k];
+          g.x = 250 + (f.x - 250) * m[0];
+          g.z = 250 + (f.z - 250) * m[1];
+          if (m[0] * m[1] < 0) g.a = -(f.a || 0);
+          out.push(g);
+        });
+      }
+      Terrain.building({ x: 120, z: 250, w: 22, d: 14, a: 0, doors: ['front', 'back'] }).forEach(
+        function (p) {
+          out.push(p);
+        }
+      );
+      Terrain.building({ x: 380, z: 250, w: 22, d: 14, a: 0, doors: ['front', 'back'] }).forEach(
+        function (p) {
+          out.push(p);
+        }
+      );
+      [110, 390].forEach(function (z) {
+        Terrain.building({ x: 250, z: z, w: 11, d: 8, a: 0, doors: ['front', 'back'], kind: 'shed' }).forEach(
+          function (p) {
+            out.push(p);
+          }
+        );
+      });
+      // Concrete yard walls flank the central trench; two more pairs screen the lanes.
+      out.push({ type: 'cwall', x: 250, z: 234, hw: 12, hd: 0.35, a: 0, h: 1.35 });
+      out.push({ type: 'cwall', x: 250, z: 266, hw: 12, hd: 0.35, a: 0, h: 1.35 });
+      mirror4({ type: 'cwall', x: 205, z: 198, hw: 7, hd: 0.35, a: 0, h: 1.35 });
+      // Field hedgerows with a wide gate in the middle.
+      mirror4({ type: 'hedgerow', x: 130, z: 160, hw: 40, hd: 1.2, a: 0, h: 2.0 });
+      return out;
+    }
+
+    /* Cover claims: every body, and the cover spot each is committed to, is
+       a reserved point. Rebuilt once per simulated step. */
+    var claimCache = { t: -1, list: [] };
+    function claimList() {
+      if (claimCache.t === time) return claimCache.list;
+      var list = [];
+      for (var k = 0; k < order.length; k++) {
+        var b = bodies[order[k]];
+        if (!b.alive) continue;
+        list.push({ id: b.id, x: b.x, z: b.z });
+        var f = rt.f,
+          i = b.idx;
+        if (f.coverSetAt[i] > 0 && time - f.coverSetAt[i] < 10)
+          list.push({ id: b.id, x: f.coverX[i], z: f.coverZ[i] });
+      }
+      claimCache = { t: time, list: list };
+      return list;
+    }
+    function isClaimed(x, z, exceptId) {
+      var l = claimList();
+      for (var k = 0; k < l.length; k++) {
+        if (l[k].id === exceptId) continue;
+        var dx = l[k].x - x,
+          dz = l[k].z - z;
+        if (dx * dx + dz * dz < 2.9) return true;
+      }
+      return false;
+    }
 
     var objectives = [
       { id: 'A', x: 120, z: 250, r: 30 },
@@ -191,6 +258,9 @@
     }
 
     rt.adapter.cover = coverInfo;
+    rt.adapter.spotTaken = function (id, x, z) {
+      return isClaimed(x, z, id);
+    };
     rt.adapter.grenadeValue = function (id, tx, tz) {
       return terrain.grenadeValue(tx, tz);
     };
@@ -277,6 +347,23 @@
       rt.f.safeX[b.idx] = x;
       rt.f.safeZ[b.idx] = z;
     }
+    /* Nobody stands inside a wall: settle a body onto the nearest open ground. */
+    function settleBody(b) {
+      if (free(b.x, b.z, 0.5)) return;
+      for (var r = 0.75; r <= 16; r += 0.75)
+        for (var k = 0; k < 16; k++) {
+          var ang = (k / 16) * Math.PI * 2 + b.idx * 0.37;
+          var nx = b.x + Math.sin(ang) * r,
+            nz = b.z + Math.cos(ang) * r;
+          if (free(nx, nz, 0.7)) {
+            b.x = nx;
+            b.z = nz;
+            rt.f.x[b.idx] = nx;
+            rt.f.z[b.idx] = nz;
+            return;
+          }
+        }
+    }
     function moveSquadTo(sqId, x, z) {
       var sq = rt.idOf(sqId);
       if (sq < 0) return;
@@ -294,6 +381,21 @@
       }
       rt.f.safeX[sq] = x;
       rt.f.safeZ[sq] = z;
+    }
+    /* Eight men inside a farmhouse: two ranks of four, facing the enemy. */
+    function garrison(sqId, bx, bz) {
+      var sq = rt.idOf(sqId);
+      if (sq < 0) return;
+      var kids = rt.children[sq],
+        n = 0;
+      kids.forEach(function (id) {
+        var col = n % 4,
+          rank = Math.floor(n / 4);
+        moveBodyTo(rt.ext[id], bx - 6 + col * 4, bz + (rank ? 2.8 : -2.8), rt.i.side[sq] === 0 ? 0 : Math.PI);
+        n++;
+      });
+      rt.f.safeX[sq] = bx;
+      rt.f.safeZ[sq] = bz;
     }
     function lineInTrench(sqId, x1, z1, x2, z2) {
       var sq = rt.idOf(sqId);
@@ -371,12 +473,31 @@
           if (ro2) ro2.owner = 'ge';
           rt.objBelief[hq2][objectives[k2].id] = { owner: 'ge', t: 0 };
         }
+      } else if (scenario === 'village') {
+        // GE garrisons both farmhouses and the central yard; US attacks from the south.
+        garrison('ge-s0', 120, 250);
+        garrison('ge-s1', 380, 250);
+        if (rt.idOf('ge-s2') >= 0) lineInTrench('ge-s2', 224, 250, 276, 250);
+        if (rt.idOf('us-s0') >= 0) moveSquadTo('us-s0', 150, 120);
+        if (rt.idOf('us-s1') >= 0) moveSquadTo('us-s1', 250, 100);
+        if (rt.idOf('us-s2') >= 0) moveSquadTo('us-s2', 350, 120);
+        var hq3 = rt.idOf('ge-hq');
+        rt.objBelief[hq3] = rt.objBelief[hq3] || Object.create(null);
+        for (var k3 = 0; k3 < objectives.length; k3++) {
+          objectives[k3].owner = 'ge';
+          var ro3 = rt.objective(objectives[k3].id);
+          if (ro3) ro3.owner = 'ge';
+          rt.objBelief[hq3][objectives[k3].id] = { owner: 'ge', t: 0 };
+        }
       } else if (scenario === 'command-delay') {
         rt.cfg.radioDelay = 4.5;
         rt.cfg.voicePerMetre = 0.03;
       }
     }
     setupScenario();
+    order.forEach(function (id) {
+      settleBody(bodies[id]);
+    });
 
     function perception() {
       var all = bodyList(null, true);
@@ -440,10 +561,45 @@
     function moveBody(b, it, dt) {
       b.moving = false;
       if (!it.move) return;
-      var dx = it.x - b.x,
-        dz = it.z - b.z;
+      settleBody(b);
+      /* Walls are crossed at doors: a goal on the other side of a building
+         wall becomes a waypoint at the nearest door. */
+      var rp = terrain.route(b.x, b.z, it.x, it.z),
+        wp = null;
+      if (rp) {
+        if (!b.rs || b.rs.id !== rp.id || time - b.rs.t > 10) b.rs = { id: rp.id, stage: 0, t: time };
+        if (b.rs.stage === 0 && dist(b.x, b.z, rp.first.x, rp.first.z) < 1.3) b.rs.stage = 1;
+        wp = b.rs.stage === 0 ? rp.first : rp.second;
+      } else b.rs = null;
+      var gx = wp ? wp.x : it.x,
+        gz = wp ? wp.z : it.z;
+      /* A wall across the straight line means a planned path around it. The
+         check is twice a second per man; plans are cached and budgeted. */
+      if (time >= (b.navCheckAt || 0)) {
+        b.navCheckAt = time + 0.5 + (b.idx % 5) * 0.05;
+        b.needPath = terrain.segmentBlocked(b.x, b.z, gx, gz, 0.55);
+        if (!b.needPath) b.nav = null;
+      }
+      if (b.needPath) {
+        var nv = b.nav;
+        if (!nv || dist(nv.gx, nv.gz, gx, gz) > 4 || time - nv.t > 8 || nv.i >= nv.pts.length) {
+          if (navBudget > 0) {
+            navBudget--;
+            var pts = terrain.path(b.x, b.z, gx, gz, 30000);
+            nv = b.nav = { pts: pts || [], i: 0, gx: gx, gz: gz, t: time };
+          }
+        }
+        if (nv && nv.pts.length) {
+          while (nv.i < nv.pts.length - 1 && dist(b.x, b.z, nv.pts[nv.i].x, nv.pts[nv.i].z) < 1.3) nv.i++;
+          gx = nv.pts[nv.i].x;
+          gz = nv.pts[nv.i].z;
+        }
+      }
+      var dx = gx - b.x,
+        dz = gz - b.z;
       var d = Math.sqrt(dx * dx + dz * dz);
-      if (d < 0.9) return;
+      if (d < 0.9 && !wp && !b.needPath) return;
+      if (d < 0.05) return;
       var speed = it.mode === 'dash' ? 4.7 : it.mode === 'crawl' ? 1.15 : 2.8;
       if (it.stance === 'crouch') speed *= 0.74;
       if (it.stance === 'prone') speed *= 0.42;
@@ -713,7 +869,60 @@
       }
     }
 
+    /* Hard body clearance. Soft repulsion steers; this guarantees two living
+       men never share ground, whatever the AI asked for. Deterministic order. */
+    var BODY_GAP = 0.9;
+    function separate() {
+      var all = bodyList(null, true);
+      for (var pass = 0; pass < 2; pass++) {
+        for (var i = 0; i < all.length; i++) {
+          var a = all[i];
+          for (var j = i + 1; j < all.length; j++) {
+            var c = all[j];
+            var dx = a.x - c.x;
+            if (dx > BODY_GAP || dx < -BODY_GAP) continue;
+            var dz = a.z - c.z,
+              d2 = dx * dx + dz * dz;
+            if (d2 >= BODY_GAP * BODY_GAP) continue;
+            var d = Math.sqrt(d2);
+            var nx, nz;
+            if (d < 1e-3) {
+              var ang = (a.idx * 2.399 + c.idx) % (Math.PI * 2);
+              nx = Math.sin(ang);
+              nz = Math.cos(ang);
+              d = 0;
+            } else {
+              nx = dx / d;
+              nz = dz / d;
+            }
+            var push = (BODY_GAP - d) / 2 + 0.01;
+            // A man who is moving yields less than one standing still.
+            var wa = a.moving ? 0.35 : 1,
+              wc = c.moving ? 0.35 : 1,
+              ws = wa + wc;
+            var pa = (push * 2 * wa) / ws,
+              pc = (push * 2 * wc) / ws;
+            var aOk = free(a.x + nx * pa, a.z + nz * pa, 0.45);
+            var cOk = free(c.x - nx * pc, c.z - nz * pc, 0.45);
+            // If one man is pinned against a wall the other takes the whole push.
+            if (aOk && !cOk) pa += pc;
+            if (cOk && !aOk) pc += pa;
+            if (aOk || (cOk && free(a.x + nx * pa, a.z + nz * pa, 0.45))) {
+              a.x += nx * pa;
+              a.z += nz * pa;
+            }
+            if (cOk || (aOk && free(c.x - nx * pc, c.z - nz * pc, 0.45))) {
+              c.x -= nx * pc;
+              c.z -= nz * pc;
+            }
+          }
+        }
+      }
+    }
+
+    var navBudget = 0;
     function execute(dt) {
+      navBudget = 4;
       for (var e = effects.length - 1; e >= 0; e--) {
         effects[e].life -= dt;
         if (effects[e].life <= 0) effects.splice(e, 1);
@@ -733,6 +942,7 @@
         if (it.throw) throwGrenade(b, it);
         if (it.smoke) throwSmoke(b, it);
       }
+      separate();
       updateGrenades(dt);
     }
 

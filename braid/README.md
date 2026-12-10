@@ -95,7 +95,13 @@ Decision code (`braid.js` + `tactics.js`) is about 2.4k lines including comments
 - Soldiers are generated top-down sprites with stance, role and walking variants. There are no external assets.
 - Fragmentation grenades have arcs, scatter, blast falloff, terrain protection, suppression and friendly-fire risk.
 - Smoke grenades are carried by leaders and scouts and block line of sight for both sides.
-- New scenarios: trench line, strongpoint assault, and the mixed-cover drill.
+- **Concrete walls, hedgerows and farm buildings** are oriented rectangles, not circles. Buildings have a floor, walls with door gaps, and window sills you crouch behind and stand to fire over. Men cross walls only at doors.
+- **Hard body clearance:** two living men never share ground. Cover spots are claimed, so nobody is offered or sent to a spot someone else holds.
+- **Committed firing spots:** a man picks a spot once, keeps it until he arrives or loses it, then dwells before the next hop. A routed man commits to one retreat point instead of flipping between "run home" and "run away".
+- **Pathfinding** (grid A\*, only when a wall blocks the straight line) with door routing, so long walls are walked around, not ground against.
+- New scenarios: trench line, strongpoint assault, village assault, and the mixed-cover drill.
+
+`node braid/measure.js [other-checkout]` reports stacking, direction reversals and stuck men per scenario, for before/after comparison.
 
 ## Adapter contract
 

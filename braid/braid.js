@@ -178,6 +178,8 @@
       'coverX',
       'coverZ',
       'coverSetAt',
+      'coverHoldUntil',
+      'coverHoldFor',
       'tokenRest',
       'reportAt',
       'sitrepAt',
@@ -913,7 +915,15 @@
       f.actionStart[i] = this.t;
       f.commitUntil[i] = this.t + (a.min || 0);
       I.desiredStance[i] = -1;
-      f.coverSetAt[i] = 0;
+      // Keep a committed firing spot across the actions that use one.
+      if (
+        a.id !== 'cover' &&
+        a.id !== 'advance' &&
+        a.id !== 'bound' &&
+        a.id !== 'engage' &&
+        a.id !== 'support'
+      )
+        f.coverSetAt[i] = 0;
       this.actionName[i] = a.id;
       if (a.id === 'cover') this.metrics.coverSelections++;
       if (a.id === 'withdraw') this.metrics.withdrawals++;

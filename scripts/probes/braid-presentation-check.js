@@ -17,10 +17,15 @@ const movement = source.slice(
 );
 function move(body, intent, neighbours = [], free = () => true) {
   const context = {
-    terrain: { moveCost: () => 1 },
+    // Open ground: no door route, no wall across the line, nothing to path around.
+    terrain: { moveCost: () => 1, route: () => null, segmentBlocked: () => false, path: () => null },
     rt: { f: { stress: [0] } },
     bodyList: () => [body, ...neighbours],
-    free
+    free,
+    settleBody: () => {},
+    time: 0,
+    navBudget: 0,
+    dist: (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz)
   };
   vm.createContext(context);
   vm.runInContext(movement + '\nthis.move = moveBody;', context);
@@ -88,7 +93,12 @@ function replay(render) {
       if (!body.alive || !body.previous) continue;
       const displacement = Math.hypot(body.x - body.previous.x, body.z - body.previous.z);
       assert.ok(displacement <= 4.7 * b.dt + 1e-9, 'physical displacement stays within speed bound');
-      if (!body.moving) assert.ok(displacement < 1e-10, 'idle never travels');
+      // An idle man never walks: his gait distance is unchanged. He may be shoved off
+      // another man's ground by body separation, but never farther than one body gap.
+      if (!body.moving) {
+        assert.equal(body.travel, body.previous.travel, 'idle never advances his gait');
+        assert.ok(displacement <= 0.9, 'idle displacement is only separation from a neighbour');
+      }
       if (render) for (const alpha of [0, 0.25, 0.5, 0.75, 1]) Presentation.pose(body, alpha);
     }
   }

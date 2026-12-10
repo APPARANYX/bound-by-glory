@@ -231,7 +231,56 @@
     };
   }
 
+  /* A man picks a firing spot once and keeps it. Re-scoring spots every think
+     made targets flip as he moved (the "bouncing"); now a committed spot is
+     kept until he arrives, someone else takes it, or ten seconds pass. */
+  function spotTaken(c, x, z) {
+    var a = c.rt.adapter.spotTaken;
+    return a ? a(c.rt.ext[c.i], x, z) : false;
+  }
+  function commitSpot(c, spot) {
+    var f = c.rt.f;
+    f.coverX[c.i] = spot.x;
+    f.coverZ[c.i] = spot.z;
+    f.coverSetAt[c.i] = c.t;
+    c.rt.i.coverStanceTarget[c.i] = spot.stance === 'prone' ? 2 : 1;
+  }
+  function heldSpot(c) {
+    var f = c.rt.f,
+      i = c.i;
+    if (!(f.coverSetAt[i] > 0) || c.t - f.coverSetAt[i] > 10) return null;
+    var x = f.coverX[i],
+      z = f.coverZ[i];
+    if (spotTaken(c, x, z)) return null;
+    return { x: x, z: z, stance: ['stand', 'crouch', 'prone'][c.rt.i.coverStanceTarget[i]] || 'crouch' };
+  }
+  /* Arrival starts a dwell: he stays, fires and recovers before the next hop. */
+  function arriveDwell(c, min, spread) {
+    var f = c.rt.f,
+      i = c.i;
+    if (f.coverHoldFor[i] !== f.coverSetAt[i]) {
+      f.coverHoldFor[i] = f.coverSetAt[i];
+      f.coverHoldUntil[i] = c.t + min + c.rt.rng.range(0, spread);
+    }
+    return f.coverHoldUntil[i] > c.t;
+  }
+  function holdingSpot(c) {
+    var f = c.rt.f,
+      i = c.i;
+    return (
+      f.coverSetAt[i] > 0 &&
+      f.coverHoldFor[i] === f.coverSetAt[i] &&
+      f.coverHoldUntil[i] > c.t &&
+      dist(c.x, c.z, f.coverX[i], f.coverZ[i]) < 1.8
+    );
+  }
+
   function coverToward(c, tx, tz) {
+    var held = heldSpot(c);
+    if (held) {
+      if (dist(c.x, c.z, held.x, held.z) > 1.3) return held;
+      if (arriveDwell(c, 1.2, 1.8)) return held;
+    }
     var cov = coverFor(c);
     if (!cov.spots.length) return null;
     var current = dist(c.x, c.z, tx, tz),
@@ -249,6 +298,7 @@
         best = s;
       }
     }
+    if (best) commitSpot(c, best);
     return best;
   }
 
@@ -291,9 +341,22 @@
         var f = c.rt.f;
         var x = f.safeX[c.i],
           z = f.safeZ[c.i];
-        if (c.threat && dist(c.x, c.z, x, z) < 2) {
-          x = c.x - (c.threat.x - c.x);
-          z = c.z - (c.threat.z - c.z);
+        /* The safe point only helps if it is farther from the threat than he is.
+           Otherwise he runs clear along a retreat point he commits to, instead of
+           flipping between "run home" and "run away" every think. */
+        if (c.threat && dist(x, z, c.threat.x, c.threat.z) < c.threatDist + 6) {
+          var held = heldSpot(c);
+          if (held && dist(c.x, c.z, held.x, held.z) > 2) {
+            x = held.x;
+            z = held.z;
+          } else {
+            var rx = c.x - c.threat.x,
+              rz = c.z - c.threat.z,
+              rd = Math.sqrt(rx * rx + rz * rz) || 1;
+            x = clamp(c.x + (rx / rd) * 40, 6, 494);
+            z = clamp(c.z + (rz / rd) * 40, 6, 494);
+            commitSpot(c, { x: x, z: z, stance: 'stand' });
+          }
         }
         moveTo(c, x, z, 'dash');
       }
@@ -328,9 +391,14 @@
         }
         if (c.contact) {
           var cov = coverFor(c);
-          if (cov.spots.length) {
-            useCoverStance(c, cov.spots[0]);
-            moveTo(c, cov.spots[0].x, cov.spots[0].z, 'dash');
+          var fb = heldSpot(c);
+          if (!fb && cov.spots.length) {
+            fb = cov.spots[0];
+            commitSpot(c, fb);
+          }
+          if (fb) {
+            useCoverStance(c, fb);
+            moveTo(c, fb.x, fb.z, 'dash');
             return;
           }
         }
@@ -345,6 +413,9 @@
         return c.contact && !!c.threat;
       },
       score: function (c) {
+        // Arrived and dwelling: stay put and fight from it. Outranks everything
+        // except an ordered bound, so cover is not abandoned the moment it works.
+        if (holdingSpot(c)) return 0.92;
         var cov = coverFor(c);
         if (c._cover.sheltered || !cov.spots.length) return 0;
         var D = c.doctrine;
@@ -364,22 +435,12 @@
         var rt = c.rt,
           f = rt.f,
           I = rt.i;
-        var target = null;
-        if (f.coverSetAt[c.i] > 0 && c.t - f.coverSetAt[c.i] < 6) {
-          target = {
-            x: f.coverX[c.i],
-            z: f.coverZ[c.i],
-            stance: ['stand', 'crouch', 'prone'][I.coverStanceTarget[c.i]] || 'crouch'
-          };
-        } else {
+        var target = heldSpot(c);
+        if (!target) {
           var cov = coverFor(c);
           if (cov.spots.length) {
-            var spot = cov.spots[0];
-            f.coverX[c.i] = spot.x;
-            f.coverZ[c.i] = spot.z;
-            f.coverSetAt[c.i] = c.t;
-            I.coverStanceTarget[c.i] = spot.stance === 'prone' ? 2 : 1;
-            target = spot;
+            target = cov.spots[0];
+            commitSpot(c, target);
           }
         }
         if (!target) {
@@ -387,7 +448,8 @@
           return;
         }
         useCoverStance(c, target);
-        if (dist(c.x, c.z, target.x, target.z) < 1.2) {
+        if (dist(c.x, c.z, target.x, target.z) < 1.3) {
+          arriveDwell(c, 3.5, 4);
           rt.hold(c.i);
           return;
         }
@@ -414,18 +476,23 @@
           c.rt.hold(c.i);
           return;
         }
-        var cov = coverFor(c);
-        if (cov.spots.length && dist(cov.spots[0].x, cov.spots[0].z, x, z) < 9) {
-          useCoverStance(c, cov.spots[0]);
-          x = cov.spots[0].x;
-          z = cov.spots[0].z;
-        } else {
-          var next = coverToward(c, x, z);
-          if (next) {
-            useCoverStance(c, next);
-            x = next.x;
-            z = next.z;
+        var spot = heldSpot(c);
+        if (spot && dist(spot.x, spot.z, x, z) > 12) spot = null;
+        if (!spot) {
+          var cov = coverFor(c);
+          for (var s = 0; s < cov.spots.length; s++) {
+            if (dist(cov.spots[s].x, cov.spots[s].z, x, z) < 9) {
+              spot = cov.spots[s];
+              commitSpot(c, spot);
+              break;
+            }
           }
+          if (!spot) spot = coverToward(c, x, z);
+        }
+        if (spot) {
+          useCoverStance(c, spot);
+          x = spot.x;
+          z = spot.z;
         }
         moveTo(c, x, z, 'dash');
       }

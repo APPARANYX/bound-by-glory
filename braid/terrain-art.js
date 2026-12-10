@@ -8,7 +8,7 @@
   function painter() {
     var cache, key;
     return function (ctx, xy, scale, features, size) {
-      var nextKey = scale + ':' + size + ':' + JSON.stringify(features);
+      var nextKey = scale + ':' + size + ':' + features.length;
       if (nextKey !== key) {
         cache = document.createElement('canvas');
         cache.width = cache.height = Math.ceil(size * scale);
@@ -54,10 +54,116 @@
           g.fillRect(x, y, (0.3 + rnd()) * scale, (0.4 + rnd() * 1.5) * scale);
         }
         g.globalAlpha = 1;
+        /* Oriented rectangles are drawn in their own frame so the picture is
+           exactly the collision footprint: concrete, hedgerow, walls, sills. */
+        function rectFrame(f, shadow, body) {
+          var q = xy(f.x, f.z),
+            hw = f.hw * scale,
+            hd = f.hd * scale;
+          if (shadow) {
+            g.save();
+            g.translate(q[0] + shadow * scale, q[1] + shadow * scale);
+            g.rotate(-(f.a || 0));
+            g.fillStyle = 'rgba(14,20,12,.34)';
+            g.fillRect(-hw, -hd, hw * 2, hd * 2);
+            g.restore();
+          }
+          g.save();
+          g.translate(q[0], q[1]);
+          g.rotate(-(f.a || 0));
+          body(hw, hd);
+          g.restore();
+        }
+        function drawRect(f) {
+          if (f.type === 'floor') {
+            rectFrame(f, 0, function (hw, hd) {
+              g.fillStyle = f.kind === 'shed' ? '#5d5446' : '#67563f';
+              g.fillRect(-hw, -hd, hw * 2, hd * 2);
+              g.strokeStyle = 'rgba(30,22,14,.35)';
+              g.lineWidth = Math.max(1, 0.12 * scale);
+              for (var u = -hw + 1.3 * scale; u < hw; u += 1.3 * scale) {
+                g.beginPath();
+                g.moveTo(u, -hd);
+                g.lineTo(u, hd);
+                g.stroke();
+              }
+              g.strokeStyle = 'rgba(20,14,8,.6)';
+              g.lineWidth = 2;
+              g.strokeRect(-hw, -hd, hw * 2, hd * 2);
+            });
+          } else if (f.type === 'cwall') {
+            rectFrame(f, 1.6, function (hw, hd) {
+              g.fillStyle = '#8f9088';
+              g.fillRect(-hw, -hd, hw * 2, hd * 2);
+              g.fillStyle = '#b9bab1';
+              g.fillRect(-hw, -hd, hw * 2, hd * 0.8);
+              g.strokeStyle = 'rgba(40,42,38,.55)';
+              g.lineWidth = 1;
+              for (var u = -hw + 3 * scale; u < hw; u += 3 * scale) {
+                g.beginPath();
+                g.moveTo(u, -hd);
+                g.lineTo(u, hd);
+                g.stroke();
+              }
+              g.strokeStyle = '#575950';
+              g.strokeRect(-hw, -hd, hw * 2, hd * 2);
+            });
+          } else if (f.type === 'hedgerow') {
+            rectFrame(f, 2, function (hw, hd) {
+              g.fillStyle = '#243a26';
+              g.fillRect(-hw, -hd, hw * 2, hd * 2);
+            });
+            var q = xy(f.x, f.z),
+              c = Math.cos(f.a || 0),
+              s = Math.sin(f.a || 0);
+            for (var u = -f.hw; u < f.hw; u += 0.8) {
+              for (var n = 0; n < 2; n++) {
+                var lz = (rnd() * 2 - 1) * f.hd * 0.8,
+                  lx = u + rnd() * 0.8;
+                var X = q[0] + (lx * c - lz * s) * scale,
+                  Y = q[1] - (lx * s + lz * c) * scale;
+                var lr = (0.5 + rnd() * 0.7) * scale;
+                oval(
+                  X,
+                  Y,
+                  lr,
+                  lr * 0.85,
+                  ['#3d5a35', '#4f6c3c', '#31492c', '#667a47'][(u * 7 + n) & 3 || 0],
+                  rnd() * 6
+                );
+              }
+            }
+          } else if (f.type === 'bwall') {
+            rectFrame(f, 2, function (hw, hd) {
+              g.fillStyle = '#7d6c5d';
+              g.fillRect(-hw, -hd, hw * 2, hd * 2);
+              g.fillStyle = '#a28f7c';
+              g.fillRect(-hw, -hd, hw * 2, hd * 0.7);
+              g.strokeStyle = 'rgba(40,30,24,.6)';
+              g.lineWidth = 1;
+              g.strokeRect(-hw, -hd, hw * 2, hd * 2);
+            });
+          } else if (f.type === 'sill') {
+            rectFrame(f, 1, function (hw, hd) {
+              g.fillStyle = '#a99f8a';
+              g.fillRect(-hw, -hd, hw * 2, hd * 2);
+              g.strokeStyle = '#6f8ea3';
+              g.lineWidth = Math.max(1, 0.18 * scale);
+              g.beginPath();
+              g.moveTo(-hw + 2, 0);
+              g.lineTo(hw - 2, 0);
+              g.stroke();
+            });
+          }
+        }
         for (var k = 0; k < features.length; k++) {
           var f = features[k],
             p = xy(f.x, f.z),
             r = (f.r || f.w) * scale;
+          if (f.hw != null) {
+            if (f.type === 'floor') drawRect(f);
+            continue;
+          }
           if (f.type === 'trench') {
             var q = xy(f.x2, f.z2),
               dx = q[0] - p[0],
@@ -151,6 +257,11 @@
             }
             g.restore();
           }
+        }
+        // Solid rectangles last so they sit above the floors they enclose.
+        for (var m = 0; m < features.length; m++) {
+          if (features[m].hw != null && features[m].type !== 'floor' && features[m].type !== 'building')
+            drawRect(features[m]);
         }
         key = nextKey;
       }

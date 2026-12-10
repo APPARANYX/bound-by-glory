@@ -28,6 +28,13 @@
       perSquad: 8,
       note: 'Both sides begin inside opposing trenches. Low walls, foxholes and craters sit between them. Watch grenade use, suppression and movement along the trench.'
     },
+    village: {
+      label: 'Village assault',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'GE garrisons both farmhouses and the concrete-walled yard; three US squads attack from the south. Windows are sills you crouch behind and stand to fire over; doors are the only way in.'
+    },
     strongpoint: {
       label: 'Strongpoint assault',
       squads: 3,

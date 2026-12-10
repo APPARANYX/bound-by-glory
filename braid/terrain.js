@@ -49,6 +49,122 @@
     return { hit: px * px + pz * pz < r * r, t: t };
   }
 
+  /* Oriented rectangles: concrete walls, hedgerows, building walls, window
+     sills and floors. (x, z) is the centre, hw/hd the half length/thickness
+     along/across the axis at angle `a`. */
+  var SOLID_RECT = { cwall: 1, hedgerow: 1, bwall: 1, sill: 1 };
+  function isRect(f) {
+    return f.hw != null;
+  }
+  function toLocal(f, px, pz) {
+    var dx = px - f.x,
+      dz = pz - f.z,
+      c = Math.cos(f.a || 0),
+      s = Math.sin(f.a || 0);
+    return { x: dx * c + dz * s, z: -dx * s + dz * c };
+  }
+  function fromLocal(f, lx, lz) {
+    var c = Math.cos(f.a || 0),
+      s = Math.sin(f.a || 0);
+    return { x: f.x + lx * c - lz * s, z: f.z + lx * s + lz * c };
+  }
+  function rectDist(px, pz, f) {
+    var l = toLocal(f, px, pz);
+    var ex = Math.max(Math.abs(l.x) - f.hw, 0),
+      ez = Math.max(Math.abs(l.z) - f.hd, 0);
+    return Math.sqrt(ex * ex + ez * ez);
+  }
+  /* Slab clip of a segment against a rectangle: entry parameter or -1. */
+  function segRect(ax, az, bx, bz, f, pad) {
+    var a = toLocal(f, ax, az),
+      b = toLocal(f, bx, bz);
+    var hw = f.hw + (pad || 0),
+      hd = f.hd + (pad || 0);
+    var t0 = 0,
+      t1 = 1,
+      dx = b.x - a.x,
+      dz = b.z - a.z;
+    var p = [-dx, dx, -dz, dz],
+      q = [a.x + hw, hw - a.x, a.z + hd, hd - a.z];
+    for (var i = 0; i < 4; i++) {
+      if (Math.abs(p[i]) < 1e-9) {
+        if (q[i] < 0) return -1;
+      } else {
+        var r = q[i] / p[i];
+        if (p[i] < 0) {
+          if (r > t1) return -1;
+          if (r > t0) t0 = r;
+        } else {
+          if (r < t0) return -1;
+          if (r < t1) t1 = r;
+        }
+      }
+    }
+    return t0;
+  }
+
+  /* A building is a floor, wall pieces with door gaps, and low window sills.
+     Doors are recorded so movement can route through them. */
+  function building(o) {
+    var out = [],
+      a = o.a || 0,
+      hw = o.w / 2,
+      hd = o.d / 2,
+      T = 0.35,
+      DOOR = 3.2,
+      WIN = 2.4;
+    var b = { type: 'building', x: o.x, z: o.z, hw: hw, hd: hd, a: a, doors: [] };
+    out.push({ type: 'floor', x: o.x, z: o.z, hw: hw, hd: hd, a: a, kind: o.kind || 'house' });
+    out.push(b);
+    var walls = [
+      { id: 'front', len: o.w, off: -hd, along: 0, pat: ['s', 'w', 's', 'd', 's', 'w', 's'] },
+      { id: 'back', len: o.w, off: hd, along: 0, pat: ['s', 'w', 's', 'd', 's', 'w', 's'] },
+      { id: 'left', len: o.d, off: -hw, along: 1, pat: ['s', 'w', 's'] },
+      { id: 'right', len: o.d, off: hw, along: 1, pat: ['s', 'w', 's'] }
+    ];
+    walls.forEach(function (w) {
+      var pat = w.pat.slice();
+      if (w.id === 'front' || w.id === 'back') {
+        if (!o.doors || o.doors.indexOf(w.id) < 0) pat = ['s', 'w', 's', 'w', 's', 'w', 's'];
+      }
+      var fixed = 0,
+        solids = 0;
+      pat.forEach(function (k) {
+        if (k === 'w') fixed += WIN;
+        else if (k === 'd') fixed += DOOR;
+        else solids++;
+      });
+      var sl = Math.max(1.2, (w.len - fixed) / solids),
+        pos = -w.len / 2;
+      pat.forEach(function (k) {
+        var len = k === 'w' ? WIN : k === 'd' ? DOOR : sl,
+          mid = pos + len / 2;
+        pos += len;
+        var lx = w.along === 0 ? mid : w.off,
+          lz = w.along === 0 ? w.off : mid;
+        var c = fromLocal(b, lx, lz);
+        if (k === 'd') {
+          var nx = w.along === 0 ? 0 : Math.sign(w.off),
+            nz = w.along === 0 ? Math.sign(w.off) : 0;
+          var oPt = fromLocal(b, lx + nx * 2.4, lz + nz * 2.4),
+            iPt = fromLocal(b, lx - nx * 2.4, lz - nz * 2.4);
+          b.doors.push({ x: c.x, z: c.z, ox: oPt.x, oz: oPt.z, ix: iPt.x, iz: iPt.z });
+          return;
+        }
+        out.push({
+          type: k === 'w' ? 'sill' : 'bwall',
+          x: c.x,
+          z: c.z,
+          hw: len / 2,
+          hd: T,
+          a: a + (w.along ? Math.PI / 2 : 0),
+          h: k === 'w' ? 0.95 : 3.5
+        });
+      });
+    });
+    return out;
+  }
+
   function create(opts) {
     opts = opts || {};
     var features = opts.features || [];
@@ -59,10 +175,118 @@
         return false;
       };
 
+    /* Spatial index: 25 m buckets, each feature listed in every bucket its
+       bounds (plus a 4 m skin) touch. Queries visit only nearby features. */
+    var CELL = 25,
+      GRID = Math.ceil(size / CELL),
+      buckets = null,
+      bucketCount = -1,
+      stamps = null,
+      stampN = 0;
+    function buildBuckets() {
+      buckets = [];
+      for (var c = 0; c < GRID * GRID; c++) buckets.push([]);
+      stamps = new Int32Array(features.length);
+      features.forEach(function (f, i) {
+        f._bi = i;
+        var x0, x1, z0, z1;
+        if (f.type === 'trench') {
+          x0 = Math.min(f.x, f.x2) - f.w;
+          x1 = Math.max(f.x, f.x2) + f.w;
+          z0 = Math.min(f.z, f.z2) - f.w;
+          z1 = Math.max(f.z, f.z2) + f.w;
+        } else {
+          var r = isRect(f) ? Math.sqrt(f.hw * f.hw + f.hd * f.hd) : f.r;
+          x0 = f.x - r;
+          x1 = f.x + r;
+          z0 = f.z - r;
+          z1 = f.z + r;
+        }
+        var cx0 = Math.max(0, Math.floor((x0 - 4) / CELL)),
+          cx1 = Math.min(GRID - 1, Math.floor((x1 + 4) / CELL)),
+          cz0 = Math.max(0, Math.floor((z0 - 4) / CELL)),
+          cz1 = Math.min(GRID - 1, Math.floor((z1 + 4) / CELL));
+        for (var cz = cz0; cz <= cz1; cz++)
+          for (var cx = cx0; cx <= cx1; cx++) buckets[cz * GRID + cx].push(f);
+      });
+      bucketCount = features.length;
+    }
+    function cellOf(v) {
+      return Math.max(0, Math.min(GRID - 1, Math.floor(v / CELL)));
+    }
+    function near(x, z) {
+      if (bucketCount !== features.length) buildBuckets();
+      return buckets[cellOf(z) * GRID + cellOf(x)];
+    }
+    /* Unique features within r of a point (cell range, deduplicated). */
+    function region(x, z, r) {
+      if (bucketCount !== features.length) buildBuckets();
+      stampN++;
+      var out = [];
+      for (var cz = cellOf(z - r); cz <= cellOf(z + r); cz++)
+        for (var cx = cellOf(x - r); cx <= cellOf(x + r); cx++) {
+          var bk = buckets[cz * GRID + cx];
+          for (var i = 0; i < bk.length; i++)
+            if (stamps[bk[i]._bi] !== stampN) {
+              stamps[bk[i]._bi] = stampN;
+              out.push(bk[i]);
+            }
+        }
+      return out;
+    }
+    /* Unique features near a segment: a sample every 5 m, so any point on the
+       line is within 2.5 m of a sample and the 4 m skin catches the rest. */
+    function along(ax, az, bx, bz) {
+      if (bucketCount !== features.length) buildBuckets();
+      stampN++;
+      var out = [],
+        len = Math.sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az)),
+        steps = Math.max(1, Math.ceil(len / 5));
+      for (var s = 0; s <= steps; s++) {
+        var t = s / steps,
+          bk = buckets[cellOf(az + (bz - az) * t) * GRID + cellOf(ax + (bx - ax) * t)];
+        for (var i = 0; i < bk.length; i++)
+          if (stamps[bk[i]._bi] !== stampN) {
+            stamps[bk[i]._bi] = stampN;
+            out.push(bk[i]);
+          }
+      }
+      return out;
+    }
+
+    var buildingCache = null,
+      buildingCacheN = -1;
+    function buildingList() {
+      if (buildingCacheN !== features.length) {
+        buildingCache = features.filter(function (f) {
+          return f.type === 'building';
+        });
+        buildingCacheN = features.length;
+      }
+      return buildingCache;
+    }
+
+    function buildingAt(x, z) {
+      var list = near(x, z);
+      for (var k = 0; k < list.length; k++) {
+        var f = list[k];
+        if (f.type === 'building' && rectDist(x, z, f) <= 0) return f;
+      }
+      return null;
+    }
+
     function featureAt(x, z) {
-      var best = null;
-      for (var k = 0; k < features.length; k++) {
-        var f = features[k];
+      var best = null,
+        floor = null,
+        list = near(x, z);
+      for (var k = 0; k < list.length; k++) {
+        var f = list[k];
+        if (isRect(f)) {
+          if (f.type === 'floor') {
+            if (rectDist(x, z, f) <= 0) floor = f;
+          } else if (SOLID_RECT[f.type] && rectDist(x, z, f) <= 0.4) best = f;
+          continue;
+        }
         if (f.type === 'trench') {
           if (distToSegment(x, z, f) <= f.w) return f;
         } else if (f.type === 'foxhole' || f.type === 'crater') {
@@ -71,7 +295,7 @@
           if (!best || f.h > (best.h || 0)) best = f;
         }
       }
-      return best;
+      return best || floor;
     }
 
     function eye(x, z, stance) {
@@ -85,8 +309,9 @@
     }
 
     function insideTrench(x, z) {
-      for (var k = 0; k < features.length; k++) {
-        var f = features[k];
+      var list = near(x, z);
+      for (var k = 0; k < list.length; k++) {
+        var f = list[k];
         if (f.type === 'trench' && distToSegment(x, z, f) <= f.w) return f;
       }
       return null;
@@ -96,9 +321,17 @@
        ground, so low walls protect a crouching man but not a standing one. */
     function los(ax, az, bx, bz, eyeA, eyeB) {
       var aTrench = insideTrench(ax, az),
-        bTrench = insideTrench(bx, bz);
-      for (var k = 0; k < features.length; k++) {
-        var f = features[k];
+        bTrench = insideTrench(bx, bz),
+        list = along(ax, az, bx, bz);
+      for (var k = 0; k < list.length; k++) {
+        var f = list[k];
+        if (isRect(f)) {
+          if (!SOLID_RECT[f.type]) continue;
+          var rt0 = segRect(ax, az, bx, bz, f, 0);
+          if (rt0 < 0) continue;
+          if (eyeA + (eyeB - eyeA) * rt0 < f.h) return false;
+          continue;
+        }
         if (f.type === 'trench') {
           if (bTrench === f && aTrench !== f && eyeB < 0.45 && dist(ax, az, bx, bz) > 9) return false;
           continue;
@@ -119,14 +352,205 @@
 
     function free(x, z, margin) {
       if (x < 2 || z < 2 || x > size - 2 || z > size - 2) return false;
-      for (var k = 0; k < features.length; k++) {
-        var f = features[k];
+      var list = near(x, z);
+      for (var k = 0; k < list.length; k++) {
+        var f = list[k];
+        if (isRect(f)) {
+          if (SOLID_RECT[f.type] && rectDist(x, z, f) < margin) return false;
+          continue;
+        }
         if (f.type === 'trench' || f.type === 'foxhole' || f.type === 'crater') continue;
         var dx = x - f.x,
           dz = z - f.z;
         if (dx * dx + dz * dz < (f.r + margin) * (f.r + margin)) return false;
       }
       return true;
+    }
+
+    /* Does a straight walk from A to B hit a solid wall, hedge or building?
+       Analytic (no sampling): rectangles by slab clip, circles by distance. */
+    function segmentBlocked(ax, az, bx, bz, pad) {
+      var list = along(ax, az, bx, bz);
+      for (var k = 0; k < list.length; k++) {
+        var f = list[k];
+        if (isRect(f)) {
+          if (SOLID_RECT[f.type] && segRect(ax, az, bx, bz, f, pad) >= 0) return true;
+          continue;
+        }
+        if (f.type === 'trench' || f.type === 'foxhole' || f.type === 'crater') continue;
+        if (segmentHitsCircle(ax, az, bx, bz, f.x, f.z, f.r + pad).hit) return true;
+      }
+      return false;
+    }
+
+    /* Grid A* on 1 m cells, used only when a wall blocks the straight walk.
+       Cells are classified lazily; a path is string-pulled to few waypoints. */
+    var NAV = 500,
+      navBlocked = new Int8Array(NAV * NAV).fill(-1),
+      navCount = features.length,
+      navG = new Float32Array(NAV * NAV),
+      navCame = new Int32Array(NAV * NAV),
+      navOpen = new Int32Array(NAV * NAV),
+      navClosed = new Int32Array(NAV * NAV),
+      navRun = 0,
+      hF = new Float32Array(300000),
+      hI = new Int32Array(300000);
+    function cellBlocked(cx, cz) {
+      if (cx < 0 || cz < 0 || cx >= NAV || cz >= NAV) return true;
+      var i = cz * NAV + cx,
+        v = navBlocked[i];
+      if (v < 0) {
+        v = free(cx + 0.5, cz + 0.5, 0.9) ? 0 : 1;
+        navBlocked[i] = v;
+      }
+      return v === 1;
+    }
+    function nearestOpen(cx, cz, r) {
+      if (!cellBlocked(cx, cz)) return [cx, cz];
+      for (var d = 1; d <= r; d++)
+        for (var dz = -d; dz <= d; dz++)
+          for (var dx = -d; dx <= d; dx++) {
+            if (Math.max(Math.abs(dx), Math.abs(dz)) !== d) continue;
+            if (!cellBlocked(cx + dx, cz + dz)) return [cx + dx, cz + dz];
+          }
+      return null;
+    }
+    function path(ax, az, bx, bz, maxExpand) {
+      if (features.length !== navCount) {
+        navBlocked.fill(-1);
+        navCount = features.length;
+      }
+      var s = nearestOpen(Math.floor(ax), Math.floor(az), 4),
+        g = nearestOpen(Math.floor(bx), Math.floor(bz), 8);
+      if (!s || !g) return null;
+      var run = ++navRun,
+        start = s[1] * NAV + s[0],
+        goal = g[1] * NAV + g[0],
+        size = 0,
+        limit = maxExpand || 30000,
+        found = false;
+      function push(idx, f) {
+        var i = size++;
+        while (i > 0) {
+          var p = (i - 1) >> 1;
+          if (hF[p] <= f) break;
+          hF[i] = hF[p];
+          hI[i] = hI[p];
+          i = p;
+        }
+        hF[i] = f;
+        hI[i] = idx;
+      }
+      function pop() {
+        var top = hI[0],
+          lf = hF[--size],
+          li = hI[size],
+          i = 0;
+        while (true) {
+          var c = i * 2 + 1;
+          if (c >= size) break;
+          if (c + 1 < size && hF[c + 1] < hF[c]) c++;
+          if (hF[c] >= lf) break;
+          hF[i] = hF[c];
+          hI[i] = hI[c];
+          i = c;
+        }
+        hF[i] = lf;
+        hI[i] = li;
+        return top;
+      }
+      function h(idx) {
+        var dx = Math.abs((idx % NAV) - g[0]),
+          dz = Math.abs(((idx / NAV) | 0) - g[1]);
+        return Math.max(dx, dz) + 0.414 * Math.min(dx, dz);
+      }
+      navG[start] = 0;
+      navOpen[start] = run;
+      navCame[start] = -1;
+      push(start, h(start));
+      var expanded = 0;
+      while (size > 0 && expanded < limit) {
+        var cur = pop();
+        if (navClosed[cur] === run) continue;
+        navClosed[cur] = run;
+        expanded++;
+        if (cur === goal) {
+          found = true;
+          break;
+        }
+        var cx = cur % NAV,
+          cz = (cur / NAV) | 0;
+        for (var dz = -1; dz <= 1; dz++)
+          for (var dx = -1; dx <= 1; dx++) {
+            if (!dx && !dz) continue;
+            var nx = cx + dx,
+              nz = cz + dz;
+            if (cellBlocked(nx, nz)) continue;
+            if (dx && dz && (cellBlocked(cx + dx, cz) || cellBlocked(cx, cz + dz))) continue;
+            var ni = nz * NAV + nx;
+            if (navClosed[ni] === run) continue;
+            var ng = navG[cur] + (dx && dz ? 1.414 : 1);
+            if (navOpen[ni] !== run || ng < navG[ni]) {
+              navOpen[ni] = run;
+              navG[ni] = ng;
+              navCame[ni] = cur;
+              push(ni, ng + h(ni));
+            }
+          }
+      }
+      if (!found) return null;
+      var cells = [];
+      for (var c2 = goal; c2 >= 0; c2 = navCame[c2])
+        cells.push({ x: (c2 % NAV) + 0.5, z: ((c2 / NAV) | 0) + 0.5 });
+      cells.reverse();
+      cells[cells.length - 1] = {
+        x: g[0] === Math.floor(bx) && g[1] === Math.floor(bz) ? bx : cells[cells.length - 1].x,
+        z: g[0] === Math.floor(bx) && g[1] === Math.floor(bz) ? bz : cells[cells.length - 1].z
+      };
+      // String-pull: keep only the corners the straight walks need.
+      var pts = [],
+        anchor = 0;
+      for (var i = 1; i < cells.length; i++) {
+        if (segmentBlocked(cells[anchor].x, cells[anchor].z, cells[i].x, cells[i].z, 0.6)) {
+          pts.push(cells[i - 1]);
+          anchor = i - 1;
+        }
+      }
+      pts.push(cells[cells.length - 1]);
+      return pts;
+    }
+
+    /* Door routing: a body and a goal on different sides of a building wall
+       go through the nearest door instead of grinding along the wall. */
+    function route(x, z, tx, tz) {
+      var bl = buildingList();
+      for (var k = 0; k < bl.length; k++) {
+        var f = bl[k];
+        if (f.type !== 'building' || !f.doors.length) continue;
+        var inA = rectDist(x, z, f) <= 0.2,
+          inB = rectDist(tx, tz, f) <= 0.2;
+        if (inA === inB) continue;
+        var best = null,
+          bd = 1e9;
+        for (var d = 0; d < f.doors.length; d++) {
+          var dr = f.doors[d];
+          var near = inA ? dist(x, z, dr.ix, dr.iz) : dist(x, z, dr.ox, dr.oz);
+          var far = inB ? dist(tx, tz, dr.ix, dr.iz) : dist(tx, tz, dr.ox, dr.oz);
+          if (near + far < bd) {
+            bd = near + far;
+            best = dr;
+          }
+        }
+        if (!best) continue;
+        // The caller keeps the stage (approach, then pass through): re-deriving
+        // it from distance flips at the boundary and walks the man back and forth.
+        return {
+          id: f._bi,
+          first: inA ? { x: best.ix, z: best.iz } : { x: best.ox, z: best.oz },
+          second: inA ? { x: best.ox, z: best.oz } : { x: best.ix, z: best.iz }
+        };
+      }
+      return null;
     }
 
     function moveCost(x, z) {
@@ -149,10 +573,13 @@
       if (f && (f.type === 'foxhole' || f.type === 'crater')) {
         return eyeHere < 0.45;
       }
-      for (var k = 0; k < features.length; k++) {
-        var c = features[k];
+      var __lp = near(x, z);
+      for (var k = 0; k < __lp.length; k++) {
+        var c = __lp[k];
         if (c.type === 'trench' || c.type === 'foxhole' || c.type === 'crater') continue;
-        if (dist(x, z, c.x, c.z) > c.r + 4) continue;
+        if (isRect(c)) {
+          if (!SOLID_RECT[c.type] || rectDist(x, z, c) > 2.2) continue;
+        } else if (dist(x, z, c.x, c.z) > c.r + 4) continue;
         if (!los(x, z, tx, tz, eyeHere, threatEye)) return true;
       }
       return false;
@@ -169,9 +596,9 @@
 
       function addSpot(x, z, st, type, bonus) {
         if (dist(body.x, body.z, x, z) > radius) return;
-        if (!free(x, z, 0.25)) return;
+        if (!free(x, z, 0.8)) return;
         var dd = dist(body.x, body.z, x, z);
-        if (dd < 1.5) return;
+        if (dd < 1.2) return;
         var eyeHere = eye(x, z, st);
         if (los(x, z, tx, tz, eyeHere, 1.55)) return;
         var forward = ((x - body.x) * dx + (z - body.z) * dz) / (dd || 1);
@@ -179,14 +606,28 @@
         spots.push({ x: x, z: z, stance: st, type: type, score: score });
       }
 
-      for (var k = 0; k < features.length; k++) {
-        var f = features[k];
+      var __lc = region(body.x, body.z, radius + 6);
+      for (var k = 0; k < __lc.length; k++) {
+        var f = __lc[k];
+        if (isRect(f)) {
+          if (!SOLID_RECT[f.type] || rectDist(body.x, body.z, f) > radius + 2) continue;
+          var tl = toLocal(f, tx, tz),
+            side = tl.z > 0 ? -1 : 1,
+            step = f.type === 'hedgerow' ? 3.2 : 2.6,
+            offs = f.hd + 1.0;
+          for (var lx = -f.hw + 1.2; lx <= f.hw - 1.2 + 1e-6; lx += step) {
+            var sp = fromLocal(f, lx, side * offs);
+            var bonus =
+              f.type === 'sill' ? 0.3 : f.type === 'cwall' ? 0.28 : f.type === 'bwall' ? 0.24 : 0.12;
+            addSpot(sp.x, sp.z, 'crouch', f.type, bonus);
+          }
+          continue;
+        }
         if (f.type === 'trench') {
           for (var t = 0.15; t <= 0.86; t += 0.23) {
             addSpot(f.x + (f.x2 - f.x) * t, f.z + (f.z2 - f.z) * t, 'crouch', 'trench', 0.35);
           }
         } else if (f.type === 'foxhole' || f.type === 'crater') {
-          if (occupied(f.x, f.z, body.id)) continue;
           addSpot(
             f.x,
             f.z,
@@ -205,8 +646,12 @@
       spots.sort(function (a, b) {
         return b.score - a.score;
       });
-      if (spots.length > 5) spots.length = 5;
-      return { sheltered: sheltered, spots: spots, feature: fHere ? fHere.type : null };
+      /* Claims: a spot someone else stands on or is heading for is not offered.
+         Checked after sorting so the cost is a handful of lookups, not all spots. */
+      var open = [];
+      for (var q = 0; q < spots.length && open.length < 5; q++)
+        if (!occupied(spots[q].x, spots[q].z, body.id)) open.push(spots[q]);
+      return { sheltered: sheltered, spots: open, feature: fHere ? fHere.type : null };
     }
 
     function grenadeValue(x, z) {
@@ -216,9 +661,15 @@
         if (f.type === 'crater') return 0.85;
         return 0.7;
       }
-      for (var k = 0; k < features.length; k++) {
-        var c = features[k];
+      if (buildingAt(x, z)) return 0.95;
+      var __l640 = region(x, z, 6);
+      for (var k = 0; k < __l640.length; k++) {
+        var c = __l640[k];
         if (c.type === 'trench' || c.type === 'foxhole' || c.type === 'crater') continue;
+        if (isRect(c)) {
+          if (SOLID_RECT[c.type] && rectDist(x, z, c) < 3) return 0.65;
+          continue;
+        }
         if (dist(x, z, c.x, c.z) < c.r + 3) return 0.6;
       }
       return 0.5;
@@ -232,9 +683,17 @@
         if (f.type === 'crater') return 0.6;
       }
       var best = 1;
-      for (var k = 0; k < features.length; k++) {
-        var c = features[k];
+      var __lb = region(x, z, 6);
+      for (var k = 0; k < __lb.length; k++) {
+        var c = __lb[k];
         if (c.type === 'trench' || c.type === 'foxhole' || c.type === 'crater') continue;
+        if (isRect(c)) {
+          /* A wall between the burst and the man takes most of the blast. */
+          if (!SOLID_RECT[c.type] || rectDist(x, z, c) > 4) continue;
+          if (segRect(fromX, fromZ, x, z, c, 0) >= 0)
+            best = Math.min(best, c.h >= 2 ? 0.25 : c.h >= 1.2 ? 0.4 : 0.6);
+          continue;
+        }
         if (dist(x, z, c.x, c.z) > c.r + 3) continue;
         var d = norm(x - fromX, z - fromZ);
         var hx = x + d.x * (c.r + 1.2),
@@ -252,6 +711,10 @@
     return {
       features: features,
       featureAt: featureAt,
+      buildingAt: buildingAt,
+      route: route,
+      path: path,
+      segmentBlocked: segmentBlocked,
       eye: eye,
       los: los,
       free: free,
@@ -263,5 +726,5 @@
     };
   }
 
-  return { create: create };
+  return { create: create, building: building };
 });
