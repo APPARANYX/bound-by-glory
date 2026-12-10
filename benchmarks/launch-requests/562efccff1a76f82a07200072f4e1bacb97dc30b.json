@@ -1,0 +1,26 @@
+{
+  "branch": "work/benchmark-launch/pr867-usdef",
+  "launch_parent_sha": "acfd20cdc5dd68a157d4702c806856d171aedbf4",
+  "launch_sha": "562efccff1a76f82a07200072f4e1bacb97dc30b",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "main-ancestor",
+  "request": {
+    "battle_type": "us-defend",
+    "benchmark": "standard",
+    "correlation_id": "PR867-acfd20cd",
+    "origin_agent": "kit",
+    "purpose": "PR #867 R1 contact-target-fire gate, us-defend, main fba67dea vs head acfd20cd",
+    "query_off": "strategicInterception=0&contactTargetFire=0",
+    "query_on": "strategicInterception=0",
+    "ref": "work/playtest-root-cause-fixes",
+    "ref_off": "fba67deaee20ff71291b41d4fc61f73c1ff67198",
+    "runner_pool": "github",
+    "seed": "867-fresh-20261207",
+    "seeds": "60",
+    "sim_seconds": "600",
+    "windows": "0+600"
+  },
+  "schema_version": 1,
+  "source_ref": "work/playtest-root-cause-fixes",
+  "source_sha_at_archive": null
+}
