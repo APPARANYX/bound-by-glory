@@ -134,6 +134,19 @@
       mirror4({ type: 'cwall', x: 205, z: 198, hw: 7, hd: 0.55, a: 0, h: 1.35 });
       // Field hedgerows with a wide gate in the middle.
       mirror4({ type: 'hedgerow', x: 130, z: 160, hw: 40, hd: 1.7, a: 0, h: 2.0 });
+      // Shell holes across the approach fields: the cover a real field gives.
+      [
+        [140, 130],
+        [195, 145],
+        [100, 175],
+        [165, 190],
+        [215, 175],
+        [60, 140],
+        [235, 130],
+        [80, 205]
+      ].forEach(function (p) {
+        mirror4({ type: 'crater', x: p[0], z: p[1], r: 2.6, depth: 0.7 });
+      });
       return out;
     }
 
@@ -146,7 +159,7 @@
       for (var k = 0; k < order.length; k++) {
         var b = bodies[order[k]];
         if (!b.alive) continue;
-        list.push({ id: b.id, x: b.x, z: b.z });
+        list.push({ id: b.id, x: b.x, z: b.z, body: true });
         var f = rt.f,
           i = b.idx;
         if (f.coverSetAt[i] > 0 && time - f.coverSetAt[i] < 10)
@@ -189,6 +202,7 @@
       grenadesThrown: 0,
       grenadeKills: 0,
       grenadeHits: 0,
+      hitsBy: { head: 0, torso: 0, arm: 0, leg: 0 },
       smokes: 0,
       explosions: 0,
       kills: { us: 0, ge: 0 },
@@ -261,8 +275,44 @@
     }
 
     rt.adapter.cover = coverInfo;
+    /* The nearest danger point near his way forward that he cannot already
+       see past. Returns where to stop and what to look at. */
+    rt.adapter.corner = function (id, gx, gz) {
+      var b = bodies[id];
+      if (!b) return null;
+      var pts = terrain.dangerPoints(),
+        best = null,
+        bd = 1e9,
+        gd = dist(b.x, b.z, gx, gz);
+      for (var k = 0; k < pts.length; k++) {
+        var p = pts[k],
+          d = dist(b.x, b.z, p.x, p.z);
+        if (d > 12 || d < 2.5) continue;
+        // Only corners between him and where he is going.
+        if (dist(p.x, p.z, gx, gz) > gd + 2) continue;
+        if (d < bd) {
+          bd = d;
+          best = p;
+        }
+      }
+      if (!best) return null;
+      var ux = (best.x - b.x) / bd,
+        uz = (best.z - b.z) / bd;
+      return { id: best.id, x: best.x, z: best.z, stopX: best.x - ux * 3, stopZ: best.z - uz * 3, d: bd };
+    };
+    /* A committed spot is lost only to someone else's claim or a man standing
+       on it, not to a squadmate jogging past. */
     rt.adapter.spotTaken = function (id, x, z) {
-      return isClaimed(x, z, id);
+      var l = claimList();
+      for (var k = 0; k < l.length; k++) {
+        if (l[k].id === id) continue;
+        var o = bodies[l[k].id];
+        if (l[k].body && o && o.moving) continue;
+        var dx = l[k].x - x,
+          dz = l[k].z - z;
+        if (dx * dx + dz * dz < 6.25) return true;
+      }
+      return false;
     };
     rt.adapter.grenadeValue = function (id, tx, tz) {
       return terrain.grenadeValue(tx, tz);
@@ -636,6 +686,7 @@
       if (it.stance === 'prone') speed *= 0.42;
       speed *= terrain.moveCost(b.x, b.z);
       if (rt.f.stress[b.idx] > 0.75) speed *= 0.82;
+      if (b.legHits) speed *= b.legHits > 1 ? 0.35 : 0.6; // a leg wound: he limps
       var dir = { x: dx / d, z: dz / d };
 
       /* Personal space: local repulsion, no central formation solver. */
@@ -785,7 +836,8 @@
             rt.signal(foes[k].idx, 'suppressed', { x: b.x, z: b.z });
         return;
       }
-      var base = b.role === ROLE.gunner ? 0.3 : 0.235;
+      // Aimed fire from a calm man at a seen target. Everything below this cuts it.
+      var base = b.role === ROLE.gunner ? 0.32 : 0.29;
       var rangeFactor = clamp(1 - d / 170, 0.28, 1);
       var shooterStance = b.stance === 'prone' ? 1.12 : b.stance === 'crouch' ? 1 : 0.82;
       var targetStance = target.stance === 'prone' ? 0.45 : target.stance === 'crouch' ? 0.7 : 1;
@@ -793,6 +845,7 @@
       var shooterCalm = 1 - 0.45 * clamp(rt.f.stress[b.idx], 0, 1);
       var shooterPinned = rt.i.underFire[b.idx] ? 0.74 : 1;
       var settled = Math.max(0.55, 1 - (b.turned || 0) * 3);
+      if (b.armHits) settled *= b.armHits > 1 ? 0.45 : 0.7; // a wounded arm shakes the aim
       var hit =
         rng.next() <
         base *
@@ -804,22 +857,68 @@
           shooterPinned *
           settled;
       if (hit) {
-        var damage = 34 + rng.next() * 20;
-        target.hp -= damage;
+        var wound = woundFor(target);
+        target.hp -= wound.damage;
         target.hitFlash = 0.15;
         stats.hits++;
-        effects.push({ kind: 'hit', x: target.x, z: target.z, life: 0.25 });
+        stats.hitsBy[wound.part]++;
+        if (wound.part === 'leg') target.legHits = (target.legHits || 0) + 1;
+        if (wound.part === 'arm') target.armHits = (target.armHits || 0) + 1;
+        effects.push({ kind: 'hit', x: target.x, z: target.z, part: wound.part, life: 0.25 });
         rt.signal(target.idx, 'hit', {});
-        if (target.hp <= 0) kill(target, b);
+        if (target.hp <= INCAPACITATED) kill(target, b, wound.part);
       } else {
         rt.signal(target.idx, 'suppressed', { x: b.x, z: b.z });
         effects.push({ kind: 'miss', x: tx, z: tz, life: 0.12 });
       }
     }
 
-    function kill(victim, killer) {
+    /* Hit location, after Rainbow Six: Rogue Spear's model where one bullet can
+       kill and limbs wound. Full-power rifle and MG rounds (.30-06, 7.92 mm):
+       a head hit kills, a torso hit kills or drops a man about half the time,
+       a limb hit wounds. Limbs never do less than 11, so ten hits always kill.
+       What shows depends on posture: prone hides the legs, a wall the body. */
+    var INCAPACITATED = 20; // below this he is down: out of the fight
+    var PARTS = {
+      stand: [
+        ['head', 0.1],
+        ['torso', 0.45],
+        ['arm', 0.2],
+        ['leg', 0.25]
+      ],
+      crouch: [
+        ['head', 0.13],
+        ['torso', 0.45],
+        ['arm', 0.22],
+        ['leg', 0.2]
+      ],
+      prone: [
+        ['head', 0.22],
+        ['torso', 0.38],
+        ['arm', 0.3],
+        ['leg', 0.1]
+      ]
+    };
+    var DAMAGE = { head: [100, 100], torso: [45, 95], arm: [11, 24], leg: [14, 30] };
+    function woundFor(target) {
+      var table = PARTS[target.stance] || PARTS.stand,
+        roll = rng.next(),
+        part = table[table.length - 1][0];
+      for (var k = 0, acc = 0; k < table.length; k++) {
+        acc += table[k][1];
+        if (roll < acc) {
+          part = table[k][0];
+          break;
+        }
+      }
+      var r = DAMAGE[part];
+      return { part: part, damage: r[0] + (r[1] - r[0]) * rng.next() };
+    }
+
+    function kill(victim, killer, part) {
       if (!victim.alive) return;
       victim.alive = false;
+      victim.downedBy = part || 'blast';
       victim.hp = 0;
       stats.kills[sideName(killer.side)]++;
       rt.signal(victim.idx, 'death', {});
@@ -936,6 +1035,7 @@
         var damage = 115 * clamp(1 - d / 13, 0, 1) * protection;
         if (damage >= 1) {
           b.hp -= damage;
+          if (b.hp <= INCAPACITATED) b.hp = 0;
           b.hitFlash = 0.2;
           stats.grenadeHits++;
           rt.signal(b.idx, damage > 18 ? 'hit' : 'suppressed', { x: g.tx, z: g.tz });
@@ -1183,6 +1283,7 @@
         hits: stats.hits,
         grenades: stats.grenadesThrown,
         grenadeHits: stats.grenadeHits,
+        hitsBy: stats.hitsBy,
         grenadeKills: stats.grenadeKills,
         smokes: stats.smokes,
         explosions: stats.explosions,

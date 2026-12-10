@@ -12,6 +12,9 @@
  *   wildShots  shots fired more than 20 deg away from where the shooter faces
  *   inWall / crossWall  bodies inside a solid, and moves that crossed one
  *   bunch2  same-side pairs closer than 2 m, per 0.5 s sample
+ *   trips   men who fell back 30 m+ toward their own side, then came forward 30 m+
+ *   openUp  share of in-contact samples standing or crouching with no cover
+ *   hitsPerKill  rifle hits per rifle kill
  */
 'use strict';
 var path = require('path');
@@ -40,7 +43,11 @@ function measure(opts) {
     crossWall = 0,
     bunch2 = 0,
     lastFace = {},
-    lastStep = {};
+    lastStep = {},
+    legs = {},
+    trips = 0,
+    contactN = 0,
+    openUp = 0;
   function face(a) {
     // What the sprite draws.
     return !a.moving && a.aimHeading != null ? a.aimHeading : a.heading || 0;
@@ -81,6 +88,27 @@ function measure(opts) {
       stack = 0;
     al.forEach(function (a) {
       if (!b.terrain.free(a.x, a.z, 0.3)) inWall++;
+      var fwd = a.side === 0 ? a.z : 500 - a.z,
+        L = legs[a.id] || (legs[a.id] = { max: fwd, min: fwd, back: false });
+      if (!L.back) {
+        if (fwd > L.max) L.max = fwd;
+        if (L.max - fwd >= 30) {
+          L.back = true;
+          L.min = fwd;
+        }
+      } else {
+        if (fwd < L.min) L.min = fwd;
+        if (fwd - L.min >= 30) {
+          trips++;
+          L.back = false;
+          L.max = fwd;
+        }
+      }
+      if (b.rt.isContact(a.idx)) {
+        contactN++;
+        var cs = b.rt.coverState && b.rt.coverState[a.idx];
+        if (!(cs && b.time - cs.t < 2 && cs.sheltered) && a.stance !== 'prone') openUp++;
+      }
     });
     for (var u = 0; u < al.length; u++)
       for (var w = u + 1; w < al.length; w++)
@@ -135,6 +163,9 @@ function measure(opts) {
     inWall: inWall,
     crossWall: crossWall,
     bunch2: +(bunch2 / samples).toFixed(2),
+    trips: trips,
+    openUpPct: +((100 * openUp) / Math.max(1, contactN)).toFixed(0),
+    hitsPerKill: +(s.hits / Math.max(1, s.kills.us + s.kills.ge - (s.grenadeKills || 0))).toFixed(2),
     grenades: s.grenades
   };
 }

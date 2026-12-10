@@ -36,7 +36,7 @@
     coverUnderFire: 0.55,
     coverRadius: 40,
     boundBase: 0.82,
-    boundLength: 22,
+    boundLength: 16,
     boundRest: 1.1,
     boundMaxSeconds: 12,
     breakStress: 0.88,
@@ -170,6 +170,12 @@
     }
     c.pressure = rt.pressure(i);
     if (I.underFire[i]) c.contact = true;
+    c.wounded = c.hp < 60;
+    /* Danger: contact is likely even if nobody is in sight yet — any belief
+       about the enemy, or closing on an objective that is not ours. A squad in
+       danger moves by bounding overwatch, not in a column. */
+    c.danger =
+      !!c.threat || (!!c.order && c.order.posture !== 'defend' && dist(c.x, c.z, c.order.x, c.order.z) < 160);
     var p = I.parent[i];
     if (p >= 0) {
       var sib = rt.children[p];
@@ -254,6 +260,37 @@
     if (spotTaken(c, x, z)) return null;
     return { x: x, z: z, stance: ['stand', 'crouch', 'prone'][c.rt.i.coverStanceTarget[i]] || 'crouch' };
   }
+  /* Self-preservation picks cover he can reach: under fire, 14 m at most
+     (about 3 s of sprinting); otherwise 24 m. Nearer is better: every metre is
+     time exposed. Beyond that he goes to ground where he is. */
+  function pickCover(c) {
+    var cov = coverFor(c),
+      maxD = c.underFire ? 14 : 24,
+      best = null,
+      bs = -Infinity;
+    for (var k = 0; k < cov.spots.length; k++) {
+      var sp = cov.spots[k],
+        dd = dist(c.x, c.z, sp.x, sp.z);
+      if (dd > maxD) continue;
+      var sc = (sp.score || 0) - dd * 0.035;
+      if (sc > bs) {
+        bs = sc;
+        best = sp;
+      }
+    }
+    return best;
+  }
+  function enRoute(c) {
+    var f = c.rt.f,
+      i = c.i;
+    return (
+      f.coverSetAt[i] > 0 &&
+      c.t - f.coverSetAt[i] < 6 &&
+      dist(c.x, c.z, f.coverX[i], f.coverZ[i]) > 1.3 &&
+      c.rt.actionName[i] === 'cover'
+    );
+  }
+
   /* Arrival starts a dwell: he stays, fires and recovers before the next hop. */
   function arriveDwell(c, min, spread) {
     var f = c.rt.f,
@@ -307,6 +344,60 @@
     c.rt.i.desiredStance[c.i] = spot.stance === 'prone' ? 2 : spot.stance === 'crouch' ? 1 : 0;
   }
 
+  /* Corner check: walking toward a wall end, building corner or door he cannot
+     see past, he stops short, turns to look round it, then carries on. Each
+     corner is checked once per approach. Returns true while he is checking. */
+  function cornerCheck(c, gx, gz) {
+    var rt = c.rt,
+      f = rt.f,
+      I = rt.i,
+      i = c.i;
+    if (c.contact) return false;
+    if (I.cornerId[i] >= 0) {
+      if (c.t < f.cornerUntil[i]) {
+        if (dist(c.x, c.z, f.coverX[i], f.coverZ[i]) > 1.2 && f.cornerUntil[i] - c.t > 1.5)
+          moveTo(c, f.coverX[i], f.coverZ[i], 'walk');
+        else rt.hold(i);
+        lookAt(c, 0, 0, 0.6, true);
+        I.desiredStance[i] = 1;
+        return true;
+      }
+      I.cornerCleared[i] = I.cornerId[i];
+      I.cornerId[i] = -1;
+      f.coverSetAt[i] = 0; // the stop point was never cover; do not return to it
+    }
+    var cn = rt.adapter.corner ? rt.adapter.corner(rt.ext[i], gx, gz) : null;
+    if (!cn || cn.id === I.cornerCleared[i]) return false;
+    I.cornerId[i] = cn.id;
+    // Time to get to his stop point, then about 1.5 s to look.
+    f.cornerUntil[i] = c.t + Math.max(0, cn.d - 3) / 2.2 + 1.5;
+    f.coverX[i] = cn.stopX;
+    f.coverZ[i] = cn.stopZ;
+    f.coverSetAt[i] = c.t;
+    I.coverStanceTarget[i] = 1;
+    if (rt.metrics) rt.metrics.cornerChecks = (rt.metrics.cornerChecks || 0) + 1;
+    moveTo(c, cn.stopX, cn.stopZ, 'walk');
+    lookAt(c, cn.x, cn.z, 0.6);
+    return true;
+  }
+  /* Where he looks when nothing is shooting at him: a corner, his sector. */
+  function lookAt(c, x, z, hold, keep) {
+    var f = c.rt.f;
+    if (!keep) {
+      f.lookX[c.i] = x;
+      f.lookZ[c.i] = z;
+    }
+    f.lookUntil[c.i] = c.t + (hold || 0.6);
+  }
+  function watchSector(c) {
+    var tk = c.task;
+    if (!tk) return;
+    var d = orderDir(tk),
+      off = (c.i % 3) - 1, // left, ahead, right: the team covers an arc
+      ang = Math.atan2(d.x, d.z) + off * 0.6;
+    lookAt(c, c.x + Math.sin(ang) * 30, c.z + Math.cos(ang) * 30, 1.2);
+  }
+
   function moveTo(c, x, z, mode) {
     c.rt.move(c.i, x, z, mode);
   }
@@ -329,7 +420,10 @@
       min: 2.5,
       hard: true,
       when: function (c) {
-        return c.stress > c.doctrine.breakStress || c.hp < c.doctrine.breakHp;
+        // Hysteresis: once he has gone to ground he stays down until he is
+        // properly calmer, so he does not pop up and break again at once.
+        var already = c.rt.actionName[c.i] === 'break';
+        return c.stress > (already ? 0.6 : c.doctrine.breakStress) || c.hp < c.doctrine.breakHp;
       },
       score: function (c) {
         return 1.4 + c.stress * 0.3;
@@ -339,6 +433,39 @@
       },
       run: function (c) {
         var f = c.rt.f;
+        /* A frightened man goes to ground: the nearest cover that is no closer
+           to the enemy, prone. Only with no cover near does he crawl back. */
+        var held = heldSpot(c);
+        if (held && dist(c.x, c.z, held.x, held.z) < 1.4) {
+          c.rt.i.desiredStance[c.i] = 2;
+          c.rt.hold(c.i);
+          return;
+        }
+        if (!held && c.threat) {
+          var cov = coverFor(c);
+          for (var k = 0; k < cov.spots.length; k++) {
+            var sp = cov.spots[k];
+            if (dist(c.x, c.z, sp.x, sp.z) > 22) continue;
+            if (dist(sp.x, sp.z, c.threat.x, c.threat.z) < c.threatDist - 3) continue;
+            held = { x: sp.x, z: sp.z, stance: 'prone' };
+            commitSpot(c, held);
+            break;
+          }
+        }
+        if (held && dist(c.x, c.z, held.x, held.z) < 25) {
+          c.rt.i.desiredStance[c.i] = 2;
+          moveTo(c, held.x, held.z, dist(c.x, c.z, held.x, held.z) > 6 ? 'dash' : 'crawl');
+          return;
+        }
+        if (c.threat && !c.isolated) {
+          // No cover in reach: down where he is, crawling slowly away.
+          var ax = c.x - c.threat.x,
+            az = c.z - c.threat.z,
+            ad = Math.sqrt(ax * ax + az * az) || 1;
+          c.rt.i.desiredStance[c.i] = 2;
+          moveTo(c, clamp(c.x + (ax / ad) * 4, 6, 494), clamp(c.z + (az / ad) * 4, 6, 494), 'crawl');
+          return;
+        }
         var x = f.safeX[c.i],
           z = f.safeZ[c.i];
         /* The safe point only helps if it is farther from the threat than he is.
@@ -410,14 +537,16 @@
       min: 1.6,
       hard: true,
       when: function (c) {
-        return c.contact && !!c.threat;
+        return (c.contact && !!c.threat) || enRoute(c);
       },
       score: function (c) {
         // Arrived and dwelling: stay put and fight from it. Outranks everything
         // except an ordered bound, so cover is not abandoned the moment it works.
         if (holdingSpot(c)) return 0.92;
-        var cov = coverFor(c);
-        if (c._cover.sheltered || !cov.spots.length) return 0;
+        // Halfway there: a run he started is a run he finishes.
+        if (enRoute(c)) return 1.0;
+        coverFor(c);
+        if (c._cover.sheltered || !pickCover(c)) return 0;
         var D = c.doctrine;
         var s =
           (D.coverBase +
@@ -437,11 +566,8 @@
           I = rt.i;
         var target = heldSpot(c);
         if (!target) {
-          var cov = coverFor(c);
-          if (cov.spots.length) {
-            target = cov.spots[0];
-            commitSpot(c, target);
-          }
+          target = pickCover(c);
+          if (target) commitSpot(c, target);
         }
         if (!target) {
           rt.hold(c.i);
@@ -460,7 +586,8 @@
       id: 'bound',
       min: 0.55,
       when: function (c) {
-        return !!c.task && c.task.roleCode === TASK.bound;
+        // A wounded man is not sent forward: he covers from where he is.
+        return !!c.task && c.task.roleCode === TASK.bound && !c.wounded;
       },
       score: function () {
         return 0.96;
@@ -476,6 +603,7 @@
           c.rt.hold(c.i);
           return;
         }
+        if (!tk.rush && cornerCheck(c, x, z)) return;
         var spot = heldSpot(c);
         if (spot && dist(spot.x, spot.z, x, z) > 12) spot = null;
         if (!spot) {
@@ -493,8 +621,19 @@
           useCoverStance(c, spot);
           x = spot.x;
           z = spot.z;
+        } else if (tk.rush) {
+          /* No cover on the way: a short rush, then down. "I'm up, he sees me,
+             I'm down" - 3 to 5 seconds exposed, never a long run in the open. */
+          var rd = dist(c.x, c.z, x, z);
+          if (rd > 12) {
+            x = c.x + ((x - c.x) / rd) * 12;
+            z = c.z + ((z - c.z) / rd) * 12;
+          }
+          commitSpot(c, { x: x, z: z, stance: 'prone' });
+          c.rt.i.desiredStance[c.i] = 2;
         }
-        moveTo(c, x, z, 'dash');
+        if (!tk.rush) watchSector(c);
+        moveTo(c, x, z, tk.rush ? 'dash' : 'walk');
       }
     },
     {
@@ -521,8 +660,14 @@
             moveTo(c, next.x, next.z, 'dash');
             return;
           }
+          /* Under fire with no cover ahead he does not walk on into it: he goes
+             low and fights, and the squad moves him forward by bounds. */
+          c.rt.i.desiredStance[c.i] = c.underFire ? 2 : 1;
+          c.rt.hold(c.i);
+          return;
         }
-        moveTo(c, p.x, p.z, c.contact ? 'dash' : 'walk');
+        if (cornerCheck(c, p.x, p.z)) return;
+        moveTo(c, p.x, p.z, 'walk');
       }
     },
     {
@@ -540,6 +685,20 @@
         return 'token-overwatch';
       },
       run: function (c) {
+        if (!c.threat) watchSector(c);
+        if (c.contact) {
+          var near = heldSpot(c) || pickCover(c);
+          if (near && dist(c.x, c.z, near.x, near.z) <= 12 && !(c._cover && c._cover.sheltered)) {
+            if (!heldSpot(c)) commitSpot(c, near);
+            useCoverStance(c, near);
+            if (dist(c.x, c.z, near.x, near.z) > 1.3) moveTo(c, near.x, near.z, 'dash');
+            else c.rt.hold(c.i);
+            return;
+          }
+          c.rt.i.desiredStance[c.i] = c.underFire ? 2 : 1;
+          c.rt.hold(c.i);
+          return;
+        }
         if (c.task && !c.inTask) {
           var p = formationPoint(c);
           moveTo(c, p.x, p.z, c.contact ? 'dash' : 'walk');
@@ -624,6 +783,7 @@
         roleCode: roleCode,
         boundX: extra && extra.boundX,
         boundZ: extra && extra.boundZ,
+        rush: extra && extra.rush ? 1 : 0,
         rallyX: rt.f.safeX[c.i],
         rallyZ: rt.f.safeZ[c.i],
         threatX: c.threat ? c.threat.x : null,
@@ -643,7 +803,8 @@
       t = rt.t,
       o = squadOrder(c),
       d = orderDir(o);
-    if (!c.contact) {
+    var overwatch = !c.contact;
+    if (overwatch && !c.danger) {
       I.boundState[c.i] = 0;
       I.boundTeam[c.i] = -1;
       issueSquadTask(c, TASK.advance);
@@ -662,6 +823,7 @@
         var sj = supportTeam[s];
         if (f.ammo[sj] > 0 && f.stress[sj] < 0.8 && !I.underFire[sj]) ready++;
       }
+      if (overwatch && supportTeam.length) ready = Math.max(ready, 1);
       if (!ready) {
         /* No base of fire, no bound. The squad keeps shooting and waits. */
         c.boundTeamNow = -1;
@@ -673,14 +835,16 @@
       I.boundTeam[c.i] = team;
       I.boundState[c.i] = 1;
       f.boundStart[c.i] = t;
-      var len = Math.max(10, c.doctrine.boundLength * (1 - 0.35 * clamp(c.pressure, 0, 1)));
+      // In contact: short rushes. Bounding overwatch before contact: longer
+      // walked bounds, the other team kneeling and watching.
+      var len = overwatch ? 35 : Math.max(10, c.doctrine.boundLength * (1 - 0.35 * clamp(c.pressure, 0, 1)));
       f.boundX[c.i] = clamp(c.x + d.x * len + (team ? 6 : -6), 4, 496);
       f.boundZ[c.i] = clamp(c.z + d.z * len, 4, 496);
       if (rt.metrics) rt.metrics.boundsStarted++;
       rt.trace(c.i, 'bound', 'team-' + team + '-moves');
     }
     c.boundTeamNow = I.boundTeam[c.i];
-    issueSquadTask(c, TASK.bound, { boundX: f.boundX[c.i], boundZ: f.boundZ[c.i] });
+    issueSquadTask(c, TASK.bound, { boundX: f.boundX[c.i], boundZ: f.boundZ[c.i], rush: !overwatch });
 
     var teamNow = I.boundTeam[c.i],
       movers = livingChildren(rt, c.i, teamNow),
@@ -696,7 +860,7 @@
       !movers.length ||
       arrived >= Math.ceil(movers.length * 0.6) ||
       aborted ||
-      t - f.boundStart[c.i] > c.doctrine.boundMaxSeconds;
+      t - f.boundStart[c.i] > c.doctrine.boundMaxSeconds * (overwatch ? 2 : 1);
     if (done) {
       if (!aborted) I.token[c.i] = 1 - I.token[c.i];
       I.boundState[c.i] = 0;
@@ -740,7 +904,7 @@
       id: 'bound',
       min: 1.0,
       when: function (c) {
-        return c.contact && !!c.order && c.order.posture !== 'defend' && !c.inOrder;
+        return (c.contact || c.danger) && !!c.order && c.order.posture !== 'defend' && !c.inOrder;
       },
       score: function (c) {
         return (
@@ -970,20 +1134,25 @@
       }
     }
     var coverNow = c.contact ? coverFor(c) : null;
-    if (name === 'break') I.stance[c.i] = 0;
-    else if (I.desiredStance[c.i] >= 0) I.stance[c.i] = I.desiredStance[c.i];
-    else if (I.move[c.i]) I.stance[c.i] = c.contact ? 1 : 0;
-    else if (c.underFire && !(coverNow && coverNow.sheltered)) I.stance[c.i] = 2;
-    else if (coverNow && coverNow.sheltered) I.stance[c.i] = 1;
-    else if (c.contact) I.stance[c.i] = 1;
-    else I.stance[c.i] = 0;
+    /* Posture. Moving: what the move asked for (crawl is prone). Still and
+       behind real cover: crouched behind it. Still, in contact, and nothing
+       between him and the enemy: flat on the ground. Otherwise as asked. */
+    var want = I.desiredStance[c.i],
+      sheltered = !!(coverNow && coverNow.sheltered);
+    if (I.move[c.i])
+      I.stance[c.i] = I.moveMode[c.i] === 0 ? 2 : want >= 0 ? Math.min(want, 1) : c.contact ? 1 : 0;
+    else if (sheltered) I.stance[c.i] = want >= 0 ? want : 1;
+    else if (c.contact && c.threatDist < 160) I.stance[c.i] = 2;
+    else if (want >= 0) I.stance[c.i] = want;
+    else I.stance[c.i] = c.contact ? 1 : 0;
 
     /* A man sprinting (a rush to cover, a bound) runs: he does not fire, and he
        faces where he runs. Walking or holding, he fights: he faces the threat
        and the world only lets him fire once his body has turned onto it. */
     if (I.move[c.i] && I.moveMode[c.i] === 2) I.fire[c.i] = 0;
-    if (c.threat && c.contact && !(I.move[c.i] && I.moveMode[c.i] === 2))
-      rt.face(c.i, c.threat.x, c.threat.z);
+    var sprinting = I.move[c.i] && I.moveMode[c.i] === 2;
+    if (c.threat && c.contact && !sprinting) rt.face(c.i, c.threat.x, c.threat.z);
+    else if (c.t < f.lookUntil[c.i] && !sprinting) rt.face(c.i, f.lookX[c.i], f.lookZ[c.i]);
     else rt.clearAim(c.i);
 
     if (coverNow && coverNow.sheltered && !c.underFire) f.stress[c.i] = clamp(f.stress[c.i] - 0.018, 0, 1);

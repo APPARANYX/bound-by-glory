@@ -520,6 +520,40 @@
       return pts;
     }
 
+    /* Danger points: places an enemy could be hiding just out of sight — wall
+       and hedgerow ends, building corners and doorways. A careful man stops
+       short of one and looks round it before he walks past. */
+    var dangerCache = null,
+      dangerN = -1;
+    function dangerPoints() {
+      if (dangerN === features.length) return dangerCache;
+      var out = [];
+      features.forEach(function (f) {
+        if (f.type === 'cwall' || f.type === 'hedgerow') {
+          [-1, 1].forEach(function (e) {
+            var p = fromLocal(f, e * (f.hw + 1.8), 0);
+            out.push({ id: out.length, x: p.x, z: p.z });
+          });
+        } else if (f.type === 'building') {
+          [
+            [-1, -1],
+            [1, -1],
+            [-1, 1],
+            [1, 1]
+          ].forEach(function (q) {
+            var p = fromLocal(f, q[0] * (f.hw + 1.6), q[1] * (f.hd + 1.6));
+            out.push({ id: out.length, x: p.x, z: p.z });
+          });
+          f.doors.forEach(function (d) {
+            out.push({ id: out.length, x: d.ox, z: d.oz, door: true });
+          });
+        }
+      });
+      dangerCache = out;
+      dangerN = features.length;
+      return out;
+    }
+
     /* Door routing: a body and a goal on different sides of a building wall
        go through the nearest door instead of grinding along the wall. */
     function route(x, z, tx, tz) {
@@ -713,6 +747,7 @@
       featureAt: featureAt,
       buildingAt: buildingAt,
       route: route,
+      dangerPoints: dangerPoints,
       path: path,
       segmentBlocked: segmentBlocked,
       eye: eye,

@@ -101,6 +101,11 @@ Decision code (`braid.js` + `tactics.js`) is about 2.4k lines including comments
 - **Pathfinding** (grid A\*, only when a wall blocks the straight line) with door routing, so long walls are walked around, not ground against.
 - New scenarios: trench line, strongpoint assault, village assault, and the mixed-cover drill.
 
+- **Wounds by hit location** (after Rainbow Six: Rogue Spear, where one bullet can kill): head kills, torso 45–95, arm 11–24 (spoils aim), leg 14–30 (he limps). Below 20 he is down. Ten hits always kill; most kills take two or three.
+- **Self-preservation:** a man caught in the open in contact lies flat; under fire he runs only to cover within 14 m and finishes a run he starts. A frightened man goes to ground in nearby cover instead of sprinting to the rear. Sprinting men do not fire.
+- **Planned movement:** near an enemy-held objective, or once anything is known about the enemy, squads advance by bounding overwatch: one team walks forward while the other kneels and watches its sector. In contact, bounds are 3–5 s rushes that end prone.
+- **Corner checks:** approaching a wall end, building corner or doorway he cannot see past, a man stops short, turns to look round it, then moves on.
+
 `node braid/measure.js [other-checkout]` reports stacking, direction reversals and stuck men per scenario, for before/after comparison.
 
 ## Adapter contract

@@ -451,6 +451,10 @@
       ) +
       row('shots / hits', s.shots + ' / ' + s.hits + ' (' + s.accuracy + '%)') +
       row('grenades thrown / hits / kills', s.grenades + ' / ' + s.grenadeHits + ' / ' + s.grenadeKills) +
+      row(
+        'rifle hits: head / torso / arm / leg',
+        s.hitsBy ? s.hitsBy.head + ' / ' + s.hitsBy.torso + ' / ' + s.hitsBy.arm + ' / ' + s.hitsBy.leg : '-'
+      ) +
       row('smoke grenades', s.smokes) +
       row('objectives', objectiveText(s)) +
       row('captures', s.captures.length);
@@ -522,6 +526,9 @@
           html += row('hp / ammo', snap.hp + ' / ' + (b.bodies[selected] ? b.bodies[selected].ammo : '?'));
           html += row('grenades', b.rt.f.grenades[idx]);
           html += row('smoke', b.rt.f.smokes[idx]);
+          var wb = b.bodies[selected];
+          var wounds = (wb.armHits ? wb.armHits + ' arm ' : '') + (wb.legHits ? wb.legHits + ' leg' : '');
+          html += row('wounds', wounds || (wb.hp < 100 ? 'torso' : 'none'));
           var feat = b.terrain.featureAt(b.bodies[selected].x, b.bodies[selected].z);
           html += row('terrain', feat ? feat.type : 'open ground');
           html += row(

@@ -157,6 +157,10 @@
       'z',
       'heading',
       'aimHeading',
+      'lookX',
+      'lookZ',
+      'lookUntil',
+      'cornerUntil',
       'hp',
       'stress',
       'ammo',
@@ -229,6 +233,8 @@
       'desiredStance',
       'coverStanceTarget',
       'hasAim',
+      'cornerId',
+      'cornerCleared',
       'throw',
       'smoke'
     ];
@@ -241,6 +247,8 @@
       this.i.target[c] = -1;
       this.i.taskRole[c] = -1;
       this.i.desiredStance[c] = -1;
+      this.i.cornerId[c] = -1;
+      this.i.cornerCleared[c] = -1;
       this.children[c] = [];
       this.actionName[c] = 'idle';
     }
