@@ -1,0 +1,7 @@
+{
+  "benchmark": "causal",
+  "ref": "work/spec005-r4-release-reorder-fix",
+  "seeds": "20",
+  "seconds": "600",
+  "query": "strategicInterception=0&stableStandDown=0"
+}
