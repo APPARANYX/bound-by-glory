@@ -1,0 +1,61 @@
+name: Merge eligibility report (dry run)
+
+# Report only: no status, comment, label, merge, ruleset or repo-setting writes.
+# The label webhook captures exact-head owner authorization; later CI/deploy
+# completions re-read current state. A missing/expired capture always holds.
+on:
+  pull_request_target:
+    branches: [main]
+    types: [labeled, unlabeled, synchronize, edited, reopened, ready_for_review, converted_to_draft]
+  workflow_run:
+    workflows: ['⭐ CI', '⭐ Native Tactical Skills Lab QA', '⭐ Deploy Battle Runtime to 50webs']
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'Optional PR number to inspect, including an unlabelled PR'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+  actions: read
+
+jobs:
+  report:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'pull_request_target' ||
+      github.event.label.name == 'auto-merge' ||
+      contains(github.event.pull_request.labels.*.name, 'auto-merge'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CI_RISK_ROUTING: ${{ vars.CI_RISK_ROUTING }}
+    steps:
+      # Only the trusted workflow's immutable base commit, never the PR head,
+      # its merge ref, or a workflow_run artifact's executable contents.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          sparse-checkout: scripts/merge_eligibility.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Capture owner label event
+        id: capture
+        run: python3 scripts/merge_eligibility.py capture
+      - name: Preserve exact-head approval evidence
+        if: steps.capture.outputs.approval_name != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.capture.outputs.approval_name }}
+          path: ${{ runner.temp }}/merge-approval/approval.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Report current eligibility
+        env:
+          TARGET_PR: ${{ inputs.pr }}
+        run: python3 scripts/merge_eligibility.py report --pr "$TARGET_PR"
