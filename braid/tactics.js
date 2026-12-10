@@ -223,8 +223,8 @@
     var slot = c.i % 10,
       row = Math.floor(slot / 2),
       side = slot % 2 ? 1 : -1;
-    var lateral = side * (2.4 + row * 0.35),
-      depth = -row * 2.6;
+    var lateral = side * (4.5 + row * 0.5),
+      depth = -row * 4.5;
     return {
       x: o.x + rx * lateral + d.x * depth,
       z: o.z + rz * lateral + d.z * depth
@@ -978,8 +978,13 @@
     else if (c.contact) I.stance[c.i] = 1;
     else I.stance[c.i] = 0;
 
-    if (c.threat && c.contact) rt.face(c.i, c.threat.x, c.threat.z);
-    else if (I.move[c.i]) rt.face(c.i, f.intentX[c.i], f.intentZ[c.i]);
+    /* A man sprinting (a rush to cover, a bound) runs: he does not fire, and he
+       faces where he runs. Walking or holding, he fights: he faces the threat
+       and the world only lets him fire once his body has turned onto it. */
+    if (I.move[c.i] && I.moveMode[c.i] === 2) I.fire[c.i] = 0;
+    if (c.threat && c.contact && !(I.move[c.i] && I.moveMode[c.i] === 2))
+      rt.face(c.i, c.threat.x, c.threat.z);
+    else rt.clearAim(c.i);
 
     if (coverNow && coverNow.sheltered && !c.underFire) f.stress[c.i] = clamp(f.stress[c.i] - 0.018, 0, 1);
     if (c.friends >= 2 && !c.underFire) f.stress[c.i] = clamp(f.stress[c.i] - 0.006, 0, 1);

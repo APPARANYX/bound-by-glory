@@ -156,6 +156,7 @@
       'x',
       'z',
       'heading',
+      'aimHeading',
       'hp',
       'stress',
       'ammo',
@@ -227,6 +228,7 @@
       'orderId',
       'desiredStance',
       'coverStanceTarget',
+      'hasAim',
       'throw',
       'smoke'
     ];
@@ -953,10 +955,18 @@
   Runtime.prototype.hold = function (i) {
     this.i.move[i] = 0;
   };
+  /* Aim is what the soldier wants to face. `heading` is what his body actually
+     faces, reported by the world; the world turns the body toward the aim at a
+     limited rate. Keeping them separate stops perception overwriting the aim. */
   Runtime.prototype.face = function (i, x, z) {
     var dx = x - this.f.x[i],
       dz = z - this.f.z[i];
-    if (dx || dz) this.f.heading[i] = Math.atan2(dx, dz);
+    if (!dx && !dz) return;
+    this.f.aimHeading[i] = Math.atan2(dx, dz);
+    this.i.hasAim[i] = 1;
+  };
+  Runtime.prototype.clearAim = function (i) {
+    this.i.hasAim[i] = 0;
   };
   Runtime.prototype.intent = function (id, out) {
     var i = typeof id === 'number' ? id : this.idOf(id);
@@ -978,6 +988,7 @@
     out.mode = ['crawl', 'walk', 'dash'][I.moveMode[i]];
     out.stance = ['stand', 'crouch', 'prone'][I.stance[i]];
     out.heading = this.f.heading[i];
+    out.aim = I.hasAim[i] ? this.f.aimHeading[i] : null;
     out.fire = I.fire[i];
     out.target = I.target[i] >= 0 ? this.ext[I.target[i]] : null;
     out.throw = I.throw[i];

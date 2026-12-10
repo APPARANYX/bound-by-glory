@@ -8,6 +8,10 @@
  *   stack   mean overlapping pairs (< 0.8 m apart) per 0.5 s sample, and the worst frame
  *   bounce  direction reversals per 100 moving samples (a man turning back on himself)
  *   stuck   share of 5 s windows where a man meant to move and went < 1 m
+ *   spin    mean drawn-facing change per tick (deg) and ticks that snap > 45 deg
+ *   wildShots  shots fired more than 20 deg away from where the shooter faces
+ *   inWall / crossWall  bodies inside a solid, and moves that crossed one
+ *   bunch2  same-side pairs closer than 2 m, per 0.5 s sample
  */
 'use strict';
 var path = require('path');
@@ -27,12 +31,60 @@ function measure(opts) {
     stuck = 0,
     windows = 0,
     next = 0;
+  var spinSum = 0,
+    spinN = 0,
+    snaps = 0,
+    shots = 0,
+    wild = 0,
+    inWall = 0,
+    crossWall = 0,
+    bunch2 = 0,
+    lastFace = {},
+    lastStep = {};
+  function face(a) {
+    // What the sprite draws.
+    return !a.moving && a.aimHeading != null ? a.aimHeading : a.heading || 0;
+  }
+  function adiff(x, y) {
+    return Math.abs(Math.atan2(Math.sin(y - x), Math.cos(y - x)));
+  }
   while (!b.ended) {
     b.step();
+    var live = b.bodyList(null, true);
+    live.forEach(function (a) {
+      var fc = face(a);
+      if (lastFace[a.id] != null) {
+        var dd = adiff(lastFace[a.id], fc);
+        spinSum += dd;
+        spinN++;
+        if (dd > Math.PI / 4) snaps++;
+      }
+      lastFace[a.id] = fc;
+      var ls = lastStep[a.id];
+      if (ls && b.terrain.segmentBlocked(ls.x, ls.z, a.x, a.z, 0)) crossWall++;
+      lastStep[a.id] = { x: a.x, z: a.z };
+    });
+    b.effects.forEach(function (e) {
+      if (e.kind !== 'shot' || e.life < 0.089 || e.seen) return;
+      e.seen = true;
+      shots++;
+      var who = e.from ? b.bodies[e.from] : null;
+      if (!who)
+        live.forEach(function (a) {
+          if (a.side === e.side && Math.hypot(a.x - e.x, a.z - e.z) < 0.6) who = a;
+        });
+      if (who && adiff(face(who), Math.atan2(e.tx - e.x, e.tz - e.z)) > 0.35) wild++;
+    });
     if (b.time < next) continue;
     next += 0.5;
     var al = b.bodyList(null, true),
       stack = 0;
+    al.forEach(function (a) {
+      if (!b.terrain.free(a.x, a.z, 0.3)) inWall++;
+    });
+    for (var u = 0; u < al.length; u++)
+      for (var w = u + 1; w < al.length; w++)
+        if (al[u].side === al[w].side && Math.hypot(al[u].x - al[w].x, al[u].z - al[w].z) < 2) bunch2++;
     for (var i = 0; i < al.length; i++)
       for (var j = i + 1; j < al.length; j++) {
         var dx = al[i].x - al[j].x,
@@ -77,6 +129,12 @@ function measure(opts) {
     worstStack: maxStack,
     bounce: +((100 * reversals) / Math.max(1, moving)).toFixed(2),
     stuckPct: +((100 * stuck) / Math.max(1, windows)).toFixed(1),
+    spinDeg: +(((spinSum / Math.max(1, spinN)) * 180) / Math.PI).toFixed(2),
+    snaps45: snaps,
+    wildShotPct: +((100 * wild) / Math.max(1, shots)).toFixed(1),
+    inWall: inWall,
+    crossWall: crossWall,
+    bunch2: +(bunch2 / samples).toFixed(2),
     grenades: s.grenades
   };
 }

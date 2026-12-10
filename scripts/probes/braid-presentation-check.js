@@ -23,6 +23,11 @@ function move(body, intent, neighbours = [], free = () => true) {
     bodyList: () => [body, ...neighbours],
     free,
     settleBody: () => {},
+    canStep: (ax, az, bx, bz) => free(bx, bz),
+    angleDiff: (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a)),
+    wrapAngle: a => Math.atan2(Math.sin(a), Math.cos(a)),
+    ACCEL: 14,
+    SPACE: 4.5,
     time: 0,
     navBudget: 0,
     dist: (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz)
@@ -38,8 +43,8 @@ function neighbourBoundary(x) {
   return body;
 }
 assert.ok(
-  Math.abs(neighbourBoundary(2.999).x - neighbourBoundary(3.001).x) < 0.001,
-  'personal-space force must approach zero continuously at its 3m boundary'
+  Math.abs(neighbourBoundary(4.499).x - neighbourBoundary(4.501).x) < 0.001,
+  'personal-space force must approach zero continuously at its 4.5m boundary'
 );
 const idle = { x: 0, z: 0, idx: 0, heading: 1 };
 move(idle, { ...intent, move: false });

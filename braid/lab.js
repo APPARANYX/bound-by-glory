@@ -106,6 +106,21 @@
   var ctx = canvas.getContext('2d');
   var W = 800;
   var scale = W / 500;
+  /* Zoom renders at the zoomed resolution instead of stretching an 800 px
+     canvas, so sprites, walls and spacing keep their real proportions when
+     you zoom in. Capped to keep memory and the terrain cache reasonable. */
+  function setResolution(zoom) {
+    var px = Math.min(2400, Math.round(800 * (zoom || 1)));
+    if (canvas.width === px) return;
+    canvas.width = canvas.height = px;
+    W = px;
+    scale = W / 500;
+  }
+  var zoomSelect = document.getElementById('mapZoom');
+  if (zoomSelect)
+    zoomSelect.addEventListener('change', function () {
+      setResolution(+zoomSelect.value || 1);
+    });
   var state = {
     a: null,
     b: null,

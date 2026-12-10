@@ -33,6 +33,9 @@
     var scenario = opts.scenario || 'meeting';
     var size = 500;
     var dt = 0.1;
+    var ACCEL = 14, // m/s^2: standstill to a full sprint in a third of a second
+      SPACE = 4.5, // m: soft personal space, about the interval soldiers keep
+      WALL_MARGIN = 0.65; // m: a body's centre never comes closer than this to a solid
 
     var rt = new Braid.Runtime({ seed: seed, capacity: 256, config: opts.config });
     rt.tactics = Tactics;
@@ -158,7 +161,7 @@
         if (l[k].id === exceptId) continue;
         var dx = l[k].x - x,
           dz = l[k].z - z;
-        if (dx * dx + dz * dz < 2.9) return true;
+        if (dx * dx + dz * dz < 6.25) return true;
       }
       return false;
     }
@@ -290,8 +293,8 @@
           var role = m === 0 ? ROLE.sergeant : m === 1 ? ROLE.gunner : m === 2 ? ROLE.scout : ROLE.rifleman;
           var row = Math.floor(m / 2),
             sideOffset = m % 2 ? 1 : -1;
-          var x = sx + sideOffset * 2.8;
-          var z = sz - row * 3 * (north ? -1 : 1);
+          var x = sx + sideOffset * 4.5;
+          var z = sz - row * 4.5 * (north ? -1 : 1);
           var id = sqId + '-m' + m;
           var idx = rt.spawn({
             id: id,
@@ -349,20 +352,32 @@
     }
     /* Nobody stands inside a wall: settle a body onto the nearest open ground. */
     function settleBody(b) {
-      if (free(b.x, b.z, 0.5)) return;
-      for (var r = 0.75; r <= 16; r += 0.75)
-        for (var k = 0; k < 16; k++) {
-          var ang = (k / 16) * Math.PI * 2 + b.idx * 0.37;
+      if (free(b.x, b.z, 0.3)) return;
+      // Prefer the side he came from, so a wall never becomes a doorway.
+      var px = b.previous ? b.previous.x : b.x,
+        pz = b.previous ? b.previous.z : b.z;
+      for (var r = 0.5; r <= 16; r += 0.5) {
+        var best = null,
+          bd = 1e9;
+        for (var k = 0; k < 24; k++) {
+          var ang = (k / 24) * Math.PI * 2;
           var nx = b.x + Math.sin(ang) * r,
             nz = b.z + Math.cos(ang) * r;
-          if (free(nx, nz, 0.7)) {
-            b.x = nx;
-            b.z = nz;
-            rt.f.x[b.idx] = nx;
-            rt.f.z[b.idx] = nz;
-            return;
+          if (!free(nx, nz, WALL_MARGIN)) continue;
+          var dd = dist(nx, nz, px, pz) + (isClaimed(nx, nz, b.id) ? 8 : 0);
+          if (dd < bd) {
+            bd = dd;
+            best = [nx, nz];
           }
         }
+        if (best) {
+          b.x = best[0];
+          b.z = best[1];
+          rt.f.x[b.idx] = b.x;
+          rt.f.z[b.idx] = b.z;
+          return;
+        }
+      }
     }
     function moveSquadTo(sqId, x, z) {
       var sq = rt.idOf(sqId);
@@ -374,8 +389,8 @@
           sideOffset = k % 2 ? 1 : -1;
         moveBodyTo(
           rt.ext[j],
-          x + sideOffset * 2.8,
-          z - row * 3 * (rt.i.side[j] === 0 ? 1 : -1),
+          x + sideOffset * 4.5,
+          z - row * 4.5 * (rt.i.side[j] === 0 ? 1 : -1),
           rt.i.side[j] === 0 ? 0 : Math.PI
         );
       }
@@ -558,9 +573,23 @@
       }
     }
 
+    function wrapAngle(a) {
+      return Math.atan2(Math.sin(a), Math.cos(a));
+    }
+    function angleDiff(from, to) {
+      return Math.atan2(Math.sin(to - from), Math.cos(to - from));
+    }
+    /* One rule for every position change: the end point is clear of solids
+       and the segment does not cross one. Nothing walks through a wall. */
+    function canStep(ax, az, bx, bz) {
+      return free(bx, bz, WALL_MARGIN) && !terrain.segmentBlocked(ax, az, bx, bz, 0.25);
+    }
     function moveBody(b, it, dt) {
       b.moving = false;
-      if (!it.move) return;
+      if (!it.move) {
+        b.vx = b.vz = 0;
+        return;
+      }
       settleBody(b);
       /* Walls are crossed at doors: a goal on the other side of a building
          wall becomes a waypoint at the nearest door. */
@@ -598,8 +627,10 @@
       var dx = gx - b.x,
         dz = gz - b.z;
       var d = Math.sqrt(dx * dx + dz * dz);
-      if (d < 0.9 && !wp && !b.needPath) return;
-      if (d < 0.05) return;
+      if ((d < 0.9 && !wp && !b.needPath) || d < 0.05) {
+        b.vx = b.vz = 0;
+        return;
+      }
       var speed = it.mode === 'dash' ? 4.7 : it.mode === 'crawl' ? 1.15 : 2.8;
       if (it.stance === 'crouch') speed *= 0.74;
       if (it.stance === 'prone') speed *= 0.42;
@@ -615,38 +646,99 @@
         var ox = b.x - o.x,
           oz = b.z - o.z;
         var dd = ox * ox + oz * oz;
-        if (dd > 1e-6 && dd < 9) {
+        if (dd > 1e-6 && dd < SPACE * SPACE) {
           var away = Math.sqrt(dd);
-          dir.x += (ox / away) * 0.45 * (1 - away / 3);
-          dir.z += (oz / away) * 0.45 * (1 - away / 3);
+          dir.x += (ox / away) * 0.5 * (1 - away / SPACE);
+          dir.z += (oz / away) * 0.5 * (1 - away / SPACE);
         }
       }
       var dl = Math.sqrt(dir.x * dir.x + dir.z * dir.z) || 1;
       dir.x /= dl;
       dir.z /= dl;
 
+      /* Facing: a man walks fastest where he faces. Sidestepping or backing
+         away while he keeps his rifle on the enemy is slower. */
+      var face = b.heading || 0,
+        off = Math.abs(angleDiff(face, Math.atan2(dir.x, dir.z)));
+      speed *= off < 0.8 ? 1 : 1 - 0.45 * Math.min(1, (off - 0.8) / (Math.PI - 0.8));
+
       var step = Math.min(speed * dt, d);
-      var baseAngle = Math.atan2(dir.x, dir.z);
       // Keep the chosen passing side through an obstacle encounter. The old
       // hemisphere-dependent bias flipped abruptly when heading crossed east/west.
       var bias = b.avoidSide || (b.idx % 2 ? 1 : -1);
       var angles = [0, bias * 0.6, -bias * 0.6, bias * 1.15, -bias * 1.15, bias * 1.55, -bias * 1.55];
-      var moved = false;
+      var want = null;
       for (var a = 0; a < angles.length; a++) {
         var ang = Math.atan2(dir.x, dir.z) + angles[a];
         var nx = b.x + Math.sin(ang) * step,
           nz = b.z + Math.cos(ang) * step;
-        if (free(nx, nz, 0.65)) {
-          b.x = nx;
-          b.z = nz;
-          b.heading = ang;
+        if (canStep(b.x, b.z, nx, nz)) {
+          want = ang;
           if (a > 0) b.avoidSide = Math.sign(angles[a]);
           else b.avoidSide = 0;
-          moved = true;
           break;
         }
       }
-      b.moving = moved;
+      /* Velocity, not teleport-steps: the step direction can swing between
+         avoidance angles tick to tick, but a body only accelerates at ACCEL.
+         This is what removes the shake. */
+      var tvx = want == null ? 0 : (Math.sin(want) * step) / dt,
+        tvz = want == null ? 0 : (Math.cos(want) * step) / dt;
+      var vx = b.vx || 0,
+        vz = b.vz || 0,
+        ex = tvx - vx,
+        ez = tvz - vz,
+        el = Math.sqrt(ex * ex + ez * ez),
+        lim = ACCEL * dt;
+      if (el > lim) {
+        ex *= lim / el;
+        ez *= lim / el;
+      }
+      vx += ex;
+      vz += ez;
+      if (vx * vx + vz * vz < 0.04) {
+        // Below a slow shuffle he is standing still: no creep, no gait.
+        b.vx = b.vz = 0;
+        return;
+      }
+      var mx = b.x + vx * dt,
+        mz = b.z + vz * dt;
+      if (!canStep(b.x, b.z, mx, mz)) {
+        // The smoothed path would clip a wall: take the clear step instead.
+        if (want == null) {
+          b.vx = b.vz = 0;
+          b.moving = false;
+          return;
+        }
+        vx = tvx;
+        vz = tvz;
+        mx = b.x + vx * dt;
+        mz = b.z + vz * dt;
+      }
+      b.vx = vx;
+      b.vz = vz;
+      b.x = mx;
+      b.z = mz;
+      b.moving = true;
+    }
+
+    /* The body turns toward what the man wants to face at a limited rate:
+       his aim when fighting, otherwise the way he is going. Perception and
+       fire both use this real facing, so a man cannot see or shoot behind him
+       until he has turned. */
+    var TURN = { stand: 4.7, crouch: 3.5, prone: 1.6 }; // rad/s: ~270, ~200, ~90 deg/s
+    function turnBody(b, it, dt) {
+      var want = null;
+      if (it.aim != null) want = it.aim;
+      else if ((b.vx || 0) * (b.vx || 0) + (b.vz || 0) * (b.vz || 0) > 0.09) want = Math.atan2(b.vx, b.vz);
+      b.turned = 0;
+      if (want == null) return;
+      var rate = (TURN[b.stance] || TURN.stand) * (rt.f.stress[b.idx] > 0.75 ? 0.8 : 1);
+      var diff = angleDiff(b.heading || 0, want),
+        lim = rate * dt,
+        turn = diff > lim ? lim : diff < -lim ? -lim : diff;
+      b.heading = wrapAngle((b.heading || 0) + turn);
+      b.turned = Math.abs(turn);
     }
 
     function fireBody(b, it, dt) {
@@ -661,14 +753,19 @@
       var tx,
         tz,
         target = null;
+      /* He shoots where his body faces, and only once it faces the target:
+         within ~11 degrees for an aimed shot, ~20 for suppression on the
+         believed position. A man who is still turning holds his fire. */
       if (it.fire === 1 && it.target) {
         target = bodies[it.target];
         if (!target || !target.alive) return;
+        if (Math.abs(angleDiff(b.heading, Math.atan2(target.x - b.x, target.z - b.z))) > 0.2) return;
         tx = target.x;
         tz = target.z;
       } else {
-        tx = b.x + Math.sin(b.aimHeading == null ? b.heading : b.aimHeading) * 65;
-        tz = b.z + Math.cos(b.aimHeading == null ? b.heading : b.aimHeading) * 65;
+        if (it.aim == null || Math.abs(angleDiff(b.heading, it.aim)) > 0.35) return;
+        tx = b.x + Math.sin(b.heading) * 65;
+        tz = b.z + Math.cos(b.heading) * 65;
       }
       var d = dist(b.x, b.z, tx, tz);
       if (d > 120 || !los(b.x, b.z, tx, tz, b.stance, target ? target.stance : 'crouch')) return;
@@ -677,7 +774,7 @@
       b.flash = 0.08;
       stats.shots++;
       rt.noise(b.x, b.z, b.side, 145, true);
-      effects.push({ kind: 'shot', x: b.x, z: b.z, tx: tx, tz: tz, side: b.side, life: 0.09 });
+      effects.push({ kind: 'shot', x: b.x, z: b.z, tx: tx, tz: tz, side: b.side, from: b.id, life: 0.09 });
       if (b.ammo <= 0) b.reload = b.role === ROLE.gunner ? 3.4 : 2.5;
 
       if (!target) {
@@ -695,9 +792,17 @@
       var moveFactor = (b.moving ? 0.62 : 1) * (target.moving ? 0.76 : 1);
       var shooterCalm = 1 - 0.45 * clamp(rt.f.stress[b.idx], 0, 1);
       var shooterPinned = rt.i.underFire[b.idx] ? 0.74 : 1;
+      var settled = Math.max(0.55, 1 - (b.turned || 0) * 3);
       var hit =
         rng.next() <
-        base * rangeFactor * shooterStance * targetStance * moveFactor * shooterCalm * shooterPinned;
+        base *
+          rangeFactor *
+          shooterStance *
+          targetStance *
+          moveFactor *
+          shooterCalm *
+          shooterPinned *
+          settled;
       if (hit) {
         var damage = 34 + rng.next() * 20;
         target.hp -= damage;
@@ -871,7 +976,8 @@
 
     /* Hard body clearance. Soft repulsion steers; this guarantees two living
        men never share ground, whatever the AI asked for. Deterministic order. */
-    var BODY_GAP = 0.9;
+    var BODY_GAP = 1.1, // m: hard clearance, never violated
+      SPREAD = 2.0; // m: closer than this, men who have stopped open up slowly
     function separate() {
       var all = bodyList(null, true);
       for (var pass = 0; pass < 2; pass++) {
@@ -880,12 +986,28 @@
           for (var j = i + 1; j < all.length; j++) {
             var c = all[j];
             var dx = a.x - c.x;
-            if (dx > BODY_GAP || dx < -BODY_GAP) continue;
+            if (dx > SPREAD || dx < -SPREAD) continue;
             var dz = a.z - c.z,
               d2 = dx * dx + dz * dz;
-            if (d2 >= BODY_GAP * BODY_GAP) continue;
+            if (d2 >= SPREAD * SPREAD) continue;
             var d = Math.sqrt(d2);
             var nx, nz;
+            if (d >= BODY_GAP) {
+              // Not overlapping, just too close: men who have stopped open up
+              // an interval slowly (0.5 m/s). Men on the move are left alone.
+              if (pass || a.moving || c.moving) continue;
+              var sx = (dx / d) * 0.05,
+                sz = (dz / d) * 0.05;
+              if (canStep(a.x, a.z, a.x + sx, a.z + sz)) {
+                a.x += sx;
+                a.z += sz;
+              }
+              if (canStep(c.x, c.z, c.x - sx, c.z - sz)) {
+                c.x -= sx;
+                c.z -= sz;
+              }
+              continue;
+            }
             if (d < 1e-3) {
               var ang = (a.idx * 2.399 + c.idx) % (Math.PI * 2);
               nx = Math.sin(ang);
@@ -902,16 +1024,16 @@
               ws = wa + wc;
             var pa = (push * 2 * wa) / ws,
               pc = (push * 2 * wc) / ws;
-            var aOk = free(a.x + nx * pa, a.z + nz * pa, 0.45);
-            var cOk = free(c.x - nx * pc, c.z - nz * pc, 0.45);
+            var aOk = canStep(a.x, a.z, a.x + nx * pa, a.z + nz * pa);
+            var cOk = canStep(c.x, c.z, c.x - nx * pc, c.z - nz * pc);
             // If one man is pinned against a wall the other takes the whole push.
             if (aOk && !cOk) pa += pc;
             if (cOk && !aOk) pc += pa;
-            if (aOk || (cOk && free(a.x + nx * pa, a.z + nz * pa, 0.45))) {
+            if (aOk || (cOk && canStep(a.x, a.z, a.x + nx * pa, a.z + nz * pa))) {
               a.x += nx * pa;
               a.z += nz * pa;
             }
-            if (cOk || (aOk && free(c.x - nx * pc, c.z - nz * pc, 0.45))) {
+            if (cOk || (aOk && canStep(c.x, c.z, c.x - nx * pc, c.z - nz * pc))) {
               c.x -= nx * pc;
               c.z -= nz * pc;
             }
@@ -935,7 +1057,8 @@
         b.previous = { x: b.x, z: b.z, heading: b.heading, aimHeading: b.aimHeading, travel: b.travel || 0 };
         var it = rt.intent(b.idx);
         b.stance = it.stance;
-        b.aimHeading = it.heading;
+        turnBody(b, it, dt);
+        b.aimHeading = b.heading; // one facing: sprite, sight and rifle agree
         moveBody(b, it, dt);
         b.travel = (b.travel || 0) + Math.hypot(b.x - b.previous.x, b.z - b.previous.z);
         fireBody(b, it, dt);
