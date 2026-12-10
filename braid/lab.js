@@ -201,7 +201,16 @@
       function (ev) {
         ev.preventDefault();
         var r = canvas.getBoundingClientRect();
-        zoomTo(cam.mul * Math.pow(1.0015, -ev.deltaY), ev.clientX - r.left, ev.clientY - r.top);
+        // Ctrl+wheel and trackpad pinch (which arrives as ctrl+wheel) zoom
+        // about the cursor; plain wheel or two-finger scroll pans the map.
+        if (ev.ctrlKey || ev.metaKey) {
+          zoomTo(cam.mul * Math.pow(1.01, -ev.deltaY), ev.clientX - r.left, ev.clientY - r.top);
+          return;
+        }
+        var k = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? VH : 1;
+        cam.x += (ev.deltaX * k) / cam.ppm;
+        cam.z -= (ev.deltaY * k) / cam.ppm;
+        clampCam();
       },
       { passive: false }
     );
@@ -1179,7 +1188,7 @@
         var st = sound.status();
         el('soundNote').textContent =
           (state.speed > 2 && st.indexOf('sound on') === 0 ? 'sound pauses above 2x · ' : st + ' · ') +
-          'WASD/drag pan · Q/E/wheel zoom';
+          'WASD/drag/scroll pan · Q/E/pinch zoom';
       }
     }
     requestAnimationFrame(frame);
@@ -1240,7 +1249,7 @@
           soundBtn.textContent = 'Sound off';
           soundBtn.setAttribute('aria-pressed', 'false');
         }
-        el('soundNote').textContent = sound.status() + ' · WASD/drag pan · Q/E/wheel zoom';
+        el('soundNote').textContent = sound.status() + ' · WASD/drag/scroll pan · Q/E/pinch zoom';
       });
     });
   if (soundVol && sound)

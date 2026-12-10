@@ -287,7 +287,7 @@
         font-size: 11px;
       }
       /* The map is a camera view: it fills the stage, any shape, with no
-         scrollbars. WASD or drag to pan, Q/E or the wheel to zoom (lab.js).
+         scrollbars. WASD, drag or scroll to pan; Q/E, ctrl+wheel or pinch to zoom (lab.js).
          --map-top is the map's distance from the top of the page
          (responsive-ui.js), so it runs to the bottom of the window. */
       .map-viewport {
@@ -365,9 +365,20 @@
         aside {
           height: calc(100vh - var(--main-top, 44px));
         }
-        body {
-          overflow: hidden;
-        }
+      }
+      /* Everything still scrolls (page, side panel); the bars are hidden. */
+      html,
+      body,
+      aside,
+      .map-viewport {
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+      }
+      html::-webkit-scrollbar,
+      body::-webkit-scrollbar,
+      aside::-webkit-scrollbar,
+      .map-viewport::-webkit-scrollbar {
+        display: none;
       }
       @media (max-width: 850px) {
         main {
@@ -522,7 +533,7 @@
               max="150"
               value="80"
               aria-label="Sound volume" /></label
-          ><span id="soundNote">WASD/drag pan · Q/E/wheel zoom · tap a soldier</span>
+          ><span id="soundNote">WASD/drag/scroll pan · Q/E/pinch zoom · tap a soldier</span>
         </div>
         <div
           class="map-viewport"
