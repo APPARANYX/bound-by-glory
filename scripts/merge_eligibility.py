@@ -22,10 +22,6 @@ LABEL = "auto-merge"
 REPORTER = ".github/workflows/merge-eligibility-report.yml"
 REPORTER_SCRIPT = "scripts/merge_eligibility.py"
 SHA = re.compile(r"[0-9a-f]{40}\Z")
-DOC_PATH = re.compile(
-    r"(?:specs/[0-9]{3}-[a-z0-9-]+/(?:spec|plan|tasks|research|data-model|quickstart|checklists/[a-z0-9_-]+)"
-    r"|docs/(?:reference|audits)/[A-Za-z0-9_/-]+)\.md\Z"
-)
 HOLD_LABELS = {
     "needs-kit-testing", "test-failed", "test-mixed", "blocked", "hold",
     "do-not-merge", "do not merge", "wip", "ci-full",
@@ -61,18 +57,26 @@ def labels(pr):
 
 
 def scope_paths(pr, files):
-    """A complete, nonempty diff of regular, allowlisted Markdown only."""
+    """A complete, nonempty diff of plainly named paths (Ivan 2026-12-10: any PR, not docs only).
+
+    Scope is no longer an allowlist: the owner is asked before the label goes on, and only for
+    quick PRs that can merge without review or Kit testing (a needs-kit-testing label holds)."""
     require(isinstance(pr.get("changed_files"), int) and 0 < pr["changed_files"] <= 3000
             and len(files) == pr["changed_files"], "diff missing, truncated or empty")
     paths = []
     for file in files:
-        path = file.get("filename", "")
-        require(bool(DOC_PATH.fullmatch(path)) and ".." not in PurePosixPath(path).parts
-                and not any(part in ("", ".", "..") for part in path.split("/"))
-                and not re.search(r"security|governance|working[-_]rules|agent[-_]rules|constitution", path, re.I)
-                and file.get("status") in ("added", "modified")
-                and not file.get("previous_filename"), "outside docs-only path/status allowlist")
-        paths.append(path)
+        names = [file.get("filename", "")]
+        if file.get("status") == "renamed":
+            names.append(file.get("previous_filename", ""))
+        else:
+            require(not file.get("previous_filename"), "unexpected previous path")
+        for path in names:
+            require(bool(path) and ".." not in PurePosixPath(path).parts
+                    and not any(part in ("", ".", "..") for part in path.split("/")),
+                    "malformed path in diff")
+        require(file.get("status") in ("added", "modified", "removed", "renamed"),
+                "unsupported file status in diff")
+        paths.append(names[0])
     require(len(set(paths)) == len(paths), "duplicate diff entries")
     return paths
 
@@ -322,8 +326,8 @@ class GitHub:
                 cache[tree] = {p["path"]: p for p in result["tree"]}
             entry = cache[tree].get(part, {})
             if index == len(parts) - 1:
-                return entry.get("sha") if entry.get("mode") == "100644" and entry.get("type") == "blob" else None
-            require(entry.get("type") == "tree", "docs path is not a real directory")
+                return entry.get("sha") if entry.get("mode") in ("100644", "100755") and entry.get("type") == "blob" else None
+            require(entry.get("type") == "tree", "path is not a real directory")
             tree = entry["sha"]
         return None
 
@@ -375,7 +379,7 @@ class GitHub:
 def require_reporter_identity(api, pr, cache):
     # A PR workflow definition comes from a PR merge ref. It is not a trusted
     # approval source merely because it has the right filename. Only an
-    # allowlisted PR whose workflow and script bytes match current main can
+    # PR whose workflow and script bytes match current main can
     # produce a report-only capture. No secret or write token is used.
     for path in (REPORTER, REPORTER_SCRIPT):
         base_blob = api.blob_sha(pr["base"]["sha"], path, cache)
@@ -396,11 +400,12 @@ def evaluate(api, pr, main_sha, open_prs, captured=None, routing_off=False):
         cache = {}
         for file in files:
             path = file["filename"]
-            require(api.regular_blob(pr["head"]["sha"], path, cache), "not a regular Markdown blob")
-            if file["status"] == "modified":
+            if file["status"] != "removed":
+                require(api.regular_blob(pr["head"]["sha"], path, cache), "not a regular file blob")
+            if file["status"] in ("modified", "removed"):
                 require(api.regular_blob(pr["base"]["sha"], path, cache), "base path mode is not regular")
         require_reporter_identity(api, pr, cache)
-        report["kit"] = "not applicable (allowlisted docs only)"
+        report["kit"] = "not gated (owner asked first; needs-kit-testing holds)"
         last = current_label_event(api.events(number))
         approval = captured if captured and captured.get("pr") == number else api.approval(pr, last)
         verify_approval(pr, last, approval)
@@ -421,7 +426,7 @@ def evaluate(api, pr, main_sha, open_prs, captured=None, routing_off=False):
         require(pr.get("mergeable_state") == "clean", "GitHub still reports non-clean mergeability")
         require_stable(pr, api.pr(number), main_sha, api.main())
         require(current_label_event(api.events(number))["id"] == last["id"], "label changed during report")
-        report.update(decision="eligible", reason="all report-only docs gates satisfied")
+        report.update(decision="eligible", reason="all report-only gates satisfied")
     except (EvidenceError, KeyError, TypeError, ValueError, AttributeError) as exc:
         if isinstance(exc, PendingEvidence):
             report["decision"] = "wait"
