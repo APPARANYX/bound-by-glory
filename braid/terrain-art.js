@@ -93,9 +93,9 @@
             });
           } else if (f.type === 'cwall') {
             rectFrame(f, 1.6, function (hw, hd) {
-              g.fillStyle = '#8f9088';
+              g.fillStyle = '#7d7e76';
               g.fillRect(-hw, -hd, hw * 2, hd * 2);
-              g.fillStyle = '#b9bab1';
+              g.fillStyle = '#cfd0c6';
               g.fillRect(-hw, -hd, hw * 2, hd * 0.8);
               g.strokeStyle = 'rgba(40,42,38,.55)';
               g.lineWidth = 1;
@@ -105,7 +105,8 @@
                 g.lineTo(u, hd);
                 g.stroke();
               }
-              g.strokeStyle = '#575950';
+              g.strokeStyle = '#34362f';
+              g.lineWidth = 2;
               g.strokeRect(-hw, -hd, hw * 2, hd * 2);
             });
           } else if (f.type === 'hedgerow') {
@@ -135,12 +136,12 @@
             }
           } else if (f.type === 'bwall') {
             rectFrame(f, 2, function (hw, hd) {
-              g.fillStyle = '#7d6c5d';
+              g.fillStyle = '#6b5547';
               g.fillRect(-hw, -hd, hw * 2, hd * 2);
-              g.fillStyle = '#a28f7c';
-              g.fillRect(-hw, -hd, hw * 2, hd * 0.7);
-              g.strokeStyle = 'rgba(40,30,24,.6)';
-              g.lineWidth = 1;
+              g.fillStyle = '#b39f8a';
+              g.fillRect(-hw, -hd, hw * 2, hd * 0.8);
+              g.strokeStyle = '#2b2018';
+              g.lineWidth = 2;
               g.strokeRect(-hw, -hd, hw * 2, hd * 2);
             });
           } else if (f.type === 'sill') {

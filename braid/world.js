@@ -126,11 +126,11 @@
         );
       });
       // Concrete yard walls flank the central trench; two more pairs screen the lanes.
-      out.push({ type: 'cwall', x: 250, z: 234, hw: 12, hd: 0.35, a: 0, h: 1.35 });
-      out.push({ type: 'cwall', x: 250, z: 266, hw: 12, hd: 0.35, a: 0, h: 1.35 });
-      mirror4({ type: 'cwall', x: 205, z: 198, hw: 7, hd: 0.35, a: 0, h: 1.35 });
+      out.push({ type: 'cwall', x: 250, z: 234, hw: 12, hd: 0.55, a: 0, h: 1.35 });
+      out.push({ type: 'cwall', x: 250, z: 266, hw: 12, hd: 0.55, a: 0, h: 1.35 });
+      mirror4({ type: 'cwall', x: 205, z: 198, hw: 7, hd: 0.55, a: 0, h: 1.35 });
       // Field hedgerows with a wide gate in the middle.
-      mirror4({ type: 'hedgerow', x: 130, z: 160, hw: 40, hd: 1.2, a: 0, h: 2.0 });
+      mirror4({ type: 'hedgerow', x: 130, z: 160, hw: 40, hd: 1.7, a: 0, h: 2.0 });
       return out;
     }
 

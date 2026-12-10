@@ -110,8 +110,8 @@
       a = o.a || 0,
       hw = o.w / 2,
       hd = o.d / 2,
-      T = 0.35,
-      DOOR = 3.2,
+      T = 0.55,
+      DOOR = 3.4,
       WIN = 2.4;
     var b = { type: 'building', x: o.x, z: o.z, hw: hw, hd: hd, a: a, doors: [] };
     out.push({ type: 'floor', x: o.x, z: o.z, hw: hw, hd: hd, a: a, kind: o.kind || 'house' });
