@@ -82,7 +82,7 @@
     return !P || P.current(h.man) !== h.task;
   }
   function endOrder(h) {
-    return root.BattleSquadStability.controllerMovement.end(h.man, h.order);
+    return root.BattleSquadStability.controllerMovement.end(h.man, h.order, h.sim);
   }
   function endHold(h) {
     var st = h.man._movementResolver;

@@ -642,8 +642,10 @@ test('a defending squad at the commit edge keeps its phase inside the objective 
 });
 
 function snapshot(seed) {
+  /* The pristine arm predates receipt-gated release too, so its own flag is off here; R4's
+     ?stableStandDown=0 alone is pinned against the R4 head in controller-receipt-release-check.js. */
   const w = world(
-    '?stressAct=0&commandRelay=0&scoutsForward=0&tacticalController=new&stableStandDown=0',
+    '?stressAct=0&commandRelay=0&scoutsForward=0&tacticalController=new&stableStandDown=0&receiptRelease=0',
     seed
   );
   w.q.route = [{ x: 0, z: 30 }];
