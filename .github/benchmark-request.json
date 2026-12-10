@@ -1,0 +1,16 @@
+{
+  "benchmark": "standard",
+  "ref": "claude/project-thread-21i9dp",
+  "seed": "907-fresh-20261210",
+  "seeds": "60",
+  "battle_type": "us-defend",
+  "query_off": "strategicInterception=0&orderDirections=0",
+  "query_on": "strategicInterception=0",
+  "ref_off": "d411ac452b73b735a19f3f6f18cb3d1b286573c7",
+  "windows": "0+600",
+  "sim_seconds": "600",
+  "runner_pool": "github",
+  "origin_agent": "kit",
+  "correlation_id": "PR907R2-de319044-usdef-retry",
+  "purpose": "PR #907 S2 re-gate round2 us-defend retry after shard11 apt fonts infra failure in child 48629725820 (19/20 pairs)"
+}
