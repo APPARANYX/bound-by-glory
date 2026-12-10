@@ -787,6 +787,8 @@
       if (it.stance === 'prone') speed *= 0.42;
       speed *= terrain.moveCost(b.x, b.z);
       if (rt.f.stress[b.idx] > 0.75) speed *= 0.82;
+      // Getting into or out of a trench: a drop or a scramble over the lip.
+      if (b.climb && time < b.climb.until) speed = Math.min(speed, b.climb.dir === 'out' ? 0.9 : 1.4);
       if (b.legHits) speed *= b.legHits > 1 ? 0.35 : 0.6; // a leg wound: he limps
       var dir = { x: dx / d, z: dz / d };
 
@@ -875,6 +877,21 @@
       b.x = mx;
       b.z = mz;
       b.moving = true;
+      trenchEdge(b);
+    }
+    /* A 1.5 m trench is not walked into. Crossing the edge starts a climb:
+       0.6 s dropping in, 1.0 s hauling out (and a little breath), slow
+       either way. The presentation animates it from b.climb. */
+    function trenchEdge(b) {
+      if (!terrain.featureAt) return;
+      var f = terrain.featureAt(b.x, b.z),
+        inT = !!(f && f.type === 'trench');
+      if (b.inTrench != null && inT !== b.inTrench) {
+        b.climb = { dir: inT ? 'in' : 'out', from: time, until: time + (inT ? 0.6 : 1.0) };
+        if (!inT) b.stamina = Math.max(0, (b.stamina == null ? 1 : b.stamina) - 0.06);
+        effects.push({ kind: 'dust', x: b.x, z: b.z, life: 0.6, max: 0.6 });
+      }
+      b.inTrench = inT;
     }
 
     /* Stamina: a loaded infantryman sprints about 7 s (~33 m) before he is
@@ -1229,9 +1246,14 @@
         var d = dist(b.x, b.z, g.tx, g.tz);
         if (d > 14) continue;
         var protection = terrain.blastProtection(b.x, b.z, g.tx, g.tz);
-        // Fragments fly up and out: a man flat on the ground takes far fewer.
-        var posture = b.stance === 'prone' ? 0.5 : b.stance === 'crouch' ? 0.85 : 1;
-        var damage = 115 * clamp(1 - d / 13, 0, 1) * protection * posture;
+        /* Mk II / M24: lethal within about 2 m whatever his posture (blast
+           and the full fragment cone), then falling off to light wounds at
+           13 m. Lying flat only helps once he is clear of the core: the
+           fragments fly up and out and pass over him (half beyond 5 m). */
+        var core = d <= 2 ? 1 : Math.pow(clamp(1 - (d - 2) / 11, 0, 1), 1.5),
+          flat = clamp((d - 2) / 3, 0, 1),
+          posture = b.stance === 'prone' ? 1 - 0.5 * flat : b.stance === 'crouch' ? 1 - 0.15 * flat : 1;
+        var damage = 140 * core * protection * posture;
         if (damage >= 1) {
           b.hp -= damage;
           if (b.hp <= INCAPACITATED) b.hp = 0;
@@ -1357,6 +1379,11 @@
         if (!b.alive) continue;
         b.previous = { x: b.x, z: b.z, heading: b.heading, aimHeading: b.aimHeading, travel: b.travel || 0 };
         var it = rt.intent(b.idx);
+        // Posture changes take time to draw: remember where he came from.
+        if (it.stance !== b.stance) {
+          b.stanceFrom = b.stance;
+          b.stanceAt = time;
+        }
         b.stance = it.stance;
         turnBody(b, it, dt);
         b.aimHeading = b.heading; // one facing: sprite, sight and rifle agree

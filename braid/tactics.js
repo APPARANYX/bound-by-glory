@@ -173,6 +173,13 @@
     }
     c.pressure = rt.pressure(i);
     if (I.underFire[i]) c.contact = true;
+    /* Contact is remembered. Ducking into cover breaks sight of the enemy;
+       that does not mean the enemy has gone. For 6 s after the last sighting
+       or shot he still fights as in contact, so a man who just reached cover
+       does not walk straight back out into the same fire (the "leapfrogging"
+       of a pinned pair: dash to cover, lose sight, advance, get shot, dash). */
+    if (c.contact) f.contactAt[i] = t;
+    else if (c.threat && f.contactAt[i] > 0 && t - f.contactAt[i] < 6) c.contact = true;
     c.wounded = c.hp < 60;
     /* Danger: contact is likely even if nobody is in sight yet — any belief
        about the enemy, or closing on an objective that is not ours. A squad in

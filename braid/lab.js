@@ -300,6 +300,50 @@
     }
   }
 
+  /* Every shadow, living and dead, goes into one opaque layer that is laid
+     on the ground once at 37%. Overlapping shadows merge instead of stacking
+     darker, and no shadow is ever painted over a neighbour's body. */
+  var shadowCanvas = null;
+  function drawShadows(b, deadList, liveList) {
+    if (!shadowCanvas) shadowCanvas = document.createElement('canvas');
+    if (shadowCanvas.width !== canvas.width || shadowCanvas.height !== canvas.height) {
+      shadowCanvas.width = canvas.width;
+      shadowCanvas.height = canvas.height;
+    }
+    var sc = shadowCanvas.getContext('2d');
+    sc.setTransform(1, 0, 0, 1, 0, 0);
+    sc.clearRect(0, 0, shadowCanvas.width, shadowCanvas.height);
+    sc.setTransform(RATIO, 0, 0, RATIO, 0, 0);
+    BraidSprites.setShadowLayer(true);
+    for (var k = 0; k < deadList.length; k++)
+      BraidSprites.drawCorpse(
+        sc,
+        deadList[k].body,
+        deadList[k].p[0],
+        deadList[k].p[1],
+        scale,
+        b.time,
+        'shadow'
+      );
+    for (var j = 0; j < liveList.length; j++)
+      BraidSprites.draw(
+        sc,
+        liveList[j].pose,
+        liveList[j].p[0],
+        liveList[j].p[1],
+        scale,
+        false,
+        b.time,
+        'shadow'
+      );
+    BraidSprites.setShadowLayer(false);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 0.37;
+    ctx.drawImage(shadowCanvas, 0, 0);
+    ctx.restore();
+  }
+
   function draw(b) {
     fitBacking();
     ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
@@ -376,6 +420,14 @@
         ctx.beginPath();
         ctx.arc(ep[0], ep[1], fx.r * scale * (0.5 + progress * 0.7), 0, Math.PI * 2);
         ctx.stroke();
+      } else if (fx.kind === 'dust') {
+        // Earth kicked off the trench lip as he drops in or hauls out.
+        var dp0 = xy(fx.x, fx.z),
+          dpr = 1 - fx.life / (fx.max || 0.6);
+        ctx.fillStyle = 'rgba(150,128,90,' + (0.45 * (1 - dpr)).toFixed(3) + ')';
+        ctx.beginPath();
+        ctx.arc(dp0[0], dp0[1], Math.max(3, (0.6 + dpr * 1.2) * scale), 0, Math.PI * 2);
+        ctx.fill();
       } else if (fx.kind === 'hit') {
         // A red mist thrown out behind him along the line of the shot.
         var ep = xy(fx.x, fx.z),
@@ -439,20 +491,35 @@
 
     var selected = state.selected;
     var selectedIdx = selected ? b.rt.idOf(selected) : -1;
-    // The dead stay where they fell, under the living.
+    var alpha = state.running && !b.ended ? state.accumulator / b.dt : 1,
+      deadList = [],
+      liveList = [];
     for (var dn = 0; dn < b.order.length; dn++) {
-      var dead = b.bodies[b.order[dn]];
-      if (dead.alive) continue;
-      var dpos = xy(dead.x, dead.z);
-      BraidSprites.drawCorpse(ctx, dead, dpos[0], dpos[1], scale, b.time);
+      var who = b.bodies[b.order[dn]];
+      if (!who.alive) deadList.push({ body: who, p: xy(who.x, who.z) });
+      else {
+        var ps = BraidPresentation.pose(who, alpha);
+        liveList.push({ body: who, pose: ps, p: xy(ps.x, ps.z) });
+      }
     }
-    for (var n = 0; n < b.order.length; n++) {
-      var body = b.bodies[b.order[n]];
-      if (!body.alive) continue;
-      var pose = BraidPresentation.pose(body, state.running && !b.ended ? state.accumulator / b.dt : 1);
-      var bp = xy(pose.x, pose.z),
+    drawShadows(b, deadList, liveList);
+    // The dead stay where they fell, under the living.
+    for (var dd = 0; dd < deadList.length; dd++)
+      BraidSprites.drawCorpse(
+        ctx,
+        deadList[dd].body,
+        deadList[dd].p[0],
+        deadList[dd].p[1],
+        scale,
+        b.time,
+        'body'
+      );
+    for (var n = 0; n < liveList.length; n++) {
+      var body = liveList[n].body,
+        pose = liveList[n].pose;
+      var bp = liveList[n].p,
         it = b.rt.intent(body.idx);
-      BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time);
+      BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
       if (body.hp < 70) {
         ctx.fillStyle = '#3a2020';
         ctx.fillRect(bp[0] - 7, bp[1] + 11, 14, 2);

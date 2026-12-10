@@ -99,41 +99,105 @@
     cache[key] = c;
     return c;
   }
-  /* Shadows follow height. The light is fixed (from the upper left), so the
-     shadow falls down and to the right by an amount proportional to how
-     high the body is: a standing man casts a blob well off his feet, a
-     crouched one closer in, and a man lying down a tight, body-shaped
-     shadow almost under him. */
+
   /* The prone sprite's head is 6 sprite units (0.156 of its size) ahead of
      its centre; drawing it this far back puts the head on his position. */
   var PRONE_SHIFT = 6 / 38.4;
+  /* Seen from above, a man lower to the ground reads a little smaller:
+     crouched 90%, prone 86% of a standing man. The prone footprint the world
+     keeps clear of walls is sized for the full figure, so it stays clear. */
   var STANCE_SCALE = { stand: 1, crouch: 0.9, prone: 0.86 };
+  function clamp01(v) {
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+  }
+  function easeOut(t) {
+    return 1 - (1 - t) * (1 - t);
+  }
+  function easeInOut(t) {
+    return t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t);
+  }
+
+  /* ---- shadows ----
+     Shadows follow height. The light is fixed (from the upper left), so the
+     shadow falls down and to the right by an amount proportional to how high
+     the body is: a standing man casts a blob well off his feet, a crouched
+     one closer in, a man lying down a tight body-shaped shadow under him.
+     The lab draws every shadow into one layer first and lays it down once,
+     so shadows never stack darker or fall across a neighbour's body. */
   var SHADOW = {
     stand: { off: 0.13, rx: 0.24, ry: 0.17, a: 0.34 },
     crouch: { off: 0.08, rx: 0.25, ry: 0.19, a: 0.36 },
     prone: { off: 0.025, rx: 0.15, ry: 0.31, a: 0.42 }
   };
-  function shadow(ctx, stance, size, facing, corpse) {
-    var s = SHADOW[stance] || SHADOW.stand;
+  var shadowSolid = false;
+  function setShadowLayer(on) {
+    shadowSolid = !!on;
+  }
+  // One shadow, blended between two postures (w: 0 = from, 1 = to).
+  function shadowBlend(ctx, from, to, w, size, facing, lift, corpse) {
+    var a = SHADOW[from] || SHADOW.stand,
+      b = SHADOW[to] || SHADOW.stand,
+      pa = from === 'prone' ? 1 : 0,
+      pb = to === 'prone' ? 1 : 0,
+      prone = pa + (pb - pa) * w,
+      off = a.off + (b.off - a.off) * w + (lift || 0),
+      rx = a.rx + (b.rx - a.rx) * w,
+      ry = a.ry + (b.ry - a.ry) * w,
+      al = a.a + (b.a - a.a) * w;
     ctx.save();
-    ctx.translate(size * s.off * 0.8, size * s.off);
-    // Lying down, the shadow is his outline: long along his body, which lies
-    // behind his head (see PRONE_SHIFT).
-    if (stance === 'prone') ctx.rotate(facing);
+    ctx.translate(size * off * 0.8, size * off);
+    // Lying down, the shadow is his outline along his body, behind his head.
+    ctx.rotate(facing * prone);
     ellipse(
       ctx,
       0,
-      stance === 'prone' ? size * (corpse ? 0.08 : PRONE_SHIFT + 0.1) : 0,
-      size * s.rx,
-      size * s.ry,
-      'rgba(8,13,8,' + s.a + ')'
+      size * prone * (corpse ? 0.08 : PRONE_SHIFT + 0.1),
+      size * rx,
+      size * ry,
+      shadowSolid ? '#080d08' : 'rgba(8,13,8,' + al.toFixed(3) + ')'
     );
     ctx.restore();
   }
+  function shadow(ctx, stance, size, facing, corpse) {
+    shadowBlend(ctx, stance, stance, 1, size, facing, 0, corpse);
+  }
 
-  /* A dead man, sprawled: on his back or front, arms flung out, legs apart,
-     rifle dropped beside him. Four variants per side so a line of dead does
-     not look stamped out. Blast deaths are torn and blackened. */
+  /* ---- the dead ----
+     A dead man, sprawled: arms flung out, legs apart, rifle dropped beside
+     him. Four variants per side so a line of dead does not look stamped out.
+     Blast deaths are torn and blackened. Then the whole figure is drained:
+     60% toward grey and a third darker, arm bands included, so the dead
+     read as dead at a glance and never as a man lying prone. */
+  function deaden(c) {
+    try {
+      var g = c.getContext('2d'),
+        im = g.getImageData(0, 0, c.width, c.height),
+        d = im.data;
+      for (var i = 0; i < d.length; i += 4) {
+        if (!d[i + 3]) continue;
+        var r = d[i],
+          gr = d[i + 1],
+          bl = d[i + 2],
+          l = r * 0.3 + gr * 0.59 + bl * 0.11,
+          wet = r > gr * 1.8 && r > 70; // blood stays a little red
+        var keep = wet ? 0.6 : 0.4,
+          dark = wet ? 0.75 : 0.66;
+        d[i] = (r * keep + l * (1 - keep)) * dark;
+        d[i + 1] = (gr * keep + l * (1 - keep)) * dark;
+        d[i + 2] = (bl * keep + l * (1 - keep)) * dark;
+      }
+      g.putImageData(im, 0, 0);
+    } catch (e) {
+      // No pixel access (very old browser): a dark wash instead.
+      var g2 = c.getContext('2d');
+      g2.save();
+      g2.setTransform(1, 0, 0, 1, 0, 0);
+      g2.globalCompositeOperation = 'source-atop';
+      g2.fillStyle = 'rgba(25,24,20,.45)';
+      g2.fillRect(0, 0, c.width, c.height);
+      g2.restore();
+    }
+  }
   function makeCorpse(side, role, variant, blast) {
     var key = ['dead', side, role, variant, blast ? 1 : 0].join(':');
     if (cache[key]) return cache[key];
@@ -189,43 +253,73 @@
     limb(g, [0, -6, 0, 3], '#594432', 1.9);
     limb(g, [0, -6, 0, role === 1 ? -14 : -12], '#222a28', role === 1 ? 1.4 : 0.9);
     g.restore();
+    deaden(c);
     cache[key] = c;
     return c;
   }
 
-  function easeOut(t) {
-    return 1 - (1 - t) * (1 - t);
+  // A live figure in one posture: rotated, prone ones drawn head-anchored.
+  function figure(ctx, img, stance, size, facing, alpha) {
+    if (alpha <= 0.01) return;
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.rotate(facing);
+    if (stance === 'prone') ctx.translate(0, size * PRONE_SHIFT);
+    ctx.drawImage(img, -size / 2, -size / 2, size, size);
+    ctx.restore();
   }
-  /* The fall takes 0.7 s: a jolt with the hit, then he crumples and goes
-     over away from it, the standing figure giving way to the sprawled one.
-     A pool of blood spreads from under him over the following minute. */
-  var FALL = 0.7;
-  function drawCorpse(ctx, body, x, y, scale, now) {
-    var size = Math.max(16, Math.min(44, 2.6 * scale)),
+
+  /* A death takes 1.1 s. The hit jolts him back (0.12 s); his knees go and
+     he sags into a crouch, twisting (to 0.45 s); then he goes over away from
+     the shot, the sagging figure giving way to the sprawled body (0.35-0.95 s),
+     and settles. A pool of blood spreads from under him over the next minute.
+     A man killed lying down just goes slack where he lies. */
+  var FALL = 1.1;
+  function drawCorpse(ctx, body, x, y, scale, now, layer) {
+    var base = Math.max(16, Math.min(44, 2.6 * scale)),
       age = Math.max(0, now - (body.diedAt || 0)),
-      t = Math.min(1, age / FALL),
-      e = easeOut(t),
+      was = body.deathStance || 'stand',
+      lying = was === 'prone',
+      buckle = lying ? 1 : clamp01(age / 0.45),
+      over = clamp01((age - (lying ? 0 : 0.35)) / (lying ? 0.4 : 0.6)),
+      e = easeInOut(over),
       fall = body.fallAng || 0,
       blast = body.downedBy === 'blast',
       look = body.look || 0,
+      twist = (look < 0.5 ? -1 : 1) * 0.45,
       variant = Math.floor(look * 4) & 3,
-      // Screen direction of the fall (z is up the map).
       fx = Math.sin(fall),
       fy = -Math.cos(fall),
       jolt = Math.min(1, age / 0.12),
       // No room to fall (the world found walls all round): he drops in place.
-      slide = body.fallRoom === 0 ? 0 : (0.25 * jolt + 0.65 * e) * scale * (blast ? 1.8 : 1),
+      slide =
+        body.fallRoom === 0 || lying ? 0 : (0.22 * jolt + 0.68 * easeOut(over)) * scale * (blast ? 1.8 : 1),
       cx = x + fx * slide,
-      cy = y + fy * slide;
+      cy = y + fy * slide,
+      heading = body.heading || 0,
+      sagStance = lying ? 'prone' : buckle > 0.5 ? 'crouch' : was,
+      sagSize =
+        base *
+        (STANCE_SCALE[was] + (STANCE_SCALE.crouch * 0.95 - STANCE_SCALE[was]) * buckle * (lying ? 0 : 1)),
+      sagFacing = heading + twist * buckle;
+
+    if (layer === 'shadow') {
+      ctx.save();
+      ctx.translate(cx, cy);
+      // One shadow at a time in the solid layer: whichever body dominates.
+      if (e < 0.5) shadowBlend(ctx, was, sagStance, buckle, sagSize, sagFacing, 0, false);
+      else shadow(ctx, 'prone', base * STANCE_SCALE.prone, fall, true);
+      ctx.restore();
+      return;
+    }
 
     // Blood pool: starts as he settles and spreads toward its full size.
-    if (age > FALL * 0.8) {
-      // Full radius in metres; the pool stays smaller than the man lying in it.
+    if (over >= 1 || age > FALL) {
       var full = { head: 0.5, torso: 0.62, blast: 0.85, arm: 0.4, leg: 0.45 }[body.downedBy] || 0.5,
-        grow = 1 - Math.exp(-(age - FALL * 0.8) / 7),
-        r = Math.max(2, Math.min(size * 0.34, full * grow * scale));
-      var px = cx + fx * size * 0.06,
-        py = cy + fy * size * 0.06;
+        grow = 1 - Math.exp(-(age - FALL * 0.85) / 7),
+        r = Math.max(2, Math.min(base * 0.34, full * Math.max(0, grow) * scale));
+      var px = cx + fx * base * 0.06,
+        py = cy + fy * base * 0.06;
       ctx.fillStyle = 'rgba(58,8,7,.72)';
       blob(ctx, px, py, r, look);
       ctx.fillStyle = 'rgba(88,12,10,.45)';
@@ -234,33 +328,19 @@
 
     ctx.save();
     ctx.translate(cx, cy);
-    // A body on the ground casts only a tight shadow.
-    if (t < 1) {
-      ctx.globalAlpha = 1 - e;
-      shadow(ctx, body.deathStance || 'stand', size, body.heading || 0);
-    }
-    ctx.globalAlpha = e;
-    shadow(ctx, 'prone', size, fall, true);
-    ctx.globalAlpha = 1;
-    // Standing figure fading as he goes down...
-    if (t < 1) {
+    if (!layer && e < 0.5) shadowBlend(ctx, was, sagStance, buckle, sagSize, sagFacing, 0, false);
+    else if (!layer) shadow(ctx, 'prone', base * STANCE_SCALE.prone, fall, true);
+    // The sagging figure, fading as he goes over...
+    if (e < 1) figure(ctx, make(body.side, sagStance, body.role, -1), sagStance, sagSize, sagFacing, 1 - e);
+    // ...and the sprawled body taking its place, head toward the fall.
+    if (e > 0) {
       ctx.save();
-      ctx.globalAlpha = 1 - e;
-      ctx.rotate((body.heading || 0) + (fall - (body.heading || 0)) * 0.25 * e);
-      var live = make(body.side, body.deathStance || 'stand', body.role, -1);
-      if (body.deathStance === 'prone') ctx.translate(0, size * PRONE_SHIFT);
-      var ls = size * (STANCE_SCALE[body.deathStance] || 1);
-      ctx.drawImage(live, -ls / 2, -ls / 2, ls, ls);
+      ctx.globalAlpha = e;
+      ctx.rotate(fall + (look - 0.5) * 0.6);
+      var s = base * STANCE_SCALE.prone * (0.92 + 0.08 * e);
+      ctx.drawImage(makeCorpse(body.side, body.role, variant, blast), -s / 2, -s / 2, s, s);
       ctx.restore();
     }
-    // ...and the sprawled one taking its place, head toward the fall.
-    ctx.save();
-    ctx.globalAlpha = e;
-    // Sprite "up" (the head) is the facing direction, as for the living.
-    ctx.rotate(fall + (look - 0.5) * 0.6);
-    var s = size * STANCE_SCALE.prone * (0.92 + 0.08 * e); // lying flat, like the prone
-    ctx.drawImage(makeCorpse(body.side, body.role, variant, blast), -s / 2, -s / 2, s, s);
-    ctx.restore();
     ctx.restore();
   }
   // An irregular pool: a few overlapping ellipses fixed by the body's hash.
@@ -283,44 +363,92 @@
     }
   }
 
-  function draw(ctx, body, x, y, scale, selected) {
+  /* ---- the living ----
+     Posture changes take time: 0.3 s between standing and crouching, 0.65 s
+     to get down or up from prone. The old posture gives way to the new one
+     and the figure dips as he drops. Trench edges: dropping in (0.6 s), he
+     sinks; hauling out (1.0 s), he comes up over the lip in a crouch and
+     his shadow lengthens as he rises. */
+  function transition(body, now) {
+    if (now == null || body.stanceAt == null || !body.stanceFrom || body.stanceFrom === body.stance)
+      return null;
+    var dur = body.stance === 'prone' || body.stanceFrom === 'prone' ? 0.65 : 0.3,
+      p = (now - body.stanceAt) / dur;
+    return p >= 0 && p < 1 ? { from: body.stanceFrom, p: p } : null;
+  }
+  function climbing(body, now) {
+    var c = body.climb;
+    if (!c || now == null || now >= c.until || now < c.from) return null;
+    return { dir: c.dir, p: (now - c.from) / (c.until - c.from) };
+  }
+
+  function draw(ctx, body, x, y, scale, selected, now, layer) {
     var stance = body.stance || 'stand';
     var stride = stance === 'prone' ? 1.1 : stance === 'crouch' ? 1.6 : 2.4;
     var phase = body.moving ? Math.floor(((body.travel || 0) / stride) * 24) % 24 : -1;
-    var img = make(body.side, stance, body.role, phase);
-    // About 2.6 m on the ground (a man, his rifle and pack), never smaller than
-    // a readable icon. Whole-map view shows squads; zoom in to see men.
-    /* Seen from above, a man lower to the ground reads a little smaller:
-       crouched 90%, prone 86% of a standing man. Enough to tell postures
-       apart at a glance; the prone footprint the world keeps clear of walls
-       is sized for the full figure, so it stays clear. */
-    var size = Math.max(16, Math.min(44, 2.6 * scale)) * (STANCE_SCALE[stance] || 1);
-    var facing = !body.moving && body.aimHeading != null ? body.aimHeading : body.heading || 0;
+    // About 2.6 m on the ground (a man, his rifle and pack), never smaller
+    // than a readable icon. Whole-map view shows squads; zoom in to see men.
+    var base = Math.max(16, Math.min(44, 2.6 * scale)),
+      facing = !body.moving && body.aimHeading != null ? body.aimHeading : body.heading || 0,
+      tr = transition(body, now),
+      cl = climbing(body, now),
+      w = tr ? easeInOut(tr.p) : 1,
+      from = tr ? tr.from : stance,
+      dip = tr ? 1 - 0.06 * Math.sin(Math.PI * tr.p) : 1,
+      lift = 0,
+      climbStance = stance,
+      climbMul = 1;
+    if (cl) {
+      var s = Math.sin(Math.PI * cl.p);
+      if (cl.dir === 'out') {
+        climbStance = stance === 'prone' ? 'prone' : 'crouch';
+        climbMul = 0.84 + 0.16 * cl.p + 0.06 * s;
+        lift = 0.05 * s;
+      } else {
+        climbMul = 1 - 0.14 * s;
+        lift = -0.03 * s;
+      }
+    }
+    var sizeFrom = base * (STANCE_SCALE[from] || 1) * dip * climbMul,
+      sizeTo = base * (STANCE_SCALE[cl ? climbStance : stance] || 1) * dip * climbMul;
+
     ctx.save();
     ctx.translate(x, y);
-    shadow(ctx, stance, size, facing);
-    ctx.rotate(facing);
-    // Lying down, his head stays where it was: the body and legs go out
-    // behind him, not half in front (the world keeps that ground clear).
-    if (stance === 'prone') ctx.translate(0, size * PRONE_SHIFT);
+    if (layer !== 'body') shadowBlend(ctx, from, cl ? climbStance : stance, w, sizeTo, facing, lift, false);
+    if (layer === 'shadow') {
+      ctx.restore();
+      return;
+    }
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(img, -size / 2, -size / 2, size, size);
+    if (tr) figure(ctx, make(body.side, from, body.role, -1), from, sizeFrom, facing, 1 - w);
+    var now0 = cl ? climbStance : stance;
+    figure(ctx, make(body.side, now0, body.role, cl ? -1 : phase), now0, sizeTo, facing, w);
     if (body.flash > 0) {
+      ctx.save();
+      ctx.rotate(facing);
+      if (stance === 'prone') ctx.translate(0, sizeTo * PRONE_SHIFT);
       ctx.fillStyle = '#ffe6a1';
       ctx.beginPath();
-      ctx.moveTo(size * 0.08, -size * 0.38);
-      ctx.lineTo(size * 0.15, -size * 0.57);
-      ctx.lineTo(size * 0.03, -size * 0.47);
+      ctx.moveTo(sizeTo * 0.08, -sizeTo * 0.38);
+      ctx.lineTo(sizeTo * 0.15, -sizeTo * 0.57);
+      ctx.lineTo(sizeTo * 0.03, -sizeTo * 0.47);
       ctx.fill();
+      ctx.restore();
     }
     ctx.restore();
     if (selected) {
       ctx.strokeStyle = '#f5e6ad';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(x, y, size * 0.46, 0, Math.PI * 2);
+      ctx.arc(x, y, sizeTo * 0.46, 0, Math.PI * 2);
       ctx.stroke();
     }
   }
-  return { draw: draw, drawCorpse: drawCorpse, make: make, makeCorpse: makeCorpse };
+  return {
+    draw: draw,
+    drawCorpse: drawCorpse,
+    make: make,
+    makeCorpse: makeCorpse,
+    setShadowLayer: setShadowLayer
+  };
 });
