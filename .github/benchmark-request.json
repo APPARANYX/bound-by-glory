@@ -1,0 +1,16 @@
+{
+  "benchmark": "standard",
+  "ref": "claude/project-thread-5839y5",
+  "seed": "887t-fresh-20261209",
+  "seeds": "60",
+  "battle_type": "us-defend",
+  "query_off": "strategicInterception=0&fleeContact=0",
+  "query_on": "strategicInterception=0",
+  "ref_off": "046a10f9773f708024f7398b91f9d883c727585c",
+  "windows": "0+600",
+  "sim_seconds": "600",
+  "runner_pool": "github",
+  "origin_agent": "kit",
+  "correlation_id": "PR901-5a12af52",
+  "purpose": "PR #901 R2 flee-contact gate, us-defend, merge-base 046a10f9+fleeContact=0 vs head 5a12af52, same seed as #900 pinned (redispatch: prior ref_off=136bada1 incl #900 confounded, cancelled)"
+}
