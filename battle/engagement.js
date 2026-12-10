@@ -855,7 +855,8 @@
       e.ownCover &&
       ['advance', 'withdraw', 'station', 'cower', 'flee', 'freeze', 'rage', 'pinned', 'throw'].indexOf(
         next
-      ) >= 0
+      ) >= 0 &&
+      !(next === 'pinned' && pinnedKeepsCover())
     )
       releaseOwnCover(s, battle);
     if (from !== next || entry !== 'drill')
@@ -2064,6 +2065,12 @@
     }
     return { stage: task.executed ? 'executing' : 'accepted', reason: task.reason, at: task.at };
   }
+  /* S2 (#907 Q3): pinned in his own cover, he keeps the claim; the pinned drill holds him where he is, so the
+     order he holds resumes from that cover when the pin lapses. Off under ?orderDirections=0 (module 16). */
+  function pinnedKeepsCover() {
+    var Q = root.BattleSquadStability;
+    return !!(Q && Q.orderDirections && Q.orderDirections());
+  }
   function releaseOwnCover(s, battle) {
     var e = state(s);
     if (e.cover === e.ownCover) {
@@ -2110,8 +2117,9 @@
      hop to the next cover toward the area through take-cover's own search, with the order point as the
      forward goal; with none that gains ground, leave the cover and let the adopted order carry him. */
   /* An open-ground leg he started (no cover gained ground) keeps its own record, so the next tick's holding
-     task does not stop him where he stood: he goes on until he is inside the area, the order changes, or he
-     is no longer able (Kit, #907 live lab: a controller recognize/fire hold parked him at 0.00 m). */
+     task does not stop him where he stood: he goes on until he is inside the area, the order changes, or
+     another skill takes him (Kit, #907 live lab: a controller recognize/fire hold parked him at 0.00 m).
+     While he is not able (pinned, reloading) the leg pauses and resumes when he is able again. */
   function crossing(s, battle, e, area) {
     var leg = e.followLeg;
     return !!(
@@ -2334,13 +2342,20 @@
       ownCover: !!e.ownCover,
       orderAhead: orderAhead(s, battle, e)
     });
-    var run = id && SOLDIER_SKILL_RUNNERS[id];
-    if (id !== 'follow-direction' && e.followLeg) e.followLeg = null; // his open-ground leg is over
+    var run = id && SOLDIER_SKILL_RUNNERS[id],
+      area = e.followLeg ? adoptedOrderArea(s, battle) : null;
+    /* S2: a pin, a reload or a controller hold pauses his open-ground leg; it ends when the order changes,
+       he is inside its area, or another skill takes him (below). A man pinned in his own cover keeps the
+       claim (the pinned drill holds him there), so an order that reaches him during the pin resumes from
+       that cover when it lapses (Ivan, #907 Q3). Neither applies under ?orderDirections=0. */
+    if (e.followLeg && !(area && e.followLeg.envelopeId === area.envelopeId && !insideArea(area, posOf(s))))
+      e.followLeg = null;
     if (!run) {
-      if (e.ownCover) releaseOwnCover(s, battle);
+      if (e.ownCover && !(drill === 'pinned' && pinnedKeepsCover())) releaseOwnCover(s, battle);
       return false;
     }
     if (!run(s, battle, drill, threat)) return false;
+    if (id !== 'follow-direction') e.followLeg = null; // another skill took him: his open-ground leg is over
     if (task) {
       task.reason = 'soldier-skill:' + id;
       task.at = battle.time;

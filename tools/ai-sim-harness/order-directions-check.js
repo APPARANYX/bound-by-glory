@@ -163,6 +163,109 @@ for (const q of ['', '&soldierCover=0']) {
   assert.equal(look(), before, (q || 'on') + ': reading the skill fact changes nothing on him');
 }
 
+/* The live controller's contact drill for the lab man, as 13k picks it: `pinned` while his pin clock runs,
+   otherwise `fire`. The task is retasked (ended, then started) when the drill changes, as 13b's adapter does. */
+function contactPolicy(w, man) {
+  const E = w.root.BattleEngagement,
+    real = w.root.BattleTacticalController;
+  let task = null;
+  w.root.BattleTacticalController = Object.assign(Object.create(real || null), {
+    controls: (b, q) => q === man.squad || !!(real && real.controls(b, q)),
+    dispatch: (b, q, kind, s) => {
+      if (q !== man.squad) return !!(real && real.dispatch(b, q, kind, s));
+      if (kind !== 'engagement' || s !== man) return false;
+      const drill = s.suppressedUntil > b.time ? 'pinned' : 'fire';
+      if (task && task.drill !== drill) {
+        E.controllerCombat.end(s, b, task);
+        task = null;
+      }
+      if (!task) task = E.controllerCombat.start(s, b, drill);
+      return true;
+    }
+  });
+}
+
+/* Ivan's #907 Q3: the Skills Lab stages the order and the pin itself (labOrder, labPin, labPinAt), so Kit can
+   show these live. The staged order is published by the lab each step; the check publishes nothing here. */
+function staged(query, steps) {
+  const w = range('labMode=soldier&labRole=sergeant' + query);
+  const man = w.sim.rosterOf('us')[0];
+  contactPolicy(w, man);
+  const track = [];
+  for (let i = 0; i < steps; i++) {
+    w.lab.advance(1);
+    track.push({
+      t: w.sim.time,
+      x: man.root.position.x,
+      z: man.root.position.z,
+      own: !!man.eng.ownCover,
+      pinned: man.suppressedUntil > w.sim.time
+    });
+  }
+  return { man, track, last: track[track.length - 1], staged: w.lab.snapshot().soldier.staged };
+}
+{
+  /* 1. labOrder=across: the lab's own order carries him across the open ground (fails on 5f178bd: the param
+     did not exist and he stayed 19.17 m out). */
+  const across = staged('&labOrder=across', 160);
+  assert.equal(
+    across.staged && across.staged.order && across.staged.order.kind,
+    'across',
+    'lab staged the order'
+  );
+  assert.ok(
+    gap(across.last, FAR) <= area,
+    'labOrder=across: he reaches the area (ended ' + gap(across.last, FAR).toFixed(2) + ' m)'
+  );
+  /* 2. Pinned when the order reaches him: he waits in his cover, keeping the claim, and goes once the pin lapses,
+     on the same order (fails on 5f178bd: entering `pinned` dropped his cover claim, and he ended 16.02 m out). */
+  const pinned = staged('&labOrder=across&labPin=8', 200),
+    pin = pinned.staged.pin,
+    cover = pinned.track.find(t => t.t >= pin.at - 1e-6),
+    during = pinned.track.filter(t => t.t >= pin.at && t.t < pin.until);
+  assert.ok(pin && pin.until > pin.at, 'lab staged the pin ' + JSON.stringify(pin));
+  assert.ok(
+    during.length > 20 && during.every(t => t.pinned && gap(t, cover) < 0.5 && t.own),
+    'pinned: he waits in his cover and keeps the claim'
+  );
+  assert.ok(
+    gap(pinned.last, FAR) <= area,
+    'pin lapsed: he goes to the area on the same order (ended ' + gap(pinned.last, FAR).toFixed(2) + ' m)'
+  );
+  assert.ok(
+    pinned.man._fireteamPublishKey === 'controller:skills-lab-order',
+    'one order the whole time: ' + pinned.man._fireteamPublishKey
+  );
+  /* 3. Pinned halfway across: the leg pauses and resumes (fails on 5f178bd: the pin ended the leg and he
+     stayed 14.98 m out in the open). */
+  const mid = staged('&labOrder=across&labPin=4&labPinAt=8', 200),
+    midPin = mid.staged.pin,
+    held = mid.track.filter(t => t.t >= midPin.at + 0.5 && t.t < midPin.until),
+    start = mid.track.find(t => t.t >= midPin.at + 0.5);
+  assert.ok(gap(start, mid.track[0]) > 3, 'fixture: the pin catches him on the open-ground leg');
+  assert.ok(
+    held.every(t => gap(t, start) < 0.5),
+    'pinned on the leg: he stops where the pin caught him'
+  );
+  assert.ok(
+    gap(mid.last, FAR) <= area,
+    'pin lapsed: the paused leg resumes to the area (ended ' + gap(mid.last, FAR).toFixed(2) + ' m)'
+  );
+  /* 4. labOrder=inside: his cover is already inside the staged order's area, and he keeps it. */
+  const w = range('labMode=soldier&labRole=sergeant&labOrder=inside'),
+    man = w.sim.rosterOf('us')[0];
+  w.lab.advance(COVER_SETTLE);
+  const c = { x: man.root.position.x, z: man.root.position.z },
+    kept = [];
+  for (let i = 0; i < 120; i++) {
+    w.lab.advance(1);
+    kept.push(gap(man.root.position, c));
+  }
+  const s = w.lab.snapshot().soldier.staged;
+  assert.equal(s.gate, 'cover-inside-area', 'labOrder=inside: the order area contains his cover');
+  assert.ok(Math.max(...kept) < 0.5, 'labOrder=inside: he keeps his cover');
+}
+
 /* Same-seed equivalence: under ?orderDirections=0 every man's position, state, life and target, every
    5 lab steps over 230 steps (the order from step 30), hash as on main e792916c, where the flag does
    not exist. Produced from an e792916c worktree; never regenerate it from a newer head. */
