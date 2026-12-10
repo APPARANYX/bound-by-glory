@@ -1,0 +1,16 @@
+{
+  "benchmark": "standard",
+  "ref": "claude/project-thread-21i9dp",
+  "seed": "907-fresh-20261210",
+  "seeds": "60",
+  "battle_type": "ge-defend",
+  "query_off": "strategicInterception=0&orderDirections=0",
+  "query_on": "strategicInterception=0",
+  "ref_off": "e792916cfe1fdc4a3d478e5835525e7249effd32",
+  "windows": "0+600",
+  "sim_seconds": "600",
+  "runner_pool": "github",
+  "origin_agent": "kit",
+  "correlation_id": "PR907-511b38e3",
+  "purpose": "PR #907 Spec 004 S2 orders as directions gate, ge-defend, main e792916c+orderDirections=0 vs head 511b38e3 default"
+}
