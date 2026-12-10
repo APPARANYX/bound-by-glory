@@ -24,9 +24,9 @@ function test(name, fn) {
 
 /* The shipping Squad Command stack (module 16), Command Reception, the resolver and the owner
    adapters, with a provider that only records its context: each test asks and finishes by hand. */
-function world(extra, seed) {
+function world(extra, seed, relay) {
   H.resetIds();
-  const r = H.bootstrap({ search: '?stressAct=0&commandRelay=0' + (extra || '') });
+  const r = H.bootstrap({ search: '?stressAct=0' + (relay ? '' : '&commandRelay=0') + (extra || '') });
   r.BattleTacticalCapabilityContract = CONTRACT;
   loadModule(r, 'battle/movement-resolver.js');
   loadModule(r, 'battle/modules/13a-tactical-controller.js');
@@ -174,6 +174,34 @@ test('a man who can no longer hear the squad is released at once, not held by an
     w.r.SquadAI.updateSquad(w.q, w.b);
     assert.equal(w.s._fireteamPublishKey, null, lose + ': released on the next Squad Command tick');
   }
+});
+
+/* #902 Kit MIXED investigation: the release was published once. A man out of every voice and visual link
+   when it went out got an unreachable record that nothing presented again, so he kept driving the ended
+   order for the rest of the battle even after he came back into reach. Fails on 61d07652. */
+test('a release he was out of reach of is presented again and heard once he is back in reach', () => {
+  const w = world('', 57, true),
+    a = adoptMove(w, A),
+    keyA = 'controller:' + a.actionId,
+    home = { x: w.s.root.position.x, z: w.s.root.position.z };
+  w.s.root.position.x = 400;
+  w.s.root.position.z = 400;
+  w.ctx.finish(a.actionId, 'done');
+  assert.equal(record(w).unreachable, true, 'fixture: the release found no link');
+  w.b.time += 0.45;
+  w.r.SquadAI.updateSquad(w.q, w.b);
+  assert.equal(w.s._fireteamPublishKey, keyA, 'out of reach he keeps the order he last heard');
+  w.s.root.position.x = home.x;
+  w.s.root.position.z = home.z;
+  for (let i = 0; i < 20 && w.s._fireteamPublishKey; i++) {
+    w.b.time += 0.45;
+    w.r.SquadAI.updateSquad(w.q, w.b);
+    w.R.resolve(w.s, w.b);
+  }
+  assert.equal(record(w).data.publishKey, 'release:' + keyA);
+  assert.equal(record(w).phase, 'adopted', 'back in reach he hears the release');
+  assert.equal(w.s._fireteamPublishKey, null, 'and the ended order ends');
+  assert.equal(w.s._fireteamDestination, null);
 });
 
 test('?receiptRelease=0/off/false restores the instant release', () => {

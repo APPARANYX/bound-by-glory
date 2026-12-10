@@ -1260,11 +1260,23 @@
         CR.movementEnabled() &&
         CR.adoptedView &&
         CR.adoptedView(s, battle, 'movement', movementScope(s));
-    if (adopted && adopted.envelopeId === wait.envelopeId) return false;
+    if (adopted && adopted.envelopeId === wait.envelopeId) {
+      /* Still waiting. A release he was out of reach of is presented again each Squad Command tick, as a
+         live order is carried, so he hears it once a link exists (#902 Kit MIXED: an unreachable release
+         was published once and never retried, leaving him on the ended order for the rest of the battle).
+         A replacement in the air is not touched. */
+      if (!_controllerMoves.get(s) && unreachableRelease(CR, s, battle, order))
+        presentControllerRelease(CR, s, order.squad, battle, order);
+      return false;
+    }
     _pendingReleases.delete(s);
     return controllerMovementOwner('Meso controller movement release heard', function () {
       return retireControllerOrder(s, order);
     });
+  }
+  function unreachableRelease(CR, s, battle, order) {
+    var rec = CR.peek && CR.peek(s, battle, 'movement', movementScope(s));
+    return !!(rec && rec.unreachable && rec.data && rec.data.publishKey === 'release:' + order.key);
   }
   function settleControllerReleases(sq, battle) {
     var a = (sq && sq.members) || [];
@@ -1294,20 +1306,26 @@
       adopted = CR.adoptedView(s, battle, 'movement', scope);
     if (!adopted || adopted.envelopeId !== s._fireteamAdoptedEnvelope) return false;
     var live = _controllerMoves.get(s);
-    if (!live || live.squad !== sq) {
-      var key = 'release:' + order.key;
-      if (pendingMovementKey(CR, s, battle, scope) !== key)
-        CR.publish(sq, battle, 'movement', [s], {
-          scope: scope,
-          action: 'release',
-          signature: key,
-          reason: 'controller order released',
-          spatial: false,
-          reference: 'none',
-          data: { publishKey: key, release: true, kind: 'release', missionVersion: missionVersion(sq) }
-        });
-    }
+    if (!live || live.squad !== sq) presentControllerRelease(CR, s, sq, battle, order);
     _pendingReleases.set(s, { order: order, envelopeId: adopted.envelopeId });
+    return true;
+  }
+  /* Present the release envelope. Unless it is already in the air, this publishes it; presenting the same
+     signature again is how Command Reception retries a man who was out of reach, with the delivery clock
+     starting now. */
+  function presentControllerRelease(CR, s, sq, battle, order) {
+    var scope = movementScope(s),
+      key = 'release:' + order.key;
+    if (pendingMovementKey(CR, s, battle, scope) === key) return false;
+    CR.publish(sq, battle, 'movement', [s], {
+      scope: scope,
+      action: 'release',
+      signature: key,
+      reason: 'controller order released',
+      spatial: false,
+      reference: 'none',
+      data: { publishKey: key, release: true, kind: 'release', missionVersion: missionVersion(sq) }
+    });
     return true;
   }
   /* Anchor-stride replacement: keep the same controller action and order key, update the slot

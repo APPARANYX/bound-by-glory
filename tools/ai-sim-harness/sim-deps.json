@@ -3841,6 +3841,7 @@
   "scripts/probes/probe_target_audio_continuity.cjs",
   "scripts/probes/profile_cdp_battle.mjs",
   "scripts/probes/rally-writers.js",
+  "scripts/probes/receipt-release-trace.js",
   "scripts/probes/regroup-axis.js",
   "scripts/probes/regroup-episodes.js",
   "scripts/probes/regroup-fled.js",
