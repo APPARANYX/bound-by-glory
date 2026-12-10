@@ -1,0 +1,12 @@
+{
+  "benchmark": "probe-pack",
+  "ref": "claude/project-thread-5839y5",
+  "seed": "887-fresh-20261209",
+  "seeds": "40",
+  "map": "tactical",
+  "sim_seconds": "600",
+  "query_off": "fleeContact=0",
+  "query_on": "",
+  "origin_agent": "kit",
+  "purpose": "PR #901 R2 flee-contact gate probe pack on 5a12af52, same seed as #900"
+}
