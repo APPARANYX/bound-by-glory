@@ -193,6 +193,13 @@
     return !/[?&]seenDeath=(?:0|off|false)(?:&|#|$)/i.test(search || '');
   }
   var SEEN_DEATH_ON = parseSeenDeath(typeof location !== 'undefined' ? location.search || '' : '');
+  /* Spec 005 R2: a man in terminal flee keeps his own target (Perception), but he no longer
+     refreshes the squad's first-hand contact record. Otherwise a squad of one keeps its own
+     fire-control preparation and contact alive on the strength of a man who cannot fight.
+     ?fleeContact=0 restores the old shared record. */
+  var FLEE_CONTACT_ON = !/[?&]fleeContact=(?:0|off|false)(?:&|#|$)/i.test(
+    typeof location !== 'undefined' ? location.search || '' : ''
+  );
   /* Phase 0G1: secondary threat awareness. When on, soldierContact gains a 'secondary' field
      holding the next-best belief in a different 20m sector from the primary. Engagement can
      orient toward the secondary when the primary is behind cover or out of range. Default off;
@@ -2233,7 +2240,7 @@
     }
     if (soldier.target) {
       if (SOLDIER_BELIEFS_ON) rememberSeen(soldier, soldier.target, battle, true, 'direct-sight');
-      shareContact(soldier, battle);
+      if (!(FLEE_CONTACT_ON && soldier.eng && soldier.eng.fledPhase)) shareContact(soldier, battle);
     }
     squadSenses(soldier.squad, battle);
     if (SOLDIER_BELIEFS_ON) {

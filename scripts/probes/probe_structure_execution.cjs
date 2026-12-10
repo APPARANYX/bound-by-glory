@@ -285,6 +285,10 @@ const { requestPreview } = require('./preview_request.cjs');
           presence: st?.presenceEvidence,
           survey: st?.survey,
           watch: st?.watch,
+          /* The owner's own count of confirmed doorway watches. A watch that confirms on the same
+             0.15 s step as the route handback it gates is gone from the task before this sample
+             is read; the count still records it. */
+          stableWatches: BattleSquadStability.localPlan.summary(b)?.structures?.stableWatches || 0,
           members: q.members.map(s => ({
             id: s.id,
             x: s.root.position.x,
@@ -350,8 +354,10 @@ const { requestPreview } = require('./preview_request.cjs');
         !captured.has('post-contact-reassessment')
       )
         name = 'post-contact-reassessment';
-      else if (state.watch?.ready && !captured.has('security-posts')) name = 'security-posts';
-      else if (state.routeIndex === 2 && !captured.has('mission-handback')) name = 'mission-handback';
+      else if ((state.watch?.ready || state.stableWatches > 0) && !captured.has('security-posts')) {
+        name = 'security-posts';
+        evidence.securityPostsSeen = state.watch?.ready ? 'live' : 'owner-count';
+      } else if (state.routeIndex === 2 && !captured.has('mission-handback')) name = 'mission-handback';
       if (name) {
         captured.add(name);
         await capture(name, state);
@@ -376,6 +382,7 @@ const { requestPreview } = require('./preview_request.cjs');
     assert.equal(evidence.last.leaderId, evidence.setup.leaderId);
     assert.ok(evidence.last.ownShots > 0);
     assert.equal(evidence.runtime.structures.physicalEntries, 1);
+    assert.equal(evidence.runtime.structures.stableWatches, 1, 'the owner confirmed one doorway watch');
     assert.equal(
       evidence.runtime.structures.routeHandbacks,
       1,
