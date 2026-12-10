@@ -321,6 +321,111 @@
     }
   }
 
+  /* Building tops, drawn over the men: the house walls, window frames and
+     a lintel over every door at full opacity, so a man at a window or in a
+     doorway is framed by the wall rather than drawn on top of it. Then the
+     roof: solid while nobody is inside, fading to 50% while anyone is, so
+     you can watch the room fight. */
+  var roofAlpha = Object.create(null);
+  function rectPath(f, grow) {
+    var p = xy(f.x, f.z),
+      hw = (f.hw + (grow || 0)) * scale,
+      hd = (f.hd + (grow || 0)) * scale;
+    ctx.save();
+    ctx.translate(p[0], p[1]);
+    ctx.rotate(-(f.a || 0));
+    return { hw: hw, hd: hd };
+  }
+  function drawBuildingTops(b, liveList) {
+    var feats = b.terrain.features,
+      blds = [];
+    for (var k = 0; k < feats.length; k++) {
+      var f = feats[k];
+      if (f.type === 'bwall') {
+        var r = rectPath(f);
+        ctx.fillStyle = '#6b5547';
+        ctx.fillRect(-r.hw, -r.hd, r.hw * 2, r.hd * 2);
+        ctx.fillStyle = '#b39f8a';
+        ctx.fillRect(-r.hw, -r.hd, r.hw * 2, r.hd * 0.8);
+        ctx.strokeStyle = '#2b2018';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(-r.hw, -r.hd, r.hw * 2, r.hd * 2);
+        ctx.restore();
+      } else if (f.type === 'sill') {
+        // The window: frame and sill, glass line across the middle.
+        var s = rectPath(f);
+        ctx.fillStyle = '#8f8572';
+        ctx.fillRect(-s.hw, -s.hd, s.hw * 2, s.hd * 2);
+        ctx.fillStyle = 'rgba(150,180,195,.8)';
+        ctx.fillRect(-s.hw + 1.5, -Math.max(0.6, s.hd * 0.22), s.hw * 2 - 3, Math.max(1.2, s.hd * 0.44));
+        ctx.strokeStyle = '#3b2c20';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(-s.hw, -s.hd, s.hw * 2, s.hd * 2);
+        ctx.restore();
+      } else if (f.type === 'building') blds.push(f);
+    }
+    blds.forEach(function (B) {
+      // Door lintels: a timber beam across each doorway, in the wall's line.
+      (B.doors || []).forEach(function (d) {
+        var l = rectPath({ x: d.x, z: d.z, hw: 1.7, hd: 0.55, a: B.a || 0 });
+        ctx.fillStyle = '#4b3826';
+        ctx.fillRect(-l.hw, -l.hd, l.hw * 2, l.hd * 2);
+        ctx.strokeStyle = '#21160d';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(-l.hw, -l.hd, l.hw * 2, l.hd * 2);
+        ctx.restore();
+      });
+      // Roof: fades while anyone, of either side, is inside.
+      var inside = false;
+      for (var j = 0; j < liveList.length && !inside; j++)
+        if (b.terrain.buildingAt(liveList[j].body.x, liveList[j].body.z) === B) inside = true;
+      var want = inside ? 0.5 : 1,
+        cur = roofAlpha[B._bi] == null ? want : roofAlpha[B._bi];
+      cur += (want - cur) * 0.15;
+      roofAlpha[B._bi] = cur;
+      var shed = B.hw * B.hd < 50,
+        rr = rectPath(B, 0.45);
+      ctx.globalAlpha = cur;
+      ctx.fillStyle = shed ? '#5d5c55' : '#7b4433';
+      ctx.fillRect(-rr.hw, -rr.hd, rr.hw * 2, rr.hd * 2);
+      // Two pitches meeting on a ridge along the long side; tile courses.
+      var along = rr.hw >= rr.hd;
+      ctx.fillStyle = shed ? 'rgba(255,255,255,.07)' : 'rgba(255,220,190,.08)';
+      if (along) ctx.fillRect(-rr.hw, -rr.hd, rr.hw * 2, rr.hd);
+      else ctx.fillRect(-rr.hw, -rr.hd, rr.hw, rr.hd * 2);
+      ctx.strokeStyle = shed ? 'rgba(30,30,28,.45)' : 'rgba(60,25,18,.5)';
+      ctx.lineWidth = 1;
+      var step = Math.max(2.5, 0.8 * scale);
+      ctx.beginPath();
+      if (along)
+        for (var y = -rr.hd + step; y < rr.hd; y += step) {
+          ctx.moveTo(-rr.hw, y);
+          ctx.lineTo(rr.hw, y);
+        }
+      else
+        for (var x = -rr.hw + step; x < rr.hw; x += step) {
+          ctx.moveTo(x, -rr.hd);
+          ctx.lineTo(x, rr.hd);
+        }
+      ctx.stroke();
+      ctx.strokeStyle = shed ? '#3a3a35' : '#4a2419';
+      ctx.lineWidth = Math.max(1.5, 0.25 * scale);
+      ctx.beginPath();
+      if (along) {
+        ctx.moveTo(-rr.hw, 0);
+        ctx.lineTo(rr.hw, 0);
+      } else {
+        ctx.moveTo(0, -rr.hd);
+        ctx.lineTo(0, rr.hd);
+      }
+      ctx.stroke();
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-rr.hw, -rr.hd, rr.hw * 2, rr.hd * 2);
+      ctx.globalAlpha = 1;
+      ctx.restore();
+    });
+  }
+
   /* Every shadow, living and dead, goes into one opaque layer that is laid
      on the ground once at 37%. Overlapping shadows merge instead of stacking
      darker, and no shadow is ever painted over a neighbour's body. */
@@ -548,6 +653,7 @@
         ctx.fillRect(bp[0] - 7, bp[1] + 11, 14 * Math.max(0, body.hp / 100), 2);
       }
     }
+    drawBuildingTops(b, liveList);
 
     if (selectedIdx >= 0 && b.rt.i.alive[selectedIdx]) {
       var rt = b.rt,

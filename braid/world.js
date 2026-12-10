@@ -953,7 +953,13 @@
       if (b.stance === 'prone' && b.trenchAxis != null) {
         var ref = want != null ? want : b.heading || 0,
           ax = b.trenchAxis;
-        if (Math.abs(angleDiff(ax, ref)) > Math.PI / 2) ax = wrapAngle(ax + Math.PI);
+        /* Which way along the trench: keep the end he already lies toward
+           unless what he wants is clearly nearer the other one. The enemy
+           is usually straight across, exactly between the two, and choosing
+           afresh each tick flipped him end for end. */
+        var keepAx = b.trenchFlip ? wrapAngle(ax + Math.PI) : ax;
+        if (Math.abs(angleDiff(keepAx, ref)) > Math.PI / 2 + 0.35) b.trenchFlip = !b.trenchFlip;
+        ax = b.trenchFlip ? wrapAngle(ax + Math.PI) : ax;
         var off = angleDiff(ax, ref),
           LIM = 0.44;
         want = wrapAngle(ax + (off > LIM ? LIM : off < -LIM ? -LIM : off));

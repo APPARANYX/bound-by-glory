@@ -109,7 +109,9 @@
       round5(data.rallyZ),
       data.bld,
       data.door,
-      data.slot
+      data.slot,
+      round5(data.lookX),
+      round5(data.lookZ)
     ].join('|');
     if (rt._taskKeys[to] !== key || rt.t - (rt._taskAt[to] || -1e9) > 8) {
       data.issuedAt = rt.t;
@@ -322,6 +324,36 @@
       if (th && th.conf > 0.3 && insideB(B, th.x, th.z, -1)) return true;
     }
     return false;
+  }
+
+  /* Clearing or holding tasks for a building. only: the men to task (all
+     living by default). lookX/lookZ: where the room should watch. */
+  function clearTasks(c, B, keep, only, lookX, lookZ) {
+    var rt = c.rt,
+      kids = only || livingChildren(rt, c.i),
+      o = squadOrder(c),
+      d = orderDir(o);
+    for (var j = 0; j < kids.length; j++)
+      sendTask(rt, c.i, kids[j], {
+        x: B.x,
+        z: B.z,
+        dx: d.x,
+        dz: d.z,
+        r: o.r || 30,
+        posture: o.posture || 'assault',
+        roleCode: TASK.clear,
+        bld: B.id,
+        door: keep.door,
+        side: keep.side,
+        // His place in the original roster, not among the living: a death
+        // must not renumber the room and send everyone to new corners.
+        slot: rt.children[c.i].indexOf(kids[j]),
+        frag: o.posture !== 'defend',
+        lookX: lookX,
+        lookZ: lookZ,
+        rallyX: rt.f.safeX[c.i],
+        rallyZ: rt.f.safeZ[c.i]
+      });
   }
 
   function teamOffset(c, o) {
@@ -582,7 +614,20 @@
     f.lookUntil[c.i] = c.t + (hold || 0.6);
   }
   function watchSector(c) {
-    var tk = c.task;
+    var tk = c.task,
+      f = c.rt.f;
+    /* An enemy seen or heard in the last 45 s: he watches where it was, not
+       his sector. A man who fired at a target that ducked keeps his rifle
+       on the spot it went down. */
+    if (f.lastEnemyAt[c.i] > 0 && c.t - f.lastEnemyAt[c.i] < 45) {
+      lookAt(c, f.lastEnemyX[c.i], f.lastEnemyZ[c.i], 1.2);
+      return;
+    }
+    // Told where to look (the squad heard fire over there): look there.
+    if (tk && tk.lookX != null) {
+      lookAt(c, tk.lookX, tk.lookZ, 1.2);
+      return;
+    }
     if (!tk) return;
     var d = orderDir(tk),
       off = (c.i % 3) - 1, // left, ahead, right: the team covers an arc
@@ -786,19 +831,32 @@
           return;
         }
         if (c.contact) {
-          var cov = coverFor(c);
-          var fb = heldSpot(c);
-          if (!fb && cov.spots.length) {
-            fb = cov.spots[0];
-            commitSpot(c, fb);
+          /* Under fire he withdraws by bounds, cover to cover, each one
+             nearer the rally point: a short rest in each, then the next.
+             (He used to dash for the best cover near him, which was often
+             not on the way back, and repeat that forever.) */
+          var fb = coverToward(c, x, z);
+          // Only cover that lies on the way back (within 50 degrees of it);
+          // zig-zagging between side cover reads as running back and forth.
+          if (fb && dist(c.x, c.z, fb.x, fb.z) > 1.3) {
+            var wx = x - c.x,
+              wz = z - c.z,
+              sx = fb.x - c.x,
+              sz = fb.z - c.z,
+              cosA =
+                (wx * sx + wz * sz) /
+                ((Math.sqrt(wx * wx + wz * wz) || 1) * (Math.sqrt(sx * sx + sz * sz) || 1));
+            if (cosA < 0.64) fb = null;
           }
           if (fb) {
             useCoverStance(c, fb);
-            moveTo(c, fb.x, fb.z, 'dash');
+            if (dist(c.x, c.z, fb.x, fb.z) < 1.3) rt.hold(c.i);
+            else moveTo(c, fb.x, fb.z, 'dash');
             return;
           }
         }
-        moveTo(c, x, z, c.underFire ? 'dash' : 'walk');
+        // No cover on the way back: run for it, in sprints (see moveTo).
+        moveTo(c, x, z, c.underFire || c.contact ? 'dash' : 'walk');
       }
     },
     {
@@ -919,6 +977,7 @@
           I.desiredStance[i] = 1;
           if (dist(c.x, c.z, slot.x, slot.z) > 1) moveTo(c, slot.x, slot.z, c.contact ? 'dash' : 'walk');
           else rt.hold(i);
+          if (!c.contact) watchSector(c);
           return;
         }
         var me = null,
@@ -1327,8 +1386,40 @@
         return c.strength < 0.34 ? 'combat-ineffective' : 'broken';
       },
       run: function (c) {
-        c.rt.i.boundState[c.i] = 0;
+        var rt = c.rt,
+          f = rt.f,
+          I = rt.i;
+        I.boundState[c.i] = 0;
         issueSquadTask(c, TASK.withdraw);
+        /* A spent squad (a third or less left) that has got clear joins the
+           nearest friendly squad with men to spare, instead of withdrawing
+           for the rest of the battle. Clear: out of contact for 10 s. */
+        if (c.contact) f.quietSince[c.i] = 0;
+        else if (!f.quietSince[c.i]) f.quietSince[c.i] = c.t;
+        var mine = livingChildren(rt, c.i),
+          home = 0;
+        for (var h = 0; h < mine.length; h++)
+          if (dist(f.x[mine[h]], f.z[mine[h]], f.safeX[c.i], f.safeZ[c.i]) < 25) home++;
+        // Clear means most of them back at the rally point, or 10 s quiet.
+        var clearOf = home * 2 >= mine.length || (f.quietSince[c.i] > 0 && c.t - f.quietSince[c.i] >= 10);
+        if (c.strength >= c.doctrine.withdrawStrength || !clearOf) return;
+        var best = -1,
+          bd = 400;
+        for (var s = 0; s < rt.n; s++) {
+          if (s === c.i || I.kind[s] !== K.SQUAD || !I.alive[s] || I.side[s] !== I.side[c.i]) continue;
+          if (livingChildren(rt, s).length < 3 || rt.actionName[s] === 'withdraw') continue;
+          var d = dist(c.x, c.z, f.x[s], f.z[s]);
+          if (d < bd) {
+            bd = d;
+            best = s;
+          }
+        }
+        if (best < 0) return;
+        var kids = livingChildren(rt, c.i);
+        for (var k = 0; k < kids.length; k++) rt.reparent(kids[k], best);
+        I.alive[c.i] = 0;
+        rt.actionName[c.i] = 'merged';
+        rt.trace(c.i, 'merged', rt.ext[best]);
       }
     },
     {
@@ -1399,28 +1490,107 @@
             side = (c.x - dr.x) * -nz + (c.z - dr.z) * nx >= 0 ? 1 : -1;
           keep = rt._clearDoor[c.i] = { bld: B.id, door: best, side: side };
         }
+        clearTasks(c, B, keep, null);
+      }
+    },
+    {
+      /* "Where was that?" Fire heard nearby that nobody in the squad can see.
+         A squad holding ground does not sit and wait: the men turn to the
+         direction it came from, and the leader sends the scout and one other
+         to have a look, by bounds and checking corners, while the rest stay
+         in position (in a building, at their windows). It ends when the
+         pair sees the enemy (and the squad is in a real fight), gets there
+         and finds nothing, or after 45 s. */
+      id: 'investigate',
+      min: 4.0,
+      when: function (c) {
+        var rt = c.rt,
+          f = rt.f,
+          going = rt.actionName[c.i] === 'investigate' && c.t - f.investAt[c.i] < 45;
+        if (!c.order || c.strength < 0.5) return false;
+        if (!going) {
+          if (!c.threat || c.threat.src === 0 || c.t - f.investAt[c.i] < 65) return false;
+          if (c.order.posture !== 'defend' && !c.inOrder) return false;
+          var d = dist(c.x, c.z, c.threat.x, c.threat.z);
+          if (d < 25 || d > 220) return false;
+        }
+        // Somebody in the squad can see the enemy: that is a fight, not a search.
+        var kids = livingChildren(rt, c.i);
+        for (var k = 0; k < kids.length; k++) {
+          var th = rt.bestTrack(kids[k]);
+          if (th && th.src === 0 && th.conf > 0.5) return false;
+        }
+        return true;
+      },
+      score: function () {
+        return 1.32;
+      },
+      why: function () {
+        return 'shots-heard-investigate';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          f = rt.f,
+          I = rt.i;
+        if (rt.actionName[c.i] !== 'investigate' || c.t - f.investAt[c.i] >= 45) {
+          f.investAt[c.i] = c.t;
+          f.investX[c.i] = c.threat ? c.threat.x : c.x;
+          f.investZ[c.i] = c.threat ? c.threat.z : c.z;
+          rt.trace(c.i, 'investigate', 'patrol-out');
+        } else if (c.threat && c.threat.src !== 0) {
+          // A fresher report moves the search a little, not wholesale.
+          f.investX[c.i] += (c.threat.x - f.investX[c.i]) * 0.3;
+          f.investZ[c.i] += (c.threat.z - f.investZ[c.i]) * 0.3;
+        }
+        I.boundState[c.i] = 0;
         var kids = livingChildren(rt, c.i),
-          o = squadOrder(c),
-          d = orderDir(o);
-        for (var j = 0; j < kids.length; j++)
-          sendTask(rt, c.i, kids[j], {
-            x: B.x,
-            z: B.z,
+          tx = f.investX[c.i],
+          tz = f.investZ[c.i],
+          ddx = tx - c.x,
+          ddz = tz - c.z,
+          dl = Math.sqrt(ddx * ddx + ddz * ddz) || 1,
+          // The pair goes to a point short of where it was heard, then looks.
+          px = tx - (ddx / dl) * Math.min(20, dl * 0.3),
+          pz = tz - (ddz / dl) * Math.min(20, dl * 0.3),
+          patrol = [];
+        for (var k = 0; k < kids.length && patrol.length < 1; k++)
+          if (I.role[kids[k]] === 2) patrol.push(kids[k]);
+        for (var k2 = 0; k2 < kids.length && patrol.length < 2; k2++) {
+          var j0 = kids[k2];
+          if (patrol.indexOf(j0) < 0 && I.role[j0] !== 3 && I.role[j0] !== 1) patrol.push(j0);
+        }
+        var arrived =
+          patrol.length &&
+          patrol.every(function (j) {
+            return dist(f.x[j], f.z[j], px, pz) < 12;
+          });
+        if (arrived && c.t - f.investAt[c.i] > 8) f.investAt[c.i] = c.t - 40; // nothing here: 5 s more, then back
+        var B = rt.adapter.buildingNear ? rt.adapter.buildingNear(c.order.x, c.order.z, 20) : null,
+          keep = B && rt._clearDoor && rt._clearDoor[c.i];
+        var stay = kids.filter(function (j) {
+          return patrol.indexOf(j) < 0;
+        });
+        if (B && keep && keep.bld === B.id) clearTasks(c, B, keep, stay, tx, tz);
+        var o = squadOrder(c),
+          d = orderDir({ dx: ddx, dz: ddz });
+        for (var j = 0; j < kids.length; j++) {
+          var m = kids[j],
+            isP = patrol.indexOf(m) >= 0;
+          if (!isP && B && keep && keep.bld === B.id) continue;
+          sendTask(rt, c.i, m, {
+            x: isP ? px : f.x[m],
+            z: isP ? pz : f.z[m],
             dx: d.x,
             dz: d.z,
-            r: o.r || 30,
-            posture: o.posture || 'assault',
-            roleCode: TASK.clear,
-            bld: B.id,
-            door: keep.door,
-            side: keep.side,
-            // His place in the original roster, not among the living: a death
-            // must not renumber the room and send everyone to new corners.
-            slot: rt.children[c.i].indexOf(kids[j]),
-            frag: o.posture !== 'defend',
-            rallyX: rt.f.safeX[c.i],
-            rallyZ: rt.f.safeZ[c.i]
+            r: isP ? 8 : 6,
+            posture: 'assault',
+            roleCode: isP ? TASK.scout : TASK.support,
+            lookX: tx,
+            lookZ: tz,
+            rallyX: f.safeX[c.i],
+            rallyZ: f.safeZ[c.i]
           });
+        }
       }
     },
     {
@@ -1708,9 +1878,27 @@
        and the world only lets him fire once his body has turned onto it. */
     if (I.move[c.i] && I.moveMode[c.i] === 2) I.fire[c.i] = 0;
     var sprinting = I.move[c.i] && I.moveMode[c.i] === 2;
+    if (c.threat && (c.threat.src === 0 || c.contact)) {
+      f.lastEnemyX[c.i] = c.threat.x;
+      f.lastEnemyZ[c.i] = c.threat.z;
+      f.lastEnemyAt[c.i] = c.t;
+    }
+    var recentEnemy = f.lastEnemyAt[c.i] > 0 && c.t - f.lastEnemyAt[c.i] < 45;
     if (c.threat && c.contact && !sprinting) rt.face(c.i, c.threat.x, c.threat.z);
     else if (c.t < f.lookUntil[c.i] && !sprinting) rt.face(c.i, f.lookX[c.i], f.lookZ[c.i]);
+    // Out of sight is not gone: he keeps watching where the enemy was.
+    else if (recentEnemy && !I.move[c.i]) rt.face(c.i, f.lastEnemyX[c.i], f.lastEnemyZ[c.i]);
     else rt.clearAim(c.i);
+
+    /* Fire he only heard goes up the chain too: "shots, over there". The
+       squad leader can then turn the squad toward it or send men to look. */
+    if (c.threat && c.threat.src === 2 && c.threat.conf > 0.2 && c.t - f.heardReportAt[c.i] > 3) {
+      var hp = I.parent[c.i];
+      if (hp >= 0) {
+        rt.send(c.i, hp, 'contact', { sub: -2, x: c.threat.x, z: c.threat.z, conf: 0.3 }, 'voice');
+        f.heardReportAt[c.i] = c.t;
+      }
+    }
 
     if (coverNow && coverNow.sheltered && !c.underFire) f.stress[c.i] = clamp(f.stress[c.i] - 0.018, 0, 1);
     if (c.friends >= 2 && !c.underFire) f.stress[c.i] = clamp(f.stress[c.i] - 0.006, 0, 1);

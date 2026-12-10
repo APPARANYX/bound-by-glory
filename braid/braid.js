@@ -170,6 +170,14 @@
       'coverSince',
       'peekUntil',
       'stanceAt',
+      'lastEnemyX',
+      'lastEnemyZ',
+      'lastEnemyAt',
+      'heardReportAt',
+      'investX',
+      'investZ',
+      'investAt',
+      'quietSince',
       'hp',
       'stress',
       'ammo',
@@ -658,7 +666,29 @@
       if (this.i.side[i] === side) {
         this.f.lastHeardFriend[i] = this.t;
       } else if (hostileTrack) {
-        this.upsertTrack(i, -2, x, z, 0, 0, 0.32, SRC.heard);
+        /* A heard shot is a direction and a rough distance, not a position:
+           about +-8 degrees of bearing and +-30% of range, worse the farther
+           it is. He knows "over there, a hundred metres or so". */
+        var hx = x - this.f.x[i],
+          hz = z - this.f.z[i],
+          hd = Math.sqrt(hx * hx + hz * hz) || 1,
+          ang = Math.atan2(hx, hz) + this.rng.range(-0.14, 0.14),
+          rd = hd * this.rng.range(0.7, 1.3),
+          px = this.f.x[i] + Math.sin(ang) * rd,
+          pz = this.f.z[i] + Math.cos(ang) * rd;
+        /* Repeated shots from about the same place refine one estimate (a
+           running average) instead of each one moving it wholesale, which
+           made heads snap back and forth with every round. */
+        for (var k = 0, b0 = i * TRACKS; k < TRACKS; k++) {
+          var j = b0 + k;
+          if (this.tr.sub[j] !== -2 || this.tr.src[j] !== SRC.heard) continue;
+          if (dist(this.tr.x[j], this.tr.z[j], px, pz) < Math.max(25, hd * 0.5)) {
+            px = this.tr.x[j] + (px - this.tr.x[j]) * 0.3;
+            pz = this.tr.z[j] + (pz - this.tr.z[j]) * 0.3;
+          }
+          break;
+        }
+        this.upsertTrack(i, -2, px, pz, 0, 0, 0.32, SRC.heard);
         this.schedule(i, this.t + this.reaction(i) + 0.25);
       }
     }
@@ -887,6 +917,45 @@
     this.f.lastTrace[i] = this.t;
     this.stats.byAction[action] = (this.stats.byAction[action] || 0) + 1;
     return r;
+  };
+
+  /* A survivor joins another squad: the remnant of a destroyed squad reports
+     to the nearest squad leader rather than sitting at a rally point for the
+     rest of the battle. He takes the team with fewer men, gives up any
+     sergeant's role and his old task, and takes the new squad's rally. */
+  Runtime.prototype.reparent = function (j, p) {
+    var I = this.i,
+      f = this.f,
+      old = I.parent[j];
+    if (old === p || p < 0) return;
+    if (old >= 0) {
+      var ok = this.children[old],
+        at = ok.indexOf(j);
+      if (at >= 0) ok.splice(at, 1);
+    }
+    var kids = this.children[p],
+      t0 = 0,
+      t1 = 0,
+      hasSgt = false;
+    for (var k = 0; k < kids.length; k++) {
+      var m = kids[k];
+      if (!I.alive[m]) continue;
+      if (I.team[m]) t1++;
+      else t0++;
+      if (I.role[m] === 3) hasSgt = true;
+    }
+    kids.push(j);
+    I.parent[j] = p;
+    I.team[j] = t0 <= t1 ? 0 : 1;
+    if (I.role[j] === 3 && hasSgt) I.role[j] = 0;
+    this.tasks[j] = null;
+    I.isolated[j] = 0;
+    I.sawWithdraw[j] = 0;
+    f.safeX[j] = f.safeX[p];
+    f.safeZ[j] = f.safeZ[p];
+    f.coverSetAt[j] = 0;
+    this.schedule(j, this.t + 0.1);
+    this.schedule(p, this.t + 0.1);
   };
 
   Runtime.prototype.ensureLeader = function (i) {

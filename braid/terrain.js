@@ -134,6 +134,19 @@
         else if (k === 'd') fixed += DOOR;
         else solids++;
       });
+      // A wall too short for its windows (a small shed) has none: otherwise
+      // the pieces overran the corner and the door landed outside the walls.
+      if ((w.len - fixed) / solids < 1.2 && pat.indexOf('w') >= 0) {
+        pat = pat.filter(function (k) {
+          return k !== 'w';
+        });
+        fixed = 0;
+        solids = 0;
+        pat.forEach(function (k) {
+          if (k === 'd') fixed += DOOR;
+          else solids++;
+        });
+      }
       var sl = Math.max(1.2, (w.len - fixed) / solids),
         pos = -w.len / 2;
       pat.forEach(function (k) {
