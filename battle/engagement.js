@@ -2099,10 +2099,16 @@
       s.reloading ||
       s.clearingStoppage ||
       e.state === 'bound' ||
-      e.state === 'pinned' ||
+      pinnedNow(s, battle, e) ||
       reacting(s) ||
       grenadePending(s, battle)
     );
+  }
+  /* Pinned stops him only while his pin clock runs. On the tick it lapses he is still in the `pinned` state until the
+     controller's next drill moves him out; reading that as not able let the drill (march: advance) take him before
+     follow-direction, dropping his cover claim (Kit, #907 round 2, lab case b). */
+  function pinnedNow(s, battle, e) {
+    return e.state === 'pinned' && s.suppressedUntil > battle.time;
   }
   /* A pure read for skill facts: a committed grenade he has not released yet. Never the throwing()
      executor, which commits the throw stance, hold and face hint (Kiro, #907). */
@@ -2151,7 +2157,7 @@
     if (insideArea(area, e.ownCover)) return 'cover-inside-area';
     if (s.reloading || s.clearingStoppage) return 'not-able:reloading';
     if (e.state === 'bound') return 'not-able:bound';
-    if (e.state === 'pinned') return 'not-able:pinned';
+    if (pinnedNow(s, battle, e)) return 'not-able:pinned';
     if (grenadePending(s, battle)) return 'not-able:grenade';
     return 'ready';
   }

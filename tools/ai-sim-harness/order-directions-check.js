@@ -266,6 +266,68 @@ function staged(query, steps) {
   assert.ok(Math.max(...kept) < 0.5, 'labOrder=inside: he keeps his cover');
 }
 
+/* The same lab cases under the real tactical controller (13a-13j, the General tick every 0.45 s), as the live
+   page runs it (Kit, #907 round 2). Case (b) failed live and here on de31904: when the pin lapsed he was still
+   in the `pinned` state, so he read as not able; the controller's march drill took him (advance), dropping his
+   cover claim, and he ended 18.5 m out, as under ?orderDirections=0. */
+function live(query, steps) {
+  const w = range('labMode=soldier&labRole=sergeant' + query, { controller: true });
+  const man = w.sim.rosterOf('us')[0];
+  assert.ok(
+    w.root.BattleTacticalController.controls(w.sim, man.squad),
+    'fixture: the controller has the lab squad'
+  );
+  const track = [];
+  for (let i = 0; i < steps; i++) {
+    w.lab.advance(1);
+    track.push({
+      t: w.sim.time,
+      x: man.root.position.x,
+      z: man.root.position.z,
+      own: !!man.eng.ownCover,
+      pinned: man.suppressedUntil > w.sim.time
+    });
+  }
+  return { man, track, last: track[track.length - 1], staged: w.lab.snapshot().soldier.staged };
+}
+{
+  const a = live('&labOrder=across', 160);
+  assert.ok(gap(a.last, FAR) <= area, 'controller, (a) across: ended ' + gap(a.last, FAR).toFixed(2) + ' m');
+  const b = live('&labOrder=across&labPin=8', 200),
+    pin = b.staged.pin,
+    at = b.track.find(t => t.t >= pin.at - 1e-6),
+    during = b.track.filter(t => t.t >= pin.at + 0.3 && t.t < pin.until);
+  assert.ok(
+    during.length > 20 && during.every(t => t.pinned && gap(t, at) < 0.5 && t.own),
+    'controller, (b) pinned: he waits in his cover and keeps the claim'
+  );
+  assert.ok(
+    gap(b.last, FAR) <= area,
+    'controller, (b) pin lapsed: he goes on the same order (ended ' + gap(b.last, FAR).toFixed(2) + ' m)'
+  );
+  assert.equal(
+    b.man._fireteamPublishKey,
+    'controller:skills-lab-order',
+    'controller, (b) one order the whole time'
+  );
+  const c = live('&labOrder=across&labPin=4&labPinAt=8', 200);
+  assert.ok(
+    gap(c.last, FAR) <= area,
+    'controller, (c) mid-crossing pin: ended ' + gap(c.last, FAR).toFixed(2) + ' m'
+  );
+  const d = live('&labOrder=inside', 160),
+    start = d.track.find(t => t.t >= 4.5 - 1e-6);
+  assert.ok(
+    d.track.filter(t => t.t >= 4.5).every(t => gap(t, start) < 0.5),
+    'controller, (d) inside: he stays at his cover'
+  );
+  const off = live('&labOrder=across&labPin=8&orderDirections=0', 200);
+  assert.ok(
+    gap(off.last, FAR) > area * 3,
+    '?orderDirections=0 under the controller: he does not follow the order'
+  );
+}
+
 /* Same-seed equivalence: under ?orderDirections=0 every man's position, state, life and target, every
    5 lab steps over 230 steps (the order from step 30), hash as on main e792916c, where the flag does
    not exist. Produced from an e792916c worktree; never regenerate it from a newer head. */

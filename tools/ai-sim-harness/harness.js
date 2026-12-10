@@ -403,6 +403,7 @@ function controllerGap(id, name, fn) {
   return true;
 }
 module.exports = {
+  CONTROLLER_MODULES,
   controllerGap,
   loadController,
   bootstrap,

@@ -6,9 +6,13 @@
    crossing. Also counts open-ground legs started (eng.followLeg appears), their metres moved and how
    each ended (inside the area, order changed, not able, leg cleared), and follow-direction hops to cover
    (Engagement transition reason soldier-skill:follow-direction into bound).
+   Round 3 (Ivan, #907: why `no-own-cover` dominates): own-cover claims (a man gains eng.ownCover), how long
+   each is held and what ended it (his Engagement state and transition reason at the first sample without it),
+   and for each `no-own-cover` sample whether he has a target, is moving, is in a cover slot anyway, and whether
+   he holds an adopted area order he is outside of (the men S2 could serve if they had a cover of their own).
    Observe only: reads state, writes nothing to the sim. */
 (function (root) {
-  var c, legs, lastReason;
+  var c, legs, lastReason, claims;
   function gateOf(s, sim) {
     var E = root.BattleEngagement;
     return E && E.followDirectionGate ? E.followDirectionGate(s, sim) : 'no-export';
@@ -28,8 +32,11 @@
         legsEnded: {},
         legMetres: [],
         hopsToCover: 0,
-        readyMen: 0
+        readyMen: 0,
+        ownCover: { claims: 0, heldSeconds: [], endedBy: {} },
+        noOwnCover: { target: 0, moving: 0, inCoverSlot: 0, areaOrderOutside: 0, byState: {} }
       };
+      claims = new Map();
       legs = new Map();
       lastReason = new Map();
     },
@@ -57,8 +64,36 @@
           lastReason.set(s, tr);
           if (tr === 'soldier-skill:follow-direction' && e.state === 'bound') c.hopsToCover++;
         }
+        var claim = claims.get(s);
+        if (e.ownCover && !claim) {
+          claims.set(s, { at: sim.time });
+          c.ownCover.claims++;
+        } else if (!e.ownCover && claim) {
+          claims.delete(s);
+          c.ownCover.heldSeconds.push(+(sim.time - claim.at).toFixed(2));
+          bump(c.ownCover.endedBy, (e.state || s.state) + ' / ' + (tr || 'none'));
+        }
         if (!(s.squad.inContact || e.ownCover || leg)) continue;
         var g = gateOf(s, sim);
+        if (g === 'no-own-cover') {
+          var n = c.noOwnCover;
+          if (s.target) n.target++;
+          if (s.moving) n.moving++;
+          if (e.cover) n.inCoverSlot++;
+          bump(n.byState, e.state || s.state || 'none');
+          var CR = root.BattleCommandReception,
+            rec = CR && CR.adoptedView && CR.adoptedView(s, sim, 'movement', 'soldier:' + String(s.id)),
+            d = s._fireteamDestination;
+          if (
+            rec &&
+            rec.data &&
+            +rec.data.area > 0 &&
+            rec.envelopeId === s._fireteamAdoptedEnvelope &&
+            d &&
+            Math.hypot(p.x - d.x, p.z - d.z) > +rec.data.area
+          )
+            n.areaOrderOutside++;
+        }
         c.samples++;
         bump(c.gates, g);
         var r = c.gatesByRole[s.role] || (c.gatesByRole[s.role] = {});
