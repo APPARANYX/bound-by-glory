@@ -90,9 +90,9 @@
     var stride = stance === 'prone' ? 1.1 : stance === 'crouch' ? 1.6 : 2.4;
     var phase = body.moving ? Math.floor(((body.travel || 0) / stride) * 24) % 24 : -1;
     var img = make(body.side, stance, body.role, phase);
-    // About 2.2 m on the ground (a man, his rifle and pack), never smaller than
+    // About 2.6 m on the ground (a man, his rifle and pack), never smaller than
     // a readable icon. Whole-map view shows squads; zoom in to see men.
-    var size = Math.max(12, Math.min(40, 2.2 * scale));
+    var size = Math.max(16, Math.min(44, 2.6 * scale));
     ctx.save();
     ctx.translate(x, y);
     // Shadow has a fixed world light direction, independent of body heading.
