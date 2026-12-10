@@ -26,7 +26,9 @@
 
   var SEARCH = typeof location !== 'undefined' ? location.search || '' : '',
     ON = !/[?&]soldierSkills=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
-    TAKE_COVER = !/[?&]soldierCover=(?:0|off|false)(?:&|#|$)/i.test(SEARCH);
+    TAKE_COVER = !/[?&]soldierCover=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
+    /* Spec 004 S2: an adopted order is a direction he moves toward on his own when able. */
+    FOLLOW_DIRECTION = TAKE_COVER && !/[?&]orderDirections=(?:0|off|false)(?:&|#|$)/i.test(SEARCH);
 
   function frozen(value) {
     if (value && typeof value === 'object') {
@@ -59,6 +61,18 @@
   });
 
   var SKILLS = frozen([
+    {
+      id: 'follow-direction',
+      kind: 'dispatched',
+      classes: 'all',
+      trigger: function (facts) {
+        return FOLLOW_DIRECTION && !!facts.orderAhead;
+      },
+      owner: 'battle/engagement.js',
+      action: 'move from his own cover toward the area of the order he adopted, cover to cover when able',
+      rank: 'soldier-skill',
+      flag: '?orderDirections=0'
+    },
     {
       id: 'take-cover',
       kind: 'dispatched',
@@ -190,7 +204,7 @@
     });
 
   root.BattleSoldierSkills = frozen({
-    version: 'S1-take-cover',
+    version: 'S2-follow-direction',
     on: function () {
       return ON;
     },

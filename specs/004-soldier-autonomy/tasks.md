@@ -44,6 +44,14 @@
 **Goal**: an adopted order names an area; he moves toward it when able, cover to cover, and holds the best cover inside it.
 **Rollback**: `?orderDirections=0`
 
+**Design (Claude, 2026-12-10, folding in Ivan's 12-10 calls on #902):** an order is heard once (Command Reception adoption), then the man is autonomous about how he gets there and what he does on arrival, unless a newer order reaches him.
+
+- Area radius = half the smallest gap between fireteam anchors in the squad's formation (15g `TEAM_OFFSETS`: wedge about 4.0 m, line about 4.3 m, column 3.5 m), so neighbouring teams' areas do not overlap. 16 adds it to the envelope `data.area`. Command Reception copies scalar data, so no new channel is needed.
+- `follow-direction` (all classes, ranked above `take-cover`). Trigger: he holds his own cover, his adopted order's area does not contain that cover, and he is able (not pinned, reloading, clearing, throwing, reacting, or mid-bound). Runner: hop to the next cover toward the area through `take-cover`'s `findCover`, with the order point as `forward` and `notBehind`, and require progress of at least one cover spacing toward the point. With no such cover he releases his own cover, and the adopted order drives him straight (FR-008).
+- Inside the area he holds his own cover even after the threat ages out, while the adopted envelope is the one he took cover under. A newer envelope (a new order) ends that hold (acceptance 3).
+- Out of contact nothing changes: the adopted order already drives him, and his first cover in contact already biases toward it.
+- A man who never hears the order is unchanged (Command Reception), so acceptance 2 already holds.
+
 - [ ] T014 [US3] [EV] Add `tools/ai-sim-harness/order-directions-check.js`: movement only after personal adoption and only when able; pinned then released starts without a new order; inside the area no shuffle to the exact slot; fails on S1 Depends: T010
 - [ ] T015 [US3] Add the order area radius to 16 `publishPersonalMovement` envelope data (derived from formation spacing) Depends: T014
 - [ ] T016 [US3] Add the `follow-direction` skill using `take-cover` with the order point as the forward goal Depends: T015

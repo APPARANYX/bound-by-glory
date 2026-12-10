@@ -316,6 +316,11 @@
   var CONTROLLER_ANCHOR_UPDATE = !/[?&]controllerAnchorUpdate=(?:0|off|false)(?:&|#|$)/i.test(
     typeof location !== 'undefined' ? location.search || '' : ''
   );
+  /* Spec 004 S2: a personal movement order names an area (its point plus a radius from the
+     formation layout), not only a coordinate. ?orderDirections=0 publishes the bare point as before. */
+  var ORDER_DIRECTIONS = !/[?&]orderDirections=(?:0|off|false)(?:&|#|$)/i.test(
+    typeof location !== 'undefined' ? location.search || '' : ''
+  );
   function retainedRetreat(sq) {
     /* The provider stands down on either, as the resolver does; so the Squad Leader carries either. */
     return (
@@ -1030,6 +1035,10 @@
       ? String(pending.data.publishKey || '')
       : null;
   }
+  function orderAreaData(sq, data) {
+    if (ORDER_DIRECTIONS && !data.adoptHere && _fm && _fm.orderArea) data.area = _fm.orderArea(sq);
+    return data;
+  }
   function publishPersonalMovement(sq, battle, s, next, publishKey, urgent, kind, reason, stats, options) {
     var CR = root.BattleCommandReception,
       opt = options || {};
@@ -1088,13 +1097,13 @@
         spatial: opt.reference === 'none' ? false : true,
         reference: opt.reference || 'point',
         point: next,
-        data: {
+        data: orderAreaData(sq, {
           publishKey: String(publishKey || ''),
           urgent: !!urgent,
           kind: kind || 'formation',
           adoptHere: !!opt.adoptHere,
           missionVersion: missionVersion(sq)
-        }
+        })
       });
       adopted = CR.adoptedView && CR.adoptedView(s, battle, 'movement', scope);
     }
@@ -2770,6 +2779,9 @@
       return !!DEFENSIVE[sq.commandPhase] && sq.state !== 'retreat';
     },
     /* Meso's formation layout as a pure function (15g slotsAt); a replacement controller reuses it. */
+    orderDirections: function () {
+      return ORDER_DIRECTIONS;
+    },
     formationSlots: function (sq, anchor, forward, formation) {
       return _fm && _fm.slotsAt ? _fm.slotsAt(sq, anchor, forward, formation) : [];
     },

@@ -2072,6 +2072,79 @@
     }
     e.ownCover = null;
   }
+  /* Spec 004 S2: the area of the order he has personally adopted and is executing, or null. The
+     order is heard once (Command Reception); how he gets there is his own. ?orderDirections=0 (16). */
+  function adoptedOrderArea(s, battle) {
+    var Q = root.BattleSquadStability,
+      CR = root.BattleCommandReception;
+    if (!Q || !Q.orderDirections || !Q.orderDirections() || !CR || !CR.adoptedView) return null;
+    if (!s._fireteamPublishKey || !s._fireteamDestination || s._survivalMovementKey) return null;
+    var rec = CR.adoptedView(s, battle, 'movement', 'soldier:' + String(s.id));
+    if (!rec || !rec.data || !(+rec.data.area > 0) || rec.envelopeId !== s._fireteamAdoptedEnvelope)
+      return null;
+    return { point: s._fireteamDestination, radius: +rec.data.area, envelopeId: rec.envelopeId };
+  }
+  function insideArea(area, p) {
+    return !!(area && p && Math.hypot(p.x - area.point.x, p.z - area.point.z) <= area.radius);
+  }
+  /* Able to start a move on his own: not pinned, reloading, clearing, throwing, reacting or mid-dash.
+     Being under fire but not pinned does not stop him (FR-007). */
+  function ableToMove(s, battle) {
+    var e = state(s);
+    return !(
+      s.reloading ||
+      s.clearingStoppage ||
+      e.state === 'bound' ||
+      e.state === 'pinned' ||
+      reacting(s) ||
+      throwing(s, battle)
+    );
+  }
+  /* follow-direction: he fights from his own cover outside the area of the order he adopted. When able,
+     hop to the next cover toward the area through take-cover's own search, with the order point as the
+     forward goal; with none that gains ground, leave the cover and let the adopted order carry him. */
+  function orderAhead(s, battle, e) {
+    if (!e.ownCover || !isFinite(e.ownCover.x)) return false;
+    var area = adoptedOrderArea(s, battle);
+    return !!(area && !insideArea(area, e.ownCover) && ableToMove(s, battle));
+  }
+  function followDirection(s, battle, drill, threat) {
+    var e = state(s),
+      area = adoptedOrderArea(s, battle),
+      here = e.ownCover && isFinite(e.ownCover.x) ? { x: e.ownCover.x, z: e.ownCover.z } : null;
+    if (!area || !here || insideArea(area, here) || !ableToMove(s, battle)) return false;
+    var p = posOf(s),
+      dx = area.point.x - p.x,
+      dz = area.point.z - p.z,
+      length = Math.hypot(dx, dz),
+      forward = length > 0 ? { x: dx / length, z: dz / length } : null,
+      gap = Math.hypot(here.x - area.point.x, here.z - area.point.z),
+      next =
+        threat && forward && beginPersonalCoverSearch(s, battle)
+          ? findCover(s, battle, {
+              threat: threat,
+              personalTarget: threat === s.target,
+              maxRange: COVER_TUNING.maxRange,
+              forward: forward,
+              notBehind: { axis: forward, allow: 0 },
+              evade: false,
+              preferFire: threat === s.target && SA().isMachineGun(s)
+            })
+          : null;
+    releaseOwnCover(s, battle);
+    if (!next || Math.hypot(next.x - area.point.x, next.z - area.point.z) > gap - COVER_SPACING) {
+      /* No cover gains ground: the order drives him straight. */
+      if (e.state !== 'advance') transition(s, battle, 'advance', 0, 'soldier-skill:follow-direction');
+      followOrders(s, battle, false);
+      return true;
+    }
+    e.cover = e.ownCover = next;
+    e.ownCoverEnvelope = area.envelopeId;
+    e.suppressOrder = false;
+    transition(s, battle, 'bound', coverTravelWindow(s, next, true), 'soldier-skill:follow-direction');
+    bound(s, battle, !drill || drill === 'fire' || drill === 'march');
+    return true;
+  }
   function takeCover(s, battle, drill, threat) {
     var e = state(s),
       fight = !drill || drill === 'fire' || drill === 'march';
@@ -2106,6 +2179,13 @@
           return true;
         }
         if (threat || e.lastSeenAt + ALERT_HOLD > battle.time) return false;
+        /* S2: inside the area of the order he took this cover under, he keeps it rather than
+           shuffling to the exact slot. A newer adopted order ends this. */
+        var area = adoptedOrderArea(s, battle);
+        if (area && area.envelopeId === e.ownCoverEnvelope && insideArea(area, posOf(s))) {
+          holdPosition(s, battle);
+          return true;
+        }
       }
       releaseOwnCover(s, battle);
       if (e.state === 'bound' && !e.urgentBound) decide(s, battle, 'personal cover lost');
@@ -2144,12 +2224,14 @@
       });
     if (!cover) return false;
     e.cover = e.ownCover = cover;
+    var claimedUnder = adoptedOrderArea(s, battle);
+    e.ownCoverEnvelope = claimedUnder ? claimedUnder.envelopeId : null;
     e.suppressOrder = false;
     transition(s, battle, 'bound', coverTravelWindow(s, cover, true), 'soldier-skill:take-cover');
     bound(s, battle, fight);
     return true;
   }
-  var SOLDIER_SKILL_RUNNERS = { 'take-cover': takeCover };
+  var SOLDIER_SKILL_RUNNERS = { 'follow-direction': followDirection, 'take-cover': takeCover };
   /* A controller movement claim outranks a self-started soldier skill. The bound lease names
      active movers and holders; an open covered-maneuver window also claims the supporters
      whose cover posts the hop needs. Without both, S1 can steal a planned mover or a
@@ -2182,7 +2264,8 @@
       reacting: reacting(s),
       receivedRetreat: s.squad && s.squad.commandPhase === 'regroup',
       personalContact: !!threat,
-      ownCover: !!e.ownCover
+      ownCover: !!e.ownCover,
+      orderAhead: orderAhead(s, battle, e)
     });
     var run = id && SOLDIER_SKILL_RUNNERS[id];
     if (!run) {
