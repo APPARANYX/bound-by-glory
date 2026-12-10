@@ -104,6 +104,7 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts -p 'test_check_agent_docs.py'
           python3 -m unittest discover -s scripts -p 'test_merge_eligibility.py'
+          python3 -m unittest discover -s scripts -p 'test_auto_merge.py'
           python3 scripts/check_agent_docs.py --measure
 
   static:
