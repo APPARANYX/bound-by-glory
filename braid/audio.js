@@ -329,6 +329,9 @@
           prof === 0 ? path : path.replace(/\.mp3$/, prof === 1 ? '.pitch-low.mp3' : '.pitch-high.mp3');
       if (buffers[base + variant] === 'bad') variant = path;
       var d = distTo(L, x, z);
+      // Fetch the clip even when it is too far to hear this time, so the
+      // next call of this line plays once the camera is close.
+      if (!buffers[base + variant]) load(variant);
       if (play(variant, 0.24 * MIX.voice * linear(d, 95, 1.7), { x: x, z: z }, L, { d: d, voice: true })) {
         voiceAt[idx] = now;
         if (sq >= 0) squadVoiceAt[sq] = now;

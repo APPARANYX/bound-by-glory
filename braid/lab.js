@@ -1062,6 +1062,14 @@
     soundVol.addEventListener('input', function () {
       sound.setVolume(+soundVol.value / 100);
     });
+  // Read-only handle for inspection from the console (and automated checks).
+  window.braidLab = {
+    battle: function () {
+      return battle();
+    },
+    sound: sound,
+    listener: listener
+  };
 
   reset();
   requestAnimationFrame(frame);
