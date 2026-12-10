@@ -7,7 +7,18 @@
   'use strict';
   function painter() {
     var cache, key;
-    return function (ctx, xy, scale, features, size) {
+    /* ratio: device pixels per canvas unit. The cache is painted at device
+       resolution and drawn back at logical size, so it stays sharp under the
+       caller's transform on high-DPI screens and when zoomed. */
+    return function (ctx, viewXy, viewScale, features, size, ratio) {
+      var k = ratio || 1,
+        scale = viewScale * k,
+        xy =
+          k === 1
+            ? viewXy
+            : function (x, z) {
+                return [x * scale, (size - z) * scale];
+              };
       var nextKey = scale + ':' + size + ':' + features.length;
       if (nextKey !== key) {
         cache = document.createElement('canvas');
@@ -266,7 +277,8 @@
         }
         key = nextKey;
       }
-      ctx.drawImage(cache, 0, 0);
+      if (k === 1) ctx.drawImage(cache, 0, 0);
+      else ctx.drawImage(cache, 0, 0, cache.width / k, cache.height / k);
     };
   }
   return { painter: painter };

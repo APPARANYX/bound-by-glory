@@ -153,6 +153,10 @@
     /* Cover claims: every body, and the cover spot each is committed to, is
        a reserved point. Rebuilt once per simulated step. */
     var claimCache = { t: -1, list: [] };
+    /* 3.8 m: men in cover keep an interval, so one grenade or burst does not
+       take two. (2.5 m let neighbours take adjacent wall spots shoulder to
+       shoulder.) */
+    var CLAIM_R2 = 3.8 * 3.8;
     function claimList() {
       if (claimCache.t === time) return claimCache.list;
       var list = [];
@@ -174,7 +178,7 @@
         if (l[k].id === exceptId) continue;
         var dx = l[k].x - x,
           dz = l[k].z - z;
-        if (dx * dx + dz * dz < 6.25) return true;
+        if (dx * dx + dz * dz < CLAIM_R2) return true;
       }
       return false;
     }
@@ -264,10 +268,10 @@
     function free(x, z, margin) {
       return terrain.free(x, z, margin);
     }
-    function coverInfo(extId, tx, tz, radius, dx, dz) {
+    function coverInfo(extId, tx, tz, radius, dx, dz, opts) {
       var b = bodies[extId];
       if (!b) return { sheltered: false, spots: [] };
-      return terrain.coverInfo(b, tx, tz, radius, dx, dz);
+      return terrain.coverInfo(b, tx, tz, radius, dx, dz, opts);
     }
     function norm(x, z) {
       var d = Math.sqrt(x * x + z * z) || 1;
@@ -310,12 +314,18 @@
         if (l[k].body && o && o.moving) continue;
         var dx = l[k].x - x,
           dz = l[k].z - z;
-        if (dx * dx + dz * dz < 6.25) return true;
+        if (dx * dx + dz * dz < CLAIM_R2) return true;
       }
       return false;
     };
     rt.adapter.grenadeValue = function (id, tx, tz) {
       return terrain.grenadeValue(tx, tz);
+    };
+    /* How much of a burst at (x, z) would reach him where he is: 1 in the
+       open, less in a hole or behind a wall. */
+    rt.adapter.blastShield = function (id, x, z) {
+      var b = bodies[id];
+      return b ? terrain.blastProtection(b.x, b.z, x, z) : 1;
     };
 
     /* ---- order of battle ---- */
@@ -368,6 +378,7 @@
             heading: north ? Math.PI : 0,
             hp: 100,
             ammo: 8,
+            stamina: 1,
             alive: true,
             cooldown: rng.range(0, 0.5),
             reload: 0,
@@ -612,6 +623,8 @@
           heading: b.heading,
           hp: b.hp,
           ammo: b.ammo,
+          stamina: b.stamina,
+          grenade: noticedGrenade(b),
           visible: visible,
           friends: friends
         });
@@ -621,6 +634,23 @@
           })
         );
       }
+    }
+
+    /* A grenade that has landed near him: he sees it land or hears the thud
+       and the shout, about a third of a second after it lands. Nearest wins. */
+    function noticedGrenade(b) {
+      var best = null,
+        bd = 16;
+      for (var k = 0; k < grenades.length; k++) {
+        var g = grenades[k];
+        if (g.kind === 'smoke' || g.t < g.flight + 0.35) continue;
+        var d = dist(b.x, b.z, g.tx, g.tz);
+        if (d >= bd) continue;
+        if (d > 7 && !los(b.x, b.z, g.tx, g.tz, b.stance, 'prone')) continue;
+        bd = d;
+        best = { x: g.tx, z: g.tz, left: Math.max(0, g.fuse - g.t) };
+      }
+      return best;
     }
 
     function wrapAngle(a) {
@@ -681,7 +711,9 @@
         b.vx = b.vz = 0;
         return;
       }
-      var speed = it.mode === 'dash' ? 4.7 : it.mode === 'crawl' ? 1.15 : 2.8;
+      // Out of breath, a sprint is a stumbling jog.
+      var dash = b.stamina == null || b.stamina > 0.02 ? 4.7 : 2.4;
+      var speed = it.mode === 'dash' ? dash : it.mode === 'crawl' ? 1.15 : 2.8;
       if (it.stance === 'crouch') speed *= 0.74;
       if (it.stance === 'prone') speed *= 0.42;
       speed *= terrain.moveCost(b.x, b.z);
@@ -698,9 +730,12 @@
           oz = b.z - o.z;
         var dd = ox * ox + oz * oz;
         if (dd > 1e-6 && dd < SPACE * SPACE) {
-          var away = Math.sqrt(dd);
-          dir.x += (ox / away) * 0.5 * (1 - away / SPACE);
-          dir.z += (oz / away) * 0.5 * (1 - away / SPACE);
+          var away = Math.sqrt(dd),
+            // Gentle at the edge of his space, firm inside 2.5 m: men passing
+            // through each other's line give way instead of brushing shoulders.
+            push = 0.5 * (1 - away / SPACE) + (away < 2.5 ? 0.9 * (1 - away / 2.5) : 0);
+          dir.x += (ox / away) * push;
+          dir.z += (oz / away) * push;
         }
       }
       var dl = Math.sqrt(dir.x * dir.x + dir.z * dir.z) || 1;
@@ -771,6 +806,19 @@
       b.x = mx;
       b.z = mz;
       b.moving = true;
+    }
+
+    /* Stamina: a loaded infantryman sprints about 7 s (~33 m) before he is
+       blown. Lying still he gets his breath back in about 3 s; standing or
+       crouched a little slower; walking or crawling slowly. A leg wound tires
+       him faster. The world owns the number; the AI decides what to do. */
+    var SPRINT_SECONDS = 7;
+    function breathe(b, it, speed, dt) {
+      var s = b.stamina == null ? 1 : b.stamina;
+      if (it.move && it.mode === 'dash' && speed > 3) s -= (dt / SPRINT_SECONDS) * (b.legHits ? 1.5 : 1);
+      else if (!b.moving) s += dt * (b.stance === 'prone' ? 0.24 : 0.16);
+      else s += dt * (it.mode === 'crawl' ? 0.07 : 0.05);
+      b.stamina = clamp(s, 0, 1);
     }
 
     /* The body turns toward what the man wants to face at a limited rate:
@@ -981,6 +1029,10 @@
         tz: tz,
         t: 0,
         flight: 0.85 + d / 45,
+        /* Time fuses, not impact: the US Mk II and the German M24 both burn
+           about 4-5 s from the throw. The grenade lands and lies there for
+           the rest of it, which is the window to dive or run. */
+        fuse: 4.5 + rng.range(-0.3, 0.3),
         side: b.side,
         from: b.id
       });
@@ -1032,7 +1084,9 @@
         var d = dist(b.x, b.z, g.tx, g.tz);
         if (d > 14) continue;
         var protection = terrain.blastProtection(b.x, b.z, g.tx, g.tz);
-        var damage = 115 * clamp(1 - d / 13, 0, 1) * protection;
+        // Fragments fly up and out: a man flat on the ground takes far fewer.
+        var posture = b.stance === 'prone' ? 0.5 : b.stance === 'crouch' ? 0.85 : 1;
+        var damage = 115 * clamp(1 - d / 13, 0, 1) * protection * posture;
         if (damage >= 1) {
           b.hp -= damage;
           if (b.hp <= INCAPACITATED) b.hp = 0;
@@ -1058,7 +1112,8 @@
         g.t += dt;
         g.x = g.sx + (g.tx - g.sx) * Math.min(1, g.t / g.flight);
         g.z = g.sz + (g.tz - g.sz) * Math.min(1, g.t / g.flight);
-        if (g.t >= g.flight) {
+        g.landed = g.t >= g.flight;
+        if (g.t >= (g.kind === 'smoke' ? g.flight : g.fuse)) {
           if (g.kind === 'smoke') {
             smokes.push({ x: g.tx, z: g.tz, r: 8, life: 24, max: 24 });
             effects.push({ kind: 'smokePuff', x: g.tx, z: g.tz, life: 1.2, max: 1.2 });
@@ -1160,7 +1215,9 @@
         turnBody(b, it, dt);
         b.aimHeading = b.heading; // one facing: sprite, sight and rifle agree
         moveBody(b, it, dt);
-        b.travel = (b.travel || 0) + Math.hypot(b.x - b.previous.x, b.z - b.previous.z);
+        var stepLen = Math.hypot(b.x - b.previous.x, b.z - b.previous.z);
+        b.travel = (b.travel || 0) + stepLen;
+        breathe(b, it, stepLen / dt, dt);
         fireBody(b, it, dt);
         if (it.throw) throwGrenade(b, it);
         if (it.smoke) throwSmoke(b, it);

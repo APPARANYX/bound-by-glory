@@ -161,6 +161,13 @@
       'lookZ',
       'lookUntil',
       'cornerUntil',
+      'cornerX',
+      'cornerZ',
+      'stamina',
+      'grenX',
+      'grenZ',
+      'grenBlowAt',
+      'coverSince',
       'hp',
       'stress',
       'ammo',
@@ -235,6 +242,8 @@
       'hasAim',
       'cornerId',
       'cornerCleared',
+      'winded',
+      'coverKind',
       'throw',
       'smoke'
     ];
@@ -329,6 +338,7 @@
     f.heading[i] = +d.heading || 0;
     f.hp[i] = d.hp == null ? 100 : +d.hp;
     f.ammo[i] = d.ammo == null ? 8 : +d.ammo;
+    f.stamina[i] = 1;
     f.grenades[i] =
       d.grenades == null
         ? I.kind[i] === KIND.SOLDIER
@@ -538,7 +548,21 @@
     f.heading[i] = o.heading || 0;
     f.hp[i] = o.hp;
     f.ammo[i] = o.ammo;
+    if (o.stamina != null) f.stamina[i] = o.stamina;
     var fresh = false;
+    /* A live grenade he has noticed near him: where it lies and when it will
+       go off. A new one is news, so he thinks at once. */
+    if (o.grenade) {
+      var blow = this.t + o.grenade.left;
+      if (
+        Math.abs(blow - f.grenBlowAt[i]) > 0.3 ||
+        dist(o.grenade.x, o.grenade.z, f.grenX[i], f.grenZ[i]) > 1
+      )
+        fresh = true;
+      f.grenX[i] = o.grenade.x;
+      f.grenZ[i] = o.grenade.z;
+      f.grenBlowAt[i] = blow;
+    }
     var vis = o.visible || [];
     for (var v = 0; v < vis.length; v++) {
       var e = vis[v];
@@ -918,6 +942,13 @@
     var currentAction = table[current];
     var hard = f.commitUntil[i] > this.t && currentAction && currentAction.hard;
     if (hard && currentAction.valid && !currentAction.valid(c)) hard = false;
+    // An urgent action (a grenade at his feet) breaks any commitment.
+    if (hard && !currentAction.urgent)
+      for (var u = 0; u < table.length; u++)
+        if (table[u].urgent && (!table[u].when || table[u].when(c))) {
+          hard = false;
+          break;
+        }
     var chosen = hard ? current : this.choose(table, c, current);
     if (chosen !== current) {
       var a = table[chosen];

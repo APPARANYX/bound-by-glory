@@ -223,18 +223,32 @@
   function formationPoint(c) {
     var o = c.task || c.order;
     if (!o) return { x: c.x, z: c.z };
+    /* A skirmish line across the direction of movement: 5 m between men,
+       alternate men 3 m back, the flanks slightly refused. Lateral is
+       perpendicular to the order direction (it used to be world x, which
+       folded the squad into a file when moving east or west). */
     var d = orderDir(o),
-      rx = 1,
-      rz = 0;
-    var slot = c.i % 10,
-      row = Math.floor(slot / 2),
-      side = slot % 2 ? 1 : -1;
-    var lateral = side * (4.5 + row * 0.5),
-      depth = -row * 4.5;
+      rx = d.z,
+      rz = -d.x;
+    var p = c.rt.i.parent[c.i],
+      mates = p >= 0 ? livingChildren(c.rt, p) : [c.i],
+      slot = Math.max(0, mates.indexOf(c.i)),
+      n = Math.max(1, mates.length);
+    var lateral = (slot - (n - 1) / 2) * 5,
+      depth = -(slot % 2) * 3 - Math.abs(lateral) * 0.12;
     return {
       x: o.x + rx * lateral + d.x * depth,
       z: o.z + rz * lateral + d.z * depth
     };
+  }
+
+  function teamOffset(c, o) {
+    var d = orderDir(o),
+      p = c.rt.i.parent[c.i],
+      mates = p >= 0 ? livingChildren(c.rt, p, c.rt.i.team[c.i]) : [c.i],
+      slot = Math.max(0, mates.indexOf(c.i)),
+      lateral = (slot - (mates.length - 1) / 2) * 5;
+    return { x: d.z * lateral, z: -d.x * lateral };
   }
 
   /* A man picks a firing spot once and keeps it. Re-scoring spots every think
@@ -249,7 +263,17 @@
     f.coverX[c.i] = spot.x;
     f.coverZ[c.i] = spot.z;
     f.coverSetAt[c.i] = c.t;
+    f.coverSince[c.i] = c.t;
     c.rt.i.coverStanceTarget[c.i] = spot.stance === 'prone' ? 2 : 1;
+    // 0: real cover from the terrain; 1: a point in the open (rush end, stop).
+    c.rt.i.coverKind[c.i] = spot.type ? 0 : 1;
+    c.rt.i.cornerId[c.i] = -1; // coverX now means this spot, not a corner stop
+  }
+  /* A long run to cover, with rests on the way, keeps its claim alive. Capped
+     so a man never chases one spot forever. */
+  function keepSpot(c) {
+    var f = c.rt.f;
+    if (c.t - f.coverSince[c.i] < 40) f.coverSetAt[c.i] = c.t;
   }
   function heldSpot(c) {
     var f = c.rt.f,
@@ -260,12 +284,42 @@
     if (spotTaken(c, x, z)) return null;
     return { x: x, z: z, stance: ['stand', 'crouch', 'prone'][c.rt.i.coverStanceTarget[i]] || 'crouch' };
   }
-  /* Self-preservation picks cover he can reach: under fire, 14 m at most
-     (about 3 s of sprinting); otherwise 24 m. Nearer is better: every metre is
-     time exposed. Beyond that he goes to ground where he is. */
+  /* In contact, out in the open: the nearest real cover, however far. The
+     search widens 30 m, 60 m, 100 m until it finds some, ranked by how soon
+     he can be in it. Cached a second per man; the run is made in sprints
+     (see moveTo), so distance costs breath, not a refusal. */
+  var SEEK_RADII = [30, 60, 100];
+  function seekCover(c) {
+    if (c._seek !== undefined) return c._seek;
+    var rt = c.rt,
+      i = c.i,
+      cache = rt.seekCache || (rt.seekCache = []),
+      e = cache[i];
+    if (e && c.t - e.t < 1 && dist(c.x, c.z, e.x, e.z) < 2 && !(e.spot && spotTaken(c, e.spot.x, e.spot.z))) {
+      c._seek = e.spot;
+      return e.spot;
+    }
+    var d = orderDir(c.order || c.task),
+      tx = c.threat ? c.threat.x : c.x + d.x * 20,
+      tz = c.threat ? c.threat.z : c.z + d.z * 20,
+      spot = null;
+    for (var k = 0; k < SEEK_RADII.length && !spot; k++) {
+      rt.stats.coverQueries++;
+      var res = rt.adapter.cover
+        ? rt.adapter.cover(rt.ext[i], tx, tz, SEEK_RADII[k], d.x, d.z, { near: true })
+        : null;
+      if (res && res.spots.length) spot = res.spots[0];
+    }
+    cache[i] = { t: c.t, x: c.x, z: c.z, spot: spot };
+    c._seek = spot;
+    return spot;
+  }
+  /* Out of contact he only moves to cover he can reach handily (24 m).
+     In contact he goes to the nearest cover at any distance. */
   function pickCover(c) {
+    if (c.contact && c.threat) return seekCover(c);
     var cov = coverFor(c),
-      maxD = c.underFire ? 14 : 24,
+      maxD = 24,
       best = null,
       bs = -Infinity;
     for (var k = 0; k < cov.spots.length; k++) {
@@ -347,6 +401,25 @@
   /* Corner check: walking toward a wall end, building corner or door he cannot
      see past, he stops short, turns to look round it, then carries on. Each
      corner is checked once per approach. Returns true while he is checking. */
+  /* Corners are taken one man at a time. Each side keeps a queue per corner:
+     the first man stops 3 m short and looks; the rest wait behind him at
+     4.5 m intervals along their approach. When he has looked he goes round
+     and the next man moves up after a 2 s gap. A man who leaves the queue
+     (contact, new orders, death) stops holding it up within 3 s. */
+  var CORNER_GAP = 1.6, // s after the man ahead goes round (~4 m at a walk)
+    CORNER_STALE = 3, // s without him tending his place in the queue
+    CORNER_SPACING = 4.5; // m between waiting men
+  function cornerQueue(rt, side, id) {
+    var all = rt.cornerQ || (rt.cornerQ = Object.create(null)),
+      key = side + ':' + id;
+    return all[key] || (all[key] = []);
+  }
+  function pruneQueue(rt, q, t) {
+    for (var k = q.length - 1; k >= 0; k--) {
+      var e = q[k];
+      if (e.release != null ? t >= e.release : !rt.i.alive[e.i] || t - e.seen > CORNER_STALE) q.splice(k, 1);
+    }
+  }
   function cornerCheck(c, gx, gz) {
     var rt = c.rt,
       f = rt.f,
@@ -354,14 +427,48 @@
       i = c.i;
     if (c.contact) return false;
     if (I.cornerId[i] >= 0) {
+      var q = cornerQueue(rt, I.side[i], I.cornerId[i]);
+      pruneQueue(rt, q, c.t);
+      var pos = -1;
+      for (var k = 0; k < q.length; k++) if (q[k].i === i) pos = k;
+      if (pos < 0) {
+        q.push({ i: i, seen: c.t, head: -1 });
+        pos = q.length - 1;
+      }
+      var me = q[pos];
+      me.seen = c.t;
+      I.desiredStance[i] = 1;
+      if (pos > 0) {
+        // Waiting his turn: back along his approach, spaced, eyes on the corner.
+        var cx = f.cornerX[i],
+          cz = f.cornerZ[i],
+          ux = f.coverX[i] - cx,
+          uz = f.coverZ[i] - cz,
+          ul = Math.sqrt(ux * ux + uz * uz) || 1,
+          back = 3 + CORNER_SPACING * pos,
+          wx = cx + (ux / ul) * back,
+          wz = cz + (uz / ul) * back;
+        if (dist(c.x, c.z, wx, wz) > 1.2) moveTo(c, wx, wz, 'walk');
+        else rt.hold(i);
+        lookAt(c, cx, cz, 0.8);
+        return true;
+      }
+      if (me.head < 0) {
+        // His turn: time to reach the stop point, then a look round: 1.5 s
+        // for the first man, 0.8 s for men following one who just cleared it.
+        me.head = c.t;
+        var look = q.clearedAt != null && c.t - q.clearedAt < 20 ? 0.8 : 1.5;
+        f.cornerUntil[i] = c.t + dist(c.x, c.z, f.coverX[i], f.coverZ[i]) / 2.2 + look;
+      }
       if (c.t < f.cornerUntil[i]) {
         if (dist(c.x, c.z, f.coverX[i], f.coverZ[i]) > 1.2 && f.cornerUntil[i] - c.t > 1.5)
           moveTo(c, f.coverX[i], f.coverZ[i], 'walk');
         else rt.hold(i);
-        lookAt(c, 0, 0, 0.6, true);
-        I.desiredStance[i] = 1;
+        lookAt(c, f.cornerX[i], f.cornerZ[i], 0.6);
         return true;
       }
+      me.release = c.t + CORNER_GAP; // he goes round; the next man waits a moment
+      q.clearedAt = c.t;
       I.cornerCleared[i] = I.cornerId[i];
       I.cornerId[i] = -1;
       f.coverSetAt[i] = 0; // the stop point was never cover; do not return to it
@@ -369,16 +476,16 @@
     var cn = rt.adapter.corner ? rt.adapter.corner(rt.ext[i], gx, gz) : null;
     if (!cn || cn.id === I.cornerCleared[i]) return false;
     I.cornerId[i] = cn.id;
-    // Time to get to his stop point, then about 1.5 s to look.
-    f.cornerUntil[i] = c.t + Math.max(0, cn.d - 3) / 2.2 + 1.5;
+    f.cornerX[i] = cn.x;
+    f.cornerZ[i] = cn.z;
     f.coverX[i] = cn.stopX;
     f.coverZ[i] = cn.stopZ;
     f.coverSetAt[i] = c.t;
+    f.coverSince[i] = c.t;
     I.coverStanceTarget[i] = 1;
+    I.coverKind[i] = 1;
     if (rt.metrics) rt.metrics.cornerChecks = (rt.metrics.cornerChecks || 0) + 1;
-    moveTo(c, cn.stopX, cn.stopZ, 'walk');
-    lookAt(c, cn.x, cn.z, 0.6);
-    return true;
+    return cornerCheck(c, gx, gz);
   }
   /* Where he looks when nothing is shooting at him: a corner, his sector. */
   function lookAt(c, x, z, hold, keep) {
@@ -398,8 +505,29 @@
     lookAt(c, c.x + Math.sin(ang) * 30, c.z + Math.cos(ang) * 30, 1.2);
   }
 
+  /* Every sprint goes through here. A man sprints until he is blown, then
+     drops flat and gets his breath back before the next leg: up, run, down,
+     breathe, up again. Hysteresis keeps him down until he is 70% recovered.
+     Out of contact a blown man walks instead. */
+  var WINDED = 0.08,
+    RECOVERED = 0.7;
   function moveTo(c, x, z, mode) {
-    c.rt.move(c.i, x, z, mode);
+    var I = c.rt.i,
+      i = c.i;
+    if (mode === 'dash') {
+      var s = c.rt.f.stamina[i];
+      if (I.winded[i] && s >= RECOVERED) I.winded[i] = 0;
+      else if (!I.winded[i] && s < WINDED) I.winded[i] = 1;
+      if (I.winded[i]) {
+        if (c.contact) {
+          I.desiredStance[i] = 2;
+          c.rt.hold(i);
+          return;
+        }
+        mode = 'walk';
+      }
+    }
+    c.rt.move(i, x, z, mode);
   }
 
   /* ---- soldier table ---- */
@@ -413,6 +541,52 @@
       },
       run: function (c) {
         c.rt.hold(c.i);
+      }
+    },
+    {
+      /* "Grenade!" A live grenade he has noticed within 13 m. If he can get
+         clear before it goes (sprint speed, plus half a second to start) and
+         has the breath, he runs straight away from it. Otherwise, or behind a
+         wall or in a hole, he goes flat: prone takes about half the
+         fragments. Outranks everything; it lasts seconds. */
+      id: 'grenade',
+      min: 0.3,
+      hard: true,
+      urgent: true,
+      when: function (c) {
+        var f = c.rt.f;
+        return f.grenBlowAt[c.i] > c.t && dist(c.x, c.z, f.grenX[c.i], f.grenZ[c.i]) < 13;
+      },
+      valid: function (c) {
+        return c.rt.f.grenBlowAt[c.i] > c.t;
+      },
+      score: function () {
+        return 2;
+      },
+      why: function () {
+        return 'grenade';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          f = rt.f,
+          I = rt.i,
+          i = c.i,
+          gx = f.grenX[i],
+          gz = f.grenZ[i],
+          d = dist(c.x, c.z, gx, gz),
+          left = f.grenBlowAt[i] - c.t,
+          shield = rt.adapter.blastShield ? rt.adapter.blastShield(rt.ext[i], gx, gz) : 1,
+          need = (13.5 - d) / 4.7 + 0.5;
+        I.desiredStance[i] = 2;
+        if (shield <= 0.4 || left < need || f.stamina[i] < 0.25 || I.winded[i]) {
+          rt.hold(i);
+          return;
+        }
+        var ax = c.x - gx,
+          az = c.z - gz,
+          al = Math.sqrt(ax * ax + az * az) || 1;
+        I.desiredStance[i] = 0;
+        rt.move(i, clamp(gx + (ax / al) * 15, 4, 496), clamp(gz + (az / al) * 15, 4, 496), 'dash');
       }
     },
     {
@@ -447,7 +621,7 @@
             var sp = cov.spots[k];
             if (dist(c.x, c.z, sp.x, sp.z) > 22) continue;
             if (dist(sp.x, sp.z, c.threat.x, c.threat.z) < c.threatDist - 3) continue;
-            held = { x: sp.x, z: sp.z, stance: 'prone' };
+            held = { x: sp.x, z: sp.z, stance: 'prone', type: sp.type };
             commitSpot(c, held);
             break;
           }
@@ -555,6 +729,10 @@
           (0.85 + D.caution * 0.3);
         if (c.task && c.task.roleCode === TASK.support) s *= 0.92;
         if (c.role === ROLE.scout) s += 0.04;
+        /* Contact, and nothing between him and the enemy: getting into cover
+           comes first, ahead of any bound or advance. Only fear (break) and a
+           withdrawal outrank it. */
+        if (c.contact && c.threat) s = Math.max(s, 1.02);
         return s;
       },
       why: function (c) {
@@ -565,6 +743,12 @@
           f = rt.f,
           I = rt.i;
         var target = heldSpot(c);
+        // Reached a point in the open (a rush end, a corner stop) and still
+        // exposed: that point is done with; find real cover.
+        if (target && I.coverKind[c.i] === 1 && dist(c.x, c.z, target.x, target.z) < 1.3 && c.contact) {
+          f.coverSetAt[c.i] = 0;
+          target = null;
+        }
         if (!target) {
           target = pickCover(c);
           if (target) commitSpot(c, target);
@@ -574,12 +758,15 @@
           return;
         }
         useCoverStance(c, target);
-        if (dist(c.x, c.z, target.x, target.z) < 1.3) {
+        var gap = dist(c.x, c.z, target.x, target.z);
+        if (gap < 1.3) {
           arriveDwell(c, 3.5, 4);
           rt.hold(c.i);
           return;
         }
-        moveTo(c, target.x, target.z, c.underFire ? 'dash' : 'walk');
+        keepSpot(c);
+        // In contact he sprints for it (in legs, with rests: see moveTo).
+        moveTo(c, target.x, target.z, c.underFire || (c.contact && gap > 4) ? 'dash' : 'walk');
       }
     },
     {
@@ -599,6 +786,13 @@
         var tk = c.task;
         var x = tk.boundX != null ? tk.boundX : tk.x,
           z = tk.boundZ != null ? tk.boundZ : tk.z;
+        if (tk.boundX != null) {
+          // The team's bound point is the centre of its line, not a rally
+          // point: each man takes his own place 5 m from the next.
+          var off = teamOffset(c, tk);
+          x = clamp(x + off.x, 4, 496);
+          z = clamp(z + off.z, 4, 496);
+        }
         if (dist(c.x, c.z, x, z) < 2.5) {
           c.rt.hold(c.i);
           return;
@@ -701,6 +895,7 @@
         }
         if (c.task && !c.inTask) {
           var p = formationPoint(c);
+          if (cornerCheck(c, p.x, p.z)) return;
           moveTo(c, p.x, p.z, c.contact ? 'dash' : 'walk');
           return;
         }
@@ -732,6 +927,7 @@
       run: function (c) {
         if (c.task && !c.inTask) {
           var p = formationPoint(c);
+          if (cornerCheck(c, p.x, p.z)) return;
           moveTo(c, p.x, p.z, c.contact ? 'dash' : 'walk');
           return;
         }
@@ -852,7 +1048,8 @@
       stressed = 0;
     for (var k = 0; k < movers.length; k++) {
       var j = movers[k];
-      if (dist(f.x[j], f.z[j], f.boundX[c.i], f.boundZ[c.i]) < 8) arrived++;
+      // 12 m: the team arrives as a line about 15 m wide around the point.
+      if (dist(f.x[j], f.z[j], f.boundX[c.i], f.boundZ[c.i]) < 12) arrived++;
       if (f.stress[j] > 0.75) stressed++;
     }
     var aborted = movers.length > 0 && stressed > movers.length * 0.5;
@@ -1171,6 +1368,7 @@
     if (
       name !== 'break' &&
       name !== 'fallback' &&
+      name !== 'grenade' &&
       f.grenades[c.i] > 0 &&
       c.t >= f.throwAt[c.i] &&
       (I.parent[c.i] < 0 || c.t - f.squadGrenadeAt[I.parent[c.i]] >= 4) &&

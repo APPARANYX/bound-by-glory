@@ -11,7 +11,11 @@
  *   spin    mean drawn-facing change per tick (deg) and ticks that snap > 45 deg
  *   wildShots  shots fired more than 20 deg away from where the shooter faces
  *   inWall / crossWall  bodies inside a solid, and moves that crossed one
- *   bunch2  same-side pairs closer than 2 m, per 0.5 s sample
+ *   bunch2 / bunch35  same-side pairs closer than 2 m / 3.5 m, per 0.5 s sample
+ *   cornerCrowd  pairs of moving same-side men within 3.5 m of each other and
+ *           6 m of the same corner, per sample (going round as a cluster)
+ *   shelteredPct  in-contact samples behind real cover (world metric)
+ *   rests   times a man was blown and went down to get his breath back
  *   trips   men who fell back 30 m+ toward their own side, then came forward 30 m+
  *   openUp  share of in-contact samples standing or crouching with no cover
  *   hitsPerKill  rifle hits per rifle kill
@@ -42,6 +46,10 @@ function measure(opts) {
     inWall = 0,
     crossWall = 0,
     bunch2 = 0,
+    bunch35 = 0,
+    cornerCrowd = 0,
+    rests = 0,
+    wasWinded = {},
     lastFace = {},
     lastStep = {},
     legs = {},
@@ -111,8 +119,31 @@ function measure(opts) {
       }
     });
     for (var u = 0; u < al.length; u++)
-      for (var w = u + 1; w < al.length; w++)
-        if (al[u].side === al[w].side && Math.hypot(al[u].x - al[w].x, al[u].z - al[w].z) < 2) bunch2++;
+      for (var w = u + 1; w < al.length; w++) {
+        if (al[u].side !== al[w].side) continue;
+        var pd = Math.hypot(al[u].x - al[w].x, al[u].z - al[w].z);
+        if (pd < 2) bunch2++;
+        if (pd < 3.5) bunch35++;
+      }
+    // Going round a corner as a cluster: pairs of moving men of one side,
+    // both within 6 m of the same corner and within 3.5 m of each other.
+    var dps = b.terrain.dangerPoints ? b.terrain.dangerPoints() : [];
+    for (var q = 0; q < dps.length; q++) {
+      var nearBy = al.filter(function (a) {
+        return a.moving && Math.hypot(a.x - dps[q].x, a.z - dps[q].z) < 6;
+      });
+      for (var m1 = 0; m1 < nearBy.length; m1++)
+        for (var m2 = m1 + 1; m2 < nearBy.length; m2++)
+          if (
+            nearBy[m1].side === nearBy[m2].side &&
+            Math.hypot(nearBy[m1].x - nearBy[m2].x, nearBy[m1].z - nearBy[m2].z) < 3.5
+          )
+            cornerCrowd++;
+    }
+    al.forEach(function (a) {
+      if (b.rt.i.winded && b.rt.i.winded[a.idx] && !wasWinded[a.id]) rests++;
+      wasWinded[a.id] = b.rt.i.winded ? b.rt.i.winded[a.idx] : 0;
+    });
     for (var i = 0; i < al.length; i++)
       for (var j = i + 1; j < al.length; j++) {
         var dx = al[i].x - al[j].x,
@@ -163,10 +194,16 @@ function measure(opts) {
     inWall: inWall,
     crossWall: crossWall,
     bunch2: +(bunch2 / samples).toFixed(2),
+    bunch35: +(bunch35 / samples).toFixed(2),
+    cornerCrowd: +(cornerCrowd / samples).toFixed(3),
     trips: trips,
     openUpPct: +((100 * openUp) / Math.max(1, contactN)).toFixed(0),
+    shelteredPct: +(100 * b.metrics().rates.shelteredInContact).toFixed(0),
+    rests: rests,
     hitsPerKill: +(s.hits / Math.max(1, s.kills.us + s.kills.ge - (s.grenadeKills || 0))).toFixed(2),
-    grenades: s.grenades
+    grenades: s.grenades,
+    grenadeKills: s.grenadeKills,
+    kills: s.kills.us + s.kills.ge
   };
 }
 

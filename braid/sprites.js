@@ -35,11 +35,12 @@
     var key = [side, stance, role, frame].join(':');
     if (cache[key]) return cache[key];
     var c = document.createElement('canvas');
-    c.width = 96;
-    c.height = 96;
+    // 192 px source: sharp up to ~4x on-screen magnification (zoom x DPR).
+    c.width = 192;
+    c.height = 192;
     var g = c.getContext('2d');
-    g.translate(48, 48);
-    g.scale(2.5, 2.5);
+    g.translate(96, 96);
+    g.scale(5, 5);
     var p = palettes[side ? 1 : 0],
       prone = stance === 'prone',
       crouch = stance === 'crouch';

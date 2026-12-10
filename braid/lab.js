@@ -109,18 +109,38 @@
   /* Zoom renders at the zoomed resolution instead of stretching an 800 px
      canvas, so sprites, walls and spacing keep their real proportions when
      you zoom in. Capped to keep memory and the terrain cache reasonable. */
+  /* Two sizes. W is the logical drawing size (800 x zoom): every hand-tuned
+     pixel size in the drawing code is in these units. The backing store is
+     the canvas's real on-screen size in device pixels (CSS width x
+     devicePixelRatio), so nothing is stretched by the browser and the map is
+     sharp on high-DPI screens. RATIO maps one to the other. */
+  var RATIO = 1,
+    MAX_BACKING = 4096;
   function setResolution(zoom) {
-    var px = Math.min(2400, Math.round(800 * (zoom || 1)));
-    if (canvas.width === px) return;
-    canvas.width = canvas.height = px;
-    W = px;
+    W = Math.round(800 * (zoom || 1));
     scale = W / 500;
+    fitBacking();
+  }
+  function fitBacking() {
+    var cssW = canvas.getBoundingClientRect().width || W;
+    var dpr = window.devicePixelRatio || 1;
+    var px = Math.max(1, Math.min(MAX_BACKING, Math.round(cssW * dpr)));
+    if (Math.abs(canvas.width - px) <= 1 && canvas.height === canvas.width) {
+      RATIO = canvas.width / W;
+      return;
+    }
+    canvas.width = canvas.height = px;
+    RATIO = px / W;
   }
   var zoomSelect = document.getElementById('mapZoom');
   if (zoomSelect)
     zoomSelect.addEventListener('change', function () {
-      setResolution(+zoomSelect.value || 1);
+      // The CSS width changes with the zoom class; measure after layout.
+      requestAnimationFrame(function () {
+        setResolution(+zoomSelect.value || 1);
+      });
     });
+  window.addEventListener('resize', fitBacking);
   var state = {
     a: null,
     b: null,
@@ -225,8 +245,10 @@
   }
 
   function draw(b) {
+    fitBacking();
+    ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
     ctx.clearRect(0, 0, W, W);
-    b.terrain.draw(ctx, xy, scale);
+    b.terrain.draw(ctx, xy, scale, RATIO);
     for (var o = 0; o < b.objectives.length; o++) {
       var ob = b.objectives[o];
       var oc = ob.owner === 'us' ? '#73afff' : ob.owner === 'ge' ? '#ff7869' : '#8a8f88';
@@ -309,7 +331,17 @@
     for (var gi = 0; gi < b.grenades.length; gi++) {
       var g = b.grenades[gi];
       var gp = xy(g.x, g.z);
-      var arc = 4 * (g.t / g.flight) * (1 - g.t / g.flight);
+      var arc = g.landed ? 0 : 4 * (g.t / g.flight) * (1 - g.t / g.flight);
+      if (g.landed && g.kind !== 'smoke') {
+        // Lying live on the ground: a pulsing ring that tightens as the fuse burns.
+        var left = Math.max(0, g.fuse - g.t),
+          pulse = 0.5 + 0.5 * Math.sin(g.t * (8 + (4.5 - left) * 4));
+        ctx.strokeStyle = 'rgba(235,70,40,' + (0.35 + pulse * 0.5).toFixed(2) + ')';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(gp[0], gp[1], Math.max(5, (3 + left * 1.6) * scale * 0.5), 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.fillStyle = 'rgba(0,0,0,.35)';
       ctx.beginPath();
       ctx.ellipse(gp[0], gp[1], 3, 2, 0, 0, Math.PI * 2);
@@ -641,10 +673,11 @@
     var b = battle();
     if (!b) return;
     var rect = canvas.getBoundingClientRect();
-    var x = ((ev.clientX - rect.left) * (canvas.width / rect.width)) / scale;
-    var z = 500 - ((ev.clientY - rect.top) * (canvas.height / rect.height)) / scale;
+    // Logical units (W), not backing pixels: the two differ by RATIO.
+    var x = ((ev.clientX - rect.left) * (W / rect.width)) / scale;
+    var z = 500 - ((ev.clientY - rect.top) * (W / rect.height)) / scale;
     var best = null,
-      bd = (22 * canvas.width) / rect.width / scale;
+      bd = (22 * W) / rect.width / scale;
     for (var k = 0; k < b.order.length; k++) {
       var body = b.bodies[b.order[k]];
       if (!body.alive) continue;

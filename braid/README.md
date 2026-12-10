@@ -61,6 +61,14 @@ A squad has two fireteams and one token. Only the token team moves; the other is
 
 The action chooses locomotion; `post()` independently chooses weapon and posture. Walk + crouch + shoot is one tick of three channels, not a special state. Cover-to-cover movement uses the same local cover query, not a route graph.
 
+### Self-preservation
+
+- **Cover first.** In contact with nothing between him and the enemy, getting into cover outranks any bound or advance. The search widens 30, 60, then 100 m until it finds cover, ranked by how soon he can be in it.
+- **Sprints cost breath.** The world owns stamina: about 7 s of sprinting (~33 m), then he is blown. In contact a blown man drops prone and waits until he is 70% recovered (about 3 s), then runs the next leg.
+- **Grenades have fuses.** Mk II and M24 grenades burn about 4.5 s from the throw, so a grenade lands and lies there. A man who notices one within 13 m runs clear if he has the time and breath. Otherwise he goes flat, which halves the fragments.
+- **Intervals.** Cover claims are 3.8 m apart. Squads move in a skirmish line across the direction of advance, 5 m between men. A bounding team spreads along its bound point instead of converging on it.
+- **Corners one at a time.** Each side keeps a queue per corner. The first man stops and looks while the rest wait 4.5 m apart. The next man moves up 1.6 s after the man ahead goes round.
+
 ### Communication has a physical limit
 
 - Force ↔ squad: radio, delayed.

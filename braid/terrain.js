@@ -619,7 +619,10 @@
       return false;
     }
 
-    function coverInfo(body, tx, tz, radius, dx, dz) {
+    /* opts.near: rank by how quickly he can get there (distance dominates)
+       instead of by firing position quality. Used to get out of the open. */
+    function coverInfo(body, tx, tz, radius, dx, dz, opts) {
+      var nearMode = !!(opts && opts.near);
       var spots = [];
       var stance = body.stance || 'stand';
       var fHere = featureAt(body.x, body.z);
@@ -636,7 +639,9 @@
         var eyeHere = eye(x, z, st);
         if (los(x, z, tx, tz, eyeHere, 1.55)) return;
         var forward = ((x - body.x) * dx + (z - body.z) * dz) / (dd || 1);
-        var score = 1.15 - (dd / radius) * 0.42 + forward * 0.25 + (bonus || 0) + (dd < 8 ? 0.12 : 0);
+        var score = nearMode
+          ? 1 - dd * 0.03 + forward * 0.08 + (bonus || 0) * 0.5
+          : 1.15 - (dd / radius) * 0.42 + forward * 0.25 + (bonus || 0) + (dd < 8 ? 0.12 : 0);
         spots.push({ x: x, z: z, stance: st, type: type, score: score });
       }
 
@@ -738,8 +743,8 @@
     }
 
     var paint = Art.painter();
-    function draw(ctx, xy, scale) {
-      paint(ctx, xy, scale, features, size);
+    function draw(ctx, xy, scale, ratio) {
+      paint(ctx, xy, scale, features, size, ratio);
     }
 
     return {
