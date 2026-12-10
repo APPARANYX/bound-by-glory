@@ -115,7 +115,9 @@ A soldier whose controller movement is temporarily stood down for contact does n
 2. **Given** a contact skill that wants the man's locomotion, **When** contact is evaluated, **Then** the movement action is handed off before the transient latch, so the skill's combat request is not rejected as a resource conflict.
 2. **Given** a true owner change or final arrival, **When** movement ends, **Then** the resolver holds one explicit stable authority instead of manufacturing a fallback destination from a stale order.
 3. **Given** the contact-flap fixture, **When** Loop Watch samples it, **Then** no order-handoff-churn or same-men destination-cycling alert is produced.
-4. **Given** `?stableStandDown=0`, **Then** same-seed behavior equals current `main`.
+4. **Given** a final-leg `movement.hold`, **When** a bare contact flap occurs, **Then** the hold action and native proposal survive; a real contact-skill handoff still ends them.
+5. **Given** an anchor stride within the same leg, **When** the slot point changes, **Then** the controller action and order key survive and the old adopted point remains until the replacement is received. `?controllerAnchorUpdate=0` restores the old finish/re-ask path.
+6. **Given** `?stableStandDown=0`, **Then** same-seed behavior equals current `main`.
 
 ---
 

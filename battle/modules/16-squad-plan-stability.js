@@ -310,6 +310,12 @@
   var STABLE_STAND_DOWN = !/[?&]stableStandDown=(?:0|off|false)(?:&|#|$)/i.test(
     typeof location !== 'undefined' ? location.search || '' : ''
   );
+  /* ?controllerAnchorUpdate=0: an anchor stride finishes and re-asks the movement action as
+     before. With it on, 16 updates the live order point under the same action/order key, so the
+     old adopted order remains until the replacement is received. */
+  var CONTROLLER_ANCHOR_UPDATE = !/[?&]controllerAnchorUpdate=(?:0|off|false)(?:&|#|$)/i.test(
+    typeof location !== 'undefined' ? location.search || '' : ''
+  );
   function retainedRetreat(sq) {
     /* The provider stands down on either, as the resolver does; so the Squad Leader carries either. */
     return (
@@ -1219,6 +1225,30 @@
       var order = a[i] && _controllerMoves.get(a[i]);
       if (order && order.squad === sq) carryControllerMove(sq, battle, a[i], order);
     }
+  }
+  /* Anchor-stride replacement: keep the same controller action and order key, update the slot
+     point, and let the normal Meso publication/adoption path carry it. The old adopted order stays
+     live until the replacement is received. Returns false if the action/order no longer matches,
+     so 13c can fall back to its finish/re-ask path. */
+  function updateControllerMove(sq, battle, s, actionId, next) {
+    var p = point(next),
+      order = s && _controllerMoves.get(s);
+    if (
+      !sq ||
+      !battle ||
+      !s ||
+      !p ||
+      !order ||
+      order.squad !== sq ||
+      order.key !== 'controller:' + String(actionId) ||
+      !s._movementResolver ||
+      !s._movementResolver.order ||
+      s._fireteamPublishKey !== order.key
+    )
+      return false;
+    order.point = copy(p);
+    carryControllerMove(sq, battle, s, order);
+    return true;
   }
   /* Clear the applied movement fields only when they belong to this order. Receipt contract: a
      pending replacement is not the applied order, so releasing it must not retire the adopted
@@ -2751,6 +2781,11 @@
     },
     controllerMovement: {
       publish: controllerMove,
+      /* ?controllerAnchorUpdate=0 restores the old finish/re-ask path for anchor strides. */
+      update: function (sq, battle, s, actionId, next) {
+        if (!CONTROLLER_ANCHOR_UPDATE || !STABLE_STAND_DOWN) return false;
+        return updateControllerMove(sq, battle, s, actionId, next);
+      },
       nativeCurrent: function (s, skill, key) {
         var order = s && _controllerMoves.get(s);
         return !!(

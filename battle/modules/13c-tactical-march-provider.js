@@ -36,6 +36,10 @@
        as before. With it on, the action and adopted key are kept and the resolver holds one
        explicit stand-down authority until the same yield clears. */
     STABLE_STAND_DOWN = !/[?&]stableStandDown=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
+    /* ?controllerAnchorUpdate=0: an anchor stride finishes and re-asks the movement action as
+       before. With it on, the live action/order key is kept and the new slot point is published
+       under that key; the old adopted order stays until the replacement is received. */
+    ANCHOR_UPDATE = !/[?&]controllerAnchorUpdate=(?:0|off|false)(?:&|#|$)/i.test(SEARCH),
     ID = 'march';
   var squads = new WeakMap(),
     skillSquads = new WeakMap(),
@@ -445,6 +449,19 @@
           resumeStandDown(cur.man, cur, cur.actionId);
           return;
         }
+        if (cur.kind === 'hold') {
+          /* A hold is already a stationary locomotion claim, not a movement.move order. A bare
+             contact flap keeps it; a real skill/station/ambush handoff still ends it. Rollback
+             restores the old finish/re-publish behavior. */
+          if (STABLE_STAND_DOWN && transientStandDown(why)) {
+            if (st.stopped) st.stopped.delete(id);
+            return;
+          }
+          ctx.finish(cur.actionId, why);
+          st.men.delete(id);
+          if (st.stopped) st.stopped.delete(id);
+          return;
+        }
         if (transientStandDown(why) && latchStandDown(cur.man, cur, cur.actionId, why)) {
           if (st.stopped) st.stopped.delete(id);
           return;
@@ -483,8 +500,22 @@
       var stage = cur && ctx.stage(cur.actionId);
       if (cur && !stage) cur = null; // the controller ended it (mission, roster, interrupt)
       if (cur && cur.target !== st.slotAnchor) {
-        ctx.finish(cur.actionId, 'superseded');
-        cur = null;
+        if (
+          ANCHOR_UPDATE &&
+          STABLE_STAND_DOWN &&
+          cur.kind === 'move' &&
+          cur.leg === st.leg &&
+          Q.controllerMovement.update &&
+          Q.controllerMovement.update(sq, ctx.sim, s, cur.actionId, slot)
+        ) {
+          /* The action and its key survive; only the slot point changes. The old adopted order
+             remains until the replacement is received. */
+          cur.point = slot;
+          cur.target = st.slotAnchor;
+        } else {
+          ctx.finish(cur.actionId, 'superseded');
+          cur = null;
+        }
       }
       if (cur) {
         if (stage.stage === 'cancelled') {
@@ -544,7 +575,8 @@
         actionId: res.actionId,
         kind: capability === 'movement.hold' ? 'hold' : 'move',
         point: at,
-        target: st.slotAnchor
+        target: st.slotAnchor,
+        leg: st.leg
       });
     } else {
       st.men.delete(id);

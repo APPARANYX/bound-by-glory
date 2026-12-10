@@ -78,6 +78,24 @@ function place(s, p) {
 function row(w) {
   return w.MP.summary(w.b).find(x => x.squad === 'us:us-0');
 }
+function finalLegHold(search) {
+  const w = world(search);
+  w.q.route = [{ x: 0, z: 30 }];
+  w.q.orderAnchor = { x: 0, z: 30 };
+  w.systems['tactical-march-provider'].onBattleStart(w.b);
+  tick(w);
+  const man = alive(w)[3],
+    r = record(w, man);
+  w.b.time = Math.max(...alive(w).map(s => record(w, s).adoptedAt)) + 0.01;
+  tick(w);
+  w.r.BattleMovementResolver.resolve(man, w.b);
+  place(man, r.point);
+  tick(w);
+  const hold = w.TC.summary(w.b).live.find(
+    a => a.actorId === String(man.id) && a.capability === 'movement.hold'
+  );
+  return { w, man, hold };
+}
 
 if (process.env.PRINT_SNAPSHOTS === '1') {
   for (const seed of [11, 23, 57])
@@ -143,6 +161,79 @@ test('each man is asked to his Meso formation slot around the squad anchor, thro
   );
 });
 
+test('an anchor stride updates the live order in place until its replacement is received', () => {
+  const w = world();
+  w.systems['tactical-march-provider'].onBattleStart(w.b);
+  tick(w);
+  const man = alive(w)[0];
+  w.b.time += 0.2;
+  tick(w);
+  w.b.time += 0.2;
+  tick(w);
+  w.b.time += 1;
+  tick(w);
+  let r = record(w, man);
+  w.b.time = Math.max(w.b.time, r.adoptedAt + 0.01);
+  tick(w);
+  const before = w.TC.summary(w.b).live.find(
+    a => a.actorId === String(man.id) && a.capability === 'movement.move'
+  );
+  assert.ok(before, 'the man has a live move action');
+  const key = man._fireteamPublishKey,
+    point = { x: man._fireteamDestination.x, z: man._fireteamDestination.z },
+    envelope = record(w, man).envelopeId;
+  w.r.BattleSquadStability.publishAnchor(w.q, { x: 0, z: 30 });
+  w.b.time += 0.2;
+  tick(w);
+  const mid = w.TC.summary(w.b).live.find(
+    a => a.actorId === String(man.id) && a.capability === 'movement.move'
+  );
+  const pending = record(w, man);
+  assert.equal(mid.actionId, before.actionId, 'the anchor stride keeps the same action');
+  assert.equal(w.TC.summary(w.b).actions, alive(w).length, 'no replacement action is created');
+  assert.equal(man._fireteamPublishKey, key, 'the order key is unchanged');
+  assert.deepEqual(man._fireteamDestination, point, 'the old adopted point stays until receipt');
+  assert.notEqual(pending.envelopeId, envelope, 'a replacement envelope is published');
+  assert.ok(pending.adoptedAt > w.b.time, 'the replacement is still pending');
+  w.b.time = pending.adoptedAt + 0.01;
+  tick(w);
+  const after = w.TC.summary(w.b).live.find(
+    a => a.actorId === String(man.id) && a.capability === 'movement.move'
+  );
+  assert.notDeepEqual(man._fireteamDestination, point, 'the new point is adopted');
+  assert.equal(man._fireteamPublishKey, key, 'the same key survives receipt');
+  assert.equal(after.actionId, before.actionId, 'the same action survives receipt');
+});
+
+test('anchor update rollback restores finish/re-ask for both off flags', () => {
+  for (const flag of ['controllerAnchorUpdate=0', 'stableStandDown=0']) {
+    const w = world('?stressAct=0&commandRelay=0&scoutsForward=0&tacticalController=new&' + flag);
+    w.systems['tactical-march-provider'].onBattleStart(w.b);
+    tick(w);
+    const man = alive(w)[0];
+    w.b.time += 0.2;
+    tick(w);
+    w.b.time += 0.2;
+    tick(w);
+    w.b.time += 1;
+    tick(w);
+    let r = record(w, man);
+    w.b.time = Math.max(w.b.time, r.adoptedAt + 0.01);
+    tick(w);
+    const before = w.TC.summary(w.b).live.find(
+      a => a.actorId === String(man.id) && a.capability === 'movement.move'
+    );
+    w.r.BattleSquadStability.publishAnchor(w.q, { x: 0, z: 30 });
+    w.b.time += 0.2;
+    tick(w);
+    const after = w.TC.summary(w.b).live.find(
+      a => a.actorId === String(man.id) && a.capability === 'movement.move'
+    );
+    assert.notEqual(after.actionId, before.actionId, flag + ': a new action is asked for');
+    assert.equal(w.TC.summary(w.b).actions, alive(w).length, flag + ': no orphan action');
+  }
+});
+
 test('the squad moves on to the next leg when its centre reaches the leg', () => {
   const w = world();
   w.systems['tactical-march-provider'].onBattleStart(w.b);
@@ -180,6 +271,41 @@ test('on the last leg a man who arrives holds there with a native resolver hold'
   assert.ok(p && p.owner === 'tactical-controller' && p.kind === 'hold', 'he holds at his slot');
   assert.ok(Math.hypot(p.intentPoint.x - r.point.x, p.intentPoint.z - r.point.z) < 1e-6);
   assert.equal(row(w).stages['hold:holding'] || row(w).stages['hold:accepted'] || 0, 1);
+});
+
+test('a final-leg hold survives a bare contact flap; a contact skill still takes it', () => {
+  const { w, man, hold } = finalLegHold();
+  assert.ok(hold, 'the man has a live hold action');
+  const proposal = man._movementResolver.combat;
+  w.r.BattleTacticalContactSkills.wants = () => false;
+  w.q.inContact = true;
+  man.target = null;
+  w.b.time += 0.15;
+  w.TC.dispatch(w.b, w.q, 'squadCommand');
+  let live = (w.TC.summary(w.b).live || []).filter(a => a.actorId === String(man.id));
+  assert.equal(live.length, 1, 'bare contact does not finish the hold');
+  assert.equal(live[0].actionId, hold.actionId, 'the same hold action survives');
+  assert.equal(man._movementResolver.combat, proposal, 'the same native hold proposal survives');
+  w.r.BattleTacticalContactSkills.wants = () => true;
+  w.b.time += 0.15;
+  w.TC.dispatch(w.b, w.q, 'squadCommand');
+  live = (w.TC.summary(w.b).live || []).filter(a => a.actorId === String(man.id));
+  assert.equal(live.length, 0, 'a contact skill takes the locomotion resource');
+  assert.equal(man._movementResolver.combat, null, 'the hold proposal is released');
+});
+
+test('?stableStandDown=0 restores the old hold finish on a bare contact flap', () => {
+  const { w, man, hold } = finalLegHold(
+    '?stressAct=0&commandRelay=0&scoutsForward=0&tacticalController=new&stableStandDown=0'
+  );
+  assert.ok(hold, 'the man has a live hold action');
+  w.r.BattleTacticalContactSkills.wants = () => false;
+  w.q.inContact = true;
+  man.target = null;
+  w.b.time += 0.15;
+  w.TC.dispatch(w.b, w.q, 'squadCommand');
+  const live = (w.TC.summary(w.b).live || []).filter(a => a.actorId === String(man.id));
+  assert.equal(live.length, 0, 'rollback finishes the hold as before');
 });
 
 test('a refusal is listed while it lasts and asked again once it clears, with no retry of accepted orders', () => {
