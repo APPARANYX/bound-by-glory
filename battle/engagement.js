@@ -2114,12 +2114,41 @@
      is no longer able (Kit, #907 live lab: a controller recognize/fire hold parked him at 0.00 m). */
   function crossing(s, battle, e, area) {
     var leg = e.followLeg;
-    if (!leg) return false;
-    if (!area || leg.envelopeId !== area.envelopeId || insideArea(area, posOf(s)) || !ableToMove(s, battle)) {
-      e.followLeg = null;
-      return false;
-    }
-    return true;
+    return !!(
+      leg &&
+      area &&
+      leg.envelopeId === area.envelopeId &&
+      !insideArea(area, posOf(s)) &&
+      ableToMove(s, battle)
+    );
+  }
+  /* Observe-only: the first follow-direction gate that does not hold for him, or 'ready' / 'crossing'
+     (scripts/probes/follow-direction-gates.js; Ivan's #907 question 2). Reads only. */
+  function followDirectionGate(s, battle) {
+    var e = state(s),
+      Q = root.BattleSquadStability,
+      CR = root.BattleCommandReception,
+      K = root.BattleSoldierSkills;
+    if (!K || !K.on() || !K.has(s, 'follow-direction')) return 'skill-off';
+    if (!Q || !Q.orderDirections || !Q.orderDirections()) return 'flag-off';
+    if (reacting(s)) return 'reacting';
+    if (s.squad && s.squad.commandPhase === 'regroup') return 'regroup';
+    if (controllerMovementTask(s, battle)) return 'moving-task';
+    var area = adoptedOrderArea(s, battle);
+    if (crossing(s, battle, e, area)) return 'crossing';
+    if (!e.ownCover || !isFinite(e.ownCover.x)) return 'no-own-cover';
+    if (s._survivalMovementKey) return 'survival-movement';
+    if (!s._fireteamPublishKey || !s._fireteamDestination) return 'no-order';
+    var rec = CR && CR.adoptedView && CR.adoptedView(s, battle, 'movement', 'soldier:' + String(s.id));
+    if (!rec) return 'no-adopted-order';
+    if (rec.envelopeId !== s._fireteamAdoptedEnvelope) return 'adopted-not-executing';
+    if (!rec.data || !(+rec.data.area > 0)) return rec.data && rec.data.adoptHere ? 'adopt-here' : 'no-area';
+    if (insideArea(area, e.ownCover)) return 'cover-inside-area';
+    if (s.reloading || s.clearingStoppage) return 'not-able:reloading';
+    if (e.state === 'bound') return 'not-able:bound';
+    if (e.state === 'pinned') return 'not-able:pinned';
+    if (grenadePending(s, battle)) return 'not-able:grenade';
+    return 'ready';
   }
   function orderAhead(s, battle, e) {
     var area = adoptedOrderArea(s, battle);
@@ -2141,6 +2170,7 @@
       followOrders(s, battle, false);
       return true;
     }
+    e.followLeg = null;
     if (!area || !here || insideArea(area, here) || !ableToMove(s, battle)) return false;
     var p = posOf(s),
       dx = area.point.x - p.x,
@@ -2305,6 +2335,7 @@
       orderAhead: orderAhead(s, battle, e)
     });
     var run = id && SOLDIER_SKILL_RUNNERS[id];
+    if (id !== 'follow-direction' && e.followLeg) e.followLeg = null; // his open-ground leg is over
     if (!run) {
       if (e.ownCover) releaseOwnCover(s, battle);
       return false;
@@ -2567,6 +2598,7 @@
     updateSoldier: updateSoldier,
     updateSquad: updateSquad,
     /* Read-only: the follow-direction skill fact (Spec 004 S2) as the soldier-skill tick computes it. */
+    followDirectionGate: followDirectionGate,
     orderAhead: function (s, battle) {
       return orderAhead(s, battle, state(s));
     },
