@@ -209,6 +209,20 @@
     }
     if (c.task) {
       c.inTask = dist(c.x, c.z, c.task.x, c.task.z) <= (c.task.r || 22);
+      /* A man holding the task area from a piece of cover on it (hold picks
+         cover up to 34 m from the task centre) is in the task while he goes
+         to it. Without this, a small task radius had him advance in, pick a
+         spot outside the radius, walk out, and advance in again. */
+      var hf = c.rt.f;
+      if (
+        !c.inTask &&
+        c.rt.actionName[c.i] === 'hold' &&
+        hf.coverSetAt[c.i] > 0 &&
+        c.t - hf.coverSetAt[c.i] <= 10 &&
+        dist(hf.coverX[c.i], hf.coverZ[c.i], c.task.x, c.task.z) < 34 &&
+        dist(c.x, c.z, c.task.x, c.task.z) < 38
+      )
+        c.inTask = true;
     }
     return c;
   }
@@ -772,17 +786,32 @@
           return;
         }
         if (c.threat && !c.isolated) {
-          // No cover in reach: down where he is, crawling slowly away.
+          /* No cover in reach: down where he is, crawling slowly away to a
+             point 6 m back that he keeps (a fresh point every think, from a
+             wavering sense of where the fire is, had him crawl back and
+             forth on the spot). */
+          var held0 = heldSpot(c);
+          if (held0 && dist(c.x, c.z, held0.x, held0.z) > 1) {
+            c.rt.i.desiredStance[c.i] = 2;
+            moveTo(c, held0.x, held0.z, 'crawl');
+            return;
+          }
           var ax = c.x - c.threat.x,
             az = c.z - c.threat.z,
-            ad = Math.sqrt(ax * ax + az * az) || 1;
+            ad = Math.sqrt(ax * ax + az * az) || 1,
+            S = (c.rt.mapSize || 500) - 6;
+          if (!held0) {
+            commitSpot(c, {
+              x: clamp(c.x + (ax / ad) * 6, 6, S),
+              z: clamp(c.z + (az / ad) * 6, 6, S),
+              stance: 'prone'
+            });
+            c.rt.i.desiredStance[c.i] = 2;
+            moveTo(c, f.coverX[c.i], f.coverZ[c.i], 'crawl');
+            return;
+          }
           c.rt.i.desiredStance[c.i] = 2;
-          moveTo(
-            c,
-            clamp(c.x + (ax / ad) * 4, 6, (c.rt.mapSize || 500) - 6),
-            clamp(c.z + (az / ad) * 4, 6, (c.rt.mapSize || 500) - 6),
-            'crawl'
-          );
+          c.rt.hold(c.i);
           return;
         }
         var x = f.safeX[c.i],
@@ -1006,6 +1035,25 @@
             }
           }
           q.list.splice(at, 0, me);
+        }
+        /* Every 4 s, two men waiting next to each other in the stack swap
+           places if the one behind is clearly (1.5 m) nearer the door. A man
+           who joined from far off and walked up the wall was otherwise
+           kept at the back of the stack, behind men he could not get past
+           (a trench raid had seven men pressed into one another for
+           minutes). The margin and the period keep places from swapping
+           back and forth. */
+        if (c.t - (q.sortAt || 0) > 4) {
+          q.sortAt = c.t;
+          for (var s1 = 0; s1 + 1 < q.list.length; s1++) {
+            var qa = q.list[s1],
+              qb = q.list[s1 + 1];
+            if (qa.go || qb.go) continue;
+            if (dist(f.x[qb.i], f.z[qb.i], dr0.x, dr0.z) + 1.5 < dist(f.x[qa.i], f.z[qa.i], dr0.x, dr0.z)) {
+              q.list[s1] = qb;
+              q.list[s1 + 1] = qa;
+            }
+          }
         }
         for (var m2 = 0; m2 < q.list.length && q.list[m2] !== me; m2++) if (!q.list[m2].go) pos++;
         me.seen = c.t;

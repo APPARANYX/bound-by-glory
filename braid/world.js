@@ -531,9 +531,38 @@
       rt.f.safeX[b.idx] = x;
       rt.f.safeZ[b.idx] = z;
     }
+    function fixGoal(b, it) {
+      /* A goal no body can stand on (inside a wall's clearance: a rush end
+         or a stop point picked without looking) is moved to the nearest
+         ground he can stand on, within 4 m. Otherwise he walks at it
+         forever and never arrives. Cached per goal. */
+      if (!b.goalFix || b.goalFix.kx !== it.x || b.goalFix.kz !== it.z) {
+        var fx = it.x,
+          fz = it.z;
+        if (!free(fx, fz, WALL_MARGIN)) {
+          var found = false;
+          for (var rr = 0.5; rr <= 4 && !found; rr += 0.5)
+            for (var ga = 0; ga < 16 && !found; ga++) {
+              var qx = it.x + Math.sin((ga / 16) * Math.PI * 2) * rr,
+                qz = it.z + Math.cos((ga / 16) * Math.PI * 2) * rr;
+              if (free(qx, qz, WALL_MARGIN)) {
+                fx = qx;
+                fz = qz;
+                found = true;
+              }
+            }
+        }
+        b.goalFix = { kx: it.x, kz: it.z, x: fx, z: fz };
+      }
+      if (b.goalFix.x === it.x && b.goalFix.z === it.z) return it;
+      return { x: b.goalFix.x, z: b.goalFix.z, mode: it.mode, stance: it.stance, move: it.move };
+    }
     /* Nobody stands inside a wall: settle a body onto the nearest open ground. */
     function settleBody(b) {
-      if (free(b.x, b.z, 0.3)) return;
+      /* The same clearance movement needs (WALL_MARGIN): a man placed
+         closer to a wall than that could never take a step (canStep would
+         refuse every one), and stood frozen for the whole battle. */
+      if (free(b.x, b.z, WALL_MARGIN)) return;
       // Prefer the side he came from, so a wall never becomes a doorway.
       var px = b.previous ? b.previous.x : b.x,
         pz = b.previous ? b.previous.z : b.z;
@@ -832,23 +861,51 @@
       settleBody(b);
       /* Walls are crossed at doors: a goal on the other side of a building
          wall becomes a waypoint at the nearest door. */
-      var rp = terrain.route(b.x, b.z, it.x, it.z),
+      /* While he follows a planned path, the doors are chosen toward its
+         next point, not the final goal. A path can run straight through a
+         house by its two doors; choosing the door toward the goal sent him
+         back out the door he came in by, and the path in again. */
+      var rtx = it.x,
+        rtz = it.z,
+        pv = b.nav;
+      if (b.needPath && pv && pv.pts.length && pv.i < pv.pts.length && dist(pv.gx, pv.gz, it.x, it.z) <= 4) {
+        rtx = pv.pts[pv.i].x;
+        rtz = pv.pts[pv.i].z;
+      }
+      var rp = terrain.route(b.x, b.z, rtx, rtz),
         wp = null;
+      /* Once through the first door point he keeps going to the second
+         until he reaches it. In the doorway itself the route test flickers
+         (the straight line to the goal no longer crosses the wall), and
+         dropping the plan there sent him back to the first point: a man
+         shuttling in a doorway for half a minute. */
+      if (
+        !rp &&
+        b.rs &&
+        b.rs.stage === 1 &&
+        time - b.rs.t < 10 &&
+        dist(b.x, b.z, b.rs.second.x, b.rs.second.z) >= 1.0
+      )
+        rp = { id: b.rs.id, first: b.rs.first, second: b.rs.second };
       if (rp) {
-        if (!b.rs || b.rs.id !== rp.id || time - b.rs.t > 10) b.rs = { id: rp.id, stage: 0, t: time };
+        if (!b.rs || b.rs.id !== rp.id || time - b.rs.t > 10)
+          b.rs = { id: rp.id, stage: 0, t: time, first: rp.first, second: rp.second };
         if (b.rs.stage === 0 && dist(b.x, b.z, rp.first.x, rp.first.z) < 1.3) b.rs.stage = 1;
         wp = b.rs.stage === 0 ? rp.first : rp.second;
       } else b.rs = null;
       var gx = wp ? wp.x : it.x,
-        gz = wp ? wp.z : it.z;
+        gz = wp ? wp.z : it.z,
+        // Passing through a house on a planned path: the door is the step,
+        // and the plan is kept for after it.
+        viaNav = !!wp && (rtx !== it.x || rtz !== it.z);
       /* A wall across the straight line means a planned path around it. The
          check is twice a second per man; plans are cached and budgeted. */
-      if (time >= (b.navCheckAt || 0)) {
+      if (!viaNav && time >= (b.navCheckAt || 0)) {
         b.navCheckAt = time + 0.5 + (b.idx % 5) * 0.05;
         b.needPath = terrain.segmentBlocked(b.x, b.z, gx, gz, 0.55);
         if (!b.needPath) b.nav = null;
       }
-      if (b.needPath) {
+      if (b.needPath && !viaNav) {
         var nv = b.nav;
         /* A search that found no way is not retried for 3 s (it used to be
            retried every half second, each one expanding the full budget:
@@ -910,6 +967,20 @@
       var dl = Math.sqrt(dir.x * dir.x + dir.z * dir.z) || 1;
       dir.x /= dl;
       dir.z /= dl;
+      /* A man standing square in his way pushes him straight back: the two
+         cancel and he presses into the man's back for minutes (seen in a
+         house, a rifleman behind a comrade who had stopped). He steps round
+         him instead, to one side, keeping the side he picked. */
+      var gdx = dx / d,
+        gdz = dz / d;
+      if (dir.x * gdx + dir.z * gdz < 0.3) {
+        if (!b.passSide) b.passSide = b.idx % 2 ? 1 : -1;
+        var ps = b.passSide * 1.2,
+          cs = Math.cos(ps),
+          sn = Math.sin(ps);
+        dir.x = gdx * cs + gdz * sn;
+        dir.z = -gdx * sn + gdz * cs;
+      } else b.passSide = 0;
 
       /* Facing: a man walks fastest where he faces. Sidestepping or backing
          away while he keeps his rifle on the enemy is slower. */
@@ -951,8 +1022,11 @@
       }
       vx += ex;
       vz += ez;
-      if (vx * vx + vz * vz < 0.04) {
-        // Below a slow shuffle he is standing still: no creep, no gait.
+      var tv2 = tvx * tvx + tvz * tvz;
+      if (vx * vx + vz * vz < (tv2 > 0 ? Math.min(0.04, 0.25 * tv2) : 0.04)) {
+        /* Below a slow shuffle he is standing still: no creep, no gait. The
+           cut-off scales with the speed he means to go, or a frightened man
+           crawling backwards (about 0.15 m/s) could never move at all. */
         b.vx = b.vz = 0;
         return;
       }
@@ -1696,7 +1770,7 @@
         b.stance = it.stance;
         turnBody(b, it, dt);
         b.aimHeading = b.heading; // one facing: sprite, sight and rifle agree
-        moveBody(b, it, dt);
+        moveBody(b, it.move ? fixGoal(b, it) : it, dt);
         if (!b.moving) trenchEdge(b); // men placed or standing in a trench know it too
         settleProne(b);
         var stepLen = Math.hypot(b.x - b.previous.x, b.z - b.previous.z);
