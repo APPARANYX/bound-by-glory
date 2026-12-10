@@ -1,0 +1,25 @@
+{
+  "branch": "work/benchmark-launch/pr862-usdef",
+  "launch_parent_sha": "407db08967052868c282edbf7b7260c7fd35e8aa",
+  "launch_sha": "8181db581b597f4279a6bca6219b7843f4477f4a",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "archive/benchmark-source/407db08967052868c282edbf7b7260c7fd35e8aa",
+  "request": {
+    "battle_type": "us-defend",
+    "benchmark": "standard",
+    "origin_agent": "kit",
+    "purpose": "PR 862 E3b follow-up identity gate vs main af12086c",
+    "query_off": "strategicInterception=0",
+    "query_on": "strategicInterception=0",
+    "ref": "work/phase-e-e3b-15n-15o-20261207",
+    "ref_off": "af12086c5402b6499c2fda9c12b209f64d55f3c2",
+    "runner_pool": "github",
+    "seed": "862-fresh-20261207",
+    "seeds": "60",
+    "sim_seconds": "600",
+    "windows": "0+600"
+  },
+  "schema_version": 1,
+  "source_ref": "work/phase-e-e3b-15n-15o-20261207",
+  "source_sha_at_archive": null
+}
