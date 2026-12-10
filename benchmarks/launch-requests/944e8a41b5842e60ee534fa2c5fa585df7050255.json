@@ -1,0 +1,17 @@
+{
+  "branch": "work/benchmark-launch/pr867-causal-off",
+  "launch_parent_sha": "acfd20cdc5dd68a157d4702c806856d171aedbf4",
+  "launch_sha": "944e8a41b5842e60ee534fa2c5fa585df7050255",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "main-ancestor",
+  "request": {
+    "benchmark": "causal",
+    "query": "strategicInterception=0&contactTargetFire=0",
+    "ref": "work/playtest-root-cause-fixes",
+    "seconds": "600",
+    "seeds": "20"
+  },
+  "schema_version": 1,
+  "source_ref": "work/playtest-root-cause-fixes",
+  "source_sha_at_archive": null
+}
