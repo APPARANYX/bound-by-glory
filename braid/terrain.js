@@ -816,8 +816,15 @@
     function draw(ctx, xy, scale, ratio) {
       paint(ctx, xy, scale, features, size, ratio, roads);
     }
+    // Camera drawing: only the tiles in view, at the view's resolution.
+    var tileSet = null;
+    function drawView(ctx, view) {
+      if (!tileSet) tileSet = Art.tiles(features, size, roads);
+      tileSet.draw(ctx, view);
+    }
 
     return {
+      drawView: drawView,
       size: size,
       roads: roads,
       onRoad: onRoad,

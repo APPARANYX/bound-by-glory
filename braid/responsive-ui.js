@@ -8,12 +8,27 @@
   if (!viewport || !canvas) return;
   /* How far the map sits below the top of the page, for the desktop fit-to-height rule (CSS --map-top). */
   function fitHeight() {
-    var top = viewport.getBoundingClientRect().top + window.scrollY;
+    var top = viewport.getBoundingClientRect().top + window.scrollY,
+      main = document.querySelector('main');
     document.documentElement.style.setProperty('--map-top', Math.round(top) + 'px');
+    if (main)
+      document.documentElement.style.setProperty(
+        '--main-top',
+        Math.round(main.getBoundingClientRect().top + window.scrollY) + 'px'
+      );
   }
   fitHeight();
   window.addEventListener('resize', fitHeight);
-  if (!zoom) return;
+  // Opening or closing the setup panel moves the map: measure again.
+  document.addEventListener(
+    'toggle',
+    function () {
+      requestAnimationFrame(fitHeight);
+    },
+    true
+  );
+  // The lab draws through a camera (lab.js) and handles zoom itself.
+  if (!zoom || canvas.dataset.camera) return;
   zoom.addEventListener('change', function () {
     var oldWidth = canvas.getBoundingClientRect().width;
     var cx = (viewport.scrollLeft + viewport.clientWidth / 2) / oldWidth;

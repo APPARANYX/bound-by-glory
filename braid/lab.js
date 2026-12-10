@@ -111,47 +111,121 @@
 
   var canvas = document.getElementById('view');
   var ctx = canvas.getContext('2d');
-  var W = 800;
+  /* ---- camera ----
+     The canvas is the size of the stage (any shape) and shows the map
+     through a camera: a centre in world metres and a zoom in CSS pixels per
+     metre. Everything is drawn in CSS pixels under a device-pixel-ratio
+     transform, so it is sharp on any screen. "Fit" shows the whole map;
+     zoom multiplies that, up to 20 px per metre. Nothing scrolls. */
+  canvas.dataset.camera = '1';
+  var viewport = document.getElementById('mapViewport');
   var MAP = 500; // metres across; set from the battle on reset
-  var scale = W / MAP;
-  /* Zoom renders at the zoomed resolution instead of stretching an 800 px
-     canvas, so sprites, walls and spacing keep their real proportions when
-     you zoom in. Capped to keep memory and the terrain cache reasonable. */
-  /* Two sizes. W is the logical drawing size (800 x zoom): every hand-tuned
-     pixel size in the drawing code is in these units. The backing store is
-     the canvas's real on-screen size in device pixels (CSS width x
-     devicePixelRatio), so nothing is stretched by the browser and the map is
-     sharp on high-DPI screens. RATIO maps one to the other. */
-  var RATIO = 1,
-    MAX_BACKING = 4096;
-  function setResolution(zoom) {
-    W = Math.round(800 * (zoom || 1));
-    scale = W / MAP;
-    BraidSprites.setZoom(zoom || 1);
-    fitBacking();
+  var VW = 800,
+    VH = 800,
+    RATIO = 1, // device pixels per CSS pixel
+    MAX_PPM = 20,
+    MAX_BACKING = 8192;
+  var cam = { x: 250, z: 250, mul: 1, ppm: 1.6 };
+  var scale = cam.ppm; // CSS px per metre, read by all the drawing code
+  function fitPpm() {
+    return Math.min(VW, VH) / MAP;
+  }
+  function clampCam() {
+    cam.ppm = Math.max(fitPpm(), Math.min(MAX_PPM, fitPpm() * cam.mul));
+    cam.mul = cam.ppm / fitPpm();
+    var hx = VW / 2 / cam.ppm,
+      hz = VH / 2 / cam.ppm;
+    cam.x = 2 * hx >= MAP ? MAP / 2 : Math.max(hx, Math.min(MAP - hx, cam.x));
+    cam.z = 2 * hz >= MAP ? MAP / 2 : Math.max(hz, Math.min(MAP - hz, cam.z));
+    scale = cam.ppm;
+  }
+  function toWorld(sx, sy) {
+    return { x: cam.x + (sx - VW / 2) / cam.ppm, z: cam.z - (sy - VH / 2) / cam.ppm };
+  }
+  // Zoom to mul x fit, keeping the world point under (sx, sy) where it is.
+  function zoomTo(mul, sx, sy) {
+    if (sx == null) {
+      sx = VW / 2;
+      sy = VH / 2;
+    }
+    var before = toWorld(sx, sy);
+    cam.mul = mul;
+    clampCam();
+    var after = toWorld(sx, sy);
+    cam.x += before.x - after.x;
+    cam.z += before.z - after.z;
+    clampCam();
+    syncZoomSelect();
   }
   function fitBacking() {
-    var cssW = canvas.getBoundingClientRect().width || W;
-    var dpr = window.devicePixelRatio || 1;
-    var px = Math.max(1, Math.min(MAX_BACKING, Math.round(cssW * dpr)));
-    if (Math.abs(canvas.width - px) <= 1 && canvas.height === canvas.width) {
-      RATIO = canvas.width / W;
-      return;
+    var r = (viewport || canvas).getBoundingClientRect(),
+      dpr = window.devicePixelRatio || 1,
+      w = Math.max(1, r.width),
+      h = Math.max(1, r.height),
+      pw = Math.min(MAX_BACKING, Math.round(w * dpr)),
+      ph = Math.min(MAX_BACKING, Math.round(h * dpr));
+    VW = w;
+    VH = h;
+    RATIO = pw / w;
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
     }
-    canvas.width = canvas.height = px;
-    RATIO = px / W;
+    clampCam();
   }
   var zoomSelect = document.getElementById('mapZoom');
+  function syncZoomSelect() {
+    if (!zoomSelect) return;
+    var best = 0,
+      bd = Infinity;
+    for (var k = 0; k < zoomSelect.options.length; k++) {
+      var d = Math.abs(Math.log(+zoomSelect.options[k].value / cam.mul));
+      if (d < bd) {
+        bd = d;
+        best = k;
+      }
+    }
+    zoomSelect.selectedIndex = best;
+  }
   if (zoomSelect)
     zoomSelect.addEventListener('change', function () {
-      // The CSS width changes with the zoom class; measure after layout.
-      requestAnimationFrame(function () {
-        setResolution(+zoomSelect.value || 1);
-      });
+      zoomTo(+zoomSelect.value || 1);
     });
   window.addEventListener('resize', fitBacking);
-  // The map's CSS size also follows the window height on desktop (responsive-ui.js --map-top).
-  if (window.ResizeObserver) new ResizeObserver(fitBacking).observe(canvas);
+  if (window.ResizeObserver && viewport) new ResizeObserver(fitBacking).observe(viewport);
+  // Wheel zooms about the cursor; drag pans. A drag is not a click.
+  var drag = null;
+  if (viewport) {
+    viewport.addEventListener(
+      'wheel',
+      function (ev) {
+        ev.preventDefault();
+        var r = canvas.getBoundingClientRect();
+        zoomTo(cam.mul * Math.pow(1.0015, -ev.deltaY), ev.clientX - r.left, ev.clientY - r.top);
+      },
+      { passive: false }
+    );
+    viewport.addEventListener('pointerdown', function (ev) {
+      drag = { x: ev.clientX, y: ev.clientY, cx: cam.x, cz: cam.z, moved: false, id: ev.pointerId };
+    });
+    window.addEventListener('pointermove', function (ev) {
+      if (!drag || ev.pointerId !== drag.id) return;
+      var dx = ev.clientX - drag.x,
+        dy = ev.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+      drag.moved = true;
+      viewport.classList.add('dragging');
+      cam.x = drag.cx - dx / cam.ppm;
+      cam.z = drag.cz + dy / cam.ppm;
+      clampCam();
+    });
+    window.addEventListener('pointerup', function () {
+      if (drag && drag.moved) suppressClick = true;
+      drag = null;
+      viewport.classList.remove('dragging');
+    });
+  }
+  var suppressClick = false;
   var state = {
     a: null,
     b: null,
@@ -205,8 +279,13 @@
 
   function reset() {
     state.a = makeBattle('A');
-    MAP = state.a.size || 500;
-    scale = W / MAP;
+    if (MAP !== (state.a.size || 500)) {
+      MAP = state.a.size || 500;
+      cam.x = cam.z = MAP / 2;
+      cam.mul = 1;
+    }
+    fitBacking();
+    syncZoomSelect();
     el('compareResults').textContent = '';
     state.b = null;
     state.view = 'A';
@@ -223,7 +302,7 @@
   }
 
   function xy(x, z) {
-    return [x * scale, (MAP - z) * scale];
+    return [(x - cam.x) * cam.ppm + VW / 2, (cam.z - z) * cam.ppm + VH / 2];
   }
   function color(side, a) {
     return side === 0
@@ -474,10 +553,17 @@
   }
 
   function draw(b) {
-    fitBacking();
+    clampCam();
     ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
-    ctx.clearRect(0, 0, W, W);
-    b.terrain.draw(ctx, xy, scale, RATIO);
+    ctx.clearRect(0, 0, VW, VH);
+    b.terrain.drawView(ctx, {
+      x0: cam.x - VW / 2 / cam.ppm,
+      z1: cam.z + VH / 2 / cam.ppm,
+      ppm: cam.ppm,
+      w: VW,
+      h: VH,
+      dpr: RATIO
+    });
     drawMarks(b);
     for (var o = 0; o < b.objectives.length; o++) {
       var ob = b.objectives[o];
@@ -944,14 +1030,18 @@
   }
 
   canvas.addEventListener('click', function (ev) {
+    if (suppressClick) {
+      suppressClick = false;
+      return;
+    }
     var b = battle();
     if (!b) return;
     var rect = canvas.getBoundingClientRect();
-    // Logical units (W), not backing pixels: the two differ by RATIO.
-    var x = ((ev.clientX - rect.left) * (W / rect.width)) / scale;
-    var z = MAP - ((ev.clientY - rect.top) * (W / rect.height)) / scale;
+    var wp = toWorld(ev.clientX - rect.left, ev.clientY - rect.top),
+      x = wp.x,
+      z = wp.z;
     var best = null,
-      bd = (22 * W) / rect.width / scale;
+      bd = Math.max(1.5, 22 / cam.ppm);
     for (var k = 0; k < b.order.length; k++) {
       var body = b.bodies[b.order[k]];
       if (!body.alive) continue;
@@ -962,7 +1052,7 @@
       }
     }
     if (!best) {
-      bd = (22 * canvas.width) / rect.width / scale;
+      bd = Math.max(3, 22 / cam.ppm);
       for (var s = 0; s < b.rt.n; s++) {
         if (b.rt.i.kind[s] !== Braid.KIND.SQUAD || !b.rt.i.alive[s]) continue;
         var d2 = Math.hypot(b.rt.f.x[s] - x, b.rt.f.z[s] - z);
@@ -1089,15 +1179,14 @@
         var st = sound.status();
         el('soundNote').textContent =
           (state.speed > 2 && st.indexOf('sound on') === 0 ? 'sound pauses above 2x · ' : st + ' · ') +
-          'WASD pan · Q/E zoom';
+          'WASD/drag pan · Q/E/wheel zoom';
       }
     }
     requestAnimationFrame(frame);
   }
 
-  /* ---- camera: WASD pans, Q zooms in, E zooms out ---- */
-  var keys = Object.create(null),
-    viewport = el('mapViewport');
+  /* ---- keys: WASD pans, Q zooms in, E zooms out ---- */
+  var keys = Object.create(null);
   function typing(ev) {
     var t = ev.target && ev.target.tagName;
     return t === 'INPUT' || t === 'SELECT' || t === 'TEXTAREA';
@@ -1108,13 +1197,8 @@
     if (k === 'w' || k === 'a' || k === 's' || k === 'd') {
       keys[k] = true;
       ev.preventDefault();
-    } else if ((k === 'q' || k === 'e') && !ev.repeat && zoomSelect) {
-      var opts = zoomSelect.options,
-        i = zoomSelect.selectedIndex + (k === 'q' ? 1 : -1);
-      if (i >= 0 && i < opts.length && i !== zoomSelect.selectedIndex) {
-        zoomSelect.selectedIndex = i;
-        zoomSelect.dispatchEvent(new Event('change', { bubbles: true }));
-      }
+    } else if ((k === 'q' || k === 'e') && !ev.repeat) {
+      zoomTo(cam.mul * (k === 'q' ? 2 : 0.5));
       ev.preventDefault();
     }
   });
@@ -1125,28 +1209,20 @@
     keys = Object.create(null);
   });
   function camera(dt) {
-    if (!viewport) return;
     var dx = (keys.d ? 1 : 0) - (keys.a ? 1 : 0),
       dy = (keys.s ? 1 : 0) - (keys.w ? 1 : 0);
     if (!dx && !dy) return;
-    // About a viewport width every 1.4 s, whatever the zoom.
-    var sp = (viewport.clientWidth / 1.4) * dt;
-    viewport.scrollLeft += dx * sp;
-    viewport.scrollTop += dy * sp;
+    // About a view width every 1.4 s, whatever the zoom.
+    var sp = (VW / 1.4) * dt;
+    cam.x += (dx * sp) / cam.ppm;
+    cam.z -= (dy * sp) / cam.ppm;
+    clampCam();
   }
-  /* The listener: the ground point at the camera centre, raised by an
-     eighth of the view's width. Zoomed out you hear from high above; zoomed
-     in you are down among the men. */
+  /* The listener: the ground point at the camera centre, raised by 12% of
+     the view's width. Zoomed out you hear from high above; zoomed in you are
+     down among the men. */
   function listener() {
-    var cw = canvas.getBoundingClientRect().width || 1,
-      vw = viewport ? viewport.clientWidth : cw,
-      vh = viewport ? Math.min(viewport.clientHeight || cw, cw) : cw,
-      sl = viewport ? viewport.scrollLeft : 0,
-      st = viewport ? viewport.scrollTop : 0,
-      x = ((sl + Math.min(vw, cw) / 2) / cw) * MAP,
-      z = MAP - ((st + vh / 2) / cw) * MAP,
-      width = (Math.min(vw, cw) / cw) * MAP;
-    return { x: x, z: z, alt: width * 0.12 };
+    return { x: cam.x, z: cam.z, alt: (VW / cam.ppm) * 0.12 };
   }
 
   /* ---- sound ---- */
@@ -1164,7 +1240,7 @@
           soundBtn.textContent = 'Sound off';
           soundBtn.setAttribute('aria-pressed', 'false');
         }
-        el('soundNote').textContent = sound.status() + ' · WASD pan · Q/E zoom';
+        el('soundNote').textContent = sound.status() + ' · WASD/drag pan · Q/E/wheel zoom';
       });
     });
   if (soundVol && sound)
