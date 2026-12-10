@@ -1,0 +1,7 @@
+{
+  "benchmark": "causal",
+  "ref": "claude/project-thread-5839y5-receipt-release",
+  "seeds": "20",
+  "seconds": "600",
+  "query": "strategicInterception=0&receiptRelease=0"
+}
