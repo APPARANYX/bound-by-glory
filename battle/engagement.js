@@ -2097,8 +2097,14 @@
       e.state === 'bound' ||
       e.state === 'pinned' ||
       reacting(s) ||
-      throwing(s, battle)
+      grenadePending(s, battle)
     );
+  }
+  /* A pure read for skill facts: a committed grenade he has not released yet. Never the throwing()
+     executor, which commits the throw stance, hold and face hint (Kiro, #907). */
+  function grenadePending(s, battle) {
+    var G = root.BattleGrenades;
+    return !!(G && G.pendingOf && G.pendingOf(s, battle));
   }
   /* follow-direction: he fights from his own cover outside the area of the order he adopted. When able,
      hop to the next cover toward the area through take-cover's own search, with the order point as the
@@ -2535,6 +2541,10 @@
     extensionOrder: EXT.order,
     updateSoldier: updateSoldier,
     updateSquad: updateSquad,
+    /* Read-only: the follow-direction skill fact (Spec 004 S2) as the soldier-skill tick computes it. */
+    orderAhead: function (s, battle) {
+      return orderAhead(s, battle, state(s));
+    },
     coveredBoundTelemetry: function (battle) {
       var maneuver = root.BattleTacticalCoveredManeuver,
         controller = maneuver && maneuver.telemetry(battle);

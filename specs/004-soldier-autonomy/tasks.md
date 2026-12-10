@@ -46,7 +46,7 @@
 
 **Design (Claude, 2026-12-10, folding in Ivan's 12-10 calls on #902):** an order is heard once (Command Reception adoption), then the man is autonomous about how he gets there and what he does on arrival, unless a newer order reaches him.
 
-- Area radius = half the smallest gap between fireteam anchors in the squad's formation (15g `TEAM_OFFSETS`: wedge about 4.0 m, line about 4.3 m, column 3.5 m), so neighbouring teams' areas do not overlap. 16 adds it to the envelope `data.area`. Command Reception copies scalar data, so no new channel is needed.
+- Area radius = half the smallest gap between fireteam anchors in the squad's formation (15g `TEAM_OFFSETS`: wedge 3.5 m, line 3.0 m, column 3.0 m), so neighbouring teams' areas do not overlap. 16 adds it to the envelope `data.area`. Command Reception copies scalar data, so no new channel is needed.
 - `follow-direction` (all classes, ranked above `take-cover`). Trigger: he holds his own cover, his adopted order's area does not contain that cover, and he is able (not pinned, reloading, clearing, throwing, reacting, or mid-bound). Runner: hop to the next cover toward the area through `take-cover`'s `findCover`, with the order point as `forward` and `notBehind`, and require progress of at least one cover spacing toward the point. With no such cover he releases his own cover, and the adopted order drives him straight (FR-008).
 - Inside the area he holds his own cover even after the threat ages out, while the adopted envelope is the one he took cover under. A newer envelope (a new order) ends that hold (acceptance 3).
 - Out of contact nothing changes: the adopted order already drives him, and his first cover in contact already biases toward it.

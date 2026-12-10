@@ -34,14 +34,31 @@ function run(query, target, opts) {
     track.push({ x: man.root.position.x, z: man.root.position.z, key: man._fireteamPublishKey });
   }
   const rec = CR.adoptedView(man, w.sim, 'movement', 'soldier:' + String(man.id));
-  return { man, cover, track, rec, last: track[track.length - 1] };
+  return {
+    man,
+    cover,
+    track,
+    rec,
+    last: track[track.length - 1],
+    formationFor: sq => w.root.SquadAI.formationFor(sq)
+  };
 }
 const gap = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
 
 /* The order point lies across the open ground from his cover. */
 const FAR = { x: 0, z: 5 };
+/* The radius is half the smallest gap between fireteam anchors (15g TEAM_OFFSETS), pinned per formation. */
+const RADIUS = { wedge: 3.5, line: 3, column: 3 };
 const on = run('', FAR);
-assert.ok(on.rec && on.rec.data && on.rec.data.area > 3 && on.rec.data.area < 5, 'envelope names an area');
+{
+  const w = range('labMode=soldier&labRole=sergeant'),
+    sq = w.sim.rosterOf('us')[0].squad,
+    F = w.root.BattleSquadStability;
+  for (const f of Object.keys(RADIUS)) assert.equal(F.orderArea(sq, f), RADIUS[f], f + ' order area');
+}
+const formation = on.man.squad.formation || on.formationFor(on.man.squad);
+assert.ok(on.rec && on.rec.data, 'envelope carries data');
+assert.equal(on.rec.data.area, RADIUS[formation], 'envelope names the ' + formation + ' area');
 const area = on.rec.data.area;
 assert.ok(gap(on.cover, FAR) > area * 2, 'fixture: his cover is well outside the area');
 assert.ok(
@@ -76,6 +93,50 @@ assert.ok(
   near.track.every(t => gap(t, near.cover) < 0.5),
   'inside the area he keeps his cover rather than shuffling to the exact point'
 );
+
+/* Skill facts are pure (Kiro, #907): with a committed grenade not yet released, follow-direction is not ready
+   and reading the fact changes nothing on him (the throwing() executor once ran here: throw stance, hold, face
+   hint). Checked with the feature on and under ?soldierCover=0, where the fact is still read. */
+for (const q of ['', '&soldierCover=0']) {
+  const w = range('labMode=soldier&labRole=sergeant' + q),
+    man = w.sim.rosterOf('us')[0],
+    Q = w.root.BattleSquadStability,
+    E = w.root.BattleEngagement,
+    G = w.root.BattleGrenades;
+  w.lab.advance(COVER_SETTLE);
+  /* Reloading keeps him in his cover while he adopts the order; then he is able again. */
+  for (let i = 0; i < 10; i++) {
+    man.reloading = true;
+    Q.controllerMovement.publish(man.squad, w.sim, man, FAR, 'order-directions-check');
+    w.lab.advance(1);
+  }
+  man.reloading = false;
+  /* Under ?soldierCover=0 nothing claims his own cover; give him the claim so the fact read reaches the
+     able-to-move test, the path that once ran the executor. */
+  if (q) man.eng.ownCover = { x: man.root.position.x, z: man.root.position.z };
+  assert.ok(
+    man.eng.ownCover && man._fireteamPublishKey,
+    'fixture: in his cover with the order adopted ' +
+      JSON.stringify([!!man.eng.ownCover, man._fireteamPublishKey, q])
+  );
+  assert.equal(E.orderAhead(man, w.sim), true, 'fixture: without a grenade he is ready to follow');
+  const real = G.pendingOf;
+  G.pendingOf = (s, b) => (s === man ? { aim: { x: 1, z: 2 } } : real(s, b));
+  const look = () =>
+    JSON.stringify({
+      state: man.state,
+      eng: man.eng.state,
+      setUp: man.setUp,
+      face: man._faceHint || null,
+      dest: man.destination || null,
+      resolver: man._movementResolver && man._movementResolver.last
+    });
+  const before = look(),
+    ready = E.orderAhead(man, w.sim);
+  G.pendingOf = real;
+  assert.equal(ready, false, (q || 'on') + ': a pending grenade makes him not able to move');
+  assert.equal(look(), before, (q || 'on') + ': reading the skill fact changes nothing on him');
+}
 
 /* Same-seed equivalence: under ?orderDirections=0 every man's position, state, life and target, every
    5 lab steps over 230 steps (the order from step 30), hash as on main e792916c, where the flag does
@@ -116,5 +177,5 @@ console.log(
     area.toFixed(2) +
     ' m; on ended ' +
     gap(on.last, FAR).toFixed(2) +
-    ' m from the point; off stayed in cover; reloading waited; inside area held)'
+    ' m from the point; off stayed in cover; reloading waited; inside area held; grenade fact pure)'
 );

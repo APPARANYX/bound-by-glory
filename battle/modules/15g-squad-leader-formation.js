@@ -120,8 +120,8 @@
       column: { command: [0, 0], alpha: [0, 7], bravo: [0, -6], charlie: [0, -12] }
     };
     /* Spec 004 S2: the radius of an order's area. Half the smallest gap between two fireteam anchors
-       in the squad's formation, so neighbouring teams' areas never overlap (wedge 4.0 m, line 4.3 m,
-       column 3.5 m). Derived from the layout, not tuned. */
+       in the squad's formation, so neighbouring teams' areas never overlap (wedge 3.5 m, line 3.0 m,
+       column 3.0 m). Derived from the layout, not tuned. */
     function orderArea(sq, formation) {
       var form =
           TEAM_OFFSETS[formation || (sq && sq.formation) || (sq && root.SquadAI.formationFor(sq))] ||

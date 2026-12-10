@@ -2782,6 +2782,10 @@
     orderDirections: function () {
       return ORDER_DIRECTIONS;
     },
+    /* Read-only: the S2 order-area radius for a squad and formation (15g orderArea). */
+    orderArea: function (sq, formation) {
+      return _fm && _fm.orderArea ? _fm.orderArea(sq, formation) : 0;
+    },
     formationSlots: function (sq, anchor, forward, formation) {
       return _fm && _fm.slotsAt ? _fm.slotsAt(sq, anchor, forward, formation) : [];
     },
