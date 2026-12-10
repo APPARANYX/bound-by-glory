@@ -1,0 +1,25 @@
+{
+  "branch": "work/benchmark-launch/pr866-retest-us-defend-b8ac2d9e",
+  "launch_parent_sha": "b8ac2d9e68453a99bd5bcd9d7cff76421eda1cbc",
+  "launch_sha": "496ef8113617817b55617e0a454066dcd08ec567",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "main-ancestor",
+  "request": {
+    "battle_type": "us-defend",
+    "benchmark": "standard",
+    "correlation_id": "pr-866-b8ac2d9e",
+    "origin_agent": "kit",
+    "purpose": "PR866 retest paired benchmark us-defend flags off vs default",
+    "query_off": "suppressionMuzzleCover=0&grenadeRifleRecovery=0",
+    "query_on": "",
+    "ref": "work/spec004-soldier-lab",
+    "ref_off": "fba67deaee20ff71291b41d4fc61f73c1ff67198",
+    "seed": "spec004-866-retest-b8ac",
+    "seeds": "60",
+    "sim_seconds": "600",
+    "windows": "0+600"
+  },
+  "schema_version": 1,
+  "source_ref": "work/spec004-soldier-lab",
+  "source_sha_at_archive": null
+}
