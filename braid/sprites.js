@@ -106,10 +106,17 @@
   /* On-screen figure box: 2.6 m on the ground (the man, rifle and pack)
      with a 16 px floor so squads stay readable on the whole map. There is
      no upper cap: zoomed in, a man keeps his true size against walls and
-     trenches (the old 44 px cap made him a speck at 3-4x). */
-  var TRENCH_SCALE = 0.75;
+     trenches (the old 44 px cap made him a speck at 3-4x). The floor is in
+     fit-view pixels and grows with the map zoom (setZoom), so at 2x a man is
+     drawn twice as large like the terrain around him; before, the floor held
+     him at the same screen size at every zoom on the 1.2 km map. */
+  var TRENCH_SCALE = 0.75,
+    zoomFloor = 1;
+  function setZoom(zoom) {
+    zoomFloor = zoom > 0 ? zoom : 1;
+  }
   function figureSize(scale) {
-    return Math.max(16, 2.6 * scale);
+    return Math.max(16 * zoomFloor, 2.6 * scale);
   }
   /* Seen from above, a man lower to the ground reads a little smaller:
      crouched 90%, prone 86% of a standing man. The prone footprint the world
@@ -461,6 +468,7 @@
     drawCorpse: drawCorpse,
     make: make,
     makeCorpse: makeCorpse,
-    setShadowLayer: setShadowLayer
+    setShadowLayer: setShadowLayer,
+    setZoom: setZoom
   };
 });
