@@ -268,6 +268,17 @@
         col = 'rgba(' + Math.round(70 + 50 * fresh) + ',' + Math.round(9 + 6 * fresh) + ',10,.8)';
       ctx.fillStyle = col;
       if (m.kind === 'drip') {
+        // Drops soak in and are gone in about a minute and a half.
+        var dripFade = 1 - age / 90;
+        if (dripFade <= 0) continue;
+        ctx.fillStyle =
+          'rgba(' +
+          Math.round(70 + 50 * fresh) +
+          ',' +
+          Math.round(9 + 6 * fresh) +
+          ',10,' +
+          (0.8 * dripFade).toFixed(3) +
+          ')';
         ctx.beginPath();
         ctx.arc(p[0], p[1], Math.max(0.8, (0.08 + 0.08 * m.s) * scale), 0, Math.PI * 2);
         ctx.fill();

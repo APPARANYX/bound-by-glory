@@ -886,6 +886,8 @@
       if (!terrain.featureAt) return;
       var f = terrain.featureAt(b.x, b.z),
         inT = !!(f && f.type === 'trench');
+      // The trench line through here, for lying along it (see turnBody).
+      b.trenchAxis = inT ? Math.atan2(f.x2 - f.x, f.z2 - f.z) : null;
       if (b.inTrench != null && inT !== b.inTrench) {
         b.climb = { dir: inT ? 'in' : 'out', from: time, until: time + (inT ? 0.6 : 1.0) };
         if (!inT) b.stamina = Math.max(0, (b.stamina == null ? 1 : b.stamina) - 0.06);
@@ -917,6 +919,17 @@
       if (it.aim != null) want = it.aim;
       else if ((b.vx || 0) * (b.vx || 0) + (b.vz || 0) * (b.vz || 0) > 0.09) want = Math.atan2(b.vx, b.vz);
       b.turned = 0;
+      /* Lying in a trench he lies along it: within 25 degrees of the trench
+         line, whichever way along it is nearer what he wants to face. A man
+         flat across a 4.8 m trench would have his rifle or boots in a wall. */
+      if (b.stance === 'prone' && b.trenchAxis != null) {
+        var ref = want != null ? want : b.heading || 0,
+          ax = b.trenchAxis;
+        if (Math.abs(angleDiff(ax, ref)) > Math.PI / 2) ax = wrapAngle(ax + Math.PI);
+        var off = angleDiff(ax, ref),
+          LIM = 0.44;
+        want = wrapAngle(ax + (off > LIM ? LIM : off < -LIM ? -LIM : off));
+      }
       if (want == null) return;
       var rate = (TURN[b.stance] || TURN.stand) * (rt.f.stress[b.idx] > 0.75 ? 0.8 : 1);
       var diff = angleDiff(b.heading || 0, want),
@@ -980,9 +993,26 @@
       var shooterPinned = rt.i.underFire[b.idx] ? 0.74 : 1;
       var settled = Math.max(0.55, 1 - (b.turned || 0) * 3);
       if (b.armHits) settled *= b.armHits > 1 ? 0.45 : 0.7; // a wounded arm shakes the aim
+      /* Below the parapet: a man crouched or lying in a 1.5 m trench or a
+         foxhole is out of the line of fire; rounds go over him. Only a
+         shooter on the lip (within 5 m, looking down in) or in the same
+         hole can hit him. Standing in a trench, only his head shows. */
+      var hole = terrain.featureAt ? terrain.featureAt(target.x, target.z) : null,
+        dug = !!(hole && (hole.type === 'trench' || hole.type === 'foxhole')),
+        sameHole = dug && terrain.featureAt(b.x, b.z) === hole,
+        headOnly = false;
+      if (dug && !sameHole && d > 5) {
+        if (target.stance !== 'stand') {
+          rt.signal(target.idx, 'suppressed', { x: b.x, z: b.z });
+          effects.push({ kind: 'miss', x: tx, z: tz, life: 0.12 });
+          return;
+        }
+        headOnly = true;
+      }
       var hit =
         rng.next() <
-        base *
+        (headOnly ? 0.35 : 1) *
+          base *
           rangeFactor *
           shooterStance *
           targetStance *
@@ -991,9 +1021,10 @@
           shooterPinned *
           settled;
       if (hit) {
-        var wound = woundFor(target);
+        var wound = headOnly ? { part: 'head', damage: 100 } : woundFor(target);
         target.hp -= wound.damage;
         target.hitFlash = 0.15;
+        target.hitAt = time;
         stats.hits++;
         stats.hitsBy[wound.part]++;
         if (wound.part === 'leg') target.legHits = (target.legHits || 0) + 1;
@@ -1042,11 +1073,23 @@
         s: amount
       });
     }
+    /* A badly wounded man (under 40 hp) leaves the odd drop as he moves:
+       irregular gaps of 2.5-7 m, a little to either side, and only for about
+       40 s after his last wound, when the bleeding slows. Evenly spaced
+       drops forever read as dotted lines across the map. */
     function dripBlood(b) {
-      if (b.hp >= 60 || !b.moving) return;
-      if ((b.travel || 0) - (b.dripAt || 0) < 1.6 + (b.hp / 60) * 2) return;
+      if (b.hp >= 40 || !b.moving || time - (b.hitAt || -1e9) > 40) return;
+      var h = hash01(b.idx * 3.7 + (b.dripN || 0) * 1.3);
+      if ((b.travel || 0) - (b.dripAt || 0) < 2.5 + h * 4.5) return;
       b.dripAt = b.travel;
-      mark({ kind: 'drip', x: b.x, z: b.z, s: 1 - b.hp / 60 });
+      b.dripN = (b.dripN || 0) + 1;
+      var side = (h - 0.5) * 0.6;
+      mark({
+        kind: 'drip',
+        x: b.x + Math.cos(b.heading || 0) * side,
+        z: b.z - Math.sin(b.heading || 0) * side,
+        s: 1 - b.hp / 40
+      });
     }
 
     /* Hit location, after Rainbow Six: Rogue Spear's model where one bullet can
@@ -1173,7 +1216,7 @@
     function throwGrenade(b, it) {
       if (time < rt.f.throwAt[b.idx] || rt.f.grenades[b.idx] <= 0) return;
       var d = dist(b.x, b.z, it.throwX, it.throwZ);
-      if (d < 5 || d > 68) return;
+      if (d < 5 || d > 40) return; // no man throws a 0.6 kg grenade farther
       rt.f.grenades[b.idx]--;
       rt.f.throwAt[b.idx] = time + 14 + rng.next() * 6;
       var parent = rt.i.parent[b.idx];
@@ -1258,6 +1301,7 @@
           b.hp -= damage;
           if (b.hp <= INCAPACITATED) b.hp = 0;
           b.hitFlash = 0.2;
+          b.hitAt = time;
           stats.grenadeHits++;
           rt.signal(b.idx, damage > 18 ? 'hit' : 'suppressed', { x: g.tx, z: g.tz });
           bloodAt(b.x, b.z, Math.atan2(b.x - g.tx, b.z - g.tz), damage > 40 ? 1.4 : 0.8);
@@ -1388,6 +1432,7 @@
         turnBody(b, it, dt);
         b.aimHeading = b.heading; // one facing: sprite, sight and rifle agree
         moveBody(b, it, dt);
+        if (!b.moving) trenchEdge(b); // men placed or standing in a trench know it too
         settleProne(b);
         var stepLen = Math.hypot(b.x - b.previous.x, b.z - b.previous.z);
         b.travel = (b.travel || 0) + stepLen;

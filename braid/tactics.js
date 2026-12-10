@@ -22,6 +22,9 @@
 
   var K = Braid.KIND;
   var ROLE = { rifleman: 0, gunner: 1, scout: 2, sergeant: 3 };
+  /* A good standing throw: about 35 m for the Mk II, a little more for the
+     M24 stick grenade. Beyond 20 m only against men in cover (see post). */
+  var GRENADE_REACH = 36;
   var TASK = { hold: 0, advance: 1, bound: 2, support: 3, withdraw: 4, regroup: 5, scout: 6, clear: 7 };
   var clamp = Braid.clamp;
   var dist = Braid.dist;
@@ -322,10 +325,13 @@
   }
 
   function teamOffset(c, o) {
-    var d = orderDir(o),
-      p = c.rt.i.parent[c.i],
-      mates = p >= 0 ? livingChildren(c.rt, p, c.rt.i.team[c.i]) : [c.i],
-      slot = Math.max(0, mates.indexOf(c.i)),
+    return teamOffsetOf(c.rt, c.i, orderDir(o));
+  }
+  // His place in his team's line, 5 m apart, across the direction d.
+  function teamOffsetOf(rt, i, d) {
+    var p = rt.i.parent[i],
+      mates = p >= 0 ? livingChildren(rt, p, rt.i.team[i]) : [i],
+      slot = Math.max(0, mates.indexOf(i)),
       lateral = (slot - (mates.length - 1) / 2) * 5;
     return { x: d.z * lateral, z: -d.x * lateral };
   }
@@ -795,6 +801,11 @@
       score: function (c) {
         // Arrived and dwelling: stay put and fight from it. Outranks everything
         // except an ordered bound, so cover is not abandoned the moment it works.
+        /* Clearing or holding a building: the stack against its wall and the
+           room are his cover. Leaving them for cover outside, then being sent
+           back, was the back-and-forth around contested farmhouses. Only a
+           grenade or panic takes him out of it. */
+        if (c.task && c.task.roleCode === TASK.clear) return 0;
         if (holdingSpot(c)) return 0.92;
         // Halfway there: a run he started is a run he finishes.
         if (enRoute(c)) return 1.0;
@@ -901,15 +912,28 @@
           return;
         }
         var me = null,
-          pos = 0;
-        for (var m = 0; m < q.list.length; m++) {
-          if (q.list[m].i === i) me = q.list[m];
-          else if (!q.list[m].go && !me) pos++;
-        }
+          pos = 0,
+          dr0 = B.doors[tk.door] || B.doors[0],
+          myD = dist(c.x, c.z, dr0.x, dr0.z);
+        for (var m = 0; m < q.list.length; m++) if (q.list[m].i === i) me = q.list[m];
         if (!me) {
+          /* He joins the stack in order of how near the door he is when he
+             arrives (filled from the door outward, so nobody squeezes past
+             the others along the wall), and keeps that place: places that
+             were re-sorted every think swapped men back and forth. */
           me = { i: i, seen: c.t, go: 0 };
-          q.list.push(me);
+          var at = q.list.length;
+          for (var m1 = 0; m1 < q.list.length; m1++) {
+            var o1 = q.list[m1];
+            if (o1.go) continue;
+            if (dist(f.x[o1.i], f.z[o1.i], dr0.x, dr0.z) > myD + 0.3) {
+              at = m1;
+              break;
+            }
+          }
+          q.list.splice(at, 0, me);
         }
+        for (var m2 = 0; m2 < q.list.length && q.list[m2] !== me; m2++) if (!q.list[m2].go) pos++;
         me.seen = c.t;
         if (me.go) {
           // Through the door and to his corner, fast.
@@ -1233,8 +1257,11 @@
       stressed = 0;
     for (var k = 0; k < movers.length; k++) {
       var j = movers[k];
-      // 12 m: the team arrives as a line about 15 m wide around the point.
-      if (dist(f.x[j], f.z[j], f.boundX[c.i], f.boundZ[c.i]) < 12) arrived++;
+      /* He has arrived when he is within 13 m of his own place in the line
+         (the bound point plus his offset). The bound action lets him take
+         cover up to 12 m from that place, so arrival must allow the same. */
+      var off = teamOffsetOf(rt, j, d);
+      if (dist(f.x[j], f.z[j], f.boundX[c.i] + off.x, f.boundZ[c.i] + off.z) < 13) arrived++;
       if (f.stress[j] > 0.75) stressed++;
     }
     var aborted = movers.length > 0 && stressed > movers.length * 0.5;
@@ -1242,7 +1269,19 @@
       !movers.length ||
       arrived >= Math.ceil(movers.length * 0.6) ||
       aborted ||
-      t - f.boundStart[c.i] > c.doctrine.boundMaxSeconds * (overwatch ? 2 : 1);
+      /* Time allowed: the doctrine limit, or the bound length (35 m walked,
+         16 m rushed) at a crouched tactical pace of ~1.6 m/s with corner and
+         cover stops, plus 6 s; whichever is longer (28 s / 16 s). */
+      t - f.boundStart[c.i] >
+        Math.max(c.doctrine.boundMaxSeconds * (overwatch ? 2 : 1), (overwatch ? 35 : 16) / 1.6 + 6);
+    if (done && rt.metrics) {
+      var why = aborted
+        ? 'boundsAborted'
+        : arrived >= Math.ceil(movers.length * 0.6)
+          ? 'boundsArrived'
+          : 'boundsTimedOut';
+      rt.metrics[why] = (rt.metrics[why] || 0) + 1;
+    }
     if (done) {
       if (!aborted) I.token[c.i] = 1 - I.token[c.i];
       I.boundState[c.i] = 0;
@@ -1633,6 +1672,10 @@
     else if (c.contact && c.threatDist < 160) next = 2;
     else if (want >= 0) next = want;
     else next = c.contact ? 1 : 0;
+    /* Indoors a man kneels at a window or corner; a room has no space to
+       lie out flat (his legs went through the walls). Only a grenade puts
+       him on the floor. */
+    if (next === 2 && name !== 'grenade' && coverNow && coverNow.feature === 'floor') next = 1;
     /* Posture hysteresis: getting down is quick (0.3 s), getting up again
        waits 0.8 s, so a flickering threat or cover judgement cannot make
        him bob. Moving, a grenade, panic and the duck cycle change it at once. */
@@ -1662,19 +1705,20 @@
     if (coverNow && coverNow.sheltered && !c.underFire) f.stress[c.i] = clamp(f.stress[c.i] - 0.018, 0, 1);
     if (c.friends >= 2 && !c.underFire) f.stress[c.i] = clamp(f.stress[c.i] - 0.006, 0, 1);
 
-    if (name !== 'clear') I.throw[c.i] = 0; // a clearing frag is set by the action
+    var clearFrag = name === 'clear' && I.throw[c.i] === 1; // the entry frag, set by the action
+    if (!clearFrag) I.throw[c.i] = 0;
     if (
-      name !== 'clear' &&
+      !clearFrag &&
       name !== 'break' &&
       name !== 'fallback' &&
       name !== 'grenade' &&
       f.grenades[c.i] > 0 &&
       c.t >= f.throwAt[c.i] &&
-      (I.parent[c.i] < 0 || c.t - f.squadGrenadeAt[I.parent[c.i]] >= 4) &&
+      (I.parent[c.i] < 0 || c.t - f.squadGrenadeAt[I.parent[c.i]] >= 7) &&
       c.threat &&
       (c.threat.src === 0 || c.threat.conf > 0.5) &&
       c.threat.d > 8 &&
-      c.threat.d < 68
+      c.threat.d < GRENADE_REACH
     ) {
       var value = rt.adapter.grenadeValue ? rt.adapter.grenadeValue(rt.ext[c.i], c.threat.x, c.threat.z) : 0;
       var safe = true;
@@ -1690,7 +1734,11 @@
           }
         }
       }
-      if (value >= 0.5 && safe) {
+      /* A grenade is for an enemy the rifle cannot reach: in a hole, a
+         trench, a building or behind a wall (value >= 0.6), or one close
+         enough that a throw beats a shot (inside 20 m). A man in the open at
+         30 m is shot, not bombed. */
+      if (safe && (value >= 0.6 || c.threat.d < 20)) {
         I.throw[c.i] = 1;
         f.throwX[c.i] = c.threat.x;
         f.throwZ[c.i] = c.threat.z;
@@ -1771,7 +1819,11 @@
       f.safeZ[c.i] = c.z;
       f.safeAt[c.i] = c.t;
     }
-    if (!c.contact) {
+    /* A bound is dropped only when the squad is out of danger altogether.
+       Bounding overwatch runs before contact: clearing it whenever there was
+       no contact restarted it every think, 35 m ahead of wherever the squad
+       stood, so it could never be completed (881 started, 62 finished). */
+    if (!c.contact && !c.danger) {
       I.boundState[c.i] = 0;
       I.boundTeam[c.i] = -1;
     }

@@ -103,6 +103,14 @@
   /* The prone sprite's head is 6 sprite units (0.156 of its size) ahead of
      its centre; drawing it this far back puts the head on his position. */
   var PRONE_SHIFT = 6 / 38.4;
+  /* On-screen figure box: 2.6 m on the ground (the man, rifle and pack)
+     with a 16 px floor so squads stay readable on the whole map. There is
+     no upper cap: zoomed in, a man keeps his true size against walls and
+     trenches (the old 44 px cap made him a speck at 3-4x). */
+  var TRENCH_SCALE = 0.75;
+  function figureSize(scale) {
+    return Math.max(16, 2.6 * scale);
+  }
   /* Seen from above, a man lower to the ground reads a little smaller:
      crouched 90%, prone 86% of a standing man. The prone footprint the world
      keeps clear of walls is sized for the full figure, so it stays clear. */
@@ -276,7 +284,7 @@
      A man killed lying down just goes slack where he lies. */
   var FALL = 1.1;
   function drawCorpse(ctx, body, x, y, scale, now, layer) {
-    var base = Math.max(16, Math.min(44, 2.6 * scale)),
+    var base = figureSize(scale) * (body.inTrench ? TRENCH_SCALE : 1),
       age = Math.max(0, now - (body.diedAt || 0)),
       was = body.deathStance || 'stand',
       lying = was === 'prone',
@@ -388,7 +396,7 @@
     var phase = body.moving ? Math.floor(((body.travel || 0) / stride) * 24) % 24 : -1;
     // About 2.6 m on the ground (a man, his rifle and pack), never smaller
     // than a readable icon. Whole-map view shows squads; zoom in to see men.
-    var base = Math.max(16, Math.min(44, 2.6 * scale)),
+    var base = figureSize(scale),
       facing = !body.moving && body.aimHeading != null ? body.aimHeading : body.heading || 0,
       tr = transition(body, now),
       cl = climbing(body, now),
@@ -397,15 +405,19 @@
       dip = tr ? 1 - 0.06 * Math.sin(Math.PI * tr.p) : 1,
       lift = 0,
       climbStance = stance,
-      climbMul = 1;
+      // In a trench he is 1.5 m below the ground around him: drawn 25%
+      // smaller. Climbing out he grows back to full size, dropping in he
+      // shrinks to it, so the edge reads as a real step down.
+      depth = body.inTrench ? TRENCH_SCALE : 1,
+      climbMul = depth;
     if (cl) {
       var s = Math.sin(Math.PI * cl.p);
       if (cl.dir === 'out') {
         climbStance = stance === 'prone' ? 'prone' : 'crouch';
-        climbMul = 0.84 + 0.16 * cl.p + 0.06 * s;
+        climbMul = TRENCH_SCALE + (1 - TRENCH_SCALE) * cl.p + 0.05 * s;
         lift = 0.05 * s;
       } else {
-        climbMul = 1 - 0.14 * s;
+        climbMul = 1 - (1 - TRENCH_SCALE) * cl.p;
         lift = -0.03 * s;
       }
     }
