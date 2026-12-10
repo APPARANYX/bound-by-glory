@@ -461,17 +461,19 @@
         var dd = ox * ox + oz * oz;
         if (dd > 1e-6 && dd < 9) {
           var away = Math.sqrt(dd);
-          dir.x += (ox / away) * 0.45;
-          dir.z += (oz / away) * 0.45;
+          dir.x += (ox / away) * 0.45 * (1 - away / 3);
+          dir.z += (oz / away) * 0.45 * (1 - away / 3);
         }
       }
       var dl = Math.sqrt(dir.x * dir.x + dir.z * dir.z) || 1;
       dir.x /= dl;
       dir.z /= dl;
 
-      var step = speed * dt;
+      var step = Math.min(speed * dt, d);
       var baseAngle = Math.atan2(dir.x, dir.z);
-      var bias = Math.cos(baseAngle) >= 0 ? 1 : -1;
+      // Keep the chosen passing side through an obstacle encounter. The old
+      // hemisphere-dependent bias flipped abruptly when heading crossed east/west.
+      var bias = b.avoidSide || (b.idx % 2 ? 1 : -1);
       var angles = [0, bias * 0.6, -bias * 0.6, bias * 1.15, -bias * 1.15, bias * 1.55, -bias * 1.55];
       var moved = false;
       for (var a = 0; a < angles.length; a++) {
@@ -482,6 +484,8 @@
           b.x = nx;
           b.z = nz;
           b.heading = ang;
+          if (a > 0) b.avoidSide = Math.sign(angles[a]);
+          else b.avoidSide = 0;
           moved = true;
           break;
         }
@@ -507,8 +511,8 @@
         tx = target.x;
         tz = target.z;
       } else {
-        tx = b.x + Math.sin(b.aimHeading || b.heading) * 65;
-        tz = b.z + Math.cos(b.aimHeading || b.heading) * 65;
+        tx = b.x + Math.sin(b.aimHeading == null ? b.heading : b.aimHeading) * 65;
+        tz = b.z + Math.cos(b.aimHeading == null ? b.heading : b.aimHeading) * 65;
       }
       var d = dist(b.x, b.z, tx, tz);
       if (d > 120 || !los(b.x, b.z, tx, tz, b.stance, target ? target.stance : 'crouch')) return;
@@ -719,10 +723,12 @@
       for (var k = 0; k < all.length; k++) {
         var b = all[k];
         if (!b.alive) continue;
+        b.previous = { x: b.x, z: b.z, heading: b.heading, aimHeading: b.aimHeading, travel: b.travel || 0 };
         var it = rt.intent(b.idx);
         b.stance = it.stance;
         b.aimHeading = it.heading;
         moveBody(b, it, dt);
+        b.travel = (b.travel || 0) + Math.hypot(b.x - b.previous.x, b.z - b.previous.z);
         fireBody(b, it, dt);
         if (it.throw) throwGrenade(b, it);
         if (it.smoke) throwSmoke(b, it);

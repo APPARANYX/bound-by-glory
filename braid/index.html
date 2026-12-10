@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>BRAID — clean-room tactical AI</title>
     <link rel="icon" href="data:," />
     <style>
@@ -128,6 +128,160 @@
         font-size: 11px;
         margin-top: 10px;
       }
+
+      button,
+      select,
+      input:not([type='checkbox']),
+      summary {
+        min-height: 44px;
+      }
+      button,
+      select,
+      summary {
+        touch-action: manipulation;
+      }
+      button:focus-visible,
+      select:focus-visible,
+      input:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid #e7c377;
+        outline-offset: 2px;
+      }
+      .map-tools {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 6px 10px;
+        background: var(--panel);
+      }
+      .map-tools label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .map-tools span {
+        color: var(--dim);
+        font-size: 11px;
+      }
+      .map-viewport {
+        width: 100%;
+        aspect-ratio: 1;
+        overflow: auto;
+        overscroll-behavior-x: contain;
+      }
+      .map-viewport canvas {
+        width: calc(100% * var(--map-zoom, 1));
+        max-width: none;
+        height: auto;
+      }
+      .stage {
+        flex: 1;
+        min-width: 0;
+      }
+      .setup {
+        flex-basis: 100%;
+      }
+      .setup summary {
+        cursor: pointer;
+        padding: 10px 0;
+        color: var(--dim);
+      }
+      .setup-fields {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        padding: 8px 0;
+      }
+      .setup-fields label {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      select {
+        max-width: 100%;
+      }
+      .legend {
+        position: static;
+        margin: 0;
+        border-radius: 0;
+      }
+      .badge {
+        position: static;
+        padding: 8px 10px;
+      }
+      @media (max-width: 850px) {
+        main {
+          display: block;
+        }
+        .stage {
+          width: 100%;
+        }
+        aside {
+          width: 100%;
+          min-width: 0;
+          height: auto;
+          overflow: visible;
+          border-left: 0;
+          border-top: 1px solid var(--line);
+        }
+        header {
+          gap: 8px;
+          padding: 8px max(10px, env(safe-area-inset-left));
+        }
+        header .tag,
+        header .sub:not(#clock) {
+          display: none;
+        }
+        input:not([type='checkbox']),
+        select {
+          font-size: 16px;
+        }
+        .setup-fields {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .setup-fields select {
+          flex: 1;
+          min-width: 0;
+          width: 100%;
+        }
+        .tabs {
+          top: 0;
+          overflow-x: auto;
+        }
+        .tab {
+          padding-bottom: max(16px, env(safe-area-inset-bottom));
+        }
+        .grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .row {
+          overflow-wrap: anywhere;
+        }
+        .row span {
+          min-width: 0;
+        }
+        table {
+          table-layout: fixed;
+          font-size: 11px;
+          overflow-wrap: anywhere;
+        }
+        .overlay-toggles label {
+          display: flex;
+          align-items: center;
+          min-height: 44px;
+          gap: 6px;
+        }
+        input[type='checkbox'] {
+          width: 20px;
+          height: 20px;
+        }
+        .trace {
+          max-height: none;
+        }
+      }
     </style>
   </head>
   <body>
@@ -141,9 +295,9 @@
       <label
         >speed
         <select id="speed">
-          <option>1</option>
+          <option selected>1</option>
           <option>2</option>
-          <option selected>4</option>
+          <option>4</option>
           <option>8</option>
           <option>16</option>
         </select>
@@ -154,7 +308,27 @@
       <a href="lab.html" style="color: #a8e6b0; margin-left: auto">Open the full BRAID Lab →</a>
     </header>
     <main>
-      <canvas id="view" width="780" height="780"></canvas>
+      <section class="stage">
+        <div class="map-tools">
+          <label
+            >Zoom
+            <select id="mapZoom" aria-label="Battlefield zoom">
+              <option value="1">Fit</option>
+              <option value="2">2×</option>
+              <option value="3">3×</option>
+              <option value="4">4×</option>
+            </select></label
+          ><span>Zoom, then swipe to pan · tap a soldier</span>
+        </div>
+        <div
+          class="map-viewport"
+          id="mapViewport"
+          tabindex="0"
+          aria-label="Battlefield, scroll to pan when zoomed"
+        >
+          <canvas id="view" width="780" height="780"></canvas>
+        </div>
+      </section>
       <aside>
         <h2>Battle</h2>
         <div id="battle"></div>
@@ -172,9 +346,11 @@
     </main>
     <script src="braid.js"></script>
     <script src="tactics.js"></script>
+    <script src="terrain-art.js"></script>
     <script src="terrain.js"></script>
     <script src="world.js"></script>
     <script src="sprites.js"></script>
+    <script src="presentation.js"></script>
     <script>
       (function () {
         'use strict';
@@ -223,18 +399,6 @@
         }
         function draw() {
           ctx.clearRect(0, 0, W, W);
-          ctx.fillStyle = '#101612';
-          ctx.fillRect(0, 0, W, W);
-          ctx.strokeStyle = '#1b2620';
-          ctx.lineWidth = 1;
-          for (var g = 0; g <= 500; g += 50) {
-            var a = xy(g, 0),
-              b = xy(g, 500),
-              c = xy(0, g),
-              d = xy(500, g);
-            line(a, b, '#1b2620', 1);
-            line(c, d, '#1b2620', 1);
-          }
           battle.terrain.draw(ctx, xy, scale);
           for (var o = 0; o < battle.objectives.length; o++) {
             var ob = battle.objectives[o],
@@ -308,13 +472,10 @@
           for (var b = 0; b < battle.order.length; b++) {
             var body = battle.bodies[battle.order[b]];
             if (!body.alive) continue;
-            var p = xy(body.x, body.z),
+            var pose = BraidPresentation.pose(body, running && !battle.ended ? accumulator / battle.dt : 1);
+            var p = xy(pose.x, pose.z),
               it = battle.rt.intent(body.idx);
-            BraidSprites.draw(ctx, body, p[0], p[1], scale, body.id === selected, battle.time);
-            if (it.fire) {
-              ctx.fillStyle = '#ffd77a';
-              ctx.fillRect(p[0] - 1, p[1] - 15, 2, 3);
-            }
+            BraidSprites.draw(ctx, pose, p[0], p[1], scale, body.id === selected, battle.time);
           }
           if (selected && document.getElementById('beliefs').checked) {
             var idx = battle.rt.idOf(selected);
@@ -430,7 +591,7 @@
           var x = ((ev.clientX - rect.left) * (canvas.width / rect.width)) / scale;
           var z = 500 - ((ev.clientY - rect.top) * (canvas.height / rect.height)) / scale;
           var best = null,
-            bd = 18;
+            bd = (22 * canvas.width) / rect.width / scale;
           for (var k = 0; k < battle.order.length; k++) {
             var b = battle.bodies[battle.order[k]];
             if (!b.alive) continue;
@@ -472,5 +633,6 @@
         requestAnimationFrame(frame);
       })();
     </script>
+    <script src="responsive-ui.js"></script>
   </body>
 </html>

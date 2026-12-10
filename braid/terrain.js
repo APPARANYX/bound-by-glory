@@ -11,9 +11,9 @@
  * owns the geometry; BRAID never reads it directly.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.BraidTerrain = factory();
-})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./terrain-art.js'));
+  else root.BraidTerrain = factory(root.BraidTerrainArt);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Art) {
   'use strict';
 
   function clamp(v, a, b) {
@@ -244,102 +244,9 @@
       return best;
     }
 
+    var paint = Art.painter();
     function draw(ctx, xy, scale) {
-      for (var k = 0; k < features.length; k++) {
-        var f = features[k];
-        if (f.type === 'trench') {
-          var a = xy(f.x, f.z),
-            b = xy(f.x2, f.z2);
-          ctx.lineCap = 'round';
-          ctx.strokeStyle = '#2a2119';
-          ctx.lineWidth = f.w * 2 * scale;
-          ctx.beginPath();
-          ctx.moveTo(a[0], a[1]);
-          ctx.lineTo(b[0], b[1]);
-          ctx.stroke();
-          ctx.strokeStyle = '#766145';
-          ctx.lineWidth = 1.5;
-          ctx.setLineDash([5, 5]);
-          ctx.beginPath();
-          ctx.moveTo(a[0], a[1]);
-          ctx.lineTo(b[0], b[1]);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.strokeStyle = '#9b8760';
-          ctx.lineWidth = 2;
-          var dx = b[0] - a[0],
-            dz = b[1] - a[1],
-            len = Math.sqrt(dx * dx + dz * dz) || 1;
-          var nx = (-dz / len) * f.w * scale,
-            nz = (dx / len) * f.w * scale;
-          for (var p = 0; p <= 1.001; p += 0.12) {
-            var px = a[0] + dx * p,
-              pz = a[1] + dz * p;
-            ctx.beginPath();
-            ctx.moveTo(px + nx, pz + nz);
-            ctx.lineTo(px - nx, pz - nz);
-            ctx.stroke();
-          }
-        } else if (f.type === 'foxhole' || f.type === 'crater') {
-          var p = xy(f.x, f.z);
-          ctx.fillStyle = f.type === 'foxhole' ? '#1c1712' : '#352b20';
-          ctx.strokeStyle = f.type === 'foxhole' ? '#8a7451' : '#6d5940';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(p[0], p[1], f.r * scale, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.strokeStyle = 'rgba(210,190,150,.25)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.arc(p[0] - 1, p[1] - 1, f.r * scale * 0.62, 0, Math.PI * 2);
-          ctx.stroke();
-        } else if (f.type === 'wall') {
-          var p = xy(f.x, f.z);
-          ctx.fillStyle = 'rgba(0,0,0,.22)';
-          ctx.beginPath();
-          ctx.arc(p[0] + 2, p[1] + 2, f.r * scale, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#6c685e';
-          ctx.strokeStyle = '#99917f';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.arc(p[0], p[1], f.r * scale, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.strokeStyle = 'rgba(40,36,30,.45)';
-          ctx.lineWidth = 1;
-          for (var a = 0.35; a < f.r; a += 1.2) {
-            ctx.beginPath();
-            ctx.arc(p[0], p[1], a * scale, 0, Math.PI * 2);
-            ctx.stroke();
-          }
-        } else {
-          var p = xy(f.x, f.z);
-          ctx.fillStyle = '#263a29';
-          ctx.strokeStyle = '#425c3c';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.arc(p[0], p[1], f.r * scale, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = 'rgba(90,120,70,.35)';
-          for (var h = 0; h < 6; h++) {
-            var ang = h * 1.7 + f.x;
-            var rr = f.r * (0.25 + 0.12 * (h % 3));
-            ctx.beginPath();
-            ctx.arc(
-              p[0] + Math.cos(ang) * rr * scale,
-              p[1] + Math.sin(ang) * rr * scale,
-              f.r * 0.32 * scale,
-              0,
-              Math.PI * 2
-            );
-            ctx.fill();
-          }
-        }
-      }
-      ctx.lineCap = 'butt';
+      paint(ctx, xy, scale, features, size);
     }
 
     return {

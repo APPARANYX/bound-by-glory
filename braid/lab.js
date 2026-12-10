@@ -105,7 +105,7 @@
     view: 'A',
     running: false,
     selected: null,
-    speed: 2,
+    speed: 1,
     accumulator: 0,
     last: performance.now(),
     lastPanel: 0
@@ -152,6 +152,7 @@
 
   function reset() {
     state.a = makeBattle('A');
+    el('compareResults').textContent = '';
     state.b = null;
     state.view = 'A';
     state.selected = null;
@@ -203,12 +204,6 @@
 
   function draw(b) {
     ctx.clearRect(0, 0, W, W);
-    ctx.fillStyle = '#0e1511';
-    ctx.fillRect(0, 0, W, W);
-    for (var g = 0; g <= 500; g += 50) {
-      line(xy(g, 0), xy(g, 500), '#1a251e', 1);
-      line(xy(0, g), xy(500, g), '#1a251e', 1);
-    }
     b.terrain.draw(ctx, xy, scale);
     for (var o = 0; o < b.objectives.length; o++) {
       var ob = b.objectives[o];
@@ -323,13 +318,10 @@
     for (var n = 0; n < b.order.length; n++) {
       var body = b.bodies[b.order[n]];
       if (!body.alive) continue;
-      var bp = xy(body.x, body.z),
+      var pose = BraidPresentation.pose(body, state.running && !b.ended ? state.accumulator / b.dt : 1);
+      var bp = xy(pose.x, pose.z),
         it = b.rt.intent(body.idx);
-      BraidSprites.draw(ctx, body, bp[0], bp[1], scale, body.id === selected, b.time);
-      if (it.fire) {
-        ctx.fillStyle = '#ffd77a';
-        ctx.fillRect(bp[0] - 1, bp[1] - 15, 2, 3);
-      }
+      BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time);
       if (body.hp < 70) {
         ctx.fillStyle = '#3a2020';
         ctx.fillRect(bp[0] - 7, bp[1] + 11, 14, 2);
@@ -374,7 +366,7 @@
         ctx.fillStyle = 'rgba(190,230,200,.055)';
         ctx.beginPath();
         ctx.moveTo(vp[0], vp[1]);
-        ctx.arc(vp[0], vp[1], 112 * scale, -h - Math.PI / 2 - 1.18, -h - Math.PI / 2 + 1.18);
+        ctx.arc(vp[0], vp[1], 112 * scale, h - Math.PI / 2 - 1.18, h - Math.PI / 2 + 1.18);
         ctx.closePath();
         ctx.fill();
       }
@@ -585,7 +577,7 @@
       function cmp(label, a, b) {
         return '<tr><td>' + label + '</td><td>' + a + '</td><td>' + b + '</td></tr>';
       }
-      el('compare').innerHTML =
+      el('compareResults').innerHTML =
         '<div class="note">A = ' +
         DOCTRINES[el('doctrine').value].label +
         ' · B = ' +
@@ -623,7 +615,7 @@
     var x = ((ev.clientX - rect.left) * (canvas.width / rect.width)) / scale;
     var z = 500 - ((ev.clientY - rect.top) * (canvas.height / rect.height)) / scale;
     var best = null,
-      bd = 14;
+      bd = (22 * canvas.width) / rect.width / scale;
     for (var k = 0; k < b.order.length; k++) {
       var body = b.bodies[b.order[k]];
       if (!body.alive) continue;
@@ -634,7 +626,7 @@
       }
     }
     if (!best) {
-      bd = 16;
+      bd = (22 * canvas.width) / rect.width / scale;
       for (var s = 0; s < b.rt.n; s++) {
         if (b.rt.i.kind[s] !== Braid.KIND.SQUAD || !b.rt.i.alive[s]) continue;
         var d2 = Math.hypot(b.rt.f.x[s] - x, b.rt.f.z[s] - z);
@@ -733,16 +725,23 @@
   function frame(now) {
     var realDt = Math.min(0.12, (now - state.last) / 1000);
     state.last = now;
-    if (state.running && state.a && !state.a.ended) {
+    if (state.running && state.a && (!state.a.ended || (state.b && !state.b.ended))) {
       state.accumulator += realDt * state.speed;
       var steps = 0;
-      while (state.accumulator >= state.a.dt && steps < 100 && !state.a.ended) {
-        state.a.step();
+      while (
+        state.accumulator >= state.a.dt &&
+        steps < 100 &&
+        (!state.a.ended || (state.b && !state.b.ended))
+      ) {
+        if (!state.a.ended) state.a.step();
         if (state.b && !state.b.ended) state.b.step();
         state.accumulator -= state.a.dt;
         steps++;
       }
-      if (state.a.ended) state.running = false;
+      if (state.a.ended && (!state.b || state.b.ended)) {
+        state.running = false;
+        el('run').textContent = 'Run';
+      }
     }
     if (state.a) {
       draw(battle());

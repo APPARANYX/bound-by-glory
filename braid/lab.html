@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>BRAID Lab — tactical AI workbench</title>
     <link rel="icon" href="data:," />
     <style>
@@ -219,7 +219,7 @@
         color: #5d6e64;
       }
       #selected,
-      #compare {
+      #compareResults {
         white-space: normal;
       }
       .trace {
@@ -251,34 +251,193 @@
       .overlay-toggles label {
         color: var(--dim);
       }
+
+      button,
+      select,
+      input:not([type='checkbox']),
+      summary {
+        min-height: 44px;
+      }
+      button,
+      select,
+      summary {
+        touch-action: manipulation;
+      }
+      button:focus-visible,
+      select:focus-visible,
+      input:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid #e7c377;
+        outline-offset: 2px;
+      }
+      .map-tools {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 6px 10px;
+        background: var(--panel);
+      }
+      .map-tools label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .map-tools span {
+        color: var(--dim);
+        font-size: 11px;
+      }
+      .map-viewport {
+        width: 100%;
+        aspect-ratio: 1;
+        overflow: auto;
+        overscroll-behavior-x: contain;
+      }
+      .map-viewport canvas {
+        width: calc(100% * var(--map-zoom, 1));
+        max-width: none;
+        height: auto;
+      }
+      .stage {
+        flex: 1;
+        min-width: 0;
+      }
+      .setup {
+        flex-basis: 100%;
+      }
+      .setup summary {
+        cursor: pointer;
+        padding: 10px 0;
+        color: var(--dim);
+      }
+      .setup-fields {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        padding: 8px 0;
+      }
+      .setup-fields label {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      select {
+        max-width: 100%;
+      }
+      .legend {
+        position: static;
+        margin: 0;
+        border-radius: 0;
+      }
+      .badge {
+        position: static;
+        padding: 8px 10px;
+      }
+      @media (max-width: 850px) {
+        main {
+          display: block;
+        }
+        .stage {
+          width: 100%;
+        }
+        aside {
+          width: 100%;
+          min-width: 0;
+          height: auto;
+          overflow: visible;
+          border-left: 0;
+          border-top: 1px solid var(--line);
+        }
+        header {
+          gap: 8px;
+          padding: 8px max(10px, env(safe-area-inset-left));
+        }
+        header .tag,
+        header .sub:not(#clock) {
+          display: none;
+        }
+        input:not([type='checkbox']),
+        select {
+          font-size: 16px;
+        }
+        .setup-fields {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .setup-fields select {
+          flex: 1;
+          min-width: 0;
+          width: 100%;
+        }
+        .tabs {
+          top: 0;
+          overflow-x: auto;
+        }
+        .tab {
+          padding-bottom: max(16px, env(safe-area-inset-bottom));
+        }
+        .grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .row {
+          overflow-wrap: anywhere;
+        }
+        .row span {
+          min-width: 0;
+        }
+        table {
+          table-layout: fixed;
+          font-size: 11px;
+          overflow-wrap: anywhere;
+        }
+        .overlay-toggles label {
+          display: flex;
+          align-items: center;
+          min-height: 44px;
+          gap: 6px;
+        }
+        input[type='checkbox'] {
+          width: 20px;
+          height: 20px;
+        }
+        .trace {
+          max-height: none;
+        }
+      }
     </style>
   </head>
   <body>
     <header>
       <b>BRAID LAB</b>
       <span class="tag">clean-room tactical AI workbench</span>
-      <label
-        >scenario
-        <select id="scenario">
-          <option value="meeting">Meeting engagement</option>
-          <option value="defense">Deliberate attack vs prepared defense</option>
-          <option value="trench">Trench line</option>
-          <option value="strongpoint">Strongpoint assault</option>
-          <option value="cutoff">Cut-off man</option>
-          <option value="open-cover">Mixed cover / trench drill</option>
-          <option value="command-delay">Command delay</option>
-          <option value="duel">Single-squad duel</option>
-        </select>
-      </label>
-      <label>seed <input id="seed" type="number" value="7" style="width: 64px" /></label>
-      <label
-        >doctrine
-        <select id="doctrine">
-          <option value="balanced">Balanced</option>
-          <option value="cautious">Cautious</option>
-          <option value="aggressive">Aggressive</option>
-        </select>
-      </label>
+      <details class="setup">
+        <summary>Scenario &amp; setup</summary>
+        <div class="setup-fields">
+          <label
+            >scenario
+            <select id="scenario">
+              <option value="meeting">Meeting engagement</option>
+              <option value="defense">Deliberate attack vs prepared defense</option>
+              <option value="trench">Trench line</option>
+              <option value="strongpoint">Strongpoint assault</option>
+              <option value="cutoff">Cut-off man</option>
+              <option value="open-cover">Mixed cover / trench drill</option>
+              <option value="command-delay">Command delay</option>
+              <option value="duel">Single-squad duel</option>
+            </select>
+          </label>
+          <label>seed <input id="seed" type="number" value="7" style="width: 64px" /></label>
+          <label
+            >doctrine
+            <select id="doctrine">
+              <option value="balanced">Balanced</option>
+              <option value="cautious">Cautious</option>
+              <option value="aggressive">Aggressive</option>
+            </select>
+          </label>
+        </div>
+      </details>
       <button id="run" class="primary">Run</button>
       <button id="pause">Pause</button>
       <button id="step">Step</button>
@@ -288,8 +447,8 @@
         <select id="speed">
           <option>0.25</option>
           <option>0.5</option>
-          <option>1</option>
-          <option selected>2</option>
+          <option selected>1</option>
+          <option>2</option>
           <option>4</option>
           <option>8</option>
           <option>16</option>
@@ -300,11 +459,29 @@
     </header>
     <main>
       <section class="stage">
-        <canvas id="view" width="800" height="800"></canvas>
+        <div class="map-tools">
+          <label
+            >Zoom
+            <select id="mapZoom" aria-label="Battlefield zoom">
+              <option value="1">Fit</option>
+              <option value="2">2×</option>
+              <option value="3">3×</option>
+              <option value="4">4×</option>
+            </select></label
+          ><span>Zoom, then swipe to pan · tap a soldier</span>
+        </div>
+        <div
+          class="map-viewport"
+          id="mapViewport"
+          tabindex="0"
+          aria-label="Battlefield, scroll to pan when zoomed"
+        >
+          <canvas id="view" width="800" height="800"></canvas>
+        </div>
         <div class="badge" id="badge">A · balanced</div>
         <div class="legend">
-          blue US · red GE · green hedges · grey walls · brown trenches/foxholes/craters<br />
-          click a soldier to inspect beliefs, terrain and candidate decisions
+          blue marker US · warm marker GE · green hedges · grey walls · brown trenches/foxholes/craters<br />
+          tap a soldier to inspect beliefs, terrain and candidate decisions
         </div>
       </section>
       <aside>
@@ -318,7 +495,7 @@
           <h2>Scenario</h2>
           <div class="note" id="scenarioNote"></div>
           <div class="overlay-toggles">
-            <label><input type="checkbox" id="showOrders" checked /> orders</label>
+            <label><input type="checkbox" id="showOrders" /> orders</label>
             <label><input type="checkbox" id="showBeliefs" checked /> beliefs</label>
             <label><input type="checkbox" id="showCover" checked /> cover</label>
             <label><input type="checkbox" id="showVision" /> vision</label>
@@ -366,15 +543,18 @@
             <button id="viewA" class="active">View A</button>
             <button id="viewB">View B</button>
           </div>
-          <div id="compare" style="margin-top: 10px"></div>
+          <div id="compareResults" style="margin-top: 10px"></div>
         </section>
       </aside>
     </main>
     <script src="braid.js"></script>
     <script src="tactics.js"></script>
+    <script src="terrain-art.js"></script>
     <script src="terrain.js"></script>
     <script src="world.js"></script>
     <script src="sprites.js"></script>
+    <script src="presentation.js"></script>
     <script src="lab.js"></script>
+    <script src="responsive-ui.js"></script>
   </body>
 </html>
