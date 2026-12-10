@@ -320,6 +320,22 @@ test('?stableStandDown=0 restores the old hold finish on a bare contact flap', (
   }
 });
 
+test('an owner-ended hold is cleaned up even during bare contact', () => {
+  for (const viaMissionTick of [false, true]) {
+    const { w, man, hold } = finalLegHold();
+    assert.ok(hold, 'the man has a live hold action');
+    w.r.BattleMovementResolver.clearCombat(man);
+    w.r.BattleTacticalContactSkills.wants = () => false;
+    w.q.inContact = true;
+    man.target = null;
+    w.b.time += 0.15;
+    if (viaMissionTick) missionTick(w);
+    else w.TC.dispatch(w.b, w.q, 'squadCommand');
+    const live = (w.TC.summary(w.b).live || []).filter(a => a.actorId === String(man.id));
+    assert.equal(live.length, 0, 'the stale hold action is finished, not kept');
+  }
+});
+
 test('a refusal is listed while it lasts and asked again once it clears, with no retry of accepted orders', () => {
   const w = world();
   w.systems['tactical-march-provider'].onBattleStart(w.b);

@@ -66,6 +66,25 @@
        the man's locomotion, so keeping the march action parked would block the skill's own order. */
     return why === 'unconfirmed-personal-contact';
   }
+  /* A movement.hold action is already a stationary locomotion claim, not a movement.move order.
+     Keep it through a bare contact flap; a real skill/station/ambush handoff still ends it. An
+     owner-ended hold is cleaned up regardless of the yield, so it cannot linger through contact. */
+  function holdYield(ctx, st, id, cur, why) {
+    var stage = ctx.stage(cur.actionId);
+    if (!stage || stage.stage === 'cancelled') {
+      ctx.finish(cur.actionId, stage ? stage.reason : 'owner-ended');
+      st.men.delete(id);
+      if (st.stopped) st.stopped.delete(id);
+      return;
+    }
+    if (STABLE_STAND_DOWN && transientStandDown(why)) {
+      if (st.stopped) st.stopped.delete(id);
+      return;
+    }
+    ctx.finish(cur.actionId, why);
+    st.men.delete(id);
+    if (st.stopped) st.stopped.delete(id);
+  }
   function latchStandDown(man, cur, actionId, why) {
     var Q = root.BattleSquadStability,
       M = Q && Q.controllerMovement;
@@ -450,16 +469,7 @@
           return;
         }
         if (cur.kind === 'hold') {
-          /* A hold is already a stationary locomotion claim, not a movement.move order. A bare
-             contact flap keeps it; a real skill/station/ambush handoff still ends it. Rollback
-             restores the old finish/re-publish behavior. */
-          if (STABLE_STAND_DOWN && transientStandDown(why)) {
-            if (st.stopped) st.stopped.delete(id);
-            return;
-          }
-          ctx.finish(cur.actionId, why);
-          st.men.delete(id);
-          if (st.stopped) st.stopped.delete(id);
+          holdYield(ctx, st, id, cur, why);
           return;
         }
         if (transientStandDown(why) && latchStandDown(cur.man, cur, cur.actionId, why)) {
@@ -488,16 +498,7 @@
         why = yields(sq, s, ctx.sim);
       if (why) {
         if (cur && cur.kind === 'hold') {
-          /* A hold is already a stationary locomotion claim, not a movement.move order. A bare
-             contact flap keeps it; a real skill/station/ambush handoff still ends it. Rollback
-             restores the old finish/re-publish behavior. */
-          if (STABLE_STAND_DOWN && transientStandDown(why)) {
-            st.stopped.delete(id);
-            continue;
-          }
-          ctx.finish(cur.actionId, why);
-          st.men.delete(id);
-          st.stopped.delete(id);
+          holdYield(ctx, st, id, cur, why);
           continue;
         }
         if (cur && transientStandDown(why) && latchStandDown(s, cur, cur.actionId, why)) {
