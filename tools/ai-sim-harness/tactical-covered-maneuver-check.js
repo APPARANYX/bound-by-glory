@@ -620,7 +620,8 @@ test('retreat retains a real firing holder, moves backward, selects another move
   assert.equal(live(w, 'combat.bound').length, 0);
   assert.equal(live(w, 'maneuver.cover').length, 0);
   assert.equal(w.q.state, 'retreat');
-  assert.ok(w.q.members.some(s => s._movementResolver?.last?.kind === 'retreat'));
+  /* The Squad Leader's retreat order reaches the men by Command Reception (spec 004 S3), not on this tick. */
+  until(w, () => w.q.members.some(s => s._movementResolver?.last?.kind === 'retreat'), 5);
   clean(w);
 });
 test('a movement publication cannot execute before the mover personally adopts its envelope', () => {

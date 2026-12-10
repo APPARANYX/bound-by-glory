@@ -717,6 +717,8 @@
       return MOVEMENT_ON;
     },
     canDeliverMovement: canDeliverMovement,
+    /* A man's recognition scale (stats and stress), read-only: the personal retreat's cues pay it too. */
+    recognitionScale: recognitionScale,
     relayEnabled: function () {
       return RELAY_ON;
     },

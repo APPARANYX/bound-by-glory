@@ -144,6 +144,19 @@
       action: 'the posture owner may choose prone for him; other classes crouch',
       rank: 'survival',
       flag: '?soldierSkills=0 returns the gate to Engagement PRONE_ROLES (same members)'
+    },
+    {
+      /* Spec 004 S3. Starts from his own perception (a squadmate seen pulling back, or the cut-off checklist), so
+         it is his own skill; once started it ranks as a received retreat. */
+      id: 'fall-back',
+      kind: 'retained',
+      classes: 'all',
+      trigger: 'a squadmate seen pulling back, or cut off (no squadmate seen or heard, callout unanswered)',
+      owner: 'battle/modules/18b-personal-retreat.js',
+      action:
+        'fall back cover to cover to the last safe point he knew (16 survival publication, resolver retreat)',
+      rank: 'received-retreat',
+      flag: '?personalRetreat=0'
     }
   ]);
 

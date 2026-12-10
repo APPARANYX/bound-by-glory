@@ -79,7 +79,13 @@
     }
     function engagementLive(s, battle) {
       var q = s.squad;
-      if (!q || battle.winner || q.state === 'retreat') return false;
+      var PR = root.BattlePersonalRetreat;
+      if (
+        !q ||
+        battle.winner ||
+        (PR && PR.enabled() ? PR.retreating(s, battle, true) : q.state === 'retreat')
+      )
+        return false;
       if (q.inContact || q.clearContact) return true; // clearing the last contact is still the engagement
       var api = SA(),
         c = api && api.squadContact ? api.squadContact(q, battle) : q.contact;

@@ -10,8 +10,10 @@ console.log = (...a) => (typeof a[0] === 'string' && a[0][0] === '[' ? undefined
 
 function world(search) {
   H.resetIds();
+  /* ?personalRetreat=0: the squad's retreat is set by hand and reaches him at once; how it reaches him is
+     retreat-reception-gap-check.js. This check is about what the retreat's end does to his posture. */
   const r = H.bootstrap({
-    search: search || '?stressAct=0&fireControl=1&commandPosture=1',
+    search: (search || '?stressAct=0&fireControl=1&commandPosture=1') + '&personalRetreat=0',
     stats: true,
     ownedSquads: true
   });

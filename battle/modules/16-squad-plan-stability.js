@@ -1085,7 +1085,17 @@
           dist(next, sq.baseHome) <= ORDER_PUBLISH_EPS
         );
       }
-      if (!(urgent && (root.SquadAI.isExtractionToHome(sq) || lostContact)))
+      /* Spec 004 S3: a man who saw his squad pull back or found himself cut off falls back on his own to the
+         last safe point he knew. The personal retreat owner (18b) must hold that fall-back for him. */
+      var PR = root.BattlePersonalRetreat,
+        personal = !!(
+          opt.personalFallBack &&
+          PR &&
+          PR.fallingBack(s, battle) &&
+          PR.fallBackPoint(s, battle) &&
+          dist(next, PR.fallBackPoint(s, battle)) <= ORDER_PUBLISH_EPS
+        );
+      if (!(urgent && (root.SquadAI.isExtractionToHome(sq) || lostContact || personal)))
         throw new Error(
           'Survival movement is restricted to remnant extraction or a disconnected retreat to a known base'
         );
@@ -2873,8 +2883,27 @@
     onBattleRestart: start,
     onCommanderTick: commanderTick
   });
+  /* Spec 004 S3: the one entry for a man's own fall-back (module 18b), through the survival publication. */
+  function personalFallBack(s, battle, next) {
+    var sq = s && s.squad;
+    if (!sq || !battle || s.dead || s.isPlayer || !point(next)) return false;
+    return publishPersonalMovement(
+      sq,
+      battle,
+      s,
+      point(next),
+      'personal-fall-back',
+      true,
+      'retreat',
+      'soldier initiative: fall back to the last safe point he knew',
+      publishStats(battle),
+      { survivalFallback: true, personalFallBack: true }
+    );
+  }
+
   root.BattleSquadStability = {
     version: '1.9-m3c-leaderless-intent',
+    personalFallBack: personalFallBack,
     /* The owner entry for a controller's personal movement order (13b); see controllerMove above. */
     /* The Squad Leader asks the General for a new task (hold, support and regroup missions only). */
     requestReview: requestReview,

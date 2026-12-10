@@ -23,7 +23,11 @@
     incomingFire: {
       carries: 'unit, x, z, at, stance, precision, reason',
       consumer: 'Perception personal beliefs (shooter firing origin)'
-    }
+    },
+    /* Spec 004 S3: "anyone there?" A man running his cut-off checklist calls out; a squadmate who hears it
+       answers, and the answer travels back to him with its own delay and miss chance. Carries no fact
+       to Perception: it never replaces what a man heard of the enemy. */
+    checkIn: { carries: 'at', consumer: 'personal retreat cut-off checklist (module 18b)' }
   };
   var TUNING = {
     CALL_RANGE: 60, // m: a shout carries this far to be understood
@@ -138,6 +142,10 @@
         msg = d.msg,
         c = st.counts,
         outcome;
+      if (msg.kind === 'checkIn') {
+        settleCheckIn(st, d, battle);
+        continue;
+      }
       if (man.dead) outcome = 'dead';
       else if (NOT_LISTENING[engState(man)]) outcome = 'not-listening';
       else if (d.miss) outcome = 'missed';
@@ -174,6 +182,69 @@
     return st;
   }
 
+  /* A check-in heard by a squadmate is answered: his reply reaches the caller after SPEAK + distance /
+     sound + REACT, and the caller may miss it like any call (distance, gunfire, being under fire). The
+     answer time is kept per message for answer(); nothing else is written. */
+  function missChance(battle, listener, d) {
+    var R = TUNING.CALL_RANGE,
+      q = listener.root.position;
+    return Math.min(
+      TUNING.MISS_MAX,
+      TUNING.MISS_BASE +
+        TUNING.MISS_FAR * (d / R) * (d / R) +
+        (noiseNear(battle, q, battle.time) ? TUNING.MISS_NOISE : 0) +
+        ((+listener.suppressedUntil || 0) > battle.time ? TUNING.MISS_UNDER_FIRE : 0)
+    );
+  }
+  function settleCheckIn(st, d, battle) {
+    var man = d.man,
+      msg = d.msg,
+      c = st.counts,
+      caller = msg.caller,
+      sameSquad = !!(man.squad && msg.fromSquad != null && String(man.squad.id) === String(msg.fromSquad)),
+      outcome = man.dead
+        ? 'dead'
+        : NOT_LISTENING[engState(man)]
+          ? 'not-listening'
+          : d.miss
+            ? 'missed'
+            : 'heard';
+    c.checkInAddressed = (c.checkInAddressed || 0) + 1;
+    if (outcome === 'heard' && sameSquad && caller && !caller.dead && caller.root && man.root) {
+      var a = man.root.position,
+        b = caller.root.position,
+        dd = Math.hypot(a.x - b.x, a.z - b.z),
+        missed = hash01('answer:' + msg.id + ':' + man.id, caller.id) < missChance(battle, caller, dd);
+      if (!missed) {
+        var at = d.at + TUNING.SPEAK + dd / TUNING.SOUND + TUNING.REACT,
+          answers = st.answers || (st.answers = Object.create(null));
+        if (answers[msg.id] == null || at < answers[msg.id]) answers[msg.id] = at;
+        c.checkInAnswered = (c.checkInAnswered || 0) + 1;
+      }
+    }
+    record(st, msg, man, { sentAt: msg.sentAt, at: d.at, confidence: d.confidence, outcome: outcome });
+  }
+  /* The answer to a check-in as the caller stands now: pending while a listener has not settled, then the time
+     the first answer reaches him (null if nobody answered). */
+  function answer(battle, id) {
+    if (!ON || !battle) return null;
+    var st = settle(battle),
+      pending = false;
+    for (var i = 0; i < st.pending.length && !pending; i++) pending = st.pending[i].msg.id === id;
+    var at = st.answers && st.answers[id] != null ? st.answers[id] : null;
+    return { pending: pending, answeredAt: at };
+  }
+  function checkIn(battle, caller) {
+    if (!ON || !battle || !caller) return null;
+    var msg = send(battle, caller, 'checkIn', { at: battle.time });
+    if (msg) {
+      msg.caller = caller;
+      var c = state(battle).counts;
+      c.checkIns = (c.checkIns || 0) + 1;
+    }
+    return msg;
+  }
+
   function send(battle, sender, kind, fact) {
     if (!KINDS[kind] || !sender || sender.dead || !sender.root) return null;
     var E = root.BattleEngagement;
@@ -197,7 +268,7 @@
         fact: fact
       },
       R = TUNING.CALL_RANGE;
-    st.counts.sent++;
+    if (kind !== 'checkIn') st.counts.sent++;
     for (var i = 0; i < side.length; i++) {
       var man = side[i];
       if (
@@ -206,7 +277,7 @@
         man === sender ||
         !man.root ||
         !man.squad ||
-        (!beliefsOn() && man.squad === sender.squad) ||
+        (kind === 'checkIn' ? man.squad !== sender.squad : !beliefsOn() && man.squad === sender.squad) ||
         man.squad.disbanded
       )
         continue;
@@ -219,8 +290,10 @@
         (noiseNear(battle, q, battle.time) ? TUNING.MISS_NOISE : 0) +
         ((+man.suppressedUntil || 0) > battle.time ? TUNING.MISS_UNDER_FIRE : 0);
       pMiss = Math.min(TUNING.MISS_MAX, pMiss);
-      st.counts.addressed++;
-      if (man.squad === sender.squad) st.counts.sameSquadAddressed++;
+      if (kind !== 'checkIn') {
+        st.counts.addressed++;
+        if (man.squad === sender.squad) st.counts.sameSquadAddressed++;
+      }
       st.pending.push({
         msg: msg,
         man: man,
@@ -327,6 +400,8 @@
     tuning: TUNING,
     send: send,
     report: report,
+    checkIn: checkIn,
+    answer: answer,
     heard: heard,
     heardBy: heardBy,
     noteApplied: noteApplied,

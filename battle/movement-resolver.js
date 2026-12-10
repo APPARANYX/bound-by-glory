@@ -83,13 +83,32 @@
       };
     return s._movementResolver;
   }
-  function signature(s) {
-    var q = s.squad || {};
+  /* Spec 004 S3 (module 18b): a squad's retreat or regroup reaches a man only by his own receipt, by seeing a
+     squadmate pull back or by finding himself cut off. Without 18b, or under ?personalRetreat=0, these are the
+     squad-state reads they replaced. */
+  function personalRetreat(s, battle, q) {
+    var PR = root.BattlePersonalRetreat;
+    if (PR && PR.enabled()) return PR.retreating(s, battle);
+    return q.state === 'retreat' || q.commandPhase === 'retreat';
+  }
+  function personalRegroup(s, battle, q) {
+    var PR = root.BattlePersonalRetreat;
+    if (PR && PR.enabled()) return PR.regrouping(s, battle);
+    return q.commandPhase === 'regroup';
+  }
+  function personalFallBack(s, battle) {
+    var PR = root.BattlePersonalRetreat;
+    return PR && PR.enabled() ? PR.fallBackPoint(s, battle) : null;
+  }
+  function signature(s, battle) {
+    var q = s.squad || {},
+      PR = root.BattlePersonalRetreat,
+      back = PR && PR.enabled() && battle ? PR.retreating(s, battle, true) : q.state === 'retreat';
     return [
       q.commandPhase || '',
       q.targetObjective || '',
       (q._engagementPlan && q._engagementPlan.serial) || 0,
-      q.state === 'retreat' ? 'retreat' : ''
+      back ? 'retreat' : ''
     ].join('|');
   }
   /* A man whose stress has put him down or on the run (Engagement `cower`, `freeze`, `flee`, `rage`): his own combat
@@ -168,7 +187,7 @@
       if (p.kind === 'flee') return s.eng && s.eng.state === 'flee';
       if (tranceCharge(s, p)) return true;
     }
-    if (p.signature !== signature(s)) return false;
+    if (p.signature !== signature(s, b)) return false;
     if (p.kind === 'cover-bound') return s.eng && s.eng.state === 'bound';
     if (p.kind === 'assault-rush') return s.eng && s.eng.state === 'assault';
     if (p.kind === 'flee') return s.eng && s.eng.state === 'flee';
@@ -204,7 +223,7 @@
       urgent: false,
       issuedAt: now(battle),
       until: Infinity,
-      signature: signature(s),
+      signature: signature(s, battle),
       reason: reason || 'stand-down',
       intentPoint: { x: here.x, z: here.z },
       token: token == null ? null : token,
@@ -365,7 +384,7 @@
     }
     count(battle, 'requests', source);
     st.requests = (st.requests || 0) + 1;
-    var sig = signature(soldier),
+    var sig = signature(soldier, battle),
       old = st.order,
       cur = point(soldier.orderDestination),
       oldIntent = old && point(old.intentPoint || old.point);
@@ -400,7 +419,7 @@
     options = options || {};
     var st = state(soldier),
       p = proposal('player', raw, battle, 'player', true, ttl == null ? 0.6 : Math.max(0.1, +ttl || 0.6));
-    p.signature = signature(soldier);
+    p.signature = signature(soldier, battle);
     p.reason = 'player input';
     p.priority = priority(p.kind, soldier);
     p.speedScale = Math.max(0.2, Math.min(2, isFinite(+options.speedScale) ? +options.speedScale : 1));
@@ -443,7 +462,7 @@
         live.kind === kind &&
         // A rebrief invalidates the old proposal. Publish this tick's renewal
         // before resolve can fall back to formation for one frame.
-        (!COMBAT_REBRIEF_RENEW || live.signature === signature(soldier)) &&
+        (!COMBAT_REBRIEF_RENEW || live.signature === signature(soldier, battle)) &&
         (engagement || live.owner === source)
       ) {
         count(battle, 'combatIntentCoalesced');
@@ -464,18 +483,14 @@
     if (!p) return null;
     count(battle, 'requests', source);
     st.requests = (st.requests || 0) + 1;
-    p.signature = signature(soldier);
+    p.signature = signature(soldier, battle);
     p.reason = reason;
     p.score = meta.score;
     p.priority = priority(p.kind, soldier);
     p.intentPoint = { x: raw.x, z: raw.z };
     var q = soldier.squad || {},
       old = st.combat;
-    if (
-      (q.state === 'retreat' || q.commandPhase === 'retreat') &&
-      p.kind !== 'flee' &&
-      !tranceCharge(soldier, p)
-    ) {
+    if (personalRetreat(soldier, battle, q) && p.kind !== 'flee' && !tranceCharge(soldier, p)) {
       count(battle, 'lowerPriorityRejected');
       return old;
     }
@@ -520,7 +535,7 @@
       var here = point(soldier.root && soldier.root.position),
         hold = proposal('player', here, battle, 'player', true, 0.6);
       if (!hold) return null;
-      hold.signature = signature(soldier);
+      hold.signature = signature(soldier, battle);
       hold.reason = 'player hold';
       hold.priority = priority('player', soldier);
       hold.speedScale = 1;
@@ -538,12 +553,14 @@
       sq = soldier.squad || {};
     var trance = tranceCharge(soldier, combat) && valid(soldier, combat, battle),
       fled = trance || (combat && combat.kind === 'flee' && valid(soldier, combat, battle));
+    var retreating = personalRetreat(soldier, battle, sq),
+      ownFallBack = personalFallBack(soldier, battle);
     var coveredRetreat =
-      (sq.state === 'retreat' || sq.commandPhase === 'retreat') &&
+      retreating &&
       root.BattleSquadStability &&
       root.BattleSquadStability.controllerBound &&
       root.BattleSquadStability.controllerBound.role(soldier, battle);
-    if (!fled && !coveredRetreat && (sq.state === 'retreat' || sq.commandPhase === 'retreat')) {
+    if (!fled && !coveredRetreat && retreating) {
       if (st.goal && st.goal.kind !== 'retreat') count(battle, 'emergencyOverrides');
       st.combat = null;
       var extraction =
@@ -553,15 +570,16 @@
           root.SquadAI.extractionHome
             ? root.SquadAI.extractionHome(sq)
             : null,
-        escape =
-          st.order && st.order.signature === signature(soldier)
+        escape = ownFallBack
+          ? ownFallBack
+          : st.order && st.order.signature === signature(soldier, battle)
             ? st.order.point
             : extraction || sq.home || soldier.orderDestination,
         retreat = proposal('squad-command', escape, battle, 'retreat', true, Infinity);
-      if (retreat) retreat.signature = signature(soldier);
+      if (retreat) retreat.signature = signature(soldier, battle);
       return retreat;
     }
-    if (sq.commandPhase === 'regroup' && !fled) {
+    if (personalRegroup(soldier, battle, sq) && !fled) {
       st.combat = null;
       var regroup = proposal(
         'squad-command',
@@ -571,14 +589,14 @@
         true,
         Infinity
       );
-      if (regroup) regroup.signature = signature(soldier);
+      if (regroup) regroup.signature = signature(soldier, battle);
       return regroup;
     }
     if (task) {
       if (soldier.reloading || soldier.clearingStoppage) {
         if (!st.positionPause) st.positionPause = point(soldier.root.position);
         var reload = proposal('tactical-positions', st.positionPause, battle, 'reload-hold', true, Infinity);
-        if (reload) reload.signature = signature(soldier);
+        if (reload) reload.signature = signature(soldier, battle);
         return reload;
       }
       st.positionPause = null;
@@ -590,7 +608,7 @@
         true,
         Infinity
       );
-      if (station) station.signature = signature(soldier);
+      if (station) station.signature = signature(soldier, battle);
       return station;
     }
     st.positionPause = null;
@@ -627,7 +645,7 @@
       false,
       Infinity
     );
-    if (fallback) fallback.signature = signature(soldier);
+    if (fallback) fallback.signature = signature(soldier, battle);
     return fallback;
   }
   function tacticalWaypoint(soldier, battle, pick) {
@@ -659,7 +677,7 @@
     /* ?orderLifetime=0 restores the old behavior of re-stamping the selected proposal (including a
        persistent order) as current on every resolve. With it on, persistent orders keep the
        signature they were published with; the owner's receipt/release path controls lifetime. */
-    if (!ORDER_LIFETIME) pick.signature = signature(soldier);
+    if (!ORDER_LIFETIME) pick.signature = signature(soldier, battle);
     var previous = st.goal,
       oldValid = previous && valid(soldier, previous, battle),
       newOwner = !!(

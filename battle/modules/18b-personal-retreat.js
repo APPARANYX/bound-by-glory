@@ -1,0 +1,432 @@
+/* Personal retreat (spec 004, slice S3: the cut-off man). On by default; `?personalRetreat=0` restores
+   the squad-state readers exactly (a retreat or regroup reaches every man on the Squad Leader's tick).
+
+   A squad's retreat or regroup reaches a man only in one of three ways:
+   - he hears it: he has personally adopted a movement order whose action is `retreat` (or `regroup`)
+     from Command Reception, while his squad is still in that retreat or regroup;
+   - he sees it: a squadmate withdrawing comes into his sight (visual range and line of sight, as
+     Command Reception's visual channel), and he takes it in after his own recognition and processing
+     time (Command Reception's visual-channel numbers, scaled by his stats and stress);
+   - he realizes he is alone ("oh no, I'm alone"): a checklist of cues he perceives himself, never a
+     timer. He checks only when he is able to look around (not pinned, suppressed, running, throwing or
+     reacting to stress), and only once an order addressed to him has gone out that no link could
+     deliver (his squad has moved on without him). A look takes his recognition time; he is alone when
+     (a) he sees no squadmate, (b) he has heard none since his last look (a squadmate within voice range,
+     a squadmate's gunfire within hearing range, a same-squad callout), and (c) he calls out and nobody
+     answers (a `checkIn` callout through module 09, answered only by a squadmate who hears it, with
+     the answer's own travel time).
+
+   Seen or alone, he falls back on his own to the last safe rally point he knew: his squad's
+   `safePoint` as it stood when he last adopted an order (base if he knew none). The movement goes
+   through module 16's survival-fallback publication (one writer) and the Movement Resolver; Engagement
+   runs it as its withdraw drill. It ends when he adopts any new order (16 hands authority back), sees a
+   squadmate who is not falling back, or a squadmate comes within voice range. A released controller
+   order is never resurrected (16's controllerReleaseFinal rule still applies).
+
+   Owns the per-man personal retreat record (a WeakMap, no soldier or squad field). Reads Command
+   Reception, Engagement, the callout channel, positions and line of sight. Draws no combat RNG: spreads
+   come from a hash of the soldier and the look, as Command Reception's do. */
+(function (root) {
+  'use strict';
+  if (root.BattlePersonalRetreat) return;
+
+  var SEARCH = typeof location !== 'undefined' ? location.search || '' : '',
+    ON = !/[?&]personalRetreat=(?:0|off|false)(?:&|#|$)/i.test(SEARCH);
+
+  /* Engagement states in which a man is not free to look around: down, moving under fire, reacting
+     to stress, throwing or already pulling back. */
+  var BUSY = { pinned: 1, bound: 1, throw: 1, withdraw: 1, flee: 1, freeze: 1, cower: 1, rage: 1 };
+  var records = new WeakMap(),
+    counts = new WeakMap();
+
+  function hash01(a, b) {
+    var s = String(a) + '|' + String(b),
+      h = 2166136261 >>> 0;
+    for (var i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0) / 4294967296;
+  }
+  function pos(s) {
+    return s && s.root && s.root.position;
+  }
+  function dist(a, b) {
+    return Math.hypot(a.x - b.x, a.z - b.z);
+  }
+  function copy(p) {
+    return p && isFinite(+p.x) && isFinite(+p.z) ? { x: +p.x, z: +p.z } : null;
+  }
+  function CR() {
+    var C = root.BattleCommandReception;
+    return C && C.movementEnabled && C.movementEnabled() ? C : null;
+  }
+  function tally(battle, key) {
+    var c = counts.get(battle);
+    if (!c) counts.set(battle, (c = {}));
+    c[key] = (c[key] || 0) + 1;
+  }
+  function squadRetreat(sq) {
+    return !!sq && (sq.state === 'retreat' || sq.commandPhase === 'retreat');
+  }
+  function teamKey(s) {
+    var Q = root.BattleSquadStability;
+    return (Q && Q.teamKeyFor && Q.teamKeyFor(s)) || (s && s._fireteamKey) || null;
+  }
+  /* The movement order he has personally adopted with this action, in his own slot or his fireteam's. */
+  function heard(s, battle, action) {
+    var C = CR();
+    if (!C) return true; // no receipt model (?commandMovement=0): the squad's word is all there is
+    var mine = C.adoptedView(s, battle, 'movement', 'soldier:' + String(s.id));
+    if (mine && mine.action === action) return true;
+    var key = teamKey(s),
+      team = key && C.adoptedView(s, battle, 'movement', 'fireteam:' + key);
+    return !!(team && team.action === action);
+  }
+  function record(s, battle) {
+    var r = records.get(s);
+    if (!r || r.battle !== battle) {
+      r = {
+        battle: battle,
+        adopted: '',
+        safePoint: null,
+        look: null,
+        lastLookAt: null,
+        heardAt: -Infinity,
+        call: null,
+        seen: null,
+        looks: 0,
+        fallBack: null
+      };
+      records.set(s, r);
+    }
+    return r;
+  }
+  function fallingBack(s, battle) {
+    var r = ON && s && records.get(s);
+    return !!(r && r.battle === battle && r.fallBack);
+  }
+
+  /* The readers. Off: exactly the squad-state expressions they replaced. */
+  function retreating(s, battle, stateOnly) {
+    var sq = s && s.squad;
+    if (!ON) return !!sq && (sq.state === 'retreat' || (!stateOnly && sq.commandPhase === 'retreat'));
+    if (fallingBack(s, battle)) return true;
+    var squad = !!sq && (sq.state === 'retreat' || (!stateOnly && sq.commandPhase === 'retreat'));
+    return squad && heard(s, battle, 'retreat');
+  }
+  function regrouping(s, battle) {
+    var sq = s && s.squad;
+    if (!ON) return !!sq && sq.commandPhase === 'regroup';
+    return !!sq && sq.commandPhase === 'regroup' && !fallingBack(s, battle) && heard(s, battle, 'regroup');
+  }
+
+  function engState(s) {
+    var E = root.BattleEngagement,
+      e = E && E.stateOf && E.stateOf(s);
+    return (e && e.state) || '';
+  }
+  function ableToLook(s, battle) {
+    return !BUSY[engState(s)] && !((+s.suppressedUntil || 0) > battle.time);
+  }
+  /* His recognition and processing time for one cue: Command Reception's numbers and scale. */
+  function recognize(s, start, salt, visual) {
+    var C = root.BattleCommandReception,
+      T = (C && C.tuning) || {},
+      scale = C && C.recognitionScale ? C.recognitionScale(s) : 1,
+      id = String(s.id),
+      h1 = hash01(salt, id + ':attention'),
+      h2 = hash01(salt, id + ':process');
+    return (
+      start +
+      (visual ? +T.VISUAL_SIGNAL || 0 : 0) +
+      (+T.ATTENTION || 0) +
+      h1 * (+T.ATTENTION_SPREAD || 0) +
+      ((+T.PROCESS || 0) + h2 * (+T.PROCESS_SPREAD || 0)) * scale
+    );
+  }
+  function visible(a, b, battle) {
+    var C = root.BattleCommandReception,
+      range = (C && C.tuning && C.tuning.VISUAL_RANGE) || 90,
+      pa = pos(a),
+      pb = pos(b);
+    if (!pa || !pb || dist(pa, pb) > range) return false;
+    var S = root.SquadAI;
+    if (!S || typeof S.hasLineOfSight !== 'function') return true;
+    try {
+      return !!S.hasLineOfSight(a, b, battle && battle.heightAt, battle && battle.obstacles);
+    } catch (_) {
+      return false;
+    }
+  }
+  function mates(s) {
+    return ((s.squad && s.squad.members) || []).filter(function (m) {
+      return m && m !== s && !m.dead && m.root;
+    });
+  }
+  function voiceRange() {
+    var C = root.BattleCommandReception;
+    return (C && C.tuning && C.tuning.VOICE_RANGE) || 45;
+  }
+  function pullingBack(m, battle) {
+    return engState(m) === 'withdraw' || fallingBack(m, battle);
+  }
+
+  /* An order addressed to him that no link could deliver: his squad has moved on without him. */
+  function unreached(s, battle) {
+    var C = CR();
+    if (!C || !C.peek) return false;
+    var mine = C.peek(s, battle, 'movement', 'soldier:' + String(s.id));
+    if (mine && mine.unreachable) return true;
+    var key = teamKey(s),
+      team = key && C.peek(s, battle, 'movement', 'fireteam:' + key);
+    return !!(team && team.unreachable);
+  }
+  /* (b): what he hears of his squad this tick, kept as the time he last heard one. */
+  function hearSquad(s, battle, r) {
+    var p = pos(s),
+      t = battle.time,
+      vr = voiceRange();
+    var list = mates(s);
+    for (var i = 0; i < list.length; i++) {
+      if (dist(pos(list[i]), p) <= vr) {
+        r.heardAt = t;
+        return;
+      }
+    }
+    var S = root.SquadAI,
+      P = (S && S.PERCEPTION) || {},
+      hearRange = P.HEAR_RANGE || 120,
+      memory = P.HEAR_MEMORY || 1.5,
+      shots = battle._gunfire || [];
+    for (var j = shots.length - 1; j >= 0; j--) {
+      var g = shots[j];
+      if (t - g.at > memory) break;
+      if (
+        g.unit &&
+        g.unit !== s &&
+        g.unit.squad === s.squad &&
+        Math.hypot(g.x - p.x, g.z - p.z) <= hearRange
+      ) {
+        r.heardAt = Math.max(r.heardAt, g.at);
+        return;
+      }
+    }
+    var K = root.BattleCallouts,
+      d = K && K.heardBy && K.heardBy(battle, s);
+    if (d && d.sameSquad) r.heardAt = Math.max(r.heardAt, d.at);
+  }
+
+  function knownSafePoint(s, r) {
+    var sq = s.squad || {};
+    return copy(r.safePoint) || copy(sq.baseHome) || copy(sq.home);
+  }
+  /* Stamp the squad's safe point whenever he adopts a new movement order (the last one he received). */
+  function stamp(s, battle, r) {
+    var C = CR();
+    if (!C) return;
+    var mine = C.adoptedView(s, battle, 'movement', 'soldier:' + String(s.id)),
+      key = teamKey(s),
+      team = key && C.adoptedView(s, battle, 'movement', 'fireteam:' + key),
+      sig = (mine ? mine.envelopeId : '') + '/' + (team ? team.envelopeId : '');
+    if (sig === r.adopted) return;
+    var fresh = r.adopted !== '';
+    r.adopted = sig;
+    if (sig === '/') return; // nothing adopted yet: he knows no safe point
+    r.safePoint = copy(s.squad && s.squad.safePoint);
+    /* FR-014: any new order he adopts ends his isolation. */
+    if (fresh && r.fallBack) end(s, battle, r, 'new order adopted');
+    r.call = null;
+    r.look = null;
+    r.seen = null;
+  }
+
+  function start(s, battle, r, cause, detail) {
+    var point = knownSafePoint(s, r);
+    if (!point) return false;
+    r.fallBack = { cause: cause, since: battle.time, point: point, detail: detail || '' };
+    r.look = null;
+    r.call = null;
+    r.seen = null;
+    tally(battle, cause);
+    var Q = root.BattleSquadStability;
+    if (Q && Q.personalFallBack) Q.personalFallBack(s, battle, point);
+    return true;
+  }
+  function end(s, battle, r, why) {
+    if (!r.fallBack) return;
+    r.fallBack = null;
+    r.look = null;
+    r.call = null;
+    r.seen = null;
+    r.lastLookAt = battle.time;
+    tally(battle, 'ended:' + why);
+  }
+
+  /* One look around: (a) a squadmate in sight who is not pulling back. */
+  function seesSquad(s, battle) {
+    var list = mates(s);
+    for (var i = 0; i < list.length; i++)
+      if (!pullingBack(list[i], battle) && visible(s, list[i], battle)) return true;
+    return false;
+  }
+  /* Passive sight (FR-011): inside his view cone as Perception has it (focus, peripheral for a man on
+     the move, right behind him only close by), within Command Reception's visual range. A deliberate
+     look around (seesSquad) turns his head, so it has no cone. */
+  function inCone(s, m, battle) {
+    var S = root.SquadAI,
+      P = (S && S.PERCEPTION) || null;
+    if (!P || !S.lookYaw) return true;
+    var a = pos(s),
+      b = pos(m),
+      diff = Math.atan2(b.x - a.x, b.z - a.z) - S.lookYaw(s, battle),
+      off = Math.abs(Math.atan2(Math.sin(diff), Math.cos(diff))),
+      C = root.BattleCommandReception,
+      range = (C && C.tuning && C.tuning.VISUAL_RANGE) || 90,
+      d = dist(a, b);
+    if (off <= P.FOCUS_HALF) return true;
+    if (off <= P.PERIPHERAL_HALF) return d <= range * (m.moving ? P.PERIPHERAL_MOVING : P.PERIPHERAL_RANGE);
+    return d <= P.BEHIND_RANGE;
+  }
+  function seenWithdrawing(s, battle) {
+    var list = mates(s);
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      if (pullingBack(m, battle) && inCone(s, m, battle) && visible(s, m, battle)) return m;
+    }
+    return null;
+  }
+
+  function update(s, battle) {
+    if (!ON || !s || s.dead || s.isPlayer || !s.squad || !battle || !s.root) return;
+    var r = record(s, battle),
+      t = battle.time;
+    stamp(s, battle, r);
+    if (r.fallBack) {
+      /* FR-014: a squadmate in voice range, or one in sight who is not pulling back, ends it. */
+      var vr = voiceRange(),
+        p = pos(s),
+        list = mates(s);
+      for (var i = 0; i < list.length; i++)
+        if (!pullingBack(list[i], battle) && dist(pos(list[i]), p) <= vr)
+          return end(s, battle, r, 'squadmate in voice range');
+      if (ableToLook(s, battle)) {
+        if (!r.look) r.look = { at: t, doneAt: recognize(s, t, 'rejoin:' + ++r.looks, false) };
+        else if (t >= r.look.doneAt) {
+          r.look = null;
+          if (seesSquad(s, battle)) return end(s, battle, r, 'squadmate in sight');
+        }
+      } else r.look = null;
+      return;
+    }
+    /* Already pulling back on his squad's word, or moving in its covered retreat: nothing to work out. */
+    var Q = root.BattleSquadStability;
+    if (
+      squadRetreat(s.squad) &&
+      (heard(s, battle, 'retreat') || (Q && Q.controllerBound && Q.controllerBound.role(s, battle)))
+    ) {
+      r.seen = null;
+      r.call = null;
+      r.look = null;
+      return;
+    }
+    /* FR-011: a squadmate seen pulling back, taken in after his recognition time. */
+    if (r.seen) {
+      if (t >= r.seen.adoptAt) return void start(s, battle, r, 'seen-withdraw', 'saw ' + r.seen.by);
+    } else {
+      var any = false,
+        ms = mates(s);
+      for (var k = 0; k < ms.length && !any; k++) any = pullingBack(ms[k], battle);
+      var m = any && seenWithdrawing(s, battle);
+      if (m)
+        r.seen = {
+          by: String(m.id),
+          at: t,
+          adoptAt: recognize(s, t, 'seen:' + String(m.id) + ':' + t.toFixed(2), true)
+        };
+    }
+    /* FR-012: the cut-off checklist, only once an order for him could not be delivered. */
+    if (!unreached(s, battle)) {
+      r.look = null;
+      r.call = null;
+      return;
+    }
+    hearSquad(s, battle, r);
+    if (r.call) {
+      var K = root.BattleCallouts,
+        a = K && K.answer ? K.answer(battle, r.call.id) : null;
+      if (!a) {
+        r.call = null;
+        return;
+      }
+      if (a.answeredAt != null) {
+        if (t >= a.answeredAt) {
+          r.heardAt = a.answeredAt;
+          r.call = null;
+          r.lastLookAt = t;
+        }
+        return;
+      }
+      if (a.pending) return;
+      /* (c) nobody answered: he is on his own. */
+      if (r.heardAt > r.call.sentAt) {
+        r.call = null;
+        return;
+      }
+      return void start(s, battle, r, 'cut-off', 'callout ' + r.call.id + ' unanswered');
+    }
+    if (!ableToLook(s, battle)) {
+      r.look = null;
+      return;
+    }
+    if (r.lastLookAt == null) r.lastLookAt = t;
+    if (!r.look) {
+      r.look = { at: t, since: r.lastLookAt, doneAt: recognize(s, t, 'look:' + ++r.looks, false) };
+      return;
+    }
+    if (t < r.look.doneAt) return;
+    var since = r.look.since;
+    r.look = null;
+    r.lastLookAt = t;
+    if (seesSquad(s, battle) || r.heardAt > since) return;
+    var C2 = root.BattleCallouts,
+      msg = C2 && C2.checkIn && C2.checkIn(battle, s);
+    if (msg) r.call = { id: msg.id, sentAt: t };
+  }
+
+  /* The fall-back destination the resolver and Engagement execute, or null. */
+  function fallBackPoint(s, battle) {
+    var r = ON && s && records.get(s);
+    return r && r.battle === battle && r.fallBack ? copy(r.fallBack.point) : null;
+  }
+  function view(s, battle) {
+    var r = s && records.get(s);
+    if (!r || r.battle !== battle) return null;
+    return {
+      fallBack: r.fallBack ? Object.assign({}, r.fallBack, { point: copy(r.fallBack.point) }) : null,
+      safePoint: copy(r.safePoint),
+      looking: !!r.look,
+      calling: r.call ? r.call.id : null,
+      seen: r.seen ? Object.assign({}, r.seen) : null,
+      lastLookAt: r.lastLookAt,
+      heardAt: isFinite(r.heardAt) ? r.heardAt : null
+    };
+  }
+  function telemetry(battle) {
+    return Object.assign({ enabled: ON }, counts.get(battle) || {});
+  }
+
+  root.BattlePersonalRetreat = {
+    version: 'S3-personal-retreat',
+    enabled: function () {
+      return ON;
+    },
+    retreating: retreating,
+    regrouping: regrouping,
+    fallingBack: fallingBack,
+    fallBackPoint: fallBackPoint,
+    update: update,
+    view: view,
+    telemetry: telemetry
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
