@@ -5,7 +5,15 @@
   var zoom = document.getElementById('mapZoom');
   var viewport = document.getElementById('mapViewport');
   var canvas = document.getElementById('view');
-  if (!zoom || !viewport || !canvas) return;
+  if (!viewport || !canvas) return;
+  /* How far the map sits below the top of the page, for the desktop fit-to-height rule (CSS --map-top). */
+  function fitHeight() {
+    var top = viewport.getBoundingClientRect().top + window.scrollY;
+    document.documentElement.style.setProperty('--map-top', Math.round(top) + 'px');
+  }
+  fitHeight();
+  window.addEventListener('resize', fitHeight);
+  if (!zoom) return;
   zoom.addEventListener('change', function () {
     var oldWidth = canvas.getBoundingClientRect().width;
     var cx = (viewport.scrollLeft + viewport.clientWidth / 2) / oldWidth;

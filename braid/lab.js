@@ -127,6 +127,7 @@
   function setResolution(zoom) {
     W = Math.round(800 * (zoom || 1));
     scale = W / MAP;
+    BraidSprites.setZoom(zoom || 1);
     fitBacking();
   }
   function fitBacking() {
@@ -149,6 +150,8 @@
       });
     });
   window.addEventListener('resize', fitBacking);
+  // The map's CSS size also follows the window height on desktop (responsive-ui.js --map-top).
+  if (window.ResizeObserver) new ResizeObserver(fitBacking).observe(canvas);
   var state = {
     a: null,
     b: null,
