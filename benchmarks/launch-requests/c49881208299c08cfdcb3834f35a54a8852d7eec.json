@@ -1,0 +1,19 @@
+{
+  "branch": "work/benchmark-launch/pr870-causal-af446cee",
+  "launch_parent_sha": "af446cee7eb6ad1b490bd28b901518efd3ba3895",
+  "launch_sha": "c49881208299c08cfdcb3834f35a54a8852d7eec",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "archive/benchmark-source/af446cee7eb6ad1b490bd28b901518efd3ba3895",
+  "request": {
+    "benchmark": "causal",
+    "query": "strategicInterception=0",
+    "ref": "work/cover-bound-planted-rise",
+    "role": "all",
+    "seconds": "600",
+    "seeds": "20",
+    "side": "all"
+  },
+  "schema_version": 1,
+  "source_ref": "work/cover-bound-planted-rise",
+  "source_sha_at_archive": null
+}
