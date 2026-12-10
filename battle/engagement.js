@@ -598,9 +598,6 @@
     e._personalCoverSearchAt = battle.time + COVER_TUNING.searchInterval * statScale(s, 'coverSearch');
     return true;
   }
-  function resetPersonalCoverSearch(s) {
-    if (s.eng) s.eng._personalCoverSearchAt = 0;
-  }
   function coverTravelWindow(s, cover, personal) {
     var speed = +s.crouchRunSpeed || +s.runSpeed || +s.speed || 3;
     /* A personal move must also reach the wall in the baseline lab, where

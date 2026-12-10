@@ -355,13 +355,6 @@
         sq._strategicDefenseObjective != null ? String(sq._strategicDefenseObjective) : null
     };
   }
-  function policySnapshot() {
-    try {
-      return root.BattleAIPolicy && root.BattleAIPolicy.get ? clone(root.BattleAIPolicy.get()) : null;
-    } catch (_) {
-      return null;
-    }
-  }
   function loopAlerts(sim) {
     try {
       return root.BattleAILoopWatch && root.BattleAILoopWatch.alerts

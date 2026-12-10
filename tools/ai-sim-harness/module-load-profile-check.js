@@ -3,7 +3,7 @@
 
 /* #456 R4: exercise the real local PHP entry rather than grepping a pretend
    module list. Non-visual shipping observers and all simulation systems remain
-   in both normal and QA pages; only eight strictly gated UI/QA modules differ. */
+   in both normal and QA pages; only the declared opt-in UI/QA modules differ. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

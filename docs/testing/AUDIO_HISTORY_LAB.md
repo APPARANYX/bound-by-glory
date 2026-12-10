@@ -11,21 +11,21 @@ A **presentation-only**, fixed-seed **50 US versus 50 German**, with optional 10
 
 ## How to run (no interaction)
 
-Production (once this lab has deployed): `https://test.ivandpopov.com/grasstex/battle/audio_lab.html?log=0&tacticalController=new`
+Production (once this lab has deployed): `https://test.ivandpopov.com/grasstex/battle/audio_lab.html?log=0`
 
 A branch preview must first be staged by the normal `preview.php?ref=work/audio-history-lab-20261027` launcher. Then use its displayed `/preview/ref-<SHA>/battle/audio_lab.html?log=0` path. The preview stages the lab's HTML/JS from that commit but uses **production audio assets**; the manifest URL is recorded in the JSON report.
 
 The headless Playwright runner runs the entire timeline without clicks:
 
 ```bash
-AUDIO_LAB_URL='https://test.ivandpopov.com/grasstex/preview/ref-<SHA>/battle/audio_lab.html?log=0&tacticalController=new' \
+AUDIO_LAB_URL='https://test.ivandpopov.com/grasstex/preview/ref-<SHA>/battle/audio_lab.html?log=0' \
 AUDIO_LAB_REPORT='/tmp/audio-lab-report.json' \
 node scripts/probes/probe_audio_lab.cjs
 ```
 
 It launches Chromium with the testing-only autoplay flag, waits for `window.__audioLab.done`, saves the full JSON report, and fails if Web Audio is not running, no actual pool play calls were attempted, the page errors, or execution does not complete. It neither starts a battle nor clicks through the real combat UI.
 
-Default run is **50v50, 220 simulated seconds at 4×** (approximately 55 wall seconds of firing plus preparation and drain). Set `?duration=60&speed=4` for a short smoke run; `?squads=1` replays the original 10v10 distance band; `?squads=6` adds a 60v60 test including sources beyond the real 1200 m culling limit. Compare matching runs with `&acoustics=off`, `&audioMix=legacy`, `&audioMix=main&tacticalController=new`, or `&tacticalController=new`; don't change more than one variable per comparison. Don't silently change the seed or the roster.
+Default run is **50v50, 220 simulated seconds at 4×** (approximately 55 wall seconds of firing plus preparation and drain). Set `?duration=60&speed=4` for a short smoke run; `?squads=1` replays the original 10v10 distance band; `?squads=6` adds a 60v60 test including sources beyond the real 1200 m culling limit. Compare matching runs with `&acoustics=off`, `&audioMix=legacy`, or `&audioMix=main`; don't change more than one variable per comparison. Don't silently change the seed or the roster.
 
 ## Diagnostics and interpretation
 

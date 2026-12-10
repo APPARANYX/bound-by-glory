@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 'use strict';
-/* March provider (13c, `?tacticalController=new`): the first provider on the tactical controller. It
-   takes the squad, walks the brief's route legs in Meso's formation layout and holds on the last leg,
-   asking only through the owner adapters; without the flag it registers nothing. */
+/* March provider (13c): the first provider on the tactical controller. It takes the squad, walks
+   the brief's route legs in Meso's formation layout and holds on the last leg, asking only through
+   the owner adapters. Phase E E3c removed the legacy switch, so it registers with no flags. */
 const assert = require('node:assert/strict'),
   crypto = require('node:crypto'),
   fs = require('node:fs'),
