@@ -72,6 +72,17 @@
 
 **Named follow-ups (before #879, per Ivan's call on #885):** receipt-gated controller release (13a/13b instant-release gap) and orderless autonomy (Spec 004 S2/S3). R5's receipt guarantee is at the resolver/16 boundary; controller replacements still release the old action before receipt.
 
+### Follow-up R5b: receipt-gated controller release (US5, FR-014, FR-015)
+
+**Goal**: when the controller ends a man's movement action (finish then re-ask, a bare release, a cancel), the order he is executing lives until he hears its replacement or the release itself through Command Reception.
+**Rollback**: `?receiptRelease=0` (stacked on R4; R4's and R5's own flags are unchanged)
+
+- [ ] T048 [US5] [EV] Add `tools/ai-sim-harness/controller-receipt-release-check.js`: through the 13a/13b lifecycle, finish then re-ask keeps the old order until the replacement's receipt, a bare release is published and heard before the order ends, a replacement asked during the release supersedes it, a man who can no longer hear (player, dead, other squad) is released at once; fails on `fba67dea` and on the R4 head `a91da309` Status: In review — 6 checks; both old heads fail `his adopted order outlives its action until receipt`
+- [ ] T049 [US5] Defer `endControllerMove` retirement to receipt in `battle/modules/16-squad-plan-stability.js` (release envelope through Command Reception, settled on Squad Command's tick; 13b passes the battle) behind `?receiptRelease=0`; no new movement writer, timer or soldier field. A parked stand-down order and a controller combat bound end as before Depends: T048; Status: In review
+- [ ] T050 [US5] [EV] Same-seed equivalence snapshots in `tools/ai-sim-harness/controller-receipt-release-check.js`: `?receiptRelease=0` equals the R4 head `a91da309`, and with `?stableStandDown=0&controllerAnchorUpdate=0` also equals `fba67dea`, seeds 11/23/57 Depends: T049; Status: In review — `29da8418…` (R4) and `05627418…` (baseline) reproduced on both old heads
+- [ ] T051 [US5] [EV] Request Muse/Kit Skills Lab and agent-bridge validation of release/re-order gaps on the exact head using `docs/agents/handoffs.md`; record the verdict on its PR Depends: T050; Status: Planned
+- [ ] T052 [US5] [EV] Request the three-map paired benchmark gate, off vs on, plus causal-inaction and playtester probe pack on the exact head; record wall numbers and verdict on its PR Depends: T051; Status: Planned
+
 ## Phase 7: User Story 6 - Diagnostics distinguish regression, withdrawal and authority churn (P2, slice R6)
 
 **Goal**: alert categories and retained provenance name the real phenomenon and owner.

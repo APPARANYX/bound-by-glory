@@ -466,7 +466,9 @@ test('switching back ends the controller order at its owner', () => {
    order, a 0.45 s defend phase let the Squad Leader's fireteam slot publish, and while that slot was
    pending the man's last adopted envelope (the released controller order) was committed again. */
 function releasedThenDefend(search) {
-  const w = moving(search),
+  /* This pins the instant release that predates receipt-gated release; that slice's own
+     behaviour is checked below and in controller-receipt-release-check.js. */
+  const w = moving((search || '?stressAct=0&commandRelay=0') + '&receiptRelease=0'),
     CR = w.r.BattleCommandReception,
     goal = { x: 8, z: 30 },
     res = w.ctx.request('movement.move', w.s.id, { point: goal }),
@@ -488,6 +490,37 @@ test('a released controller order is not committed again while a fireteam slot i
   assert.equal(w.s._fireteamDestination, null, 'he waits for the slot he has not heard yet');
   const { w: old, key: oldKey } = releasedThenDefend('?stressAct=0&commandRelay=0&controllerReleaseFinal=0');
   assert.equal(old.s._fireteamPublishKey, oldKey, '?controllerReleaseFinal=0 restores the old fall-through');
+});
+
+test('a released controller order drives until the man hears the release, then stays released', () => {
+  const w = moving(),
+    CR = w.r.BattleCommandReception,
+    goal = { x: 8, z: 30 },
+    res = w.ctx.request('movement.move', w.s.id, { point: goal }),
+    key = 'controller:' + res.actionId,
+    rec = CR.peek(w.s, w.b, 'movement', 'soldier:' + String(w.s.id));
+  w.b.time = rec.adoptedAt + 0.01;
+  w.r.SquadAI.updateSquad(w.q, w.b);
+  assert.equal(w.s._fireteamPublishKey, key, 'he took the controller order');
+  assert.equal(w.ctx.finish(res.actionId, 'done'), true);
+  assert.equal(w.r.BattleSquadStability.controllerMovement.current(w.s, null), false, 'released');
+  assert.equal(
+    w.s._fireteamPublishKey,
+    key,
+    'the order he is executing outlives the release until he hears it'
+  );
+  assert.deepEqual(w.s._fireteamDestination, goal);
+  const release = CR.peek(w.s, w.b, 'movement', 'soldier:' + String(w.s.id));
+  assert.equal(release.data.publishKey, 'release:' + key, 'the release goes out through Command Reception');
+  assert.ok(release.adoptedAt > w.b.time, 'and is not heard at once');
+  w.q.commandPhase = 'defend';
+  w.b.time = release.adoptedAt + 0.01;
+  w.r.SquadAI.updateSquad(w.q, w.b);
+  assert.notEqual(w.s._fireteamPublishKey, key, 'once heard the released controller order ends');
+  assert.equal(w.s._fireteamDestination, null);
+  w.b.time += 0.45;
+  w.r.SquadAI.updateSquad(w.q, w.b);
+  assert.notEqual(w.s._fireteamPublishKey, key, 'and is never committed again');
 });
 
 test('movement.move is refused for a man in survival movement; the owner keeps it', () => {
