@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BRAID Lab — tactical AI workbench</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b100e;
+        --panel: #121915;
+        --line: #28372f;
+        --text: #d8e4dd;
+        --dim: #8ba296;
+        --accent: #a8e6b0;
+        --warn: #e7c377;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          12px/1.45 ui-monospace,
+          SFMono-Regular,
+          Menlo,
+          Consolas,
+          monospace;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        padding: 9px 12px;
+        border-bottom: 1px solid var(--line);
+        background: #0e1512;
+      }
+      header b {
+        color: var(--accent);
+        font-size: 14px;
+        letter-spacing: 0.1em;
+      }
+      header .tag {
+        color: var(--dim);
+      }
+      button,
+      input,
+      select {
+        background: #1a241f;
+        color: var(--text);
+        border: 1px solid #385044;
+        border-radius: 4px;
+        padding: 5px 8px;
+        font: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:hover {
+        border-color: #79b48c;
+      }
+      button.primary {
+        background: #23422e;
+        border-color: #4b7c58;
+        color: #c9f2d2;
+      }
+      button.active {
+        background: #2c4c38;
+        border-color: #79b48c;
+      }
+      label {
+        color: var(--dim);
+      }
+      main {
+        display: flex;
+        align-items: flex-start;
+      }
+      .stage {
+        position: relative;
+        flex: 1;
+        min-width: 0;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: auto;
+        background: #0e1511;
+      }
+      .legend {
+        position: absolute;
+        left: 10px;
+        bottom: 8px;
+        color: var(--dim);
+        background: rgba(10, 15, 12, 0.78);
+        padding: 6px 8px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        pointer-events: none;
+      }
+      .badge {
+        position: absolute;
+        left: 10px;
+        top: 8px;
+        background: rgba(10, 15, 12, 0.8);
+        border: 1px solid var(--line);
+        padding: 5px 8px;
+        border-radius: 4px;
+        color: var(--accent);
+      }
+      aside {
+        width: 390px;
+        min-width: 390px;
+        height: calc(100vh - 44px);
+        overflow: auto;
+        border-left: 1px solid var(--line);
+        background: var(--panel);
+      }
+      .tabs {
+        display: flex;
+        border-bottom: 1px solid var(--line);
+        position: sticky;
+        top: 0;
+        background: var(--panel);
+        z-index: 2;
+      }
+      .tabs button {
+        flex: 1;
+        border: 0;
+        border-radius: 0;
+        border-right: 1px solid var(--line);
+        padding: 9px 4px;
+        color: var(--dim);
+      }
+      .tabs button.active {
+        color: var(--accent);
+        background: #1a2820;
+      }
+      .tab {
+        display: none;
+        padding: 10px 12px;
+      }
+      .tab.active {
+        display: block;
+      }
+      h2 {
+        font-size: 11px;
+        color: var(--accent);
+        margin: 14px 0 6px;
+        text-transform: uppercase;
+        letter-spacing: 0.09em;
+      }
+      h2:first-child {
+        margin-top: 0;
+      }
+      .row {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 2px 0;
+        border-bottom: 1px dotted #223128;
+      }
+      .row span:first-child {
+        color: var(--dim);
+      }
+      .us {
+        color: #8fc2ff;
+      }
+      .ge {
+        color: #ff9a8d;
+      }
+      .muted {
+        color: var(--dim);
+      }
+      .good {
+        color: #9fe0ad;
+      }
+      .bad {
+        color: #ff9a8d;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0 12px;
+      }
+      .bar {
+        height: 5px;
+        background: #26332b;
+        border-radius: 3px;
+        overflow: hidden;
+        margin: 2px 0 7px;
+      }
+      .bar i {
+        display: block;
+        height: 100%;
+        background: #d8b36a;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      td,
+      th {
+        text-align: left;
+        padding: 3px 4px;
+        border-bottom: 1px dotted #223128;
+      }
+      th {
+        color: var(--dim);
+        font-weight: normal;
+      }
+      .current {
+        color: var(--accent);
+      }
+      .ineligible {
+        color: #5d6e64;
+      }
+      #selected,
+      #compare {
+        white-space: normal;
+      }
+      .trace {
+        max-height: 45vh;
+        overflow: auto;
+      }
+      .trace .row {
+        font-size: 11px;
+      }
+      .note {
+        color: var(--dim);
+        font-size: 11px;
+        margin: 8px 0;
+      }
+      .pill {
+        display: inline-block;
+        border: 1px solid #385044;
+        border-radius: 9px;
+        padding: 1px 6px;
+        margin: 1px 2px 1px 0;
+        color: var(--dim);
+      }
+      .overlay-toggles {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin: 8px 0;
+      }
+      .overlay-toggles label {
+        color: var(--dim);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <b>BRAID LAB</b>
+      <span class="tag">clean-room tactical AI workbench</span>
+      <label
+        >scenario
+        <select id="scenario">
+          <option value="meeting">Meeting engagement</option>
+          <option value="defense">Deliberate attack vs prepared defense</option>
+          <option value="cutoff">Cut-off man</option>
+          <option value="open-cover">Open ground / cover drill</option>
+          <option value="command-delay">Command delay</option>
+          <option value="duel">Single-squad duel</option>
+        </select>
+      </label>
+      <label>seed <input id="seed" type="number" value="7" style="width: 64px" /></label>
+      <label
+        >doctrine
+        <select id="doctrine">
+          <option value="balanced">Balanced</option>
+          <option value="cautious">Cautious</option>
+          <option value="aggressive">Aggressive</option>
+        </select>
+      </label>
+      <button id="run" class="primary">Run</button>
+      <button id="pause">Pause</button>
+      <button id="step">Step</button>
+      <button id="reset">Reset</button>
+      <label
+        >speed
+        <select id="speed">
+          <option>0.25</option>
+          <option>0.5</option>
+          <option>1</option>
+          <option selected>2</option>
+          <option>4</option>
+          <option>8</option>
+          <option>16</option>
+        </select>
+      </label>
+      <button id="compare">A/B compare</button>
+      <button id="export">Export</button>
+    </header>
+    <main>
+      <section class="stage">
+        <canvas id="view" width="800" height="800"></canvas>
+        <div class="badge" id="badge">A · balanced</div>
+        <div class="legend">
+          blue US · red GE · grey cover · rings objectives · yellow = order area<br />
+          click a soldier to inspect beliefs and candidate decisions
+        </div>
+      </section>
+      <aside>
+        <div class="tabs">
+          <button data-tab="metrics" class="active">Metrics</button>
+          <button data-tab="inspector">Inspector</button>
+          <button data-tab="timeline">Timeline</button>
+          <button data-tab="compareTab">A/B</button>
+        </div>
+        <section class="tab active" id="tab-metrics">
+          <h2>Scenario</h2>
+          <div class="note" id="scenarioNote"></div>
+          <div class="overlay-toggles">
+            <label><input type="checkbox" id="showOrders" checked /> orders</label>
+            <label><input type="checkbox" id="showBeliefs" checked /> beliefs</label>
+            <label><input type="checkbox" id="showCover" checked /> cover</label>
+            <label><input type="checkbox" id="showVision" /> vision</label>
+            <label><input type="checkbox" id="showLinks" /> messages</label>
+          </div>
+          <h2>Battle</h2>
+          <div id="battle"></div>
+          <h2>Tactical quality</h2>
+          <div id="tactical"></div>
+          <h2>Command and cognition</h2>
+          <div id="cognition"></div>
+        </section>
+        <section class="tab" id="tab-inspector">
+          <h2>Selected</h2>
+          <div id="selected" class="muted">Click a soldier or squad.</div>
+          <h2>Candidate decisions</h2>
+          <div id="candidates"></div>
+        </section>
+        <section class="tab" id="tab-timeline">
+          <h2>Decision trace</h2>
+          <div class="note">
+            Newest first. Every row is a commitment switch or a continuation sample; no separate diagnostics
+            system.
+          </div>
+          <div class="trace" id="trace"></div>
+          <h2>Captures</h2>
+          <div id="captures"></div>
+        </section>
+        <section class="tab" id="tab-compareTab">
+          <h2>Same seed, different doctrine / comms</h2>
+          <div class="note" id="compareNote">
+            Run A/B to compare two complete battles on one seed. Change doctrine or the variant, then read the
+            tactical metrics.
+          </div>
+          <label
+            >variant
+            <select id="variant">
+              <option value="cautious">B: cautious doctrine</option>
+              <option value="aggressive">B: aggressive doctrine</option>
+              <option value="slow-comms">B: slow radio + voice</option>
+              <option value="instant-comms">B: instant comms (control)</option>
+            </select>
+          </label>
+          <div style="margin-top: 10px">
+            <button id="viewA" class="active">View A</button>
+            <button id="viewB">View B</button>
+          </div>
+          <div id="compare" style="margin-top: 10px"></div>
+        </section>
+      </aside>
+    </main>
+    <script src="braid.js"></script>
+    <script src="tactics.js"></script>
+    <script src="world.js"></script>
+    <script src="lab.js"></script>
+  </body>
+</html>

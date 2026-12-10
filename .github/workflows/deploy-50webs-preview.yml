@@ -121,6 +121,11 @@ jobs:
           # The AI map viewer of this branch (reads the branch's own battle/*.js; ?a=<url>&b=<url> or ?bench=<run> loads benchmark results).
           cp ai_flow_live.html .preview/ai_flow_live.html
           cp battle/modules/*.js .preview/battle/modules/
+          # Clean-room BRAID experiment and its lab (no battle runtime dependency).
+          if [ -d braid ]; then
+            mkdir -p .preview/braid
+            cp braid/*.js braid/*.html .preview/braid/
+          fi
           # Git tree diff selects only changed branch assets. A preview-only
           # .htaccess routes missing files to production's Assets/ tree.
           python3 scripts/prepare_preview_asset_overlay.py --base-ref origin/main --output .preview --site-root "$WEB_ROOT"
@@ -271,6 +276,9 @@ jobs:
             echo "- German defending: $url?defender=ge"
             if [[ -f labs/vehicle-animation-lab.html ]]; then
               echo "- Vehicle Animation Lab: https://test.ivandpopov.com/${WEB_ROOT}/preview/$SLUG/labs/vehicle-animation-lab.html"
+            fi
+            if [[ -f braid/lab.html ]]; then
+              echo "- BRAID Lab: https://test.ivandpopov.com/${WEB_ROOT}/preview/$SLUG/braid/lab.html"
             fi
             echo "- Asset upload: only branch-changed FBX/GLB/PNG/BIN; unchanged assets served from production."
             echo "- Production untouched; preview makes no telemetry, policy or learning writes."

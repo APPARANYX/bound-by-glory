@@ -1,0 +1,726 @@
+/* BRAID Lab — a workbench, not a test suite.
+ *
+ * Same seed, same scenario, two doctrines or communication models side by
+ * side. Every number comes from the decision path or the world's physical
+ * observations; there is no hidden evaluator. */
+(function () {
+  'use strict';
+
+  var SCENARIOS = {
+    meeting: {
+      label: 'Meeting engagement',
+      squads: 5,
+      enemySquads: 5,
+      perSquad: 8,
+      note: 'Symmetric 40 vs 40. Both forces allocate objectives, approach, make contact and fight for three points. Use this to inspect the whole stack.'
+    },
+    defense: {
+      label: 'Deliberate attack vs prepared defense',
+      squads: 5,
+      enemySquads: 5,
+      perSquad: 8,
+      note: 'GE begins on the objectives and believes it owns them; US attacks from the south. Watch whether the attacker establishes a base of fire before bounding.'
+    },
+    cutoff: {
+      label: 'Cut-off man',
+      squads: 1,
+      enemySquads: 2,
+      perSquad: 8,
+      note: 'One US rifleman is placed beyond every link with a last rally point. He must discover isolation by unanswered callouts, then fall back cover to cover.'
+    },
+    'open-cover': {
+      label: 'Open ground / cover drill',
+      squads: 1,
+      enemySquads: 1,
+      perSquad: 8,
+      note: 'Two squads meet beside usable cover. Exposed-in-contact and sheltered-in-contact are sampled twice per simulated second.'
+    },
+    'command-delay': {
+      label: 'Command delay',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'Radio takes 4.5 s and voice is slow. Compare order latency, stale tasks and whether squads keep fighting their last order.'
+    },
+    duel: {
+      label: 'Single-squad duel',
+      squads: 1,
+      enemySquads: 1,
+      perSquad: 4,
+      note: 'Four men per side. Useful for reading individual decisions without the rest of the battle in the way.'
+    }
+  };
+
+  var DOCTRINES = {
+    balanced: { label: 'balanced', doctrine: null },
+    cautious: {
+      label: 'cautious',
+      doctrine: {
+        caution: 0.78,
+        aggression: 0.32,
+        coverBase: 0.64,
+        coverUnderFire: 0.42,
+        boundBase: 0.7,
+        defendBase: 0.76,
+        advanceBase: 0.38,
+        withdrawStress: 0.74
+      }
+    },
+    aggressive: {
+      label: 'aggressive',
+      doctrine: {
+        caution: 0.26,
+        aggression: 0.84,
+        coverBase: 0.43,
+        coverUnderFire: 0.28,
+        boundBase: 0.98,
+        defendBase: 0.48,
+        advanceBase: 0.54,
+        withdrawStress: 0.9
+      }
+    }
+  };
+
+  var canvas = document.getElementById('view');
+  var ctx = canvas.getContext('2d');
+  var W = 800;
+  var scale = W / 500;
+  var state = {
+    a: null,
+    b: null,
+    view: 'A',
+    running: false,
+    selected: null,
+    speed: 2,
+    accumulator: 0,
+    last: performance.now(),
+    lastPanel: 0
+  };
+
+  function el(id) {
+    return document.getElementById(id);
+  }
+  function scenario() {
+    return SCENARIOS[el('scenario').value];
+  }
+  function seed() {
+    return +el('seed').value || 1;
+  }
+  function battle() {
+    return state.view === 'B' && state.b ? state.b : state.a;
+  }
+  function other() {
+    return state.view === 'B' ? state.a : state.b;
+  }
+
+  function makeBattle(which) {
+    var sc = scenario();
+    var doctrine = DOCTRINES[el('doctrine').value].doctrine;
+    var config = null;
+    if (which === 'B') {
+      var v = el('variant').value;
+      if (v === 'cautious') doctrine = DOCTRINES.cautious.doctrine;
+      else if (v === 'aggressive') doctrine = DOCTRINES.aggressive.doctrine;
+      else if (v === 'slow-comms') config = { radioDelay: 4.5, voiceBase: 0.5, voicePerMetre: 0.03 };
+      else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
+    }
+    return BraidWorld.createBattle({
+      seed: seed(),
+      duration: 600,
+      scenario: el('scenario').value,
+      squads: sc.squads,
+      enemySquads: sc.enemySquads,
+      perSquad: sc.perSquad,
+      doctrine: doctrine,
+      config: config
+    });
+  }
+
+  function reset() {
+    state.a = makeBattle('A');
+    state.b = null;
+    state.view = 'A';
+    state.selected = null;
+    state.accumulator = 0;
+    state.running = false;
+    el('run').textContent = 'Run';
+    el('pause').textContent = 'Pause';
+    el('compare').textContent = 'A/B compare';
+    el('badge').textContent = 'A · ' + DOCTRINES[el('doctrine').value].label;
+    el('compareNote').textContent =
+      'Run A/B to compare two complete battles on one seed. Change doctrine or the variant, then read the tactical metrics.';
+    updatePanel(true);
+  }
+
+  function xy(x, z) {
+    return [x * scale, (500 - z) * scale];
+  }
+  function color(side, a) {
+    return side === 0
+      ? 'rgba(115,175,255,' + (a == null ? 1 : a) + ')'
+      : 'rgba(255,120,105,' + (a == null ? 1 : a) + ')';
+  }
+  function line(a, b, stroke, width, dash) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = width || 1;
+    ctx.setLineDash(dash || []);
+    ctx.beginPath();
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  function ring(x, z, r, stroke, width, dash) {
+    var p = xy(x, z);
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = width || 1;
+    ctx.setLineDash(dash || []);
+    ctx.beginPath();
+    ctx.arc(p[0], p[1], r * scale, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  function text(s, x, z, fill, font) {
+    var p = xy(x, z);
+    ctx.fillStyle = fill;
+    ctx.font = font || '10px monospace';
+    ctx.fillText(s, p[0] + 5, p[1] - 5);
+  }
+
+  function draw(b) {
+    ctx.clearRect(0, 0, W, W);
+    ctx.fillStyle = '#0e1511';
+    ctx.fillRect(0, 0, W, W);
+    for (var g = 0; g <= 500; g += 50) {
+      line(xy(g, 0), xy(g, 500), '#1a251e', 1);
+      line(xy(0, g), xy(500, g), '#1a251e', 1);
+    }
+    for (var k = 0; k < b.covers.length; k++) {
+      var cv = b.covers[k],
+        p = xy(cv.x, cv.z);
+      ctx.fillStyle = '#2b3a30';
+      ctx.strokeStyle = '#4a5e4e';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], cv.r * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    for (var o = 0; o < b.objectives.length; o++) {
+      var ob = b.objectives[o];
+      var oc = ob.owner === 'us' ? '#73afff' : ob.owner === 'ge' ? '#ff7869' : '#8a8f88';
+      ring(ob.x, ob.z, ob.r, oc, 2);
+      var op = xy(ob.x, ob.z);
+      ctx.fillStyle = oc;
+      ctx.font = 'bold 13px monospace';
+      ctx.fillText(ob.id, op[0] - 4, op[1] + 4);
+      var ro = b.rt.objective(ob.id);
+      if (ro && ro.garrison >= 0 && b.rt.i.alive[ro.garrison])
+        text('held ' + b.rt.ext[ro.garrison], ob.x, ob.z, oc, '9px monospace');
+    }
+
+    var showOrders = el('showOrders').checked;
+    if (showOrders) {
+      for (var s = 0; s < b.rt.n; s++) {
+        if (b.rt.i.kind[s] !== Braid.KIND.SQUAD || !b.rt.i.alive[s]) continue;
+        var order = b.rt.orders[s];
+        if (!order) continue;
+        var side = b.rt.i.side[s];
+        ring(order.x, order.z, order.r || 30, color(side, 0.32), 1, [5, 5]);
+        line(xy(b.rt.f.x[s], b.rt.f.z[s]), xy(order.x, order.z), color(side, 0.3), 1, [4, 4]);
+        var label = b.rt.ext[s] + ' ' + b.rt.actionName[s];
+        if (b.rt.i.boundState[s]) label += ' token=' + b.rt.i.boundTeam[s];
+        text(label, b.rt.f.x[s], b.rt.f.z[s], color(side, 0.85), '9px monospace');
+      }
+    }
+
+    if (el('showLinks').checked) {
+      var mail = b.rt.mailHeap.a;
+      for (var m = 0; m < mail.length && m < 160; m++) {
+        var msg = mail[m];
+        if (msg.from < 0 || msg.to < 0) continue;
+        var mc =
+          msg.kind === 'contact'
+            ? 'rgba(255,130,110,.35)'
+            : msg.kind === 'directive'
+              ? 'rgba(255,220,120,.4)'
+              : 'rgba(140,200,255,.3)';
+        line(
+          xy(b.rt.f.x[msg.from], b.rt.f.z[msg.from]),
+          xy(b.rt.f.x[msg.to], b.rt.f.z[msg.to]),
+          mc,
+          1,
+          [2, 4]
+        );
+      }
+    }
+
+    for (var e = 0; e < b.effects.length; e++) {
+      var fx = b.effects[e];
+      if (fx.kind === 'shot') line(xy(fx.x, fx.z), xy(fx.tx, fx.tz), color(fx.side, 0.42), 1);
+      else if (fx.kind === 'hit' || fx.kind === 'death') {
+        var ep = xy(fx.x, fx.z);
+        ctx.fillStyle = fx.kind === 'death' ? 'rgba(20,20,20,.7)' : 'rgba(255,220,130,.85)';
+        ctx.beginPath();
+        ctx.arc(ep[0], ep[1], fx.kind === 'death' ? 5 : 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    var selected = state.selected;
+    var selectedIdx = selected ? b.rt.idOf(selected) : -1;
+    for (var n = 0; n < b.order.length; n++) {
+      var body = b.bodies[b.order[n]];
+      if (!body.alive) continue;
+      var bp = xy(body.x, body.z),
+        it = b.rt.intent(body.idx);
+      var r = body.id === selected ? 5.5 : 3.6;
+      ctx.fillStyle = color(body.side, 1);
+      ctx.beginPath();
+      ctx.arc(bp[0], bp[1], r, 0, Math.PI * 2);
+      ctx.fill();
+      if (body.role === 3) {
+        ctx.strokeStyle = '#e8f2ec';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(bp[0], bp[1], r + 1.8, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (body.stance === 'prone') {
+        ctx.strokeStyle = color(body.side, 0.55);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(bp[0], bp[1], r + 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (it.move)
+        line(
+          bp,
+          xy(body.x + Math.sin(body.heading) * 5, body.z + Math.cos(body.heading) * 5),
+          color(body.side, 0.75),
+          1
+        );
+      if (it.fire) {
+        ctx.fillStyle = '#ffd77a';
+        ctx.fillRect(bp[0] - 1, bp[1] - r - 4, 2, 3);
+      }
+      if (body.hp < 70) {
+        ctx.fillStyle = '#3a2020';
+        ctx.fillRect(bp[0] - 6, bp[1] + r + 3, 12, 2);
+        ctx.fillStyle = '#e6b36a';
+        ctx.fillRect(bp[0] - 6, bp[1] + r + 3, 12 * Math.max(0, body.hp / 100), 2);
+      }
+      if (body.id === selected) {
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(bp[0], bp[1], r + 5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    if (selectedIdx >= 0 && b.rt.i.alive[selectedIdx]) {
+      var rt = b.rt,
+        f = rt.f;
+      if (el('showBeliefs').checked) {
+        var beliefs = rt.beliefs(selectedIdx),
+          sp = xy(f.x[selectedIdx], f.z[selectedIdx]);
+        for (var q = 0; q < beliefs.length; q++) {
+          var bc =
+            beliefs[q].source === 'seen'
+              ? 'rgba(255,220,120,.7)'
+              : beliefs[q].source === 'told'
+                ? 'rgba(160,210,255,.55)'
+                : 'rgba(200,160,255,.45)';
+          line(sp, xy(beliefs[q].x, beliefs[q].z), bc, 1, [2, 3]);
+        }
+      }
+      if (el('showCover').checked && rt.coverState && rt.coverState[selectedIdx]) {
+        var cs = rt.coverState[selectedIdx];
+        for (var c = 0; c < cs.spots.length; c++) {
+          var cp = xy(cs.spots[c].x, cs.spots[c].z);
+          ctx.strokeStyle = c === 0 ? '#a8e6b0' : '#5f8c6b';
+          ctx.beginPath();
+          ctx.moveTo(cp[0] - 4, cp[1] - 4);
+          ctx.lineTo(cp[0] + 4, cp[1] + 4);
+          ctx.moveTo(cp[0] + 4, cp[1] - 4);
+          ctx.lineTo(cp[0] - 4, cp[1] + 4);
+          ctx.stroke();
+        }
+        if (cs.sheltered) ring(f.x[selectedIdx], f.z[selectedIdx], 6, '#a8e6b0', 1);
+      }
+      if (el('showVision').checked && rt.i.kind[selectedIdx] === Braid.KIND.SOLDIER) {
+        var vp = xy(f.x[selectedIdx], f.z[selectedIdx]),
+          h = f.heading[selectedIdx];
+        ctx.fillStyle = 'rgba(190,230,200,.055)';
+        ctx.beginPath();
+        ctx.moveTo(vp[0], vp[1]);
+        ctx.arc(vp[0], vp[1], 112 * scale, -h - Math.PI / 2 - 1.18, -h - Math.PI / 2 + 1.18);
+        ctx.closePath();
+        ctx.fill();
+      }
+      var task = rt.tasks[selectedIdx];
+      if (task && rt.i.kind[selectedIdx] === Braid.KIND.SOLDIER)
+        ring(task.x, task.z, task.r || 22, 'rgba(255,220,120,.35)', 1, [3, 3]);
+    }
+  }
+
+  function row(label, value, cls) {
+    return (
+      '<div class="row"><span>' +
+      label +
+      '</span><span class="' +
+      (cls || '') +
+      '">' +
+      value +
+      '</span></div>'
+    );
+  }
+  function pct(v) {
+    return Math.round((v || 0) * 100) + '%';
+  }
+  function objectiveText(s) {
+    return s.objectives
+      .map(function (o) {
+        return o.id + '=' + o.owner;
+      })
+      .join(' · ');
+  }
+
+  function updatePanel(force) {
+    var now = performance.now();
+    if (!force && now - state.lastPanel < 200) return;
+    state.lastPanel = now;
+    var b = battle();
+    if (!b) return;
+    var s = b.summary(),
+      m = b.metrics(),
+      r = m.runtime,
+      t = m.tactical,
+      rates = m.rates;
+    el('scenarioNote').textContent = scenario().note;
+    el('badge').textContent =
+      state.view +
+      ' · ' +
+      (state.view === 'A'
+        ? DOCTRINES[el('doctrine').value].label
+        : el('variant').selectedOptions[0].textContent) +
+      ' · t=' +
+      s.time.toFixed(1) +
+      (s.ended ? ' · ' + s.winner.toUpperCase() : '');
+    el('battle').innerHTML =
+      row('time', s.time.toFixed(1) + ' / 600 s') +
+      row('US alive', '<span class="us">' + s.alive.us + '</span>') +
+      row('GE alive', '<span class="ge">' + s.alive.ge + '</span>') +
+      row(
+        'kills',
+        '<span class="us">' + s.kills.us + '</span> / <span class="ge">' + s.kills.ge + '</span>'
+      ) +
+      row('shots / hits', s.shots + ' / ' + s.hits + ' (' + s.accuracy + '%)') +
+      row('objectives', objectiveText(s)) +
+      row('captures', s.captures.length);
+    el('tactical').innerHTML =
+      row('first contact', t.firstContactAt == null ? '—' : t.firstContactAt.toFixed(1) + ' s') +
+      row('exposed in contact', pct(rates.exposedInContact), rates.exposedInContact > 0.55 ? 'bad' : 'good') +
+      row('sheltered in contact', pct(rates.shelteredInContact)) +
+      row('suppressed in contact', pct(rates.suppressedInContact)) +
+      row('moving in contact', pct(rates.movingInContact)) +
+      row('cover action share', pct(rates.coverActionShare)) +
+      row('cover selections', r.coverSelections) +
+      row('bounds started / done', r.boundsStarted + ' / ' + r.boundsCompleted) +
+      row('withdrawals / isolations', r.withdrawals + ' / ' + r.isolations);
+    el('cognition').innerHTML =
+      row('thinks / switches', s.runtime.thinks + ' / ' + s.runtime.switches) +
+      row('messages / reports', s.runtime.messages + ' / ' + r.reports) +
+      row('orders issued / delivered', r.ordersIssued + ' / ' + r.ordersDelivered) +
+      row('order latency mean / max', rates.orderLatencyMean + ' / ' + r.orderLatencyMax.toFixed(2) + ' s') +
+      row('cover queries', s.runtime.coverQueries) +
+      row('seen deaths', r.seenDeaths);
+
+    var selected = state.selected;
+    var idx = selected ? b.rt.idOf(selected) : -1;
+    if (idx >= 0) {
+      var ex = b.rt.explain(idx),
+        snap = b.rt.snapshot(idx),
+        it = b.rt.intent(idx);
+      if (ex) {
+        var html = '';
+        html += row('id', ex.id + ' · ' + ex.kind);
+        html += row('action', ex.action + (ex.commitmentLeft ? ' · commit ' + ex.commitmentLeft + 's' : ''));
+        html += row('contact / pressure', ex.contact + ' / ' + ex.pressure);
+        html += row('strength / morale', ex.strength + ' / ' + ex.morale);
+        html += row('stress / friends', ex.stress + ' / ' + ex.friends);
+        html += '<div class="bar"><i style="width:' + Math.round(ex.stress * 100) + '%"></i></div>';
+        if (ex.threat)
+          html += row(
+            'threat',
+            ex.threat.source +
+              ' #' +
+              ex.threat.sub +
+              ' · ' +
+              ex.threat.distance +
+              'm · c=' +
+              ex.threat.confidence +
+              ' · ' +
+              ex.threat.age +
+              's'
+          );
+        else html += row('threat', 'none');
+        if (ex.order)
+          html += row(
+            'order',
+            (ex.order.objectiveId || 'point') +
+              ' · ' +
+              ex.order.posture +
+              ' · r=' +
+              Math.round(ex.order.r || 0)
+          );
+        if (ex.task)
+          html += row(
+            'task',
+            ['hold', 'advance', 'bound', 'support', 'withdraw', 'regroup', 'scout'][ex.task.roleCode] +
+              ' · ' +
+              ex.task.posture
+          );
+        if (ex.kind === 'soldier') {
+          html += row('hp / ammo', snap.hp + ' / ' + (b.bodies[selected] ? b.bodies[selected].ammo : '?'));
+          html += row(
+            'intent',
+            (it.move ? it.mode + ' → ' + it.x.toFixed(0) + ',' + it.z.toFixed(0) : 'hold') + ' · ' + it.stance
+          );
+          html += row(
+            'weapon',
+            it.fire ? (it.fire === 1 ? 'aimed #' + b.rt.idOf(it.target) : 'suppression') : 'hold'
+          );
+          var bs = snap.beliefs;
+          for (var q = 0; q < bs.length; q++)
+            html += row(bs[q].source + ' #' + bs[q].sub, bs[q].x + ',' + bs[q].z + ' c=' + bs[q].confidence);
+        } else if (ex.kind === 'squad') {
+          html += row('token', b.rt.i.token[idx] + ' · moving team ' + b.rt.i.boundTeam[idx]);
+          html += row(
+            'leaderless until',
+            b.rt.f.leaderlessUntil[idx] ? b.rt.f.leaderlessUntil[idx].toFixed(1) : '—'
+          );
+        }
+        el('selected').innerHTML = html;
+        var rows = ex.candidates
+          .slice(0, 9)
+          .map(function (c) {
+            return (
+              '<tr class="' +
+              (c.current ? 'current' : c.eligible ? '' : 'ineligible') +
+              '"><td>' +
+              c.id +
+              (c.current ? ' ◀' : '') +
+              '</td><td>' +
+              c.score.toFixed(2) +
+              '</td><td>' +
+              (c.why || '') +
+              '</td></tr>'
+            );
+          })
+          .join('');
+        el('candidates').innerHTML =
+          '<table><tr><th>action</th><th>score</th><th>reason</th></tr>' + rows + '</table>';
+      }
+    } else {
+      el('selected').textContent = selected ? selected + ' is gone.' : 'Click a soldier or squad.';
+      el('candidates').innerHTML = '';
+    }
+
+    var tr = b.rt.traces.slice(-60).reverse();
+    el('trace').innerHTML = tr
+      .map(function (r) {
+        return (
+          '<div class="row"><span>' +
+          r.t +
+          ' ' +
+          r.id +
+          '</span><span>' +
+          r.action +
+          (r.why ? ' · ' + r.why : '') +
+          '</span></div>'
+        );
+      })
+      .join('');
+    el('captures').innerHTML = s.captures.length
+      ? s.captures
+          .map(function (c) {
+            return row(c.t + 's', c.id + ' → ' + c.owner);
+          })
+          .join('')
+      : '<span class="muted">none yet</span>';
+
+    if (state.b) {
+      var sa = state.a.summary(),
+        sb = state.b.summary();
+      var ma = state.a.metrics(),
+        mb = state.b.metrics();
+      function cmp(label, a, b) {
+        return '<tr><td>' + label + '</td><td>' + a + '</td><td>' + b + '</td></tr>';
+      }
+      el('compare').innerHTML =
+        '<div class="note">A = ' +
+        DOCTRINES[el('doctrine').value].label +
+        ' · B = ' +
+        el('variant').selectedOptions[0].textContent +
+        '</div>' +
+        '<table><tr><th>metric</th><th>A</th><th>B</th></tr>' +
+        cmp('alive US', sa.alive.us, sb.alive.us) +
+        cmp('alive GE', sa.alive.ge, sb.alive.ge) +
+        cmp('kills US/GE', sa.kills.us + '/' + sa.kills.ge, sb.kills.us + '/' + sb.kills.ge) +
+        cmp(
+          'first contact',
+          (ma.tactical.firstContactAt || 0).toFixed(1),
+          (mb.tactical.firstContactAt || 0).toFixed(1)
+        ) +
+        cmp('exposed in contact', pct(ma.rates.exposedInContact), pct(mb.rates.exposedInContact)) +
+        cmp('sheltered in contact', pct(ma.rates.shelteredInContact), pct(mb.rates.shelteredInContact)) +
+        cmp('suppressed in contact', pct(ma.rates.suppressedInContact), pct(mb.rates.suppressedInContact)) +
+        cmp('bounds started', ma.runtime.boundsStarted, mb.runtime.boundsStarted) +
+        cmp('bounds completed', ma.runtime.boundsCompleted, mb.runtime.boundsCompleted) +
+        cmp('cover selections', ma.runtime.coverSelections, mb.runtime.coverSelections) +
+        cmp('withdrawals', ma.runtime.withdrawals, mb.runtime.withdrawals) +
+        cmp('order latency mean', ma.rates.orderLatencyMean, mb.rates.orderLatencyMean) +
+        cmp('messages', sa.runtime.messages, sb.runtime.messages) +
+        cmp('thinks', sa.runtime.thinks, sb.runtime.thinks) +
+        '</table>';
+    }
+  }
+
+  canvas.addEventListener('click', function (ev) {
+    var b = battle();
+    if (!b) return;
+    var rect = canvas.getBoundingClientRect();
+    var x = ((ev.clientX - rect.left) * (canvas.width / rect.width)) / scale;
+    var z = 500 - ((ev.clientY - rect.top) * (canvas.height / rect.height)) / scale;
+    var best = null,
+      bd = 14;
+    for (var k = 0; k < b.order.length; k++) {
+      var body = b.bodies[b.order[k]];
+      if (!body.alive) continue;
+      var d = Math.hypot(body.x - x, body.z - z);
+      if (d < bd) {
+        bd = d;
+        best = body.id;
+      }
+    }
+    if (!best) {
+      bd = 16;
+      for (var s = 0; s < b.rt.n; s++) {
+        if (b.rt.i.kind[s] !== Braid.KIND.SQUAD || !b.rt.i.alive[s]) continue;
+        var d2 = Math.hypot(b.rt.f.x[s] - x, b.rt.f.z[s] - z);
+        if (d2 < bd) {
+          bd = d2;
+          best = b.rt.ext[s];
+        }
+      }
+    }
+    state.selected = best;
+    updatePanel(true);
+  });
+
+  el('run').addEventListener('click', function () {
+    state.running = !state.running;
+    el('run').textContent = state.running ? 'Pause' : 'Run';
+  });
+  el('pause').addEventListener('click', function () {
+    state.running = false;
+    el('run').textContent = 'Run';
+  });
+  el('step').addEventListener('click', function () {
+    state.running = false;
+    el('run').textContent = 'Run';
+    state.a.step();
+    if (state.b) state.b.step();
+    updatePanel(true);
+  });
+  el('reset').addEventListener('click', reset);
+  el('scenario').addEventListener('change', reset);
+  el('doctrine').addEventListener('change', reset);
+  el('compare').addEventListener('click', function () {
+    if (state.b) {
+      state.b = null;
+      state.view = 'A';
+      el('compare').textContent = 'A/B compare';
+      updatePanel(true);
+      return;
+    }
+    state.b = makeBattle('B');
+    state.b.rt.doctrine = BraidTactics.doctrine(state.b.rt.doctrine);
+    state.view = 'A';
+    state.running = true;
+    el('run').textContent = 'Pause';
+    el('compare').textContent = 'Stop A/B';
+    el('compareNote').textContent =
+      'Both battles now run on the same seed and scenario. Switch views with View A / View B; the table stays paired.';
+    updatePanel(true);
+  });
+  el('viewA').addEventListener('click', function () {
+    state.view = 'A';
+    updatePanel(true);
+  });
+  el('viewB').addEventListener('click', function () {
+    if (state.b) {
+      state.view = 'B';
+      updatePanel(true);
+    }
+  });
+  el('speed').addEventListener('change', function () {
+    state.speed = +el('speed').value;
+  });
+  el('export').addEventListener('click', function () {
+    var payload = {
+      experiment: 'BRAID',
+      version: Braid.version,
+      scenario: el('scenario').value,
+      seed: seed(),
+      doctrine: DOCTRINES[el('doctrine').value].label,
+      variant: el('variant').value,
+      a: { summary: state.a.summary(), metrics: state.a.metrics() },
+      b: state.b ? { summary: state.b.summary(), metrics: state.b.metrics() } : null
+    };
+    var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'braid-' + el('scenario').value + '-seed' + seed() + '.json';
+    a.click();
+    setTimeout(function () {
+      URL.revokeObjectURL(a.href);
+    }, 1000);
+  });
+  var tabs = document.querySelectorAll('.tabs button');
+  for (var i = 0; i < tabs.length; i++) {
+    tabs[i].addEventListener('click', function () {
+      var name = this.getAttribute('data-tab');
+      for (var j = 0; j < tabs.length; j++) tabs[j].classList.toggle('active', tabs[j] === this);
+      var sections = document.querySelectorAll('.tab');
+      for (var k = 0; k < sections.length; k++)
+        sections[k].classList.toggle('active', sections[k].id === 'tab-' + name);
+    });
+  }
+
+  function frame(now) {
+    var realDt = Math.min(0.12, (now - state.last) / 1000);
+    state.last = now;
+    if (state.running && state.a && !state.a.ended) {
+      state.accumulator += realDt * state.speed;
+      var steps = 0;
+      while (state.accumulator >= state.a.dt && steps < 100 && !state.a.ended) {
+        state.a.step();
+        if (state.b && !state.b.ended) state.b.step();
+        state.accumulator -= state.a.dt;
+        steps++;
+      }
+      if (state.a.ended) state.running = false;
+    }
+    if (state.a) {
+      draw(battle());
+      updatePanel(false);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  reset();
+  requestAnimationFrame(frame);
+})();
