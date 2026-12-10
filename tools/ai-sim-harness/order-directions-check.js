@@ -291,6 +291,42 @@ function offSnapshot() {
   }
   return crypto.createHash('sha256').update(JSON.stringify(frames)).digest('hex');
 }
+/* The same under the contact policy with an 8 s pin at step 30 (the #907 Q3 pause and cover-keeping), plus each
+   man's own-cover claim, hashed as on main d411ac45. Produced from a d411ac45 worktree; never regenerate it from
+   a newer head. */
+function pinnedOffSnapshot() {
+  const w = range('labMode=soldier&labRole=sergeant&orderDirections=0');
+  const all = () => [].concat(w.sim.rosterOf('us') || [], w.sim.rosterOf('ge') || []);
+  const man = w.sim.rosterOf('us')[0];
+  contactPolicy(w, man);
+  const frames = [];
+  for (let i = 0; i < 230; i++) {
+    if (i === 30) w.root.SquadAI.pin(man, w.sim, 8);
+    if (i >= 30) w.root.BattleSquadStability.controllerMovement.publish(man.squad, w.sim, man, FAR, 'eq');
+    w.lab.advance(1);
+    if (i % 5 === 0)
+      frames.push(
+        all().map(m => [
+          m.id,
+          +m.root.position.x.toFixed(4),
+          +m.root.position.z.toFixed(4),
+          m.eng && m.eng.state,
+          m.dead ? 1 : 0,
+          m.target ? m.target.id : null,
+          m.eng && m.eng.ownCover ? 1 : 0
+        ])
+      );
+  }
+  return crypto.createHash('sha256').update(JSON.stringify(frames)).digest('hex');
+}
+const pinnedOffHash = pinnedOffSnapshot();
+if (process.env.PRINT_ORDER_DIRECTIONS_SNAPSHOT) console.log('PINNED SNAPSHOT ' + pinnedOffHash);
+else
+  assert.equal(
+    pinnedOffHash,
+    'eb3515858ee40f1d0cb1838f0ea4d9ab1337f52f6bff06724c7df8c6be77e469',
+    '?orderDirections=0 under a pin diverged from main d411ac45'
+  );
 const offHash = offSnapshot();
 if (process.env.PRINT_ORDER_DIRECTIONS_SNAPSHOT) console.log('SNAPSHOT ' + offHash);
 else
