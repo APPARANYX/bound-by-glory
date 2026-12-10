@@ -192,7 +192,12 @@
       'throwAt',
       'throwX',
       'throwZ',
-      'squadGrenadeAt'
+      'squadGrenadeAt',
+      'smokes',
+      'smokeAt',
+      'smokeX',
+      'smokeZ',
+      'squadSmokeAt'
     ];
     var i32 = [
       'kind',
@@ -220,7 +225,8 @@
       'orderId',
       'desiredStance',
       'coverStanceTarget',
-      'throw'
+      'throw',
+      'smoke'
     ];
     this.f = {};
     this.i = {};
@@ -282,7 +288,8 @@
       reports: 0,
       seenDeaths: 0,
       grenadesThrown: 0,
-      grenadeKills: 0
+      grenadeKills: 0,
+      smokesThrown: 0
     };
   }
 
@@ -321,6 +328,17 @@
           : 0
         : +d.grenades;
     f.throwAt[i] = this.rng.range(0, 2);
+    f.smokes[i] =
+      d.smokes == null
+        ? I.kind[i] === KIND.SOLDIER
+          ? I.role[i] === 3
+            ? 2
+            : I.role[i] === 2
+              ? 1
+              : 0
+          : 0
+        : +d.smokes;
+    f.smokeAt[i] = this.rng.range(0, 2);
     f.strength[i] = 1;
     f.lastSeenFriend[i] = -1e9;
     f.lastHeardFriend[i] = -1e9;
@@ -572,7 +590,7 @@
       f.stress[i] = clamp(f.stress[i] + 0.09, 0, 1);
       f.lastShotAt[i] = this.t;
       I.underFire[i] = 1;
-      if (data.x != null) this.upsertTrack(i, -2, data.x, data.z, 0, 0, 0.45, SRC.heard);
+      if (data.x != null) this.upsertTrack(i, -2, data.x, data.z, 0, 0, 0.65, SRC.heard);
       this.schedule(i, this.t + this.reaction(i) + 0.1);
       return;
     }
@@ -938,6 +956,7 @@
       out.move = false;
       out.fire = 0;
       out.throw = 0;
+      out.smoke = 0;
       return out;
     }
     var I = this.i;
@@ -955,6 +974,10 @@
     out.throwX = this.f.throwX[i];
     out.throwZ = this.f.throwZ[i];
     out.grenades = this.f.grenades[i];
+    out.smoke = I.smoke[i];
+    out.smokeX = this.f.smokeX[i];
+    out.smokeZ = this.f.smokeZ[i];
+    out.smokes = this.f.smokes[i];
     out.stress = this.f.stress[i];
     return out;
   };

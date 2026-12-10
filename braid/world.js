@@ -112,12 +112,14 @@
     var order = [];
     var effects = [];
     var grenades = [];
+    var smokes = [];
     var stats = {
       shots: 0,
       hits: 0,
       grenadesThrown: 0,
       grenadeKills: 0,
       grenadeHits: 0,
+      smokes: 0,
       explosions: 0,
       kills: { us: 0, ge: 0 },
       captures: [],
@@ -153,7 +155,24 @@
       }
       return out;
     }
+    function segmentHitsCircle(ax, az, bx, bz, cx, cz, r) {
+      var dx = bx - ax,
+        dz = bz - az;
+      var len2 = dx * dx + dz * dz || 1e-9;
+      var t = clamp(((cx - ax) * dx + (cz - az) * dz) / len2, 0, 1);
+      var px = ax + dx * t - cx,
+        pz = az + dz * t - cz;
+      return px * px + pz * pz < r * r;
+    }
+    function smokeBlocks(ax, az, bx, bz) {
+      for (var k = 0; k < smokes.length; k++) {
+        var s = smokes[k];
+        if (segmentHitsCircle(ax, az, bx, bz, s.x, s.z, s.r * 0.85)) return true;
+      }
+      return false;
+    }
     function los(ax, az, bx, bz, stanceA, stanceB) {
+      if (smokeBlocks(ax, az, bx, bz)) return false;
       var ea = terrain.eye(ax, az, stanceA || 'stand');
       var eb = terrain.eye(bx, bz, stanceB || 'stand');
       return terrain.los(ax, az, bx, bz, ea, eb);
@@ -339,8 +358,11 @@
         if (rt.idOf('ge-s1') >= 0) lineInTrench('ge-s1', 320, 270, 400, 270);
       } else if (scenario === 'strongpoint') {
         if (rt.idOf('ge-s0') >= 0) lineInTrench('ge-s0', 224, 250, 276, 250);
-        if (rt.idOf('us-s0') >= 0) moveSquadTo('us-s0', 200, 200);
-        if (rt.idOf('us-s1') >= 0) moveSquadTo('us-s1', 300, 200);
+        if (rt.idOf('ge-s1') >= 0) lineInTrench('ge-s1', 320, 285, 400, 285);
+        if (rt.idOf('ge-s2') >= 0) lineInTrench('ge-s2', 100, 215, 180, 215);
+        if (rt.idOf('us-s0') >= 0) moveSquadTo('us-s0', 180, 140);
+        if (rt.idOf('us-s1') >= 0) moveSquadTo('us-s1', 320, 140);
+        if (rt.idOf('us-s2') >= 0) moveSquadTo('us-s2', 250, 110);
         var hq2 = rt.idOf('ge-hq');
         rt.objBelief[hq2] = rt.objBelief[hq2] || Object.create(null);
         for (var k2 = 0; k2 < objectives.length; k2++) {
@@ -603,6 +625,39 @@
       effects.push({ kind: 'throw', x: b.x, z: b.z, life: 0.2 });
     }
 
+    function throwSmoke(b, it) {
+      if (time < rt.f.smokeAt[b.idx] || rt.f.smokes[b.idx] <= 0) return;
+      var d = dist(b.x, b.z, it.smokeX, it.smokeZ);
+      if (d < 5 || d > 75) return;
+      for (var k = 0; k < smokes.length; k++) {
+        if (dist(smokes[k].x, smokes[k].z, it.smokeX, it.smokeZ) < 10) {
+          rt.f.smokeAt[b.idx] = time + 4;
+          return;
+        }
+      }
+      rt.f.smokes[b.idx]--;
+      rt.f.smokeAt[b.idx] = time + 22 + rng.next() * 6;
+      var parent = rt.i.parent[b.idx];
+      if (parent >= 0) rt.f.squadSmokeAt[parent] = time;
+      var spread = 1 + d * 0.03;
+      grenades.push({
+        kind: 'smoke',
+        x: b.x,
+        z: b.z,
+        sx: b.x,
+        sz: b.z,
+        tx: clamp(it.smokeX + rng.range(-spread, spread), 2, size - 2),
+        tz: clamp(it.smokeZ + rng.range(-spread, spread), 2, size - 2),
+        t: 0,
+        flight: 0.8 + d / 50,
+        side: b.side,
+        from: b.id
+      });
+      stats.smokes++;
+      rt.metrics.smokesThrown++;
+      effects.push({ kind: 'throw', x: b.x, z: b.z, life: 0.2 });
+    }
+
     function explodeGrenade(g) {
       stats.explosions++;
       effects.push({ kind: 'explosion', x: g.tx, z: g.tz, life: 0.7, max: 0.7, r: 11 });
@@ -639,9 +694,18 @@
         g.x = g.sx + (g.tx - g.sx) * Math.min(1, g.t / g.flight);
         g.z = g.sz + (g.tz - g.sz) * Math.min(1, g.t / g.flight);
         if (g.t >= g.flight) {
-          explodeGrenade(g);
+          if (g.kind === 'smoke') {
+            smokes.push({ x: g.tx, z: g.tz, r: 8, life: 24, max: 24 });
+            effects.push({ kind: 'smokePuff', x: g.tx, z: g.tz, life: 1.2, max: 1.2 });
+          } else {
+            explodeGrenade(g);
+          }
           grenades.splice(k, 1);
         }
+      }
+      for (var s = smokes.length - 1; s >= 0; s--) {
+        smokes[s].life -= dt;
+        if (smokes[s].life <= 0) smokes.splice(s, 1);
       }
     }
 
@@ -661,6 +725,7 @@
         moveBody(b, it, dt);
         fireBody(b, it, dt);
         if (it.throw) throwGrenade(b, it);
+        if (it.smoke) throwSmoke(b, it);
       }
       updateGrenades(dt);
     }
@@ -780,6 +845,7 @@
         grenades: stats.grenadesThrown,
         grenadeHits: stats.grenadeHits,
         grenadeKills: stats.grenadeKills,
+        smokes: stats.smokes,
         explosions: stats.explosions,
         accuracy: stats.shots ? +((stats.hits / stats.shots) * 100).toFixed(1) : 0,
         captures: stats.captures,
@@ -811,6 +877,7 @@
       order: order,
       effects: effects,
       grenades: grenades,
+      smokes: smokes,
       stats: stats,
       dt: dt,
       size: size,

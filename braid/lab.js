@@ -30,10 +30,10 @@
     },
     strongpoint: {
       label: 'Strongpoint assault',
-      squads: 2,
-      enemySquads: 1,
+      squads: 3,
+      enemySquads: 3,
       perSquad: 8,
-      note: 'A GE squad holds the central trench and foxholes; two US squads attack. This is the grenade and cover-quality scenario.'
+      note: 'Three GE squads hold the central trench and both flank positions; three US squads attack from the south. Grenades, suppression and cover are the point.'
     },
     cutoff: {
       label: 'Cut-off man',
@@ -262,7 +262,13 @@
     for (var e = 0; e < b.effects.length; e++) {
       var fx = b.effects[e];
       if (fx.kind === 'shot') line(xy(fx.x, fx.z), xy(fx.tx, fx.tz), color(fx.side, 0.42), 1);
-      else if (fx.kind === 'explosion') {
+      else if (fx.kind === 'smokePuff') {
+        var ep = xy(fx.x, fx.z);
+        ctx.fillStyle = 'rgba(220,220,210,' + (0.35 * (fx.life / fx.max)).toFixed(3) + ')';
+        ctx.beginPath();
+        ctx.arc(ep[0], ep[1], 10 * scale, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (fx.kind === 'explosion') {
         var ep = xy(fx.x, fx.z);
         var progress = 1 - fx.life / (fx.max || 0.7);
         ctx.fillStyle = 'rgba(255,150,60,' + (0.45 * (1 - progress)).toFixed(3) + ')';
@@ -295,6 +301,21 @@
       ctx.beginPath();
       ctx.arc(gp[0], gp[1] - arc * scale * 1.4, 2.6, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    for (var si = 0; si < b.smokes.length; si++) {
+      var sm = b.smokes[si];
+      var sp = xy(sm.x, sm.z);
+      var alpha = Math.min(0.58, (sm.life / sm.max) * 0.7);
+      ctx.fillStyle = 'rgba(190,195,185,' + alpha.toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(sp[0], sp[1], sm.r * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(225,225,215,' + (alpha * 0.6).toFixed(3) + ')';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(sp[0], sp[1], sm.r * scale * 0.78, 0, Math.PI * 2);
+      ctx.stroke();
     }
 
     var selected = state.selected;
@@ -416,6 +437,7 @@
       ) +
       row('shots / hits', s.shots + ' / ' + s.hits + ' (' + s.accuracy + '%)') +
       row('grenades thrown / hits / kills', s.grenades + ' / ' + s.grenadeHits + ' / ' + s.grenadeKills) +
+      row('smoke grenades', s.smokes) +
       row('objectives', objectiveText(s)) +
       row('captures', s.captures.length);
     el('tactical').innerHTML =
@@ -485,6 +507,7 @@
         if (ex.kind === 'soldier') {
           html += row('hp / ammo', snap.hp + ' / ' + (b.bodies[selected] ? b.bodies[selected].ammo : '?'));
           html += row('grenades', b.rt.f.grenades[idx]);
+          html += row('smoke', b.rt.f.smokes[idx]);
           var feat = b.terrain.featureAt(b.bodies[selected].x, b.bodies[selected].z);
           html += row('terrain', feat ? feat.type : 'open ground');
           html += row(
@@ -573,6 +596,7 @@
         cmp('alive GE', sa.alive.ge, sb.alive.ge) +
         cmp('kills US/GE', sa.kills.us + '/' + sa.kills.ge, sb.kills.us + '/' + sb.kills.ge) +
         cmp('grenades', sa.grenades, sb.grenades) +
+        cmp('smoke', sa.smokes, sb.smokes) +
         cmp(
           'first contact',
           (ma.tactical.firstContactAt || 0).toFixed(1),

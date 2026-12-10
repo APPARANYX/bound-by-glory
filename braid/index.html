@@ -296,6 +296,15 @@
             ctx.arc(gp[0], gp[1] - arc * scale * 1.4, 2.6, 0, Math.PI * 2);
             ctx.fill();
           }
+          for (var si = 0; si < battle.smokes.length; si++) {
+            var sm = battle.smokes[si];
+            var sp = xy(sm.x, sm.z);
+            var alpha = Math.min(0.58, (sm.life / sm.max) * 0.7);
+            ctx.fillStyle = 'rgba(190,195,185,' + alpha.toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(sp[0], sp[1], sm.r * scale, 0, Math.PI * 2);
+            ctx.fill();
+          }
           for (var b = 0; b < battle.order.length; b++) {
             var body = battle.bodies[battle.order[b]];
             if (!body.alive) continue;
@@ -343,6 +352,7 @@
             ) +
             row('shots / hits', s.shots + ' / ' + s.hits) +
             row('grenades', s.grenades + ' thrown · ' + s.grenadeKills + ' kills') +
+            row('smoke', s.smokes + ' thrown') +
             row('thinks', s.runtime.thinks) +
             row('switches', s.runtime.switches) +
             row('messages', s.runtime.messages) +

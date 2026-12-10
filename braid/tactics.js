@@ -916,7 +916,15 @@
 
     if (coverNow && coverNow.sheltered && !c.underFire) f.stress[c.i] = clamp(f.stress[c.i] - 0.018, 0, 1);
     if (c.friends >= 2 && !c.underFire) f.stress[c.i] = clamp(f.stress[c.i] - 0.006, 0, 1);
-    if (I.fire[c.i] && coverNow && coverNow.sheltered) I.stance[c.i] = 0;
+    if (
+      I.fire[c.i] &&
+      coverNow &&
+      coverNow.sheltered &&
+      coverNow.feature !== 'trench' &&
+      coverNow.feature !== 'foxhole' &&
+      coverNow.feature !== 'crater'
+    )
+      I.stance[c.i] = 0;
 
     I.throw[c.i] = 0;
     if (
@@ -926,7 +934,7 @@
       c.t >= f.throwAt[c.i] &&
       (I.parent[c.i] < 0 || c.t - f.squadGrenadeAt[I.parent[c.i]] >= 4) &&
       c.threat &&
-      (c.threat.src === 0 || (c.threat.src === 1 && c.threat.conf > 0.55)) &&
+      (c.threat.src === 0 || c.threat.conf > 0.5) &&
       c.threat.d > 8 &&
       c.threat.d < 68
     ) {
@@ -949,6 +957,28 @@
         f.throwX[c.i] = c.threat.x;
         f.throwZ[c.i] = c.threat.z;
       }
+    }
+
+    I.smoke[c.i] = 0;
+    if (
+      name !== 'break' &&
+      name !== 'fallback' &&
+      f.smokes[c.i] > 0 &&
+      c.t >= f.smokeAt[c.i] &&
+      c.contact &&
+      c.underFire &&
+      c.threat &&
+      c.threat.d > 18 &&
+      c.threat.d < 95 &&
+      (I.parent[c.i] < 0 || c.t - f.squadSmokeAt[I.parent[c.i]] >= 12)
+    ) {
+      var sdx = c.threat.x - c.x,
+        sdz = c.threat.z - c.z,
+        sd = Math.sqrt(sdx * sdx + sdz * sdz) || 1;
+      var reach = Math.min(24, c.threat.d * 0.55);
+      I.smoke[c.i] = 1;
+      f.smokeX[c.i] = c.x + (sdx / sd) * reach;
+      f.smokeZ[c.i] = c.z + (sdz / sd) * reach;
     }
 
     if (c.threat && c.threat.src === 0 && c.threat.sub >= 0) {
