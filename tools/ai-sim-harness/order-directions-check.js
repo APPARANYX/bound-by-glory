@@ -23,6 +23,21 @@ function run(query, target, opts) {
   w.lab.advance(COVER_SETTLE);
   assert.ok(man.eng.ownCover, 'fixture: he holds his own cover before the order');
   const cover = { x: man.root.position.x, z: man.root.position.z };
+  /* opts.holdingTask: the controller holds him in a fire drill every tick, as the live lab's controller does
+     (Kit, #907: recognize, then fire, parked him at 0.00 m after follow-direction fired once). */
+  if (opts.holdingTask) {
+    const E = w.root.BattleEngagement,
+      real = w.root.BattleTacticalController;
+    w.root.BattleTacticalController = Object.assign(Object.create(real || null), {
+      controls: (b, q) => q === man.squad || !!(real && real.controls(b, q)),
+      dispatch: (b, q, kind, s) => {
+        if (q !== man.squad) return !!(real && real.dispatch(b, q, kind, s));
+        if (kind !== 'engagement' || s !== man) return false;
+        E.controllerCombat.start(s, b, opts.holdingTask);
+        return true;
+      }
+    });
+  }
   const Q = w.root.BattleSquadStability,
     CR = w.root.BattleCommandReception;
   const track = [];
@@ -73,6 +88,16 @@ assert.ok(
   on.track.every(t => t.key === undefined || t.key === 'controller:order-directions-check'),
   'one order the whole time (adopted from the second step): no new order moved him'
 );
+
+/* Under a controller holding task each tick (the live lab), he still crosses the open ground: the leg he
+   started is his until he is inside the area (Kit's #907 MIXED; fails on 511b38e, parked at 0.00 m). */
+for (const drill of ['fire', 'watch']) {
+  const held = run('', FAR, { holdingTask: drill, steps: 160 });
+  assert.ok(
+    gap(held.last, FAR) <= area,
+    drill + ' task: he crosses to the area (ended ' + gap(held.last, FAR).toFixed(2) + ' m from the point)'
+  );
+}
 
 const off = run('&orderDirections=0', FAR);
 assert.ok(

@@ -2109,15 +2109,38 @@
   /* follow-direction: he fights from his own cover outside the area of the order he adopted. When able,
      hop to the next cover toward the area through take-cover's own search, with the order point as the
      forward goal; with none that gains ground, leave the cover and let the adopted order carry him. */
+  /* An open-ground leg he started (no cover gained ground) keeps its own record, so the next tick's holding
+     task does not stop him where he stood: he goes on until he is inside the area, the order changes, or he
+     is no longer able (Kit, #907 live lab: a controller recognize/fire hold parked him at 0.00 m). */
+  function crossing(s, battle, e, area) {
+    var leg = e.followLeg;
+    if (!leg) return false;
+    if (!area || leg.envelopeId !== area.envelopeId || insideArea(area, posOf(s)) || !ableToMove(s, battle)) {
+      e.followLeg = null;
+      return false;
+    }
+    return true;
+  }
   function orderAhead(s, battle, e) {
-    if (!e.ownCover || !isFinite(e.ownCover.x)) return false;
     var area = adoptedOrderArea(s, battle);
+    if (crossing(s, battle, e, area)) return true;
+    if (!e.ownCover || !isFinite(e.ownCover.x)) return false;
     return !!(area && !insideArea(area, e.ownCover) && ableToMove(s, battle));
   }
   function followDirection(s, battle, drill, threat) {
     var e = state(s),
       area = adoptedOrderArea(s, battle),
       here = e.ownCover && isFinite(e.ownCover.x) ? { x: e.ownCover.x, z: e.ownCover.z } : null;
+    if (crossing(s, battle, e, area)) {
+      if (e.state !== 'advance') {
+        if (e.state !== 'alert') transition(s, battle, 'alert', 0, 'soldier-skill:follow-direction');
+        transition(s, battle, 'advance', 0, 'soldier-skill:follow-direction');
+      }
+      s.state = 'advance';
+      s.setUp = false;
+      followOrders(s, battle, false);
+      return true;
+    }
     if (!area || !here || insideArea(area, here) || !ableToMove(s, battle)) return false;
     var p = posOf(s),
       dx = area.point.x - p.x,
@@ -2147,9 +2170,11 @@
       }
       s.state = 'advance';
       s.setUp = false;
+      e.followLeg = { envelopeId: area.envelopeId, since: battle.time };
       followOrders(s, battle, false);
       return true;
     }
+    e.followLeg = null;
     e.cover = e.ownCover = next;
     e.ownCoverEnvelope = area.envelopeId;
     e.suppressOrder = false;
