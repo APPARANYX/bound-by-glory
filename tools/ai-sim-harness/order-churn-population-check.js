@@ -11,7 +11,9 @@
 const assert = require('node:assert/strict'),
   fs = require('node:fs'),
   path = require('node:path'),
-  H = require('./harness');
+  H = require('./harness'),
+  { loadModule } = require('./module-loader');
+const CONTRACT = require('../../battle/tactical-capability-contract');
 
 function world(search) {
   H.resetIds();
@@ -99,6 +101,187 @@ const mixed = run('', (i, s, k) => (k > 5 && i % 4 === 1 ? null : flipping(i, s,
 assert.ok(mixed.length >= 1);
 assert.ok(mixed[0].orderPopulationChanges >= 1, 'population changes are reported, not hidden');
 
+/* R4 contact-flap fixture on the real 13c -> 16 -> resolver path. A transient squad-contact
+   stand-down must keep the adopted order population intact: no moved-order churn and no
+   handoff churn. The rollback flag must still show the old authority flap. */
+function flapWorld(search) {
+  H.resetIds();
+  const r = H.bootstrap({
+      search:
+        '?stressAct=0&commandPosture=0&commandRelay=0&scoutsForward=0&tacticalController=new' + (search || '')
+    }),
+    systems = {};
+  r.BattleTacticalCapabilityContract = CONTRACT;
+  r.BattleModules.registerSystem = (id, s) => (systems[id] = s);
+  for (const f of [
+    'battle/movement-resolver.js',
+    'battle/modules/13a-tactical-controller.js',
+    'battle/modules/13b-tactical-owner-adapters.js',
+    'battle/modules/13c-tactical-march-provider.js',
+    'battle/modules/13d-tactical-contact-skills.js'
+  ])
+    loadModule(r, f, { location: r.location });
+  r.BattleCommanderAI = { policyFor: () => ({ routeArrivalRadius: 8 }) };
+  new Function(
+    'window',
+    'globalThis',
+    'console',
+    fs.readFileSync(path.join(H.REPO, 'battle/modules/32-ai-loop-watch.js'), 'utf8')
+  )(r, r, { log() {}, warn() {} });
+  const b = H.makeBattle(r, { seed: 505 });
+  b.time = 10;
+  const q = H.addSquad(r, b, {
+    id: 'us-0',
+    faction: 'us',
+    x: 0,
+    z: 0,
+    objective: { x: 0, z: 30 },
+    facing: 0
+  });
+  b.factions.ge.squads = [];
+  q.state = 'advance';
+  q.commandPhase = 'approach';
+  q.orderAnchor = { x: 0, z: 30 };
+  q.rally = { x: 0, z: 30 };
+  q.objective = { x: 0, z: 30 };
+  q._macroMission = {
+    owner: 'force-command',
+    intent: 'capture',
+    status: 'executing',
+    version: 1,
+    point: { x: 0, z: 30 }
+  };
+  q.route = [{ x: 0, z: 30 }];
+  r.BattleAILoopWatch.clear(b);
+  systems['tactical-march-provider'].onBattleStart(b);
+  return { r, b, q, TC: r.BattleTacticalController, R: r.BattleMovementResolver };
+}
+function flapTick(w) {
+  w.TC.dispatch(w.b, w.q, 'executeMission');
+  w.TC.dispatch(w.b, w.q, 'squadCommand');
+}
+function runFlap(search) {
+  const w = flapWorld(search),
+    men = w.q.members.filter(s => !s.dead && !s.isPlayer);
+  flapTick(w);
+  w.b.time =
+    Math.max(
+      ...men.map(s => w.r.BattleCommandReception.peek(s, w.b, 'movement', 'soldier:' + s.id).adoptedAt)
+    ) + 0.01;
+  /* Adoption is applied by the Squad Leader's squadCommand extension (carryControllerMoves). */
+  w.r.SquadAI.updateSquad(w.q, w.b);
+  men.forEach(s => {
+    s._slotX = s.root.position.x;
+  });
+  for (let i = 0; i < 24; i++) {
+    w.b.time += 1;
+    /* Carry/adopt through the Squad Leader extension first, then present this frame's contact
+       state to the provider: the extension's own Engagement report would clear a synthetic flap.
+       Two frames per phase let a re-published order actually reach adoption before the next flap. */
+    w.r.SquadAI.updateSquad(w.q, w.b);
+    const contact = Math.floor(i / 2) % 2 === 1;
+    w.q.inContact = contact;
+    men.forEach(s => {
+      s.root.position.x = s._slotX + (contact ? 1 : 0);
+    });
+    w.TC.dispatch(w.b, w.q, 'executeMission');
+    w.TC.dispatch(w.b, w.q, 'squadCommand');
+    men.forEach(s => w.R.resolve(s, w.b));
+    w.r.BattleAILoopWatch.sample(w.b);
+  }
+  return w.r.BattleAILoopWatch.alerts(w.b).filter(
+    a => a.kind === 'order-churn' || a.kind === 'order-handoff-churn'
+  );
+}
+assert.equal(runFlap('').length, 0, 'transient contact creates no order-churn or handoff alert');
+assert.ok(
+  runFlap('&stableStandDown=0').some(a => a.kind === 'order-handoff-churn'),
+  'the rollback flag restores the old stand-down/resume authority flap'
+);
+
+/* Parked authority is not a live order, but it is still authority. A man moving between a live
+   order and a token-bearing transient stand-down hold that retains his adopted key must not read
+   as gaining/losing an order. A token-less release hold is not authority: it means the order ended. */
+function runParkedAuthority(search, mode) {
+  const w = world(search),
+    men = w.sq.members;
+  men.forEach((s, k) => {
+    s._slotX = s.root.position.x;
+  });
+  for (let i = 0; i < 16; i++) {
+    w.b.time = 1 + i;
+    men.forEach((s, k) => {
+      s.root.position.x = s._slotX + (i % 2 ? 1 : 0);
+      if (mode === 'release') {
+        /* Order -> released hold: the key and authority are gone. */
+        s._fireteamDestination = i % 2 ? null : { x: k * 2, z: 40 };
+        s._fireteamPublishKey = i % 2 ? null : 'k' + k;
+        s._movementResolver = i % 2 ? { stable: { reason: 'order-released' } } : null;
+      } else {
+        /* Transient stand-down -> resume: the adopted key is retained throughout. */
+        s._fireteamDestination = mode === 'no-point' && i % 2 === 0 ? null : { x: k * 2, z: 40 };
+        s._fireteamPublishKey = mode === 'pending-token' && i % 2 === 0 ? 'old-key' : 'k' + k;
+        s._movementResolver = i % 2 === 0 ? { stable: { reason: 'stand-down', token: 'k' + k } } : null;
+      }
+    });
+    w.r.BattleAILoopWatch.sample(w.b);
+  }
+  return w.r.BattleAILoopWatch.alerts(w.b).filter(
+    a => a.kind === 'order-churn' || a.kind === 'order-handoff-churn'
+  );
+}
+assert.ok(
+  runParkedAuthority('', 'release').some(a => a.kind === 'order-handoff-churn'),
+  'a released hold is a lost order'
+);
+assert.equal(runParkedAuthority('', 'stand-down').length, 0, 'a stand-down/resume is not a handoff');
+assert.equal(
+  runParkedAuthority('', 'pending-token').length,
+  0,
+  'a pending stand-down token still parks the live order authority'
+);
+assert.ok(
+  runParkedAuthority('', 'no-point').some(a => a.kind === 'order-handoff-churn'),
+  'a token without a live order point is not parked authority'
+);
+
+/* A destination change across a transient parked gap is still destination churn: the man came
+   back to a different live order point. */
+function runParkedDestination(search) {
+  const w = world(search),
+    men = w.sq.members;
+  men.forEach((s, k) => {
+    s._slotX = s.root.position.x;
+  });
+  for (let i = 0; i < 16; i++) {
+    w.b.time = 1 + i;
+    men.forEach((s, k) => {
+      s.root.position.x = s._slotX + (i % 2 ? 1 : 0);
+      if (i % 4 === 0) {
+        s._fireteamDestination = { x: k * 2, z: 40 };
+        s._fireteamPublishKey = 'k' + k;
+        s._movementResolver = null;
+      } else if (i % 4 === 2) {
+        s._fireteamDestination = { x: k * 2 + 10, z: 50 };
+        s._fireteamPublishKey = 'k' + k;
+        s._movementResolver = null;
+      } else {
+        /* The adopted order and key remain while transient stand-down parks the man. */
+        s._fireteamPublishKey = 'k' + k;
+        s._movementResolver = { stable: { reason: 'stand-down', token: 'k' + k } };
+      }
+    });
+    w.r.BattleAILoopWatch.sample(w.b);
+  }
+  return w.r.BattleAILoopWatch.alerts(w.b).filter(
+    a => a.kind === 'order-churn' || a.kind === 'order-handoff-churn'
+  );
+}
+assert.ok(
+  runParkedDestination('').some(a => a.kind === 'order-churn'),
+  'a different destination across a parked gap is still order churn'
+);
+
 console.log(
-  'PASS order churn counts moved orders on the same men; repeated order handoffs raise their own kind'
+  'PASS order churn counts moved orders on the same men; repeated order handoffs raise their own kind; contact flaps keep identity'
 );

@@ -304,6 +304,18 @@
   var ORDER_LIFETIME = !/[?&]orderLifetime=(?:0|off|false)(?:&|#|$)/i.test(
     typeof location !== 'undefined' ? location.search || '' : ''
   );
+  /* R4: a transient contact stand-down keeps the adopted movement identity and resolver
+     authority; it does not release and recreate the order. contact-skill is a real locomotion
+     handoff and still releases. ?stableStandDown=0 restores the old finish/re-publish behavior. */
+  var STABLE_STAND_DOWN = !/[?&]stableStandDown=(?:0|off|false)(?:&|#|$)/i.test(
+    typeof location !== 'undefined' ? location.search || '' : ''
+  );
+  /* ?controllerAnchorUpdate=0: an anchor stride finishes and re-asks the movement action as
+     before. With it on, 16 updates the live order point under the same action/order key, so the
+     old adopted order remains until the replacement is received. */
+  var CONTROLLER_ANCHOR_UPDATE = !/[?&]controllerAnchorUpdate=(?:0|off|false)(?:&|#|$)/i.test(
+    typeof location !== 'undefined' ? location.search || '' : ''
+  );
   function retainedRetreat(sq) {
     /* The provider stands down on either, as the resolver does; so the Squad Leader carries either. */
     return (
@@ -1154,6 +1166,9 @@
   }
   function carryControllerMove(sq, battle, s, order) {
     if (s.dead || s.isPlayer || s.squad !== sq) return false;
+    /* A transient stand-down keeps the adopted order and its key, but does not drive the man.
+       The resolver holds the explicit stable authority until resume. */
+    if (STABLE_STAND_DOWN && order.standDown) return false;
     if (
       order.options &&
       order.options.adoptHere &&
@@ -1210,6 +1225,33 @@
       if (order && order.squad === sq) carryControllerMove(sq, battle, a[i], order);
     }
   }
+  /* Anchor-stride replacement: keep the same controller action and order key, update the slot
+     point, and let the normal Meso publication/adoption path carry it. The old adopted order stays
+     live until the replacement is received. Returns false if the action/order no longer matches,
+     so 13c can fall back to its finish/re-ask path. */
+  function updateControllerMove(sq, battle, s, actionId, next) {
+    var p = point(next),
+      order = s && _controllerMoves.get(s);
+    if (
+      !sq ||
+      !battle ||
+      !s ||
+      !p ||
+      !order ||
+      order.squad !== sq ||
+      order.key !== 'controller:' + String(actionId) ||
+      !s._movementResolver ||
+      !s._movementResolver.order ||
+      s._fireteamPublishKey !== order.key
+    )
+      return false;
+    order.point = copy(p);
+    /* carryControllerMove may decline the immediate write while the replacement is pending or the
+       man is parked; the point is already updated and the normal carry path applies it on receipt
+       or resume. Returning true keeps 13c from finishing/re-asking the action. */
+    carryControllerMove(sq, battle, s, order);
+    return true;
+  }
   /* Clear the applied movement fields only when they belong to this order. Receipt contract: a
      pending replacement is not the applied order, so releasing it must not retire the adopted
      order the man is still executing. The adopted order ends only when its own key is released
@@ -1236,6 +1278,10 @@
         if (!s || !order) return true;
         if (_controllerMoves.get(s) === order) _controllerMoves.delete(s);
         retireControllerOrder(s, order);
+        /* The action ended while parked. Its token-bearing stable hold must end with it;
+           otherwise it holds the man forever. */
+        if (order.standDown && root.BattleMovementResolver && root.BattleMovementResolver.resume)
+          root.BattleMovementResolver.resume(s, order.key);
         return true;
       }
       if (s && _controllerMoves.get(s) === order) {
@@ -1248,8 +1294,32 @@
         }
         if (root.BattleMovementResolver) root.BattleMovementResolver.endOrder(s, order.proposal);
       }
+      if (order && order.standDown && root.BattleMovementResolver && root.BattleMovementResolver.resume)
+        root.BattleMovementResolver.resume(s, order.key);
       return !s || _controllerMoves.get(s) !== order;
     });
+  }
+  /* R4: transient stand-down of the controller's personal movement. The action, adopted key and
+     resolver order stay; only physical authority is parked. */
+  function controllerStandDown(s, actionId, reason) {
+    if (!STABLE_STAND_DOWN || !s) return false;
+    var order = _controllerMoves.get(s);
+    if (!order || order.key !== 'controller:' + String(actionId)) return false;
+    if (order.standDown) return true;
+    order.standDown = reason || true;
+    var R = root.BattleMovementResolver;
+    if (R && R.standDown) R.standDown(s, 'squad-stability', reason || 'stand-down', null, order.key);
+    return true;
+  }
+  function controllerResume(s, actionId) {
+    if (!STABLE_STAND_DOWN || !s) return false;
+    var order = _controllerMoves.get(s);
+    if (!order || order.key !== 'controller:' + String(actionId)) return false;
+    if (!order.standDown) return true;
+    order.standDown = null;
+    var R = root.BattleMovementResolver;
+    if (R && R.resume) R.resume(s, order.key);
+    return true;
   }
   /* The selected controller chooses a team and direction. Meso alone leases a finite window;
      the resolver and Engagement ask this owner before retaining a role during retreat. */
@@ -2713,6 +2783,11 @@
     },
     controllerMovement: {
       publish: controllerMove,
+      /* ?controllerAnchorUpdate=0 restores the old finish/re-ask path for anchor strides. */
+      update: function (sq, battle, s, actionId, next) {
+        if (!CONTROLLER_ANCHOR_UPDATE || !STABLE_STAND_DOWN) return false;
+        return updateControllerMove(sq, battle, s, actionId, next);
+      },
       nativeCurrent: function (s, skill, key) {
         var order = s && _controllerMoves.get(s);
         return !!(
@@ -2745,7 +2820,9 @@
         order.options = planned.options;
         return true;
       },
-      end: endControllerMove
+      end: endControllerMove,
+      standDown: controllerStandDown,
+      resume: controllerResume
     },
     planSeconds: { assault: ASSAULT_LEASE, defense: DEFENSE_LEASE },
     teamOrderSeconds: TEAM_LEASE,

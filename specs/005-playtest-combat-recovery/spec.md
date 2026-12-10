@@ -111,10 +111,13 @@ A soldier whose controller movement is temporarily stood down for contact does n
 
 **Acceptance Scenarios**:
 
-1. **Given** a controller movement action stood down transiently, **When** the same contact/skill condition clears, **Then** the existing adopted movement identity resumes rather than being released and recreated.
+1. **Given** a controller movement action stood down transiently, **When** the same contact condition clears, **Then** the existing adopted movement identity resumes rather than being released and recreated.
+2. **Given** a contact skill that wants the man's locomotion, **When** contact is evaluated, **Then** the movement action is handed off before the transient latch, so the skill's combat request is not rejected as a resource conflict.
 2. **Given** a true owner change or final arrival, **When** movement ends, **Then** the resolver holds one explicit stable authority instead of manufacturing a fallback destination from a stale order.
 3. **Given** the contact-flap fixture, **When** Loop Watch samples it, **Then** no order-handoff-churn or same-men destination-cycling alert is produced.
-4. **Given** `?stableStandDown=0`, **Then** same-seed behavior equals current `main`.
+4. **Given** a final-leg `movement.hold`, **When** a bare contact flap occurs, **Then** the hold action and native proposal survive; a real contact-skill handoff still ends them.
+5. **Given** an anchor stride within the same leg, **When** the slot point changes, **Then** the controller action and order key survive and the old adopted point remains until the replacement is received. `?controllerAnchorUpdate=0` restores the old finish/re-ask path.
+6. **Given** `?stableStandDown=0`, **Then** same-seed behavior equals current `main`.
 
 ---
 
@@ -184,6 +187,8 @@ Nerve scaling is applied consistently to the condition gains that the Soldier Mi
 - Passenger condition ticking must not enable perception, fire, sidearm, or weapon-cycle extensions that the passenger branch previously skipped.
 - A true owner change, retreat, regroup, or final arrival must still release movement; stability must not become a stuck order.
 - Resolver stability must not preserve an order across receipt of a replacement or an explicit release; a plan-serial change alone does not end it.
+- A stand-down/release hold is a `hold` under the releasing owner and means "no current order", not a new squad order. Diagnostics may show it as a squad-stability hold; orderless autonomy (Spec 004 S2/S3) is the named follow-up that replaces this wait with cover/engage/squad-intent behavior.
+- Loop Watch order population treats a token-bearing transient stand-down hold that retains the adopted key and a live order point as parked authority, not a live order. Order↔transient-stand-down is not a population handoff; a token-less `order-released` hold means no current order and counts as a lost order. Destination changes are still compared across transient parked gaps.
 - **Controller lifecycle gap (named follow-up, before #879):** R5's receipt guarantee stops at the resolver/16 boundary. The 13a/13b controller lifecycle still releases the old action before its replacement is received, so a controller replacement can end the old order early. This is pre-existing behavior, not introduced by R5; receipt-gated controller release is queued on #863 before the cover programme.
 - **Orderless autonomy (named follow-up, before #879):** a man with no current order must not default to formation-and-wait. Spec 004 S2/S3 (orders-as-directions, cut-off man) is pulled forward on #863 alongside receipt-gated release: cover, engage and squad intent until a received order overrides. Bound-resume is autonomy choosing cover while no newer order has been received.
 - Diagnostics classification must not suppress genuine oscillation or writer conflicts.
@@ -204,7 +209,7 @@ Nerve scaling is applied consistently to the condition gains that the Soldier Mi
 - **FR-008**: `SquadAI.updateSoldier()` MUST run a Soldier-Mind condition-only tick for passengers before its passenger return, without enabling unrelated extensions.
 - **FR-009**: Passenger condition accounting MUST preserve elapsed band time and MUST NOT create a long-gap integration jump on dismount.
 - **FR-010**: `?passengerCondition=0` MUST restore current passenger behavior exactly.
-- **FR-011**: Tactical controller stand-down/resume MUST preserve the current adopted movement identity across transient contact/skill conditions unless a real owner change or release occurs.
+- **FR-011**: Tactical controller stand-down/resume MUST preserve the current adopted movement identity across transient contact conditions unless a real owner change or release occurs. `contact-skill` is a real locomotion handoff and is checked before the transient latch, so it never conflicts with the contact request.
 - **FR-012**: The resolver MUST expose one stable authority during controller stand-down/release and MUST NOT synthesize a different formation destination from stale fields.
 - **FR-013**: `?stableStandDown=0` MUST restore current controller/resolver stand-down behavior exactly.
 - **FR-014**: The Movement Resolver MUST NOT re-stamp an adopted persistent order on its own authority. A plan-serial change alone neither kills nor re-signs it: the order ends only when its replacement or release is received/heard through the owner's publication path.

@@ -407,20 +407,45 @@
       var s = members[i],
         p = s._fireteamDestination || s.orderDestination;
       if (s.dead || !p) continue;
+      /* R4: a stable stand-down hold is not a live order. The adopted key is retained so the
+         same order can resume, but counting it as an order here invents population changes
+         when men are parked and then released (order-handoff-churn). */
+      if (s._movementResolver && s._movementResolver.stable) continue;
       x += +p.x || 0;
       z += +p.z || 0;
       n++;
     }
     return n ? { x: x / n, z: z / n } : null;
   }
-  /* Each living man's current order point, keyed by man, for the same-men comparison below. */
+  /* Each living man's current live order point, keyed by man, for the same-men comparison below.
+     A token-bearing transient stand-down is tracked separately as parked authority; a token-less
+     release hold means the order has ended. */
   function memberOrders(members) {
     var out = {};
     for (var i = 0; i < members.length; i++) {
       var s = members[i],
         p = s._fireteamDestination || s.orderDestination;
       if (s.dead || !p) continue;
+      if (s._movementResolver && s._movementResolver.stable) continue;
       out[String(s.id)] = { x: +p.x || 0, z: +p.z || 0 };
+    }
+    return out;
+  }
+  /* A transient stand-down keeps the man's adopted key and is parked authority. A release hold
+     (token-less, reason order-released) is not: it means the order has ended. A token with no
+     live order point is a pending/stale hold, not authority either. */
+  function transientParked(s) {
+    var st = s._movementResolver,
+      hold = st && st.stable,
+      p = s._fireteamDestination || s.orderDestination;
+    return !!(hold && hold.token != null && hold.reason !== 'order-released' && p);
+  }
+  function memberParked(members) {
+    var out = {};
+    for (var i = 0; i < members.length; i++) {
+      var s = members[i];
+      if (s.dead) continue;
+      if (transientParked(s)) out[String(s.id)] = true;
     }
     return out;
   }
@@ -434,18 +459,49 @@
     for (var i = 1; i < h.length; i++) {
       var a = h[i - 1].orders || {},
         b = h[i].orders || {},
+        ap = h[i - 1].parked || {},
+        bp = h[i].parked || {},
+        aKeys = {},
+        bKeys = {},
+        same = true,
         dx = 0,
         dz = 0,
         n = 0,
-        same = Object.keys(a).length === Object.keys(b).length;
-      for (var id in b) {
-        if (!a[id]) {
-          same = false;
+        id;
+      /* Authority presence is orders + parked holds. Moving between a live order and a stable
+         stand-down/release hold is the same man keeping authority, not a population handoff. */
+      for (id in a) aKeys[id] = 1;
+      for (id in ap) aKeys[id] = 1;
+      for (id in b) bKeys[id] = 1;
+      for (id in bp) bKeys[id] = 1;
+      if (Object.keys(aKeys).length !== Object.keys(bKeys).length) same = false;
+      else
+        for (id in bKeys)
+          if (!aKeys[id]) {
+            same = false;
+            break;
+          }
+      /* Destination movement is measured on live orders. If a man was parked by a transient
+         stand-down, compare against his last live order before the parked gap, so a genuinely
+         different destination on resume is still counted. The backward scan stops at a release or
+         any other sample with neither live nor parked authority: those are real boundaries. */
+      for (id in b) {
+        if (a[id]) {
+          dx += b[id].x - a[id].x;
+          dz += b[id].z - a[id].z;
+          n++;
           continue;
         }
-        dx += b[id].x - a[id].x;
-        dz += b[id].z - a[id].z;
-        n++;
+        for (var j = i - 1; j >= 0; j--) {
+          var prior = h[j].orders || {};
+          if (prior[id]) {
+            dx += b[id].x - prior[id].x;
+            dz += b[id].z - prior[id].z;
+            n++;
+            break;
+          }
+          if (!(h[j].parked || {})[id]) break;
+        }
       }
       if (n && Math.hypot(dx / n, dz / n) > threshold) moved++;
       if (!same) population++;
@@ -850,6 +906,7 @@
           pos: pos,
           order: order,
           orders: orders,
+          parked: memberParked(members),
           orderSig: pointSig(order, 2.5),
           phase: sq.commandPhase || '',
           orderRegime: squadOrderRegime(sq),
