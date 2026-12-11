@@ -1,0 +1,7 @@
+{
+  "benchmark": "causal",
+  "ref": "claude/spec004-s3-cut-off-179698817513253",
+  "seeds": "20",
+  "seconds": "600",
+  "query": "strategicInterception=0&personalRetreat=0"
+}
