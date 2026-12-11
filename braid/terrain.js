@@ -74,6 +74,11 @@
       ez = Math.max(Math.abs(l.z) - f.hd, 0);
     return Math.sqrt(ex * ex + ez * ez);
   }
+  // Strictly inside (or on the edge of) the rectangle itself.
+  function insideRect(px, pz, f) {
+    var l = toLocal(f, px, pz);
+    return Math.abs(l.x) <= f.hw && Math.abs(l.z) <= f.hd;
+  }
   /* Slab clip of a segment against a rectangle: entry parameter or -1. */
   function segRect(ax, az, bx, bz, f, pad) {
     var a = toLocal(f, ax, az),
@@ -470,7 +475,11 @@
       for (var k = 0; k < list.length; k++) {
         var f = list[k];
         if (isRect(f)) {
-          if (SOLID_RECT[f.type] && rectDist(x, z, f) < margin) return false;
+          // Inside the solid is never free; around it, the clearance margin.
+          // (rectDist is 0 throughout the interior, so `< 0` let a zero
+          // margin call the middle of a wall free.)
+          if (SOLID_RECT[f.type] && (margin > 0 ? rectDist(x, z, f) < margin : insideRect(x, z, f)))
+            return false;
           continue;
         }
         if (f.type === 'trench' || f.type === 'foxhole' || f.type === 'crater') continue;

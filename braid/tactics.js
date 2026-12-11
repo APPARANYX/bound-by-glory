@@ -111,7 +111,8 @@
       data.door,
       data.slot,
       round5(data.lookX),
-      round5(data.lookZ)
+      round5(data.lookZ),
+      data.smokeReq || 0
     ].join('|');
     if (rt._taskKeys[to] !== key || rt.t - (rt._taskAt[to] || -1e9) > 8) {
       data.issuedAt = rt.t;
@@ -1359,6 +1360,14 @@
       if (roleCode === TASK.bound || roleCode === TASK.support) {
         if (rt.i.team[j] !== c.boundTeamNow) data.roleCode = TASK.support;
       }
+      /* A smoke request travels in the task, to the base of fire only, and
+         lives 20 s: a man knows of it once it reaches him, not before. */
+      var sw = rt.f.smokeWant[c.i];
+      if (sw > 0 && rt.t - sw < 20 && data.roleCode === TASK.support) {
+        data.smokeReq = sw;
+        data.smokeX = rt.f.smokeX[c.i];
+        data.smokeZ = rt.f.smokeZ[c.i];
+      }
       sendTask(rt, c.i, j, data);
     }
   }
@@ -1372,7 +1381,7 @@
       var base = who[w] * 8;
       for (var k = 0; k < 8; k++) {
         var j = base + k;
-        if (rt.tr.sub[j] < 0 || rt.tr.conf[j] < 0.12) continue;
+        if (rt.tr.sub[j] === -1 || rt.tr.conf[j] < 0.12) continue; // -1: vacant slot
         var x = rt.tr.x[j],
           z = rt.tr.z[j],
           dup = false;
@@ -2116,6 +2125,23 @@
 
   /* ---- post: weapon + posture channels, reports, isolation ---- */
 
+  /* The nearest enemy he sees right now (a sighting from this look), for
+     aimed fire when his main threat is something else: a heard position, a
+     told one, an older sighting. Null if he sees nobody. */
+  function freshSighting(c) {
+    var rt = c.rt,
+      base = c.i * 8,
+      best = null;
+    for (var k = 0; k < 8; k++) {
+      var j = base + k;
+      if (rt.tr.sub[j] < 0 || rt.tr.src[j] !== 0 || c.t - rt.tr.seen[j] >= 0.35) continue;
+      var d = dist(c.x, c.z, rt.tr.x[j], rt.tr.z[j]);
+      if (!best || d < best.d)
+        best = { sub: rt.tr.sub[j], x: rt.tr.x[j], z: rt.tr.z[j], d: d, src: 0, seen: rt.tr.seen[j] };
+    }
+    return best;
+  }
+
   function postSoldier(c) {
     var rt = c.rt,
       f = rt.f,
@@ -2124,9 +2150,14 @@
     I.fire[c.i] = 0;
     I.target[c.i] = -1;
     if (name !== 'break' && name !== 'fallback' && c.threat && c.ammo > 0) {
-      if (c.threat.sub >= 0 && c.threat.src === 0 && c.threat.d < 115) {
+      /* Aimed fire only at a man seen in this look (a seen track ages: a
+         remembered sighting is shot at as suppression, at where he was). */
+      var aimAt =
+        c.threat.sub >= 0 && c.threat.src === 0 && c.t - c.threat.seen < 0.35 ? c.threat : freshSighting(c);
+      if (aimAt && aimAt.d < 115) {
         I.fire[c.i] = 1;
-        I.target[c.i] = c.threat.sub;
+        I.target[c.i] = aimAt.sub;
+        c.aimAt = aimAt;
       } else if (
         c.threat.conf > 0.45 &&
         (c.role === ROLE.gunner || c.role === ROLE.sergeant || c.underFire)
@@ -2213,7 +2244,9 @@
       f.lastEnemyAt[c.i] = c.t;
     }
     var recentEnemy = f.lastEnemyAt[c.i] > 0 && c.t - f.lastEnemyAt[c.i] < 45;
-    if (c.threat && c.contact && !sprinting) rt.face(c.i, c.threat.x, c.threat.z);
+    // He turns to the man he is shooting at, else to the threat he believes in.
+    if (c.aimAt && I.fire[c.i] === 1 && !sprinting) rt.face(c.i, c.aimAt.x, c.aimAt.z);
+    else if (c.threat && c.contact && !sprinting) rt.face(c.i, c.threat.x, c.threat.z);
     else if (c.t < f.lookUntil[c.i] && !sprinting) rt.face(c.i, f.lookX[c.i], f.lookZ[c.i]);
     // Out of sight is not gone: he keeps watching where the enemy was.
     else if (recentEnemy && !I.move[c.i]) rt.face(c.i, f.lastEnemyX[c.i], f.lastEnemyZ[c.i]);
@@ -2295,22 +2328,28 @@
     I.smoke[c.i] = 0;
     /* The squad leader asked for smoke on a fire lane: the first man of the
        base of fire with a smoke grenade throws it. One per request. */
-    var sp0 = I.parent[c.i];
+    /* The request is read from his delivered task (sent through the
+       message stream, with its delay and range), not from the leader's
+       state: a man out of contact with his leader never hears of it. */
+    var sp0 = I.parent[c.i],
+      stk = c.task;
     if (
       sp0 >= 0 &&
-      f.smokeWant[sp0] > 0 &&
-      c.t - f.smokeWant[sp0] < 4 &&
-      f.squadSmokeAt[sp0] < f.smokeWant[sp0] &&
+      stk &&
+      stk.smokeReq > 0 &&
+      stk.roleCode === TASK.support &&
+      c.t - stk.smokeReq < 20 &&
+      f.squadSmokeAt[sp0] < stk.smokeReq &&
       f.smokes[c.i] > 0 &&
       c.t >= f.smokeAt[c.i] &&
       name !== 'break' &&
       name !== 'grenade' &&
-      dist(c.x, c.z, f.smokeX[sp0], f.smokeZ[sp0]) > 6 &&
-      dist(c.x, c.z, f.smokeX[sp0], f.smokeZ[sp0]) < 70
+      dist(c.x, c.z, stk.smokeX, stk.smokeZ) > 6 &&
+      dist(c.x, c.z, stk.smokeX, stk.smokeZ) < 70
     ) {
       I.smoke[c.i] = 1;
-      f.smokeX[c.i] = f.smokeX[sp0];
-      f.smokeZ[c.i] = f.smokeZ[sp0];
+      f.smokeX[c.i] = stk.smokeX;
+      f.smokeZ[c.i] = stk.smokeZ;
       f.squadSmokeAt[sp0] = c.t;
     } else if (
       name !== 'break' &&
@@ -2431,26 +2470,10 @@
     else if (c.kind === K.SQUAD) postSquad(c);
   }
 
-  function explain(rt, i) {
-    var c = context(rt, i),
-      table = rt.tactics.tables[c.kind],
-      current = rt.i.action[i],
-      rows = [];
-    for (var k = 0; k < table.length; k++) {
-      var a = table[k];
-      var eligible = !a.when || !!a.when(c);
-      var s = eligible && a.score ? a.score(c) : 0;
-      if (k === current) s += rt.cfg.hysteresis;
-      rows.push({
-        id: a.id,
-        eligible: eligible,
-        score: +s.toFixed(3),
-        current: k === current,
-        min: a.min || 0,
-        why: eligible && a.why ? a.why(c) : null
-      });
-    }
-    rows.sort(function (a, b) {
+  /* The record of one decision, built in think from the context and the
+     scores that decision used. Plain values only. */
+  function record(rt, i, c, rows, committed) {
+    rows = rows.slice().sort(function (a, b) {
       return b.score - a.score;
     });
     return {
@@ -2478,6 +2501,8 @@
         : null,
       order: rt.orders[i] || null,
       task: rt.tasks[i] || null,
+      t: +rt.t.toFixed(2),
+      committed: committed,
       candidates: rows
     };
   }
@@ -2488,7 +2513,7 @@
     defaults: defaults,
     doctrine: doctrine,
     context: context,
-    explain: explain,
+    record: record,
     post: post,
     coverFor: coverFor,
     formationPoint: formationPoint,

@@ -27,6 +27,13 @@
   var KIND = { SOLDIER: 0, SQUAD: 1, FORCE: 2 };
   var SRC = { seen: 0, told: 1, heard: 2 };
   var TRACKS = 8; // fixed belief slots per agent; replacement beats growth
+  /* Track subjects: an actor index (>= 0), or ANON for a contact with no
+     known identity (heard gunfire, a shouted warning). VACANT is an empty
+     slot. Readers skip only VACANT: anonymous contacts are real beliefs.
+     (Every reader used to skip all negative subjects, so heard contacts
+     were stored and never used.) */
+  var VACANT = -1,
+    ANON = -2;
 
   function clamp(v, lo, hi) {
     return v < lo ? lo : v > hi ? hi : v;
@@ -145,6 +152,9 @@
     this.children = new Array(cap);
     this.orders = new Array(cap);
     this.tasks = new Array(cap);
+    this.decisions = []; // recorded decisions of the inspected man (see think)
+    this.inspect = -1; // who the inspector is watching: recording only, never decisions
+    this.lastDirective = new Array(cap); // sender and issue time of the last directive obeyed
     this.reports = new Array(cap);
     this.objBelief = new Array(cap);
     this.actionName = new Array(cap);
@@ -298,7 +308,7 @@
       conf: new Float64Array(cap * TRACKS),
       seen: new Float64Array(cap * TRACKS)
     };
-    for (var d = 0; d < cap * TRACKS; d++) this.tr.sub[d] = -1;
+    for (var d = 0; d < cap * TRACKS; d++) this.tr.sub[d] = VACANT;
 
     this.thinkHeap = new Heap();
     this.mailHeap = new Heap();
@@ -432,7 +442,7 @@
         match = j;
         break;
       }
-      if (sub < 0 && this.tr.sub[j] === sub) {
+      if (sub === ANON && this.tr.sub[j] === ANON) {
         var dx = this.tr.x[j] - x,
           dz = this.tr.z[j] - z;
         if (dx * dx + dz * dz < 400) {
@@ -440,17 +450,22 @@
           break;
         }
       }
-      if (this.tr.sub[j] < 0) {
+      if (this.tr.sub[j] === VACANT) {
         if (empty < 0) empty = j;
-      } else if (this.tr.seen[j] < oldest) {
+      } else if (this.tr.src[j] >= src && this.tr.seen[j] < oldest) {
+        /* A full table gives up only a belief of the same or weaker
+           provenance (seen 0 < told 1 < heard 2), oldest first: a vague
+           heard contact never evicts a sighting. */
         oldest = this.tr.seen[j];
         oldestSlot = j;
       }
     }
-    /* A new observation takes a free slot first. Only a full table replaces
-       its oldest occupant: a vague heard track must never evict a seen one. */
-    var slot = match >= 0 ? match : empty >= 0 ? empty : oldestSlot >= 0 ? oldestSlot : base;
-    var isNew = this.tr.sub[slot] < 0;
+    var slot = match >= 0 ? match : empty >= 0 ? empty : oldestSlot;
+    if (slot < 0) return false; // full of better beliefs: this one is dropped
+    /* A weaker report about a man already seen does not overwrite the
+       sighting's provenance or make it look newer than it is. */
+    if (match >= 0 && sub >= 0 && this.tr.src[slot] < src && this.t - this.tr.seen[slot] < 2) return false;
+    var isNew = this.tr.sub[slot] === VACANT;
     this.tr.sub[slot] = sub;
     this.tr.src[slot] = src;
     this.tr.x[slot] = x;
@@ -476,10 +491,10 @@
     var base = i * TRACKS;
     for (var k = 0; k < TRACKS; k++) {
       var j = base + k;
-      if (this.tr.sub[j] < 0) continue;
+      if (this.tr.sub[j] === VACANT) continue;
       this.tr.conf[j] *= scale;
       if (this.tr.conf[j] < 0.04) {
-        this.tr.sub[j] = -1;
+        this.tr.sub[j] = VACANT;
         this.tr.conf[j] = 0;
       }
     }
@@ -492,7 +507,7 @@
       bestScore = 0;
     for (var k = 0; k < TRACKS; k++) {
       var j = base + k;
-      if (this.tr.sub[j] < 0 || this.tr.conf[j] <= 0) continue;
+      if (this.tr.sub[j] === VACANT || this.tr.conf[j] <= 0) continue;
       var age = this.t - this.tr.seen[j];
       var x = this.tr.x[j] + this.tr.vx[j] * Math.min(age, 2);
       var z = this.tr.z[j] + this.tr.vz[j] * Math.min(age, 2);
@@ -521,7 +536,7 @@
       p = 0;
     for (var k = 0; k < TRACKS; k++) {
       var j = base + k;
-      if (this.tr.sub[j] < 0) continue;
+      if (this.tr.sub[j] === VACANT) continue;
       var d = dist(this.f.x[i], this.f.z[i], this.tr.x[j], this.tr.z[j]);
       if (d < 130) p += this.tr.conf[j] * (1 - d / 130);
     }
@@ -538,8 +553,9 @@
 
   Runtime.prototype.explain = function (id) {
     var i = typeof id === 'number' ? id : this.idOf(id);
-    if (i < 0 || !this.tactics || !this.tactics.explain) return null;
-    return this.tactics.explain(this, i);
+    if (i < 0) return null;
+    // Read only: the last recorded decision for this man, if he is inspected.
+    return this.decisions[i] || null;
   };
 
   Runtime.prototype.beliefs = function (id) {
@@ -548,7 +564,7 @@
       base = i * TRACKS;
     for (var k = 0; k < TRACKS; k++) {
       var j = base + k;
-      if (this.tr.sub[j] < 0) continue;
+      if (this.tr.sub[j] === VACANT) continue;
       out.push({
         sub: this.tr.sub[j],
         x: +this.tr.x[j].toFixed(1),
@@ -635,7 +651,7 @@
       var base = i * TRACKS;
       for (var k = 0; k < TRACKS; k++)
         if (this.tr.sub[base + k] === data.sub) {
-          this.tr.sub[base + k] = -1;
+          this.tr.sub[base + k] = VACANT;
           this.metrics.seenDeaths++;
         }
       return;
@@ -651,7 +667,27 @@
       f.stress[i] = clamp(f.stress[i] + 0.09, 0, 1);
       f.lastShotAt[i] = this.t;
       I.underFire[i] = 1;
-      if (data.x != null) this.upsertTrack(i, -2, data.x, data.z, 0, 0, 0.65, SRC.heard);
+      /* Rounds cracking past give the direction they came from, and a
+         rough range: the same estimate as a heard shot (about +-8 degrees,
+         +-30%), not the shooter's position. Now that heard contacts are
+         read, an exact point here would be knowledge he cannot have. */
+      if (data.x != null) {
+        var sx = data.x - f.x[i],
+          sz = data.z - f.z[i],
+          sdl = Math.sqrt(sx * sx + sz * sz) || 1,
+          sang = Math.atan2(sx, sz) + this.rng.range(-0.14, 0.14),
+          srd = sdl * this.rng.range(0.7, 1.3);
+        this.upsertTrack(
+          i,
+          ANON,
+          f.x[i] + Math.sin(sang) * srd,
+          f.z[i] + Math.cos(sang) * srd,
+          0,
+          0,
+          0.5,
+          SRC.heard
+        );
+      }
       this.schedule(i, this.t + this.reaction(i) + 0.1);
       return;
     }
@@ -695,14 +731,14 @@
            made heads snap back and forth with every round. */
         for (var k = 0, b0 = i * TRACKS; k < TRACKS; k++) {
           var j = b0 + k;
-          if (this.tr.sub[j] !== -2 || this.tr.src[j] !== SRC.heard) continue;
+          if (this.tr.sub[j] !== ANON || this.tr.src[j] !== SRC.heard) continue;
           if (dist(this.tr.x[j], this.tr.z[j], px, pz) < Math.max(25, hd * 0.5)) {
             px = this.tr.x[j] + (px - this.tr.x[j]) * 0.3;
             pz = this.tr.z[j] + (pz - this.tr.z[j]) * 0.3;
           }
           break;
         }
-        this.upsertTrack(i, -2, px, pz, 0, 0, 0.32, SRC.heard);
+        this.upsertTrack(i, ANON, px, pz, 0, 0, 0.32, SRC.heard);
         this.schedule(i, this.t + this.reaction(i) + 0.25);
       }
     }
@@ -762,6 +798,26 @@
       I = this.i,
       d = m.data || {};
     if (m.kind === 'directive') {
+      /* Authority and order: only his current commander's directives count
+         (a reassigned man ignores his old squad's orders still on the way),
+         and never one issued before the last he obeyed (voice and runner
+         delays can reorder them). */
+      if (I.parent[to] !== m.from) {
+        this.stats.staleDirectives = (this.stats.staleDirectives || 0) + 1;
+        return;
+      }
+      var lastD = this.lastDirective[to];
+      if (
+        lastD &&
+        lastD.from === m.from &&
+        d.issuedAt != null &&
+        lastD.issuedAt != null &&
+        d.issuedAt < lastD.issuedAt
+      ) {
+        this.stats.staleDirectives = (this.stats.staleDirectives || 0) + 1;
+        return;
+      }
+      this.lastDirective[to] = { from: m.from, issuedAt: d.issuedAt };
       this.metrics.ordersDelivered++;
       if (I.kind[m.from] === KIND.FORCE) this.metrics.forceOrdersDelivered++;
       else if (I.kind[m.from] === KIND.SQUAD) this.metrics.tasksDelivered++;
@@ -899,14 +955,25 @@
 
   /* ---- the one cognitive loop ---- */
 
-  Runtime.prototype.choose = function (table, c, current) {
+  Runtime.prototype.choose = function (table, c, current, rows) {
     var best = -1,
       bestScore = -Infinity;
     for (var k = 0; k < table.length; k++) {
       var a = table[k];
-      if (a.when && !a.when(c)) continue;
+      if (a.when && !a.when(c)) {
+        if (rows) rows.push({ id: a.id, eligible: false, score: 0, current: k === current, min: a.min || 0 });
+        continue;
+      }
       var s = a.score ? a.score(c) : 0;
       if (k === current) s += this.cfg.hysteresis;
+      if (rows)
+        rows.push({
+          id: a.id,
+          eligible: true,
+          score: +s.toFixed(3),
+          current: k === current,
+          min: a.min || 0
+        });
       if (s > bestScore) {
         bestScore = s;
         best = k;
@@ -963,6 +1030,7 @@
     I.team[j] = t0 <= t1 ? 0 : 1;
     if (I.role[j] === 3 && hasSgt) I.role[j] = 0;
     this.tasks[j] = null;
+    this.lastDirective[j] = null;
     I.isolated[j] = 0;
     I.sawWithdraw[j] = 0;
     f.safeX[j] = f.safeX[p];
@@ -1035,7 +1103,11 @@
           hard = false;
           break;
         }
-    var chosen = hard ? current : this.choose(table, c, current);
+    /* The inspector reads a record of this decision, made here from the
+       same evaluation; it never re-runs one (that changed state). Only the
+       man being inspected is recorded. */
+    var rows = this.inspect === i ? [] : null;
+    var chosen = hard ? current : this.choose(table, c, current, rows);
     if (chosen !== current) {
       var a = table[chosen];
       I.action[i] = chosen;
@@ -1063,6 +1135,10 @@
     var act = table[current];
     if (act.run) act.run(c);
     if (this.tactics.post) this.tactics.post(c);
+    if (rows && this.tactics.record) {
+      if (hard) rows = this.decisions[i] ? this.decisions[i].candidates : [];
+      this.decisions[i] = this.tactics.record(this, i, c, rows, !!hard);
+    }
     this.stats.thinks++;
     this.stats.byKind[I.kind[i]]++;
     var base = c.contact ? this.cfg.contactThink[I.kind[i]] : this.cfg.think[I.kind[i]];

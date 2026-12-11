@@ -912,6 +912,8 @@
 
     var selected = state.selected;
     var idx = selected ? b.rt.idOf(selected) : -1;
+    // Tells the runtime whose decisions to record. Recording never changes one.
+    b.rt.inspect = idx;
     if (idx >= 0) {
       var ex = b.rt.explain(idx),
         snap = b.rt.snapshot(idx),
@@ -1002,6 +1004,10 @@
           .join('');
         el('candidates').innerHTML =
           '<table><tr><th>action</th><th>score</th><th>reason</th></tr>' + rows + '</table>';
+      } else {
+        // Recorded at his next decision (within a second or so).
+        el('selected').textContent = selected + ': waiting for his next decision.';
+        el('candidates').innerHTML = '';
       }
     } else {
       el('selected').textContent = selected ? selected + ' is gone.' : 'Click a soldier or squad.';

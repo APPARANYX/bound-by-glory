@@ -165,35 +165,36 @@
 
     /* Cover claims: every body, and the cover spot each is committed to, is
        a reserved point. Rebuilt once per simulated step. */
-    var claimCache = { t: -1, list: [] };
     /* 3.8 m: men in cover keep an interval, so one grenade or burst does not
        take two. (2.5 m let neighbours take adjacent wall spots shoulder to
        shoulder.) */
     var CLAIM_R2 = 3.8 * 3.8;
-    function claimList() {
-      if (claimCache.t === time) return claimCache.list;
-      var list = [];
+    /* Claims are read live: men and their committed cover spots, as they
+       are at the moment of asking. (A list cached per world tick missed a
+       spot committed earlier in the same tick, so two men could pick it.)
+       `skipMoving` leaves out men who are passing through. */
+    function claimedBy(x, z, exceptId, skipMoving) {
+      var f = rt.f;
       for (var k = 0; k < order.length; k++) {
         var b = bodies[order[k]];
-        if (!b.alive) continue;
-        list.push({ id: b.id, x: b.x, z: b.z, body: true });
-        var f = rt.f,
-          i = b.idx;
-        if (f.coverSetAt[i] > 0 && time - f.coverSetAt[i] < 10)
-          list.push({ id: b.id, x: f.coverX[i], z: f.coverZ[i] });
-      }
-      claimCache = { t: time, list: list };
-      return list;
-    }
-    function isClaimed(x, z, exceptId) {
-      var l = claimList();
-      for (var k = 0; k < l.length; k++) {
-        if (l[k].id === exceptId) continue;
-        var dx = l[k].x - x,
-          dz = l[k].z - z;
-        if (dx * dx + dz * dz < CLAIM_R2) return true;
+        if (!b.alive || b.id === exceptId) continue;
+        var dx, dz;
+        if (!(skipMoving && b.moving)) {
+          dx = b.x - x;
+          dz = b.z - z;
+          if (dx * dx + dz * dz < CLAIM_R2) return true;
+        }
+        var i = b.idx;
+        if (f.coverSetAt[i] > 0 && time - f.coverSetAt[i] < 10) {
+          dx = f.coverX[i] - x;
+          dz = f.coverZ[i] - z;
+          if (dx * dx + dz * dz < CLAIM_R2) return true;
+        }
       }
       return false;
+    }
+    function isClaimed(x, z, exceptId) {
+      return claimedBy(x, z, exceptId, false);
     }
 
     var objectives = country
@@ -387,16 +388,7 @@
     /* A committed spot is lost only to someone else's claim or a man standing
        on it, not to a squadmate jogging past. */
     rt.adapter.spotTaken = function (id, x, z) {
-      var l = claimList();
-      for (var k = 0; k < l.length; k++) {
-        if (l[k].id === id) continue;
-        var o = bodies[l[k].id];
-        if (l[k].body && o && o.moving) continue;
-        var dx = l[k].x - x,
-          dz = l[k].z - z;
-        if (dx * dx + dz * dz < CLAIM_R2) return true;
-      }
-      return false;
+      return claimedBy(x, z, id, true);
     };
     /* Buildings, for clearing and occupying: the nearest building with doors
        within r of a point, as plain geometry (centre, half sizes, angle, doors). */
@@ -1148,6 +1140,10 @@
       if (it.fire === 1 && it.target) {
         target = bodies[it.target];
         if (!target || !target.alive) return;
+        /* Aimed fire needs him to see the man now (this step's perception),
+           not a remembered sighting: otherwise the shot went to where the
+           enemy really was, which he did not know. */
+        if (!b.visible || !b.visible.has(target.idx)) return;
         if (Math.abs(angleDiff(b.heading, Math.atan2(target.x - b.x, target.z - b.z))) > 0.2) return;
         tx = target.x;
         tz = target.z;
@@ -1814,14 +1810,20 @@
               pc = (push * 2 * wc) / ws;
             var aOk = canStep(a.x, a.z, a.x + nx * pa, a.z + nz * pa);
             var cOk = canStep(c.x, c.z, c.x - nx * pc, c.z - nz * pc);
-            // If one man is pinned against a wall the other takes the whole push.
-            if (aOk && !cOk) pa += pc;
-            if (cOk && !aOk) pc += pa;
-            if (aOk || (cOk && canStep(a.x, a.z, a.x + nx * pa, a.z + nz * pa))) {
+            /* If one man is pinned against a wall the other takes the whole
+               push, but only if that larger step is itself clear: the
+               approval for the smaller push was reused before, and put a man
+               inside a wall's clearance. */
+            if (aOk && !cOk) {
+              if (canStep(a.x, a.z, a.x + nx * (pa + pc), a.z + nz * (pa + pc))) pa += pc;
+            } else if (cOk && !aOk) {
+              if (canStep(c.x, c.z, c.x - nx * (pc + pa), c.z - nz * (pc + pa))) pc += pa;
+            }
+            if (aOk) {
               a.x += nx * pa;
               a.z += nz * pa;
             }
-            if (cOk || (aOk && canStep(c.x, c.z, c.x - nx * pc, c.z - nz * pc))) {
+            if (cOk) {
               c.x -= nx * pc;
               c.z -= nz * pc;
             }
@@ -1862,6 +1864,7 @@
         fireBody(b, it, dt);
         if (it.throw) throwGrenade(b, it);
         if (it.smoke) throwSmoke(b, it);
+        b.moved = { x: b.x, z: b.z }; // where his own movement left him
       }
       separate();
       /* Nobody covers more than a sprint's worth of ground in a tick, even
@@ -1870,15 +1873,36 @@
       for (var q = 0; q < all.length; q++) {
         var m = all[q];
         if (!m.alive || !m.previous) continue;
-        var mx = m.x - m.previous.x,
-          mz = m.z - m.previous.z,
+        var px0 = m.previous.x,
+          pz0 = m.previous.z,
+          mx = m.x - px0,
+          mz = m.z - pz0,
           md = Math.sqrt(mx * mx + mz * mz);
-        if (md <= maxStep) continue;
-        var cx = m.previous.x + (mx / md) * maxStep,
-          cz = m.previous.z + (mz / md) * maxStep;
-        if (canStep(m.previous.x, m.previous.z, cx, cz)) {
-          m.x = cx;
-          m.z = cz;
+        /* The final position must satisfy everything at once: within a
+           sprint's step of where he started and a legal step from there
+           (clear of walls by WALL_MARGIN, crossing none). Otherwise the
+           longest legal part of the same step, or he stays put. A failed
+           correction used to leave the oversized position in place. */
+        var lim = Math.min(1, md > 1e-9 ? maxStep / md : 1),
+          own = m.moved || { x: px0, z: pz0 },
+          shoved = Math.abs(m.x - own.x) > 1e-9 || Math.abs(m.z - own.z) > 1e-9;
+        // His own movement is already a checked step; only a shove is re-checked.
+        if (lim >= 1 && (!shoved || canStep(px0, pz0, m.x, m.z))) continue;
+        var placed = false;
+        for (var fr = lim; fr > 0.01; fr -= lim / 4) {
+          var cx = px0 + mx * fr,
+            cz = pz0 + mz * fr;
+          if (canStep(px0, pz0, cx, cz)) {
+            m.x = cx;
+            m.z = cz;
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) {
+          // Back to where his own (checked) movement put him.
+          m.x = own.x;
+          m.z = own.z;
         }
       }
       updateGrenades(dt);
