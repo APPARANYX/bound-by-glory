@@ -478,6 +478,23 @@ test('a seen withdrawal sends him back only while his squad is in retreat (#916 
   }
 });
 
+/* R1' (a), Ivan, #916 round 3: the squad's own retreat movement on him (16's survival publication, e.g. remnant
+   extraction, which bypasses Command Reception) is the retreat reaching him. The resolver already walks him home on it,
+   so Engagement withdraws him and he reads as retreating (fails on 0614e7b: he walked home in a fight stance and
+   never entered withdraw; 92/124 never withdrew offline). */
+test('a squad survival movement on him counts as the retreat reaching him (#916 R1a)', () => {
+  const w = world();
+  w.q.state = 'retreat';
+  assert.equal(w.PR.retreating(w.far, w.b), false, 'fixture: he has heard nothing');
+  w.far._survivalMovementKey = 'controller:squadCommand-7';
+  assert.equal(w.PR.retreating(w.far, w.b), true, 'the squad retreat movement reaches him');
+  w.E.updateSoldier(w.far, w.b);
+  assert.equal(w.E.stateOf(w.far).state, 'withdraw', 'Engagement withdraws him');
+  /* Not in a squad retreat, a survival key alone is not a retreat (his own fall-back is read separately). */
+  w.q.state = 'engaged';
+  assert.equal(w.PR.retreating(w.far, w.b), false);
+});
+
 test('FR-013: the fall-back goes through 16 as his own survival movement to the known point', () => {
   const w = world();
   w.q.state = 'retreat';
@@ -735,8 +752,16 @@ test('?personalRetreat=0 fights equal main 9eba5a58 on the same seeds (T024)', (
     const off = fight('?strategicInterception=0&personalRetreat=0', seed);
     if (process.env.PRINT_PERSONAL_RETREAT_SNAPSHOT) log('seed ' + seed + ' off ' + off);
     assert.equal(off, expected[seed], 'seed ' + seed + ' off equals main');
-    assert.notEqual(fight('?strategicInterception=0', seed), expected[seed], 'seed ' + seed + ' on');
   }
+  /* The feature acts: on fights where a fall-back happens (seeds 2 and 9, as in the writer-conflict sweep) the default
+     arm differs from the off arm. Seeds 23 and 57 now match main on the sampled state too: since round 3 a squad
+     survival movement counts as the retreat reaching him, so his sampled state there is the old one. */
+  for (const seed of [2, 9])
+    assert.notEqual(
+      fight('?strategicInterception=0', seed),
+      fight('?strategicInterception=0&personalRetreat=0', seed),
+      'seed ' + seed + ': the default arm differs from the off arm'
+    );
 });
 
 console.log('retreat-reception-gap-check: ' + n + ' passed (personal retreat contract)');

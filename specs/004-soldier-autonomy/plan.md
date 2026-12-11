@@ -34,7 +34,7 @@ Give each soldier a declared list of self-started skills by class, executed insi
 | --- | --- |
 | I Evidence | Every slice has an offline check that fails on old code, CI on its head, Kit physical validation and the paired gate before "ready". |
 | II Equivalence | Each off flag gives a same-seed battle identical to `main` (checked per slice). The manifest slice (S0) is behavior-neutral and proven by same-seed equivalence. |
-| III One owner | Skill selection and execution: Engagement. Cover slots: module 19. Destination: Movement Resolver. Receipt: Command Reception. New beliefs (seen withdraw, cut off): Perception. Squad state: Squad Leader (unchanged; only its readers change). |
+| III One owner | Skill selection and execution: Engagement. Cover slots: module 19. Destination: Movement Resolver. Receipt: Command Reception. New beliefs (seen withdraw, cut off): the personal retreat owner `modules/18b-personal-retreat.js` (Ivan, #916 Q3b). Squad state: Squad Leader (unchanged; only its readers change). |
 | IV Knowledge | Triggers read his own beliefs, his adopted orders and his own condition; the cut-off checklist uses his sight, his `heard` beliefs and a real callout. |
 | V Physical validation | Kit runs Skills Lab plus the #858 agent-bridge playtest per slice on its exact head. |
 | VI Benchmarks | Standard paired benchmark, flag off vs on on the same head, three maps; causal-inaction and probe pack read. |
@@ -69,8 +69,8 @@ Gate: passes. No principle needs an exception.
 ### Cut-off man (US4, FR-010 to FR-016)
 
 - Readers change: the resolver's retreat/regroup branch, Engagement `runDrill` and 19b `engagementLive` read the man's adopted retreat/regroup envelope (or his `cut-off` state) instead of `sq.state` / `sq.commandPhase` under `?personalRetreat`.
-- Perception adds two belief kinds: `squadmate-withdrawing` (seen, through his view cone and line of sight; adoption pays Command Reception's visual channel timing) and `cut-off` (the checklist). The checklist runs only when he is able to look around: (a) no squadmate in sight, (b) no `heard` squadmate belief (voice, callout, friendly fire) since his last check, (c) a `calloutAnswer` callout he sends gets no reply (the callout owner's real miss model under noise). Each cue pays his recognition and processing time.
-- Skill `fall-back` (all classes). Trigger: `cut-off` or `squadmate-withdrawing`, with no received retreat. Request: cover-to-cover movement to the last `safePoint` he knew (stamped on him when he adopts any order), else base, through the existing survival-fallback publication in 16 (`survivalFallback`).
+- The personal retreat owner (18b, not Perception; #916 Q3b) keeps two belief kinds: `squadmate-withdrawing` (seen, through his view cone and line of sight; adoption pays Command Reception's visual channel timing) and `cut-off` (the checklist). The checklist runs only when he is able to look around: (a) no squadmate in sight, (b) no `heard` squadmate belief (voice, callout, friendly fire) since his last check, (c) a `calloutAnswer` callout he sends gets no reply (the callout owner's real miss model under noise). Each cue pays his recognition and processing time.
+- Skill `fall-back` (all classes). Trigger: `cut-off` or `squadmate-withdrawing`, with no received retreat. Request: movement to the last `safePoint` he knew (point-only in S3; cover to cover follows with #879, #916 Q4b) (stamped on him when he adopts any order), else base, through the existing survival-fallback publication in 16 (`survivalFallback`).
 - `retreat-reception-gap-check.js` flips to assert the contract.
 
 ## Slices (one PR each, in order)
@@ -104,7 +104,7 @@ battle/
 ├── engagement.js                         # skill dispatch in the soldier tick; retreat readers (S3)
 ├── movement-resolver.js                  # retreat/regroup readers (S3)
 ├── tactical-capability-contract.js       # skill ids beside SOLDIER_DECISIONS
-├── squad-ai.js                           # Perception beliefs: squadmate-withdrawing, cut-off (S3)
+├── modules/18b-personal-retreat.js       # personal retreat beliefs: squadmate-withdrawing, cut-off (S3, #916 Q3b)
 └── modules/
     ├── 13l-soldier-skills.js             # NEW: the manifest (S0)
     ├── 13k-tactical-soldier-policy.js    # pure choices reused by skills

@@ -115,7 +115,10 @@
     if (!ON) return !!sq && (sq.state === 'retreat' || (!stateOnly && sq.commandPhase === 'retreat'));
     if (fallingBack(s, battle)) return true;
     var squad = !!sq && (sq.state === 'retreat' || (!stateOnly && sq.commandPhase === 'retreat'));
-    return squad && heard(s, battle, 'retreat');
+    /* The squad's own retreat movement on him (16's survival publication, which bypasses Command Reception) is the
+       retreat reaching him: the resolver already walks him home on it, so Engagement and the cover owner must read
+       him as retreating too (Kit #916 round 2: men walked home in a fight stance, never entering withdraw). */
+    return squad && (heard(s, battle, 'retreat') || squadSurvivalMove(s));
   }
   function regrouping(s, battle) {
     var sq = s && s.squad;
