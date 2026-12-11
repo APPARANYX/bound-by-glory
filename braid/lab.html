@@ -477,6 +477,10 @@
       }
       html.mobile,
       html.mobile body {
+        --safe-left: env(safe-area-inset-left, 0px);
+        --safe-right: env(safe-area-inset-right, 0px);
+        --safe-top: env(safe-area-inset-top, 0px);
+        --safe-bottom: env(safe-area-inset-bottom, 0px);
         height: 100%;
         overflow: hidden;
         overscroll-behavior: none;
@@ -489,12 +493,20 @@
         inset: 0;
       }
       html.mobile .map-viewport {
-        position: fixed;
+        position: absolute;
         inset: 0;
-        width: 100vw;
-        height: 100vh;
-        height: 100dvh;
+        width: auto;
+        height: auto;
         min-height: 0;
+      }
+      /* Safari's landscape layout viewport may begin inside the notch safe
+         area even with viewport-fit=cover. Bleed only the map stage behind
+         those side insets; drawers and edge tabs keep their safe padding. */
+      @media (orientation: landscape) {
+        html.mobile .stage {
+          left: calc(-1 * var(--safe-left));
+          right: calc(-1 * var(--safe-right));
+        }
       }
       html.mobile header,
       html.mobile aside,
@@ -509,6 +521,8 @@
           visibility 0s linear 0.22s;
         visibility: hidden;
         box-shadow: 0 0 18px rgba(0, 0, 0, 0.55);
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
       }
       html.mobile header {
         top: 0;
@@ -832,6 +846,10 @@
             </table>
           </div>
         </div>
+        <!-- The scrim lives in the stage stacking context with Map tools and
+             Help. Outside it, the root-level scrim covered both drawers on
+             iOS even though their local z-index was higher. -->
+        <div class="drawer-scrim" id="drawerScrim"></div>
       </section>
       <aside id="labPanels">
         <div class="tabs">
@@ -896,7 +914,6 @@
         </section>
       </aside>
     </main>
-    <div class="drawer-scrim" id="drawerScrim"></div>
     <button class="edge edge-top" id="edgeTop" aria-controls="labHeader" aria-expanded="false">
       Controls
     </button>

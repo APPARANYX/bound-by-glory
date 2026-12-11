@@ -68,6 +68,7 @@
     var base = opts.base || defaultBase(),
       manifest = null,
       manifestErr = null,
+      unlockErr = null,
       ac = null,
       master = null,
       enabled = false,
@@ -471,13 +472,20 @@
 
     function setEnabled(on) {
       enabled = !!on;
-      if (enabled && !ac) {
+      if (!enabled) {
+        if (master) master.gain.value = 0;
+        return Promise.resolve(true);
+      }
+      if (!ac) {
         var AC = root.AudioContext || root.webkitAudioContext;
         if (!AC) {
-          manifestErr = 'Web Audio not available';
+          unlockErr = 'Web Audio not available';
           enabled = false;
           return Promise.resolve(false);
         }
+        /* Construct and resume in this click's user-activation task. Safari
+           will not unlock an AudioContext created later by the manifest
+           request. */
         ac = new AC();
         master = ac.createGain();
         // A gentle limiter so a firefight cannot clip.
@@ -488,24 +496,38 @@
         comp.connect(ac.destination);
         master.gain.value = volume;
       }
-      if (ac) {
-        if (enabled && ac.state === 'suspended') ac.resume();
-        master.gain.value = enabled ? volume : 0;
-      }
-      return loadManifest().then(function (m) {
-        if (!m) enabled = false;
-        return !!m;
-      });
+      var unlock = ac.state === 'running' ? Promise.resolve() : ac.resume();
+      return Promise.resolve(unlock)
+        .then(function () {
+          if (ac.state !== 'running') throw new Error('AudioContext is ' + ac.state);
+          unlockErr = null;
+          master.gain.value = volume;
+          return loadManifest();
+        })
+        .then(function (m) {
+          if (!m) enabled = false;
+          return !!m;
+        })
+        .catch(function (e) {
+          unlockErr = String((e && e.message) || e || 'audio unlock failed');
+          enabled = false;
+          if (master) master.gain.value = 0;
+          return false;
+        });
     }
     function setVolume(v) {
       volume = v;
       if (master && enabled) master.gain.value = v;
     }
     function status() {
+      if (unlockErr) return 'sound blocked (' + unlockErr + ')';
       if (manifestErr) return 'sound unavailable (' + manifestErr + ')';
       if (!enabled) return 'sound off';
       if (!manifest) return 'loading sounds';
       return 'sound on · ' + counters.played + ' played';
+    }
+    function contextState() {
+      return ac ? ac.state : 'none';
     }
     var root = typeof window !== 'undefined' ? window : {};
     return {
@@ -513,6 +535,7 @@
       setVolume: setVolume,
       update: update,
       status: status,
+      contextState: contextState,
       base: base,
       counters: counters
     };

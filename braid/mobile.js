@@ -277,12 +277,32 @@
   }
   requestAnimationFrame(frame);
 
-  // For automated checks and the console.
+  function viewportInfo() {
+    var vp = el('mapViewport'),
+      r = vp && vp.getBoundingClientRect(),
+      vv = window.visualViewport,
+      css = getComputedStyle(root);
+    return {
+      inner: [window.innerWidth, window.innerHeight],
+      client: [root.clientWidth, root.clientHeight],
+      visual: vv ? [vv.width, vv.height, vv.offsetLeft, vv.offsetTop] : null,
+      map: r ? [r.left, r.top, r.width, r.height] : null,
+      safe: [
+        css.getPropertyValue('--safe-left').trim(),
+        css.getPropertyValue('--safe-top').trim(),
+        css.getPropertyValue('--safe-right').trim(),
+        css.getPropertyValue('--safe-bottom').trim()
+      ]
+    };
+  }
+
+  // For automated checks, real-device diagnostics and the console.
   window.braidMobile = {
     mobile: mobile,
     open: function () {
       return open;
     },
+    viewport: viewportInfo,
     setDrawer: setDrawer,
     closeDrawer: closeDrawer
   };

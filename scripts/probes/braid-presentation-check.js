@@ -81,6 +81,17 @@ assert.equal(Presentation.pose(body, 2).x, 10);
 const html = fs.readFileSync(path.join(root, 'braid/lab.html'), 'utf8');
 const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
 assert.equal(new Set(ids).size, ids.length, 'lab element IDs are unique');
+const stageAt = html.indexOf('<section class="stage">'),
+  scrimAt = html.indexOf('id="drawerScrim"'),
+  panelsAt = html.indexOf('id="labPanels"');
+assert.ok(
+  stageAt >= 0 && scrimAt > stageAt && panelsAt > scrimAt,
+  'mobile scrim shares the stage stacking context'
+);
+assert.ok(
+  !/html\.mobile \.map-viewport\s*\{[^}]*width:\s*100vw/s.test(html),
+  'mobile map does not force layout-viewport width'
+);
 for (const file of ['lab.html', 'index.html']) {
   const h = fs.readFileSync(path.join(root, 'braid', file), 'utf8');
   for (const m of h.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(m[1]);
