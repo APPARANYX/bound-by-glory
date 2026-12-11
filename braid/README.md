@@ -35,6 +35,12 @@ preview.php?ref=<branch>&braid=1
 
 The launcher stages `braid/` when the branch contains it and redirects to `braid/lab.html`. The Actions preview also copies `braid/` and prints its URL.
 
+### Lab controls
+
+- Desktop: WASD, drag or scroll to pan; Q/E, ctrl+wheel or trackpad pinch to zoom; click a soldier to inspect him.
+- Phone: detected as a coarse pointer with no fine pointer, the main game's own test. `?layout=mobile` or `?layout=desktop` forces a layout. The map fills the screen and opens zoomed in to fill it. The controls (top), panels (right), map tools (bottom) and help (left) are drawers, all closed at the start; tapping the map closes an open drawer. Drag pans, two-finger pinch zooms, and tapping a soldier selects him and turns the panels to the Inspector.
+- Xbox controller (any layout, `braid/mobile.js`): LS pans (RB fast, LB precision); RT/LT or RS zoom; A selects the soldier under the cross and follows him; D-pad left/right steps to the previous or next soldier; D-pad up/down changes the speed; X steps; Y fits the map; B closes a drawer, otherwise deselects. A Menu tap runs or pauses, and a hold opens the controls. View opens the panels (on the desktop it cycles tabs); inside them LB/RB change tab and the D-pad scrolls. Deadzone, button roles and Menu tap/hold follow `battle/camera-controls.js`.
+
 ## One loop, every echelon
 
 ```text
