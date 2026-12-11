@@ -118,6 +118,7 @@
     halfLife: 9,
     hysteresis: 0.08,
     thinkBudget: 96,
+    mailBudget: 256,
     reaction: 0.16,
     radioDelay: 1.4,
     voiceBase: 0.25,
@@ -139,6 +140,11 @@
       for (k in opts.config)
         if (Object.prototype.hasOwnProperty.call(opts.config, k)) this.cfg[k] = opts.config[k];
 
+    // Limits count heap pops, not only successful work. Invalid config cannot disable the scheduler.
+    ['thinkBudget', 'mailBudget'].forEach(function (name) {
+      var value = this.cfg[name];
+      if (!Number.isSafeInteger(value) || value < 1) throw new RangeError('Invalid ' + name);
+    }, this);
     this.cap = cap;
     this.n = 0;
     this.t = 0;
@@ -154,6 +160,11 @@
     this.tasks = new Array(cap);
     this.decisions = []; // recorded decisions of the inspected man (see think)
     this.inspect = -1; // who the inspector is watching: recording only, never decisions
+    this.goalResults = new Array(cap); // world acceptance of the latest requested destination
+    this.smokePending = new Array(cap); // request owned by a squad
+    this.smokeResults = new Array(cap); // delivered result, not world truth
+    this.smokeIntents = new Array(cap); // request associated with a soldier's current intent
+    this.smokeResolvedAt = new Float64Array(cap);
     this.lastDirective = new Array(cap); // sender and issue time of the last directive obeyed
     this.reports = new Array(cap);
     this.objBelief = new Array(cap);
@@ -322,6 +333,15 @@
       dropped: 0,
       tracksWritten: 0,
       coverQueries: 0,
+      coverCandidates: 0,
+      coverChecks: 0,
+      coverFeatures: 0,
+      coverTruncated: 0,
+      mailPops: 0,
+      thinkPops: 0,
+      mailDeferredSteps: 0,
+      thinkDeferredSteps: 0,
+      mailPeak: 0,
       byKind: [0, 0, 0],
       byAction: Object.create(null)
     };
@@ -429,7 +449,8 @@
 
   /* ---- belief ---- */
 
-  Runtime.prototype.upsertTrack = function (i, sub, x, z, vx, vz, conf, src) {
+  Runtime.prototype.upsertTrack = function (i, sub, x, z, vx, vz, conf, src, observedAt) {
+    observedAt = observedAt == null ? this.t : Math.min(this.t, observedAt);
     var T = TRACKS,
       base = i * T,
       match = -1,
@@ -465,6 +486,7 @@
     /* A weaker report about a man already seen does not overwrite the
        sighting's provenance or make it look newer than it is. */
     if (match >= 0 && sub >= 0 && this.tr.src[slot] < src && this.t - this.tr.seen[slot] < 2) return false;
+    if (match >= 0 && observedAt < this.tr.seen[slot]) return false;
     var isNew = this.tr.sub[slot] === VACANT;
     this.tr.sub[slot] = sub;
     this.tr.src[slot] = src;
@@ -473,7 +495,7 @@
     this.tr.vx[slot] = vx || 0;
     this.tr.vz[slot] = vz || 0;
     this.tr.conf[slot] = clamp(conf, 0, 1);
-    this.tr.seen[slot] = this.t;
+    this.tr.seen[slot] = observedAt;
     this.stats.tracksWritten++;
     if (src === SRC.seen && sub >= 0 && conf >= 0.99 && this.metrics.firstSeenAt == null) {
       this.metrics.firstSeenAt = this.t;
@@ -768,6 +790,7 @@
       data: copy(data)
     });
     this.stats.messages++;
+    this.stats.mailPeak = Math.max(this.stats.mailPeak, this.mailHeap.a.length);
     if (kind === 'directive') {
       this.metrics.ordersIssued++;
       if (this.i.kind[from] === KIND.FORCE) this.metrics.forceOrders++;
@@ -845,6 +868,20 @@
         }
       }
       this.schedule(to, this.t + this.reaction(to));
+    } else if (m.kind === 'smoke-result') {
+      // Results obey the same authority and latency as other reports. A
+      // late result from a former squad member or earlier request is inert.
+      if (I.kind[to] !== KIND.SQUAD || I.parent[m.from] !== to ||
+          this.smokePending[to] !== d.request) return;
+      var prior = this.smokeResults[to];
+      if (prior && prior.status === 'landed') return;
+      if (d.status === 'landed' && Number.isFinite(d.readyAt)) {
+        this.smokeResults[to] = { request: d.request, status: 'landed', readyAt: d.readyAt,
+          x: d.x, z: d.z, from: m.from };
+      } else if (d.status === 'rejected') {
+        this.smokeResults[to] = { request: d.request, status: 'rejected', reason: d.reason, from: m.from };
+      } else return;
+      this.schedule(to, this.t + 0.1);
     } else if (m.kind === 'contact') {
       var fresh = this.upsertTrack(
         to,
@@ -853,8 +890,9 @@
         d.z,
         d.vx || 0,
         d.vz || 0,
-        (d.conf || 0.7) * 0.9,
-        SRC.told
+        (d.conf == null ? 0.7 : d.conf) * 0.9 * Math.exp(-Math.max(0, this.t - (d.sentAt == null ? this.t : d.sentAt)) / this.cfg.halfLife),
+        SRC.told,
+        d.observedAt
       );
       if (fresh) this.schedule(to, this.t + this.reaction(to));
     } else if (m.kind === 'sitrep') {
@@ -939,18 +977,24 @@
 
   Runtime.prototype.step = function (t) {
     this.t = t;
-    var m;
-    while (this.mailHeap.a.length && (m = this.mailHeap.peek()).at <= t + 1e-9)
+    var m, mailBudget = this.cfg.mailBudget;
+    while (mailBudget > 0 && this.mailHeap.a.length && (m = this.mailHeap.peek()).at <= t + 1e-9) {
+      mailBudget--;
+      this.stats.mailPops++;
       this.deliver(this.mailHeap.pop());
+    }
+    if (this.mailHeap.a.length && this.mailHeap.peek().at <= t + 1e-9) this.stats.mailDeferredSteps++;
     var budget = this.cfg.thinkBudget;
     while (budget > 0 && this.thinkHeap.a.length) {
       var e = this.thinkHeap.peek();
       if (e.at > t + 1e-9) break;
       this.thinkHeap.pop();
+      budget--;
+      this.stats.thinkPops++;
       if (!this.i.alive[e.id] || Math.abs(this.f.thinkAt[e.id] - e.at) > 1e-9) continue;
       this.think(e.id);
-      budget--;
     }
+    if (this.thinkHeap.a.length && this.thinkHeap.peek().at <= t + 1e-9) this.stats.thinkDeferredSteps++;
   };
 
   /* ---- the one cognitive loop ---- */
@@ -1031,6 +1075,8 @@
     if (I.role[j] === 3 && hasSgt) I.role[j] = 0;
     this.tasks[j] = null;
     this.lastDirective[j] = null;
+    this.smokeIntents[j] = null;
+    I.smoke[j] = 0;
     I.isolated[j] = 0;
     I.sawWithdraw[j] = 0;
     f.safeX[j] = f.safeX[p];
@@ -1148,10 +1194,37 @@
   /* ---- intent out (the world's only read path) ---- */
 
   Runtime.prototype.move = function (i, x, z, mode) {
+    if (this.f.intentX[i] !== x || this.f.intentZ[i] !== z) this.goalResults[i] = null;
     this.i.move[i] = 1;
     this.f.intentX[i] = x;
     this.f.intentZ[i] = z;
     this.i.moveMode[i] = mode === 'dash' ? 2 : mode === 'crawl' ? 0 : 1;
+  };
+  /* World feedback: a local destination can be repaired or rejected, but
+     this must never rewrite a newer intent or the squad's original task. */
+  Runtime.prototype.reportGoal = function (i, x, z, accepted) {
+    var f = this.f, I = this.i;
+    if (i < 0 || i >= this.n || !I.alive[i] || !I.move[i] ||
+        f.intentX[i] !== x || f.intentZ[i] !== z) return false;
+    var ok = accepted && Number.isFinite(accepted.x) && Number.isFinite(accepted.z);
+    var result = { requestedX: x, requestedZ: z, status: ok ? 'accepted' : 'rejected',
+      x: ok ? accepted.x : null, z: ok ? accepted.z : null };
+    var old = this.goalResults[i];
+    if (!old || old.requestedX !== x || old.requestedZ !== z ||
+        old.status !== result.status || old.x !== result.x || old.z !== result.z)
+      this.goalResults[i] = result;
+    // Cover arrival, dwell and live reservations refer to the same local
+    // destination the world is actually executing. A rejected spot is released.
+    if (f.coverSetAt[i] > 0 && f.coverX[i] === x && f.coverZ[i] === z) {
+      if (ok) {
+        f.coverX[i] = result.x;
+        f.coverZ[i] = result.z;
+      } else {
+        f.coverSetAt[i] = 0;
+        f.coverHoldUntil[i] = 0;
+      }
+    }
+    return true;
   };
   Runtime.prototype.hold = function (i) {
     this.i.move[i] = 0;
@@ -1178,6 +1251,7 @@
       out.fire = 0;
       out.throw = 0;
       out.smoke = 0;
+      out.smokeRequest = null;
       return out;
     }
     var I = this.i;
@@ -1199,6 +1273,7 @@
     out.throwZ = this.f.throwZ[i];
     out.grenades = this.f.grenades[i];
     out.smoke = I.smoke[i];
+    out.smokeRequest = I.smoke[i] ? this.smokeIntents[i] || null : null;
     out.smokeX = this.f.smokeX[i];
     out.smokeZ = this.f.smokeZ[i];
     out.smokes = this.f.smokes[i];
@@ -1220,6 +1295,8 @@
       strength: +this.f.strength[i].toFixed(2),
       order: this.orders[i] || null,
       task: this.tasks[i] || null,
+      goal: this.goalResults[i] || null,
+      smokeResult: this.smokeResults[i] || null,
       beliefs: this.beliefs(i)
     };
   };
@@ -1247,6 +1324,13 @@
       this.f.thinkAt[i] = Infinity;
       this.orders[i] = null;
       this.tasks[i] = null;
+      this.goalResults[i] = null;
+      this.smokePending[i] = null;
+      this.smokeResults[i] = null;
+      this.smokeIntents[i] = null;
+      this.smokeResolvedAt[i] = 0;
+      this.f.smokeWant[i] = 0;
+      this.i.smoke[i] = 0;
       this.reports[i] = null;
       this.i.alive[i] = 1;
       this.i.action[i] = 0;

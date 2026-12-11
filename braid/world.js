@@ -222,6 +222,7 @@
     var effects = [];
     var grenades = [];
     var smokes = [];
+    var smokeLaunches = []; // last physically executed request per squad
     var stats = {
       shots: 0,
       hits: 0,
@@ -456,8 +457,12 @@
         z: sp ? (north ? sp.hqGeZ : sp.hqUsZ) : north ? 480 : 20
       });
       var count = side === 0 ? squadCount : enemySquads;
+      // Preserve the reference five-squad layout, but fit larger experiments
+      // inside the map instead of placing whole squads beyond its boundary.
+      var maxSpacing = count > 1 ? Math.max(0, size - 140) / (count - 1) : Infinity;
+      var spacing = Math.min(sp ? sp.spacing : 90, maxSpacing);
       for (var s = 0; s < count; s++) {
-        var sx = sp ? size / 2 + (s - (count - 1) / 2) * sp.spacing : 70 + s * 90;
+        var sx = sp ? size / 2 + (s - (count - 1) / 2) * spacing : 70 + s * spacing;
         var sz = baseZ + (s % 2) * 10 * (north ? -1 : 1);
         var sqId = tag + '-s' + s;
         rt.spawn({
@@ -552,8 +557,13 @@
               }
             }
         }
-        b.goalFix = { kx: it.x, kz: it.z, x: fx, z: fz };
+        b.goalFix = { kx: it.x, kz: it.z, x: fx, z: fz, valid: free(fx, fz, WALL_MARGIN) };
       }
+      if (!b.goalFix.valid) {
+        rt.reportGoal(b.idx, it.x, it.z, null);
+        return { x: it.x, z: it.z, mode: it.mode, stance: it.stance, move: false };
+      }
+      rt.reportGoal(b.idx, it.x, it.z, b.goalFix);
       if (b.goalFix.x === it.x && b.goalFix.z === it.z) return it;
       return { x: b.goalFix.x, z: b.goalFix.z, mode: it.mode, stance: it.stance, move: it.move };
     }
@@ -1629,30 +1639,60 @@
       sound({ kind: 'throw', x: b.x, z: b.z, side: b.side, from: b.idx });
     }
 
+    function reportSmokeResult(b, request, status, extra) {
+      if (!request || !b.alive || rt.i.parent[b.idx] !== request.parent) return;
+      var key = request.parent + ':' + request.request + ':' + status + ':' + (extra.reason || '');
+      if (b.lastSmokeReport === key) return;
+      b.lastSmokeReport = key;
+      var result = { request: request.request, status: status, reason: extra.reason,
+        readyAt: extra.readyAt, x: extra.x, z: extra.z };
+      rt.send(b.idx, request.parent, 'smoke-result', result, 'voice');
+    }
     function throwSmoke(b, it) {
-      if (time < rt.f.smokeAt[b.idx] || rt.f.smokes[b.idx] <= 0) return;
+      var request = it.smokeRequest;
+      var parent = rt.i.parent[b.idx];
+      // An action intent is consumed once. A later think may issue a new one.
+      rt.i.smoke[b.idx] = 0;
+      rt.smokeIntents[b.idx] = null;
+      if (request) {
+        var task = rt.tasks[b.idx];
+        if (request.parent !== parent || !task || task.smokeReq !== request.request ||
+            time - request.request >= 20) return;
+        // Multiple children may receive the same request. Only actual world
+        // execution claims it; an unsuccessful attempt never claims it.
+        if (smokeLaunches[parent] >= request.request) return;
+      } else if (parent >= 0 && time - rt.f.squadSmokeAt[parent] < 12) return;
+      if (time < rt.f.smokeAt[b.idx] || rt.f.smokes[b.idx] <= 0) {
+        reportSmokeResult(b, request, 'rejected', { reason: 'not-available' });
+        return;
+      }
       var d = dist(b.x, b.z, it.smokeX, it.smokeZ);
-      if (d < 5 || d > 75) return;
+      if (d < 5 || d > 75) {
+        reportSmokeResult(b, request, 'rejected', { reason: 'out-of-range' });
+        return;
+      }
       for (var k = 0; k < smokes.length; k++) {
         if (dist(smokes[k].x, smokes[k].z, it.smokeX, it.smokeZ) < 10) {
           rt.f.smokeAt[b.idx] = time + 4;
+          reportSmokeResult(b, request, 'rejected', { reason: 'existing-cloud' });
           return;
         }
       }
-      rt.f.smokes[b.idx]--;
-      rt.f.smokeAt[b.idx] = time + 22 + rng.next() * 6;
-      var parent = rt.i.parent[b.idx];
-      if (parent >= 0) rt.f.squadSmokeAt[parent] = time;
+      var cooldown = time + 22 + rng.next() * 6;
       var spread = 1 + d * 0.03;
-      grenades.push(
-        launch(
-          { kind: 'smoke', side: b.side, from: b.id },
-          b,
-          clamp(it.smokeX + rng.range(-spread, spread), 2, size - 2),
-          clamp(it.smokeZ + rng.range(-spread, spread), 2, size - 2),
-          50
-        )
+      var g = launch(
+        { kind: 'smoke', side: b.side, from: b.id, request: request,
+          requestedX: it.smokeX, requestedZ: it.smokeZ },
+        b,
+        clamp(it.smokeX + rng.range(-spread, spread), 2, size - 2),
+        clamp(it.smokeZ + rng.range(-spread, spread), 2, size - 2),
+        50
       );
+      grenades.push(g);
+      rt.f.smokes[b.idx]--;
+      rt.f.smokeAt[b.idx] = cooldown;
+      if (parent >= 0) rt.f.squadSmokeAt[parent] = time;
+      if (request) smokeLaunches[parent] = request.request;
       stats.smokes++;
       rt.metrics.smokesThrown++;
       effects.push({ kind: 'throw', x: b.x, z: b.z, life: 0.2 });
@@ -1738,6 +1778,11 @@
              over half a minute. The canister keeps hissing in the middle. */
           g.popped = true;
           smokes.push({ x: g.tx, z: g.tz, r: 0.8, rMax: 8, age: 0, life: 32, max: 32 });
+          if (g.request && bodies[g.from]) {
+            var landed = dist(g.tx, g.tz, g.requestedX, g.requestedZ) < 10;
+            reportSmokeResult(bodies[g.from], g.request, landed ? 'landed' : 'rejected',
+              landed ? { x: g.tx, z: g.tz, readyAt: time + 6.5 } : { reason: 'off-target' });
+          }
           effects.push({ kind: 'smokePuff', x: g.tx, z: g.tz, life: 1.2, max: 1.2 });
         }
         if (g.kind === 'smoke' ? g.t >= g.flight + 12 : g.t >= g.fuse) {
@@ -2039,6 +2084,16 @@
           delivered: rt.stats.delivered,
           dropped: rt.stats.dropped,
           coverQueries: rt.stats.coverQueries,
+          coverCandidates: rt.stats.coverCandidates,
+          coverChecks: rt.stats.coverChecks,
+          coverFeatures: rt.stats.coverFeatures,
+          coverTruncated: rt.stats.coverTruncated,
+          mailPops: rt.stats.mailPops,
+          thinkPops: rt.stats.thinkPops,
+          mailDeferredSteps: rt.stats.mailDeferredSteps,
+          thinkDeferredSteps: rt.stats.thinkDeferredSteps,
+          mailPeak: rt.stats.mailPeak,
+          mailPending: rt.mailHeap.a.length,
           byKind: rt.stats.byKind,
           byAction: rt.stats.byAction
         },

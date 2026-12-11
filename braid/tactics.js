@@ -228,6 +228,14 @@
     return c;
   }
 
+  function recordCoverWork(rt, result) {
+    if (!result || !result.work) return;
+    var work = result.work;
+    rt.stats.coverCandidates += work.candidates;
+    rt.stats.coverChecks += work.checks;
+    rt.stats.coverFeatures += work.features;
+    if (work.truncated) rt.stats.coverTruncated++;
+  }
   function coverFor(c) {
     if (c._cover !== undefined) return c._cover;
     var rt = c.rt,
@@ -239,6 +247,7 @@
     var res = rt.adapter.cover
       ? rt.adapter.cover(rt.ext[c.i], tx, tz, c.doctrine.coverRadius, d.x, d.z)
       : null;
+    recordCoverWork(rt, res);
     c._cover = res || { sheltered: false, spots: [] };
     if (!rt.coverState) rt.coverState = [];
     rt.coverState[c.i] = {
@@ -333,7 +342,7 @@
   function enemyInside(c, B) {
     var rt = c.rt,
       p = rt.i.parent[c.i],
-      who = p >= 0 ? livingChildren(rt, p) : [c.i];
+      who = [c.i];
     for (var k = 0; k < who.length; k++) {
       var th = rt.bestTrack(who[k]);
       if (th && th.conf > 0.3 && insideB(B, th.x, th.z, -1)) return true;
@@ -445,6 +454,7 @@
       var res = rt.adapter.cover
         ? rt.adapter.cover(rt.ext[i], tx, tz, SEEK_RADII[k], d.x, d.z, { near: true, back: pressing })
         : null;
+      recordCoverWork(rt, res);
       if (res && res.spots.length) spot = res.spots[0];
     }
     cache[i] = { t: c.t, x: c.x, z: c.z, spot: spot };
@@ -1334,7 +1344,33 @@
     return o;
   }
 
+  // All advancing task publication passes the same request lifecycle gate,
+  // including when the squad switches from the bound action to advance.
+  function smokeWait(c) {
+    var rt = c.rt, f = rt.f, t = c.t, i = c.i;
+    var request = rt.smokePending[i];
+    if (request == null) return false;
+    var result = rt.smokeResults[i];
+    var landed = result && result.request === request && result.status === 'landed';
+    if (landed ? t < result.readyAt : t - request < 20) return true;
+    rt.smokePending[i] = null;
+    rt.smokeResolvedAt[i] = t;
+    if (!landed) {
+      rt.smokeResults[i] = { request: request, status: 'timeout',
+        reason: result && result.reason || 'no-result' };
+      rt.trace(i, 'replan', 'smoke-unconfirmed');
+      f.tokenRest[i] = t + 1;
+      return true; // explicit fallback, never pretend the request worked
+    }
+    rt.trace(i, 'replan', 'smoke-confirmed');
+    return false;
+  }
   function issueSquadTask(c, roleCode, extra) {
+    if ((roleCode === TASK.advance || roleCode === TASK.bound) && smokeWait(c)) {
+      roleCode = TASK.support;
+      extra = null;
+      c.boundTeamNow = -1;
+    }
     var rt = c.rt,
       o = squadOrder(c),
       d = orderDir(o);
@@ -1363,7 +1399,8 @@
       /* A smoke request travels in the task, to the base of fire only, and
          lives 20 s: a man knows of it once it reaches him, not before. */
       var sw = rt.f.smokeWant[c.i];
-      if (sw > 0 && rt.t - sw < 20 && data.roleCode === TASK.support) {
+      if (sw > 0 && rt.smokePending[c.i] === sw && rt.t - sw < 20 && data.roleCode === TASK.support &&
+          !(rt.smokeResults[c.i] && rt.smokeResults[c.i].status === 'landed')) {
         data.smokeReq = sw;
         data.smokeX = rt.f.smokeX[c.i];
         data.smokeZ = rt.f.smokeZ[c.i];
@@ -1376,7 +1413,7 @@
      and what his men can see or hear, merged within 10 m. */
   function enemyPoints(rt, sq) {
     var out = [],
-      who = [sq].concat(livingChildren(rt, sq));
+      who = [sq];
     for (var w = 0; w < who.length; w++) {
       var base = who[w] * 8;
       for (var k = 0; k < 8; k++) {
@@ -1492,7 +1529,7 @@
       rt.trace(i, 'replan', bestAng > 0 ? 'flank-left' : 'flank-right');
     f.planAng[i] = bestAng;
     // Smoke the lane before going again: once per attempt, then the bound.
-    if (fails >= 2 && t - f.smokeWant[i] > 20) {
+    if (fails >= 2 && t - Math.max(f.smokeWant[i], rt.smokeResolvedAt[i]) > 20) {
       var near = pts[0],
         nd = Infinity;
       for (var q = 0; q < pts.length; q++) {
@@ -1503,12 +1540,14 @@
         }
       }
       f.smokeWant[i] = t;
+      rt.smokePending[i] = t;
+      rt.smokeResults[i] = null;
       f.smokeX[i] = best.x + (near.x - best.x) * 0.35;
       f.smokeZ[i] = best.z + (near.z - best.z) * 0.35;
       rt.trace(i, 'replan', 'smoke-the-lane');
       c.boundTeamNow = -1;
       issueSquadTask(c, TASK.support);
-      f.tokenRest[i] = t + 3; // let it build before anyone moves
+      // The next token decision waits for the delivered outcome, not a guessed delay.
       return null;
     }
     return best;
@@ -1587,6 +1626,11 @@
       return;
     }
     if (I.boundState[c.i] === 0) {
+      if (smokeWait(c)) {
+        c.boundTeamNow = -1;
+        issueSquadTask(c, TASK.support);
+        return;
+      }
       if (t < f.tokenRest[c.i]) {
         c.boundTeamNow = -1;
         issueSquadTask(c, TASK.support);
@@ -2257,7 +2301,7 @@
     if (c.threat && c.threat.src === 2 && c.threat.conf > 0.2 && c.t - f.heardReportAt[c.i] > 3) {
       var hp = I.parent[c.i];
       if (hp >= 0) {
-        rt.send(c.i, hp, 'contact', { sub: -2, x: c.threat.x, z: c.threat.z, conf: 0.3 }, 'voice');
+        rt.send(c.i, hp, 'contact', { sub: -2, x: c.threat.x, z: c.threat.z, conf: 0.3, observedAt: c.threat.seen, sentAt: c.t }, 'voice');
         f.heardReportAt[c.i] = c.t;
       }
     }
@@ -2326,6 +2370,7 @@
     }
 
     I.smoke[c.i] = 0;
+    rt.smokeIntents[c.i] = null;
     /* The squad leader asked for smoke on a fire lane: the first man of the
        base of fire with a smoke grenade throws it. One per request. */
     /* The request is read from his delivered task (sent through the
@@ -2339,7 +2384,6 @@
       stk.smokeReq > 0 &&
       stk.roleCode === TASK.support &&
       c.t - stk.smokeReq < 20 &&
-      f.squadSmokeAt[sp0] < stk.smokeReq &&
       f.smokes[c.i] > 0 &&
       c.t >= f.smokeAt[c.i] &&
       name !== 'break' &&
@@ -2350,7 +2394,7 @@
       I.smoke[c.i] = 1;
       f.smokeX[c.i] = stk.smokeX;
       f.smokeZ[c.i] = stk.smokeZ;
-      f.squadSmokeAt[sp0] = c.t;
+      rt.smokeIntents[c.i] = { request: stk.smokeReq, parent: sp0 };
     } else if (
       name !== 'break' &&
       name !== 'fallback' &&
@@ -2370,7 +2414,7 @@
       I.smoke[c.i] = 1;
       f.smokeX[c.i] = c.x + (sdx / sd) * reach;
       f.smokeZ[c.i] = c.z + (sdz / sd) * reach;
-      if (I.parent[c.i] >= 0) f.squadSmokeAt[I.parent[c.i]] = c.t;
+      // The world records the cooldown only if the action executes.
     }
 
     if (c.threat && c.threat.src === 0 && c.threat.sub >= 0) {
@@ -2386,7 +2430,9 @@
             z: c.threat.z,
             vx: c.threat.vx,
             vz: c.threat.vz,
-            conf: c.threat.conf
+            conf: c.threat.conf,
+            observedAt: c.threat.seen,
+            sentAt: c.t
           },
           'voice'
         );
