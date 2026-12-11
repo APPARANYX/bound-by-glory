@@ -277,10 +277,8 @@
   }
   requestAnimationFrame(frame);
 
-  /* The browser, from its user-agent token. On iOS every browser is WebKit,
-     but the app around it decides whether the page reaches the notch side
-     in landscape: Safari does with viewport-fit=cover; some others inset
-     their web view and letterbox the rest. */
+  /* The browser, from its user-agent token (on iOS every browser is
+     WebKit inside a different app). */
   function browserName() {
     var ua = navigator.userAgent || '';
     if (/EdgiOS|EdgA|Edg\//.test(ua)) return 'Edge';
@@ -323,11 +321,14 @@
       client: [root.clientWidth, root.clientHeight],
       visual: vv ? [vv.width, vv.height, vv.offsetLeft, vv.offsetTop] : null,
       map: r ? [r.left, r.top, r.width, r.height] : null,
+      // Wider or taller than the window means something hangs off an edge,
+      // and iOS shifts the whole page by the notch inset to scroll to it.
+      page: [root.scrollWidth, root.scrollHeight, window.scrollX, window.scrollY],
       safe: safeInsets()
     };
   }
   /* What the Help drawer shows under "Screen": one screenshot of it in
-     landscape says whether a margin is the page's or the browser's. */
+     landscape shows where the page, the map and the notch insets lie. */
   function fillScreenInfo() {
     var t = el('screenInfo');
     if (!t) return;
@@ -346,6 +347,7 @@
             : '—'
         ],
         ['map', v.map ? r(v.map[2]) + ' × ' + r(v.map[3]) + ' at ' + r(v.map[0]) + ',' + r(v.map[1]) : '—'],
+        ['page', r(v.page[0]) + ' × ' + r(v.page[1]) + ' scrolled ' + r(v.page[2]) + ',' + r(v.page[3])],
         ['safe L T R B', v.safe.map(r).join(' ')]
       ];
     t.innerHTML = rows

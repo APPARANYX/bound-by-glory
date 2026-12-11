@@ -191,7 +191,21 @@
     zoomSelect.addEventListener('change', function () {
       zoomTo(+zoomSelect.value || 1);
     });
-  window.addEventListener('resize', fitBacking);
+  /* As in the main game (battle_sim.html): iOS fires resize and
+     orientationchange before it reports the rotated size, so the backing
+     is fitted again on the next two frames and at 300 ms, on
+     visualViewport resize, and whenever the map's box changes. */
+  function settleBacking() {
+    fitBacking();
+    requestAnimationFrame(function () {
+      fitBacking();
+      requestAnimationFrame(fitBacking);
+    });
+    setTimeout(fitBacking, 300);
+  }
+  window.addEventListener('resize', settleBacking);
+  window.addEventListener('orientationchange', settleBacking);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', settleBacking);
   if (window.ResizeObserver && viewport) new ResizeObserver(fitBacking).observe(viewport);
   // Wheel zooms about the cursor; drag pans. A drag is not a click.
   var drag = null;

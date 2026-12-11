@@ -490,6 +490,21 @@
         overflow: hidden;
         overscroll-behavior: none;
       }
+      /* Nothing may hang off the right or bottom edge of the page. The
+         closed drawers wait just off screen (Panels 390 px to the right,
+         Map tools below it). On the iPhone that made the page wider than
+         the screen, so the browser treated it as scrolling sideways and
+         moved it right by the notch inset: a dark strip down the left in
+         landscape, and the Help tab inset twice. overflow: hidden does
+         not stop this in WebKit. The main game never has anything past
+         its right or bottom edge. Here the body is the screen (fixed,
+         inset 0) and clips its fixed children (contain: paint), so a
+         closed drawer adds nothing to the page's size. */
+      html.mobile body {
+        position: fixed;
+        inset: 0;
+        contain: paint;
+      }
       html.mobile main {
         display: block;
       }
@@ -504,11 +519,9 @@
         height: auto;
         min-height: 0;
       }
-      /* Anything the browser letterboxes outside the page (some iOS
-         browsers keep their web view out of the notch side in landscape)
-         is painted with the page background: make that the ground colour,
-         not a black bar. Help shows the measured screen, window and
-         safe-area sizes (mobile.js). */
+      /* Under the map the page is ground colour, not black, wherever the
+         browser shows past it (an elastic overscroll). Help shows the
+         measured screen, window, page and safe-area sizes (mobile.js). */
       html.mobile,
       html.mobile body {
         background: #555d3c;
@@ -952,8 +965,8 @@
     <script src="sprites.js?v=3"></script>
     <script src="presentation.js"></script>
     <script src="audio.js?v=3"></script>
-    <script src="lab.js?v=3"></script>
+    <script src="lab.js?v=4"></script>
     <script src="responsive-ui.js"></script>
-    <script src="mobile.js?v=3"></script>
+    <script src="mobile.js?v=4"></script>
   </body>
 </html>
