@@ -110,6 +110,9 @@
 
   /* A building is a floor, wall pieces with door gaps, and low window sills.
      Doors are recorded so movement can route through them. */
+  var POST_IN = 0.85, // m: a window or door post, from the wall's inner face
+    POST_REACH = 1.2, // m: farthest from the inner face he can be and still fight out of it
+    POST_ALONG = 0.2; // m: beyond the opening's edge, along the wall, he is still at it
   function building(o) {
     var out = [],
       a = o.a || 0,
@@ -118,7 +121,11 @@
       T = 0.55,
       DOOR = 3.4,
       WIN = 2.4;
-    var b = { type: 'building', x: o.x, z: o.z, hw: hw, hd: hd, a: a, doors: [] };
+    /* posts: where a man stands to fight out of each window and door,
+       inside, 0.85 m from the wall's inner face (the room side of the
+       opening), with the face point, the outward normal, the wall's
+       direction and the opening's half width. */
+    var b = { type: 'building', x: o.x, z: o.z, hw: hw, hd: hd, a: a, t: T, doors: [], posts: [] };
     out.push({ type: 'floor', x: o.x, z: o.z, hw: hw, hd: hd, a: a, kind: o.kind || 'house' });
     out.push(b);
     var walls = [
@@ -181,6 +188,25 @@
         var lx = w.along === 0 ? mid : w.off,
           lz = w.along === 0 ? w.off : mid;
         var c = fromLocal(b, lx, lz);
+        if (k === 'w' || k === 'd') {
+          var inx = w.along === 0 ? 0 : -Math.sign(w.off),
+            inz = w.along === 0 ? -Math.sign(w.off) : 0,
+            face = fromLocal(b, lx + inx * T, lz + inz * T),
+            post = fromLocal(b, lx + inx * (T + POST_IN), lz + inz * (T + POST_IN)),
+            tip = fromLocal(b, lx + (w.along === 0 ? 1 : 0), lz + (w.along === 0 ? 0 : 1));
+          b.posts.push({
+            kind: k === 'w' ? 'window' : 'door',
+            x: post.x,
+            z: post.z,
+            fx: face.x,
+            fz: face.z,
+            nx: c.x - face.x === 0 && c.z - face.z === 0 ? 0 : (c.x - face.x) / T,
+            nz: c.x - face.x === 0 && c.z - face.z === 0 ? 0 : (c.z - face.z) / T,
+            tx: tip.x - c.x,
+            tz: tip.z - c.z,
+            hw: len / 2
+          });
+        }
         if (k === 'd') {
           var nx = w.along === 0 ? 0 : Math.sign(w.off),
             nz = w.along === 0 ? Math.sign(w.off) : 0;
@@ -211,6 +237,12 @@
        away from the threat, outside included (men crouched in front of
        windows from outside). */
     var INDOORS = opts.indoors !== false;
+    /* windowPosts:false: a man anywhere in a room fights out of its
+       windows, house walls are cover from inside only, and a crouched man
+       at a window shows over the sill (the 4fbe2831 houses). On: he fights
+       from a window or door post only (the world's sight rule), ducks below
+       the sill there, and house walls are cover outside too. */
+    var WINDOW_POSTS = INDOORS && opts.windowPosts !== false;
     /* Roads: polylines {pts: [[x, z], ...], w}. Not cover and not features:
        they only make walking easier (packed earth) and are drawn. A 5 m
        raster answers "on a road?" in constant time. */
@@ -370,10 +402,29 @@
       return best || floor;
     }
 
+    /* The window or door post he is at: inside a house, his centre within
+       POST_REACH of the opening's inner face and within its width. */
+    function postAt(x, z, kind) {
+      var B = buildingAt(x, z);
+      if (!B || !B.posts) return null;
+      for (var k = 0; k < B.posts.length; k++) {
+        var p = B.posts[k];
+        if (kind && p.kind !== kind) continue;
+        var ux = x - p.fx,
+          uz = z - p.fz,
+          depth = -(ux * p.nx + uz * p.nz),
+          along = ux * p.tx + uz * p.tz;
+        if (depth > 0 && depth <= POST_REACH && Math.abs(along) <= p.hw + POST_ALONG) return p;
+      }
+      return null;
+    }
     function eye(x, z, stance) {
       var base = stance === 'prone' ? 0.45 : stance === 'crouch' ? 1.05 : 1.65;
       var f = featureAt(x, z);
       if (!f) return base;
+      /* Crouched right under a window he is down below the 0.95 m sill,
+         back against the wall: hidden, and blind, until he stands to fire. */
+      if (f.type === 'floor' && stance === 'crouch' && WINDOW_POSTS && postAt(x, z, 'window')) return 0.8;
       if (f.type === 'trench') return stance === 'prone' ? 0.18 : stance === 'crouch' ? 0.3 : 0.55;
       if (f.type === 'foxhole') return stance === 'prone' ? 0.12 : stance === 'crouch' ? 0.2 : 0.6;
       if (f.type === 'crater') return stance === 'prone' ? 0.25 : stance === 'crouch' ? 0.6 : 1.15;
@@ -875,7 +926,7 @@
         }
         return best;
       }
-      function addSpot(x, z, st, type, bonus, house) {
+      function addSpot(x, z, st, type, bonus, house, post) {
         if (candidates >= candidateBudget) {
           truncated = true;
           return;
@@ -895,7 +946,9 @@
         var score = nearMode
           ? 1 - dd * 0.03 + forward * 0.08 + (bonus || 0) * 0.5 + backPen
           : 1.15 - (dd / radius) * 0.42 + forward * 0.25 + (bonus || 0) + (dd < 8 ? 0.12 : 0);
-        spots.push({ x: x, z: z, stance: st, type: type, score: score, bld: house ? house._bi : undefined });
+        var sp0 = { x: x, z: z, stance: st, type: type, score: score, bld: house ? house._bi : undefined };
+        if (post) sp0.post = true;
+        spots.push(sp0);
       }
 
       var __lc = region(body.x, body.z, radius + 6);
@@ -910,14 +963,34 @@
           if (!SOLID_RECT[f.type] || rectDist(body.x, body.z, f) > radius + 2) continue;
           var tl = toLocal(f, tx, tz),
             geometry = coverGeometry(f),
-            /* A house wall is cover from the room side only: a man fights
-               from a house from inside it, at a window or behind a wall,
-               not crouched against it outside. At a window he hides below
-               the sill (0.95 m: lying down) and fires over it kneeling. */
+            /* windowPosts off: a house wall is cover from the room side
+               only, and at a window he hides below the sill lying down. */
             house = INDOORS && geometry.inner ? geometry.house : null,
-            side = house ? geometry.inner : tl.z > 0 ? -1 : 1,
-            spotStance = house && f.type === 'sill' ? 'prone' : 'crouch',
-            localBody = toLocal(f, body.x, body.z),
+            away = tl.z > 0 ? -1 : 1,
+            side = house ? geometry.inner : away,
+            spotStance = house && f.type === 'sill' ? 'prone' : 'crouch';
+          if (house && WINDOW_POSTS) {
+            /* A window is fought from inside, at its post: offered only
+               when the room is the side away from the threat, the sill
+               between them. Nobody crouches outside under a window. A solid
+               house wall is cover on whichever side is away from the threat,
+               outside included; the room side is reached by a door. A post
+               from which he sees the threat standing is the better place: a
+               firing position with a wall round it. */
+            if (f.type === 'sill') {
+              if (away !== geometry.inner) continue;
+              var pp = fromLocal(f, 0, geometry.inner * (f.hd + POST_IN));
+              if (dist(body.x, body.z, pp.x, pp.z) > radius) continue;
+              var sees = los(pp.x, pp.z, tx, tz, 1.65, 1.55);
+              if (work) work.losTests++;
+              addSpot(pp.x, pp.z, 'crouch', f.type, geometry.bonus + (sees ? 0.45 : 0), house, true);
+              continue;
+            }
+            side = away;
+            if (side !== geometry.inner) house = null;
+            spotStance = 'crouch';
+          }
+          var localBody = toLocal(f, body.x, body.z),
             startIndex = Math.max(0, Math.ceil((localBody.x - radius - geometry.first) / geometry.step)),
             end = Math.min(f.hw - 1.2 + 1e-6, localBody.x + radius),
             points = side < 0 ? geometry.negative : geometry.positive;
@@ -1001,6 +1074,40 @@
       };
     }
 
+    /* Beside the window: for a man at a window or door post under fire,
+       the wall right next to the opening, inside, with his back to it. Of
+       the two sides, one the threat cannot see him at, standing or
+       crouched; the side the threat is on first (fire through the opening
+       slants away from it). Null if neither side is clear (a window at a
+       corner) or he is not at a post. */
+    function windowCover(x, z, tx, tz) {
+      var p = postAt(x, z);
+      if (!p) return null;
+      var B = buildingAt(x, z),
+        lateral = (tx - p.fx) * p.tx + (tz - p.fz) * p.tz,
+        first = lateral >= 0 ? 1 : -1;
+      for (var k = 0; k < 2; k++) {
+        var sgn = k ? -first : first,
+          along = sgn * (p.hw + 0.75),
+          cx = p.fx + p.tx * along - p.nx * POST_IN,
+          cz = p.fz + p.tz * along - p.nz * POST_IN;
+        if (!free(cx, cz, 0.65) || buildingAt(cx, cz) !== B) continue;
+        if (
+          los(cx, cz, tx, tz, eye(cx, cz, 'stand'), 1.55) ||
+          los(cx, cz, tx, tz, eye(cx, cz, 'crouch'), 1.55)
+        )
+          continue;
+        // He faces into the room, turned a little toward the window.
+        return {
+          x: cx,
+          z: cz,
+          lookX: cx - p.nx * 3 - p.tx * sgn * 1.6,
+          lookZ: cz - p.nz * 3 - p.tz * sgn * 1.6
+        };
+      }
+      return null;
+    }
+
     function grenadeValue(x, z) {
       var f = featureAt(x, z);
       if (f) {
@@ -1075,6 +1182,8 @@
       features: features,
       featureAt: featureAt,
       buildingAt: buildingAt,
+      postAt: postAt,
+      windowCover: windowCover,
       route: route,
       dangerPoints: dangerPoints,
       path: path,

@@ -60,10 +60,14 @@
       ESTIMATE = opts.estimate !== false,
       /* recover:false: a man down whom a medic has dressed stays down,
          out of the fight (the first casualty-care model). */
-      RECOVER = CARE && opts.recover !== false;
+      RECOVER = CARE && opts.recover !== false,
+      /* windowPosts:false: anyone in a room sees and shoots out of its
+         windows, wherever he stands (see Terrain for the cover side). */
+      WINDOW_POSTS = opts.indoors !== false && opts.windowPosts !== false;
     rt.flags.care = CARE;
     rt.flags.estimate = ESTIMATE;
     rt.flags.recover = RECOVER;
+    rt.flags.windowPosts = WINDOW_POSTS;
     rt.tactics = Tactics;
     rt.doctrine = Tactics.doctrine(opts.doctrine);
     var rng = new Braid.Rng((seed ^ 0x51f15e) >>> 0);
@@ -120,7 +124,8 @@
             { type: 'crater', x: 250, z: 330, r: 3.2, depth: 0.8 }
           ].concat(mapStructures()),
       isOccupied: isClaimed,
-      indoors: opts.indoors !== false
+      indoors: opts.indoors !== false,
+      windowPosts: WINDOW_POSTS
     });
 
     /* Rectangular terrain: concrete walls, hedgerows, farm buildings. Mirrored
@@ -367,9 +372,15 @@
         var p = loc(ax, az),
           q = loc(bx, bz),
           ihw = B.hw - 0.6,
-          ihd = B.hd - 0.6;
-        if (Math.abs(p.x) <= ihw && Math.abs(p.z) <= ihd) continue;
-        if (Math.abs(q.x) <= ihw && Math.abs(q.z) <= ihd) continue;
+          ihd = B.hd - 0.6,
+          pIn = Math.abs(p.x) <= ihw && Math.abs(p.z) <= ihd,
+          qIn = Math.abs(q.x) <= ihw && Math.abs(q.z) <= ihd;
+        if (pIn || qIn) {
+          /* WINDOW_POSTS: a man in the room sees out only from right at a
+             window or door, at its post. */
+          if (WINDOW_POSTS && ((pIn && !postedOut(B, p, q)) || (qIn && !postedOut(B, q, p)))) return true;
+          continue;
+        }
         // Slab test: does the segment cross the room inside the walls?
         var t0 = 0,
           t1 = 1,
@@ -395,6 +406,26 @@
         if (ok) return true;
       }
       return false;
+    }
+    /* From p inside B's room (local coordinates) toward q: does the line
+       leave through the wall he is posted at? His centre within 1.2 m of
+       that wall's inner face, and the line crossing the face within 1.6 m
+       of him along it: the opening he is at, not one across the room or
+       along the wall. q in the same room, or in the wall's own line (a man
+       in the doorway), always. */
+    var POST_REACH = 1.2,
+      POST_SPAN = 1.6;
+    function postedOut(B, p, q) {
+      var T = B.t || 0.55,
+        fx = B.hw - T,
+        fz = B.hd - T;
+      if (Math.abs(q.x) <= B.hw + T && Math.abs(q.z) <= B.hd + T) return true;
+      var dx = q.x - p.x,
+        dz = q.z - p.z,
+        tx = dx > 1e-9 ? (fx - p.x) / dx : dx < -1e-9 ? (-fx - p.x) / dx : Infinity,
+        tz = dz > 1e-9 ? (fz - p.z) / dz : dz < -1e-9 ? (-fz - p.z) / dz : Infinity;
+      if (tx < tz) return fx - Math.abs(p.x) <= POST_REACH && Math.abs(dz * tx) <= POST_SPAN;
+      return fz - Math.abs(p.z) <= POST_REACH && Math.abs(dx * tz) <= POST_SPAN;
     }
     function los(ax, az, bx, bz, stanceA, stanceB) {
       if (smokeBlocks(ax, az, bx, bz)) return false;
@@ -458,8 +489,26 @@
       return buildingList;
     }
     function buildingInfo(f) {
-      return { id: f._bi, x: f.x, z: f.z, hw: f.hw, hd: f.hd, a: f.a || 0, doors: f.doors };
+      return {
+        id: f._bi,
+        x: f.x,
+        z: f.z,
+        hw: f.hw,
+        hd: f.hd,
+        a: f.a || 0,
+        doors: f.doors,
+        posts: f.posts || []
+      };
     }
+    // The house a point is in, or null.
+    rt.adapter.houseAt = function (x, z) {
+      var f = terrain.buildingAt(x, z);
+      return f ? buildingInfo(f) : null;
+    };
+    // For a man at the window or door post (x, z): the wall beside it, out of the threat's sight.
+    rt.adapter.windowCover = function (x, z, tx, tz) {
+      return WINDOW_POSTS && terrain.windowCover ? terrain.windowCover(x, z, tx, tz) : null;
+    };
     rt.adapter.buildingNear = function (x, z, r) {
       var best = null,
         bd = r;
@@ -1207,7 +1256,7 @@
       var dx = gx - b.x,
         dz = gz - b.z;
       var d = Math.sqrt(dx * dx + dz * dz);
-      if ((d < 0.9 && !wp && !b.needPath) || d < 0.05) {
+      if ((d < (b.arriveTol || 0.9) && !wp && !b.needPath) || d < 0.05) {
         b.vx = b.vz = 0;
         return;
       }
@@ -1224,8 +1273,11 @@
       if (b.dragging) speed = Math.min(speed, 0.9); // hauling a man by his harness
       var dir = { x: dx / d, z: dz / d };
 
-      /* Personal space: local repulsion, no central formation solver. */
-      var all = bodyList(b.side, true);
+      /* Personal space: local repulsion, no central formation solver. Not
+         over the last 3 m to a place in a room: men stand a window apart
+         there, and the push kept him off his post. Hard separation still
+         keeps bodies apart. */
+      var all = b.arriveTol < 0.9 && d < 3 ? [] : bodyList(b.side, true);
       for (var k = 0; k < all.length; k++) {
         var o = all[k];
         // The man he is going to help is the one body he goes right up to.
@@ -2145,7 +2197,13 @@
       for (var safeAt = 0; safeAt < friendsAtBurst.length; safeAt++) {
         var friendAtBurst = friendsAtBurst[safeAt];
         if (friendAtBurst === b || dist(friendAtBurst.x, friendAtBurst.z, bx0, bz0) >= 13) continue;
-        if (terrain.blastProtection(friendAtBurst.x, friendAtBurst.z, bx0, bz0) <= 0.4) continue;
+        /* Behind a wall a friend is safe enough, unless what still reaches
+           him would put him down or finish him: a wounded man lying behind
+           a window was killed by his own side's grenade bursting outside. */
+        var reach = burstDamage(friendAtBurst, bx0, bz0),
+          spare = friendAtBurst.hp - (friendAtBurst.downed || !CARE ? 0 : INCAPACITATED);
+        if (terrain.blastProtection(friendAtBurst.x, friendAtBurst.z, bx0, bz0) <= 0.4 && reach < spare)
+          continue;
         stats.nadesWithheld = (stats.nadesWithheld || 0) + 1;
         rt.f.throwAt[b.idx] = time + 3;
         return;
@@ -2254,6 +2312,20 @@
       effects.push({ kind: 'throw', x: b.x, z: b.z, life: 0.2 });
     }
 
+    /* Mk II / M24: lethal within about 2 m whatever his posture (blast
+       and the full fragment cone), then falling off to light wounds at
+       13 m. Lying flat only helps once he is clear of the core: the
+       fragments fly up and out and pass over him (half beyond 5 m). A wall
+       between takes most of it (terrain.blastProtection). */
+    function burstDamage(b, gx, gz) {
+      var d = dist(b.x, b.z, gx, gz);
+      if (d > 14) return 0;
+      var protection = terrain.blastProtection(b.x, b.z, gx, gz),
+        core = d <= 2 ? 1 : Math.pow(clamp(1 - (d - 2) / 11, 0, 1), 1.5),
+        flat = clamp((d - 2) / 3, 0, 1),
+        posture = b.stance === 'prone' ? 1 - 0.5 * flat : b.stance === 'crouch' ? 1 - 0.15 * flat : 1;
+      return 140 * core * protection * posture;
+    }
     function explodeGrenade(g) {
       stats.explosions++;
       effects.push({ kind: 'explosion', x: g.tx, z: g.tz, life: 0.7, max: 0.7, r: 11 });
@@ -2265,15 +2337,7 @@
         var b = all[k];
         var d = dist(b.x, b.z, g.tx, g.tz);
         if (d > 14) continue;
-        var protection = terrain.blastProtection(b.x, b.z, g.tx, g.tz);
-        /* Mk II / M24: lethal within about 2 m whatever his posture (blast
-           and the full fragment cone), then falling off to light wounds at
-           13 m. Lying flat only helps once he is clear of the core: the
-           fragments fly up and out and pass over him (half beyond 5 m). */
-        var core = d <= 2 ? 1 : Math.pow(clamp(1 - (d - 2) / 11, 0, 1), 1.5),
-          flat = clamp((d - 2) / 3, 0, 1),
-          posture = b.stance === 'prone' ? 1 - 0.5 * flat : b.stance === 'crouch' ? 1 - 0.15 * flat : 1;
-        var damage = 140 * core * protection * posture;
+        var damage = burstDamage(b, g.tx, g.tz);
         if (damage >= 1) {
           b.hp -= damage;
           if (!CARE && b.hp <= INCAPACITATED) b.hp = 0;
@@ -2501,7 +2565,16 @@
         b.stance = it.stance;
         turnBody(b, it, dt);
         b.aimHeading = b.heading; // one facing: sprite, sight and rifle agree
-        moveBody(b, it.move ? fixGoal(b, it) : it, dt);
+        var goal = it.move ? fixGoal(b, it) : it;
+        /* Indoors a man goes right to his place (a window post is within a
+           metre of the wall): 0.2 m, not the 0.9 m that does out of doors. */
+        if (it.move && (b.igx !== goal.x || b.igz !== goal.z)) {
+          b.igx = goal.x;
+          b.igz = goal.z;
+          b.igIn = WINDOW_POSTS && !!terrain.buildingAt(goal.x, goal.z);
+        }
+        b.arriveTol = it.move && b.igIn ? 0.2 : 0.9;
+        moveBody(b, goal, dt);
         if (!b.moving) trenchEdge(b); // men placed or standing in a trench know it too
         settleProne(b);
         var stepLen = Math.hypot(b.x - b.previous.x, b.z - b.previous.z);

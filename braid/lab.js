@@ -334,7 +334,14 @@
     var sc = scenario();
     var doctrine = DOCTRINES[el('doctrine').value].doctrine;
     var config = null,
-      flags = { care: true, estimate: true, recover: true, fewWindows: true, indoors: true };
+      flags = {
+        care: true,
+        estimate: true,
+        recover: true,
+        fewWindows: true,
+        indoors: true,
+        windowPosts: true
+      };
     if (which === 'B') {
       var v = el('variant').value;
       if (v === 'cautious') doctrine = DOCTRINES.cautious.doctrine;
@@ -345,6 +352,7 @@
       else if (v === 'no-recover') flags.recover = false;
       else if (v === 'all-windows') flags.fewWindows = false;
       else if (v === 'outdoors') flags.indoors = false;
+      else if (v === 'no-window-posts') flags.windowPosts = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
@@ -360,7 +368,8 @@
       estimate: flags.estimate,
       recover: flags.recover,
       fewWindows: flags.fewWindows,
-      indoors: flags.indoors
+      indoors: flags.indoors,
+      windowPosts: flags.windowPosts
     });
   }
 

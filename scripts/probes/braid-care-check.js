@@ -164,27 +164,70 @@ check('fewWindows: farmhouses have blind gable ends and sheds no windows; off re
   );
 });
 
-check('indoors: a house wall offers cover only from inside, reached by the door', () => {
+check('house cover: windows from inside at their posts, solid walls on either side', () => {
   const b = W.createBattle({ seed: 7, scenario: 'meeting', duration: 60 }),
     t = b.terrain,
     B = t.features.find(f => f.type === 'building' && f.x === 120);
-  // A man 6 m south of the farmhouse, the threat 80 m north of it.
-  const man = { id: 'probe', x: 120, z: 250 - B.hd - 6, stance: 'crouch' };
+  // A man 8 m south of the farmhouse, the threat 80 m north of it.
+  const man = { id: 'probe', x: 120, z: 250 - B.hd - 8, stance: 'crouch' };
   const res = t.coverInfo(man, 120, 250 + 80, 30, 0, 1, {});
-  const houseSpots = res.spots.filter(s => s.bld != null);
-  assert.ok(houseSpots.length > 0, 'room spots offered');
-  houseSpots.forEach(s => {
+  const posts = res.spots.filter(s => s.post);
+  assert.ok(posts.length > 0, 'window posts offered');
+  posts.forEach(s => {
     assert.ok(
       Math.abs(s.x - B.x) < B.hw && Math.abs(s.z - B.z) < B.hd,
-      'inside the house: ' + s.x + ',' + s.z
+      'a post is inside: ' + s.x + ',' + s.z
     );
-    if (s.type === 'sill') assert.equal(s.stance, 'prone', 'below the sill');
+    assert.equal(s.stance, 'crouch', 'ducked below the sill');
+    assert.ok(s.z > B.z, 'on the wall facing the threat');
   });
+  assert.ok(res.spots[0].post, 'a post that sees the threat ranks first');
+  assert.ok(
+    res.spots.some(s => !s.post && s.bld == null && s.z < B.z - B.hd),
+    'solid house wall cover outside, on the side away from the threat'
+  );
+  assert.ok(
+    !res.spots.some(s => s.type === 'sill' && !s.post),
+    'nobody is offered a place outside under a window'
+  );
   const outside = W.createBattle({ seed: 7, scenario: 'meeting', duration: 60, indoors: false }).terrain;
   const res2 = outside.coverInfo(man, 120, 250 + 80, 30, 0, 1, {});
+  assert.ok(!res2.spots.some(s => s.post), 'indoors:false: no posts');
+});
+
+check('a man fights out of a house only at a window post; ducked there he is hidden', () => {
+  const b = W.createBattle({ seed: 7, scenario: 'meeting', duration: 60 }),
+    t = b.terrain,
+    B = t.features.find(f => f.type === 'building' && f.x === 120),
+    w = B.posts.find(p => p.kind === 'window' && p.nz < -0.5),
+    out = { x: w.x, z: w.z - 40 },
+    back = { x: w.x, z: w.z + 3 };
+  assert.equal(b.los(w.x, w.z, out.x, out.z, 'stand', 'stand'), true, 'standing at the post he sees out');
+  assert.equal(b.los(out.x, out.z, w.x, w.z, 'stand', 'stand'), true, 'and is seen');
+  assert.equal(b.los(w.x, w.z, out.x, out.z, 'crouch', 'stand'), false, 'ducked below the sill: hidden');
+  assert.equal(
+    b.los(back.x, back.z, out.x, out.z, 'stand', 'stand'),
+    false,
+    '3 m back in the room: no sight out'
+  );
+  assert.equal(b.los(out.x, out.z, back.x, back.z, 'stand', 'stand'), false, 'nor in');
+  const side = t.windowCover(w.x, w.z, out.x, out.z);
+  assert.ok(side, 'a wall beside the window');
   assert.ok(
-    res2.spots.some(s => s.bld == null && Math.abs(s.x - B.x) < B.hw + 3 && s.z < B.z - B.hd),
-    'indoors:false: spots outside against the house again'
+    Math.hypot(side.x - w.x, side.z - w.z) < 2.5 && t.buildingAt(side.x, side.z) === B,
+    'next to it, inside'
+  );
+  assert.equal(b.los(side.x, side.z, out.x, out.z, 'stand', 'stand'), false, "out of the threat's sight");
+  const old = W.createBattle({ seed: 7, scenario: 'meeting', duration: 60, windowPosts: false });
+  assert.equal(
+    old.los(back.x, back.z, out.x, out.z, 'stand', 'stand'),
+    true,
+    'windowPosts:false: anywhere in the room'
+  );
+  assert.equal(
+    old.terrain.eye(w.x, w.z, 'crouch'),
+    1.05,
+    'windowPosts:false: crouched he shows over the sill'
   );
 });
 

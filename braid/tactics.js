@@ -406,6 +406,32 @@
       p = pat[k % pat.length];
     return bWorld(B, p[0], p[1]);
   }
+  /* The post he holds a room from: the windows and doors ordered by how
+     squarely they face where the squad looks (its threat or look point,
+     else its order direction). He keeps the one he has; otherwise he takes
+     the best one nobody else (of any squad) has claimed. Null when they
+     are all taken. */
+  function holdPost(c, B, tk) {
+    if (!B.posts || !B.posts.length) return null;
+    var lx = tk.lookX != null ? tk.lookX - B.x : c.threat ? c.threat.x - B.x : tk.dx || 0,
+      lz = tk.lookX != null ? tk.lookZ - B.z : c.threat ? c.threat.z - B.z : tk.dz || 1,
+      ll = Math.sqrt(lx * lx + lz * lz) || 1,
+      order = B.posts.slice().sort(function (a, b) {
+        var sa = (a.nx * lx + a.nz * lz) / ll + (a.kind === 'window' ? 0.05 : 0),
+          sb = (b.nx * lx + b.nz * lz) / ll + (b.kind === 'window' ? 0.05 : 0);
+        return sb - sa || a.x - b.x || a.z - b.z;
+      }),
+      f = c.rt.f,
+      p = null;
+    for (var k = 0; k < order.length && !p; k++)
+      if (c.rt.i.coverKind[c.i] === 2 && f.coverX[c.i] === order[k].x && f.coverZ[c.i] === order[k].z)
+        p = order[k];
+    for (var k2 = 0; k2 < order.length && !p; k2++)
+      if (!spotTaken(c, order[k2].x, order[k2].z)) p = order[k2];
+    return p
+      ? { x: p.x, z: p.z, stance: 'crouch', type: p.kind === 'window' ? 'sill' : 'door', post: true }
+      : null;
+  }
   /* Stack points: against the wall beside the door, not in front of it (the
      doorway is the fatal funnel), 1.3 m apart in queue order. */
   function stackPoint(B, doorIdx, side, pos) {
@@ -493,8 +519,9 @@
     f.coverSetAt[c.i] = c.t;
     f.coverSince[c.i] = c.t;
     c.rt.i.coverStanceTarget[c.i] = spot.stance === 'prone' ? 2 : 1;
-    // 0: real cover from the terrain; 1: a point in the open (rush end, stop).
-    c.rt.i.coverKind[c.i] = spot.type ? 0 : 1;
+    // 0: real cover from the terrain; 1: a point in the open (rush end,
+    // stop); 2: a window or door post in a house.
+    c.rt.i.coverKind[c.i] = spot.post ? 2 : spot.type ? 0 : 1;
     c.rt.i.cornerId[c.i] = -1; // coverX now means this spot, not a corner stop
   }
   /* A long run to cover, with rests on the way, keeps its claim alive. Capped
@@ -510,7 +537,64 @@
     var x = f.coverX[i],
       z = f.coverZ[i];
     if (spotTaken(c, x, z)) return null;
-    return { x: x, z: z, stance: ['stand', 'crouch', 'prone'][c.rt.i.coverStanceTarget[i]] || 'crouch' };
+    var held = { x: x, z: z, stance: ['stand', 'crouch', 'prone'][c.rt.i.coverStanceTarget[i]] || 'crouch' };
+    if (c.rt.i.coverKind[i] === 2) held.post = true;
+    return held;
+  }
+  /* How close counts as being at a spot: at a window or door post, right
+     at it (the world lets him fight out of the house only from there);
+     anywhere else 1.3 m. */
+  function spotReach(spot) {
+    return spot && spot.post ? 0.35 : 1.3;
+  }
+  /* At a window post he fights from the window and takes cover in one of
+     two ways. Not under fire he ducks below the sill where he is (the duck
+     cycle in post()). Under fire he steps to the wall beside the window,
+     back to it, and goes back to the window once the fire lifts (3 s
+     without a round near him). Returns true while that is what he does. */
+  function windowSideStep(c, spot) {
+    var rt = c.rt,
+      i = c.i,
+      all = rt.winSide || (rt.winSide = []),
+      w = all[i];
+    if (!w || w.px !== spot.x || w.pz !== spot.z)
+      w = all[i] = { px: spot.x, pz: spot.z, cover: null, at: -1e9, beside: false };
+    if (!c.underFire || !c.threat || !rt.adapter.windowCover || dist(c.x, c.z, spot.x, spot.z) > 3.2) {
+      w.beside = false;
+      return false;
+    }
+    if (!w.cover || c.t - w.at > 3) {
+      w.cover = rt.adapter.windowCover(spot.x, spot.z, c.threat.x, c.threat.z);
+      w.at = c.t;
+    }
+    if (!w.cover) {
+      w.beside = false;
+      return false;
+    }
+    w.beside = true;
+    rt.i.desiredStance[i] = 1;
+    if (dist(c.x, c.z, w.cover.x, w.cover.z) > 0.35) moveTo(c, w.cover.x, w.cover.z, 'dash');
+    else rt.hold(i);
+    return true;
+  }
+  /* Go to a spot and stay at it: the one way actions take and keep a
+     position, so a window post gets its window behaviour. Returns true when
+     he is there (at it, or beside its window). */
+  function goToSpot(c, spot, mode) {
+    if (spot.post) {
+      // A post is claimed (others pick another) and kept while he holds it.
+      var f = c.rt.f;
+      if (f.coverX[c.i] !== spot.x || f.coverZ[c.i] !== spot.z || c.rt.i.coverKind[c.i] !== 2)
+        commitSpot(c, spot);
+      else f.coverSetAt[c.i] = c.t;
+      if (windowSideStep(c, spot)) return true;
+    }
+    if (dist(c.x, c.z, spot.x, spot.z) > spotReach(spot)) {
+      moveTo(c, spot.x, spot.z, mode);
+      return false;
+    }
+    c.rt.hold(c.i);
+    return true;
   }
   /* In contact, out in the open: the nearest real cover, however far. The
      search widens 30 m, 60 m, 100 m until it finds some, ranked by how soon
@@ -575,7 +659,7 @@
     return (
       f.coverSetAt[i] > 0 &&
       c.t - f.coverSetAt[i] < 6 &&
-      dist(c.x, c.z, f.coverX[i], f.coverZ[i]) > 1.3 &&
+      dist(c.x, c.z, f.coverX[i], f.coverZ[i]) > (c.rt.i.coverKind[i] === 2 ? 3.2 : 1.3) &&
       c.rt.actionName[i] === 'cover'
     );
   }
@@ -597,7 +681,7 @@
       f.coverSetAt[i] > 0 &&
       f.coverHoldFor[i] === f.coverSetAt[i] &&
       f.coverHoldUntil[i] > c.t &&
-      dist(c.x, c.z, f.coverX[i], f.coverZ[i]) < 1.8
+      dist(c.x, c.z, f.coverX[i], f.coverZ[i]) < (c.rt.i.coverKind[i] === 2 ? 3.2 : 1.8)
     );
   }
 
@@ -759,9 +843,76 @@
      Out of contact a blown man walks instead. */
   var WINDED = 0.08,
     RECOVERED = 0.7;
+  /* Into a house his side has not looked into (windowPosts): in by the
+     nearest door first, then a look round the room from just inside it
+     (1 s: the room is one open space, so anyone in it is seen), and only
+     then on to the window or wall he was going to. Checked once, a house
+     stays checked for his side for 2 minutes. A house the enemy is
+     believed to hold is not walked into at all (withoutEnemyHouses): it is
+     cleared (the clear task, which stacks, frags and enters). */
+  var HOUSE_LOOK = 1.0,
+    HOUSE_CHECKED = 120;
+  function houseKey(c, B) {
+    return c.rt.i.side[c.i] + ':' + B.id;
+  }
+  function markChecked(c, B) {
+    var ch = c.rt.housesChecked || (c.rt.housesChecked = Object.create(null));
+    ch[houseKey(c, B)] = c.t;
+  }
+  function houseEntry(c, x, z) {
+    var rt = c.rt,
+      i = c.i;
+    if (!rt.flags.windowPosts || !rt.adapter.houseAt) return null;
+    var name = rt.actionName[i];
+    if ((c.task && c.task.roleCode === TASK.clear) || name === 'grenade' || name === 'clear') return null;
+    var B = rt.adapter.houseAt(x, z);
+    if (!B) return null;
+    var ch = rt.housesChecked || (rt.housesChecked = Object.create(null)),
+      at = ch[houseKey(c, B)];
+    if (at != null && c.t - at < HOUSE_CHECKED) return null;
+    var looks = rt.houseLook || (rt.houseLook = []),
+      L = looks[i];
+    if (insideB(B, c.x, c.z, 0.6)) {
+      if (!L || L.bld !== B.id) {
+        L = looks[i] = { bld: B.id, until: c.t + HOUSE_LOOK };
+        rt.trace(i, 'house', 'checking');
+      }
+      if (c.t < L.until) {
+        // Across the room, the corner farthest from him.
+        var l = bLocal(B, c.x, c.z);
+        var far = bWorld(B, l.x > 0 ? -B.hw + 1.4 : B.hw - 1.4, l.z > 0 ? -B.hd + 1.4 : B.hd - 1.4);
+        lookAt(c, far.x, far.z, 0.6);
+        return 'look';
+      }
+      looks[i] = null;
+      markChecked(c, B);
+      rt.trace(i, 'house', 'checked');
+      return null;
+    }
+    var best = null,
+      bd = Infinity;
+    for (var k = 0; k < B.doors.length; k++) {
+      var d = B.doors[k],
+        dd = dist(c.x, c.z, d.ox, d.oz);
+      if (dd < bd) {
+        bd = dd;
+        best = d;
+      }
+    }
+    return best ? { x: best.ix, z: best.iz } : null;
+  }
   function moveTo(c, x, z, mode) {
     var I = c.rt.i,
       i = c.i;
+    var entry = houseEntry(c, x, z);
+    if (entry === 'look') {
+      c.rt.hold(i);
+      return;
+    }
+    if (entry) {
+      x = entry.x;
+      z = entry.z;
+    }
     if (mode === 'dash') {
       var s = c.rt.f.stamina[i];
       if (I.winded[i] && s >= RECOVERED) I.winded[i] = 0;
@@ -1082,9 +1233,9 @@
         }
         useCoverStance(c, target);
         var gap = dist(c.x, c.z, target.x, target.z);
-        if (gap < 1.3) {
+        if ((target.post && windowSideStep(c, target)) || gap < spotReach(target)) {
           arriveDwell(c, 3.5, 4);
-          rt.hold(c.i);
+          if (!(target.post && rt.winSide && rt.winSide[c.i] && rt.winSide[c.i].beside)) rt.hold(c.i);
           return;
         }
         keepSpot(c);
@@ -1138,9 +1289,22 @@
             q.list.splice(k, 1);
         }
         if (insideB(B, c.x, c.z, 0.6)) {
-          // In the room: take his corner and hold it.
+          /* In the room. With nobody believed in it, it is checked, and he
+             holds it from a window or door post (windowPosts): the ones
+             facing the way the squad is looking first, one man each. The
+             men beyond the posts, and everyone while the room may still
+             hold an enemy, take the corners. */
+          var post = null;
+          if (rt.flags.windowPosts && !enemyInside(c, B)) {
+            markChecked(c, B);
+            post = holdPost(c, B, tk);
+          }
           I.desiredStance[i] = 1;
-          if (dist(c.x, c.z, slot.x, slot.z) > 1) moveTo(c, slot.x, slot.z, c.contact ? 'dash' : 'walk');
+          if (post) {
+            useCoverStance(c, post);
+            goToSpot(c, post, c.contact ? 'dash' : 'walk');
+          } else if (dist(c.x, c.z, slot.x, slot.z) > 1)
+            moveTo(c, slot.x, slot.z, c.contact ? 'dash' : 'walk');
           else rt.hold(i);
           if (!c.contact) watchSector(c);
           return;
@@ -1357,11 +1521,14 @@
         if (!c.threat) watchSector(c);
         if (c.contact) {
           var near = heldSpot(c) || pickCover(c);
-          if (near && dist(c.x, c.z, near.x, near.z) <= 12 && !(c._cover && c._cover.sheltered)) {
+          if (
+            near &&
+            dist(c.x, c.z, near.x, near.z) <= 12 &&
+            (near.post || !(c._cover && c._cover.sheltered))
+          ) {
             if (!heldSpot(c)) commitSpot(c, near);
             useCoverStance(c, near);
-            if (dist(c.x, c.z, near.x, near.z) > 1.3) moveTo(c, near.x, near.z, 'dash');
-            else c.rt.hold(c.i);
+            goToSpot(c, near, 'dash');
             return;
           }
           c.rt.i.desiredStance[c.i] = c.underFire ? 2 : 1;
@@ -1503,7 +1670,7 @@
         // On his way to the new position.
         if (rt.actionName[i] === 'displace' && c.t - f.displacedAt[i] < 10) {
           var held = heldSpot(c);
-          return !!held && dist(c.x, c.z, held.x, held.z) > 1.3;
+          return !!held && dist(c.x, c.z, held.x, held.z) > spotReach(held);
         }
         return (I.estVerdict[i] === 1 || I.estVerdict[i] === 2) && c.t - f.displacedAt[i] > 20;
       },
@@ -1569,6 +1736,13 @@
         return c.threat && c.threat.src === 0 ? 'seen-target' : 'last-known';
       },
       run: function (c) {
+        // At a window post he fights from it (and steps beside it under fire).
+        var held = heldSpot(c);
+        if (held && held.post && dist(c.x, c.z, held.x, held.z) < 3.2) {
+          useCoverStance(c, held);
+          goToSpot(c, held, 'walk');
+          return;
+        }
         c.rt.hold(c.i);
       }
     },
@@ -1607,8 +1781,7 @@
         if (spot) {
           useCoverStance(c, spot);
           c.rt.f.coverSetAt[c.i] = c.t; // a defensive position is kept, not re-chosen
-          if (dist(c.x, c.z, spot.x, spot.z) > 1.3) moveTo(c, spot.x, spot.z, c.contact ? 'dash' : 'walk');
-          else c.rt.hold(c.i);
+          goToSpot(c, spot, c.contact ? 'dash' : 'walk');
           if (!c.contact) watchSector(c);
           return;
         }
@@ -2726,6 +2899,17 @@
         breakGoal && breakGoal.status === 'accepted' ? breakGoal.x : f.intentX[c.i],
         breakGoal && breakGoal.status === 'accepted' ? breakGoal.z : f.intentZ[c.i]
       );
+    }
+    // Beside a window under fire, his back to the wall: he faces the room.
+    else if (
+      rt.winSide &&
+      rt.winSide[c.i] &&
+      rt.winSide[c.i].beside &&
+      !I.move[c.i] &&
+      dist(c.x, c.z, rt.winSide[c.i].cover.x, rt.winSide[c.i].cover.z) < 0.6
+    ) {
+      I.fire[c.i] = 0;
+      rt.face(c.i, rt.winSide[c.i].cover.lookX, rt.winSide[c.i].cover.lookZ);
     }
     // He turns to the man he is shooting at, else to the threat he believes in.
     else if (breakSighting && !sprinting) rt.face(c.i, breakSighting.x, breakSighting.z);
