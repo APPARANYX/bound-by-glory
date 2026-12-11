@@ -1044,6 +1044,15 @@
   /* The publish key of this man's movement record while he is still processing it, else null.
      pendingKey reads the one slot in place; without it (?pendingKeyRead=0) the slot comes from a
      full snapshot copy of all his records, which gives the same answer. */
+  /* The Command Reception signature of a personal movement publication. Under personal retreat (S3) the action and
+     urgency are part of it, so a retreat on an unchanged key and point is a new delivery (Kiro K6). */
+  function deliverySignature(publishKey, next, action, urgent) {
+    var PRD = root.BattlePersonalRetreat;
+    return (
+      movementSignature(publishKey, next) +
+      (PRD && PRD.enabled && PRD.enabled() ? '|' + (action || 'formation') + (urgent ? '!' : '') : '')
+    );
+  }
   function pendingMovementKey(CR, s, battle, scope) {
     if (CR.pendingKey) return CR.pendingKey(s, battle, 'movement', scope);
     var view = CR.snapshot && CR.snapshot(s, battle),
@@ -1108,8 +1117,21 @@
       return commitPersonalMovement(s, next, publishKey, battle, urgent, stats);
     }
 
-    var scope = movementScope(s),
-      samePending = pendingMovementKey(CR, s, battle, scope) === String(publishKey || ''),
+    /* Spec 004 S3 (Kiro K6): under personal retreat a man hears a retreat only through an envelope whose
+       action says so, so the same key and point with a new action or urgency is a new delivery, both for
+       Command Reception's signature dedupe and for the pending-envelope freeze. Off: as before. */
+    var PRD = root.BattlePersonalRetreat,
+      byAction = !!(PRD && PRD.enabled && PRD.enabled()),
+      action = kind || 'formation',
+      scope = movementScope(s),
+      pendingNow = byAction && CR.peek ? CR.peek(s, battle, 'movement', scope) : null,
+      samePending =
+        pendingMovementKey(CR, s, battle, scope) === String(publishKey || '') &&
+        !(
+          byAction &&
+          pendingNow &&
+          (pendingNow.action !== action || !!(pendingNow.data && pendingNow.data.urgent) !== !!urgent)
+        ),
       adopted = CR.adoptedView && CR.adoptedView(s, battle, 'movement', scope);
 
     /* Freeze one replacement while this man is still processing it. Fireteam geometry may keep
@@ -1119,7 +1141,7 @@
       CR.publish(sq, battle, 'movement', [s], {
         scope: scope,
         action: kind || 'formation',
-        signature: movementSignature(publishKey, next),
+        signature: deliverySignature(publishKey, next, action, urgent),
         reason: reason || 'fireteam order',
         spatial: opt.reference === 'none' ? false : true,
         reference: opt.reference || 'point',
@@ -2916,6 +2938,8 @@
 
   root.BattleSquadStability = {
     version: '1.9-m3c-leaderless-intent',
+    /* Read-only: the delivery signature a personal movement publication carries (pure). */
+    deliverySignature: deliverySignature,
     personalFallBack: personalFallBack,
     /* The owner entry for a controller's personal movement order (13b); see controllerMove above. */
     /* The Squad Leader asks the General for a new task (hold, support and regroup missions only). */

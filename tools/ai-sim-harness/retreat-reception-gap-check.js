@@ -312,6 +312,138 @@ test('FR-014: a squadmate back within voice range ends his fall-back', () => {
   assert.equal(w.PR.fallingBack(w.far, w.b), false);
 });
 
+/* Kiro K1 / Kit #916 round 1 (2,752 one-tick fall-backs): one withdrawing mate in sight and another, not withdrawing,
+   inside voice range. The voice-range mate ends the fall-back; the same withdrawal must not start it again
+   (fails on 41dbc95: 9 starts in 8 s). */
+test('a withdrawal he acted on does not send him back again after FR-014 ends it (#916)', () => {
+  const w = world();
+  const mate = w.q.members[1],
+    near = w.q.members[2];
+  mate.root.position.x = 240;
+  mate.root.position.z = 70;
+  w.E.stateOf(mate).state = 'withdraw';
+  w.far.root.rotation.y = 0;
+  /* The second mate walks up to him once the fall-back has started. */
+  near.root.position.x = 600;
+  near.root.position.z = 600;
+  let starts = 0,
+    was = false;
+  const end = w.b.time + 8;
+  while (w.b.time < end) {
+    w.b.time = +(w.b.time + 0.05).toFixed(4);
+    w.PR.update(w.far, w.b);
+    const now = w.PR.fallingBack(w.far, w.b);
+    if (now && !was) {
+      starts++;
+      near.root.position.x = 250;
+      near.root.position.z = 40;
+    }
+    was = now;
+  }
+  assert.equal(starts, 1, 'one fall-back on one withdrawal, not ' + starts);
+  /* He stops, then pulls back again: that is news. */
+  near.root.position.x = 600;
+  near.root.position.z = 600;
+  w.E.stateOf(mate).state = 'alert';
+  w.PR.update(w.far, w.b);
+  w.E.stateOf(mate).state = 'withdraw';
+  assert.ok(tick(w, [w.far], 3, 0.05, () => w.PR.fallingBack(w.far, w.b)) != null, 'a new withdrawal counts');
+});
+
+/* Kiro K2: a mate who stops pulling back (or leaves his sight) while he is still taking it in is nothing to act on. */
+test('a seen withdrawal is revalidated when he has taken it in (#916)', () => {
+  const w = world();
+  const mate = w.q.members[1];
+  mate.root.position.x = 240;
+  mate.root.position.z = 70;
+  w.E.stateOf(mate).state = 'withdraw';
+  w.far.root.rotation.y = 0;
+  w.PR.update(w.far, w.b);
+  assert.ok(w.PR.view(w.far, w.b).seen, 'fixture: he has seen it');
+  w.E.stateOf(mate).state = 'alert';
+  assert.equal(
+    tick(w, [w.far], 3, 0.05, () => w.PR.fallingBack(w.far, w.b)),
+    null,
+    'the withdrawal ended first'
+  );
+});
+
+/* Kiro K3: with no callout channel no call can go out, so nobody can answer one; the checklist still completes
+   (fails on 41dbc95: the look and call cycle repeated forever). */
+test('cut-off under ?callouts=0: no call can be answered, so he is on his own (#916)', () => {
+  const w = world('&callouts=0');
+  alone(w);
+  order(w, w.far, 'formation', { x: 0, z: 40 });
+  assert.ok(rec(w, w.far).unreachable, 'fixture: an order he could not hear');
+  const at = tick(w, [w.far], 10, 0.05, () => w.PR.fallingBack(w.far, w.b));
+  assert.ok(at != null, 'he works out that he is alone');
+  assert.equal(w.PR.view(w.far, w.b).fallBack.cause, 'cut-off');
+});
+
+/* Kiro K5: the unreached man keeps his controller tasking on the squad's decision tick (fails on 41dbc95: Engagement
+   refused every controller task for the whole squad). */
+test('the unreached man keeps controller tasking through the retreat (#916)', () => {
+  for (const q of ['', '&personalRetreat=0']) {
+    const w = world(q),
+      real = w.r.BattleTacticalController;
+    w.r.BattleTacticalController = Object.assign(Object.create(real || null), { controls: () => true });
+    w.q.state = 'retreat';
+    const task = w.E.controllerCombat.start(w.far, w.b, 'watch');
+    if (q) assert.equal(task, null, '?personalRetreat=0: the squad state refuses him a task');
+    else assert.ok(task, 'he has not heard the retreat: he takes controller tasks');
+  }
+});
+/* Kiro K5: in his own cover in the skills lab (his squad is just him), the squad state turning to retreat does not drop
+   his cover claim while he has heard nothing (fails on 41dbc95: 19's coverLive dropped it on the decision tick). */
+test('the unreached man keeps his cover claim through the retreat (#916)', () => {
+  const { range } = require('./fixtures/soldier-skills-lab-fixture');
+  for (const q of ['', '&personalRetreat=0']) {
+    const w = range('labMode=soldier&labRole=sergeant' + q),
+      man = w.sim.rosterOf('us')[0];
+    w.lab.advance(30);
+    assert.ok(w.root.BattleCoverPositions.current(man, w.sim), 'fixture: he holds a cover claim');
+    man.squad.state = 'retreat';
+    const kept = !!w.root.BattleCoverPositions.current(man, w.sim);
+    if (q) assert.equal(kept, false, '?personalRetreat=0: the squad state drops his cover');
+    else assert.equal(kept, true, 'he keeps his cover until the retreat reaches him');
+  }
+});
+/* Kiro K6: under personal retreat a retreat on an unchanged key and point carries a different delivery signature, so
+   Command Reception does not return the old formation envelope; off, the signature is the old one. */
+test('a state-only retreat with an unchanged point is a new delivery (#916)', () => {
+  const p = { x: 3, z: 7 };
+  for (const q of ['', '&personalRetreat=0']) {
+    const w = world(q),
+      Q = w.r.BattleSquadStability,
+      a = Q.deliverySignature('fireteam:a', p, 'formation', false),
+      b = Q.deliverySignature('fireteam:a', p, 'retreat', true);
+    if (q) assert.equal(a, b, '?personalRetreat=0: the old signature, action-blind');
+    else assert.notEqual(a, b, 'the retreat is a new delivery');
+  }
+  /* And Command Reception does give him a new envelope for a new signature on the same key. */
+  const w = world(),
+    s = w.q.members[1],
+    Q = w.r.BattleSquadStability;
+  const env = (action, urgent) =>
+    w.C.publish(w.q, w.b, 'movement', [s], {
+      scope: 'soldier:' + s.id,
+      action: action,
+      signature: Q.deliverySignature('fireteam:a', p, action, urgent),
+      reason: 'check',
+      spatial: true,
+      reference: 'point',
+      point: p,
+      data: { publishKey: 'fireteam:a', urgent: urgent, kind: action, missionVersion: 0 }
+    });
+  const first = env('formation', false);
+  w.b.time = rec(w, s).adoptedAt + 0.01;
+  w.q.state = 'retreat';
+  const second = env('retreat', true);
+  assert.notEqual(second && second.id, first && first.id, 'a new envelope');
+  w.b.time = rec(w, s).adoptedAt + 0.01;
+  assert.equal(w.PR.retreating(s, w.b), true, 'and he hears the retreat');
+});
+
 test('FR-013: the fall-back goes through 16 as his own survival movement to the known point', () => {
   const w = world();
   const mate = w.q.members[1];

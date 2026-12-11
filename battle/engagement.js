@@ -2001,7 +2001,11 @@
       !s.squad ||
       !TC ||
       !TC.controls(battle, s.squad) ||
-      ((s.squad.state === 'retreat' || s.squad.commandPhase === 'retreat') &&
+      /* Spec 004 S3 (Kiro K5): only a man who has heard the retreat (or is falling back) stops taking new
+         controller tasks; 18b answers, and off it is the squad-state read. */
+      ((root.BattlePersonalRetreat
+        ? root.BattlePersonalRetreat.retreating(s, battle)
+        : s.squad.state === 'retreat' || s.squad.commandPhase === 'retreat') &&
         !controllerBoundRole(s, battle)) ||
       reacting(s) ||
       controllerCombatTasks.has(s)

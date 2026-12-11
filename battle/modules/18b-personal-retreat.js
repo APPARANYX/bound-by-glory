@@ -166,6 +166,11 @@
       return m && m !== s && !m.dead && m.root;
     });
   }
+  function mateById(s, id) {
+    var list = mates(s);
+    for (var i = 0; i < list.length; i++) if (String(list[i].id) === String(id)) return list[i];
+    return null;
+  }
   function voiceRange() {
     var C = root.BattleCommandReception;
     return (C && C.tuning && C.tuning.VOICE_RANGE) || 45;
@@ -185,16 +190,22 @@
     return !!(team && team.unreachable);
   }
   /* (b): what he hears of his squad this tick, kept as the time he last heard one. */
-  function hearSquad(s, battle, r) {
+  function hearSquad(s, battle, r, voiceOnly) {
     var p = pos(s),
       t = battle.time,
       vr = voiceRange();
     var list = mates(s);
     for (var i = 0; i < list.length; i++) {
-      if (dist(pos(list[i]), p) <= vr) {
+      if (!(voiceOnly && pullingBack(list[i], battle)) && dist(pos(list[i]), p) <= vr) {
         r.heardAt = t;
         return;
       }
+    }
+    if (voiceOnly) {
+      var K0 = root.BattleCallouts,
+        d0 = K0 && K0.heardBy && K0.heardBy(battle, s);
+      if (d0 && d0.sameSquad) r.heardAt = Math.max(r.heardAt, d0.at);
+      return;
     }
     var S = root.SquadAI,
       P = (S && S.PERCEPTION) || {},
@@ -244,7 +255,10 @@
     r.heardAt = Math.max(r.heardAt, battle.time);
     r.knownWithdrawing = {};
     var ms = mates(s);
-    for (var i = 0; i < ms.length; i++) if (pullingBack(ms[i], battle)) r.knownWithdrawing[ms[i].id] = true;
+    /* Only a withdrawal he can see now is one he knew of (Kiro K2): one out of sight stays news for later. */
+    for (var i = 0; i < ms.length; i++)
+      if (pullingBack(ms[i], battle) && inCone(s, ms[i], battle) && visible(s, ms[i], battle))
+        r.knownWithdrawing[ms[i].id] = true;
     r.call = null;
     r.look = null;
     r.seen = null;
@@ -259,6 +273,9 @@
     var point = knownSafePoint(s, r);
     if (!point) return false;
     r.fallBack = { cause: cause, since: battle.time, point: point, detail: detail || '' };
+    /* The withdrawal he acts on stays known: once this fall-back ends it does not send him back again; only
+       a mate who stops and then pulls back again does (Kiro K1, Kit #916: 2,752 one-tick re-triggers). */
+    if (r.seen) r.knownWithdrawing[r.seen.by] = true;
     r.look = null;
     r.call = null;
     r.seen = null;
@@ -330,6 +347,12 @@
       for (var i = 0; i < list.length; i++)
         if (!pullingBack(list[i], battle) && dist(pos(list[i]), p) <= vr)
           return end(s, battle, r, 'squadmate in voice range');
+      /* The checklist's other hearing cues end it too (Kiro K3): a same-squad callout, and, for a man who
+         fell back because he was alone, his squad's gunfire. A man who saw his squad withdraw keeps going
+         on gunfire: a squad pulling back still fires. */
+      var heardBefore = r.heardAt;
+      hearSquad(s, battle, r, r.fallBack.cause !== 'cut-off');
+      if (r.heardAt > Math.max(heardBefore, r.fallBack.since)) return end(s, battle, r, 'heard his squad');
       if (ableToLook(s, battle)) {
         if (!r.look) r.look = { at: t, doneAt: recognize(s, t, 'rejoin:' + ++r.looks, false) };
         else if (t >= r.look.doneAt) {
@@ -351,10 +374,21 @@
       r.look = null;
       return;
     }
+    /* Q2 (Ivan, #916 round 2): a seen withdrawal sends him back only while his squad is in retreat or
+       regroup; one before the squad's word is not his to act on. */
+    var withdrawn = squadRetreat(s.squad) || (s.squad && s.squad.commandPhase === 'regroup');
     /* FR-011: a squadmate seen pulling back, taken in after his recognition time. */
     if (r.seen) {
-      if (t >= r.seen.adoptAt) return void start(s, battle, r, 'seen-withdraw', 'saw ' + r.seen.by);
-    } else {
+      var by = mateById(s, r.seen.by);
+      /* Recognition takes time: if the mate stopped pulling back or left his sight meanwhile, there is
+         nothing to take in (Kiro K2). */
+      if (!by || !pullingBack(by, battle) || !visible(s, by, battle)) r.seen = null;
+      else if (t >= r.seen.adoptAt) {
+        if (withdrawn) return void start(s, battle, r, 'seen-withdraw', 'saw ' + r.seen.by);
+        r.seen = null;
+      } else if (!withdrawn) r.seen = null;
+    }
+    if (withdrawn && !r.seen) {
       var m = seenWithdrawing(s, battle, r.knownWithdrawing);
       if (m)
         r.seen = {
@@ -363,8 +397,12 @@
           adoptAt: recognize(s, t, 'seen:' + String(m.id) + ':' + t.toFixed(2), true)
         };
     }
-    /* FR-012: the cut-off checklist, only once an order for him could not be delivered. */
-    if (!unreached(s, battle)) {
+    /* FR-012: the cut-off checklist runs once an order for him could not be delivered (D2), or once his squad is
+       in retreat or regroup and he has not heard it (Q1, Ivan, #916 round 2). The cues are the same. */
+    var checking =
+      unreached(s, battle) ||
+      (withdrawn && !heard(s, battle, s.squad && s.squad.commandPhase === 'regroup' ? 'regroup' : 'retreat'));
+    if (!checking) {
       r.look = null;
       r.call = null;
       return;
@@ -410,6 +448,8 @@
     var C2 = root.BattleCallouts,
       msg = C2 && C2.checkIn && C2.checkIn(battle, s);
     if (msg) r.call = { id: msg.id, sentAt: t };
+    /* No call could go out (?callouts=0, a refused send): nobody can answer one, so (c) holds (Kiro K3). */ else
+      start(s, battle, r, 'cut-off', 'no callout channel');
   }
 
   /* The fall-back destination the resolver and Engagement execute, or null. */
