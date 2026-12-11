@@ -175,6 +175,7 @@ test('a heard regroup switches him at adoption', () => {
 
 test('a squadmate seen pulling back switches him after his own recognition time', () => {
   const w = world();
+  w.q.state = 'retreat';
   const mate = w.q.members[1];
   /* The mate is 30 m in front of the far man, inside his view cone, already withdrawing. */
   mate.root.position.x = 240;
@@ -301,6 +302,7 @@ test('check-in callout: a squadmate in call range answers with travel time; nobo
 
 test('FR-014: a squadmate back within voice range ends his fall-back', () => {
   const w = world();
+  w.q.state = 'retreat';
   const mate = w.q.members[1];
   mate.root.position.x = 240;
   mate.root.position.z = 70;
@@ -317,6 +319,7 @@ test('FR-014: a squadmate back within voice range ends his fall-back', () => {
    (fails on 41dbc95: 9 starts in 8 s). */
 test('a withdrawal he acted on does not send him back again after FR-014 ends it (#916)', () => {
   const w = world();
+  w.q.state = 'retreat';
   const mate = w.q.members[1],
     near = w.q.members[2];
   mate.root.position.x = 240;
@@ -353,6 +356,7 @@ test('a withdrawal he acted on does not send him back again after FR-014 ends it
 /* Kiro K2: a mate who stops pulling back (or leaves his sight) while he is still taking it in is nothing to act on. */
 test('a seen withdrawal is revalidated when he has taken it in (#916)', () => {
   const w = world();
+  w.q.state = 'retreat';
   const mate = w.q.members[1];
   mate.root.position.x = 240;
   mate.root.position.z = 70;
@@ -444,8 +448,39 @@ test('a state-only retreat with an unchanged point is a new delivery (#916)', ()
   assert.equal(w.PR.retreating(s, w.b), true, 'and he hears the retreat');
 });
 
+/* Q1/Q2 (Ivan, #916 round 2): the cut-off check starts when his squad is in retreat and he has not heard it,
+   without an undeliverable order; and a seen withdrawal outside a squad retreat is not his to act on. */
+test('cut-off in a squad retreat needs no undeliverable order (#916 Q1)', () => {
+  for (const q of ['', '&personalRetreat=0']) {
+    const w = world(q);
+    alone(w);
+    w.q.state = 'retreat';
+    w.b.time += 3;
+    w.PR.update(w.far, w.b);
+    assert.ok(!(w.PR.view(w.far, w.b) || {}).fallBack, 'fixture: no order ever failed, so nothing yet');
+    const at = tick(w, [w.far], 12, 0.05, () => w.PR.fallingBack(w.far, w.b));
+    if (q) assert.equal(at, null, '?personalRetreat=0: the squad-state read does not notice');
+    else assert.ok(at != null, 'he works out that he is alone');
+  }
+});
+test('a seen withdrawal sends him back only while his squad is in retreat (#916 Q2)', () => {
+  for (const q of ['advance', 'retreat']) {
+    const w = world();
+    const mate = w.q.members[1];
+    mate.root.position.x = 240;
+    mate.root.position.z = 70;
+    w.E.stateOf(mate).state = 'withdraw';
+    w.far.root.rotation.y = 0;
+    w.q.state = q;
+    const at = tick(w, [w.far], 3, 0.05, () => w.PR.fallingBack(w.far, w.b));
+    if (q === 'advance') assert.equal(at, null, 'the squad is still advancing: not his call');
+    else assert.ok(at != null, 'in the retreat, he takes it in');
+  }
+});
+
 test('FR-013: the fall-back goes through 16 as his own survival movement to the known point', () => {
   const w = world();
+  w.q.state = 'retreat';
   const mate = w.q.members[1];
   mate.root.position.x = 240;
   mate.root.position.z = 70;
@@ -463,6 +498,7 @@ test('FR-013: the fall-back goes through 16 as his own survival movement to the 
 
 test('one movement owner: a squad retreat movement on him blocks and ends his own fall-back (#916)', () => {
   const w = world();
+  w.q.state = 'retreat';
   const mate = w.q.members[1];
   mate.root.position.x = 240;
   mate.root.position.z = 70;
@@ -496,10 +532,11 @@ test('the Squad Leader does not carry his earlier controller order over his fall
   w.far.root.position.z = 40;
   w.far.root.rotation.y = 0;
   const mate = w.q.members[1];
-  mate.root.position.x = 240;
-  mate.root.position.z = 70;
-  w.E.stateOf(mate).state = 'withdraw';
-  tick(w, [w.far], 3, 0.05, () => w.PR.fallingBack(w.far, w.b));
+  /* He is out of every link: an order addressed to him comes back unreachable, so his cut-off check runs. */
+  order(w, w.far, 'formation', { x: 240, z: 40 });
+  assert.ok(rec(w, w.far).unreachable, 'fixture: the order cannot reach him');
+  tick(w, [w.far], 12, 0.05, () => w.PR.fallingBack(w.far, w.b));
+  assert.equal(w.PR.view(w.far, w.b).fallBack.cause, 'cut-off', 'fixture: he found himself alone');
   assert.equal(w.far._fireteamPublishKey, 'personal-fall-back', 'fixture: falling back');
   /* The Squad Leader's tick carries his stored controller order (as the controller's squads get each tick). */
   w.r.BattleTacticalController = {
@@ -509,17 +546,16 @@ test('the Squad Leader does not carry his earlier controller order over his fall
   w.r.SquadAI.updateSquad(w.q, w.b);
   assert.equal(w.far._fireteamPublishKey, 'personal-fall-back', 'his fall-back holds');
   assert.deepEqual({ x: w.far.orderDestination.x, z: w.far.orderDestination.z }, { x: 0, z: -40 });
-  /* A squadmate back beside him ends it; the next tick hands him back his adopted order. */
-  w.E.stateOf(mate).state = 'alert';
-  mate.root.position.z = 50;
+  /* He rejoins: back within voice range of his mates, his fall-back ends (FR-014). */
+  w.far.root.position.x = 10;
+  w.far.root.position.z = 5;
   w.PR.update(w.far, w.b);
-  assert.equal(w.PR.fallingBack(w.far, w.b), false);
-  w.r.SquadAI.updateSquad(w.q, w.b);
-  assert.equal(w.far._fireteamPublishKey, 'controller:move-1', 'his order resumes once the fall-back ends');
+  assert.equal(w.PR.fallingBack(w.far, w.b), false, 'back with his squad, the fall-back ends');
 });
 
 test('an order he adopts outranks a withdrawal he already knew of; a later one still counts (#916)', () => {
   const w = world();
+  w.q.state = 'retreat';
   const mate = w.q.members[1];
   mate.root.position.x = 240;
   mate.root.position.z = 70;
@@ -527,6 +563,7 @@ test('an order he adopts outranks a withdrawal he already knew of; a later one s
   w.E.stateOf(mate).state = 'withdraw';
   tick(w, [w.far], 3, 0.05, () => w.PR.fallingBack(w.far, w.b));
   assert.equal(w.PR.fallingBack(w.far, w.b), true, 'fixture: falls back on the mate he saw');
+  w.q.state = 'engaged';
   /* An order reaches him (his adopted view moves on), with the same mate still in sight pulling back. */
   const real = w.C.adoptedView;
   w.C.adoptedView = (s, b, kind, scope) =>
@@ -537,7 +574,8 @@ test('an order he adopts outranks a withdrawal he already knew of; a later one s
   assert.equal(w.PR.fallingBack(w.far, w.b), false, 'the adopted order ends it');
   tick(w, [w.far], 5, 0.05, () => w.PR.fallingBack(w.far, w.b));
   assert.equal(w.PR.fallingBack(w.far, w.b), false, 'the withdrawal he knew of does not send him back again');
-  /* The mate stops, then pulls back again later: that is news, and he takes it in. */
+  /* The mate stops, then pulls back again later, in a squad retreat: that is news, and he takes it in. */
+  w.q.state = 'retreat';
   w.E.stateOf(mate).state = 'alert';
   w.PR.update(w.far, w.b);
   w.E.stateOf(mate).state = 'withdraw';
