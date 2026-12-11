@@ -164,6 +164,7 @@
     this.smokePending = new Array(cap); // request owned by a squad
     this.smokeResults = new Array(cap); // delivered result, not world truth
     this.smokeIntents = new Array(cap); // request associated with a soldier's current intent
+    this.avoidPts = new Array(cap); // soldier -> enemy points his move keeps out of sight of (Runtime.avoid)
     this.smokeResolvedAt = new Float64Array(cap);
     this.lastDirective = new Array(cap); // sender and issue time of the last directive obeyed
     this.reports = new Array(cap);
@@ -1322,6 +1323,7 @@
     if (I.kind[i] === KIND.SOLDIER) {
       I.treat[i] = -1;
       I.drag[i] = -1;
+      this.avoidPts[i] = null;
     }
     if (act.run) act.run(c);
     if (this.tactics.post) this.tactics.post(c);
@@ -1385,6 +1387,11 @@
   Runtime.prototype.hold = function (i) {
     this.i.move[i] = 0;
   };
+  /* The enemy positions his move should keep out of sight of ([{x, z}],
+     up to a few): the world plans the way accordingly. One decision long. */
+  Runtime.prototype.avoid = function (i, pts) {
+    this.avoidPts[i] = pts && pts.length ? pts : null;
+  };
   /* Aim is what the soldier wants to face. `heading` is what his body actually
      faces, reported by the world; the world turns the body toward the aim at a
      limited rate. Keeping them separate stops perception overwriting the aim. */
@@ -1410,6 +1417,7 @@
       out.smokeRequest = null;
       out.treat = -1;
       out.drag = -1;
+      out.avoid = null;
       return out;
     }
     var I = this.i;
@@ -1438,6 +1446,7 @@
     out.stress = this.f.stress[i];
     out.treat = I.treat[i];
     out.drag = I.drag[i];
+    out.avoid = I.move[i] ? this.avoidPts[i] || null : null;
     return out;
   };
 

@@ -560,6 +560,91 @@ check('medicSmoke:false: a medic carries no smoke', () => {
   assert.equal(b.rt.i.smoke[medic.idx], 0);
 });
 
+/* Open ground with one wall, 36 m long, the enemy 60 m north of it. The
+   medic is 4 m beyond its west end, the man down 4 m beyond its east end,
+   both on the enemy's side: the straight way between them is in his sight,
+   a lane behind the wall is not. */
+const R = { mx: 308, mz: 360, gx: 352, gz: 360, ex: 330, ez: 420 };
+function routeFixture(opts) {
+  const { b, us, ge } = fixture(Object.assign({ variety: false }, opts));
+  b.terrain.features.push({ type: 'cwall', x: 330, z: 356, hw: 18, hd: 0.4, a: 0, h: 2 });
+  const medic = us[5],
+    g = ge[0];
+  place(b, medic, R.mx, R.mz);
+  place(b, g, R.ex, R.ez);
+  medic.heading = Math.PI / 2;
+  return { b, medic, g, enemy: [{ x: R.ex, z: R.ez }] };
+}
+// Share of a way, by length, in the enemy's sight of a crouched man.
+function seenShare(b, pts) {
+  let seen = 0,
+    n = 0;
+  for (let k = 1; k < pts.length; k++) {
+    const L = Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z),
+      m = Math.max(1, Math.ceil(L / 0.5));
+    for (let q = 0; q < m; q++) {
+      const x = pts[k - 1].x + ((pts[k].x - pts[k - 1].x) * q) / m,
+        z = pts[k - 1].z + ((pts[k].z - pts[k - 1].z) * q) / m;
+      n++;
+      if (b.los(R.ex, R.ez, x, z, 'stand', 'crouch')) seen++;
+    }
+  }
+  return seen / n;
+}
+function wayLength(pts) {
+  let L = 0;
+  for (let k = 1; k < pts.length; k++) L += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z);
+  return L;
+}
+
+check("medicRoute: the planner goes round behind cover rather than across the enemy's sight", () => {
+  const { b } = routeFixture();
+  assert.ok(b.los(R.ex, R.ez, 330, 360, 'stand', 'crouch'), 'fixture: the straight way is seen');
+  assert.ok(!b.los(R.ex, R.ez, 330, 352, 'stand', 'crouch'), 'fixture: the lane behind the wall is not');
+  const exposed = (x, z) => b.los(R.ex, R.ez, x, z, 'stand', 'crouch');
+  const start = [{ x: R.mx, z: R.mz }],
+    plain = start.concat(b.terrain.path(R.mx, R.mz, R.gx, R.gz, 12000)),
+    safe = start.concat(b.terrain.path(R.mx, R.mz, R.gx, R.gz, 6000, { weight: 3, exposed }));
+  assert.ok(seenShare(b, plain) > 0.95, 'the plain way is in sight: ' + seenShare(b, plain).toFixed(2));
+  assert.ok(seenShare(b, safe) < 0.4, 'the safe way mostly is not: ' + seenShare(b, safe).toFixed(2));
+  assert.ok(
+    wayLength(safe) < wayLength(plain) * 1.6,
+    'and not much longer: ' + wayLength(safe).toFixed(1) + ' m'
+  );
+});
+
+check(
+  'medicRoute: a medic asked to keep out of sight takes that way; medicRoute:false the direct one',
+  () => {
+    const run = opts => {
+      const { b, medic, enemy } = routeFixture(opts);
+      let seen = 0,
+        n = 0;
+      for (let k = 0; k < 400 && Math.hypot(medic.x - R.gx, medic.z - R.gz) > 1.5; k++) {
+        b.rt.move(medic.idx, R.gx, R.gz, 'dash');
+        b.rt.i.stance[medic.idx] = 1;
+        b.rt.avoid(medic.idx, enemy);
+        b.step();
+        n++;
+        if (b.los(R.ex, R.ez, medic.x, medic.z, 'stand', 'crouch')) seen++;
+      }
+      return {
+        seen: seen / n,
+        there: Math.hypot(medic.x - R.gx, medic.z - R.gz) <= 1.5,
+        routes: b.stats.care.safeRoutes
+      };
+    };
+    const on = run(),
+      off = run({ medicRoute: false });
+    assert.ok(on.there && off.there, 'both get there: ' + on.there + ' ' + off.there);
+    assert.ok(on.routes >= 1 && off.routes === 0);
+    assert.ok(
+      on.seen < 0.4 && off.seen > 0.9,
+      'in sight: ' + on.seen.toFixed(2) + ' vs ' + off.seen.toFixed(2)
+    );
+  }
+);
+
 check('care:false restores the old model: no medic, no bleeding, 20 hp is dead', () => {
   const { b, us } = fixture({ care: false });
   assert.ok(us.every(m => m.role !== 4));

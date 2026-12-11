@@ -252,6 +252,24 @@
   function estimateOn(rt) {
     return !rt.flags || rt.flags.estimate !== false;
   }
+  /* The enemy positions a medic knows of (seen, told or heard within 30 s,
+     within 160 m, as sure as the squad leader's picture), nearest first, at
+     most three: what his way keeps out of sight of (medicRoute). */
+  function medicThreats(c) {
+    var rt = c.rt,
+      base = c.i * 8,
+      pts = [];
+    for (var k = 0; k < 8; k++) {
+      var j = base + k;
+      if (rt.tr.sub[j] === -1 || rt.tr.conf[j] < 0.12 || c.t - rt.tr.seen[j] > 30) continue;
+      var d = dist(c.x, c.z, rt.tr.x[j], rt.tr.z[j]);
+      if (d < 160) pts.push({ x: rt.tr.x[j], z: rt.tr.z[j], d: d });
+    }
+    pts.sort(function (a, b) {
+      return a.d - b.d;
+    });
+    return pts.slice(0, 3);
+  }
   /* A point beside a man, on the helper's side of him: where a medic kneels
      or a dragger takes hold. Movement counts a goal within 0.9 m as
      reached, and the body gap keeps the two 1.1 m apart, so aiming 0.6 m
@@ -1626,7 +1644,9 @@
         var rt = c.rt,
           I = rt.i,
           i = c.i,
-          cs = c.casualty;
+          cs = c.casualty,
+          // medicRoute: to a man down he runs, out of the enemy's sight where he can.
+          route = !!rt.flags.medicRoute && cs.downed && cs.d > 6;
         I.treat[i] = cs.sub; // attending him: the world lets him come right up
         if (cs.d > 1.6) {
           /* Both of them under the enemy's eyes and the fire heavy: going
@@ -1644,6 +1664,7 @@
               var hop = coverToward(c, cs.x, cs.z);
               if (hop && dist(c.x, c.z, hop.x, hop.z) > 1.3) {
                 useCoverStance(c, hop);
+                if (route) rt.avoid(i, medicThreats(c));
                 moveTo(c, hop.x, hop.z, 'dash');
               } else {
                 I.desiredStance[i] = 2;
@@ -1654,7 +1675,8 @@
           }
           var by = besideMan(c, cs);
           I.desiredStance[i] = c.contact ? 1 : -1;
-          moveTo(c, by.x, by.z, c.contact && cs.d > 6 ? 'dash' : 'walk');
+          if (route) rt.avoid(i, medicThreats(c));
+          moveTo(c, by.x, by.z, (c.contact || route) && cs.d > 6 ? 'dash' : 'walk');
           return;
         }
         // In the open in front of the enemy: into shelter first, then the dressing.

@@ -85,7 +85,11 @@
       PATCH_UP = CARE && opts.patchUp !== false,
       /* medicSmoke:false: a medic carries no smoke. On: two smoke grenades,
          thrown to screen a man down who lies in the enemy's sight. */
-      MEDIC_SMOKE = CARE && opts.medicSmoke !== false;
+      MEDIC_SMOKE = CARE && opts.medicSmoke !== false,
+      /* medicRoute:false: a medic takes the direct way to a man down, at a
+         walk when nobody is shooting. On: he runs, and on a way planned to
+         keep him out of sight of the enemy he knows of. */
+      MEDIC_ROUTE = CARE && opts.medicRoute !== false;
     rt.flags.care = CARE;
     rt.flags.estimate = ESTIMATE;
     rt.flags.recover = RECOVER;
@@ -96,6 +100,7 @@
     rt.flags.selfAid = SELF_AID;
     rt.flags.patchUp = PATCH_UP;
     rt.flags.medicSmoke = MEDIC_SMOKE;
+    rt.flags.medicRoute = MEDIC_ROUTE;
     /* medicNerve:false: a medic breaks under fire like anyone near the end
        of his nerve. On: with a man down within 25 m he keeps going to him
        (he still goes to ground when he is hit badly). */
@@ -324,7 +329,8 @@
         drags: 0,
         patched: 0, // men on their feet dressed by a medic, with the boost (PATCH_UP)
         selfAid: 0, // medics who dressed their own wound, with the boost
-        screens: 0 // smoke grenades thrown by medics to screen a man down (MEDIC_SMOKE)
+        screens: 0, // smoke grenades thrown by medics to screen a man down (MEDIC_SMOKE)
+        safeRoutes: 0 // ways planned out of the enemy's sight (MEDIC_ROUTE)
       }
     };
     var time = 0;
@@ -571,6 +577,23 @@
       for (var k = 0; k < l.length; k++) if (l[k]._bi === id) return buildingInfo(l[k]);
       return null;
     };
+    /* MEDIC_ROUTE: the cost a medic's way is planned with. A metre where
+       one of the enemy positions he knows of (within 160 m) could see him,
+       in the posture he moves in, counts as four. Smoke hides him. */
+    var ROUTE_WEIGHT = 3;
+    function routeCost(b) {
+      var pts = b.routeAvoid,
+        st = b.routeStance === 'prone' ? 'prone' : b.routeStance === 'stand' ? 'stand' : 'crouch';
+      return {
+        weight: ROUTE_WEIGHT,
+        exposed: function (x, z) {
+          for (var k = 0; k < pts.length; k++)
+            if (dist(x, z, pts[k].x, pts[k].z) < 160 && los(pts[k].x, pts[k].z, x, z, 'stand', st))
+              return true;
+          return false;
+        }
+      };
+    }
     /* How many of the given enemy positions could see a crouched man at
        (x, z): the fire lanes a squad leader reads off the ground. */
     rt.adapter.exposure = function (x, z, pts) {
@@ -1381,6 +1404,9 @@
       if (!viaNav && time >= (b.navCheckAt || 0)) {
         b.navCheckAt = time + 0.5 + (b.idx % 5) * 0.05;
         b.needPath = terrain.segmentBlocked(b.x, b.z, gx, gz, 0.55);
+        /* Asked to keep out of the enemy's sight (routeAvoid): a planned
+           way, whether a wall is in the straight line or not. */
+        if (!b.needPath && b.routeAvoid && dist(b.x, b.z, gx, gz) > 6) b.needPath = true;
         if (!b.needPath) b.nav = null;
       }
       if (b.needPath && !viaNav) {
@@ -1396,7 +1422,11 @@
           !failedRecently &&
           (!nv ||
             !samePlanGoal(nv, gx, gz) ||
-            time - nv.t > 8 ||
+            /* A way kept out of sight is planned again every 3 s (the enemy
+               moves, smoke grows); asked for one, or no longer: a new plan.
+               A search that found none keeps the plain way for those 3 s. */
+            time - nv.t > (nv.want ? 3 : 8) ||
+            nv.want !== !!b.routeAvoid ||
             nv.i >= nv.pts.length ||
             // At the end of a leg: plan the next one.
             (nv.leg && atEnd && dist(b.x, b.z, lastPt.x, lastPt.z) < 1.3) ||
@@ -1417,14 +1447,33 @@
                plans go straight to the leg, not the failing full search. */
             var far = dist(b.x, b.z, gx, gz) > 80,
               legAgain = far && nv && nv.leg && dist(nv.gx, nv.gz, gx, gz) <= 4,
-              pts = legAgain ? null : terrain.path(b.x, b.z, gx, gz, 12000),
+              safe = !!b.routeAvoid && !legAgain,
+              pts = legAgain
+                ? null
+                : terrain.path(b.x, b.z, gx, gz, safe ? 6000 : 12000, safe ? routeCost(b) : null),
               leg = false;
+            // No way out of sight within the search: the plain way.
+            if (!pts && safe) {
+              safe = false;
+              pts = terrain.segmentBlocked(b.x, b.z, gx, gz, 0.55)
+                ? terrain.path(b.x, b.z, gx, gz, 12000)
+                : [{ x: gx, z: gz }];
+            } else if (safe) stats.care.safeRoutes++;
             if (!pts && far) {
               var ll = dist(b.x, b.z, gx, gz);
               pts = terrain.path(b.x, b.z, b.x + ((gx - b.x) / ll) * 50, b.z + ((gz - b.z) / ll) * 50, 12000);
               leg = !!pts;
             }
-            nv = b.nav = { pts: pts || [], i: 0, gx: gx, gz: gz, t: time, leg: leg };
+            nv = b.nav = {
+              pts: pts || [],
+              i: 0,
+              gx: gx,
+              gz: gz,
+              t: time,
+              leg: leg,
+              want: !!b.routeAvoid,
+              safe: safe
+            };
           }
         }
         if (nv && nv.pts.length) {
@@ -2800,6 +2849,9 @@
           b.igIn = WINDOW_POSTS && !!terrain.buildingAt(goal.x, goal.z);
         }
         b.arriveTol = it.move && b.igIn ? 0.2 : 0.9;
+        // A way to keep out of the enemy's sight (MEDIC_ROUTE), for the planner.
+        b.routeAvoid = MEDIC_ROUTE && it.move && it.avoid ? it.avoid : null;
+        b.routeStance = it.stance;
         moveBody(b, goal, dt);
         if (!b.moving) trenchEdge(b); // men placed or standing in a trench know it too
         settleProne(b);

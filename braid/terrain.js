@@ -595,7 +595,23 @@
       navClosed = new Int32Array(NAV * NAV),
       navRun = 0,
       hF = new Float32Array(300000),
-      hI = new Int32Array(300000);
+      hI = new Int32Array(300000),
+      /* Exposure for a weighted search (path cost): judged on a 2 m grid,
+         once per cell per search, by the caller's exposed(x, z). */
+      EXP_N = Math.ceil(size / 2),
+      navExpRun = new Int32Array(EXP_N * EXP_N),
+      navExpVal = new Int8Array(EXP_N * EXP_N);
+    function exposedCell(cost, run, cx, cz) {
+      var ex = cx >> 1,
+        ez = cz >> 1;
+      if (ex < 0 || ez < 0 || ex >= EXP_N || ez >= EXP_N) return 0;
+      var k = ez * EXP_N + ex;
+      if (navExpRun[k] !== run) {
+        navExpRun[k] = run;
+        navExpVal[k] = cost.exposed(ex * 2 + 1, ez * 2 + 1) ? 1 : 0;
+      }
+      return navExpVal[k];
+    }
     function cellBlocked(cx, cz) {
       if (cx < 0 || cz < 0 || cx >= NAV || cz >= NAV) return true;
       var i = cz * NAV + cx,
@@ -616,7 +632,11 @@
           }
       return null;
     }
-    function path(ax, az, bx, bz, maxExpand) {
+    /* cost (optional): { exposed(x, z), weight }. A metre in the open
+       (exposed) costs 1 + weight metres: the way round behind cover wins
+       unless it is more than that much longer. The string-pull keeps the
+       corners that keep him out of sight as well as those round walls. */
+    function path(ax, az, bx, bz, maxExpand, cost) {
       if (features.length !== navCount) {
         navBlocked.fill(-1);
         navCount = features.length;
@@ -690,7 +710,9 @@
             if (dx && dz && (cellBlocked(cx + dx, cz) || cellBlocked(cx, cz + dz))) continue;
             var ni = nz * NAV + nx;
             if (navClosed[ni] === run) continue;
-            var ng = navG[cur] + (dx && dz ? 1.414 : 1);
+            var stepCost = dx && dz ? 1.414 : 1;
+            if (cost) stepCost *= 1 + cost.weight * exposedCell(cost, run, nx, nz);
+            var ng = navG[cur] + stepCost;
             if (navOpen[ni] !== run || ng < navG[ni]) {
               navOpen[ni] = run;
               navG[ni] = ng;
@@ -710,9 +732,33 @@
       };
       // String-pull: keep only the corners the straight walks need.
       var pts = [],
-        anchor = 0;
+        anchor = 0,
+        expSum = null;
+      if (cost) {
+        expSum = [0];
+        for (var e = 0; e < cells.length; e++)
+          expSum.push(expSum[e] + exposedCell(cost, run, Math.floor(cells[e].x), Math.floor(cells[e].z)));
+      }
+      // A straight cut that would show him more than the cells it replaces.
+      function moreExposed(a, b) {
+        var A = cells[a],
+          B = cells[b],
+          n = Math.max(1, Math.ceil(Math.sqrt((B.x - A.x) * (B.x - A.x) + (B.z - A.z) * (B.z - A.z)))),
+          cnt = 0;
+        for (var q = 0; q <= n; q++)
+          cnt += exposedCell(
+            cost,
+            run,
+            Math.floor(A.x + ((B.x - A.x) * q) / n),
+            Math.floor(A.z + ((B.z - A.z) * q) / n)
+          );
+        return cnt / (n + 1) > (expSum[b + 1] - expSum[a]) / (b - a + 1) + 0.05;
+      }
       for (var i = 1; i < cells.length; i++) {
-        if (segmentBlocked(cells[anchor].x, cells[anchor].z, cells[i].x, cells[i].z, 0.6)) {
+        if (
+          segmentBlocked(cells[anchor].x, cells[anchor].z, cells[i].x, cells[i].z, 0.6) ||
+          (cost && moreExposed(anchor, i))
+        ) {
           pts.push(cells[i - 1]);
           anchor = i - 1;
         }

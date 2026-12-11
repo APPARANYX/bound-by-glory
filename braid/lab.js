@@ -348,7 +348,8 @@
         medicKit: true,
         selfAid: true,
         patchUp: true,
-        medicSmoke: true
+        medicSmoke: true,
+        medicRoute: true
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -369,6 +370,7 @@
       else if (v === 'no-self-aid') flags.selfAid = false;
       else if (v === 'no-patch-up') flags.patchUp = false;
       else if (v === 'no-medic-smoke') flags.medicSmoke = false;
+      else if (v === 'no-medic-route') flags.medicRoute = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
@@ -393,7 +395,8 @@
       medicKit: flags.medicKit,
       selfAid: flags.selfAid,
       patchUp: flags.patchUp,
-      medicSmoke: flags.medicSmoke
+      medicSmoke: flags.medicSmoke,
+      medicRoute: flags.medicRoute
     });
   }
 
