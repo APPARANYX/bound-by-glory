@@ -441,8 +441,39 @@ function conflicts(seed) {
   r.BattleOrderProvenance.instrument(b);
   H.startBattle(r, b);
   H.run(r, b, 120, () => {});
-  return { list: r.BattleOrderProvenance.conflicts(b), tel: r.BattlePersonalRetreat.telemetry(b) };
+  return {
+    list: r.BattleOrderProvenance.conflicts(b),
+    tel: r.BattlePersonalRetreat.telemetry(b),
+    events: r.BattleOrderProvenance.events(b)
+  };
 }
+/* #916 first-contact (mini-meeting-676-002, half): 18b decides inside Engagement's per-soldier update, so his
+   fall-back's destination writes were attributed to Engagement, and fall-back then the next controller order read
+   as A > B > A writer ping-pong. The publication is 16's and is attributed to it (fails on 7948689). */
+test('his fall-back is written as Squad Command, its one publisher (#916)', () => {
+  const c = conflicts(2);
+  assert.ok((c.tel['seen-withdraw'] || 0) > 0, 'fixture: seed 2 reaches a fall-back');
+  const fb = c.events.filter(
+    e =>
+      (e.field === 'orderDestination' || e.field === '_fireteamDestination') && /fall-back/.test(e.site || '')
+  );
+  const engagement = c.events.filter(
+    e =>
+      (e.field === 'orderDestination' || e.field === '_fireteamDestination') &&
+      e.owner === 'engagement' &&
+      /updateSoldier/.test(e.site || '')
+  );
+  assert.deepEqual(
+    engagement.map(e => e.field + '@' + e.time),
+    [],
+    'no destination write is attributed to Engagement'
+  );
+  assert.ok(fb.length > 0, 'his fall-back writes his destination');
+  assert.ok(
+    fb.every(e => e.owner === 'squad-stability'),
+    'owner ' + [...new Set(fb.map(e => e.owner))]
+  );
+});
 test('no writer conflict between his fall-back and the squad retreat in a fight (#916)', () => {
   let fellBack = 0;
   for (const seed of [2, 9]) {

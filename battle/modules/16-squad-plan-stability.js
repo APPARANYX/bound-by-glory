@@ -2890,22 +2890,28 @@
     onBattleRestart: start,
     onCommanderTick: commanderTick
   });
-  /* Spec 004 S3: the one entry for a man's own fall-back (module 18b), through the survival publication. */
+  /* Spec 004 S3: the one entry for a man's own fall-back (module 18b), through the survival publication.
+     18b decides inside Engagement's per-soldier update, but the publication and its destination writes are
+     Squad Command's, so they are attributed here, as controllerMovementOwner does for controller orders.
+     Under the Engagement context module 36 read his fall-back and the next controller order as two owners
+     (A > B > A writer ping-pong; #916 first-contact, mini-meeting-676-002 half). */
   function personalFallBack(s, battle, next) {
     var sq = s && s.squad;
     if (!sq || !battle || s.dead || s.isPlayer || !point(next)) return false;
-    return publishPersonalMovement(
-      sq,
-      battle,
-      s,
-      point(next),
-      'personal-fall-back',
-      true,
-      'retreat',
-      'soldier initiative: fall back to the last safe point he knew',
-      publishStats(battle),
-      { survivalFallback: true, personalFallBack: true }
-    );
+    return controllerMovementOwner('Meso personal fall-back', function () {
+      return publishPersonalMovement(
+        sq,
+        battle,
+        s,
+        point(next),
+        'personal-fall-back',
+        true,
+        'retreat',
+        'soldier initiative: fall back to the last safe point he knew',
+        publishStats(battle),
+        { survivalFallback: true, personalFallBack: true }
+      );
+    });
   }
 
   root.BattleSquadStability = {
