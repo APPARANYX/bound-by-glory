@@ -160,6 +160,7 @@
     this.tasks = new Array(cap);
     this.decisions = []; // recorded decisions of the inspected man (see think)
     this.inspect = -1; // who the inspector is watching: recording only, never decisions
+    this.goalResults = new Array(cap); // world acceptance of the latest requested destination
     this.lastDirective = new Array(cap); // sender and issue time of the last directive obeyed
     this.reports = new Array(cap);
     this.objBelief = new Array(cap);
@@ -1169,10 +1170,37 @@
   /* ---- intent out (the world's only read path) ---- */
 
   Runtime.prototype.move = function (i, x, z, mode) {
+    if (this.f.intentX[i] !== x || this.f.intentZ[i] !== z) this.goalResults[i] = null;
     this.i.move[i] = 1;
     this.f.intentX[i] = x;
     this.f.intentZ[i] = z;
     this.i.moveMode[i] = mode === 'dash' ? 2 : mode === 'crawl' ? 0 : 1;
+  };
+  /* World feedback: a local destination can be repaired or rejected, but
+     this must never rewrite a newer intent or the squad's original task. */
+  Runtime.prototype.reportGoal = function (i, x, z, accepted) {
+    var f = this.f, I = this.i;
+    if (i < 0 || i >= this.n || !I.alive[i] || !I.move[i] ||
+        f.intentX[i] !== x || f.intentZ[i] !== z) return false;
+    var ok = accepted && Number.isFinite(accepted.x) && Number.isFinite(accepted.z);
+    var result = { requestedX: x, requestedZ: z, status: ok ? 'accepted' : 'rejected',
+      x: ok ? accepted.x : null, z: ok ? accepted.z : null };
+    var old = this.goalResults[i];
+    if (old && old.requestedX === x && old.requestedZ === z &&
+        old.status === result.status && old.x === result.x && old.z === result.z) return true;
+    this.goalResults[i] = result;
+    // Cover arrival, dwell and live reservations refer to the same local
+    // destination the world is actually executing. A rejected spot is released.
+    if (f.coverSetAt[i] > 0 && f.coverX[i] === x && f.coverZ[i] === z) {
+      if (ok) {
+        f.coverX[i] = result.x;
+        f.coverZ[i] = result.z;
+      } else {
+        f.coverSetAt[i] = 0;
+        f.coverHoldUntil[i] = 0;
+      }
+    }
+    return true;
   };
   Runtime.prototype.hold = function (i) {
     this.i.move[i] = 0;
@@ -1241,6 +1269,7 @@
       strength: +this.f.strength[i].toFixed(2),
       order: this.orders[i] || null,
       task: this.tasks[i] || null,
+      goal: this.goalResults[i] || null,
       beliefs: this.beliefs(i)
     };
   };
@@ -1268,6 +1297,7 @@
       this.f.thinkAt[i] = Infinity;
       this.orders[i] = null;
       this.tasks[i] = null;
+      this.goalResults[i] = null;
       this.reports[i] = null;
       this.i.alive[i] = 1;
       this.i.action[i] = 0;
