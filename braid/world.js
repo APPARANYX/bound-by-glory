@@ -978,7 +978,16 @@
           }
         }
         if (nv && nv.pts.length) {
-          while (nv.i < nv.pts.length - 1 && dist(b.x, b.z, nv.pts[nv.i].x, nv.pts[nv.i].z) < 1.3) nv.i++;
+          /* A waypoint may be discarded from 1.3 m away when the next one
+             is already visible. At a blocked corner he must reach its centre
+             more closely; skipping it early made him alternate avoidance
+             sides against the next segment. */
+          while (nv.i < nv.pts.length - 1) {
+            var nextBlocked = terrain.segmentBlocked(b.x, b.z, nv.pts[nv.i + 1].x, nv.pts[nv.i + 1].z, 0),
+              reach = nextBlocked ? 0.7 : 1.3;
+            if (dist(b.x, b.z, nv.pts[nv.i].x, nv.pts[nv.i].z) >= reach) break;
+            nv.i++;
+          }
           gx = nv.pts[nv.i].x;
           gz = nv.pts[nv.i].z;
         }
