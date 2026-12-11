@@ -333,7 +333,7 @@
   function enemyInside(c, B) {
     var rt = c.rt,
       p = rt.i.parent[c.i],
-      who = p >= 0 ? livingChildren(rt, p) : [c.i];
+      who = [c.i];
     for (var k = 0; k < who.length; k++) {
       var th = rt.bestTrack(who[k]);
       if (th && th.conf > 0.3 && insideB(B, th.x, th.z, -1)) return true;
@@ -1376,7 +1376,7 @@
      and what his men can see or hear, merged within 10 m. */
   function enemyPoints(rt, sq) {
     var out = [],
-      who = [sq].concat(livingChildren(rt, sq));
+      who = [sq];
     for (var w = 0; w < who.length; w++) {
       var base = who[w] * 8;
       for (var k = 0; k < 8; k++) {
@@ -2257,7 +2257,7 @@
     if (c.threat && c.threat.src === 2 && c.threat.conf > 0.2 && c.t - f.heardReportAt[c.i] > 3) {
       var hp = I.parent[c.i];
       if (hp >= 0) {
-        rt.send(c.i, hp, 'contact', { sub: -2, x: c.threat.x, z: c.threat.z, conf: 0.3 }, 'voice');
+        rt.send(c.i, hp, 'contact', { sub: -2, x: c.threat.x, z: c.threat.z, conf: 0.3, observedAt: c.threat.seen, sentAt: c.t }, 'voice');
         f.heardReportAt[c.i] = c.t;
       }
     }
@@ -2386,7 +2386,9 @@
             z: c.threat.z,
             vx: c.threat.vx,
             vz: c.threat.vz,
-            conf: c.threat.conf
+            conf: c.threat.conf,
+            observedAt: c.threat.seen,
+            sentAt: c.t
           },
           'voice'
         );

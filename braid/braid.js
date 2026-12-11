@@ -429,7 +429,8 @@
 
   /* ---- belief ---- */
 
-  Runtime.prototype.upsertTrack = function (i, sub, x, z, vx, vz, conf, src) {
+  Runtime.prototype.upsertTrack = function (i, sub, x, z, vx, vz, conf, src, observedAt) {
+    observedAt = observedAt == null ? this.t : Math.min(this.t, observedAt);
     var T = TRACKS,
       base = i * T,
       match = -1,
@@ -465,6 +466,7 @@
     /* A weaker report about a man already seen does not overwrite the
        sighting's provenance or make it look newer than it is. */
     if (match >= 0 && sub >= 0 && this.tr.src[slot] < src && this.t - this.tr.seen[slot] < 2) return false;
+    if (match >= 0 && observedAt < this.tr.seen[slot]) return false;
     var isNew = this.tr.sub[slot] === VACANT;
     this.tr.sub[slot] = sub;
     this.tr.src[slot] = src;
@@ -473,7 +475,7 @@
     this.tr.vx[slot] = vx || 0;
     this.tr.vz[slot] = vz || 0;
     this.tr.conf[slot] = clamp(conf, 0, 1);
-    this.tr.seen[slot] = this.t;
+    this.tr.seen[slot] = observedAt;
     this.stats.tracksWritten++;
     if (src === SRC.seen && sub >= 0 && conf >= 0.99 && this.metrics.firstSeenAt == null) {
       this.metrics.firstSeenAt = this.t;
@@ -853,8 +855,9 @@
         d.z,
         d.vx || 0,
         d.vz || 0,
-        (d.conf || 0.7) * 0.9,
-        SRC.told
+        (d.conf == null ? 0.7 : d.conf) * 0.9 * Math.exp(-Math.max(0, this.t - (d.sentAt == null ? this.t : d.sentAt)) / this.cfg.halfLife),
+        SRC.told,
+        d.observedAt
       );
       if (fresh) this.schedule(to, this.t + this.reaction(to));
     } else if (m.kind === 'sitrep') {
