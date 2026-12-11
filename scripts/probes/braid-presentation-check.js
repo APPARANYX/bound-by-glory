@@ -96,7 +96,8 @@ for (const file of ['lab.html', 'index.html']) {
   const h = fs.readFileSync(path.join(root, 'braid', file), 'utf8');
   for (const m of h.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(m[1]);
   for (const m of h.matchAll(/<script src="([^"]+)"/g)) {
-    assert.ok(fs.existsSync(path.join(root, 'braid', m[1])), 'script exists: ' + m[1]);
+    const scriptPath = m[1].split('?')[0];
+    assert.ok(fs.existsSync(path.join(root, 'braid', scriptPath)), 'script exists: ' + scriptPath);
   }
 }
 // One fixed-seed replay, not a benchmark or multi-seed balance arm.
