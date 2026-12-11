@@ -307,6 +307,21 @@
     rt.stats.coverClaims += work.claims || 0;
     if (work.truncated) rt.stats.coverTruncated++;
   }
+  /* A room in a house he believes the enemy holds is not cover to walk
+     into: that house is taken by clearing it (the clear task). */
+  function withoutEnemyHouses(c, res) {
+    if (!res || !res.spots || !c.rt.adapter.building) return res;
+    var seen = Object.create(null);
+    res.spots = res.spots.filter(function (s) {
+      if (s.bld == null) return true;
+      if (seen[s.bld] === undefined) {
+        var B = c.rt.adapter.building(s.bld);
+        seen[s.bld] = !!B && enemyInside(c, B);
+      }
+      return !seen[s.bld];
+    });
+    return res;
+  }
   function coverFor(c) {
     if (c._cover !== undefined) return c._cover;
     var rt = c.rt,
@@ -319,6 +334,7 @@
       ? rt.adapter.cover(rt.ext[c.i], tx, tz, c.doctrine.coverRadius, d.x, d.z)
       : null;
     recordCoverWork(rt, res);
+    withoutEnemyHouses(c, res);
     c._cover = res || { sheltered: false, spots: [] };
     if (!rt.coverState) rt.coverState = [];
     rt.coverState[c.i] = {
@@ -526,6 +542,7 @@
         ? rt.adapter.cover(rt.ext[i], tx, tz, SEEK_RADII[k], d.x, d.z, { near: true, back: pressing })
         : null;
       recordCoverWork(rt, res);
+      withoutEnemyHouses(c, res);
       if (res && res.spots.length) spot = res.spots[0];
     }
     cache[i] = { t: c.t, x: c.x, z: c.z, spot: spot };
@@ -1520,6 +1537,7 @@
             : null,
           spot = null;
         recordCoverWork(rt, res);
+        withoutEnemyHouses(c, res);
         if (res)
           for (var k = 0; k < res.spots.length && !spot; k++)
             if (dist(c.x, c.z, res.spots[k].x, res.spots[k].z) > 4) spot = res.spots[k];

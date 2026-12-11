@@ -127,10 +127,30 @@
       { id: 'left', len: o.d, off: -hw, along: 1, pat: ['s', 'w', 's'] },
       { id: 'right', len: o.d, off: hw, along: 1, pat: ['s', 'w', 's'] }
     ];
+    /* o.windows {front, back, ends}: how many windows each wall has. A
+       farmhouse here has most of them on its front, one or two at the
+       back, and blind gable ends; a barn or shed has none. Without it,
+       every wall has the old full set (front and back 2, or 3 with no
+       door; each end 1). */
+    function wallPattern(n, door) {
+      var p = ['s'];
+      if (door) {
+        var before = Math.ceil(n / 2);
+        for (var q = 0; q < before; q++) p.push('w', 's');
+        p.push('d', 's');
+        for (var q2 = before; q2 < n; q2++) p.push('w', 's');
+      } else for (var q3 = 0; q3 < n; q3++) p.push('w', 's');
+      return p;
+    }
+    var win = o.windows;
     walls.forEach(function (w) {
       var pat = w.pat.slice();
       if (w.id === 'front' || w.id === 'back') {
         if (!o.doors || o.doors.indexOf(w.id) < 0) pat = ['s', 'w', 's', 'w', 's', 'w', 's'];
+      }
+      if (win) {
+        var hasDoor = (w.id === 'front' || w.id === 'back') && !!o.doors && o.doors.indexOf(w.id) >= 0;
+        pat = wallPattern(w.id === 'front' ? win.front : w.id === 'back' ? win.back : win.ends, hasDoor);
       }
       var fixed = 0,
         solids = 0;
@@ -187,6 +207,10 @@
     opts = opts || {};
     var features = opts.features || [];
     var size = opts.size || 500;
+    /* indoors:false: a house wall offers cover on whichever side faces
+       away from the threat, outside included (men crouched in front of
+       windows from outside). */
+    var INDOORS = opts.indoors !== false;
     /* Roads: polylines {pts: [[x, z], ...], w}. Not cover and not features:
        they only make walking easier (packed earth) and are drawn. A 5 m
        raster answers "on a road?" in constant time. */
@@ -766,12 +790,31 @@
         negative.push(fromLocal(f, lx, -offs));
         positive.push(fromLocal(f, lx, offs));
       }
+      /* A house wall piece: which side is the room, and which house. Its
+         cover is taken from inside (INDOORS). */
+      var inner = 0,
+        house = null;
+      if (f.type === 'bwall' || f.type === 'sill') {
+        var mn = fromLocal(f, 0, -offs),
+          mp = fromLocal(f, 0, offs),
+          bn = buildingAt(mn.x, mn.z),
+          bp = buildingAt(mp.x, mp.z);
+        if (bn && !bp) {
+          inner = -1;
+          house = bn;
+        } else if (bp && !bn) {
+          inner = 1;
+          house = bp;
+        }
+      }
       cached = {
         first: first,
         step: step,
         local: local,
         negative: negative,
         positive: positive,
+        inner: inner,
+        house: house,
         bonus: f.type === 'sill' ? 0.3 : f.type === 'cwall' ? 0.28 : f.type === 'bwall' ? 0.24 : 0.12
       };
       coverGeometryCache[f._bi] = cached;
@@ -820,17 +863,30 @@
         else if (hide === 'crouch' && !protectedAt(body.x, body.z, 'stand', tx, tz, work)) fire = 'stand';
       }
 
-      function addSpot(x, z, st, type, bonus) {
+      /* The way into a house from outside is a door: the run to a room
+         spot is to the nearest door, through it, and across the room. */
+      function viaDoor(B, x, z) {
+        if (rectDist(body.x, body.z, B) <= 0.2) return dist(body.x, body.z, x, z);
+        var best = Infinity;
+        for (var q = 0; q < B.doors.length; q++) {
+          var d = B.doors[q],
+            r = dist(body.x, body.z, d.ox, d.oz) + dist(d.ox, d.oz, d.ix, d.iz) + dist(d.ix, d.iz, x, z);
+          if (r < best) best = r;
+        }
+        return best;
+      }
+      function addSpot(x, z, st, type, bonus, house) {
         if (candidates >= candidateBudget) {
           truncated = true;
           return;
         }
         candidates++;
-        if (dist(body.x, body.z, x, z) > radius) return;
+        var straight = dist(body.x, body.z, x, z);
+        if (straight > radius) return;
         if (!free(x, z, 0.8)) return;
-        var dd = dist(body.x, body.z, x, z);
-        if (dd < 1.2) return;
-        var forward = ((x - body.x) * dx + (z - body.z) * dz) / (dd || 1);
+        var dd = house ? viaDoor(house, x, z) : straight;
+        if (dd > radius || straight < 1.2) return;
+        var forward = ((x - body.x) * dx + (z - body.z) * dz) / (straight || 1);
         /* opts.back: how much a man pressing forward resists cover behind
            him. Cover more than 10 m back costs that much extra (0.5 is about
            17 m of extra running), so he goes to ground ahead or to the side
@@ -839,7 +895,7 @@
         var score = nearMode
           ? 1 - dd * 0.03 + forward * 0.08 + (bonus || 0) * 0.5 + backPen
           : 1.15 - (dd / radius) * 0.42 + forward * 0.25 + (bonus || 0) + (dd < 8 ? 0.12 : 0);
-        spots.push({ x: x, z: z, stance: st, type: type, score: score });
+        spots.push({ x: x, z: z, stance: st, type: type, score: score, bld: house ? house._bi : undefined });
       }
 
       var __lc = region(body.x, body.z, radius + 6);
@@ -853,8 +909,14 @@
         if (isRect(f)) {
           if (!SOLID_RECT[f.type] || rectDist(body.x, body.z, f) > radius + 2) continue;
           var tl = toLocal(f, tx, tz),
-            side = tl.z > 0 ? -1 : 1,
             geometry = coverGeometry(f),
+            /* A house wall is cover from the room side only: a man fights
+               from a house from inside it, at a window or behind a wall,
+               not crouched against it outside. At a window he hides below
+               the sill (0.95 m: lying down) and fires over it kneeling. */
+            house = INDOORS && geometry.inner ? geometry.house : null,
+            side = house ? geometry.inner : tl.z > 0 ? -1 : 1,
+            spotStance = house && f.type === 'sill' ? 'prone' : 'crouch',
             localBody = toLocal(f, body.x, body.z),
             startIndex = Math.max(0, Math.ceil((localBody.x - radius - geometry.first) / geometry.step)),
             end = Math.min(f.hw - 1.2 + 1e-6, localBody.x + radius),
@@ -867,7 +929,7 @@
               break;
             }
             var sp = points[gi];
-            addSpot(sp.x, sp.z, 'crouch', f.type, geometry.bonus);
+            addSpot(sp.x, sp.z, spotStance, f.type, geometry.bonus, house);
           }
           continue;
         }

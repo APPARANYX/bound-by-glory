@@ -33,7 +33,8 @@
     return Math.hypot(px - (a[0] + dx * t), pz - (a[1] + dz * t));
   }
 
-  function generate(seed, size) {
+  function generate(seed, size, gopts) {
+    var FEW = !(gopts && gopts.fewWindows === false);
     size = size || 1200;
     var rnd = mulberry((((seed | 0) * 2654435761) ^ 0xc0ffee) >>> 0),
       R = function (a, b) {
@@ -124,12 +125,28 @@
       return ang;
     }
 
+    /* A Normandy farmhouse has its windows on the front, to the road: two
+       and the door; one at the back by the back door; the gable ends are
+       blind. A barn or shed has doors and no windows. (FEW off: every
+       wall has the old full set.) */
     function house(x, z, w, d, a, kind) {
-      Terrain.building({ x: x, z: z, w: w, d: d, a: a, doors: ['front', 'back'], kind: kind }).forEach(
-        function (p) {
-          features.push(p);
-        }
-      );
+      var windows = !FEW
+        ? null
+        : kind === 'shed'
+          ? { front: 0, back: 0, ends: 0 }
+          : { front: 2, back: 1, ends: 0 };
+      Terrain.building({
+        x: x,
+        z: z,
+        w: w,
+        d: d,
+        a: a,
+        doors: ['front', 'back'],
+        kind: kind,
+        windows: windows
+      }).forEach(function (p) {
+        features.push(p);
+      });
       claim(x, z, Math.hypot(w, d) / 2 + 1.5);
     }
 
@@ -162,7 +179,9 @@
           hx = v.x + ux * sl.along + nx * sl.side * lat,
           hz = v.z + uz * sl.along + nz * sl.side * lat;
         if (roadDist(hx, hz) < d / 2 + 3 || !clearOf(hx, hz, Math.hypot(w, d) / 2 + 1.5)) continue;
-        house(hx, hz, w, d, a, 'house');
+        // The front wall (local -z) faces the road from the +1 side; turn
+        // the houses across the road round so theirs does too.
+        house(hx, hz, w, d, FEW && sl.side < 0 ? a + Math.PI : a, 'house');
         placed++;
         // A walled yard behind it, a gap left for the gate.
         var yl = lat + d / 2 + 7,

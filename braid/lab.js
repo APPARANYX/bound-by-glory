@@ -334,7 +334,7 @@
     var sc = scenario();
     var doctrine = DOCTRINES[el('doctrine').value].doctrine;
     var config = null,
-      flags = { care: true, estimate: true };
+      flags = { care: true, estimate: true, recover: true, fewWindows: true, indoors: true };
     if (which === 'B') {
       var v = el('variant').value;
       if (v === 'cautious') doctrine = DOCTRINES.cautious.doctrine;
@@ -342,6 +342,9 @@
       else if (v === 'slow-comms') config = { radioDelay: 4.5, voiceBase: 0.5, voicePerMetre: 0.03 };
       else if (v === 'no-care') flags.care = false;
       else if (v === 'no-estimate') flags.estimate = false;
+      else if (v === 'no-recover') flags.recover = false;
+      else if (v === 'all-windows') flags.fewWindows = false;
+      else if (v === 'outdoors') flags.indoors = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
@@ -354,7 +357,10 @@
       doctrine: doctrine,
       config: config,
       care: flags.care,
-      estimate: flags.estimate
+      estimate: flags.estimate,
+      recover: flags.recover,
+      fewWindows: flags.fewWindows,
+      indoors: flags.indoors
     });
   }
 
@@ -1035,6 +1041,16 @@
               s.care.saved.ge +
               '</span>'
           ) +
+          (s.care.returned
+            ? row(
+                'dressed and back in the fight US / GE',
+                '<span class="us">' +
+                  s.care.returned.us +
+                  '</span> / <span class="ge">' +
+                  s.care.returned.ge +
+                  '</span>'
+              )
+            : '') +
           row('wounds dressed / men dragged to cover', s.care.treated + ' / ' + s.care.drags)
         : '') +
       (s.estimate
@@ -1246,6 +1262,11 @@
           'saved by medics',
           sa.care ? sa.care.saved.us + sa.care.saved.ge : 0,
           sb.care ? sb.care.saved.us + sb.care.saved.ge : 0
+        ) +
+        cmp(
+          'back in the fight',
+          sa.care && sa.care.returned ? sa.care.returned.us + sa.care.returned.ge : 0,
+          sb.care && sb.care.returned ? sb.care.returned.us + sb.care.returned.ge : 0
         ) +
         cmp(
           'died of wounds',

@@ -38,8 +38,13 @@
     var scenario = opts.scenario || 'meeting';
     // The countryside is a generated 1.2 km map; every other scenario uses
     // the hand-built 500 m field.
+    /* fewWindows:false: every house wall has windows (front and back two
+       each, every gable end one, sheds too): the old 360-degree houses. */
+    var FEW_WINDOWS = opts.fewWindows !== false;
     var country =
-      scenario === 'countryside' && Countryside ? Countryside.generate(seed, opts.size || 1200) : null;
+      scenario === 'countryside' && Countryside
+        ? Countryside.generate(seed, opts.size || 1200, { fewWindows: FEW_WINDOWS })
+        : null;
     var size = country ? country.size : 500;
     var dt = 0.1;
     var ACCEL = 14, // m/s^2: standstill to a full sprint in a third of a second
@@ -52,9 +57,13 @@
        turns off the running estimate (soldiers and squads checking whether
        they are achieving anything). */
     var CARE = opts.care !== false,
-      ESTIMATE = opts.estimate !== false;
+      ESTIMATE = opts.estimate !== false,
+      /* recover:false: a man down whom a medic has dressed stays down,
+         out of the fight (the first casualty-care model). */
+      RECOVER = CARE && opts.recover !== false;
     rt.flags.care = CARE;
     rt.flags.estimate = ESTIMATE;
+    rt.flags.recover = RECOVER;
     rt.tactics = Tactics;
     rt.doctrine = Tactics.doctrine(opts.doctrine);
     var rng = new Braid.Rng((seed ^ 0x51f15e) >>> 0);
@@ -110,7 +119,8 @@
             { type: 'crater', x: 250, z: 170, r: 3.2, depth: 0.8 },
             { type: 'crater', x: 250, z: 330, r: 3.2, depth: 0.8 }
           ].concat(mapStructures()),
-      isOccupied: isClaimed
+      isOccupied: isClaimed,
+      indoors: opts.indoors !== false
     });
 
     /* Rectangular terrain: concrete walls, hedgerows, farm buildings. Mirrored
@@ -132,22 +142,46 @@
           out.push(g);
         });
       }
-      Terrain.building({ x: 120, z: 250, w: 22, d: 14, a: 0, doors: ['front', 'back'] }).forEach(
-        function (p) {
-          out.push(p);
-        }
-      );
-      Terrain.building({ x: 380, z: 250, w: 22, d: 14, a: 0, doors: ['front', 'back'] }).forEach(
-        function (p) {
-          out.push(p);
-        }
-      );
+      /* The farmhouses face both ways alike (two windows and a door on
+         each long side, blind gable ends), so the mirrored field stays
+         fair; the sheds have doors and no windows. */
+      var farmWin = FEW_WINDOWS ? { front: 2, back: 2, ends: 0 } : null,
+        shedWin = FEW_WINDOWS ? { front: 0, back: 0, ends: 0 } : null;
+      Terrain.building({
+        x: 120,
+        z: 250,
+        w: 22,
+        d: 14,
+        a: 0,
+        doors: ['front', 'back'],
+        windows: farmWin
+      }).forEach(function (p) {
+        out.push(p);
+      });
+      Terrain.building({
+        x: 380,
+        z: 250,
+        w: 22,
+        d: 14,
+        a: 0,
+        doors: ['front', 'back'],
+        windows: farmWin
+      }).forEach(function (p) {
+        out.push(p);
+      });
       [110, 390].forEach(function (z) {
-        Terrain.building({ x: 250, z: z, w: 11, d: 8, a: 0, doors: ['front', 'back'], kind: 'shed' }).forEach(
-          function (p) {
-            out.push(p);
-          }
-        );
+        Terrain.building({
+          x: 250,
+          z: z,
+          w: 11,
+          d: 8,
+          a: 0,
+          doors: ['front', 'back'],
+          kind: 'shed',
+          windows: shedWin
+        }).forEach(function (p) {
+          out.push(p);
+        });
       });
       // Concrete yard walls flank the central trench; two more pairs screen the lanes.
       out.push({ type: 'cwall', x: 250, z: 234, hw: 12, hd: 0.55, a: 0, h: 1.35 });
@@ -247,6 +281,7 @@
         downed: { us: 0, ge: 0 },
         diedOfWounds: { us: 0, ge: 0 },
         saved: { us: 0, ge: 0 },
+        returned: { us: 0, ge: 0 },
         treated: 0,
         drags: 0
       }
@@ -1052,7 +1087,7 @@
       var rtx = it.x,
         rtz = it.z,
         pv = b.nav;
-      if (b.needPath && pv && pv.pts.length && pv.i < pv.pts.length && dist(pv.gx, pv.gz, it.x, it.z) <= 4) {
+      if (b.needPath && pv && pv.pts.length && pv.i < pv.pts.length && samePlanGoal(pv, it.x, it.z)) {
         rtx = pv.pts[pv.i].x;
         rtz = pv.pts[pv.i].z;
       }
@@ -1110,15 +1145,24 @@
            retried every half second, each one expanding the full budget:
            the stutter near buildings). Searches are capped at 12000 cells,
            plenty for any route round a village. */
-        var failedRecently = nv && !nv.pts.length && time - nv.t < 3 && dist(nv.gx, nv.gz, gx, gz) <= 4;
+        var failedRecently = nv && !nv.pts.length && time - nv.t < 3 && dist(nv.gx, nv.gz, gx, gz) <= 4,
+          atEnd = nv && nv.pts.length && nv.i === nv.pts.length - 1,
+          lastPt = atEnd ? nv.pts[nv.i] : null;
         if (
           !failedRecently &&
           (!nv ||
-            dist(nv.gx, nv.gz, gx, gz) > 4 ||
+            !samePlanGoal(nv, gx, gz) ||
             time - nv.t > 8 ||
             nv.i >= nv.pts.length ||
             // At the end of a leg: plan the next one.
-            (nv.leg && nv.i === nv.pts.length - 1 && dist(b.x, b.z, nv.pts[nv.i].x, nv.pts[nv.i].z) < 1.3))
+            (nv.leg && atEnd && dist(b.x, b.z, lastPt.x, lastPt.z) < 1.3) ||
+            /* At the end of a plan that stops short of the goal (it was
+               made for a goal close by, or ended on the nearest open cell):
+               plan again rather than stand there until it is 8 s old. */
+            (atEnd &&
+              time - nv.t > 1 &&
+              dist(b.x, b.z, lastPt.x, lastPt.z) < 0.9 &&
+              dist(lastPt.x, lastPt.z, gx, gz) > 1.5))
         ) {
           if (navBudget > 0) {
             navBudget--;
@@ -1232,16 +1276,30 @@
       // hemisphere-dependent bias flipped abruptly when heading crossed east/west.
       var bias = b.avoidSide || (b.idx % 2 ? 1 : -1);
       var angles = [0, bias * 0.6, -bias * 0.6, bias * 1.15, -bias * 1.15, bias * 1.55, -bias * 1.55];
-      var want = null;
-      for (var a = 0; a < angles.length; a++) {
-        var ang = Math.atan2(dir.x, dir.z) + angles[a];
-        var nx = b.x + Math.sin(ang) * step,
-          nz = b.z + Math.cos(ang) * step;
-        if (canStep(b.x, b.z, nx, nz) && friendlyGrenadeSafe(b, nx, nz)) {
-          want = ang;
-          if (a > 0) b.avoidSide = Math.sign(angles[a]);
-          else b.avoidSide = 0;
-          break;
+      var want = null,
+        overDowned = false;
+      /* Round a man lying wounded if any step clears him; boxed in (a
+         doorway, two casualties side by side) he steps over him, slowly. */
+      for (var pass = 0; pass < 2 && want == null; pass++) {
+        if (pass) {
+          if (!downedNear.length) break;
+          step *= 0.5;
+          overDowned = true;
+        }
+        for (var a = 0; a < angles.length; a++) {
+          var ang = Math.atan2(dir.x, dir.z) + angles[a];
+          var nx = b.x + Math.sin(ang) * step,
+            nz = b.z + Math.cos(ang) * step;
+          if (
+            canStep(b.x, b.z, nx, nz) &&
+            friendlyGrenadeSafe(b, nx, nz) &&
+            (pass || clearOfDowned(b, nx, nz))
+          ) {
+            want = ang;
+            if (a > 0) b.avoidSide = Math.sign(angles[a]);
+            else b.avoidSide = 0;
+            break;
+          }
         }
       }
       /* Velocity, not teleport-steps: the step direction can swing between
@@ -1271,7 +1329,11 @@
       }
       var mx = b.x + vx * dt,
         mz = b.z + vz * dt;
-      if (!canStep(b.x, b.z, mx, mz) || !friendlyGrenadeSafe(b, mx, mz)) {
+      if (
+        !canStep(b.x, b.z, mx, mz) ||
+        !friendlyGrenadeSafe(b, mx, mz) ||
+        (!overDowned && !clearOfDowned(b, mx, mz))
+      ) {
         // The smoothed path would clip a wall or a live friendly grenade:
         // take the clear candidate step instead.
         if (want == null) {
@@ -1357,6 +1419,27 @@
       b.turned = Math.abs(turn);
     }
 
+    /* A man lying wounded is ground to step round, like a wall: no step
+       ends within the body gap of him (unless it takes the walker farther
+       off, or he is the man the walker is going to help). Pressing into
+       him only had hard separation push the walker straight back, tick
+       after tick: a crawler stalled a metre from a casualty. */
+    var downedNear = [];
+    function clearOfDowned(b, x, z) {
+      for (var k = 0; k < downedNear.length; k++) {
+        var o = downedNear[k];
+        if (o === b || (b.careFor && o.id === b.careFor)) continue;
+        var to = dist(x, z, o.x, o.z);
+        if (to < BODY_GAP && to < dist(b.x, b.z, o.x, o.z)) return false;
+      }
+      return true;
+    }
+    /* A planned path serves a new goal close to the one it was made for,
+       but not one on the other side of a wall from it: a cover spot in a
+       room 3 m from the old goal outside is a different way entirely. */
+    function samePlanGoal(nv, gx, gz) {
+      return dist(nv.gx, nv.gz, gx, gz) <= 4 && !terrain.segmentBlocked(nv.gx, nv.gz, gx, gz, 0);
+    }
     function fireBody(b, it, dt) {
       b.cooldown = Math.max(0, b.cooldown - dt);
       if (b.reload > 0) {
@@ -1676,6 +1759,7 @@
        hp or less goes down; at nothing he dies of his wounds. */
     var TREAT_DOWN = 8, // s for a medic to dress a man who is down
       TREAT_WALKING = 5, // s for a wound on a man still fighting
+      DRESSED_HP = 50, // hp a dressed man has at least (RECOVER): half his strength
       DRAG_GAP = 1.15, // m between the dragger and the man: just over the body gap
       DRAG_SPEED = 0.9; // m/s, hauling a man by his harness
     function woundBleed(b, part, damage, bySide) {
@@ -1839,17 +1923,35 @@
               pt.bleedMinor = pt.bleedMajor = 0;
               pt.treatT = 0;
               stats.care.treated++;
-              if (pt.downed) {
-                pt.stabilized = true;
-                stats.care.saved[sideName(pt.side)]++;
-              }
+              /* RECOVER: the dressing, a shot of morphine and a drink give
+                 him back half his strength, and a man who was down gets up
+                 and fights again. Otherwise he is only stabilised. */
+              if (RECOVER) pt.hp = Math.max(pt.hp, DRESSED_HP);
               if (pt.helper === b.id) pt.helper = null;
               pt.medicBy = null;
+              if (pt.downed) {
+                stats.care.saved[sideName(pt.side)]++;
+                if (RECOVER) getUp(pt);
+                else pt.stabilized = true;
+              }
               rt.signal(b.idx, 'treated', { sub: pt.idx });
             }
           }
         }
       }
+    }
+
+    /* A dressed man gets back up (RECOVER): no longer down, a fighter
+       again. He starts prone where he lay; his own next decision takes
+       him from there. Whoever was hauling him lets go. */
+    function getUp(m) {
+      release(m);
+      m.downed = false;
+      m.stabilized = false;
+      m.treatT = 0;
+      m.recoveredAt = time;
+      stats.care.returned[sideName(m.side)]++;
+      rt.signal(m.idx, 'recovered', {});
     }
 
     function kill(victim, killer, part) {
@@ -2318,8 +2420,11 @@
             var push = (BODY_GAP - d) / 2 + 0.01;
             /* A man who is moving yields less than one standing still. A man
                lying wounded does not yield at all: nobody stands on him, and
-               the other takes the whole push. */
+               the other takes the whole push. Except a man on the move past
+               him: he is stepping round him or over him (moveBody keeps
+               him clear when it can), and pushing him back stalled him. */
             if (a.downed && c.downed) continue;
+            if ((a.downed && c.moving) || (c.downed && a.moving)) continue;
             var wa = a.downed ? 0 : a.moving ? 0.35 : 1,
               wc = c.downed ? 0 : c.moving ? 0.35 : 1,
               ws = wa + wc;
@@ -2360,9 +2465,11 @@
       if ((Math.round(time / dt) & 1) === 1) all.reverse();
       /* Everyone's starting point first: a man dragged by another moves in
          the dragger's turn, which may come before or after his own. */
+      downedNear.length = 0;
       for (var p0 = 0; p0 < all.length; p0++) {
         var b0 = all[p0];
         if (!b0.alive) continue;
+        if (b0.downed) downedNear.push(b0);
         b0.previous = {
           x: b0.x,
           z: b0.z,

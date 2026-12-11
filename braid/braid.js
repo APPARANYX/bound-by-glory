@@ -410,7 +410,7 @@
       culminations: 0
     };
     // Which echelon-specific features are on (world opts care / estimate).
-    this.flags = { care: true, estimate: true };
+    this.flags = { care: true, estimate: true, recover: true };
     this.culminated = []; // squad -> { obj, t }: the objective its attack culminated on
   }
 
@@ -728,6 +728,46 @@
       I.drag[i] = -1;
       f.coverSetAt[i] = 0;
       this.actionName[i] = type === 'death' ? 'dead' : 'down';
+      return;
+    }
+    if (type === 'recovered') {
+      /* A man who was down has been dressed and is back on his feet: he
+         thinks, fights and holds a place again. If his squad is gone
+         (destroyed or merged while he lay there) he joins the nearest one
+         of his side; a sergeant whose place was taken comes back as a
+         rifleman. */
+      if (I.alive[i] || this.actionName[i] !== 'down') return;
+      I.alive[i] = 1;
+      I.action[i] = 0;
+      this.actionName[i] = 'idle';
+      this.tasks[i] = null;
+      f.coverSetAt[i] = 0;
+      var p = I.parent[i];
+      if (p < 0 || !I.alive[p]) {
+        var best = -1,
+          bd = Infinity;
+        for (var s = 0; s < this.n; s++) {
+          if (I.kind[s] !== KIND.SQUAD || !I.alive[s] || I.side[s] !== I.side[i]) continue;
+          var d = dist(f.x[i], f.z[i], f.x[s], f.z[s]);
+          if (d < bd) {
+            bd = d;
+            best = s;
+          }
+        }
+        if (best >= 0) this.reparent(i, best);
+      } else if (I.role[i] === 3) {
+        var kids = this.children[p];
+        for (var k2 = 0; k2 < kids.length; k2++)
+          if (kids[k2] !== i && I.alive[kids[k2]] && I.role[kids[k2]] === 3) {
+            I.role[i] = 0;
+            break;
+          }
+      }
+      // A moment to get his bearings and his rifle up. (His last think
+      // time is from before he went down; it must not hold this one back.)
+      f.thinkAt[i] = Infinity;
+      this.schedule(i, this.t + 1.5);
+      if (I.parent[i] >= 0 && I.alive[I.parent[i]]) this.schedule(I.parent[i], this.t + 0.1);
       return;
     }
     if (!I.alive[i]) return;

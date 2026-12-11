@@ -101,7 +101,7 @@ check('a man down and not dressed dies of his wounds, credited to the enemy', ()
   assert.equal(b.stats.kills.ge, kills + 1);
 });
 
-check('a medic beside a man down dresses him in 8 s, not before', () => {
+check('a medic beside a man down dresses him in 8 s; he gets up with half his strength', () => {
   const { b, us } = fixture();
   const man = us[1],
     medic = us[5];
@@ -109,15 +109,83 @@ check('a medic beside a man down dresses him in 8 s, not before', () => {
   place(b, medic, man.x + 1.3, man.z);
   b.rt.i.treat[medic.idx] = man.idx;
   steps(b, 78);
-  assert.equal(man.stabilized, false, 'not before 8 s');
+  assert.equal(man.downed, true, 'not before 8 s');
   steps(b, 3);
-  assert.equal(man.stabilized, true);
+  assert.equal(man.downed, false, 'dressed, he is back on his feet');
+  assert.ok(man.hp >= 50, 'half his strength back: hp ' + man.hp);
   assert.equal(man.bleedMajor + man.bleedMinor, 0);
   assert.equal(b.stats.care.saved.us, 1);
+  assert.equal(b.stats.care.returned.us, 1);
+  assert.equal(b.rt.i.alive[man.idx], 1, 'the runtime has him fighting again');
+  assert.notEqual(b.rt.actionName[man.idx], 'down');
+  assert.equal(b.summary().alive.us, 6, 'counted as fighting again');
   const hp = man.hp;
   steps(b, 50);
   assert.equal(man.hp, hp, 'a dressed man no longer bleeds');
   assert.equal(man.alive, true);
+});
+
+check('recover:false: a dressed man is stabilised and stays down', () => {
+  const { b, us } = fixture({ recover: false });
+  const man = us[1],
+    medic = us[5];
+  downMan(b, man, 0.05);
+  const hp0 = man.hp;
+  place(b, medic, man.x + 1.3, man.z);
+  b.rt.i.treat[medic.idx] = man.idx;
+  steps(b, 81);
+  assert.equal(man.stabilized, true);
+  assert.equal(man.downed, true);
+  assert.ok(man.hp <= hp0, 'no strength back');
+  assert.equal(b.stats.care.saved.us, 1);
+  assert.equal(b.stats.care.returned.us, 0);
+  assert.equal(b.rt.i.alive[man.idx], 0);
+  assert.equal(b.summary().alive.us, 5);
+});
+
+check('fewWindows: farmhouses have blind gable ends and sheds no windows; off restores every wall', () => {
+  const few = W.createBattle({ seed: 7, scenario: 'meeting', duration: 60 }).terrain,
+    all = W.createBattle({ seed: 7, scenario: 'meeting', duration: 60, fewWindows: false }).terrain;
+  const sills = t => t.features.filter(f => f.type === 'sill').length;
+  assert.equal(sills(few), 8, 'two farmhouses x 4 windows, sheds none');
+  assert.equal(sills(all), 16);
+  // A gable end of the west farmhouse (x 120 +/- 11) is one solid wall.
+  const gable = few.features.filter(
+    f => (f.type === 'sill' || f.type === 'bwall') && Math.abs(f.x - 109) < 0.6 && Math.abs(f.z - 250) < 7
+  );
+  assert.equal(gable.length, 1);
+  assert.equal(gable[0].type, 'bwall');
+  const cs = W.createBattle({ seed: 7, scenario: 'countryside', duration: 60 }).terrain.features,
+    csAll = W.createBattle({ seed: 7, scenario: 'countryside', duration: 60, fewWindows: false }).terrain
+      .features;
+  assert.ok(
+    cs.filter(f => f.type === 'sill').length * 2 < csAll.filter(f => f.type === 'sill').length,
+    'countryside: under half the windows'
+  );
+});
+
+check('indoors: a house wall offers cover only from inside, reached by the door', () => {
+  const b = W.createBattle({ seed: 7, scenario: 'meeting', duration: 60 }),
+    t = b.terrain,
+    B = t.features.find(f => f.type === 'building' && f.x === 120);
+  // A man 6 m south of the farmhouse, the threat 80 m north of it.
+  const man = { id: 'probe', x: 120, z: 250 - B.hd - 6, stance: 'crouch' };
+  const res = t.coverInfo(man, 120, 250 + 80, 30, 0, 1, {});
+  const houseSpots = res.spots.filter(s => s.bld != null);
+  assert.ok(houseSpots.length > 0, 'room spots offered');
+  houseSpots.forEach(s => {
+    assert.ok(
+      Math.abs(s.x - B.x) < B.hw && Math.abs(s.z - B.z) < B.hd,
+      'inside the house: ' + s.x + ',' + s.z
+    );
+    if (s.type === 'sill') assert.equal(s.stance, 'prone', 'below the sill');
+  });
+  const outside = W.createBattle({ seed: 7, scenario: 'meeting', duration: 60, indoors: false }).terrain;
+  const res2 = outside.coverInfo(man, 120, 250 + 80, 30, 0, 1, {});
+  assert.ok(
+    res2.spots.some(s => s.bld == null && Math.abs(s.x - B.x) < B.hw + 3 && s.z < B.z - B.hd),
+    'indoors:false: spots outside against the house again'
+  );
 });
 
 check('a medic too far away, or moving, does not treat', () => {
