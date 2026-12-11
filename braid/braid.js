@@ -1210,9 +1210,9 @@
     var result = { requestedX: x, requestedZ: z, status: ok ? 'accepted' : 'rejected',
       x: ok ? accepted.x : null, z: ok ? accepted.z : null };
     var old = this.goalResults[i];
-    if (old && old.requestedX === x && old.requestedZ === z &&
-        old.status === result.status && old.x === result.x && old.z === result.z) return true;
-    this.goalResults[i] = result;
+    if (!old || old.requestedX !== x || old.requestedZ !== z ||
+        old.status !== result.status || old.x !== result.x || old.z !== result.z)
+      this.goalResults[i] = result;
     // Cover arrival, dwell and live reservations refer to the same local
     // destination the world is actually executing. A rejected spot is released.
     if (f.coverSetAt[i] > 0 && f.coverX[i] === x && f.coverZ[i] === z) {
