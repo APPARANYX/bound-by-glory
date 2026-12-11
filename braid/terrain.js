@@ -703,6 +703,7 @@
         // it from distance flips at the boundary and walks the man back and forth.
         return {
           id: f._bi,
+          out: inA, // leaving the building (true) or entering it
           first: inA ? { x: best.ix, z: best.iz } : { x: best.ox, z: best.oz },
           second: inA ? { x: best.ox, z: best.oz } : { x: best.ix, z: best.iz }
         };
@@ -909,6 +910,16 @@
         if (occupied(sq.x, sq.z, body.id)) continue;
         work.losTests++;
         if (los(sq.x, sq.z, tx, tz, eye(sq.x, sq.z, sq.stance), 1.55)) continue;
+        /* opts.fire: a firing position, not only shelter. Hidden at the
+           spot's posture, and able to see the threat point when he rises
+           one posture (crouch spots: standing; prone spots: crouched). A
+           hedge too tall to shoot over is shelter but not a position. */
+        if (opts && opts.fire) {
+          var up = sq.stance === 'prone' ? 'crouch' : 'stand';
+          work.losTests++;
+          if (!los(sq.x, sq.z, tx, tz, eye(sq.x, sq.z, up), 1.55)) continue;
+          sq.fire = up;
+        }
         open.push(sq);
       }
       return {

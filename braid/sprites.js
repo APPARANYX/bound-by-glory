@@ -40,6 +40,13 @@
     g.lineJoin = 'round';
     g.stroke();
   }
+  /* The medic's marking, seen from above: a white disc on the helmet
+     with a red cross (the US aid man's helmet, the German Sanitäter's). */
+  function medicCross(g, x, y) {
+    ellipse(g, x, y, 2.1, 1.95, '#f1efe6', 'rgba(60,60,55,.5)');
+    limb(g, [x - 1.25, y, x + 1.25, y], '#c22f27', 0.75);
+    limb(g, [x, y - 1.2, x, y + 1.2], '#c22f27', 0.75);
+  }
   function make(side, stance, role, frame) {
     var key = [side, stance, role, frame].join(':');
     if (cache[key]) return cache[key];
@@ -85,11 +92,18 @@
     armBand(g, 4, 0, 6, -3, p.band);
     ellipse(g, 1.5, reach - 1, 1, 1.3, '#bc9c7c');
     ellipse(g, 4.2, reach - 3, 1, 1.2, '#bc9c7c');
-    limb(g, [3.2, -2, 3.2, -10], '#594432', 2);
-    limb(g, [3.2, -8, 3.2, role === 1 ? -17 : -15], '#222a28', role === 1 ? 1.5 : 0.9);
+    if (role === 4) {
+      // No rifle: an aid bag on the hip instead.
+      g.fillStyle = '#6b6a4c';
+      g.fillRect(-5.8, 1, 2.6, 3);
+    } else {
+      limb(g, [3.2, -2, 3.2, -10], '#594432', 2);
+      limb(g, [3.2, -8, 3.2, role === 1 ? -17 : -15], '#222a28', role === 1 ? 1.5 : 0.9);
+    }
     ellipse(g, 0.5, headY + 0.7, 3.9, 3.5, 'rgba(0,0,0,.25)');
     ellipse(g, 0, headY, 3.7, 3.4, p.helmet, '#303a2e');
-    ellipse(g, -1, headY - 1, 2.3, 1.8, 'rgba(194,202,151,.16)');
+    if (role === 4) medicCross(g, 0, headY);
+    else ellipse(g, -1, headY - 1, 2.3, 1.8, 'rgba(194,202,151,.16)');
     limb(g, [-2.8, headY + 1.6, 0, headY + 2.2, 2.8, headY + 1.6], p.shade, 0.7);
     if (role === 3) limb(g, [-1, 4, 0, 3.3, 1, 4], p.web, 0.8);
     if (role === 2) {
@@ -244,7 +258,8 @@
     // Head turned to one side; helmet on (variants 0 and 1) or bare head.
     if (variant < 2) {
       ellipse(g, 0.8 * flip, -8.4, 3.6, 3.3, p.helmet, '#303a2e');
-      ellipse(g, 0, -9.2, 2.1, 1.6, 'rgba(194,202,151,.12)');
+      if (role === 4) medicCross(g, 0.8 * flip, -8.4);
+      else ellipse(g, 0, -9.2, 2.1, 1.6, 'rgba(194,202,151,.12)');
     } else {
       ellipse(g, 0.8 * flip, -8.2, 2.7, 2.9, blast ? '#5d4436' : '#a88c6e', '#5d4a3a');
       ellipse(g, 0.5 * flip, -9.6, 2.4, 1.5, '#3b2c20');
@@ -258,13 +273,15 @@
     } else {
       ellipse(g, (variant & 1 ? 1 : -1) * 1.4, -1.5 + variant, 1.3, 1.1, 'rgba(120,14,14,.9)');
     }
-    // The rifle, dropped beside him at an angle.
-    g.save();
-    g.translate(6.5 * flip, 6);
-    g.rotate(flip * (0.6 + variant * 0.25));
-    limb(g, [0, -6, 0, 3], '#594432', 1.9);
-    limb(g, [0, -6, 0, role === 1 ? -14 : -12], '#222a28', role === 1 ? 1.4 : 0.9);
-    g.restore();
+    // The rifle, dropped beside him at an angle (a medic had none).
+    if (role !== 4) {
+      g.save();
+      g.translate(6.5 * flip, 6);
+      g.rotate(flip * (0.6 + variant * 0.25));
+      limb(g, [0, -6, 0, 3], '#594432', 1.9);
+      limb(g, [0, -6, 0, role === 1 ? -14 : -12], '#222a28', role === 1 ? 1.4 : 0.9);
+      g.restore();
+    }
     deaden(c);
     cache[key] = c;
     return c;

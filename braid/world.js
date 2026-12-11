@@ -47,6 +47,14 @@
       WALL_MARGIN = 0.65; // m: a body's centre never comes closer than this to a solid
 
     var rt = new Braid.Runtime({ seed: seed, capacity: 256, config: opts.config });
+    /* Off flags, both on by default. care:false restores the old casualty
+       model (20 hp or less is dead, no bleeding, no medics); estimate:false
+       turns off the running estimate (soldiers and squads checking whether
+       they are achieving anything). */
+    var CARE = opts.care !== false,
+      ESTIMATE = opts.estimate !== false;
+    rt.flags.care = CARE;
+    rt.flags.estimate = ESTIMATE;
     rt.tactics = Tactics;
     rt.doctrine = Tactics.doctrine(opts.doctrine);
     var rng = new Braid.Rng((seed ^ 0x51f15e) >>> 0);
@@ -177,7 +185,7 @@
       var f = rt.f;
       for (var k = 0; k < order.length; k++) {
         var b = bodies[order[k]];
-        if (!b.alive || b.id === exceptId) continue;
+        if (!b.alive || b.downed || b.id === exceptId) continue;
         var dx, dz;
         if (!(skipMoving && b.moving)) {
           dx = b.x - x;
@@ -234,7 +242,14 @@
       explosions: 0,
       kills: { us: 0, ge: 0 },
       captures: [],
-      history: []
+      history: [],
+      care: {
+        downed: { us: 0, ge: 0 },
+        diedOfWounds: { us: 0, ge: 0 },
+        saved: { us: 0, ge: 0 },
+        treated: 0,
+        drags: 0
+      }
     };
     var time = 0;
     var ended = false;
@@ -255,6 +270,12 @@
 
     function sideName(side) {
       return side === 0 ? 'us' : 'ge';
+    }
+    // Alive and on his feet: not lying wounded. Holds ground, ends battles.
+    function fightingList(side) {
+      return bodyList(side, true).filter(function (b) {
+        return !b.downed;
+      });
     }
     function bodyList(side, aliveOnly) {
       var out = [];
@@ -429,6 +450,26 @@
         if (dist(x, z, pts[k].x, pts[k].z) < 160 && los(pts[k].x, pts[k].z, x, z, 'stand', 'crouch')) n++;
       return n;
     };
+    /* For a man down: is he in the open to the given threat, and where is
+       the nearest shelter within radius to drag him to (judged lying down,
+       away from the threat). */
+    rt.adapter.shelterNear = function (casIdx, tx, tz, radius) {
+      var c = bodyAt(casIdx);
+      if (!c) return null;
+      var away = norm(c.x - tx, c.z - tz),
+        res = terrain.coverInfo(
+          { id: c.id, x: c.x, z: c.z, stance: 'prone' },
+          tx,
+          tz,
+          radius,
+          away.x,
+          away.z,
+          {
+            near: true
+          }
+        );
+      return { exposed: !res.sheltered, spot: res.spots.length ? res.spots[0] : null };
+    };
     rt.adapter.coverCount = function (x, z) {
       return terrain.free(x, z, 0.8) && !terrain.featureAt(x, z) ? 0 : 1;
     };
@@ -501,7 +542,17 @@
           z: sz
         });
         for (var m = 0; m < perSquad; m++) {
-          var role = m === 0 ? ROLE.sergeant : m === 1 ? ROLE.gunner : m === 2 ? ROLE.scout : ROLE.rifleman;
+          // The last man of a full squad is its medic.
+          var role =
+            m === 0
+              ? ROLE.sergeant
+              : m === 1
+                ? ROLE.gunner
+                : m === 2
+                  ? ROLE.scout
+                  : CARE && perSquad >= 5 && m === perSquad - 1
+                    ? ROLE.medic
+                    : ROLE.rifleman;
           var row = Math.floor(m / 2),
             sideOffset = m % 2 ? 1 : -1;
           var x = sx + sideOffset * 4.5;
@@ -515,7 +566,8 @@
             team: m % 2,
             parent: sqId,
             x: x,
-            z: z
+            z: z,
+            grenades: role === ROLE.medic ? 0 : undefined
           });
           bodies[id] = {
             id: id,
@@ -528,9 +580,17 @@
             z: z,
             heading: north ? Math.PI : 0,
             hp: 100,
-            ammo: 8,
+            ammo: role === ROLE.medic ? 0 : 8, // the medic is unarmed
             stamina: 1,
             alive: true,
+            // Casualty state (world-owned): see woundBleed, downBody, careActions.
+            downed: false,
+            stabilized: false,
+            bleedMinor: 0,
+            bleedMajor: 0,
+            treatT: 0,
+            helper: null,
+            dragging: null,
             cooldown: rng.range(0, 0.5),
             reload: 0,
             stance: 'stand',
@@ -774,15 +834,83 @@
       settleBody(bodies[id]);
     });
 
+    /* Who needs help, and who is to give it. A man down and not yet
+       patched calls for a medic: friends within 25 m hear him, a medic
+       hears the call passed along, and anyone within 60 m who
+       can see him knows (his own squad's medic answers from 90 m, another
+       squad's from 50 m). Bleeding walking wounded within 30 m are a
+       medic's too. Only the nearest fighting rifleman within 15 m is offered a man
+       to drag ("I've got him"), and a casualty someone already has is
+       nobody else's. */
+    function casualtyFor(b, cas) {
+      var medic = b.role === ROLE.medic,
+        best = null,
+        bu = Infinity;
+      for (var k = 0; k < cas.length; k++) {
+        var o = cas[k];
+        if (o === b || o.side !== b.side) continue;
+        if (o.helper && o.helper !== b.id) continue;
+        var d = dist(b.x, b.z, o.x, o.z);
+        if (medic) {
+          if (o.medicBy && o.medicBy !== b.id && time - o.medicAt < 1) continue;
+          /* His own squad's men from 90 m (the call passed along); another
+             squad's from 50 m, or 80 m if that squad has lost its medic. */
+          var reach = o.squad === b.squad ? 90 : medicOn[o.squad] ? 50 : 80;
+          if (o.downed ? d > reach : d > 30) continue;
+        } else if (!o.downed || o.nearestHelper !== b.id || d > 15) continue;
+        var knows = d < 25 || (medic && o.downed) || (d < 60 && los(b.x, b.z, o.x, o.z, b.stance, 'prone'));
+        if (!knows) continue;
+        // A man down first, then the bleeding; the man he already has stays his.
+        var u = (o.downed ? 0 : 1000) + d - (medic && o.medicBy === b.id ? 30 : 0);
+        if (u < bu) {
+          bu = u;
+          best = o;
+        }
+      }
+      return best
+        ? { sub: best.idx, x: best.x, z: best.z, downed: best.downed, bleed: bleedRate(best) }
+        : null;
+    }
+    function bleedRate(b) {
+      return (b.bleedMinor || 0) + (b.bleedMajor || 0);
+    }
+
+    var medicOn = Object.create(null); // squad -> has a medic on his feet (perception)
     function perception() {
       var all = bodyList(null, true);
+      var cas = [];
+      medicOn = Object.create(null);
+      for (var mi = 0; mi < all.length; mi++)
+        if (all[mi].role === ROLE.medic && !all[mi].downed) medicOn[all[mi].squad] = true;
+      if (CARE)
+        for (var ci = 0; ci < all.length; ci++) {
+          var w = all[ci];
+          if (w.downed ? !w.stabilized : bleedRate(w) > 0.05) cas.push(w);
+          if (!w.downed) continue;
+          // The nearest fighting rifleman within 15 m is the one to drag him.
+          var nh = null,
+            nd = 15;
+          for (var cj = 0; cj < all.length; cj++) {
+            var hh = all[cj];
+            if (hh.side !== w.side || hh.downed || hh.role === ROLE.medic) continue;
+            var hd = dist(hh.x, hh.z, w.x, w.z);
+            if (hd < nd) {
+              nd = hd;
+              nh = hh.id;
+            }
+          }
+          w.nearestHelper = nh;
+        }
       for (var a = 0; a < all.length; a++) {
         var b = all[a];
+        if (b.downed) continue; // out of the fight: no longer looks or reports
         var visible = [];
         var friends = [];
         for (var c = 0; c < all.length; c++) {
           var o = all[c];
           if (o === b) continue;
+          // A man lying wounded is nobody's target and nobody's company.
+          if (o.downed) continue;
           var d = dist(b.x, b.z, o.x, o.z);
           if (o.side === b.side) {
             if (d < 45) {
@@ -825,7 +953,8 @@
           stamina: b.stamina,
           grenade: noticedGrenade(b),
           visible: visible,
-          friends: friends
+          friends: friends,
+          casualty: cas.length ? casualtyFor(b, cas) : null
         });
         b.visible = new Set(
           visible.map(function (v) {
@@ -934,17 +1063,32 @@
          (the straight line to the goal no longer crosses the wall), and
          dropping the plan there sent him back to the first point: a man
          shuttling in a doorway for half a minute. */
+      /* The plan belongs to the goal it was made for. A new goal beyond the
+         same wall, the other way (a man who hauled a casualty in, then went
+         for cover outside), got the old plan back on every tick the route
+         test flickered and the new one on the others: in, out, in, out in
+         the doorway for half a minute. */
       if (
         !rp &&
         b.rs &&
         b.rs.stage === 1 &&
         time - b.rs.t < 10 &&
-        dist(b.x, b.z, b.rs.second.x, b.rs.second.z) >= 1.0
+        dist(b.x, b.z, b.rs.second.x, b.rs.second.z) >= 1.0 &&
+        dist(b.rs.tx, b.rs.tz, rtx, rtz) <= 4
       )
-        rp = { id: b.rs.id, first: b.rs.first, second: b.rs.second };
+        rp = { id: b.rs.id, out: b.rs.out, first: b.rs.first, second: b.rs.second };
       if (rp) {
-        if (!b.rs || b.rs.id !== rp.id || time - b.rs.t > 10)
-          b.rs = { id: rp.id, stage: 0, t: time, first: rp.first, second: rp.second };
+        if (!b.rs || b.rs.id !== rp.id || b.rs.out !== rp.out || time - b.rs.t > 10)
+          b.rs = {
+            id: rp.id,
+            out: rp.out,
+            stage: 0,
+            t: time,
+            tx: rtx,
+            tz: rtz,
+            first: rp.first,
+            second: rp.second
+          };
         if (b.rs.stage === 0 && dist(b.x, b.z, rp.first.x, rp.first.z) < 1.3) b.rs.stage = 1;
         wp = b.rs.stage === 0 ? rp.first : rp.second;
       } else b.rs = null;
@@ -969,12 +1113,30 @@
         var failedRecently = nv && !nv.pts.length && time - nv.t < 3 && dist(nv.gx, nv.gz, gx, gz) <= 4;
         if (
           !failedRecently &&
-          (!nv || dist(nv.gx, nv.gz, gx, gz) > 4 || time - nv.t > 8 || nv.i >= nv.pts.length)
+          (!nv ||
+            dist(nv.gx, nv.gz, gx, gz) > 4 ||
+            time - nv.t > 8 ||
+            nv.i >= nv.pts.length ||
+            // At the end of a leg: plan the next one.
+            (nv.leg && nv.i === nv.pts.length - 1 && dist(b.x, b.z, nv.pts[nv.i].x, nv.pts[nv.i].z) < 1.3))
         ) {
           if (navBudget > 0) {
             navBudget--;
-            var pts = terrain.path(b.x, b.z, gx, gz, 12000);
-            nv = b.nav = { pts: pts || [], i: 0, gx: gx, gz: gz, t: time };
+            /* A goal hundreds of metres off behind a long hedgerow is beyond
+               the search cap: no path, and a whole squad slid along the hedge
+               for half a minute. Then he plans a 50 m leg along his line and
+               goes on from its end. While the goal stays that far, later
+               plans go straight to the leg, not the failing full search. */
+            var far = dist(b.x, b.z, gx, gz) > 80,
+              legAgain = far && nv && nv.leg && dist(nv.gx, nv.gz, gx, gz) <= 4,
+              pts = legAgain ? null : terrain.path(b.x, b.z, gx, gz, 12000),
+              leg = false;
+            if (!pts && far) {
+              var ll = dist(b.x, b.z, gx, gz);
+              pts = terrain.path(b.x, b.z, b.x + ((gx - b.x) / ll) * 50, b.z + ((gz - b.z) / ll) * 50, 12000);
+              leg = !!pts;
+            }
+            nv = b.nav = { pts: pts || [], i: 0, gx: gx, gz: gz, t: time, leg: leg };
           }
         }
         if (nv && nv.pts.length) {
@@ -983,7 +1145,13 @@
              more closely; skipping it early made him alternate avoidance
              sides against the next segment. */
           while (nv.i < nv.pts.length - 1) {
-            var nextBlocked = terrain.segmentBlocked(b.x, b.z, nv.pts[nv.i + 1].x, nv.pts[nv.i + 1].z, 0),
+            var nextBlocked = terrain.segmentBlocked(
+                b.x,
+                b.z,
+                nv.pts[nv.i + 1].x,
+                nv.pts[nv.i + 1].z,
+                WALL_MARGIN
+              ),
               reach = nextBlocked ? 0.7 : 1.3;
             if (dist(b.x, b.z, nv.pts[nv.i].x, nv.pts[nv.i].z) >= reach) break;
             nv.i++;
@@ -1009,13 +1177,20 @@
       // Getting into or out of a trench: a drop or a scramble over the lip.
       if (b.climb && time < b.climb.until) speed = Math.min(speed, b.climb.dir === 'out' ? 0.9 : 1.4);
       if (b.legHits) speed *= b.legHits > 1 ? 0.35 : 0.6; // a leg wound: he limps
+      if (b.dragging) speed = Math.min(speed, 0.9); // hauling a man by his harness
       var dir = { x: dx / d, z: dz / d };
 
       /* Personal space: local repulsion, no central formation solver. */
       var all = bodyList(b.side, true);
       for (var k = 0; k < all.length; k++) {
         var o = all[k];
-        if (o === b) continue;
+        // The man he is going to help is the one body he goes right up to.
+        if (o === b || (b.careFor && o.id === b.careFor)) continue;
+        /* Nobody keeps an interval from a man lying wounded: he is ground to
+           step round, and hard separation keeps feet off him. His spacing
+           push steered a man passing him at a wall corner into the wall,
+           and every step was refused: frozen for seconds beside him. */
+        if (o.downed) continue;
         var ox = b.x - o.x,
           oz = b.z - o.z;
         var dd = ox * ox + oz * oz;
@@ -1190,7 +1365,7 @@
       }
       b.flash = Math.max(0, b.flash - dt);
       b.hitFlash = Math.max(0, b.hitFlash - dt);
-      if (!it.fire || b.reload > 0 || b.cooldown > 0 || b.ammo <= 0) return;
+      if (!it.fire || b.reload > 0 || b.cooldown > 0 || b.ammo <= 0 || b.role === ROLE.medic) return;
       var tx,
         tz,
         target = null;
@@ -1199,7 +1374,7 @@
          believed position. A man who is still turning holds his fire. */
       if (it.fire === 1 && it.target) {
         target = bodies[it.target];
-        if (!target || !target.alive) return;
+        if (!target || !target.alive || target.downed) return;
         /* Aimed fire needs him to see the man now (this step's perception),
            not a remembered sighting: otherwise the shot went to where the
            enemy really was, which he did not know. */
@@ -1245,6 +1420,7 @@
       // Actual execution feedback, not an intention: the squad token uses it
       // to keep movers halted whenever their base of fire is not firing.
       rt.f.lastFiredAt[b.idx] = time;
+      rt.f.shotsFired[b.idx]++;
       b.ammo--;
       b.cooldown = b.role === ROLE.gunner ? 0.2 : 0.7;
       b.flash = 0.08;
@@ -1348,7 +1524,15 @@
         });
         bloodAt(target.x, target.z, shotAng, wound.part === 'head' || wound.part === 'torso' ? 1 : 0.6);
         rt.signal(target.idx, 'hit', {});
-        var fatal = target.hp <= INCAPACITATED;
+        // He sees his round strike: what his running estimate counts.
+        rt.signal(b.idx, 'hitConfirmed', {});
+        /* With casualty care a man is killed outright by a head shot or a
+           wound that takes him to nothing; at 20 hp or less he goes down,
+           bleeding, out of the fight but alive. Without it (care:false),
+           20 hp or less is dead, as before. */
+        var fatal = wound.part === 'head' || target.hp <= (CARE ? 0 : INCAPACITATED),
+          down = !fatal && CARE && target.hp <= INCAPACITATED;
+        if (!fatal) woundBleed(target, wound.part, wound.damage, b.side);
         sound({
           kind: 'flesh',
           x: target.x,
@@ -1356,9 +1540,10 @@
           side: target.side,
           from: target.idx,
           // A man shot in the head makes no sound; anyone else cries out.
-          pain: wound.part === 'head' && fatal ? null : fatal ? 'down' : 'wounded'
+          pain: wound.part === 'head' && fatal ? null : fatal || down ? 'down' : 'wounded'
         });
         if (fatal) kill(target, b, wound.part);
+        else if (down) downBody(target, b, wound.part);
       } else {
         rt.signal(target.idx, 'suppressed', { x: b.x, z: b.z });
         effects.push({ kind: 'miss', x: tx, z: tz, life: 0.12 });
@@ -1484,8 +1669,194 @@
       return { part: part, damage: r[0] + (r[1] - r[0]) * rng.next() };
     }
 
+    /* ---- casualty care (CARE) ----
+       Bleeding, in hp a second. A limb wound bleeds a little and clots in
+       about 40 s; a wound to the body or from a burst bleeds until a medic
+       closes it. Lying still a man down bleeds at half the rate. A man at 20
+       hp or less goes down; at nothing he dies of his wounds. */
+    var TREAT_DOWN = 8, // s for a medic to dress a man who is down
+      TREAT_WALKING = 5, // s for a wound on a man still fighting
+      DRAG_GAP = 1.15, // m between the dragger and the man: just over the body gap
+      DRAG_SPEED = 0.9; // m/s, hauling a man by his harness
+    function woundBleed(b, part, damage, bySide) {
+      if (!CARE) return;
+      var r = rng.next();
+      if (part === 'arm') b.bleedMinor += 0.04 + 0.08 * r;
+      else if (part === 'leg') b.bleedMinor += 0.06 + 0.16 * r;
+      else if (part === 'torso') b.bleedMajor += 0.1 + 0.25 * r;
+      else if (part === 'blast') {
+        b.bleedMajor += Math.min(0.4, damage * 0.003);
+        b.bleedMinor += 0.05;
+      }
+      b.stabilized = false;
+      /* If he dies of wounds, the side that put him down killed him. A man
+         shot down beside his own grenade's burst bled out from the enemy's
+         wound, and the later blast had made it a "friendly kill". */
+      if (!b.downed || b.woundSide == null) b.woundSide = bySide;
+    }
+    function bodyAt(idx) {
+      return idx >= 0 && idx < rt.n ? bodies[rt.ext[idx]] : null;
+    }
+    function release(b) {
+      // Let go of whoever he was dragging, and of whoever was dragging him.
+      if (b.dragging && bodies[b.dragging] && bodies[b.dragging].helper === b.id)
+        bodies[b.dragging].helper = null;
+      b.dragging = null;
+      if (b.helper && bodies[b.helper]) bodies[b.helper].dragging = null;
+      b.helper = null;
+    }
+    function downBody(victim, attacker, part) {
+      if (!victim.alive || victim.downed) return;
+      victim.downed = true;
+      victim.downedAt = time;
+      victim.downedBy = part;
+      if (attacker && attacker.side != null) victim.woundSide = attacker.side;
+      if (victim.stance !== 'prone') {
+        victim.stanceFrom = victim.stance;
+        victim.stanceAt = time;
+      }
+      victim.stance = 'prone';
+      victim.vx = victim.vz = 0;
+      // He may already have taken this tick's step: he stops from the next
+      // tick (execute's first pass), so his gait and his motion agree.
+      victim.nav = null;
+      victim.treatT = 0;
+      release(victim);
+      stats.care.downed[sideName(victim.side)]++;
+      rt.signal(victim.idx, 'incapacitated', {});
+      effects.push({ kind: 'down', x: victim.x, z: victim.z, side: victim.side, life: 2 });
+      // Enemies who see him fall stop counting him; a friend shouts it.
+      var near = null,
+        nd = 40,
+        all = bodyList(null, true);
+      for (var k = 0; k < all.length; k++) {
+        var w = all[k];
+        if (w.downed || w === victim) continue;
+        var d = dist(w.x, w.z, victim.x, victim.z);
+        if (w.side !== victim.side) {
+          if (d < 120 && los(w.x, w.z, victim.x, victim.z, w.stance, 'prone'))
+            rt.signal(w.idx, 'down', { sub: victim.idx });
+        } else if (d < nd) {
+          nd = d;
+          near = w;
+        }
+      }
+      if (near)
+        sound({ kind: 'callout', event: 'manDown', x: near.x, z: near.z, side: near.side, from: near.idx });
+    }
+    // Every tick, for a man down: he bleeds (unless dressed), calls, or dies.
+    function careDowned(b, dt) {
+      if (!b.stabilized) {
+        b.hp -= bleedRate(b) * 0.5 * dt; // lying still, a hand on the wound: half the rate
+        b.bleedMinor *= Math.exp(-dt / 40);
+        if (b.hp <= 0) {
+          kill(b, { side: b.woundSide == null ? 1 - b.side : b.woundSide }, 'wounds');
+          return;
+        }
+        // "Medic!" every 8-12 s while nobody is with him.
+        if (!b.helper && time - (b.calledAt == null ? -1e9 : b.calledAt) > 8 + hash01(b.idx + time) * 4) {
+          b.calledAt = time;
+          sound({ kind: 'callout', event: 'medic', x: b.x, z: b.z, side: b.side, from: b.idx });
+        }
+      }
+    }
+    // Every tick, for a man still fighting: a wound bleeds him down.
+    function careFighting(b, dt) {
+      var bl = bleedRate(b);
+      if (bl <= 0) return;
+      b.hp -= bl * dt;
+      b.bleedMinor *= Math.exp(-dt / 40);
+      if (b.bleedMinor < 0.004) b.bleedMinor = 0;
+      if (b.hp <= INCAPACITATED) downBody(b, { side: b.woundSide }, 'bleeding');
+    }
+    /* What a helper does with his hands, as the world executes it: drag a
+       man down (he follows 1.15 m behind, a legal step at a time, the
+       dragger held to a crawl-walk) and dress a wound (8 s for a man down,
+       5 s for one still fighting; the medic must be still and beside him). */
+    function careActions(b, it) {
+      var dt0 = dt;
+      if (b.dragging) {
+        var cas = bodies[b.dragging];
+        if (!cas || !cas.alive || !cas.downed || cas.helper !== b.id || it.drag !== cas.idx) release(b);
+      }
+      if (!b.dragging && it.drag >= 0) {
+        var want = bodyAt(it.drag);
+        if (
+          want &&
+          want.alive &&
+          want.downed &&
+          (!want.helper || want.helper === b.id) &&
+          dist(b.x, b.z, want.x, want.z) <= 1.6
+        ) {
+          want.helper = b.id;
+          b.dragging = want.id;
+          stats.care.drags++;
+        }
+      }
+      if (b.dragging) {
+        var c = bodies[b.dragging],
+          vx = c.x - b.x,
+          vz = c.z - b.z,
+          L = Math.sqrt(vx * vx + vz * vz) || 1e-6,
+          sx = b.x + (vx / L) * DRAG_GAP - c.x,
+          sz = b.z + (vz / L) * DRAG_GAP - c.z,
+          sl = Math.sqrt(sx * sx + sz * sz);
+        if (sl > 0.47) {
+          sx *= 0.47 / sl;
+          sz *= 0.47 / sl;
+          sl = 0.47;
+        }
+        // Nor is he hauled into the blast of a friendly grenade.
+        if (
+          sl > 0.01 &&
+          canStep(c.x, c.z, c.x + sx, c.z + sz) &&
+          friendlyGrenadeSafe(c, c.x + sx, c.z + sz)
+        ) {
+          c.x += sx;
+          c.z += sz;
+          c.moving = true;
+          c.travel = (c.travel || 0) + sl;
+          c.heading = Math.atan2(b.x - c.x, b.z - c.z); // head first, toward the man hauling him
+          c.moved = { x: c.x, z: c.z };
+        }
+        if (dist(b.x, b.z, c.x, c.z) > 2.4) release(b);
+      }
+      if (it.treat >= 0 && b.role === ROLE.medic) {
+        var pt = bodyAt(it.treat);
+        if (pt && pt.alive && (pt.downed || bleedRate(pt) > 0)) {
+          pt.medicBy = b.id;
+          pt.medicAt = time;
+          if (
+            !b.moving &&
+            !b.dragging &&
+            dist(b.x, b.z, pt.x, pt.z) <= 1.6 &&
+            !(pt.helper && pt.helper !== b.id)
+          ) {
+            if (pt.downed) pt.helper = b.id;
+            if (!(pt.treatT > 0)) rt.metrics.treatStarts++;
+            pt.treatT = (pt.treatT || 0) + dt0;
+            if (pt.treatT >= (pt.downed ? TREAT_DOWN : TREAT_WALKING)) {
+              pt.bleedMinor = pt.bleedMajor = 0;
+              pt.treatT = 0;
+              stats.care.treated++;
+              if (pt.downed) {
+                pt.stabilized = true;
+                stats.care.saved[sideName(pt.side)]++;
+              }
+              if (pt.helper === b.id) pt.helper = null;
+              pt.medicBy = null;
+              rt.signal(b.idx, 'treated', { sub: pt.idx });
+            }
+          }
+        }
+      }
+    }
+
     function kill(victim, killer, part) {
       if (!victim.alive) return;
+      var wasDown = !!victim.downed;
+      release(victim);
+      if (part === 'wounds') stats.care.diedOfWounds[sideName(victim.side)]++;
       victim.alive = false;
       victim.downedBy = part || 'blast';
       victim.hp = 0;
@@ -1527,10 +1898,11 @@
       else stats.friendlyKills = (stats.friendlyKills || 0) + 1;
       rt.signal(victim.idx, 'death', {});
       effects.push({ kind: 'death', x: victim.x, z: victim.z, side: victim.side, life: 4 });
+      if (wasDown) return; // his enemies saw him go down already
       var witnesses = bodyList(null, true);
       for (var k = 0; k < witnesses.length; k++) {
         var w = witnesses[k];
-        if (w.side === victim.side) continue;
+        if (w.side === victim.side || w.downed) continue;
         if (
           dist(w.x, w.z, victim.x, victim.z) < 120 &&
           los(w.x, w.z, victim.x, victim.z, w.stance, victim.stance)
@@ -1540,7 +1912,7 @@
     }
 
     function updateObjectives(dt) {
-      var alive = bodyList(null, true);
+      var alive = fightingList(null);
       for (var k = 0; k < objectives.length; k++) {
         var o = objectives[k];
         var us = 0,
@@ -1802,12 +2174,14 @@
         var damage = 140 * core * protection * posture;
         if (damage >= 1) {
           b.hp -= damage;
-          if (b.hp <= INCAPACITATED) b.hp = 0;
+          if (!CARE && b.hp <= INCAPACITATED) b.hp = 0;
           b.hitFlash = 0.2;
           b.hitAt = time;
           stats.grenadeHits++;
           rt.signal(b.idx, damage > 18 ? 'hit' : 'suppressed', { x: g.tx, z: g.tz });
           bloodAt(b.x, b.z, Math.atan2(b.x - g.tx, b.z - g.tz), damage > 40 ? 1.4 : 0.8);
+          var gDown = CARE && b.hp > 0 && b.hp <= INCAPACITATED && !b.downed;
+          if (b.hp > 0) woundBleed(b, 'blast', damage, g.side);
           if (damage > 12)
             sound({
               kind: 'flesh',
@@ -1815,7 +2189,7 @@
               z: b.z,
               side: b.side,
               from: b.idx,
-              pain: b.hp <= 0 ? 'down' : 'wounded'
+              pain: b.hp <= 0 || gDown ? 'down' : 'wounded'
             });
           if (b.hp <= 0) {
             kill(b, { side: g.side, x: g.tx, z: g.tz });
@@ -1823,7 +2197,7 @@
               stats.grenadeKills++;
               rt.metrics.grenadeKills++;
             }
-          }
+          } else if (gDown) downBody(b, { side: g.side }, 'blast');
         } else {
           rt.signal(b.idx, 'suppressed', { x: g.tx, z: g.tz });
         }
@@ -1895,6 +2269,12 @@
        men never share ground, whatever the AI asked for. Deterministic order. */
     var BODY_GAP = 1.1, // m: hard clearance, never violated
       SPREAD = 2.0; // m: closer than this, men who have stopped open up slowly
+    /* A shove is a step like any other: through no wall, and not into the
+       blast of a live friendly grenade (a man standing at its 13 m edge
+       was nudged 4 cm inside by the interval spacing). */
+    function shoveOk(m, x, z) {
+      return canStep(m.x, m.z, x, z) && friendlyGrenadeSafe(m, x, z);
+    }
     function separate() {
       var all = bodyList(null, true);
       for (var pass = 0; pass < 2; pass++) {
@@ -1912,14 +2292,15 @@
             if (d >= BODY_GAP) {
               // Not overlapping, just too close: men who have stopped open up
               // an interval slowly (0.5 m/s). Men on the move are left alone.
-              if (pass || a.moving || c.moving) continue;
+              // Not from a man lying wounded: his helper kneels right beside him.
+              if (pass || a.moving || c.moving || a.downed || c.downed) continue;
               var sx = (dx / d) * 0.05,
                 sz = (dz / d) * 0.05;
-              if (canStep(a.x, a.z, a.x + sx, a.z + sz)) {
+              if (!a.downed && shoveOk(a, a.x + sx, a.z + sz)) {
                 a.x += sx;
                 a.z += sz;
               }
-              if (canStep(c.x, c.z, c.x - sx, c.z - sz)) {
+              if (!c.downed && shoveOk(c, c.x - sx, c.z - sz)) {
                 c.x -= sx;
                 c.z -= sz;
               }
@@ -1935,22 +2316,25 @@
               nz = dz / d;
             }
             var push = (BODY_GAP - d) / 2 + 0.01;
-            // A man who is moving yields less than one standing still.
-            var wa = a.moving ? 0.35 : 1,
-              wc = c.moving ? 0.35 : 1,
+            /* A man who is moving yields less than one standing still. A man
+               lying wounded does not yield at all: nobody stands on him, and
+               the other takes the whole push. */
+            if (a.downed && c.downed) continue;
+            var wa = a.downed ? 0 : a.moving ? 0.35 : 1,
+              wc = c.downed ? 0 : c.moving ? 0.35 : 1,
               ws = wa + wc;
             var pa = (push * 2 * wa) / ws,
               pc = (push * 2 * wc) / ws;
-            var aOk = canStep(a.x, a.z, a.x + nx * pa, a.z + nz * pa);
-            var cOk = canStep(c.x, c.z, c.x - nx * pc, c.z - nz * pc);
+            var aOk = shoveOk(a, a.x + nx * pa, a.z + nz * pa);
+            var cOk = shoveOk(c, c.x - nx * pc, c.z - nz * pc);
             /* If one man is pinned against a wall the other takes the whole
                push, but only if that larger step is itself clear: the
                approval for the smaller push was reused before, and put a man
                inside a wall's clearance. */
-            if (aOk && !cOk) {
-              if (canStep(a.x, a.z, a.x + nx * (pa + pc), a.z + nz * (pa + pc))) pa += pc;
-            } else if (cOk && !aOk) {
-              if (canStep(c.x, c.z, c.x - nx * (pc + pa), c.z - nz * (pc + pa))) pc += pa;
+            if (aOk && !cOk && !a.downed) {
+              if (shoveOk(a, a.x + nx * (pa + pc), a.z + nz * (pa + pc))) pa += pc;
+            } else if (cOk && !aOk && !c.downed) {
+              if (shoveOk(c, c.x - nx * (pc + pa), c.z - nz * (pc + pa))) pc += pa;
             }
             if (aOk) {
               a.x += nx * pa;
@@ -1974,11 +2358,34 @@
       }
       var all = bodyList(null, false);
       if ((Math.round(time / dt) & 1) === 1) all.reverse();
+      /* Everyone's starting point first: a man dragged by another moves in
+         the dragger's turn, which may come before or after his own. */
+      for (var p0 = 0; p0 < all.length; p0++) {
+        var b0 = all[p0];
+        if (!b0.alive) continue;
+        b0.previous = {
+          x: b0.x,
+          z: b0.z,
+          heading: b0.heading,
+          aimHeading: b0.aimHeading,
+          travel: b0.travel || 0
+        };
+        if (b0.downed) {
+          b0.moving = false;
+          b0.moved = { x: b0.x, z: b0.z };
+        }
+      }
       for (var k = 0; k < all.length; k++) {
         var b = all[k];
         if (!b.alive) continue;
-        b.previous = { x: b.x, z: b.z, heading: b.heading, aimHeading: b.aimHeading, travel: b.travel || 0 };
+        if (b.downed) {
+          careDowned(b, dt);
+          continue;
+        }
         var it = rt.intent(b.idx);
+        // Who he is going to help: his move may come right up to that man.
+        var careIdx = it.treat >= 0 ? it.treat : it.drag >= 0 ? it.drag : -1;
+        b.careFor = careIdx >= 0 ? rt.ext[careIdx] : null;
         // Posture changes take time to draw: remember where he came from.
         if (it.stance !== b.stance) {
           b.stanceFrom = b.stance;
@@ -1998,6 +2405,10 @@
         if (it.throw) throwGrenade(b, it);
         if (it.smoke) throwSmoke(b, it);
         b.moved = { x: b.x, z: b.z }; // where his own movement left him
+        if (CARE) {
+          careActions(b, it);
+          careFighting(b, dt);
+        }
       }
       separate();
       /* Nobody covers more than a sprint's worth of ground in a tick, even
@@ -2042,8 +2453,8 @@
     }
 
     function sampleHistory() {
-      var us = bodyList(0, true).length,
-        ge = bodyList(1, true).length;
+      var us = fightingList(0).length,
+        ge = fightingList(1).length;
       stats.history.push({
         t: +time.toFixed(0),
         us: us,
@@ -2057,15 +2468,17 @@
     }
 
     function checkEnd() {
-      var us = bodyList(0, true).length,
-        ge = bodyList(1, true).length;
+      // A side with nobody left on his feet has lost, wounded or not.
+      var us = fightingList(0).length,
+        ge = fightingList(1).length;
       if (us === 0 || ge === 0 || time >= duration) {
         ended = true;
         if (us === 0 && ge > 0) winner = 'ge';
         else if (ge === 0 && us > 0) winner = 'us';
         else {
-          var usScore = stats.kills.us,
-            geScore = stats.kills.ge;
+          // Men put out of the fight: the dead and the wounded lying out.
+          var usScore = stats.kills.us + downedNow(1),
+            geScore = stats.kills.ge + downedNow(0);
           for (var k = 0; k < objectives.length; k++) {
             if (objectives[k].owner === 'us') usScore += 20;
             if (objectives[k].owner === 'ge') geScore += 20;
@@ -2073,6 +2486,10 @@
           winner = usScore === geScore ? 'draw' : usScore > geScore ? 'us' : 'ge';
         }
       }
+    }
+
+    function downedNow(side) {
+      return bodyList(side, true).length - fightingList(side).length;
     }
 
     function sampleTactical() {
@@ -2135,8 +2552,8 @@
     }
 
     function summary() {
-      var us = bodyList(0, true).length,
-        ge = bodyList(1, true).length;
+      var us = fightingList(0).length,
+        ge = fightingList(1).length;
       var perSide = squadCount * perSquad;
       var traceCounts = Object.create(null);
       for (var k = 0; k < rt.traces.length; k++) {
@@ -2150,6 +2567,13 @@
         ended: ended,
         winner: winner,
         alive: { us: us, ge: ge, total: perSide * 2 },
+        down: { us: downedNow(0), ge: downedNow(1) },
+        care: stats.care,
+        estimate: {
+          displacements: rt.metrics.displacements,
+          replans: rt.metrics.estimateReplans,
+          culminations: rt.metrics.culminations
+        },
         kills: stats.kills,
         shots: stats.shots,
         hits: stats.hits,
@@ -2213,6 +2637,7 @@
       los: los,
       coverInfo: coverInfo,
       bodyList: bodyList,
+      fightingList: fightingList,
       get time() {
         return time;
       },

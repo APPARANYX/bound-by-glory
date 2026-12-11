@@ -259,7 +259,28 @@
       'squadSmokeAt',
       // where suppressive fire is aimed: the believed enemy position
       'fireX',
-      'fireZ'
+      'fireZ',
+      /* Casualty care: the friendly casualty he knows of (from the world's
+         observation: seen, or heard calling), and how bad he is. */
+      'casX',
+      'casZ',
+      'casAt',
+      'casBleed',
+      /* Running estimate: what his fire achieved (hits he saw land, enemies
+         he saw fall), when he last saw an enemy, and the window he is
+         judging. Squads use the same fields for their own window. */
+      'hitsScored',
+      'downsSeen',
+      'shotsFired',
+      'sawAt',
+      'estAt',
+      'estHits',
+      'estShots',
+      'estHp',
+      'estDist',
+      'estBad',
+      'displacedAt',
+      'culminatedAt'
     ];
     var i32 = [
       'kind',
@@ -295,7 +316,13 @@
       'peekUp',
       'throw',
       'smoke',
-      'grenFriendly'
+      'grenFriendly',
+      'casSub', // body index of the casualty he knows of, -1 none
+      'casDowned',
+      'treat', // intent: treat this casualty (index), -1 none
+      'drag', // intent: drag this casualty (index), -1 none
+      'dragDone', // the man he last dragged to shelter: left for the medic
+      'estVerdict' // running estimate: 0 ok, 1 blind, 2 losing, 3 stalled, 4 losing exchange, 5 culminated
     ];
     this.f = {};
     this.i = {};
@@ -308,6 +335,10 @@
       this.i.desiredStance[c] = -1;
       this.i.cornerId[c] = -1;
       this.i.cornerCleared[c] = -1;
+      this.i.casSub[c] = -1;
+      this.i.treat[c] = -1;
+      this.i.drag[c] = -1;
+      this.i.dragDone[c] = -1;
       this.children[c] = [];
       this.actionName[c] = 'idle';
     }
@@ -371,8 +402,16 @@
       seenDeaths: 0,
       grenadesThrown: 0,
       grenadeKills: 0,
-      smokesThrown: 0
+      smokesThrown: 0,
+      treatStarts: 0,
+      dragStarts: 0,
+      displacements: 0,
+      estimateReplans: 0,
+      culminations: 0
     };
+    // Which echelon-specific features are on (world opts care / estimate).
+    this.flags = { care: true, estimate: true };
+    this.culminated = []; // squad -> { obj, t }: the objective its attack culminated on
   }
 
   Runtime.prototype.idOf = function (extId) {
@@ -634,6 +673,18 @@
       I.grenFriendly[i] = o.grenade.friendly ? 1 : 0;
     }
     var vis = o.visible || [];
+    if (vis.length) f.sawAt[i] = this.t;
+    /* A friendly casualty he knows of: seen, or heard calling for help. The
+       world says which one is his to help; a new one is news. */
+    if (o.casualty) {
+      if (I.casSub[i] !== o.casualty.sub) fresh = true;
+      I.casSub[i] = o.casualty.sub;
+      I.casDowned[i] = o.casualty.downed ? 1 : 0;
+      f.casX[i] = o.casualty.x;
+      f.casZ[i] = o.casualty.z;
+      f.casBleed[i] = o.casualty.bleed;
+      f.casAt[i] = this.t;
+    }
     for (var v = 0; v < vis.length; v++) {
       var e = vis[v];
       var isNew = this.upsertTrack(i, e.sub, e.x, e.z, e.vx || 0, e.vz || 0, 1, SRC.seen);
@@ -666,17 +717,37 @@
     var f = this.f,
       I = this.i;
     data = data || {};
-    if (type === 'death') {
+    if (type === 'death' || type === 'incapacitated') {
+      /* Dead, or down: lying wounded, out of the fight. Either way he no
+         longer thinks, fights or holds a place; the world keeps his body. */
       if (!I.alive[i]) return;
       I.alive[i] = 0;
       I.move[i] = 0;
       I.fire[i] = 0;
-      this.actionName[i] = 'dead';
+      I.treat[i] = -1;
+      I.drag[i] = -1;
+      f.coverSetAt[i] = 0;
+      this.actionName[i] = type === 'death' ? 'dead' : 'down';
       return;
     }
     if (!I.alive[i]) return;
+    if (type === 'hitConfirmed') {
+      // He saw his aimed shot strike. Feedback only: no new decision.
+      f.hitsScored[i]++;
+      return;
+    }
+    if (type === 'treated') {
+      // The man he was helping is patched up.
+      if (I.casSub[i] === data.sub) {
+        I.casSub[i] = -1;
+        f.casAt[i] = 0;
+      }
+      return;
+    }
     if (type === 'down') {
-      /* A seen death retires the track. An unseen death changes nothing. */
+      /* A seen death (or a man seen going down) retires the track. An
+         unseen one changes nothing. */
+      f.downsSeen[i]++;
       var base = i * TRACKS;
       for (var k = 0; k < TRACKS; k++)
         if (this.tr.sub[base + k] === data.sub) {
@@ -920,7 +991,8 @@
         stress: d.stress,
         contact: d.contact || null,
         objective: d.objective || null,
-        status: d.status || null
+        status: d.status || null,
+        culminated: d.culminated || null
       };
       this.schedule(to, this.t + 0.1);
     } else if (m.kind === 'objective') {
@@ -1195,6 +1267,11 @@
       this.trace(i, this.actionName[i], 'continue');
     }
     var act = table[current];
+    // Care intents last one decision: the action that wants them sets them.
+    if (I.kind[i] === KIND.SOLDIER) {
+      I.treat[i] = -1;
+      I.drag[i] = -1;
+    }
     if (act.run) act.run(c);
     if (this.tactics.post) this.tactics.post(c);
     if (rows && this.tactics.record) {
@@ -1280,6 +1357,8 @@
       out.throw = 0;
       out.smoke = 0;
       out.smokeRequest = null;
+      out.treat = -1;
+      out.drag = -1;
       return out;
     }
     var I = this.i;
@@ -1306,6 +1385,8 @@
     out.smokeZ = this.f.smokeZ[i];
     out.smokes = this.f.smokes[i];
     out.stress = this.f.stress[i];
+    out.treat = I.treat[i];
+    out.drag = I.drag[i];
     return out;
   };
 

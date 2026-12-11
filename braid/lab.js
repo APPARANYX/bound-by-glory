@@ -319,12 +319,15 @@
   function makeBattle(which) {
     var sc = scenario();
     var doctrine = DOCTRINES[el('doctrine').value].doctrine;
-    var config = null;
+    var config = null,
+      flags = { care: true, estimate: true };
     if (which === 'B') {
       var v = el('variant').value;
       if (v === 'cautious') doctrine = DOCTRINES.cautious.doctrine;
       else if (v === 'aggressive') doctrine = DOCTRINES.aggressive.doctrine;
       else if (v === 'slow-comms') config = { radioDelay: 4.5, voiceBase: 0.5, voicePerMetre: 0.03 };
+      else if (v === 'no-care') flags.care = false;
+      else if (v === 'no-estimate') flags.estimate = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
@@ -335,7 +338,9 @@
       enemySquads: sc.enemySquads,
       perSquad: sc.perSquad,
       doctrine: doctrine,
-      config: config
+      config: config,
+      care: flags.care,
+      estimate: flags.estimate
     });
   }
 
@@ -828,12 +833,50 @@
         b.time,
         'body'
       );
+    /* A man down: the blood pool spreads under him while he bleeds, and
+       stops when a medic has dressed him. */
+    for (var dw = 0; dw < liveList.length; dw++) {
+      var dn2 = liveList[dw].body;
+      if (!dn2.downed) continue;
+      var poolAge = Math.min(1, ((dn2.stabilized ? dn2.downedAt + 20 : b.time) - dn2.downedAt) / 60),
+        pr2 = Math.max(2.5, (0.4 + 0.8 * Math.max(0, poolAge)) * scale);
+      ctx.fillStyle = 'rgba(96,10,10,.72)';
+      ctx.beginPath();
+      ctx.ellipse(
+        liveList[dw].p[0] + pr2 * 0.2,
+        liveList[dw].p[1] + pr2 * 0.3,
+        pr2,
+        pr2 * 0.75,
+        0.4,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
     for (var n = 0; n < liveList.length; n++) {
       var body = liveList[n].body,
         pose = liveList[n].pose;
       var bp = liveList[n].p,
         it = b.rt.intent(body.idx);
       BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
+      if (body.downed) {
+        /* Over a man down: a red cross while he waits for help (blinking),
+           a white one once he is dressed, and the medic's progress. */
+        var mk = Math.max(3, Math.min(6, 0.9 * scale)),
+          my = bp[1] - Math.max(9, 1.6 * scale);
+        if (!body.stabilized && body.treatT > 0) {
+          ctx.strokeStyle = '#f1efe6';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(bp[0], my, mk + 2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, body.treatT / 8));
+          ctx.stroke();
+        }
+        if (body.stabilized || Math.floor(b.time * 2) % 2 === 0) {
+          ctx.fillStyle = body.stabilized ? '#f1efe6' : '#d23a2f';
+          ctx.fillRect(bp[0] - mk, my - mk / 3, mk * 2, (mk * 2) / 3);
+          ctx.fillRect(bp[0] - mk / 3, my - mk, (mk * 2) / 3, mk * 2);
+        }
+      }
       if (body.hp < 70) {
         ctx.fillStyle = '#3a2020';
         ctx.fillRect(bp[0] - 7, bp[1] + 11, 14, 2);
@@ -947,6 +990,31 @@
         s.hitsBy ? s.hitsBy.head + ' / ' + s.hitsBy.torso + ' / ' + s.hitsBy.arm + ' / ' + s.hitsBy.leg : '-'
       ) +
       row('smoke grenades', s.smokes) +
+      (s.care
+        ? row(
+            'down now (wounded, out of the fight)',
+            '<span class="us">' + s.down.us + '</span> / <span class="ge">' + s.down.ge + '</span>'
+          ) +
+          row(
+            'went down / died of wounds',
+            s.care.downed.us + s.care.downed.ge + ' / ' + (s.care.diedOfWounds.us + s.care.diedOfWounds.ge)
+          ) +
+          row(
+            'saved by medics US / GE',
+            '<span class="us">' +
+              s.care.saved.us +
+              '</span> / <span class="ge">' +
+              s.care.saved.ge +
+              '</span>'
+          ) +
+          row('wounds dressed / men dragged to cover', s.care.treated + ' / ' + s.care.drags)
+        : '') +
+      (s.estimate
+        ? row(
+            'running estimate: repositions / squad replans / culminated',
+            s.estimate.displacements + ' / ' + s.estimate.replans + ' / ' + s.estimate.culminations
+          )
+        : '') +
       row('objectives', objectiveText(s)) +
       row('captures', s.captures.length);
     el('tactical').innerHTML =
@@ -979,7 +1047,13 @@
       if (ex) {
         var html = '';
         html += row('id', ex.id + ' · ' + ex.kind);
-        html += row('action', ex.action + (ex.commitmentLeft ? ' · commit ' + ex.commitmentLeft + 's' : ''));
+        var nowAct = b.rt.actionName[idx];
+        html += row(
+          'action',
+          nowAct === 'down' || nowAct === 'dead'
+            ? nowAct
+            : ex.action + (ex.commitmentLeft ? ' · commit ' + ex.commitmentLeft + 's' : '')
+        );
         html += row('contact / pressure', ex.contact + ' / ' + ex.pressure);
         html += row('strength / morale', ex.strength + ' / ' + ex.morale);
         html += row('stress / friends', ex.stress + ' / ' + ex.friends);
@@ -1015,8 +1089,35 @@
               ' · ' +
               ex.task.posture
           );
+        html += row(
+          'running estimate',
+          ex.estimate || 'effective',
+          ex.estimate && ex.estimate !== 'effective' ? 'bad' : ''
+        );
         if (ex.kind === 'soldier') {
-          html += row('hp / ammo', snap.hp + ' / ' + (b.bodies[selected] ? b.bodies[selected].ammo : '?'));
+          var cb = b.bodies[selected];
+          if (cb && cb.role === 4) html += row('role', 'medic (unarmed)');
+          if (cb && cb.downed)
+            html += row(
+              'condition',
+              cb.stabilized
+                ? 'down, dressed: out of the fight'
+                : 'down, bleeding: ' + cb.hp.toFixed(0) + ' hp left',
+              cb.stabilized ? '' : 'bad'
+            );
+          else if (cb && cb.bleedMinor + cb.bleedMajor > 0)
+            html += row('bleeding', (cb.bleedMinor + cb.bleedMajor).toFixed(2) + ' hp/s', 'bad');
+          if (ex.casualty)
+            html += row(
+              'casualty',
+              '#' +
+                ex.casualty.sub +
+                (ex.casualty.downed ? ' down' : ' wounded') +
+                ' · ' +
+                ex.casualty.distance +
+                ' m'
+            );
+          html += row('hp / ammo', cb.hp.toFixed(0) + ' / ' + (cb ? cb.ammo : '?'));
           html += row('grenades', b.rt.f.grenades[idx]);
           html += row('smoke', b.rt.f.smokes[idx]);
           var wb = b.bodies[selected];
@@ -1113,6 +1214,21 @@
         cmp('alive US', sa.alive.us, sb.alive.us) +
         cmp('alive GE', sa.alive.ge, sb.alive.ge) +
         cmp('kills US/GE', sa.kills.us + '/' + sa.kills.ge, sb.kills.us + '/' + sb.kills.ge) +
+        cmp(
+          'saved by medics',
+          sa.care ? sa.care.saved.us + sa.care.saved.ge : 0,
+          sb.care ? sb.care.saved.us + sb.care.saved.ge : 0
+        ) +
+        cmp(
+          'died of wounds',
+          sa.care ? sa.care.diedOfWounds.us + sa.care.diedOfWounds.ge : 0,
+          sb.care ? sb.care.diedOfWounds.us + sb.care.diedOfWounds.ge : 0
+        ) +
+        cmp(
+          'repositions / culminated',
+          sa.estimate.displacements + ' / ' + sa.estimate.culminations,
+          sb.estimate.displacements + ' / ' + sb.estimate.culminations
+        ) +
         cmp('grenades', sa.grenades, sb.grenades) +
         cmp('smoke', sa.smokes, sb.smokes) +
         cmp(

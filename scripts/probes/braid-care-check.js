@@ -1,0 +1,240 @@
+#!/usr/bin/env node
+/* Offline contract fixtures for BRAID casualty care and the running estimate.
+ * Run: node scripts/probes/braid-care-check.js
+ * World fixtures freeze cognition (rt.tactics = null) and set intents by hand,
+ * so each check isolates one world rule. No browser, CI or benchmark.
+ */
+'use strict';
+const assert = require('node:assert/strict');
+const path = require('path');
+const root = process.env.BRAID_ROOT
+  ? path.resolve(process.env.BRAID_ROOT)
+  : path.resolve(__dirname, '..', '..');
+const W = require(path.join(root, 'braid', 'world.js'));
+const Terrain = require(path.join(root, 'braid', 'terrain.js'));
+let failed = 0;
+function check(name, fn) {
+  try {
+    fn();
+    console.log('PASS ' + name);
+  } catch (e) {
+    failed++;
+    console.log('FAIL ' + name + ': ' + e.message);
+  }
+}
+// A US squad of six (m5 is its medic) and a GE squad of six, cognition frozen,
+// the Germans moved far off unless a fixture needs them.
+function fixture(opts) {
+  const b = W.createBattle(
+    Object.assign(
+      { seed: 7, scenario: 'duel', squads: 1, enemySquads: 1, perSquad: 6, duration: 600 },
+      opts || {}
+    )
+  );
+  b.rt.tactics = null;
+  const us = b.order.filter(id => id.startsWith('us-')).map(id => b.bodies[id]);
+  const ge = b.order.filter(id => id.startsWith('ge-')).map(id => b.bodies[id]);
+  us.forEach((m, k) => place(b, m, 100 + k * 6, 100));
+  ge.forEach((m, k) => place(b, m, 100 + k * 6, 400));
+  return { b, us, ge };
+}
+function place(b, m, x, z) {
+  m.x = x;
+  m.z = z;
+  m.previous = null;
+  b.rt.f.x[m.idx] = x;
+  b.rt.f.z[m.idx] = z;
+  b.rt.i.move[m.idx] = 0;
+  b.rt.i.fire[m.idx] = 0;
+}
+function steps(b, n) {
+  for (let k = 0; k < n; k++) b.step();
+}
+// Bleed a man to the threshold so the world puts him down, then set his bleeding.
+function downMan(b, m, bleed) {
+  m.hp = 20.04;
+  m.bleedMajor = 0.5;
+  for (let k = 0; k < 10 && !m.downed; k++) b.step();
+  assert.equal(m.downed, true, 'fixture could not put ' + m.id + ' down');
+  m.bleedMajor = bleed;
+  m.bleedMinor = 0;
+}
+
+check('the last man of a full squad is an unarmed medic', () => {
+  const { us } = fixture();
+  assert.equal(us[5].role, 4);
+  assert.equal(us[5].ammo, 0);
+  assert.ok(us.slice(0, 5).every(m => m.role !== 4 && m.ammo > 0));
+});
+
+check('a man bled to 20 hp goes down: alive, out of the fight, not a target', () => {
+  const { b, us, ge } = fixture();
+  const man = us[2];
+  downMan(b, man, 0.01);
+  assert.equal(man.alive, true);
+  assert.equal(b.rt.actionName[man.idx], 'down');
+  assert.equal(b.rt.i.alive[man.idx], 0);
+  assert.equal(b.summary().alive.us, 5, 'a man down is not counted as fighting');
+  // A German at 30 m with him in view and an aimed intent: no shot leaves.
+  const g = ge[0];
+  place(b, g, man.x, man.z + 30);
+  g.heading = Math.PI;
+  b.rt.i.fire[g.idx] = 1;
+  b.rt.i.target[g.idx] = man.idx;
+  b.rt.i.hasAim[g.idx] = 1;
+  b.rt.f.aimHeading[g.idx] = Math.PI;
+  const shots = b.stats.shots;
+  steps(b, 5);
+  assert.equal(g.visible.has(man.idx), false, 'a man down is not perceived as a target');
+  assert.equal(b.stats.shots, shots);
+});
+
+check('a man down and not dressed dies of his wounds, credited to the enemy', () => {
+  const { b, us } = fixture();
+  const man = us[1];
+  man.woundSide = 1;
+  downMan(b, man, 4);
+  const kills = b.stats.kills.ge;
+  steps(b, 120); // 20 hp at half of 4 hp/s: 10 s
+  assert.equal(man.alive, false);
+  assert.equal(b.stats.care.diedOfWounds.us, 1);
+  assert.equal(b.stats.kills.ge, kills + 1);
+});
+
+check('a medic beside a man down dresses him in 8 s, not before', () => {
+  const { b, us } = fixture();
+  const man = us[1],
+    medic = us[5];
+  downMan(b, man, 0.05);
+  place(b, medic, man.x + 1.3, man.z);
+  b.rt.i.treat[medic.idx] = man.idx;
+  steps(b, 78);
+  assert.equal(man.stabilized, false, 'not before 8 s');
+  steps(b, 3);
+  assert.equal(man.stabilized, true);
+  assert.equal(man.bleedMajor + man.bleedMinor, 0);
+  assert.equal(b.stats.care.saved.us, 1);
+  const hp = man.hp;
+  steps(b, 50);
+  assert.equal(man.hp, hp, 'a dressed man no longer bleeds');
+  assert.equal(man.alive, true);
+});
+
+check('a medic too far away, or moving, does not treat', () => {
+  const { b, us } = fixture();
+  const man = us[1],
+    medic = us[5];
+  downMan(b, man, 0.05);
+  place(b, medic, man.x + 3, man.z);
+  b.rt.i.treat[medic.idx] = man.idx;
+  steps(b, 100);
+  assert.equal(man.stabilized, false);
+  assert.ok(!(man.treatT > 0));
+});
+
+check('a dragged man moves only by legal steps, and never through a wall', () => {
+  const { b, us } = fixture();
+  const man = us[1],
+    drag = us[3];
+  // A concrete wall 3 m east of the line the dragger walks along.
+  b.terrain.features.push({ type: 'cwall', x: 106, z: 120, hw: 0.4, hd: 12, a: 0, h: 2 });
+  downMan(b, man, 0.02);
+  place(b, drag, man.x, man.z + 1.2);
+  b.rt.i.drag[drag.idx] = man.idx;
+  b.rt.i.move[drag.idx] = 1;
+  b.rt.i.moveMode[drag.idx] = 1;
+  b.rt.f.intentX[drag.idx] = man.x + 12; // across the wall: he must go round
+  b.rt.f.intentZ[drag.idx] = man.z + 20;
+  let moved = 0;
+  for (let k = 0; k < 250; k++) {
+    const px = man.x,
+      pz = man.z;
+    b.step();
+    const step = Math.hypot(man.x - px, man.z - pz);
+    moved += step;
+    assert.ok(step <= 0.47 + 1e-9, 'casualty step ' + step);
+    assert.ok(b.terrain.free(man.x, man.z, 0.6), 'casualty inside a solid');
+    assert.ok(!b.terrain.segmentBlocked(px, pz, man.x, man.z, 0), 'casualty crossed a wall');
+    if (drag.dragging) assert.ok(Math.hypot(drag.x - man.x, drag.z - man.z) < 2.4);
+  }
+  assert.ok(moved > 3, 'he was actually dragged (' + moved.toFixed(2) + ' m)');
+  assert.ok(b.stats.care.drags >= 1);
+  const dragSpeed = Math.hypot(drag.x - drag.previous.x, drag.z - drag.previous.z) / b.dt;
+  assert.ok(dragSpeed <= 0.9 + 1e-6, 'dragger held to 0.9 m/s');
+});
+
+check('a medic never fires', () => {
+  const { b, us, ge } = fixture();
+  const medic = us[5],
+    g = ge[0];
+  place(b, g, medic.x, medic.z + 40);
+  medic.heading = 0;
+  b.rt.i.fire[medic.idx] = 1;
+  b.rt.i.target[medic.idx] = g.idx;
+  b.rt.i.hasAim[medic.idx] = 1;
+  steps(b, 30);
+  assert.equal(b.stats.shots, 0);
+});
+
+check('care:false restores the old model: no medic, no bleeding, 20 hp is dead', () => {
+  const { b, us } = fixture({ care: false });
+  assert.ok(us.every(m => m.role !== 4));
+  const live = W.createBattle({ seed: 3, scenario: 'meeting', duration: 300, care: false });
+  while (!live.ended) live.step();
+  assert.equal(live.stats.care.downed.us + live.stats.care.downed.ge, 0);
+  assert.ok(live.stats.kills.us + live.stats.kills.ge > 0);
+  assert.ok(
+    live.bodyList(null, false).every(m => !m.downed && m.bleedMajor === 0 && m.bleedMinor === 0),
+    'nobody bleeds without care'
+  );
+});
+
+check('firing positions are hidden when down and see the threat when up', () => {
+  const b = W.createBattle({ seed: 42, scenario: 'countryside', duration: 1 }),
+    T = b.terrain;
+  let n = 0,
+    s = 1;
+  const r = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (let k = 0; k < 400; k++) {
+    const body = { id: 'probe', x: 100 + r() * 1000, z: 100 + r() * 1000, stance: 'crouch' };
+    const a = r() * 6.283,
+      tx = body.x + Math.sin(a) * (40 + r() * 60),
+      tz = body.z + Math.cos(a) * (40 + r() * 60);
+    const res = T.coverInfo(body, tx, tz, 25, Math.sin(a), Math.cos(a), { near: true, fire: true });
+    for (const sp of res.spots) {
+      n++;
+      assert.equal(T.los(sp.x, sp.z, tx, tz, T.eye(sp.x, sp.z, sp.stance), 1.55), false, 'visible when down');
+      assert.equal(T.los(sp.x, sp.z, tx, tz, T.eye(sp.x, sp.z, sp.fire), 1.55), true, 'blind when up');
+    }
+  }
+  assert.ok(n > 50, 'enough positions sampled (' + n + ')');
+});
+
+check('estimate:false: no running estimate, no repositions, no culmination', () => {
+  const b = W.createBattle({ seed: 7, scenario: 'meeting', duration: 300, estimate: false });
+  while (!b.ended) b.step();
+  assert.equal(b.rt.metrics.displacements + b.rt.metrics.estimateReplans + b.rt.metrics.culminations, 0);
+  assert.equal(b.rt.stats.byAction.estimate || 0, 0);
+});
+
+check('the running estimate repositions a man at most once in 20 s', () => {
+  const b = W.createBattle({ seed: 7, scenario: 'meeting', duration: 600 }),
+    last = Object.create(null);
+  let moves = 0;
+  while (!b.ended) {
+    const n0 = b.rt.traces.length;
+    b.step();
+    for (const tr of b.rt.traces.slice(Math.max(0, n0 - 1))) {
+      if (tr._c || tr.action !== 'estimate' || !/^reposition/.test(tr.why)) continue;
+      tr._c = 1;
+      moves++;
+      if (last[tr.id] != null)
+        assert.ok(tr.t - last[tr.id] >= 20 - 1e-6, tr.id + ' repositioned twice in 20 s');
+      last[tr.id] = tr.t;
+    }
+  }
+  assert.ok(moves > 0, 'repositions happen in a real battle');
+});
+
+console.log(failed + ' care contract failures');
+process.exitCode = failed ? 1 : 0;

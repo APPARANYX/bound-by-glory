@@ -360,6 +360,12 @@
       },
       clear: function () {
         return 'clearHouse';
+      },
+      displace: function () {
+        return 'reposition';
+      },
+      drag: function () {
+        return 'woundedFriend';
       }
     };
     function watchSoldiers(battle, L, speed) {
@@ -461,6 +467,8 @@
           grenadeThrow(e, L, n);
           if (e.from != null) voice(battle, e.from, 'grenadeOut', L, n);
         } else if (e.kind === 'explosion') explosion(e, L, n);
+        // "Man down!" from a friend, "Medic!" from a man lying wounded.
+        else if (e.kind === 'callout' && e.from != null) voice(battle, e.from, e.event, L, n);
         else if (e.kind === 'reload') {
           reload(e, L, n, speed);
           if (hash(n) < 0.35) voice(battle, e.from, 'reload', L, n);

@@ -21,7 +21,8 @@
   'use strict';
 
   var K = Braid.KIND;
-  var ROLE = { rifleman: 0, gunner: 1, scout: 2, sergeant: 3 };
+  // The medic (aid man, Sanitäter) carries no rifle or grenades: he treats and drags casualties.
+  var ROLE = { rifleman: 0, gunner: 1, scout: 2, sergeant: 3, medic: 4 };
   /* A good standing throw: about 35 m for the Mk II, a little more for the
      M24 stick grenade. Beyond 20 m only against men in cover (see post). */
   var GRENADE_REACH = 36;
@@ -232,7 +233,68 @@
       )
         c.inTask = true;
     }
+    /* The casualty he knows of, from this look (the world refreshes it
+       every tick while he can see or hear the man). */
+    if (I.kind[i] === K.SOLDIER && I.casSub[i] >= 0 && t - f.casAt[i] <= 0.5)
+      c.casualty = {
+        sub: I.casSub[i],
+        x: f.casX[i],
+        z: f.casZ[i],
+        downed: !!I.casDowned[i],
+        bleed: f.casBleed[i],
+        d: dist(c.x, c.z, f.casX[i], f.casZ[i])
+      };
     return c;
+  }
+  // Running estimate verdicts (I.estVerdict), as the lab names them.
+  var VERDICT = ['effective', 'blind', 'losing', 'stalled', 'losing exchange', 'culminated'];
+  function estimateOn(rt) {
+    return !rt.flags || rt.flags.estimate !== false;
+  }
+  /* A point beside a man, on the helper's side of him: where a medic kneels
+     or a dragger takes hold. Movement counts a goal within 0.9 m as
+     reached, and the body gap keeps the two 1.1 m apart, so aiming 0.6 m
+     from him leaves the helper 1.1-1.5 m away: within reach (1.6 m). */
+  function besideMan(c, cs) {
+    var dx = c.x - cs.x,
+      dz = c.z - cs.z,
+      l = Math.sqrt(dx * dx + dz * dz) || 1;
+    return { x: cs.x + (dx / l) * 0.6, z: cs.z + (dz / l) * 0.6 };
+  }
+  /* Haul a man down to shelter. The shelter point is chosen once (within
+     10 m, out of the threat's sight for a man lying down) and kept until he
+     lies on it or 20 s pass; the dragger walks to just beyond it, so it is
+     the casualty, trailing behind, who ends up in it. Returns false when
+     there is nothing to do: already sheltered, nowhere better, or done. */
+  function haulToShelter(c, cs) {
+    var rt = c.rt,
+      I = rt.i,
+      i = c.i,
+      goals = rt.dragGoal || (rt.dragGoal = []),
+      g = goals[i];
+    if (g && (g.sub !== cs.sub || c.t - g.t > 20)) g = goals[i] = null;
+    if (g && dist(cs.x, cs.z, g.x, g.z) < 1.0) {
+      goals[i] = null;
+      I.dragDone[i] = cs.sub;
+      return false;
+    }
+    if (!g) {
+      var sh = rt.adapter.shelterNear ? rt.adapter.shelterNear(cs.sub, c.threat.x, c.threat.z, 10) : null;
+      if (!sh || !sh.exposed || !sh.spot) {
+        I.dragDone[i] = cs.sub;
+        return false;
+      }
+      g = goals[i] = { sub: cs.sub, x: sh.spot.x, z: sh.spot.z, t: c.t };
+      if (rt.metrics) rt.metrics.dragStarts++;
+    }
+    var ux = g.x - cs.x,
+      uz = g.z - cs.z,
+      ul = Math.sqrt(ux * ux + uz * uz) || 1;
+    I.drag[i] = cs.sub;
+    I.treat[i] = -1;
+    I.desiredStance[i] = 1;
+    rt.move(i, g.x + (ux / ul) * 1.2, g.z + (uz / ul) * 1.2, 'walk');
+    return true;
   }
 
   function recordCoverWork(rt, result) {
@@ -794,7 +856,10 @@
         // Hysteresis: once he has gone to ground he stays down until he is
         // properly calmer, so he does not pop up and break again at once.
         var already = c.rt.actionName[c.i] === 'break';
-        return c.stress > (already ? 0.6 : c.doctrine.breakStress) || c.hp < c.doctrine.breakHp;
+        /* A medic is the man who goes forward when everyone else gets down:
+           he breaks only near the end of his nerve. */
+        var limit = c.role === ROLE.medic ? 0.97 : c.doctrine.breakStress;
+        return c.stress > (already ? 0.6 : limit) || c.hp < c.doctrine.breakHp;
       },
       score: function (c) {
         return 1.4 + c.stress * 0.3;
@@ -953,6 +1018,10 @@
            back, was the back-and-forth around contested farmhouses. Only a
            grenade or panic takes him out of it. */
         if (c.task && c.task.roleCode === TASK.clear) return 0;
+        /* A medic going to a man who is down takes cover on the way only
+           while still far off and under fire; the last 20 m he just goes. */
+        if (c.role === ROLE.medic && c.casualty && c.casualty.downed && (c.casualty.d <= 20 || !c.underFire))
+          return 0;
         if (holdingSpot(c)) return 0.92;
         // Halfway there: a run he started is a run he finishes.
         if (enRoute(c)) return 1.0;
@@ -1289,6 +1358,184 @@
           return;
         }
         c.rt.hold(c.i);
+      }
+    },
+    {
+      /* The medic. A man down comes first: he goes to him, crawling the
+         last of it if it is hot, and dresses the wound beside him (8 s; the
+         world runs the clock). If the man is lying in the open in front of
+         the enemy, he drags him into shelter first. A man still on his feet
+         who is bleeding is patched (5 s) when it is quiet enough. */
+      id: 'treat',
+      min: 1.0,
+      when: function (c) {
+        var cs = c.casualty;
+        return c.role === ROLE.medic && !!cs && (cs.downed || (cs.bleed > 0.05 && !c.underFire));
+      },
+      score: function (c) {
+        return c.casualty.downed ? 1.15 : 0.95;
+      },
+      why: function (c) {
+        return c.casualty.downed ? 'casualty-down' : 'patch-wounded';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          I = rt.i,
+          i = c.i,
+          cs = c.casualty;
+        I.treat[i] = cs.sub; // attending him: the world lets him come right up
+        if (cs.d > 1.6) {
+          /* Both of them under the enemy's eyes and the fire heavy: going
+             now only makes two casualties. He waits in cover on his way for
+             a lull, or for a rifleman to pull the man in. */
+          if (cs.downed && c.underFire && cs.d > 8 && c.threat && rt.adapter.shelterNear) {
+            var lie = rt.adapter.shelterNear(cs.sub, c.threat.x, c.threat.z, 1);
+            if (lie && lie.exposed) {
+              var hop = coverToward(c, cs.x, cs.z);
+              if (hop && dist(c.x, c.z, hop.x, hop.z) > 1.3) {
+                useCoverStance(c, hop);
+                moveTo(c, hop.x, hop.z, 'dash');
+              } else {
+                I.desiredStance[i] = 2;
+                rt.hold(i);
+              }
+              return;
+            }
+          }
+          var by = besideMan(c, cs);
+          I.desiredStance[i] = c.contact ? 1 : -1;
+          moveTo(c, by.x, by.z, c.contact && cs.d > 6 ? 'dash' : 'walk');
+          return;
+        }
+        // In the open in front of the enemy: into shelter first, then the dressing.
+        if (cs.downed && c.contact && c.threat && I.dragDone[i] !== cs.sub && haulToShelter(c, cs)) return;
+        I.treat[i] = cs.sub;
+        I.desiredStance[i] = c.underFire ? 2 : 1;
+        rt.hold(i);
+      }
+    },
+    {
+      /* "I've got him." A rifleman next to a comrade lying in the open under
+         fire hauls him into shelter (the world offers the man only to his
+         nearest rifleman within 15 m). Not on a bound or an entry: the
+         assault does not stop for the wounded; the medic comes. Once the
+         man is out of the line of fire he leaves him for the medic. */
+      id: 'drag',
+      min: 1.5,
+      when: function (c) {
+        var cs = c.casualty,
+          rc = c.task && c.task.roleCode;
+        return (
+          c.role !== ROLE.medic &&
+          !!cs &&
+          cs.downed &&
+          cs.d <= 15 &&
+          c.contact &&
+          !!c.threat &&
+          !c.wounded &&
+          c.stress < 0.85 &&
+          c.rt.i.dragDone[c.i] !== cs.sub &&
+          rc !== TASK.bound &&
+          rc !== TASK.clear &&
+          rc !== TASK.withdraw
+        );
+      },
+      score: function () {
+        return 1.03;
+      },
+      why: function () {
+        return 'drag-to-cover';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          I = rt.i,
+          i = c.i,
+          cs = c.casualty;
+        I.drag[i] = cs.sub;
+        if (cs.d > 1.6) {
+          var by = besideMan(c, cs);
+          I.desiredStance[i] = 1;
+          moveTo(c, by.x, by.z, cs.d > 4 ? 'dash' : 'walk');
+          return;
+        }
+        if (!haulToShelter(c, cs)) {
+          // Out of the line of fire (or nowhere better): the medic's now.
+          I.drag[i] = -1;
+          rt.hold(i);
+        }
+      }
+    },
+    {
+      /* Running estimate: "am I doing any good here?" A man who has been in
+         contact for 15 s and not once seen the enemy, nor fired to keep
+         their heads down, is out of the fight where he is (blind): he moves
+         to a firing position within 25 m, a spot hidden when he is down
+         that sees the enemy when he rises. A man being hit with nothing to
+         show for it (losing) moves to better shelter. At most once in 20 s,
+         and never off a bound, an entry or a withdrawal. */
+      id: 'displace',
+      min: 1.2,
+      when: function (c) {
+        var rt = c.rt,
+          f = rt.f,
+          I = rt.i,
+          i = c.i,
+          rc = c.task && c.task.roleCode;
+        if (!estimateOn(rt) || !c.contact || !c.threat) return false;
+        if (rc === TASK.bound || rc === TASK.clear || rc === TASK.withdraw) return false;
+        // On his way to the new position.
+        if (rt.actionName[i] === 'displace' && c.t - f.displacedAt[i] < 10) {
+          var held = heldSpot(c);
+          return !!held && dist(c.x, c.z, held.x, held.z) > 1.3;
+        }
+        return (I.estVerdict[i] === 1 || I.estVerdict[i] === 2) && c.t - f.displacedAt[i] > 20;
+      },
+      score: function () {
+        return 0.97;
+      },
+      why: function (c) {
+        return c.rt.i.estVerdict[c.i] === 2 ? 'losing-here' : 'cannot-see';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          f = rt.f,
+          I = rt.i,
+          i = c.i;
+        if (rt.actionName[i] === 'displace' && c.t - f.displacedAt[i] < 10) {
+          var held = heldSpot(c);
+          if (held) {
+            keepSpot(c);
+            moveTo(c, held.x, held.z, c.underFire ? 'dash' : 'walk');
+            return;
+          }
+        }
+        var blind = I.estVerdict[i] === 1,
+          d = orderDir(c.order || c.task),
+          res = rt.adapter.cover
+            ? rt.adapter.cover(rt.ext[i], c.threat.x, c.threat.z, 25, d.x, d.z, {
+                near: true,
+                fire: blind,
+                back: blind ? 0.5 : 0
+              })
+            : null,
+          spot = null;
+        recordCoverWork(rt, res);
+        if (res)
+          for (var k = 0; k < res.spots.length && !spot; k++)
+            if (dist(c.x, c.z, res.spots[k].x, res.spots[k].z) > 4) spot = res.spots[k];
+        f.displacedAt[i] = c.t;
+        I.estVerdict[i] = 0;
+        f.estAt[i] = 0; // a new position is judged afresh
+        if (!spot) {
+          rt.trace(i, 'estimate', blind ? 'no-firing-position' : 'no-better-cover');
+          rt.hold(i);
+          return;
+        }
+        commitSpot(c, spot);
+        useCoverStance(c, spot);
+        if (rt.metrics) rt.metrics.displacements++;
+        rt.trace(i, 'estimate', blind ? 'reposition-to-fire' : 'reposition-to-cover');
+        moveTo(c, spot.x, spot.z, 'dash');
       }
     },
     {
@@ -1921,6 +2168,37 @@
       }
     },
     {
+      /* The attack has culminated (squad running estimate): break contact,
+         fall back by cover to a rally point out of the enemy's sight, and
+         let the company re-task the squad. 30 s, then normal business. */
+      id: 'disengage',
+      min: 15,
+      hard: true,
+      when: function (c) {
+        var f = c.rt.f;
+        return estimateOn(c.rt) && f.culminatedAt[c.i] > 0 && c.t - f.culminatedAt[c.i] < 30;
+      },
+      score: function () {
+        return 1.35;
+      },
+      why: function () {
+        return 'attack-culminated';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          f = rt.f;
+        rt.i.boundState[c.i] = 0;
+        if (!(f.rallyAt[c.i] >= f.culminatedAt[c.i])) {
+          var rally = chooseRally(c, enemyPoints(rt, c.i));
+          f.safeX[c.i] = rally.x;
+          f.safeZ[c.i] = rally.z;
+          f.rallyAt[c.i] = c.t;
+          rt.trace(c.i, 'rally', Math.round(rally.x) + ',' + Math.round(rally.z));
+        }
+        issueSquadTask(c, TASK.withdraw);
+      }
+    },
+    {
       id: 'bound',
       min: 1.0,
       when: function (c) {
@@ -2200,6 +2478,10 @@
       var d = dist(rt.f.x[squad], rt.f.z[squad], o.x, o.z);
       var s = o.priority * 0.35 + 1 / (1 + d / 140) + (owner === sideName ? -0.25 : 0.55);
       if (current && current.objectiveId === o.id) s += 0.35;
+      /* An attack this squad reported culminated here (its running
+         estimate) is not resumed for 150 s: it goes in somewhere else. */
+      var rep = rt.reports[force] && rt.reports[force][rt.ext[squad]];
+      if (rep && rep.culminated && rep.culminated.obj === o.id && rt.t - rep.culminated.t < 150) s -= 0.9;
       if (assigned && assigned[o.id]) s -= 0.45 * assigned[o.id];
       if (o.garrison === squad && owner === sideName) s += 0.55;
       else if (o.garrison >= 0 && rt.i.alive[o.garrison] && owner === sideName) {
@@ -2606,6 +2888,136 @@
     }
   }
 
+  /* ---- running estimate ----
+     Every leader's standing question: is what we are doing working? A
+     soldier asks it every 15 s in contact, a squad every 40 s. The answers
+     come only from what each knows: rounds he saw strike, enemies he saw
+     fall, shots he fired, blood he lost, ground the squad gained. */
+  var SOLDIER_WINDOW = 15,
+    SQUAD_WINDOW = 40;
+  function soldierEstimate(c) {
+    var rt = c.rt,
+      f = rt.f,
+      I = rt.i,
+      i = c.i;
+    if (!estimateOn(rt) || c.role === ROLE.medic) return;
+    if (!c.contact) {
+      f.estAt[i] = 0;
+      I.estVerdict[i] = 0;
+      return;
+    }
+    if (!(f.estAt[i] > 0)) {
+      f.estAt[i] = c.t;
+      f.estHits[i] = f.hitsScored[i] + 2 * f.downsSeen[i];
+      f.estShots[i] = f.shotsFired[i];
+      f.estHp[i] = c.hp;
+      return;
+    }
+    if (c.t - f.estAt[i] < SOLDIER_WINDOW) return;
+    var effect = f.hitsScored[i] + 2 * f.downsSeen[i] - f.estHits[i],
+      fired = f.shotsFired[i] - f.estShots[i],
+      lost = f.estHp[i] - c.hp,
+      saw = c.t - f.sawAt[i] < SOLDIER_WINDOW,
+      v = 0;
+    /* Blind means out of a fight his own men are in: squadmates within
+       45 m firing in the last 5 s (he hears and sees that), the enemy
+       believed within rifle range, and he neither saw them nor fired.
+       A man hearing distant gunfire with nobody near him engaged is not
+       blind; he is just not in it yet. */
+    var matesFiring = false,
+      p = I.parent[i];
+    if (p >= 0 && c.threat && c.threat.d < 110) {
+      var sib = rt.children[p];
+      for (var k = 0; k < sib.length && !matesFiring; k++) {
+        var j = sib[k];
+        if (j !== i && I.alive[j] && c.t - f.lastFiredAt[j] < 5 && dist(c.x, c.z, f.x[j], f.z[j]) < 45)
+          matesFiring = true;
+      }
+    }
+    if (!saw && fired < 3 && matesFiring) v = 1;
+    else if (effect === 0 && lost >= 15) v = 2; // losing: taking it, giving nothing
+    if (v !== I.estVerdict[i] && v) rt.trace(i, 'estimate', VERDICT[v]);
+    I.estVerdict[i] = v;
+    f.estAt[i] = c.t;
+    f.estHits[i] = f.hitsScored[i] + 2 * f.downsSeen[i];
+    f.estShots[i] = f.shotsFired[i];
+    f.estHp[i] = c.hp;
+  }
+  /* The squad's estimate, from its own men: blood lost (the dead and the
+     men down count as all of theirs), what their fire achieved, and the
+     ground gained toward the objective. An assault that gains under 8 m in
+     40 s is static; static and nobody hurt and nothing hit is stalled;
+     static and losing more than it inflicts is a losing exchange. Two
+     losing windows running, with the squad under 60%, and the attack has
+     culminated: it breaks contact and the company sends it elsewhere. */
+  function squadEffect(rt, sq) {
+    var kids = rt.children[sq],
+      e = 0;
+    for (var k = 0; k < kids.length; k++) e += rt.f.hitsScored[kids[k]] + 2 * rt.f.downsSeen[kids[k]];
+    return e;
+  }
+  function squadEstimate(c) {
+    var rt = c.rt,
+      f = rt.f,
+      I = rt.i,
+      i = c.i,
+      o = c.order;
+    if (!estimateOn(rt)) return;
+    if (!c.contact || !o) {
+      f.estAt[i] = 0;
+      f.estBad[i] = 0;
+      if (!c.contact) I.estVerdict[i] = 0;
+      return;
+    }
+    var hp = teamHp(rt, i, 0) + teamHp(rt, i, 1),
+      eff = squadEffect(rt, i),
+      dObj = dist(c.x, c.z, o.x, o.z);
+    if (!(f.estAt[i] > 0)) {
+      f.estAt[i] = c.t;
+      f.estHp[i] = hp;
+      f.estHits[i] = eff;
+      f.estDist[i] = dObj;
+      return;
+    }
+    if (c.t - f.estAt[i] < SQUAD_WINDOW) return;
+    var lost = f.estHp[i] - hp,
+      effect = eff - f.estHits[i],
+      gained = f.estDist[i] - dObj,
+      assault = o.posture !== 'defend' && !c.inOrder,
+      v = 0;
+    if (assault && gained < 8) {
+      if (lost >= 30 && effect * 30 < lost) v = 4;
+      else if (lost < 10 && effect === 0) v = 3;
+    }
+    f.estBad[i] = v === 4 ? f.estBad[i] + 1 : 0;
+    if (v === 4 && f.estBad[i] >= 2 && c.strength < 0.6) v = 5;
+    I.estVerdict[i] = v;
+    f.estAt[i] = c.t;
+    f.estHp[i] = hp;
+    f.estHits[i] = eff;
+    f.estDist[i] = dObj;
+    if (!v) return;
+    rt.trace(i, 'estimate', VERDICT[v]);
+    if (rt.metrics) rt.metrics.estimateReplans++;
+    if (v === 3) {
+      // Going nowhere and nobody shooting: stop waiting, take a flank now.
+      f.failN[i] = Math.max(f.failN[i] || 0, 1);
+      f.holdUntil[i] = c.t;
+      f.tokenRest[i] = c.t;
+    } else if (v === 4) {
+      // Trading badly from where they are: a different axis, under smoke.
+      f.failN[i] = Math.max((f.failN[i] || 0) + 1, 2);
+      f.avoidAng[i] = f.planAng[i];
+      f.avoidUntil[i] = c.t + 60;
+      f.holdUntil[i] = c.t;
+    } else if (v === 5) {
+      f.culminatedAt[i] = c.t;
+      rt.culminated[i] = { obj: o.objectiveId || null, t: c.t };
+      f.estBad[i] = 0;
+      if (rt.metrics) rt.metrics.culminations++;
+    }
+  }
+
   function postSquad(c) {
     var rt = c.rt,
       f = rt.f,
@@ -2649,7 +3061,8 @@
           stress: c.morale,
           contact: c.threat ? { x: c.threat.x, z: c.threat.z, conf: c.threat.conf } : null,
           objective: nearest,
-          status: rt.actionName[c.i]
+          status: rt.actionName[c.i],
+          culminated: rt.culminated[c.i] || null
         },
         'radio'
       );
@@ -2658,8 +3071,13 @@
   }
 
   function post(c) {
-    if (c.kind === K.SOLDIER) postSoldier(c);
-    else if (c.kind === K.SQUAD) postSquad(c);
+    if (c.kind === K.SOLDIER) {
+      postSoldier(c);
+      soldierEstimate(c);
+    } else if (c.kind === K.SQUAD) {
+      postSquad(c);
+      squadEstimate(c);
+    }
   }
 
   /* The record of one decision, built in think from the context and the
@@ -2693,6 +3111,10 @@
         : null,
       order: rt.orders[i] || null,
       task: rt.tasks[i] || null,
+      estimate: VERDICT[rt.i.estVerdict[i]] || 'effective',
+      casualty: c.casualty
+        ? { sub: c.casualty.sub, downed: c.casualty.downed, distance: +c.casualty.d.toFixed(1) }
+        : null,
       t: +rt.t.toFixed(2),
       committed: committed,
       candidates: rows
@@ -2706,6 +3128,7 @@
     doctrine: doctrine,
     context: context,
     record: record,
+    VERDICT: VERDICT,
     post: post,
     coverFor: coverFor,
     formationPoint: formationPoint,
