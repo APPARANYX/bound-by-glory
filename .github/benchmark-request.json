@@ -1,0 +1,7 @@
+{
+  "benchmark": "causal",
+  "ref": "claude/project-thread-21i9dp",
+  "seeds": "20",
+  "seconds": "600",
+  "query": "strategicInterception=0&orderDirections=0"
+}
