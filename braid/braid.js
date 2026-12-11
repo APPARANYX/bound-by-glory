@@ -161,6 +161,10 @@
     this.decisions = []; // recorded decisions of the inspected man (see think)
     this.inspect = -1; // who the inspector is watching: recording only, never decisions
     this.goalResults = new Array(cap); // world acceptance of the latest requested destination
+    this.smokePending = new Array(cap); // request owned by a squad
+    this.smokeResults = new Array(cap); // delivered result, not world truth
+    this.smokeIntents = new Array(cap); // request associated with a soldier's current intent
+    this.smokeResolvedAt = new Float64Array(cap);
     this.lastDirective = new Array(cap); // sender and issue time of the last directive obeyed
     this.reports = new Array(cap);
     this.objBelief = new Array(cap);
@@ -860,6 +864,20 @@
         }
       }
       this.schedule(to, this.t + this.reaction(to));
+    } else if (m.kind === 'smoke-result') {
+      // Results obey the same authority and latency as other reports. A
+      // late result from a former squad member or earlier request is inert.
+      if (I.kind[to] !== KIND.SQUAD || I.parent[m.from] !== to ||
+          this.smokePending[to] !== d.request) return;
+      var prior = this.smokeResults[to];
+      if (prior && prior.status === 'landed') return;
+      if (d.status === 'landed' && Number.isFinite(d.readyAt)) {
+        this.smokeResults[to] = { request: d.request, status: 'landed', readyAt: d.readyAt,
+          x: d.x, z: d.z, from: m.from };
+      } else if (d.status === 'rejected') {
+        this.smokeResults[to] = { request: d.request, status: 'rejected', reason: d.reason, from: m.from };
+      } else return;
+      this.schedule(to, this.t + 0.1);
     } else if (m.kind === 'contact') {
       var fresh = this.upsertTrack(
         to,
@@ -1053,6 +1071,8 @@
     if (I.role[j] === 3 && hasSgt) I.role[j] = 0;
     this.tasks[j] = null;
     this.lastDirective[j] = null;
+    this.smokeIntents[j] = null;
+    I.smoke[j] = 0;
     I.isolated[j] = 0;
     I.sawWithdraw[j] = 0;
     f.safeX[j] = f.safeX[p];
@@ -1227,6 +1247,7 @@
       out.fire = 0;
       out.throw = 0;
       out.smoke = 0;
+      out.smokeRequest = null;
       return out;
     }
     var I = this.i;
@@ -1248,6 +1269,7 @@
     out.throwZ = this.f.throwZ[i];
     out.grenades = this.f.grenades[i];
     out.smoke = I.smoke[i];
+    out.smokeRequest = I.smoke[i] ? this.smokeIntents[i] || null : null;
     out.smokeX = this.f.smokeX[i];
     out.smokeZ = this.f.smokeZ[i];
     out.smokes = this.f.smokes[i];
@@ -1270,6 +1292,7 @@
       order: this.orders[i] || null,
       task: this.tasks[i] || null,
       goal: this.goalResults[i] || null,
+      smokeResult: this.smokeResults[i] || null,
       beliefs: this.beliefs(i)
     };
   };
@@ -1298,6 +1321,12 @@
       this.orders[i] = null;
       this.tasks[i] = null;
       this.goalResults[i] = null;
+      this.smokePending[i] = null;
+      this.smokeResults[i] = null;
+      this.smokeIntents[i] = null;
+      this.smokeResolvedAt[i] = 0;
+      this.f.smokeWant[i] = 0;
+      this.i.smoke[i] = 0;
       this.reports[i] = null;
       this.i.alive[i] = 1;
       this.i.action[i] = 0;
