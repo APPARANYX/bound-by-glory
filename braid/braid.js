@@ -410,7 +410,7 @@
       culminations: 0
     };
     // Which echelon-specific features are on (world opts care / estimate).
-    this.flags = { care: true, estimate: true, recover: true, finishOff: true };
+    this.flags = { care: true, estimate: true, recover: true, finishOff: true, medicNerve: true };
     this.culminated = []; // squad -> { obj, t }: the objective its attack culminated on
   }
 

@@ -1066,6 +1066,17 @@
         /* A medic is the man who goes forward when everyone else gets down:
            he breaks only near the end of his nerve. */
         var limit = c.role === ROLE.medic ? 0.97 : c.doctrine.breakStress;
+        /* medicNerve: with a man down within 25 m, fear does not stop him;
+           he goes to the man (the treat action takes cover on the way when
+           both of them are under heavy fire). Only his own bad wound does. */
+        if (
+          c.role === ROLE.medic &&
+          c.rt.flags.medicNerve &&
+          c.casualty &&
+          c.casualty.downed &&
+          c.casualty.d <= 25
+        )
+          return c.hp < c.doctrine.breakHp;
         return c.stress > (already ? 0.6 : limit) || c.hp < c.doctrine.breakHp;
       },
       score: function (c) {

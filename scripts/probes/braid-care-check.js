@@ -227,7 +227,7 @@ check('fewWindows: farmhouses have blind gable ends and sheds no windows; off re
   );
 });
 
-check('house cover: windows from inside at their posts, solid walls on either side', () => {
+check('house cover: windows from inside at their posts, solid walls outside only', () => {
   const b = W.createBattle({ seed: 7, scenario: 'meeting', duration: 60 }),
     t = b.terrain,
     B = t.features.find(f => f.type === 'building' && f.x === 120);
@@ -253,9 +253,30 @@ check('house cover: windows from inside at their posts, solid walls on either si
     !res.spots.some(s => s.type === 'sill' && !s.post),
     'nobody is offered a place outside under a window'
   );
+  // Inside, the only places are posts: nobody is sent to stand at a blank wall.
+  const inside = { id: 'probe', x: B.x, z: B.z, stance: 'crouch' };
+  for (const [tx, tz] of [
+    [120, 330],
+    [120, 170],
+    [40, 250],
+    [200, 250]
+  ]) {
+    const r = t.coverInfo(inside, tx, tz, 30, 0, 1, {});
+    const blank = r.spots.filter(s => s.bld != null && !s.post);
+    assert.equal(blank.length, 0, 'a room-side spot that is not a post: ' + JSON.stringify(blank[0]));
+    assert.ok(
+      r.spots.every(s => s.bld != null || !(Math.abs(s.x - B.x) < B.hw && Math.abs(s.z - B.z) < B.hd)),
+      'every spot inside the walls belongs to the house'
+    );
+  }
   const outside = W.createBattle({ seed: 7, scenario: 'meeting', duration: 60, indoors: false }).terrain;
   const res2 = outside.coverInfo(man, 120, 250 + 80, 30, 0, 1, {});
   assert.ok(!res2.spots.some(s => s.post), 'indoors:false: no posts');
+  const walls = W.createBattle({ seed: 7, scenario: 'meeting', duration: 60, postsOnly: false }).terrain;
+  assert.ok(
+    walls.coverInfo(inside, 120, 330, 30, 0, 1, {}).spots.some(s => s.bld != null && !s.post),
+    'postsOnly:false: the room side of a blank wall is cover again'
+  );
 });
 
 check('a man fights out of a house only at a window post; ducked there he is hidden', () => {
@@ -348,6 +369,36 @@ check('a medic never fires', () => {
   b.rt.i.hasAim[medic.idx] = 1;
   steps(b, 30);
   assert.equal(b.stats.shots, 0);
+});
+
+// A medic 10 m from a man down, with the stress of heavy fire.
+function nerve(opts) {
+  const { b, us } = fixture(opts);
+  const man = us[1],
+    medic = us[5];
+  downMan(b, man, 0.05);
+  place(b, medic, man.x + 10, man.z);
+  steps(b, 2);
+  assert.equal(b.rt.i.casSub[medic.idx], man.idx, 'the medic knows of him');
+  const c = Tactics.context(b.rt, medic.idx);
+  c.stress = 0.99;
+  return { c, brk: Tactics.tables[0].find(a => a.id === 'break') };
+}
+
+check('medicNerve: with a man down within 25 m a medic does not break from fear, only from his wound', () => {
+  const { c, brk } = nerve();
+  assert.equal(c.casualty && c.casualty.downed, true);
+  assert.equal(brk.when(c), false, 'stress 0.99: he keeps going');
+  c.hp = c.doctrine.breakHp - 1;
+  assert.equal(brk.when(c), true, 'badly hit: he goes to ground');
+  c.hp = 100;
+  c.casualty.d = 30;
+  assert.equal(brk.when(c), true, 'nobody down within 25 m: he breaks as before');
+});
+
+check('medicNerve:false: a medic breaks under fire near the wounded', () => {
+  const { c, brk } = nerve({ medicNerve: false });
+  assert.equal(brk.when(c), true);
 });
 
 check('care:false restores the old model: no medic, no bleeding, 20 hp is dead', () => {

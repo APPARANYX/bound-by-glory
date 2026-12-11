@@ -73,6 +73,10 @@
     rt.flags.recover = RECOVER;
     rt.flags.windowPosts = WINDOW_POSTS;
     rt.flags.finishOff = FINISH_OFF;
+    /* medicNerve:false: a medic breaks under fire like anyone near the end
+       of his nerve. On: with a man down within 25 m he keeps going to him
+       (he still goes to ground when he is hit badly). */
+    rt.flags.medicNerve = CARE && opts.medicNerve !== false;
     rt.tactics = Tactics;
     rt.doctrine = Tactics.doctrine(opts.doctrine);
     var rng = new Braid.Rng((seed ^ 0x51f15e) >>> 0);
@@ -130,7 +134,8 @@
           ].concat(mapStructures()),
       isOccupied: isClaimed,
       indoors: opts.indoors !== false,
-      windowPosts: WINDOW_POSTS
+      windowPosts: WINDOW_POSTS,
+      postsOnly: opts.postsOnly !== false
     });
 
     /* Rectangular terrain: concrete walls, hedgerows, farm buildings. Mirrored

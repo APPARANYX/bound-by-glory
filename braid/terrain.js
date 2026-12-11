@@ -243,6 +243,9 @@
        from a window or door post only (the world's sight rule), ducks below
        the sill there, and house walls are cover outside too. */
     var WINDOW_POSTS = INDOORS && opts.windowPosts !== false;
+    /* postsOnly:false: the room side of a blank house wall is cover too
+       (981333d7). On: inside a house the places are its window posts. */
+    var POSTS_ONLY = WINDOW_POSTS && opts.postsOnly !== false;
     /* Roads: polylines {pts: [[x, z], ...], w}. Not cover and not features:
        they only make walking easier (packed earth) and are drawn. A 5 m
        raster answers "on a road?" in constant time. */
@@ -972,9 +975,7 @@
           if (house && WINDOW_POSTS) {
             /* A window is fought from inside, at its post: offered only
                when the room is the side away from the threat, the sill
-               between them. Nobody crouches outside under a window. A solid
-               house wall is cover on whichever side is away from the threat,
-               outside included; the room side is reached by a door. A post
+               between them. Nobody crouches outside under a window. A post
                from which he sees the threat standing is the better place: a
                firing position with a wall round it. */
             if (f.type === 'sill') {
@@ -986,8 +987,13 @@
               addSpot(pp.x, pp.z, 'crouch', f.type, geometry.bonus + (sees ? 0.45 : 0), house, true);
               continue;
             }
+            /* A solid house wall is cover outside, on the side away from
+               the threat. Inside, the places to be are the window posts
+               (postsOnly): a man sent to the inside of a blank wall ran into
+               the house and stood there, unable to see or fire. */
             side = away;
             if (side !== geometry.inner) house = null;
+            else if (POSTS_ONLY) continue;
             spotStance = 'crouch';
           }
           var localBody = toLocal(f, body.x, body.z),
