@@ -1165,9 +1165,10 @@
     }
     // Camera drawing: only the tiles in view, at the view's resolution.
     var tileSet = null;
-    function drawView(ctx, view) {
+    // layer: 'ground' or 'over' (see the art's paintRegion); both if omitted.
+    function drawView(ctx, view, layer) {
       if (!tileSet) tileSet = Art.tiles(features, size, roads);
-      tileSet.draw(ctx, view);
+      tileSet.draw(ctx, view, layer);
     }
 
     return {

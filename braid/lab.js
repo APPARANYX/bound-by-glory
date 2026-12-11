@@ -504,6 +504,24 @@
     }
   }
 
+  /* A man down: the blood pool spreads under him while he bleeds, and
+     stops when a medic has dressed him. On the ground, under walls and
+     shadows. (A man down moves only when he is dragged.) */
+  function drawPools(b) {
+    var all = b.bodyList(null, true);
+    for (var dw = 0; dw < all.length; dw++) {
+      var dn2 = all[dw];
+      if (!dn2.downed) continue;
+      var pp = xy(dn2.x, dn2.z),
+        poolAge = Math.min(1, ((dn2.stabilized ? dn2.downedAt + 20 : b.time) - dn2.downedAt) / 60),
+        pr2 = Math.max(2.5, (0.4 + 0.8 * Math.max(0, poolAge)) * scale);
+      ctx.fillStyle = 'rgba(96,10,10,.72)';
+      ctx.beginPath();
+      ctx.ellipse(pp[0] + pr2 * 0.2, pp[1] + pr2 * 0.3, pr2, pr2 * 0.75, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   /* Building tops, drawn over the men: the house walls, window frames and
      a lintel over every door at full opacity, so a man at a window or in a
      doorway is framed by the wall rather than drawn on top of it. Then the
@@ -657,15 +675,21 @@
     clampCam();
     ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
     ctx.clearRect(0, 0, VW, VH);
-    b.terrain.drawView(ctx, {
+    /* The ground, then what lies on it (blood, scorch, the pools under
+       men down), then what stands on it: wall shadows, walls, hedges and
+       trees. Marks used to be painted over walls and hedges. */
+    var tileView = {
       x0: cam.x - VW / 2 / cam.ppm,
       z1: cam.z + VH / 2 / cam.ppm,
       ppm: cam.ppm,
       w: VW,
       h: VH,
       dpr: RATIO
-    });
+    };
+    b.terrain.drawView(ctx, tileView, 'ground');
     drawMarks(b);
+    drawPools(b);
+    b.terrain.drawView(ctx, tileView, 'over');
     for (var o = 0; o < b.objectives.length; o++) {
       var ob = b.objectives[o];
       var oc = ob.owner === 'us' ? '#73afff' : ob.owner === 'ge' ? '#ff7869' : '#8a8f88';
@@ -862,26 +886,6 @@
         b.time,
         'body'
       );
-    /* A man down: the blood pool spreads under him while he bleeds, and
-       stops when a medic has dressed him. */
-    for (var dw = 0; dw < liveList.length; dw++) {
-      var dn2 = liveList[dw].body;
-      if (!dn2.downed) continue;
-      var poolAge = Math.min(1, ((dn2.stabilized ? dn2.downedAt + 20 : b.time) - dn2.downedAt) / 60),
-        pr2 = Math.max(2.5, (0.4 + 0.8 * Math.max(0, poolAge)) * scale);
-      ctx.fillStyle = 'rgba(96,10,10,.72)';
-      ctx.beginPath();
-      ctx.ellipse(
-        liveList[dw].p[0] + pr2 * 0.2,
-        liveList[dw].p[1] + pr2 * 0.3,
-        pr2,
-        pr2 * 0.75,
-        0.4,
-        0,
-        Math.PI * 2
-      );
-      ctx.fill();
-    }
     for (var n = 0; n < liveList.length; n++) {
       var body = liveList[n].body,
         pose = liveList[n].pose;

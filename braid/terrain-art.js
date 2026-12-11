@@ -27,9 +27,23 @@
 
   /* g: a 2D context. xy(x, z): world metres to canvas pixels. scale: pixels
      per metre. region: {x0, x1, z0, z1} in metres (what this canvas shows).
-     w, h: canvas size in pixels. */
-  function paintRegion(g, xy, scale, region, features, roads, w, h) {
+     w, h: canvas size in pixels. layer: 'ground' (soil, roads, floors and
+     dug ground: what blood and scorch lie on), 'over' (on a transparent
+     canvas: wall shadows, walls, hedges, trees and stone piles, which
+     stand above the marks), or both. */
+  function isGroundFeature(f) {
+    return (
+      f.type === 'floor' ||
+      f.type === 'trench' ||
+      f.type === 'foxhole' ||
+      f.type === 'crater' ||
+      (f.type === 'wall' && (f.h || 1) < 1)
+    );
+  }
+  function paintRegion(g, xy, scale, region, features, roads, w, h, layer) {
     roads = roads || [];
+    var GROUND = layer !== 'over',
+      OVER = layer !== 'ground';
     var seed = 1;
     function reseed(n) {
       seed = ((n | 0) * 2654435761) >>> 0 || 1;
@@ -59,102 +73,105 @@
       var b = f._artB || (f._artB = bounds(f));
       return !(b.x1 < region.x0 || b.x0 > region.x1 || b.z1 < region.z0 || b.z0 > region.z1);
     }
-    g.fillStyle = '#555d3c';
-    g.fillRect(0, 0, w, h);
-    /* Ground, cell by cell: broad soil and meadow washes (reaching up to
+    if (GROUND) paintGround();
+    function paintGround() {
+      g.fillStyle = '#555d3c';
+      g.fillRect(0, 0, w, h);
+      /* Ground, cell by cell: broad soil and meadow washes (reaching up to
        53 m, so neighbouring cells count), then grass, gravel and litter. */
-    var C = GROUND_CELL,
-      cx0 = Math.floor((region.x0 - 55) / C),
-      cx1 = Math.floor((region.x1 + 55) / C),
-      cz0 = Math.floor((region.z0 - 55) / C),
-      cz1 = Math.floor((region.z1 + 55) / C);
-    for (var cz = cz0; cz <= cz1; cz++)
-      for (var cx = cx0; cx <= cx1; cx++) {
-        reseed(cx * 73856093 + cz * 19349663 + 7);
-        var nw = 4 + (rnd() < 0.5 ? 1 : 0);
-        for (var i = 0; i < nw; i++) {
-          var wx = (cx + rnd()) * C,
-            wz = (cz + rnd()) * C,
-            wr = 8 + rnd() * 45,
-            tone = rnd() < 0.33;
-          if (wx + wr < region.x0 || wx - wr > region.x1 || wz + wr < region.z0 || wz - wr > region.z1)
-            continue;
-          var q0 = xy(wx, wz),
-            rpx = wr * scale,
-            wash = g.createRadialGradient(q0[0], q0[1], 0, q0[0], q0[1], rpx);
-          wash.addColorStop(0, tone ? 'rgba(31,49,31,.22)' : 'rgba(128,120,73,.16)');
-          wash.addColorStop(1, 'rgba(65,73,42,0)');
-          oval(q0[0], q0[1], rpx, rpx, wash);
+      var C = GROUND_CELL,
+        cx0 = Math.floor((region.x0 - 55) / C),
+        cx1 = Math.floor((region.x1 + 55) / C),
+        cz0 = Math.floor((region.z0 - 55) / C),
+        cz1 = Math.floor((region.z1 + 55) / C);
+      for (var cz = cz0; cz <= cz1; cz++)
+        for (var cx = cx0; cx <= cx1; cx++) {
+          reseed(cx * 73856093 + cz * 19349663 + 7);
+          var nw = 4 + (rnd() < 0.5 ? 1 : 0);
+          for (var i = 0; i < nw; i++) {
+            var wx = (cx + rnd()) * C,
+              wz = (cz + rnd()) * C,
+              wr = 8 + rnd() * 45,
+              tone = rnd() < 0.33;
+            if (wx + wr < region.x0 || wx - wr > region.x1 || wz + wr < region.z0 || wz - wr > region.z1)
+              continue;
+            var q0 = xy(wx, wz),
+              rpx = wr * scale,
+              wash = g.createRadialGradient(q0[0], q0[1], 0, q0[0], q0[1], rpx);
+            wash.addColorStop(0, tone ? 'rgba(31,49,31,.22)' : 'rgba(128,120,73,.16)');
+            wash.addColorStop(1, 'rgba(65,73,42,0)');
+            oval(q0[0], q0[1], rpx, rpx, wash);
+          }
         }
-      }
-    var fx0 = Math.floor(region.x0 / C),
-      fx1 = Math.floor(region.x1 / C),
-      fz0 = Math.floor(region.z0 / C),
-      fz1 = Math.floor(region.z1 / C),
-      colors = ['#6c7048', '#404e33', '#87815a', '#55573a'];
-    for (var gz = fz0; gz <= fz1; gz++)
-      for (var gx = fx0; gx <= fx1; gx++) {
-        reseed(gx * 83492791 + gz * 2971215073 + 11);
-        for (var j = 0; j < 220; j++) {
-          var px = (gx + rnd()) * C,
-            pz = (gz + rnd()) * C,
-            al = 0.15 + rnd() * 0.24,
-            fw = 0.3 + rnd(),
-            fh = 0.4 + rnd() * 1.5;
-          if (px < region.x0 - 1.5 || px > region.x1 + 1.5 || pz < region.z0 - 1.5 || pz > region.z1 + 1.5)
-            continue;
-          var q1 = xy(px, pz);
-          g.fillStyle = colors[j % 4];
-          g.globalAlpha = al;
-          g.fillRect(q1[0], q1[1], fw * scale, fh * scale);
+      var fx0 = Math.floor(region.x0 / C),
+        fx1 = Math.floor(region.x1 / C),
+        fz0 = Math.floor(region.z0 / C),
+        fz1 = Math.floor(region.z1 / C),
+        colors = ['#6c7048', '#404e33', '#87815a', '#55573a'];
+      for (var gz = fz0; gz <= fz1; gz++)
+        for (var gx = fx0; gx <= fx1; gx++) {
+          reseed(gx * 83492791 + gz * 2971215073 + 11);
+          for (var j = 0; j < 220; j++) {
+            var px = (gx + rnd()) * C,
+              pz = (gz + rnd()) * C,
+              al = 0.15 + rnd() * 0.24,
+              fw = 0.3 + rnd(),
+              fh = 0.4 + rnd() * 1.5;
+            if (px < region.x0 - 1.5 || px > region.x1 + 1.5 || pz < region.z0 - 1.5 || pz > region.z1 + 1.5)
+              continue;
+            var q1 = xy(px, pz);
+            g.fillStyle = colors[j % 4];
+            g.globalAlpha = al;
+            g.fillRect(q1[0], q1[1], fw * scale, fh * scale);
+          }
         }
-      }
-    g.globalAlpha = 1;
-    /* Dirt roads: a worn verge, a packed bed, two wheel ruts and the odd
+      g.globalAlpha = 1;
+      /* Dirt roads: a worn verge, a packed bed, two wheel ruts and the odd
        puddle-dark patch. Drawn under everything else. */
-    roads.forEach(function (rd, ri) {
-      reseed(ri * 104729 + 3);
-      var pts = rd.pts.map(function (p) {
-          return xy(p[0], p[1]);
-        }),
-        wpx = rd.w * scale;
-      function path(width, col) {
-        g.strokeStyle = col;
-        g.lineWidth = width;
-        g.lineCap = 'round';
-        g.lineJoin = 'round';
-        g.beginPath();
-        g.moveTo(pts[0][0], pts[0][1]);
-        for (var q = 1; q < pts.length; q++) g.lineTo(pts[q][0], pts[q][1]);
-        g.stroke();
-      }
-      path(wpx + 2.2 * scale, 'rgba(96,90,58,.55)');
-      path(wpx, '#8a7a58');
-      path(wpx * 0.82, '#958563');
-      // Wheel ruts: two darker lines a cart's width apart.
-      for (var s = -1; s <= 1; s += 2) {
-        var off = pts.map(function (p, q) {
-          var a = pts[Math.max(0, q - 1)],
-            b = pts[Math.min(pts.length - 1, q + 1)],
-            dx = b[0] - a[0],
-            dy = b[1] - a[1],
-            l = Math.hypot(dx, dy) || 1;
-          return [p[0] - (dy / l) * s * wpx * 0.22, p[1] + (dx / l) * s * wpx * 0.22];
-        });
-        g.strokeStyle = 'rgba(90,76,52,.55)';
-        g.lineWidth = Math.max(1, 0.35 * scale);
-        g.beginPath();
-        g.moveTo(off[0][0], off[0][1]);
-        for (var q2 = 1; q2 < off.length; q2++) g.lineTo(off[q2][0], off[q2][1]);
-        g.stroke();
-      }
-      for (var pd = 0; pd < pts.length; pd += 3) {
-        var pp = pts[pd],
-          jx = (rnd() - 0.5) * wpx * 0.5,
-          rot = rnd() * 3;
-        oval(pp[0] + jx, pp[1], wpx * 0.18, wpx * 0.1, 'rgba(70,62,45,.35)', rot);
-      }
-    });
+      roads.forEach(function (rd, ri) {
+        reseed(ri * 104729 + 3);
+        var pts = rd.pts.map(function (p) {
+            return xy(p[0], p[1]);
+          }),
+          wpx = rd.w * scale;
+        function path(width, col) {
+          g.strokeStyle = col;
+          g.lineWidth = width;
+          g.lineCap = 'round';
+          g.lineJoin = 'round';
+          g.beginPath();
+          g.moveTo(pts[0][0], pts[0][1]);
+          for (var q = 1; q < pts.length; q++) g.lineTo(pts[q][0], pts[q][1]);
+          g.stroke();
+        }
+        path(wpx + 2.2 * scale, 'rgba(96,90,58,.55)');
+        path(wpx, '#8a7a58');
+        path(wpx * 0.82, '#958563');
+        // Wheel ruts: two darker lines a cart's width apart.
+        for (var s = -1; s <= 1; s += 2) {
+          var off = pts.map(function (p, q) {
+            var a = pts[Math.max(0, q - 1)],
+              b = pts[Math.min(pts.length - 1, q + 1)],
+              dx = b[0] - a[0],
+              dy = b[1] - a[1],
+              l = Math.hypot(dx, dy) || 1;
+            return [p[0] - (dy / l) * s * wpx * 0.22, p[1] + (dx / l) * s * wpx * 0.22];
+          });
+          g.strokeStyle = 'rgba(90,76,52,.55)';
+          g.lineWidth = Math.max(1, 0.35 * scale);
+          g.beginPath();
+          g.moveTo(off[0][0], off[0][1]);
+          for (var q2 = 1; q2 < off.length; q2++) g.lineTo(off[q2][0], off[q2][1]);
+          g.stroke();
+        }
+        for (var pd = 0; pd < pts.length; pd += 3) {
+          var pp = pts[pd],
+            jx = (rnd() - 0.5) * wpx * 0.5,
+            rot = rnd() * 3;
+          oval(pp[0] + jx, pp[1], wpx * 0.18, wpx * 0.1, 'rgba(70,62,45,.35)', rot);
+        }
+      });
+    }
     /* Oriented rectangles are drawn in their own frame so the picture is
            exactly the collision footprint: concrete, hedgerow, walls, sills. */
     /* A wall's shadow is its footprint swept away from the light, so it
@@ -163,7 +180,9 @@
        moved down-right left a gap between a thin wall and its shadow, which
        read as a shadow floating off the wall.) Drawn in a pass of their own
        before any wall, so no shadow lies across a neighbouring wall. */
-    var SHADOW_LEN = { cwall: 1.6, hedgerow: 2, bwall: 2, sill: 1 };
+    // building: the roofed house as a whole (its ridge stands above the
+    // 3.5 m walls), so its shadow has no notches at the windows.
+    var SHADOW_LEN = { cwall: 1.6, hedgerow: 2, bwall: 2, sill: 1, building: 3 };
     function shadowLen(f) {
       return f.type === 'cwall' && f.kind === 'stone' ? 1.1 : SHADOW_LEN[f.type] || 0;
     }
@@ -189,12 +208,13 @@
     function rectShadow(f) {
       var len = shadowLen(f) * scale;
       if (!len) return;
-      var q = xy(f.x, f.z),
+      var grow = f.type === 'building' ? f.t || 0.55 : 0, // to the walls' outer face
+        q = xy(f.x, f.z),
         a = -(f.a || 0),
         c = Math.cos(a),
         s = Math.sin(a),
-        hw = f.hw * scale,
-        hd = f.hd * scale,
+        hw = (f.hw + grow) * scale,
+        hd = (f.hd + grow) * scale,
         foot = [
           [-hw, -hd],
           [hw, -hd],
@@ -327,7 +347,7 @@
     }
     for (var k = 0; k < features.length; k++) {
       var f = features[k];
-      if (!overlaps(f)) continue;
+      if (!overlaps(f) || (isGroundFeature(f) ? !GROUND : !OVER)) continue;
       reseed(k * 7919 + 13);
       var p = xy(f.x, f.z),
         r = (f.r || f.w) * scale;
@@ -461,10 +481,11 @@
     // Solid rectangles last so they sit above the floors they enclose:
     // all their shadows first, as one path filled once (where two shadows
     // overlap the ground is no darker), then the walls themselves.
+    if (!OVER) return;
     g.beginPath();
     for (var m0 = 0; m0 < features.length; m0++) {
       var fs = features[m0];
-      if (fs.hw == null || fs.type === 'floor' || fs.type === 'building' || !overlaps(fs)) continue;
+      if (fs.hw == null || fs.type === 'floor' || !overlaps(fs)) continue;
       rectShadow(fs);
     }
     g.fillStyle = 'rgba(14,20,12,.34)';
@@ -514,13 +535,13 @@
      two per frame, so panning never stalls). */
   function tiles(features, size, roads) {
     var TILE = 512,
-      MAX = 96,
+      MAX = 112, // tiles of both layers together
       cache = new Map(),
-      overview = null,
+      overviews = {},
       overviewScale = Math.min(2, 2048 / size);
-    function getOverview() {
-      if (overview) return overview;
-      overview = document.createElement('canvas');
+    function getOverview(layer) {
+      if (overviews[layer]) return overviews[layer];
+      var overview = (overviews[layer] = document.createElement('canvas'));
       overview.width = overview.height = Math.ceil(size * overviewScale);
       paintRegion(
         overview.getContext('2d'),
@@ -532,11 +553,12 @@
         features,
         roads,
         overview.width,
-        overview.height
+        overview.height,
+        layer
       );
       return overview;
     }
-    function paintTile(L, tx, tz) {
+    function paintTile(L, tx, tz, layer) {
       var T = TILE / L,
         c = document.createElement('canvas');
       c.width = c.height = TILE;
@@ -552,23 +574,33 @@
         features,
         roads,
         TILE,
-        TILE
+        TILE,
+        layer
       );
       return c;
     }
     /* view: {x0: world x at the left edge, z1: world z at the top edge,
-       ppm: CSS px per metre, w, h: CSS px, dpr}. ctx is in CSS px. */
-    function draw(ctx, view) {
+       ppm: CSS px per metre, w, h: CSS px, dpr}. ctx is in CSS px.
+       layer: 'ground' or 'over' (see paintRegion); both if omitted, in
+       that order. Ground marks (blood, scorch) are drawn between them. */
+    function draw(ctx, view, layer) {
+      if (!layer) {
+        draw(ctx, view, 'ground');
+        draw(ctx, view, 'over');
+        return;
+      }
       var ppm = view.ppm,
         dev = ppm * (view.dpr || 1),
         L = Math.pow(2, Math.round(Math.log(Math.max(0.25, Math.min(64, dev))) / Math.LN2)),
         T = TILE / L,
         x1 = view.x0 + view.w / ppm,
         z0 = view.z1 - view.h / ppm;
-      ctx.fillStyle = '#26301f';
-      ctx.fillRect(0, 0, view.w, view.h);
+      if (layer === 'ground') {
+        ctx.fillStyle = '#26301f';
+        ctx.fillRect(0, 0, view.w, view.h);
+      }
       // Backdrop: the whole-map picture, cropped to the view.
-      var ov = getOverview(),
+      var ov = getOverview(layer),
         s = overviewScale,
         sx = Math.max(0, view.x0),
         sz = Math.min(size, view.z1),
@@ -591,11 +623,11 @@
         n = Math.ceil(size / T);
       for (var tz = Math.max(0, Math.floor(z0 / T)); tz <= Math.min(n - 1, Math.floor(view.z1 / T)); tz++)
         for (var tx = Math.max(0, Math.floor(view.x0 / T)); tx <= Math.min(n - 1, Math.floor(x1 / T)); tx++) {
-          var key = L + ':' + tx + ':' + tz,
+          var key = layer + ':' + L + ':' + tx + ':' + tz,
             c = cache.get(key);
           if (!c && budget > 0) {
             budget--;
-            c = paintTile(L, tx, tz);
+            c = paintTile(L, tx, tz, layer);
             cache.set(key, c);
             if (cache.size > MAX) cache.delete(cache.keys().next().value);
           } else if (c) {
@@ -609,16 +641,20 @@
             cw = Math.min(T, size - wx0),
             ch = Math.min(T, wz1) - Math.max(0, wz1 - T),
             srcY = Math.max(0, wz1 - size) * L;
+          /* Ground tiles overlap their neighbours by half a pixel so no
+             seam shows; the transparent layer is placed exactly (overlapping
+             there doubled the shadows along every seam). */
+          var bleed = layer === 'ground' ? 0.25 : 0;
           ctx.drawImage(
             c,
             0,
             srcY,
             cw * L,
             Math.min(TILE - srcY, (Math.min(wz1, size) - (wz1 - T)) * L),
-            (wx0 - view.x0) * ppm - 0.25,
-            (view.z1 - Math.min(wz1, size)) * ppm - 0.25,
-            cw * ppm + 0.5,
-            (Math.min(wz1, size) - (wz1 - T)) * ppm + 0.5
+            (wx0 - view.x0) * ppm - bleed,
+            (view.z1 - Math.min(wz1, size)) * ppm - bleed,
+            cw * ppm + 2 * bleed,
+            (Math.min(wz1, size) - (wz1 - T)) * ppm + 2 * bleed
           );
         }
     }
