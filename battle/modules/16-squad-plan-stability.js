@@ -1135,6 +1135,13 @@
       adopted = CR.adoptedView && CR.adoptedView(s, battle, 'movement', scope);
     }
 
+    /* Spec 004 S3: his own fall-back (18b) holds until 18b ends it, which it does when he adopts a newer
+       order or a squadmate is back. Re-committing the order he adopted before it would write over the
+       fall-back while 18b still holds it (#916 first-contact writer ping-pong). The envelope above is still
+       published, so he can hear and adopt the new order. ?personalRetreat=0 never falls back. */
+    var PRH = root.BattlePersonalRetreat;
+    if (s._survivalMovementKey === 'personal-fall-back' && PRH && PRH.fallingBack(s, battle)) return false;
+
     /* If survival fallback replaced the last adopted tactical order, do not resurrect that stale
        order while the first post-extraction command is still pending. Only the newest personally
        adopted envelope may take authority back from survival movement. */

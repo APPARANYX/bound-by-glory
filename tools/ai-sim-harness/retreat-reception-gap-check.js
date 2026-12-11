@@ -347,6 +347,45 @@ test('one movement owner: a squad retreat movement on him blocks and ends his ow
   assert.equal(w.PR.telemetry(w.b)['ended:squad retreat movement'], 1);
 });
 
+test('the Squad Leader does not carry his earlier controller order over his fall-back (#916, mini-meeting 002)', () => {
+  const w = world();
+  const Q = w.r.BattleSquadStability;
+  w.q.safePoint = { x: 0, z: -40 };
+  /* He hears and adopts a controller move beside his leader, then is far out on it. */
+  w.far.root.position.x = 3;
+  w.far.root.position.z = 3;
+  const P = { x: 240, z: 40 };
+  Q.controllerMovement.publish(w.q, w.b, w.far, P, 'move-1');
+  w.b.time = rec(w, w.far).adoptedAt + 0.05;
+  Q.controllerMovement.publish(w.q, w.b, w.far, P, 'move-1');
+  assert.equal(w.far._fireteamPublishKey, 'controller:move-1', 'fixture: adopted');
+  w.PR.update(w.far, w.b);
+  w.far.root.position.x = 240;
+  w.far.root.position.z = 40;
+  w.far.root.rotation.y = 0;
+  const mate = w.q.members[1];
+  mate.root.position.x = 240;
+  mate.root.position.z = 70;
+  w.E.stateOf(mate).state = 'withdraw';
+  tick(w, [w.far], 3, 0.05, () => w.PR.fallingBack(w.far, w.b));
+  assert.equal(w.far._fireteamPublishKey, 'personal-fall-back', 'fixture: falling back');
+  /* The Squad Leader's tick carries his stored controller order (as the controller's squads get each tick). */
+  w.r.BattleTacticalController = {
+    dispatch: (b, q, kind) => kind === 'squadCommand' && q === w.q,
+    controls: (b, q) => q === w.q
+  };
+  w.r.SquadAI.updateSquad(w.q, w.b);
+  assert.equal(w.far._fireteamPublishKey, 'personal-fall-back', 'his fall-back holds');
+  assert.deepEqual({ x: w.far.orderDestination.x, z: w.far.orderDestination.z }, { x: 0, z: -40 });
+  /* A squadmate back beside him ends it; the next tick hands him back his adopted order. */
+  w.E.stateOf(mate).state = 'alert';
+  mate.root.position.z = 50;
+  w.PR.update(w.far, w.b);
+  assert.equal(w.PR.fallingBack(w.far, w.b), false);
+  w.r.SquadAI.updateSquad(w.q, w.b);
+  assert.equal(w.far._fireteamPublishKey, 'controller:move-1', 'his order resumes once the fall-back ends');
+});
+
 /* #916 first-contact CI: a man's fall-back and 16's squad retreat publication wrote orderDestination in turn
    (module 36 writer-ping-pong). Same fight as T024 with module 36 tracing: seeds 2 and 9 raised it. */
 function conflicts(seed) {
