@@ -3,6 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- Added to the home screen, the lab opens full screen with no browser bars. -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="BRAID Lab" />
     <title>BRAID Lab — tactical AI workbench</title>
     <link rel="icon" href="data:," />
     <script>
@@ -499,14 +504,19 @@
         height: auto;
         min-height: 0;
       }
-      /* Safari's landscape layout viewport may begin inside the notch safe
-         area even with viewport-fit=cover. Bleed only the map stage behind
-         those side insets; drawers and edge tabs keep their safe padding. */
-      @media (orientation: landscape) {
-        html.mobile .stage {
-          left: calc(-1 * var(--safe-left));
-          right: calc(-1 * var(--safe-right));
-        }
+      /* Anything the browser letterboxes outside the page (some iOS
+         browsers keep their web view out of the notch side in landscape)
+         is painted with the page background: make that the ground colour,
+         not a black bar. Help shows the measured screen, window and
+         safe-area sizes (mobile.js). */
+      html.mobile,
+      html.mobile body {
+        background: #555d3c;
+      }
+      .screen-info td:first-child {
+        color: var(--dim);
+        white-space: nowrap;
+        padding-right: 8px;
       }
       html.mobile header,
       html.mobile aside,
@@ -845,6 +855,10 @@
               </tr>
             </table>
           </div>
+          <div class="mobile-only">
+            <h2>Screen</h2>
+            <table class="screen-info" id="screenInfo"></table>
+          </div>
         </div>
         <!-- The scrim lives in the stage stacking context with Map tools and
              Help. Outside it, the root-level scrim covered both drawers on
@@ -938,6 +952,6 @@
     <script src="audio.js?v=2"></script>
     <script src="lab.js"></script>
     <script src="responsive-ui.js"></script>
-    <script src="mobile.js?v=2"></script>
+    <script src="mobile.js?v=3"></script>
   </body>
 </html>

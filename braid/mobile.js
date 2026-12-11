@@ -277,23 +277,91 @@
   }
   requestAnimationFrame(frame);
 
+  /* The browser, from its user-agent token. On iOS every browser is WebKit,
+     but the app around it decides whether the page reaches the notch side
+     in landscape: Safari does with viewport-fit=cover; some others inset
+     their web view and letterbox the rest. */
+  function browserName() {
+    var ua = navigator.userAgent || '';
+    if (/EdgiOS|EdgA|Edg\//.test(ua)) return 'Edge';
+    if (/CriOS|Chrome\//.test(ua)) return 'Chrome';
+    if (/FxiOS|Firefox\//.test(ua)) return 'Firefox';
+    if (/Safari\//.test(ua)) return 'Safari';
+    return 'other';
+  }
+  /* Safe-area insets in px, read from a probe element: getComputedStyle
+     of a custom property returns the unresolved env() text on WebKit. */
+  function safeInsets() {
+    var p = document.createElement('div');
+    p.style.cssText =
+      'position:fixed;visibility:hidden;pointer-events:none;' +
+      'padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) ' +
+      'env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
+    document.body.appendChild(p);
+    var s = getComputedStyle(p),
+      out = [
+        parseFloat(s.paddingLeft) || 0,
+        parseFloat(s.paddingTop) || 0,
+        parseFloat(s.paddingRight) || 0,
+        parseFloat(s.paddingBottom) || 0
+      ];
+    p.remove();
+    return out;
+  }
   function viewportInfo() {
     var vp = el('mapViewport'),
       r = vp && vp.getBoundingClientRect(),
-      vv = window.visualViewport,
-      css = getComputedStyle(root);
+      vv = window.visualViewport;
     return {
+      browser: browserName(),
+      standalone: !!(
+        window.navigator.standalone ||
+        (window.matchMedia && matchMedia('(display-mode: standalone)').matches)
+      ),
+      screen: [screen.width, screen.height],
       inner: [window.innerWidth, window.innerHeight],
       client: [root.clientWidth, root.clientHeight],
       visual: vv ? [vv.width, vv.height, vv.offsetLeft, vv.offsetTop] : null,
       map: r ? [r.left, r.top, r.width, r.height] : null,
-      safe: [
-        css.getPropertyValue('--safe-left').trim(),
-        css.getPropertyValue('--safe-top').trim(),
-        css.getPropertyValue('--safe-right').trim(),
-        css.getPropertyValue('--safe-bottom').trim()
-      ]
+      safe: safeInsets()
     };
+  }
+  /* What the Help drawer shows under "Screen": one screenshot of it in
+     landscape says whether a margin is the page's or the browser's. */
+  function fillScreenInfo() {
+    var t = el('screenInfo');
+    if (!t) return;
+    var v = viewportInfo(),
+      r = function (n) {
+        return Math.round(n);
+      },
+      rows = [
+        ['browser', v.browser + (v.standalone ? ' (home screen)' : '')],
+        ['screen', r(v.screen[0]) + ' × ' + r(v.screen[1])],
+        ['window', r(v.inner[0]) + ' × ' + r(v.inner[1])],
+        [
+          'visual',
+          v.visual
+            ? r(v.visual[0]) + ' × ' + r(v.visual[1]) + ' at ' + r(v.visual[2]) + ',' + r(v.visual[3])
+            : '—'
+        ],
+        ['map', v.map ? r(v.map[2]) + ' × ' + r(v.map[3]) + ' at ' + r(v.map[0]) + ',' + r(v.map[1]) : '—'],
+        ['safe L T R B', v.safe.map(r).join(' ')]
+      ];
+    t.innerHTML = rows
+      .map(function (row) {
+        return '<tr><td>' + row[0] + '</td><td>' + row[1] + '</td></tr>';
+      })
+      .join('');
+  }
+  if (mobile) {
+    window.addEventListener('resize', fillScreenInfo);
+    window.addEventListener('orientationchange', function () {
+      setTimeout(fillScreenInfo, 300);
+    });
+    var helpTab = el('edgeLeft');
+    if (helpTab) helpTab.addEventListener('click', fillScreenInfo);
+    setTimeout(fillScreenInfo, 0);
   }
 
   // For automated checks, real-device diagnostics and the console.
