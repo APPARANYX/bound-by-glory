@@ -374,6 +374,17 @@ fs.mkdirSync(DIR, { recursive: true });
                 ...last,
                 tempo: summaryTempo(),
                 timeline: records,
+                /* Observe-only: which writers module 36 caught, so a red "competing movement writers" names them. */
+                writerConflictDetails: (root.BattleOrderProvenance?.conflicts?.(b) || []).map(c => ({
+                  kind: c.kind,
+                  field: c.field,
+                  squad: c.squad,
+                  soldier: c.soldier,
+                  time: c.time,
+                  owners: c.owners,
+                  sites: (c.events || []).map(e => (e.site || e.reason || '') + '@' + e.time)
+                })),
+                personalRetreat: root.BattlePersonalRetreat?.telemetry?.(b) || null,
                 maxima: {
                   faults: Math.max(...records.map(r => r.controller.stats?.faults || 0)),
                   conflicts: Math.max(...records.map(r => r.writerConflicts)),
@@ -424,6 +435,8 @@ fs.mkdirSync(DIR, { recursive: true });
               reinforcements: data.reinforcements,
               totalUnits: data.totalUnits,
               maxima: data.maxima,
+              writerConflictDetails: data.writerConflictDetails,
+              personalRetreat: data.personalRetreat,
               winner: data.winner,
               errors: data.browserErrors
             })
