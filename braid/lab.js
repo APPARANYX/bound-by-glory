@@ -1220,6 +1220,40 @@
           .join('');
         el('candidates').innerHTML =
           '<table><tr><th>action</th><th>score</th><th>reason</th></tr>' + rows + '</table>';
+      } else if (b.bodies[selected] && (b.bodies[selected].downed || !b.bodies[selected].alive)) {
+        /* A man down (or dead) makes no more decisions, so there is none to
+           show: say what he is instead of "waiting". */
+        var dm = b.bodies[selected],
+          dh = '';
+        dh += row('id', selected + ' · soldier');
+        if (!dm.alive) dh += row('state', 'dead', 'bad');
+        else {
+          dh += row(
+            'state',
+            dm.stabilized ? 'down, dressed: out of the fight' : 'down: wounded, out of the fight',
+            dm.stabilized ? '' : 'bad'
+          );
+          dh += row('hp', dm.hp.toFixed(0));
+          if (!dm.stabilized)
+            dh += row('bleeding', ((dm.bleedMinor || 0) + (dm.bleedMajor || 0)).toFixed(2) + ' hp/s', 'bad');
+          dh += row('down for', (b.time - (dm.downedAt || b.time)).toFixed(0) + ' s');
+          var medic = null;
+          for (var mq = 0; mq < b.rt.n; mq++)
+            if (
+              b.rt.i.alive[mq] &&
+              b.rt.i.casSub[mq] === dm.idx &&
+              b.bodies[b.rt.ext[mq]] &&
+              b.bodies[b.rt.ext[mq]].role === 4
+            )
+              medic = b.rt.ext[mq];
+          dh += row('helper', dm.helper || '—');
+          dh += row(
+            'medic coming',
+            medic || (dm.medicBy && b.time - (dm.medicAt || 0) < 2 ? dm.medicBy : '—')
+          );
+        }
+        el('selected').innerHTML = dh;
+        el('candidates').innerHTML = '';
       } else {
         // Recorded at his next decision (within a second or so).
         el('selected').textContent = selected + ': waiting for his next decision.';

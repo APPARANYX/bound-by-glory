@@ -125,7 +125,7 @@
      squads stay readable on the whole map. The floor is fixed on screen, so
      zooming in never makes a man smaller and never inflates him past his
      true size against walls and buildings. */
-  var TRENCH_SCALE = 0.75,
+  var TRENCH_SCALE = 0.9, // a man in a trench is drawn 10% smaller (25% read as too small)
     FLOOR_PX = 11;
   function setZoom() {} // kept for callers of the old zoom-scaled floor
   function figureSize(scale) {
@@ -428,8 +428,8 @@
       dip = tr ? 1 - 0.06 * Math.sin(Math.PI * tr.p) : 1,
       lift = 0,
       climbStance = stance,
-      // In a trench he is 1.5 m below the ground around him: drawn 25%
-      // smaller. Climbing out he grows back to full size, dropping in he
+      // In a trench he is 1.5 m below the ground around him: drawn 10%
+      // smaller (TRENCH_SCALE). Climbing out he grows back to full size, dropping in he
       // shrinks to it, so the edge reads as a real step down.
       depth = body.inTrench ? TRENCH_SCALE : 1,
       climbMul = depth;
