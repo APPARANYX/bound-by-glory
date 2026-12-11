@@ -82,7 +82,10 @@
          bleeds, and gives him back nothing beyond half his strength. On: a
          man hurt by a wound not yet dressed (under 80% of his hp) is a
          medic's too, and a dressing gives a man on his feet 20 hp. */
-      PATCH_UP = CARE && opts.patchUp !== false;
+      PATCH_UP = CARE && opts.patchUp !== false,
+      /* medicSmoke:false: a medic carries no smoke. On: two smoke grenades,
+         thrown to screen a man down who lies in the enemy's sight. */
+      MEDIC_SMOKE = CARE && opts.medicSmoke !== false;
     rt.flags.care = CARE;
     rt.flags.estimate = ESTIMATE;
     rt.flags.recover = RECOVER;
@@ -92,6 +95,7 @@
     rt.flags.medicKit = MEDIC_KIT;
     rt.flags.selfAid = SELF_AID;
     rt.flags.patchUp = PATCH_UP;
+    rt.flags.medicSmoke = MEDIC_SMOKE;
     /* medicNerve:false: a medic breaks under fire like anyone near the end
        of his nerve. On: with a man down within 25 m he keeps going to him
        (he still goes to ground when he is hit badly). */
@@ -319,7 +323,8 @@
         treated: 0,
         drags: 0,
         patched: 0, // men on their feet dressed by a medic, with the boost (PATCH_UP)
-        selfAid: 0 // medics who dressed their own wound, with the boost
+        selfAid: 0, // medics who dressed their own wound, with the boost
+        screens: 0 // smoke grenades thrown by medics to screen a man down (MEDIC_SMOKE)
       }
     };
     var time = 0;
@@ -594,6 +599,10 @@
         );
       return { exposed: !res.sheltered, spot: res.spots.length ? res.spots[0] : null };
     };
+    // Is the line between two points behind a smoke cloud now?
+    rt.adapter.screened = function (ax, az, bx, bz) {
+      return smokeBlocks(ax, az, bx, bz);
+    };
     rt.adapter.coverCount = function (x, z) {
       return terrain.free(x, z, 0.8) && !terrain.featureAt(x, z) ? 0 : 1;
     };
@@ -797,7 +806,8 @@
             hp: build.hp,
             react: build.react,
             nerve: build.nerve,
-            grenades: role === ROLE.medic ? 0 : undefined
+            grenades: role === ROLE.medic ? 0 : undefined,
+            smokes: role === ROLE.medic && MEDIC_SMOKE ? 2 : undefined
           });
           bodies[id] = {
             id: id,
@@ -2460,7 +2470,10 @@
       rt.send(b.idx, request.parent, 'smoke-result', result, 'voice');
     }
     function throwSmoke(b, it) {
-      var request = it.smokeRequest;
+      /* A medic's screen for a man down (MEDIC_SMOKE) is his own: no squad
+         request to claim, and the squad's own smoke timing is untouched. */
+      var screen = !!(it.smokeRequest && it.smokeRequest.screen),
+        request = screen ? null : it.smokeRequest;
       var parent = rt.i.parent[b.idx];
       // An action intent is consumed once. A later think may issue a new one.
       rt.i.smoke[b.idx] = 0;
@@ -2477,7 +2490,7 @@
         // Multiple children may receive the same request. Only actual world
         // execution claims it; an unsuccessful attempt never claims it.
         if (smokeLaunches[parent] >= request.request) return;
-      } else if (parent >= 0 && time - rt.f.squadSmokeAt[parent] < 12) return;
+      } else if (!screen && parent >= 0 && time - rt.f.squadSmokeAt[parent] < 12) return;
       if (time < rt.f.smokeAt[b.idx] || rt.f.smokes[b.idx] <= 0) {
         reportSmokeResult(b, request, 'rejected', { reason: 'not-available' });
         return;
@@ -2513,7 +2526,8 @@
       grenades.push(g);
       rt.f.smokes[b.idx]--;
       rt.f.smokeAt[b.idx] = cooldown;
-      if (parent >= 0) rt.f.squadSmokeAt[parent] = time;
+      if (parent >= 0 && !screen) rt.f.squadSmokeAt[parent] = time;
+      if (screen) stats.care.screens++;
       if (request) smokeLaunches[parent] = request.request;
       stats.smokes++;
       rt.metrics.smokesThrown++;

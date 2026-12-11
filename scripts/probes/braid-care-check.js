@@ -504,6 +504,62 @@ check('medicNerve:false: a medic breaks under fire near the wounded', () => {
   assert.equal(brk.when(c), true);
 });
 
+// A medic 12 m from a man down who lies in the open, a German 60 m south of him.
+function screenFixture(opts) {
+  const { b, us, ge } = fixture(Object.assign({ variety: false }, opts));
+  const man = us[1],
+    medic = us[5],
+    g = ge[0];
+  downMan(b, man, 0.02);
+  place(b, medic, man.x - 12, man.z);
+  place(b, g, man.x, man.z - 60);
+  steps(b, 2);
+  b.rt.f.smokeAt[medic.idx] = 0; // past his first-throw delay
+  b.rt.actionName[medic.idx] = 'treat';
+  const c = Tactics.context(b.rt, medic.idx);
+  c.contact = true;
+  c.threat = { sub: g.idx, src: 0, seen: c.t, x: g.x, z: g.z, d: 61, conf: 1 };
+  return { b, man, medic, g, c };
+}
+
+check("medicSmoke: a medic carries two smoke grenades and screens a man down in the enemy's sight", () => {
+  const { b, man, medic, g, c } = screenFixture();
+  assert.equal(b.rt.f.smokes[medic.idx], 2);
+  assert.ok(b.rt.adapter.exposure(man.x, man.z, [g]) > 0, 'fixture: the man lies in the open');
+  Tactics.post(c);
+  assert.equal(b.rt.i.smoke[medic.idx], 1);
+  assert.deepEqual(b.rt.smokeIntents[medic.idx], { screen: true });
+  const sx = b.rt.f.smokeX[medic.idx],
+    sz = b.rt.f.smokeZ[medic.idx];
+  assert.ok(Math.abs(Math.hypot(sx - man.x, sz - man.z) - 7) < 1e-6, '7 m out from the man');
+  assert.ok(sz < man.z, 'toward the enemy');
+  // The world throws it even though his squad smoked 3 s ago; the squad's timing is left alone.
+  const sq = b.rt.i.parent[medic.idx];
+  b.rt.f.squadSmokeAt[sq] = b.time - 3;
+  const squadAt = b.rt.f.squadSmokeAt[sq];
+  b.step();
+  assert.equal(b.stats.care.screens, 1);
+  assert.equal(b.rt.f.smokes[medic.idx], 1);
+  assert.equal(b.rt.f.squadSmokeAt[sq], squadAt);
+  steps(b, 80);
+  assert.ok(b.rt.adapter.screened(g.x, g.z, man.x, man.z), 'the cloud stands between them');
+  // Screened, he no longer waits for a lull.
+  const c2 = Tactics.context(b.rt, medic.idx);
+  c2.contact = true;
+  c2.underFire = true;
+  c2.threat = c.threat;
+  b.rt.actionName[medic.idx] = 'treat';
+  Tactics.post(c2);
+  assert.equal(b.rt.i.smoke[medic.idx], 0, 'nothing more to screen');
+});
+
+check('medicSmoke:false: a medic carries no smoke', () => {
+  const { b, medic, c } = screenFixture({ medicSmoke: false });
+  assert.equal(b.rt.f.smokes[medic.idx], 0);
+  Tactics.post(c);
+  assert.equal(b.rt.i.smoke[medic.idx], 0);
+});
+
 check('care:false restores the old model: no medic, no bleeding, 20 hp is dead', () => {
   const { b, us } = fixture({ care: false });
   assert.ok(us.every(m => m.role !== 4));

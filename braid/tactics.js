@@ -1634,7 +1634,13 @@
              a lull, or for a rifleman to pull the man in. */
           if (cs.downed && c.underFire && cs.d > 8 && c.threat && rt.adapter.shelterNear) {
             var lie = rt.adapter.shelterNear(cs.sub, c.threat.x, c.threat.z, 1);
-            if (lie && lie.exposed) {
+            /* Smoke between the man and the enemy (medicSmoke): the
+               screen is the lull, and he goes now. */
+            var smoked =
+              rt.flags.medicSmoke &&
+              rt.adapter.screened &&
+              rt.adapter.screened(c.threat.x, c.threat.z, cs.x, cs.z);
+            if (lie && lie.exposed && !smoked) {
               var hop = coverToward(c, cs.x, cs.z);
               if (hop && dist(c.x, c.z, hop.x, hop.z) > 1.3) {
                 useCoverStance(c, hop);
@@ -2837,6 +2843,42 @@
     return best;
   }
 
+  /* A medic's smoke (medicSmoke): a man down whom the enemy can see where
+     he lies, the medic going to him within 40 m, nothing screening him yet.
+     The grenade goes 7 m out from the man toward the enemy, where the cloud
+     (8 m across) stands between them; within 5-40 m of the medic. Null if
+     there is nothing to screen. */
+  function medicScreen(c, name) {
+    var rt = c.rt,
+      f = rt.f,
+      cs = c.casualty;
+    if (
+      !rt.flags.medicSmoke ||
+      c.role !== ROLE.medic ||
+      name !== 'treat' ||
+      !cs ||
+      !cs.downed ||
+      cs.sub === c.i ||
+      cs.d > 40 ||
+      !c.contact ||
+      !c.threat ||
+      f.smokes[c.i] <= 0 ||
+      c.t < f.smokeAt[c.i] ||
+      !rt.adapter.exposure ||
+      !rt.adapter.screened
+    )
+      return null;
+    var tx = c.threat.x - cs.x,
+      tz = c.threat.z - cs.z,
+      tl = Math.sqrt(tx * tx + tz * tz);
+    if (tl < 15 || tl > 150) return null;
+    if (rt.adapter.screened(c.threat.x, c.threat.z, cs.x, cs.z)) return null;
+    if (!rt.adapter.exposure(cs.x, cs.z, [c.threat])) return null;
+    var p = { x: cs.x + (tx / tl) * 7, z: cs.z + (tz / tl) * 7 },
+      md = dist(c.x, c.z, p.x, p.z);
+    return md >= 5 && md <= 40 ? p : null;
+  }
+
   function postSoldier(c) {
     var rt = c.rt,
       f = rt.f,
@@ -3104,8 +3146,15 @@
        message stream, with its delay and range), not from the leader's
        state: a man out of contact with his leader never hears of it. */
     var sp0 = I.parent[c.i],
-      stk = c.task;
-    if (
+      stk = c.task,
+      screen = medicScreen(c, name);
+    if (screen) {
+      I.smoke[c.i] = 1;
+      f.smokeX[c.i] = screen.x;
+      f.smokeZ[c.i] = screen.z;
+      rt.smokeIntents[c.i] = { screen: true };
+    } else if (
+      c.role !== ROLE.medic &&
       sp0 >= 0 &&
       stk &&
       stk.smokeReq > 0 &&
@@ -3123,6 +3172,7 @@
       f.smokeZ[c.i] = stk.smokeZ;
       rt.smokeIntents[c.i] = { request: stk.smokeReq, parent: sp0 };
     } else if (
+      c.role !== ROLE.medic &&
       name !== 'break' &&
       name !== 'fallback' &&
       f.smokes[c.i] > 0 &&

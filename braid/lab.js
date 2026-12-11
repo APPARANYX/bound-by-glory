@@ -347,7 +347,8 @@
         variety: true,
         medicKit: true,
         selfAid: true,
-        patchUp: true
+        patchUp: true,
+        medicSmoke: true
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -367,6 +368,7 @@
       else if (v === 'no-medic-kit') flags.medicKit = false;
       else if (v === 'no-self-aid') flags.selfAid = false;
       else if (v === 'no-patch-up') flags.patchUp = false;
+      else if (v === 'no-medic-smoke') flags.medicSmoke = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
@@ -390,7 +392,8 @@
       variety: flags.variety,
       medicKit: flags.medicKit,
       selfAid: flags.selfAid,
-      patchUp: flags.patchUp
+      patchUp: flags.patchUp,
+      medicSmoke: flags.medicSmoke
     });
   }
 
@@ -1057,7 +1060,10 @@
         'rifle hits: head / torso / arm / leg',
         s.hitsBy ? s.hitsBy.head + ' / ' + s.hitsBy.torso + ' / ' + s.hitsBy.arm + ' / ' + s.hitsBy.leg : '-'
       ) +
-      row('smoke grenades', s.smokes) +
+      row(
+        'smoke grenades (medics screening a man down)',
+        s.smokes + ' (' + ((s.care && s.care.screens) || 0) + ')'
+      ) +
       (s.care
         ? row(
             'down now (wounded, out of the fight)',
