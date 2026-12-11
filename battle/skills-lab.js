@@ -31,6 +31,23 @@
     coverLayout = soldierRange.drill;
     focus = 'all';
   }
+  /* Lab-only staged premises for the S2 follow-direction drill (soldier mode only; inert when absent).
+     labOrder=across|inside: from labOrderAt (s, default 4.5, once he holds his cover) the Squad Leader's
+     persistent personal movement order is published each step through Squad Command (module 16
+     controllerMovement.publish, one key), either across the open ground (x 0, z 5) or 0.6 of the order
+     area beside his cover. labPin=<s> (1-30): at labPinAt (s, default the order start) he is pinned
+     through SquadAI.pin, the pin clock's only writer, as a burst at his cover would pin him (fortitude
+     scales it). Both are scripted premises, like stageRetreat; neither writes a soldier field. */
+  function labSeconds(name, lo, hi, fallback) {
+    var v = Number(params.get(name));
+    return params.has(name) && isFinite(v) && v >= lo && v <= hi ? v : fallback;
+  }
+  var labOrder =
+      soldierRange && ['across', 'inside'].includes(params.get('labOrder')) ? params.get('labOrder') : null,
+    labOrderAt = labSeconds('labOrderAt', 0, 900, 4.5),
+    labPinFor = soldierRange ? labSeconds('labPin', 1, 30, 0) : 0,
+    labPinAt = labSeconds('labPinAt', 0, 900, labOrderAt),
+    staged = { order: null, pin: null };
   /* Opt-in observation cap, NOT a battle time limit or victory trigger.
      Without labDuration the original open-ended exploratory range remains. */
   var requestedDuration = Number(params.get('labDuration') || 0),
@@ -135,6 +152,11 @@
               : null,
       shots: shots
     };
+    /* Staged S2 drill: the first follow-direction gate that fails for him, and whether he is pinned (read-only). */
+    if (labOrder || labPinFor) {
+      actions.gate = root.BattleEngagement.followDirectionGate(s, sim);
+      actions.pinned = s.suppressedUntil > sim.time;
+    }
     var signature = JSON.stringify(actions);
     soldierReading = Object.assign(
       {
@@ -148,6 +170,53 @@
     soldierSignature = signature;
     if (soldierTrace.length >= 240) soldierTrace.shift();
     soldierTrace.push(soldierReading);
+  }
+
+  function stagedOrderPoint(s, sim) {
+    if (labOrder === 'across') return { x: 0, z: 5 };
+    var c = (s.eng && s.eng.ownCover) || s.root.position,
+      area = root.BattleSquadStability.orderArea(
+        s.squad,
+        s.squad.formation || root.SquadAI.formationFor(s.squad)
+      );
+    return { x: c.x + (area || 3) * 0.6, z: c.z };
+  }
+  function stageStep(sim) {
+    if (!soldierRange || (!labOrder && !labPinFor)) return;
+    var s = sim._roster.us[0],
+      t = sim.time + 1e-6;
+    if (!s || s.dead) return;
+    if (labPinFor && !staged.pin && t >= labPinAt) {
+      root.SquadAI.pin(s, sim, labPinFor);
+      staged.pin = { at: +sim.time.toFixed(3), until: +s.suppressedUntil.toFixed(3) };
+    }
+    if (!labOrder || t < labOrderAt) return;
+    if (!staged.order)
+      staged.order = {
+        kind: labOrder,
+        key: 'controller:skills-lab-order',
+        from: +sim.time.toFixed(3),
+        point: stagedOrderPoint(s, sim)
+      };
+    root.BattleSquadStability.controllerMovement.publish(
+      s.squad,
+      sim,
+      s,
+      staged.order.point,
+      'skills-lab-order'
+    );
+  }
+  function stagedSnapshot(s) {
+    if (!labOrder && !labPinFor) return null;
+    var E = root.BattleEngagement,
+      p = staged.order && staged.order.point;
+    return {
+      order: staged.order,
+      pin: staged.pin,
+      pinnedNow: !!(s && s.suppressedUntil > battle.time),
+      gapM: p && s ? +Math.hypot(s.root.position.x - p.x, s.root.position.z - p.z).toFixed(3) : null,
+      gate: s && E && E.followDirectionGate ? E.followDirectionGate(s, battle) : null
+    };
   }
 
   function resetSoldierTrace(sim) {
@@ -173,6 +242,7 @@
           ? 'off'
           : 'on',
       current: soldierReading,
+      staged: stagedSnapshot(s),
       timeline: soldierTrace.slice()
     };
   }
@@ -2129,12 +2199,16 @@
     root.BattleModules.registerSystem('skills-lab-gait-observer', {
       onSimulationStep: function (sim) {
         sampleGaits(sim);
-        if (sim === battle) sampleSoldier(sim);
+        if (sim === battle) {
+          stageStep(sim);
+          sampleSoldier(sim);
+        }
       },
       afterBattleRestartComplete: function (sim) {
         if (sim !== battle) return;
         durationReached = false;
         resetGaitTelemetry();
+        staged = { order: null, pin: null };
         if (soldierRange) {
           shots = hits = 0;
           resetSoldierTrace(sim);

@@ -53,17 +53,18 @@
 
 What a soldier can start on his own, by class, is declared in one list: `battle/modules/13l-soldier-skills.js` (spec 004). A class is its list. A controller task that moves him outranks every soldier skill; one that only holds him lets a skill run first. `?soldierSkills=0` switches the list off.
 
-| Skill             | Kind       | Classes              | Trigger                                                             | Owner                                   |
-| ----------------- | ---------- | -------------------- | ------------------------------------------------------------------- | --------------------------------------- |
-| `take-cover`      | dispatched | all                  | personal visual contact or incoming fire in the open                | Engagement and the physical cover owner |
-| `urgent-cover`    | retained   | all                  | suppressed or under fire in the open                                | module 44                               |
-| `return-fire`     | retained   | all                  | he is taking fire himself                                           | 19b                                     |
-| `pinned`          | retained   | all                  | rounds close enough to pin him                                      | Engagement                              |
-| `stress-reaction` | retained   | all                  | rattled under fire, or broken                                       | 19a                                     |
-| `reload`          | retained   | all                  | empty magazine, reserve carried                                     | 46                                      |
-| `go-prone`        | retained   | `rifleman`, `gunner` | pinned, suppressed or fighting without useful cover (others crouch) | Engagement                              |
+| Skill              | Kind       | Classes              | Trigger                                                                                                                                                                                                   | Owner                                   |
+| ------------------ | ---------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `follow-direction` | dispatched | all                  | his own cover lies outside the area of the order he adopted, or (widened) he has no cover of his own, is outside that area and a holding drill (fire, watch, suppress, prepare) holds him; and he is able | Engagement and the physical cover owner |
+| `take-cover`       | dispatched | all                  | personal visual contact or incoming fire in the open                                                                                                                                                      | Engagement and the physical cover owner |
+| `urgent-cover`     | retained   | all                  | suppressed or under fire in the open                                                                                                                                                                      | module 44                               |
+| `return-fire`      | retained   | all                  | he is taking fire himself                                                                                                                                                                                 | 19b                                     |
+| `pinned`           | retained   | all                  | rounds close enough to pin him                                                                                                                                                                            | Engagement                              |
+| `stress-reaction`  | retained   | all                  | rattled under fire, or broken                                                                                                                                                                             | 19a                                     |
+| `reload`           | retained   | all                  | empty magazine, reserve carried                                                                                                                                                                           | 46                                      |
+| `go-prone`         | retained   | `rifleman`, `gunner` | pinned, suppressed or fighting without useful cover (others crouch)                                                                                                                                       | Engagement                              |
 
-Classes: `sergeant`, `gunner`, `scout`, `rifleman` (the squad composition). Retained skills run at their owner. Dispatched skills run from Engagement's soldier tick. `?soldierCover=0` disables `take-cover`.
+Classes: `sergeant`, `gunner`, `scout`, `rifleman` (the squad composition). Retained skills run at their owner. Dispatched skills run from Engagement's soldier tick. `?soldierCover=0` disables `take-cover` (and with it `follow-direction`). `?orderDirections=0` disables `follow-direction` and the order area (Spec 004 S2). `?orderDirectionsOpen=0` keeps `follow-direction` to men in their own cover.
 
 ## Known short circuits
 

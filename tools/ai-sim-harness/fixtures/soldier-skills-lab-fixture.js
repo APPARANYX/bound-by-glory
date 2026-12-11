@@ -98,6 +98,13 @@ function range(query, options) {
     });
     loadModule(root, 'battle/modules/46-macro-relief.js', globals);
   }
+  /* {controller:true}: the tactical controller and its providers (13a-13j), as the page loads them, so the lab man
+     gets the live contact drills (pinned, fire, suppress, watch, march) rather than none. The fixture stands in for
+     the General tick (commander-ai, every 0.45 s) by running the systems' onCommanderTick. */
+  if (options.controller) {
+    root.BattleTacticalCapabilityContract = require('../../../battle/tactical-capability-contract');
+    for (const f of H.CONTROLLER_MODULES) loadModule(root, f, globals);
+  }
   loadModule(root, 'battle/skills-lab.js', globals);
   const scenario = root.BattleScenarioGenerator.activate('soldier-lab-004'),
     lab = root.BattleSkillsLab,
@@ -107,6 +114,17 @@ function range(query, options) {
   nodes.get('#skillTrace').onclick();
   nodes.get('#skillRoutesToggle').onclick();
   const sim = root.BattleSim.start(scene, { obstacles: cover.obstacles });
+  if (options.controller) {
+    root.BattleModules.runHook('onBattleStart', sim, {});
+    sim._commandAccum = 0;
+    sim._liveCommanderTick = function (dt) {
+      sim._commandAccum += dt;
+      while (sim._commandAccum + 1e-9 >= 0.45 && !sim.winner) {
+        sim._commandAccum -= 0.45;
+        root.BattleModules.runHook('onCommanderTick', sim, {});
+      }
+    };
+  }
   sim.onFire = sim.onShot = sim.onSuppressiveShot = null;
   lab.attachBattle(sim, scene);
   return { root, sim, lab, cover, disposed: () => disposed };

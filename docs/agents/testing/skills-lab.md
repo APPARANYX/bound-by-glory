@@ -10,6 +10,13 @@ Choose **Single soldier** in the range-mode menu, or append `skillsLab=1&labMode
 
 The timeline reports personal contact, Engagement decisions, posture, movement receipts, cover reservation and occupancy, weapon interruptions and shots. **Reset seed** starts a fresh trace. **Export JSON** includes the latest reading and the timeline under `soldier`. The **Own cover** status shows whether Spec 004's `take-cover` skill is pending, on or off.
 
+**Staged order and pin (Spec 004 S2).** These URL-only premises work in the **Nearby wall** drill and stay inert when absent:
+- `labOrder=across` publishes the Squad Leader's persistent personal movement order every step through Squad Command, from `labOrderAt` (seconds, default 4.5, once he holds his cover). The order point lies across the open ground at x 0, z 5.
+- `labOrder=inside` instead places the point 0.6 of the order area beside his cover.
+- `labPin=<seconds>` (1-30) pins him once at `labPinAt` (default: the order start) through `SquadAI.pin`. Fortitude scales the pin.
+
+The export's `soldier.staged` reports the order, the pin window, the gap to the point and the first `follow-direction` gate that fails. Each timeline reading adds `gate` and `pinned`. Like a staged retreat, these are premises, not spontaneous tactical success.
+
 **Seen** means the soldier is tracking the contact. **Last seen** marks a retained sighting after tracking ends. The weapon line shows when the soldier is recovering his rifle after a grenade throw.
 
 ## Preflight before any battle benchmark

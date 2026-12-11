@@ -44,10 +44,18 @@
 **Goal**: an adopted order names an area; he moves toward it when able, cover to cover, and holds the best cover inside it.
 **Rollback**: `?orderDirections=0`
 
-- [ ] T014 [US3] [EV] Add `tools/ai-sim-harness/order-directions-check.js`: movement only after personal adoption and only when able; pinned then released starts without a new order; inside the area no shuffle to the exact slot; fails on S1 Depends: T010
-- [ ] T015 [US3] Add the order area radius to 16 `publishPersonalMovement` envelope data (derived from formation spacing) Depends: T014
-- [ ] T016 [US3] Add the `follow-direction` skill using `take-cover` with the order point as the forward goal Depends: T015
-- [ ] T017 [US3] [EV] Same-seed equivalence for `?orderDirections=0` against S1 Depends: T016
+**Design (Claude, 2026-12-10, folding in Ivan's 12-10 calls on #902):** an order is heard once (Command Reception adoption), then the man is autonomous about how he gets there and what he does on arrival, unless a newer order reaches him.
+
+- Area radius = half the smallest gap between fireteam anchors in the squad's formation (15g `TEAM_OFFSETS`: wedge 3.5 m, line 3.0 m, column 3.0 m), so neighbouring teams' areas do not overlap. 16 adds it to the envelope `data.area`. Command Reception copies scalar data, so no new channel is needed.
+- `follow-direction` (all classes, ranked above `take-cover`). Trigger: he holds his own cover, his adopted order's area does not contain that cover, and he is able (not pinned, reloading, clearing, throwing, reacting, or mid-bound). Runner: hop to the next cover toward the area through `take-cover`'s `findCover`, with the order point as `forward` and `notBehind`, and require progress of at least one cover spacing toward the point. With no such cover he releases his own cover, and the adopted order drives him straight (FR-008).
+- Inside the area he holds his own cover even after the threat ages out, while the adopted envelope is the one he took cover under. A newer envelope (a new order) ends that hold (acceptance 3).
+- Out of contact nothing changes: the adopted order already drives him, and his first cover in contact already biases toward it.
+- A man who never hears the order is unchanged (Command Reception), so acceptance 2 already holds.
+
+- [x] T014 [US3] [EV] Add `tools/ai-sim-harness/order-directions-check.js`: movement only after personal adoption and only when able; pinned then released starts without a new order; inside the area no shuffle to the exact slot; fails on S1 Depends: T010 Status: Done — failed on `e792916c` (`envelope names an area`; lab trace parks him in cover); passes on S2. Pin gate exercised through the same `ableToMove` gate with reloading (lab has no deterministic pin), [PR #907](https://github.com/APPARANYX/bound-by-glory/pull/907)
+- [x] T015 [US3] Add the order area radius to 16 `publishPersonalMovement` envelope data (derived from formation spacing) Depends: T014; Status: Done — 15g `orderArea`, 16 `orderAreaData`, [PR #907](https://github.com/APPARANYX/bound-by-glory/pull/907)
+- [x] T016 [US3] Add the `follow-direction` skill using `take-cover` with the order point as the forward goal Depends: T015; Status: Done — 13l `follow-direction`, engagement `followDirection`, [PR #907](https://github.com/APPARANYX/bound-by-glory/pull/907)
+- [x] T017 [US3] [EV] Same-seed equivalence for `?orderDirections=0` against S1 Depends: T016; Status: Done — `?orderDirections=0` lab snapshot SHA-256 `79876a03…8160` equals `e792916c`, [PR #907](https://github.com/APPARANYX/bound-by-glory/pull/907)
 - [ ] T018 [US3] [EV] Kit Skills Lab and playtest; paired benchmark gate, flag off vs on (SC-002, SC-004, SC-005) Depends: T017
 
 ## Phase 5: User Story 4 - The cut-off man (P3, slice S3)

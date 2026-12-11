@@ -316,6 +316,19 @@
   var CONTROLLER_ANCHOR_UPDATE = !/[?&]controllerAnchorUpdate=(?:0|off|false)(?:&|#|$)/i.test(
     typeof location !== 'undefined' ? location.search || '' : ''
   );
+  /* Spec 004 S2: a personal movement order names an area (its point plus a radius from the
+     formation layout), not only a coordinate. ?orderDirections=0 publishes the bare point as before. */
+  var ORDER_DIRECTIONS = !/[?&]orderDirections=(?:0|off|false)(?:&|#|$)/i.test(
+    typeof location !== 'undefined' ? location.search || '' : ''
+  );
+  /* S2 widened (Ivan, #907 round 4, "get to that window"): a man outside the area of his adopted order with no
+     cover of his own also moves toward it when able, while a holding drill would keep him in place.
+     ?orderDirectionsOpen=0 keeps follow-direction to men in their own cover (S2 as first specified). */
+  var ORDER_DIRECTIONS_OPEN =
+    ORDER_DIRECTIONS &&
+    !/[?&]orderDirectionsOpen=(?:0|off|false)(?:&|#|$)/i.test(
+      typeof location !== 'undefined' ? location.search || '' : ''
+    );
   /* Spec 005 receipt-gated controller release (#863 follow-up, Ivan's call on #885): when the
      controller ends a man's movement action, the order he is executing stays live until he hears
      either its replacement or the release itself through Command Reception. Without this the old
@@ -1039,6 +1052,10 @@
       ? String(pending.data.publishKey || '')
       : null;
   }
+  function orderAreaData(sq, data) {
+    if (ORDER_DIRECTIONS && !data.adoptHere && _fm && _fm.orderArea) data.area = _fm.orderArea(sq);
+    return data;
+  }
   function publishPersonalMovement(sq, battle, s, next, publishKey, urgent, kind, reason, stats, options) {
     var CR = root.BattleCommandReception,
       opt = options || {};
@@ -1097,13 +1114,13 @@
         spatial: opt.reference === 'none' ? false : true,
         reference: opt.reference || 'point',
         point: next,
-        data: {
+        data: orderAreaData(sq, {
           publishKey: String(publishKey || ''),
           urgent: !!urgent,
           kind: kind || 'formation',
           adoptHere: !!opt.adoptHere,
           missionVersion: missionVersion(sq)
-        }
+        })
       });
       adopted = CR.adoptedView && CR.adoptedView(s, battle, 'movement', scope);
     }
@@ -2875,6 +2892,16 @@
       return !!DEFENSIVE[sq.commandPhase] && sq.state !== 'retreat';
     },
     /* Meso's formation layout as a pure function (15g slotsAt); a replacement controller reuses it. */
+    orderDirections: function () {
+      return ORDER_DIRECTIONS;
+    },
+    orderDirectionsOpen: function () {
+      return ORDER_DIRECTIONS_OPEN;
+    },
+    /* Read-only: the S2 order-area radius for a squad and formation (15g orderArea). */
+    orderArea: function (sq, formation) {
+      return _fm && _fm.orderArea ? _fm.orderArea(sq, formation) : 0;
+    },
     formationSlots: function (sq, anchor, forward, formation) {
       return _fm && _fm.slotsAt ? _fm.slotsAt(sq, anchor, forward, formation) : [];
     },

@@ -119,6 +119,23 @@
       wedge: { command: [0, -2], alpha: [-7, 2], bravo: [7, 2], charlie: [0, -9] },
       column: { command: [0, 0], alpha: [0, 7], bravo: [0, -6], charlie: [0, -12] }
     };
+    /* Spec 004 S2: the radius of an order's area. Half the smallest gap between two fireteam anchors
+       in the squad's formation, so neighbouring teams' areas never overlap (wedge 3.5 m, line 3.0 m,
+       column 3.0 m). Derived from the layout, not tuned. */
+    function orderArea(sq, formation) {
+      var form =
+          TEAM_OFFSETS[formation || (sq && sq.formation) || (sq && root.SquadAI.formationFor(sq))] ||
+          TEAM_OFFSETS.wedge,
+        keys = Object.keys(form),
+        best = Infinity;
+      for (var i = 0; i < keys.length; i++)
+        for (var j = i + 1; j < keys.length; j++) {
+          var a = form[keys[i]],
+            b = form[keys[j]];
+          best = Math.min(best, Math.hypot(a[0] - b[0], a[1] - b[1]));
+        }
+      return isFinite(best) ? best / 2 : 0;
+    }
     function teamFrame(sq) {
       var a = sq.orderAnchor || sq.rally || { x: 0, z: 0 },
         g = sq.state === 'retreat' ? root.SquadAI.retreatGoal(sq) : sq.objective || sq.home || a,
@@ -288,6 +305,7 @@
       forward: forward,
       teamSlot: teamSlot,
       slotsAt: slotsAt,
+      orderArea: orderArea,
       spawnForward: spawnForward,
       placeAtSlots: placeAtSlots,
       placeForce: placeForce,
