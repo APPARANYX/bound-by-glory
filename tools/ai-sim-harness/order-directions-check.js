@@ -370,6 +370,30 @@ function live(query, steps) {
     openInside.track.filter(t => t.t >= 4.5).every(t => gap(t, insideFrom) < 0.5),
     'controller, (f) no own cover, inside the area: he keeps his place'
   );
+  /* The read-only export reads the fact with his current controller drill (Kiro, #907 round 4): held by the fire
+     drill with no cover of his own and able again after a reload, the export says the order is ahead. */
+  {
+    const w = range('labMode=soldier&labRole=sergeant&labDrill=open-ground&labOrder=across', {
+        controller: true
+      }),
+      man = w.sim.rosterOf('us')[0],
+      E = w.root.BattleEngagement;
+    for (let i = 0; i < 50; i++) {
+      man.reloading = true;
+      w.lab.advance(1);
+    }
+    man.reloading = false;
+    assert.ok(!man.eng.ownCover && !man.eng.followLeg, 'fixture: no cover of his own and no leg yet');
+    assert.equal(E.orderAhead(man, w.sim), true, 'export: held with no own cover, the order is ahead');
+  }
+  /* No combat task: the adopted order itself carries him (squad intent), so the widened path stays out of it and
+     both arms reach the point the same way. */
+  for (const q of ['', '&orderDirectionsOpen=0']) {
+    const w = range('labMode=soldier&labRole=sergeant&labDrill=open-ground&labOrder=across' + q),
+      man = w.sim.rosterOf('us')[0];
+    w.lab.advance(200);
+    assert.ok(gap(man.root.position, FAR) < 0.5, 'no combat task' + q + ': the order carries him');
+  }
   const openOff = live('&labDrill=open-ground&labOrder=across&orderDirectionsOpen=0', 200);
   assert.ok(
     gap(openOff.last, openOff.track[0]) < 0.5,
@@ -442,6 +466,43 @@ else
     pinnedOffHash,
     'eb3515858ee40f1d0cb1838f0ea4d9ab1337f52f6bff06724c7df8c6be77e469',
     '?orderDirections=0 under a pin diverged from main d411ac45'
+  );
+/* ?orderDirectionsOpen=0: the open-ground drill under the real controller with the staged order, every man's position,
+   state, life, target and own-cover claim every 5 steps over 230, hashed as on 51e389d (S2 before the widening).
+   Produced from a 51e389d worktree; never regenerate it from a newer head. */
+function openOffSnapshot() {
+  const w = range(
+    'labMode=soldier&labRole=sergeant&labDrill=open-ground&labOrder=across&orderDirectionsOpen=0',
+    {
+      controller: true
+    }
+  );
+  const all = () => [].concat(w.sim.rosterOf('us') || [], w.sim.rosterOf('ge') || []);
+  const frames = [];
+  for (let i = 0; i < 230; i++) {
+    w.lab.advance(1);
+    if (i % 5 === 0)
+      frames.push(
+        all().map(m => [
+          m.id,
+          +m.root.position.x.toFixed(4),
+          +m.root.position.z.toFixed(4),
+          m.eng && m.eng.state,
+          m.dead ? 1 : 0,
+          m.target ? m.target.id : null,
+          m.eng && m.eng.ownCover ? 1 : 0
+        ])
+      );
+  }
+  return crypto.createHash('sha256').update(JSON.stringify(frames)).digest('hex');
+}
+const openOffHash = openOffSnapshot();
+if (process.env.PRINT_ORDER_DIRECTIONS_SNAPSHOT) console.log('OPEN-OFF SNAPSHOT ' + openOffHash);
+else
+  assert.equal(
+    openOffHash,
+    'c8d352af75e51992c0d451d2f8d6f6a07e52ab6e534fba27ec569414e7ef2db5',
+    '?orderDirectionsOpen=0 diverged from 51e389d'
   );
 const offHash = offSnapshot();
 if (process.env.PRINT_ORDER_DIRECTIONS_SNAPSHOT) console.log('SNAPSHOT ' + offHash);

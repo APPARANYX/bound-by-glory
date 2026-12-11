@@ -2169,9 +2169,10 @@
     if (grenadePending(s, battle)) return 'not-able:grenade';
     return own ? 'ready' : 'open:ready';
   }
-  /* S2 widened (#907 round 4): with no cover of his own he follows the direction only while a holding drill
-     (fire, watch, suppress, prepare) or no drill would keep him where he is; the march drill and every moving task
-     already carry him on the order. ?orderDirectionsOpen=0 (module 16). */
+  /* S2 widened (#907 round 4): with no cover of his own he follows the direction only while one of the controller's
+     holding drills (fire, watch, suppress, prepare) would keep him where he is. With no combat task the adopted order
+     already carries him (squad intent, Movement Resolver), and the march drill and every moving task carry him too,
+     so those are left alone (Kiro, #907: the no-drill case is out by design). ?orderDirectionsOpen=0 (module 16). */
   var OPEN_FOLLOW_DRILLS = ['fire', 'watch', 'suppress', 'prepare'];
   function openFollowOn() {
     var Q = root.BattleSquadStability;
@@ -2644,8 +2645,10 @@
     updateSquad: updateSquad,
     /* Read-only: the follow-direction skill fact (Spec 004 S2) as the soldier-skill tick computes it. */
     followDirectionGate: followDirectionGate,
+    /* Read-only: the follow-direction fact as his skill tick reads it, with his current controller drill. */
     orderAhead: function (s, battle) {
-      return orderAhead(s, battle, state(s));
+      var task = controllerCombatTasks.get(s);
+      return orderAhead(s, battle, state(s), task && task.battle === battle ? task.drill : null);
     },
     coveredBoundTelemetry: function (battle) {
       var maneuver = root.BattleTacticalCoveredManeuver,
