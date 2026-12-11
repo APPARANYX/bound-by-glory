@@ -426,8 +426,16 @@
     for (var k = 0; k < order.length && !p; k++)
       if (c.rt.i.coverKind[c.i] === 2 && f.coverX[c.i] === order[k].x && f.coverZ[c.i] === order[k].z)
         p = order[k];
-    for (var k2 = 0; k2 < order.length && !p; k2++)
-      if (!spotTaken(c, order[k2].x, order[k2].z)) p = order[k2];
+    // In a fight, a free post that sees the threat first; then any free one.
+    var sees = c.contact && c.threat && c.rt.adapter.postSees;
+    for (var k2 = 0; k2 < order.length && !p && sees; k2++)
+      if (
+        !spotTaken(c, order[k2].x, order[k2].z) &&
+        c.rt.adapter.postSees(order[k2].x, order[k2].z, c.threat.x, c.threat.z)
+      )
+        p = order[k2];
+    for (var k3 = 0; k3 < order.length && !p; k3++)
+      if (!spotTaken(c, order[k3].x, order[k3].z)) p = order[k3];
     return p
       ? { x: p.x, z: p.z, stance: 'crouch', type: p.kind === 'window' ? 'sill' : 'door', post: true }
       : null;
@@ -577,6 +585,30 @@
     else rt.hold(i);
     return true;
   }
+  /* A post that cannot see the threat (it lies off to the side, or behind
+     the house) is no fighting position: after 4 s in contact at it he
+     gives it up for one that sees (posts that see the threat score higher
+     in the cover search). */
+  var POST_BLIND = 4;
+  function postBlind(c, spot) {
+    var rt = c.rt,
+      all = rt.postBlindAt || (rt.postBlindAt = []);
+    if (
+      !c.contact ||
+      !c.threat ||
+      !rt.adapter.postSees ||
+      dist(c.x, c.z, spot.x, spot.z) > spotReach(spot) ||
+      rt.adapter.postSees(spot.x, spot.z, c.threat.x, c.threat.z)
+    ) {
+      all[c.i] = 0;
+      return false;
+    }
+    if (!all[c.i]) all[c.i] = c.t;
+    if (c.t - all[c.i] < POST_BLIND) return false;
+    all[c.i] = 0;
+    rt.trace(c.i, 'house', 'window-blind');
+    return true;
+  }
   /* Go to a spot and stay at it: the one way actions take and keep a
      position, so a window post gets its window behaviour. Returns true when
      he is there (at it, or beside its window). */
@@ -587,6 +619,13 @@
       if (f.coverX[c.i] !== spot.x || f.coverZ[c.i] !== spot.z || c.rt.i.coverKind[c.i] !== 2)
         commitSpot(c, spot);
       else f.coverSetAt[c.i] = c.t;
+      if (postBlind(c, spot)) {
+        // Released: the next think picks a post (or other cover) that sees.
+        f.coverSetAt[c.i] = 0;
+        c.rt.i.coverKind[c.i] = 0;
+        c.rt.hold(c.i);
+        return false;
+      }
       if (windowSideStep(c, spot)) return true;
     }
     if (dist(c.x, c.z, spot.x, spot.z) > spotReach(spot)) {
@@ -2814,6 +2853,7 @@
       prev = I.stance[c.i],
       next,
       peekToggled = false,
+      cycling = false,
       behindWall = sheltered && !!coverNow.hide;
     if (I.move[c.i]) next = I.moveMode[c.i] === 0 ? 2 : want >= 0 ? Math.min(want, 1) : c.contact ? 1 : 0;
     else if (behindWall) {
@@ -2851,6 +2891,7 @@
         peekToggled = true;
       }
       next = I.peekUp[c.i] ? fireS : Math.max(hideS, want);
+      cycling = canPeek;
       if (!I.peekUp[c.i]) I.fire[c.i] = 0; // ducked: he cannot see to shoot
     } else if (sheltered) next = want >= 0 ? want : 1;
     else if (c.contact && c.threatDist < 160) next = 2;
@@ -2860,6 +2901,21 @@
        lie out flat (his legs went through the walls). Only a grenade puts
        him on the floor. */
     if (next === 2 && name !== 'grenade' && coverNow && coverNow.feature === 'floor') next = 1;
+    /* At a window post he is up at the window, watching and firing, unless
+       he is in the fight's duck cycle (up to fire, down below the sill) or
+       rounds are coming in (down below the sill, if there is no wall beside
+       it to step to). Ducked out of a fight he saw nothing: men sat below
+       the sill all battle, blind, never seeing the enemy to start one. */
+    var atPost = !I.move[c.i] && rt.adapter.postAt ? rt.adapter.postAt(c.x, c.z) : null;
+    if (
+      atPost &&
+      atPost.kind === 'window' &&
+      !cycling &&
+      name !== 'break' &&
+      name !== 'grenade' &&
+      name !== 'fallback'
+    )
+      next = c.underFire ? 1 : 0;
     /* Posture hysteresis: getting down is quick (0.3 s), getting up again
        waits 0.8 s, so a flickering threat or cover judgement cannot make
        him bob. Moving, a grenade, panic and the duck cycle change it at once. */
@@ -2914,6 +2970,9 @@
     // He turns to the man he is shooting at, else to the threat he believes in.
     else if (breakSighting && !sprinting) rt.face(c.i, breakSighting.x, breakSighting.z);
     else if (c.aimAt && I.fire[c.i] === 1 && !sprinting) rt.face(c.i, c.aimAt.x, c.aimAt.z);
+    // At a window or door post with no threat to watch: he looks out of it,
+    // not through the wall at his sector.
+    else if (atPost && !c.threat) rt.face(c.i, c.x + atPost.nx * 20, c.z + atPost.nz * 20);
     else if (c.threat && c.contact && !sprinting) rt.face(c.i, c.threat.x, c.threat.z);
     else if (c.t < f.lookUntil[c.i] && !sprinting) rt.face(c.i, f.lookX[c.i], f.lookZ[c.i]);
     // Out of sight is not gone: he keeps watching where the enemy was.

@@ -505,6 +505,15 @@
       var f = terrain.buildingAt(x, z);
       return f ? buildingInfo(f) : null;
     };
+    // The post at (x, z): its kind ('window' or 'door') and outward normal, or null.
+    rt.adapter.postAt = function (x, z) {
+      var p = WINDOW_POSTS && terrain.postAt ? terrain.postAt(x, z) : null;
+      return p ? { kind: p.kind, nx: p.nx, nz: p.nz } : null;
+    };
+    // From the post at (x, z), standing: can he see the threat point (tx, tz)?
+    rt.adapter.postSees = function (x, z, tx, tz) {
+      return terrain.los(x, z, tx, tz, terrain.eye(x, z, 'stand'), 1.55);
+    };
     // For a man at the window or door post (x, z): the wall beside it, out of the threat's sight.
     rt.adapter.windowCover = function (x, z, tx, tz) {
       return WINDOW_POSTS && terrain.windowCover ? terrain.windowCover(x, z, tx, tz) : null;
