@@ -217,7 +217,7 @@
     });
 
   root.BattleSoldierSkills = frozen({
-    version: 'S2-follow-direction',
+    version: 'S3-fall-back',
     on: function () {
       return ON;
     },

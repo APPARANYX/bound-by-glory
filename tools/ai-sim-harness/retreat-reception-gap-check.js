@@ -352,7 +352,7 @@ test('?personalRetreat=0 keeps the squad-state reads (the old behavior)', () => 
 });
 
 /* T024: a same-seed meeting fight, both squads controlled, 150 s, sampled every second. Seeds 23 and 57 retreat
-   (162 and 292 squad-retreat ticks). The hashes were taken on main 449de26f; PRINT_PERSONAL_RETREAT_SNAPSHOT=1
+   (162 and 292 squad-retreat ticks). The hashes were taken on main 9eba5a58; PRINT_PERSONAL_RETREAT_SNAPSHOT=1
    prints this tree's. The default (flag on) differs on both, which shows the fight reaches the readers. */
 function fight(search, seed) {
   H.resetIds();
@@ -397,7 +397,7 @@ function fight(search, seed) {
   });
   return crypto.createHash('sha256').update(JSON.stringify(frames)).digest('hex');
 }
-test('?personalRetreat=0 fights equal main 449de26f on the same seeds (T024)', () => {
+test('?personalRetreat=0 fights equal main 9eba5a58 on the same seeds (T024)', () => {
   const expected = {
     23: '6c8bd917558a8126b126de66e258347dfe7e406833b5521a5d114072938f101f',
     57: '0e250d57d91caa28b5e55b6568364c536009ab8595d4b3403dd11aac275090dd'
