@@ -1347,7 +1347,10 @@
   // All advancing task publication passes the same request lifecycle gate,
   // including when the squad switches from the bound action to advance.
   function smokeWait(c) {
-    var rt = c.rt, f = rt.f, t = c.t, i = c.i;
+    var rt = c.rt,
+      f = rt.f,
+      t = c.t,
+      i = c.i;
     var request = rt.smokePending[i];
     if (request == null) return false;
     var result = rt.smokeResults[i];
@@ -1356,8 +1359,11 @@
     rt.smokePending[i] = null;
     rt.smokeResolvedAt[i] = t;
     if (!landed) {
-      rt.smokeResults[i] = { request: request, status: 'timeout',
-        reason: result && result.reason || 'no-result' };
+      rt.smokeResults[i] = {
+        request: request,
+        status: 'timeout',
+        reason: (result && result.reason) || 'no-result'
+      };
       rt.trace(i, 'replan', 'smoke-unconfirmed');
       f.tokenRest[i] = t + 1;
       return true; // explicit fallback, never pretend the request worked
@@ -1399,8 +1405,13 @@
       /* A smoke request travels in the task, to the base of fire only, and
          lives 20 s: a man knows of it once it reaches him, not before. */
       var sw = rt.f.smokeWant[c.i];
-      if (sw > 0 && rt.smokePending[c.i] === sw && rt.t - sw < 20 && data.roleCode === TASK.support &&
-          !(rt.smokeResults[c.i] && rt.smokeResults[c.i].status === 'landed')) {
+      if (
+        sw > 0 &&
+        rt.smokePending[c.i] === sw &&
+        rt.t - sw < 20 &&
+        data.roleCode === TASK.support &&
+        !(rt.smokeResults[c.i] && rt.smokeResults[c.i].status === 'landed')
+      ) {
         data.smokeReq = sw;
         data.smokeX = rt.f.smokeX[c.i];
         data.smokeZ = rt.f.smokeZ[c.i];
@@ -1449,6 +1460,37 @@
       if (rt.i.team[kids[k]] === team) s += rt.i.alive[kids[k]] ? rt.f.hp[kids[k]] : 0;
     return s;
   }
+  /* A bound is covered by shots that physically left a weapon, not by a
+     support task or fire intention. One second spans a rifle cycle and the
+     squad's contact heartbeat without turning this into another lease. */
+  function teamFiring(rt, sq, team, t) {
+    var kids = rt.children[sq];
+    for (var k = 0; k < kids.length; k++) {
+      var j = kids[k];
+      if (rt.i.alive[j] && rt.i.team[j] === team && rt.f.lastFiredAt[j] > 0 && t - rt.f.lastFiredAt[j] <= 1)
+        return true;
+    }
+    return false;
+  }
+  function segmentDistance(ax, az, bx, bz, px, pz) {
+    var dx = bx - ax,
+      dz = bz - az,
+      l2 = dx * dx + dz * dz || 1,
+      u = clamp(((px - ax) * dx + (pz - az) * dz) / l2, 0, 1);
+    return dist(ax + dx * u, az + dz * u, px, pz);
+  }
+  /* Smoke execution and lifetime belong to the world. The squad may treat a
+     delivered cloud as protection only when that cloud intersects this bound. */
+  function smokeCovers(rt, sq, t, ax, az, bx, bz) {
+    var result = rt.smokeResults[sq];
+    return !!(
+      result &&
+      result.status === 'landed' &&
+      t >= result.readyAt &&
+      t < result.expiresAt &&
+      segmentDistance(ax, az, bx, bz, result.x, result.z) <= 8
+    );
+  }
   function planBound(c, d, len, team) {
     var rt = c.rt,
       f = rt.f,
@@ -1484,11 +1526,17 @@
       f.planAng[i] = 0;
       return point(0);
     }
-    var best = null,
+    var front = point(0),
+      frontExposure =
+        rt.adapter.exposure(front.x, front.z, pts) +
+        0.6 * rt.adapter.exposure((c.x + front.x) / 2, (c.z + front.z) / 2, pts),
+      frontCovered = frontExposure > 0,
+      best = null,
+      bestExposure = Infinity,
       bs = -Infinity,
       bestAng = 0,
       here = dist(c.x, c.z, o.x, o.z),
-      maxAng = fails >= 1 ? 1.4 : 0.45;
+      maxAng = fails >= 1 || frontCovered ? 1.4 : 0.45;
     for (var k = 0; k < PLAN_ANGLES.length; k++) {
       var ang = PLAN_ANGLES[k];
       if (Math.abs(ang) > maxAng + 1e-6) continue;
@@ -1500,8 +1548,16 @@
         s = gain * 0.9 - expo * (fails >= 1 ? 0.7 : 0.35) - Math.abs(ang) * 0.12;
       if (f.avoidUntil[i] > t && Math.abs(ang - f.avoidAng[i]) < 0.3) s -= 0.6 * Math.min(3, fails);
       if (gain < -0.2) continue; // a flank still has to get somewhere
-      if (s > bs) {
+      /* When the frontal lane is covered, exposure is a gate rather than a
+         score discount: take the least-covered flank, then break ties by
+         progress. This prevents objective gain from selecting the same fire
+         lane under a different shallow angle. */
+      if (
+        (!frontCovered && s > bs) ||
+        (frontCovered && (expo < bestExposure || (expo === bestExposure && s > bs)))
+      ) {
         bs = s;
+        bestExposure = expo;
         best = p;
         bestAng = ang;
       }
@@ -1525,11 +1581,16 @@
         }
       if (found) best = found;
     }
+    var selectedExposure =
+      rt.adapter.exposure(best.x, best.z, pts) +
+      0.6 * rt.adapter.exposure((c.x + best.x) / 2, (c.z + best.z) / 2, pts);
     if (bestAng !== 0 && bestAng !== f.planAng[i])
       rt.trace(i, 'replan', bestAng > 0 ? 'flank-left' : 'flank-right');
     f.planAng[i] = bestAng;
-    // Smoke the lane before going again: once per attempt, then the bound.
-    if (fails >= 2 && t - Math.max(f.smokeWant[i], rt.smokeResolvedAt[i]) > 20) {
+    /* If every usable flank is still covered, smoke the first crossing rather
+       than spending men to discover the lane. Failed bounds retain the same
+       request path. */
+    if ((fails >= 2 || selectedExposure > 0) && t - Math.max(f.smokeWant[i], rt.smokeResolvedAt[i]) > 20) {
       var near = pts[0],
         nd = Infinity;
       for (var q = 0; q < pts.length; q++) {
@@ -1657,6 +1718,18 @@
       var len = overwatch ? 35 : Math.max(10, c.doctrine.boundLength * (1 - 0.35 * clamp(c.pressure, 0, 1)));
       var plan = planBound(c, d, len, team);
       if (!plan) return; // the plan is to smoke first or to hold: see planBound
+      if (
+        !overwatch &&
+        !teamFiring(rt, c.i, 1 - team, t) &&
+        !smokeCovers(rt, c.i, t, c.x, c.z, plan.x, plan.z)
+      ) {
+        /* Readiness is not fire. Keep both teams supporting until a shot from
+           the designated base physically leaves a weapon, unless delivered
+           smoke physically covers this crossing. */
+        c.boundTeamNow = -1;
+        issueSquadTask(c, TASK.support);
+        return;
+      }
       I.boundTeam[c.i] = team;
       I.boundState[c.i] = 1;
       f.boundStart[c.i] = t;
@@ -1668,11 +1741,22 @@
       if (rt.metrics) rt.metrics.boundsStarted++;
       rt.trace(c.i, 'bound', 'team-' + team + '-moves');
     }
-    c.boundTeamNow = I.boundTeam[c.i];
-    issueSquadTask(c, TASK.bound, { boundX: f.boundX[c.i], boundZ: f.boundZ[c.i], rush: !overwatch });
-
     var teamNow = I.boundTeam[c.i],
-      movers = livingChildren(rt, c.i, teamNow),
+      baseActive =
+        overwatch ||
+        teamFiring(rt, c.i, 1 - teamNow, t) ||
+        smokeCovers(rt, c.i, t, f.boundFromX[c.i], f.boundFromZ[c.i], f.boundX[c.i], f.boundZ[c.i]);
+    if (baseActive) {
+      c.boundTeamNow = teamNow;
+      issueSquadTask(c, TASK.bound, { boundX: f.boundX[c.i], boundZ: f.boundZ[c.i], rush: !overwatch });
+    } else {
+      /* The token remains with the moving team, but its delivered locomotion
+         task becomes support until the base resumes actual fire. */
+      c.boundTeamNow = -1;
+      issueSquadTask(c, TASK.support);
+    }
+
+    var movers = livingChildren(rt, c.i, teamNow),
       arrived = 0,
       stressed = 0;
     for (var k = 0; k < movers.length; k++) {
@@ -2204,7 +2288,10 @@
         c.aimAt = aimAt;
       } else if (
         c.threat.conf > 0.45 &&
-        (c.role === ROLE.gunner || c.role === ROLE.sergeant || c.underFire)
+        (c.role === ROLE.gunner ||
+          c.role === ROLE.sergeant ||
+          c.underFire ||
+          (c.task && c.task.roleCode === TASK.support && c.task.boundX != null))
       ) {
         I.fire[c.i] = 2; // suppression on a last-known point
         f.fireX[c.i] = c.threat.x;
@@ -2237,7 +2324,13 @@
           name !== 'grenade' &&
           name !== 'fallback';
       if (!canPeek) I.peekUp[c.i] = 0;
-      else if (c.t >= f.peekUntil[c.i]) {
+      else if (c.underFire) {
+        /* Suppression buys movement by keeping a covered defender below the
+           parapet. Use the existing under-fire lifetime: do not let an old
+           peek phase keep him exposed, and do not add another timer. */
+        peekToggled = !!I.peekUp[c.i];
+        I.peekUp[c.i] = 0;
+      } else if (c.t >= f.peekUntil[c.i]) {
         I.peekUp[c.i] = I.peekUp[c.i] ? 0 : 1;
         f.peekUntil[c.i] =
           c.t +
@@ -2301,7 +2394,13 @@
     if (c.threat && c.threat.src === 2 && c.threat.conf > 0.2 && c.t - f.heardReportAt[c.i] > 3) {
       var hp = I.parent[c.i];
       if (hp >= 0) {
-        rt.send(c.i, hp, 'contact', { sub: -2, x: c.threat.x, z: c.threat.z, conf: 0.3, observedAt: c.threat.seen, sentAt: c.t }, 'voice');
+        rt.send(
+          c.i,
+          hp,
+          'contact',
+          { sub: -2, x: c.threat.x, z: c.threat.z, conf: 0.3, observedAt: c.threat.seen, sentAt: c.t },
+          'voice'
+        );
         f.heardReportAt[c.i] = c.t;
       }
     }

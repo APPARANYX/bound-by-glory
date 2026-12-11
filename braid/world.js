@@ -1188,11 +1188,13 @@
         var qx = b.x + lx * mu - mt.x,
           qz = b.z + lz * mu - mt.z;
         if (qx * qx + qz * qz > 0.36) continue;
-        if (mt.stance === 'prone' && b.stance !== 'prone' && along > 6) continue;
         return;
       }
       // Test hook (audits only): the shot exactly as fired. Never set by the lab.
       if (opts.onShot) opts.onShot(b, target, tx, tz);
+      // Actual execution feedback, not an intention: the squad token uses it
+      // to keep movers halted whenever their base of fire is not firing.
+      rt.f.lastFiredAt[b.idx] = time;
       b.ammo--;
       b.cooldown = b.role === ROLE.gunner ? 0.2 : 0.7;
       b.flash = 0.08;
@@ -1644,8 +1646,15 @@
       var key = request.parent + ':' + request.request + ':' + status + ':' + (extra.reason || '');
       if (b.lastSmokeReport === key) return;
       b.lastSmokeReport = key;
-      var result = { request: request.request, status: status, reason: extra.reason,
-        readyAt: extra.readyAt, x: extra.x, z: extra.z };
+      var result = {
+        request: request.request,
+        status: status,
+        reason: extra.reason,
+        readyAt: extra.readyAt,
+        expiresAt: extra.expiresAt,
+        x: extra.x,
+        z: extra.z
+      };
       rt.send(b.idx, request.parent, 'smoke-result', result, 'voice');
     }
     function throwSmoke(b, it) {
@@ -1656,8 +1665,13 @@
       rt.smokeIntents[b.idx] = null;
       if (request) {
         var task = rt.tasks[b.idx];
-        if (request.parent !== parent || !task || task.smokeReq !== request.request ||
-            time - request.request >= 20) return;
+        if (
+          request.parent !== parent ||
+          !task ||
+          task.smokeReq !== request.request ||
+          time - request.request >= 20
+        )
+          return;
         // Multiple children may receive the same request. Only actual world
         // execution claims it; an unsuccessful attempt never claims it.
         if (smokeLaunches[parent] >= request.request) return;
@@ -1681,8 +1695,14 @@
       var cooldown = time + 22 + rng.next() * 6;
       var spread = 1 + d * 0.03;
       var g = launch(
-        { kind: 'smoke', side: b.side, from: b.id, request: request,
-          requestedX: it.smokeX, requestedZ: it.smokeZ },
+        {
+          kind: 'smoke',
+          side: b.side,
+          from: b.id,
+          request: request,
+          requestedX: it.smokeX,
+          requestedZ: it.smokeZ
+        },
         b,
         clamp(it.smokeX + rng.range(-spread, spread), 2, size - 2),
         clamp(it.smokeZ + rng.range(-spread, spread), 2, size - 2),
@@ -1780,8 +1800,14 @@
           smokes.push({ x: g.tx, z: g.tz, r: 0.8, rMax: 8, age: 0, life: 32, max: 32 });
           if (g.request && bodies[g.from]) {
             var landed = dist(g.tx, g.tz, g.requestedX, g.requestedZ) < 10;
-            reportSmokeResult(bodies[g.from], g.request, landed ? 'landed' : 'rejected',
-              landed ? { x: g.tx, z: g.tz, readyAt: time + 6.5 } : { reason: 'off-target' });
+            reportSmokeResult(
+              bodies[g.from],
+              g.request,
+              landed ? 'landed' : 'rejected',
+              landed
+                ? { x: g.tx, z: g.tz, readyAt: time + 6.5, expiresAt: time + 32 }
+                : { reason: 'off-target' }
+            );
           }
           effects.push({ kind: 'smokePuff', x: g.tx, z: g.tz, life: 1.2, max: 1.2 });
         }

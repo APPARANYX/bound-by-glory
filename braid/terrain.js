@@ -749,8 +749,13 @@
       var spots = [];
       // Bound enumeration and expensive validation separately. These are work
       // counts, not elapsed time, so replay remains deterministic.
-      var candidates = 0, checks = 0, featuresVisited = 0, truncated = false;
-      var candidateBudget = 512, checkBudget = 64, featureBudget = 256;
+      var candidates = 0,
+        checks = 0,
+        featuresVisited = 0,
+        truncated = false;
+      var candidateBudget = 512,
+        checkBudget = 64,
+        featureBudget = 256;
       var stance = body.stance || 'stand';
       var fHere = featureAt(body.x, body.z);
       var hole = !!(
@@ -778,7 +783,10 @@
       }
 
       function addSpot(x, z, st, type, bonus) {
-        if (candidates >= candidateBudget) { truncated = true; return; }
+        if (candidates >= candidateBudget) {
+          truncated = true;
+          return;
+        }
         candidates++;
         if (dist(body.x, body.z, x, z) > radius) return;
         if (!free(x, z, 0.8)) return;
@@ -798,7 +806,10 @@
 
       var __lc = region(body.x, body.z, radius + 6);
       for (var k = 0; k < __lc.length; k++) {
-        if (featuresVisited >= featureBudget || candidates >= candidateBudget) { truncated = true; break; }
+        if (featuresVisited >= featureBudget || candidates >= candidateBudget) {
+          truncated = true;
+          break;
+        }
         featuresVisited++;
         var f = __lc[k];
         if (isRect(f)) {
@@ -814,7 +825,10 @@
           var start = first + Math.max(0, Math.ceil((localBody.x - radius - first) / step)) * step;
           var end = Math.min(f.hw - 1.2 + 1e-6, localBody.x + radius);
           for (var lx = start; lx <= end; lx += step) {
-            if (candidates >= candidateBudget) { truncated = true; break; }
+            if (candidates >= candidateBudget) {
+              truncated = true;
+              break;
+            }
             var sp = fromLocal(f, lx, side * offs);
             var bonus =
               f.type === 'sill' ? 0.3 : f.type === 'cwall' ? 0.28 : f.type === 'bwall' ? 0.24 : 0.12;
@@ -851,7 +865,10 @@
          line-of-sight test is the expensive part. */
       var open = [];
       for (var q = 0; q < spots.length && open.length < 5; q++) {
-        if (checks >= checkBudget) { truncated = true; break; }
+        if (checks >= checkBudget) {
+          truncated = true;
+          break;
+        }
         checks++;
         var sq = spots[q];
         if (occupied(sq.x, sq.z, body.id)) continue;

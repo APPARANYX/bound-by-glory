@@ -226,6 +226,9 @@
       'lastHeardFriend',
       'lastOrderAt',
       'lastShotAt',
+      // Physical feedback from world execution; squad bounds read this to
+      // move only while their designated base of fire is actually firing.
+      'lastFiredAt',
       'safeX',
       'safeZ',
       'safeAt',
@@ -871,13 +874,19 @@
     } else if (m.kind === 'smoke-result') {
       // Results obey the same authority and latency as other reports. A
       // late result from a former squad member or earlier request is inert.
-      if (I.kind[to] !== KIND.SQUAD || I.parent[m.from] !== to ||
-          this.smokePending[to] !== d.request) return;
+      if (I.kind[to] !== KIND.SQUAD || I.parent[m.from] !== to || this.smokePending[to] !== d.request) return;
       var prior = this.smokeResults[to];
       if (prior && prior.status === 'landed') return;
       if (d.status === 'landed' && Number.isFinite(d.readyAt)) {
-        this.smokeResults[to] = { request: d.request, status: 'landed', readyAt: d.readyAt,
-          x: d.x, z: d.z, from: m.from };
+        this.smokeResults[to] = {
+          request: d.request,
+          status: 'landed',
+          readyAt: d.readyAt,
+          expiresAt: d.expiresAt,
+          x: d.x,
+          z: d.z,
+          from: m.from
+        };
       } else if (d.status === 'rejected') {
         this.smokeResults[to] = { request: d.request, status: 'rejected', reason: d.reason, from: m.from };
       } else return;
@@ -890,7 +899,9 @@
         d.z,
         d.vx || 0,
         d.vz || 0,
-        (d.conf == null ? 0.7 : d.conf) * 0.9 * Math.exp(-Math.max(0, this.t - (d.sentAt == null ? this.t : d.sentAt)) / this.cfg.halfLife),
+        (d.conf == null ? 0.7 : d.conf) *
+          0.9 *
+          Math.exp(-Math.max(0, this.t - (d.sentAt == null ? this.t : d.sentAt)) / this.cfg.halfLife),
         SRC.told,
         d.observedAt
       );
@@ -977,7 +988,8 @@
 
   Runtime.prototype.step = function (t) {
     this.t = t;
-    var m, mailBudget = this.cfg.mailBudget;
+    var m,
+      mailBudget = this.cfg.mailBudget;
     while (mailBudget > 0 && this.mailHeap.a.length && (m = this.mailHeap.peek()).at <= t + 1e-9) {
       mailBudget--;
       this.stats.mailPops++;
@@ -1203,15 +1215,27 @@
   /* World feedback: a local destination can be repaired or rejected, but
      this must never rewrite a newer intent or the squad's original task. */
   Runtime.prototype.reportGoal = function (i, x, z, accepted) {
-    var f = this.f, I = this.i;
-    if (i < 0 || i >= this.n || !I.alive[i] || !I.move[i] ||
-        f.intentX[i] !== x || f.intentZ[i] !== z) return false;
+    var f = this.f,
+      I = this.i;
+    if (i < 0 || i >= this.n || !I.alive[i] || !I.move[i] || f.intentX[i] !== x || f.intentZ[i] !== z)
+      return false;
     var ok = accepted && Number.isFinite(accepted.x) && Number.isFinite(accepted.z);
-    var result = { requestedX: x, requestedZ: z, status: ok ? 'accepted' : 'rejected',
-      x: ok ? accepted.x : null, z: ok ? accepted.z : null };
+    var result = {
+      requestedX: x,
+      requestedZ: z,
+      status: ok ? 'accepted' : 'rejected',
+      x: ok ? accepted.x : null,
+      z: ok ? accepted.z : null
+    };
     var old = this.goalResults[i];
-    if (!old || old.requestedX !== x || old.requestedZ !== z ||
-        old.status !== result.status || old.x !== result.x || old.z !== result.z)
+    if (
+      !old ||
+      old.requestedX !== x ||
+      old.requestedZ !== z ||
+      old.status !== result.status ||
+      old.x !== result.x ||
+      old.z !== result.z
+    )
       this.goalResults[i] = result;
     // Cover arrival, dwell and live reservations refer to the same local
     // destination the world is actually executing. A rejected spot is released.
