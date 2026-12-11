@@ -5,6 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>BRAID Lab — tactical AI workbench</title>
     <link rel="icon" href="data:," />
+    <script>
+      /* Phone layout, decided before the first paint. A phone is a coarse
+         primary pointer with no fine pointer anywhere (the main game's own
+         test is pointer: coarse); ?layout=mobile or ?layout=desktop forces
+         either. The map then fills the screen and every tool is a drawer. */
+      (function () {
+        var q = /[?&]layout=(mobile|desktop)/.exec(location.search),
+          mm = window.matchMedia,
+          phone = q
+            ? q[1] === 'mobile'
+            : !!(mm && mm('(pointer: coarse)').matches && !mm('(any-pointer: fine)').matches);
+        if (phone) document.documentElement.classList.add('mobile');
+      })();
+    </script>
     <style>
       :root {
         color-scheme: dark;
@@ -451,10 +465,213 @@
           max-height: none;
         }
       }
+      /* ---- phone layout (html.mobile, set in the head) ----
+         The map is the whole screen. The controls (top), the panels
+         (right), the map tools (bottom) and help (left) are drawers, all
+         closed at the start, opened by the tabs on the screen edges. One
+         is open at a time; tapping the map closes it. */
+      .edge,
+      .drawer-scrim,
+      .mobile-only {
+        display: none;
+      }
+      html.mobile,
+      html.mobile body {
+        height: 100%;
+        overflow: hidden;
+        overscroll-behavior: none;
+      }
+      html.mobile main {
+        display: block;
+      }
+      html.mobile .stage {
+        position: fixed;
+        inset: 0;
+      }
+      html.mobile .map-viewport {
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100vh;
+        height: 100dvh;
+        min-height: 0;
+      }
+      html.mobile header,
+      html.mobile aside,
+      html.mobile .map-tools,
+      html.mobile .legend {
+        position: fixed;
+        z-index: 30;
+        margin: 0;
+        background: rgba(14, 21, 18, 0.97);
+        transition:
+          transform 0.22s ease,
+          visibility 0s linear 0.22s;
+        visibility: hidden;
+        box-shadow: 0 0 18px rgba(0, 0, 0, 0.55);
+      }
+      html.mobile header {
+        top: 0;
+        left: 0;
+        right: 0;
+        max-height: 85dvh;
+        overflow: auto;
+        transform: translateY(-100%);
+        padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 10px
+          max(10px, env(safe-area-inset-left));
+        border-bottom: 1px solid var(--line);
+      }
+      html.mobile aside {
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: min(92vw, 390px);
+        min-width: 0;
+        height: 100dvh;
+        overflow: auto;
+        transform: translateX(100%);
+        border-left: 1px solid var(--line);
+        border-top: 0;
+        padding-right: env(safe-area-inset-right);
+      }
+      html.mobile .map-tools {
+        left: 0;
+        right: 0;
+        bottom: 0;
+        flex-wrap: wrap;
+        transform: translateY(100%);
+        padding: 10px max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom))
+          max(10px, env(safe-area-inset-left));
+        border-top: 1px solid var(--line);
+      }
+      html.mobile .legend {
+        top: 0;
+        bottom: 0;
+        left: 0;
+        width: min(84vw, 320px);
+        overflow: auto;
+        transform: translateX(-100%);
+        pointer-events: auto;
+        opacity: 1;
+        font-size: 12px;
+        line-height: 1.55;
+        border: 0;
+        border-right: 1px solid var(--line);
+        border-radius: 0;
+        padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom))
+          max(14px, env(safe-area-inset-left));
+      }
+      html.mobile.open-top header,
+      html.mobile.open-right aside,
+      html.mobile.open-bottom .map-tools,
+      html.mobile.open-left .legend {
+        transform: none;
+        visibility: visible;
+        transition: transform 0.22s ease;
+      }
+      html.mobile .mobile-only {
+        display: block;
+      }
+      html.mobile .badge {
+        top: max(8px, env(safe-area-inset-top));
+        bottom: auto;
+        right: auto;
+        left: 50%;
+        transform: translateX(-50%);
+        margin-top: 50px;
+        font-size: 11px;
+      }
+      html.mobile .edge {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: fixed;
+        z-index: 31;
+        min-width: 44px;
+        min-height: 44px;
+        padding: 4px 12px;
+        background: rgba(18, 27, 22, 0.88);
+        border: 1px solid #385044;
+        color: var(--accent);
+        transition: transform 0.22s ease;
+        -webkit-tap-highlight-color: transparent;
+      }
+      html.mobile .edge-top {
+        top: env(safe-area-inset-top);
+        left: 50%;
+        margin-left: -66px;
+        width: 132px;
+        border-top: 0;
+        border-radius: 0 0 10px 10px;
+      }
+      html.mobile .edge-bottom {
+        bottom: env(safe-area-inset-bottom);
+        left: 50%;
+        margin-left: -66px;
+        width: 132px;
+        border-bottom: 0;
+        border-radius: 10px 10px 0 0;
+      }
+      html.mobile .edge-right {
+        right: env(safe-area-inset-right);
+        top: 50%;
+        margin-top: -50px;
+        height: 100px;
+        width: 44px;
+        padding: 4px;
+        border-right: 0;
+        border-radius: 10px 0 0 10px;
+        writing-mode: vertical-rl;
+      }
+      html.mobile .edge-left {
+        left: env(safe-area-inset-left);
+        top: 50%;
+        margin-top: -50px;
+        height: 100px;
+        width: 44px;
+        padding: 4px;
+        border-left: 0;
+        border-radius: 0 10px 10px 0;
+        writing-mode: vertical-rl;
+        transform-origin: center;
+      }
+      html.mobile .drawer-scrim {
+        position: fixed;
+        inset: 0;
+        z-index: 29;
+        background: rgba(0, 0, 0, 0.25);
+      }
+      html.mobile.drawer-open .drawer-scrim {
+        display: block;
+      }
+      .toast {
+        position: fixed;
+        left: 50%;
+        bottom: max(64px, calc(env(safe-area-inset-bottom) + 56px));
+        transform: translateX(-50%);
+        z-index: 40;
+        max-width: min(92vw, 640px);
+        padding: 8px 14px;
+        border-radius: 18px;
+        background: rgba(12, 18, 15, 0.92);
+        border: 1px solid #4b7c58;
+        color: var(--accent);
+        text-align: center;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.25s ease;
+      }
+      .toast.show {
+        opacity: 1;
+      }
+      .pad-help td:first-child {
+        color: var(--accent);
+        white-space: nowrap;
+      }
     </style>
   </head>
   <body>
-    <header>
+    <header id="labHeader">
       <b>BRAID LAB</b>
       <span class="tag">clean-room tactical AI workbench</span>
       <details class="setup">
@@ -507,7 +724,7 @@
     </header>
     <main>
       <section class="stage">
-        <div class="map-tools">
+        <div class="map-tools" id="mapTools">
           <label
             >Zoom
             <select id="mapZoom" aria-label="Battlefield zoom">
@@ -544,13 +761,64 @@
           <canvas id="view" width="800" height="800"></canvas>
         </div>
         <div class="badge" id="badge">A · balanced</div>
-        <div class="legend">
+        <div class="legend" id="helpDrawer">
+          <h2 class="mobile-only">Map key</h2>
           blue marker US · warm marker GE · hedgerows · concrete walls · buildings ·
           trenches/foxholes/craters<br />
           tap a soldier to inspect beliefs, terrain and candidate decisions
+          <div class="mobile-only">
+            <h2>Touch</h2>
+            drag to pan · pinch to zoom · tap a soldier to inspect him (Panels ▸ Inspector) · tap the map to
+            close a drawer
+          </div>
+          <div class="mobile-only">
+            <h2>Xbox controller</h2>
+            <table class="pad-help">
+              <tr>
+                <td>LS</td>
+                <td>pan (RB fast · LB precision)</td>
+              </tr>
+              <tr>
+                <td>LT / RT · RS</td>
+                <td>zoom out / in</td>
+              </tr>
+              <tr>
+                <td>A</td>
+                <td>select the soldier under the cross, follow him</td>
+              </tr>
+              <tr>
+                <td>D-pad ◂ ▸</td>
+                <td>previous / next soldier</td>
+              </tr>
+              <tr>
+                <td>D-pad ▴ ▾</td>
+                <td>battle speed</td>
+              </tr>
+              <tr>
+                <td>X</td>
+                <td>step (paused)</td>
+              </tr>
+              <tr>
+                <td>Y</td>
+                <td>fit the whole map</td>
+              </tr>
+              <tr>
+                <td>B</td>
+                <td>close a drawer, else deselect</td>
+              </tr>
+              <tr>
+                <td>Menu</td>
+                <td>tap run / pause · hold controls</td>
+              </tr>
+              <tr>
+                <td>View</td>
+                <td>panels (LB / RB tabs · D-pad scrolls)</td>
+              </tr>
+            </table>
+          </div>
         </div>
       </section>
-      <aside>
+      <aside id="labPanels">
         <div class="tabs">
           <button data-tab="metrics" class="active">Metrics</button>
           <button data-tab="inspector">Inspector</button>
@@ -613,6 +881,20 @@
         </section>
       </aside>
     </main>
+    <div class="drawer-scrim" id="drawerScrim"></div>
+    <button class="edge edge-top" id="edgeTop" aria-controls="labHeader" aria-expanded="false">
+      ☰ Controls
+    </button>
+    <button class="edge edge-right" id="edgeRight" aria-controls="labPanels" aria-expanded="false">
+      Panels
+    </button>
+    <button class="edge edge-bottom" id="edgeBottom" aria-controls="mapTools" aria-expanded="false">
+      Map tools
+    </button>
+    <button class="edge edge-left" id="edgeLeft" aria-controls="helpDrawer" aria-expanded="false">
+      Help
+    </button>
+    <div class="toast" id="labToast" role="status" aria-live="polite"></div>
     <script src="braid.js"></script>
     <script src="tactics.js"></script>
     <script src="terrain-art.js"></script>
@@ -624,5 +906,6 @@
     <script src="audio.js"></script>
     <script src="lab.js"></script>
     <script src="responsive-ui.js"></script>
+    <script src="mobile.js"></script>
   </body>
 </html>

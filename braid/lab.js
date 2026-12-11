@@ -208,33 +208,85 @@
           return;
         }
         var k = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? VH : 1;
+        state.follow = null;
         cam.x += (ev.deltaX * k) / cam.ppm;
         cam.z -= (ev.deltaY * k) / cam.ppm;
         clampCam();
       },
       { passive: false }
     );
+    /* One finger (or the mouse) drags the map. Two fingers pinch: the
+       zoom follows the change in their spread, about their midpoint, and
+       the midpoint drags the map. A drag or pinch is not a tap. */
+    var touches = Object.create(null),
+      pinch = null;
+    function pinchState() {
+      var ids = Object.keys(touches);
+      if (ids.length < 2) return null;
+      var a = touches[ids[0]],
+        c = touches[ids[1]],
+        r = canvas.getBoundingClientRect();
+      return {
+        d: Math.max(10, Math.hypot(a.x - c.x, a.y - c.y)),
+        mx: (a.x + c.x) / 2 - r.left,
+        my: (a.y + c.y) / 2 - r.top
+      };
+    }
     viewport.addEventListener('pointerdown', function (ev) {
+      touches[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
+      if (Object.keys(touches).length >= 2) {
+        drag = null;
+        pinch = pinchState();
+        pinch.mul = cam.mul;
+        suppressClick = performance.now() + 350;
+        return;
+      }
       drag = { x: ev.clientX, y: ev.clientY, cx: cam.x, cz: cam.z, moved: false, id: ev.pointerId };
     });
     window.addEventListener('pointermove', function (ev) {
+      if (touches[ev.pointerId]) touches[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
+      if (pinch) {
+        var now = pinchState();
+        if (!now) return;
+        state.follow = null;
+        // Keep the world point under the old midpoint under the new one.
+        var before = toWorld(pinch.mx, pinch.my);
+        zoomTo(pinch.mul * (now.d / pinch.d), now.mx, now.my);
+        var after = toWorld(now.mx, now.my);
+        cam.x += before.x - after.x;
+        cam.z += before.z - after.z;
+        clampCam();
+        pinch.mx = now.mx;
+        pinch.my = now.my;
+        return;
+      }
       if (!drag || ev.pointerId !== drag.id) return;
       var dx = ev.clientX - drag.x,
         dy = ev.clientY - drag.y;
       if (!drag.moved && Math.hypot(dx, dy) < 5) return;
       drag.moved = true;
+      state.follow = null;
       viewport.classList.add('dragging');
       cam.x = drag.cx - dx / cam.ppm;
       cam.z = drag.cz + dy / cam.ppm;
       clampCam();
     });
-    window.addEventListener('pointerup', function () {
-      if (drag && drag.moved) suppressClick = true;
-      drag = null;
+    function lift(ev) {
+      delete touches[ev.pointerId];
+      if (pinch && Object.keys(touches).length < 2) {
+        pinch = null;
+        drag = null;
+        suppressClick = performance.now() + 350;
+      }
+      if (drag && drag.moved) suppressClick = performance.now() + 350;
+      if (drag && drag.id === ev.pointerId) drag = null;
       viewport.classList.remove('dragging');
-    });
+    }
+    window.addEventListener('pointerup', lift);
+    window.addEventListener('pointercancel', lift);
   }
-  var suppressClick = false;
+  // A click within 350 ms of the end of a drag or pinch is part of it, not a tap.
+  var suppressClick = 0;
   var state = {
     a: null,
     b: null,
@@ -244,7 +296,8 @@
     speed: 1,
     accumulator: 0,
     last: performance.now(),
-    lastPanel: 0
+    lastPanel: 0,
+    follow: null // the soldier the camera follows (controller selection)
   };
 
   function el(id) {
@@ -1077,14 +1130,16 @@
   }
 
   canvas.addEventListener('click', function (ev) {
-    if (suppressClick) {
-      suppressClick = false;
-      return;
-    }
-    var b = battle();
-    if (!b) return;
+    if (performance.now() < suppressClick) return;
     var rect = canvas.getBoundingClientRect();
-    var wp = toWorld(ev.clientX - rect.left, ev.clientY - rect.top),
+    selectAt(ev.clientX - rect.left, ev.clientY - rect.top);
+  });
+  /* Select the soldier (or failing that the squad) nearest a point on the
+     screen, within 22 px. Taps, clicks and the controller's A use it. */
+  function selectAt(sx, sy) {
+    var b = battle();
+    if (!b) return null;
+    var wp = toWorld(sx, sy),
       x = wp.x,
       z = wp.z;
     var best = null,
@@ -1111,7 +1166,8 @@
     }
     state.selected = best;
     updatePanel(true);
-  });
+    return best;
+  }
 
   el('run').addEventListener('click', function () {
     state.running = !state.running;
@@ -1258,7 +1314,20 @@
   function camera(dt) {
     var dx = (keys.d ? 1 : 0) - (keys.a ? 1 : 0),
       dy = (keys.s ? 1 : 0) - (keys.w ? 1 : 0);
+    /* Following a man (picked with the controller): the camera eases onto
+       him every frame until the view is panned by hand. */
+    if (state.follow && !dx && !dy) {
+      var fb = battle(),
+        fm = fb && fb.bodies[state.follow];
+      if (fm && fm.alive) {
+        var ease = 1 - Math.exp(-dt * 6);
+        cam.x += (fm.x - cam.x) * ease;
+        cam.z += (fm.z - cam.z) * ease;
+        clampCam();
+      } else state.follow = null;
+    }
     if (!dx && !dy) return;
+    state.follow = null;
     // About a view width every 1.4 s, whatever the zoom.
     var sp = (VW / 1.4) * dt;
     cam.x += (dx * sp) / cam.ppm;
@@ -1295,12 +1364,93 @@
       sound.setVolume(+soundVol.value / 100);
     });
   // Read-only handle for inspection from the console (and automated checks).
+  /* Controls for the phone drawers and the controller (mobile.js). Each
+     one does what a button, key or tap already does; none of them reaches
+     into the battle. */
+  function setRunning(on) {
+    state.running = !!on;
+    el('run').textContent = state.running ? 'Pause' : 'Run';
+  }
+  var controls = {
+    // Pan by screen pixels.
+    pan: function (dx, dy) {
+      state.follow = null;
+      cam.x += dx / cam.ppm;
+      cam.z -= dy / cam.ppm;
+      clampCam();
+    },
+    // Zoom by a factor about the screen centre.
+    zoom: function (factor) {
+      zoomTo(cam.mul * factor);
+    },
+    fit: function () {
+      state.follow = null;
+      zoomTo(1);
+    },
+    view: function () {
+      return { w: VW, h: VH, ppm: cam.ppm, mul: cam.mul };
+    },
+    // Select what is under the screen centre and follow it if it is a soldier.
+    selectCentre: function () {
+      var id = selectAt(VW / 2, VH / 2),
+        b = battle();
+      state.follow = id && b && b.bodies[id] ? id : null;
+      return id;
+    },
+    // Previous / next living soldier of the selected side (US first), followed.
+    cycle: function (dir) {
+      var b = battle();
+      if (!b) return null;
+      var men = b.order.filter(function (id) {
+        return b.bodies[id].alive;
+      });
+      if (!men.length) return null;
+      var at = men.indexOf(state.selected),
+        next = men[(at < 0 ? (dir > 0 ? 0 : men.length - 1) : at + dir + men.length) % men.length];
+      state.selected = next;
+      state.follow = next;
+      updatePanel(true);
+      return next;
+    },
+    deselect: function () {
+      var had = !!state.selected;
+      state.selected = null;
+      state.follow = null;
+      updatePanel(true);
+      return had;
+    },
+    selected: function () {
+      return state.selected;
+    },
+    toggleRun: function () {
+      setRunning(!state.running);
+      return state.running;
+    },
+    step: function () {
+      setRunning(false);
+      state.a.step();
+      if (state.b) state.b.step();
+      updatePanel(true);
+    },
+    // One notch faster (+1) or slower (-1) on the speed list.
+    speed: function (dir) {
+      var sel = el('speed'),
+        i = Math.max(0, Math.min(sel.options.length - 1, sel.selectedIndex + dir));
+      sel.selectedIndex = i;
+      state.speed = +sel.value;
+      return state.speed;
+    },
+    running: function () {
+      return state.running;
+    }
+  };
   window.braidLab = {
     battle: function () {
       return battle();
     },
     sound: sound,
-    listener: listener
+    listener: listener,
+    controls: controls
   };
 
   reset();
