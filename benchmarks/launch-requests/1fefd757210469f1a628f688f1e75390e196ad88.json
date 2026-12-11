@@ -1,0 +1,22 @@
+{
+  "branch": "work/benchmark-launch/pr887-probe-pack",
+  "launch_parent_sha": "c18301cd71c0432d49b6e43ae41d50c247be4739",
+  "launch_sha": "1fefd757210469f1a628f688f1e75390e196ad88",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "archive/benchmark-source/c18301cd71c0432d49b6e43ae41d50c247be4739",
+  "request": {
+    "benchmark": "probe-pack",
+    "map": "tactical",
+    "origin_agent": "kit",
+    "purpose": "PR #887 Spec 005 R4 gate probe pack on c18301cd",
+    "query_off": "stableStandDown=0",
+    "query_on": "",
+    "ref": "work/spec005-r4-review-fixes",
+    "seed": "887-fresh-20261209",
+    "seeds": "40",
+    "sim_seconds": "600"
+  },
+  "schema_version": 1,
+  "source_ref": "work/spec005-r4-review-fixes",
+  "source_sha_at_archive": "c18301cd71c0432d49b6e43ae41d50c247be4739"
+}
