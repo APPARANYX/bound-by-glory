@@ -1674,6 +1674,7 @@
           return;
         }
       }
+      var cooldown = time + 22 + rng.next() * 6;
       var spread = 1 + d * 0.03;
       var g = launch(
         { kind: 'smoke', side: b.side, from: b.id, request: request,
@@ -1685,7 +1686,7 @@
       );
       grenades.push(g);
       rt.f.smokes[b.idx]--;
-      rt.f.smokeAt[b.idx] = time + 22 + rng.next() * 6;
+      rt.f.smokeAt[b.idx] = cooldown;
       if (parent >= 0) rt.f.squadSmokeAt[parent] = time;
       if (request) smokeLaunches[parent] = request.request;
       stats.smokes++;
@@ -2079,6 +2080,16 @@
           delivered: rt.stats.delivered,
           dropped: rt.stats.dropped,
           coverQueries: rt.stats.coverQueries,
+          coverCandidates: rt.stats.coverCandidates,
+          coverChecks: rt.stats.coverChecks,
+          coverFeatures: rt.stats.coverFeatures,
+          coverTruncated: rt.stats.coverTruncated,
+          mailPops: rt.stats.mailPops,
+          thinkPops: rt.stats.thinkPops,
+          mailDeferredSteps: rt.stats.mailDeferredSteps,
+          thinkDeferredSteps: rt.stats.thinkDeferredSteps,
+          mailPeak: rt.stats.mailPeak,
+          mailPending: rt.mailHeap.a.length,
           byKind: rt.stats.byKind,
           byAction: rt.stats.byAction
         },
