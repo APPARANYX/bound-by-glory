@@ -874,9 +874,9 @@
         it = b.rt.intent(body.idx);
       BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
       if (body.downed) {
-        /* Over a man down: an amber cross while he waits for help
-           (blinking), a green one once he is dressed, and the medic's
-           progress. No red cross: that emblem is protected. */
+        /* Over a man down: a red X while he waits for help (blinking), a
+           white cross once he is dressed, and the medic's progress. Never
+           a red cross: that emblem is protected. */
         var mk = Math.max(3, Math.min(6, 0.9 * scale)),
           my = bp[1] - Math.max(9, 1.6 * scale);
         if (!body.stabilized && body.treatT > 0) {
@@ -886,10 +886,23 @@
           ctx.arc(bp[0], my, mk + 2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, body.treatT / 8));
           ctx.stroke();
         }
-        if (body.stabilized || Math.floor(b.time * 2) % 2 === 0) {
-          ctx.fillStyle = body.stabilized ? '#5cc77a' : '#e7b43a';
+        if (body.stabilized) {
+          ctx.fillStyle = '#f1efe6';
           ctx.fillRect(bp[0] - mk, my - mk / 3, mk * 2, (mk * 2) / 3);
           ctx.fillRect(bp[0] - mk / 3, my - mk, (mk * 2) / 3, mk * 2);
+        } else if (Math.floor(b.time * 2) % 2 === 0) {
+          var xk = mk * 0.8;
+          ctx.save();
+          ctx.strokeStyle = '#d23a2f';
+          ctx.lineWidth = Math.max(2, (mk * 2) / 3);
+          ctx.lineCap = 'butt';
+          ctx.beginPath();
+          ctx.moveTo(bp[0] - xk, my - xk);
+          ctx.lineTo(bp[0] + xk, my + xk);
+          ctx.moveTo(bp[0] + xk, my - xk);
+          ctx.lineTo(bp[0] - xk, my + xk);
+          ctx.stroke();
+          ctx.restore();
         }
       }
       if (body.hp < 70) {
