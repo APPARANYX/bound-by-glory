@@ -78,7 +78,7 @@
           var c = lab();
           if (c && c.selected()) {
             showTab('inspector');
-            toast(c.selected() + ' selected · Panels ▸ Inspector', 1600);
+            toast(c.selected() + ' selected · see Panels, Inspector', 1600);
           }
         }, 0);
       });

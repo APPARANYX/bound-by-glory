@@ -525,7 +525,7 @@
         top: 0;
         right: 0;
         bottom: 0;
-        width: min(92vw, 390px);
+        width: min(86vw, 390px);
         min-width: 0;
         height: 100dvh;
         overflow: auto;
@@ -634,6 +634,21 @@
         border-radius: 0 10px 10px 0;
         writing-mode: vertical-rl;
         transform-origin: center;
+      }
+      /* With a drawer open the other tabs step aside; the side drawers
+         carry their own tab on their edge, to close them. */
+      html.mobile.drawer-open .edge {
+        visibility: hidden;
+      }
+      html.mobile.open-right .edge-right,
+      html.mobile.open-left .edge-left {
+        visibility: visible;
+      }
+      html.mobile.open-right .edge-right {
+        transform: translateX(calc(-1 * min(86vw, 390px)));
+      }
+      html.mobile.open-left .edge-left {
+        transform: translateX(min(84vw, 320px));
       }
       html.mobile .drawer-scrim {
         position: fixed;
@@ -768,8 +783,8 @@
           tap a soldier to inspect beliefs, terrain and candidate decisions
           <div class="mobile-only">
             <h2>Touch</h2>
-            drag to pan · pinch to zoom · tap a soldier to inspect him (Panels ▸ Inspector) · tap the map to
-            close a drawer
+            drag to pan · pinch to zoom · tap a soldier to inspect him (Panels, Inspector tab) · tap the map
+            to close a drawer
           </div>
           <div class="mobile-only">
             <h2>Xbox controller</h2>
@@ -787,11 +802,11 @@
                 <td>select the soldier under the cross, follow him</td>
               </tr>
               <tr>
-                <td>D-pad ◂ ▸</td>
+                <td>D-pad left / right</td>
                 <td>previous / next soldier</td>
               </tr>
               <tr>
-                <td>D-pad ▴ ▾</td>
+                <td>D-pad up / down</td>
                 <td>battle speed</td>
               </tr>
               <tr>
@@ -883,13 +898,13 @@
     </main>
     <div class="drawer-scrim" id="drawerScrim"></div>
     <button class="edge edge-top" id="edgeTop" aria-controls="labHeader" aria-expanded="false">
-      ▾ Controls
+      Controls
     </button>
     <button class="edge edge-right" id="edgeRight" aria-controls="labPanels" aria-expanded="false">
       Panels
     </button>
     <button class="edge edge-bottom" id="edgeBottom" aria-controls="mapTools" aria-expanded="false">
-      ▴ Map tools
+      Map tools
     </button>
     <button class="edge edge-left" id="edgeLeft" aria-controls="helpDrawer" aria-expanded="false">
       Help
