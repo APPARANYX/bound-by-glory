@@ -118,6 +118,7 @@
     halfLife: 9,
     hysteresis: 0.08,
     thinkBudget: 96,
+    mailBudget: 256,
     reaction: 0.16,
     radioDelay: 1.4,
     voiceBase: 0.25,
@@ -139,6 +140,11 @@
       for (k in opts.config)
         if (Object.prototype.hasOwnProperty.call(opts.config, k)) this.cfg[k] = opts.config[k];
 
+    // Limits count heap pops, not only successful work. Invalid config cannot disable the scheduler.
+    ['thinkBudget', 'mailBudget'].forEach(function (name) {
+      var value = this.cfg[name];
+      if (!Number.isSafeInteger(value) || value < 1) throw new RangeError('Invalid ' + name);
+    }, this);
     this.cap = cap;
     this.n = 0;
     this.t = 0;
@@ -322,6 +328,11 @@
       dropped: 0,
       tracksWritten: 0,
       coverQueries: 0,
+      mailPops: 0,
+      thinkPops: 0,
+      mailDeferredSteps: 0,
+      thinkDeferredSteps: 0,
+      mailPeak: 0,
       byKind: [0, 0, 0],
       byAction: Object.create(null)
     };
@@ -770,6 +781,7 @@
       data: copy(data)
     });
     this.stats.messages++;
+    this.stats.mailPeak = Math.max(this.stats.mailPeak, this.mailHeap.a.length);
     if (kind === 'directive') {
       this.metrics.ordersIssued++;
       if (this.i.kind[from] === KIND.FORCE) this.metrics.forceOrders++;
@@ -942,18 +954,24 @@
 
   Runtime.prototype.step = function (t) {
     this.t = t;
-    var m;
-    while (this.mailHeap.a.length && (m = this.mailHeap.peek()).at <= t + 1e-9)
+    var m, mailBudget = this.cfg.mailBudget;
+    while (mailBudget > 0 && this.mailHeap.a.length && (m = this.mailHeap.peek()).at <= t + 1e-9) {
+      mailBudget--;
+      this.stats.mailPops++;
       this.deliver(this.mailHeap.pop());
+    }
+    if (this.mailHeap.a.length && this.mailHeap.peek().at <= t + 1e-9) this.stats.mailDeferredSteps++;
     var budget = this.cfg.thinkBudget;
     while (budget > 0 && this.thinkHeap.a.length) {
       var e = this.thinkHeap.peek();
       if (e.at > t + 1e-9) break;
       this.thinkHeap.pop();
+      budget--;
+      this.stats.thinkPops++;
       if (!this.i.alive[e.id] || Math.abs(this.f.thinkAt[e.id] - e.at) > 1e-9) continue;
       this.think(e.id);
-      budget--;
     }
+    if (this.thinkHeap.a.length && this.thinkHeap.peek().at <= t + 1e-9) this.stats.thinkDeferredSteps++;
   };
 
   /* ---- the one cognitive loop ---- */
