@@ -8,7 +8,7 @@
     "sha": "41dbc95124a756066374865c1ca7eb71164080eb",
     "runUrl": "https://github.com/APPARANYX/bound-by-glory/actions/runs/48783649065",
     "seed": "916-fresh-20261211",
-    "seeds": 60,
+    "seeds": 20,
     "windows": "0+600",
     "battleType": "meeting",
     "queryOff": "strategicInterception=0&personalRetreat=0",
@@ -17,14 +17,14 @@
   },
   "verdict": {
     "kind": "moved",
-    "headline": "MOVED: 19 of 19 pairs changed (median first part 252 s); 8 of 42 counters under p 0.05 (about 2.1 by chance), 1 under 0.0012; casualties +0.9% (p 0.8145)",
+    "headline": "MOVED: 20 of 20 pairs changed (median first part 254.025 s); 9 of 42 counters under p 0.05 (about 2.1 by chance), 2 under 0.0012; casualties +2.1% (p 0.6476)",
     "lines": [
-      "Clears the Bonferroni line (p < 0.0012): squadPerformance.meanControl 1656.6 to 1729.1999999999998 (+4.4%, p 0.0001).",
-      "Under 0.05 only: squadPerformance.meanMovement 1892.1999999999998 to 1894.3999999999999 (+0.1%, p 0.0018); retreatSamples 35863 to 48338 (+34.8%, p 0.0044); squadPerformance.meanMission 1092.9999999999998 to 1053.1 (-3.7%, p 0.0044); recon.orders 638 to 527 (-17.4%, p 0.0075); recon.retriggerBlocked 483 to 424 (-12.2%, p 0.0127); stallOutcomes.wakes 0 to 8 (new, p 0.0156); recon.noContact 339 to 299 (-11.8%, p 0.0213)."
+      "Clears the Bonferroni line (p < 0.0012): squadPerformance.meanControl 1744.8000000000002 to 1820.4999999999998 (+4.3%, p 0); squadPerformance.meanMovement 1991.7 to 1993.9999999999998 (+0.1%, p 0.001).",
+      "Under 0.05 only: retreatSamples 38064 to 51364 (+34.9%, p 0.0026); squadPerformance.meanMission 1147.8 to 1106.6000000000001 (-3.6%, p 0.0026); recon.orders 675 to 552 (-18.2%, p 0.0044); recon.retriggerBlocked 510 to 446 (-12.5%, p 0.0075); recon.noContact 356 to 315 (-11.5%, p 0.0127); stallOutcomes.wakes 0 to 8 (new, p 0.0156); squadPerformance.meanCohesion 1845.7000000000003 to 1867.3 (+1.2%, p 0.0414)."
     ]
   },
   "compare": {
-    "pairs": 19,
+    "pairs": 20,
     "unpaired": {
       "a": 0,
       "b": 0
@@ -48,8 +48,8 @@
       }
     },
     "timeLimit": {
-      "a": 12,
-      "b": 15,
+      "a": 13,
+      "b": 16,
       "mcnemar": {
         "aOnly": 2,
         "bOnly": 5,
@@ -68,8 +68,8 @@
       }
     },
     "captures": {
-      "a": 5.842,
-      "b": 5.263
+      "a": 5.9,
+      "b": 5.3
     },
     "movementStalls": {
       "a": 0,
@@ -80,124 +80,124 @@
       "b": 0
     },
     "wallSeconds": {
-      "medianA": 41.119,
-      "medianB": 37.1,
-      "ratio": 0.902,
+      "medianA": 38.9375,
+      "medianB": 36.435,
+      "ratio": 0.936,
       "gate": 1.25
     },
     "counters": {
       "casualties": {
-        "a": 787,
-        "b": 794,
-        "meanDiff": 0.3684,
-        "battlesChanged": 18,
-        "more": 10,
+        "a": 821,
+        "b": 838,
+        "meanDiff": 0.85,
+        "battlesChanged": 19,
+        "more": 11,
         "fewer": 8,
-        "signP": 0.8145
+        "signP": 0.6476
       },
       "usKills": {
-        "a": 408,
-        "b": 385,
-        "meanDiff": -1.2105,
-        "battlesChanged": 16,
+        "a": 435,
+        "b": 407,
+        "meanDiff": -1.4,
+        "battlesChanged": 17,
         "more": 10,
-        "fewer": 6,
-        "signP": 0.4545
+        "fewer": 7,
+        "signP": 0.6291
       },
       "geKills": {
-        "a": 379,
-        "b": 409,
-        "meanDiff": 1.5789,
-        "battlesChanged": 18,
-        "more": 11,
+        "a": 386,
+        "b": 431,
+        "meanDiff": 2.25,
+        "battlesChanged": 19,
+        "more": 12,
         "fewer": 7,
-        "signP": 0.4807
+        "signP": 0.3593
       },
       "fire.total": {
-        "a": 21920,
-        "b": 21277,
-        "meanDiff": -33.8421,
-        "battlesChanged": 18,
-        "more": 9,
+        "a": 22944,
+        "b": 22318,
+        "meanDiff": -31.3,
+        "battlesChanged": 19,
+        "more": 10,
         "fewer": 9,
         "signP": 1
       },
       "fire.hits": {
-        "a": 1774,
-        "b": 1992,
-        "meanDiff": 11.4737,
-        "battlesChanged": 18,
-        "more": 10,
+        "a": 1847,
+        "b": 2096,
+        "meanDiff": 12.45,
+        "battlesChanged": 19,
+        "more": 11,
         "fewer": 8,
-        "signP": 0.8145
+        "signP": 0.6476
       },
       "retreatSamples": {
-        "a": 35863,
-        "b": 48338,
-        "meanDiff": 656.5789,
-        "battlesChanged": 19,
-        "more": 16,
+        "a": 38064,
+        "b": 51364,
+        "meanDiff": 665,
+        "battlesChanged": 20,
+        "more": 17,
         "fewer": 3,
-        "signP": 0.0044
+        "signP": 0.0026
       },
       "movementResolver.changes": {
-        "a": 93187,
-        "b": 87435,
-        "meanDiff": -302.7368,
-        "battlesChanged": 19,
+        "a": 98308,
+        "b": 92131,
+        "meanDiff": -308.85,
+        "battlesChanged": 20,
         "more": 7,
-        "fewer": 12,
-        "signP": 0.3593
+        "fewer": 13,
+        "signP": 0.2632
       },
       "grenades.throws": {
-        "a": 30,
+        "a": 33,
         "b": 45,
-        "meanDiff": 0.7895,
-        "battlesChanged": 8,
+        "meanDiff": 0.6,
+        "battlesChanged": 9,
         "more": 5,
-        "fewer": 3,
-        "signP": 0.7266
+        "fewer": 4,
+        "signP": 1
       },
       "grenades.bursts": {
-        "a": 30,
+        "a": 33,
         "b": 45,
-        "meanDiff": 0.7895,
-        "battlesChanged": 8,
+        "meanDiff": 0.6,
+        "battlesChanged": 9,
         "more": 5,
-        "fewer": 3,
-        "signP": 0.7266
+        "fewer": 4,
+        "signP": 1
       },
       "grenades.wounded": {
-        "a": 19,
+        "a": 21,
         "b": 38,
-        "meanDiff": 1,
-        "battlesChanged": 5,
+        "meanDiff": 0.85,
+        "battlesChanged": 6,
         "more": 3,
-        "fewer": 2,
+        "fewer": 3,
         "signP": 1
       },
       "grenades.casualties": {
-        "a": 7,
+        "a": 8,
         "b": 13,
-        "meanDiff": 0.3158,
-        "battlesChanged": 5,
+        "meanDiff": 0.25,
+        "battlesChanged": 6,
         "more": 3,
-        "fewer": 2,
+        "fewer": 3,
         "signP": 1
       },
       "grenades.suppressed": {
-        "a": 46,
+        "a": 49,
         "b": 74,
-        "meanDiff": 1.4737,
-        "battlesChanged": 9,
+        "meanDiff": 1.25,
+        "battlesChanged": 10,
         "more": 4,
-        "fewer": 5,
-        "signP": 1
+        "fewer": 6,
+        "signP": 0.7539
       },
       "grenades.friendlyWounded": {
         "a": 0,
         "b": 2,
-        "meanDiff": 0.1053,
+        "meanDiff": 0.1,
         "battlesChanged": 2,
         "more": 2,
         "fewer": 0,
@@ -206,7 +206,7 @@
       "grenades.friendlyCasualties": {
         "a": 0,
         "b": 2,
-        "meanDiff": 0.1053,
+        "meanDiff": 0.1,
         "battlesChanged": 2,
         "more": 2,
         "fewer": 0,
@@ -215,7 +215,7 @@
       "grenades.aborted": {
         "a": 6,
         "b": 7,
-        "meanDiff": 0.0526,
+        "meanDiff": 0.05,
         "battlesChanged": 6,
         "more": 3,
         "fewer": 3,
@@ -249,22 +249,22 @@
         "signP": 1
       },
       "vacantObjectiveStalls.length": {
-        "a": 18,
-        "b": 15,
-        "meanDiff": -0.1579,
+        "a": 20,
+        "b": 17,
+        "meanDiff": -0.15,
         "battlesChanged": 11,
         "more": 5,
         "fewer": 6,
         "signP": 1
       },
       "loopAlerts.length": {
-        "a": 915,
-        "b": 778,
-        "meanDiff": -7.2105,
-        "battlesChanged": 18,
-        "more": 8,
+        "a": 956,
+        "b": 830,
+        "meanDiff": -6.3,
+        "battlesChanged": 19,
+        "more": 9,
         "fewer": 10,
-        "signP": 0.8145
+        "signP": 1
       },
       "writerConflicts": {
         "a": 0,
@@ -276,18 +276,18 @@
         "signP": 1
       },
       "regroups.entries": {
-        "a": 130,
-        "b": 131,
-        "meanDiff": 0.0526,
-        "battlesChanged": 16,
+        "a": 141,
+        "b": 135,
+        "meanDiff": -0.3,
+        "battlesChanged": 17,
         "more": 9,
-        "fewer": 7,
-        "signP": 0.8036
+        "fewer": 8,
+        "signP": 1
       },
       "stallOutcomes.wakes": {
         "a": 0,
         "b": 8,
-        "meanDiff": 0.4211,
+        "meanDiff": 0.4,
         "battlesChanged": 7,
         "more": 7,
         "fewer": 0,
@@ -296,7 +296,7 @@
       "stallOutcomes.repeats": {
         "a": 0,
         "b": 5,
-        "meanDiff": 0.2632,
+        "meanDiff": 0.25,
         "battlesChanged": 4,
         "more": 4,
         "fewer": 0,
@@ -339,85 +339,85 @@
         "signP": 1
       },
       "recon.orders": {
-        "a": 638,
-        "b": 527,
-        "meanDiff": -5.8421,
-        "battlesChanged": 18,
+        "a": 675,
+        "b": 552,
+        "meanDiff": -6.15,
+        "battlesChanged": 19,
         "more": 3,
-        "fewer": 15,
-        "signP": 0.0075
+        "fewer": 16,
+        "signP": 0.0044
       },
       "recon.contacts": {
-        "a": 44,
-        "b": 32,
-        "meanDiff": -0.6316,
-        "battlesChanged": 12,
+        "a": 51,
+        "b": 34,
+        "meanDiff": -0.85,
+        "battlesChanged": 13,
         "more": 4,
-        "fewer": 8,
-        "signP": 0.3877
+        "fewer": 9,
+        "signP": 0.2668
       },
       "recon.noContact": {
-        "a": 339,
-        "b": 299,
-        "meanDiff": -2.1053,
-        "battlesChanged": 16,
+        "a": 356,
+        "b": 315,
+        "meanDiff": -2.05,
+        "battlesChanged": 17,
         "more": 3,
-        "fewer": 13,
-        "signP": 0.0213
+        "fewer": 14,
+        "signP": 0.0127
       },
       "recon.timeouts": {
-        "a": 9,
+        "a": 10,
         "b": 3,
-        "meanDiff": -0.3158,
-        "battlesChanged": 7,
+        "meanDiff": -0.35,
+        "battlesChanged": 8,
         "more": 1,
-        "fewer": 6,
-        "signP": 0.125
+        "fewer": 7,
+        "signP": 0.0703
       },
       "recon.cancelled": {
-        "a": 213,
-        "b": 174,
-        "meanDiff": -2.0526,
+        "a": 220,
+        "b": 181,
+        "meanDiff": -1.95,
         "battlesChanged": 17,
         "more": 5,
         "fewer": 12,
         "signP": 0.1435
       },
       "recon.reportsDelivered": {
-        "a": 199,
-        "b": 140,
-        "meanDiff": -3.1053,
-        "battlesChanged": 13,
+        "a": 235,
+        "b": 155,
+        "meanDiff": -4,
+        "battlesChanged": 14,
         "more": 5,
-        "fewer": 8,
-        "signP": 0.5811
+        "fewer": 9,
+        "signP": 0.424
       },
       "recon.retriggerBlocked": {
-        "a": 483,
-        "b": 424,
-        "meanDiff": -3.1053,
-        "battlesChanged": 17,
+        "a": 510,
+        "b": 446,
+        "meanDiff": -3.2,
+        "battlesChanged": 18,
         "more": 3,
-        "fewer": 14,
-        "signP": 0.0127
+        "fewer": 15,
+        "signP": 0.0075
       },
       "squadPerformance.meanOverall": {
-        "a": 1479.5000000000002,
-        "b": 1485.4000000000003,
-        "meanDiff": 0.3105,
-        "battlesChanged": 19,
-        "more": 9,
+        "a": 1555.8000000000002,
+        "b": 1561.8000000000004,
+        "meanDiff": 0.3,
+        "battlesChanged": 20,
+        "more": 10,
         "fewer": 10,
         "signP": 1
       },
       "squadPerformance.p10Overall": {
-        "a": 1413.1,
-        "b": 1420.1000000000001,
-        "meanDiff": 0.3684,
-        "battlesChanged": 9,
-        "more": 5,
+        "a": 1486.9,
+        "b": 1494.1000000000001,
+        "meanDiff": 0.36,
+        "battlesChanged": 10,
+        "more": 6,
         "fewer": 4,
-        "signP": 1
+        "signP": 0.7539
       },
       "squadPerformance.lowScoreSquads": {
         "a": 0,
@@ -429,47 +429,47 @@
         "signP": 1
       },
       "squadPerformance.meanMission": {
-        "a": 1092.9999999999998,
-        "b": 1053.1,
-        "meanDiff": -2.1,
-        "battlesChanged": 19,
+        "a": 1147.8,
+        "b": 1106.6000000000001,
+        "meanDiff": -2.06,
+        "battlesChanged": 20,
         "more": 3,
-        "fewer": 16,
-        "signP": 0.0044
+        "fewer": 17,
+        "signP": 0.0026
       },
       "squadPerformance.meanMovement": {
-        "a": 1892.1999999999998,
-        "b": 1894.3999999999999,
-        "meanDiff": 0.1158,
-        "battlesChanged": 14,
-        "more": 13,
+        "a": 1991.7,
+        "b": 1993.9999999999998,
+        "meanDiff": 0.115,
+        "battlesChanged": 15,
+        "more": 14,
         "fewer": 1,
-        "signP": 0.0018
+        "signP": 0.001
       },
       "squadPerformance.meanControl": {
-        "a": 1656.6,
-        "b": 1729.1999999999998,
-        "meanDiff": 3.8211,
-        "battlesChanged": 19,
-        "more": 18,
+        "a": 1744.8000000000002,
+        "b": 1820.4999999999998,
+        "meanDiff": 3.785,
+        "battlesChanged": 20,
+        "more": 19,
         "fewer": 1,
-        "signP": 0.0001
+        "signP": 0
       },
       "squadPerformance.meanCohesion": {
-        "a": 1754.0000000000002,
-        "b": 1774.5,
-        "meanDiff": 1.0789,
-        "battlesChanged": 19,
-        "more": 14,
+        "a": 1845.7000000000003,
+        "b": 1867.3,
+        "meanDiff": 1.08,
+        "battlesChanged": 20,
+        "more": 15,
         "fewer": 5,
-        "signP": 0.0636
+        "signP": 0.0414
       }
     },
     "firstDivergence": {
-      "battles": 19,
+      "battles": 20,
       "min": 71.1,
       "p10": 204,
-      "median": 252,
+      "median": 254.025,
       "p90": 287.1,
       "max": 308.1
     },
