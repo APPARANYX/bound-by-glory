@@ -1,0 +1,16 @@
+{
+  "benchmark": "standard",
+  "ref": "claude/project-thread-21i9dp",
+  "seed": "907-fresh-20261210",
+  "seeds": "60",
+  "battle_type": "ge-defend",
+  "query_off": "strategicInterception=0&orderDirections=0",
+  "query_on": "strategicInterception=0",
+  "ref_off": "d411ac452b73b735a19f3f6f18cb3d1b286573c7",
+  "windows": "0+600",
+  "sim_seconds": "600",
+  "runner_pool": "github",
+  "origin_agent": "kit",
+  "correlation_id": "PR907R4-2ecd5cf8",
+  "purpose": "PR #907 Spec 004 S2 re-gate round4, ge-defend, main d411ac45+orderDirections=0 vs head 2ecd5cf8 default, strategicInterception=0 both arms"
+}
