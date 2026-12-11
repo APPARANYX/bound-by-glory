@@ -363,7 +363,7 @@
     }
     return BraidWorld.createBattle({
       seed: seed(),
-      duration: 600,
+      duration: 1200,
       scenario: el('scenario').value,
       squads: sc.squads,
       enemySquads: sc.enemySquads,
@@ -1032,7 +1032,7 @@
       s.time.toFixed(1) +
       (s.ended ? ' · ' + s.winner.toUpperCase() : '');
     el('battle').innerHTML =
-      row('time', s.time.toFixed(1) + ' / 600 s') +
+      row('time', s.time.toFixed(1) + ' / ' + (b.duration || 1200) + ' s') +
       row('US alive', '<span class="us">' + s.alive.us + '</span>') +
       row('GE alive', '<span class="ge">' + s.alive.ge + '</span>') +
       row(

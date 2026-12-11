@@ -2853,6 +2853,7 @@
       stats: stats,
       dt: dt,
       size: size,
+      duration: duration,
       step: step,
       summary: summary,
       metrics: metrics,
