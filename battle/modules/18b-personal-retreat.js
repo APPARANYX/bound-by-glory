@@ -96,6 +96,7 @@
         heardAt: -Infinity,
         call: null,
         seen: null,
+        knownWithdrawing: {},
         looks: 0,
         fallBack: null
       };
@@ -237,6 +238,13 @@
     r.safePoint = copy(s.squad && s.squad.safePoint);
     /* FR-014: any new order he adopts ends his isolation. */
     if (fresh && r.fallBack) end(s, battle, r, 'new order adopted');
+    /* An order heard is word from his squad, and it is newer than any withdrawal he already knew of: those
+       squadmates no longer send him back on their own (#916 mini-meeting 002 re-started the fall-back
+       0.45 s after he adopted an order, on the same withdrawing mate). One seen pulling back later still does. */
+    r.heardAt = Math.max(r.heardAt, battle.time);
+    r.knownWithdrawing = {};
+    var ms = mates(s);
+    for (var i = 0; i < ms.length; i++) if (pullingBack(ms[i], battle)) r.knownWithdrawing[ms[i].id] = true;
     r.call = null;
     r.look = null;
     r.seen = null;
@@ -294,11 +302,16 @@
     if (off <= P.PERIPHERAL_HALF) return d <= range * (m.moving ? P.PERIPHERAL_MOVING : P.PERIPHERAL_RANGE);
     return d <= P.BEHIND_RANGE;
   }
-  function seenWithdrawing(s, battle) {
+  function seenWithdrawing(s, battle, known) {
     var list = mates(s);
     for (var i = 0; i < list.length; i++) {
       var m = list[i];
-      if (pullingBack(m, battle) && inCone(s, m, battle) && visible(s, m, battle)) return m;
+      if (!pullingBack(m, battle)) {
+        if (known) delete known[m.id];
+        continue;
+      }
+      if (known && known[m.id]) continue;
+      if (inCone(s, m, battle) && visible(s, m, battle)) return m;
     }
     return null;
   }
@@ -342,10 +355,7 @@
     if (r.seen) {
       if (t >= r.seen.adoptAt) return void start(s, battle, r, 'seen-withdraw', 'saw ' + r.seen.by);
     } else {
-      var any = false,
-        ms = mates(s);
-      for (var k = 0; k < ms.length && !any; k++) any = pullingBack(ms[k], battle);
-      var m = any && seenWithdrawing(s, battle);
+      var m = seenWithdrawing(s, battle, r.knownWithdrawing);
       if (m)
         r.seen = {
           by: String(m.id),

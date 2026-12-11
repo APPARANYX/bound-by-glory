@@ -386,6 +386,33 @@ test('the Squad Leader does not carry his earlier controller order over his fall
   assert.equal(w.far._fireteamPublishKey, 'controller:move-1', 'his order resumes once the fall-back ends');
 });
 
+test('an order he adopts outranks a withdrawal he already knew of; a later one still counts (#916)', () => {
+  const w = world();
+  const mate = w.q.members[1];
+  mate.root.position.x = 240;
+  mate.root.position.z = 70;
+  w.far.root.rotation.y = 0;
+  w.E.stateOf(mate).state = 'withdraw';
+  tick(w, [w.far], 3, 0.05, () => w.PR.fallingBack(w.far, w.b));
+  assert.equal(w.PR.fallingBack(w.far, w.b), true, 'fixture: falls back on the mate he saw');
+  /* An order reaches him (his adopted view moves on), with the same mate still in sight pulling back. */
+  const real = w.C.adoptedView;
+  w.C.adoptedView = (s, b, kind, scope) =>
+    s === w.far && scope === 'soldier:' + w.far.id
+      ? { envelopeId: 'env-new', point: { x: 240, z: 60 } }
+      : real(s, b, kind, scope);
+  w.PR.update(w.far, w.b);
+  assert.equal(w.PR.fallingBack(w.far, w.b), false, 'the adopted order ends it');
+  tick(w, [w.far], 5, 0.05, () => w.PR.fallingBack(w.far, w.b));
+  assert.equal(w.PR.fallingBack(w.far, w.b), false, 'the withdrawal he knew of does not send him back again');
+  /* The mate stops, then pulls back again later: that is news, and he takes it in. */
+  w.E.stateOf(mate).state = 'alert';
+  w.PR.update(w.far, w.b);
+  w.E.stateOf(mate).state = 'withdraw';
+  tick(w, [w.far], 3, 0.05, () => w.PR.fallingBack(w.far, w.b));
+  assert.equal(w.PR.fallingBack(w.far, w.b), true, 'a withdrawal after the order still counts');
+});
+
 /* #916 first-contact CI: a man's fall-back and 16's squad retreat publication wrote orderDestination in turn
    (module 36 writer-ping-pong). Same fight as T024 with module 36 tracing: seeds 2 and 9 raised it. */
 function conflicts(seed) {
