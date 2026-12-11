@@ -1,0 +1,26 @@
+{
+  "branch": "work/benchmark-launch/pr883-gedef",
+  "launch_parent_sha": "0d9d63f78a1441e6560d7029a298730dec82e4de",
+  "launch_sha": "7f006995ca92b3e12c0288537b22b2f40904ec89",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "archive/benchmark-source/0d9d63f78a1441e6560d7029a298730dec82e4de",
+  "request": {
+    "battle_type": "ge-defend",
+    "benchmark": "standard",
+    "correlation_id": "PR883-0d9d63f7",
+    "origin_agent": "kit",
+    "purpose": "PR #883 Spec 005 R5 follow-up gate, ge-defend, main 0ac1c930 vs head 0d9d63f7",
+    "query_off": "strategicInterception=0",
+    "query_on": "strategicInterception=0",
+    "ref": "work/spec005-r5-review-fixes",
+    "ref_off": "0ac1c9305829470758391ffe161243437e636bdd",
+    "runner_pool": "github",
+    "seed": "883-fresh-20261209",
+    "seeds": "60",
+    "sim_seconds": "600",
+    "windows": "0+600"
+  },
+  "schema_version": 1,
+  "source_ref": "work/spec005-r5-review-fixes",
+  "source_sha_at_archive": "0d9d63f78a1441e6560d7029a298730dec82e4de"
+}
