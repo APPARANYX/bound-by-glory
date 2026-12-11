@@ -457,8 +457,12 @@
         z: sp ? (north ? sp.hqGeZ : sp.hqUsZ) : north ? 480 : 20
       });
       var count = side === 0 ? squadCount : enemySquads;
+      // Preserve the reference five-squad layout, but fit larger experiments
+      // inside the map instead of placing whole squads beyond its boundary.
+      var maxSpacing = count > 1 ? Math.max(0, size - 140) / (count - 1) : Infinity;
+      var spacing = Math.min(sp ? sp.spacing : 90, maxSpacing);
       for (var s = 0; s < count; s++) {
-        var sx = sp ? size / 2 + (s - (count - 1) / 2) * sp.spacing : 70 + s * 90;
+        var sx = sp ? size / 2 + (s - (count - 1) / 2) * spacing : 70 + s * spacing;
         var sz = baseZ + (s % 2) * 10 * (north ? -1 : 1);
         var sqId = tag + '-s' + s;
         rt.spawn({
