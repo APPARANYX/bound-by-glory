@@ -228,6 +228,8 @@ function runCase(label, options, opts) {
   ];
   var breakTicks = [0, 0];
   var aliveTicks = [0, 0];
+  var grenadeTracks = new Map();
+  var grenadeSafety = { unsafeAtRelease: 0, postThrowIngress: 0, unsafeGoalSamples: 0 };
   var boundFire = [
     { starts: 0, startsWithFire: 0, movingTicks: 0, movingWithFireTicks: 0 },
     { starts: 0, startsWithFire: 0, movingTicks: 0, movingWithFireTicks: 0 }
@@ -254,6 +256,43 @@ function runCase(label, options, opts) {
     }
     grenadeBefore = battle.grenades.slice();
     battle.step();
+
+    for (var gl = 0; gl < battle.grenades.length; gl++) {
+      var liveGrenade = battle.grenades[gl];
+      if (liveGrenade.kind === 'smoke') continue;
+      var tracked = grenadeTracks.get(liveGrenade);
+      if (!tracked) {
+        tracked = Object.create(null);
+        grenadeTracks.set(liveGrenade, tracked);
+      }
+      var friendlies = battle.bodyList(liveGrenade.side, true);
+      for (var gf = 0; gf < friendlies.length; gf++) {
+        var friendly = friendlies[gf];
+        if (friendly.id === liveGrenade.from) continue;
+        var inside = Math.hypot(friendly.x - liveGrenade.tx, friendly.z - liveGrenade.tz) < 13;
+        if (tracked[friendly.id] == null) {
+          tracked[friendly.id] = inside;
+          if (inside) grenadeSafety.unsafeAtRelease++;
+        } else {
+          if (!tracked[friendly.id] && inside) grenadeSafety.postThrowIngress++;
+          tracked[friendly.id] = inside;
+        }
+        var friendlyIntent = battle.rt.intent(friendly.idx);
+        if (
+          friendlyIntent.move &&
+          Math.hypot(friendly.x - liveGrenade.tx, friendly.z - liveGrenade.tz) >= 13 &&
+          distanceToSegment(
+            friendly.x,
+            friendly.z,
+            friendlyIntent.x,
+            friendlyIntent.z,
+            liveGrenade.tx,
+            liveGrenade.tz
+          ).distance < 13
+        )
+          grenadeSafety.unsafeGoalSamples++;
+      }
+    }
 
     for (var ps = pendingSuppression.length - 1; ps >= 0; ps--) {
       var pending = pendingSuppression[ps];
@@ -397,6 +436,7 @@ function runCase(label, options, opts) {
     grenades: summary.grenades,
     grenadeKills: summary.grenadeKills,
     friendlyKills: battle.stats.friendlyKills || 0,
+    grenadeSafety: grenadeSafety,
     invariants: invariants,
     fingerprint: opts.fingerprint ? fingerprint(battle) : undefined
   };
@@ -454,6 +494,49 @@ function losSymmetry() {
   return { pairs: total, mismatches: mismatches, first: first };
 }
 
+function friendlyGrenadeFixture() {
+  var battle = World.createBattle({ scenario: 'duel', seed: 905, squads: 1, enemySquads: 1, duration: 5 });
+  var mover = battle.bodies['us-s0-m7'];
+  var thrower = battle.bodies['us-s0-m0'];
+  var gx = mover.x + 10;
+  var gz = mover.z;
+  var startDistance = Math.hypot(mover.x - gx, mover.z - gz);
+  battle.rt.thinkHeap = new Braid.Heap();
+  for (var i = 0; i < battle.rt.n; i++) battle.rt.f.thinkAt[i] = Infinity;
+  battle.rt.move(mover.idx, mover.x + 20, mover.z, 'walk');
+  battle.grenades.push({
+    fuse: 4.5,
+    side: mover.side,
+    from: thrower.id,
+    x: gx,
+    z: gz,
+    sx: thrower.x,
+    sz: thrower.z,
+    ix: gx,
+    iz: gz,
+    tx: gx,
+    tz: gz,
+    H: 0,
+    s1: 1,
+    h: 0,
+    bounced: false,
+    flightA: 0,
+    flight: 0,
+    landed: true,
+    t: 0.4
+  });
+  battle.step();
+  var afterFirst = Math.hypot(mover.x - gx, mover.z - gz);
+  for (var step = 0; step < 6; step++) battle.step();
+  return {
+    blockedBeforeReaction: afterFirst >= startDistance - 1e-6,
+    urgentAction: battle.rt.actionName[mover.idx] === 'grenade',
+    startDistance: round(startDistance, 3),
+    afterFirst: round(afterFirst, 3),
+    afterReaction: round(Math.hypot(mover.x - gx, mover.z - gz), 3)
+  };
+}
+
 function metaChecks() {
   var base = { scenario: 'meeting', seed: 7, squads: 5, enemySquads: 5 };
   var replayA = runCase('replay-a', base, { duration: 180, fingerprint: true });
@@ -463,7 +546,8 @@ function metaChecks() {
   return {
     los: losSymmetry(),
     replay: { seconds: 180, identical: replayA.fingerprint === replayB.fingerprint },
-    inspector: { seconds: 180, identical: inspectOff.fingerprint === inspectOn.fingerprint }
+    inspector: { seconds: 180, identical: inspectOff.fingerprint === inspectOn.fingerprint },
+    friendlyGrenade: friendlyGrenadeFixture()
   };
 }
 
@@ -485,6 +569,7 @@ var totals = {
   grenades: 0,
   grenadeKills: 0,
   friendlyKills: 0,
+  grenadeSafety: { unsafeAtRelease: 0, postThrowIngress: 0, unsafeGoalSamples: 0 },
   invariants: emptyInvariants()
 };
 results.forEach(function (result) {
@@ -495,6 +580,9 @@ results.forEach(function (result) {
   totals.grenades += result.grenades;
   totals.grenadeKills += result.grenadeKills;
   totals.friendlyKills += result.friendlyKills;
+  Object.keys(totals.grenadeSafety).forEach(function (key) {
+    totals.grenadeSafety[key] += result.grenadeSafety[key];
+  });
   Object.keys(totals.invariants).forEach(function (key) {
     totals.invariants[key] += result.invariants[key];
   });
@@ -534,5 +622,16 @@ var invariantFailures = Object.keys(totals.invariants).reduce(function (sum, key
   return sum + totals.invariants[key];
 }, 0);
 var metaFailures =
-  meta && (meta.los.mismatches || !meta.replay.identical || !meta.inspector.identical) ? 1 : 0;
-if (!reportOnly && (invariantFailures || totals.friendlyKills || metaFailures)) process.exitCode = 1;
+  meta &&
+  (meta.los.mismatches ||
+    !meta.replay.identical ||
+    !meta.inspector.identical ||
+    !meta.friendlyGrenade.blockedBeforeReaction ||
+    !meta.friendlyGrenade.urgentAction)
+    ? 1
+    : 0;
+if (
+  !reportOnly &&
+  (invariantFailures || totals.friendlyKills || totals.grenadeSafety.postThrowIngress || metaFailures)
+)
+  process.exitCode = 1;

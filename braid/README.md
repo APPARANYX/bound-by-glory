@@ -137,6 +137,8 @@ var intent = rt.intent(id); // { move, x, z, mode, stance, fire, target, heading
 rt.adapter.cover(id, threatX, threatZ, radius, dirX, dirZ);
 // -> { sheltered, spots: [{x, z, stance, type, score}] }
 rt.adapter.grenadeValue(id, x, z); // 0..1 covered-target value
+rt.adapter.grenadeEscape(id, grenadeX, grenadeZ);
+// -> directly reachable {x, z}, or null when going prone is safer
 ```
 
 The world remains authoritative for movement, collision, LOS, ballistics, wounds, animation, transport and objective rules. BRAID never reads hidden enemy state and never writes a destination directly.

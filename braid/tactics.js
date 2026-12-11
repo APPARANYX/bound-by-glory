@@ -88,6 +88,13 @@
     if (o.dx != null || o.dz != null) return norm(o.dx || 0, o.dz || 0);
     return norm((o.x || 0) - (o.fromX || 0), (o.z || 0) - (o.fromZ || 1));
   }
+  function segmentPointDistance(ax, az, bx, bz, px, pz) {
+    var dx = bx - ax,
+      dz = bz - az,
+      l2 = dx * dx + dz * dz || 1,
+      u = clamp(((px - ax) * dx + (pz - az) * dz) / l2, 0, 1);
+    return dist(ax + dx * u, az + dz * u, px, pz);
+  }
 
   /* Sparse outbox keys. A changed order is sent at once; an unchanged order
      is repeated only as a slow heartbeat for late joiners. No order churn. */
@@ -714,8 +721,23 @@
       hard: true,
       urgent: true,
       when: function (c) {
-        var f = c.rt.f;
-        return f.grenBlowAt[c.i] > c.t && dist(c.x, c.z, f.grenX[c.i], f.grenZ[c.i]) < 13;
+        var rt = c.rt,
+          f = rt.f,
+          I = rt.i,
+          i = c.i;
+        if (f.grenBlowAt[i] <= c.t) return false;
+        if (dist(c.x, c.z, f.grenX[i], f.grenZ[i]) < 13) return true;
+        if (!I.move[i]) return false;
+        var gx = f.intentX[i],
+          gz = f.intentZ[i],
+          accepted = rt.goalResults[i];
+        if (accepted && accepted.status === 'accepted') {
+          gx = accepted.x;
+          gz = accepted.z;
+        }
+        /* The warning interrupts before his old bound or entry route crosses
+           the burst zone, rather than waiting for his body to enter it. */
+        return segmentPointDistance(c.x, c.z, gx, gz, f.grenX[i], f.grenZ[i]) < 13;
       },
       valid: function (c) {
         return c.rt.f.grenBlowAt[c.i] > c.t;
@@ -744,14 +766,22 @@
         }
         var ax = c.x - gx,
           az = c.z - gz,
-          al = Math.sqrt(ax * ax + az * az) || 1;
+          al = Math.sqrt(ax * ax + az * az) || 1,
+          escape = {
+            x: clamp(gx + (ax / al) * 15, 4, (rt.mapSize || 500) - 4),
+            z: clamp(gz + (az / al) * 15, 4, (rt.mapSize || 500) - 4)
+          };
+        /* Friendly grenades are announced before landing, so the world can
+           give this action a directly reachable point. Enemy-grenade reaction
+           keeps its prior behavior and therefore its measured lethality. */
+        if (I.grenFriendly[i] && rt.adapter.grenadeEscape)
+          escape = rt.adapter.grenadeEscape(rt.ext[i], gx, gz);
+        if (!escape) {
+          rt.hold(i);
+          return;
+        }
         I.desiredStance[i] = 0;
-        rt.move(
-          i,
-          clamp(gx + (ax / al) * 15, 4, (c.rt.mapSize || 500) - 4),
-          clamp(gz + (az / al) * 15, 4, (c.rt.mapSize || 500) - 4),
-          'dash'
-        );
+        rt.move(i, escape.x, escape.z, 'dash');
       }
     },
     {

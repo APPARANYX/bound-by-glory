@@ -294,7 +294,8 @@
       'coverKind',
       'peekUp',
       'throw',
-      'smoke'
+      'smoke',
+      'grenFriendly'
     ];
     this.f = {};
     this.i = {};
@@ -628,6 +629,7 @@
       f.grenX[i] = o.grenade.x;
       f.grenZ[i] = o.grenade.z;
       f.grenBlowAt[i] = blow;
+      I.grenFriendly[i] = o.grenade.friendly ? 1 : 0;
     }
     var vis = o.visible || [];
     for (var v = 0; v < vis.length; v++) {

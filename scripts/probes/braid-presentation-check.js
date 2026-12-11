@@ -24,6 +24,7 @@ function move(body, intent, neighbours = [], free = () => true) {
     free,
     settleBody: () => {},
     canStep: (ax, az, bx, bz) => free(bx, bz),
+    friendlyGrenadeSafe: () => true,
     angleDiff: (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a)),
     wrapAngle: a => Math.atan2(Math.sin(a), Math.cos(a)),
     ACCEL: 14,

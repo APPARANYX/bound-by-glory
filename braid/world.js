@@ -441,6 +441,32 @@
       var b = bodies[id];
       return b ? terrain.blastProtection(b.x, b.z, x, z) : 1;
     };
+    /* The grenade action owns the destination, while the world owns whether
+       it is directly reachable. Search outward rays from the grenade and
+       return the farthest legal point the man can reach without routing
+       through a wall or first running closer to the burst. */
+    rt.adapter.grenadeEscape = function (id, gx, gz) {
+      var b = bodies[id];
+      if (!b) return null;
+      var away = Math.atan2(b.x - gx, b.z - gz),
+        best = null,
+        bestDistance = dist(b.x, b.z, gx, gz);
+      for (var ray = 0; ray < 16; ray++) {
+        var turn = ray ? Math.ceil(ray / 2) * (ray % 2 ? 1 : -1) * (Math.PI / 8) : 0,
+          angle = away + turn;
+        for (var reach = 0.5; reach <= 15; reach += 0.5) {
+          var x = b.x + Math.sin(angle) * reach,
+            z = b.z + Math.cos(angle) * reach;
+          if (!canStep(b.x, b.z, x, z)) break;
+          var safety = dist(x, z, gx, gz);
+          if (safety > bestDistance + 1e-6) {
+            bestDistance = safety;
+            best = { x: x, z: z };
+          }
+        }
+      }
+      return best;
+    };
 
     /* ---- order of battle ---- */
     function spawnSide(side) {
@@ -536,6 +562,18 @@
       rt.f.safeX[b.idx] = x;
       rt.f.safeZ[b.idx] = z;
     }
+    function friendlyGrenadeSafe(b, x, z) {
+      var SAFE = 13;
+      for (var k = 0; k < grenades.length; k++) {
+        var g = grenades[k];
+        if (g.kind === 'smoke' || g.side !== b.side || g.t >= g.fuse) continue;
+        var from = dist(b.x, b.z, g.tx, g.tz),
+          to = dist(x, z, g.tx, g.tz);
+        // Outside: never enter. Inside: only a step or goal farther out is legal.
+        if (from >= SAFE ? to < SAFE : to <= from + 1e-6) return false;
+      }
+      return true;
+    }
     function fixGoal(b, it) {
       /* A goal no body can stand on (inside a wall's clearance: a rush end
          or a stop point picked without looking) is moved to the nearest
@@ -559,7 +597,9 @@
         }
         b.goalFix = { kx: it.x, kz: it.z, x: fx, z: fz, valid: free(fx, fz, WALL_MARGIN) };
       }
-      if (!b.goalFix.valid) {
+      if (!b.goalFix.valid || !friendlyGrenadeSafe(b, b.goalFix.x, b.goalFix.z)) {
+        /* Live friendly grenades are temporary dynamic hazards, so this check
+           stays outside the static goal-repair cache. */
         rt.reportGoal(b.idx, it.x, it.z, null);
         return { x: it.x, z: it.z, mode: it.mode, stance: it.stance, move: false };
       }
@@ -812,7 +852,7 @@
         if (d >= bd) continue;
         if (!own && d > 7 && !los(b.x, b.z, g.tx, g.tz, b.stance, 'prone')) continue;
         bd = d;
-        best = { x: g.tx, z: g.tz, left: Math.max(0, g.fuse - g.t) };
+        best = { x: g.tx, z: g.tz, left: Math.max(0, g.fuse - g.t), friendly: own };
       }
       return best;
     }
@@ -1013,7 +1053,7 @@
         var ang = Math.atan2(dir.x, dir.z) + angles[a];
         var nx = b.x + Math.sin(ang) * step,
           nz = b.z + Math.cos(ang) * step;
-        if (canStep(b.x, b.z, nx, nz)) {
+        if (canStep(b.x, b.z, nx, nz) && friendlyGrenadeSafe(b, nx, nz)) {
           want = ang;
           if (a > 0) b.avoidSide = Math.sign(angles[a]);
           else b.avoidSide = 0;
@@ -1047,8 +1087,9 @@
       }
       var mx = b.x + vx * dt,
         mz = b.z + vz * dt;
-      if (!canStep(b.x, b.z, mx, mz)) {
-        // The smoothed path would clip a wall: take the clear step instead.
+      if (!canStep(b.x, b.z, mx, mz) || !friendlyGrenadeSafe(b, mx, mz)) {
+        // The smoothed path would clip a wall or a live friendly grenade:
+        // take the clear candidate step instead.
         if (want == null) {
           b.vx = b.vz = 0;
           b.moving = false;
@@ -1610,6 +1651,18 @@
         bx0 = free(chk.rx, chk.rz, 0.1) ? chk.rx : chk.ix,
         bz0 = free(chk.rx, chk.rz, 0.1) ? chk.rz : chk.iz;
       if (dist(b.x, b.z, bx0, bz0) < 6) {
+        stats.nadesWithheld = (stats.nadesWithheld || 0) + 1;
+        rt.f.throwAt[b.idx] = time + 3;
+        return;
+      }
+      /* The final scattered landing owns final safety too. A teammate inside
+         the damage envelope with no wall or earth between him and the burst
+         makes the thrower keep the grenade and retry on the existing delay. */
+      var friendsAtBurst = bodyList(b.side, true);
+      for (var safeAt = 0; safeAt < friendsAtBurst.length; safeAt++) {
+        var friendAtBurst = friendsAtBurst[safeAt];
+        if (friendAtBurst === b || dist(friendAtBurst.x, friendAtBurst.z, bx0, bz0) >= 13) continue;
+        if (terrain.blastProtection(friendAtBurst.x, friendAtBurst.z, bx0, bz0) <= 0.4) continue;
         stats.nadesWithheld = (stats.nadesWithheld || 0) + 1;
         rt.f.throwAt[b.idx] = time + 3;
         return;
