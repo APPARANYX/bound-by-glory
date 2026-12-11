@@ -228,6 +228,14 @@
     return c;
   }
 
+  function recordCoverWork(rt, result) {
+    if (!result || !result.work) return;
+    var work = result.work;
+    rt.stats.coverCandidates += work.candidates;
+    rt.stats.coverChecks += work.checks;
+    rt.stats.coverFeatures += work.features;
+    if (work.truncated) rt.stats.coverTruncated++;
+  }
   function coverFor(c) {
     if (c._cover !== undefined) return c._cover;
     var rt = c.rt,
@@ -239,6 +247,7 @@
     var res = rt.adapter.cover
       ? rt.adapter.cover(rt.ext[c.i], tx, tz, c.doctrine.coverRadius, d.x, d.z)
       : null;
+    recordCoverWork(rt, res);
     c._cover = res || { sheltered: false, spots: [] };
     if (!rt.coverState) rt.coverState = [];
     rt.coverState[c.i] = {
@@ -445,6 +454,7 @@
       var res = rt.adapter.cover
         ? rt.adapter.cover(rt.ext[i], tx, tz, SEEK_RADII[k], d.x, d.z, { near: true, back: pressing })
         : null;
+      recordCoverWork(rt, res);
       if (res && res.spots.length) spot = res.spots[0];
     }
     cache[i] = { t: c.t, x: c.x, z: c.z, spot: spot };
@@ -1334,7 +1344,33 @@
     return o;
   }
 
+  // All advancing task publication passes the same request lifecycle gate,
+  // including when the squad switches from the bound action to advance.
+  function smokeWait(c) {
+    var rt = c.rt, f = rt.f, t = c.t, i = c.i;
+    var request = rt.smokePending[i];
+    if (request == null) return false;
+    var result = rt.smokeResults[i];
+    var landed = result && result.request === request && result.status === 'landed';
+    if (landed ? t < result.readyAt : t - request < 20) return true;
+    rt.smokePending[i] = null;
+    rt.smokeResolvedAt[i] = t;
+    if (!landed) {
+      rt.smokeResults[i] = { request: request, status: 'timeout',
+        reason: result && result.reason || 'no-result' };
+      rt.trace(i, 'replan', 'smoke-unconfirmed');
+      f.tokenRest[i] = t + 1;
+      return true; // explicit fallback, never pretend the request worked
+    }
+    rt.trace(i, 'replan', 'smoke-confirmed');
+    return false;
+  }
   function issueSquadTask(c, roleCode, extra) {
+    if ((roleCode === TASK.advance || roleCode === TASK.bound) && smokeWait(c)) {
+      roleCode = TASK.support;
+      extra = null;
+      c.boundTeamNow = -1;
+    }
     var rt = c.rt,
       o = squadOrder(c),
       d = orderDir(o);
@@ -1590,27 +1626,10 @@
       return;
     }
     if (I.boundState[c.i] === 0) {
-      var request = rt.smokePending[c.i];
-      if (request != null) {
-        var result = rt.smokeResults[c.i];
-        var landed = result && result.request === request && result.status === 'landed';
-        if (landed ? t < result.readyAt : t - request < 20) {
-          c.boundTeamNow = -1;
-          issueSquadTask(c, TASK.support);
-          return;
-        }
-        rt.smokePending[c.i] = null;
-        rt.smokeResolvedAt[c.i] = t;
-        if (!landed) {
-          // No success report: abandon this request explicitly and return to
-          // the ordinary planner next time, without claiming it worked.
-          rt.smokeResults[c.i] = { request: request, status: 'timeout',
-            reason: result && result.reason || 'no-result' };
-          rt.trace(c.i, 'replan', 'smoke-unconfirmed');
-          f.tokenRest[c.i] = t + 1;
-        } else {
-          rt.trace(c.i, 'replan', 'smoke-confirmed');
-        }
+      if (smokeWait(c)) {
+        c.boundTeamNow = -1;
+        issueSquadTask(c, TASK.support);
+        return;
       }
       if (t < f.tokenRest[c.i]) {
         c.boundTeamNow = -1;
