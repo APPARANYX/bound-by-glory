@@ -5210,6 +5210,7 @@
   "battle/modules/19a-engagement-stress-reactions.js",
   "battle/modules/19b-engagement-fire-stance.js",
   "battle/modules/23-grenades.js",
+  "battle/modules/36-order-provenance.js",
   "battle/movement-resolver.js",
   "battle/obstacle-field.js",
   "battle/scenario-generator.js",

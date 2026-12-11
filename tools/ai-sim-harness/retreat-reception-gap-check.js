@@ -329,6 +329,68 @@ test('FR-013: the fall-back goes through 16 as his own survival movement to the 
   assert.deepEqual({ x: pick.point.x, z: pick.point.z }, w.PR.fallBackPoint(w.far, w.b));
 });
 
+test('one movement owner: a squad retreat movement on him blocks and ends his own fall-back (#916)', () => {
+  const w = world();
+  const mate = w.q.members[1];
+  mate.root.position.x = 240;
+  mate.root.position.z = 70;
+  w.E.stateOf(mate).state = 'withdraw';
+  w.far._survivalMovementKey = 'controller:squadCommand-9'; // 16 already walks him back on the squad's retreat
+  tick(w, [w.far], 3, 0.05, () => w.PR.fallingBack(w.far, w.b));
+  assert.equal(w.PR.fallingBack(w.far, w.b), false, 'no fall-back over a squad survival movement');
+  w.far._survivalMovementKey = null;
+  tick(w, [w.far], 3, 0.05, () => w.PR.fallingBack(w.far, w.b));
+  assert.equal(w.PR.fallingBack(w.far, w.b), true);
+  w.far._survivalMovementKey = 'controller:squadCommand-12'; // the squad's retreat reaches him mid fall-back
+  w.PR.update(w.far, w.b);
+  assert.equal(w.PR.fallingBack(w.far, w.b), false, 'his fall-back yields to it');
+  assert.equal(w.PR.telemetry(w.b)['ended:squad retreat movement'], 1);
+});
+
+/* #916 first-contact CI: a man's fall-back and 16's squad retreat publication wrote orderDestination in turn
+   (module 36 writer-ping-pong). Same fight as T024 with module 36 tracing: seeds 2 and 9 raised it. */
+function conflicts(seed) {
+  H.resetIds();
+  const fs = require('node:fs'),
+    path = require('node:path');
+  const r = H.bootstrap({ search: '?strategicInterception=0', controller: true });
+  new Function(
+    'window',
+    'globalThis',
+    'console',
+    fs.readFileSync(path.join(H.REPO, 'battle/modules/36-order-provenance.js'), 'utf8')
+  )(r, r, { log() {}, warn() {} });
+  const b = H.makeBattle(r, { seed });
+  H.addSquad(r, b, { id: 'us-0', faction: 'us', x: 0, z: 0, objective: { x: 0, z: 140 }, facing: 0, seed });
+  H.addSquad(r, b, {
+    id: 'ge-0',
+    faction: 'ge',
+    x: 6,
+    z: 120,
+    objective: { x: 0, z: 0 },
+    facing: Math.PI,
+    seed: seed + 1
+  });
+  r.__battle__ = b;
+  r.BattleOrderProvenance.instrument(b);
+  H.startBattle(r, b);
+  H.run(r, b, 120, () => {});
+  return { list: r.BattleOrderProvenance.conflicts(b), tel: r.BattlePersonalRetreat.telemetry(b) };
+}
+test('no writer conflict between his fall-back and the squad retreat in a fight (#916)', () => {
+  let fellBack = 0;
+  for (const seed of [2, 9]) {
+    const c = conflicts(seed);
+    assert.deepEqual(
+      c.list.map(x => x.kind + ' ' + x.field + ' ' + x.owners.join('>')),
+      [],
+      'seed ' + seed
+    );
+    fellBack += c.tel['seen-withdraw'] || 0;
+  }
+  assert.ok(fellBack > 0, 'the fights still reach a fall-back');
+});
+
 test('?personalRetreat=0 keeps the squad-state reads (the old behavior)', () => {
   const w = world('&personalRetreat=0');
   assert.equal(w.PR.enabled(), false);

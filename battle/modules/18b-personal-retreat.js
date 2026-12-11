@@ -32,6 +32,7 @@
 
   var SEARCH = typeof location !== 'undefined' ? location.search || '' : '',
     ON = !/[?&]personalRetreat=(?:0|off|false)(?:&|#|$)/i.test(SEARCH);
+  var FALL_BACK_KEY = 'personal-fall-back';
 
   /* Engagement states in which a man is not free to look around: down, moving under fire, reacting
      to stress, throwing or already pulling back. */
@@ -241,6 +242,11 @@
     r.seen = null;
   }
 
+  /* A squad survival movement (16's retreat publication) already walks him back: one movement owner per
+     man, so his own fall-back neither starts over it nor stays on once one arrives (#916 writer ping-pong). */
+  function squadSurvivalMove(s) {
+    return !!(s._survivalMovementKey && s._survivalMovementKey !== FALL_BACK_KEY);
+  }
   function start(s, battle, r, cause, detail) {
     var point = knownSafePoint(s, r);
     if (!point) return false;
@@ -303,6 +309,7 @@
       t = battle.time;
     stamp(s, battle, r);
     if (r.fallBack) {
+      if (squadSurvivalMove(s)) return end(s, battle, r, 'squad retreat movement');
       /* FR-014: a squadmate in voice range, or one in sight who is not pulling back, ends it. */
       var vr = voiceRange(),
         p = pos(s),
@@ -322,8 +329,9 @@
     /* Already pulling back on his squad's word, or moving in its covered retreat: nothing to work out. */
     var Q = root.BattleSquadStability;
     if (
-      squadRetreat(s.squad) &&
-      (heard(s, battle, 'retreat') || (Q && Q.controllerBound && Q.controllerBound.role(s, battle)))
+      squadSurvivalMove(s) ||
+      (squadRetreat(s.squad) &&
+        (heard(s, battle, 'retreat') || (Q && Q.controllerBound && Q.controllerBound.role(s, battle))))
     ) {
       r.seen = null;
       r.call = null;
