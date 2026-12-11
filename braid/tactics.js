@@ -1067,6 +1067,27 @@
           door = B.doors[tk.door] || B.doors[0];
         I.desiredStance[i] = 1;
         lookAt(c, door.x, door.z, 0.8);
+        /* The frag: he steps into the mouth of the doorway and tosses it
+           straight in, 5.5 m deep, then gets back beside the frame for the
+           fuse. From his stack place, 2.6 m along the wall, the lob struck
+           the wall beside the door and fell at his feet. */
+        if (q.fragMan === i) {
+          var mouth = { x: door.x + sp.nx * 0.9, z: door.z + sp.nz * 0.9 };
+          if (c.t - q.fragStart > 6 || f.grenades[i] <= 0) q.fragMan = -1;
+          else if (dist(c.x, c.z, mouth.x, mouth.z) > 0.8) {
+            moveTo(c, mouth.x, mouth.z, 'walk');
+            return;
+          } else {
+            I.throw[i] = 1;
+            f.throwX[i] = door.x - sp.nx * 5.5;
+            f.throwZ[i] = door.z - sp.nz * 5.5;
+            q.nadeAt = c.t;
+            q.nextAt = c.t + 5.2; // the fuse, plus a beat
+            q.fragMan = -1;
+            rt.trace(i, 'clear', 'frag-out');
+            return;
+          }
+        }
         if (dist(c.x, c.z, sp.x, sp.z) > 1.4) {
           moveTo(c, sp.x, sp.z, c.contact && dist(c.x, c.z, sp.x, sp.z) > 5 ? 'dash' : 'walk');
           return;
@@ -1081,17 +1102,9 @@
           tk.frag &&
           (enemyInside(c, B) || q.nadeAt < 0)
         ) {
-          // Tossed round the door frame: across the doorway, deep into the room.
-          var into = {
-            x: door.x - sp.nx * 5 - sp.tx * 2.5,
-            z: door.z - sp.nz * 5 - sp.tz * 2.5
-          };
-          I.throw[i] = 1;
-          f.throwX[i] = into.x;
-          f.throwZ[i] = into.z;
-          q.nadeAt = c.t;
-          q.nextAt = c.t + 5.2; // the fuse, plus a beat
-          rt.trace(i, 'clear', 'frag-out');
+          q.fragMan = i;
+          q.fragStart = c.t;
+          moveTo(c, door.x + sp.nx * 0.9, door.z + sp.nz * 0.9, 'walk');
           return;
         }
         me.go = c.t;
@@ -2119,6 +2132,8 @@
         (c.role === ROLE.gunner || c.role === ROLE.sergeant || c.underFire)
       ) {
         I.fire[c.i] = 2; // suppression on a last-known point
+        f.fireX[c.i] = c.threat.x;
+        f.fireZ[c.i] = c.threat.z;
       }
     }
     var coverNow = c.contact ? coverFor(c) : null;
@@ -2257,6 +2272,17 @@
         var land = rt.adapter.grenadeLands(rt.ext[c.i], c.threat.x, c.threat.z);
         if (land && (dist(land.x, land.z, c.threat.x, c.threat.z) > 5 || dist(land.x, land.z, c.x, c.z) < 12))
           safe = false;
+        /* Nor with any friend, of any squad, within 9 m of where it will
+           burst: the squad check above missed other squads' men, and men
+           were killed by their own side's grenades. */
+        if (safe && land)
+          for (var fj = 0; fj < rt.n; fj++) {
+            if (fj === c.i || !I.alive[fj] || I.kind[fj] !== 0 || I.side[fj] !== I.side[c.i]) continue;
+            if (dist(f.x[fj], f.z[fj], land.x, land.z) < 9) {
+              safe = false;
+              break;
+            }
+          }
       }
       if (safe && (value >= 0.6 || c.threat.d < 20)) {
         I.throw[c.i] = 1;

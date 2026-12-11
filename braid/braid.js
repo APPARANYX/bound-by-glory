@@ -232,7 +232,10 @@
       'smokeAt',
       'smokeX',
       'smokeZ',
-      'squadSmokeAt'
+      'squadSmokeAt',
+      // where suppressive fire is aimed: the believed enemy position
+      'fireX',
+      'fireZ'
     ];
     var i32 = [
       'kind',
@@ -1113,6 +1116,8 @@
     out.aim = I.hasAim[i] ? this.f.aimHeading[i] : null;
     out.fire = I.fire[i];
     out.target = I.target[i] >= 0 ? this.ext[I.target[i]] : null;
+    out.fireX = this.f.fireX[i];
+    out.fireZ = this.f.fireZ[i];
     out.throw = I.throw[i];
     out.throwX = this.f.throwX[i];
     out.throwZ = this.f.throwZ[i];

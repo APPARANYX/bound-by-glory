@@ -373,16 +373,30 @@
           var rt0 = segRect(ax, az, bx, bz, f, 0);
           if (rt0 < 0) continue;
           if (eyeA + (eyeB - eyeA) * rt0 < f.h) return false;
+          /* And where it leaves: a 3.4 m hedgerow was tested on the face
+             nearer the looker only, so sight across it could work one way
+             and not the other. */
+          var rt1 = 1 - segRect(bx, bz, ax, az, f, 0);
+          if (rt1 <= 1 && eyeA + (eyeB - eyeA) * rt1 < f.h) return false;
           continue;
         }
+        /* Below the parapet works both ways: a man too low in a hole to be
+           seen cannot see out either. (Only the far end used to be tested,
+           so a man crouched in a trench shot out unseen.) */
         if (f.type === 'trench') {
-          if (bTrench === f && aTrench !== f && eyeB < 0.45 && dist(ax, az, bx, bz) > 9) return false;
+          if (dist(ax, az, bx, bz) > 9) {
+            if (bTrench === f && aTrench !== f && eyeB < 0.45) return false;
+            if (aTrench === f && bTrench !== f && eyeA < 0.45) return false;
+          }
           continue;
         }
         if (f.type === 'foxhole' || f.type === 'crater') {
           var inside = dist(bx, bz, f.x, f.z) <= f.r;
           var shooterInside = dist(ax, az, f.x, f.z) <= f.r;
-          if (inside && !shooterInside && eyeB < 0.45 && dist(ax, az, bx, bz) > 7) return false;
+          if (dist(ax, az, bx, bz) > 7) {
+            if (inside && !shooterInside && eyeB < 0.45) return false;
+            if (shooterInside && !inside && eyeA < 0.45) return false;
+          }
           continue;
         }
         var hit = segmentHitsCircle(ax, az, bx, bz, f.x, f.z, f.r * (f.type === 'hedge' ? 0.82 : 0.9));
@@ -391,6 +405,33 @@
         if (lineH < f.h) return false;
       }
       return true;
+    }
+
+    /* Cover at the target's end of a clear sight line: the height of the
+       tallest wall, sill, hedge or tree trunk the line passes over within
+       `near` metres of B. A man seen over a wall shows only what is above
+       it; 0 means nothing in front of him. */
+    function maskAt(ax, az, bx, bz, eyeA, eyeB, near) {
+      var L = dist(ax, az, bx, bz);
+      if (L < 0.5) return 0;
+      var t0 = Math.max(0, 1 - near / L),
+        list = along(ax, az, bx, bz),
+        best = 0;
+      for (var k = 0; k < list.length; k++) {
+        var f = list[k];
+        if (isRect(f)) {
+          if (!SOLID_RECT[f.type]) continue;
+          var tr = segRect(ax, az, bx, bz, f, 0);
+          if (tr < t0) continue;
+          best = Math.max(best, f.h || 1.2);
+          continue;
+        }
+        if (f.type === 'trench' || f.type === 'foxhole' || f.type === 'crater') continue;
+        var hit = segmentHitsCircle(ax, az, bx, bz, f.x, f.z, f.r * (f.type === 'hedge' ? 0.82 : 0.9));
+        if (!hit.hit || hit.t < t0) continue;
+        best = Math.max(best, f.h || 1);
+      }
+      return best;
     }
 
     /* What stops a thrown grenade at (x, z) at height h above the ground:
@@ -880,6 +921,7 @@
       segmentBlocked: segmentBlocked,
       eye: eye,
       los: los,
+      maskAt: maskAt,
       free: free,
       moveCost: moveCost,
       coverInfo: coverInfo,

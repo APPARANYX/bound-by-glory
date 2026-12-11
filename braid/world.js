@@ -299,22 +299,30 @@
             dz = z - B.z;
           return { x: dx * co + dz * si, z: -dx * si + dz * co };
         }
+        /* A man inside the room (clear of its walls by 0.6 m) sees and
+           shoots out of it. Otherwise a line that crosses the room, wall
+           to wall, goes in one opening and out of another: blocked. That
+           includes a man standing in a doorway or pressed to a window from
+           outside: he can shoot into the room, not across it and out of the
+           far side. (The old rule let any end within 1.5 m of the wall
+           through.) */
         var p = loc(ax, az),
           q = loc(bx, bz),
-          m = 1.5;
-        if (Math.abs(p.x) <= B.hw + m && Math.abs(p.z) <= B.hd + m) continue;
-        if (Math.abs(q.x) <= B.hw + m && Math.abs(q.z) <= B.hd + m) continue;
-        // Slab test: does the segment cross the building's rectangle?
+          ihw = B.hw - 0.6,
+          ihd = B.hd - 0.6;
+        if (Math.abs(p.x) <= ihw && Math.abs(p.z) <= ihd) continue;
+        if (Math.abs(q.x) <= ihw && Math.abs(q.z) <= ihd) continue;
+        // Slab test: does the segment cross the room inside the walls?
         var t0 = 0,
           t1 = 1,
           ok = true,
           dx2 = q.x - p.x,
           dz2 = q.z - p.z;
         [
-          [-dx2, p.x + B.hw],
-          [dx2, B.hw - p.x],
-          [-dz2, p.z + B.hd],
-          [dz2, B.hd - p.z]
+          [-dx2, p.x + ihw],
+          [dx2, ihw - p.x],
+          [-dz2, p.z + ihd],
+          [dz2, ihd - p.z]
         ].forEach(function (e) {
           if (!ok) return;
           if (Math.abs(e[0]) < 1e-9) {
@@ -792,10 +800,15 @@
         bd = 16;
       for (var k = 0; k < grenades.length; k++) {
         var g = grenades[k];
-        if (g.kind === 'smoke' || g.t < g.flight + 0.35) continue;
+        if (g.kind === 'smoke') continue;
+        /* His own side's grenade he knows from the thrower's shout ("Fire
+           in the hole!") as it leaves the hand, and where it is going; an
+           enemy one only once it lands. */
+        var own = g.side === b.side;
+        if (g.t < (own ? 0.3 : g.flight + 0.35)) continue;
         var d = dist(b.x, b.z, g.tx, g.tz);
         if (d >= bd) continue;
-        if (d > 7 && !los(b.x, b.z, g.tx, g.tz, b.stance, 'prone')) continue;
+        if (!own && d > 7 && !los(b.x, b.z, g.tx, g.tz, b.stance, 'prone')) continue;
         bd = d;
         best = { x: g.tx, z: g.tz, left: Math.max(0, g.fuse - g.t) };
       }
@@ -1140,11 +1153,40 @@
         tz = target.z;
       } else {
         if (it.aim == null || Math.abs(angleDiff(b.heading, it.aim)) > 0.35) return;
-        tx = b.x + Math.sin(b.heading) * 65;
-        tz = b.z + Math.cos(b.heading) * 65;
+        /* Suppression goes where he believes the enemy is, along his
+           facing: the beaten zone is that position, at its range. (It used
+           to land a fixed 65 m out, nearly always nowhere near anyone.) A
+           point he cannot see because it is behind a wall is still beaten:
+           he aims just above the cover, at a standing man's head. */
+        var sd = it.fireX != null ? dist(b.x, b.z, it.fireX, it.fireZ) : 65;
+        sd = clamp(sd, 5, 115);
+        tx = b.x + Math.sin(b.heading) * sd;
+        tz = b.z + Math.cos(b.heading) * sd;
       }
       var d = dist(b.x, b.z, tx, tz);
-      if (d > 120 || !los(b.x, b.z, tx, tz, b.stance, target ? target.stance : 'crouch')) return;
+      if (d > 120 || !los(b.x, b.z, tx, tz, b.stance, target ? target.stance : 'stand')) return;
+      /* Nobody fires through a comrade: a friend on the line of fire
+         (within 0.6 m of it, from 1.5 m out to just short of the target)
+         and he holds his fire until the lane is clear. A man lying flat
+         well out in front of a standing or kneeling rifle is under it. */
+      var mates = bodyList(b.side, true),
+        lx = tx - b.x,
+        lz = tz - b.z,
+        L2 = lx * lx + lz * lz || 1e-9;
+      for (var mi = 0; mi < mates.length; mi++) {
+        var mt = mates[mi];
+        if (mt === b) continue;
+        var mu = ((mt.x - b.x) * lx + (mt.z - b.z) * lz) / L2,
+          along = mu * d;
+        if (along < 1.5 || along > d - 1) continue;
+        var qx = b.x + lx * mu - mt.x,
+          qz = b.z + lz * mu - mt.z;
+        if (qx * qx + qz * qz > 0.36) continue;
+        if (mt.stance === 'prone' && b.stance !== 'prone' && along > 6) continue;
+        return;
+      }
+      // Test hook (audits only): the shot exactly as fired. Never set by the lab.
+      if (opts.onShot) opts.onShot(b, target, tx, tz);
       b.ammo--;
       b.cooldown = b.role === ROLE.gunner ? 0.2 : 0.7;
       b.flash = 0.08;
@@ -1175,6 +1217,25 @@
       var shooterCalm = 1 - 0.45 * clamp(rt.f.stress[b.idx], 0, 1);
       var shooterPinned = rt.i.underFire[b.idx] ? 0.74 : 1;
       var settled = Math.max(0.55, 1 - (b.turned || 0) * 3);
+      /* Cover in front of him: seen over a wall, a sill or a low hedge, he
+         shows only what is above it. The chance of a hit scales with how
+         much of him shows, and a hit lands on what shows: head, shoulders
+         and arms. (Cover used to change nothing once he was visible; men
+         firing over walls were hit more often than men in the open.) */
+      var TOP = { stand: 1.75, crouch: 1.2, prone: 0.5 },
+        top = TOP[target.stance] || 1.75,
+        maskH = terrain.maskAt
+          ? terrain.maskAt(
+              b.x,
+              b.z,
+              target.x,
+              target.z,
+              terrain.eye(b.x, b.z, b.stance),
+              terrain.eye(target.x, target.z, target.stance),
+              2.5
+            )
+          : 0,
+        shows = maskH > 0 ? clamp((top - maskH) / top, 0.15, 1) : 1;
       if (b.armHits) settled *= b.armHits > 1 ? 0.45 : 0.7; // a wounded arm shakes the aim
       /* Below the parapet: a man crouched or lying in a 1.5 m trench or a
          foxhole is out of the line of fire; rounds go over him. Only a
@@ -1206,9 +1267,10 @@
           moveFactor *
           shooterCalm *
           shooterPinned *
-          settled;
+          settled *
+          (headOnly ? 1 : Math.min(1, shows * 1.25));
       if (hit) {
-        var wound = headOnly ? { part: 'head', damage: 100 } : woundFor(target);
+        var wound = headOnly ? { part: 'head', damage: 100 } : woundFor(target, shows);
         target.hp -= wound.damage;
         target.hitFlash = 0.15;
         target.hitAt = time;
@@ -1343,8 +1405,14 @@
       ]
     };
     var DAMAGE = { head: [100, 100], torso: [45, 95], arm: [11, 24], leg: [14, 30] };
-    function woundFor(target) {
-      var table = PARTS[target.stance] || PARTS.stand,
+    // What shows over cover: head and shoulders, the arms on the rifle.
+    var PARTS_MASKED = [
+      ['head', 0.45],
+      ['torso', 0.2],
+      ['arm', 0.35]
+    ];
+    function woundFor(target, shows) {
+      var table = shows != null && shows < 0.5 ? PARTS_MASKED : PARTS[target.stance] || PARTS.stand,
         roll = rng.next(),
         part = table[table.length - 1][0];
       for (var k = 0, acc = 0; k < table.length; k++) {
@@ -1396,7 +1464,9 @@
       victim.vx = victim.vz = 0;
       victim.moving = false;
       victim.previous = null;
-      stats.kills[sideName(killer.side)]++;
+      // A man killed by his own side (a grenade) is not the enemy's kill nor his side's.
+      if (killer.side !== victim.side) stats.kills[sideName(killer.side)]++;
+      else stats.friendlyKills = (stats.friendlyKills || 0) + 1;
       rt.signal(victim.idx, 'death', {});
       effects.push({ kind: 'death', x: victim.x, z: victim.z, side: victim.side, life: 4 });
       var witnesses = bodyList(null, true);
@@ -1521,13 +1591,25 @@
       if (time < rt.f.throwAt[b.idx] || rt.f.grenades[b.idx] <= 0) return;
       var d = dist(b.x, b.z, it.throwX, it.throwZ);
       if (d < 5 || d > 40) return; // no man throws a 0.6 kg grenade farther
+      var spread = 1.5 + d * 0.07;
+      var tx = clamp(it.throwX + rng.range(-spread, spread), 2, size - 2);
+      var tz = clamp(it.throwZ + rng.range(-spread, spread), 2, size - 2);
+      /* Nobody lets go of a grenade that will strike the wall beside him
+         and burst at his feet. Checked on the throw as it will actually
+         fly (after his aim error); he keeps the grenade. Men had been
+         killed by their own throws 0.3-2 m away. */
+      var chk = lobPath(b.x, b.z, tx, tz),
+        bx0 = free(chk.rx, chk.rz, 0.1) ? chk.rx : chk.ix,
+        bz0 = free(chk.rx, chk.rz, 0.1) ? chk.rz : chk.iz;
+      if (dist(b.x, b.z, bx0, bz0) < 6) {
+        stats.nadesWithheld = (stats.nadesWithheld || 0) + 1;
+        rt.f.throwAt[b.idx] = time + 3;
+        return;
+      }
       rt.f.grenades[b.idx]--;
       rt.f.throwAt[b.idx] = time + 14 + rng.next() * 6;
       var parent = rt.i.parent[b.idx];
       if (parent >= 0) rt.f.squadGrenadeAt[parent] = time;
-      var spread = 1.5 + d * 0.07;
-      var tx = clamp(it.throwX + rng.range(-spread, spread), 2, size - 2);
-      var tz = clamp(it.throwZ + rng.range(-spread, spread), 2, size - 2);
       grenades.push(
         launch(
           {
