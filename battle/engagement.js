@@ -2123,15 +2123,18 @@
      task does not stop him where he stood: he goes on until he is inside the area, the order changes, or
      another skill takes him (Kit, #907 live lab: a controller recognize/fire hold parked him at 0.00 m).
      While he is not able (pinned, reloading) the leg pauses and resumes when he is able again. */
-  function crossing(s, battle, e, area) {
-    var leg = e.followLeg;
+  /* His leg belongs to the order, not to one delivery of it: a re-adoption of the same order (same publish key, a
+     new envelope; Kit, #907 round 3: cmd-13 -> cmd-15 mid-crossing on contact) keeps it. A new key is a new order. */
+  function legHolds(s, battle, leg, area) {
     return !!(
       leg &&
       area &&
-      leg.envelopeId === area.envelopeId &&
-      !insideArea(area, posOf(s)) &&
-      ableToMove(s, battle)
+      (leg.envelopeId === area.envelopeId || (leg.key && leg.key === s._fireteamPublishKey)) &&
+      !insideArea(area, posOf(s))
     );
+  }
+  function crossing(s, battle, e, area) {
+    return legHolds(s, battle, e.followLeg, area) && ableToMove(s, battle);
   }
   /* Observe-only: the first follow-direction gate that does not hold for him, or 'ready' / 'crossing'
      (scripts/probes/follow-direction-gates.js; Ivan's #907 question 2). Reads only. */
@@ -2145,32 +2148,54 @@
     if (reacting(s)) return 'reacting';
     if (s.squad && s.squad.commandPhase === 'regroup') return 'regroup';
     if (controllerMovementTask(s, battle)) return 'moving-task';
-    var area = adoptedOrderArea(s, battle);
+    var area = adoptedOrderArea(s, battle),
+      task = controllerCombatTasks.get(s),
+      own = e.ownCover && isFinite(e.ownCover.x);
     if (crossing(s, battle, e, area)) return 'crossing';
-    if (!e.ownCover || !isFinite(e.ownCover.x)) return 'no-own-cover';
+    if (!own && !openFollowOn()) return 'no-own-cover';
+    if (!own && !openFollowDrill(task && task.battle === battle ? task.drill : null))
+      return 'open:not-holding';
     if (s._survivalMovementKey) return 'survival-movement';
     if (!s._fireteamPublishKey || !s._fireteamDestination) return 'no-order';
     var rec = CR && CR.adoptedView && CR.adoptedView(s, battle, 'movement', 'soldier:' + String(s.id));
     if (!rec) return 'no-adopted-order';
     if (rec.envelopeId !== s._fireteamAdoptedEnvelope) return 'adopted-not-executing';
     if (!rec.data || !(+rec.data.area > 0)) return rec.data && rec.data.adoptHere ? 'adopt-here' : 'no-area';
-    if (insideArea(area, e.ownCover)) return 'cover-inside-area';
+    if (own && insideArea(area, e.ownCover)) return 'cover-inside-area';
+    if (!own && insideArea(area, posOf(s))) return 'open:inside-area';
     if (s.reloading || s.clearingStoppage) return 'not-able:reloading';
     if (e.state === 'bound') return 'not-able:bound';
     if (pinnedNow(s, battle, e)) return 'not-able:pinned';
     if (grenadePending(s, battle)) return 'not-able:grenade';
-    return 'ready';
+    return own ? 'ready' : 'open:ready';
   }
-  function orderAhead(s, battle, e) {
+  /* S2 widened (#907 round 4): with no cover of his own he follows the direction only while a holding drill
+     (fire, watch, suppress, prepare) or no drill would keep him where he is; the march drill and every moving task
+     already carry him on the order. ?orderDirectionsOpen=0 (module 16). */
+  var OPEN_FOLLOW_DRILLS = ['fire', 'watch', 'suppress', 'prepare'];
+  function openFollowOn() {
+    var Q = root.BattleSquadStability;
+    return !!(Q && Q.orderDirectionsOpen && Q.orderDirectionsOpen());
+  }
+  function openFollowDrill(drill) {
+    return openFollowOn() && OPEN_FOLLOW_DRILLS.indexOf(drill) >= 0;
+  }
+  function orderAhead(s, battle, e, drill) {
     var area = adoptedOrderArea(s, battle);
     if (crossing(s, battle, e, area)) return true;
-    if (!e.ownCover || !isFinite(e.ownCover.x)) return false;
-    return !!(area && !insideArea(area, e.ownCover) && ableToMove(s, battle));
+    if (!area || !ableToMove(s, battle)) return false;
+    if (e.ownCover && isFinite(e.ownCover.x)) return !insideArea(area, e.ownCover);
+    return openFollowDrill(drill) && !insideArea(area, posOf(s));
   }
   function followDirection(s, battle, drill, threat) {
     var e = state(s),
       area = adoptedOrderArea(s, battle),
-      here = e.ownCover && isFinite(e.ownCover.x) ? { x: e.ownCover.x, z: e.ownCover.z } : null;
+      here =
+        e.ownCover && isFinite(e.ownCover.x)
+          ? { x: e.ownCover.x, z: e.ownCover.z }
+          : openFollowDrill(drill)
+            ? posOf(s)
+            : null;
     if (crossing(s, battle, e, area)) {
       if (e.state !== 'advance') {
         if (e.state !== 'alert') transition(s, battle, 'alert', 0, 'soldier-skill:follow-direction');
@@ -2178,6 +2203,7 @@
       }
       s.state = 'advance';
       s.setUp = false;
+      marchPosture(s, battle); // a man down prone (go-prone in the open) gets up to walk the leg, as on a march
       followOrders(s, battle, false);
       return true;
     }
@@ -2211,7 +2237,8 @@
       }
       s.state = 'advance';
       s.setUp = false;
-      e.followLeg = { envelopeId: area.envelopeId, since: battle.time };
+      e.followLeg = { envelopeId: area.envelopeId, key: s._fireteamPublishKey, since: battle.time };
+      marchPosture(s, battle);
       followOrders(s, battle, false);
       return true;
     }
@@ -2343,16 +2370,16 @@
       receivedRetreat: s.squad && s.squad.commandPhase === 'regroup',
       personalContact: !!threat,
       ownCover: !!e.ownCover,
-      orderAhead: orderAhead(s, battle, e)
+      orderAhead: orderAhead(s, battle, e, drill)
     });
     var run = id && SOLDIER_SKILL_RUNNERS[id],
       area = e.followLeg ? adoptedOrderArea(s, battle) : null;
-    /* S2: a pin, a reload or a controller hold pauses his open-ground leg; it ends when the order changes,
+    /* S2: a pin, a reload or a controller hold pauses his open-ground leg; it ends when the order changes (a new key),
        he is inside its area, or another skill takes him (below). A man pinned in his own cover keeps the
        claim (the pinned drill holds him there), so an order that reaches him during the pin resumes from
        that cover when it lapses (Ivan, #907 Q3). Neither applies under ?orderDirections=0. */
-    if (e.followLeg && !(area && e.followLeg.envelopeId === area.envelopeId && !insideArea(area, posOf(s))))
-      e.followLeg = null;
+    if (e.followLeg && !legHolds(s, battle, e.followLeg, area)) e.followLeg = null;
+    else if (e.followLeg) e.followLeg.envelopeId = area.envelopeId; // the same order, delivered again
     if (!run) {
       if (e.ownCover && !(drill === 'pinned' && pinnedKeepsCover())) releaseOwnCover(s, battle);
       return false;

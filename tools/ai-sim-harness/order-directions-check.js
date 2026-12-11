@@ -321,6 +321,60 @@ function live(query, steps) {
     d.track.filter(t => t.t >= 4.5).every(t => gap(t, start) < 0.5),
     'controller, (d) inside: he stays at his cover'
   );
+  /* (e) The same order delivered again mid-crossing: a new envelope under the same publish key (live round 3,
+     cmd-13 -> cmd-15 when contact was tracked). Here one off-point publish under the lab key, then the lab's own
+     point again. He keeps his leg (fails on 51e389d: the new envelope ended it and he stayed 14.97 m out). */
+  {
+    const w = range('labMode=soldier&labRole=sergeant&labOrder=across', { controller: true }),
+      man = w.sim.rosterOf('us')[0],
+      envelopes = new Set();
+    for (let i = 0; i < 160; i++) {
+      if (i === 50)
+        w.root.BattleSquadStability.controllerMovement.publish(
+          man.squad,
+          w.sim,
+          man,
+          { x: 0, z: 5.2 },
+          'skills-lab-order'
+        );
+      w.lab.advance(1);
+      envelopes.add(man._fireteamAdoptedEnvelope);
+    }
+    assert.ok(envelopes.size >= 3, 'fixture: the order was delivered again mid-crossing ' + [...envelopes]);
+    const end = gap(man.root.position, FAR);
+    assert.ok(
+      end <= area,
+      'controller, (e) re-delivered order: he keeps his leg (ended ' + end.toFixed(2) + ' m)'
+    );
+  }
+  /* (f) S2 widened (Ivan, #907 round 4): in the open-ground drill he has no cover of his own. Held by the fire
+     drill, he still goes to the order's area when able (fails on 51e389d: no-own-cover, 22.50 m out), waits while
+     pinned, keeps his place inside the area, and ?orderDirectionsOpen=0 keeps him held as before. */
+  const open = live('&labDrill=open-ground&labOrder=across', 200);
+  assert.ok(
+    gap(open.last, FAR) <= area,
+    'controller, (f) no own cover: he goes to the area (ended ' + gap(open.last, FAR).toFixed(2) + ' m)'
+  );
+  const openPin = live('&labDrill=open-ground&labOrder=across&labPin=8', 200),
+    openFrom = openPin.track.find(t => t.t >= openPin.staged.pin.at - 1e-6);
+  assert.ok(
+    openPin.track
+      .filter(t => t.t >= openPin.staged.pin.at + 0.3 && t.t < openPin.staged.pin.until)
+      .every(t => gap(t, openFrom) < 0.5),
+    'controller, (f) no own cover, pinned: he waits'
+  );
+  assert.ok(gap(openPin.last, FAR) <= area, 'controller, (f) no own cover: he goes when the pin lapses');
+  const openInside = live('&labDrill=open-ground&labOrder=inside', 160),
+    insideFrom = openInside.track.find(t => t.t >= 4.5 - 1e-6);
+  assert.ok(
+    openInside.track.filter(t => t.t >= 4.5).every(t => gap(t, insideFrom) < 0.5),
+    'controller, (f) no own cover, inside the area: he keeps his place'
+  );
+  const openOff = live('&labDrill=open-ground&labOrder=across&orderDirectionsOpen=0', 200);
+  assert.ok(
+    gap(openOff.last, openOff.track[0]) < 0.5,
+    '?orderDirectionsOpen=0: without own cover he is held as before'
+  );
   const off = live('&labOrder=across&labPin=8&orderDirections=0', 200);
   assert.ok(
     gap(off.last, FAR) > area * 3,

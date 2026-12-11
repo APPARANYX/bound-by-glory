@@ -321,6 +321,14 @@
   var ORDER_DIRECTIONS = !/[?&]orderDirections=(?:0|off|false)(?:&|#|$)/i.test(
     typeof location !== 'undefined' ? location.search || '' : ''
   );
+  /* S2 widened (Ivan, #907 round 4, "get to that window"): a man outside the area of his adopted order with no
+     cover of his own also moves toward it when able, while a holding drill would keep him in place.
+     ?orderDirectionsOpen=0 keeps follow-direction to men in their own cover (S2 as first specified). */
+  var ORDER_DIRECTIONS_OPEN =
+    ORDER_DIRECTIONS &&
+    !/[?&]orderDirectionsOpen=(?:0|off|false)(?:&|#|$)/i.test(
+      typeof location !== 'undefined' ? location.search || '' : ''
+    );
   /* Spec 005 receipt-gated controller release (#863 follow-up, Ivan's call on #885): when the
      controller ends a man's movement action, the order he is executing stays live until he hears
      either its replacement or the release itself through Command Reception. Without this the old
@@ -2886,6 +2894,9 @@
     /* Meso's formation layout as a pure function (15g slotsAt); a replacement controller reuses it. */
     orderDirections: function () {
       return ORDER_DIRECTIONS;
+    },
+    orderDirectionsOpen: function () {
+      return ORDER_DIRECTIONS_OPEN;
     },
     /* Read-only: the S2 order-area radius for a squad and formation (15g orderArea). */
     orderArea: function (sq, formation) {
