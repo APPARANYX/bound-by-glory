@@ -1,1 +1,1 @@
-MOVED: 58 of 58 pairs changed (median first part 183.525 s); 4 of 42 counters under p 0.05 (about 2.1 by chance), 2 under 0.0012; casualties -2.0% (p 0.6718)
+MOVED: 60 of 60 pairs changed (median first part 183.525 s); 4 of 42 counters under p 0.05 (about 2.1 by chance), 2 under 0.0012; casualties -2.1% (p 0.7798)
