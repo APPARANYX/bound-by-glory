@@ -552,8 +552,13 @@
               }
             }
         }
-        b.goalFix = { kx: it.x, kz: it.z, x: fx, z: fz };
+        b.goalFix = { kx: it.x, kz: it.z, x: fx, z: fz, valid: free(fx, fz, WALL_MARGIN) };
       }
+      if (!b.goalFix.valid) {
+        rt.reportGoal(b.idx, it.x, it.z, null);
+        return { x: it.x, z: it.z, mode: it.mode, stance: it.stance, move: false };
+      }
+      rt.reportGoal(b.idx, it.x, it.z, b.goalFix);
       if (b.goalFix.x === it.x && b.goalFix.z === it.z) return it;
       return { x: b.goalFix.x, z: b.goalFix.z, mode: it.mode, stance: it.stance, move: it.move };
     }
