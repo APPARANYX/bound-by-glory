@@ -322,6 +322,7 @@
       'grenFriendly',
       'casSub', // body index of the casualty he knows of, -1 none
       'casDowned',
+      'casHurt', // the casualty is on his feet with a wound to dress, not bleeding (patchUp)
       'treat', // intent: treat this casualty (index), -1 none
       'drag', // intent: drag this casualty (index), -1 none
       'dragDone', // the man he last dragged to shelter: left for the medic
@@ -687,6 +688,7 @@
       if (I.casSub[i] !== o.casualty.sub) fresh = true;
       I.casSub[i] = o.casualty.sub;
       I.casDowned[i] = o.casualty.downed ? 1 : 0;
+      I.casHurt[i] = o.casualty.hurt ? 1 : 0;
       f.casX[i] = o.casualty.x;
       f.casZ[i] = o.casualty.z;
       f.casBleed[i] = o.casualty.bleed;

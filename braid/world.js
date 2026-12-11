@@ -74,7 +74,15 @@
       VARIETY = opts.variety !== false,
       /* medicKit:false: a medic is as fast and as tough as a rifleman. On:
          no rifle and ammunition to carry, he is 6% faster, and 115 hp. */
-      MEDIC_KIT = CARE && opts.medicKit !== false;
+      MEDIC_KIT = CARE && opts.medicKit !== false,
+      /* selfAid:false: a medic never dresses his own wound. On: he is his
+         own casualty, first when he bleeds badly, else after the men down. */
+      SELF_AID = CARE && opts.selfAid !== false,
+      /* patchUp:false: a medic dresses a man on his feet only while he
+         bleeds, and gives him back nothing beyond half his strength. On: a
+         man hurt by a wound not yet dressed (under 80% of his hp) is a
+         medic's too, and a dressing gives a man on his feet 20 hp. */
+      PATCH_UP = CARE && opts.patchUp !== false;
     rt.flags.care = CARE;
     rt.flags.estimate = ESTIMATE;
     rt.flags.recover = RECOVER;
@@ -82,6 +90,8 @@
     rt.flags.finishOff = FINISH_OFF;
     rt.flags.variety = VARIETY;
     rt.flags.medicKit = MEDIC_KIT;
+    rt.flags.selfAid = SELF_AID;
+    rt.flags.patchUp = PATCH_UP;
     /* medicNerve:false: a medic breaks under fire like anyone near the end
        of his nerve. On: with a man down within 25 m he keeps going to him
        (he still goes to ground when he is hit badly). */
@@ -307,7 +317,9 @@
         saved: { us: 0, ge: 0 },
         returned: { us: 0, ge: 0 },
         treated: 0,
-        drags: 0
+        drags: 0,
+        patched: 0, // men on their feet dressed by a medic, with the boost (PATCH_UP)
+        selfAid: 0 // medics who dressed their own wound, with the boost
       }
     };
     var time = 0;
@@ -1074,7 +1086,8 @@
         bu = Infinity;
       for (var k = 0; k < cas.length; k++) {
         var o = cas[k];
-        if (o === b || o.side !== b.side) continue;
+        // A medic is his own casualty (SELF_AID); nobody else is.
+        if ((o === b && !(medic && SELF_AID)) || o.side !== b.side) continue;
         if (o.helper && o.helper !== b.id) continue;
         var d = dist(b.x, b.z, o.x, o.z);
         if (medic) {
@@ -1088,13 +1101,24 @@
         if (!knows) continue;
         // A man down first, then the bleeding; the man he already has stays his.
         var u = (o.downed ? 0 : 1000) + d - (medic && o.medicBy === b.id ? 30 : 0);
+        /* Himself: before anyone when he bleeds badly (he would go down on
+           the way), otherwise after the men down and before the others. */
+        if (o === b) u = bleedRate(b) > 0.15 ? -100 : 500;
         if (u < bu) {
           bu = u;
           best = o;
         }
       }
       return best
-        ? { sub: best.idx, x: best.x, z: best.z, downed: best.downed, bleed: bleedRate(best) }
+        ? {
+            sub: best.idx,
+            x: best.x,
+            z: best.z,
+            downed: best.downed,
+            bleed: bleedRate(best),
+            // On his feet, not bleeding, with a wound to dress (PATCH_UP).
+            hurt: !best.downed && bleedRate(best) <= 0.05
+          }
         : null;
     }
     function bleedRate(b) {
@@ -1111,7 +1135,7 @@
       if (CARE)
         for (var ci = 0; ci < all.length; ci++) {
           var w = all[ci];
-          if (w.downed ? !w.stabilized : bleedRate(w) > 0.05) cas.push(w);
+          if (w.downed ? !w.stabilized : bleedRate(w) > 0.05 || (PATCH_UP && hurtUndressed(w))) cas.push(w);
           if (!w.downed) continue;
           // The nearest fighting rifleman within 15 m is the one to drag him.
           var nh = null,
@@ -1980,7 +2004,15 @@
       TREAT_WALKING = 5, // s for a wound on a man still fighting
       DRESSED_HP = 50, // hp a dressed man has at least (RECOVER): half his strength
       DRAG_GAP = 1.15, // m between the dragger and the man: just over the body gap
-      DRAG_SPEED = 0.9; // m/s, hauling a man by his harness
+      DRAG_SPEED = 0.9, // m/s, hauling a man by his harness
+      TREAT_SELF = 6, // s for a medic to dress his own wound (SELF_AID): one-handed
+      PATCH_HP = 20, // hp a dressing gives a man on his feet (PATCH_UP)
+      HURT = 0.8; // PATCH_UP: under this share of his hp, an undressed wound wants dressing
+    /* A wound not yet dressed that has cost him a fifth of his strength:
+       the medic's to dress (PATCH_UP), bleeding or not. */
+    function hurtUndressed(b) {
+      return b.woundAt > (b.dressedAt == null ? -1e9 : b.dressedAt) && b.hp < (b.maxHp || 100) * HURT;
+    }
     function woundBleed(b, part, damage, bySide) {
       if (!CARE) return;
       var r = rng.next();
@@ -1992,6 +2024,7 @@
         b.bleedMinor += 0.05;
       }
       b.stabilized = false;
+      b.woundAt = time; // a new wound to dress (PATCH_UP)
       /* If he dies of wounds, the side that put him down killed him. A man
          shot down beside his own grenade's burst bled out from the enemy's
          wound, and the later blast had made it a "friendly kill". */
@@ -2126,7 +2159,7 @@
       }
       if (it.treat >= 0 && b.role === ROLE.medic) {
         var pt = bodyAt(it.treat);
-        if (pt && pt.alive && (pt.downed || bleedRate(pt) > 0)) {
+        if (pt && pt.alive && (pt.downed || bleedRate(pt) > 0 || (PATCH_UP && hurtUndressed(pt)))) {
           pt.medicBy = b.id;
           pt.medicAt = time;
           if (
@@ -2138,14 +2171,22 @@
             if (pt.downed) pt.helper = b.id;
             if (!(pt.treatT > 0)) rt.metrics.treatStarts++;
             pt.treatT = (pt.treatT || 0) + dt0;
-            if (pt.treatT >= (pt.downed ? TREAT_DOWN : TREAT_WALKING)) {
+            if (pt.treatT >= (pt === b ? TREAT_SELF : pt.downed ? TREAT_DOWN : TREAT_WALKING)) {
               pt.bleedMinor = pt.bleedMajor = 0;
               pt.treatT = 0;
+              pt.dressedAt = time;
               stats.care.treated++;
               /* RECOVER: the dressing, a shot of morphine and a drink give
                  him back half his strength, and a man who was down gets up
                  and fights again. Otherwise he is only stabilised. */
               if (RECOVER) pt.hp = Math.max(pt.hp, DRESSED_HP);
+              /* PATCH_UP: a man on his feet, his wound dressed, has a bit
+                 more in him (never past his full strength). */
+              if (PATCH_UP && !pt.downed) {
+                pt.hp = Math.min(pt.maxHp || 100, pt.hp + PATCH_HP);
+                if (pt === b) stats.care.selfAid++;
+                else stats.care.patched++;
+              }
               if (pt.helper === b.id) pt.helper = null;
               pt.medicBy = null;
               if (pt.downed) {
@@ -2627,6 +2668,10 @@
               // an interval slowly (0.5 m/s). Men on the move are left alone.
               // Not from a man lying wounded: his helper kneels right beside him.
               if (pass || a.moving || c.moving || a.downed || c.downed) continue;
+              /* Nor a medic from the man on his feet he is dressing
+                 (PATCH_UP): the interval opened past his reach and the
+                 dressing never finished. */
+              if (PATCH_UP && (a.careFor === c.id || c.careFor === a.id)) continue;
               var sx = (dx / d) * 0.05,
                 sz = (dz / d) * 0.05;
               if (!a.downed && shoveOk(a, a.x + sx, a.z + sz)) {

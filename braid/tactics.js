@@ -241,6 +241,7 @@
         x: f.casX[i],
         z: f.casZ[i],
         downed: !!I.casDowned[i],
+        hurt: !!I.casHurt[i],
         bleed: f.casBleed[i],
         d: dist(c.x, c.z, f.casX[i], f.casZ[i])
       };
@@ -1604,13 +1605,22 @@
       min: 1.0,
       when: function (c) {
         var cs = c.casualty;
-        return c.role === ROLE.medic && !!cs && (cs.downed || (cs.bleed > 0.05 && !c.underFire));
+        if (c.role !== ROLE.medic || !cs) return false;
+        if (cs.downed) return true;
+        /* A wound to dress on a man on his feet (bleeding, or hurt:
+           patchUp) waits for a quiet moment; his own, when it bleeds
+           badly (selfAid), does not. */
+        if (!(cs.bleed > 0.05 || cs.hurt)) return false;
+        return !c.underFire || (cs.sub === c.i && cs.bleed > 0.15);
       },
       score: function (c) {
-        return c.casualty.downed ? 1.15 : 0.95;
+        var cs = c.casualty;
+        if (cs.sub === c.i && cs.bleed > 0.15) return 1.2; // he would go down on his way to anyone
+        return cs.downed ? 1.15 : 0.95;
       },
       why: function (c) {
-        return c.casualty.downed ? 'casualty-down' : 'patch-wounded';
+        var cs = c.casualty;
+        return cs.sub === c.i ? 'self-aid' : cs.downed ? 'casualty-down' : 'patch-wounded';
       },
       run: function (c) {
         var rt = c.rt,

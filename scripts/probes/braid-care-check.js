@@ -334,6 +334,90 @@ check('a man fights out of a house only at a window post; ducked there he is hid
   );
 });
 
+check('selfAid: a bleeding medic is his own casualty and dresses his wound in 6 s, with 20 hp back', () => {
+  const { b, us } = fixture({ variety: false });
+  const medic = us[5];
+  medic.hp = 70;
+  medic.bleedMajor = 0.3;
+  medic.woundAt = b.time;
+  steps(b, 2);
+  assert.equal(b.rt.i.casSub[medic.idx], medic.idx, 'he is his own casualty');
+  b.rt.i.treat[medic.idx] = medic.idx;
+  const hp0 = medic.hp;
+  steps(b, 58);
+  assert.ok(medic.bleedMajor > 0, 'not before 6 s');
+  steps(b, 3);
+  assert.equal(medic.bleedMajor + medic.bleedMinor, 0, 'bleeding stopped');
+  assert.ok(medic.hp > hp0 + 15 && medic.hp <= 115, 'hp ' + hp0.toFixed(1) + ' -> ' + medic.hp.toFixed(1));
+  assert.equal(b.stats.care.selfAid, 1);
+  // Bleeding badly, he dresses himself before a man down; lightly, after him.
+  const Brk = Tactics.tables[0].find(a => a.id === 'treat');
+  const c = Tactics.context(b.rt, medic.idx);
+  c.casualty = { sub: medic.idx, x: medic.x, z: medic.z, downed: false, hurt: false, bleed: 0.3, d: 0 };
+  c.underFire = true;
+  assert.equal(Brk.when(c), true, 'under fire, bleeding badly: he still dresses it');
+  assert.ok(Brk.score(c) > 1.15, 'ahead of a man down');
+  c.casualty.bleed = 0.08;
+  assert.equal(Brk.when(c), false, 'a light wound waits for a quiet moment');
+});
+
+check('selfAid:false: a medic is never his own casualty', () => {
+  const { b, us } = fixture({ variety: false, selfAid: false });
+  const medic = us[5];
+  medic.hp = 70;
+  medic.bleedMajor = 0.3;
+  steps(b, 2);
+  assert.notEqual(b.rt.i.casSub[medic.idx], medic.idx);
+});
+
+check("patchUp: a man hurt but not bleeding is the medic's; his dressing gives him 20 hp", () => {
+  const { b, us } = fixture({ variety: false });
+  const man = us[2],
+    medic = us[5];
+  man.hp = 60;
+  man.woundAt = b.time;
+  place(b, medic, man.x + 1.3, man.z);
+  steps(b, 2);
+  assert.equal(b.rt.i.casSub[medic.idx], man.idx);
+  assert.equal(b.rt.i.casHurt[medic.idx], 1, 'on his feet, a wound to dress, not bleeding');
+  b.rt.i.treat[medic.idx] = man.idx;
+  steps(b, 52);
+  assert.equal(man.hp, 80, 'hp 60 -> 80');
+  assert.equal(b.stats.care.patched, 1);
+  steps(b, 5);
+  assert.notEqual(b.rt.i.casSub[medic.idx], man.idx, 'a dressed wound is dressed once');
+  // A man whose wound left him most of his strength is left alone.
+  const { b: b2, us: us2 } = fixture({ variety: false });
+  us2[2].hp = 85;
+  us2[2].woundAt = b2.time;
+  place(b2, us2[5], us2[2].x + 1.3, us2[2].z);
+  steps(b2, 2);
+  assert.notEqual(b2.rt.i.casSub[us2[5].idx], us2[2].idx, 'at 85 hp he is not hurt enough');
+});
+
+check('patchUp:false: only a bleeding man on his feet is dressed, and he gets nothing beyond 50 hp', () => {
+  const { b, us } = fixture({ variety: false, patchUp: false });
+  const man = us[2],
+    medic = us[5];
+  man.hp = 60;
+  man.woundAt = b.time;
+  place(b, medic, man.x + 1.3, man.z);
+  steps(b, 2);
+  assert.notEqual(b.rt.i.casSub[medic.idx], man.idx, 'hurt but not bleeding: not a casualty');
+  man.bleedMajor = 0.2;
+  steps(b, 2);
+  assert.equal(b.rt.i.casSub[medic.idx], man.idx);
+  const hp0 = man.hp;
+  // Kept beside him as the treat action does (the old interval push drifts them apart).
+  for (let k = 0; k < 52; k++) {
+    place(b, medic, man.x + 1.3, man.z);
+    b.rt.i.treat[medic.idx] = man.idx;
+    b.step();
+  }
+  assert.equal(man.bleedMajor, 0);
+  assert.ok(man.hp <= hp0, 'no hp back');
+});
+
 check('a medic too far away, or moving, does not treat', () => {
   const { b, us } = fixture();
   const man = us[1],

@@ -345,7 +345,9 @@
         medicNerve: true,
         postsOnly: true,
         variety: true,
-        medicKit: true
+        medicKit: true,
+        selfAid: true,
+        patchUp: true
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -363,6 +365,8 @@
       else if (v === 'no-posts-only') flags.postsOnly = false;
       else if (v === 'no-variety') flags.variety = false;
       else if (v === 'no-medic-kit') flags.medicKit = false;
+      else if (v === 'no-self-aid') flags.selfAid = false;
+      else if (v === 'no-patch-up') flags.patchUp = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
@@ -384,7 +388,9 @@
       medicNerve: flags.medicNerve,
       postsOnly: flags.postsOnly,
       variety: flags.variety,
-      medicKit: flags.medicKit
+      medicKit: flags.medicKit,
+      selfAid: flags.selfAid,
+      patchUp: flags.patchUp
     });
   }
 
@@ -1079,7 +1085,11 @@
                   '</span>'
               )
             : '') +
-          row('wounds dressed / men dragged to cover', s.care.treated + ' / ' + s.care.drags)
+          row('wounds dressed / men dragged to cover', s.care.treated + ' / ' + s.care.drags) +
+          row(
+            'patched up on their feet / medics self-aid',
+            (s.care.patched || 0) + ' / ' + (s.care.selfAid || 0)
+          )
         : '') +
       (s.estimate
         ? row(
