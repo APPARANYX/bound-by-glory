@@ -1,0 +1,26 @@
+{
+  "branch": "work/benchmark-launch/pr882-meeting",
+  "launch_parent_sha": "f6fb73d4424a6513f32e6956e33ebe4e97146df1",
+  "launch_sha": "090a0fffad559eedb3b39d6a52babebeac1d028e",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "archive/benchmark-source/f6fb73d4424a6513f32e6956e33ebe4e97146df1",
+  "request": {
+    "battle_type": "meeting",
+    "benchmark": "standard",
+    "correlation_id": "PR882-f6fb73d4",
+    "origin_agent": "kit",
+    "purpose": "PR #882 Spec 005 R5 order lifetime gate, meeting, main 8a6048fc vs head f6fb73d4",
+    "query_off": "strategicInterception=0&orderLifetime=0",
+    "query_on": "strategicInterception=0",
+    "ref": "work/spec005-r5-order-lifetime",
+    "ref_off": "8a6048fc6220fafe699cde46ca5643872fd757d7",
+    "runner_pool": "github",
+    "seed": "882-fresh-20261209",
+    "seeds": "60",
+    "sim_seconds": "600",
+    "windows": "0+600"
+  },
+  "schema_version": 1,
+  "source_ref": "work/spec005-r5-order-lifetime",
+  "source_sha_at_archive": null
+}
