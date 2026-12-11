@@ -340,6 +340,8 @@
       coverCandidates: 0,
       coverChecks: 0,
       coverFeatures: 0,
+      coverLos: 0,
+      coverClaims: 0,
       coverTruncated: 0,
       mailPops: 0,
       thinkPops: 0,

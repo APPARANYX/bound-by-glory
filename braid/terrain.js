@@ -719,7 +719,7 @@
       return 1;
     }
 
-    function protectedAt(x, z, stance, tx, tz) {
+    function protectedAt(x, z, stance, tx, tz, work) {
       var f = featureAt(x, z);
       var eyeHere = eye(x, z, stance);
       var threatEye = 1.55;
@@ -737,9 +737,44 @@
         if (isRect(c)) {
           if (!SOLID_RECT[c.type] || rectDist(x, z, c) > 2.2) continue;
         } else if (dist(x, z, c.x, c.z) > c.r + 4) continue;
+        if (work) work.losTests++;
         if (!los(x, z, tx, tz, eyeHere, threatEye)) return true;
       }
       return false;
+    }
+
+    var coverGeometryCache = [],
+      coverGeometryCount = -1;
+    function coverGeometry(f) {
+      if (coverGeometryCount !== features.length) {
+        coverGeometryCache = [];
+        coverGeometryCount = features.length;
+      }
+      var cached = coverGeometryCache[f._bi];
+      if (cached) return cached;
+      if (!isRect(f) || !SOLID_RECT[f.type]) return null;
+      var step = f.type === 'hedgerow' ? 3.2 : 2.6,
+        first = -f.hw + 1.2,
+        last = f.hw - 1.2 + 1e-6,
+        offs = f.hd + 1,
+        local = [],
+        negative = [],
+        positive = [];
+      for (var index = 0, lx = first; lx <= last; index++, lx = first + index * step) {
+        local.push(lx);
+        negative.push(fromLocal(f, lx, -offs));
+        positive.push(fromLocal(f, lx, offs));
+      }
+      cached = {
+        first: first,
+        step: step,
+        local: local,
+        negative: negative,
+        positive: positive,
+        bonus: f.type === 'sill' ? 0.3 : f.type === 'cwall' ? 0.28 : f.type === 'bwall' ? 0.24 : 0.12
+      };
+      coverGeometryCache[f._bi] = cached;
+      return cached;
     }
 
     /* opts.near: rank by how quickly he can get there (distance dominates)
@@ -747,6 +782,7 @@
     function coverInfo(body, tx, tz, radius, dx, dz, opts) {
       var nearMode = !!(opts && opts.near);
       var spots = [];
+      var work = { losTests: 0, claimTests: 0 };
       // Bound enumeration and expensive validation separately. These are work
       // counts, not elapsed time, so replay remains deterministic.
       var candidates = 0,
@@ -767,7 +803,8 @@
         fire = null;
       if (hole) {
         sheltered =
-          protectedAt(body.x, body.z, stance, tx, tz) || (fHere.type === 'crater' && stance === 'prone');
+          protectedAt(body.x, body.z, stance, tx, tz, work) ||
+          (fHere.type === 'crater' && stance === 'prone');
       } else {
         /* Behind a wall, cover is judged at the posture he hides in, not the
            one he happens to be in: a man who stands up to fire over a wall is
@@ -775,11 +812,11 @@
            between standing and prone every think.) hide: the highest posture
            that is protected; fire: the lowest posture above it that can see
            over, or null if he cannot shoot from here (a tall wall, a hedge). */
-        if (protectedAt(body.x, body.z, 'crouch', tx, tz)) hide = 'crouch';
-        else if (protectedAt(body.x, body.z, 'prone', tx, tz)) hide = 'prone';
+        if (protectedAt(body.x, body.z, 'crouch', tx, tz, work)) hide = 'crouch';
+        else if (protectedAt(body.x, body.z, 'prone', tx, tz, work)) hide = 'prone';
         sheltered = !!hide;
         if (hide === 'prone') fire = 'crouch';
-        else if (hide === 'crouch' && !protectedAt(body.x, body.z, 'stand', tx, tz)) fire = 'stand';
+        else if (hide === 'crouch' && !protectedAt(body.x, body.z, 'stand', tx, tz, work)) fire = 'stand';
       }
 
       function addSpot(x, z, st, type, bonus) {
@@ -816,23 +853,20 @@
           if (!SOLID_RECT[f.type] || rectDist(body.x, body.z, f) > radius + 2) continue;
           var tl = toLocal(f, tx, tz),
             side = tl.z > 0 ? -1 : 1,
-            step = f.type === 'hedgerow' ? 3.2 : 2.6,
-            offs = f.hd + 1.0;
-          // Skip the part of a long wall outside the query radius without
-          // changing the original sampling lattice.
-          var localBody = toLocal(f, body.x, body.z);
-          var first = -f.hw + 1.2;
-          var start = first + Math.max(0, Math.ceil((localBody.x - radius - first) / step)) * step;
-          var end = Math.min(f.hw - 1.2 + 1e-6, localBody.x + radius);
-          for (var lx = start; lx <= end; lx += step) {
+            geometry = coverGeometry(f),
+            localBody = toLocal(f, body.x, body.z),
+            startIndex = Math.max(0, Math.ceil((localBody.x - radius - geometry.first) / geometry.step)),
+            end = Math.min(f.hw - 1.2 + 1e-6, localBody.x + radius),
+            points = side < 0 ? geometry.negative : geometry.positive;
+          // Reuse static wall samples; live radius, claims, threat LOS and
+          // execution clearance are still evaluated for every query.
+          for (var gi = startIndex; gi < geometry.local.length && geometry.local[gi] <= end; gi++) {
             if (candidates >= candidateBudget) {
               truncated = true;
               break;
             }
-            var sp = fromLocal(f, lx, side * offs);
-            var bonus =
-              f.type === 'sill' ? 0.3 : f.type === 'cwall' ? 0.28 : f.type === 'bwall' ? 0.24 : 0.12;
-            addSpot(sp.x, sp.z, 'crouch', f.type, bonus);
+            var sp = points[gi];
+            addSpot(sp.x, sp.z, 'crouch', f.type, geometry.bonus);
           }
           continue;
         }
@@ -871,7 +905,9 @@
         }
         checks++;
         var sq = spots[q];
+        work.claimTests++;
         if (occupied(sq.x, sq.z, body.id)) continue;
+        work.losTests++;
         if (los(sq.x, sq.z, tx, tz, eye(sq.x, sq.z, sq.stance), 1.55)) continue;
         open.push(sq);
       }
@@ -880,7 +916,14 @@
         hide: hide,
         fire: fire,
         spots: open,
-        work: { candidates: candidates, checks: checks, features: featuresVisited, truncated: truncated },
+        work: {
+          candidates: candidates,
+          checks: checks,
+          features: featuresVisited,
+          los: work.losTests,
+          claims: work.claimTests,
+          truncated: truncated
+        },
         feature: fHere ? fHere.type : null
       };
     }

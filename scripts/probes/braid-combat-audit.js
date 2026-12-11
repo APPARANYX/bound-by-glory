@@ -8,7 +8,9 @@
 'use strict';
 
 var path = require('path');
-var root = path.resolve(__dirname, '..', '..');
+var root = process.env.BRAID_ROOT
+  ? path.resolve(process.env.BRAID_ROOT)
+  : path.resolve(__dirname, '..', '..');
 var World = require(path.join(root, 'braid', 'world.js'));
 var Braid = require(path.join(root, 'braid', 'braid.js'));
 

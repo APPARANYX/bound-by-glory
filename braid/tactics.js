@@ -241,6 +241,8 @@
     rt.stats.coverCandidates += work.candidates;
     rt.stats.coverChecks += work.checks;
     rt.stats.coverFeatures += work.features;
+    rt.stats.coverLos += work.los || 0;
+    rt.stats.coverClaims += work.claims || 0;
     if (work.truncated) rt.stats.coverTruncated++;
   }
   function coverFor(c) {

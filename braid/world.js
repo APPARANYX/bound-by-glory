@@ -2166,6 +2166,8 @@
           coverCandidates: rt.stats.coverCandidates,
           coverChecks: rt.stats.coverChecks,
           coverFeatures: rt.stats.coverFeatures,
+          coverLos: rt.stats.coverLos,
+          coverClaims: rt.stats.coverClaims,
           coverTruncated: rt.stats.coverTruncated,
           mailPops: rt.stats.mailPops,
           thinkPops: rt.stats.thinkPops,
