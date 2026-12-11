@@ -1,0 +1,12 @@
+{
+  "benchmark": "probe-pack",
+  "ref": "claude/spec004-s3-cut-off-179698817513253",
+  "seed": "916-fresh-20261211",
+  "seeds": "40",
+  "map": "tactical",
+  "sim_seconds": "600",
+  "query_off": "strategicInterception=0&personalRetreat=0",
+  "query_on": "strategicInterception=0",
+  "origin_agent": "kit",
+  "purpose": "PR #916 Spec 004 S3 personal retreat probe pack on 41dbc951, strategicInterception=0 both arms"
+}
