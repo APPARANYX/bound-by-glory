@@ -808,6 +808,7 @@
            to the enemy, prone. Only with no cover near does he crawl back. */
         var held = heldSpot(c);
         if (held && dist(c.x, c.z, held.x, held.z) < 1.4) {
+          keepSpot(c);
           c.rt.i.desiredStance[c.i] = 2;
           c.rt.hold(c.i);
           return;
@@ -824,6 +825,7 @@
           }
         }
         if (held && dist(c.x, c.z, held.x, held.z) < 25) {
+          keepSpot(c);
           c.rt.i.desiredStance[c.i] = 2;
           moveTo(c, held.x, held.z, dist(c.x, c.z, held.x, held.z) > 6 ? 'dash' : 'crawl');
           return;
@@ -2413,8 +2415,21 @@
       f.lastEnemyAt[c.i] = c.t;
     }
     var recentEnemy = f.lastEnemyAt[c.i] > 0 && c.t - f.lastEnemyAt[c.i] < 45;
+    var breakSighting = name === 'break' ? freshSighting(c) : null;
+    /* A breaking crawler with no man currently in sight has nobody to cover
+       with his rifle. Face the accepted retreat goal so the movement owner
+       gets head-first crawl pace instead of the backward multiplier. */
+    if (name === 'break' && I.move[c.i] && I.moveMode[c.i] === 0 && !breakSighting) {
+      var breakGoal = rt.goalResults[c.i];
+      rt.face(
+        c.i,
+        breakGoal && breakGoal.status === 'accepted' ? breakGoal.x : f.intentX[c.i],
+        breakGoal && breakGoal.status === 'accepted' ? breakGoal.z : f.intentZ[c.i]
+      );
+    }
     // He turns to the man he is shooting at, else to the threat he believes in.
-    if (c.aimAt && I.fire[c.i] === 1 && !sprinting) rt.face(c.i, c.aimAt.x, c.aimAt.z);
+    else if (breakSighting && !sprinting) rt.face(c.i, breakSighting.x, breakSighting.z);
+    else if (c.aimAt && I.fire[c.i] === 1 && !sprinting) rt.face(c.i, c.aimAt.x, c.aimAt.z);
     else if (c.threat && c.contact && !sprinting) rt.face(c.i, c.threat.x, c.threat.z);
     else if (c.t < f.lookUntil[c.i] && !sprinting) rt.face(c.i, f.lookX[c.i], f.lookZ[c.i]);
     // Out of sight is not gone: he keeps watching where the enemy was.
