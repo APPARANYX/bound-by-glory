@@ -157,18 +157,68 @@
     });
     /* Oriented rectangles are drawn in their own frame so the picture is
            exactly the collision footprint: concrete, hedgerow, walls, sills. */
+    /* A wall's shadow is its footprint swept away from the light, so it
+       starts at the foot of the wall: the convex hull of the footprint and
+       the footprint moved by the shadow's length. (A copy of the footprint
+       moved down-right left a gap between a thin wall and its shadow, which
+       read as a shadow floating off the wall.) Drawn in a pass of their own
+       before any wall, so no shadow lies across a neighbouring wall. */
+    var SHADOW_LEN = { cwall: 1.6, hedgerow: 2, bwall: 2, sill: 1 };
+    function shadowLen(f) {
+      return f.type === 'cwall' && f.kind === 'stone' ? 1.1 : SHADOW_LEN[f.type] || 0;
+    }
+    function hull(pts) {
+      pts.sort(function (a, b) {
+        return a[0] - b[0] || a[1] - b[1];
+      });
+      function cross(o, a, b) {
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+      }
+      var lo = [],
+        hi = [];
+      for (var k = 0; k < pts.length; k++) {
+        while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], pts[k]) <= 0) lo.pop();
+        lo.push(pts[k]);
+      }
+      for (var k2 = pts.length - 1; k2 >= 0; k2--) {
+        while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], pts[k2]) <= 0) hi.pop();
+        hi.push(pts[k2]);
+      }
+      return lo.slice(0, -1).concat(hi.slice(0, -1));
+    }
+    function rectShadow(f) {
+      var len = shadowLen(f) * scale;
+      if (!len) return;
+      var q = xy(f.x, f.z),
+        a = -(f.a || 0),
+        c = Math.cos(a),
+        s = Math.sin(a),
+        hw = f.hw * scale,
+        hd = f.hd * scale,
+        foot = [
+          [-hw, -hd],
+          [hw, -hd],
+          [hw, hd],
+          [-hw, hd]
+        ].map(function (p) {
+          return [q[0] + p[0] * c - p[1] * s, q[1] + p[0] * s + p[1] * c];
+        }),
+        h = hull(
+          foot.concat(
+            foot.map(function (p) {
+              return [p[0] + len, p[1] + len];
+            })
+          )
+        );
+      // One sub-path of the shared shadow path (filled once, below).
+      g.moveTo(h[0][0], h[0][1]);
+      for (var k = 1; k < h.length; k++) g.lineTo(h[k][0], h[k][1]);
+      g.closePath();
+    }
     function rectFrame(f, shadow, body) {
       var q = xy(f.x, f.z),
         hw = f.hw * scale,
         hd = f.hd * scale;
-      if (shadow) {
-        g.save();
-        g.translate(q[0] + shadow * scale, q[1] + shadow * scale);
-        g.rotate(-(f.a || 0));
-        g.fillStyle = 'rgba(14,20,12,.34)';
-        g.fillRect(-hw, -hd, hw * 2, hd * 2);
-        g.restore();
-      }
       g.save();
       g.translate(q[0], q[1]);
       g.rotate(-(f.a || 0));
@@ -315,11 +365,22 @@
             1.2 * scale,
             '#b09a70'
           );
-          for (var d = 0; d < len; d += 5 * scale) {
-            var x = p[0] + (dx * d) / len + nx * (r + 1.6 * scale) * side;
-            var y = p[1] + (dy * d) / len + ny * (r + 1.6 * scale) * side;
-            oval(x + scale, y + scale, 2.7 * scale, 1.4 * scale, '#504632', Math.atan2(dy, dx));
-            oval(x, y, 2.5 * scale, 1.2 * scale, '#9b8961', Math.atan2(dy, dx));
+          /* The parapet: sandbags the size of sandbags (about 0.75 by
+             0.4 m), laid in three staggered courses along the bank, each
+             with its own shading. They were 5 m pillows. */
+          var ang = Math.atan2(dy, dx),
+            BAG = 0.78 * scale;
+          for (var course = 0; course < 3; course++) {
+            var out = r + (0.55 + course * 0.62) * scale,
+              stagger = course % 2 ? BAG / 2 : 0;
+            for (var d = stagger; d < len; d += BAG) {
+              var x = p[0] + (dx * d) / len + nx * out * side,
+                y = p[1] + (dy * d) / len + ny * out * side,
+                rot = ang + (rnd() - 0.5) * 0.18,
+                shade = ['#9b8961', '#a39169', '#928057', '#a8966c'][Math.floor(rnd() * 4)];
+              oval(x + 0.18 * scale, y + 0.18 * scale, 0.4 * scale, 0.23 * scale, '#504632', rot);
+              oval(x, y, 0.37 * scale, 0.2 * scale, shade, rot);
+            }
           }
         }
       } else if (f.type === 'foxhole' || f.type === 'crater') {
@@ -397,7 +458,17 @@
         g.restore();
       }
     }
-    // Solid rectangles last so they sit above the floors they enclose.
+    // Solid rectangles last so they sit above the floors they enclose:
+    // all their shadows first, as one path filled once (where two shadows
+    // overlap the ground is no darker), then the walls themselves.
+    g.beginPath();
+    for (var m0 = 0; m0 < features.length; m0++) {
+      var fs = features[m0];
+      if (fs.hw == null || fs.type === 'floor' || fs.type === 'building' || !overlaps(fs)) continue;
+      rectShadow(fs);
+    }
+    g.fillStyle = 'rgba(14,20,12,.34)';
+    g.fill('nonzero');
     for (var m = 0; m < features.length; m++) {
       var fm = features[m];
       if (fm.hw == null || fm.type === 'floor' || fm.type === 'building' || !overlaps(fm)) continue;
