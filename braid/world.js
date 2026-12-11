@@ -67,12 +67,21 @@
       /* finishOff:false: a man down is nobody's target. On: an enemy who
          sees him lying within 25 m, with nobody on his feet to shoot at,
          finishes him. */
-      FINISH_OFF = CARE && opts.finishOff !== false;
+      FINISH_OFF = CARE && opts.finishOff !== false,
+      /* variety:false: every man the same (100 hp, one speed, one aim, one
+         nerve). On: each man has his own build and six stats, as in the
+         main game (see manStats). */
+      VARIETY = opts.variety !== false,
+      /* medicKit:false: a medic is as fast and as tough as a rifleman. On:
+         no rifle and ammunition to carry, he is 6% faster, and 115 hp. */
+      MEDIC_KIT = CARE && opts.medicKit !== false;
     rt.flags.care = CARE;
     rt.flags.estimate = ESTIMATE;
     rt.flags.recover = RECOVER;
     rt.flags.windowPosts = WINDOW_POSTS;
     rt.flags.finishOff = FINISH_OFF;
+    rt.flags.variety = VARIETY;
+    rt.flags.medicKit = MEDIC_KIT;
     /* medicNerve:false: a medic breaks under fire like anyone near the end
        of his nerve. On: with a man down within 25 m he keeps going to him
        (he still goes to ground when he is hit badly). */
@@ -612,6 +621,107 @@
       return best;
     };
 
+    /* ---- the men themselves (VARIETY) ----
+       After the main game (battle/modules/10-soldier-stats.js and
+       11-soldier-individuality.js). Six stats per man, each the mean of
+       three uniform rolls (bell-shaped about 0.5): PHY fitness, MKM
+       marksmanship, FOR fortitude, TAC tactical sense, AGI agility, TEC
+       technique. A stat scales what it touches by 1 + (stat - 0.5) * 2 *
+       span, so an average man is exactly 1 and the extremes 1 +- span.
+       Build: height 0.94-1.06 and width 0.88-1.12 of the average, flat.
+       The rolls are hashed from the seed and the man's place, never drawn
+       from the combat RNG, so variety:false replays the old battles. */
+    var STAT_KEYS = ['phy', 'mkm', 'for', 'tac', 'agi', 'tec'];
+    function manRoll(side, s, m, salt) {
+      return hash01(seed * 0.0137 + side * 101.3 + s * 13.71 + m * 3.17 + salt * 0.731);
+    }
+    /* A squad's men, dealt to its slots as the main game deals ids to
+       roles: the sergeant (m0) gets the best FOR + TAC, the gunner (m1)
+       the best PHY + TEC of the rest, the scout (m2) the best AGI + MKM,
+       and the others take what is left in order. */
+    function manStats(side, s) {
+      var pool = [];
+      for (var m = 0; m < perSquad; m++) {
+        var st = {};
+        for (var k = 0; k < STAT_KEYS.length; k++)
+          st[STAT_KEYS[k]] =
+            (manRoll(side, s, m, k * 3) + manRoll(side, s, m, k * 3 + 1) + manRoll(side, s, m, k * 3 + 2)) /
+            3;
+        st.height = 0.94 + manRoll(side, s, m, 40) * 0.12;
+        st.width = 0.88 + manRoll(side, s, m, 41) * 0.24;
+        pool.push(st);
+      }
+      function take(score) {
+        var bi = 0;
+        for (var j = 1; j < pool.length; j++) if (score(pool[j]) > score(pool[bi])) bi = j;
+        return pool.splice(bi, 1)[0];
+      }
+      var out = [];
+      if (pool.length)
+        out.push(
+          take(function (t) {
+            return t.for + t.tac;
+          })
+        );
+      if (pool.length)
+        out.push(
+          take(function (t) {
+            return t.phy + t.tec;
+          })
+        );
+      if (pool.length)
+        out.push(
+          take(function (t) {
+            return t.agi + t.mkm;
+          })
+        );
+      return out.concat(pool);
+    }
+    function statScale(v, span) {
+      return 1 + (v - 0.5) * 2 * span;
+    }
+    /* From the main game, relative to a rifleman: hit points (squad-ai.js
+       ROLES), running speed (the role gait table: run 4.0 / 3.9 / 3.55 /
+       4.4 m/s) and reaction (engagement.js REACT 0.55 / 0.7 / 0.85 / 0.45
+       s). The main game has no medic; he is a rifleman there. */
+    var ROLE_HP = { 0: 100, 1: 100, 2: 90, 3: 110, 4: 100 },
+      ROLE_PACE = { 0: 1, 1: 3.55 / 3.9, 2: 4.4 / 3.9, 3: 4.0 / 3.9, 4: 1 },
+      ROLE_REACT = { 0: 1, 1: 0.85 / 0.7, 2: 0.45 / 0.7, 3: 0.55 / 0.7, 4: 1 },
+      MEDIC_PACE = 1.06, // MEDIC_KIT: no rifle, ammunition or grenades to carry
+      MEDIC_HP = 115;
+    function buildFor(role, t) {
+      var out = { hp: 100, speedMul: 1, dashMul: 1, aimMul: 1, react: 1, nerve: 1, size: 1, traits: null };
+      if (t) {
+        /* Fitness (PHY, +-8%) and build set his pace: a broad man is a
+           little slower, a tall one a little faster (main game speedFactor,
+           0.86-1.14). Agility (AGI, +-8%) adds to the sprint only. */
+        var sf = clamp(
+          statScale(t.phy, 0.08) * (1 - (t.width - 1) * 0.18) * (1 + (t.height - 1) * 0.06),
+          0.86,
+          1.14
+        );
+        out.hp = ROLE_HP[role];
+        out.speedMul = ROLE_PACE[role] * sf;
+        out.dashMul = out.speedMul * statScale(t.agi, 0.08);
+        /* Marksmanship (MKM): the main game tightens or opens his group by
+           up to 40%; here his chance of a hit moves the same way, by up to
+           40%, the average man unchanged. */
+        out.aimMul = statScale(t.mkm, 0.4);
+        // Fortitude (FOR, +-24%) divides the stress fire puts on him; a sergeant's is 15% more.
+        out.nerve = statScale(t.for, 0.24) * (role === ROLE.sergeant ? 1.15 : 1);
+        // Tactical sense (TAC): up to 40% quicker or slower to react.
+        out.react = ROLE_REACT[role] * statScale(t.tac, -0.4);
+        out.size = (t.height + t.width) / 2;
+        out.traits = t;
+      }
+      if (role === ROLE.medic && MEDIC_KIT) {
+        out.hp = MEDIC_HP;
+        out.speedMul *= MEDIC_PACE;
+        out.dashMul *= MEDIC_PACE;
+      }
+      return out;
+    }
+
     /* ---- order of battle ---- */
     function spawnSide(side) {
       var tag = sideName(side);
@@ -644,6 +754,7 @@
           x: sx,
           z: sz
         });
+        var dealt = VARIETY ? manStats(side, s) : null;
         for (var m = 0; m < perSquad; m++) {
           // The last man of a full squad is its medic.
           var role =
@@ -661,6 +772,7 @@
           var x = sx + sideOffset * 4.5;
           var z = sz - row * 4.5 * (north ? -1 : 1);
           var id = sqId + '-m' + m;
+          var build = buildFor(role, dealt ? dealt[m] : null);
           var idx = rt.spawn({
             id: id,
             kind: K.SOLDIER,
@@ -670,6 +782,9 @@
             parent: sqId,
             x: x,
             z: z,
+            hp: build.hp,
+            react: build.react,
+            nerve: build.nerve,
             grenades: role === ROLE.medic ? 0 : undefined
           });
           bodies[id] = {
@@ -682,7 +797,15 @@
             x: x,
             z: z,
             heading: north ? Math.PI : 0,
-            hp: 100,
+            hp: build.hp,
+            maxHp: build.hp,
+            // Per man (buildFor): ground speed and sprint multipliers, hit
+            // chance, drawn size, and the stats they come from.
+            speedMul: build.speedMul,
+            dashMul: build.dashMul,
+            aimMul: build.aimMul,
+            build: build.size,
+            traits: build.traits,
             ammo: role === ROLE.medic ? 0 : 8, // the medic is unarmed
             stamina: 1,
             alive: true,
@@ -1299,8 +1422,9 @@
         return;
       }
       // Out of breath, a sprint is a stumbling jog.
-      var dash = b.stamina == null || b.stamina > 0.02 ? 4.7 : 2.4;
-      var speed = it.mode === 'dash' ? dash : it.mode === 'crawl' ? 1.15 : 2.8;
+      var dash = (b.stamina == null || b.stamina > 0.02 ? 4.7 : 2.4) * (b.dashMul || 1);
+      // His own pace (VARIETY, MEDIC_KIT): 1 for everyone otherwise.
+      var speed = it.mode === 'dash' ? dash : (it.mode === 'crawl' ? 1.15 : 2.8) * (b.speedMul || 1);
       if (it.stance === 'crouch') speed *= 0.74;
       if (it.stance === 'prone') speed *= 0.42;
       speed *= terrain.moveCost(b.x, b.z);
@@ -1679,6 +1803,7 @@
           shooterCalm *
           shooterPinned *
           settled *
+          (b.aimMul || 1) *
           (headOnly ? 1 : Math.min(1, shows * 1.25));
       if (hit) {
         var wound = headOnly ? { part: 'head', damage: 100 } : woundFor(target, shows);
@@ -2649,7 +2774,9 @@
            (clear of walls by WALL_MARGIN, crossing none). Otherwise the
            longest legal part of the same step, or he stays put. A failed
            correction used to leave the oversized position in place. */
-        var lim = Math.min(1, md > 1e-9 ? maxStep / md : 1),
+        // A fast man's sprint is his own (dashMul): the cap is his top speed.
+        var cap = m.dashMul > 1 ? maxStep * m.dashMul : maxStep,
+          lim = Math.min(1, md > 1e-9 ? cap / md : 1),
           own = m.moved || { x: px0, z: pz0 },
           shoved = Math.abs(m.x - own.x) > 1e-9 || Math.abs(m.z - own.z) > 1e-9;
         // His own movement is already a checked step; only a shove is re-checked.

@@ -46,7 +46,8 @@ function run(spec) {
       assert.ok(Number.isFinite(m.x) && Number.isFinite(m.z));
       if (!m.alive || !pos[j].alive) continue;
       const d = B.dist(pos[j].x, pos[j].z, m.x, m.z);
-      maxMove = Math.max(maxMove, d);
+      // As a share of his own top step (0.47 m, times his sprint multiplier).
+      maxMove = Math.max(maxMove, d / Math.max(1, m.dashMul || 1));
       if (!b.terrain.free(m.x, m.z, 0.65)) inside++;
       // Match canStep: 0.65 endpoint margin, 0.25 segment pad. The rectangle
       // intersection uses a different geometry than endpoint distance.

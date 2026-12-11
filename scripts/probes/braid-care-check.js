@@ -68,6 +68,25 @@ check('the last man of a full squad is an unarmed medic', () => {
   assert.ok(us.slice(0, 5).every(m => m.role !== 4 && m.ammo > 0));
 });
 
+check('medicKit: a medic carries no rifle or ammunition: 6% quicker, and 115 hp', () => {
+  const plain = fixture({ variety: false }).us,
+    kit = plain[5],
+    noKit = fixture({ variety: false, medicKit: false }).us[5];
+  assert.equal(kit.maxHp, 115);
+  assert.equal(kit.hp, 115);
+  assert.ok(Math.abs(kit.speedMul - 1.06) < 1e-12 && Math.abs(kit.dashMul - 1.06) < 1e-12);
+  assert.ok(
+    plain.slice(0, 5).every(m => m.speedMul === 1 && m.maxHp === 100),
+    'the others unchanged'
+  );
+  assert.equal(noKit.maxHp, 100, 'medicKit:false: as tough as a rifleman');
+  assert.equal(noKit.speedMul, 1);
+  // With variety the medic keeps his own build and adds the lighter load to it.
+  const varied = fixture().us[5],
+    same = fixture({ medicKit: false }).us[5];
+  assert.ok(Math.abs(varied.speedMul / same.speedMul - 1.06) < 1e-9);
+});
+
 check('a man bled to 20 hp goes down: alive, out of the fight, not a target', () => {
   const { b, us, ge } = fixture();
   const man = us[2];

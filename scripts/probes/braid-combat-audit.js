@@ -332,7 +332,8 @@ function runCase(label, options, opts) {
         if (!battle.terrain.free(current.x, current.z, 0.6)) invariants.bodyInSolid++;
         if (
           current.previous &&
-          Math.hypot(current.x - current.previous.x, current.z - current.previous.z) > 0.4700001
+          Math.hypot(current.x - current.previous.x, current.z - current.previous.z) >
+            0.47 * Math.max(1, current.dashMul || 1) + 1e-7
         )
           invariants.moveOver047++;
         aliveTicks[current.side]++;

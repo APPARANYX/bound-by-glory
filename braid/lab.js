@@ -343,7 +343,9 @@
         windowPosts: true,
         finishOff: true,
         medicNerve: true,
-        postsOnly: true
+        postsOnly: true,
+        variety: true,
+        medicKit: true
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -359,6 +361,8 @@
       else if (v === 'no-finish-off') flags.finishOff = false;
       else if (v === 'no-medic-nerve') flags.medicNerve = false;
       else if (v === 'no-posts-only') flags.postsOnly = false;
+      else if (v === 'no-variety') flags.variety = false;
+      else if (v === 'no-medic-kit') flags.medicKit = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
@@ -378,7 +382,9 @@
       windowPosts: flags.windowPosts,
       finishOff: flags.finishOff,
       medicNerve: flags.medicNerve,
-      postsOnly: flags.postsOnly
+      postsOnly: flags.postsOnly,
+      variety: flags.variety,
+      medicKit: flags.medicKit
     });
   }
 
@@ -937,7 +943,7 @@
         ctx.fillStyle = '#3a2020';
         ctx.fillRect(bp[0] - 7, bp[1] + 11, 14, 2);
         ctx.fillStyle = '#e6b36a';
-        ctx.fillRect(bp[0] - 7, bp[1] + 11, 14 * Math.max(0, body.hp / 100), 2);
+        ctx.fillRect(bp[0] - 7, bp[1] + 11, 14 * Math.max(0, body.hp / (body.maxHp || 100)), 2);
       }
     }
     drawBuildingTops(b, liveList);
@@ -1183,7 +1189,25 @@
                 ex.casualty.distance +
                 ' m'
             );
-          html += row('hp / ammo', cb.hp.toFixed(0) + ' / ' + (cb ? cb.ammo : '?'));
+          html += row('hp / ammo', cb.hp.toFixed(0) + ' of ' + (cb.maxHp || 100) + ' / ' + cb.ammo);
+          /* His build (variety): pace, sprint, aim, nerve and reaction as
+             multipliers of the average man, and his drawn size. */
+          if (cb.traits || cb.speedMul !== 1)
+            html += row(
+              'build',
+              'pace ×' +
+                cb.speedMul.toFixed(2) +
+                ' · sprint ×' +
+                cb.dashMul.toFixed(2) +
+                ' · aim ×' +
+                cb.aimMul.toFixed(2) +
+                ' · nerve ×' +
+                b.rt.f.nerve[idx].toFixed(2) +
+                ' · reaction ×' +
+                b.rt.f.react[idx].toFixed(2) +
+                ' · size ×' +
+                (cb.build || 1).toFixed(2)
+            );
           html += row('grenades', b.rt.f.grenades[idx]);
           html += row('smoke', b.rt.f.smokes[idx]);
           var wb = b.bodies[selected];

@@ -229,7 +229,7 @@ check('unreachable path never teleports or crosses a solid barrier', () => {
     const x = a.x, z = a.z; b.step();
     assert.ok(a.x < 246);
     assert.ok(b.terrain.free(a.x, a.z, 0.65));
-    assert.ok(B.dist(x, z, a.x, a.z) <= 0.47 + 1e-8);
+    assert.ok(B.dist(x, z, a.x, a.z) <= 0.47 * Math.max(1, a.dashMul || 1) + 1e-8);
   }
 });
 

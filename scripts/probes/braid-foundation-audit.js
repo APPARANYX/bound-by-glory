@@ -129,7 +129,7 @@ check('separation preserves clearance and tick displacement', () => {
   }
   b.step();
   assert.ok(
-    b.terrain.free(a.x, a.z, 0.65) && Math.abs(a.x - 11.1) <= 0.47 + 1e-9,
+    b.terrain.free(a.x, a.z, 0.65) && Math.abs(a.x - 11.1) <= 0.47 * Math.max(1, a.dashMul || 1) + 1e-9,
     'x=' + a.x + ', displacement=' + Math.abs(a.x - 11.1)
   );
 });

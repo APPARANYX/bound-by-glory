@@ -307,7 +307,7 @@
      A man killed lying down just goes slack where he lies. */
   var FALL = 1.1;
   function drawCorpse(ctx, body, x, y, scale, now, layer) {
-    var base = figureSize(scale) * (body.inTrench ? TRENCH_SCALE : 1),
+    var base = figureSize(scale) * (body.build || 1) * (body.inTrench ? TRENCH_SCALE : 1),
       age = Math.max(0, now - (body.diedAt || 0)),
       was = body.deathStance || 'stand',
       lying = was === 'prone',
@@ -419,7 +419,8 @@
     var phase = body.moving ? Math.floor(((body.travel || 0) / stride) * 24) % 24 : -1;
     // About 2.6 m on the ground (a man, his rifle and pack), never smaller
     // than a readable icon. Whole-map view shows squads; zoom in to see men.
-    var base = figureSize(scale),
+    // Each man his own size (body.build, about 0.91-1.09: variety).
+    var base = figureSize(scale) * (body.build || 1),
       facing = !body.moving && body.aimHeading != null ? body.aimHeading : body.heading || 0,
       tr = transition(body, now),
       cl = climbing(body, now),

@@ -229,6 +229,9 @@
       // Physical feedback from world execution; squad bounds read this to
       // move only while their designated base of fire is actually firing.
       'lastFiredAt',
+      // Per man (VARIETY): his reaction time and nerve, as multipliers.
+      'react',
+      'nerve',
       'safeX',
       'safeZ',
       'safeAt',
@@ -437,6 +440,8 @@
     f.z[i] = +d.z || 0;
     f.heading[i] = +d.heading || 0;
     f.hp[i] = d.hp == null ? 100 : +d.hp;
+    f.react[i] = d.react == null ? 1 : +d.react;
+    f.nerve[i] = d.nerve == null ? 1 : +d.nerve;
     f.ammo[i] = d.ammo == null ? 8 : +d.ammo;
     f.stamina[i] = 1;
     f.grenades[i] =
@@ -799,14 +804,14 @@
       return;
     }
     if (type === 'hit') {
-      f.stress[i] = clamp(f.stress[i] + 0.2, 0, 1);
+      f.stress[i] = clamp(f.stress[i] + 0.2 / (f.nerve[i] || 1), 0, 1);
       f.lastShotAt[i] = this.t;
       I.underFire[i] = 1;
       this.schedule(i, this.t + this.reaction(i));
       return;
     }
     if (type === 'suppressed') {
-      f.stress[i] = clamp(f.stress[i] + 0.09, 0, 1);
+      f.stress[i] = clamp(f.stress[i] + 0.09 / (f.nerve[i] || 1), 0, 1);
       f.lastShotAt[i] = this.t;
       I.underFire[i] = 1;
       /* Rounds cracking past give the direction they came from, and a
@@ -1067,7 +1072,9 @@
   /* ---- scheduling ---- */
 
   Runtime.prototype.reaction = function (i) {
-    return this.cfg.reaction * (1 + this.f.stress[i] * 1.4) + this.rng.range(0, 0.08);
+    return (
+      this.cfg.reaction * (this.f.react[i] || 1) * (1 + this.f.stress[i] * 1.4) + this.rng.range(0, 0.08)
+    );
   };
 
   Runtime.prototype.schedule = function (i, at) {

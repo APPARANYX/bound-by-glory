@@ -110,7 +110,11 @@ function replay(render) {
       assert.ok(Number.isFinite(body.x) && Number.isFinite(body.z));
       if (!body.alive || !body.previous) continue;
       const displacement = Math.hypot(body.x - body.previous.x, body.z - body.previous.z);
-      assert.ok(displacement <= 4.7 * b.dt + 1e-9, 'physical displacement stays within speed bound');
+      // His own top speed: 4.7 m/s, times his sprint multiplier when he is quicker (variety).
+      assert.ok(
+        displacement <= 4.7 * Math.max(1, body.dashMul || 1) * b.dt + 1e-9,
+        'physical displacement stays within speed bound'
+      );
       // An idle man never walks: his gait distance is unchanged. He may be shoved off
       // another man's ground by body separation, but never farther than one body gap.
       if (!body.moving) {
