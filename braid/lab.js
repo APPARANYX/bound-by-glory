@@ -347,6 +347,11 @@
       cam.mul = 1;
     }
     fitBacking();
+    /* On a phone the map starts filling the screen (a portrait screen
+       showing the whole square map would be two-thirds empty); pinch out
+       or Y on the controller for the whole map. */
+    if (document.documentElement.classList.contains('mobile') && cam.mul === 1)
+      zoomTo(Math.max(VW, VH) / Math.min(VW, VH));
     syncZoomSelect();
     el('compareResults').textContent = '';
     state.b = null;
