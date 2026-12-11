@@ -1,0 +1,16 @@
+{
+  "benchmark": "standard",
+  "ref": "claude/project-thread-21i9dp",
+  "seed": "907-fresh-20261210",
+  "seeds": "60",
+  "battle_type": "us-defend",
+  "query_off": "strategicInterception=0&orderDirectionsOpen=0",
+  "query_on": "strategicInterception=0",
+  "ref_off": "2ecd5cf8521bc6d75a3fad67f5381ce80b562ab8",
+  "windows": "0+600",
+  "sim_seconds": "600",
+  "runner_pool": "github",
+  "origin_agent": "kit",
+  "correlation_id": "PR907R4-2ecd5cf8-open0",
+  "purpose": "PR #907 round4 widening isolation us-defend: head 2ecd5cf8 orderDirectionsOpen=0 (narrow S2) vs head default (widened), strategicInterception=0 both arms"
+}
