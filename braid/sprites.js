@@ -40,12 +40,14 @@
     g.lineJoin = 'round';
     g.stroke();
   }
-  /* The medic's marking, seen from above: a white disc on the helmet
-     with a red cross (the US aid man's helmet, the German Sanitäter's). */
-  function medicCross(g, x, y) {
-    ellipse(g, x, y, 2.1, 1.95, '#f1efe6', 'rgba(60,60,55,.5)');
-    limb(g, [x - 1.25, y, x + 1.25, y], '#c22f27', 0.75);
-    limb(g, [x, y - 1.2, x, y + 1.2], '#c22f27', 0.75);
+  /* The medic's marking, seen from above: a white cross on a green disc
+     on the helmet. Never the red cross on white: that emblem is protected
+     by the Geneva Conventions and national law, and may not be used in a
+     game. */
+  function medicMark(g, x, y) {
+    ellipse(g, x, y, 2.1, 1.95, '#2f7a45', 'rgba(20,40,25,.6)');
+    limb(g, [x - 1.25, y, x + 1.25, y], '#f1efe6', 0.75);
+    limb(g, [x, y - 1.2, x, y + 1.2], '#f1efe6', 0.75);
   }
   function make(side, stance, role, frame) {
     var key = [side, stance, role, frame].join(':');
@@ -102,7 +104,7 @@
     }
     ellipse(g, 0.5, headY + 0.7, 3.9, 3.5, 'rgba(0,0,0,.25)');
     ellipse(g, 0, headY, 3.7, 3.4, p.helmet, '#303a2e');
-    if (role === 4) medicCross(g, 0, headY);
+    if (role === 4) medicMark(g, 0, headY);
     else ellipse(g, -1, headY - 1, 2.3, 1.8, 'rgba(194,202,151,.16)');
     limb(g, [-2.8, headY + 1.6, 0, headY + 2.2, 2.8, headY + 1.6], p.shade, 0.7);
     if (role === 3) limb(g, [-1, 4, 0, 3.3, 1, 4], p.web, 0.8);
@@ -258,7 +260,7 @@
     // Head turned to one side; helmet on (variants 0 and 1) or bare head.
     if (variant < 2) {
       ellipse(g, 0.8 * flip, -8.4, 3.6, 3.3, p.helmet, '#303a2e');
-      if (role === 4) medicCross(g, 0.8 * flip, -8.4);
+      if (role === 4) medicMark(g, 0.8 * flip, -8.4);
       else ellipse(g, 0, -9.2, 2.1, 1.6, 'rgba(194,202,151,.12)');
     } else {
       ellipse(g, 0.8 * flip, -8.2, 2.7, 2.9, blast ? '#5d4436' : '#a88c6e', '#5d4a3a');
