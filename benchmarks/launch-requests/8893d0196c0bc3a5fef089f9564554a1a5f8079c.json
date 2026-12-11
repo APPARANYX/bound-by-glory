@@ -1,0 +1,17 @@
+{
+  "branch": "work/benchmark-launch/pr887t-causal-off",
+  "launch_parent_sha": "c18301cd71c0432d49b6e43ae41d50c247be4739",
+  "launch_sha": "8893d0196c0bc3a5fef089f9564554a1a5f8079c",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "archive/benchmark-source/c18301cd71c0432d49b6e43ae41d50c247be4739",
+  "request": {
+    "benchmark": "causal",
+    "query": "strategicInterception=0&stableStandDown=0",
+    "ref": "work/spec005-r4-review-fixes",
+    "seconds": "600",
+    "seeds": "20"
+  },
+  "schema_version": 1,
+  "source_ref": "work/spec005-r4-review-fixes",
+  "source_sha_at_archive": "c18301cd71c0432d49b6e43ae41d50c247be4739"
+}
