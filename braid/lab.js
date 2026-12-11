@@ -340,7 +340,8 @@
         recover: true,
         fewWindows: true,
         indoors: true,
-        windowPosts: true
+        windowPosts: true,
+        finishOff: true
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -353,6 +354,7 @@
       else if (v === 'all-windows') flags.fewWindows = false;
       else if (v === 'outdoors') flags.indoors = false;
       else if (v === 'no-window-posts') flags.windowPosts = false;
+      else if (v === 'no-finish-off') flags.finishOff = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
@@ -369,7 +371,8 @@
       recover: flags.recover,
       fewWindows: flags.fewWindows,
       indoors: flags.indoors,
-      windowPosts: flags.windowPosts
+      windowPosts: flags.windowPosts,
+      finishOff: flags.finishOff
     });
   }
 

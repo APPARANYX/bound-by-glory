@@ -171,7 +171,14 @@ function runCase(label, options, opts) {
       if (intent.move && intent.mode === 'dash') invariants.sprintFiring++;
       if (target) {
         sideShots.aimed++;
-        if (!shooter.visible || !shooter.visible.has(target.idx)) invariants.aimedWithoutVisible++;
+        /* A man down is never in visible: aimed fire at him is legal only as
+           the one this look saw lying within 25 m (finishOff, downSeen). */
+        if (
+          target.downed
+            ? shooter.downSeen !== target.idx
+            : !shooter.visible || !shooter.visible.has(target.idx)
+        )
+          invariants.aimedWithoutVisible++;
         if (!battle.los(target.x, target.z, shooter.x, shooter.z, target.stance, shooter.stance))
           invariants.reciprocalLos++;
       } else {

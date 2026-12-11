@@ -410,7 +410,7 @@
       culminations: 0
     };
     // Which echelon-specific features are on (world opts care / estimate).
-    this.flags = { care: true, estimate: true, recover: true };
+    this.flags = { care: true, estimate: true, recover: true, finishOff: true };
     this.culminated = []; // squad -> { obj, t }: the objective its attack culminated on
   }
 
@@ -674,6 +674,8 @@
     }
     var vis = o.visible || [];
     if (vis.length) f.sawAt[i] = this.t;
+    // The nearest enemy he sees lying wounded within 25 m (finishOff), or null.
+    (this.downEnemy || (this.downEnemy = []))[i] = o.downEnemy || null;
     /* A friendly casualty he knows of: seen, or heard calling for help. The
        world says which one is his to help; a new one is news. */
     if (o.casualty) {

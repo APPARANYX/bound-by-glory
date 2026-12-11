@@ -63,11 +63,16 @@
       RECOVER = CARE && opts.recover !== false,
       /* windowPosts:false: anyone in a room sees and shoots out of its
          windows, wherever he stands (see Terrain for the cover side). */
-      WINDOW_POSTS = opts.indoors !== false && opts.windowPosts !== false;
+      WINDOW_POSTS = opts.indoors !== false && opts.windowPosts !== false,
+      /* finishOff:false: a man down is nobody's target. On: an enemy who
+         sees him lying within 25 m, with nobody on his feet to shoot at,
+         finishes him. */
+      FINISH_OFF = CARE && opts.finishOff !== false;
     rt.flags.care = CARE;
     rt.flags.estimate = ESTIMATE;
     rt.flags.recover = RECOVER;
     rt.flags.windowPosts = WINDOW_POSTS;
+    rt.flags.finishOff = FINISH_OFF;
     rt.tactics = Tactics;
     rt.doctrine = Tactics.doctrine(opts.doctrine);
     var rng = new Braid.Rng((seed ^ 0x51f15e) >>> 0);
@@ -999,11 +1004,28 @@
         if (b.downed) continue; // out of the fight: no longer looks or reports
         var visible = [];
         var friends = [];
+        var downEnemy = null,
+          downD = 25;
         for (var c = 0; c < all.length; c++) {
           var o = all[c];
           if (o === b) continue;
-          // A man lying wounded is nobody's target and nobody's company.
-          if (o.downed) continue;
+          // A man lying wounded is nobody's company, and nobody's target
+          // unless FINISH_OFF: then the nearest enemy he sees lying within
+          // 25 m, in his field of view.
+          if (o.downed) {
+            if (FINISH_OFF && o.side !== b.side && b.role !== ROLE.medic) {
+              var dd0 = dist(b.x, b.z, o.x, o.z);
+              if (dd0 < downD) {
+                var dot0 =
+                  ((o.x - b.x) * Math.sin(b.heading) + (o.z - b.z) * Math.cos(b.heading)) / (dd0 || 1);
+                if ((dd0 <= 12 || dot0 >= 0.38) && los(b.x, b.z, o.x, o.z, b.stance, 'prone')) {
+                  downD = dd0;
+                  downEnemy = { sub: o.idx, x: o.x, z: o.z, d: dd0 };
+                }
+              }
+            }
+            continue;
+          }
           var d = dist(b.x, b.z, o.x, o.z);
           if (o.side === b.side) {
             if (d < 45) {
@@ -1046,6 +1068,7 @@
           stamina: b.stamina,
           grenade: noticedGrenade(b),
           visible: visible,
+          downEnemy: downEnemy,
           friends: friends,
           casualty: cas.length ? casualtyFor(b, cas) : null
         });
@@ -1054,6 +1077,7 @@
             return v.sub;
           })
         );
+        b.downSeen = downEnemy ? downEnemy.sub : -1;
       }
     }
 
@@ -1518,11 +1542,15 @@
          believed position. A man who is still turning holds his fire. */
       if (it.fire === 1 && it.target) {
         target = bodies[it.target];
-        if (!target || !target.alive || target.downed) return;
+        if (!target || !target.alive) return;
         /* Aimed fire needs him to see the man now (this step's perception),
            not a remembered sighting: otherwise the shot went to where the
-           enemy really was, which he did not know. */
-        if (!b.visible || !b.visible.has(target.idx)) return;
+           enemy really was, which he did not know. A man down only as the
+           one he sees lying near him (FINISH_OFF). */
+        if (
+          target.downed ? !FINISH_OFF || b.downSeen !== target.idx : !b.visible || !b.visible.has(target.idx)
+        )
+          return;
         if (Math.abs(angleDiff(b.heading, Math.atan2(target.x - b.x, target.z - b.z))) > 0.2) return;
         tx = target.x;
         tz = target.z;

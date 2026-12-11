@@ -2844,6 +2844,23 @@
         f.fireZ[c.i] = c.threat.z;
       }
     }
+    /* Nobody on his feet to shoot at, and an enemy lying wounded within
+       25 m in front of him (finishOff): he finishes him. The fighters come
+       first. */
+    var downE = rt.flags.finishOff && rt.downEnemy ? rt.downEnemy[c.i] : null;
+    if (
+      downE &&
+      I.fire[c.i] !== 1 &&
+      c.ammo > 0 &&
+      c.role !== ROLE.medic &&
+      name !== 'break' &&
+      name !== 'fallback' &&
+      name !== 'grenade'
+    ) {
+      I.fire[c.i] = 1;
+      I.target[c.i] = downE.sub;
+      c.aimAt = { sub: downE.sub, x: downE.x, z: downE.z, d: downE.d };
+    }
     var coverNow = c.contact ? coverFor(c) : null;
     /* Posture. Moving: what the move asked for (crawl is prone). Still and
        behind real cover: crouched behind it. Still, in contact, and nothing

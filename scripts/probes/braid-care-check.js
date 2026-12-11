@@ -12,6 +12,7 @@ const root = process.env.BRAID_ROOT
   : path.resolve(__dirname, '..', '..');
 const W = require(path.join(root, 'braid', 'world.js'));
 const Terrain = require(path.join(root, 'braid', 'terrain.js'));
+const Tactics = require(path.join(root, 'braid', 'tactics.js'));
 let failed = 0;
 function check(name, fn) {
   try {
@@ -75,7 +76,8 @@ check('a man bled to 20 hp goes down: alive, out of the fight, not a target', ()
   assert.equal(b.rt.actionName[man.idx], 'down');
   assert.equal(b.rt.i.alive[man.idx], 0);
   assert.equal(b.summary().alive.us, 5, 'a man down is not counted as fighting');
-  // A German at 30 m with him in view and an aimed intent: no shot leaves.
+  // A German at 30 m (beyond the 25 m finish-off range) with him in view and
+  // an aimed intent: no shot leaves.
   const g = ge[0];
   place(b, g, man.x, man.z + 30);
   g.heading = Math.PI;
@@ -87,6 +89,67 @@ check('a man bled to 20 hp goes down: alive, out of the fight, not a target', ()
   steps(b, 5);
   assert.equal(g.visible.has(man.idx), false, 'a man down is not perceived as a target');
   assert.equal(b.stats.shots, shots);
+});
+
+// A man down at 15 m in front of a German who has nobody standing in view.
+function finishFixture(opts) {
+  const { b, us, ge } = fixture(opts);
+  const man = us[2],
+    g = ge[0];
+  downMan(b, man, 0.01);
+  us.forEach(m => m !== man && place(b, m, 400, 400 + m.idx)); // the rest far off
+  place(b, g, man.x, man.z + 15);
+  g.heading = Math.PI;
+  b.rt.f.aimHeading[g.idx] = Math.PI;
+  b.rt.i.hasAim[g.idx] = 1;
+  steps(b, 2);
+  return { b, man, g };
+}
+
+check('finishOff: a German who sees a man down within 25 m, nobody standing, shoots him', () => {
+  const { b, man, g } = finishFixture();
+  assert.equal(g.downSeen, man.idx, 'he sees the man lying 15 m in front of him');
+  assert.equal(b.rt.downEnemy[g.idx].sub, man.idx, 'the runtime is told');
+  // Tactics: with no fighter in view he takes the man down as his aimed target.
+  const c = Tactics.context(b.rt, g.idx);
+  c.threat = null;
+  Tactics.post(c);
+  assert.equal(b.rt.i.fire[g.idx], 1);
+  assert.equal(b.rt.i.target[g.idx], man.idx);
+  // World: the aimed shot at him leaves.
+  const shots = b.stats.shots;
+  b.rt.i.fire[g.idx] = 1;
+  b.rt.i.target[g.idx] = man.idx;
+  steps(b, 5);
+  assert.ok(b.stats.shots > shots, 'a shot left');
+  // A medic does not.
+  const medicC = Tactics.context(b.rt, g.idx);
+  medicC.threat = null;
+  medicC.role = Tactics.ROLE.medic;
+  Tactics.post(medicC);
+  assert.equal(b.rt.i.fire[g.idx], 0, 'a medic never takes a man down as a target');
+});
+
+check('finishOff: a fighter in view comes first', () => {
+  const { b, man, g } = finishFixture();
+  const c = Tactics.context(b.rt, g.idx);
+  c.threat = { sub: 4, src: 0, seen: c.t, x: man.x + 3, z: man.z, d: 15.3, conf: 1 };
+  Tactics.post(c);
+  assert.equal(b.rt.i.target[g.idx], 4, 'he shoots the man on his feet');
+});
+
+check("finishOff:false: a man down is nobody's target", () => {
+  const { b, man, g } = finishFixture({ finishOff: false });
+  assert.equal(g.downSeen, -1);
+  const c = Tactics.context(b.rt, g.idx);
+  c.threat = null;
+  Tactics.post(c);
+  assert.equal(b.rt.i.fire[g.idx], 0);
+  const shots = b.stats.shots;
+  b.rt.i.fire[g.idx] = 1;
+  b.rt.i.target[g.idx] = man.idx;
+  steps(b, 5);
+  assert.equal(b.stats.shots, shots, 'no shot at him');
 });
 
 check('a man down and not dressed dies of his wounds, credited to the enemy', () => {
