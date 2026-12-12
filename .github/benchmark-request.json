@@ -1,0 +1,7 @@
+{
+  "benchmark": "causal",
+  "ref": "claude/s3-b2-survival-reception",
+  "seeds": "20",
+  "seconds": "600",
+  "query": "strategicInterception=0"
+}
