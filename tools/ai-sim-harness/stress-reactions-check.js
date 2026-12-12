@@ -995,12 +995,13 @@ test('a dazed freeze lasts its snapshotted duration even if he calms, then he re
 });
 
 test('a squad that is already retreating is not reacted for', () => {
-  const { ctx, s } = broke('?stressAct=freeze', [0, 0.9, 0], 100);
+  /* ?personalRetreat=0: the retreat is set by hand and reaches him at once (reception: retreat-reception-gap-check). */
+  const { ctx, s } = broke('?stressAct=freeze&personalRetreat=0', [0, 0.9, 0], 100);
   assert.equal(s.eng.state, 'freeze');
   ctx.us.state = 'retreat';
   tick(ctx, s, 0.3);
   assert.equal(s.eng.state, 'withdraw', 'the retreat outranks it');
-  const t2 = broke('?stressAct=freeze', [0, 0.9, 0], 100, {});
+  const t2 = broke('?stressAct=freeze&personalRetreat=0', [0, 0.9, 0], 100, {});
   t2.ctx.us.state = 'retreat';
   stressTo(t2.ctx, t2.s, 'broken');
   tick(t2.ctx, t2.s, 0.6);
@@ -1081,7 +1082,8 @@ test('a personal escape or trance charge survives a new squad retreat brief', ()
     ['flee', 'flee', [1, 0, 0]],
     ['rage', 'rage-charge', [0, 0, 1]]
   ]) {
-    const { ctx, s } = broke('?stressAct=' + act + '&rageTrance=1', temper, 20);
+    /* ?personalRetreat=0: the squad retreat is set by hand and reaches him at once. */
+    const { ctx, s } = broke('?stressAct=' + act + '&rageTrance=1&personalRetreat=0', temper, 20);
     load(ctx.r, 'battle/movement-resolver.js');
     const R = ctx.r.BattleMovementResolver;
     const destination = { x: s.root.position.x + 12, z: s.root.position.z };
@@ -1102,7 +1104,7 @@ test('a personal escape or trance charge survives a new squad retreat brief', ()
 });
 
 test('an ordinary rage charge still yields to squad retreat', () => {
-  const { ctx, s } = broke('?stressAct=rage&rageTrance=0', [0, 0, 1], 20);
+  const { ctx, s } = broke('?stressAct=rage&rageTrance=0&personalRetreat=0', [0, 0, 1], 20); // retreat set by hand
   load(ctx.r, 'battle/movement-resolver.js');
   const R = ctx.r.BattleMovementResolver;
   R.proposeCombat(s, { x: 12, z: 20 }, ctx.b, 'rage-charge', 1, { source: 'engagement' });

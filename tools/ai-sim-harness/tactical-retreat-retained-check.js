@@ -125,7 +125,8 @@ test('a controlled remnant briefed to a reconstitution rally is ordered to the r
 });
 
 test('?controllerRetreat=0 is the control: no fireteam orders, every man falls back to home', () => {
-  const w = world('&controllerRetreat=0');
+  /* With no retreat publication only the squad-state read moves the men: ?personalRetreat=0 (spec 004 S3). */
+  const w = world('&controllerRetreat=0&personalRetreat=0');
   run(w, 90, true);
   assert.equal(w.q._assembly.phase, 'to-rally');
   const g = goals(w);
@@ -158,7 +159,7 @@ test('a controlled squad whose morale recovered reforms on its rally point and l
   assert.notEqual(w.q.state, 'retreat', 'the squad rallied');
 });
 test('?controllerRetreat=0: the men walk home past their rally point and the squad stays in retreat', () => {
-  const w = rallyWorld('&controllerRetreat=0');
+  const w = rallyWorld('&controllerRetreat=0&personalRetreat=0');
   run(w, 60, true);
   assert.equal(w.q.state, 'retreat');
   assert.ok(w.r.BattleLeases.get(w.q, 'rally-recovery'), 'recovery still waits for a reform');

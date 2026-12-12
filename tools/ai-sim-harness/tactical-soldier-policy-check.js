@@ -487,7 +487,8 @@ test('a retained urgent cover bound is traced instead of a missing controller co
 });
 
 test('withdrawal traces only the branch that does not attempt close-target fire', () => {
-  const w = world(),
+  /* ?personalRetreat=0: the retreat is set by hand and reaches him at once (reception: retreat-reception-gap-check). */
+  const w = world('&personalRetreat=0'),
     events = [];
   w.r.BattleCausalInaction = { decision: (s, b, code) => events.push(code) };
   w.q.state = 'retreat';

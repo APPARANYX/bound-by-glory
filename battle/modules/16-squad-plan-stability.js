@@ -1044,6 +1044,15 @@
   /* The publish key of this man's movement record while he is still processing it, else null.
      pendingKey reads the one slot in place; without it (?pendingKeyRead=0) the slot comes from a
      full snapshot copy of all his records, which gives the same answer. */
+  /* The Command Reception signature of a personal movement publication. Under personal retreat (S3) the action and
+     urgency are part of it, so a retreat on an unchanged key and point is a new delivery (Kiro K6). */
+  function deliverySignature(publishKey, next, action, urgent) {
+    var PRD = root.BattlePersonalRetreat;
+    return (
+      movementSignature(publishKey, next) +
+      (PRD && PRD.enabled && PRD.enabled() ? '|' + (action || 'formation') + (urgent ? '!' : '') : '')
+    );
+  }
   function pendingMovementKey(CR, s, battle, scope) {
     if (CR.pendingKey) return CR.pendingKey(s, battle, 'movement', scope);
     var view = CR.snapshot && CR.snapshot(s, battle),
@@ -1085,7 +1094,17 @@
           dist(next, sq.baseHome) <= ORDER_PUBLISH_EPS
         );
       }
-      if (!(urgent && (root.SquadAI.isExtractionToHome(sq) || lostContact)))
+      /* Spec 004 S3: a man who saw his squad pull back or found himself cut off falls back on his own to the
+         last safe point he knew. The personal retreat owner (18b) must hold that fall-back for him. */
+      var PR = root.BattlePersonalRetreat,
+        personal = !!(
+          opt.personalFallBack &&
+          PR &&
+          PR.fallingBack(s, battle) &&
+          PR.fallBackPoint(s, battle) &&
+          dist(next, PR.fallBackPoint(s, battle)) <= ORDER_PUBLISH_EPS
+        );
+      if (!(urgent && (root.SquadAI.isExtractionToHome(sq) || lostContact || personal)))
         throw new Error(
           'Survival movement is restricted to remnant extraction or a disconnected retreat to a known base'
         );
@@ -1098,8 +1117,21 @@
       return commitPersonalMovement(s, next, publishKey, battle, urgent, stats);
     }
 
-    var scope = movementScope(s),
-      samePending = pendingMovementKey(CR, s, battle, scope) === String(publishKey || ''),
+    /* Spec 004 S3 (Kiro K6): under personal retreat a man hears a retreat only through an envelope whose
+       action says so, so the same key and point with a new action or urgency is a new delivery, both for
+       Command Reception's signature dedupe and for the pending-envelope freeze. Off: as before. */
+    var PRD = root.BattlePersonalRetreat,
+      byAction = !!(PRD && PRD.enabled && PRD.enabled()),
+      action = kind || 'formation',
+      scope = movementScope(s),
+      pendingNow = byAction && CR.peek ? CR.peek(s, battle, 'movement', scope) : null,
+      samePending =
+        pendingMovementKey(CR, s, battle, scope) === String(publishKey || '') &&
+        !(
+          byAction &&
+          pendingNow &&
+          (pendingNow.action !== action || !!(pendingNow.data && pendingNow.data.urgent) !== !!urgent)
+        ),
       adopted = CR.adoptedView && CR.adoptedView(s, battle, 'movement', scope);
 
     /* Freeze one replacement while this man is still processing it. Fireteam geometry may keep
@@ -1109,7 +1141,7 @@
       CR.publish(sq, battle, 'movement', [s], {
         scope: scope,
         action: kind || 'formation',
-        signature: movementSignature(publishKey, next),
+        signature: deliverySignature(publishKey, next, action, urgent),
         reason: reason || 'fireteam order',
         spatial: opt.reference === 'none' ? false : true,
         reference: opt.reference || 'point',
@@ -1124,6 +1156,13 @@
       });
       adopted = CR.adoptedView && CR.adoptedView(s, battle, 'movement', scope);
     }
+
+    /* Spec 004 S3: his own fall-back (18b) holds until 18b ends it, which it does when he adopts a newer
+       order or a squadmate is back. Re-committing the order he adopted before it would write over the
+       fall-back while 18b still holds it (#916 first-contact writer ping-pong). The envelope above is still
+       published, so he can hear and adopt the new order. ?personalRetreat=0 never falls back. */
+    var PRH = root.BattlePersonalRetreat;
+    if (s._survivalMovementKey === 'personal-fall-back' && PRH && PRH.fallingBack(s, battle)) return false;
 
     /* If survival fallback replaced the last adopted tactical order, do not resurrect that stale
        order while the first post-extraction command is still pending. Only the newest personally
@@ -2873,8 +2912,35 @@
     onBattleRestart: start,
     onCommanderTick: commanderTick
   });
+  /* Spec 004 S3: the one entry for a man's own fall-back (module 18b), through the survival publication.
+     18b decides inside Engagement's per-soldier update, but the publication and its destination writes are
+     Squad Command's, so they are attributed here, as controllerMovementOwner does for controller orders.
+     Under the Engagement context module 36 read his fall-back and the next controller order as two owners
+     (A > B > A writer ping-pong; #916 first-contact, mini-meeting-676-002 half). */
+  function personalFallBack(s, battle, next) {
+    var sq = s && s.squad;
+    if (!sq || !battle || s.dead || s.isPlayer || !point(next)) return false;
+    return controllerMovementOwner('Meso personal fall-back', function () {
+      return publishPersonalMovement(
+        sq,
+        battle,
+        s,
+        point(next),
+        'personal-fall-back',
+        true,
+        'retreat',
+        'soldier initiative: fall back to the last safe point he knew',
+        publishStats(battle),
+        { survivalFallback: true, personalFallBack: true }
+      );
+    });
+  }
+
   root.BattleSquadStability = {
     version: '1.9-m3c-leaderless-intent',
+    /* Read-only: the delivery signature a personal movement publication carries (pure). */
+    deliverySignature: deliverySignature,
+    personalFallBack: personalFallBack,
     /* The owner entry for a controller's personal movement order (13b); see controllerMove above. */
     /* The Squad Leader asks the General for a new task (hold, support and regroup missions only). */
     requestReview: requestReview,

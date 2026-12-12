@@ -304,14 +304,20 @@
         s.incapacitated ||
         battle.winner ||
         !p ||
-        ((q.state === 'retreat' || q.commandPhase === 'retreat') &&
+        /* Spec 004 S3 (Kiro K5): a man who has not heard the retreat keeps his cover; 18b answers for him
+           (off: the squad-state read). */
+        ((root.BattlePersonalRetreat
+          ? root.BattlePersonalRetreat.retreating(s, battle)
+          : q.state === 'retreat' || q.commandPhase === 'retreat') &&
           !(
             e.kind === 'controller' &&
             root.BattleSquadStability &&
             root.BattleSquadStability.controllerBound &&
             root.BattleSquadStability.controllerBound.role(s, battle)
           )) ||
-        q.commandPhase === 'regroup' ||
+        (root.BattlePersonalRetreat
+          ? root.BattlePersonalRetreat.regrouping(s, battle)
+          : q.commandPhase === 'regroup') ||
         (root.BattleTacticalPositions && root.BattleTacticalPositions.current(s))
       )
         return false;

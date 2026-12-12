@@ -2,7 +2,9 @@
 'use strict';
 const assert = require('assert');
 const H = require('./harness');
-const r = H.bootstrap(),
+/* ?personalRetreat=0: this unit check sets the squad's retreat by hand and asks Engagement's state rules, not whether
+   the order reached him (retreat-reception-gap-check.js owns that). */
+const r = H.bootstrap({ search: '?personalRetreat=0' }),
   E = r.BattleEngagement;
 assert(E.states && E.requestState, 'Engagement declares states and owns external state requests');
 const b = H.makeBattle(r, { seed: +(process.env.HARNESS_SEED || 12345) });

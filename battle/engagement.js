@@ -1179,10 +1179,16 @@
        and a man coming off a retreat re-decides instead of resuming a stale firefight state. */
     if (e.fledPhase) return fledTick(s, battle);
     if (entranced(s) && reaction(s, battle)) return; // the trance outranks his squad's retreat, as a flee does
+    /* Spec 004 S3: his own retreat (heard, seen or cut off), worked out by module 18b this tick. */
+    var PR = root.BattlePersonalRetreat,
+      personal = !!(PR && PR.enabled());
+    if (personal) PR.update(s, battle);
     if (
       s.squad &&
-      (s.squad.state === 'retreat' || s.squad.commandPhase === 'retreat') &&
-      !controllerBoundRole(s, battle)
+      (personal
+        ? PR.retreating(s, battle) && !controllerBoundRole(s, battle)
+        : (s.squad.state === 'retreat' || s.squad.commandPhase === 'retreat') &&
+          !controllerBoundRole(s, battle))
     ) {
       if (reactionState(s) === 'freeze') finishFreeze(s, battle, 'squad-retreat');
       e.withdrawPoint = null;
@@ -1499,8 +1505,9 @@
   /* The squad's retreat (Meso owns its movement). The local break-contact withdrawal that legacy decide()
      chose was deleted in Phase E E3b. */
   function withdraw(s, battle) {
-    var e = state(s);
-    if (!(s.squad && s.squad.state === 'retreat')) {
+    var e = state(s),
+      PR = root.BattlePersonalRetreat;
+    if (!(PR && PR.enabled() ? PR.retreating(s, battle, true) : s.squad && s.squad.state === 'retreat')) {
       transition(s, battle, 'advance', 0, 'retreat ended');
       return advance(s, battle);
     }
@@ -1994,7 +2001,11 @@
       !s.squad ||
       !TC ||
       !TC.controls(battle, s.squad) ||
-      ((s.squad.state === 'retreat' || s.squad.commandPhase === 'retreat') &&
+      /* Spec 004 S3 (Kiro K5): only a man who has heard the retreat (or is falling back) stops taking new
+         controller tasks; 18b answers, and off it is the squad-state read. */
+      ((root.BattlePersonalRetreat
+        ? root.BattlePersonalRetreat.retreating(s, battle)
+        : s.squad.state === 'retreat' || s.squad.commandPhase === 'retreat') &&
         !controllerBoundRole(s, battle)) ||
       reacting(s) ||
       controllerCombatTasks.has(s)

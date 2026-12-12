@@ -177,6 +177,8 @@ function bootstrap(opts) {
     /* Behavior-neutral command receipt/adoption telemetry; later phases may gate on it. */
     load(root, 'battle/modules/18-command-reception.js');
     load(root, 'battle/modules/18a-execution-outcome.js');
+    /* Spec 004 S3: a man's own retreat (heard, seen or cut off); ?personalRetreat=0 is the squad-state read. */
+    load(root, 'battle/modules/18b-personal-retreat.js');
     /* Tactical callouts (`?callouts=1`): inert unless the flag is on. */
     load(root, 'battle/modules/09-tactical-callouts.js');
     /* The tactical controller and its providers, as the page loads them (the only tactical AI since
