@@ -23,6 +23,10 @@
    squadmate who is not falling back, or a squadmate comes within voice range. A released controller
    order is never resurrected (16's controllerReleaseFinal rule still applies).
 
+   Cleanup (b2, Ivan #863 B1a-B4; ?survivalReception=0): a remnant's extraction home reaches him through Command
+   Reception; a man cut off from an extracting squad falls back to its extraction home, not a field safe point; a
+   fall-back ends on arrival, and every end clears 16's survival key so his next adopted order takes him.
+
    Owns the per-man personal retreat record (a WeakMap, no soldier or squad field). Reads Command
    Reception, Engagement, the callout channel, positions and line of sight. Draws no combat RNG: spreads
    come from a hash of the soldier and the look, as Command Reception's do. */
@@ -32,7 +36,8 @@
 
   var SEARCH = typeof location !== 'undefined' ? location.search || '' : '',
     ON = !/[?&]personalRetreat=(?:0|off|false)(?:&|#|$)/i.test(SEARCH);
-  var FALL_BACK_KEY = 'personal-fall-back';
+  var FALL_BACK_KEY = 'personal-fall-back',
+    ARRIVE = 3; // metres: his fall-back has reached its point (b2, B3)
 
   /* Engagement states in which a man is not free to look around: down, moving under fire, reacting
      to stress, throwing or already pulling back. */
@@ -98,7 +103,8 @@
         seen: null,
         knownWithdrawing: {},
         looks: 0,
-        fallBack: null
+        fallBack: null,
+        arrived: null
       };
       records.set(s, r);
     }
@@ -233,8 +239,19 @@
     if (d && d.sameSquad) r.heardAt = Math.max(r.heardAt, d.at);
   }
 
+  function survivalReception() {
+    var Q = root.BattleSquadStability;
+    return !!(Q && Q.survivalReception && Q.survivalReception());
+  }
   function knownSafePoint(s, r) {
-    var sq = s.squad || {};
+    var sq = s.squad || {},
+      S = root.SquadAI;
+    /* (b2, B1a): a man cut off from a remnant extracting home falls back to its extraction home, which every man of
+       the squad knows; a field safe point would leave him short of base and the squad could never reconstitute. */
+    if (survivalReception() && S && S.isExtractionToHome && S.isExtractionToHome(sq)) {
+      var home = copy(S.extractionHome ? S.extractionHome(sq) : sq.home);
+      if (home) return home;
+    }
     return copy(r.safePoint) || copy(sq.baseHome) || copy(sq.home);
   }
   /* Stamp the squad's safe point whenever he adopts a new movement order (the last one he received). */
@@ -250,6 +267,7 @@
     r.adopted = sig;
     if (sig === '/') return; // nothing adopted yet: he knows no safe point
     r.safePoint = copy(s.squad && s.squad.safePoint);
+    r.arrived = null; // a new order: wherever he waited, he is under orders again
     /* FR-014: any new order he adopts ends his isolation. */
     if (fresh && r.fallBack) end(s, battle, r, 'new order adopted');
     /* An order heard is word from his squad, and it is newer than any withdrawal he already knew of: those
@@ -275,6 +293,12 @@
   function start(s, battle, r, cause, detail) {
     var point = knownSafePoint(s, r);
     if (!point) return false;
+    /* (b2, B3; Kiro #917): already where he would fall back to, there is nothing to fall back to: he waits there. */
+    if (survivalReception() && dist(pos(s), point) <= ARRIVE) {
+      r.arrived = { point: point, at: battle.time };
+      r.look = r.call = r.seen = null;
+      return false;
+    }
     r.fallBack = { cause: cause, since: battle.time, point: point, detail: detail || '' };
     /* The withdrawal he acts on stays known: once this fall-back ends it does not send him back again; only
        a mate who stops and then pulls back again does (Kiro K1, Kit #916: 2,752 one-tick re-triggers). */
@@ -289,12 +313,16 @@
   }
   function end(s, battle, r, why) {
     if (!r.fallBack) return;
+    if (why === 'arrived') r.arrived = { point: copy(r.fallBack.point), at: battle.time };
     r.fallBack = null;
     r.look = null;
     r.call = null;
     r.seen = null;
     r.lastLookAt = battle.time;
     tally(battle, 'ended:' + why);
+    /* (b2, B3): the survival key is 16's; it clears so his next adopted order can take him. */
+    var Q = root.BattleSquadStability;
+    if (Q && Q.endPersonalFallBack) Q.endPersonalFallBack(s);
   }
 
   /* One look around: (a) a squadmate in sight who is not pulling back. */
@@ -343,6 +371,9 @@
     stamp(s, battle, r);
     if (r.fallBack) {
       if (squadSurvivalMove(s)) return end(s, battle, r, 'squad retreat movement');
+      /* (b2, B3): he has got there; he waits for orders. */
+      if (survivalReception() && dist(pos(s), r.fallBack.point) <= ARRIVE)
+        return end(s, battle, r, 'arrived');
       /* FR-014: a squadmate in voice range, or one in sight who is not pulling back, ends it. */
       var vr = voiceRange(),
         p = pos(s),
@@ -364,6 +395,15 @@
         }
       } else r.look = null;
       return;
+    }
+    /* (b2, B3; Kiro #917: 27 cut-off/arrived cycles in 20 s for a lone man at home): once he has arrived he waits for
+       orders. No checklist, no callouts, no new fall-back until he adopts an order or moves away from that point. */
+    if (r.arrived) {
+      if (dist(pos(s), r.arrived.point) > 2 * ARRIVE) r.arrived = null;
+      else {
+        r.look = r.call = r.seen = null;
+        return;
+      }
     }
     /* Already pulling back on his squad's word, or moving in its covered retreat: nothing to work out. */
     var Q = root.BattleSquadStability;
@@ -467,6 +507,7 @@
       fallBack: r.fallBack ? Object.assign({}, r.fallBack, { point: copy(r.fallBack.point) }) : null,
       safePoint: copy(r.safePoint),
       looking: !!r.look,
+      arrived: r.arrived ? { point: copy(r.arrived.point), at: r.arrived.at } : null,
       calling: r.call ? r.call.id : null,
       seen: r.seen ? Object.assign({}, r.seen) : null,
       lastLookAt: r.lastLookAt,

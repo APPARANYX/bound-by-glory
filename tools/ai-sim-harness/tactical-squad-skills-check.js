@@ -171,8 +171,10 @@ test('S1d: scouts move and the main body holds at its receipt position without s
   assert.equal(record(w, body).envelopeId, envelope);
 });
 
+/* ?survivalReception=0: the owned direct-commit survival exception. Under the default (S3 cleanup b2) extraction goes
+   through Command Reception; retreat-reception-gap-check.js covers that. */
 test('S1f: remnant extraction uses the owned survival exception and releases it at handoff', () => {
-  const w = world();
+  const w = world('&survivalReception=0');
   w.q.members.slice(4).forEach(s => (s.dead = true));
   w.q.state = w.q.commandPhase = 'retreat';
   dispatch(w);
@@ -206,10 +208,20 @@ function fledMan(extra = '') {
   assert.notEqual(lone, w.q);
   return { w, s, lone };
 }
+/* Squad Leader ticks until his extraction has reached him: under S3 cleanup (b2) he hears it from himself after his
+   processing time instead of on the first tick (?survivalReception=0: the first tick). */
+function untilHeard(w, s, lone, done) {
+  w.r.SquadAI.updateSquad(lone, w.b);
+  for (let i = 0; i < 40 && !done(); i++) {
+    w.b.time += 0.15;
+    w.r.SquadAI.updateSquad(lone, w.b);
+  }
+}
 test("a fled man's lone squad is the controller's from creation; its extraction carries a controller key", () => {
   const { w, s, lone } = fledMan();
   assert.equal(w.TC.controls(w.b, lone), true);
-  w.r.SquadAI.updateSquad(lone, w.b);
+  const home = w.r.SquadAI.extractionHome(lone);
+  untilHeard(w, s, lone, () => !!s._fireteamDestination && s._fireteamDestination.x === home.x);
   assert.match(String(s._fireteamPublishKey), /^controller:/);
   assert.deepEqual(s._fireteamDestination, w.r.SquadAI.extractionHome(lone));
 });
@@ -221,19 +233,26 @@ test('controllerTakeNew=0 restores the wait for the General tick (no order befor
   assert.equal(s._fireteamPublishKey, before, 'no Squad Leader extraction for a squad nobody has taken');
 });
 test('an interrupted retreat order is asked for again, so the man keeps his homeward destination', () => {
-  const { w, s, lone } = fledMan();
-  const home = w.r.SquadAI.extractionHome(lone);
-  w.r.SquadAI.updateSquad(lone, w.b);
-  w.TC.interrupt(w.b, lone, s.id, 'soldier-reaction:cower');
-  assert.equal(s._fireteamDestination, null, 'the interrupt ends the controller order at its owner');
-  w.b.time += 0.15;
-  w.r.SquadAI.updateSquad(lone, w.b);
-  assert.deepEqual(s._fireteamDestination, home);
-  assert.match(String(s._fireteamPublishKey), /^controller:/);
-  assert.deepEqual(s.orderDestination, home);
+  for (const q of ['&survivalReception=0', '']) {
+    const { w, s, lone } = fledMan(q);
+    const home = w.r.SquadAI.extractionHome(lone),
+      atHome = () => !!s._fireteamDestination && s._fireteamDestination.x === home.x;
+    untilHeard(w, s, lone, atHome);
+    w.TC.interrupt(w.b, lone, s.id, 'soldier-reaction:cower');
+    /* Off: the survival order ends at its owner at once. Default (b2): it is an ordinary adopted order, so the ended
+       controller order stays his until he hears its release or replacement (receipt-gated release, R5b). */
+    if (q) assert.equal(s._fireteamDestination, null, 'the interrupt ends the controller order at its owner');
+    else assert.deepEqual(s._fireteamDestination, home, 'he keeps going home until he hears the release');
+    w.b.time += 0.15;
+    untilHeard(w, s, lone, atHome);
+    assert.deepEqual(s._fireteamDestination, home);
+    assert.match(String(s._fireteamPublishKey), /^controller:/);
+    assert.deepEqual(s.orderDestination, home);
+  }
 });
+/* With the direct-commit survival path (?survivalReception=0), as the rollback it restores was written against. */
 test('controllerRetreatReask=0 restores the old stop after an interrupt', () => {
-  const { w, s, lone } = fledMan('&controllerRetreatReask=0');
+  const { w, s, lone } = fledMan('&controllerRetreatReask=0&survivalReception=0');
   w.r.SquadAI.updateSquad(lone, w.b);
   w.TC.interrupt(w.b, lone, s.id, 'soldier-reaction:cower');
   for (let i = 0; i < 3; i++) {
