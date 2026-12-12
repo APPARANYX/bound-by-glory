@@ -2037,6 +2037,12 @@
   "tools/ai-sim-harness/squad-command-stack.js",
   "tools/ai-sim-harness/squad-plan-fixture.js"
  ],
+ "tools/ai-sim-harness/corpse-spacing-check.js": [
+  "battle/battle-sim.js",
+  "battle/core-runtime.js",
+  "battle/soldier.js",
+  "battle/terrain-features.js"
+ ],
  "tools/ai-sim-harness/cover-positions-check.js": [
   "battle/battle-navigation.js",
   "battle/battle-sim.js",

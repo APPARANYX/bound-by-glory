@@ -741,7 +741,7 @@
       rot(r.shinR, 0.52, 0, 0, k);
       s.poseRoot.rotation.z = damp(s.poseRoot.rotation.z, side * 1.42 * ease, k);
       s.poseRoot.rotation.x = damp(s.poseRoot.rotation.x, front * 1.26 * ease, k);
-      s.poseRoot.position.y = damp(s.poseRoot.position.y, -0.24 * ease, k);
+      s.poseRoot.position.y = damp(s.poseRoot.position.y, -0.24 * ease + (s._corpseLift || 0), k);
       return;
     }
 
@@ -871,6 +871,83 @@
     h ^= h >>> 16;
     return h >>> 0;
   }
+  /* #869 (Ivan's call E): corpses were drawn through one another, and a living man could stand on one. When a
+     man dies his drawn body moves to the nearest free spot within 0.6 m of where he fell: clear of other corpses,
+     of living men and of solid cover. Presentation only: his root position (what every reader and same-seed hash
+     uses) stays where he fell; only the pose root under it is offset. Deterministic (his death hash picks the
+     search's starting bearing), no RNG draw. ?corpseSpacing=0 leaves the body where he fell. */
+  var CORPSE_SPACING = !/[?&]corpseSpacing=(?:0|off|false)(?:&|#|$)/i.test(
+      (root.location && root.location.search) || ''
+    ),
+    CORPSE_REACH = 0.6,
+    CORPSE_GAP = 0.9,
+    LIVING_GAP = 0.55,
+    CORPSE_RADIUS = 0.35;
+  function corpseSpotScore(battle, soldier, p) {
+    var men = [].concat(
+        (battle._roster && battle._roster.us) || [],
+        (battle._roster && battle._roster.ge) || []
+      ),
+      worst = Infinity;
+    for (var i = 0; i < men.length; i++) {
+      var m = men[i];
+      if (!m || m === soldier || !m.root) continue;
+      var at = m.dead ? m._corpseAt : m.root.position;
+      if (!at) continue;
+      var d = Math.hypot(at.x - p.x, at.z - p.z) - (m.dead ? CORPSE_GAP : LIVING_GAP);
+      if (d < worst) worst = d;
+    }
+    var T = root.BattleTerrainFeatures,
+      fps = battle.obstacles && battle.obstacles.__physicalFootprints;
+    if (
+      T &&
+      T.placementClear &&
+      fps &&
+      !T.placementClear(fps, { shape: 'circle', x: p.x, z: p.z, radius: CORPSE_RADIUS }, 0)
+    )
+      worst = Math.min(worst, -1);
+    return worst;
+  }
+  function separateCorpse(soldier, battle) {
+    if (!soldier || !soldier.root || !battle) return null;
+    var fell = { x: +soldier.root.position.x, z: +soldier.root.position.z };
+    if (!CORPSE_SPACING || !soldier.poseRoot) {
+      soldier._corpseAt = fell;
+      return fell;
+    }
+    var start = ((deathHash(soldier) >>> 5) % 360) * (Math.PI / 180),
+      best = fell,
+      bestScore = corpseSpotScore(battle, soldier, fell);
+    for (var ring = 1; ring <= 2 && bestScore < 0; ring++)
+      for (var k = 0; k < 8; k++) {
+        var a = start + (k * Math.PI) / 4,
+          r = (CORPSE_REACH * ring) / 2,
+          p = { x: fell.x + Math.sin(a) * r, z: fell.z + Math.cos(a) * r },
+          sc = corpseSpotScore(battle, soldier, p);
+        if (sc > bestScore + 1e-9) {
+          best = p;
+          bestScore = sc;
+          if (sc >= 0) break;
+        }
+      }
+    soldier._corpseAt = best;
+    var wx = best.x - fell.x,
+      wz = best.z - fell.z;
+    if (wx || wz) {
+      /* World offset into the root's frame (Babylon left-handed yaw, and the role's uniform scale). */
+      var yaw = +soldier.root.rotation.y || 0,
+        sc0 = (soldier.root.scaling && +soldier.root.scaling.x) || 1,
+        c = Math.cos(yaw),
+        sn = Math.sin(yaw);
+      soldier.poseRoot.position.x = (wx * c - wz * sn) / sc0;
+      soldier.poseRoot.position.z = (wx * sn + wz * c) / sc0;
+      if (battle.heightAt) {
+        var dy = (+battle.heightAt(best.x, best.z) || 0) - (+battle.heightAt(fell.x, fell.z) || 0);
+        soldier._corpseLift = dy / sc0;
+      }
+    }
+    return best;
+  }
   function kill(soldier) {
     if (!soldier || soldier.dead) return;
     soldier.dead = true;
@@ -902,6 +979,7 @@
     setCrouch: setCrouch,
     setProne: setProne,
     kill: kill,
+    separateCorpse: separateCorpse,
     triggerAnimation: trigger,
     bindAnimationBackend: bindAnimationBackend
   };

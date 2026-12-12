@@ -47,6 +47,35 @@ const gunner = { id: 11, _fbx: { lib: { file: 'us-gunner.fbx' } } };
 assert.equal(api.modelForSoldier(scout), 'us-scout.fbx');
 assert.equal(api.modelForSoldier(gunner), 'us-gunner.fbx');
 assert.equal(api.modelForSoldier({}), null);
+
+/* #869 (Ivan's call D): the truck rests on the plane through its four wheel contacts, not on the terrain
+   height at its centre. On a 10% grade along its heading the nose pitches up and both ends touch; across a
+   cross-slope it rolls; on flat ground it is level. Presentation only (pure pose). */
+{
+  assert.equal(typeof api.groundPose, 'function', 'the four-contact ground pose is exposed');
+  assert.equal(api.truckGrounding(), true, 'grounding is on by default');
+  const front = 1.86,
+    rear = -1.86,
+    half = 0.9;
+  const flat = api.groundPose(() => 3, 10, 20, 0.4, front, rear, half);
+  assert.ok(Math.abs(flat.y - 3) < 1e-9 && Math.abs(flat.pitch) < 1e-9 && Math.abs(flat.roll) < 1e-9, 'level on flat ground');
+  /* Heading +z (yaw 0) up a 10% grade in z. */
+  const grade = (x, z) => 0.1 * z;
+  const up = api.groundPose(grade, 0, 50, 0, front, rear, half);
+  assert.ok(Math.abs(up.y - 5) < 1e-9, 'body height on the plane under its origin');
+  assert.ok(up.pitch < -0.09 && up.pitch > -0.11, 'nose up the slope (left-handed: negative x rotation): ' + up.pitch);
+  /* Each wheel contact lies on the terrain: rotate the contact offsets by the pose and compare. */
+  const dz = front * Math.cos(up.pitch),
+    dy = -front * Math.sin(up.pitch);
+  assert.ok(Math.abs(up.y + dy - grade(0, 50 + dz)) < 0.01, 'front tyres touch the ground');
+  assert.ok(Math.abs(up.y - dy - grade(0, 50 - dz)) < 0.01, 'rear tyres touch the ground');
+  /* The old centre-only pose leaves the low end above the terrain: the reported float, here 0.19 m. */
+  assert.ok(grade(0, 50 - 1.86) < 5 - 0.18, 'fixture: a level body at centre height floats at the rear');
+  /* Cross-slope: the right side (+x for yaw 0) higher. */
+  const side = api.groundPose((x, z) => 0.2 * x, 0, 0, 0, front, rear, half);
+  assert.ok(side.roll > 0.19 && side.roll < 0.21, 'rolls with the cross-slope: ' + side.roll);
+  assert.ok(Math.abs(side.pitch) < 1e-9);
+}
 const actualSeat = {
   vehicleId: 'squad/10',
   seatIndex: 2,
