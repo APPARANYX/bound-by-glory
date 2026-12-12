@@ -1,0 +1,26 @@
+{
+  "branch": "work/benchmark-launch/pr900-gedef",
+  "launch_parent_sha": "a91da309c0994dd6382355efcfbf8aa28d322bed",
+  "launch_sha": "917b547061ee265f982ceee74b764181798ef691",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "archive/benchmark-source/a91da309c0994dd6382355efcfbf8aa28d322bed",
+  "request": {
+    "battle_type": "ge-defend",
+    "benchmark": "standard",
+    "correlation_id": "PR900-a91da309",
+    "origin_agent": "kit",
+    "purpose": "PR #900 R4 release-reorder gate, ge-defend, main 046a10f9+stableStandDown=0 vs head a91da309, same seed as #887 pinned",
+    "query_off": "strategicInterception=0&stableStandDown=0",
+    "query_on": "strategicInterception=0",
+    "ref": "work/spec005-r4-release-reorder-fix",
+    "ref_off": "046a10f9773f708024f7398b91f9d883c727585c",
+    "runner_pool": "github",
+    "seed": "887t-fresh-20261209",
+    "seeds": "60",
+    "sim_seconds": "600",
+    "windows": "0+600"
+  },
+  "schema_version": 1,
+  "source_ref": "work/spec005-r4-release-reorder-fix",
+  "source_sha_at_archive": null
+}
