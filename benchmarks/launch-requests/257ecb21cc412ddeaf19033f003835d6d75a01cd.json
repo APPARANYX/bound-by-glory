@@ -1,0 +1,26 @@
+{
+  "branch": "work/benchmark-launch/pr907r2-usdef",
+  "launch_parent_sha": "de3190446597c68aaf32862dd236d48580fa5cfa",
+  "launch_sha": "257ecb21cc412ddeaf19033f003835d6d75a01cd",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "archive/benchmark-source/de3190446597c68aaf32862dd236d48580fa5cfa",
+  "request": {
+    "battle_type": "us-defend",
+    "benchmark": "standard",
+    "correlation_id": "PR907R2-de319044",
+    "origin_agent": "kit",
+    "purpose": "PR #907 Spec 004 S2 re-gate round2, us-defend, main d411ac45+orderDirections=0 vs head de319044 default, strategicInterception=0 both arms",
+    "query_off": "strategicInterception=0&orderDirections=0",
+    "query_on": "strategicInterception=0",
+    "ref": "claude/project-thread-21i9dp",
+    "ref_off": "d411ac452b73b735a19f3f6f18cb3d1b286573c7",
+    "runner_pool": "github",
+    "seed": "907-fresh-20261210",
+    "seeds": "60",
+    "sim_seconds": "600",
+    "windows": "0+600"
+  },
+  "schema_version": 1,
+  "source_ref": "claude/project-thread-21i9dp",
+  "source_sha_at_archive": null
+}
