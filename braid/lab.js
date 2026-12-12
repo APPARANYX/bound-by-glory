@@ -1006,27 +1006,43 @@
     }
     drawPlayer(b);
   }
-  /* The player's man (player mode): a gold ring, his line of aim (to 120 m
-     while he steadies it, LT), and where a grenade would land. */
+  /* The player's man (player mode): a gold ring; the line his rounds go
+     down (his rifle: where his body faces, to 120 m while he steadies it
+     with LT); a fainter line where the stick points while he turns to it;
+     his magazine and reload; where a grenade would land. */
   function drawPlayer(b) {
     if (b !== state.a || b.rt.player < 0) return;
     var m = b.bodies[b.rt.ext[b.rt.player]],
       v = state.playerView;
     if (!m || !m.alive) return;
     ring(m.x, m.z, 2.2, 'rgba(240,200,110,.9)', 1.5);
-    if (!v) return;
-    var h = v.aim != null ? v.aim : m.heading || 0,
-      reach = v.long ? 120 : 9,
-      from = xy(m.x + Math.sin(h) * 1.2, m.z + Math.cos(h) * 1.2);
-    line(
-      from,
-      xy(m.x + Math.sin(h) * reach, m.z + Math.cos(h) * reach),
-      v.long ? 'rgba(240,200,110,.7)' : 'rgba(240,200,110,.45)',
-      1,
-      v.long ? [] : [3, 3]
-    );
-    if (v.grenade) {
-      line(from, xy(v.grenade.x, v.grenade.z), 'rgba(255,170,90,.55)', 1, [2, 4]);
+    var bore = m.heading || 0,
+      reach = v && v.long ? 120 : 30,
+      muzzle = xy(m.x + Math.sin(bore) * 1.2, m.z + Math.cos(bore) * 1.2);
+    if (m.role !== 4)
+      line(
+        muzzle,
+        xy(m.x + Math.sin(bore) * reach, m.z + Math.cos(bore) * reach),
+        v && v.long ? 'rgba(240,200,110,.8)' : 'rgba(240,200,110,.5)',
+        1
+      );
+    if (v && v.aim != null && Math.abs(Math.atan2(Math.sin(v.aim - bore), Math.cos(v.aim - bore))) > 0.03)
+      line(
+        xy(m.x + Math.sin(v.aim) * 1.2, m.z + Math.cos(v.aim) * 1.2),
+        xy(m.x + Math.sin(v.aim) * 12, m.z + Math.cos(v.aim) * 12),
+        'rgba(240,200,110,.35)',
+        1,
+        [2, 3]
+      );
+    if (m.role !== 4) {
+      var at = xy(m.x, m.z);
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = m.reload > 0 ? 'rgba(255,170,90,.95)' : 'rgba(240,200,110,.95)';
+      ctx.fillText(m.reload > 0 ? 'reloading' : m.ammo + ' / 8', at[0], at[1] + 2.2 * scale + 14);
+    }
+    if (v && v.grenade) {
+      line(muzzle, xy(v.grenade.x, v.grenade.z), 'rgba(255,170,90,.55)', 1, [2, 4]);
       ring(v.grenade.x, v.grenade.z, 2, 'rgba(255,170,90,.9)', 1.5);
     }
   }
@@ -1804,44 +1820,6 @@
       state.playerView = view || null;
       return !!b && b.rt.playerInput(p);
     },
-    /* The enemy in his sights: a man he sees, on his feet, within maxOff
-       radians of where his body faces (the world's aimed shot allows 0.2).
-       The nearest to the line, or null. */
-    sights: function (maxOff) {
-      var P = this.player();
-      if (!P || !P.body.visible) return null;
-      var m = P.body,
-        b = P.battle,
-        best = null,
-        bo = maxOff;
-      P.body.visible.forEach(function (idx) {
-        var o = b.bodies[b.rt.ext[idx]];
-        if (!o || !o.alive || o.downed || o.side === m.side) return;
-        var off = Math.abs(turnDiff(m.heading || 0, Math.atan2(o.x - m.x, o.z - m.z)));
-        if (off <= bo) {
-          bo = off;
-          best = { target: idx, d: Math.hypot(o.x - m.x, o.z - m.z) };
-        }
-      });
-      return best;
-    },
-    // How far along a heading the nearest enemy he knows of lies (within maxOff), or null.
-    rangeAlong: function (heading, maxOff) {
-      var P = this.player();
-      if (!P) return null;
-      var rt = P.battle.rt,
-        m = P.body,
-        best = null;
-      for (var k = 0; k < 8; k++) {
-        var j = P.idx * 8 + k;
-        if (rt.tr.sub[j] === -1 || rt.tr.conf[j] < 0.12 || rt.t - rt.tr.seen[j] > 30) continue;
-        var dx = rt.tr.x[j] - m.x,
-          dz = rt.tr.z[j] - m.z,
-          d = Math.hypot(dx, dz);
-        if (Math.abs(turnDiff(heading, Math.atan2(dx, dz))) <= maxOff && (best == null || d < best)) best = d;
-      }
-      return best;
-    },
     /* A man within reach (1.6 m) to help: for a medic one down, then one
        on his feet who is bleeding or hurt, then himself; for anyone else a
        man down to drag. { idx, id, treat } or null. */
@@ -1870,12 +1848,6 @@
       return best ? { idx: best.idx, id: best.id, treat: medic } : null;
     }
   };
-  function turnDiff(a, b) {
-    var d = b - a;
-    while (d > Math.PI) d -= Math.PI * 2;
-    while (d < -Math.PI) d += Math.PI * 2;
-    return d;
-  }
   // A living soldier on his feet of the given side at random, not the one excluded.
   function randomMan(b, side, not) {
     var men = b.order.filter(function (id) {

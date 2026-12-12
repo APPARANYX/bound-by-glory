@@ -487,7 +487,7 @@
     else if (!firing && !pl.grenade) pl.aim = null; // he faces the way he goes
     var aim = pl.aim != null ? pl.aim : firing || pl.grenade ? m.heading || 0 : null;
 
-    var p = { move: move, aim: aim, stance: pl.stance, fire: 0, target: -1, treat: -1, drag: -1 },
+    var p = { move: move, aim: aim, stance: pl.stance, fire: 0, treat: -1, drag: -1 },
       view = { aim: aim, long: aiming, grenade: null };
     if (pl.grenade) {
       var gh = aim != null ? aim : m.heading || 0;
@@ -509,22 +509,17 @@
       pl.thrown = null;
       toast('Not thrown: a wall beside him, or 5-40 m only · RB to try again', 1600);
     }
-    /* RT: a real trigger. At the man in his sights if there is one (the
-       world shoots only along the way his body faces), else into the
-       ground ahead: at the nearest enemy he knows of along that line, or
-       60 m out. A medic carries no rifle. */
-    if (firing && !pl.grenade && !pl.spent && m.role !== 4) {
-      var sight = c.sights(0.2);
-      if (sight) {
-        p.fire = 1;
-        p.target = sight.target;
-      } else {
-        var fh = aim != null ? aim : m.heading || 0,
-          fr = c.rangeAlong(fh, 0.35) || 60;
-        p.fire = 2;
-        p.fireX = m.x + Math.sin(fh) * fr;
-        p.fireZ = m.z + Math.cos(fh) * fr;
-      }
+    /* RT: a real trigger (main game playerFireRay). Held, the rifle fires
+       as fast as it cycles (0.7 s; the gunner's 0.2 s) until the magazine
+       is out; each round goes down the bore, where his body faces, and
+       hits what is on that line. Nothing picks a target for him. LT
+       steadies him: half the spread. A medic carries no rifle. */
+    p.steady = aiming;
+    if (firing && !pl.grenade && !pl.spent) {
+      if (m.role === 4) {
+        if (!pl.toldUnarmed) toast('A medic carries no rifle', 900);
+        pl.toldUnarmed = true;
+      } else p.fire = 3;
     }
     if (pl.care) {
       var cas = c.casualtyNear();

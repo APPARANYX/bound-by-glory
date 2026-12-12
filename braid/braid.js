@@ -168,6 +168,7 @@
     // The soldier the player controls (possess), -1 none, and his grenade throw in flight to the world.
     this.player = -1;
     this.playerThrow = null;
+    this.playerSteady = false;
     this.smokeResolvedAt = new Float64Array(cap);
     this.lastDirective = new Array(cap); // sender and issue time of the last directive obeyed
     this.reports = new Array(cap);
@@ -1447,8 +1448,9 @@
   };
   /* The player's intent for his man, every frame: move {x, z, mode} or
      null, aim (a heading) or null, stance 0 stand / 1 crouch / 2 prone,
-     fire 0 / 1 aimed at target / 2 suppression at fireX, fireZ, throwAt
-     {x, z} on the press that throws, treat / drag a casualty's index. */
+     fire 0, or 3 the trigger (a round down the bore, the world's
+     playerRound), steady (LT: aiming, a tighter group), throwAt {x, z} on
+     the press that throws, treat / drag a casualty's index. */
   Runtime.prototype.playerInput = function (p) {
     var i = this.player,
       I = this.i,
@@ -1461,12 +1463,9 @@
       I.hasAim[i] = 1;
     } else I.hasAim[i] = 0;
     if (p.stance === 0 || p.stance === 1 || p.stance === 2) I.stance[i] = p.stance;
-    I.fire[i] = p.fire === 1 || p.fire === 2 ? p.fire : 0;
-    I.target[i] = p.fire === 1 && p.target >= 0 ? p.target : -1;
-    if (p.fire === 2) {
-      f.fireX[i] = p.fireX;
-      f.fireZ[i] = p.fireZ;
-    }
+    I.fire[i] = p.fire === 3 ? 3 : 0;
+    I.target[i] = -1;
+    this.playerSteady = !!p.steady;
     /* A throw stands until the world has thrown it (one grenade fewer) or
        1.5 s pass: a press seen between two ticks is not lost. */
     if (p.throwAt)
@@ -1545,6 +1544,7 @@
     out.drag = I.drag[i];
     out.avoid = I.move[i] ? this.avoidPts[i] || null : null;
     out.direct = i === this.player; // the player steers: no route planned round walls for him
+    out.steady = out.direct && this.playerSteady; // and steadies his aim (LT)
     return out;
   };
 

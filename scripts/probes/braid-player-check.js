@@ -70,25 +70,107 @@ check('he walks where the stick points, and is not routed round walls for him', 
   assert.ok(b.terrain.free(man.x, man.z, 0.6));
 });
 
-check('RT at a man in his sights is an aimed shot at him', () => {
-  const { b, man } = played();
-  const foe = b.order.map(id => b.bodies[id]).find(m => m.side === 1 && m.alive);
-  // Put the German 40 m east in the open and turn him that way.
-  foe.x = man.x + 40;
-  foe.z = man.z;
-  for (const o of b.order.map(id => b.bodies[id]))
-    if (o !== man && o !== foe && Math.abs(o.z - man.z) < 3) o.z += 6;
-  const shots = [];
-  b.rt.playerInput({ aim: Math.PI / 2, stance: 0 });
-  steps(b, 15, () => b.rt.playerInput({ aim: Math.PI / 2, stance: 0 }));
-  if (!man.visible.has(foe.idx)) {
-    console.log('  (skipped: no sight line in this fixture)');
-    return;
+/* Frozen cognition on open ground: the played rifleman at (250, 150)
+   facing north, a German 40 m north, everyone else far off. */
+function range(opts) {
+  const b = W.createBattle(
+    Object.assign({ seed: 7, scenario: 'duel', duration: 600, variety: false }, opts || {})
+  );
+  b.rt.tactics = null;
+  const all = b.order.map(id => b.bodies[id]);
+  all.forEach((m, k) => {
+    m.x = 20 + (k % 10) * 6;
+    m.z = m.side ? 480 : 20;
+    m.previous = null;
+    b.rt.i.move[m.idx] = 0;
+    b.rt.i.fire[m.idx] = 0;
+  });
+  const man = all.find(m => m.side === 0 && m.role === 0),
+    foe = all.find(m => m.side === 1 && m.role === 0);
+  man.x = 250;
+  man.z = 150;
+  man.heading = 0;
+  foe.x = 250;
+  foe.z = 190;
+  foe.heading = Math.PI;
+  b.rt.possess(man.idx);
+  return { b, man, foe };
+}
+// Men kept standing and unhurt every tick, so each hit is counted once (by hitAt).
+function keepUp(b, m) {
+  m.hp = m.maxHp || 100;
+  m.bleedMinor = m.bleedMajor = 0;
+  m.alive = true;
+  m.downed = false;
+  m.stance = 'stand';
+  m.legHits = m.armHits = 0;
+  b.rt.i.alive[m.idx] = 1;
+}
+// Hold RT with the body facing `aim` for n ticks; the rounds fired and the hits on each man watched.
+function trigger(b, man, foe, aim, n, steady, also) {
+  const watch = [foe].concat(also || []),
+    hits = watch.map(() => 0),
+    s0 = b.rt.f.shotsFired[man.idx];
+  for (let k = 0; k < n; k++) {
+    man.ammo = 8; // a full magazine every tick: the test is the trigger, not the reload
+    watch.forEach(m => keepUp(b, m));
+    const at = watch.map(m => m.hitAt);
+    b.rt.playerInput({ aim, stance: 0, fire: 3, steady });
+    b.step();
+    watch.forEach((m, j) => {
+      if (m.hitAt !== at[j]) hits[j]++;
+    });
   }
-  const s0 = b.rt.f.shotsFired[man.idx];
-  steps(b, 30, () => b.rt.playerInput({ aim: Math.PI / 2, stance: 0, fire: 1, target: foe.idx }));
-  assert.ok(b.rt.f.shotsFired[man.idx] > s0, 'he fired');
-  assert.ok(shots);
+  return { shots: b.rt.f.shotsFired[man.idx] - s0, hits: hits[0], also: hits.slice(1) };
+}
+
+check('RT fires whenever the rifle is ready, wherever he points: no target, no facing rule', () => {
+  const { b, man, foe } = range();
+  // Pointing well away from the German (east): the rifle still fires, at its own rate.
+  const away = trigger(b, man, foe, Math.PI / 2, 80);
+  assert.ok(away.shots >= 10 && away.shots <= 12, '8 s at 0.7 s a round: ' + away.shots);
+  assert.equal(away.hits, 0, 'nothing on that line');
+  assert.equal(b.rt.i.target[man.idx], -1, 'no target is ever picked for him');
+});
+
+check('his rounds go where he points: on the German they hit him, 5 degrees off they miss', () => {
+  const on = range(),
+    off = range();
+  const a = trigger(on.b, on.man, on.foe, 0, 200, true),
+    m = trigger(off.b, off.man, off.foe, 0.09, 200, true);
+  assert.ok(a.hits >= 8, 'aimed at him, steady: ' + a.hits + ' hits of ' + a.shots);
+  assert.equal(m.hits, 0, '0.09 rad off at 40 m (3.6 m): ' + m.hits + ' hits of ' + m.shots);
+});
+
+check('steadying (LT) tightens the group', () => {
+  const s = range(),
+    h = range();
+  const st = trigger(s.b, s.man, s.foe, 0, 300, true),
+    hip = trigger(h.b, h.man, h.foe, 0, 300, false);
+  assert.ok(st.hits > hip.hits, 'steady ' + st.hits + ' vs hip ' + hip.hits);
+});
+
+check('a wall in front stops his rounds; a friend on the line is hit, not skipped', () => {
+  const w = range();
+  w.b.terrain.features.push({ type: 'cwall', x: 250, z: 170, hw: 6, hd: 0.4, a: 0, h: 2.5 });
+  assert.equal(trigger(w.b, w.man, w.foe, 0, 150, true).hits, 0, 'behind a wall');
+  const f = range(),
+    mate = f.b.order.map(id => f.b.bodies[id]).find(o => o.side === 0 && o !== f.man && o.role === 0);
+  mate.x = 250;
+  mate.z = 170;
+  const r = trigger(f.b, f.man, f.foe, 0, 150, true, [mate]);
+  assert.ok(r.also[0] >= 5, 'the man in front of him was hit ' + r.also[0] + ' times');
+  assert.equal(r.hits, 0, 'and he shielded the German');
+});
+
+check('rounds cracking past pin the enemy', () => {
+  const { b, man, foe } = range();
+  const st0 = b.rt.f.stress[foe.idx];
+  trigger(b, man, foe, 0.05, 40, true); // 2 m to his side at 40 m
+  assert.ok(
+    b.rt.f.stress[foe.idx] > st0,
+    'stress ' + st0.toFixed(2) + ' -> ' + b.rt.f.stress[foe.idx].toFixed(2)
+  );
 });
 
 check('a grenade press is thrown once, even if seen between two ticks', () => {

@@ -1755,6 +1755,11 @@
       b.flash = Math.max(0, b.flash - dt);
       b.hitFlash = Math.max(0, b.hitFlash - dt);
       if (!it.fire || b.reload > 0 || b.cooldown > 0 || b.ammo <= 0 || b.role === ROLE.medic) return;
+      // The player's trigger: a round down the bore, no target and no AI fire rules.
+      if (it.fire === 3) {
+        playerRound(b, it);
+        return;
+      }
       var tx,
         tz,
         target = null;
@@ -1808,23 +1813,7 @@
         if (qx * qx + qz * qz > 0.36) continue;
         return;
       }
-      // Test hook (audits only): the shot exactly as fired. Never set by the lab.
-      if (opts.onShot) opts.onShot(b, target, tx, tz);
-      // Actual execution feedback, not an intention: the squad token uses it
-      // to keep movers halted whenever their base of fire is not firing.
-      rt.f.lastFiredAt[b.idx] = time;
-      rt.f.shotsFired[b.idx]++;
-      b.ammo--;
-      b.cooldown = b.role === ROLE.gunner ? 0.2 : 0.7;
-      b.flash = 0.08;
-      stats.shots++;
-      rt.noise(b.x, b.z, b.side, 145, true);
-      effects.push({ kind: 'shot', x: b.x, z: b.z, tx: tx, tz: tz, side: b.side, from: b.id, life: 0.09 });
-      sound({ kind: 'fire', x: b.x, z: b.z, tx: tx, tz: tz, side: b.side, role: b.role, from: b.idx });
-      if (b.ammo <= 0) {
-        b.reload = b.role === ROLE.gunner ? 3.4 : 2.5;
-        sound({ kind: 'reload', x: b.x, z: b.z, side: b.side, role: b.role, from: b.idx, dur: b.reload });
-      }
+      spendRound(b, target, tx, tz);
 
       if (!target) {
         /* Suppressive fire still frightens anyone near the beaten zone. */
@@ -1897,8 +1886,37 @@
           settled *
           (b.aimMul || 1) *
           (headOnly ? 1 : Math.min(1, shows * 1.25));
-      if (hit) {
-        var wound = headOnly ? { part: 'head', damage: 100 } : woundFor(target, shows);
+      if (hit) strike(b, target, headOnly ? { part: 'head', damage: 100 } : woundFor(target, shows));
+      else {
+        rt.signal(target.idx, 'suppressed', { x: b.x, z: b.z });
+        effects.push({ kind: 'miss', x: tx, z: tz, life: 0.12 });
+        sound({ kind: 'impact', x: tx, z: tz, sx: b.x, sz: b.z, surface: surfaceAt(tx, tz), from: b.idx });
+      }
+    }
+    /* A round leaves his rifle: what every shot costs and shows (the AI's
+       and the player's alike). */
+    function spendRound(b, target, tx, tz) {
+      // Test hook (audits only): the shot exactly as fired. Never set by the lab.
+      if (opts.onShot) opts.onShot(b, target, tx, tz);
+      // Actual execution feedback, not an intention: the squad token uses it
+      // to keep movers halted whenever their base of fire is not firing.
+      rt.f.lastFiredAt[b.idx] = time;
+      rt.f.shotsFired[b.idx]++;
+      b.ammo--;
+      b.cooldown = b.role === ROLE.gunner ? 0.2 : 0.7;
+      b.flash = 0.08;
+      stats.shots++;
+      rt.noise(b.x, b.z, b.side, 145, true);
+      effects.push({ kind: 'shot', x: b.x, z: b.z, tx: tx, tz: tz, side: b.side, from: b.id, life: 0.09 });
+      sound({ kind: 'fire', x: b.x, z: b.z, tx: tx, tz: tz, side: b.side, role: b.role, from: b.idx });
+      if (b.ammo <= 0) {
+        b.reload = b.role === ROLE.gunner ? 3.4 : 2.5;
+        sound({ kind: 'reload', x: b.x, z: b.z, side: b.side, role: b.role, from: b.idx, dur: b.reload });
+      }
+    }
+    // A round strikes a man: the wound, and what follows from it.
+    function strike(b, target, wound) {
+      if (wound) {
         target.hp -= wound.damage;
         target.hitFlash = 0.15;
         target.hitAt = time;
@@ -1938,8 +1956,111 @@
         });
         if (fatal) kill(target, b, wound.part);
         else if (down) downBody(target, b, wound.part);
-      } else {
-        rt.signal(target.idx, 'suppressed', { x: b.x, z: b.z });
+      }
+    }
+
+    /* The player's round (it.fire 3), after the main game's playerFireRay:
+       no target lock and none of the AI's fire rules (facing, a clear lane,
+       a seen man). It goes down the bore, where his body faces, scattered
+       by how steady he is: 0.01 rad (1 sigma) still and steadying (LT),
+       twice that otherwise; prone 0.7, crouched 0.85, moving 2.5, up to
+       twice as much with stress or while he turns, a wounded arm 1.5-2.2,
+       an automatic 1.3, divided by his marksmanship. A wall, hedge or
+       building at the height of his rifle stops it; before that it strikes
+       the first man on its line, friend or foe, if it passes within 0.3 m
+       of him and at his height. Cover in front of him (below the round)
+       and a trench parapet take it as they take the AI's rounds. A round
+       that passes within 3 m of an enemy pins him. */
+    var PLAYER_SPREAD = 0.01,
+      PLAYER_RANGE = 200,
+      FIGURE_TOP = { stand: 1.75, crouch: 1.2, prone: 0.5 };
+    function gauss() {
+      var u = Math.max(1e-12, rng.next()),
+        v = rng.next();
+      return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+    }
+    function playerRound(b, it) {
+      var spread =
+        (PLAYER_SPREAD *
+          (it.steady ? 1 : 2) *
+          (b.stance === 'prone' ? 0.7 : b.stance === 'crouch' ? 0.85 : 1) *
+          (b.moving ? 2.5 : 1) *
+          (1 + clamp(rt.f.stress[b.idx], 0, 1)) *
+          (1 + Math.min(1, (b.turned || 0) * 3)) *
+          (b.armHits ? (b.armHits > 1 ? 2.2 : 1.5) : 1) *
+          (b.role === ROLE.gunner ? 1.3 : 1)) /
+        (b.aimMul || 1);
+      var ang = (b.heading || 0) + gauss() * spread,
+        rise = gauss() * spread,
+        ux = Math.sin(ang),
+        uz = Math.cos(ang),
+        eye = terrain.eye(b.x, b.z, b.stance),
+        stop = PLAYER_RANGE;
+      // Where the line at his rifle's height meets a wall, a hedge or a building.
+      for (var r = 1; r <= PLAYER_RANGE; r += 1)
+        if (!terrain.los(b.x, b.z, b.x + ux * r, b.z + uz * r, eye, eye)) {
+          stop = r - 0.5;
+          break;
+        }
+      var on = [],
+        all = bodyList(null, true);
+      for (var k = 0; k < all.length; k++) {
+        var o = all[k];
+        if (o === b) continue;
+        var t = (o.x - b.x) * ux + (o.z - b.z) * uz;
+        if (t < 0.6 || t > stop + 0.4) continue;
+        var lat = Math.abs((o.x - b.x) * uz - (o.z - b.z) * ux);
+        if (lat < 3) on.push({ o: o, t: t, lat: lat });
+      }
+      on.sort(function (p, q) {
+        return p.t - q.t;
+      });
+      var hitMan = null,
+        wound = null,
+        end = stop;
+      for (var n = 0; n < on.length && !hitMan; n++) {
+        var c = on[n],
+          m = c.o;
+        if (c.lat > 0.3) continue;
+        var st = m.downed ? 'prone' : m.stance,
+          top = FIGURE_TOP[st] || 1.75,
+          h = top / 2 + rise * c.t; // the round's height as it reaches him (aimed at his middle)
+        if (h < 0 || h > top) continue; // over or under him
+        var mask = terrain.maskAt
+          ? terrain.maskAt(b.x, b.z, m.x, m.z, eye, terrain.eye(m.x, m.z, st), 2.5)
+          : 0;
+        if (mask > 0 && h < mask) {
+          end = c.t - 0.6; // the cover in front of him takes it
+          break;
+        }
+        var hole = terrain.featureAt ? terrain.featureAt(m.x, m.z) : null,
+          dug = !!(hole && (hole.type === 'trench' || hole.type === 'foxhole')),
+          headOnly = false;
+        if (dug && hole.type === 'foxhole' && st !== 'prone') dug = false;
+        if (dug && terrain.featureAt(b.x, b.z) !== hole && c.t > 5) {
+          if (st !== 'stand') continue; // below the parapet: it goes over him
+          if (h < top - 0.3) {
+            end = c.t - 0.6;
+            break;
+          }
+          headOnly = true;
+        }
+        hitMan = m;
+        end = c.t;
+        var shows = mask > 0 ? clamp((top - mask) / top, 0.15, 1) : 1;
+        wound = headOnly ? { part: 'head', damage: 100 } : woundFor(m, shows);
+      }
+      var tx = b.x + ux * end,
+        tz = b.z + uz * end;
+      spendRound(b, null, tx, tz);
+      // Rounds cracking past: an enemy within 3 m of its path is pinned.
+      for (var q = 0; q < on.length; q++) {
+        var w = on[q].o;
+        if (w === hitMan || w.side === b.side || w.downed || on[q].t > end + 3) continue;
+        rt.signal(w.idx, 'suppressed', { x: b.x, z: b.z });
+      }
+      if (hitMan) strike(b, hitMan, wound);
+      else {
         effects.push({ kind: 'miss', x: tx, z: tz, life: 0.12 });
         sound({ kind: 'impact', x: tx, z: tz, sx: b.x, sz: b.z, surface: surfaceAt(tx, tz), from: b.idx });
       }
