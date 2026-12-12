@@ -89,7 +89,14 @@
       /* medicRoute:false: a medic takes the direct way to a man down, at a
          walk when nobody is shooting. On: he runs, and on a way planned to
          keep him out of sight of the enemy he knows of. */
-      MEDIC_ROUTE = CARE && opts.medicRoute !== false;
+      MEDIC_ROUTE = CARE && opts.medicRoute !== false,
+      /* getUpClean:false: a man who gets back up acts on the intents he had
+         before he went down (a pending throw, his old stance) until his
+         first think. On: he gets up with none, lying where he lay. */
+      GET_UP_CLEAN = RECOVER && opts.getUpClean !== false,
+      /* dragFixes:false: a dragged man may be pulled into another man down,
+         and a man who dragged a casualty once never drags him again. */
+      DRAG_FIXES = CARE && opts.dragFixes !== false;
     rt.flags.care = CARE;
     rt.flags.estimate = ESTIMATE;
     rt.flags.recover = RECOVER;
@@ -101,6 +108,8 @@
     rt.flags.patchUp = PATCH_UP;
     rt.flags.medicSmoke = MEDIC_SMOKE;
     rt.flags.medicRoute = MEDIC_ROUTE;
+    rt.flags.getUpClean = GET_UP_CLEAN;
+    rt.flags.dragFixes = DRAG_FIXES;
     /* medicNerve:false: a medic breaks under fire like anyone near the end
        of his nerve. On: with a man down within 25 m he keeps going to him
        (he still goes to ground when he is hit badly). */
@@ -1757,6 +1766,8 @@
       if (!it.fire || b.reload > 0 || b.cooldown > 0 || b.ammo <= 0 || b.role === ROLE.medic) return;
       // The player's trigger: a round down the bore, no target and no AI fire rules.
       if (it.fire === 3) {
+        // BRAID's rule for every man: sprinting, he does not fire.
+        if (it.move && it.mode === 'dash') return;
         playerRound(b, it);
         return;
       }
@@ -1998,8 +2009,13 @@
         eye = terrain.eye(b.x, b.z, b.stance),
         stop = PLAYER_RANGE;
       // Where the line at his rifle's height meets a wall, a hedge or a building.
+      /* ... or where it would cross a room and leave it (throughHouse: the
+         world's rule for every sight line and shot; smoke does not stop it). */
       for (var r = 1; r <= PLAYER_RANGE; r += 1)
-        if (!terrain.los(b.x, b.z, b.x + ux * r, b.z + uz * r, eye, eye)) {
+        if (
+          !terrain.los(b.x, b.z, b.x + ux * r, b.z + uz * r, eye, eye) ||
+          throughHouse(b.x, b.z, b.x + ux * r, b.z + uz * r)
+        ) {
           stop = r - 0.5;
           break;
         }
@@ -2336,7 +2352,8 @@
         if (
           sl > 0.01 &&
           canStep(c.x, c.z, c.x + sx, c.z + sz) &&
-          friendlyGrenadeSafe(c, c.x + sx, c.z + sz)
+          friendlyGrenadeSafe(c, c.x + sx, c.z + sz) &&
+          (!DRAG_FIXES || clearOfOtherDown(c, c.x + sx, c.z + sz))
         ) {
           c.x += sx;
           c.z += sz;
@@ -2391,6 +2408,22 @@
       }
     }
 
+    /* DRAG_FIXES: no man down within a body gap of where a dragged man would
+       be pulled (separation leaves pairs of men down alone). */
+    function clearOfOtherDown(c, x, z) {
+      for (var k = 0; k < downedNear.length; k++) {
+        var o = downedNear[k];
+        if (
+          o !== c &&
+          o.alive &&
+          o.downed &&
+          dist(o.x, o.z, x, z) < BODY_GAP &&
+          dist(o.x, o.z, c.x, c.z) >= dist(o.x, o.z, x, z)
+        )
+          return false;
+      }
+      return true;
+    }
     /* A dressed man gets back up (RECOVER): no longer down, a fighter
        again. He starts prone where he lay; his own next decision takes
        him from there. Whoever was hauling him lets go. */
@@ -2601,7 +2634,8 @@
            him would put him down or finish him: a wounded man lying behind
            a window was killed by his own side's grenade bursting outside. */
         var reach = burstDamage(friendAtBurst, bx0, bz0),
-          spare = friendAtBurst.hp - (friendAtBurst.downed || !CARE ? 0 : INCAPACITATED);
+          // What he can take: down to 20 hp (down with care, dead without); a man already down, nothing.
+          spare = friendAtBurst.hp - (friendAtBurst.downed ? 0 : INCAPACITATED);
         if (terrain.blastProtection(friendAtBurst.x, friendAtBurst.z, bx0, bz0) <= 0.4 && reach < spare)
           continue;
         stats.nadesWithheld = (stats.nadesWithheld || 0) + 1;

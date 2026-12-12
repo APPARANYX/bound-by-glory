@@ -419,7 +419,24 @@
       culminations: 0
     };
     // Which echelon-specific features are on (world opts care / estimate).
-    this.flags = { care: true, estimate: true, recover: true, finishOff: true, medicNerve: true };
+    /* Every flag the tactics read, defaulted on in one place (the world sets
+       each from its options; another adapter gets the same defaults). */
+    this.flags = {
+      care: true,
+      estimate: true,
+      recover: true,
+      finishOff: true,
+      medicNerve: true,
+      windowPosts: true,
+      variety: true,
+      medicKit: true,
+      selfAid: true,
+      patchUp: true,
+      medicSmoke: true,
+      medicRoute: true,
+      getUpClean: true,
+      dragFixes: true
+    };
     this.culminated = []; // squad -> { obj, t }: the objective its attack culminated on
   }
 
@@ -759,6 +776,25 @@
       I.alive[i] = 1;
       I.action[i] = 0;
       this.actionName[i] = 'idle';
+      if (this.flags.getUpClean !== false) {
+        /* He gets up with no intent from before he went down: no move,
+           fire, throw, smoke or aim, lying where he lay until he decides. */
+        I.move[i] = 0;
+        I.fire[i] = 0;
+        I.target[i] = -1;
+        I.throw[i] = 0;
+        I.smoke[i] = 0;
+        this.smokeIntents[i] = null;
+        I.hasAim[i] = 0;
+        I.stance[i] = 2;
+        I.desiredStance[i] = -1;
+        I.treat[i] = -1;
+        I.drag[i] = -1;
+        this.avoidPts[i] = null;
+      }
+      // (e) Whoever dragged him to shelter may drag him again if he goes down again.
+      if (this.flags.dragFixes !== false)
+        for (var dj = 0; dj < this.n; dj++) if (I.dragDone[dj] === i) I.dragDone[dj] = -1;
       this.tasks[i] = null;
       f.coverSetAt[i] = 0;
       var p = I.parent[i];
@@ -1602,7 +1638,16 @@
       this.i.alive[i] = 1;
       this.i.action[i] = 0;
       this.actionName[i] = 'idle';
+      this.i.casSub[i] = -1;
+      this.i.treat[i] = -1;
+      this.i.drag[i] = -1;
+      this.i.dragDone[i] = -1;
+      this.avoidPts[i] = null;
+      if (this.downEnemy) this.downEnemy[i] = null;
     }
+    this.player = -1;
+    this.playerThrow = null;
+    this.playerSteady = false;
   };
 
   return {

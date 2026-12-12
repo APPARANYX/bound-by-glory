@@ -173,6 +173,58 @@ check('rounds cracking past pin the enemy', () => {
   );
 });
 
+check('a sprinting player does not fire (the rule every man keeps)', () => {
+  const { b, man, foe } = range();
+  const s0 = b.rt.f.shotsFired[man.idx];
+  for (let k = 0; k < 40; k++) {
+    man.ammo = 8;
+    b.rt.playerInput({ move: { x: man.x + 6, z: man.z, mode: 'dash' }, aim: 0, stance: 0, fire: 3 });
+    b.step();
+  }
+  assert.equal(b.rt.f.shotsFired[man.idx] - s0, 0, 'no round while sprinting');
+  for (let k = 0; k < 20; k++) {
+    man.ammo = 8;
+    b.rt.playerInput({ move: { x: man.x + 6, z: man.z, mode: 'walk' }, aim: 0, stance: 0, fire: 3 });
+    b.step();
+  }
+  assert.ok(b.rt.f.shotsFired[man.idx] - s0 > 0, 'walking he fires');
+  assert.ok(foe);
+});
+
+check('his round does not cross a room and leave by the far window (throughHouse)', () => {
+  // The meeting farmhouse at (120, 250): windows face each other across it on x = 113.65.
+  const b = W.createBattle({ seed: 7, scenario: 'meeting', duration: 600, variety: false });
+  b.rt.tactics = null;
+  const T = b.terrain,
+    B = T.features.find(f => f.type === 'building' && f.x === 120 && f.z === 250),
+    x = 113.65,
+    all = b.order.map(id => b.bodies[id]);
+  all.forEach((m, k) => {
+    m.x = 300 + (k % 10) * 6;
+    m.z = m.side ? 480 : 20;
+    m.previous = null;
+    b.rt.i.move[m.idx] = 0;
+    b.rt.i.fire[m.idx] = 0;
+  });
+  const man = all.find(m => m.side === 0 && m.role === 0),
+    foe = all.find(m => m.side === 1 && m.role === 0);
+  man.x = x;
+  man.z = B.z - B.hd - 10;
+  man.heading = 0;
+  foe.x = x;
+  foe.z = B.z + B.hd + 10;
+  assert.ok(T.los(x, man.z, x, foe.z, 1.65, 1.65), 'fixture: the windows line up');
+  assert.equal(
+    b.los(x, man.z, x, foe.z, 'stand', 'stand'),
+    false,
+    'fixture: the world says no sight through the room'
+  );
+  b.rt.possess(man.idx);
+  const r = trigger(b, man, foe, 0, 200, true);
+  assert.ok(r.shots > 20);
+  assert.equal(r.hits, 0, 'no hit through the house');
+});
+
 check('a grenade press is thrown once, even if seen between two ticks', () => {
   const { b, man } = played();
   b.rt.f.throwAt[man.idx] = 0;

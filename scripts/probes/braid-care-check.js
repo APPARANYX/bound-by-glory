@@ -207,6 +207,41 @@ check('a medic beside a man down dresses him in 8 s; he gets up with half his st
   assert.equal(man.alive, true);
 });
 
+// A man down with a throw still pending from before he fell; a medic gets him up.
+function getUp(opts) {
+  const { b, us } = fixture(Object.assign({ variety: false }, opts));
+  const man = us[1],
+    medic = us[5],
+    mate = us[3];
+  downMan(b, man, 0.05);
+  b.rt.i.throw[man.idx] = 1;
+  b.rt.f.throwX[man.idx] = man.x;
+  b.rt.f.throwZ[man.idx] = man.z + 25;
+  b.rt.f.throwAt[man.idx] = 0;
+  b.rt.i.stance[man.idx] = 0;
+  b.rt.i.dragDone[mate.idx] = man.idx;
+  const n = b.rt.f.grenades[man.idx];
+  place(b, medic, man.x + 1.3, man.z);
+  b.rt.i.treat[medic.idx] = man.idx;
+  steps(b, 81);
+  assert.equal(man.downed, false, 'fixture: he is up');
+  steps(b, 5);
+  return { b, man, mate, n };
+}
+
+check('getUpClean: a man back on his feet acts on nothing from before he fell', () => {
+  const { b, man, mate, n } = getUp();
+  assert.equal(b.rt.f.grenades[man.idx], n, 'the throw pending when he fell is not thrown');
+  assert.equal(man.stance, 'prone', 'he starts where he lay, lying down');
+  assert.equal(b.rt.i.dragDone[mate.idx], -1, 'dragFixes: whoever dragged him may drag him again');
+});
+
+check('getUpClean:false, dragFixes:false: the old stale intents', () => {
+  const { b, man, mate, n } = getUp({ getUpClean: false, dragFixes: false });
+  assert.ok(b.rt.f.grenades[man.idx] < n || man.stance !== 'prone', 'the stale throw or stance acts');
+  assert.equal(b.rt.i.dragDone[mate.idx], man.idx);
+});
+
 check('recover:false: a dressed man is stabilised and stays down', () => {
   const { b, us } = fixture({ recover: false });
   const man = us[1],
@@ -417,6 +452,30 @@ check('patchUp:false: only a bleeding man on his feet is dressed, and he gets no
   assert.equal(man.bleedMajor, 0);
   assert.ok(man.hp <= hp0, 'no hp back');
 });
+
+check(
+  'patchUp keeps a still medic beside the man he dresses; patchUp:false lets the interval push part them',
+  () => {
+    const run = opts => {
+      const { b, us } = fixture(Object.assign({ variety: false }, opts));
+      const man = us[2],
+        medic = us[5];
+      man.hp = 60;
+      man.bleedMajor = 0.2;
+      man.woundAt = b.time;
+      place(b, medic, man.x + 1.3, man.z);
+      for (let k = 0; k < 60; k++) {
+        b.rt.i.treat[medic.idx] = man.idx;
+        b.step();
+      }
+      return { done: man.bleedMajor === 0, d: Math.hypot(medic.x - man.x, medic.z - man.z) };
+    };
+    const on = run(),
+      off = run({ patchUp: false });
+    assert.ok(on.done && on.d <= 1.6, 'dressed: ' + JSON.stringify(on));
+    assert.ok(!off.done && off.d > 1.6, 'drifted apart, not dressed: ' + JSON.stringify(off));
+  }
+);
 
 check('a medic too far away, or moving, does not treat', () => {
   const { b, us } = fixture();

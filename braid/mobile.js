@@ -120,7 +120,7 @@
     PAN_FAST = 2.5,
     PAN_PRECISION = 0.28;
   // Player mode (main game constants): look rate and its share while aiming, the move point ahead.
-  var PLAYER = !/[?&]player=0(&|$)/.test(location.search),
+  var PLAYER = !/[?&]player=(0|false|off)(&|$)/i.test(location.search),
     PLAYER_LOOK_RATE = 2.2,
     PLAYER_ADS_SENSITIVITY = 0.18,
     PLAYER_MOVE_AHEAD = 6,

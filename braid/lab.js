@@ -137,7 +137,7 @@
      friends he sees or hears; outside the world's focus cone (perception:
      about 68 degrees each side) is dark. ?playerCam=map keeps the
      north-up camera that follows him. */
-  var NO_PLAYER = /[?&]player=0(&|$)/.test(location.search), // mobile.js: no player mode
+  var NO_PLAYER = /[?&]player=(0|false|off)(&|$)/i.test(location.search), // mobile.js: no player mode
     PLAYER_CAM = !/[?&]playerCam=map(&|$)/.test(location.search),
     FPS_ANCHOR = 0.8,
     FPS_AHEAD = [40, 60, 90, 130, 180], // metres of view ahead of him
