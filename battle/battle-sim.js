@@ -513,6 +513,8 @@
     var led = !!(root.SquadAI && root.SquadAI.isLeader(soldier));
     if (root.BattleTacticalPositions) root.BattleTacticalPositions.release(soldier, this, 'death');
     BattleSoldierModel.kill(soldier);
+    /* #869: presentation only. His drawn body moves to free ground nearby; his position stays where he fell. */
+    if (BattleSoldierModel.separateCorpse) BattleSoldierModel.separateCorpse(soldier, this);
     soldier.hp = 0;
     soldier.target = null;
     this.factions[soldier.faction].alive--;

@@ -23,6 +23,53 @@
     return { name: s[0], role: s[1], position: s[2], yaw: s[3], occupied: true, clip: s[4] };
   });
   var TRUCK_LENGTH = 6.2;
+  /* #869 (Ivan's call D): a truck sat on the terrain height at its centre only, so on a slope or crest one
+     end floated (ground visible under the rear tyres). It now rests on the plane through its four wheel
+     contacts: height, pitch and roll from the terrain under each tyre. Presentation only: the carrier's
+     position and heading (module 58) are untouched. ?truckGrounding=0 restores the centre-height pose. */
+  var TRUCK_GROUNDING = !/[?&]truckGrounding=(?:0|off|false)(?:&|#|$)/i.test(
+      (root.location && root.location.search) || ''
+    ),
+    /* Fallback contacts when the FBX axles are not found: 58's wheelbase (0.6 of the body) and a 1.8 m track. */
+    DEFAULT_HALF_BASE = TRUCK_LENGTH * 0.3,
+    DEFAULT_HALF_TRACK = 0.9;
+  /* Pure: the ground pose of a body at (x, z) with yaw, from heights under its four contacts. front and rear
+     are the axles' distances along the body (front positive), halfTrack half the distance between tyres. */
+  function groundPose(heightAt, x, z, yaw, front, rear, halfTrack) {
+    var fx = Math.sin(yaw),
+      fz = Math.cos(yaw),
+      rx = Math.cos(yaw),
+      rz = -Math.sin(yaw);
+    function h(along, side) {
+      return +heightAt(x + fx * along + rx * side, z + fz * along + rz * side) || 0;
+    }
+    var fr = h(front, halfTrack),
+      fl = h(front, -halfTrack),
+      rr = h(rear, halfTrack),
+      rl = h(rear, -halfTrack),
+      base = Math.max(0.5, front - rear),
+      track = Math.max(0.5, 2 * halfTrack),
+      frontMean = (fr + fl) / 2,
+      rearMean = (rr + rl) / 2,
+      /* The plane through the contacts, evaluated under the body's origin (between the axles). */
+      t = front - rear > 1e-6 ? (0 - rear) / (front - rear) : 0.5;
+    return {
+      y: rearMean + (frontMean - rearMean) * t,
+      /* Babylon is left-handed: +x rotation dips the nose (+z), +z rotation lifts the right side (+x). */
+      pitch: -Math.atan((frontMean - rearMean) / base),
+      roll: Math.atan((fr + rr - fl - rl) / 2 / track)
+    };
+  }
+  function contactsOf(entry) {
+    var a = entry && entry.axles,
+      f = a && a.front,
+      r = a && a.rear;
+    return {
+      front: f ? f.center[2] : DEFAULT_HALF_BASE,
+      rear: r ? r.center[2] : -DEFAULT_HALF_BASE,
+      halfTrack: (f && f.halfTrack) || (r && r.halfTrack) || DEFAULT_HALF_TRACK
+    };
+  }
   /* Phone memory and draw calls (owner's iPhone reloads after a few minutes): the truck FBX is 191
      meshes with 138 materials and 136 textures, and a full clone per truck made 12 x 191 draws.
      Light trucks (default; ?truckLite=0 restores full clones):
@@ -379,12 +426,16 @@
       roots.forEach(function (node) {
         node.setParent(pivot);
       });
-      var radius = Math.max(0.25, Math.min(0.95, Math.min(box.height, box.depth) * 0.5));
+      var radius = Math.max(0.25, Math.min(0.95, Math.min(box.height, box.depth) * 0.5)),
+        /* #869: the axle's wheel group spans both tyres (its long horizontal side, whatever the truck's yaw when
+           the pivots attach); their contact lines sit about a tyre's half-width in. */
+        halfTrack = Math.max(0.5, Math.min(1.4, Math.max(box.width || 0, box.depth || 0) * 0.5 - 0.15));
       entry.axles[side] = {
         pivot: pivot,
         roots: roots,
         axis: 'x',
         radius: radius,
+        halfTrack: halfTrack,
         angle: 0,
         center: [center.x, center.y, center.z]
       };
@@ -421,9 +472,16 @@
     if (!entry.root || entry.root.isDisposed()) return;
     var p = locationFor(sim, transport);
     if (!p) return;
-    entry.root.position.set(p.x, p.y, p.z);
-    var h = transport.heading || { x: 0, z: 1 };
-    entry.root.rotation.y = Math.atan2(+h.x || 0, +h.z || 0);
+    var h = transport.heading || { x: 0, z: 1 },
+      yaw = Math.atan2(+h.x || 0, +h.z || 0);
+    if (TRUCK_GROUNDING) {
+      var c = contactsOf(entry),
+        g = groundPose(sim.heightAt, p.x, p.z, yaw, c.front, c.rear, c.halfTrack);
+      entry.root.position.set(p.x, g.y, p.z);
+      entry.root.rotation.x = g.pitch;
+      entry.root.rotation.z = g.roll;
+    } else entry.root.position.set(p.x, p.y, p.z);
+    entry.root.rotation.y = yaw;
     spinAxles(entry, transport, p);
     entry.phase = transport.phase;
   }
@@ -781,6 +839,11 @@
   });
   root.BattleTransportVehicleVisual = {
     version: '0.3-persistent-depot-fleet',
+    /* Read-only, pure (#869): the four-contact ground pose a truck takes. */
+    groundPose: groundPose,
+    truckGrounding: function () {
+      return TRUCK_GROUNDING;
+    },
     vehicleForFaction: function (faction) {
       return faction === 'us' || faction === 'ge' ? MODEL : null;
     },
