@@ -566,6 +566,41 @@ test('b2 B3: a fall-back that has arrived ends, and the survival key clears', ()
   assert.equal(w.PR.telemetry(w.b)['ended:arrived'], 1);
   assert.equal(w.far._survivalMovementKey, null, 'he waits for orders');
 });
+/* Kiro #917: arrival must be a stable state. On 11dfde8 a lone survivor placed at the extraction home started a cut-off
+   fall-back 27 times in 20 s, ending each one on arrival. Here: a lone remnant man (1) at the home, and (2) far out,
+   who falls back once and arrives; then 30 s more of ticks. At most one fall-back each, and he waits there. */
+test('b2 B3: after arriving he waits for orders; the cut-off cycle does not restart (#917)', () => {
+  for (const atHome of [true, false]) {
+    const w = remnant('');
+    w.q.members.forEach(m => {
+      if (m !== w.far) m.dead = true;
+    });
+    if (atHome) {
+      w.far.root.position.x = w.home.x;
+      w.far.root.position.z = w.home.z;
+    }
+    let arrived = false;
+    for (let i = 0; i < 800; i++) {
+      w.b.time = +(w.b.time + 0.05).toFixed(3);
+      w.PR.update(w.far, w.b);
+      /* Once he falls back, put him at the point a few seconds later, as his walk would. */
+      if (!arrived && w.PR.fallingBack(w.far, w.b) && w.b.time > 5) {
+        const p = w.PR.fallBackPoint(w.far, w.b);
+        w.far.root.position.x = p.x + 0.5;
+        w.far.root.position.z = p.z;
+        arrived = true;
+      }
+    }
+    const t = w.PR.telemetry(w.b);
+    const starts = (t['cut-off'] || 0) + (t['seen-withdraw'] || 0);
+    if (atHome)
+      assert.equal(starts, 0, 'already at the extraction home: no fall-back (' + JSON.stringify(t) + ')');
+    else assert.equal(starts, 1, 'one fall-back, then he waits (' + JSON.stringify(t) + ')');
+    assert.equal(w.PR.fallingBack(w.far, w.b), false, 'he is not falling back at the end');
+    assert.ok(w.PR.view(w.far, w.b).arrived, 'he waits where he arrived');
+    assert.equal(w.far._survivalMovementKey || null, null, 'no survival key while he waits');
+  }
+});
 test('b2: the remnant with an unreachable man still gets home and reaches at-base (reconstitution can follow)', () => {
   const w = remnant('');
   w.q.inContact = false;
