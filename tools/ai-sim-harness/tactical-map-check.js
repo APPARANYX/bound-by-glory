@@ -297,6 +297,43 @@ assert.equal(
   'expensive paper/cartographic terrain is cached across report refreshes'
 );
 
+/* #856: friendly squads at a shared start draw distinct, non-overlapping labels; markers stay at their squads.
+   (Before: every label at y 27 under its marker, drawn over each other.) */
+{
+  const shared = ['us-2', 'us-3', 'us-4'].map(id => ({
+    id,
+    faction: 'us',
+    members: [{ id: id + '-m', root: { position: { x: -300, z: 200 } } }]
+  }));
+  sim.factions.us.squads.push(...shared);
+  M.render();
+  const groups = all(body).filter(
+    n =>
+      n.tag === 'g' &&
+      /gtm-friendly/.test(n.attrs.class || '') &&
+      shared.some(q => n.children.some(c => c.textContent === q.id))
+  );
+  assert.equal(groups.length, 3, 'three co-located squads are drawn');
+  assert.equal(
+    new Set(groups.map(g => g.attrs.transform)).size,
+    1,
+    'their markers stay at the shared position'
+  );
+  const ys = groups.map(g => +g.children.find(c => c.tag === 'text').attrs.y);
+  assert.equal(new Set(ys).size, 3, 'each label has its own line: ' + ys.join(','));
+  assert.ok(
+    Math.min(...ys.map((y, i) => Math.min(...ys.filter((_, j) => j !== i).map(o => Math.abs(o - y))))) >= 13,
+    'no two labels overlap'
+  );
+  assert.equal(
+    groups.filter(g => g.children.some(c => c.tag === 'line')).length,
+    2,
+    'moved labels keep a leader line'
+  );
+  sim.factions.us.squads.splice(1, 3);
+  M.render();
+}
+
 friendly.members[0].isPlayer = false;
 M.setOpen(false);
 system.spec.beforeBattleRestart(sim);

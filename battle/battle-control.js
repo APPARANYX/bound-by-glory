@@ -205,8 +205,8 @@
     sim.pause();
     sim.manualEnded = true;
     sim.winReason = reason || 'manual';
-    // A single end-battle route for BOTH the left-hand End battle control
-    // and the HUD button. The old operations button stopped telemetry but
+    // A single end-battle route for the HUD End battle control (and the
+    // operations-panel duplicate under ?singleEndBattle=0). The old operations button stopped telemetry but
     // never opened the banner, hiding the diagnostic export actions.
     if (typeof sim._showPostBattle === 'function') {
       sim._showPostBattle('Battle ended', sim);
@@ -362,9 +362,12 @@
       });
     });
     var actions = row(box);
-    addButton(actions, 'End battle', 'endBattleBtn', function () {
-      endBattle(sim, 'manual');
-    });
+    /* #856 (Ivan's call A a): one End battle control, the HUD one under the speed buttons; both ran this same
+       route. ?singleEndBattle=0 restores the operations-panel duplicate. */
+    if (/[?&]singleEndBattle=(?:0|off|false)(?:&|#|$)/i.test((root.location && root.location.search) || ''))
+      addButton(actions, 'End battle', 'endBattleBtn', function () {
+        endBattle(sim, 'manual');
+      });
     var train =
       root.BattleAIPolicy && root.BattleAIPolicy.stashed
         ? null
@@ -434,6 +437,53 @@
     setInterval(function () {
       refreshStats(logStats);
     }, 15000);
+    installSpeedFeedback(sim);
+  }
+
+  /* #856 (Ivan's call C): on a slow browser a fast speed button can't be reached (the frame step is capped
+     at 0.25 s), so 8x looked like 1x. The simulation is unchanged; the HUD shows the rate actually achieved
+     next to the buttons once it has stayed below 75% of the requested rate for 5 s of wall time.
+     ?speedFeedback=0 hides it. Pure: one sample of sim time and wall time in, the label out. */
+  var SPEED_FEEDBACK = !/[?&]speedFeedback=(?:0|off|false)(?:&|#|$)/i.test(
+    (root.location && root.location.search) || ''
+  );
+  function speedFeedback(state, nowMs, simTime, wanted, running) {
+    state = state || {};
+    if (!running || !state.last || simTime < state.last.t) {
+      return { last: { now: nowMs, t: simTime }, low: 0, label: '', rate: null };
+    }
+    var wall = (nowMs - state.last.now) / 1000;
+    if (!(wall > 0)) return Object.assign({}, state);
+    var rate = (simTime - state.last.t) / wall,
+      low = wanted > 1 && rate < wanted * 0.75 ? (state.low || 0) + wall : 0;
+    return {
+      last: { now: nowMs, t: simTime },
+      low: low,
+      rate: rate,
+      label: low >= 5 ? '\u2248' + rate.toFixed(1) + '\u00d7' : ''
+    };
+  }
+  function installSpeedFeedback(sim) {
+    if (!SPEED_FEEDBACK) return;
+    var controls = document.getElementById('controls');
+    if (!controls || document.getElementById('speedActual')) return;
+    var tag = document.createElement('div');
+    tag.id = 'speedActual';
+    tag.style.cssText = 'margin-top:3px;color:#e7c377;font-size:10px;text-align:right;min-height:12px';
+    controls.parentNode.insertBefore(tag, controls.nextSibling);
+    var state = null,
+      clock = root.performance && root.performance.now ? root.performance : Date;
+    setInterval(function () {
+      state = speedFeedback(
+        state,
+        clock.now(),
+        +sim.time || 0,
+        +sim.timeScale || 1,
+        !sim.paused && !sim.winner
+      );
+      tag.textContent = state.label ? 'running at ' + state.label + ' on this device' : '';
+      tag.title = state.label ? 'The browser cannot keep up with the selected speed.' : '';
+    }, 1000);
   }
 
   function showTrainingDialog(sim, trainButton) {
@@ -593,6 +643,7 @@
     return sim;
   };
   root.BattleControl = {
+    speedFeedback: speedFeedback,
     spawnUnit: spawnUnit,
     endBattle: endBattle,
     refreshStats: refreshStats,
