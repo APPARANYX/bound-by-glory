@@ -1929,6 +1929,7 @@
           kind: 'hit',
           x: target.x,
           z: target.z,
+          stance: target.downed ? 'prone' : target.stance, // presentation: how high the mist shows
           part: wound.part,
           ang: shotAng,
           life: 0.3,

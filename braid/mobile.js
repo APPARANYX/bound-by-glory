@@ -128,7 +128,19 @@
       ? 'Xbox controller connected · LS pan · triggers zoom · A select · X run / pause · Menu play a soldier'
       : 'Xbox controller connected · LS pan · triggers zoom · A select · View panels · Menu run',
     PLAYER_PAD_HINT =
-      'Xbox: LS move · L3 run · RS aim · LT steady · RT fire · RB grenade · A prone · B crouch · X dress / drag · Menu tap next / hold controls · View exit';
+      'Xbox: LS move · L3 run · RS aim · LT steady · RT fire · RB grenade · A prone · B crouch · X dress / drag · Menu tap next / hold controls · View exit',
+    FPS_PAD_HINT =
+      'Xbox: LS forward / strafe · L3 run · RS turn · LT steady · RT fire · RB grenade (RS up / down: range) · A prone · B crouch · X dress / drag · D-pad view reach · Menu next · View exit',
+    TURN_LEAD = 0.5; // rad: how far his turn may run ahead of his body (he turns slowest lying down)
+  // The player camera: the top-down FPS view turns the controls with him (lab.js playerCamera).
+  function fpsCam(c) {
+    return !!(c.playerCamera && c.playerCamera() === 'fps');
+  }
+  function wrap(a) {
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    return a;
+  }
   function shaped(v) {
     var a = Math.abs(v || 0);
     return a <= DEADZONE ? 0 : (Math.sign(v) * (a - DEADZONE)) / (1 - DEADZONE);
@@ -354,11 +366,11 @@
     pl = freshPlayer(P ? P.body.side : 0);
     pl.battle = P ? P.battle : null;
     showCross(false);
-    toast(got + ' · ' + PLAYER_PAD_HINT, 4200);
+    toast(got + ' · ' + (fpsCam(c) ? FPS_PAD_HINT : PLAYER_PAD_HINT), 4200);
     return true;
   }
   function stopPlayer(c, why) {
-    if (pl && pl.ads) c.zoom(1 / ADS_ZOOM);
+    if (pl && pl.adsZoomed) c.zoom(1 / ADS_ZOOM);
     c.release();
     playing = false;
     pl = null;
@@ -390,7 +402,7 @@
     if (menuTap(pad, now)) {
       var nx = c.next(pl.side);
       if (nx) {
-        if (pl.ads) c.zoom(1 / ADS_ZOOM);
+        if (pl.adsZoomed) c.zoom(1 / ADS_ZOOM);
         var keep = pl.battle;
         pl = freshPlayer(pl.side);
         pl.battle = keep;
@@ -403,8 +415,9 @@
          with A (main game: the death sequence, A skips it). */
       if (pl.lostAt == null) {
         pl.lostAt = now;
-        if (pl.ads) {
+        if (pl.adsZoomed) {
           c.zoom(1 / ADS_ZOOM);
+          pl.adsZoomed = false;
           pl.ads = false;
         }
         toast('Your man is down · another soldier in 3 s · A now', 2600);
@@ -439,7 +452,12 @@
       else if (rt.f.grenades[P.idx] > 0) {
         pl.grenade = true;
         pl.fireHeld = firing;
-        toast('Grenade ready · RS sets the throw · RT throws · RB puts it back', 1800);
+        toast(
+          fpsCam(c)
+            ? 'Grenade ready · RS up / down sets the range · RT throws · RB puts it back'
+            : 'Grenade ready · RS sets the throw · RT throws · RB puts it back',
+          1800
+        );
       } else toast('No grenades left', 900);
     }
     // X: dress or drag the man beside him, until X again or nobody is there.
@@ -450,22 +468,50 @@
         toast('Nobody beside him to help', 900);
       }
     }
-    // LT steadies the aim: the view closes in on him (main game: aiming down the sights).
-    if (aiming !== pl.ads) {
-      c.zoom(aiming ? ADS_ZOOM : 1 / ADS_ZOOM);
-      pl.ads = aiming;
+    var fps = fpsCam(c);
+    /* LT steadies the aim: the view closes in on him (main game: aiming
+       down the sights). The FPS view closes in by itself; on the map view
+       the zoom is applied once and taken back once, whatever view follows. */
+    pl.ads = aiming;
+    var wantZoom = aiming && !fps;
+    if (wantZoom !== !!pl.adsZoomed) {
+      c.zoom(wantZoom ? ADS_ZOOM : 1 / ADS_ZOOM);
+      pl.adsZoomed = wantZoom;
+    }
+    // D-pad up / down in the FPS view: how far ahead he looks (a wider field of view, smaller men).
+    if (fps && (pressed(pad, 12) || pressed(pad, 13)))
+      toast('View ' + c.viewAhead(pressed(pad, 12) ? 1 : -1) + ' m ahead', 900);
+    /* RS x in the FPS view turns him (main game: 2.2 rad/s, 18% while
+       steadying); the world turns with him. His turn may lead his body by
+       half a radian at most. */
+    if (fps) {
+      if (pl.yaw == null) pl.yaw = m.heading || 0;
+      pl.yaw += shaped(ax[2]) * PLAYER_LOOK_RATE * dt * (aiming ? PLAYER_ADS_SENSITIVITY : 1);
+      var lead = wrap(pl.yaw - (m.heading || 0));
+      if (lead > TURN_LEAD) pl.yaw = (m.heading || 0) + TURN_LEAD;
+      else if (lead < -TURN_LEAD) pl.yaw = (m.heading || 0) - TURN_LEAD;
+      pl.yaw = wrap(pl.yaw);
     }
 
-    // LS: where he goes, up the screen is up the map. The point is 6 m ahead (main game).
+    /* LS: where he goes, 6 m ahead (main game). In the FPS view relative
+       to his facing (up is forward, sideways strafes, as main's camera-
+       relative move); on the map view up the screen is up the map. */
     var mx = shaped(ax[0]),
       mz = -shaped(ax[1]),
       ml = Math.sqrt(mx * mx + mz * mz),
       move = null;
     if (ml > 0.05) {
-      var k = PLAYER_MOVE_AHEAD / Math.max(ml, 1e-6);
+      var k = PLAYER_MOVE_AHEAD / Math.max(ml, 1e-6),
+        wx = mx,
+        wz = mz;
+      if (fps) {
+        var fy = pl.yaw;
+        wx = Math.sin(fy) * mz + Math.cos(fy) * mx;
+        wz = Math.cos(fy) * mz - Math.sin(fy) * mx;
+      }
       move = {
-        x: m.x + mx * k,
-        z: m.z + mz * k,
+        x: m.x + wx * k,
+        z: m.z + wz * k,
         mode: pl.stance === 2 ? 'crawl' : run ? 'dash' : 'walk'
       };
     }
@@ -477,7 +523,11 @@
     var rx = shaped(ax[2]),
       rz = -shaped(ax[3]),
       rl = Math.sqrt(rx * rx + rz * rz);
-    if (pl.grenade && rl > 0.2) {
+    if (fps) {
+      // He faces where he turned; with a grenade ready RS up / down sets the range (main: pitch).
+      pl.aim = pl.yaw;
+      if (pl.grenade) pl.grenadeDist = Math.max(5, Math.min(40, pl.grenadeDist + rz * 18 * dt));
+    } else if (pl.grenade && rl > 0.2) {
       pl.aim = Math.atan2(rx, rz);
       pl.grenadeDist = 5 + 35 * Math.min(1, rl);
     } else if (aiming) {

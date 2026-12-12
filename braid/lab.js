@@ -127,10 +127,39 @@
     MAX_BACKING = 8192;
   var cam = { x: 250, z: 250, mul: 1, ppm: 1.6 };
   var scale = cam.ppm; // CSS px per metre, read by all the drawing code
+  /* ---- the player's camera: top-down FPS (Ivan, #905 2026-12-12) ----
+     While a soldier is played (battle A), the view is his eyes. He stands
+     80% of the way down the view and always faces up the screen; when he
+     turns, the world turns. How far ahead the view reaches is bought like
+     an FPS field of view: farther shows more, smaller (D-pad); steadying
+     the aim (LT) closes in. The screen shows what he believes, not the
+     truth (fpsKnows, fpsSees, fpsEffect): enemies he sees, the tracks he holds as markers,
+     friends he sees or hears; outside the world's focus cone (perception:
+     about 68 degrees each side) is dark. ?playerCam=map keeps the
+     north-up camera that follows him. */
+  var PLAYER_CAM = !/[?&]playerCam=map(&|$)/.test(location.search),
+    FPS_ANCHOR = 0.8,
+    FPS_AHEAD = [40, 60, 90, 130, 180], // metres of view ahead of him
+    FPS_ADS = 1.6,
+    FOCUS_HALF = Math.acos(0.38),
+    NEAR_ALL = 12, // within 12 m he knows a man all round (perception)
+    SIGHT = 112, // m: the farthest he sees a man standing (perception; x0.75 crouched, x0.5 lying)
+    FRIEND_HEARD = 45; // friends within 45 m he knows of (perception)
+  var fps = null, // this frame's player view (playerCamera), or null
+    mapCam = null; // the map camera's zoom, kept while the player view has the camera
   function fitPpm() {
     return Math.min(VW, VH) / MAP;
   }
   function clampCam() {
+    if (fps) {
+      // The player's eyes: wherever he is, even at the map's edge.
+      cam.ppm = fps.ppm;
+      cam.mul = cam.ppm / fitPpm();
+      cam.x = fps.x;
+      cam.z = fps.z;
+      scale = cam.ppm;
+      return;
+    }
     cam.ppm = Math.max(fitPpm(), Math.min(MAX_PPM, fitPpm() * cam.mul));
     cam.mul = cam.ppm / fitPpm();
     var hx = VW / 2 / cam.ppm,
@@ -140,7 +169,36 @@
     scale = cam.ppm;
   }
   function toWorld(sx, sy) {
+    if (fps) {
+      // Undo the player view: about his place on the screen, by his facing.
+      var dx = sx - fps.ax,
+        dy = sy - fps.ay,
+        c = Math.cos(-fps.rot),
+        s = Math.sin(-fps.rot);
+      sx = VW / 2 + dx * c - dy * s;
+      sy = VH / 2 + dx * s + dy * c;
+    }
     return { x: cam.x + (sx - VW / 2) / cam.ppm, z: cam.z - (sy - VH / 2) / cam.ppm };
+  }
+  // Where a world point is on the screen, in CSS px (xy, then the player view).
+  function toScreen(x, z) {
+    var p = xy(x, z);
+    if (!fps) return p;
+    var dx = p[0] - VW / 2,
+      dy = p[1] - VH / 2,
+      c = Math.cos(fps.rot),
+      s = Math.sin(fps.rot);
+    return [fps.ax + dx * c - dy * s, fps.ay + dx * s + dy * c];
+  }
+  /* The drawing transform: CSS px, and in the player view turned about
+     his place so that he faces up the screen. Everything drawn through xy
+     follows it. */
+  function applyView(c) {
+    c.setTransform(RATIO, 0, 0, RATIO, 0, 0);
+    if (!fps) return;
+    c.translate(fps.ax, fps.ay);
+    c.rotate(fps.rot);
+    c.translate(-VW / 2, -VH / 2);
   }
   // Zoom to mul x fit, keeping the world point under (sx, sy) where it is.
   function zoomTo(mul, sx, sy) {
@@ -311,7 +369,8 @@
     accumulator: 0,
     last: performance.now(),
     lastPanel: 0,
-    follow: null // the soldier the camera follows (controller selection)
+    follow: null, // the soldier the camera follows (controller selection)
+    ahead: 2 // the player view's reach, an index into FPS_AHEAD
   };
 
   function el(id) {
@@ -401,6 +460,13 @@
   }
 
   function reset() {
+    // A new battle ends the player's session: nobody of the old one is played.
+    fps = null;
+    state.playerSession = false;
+    if (mapCam) {
+      cam.mul = mapCam.mul;
+      mapCam = null;
+    }
     state.a = makeBattle('A');
     if (MAP !== (state.a.size || 500)) {
       MAP = state.a.size || 500;
@@ -469,8 +535,10 @@
   function drawMarks(b) {
     var marks = b.marks || [];
     for (var k = 0; k < marks.length; k++) {
-      var m = marks[k],
-        p = xy(m.x, m.z),
+      var m = marks[k];
+      // In the player view, only the marks he can see on the ground (a scorch from farther off).
+      if (fps && !fpsSees(m.x, m.z, m.kind === 'scorch' ? 'crouch' : 'prone')) continue;
+      var p = xy(m.x, m.z),
         age = b.time - m.t;
       if (m.kind === 'scorch') {
         var r = Math.max(4, m.r * scale),
@@ -539,6 +607,7 @@
     for (var dw = 0; dw < all.length; dw++) {
       var dn2 = all[dw];
       if (!dn2.downed) continue;
+      if (fps && !fpsSees(dn2.x, dn2.z, 'prone')) continue; // a man down he cannot see: no pool
       var pp = xy(dn2.x, dn2.z),
         poolAge = Math.min(1, ((dn2.stabilized ? dn2.downedAt + 20 : b.time) - dn2.downedAt) / 60),
         pr2 = Math.max(2.5, (0.4 + 0.8 * Math.max(0, poolAge)) * scale);
@@ -667,7 +736,7 @@
     var sc = shadowCanvas.getContext('2d');
     sc.setTransform(1, 0, 0, 1, 0, 0);
     sc.clearRect(0, 0, shadowCanvas.width, shadowCanvas.height);
-    sc.setTransform(RATIO, 0, 0, RATIO, 0, 0);
+    applyView(sc);
     BraidSprites.setShadowLayer(true);
     for (var k = 0; k < deadList.length; k++)
       BraidSprites.drawCorpse(
@@ -699,28 +768,137 @@
   }
 
   function draw(b) {
+    var view = playerCamera(b);
+    if (view && !fps && !mapCam) mapCam = { mul: cam.mul };
+    fps = view;
+    if (!fps && mapCam) {
+      // The player view is over: the map camera gets its zoom back, centred where he was.
+      cam.mul = mapCam.mul;
+      mapCam = null;
+      clampCam();
+      syncZoomSelect();
+    }
+    /* His man is down and the next is not yet his: nothing he could see
+       is shown (the whole map would be the truth). */
+    if (!fps && PLAYER_CAM && state.playerSession && b === state.a && state.view === 'A' && !b.ended) {
+      ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
+      ctx.fillStyle = '#070906';
+      ctx.fillRect(0, 0, VW, VH);
+      ctx.fillStyle = 'rgba(240,200,110,.9)';
+      ctx.font = '14px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Your man is down', VW / 2, VH / 2);
+      ctx.textAlign = 'left';
+      return;
+    }
     clampCam();
     ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
     ctx.clearRect(0, 0, VW, VH);
+    applyView(ctx);
     /* The ground, then what lies on it (blood, scorch, the pools under
        men down), then what stands on it: wall shadows, walls, hedges and
        trees. Marks used to be painted over walls and hedges. */
     var tileView = {
-      x0: cam.x - VW / 2 / cam.ppm,
-      z1: cam.z + VH / 2 / cam.ppm,
-      ppm: cam.ppm,
-      w: VW,
-      h: VH,
-      dpr: RATIO
-    };
-    b.terrain.drawView(ctx, tileView, 'ground');
+        x0: cam.x - VW / 2 / cam.ppm,
+        z1: cam.z + VH / 2 / cam.ppm,
+        ppm: cam.ppm,
+        w: VW,
+        h: VH,
+        dpr: RATIO
+      },
+      tileShift = null;
+    if (fps) {
+      /* Turned, the screen covers a tilted rectangle of ground: its
+         bounding box about him, in xy's frame, is what the tiles are drawn
+         for. On a large high-DPI screen that can be more tiles than the
+         cache keeps (112, both layers): then the tiles are drawn at a
+         lower resolution rather than repainted every frame. */
+      var cr = Math.cos(fps.rot),
+        sr = Math.sin(fps.rot),
+        bx0 = Infinity,
+        bx1 = -Infinity,
+        by0 = Infinity,
+        by1 = -Infinity,
+        corners = [
+          [0, 0],
+          [VW, 0],
+          [0, VH],
+          [VW, VH]
+        ];
+      for (var cn = 0; cn < 4; cn++) {
+        var qx = corners[cn][0] - fps.ax,
+          qy = corners[cn][1] - fps.ay,
+          // Inverse turn: screen offset from his place -> xy offset from the view centre.
+          ux = qx * cr + qy * sr,
+          uy = -qx * sr + qy * cr;
+        bx0 = Math.min(bx0, ux);
+        bx1 = Math.max(bx1, ux);
+        by0 = Math.min(by0, uy);
+        by1 = Math.max(by1, uy);
+      }
+      var tw = Math.ceil(bx1 - bx0) + 4,
+        th = Math.ceil(by1 - by0) + 4,
+        tdpr = RATIO,
+        // The budget is counted for the square about him at any heading, so it never flips as he turns.
+        side = (2 * Math.hypot(Math.max(fps.ax, VW - fps.ax), Math.max(fps.ay, VH - fps.ay))) / cam.ppm;
+      function tilesFor(d) {
+        // terrain-art draw: the tile level is ppm x dpr rounded to a power of two; a tile is 512 px of it.
+        var L = Math.pow(2, Math.round(Math.log(Math.max(0.25, Math.min(64, cam.ppm * d))) / Math.LN2)),
+          n = Math.ceil(side / (512 / L)) + 1;
+        return n * n;
+      }
+      while (tdpr > 0.25 && tilesFor(tdpr) > 56) tdpr /= 2;
+      tileView = {
+        x0: cam.x + (bx0 - 2) / cam.ppm,
+        z1: cam.z - (by0 - 2) / cam.ppm,
+        ppm: cam.ppm,
+        w: tw,
+        h: th,
+        dpr: tdpr
+      };
+      tileShift = [VW / 2 + bx0 - 2, VH / 2 + by0 - 2];
+    }
+    function tiles(layer) {
+      if (!tileShift) return b.terrain.drawView(ctx, tileView, layer);
+      ctx.save();
+      ctx.translate(tileShift[0], tileShift[1]);
+      b.terrain.drawView(ctx, tileView, layer);
+      ctx.restore();
+    }
+    tiles('ground');
     drawMarks(b);
     drawPools(b);
-    b.terrain.drawView(ctx, tileView, 'over');
+    tiles('over');
     for (var o = 0; o < b.objectives.length; o++) {
       var ob = b.objectives[o];
-      var oc = ob.owner === 'us' ? '#73afff' : ob.owner === 'ge' ? '#ff7869' : '#8a8f88';
+      /* In the player view the colour is who his squad was last told holds
+         it (its objective beliefs), grey if nobody said; no garrison label. */
+      var owner = ob.owner;
+      if (fps) {
+        /* A capture is reported by voice to the squad and by radio to the
+           force, and only the force keeps it: the first of him, his squad
+           and his force that holds a belief about it. */
+        owner = null;
+        for (var oi = fps.m.idx, hops = 0; oi >= 0 && hops < 4; oi = b.rt.i.parent[oi], hops++) {
+          var obl = b.rt.objBelief[oi] && b.rt.objBelief[oi][ob.id];
+          if (obl) {
+            owner = obl.owner;
+            break;
+          }
+        }
+      }
+      var oc = owner === 'us' ? '#73afff' : owner === 'ge' ? '#ff7869' : '#8a8f88';
       ring(ob.x, ob.z, ob.r, oc, 2);
+      if (fps) {
+        var osp = toScreen(ob.x, ob.z);
+        ctx.save();
+        ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
+        ctx.fillStyle = oc;
+        ctx.font = 'bold 13px monospace';
+        ctx.fillText(ob.id, osp[0] - 4, osp[1] + 4);
+        ctx.restore();
+        continue;
+      }
       var op = xy(ob.x, ob.z);
       ctx.fillStyle = oc;
       ctx.font = 'bold 13px monospace';
@@ -730,7 +908,7 @@
         text('held ' + b.rt.ext[ro.garrison], ob.x, ob.z, oc, '9px monospace');
     }
 
-    var showOrders = el('showOrders').checked;
+    var showOrders = el('showOrders').checked && !fps;
     if (showOrders) {
       for (var s = 0; s < b.rt.n; s++) {
         if (b.rt.i.kind[s] !== Braid.KIND.SQUAD || !b.rt.i.alive[s]) continue;
@@ -745,7 +923,7 @@
       }
     }
 
-    if (el('showLinks').checked) {
+    if (el('showLinks').checked && !fps) {
       var mail = b.rt.mailHeap.a;
       for (var m = 0; m < mail.length && m < 160; m++) {
         var msg = mail[m];
@@ -768,6 +946,7 @@
 
     for (var e = 0; e < b.effects.length; e++) {
       var fx = b.effects[e];
+      if (fps && !fpsEffect(fx)) continue;
       if (fx.kind === 'shot') line(xy(fx.x, fx.z), xy(fx.tx, fx.tz), color(fx.side, 0.42), 1);
       else if (fx.kind === 'smokePuff') {
         var ep = xy(fx.x, fx.z);
@@ -819,6 +998,9 @@
 
     for (var gi = 0; gi < b.grenades.length; gi++) {
       var g = b.grenades[gi];
+      /* His own; any he sees; a friend's he hears called within 16 m once
+         it is thrown (perception: "Fire in the hole!" after 0.3 s). */
+      if (fps && g.from !== fps.m.id && !fpsSees(g.x, g.z, 'prone') && !fpsNoticed(g)) continue;
       var gp = xy(g.x, g.z),
         gh = g.h || 0,
         isSmoke = g.kind === 'smoke';
@@ -895,6 +1077,7 @@
       liveList = [];
     for (var dn = 0; dn < b.order.length; dn++) {
       var who = b.bodies[b.order[dn]];
+      if (fps && !fpsKnows(who)) continue;
       if (!who.alive) deadList.push({ body: who, p: xy(who.x, who.z) });
       else {
         var ps = BraidPresentation.pose(who, alpha);
@@ -951,7 +1134,7 @@
           ctx.restore();
         }
       }
-      if (body.hp < 70) {
+      if (body.hp < 70 && !(fps && body.side !== fps.m.side)) {
         ctx.fillStyle = '#3a2020';
         ctx.fillRect(bp[0] - 7, bp[1] + 11, 14, 2);
         ctx.fillStyle = '#e6b36a';
@@ -959,8 +1142,9 @@
       }
     }
     drawBuildingTops(b, liveList);
+    if (fps) drawBlind();
 
-    if (selectedIdx >= 0 && b.rt.i.alive[selectedIdx]) {
+    if (selectedIdx >= 0 && b.rt.i.alive[selectedIdx] && !fps) {
       var rt = b.rt,
         f = rt.f;
       if (el('showBeliefs').checked) {
@@ -1005,6 +1189,183 @@
         ring(task.x, task.z, task.r || 22, 'rgba(255,220,120,.35)', 1, [3, 3]);
     }
     drawPlayer(b);
+    if (fps) drawPlayerHud(b);
+  }
+
+  // This frame's player view, or null: he is played, on his feet, in battle A.
+  function playerCamera(b) {
+    if (!PLAYER_CAM || !b || b !== state.a || b.rt.player < 0 || state.view !== 'A') return null;
+    var m = b.bodies[b.rt.ext[b.rt.player]];
+    if (!m || !m.alive || m.downed) return null;
+    var alpha = state.running && !b.ended ? state.accumulator / b.dt : 1,
+      ps = BraidPresentation.pose(m, alpha),
+      // His drawn facing (the sprite's rule): that is what points up the screen.
+      face = !m.moving && ps.aimHeading != null ? ps.aimHeading : ps.heading || 0,
+      ahead = FPS_AHEAD[Math.max(0, Math.min(FPS_AHEAD.length - 1, state.ahead))],
+      ppm = ((VH * FPS_ANCHOR) / ahead) * (state.playerView && state.playerView.long ? FPS_ADS : 1);
+    return {
+      b: b,
+      m: m,
+      x: ps.x,
+      z: ps.z,
+      face: face,
+      rot: -face,
+      ax: VW / 2,
+      ay: VH * FPS_ANCHOR,
+      ahead: ahead,
+      ppm: Math.max(0.3, Math.min(MAX_PPM * FPS_ADS, ppm)),
+      drawn: []
+    };
+  }
+  /* Does he see this point (a man there lying, crouched or standing): in
+     the world's focus cone (or within 12 m, all round) and in his sight,
+     smoke and houses included. The same rule as his perception. */
+  function fpsSees(x, z, stance) {
+    var m = fps.m,
+      d = Math.hypot(x - m.x, z - m.z);
+    if (d < 0.5) return true;
+    if (d > SIGHT * (stance === 'prone' ? 0.5 : stance === 'crouch' ? 0.75 : 1)) return false;
+    if (d > NEAR_ALL) {
+      var dot = ((x - m.x) * Math.sin(m.heading || 0) + (z - m.z) * Math.cos(m.heading || 0)) / d;
+      if (dot < 0.38) return false;
+    }
+    return fps.b.los(m.x, m.z, x, z, m.stance, stance || 'stand');
+  }
+  /* Is this man on his screen: himself; an enemy on his feet only as the
+     world says he sees him (his perception this tick); a man down or dead
+     where he can see him lie; a friend he sees, or one within 45 m (he
+     hears him, and the world tells him of friends that near). */
+  function fpsKnows(o) {
+    var m = fps.m,
+      yes;
+    if (o === m) yes = true;
+    else if (!o.alive || o.downed) yes = fpsSees(o.x, o.z, 'prone');
+    else if (o.side !== m.side) yes = !!(m.visible && m.visible.has(o.idx));
+    else yes = Math.hypot(o.x - m.x, o.z - m.z) < FRIEND_HEARD || fpsSees(o.x, o.z, o.stance);
+    if (yes) fps.drawn.push(o.id);
+    return yes;
+  }
+  // An effect he can see: shots from men he knows of, strikes and dust where he looks.
+  function fpsEffect(fx) {
+    if (fx.kind === 'shot') {
+      var sh = fps.b.bodies[fx.from];
+      return (
+        !!sh && (sh === fps.m || (sh.side === fps.m.side ? fpsKnowsQuiet(sh) : fps.m.visible.has(sh.idx)))
+      );
+    }
+    if (fx.kind === 'hit' || fx.kind === 'dust') return fpsSees(fx.x, fx.z, fx.stance || 'crouch');
+    return true; // explosions and smoke: seen or heard from anywhere
+  }
+  /* A grenade he has noticed, by perception's rule (noticedGrenade): his
+     side's from the shout 0.3 s after it is thrown, an enemy's once it has
+     landed, within 16 m, and an enemy's beyond 7 m only in his sight. */
+  function fpsNoticed(g) {
+    if (g.kind === 'smoke') return false;
+    var own = g.side === fps.m.side,
+      d = Math.hypot(g.tx - fps.m.x, g.tz - fps.m.z);
+    if (g.t < (own ? 0.3 : g.flight + 0.35) || d >= 16) return false;
+    return own || d <= 7 || fps.b.los(fps.m.x, fps.m.z, g.tx, g.tz, fps.m.stance, 'prone');
+  }
+  function fpsKnowsQuiet(o) {
+    return Math.hypot(o.x - fps.m.x, o.z - fps.m.z) < FRIEND_HEARD || fpsSees(o.x, o.z, o.stance);
+  }
+  /* Outside his focus cone the ground is dark: he cannot look there
+     without turning. Drawn over everything but his own place, so a friend
+     he only hears behind him, or a man within 12 m out of the cone, shows
+     dimmed (only men he knows of are drawn at all). */
+  function drawBlind() {
+    var far = Math.hypot(VW, VH) * 2,
+      a0 = -Math.PI / 2 - FOCUS_HALF,
+      a1 = -Math.PI / 2 + FOCUS_HALF,
+      sight = SIGHT * scale;
+    ctx.save();
+    ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
+    // His own place stays lit: the darkness is clipped round him (2.5 m).
+    ctx.beginPath();
+    ctx.rect(0, 0, VW, VH);
+    ctx.arc(fps.ax, fps.ay, 2.5 * scale, 0, Math.PI * 2);
+    ctx.clip('evenodd');
+    ctx.fillStyle = 'rgba(6,8,5,.58)';
+    ctx.beginPath();
+    ctx.rect(0, 0, VW, VH);
+    ctx.moveTo(fps.ax, fps.ay);
+    ctx.arc(fps.ax, fps.ay, far, a0, a1);
+    ctx.closePath();
+    ctx.fill('evenodd');
+    // In the cone, past the farthest he sees a man (112 m): dimmer.
+    if (sight < far) {
+      ctx.fillStyle = 'rgba(6,8,5,.3)';
+      ctx.beginPath();
+      ctx.arc(fps.ax, fps.ay, far, a0, a1);
+      ctx.arc(fps.ax, fps.ay, sight, a1, a0, true);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  /* What he believes beyond what he sees: each track he holds that is not
+     a man in sight right now, as a red ring with a question mark, fading
+     over its 30 s; told and heard ones dashed. Then the heads-up text:
+     magazine, view reach, a compass needle pointing north. */
+  function drawPlayerHud(b) {
+    var m = fps.m,
+      list = b.rt.beliefs(m.idx);
+    for (var k = 0; k < list.length; k++) {
+      var t = list[k];
+      if (t.source === 'seen' && t.age < 0.5 && m.visible.has(t.sub)) continue;
+      var a = Math.max(0.15, 1 - t.age / 30);
+      ring(
+        t.x,
+        t.z,
+        1.6,
+        'rgba(255,120,105,' + (0.8 * a).toFixed(2) + ')',
+        1.5,
+        t.source === 'seen' ? null : [3, 3]
+      );
+    }
+    ctx.save();
+    ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
+    ctx.font = 'bold 12px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    for (var q = 0; q < list.length; q++) {
+      var tq = list[q];
+      if (tq.source === 'seen' && tq.age < 0.5 && m.visible.has(tq.sub)) continue;
+      var sp = toScreen(tq.x, tq.z);
+      ctx.fillStyle = 'rgba(255,120,105,' + (0.85 * Math.max(0.15, 1 - tq.age / 30)).toFixed(2) + ')';
+      ctx.fillText('?', sp[0], sp[1] + 4);
+    }
+    if (m.role !== 4) {
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.fillStyle = m.reload > 0 ? 'rgba(255,170,90,.95)' : 'rgba(240,200,110,.95)';
+      ctx.fillText(m.reload > 0 ? 'reloading' : m.ammo + ' / 8', fps.ax, fps.ay + 2.2 * scale + 16);
+    }
+    ctx.textAlign = 'right';
+    ctx.fillStyle = 'rgba(240,200,110,.85)';
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.fillText(
+      'view ' + fps.ahead + ' m' + (state.playerView && state.playerView.long ? ' · steady' : ''),
+      VW - 14,
+      72
+    );
+    // Compass: the needle points to north on the turned map.
+    var cx = VW - 34,
+      cy = 34,
+      nr = fps.rot; // north (0, -1) turned by the view
+    ctx.strokeStyle = 'rgba(240,200,110,.6)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,120,105,.95)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.sin(nr) * 15, cy - Math.cos(nr) * 15);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(240,200,110,.9)';
+    ctx.textAlign = 'center';
+    ctx.fillText('N', cx + Math.sin(nr) * 26, cy - Math.cos(nr) * 26 + 4);
+    ctx.restore();
   }
   /* The player's man (player mode): a gold ring; the line his rounds go
      down (his rifle: where his body faces, to 120 m while he steadies it
@@ -1015,26 +1376,29 @@
     var m = b.bodies[b.rt.ext[b.rt.player]],
       v = state.playerView;
     if (!m || !m.alive) return;
-    ring(m.x, m.z, 2.2, 'rgba(240,200,110,.9)', 1.5);
-    var bore = m.heading || 0,
+    // In the player view, the drawn (smoothed) place and facing: the bore points straight up.
+    var px = fps ? fps.x : m.x,
+      pz = fps ? fps.z : m.z;
+    ring(px, pz, 2.2, 'rgba(240,200,110,.9)', 1.5);
+    var bore = fps ? fps.face : m.heading || 0,
       reach = v && v.long ? 120 : 30,
-      muzzle = xy(m.x + Math.sin(bore) * 1.2, m.z + Math.cos(bore) * 1.2);
+      muzzle = xy(px + Math.sin(bore) * 1.2, pz + Math.cos(bore) * 1.2);
     if (m.role !== 4)
       line(
         muzzle,
-        xy(m.x + Math.sin(bore) * reach, m.z + Math.cos(bore) * reach),
+        xy(px + Math.sin(bore) * reach, pz + Math.cos(bore) * reach),
         v && v.long ? 'rgba(240,200,110,.8)' : 'rgba(240,200,110,.5)',
         1
       );
     if (v && v.aim != null && Math.abs(Math.atan2(Math.sin(v.aim - bore), Math.cos(v.aim - bore))) > 0.03)
       line(
-        xy(m.x + Math.sin(v.aim) * 1.2, m.z + Math.cos(v.aim) * 1.2),
-        xy(m.x + Math.sin(v.aim) * 12, m.z + Math.cos(v.aim) * 12),
+        xy(px + Math.sin(v.aim) * 1.2, pz + Math.cos(v.aim) * 1.2),
+        xy(px + Math.sin(v.aim) * 12, pz + Math.cos(v.aim) * 12),
         'rgba(240,200,110,.35)',
         1,
         [2, 3]
       );
-    if (m.role !== 4) {
+    if (m.role !== 4 && !fps) {
       var at = xy(m.x, m.z);
       ctx.font = '11px system-ui, sans-serif';
       ctx.textAlign = 'center';
@@ -1467,21 +1831,26 @@
   function selectAt(sx, sy) {
     var b = battle();
     if (!b) return null;
+    // His man is down (the dark screen): nobody to pick.
+    if (PLAYER_CAM && state.playerSession && !fps && b === state.a) return null;
     var wp = toWorld(sx, sy),
       x = wp.x,
       z = wp.z;
     var best = null,
-      bd = Math.max(1.5, 22 / cam.ppm);
+      bd = Math.max(1.5, 22 / cam.ppm),
+      // In the player view only the men on his screen can be picked.
+      onScreen = fps && b === fps.b ? fps.drawn : null;
     for (var k = 0; k < b.order.length; k++) {
       var body = b.bodies[b.order[k]];
       if (!body.alive) continue;
+      if (onScreen && onScreen.indexOf(body.id) < 0) continue;
       var d = Math.hypot(body.x - x, body.z - z);
       if (d < bd) {
         bd = d;
         best = body.id;
       }
     }
-    if (!best) {
+    if (!best && !onScreen) {
       bd = Math.max(3, 22 / cam.ppm);
       for (var s = 0; s < b.rt.n; s++) {
         if (b.rt.i.kind[s] !== Braid.KIND.SQUAD || !b.rt.i.alive[s]) continue;
@@ -1784,9 +2153,10 @@
       if (!man && state.selected) man = b.bodies[state.selected];
       if (!man || !man.alive || man.downed) man = randomMan(b, 0, null);
       if (!man || !b.rt.possess(man.idx)) return null;
+      state.playerSession = true;
       state.selected = man.id;
       state.follow = man.id;
-      if (cam.mul < 4) zoomTo(4);
+      if (!PLAYER_CAM && cam.mul < 4) zoomTo(4); // the player view sets its own reach
       setRunning(true);
       updatePanel(true);
       return man.id;
@@ -1802,10 +2172,35 @@
     release: function () {
       var b = state.a;
       state.playerView = null;
+      state.playerSession = false;
       if (!b || b.rt.player < 0) return false;
+      state.follow = b.rt.ext[b.rt.player]; // the map camera goes on following him
       b.rt.release();
       updatePanel(true);
       return true;
+    },
+    // The player camera: 'fps' (top-down FPS, the default) or 'map' (?playerCam=map).
+    playerCamera: function () {
+      return PLAYER_CAM && state.view === 'A' ? 'fps' : 'map';
+    },
+    // The player view's reach ahead: one step farther (+1) or nearer (-1). Metres.
+    viewAhead: function (dir) {
+      state.ahead = Math.max(0, Math.min(FPS_AHEAD.length - 1, state.ahead + (dir || 0)));
+      return FPS_AHEAD[state.ahead];
+    },
+    // For automated checks: this frame's player view and who it drew.
+    playerViewInfo: function () {
+      return fps
+        ? {
+            rot: fps.rot,
+            face: fps.face,
+            ax: fps.ax,
+            ay: fps.ay,
+            ahead: fps.ahead,
+            ppm: fps.ppm,
+            drawn: fps.drawn.slice()
+          }
+        : null;
     },
     player: function () {
       var b = state.a;
