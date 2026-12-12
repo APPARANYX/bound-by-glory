@@ -1,0 +1,12 @@
+{
+  "benchmark": "probe-pack",
+  "ref": "claude/s3-b2-survival-reception",
+  "seed": "917-fresh-20261211",
+  "seeds": "40",
+  "map": "tactical",
+  "sim_seconds": "600",
+  "query_off": "strategicInterception=0&survivalReception=0",
+  "query_on": "strategicInterception=0",
+  "origin_agent": "kit",
+  "purpose": "PR #917 b2 survival reception probe pack on b8b83d90, strategicInterception=0 both arms"
+}
