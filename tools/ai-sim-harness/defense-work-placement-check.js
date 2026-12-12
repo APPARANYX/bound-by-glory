@@ -55,6 +55,10 @@ function world(seed, defender, search) {
     'battle/modules/00-defense-plan.js'
   ])
     load(root, f);
+  /* Module 21 for its garrison fallback reader: no battle runs here, so its system registry is a stub. */
+  root.BattleModules = root.BattleModules || { registerSystem() {} };
+  root.SquadAI = root.SquadAI || { ROLES: {}, COMPOSITION: [] };
+  load(root, 'battle/modules/21-defender-engineers.js');
   const scenario = root.BattleScenarioGenerator.activate(seed);
   const field = root.BattleTerrainFeatures.scatter({ metadata: { battleScenario: scenario } }, heightAt, {
     seed: root.BattleScenarioGenerator.hashSeed(seed + '|terrain-clutter'),
@@ -103,7 +107,7 @@ function violations(w) {
     const road = work.type === 'roadblock';
     for (const s of work.obstacles) {
       const c = circle(s),
-        why = solid(c, road ? 0 : 1.6, work.id);
+        why = solid(c, 1.6, work.id); // the passage applies to the roadblock too (Kiro #918)
       if (why) out.push(work.id + ' ' + work.type + ' slab ' + why);
       if (!road && !T.roadClear(scenario.roads, c, 1.1)) out.push(work.id + ' ' + work.type + ' slab road');
       if (!T.placementClear(flags, c, 0)) out.push(work.id + ' ' + work.type + ' slab flag');
@@ -242,6 +246,31 @@ test('a runtime engineer work on a road is relocated to a legal site or omitted,
     assert.deepEqual(violations(w), [], 'the relocated work is legal');
     assert.equal(ctx.placement.relocated, 1);
   } else assert.equal(ctx.placement.omitted.sandbags, 1);
+});
+
+/* Kiro #918: a garrison fallback position with no free point near it is dropped (and counted), not kept. */
+test('a garrison fallback post with no free point is dropped and counted; one with room is moved clear', () => {
+  const w = world('standard-benchmark-us-defend-s1-b0002-0001', 'us', ''),
+    post = { x: w.scenario.objectives[0].x, z: w.scenario.objectives[0].z, yaw: 0 },
+    blocked = [];
+  blocked.__physicalFootprints = [{ shape: 'circle', x: post.x, z: post.z, radius: 60 }];
+  const sim = { scene: { metadata: { battleScenario: w.scenario } }, obstacles: blocked, _defensePlans: {} },
+    plan = { stats: { placement: { rejected: {}, relocated: 0, omitted: {}, postsDropped: 0 } } };
+  assert.equal(
+    w.root.BattleDefenseWorks.fallbackPost(sim, Object.assign({}, post), plan),
+    null,
+    'no free point'
+  );
+  assert.equal(plan.stats.placement.postsDropped, 1, 'counted as dropped');
+  const roomy = [];
+  roomy.__physicalFootprints = [{ shape: 'circle', x: post.x, z: post.z, radius: 2 }];
+  const moved = w.root.BattleDefenseWorks.fallbackPost(
+    { scene: sim.scene, obstacles: roomy, _defensePlans: {} },
+    Object.assign({}, post),
+    plan
+  );
+  assert.ok(moved && Math.hypot(moved.x - post.x, moved.z - post.z) > 2, 'moved to a free offset');
+  assert.equal(plan.stats.placement.postsDropped, 1);
 });
 
 test('a meeting battle builds no plan under either arm (control)', () => {

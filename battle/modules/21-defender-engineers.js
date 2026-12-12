@@ -229,6 +229,17 @@
     var plans = (sim && sim._defensePlans) || {};
     return [].concat((plans.us && plans.us.works) || [], (plans.ge && plans.ge.works) || []);
   }
+  /* #414: a garrison fallback position moved to the nearest free offset, or null (dropped and counted). */
+  function fallbackPost(ctx, post, pool, plan) {
+    var free = root.BattleDefensePlan.freePoint(ctx, post, pool);
+    if (!free) {
+      if (plan && plan.stats && plan.stats.placement) plan.stats.placement.postsDropped++;
+      return null;
+    }
+    post.x = free.x;
+    post.z = free.z;
+    return post;
+  }
   function augmentPosts(plan, sides, sim) {
     var serial = 0,
       DP = root.BattleDefensePlan,
@@ -331,12 +342,10 @@
       if (!post) {
         var lat = (i - (alive.length - 1) / 2) * 3.2;
         post = { x: center.x + frame.left.x * lat, z: center.z + frame.left.z * lat, yaw: frame.facingYaw };
-        /* #414: a fallback position inside a work, cover or building moves to the nearest free offset. */
-        var free = rule ? root.BattleDefensePlan.freePoint(placeCtx, post, placePool) : post;
-        if (free) {
-          post.x = free.x;
-          post.z = free.z;
-        }
+        /* #414: a fallback position inside a work, cover or building moves to the nearest free offset; with none
+           free it is dropped (Kiro #918): he keeps no prepared post and is not placed. */
+        if (rule) post = fallbackPost(placeCtx, post, placePool, plan);
+        if (!post) continue;
         setPreparedPost(s, post);
       }
       if (teleport && s.root) {
@@ -714,6 +723,10 @@
     },
     planOf: function (sim, f) {
       return sim && sim._defensePlans ? sim._defensePlans[f] : null;
+    },
+    /* #414, read for checks: a garrison fallback position made legal, or null when none is free (dropped). */
+    fallbackPost: function (sim, post, plan) {
+      return fallbackPost(placementCtx(sim), post, allWorks(sim), plan);
     }
   };
   root.BattleDefenderStratagem = {

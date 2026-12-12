@@ -2168,6 +2168,7 @@
   "battle/core-runtime.js",
   "battle/modules/00-battle-sides.js",
   "battle/modules/00-defense-plan.js",
+  "battle/modules/21-defender-engineers.js",
   "battle/obstacle-field.js",
   "battle/scenario-generator.js",
   "battle/terrain-features.js"

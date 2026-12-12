@@ -213,7 +213,8 @@
   function placementProblem(ctx, work, pool) {
     var T = terrainRule(),
       road = work.type === 'roadblock',
-      gap = road ? 0 : PASSAGE,
+      /* W1 exempts the roadblock from road reservation only: the 1.6 m passage still applies to it (Kiro #918). */
+      gap = PASSAGE,
       roads = (ctx.scenario && ctx.scenario.roads) || [],
       flags = keepouts(ctx),
       i,
