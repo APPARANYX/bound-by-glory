@@ -54,8 +54,13 @@
   function reached(e) {
     return e && e.state === 'engage' && e.transition && e.transition.reason === 'reached cover';
   }
+  /* 'soldier-skill:take-cover:resume' (#879 resume, ?coverResume=0 off) is the same skill's bound going on to the
+     same slot: it counts as his own bound, and after an interruption as a rebound to that slot. */
   function ownBound(s, e) {
-    return !!(s && !s.dead && e && e.state === 'bound') && e.moveReason === 'soldier-skill:take-cover';
+    return (
+      !!(s && !s.dead && e && e.state === 'bound') &&
+      String(e.moveReason || '').indexOf('soldier-skill:take-cover') === 0
+    );
   }
   function slotOf(e) {
     var cv = e && (e.cover || e.ownCover);

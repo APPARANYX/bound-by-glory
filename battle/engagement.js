@@ -35,6 +35,11 @@
   var FLEE_CONTACT = !(
     typeof location !== 'undefined' && /[?&]fleeContact=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
   );
+  /* #879 item 1: a man pinned on his way to his own cover goes on to that cover once he can move (resumeOwnCover).
+     ?coverResume=0 restores the old behavior: the lost claim is released and he searches afresh. */
+  var COVER_RESUME = !(
+    typeof location !== 'undefined' && /[?&]coverResume=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
+  );
   /* ?retreatPosture=0 restores the old behavior: a retreat's end does not clear a man's withdraw state
      or void a posture order adopted before it ended. */
   var RETREAT_POSTURE_ON = !(
@@ -2262,11 +2267,46 @@
     bound(s, battle, !drill || drill === 'fire' || drill === 'march');
     return true;
   }
+  /* #879 item 1 (measured on #922: pins broke 68 of the 95 interrupted S1 bounds in 9 battles, and 23 of those men
+     reached no cover within 30 s). A pin keeps his own cover (pinnedKeepsCover), but the registry drops the claim,
+     since he is neither bound nor at the slot. The fresh search then has to pass every choice gate again (forward
+     guard, order line, leader anchor, ranking) and needs a live threat. He already chose this slot, so once he can
+     move he only re-checks that it still serves: it lies within reach of the search range, faces the threat (or
+     where he last saw it) with its shelter in between, is free, and is not marked unreachable. Then the same bound
+     restarts toward it, timed from where he stands. Returns 'go' (bounding again), 'wait' (he cannot move yet; keep
+     the record) or null (the slot no longer serves: the caller releases it). */
+  function resumeOwnCover(s, battle, threat, fight) {
+    var e = state(s),
+      own = e.ownCover,
+      against = threat || e.lastSeen;
+    if (!own || !own.slotId || !against) return null;
+    if (!ableToMove(s, battle) || STATES[e.state].next.indexOf('bound') < 0) return 'wait';
+    var list = coverCandidatesWhere(s, battle, against, COVER_TUNING.maxRange, function (slot) {
+        return slot.id === own.slotId;
+      }),
+      fresh = null;
+    for (var i = 0; i < list.length && !fresh; i++) if (list[i].slotId === own.slotId) fresh = list[i];
+    if (!fresh) return null;
+    var MP = root.BattleMovementProgress;
+    if (MP && !MP.candidateAllowed(s, battle, fresh)) return null;
+    if (!reserveCover(s, battle, fresh.slot, 'engagement')) return null;
+    e.cover = e.ownCover = fresh;
+    e.suppressOrder = false;
+    transition(s, battle, 'bound', coverTravelWindow(s, fresh, true), 'soldier-skill:take-cover:resume');
+    bound(s, battle, fight);
+    return 'go';
+  }
   function takeCover(s, battle, drill, threat) {
     var e = state(s),
       fight = !drill || drill === 'fire' || drill === 'march';
     if (e.ownCover) {
-      if (e.cover === e.ownCover && currentCover(s, battle)) {
+      var claim = e.cover === e.ownCover && currentCover(s, battle);
+      if (!claim && COVER_RESUME && e.cover === e.ownCover && e.state !== 'bound') {
+        var resumed = resumeOwnCover(s, battle, threat, fight);
+        if (resumed === 'go') return true;
+        if (resumed === 'wait') return false;
+      }
+      if (claim) {
         if (e.state === 'bound') {
           e.suppressOrder = false;
           bound(s, battle, fight);
