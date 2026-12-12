@@ -97,6 +97,28 @@
       /* dragFixes:false: a dragged man may be pulled into another man down,
          and a man who dragged a casualty once never drags him again. */
       DRAG_FIXES = CARE && opts.dragFixes !== false;
+    /* cornerWait:false: a man waiting his turn at a corner walks back to his
+       place in the queue, whatever ground he has already made. */
+    rt.flags.cornerWait = opts.cornerWait !== false;
+    /* pressOn:false: a man on the attack who meets the enemy runs back to
+       the nearest cover even when nobody is shooting at him. On: not under
+       fire, he goes on from cover to cover, or gets down where he is. */
+    rt.flags.pressOn = opts.pressOn !== false;
+    /* breakDrop:false: a man whose nerve goes moves off at once (crawl or
+       run) from wherever he was going. On: he drops flat for 1.5 s first. */
+    rt.flags.breakDrop = opts.breakDrop !== false;
+    /* boundOnFire:false: once a contact bound is ordered the moving team
+       runs its rushes whether or not its base of fire is shooting. On: a
+       man of it moves only while the other team has fired in the last 1 s. */
+    rt.flags.boundOnFire = opts.boundOnFire !== false;
+    /* windowThrow:false: a lob thrown from inside a house strikes its roof at
+       his feet. On: it goes out through a window or a door. */
+    var WINDOW_THROW = opts.windowThrow !== false;
+    /* wallGrenade:false: a grenade goes only at a man seen, or known with
+       confidence over 0.5. On: within 30 m, a man believed behind a wall,
+       hedge or tree from the thrower, or in a hole, with confidence over
+       0.3 as well. */
+    rt.flags.wallGrenade = opts.wallGrenade !== false;
     rt.flags.care = CARE;
     rt.flags.estimate = ESTIMATE;
     rt.flags.recover = RECOVER;
@@ -640,6 +662,12 @@
     };
     rt.adapter.grenadeValue = function (id, tx, tz) {
       return terrain.grenadeValue(tx, tz);
+    };
+    /* Is a man at (tx, tz) behind something from this man: in a hole, or a
+       wall, hedge or tree between them close to him? */
+    rt.adapter.shieldedFrom = function (id, tx, tz) {
+      var b = bodies[id];
+      return !!b && terrain.shieldedFrom(tx, tz, b.x, b.z);
     };
     /* How much of a burst at (x, z) would reach him where he is: 1 in the
        open, less in a hole or behind a wall. */
@@ -2540,7 +2568,28 @@
         uz = (tz - sz) / d,
         lastX = sx,
         lastZ = sz,
-        inside = null; // the house it went into through an opening
+        /* The house it is in: thrown from inside one (WINDOW_THROW), it
+           starts there and leaves it only through a window or a door; its
+           own walls still stop it. (A man in a house could throw nothing:
+           his roof stopped every lob at his feet.) */
+        inside = WINDOW_THROW ? terrain.buildingAt(sx, sz) || null : null;
+      /* Out of a window he throws flatter: the lob must still be below the
+         lintel (2 m) across the wall where it leaves the house, the sill
+         and 0.6 m either side of the point it leaves. At a man in the same
+         house there is no window to go through: the roof stops it, as
+         before. */
+      if (inside) {
+        var se = 0;
+        for (var q0 = 1; q0 <= n && !se; q0++)
+          if (!terrain.buildingAt(sx + (tx - sx) * (q0 / n), sz + (tz - sz) * (q0 / n))) se = q0 / n;
+        if (!se) inside = null;
+        else
+          for (var q1 = -2; q1 <= 2; q1++) {
+            var sw = se + (q1 * 0.3) / d;
+            if (sw > 0 && sw < 1)
+              H = Math.min(H, Math.max(0.6, (2.0 - 1.8 * (1 - sw)) / (4 * sw * (1 - sw))));
+          }
+      }
       function height(s) {
         return 1.8 * (1 - s) + 4 * H * s * (1 - s);
       }

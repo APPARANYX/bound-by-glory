@@ -435,7 +435,12 @@
       medicSmoke: true,
       medicRoute: true,
       getUpClean: true,
-      dragFixes: true
+      dragFixes: true,
+      cornerWait: true,
+      pressOn: true,
+      breakDrop: true,
+      boundOnFire: true,
+      wallGrenade: true
     };
     this.culminated = []; // squad -> { obj, t }: the objective its attack culminated on
   }

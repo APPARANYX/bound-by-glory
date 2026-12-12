@@ -1211,6 +1211,33 @@
       return best;
     }
 
+    /* Is a man at (x, z) behind something, seen from (fromX, fromZ): in a
+       hole, or a solid wall (a house's too) within 4 m of him that the line
+       from there to him crosses, or a round wall, hedge or tree within 4 m
+       of him that the line passes through. (blastProtection reads round
+       features from the far side of the burst; this is the thrower's eye.) */
+    function shieldedFrom(x, z, fromX, fromZ) {
+      var f = featureAt(x, z);
+      if (f && (f.type === 'trench' || f.type === 'foxhole' || f.type === 'crater')) return true;
+      var ux = x - fromX,
+        uz = z - fromZ,
+        l2 = ux * ux + uz * uz || 1,
+        near = region(x, z, 6);
+      for (var k = 0; k < near.length; k++) {
+        var c = near[k];
+        if (c.type === 'trench' || c.type === 'foxhole' || c.type === 'crater') continue;
+        if (isRect(c)) {
+          if (SOLID_RECT[c.type] && rectDist(x, z, c) <= 4 && segRect(fromX, fromZ, x, z, c, 0) >= 0)
+            return true;
+          continue;
+        }
+        if (dist(x, z, c.x, c.z) > c.r + 4 || dist(fromX, fromZ, c.x, c.z) < c.r) continue;
+        var u = Math.max(0, Math.min(1, ((c.x - fromX) * ux + (c.z - fromZ) * uz) / l2));
+        if (dist(fromX + ux * u, fromZ + uz * u, c.x, c.z) < c.r) return true;
+      }
+      return false;
+    }
+
     var paint = Art.painter();
     function draw(ctx, xy, scale, ratio) {
       paint(ctx, xy, scale, features, size, ratio, roads);
@@ -1249,6 +1276,7 @@
       coverInfo: coverInfo,
       grenadeValue: grenadeValue,
       blastProtection: blastProtection,
+      shieldedFrom: shieldedFrom,
       draw: draw
     };
   }

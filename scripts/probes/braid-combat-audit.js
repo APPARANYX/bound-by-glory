@@ -385,6 +385,14 @@ function runCase(label, options, opts) {
             continue;
           boundFire[side].movingTicks++;
           if (baseFiring) boundFire[side].movingWithFireTicks++;
+          // Contact bounds (rushes) apart from overwatch walks before contact, where there is nobody to fire at.
+          var mtask = battle.rt.tasks[mover];
+          if (mtask && mtask.rush) {
+            boundFire[side].contactMovingTicks = (boundFire[side].contactMovingTicks || 0) + 1;
+            if (baseFiring)
+              boundFire[side].contactMovingWithFireTicks =
+                (boundFire[side].contactMovingWithFireTicks || 0) + 1;
+          }
         }
       }
       if (!old && now) {
@@ -418,6 +426,11 @@ function runCase(label, options, opts) {
     );
     boundFire[s].startsWithFirePct = round(
       (100 * boundFire[s].startsWithFire) / Math.max(1, boundFire[s].starts),
+      1
+    );
+    boundFire[s].contactMovingWithFirePct = round(
+      (100 * (boundFire[s].contactMovingWithFireTicks || 0)) /
+        Math.max(1, boundFire[s].contactMovingTicks || 0),
       1
     );
     boundFire[s].movingWithFirePct = round(

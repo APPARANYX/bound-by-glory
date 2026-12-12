@@ -411,7 +411,13 @@
         selfAid: true,
         patchUp: true,
         medicSmoke: true,
-        medicRoute: true
+        medicRoute: true,
+        cornerWait: true,
+        pressOn: true,
+        breakDrop: true,
+        boundOnFire: true,
+        windowThrow: true,
+        wallGrenade: true
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -433,6 +439,12 @@
       else if (v === 'no-patch-up') flags.patchUp = false;
       else if (v === 'no-medic-smoke') flags.medicSmoke = false;
       else if (v === 'no-medic-route') flags.medicRoute = false;
+      else if (v === 'no-corner-wait') flags.cornerWait = false;
+      else if (v === 'no-press-on') flags.pressOn = false;
+      else if (v === 'no-break-drop') flags.breakDrop = false;
+      else if (v === 'no-bound-on-fire') flags.boundOnFire = false;
+      else if (v === 'no-window-throw') flags.windowThrow = false;
+      else if (v === 'no-wall-grenade') flags.wallGrenade = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
@@ -458,7 +470,13 @@
       selfAid: flags.selfAid,
       patchUp: flags.patchUp,
       medicSmoke: flags.medicSmoke,
-      medicRoute: flags.medicRoute
+      medicRoute: flags.medicRoute,
+      cornerWait: flags.cornerWait,
+      pressOn: flags.pressOn,
+      breakDrop: flags.breakDrop,
+      boundOnFire: flags.boundOnFire,
+      windowThrow: flags.windowThrow,
+      wallGrenade: flags.wallGrenade
     });
   }
 

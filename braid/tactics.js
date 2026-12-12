@@ -691,6 +691,29 @@
     c._seek = spot;
     return spot;
   }
+  /* pressOn: a man on the attack (advancing, bounding, supporting a bound)
+     who is not under fire does not run back to cover: is this spot more
+     than 3 m behind him along his task's direction? (Under fire, or badly
+     hurt, any cover will do.) */
+  function coverBehind(c, spot) {
+    if (!spot || c.rt.flags.pressOn === false || c.underFire || c.hp < 50 || !c.task || !remoteThreat(c))
+      return false;
+    var rc = c.task.roleCode;
+    if (rc !== TASK.bound && rc !== TASK.advance && rc !== TASK.support && rc !== TASK.withdraw) return false;
+    /* A task's direction is the squad's line of attack, a withdrawal's as
+       well: withdrawing, the same rule the other way, no cover more than
+       3 m back toward the enemy. */
+    var d = orderDir(c.task),
+      ahead = (spot.x - c.x) * d.x + (spot.z - c.z) * d.z;
+    return rc === TASK.withdraw ? ahead > 3 : ahead < -3;
+  }
+  /* pressOn: the enemy he is in contact with cannot hit him from where he
+     is believed to be: heard or told of, an old sighting, or seen beyond
+     110 m. A man he sees within 110 m sends him to cover as before. */
+  function remoteThreat(c) {
+    var th = c.threat;
+    return !th || th.src !== 0 || c.t - th.seen > 3 || th.d > 110;
+  }
   /* Out of contact he only moves to cover he can reach handily (24 m).
      In contact he goes to the nearest cover at any distance. */
   function pickCover(c) {
@@ -825,7 +848,20 @@
           back = 3 + CORNER_SPACING * pos,
           wx = cx + (ux / ul) * back,
           wz = cz + (uz / ul) * back;
-        if (dist(c.x, c.z, wx, wz) > 1.2) moveTo(c, wx, wz, 'walk');
+        /* cornerWait: walking back to his place, then forward again as the
+           queue moved up, was the to and fro at corners. A man already
+           nearer the corner than his place waits where he is, unless he is
+           inside 4.5 m of it (the first man's stop point is 3 m) or within
+           3 m of a man ahead of him in the queue: then he steps back 3 m
+           along his approach, no farther than his place. */
+        var dc = dist(c.x, c.z, cx, cz);
+        if (rt.flags.cornerWait !== false && dc < back + 1.2) {
+          var crowd = dc < 4.5;
+          for (var qa = 0; qa < pos && !crowd; qa++) crowd = dist(c.x, c.z, f.x[q[qa].i], f.z[q[qa].i]) < 3;
+          var wd = Math.min(back, Math.max(dc, 4.5) + 3);
+          if (crowd) moveTo(c, cx + (ux / ul) * wd, cz + (uz / ul) * wd, 'walk');
+          else rt.hold(i);
+        } else if (dist(c.x, c.z, wx, wz) > 1.2) moveTo(c, wx, wz, 'walk');
         else rt.hold(i);
         lookAt(c, cx, cz, 0.8);
         return true;
@@ -1106,6 +1142,15 @@
       },
       run: function (c) {
         var f = c.rt.f;
+        /* breakDrop: his nerve goes and he hits the dirt where he is, for a
+           second and a half, before he crawls or runs anywhere. (Going
+           straight on from a dash forward into a crawl back was the to and
+           fro of men breaking under fire.) */
+        if (c.rt.flags.breakDrop !== false && c.t - f.actionStart[c.i] < 1.5 && !c.isolated) {
+          c.rt.i.desiredStance[c.i] = 2;
+          c.rt.hold(c.i);
+          return;
+        }
         /* A frightened man goes to ground: the nearest cover that is no closer
            to the enemy, prone. Only with no cover near does he crawl back. */
         var held = heldSpot(c);
@@ -1264,6 +1309,8 @@
         if (enRoute(c)) return 1.0;
         coverFor(c);
         if (c._cover.sheltered || !pickCover(c)) return 0;
+        // pressOn: on the attack and not under fire, he does not run back to cover.
+        if (coverBehind(c, pickCover(c))) return 0;
         var D = c.doctrine;
         var s =
           (D.coverBase +
@@ -1505,6 +1552,25 @@
           c.rt.hold(c.i);
           return;
         }
+        /* boundOnFire: the squad orders the rush while its base is firing,
+           but its order reaches him late (voice, his own reaction). So he
+           listens for the other team's rifles himself: he gets up only
+           within 1 s of a shot from them, and once up runs on through a
+           pause of up to RUSH_PAUSE (a reload, a new aim). After that with
+           no shot he gets down where he is until they fire again. */
+        var sq = c.rt.i.parent[c.i],
+          rushing = c.rt.i.move[c.i] && c.rt.i.moveMode[c.i] === 2;
+        if (
+          tk.rush &&
+          c.rt.flags.boundOnFire !== false &&
+          sq >= 0 &&
+          !teamFiring(c.rt, sq, 1 - c.rt.i.team[c.i], c.t, rushing ? RUSH_PAUSE : 1) &&
+          !smokeCovers(c.rt, sq, c.t, c.x, c.z, x, z)
+        ) {
+          c.rt.i.desiredStance[c.i] = 2;
+          c.rt.hold(c.i);
+          return;
+        }
         if (!tk.rush && cornerCheck(c, x, z)) return;
         var spot = heldSpot(c);
         if (spot && dist(spot.x, spot.z, x, z) > 12) spot = null;
@@ -1593,7 +1659,10 @@
           if (
             near &&
             dist(c.x, c.z, near.x, near.z) <= 12 &&
-            (near.post || !(c._cover && c._cover.sheltered))
+            (near.post || !(c._cover && c._cover.sheltered)) &&
+            /* pressOn: not under fire, he does not go back to it: he gets
+               down where he is and shoots. */
+            !coverBehind(c, near)
           ) {
             if (!heldSpot(c)) commitSpot(c, near);
             useCoverStance(c, near);
@@ -2020,14 +2089,21 @@
       if (rt.i.team[kids[k]] === team) s += rt.i.alive[kids[k]] ? rt.f.hp[kids[k]] : 0;
     return s;
   }
+  var RUSH_PAUSE = 2; // s of silence from the base before a man up in a rush gets down (boundOnFire): about a bolt-action cycle
   /* A bound is covered by shots that physically left a weapon, not by a
      support task or fire intention. One second spans a rifle cycle and the
-     squad's contact heartbeat without turning this into another lease. */
-  function teamFiring(rt, sq, team, t) {
+     squad's contact heartbeat without turning this into another lease.
+     (w: another window, in s.) */
+  function teamFiring(rt, sq, team, t, w) {
     var kids = rt.children[sq];
     for (var k = 0; k < kids.length; k++) {
       var j = kids[k];
-      if (rt.i.alive[j] && rt.i.team[j] === team && rt.f.lastFiredAt[j] > 0 && t - rt.f.lastFiredAt[j] <= 1)
+      if (
+        rt.i.alive[j] &&
+        rt.i.team[j] === team &&
+        rt.f.lastFiredAt[j] > 0 &&
+        t - rt.f.lastFiredAt[j] <= (w || 1)
+      )
         return true;
     }
     return false;
@@ -2901,6 +2977,27 @@
     return md >= 5 && md <= 40 ? p : null;
   }
 
+  /* wallGrenade: within 30 m of an enemy believed behind a wall, hedge or
+     tree from him, or in a hole (the world's burst test from where he
+     stands, and the grenade's value there 0.6 or more), he bombs the place
+     though he is less sure of the man than for a shot: heard or told,
+     confidence over 0.3. Defenders behind walls are seldom seen. */
+  function wallTarget(c) {
+    var th = c.threat,
+      rt = c.rt,
+      A = rt.adapter;
+    if (
+      rt.flags.wallGrenade === false ||
+      !th ||
+      th.d > 30 ||
+      !(th.conf > 0.3) ||
+      !A.grenadeValue ||
+      !A.shieldedFrom
+    )
+      return false;
+    return A.grenadeValue(rt.ext[c.i], th.x, th.z) >= 0.6 && A.shieldedFrom(rt.ext[c.i], th.x, th.z);
+  }
+
   function postSoldier(c) {
     var rt = c.rt,
       f = rt.f,
@@ -3111,7 +3208,7 @@
       c.t >= f.throwAt[c.i] &&
       (I.parent[c.i] < 0 || c.t - f.squadGrenadeAt[I.parent[c.i]] >= 7) &&
       c.threat &&
-      (c.threat.src === 0 || c.threat.conf > 0.5) &&
+      (c.threat.src === 0 || c.threat.conf > 0.5 || wallTarget(c)) &&
       c.threat.d > 8 &&
       c.threat.d < GRENADE_REACH
     ) {
