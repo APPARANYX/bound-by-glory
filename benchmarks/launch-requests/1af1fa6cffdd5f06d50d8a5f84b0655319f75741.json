@@ -1,0 +1,22 @@
+{
+  "branch": "work/benchmark-launch/pr902-r2-probe-pack",
+  "launch_parent_sha": "c1105421f79b4e88c5e366a89e79c1cbe8d77fb6",
+  "launch_sha": "1af1fa6cffdd5f06d50d8a5f84b0655319f75741",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "archive/benchmark-source/c1105421f79b4e88c5e366a89e79c1cbe8d77fb6",
+  "request": {
+    "benchmark": "probe-pack",
+    "map": "tactical",
+    "origin_agent": "kit",
+    "purpose": "PR #902 R5b receipt-gated release gate probe pack on c1105421, same seed as #900",
+    "query_off": "receiptRelease=0",
+    "query_on": "",
+    "ref": "claude/project-thread-5839y5-receipt-release",
+    "seed": "887-fresh-20261209",
+    "seeds": "40",
+    "sim_seconds": "600"
+  },
+  "schema_version": 1,
+  "source_ref": "claude/project-thread-5839y5-receipt-release",
+  "source_sha_at_archive": null
+}
