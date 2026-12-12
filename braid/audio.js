@@ -1,0 +1,553 @@
+/* BRAID lab sound — the main game's clips, heard from the camera.
+ *
+ * Plays the same files the 3D game plays (Assets/audio/manifest.json, served
+ * by the deployed site; nothing is copied or re-hosted here), with the
+ * game's own numbers:
+ *   gunshots   near clip, linear to 145 m (rolloff 1.5); distant clip to
+ *              3500 m; equal-power crossfade 70-145 m
+ *   voices     linear to 95 m (rolloff 1.7), dropped beyond 120 m;
+ *              6 s per man, 2.5 s per squad, at most 4 at once
+ *   combat fx  flyby 10 m, impacts 40 m, ricochet 60 m, flesh 40 m, pain 60 m
+ *   foley 30 m, grenade explosion 800 m, weapon tails 1500 m
+ *   delay      distance / 343 m/s; air absorption as a distance low-pass
+ *   mix        weapon 1.8, voice 1.65, foley 1.25, combat 1.3 (00a-audio-mix)
+ *
+ * The listener is the camera centre, a little above the ground: the higher
+ * the view (zoomed out), the farther everything is. It never reads or
+ * changes the simulation: it consumes battle.sounds (world events), and
+ * watches actions and postures for callouts and foley.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.BraidAudio = factory();
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  // BRAID role -> the fielded weapon model it carries, per side.
+  var WEAPON = [
+    { 0: 'm1-garand', 1: 'm1919a6', 2: 'm1-carbine', 3: 'thompson' },
+    { 0: 'kar98k', 1: 'mg42', 2: 'fg42', 3: 'mp40' }
+  ];
+  var AUTOMATIC = { m1919a6: 1, thompson: 1, mg42: 1, mp40: 1, fg42: 1 };
+  // Reload stages, in order, per mechanism (15-weapon-foley-audio).
+  var RELOAD = {
+    'm1-garand': ['clipPing', 'reloadClipInsert', 'reloadBoltRelease'],
+    kar98k: ['reloadBoltOpen', 'reloadStripperClip', 'reloadBoltClose'],
+    'm1-carbine': ['reloadMagOut', 'reloadMagIn', 'reloadCharge'],
+    thompson: ['reloadMagOut', 'reloadMagIn', 'reloadCharge'],
+    mp40: ['reloadMagOut', 'reloadMagIn', 'reloadCharge'],
+    fg42: ['reloadMagOut', 'reloadMagIn', 'reloadCharge'],
+    mg42: ['reloadCoverOpen', 'reloadBeltLay', 'reloadCoverClose', 'reloadCharge'],
+    m1919a6: ['reloadCoverOpen', 'reloadBeltLay', 'reloadCoverClose', 'reloadCharge']
+  };
+  var MIX = { weapon: 1.8, voice: 1.65, foley: 1.25, combat: 1.3 };
+  var NEAR = { max: 145, rolloff: 1.5 },
+    FAR = { max: 3500, rolloff: 1 };
+
+  function defaultBase() {
+    var q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('audioBase') : null;
+    if (q) return q.replace(/\/?$/, '/');
+    var p = location.pathname,
+      i = p.indexOf('/preview/');
+    // A preview lives at /<root>/preview/<slug>/braid/; the clips at /<root>/Assets/audio/.
+    if (i >= 0) return p.slice(0, i + 1) + 'Assets/audio/';
+    return new URL('../Assets/audio/', location.href).href;
+  }
+  function hash(n) {
+    var s = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
+    return s - Math.floor(s);
+  }
+  function linear(d, max, rolloff) {
+    var ref = 1;
+    if (d <= ref) return 1;
+    return Math.max(0, 1 - (rolloff * (Math.min(d, max) - ref)) / (max - ref));
+  }
+
+  function create(opts) {
+    opts = opts || {};
+    var base = opts.base || defaultBase(),
+      manifest = null,
+      manifestErr = null,
+      unlockErr = null,
+      ac = null,
+      master = null,
+      enabled = false,
+      volume = 0.8,
+      buffers = Object.create(null), // url -> AudioBuffer | Promise | 'bad'
+      active = 0,
+      MAX_ACTIVE = 48,
+      seen = { battle: null, seq: 0 },
+      watch = [], // per soldier: last action, stance, last fire
+      voiceAt = [],
+      squadVoiceAt = [],
+      voicesNow = 0,
+      lastVoice = 0,
+      counters = { played: 0, dropped: 0, missing: 0 };
+
+    function loadManifest() {
+      if (manifest || manifestErr) return Promise.resolve(manifest);
+      return fetch(base + 'manifest.json', { cache: 'no-cache' })
+        .then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.json();
+        })
+        .then(function (m) {
+          manifest = m;
+          preload();
+          return m;
+        })
+        .catch(function (e) {
+          manifestErr = String(e.message || e);
+          return null;
+        });
+    }
+    function cat(name) {
+      return (manifest && manifest.categories && manifest.categories[name]) || null;
+    }
+    function list(catName, key) {
+      var c = cat(catName);
+      return (c && c[key]) || [];
+    }
+    function load(path) {
+      var url = base + path,
+        b = buffers[url];
+      if (b) return b;
+      var p = fetch(url)
+        .then(function (r) {
+          if (!r.ok) throw new Error(r.status);
+          return r.arrayBuffer();
+        })
+        .then(function (ab) {
+          return new Promise(function (res, rej) {
+            ac.decodeAudioData(ab, res, rej);
+          });
+        })
+        .then(function (buf) {
+          buffers[url] = buf;
+          return buf;
+        })
+        .catch(function () {
+          buffers[url] = 'bad';
+          counters.missing++;
+          return null;
+        });
+      buffers[url] = p;
+      return p;
+    }
+    // Gunshots, tails, combat and grenades are loaded up front; voices and
+    // most foley load the first time they are needed.
+    function preload() {
+      if (!ac || !manifest) return;
+      WEAPON.forEach(function (side) {
+        Object.keys(side).forEach(function (r) {
+          var w = 'weapon.' + side[r];
+          list(w, 'fire').concat(list(w, 'fireDistant'), list(w, 'fireTail')).forEach(load);
+        });
+      });
+      ['flyby', 'ricochet', 'impacts', 'flesh', 'pain', 'grenades'].forEach(function (k) {
+        var c = cat(k);
+        if (c)
+          Object.keys(c).forEach(function (key) {
+            c[key].forEach(load);
+          });
+      });
+    }
+    function pick(files, n) {
+      if (!files || !files.length) return null;
+      return files[Math.floor(hash(n) * files.length) % files.length];
+    }
+
+    /* One playback. g: gain before distance; pos: world x, z; d: distance;
+       pan from the screen-x offset; delay by the speed of sound. Returns
+       false if dropped (not loaded yet, or too many playing). */
+    function play(path, g, src, L, o) {
+      if (!path || g <= 0.002) return false;
+      var url = base + path,
+        buf = buffers[url];
+      if (!buf || buf === 'bad' || typeof buf.then === 'function') {
+        if (!buf) load(path);
+        counters.dropped++;
+        return false;
+      }
+      if (active >= MAX_ACTIVE) {
+        counters.dropped++;
+        return false;
+      }
+      var s = ac.createBufferSource(),
+        gn = ac.createGain(),
+        lp = ac.createBiquadFilter(),
+        pn = ac.createStereoPanner ? ac.createStereoPanner() : null,
+        d = o.d;
+      s.buffer = buf;
+      if (o.rate) s.playbackRate.value = o.rate;
+      lp.type = 'lowpass';
+      lp.frequency.value = Math.max(900, 20000 * Math.exp(-d / 420));
+      gn.gain.value = g;
+      s.connect(lp);
+      lp.connect(gn);
+      if (pn) {
+        pn.pan.value = Math.max(-0.85, Math.min(0.85, (src.x - L.x) / Math.max(25, L.alt * 1.4)));
+        gn.connect(pn);
+        pn.connect(master);
+      } else gn.connect(master);
+      active++;
+      if (o.voice) voicesNow++;
+      s.onended = function () {
+        active--;
+        if (o.voice) voicesNow--;
+      };
+      s.start(ac.currentTime + (o.delay || 0) + Math.min(0.3, d / 343) * (o.noDelay ? 0 : 1));
+      counters.played++;
+      return true;
+    }
+    function distTo(L, x, z) {
+      var dx = x - L.x,
+        dz = z - L.z;
+      return Math.sqrt(dx * dx + dz * dz + L.alt * L.alt);
+    }
+    function horiz(L, x, z) {
+      return Math.hypot(x - L.x, z - L.z);
+    }
+
+    /* ---- events from the world ---- */
+    function gunshot(e, L, n) {
+      var model = WEAPON[e.side][e.role] || WEAPON[e.side][0],
+        w = 'weapon.' + model,
+        d = distTo(L, e.x, e.z),
+        base = 0.18 * MIX.weapon;
+      // Equal-power crossfade between the near and distant recordings.
+      var t = Math.max(0, Math.min(1, (d - 70) / 75)),
+        gn = Math.cos((t * Math.PI) / 2),
+        gf = Math.sin((t * Math.PI) / 2);
+      if (gn > 0.01)
+        play(pick(list(w, 'fire'), n), base * gn * linear(d, NEAR.max, NEAR.rolloff), e, L, { d: d });
+      if (gf > 0.01)
+        play(pick(list(w, 'fireDistant'), n + 1), base * gf * linear(d, FAR.max, FAR.rolloff), e, L, {
+          d: d
+        });
+      // A round passing close by the listener: supersonic crack, or the
+      // whiz of a pistol-calibre SMG round.
+      var lx = L.x - e.x,
+        lz = L.z - e.z,
+        sx = e.tx - e.x,
+        sz = e.tz - e.z,
+        sl = Math.hypot(sx, sz) || 1,
+        along = (lx * sx + lz * sz) / sl;
+      if (along > 5 && along < sl + 15 && L.alt < 60) {
+        var perp = Math.abs(lx * sz - lz * sx) / sl;
+        if (perp < 6) {
+          var subsonic = model === 'thompson' || model === 'mp40';
+          play(
+            pick(list('flyby', subsonic ? 'whiz' : 'crack'), n + 2),
+            0.55 * MIX.combat * (1 - perp / 7),
+            L,
+            L,
+            {
+              d: perp,
+              noDelay: true
+            }
+          );
+        }
+      }
+      // Kar98k: work the bolt after each shot.
+      if (model === 'kar98k') foley(w, 'boltCycle', e, L, n + 3, 0.45);
+      var wt = watch[e.from] || (watch[e.from] = {});
+      wt.lastFire = performanceNow();
+      wt.model = model;
+      wt.fx = e.x;
+      wt.fz = e.z;
+      wt.side = e.side;
+    }
+    function foley(w, key, e, L, n, delay) {
+      var d = distTo(L, e.x, e.z);
+      if (d > 30) return;
+      play(pick(list(w, key), n), 0.5 * MIX.foley * linear(d, 30, 1), e, L, { d: d, delay: delay || 0 });
+    }
+    function impact(e, L, n) {
+      var d = distTo(L, e.x, e.z);
+      if (d > 40) return;
+      var surf = e.surface === 'solid' ? 'masonry' : e.surface || 'dirt';
+      play(pick(list('impacts', surf), n), 0.4 * MIX.combat * Math.pow(linear(d, 40, 1), 1.3), e, L, {
+        d: d
+      });
+      // A glancing round off stone sometimes whines away.
+      if (surf === 'masonry' && hash(n * 1.7) < 0.2 && d < 60)
+        play(pick(list('ricochet', 'whine'), n + 5), 0.45 * MIX.combat * linear(d, 60, 1), e, L, {
+          d: d,
+          delay: 0.02
+        });
+    }
+    function flesh(e, L, n) {
+      var d = distTo(L, e.x, e.z);
+      if (d < 40) play(pick(list('flesh', 'hit'), n), 0.45 * MIX.combat * linear(d, 40, 1), e, L, { d: d });
+      if (e.pain && d < 60)
+        play(pick(list('pain', e.pain), n + 1), 0.5 * MIX.combat * linear(d, 60, 1), e, L, {
+          d: d,
+          delay: 0.08
+        });
+    }
+    function grenadeThrow(e, L, n) {
+      var d = distTo(L, e.x, e.z);
+      if (d > 30) return;
+      var g = 0.55 * MIX.foley * linear(d, 30, 1);
+      if (e.side === 0) {
+        play(pick(list('grenades', 'pin'), n), g, e, L, { d: d });
+        play(pick(list('grenades', 'spoon'), n + 1), g, e, L, { d: d, delay: 0.35 });
+      } else play(pick(list('grenades', 'igniter'), n), g, e, L, { d: d });
+    }
+    function explosion(e, L, n) {
+      var d = distTo(L, e.x, e.z);
+      play(pick(list('grenades', 'explosion'), n), 0.9 * MIX.combat * linear(d, 800, 1), e, L, { d: d });
+    }
+    function reload(e, L, n, speed) {
+      var model = WEAPON[e.side][e.role] || WEAPON[e.side][0],
+        stages = RELOAD[model] || [],
+        dur = (e.dur || 2.5) / Math.max(0.25, speed);
+      stages.forEach(function (k, s) {
+        foley('weapon.' + model, k, e, L, n + s, (dur * (s + 0.5)) / stages.length);
+      });
+    }
+
+    /* ---- callouts ---- */
+    function voice(battle, idx, event, L, n) {
+      if (!manifest || !manifest.callouts) return;
+      var rt = battle.rt,
+        side = rt.i.side[idx],
+        x = rt.f.x[idx],
+        z = rt.f.z[idx];
+      if (horiz(L, x, z) > 120) return;
+      var now = performanceNow(),
+        sq = rt.i.parent[idx];
+      if (now - (voiceAt[idx] || -1e9) < 6000) return;
+      if (sq >= 0 && now - (squadVoiceAt[sq] || -1e9) < 2500) return;
+      if (voicesNow >= 4 || now - lastVoice < 220) return;
+      var files = ((manifest.callouts[side ? 'ge' : 'us'] || {}).events || {})[event];
+      var path = pick(files, n);
+      if (!path) return;
+      // The deploy builds two pitch variants of every voice; each man keeps one.
+      var prof = idx % 3,
+        variant =
+          prof === 0 ? path : path.replace(/\.mp3$/, prof === 1 ? '.pitch-low.mp3' : '.pitch-high.mp3');
+      if (buffers[base + variant] === 'bad') variant = path;
+      var d = distTo(L, x, z);
+      // Fetch the clip even when it is too far to hear this time, so the
+      // next call of this line plays once the camera is close.
+      if (!buffers[base + variant]) load(variant);
+      if (play(variant, 0.24 * MIX.voice * linear(d, 95, 1.7), { x: x, z: z }, L, { d: d, voice: true })) {
+        voiceAt[idx] = now;
+        if (sq >= 0) squadVoiceAt[sq] = now;
+        lastVoice = now;
+      }
+    }
+    var ACTION_CALL = {
+      cover: function (c) {
+        return c.underFire ? 'takeCover' : null;
+      },
+      bound: function () {
+        return 'movingCover';
+      },
+      support: function () {
+        return 'baseOfFire';
+      },
+      grenade: function () {
+        return 'grenadeIncoming';
+      },
+      break: function () {
+        return 'breaking';
+      },
+      fallback: function () {
+        return 'retreat';
+      },
+      clear: function () {
+        return 'clearHouse';
+      },
+      displace: function () {
+        return 'reposition';
+      },
+      drag: function () {
+        return 'woundedFriend';
+      }
+    };
+    function watchSoldiers(battle, L, speed) {
+      var rt = battle.rt,
+        now = performanceNow();
+      for (var k = 0; k < battle.order.length; k++) {
+        var body = battle.bodies[battle.order[k]],
+          i = body.idx,
+          w = watch[i] || (watch[i] = {});
+        if (!body.alive) continue;
+        var act = rt.actionName[i],
+          contact = rt.isContact(i);
+        if (w.act != null && act !== w.act && ACTION_CALL[act]) {
+          var ev = ACTION_CALL[act]({ underFire: !!rt.i.underFire[i] });
+          if (ev) voice(battle, i, ev, L, i * 7 + Math.floor(battle.time));
+        }
+        // First sight of the enemy: called by direction relative to him.
+        if (w.contact === false && contact) {
+          var th = rt.bestTrack(i),
+            ev2 = 'contactFront';
+          if (th) {
+            var bearing = Math.atan2(th.x - body.x, th.z - body.z) - (body.heading || 0),
+              rel = Math.atan2(Math.sin(bearing), Math.cos(bearing));
+            ev2 = rel > 0.8 ? 'contactRight' : rel < -0.8 ? 'contactLeft' : 'contactFront';
+          }
+          voice(battle, i, ev2, L, i * 11 + Math.floor(battle.time));
+        }
+        // Machine gunners: bipod down when they go prone, up when they rise.
+        if (
+          body.role === 1 &&
+          w.stance &&
+          w.stance !== body.stance &&
+          (w.stance === 'prone' || body.stance === 'prone')
+        ) {
+          var model = WEAPON[body.side][1];
+          foley(
+            'weapon.' + model,
+            body.stance === 'prone' ? 'bipodDeploy' : 'bipodFold',
+            body,
+            L,
+            i + k,
+            0.1
+          );
+        }
+        // The tail of an automatic burst once the trigger is released.
+        if (
+          w.lastFire &&
+          AUTOMATIC[w.model] &&
+          !w.tailDone &&
+          now - w.lastFire > 180 / Math.max(0.5, speed)
+        ) {
+          var d = distTo(L, w.fx, w.fz);
+          if (d < 1500)
+            play(
+              pick(list('weapon.' + w.model, 'fireTail'), i + Math.floor(now)),
+              0.18 * 1.35 * linear(d, 1500, 1),
+              { x: w.fx, z: w.fz },
+              L,
+              { d: d }
+            );
+          w.tailDone = true;
+        }
+        if (w.lastFire && now - w.lastFire < 100) w.tailDone = false;
+        w.act = act;
+        w.contact = contact;
+        w.stance = body.stance;
+      }
+    }
+    function performanceNow() {
+      return typeof performance !== 'undefined' ? performance.now() : Date.now();
+    }
+
+    /* ---- per frame ---- */
+    function update(battle, L, speed) {
+      if (!enabled || !ac || !manifest || !battle) return;
+      if (seen.battle !== battle) {
+        seen.battle = battle;
+        seen.seq = battle.sounds && battle.sounds.length ? battle.sounds[battle.sounds.length - 1].seq : 0;
+        watch = [];
+        voiceAt = [];
+        squadVoiceAt = [];
+        return;
+      }
+      var list0 = battle.sounds || [],
+        start = 0;
+      while (start < list0.length && list0[start].seq <= seen.seq) start++;
+      // Above 2x the battle is too fast to hear: skip, do not pile up.
+      if (speed > 2) {
+        if (list0.length) seen.seq = list0[list0.length - 1].seq;
+        return;
+      }
+      for (var k = start; k < list0.length; k++) {
+        var e = list0[k],
+          n = e.seq;
+        if (e.kind === 'fire') gunshot(e, L, n);
+        else if (e.kind === 'impact') impact(e, L, n);
+        else if (e.kind === 'flesh') flesh(e, L, n);
+        else if (e.kind === 'throw') {
+          grenadeThrow(e, L, n);
+          if (e.from != null) voice(battle, e.from, 'grenadeOut', L, n);
+        } else if (e.kind === 'explosion') explosion(e, L, n);
+        // "Man down!" from a friend, "Medic!" from a man lying wounded.
+        else if (e.kind === 'callout' && e.from != null) voice(battle, e.from, e.event, L, n);
+        else if (e.kind === 'reload') {
+          reload(e, L, n, speed);
+          if (hash(n) < 0.35) voice(battle, e.from, 'reload', L, n);
+        }
+        seen.seq = e.seq;
+      }
+      watchSoldiers(battle, L, speed);
+    }
+
+    function setEnabled(on) {
+      enabled = !!on;
+      if (!enabled) {
+        if (master) master.gain.value = 0;
+        return Promise.resolve(true);
+      }
+      if (!ac) {
+        var AC = root.AudioContext || root.webkitAudioContext;
+        if (!AC) {
+          unlockErr = 'Web Audio not available';
+          enabled = false;
+          return Promise.resolve(false);
+        }
+        /* Construct and resume in this click's user-activation task. Safari
+           will not unlock an AudioContext created later by the manifest
+           request. */
+        ac = new AC();
+        master = ac.createGain();
+        // A gentle limiter so a firefight cannot clip.
+        var comp = ac.createDynamicsCompressor();
+        comp.threshold.value = -10;
+        comp.ratio.value = 6;
+        master.connect(comp);
+        comp.connect(ac.destination);
+        master.gain.value = volume;
+      }
+      var unlock = ac.state === 'running' ? Promise.resolve() : ac.resume();
+      return Promise.resolve(unlock)
+        .then(function () {
+          if (ac.state !== 'running') throw new Error('AudioContext is ' + ac.state);
+          unlockErr = null;
+          master.gain.value = volume;
+          return loadManifest();
+        })
+        .then(function (m) {
+          if (!m) enabled = false;
+          return !!m;
+        })
+        .catch(function (e) {
+          unlockErr = String((e && e.message) || e || 'audio unlock failed');
+          enabled = false;
+          if (master) master.gain.value = 0;
+          return false;
+        });
+    }
+    function setVolume(v) {
+      volume = v;
+      if (master && enabled) master.gain.value = v;
+    }
+    function status() {
+      if (unlockErr) return 'sound blocked (' + unlockErr + ')';
+      if (manifestErr) return 'sound unavailable (' + manifestErr + ')';
+      if (!enabled) return 'sound off';
+      if (!manifest) return 'loading sounds';
+      return 'sound on · ' + counters.played + ' played';
+    }
+    function contextState() {
+      return ac ? ac.state : 'none';
+    }
+    var root = typeof window !== 'undefined' ? window : {};
+    return {
+      setEnabled: setEnabled,
+      setVolume: setVolume,
+      update: update,
+      status: status,
+      contextState: contextState,
+      base: base,
+      counters: counters
+    };
+  }
+
+  return { create: create, WEAPON: WEAPON };
+});

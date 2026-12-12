@@ -17,10 +17,21 @@ const movement = source.slice(
 );
 function move(body, intent, neighbours = [], free = () => true) {
   const context = {
-    terrain: { moveCost: () => 1 },
+    // Open ground: no door route, no wall across the line, nothing to path around.
+    terrain: { moveCost: () => 1, route: () => null, segmentBlocked: () => false, path: () => null },
     rt: { f: { stress: [0] } },
     bodyList: () => [body, ...neighbours],
-    free
+    free,
+    settleBody: () => {},
+    canStep: (ax, az, bx, bz) => free(bx, bz),
+    friendlyGrenadeSafe: () => true,
+    angleDiff: (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a)),
+    wrapAngle: a => Math.atan2(Math.sin(a), Math.cos(a)),
+    ACCEL: 14,
+    SPACE: 4.5,
+    time: 0,
+    navBudget: 0,
+    dist: (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz)
   };
   vm.createContext(context);
   vm.runInContext(movement + '\nthis.move = moveBody;', context);
@@ -33,8 +44,8 @@ function neighbourBoundary(x) {
   return body;
 }
 assert.ok(
-  Math.abs(neighbourBoundary(2.999).x - neighbourBoundary(3.001).x) < 0.001,
-  'personal-space force must approach zero continuously at its 3m boundary'
+  Math.abs(neighbourBoundary(4.499).x - neighbourBoundary(4.501).x) < 0.001,
+  'personal-space force must approach zero continuously at its 4.5m boundary'
 );
 const idle = { x: 0, z: 0, idx: 0, heading: 1 };
 move(idle, { ...intent, move: false });
@@ -70,11 +81,23 @@ assert.equal(Presentation.pose(body, 2).x, 10);
 const html = fs.readFileSync(path.join(root, 'braid/lab.html'), 'utf8');
 const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
 assert.equal(new Set(ids).size, ids.length, 'lab element IDs are unique');
+const stageAt = html.indexOf('<section class="stage">'),
+  scrimAt = html.indexOf('id="drawerScrim"'),
+  panelsAt = html.indexOf('id="labPanels"');
+assert.ok(
+  stageAt >= 0 && scrimAt > stageAt && panelsAt > scrimAt,
+  'mobile scrim shares the stage stacking context'
+);
+assert.ok(
+  !/html\.mobile \.map-viewport\s*\{[^}]*width:\s*100vw/s.test(html),
+  'mobile map does not force layout-viewport width'
+);
 for (const file of ['lab.html', 'index.html']) {
   const h = fs.readFileSync(path.join(root, 'braid', file), 'utf8');
   for (const m of h.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(m[1]);
   for (const m of h.matchAll(/<script src="([^"]+)"/g)) {
-    assert.ok(fs.existsSync(path.join(root, 'braid', m[1])), 'script exists: ' + m[1]);
+    const scriptPath = m[1].split('?')[0];
+    assert.ok(fs.existsSync(path.join(root, 'braid', scriptPath)), 'script exists: ' + scriptPath);
   }
 }
 // One fixed-seed replay, not a benchmark or multi-seed balance arm.
@@ -87,8 +110,17 @@ function replay(render) {
       assert.ok(Number.isFinite(body.x) && Number.isFinite(body.z));
       if (!body.alive || !body.previous) continue;
       const displacement = Math.hypot(body.x - body.previous.x, body.z - body.previous.z);
-      assert.ok(displacement <= 4.7 * b.dt + 1e-9, 'physical displacement stays within speed bound');
-      if (!body.moving) assert.ok(displacement < 1e-10, 'idle never travels');
+      // His own top speed: 4.7 m/s, times his sprint multiplier when he is quicker (variety).
+      assert.ok(
+        displacement <= 4.7 * Math.max(1, body.dashMul || 1) * b.dt + 1e-9,
+        'physical displacement stays within speed bound'
+      );
+      // An idle man never walks: his gait distance is unchanged. He may be shoved off
+      // another man's ground by body separation, but never farther than one body gap.
+      if (!body.moving) {
+        assert.equal(body.travel, body.previous.travel, 'idle never advances his gait');
+        assert.ok(displacement <= 0.9, 'idle displacement is only separation from a neighbour');
+      }
       if (render) for (const alpha of [0, 0.25, 0.5, 0.75, 1]) Presentation.pose(body, alpha);
     }
   }

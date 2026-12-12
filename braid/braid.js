@@ -27,6 +27,13 @@
   var KIND = { SOLDIER: 0, SQUAD: 1, FORCE: 2 };
   var SRC = { seen: 0, told: 1, heard: 2 };
   var TRACKS = 8; // fixed belief slots per agent; replacement beats growth
+  /* Track subjects: an actor index (>= 0), or ANON for a contact with no
+     known identity (heard gunfire, a shouted warning). VACANT is an empty
+     slot. Readers skip only VACANT: anonymous contacts are real beliefs.
+     (Every reader used to skip all negative subjects, so heard contacts
+     were stored and never used.) */
+  var VACANT = -1,
+    ANON = -2;
 
   function clamp(v, lo, hi) {
     return v < lo ? lo : v > hi ? hi : v;
@@ -111,6 +118,7 @@
     halfLife: 9,
     hysteresis: 0.08,
     thinkBudget: 96,
+    mailBudget: 256,
     reaction: 0.16,
     radioDelay: 1.4,
     voiceBase: 0.25,
@@ -132,6 +140,11 @@
       for (k in opts.config)
         if (Object.prototype.hasOwnProperty.call(opts.config, k)) this.cfg[k] = opts.config[k];
 
+    // Limits count heap pops, not only successful work. Invalid config cannot disable the scheduler.
+    ['thinkBudget', 'mailBudget'].forEach(function (name) {
+      var value = this.cfg[name];
+      if (!Number.isSafeInteger(value) || value < 1) throw new RangeError('Invalid ' + name);
+    }, this);
     this.cap = cap;
     this.n = 0;
     this.t = 0;
@@ -145,6 +158,19 @@
     this.children = new Array(cap);
     this.orders = new Array(cap);
     this.tasks = new Array(cap);
+    this.decisions = []; // recorded decisions of the inspected man (see think)
+    this.inspect = -1; // who the inspector is watching: recording only, never decisions
+    this.goalResults = new Array(cap); // world acceptance of the latest requested destination
+    this.smokePending = new Array(cap); // request owned by a squad
+    this.smokeResults = new Array(cap); // delivered result, not world truth
+    this.smokeIntents = new Array(cap); // request associated with a soldier's current intent
+    this.avoidPts = new Array(cap); // soldier -> enemy points his move keeps out of sight of (Runtime.avoid)
+    // The soldier the player controls (possess), -1 none, and his grenade throw in flight to the world.
+    this.player = -1;
+    this.playerThrow = null;
+    this.playerSteady = false;
+    this.smokeResolvedAt = new Float64Array(cap);
+    this.lastDirective = new Array(cap); // sender and issue time of the last directive obeyed
     this.reports = new Array(cap);
     this.objBelief = new Array(cap);
     this.actionName = new Array(cap);
@@ -156,6 +182,39 @@
       'x',
       'z',
       'heading',
+      'aimHeading',
+      'lookX',
+      'lookZ',
+      'lookUntil',
+      'cornerUntil',
+      'cornerX',
+      'cornerZ',
+      'stamina',
+      'grenX',
+      'grenZ',
+      'grenBlowAt',
+      'coverSince',
+      'peekUntil',
+      'stanceAt',
+      'lastEnemyX',
+      'lastEnemyZ',
+      'lastEnemyAt',
+      'heardReportAt',
+      'investX',
+      'investZ',
+      'investAt',
+      'quietSince',
+      'boundFromX',
+      'boundFromZ',
+      'failN',
+      'planAng',
+      'planUntil',
+      'holdUntil',
+      'smokeWant',
+      'avoidAng',
+      'avoidUntil',
+      'boundHp',
+      'rallyAt',
       'hp',
       'stress',
       'ammo',
@@ -172,12 +231,20 @@
       'lastHeardFriend',
       'lastOrderAt',
       'lastShotAt',
+      // Physical feedback from world execution; squad bounds read this to
+      // move only while their designated base of fire is actually firing.
+      'lastFiredAt',
+      // Per man (VARIETY): his reaction time and nerve, as multipliers.
+      'react',
+      'nerve',
       'safeX',
       'safeZ',
       'safeAt',
       'coverX',
       'coverZ',
       'coverSetAt',
+      'coverHoldUntil',
+      'coverHoldFor',
       'tokenRest',
       'reportAt',
       'sitrepAt',
@@ -197,7 +264,31 @@
       'smokeAt',
       'smokeX',
       'smokeZ',
-      'squadSmokeAt'
+      'squadSmokeAt',
+      // where suppressive fire is aimed: the believed enemy position
+      'fireX',
+      'fireZ',
+      /* Casualty care: the friendly casualty he knows of (from the world's
+         observation: seen, or heard calling), and how bad he is. */
+      'casX',
+      'casZ',
+      'casAt',
+      'casBleed',
+      /* Running estimate: what his fire achieved (hits he saw land, enemies
+         he saw fall), when he last saw an enemy, and the window he is
+         judging. Squads use the same fields for their own window. */
+      'hitsScored',
+      'downsSeen',
+      'shotsFired',
+      'sawAt',
+      'estAt',
+      'estHits',
+      'estShots',
+      'estHp',
+      'estDist',
+      'estBad',
+      'displacedAt',
+      'culminatedAt'
     ];
     var i32 = [
       'kind',
@@ -225,8 +316,22 @@
       'orderId',
       'desiredStance',
       'coverStanceTarget',
+      'hasAim',
+      'cornerId',
+      'cornerCleared',
+      'winded',
+      'coverKind',
+      'peekUp',
       'throw',
-      'smoke'
+      'smoke',
+      'grenFriendly',
+      'casSub', // body index of the casualty he knows of, -1 none
+      'casDowned',
+      'casHurt', // the casualty is on his feet with a wound to dress, not bleeding (patchUp)
+      'treat', // intent: treat this casualty (index), -1 none
+      'drag', // intent: drag this casualty (index), -1 none
+      'dragDone', // the man he last dragged to shelter: left for the medic
+      'estVerdict' // running estimate: 0 ok, 1 blind, 2 losing, 3 stalled, 4 losing exchange, 5 culminated
     ];
     this.f = {};
     this.i = {};
@@ -237,6 +342,12 @@
       this.i.target[c] = -1;
       this.i.taskRole[c] = -1;
       this.i.desiredStance[c] = -1;
+      this.i.cornerId[c] = -1;
+      this.i.cornerCleared[c] = -1;
+      this.i.casSub[c] = -1;
+      this.i.treat[c] = -1;
+      this.i.drag[c] = -1;
+      this.i.dragDone[c] = -1;
       this.children[c] = [];
       this.actionName[c] = 'idle';
     }
@@ -252,7 +363,7 @@
       conf: new Float64Array(cap * TRACKS),
       seen: new Float64Array(cap * TRACKS)
     };
-    for (var d = 0; d < cap * TRACKS; d++) this.tr.sub[d] = -1;
+    for (var d = 0; d < cap * TRACKS; d++) this.tr.sub[d] = VACANT;
 
     this.thinkHeap = new Heap();
     this.mailHeap = new Heap();
@@ -266,6 +377,17 @@
       dropped: 0,
       tracksWritten: 0,
       coverQueries: 0,
+      coverCandidates: 0,
+      coverChecks: 0,
+      coverFeatures: 0,
+      coverLos: 0,
+      coverClaims: 0,
+      coverTruncated: 0,
+      mailPops: 0,
+      thinkPops: 0,
+      mailDeferredSteps: 0,
+      thinkDeferredSteps: 0,
+      mailPeak: 0,
       byKind: [0, 0, 0],
       byAction: Object.create(null)
     };
@@ -289,8 +411,16 @@
       seenDeaths: 0,
       grenadesThrown: 0,
       grenadeKills: 0,
-      smokesThrown: 0
+      smokesThrown: 0,
+      treatStarts: 0,
+      dragStarts: 0,
+      displacements: 0,
+      estimateReplans: 0,
+      culminations: 0
     };
+    // Which echelon-specific features are on (world opts care / estimate).
+    this.flags = { care: true, estimate: true, recover: true, finishOff: true, medicNerve: true };
+    this.culminated = []; // squad -> { obj, t }: the objective its attack culminated on
   }
 
   Runtime.prototype.idOf = function (extId) {
@@ -316,7 +446,10 @@
     f.z[i] = +d.z || 0;
     f.heading[i] = +d.heading || 0;
     f.hp[i] = d.hp == null ? 100 : +d.hp;
+    f.react[i] = d.react == null ? 1 : +d.react;
+    f.nerve[i] = d.nerve == null ? 1 : +d.nerve;
     f.ammo[i] = d.ammo == null ? 8 : +d.ammo;
+    f.stamina[i] = 1;
     f.grenades[i] =
       d.grenades == null
         ? I.kind[i] === KIND.SOLDIER
@@ -372,7 +505,8 @@
 
   /* ---- belief ---- */
 
-  Runtime.prototype.upsertTrack = function (i, sub, x, z, vx, vz, conf, src) {
+  Runtime.prototype.upsertTrack = function (i, sub, x, z, vx, vz, conf, src, observedAt) {
+    observedAt = observedAt == null ? this.t : Math.min(this.t, observedAt);
     var T = TRACKS,
       base = i * T,
       match = -1,
@@ -385,7 +519,7 @@
         match = j;
         break;
       }
-      if (sub < 0 && this.tr.sub[j] === sub) {
+      if (sub === ANON && this.tr.sub[j] === ANON) {
         var dx = this.tr.x[j] - x,
           dz = this.tr.z[j] - z;
         if (dx * dx + dz * dz < 400) {
@@ -393,17 +527,23 @@
           break;
         }
       }
-      if (this.tr.sub[j] < 0) {
+      if (this.tr.sub[j] === VACANT) {
         if (empty < 0) empty = j;
-      } else if (this.tr.seen[j] < oldest) {
+      } else if (this.tr.src[j] >= src && this.tr.seen[j] < oldest) {
+        /* A full table gives up only a belief of the same or weaker
+           provenance (seen 0 < told 1 < heard 2), oldest first: a vague
+           heard contact never evicts a sighting. */
         oldest = this.tr.seen[j];
         oldestSlot = j;
       }
     }
-    /* A new observation takes a free slot first. Only a full table replaces
-       its oldest occupant: a vague heard track must never evict a seen one. */
-    var slot = match >= 0 ? match : empty >= 0 ? empty : oldestSlot >= 0 ? oldestSlot : base;
-    var isNew = this.tr.sub[slot] < 0;
+    var slot = match >= 0 ? match : empty >= 0 ? empty : oldestSlot;
+    if (slot < 0) return false; // full of better beliefs: this one is dropped
+    /* A weaker report about a man already seen does not overwrite the
+       sighting's provenance or make it look newer than it is. */
+    if (match >= 0 && sub >= 0 && this.tr.src[slot] < src && this.t - this.tr.seen[slot] < 2) return false;
+    if (match >= 0 && observedAt < this.tr.seen[slot]) return false;
+    var isNew = this.tr.sub[slot] === VACANT;
     this.tr.sub[slot] = sub;
     this.tr.src[slot] = src;
     this.tr.x[slot] = x;
@@ -411,7 +551,7 @@
     this.tr.vx[slot] = vx || 0;
     this.tr.vz[slot] = vz || 0;
     this.tr.conf[slot] = clamp(conf, 0, 1);
-    this.tr.seen[slot] = this.t;
+    this.tr.seen[slot] = observedAt;
     this.stats.tracksWritten++;
     if (src === SRC.seen && sub >= 0 && conf >= 0.99 && this.metrics.firstSeenAt == null) {
       this.metrics.firstSeenAt = this.t;
@@ -429,10 +569,10 @@
     var base = i * TRACKS;
     for (var k = 0; k < TRACKS; k++) {
       var j = base + k;
-      if (this.tr.sub[j] < 0) continue;
+      if (this.tr.sub[j] === VACANT) continue;
       this.tr.conf[j] *= scale;
       if (this.tr.conf[j] < 0.04) {
-        this.tr.sub[j] = -1;
+        this.tr.sub[j] = VACANT;
         this.tr.conf[j] = 0;
       }
     }
@@ -445,7 +585,7 @@
       bestScore = 0;
     for (var k = 0; k < TRACKS; k++) {
       var j = base + k;
-      if (this.tr.sub[j] < 0 || this.tr.conf[j] <= 0) continue;
+      if (this.tr.sub[j] === VACANT || this.tr.conf[j] <= 0) continue;
       var age = this.t - this.tr.seen[j];
       var x = this.tr.x[j] + this.tr.vx[j] * Math.min(age, 2);
       var z = this.tr.z[j] + this.tr.vz[j] * Math.min(age, 2);
@@ -474,7 +614,7 @@
       p = 0;
     for (var k = 0; k < TRACKS; k++) {
       var j = base + k;
-      if (this.tr.sub[j] < 0) continue;
+      if (this.tr.sub[j] === VACANT) continue;
       var d = dist(this.f.x[i], this.f.z[i], this.tr.x[j], this.tr.z[j]);
       if (d < 130) p += this.tr.conf[j] * (1 - d / 130);
     }
@@ -491,8 +631,9 @@
 
   Runtime.prototype.explain = function (id) {
     var i = typeof id === 'number' ? id : this.idOf(id);
-    if (i < 0 || !this.tactics || !this.tactics.explain) return null;
-    return this.tactics.explain(this, i);
+    if (i < 0) return null;
+    // Read only: the last recorded decision for this man, if he is inspected.
+    return this.decisions[i] || null;
   };
 
   Runtime.prototype.beliefs = function (id) {
@@ -501,7 +642,7 @@
       base = i * TRACKS;
     for (var k = 0; k < TRACKS; k++) {
       var j = base + k;
-      if (this.tr.sub[j] < 0) continue;
+      if (this.tr.sub[j] === VACANT) continue;
       out.push({
         sub: this.tr.sub[j],
         x: +this.tr.x[j].toFixed(1),
@@ -526,8 +667,38 @@
     f.heading[i] = o.heading || 0;
     f.hp[i] = o.hp;
     f.ammo[i] = o.ammo;
+    if (o.stamina != null) f.stamina[i] = o.stamina;
     var fresh = false;
+    /* A live grenade he has noticed near him: where it lies and when it will
+       go off. A new one is news, so he thinks at once. */
+    if (o.grenade) {
+      var blow = this.t + o.grenade.left;
+      if (
+        Math.abs(blow - f.grenBlowAt[i]) > 0.3 ||
+        dist(o.grenade.x, o.grenade.z, f.grenX[i], f.grenZ[i]) > 1
+      )
+        fresh = true;
+      f.grenX[i] = o.grenade.x;
+      f.grenZ[i] = o.grenade.z;
+      f.grenBlowAt[i] = blow;
+      I.grenFriendly[i] = o.grenade.friendly ? 1 : 0;
+    }
     var vis = o.visible || [];
+    if (vis.length) f.sawAt[i] = this.t;
+    // The nearest enemy he sees lying wounded within 25 m (finishOff), or null.
+    (this.downEnemy || (this.downEnemy = []))[i] = o.downEnemy || null;
+    /* A friendly casualty he knows of: seen, or heard calling for help. The
+       world says which one is his to help; a new one is news. */
+    if (o.casualty) {
+      if (I.casSub[i] !== o.casualty.sub) fresh = true;
+      I.casSub[i] = o.casualty.sub;
+      I.casDowned[i] = o.casualty.downed ? 1 : 0;
+      I.casHurt[i] = o.casualty.hurt ? 1 : 0;
+      f.casX[i] = o.casualty.x;
+      f.casZ[i] = o.casualty.z;
+      f.casBleed[i] = o.casualty.bleed;
+      f.casAt[i] = this.t;
+    }
     for (var v = 0; v < vis.length; v++) {
       var e = vis[v];
       var isNew = this.upsertTrack(i, e.sub, e.x, e.z, e.vx || 0, e.vz || 0, 1, SRC.seen);
@@ -560,37 +731,122 @@
     var f = this.f,
       I = this.i;
     data = data || {};
-    if (type === 'death') {
+    if (type === 'death' || type === 'incapacitated') {
+      /* Dead, or down: lying wounded, out of the fight. Either way he no
+         longer thinks, fights or holds a place; the world keeps his body. */
       if (!I.alive[i]) return;
       I.alive[i] = 0;
+      if (i === this.player) {
+        // Down or dead, he is nobody's to control: the player picks another man.
+        this.player = -1;
+        this.playerThrow = null;
+      }
       I.move[i] = 0;
       I.fire[i] = 0;
-      this.actionName[i] = 'dead';
+      I.treat[i] = -1;
+      I.drag[i] = -1;
+      f.coverSetAt[i] = 0;
+      this.actionName[i] = type === 'death' ? 'dead' : 'down';
+      return;
+    }
+    if (type === 'recovered') {
+      /* A man who was down has been dressed and is back on his feet: he
+         thinks, fights and holds a place again. If his squad is gone
+         (destroyed or merged while he lay there) he joins the nearest one
+         of his side; a sergeant whose place was taken comes back as a
+         rifleman. */
+      if (I.alive[i] || this.actionName[i] !== 'down') return;
+      I.alive[i] = 1;
+      I.action[i] = 0;
+      this.actionName[i] = 'idle';
+      this.tasks[i] = null;
+      f.coverSetAt[i] = 0;
+      var p = I.parent[i];
+      if (p < 0 || !I.alive[p]) {
+        var best = -1,
+          bd = Infinity;
+        for (var s = 0; s < this.n; s++) {
+          if (I.kind[s] !== KIND.SQUAD || !I.alive[s] || I.side[s] !== I.side[i]) continue;
+          var d = dist(f.x[i], f.z[i], f.x[s], f.z[s]);
+          if (d < bd) {
+            bd = d;
+            best = s;
+          }
+        }
+        if (best >= 0) this.reparent(i, best);
+      } else if (I.role[i] === 3) {
+        var kids = this.children[p];
+        for (var k2 = 0; k2 < kids.length; k2++)
+          if (kids[k2] !== i && I.alive[kids[k2]] && I.role[kids[k2]] === 3) {
+            I.role[i] = 0;
+            break;
+          }
+      }
+      // A moment to get his bearings and his rifle up. (His last think
+      // time is from before he went down; it must not hold this one back.)
+      f.thinkAt[i] = Infinity;
+      this.schedule(i, this.t + 1.5);
+      if (I.parent[i] >= 0 && I.alive[I.parent[i]]) this.schedule(I.parent[i], this.t + 0.1);
       return;
     }
     if (!I.alive[i]) return;
+    if (type === 'hitConfirmed') {
+      // He saw his aimed shot strike. Feedback only: no new decision.
+      f.hitsScored[i]++;
+      return;
+    }
+    if (type === 'treated') {
+      // The man he was helping is patched up.
+      if (I.casSub[i] === data.sub) {
+        I.casSub[i] = -1;
+        f.casAt[i] = 0;
+      }
+      return;
+    }
     if (type === 'down') {
-      /* A seen death retires the track. An unseen death changes nothing. */
+      /* A seen death (or a man seen going down) retires the track. An
+         unseen one changes nothing. */
+      f.downsSeen[i]++;
       var base = i * TRACKS;
       for (var k = 0; k < TRACKS; k++)
         if (this.tr.sub[base + k] === data.sub) {
-          this.tr.sub[base + k] = -1;
+          this.tr.sub[base + k] = VACANT;
           this.metrics.seenDeaths++;
         }
       return;
     }
     if (type === 'hit') {
-      f.stress[i] = clamp(f.stress[i] + 0.2, 0, 1);
+      f.stress[i] = clamp(f.stress[i] + 0.2 / (f.nerve[i] || 1), 0, 1);
       f.lastShotAt[i] = this.t;
       I.underFire[i] = 1;
       this.schedule(i, this.t + this.reaction(i));
       return;
     }
     if (type === 'suppressed') {
-      f.stress[i] = clamp(f.stress[i] + 0.09, 0, 1);
+      f.stress[i] = clamp(f.stress[i] + 0.09 / (f.nerve[i] || 1), 0, 1);
       f.lastShotAt[i] = this.t;
       I.underFire[i] = 1;
-      if (data.x != null) this.upsertTrack(i, -2, data.x, data.z, 0, 0, 0.65, SRC.heard);
+      /* Rounds cracking past give the direction they came from, and a
+         rough range: the same estimate as a heard shot (about +-8 degrees,
+         +-30%), not the shooter's position. Now that heard contacts are
+         read, an exact point here would be knowledge he cannot have. */
+      if (data.x != null) {
+        var sx = data.x - f.x[i],
+          sz = data.z - f.z[i],
+          sdl = Math.sqrt(sx * sx + sz * sz) || 1,
+          sang = Math.atan2(sx, sz) + this.rng.range(-0.14, 0.14),
+          srd = sdl * this.rng.range(0.7, 1.3);
+        this.upsertTrack(
+          i,
+          ANON,
+          f.x[i] + Math.sin(sang) * srd,
+          f.z[i] + Math.cos(sang) * srd,
+          0,
+          0,
+          0.5,
+          SRC.heard
+        );
+      }
       this.schedule(i, this.t + this.reaction(i) + 0.1);
       return;
     }
@@ -619,7 +875,29 @@
       if (this.i.side[i] === side) {
         this.f.lastHeardFriend[i] = this.t;
       } else if (hostileTrack) {
-        this.upsertTrack(i, -2, x, z, 0, 0, 0.32, SRC.heard);
+        /* A heard shot is a direction and a rough distance, not a position:
+           about +-8 degrees of bearing and +-30% of range, worse the farther
+           it is. He knows "over there, a hundred metres or so". */
+        var hx = x - this.f.x[i],
+          hz = z - this.f.z[i],
+          hd = Math.sqrt(hx * hx + hz * hz) || 1,
+          ang = Math.atan2(hx, hz) + this.rng.range(-0.14, 0.14),
+          rd = hd * this.rng.range(0.7, 1.3),
+          px = this.f.x[i] + Math.sin(ang) * rd,
+          pz = this.f.z[i] + Math.cos(ang) * rd;
+        /* Repeated shots from about the same place refine one estimate (a
+           running average) instead of each one moving it wholesale, which
+           made heads snap back and forth with every round. */
+        for (var k = 0, b0 = i * TRACKS; k < TRACKS; k++) {
+          var j = b0 + k;
+          if (this.tr.sub[j] !== ANON || this.tr.src[j] !== SRC.heard) continue;
+          if (dist(this.tr.x[j], this.tr.z[j], px, pz) < Math.max(25, hd * 0.5)) {
+            px = this.tr.x[j] + (px - this.tr.x[j]) * 0.3;
+            pz = this.tr.z[j] + (pz - this.tr.z[j]) * 0.3;
+          }
+          break;
+        }
+        this.upsertTrack(i, ANON, px, pz, 0, 0, 0.32, SRC.heard);
         this.schedule(i, this.t + this.reaction(i) + 0.25);
       }
     }
@@ -649,6 +927,7 @@
       data: copy(data)
     });
     this.stats.messages++;
+    this.stats.mailPeak = Math.max(this.stats.mailPeak, this.mailHeap.a.length);
     if (kind === 'directive') {
       this.metrics.ordersIssued++;
       if (this.i.kind[from] === KIND.FORCE) this.metrics.forceOrders++;
@@ -679,6 +958,26 @@
       I = this.i,
       d = m.data || {};
     if (m.kind === 'directive') {
+      /* Authority and order: only his current commander's directives count
+         (a reassigned man ignores his old squad's orders still on the way),
+         and never one issued before the last he obeyed (voice and runner
+         delays can reorder them). */
+      if (I.parent[to] !== m.from) {
+        this.stats.staleDirectives = (this.stats.staleDirectives || 0) + 1;
+        return;
+      }
+      var lastD = this.lastDirective[to];
+      if (
+        lastD &&
+        lastD.from === m.from &&
+        d.issuedAt != null &&
+        lastD.issuedAt != null &&
+        d.issuedAt < lastD.issuedAt
+      ) {
+        this.stats.staleDirectives = (this.stats.staleDirectives || 0) + 1;
+        return;
+      }
+      this.lastDirective[to] = { from: m.from, issuedAt: d.issuedAt };
       this.metrics.ordersDelivered++;
       if (I.kind[m.from] === KIND.FORCE) this.metrics.forceOrdersDelivered++;
       else if (I.kind[m.from] === KIND.SQUAD) this.metrics.tasksDelivered++;
@@ -706,6 +1005,26 @@
         }
       }
       this.schedule(to, this.t + this.reaction(to));
+    } else if (m.kind === 'smoke-result') {
+      // Results obey the same authority and latency as other reports. A
+      // late result from a former squad member or earlier request is inert.
+      if (I.kind[to] !== KIND.SQUAD || I.parent[m.from] !== to || this.smokePending[to] !== d.request) return;
+      var prior = this.smokeResults[to];
+      if (prior && prior.status === 'landed') return;
+      if (d.status === 'landed' && Number.isFinite(d.readyAt)) {
+        this.smokeResults[to] = {
+          request: d.request,
+          status: 'landed',
+          readyAt: d.readyAt,
+          expiresAt: d.expiresAt,
+          x: d.x,
+          z: d.z,
+          from: m.from
+        };
+      } else if (d.status === 'rejected') {
+        this.smokeResults[to] = { request: d.request, status: 'rejected', reason: d.reason, from: m.from };
+      } else return;
+      this.schedule(to, this.t + 0.1);
     } else if (m.kind === 'contact') {
       var fresh = this.upsertTrack(
         to,
@@ -714,8 +1033,11 @@
         d.z,
         d.vx || 0,
         d.vz || 0,
-        (d.conf || 0.7) * 0.9,
-        SRC.told
+        (d.conf == null ? 0.7 : d.conf) *
+          0.9 *
+          Math.exp(-Math.max(0, this.t - (d.sentAt == null ? this.t : d.sentAt)) / this.cfg.halfLife),
+        SRC.told,
+        d.observedAt
       );
       if (fresh) this.schedule(to, this.t + this.reaction(to));
     } else if (m.kind === 'sitrep') {
@@ -728,7 +1050,8 @@
         stress: d.stress,
         contact: d.contact || null,
         objective: d.objective || null,
-        status: d.status || null
+        status: d.status || null,
+        culminated: d.culminated || null
       };
       this.schedule(to, this.t + 0.1);
     } else if (m.kind === 'objective') {
@@ -761,7 +1084,9 @@
   /* ---- scheduling ---- */
 
   Runtime.prototype.reaction = function (i) {
-    return this.cfg.reaction * (1 + this.f.stress[i] * 1.4) + this.rng.range(0, 0.08);
+    return (
+      this.cfg.reaction * (this.f.react[i] || 1) * (1 + this.f.stress[i] * 1.4) + this.rng.range(0, 0.08)
+    );
   };
 
   Runtime.prototype.schedule = function (i, at) {
@@ -800,30 +1125,48 @@
 
   Runtime.prototype.step = function (t) {
     this.t = t;
-    var m;
-    while (this.mailHeap.a.length && (m = this.mailHeap.peek()).at <= t + 1e-9)
+    var m,
+      mailBudget = this.cfg.mailBudget;
+    while (mailBudget > 0 && this.mailHeap.a.length && (m = this.mailHeap.peek()).at <= t + 1e-9) {
+      mailBudget--;
+      this.stats.mailPops++;
       this.deliver(this.mailHeap.pop());
+    }
+    if (this.mailHeap.a.length && this.mailHeap.peek().at <= t + 1e-9) this.stats.mailDeferredSteps++;
     var budget = this.cfg.thinkBudget;
     while (budget > 0 && this.thinkHeap.a.length) {
       var e = this.thinkHeap.peek();
       if (e.at > t + 1e-9) break;
       this.thinkHeap.pop();
+      budget--;
+      this.stats.thinkPops++;
       if (!this.i.alive[e.id] || Math.abs(this.f.thinkAt[e.id] - e.at) > 1e-9) continue;
       this.think(e.id);
-      budget--;
     }
+    if (this.thinkHeap.a.length && this.thinkHeap.peek().at <= t + 1e-9) this.stats.thinkDeferredSteps++;
   };
 
   /* ---- the one cognitive loop ---- */
 
-  Runtime.prototype.choose = function (table, c, current) {
+  Runtime.prototype.choose = function (table, c, current, rows) {
     var best = -1,
       bestScore = -Infinity;
     for (var k = 0; k < table.length; k++) {
       var a = table[k];
-      if (a.when && !a.when(c)) continue;
+      if (a.when && !a.when(c)) {
+        if (rows) rows.push({ id: a.id, eligible: false, score: 0, current: k === current, min: a.min || 0 });
+        continue;
+      }
       var s = a.score ? a.score(c) : 0;
       if (k === current) s += this.cfg.hysteresis;
+      if (rows)
+        rows.push({
+          id: a.id,
+          eligible: true,
+          score: +s.toFixed(3),
+          current: k === current,
+          min: a.min || 0
+        });
       if (s > bestScore) {
         bestScore = s;
         best = k;
@@ -848,6 +1191,48 @@
     this.f.lastTrace[i] = this.t;
     this.stats.byAction[action] = (this.stats.byAction[action] || 0) + 1;
     return r;
+  };
+
+  /* A survivor joins another squad: the remnant of a destroyed squad reports
+     to the nearest squad leader rather than sitting at a rally point for the
+     rest of the battle. He takes the team with fewer men, gives up any
+     sergeant's role and his old task, and takes the new squad's rally. */
+  Runtime.prototype.reparent = function (j, p) {
+    var I = this.i,
+      f = this.f,
+      old = I.parent[j];
+    if (old === p || p < 0) return;
+    if (old >= 0) {
+      var ok = this.children[old],
+        at = ok.indexOf(j);
+      if (at >= 0) ok.splice(at, 1);
+    }
+    var kids = this.children[p],
+      t0 = 0,
+      t1 = 0,
+      hasSgt = false;
+    for (var k = 0; k < kids.length; k++) {
+      var m = kids[k];
+      if (!I.alive[m]) continue;
+      if (I.team[m]) t1++;
+      else t0++;
+      if (I.role[m] === 3) hasSgt = true;
+    }
+    kids.push(j);
+    I.parent[j] = p;
+    I.team[j] = t0 <= t1 ? 0 : 1;
+    if (I.role[j] === 3 && hasSgt) I.role[j] = 0;
+    this.tasks[j] = null;
+    this.lastDirective[j] = null;
+    this.smokeIntents[j] = null;
+    I.smoke[j] = 0;
+    I.isolated[j] = 0;
+    I.sawWithdraw[j] = 0;
+    f.safeX[j] = f.safeX[p];
+    f.safeZ[j] = f.safeZ[p];
+    f.coverSetAt[j] = 0;
+    this.schedule(j, this.t + 0.1);
+    this.schedule(p, this.t + 0.1);
   };
 
   Runtime.prototype.ensureLeader = function (i) {
@@ -899,6 +1284,13 @@
     }
     if (I.underFire[i] && this.t - f.lastShotAt[i] > 3) I.underFire[i] = 0;
     if (I.sawWithdraw[i] && this.t - f.withdrawSeenAt[i] > 25) I.sawWithdraw[i] = 0;
+    /* The soldier the player controls decides nothing himself: his intent
+       is the player's (playerInput). His beliefs and nerve still run. */
+    if (i === this.player) {
+      this.actionName[i] = 'player';
+      this.schedule(i, this.t + 0.5);
+      return;
+    }
 
     var c = this.tactics.context(this, i);
     var table = this.tactics.tables[I.kind[i]];
@@ -906,14 +1298,33 @@
     var currentAction = table[current];
     var hard = f.commitUntil[i] > this.t && currentAction && currentAction.hard;
     if (hard && currentAction.valid && !currentAction.valid(c)) hard = false;
-    var chosen = hard ? current : this.choose(table, c, current);
+    // An urgent action (a grenade at his feet) breaks any commitment.
+    if (hard && !currentAction.urgent)
+      for (var u = 0; u < table.length; u++)
+        if (table[u].urgent && (!table[u].when || table[u].when(c))) {
+          hard = false;
+          break;
+        }
+    /* The inspector reads a record of this decision, made here from the
+       same evaluation; it never re-runs one (that changed state). Only the
+       man being inspected is recorded. */
+    var rows = this.inspect === i ? [] : null;
+    var chosen = hard ? current : this.choose(table, c, current, rows);
     if (chosen !== current) {
       var a = table[chosen];
       I.action[i] = chosen;
       f.actionStart[i] = this.t;
       f.commitUntil[i] = this.t + (a.min || 0);
       I.desiredStance[i] = -1;
-      f.coverSetAt[i] = 0;
+      // Keep a committed firing spot across the actions that use one.
+      if (
+        a.id !== 'cover' &&
+        a.id !== 'advance' &&
+        a.id !== 'bound' &&
+        a.id !== 'engage' &&
+        a.id !== 'support'
+      )
+        f.coverSetAt[i] = 0;
       this.actionName[i] = a.id;
       if (a.id === 'cover') this.metrics.coverSelections++;
       if (a.id === 'withdraw') this.metrics.withdrawals++;
@@ -924,8 +1335,18 @@
       this.trace(i, this.actionName[i], 'continue');
     }
     var act = table[current];
+    // Care intents last one decision: the action that wants them sets them.
+    if (I.kind[i] === KIND.SOLDIER) {
+      I.treat[i] = -1;
+      I.drag[i] = -1;
+      this.avoidPts[i] = null;
+    }
     if (act.run) act.run(c);
     if (this.tactics.post) this.tactics.post(c);
+    if (rows && this.tactics.record) {
+      if (hard) rows = this.decisions[i] ? this.decisions[i].candidates : [];
+      this.decisions[i] = this.tactics.record(this, i, c, rows, !!hard);
+    }
     this.stats.thinks++;
     this.stats.byKind[I.kind[i]]++;
     var base = c.contact ? this.cfg.contactThink[I.kind[i]] : this.cfg.think[I.kind[i]];
@@ -935,18 +1356,150 @@
   /* ---- intent out (the world's only read path) ---- */
 
   Runtime.prototype.move = function (i, x, z, mode) {
+    if (this.f.intentX[i] !== x || this.f.intentZ[i] !== z) this.goalResults[i] = null;
     this.i.move[i] = 1;
     this.f.intentX[i] = x;
     this.f.intentZ[i] = z;
     this.i.moveMode[i] = mode === 'dash' ? 2 : mode === 'crawl' ? 0 : 1;
   };
+  /* World feedback: a local destination can be repaired or rejected, but
+     this must never rewrite a newer intent or the squad's original task. */
+  Runtime.prototype.reportGoal = function (i, x, z, accepted) {
+    var f = this.f,
+      I = this.i;
+    if (i < 0 || i >= this.n || !I.alive[i] || !I.move[i] || f.intentX[i] !== x || f.intentZ[i] !== z)
+      return false;
+    var ok = accepted && Number.isFinite(accepted.x) && Number.isFinite(accepted.z);
+    var result = {
+      requestedX: x,
+      requestedZ: z,
+      status: ok ? 'accepted' : 'rejected',
+      x: ok ? accepted.x : null,
+      z: ok ? accepted.z : null
+    };
+    var old = this.goalResults[i];
+    if (
+      !old ||
+      old.requestedX !== x ||
+      old.requestedZ !== z ||
+      old.status !== result.status ||
+      old.x !== result.x ||
+      old.z !== result.z
+    )
+      this.goalResults[i] = result;
+    // Cover arrival, dwell and live reservations refer to the same local
+    // destination the world is actually executing. A rejected spot is released.
+    if (f.coverSetAt[i] > 0 && f.coverX[i] === x && f.coverZ[i] === z) {
+      if (ok) {
+        f.coverX[i] = result.x;
+        f.coverZ[i] = result.z;
+      } else {
+        f.coverSetAt[i] = 0;
+        f.coverHoldUntil[i] = 0;
+      }
+    }
+    return true;
+  };
   Runtime.prototype.hold = function (i) {
     this.i.move[i] = 0;
   };
+  /* ---- a soldier the player controls (the lab's Xbox player mode) ----
+     One soldier at a time. While he is the player's, think() runs none of
+     his actions and playerInput is the one writer of his intent; the world
+     executes it as it does anyone's (it.direct: his walk is not routed
+     round walls for him, he steers). release() hands him back. */
+  Runtime.prototype.possess = function (i) {
+    var I = this.i;
+    if (i < 0 || i >= this.n || !I.alive[i] || I.kind[i] !== KIND.SOLDIER) return false;
+    if (this.player >= 0 && this.player !== i) this.release();
+    this.player = i;
+    this.playerThrow = null;
+    this.actionName[i] = 'player';
+    this.f.commitUntil[i] = 0;
+    I.move[i] = 0;
+    I.fire[i] = 0;
+    I.target[i] = -1;
+    I.throw[i] = 0;
+    I.smoke[i] = 0;
+    I.treat[i] = -1;
+    I.drag[i] = -1;
+    I.desiredStance[i] = -1;
+    this.avoidPts[i] = null;
+    this.smokeIntents[i] = null;
+    return true;
+  };
+  Runtime.prototype.release = function () {
+    var i = this.player,
+      I = this.i;
+    this.player = -1;
+    this.playerThrow = null;
+    if (i < 0 || !I.alive[i]) return false;
+    // He is himself again: everything he was doing for the player stops, and he decides at once.
+    I.move[i] = 0;
+    I.fire[i] = 0;
+    I.target[i] = -1;
+    I.throw[i] = 0;
+    I.treat[i] = -1;
+    I.drag[i] = -1;
+    I.hasAim[i] = 0;
+    this.actionName[i] = 'idle';
+    this.schedule(i, this.t + 0.05);
+    return true;
+  };
+  /* The player's intent for his man, every frame: move {x, z, mode} or
+     null, aim (a heading) or null, stance 0 stand / 1 crouch / 2 prone,
+     fire 0, or 3 the trigger (a round down the bore, the world's
+     playerRound), steady (LT: aiming, a tighter group), throwAt {x, z} on
+     the press that throws, treat / drag a casualty's index. */
+  Runtime.prototype.playerInput = function (p) {
+    var i = this.player,
+      I = this.i,
+      f = this.f;
+    if (i < 0 || !I.alive[i]) return false;
+    if (p.move) this.move(i, p.move.x, p.move.z, p.move.mode);
+    else this.hold(i);
+    if (p.aim != null) {
+      f.aimHeading[i] = p.aim;
+      I.hasAim[i] = 1;
+    } else I.hasAim[i] = 0;
+    if (p.stance === 0 || p.stance === 1 || p.stance === 2) I.stance[i] = p.stance;
+    I.fire[i] = p.fire === 3 ? 3 : 0;
+    I.target[i] = -1;
+    this.playerSteady = !!p.steady;
+    /* A throw stands until the world has thrown it (one grenade fewer) or
+       1.5 s pass: a press seen between two ticks is not lost. */
+    if (p.throwAt)
+      this.playerThrow = { x: p.throwAt.x, z: p.throwAt.z, n: f.grenades[i], until: this.t + 1.5 };
+    var pt = this.playerThrow;
+    if (pt && (f.grenades[i] < pt.n || this.t > pt.until)) pt = this.playerThrow = null;
+    I.throw[i] = pt ? 1 : 0;
+    if (pt) {
+      f.throwX[i] = pt.x;
+      f.throwZ[i] = pt.z;
+    }
+    I.smoke[i] = 0;
+    I.treat[i] = p.treat >= 0 ? p.treat : -1;
+    I.drag[i] = p.drag >= 0 ? p.drag : -1;
+    this.avoidPts[i] = null;
+    return true;
+  };
+  /* The enemy positions his move should keep out of sight of ([{x, z}],
+     up to a few): the world plans the way accordingly. One decision long. */
+  Runtime.prototype.avoid = function (i, pts) {
+    this.avoidPts[i] = pts && pts.length ? pts : null;
+  };
+  /* Aim is what the soldier wants to face. `heading` is what his body actually
+     faces, reported by the world; the world turns the body toward the aim at a
+     limited rate. Keeping them separate stops perception overwriting the aim. */
   Runtime.prototype.face = function (i, x, z) {
     var dx = x - this.f.x[i],
       dz = z - this.f.z[i];
-    if (dx || dz) this.f.heading[i] = Math.atan2(dx, dz);
+    if (!dx && !dz) return;
+    this.f.aimHeading[i] = Math.atan2(dx, dz);
+    this.i.hasAim[i] = 1;
+  };
+  Runtime.prototype.clearAim = function (i) {
+    this.i.hasAim[i] = 0;
   };
   Runtime.prototype.intent = function (id, out) {
     var i = typeof id === 'number' ? id : this.idOf(id);
@@ -957,6 +1510,10 @@
       out.fire = 0;
       out.throw = 0;
       out.smoke = 0;
+      out.smokeRequest = null;
+      out.treat = -1;
+      out.drag = -1;
+      out.avoid = null;
       return out;
     }
     var I = this.i;
@@ -968,17 +1525,26 @@
     out.mode = ['crawl', 'walk', 'dash'][I.moveMode[i]];
     out.stance = ['stand', 'crouch', 'prone'][I.stance[i]];
     out.heading = this.f.heading[i];
+    out.aim = I.hasAim[i] ? this.f.aimHeading[i] : null;
     out.fire = I.fire[i];
     out.target = I.target[i] >= 0 ? this.ext[I.target[i]] : null;
+    out.fireX = this.f.fireX[i];
+    out.fireZ = this.f.fireZ[i];
     out.throw = I.throw[i];
     out.throwX = this.f.throwX[i];
     out.throwZ = this.f.throwZ[i];
     out.grenades = this.f.grenades[i];
     out.smoke = I.smoke[i];
+    out.smokeRequest = I.smoke[i] ? this.smokeIntents[i] || null : null;
     out.smokeX = this.f.smokeX[i];
     out.smokeZ = this.f.smokeZ[i];
     out.smokes = this.f.smokes[i];
     out.stress = this.f.stress[i];
+    out.treat = I.treat[i];
+    out.drag = I.drag[i];
+    out.avoid = I.move[i] ? this.avoidPts[i] || null : null;
+    out.direct = i === this.player; // the player steers: no route planned round walls for him
+    out.steady = out.direct && this.playerSteady; // and steadies his aim (LT)
     return out;
   };
 
@@ -996,6 +1562,8 @@
       strength: +this.f.strength[i].toFixed(2),
       order: this.orders[i] || null,
       task: this.tasks[i] || null,
+      goal: this.goalResults[i] || null,
+      smokeResult: this.smokeResults[i] || null,
       beliefs: this.beliefs(i)
     };
   };
@@ -1023,6 +1591,13 @@
       this.f.thinkAt[i] = Infinity;
       this.orders[i] = null;
       this.tasks[i] = null;
+      this.goalResults[i] = null;
+      this.smokePending[i] = null;
+      this.smokeResults[i] = null;
+      this.smokeIntents[i] = null;
+      this.smokeResolvedAt[i] = 0;
+      this.f.smokeWant[i] = 0;
+      this.i.smoke[i] = 0;
       this.reports[i] = null;
       this.i.alive[i] = 1;
       this.i.action[i] = 0;

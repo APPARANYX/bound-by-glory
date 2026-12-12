@@ -7,6 +7,13 @@
   'use strict';
 
   var SCENARIOS = {
+    countryside: {
+      label: 'Countryside',
+      squads: 5,
+      enemySquads: 5,
+      perSquad: 8,
+      note: 'A 1.2 km map generated from the seed: bocage fields, dirt roads, three villages on the road (A, B at the crossroads, C), copses and shell holes. 40 vs 40 start 700 m apart. Big enough that distance matters for sight and sound: turn sound on and zoom to listen from where you look.'
+    },
     meeting: {
       label: 'Meeting engagement',
       squads: 5,
@@ -27,6 +34,13 @@
       enemySquads: 2,
       perSquad: 8,
       note: 'Both sides begin inside opposing trenches. Low walls, foxholes and craters sit between them. Watch grenade use, suppression and movement along the trench.'
+    },
+    village: {
+      label: 'Village assault',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'GE garrisons both farmhouses and the concrete-walled yard; three US squads attack from the south. Windows are sills you crouch behind and stand to fire over; doors are the only way in.'
     },
     strongpoint: {
       label: 'Strongpoint assault',
@@ -97,8 +111,196 @@
 
   var canvas = document.getElementById('view');
   var ctx = canvas.getContext('2d');
-  var W = 800;
-  var scale = W / 500;
+  /* ---- camera ----
+     The canvas is the size of the stage (any shape) and shows the map
+     through a camera: a centre in world metres and a zoom in CSS pixels per
+     metre. Everything is drawn in CSS pixels under a device-pixel-ratio
+     transform, so it is sharp on any screen. "Fit" shows the whole map;
+     zoom multiplies that, up to 20 px per metre. Nothing scrolls. */
+  canvas.dataset.camera = '1';
+  var viewport = document.getElementById('mapViewport');
+  var MAP = 500; // metres across; set from the battle on reset
+  var VW = 800,
+    VH = 800,
+    RATIO = 1, // device pixels per CSS pixel
+    MAX_PPM = 20,
+    MAX_BACKING = 8192;
+  var cam = { x: 250, z: 250, mul: 1, ppm: 1.6 };
+  var scale = cam.ppm; // CSS px per metre, read by all the drawing code
+  function fitPpm() {
+    return Math.min(VW, VH) / MAP;
+  }
+  function clampCam() {
+    cam.ppm = Math.max(fitPpm(), Math.min(MAX_PPM, fitPpm() * cam.mul));
+    cam.mul = cam.ppm / fitPpm();
+    var hx = VW / 2 / cam.ppm,
+      hz = VH / 2 / cam.ppm;
+    cam.x = 2 * hx >= MAP ? MAP / 2 : Math.max(hx, Math.min(MAP - hx, cam.x));
+    cam.z = 2 * hz >= MAP ? MAP / 2 : Math.max(hz, Math.min(MAP - hz, cam.z));
+    scale = cam.ppm;
+  }
+  function toWorld(sx, sy) {
+    return { x: cam.x + (sx - VW / 2) / cam.ppm, z: cam.z - (sy - VH / 2) / cam.ppm };
+  }
+  // Zoom to mul x fit, keeping the world point under (sx, sy) where it is.
+  function zoomTo(mul, sx, sy) {
+    if (sx == null) {
+      sx = VW / 2;
+      sy = VH / 2;
+    }
+    var before = toWorld(sx, sy);
+    cam.mul = mul;
+    clampCam();
+    var after = toWorld(sx, sy);
+    cam.x += before.x - after.x;
+    cam.z += before.z - after.z;
+    clampCam();
+    syncZoomSelect();
+  }
+  function fitBacking() {
+    var r = (viewport || canvas).getBoundingClientRect(),
+      dpr = window.devicePixelRatio || 1,
+      w = Math.max(1, r.width),
+      h = Math.max(1, r.height),
+      pw = Math.min(MAX_BACKING, Math.round(w * dpr)),
+      ph = Math.min(MAX_BACKING, Math.round(h * dpr));
+    VW = w;
+    VH = h;
+    RATIO = pw / w;
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+    }
+    clampCam();
+  }
+  var zoomSelect = document.getElementById('mapZoom');
+  function syncZoomSelect() {
+    if (!zoomSelect) return;
+    var best = 0,
+      bd = Infinity;
+    for (var k = 0; k < zoomSelect.options.length; k++) {
+      var d = Math.abs(Math.log(+zoomSelect.options[k].value / cam.mul));
+      if (d < bd) {
+        bd = d;
+        best = k;
+      }
+    }
+    zoomSelect.selectedIndex = best;
+  }
+  if (zoomSelect)
+    zoomSelect.addEventListener('change', function () {
+      zoomTo(+zoomSelect.value || 1);
+    });
+  /* As in the main game (battle_sim.html): iOS fires resize and
+     orientationchange before it reports the rotated size, so the backing
+     is fitted again on the next two frames and at 300 ms, on
+     visualViewport resize, and whenever the map's box changes. */
+  function settleBacking() {
+    fitBacking();
+    requestAnimationFrame(function () {
+      fitBacking();
+      requestAnimationFrame(fitBacking);
+    });
+    setTimeout(fitBacking, 300);
+  }
+  window.addEventListener('resize', settleBacking);
+  window.addEventListener('orientationchange', settleBacking);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', settleBacking);
+  if (window.ResizeObserver && viewport) new ResizeObserver(fitBacking).observe(viewport);
+  // Wheel zooms about the cursor; drag pans. A drag is not a click.
+  var drag = null;
+  if (viewport) {
+    viewport.addEventListener(
+      'wheel',
+      function (ev) {
+        ev.preventDefault();
+        var r = canvas.getBoundingClientRect();
+        // Ctrl+wheel and trackpad pinch (which arrives as ctrl+wheel) zoom
+        // about the cursor; plain wheel or two-finger scroll pans the map.
+        if (ev.ctrlKey || ev.metaKey) {
+          zoomTo(cam.mul * Math.pow(1.01, -ev.deltaY), ev.clientX - r.left, ev.clientY - r.top);
+          return;
+        }
+        var k = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? VH : 1;
+        state.follow = null;
+        cam.x += (ev.deltaX * k) / cam.ppm;
+        cam.z -= (ev.deltaY * k) / cam.ppm;
+        clampCam();
+      },
+      { passive: false }
+    );
+    /* One finger (or the mouse) drags the map. Two fingers pinch: the
+       zoom follows the change in their spread, about their midpoint, and
+       the midpoint drags the map. A drag or pinch is not a tap. */
+    var touches = Object.create(null),
+      pinch = null;
+    function pinchState() {
+      var ids = Object.keys(touches);
+      if (ids.length < 2) return null;
+      var a = touches[ids[0]],
+        c = touches[ids[1]],
+        r = canvas.getBoundingClientRect();
+      return {
+        d: Math.max(10, Math.hypot(a.x - c.x, a.y - c.y)),
+        mx: (a.x + c.x) / 2 - r.left,
+        my: (a.y + c.y) / 2 - r.top
+      };
+    }
+    viewport.addEventListener('pointerdown', function (ev) {
+      touches[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
+      if (Object.keys(touches).length >= 2) {
+        drag = null;
+        pinch = pinchState();
+        pinch.mul = cam.mul;
+        suppressClick = performance.now() + 350;
+        return;
+      }
+      drag = { x: ev.clientX, y: ev.clientY, cx: cam.x, cz: cam.z, moved: false, id: ev.pointerId };
+    });
+    window.addEventListener('pointermove', function (ev) {
+      if (touches[ev.pointerId]) touches[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
+      if (pinch) {
+        var now = pinchState();
+        if (!now) return;
+        state.follow = null;
+        // Keep the world point under the old midpoint under the new one.
+        var before = toWorld(pinch.mx, pinch.my);
+        zoomTo(pinch.mul * (now.d / pinch.d), now.mx, now.my);
+        var after = toWorld(now.mx, now.my);
+        cam.x += before.x - after.x;
+        cam.z += before.z - after.z;
+        clampCam();
+        pinch.mx = now.mx;
+        pinch.my = now.my;
+        return;
+      }
+      if (!drag || ev.pointerId !== drag.id) return;
+      var dx = ev.clientX - drag.x,
+        dy = ev.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+      drag.moved = true;
+      state.follow = null;
+      viewport.classList.add('dragging');
+      cam.x = drag.cx - dx / cam.ppm;
+      cam.z = drag.cz + dy / cam.ppm;
+      clampCam();
+    });
+    function lift(ev) {
+      delete touches[ev.pointerId];
+      if (pinch && Object.keys(touches).length < 2) {
+        pinch = null;
+        drag = null;
+        suppressClick = performance.now() + 350;
+      }
+      if (drag && drag.moved) suppressClick = performance.now() + 350;
+      if (drag && drag.id === ev.pointerId) drag = null;
+      viewport.classList.remove('dragging');
+    }
+    window.addEventListener('pointerup', lift);
+    window.addEventListener('pointercancel', lift);
+  }
+  // A click within 350 ms of the end of a drag or pinch is part of it, not a tap.
+  var suppressClick = 0;
   var state = {
     a: null,
     b: null,
@@ -108,7 +310,8 @@
     speed: 1,
     accumulator: 0,
     last: performance.now(),
-    lastPanel: 0
+    lastPanel: 0,
+    follow: null // the soldier the camera follows (controller selection)
   };
 
   function el(id) {
@@ -130,28 +333,87 @@
   function makeBattle(which) {
     var sc = scenario();
     var doctrine = DOCTRINES[el('doctrine').value].doctrine;
-    var config = null;
+    var config = null,
+      flags = {
+        care: true,
+        estimate: true,
+        recover: true,
+        fewWindows: true,
+        indoors: true,
+        windowPosts: true,
+        finishOff: true,
+        medicNerve: true,
+        postsOnly: true,
+        variety: true,
+        medicKit: true,
+        selfAid: true,
+        patchUp: true,
+        medicSmoke: true,
+        medicRoute: true
+      };
     if (which === 'B') {
       var v = el('variant').value;
       if (v === 'cautious') doctrine = DOCTRINES.cautious.doctrine;
       else if (v === 'aggressive') doctrine = DOCTRINES.aggressive.doctrine;
       else if (v === 'slow-comms') config = { radioDelay: 4.5, voiceBase: 0.5, voicePerMetre: 0.03 };
+      else if (v === 'no-care') flags.care = false;
+      else if (v === 'no-estimate') flags.estimate = false;
+      else if (v === 'no-recover') flags.recover = false;
+      else if (v === 'all-windows') flags.fewWindows = false;
+      else if (v === 'outdoors') flags.indoors = false;
+      else if (v === 'no-window-posts') flags.windowPosts = false;
+      else if (v === 'no-finish-off') flags.finishOff = false;
+      else if (v === 'no-medic-nerve') flags.medicNerve = false;
+      else if (v === 'no-posts-only') flags.postsOnly = false;
+      else if (v === 'no-variety') flags.variety = false;
+      else if (v === 'no-medic-kit') flags.medicKit = false;
+      else if (v === 'no-self-aid') flags.selfAid = false;
+      else if (v === 'no-patch-up') flags.patchUp = false;
+      else if (v === 'no-medic-smoke') flags.medicSmoke = false;
+      else if (v === 'no-medic-route') flags.medicRoute = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
       seed: seed(),
-      duration: 600,
+      duration: 1200,
       scenario: el('scenario').value,
       squads: sc.squads,
       enemySquads: sc.enemySquads,
       perSquad: sc.perSquad,
       doctrine: doctrine,
-      config: config
+      config: config,
+      care: flags.care,
+      estimate: flags.estimate,
+      recover: flags.recover,
+      fewWindows: flags.fewWindows,
+      indoors: flags.indoors,
+      windowPosts: flags.windowPosts,
+      finishOff: flags.finishOff,
+      medicNerve: flags.medicNerve,
+      postsOnly: flags.postsOnly,
+      variety: flags.variety,
+      medicKit: flags.medicKit,
+      selfAid: flags.selfAid,
+      patchUp: flags.patchUp,
+      medicSmoke: flags.medicSmoke,
+      medicRoute: flags.medicRoute
     });
   }
 
   function reset() {
     state.a = makeBattle('A');
+    if (MAP !== (state.a.size || 500)) {
+      MAP = state.a.size || 500;
+      cam.x = cam.z = MAP / 2;
+      cam.mul = 1;
+    }
+    fitBacking();
+    /* On a phone the map starts filling the screen (a portrait screen
+       showing the whole square map would be two-thirds empty); pinch out
+       or Y on the controller for the whole map. */
+    if (document.documentElement.classList.contains('mobile') && cam.mul === 1)
+      zoomTo(Math.max(VW, VH) / Math.min(VW, VH));
+    syncZoomSelect();
     el('compareResults').textContent = '';
     state.b = null;
     state.view = 'A';
@@ -168,7 +430,7 @@
   }
 
   function xy(x, z) {
-    return [x * scale, (500 - z) * scale];
+    return [(x - cam.x) * cam.ppm + VW / 2, (cam.z - z) * cam.ppm + VH / 2];
   }
   function color(side, a) {
     return side === 0
@@ -202,9 +464,259 @@
     ctx.fillText(s, p[0] + 5, p[1] - 5);
   }
 
+  /* Ground marks from the world: blood spatter, drips, grenade scorch.
+     Fresh blood is bright; it darkens over a minute as it soaks in. */
+  function drawMarks(b) {
+    var marks = b.marks || [];
+    for (var k = 0; k < marks.length; k++) {
+      var m = marks[k],
+        p = xy(m.x, m.z),
+        age = b.time - m.t;
+      if (m.kind === 'scorch') {
+        var r = Math.max(4, m.r * scale),
+          g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r);
+        g.addColorStop(0, 'rgba(18,16,12,.7)');
+        g.addColorStop(0.6, 'rgba(30,26,18,.45)');
+        g.addColorStop(1, 'rgba(40,34,22,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(p[0], p[1], r, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
+      var fresh = Math.max(0, 1 - age / 60),
+        col = 'rgba(' + Math.round(70 + 50 * fresh) + ',' + Math.round(9 + 6 * fresh) + ',10,.8)';
+      ctx.fillStyle = col;
+      if (m.kind === 'drip') {
+        // Drops soak in and are gone in about a minute and a half.
+        var dripFade = 1 - age / 90;
+        if (dripFade <= 0) continue;
+        ctx.fillStyle =
+          'rgba(' +
+          Math.round(70 + 50 * fresh) +
+          ',' +
+          Math.round(9 + 6 * fresh) +
+          ',10,' +
+          (0.8 * dripFade).toFixed(3) +
+          ')';
+        ctx.beginPath();
+        ctx.arc(p[0], p[1], Math.max(0.8, (0.08 + 0.08 * m.s) * scale), 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
+      // Spatter: a streak along the shot, then droplets fanning out past it.
+      var ang = m.ang || 0,
+        sx = Math.sin(ang),
+        sy = -Math.cos(ang),
+        len = Math.max(2.5, 0.45 * m.s * scale);
+      ctx.save();
+      ctx.translate(p[0], p[1]);
+      ctx.rotate(Math.atan2(sy, sx));
+      ctx.beginPath();
+      ctx.ellipse(0, 0, len, len * 0.38, 0, 0, Math.PI * 2);
+      ctx.fill();
+      for (var d = 0; d < 5; d++) {
+        var h = (m.h * (d + 3) * 7.13) % 1;
+        ctx.beginPath();
+        ctx.arc(
+          len * (1 + h * 1.4),
+          (h - 0.5) * len * 1.3,
+          Math.max(0.7, len * (0.14 + 0.1 * ((h * 5) % 1))),
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  /* A man down: the blood pool spreads under him while he bleeds, and
+     stops when a medic has dressed him. On the ground, under walls and
+     shadows. (A man down moves only when he is dragged.) */
+  function drawPools(b) {
+    var all = b.bodyList(null, true);
+    for (var dw = 0; dw < all.length; dw++) {
+      var dn2 = all[dw];
+      if (!dn2.downed) continue;
+      var pp = xy(dn2.x, dn2.z),
+        poolAge = Math.min(1, ((dn2.stabilized ? dn2.downedAt + 20 : b.time) - dn2.downedAt) / 60),
+        pr2 = Math.max(2.5, (0.4 + 0.8 * Math.max(0, poolAge)) * scale);
+      ctx.fillStyle = 'rgba(96,10,10,.72)';
+      ctx.beginPath();
+      ctx.ellipse(pp[0] + pr2 * 0.2, pp[1] + pr2 * 0.3, pr2, pr2 * 0.75, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  /* Building tops, drawn over the men: the house walls, window frames and
+     a lintel over every door at full opacity, so a man at a window or in a
+     doorway is framed by the wall rather than drawn on top of it. Then the
+     roof: solid while nobody is inside, fading to 50% while anyone is, so
+     you can watch the room fight. */
+  var roofAlpha = Object.create(null);
+  function rectPath(f, grow) {
+    var p = xy(f.x, f.z),
+      hw = (f.hw + (grow || 0)) * scale,
+      hd = (f.hd + (grow || 0)) * scale;
+    ctx.save();
+    ctx.translate(p[0], p[1]);
+    ctx.rotate(-(f.a || 0));
+    return { hw: hw, hd: hd };
+  }
+  function drawBuildingTops(b, liveList) {
+    var feats = b.terrain.features,
+      blds = [];
+    for (var k = 0; k < feats.length; k++) {
+      var f = feats[k];
+      if (f.type === 'bwall') {
+        var r = rectPath(f);
+        ctx.fillStyle = '#6b5547';
+        ctx.fillRect(-r.hw, -r.hd, r.hw * 2, r.hd * 2);
+        ctx.fillStyle = '#b39f8a';
+        ctx.fillRect(-r.hw, -r.hd, r.hw * 2, r.hd * 0.8);
+        ctx.strokeStyle = '#2b2018';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(-r.hw, -r.hd, r.hw * 2, r.hd * 2);
+        ctx.restore();
+      } else if (f.type === 'sill') {
+        // The window: frame and sill, glass line across the middle.
+        var s = rectPath(f);
+        ctx.fillStyle = '#8f8572';
+        ctx.fillRect(-s.hw, -s.hd, s.hw * 2, s.hd * 2);
+        ctx.fillStyle = 'rgba(150,180,195,.8)';
+        ctx.fillRect(-s.hw + 1.5, -Math.max(0.6, s.hd * 0.22), s.hw * 2 - 3, Math.max(1.2, s.hd * 0.44));
+        ctx.strokeStyle = '#3b2c20';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(-s.hw, -s.hd, s.hw * 2, s.hd * 2);
+        ctx.restore();
+      } else if (f.type === 'building') blds.push(f);
+    }
+    blds.forEach(function (B) {
+      // Door lintels: a timber beam across each doorway, in the wall's line.
+      (B.doors || []).forEach(function (d) {
+        var l = rectPath({ x: d.x, z: d.z, hw: 1.7, hd: 0.55, a: B.a || 0 });
+        ctx.fillStyle = '#4b3826';
+        ctx.fillRect(-l.hw, -l.hd, l.hw * 2, l.hd * 2);
+        ctx.strokeStyle = '#21160d';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(-l.hw, -l.hd, l.hw * 2, l.hd * 2);
+        ctx.restore();
+      });
+      // Roof: fades while anyone, of either side, is inside.
+      var inside = false;
+      for (var j = 0; j < liveList.length && !inside; j++)
+        if (b.terrain.buildingAt(liveList[j].body.x, liveList[j].body.z) === B) inside = true;
+      var want = inside ? 0.5 : 1,
+        cur = roofAlpha[B._bi] == null ? want : roofAlpha[B._bi];
+      cur += (want - cur) * 0.15;
+      roofAlpha[B._bi] = cur;
+      var shed = B.hw * B.hd < 50,
+        rr = rectPath(B, 0.45);
+      ctx.globalAlpha = cur;
+      ctx.fillStyle = shed ? '#5d5c55' : '#7b4433';
+      ctx.fillRect(-rr.hw, -rr.hd, rr.hw * 2, rr.hd * 2);
+      // Two pitches meeting on a ridge along the long side; tile courses.
+      var along = rr.hw >= rr.hd;
+      ctx.fillStyle = shed ? 'rgba(255,255,255,.07)' : 'rgba(255,220,190,.08)';
+      if (along) ctx.fillRect(-rr.hw, -rr.hd, rr.hw * 2, rr.hd);
+      else ctx.fillRect(-rr.hw, -rr.hd, rr.hw, rr.hd * 2);
+      ctx.strokeStyle = shed ? 'rgba(30,30,28,.45)' : 'rgba(60,25,18,.5)';
+      ctx.lineWidth = 1;
+      var step = Math.max(2.5, 0.8 * scale);
+      ctx.beginPath();
+      if (along)
+        for (var y = -rr.hd + step; y < rr.hd; y += step) {
+          ctx.moveTo(-rr.hw, y);
+          ctx.lineTo(rr.hw, y);
+        }
+      else
+        for (var x = -rr.hw + step; x < rr.hw; x += step) {
+          ctx.moveTo(x, -rr.hd);
+          ctx.lineTo(x, rr.hd);
+        }
+      ctx.stroke();
+      ctx.strokeStyle = shed ? '#3a3a35' : '#4a2419';
+      ctx.lineWidth = Math.max(1.5, 0.25 * scale);
+      ctx.beginPath();
+      if (along) {
+        ctx.moveTo(-rr.hw, 0);
+        ctx.lineTo(rr.hw, 0);
+      } else {
+        ctx.moveTo(0, -rr.hd);
+        ctx.lineTo(0, rr.hd);
+      }
+      ctx.stroke();
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-rr.hw, -rr.hd, rr.hw * 2, rr.hd * 2);
+      ctx.globalAlpha = 1;
+      ctx.restore();
+    });
+  }
+
+  /* Every shadow, living and dead, goes into one opaque layer that is laid
+     on the ground once at 37%. Overlapping shadows merge instead of stacking
+     darker, and no shadow is ever painted over a neighbour's body. */
+  var shadowCanvas = null;
+  function drawShadows(b, deadList, liveList) {
+    if (!shadowCanvas) shadowCanvas = document.createElement('canvas');
+    if (shadowCanvas.width !== canvas.width || shadowCanvas.height !== canvas.height) {
+      shadowCanvas.width = canvas.width;
+      shadowCanvas.height = canvas.height;
+    }
+    var sc = shadowCanvas.getContext('2d');
+    sc.setTransform(1, 0, 0, 1, 0, 0);
+    sc.clearRect(0, 0, shadowCanvas.width, shadowCanvas.height);
+    sc.setTransform(RATIO, 0, 0, RATIO, 0, 0);
+    BraidSprites.setShadowLayer(true);
+    for (var k = 0; k < deadList.length; k++)
+      BraidSprites.drawCorpse(
+        sc,
+        deadList[k].body,
+        deadList[k].p[0],
+        deadList[k].p[1],
+        scale,
+        b.time,
+        'shadow'
+      );
+    for (var j = 0; j < liveList.length; j++)
+      BraidSprites.draw(
+        sc,
+        liveList[j].pose,
+        liveList[j].p[0],
+        liveList[j].p[1],
+        scale,
+        false,
+        b.time,
+        'shadow'
+      );
+    BraidSprites.setShadowLayer(false);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 0.37;
+    ctx.drawImage(shadowCanvas, 0, 0);
+    ctx.restore();
+  }
+
   function draw(b) {
-    ctx.clearRect(0, 0, W, W);
-    b.terrain.draw(ctx, xy, scale);
+    clampCam();
+    ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
+    ctx.clearRect(0, 0, VW, VH);
+    /* The ground, then what lies on it (blood, scorch, the pools under
+       men down), then what stands on it: wall shadows, walls, hedges and
+       trees. Marks used to be painted over walls and hedges. */
+    var tileView = {
+      x0: cam.x - VW / 2 / cam.ppm,
+      z1: cam.z + VH / 2 / cam.ppm,
+      ppm: cam.ppm,
+      w: VW,
+      h: VH,
+      dpr: RATIO
+    };
+    b.terrain.drawView(ctx, tileView, 'ground');
+    drawMarks(b);
+    drawPools(b);
+    b.terrain.drawView(ctx, tileView, 'over');
     for (var o = 0; o < b.objectives.length; o++) {
       var ob = b.objectives[o];
       var oc = ob.owner === 'us' ? '#73afff' : ob.owner === 'ge' ? '#ff7869' : '#8a8f88';
@@ -275,60 +787,178 @@
         ctx.beginPath();
         ctx.arc(ep[0], ep[1], fx.r * scale * (0.5 + progress * 0.7), 0, Math.PI * 2);
         ctx.stroke();
-      } else if (fx.kind === 'hit' || fx.kind === 'death') {
-        var ep = xy(fx.x, fx.z);
-        ctx.fillStyle = fx.kind === 'death' ? 'rgba(20,20,20,.7)' : 'rgba(255,220,130,.85)';
+      } else if (fx.kind === 'dust') {
+        // Earth kicked off the trench lip as he drops in or hauls out.
+        var dp0 = xy(fx.x, fx.z),
+          dpr = 1 - fx.life / (fx.max || 0.6);
+        ctx.fillStyle = 'rgba(150,128,90,' + (0.45 * (1 - dpr)).toFixed(3) + ')';
         ctx.beginPath();
-        ctx.arc(ep[0], ep[1], fx.kind === 'death' ? 5 : 3, 0, Math.PI * 2);
+        ctx.arc(dp0[0], dp0[1], Math.max(3, (0.6 + dpr * 1.2) * scale), 0, Math.PI * 2);
         ctx.fill();
+      } else if (fx.kind === 'hit') {
+        // A red mist thrown out behind him along the line of the shot.
+        var ep = xy(fx.x, fx.z),
+          pr = 1 - fx.life / (fx.max || 0.3),
+          ang = fx.ang || 0,
+          sx = Math.sin(ang),
+          sy = -Math.cos(ang),
+          reach = Math.max(6, 1.2 * scale) * (0.4 + pr),
+          big = fx.part === 'head' || fx.part === 'torso';
+        ctx.fillStyle = 'rgba(150,18,18,' + (0.75 * (1 - pr)).toFixed(3) + ')';
+        for (var dp = 0; dp < (big ? 7 : 4); dp++) {
+          var spread = ((dp * 0.618) % 1) - 0.5,
+            along = reach * (0.35 + ((dp * 0.37) % 0.65)),
+            px = ep[0] + sx * along - sy * spread * reach * 0.6,
+            py = ep[1] + sy * along + sx * spread * reach * 0.6;
+          ctx.beginPath();
+          ctx.arc(px, py, Math.max(1, (big ? 0.16 : 0.11) * scale), 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
 
     for (var gi = 0; gi < b.grenades.length; gi++) {
       var g = b.grenades[gi];
-      var gp = xy(g.x, g.z);
-      var arc = 4 * (g.t / g.flight) * (1 - g.t / g.flight);
-      ctx.fillStyle = 'rgba(0,0,0,.35)';
+      var gp = xy(g.x, g.z),
+        gh = g.h || 0,
+        isSmoke = g.kind === 'smoke';
+      if (g.landed && !isSmoke) {
+        // Lying live on the ground: a pulsing ring that tightens as the fuse burns.
+        var left = Math.max(0, g.fuse - g.t),
+          pulse = 0.5 + 0.5 * Math.sin(g.t * (8 + (4.5 - left) * 4));
+        ctx.strokeStyle = 'rgba(235,70,40,' + (0.35 + pulse * 0.5).toFixed(2) + ')';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(gp[0], gp[1], Math.max(5, (3 + left * 1.6) * scale * 0.5), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // The shadow stays on the ground; the grenade is drawn up the lob by
+      // its height (seen from above and a little south), and a touch larger
+      // as it nears the eye.
+      var lift = gh * scale * 0.55,
+        gr = Math.max(2.2, 0.35 * scale) * (1 + gh * 0.04);
+      ctx.fillStyle = 'rgba(0,0,0,' + Math.max(0.12, 0.38 - gh * 0.03).toFixed(2) + ')';
       ctx.beginPath();
-      ctx.ellipse(gp[0], gp[1], 3, 2, 0, 0, Math.PI * 2);
+      ctx.ellipse(gp[0] + gh * 0.4 * scale * 0.3, gp[1], gr * 1.1, gr * 0.7, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#332f26';
-      ctx.beginPath();
-      ctx.arc(gp[0], gp[1] - arc * scale * 1.4, 2.6, 0, Math.PI * 2);
-      ctx.fill();
+      if (isSmoke) {
+        // A smoke canister: pale grey, trailing a wisp while it burns.
+        ctx.fillStyle = '#9aa096';
+        ctx.fillRect(gp[0] - gr * 0.7, gp[1] - lift - gr, gr * 1.4, gr * 2);
+        ctx.fillStyle = '#e4e6de';
+        ctx.fillRect(gp[0] - gr * 0.7, gp[1] - lift - gr * 0.2, gr * 1.4, gr * 0.4);
+        if (g.landed) {
+          var hiss = (g.t * 7) % 1;
+          ctx.fillStyle = 'rgba(230,232,224,' + (0.5 * (1 - hiss)).toFixed(2) + ')';
+          ctx.beginPath();
+          ctx.arc(gp[0] + hiss * gr * 3, gp[1] - hiss * gr * 4, gr * (1 + hiss * 2), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        ctx.fillStyle = '#332f26';
+        ctx.beginPath();
+        ctx.arc(gp[0], gp[1] - lift, gr, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
+    /* Smoke: a cluster of overlapping puffs that grows from the canister,
+       drifts with the wind and thins out at the end. */
     for (var si = 0; si < b.smokes.length; si++) {
       var sm = b.smokes[si];
-      var sp = xy(sm.x, sm.z);
-      var alpha = Math.min(0.58, (sm.life / sm.max) * 0.7);
-      ctx.fillStyle = 'rgba(190,195,185,' + alpha.toFixed(3) + ')';
-      ctx.beginPath();
-      ctx.arc(sp[0], sp[1], sm.r * scale, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(225,225,215,' + (alpha * 0.6).toFixed(3) + ')';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(sp[0], sp[1], sm.r * scale * 0.78, 0, Math.PI * 2);
-      ctx.stroke();
+      var sp = xy(sm.x, sm.z),
+        build = Math.min(1, (sm.age || 99) / 6.5),
+        fade = Math.min(1, sm.life / 8),
+        alpha = 0.62 * Math.min(1, 0.35 + build) * fade,
+        R = sm.r * scale;
+      for (var pf = 0; pf < 7; pf++) {
+        var ang = pf * 2.39996 + si,
+          rr = pf === 0 ? 0 : R * (0.35 + 0.08 * (pf % 3)),
+          px = sp[0] + Math.cos(ang + (sm.age || 0) * 0.05) * rr,
+          py = sp[1] + Math.sin(ang + (sm.age || 0) * 0.05) * rr,
+          pr = R * (pf === 0 ? 0.75 : 0.55);
+        var grd = ctx.createRadialGradient(px, py, pr * 0.1, px, py, Math.max(1, pr));
+        grd.addColorStop(0, 'rgba(214,217,208,' + alpha.toFixed(3) + ')');
+        grd.addColorStop(0.7, 'rgba(196,200,190,' + (alpha * 0.7).toFixed(3) + ')');
+        grd.addColorStop(1, 'rgba(190,195,185,0)');
+        ctx.fillStyle = grd;
+        ctx.beginPath();
+        ctx.arc(px, py, Math.max(1, pr), 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     var selected = state.selected;
     var selectedIdx = selected ? b.rt.idOf(selected) : -1;
-    for (var n = 0; n < b.order.length; n++) {
-      var body = b.bodies[b.order[n]];
-      if (!body.alive) continue;
-      var pose = BraidPresentation.pose(body, state.running && !b.ended ? state.accumulator / b.dt : 1);
-      var bp = xy(pose.x, pose.z),
+    var alpha = state.running && !b.ended ? state.accumulator / b.dt : 1,
+      deadList = [],
+      liveList = [];
+    for (var dn = 0; dn < b.order.length; dn++) {
+      var who = b.bodies[b.order[dn]];
+      if (!who.alive) deadList.push({ body: who, p: xy(who.x, who.z) });
+      else {
+        var ps = BraidPresentation.pose(who, alpha);
+        liveList.push({ body: who, pose: ps, p: xy(ps.x, ps.z) });
+      }
+    }
+    drawShadows(b, deadList, liveList);
+    // The dead stay where they fell, under the living.
+    for (var dd = 0; dd < deadList.length; dd++)
+      BraidSprites.drawCorpse(
+        ctx,
+        deadList[dd].body,
+        deadList[dd].p[0],
+        deadList[dd].p[1],
+        scale,
+        b.time,
+        'body'
+      );
+    for (var n = 0; n < liveList.length; n++) {
+      var body = liveList[n].body,
+        pose = liveList[n].pose;
+      var bp = liveList[n].p,
         it = b.rt.intent(body.idx);
-      BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time);
+      BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
+      if (body.downed) {
+        /* Over a man down: a red X while he waits for help (blinking), a
+           white cross once he is dressed, and the medic's progress. Never
+           a red cross: that emblem is protected. */
+        var mk = Math.max(3, Math.min(6, 0.9 * scale)),
+          my = bp[1] - Math.max(9, 1.6 * scale);
+        if (!body.stabilized && body.treatT > 0) {
+          ctx.strokeStyle = '#f1efe6';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(bp[0], my, mk + 2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, body.treatT / 8));
+          ctx.stroke();
+        }
+        if (body.stabilized) {
+          ctx.fillStyle = '#f1efe6';
+          ctx.fillRect(bp[0] - mk, my - mk / 3, mk * 2, (mk * 2) / 3);
+          ctx.fillRect(bp[0] - mk / 3, my - mk, (mk * 2) / 3, mk * 2);
+        } else if (Math.floor(b.time * 2) % 2 === 0) {
+          var xk = mk * 0.8;
+          ctx.save();
+          ctx.strokeStyle = '#d23a2f';
+          ctx.lineWidth = Math.max(2, (mk * 2) / 3);
+          ctx.lineCap = 'butt';
+          ctx.beginPath();
+          ctx.moveTo(bp[0] - xk, my - xk);
+          ctx.lineTo(bp[0] + xk, my + xk);
+          ctx.moveTo(bp[0] + xk, my - xk);
+          ctx.lineTo(bp[0] - xk, my + xk);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
       if (body.hp < 70) {
         ctx.fillStyle = '#3a2020';
         ctx.fillRect(bp[0] - 7, bp[1] + 11, 14, 2);
         ctx.fillStyle = '#e6b36a';
-        ctx.fillRect(bp[0] - 7, bp[1] + 11, 14 * Math.max(0, body.hp / 100), 2);
+        ctx.fillRect(bp[0] - 7, bp[1] + 11, 14 * Math.max(0, body.hp / (body.maxHp || 100)), 2);
       }
     }
+    drawBuildingTops(b, liveList);
 
     if (selectedIdx >= 0 && b.rt.i.alive[selectedIdx]) {
       var rt = b.rt,
@@ -371,8 +1001,49 @@
         ctx.fill();
       }
       var task = rt.tasks[selectedIdx];
-      if (task && rt.i.kind[selectedIdx] === Braid.KIND.SOLDIER)
+      if (task && rt.i.kind[selectedIdx] === Braid.KIND.SOLDIER && rt.player !== selectedIdx)
         ring(task.x, task.z, task.r || 22, 'rgba(255,220,120,.35)', 1, [3, 3]);
+    }
+    drawPlayer(b);
+  }
+  /* The player's man (player mode): a gold ring; the line his rounds go
+     down (his rifle: where his body faces, to 120 m while he steadies it
+     with LT); a fainter line where the stick points while he turns to it;
+     his magazine and reload; where a grenade would land. */
+  function drawPlayer(b) {
+    if (b !== state.a || b.rt.player < 0) return;
+    var m = b.bodies[b.rt.ext[b.rt.player]],
+      v = state.playerView;
+    if (!m || !m.alive) return;
+    ring(m.x, m.z, 2.2, 'rgba(240,200,110,.9)', 1.5);
+    var bore = m.heading || 0,
+      reach = v && v.long ? 120 : 30,
+      muzzle = xy(m.x + Math.sin(bore) * 1.2, m.z + Math.cos(bore) * 1.2);
+    if (m.role !== 4)
+      line(
+        muzzle,
+        xy(m.x + Math.sin(bore) * reach, m.z + Math.cos(bore) * reach),
+        v && v.long ? 'rgba(240,200,110,.8)' : 'rgba(240,200,110,.5)',
+        1
+      );
+    if (v && v.aim != null && Math.abs(Math.atan2(Math.sin(v.aim - bore), Math.cos(v.aim - bore))) > 0.03)
+      line(
+        xy(m.x + Math.sin(v.aim) * 1.2, m.z + Math.cos(v.aim) * 1.2),
+        xy(m.x + Math.sin(v.aim) * 12, m.z + Math.cos(v.aim) * 12),
+        'rgba(240,200,110,.35)',
+        1,
+        [2, 3]
+      );
+    if (m.role !== 4) {
+      var at = xy(m.x, m.z);
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = m.reload > 0 ? 'rgba(255,170,90,.95)' : 'rgba(240,200,110,.95)';
+      ctx.fillText(m.reload > 0 ? 'reloading' : m.ammo + ' / 8', at[0], at[1] + 2.2 * scale + 14);
+    }
+    if (v && v.grenade) {
+      line(muzzle, xy(v.grenade.x, v.grenade.z), 'rgba(255,170,90,.55)', 1, [2, 4]);
+      ring(v.grenade.x, v.grenade.z, 2, 'rgba(255,170,90,.9)', 1.5);
     }
   }
 
@@ -420,7 +1091,7 @@
       s.time.toFixed(1) +
       (s.ended ? ' · ' + s.winner.toUpperCase() : '');
     el('battle').innerHTML =
-      row('time', s.time.toFixed(1) + ' / 600 s') +
+      row('time', s.time.toFixed(1) + ' / ' + (b.duration || 1200) + ' s') +
       row('US alive', '<span class="us">' + s.alive.us + '</span>') +
       row('GE alive', '<span class="ge">' + s.alive.ge + '</span>') +
       row(
@@ -429,7 +1100,53 @@
       ) +
       row('shots / hits', s.shots + ' / ' + s.hits + ' (' + s.accuracy + '%)') +
       row('grenades thrown / hits / kills', s.grenades + ' / ' + s.grenadeHits + ' / ' + s.grenadeKills) +
-      row('smoke grenades', s.smokes) +
+      row(
+        'rifle hits: head / torso / arm / leg',
+        s.hitsBy ? s.hitsBy.head + ' / ' + s.hitsBy.torso + ' / ' + s.hitsBy.arm + ' / ' + s.hitsBy.leg : '-'
+      ) +
+      row(
+        'smoke grenades (medics screening a man down)',
+        s.smokes + ' (' + ((s.care && s.care.screens) || 0) + ')'
+      ) +
+      (s.care
+        ? row(
+            'down now (wounded, out of the fight)',
+            '<span class="us">' + s.down.us + '</span> / <span class="ge">' + s.down.ge + '</span>'
+          ) +
+          row(
+            'went down / died of wounds',
+            s.care.downed.us + s.care.downed.ge + ' / ' + (s.care.diedOfWounds.us + s.care.diedOfWounds.ge)
+          ) +
+          row(
+            'saved by medics US / GE',
+            '<span class="us">' +
+              s.care.saved.us +
+              '</span> / <span class="ge">' +
+              s.care.saved.ge +
+              '</span>'
+          ) +
+          (s.care.returned
+            ? row(
+                'dressed and back in the fight US / GE',
+                '<span class="us">' +
+                  s.care.returned.us +
+                  '</span> / <span class="ge">' +
+                  s.care.returned.ge +
+                  '</span>'
+              )
+            : '') +
+          row('wounds dressed / men dragged to cover', s.care.treated + ' / ' + s.care.drags) +
+          row(
+            'patched up on their feet / medics self-aid',
+            (s.care.patched || 0) + ' / ' + (s.care.selfAid || 0)
+          )
+        : '') +
+      (s.estimate
+        ? row(
+            'running estimate: repositions / squad replans / culminated',
+            s.estimate.displacements + ' / ' + s.estimate.replans + ' / ' + s.estimate.culminations
+          )
+        : '') +
       row('objectives', objectiveText(s)) +
       row('captures', s.captures.length);
     el('tactical').innerHTML =
@@ -453,14 +1170,40 @@
 
     var selected = state.selected;
     var idx = selected ? b.rt.idOf(selected) : -1;
+    // Tells the runtime whose decisions to record. Recording never changes one.
+    b.rt.inspect = idx;
     if (idx >= 0) {
       var ex = b.rt.explain(idx),
         snap = b.rt.snapshot(idx),
         it = b.rt.intent(idx);
-      if (ex) {
+      if (idx === b.rt.player && b.bodies[selected]) {
+        // The player's man decides nothing himself: say who he is and what he has.
+        var pm = b.bodies[selected],
+          ph = '';
+        ph += row('id', selected + ' · soldier');
+        ph += row('control', 'yours (player mode) · View hands him back', 'good');
+        ph += row('role', ['rifleman', 'gunner', 'scout', 'sergeant', 'medic (unarmed)'][pm.role] || pm.role);
+        ph += row('hp', pm.hp.toFixed(0) + ' of ' + (pm.maxHp || 100));
+        if (pm.bleedMinor + pm.bleedMajor > 0)
+          ph += row('bleeding', (pm.bleedMinor + pm.bleedMajor).toFixed(2) + ' hp/s', 'bad');
+        ph += row(
+          'ammo / grenades / smoke',
+          pm.ammo + ' / ' + b.rt.f.grenades[idx] + ' / ' + b.rt.f.smokes[idx]
+        );
+        ph += row('stance / stamina', pm.stance + ' / ' + pct(pm.stamina));
+        ph += row('stress', b.rt.f.stress[idx].toFixed(2));
+        el('selected').innerHTML = ph;
+        el('candidates').innerHTML = '';
+      } else if (ex) {
         var html = '';
         html += row('id', ex.id + ' · ' + ex.kind);
-        html += row('action', ex.action + (ex.commitmentLeft ? ' · commit ' + ex.commitmentLeft + 's' : ''));
+        var nowAct = b.rt.actionName[idx];
+        html += row(
+          'action',
+          nowAct === 'down' || nowAct === 'dead'
+            ? nowAct
+            : ex.action + (ex.commitmentLeft ? ' · commit ' + ex.commitmentLeft + 's' : '')
+        );
         html += row('contact / pressure', ex.contact + ' / ' + ex.pressure);
         html += row('strength / morale', ex.strength + ' / ' + ex.morale);
         html += row('stress / friends', ex.stress + ' / ' + ex.friends);
@@ -496,10 +1239,58 @@
               ' · ' +
               ex.task.posture
           );
+        html += row(
+          'running estimate',
+          ex.estimate || 'effective',
+          ex.estimate && ex.estimate !== 'effective' ? 'bad' : ''
+        );
         if (ex.kind === 'soldier') {
-          html += row('hp / ammo', snap.hp + ' / ' + (b.bodies[selected] ? b.bodies[selected].ammo : '?'));
+          var cb = b.bodies[selected];
+          if (cb && cb.role === 4) html += row('role', 'medic (unarmed)');
+          if (cb && cb.downed)
+            html += row(
+              'condition',
+              cb.stabilized
+                ? 'down, dressed: out of the fight'
+                : 'down, bleeding: ' + cb.hp.toFixed(0) + ' hp left',
+              cb.stabilized ? '' : 'bad'
+            );
+          else if (cb && cb.bleedMinor + cb.bleedMajor > 0)
+            html += row('bleeding', (cb.bleedMinor + cb.bleedMajor).toFixed(2) + ' hp/s', 'bad');
+          if (ex.casualty)
+            html += row(
+              'casualty',
+              '#' +
+                ex.casualty.sub +
+                (ex.casualty.downed ? ' down' : ' wounded') +
+                ' · ' +
+                ex.casualty.distance +
+                ' m'
+            );
+          html += row('hp / ammo', cb.hp.toFixed(0) + ' of ' + (cb.maxHp || 100) + ' / ' + cb.ammo);
+          /* His build (variety): pace, sprint, aim, nerve and reaction as
+             multipliers of the average man, and his drawn size. */
+          if (cb.traits || cb.speedMul !== 1)
+            html += row(
+              'build',
+              'pace ×' +
+                cb.speedMul.toFixed(2) +
+                ' · sprint ×' +
+                cb.dashMul.toFixed(2) +
+                ' · aim ×' +
+                cb.aimMul.toFixed(2) +
+                ' · nerve ×' +
+                b.rt.f.nerve[idx].toFixed(2) +
+                ' · reaction ×' +
+                b.rt.f.react[idx].toFixed(2) +
+                ' · size ×' +
+                (cb.build || 1).toFixed(2)
+            );
           html += row('grenades', b.rt.f.grenades[idx]);
           html += row('smoke', b.rt.f.smokes[idx]);
+          var wb = b.bodies[selected];
+          var wounds = (wb.armHits ? wb.armHits + ' arm ' : '') + (wb.legHits ? wb.legHits + ' leg' : '');
+          html += row('wounds', wounds || (wb.hp < 100 ? 'torso' : 'none'));
           var feat = b.terrain.featureAt(b.bodies[selected].x, b.bodies[selected].z);
           html += row('terrain', feat ? feat.type : 'open ground');
           html += row(
@@ -540,6 +1331,44 @@
           .join('');
         el('candidates').innerHTML =
           '<table><tr><th>action</th><th>score</th><th>reason</th></tr>' + rows + '</table>';
+      } else if (b.bodies[selected] && (b.bodies[selected].downed || !b.bodies[selected].alive)) {
+        /* A man down (or dead) makes no more decisions, so there is none to
+           show: say what he is instead of "waiting". */
+        var dm = b.bodies[selected],
+          dh = '';
+        dh += row('id', selected + ' · soldier');
+        if (!dm.alive) dh += row('state', 'dead', 'bad');
+        else {
+          dh += row(
+            'state',
+            dm.stabilized ? 'down, dressed: out of the fight' : 'down: wounded, out of the fight',
+            dm.stabilized ? '' : 'bad'
+          );
+          dh += row('hp', dm.hp.toFixed(0));
+          if (!dm.stabilized)
+            dh += row('bleeding', ((dm.bleedMinor || 0) + (dm.bleedMajor || 0)).toFixed(2) + ' hp/s', 'bad');
+          dh += row('down for', (b.time - (dm.downedAt || b.time)).toFixed(0) + ' s');
+          var medic = null;
+          for (var mq = 0; mq < b.rt.n; mq++)
+            if (
+              b.rt.i.alive[mq] &&
+              b.rt.i.casSub[mq] === dm.idx &&
+              b.bodies[b.rt.ext[mq]] &&
+              b.bodies[b.rt.ext[mq]].role === 4
+            )
+              medic = b.rt.ext[mq];
+          dh += row('helper', dm.helper || '—');
+          dh += row(
+            'medic coming',
+            medic || (dm.medicBy && b.time - (dm.medicAt || 0) < 2 ? dm.medicBy : '—')
+          );
+        }
+        el('selected').innerHTML = dh;
+        el('candidates').innerHTML = '';
+      } else {
+        // Recorded at his next decision (within a second or so).
+        el('selected').textContent = selected + ': waiting for his next decision.';
+        el('candidates').innerHTML = '';
       }
     } else {
       el('selected').textContent = selected ? selected + ' is gone.' : 'Click a soldier or squad.';
@@ -587,6 +1416,26 @@
         cmp('alive US', sa.alive.us, sb.alive.us) +
         cmp('alive GE', sa.alive.ge, sb.alive.ge) +
         cmp('kills US/GE', sa.kills.us + '/' + sa.kills.ge, sb.kills.us + '/' + sb.kills.ge) +
+        cmp(
+          'saved by medics',
+          sa.care ? sa.care.saved.us + sa.care.saved.ge : 0,
+          sb.care ? sb.care.saved.us + sb.care.saved.ge : 0
+        ) +
+        cmp(
+          'back in the fight',
+          sa.care && sa.care.returned ? sa.care.returned.us + sa.care.returned.ge : 0,
+          sb.care && sb.care.returned ? sb.care.returned.us + sb.care.returned.ge : 0
+        ) +
+        cmp(
+          'died of wounds',
+          sa.care ? sa.care.diedOfWounds.us + sa.care.diedOfWounds.ge : 0,
+          sb.care ? sb.care.diedOfWounds.us + sb.care.diedOfWounds.ge : 0
+        ) +
+        cmp(
+          'repositions / culminated',
+          sa.estimate.displacements + ' / ' + sa.estimate.culminations,
+          sb.estimate.displacements + ' / ' + sb.estimate.culminations
+        ) +
         cmp('grenades', sa.grenades, sb.grenades) +
         cmp('smoke', sa.smokes, sb.smokes) +
         cmp(
@@ -609,13 +1458,20 @@
   }
 
   canvas.addEventListener('click', function (ev) {
-    var b = battle();
-    if (!b) return;
+    if (performance.now() < suppressClick) return;
     var rect = canvas.getBoundingClientRect();
-    var x = ((ev.clientX - rect.left) * (canvas.width / rect.width)) / scale;
-    var z = 500 - ((ev.clientY - rect.top) * (canvas.height / rect.height)) / scale;
+    selectAt(ev.clientX - rect.left, ev.clientY - rect.top);
+  });
+  /* Select the soldier (or failing that the squad) nearest a point on the
+     screen, within 22 px. Taps, clicks and the controller's A use it. */
+  function selectAt(sx, sy) {
+    var b = battle();
+    if (!b) return null;
+    var wp = toWorld(sx, sy),
+      x = wp.x,
+      z = wp.z;
     var best = null,
-      bd = (22 * canvas.width) / rect.width / scale;
+      bd = Math.max(1.5, 22 / cam.ppm);
     for (var k = 0; k < b.order.length; k++) {
       var body = b.bodies[b.order[k]];
       if (!body.alive) continue;
@@ -626,7 +1482,7 @@
       }
     }
     if (!best) {
-      bd = (22 * canvas.width) / rect.width / scale;
+      bd = Math.max(3, 22 / cam.ppm);
       for (var s = 0; s < b.rt.n; s++) {
         if (b.rt.i.kind[s] !== Braid.KIND.SQUAD || !b.rt.i.alive[s]) continue;
         var d2 = Math.hypot(b.rt.f.x[s] - x, b.rt.f.z[s] - z);
@@ -638,7 +1494,8 @@
     }
     state.selected = best;
     updatePanel(true);
-  });
+    return best;
+  }
 
   el('run').addEventListener('click', function () {
     state.running = !state.running;
@@ -743,12 +1600,270 @@
         el('run').textContent = 'Run';
       }
     }
+    camera(realDt);
     if (state.a) {
       draw(battle());
       updatePanel(false);
+      if (sound) sound.update(battle(), listener(), state.running ? state.speed : 1);
+      if (sound && now - soundNoteAt > 1000) {
+        soundNoteAt = now;
+        var st = sound.status();
+        el('soundNote').textContent =
+          (state.speed > 2 && st.indexOf('sound on') === 0 ? 'sound pauses above 2x · ' : st + ' · ') +
+          'WASD/drag/scroll pan · Q/E/pinch zoom';
+      }
     }
     requestAnimationFrame(frame);
   }
+
+  /* ---- keys: WASD pans, Q zooms in, E zooms out ---- */
+  var keys = Object.create(null);
+  function typing(ev) {
+    var t = ev.target && ev.target.tagName;
+    return t === 'INPUT' || t === 'SELECT' || t === 'TEXTAREA';
+  }
+  window.addEventListener('keydown', function (ev) {
+    if (typing(ev) || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    var k = ev.key.toLowerCase();
+    if (k === 'w' || k === 'a' || k === 's' || k === 'd') {
+      keys[k] = true;
+      ev.preventDefault();
+    } else if ((k === 'q' || k === 'e') && !ev.repeat) {
+      zoomTo(cam.mul * (k === 'q' ? 2 : 0.5));
+      ev.preventDefault();
+    }
+  });
+  window.addEventListener('keyup', function (ev) {
+    keys[ev.key.toLowerCase()] = false;
+  });
+  window.addEventListener('blur', function () {
+    keys = Object.create(null);
+  });
+  function camera(dt) {
+    var dx = (keys.d ? 1 : 0) - (keys.a ? 1 : 0),
+      dy = (keys.s ? 1 : 0) - (keys.w ? 1 : 0);
+    /* Following a man (picked with the controller): the camera eases onto
+       him every frame until the view is panned by hand. */
+    if (state.follow && !dx && !dy) {
+      var fb = battle(),
+        fm = fb && fb.bodies[state.follow];
+      if (fm && fm.alive) {
+        var ease = 1 - Math.exp(-dt * 6);
+        cam.x += (fm.x - cam.x) * ease;
+        cam.z += (fm.z - cam.z) * ease;
+        clampCam();
+      } else state.follow = null;
+    }
+    if (!dx && !dy) return;
+    state.follow = null;
+    // About a view width every 1.4 s, whatever the zoom.
+    var sp = (VW / 1.4) * dt;
+    cam.x += (dx * sp) / cam.ppm;
+    cam.z -= (dy * sp) / cam.ppm;
+    clampCam();
+  }
+  /* The listener: the ground point at the camera centre, raised by 12% of
+     the view's width. Zoomed out you hear from high above; zoomed in you are
+     down among the men. */
+  function listener() {
+    return { x: cam.x, z: cam.z, alt: (VW / cam.ppm) * 0.12 };
+  }
+
+  /* ---- sound ---- */
+  var sound = window.BraidAudio ? BraidAudio.create() : null,
+    soundNoteAt = 0,
+    soundBtn = el('soundToggle'),
+    soundVol = el('soundVolume');
+  if (soundBtn && sound)
+    soundBtn.addEventListener('click', function () {
+      var on = soundBtn.getAttribute('aria-pressed') !== 'true';
+      soundBtn.textContent = on ? 'Sound on' : 'Sound off';
+      soundBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      sound.setEnabled(on).then(function (ok) {
+        if (on && !ok) {
+          soundBtn.textContent = 'Sound off';
+          soundBtn.setAttribute('aria-pressed', 'false');
+        }
+        el('soundNote').textContent = sound.status() + ' · WASD/drag/scroll pan · Q/E/pinch zoom';
+      });
+    });
+  if (soundVol && sound)
+    soundVol.addEventListener('input', function () {
+      sound.setVolume(+soundVol.value / 100);
+    });
+  // Read-only handle for inspection from the console (and automated checks).
+  /* Controls for the phone drawers and the controller (mobile.js). Each
+     one does what a button, key or tap already does; none of them reaches
+     into the battle. */
+  function setRunning(on) {
+    state.running = !!on;
+    el('run').textContent = state.running ? 'Pause' : 'Run';
+  }
+  var controls = {
+    // Pan by screen pixels.
+    pan: function (dx, dy) {
+      state.follow = null;
+      cam.x += dx / cam.ppm;
+      cam.z -= dy / cam.ppm;
+      clampCam();
+    },
+    // Zoom by a factor about the screen centre.
+    zoom: function (factor) {
+      zoomTo(cam.mul * factor);
+    },
+    fit: function () {
+      state.follow = null;
+      zoomTo(1);
+    },
+    view: function () {
+      return { w: VW, h: VH, ppm: cam.ppm, mul: cam.mul };
+    },
+    // Select what is under the screen centre and follow it if it is a soldier.
+    selectCentre: function () {
+      var id = selectAt(VW / 2, VH / 2),
+        b = battle();
+      state.follow = id && b && b.bodies[id] ? id : null;
+      return id;
+    },
+    // Previous / next living soldier of the selected side (US first), followed.
+    cycle: function (dir) {
+      var b = battle();
+      if (!b) return null;
+      var men = b.order.filter(function (id) {
+        return b.bodies[id].alive;
+      });
+      if (!men.length) return null;
+      var at = men.indexOf(state.selected),
+        next = men[(at < 0 ? (dir > 0 ? 0 : men.length - 1) : at + dir + men.length) % men.length];
+      state.selected = next;
+      state.follow = next;
+      updatePanel(true);
+      return next;
+    },
+    deselect: function () {
+      var had = !!state.selected;
+      state.selected = null;
+      state.follow = null;
+      updatePanel(true);
+      return had;
+    },
+    selected: function () {
+      return state.selected;
+    },
+    toggleRun: function () {
+      setRunning(!state.running);
+      return state.running;
+    },
+    step: function () {
+      setRunning(false);
+      state.a.step();
+      if (state.b) state.b.step();
+      updatePanel(true);
+    },
+    // One notch faster (+1) or slower (-1) on the speed list.
+    speed: function (dir) {
+      var sel = el('speed'),
+        i = Math.max(0, Math.min(sel.options.length - 1, sel.selectedIndex + dir));
+      sel.selectedIndex = i;
+      state.speed = +sel.value;
+      return state.speed;
+    },
+    running: function () {
+      return state.running;
+    },
+
+    /* ---- player mode (the Xbox controller, mobile.js) ----
+       The player plays battle A. possess takes the soldier given, else the
+       selected man if he is a soldier on his feet, else a man of the US side
+       at random (the main game's possessRandom). The battle runs and the
+       camera follows him; his own decisions stop until release. */
+    possess: function (id) {
+      var b = state.a;
+      if (!b || b.ended || state.view !== 'A') return null;
+      var man = id ? b.bodies[id] : null;
+      if (!man && state.selected) man = b.bodies[state.selected];
+      if (!man || !man.alive || man.downed) man = randomMan(b, 0, null);
+      if (!man || !b.rt.possess(man.idx)) return null;
+      state.selected = man.id;
+      state.follow = man.id;
+      if (cam.mul < 4) zoomTo(4);
+      setRunning(true);
+      updatePanel(true);
+      return man.id;
+    },
+    // Another soldier of his side at random (main game: a Menu tap in player mode).
+    next: function (side) {
+      var b = state.a,
+        cur = this.player();
+      if (!b) return null;
+      var man = randomMan(b, cur ? cur.body.side : side || 0, cur ? cur.id : null);
+      return man ? this.possess(man.id) : null;
+    },
+    release: function () {
+      var b = state.a;
+      state.playerView = null;
+      if (!b || b.rt.player < 0) return false;
+      b.rt.release();
+      updatePanel(true);
+      return true;
+    },
+    player: function () {
+      var b = state.a;
+      if (!b || b.rt.player < 0) return null;
+      var id = b.rt.ext[b.rt.player];
+      return b.bodies[id] ? { id: id, idx: b.rt.player, body: b.bodies[id], battle: b } : null;
+    },
+    /* His intent this frame (Runtime.playerInput) and what to draw for it:
+       view = { aim, long, grenade: {x, z} }. */
+    playerInput: function (p, view) {
+      var b = state.a;
+      state.playerView = view || null;
+      return !!b && b.rt.playerInput(p);
+    },
+    /* A man within reach (1.6 m) to help: for a medic one down, then one
+       on his feet who is bleeding or hurt, then himself; for anyone else a
+       man down to drag. { idx, id, treat } or null. */
+    casualtyNear: function () {
+      var P = this.player();
+      if (!P) return null;
+      var m = P.body,
+        b = P.battle,
+        medic = m.role === 4,
+        best = null,
+        bu = Infinity;
+      b.order.forEach(function (id) {
+        var o = b.bodies[id];
+        if (!o.alive || o === m || o.side !== m.side) return;
+        var d = Math.hypot(o.x - m.x, o.z - m.z);
+        if (d > 1.6) return;
+        var hurt = o.bleedMinor + o.bleedMajor > 0 || o.hp < (o.maxHp || 100) * 0.8;
+        if (o.downed ? o.stabilized : !medic || !hurt) return;
+        var u = (o.downed ? 0 : 10) + d;
+        if (u < bu) {
+          bu = u;
+          best = o;
+        }
+      });
+      if (!best && medic && (m.bleedMinor + m.bleedMajor > 0 || m.hp < (m.maxHp || 100) * 0.8)) best = m;
+      return best ? { idx: best.idx, id: best.id, treat: medic } : null;
+    }
+  };
+  // A living soldier on his feet of the given side at random, not the one excluded.
+  function randomMan(b, side, not) {
+    var men = b.order.filter(function (id) {
+      var m = b.bodies[id];
+      return m.alive && !m.downed && m.side === side && id !== not;
+    });
+    return men.length ? b.bodies[men[Math.floor(Math.random() * men.length)]] : null;
+  }
+  window.braidLab = {
+    battle: function () {
+      return battle();
+    },
+    sound: sound,
+    listener: listener,
+    controls: controls
+  };
 
   reset();
   requestAnimationFrame(frame);
