@@ -606,6 +606,9 @@
         visibility: visible;
         transition: transform 0.22s ease;
       }
+      html.mobile .desk-only {
+        display: none;
+      }
       html.mobile .mobile-only {
         display: block;
       }
@@ -818,6 +821,11 @@
           blue marker US · warm marker GE · hedgerows · concrete walls · buildings ·
           trenches/foxholes/craters<br />
           tap a soldier to inspect beliefs, terrain and candidate decisions
+          <div class="desk-only">
+            P plays a soldier (as the main game): WASD move · Shift run · mouse turns (click the map to take
+            it, Esc gives it back) · left fire · right steady · wheel view reach · G grenade · C crouch · Z
+            prone · F dress or drag · P next · V back to the camera
+          </div>
           <div class="mobile-only">
             <h2>Touch</h2>
             drag to pan · pinch to zoom · tap a soldier to inspect him (Panels, Inspector tab) · tap the map
@@ -1016,8 +1024,8 @@
     <script src="sprites.js?v=6"></script>
     <script src="presentation.js"></script>
     <script src="audio.js?v=3"></script>
-    <script src="lab.js?v=14"></script>
+    <script src="lab.js?v=15"></script>
     <script src="responsive-ui.js"></script>
-    <script src="mobile.js?v=7"></script>
+    <script src="mobile.js?v=8"></script>
   </body>
 </html>

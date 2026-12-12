@@ -137,7 +137,8 @@
      friends he sees or hears; outside the world's focus cone (perception:
      about 68 degrees each side) is dark. ?playerCam=map keeps the
      north-up camera that follows him. */
-  var PLAYER_CAM = !/[?&]playerCam=map(&|$)/.test(location.search),
+  var NO_PLAYER = /[?&]player=0(&|$)/.test(location.search), // mobile.js: no player mode
+    PLAYER_CAM = !/[?&]playerCam=map(&|$)/.test(location.search),
     FPS_ANCHOR = 0.8,
     FPS_AHEAD = [40, 60, 90, 130, 180], // metres of view ahead of him
     FPS_ADS = 1.6,
@@ -272,6 +273,7 @@
       'wheel',
       function (ev) {
         ev.preventDefault();
+        if (state.playerSession) return; // the player's wheel is his view's reach (mobile.js)
         var r = canvas.getBoundingClientRect();
         // Ctrl+wheel and trackpad pinch (which arrives as ctrl+wheel) zoom
         // about the cursor; plain wheel or two-finger scroll pans the map.
@@ -305,6 +307,7 @@
       };
     }
     viewport.addEventListener('pointerdown', function (ev) {
+      if (state.playerSession && ev.pointerType === 'mouse') return; // the mouse fires and turns him
       touches[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
       if (Object.keys(touches).length >= 2) {
         drag = null;
@@ -1823,6 +1826,8 @@
 
   canvas.addEventListener('click', function (ev) {
     if (performance.now() < suppressClick) return;
+    // In play on the desktop a click takes the mouse or fires; on the phone a tap still picks.
+    if (state.playerSession && !document.documentElement.classList.contains('mobile')) return;
     var rect = canvas.getBoundingClientRect();
     selectAt(ev.clientX - rect.left, ev.clientY - rect.top);
   });
@@ -1979,7 +1984,9 @@
         var st = sound.status();
         el('soundNote').textContent =
           (state.speed > 2 && st.indexOf('sound on') === 0 ? 'sound pauses above 2x · ' : st + ' · ') +
-          'WASD/drag/scroll pan · Q/E/pinch zoom';
+          (state.playerSession
+            ? 'playing: V or View back to the camera'
+            : 'WASD/drag/scroll pan · Q/E/pinch zoom' + (NO_PLAYER ? '' : ' · P play a soldier'));
       }
     }
     requestAnimationFrame(frame);
@@ -1994,6 +2001,7 @@
   window.addEventListener('keydown', function (ev) {
     if (typing(ev) || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     var k = ev.key.toLowerCase();
+    if (state.playerSession) return; // the keys are the player's (mobile.js)
     if (k === 'w' || k === 'a' || k === 's' || k === 'd') {
       keys[k] = true;
       ev.preventDefault();
