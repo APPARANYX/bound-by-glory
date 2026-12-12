@@ -196,8 +196,10 @@ test('a regroup replacement uses the same personal movement channel', () => {
   assert.ok(distance(man._fireteamDestination, r.point) < 1e-9);
 });
 
+/* ?survivalReception=0: this is the direct-commit survival path. Under the default (S3 cleanup b2) remnant extraction is
+   heard through Command Reception; retreat-reception-gap-check.js covers that contract. */
 test('tiny-remnant extraction is an immediate survival fallback until a real command is adopted', () => {
-  const w = world(),
+  const w = world('?stressAct=0&commandMovement=1&commandRelay=0&survivalReception=0'),
     men = allLive(w);
   issue(w);
   w.b.time = Math.max(...men.map(s => pending(w, s).adoptedAt)) + 0.01;

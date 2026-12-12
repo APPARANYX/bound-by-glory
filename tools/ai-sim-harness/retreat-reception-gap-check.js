@@ -495,6 +495,140 @@ test('a squad survival movement on him counts as the retreat reaching him (#916 
   assert.equal(w.PR.retreating(w.far, w.b), false);
 });
 
+/* S3 cleanup (b2, Ivan #863 B1a-B4, ?survivalReception=0): a remnant of the leader, one man beside him and one far
+   man no link reaches, extracting home under the controller. */
+function remnant(search) {
+  const w = world(search);
+  H.startBattle(w.r, w.b);
+  w.near = w.q.members[1];
+  w.q.members.forEach((m, i) => {
+    if (i > 1 && m !== w.far) m.dead = true;
+  });
+  w.near.root.position.x = 5;
+  w.near.root.position.z = 5;
+  w.far.root.position.x = 240;
+  w.far.root.position.z = 40;
+  w.q.safePoint = { x: 30, z: 20 }; // a field safe point, short of base
+  w.q.state = w.q.commandPhase = 'retreat';
+  w.home = w.r.SquadAI.extractionHome(w.q);
+  return w;
+}
+/* Squad Leader every 0.15 s, the personal retreat owner every 0.05 s; the first time each man is sent home. */
+function extract(w, seconds) {
+  const t0 = w.b.time,
+    first = {};
+  for (let i = 0; w.b.time < t0 + seconds - 1e-9; i++) {
+    w.b.time = +(w.b.time + 0.05).toFixed(3);
+    if (i % 3 === 0) w.r.SquadAI.updateSquad(w.q, w.b);
+    for (const s of [w.near, w.far]) {
+      w.PR.update(s, w.b);
+      const r = w.R.resolve(s, w.b);
+      if (r && r.kind === 'retreat' && first[s.id] == null) first[s.id] = +(w.b.time - t0).toFixed(2);
+    }
+  }
+  return first;
+}
+test('b2: a reachable remnant man hears the extraction before he goes; off, he goes on the first tick', () => {
+  const on = remnant(''),
+    t = extract(on, 20);
+  assert.equal(on.r.SquadAI.isExtractionToHome(on.q), true, 'fixture: the remnant is extracting');
+  assert.ok(t[on.near.id] > 0.5, 'he goes once he has heard it (' + t[on.near.id] + ' s)');
+  assert.equal(rec(on, on.near).action, 'retreat', 'through Command Reception, as a retreat');
+  assert.equal(on.near._survivalMovementKey, null, 'no direct survival commit');
+  assert.equal(on.PR.retreating(on.near, on.b), true);
+  const off = remnant('&survivalReception=0'),
+    u = extract(off, 2);
+  assert.ok(u[off.near.id] <= 0.06, '?survivalReception=0: the direct commit sends him at once');
+  assert.match(String(off.near._survivalMovementKey), /^controller:/);
+});
+test('b2 B1a: the unreachable remnant man works out he is alone and falls back to the extraction home', () => {
+  const w = remnant('');
+  /* The side's front-line rear is the extraction home here, not the squad's base. */
+  w.q._frontLineRear = { x: 10, z: -120 };
+  w.home = w.r.SquadAI.extractionHome(w.q);
+  assert.notDeepEqual(w.home, w.q.baseHome, 'fixture: extraction home is not the base');
+  const t = extract(w, 20);
+  assert.ok(rec(w, w.far).unreachable, 'fixture: no link reaches him');
+  const v = w.PR.view(w.far, w.b);
+  assert.equal(v.fallBack && v.fallBack.cause, 'cut-off', 'his own checklist, not the decision tick');
+  assert.ok(t[w.far.id] > 0.3, 'after a look and an unanswered call (' + t[w.far.id] + ' s)');
+  assert.deepEqual(v.fallBack.point, w.home, 'to the extraction home, not the field safe point');
+});
+test('b2 B3: a fall-back that has arrived ends, and the survival key clears', () => {
+  const w = remnant('');
+  extract(w, 3);
+  assert.equal(w.PR.fallingBack(w.far, w.b), true, 'fixture: falling back');
+  assert.equal(w.far._survivalMovementKey, 'personal-fall-back');
+  w.far.root.position.x = w.home.x + 1;
+  w.far.root.position.z = w.home.z + 1;
+  w.PR.update(w.far, w.b);
+  assert.equal(w.PR.fallingBack(w.far, w.b), false, 'arrived');
+  assert.equal(w.PR.telemetry(w.b)['ended:arrived'], 1);
+  assert.equal(w.far._survivalMovementKey, null, 'he waits for orders');
+});
+test('b2: the remnant with an unreachable man still gets home and reaches at-base (reconstitution can follow)', () => {
+  const w = remnant('');
+  w.q.inContact = false;
+  let atBase = null;
+  H.run(w.r, w.b, 300, b => {
+    if (atBase == null && w.q._assembly && w.q._assembly.phase === 'at-base') atBase = b.time;
+  });
+  assert.ok(atBase != null, 'the squad reaches at-base');
+  assert.ok(
+    Math.hypot(w.far.root.position.x - w.home.x, w.far.root.position.z - w.home.z) <= 20,
+    'the far man is home'
+  );
+});
+/* ?survivalReception=0 equals main 8a9130fd on this remnant extraction (positions, Engagement state and order key of
+   every man, squad state and assembly phase, each second for 120 s). Produced from an 8a9130fd worktree. */
+test('b2: ?survivalReception=0 remnant extraction equals main 8a9130fd', () => {
+  function snapshot(search) {
+    H.resetIds();
+    const r = H.bootstrap({ search: '?stressAct=0' + search, controller: true });
+    const b = H.makeBattle(r, { seed: 57 });
+    const q = H.addSquad(r, b, {
+      id: 'us-0',
+      faction: 'us',
+      x: 0,
+      z: 0,
+      objective: { x: 0, z: 120 },
+      facing: 0
+    });
+    Object.assign(q, { home: { x: 0, z: -150 }, baseHome: { x: 0, z: -150 } });
+    H.startBattle(r, b);
+    const far = q.members[q.members.length - 1];
+    q.members.forEach((m, i) => {
+      if (i > 1 && m !== far) m.dead = true;
+    });
+    far.root.position.x = 240;
+    far.root.position.z = 40;
+    q.safePoint = { x: 30, z: 20 };
+    q.state = q.commandPhase = 'retreat';
+    const frames = [];
+    let next = 0;
+    H.run(r, b, 120, () => {
+      if (b.time + 1e-9 < next) return;
+      next += 1;
+      frames.push([
+        q.state,
+        q._assembly && q._assembly.phase,
+        q.members.map(s => [
+          s.dead ? 1 : 0,
+          +s.root.position.x.toFixed(3),
+          +s.root.position.z.toFixed(3),
+          s.eng && s.eng.state,
+          s._fireteamPublishKey || null
+        ])
+      ]);
+    });
+    return crypto.createHash('sha256').update(JSON.stringify(frames)).digest('hex');
+  }
+  const main = '713d5dc9b9e18eb6c3fdbe9b0deec4c0100a7294b4e53292d49b223c2c994b26';
+  assert.equal(snapshot('&survivalReception=0'), main, '?survivalReception=0 equals main');
+  assert.equal(snapshot('&personalRetreat=0'), main, '?personalRetreat=0 equals main');
+  assert.notEqual(snapshot(''), main, 'the default arm differs');
+});
+
 test('FR-013: the fall-back goes through 16 as his own survival movement to the known point', () => {
   const w = world();
   w.q.state = 'retreat';

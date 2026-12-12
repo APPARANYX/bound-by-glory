@@ -339,6 +339,26 @@
     !/[?&]receiptRelease=(?:0|off|false)(?:&|#|$)/i.test(
       typeof location !== 'undefined' ? location.search || '' : ''
     );
+  /* Spec 004 S3 cleanup (b2, Ivan #863 B1a-B4): under personal retreat a remnant's extraction home goes through Command
+     Reception like any order, so each man moves once he has heard it; a man it cannot reach is left to his own cut-off
+     check (18b), which sends him to the extraction home. Lost-contact retreat (#437) stays a direct commit (B2).
+     ?survivalReception=0 (or ?personalRetreat=0) keeps the direct commit for remnant extraction. */
+  var SURVIVAL_RECEPTION_FLAG = !/[?&]survivalReception=(?:0|off|false)(?:&|#|$)/i.test(
+    typeof location !== 'undefined' ? location.search || '' : ''
+  );
+  function survivalReception() {
+    var PR = root.BattlePersonalRetreat,
+      CR = root.BattleCommandReception;
+    return !!(
+      SURVIVAL_RECEPTION_FLAG &&
+      PR &&
+      PR.enabled &&
+      PR.enabled() &&
+      CR &&
+      CR.movementEnabled &&
+      CR.movementEnabled()
+    );
+  }
   function retainedRetreat(sq) {
     /* The provider stands down on either, as the resolver does; so the Squad Leader carries either. */
     return (
@@ -1108,8 +1128,12 @@
         throw new Error(
           'Survival movement is restricted to remnant extraction or a disconnected retreat to a known base'
         );
-      s._survivalMovementKey = String(publishKey || 'survival');
-      return commitPersonalMovement(s, next, publishKey, battle, true, stats);
+      /* (b2): remnant extraction is an order he has to hear. It falls through to the ordinary publication below as an
+         urgent retreat, and commits only once he has adopted it. */
+      if (lostContact || personal || !survivalReception()) {
+        s._survivalMovementKey = String(publishKey || 'survival');
+        return commitPersonalMovement(s, next, publishKey, battle, true, stats);
+      }
     }
 
     if (!(CR && CR.movementEnabled && CR.movementEnabled())) {
@@ -2936,8 +2960,20 @@
     });
   }
 
+  /* (b2, B3): his own fall-back is over (18b ended it: arrived, a squadmate back, an order heard). The survival key
+     clears, so the next order he adopts commits; until then he stays where the fall-back left him. */
+  function endPersonalFallBack(s) {
+    if (!survivalReception() || !s || s._survivalMovementKey !== 'personal-fall-back') return false;
+    return controllerMovementOwner('Meso personal fall-back ended', function () {
+      s._survivalMovementKey = null;
+      return true;
+    });
+  }
+
   root.BattleSquadStability = {
     version: '1.9-m3c-leaderless-intent',
+    survivalReception: survivalReception,
+    endPersonalFallBack: endPersonalFallBack,
     /* Read-only: the delivery signature a personal movement publication carries (pure). */
     deliverySignature: deliverySignature,
     personalFallBack: personalFallBack,

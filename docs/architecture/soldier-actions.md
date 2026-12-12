@@ -65,7 +65,7 @@ What a soldier can start on his own, by class, is declared in one list: `battle/
 | `go-prone`         | retained   | `rifleman`, `gunner` | pinned, suppressed or fighting without useful cover (others crouch)                                                                                                                                       | Engagement                              |
 | `fall-back`        | retained   | all                  | a squadmate seen pulling back, or cut off (checklist)                                                                                                                                                     | 18b, then 16 survival publication       |
 
-Classes: `sergeant`, `gunner`, `scout`, `rifleman` (the squad composition). Retained skills run at their owner. Dispatched skills run from Engagement's soldier tick. `?soldierCover=0` disables `take-cover` (and with it `follow-direction`). `?orderDirections=0` disables `follow-direction` and the order area (Spec 004 S2). `?orderDirectionsOpen=0` keeps `follow-direction` to men in their own cover; `?personalRetreat=0` disables `fall-back`.
+Classes: `sergeant`, `gunner`, `scout`, `rifleman` (the squad composition). Retained skills run at their owner. Dispatched skills run from Engagement's soldier tick. `?soldierCover=0` disables `take-cover` (and with it `follow-direction`). `?orderDirections=0` disables `follow-direction` and the order area (Spec 004 S2). `?orderDirectionsOpen=0` keeps `follow-direction` to men in their own cover; `?personalRetreat=0` disables `fall-back`; `?survivalReception=0` keeps a remnant's extraction home a direct commit instead of an order he hears.
 
 ## Known short circuits
 
@@ -76,7 +76,7 @@ Each of these reaches a man on the tick his squad decides it, without the person
 3. **HOLD-FIRE stance.** `settleTransitStance` reads `squad.fireControl`, not his adopted posture order.
 4. **Squad contact flag.** 19b `engagementLive` and `squadOnHeels` keep a man in the fight on `sq.inContact` alone.
 
-Fixed (spec 004 S3, module 18b, `?personalRetreat=0` restores the old reads): **retreat** and **regroup** now reach a man only through his adopted order, a squadmate he saw pulling back, or his own cut-off checklist; `retreat-reception-gap-check.js` asserts the contract. Still open beside it: a squad phase change re-briefs his combat intents (the resolver signature carries `commandPhase`).
+Fixed (spec 004 S3, module 18b, `?personalRetreat=0` restores the old reads): **retreat** and **regroup** now reach a man only through his adopted order, a squadmate he saw pulling back, or his own cut-off checklist; `retreat-reception-gap-check.js` asserts the contract. A remnant's extraction home is also heard (S3 cleanup b2); a man it cannot reach falls back to the extraction home on his own checklist. Still open beside it: a squad phase change re-briefs his combat intents (the resolver signature carries `commandPhase`).
 
 Not short circuits: his own perception, pins, wounds and stress reactions are meant to be immediate (Command Reception: "immediate survival reactions stay individual").
 
