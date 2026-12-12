@@ -52,11 +52,15 @@ sense -> believe -> weigh -> commit -> intend -> (maybe) tell
 
 A force, a squad and a soldier are the same record: a body, a parent, children, a fixed belief table, one commitment and one inbox. They differ only in sensors, effectors and heartbeat.
 
-| Echelon | Senses                                      | Decides                                                | Acts                                               |
-| ------- | ------------------------------------------- | ------------------------------------------------------ | -------------------------------------------------- |
-| Force   | squad sitreps, reported objective ownership | objective allocation, main effort, reserve release     | radio order: anchor + direction + radius + posture |
-| Squad   | reported contacts, own aggregate, roster    | advance, bound, defend, regroup, withdraw, scout       | voice task to each man; two-team token protocol    |
-| Soldier | own eyes, ears, messages, last rally        | cover, bound, advance, support, engage, hold, fallback | movement mode, posture, weapon, facing             |
+| Echelon | Senses                                      | Decides                                                 | Acts                                               |
+| ------- | ------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------- |
+| Force   | squad sitreps, reported objective ownership | a committed plan: main effort, reserve trigger, re-plan | radio order: anchor + direction + radius + posture |
+| Squad   | reported contacts, own aggregate, roster    | advance, bound, defend, regroup, withdraw, scout        | voice task to each man; two-team token protocol    |
+| Soldier | own eyes, ears, messages, last rally        | cover, bound, advance, support, engage, hold, fallback  | movement mode, posture, weapon, facing             |
+
+### The force commits a plan, not a search (`intention`)
+
+Each general weighs a few short plans over the objective graph: the main objective (the highest priority) straight, or a flank objective first as its prerequisite; with the main objective held, take another or hold. He weighs them on his beliefs only: objective reports, his squads' sitreps (contacts, culminations) and where his squads are. He commits one before the battle and fights it: a main effort of named squads on the plan's current objective, the rest supporting where the allocation sends them, and the reserve held by the HQ for the plan's named trigger (attacking: the main effort on its first objective, down to 60%, or held up in contact 60 s without 15 m of ground; holding: the enemy at an objective held; after a loss: a counterattack at once; at 4:00 regardless). He plans again only when his beliefs break the plan: the main effort culminated or spent there, an objective he held lost, the enemy believed much stronger there than when he planned, or the plan done. A plan he keeps has a 0.15 edge. The lab's Brief tab is the pre-mission brief: pick a side and its general walks through the plan, the plans he weighed and why they lost, and each re-brief. `intention: false` restores the allocation alone (reserve released at 40 s or the first contact).
 
 ### Orders are fields, not coordinates
 

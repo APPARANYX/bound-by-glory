@@ -119,6 +119,16 @@
        hedge or tree from the thrower, or in a hole, with confidence over
        0.3 as well. */
     rt.flags.wallGrenade = opts.wallGrenade !== false;
+    /* intention:false: the force only allocates squads to objectives, one
+       think at a time, its reserve released at 40 s or the first contact.
+       On: each general commits a plan over the objectives before the
+       battle (a main effort, a reserve held for a named trigger) and plans
+       again only when his beliefs break it (tactics: force intention). */
+    rt.flags.intention = opts.intention !== false;
+    /* downedClear:false: the throw check passes over a friend lying wounded
+       (he is not counted among the living). On: none within 13 m of the
+       burst. */
+    rt.flags.downedClear = opts.downedClear !== false;
     rt.flags.care = CARE;
     rt.flags.estimate = ESTIMATE;
     rt.flags.recover = RECOVER;
@@ -1148,6 +1158,8 @@
     order.forEach(function (id) {
       settleBody(bodies[id]);
     });
+    // The generals commit their plans (intention): the pre-mission brief reads them.
+    if (rt.flags.intention && Tactics.prepare) Tactics.prepare(rt);
 
     /* Who needs help, and who is to give it. A man down and not yet
        patched calls for a medic: friends within 25 m hear him, a medic

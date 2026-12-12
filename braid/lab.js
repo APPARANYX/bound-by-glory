@@ -417,7 +417,9 @@
         breakDrop: true,
         boundOnFire: true,
         windowThrow: true,
-        wallGrenade: true
+        wallGrenade: true,
+        intention: true,
+        downedClear: true
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -445,6 +447,8 @@
       else if (v === 'no-bound-on-fire') flags.boundOnFire = false;
       else if (v === 'no-window-throw') flags.windowThrow = false;
       else if (v === 'no-wall-grenade') flags.wallGrenade = false;
+      else if (v === 'no-intention') flags.intention = false;
+      else if (v === 'no-downed-clear') flags.downedClear = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
@@ -476,7 +480,9 @@
       breakDrop: flags.breakDrop,
       boundOnFire: flags.boundOnFire,
       windowThrow: flags.windowThrow,
-      wallGrenade: flags.wallGrenade
+      wallGrenade: flags.wallGrenade,
+      intention: flags.intention,
+      downedClear: flags.downedClear
     });
   }
 
@@ -513,6 +519,15 @@
     el('badge').textContent = 'A · ' + DOCTRINES[el('doctrine').value].label;
     el('compareNote').textContent =
       'Run A/B to compare two complete battles on one seed. Change doctrine or the variant, then read the tactical metrics.';
+    // A new battle: the generals brief first (intention). showTab is set up once the page has its tabs.
+    briefSeen = [0, 0];
+    if (
+      showTabFn &&
+      state.a.rt.plans &&
+      state.a.rt.plans.length &&
+      !el('tab-compareTab').classList.contains('active')
+    )
+      showTabFn('brief');
     updatePanel(true);
   }
 
@@ -1446,6 +1461,143 @@
   function pct(v) {
     return Math.round((v || 0) * 100) + '%';
   }
+
+  /* ---- the pre-mission brief: a general's committed plan (intention) ---- */
+  var briefSide = 0,
+    briefSeen = [0, 0],
+    showTabFn = null;
+  function clock(t) {
+    var m = Math.floor(t / 60),
+      sec = Math.floor(t - m * 60);
+    return m + ':' + (sec < 10 ? '0' : '') + sec;
+  }
+  function forceOf(b, side) {
+    var rt = b.rt;
+    for (var i = 0; i < rt.n; i++) if (rt.i.kind[i] === 2 && rt.i.side[i] === side) return i;
+    return -1;
+  }
+  function planWords(br) {
+    var main = br.main;
+    if (br.steps.length > 1) return 'Take ' + br.steps[0] + ' first, then ' + main + ', the main objective.';
+    if (br.steps.length && br.steps[0] === main) return 'Take ' + main + ', the main objective, straight.';
+    if (br.steps.length) return 'Hold ' + main + ' and take ' + br.steps[0] + '.';
+    return 'Hold what we hold' + (br.held.length ? ' (' + br.held.join(', ') + ')' : '') + '.';
+  }
+  function triggerWords(br) {
+    var w =
+      br.trigger === 'onFirst'
+        ? 'when the main effort is on ' + br.steps[0] + ', down to 60% or held up short of it'
+        : br.trigger === 'now'
+          ? 'now, to counterattack'
+          : 'when the enemy is at an objective we hold';
+    return w + ', or at 4:00';
+  }
+  function termWords(terms) {
+    return terms
+      .map(function (x) {
+        if (x.obj == null)
+          return x.time != null ? 'time ' + x.time : 'held +' + x.held + ', threat to it +' + x.threat;
+        return (
+          x.obj +
+          ': value +' +
+          x.value +
+          ', way ' +
+          x.travel +
+          ', enemy ' +
+          x.threat +
+          (x.culminated ? ', culminated ' + x.culminated : '')
+        );
+      })
+      .join(' · ');
+  }
+  function renderBrief(b) {
+    var T = b.tactics,
+      out = el('brief');
+    if (!out) return;
+    var fi = forceOf(b, briefSide),
+      br = T && T.brief && fi >= 0 ? T.brief(b.rt, fi) : null;
+    el('briefUs').classList.toggle('active', briefSide === 0);
+    el('briefGe').classList.toggle('active', briefSide === 1);
+    // A re-brief not yet read on the tab: the tab says so.
+    if (br && el('tab-brief').classList.contains('active')) briefSeen[briefSide] = br.rev;
+    el('briefTabBtn').textContent = br && br.rev > briefSeen[briefSide] ? 'Brief •' : 'Brief';
+    if (!br) {
+      out.innerHTML =
+        '<span class="muted">No plan: this battle runs objective allocation only (intention off).</span>';
+      el('briefPlans').innerHTML = '';
+      el('briefLog').innerHTML = '';
+      return;
+    }
+    var cls = br.side,
+      groups = { 'main effort': [], supporting: [], garrison: [], reserve: [] };
+    br.orders.forEach(function (o) {
+      groups[o.role].push(
+        o.squad + (o.objective && o.role !== 'main effort' ? ' (' + o.objective + ')' : '')
+      );
+    });
+    var html =
+      '<div class="brief"><p><b class="' +
+      cls +
+      '">' +
+      br.side.toUpperCase() +
+      ' general</b> · plan since ' +
+      clock(br.committedAt) +
+      ' (' +
+      br.why +
+      ')</p><p><b>Intent:</b> ' +
+      planWords(br) +
+      (br.steps.length > 1 ? ' Now on step ' + (Math.min(br.step, br.steps.length - 1) + 1) + ' of 2.' : '') +
+      '</p><p><b>Main effort:</b> ' +
+      (groups['main effort'].join(', ') || 'none yet') +
+      (br.focus ? ' on ' + br.focus : '') +
+      '.</p>' +
+      (groups.supporting.length
+        ? '<p><b>Supporting:</b> ' + groups.supporting.join(', ') + ', where the allocation needs them.</p>'
+        : '') +
+      (groups.garrison.length
+        ? '<p><b>Holding taken ground:</b> ' + groups.garrison.join(', ') + '.</p>'
+        : '') +
+      '<p><b>Reserve:</b> ' +
+      (!br.reserve
+        ? 'none (fewer than four squads).'
+        : !br.reserveAlive && !br.reserveOut
+          ? br.reserve + ', lost before it was committed.'
+          : br.reserveOut
+            ? br.reserve + ' committed at ' + clock(br.reserveWhy.t) + ' (' + br.reserveWhy.why + ').'
+            : br.reserve + ' by the HQ; it goes in ' + triggerWords(br) + '.') +
+      '</p><p><b>Plans again if</b> ' +
+      (br.steps.length
+        ? 'the main effort culminates or is spent at ' +
+          br.focus +
+          ', the enemy there proves much stronger than believed, or an objective we hold is lost.'
+        : 'an objective we hold is lost, or the enemy masses at another.') +
+      '</p></div>';
+    out.innerHTML = html;
+    el('briefPlans').innerHTML =
+      '<table><tr><th>plan</th><th>score</th><th>on his beliefs</th></tr>' +
+      br.considered
+        .map(function (p, k) {
+          return (
+            '<tr><td>' +
+            (k === 0 ? '<b>' + p.id + '</b>' : p.id) +
+            (p.kept ? ' (kept +0.15)' : '') +
+            '</td><td>' +
+            p.score.toFixed(2) +
+            '</td><td>' +
+            termWords(p.terms) +
+            '</td></tr>'
+          );
+        })
+        .join('') +
+      '</table>';
+    el('briefLog').innerHTML = br.history
+      .slice()
+      .reverse()
+      .map(function (h) {
+        return row(clock(h.t), h.why + ' → ' + h.id + (h.kept ? '' : ' (new plan)'));
+      })
+      .join('');
+  }
   function objectiveText(s) {
     return s.objectives
       .map(function (o) {
@@ -1760,6 +1912,8 @@
       el('candidates').innerHTML = '';
     }
 
+    renderBrief(b);
+
     var tr = b.rt.traces.slice(-60).reverse();
     el('trace').innerHTML = tr
       .map(function (r) {
@@ -1960,14 +2114,27 @@
       URL.revokeObjectURL(a.href);
     }, 1000);
   });
+  el('briefUs').addEventListener('click', function () {
+    briefSide = 0;
+    updatePanel(true);
+  });
+  el('briefGe').addEventListener('click', function () {
+    briefSide = 1;
+    updatePanel(true);
+  });
   var tabs = document.querySelectorAll('.tabs button');
+  function showTab(name) {
+    for (var j = 0; j < tabs.length; j++)
+      tabs[j].classList.toggle('active', tabs[j].getAttribute('data-tab') === name);
+    var sections = document.querySelectorAll('.tab');
+    for (var k = 0; k < sections.length; k++)
+      sections[k].classList.toggle('active', sections[k].id === 'tab-' + name);
+  }
+  showTabFn = showTab;
   for (var i = 0; i < tabs.length; i++) {
     tabs[i].addEventListener('click', function () {
-      var name = this.getAttribute('data-tab');
-      for (var j = 0; j < tabs.length; j++) tabs[j].classList.toggle('active', tabs[j] === this);
-      var sections = document.querySelectorAll('.tab');
-      for (var k = 0; k < sections.length; k++)
-        sections[k].classList.toggle('active', sections[k].id === 'tab-' + name);
+      showTab(this.getAttribute('data-tab'));
+      updatePanel(true);
     });
   }
 

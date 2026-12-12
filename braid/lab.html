@@ -248,6 +248,17 @@
       .trace .row {
         font-size: 11px;
       }
+      .brief-sides {
+        display: flex;
+        gap: 6px;
+        margin: 6px 0 8px;
+      }
+      .brief-sides button.active {
+        outline: 1px solid currentColor;
+      }
+      .brief p {
+        margin: 4px 0;
+      }
       .note {
         color: var(--dim);
         font-size: 11px;
@@ -926,11 +937,28 @@
       </section>
       <aside id="labPanels">
         <div class="tabs">
+          <button data-tab="brief" id="briefTabBtn">Brief</button>
           <button data-tab="metrics" class="active">Metrics</button>
           <button data-tab="inspector">Inspector</button>
           <button data-tab="timeline">Timeline</button>
           <button data-tab="compareTab">A/B</button>
         </div>
+        <section class="tab" id="tab-brief">
+          <h2>Pre-mission brief</h2>
+          <div class="note">
+            The general's committed plan, from his beliefs only: what he has been told about the objectives
+            and what his squads report. He re-briefs when his beliefs break the plan.
+          </div>
+          <div class="brief-sides">
+            <button id="briefUs" class="active">US general</button>
+            <button id="briefGe">GE general</button>
+          </div>
+          <div id="brief"></div>
+          <h2>Plans weighed</h2>
+          <div id="briefPlans"></div>
+          <h2>Re-briefs</h2>
+          <div id="briefLog"></div>
+        </section>
         <section class="tab active" id="tab-metrics">
           <h2>Scenario</h2>
           <div class="note" id="scenarioNote"></div>
@@ -1004,6 +1032,8 @@
               </option>
               <option value="no-window-throw">B: a grenade from inside a house hits its roof (old)</option>
               <option value="no-wall-grenade">B: no grenades at men believed behind walls (old)</option>
+              <option value="no-intention">B: no general's plan: objective allocation only (old)</option>
+              <option value="no-downed-clear">B: grenades thrown near a friend lying wounded (old)</option>
             </select>
           </label>
           <div style="margin-top: 10px">
@@ -1027,16 +1057,16 @@
       Help
     </button>
     <div class="toast" id="labToast" role="status" aria-live="polite"></div>
-    <script src="braid.js?v=10"></script>
-    <script src="tactics.js?v=9"></script>
+    <script src="braid.js?v=11"></script>
+    <script src="tactics.js?v=10"></script>
     <script src="terrain-art.js?v=3"></script>
     <script src="terrain.js?v=9"></script>
     <script src="countryside.js?v=2"></script>
-    <script src="world.js?v=12"></script>
+    <script src="world.js?v=13"></script>
     <script src="sprites.js?v=6"></script>
     <script src="presentation.js"></script>
     <script src="audio.js?v=3"></script>
-    <script src="lab.js?v=17"></script>
+    <script src="lab.js?v=18"></script>
     <script src="responsive-ui.js"></script>
     <script src="mobile.js?v=9"></script>
   </body>

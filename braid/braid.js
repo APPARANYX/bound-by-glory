@@ -440,9 +440,12 @@
       pressOn: true,
       breakDrop: true,
       boundOnFire: true,
-      wallGrenade: true
+      wallGrenade: true,
+      intention: true,
+      downedClear: true
     };
     this.culminated = []; // squad -> { obj, t }: the objective its attack culminated on
+    this.plans = []; // force -> its committed plan (intention)
   }
 
   Runtime.prototype.idOf = function (extId) {
@@ -1653,6 +1656,7 @@
     this.player = -1;
     this.playerThrow = null;
     this.playerSteady = false;
+    this.plans = [];
   };
 
   return {

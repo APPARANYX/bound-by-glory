@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* Offline fixtures for the #905 phase 2 movement and grenade rules, each
  * with its off flag: cornerWait, pressOn, breakDrop, boundOnFire,
- * windowThrow and wallGrenade. Run: node scripts/probes/braid-phase2-check.js
+ * windowThrow, wallGrenade and downedClear. Run: node scripts/probes/braid-phase2-check.js
  * Cognition frozen (rt.tactics = null); actions called on hand-built
  * contexts, as the care check does. No browser, CI or benchmark.
  */
@@ -257,6 +257,31 @@ check('wallGrenade: within 30 m a man believed behind a wall is bombed on a hear
   assert.equal(run({}, 170, true), 1, 'a round wall between them: he throws');
   assert.equal(run({}, 178, true), 0, 'a round wall beyond the man: not on a heard fix');
   assert.equal(run({ wallGrenade: false }), 0, 'wallGrenade:false: not on a heard fix');
+});
+
+check('downedClear: no grenade within 13 m of a friend lying wounded', () => {
+  const run = opts => {
+    const { b, man, all } = field(opts);
+    const mate = all.find(m => m !== man && m.side === 0);
+    mate.x = 250;
+    mate.z = 179; // 11 m past the man he throws at
+    b.rt.f.x[mate.idx] = 250;
+    b.rt.f.z[mate.idx] = 179;
+    b.rt.i.alive[mate.idx] = 0;
+    b.rt.actionName[mate.idx] = 'down';
+    b.rt.f.throwAt[man.idx] = 0;
+    b.rt.f.squadGrenadeAt[b.rt.i.parent[man.idx]] = -1e9;
+    b.rt.actionName[man.idx] = 'cover';
+    Tactics.post(
+      ctx(b, man, {
+        contact: true,
+        threat: { sub: -2, src: 0, x: 250, z: 168, d: 18, conf: 1, seen: b.time }
+      })
+    );
+    return b.rt.i.throw[man.idx];
+  };
+  assert.equal(run(), 0, 'he does not throw');
+  assert.equal(run({ downedClear: false }), 1, 'downedClear:false: he throws');
 });
 
 console.log(failed + ' phase 2 contract failures');
