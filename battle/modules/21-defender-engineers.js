@@ -215,8 +215,37 @@
     sim._defenseMeshes = [];
   }
 
-  function augmentPosts(plan, sides) {
-    var serial = 0;
+  /* #414: the placement context the shared rule (00 BattleDefensePlan) reads for this battle. */
+  function placementCtx(sim) {
+    var scenario = scenarioOf(sim);
+    return {
+      scenario: scenario,
+      buildings: (scenario && scenario.buildings) || [],
+      obstacles: (sim && sim.obstacles) || [],
+      heightAt: sim.heightAt
+    };
+  }
+  function allWorks(sim) {
+    var plans = (sim && sim._defensePlans) || {};
+    return [].concat((plans.us && plans.us.works) || [], (plans.ge && plans.ge.works) || []);
+  }
+  /* #414: a garrison fallback position moved to the nearest free offset, or null (dropped and counted). */
+  function fallbackPost(ctx, post, pool, plan) {
+    var free = root.BattleDefensePlan.freePoint(ctx, post, pool);
+    if (!free) {
+      if (plan && plan.stats && plan.stats.placement) plan.stats.placement.postsDropped++;
+      return null;
+    }
+    post.x = free.x;
+    post.z = free.z;
+    return post;
+  }
+  function augmentPosts(plan, sides, sim) {
+    var serial = 0,
+      DP = root.BattleDefensePlan,
+      rule = !!(sim && DP.workPlacement && DP.workPlacement()),
+      ctx = rule ? placementCtx(sim) : null,
+      pool = rule ? plan.works || [] : null;
     (plan.works || []).forEach(function (work) {
       if (work.type === 'wire') return;
       var e = plan.bySector[work.objectiveId];
@@ -237,6 +266,11 @@
             weapon: null,
             claim: null
           };
+        /* #414: a post inside another work, terrain cover or a building is dropped, not published. */
+        if (rule && !DP.postClear(ctx, p, pool, work.id)) {
+          if (plan.stats && plan.stats.placement) plan.stats.placement.postsDropped++;
+          return;
+        }
         plan.posts.push(p);
         e.posts.push(p);
       });
@@ -266,7 +300,11 @@
   function garrison(sim, sq, sector, plan, teleport) {
     var point = { x: sector.x, z: sector.z },
       frame = root.BattleSides.tacticalFrame(sim._sides, point),
-      center = root.BattleSides.offsetPoint(point, frame, sector.radius * 0.3, 0);
+      center = root.BattleSides.offsetPoint(point, frame, sector.radius * 0.3, 0),
+      DPG = root.BattleDefensePlan,
+      rule = !!(DPG.workPlacement && DPG.workPlacement()),
+      placeCtx = rule ? placementCtx(sim) : null,
+      placePool = rule ? allWorks(sim) : null;
     sq._strategicDefenseObjective = sector.objectiveId;
     sq.garrisonObjective = sector.objectiveId;
     sq._preparedDefenseRequest = {
@@ -285,6 +323,7 @@
       sq.targetObjective = sector.objectiveId;
       sq.objective = copy(point);
       sq.home = root.BattleSides.offsetPoint(point, frame, sector.radius * 2.4, 0);
+      if (rule) sq.home = root.BattleDefensePlan.freePoint(placeCtx, sq.home, placePool) || sq.home;
       sq.route = [copy(center)];
       sq.routeIndex = 0;
       if (root.BattleSquadStability) root.BattleSquadStability.publishAnchor(sq, center);
@@ -303,6 +342,10 @@
       if (!post) {
         var lat = (i - (alive.length - 1) / 2) * 3.2;
         post = { x: center.x + frame.left.x * lat, z: center.z + frame.left.z * lat, yaw: frame.facingYaw };
+        /* #414: a fallback position inside a work, cover or building moves to the nearest free offset; with none
+           free it is dropped (Kiro #918): he keeps no prepared post and is not placed. */
+        if (rule) post = fallbackPost(placeCtx, post, placePool, plan);
+        if (!post) continue;
         setPreparedPost(s, post);
       }
       if (teleport && s.root) {
@@ -415,20 +458,33 @@
         sectorId: sector.id,
         sectorRole: sector.role
       };
-    root.BattleDefensePlan.materialise(
-      {
-        heightAt: sim.heightAt,
+    var plan =
+        sim._defensePlans[faction] || (sim._defensePlans[faction] = root.BattleDefensePlan.empty(faction)),
+      DP = root.BattleDefensePlan;
+    if (DP.workPlacement && DP.workPlacement()) {
+      /* #414: an engineer builds only on a legal site near his offset, or nothing. */
+      var ctx = Object.assign(placementCtx(sim), {
         frameFor: function () {
           return frame;
-        }
-      },
-      work
-    );
-    var plan =
-      sim._defensePlans[faction] || (sim._defensePlans[faction] = root.BattleDefensePlan.empty(faction));
-    root.BattleDefensePlan.register(plan, work, sector);
+        },
+        placement:
+          plan.stats.placement ||
+          (plan.stats.placement = { rejected: {}, relocated: 0, omitted: {}, postsDropped: 0 })
+      });
+      if (!DP.siteWork(ctx, work, allWorks(sim))) return null;
+    } else
+      DP.materialise(
+        {
+          heightAt: sim.heightAt,
+          frameFor: function () {
+            return frame;
+          }
+        },
+        work
+      );
+    DP.register(plan, work, sector);
     addWork(sim, work);
-    augmentPosts(plan, sim._sides);
+    augmentPosts(plan, sim._sides, sim);
     return work;
   }
   /* The General owns whole-squad allocation. A squad on a live capture or reconstitution brief that
@@ -511,6 +567,16 @@
       var type = count % 2 ? 'foxholes' : 'sandbags',
         work = buildRuntime(sim, g.faction, g.obj, type, count);
       state.counts[key] = count + 1;
+      /* #414: no legal site near his offset: the work is omitted (counted in the plan's placement stats). */
+      if (!work) {
+        telemetry(sim, 'engineer-fortification-omitted', {
+          faction: g.faction,
+          objective: g.obj.id,
+          engineer: g.engineer.id,
+          type: type
+        });
+        return;
+      }
       var sector = root.BattleSides.sectorFor(sim._sides, g.obj.id) || {
         id: 'runtime-' + g.obj.id,
         objectiveId: g.obj.id,
@@ -576,7 +642,7 @@
       sim.scene.metadata.battleDefender = defender;
     }
     if (!defender) return plan;
-    augmentPosts(plan, sides);
+    augmentPosts(plan, sides, sim);
     plan.works.forEach(function (w) {
       addWork(sim, w);
     });
@@ -584,7 +650,7 @@
     /* A soldier-lab target is a fixed 35 m training actor, not a garrison unit. Keep the
        prepared works for the requested defender, but never teleport the target into a post. */
     var n = soldierLab ? 0 : deploy(sim, sides);
-    telemetry(sim, 'defense-plan', {
+    var planEvent = {
       defender: defender,
       commander: sides.commander,
       sectors: sides.heldSectors.map(function (s) {
@@ -593,7 +659,10 @@
       works: plan.works.length,
       posts: plan.posts.length,
       squadsDeployed: n
-    });
+    };
+    /* #414: rejected / relocated / omitted sites and dropped posts (absent under ?workPlacement=0). */
+    if (plan.stats && plan.stats.placement) planEvent.placement = plan.stats.placement;
+    telemetry(sim, 'defense-plan', planEvent);
     root.GTLog(
       '[DEFENSE] ' +
         root.BattleSides.summary(sides) +
@@ -654,6 +723,10 @@
     },
     planOf: function (sim, f) {
       return sim && sim._defensePlans ? sim._defensePlans[f] : null;
+    },
+    /* #414, read for checks: a garrison fallback position made legal, or null when none is free (dropped). */
+    fallbackPost: function (sim, post, plan) {
+      return fallbackPost(placementCtx(sim), post, allWorks(sim), plan);
     }
   };
   root.BattleDefenderStratagem = {

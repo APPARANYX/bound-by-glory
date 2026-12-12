@@ -2164,6 +2164,15 @@
   "battle/modules/21c-strategic-reinforcements.js",
   "tools/ai-sim-harness/module-loader.js"
  ],
+ "tools/ai-sim-harness/defense-work-placement-check.js": [
+  "battle/core-runtime.js",
+  "battle/modules/00-battle-sides.js",
+  "battle/modules/00-defense-plan.js",
+  "battle/modules/21-defender-engineers.js",
+  "battle/obstacle-field.js",
+  "battle/scenario-generator.js",
+  "battle/terrain-features.js"
+ ],
  "tools/ai-sim-harness/diagnostics-session-owner-check.js": [
   "battle/modules/99-session-diagnostics-export.js",
   "tools/ai-sim-harness/module-loader.js"
@@ -3831,6 +3840,7 @@
   "scripts/probes/crest-geometry.cjs",
   "scripts/probes/damage.js",
   "scripts/probes/deal-roster.js",
+  "scripts/probes/defense-works.js",
   "scripts/probes/exaggerated-dose.js",
   "scripts/probes/exec-outcomes.js",
   "scripts/probes/exec-report-trace.js",
