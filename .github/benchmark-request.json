@@ -1,0 +1,16 @@
+{
+  "benchmark": "standard",
+  "ref": "claude/s3-b2-survival-reception",
+  "seed": "917-fresh-20261211",
+  "seeds": "60",
+  "battle_type": "us-defend",
+  "query_off": "strategicInterception=0&survivalReception=0",
+  "query_on": "strategicInterception=0",
+  "ref_off": "8a9130fdf7f5154f928c408b9b63aca9efe24e3d",
+  "windows": "0+600",
+  "sim_seconds": "600",
+  "runner_pool": "github",
+  "origin_agent": "kit",
+  "correlation_id": "PR917-b8b83d90",
+  "purpose": "PR #917 b2 survival reception, us-defend, main 8a9130fd+survivalReception=0 vs head b8b83d90 default, strategicInterception=0 both arms (redispatch after apt 403 infra failure in 48928020294)"
+}
