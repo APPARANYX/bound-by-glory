@@ -1001,8 +1001,33 @@
         ctx.fill();
       }
       var task = rt.tasks[selectedIdx];
-      if (task && rt.i.kind[selectedIdx] === Braid.KIND.SOLDIER)
+      if (task && rt.i.kind[selectedIdx] === Braid.KIND.SOLDIER && rt.player !== selectedIdx)
         ring(task.x, task.z, task.r || 22, 'rgba(255,220,120,.35)', 1, [3, 3]);
+    }
+    drawPlayer(b);
+  }
+  /* The player's man (player mode): a gold ring, his line of aim (to 120 m
+     while he steadies it, LT), and where a grenade would land. */
+  function drawPlayer(b) {
+    if (b !== state.a || b.rt.player < 0) return;
+    var m = b.bodies[b.rt.ext[b.rt.player]],
+      v = state.playerView;
+    if (!m || !m.alive) return;
+    ring(m.x, m.z, 2.2, 'rgba(240,200,110,.9)', 1.5);
+    if (!v) return;
+    var h = v.aim != null ? v.aim : m.heading || 0,
+      reach = v.long ? 120 : 9,
+      from = xy(m.x + Math.sin(h) * 1.2, m.z + Math.cos(h) * 1.2);
+    line(
+      from,
+      xy(m.x + Math.sin(h) * reach, m.z + Math.cos(h) * reach),
+      v.long ? 'rgba(240,200,110,.7)' : 'rgba(240,200,110,.45)',
+      1,
+      v.long ? [] : [3, 3]
+    );
+    if (v.grenade) {
+      line(from, xy(v.grenade.x, v.grenade.z), 'rgba(255,170,90,.55)', 1, [2, 4]);
+      ring(v.grenade.x, v.grenade.z, 2, 'rgba(255,170,90,.9)', 1.5);
     }
   }
 
@@ -1135,7 +1160,25 @@
       var ex = b.rt.explain(idx),
         snap = b.rt.snapshot(idx),
         it = b.rt.intent(idx);
-      if (ex) {
+      if (idx === b.rt.player && b.bodies[selected]) {
+        // The player's man decides nothing himself: say who he is and what he has.
+        var pm = b.bodies[selected],
+          ph = '';
+        ph += row('id', selected + ' · soldier');
+        ph += row('control', 'yours (player mode) · View hands him back', 'good');
+        ph += row('role', ['rifleman', 'gunner', 'scout', 'sergeant', 'medic (unarmed)'][pm.role] || pm.role);
+        ph += row('hp', pm.hp.toFixed(0) + ' of ' + (pm.maxHp || 100));
+        if (pm.bleedMinor + pm.bleedMajor > 0)
+          ph += row('bleeding', (pm.bleedMinor + pm.bleedMajor).toFixed(2) + ' hp/s', 'bad');
+        ph += row(
+          'ammo / grenades / smoke',
+          pm.ammo + ' / ' + b.rt.f.grenades[idx] + ' / ' + b.rt.f.smokes[idx]
+        );
+        ph += row('stance / stamina', pm.stance + ' / ' + pct(pm.stamina));
+        ph += row('stress', b.rt.f.stress[idx].toFixed(2));
+        el('selected').innerHTML = ph;
+        el('candidates').innerHTML = '';
+      } else if (ex) {
         var html = '';
         html += row('id', ex.id + ' · ' + ex.kind);
         var nowAct = b.rt.actionName[idx];
@@ -1711,8 +1754,136 @@
     },
     running: function () {
       return state.running;
+    },
+
+    /* ---- player mode (the Xbox controller, mobile.js) ----
+       The player plays battle A. possess takes the soldier given, else the
+       selected man if he is a soldier on his feet, else a man of the US side
+       at random (the main game's possessRandom). The battle runs and the
+       camera follows him; his own decisions stop until release. */
+    possess: function (id) {
+      var b = state.a;
+      if (!b || b.ended || state.view !== 'A') return null;
+      var man = id ? b.bodies[id] : null;
+      if (!man && state.selected) man = b.bodies[state.selected];
+      if (!man || !man.alive || man.downed) man = randomMan(b, 0, null);
+      if (!man || !b.rt.possess(man.idx)) return null;
+      state.selected = man.id;
+      state.follow = man.id;
+      if (cam.mul < 4) zoomTo(4);
+      setRunning(true);
+      updatePanel(true);
+      return man.id;
+    },
+    // Another soldier of his side at random (main game: a Menu tap in player mode).
+    next: function (side) {
+      var b = state.a,
+        cur = this.player();
+      if (!b) return null;
+      var man = randomMan(b, cur ? cur.body.side : side || 0, cur ? cur.id : null);
+      return man ? this.possess(man.id) : null;
+    },
+    release: function () {
+      var b = state.a;
+      state.playerView = null;
+      if (!b || b.rt.player < 0) return false;
+      b.rt.release();
+      updatePanel(true);
+      return true;
+    },
+    player: function () {
+      var b = state.a;
+      if (!b || b.rt.player < 0) return null;
+      var id = b.rt.ext[b.rt.player];
+      return b.bodies[id] ? { id: id, idx: b.rt.player, body: b.bodies[id], battle: b } : null;
+    },
+    /* His intent this frame (Runtime.playerInput) and what to draw for it:
+       view = { aim, long, grenade: {x, z} }. */
+    playerInput: function (p, view) {
+      var b = state.a;
+      state.playerView = view || null;
+      return !!b && b.rt.playerInput(p);
+    },
+    /* The enemy in his sights: a man he sees, on his feet, within maxOff
+       radians of where his body faces (the world's aimed shot allows 0.2).
+       The nearest to the line, or null. */
+    sights: function (maxOff) {
+      var P = this.player();
+      if (!P || !P.body.visible) return null;
+      var m = P.body,
+        b = P.battle,
+        best = null,
+        bo = maxOff;
+      P.body.visible.forEach(function (idx) {
+        var o = b.bodies[b.rt.ext[idx]];
+        if (!o || !o.alive || o.downed || o.side === m.side) return;
+        var off = Math.abs(turnDiff(m.heading || 0, Math.atan2(o.x - m.x, o.z - m.z)));
+        if (off <= bo) {
+          bo = off;
+          best = { target: idx, d: Math.hypot(o.x - m.x, o.z - m.z) };
+        }
+      });
+      return best;
+    },
+    // How far along a heading the nearest enemy he knows of lies (within maxOff), or null.
+    rangeAlong: function (heading, maxOff) {
+      var P = this.player();
+      if (!P) return null;
+      var rt = P.battle.rt,
+        m = P.body,
+        best = null;
+      for (var k = 0; k < 8; k++) {
+        var j = P.idx * 8 + k;
+        if (rt.tr.sub[j] === -1 || rt.tr.conf[j] < 0.12 || rt.t - rt.tr.seen[j] > 30) continue;
+        var dx = rt.tr.x[j] - m.x,
+          dz = rt.tr.z[j] - m.z,
+          d = Math.hypot(dx, dz);
+        if (Math.abs(turnDiff(heading, Math.atan2(dx, dz))) <= maxOff && (best == null || d < best)) best = d;
+      }
+      return best;
+    },
+    /* A man within reach (1.6 m) to help: for a medic one down, then one
+       on his feet who is bleeding or hurt, then himself; for anyone else a
+       man down to drag. { idx, id, treat } or null. */
+    casualtyNear: function () {
+      var P = this.player();
+      if (!P) return null;
+      var m = P.body,
+        b = P.battle,
+        medic = m.role === 4,
+        best = null,
+        bu = Infinity;
+      b.order.forEach(function (id) {
+        var o = b.bodies[id];
+        if (!o.alive || o === m || o.side !== m.side) return;
+        var d = Math.hypot(o.x - m.x, o.z - m.z);
+        if (d > 1.6) return;
+        var hurt = o.bleedMinor + o.bleedMajor > 0 || o.hp < (o.maxHp || 100) * 0.8;
+        if (o.downed ? o.stabilized : !medic || !hurt) return;
+        var u = (o.downed ? 0 : 10) + d;
+        if (u < bu) {
+          bu = u;
+          best = o;
+        }
+      });
+      if (!best && medic && (m.bleedMinor + m.bleedMajor > 0 || m.hp < (m.maxHp || 100) * 0.8)) best = m;
+      return best ? { idx: best.idx, id: best.id, treat: medic } : null;
     }
   };
+  function turnDiff(a, b) {
+    var d = b - a;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return d;
+  }
+  // A living soldier on his feet of the given side at random, not the one excluded.
+  function randomMan(b, side, not) {
+    var men = b.order.filter(function (id) {
+      var m = b.bodies[id];
+      return m.alive && !m.downed && m.side === side && id !== not;
+    });
+    return men.length ? b.bodies[men[Math.floor(Math.random() * men.length)]] : null;
+  }
   window.braidLab = {
     battle: function () {
       return battle();

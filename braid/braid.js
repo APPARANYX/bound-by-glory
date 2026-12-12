@@ -165,6 +165,9 @@
     this.smokeResults = new Array(cap); // delivered result, not world truth
     this.smokeIntents = new Array(cap); // request associated with a soldier's current intent
     this.avoidPts = new Array(cap); // soldier -> enemy points his move keeps out of sight of (Runtime.avoid)
+    // The soldier the player controls (possess), -1 none, and his grenade throw in flight to the world.
+    this.player = -1;
+    this.playerThrow = null;
     this.smokeResolvedAt = new Float64Array(cap);
     this.lastDirective = new Array(cap); // sender and issue time of the last directive obeyed
     this.reports = new Array(cap);
@@ -732,6 +735,11 @@
          longer thinks, fights or holds a place; the world keeps his body. */
       if (!I.alive[i]) return;
       I.alive[i] = 0;
+      if (i === this.player) {
+        // Down or dead, he is nobody's to control: the player picks another man.
+        this.player = -1;
+        this.playerThrow = null;
+      }
       I.move[i] = 0;
       I.fire[i] = 0;
       I.treat[i] = -1;
@@ -1275,6 +1283,13 @@
     }
     if (I.underFire[i] && this.t - f.lastShotAt[i] > 3) I.underFire[i] = 0;
     if (I.sawWithdraw[i] && this.t - f.withdrawSeenAt[i] > 25) I.sawWithdraw[i] = 0;
+    /* The soldier the player controls decides nothing himself: his intent
+       is the player's (playerInput). His beliefs and nerve still run. */
+    if (i === this.player) {
+      this.actionName[i] = 'player';
+      this.schedule(i, this.t + 0.5);
+      return;
+    }
 
     var c = this.tactics.context(this, i);
     var table = this.tactics.tables[I.kind[i]];
@@ -1387,6 +1402,88 @@
   Runtime.prototype.hold = function (i) {
     this.i.move[i] = 0;
   };
+  /* ---- a soldier the player controls (the lab's Xbox player mode) ----
+     One soldier at a time. While he is the player's, think() runs none of
+     his actions and playerInput is the one writer of his intent; the world
+     executes it as it does anyone's (it.direct: his walk is not routed
+     round walls for him, he steers). release() hands him back. */
+  Runtime.prototype.possess = function (i) {
+    var I = this.i;
+    if (i < 0 || i >= this.n || !I.alive[i] || I.kind[i] !== KIND.SOLDIER) return false;
+    if (this.player >= 0 && this.player !== i) this.release();
+    this.player = i;
+    this.playerThrow = null;
+    this.actionName[i] = 'player';
+    this.f.commitUntil[i] = 0;
+    I.move[i] = 0;
+    I.fire[i] = 0;
+    I.target[i] = -1;
+    I.throw[i] = 0;
+    I.smoke[i] = 0;
+    I.treat[i] = -1;
+    I.drag[i] = -1;
+    I.desiredStance[i] = -1;
+    this.avoidPts[i] = null;
+    this.smokeIntents[i] = null;
+    return true;
+  };
+  Runtime.prototype.release = function () {
+    var i = this.player,
+      I = this.i;
+    this.player = -1;
+    this.playerThrow = null;
+    if (i < 0 || !I.alive[i]) return false;
+    // He is himself again: everything he was doing for the player stops, and he decides at once.
+    I.move[i] = 0;
+    I.fire[i] = 0;
+    I.target[i] = -1;
+    I.throw[i] = 0;
+    I.treat[i] = -1;
+    I.drag[i] = -1;
+    I.hasAim[i] = 0;
+    this.actionName[i] = 'idle';
+    this.schedule(i, this.t + 0.05);
+    return true;
+  };
+  /* The player's intent for his man, every frame: move {x, z, mode} or
+     null, aim (a heading) or null, stance 0 stand / 1 crouch / 2 prone,
+     fire 0 / 1 aimed at target / 2 suppression at fireX, fireZ, throwAt
+     {x, z} on the press that throws, treat / drag a casualty's index. */
+  Runtime.prototype.playerInput = function (p) {
+    var i = this.player,
+      I = this.i,
+      f = this.f;
+    if (i < 0 || !I.alive[i]) return false;
+    if (p.move) this.move(i, p.move.x, p.move.z, p.move.mode);
+    else this.hold(i);
+    if (p.aim != null) {
+      f.aimHeading[i] = p.aim;
+      I.hasAim[i] = 1;
+    } else I.hasAim[i] = 0;
+    if (p.stance === 0 || p.stance === 1 || p.stance === 2) I.stance[i] = p.stance;
+    I.fire[i] = p.fire === 1 || p.fire === 2 ? p.fire : 0;
+    I.target[i] = p.fire === 1 && p.target >= 0 ? p.target : -1;
+    if (p.fire === 2) {
+      f.fireX[i] = p.fireX;
+      f.fireZ[i] = p.fireZ;
+    }
+    /* A throw stands until the world has thrown it (one grenade fewer) or
+       1.5 s pass: a press seen between two ticks is not lost. */
+    if (p.throwAt)
+      this.playerThrow = { x: p.throwAt.x, z: p.throwAt.z, n: f.grenades[i], until: this.t + 1.5 };
+    var pt = this.playerThrow;
+    if (pt && (f.grenades[i] < pt.n || this.t > pt.until)) pt = this.playerThrow = null;
+    I.throw[i] = pt ? 1 : 0;
+    if (pt) {
+      f.throwX[i] = pt.x;
+      f.throwZ[i] = pt.z;
+    }
+    I.smoke[i] = 0;
+    I.treat[i] = p.treat >= 0 ? p.treat : -1;
+    I.drag[i] = p.drag >= 0 ? p.drag : -1;
+    this.avoidPts[i] = null;
+    return true;
+  };
   /* The enemy positions his move should keep out of sight of ([{x, z}],
      up to a few): the world plans the way accordingly. One decision long. */
   Runtime.prototype.avoid = function (i, pts) {
@@ -1447,6 +1544,7 @@
     out.treat = I.treat[i];
     out.drag = I.drag[i];
     out.avoid = I.move[i] ? this.avoidPts[i] || null : null;
+    out.direct = i === this.player; // the player steers: no route planned round walls for him
     return out;
   };
 

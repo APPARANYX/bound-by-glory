@@ -11,8 +11,19 @@
  * and a toast when a pad connects or goes. Polled every animation frame,
  * because iOS/WebKit hides a Bluetooth pad until it is used.
  *
+ * Player mode (the main game's, battle/camera-controls.js stepPlayer): a
+ * Menu tap takes control of a soldier and the pad plays him, in main's
+ * mapping carried to a top-down map: LS moves (up is up the screen), L3
+ * runs, RS aims where it points (with LT held it steadies: slow fine aim,
+ * a long sight line, no running), RT fires, RB readies a grenade (RS then
+ * sets the throw, RT throws), A prone, B crouch, Y the fire selector (none
+ * on these weapons), Menu tap another man / hold the controls, View hands
+ * him back. X, unused in main, dresses or drags the man beside him.
+ * Rumble as main: a shot, a throw, a wound. ?player=0 keeps the camera-only
+ * controller (Menu tap runs or pauses, X steps).
+ *
  * Everything here goes through window.braidLab.controls or the page's own
- * buttons: it never touches the battle.
+ * buttons: the battle is only ever touched through those controls.
  */
 (function () {
   'use strict';
@@ -107,6 +118,17 @@
     MENU_HOLD_MS = 650,
     PAN_FAST = 2.5,
     PAN_PRECISION = 0.28;
+  // Player mode (main game constants): look rate and its share while aiming, the move point ahead.
+  var PLAYER = !/[?&]player=0(&|$)/.test(location.search),
+    PLAYER_LOOK_RATE = 2.2,
+    PLAYER_ADS_SENSITIVITY = 0.18,
+    PLAYER_MOVE_AHEAD = 6,
+    ADS_ZOOM = 1.6,
+    CAMERA_HINT = PLAYER
+      ? 'Xbox controller connected · LS pan · triggers zoom · A select · X run / pause · Menu play a soldier'
+      : 'Xbox controller connected · LS pan · triggers zoom · A select · View panels · Menu run',
+    PLAYER_PAD_HINT =
+      'Xbox: LS move · L3 run · RS aim · LT steady · RT fire · RB grenade · A prone · B crouch · X dress / drag · Menu tap next / hold controls · View exit';
   function shaped(v) {
     var a = Math.abs(v || 0);
     return a <= DEADZONE ? 0 : (Math.sign(v) * (a - DEADZONE)) / (1 - DEADZONE);
@@ -174,7 +196,7 @@
   window.addEventListener('gamepadconnected', function (e) {
     padId = e.gamepad.id;
     prev = [];
-    toast('Xbox controller connected · LS pan · triggers zoom · A select · View panels · Menu run', 3200);
+    toast(CAMERA_HINT, 3200);
   });
   window.addEventListener('gamepaddisconnected', function (e) {
     if (e.gamepad.id !== padId) return;
@@ -183,6 +205,8 @@
     menuDown = 0;
     menuHeld = false; // a held Menu must not become a phantom tap
     showCross(false);
+    // His last input would stand (walking on, firing): he goes back to himself.
+    if (playing && lab()) stopPlayer(lab(), 'Controller disconnected · he is himself again');
     toast(mobile ? 'Controller disconnected · touch controls' : 'Controller disconnected', 2200);
   });
 
@@ -197,9 +221,9 @@
         // Seen by polling before (or without) the connect event.
         padId = pad.id;
         prev = [];
-        toast('Xbox controller connected · LS pan · triggers zoom · A select · View panels · Menu run', 3200);
+        toast(CAMERA_HINT, 3200);
       }
-      showCross(true);
+      showCross(!playing);
       placeCross();
       stepPad(c, pad, dt, now);
       remember(pad);
@@ -207,13 +231,9 @@
     requestAnimationFrame(frame);
   }
 
-  function stepPad(c, pad, dt, now) {
-    var ax = pad.axes || [],
-      panelsOpen = open === 'right',
-      v = c.view();
-
-    /* Menu: tap runs or pauses; hold (650 ms) opens the controls drawer.
-       The hold fires once and the release after it is not a tap. */
+  /* Menu: tap / hold (650 ms). The hold fires once (the controls drawer)
+     and the release after it is not a tap. Returns true on a tap. */
+  function menuTap(pad, now) {
     var menu = value(pad, 9) > 0.5;
     if (menu && !prev[9]) {
       menuDown = now;
@@ -222,8 +242,23 @@
       menuHeld = true;
       if (mobile) setDrawer('top');
       else toast('Controls are in the header', 1200);
-    } else if (!menu && prev[9] && !menuHeld) {
-      toast(c.toggleRun() ? 'Running' : 'Paused', 900);
+    } else if (!menu && prev[9] && !menuHeld) return true;
+    return false;
+  }
+
+  function stepPad(c, pad, dt, now) {
+    if (PLAYER && playing) {
+      stepPlayer(c, pad, dt, now);
+      return;
+    }
+    var ax = pad.axes || [],
+      panelsOpen = open === 'right',
+      v = c.view();
+
+    /* Menu tap: play a soldier (player mode); with ?player=0, run or pause. */
+    if (menuTap(pad, now)) {
+      if (PLAYER) startPlayer(c, null);
+      else toast(c.toggleRun() ? 'Running' : 'Paused', 900);
     }
 
     // View: the panels drawer (phone); on the desktop the panels are always out, so it cycles tabs.
@@ -261,7 +296,15 @@
       var id = c.selectCentre();
       toast(id ? id + ' selected · following' : 'Nobody under the cross', 1200);
     }
+    // X steps (?player=0); in player builds X runs or pauses and RS click steps.
     if (pressed(pad, 2)) {
+      if (PLAYER) toast(c.toggleRun() ? 'Running' : 'Paused', 900);
+      else {
+        c.step();
+        toast('Step', 600);
+      }
+    }
+    if (PLAYER && pressed(pad, 11)) {
       c.step();
       toast('Step', 600);
     }
@@ -275,6 +318,230 @@
     }
     if (pressed(pad, 12) || pressed(pad, 13)) toast('Speed ' + c.speed(pressed(pad, 12) ? 1 : -1) + '×', 900);
   }
+
+  /* ---- player mode ---- */
+  var playing = false,
+    pl = null;
+  function isNewBattle(b) {
+    var cur = window.braidLab.battle();
+    return !!cur && cur !== b && cur.order !== b.order;
+  }
+  function freshPlayer(side) {
+    return {
+      side: side,
+      stance: 0, // main game: possession commits a neutral standing stance
+      aim: null,
+      ads: false,
+      grenade: false,
+      grenadeDist: 20,
+      fireHeld: false,
+      spent: false,
+      care: false,
+      shots: null,
+      pulseAt: 0,
+      hp: null,
+      lostAt: null
+    };
+  }
+  function startPlayer(c, id) {
+    var got = id ? c.possess(id) : c.possess();
+    if (!got) {
+      toast('Nobody to play here (battle B, or the battle is over)', 1600);
+      return false;
+    }
+    var P = c.player();
+    playing = true;
+    pl = freshPlayer(P ? P.body.side : 0);
+    pl.battle = P ? P.battle : null;
+    showCross(false);
+    toast(got + ' · ' + PLAYER_PAD_HINT, 4200);
+    return true;
+  }
+  function stopPlayer(c, why) {
+    if (pl && pl.ads) c.zoom(1 / ADS_ZOOM);
+    c.release();
+    playing = false;
+    pl = null;
+    toast(why || 'Camera · Menu to play a soldier again', 1600);
+  }
+  // Main game playerRumble: dual-rumble where the pad has it, swallowed where it does not.
+  function rumble(pad, ms, strong, weak) {
+    try {
+      var act = pad.vibrationActuator || (pad.hapticActuators && pad.hapticActuators[0]);
+      if (act && act.playEffect)
+        act.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak });
+      else if (act && act.pulse) act.pulse(Math.max(strong, weak), ms);
+    } catch (e) {
+      /* no rumble on this pad */
+    }
+  }
+  function stepPlayer(c, pad, dt, now) {
+    var P = c.player(),
+      ax = pad.axes || [];
+    // A new battle (Reset, another scenario): nobody of the old one to play.
+    if (!P && pl.battle && isNewBattle(pl.battle)) {
+      stopPlayer(c, 'New battle · camera · Menu to play a soldier');
+      return;
+    }
+    if (pressed(pad, 8)) {
+      stopPlayer(c, 'Camera · he is himself again');
+      return;
+    }
+    if (menuTap(pad, now)) {
+      var nx = c.next(pl.side);
+      if (nx) {
+        if (pl.ads) c.zoom(1 / ADS_ZOOM);
+        var keep = pl.battle;
+        pl = freshPlayer(pl.side);
+        pl.battle = keep;
+        toast(nx + ' · yours', 1200);
+      } else toast('Nobody else on his feet', 1200);
+      return;
+    }
+    if (!P) {
+      /* His man is down or dead: another of his side in 3 s, or at once
+         with A (main game: the death sequence, A skips it). */
+      if (pl.lostAt == null) {
+        pl.lostAt = now;
+        if (pl.ads) {
+          c.zoom(1 / ADS_ZOOM);
+          pl.ads = false;
+        }
+        toast('Your man is down · another soldier in 3 s · A now', 2600);
+      }
+      if (pressed(pad, 0) || now - pl.lostAt > 3000) {
+        var side = pl.side,
+          got = c.next(side);
+        if (got) {
+          var kept = pl.battle;
+          pl = freshPlayer(side);
+          pl.battle = kept;
+          toast(got + ' · yours', 1400);
+        } else stopPlayer(c, 'Nobody left on his feet · camera');
+      }
+      return;
+    }
+    var m = P.body,
+      rt = P.battle.rt,
+      aiming = value(pad, 6) > 0.35,
+      firing = value(pad, 7) > 0.35,
+      run = value(pad, 10) > 0.5 && !aiming;
+    if (pl.hp != null && m.hp < pl.hp - 0.5) rumble(pad, 230, 0.85, 0.65); // hit
+    pl.hp = m.hp;
+
+    // Stance: A prone, B crouch, each a toggle back to standing (main game).
+    if (pressed(pad, 0)) pl.stance = pl.stance === 2 ? 0 : 2;
+    if (pressed(pad, 1)) pl.stance = pl.stance === 1 ? 0 : 1;
+    if (pressed(pad, 3)) toast('No fire selector on this weapon', 900);
+    // RB: a grenade ready, or put back. A trigger held when it is chosen must be let go first.
+    if (pressed(pad, 5)) {
+      if (pl.grenade) pl.grenade = false;
+      else if (rt.f.grenades[P.idx] > 0) {
+        pl.grenade = true;
+        pl.fireHeld = firing;
+        toast('Grenade ready · RS sets the throw · RT throws · RB puts it back', 1800);
+      } else toast('No grenades left', 900);
+    }
+    // X: dress or drag the man beside him, until X again or nobody is there.
+    if (pressed(pad, 2)) {
+      pl.care = !pl.care;
+      if (pl.care && !c.casualtyNear()) {
+        pl.care = false;
+        toast('Nobody beside him to help', 900);
+      }
+    }
+    // LT steadies the aim: the view closes in on him (main game: aiming down the sights).
+    if (aiming !== pl.ads) {
+      c.zoom(aiming ? ADS_ZOOM : 1 / ADS_ZOOM);
+      pl.ads = aiming;
+    }
+
+    // LS: where he goes, up the screen is up the map. The point is 6 m ahead (main game).
+    var mx = shaped(ax[0]),
+      mz = -shaped(ax[1]),
+      ml = Math.sqrt(mx * mx + mz * mz),
+      move = null;
+    if (ml > 0.05) {
+      var k = PLAYER_MOVE_AHEAD / Math.max(ml, 1e-6);
+      move = {
+        x: m.x + mx * k,
+        z: m.z + mz * k,
+        mode: pl.stance === 2 ? 'crawl' : run ? 'dash' : 'walk'
+      };
+    }
+
+    /* RS: where he aims. It points the way (top-down twin stick); with LT
+       held it turns the aim slowly instead (main game: aiming cuts the
+       look rate to 18%). With a grenade ready it is the throw: direction,
+       and 5-40 m by how far it is pushed. */
+    var rx = shaped(ax[2]),
+      rz = -shaped(ax[3]),
+      rl = Math.sqrt(rx * rx + rz * rz);
+    if (pl.grenade && rl > 0.2) {
+      pl.aim = Math.atan2(rx, rz);
+      pl.grenadeDist = 5 + 35 * Math.min(1, rl);
+    } else if (aiming) {
+      if (pl.aim == null) pl.aim = m.heading || 0;
+      pl.aim += rx * PLAYER_LOOK_RATE * PLAYER_ADS_SENSITIVITY * dt;
+    } else if (rl > 0) pl.aim = Math.atan2(rx, rz);
+    else if (!firing && !pl.grenade) pl.aim = null; // he faces the way he goes
+    var aim = pl.aim != null ? pl.aim : firing || pl.grenade ? m.heading || 0 : null;
+
+    var p = { move: move, aim: aim, stance: pl.stance, fire: 0, target: -1, treat: -1, drag: -1 },
+      view = { aim: aim, long: aiming, grenade: null };
+    if (pl.grenade) {
+      var gh = aim != null ? aim : m.heading || 0;
+      view.grenade = { x: m.x + Math.sin(gh) * pl.grenadeDist, z: m.z + Math.cos(gh) * pl.grenadeDist };
+      if (firing && !pl.fireHeld) {
+        // One press, one throw; never a rifle round on the press that threw.
+        p.throwAt = view.grenade;
+        pl.grenade = false;
+        pl.spent = true;
+        pl.thrown = { n: rt.f.grenades[P.idx], at: now };
+        rumble(pad, 90, 0.25, 0.4);
+      }
+    }
+    pl.fireHeld = firing;
+    if (!firing) pl.spent = false;
+    // The world keeps a grenade that would strike a wall beside him, or one out of reach: say so.
+    if (pl.thrown && rt.f.grenades[P.idx] < pl.thrown.n) pl.thrown = null;
+    else if (pl.thrown && now - pl.thrown.at > 1700) {
+      pl.thrown = null;
+      toast('Not thrown: a wall beside him, or 5-40 m only · RB to try again', 1600);
+    }
+    /* RT: a real trigger. At the man in his sights if there is one (the
+       world shoots only along the way his body faces), else into the
+       ground ahead: at the nearest enemy he knows of along that line, or
+       60 m out. A medic carries no rifle. */
+    if (firing && !pl.grenade && !pl.spent && m.role !== 4) {
+      var sight = c.sights(0.2);
+      if (sight) {
+        p.fire = 1;
+        p.target = sight.target;
+      } else {
+        var fh = aim != null ? aim : m.heading || 0,
+          fr = c.rangeAlong(fh, 0.35) || 60;
+        p.fire = 2;
+        p.fireX = m.x + Math.sin(fh) * fr;
+        p.fireZ = m.z + Math.cos(fh) * fr;
+      }
+    }
+    if (pl.care) {
+      var cas = c.casualtyNear();
+      if (!cas) pl.care = false;
+      else if (cas.treat) p.treat = cas.idx;
+      else p.drag = cas.idx;
+    }
+    c.playerInput(p, view);
+    // A shot fired: a short buzz, at most one every 80 ms (main game).
+    var shots = rt.f.shotsFired[P.idx];
+    if (pl.shots != null && shots > pl.shots && now - pl.pulseAt >= 80) {
+      rumble(pad, 45, 0.28, 0.52);
+      pl.pulseAt = now;
+    }
+    pl.shots = shots;
+  }
+
   requestAnimationFrame(frame);
 
   /* The browser, from its user-agent token (on iOS every browser is
@@ -374,6 +641,13 @@
     },
     viewport: viewportInfo,
     setDrawer: setDrawer,
-    closeDrawer: closeDrawer
+    closeDrawer: closeDrawer,
+    // Player mode: is a soldier being played, and the input state.
+    playing: function () {
+      return playing;
+    },
+    playerState: function () {
+      return pl;
+    }
   };
 })();

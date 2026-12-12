@@ -936,7 +936,14 @@
       }
       rt.reportGoal(b.idx, it.x, it.z, b.goalFix);
       if (b.goalFix.x === it.x && b.goalFix.z === it.z) return it;
-      return { x: b.goalFix.x, z: b.goalFix.z, mode: it.mode, stance: it.stance, move: it.move };
+      return {
+        x: b.goalFix.x,
+        z: b.goalFix.z,
+        mode: it.mode,
+        stance: it.stance,
+        move: it.move,
+        direct: it.direct
+      };
     }
     /* Nobody stands inside a wall: settle a body onto the nearest open ground. */
     function settleBody(b) {
@@ -1358,7 +1365,8 @@
         rtx = pv.pts[pv.i].x;
         rtz = pv.pts[pv.i].z;
       }
-      var rp = terrain.route(b.x, b.z, rtx, rtz),
+      // The player steers his own man (it.direct): no door routing or planned path for him.
+      var rp = it.direct ? null : terrain.route(b.x, b.z, rtx, rtz),
         wp = null;
       /* Once through the first door point he keeps going to the second
          until he reaches it. In the doorway itself the route test flickers
@@ -1372,6 +1380,7 @@
          the doorway for half a minute. */
       if (
         !rp &&
+        !it.direct &&
         b.rs &&
         b.rs.stage === 1 &&
         time - b.rs.t < 10 &&
@@ -1403,13 +1412,13 @@
          check is twice a second per man; plans are cached and budgeted. */
       if (!viaNav && time >= (b.navCheckAt || 0)) {
         b.navCheckAt = time + 0.5 + (b.idx % 5) * 0.05;
-        b.needPath = terrain.segmentBlocked(b.x, b.z, gx, gz, 0.55);
+        b.needPath = !it.direct && terrain.segmentBlocked(b.x, b.z, gx, gz, 0.55);
         /* Asked to keep out of the enemy's sight (routeAvoid): a planned
            way, whether a wall is in the straight line or not. */
         if (!b.needPath && b.routeAvoid && dist(b.x, b.z, gx, gz) > 6) b.needPath = true;
         if (!b.needPath) b.nav = null;
       }
-      if (b.needPath && !viaNav) {
+      if (b.needPath && !viaNav && !it.direct) {
         var nv = b.nav;
         /* A search that found no way is not retried for 3 s (it used to be
            retried every half second, each one expanding the full budget:
@@ -2459,8 +2468,10 @@
       }
       /* The final scattered landing owns final safety too. A teammate inside
          the damage envelope with no wall or earth between him and the burst
-         makes the thrower keep the grenade and retry on the existing delay. */
-      var friendsAtBurst = bodyList(b.side, true);
+         makes the thrower keep the grenade and retry on the existing delay.
+         Not for the player's own throw (it.direct): as in the main game, he
+         decides whether his friends are clear. */
+      var friendsAtBurst = it.direct ? [] : bodyList(b.side, true);
       for (var safeAt = 0; safeAt < friendsAtBurst.length; safeAt++) {
         var friendAtBurst = friendsAtBurst[safeAt];
         if (friendAtBurst === b || dist(friendAtBurst.x, friendAtBurst.z, bx0, bz0) >= 13) continue;
