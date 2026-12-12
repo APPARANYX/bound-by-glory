@@ -17,6 +17,8 @@ The timeline reports personal contact, Engagement decisions, posture, movement r
 
 The export's `soldier.staged` reports the order, the pin window, the gap to the point and the first `follow-direction` gate that fails. Each timeline reading adds `gate` and `pinned`. Like a staged retreat, these are premises, not spontaneous tactical success.
 
+**Long-range cover runs meet the leader anchor (#879).** With `take-cover.maxRange` tuned well past the default 26 m (for example 120 m with `configure({targetDistanceM: 120, coverOffsetM: 100})`), the lone soldier reserves a slot about 98 m away at 0.15 s, before he becomes his one-man squad's leader at about 6 s. If the bound is then interrupted (a pin, a grenade), every re-search rejects every slot with `leader-anchor-limit`: a leader may not take cover more than 18 m from the squad anchor, which is his start point. A bound that stops short in this setup and never resumes is this lab artifact, not evidence that interrupted bounds are lost in battle ([finding](https://github.com/APPARANYX/bound-by-glory/issues/879#issuecomment-7661338011); Kit's call: leave the limit as it is for now). To study an interrupted bound, use the squad range, or keep the slot within 18 m of his start.
+
 **Seen** means the soldier is tracking the contact. **Last seen** marks a retained sighting after tracking ends. The weapon line shows when the soldier is recovering his rifle after a grenade throw.
 
 ## Preflight before any battle benchmark
