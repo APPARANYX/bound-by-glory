@@ -1,0 +1,16 @@
+{
+  "benchmark": "standard",
+  "ref": "claude/spec004-s3-cut-off-179698817513253",
+  "seed": "916-fresh-20261211",
+  "seeds": "60",
+  "battle_type": "meeting",
+  "query_off": "strategicInterception=0&personalRetreat=0",
+  "query_on": "strategicInterception=0",
+  "ref_off": "9eba5a589716f79ac4c18f5d32450ac3f4a3f7ef",
+  "windows": "0+600",
+  "sim_seconds": "600",
+  "runner_pool": "github",
+  "origin_agent": "kit",
+  "correlation_id": "PR916-1554a849-r3",
+  "purpose": "PR #916 S3 round3 R1a re-gate, meeting, main 9eba5a58+personalRetreat=0 vs head 1554a849 default, strategicInterception=0 both arms"
+}
