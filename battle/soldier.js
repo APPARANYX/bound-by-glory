@@ -741,7 +741,11 @@
       rot(r.shinR, 0.52, 0, 0, k);
       s.poseRoot.rotation.z = damp(s.poseRoot.rotation.z, side * 1.42 * ease, k);
       s.poseRoot.rotation.x = damp(s.poseRoot.rotation.x, front * 1.26 * ease, k);
-      s.poseRoot.position.y = damp(s.poseRoot.position.y, -0.24 * ease + (s._corpseLift || 0), k);
+      s.poseRoot.position.y = damp(
+        s.poseRoot.position.y,
+        -0.24 * ease + (s._corpseLift || 0) * corpseSettled(s),
+        k
+      );
       return;
     }
 
@@ -817,6 +821,7 @@
   function animateWalk(soldier, dt, speedFrac, presentation) {
     var b = soldier && soldier.animationBinding,
       aimPoint = presentationAimPoint(presentation);
+    if (soldier && soldier.dead && soldier._corpseSettle) settleCorpse(soldier, dt);
     if (!b) return;
     if (b.backend.indexOf('procedural') === 0 && stanceTransition(soldier, dt, presentation)) {
       holdWeapon(soldier, dt, presentation);
@@ -882,7 +887,38 @@
     CORPSE_REACH = 0.6,
     CORPSE_GAP = 0.9,
     LIVING_GAP = 0.55,
-    CORPSE_RADIUS = 0.35;
+    CORPSE_RADIUS = 0.35,
+    /* Ivan (#920, 2026-12-12): the body settles into that spot as he falls instead of popping there. The pose
+       root slides there over 1.2 s of simulation time, easing in and out, and carries the body to the spot's
+       ground height on every backend (before, only the procedural rig took the height). The game's FBX death
+       clips run 1.8 to 4.5 s (prepared clip pack), so a slow start keeps a standing man from skating and most
+       of the slide happens while he goes down. Presentation only. ?corpseSettle=0 places the body at once, as
+       #920 shipped. */
+    CORPSE_SETTLE = !/[?&]corpseSettle=(?:0|off|false)(?:&|#|$)/i.test(
+      (root.location && root.location.search) || ''
+    ),
+    CORPSE_SETTLE_S = 1.2;
+  /* How far the body has settled into its spot: 0 at death, 1 when it lies there (and for any body that
+     needed no move or was placed at once). */
+  function corpseSettled(s) {
+    var st = s && s._corpseSettle;
+    if (!st) return 1;
+    var p = Math.min(1, st.t / CORPSE_SETTLE_S);
+    return p * p * (3 - 2 * p);
+  }
+  /* Each animation step of a dead man: advance the settle on the step's (simulation) dt and pose the root.
+     x and z for every backend; the height too unless primitivePose will write it (procedural rig). */
+  function settleCorpse(s, dt) {
+    var st = s._corpseSettle;
+    if (!st || !s.poseRoot) return;
+    st.t = Math.min(CORPSE_SETTLE_S, st.t + Math.max(0, +dt || 0));
+    var e = corpseSettled(s),
+      b = s.animationBinding,
+      external = !!b && String(b.backend).indexOf('procedural') !== 0 && typeof b.update === 'function';
+    s.poseRoot.position.x = st.x0 + (st.x - st.x0) * e;
+    s.poseRoot.position.z = st.z0 + (st.z - st.z0) * e;
+    if (external || !s.rig) s.poseRoot.position.y = st.y0 + (s._corpseLift || 0) * e;
+  }
   function corpseSpotScore(battle, soldier, p) {
     var men = [].concat(
         (battle._roster && battle._roster.us) || [],
@@ -938,9 +974,16 @@
       var yaw = +soldier.root.rotation.y || 0,
         sc0 = (soldier.root.scaling && +soldier.root.scaling.x) || 1,
         c = Math.cos(yaw),
-        sn = Math.sin(yaw);
-      soldier.poseRoot.position.x = (wx * c - wz * sn) / sc0;
-      soldier.poseRoot.position.z = (wx * sn + wz * c) / sc0;
+        sn = Math.sin(yaw),
+        lx = (wx * c - wz * sn) / sc0,
+        lz = (wx * sn + wz * c) / sc0;
+      if (CORPSE_SETTLE) {
+        var at = soldier.poseRoot.position;
+        soldier._corpseSettle = { x0: +at.x || 0, z0: +at.z || 0, y0: +at.y || 0, x: lx, z: lz, t: 0 };
+      } else {
+        soldier.poseRoot.position.x = lx;
+        soldier.poseRoot.position.z = lz;
+      }
       if (battle.heightAt) {
         var dy = (+battle.heightAt(best.x, best.z) || 0) - (+battle.heightAt(fell.x, fell.z) || 0);
         soldier._corpseLift = dy / sc0;
