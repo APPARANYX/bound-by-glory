@@ -2,7 +2,9 @@
 'use strict';
 /* #869 (Ivan's call E): a dead man's drawn body moves to free ground within 0.6 m of where he fell, clear of
    other corpses, living men and solid cover. Presentation only: root.position (what gameplay and same-seed
-   hashes read) never moves; only the pose root under it is offset. Deterministic; ?corpseSpacing=0 is off. */
+   hashes read) never moves; only the pose root under it is offset. Deterministic; ?corpseSpacing=0 is off.
+   Ivan (#920 follow-up): the body settles into that spot over 1.2 s as he falls rather than popping there, on
+   every backend, to the spot's ground height; ?corpseSettle=0 places it at once. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -67,6 +69,11 @@ const drawn = s => ({
     s.poseRoot.position.x * Math.sin(s.root.rotation.y) +
     s.poseRoot.position.z * Math.cos(s.root.rotation.y)
 });
+/* Run a dead man's animation steps (what killSoldier's frame loop does every step) for `seconds`. */
+function settle(M, s, seconds, dt) {
+  s.dead = true;
+  for (let t = 0; t < seconds - 1e-9; t += dt) M.animateWalk(s, dt, 0);
+}
 let n = 0;
 function test(name, fn) {
   fn();
@@ -93,6 +100,7 @@ test('a man who falls on another corpse is drawn clear of it; his position stays
       dist(at, first._corpseAt) > dist({ x: 10.2, z: 10.1 }, first._corpseAt),
       'further from the other corpse'
     );
+    settle(M, second, 2, 1 / 30);
     const d = drawn(second);
     assert.ok(dist(d, at) < 1e-9, 'the pose offset draws him at that spot (yaw ' + yaw + ')');
   }
@@ -132,6 +140,81 @@ test('deterministic: the same deaths give the same spots', () => {
     return [b._corpseAt, c._corpseAt];
   };
   assert.deepEqual(run(), run());
+});
+
+test('the body settles into its spot over the fall instead of popping there', () => {
+  const ends = [];
+  for (const dt of [1 / 60, 0.1, 0.25]) {
+    const R = model(''),
+      M = R.BattleSoldierModel,
+      first = man(1, 10, 10, 0, true),
+      second = man(2, 10.2, 10.1, 0.7, false),
+      fell = { x: 10.2, z: 10.1 };
+    M.separateCorpse(second, battle([first, second]));
+    second.dead = true;
+    const spot = second._corpseAt;
+    assert.ok(dist(spot, fell) > 0.1, 'the fixture needs a move');
+    assert.ok(
+      dist(drawn(second), fell) < 1e-9,
+      'drawn where he fell at the moment of death, not at the spot'
+    );
+    let last = 0;
+    for (let t = dt; t < 1.2 - 1e-9; t += dt) {
+      M.animateWalk(second, dt, 0);
+      const moved = dist(drawn(second), fell);
+      assert.ok(moved > last && moved < dist(spot, fell), 'sliding toward the spot at t=' + t.toFixed(2));
+      if (t <= 0.1 + 1e-9)
+        assert.ok(moved < 0.1 * dist(spot, fell), 'slow start: a standing man does not skate');
+      last = moved;
+    }
+    settle(M, second, 1.2, dt);
+    assert.ok(dist(drawn(second), spot) < 1e-9, 'lying at the spot once the fall is over (dt ' + dt + ')');
+    settle(M, second, 2, dt);
+    assert.ok(dist(drawn(second), spot) < 1e-9, 'and stays there');
+    assert.deepEqual(
+      [second.root.position.x, second.root.position.z],
+      [10.2, 10.1],
+      'root.position unchanged'
+    );
+    ends.push(drawn(second));
+  }
+  assert.ok(dist(ends[0], ends[1]) < 1e-9 && dist(ends[0], ends[2]) < 1e-9, 'same spot at any step size');
+});
+
+test('the settle carries an FBX body (no procedural rig) to the ground height of its spot', () => {
+  const R = model(''),
+    M = R.BattleSoldierModel,
+    first = man(1, 10, 10, 0, true),
+    second = man(2, 10.2, 10.1, 0, false);
+  second.rig = null;
+  second.root.scaling.x = 1.04;
+  second.animationBinding = { backend: 'fbx-skeletal-v1', update() {} };
+  const b = battle([first, second]);
+  b.heightAt = (x, z) => 0.1 * x + 0.05 * z;
+  M.separateCorpse(second, b);
+  const lift = (b.heightAt(second._corpseAt.x, second._corpseAt.z) - b.heightAt(10.2, 10.1)) / 1.04;
+  assert.ok(Math.abs(lift) > 0.01, 'the fixture needs a height difference');
+  assert.equal(second.poseRoot.position.y, 0, 'no lift at the moment of death');
+  settle(M, second, 2, 1 / 30);
+  assert.ok(Math.abs(second.poseRoot.position.y - lift) < 1e-9, 'pose root at the spot height in root units');
+});
+
+test('?corpseSettle=0 places the body at once, as #920 shipped', () => {
+  const R = model('?corpseSettle=0'),
+    M = R.BattleSoldierModel,
+    first = man(1, 10, 10, 0, true),
+    second = man(2, 10.2, 10.1, 0.7, false);
+  M.separateCorpse(second, battle([first, second]));
+  assert.ok(dist(second._corpseAt, { x: 10.2, z: 10.1 }) > 0.1, 'the fixture needs a move');
+  assert.ok(dist(drawn(second), second._corpseAt) < 1e-9, 'at the spot at the moment of death');
+  assert.equal(second._corpseSettle, undefined, 'no settle state');
+  const before = [second.poseRoot.position.x, second.poseRoot.position.y, second.poseRoot.position.z];
+  settle(M, second, 1, 1 / 30);
+  assert.deepEqual(
+    [second.poseRoot.position.x, second.poseRoot.position.y, second.poseRoot.position.z],
+    before,
+    'animation steps leave it alone'
+  );
 });
 
 test('?corpseSpacing=0 leaves the body where he fell', () => {
