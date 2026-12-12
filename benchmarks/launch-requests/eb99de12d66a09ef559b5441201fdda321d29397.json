@@ -1,0 +1,26 @@
+{
+  "branch": "work/benchmark-launch/pr901b-meeting",
+  "launch_parent_sha": "5a12af52d68e9a662672bb7d90520a19e7a0773f",
+  "launch_sha": "eb99de12d66a09ef559b5441201fdda321d29397",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "archive/benchmark-source/5a12af52d68e9a662672bb7d90520a19e7a0773f",
+  "request": {
+    "battle_type": "meeting",
+    "benchmark": "standard",
+    "correlation_id": "PR901-5a12af52",
+    "origin_agent": "kit",
+    "purpose": "PR #901 R2 flee-contact gate, meeting, merge-base 046a10f9+fleeContact=0 vs head 5a12af52, same seed as #900 pinned (redispatch: prior ref_off=136bada1 incl #900 confounded, cancelled)",
+    "query_off": "strategicInterception=0&fleeContact=0",
+    "query_on": "strategicInterception=0",
+    "ref": "claude/project-thread-5839y5",
+    "ref_off": "046a10f9773f708024f7398b91f9d883c727585c",
+    "runner_pool": "github",
+    "seed": "887t-fresh-20261209",
+    "seeds": "60",
+    "sim_seconds": "600",
+    "windows": "0+600"
+  },
+  "schema_version": 1,
+  "source_ref": "claude/project-thread-5839y5",
+  "source_sha_at_archive": null
+}
