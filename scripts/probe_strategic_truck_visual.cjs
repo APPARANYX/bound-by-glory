@@ -568,10 +568,12 @@ const out = path.resolve(process.env.STRATEGIC_TRUCK_QA_OUT || 'closeups/strateg
     assert.equal(restartCleanup.currentRoster, initial.soldiers);
 
     // End, try P (possession must not resume a terminal session), then
-    // restart and end again using the *other* End battle control. Both
-    // routes must show the complete diagnostic export choices.
+    // restart and end again. Since #856 the HUD control is the only End
+    // battle button; ?singleEndBattle=0 restores the operations-panel one,
+    // which is exercised when present. Every route must show the export choices.
     const postBattle = [];
-    for (const selector of ['#restartBtn', '#endBattleBtn', '#restartBtn']) {
+    const second = (await page.locator('#endBattleBtn').count()) ? '#endBattleBtn' : '#restartBtn';
+    for (const selector of ['#restartBtn', second, '#restartBtn']) {
       await page.locator(selector).click();
       await page.waitForFunction(() => {
         const b = window.__battle__,

@@ -554,6 +554,31 @@
       objectivesNode.appendChild(item);
     });
   }
+  /* #856 (Ivan's call B a): friendly squad labels at a shared start overlapped. A label that would overlap one
+     already drawn moves down one line at a time; its marker stays where the squad is. ?mapLabelStack=0 keeps
+     every label at its marker. Presentation only. */
+  var LABEL_STACK = !/[?&]mapLabelStack=(?:0|off|false)(?:&|#|$)/i.test(
+      typeof location !== 'undefined' ? location.search || '' : ''
+    ),
+    LABEL_LINE = 13;
+  function stackLabel(placed, p, text) {
+    var w = Math.max(18, text.length * 6.6),
+      dy = 27;
+    for (var tries = 0; tries < 12; tries++) {
+      var box = { x0: p.x - w / 2, x1: p.x + w / 2, y0: p.y + dy - 10, y1: p.y + dy + 2 },
+        hit = false;
+      for (var i = 0; i < placed.length && !hit; i++) {
+        var q = placed[i];
+        hit = box.x0 < q.x1 && box.x1 > q.x0 && box.y0 < q.y1 && box.y1 > q.y0;
+      }
+      if (!hit) {
+        placed.push(box);
+        return dy;
+      }
+      dy += LABEL_LINE;
+    }
+    return dy;
+  }
   function renderFriendlies(layer, sim, faction, dimensions) {
     var O = root.BattleSquadStatusOverlay;
     var entities =
@@ -562,18 +587,32 @@
         : (((sim.factions || {})[faction] || {}).squads || []).map(function (sq) {
             return { entity: sq };
           });
+    var placed = [];
     entities.forEach(function (row) {
       var sq = row.entity,
         at = friendlyPosition(sq),
         p = project(at, dimensions);
       if (!p || p.x < 30 || p.x > 970 || p.y < 20 || p.y > 580) return;
-      var g = add(layer, 'g', { 'class': 'gtm-friendly', transform: 'translate(' + p.x + ' ' + p.y + ')' });
+      var g = add(layer, 'g', { 'class': 'gtm-friendly', transform: 'translate(' + p.x + ' ' + p.y + ')' }),
+        text = String(sq.overlayLabel != null ? sq.overlayLabel : sq.id),
+        dy = LABEL_STACK ? stackLabel(placed, p, text) : 27;
       symbol(g, sq, 0.5);
+      /* #856: a label pushed below another one keeps a leader line to its own marker. */
+      if (dy > 27)
+        add(g, 'line', {
+          x1: 0,
+          y1: 16,
+          x2: 0,
+          y2: dy - 10,
+          stroke: '#e6f1fd',
+          'stroke-opacity': 0.55,
+          'stroke-width': 1
+        });
       add(
         g,
         'text',
-        { x: 0, y: 27, 'text-anchor': 'middle', fill: '#e6f1fd', 'font-size': 11, 'font-weight': 700 },
-        String(sq.overlayLabel != null ? sq.overlayLabel : sq.id)
+        { x: 0, y: dy, 'text-anchor': 'middle', fill: '#e6f1fd', 'font-size': 11, 'font-weight': 700 },
+        text
       );
       var title = add(
         g,
