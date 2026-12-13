@@ -152,8 +152,12 @@
      What the played man has seen stays on his screen as he last saw it:
      the dead and the men down where he saw them lie, and the blood and
      scorch on the ground, dimmed while out of his sight (fogMemory). An
-     enemy he spots comes up over 0.3 s, and one he loses leaves a fading
-     "last seen" figure where his belief puts him. Houses darken what they
+     enemy he spots is first only "something moved there", a shimmer where
+     he is, that firms up into the man as he makes him out: at once when
+     the sighting is solid, up to 3 s at the edge of his sight or with
+     only a head over a wall (fog.js sightQuality, identify). One he loses
+     after making him out leaves a fading "last seen" figure where his
+     belief puts him; one lost before that, the marker. Houses darken what they
      hide from him, by the world's own rule of sight (houseShadow, fog.js).
      Presentation only: the battle never reads any of it. A new man played
      or a new battle starts the memory empty. ?fogMemory=0 and
@@ -161,7 +165,7 @@
   var FOG_MEMORY = !/[?&]fogMemory=(0|false|off)(&|$)/i.test(location.search),
     HOUSE_SHADOW = !/[?&]houseShadow=(0|false|off)(&|$)/i.test(location.search),
     MEM_ALPHA = 0.5, // how a remembered thing out of his sight is drawn
-    SPOT_FADE = 0.3, // s: an enemy he has just spotted comes up over this long
+    IDENT_HOLD = 2, // s: an enemy back in sight within this long is still made out
     MEM_RECHECK = 0.25, // s: how often a remembered body's spot is looked at again
     memo = null; // this man's memory (fogMemo)
   function fogMemo(b) {
@@ -174,12 +178,15 @@
         t: b.time,
         bodies: Object.create(null), // id -> what he last saw of a man dead or down
         marks: typeof WeakSet === 'function' ? new WeakSet() : null, // the marks he has seen
-        since: Object.create(null), // enemy id -> when he came into sight this time
-        last: Object.create(null), // enemy id -> how he last saw him on his feet
+        ident: Object.create(null), // enemy id -> how far he has made him out (0 to 1)
+        seenAt: Object.create(null), // enemy id -> when he last had him in sight
+        last: Object.create(null), // enemy id -> how he last saw him on his feet, once made out
         checkAt: Object.create(null), // id -> when his remembered spot is next looked at
         inSight: Object.create(null), // enemy id -> the last frame he was on his screen
-        frame: 0
+        frame: 0,
+        dt: 0
       };
+    memo.dt = Math.max(0, b.time - memo.t);
     memo.t = b.time;
     memo.frame++;
     return memo;
@@ -917,7 +924,10 @@
         b.time,
         'shadow'
       );
-    for (var j = 0; j < liveList.length; j++)
+    for (var j = 0; j < liveList.length; j++) {
+      var made = liveList[j].made == null ? 1 : liveList[j].made; // fogMemory: a man not yet made out casts as much as shows
+      if (made <= 0) continue;
+      sc.globalAlpha = made;
       BraidSprites.draw(
         sc,
         liveList[j].pose,
@@ -928,6 +938,8 @@
         b.time,
         'shadow'
       );
+      sc.globalAlpha = 1;
+    }
     BraidSprites.setShadowLayer(false);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1256,7 +1268,7 @@
       if (!who.alive) deadList.push({ body: who, p: xy(who.x, who.z) });
       else {
         var ps = BraidPresentation.pose(who, alpha);
-        liveList.push({ body: who, pose: ps, p: xy(ps.x, ps.z) });
+        liveList.push({ body: who, pose: ps, p: xy(ps.x, ps.z), made: madeOut(mem, who) });
       }
     }
     drawShadows(b, deadList, liveList);
@@ -1284,10 +1296,13 @@
         pose = liveList[n].pose;
       var bp = liveList[n].p,
         it = b.rt.intent(body.idx);
-      // fogMemory: an enemy he has just spotted comes up over SPOT_FADE.
-      if (mem && body.side !== fps.m.side && mem.since[body.id] != null)
-        ctx.globalAlpha = Math.max(0.15, Math.min(1, (b.time - mem.since[body.id]) / SPOT_FADE));
-      BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
+      // fogMemory: an enemy he is still making out: the shimmer, and the man firming up in it.
+      var made = liveList[n].made;
+      if (made < 1) {
+        drawSpotted(b.time + alpha * b.dt, body, bp, 1 - made);
+        ctx.globalAlpha = made;
+      }
+      if (made > 0) BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
       ctx.globalAlpha = 1;
       if (body.downed) {
         /* Over a man down: a red X while he waits for help (blinking), a
@@ -1458,9 +1473,11 @@
     return Math.hypot(o.x - fps.m.x, o.z - fps.m.z) < FRIEND_HEARD || fpsSees(o.x, o.z, o.stance);
   }
   /* fogMemory: a man on his screen now goes into his memory. Dead or
-     down: as he lies (place, state, when). An enemy on his feet: when this
-     sighting began (the fade-in) and how he looked (the "last seen"
-     figure once he is lost), kept every MEM_RECHECK. */
+     down: as he lies (place, state, when). An enemy on his feet: how far
+     he has made him out (built while he stays in sight, by how solid the
+     sighting is; back to nothing if he was out of sight longer than
+     IDENT_HOLD) and, once made out, how he looked (the "last seen" figure
+     once he is lost), kept every MEM_RECHECK. */
   function remember(b, mem, who) {
     if (who === fps.m) return;
     if (!who.alive || who.downed) {
@@ -1480,9 +1497,23 @@
     }
     if (mem.bodies[who.id]) delete mem.bodies[who.id]; // on his feet again
     if (who.side === fps.m.side) return;
-    if (mem.inSight[who.id] !== mem.frame - 1) mem.since[who.id] = b.time;
-    mem.inSight[who.id] = mem.frame;
-    var l = mem.last[who.id];
+    var id = who.id,
+      m = fps.m;
+    if (mem.inSight[id] !== mem.frame - 1) {
+      if (!(b.time - mem.seenAt[id] <= IDENT_HOLD)) {
+        mem.ident[id] = typeof BraidFog !== 'undefined' ? 0 : 1; // no fog.js: as before, at once
+        delete mem.last[id];
+      }
+    } else if (mem.ident[id] < 1)
+      mem.ident[id] = BraidFog.identify(
+        mem.ident[id],
+        mem.dt,
+        BraidFog.sightQuality(b.terrain, m.x, m.z, m.stance, who.x, who.z, who.stance, who.moving)
+      );
+    mem.inSight[id] = mem.frame;
+    mem.seenAt[id] = b.time;
+    if (mem.ident[id] < 1) return;
+    var l = mem.last[id];
     if (!l || b.time - l.seenT >= MEM_RECHECK) {
       l = mem.last[who.id] = Object.assign({}, who);
       l.seenT = b.time;
@@ -1504,6 +1535,37 @@
     }
     r.p = xy(r.x, r.z);
     memList.push(r);
+  }
+  /* fogMemory: how much of an enemy on his screen shows, 0 to 1: his
+     making-out eased in (smoothstep), 1 for everyone else. */
+  function madeOut(mem, who) {
+    if (!mem || who === fps.m || who.side === fps.m.side || who.downed) return 1;
+    var k = mem.ident[who.id];
+    if (k == null || k >= 1) return 1;
+    return k * k * (3 - 2 * k);
+  }
+  /* fogMemory: "something moved there": a man-sized shimmer of light and
+     dark that drifts about where he is, fainter as he is made out (k from
+     1, just spotted, to 0); stronger and quicker while he moves. No colour
+     of his side, no shape of him. Its drift runs on battle time (t, drawn
+     between ticks), so it holds still while the battle is paused. */
+  var SPOT_TONES = ['20,22,16', '232,226,200', '20,22,16'];
+  function drawSpotted(t, body, p, k) {
+    var r = Math.max(7, 1.2 * scale),
+      go = body.moving ? 1 : 0.55,
+      ph = (body.idx || 0) * 2.399 + t * 6 * go;
+    for (var i = 0; i < 3; i++) {
+      var a = ph + i * 2.094,
+        x = p[0] + Math.cos(a) * r * 0.4 * go,
+        y = p[1] + Math.sin(a * 1.3) * r * 0.4 * go,
+        g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, 'rgba(' + SPOT_TONES[i] + ',' + ((i === 1 ? 0.2 : 0.3) * k).toFixed(3) + ')');
+      g.addColorStop(1, 'rgba(' + SPOT_TONES[i] + ',0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   /* houseShadow: the ground the houses hide from him, darkened like the
      ground outside his focus cone, by the world's rule of sight through

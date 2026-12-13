@@ -155,5 +155,46 @@
     }
     return false;
   }
-  return { houses: houses, inRoom: inRoom, shadow: shadow, roomView: roomView, hidden: hidden, inAny: inAny };
+
+  /* Spotting (Kit 7679052880: detection first, identification second). How
+     solid his sighting of a man is, 0 to 1, by two of the world's own rules:
+     how deep inside his sight range the man stands (world.js perception:
+     112 m standing, x0.75 crouched, x0.5 lying, x1.18 moving, all round
+     within 12 m), solid over the nearer half of that range and nothing at
+     its edge; times how much of the man shows over the cover in front of
+     him (the world's aim rule: terrain.maskAt within 2.5 m of him, figure
+     tops 1.75 / 1.2 / 0.5 m, at least 0.15). */
+  var SIGHT = 112,
+    NEAR = 12,
+    FAR_PART = 0.5, // the far half of his range is where a man is hard to make out
+    TOP = { stand: 1.75, crouch: 1.2, prone: 0.5 };
+  function sightQuality(terrain, ax, az, aStance, bx, bz, bStance, moving) {
+    var d = Math.hypot(bx - ax, bz - az);
+    if (d <= NEAR) return 1;
+    var range = SIGHT * (bStance === 'prone' ? 0.5 : bStance === 'crouch' ? 0.75 : 1) * (moving ? 1.18 : 1),
+      deep = Math.max(0, Math.min(1, (range - d) / (range * FAR_PART)));
+    if (!deep || !terrain || !terrain.maskAt) return deep;
+    var top = TOP[bStance] || TOP.stand,
+      mask = terrain.maskAt(ax, az, bx, bz, terrain.eye(ax, az, aStance), terrain.eye(bx, bz, bStance), 2.5);
+    return deep * (mask > 0 ? Math.max(0.15, Math.min(1, (top - mask) / top)) : 1);
+  }
+  /* Making him out: from first sight (0, only "something moved there") to
+     the full figure (1). A solid sighting takes IDENT_T, the faintest ten
+     times as long; it builds only while he stays in sight. */
+  var IDENT_T = 0.3,
+    IDENT_FLOOR = 0.1;
+  function identify(ident, dt, q) {
+    return Math.min(1, (ident || 0) + (dt * (IDENT_FLOOR + (1 - IDENT_FLOOR) * q)) / IDENT_T);
+  }
+
+  return {
+    houses: houses,
+    inRoom: inRoom,
+    shadow: shadow,
+    roomView: roomView,
+    hidden: hidden,
+    inAny: inAny,
+    sightQuality: sightQuality,
+    identify: identify
+  };
 });
