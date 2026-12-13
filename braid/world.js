@@ -189,6 +189,10 @@
        he holds his way until the burst (nadeWait) rather than the grenade
        action taking him. */
     rt.flags.routeShout = opts.routeShout !== false;
+    /* goToGround:false: a broken man with no cover in reach crawls to a
+       point 6 m straight back from the threat, in the open. On: he goes
+       prone where he is and holds until he is calm. */
+    rt.flags.goToGround = opts.goToGround !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped
