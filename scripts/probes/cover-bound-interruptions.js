@@ -73,13 +73,25 @@
     var cv = e && (e.cover || e.ownCover);
     return cv ? { id: cv.slotId || null, x: cv.x, z: cv.z } : null;
   }
-  function settle(f, outcome) {
+  /* For a man who kept his record and still reached no cover: where the window found him. */
+  function keptAt(s, sim) {
+    var e = s && s.eng;
+    if (!s || s.dead) return 'kept (dead)';
+    return (
+      'kept (' +
+      ((e && e.state) || '?') +
+      (s.suppressedUntil > sim.time ? ', pinned' : '') +
+      (e && e.cover && e.ownCover && e.cover !== e.ownCover ? ', other cover' : '') +
+      ')'
+    );
+  }
+  function settle(f, outcome, s, sim) {
     var r = row(f.cause);
     if (f.resumedGo) r.resumed++;
     if (outcome) r[outcome]++;
     else if (!f.rebound) {
       r.neither++;
-      var key = (f.released || 'kept') + (f.resume ? ' | ' + f.resume : '');
+      var key = (f.released || (sim ? keptAt(s, sim) : 'kept')) + (f.resume ? ' | ' + f.resume : '');
       r.neitherWhy[key] = (r.neitherWhy[key] || 0) + 1;
     }
   }
@@ -131,7 +143,7 @@
             settle(f, same ? 'reachedSame' : 'reachedOther');
             after.delete(s);
           } else if (s.dead || sim.time - f.at > FOLLOW_S) {
-            settle(f, null);
+            settle(f, null, s, sim);
             after.delete(s);
           }
         }
@@ -171,7 +183,7 @@
             slotM: d == null ? null : +d.toFixed(1)
           });
         var prev = after.get(s);
-        if (prev) settle(prev, null); // interrupted again inside the window: the first one never got into cover
+        if (prev) settle(prev, null, s, sim); // interrupted again inside the window: the first one never got into cover
         var rel = released.get(s);
         after.set(s, {
           at: sim.time,

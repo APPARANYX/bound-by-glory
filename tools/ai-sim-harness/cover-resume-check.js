@@ -154,6 +154,79 @@ test('squad lab: every man pinned on his way goes on to his own slot', () => {
   );
 });
 
+/* #924 diagnosis (Kit, 9 battles): 15 of the 26 pinned men who reached no cover lost it to a cower or freeze. The
+   lone far-slot case again, under ?stressAct=cower: at 20 s he is rattled (stress 0.6) and under fire (a 2 s pin), so
+   he cowers mid-bound. Returns his track hash, his own-cover slot through the reaction, and whether he arrived. */
+function cowered(flag) {
+  const w = range('labMode=soldier&labRole=rifleman&stressAct=cower' + flag, { controller: true });
+  w.lab.configure({ targetDistanceM: 120, coverOffsetM: 100 });
+  w.lab.applyTunables({ 'take-cover.maxRange': 120 });
+  w.lab.reset();
+  const man = w.sim.rosterOf('us')[0];
+  if (!w.root.BattleTacticalController.controls(w.sim, man.squad))
+    w.root.BattleModules.runHook('onBattleStart', w.sim, {});
+  const all = () => [].concat(w.sim.rosterOf('us') || [], w.sim.rosterOf('ge') || []),
+    frames = [],
+    reasons = new Set(),
+    duringCower = new Set();
+  let staged = false;
+  for (let i = 0; i < 500; i++) {
+    if (!staged && w.sim.time >= 20 && man.eng.state === 'bound') {
+      const m = w.root.BattleSoldierMind.of(man);
+      m.stress = m.pub = 0.6;
+      m.at = w.sim.time;
+      w.root.SquadAI.pin(man, w.sim, 2);
+      staged = true;
+    }
+    w.lab.advance(1);
+    if (man.eng.state === 'cower') duringCower.add((man.eng.ownCover && man.eng.ownCover.slotId) || null);
+    if (man.eng.moveReason) reasons.add(man.eng.moveReason);
+    if (i % 5 === 0)
+      frames.push(
+        all().map(m => [
+          m.id,
+          +m.root.position.x.toFixed(4),
+          +m.root.position.z.toFixed(4),
+          m.eng && m.eng.state,
+          m.dead ? 1 : 0,
+          m.target ? m.target.id : null,
+          (m.eng && m.eng.ownCover && m.eng.ownCover.slotId) || null
+        ])
+      );
+  }
+  return {
+    hash: crypto.createHash('sha256').update(JSON.stringify(frames)).digest('hex'),
+    reasons,
+    duringCower,
+    reached: w.lab
+      .snapshot()
+      .soldier.timeline.some(r => r.reason === 'reached cover' && r.cover && r.cover.id === 'cover:0:3'),
+    end: man.root.position
+  };
+}
+const SLOT = { x: 3.1667, z: 38.175 };
+test('cowered mid-bound, he keeps his own cover through it and goes on when it ends (fails on f76b6813)', () => {
+  const r = cowered('');
+  assert.ok(r.reasons.has('rattled under fire'), 'fixture: he cowered');
+  assert.deepEqual([...r.duringCower], ['cover:0:3'], 'he keeps the record while he cowers');
+  assert.ok(r.reasons.has(RESUME) && r.reached, 'he resumes when the cower ends and reaches the slot');
+  assert.ok(gap(r.end, SLOT) < 0.5, 'and ends there (' + gap(r.end, SLOT).toFixed(2) + ' m)');
+});
+test('?coverResumeReaction=0: the cower releases it, as on main; ?coverResume=0 too', () => {
+  for (const flag of ['&coverResumeReaction=0', '&coverResume=0']) {
+    const r = cowered(flag);
+    assert.ok(r.reasons.has('rattled under fire'), flag + ': fixture: he cowered');
+    assert.deepEqual([...r.duringCower], [null], flag + ': released as he went to ground');
+    assert.ok(!r.reasons.has(RESUME) && !r.reached, flag + ': no resume, no arrival');
+    /* Track hash as on main c196b391, where neither flag exists (produced from a c196b391 worktree). */
+    assert.equal(
+      r.hash,
+      '1c1638abaa0cde2fb495ba343c414e3da2631923ee364fa16b67006948346b3c',
+      flag + ': = main'
+    );
+  }
+});
+
 /* Same-seed equivalence: under ?coverResume=0 every man's position, state, life, target and own-cover slot, every
    5 lab steps, in the lone pinned case (500 steps) and the squad pinned case (300 steps), hash as on main c196b391,
    where the flag does not exist. Produced from a c196b391 worktree; never regenerate it from a newer head. */

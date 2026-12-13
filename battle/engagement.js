@@ -40,6 +40,24 @@
   var COVER_RESUME = !(
     typeof location !== 'undefined' && /[?&]coverResume=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
   );
+  /* #924 diagnosis (Kit, 9 battles): of the 26 pinned men who reached no cover, 15 lost it to a cower or freeze, which
+     released his own cover as he went to ground. A cower or freeze is an involuntary halt like a pin, so he keeps the
+     record through it and its end, and resumes when he can move. Flee and rage still release it: he leaves.
+     ?coverResumeReaction=0 releases it as before (the pin resume stays); ?coverResume=0 turns both off. */
+  var COVER_RESUME_REACTION =
+    COVER_RESUME &&
+    !(
+      typeof location !== 'undefined' &&
+      /[?&]coverResumeReaction=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
+    );
+  function keepsOwnCoverThrough(from, next) {
+    return (
+      COVER_RESUME_REACTION &&
+      (next === 'cower' ||
+        next === 'freeze' ||
+        ((from === 'cower' || from === 'freeze') && next === 'advance'))
+    );
+  }
   /* ?retreatPosture=0 restores the old behavior: a retreat's end does not clear a man's withdraw state
      or void a posture order adopted before it ended. */
   var RETREAT_POSTURE_ON = !(
@@ -858,7 +876,8 @@
       ['advance', 'withdraw', 'station', 'cower', 'flee', 'freeze', 'rage', 'pinned', 'throw'].indexOf(
         next
       ) >= 0 &&
-      !(next === 'pinned' && pinnedKeepsCover())
+      !(next === 'pinned' && pinnedKeepsCover()) &&
+      !keepsOwnCoverThrough(from, next)
     )
       releaseOwnCover(s, battle, 'transition:' + next + ' ' + (why || next));
     if (from !== next || entry !== 'drill')
@@ -2346,7 +2365,13 @@
       fight = !drill || drill === 'fire' || drill === 'march';
     if (e.ownCover) {
       var claim = e.cover === e.ownCover && currentCover(s, battle);
-      if (!claim && COVER_RESUME && e.cover === e.ownCover && e.state !== 'bound') {
+      /* A stress reaction clears e.cover as it starts and ends (19a); his own record is what he resumes. */
+      if (
+        !claim &&
+        COVER_RESUME &&
+        (e.cover === e.ownCover || (COVER_RESUME_REACTION && !e.cover)) &&
+        e.state !== 'bound'
+      ) {
         var resumed = resumeOwnCover(s, battle, threat, fight);
         if (resumed === 'go') return true;
         if (resumed === 'wait') return false;
