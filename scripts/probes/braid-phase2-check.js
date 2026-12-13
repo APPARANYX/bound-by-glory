@@ -1056,50 +1056,5 @@ check('moveOwner: Runtime.reset leaves no lease state', () => {
   );
 });
 
-/* routeShout: a friendly grenade 25 m off, thrown from beside him, his way
-   through its 13 m: he hears the shout. Out of earshot, or his way clear
-   of it, or routeShout:false: not (only within 16 m of it). */
-check(
-  'routeShout: within earshot of the thrower, a man whose way crosses a friendly grenade hears of it',
-  () => {
-    const run = (opts, o) => {
-      const { b, man, all } = field(opts);
-      const thrower = all.find(m => m.side === 0 && m !== man);
-      thrower.x = man.x + (o.throwerOff || 4);
-      thrower.z = man.z;
-      const gx = man.x,
-        gz = man.z + 25;
-      b.rt.move(man.idx, man.x, man.z + (o.goal || 40), 'walk');
-      b.grenades.push({
-        fuse: 4.5,
-        side: man.side,
-        from: thrower.id,
-        x: gx,
-        z: gz,
-        sx: thrower.x,
-        sz: thrower.z,
-        ix: gx,
-        iz: gz,
-        tx: gx,
-        tz: gz,
-        H: 0,
-        s1: 1,
-        h: 0,
-        bounced: false,
-        flightA: 0,
-        flight: 0,
-        landed: true,
-        t: 0.4
-      });
-      b.step();
-      return b.rt.f.grenBlowAt[man.idx] > b.time;
-    };
-    assert.equal(run({}, {}), true, 'his way crosses it, thrower 4 m off: told');
-    assert.equal(run({}, { throwerOff: 45 }), false, 'thrower 45 m off: out of earshot');
-    assert.equal(run({}, { goal: 5 }), false, 'his way stops 20 m short of it: not told');
-    assert.equal(run({ routeShout: false }, {}), false, 'routeShout:false: only within 16 m');
-  }
-);
-
 console.log(failed + ' phase 2 contract failures');
 process.exitCode = failed ? 1 : 0;
