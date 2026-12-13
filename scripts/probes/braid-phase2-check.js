@@ -4,7 +4,7 @@
  * windowThrow, wallGrenade, downedClear, arrivedHold, dropNotBack, roomEdge,
  * rushKneel, isolatedDrop, medicOnWay, clearOfCasualty, trackBack, haulDone,
  * dragFollow, casualtyKeep, careCommit, patchQuiet, nadeWait, towardHeld,
- * haulStraight, haulClear, boundPast, hopTest, boundLateral and withdrawCover (settleSafe: braid-presentation and the
+ * haulStraight, haulClear, boundPast, hopTest and boundLateral (settleSafe: braid-presentation and the
  * combat audit's post-throw ingress). Run: node scripts/probes/braid-phase2-check.js
  * Cognition frozen (rt.tactics = null); actions called on hand-built
  * contexts, as the care check does. No browser, CI or benchmark.
@@ -87,9 +87,8 @@ check('pressOn: on the attack, a heard enemy 130 m off does not send him back to
 
 check('pressOn: withdrawing, he takes cover on the way back, not back toward the enemy', () => {
   // The crater at (250, 170). A withdrawal's direction is the line of attack (north).
-  // withdrawCover off: this is pressOn's own direction rule (withdrawCover has its own check).
   const run = (z, opts) => {
-    const { b, man } = field(Object.assign({ withdrawCover: false }, opts));
+    const { b, man } = field(opts);
     man.z = z;
     b.rt.f.z[man.idx] = z;
     return action('cover').score(
@@ -856,45 +855,6 @@ check('boundPast: past his place in the bound, he does not walk back to it', () 
   };
   assert.equal(run(), 0, 'he stays');
   assert.equal(run({ boundPast: false }), 1, 'boundPast:false: back to his place');
-});
-
-check('withdrawCover: withdrawing under fire, no cover back from his rally point, held spot included', () => {
-  /* Rally point (250, 20), south. The crater at (250, 170); the enemy seen
-     60 m north. Returns the cover score at z. hold: he is already in the
-     cover action, running to a spot he holds at (250, hold), not the crater. */
-  const run = (z, opts, hold) => {
-    const { b, man } = field(opts);
-    const rt = b.rt,
-      i = man.idx;
-    man.z = z;
-    rt.f.z[i] = z;
-    rt.f.safeX[i] = 250;
-    rt.f.safeZ[i] = 20;
-    if (hold) {
-      rt.f.coverX[i] = 250;
-      rt.f.coverZ[i] = hold;
-      rt.f.coverSetAt[i] = b.time - 1;
-      rt.f.coverSince[i] = b.time - 1;
-      rt.i.coverKind[i] = 0;
-      rt.actionName[i] = 'cover';
-      rt.f.actionStart[i] = b.time - 1;
-    }
-    return action('cover').score(
-      ctx(b, man, {
-        contact: true,
-        underFire: true,
-        task: { roleCode: 4, x: 250, z: 20, dx: 0, dz: 1 },
-        threat: { sub: -2, src: 0, x: 250, z: z + 60, d: 60, conf: 0.9, seen: b.time }
-      })
-    );
-  };
-  assert.equal(run(160), 0, 'cover 10 m back: not taken');
-  // The crater is 2 m nearer the rally point (fresh cover passes); the held spot is 6 m back.
-  assert.equal(run(172, {}, 178), 0, 'running back to the spot he holds, 6 m back: not either');
-  assert.ok(run(180) > 0.5, 'cover 10 m on his way back: taken (' + run(180) + ')');
-  assert.ok(run(168.5) > 0.5, 'cover 1.5 m back, beside him: taken (' + run(168.5) + ')');
-  assert.ok(run(160, { withdrawCover: false }) > 0.5, 'withdrawCover:false: back to it');
-  assert.ok(run(172, { withdrawCover: false }, 178) > 0.5, 'withdrawCover:false: back to the held spot');
 });
 
 check('boundLateral: 50 m to the side of his bound place is not past it, for the man or the squad', () => {

@@ -851,55 +851,6 @@
     }
     return best;
   }
-  /* The withdrawal's own action (fallback) is due: a withdrawal order, cut
-     off, or he saw his side withdraw. */
-  function withdrawing(c) {
-    return c.isolated || c.sawWithdraw || (c.task && c.task.roleCode === TASK.withdraw);
-  }
-  /* withdrawCover: withdrawing, a cover destination more than 2 m farther
-     from his rally point than he is undoes the withdrawal. Cover on the way
-     back is the withdrawal's own (fallback.run, coverToward). Under fire the
-     nearest cover was the spot he had just left, 5 m back: cover outscored
-     the withdrawal, at the spot the withdrawal outscored holding it, and he
-     went to and fro six times in 16 s (case 1 of both inspections). */
-  function undoesWithdrawal(c, spot) {
-    if (!spot || c.rt.flags.withdrawCover === false || !withdrawing(c)) return false;
-    var f = c.rt.f;
-    return dist(spot.x, spot.z, f.safeX[c.i], f.safeZ[c.i]) > dist(c.x, c.z, f.safeX[c.i], f.safeZ[c.i]) + 2;
-  }
-  /* Where the cover action takes him: the spot he holds, unless one of the
-     rules below sets it aside, else fresh cover. start: when the cover
-     action began (now, if it is not running yet). Pure: the run commits
-     it, and the score judges the same destination. */
-  function coverChoice(c, start) {
-    var f = c.rt.f,
-      I = c.rt.i,
-      held = heldSpot(c),
-      target = held;
-    /* dropNotBack: a spot he took before this cover began (his last
-       cover, a stop on the way) is weighed as a fresh one: he does not
-       run back to it unless he is under fire. It was what the score had
-       not looked at: it chose cover for a spot ahead or aside, and the
-       run took him back 17 m to the trench he had left. */
-    if (
-      target &&
-      c.rt.flags.dropNotBack !== false &&
-      f.coverSince[c.i] < start &&
-      (coverBehind(c, target) || dropHere(c, target))
-    )
-      target = null;
-    // Reached a point in the open (a rush end, a corner stop) and still
-    // exposed: that point is done with; find real cover.
-    if (target && I.coverKind[c.i] === 1 && dist(c.x, c.z, target.x, target.z) < 1.3 && c.contact)
-      target = null;
-    var fresh = !target;
-    if (fresh) {
-      target = pickCover(c);
-      // dropNotBack: not back to it; down where he is.
-      if (dropHere(c, target)) target = { x: c.x, z: c.z, stance: 'prone', drop: true };
-    }
-    return { target: target, fresh: fresh, dropHeld: !!held && fresh };
-  }
   function enRoute(c) {
     var f = c.rt.f,
       i = c.i;
@@ -1451,7 +1402,7 @@
       min: 1.4,
       hard: true,
       when: function (c) {
-        return withdrawing(c);
+        return c.isolated || c.sawWithdraw || (c.task && c.task.roleCode === TASK.withdraw);
       },
       score: function (c) {
         return c.task && c.task.roleCode === TASK.withdraw ? 1.12 : 1.05;
@@ -1549,18 +1500,6 @@
           var ms = pickCover(c);
           if (ms && dist(ms.x, ms.z, c.casualty.x, c.casualty.z) > c.casualty.d) return 0;
         }
-        /* withdrawCover: withdrawing, no cover back from his rally point:
-           judged on the destination the run would take (coverChoice), the
-           spot he holds included, ahead of the holding and en-route rules. */
-        if (
-          c.rt.flags.withdrawCover !== false &&
-          withdrawing(c) &&
-          undoesWithdrawal(
-            c,
-            coverChoice(c, c.rt.actionName[c.i] === 'cover' ? c.rt.f.actionStart[c.i] : c.t).target
-          )
-        )
-          return 0;
         if (holdingSpot(c)) return 0.92;
         // Halfway there: a run he started is a run he finishes.
         if (enRoute(c)) return 1.0;
@@ -1601,10 +1540,33 @@
         var rt = c.rt,
           f = rt.f,
           I = rt.i;
-        var ch = coverChoice(c, f.actionStart[c.i]),
-          target = ch.target;
-        if (ch.dropHeld) f.coverSetAt[c.i] = 0;
-        if (ch.fresh && target) commitSpot(c, target);
+        var target = heldSpot(c);
+        /* dropNotBack: a spot he took before this cover began (his last
+           cover, a stop on the way) is weighed as a fresh one: he does not
+           run back to it unless he is under fire. It was what the score had
+           not looked at: it chose cover for a spot ahead or aside, and the
+           run took him back 17 m to the trench he had left. */
+        if (
+          target &&
+          rt.flags.dropNotBack !== false &&
+          f.coverSince[c.i] < f.actionStart[c.i] &&
+          (coverBehind(c, target) || dropHere(c, target))
+        ) {
+          f.coverSetAt[c.i] = 0;
+          target = null;
+        }
+        // Reached a point in the open (a rush end, a corner stop) and still
+        // exposed: that point is done with; find real cover.
+        if (target && I.coverKind[c.i] === 1 && dist(c.x, c.z, target.x, target.z) < 1.3 && c.contact) {
+          f.coverSetAt[c.i] = 0;
+          target = null;
+        }
+        if (!target) {
+          target = pickCover(c);
+          // dropNotBack: not back to it; down where he is.
+          if (dropHere(c, target)) target = { x: c.x, z: c.z, stance: 'prone', drop: true };
+          if (target) commitSpot(c, target);
+        }
         if (!target) {
           rt.hold(c.i);
           return;
