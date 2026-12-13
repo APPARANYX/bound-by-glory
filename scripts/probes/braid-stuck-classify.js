@@ -4,22 +4,33 @@
  * in his first failing 8 s window, so that genuine stalls can be told from
  * reversals and detours with evidence.
  *
- *   stall    he barely moved (under 2 m of travel) though he meant to move
- *   flip     he went back and forth between the same two goals or actions
- *            three times or more: a decision that cannot settle
- *   react    one reversal, within 1.5 s of an event that explains it: shot
- *            at, his nerve went, first contact, a grenade, a casualty, a new
- *            task from his squad
- *   detour   one action and one goal (within 3 m) all along: the way there
+ *   nerve    the window includes his break action (his nerve went): he ran
+ *            or crawled back, then on. Tested first.
+ *   stall    under 2 m of travel in the window though he meant to move
+ *   flip     back to an earlier goal (within 3 m) or an earlier action at
+ *            least twice (A B A B): a decision that cannot settle
+ *   detour   one action and one goal (within 3 m) throughout: the way there
  *            went round and came back past where he was
+ *   react    the first change of goal or action within 1.5 s of an event
+ *            that explains it: shot at, first contact, a grenade, a
+ *            casualty, a new task from his squad
  *   other    none of these
+ *
+ * The labels are tested in that order; the first that applies is his.
  *
  * The window and the stuck/frozen tests are the audit's (8 s sliding, a hold,
  * going down or death restarts it; goal over 3 m; net under 1 m; frozen under
  * 0.4 m with a reachable goal). Its stuck and frozen counts are printed for
  * comparison with braid-stuck-audit.js.
  *
+ * The 13 battles are the audit's. The sweep is 20 more: the meeting 3,
+ * defense, village and strongpoint cases on seeds 1, 2, 4 and 5, and the
+ * countryside case on seeds 2, 4, 5 and 6 (seed 1 is countryside-1 above).
+ *
  *   node scripts/probes/braid-stuck-classify.js [--seconds 600] [--case id] [--seed n] [--json]
+ *   node scripts/probes/braid-stuck-classify.js --sweep-jobs   (the 20 as --case/--seed lines)
+ *   node scripts/probes/braid-stuck-classify.js --sum <dir>    (totals of saved --json runs)
+ *   node scripts/probes/braid-stuck-classify.js --self-test
  */
 'use strict';
 
@@ -152,10 +163,10 @@ function goalOf(battle, body, intent) {
   return { x: intent.x, z: intent.z, status: 'requested' };
 }
 
-// Count switches between members of the sequence that return to an earlier value.
+// How often a sequence (no two neighbours equal) comes back to the value two before: A B A B is 2.
 function returns(seq) {
   var n = 0;
-  for (var k = 2; k < seq.length; k++) if (seq[k] === seq[k - 2] && seq[k] !== seq[k - 1]) n++;
+  for (var k = 2; k < seq.length; k++) if (seq[k] === seq[k - 2]) n++;
   return n;
 }
 
@@ -176,13 +187,11 @@ function classify(win, ev) {
     }
     if (!goals.length || goals[goals.length - 1] !== ci) goals.push(ci);
   });
-  if (gross < 2) return { kind: 'stall', gross: gross, acts: acts, goals: clusters.length };
-  if (returns(goals) >= 1 && goals.length >= 4)
-    return { kind: 'flip', gross: gross, acts: acts, goals: clusters.length };
-  if (returns(acts) >= 1 && acts.length >= 4)
-    return { kind: 'flip', gross: gross, acts: acts, goals: clusters.length };
-  if (acts.length === 1 && clusters.length === 1)
-    return { kind: 'detour', gross: gross, acts: acts, goals: 1 };
+  var base = { gross: gross, acts: acts, goals: clusters.length };
+  if (acts.indexOf('break') >= 0) return Object.assign({ kind: 'nerve' }, base);
+  if (gross < 2) return Object.assign({ kind: 'stall' }, base);
+  if (returns(goals) >= 2 || returns(acts) >= 2) return Object.assign({ kind: 'flip' }, base);
+  if (acts.length === 1 && clusters.length === 1) return Object.assign({ kind: 'detour' }, base);
   // The first change of goal or action: what happened around it?
   var t0 = null;
   for (var j = 1; j < win.length && t0 === null; j++)
@@ -194,7 +203,7 @@ function classify(win, ev) {
   var why = null;
   if (t0 !== null)
     for (var e = 0; e < ev.length && !why; e++) if (Math.abs(ev[e].t - t0) <= 1.5) why = ev[e].what;
-  return { kind: why ? 'react' : 'other', why: why, gross: gross, acts: acts, goals: clusters.length };
+  return Object.assign({ kind: why ? 'react' : 'other', why: why }, base);
 }
 
 function runCase(label, options) {
@@ -281,6 +290,115 @@ function runCase(label, options) {
     byKind: byKind,
     records: out.records
   };
+}
+
+function selfTest() {
+  var assert = require('node:assert/strict'),
+    n = 0;
+  // A window: one sample a tick, moving along x, toward a goal at (gx, 0), in action a.
+  function win(steps) {
+    var out = [],
+      t = 0;
+    steps.forEach(function (st) {
+      for (var k = 0; k < st.n; k++) {
+        out.push({ t: t, x: st.x0 + (st.x1 - st.x0) * (k / st.n), z: 0, gx: st.gx, gz: 0, action: st.a });
+        t += 0.1;
+      }
+    });
+    return out;
+  }
+  function is(label, w, ev, kind, why) {
+    var c = classify(w, ev || []);
+    assert.equal(c.kind, kind, label + ': ' + c.kind);
+    if (why !== undefined) assert.equal(c.why || null, why, label + ' (why)');
+    n++;
+  }
+  is(
+    'nerve is tested first, even when he barely moved',
+    win([
+      { n: 40, x0: 0, x1: 0.5, gx: 9, a: 'break' },
+      { n: 41, x0: 0.5, x1: 0.6, gx: 9, a: 'cover' }
+    ]),
+    [],
+    'nerve'
+  );
+  is('stall', win([{ n: 81, x0: 0, x1: 1.5, gx: 9, a: 'bound' }]), [], 'stall');
+  var abab = [
+    { n: 20, x0: 0, x1: 4, gx: 10, a: 'clear' },
+    { n: 20, x0: 4, x1: 0, gx: -10, a: 'clear' },
+    { n: 20, x0: 0, x1: 4, gx: 10, a: 'clear' },
+    { n: 21, x0: 4, x1: 0.5, gx: -10, a: 'clear' }
+  ];
+  is('flip: goals A B A B', win(abab), [], 'flip');
+  is(
+    'A B A C is not a flip (one return)',
+    win([
+      { n: 20, x0: 0, x1: 4, gx: 10, a: 'support' },
+      { n: 20, x0: 4, x1: 0, gx: -10, a: 'cover' },
+      { n: 20, x0: 0, x1: 4, gx: 10, a: 'support' },
+      { n: 21, x0: 4, x1: 0.5, gx: 30, a: 'advance' }
+    ]),
+    [],
+    'other'
+  );
+  is(
+    'detour: one goal, one action',
+    win([
+      { n: 40, x0: 0, x1: 5, gx: 20, a: 'cover' },
+      { n: 41, x0: 5, x1: 0.5, gx: 20, a: 'cover' }
+    ]),
+    [],
+    'detour'
+  );
+  var rev = [
+    { n: 40, x0: 0, x1: 5, gx: 20, a: 'support' },
+    { n: 41, x0: 5, x1: 0.5, gx: -10, a: 'cover' }
+  ];
+  is('react: shot at 0.5 s before he turned', win(rev), [{ t: 3.5, what: 'shot at' }], 'react', 'shot at');
+  is('other: the same reversal, the event 3.5 s before it', win(rev), [{ t: 0.5, what: 'shot at' }], 'other');
+  assert.equal(returns([0, 1, 0, 1]), 2);
+  assert.equal(returns([0, 1, 0, 2]), 1);
+  console.log('PASS ' + n + ' classifier self-tests');
+}
+var SWEEP = [];
+['meeting-3', 'defense-7-5v5', 'village-7-3v3', 'strongpoint-7-3v3'].forEach(function (c) {
+  [1, 2, 4, 5].forEach(function (sd) {
+    SWEEP.push([c, sd]);
+  });
+});
+[2, 4, 5, 6].forEach(function (sd) {
+  SWEEP.push(['countryside-7', sd]);
+});
+var sumDir = value('sum', '');
+if (args.indexOf('--self-test') >= 0) {
+  selfTest();
+  process.exit(0);
+} else if (args.indexOf('--sweep-jobs') >= 0) {
+  SWEEP.forEach(function (j) {
+    console.log('--case ' + j[0] + ' --seed ' + j[1]);
+  });
+  process.exit(0);
+} else if (sumDir) {
+  var fs = require('fs'),
+    tot = { battles: 0, stuck: 0, frozen: 0, passing: 0, byKind: Object.create(null) };
+  fs.readdirSync(sumDir)
+    .filter(function (f) {
+      return /\.json$/.test(f);
+    })
+    .sort()
+    .forEach(function (f) {
+      JSON.parse(fs.readFileSync(path.join(sumDir, f))).results.forEach(function (r) {
+        tot.battles++;
+        tot.stuck += r.stuck;
+        tot.frozen += r.frozen;
+        if (r.stuck <= 2 && r.frozen === 0) tot.passing++;
+        Object.keys(r.byKind).forEach(function (k) {
+          tot.byKind[k] = (tot.byKind[k] || 0) + r.byKind[k];
+        });
+      });
+    });
+  console.log(JSON.stringify(tot));
+  process.exit(0);
 }
 
 var results = CASES.filter(function (c) {
