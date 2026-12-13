@@ -18,7 +18,8 @@
      unlock-single  none passed; relaxing one gate alone would let some candidate through it (unlockBy counts each)
      unlock-pair    only a pair would (unlockPair)
      locked         three or more gates hold every candidate
-   blockedLateBy counts the blocked-late searches by their commonest later failure. */
+   blockedLateBy counts the blocked-late searches by their commonest later failure.
+   underFireSearches / underFireClass: the searches by a man under fire but not pinned (#879 U, ?coverUnderFire). */
 (function (root) {
   var c;
   function bump(map, key, n) {
@@ -39,7 +40,9 @@
       unlockBy: {},
       unlockPair: {},
       blockedLateBy: {},
-      late: {}
+      late: {},
+      underFireSearches: 0,
+      underFireClass: {}
     });
   }
   function record(r, stage, code, tally) {
@@ -66,34 +69,45 @@
       bump(r.noCandidateBy, worst || 'no-slot-near');
     }
     var cc = tally && tally.cooc,
-      out = (tally && tally.outcome) || code;
-    if (!cc) return;
+      out = (tally && tally.outcome) || code,
+      cls = classOf(r, cc, out);
+    if (cls) bump(r.searchClass, cls);
+    /* #879 U: the men taking fire without being pinned, whom ?coverUnderFire searches like suppressed men. */
+    if (tally && tally.underFire) {
+      r.underFireSearches++;
+      if (cls) bump(r.underFireClass, cls);
+    }
+  }
+  function classOf(r, cc, out) {
+    if (!cc) return null;
     Object.keys(cc.late).forEach(function (k) {
       bump(r.late, k, cc.late[k]);
     });
-    if (out === 'selected' || out === 'incumbent-preferred') return bump(r.searchClass, 'selected');
-    if (!cc.candidates) return bump(r.searchClass, 'no-candidate');
+    if (out === 'selected' || out === 'incumbent-preferred') return 'selected';
+    if (!cc.candidates) return 'no-candidate';
     if (cc.geometricPass) {
       var lateWorst = null;
       Object.keys(cc.late).forEach(function (k) {
         if (k !== 'qualified' && (!lateWorst || cc.late[k] > cc.late[lateWorst])) lateWorst = k;
       });
-      bump(r.searchClass, 'blocked-late');
-      return bump(r.blockedLateBy, lateWorst || (cc.late.qualified ? 'qualified-not-taken' : 'unknown'));
+      bump(r.blockedLateBy, lateWorst || (cc.late.qualified ? 'qualified-not-taken' : 'unknown'));
+      return 'blocked-late';
     }
     var singles = Object.keys(cc.single),
       pairs = Object.keys(cc.pair);
     if (singles.length) {
-      bump(r.searchClass, 'unlock-single');
       singles.forEach(function (k) {
         bump(r.unlockBy, k);
       });
-    } else if (pairs.length) {
-      bump(r.searchClass, 'unlock-pair');
+      return 'unlock-single';
+    }
+    if (pairs.length) {
       pairs.forEach(function (k) {
         bump(r.unlockPair, k);
       });
-    } else bump(r.searchClass, 'locked');
+      return 'unlock-pair';
+    }
+    return 'locked';
   }
   (root.BattleProbes = root.BattleProbes || {})['cover-eligibility'] = {
     every: 0,

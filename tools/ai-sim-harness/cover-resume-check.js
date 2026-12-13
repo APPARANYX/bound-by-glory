@@ -9,6 +9,8 @@ const crypto = require('node:crypto');
 const { range } = require('./fixtures/soldier-skills-lab-fixture');
 
 const RESUME = 'soldier-skill:take-cover:resume';
+/* The main snapshots below predate later behaviour changes, so those flags go off too (#879 U: ?coverUnderFire). */
+const LATER_OFF = '&coverUnderFire=0';
 let n = 0;
 function test(name, fn) {
   fn();
@@ -214,7 +216,7 @@ test('cowered mid-bound, he keeps his own cover through it and goes on when it e
 });
 test('?coverResumeReaction=0: the cower releases it, as on main; ?coverResume=0 too', () => {
   for (const flag of ['&coverResumeReaction=0', '&coverResume=0']) {
-    const r = cowered(flag);
+    const r = cowered(flag + LATER_OFF);
     assert.ok(r.reasons.has('rattled under fire'), flag + ': fixture: he cowered');
     assert.deepEqual([...r.duringCower], [null], flag + ': released as he went to ground');
     assert.ok(!r.reasons.has(RESUME) && !r.reached, flag + ': no resume, no arrival');
@@ -252,7 +254,7 @@ function offSnapshots() {
     }
     return crypto.createHash('sha256').update(JSON.stringify(out)).digest('hex');
   }
-  const lone = range('labMode=soldier&labRole=rifleman&labPin=4&labPinAt=20&coverResume=0', {
+  const lone = range('labMode=soldier&labRole=rifleman&labPin=4&labPinAt=20&coverResume=0' + LATER_OFF, {
     controller: true
   });
   lone.lab.configure({ targetDistanceM: 120, coverOffsetM: 100 });
@@ -261,7 +263,7 @@ function offSnapshots() {
   if (!lone.root.BattleTacticalController.controls(lone.sim, lone.sim.rosterOf('us')[0].squad))
     lone.root.BattleModules.runHook('onBattleStart', lone.sim, {});
   const pinned = new Set(),
-    sq = range('labMode=squad&coverResume=0', { controller: true });
+    sq = range('labMode=squad&coverResume=0' + LATER_OFF, { controller: true });
   return {
     lonePinned: frames(lone, 500),
     squadPinned: frames(sq, 300, w => {

@@ -40,6 +40,15 @@
   var COVER_RESUME = !(
     typeof location !== 'undefined' && /[?&]coverResume=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
   );
+  /* #879 item 2 (Kit's #926 co-occurrence, 9 battles): a suppressed man already searches without the order-line test
+     and takes shelter that is not a fighting position (evade); a man taking fire but not pinned searched like a calm
+     one, so his candidates died on the order line and standing LOS. Under fire (the existing underFireNow: pinned, or
+     incoming fire in the return-fire window) he now searches as a suppressed man does. The assault forward guard
+     (module 44) is unchanged. ?coverUnderFire=0 restores the calm search for him. */
+  var COVER_UNDER_FIRE = !(
+    typeof location !== 'undefined' &&
+    /[?&]coverUnderFire=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
+  );
   /* #924 diagnosis (Kit, 9 battles): of the 26 pinned men who reached no cover, 15 lost it to a cower or freeze, which
      released his own cover as he went to ground. A cower or freeze is an involuntary halt like a pin, so he keeps the
      record through it and its end, and resumes when he can move. Flee and rage still release it: he leaves.
@@ -2442,7 +2451,9 @@
       return false;
     }
     var p = posOf(s),
-      suppressed = s.suppressedUntil > battle.time,
+      pinned = s.suppressedUntil > battle.time,
+      /* Pinned, or under fire with ?coverUnderFire on: any shelter, no order-line test (see COVER_UNDER_FIRE). */
+      pressed = pinned || (COVER_UNDER_FIRE && underFireNow(s, battle)),
       goal = s._fireteamDestination || s.orderDestination || posOf(threat),
       dx = goal.x - p.x,
       dz = goal.z - p.z,
@@ -2453,15 +2464,16 @@
       dz = goal.z - p.z;
       length = Math.hypot(dx, dz);
     }
-    var forward = !suppressed && length > 0 ? { x: dx / length, z: dz / length } : null,
-      tally = typeof E === 'function' ? {} : null,
+    var forward = !pressed && length > 0 ? { x: dx / length, z: dz / length } : null,
+      /* For the probe: was he under fire without being pinned (the men COVER_UNDER_FIRE is for)? */
+      tally = typeof E === 'function' ? { underFire: !pinned && underFireNow(s, battle) } : null,
       cover = findCover(s, battle, {
         threat: threat,
         personalTarget: threat === s.target,
         maxRange: COVER_TUNING.maxRange,
         forward: forward,
         notBehind: forward && { axis: forward, allow: 0 },
-        evade: suppressed,
+        evade: pressed,
         preferFire: threat === s.target && SA().isMachineGun(s),
         tally: tally
       });
