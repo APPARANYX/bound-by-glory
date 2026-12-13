@@ -9,8 +9,13 @@
  * cutoff), round and round, each battle's men in the order: frozen records
  * first, then stuck, each by time; a man is taken once. Until N men.
  *
- *   node scripts/probes/braid-stuck-trace.js --sample <dir> [--n 20]
- *   node scripts/probes/braid-stuck-trace.js --case <id> --id <man> --t <s> [--before 12] [--after 6] [--json]
+ * Observe-only: the probe reads the man's context (Tactics.context) every
+ * tick, and context writes his contact memory (f.contactAt); the probe puts
+ * it back. --verify reruns the battle untraced and checks the traced man's
+ * per-tick position and every body's end state are identical.
+ *
+ *   node scripts/probes/braid-stuck-trace.js --sample <dir> [--n 20] [--verify]
+ *   node scripts/probes/braid-stuck-trace.js --case <id> --id <man> --t <s> [--before 12] [--after 6] [--json] [--verify]
  */
 'use strict';
 
@@ -78,14 +83,52 @@ function sample(dir, n) {
   return out;
 }
 
-function trace(label, id, tFail, before, after) {
+function caseOpts(label) {
   var opts = null;
   ORDER.forEach(function (o) {
     if (o[0] === label) opts = o[1];
   });
   if (!opts) throw new Error('unknown case ' + label);
+  return opts;
+}
+// Every body's position, hit points and action, exactly: the battle's state for --verify.
+function stateKey(b) {
+  return b.order
+    .map(function (id) {
+      var m = b.bodies[id];
+      return id + ':' + m.x + ',' + m.z + ',' + m.hp + ',' + (m.alive ? b.rt.actionName[m.idx] : 'dead');
+    })
+    .join(';');
+}
+// The same battle untraced, to the trace's end: the man's per-tick position from t0, and the end state.
+function untraced(label, id, t0, t1) {
   var World = require(path.join(root, 'braid', 'world.js'));
-  var b = World.createBattle(Object.assign({ duration: 600 }, opts)),
+  var b = World.createBattle(Object.assign({ duration: 600 }, caseOpts(label))),
+    m = b.bodies[id],
+    pos = [];
+  while (!b.ended && b.time < t1) {
+    b.step();
+    if (b.time >= t0) pos.push(m.x + ',' + m.z);
+  }
+  return { pos: pos, end: stateKey(b) };
+}
+function verify(tr) {
+  var u = untraced(tr.battle, tr.id, tr.t0, tr.t1);
+  var n = Math.min(u.pos.length, tr.pos.length),
+    k = 0;
+  while (k < n && u.pos[k] === tr.pos[k]) k++;
+  var same = k === n && u.pos.length === tr.pos.length && u.end === tr.end;
+  return {
+    ok: same,
+    ticks: n,
+    firstDiff: k < n ? tr.rows[k].t : null,
+    endSame: u.end === tr.end
+  };
+}
+
+function trace(label, id, tFail, before, after) {
+  var World = require(path.join(root, 'braid', 'world.js'));
+  var b = World.createBattle(Object.assign({ duration: 600 }, caseOpts(label))),
     rt = b.rt,
     m = b.bodies[id];
   if (!m) throw new Error('no man ' + id);
@@ -119,12 +162,21 @@ function trace(label, id, tFail, before, after) {
     return oHold.apply(this, arguments);
   };
   var rows = [],
+    pos = [],
     travel = 0,
     px = null,
     pz = null;
+  // Tactics.context writes his contact memory; read it and put it back.
+  function look() {
+    var keep = rt.f.contactAt[i],
+      c = rt.tactics.context(rt, i);
+    rt.f.contactAt[i] = keep;
+    return c;
+  }
   while (!b.ended && b.time < t1) {
     b.step();
     if (b.time < t0) continue;
+    pos.push(m.x + ',' + m.z);
     if (px !== null) travel += Math.hypot(m.x - px, m.z - pz);
     px = m.x;
     pz = m.z;
@@ -132,7 +184,7 @@ function trace(label, id, tFail, before, after) {
       gr = rt.goalResults[i],
       tk = rt.tasks[i],
       sq = rt.i.parent[i],
-      c = m.alive && !m.downed ? rt.tactics.context(rt, i) : null;
+      c = m.alive && !m.downed ? look() : null;
     var goal = it && it.move ? { x: it.x, z: it.z } : null;
     if (goal && gr && gr.requestedX === it.x && gr.requestedZ === it.z && gr.status === 'accepted')
       goal = { x: gr.x, z: gr.z, repaired: Math.hypot(gr.x - it.x, gr.z - it.z) > 0.05 };
@@ -217,7 +269,13 @@ function trace(label, id, tFail, before, after) {
     last.n++;
     if (r.moving) last.movingTicks++;
   });
-  return { battle: label, id: id, t: tFail, rows: rows, segments: segs };
+  var out = { battle: label, id: id, t: tFail, rows: rows, segments: segs };
+  // For --verify only (not in the JSON).
+  Object.defineProperty(out, 'pos', { value: pos });
+  Object.defineProperty(out, 'end', { value: stateKey(b) });
+  Object.defineProperty(out, 't0', { value: t0 });
+  Object.defineProperty(out, 't1', { value: t1 });
+  return out;
 }
 
 function show(tr) {
@@ -283,13 +341,39 @@ function show(tr) {
   });
 }
 
+var doVerify = args.indexOf('--verify') >= 0;
+function verdict(tr) {
+  var v = verify(tr);
+  return (
+    (v.ok ? 'PASS' : 'FAIL') +
+    ' observe-only ' +
+    tr.battle +
+    ' ' +
+    tr.id +
+    ': ' +
+    v.ticks +
+    ' ticks' +
+    (v.firstDiff !== null ? ', first difference at ' + v.firstDiff + ' s' : '') +
+    (v.endSame ? ', end state identical' : ', END STATE DIFFERS')
+  );
+}
 if (value('sample', '')) {
-  var list = sample(value('sample', ''), +value('n', 20));
+  var list = sample(value('sample', ''), +value('n', 20)),
+    bad = 0;
   list.forEach(function (x, k) {
     console.log(
       k + 1 + '\t' + x.battle + '\t' + x.id + '\t' + x.t + '\t' + x.kind + '\t' + x.action + '/' + x.mode
     );
+    if (doVerify) {
+      var line = verdict(trace(x.battle, x.id, x.t, +value('before', 12), +value('after', 6)));
+      if (line.indexOf('FAIL') === 0) bad++;
+      console.log('  ' + line);
+    }
   });
+  if (doVerify) {
+    console.log(bad + ' observe-only failures in ' + list.length + ' traces');
+    if (bad) process.exitCode = 1;
+  }
 } else {
   var tr = trace(
     value('case', ''),
@@ -300,4 +384,9 @@ if (value('sample', '')) {
   );
   if (args.indexOf('--json') >= 0) console.log(JSON.stringify(tr));
   else show(tr);
+  if (doVerify) {
+    var line = verdict(tr);
+    console.log(line);
+    if (line.indexOf('FAIL') === 0) process.exitCode = 1;
+  }
 }
