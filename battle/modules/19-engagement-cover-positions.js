@@ -768,8 +768,33 @@
         dist(path[path.length - 1].x, path[path.length - 1].z, to.x, to.z) <= 0.35
       );
     }
+    var LATE_GATES = {
+      'lower-ranked-slot': 1,
+      'no-standing-los': 1,
+      'no-standing-muzzle-line': 1,
+      'path-unreachable': 1
+    };
+    function bumpCount(map, key) {
+      map[key] = (map[key] || 0) + 1;
+    }
+    /* findCover's geometric choice gates for one candidate, every one it fails (observe-only; same tests). */
+    function geometricFails(s, battle, pt, target, opts, leads) {
+      var out = [],
+        p = posOf(s),
+        G = root.BattleAssaultForwardGuard,
+        anchor = s.orderDestination || (s.squad && s.squad.orderAnchor),
+        back = opts.notBehind;
+      if (G && G.forwardOk && !G.forwardOk(s, battle, pt)) out.push('forward-guard');
+      if (leads && anchor && dist(pt.x, pt.z, anchor.x, anchor.z) > 18) out.push('leader-anchor-limit');
+      if (dist(pt.x, pt.z, posOf(target).x, posOf(target).z) < (opts.minEnemyDistance || 12))
+        out.push('target-too-close');
+      if (back && (pt.x - p.x) * back.axis.x + (pt.z - p.z) * back.axis.z < -back.allow)
+        out.push('behind-order-line');
+      return out;
+    }
     function findCover(s, battle, opts) {
       opts = opts || {};
+      var cooc = null;
       var target = opts.threat || s.target;
       /* The causal observer receives outcomes of *actual* eligibility gates.
        Nothing is recomputed and the decision is unchanged without a probe. */
@@ -782,6 +807,7 @@
       }
       function rejected(code) {
         if (rejections) rejections[code] = (rejections[code] || 0) + 1;
+        if (cooc && LATE_GATES[code]) bumpCount(cooc.late, code);
       }
       function observed(code, goal) {
         if (tally) tally.outcome = code;
@@ -799,6 +825,12 @@
         best = null,
         bestScore = -Infinity,
         leads = SA().isLeader(s);
+      /* #879 item 2 (observe-only, take-cover's probe tally only): which of the geometric choice gates each candidate
+         fails, all of them rather than the first, and for those that pass them how the later gates went. Pure reads
+         only (the forward guard's counter-free answer); unreachable-memory and the line/path gates are not re-run. */
+      cooc = tally
+        ? (tally.cooc = { candidates: candidates.length, geometricPass: 0, single: {}, pair: {}, late: {} })
+        : null;
       for (var i = 0; i < candidates.length; i++) {
         var pt = candidates[i],
           moveD = pt.distance;
@@ -856,7 +888,15 @@
         }
         bestScore = score;
         best = pt;
+        if (cooc) bumpCount(cooc.late, 'qualified');
       }
+      if (cooc)
+        for (var k = 0; k < candidates.length; k++) {
+          var fails = geometricFails(s, battle, candidates[k], target, opts, leads);
+          if (!fails.length) cooc.geometricPass++;
+          else if (fails.length === 1) bumpCount(cooc.single, fails[0]);
+          else if (fails.length === 2) bumpCount(cooc.pair, fails.join('+'));
+        }
       var incumbent = state(s).state === 'bound' && state(s).cover,
         claim = currentCover(s, battle);
       if (

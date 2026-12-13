@@ -10,7 +10,15 @@
              no-standing-muzzle-line, path-unreachable)
      outcome selected, incumbent-preferred, no-viable-cover, reservation-failed, no-target
    Reports per side and in total: pre-gate counts (cadence apart), searches and outcomes, summed filter and choice
-   counts, and how many searches found no candidate at all, by the filter that removed the most slots. */
+   counts, and how many searches found no candidate at all, by the filter that removed the most slots.
+   Gate co-occurrence (tally.cooc): every geometric choice gate each candidate fails (forward-guard,
+   leader-anchor-limit, target-too-close, behind-order-line), and how the later gates went for those that pass them.
+   Each failed search with candidates is classed:
+     blocked-late   some candidate passed the geometric gates, then failed standing LOS, muzzle line or path
+     unlock-single  none passed; relaxing one gate alone would let some candidate through it (unlockBy counts each)
+     unlock-pair    only a pair would (unlockPair)
+     locked         three or more gates hold every candidate
+   blockedLateBy counts the blocked-late searches by their commonest later failure. */
 (function (root) {
   var c;
   function bump(map, key, n) {
@@ -26,7 +34,12 @@
       choice: {},
       noCandidate: 0,
       noCandidateBy: {},
-      noObstacleNear: 0
+      noObstacleNear: 0,
+      searchClass: {},
+      unlockBy: {},
+      unlockPair: {},
+      blockedLateBy: {},
+      late: {}
     });
   }
   function record(r, stage, code, tally) {
@@ -52,6 +65,35 @@
       r.noCandidate++;
       bump(r.noCandidateBy, worst || 'no-slot-near');
     }
+    var cc = tally && tally.cooc,
+      out = (tally && tally.outcome) || code;
+    if (!cc) return;
+    Object.keys(cc.late).forEach(function (k) {
+      bump(r.late, k, cc.late[k]);
+    });
+    if (out === 'selected' || out === 'incumbent-preferred') return bump(r.searchClass, 'selected');
+    if (!cc.candidates) return bump(r.searchClass, 'no-candidate');
+    if (cc.geometricPass) {
+      var lateWorst = null;
+      Object.keys(cc.late).forEach(function (k) {
+        if (k !== 'qualified' && (!lateWorst || cc.late[k] > cc.late[lateWorst])) lateWorst = k;
+      });
+      bump(r.searchClass, 'blocked-late');
+      return bump(r.blockedLateBy, lateWorst || (cc.late.qualified ? 'qualified-not-taken' : 'unknown'));
+    }
+    var singles = Object.keys(cc.single),
+      pairs = Object.keys(cc.pair);
+    if (singles.length) {
+      bump(r.searchClass, 'unlock-single');
+      singles.forEach(function (k) {
+        bump(r.unlockBy, k);
+      });
+    } else if (pairs.length) {
+      bump(r.searchClass, 'unlock-pair');
+      pairs.forEach(function (k) {
+        bump(r.unlockPair, k);
+      });
+    } else bump(r.searchClass, 'locked');
   }
   (root.BattleProbes = root.BattleProbes || {})['cover-eligibility'] = {
     every: 0,
