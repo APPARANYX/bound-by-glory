@@ -1122,6 +1122,20 @@
         return;
       }
     }
+    /* nadeWait: outside the 13 m of a grenade he knows is about to go off,
+       he does not set off on a way that crosses it: he waits for the burst.
+       Going for it, the grenade action turning him away from it, and going
+       for it again, was the to and fro at doors a squad had fragged. */
+    var f0 = c.rt.f;
+    if (
+      c.rt.flags.nadeWait !== false &&
+      f0.grenBlowAt[i] > c.t &&
+      dist(c.x, c.z, f0.grenX[i], f0.grenZ[i]) >= 13 &&
+      segmentPointDistance(c.x, c.z, x, z, f0.grenX[i], f0.grenZ[i]) < 13
+    ) {
+      c.rt.hold(i);
+      return;
+    }
     var entry = houseEntry(c, x, z);
     if (entry === 'look') {
       c.rt.hold(i);
@@ -1428,6 +1442,19 @@
            back, was the back-and-forth around contested farmhouses. Only a
            grenade or panic takes him out of it. */
         if (c.task && c.task.roleCode === TASK.clear) return 0;
+        /* careCommit: going for a man down, or hauling him to shelter, he
+           does not break off to take cover himself: the haul is his way
+           into cover, and breaking off, then going back for him, was the to
+           and fro. */
+        if (
+          c.rt.flags.careCommit !== false &&
+          c.rt.actionName[c.i] === 'drag' &&
+          c.casualty &&
+          c.casualty.downed &&
+          c.rt.i.drag[c.i] === c.casualty.sub &&
+          c.casualty.d <= 15
+        )
+          return 0;
         /* A medic going to a man who is down takes cover on the way only
            while still far off and under fire; the last 20 m he just goes. */
         if (c.role === ROLE.medic && c.casualty && c.casualty.downed && (c.casualty.d <= 20 || !c.underFire))
@@ -1896,7 +1923,12 @@
            patchUp) waits for a quiet moment; his own, when it bleeds
            badly (selfAid), does not. */
         if (!(cs.bleed > 0.05 || cs.hurt)) return false;
-        return !c.underFire || (cs.sub === c.i && cs.bleed > 0.15);
+        if (cs.sub === c.i && cs.bleed > 0.15) return true;
+        /* patchQuiet: quiet is out of contact too. In contact, not shot at
+           for a moment, he went to patch a man and the cover action took
+           him back at the next sighting, and so on. */
+        if (c.rt.flags.patchQuiet !== false && c.contact && cs.sub !== c.i) return false;
+        return !c.underFire;
       },
       score: function (c) {
         var cs = c.casualty;

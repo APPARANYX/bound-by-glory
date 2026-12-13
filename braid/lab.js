@@ -433,7 +433,10 @@
         dragFollow: true,
         casualtyKeep: true,
         haulDone: true,
-        roomOne: true
+        roomOne: true,
+        careCommit: true,
+        patchQuiet: true,
+        nadeWait: true
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -477,6 +480,9 @@
       else if (v === 'no-casualty-keep') flags.casualtyKeep = false;
       else if (v === 'no-haul-done') flags.haulDone = false;
       else if (v === 'no-room-one') flags.roomOne = false;
+      else if (v === 'no-care-commit') flags.careCommit = false;
+      else if (v === 'no-patch-quiet') flags.patchQuiet = false;
+      else if (v === 'no-nade-wait') flags.nadeWait = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
@@ -524,7 +530,10 @@
       dragFollow: flags.dragFollow,
       casualtyKeep: flags.casualtyKeep,
       haulDone: flags.haulDone,
-      roomOne: flags.roomOne
+      roomOne: flags.roomOne,
+      careCommit: flags.careCommit,
+      patchQuiet: flags.patchQuiet,
+      nadeWait: flags.nadeWait
     });
   }
 

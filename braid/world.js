@@ -143,6 +143,16 @@
     /* roomOne:false: the clear action's stack queue and its name keep
        their own margins (0.6 m, 0.4 m) while the action uses roomEdge's. */
     rt.flags.roomOne = opts.roomOne !== false;
+    /* careCommit:false: a man going for or hauling a casualty breaks off
+       for cover whenever cover outscores the drag. On: not while he is on it. */
+    rt.flags.careCommit = opts.careCommit !== false;
+    /* patchQuiet:false: a medic goes to patch a man on his feet whenever he
+       is not under fire himself. On: only out of contact. */
+    rt.flags.patchQuiet = opts.patchQuiet !== false;
+    /* nadeWait:false: a man outside a live grenade's 13 m sets off on a way
+       across it (and the grenade action turns him back). On: he waits for
+       the burst. */
+    rt.flags.nadeWait = opts.nadeWait !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped

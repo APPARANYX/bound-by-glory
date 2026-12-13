@@ -3,7 +3,7 @@
  * with its off flag: cornerWait, pressOn, breakDrop, boundOnFire,
  * windowThrow, wallGrenade, downedClear, arrivedHold, dropNotBack, roomEdge,
  * rushKneel, isolatedDrop, medicOnWay, clearOfCasualty, trackBack, haulDone,
- * dragFollow and casualtyKeep (settleSafe: braid-presentation and the
+ * dragFollow, casualtyKeep, careCommit, patchQuiet and nadeWait (settleSafe: braid-presentation and the
  * combat audit's post-throw ingress). Run: node scripts/probes/braid-phase2-check.js
  * Cognition frozen (rt.tactics = null); actions called on hand-built
  * contexts, as the care check does. No browser, CI or benchmark.
@@ -740,6 +740,61 @@ check('roomOne: one test of "in the room" for the action, its stack queue and it
   assert.equal(off.why, 'stack-and-enter', 'roomOne:false: named stacking');
   assert.equal(on.queued, false, 'not left waiting in the stack');
   assert.equal(off.queued, true, 'roomOne:false: still in the queue');
+});
+
+check('careCommit: going for a man down to drag him, he does not break off for cover', () => {
+  const run = opts => {
+    const { b, man, all } = field(opts);
+    const cas = all.find(m => m !== man && m.side === 0);
+    man.z = 182;
+    b.rt.f.z[man.idx] = 182;
+    b.rt.actionName[man.idx] = 'drag';
+    b.rt.i.drag[man.idx] = cas.idx;
+    return action('cover').score(
+      ctx(b, man, {
+        contact: true,
+        underFire: true,
+        task: { roleCode: 3, x: 250, z: 400, dx: 0, dz: 1 },
+        threat: { sub: -2, src: 0, x: 250, z: 242, d: 60, conf: 1, seen: b.time },
+        threatDist: 60,
+        casualty: { sub: cas.idx, x: 250, z: 190, downed: true, d: 8 }
+      })
+    );
+  };
+  assert.equal(run(), 0, 'no cover');
+  assert.ok(run({ careCommit: false }) > 1, 'careCommit:false: cover outscores the drag');
+});
+
+check('patchQuiet: in contact, a medic does not go to patch a man on his feet', () => {
+  const run = (opts, contact) => {
+    const { b, man } = field(opts);
+    return action('treat').when(
+      ctx(b, man, {
+        role: 4,
+        contact: contact,
+        underFire: false,
+        casualty: { sub: 3, x: 250, z: 160, downed: false, hurt: true, bleed: 0.1, d: 10 }
+      })
+    );
+  };
+  assert.equal(run({}, true), false, 'in contact: not now');
+  assert.equal(run({}, false), true, 'out of contact: he goes');
+  assert.equal(run({ patchQuiet: false }, true), true, 'patchQuiet:false: not under fire is quiet enough');
+});
+
+check("nadeWait: outside a live grenade's 13 m, he does not set off across it", () => {
+  const run = opts => {
+    const { b, man } = field(opts);
+    b.rt.f.grenBlowAt[man.idx] = b.time + 3;
+    b.rt.f.grenX[man.idx] = 250;
+    b.rt.f.grenZ[man.idx] = 170; // 20 m ahead of him, on his way
+    b.rt.i.move[man.idx] = 0;
+    const task = { roleCode: 1, x: 250, z: 300, r: 0, dx: 0, dz: 1 };
+    action('advance').run(ctx(b, man, { contact: false, task }));
+    return b.rt.i.move[man.idx];
+  };
+  assert.equal(run(), 0, 'he waits');
+  assert.equal(run({ nadeWait: false }), 1, 'nadeWait:false: he goes');
 });
 
 console.log(failed + ' phase 2 contract failures');
