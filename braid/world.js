@@ -153,6 +153,13 @@
        across it (and the grenade action turns him back). On: he waits for
        the burst. */
     rt.flags.nadeWait = opts.nadeWait !== false;
+    /* towardHeld:false: going from cover to cover toward a goal, the spot he
+       holds is his next hop wherever it lies. On: only if it is on his way. */
+    rt.flags.towardHeld = opts.towardHeld !== false;
+    /* haulStraight:false: the shelter a casualty is hauled to may lie across
+       a wall from him. On: only one he can be hauled to in a straight line. */
+    var HAUL_STRAIGHT = opts.haulStraight !== false;
+    rt.flags.haulStraight = HAUL_STRAIGHT;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped
@@ -728,7 +735,14 @@
             near: true
           }
         );
-      return { exposed: !res.sheltered, spot: res.spots.length ? res.spots[0] : null };
+      /* haulStraight: a shelter he can be hauled to straight, not one on
+         the far side of a wall (the haul went out by the door and round the
+         house, and stopped half way). */
+      var spot = null;
+      for (var k = 0; k < res.spots.length && !spot; k++)
+        if (!HAUL_STRAIGHT || !terrain.segmentBlocked(c.x, c.z, res.spots[k].x, res.spots[k].z, 0.3))
+          spot = res.spots[k];
+      return { exposed: !res.sheltered, spot: spot };
     };
     // Is the line between two points behind a smoke cloud now?
     rt.adapter.screened = function (ax, az, bx, bz) {

@@ -459,7 +459,9 @@
       roomOne: true,
       careCommit: true,
       patchQuiet: true,
-      nadeWait: true
+      nadeWait: true,
+      towardHeld: true,
+      haulStraight: true
     };
     this.culminated = []; // squad -> { obj, t }: the objective its attack culminated on
     this.plans = []; // force -> its committed plan (intention)

@@ -877,6 +877,16 @@
     var held = heldSpot(c);
     // Where he dropped (dropNotBack) is no place to bound to or from.
     if (held && held.drop) held = null;
+    /* towardHeld: a spot he holds is his next hop only if it is on his way,
+       or he is at it: it brings him 2 m nearer the goal, plus a quarter of
+       the way to it (a spot far off to one side gains little and, judged
+       on the gain alone, was in and out of "on his way" as he moved). The
+       spot he started the battle in, held for 10 s, sent a whole bound the
+       wrong way: 28 m back to it, then forward again. */
+    if (held && c.rt.flags.towardHeld !== false) {
+      var hd = dist(c.x, c.z, held.x, held.z);
+      if (hd > 1.3 && dist(held.x, held.z, tx, tz) > dist(c.x, c.z, tx, tz) - 2 - 0.25 * hd) held = null;
+    }
     if (held) {
       if (dist(c.x, c.z, held.x, held.z) > 1.3) return held;
       if (arriveDwell(c, 1.2, 1.8)) return held;

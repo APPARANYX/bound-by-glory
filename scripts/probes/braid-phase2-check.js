@@ -3,7 +3,8 @@
  * with its off flag: cornerWait, pressOn, breakDrop, boundOnFire,
  * windowThrow, wallGrenade, downedClear, arrivedHold, dropNotBack, roomEdge,
  * rushKneel, isolatedDrop, medicOnWay, clearOfCasualty, trackBack, haulDone,
- * dragFollow, casualtyKeep, careCommit, patchQuiet and nadeWait (settleSafe: braid-presentation and the
+ * dragFollow, casualtyKeep, careCommit, patchQuiet, nadeWait, towardHeld and
+ * haulStraight (settleSafe: braid-presentation and the
  * combat audit's post-throw ingress). Run: node scripts/probes/braid-phase2-check.js
  * Cognition frozen (rt.tactics = null); actions called on hand-built
  * contexts, as the care check does. No browser, CI or benchmark.
@@ -795,6 +796,52 @@ check("nadeWait: outside a live grenade's 13 m, he does not set off across it", 
   };
   assert.equal(run(), 0, 'he waits');
   assert.equal(run({ nadeWait: false }), 1, 'nadeWait:false: he goes');
+});
+
+check('towardHeld: a bound does not take him back to a spot he held behind him', () => {
+  const run = opts => {
+    const { b, man } = field(opts);
+    // He holds a spot 20 m behind him (his start), committed 1 s ago; his place in the bound is 40 m ahead.
+    b.rt.f.coverX[man.idx] = 250;
+    b.rt.f.coverZ[man.idx] = 130;
+    b.rt.f.coverSetAt[man.idx] = b.time - 1;
+    b.rt.f.coverSince[man.idx] = b.time - 1;
+    b.rt.i.coverKind[man.idx] = 0;
+    b.rt.i.move[man.idx] = 0;
+    const sq = b.rt.i.parent[man.idx];
+    b.rt.children[sq].forEach(j => {
+      if (b.rt.i.team[j] !== b.rt.i.team[man.idx]) b.rt.f.lastFiredAt[j] = b.time - 0.2;
+    });
+    const task = { roleCode: 2, x: 250, z: 300, boundX: 250, boundZ: 190, rush: false, dx: 0, dz: 1 };
+    action('bound').run(ctx(b, man, { contact: false, task }));
+    return b.rt.intent(man.idx).z;
+  };
+  assert.ok(run() > 150, 'he goes on (' + run().toFixed(1) + ')');
+  assert.ok(run({ towardHeld: false }) < 150, 'towardHeld:false: back to the spot behind him');
+});
+
+check('haulStraight: a casualty is not hauled to shelter across a wall', () => {
+  const run = opts => {
+    const b = W.createBattle(
+      Object.assign({ seed: 7, scenario: 'duel', duration: 60, variety: false }, opts)
+    );
+    b.rt.tactics = null;
+    const cas = b.order.map(id => b.bodies[id]).find(m => m.side === 0);
+    cas.x = 250;
+    cas.z = 150;
+    b.terrain.features.push({ type: 'cwall', x: 250, z: 153, hw: 4, hd: 0.4, a: 0, h: 2.5 });
+    const across = { x: 250, z: 156, stance: 'prone', type: 'wall' },
+      beside = { x: 254, z: 148, stance: 'prone', type: 'crater' },
+      orig = b.terrain.coverInfo;
+    b.terrain.coverInfo = function () {
+      return { sheltered: false, spots: [across, beside] };
+    };
+    const r = b.rt.adapter.shelterNear(cas.idx, 250, 250, 10);
+    b.terrain.coverInfo = orig;
+    return r.spot;
+  };
+  assert.equal(run().type, 'crater', 'the straight one');
+  assert.equal(run({ haulStraight: false }).type, 'wall', 'haulStraight:false: across the wall');
 });
 
 console.log(failed + ' phase 2 contract failures');
