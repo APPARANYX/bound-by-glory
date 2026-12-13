@@ -32,6 +32,8 @@
     post: Post.post,
     coverFor: Soldier.coverFor,
     formationPoint: Soldier.formationPoint,
+    moveKeepTier: Soldier.moveKeepTier,
+    moveRelease: Soldier.moveRelease,
     tables: [Soldier.table, Squad.table, Force.table]
   };
 });
