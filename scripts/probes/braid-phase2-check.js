@@ -957,5 +957,256 @@ check('haulClear: a shelter whose straight haul passes within a body of a wall e
   assert.ok(run({ haulClear: false }), 'haulClear:false: taken (0.3 m clearance)');
 });
 
+/* moveOwner (review of ba3c7696): the lease state of Runtime.moveOwner /
+   noteMover, driven directly; cognition stays frozen. */
+function leased(opts, scenario) {
+  const f = field(opts, scenario),
+    rt = f.b.rt,
+    i = f.man.idx,
+    k = Tactics.tables[0].findIndex(a => a.id === 'advance');
+  rt.tactics = Tactics; // moveOwner reads moveKeepTier
+  rt.i.action[i] = k;
+  rt.i.taskRole[i] = Tactics.TASK.advance;
+  return Object.assign(f, {
+    rt,
+    i,
+    k,
+    owner: () => rt.moveOwner(i, k, Tactics.tables[0][k]),
+    moveAndNote: (x, z) => {
+      rt.move(i, x, z, 'walk');
+      if (rt.noteMover) rt.noteMover(i, k);
+      // Before noteMover (ba3c7696), think() did this inline after the action ran.
+      else if (rt.i.mover[i] !== k) {
+        rt.i.mover[i] = k;
+        rt.f.moverAt[i] = rt.t;
+        rt.i.moverTask[i] = rt.i.taskRole[i];
+      }
+    }
+  });
+}
+
+/* The take-only rule (Kit, #905 7669108727, 7670183229): a new task role
+   suspends the lease and the action carrying on under the new order is not
+   leased again; the next action that takes him, or a hold, starts afresh. */
+check('moveOwner: a new task role suspends the lease; the same action carrying on is not re-leased', () => {
+  const L = leased();
+  L.moveAndNote(250, 200);
+  assert.ok(L.owner() >= 0, 'leased under his first role');
+  L.rt.i.taskRole[L.i] = Tactics.TASK.support;
+  assert.equal(L.owner(), -1, 'a new task role suspends it');
+  L.moveAndNote(250, 210);
+  assert.equal(L.owner(), -1, 'the same action moving him on under the new role: still no lease');
+  L.rt.hold(L.i);
+  L.rt.noteMover(L.i, L.k);
+  L.moveAndNote(250, 220);
+  assert.equal(L.rt.i.moverTask[L.i], Tactics.TASK.support, 'after a hold, taken afresh under the new role');
+  assert.ok(L.owner() >= 0, 'and leased');
+  assert.equal(leased({ moveOwner: false }).owner(), -1, 'moveOwner:false: no lease');
+});
+
+/* Suspend and resume (#905 7670061838): his role coming back to the one the
+   lease was taken under resumes it on its original clock, never longer. */
+check(
+  'moveOwner: role A -> B -> A resumes the lease on its first clock, and it still ends 6 s after the take',
+  () => {
+    const L = leased();
+    L.moveAndNote(250, 200);
+    const took = L.rt.f.moverAt[L.i];
+    L.rt.i.taskRole[L.i] = Tactics.TASK.support;
+    assert.equal(L.owner(), -1, 'B: suspended');
+    L.moveAndNote(250, 205);
+    L.rt.i.taskRole[L.i] = Tactics.TASK.advance;
+    assert.ok(L.owner() >= 0, 'A again within 6 s: resumed');
+    assert.equal(L.rt.f.moverAt[L.i], took, 'on the clock of the take, not re-armed');
+    L.rt.t = took + 6;
+    assert.equal(L.owner(), -1, '6 s after the take: over');
+  }
+);
+
+check('moveOwner: indoors, a man 0.5 m short of his post is not there yet (0.2 m)', () => {
+  const run = (indoors, opts) => {
+    const L = leased(opts, 'village'),
+      B = L.b.covers.find(c => c.type === 'building'),
+      gx = indoors ? B.x : 250,
+      gz = indoors ? B.z : 150;
+    assert.equal(
+      !!L.rt.adapter.houseAt(gx, gz),
+      indoors,
+      'fixture: goal ' + (indoors ? 'in' : 'out of') + ' a house'
+    );
+    L.rt.f.x[L.i] = gx + 0.5;
+    L.rt.f.z[L.i] = gz;
+    L.moveAndNote(gx, gz);
+    return L.owner();
+  };
+  assert.ok(run(true) >= 0, 'indoors at 0.5 m: still his lease');
+  assert.equal(run(false), -1, 'out of doors at 0.5 m: arrived (0.9 m)');
+  assert.equal(run(true, { windowPosts: false }), -1, 'windowPosts:false: 0.9 m indoors too');
+});
+
+check('moveOwner: Runtime.reset leaves no lease state', () => {
+  const L = leased();
+  L.moveAndNote(250, 200);
+  assert.ok(L.owner() >= 0, 'leased');
+  L.rt.reset(7);
+  assert.deepEqual(
+    [L.rt.i.mover[L.i], L.rt.f.moverAt[L.i], L.rt.i.moverTask[L.i]],
+    [-1, 0, -1],
+    'mover, moverAt, moverTask cleared'
+  );
+});
+
+/* routeShout: a friendly grenade 25 m off, thrown from beside him, his way
+   through its 13 m: he hears the shout. Out of earshot, or his way clear
+   of it, or routeShout:false: not (only within 16 m of it). */
+check(
+  'routeShout: within earshot of the thrower, a man whose way crosses a friendly grenade hears of it',
+  () => {
+    const run = (opts, o) => {
+      const { b, man, all } = field(opts);
+      const thrower = all.find(m => m.side === 0 && m !== man);
+      thrower.x = man.x + (o.throwerOff || 4);
+      thrower.z = man.z;
+      const gx = man.x,
+        gz = man.z + 25;
+      b.rt.move(man.idx, man.x, man.z + (o.goal || 40), 'walk');
+      b.grenades.push({
+        fuse: 4.5,
+        side: man.side,
+        from: thrower.id,
+        x: gx,
+        z: gz,
+        sx: thrower.x,
+        sz: thrower.z,
+        ix: gx,
+        iz: gz,
+        tx: gx,
+        tz: gz,
+        H: 0,
+        s1: 1,
+        h: 0,
+        bounced: false,
+        flightA: 0,
+        flight: 0,
+        landed: true,
+        t: 0.4
+      });
+      b.step();
+      return b.rt.f.grenBlowAt[man.idx] > b.time;
+    };
+    assert.equal(run({}, {}), true, 'his way crosses it, thrower 4 m off: told');
+    assert.equal(run({}, { throwerOff: 45 }), false, 'thrower 45 m off: out of earshot');
+    assert.equal(run({}, { goal: 5 }), false, 'his way stops 20 m short of it: not told');
+    assert.equal(run({ routeShout: false }, {}), false, 'routeShout:false: only within 16 m');
+  }
+);
+
+/* routeShout, the reaction (#905 7671540334): told only by the shout, from
+   farther off, the grenade action does not take him; his own way across it
+   is held until the burst (nadeWait). */
+check(
+  'routeShout: told only by the shout, he holds his way across it; the grenade action does not take him',
+  () => {
+    const { b, man, all } = field();
+    const thrower = all.find(m => m.side === 0 && m !== man);
+    thrower.x = man.x + 4;
+    thrower.z = man.z;
+    const gx = man.x,
+      gz = man.z + 25;
+    b.rt.move(man.idx, man.x, man.z + 40, 'walk');
+    b.grenades.push({
+      fuse: 4.5,
+      side: man.side,
+      from: thrower.id,
+      x: gx,
+      z: gz,
+      sx: thrower.x,
+      sz: thrower.z,
+      ix: gx,
+      iz: gz,
+      tx: gx,
+      tz: gz,
+      H: 0,
+      s1: 1,
+      h: 0,
+      bounced: false,
+      flightA: 0,
+      flight: 0,
+      landed: true,
+      t: 0.4
+    });
+    b.step();
+    assert.ok(b.rt.f.grenBlowAt[man.idx] > b.time, 'told by the shout');
+    const c = ctx(b, man, { task: { roleCode: Tactics.TASK.regroup, x: man.x, z: man.z + 40 } });
+    assert.equal(action('grenade').when(c), false, 'the grenade action does not take him');
+    action('regroup').run(c);
+    assert.equal(b.rt.i.move[man.idx], 0, 'his way across it is held (nadeWait)');
+  }
+);
+
+// A friendly grenade landed at (gx, gz), 0.4 s after the throw, from `from` (review of b4126041).
+function frag(b, from, gx, gz) {
+  b.grenades.push({
+    fuse: 4.5,
+    side: from.side,
+    from: from.id,
+    x: gx,
+    z: gz,
+    sx: from.x,
+    sz: from.z,
+    ix: gx,
+    iz: gz,
+    tx: gx,
+    tz: gz,
+    H: 0,
+    s1: 1,
+    h: 0,
+    bounced: false,
+    flightA: 0,
+    flight: 0,
+    landed: true,
+    t: 0.4
+  });
+}
+
+check('routeShout: a nearer grenade off his way does not hide the one his way crosses', () => {
+  const run = opts => {
+    const { b, man, all } = field(opts);
+    const thrower = all.find(m => m.side === 0 && m !== man);
+    thrower.x = man.x + 4;
+    thrower.z = man.z;
+    b.rt.move(man.idx, man.x, man.z + 40, 'walk');
+    frag(b, thrower, man.x, man.z + 25); // on his way, 25 m ahead
+    frag(b, thrower, man.x + 14, man.z - 2); // 14.1 m off him, 14 m off his way
+    b.step();
+    return {
+      told: b.rt.f.grenBlowAt[man.idx] > b.time,
+      z: b.rt.f.grenZ[man.idx],
+      route: b.rt.i.grenRoute[man.idx]
+    };
+  };
+  const on = run({});
+  assert.equal(on.told && Math.round(on.z - 150), 25, 'he knows the one his way crosses');
+  assert.equal(on.route, 1, 'from the shout');
+  assert.equal(Math.round(run({ routeShout: false }).z - 150), -2, 'routeShout:false: only the nearer one');
+});
+
+check('Runtime.reset forgets the grenade he knew of (time, side, route)', () => {
+  const { b, man, all } = field();
+  const thrower = all.find(m => m.side === 0 && m !== man);
+  thrower.x = man.x + 4;
+  thrower.z = man.z;
+  b.rt.move(man.idx, man.x, man.z + 40, 'walk');
+  frag(b, thrower, man.x, man.z + 25);
+  b.step();
+  assert.ok(b.rt.f.grenBlowAt[man.idx] > 0 && b.rt.i.grenRoute[man.idx] === 1, 'fixture: told by the shout');
+  b.rt.reset(7);
+  assert.deepEqual(
+    [b.rt.f.grenBlowAt[man.idx], b.rt.i.grenFriendly[man.idx], b.rt.i.grenRoute[man.idx]],
+    [0, 0, 0],
+    'grenBlowAt, grenFriendly, grenRoute cleared'
+  );
+});
+
 console.log(failed + ' phase 2 contract failures');
 process.exitCode = failed ? 1 : 0;
