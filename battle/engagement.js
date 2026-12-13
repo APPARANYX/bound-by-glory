@@ -35,6 +35,29 @@
   var FLEE_CONTACT = !(
     typeof location !== 'undefined' && /[?&]fleeContact=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
   );
+  /* #879 item 1: a man pinned on his way to his own cover goes on to that cover once he can move (resumeOwnCover).
+     ?coverResume=0 restores the old behavior: the lost claim is released and he searches afresh. */
+  var COVER_RESUME = !(
+    typeof location !== 'undefined' && /[?&]coverResume=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
+  );
+  /* #924 diagnosis (Kit, 9 battles): of the 26 pinned men who reached no cover, 15 lost it to a cower or freeze, which
+     released his own cover as he went to ground. A cower or freeze is an involuntary halt like a pin, so he keeps the
+     record through it and its end, and resumes when he can move. Flee and rage still release it: he leaves.
+     ?coverResumeReaction=0 releases it as before (the pin resume stays); ?coverResume=0 turns both off. */
+  var COVER_RESUME_REACTION =
+    COVER_RESUME &&
+    !(
+      typeof location !== 'undefined' &&
+      /[?&]coverResumeReaction=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
+    );
+  function keepsOwnCoverThrough(from, next) {
+    return (
+      COVER_RESUME_REACTION &&
+      (next === 'cower' ||
+        next === 'freeze' ||
+        ((from === 'cower' || from === 'freeze') && next === 'advance'))
+    );
+  }
   /* ?retreatPosture=0 restores the old behavior: a retreat's end does not clear a man's withdraw state
      or void a posture order adopted before it ended. */
   var RETREAT_POSTURE_ON = !(
@@ -853,9 +876,10 @@
       ['advance', 'withdraw', 'station', 'cower', 'flee', 'freeze', 'rage', 'pinned', 'throw'].indexOf(
         next
       ) >= 0 &&
-      !(next === 'pinned' && pinnedKeepsCover())
+      !(next === 'pinned' && pinnedKeepsCover()) &&
+      !keepsOwnCoverThrough(from, next)
     )
-      releaseOwnCover(s, battle);
+      releaseOwnCover(s, battle, 'transition:' + next + ' ' + (why || next));
     if (from !== next || entry !== 'drill')
       e.transition = { from: from, to: next, at: battle.time, reason: why || next, entry: entry };
     if (entry !== 'drill') {
@@ -2079,8 +2103,16 @@
     var Q = root.BattleSquadStability;
     return !!(Q && Q.orderDirections && Q.orderDirections());
   }
-  function releaseOwnCover(s, battle) {
+  /* #879 diagnosis (Ivan's call (b) on #924): an observe-only hook for probes, absent on the page. Engagement reports
+     why a man's own cover was released and what the resume decided. Nothing is recomputed for it, and without a
+     probe nothing runs. */
+  function coverResumeObserved(s, battle, event, detail) {
+    var O = root.BattleCoverResumeObserver;
+    if (typeof O === 'function') O(s, battle, event, detail);
+  }
+  function releaseOwnCover(s, battle, why) {
     var e = state(s);
+    if (e.ownCover) coverResumeObserved(s, battle, 'released', why || 'other');
     if (e.cover === e.ownCover) {
       releaseCover(s, battle, 'engagement');
       e.cover = null;
@@ -2239,7 +2271,7 @@
               preferFire: threat === s.target && SA().isMachineGun(s)
             })
           : null;
-    releaseOwnCover(s, battle);
+    releaseOwnCover(s, battle, 'follow-direction');
     if (!next || Math.hypot(next.x - area.point.x, next.z - area.point.z) > gap - COVER_SPACING) {
       /* No cover gains ground: the order drives him straight. advance ("follow the squad order") is
          reached through alert, the same legal path the controller's march drill takes. */
@@ -2262,15 +2294,94 @@
     bound(s, battle, !drill || drill === 'fire' || drill === 'march');
     return true;
   }
+  /* #879 item 1 (measured on #922: pins broke 68 of the 95 interrupted S1 bounds in 9 battles, and 23 of those men
+     reached no cover within 30 s). A pin keeps his own cover (pinnedKeepsCover), but the registry drops the claim,
+     since he is neither bound nor at the slot. The fresh search then has to pass every choice gate again (forward
+     guard, order line, leader anchor, ranking) and needs a live threat. He already chose this slot, so once he can
+     move he only re-checks that it still serves: it lies within reach of the search range, faces the threat (or
+     where he last saw it) with its shelter in between, is free, and is not marked unreachable. Then the same bound
+     restarts toward it, timed from where he stands. Returns 'go' (bounding again), 'wait' (he cannot move yet; keep
+     the record) or null (the slot no longer serves: the caller releases it). */
+  function resumeOwnCover(s, battle, threat, fight) {
+    var e = state(s),
+      own = e.ownCover,
+      against = threat || e.lastSeen;
+    function out(code, value) {
+      if (root.BattleCoverResumeObserver)
+        coverResumeObserved(s, battle, 'resume', typeof code === 'function' ? code() : code);
+      return value;
+    }
+    if (!own || !own.slotId) return out('declined:no-slot', null);
+    if (!against) return out('declined:no-threat', null);
+    if (!ableToMove(s, battle) || STATES[e.state].next.indexOf('bound') < 0)
+      return out(function () {
+        return (
+          'wait:' +
+          (s.reloading
+            ? 'reloading'
+            : s.clearingStoppage
+              ? 'stoppage'
+              : pinnedNow(s, battle, e)
+                ? 'pinned'
+                : reacting(s)
+                  ? 'reacting'
+                  : grenadePending(s, battle)
+                    ? 'grenade'
+                    : 'state ' + e.state)
+        );
+      }, 'wait');
+    var list = coverCandidatesWhere(s, battle, against, COVER_TUNING.maxRange, function (slot) {
+        return slot.id === own.slotId;
+      }),
+      fresh = null;
+    for (var i = 0; i < list.length && !fresh; i++) if (list[i].slotId === own.slotId) fresh = list[i];
+    if (!fresh) {
+      /* For the probe only: the first candidate condition the slot now fails, read from the same geometry. */
+      var why = 'declined:not-candidate';
+      if (root.BattleCoverResumeObserver && own.slot) {
+        var p = posOf(s),
+          t = against.root ? posOf(against) : against,
+          sl = own.slot;
+        why +=
+          dist(p.x, p.z, sl.x, sl.z) > COVER_TUNING.maxRange
+            ? ':out-of-range'
+            : (t.x - sl.x) * sl.normalX + (t.z - sl.z) * sl.normalZ >= 0
+              ? ':faces-away'
+              : ':held-unsheltered-or-poor';
+      }
+      return out(why, null);
+    }
+    var MP = root.BattleMovementProgress;
+    if (MP && !MP.candidateAllowed(s, battle, fresh)) return out('declined:unreachable', null);
+    if (!reserveCover(s, battle, fresh.slot, 'engagement')) return out('declined:reserve-failed', null);
+    e.cover = e.ownCover = fresh;
+    e.suppressOrder = false;
+    transition(s, battle, 'bound', coverTravelWindow(s, fresh, true), 'soldier-skill:take-cover:resume');
+    bound(s, battle, fight);
+    return out('go', 'go');
+  }
   function takeCover(s, battle, drill, threat) {
     var e = state(s),
       fight = !drill || drill === 'fire' || drill === 'march';
     if (e.ownCover) {
-      if (e.cover === e.ownCover && currentCover(s, battle)) {
+      var claim = e.cover === e.ownCover && currentCover(s, battle);
+      /* A stress reaction clears e.cover as it starts and ends (19a); his own record is what he resumes. */
+      if (
+        !claim &&
+        COVER_RESUME &&
+        (e.cover === e.ownCover || (COVER_RESUME_REACTION && !e.cover)) &&
+        e.state !== 'bound'
+      ) {
+        var resumed = resumeOwnCover(s, battle, threat, fight);
+        if (resumed === 'go') return true;
+        if (resumed === 'wait') return false;
+      }
+      if (claim) {
         if (e.state === 'bound') {
           e.suppressOrder = false;
           bound(s, battle, fight);
-          if (e.state !== 'bound' && e.transition.reason !== 'reached cover') releaseOwnCover(s, battle);
+          if (e.state !== 'bound' && e.transition.reason !== 'reached cover')
+            releaseOwnCover(s, battle, 'bound-ended ' + e.transition.reason);
           return true;
         }
         if (s.target && fireAuthorized(s, battle) && (!drill || drill === 'march' || drill === 'watch')) {
@@ -2304,7 +2415,7 @@
           return true;
         }
       }
-      releaseOwnCover(s, battle);
+      releaseOwnCover(s, battle, (claim ? 'cover-held-idle ' : 'claim-lost ') + e.state);
       if (e.state === 'bound' && !e.urgentBound) decide(s, battle, 'personal cover lost');
     }
     if (
@@ -2393,7 +2504,8 @@
     if (e.followLeg && !legHolds(s, battle, e.followLeg, area)) e.followLeg = null;
     else if (e.followLeg) e.followLeg.envelopeId = area.envelopeId; // the same order, delivered again
     if (!run) {
-      if (e.ownCover && !(drill === 'pinned' && pinnedKeepsCover())) releaseOwnCover(s, battle);
+      if (e.ownCover && !(drill === 'pinned' && pinnedKeepsCover()))
+        releaseOwnCover(s, battle, 'no-skill ' + (drill || 'none') + (id ? ' ' + id : ''));
       return false;
     }
     if (!run(s, battle, drill, threat)) return false;

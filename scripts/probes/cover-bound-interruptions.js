@@ -13,12 +13,17 @@
      rebound  he starts another take-cover bound (to the same slot or another one)
      reached  he reaches cover (the same slot or another one), whether or not he rebounded first
    A second interruption inside the window closes the first one. Reports counts by cause, the distance to the
-   slot when the bound broke, the commonest '<state> <reason>' per cause, and a few examples. */
+   slot when the bound broke, the commonest '<state> <reason>' per cause, and a few examples.
+   #924 diagnosis (Ivan's call (b)): the probe installs BattleCoverResumeObserver, Engagement's observe-only hook.
+   For each interrupted man it keeps the first release of his own cover after the bound began (what released it)
+   and the resume's last decision (go, wait:<why>, declined:<why>). Per cause, `neitherWhy` counts the men who
+   reached no cover by '<release> | <resume>', and `resumed` counts the men for whom a resume went. */
 (function (root) {
   var FOLLOW_S = 30,
     c,
     men,
-    after;
+    after,
+    released;
   function pos(s) {
     return s.root && s.root.position;
   }
@@ -47,24 +52,58 @@
       reachedSame: 0,
       reachedOther: 0,
       neither: 0,
+      resumed: 0,
       slotM: [],
-      detail: {}
+      detail: {},
+      neitherWhy: {}
     });
   }
   function reached(e) {
     return e && e.state === 'engage' && e.transition && e.transition.reason === 'reached cover';
   }
+  /* 'soldier-skill:take-cover:resume' (#879 resume, ?coverResume=0 off) is the same skill's bound going on to the
+     same slot: it counts as his own bound, and after an interruption as a rebound to that slot. */
   function ownBound(s, e) {
-    return !!(s && !s.dead && e && e.state === 'bound') && e.moveReason === 'soldier-skill:take-cover';
+    return (
+      !!(s && !s.dead && e && e.state === 'bound') &&
+      String(e.moveReason || '').indexOf('soldier-skill:take-cover') === 0
+    );
   }
   function slotOf(e) {
     var cv = e && (e.cover || e.ownCover);
     return cv ? { id: cv.slotId || null, x: cv.x, z: cv.z } : null;
   }
-  function settle(f, outcome) {
+  /* For a man who kept his record and still reached no cover: where the window found him. */
+  function keptAt(s, sim) {
+    var e = s && s.eng;
+    if (!s || s.dead) return 'kept (dead)';
+    return (
+      'kept (' +
+      ((e && e.state) || '?') +
+      (s.suppressedUntil > sim.time ? ', pinned' : '') +
+      (e && e.cover && e.ownCover && e.cover !== e.ownCover ? ', other cover' : '') +
+      ')'
+    );
+  }
+  function settle(f, outcome, s, sim) {
     var r = row(f.cause);
+    if (f.resumedGo) r.resumed++;
     if (outcome) r[outcome]++;
-    else if (!f.rebound) r.neither++;
+    else if (!f.rebound) {
+      r.neither++;
+      var key = (f.released || (sim ? keptAt(s, sim) : 'kept')) + (f.resume ? ' | ' + f.resume : '');
+      r.neitherWhy[key] = (r.neitherWhy[key] || 0) + 1;
+    }
+  }
+  function top(map, k) {
+    return Object.keys(map)
+      .sort(function (a, b) {
+        return map[b] - map[a];
+      })
+      .slice(0, k)
+      .map(function (key) {
+        return key + ' x' + map[key];
+      });
   }
   (root.BattleProbes = root.BattleProbes || {})['cover-bound-interruptions'] = {
     every: 0.15,
@@ -72,6 +111,18 @@
       c = { followSeconds: FOLLOW_S, episodes: 0, arrived: 0, dead: 0, open: 0, byCause: {}, examples: [] };
       men = new Map();
       after = new Map();
+      released = new Map();
+      /* Engagement calls this only where it releases a man's own cover or the resume decides; it writes nothing. */
+      root.BattleCoverResumeObserver = function (s, battle, event, detail) {
+        var f = after.get(s);
+        if (event === 'released') {
+          released.set(s, { at: +battle.time || 0, detail: String(detail) });
+          if (f && !f.released) f.released = String(detail);
+        } else if (event === 'resume' && f) {
+          f.resume = String(detail);
+          if (detail === 'go') f.resumedGo = true;
+        }
+      };
     },
     sample: function (sim) {
       var all = root.BattleModules.unitsFor(sim);
@@ -92,7 +143,7 @@
             settle(f, same ? 'reachedSame' : 'reachedOther');
             after.delete(s);
           } else if (s.dead || sim.time - f.at > FOLLOW_S) {
-            settle(f, null);
+            settle(f, null, s, sim);
             after.delete(s);
           }
         }
@@ -132,8 +183,17 @@
             slotM: d == null ? null : +d.toFixed(1)
           });
         var prev = after.get(s);
-        if (prev) settle(prev, null); // interrupted again inside the window: the first one never got into cover
-        after.set(s, { at: sim.time, cause: why, slotId: rec.slot && rec.slot.id, rebound: false });
+        if (prev) settle(prev, null, s, sim); // interrupted again inside the window: the first one never got into cover
+        var rel = released.get(s);
+        after.set(s, {
+          at: sim.time,
+          cause: why,
+          slotId: rec.slot && rec.slot.id,
+          rebound: false,
+          released: rel && rel.at >= rec.since ? rel.detail : null,
+          resume: null,
+          resumedGo: false
+        });
       }
     },
     report: function () {
@@ -146,15 +206,10 @@
           });
         r.slotMedianM = m.length ? m[Math.floor(m.length / 2)] : null;
         delete r.slotM;
-        r.detail = Object.keys(r.detail)
-          .sort(function (a, b) {
-            return r.detail[b] - r.detail[a];
-          })
-          .slice(0, 5)
-          .map(function (k2) {
-            return k2 + ' x' + r.detail[k2];
-          });
+        r.detail = top(r.detail, 5);
+        r.neitherWhy = top(r.neitherWhy, 8);
       });
+      root.BattleCoverResumeObserver = null;
       return c;
     }
   };
