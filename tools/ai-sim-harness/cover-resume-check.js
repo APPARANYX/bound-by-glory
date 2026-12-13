@@ -11,7 +11,7 @@ const { range } = require('./fixtures/soldier-skills-lab-fixture');
 const RESUME = 'soldier-skill:take-cover:resume';
 /* The main snapshots below predate later behaviour changes, so those flags go off too (#879 U ?coverUnderFire,
    W1 ?coverOrderLine). */
-const LATER_OFF = '&coverUnderFire=0&coverOrderLine=0';
+const LATER_OFF = '&coverUnderFire=0&coverOrderLine=0&coverSearchRange=0';
 let n = 0;
 function test(name, fn) {
   fn();
@@ -140,7 +140,7 @@ function squad(query) {
 
 test('squad lab: every man pinned on his way goes on to his own slot', () => {
   const on = squad(''),
-    off = squad('&coverResume=0');
+    off = squad('&coverResume=0' + LATER_OFF);
   assert.equal(on.length, 5, 'fixture: five men pinned mid-bound');
   assert.ok(
     on.every(p => p.resumed && p.reached),

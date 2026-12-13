@@ -10,7 +10,9 @@ const { range } = require('./fixtures/soldier-skills-lab-fixture');
 const PROBE = fs.readFileSync(path.join(__dirname, '../../scripts/probes/cover-eligibility.js'), 'utf8');
 
 function play(withProbe) {
-  const w = range('labMode=squad', { controller: true }),
+  /* At the 26 m radius (#879 R off), where the lab's searches fail in every way the probe classes; at 50 m they all
+     select. */
+  const w = range('labMode=squad&coverSearchRange=0', { controller: true }),
     sim = w.sim;
   let P = null;
   if (withProbe) {

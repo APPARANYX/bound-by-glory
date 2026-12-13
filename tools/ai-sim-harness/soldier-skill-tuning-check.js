@@ -14,10 +14,21 @@ function close(a, b, epsilon = 1e-9) {
   assert.equal(config.drill.targetDistanceM, 35);
   assert.equal(config.drill.soldierStart, null);
   assert.equal(config.drill.coverFeatures, null);
-  assert.equal(config.tunables['take-cover.maxRange'], 26);
+  assert.equal(config.tunables['take-cover.maxRange'], 50, '#879 R: take-cover searches out to 50 m');
   assert.equal(config.tunables['take-cover.searchInterval'], 0.9);
   assert.equal(config.tunables['take-cover.personalPaceFraction'], 0.58);
   assert.equal(lab.snapshot().effectiveConfig.drill.targetDistanceM, 35);
+}
+// ?coverSearchRange=0 restores the 26 m default, the lab's too; reset returns to it.
+{
+  const { lab } = range('labMode=soldier&labRole=gunner&coverSearchRange=0');
+  assert.equal(lab.effectiveConfig().tunables['take-cover.maxRange'], 26);
+  lab.applyTunables({ 'take-cover.maxRange': 40 });
+  assert.equal(
+    lab.effectiveConfig().tunables['take-cover.maxRange'],
+    40,
+    'an explicit tuning still overrides'
+  );
 }
 
 // A 100 m wall is not discovered at the production default, and the S1-only knob finds it.
@@ -199,7 +210,7 @@ function close(a, b, epsilon = 1e-9) {
   const { lab } = range('labMode=soldier&skillLabTuning=0');
   assert.equal(lab.applyTunables({ 'take-cover.maxRange': 120 }).ok, false);
   assert.equal(lab.configure({ targetDistanceM: 120 }).ok, false);
-  assert.equal(lab.effectiveConfig().tunables['take-cover.maxRange'], 26);
+  assert.equal(lab.effectiveConfig().tunables['take-cover.maxRange'], 50, 'the shipped default (#879 R)');
   assert.equal(lab.effectiveConfig().drill.targetDistanceM, 35);
   assert.ok(lab.snapshot().soldier, 'read-only snapshot remains available');
 }
