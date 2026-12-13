@@ -125,6 +125,8 @@ jobs:
           if [ -d braid ]; then
             mkdir -p .preview/braid
             cp braid/*.js braid/*.html .preview/braid/
+            # The tactics modules live a folder down (braid/tactics/<layer>/tactics.js); lab.html loads them.
+            if [ -d braid/tactics ]; then (cd braid && find tactics -type f -name '*.js' -exec cp --parents {} ../.preview/braid/ \;); fi
           fi
           # Git tree diff selects only changed branch assets. A preview-only
           # .htaccess routes missing files to production's Assets/ tree.
