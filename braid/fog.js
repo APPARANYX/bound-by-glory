@@ -314,11 +314,12 @@
      still man lying seven times (2.1 s close in, 21 s at the faintest). */
   var IDENT_T = 0.3,
     IDENT_FLOOR = 0.1;
+  // How fast he is making him out, 0 to 1 (1: a solid sighting of a moving man).
+  function rate(q, act) {
+    return (IDENT_FLOOR + (1 - IDENT_FLOOR) * q) * (act == null ? 1 : act);
+  }
   function identify(ident, dt, q, act) {
-    return Math.min(
-      1,
-      (ident || 0) + (dt * (IDENT_FLOOR + (1 - IDENT_FLOOR) * q) * (act == null ? 1 : act)) / IDENT_T
-    );
+    return Math.min(1, (ident || 0) + (dt * rate(q, act)) / IDENT_T);
   }
 
   return {
@@ -331,6 +332,7 @@
     inAny: inAny,
     sightQuality: sightQuality,
     activity: activity,
+    rate: rate,
     identify: identify
   };
 });

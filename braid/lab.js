@@ -186,6 +186,11 @@
         dropped: [], // marks he remembers that the world has dropped, oldest first (MEM_MARKS)
         marks: new Map(), // mark -> when he last saw it (seenT), whether it is still in the world
         ident: Object.create(null), // enemy id -> how far he has made him out (0 to 1)
+        rate: Object.create(null), // enemy id -> how fast he is making him out (fog.js rate)
+        flutter: Object.create(null), // enemy id -> the spotting flutter's phase
+        flutterAt: Object.create(null), // enemy id -> where this flutter was dropped (it does not follow him)
+        tr: null, // battle time as last drawn (between ticks)
+        dtr: 0,
         seenAt: Object.create(null), // enemy id -> when he last had him in sight
         last: Object.create(null), // enemy id -> how he last saw him on his feet, once made out
         checkAt: Object.create(null), // id -> when his remembered spot is next looked at
@@ -1304,6 +1309,12 @@
       deadList = [],
       liveList = [],
       memList = [];
+    if (mem) {
+      // Battle time as drawn, between ticks: the spotting flutter runs on it (still while paused).
+      var tr = b.time + alpha * b.dt;
+      mem.dtr = mem.tr == null ? 0 : Math.max(0, Math.min(0.25, tr - mem.tr));
+      mem.tr = tr;
+    }
     for (var dn = 0; dn < b.order.length; dn++) {
       var who = b.bodies[b.order[dn]];
       if (fps && !fpsKnows(who)) {
@@ -1346,7 +1357,8 @@
       // fogMemory: an enemy he is still making out: the shimmer, and the man firming up in it.
       var made = liveList[n].made;
       if (made < 1) {
-        drawSpotted(b.time + alpha * b.dt, body, bp, 1 - made);
+        var fl = flutter(mem, body, pose);
+        drawSpotted(mem.tr, mem.flutterAt[body.id] || pose, 1 - made, fl);
         ctx.globalAlpha = made;
       }
       if (made > 0) BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
@@ -1554,15 +1566,16 @@
     if (mem.inSight[id] !== mem.frame - 1) {
       if (!(b.time - mem.seenAt[id] <= IDENT_HOLD)) {
         mem.ident[id] = typeof BraidFog !== 'undefined' ? 0 : 1; // no fog.js: as before, at once
+        mem.flutter[id] = Math.PI / 2; // the first flutter comes the moment he is spotted, where he is
+        mem.flutterAt[id] = { x: who.x, z: who.z };
         delete mem.last[id];
       }
-    } else if (mem.ident[id] < 1)
-      mem.ident[id] = BraidFog.identify(
-        mem.ident[id],
-        mem.dt,
-        BraidFog.sightQuality(b.terrain, m.x, m.z, m.stance, who.x, who.z, who.stance, who.moving),
-        BraidFog.activity(who.stance, who.moving)
-      );
+    } else if (mem.ident[id] < 1) {
+      var q = BraidFog.sightQuality(b.terrain, m.x, m.z, m.stance, who.x, who.z, who.stance, who.moving),
+        act = BraidFog.activity(who.stance, who.moving);
+      mem.rate[id] = BraidFog.rate(q, act);
+      mem.ident[id] = BraidFog.identify(mem.ident[id], mem.dt, q, act);
+    }
     mem.inSight[id] = mem.frame;
     mem.seenAt[id] = b.time;
     if (mem.ident[id] < 1) return;
@@ -1622,28 +1635,77 @@
     if (k == null || k >= 1) return 1;
     return k * k * (3 - 2 * k);
   }
-  /* fogMemory: "something moved there": a man-sized shimmer of light and
-     dark that drifts about where he is, fainter as he is made out (k from
-     1, just spotted, to 0); stronger and quicker while he moves. No colour
-     of his side, no shape of him. Its drift runs on battle time (t, drawn
-     between ticks), so it holds still while the battle is paused. */
-  var SPOT_TONES = ['20,22,16', '232,226,200', '20,22,16'];
-  function drawSpotted(t, body, p, k) {
-    var r = Math.max(10, 1.7 * scale),
-      go = body.moving ? 1 : 0.55,
-      ph = (body.idx || 0) * 2.399 + t * 6 * go;
-    for (var i = 0; i < 3; i++) {
-      var a = ph + i * 2.094,
-        x = p[0] + Math.cos(a) * r * 0.4 * go,
-        y = p[1] + Math.sin(a * 1.3) * r * 0.4 * go,
-        g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      g.addColorStop(0, 'rgba(' + SPOT_TONES[i] + ',' + ((i === 1 ? 0.4 : 0.5) * k).toFixed(3) + ')');
-      g.addColorStop(1, 'rgba(' + SPOT_TONES[i] + ',0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
+  /* fogMemory: "something moved there" (Ivan, 2026-12-13: a warp of the
+     ground around him, not a constant thing; a flutter for a moment that
+     quickens the closer and plainer he is, until he starts to fade in).
+     Brief flutters, one per cycle of a phase that runs FLUTTER_MIN times a
+     second, more as he is easier to make out (fog.js rate: near, in the
+     open, moving) and as he is being made out. Each flutter is dropped
+     where he is as it starts and stays there (Ivan: not a tracker): a
+     moving man leaves a trail of them, not one that follows him. 0 to 1
+     this frame. */
+  var FLUTTER_MIN = 0.8,
+    FLUTTER_SEEN = 2.5,
+    FLUTTER_MADE = 3,
+    FLUTTER_PEAK = 6; // the higher, the shorter each flutter within its cycle
+  function flutter(mem, body, pose) {
+    var id = body.id,
+      hz = FLUTTER_MIN + FLUTTER_SEEN * (mem.rate[id] || 0) + FLUTTER_MADE * (mem.ident[id] || 0),
+      ph = (mem.flutter[id] == null ? Math.PI / 2 : mem.flutter[id]) + 2 * Math.PI * hz * mem.dtr;
+    if (ph >= 2 * Math.PI || !mem.flutterAt[id]) {
+      ph %= 2 * Math.PI;
+      mem.flutterAt[id] = { x: pose.x, z: pose.z }; // a new flutter: dropped where he is now
     }
+    mem.flutter[id] = ph;
+    var sn = Math.sin(ph);
+    return sn > 0 ? Math.pow(sn, FLUTTER_PEAK) : 0;
+  }
+  /* The warp: the ground about him (2.2 m, at least 14 px) seen as through
+     a lens, bulged at the middle and rippling while it flutters. No outline
+     (Ivan, 2026-12-13: just the warp), no colour of his side, no shape of
+     him: drawn before his figure, from what is already on the canvas. Rings
+     from the rim in, each magnified more than the one outside it (SPOT_BULGE
+     at the middle). w: how much is still not made out (1 - made); fl: the
+     flutter now. t: battle time as drawn. */
+  var spotCanvas = null,
+    SPOT_RINGS = 12,
+    SPOT_BULGE = 1.1,
+    SPOT_RIPPLE = 0.18;
+  function drawSpotted(t, pose, w, fl) {
+    var a = w * fl;
+    if (a < 0.02) return;
+    var sp = toScreen(pose.x, pose.z),
+      cx = sp[0] * RATIO,
+      cy = sp[1] * RATIO,
+      R = Math.max(14, 2.2 * scale) * RATIO,
+      n = Math.ceil(2 * R),
+      x0 = Math.round(cx - R),
+      y0 = Math.round(cy - R);
+    if (!spotCanvas) spotCanvas = document.createElement('canvas');
+    if (spotCanvas.width < n || spotCanvas.height < n) spotCanvas.width = spotCanvas.height = n;
+    var g = spotCanvas.getContext('2d'),
+      sx = Math.max(0, x0),
+      sy = Math.max(0, y0),
+      sw = Math.min(canvas.width, x0 + n) - sx,
+      sh = Math.min(canvas.height, y0 + n) - sy;
+    if (sw <= 0 || sh <= 0) return;
+    g.clearRect(0, 0, n, n);
+    g.drawImage(canvas, sx, sy, sw, sh, sx - x0, sy - y0, sw, sh);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    for (var i = 0; i < SPOT_RINGS; i++) {
+      var f = 1 - i / SPOT_RINGS,
+        m = 1 + a * (SPOT_BULGE * (1 - f * f) + SPOT_RIPPLE * Math.sin(t * 26 + i * 1.1)),
+        ox = a * R * 0.06 * Math.sin(t * 19 + i * 0.7),
+        oy = a * R * 0.06 * Math.cos(t * 23 + i * 1.3);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * f, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(spotCanvas, 0, 0, n, n, cx - R * m + ox, cy - R * m + oy, n * m, n * m);
+      ctx.restore();
+    }
+    ctx.restore();
   }
   /* houseShadow: the ground the houses hide from him, darkened like the
      ground outside his focus cone, by the world's rule of sight through
