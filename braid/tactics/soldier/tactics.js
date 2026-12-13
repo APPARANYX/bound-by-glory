@@ -1105,16 +1105,6 @@
             az = c.z - c.threat.z,
             ad = Math.sqrt(ax * ax + az * az) || 1,
             S = (c.rt.mapSize || 500) - 6;
-          /* goToGround: with no cover in reach and no spot of his own, he
-             goes prone where he is and holds. The point 6 m back he used to
-             crawl to lay in the open: once he was calm, cover dropped it as
-             no cover and dashed him the other way (#905 7674285107). Calm,
-             cover takes him to real cover from where he lies. */
-          if (!held0 && c.rt.flags.goToGround !== false) {
-            c.rt.i.desiredStance[c.i] = 2;
-            c.rt.hold(c.i);
-            return;
-          }
           if (!held0) {
             commitSpot(c, {
               x: clamp(c.x + (ax / ad) * 6, 6, S),

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* Offline fixtures for the #905 phase 2 movement and grenade rules, each
- * with its off flag: cornerWait, pressOn, breakDrop, goToGround, boundOnFire,
+ * with its off flag: cornerWait, pressOn, breakDrop, boundOnFire,
  * windowThrow, wallGrenade, downedClear, arrivedHold, dropNotBack, roomEdge,
  * rushKneel, isolatedDrop, medicOnWay, clearOfCasualty, trackBack, haulDone,
  * dragFollow, casualtyKeep, careCommit, patchQuiet, nadeWait, towardHeld,
@@ -184,45 +184,11 @@ check('breakDrop: his nerve goes and he drops flat for 1.5 s before he moves', (
     action('break').run(c);
     return { move: b.rt.i.move[man.idx], stance: b.rt.i.desiredStance[man.idx] };
   };
-  // No cover in reach here: the move breakDrop holds back is the crawl to the point 6 m back (goToGround:false).
-  const on = run({ goToGround: false }),
-    off = run({ breakDrop: false, goToGround: false });
+  const on = run(),
+    off = run({ breakDrop: false });
   assert.equal(on.move, 0, 'he holds');
   assert.equal(on.stance, 2, 'flat');
   assert.equal(off.move, 1, 'breakDrop:false: he crawls off at once');
-});
-
-check('goToGround: broken, with no cover in reach, he goes prone where he is and holds', () => {
-  // The threat 50 m north; the only cover near, the crater at (250, 170), is toward it.
-  const run = opts => {
-    const { b, man } = field(opts);
-    const f = b.rt.f,
-      i = man.idx;
-    f.actionStart[i] = b.time - 2; // past the 1.5 s drop
-    f.coverSetAt[i] = 0; // no spot of his own
-    const c = ctx(b, man, {
-      contact: true,
-      underFire: true,
-      isolated: false,
-      threat: { sub: -2, src: 0, x: 250, z: 200, d: 50, conf: 1, seen: b.time },
-      threatDist: 50
-    });
-    b.rt.i.move[i] = 1;
-    action('break').run(c);
-    return {
-      move: b.rt.i.move[i],
-      stance: b.rt.i.desiredStance[i],
-      spot: f.coverSetAt[i] > 0 ? { x: f.coverX[i], z: f.coverZ[i], kind: b.rt.i.coverKind[i] } : null
-    };
-  };
-  const on = run(),
-    off = run({ goToGround: false });
-  assert.equal(on.move, 0, 'he holds where he is');
-  assert.equal(on.stance, 2, 'prone');
-  assert.equal(on.spot, null, 'no point in the open is committed');
-  assert.equal(off.move, 1, 'goToGround:false: he crawls');
-  assert.ok(off.spot && off.spot.kind === 1, 'goToGround:false: to a point in the open');
-  assert.equal(+(150 - off.spot.z).toFixed(1), 6, 'goToGround:false: 6 m straight back');
 });
 
 check('boundOnFire: a man of the moving team rushes only while his base of fire is shooting', () => {
