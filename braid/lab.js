@@ -151,17 +151,21 @@
   /* ---- fog of war (#905 punch list 1, Ivan 2026-12-13) ----
      What the played man has seen stays on his screen as he last saw it:
      the dead and the men down where he saw them lie, and the blood and
-     scorch on the ground, dimmed while out of his sight (fogMemory). An
-     enemy he spots is first only "something moved there", a shimmer where
-     he is, that firms up into the man as he makes him out: at once when
-     the sighting is solid, up to 3 s at the edge of his sight or with
-     only a head over a wall (fog.js sightQuality, identify). One he loses
-     after making him out leaves a fading "last seen" figure where his
-     belief puts him; one lost before that, the marker. Houses darken what they
-     hide from him, by the world's own rule of sight (houseShadow, fog.js).
-     Presentation only: the battle never reads any of it. A new man played
-     or a new battle starts the memory empty. ?fogMemory=0 and
-     ?houseShadow=0 each restore the view as it was. */
+     scorch on the ground, dimmed while out of his sight (fogMemory). It is
+     memory, not truth (Kit 7680245029): a body dragged off or a mark the
+     world has dropped stays as he saw it until he looks at the spot again.
+     An enemy he spots is first only "something moved there", a shimmer
+     where he is, that firms up into the man as he makes him out: as fast
+     as the sighting is solid (fog.js sightQuality: how deep in his sight
+     range, how much shows over cover) and as the man gives himself away
+     (fog.js activity: moving at the full rate, still at half, a still man
+     lying slowest). One he loses after making him out leaves a fading
+     "last seen" figure where his belief puts him; one lost before that,
+     the marker. Houses darken what they hide from him, by the world's own
+     rule of sight (houseShadow, fog.js). Presentation only: the battle
+     never reads any of it. A new man played or a new battle starts the
+     memory empty. ?fogMemory=0 and ?houseShadow=0 each restore the view
+     as it was. */
   var FOG_MEMORY = !/[?&]fogMemory=(0|false|off)(&|$)/i.test(location.search),
     HOUSE_SHADOW = !/[?&]houseShadow=(0|false|off)(&|$)/i.test(location.search),
     MEM_ALPHA = 0.5, // how a remembered thing out of his sight is drawn
@@ -177,7 +181,8 @@
         who: who,
         t: b.time,
         bodies: Object.create(null), // id -> what he last saw of a man dead or down
-        marks: typeof WeakSet === 'function' ? new WeakSet() : null, // the marks he has seen
+        stale: [], // where he saw a man lie who has since been seen elsewhere (dragged, up)
+        marks: new Map(), // mark -> when he last saw it (seenT), whether it is still in the world
         ident: Object.create(null), // enemy id -> how far he has made him out (0 to 1)
         seenAt: Object.create(null), // enemy id -> when he last had him in sight
         last: Object.create(null), // enemy id -> how he last saw him on his feet, once made out
@@ -688,80 +693,102 @@
   }
 
   /* Ground marks from the world: blood spatter, drips, grenade scorch.
-     Fresh blood is bright; it darkens over a minute as it soaks in. */
+     Fresh blood is bright; it darkens over a minute as it soaks in. In the
+     player view, only the marks he can see on the ground (a scorch from
+     farther off). fogMemory: the ones he has seen stay as he last saw them
+     (their age then), dimmed while he cannot see them, also after the
+     world has dropped them (its 900-mark cap), until he looks at the spot
+     again and they are not there (Kit 7680245029: memory, not truth). */
   function drawMarks(b) {
     var marks = b.marks || [],
-      mem = fps && FOG_MEMORY && memo && memo.marks ? memo : null;
+      mem = fps && FOG_MEMORY && memo ? memo : null;
+    ctx.globalAlpha = 1;
     for (var k = 0; k < marks.length; k++) {
-      var m = marks[k];
-      /* In the player view, only the marks he can see on the ground (a
-         scorch from farther off); with fogMemory also the ones he has seen,
-         dimmed while he cannot see them. */
-      ctx.globalAlpha = 1;
-      if (fps && !fpsSees(m.x, m.z, m.kind === 'scorch' ? 'crouch' : 'prone')) {
-        if (!mem || !mem.marks.has(m)) continue;
-        ctx.globalAlpha = MEM_ALPHA;
-      } else if (mem) mem.marks.add(m);
-      var p = xy(m.x, m.z),
-        age = b.time - m.t;
-      if (m.kind === 'scorch') {
-        var r = Math.max(4, m.r * scale),
-          g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r);
-        g.addColorStop(0, 'rgba(18,16,12,.7)');
-        g.addColorStop(0.6, 'rgba(30,26,18,.45)');
-        g.addColorStop(1, 'rgba(40,34,22,0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(p[0], p[1], r, 0, Math.PI * 2);
-        ctx.fill();
-        continue;
+      var m = marks[k],
+        e = mem ? mem.marks.get(m) : null;
+      if (e) e.live = mem.frame;
+      if (fps && !fpsSees(m.x, m.z, m.kind === 'scorch' ? 'crouch' : 'prone')) continue;
+      if (mem) {
+        if (!e) mem.marks.set(m, (e = {}));
+        e.seenT = b.time;
+        e.live = e.inSight = mem.frame;
       }
-      var fresh = Math.max(0, 1 - age / 60),
-        col = 'rgba(' + Math.round(70 + 50 * fresh) + ',' + Math.round(9 + 6 * fresh) + ',10,.8)';
-      ctx.fillStyle = col;
-      if (m.kind === 'drip') {
-        // Drops soak in and are gone in about a minute and a half.
-        var dripFade = 1 - age / 90;
-        if (dripFade <= 0) continue;
-        ctx.fillStyle =
-          'rgba(' +
-          Math.round(70 + 50 * fresh) +
-          ',' +
-          Math.round(9 + 6 * fresh) +
-          ',10,' +
-          (0.8 * dripFade).toFixed(3) +
-          ')';
-        ctx.beginPath();
-        ctx.arc(p[0], p[1], Math.max(0.8, (0.08 + 0.08 * m.s) * scale), 0, Math.PI * 2);
-        ctx.fill();
-        continue;
-      }
-      // Spatter: a streak along the shot, then droplets fanning out past it.
-      var ang = m.ang || 0,
-        sx = Math.sin(ang),
-        sy = -Math.cos(ang),
-        len = Math.max(2.5, 0.45 * m.s * scale);
-      ctx.save();
-      ctx.translate(p[0], p[1]);
-      ctx.rotate(Math.atan2(sy, sx));
-      ctx.beginPath();
-      ctx.ellipse(0, 0, len, len * 0.38, 0, 0, Math.PI * 2);
-      ctx.fill();
-      for (var d = 0; d < 5; d++) {
-        var h = (m.h * (d + 3) * 7.13) % 1;
-        ctx.beginPath();
-        ctx.arc(
-          len * (1 + h * 1.4),
-          (h - 0.5) * len * 1.3,
-          Math.max(0.7, len * (0.14 + 0.1 * ((h * 5) % 1))),
-          0,
-          Math.PI * 2
-        );
-        ctx.fill();
-      }
-      ctx.restore();
+      drawMark(m, b.time - m.t);
+    }
+    if (mem) {
+      ctx.globalAlpha = MEM_ALPHA;
+      mem.marks.forEach(function (e, m) {
+        if (e.inSight === mem.frame) return;
+        if (e.live !== mem.frame && !(e.checkAt > b.time)) {
+          e.checkAt = b.time + MEM_RECHECK;
+          if (fpsSees(m.x, m.z, m.kind === 'scorch' ? 'crouch' : 'prone')) {
+            mem.marks.delete(m); // he looks, and it is gone
+            return;
+          }
+        }
+        drawMark(m, e.seenT - m.t);
+      });
     }
     ctx.globalAlpha = 1;
+  }
+  function drawMark(m, age) {
+    var p = xy(m.x, m.z);
+    if (m.kind === 'scorch') {
+      var r = Math.max(4, m.r * scale),
+        g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r);
+      g.addColorStop(0, 'rgba(18,16,12,.7)');
+      g.addColorStop(0.6, 'rgba(30,26,18,.45)');
+      g.addColorStop(1, 'rgba(40,34,22,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], r, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+    var fresh = Math.max(0, 1 - age / 60),
+      col = 'rgba(' + Math.round(70 + 50 * fresh) + ',' + Math.round(9 + 6 * fresh) + ',10,.8)';
+    ctx.fillStyle = col;
+    if (m.kind === 'drip') {
+      // Drops soak in and are gone in about a minute and a half.
+      var dripFade = 1 - age / 90;
+      if (dripFade <= 0) return;
+      ctx.fillStyle =
+        'rgba(' +
+        Math.round(70 + 50 * fresh) +
+        ',' +
+        Math.round(9 + 6 * fresh) +
+        ',10,' +
+        (0.8 * dripFade).toFixed(3) +
+        ')';
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], Math.max(0.8, (0.08 + 0.08 * m.s) * scale), 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+    // Spatter: a streak along the shot, then droplets fanning out past it.
+    var ang = m.ang || 0,
+      sx = Math.sin(ang),
+      sy = -Math.cos(ang),
+      len = Math.max(2.5, 0.45 * m.s * scale);
+    ctx.save();
+    ctx.translate(p[0], p[1]);
+    ctx.rotate(Math.atan2(sy, sx));
+    ctx.beginPath();
+    ctx.ellipse(0, 0, len, len * 0.38, 0, 0, Math.PI * 2);
+    ctx.fill();
+    for (var d = 0; d < 5; d++) {
+      var h = (m.h * (d + 3) * 7.13) % 1;
+      ctx.beginPath();
+      ctx.arc(
+        len * (1 + h * 1.4),
+        (h - 0.5) * len * 1.3,
+        Math.max(0.7, len * (0.14 + 0.1 * ((h * 5) % 1))),
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   /* A man down: the blood pool spreads under him while he bleeds, and
@@ -1274,6 +1301,7 @@
         liveList.push({ body: who, pose: ps, p: xy(ps.x, ps.z), made: madeOut(mem, who) });
       }
     }
+    if (mem) recallStale(b, mem, memList);
     drawShadows(b, deadList, liveList);
     // fogMemory: the dead and the men down he remembers, where he saw them, dimmed.
     for (var mr = 0; mr < memList.length; mr++) {
@@ -1492,13 +1520,18 @@
         r.alive !== who.alive ||
         r.downed !== who.downed ||
         r.stabilized !== who.stabilized
-      )
+      ) {
+        if (r) leaveStale(mem, r, who);
         r = mem.bodies[who.id] = Object.assign({}, who);
+      }
       r.inSight = true;
       r.seenT = b.time;
       return;
     }
-    if (mem.bodies[who.id]) delete mem.bodies[who.id]; // on his feet again
+    if (mem.bodies[who.id]) {
+      leaveStale(mem, mem.bodies[who.id], who); // on his feet again
+      delete mem.bodies[who.id];
+    }
     if (who.side === fps.m.side) return;
     var id = who.id,
       m = fps.m;
@@ -1511,7 +1544,8 @@
       mem.ident[id] = BraidFog.identify(
         mem.ident[id],
         mem.dt,
-        BraidFog.sightQuality(b.terrain, m.x, m.z, m.stance, who.x, who.z, who.stance, who.moving)
+        BraidFog.sightQuality(b.terrain, m.x, m.z, m.stance, who.x, who.z, who.stance, who.moving),
+        BraidFog.activity(who.stance, who.moving)
       );
     mem.inSight[id] = mem.frame;
     mem.seenAt[id] = b.time;
@@ -1520,6 +1554,31 @@
     if (!l || b.time - l.seenT >= MEM_RECHECK) {
       l = mem.last[who.id] = Object.assign({}, who);
       l.seenT = b.time;
+    }
+  }
+  /* fogMemory: memory, not truth (Kit 7680245029). A man he remembers
+     lying at a spot he cannot see now, seen again somewhere else (dragged
+     off, or up and away): the old picture stays where it was until he
+     looks at that spot again. Seen moving from a spot he can still see,
+     nothing is left behind. STALE_MOVE: more than a man's width. */
+  var STALE_MOVE = 0.5;
+  function leaveStale(mem, r, who) {
+    if (Math.hypot(r.x - who.x, r.z - who.z) <= STALE_MOVE || fpsSees(r.x, r.z, 'prone')) return;
+    r.inSight = false;
+    mem.stale.push(r);
+  }
+  function recallStale(b, mem, memList) {
+    for (var k = mem.stale.length - 1; k >= 0; k--) {
+      var r = mem.stale[k];
+      if (!(r.checkAt > b.time)) {
+        r.checkAt = b.time + MEM_RECHECK;
+        if (fpsSees(r.x, r.z, 'prone')) {
+          mem.stale.splice(k, 1);
+          continue;
+        }
+      }
+      r.p = xy(r.x, r.z);
+      memList.push(r);
     }
   }
   /* fogMemory: a man dead or down he saw but cannot see now: drawn as he

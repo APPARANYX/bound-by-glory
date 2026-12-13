@@ -265,6 +265,40 @@ function drawnDark(list, ex, ez, x, z) {
     }
   );
 });
+/* Spotting by what he is doing (fog.js activity; Kit 7680245029): a
+ * moving man at the full rate; a still one slower, and a still man lying
+ * slowest (2.1 s close in, 21 s at the faintest), crouched between. */
+check('spotting: a moving man is made out fastest, a still man lying slowest', function () {
+  function secs(q, act) {
+    var k = 0,
+      t = 0;
+    while (k < 1 && t < 100) {
+      k = Fog.identify(k, 0.01, q, act);
+      t += 0.01;
+    }
+    return t;
+  }
+  var mv = Fog.activity('prone', true),
+    st = Fog.activity('stand', false),
+    cr = Fog.activity('crouch', false),
+    pr = Fog.activity('prone', false);
+  assert.equal(mv, 1, 'moving, even crawling: the full rate');
+  assert.ok(st < 1 && cr < st && pr < cr, 'still: standing ' + st + ' > crouched ' + cr + ' > lying ' + pr);
+  [
+    [1, mv, 0.3],
+    [0, mv, 3],
+    [1, st, 0.6],
+    [0, st, 6],
+    [1, pr, 2.1],
+    [0, pr, 21]
+  ].forEach(function (c) {
+    var s = secs(c[0], c[1]);
+    assert.ok(
+      Math.abs(s - c[2]) < 0.03,
+      'quality ' + c[0] + ', activity ' + c[1].toFixed(3) + ': ' + s.toFixed(2) + ' s, not ' + c[2]
+    );
+  });
+});
 /* Spotting (fog.js sightQuality, identify): a solid sighting is made out
  * in 0.3 s and the faintest in 3 s; within 12 m every sighting is solid;
  * none at or past the world's range for his stance (112 m standing, x0.75

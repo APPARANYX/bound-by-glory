@@ -297,13 +297,28 @@
       mask = terrain.maskAt(ax, az, bx, bz, terrain.eye(ax, az, aStance), terrain.eye(bx, bz, bStance), 2.5);
     return deep * (mask > 0 ? Math.max(0.15, Math.min(1, (top - mask) / top)) : 1);
   }
+  /* What he is doing (Kit 7680245029, Ivan's rule): movement is what the
+     eye catches. A man moving is made out at the full rate; a still man at
+     half of it (STILL), times how much of a standing man's shape he shows
+     (the figure tops: crouched 0.69, lying 0.29). So staying still pays and
+     dashing across a sightline does not. */
+  var STILL = 0.5;
+  function activity(stance, moving) {
+    if (moving) return 1;
+    return (STILL * (TOP[stance] || TOP.stand)) / TOP.stand;
+  }
   /* Making him out: from first sight (0, only "something moved there") to
-     the full figure (1). A solid sighting takes IDENT_T, the faintest ten
-     times as long; it builds only while he stays in sight. */
+     the full figure (1), built only while he stays in sight. A solid
+     sighting of a moving man takes IDENT_T, the faintest ten times as
+     long; act (activity) slows it: a still standing man twice as long, a
+     still man lying seven times (2.1 s close in, 21 s at the faintest). */
   var IDENT_T = 0.3,
     IDENT_FLOOR = 0.1;
-  function identify(ident, dt, q) {
-    return Math.min(1, (ident || 0) + (dt * (IDENT_FLOOR + (1 - IDENT_FLOOR) * q)) / IDENT_T);
+  function identify(ident, dt, q, act) {
+    return Math.min(
+      1,
+      (ident || 0) + (dt * (IDENT_FLOOR + (1 - IDENT_FLOOR) * q) * (act == null ? 1 : act)) / IDENT_T
+    );
   }
 
   return {
@@ -315,6 +330,7 @@
     hidden: hidden,
     inAny: inAny,
     sightQuality: sightQuality,
+    activity: activity,
     identify: identify
   };
 });
