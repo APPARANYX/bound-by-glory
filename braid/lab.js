@@ -171,6 +171,7 @@
     MEM_ALPHA = 0.5, // how a remembered thing out of his sight is drawn
     IDENT_HOLD = 2, // s: an enemy back in sight within this long is still made out
     MEM_RECHECK = 0.25, // s: how often a remembered body's spot is looked at again
+    FIRE_SHOWS = 1, // s: a man who fired this lately is made out as if moving (Kit 7680575934)
     MEM_MARKS = 900, // marks he remembers after the world has dropped them: the world's own cap (world.js MAX_MARKS)
     memo = null; // this man's memory (fogMemo)
   function fogMemo(b) {
@@ -726,22 +727,22 @@
       ctx.globalAlpha = MEM_ALPHA;
       mem.marks.forEach(function (e, m) {
         if (e.inSight === mem.frame) return;
-        if (e.live !== mem.frame) {
-          if (!e.dropped) {
-            e.dropped = true;
-            mem.dropped.push(m);
-          }
-          if (!(e.checkAt > b.time)) {
-            e.checkAt = b.time + MEM_RECHECK;
-            if (fpsSees(m.x, m.z, m.kind === 'scorch' ? 'crouch' : 'prone')) {
-              mem.marks.delete(m); // he looks, and it is gone
-              return;
-            }
-          }
+        var gone = e.live !== mem.frame;
+        if (gone && !e.dropped) {
+          e.dropped = true;
+          mem.dropped.push(m);
         }
         var sp = toScreen(m.x, m.z),
           edge = 40 + (m.r || 1) * scale;
-        if (sp[0] < -edge || sp[0] > VW + edge || sp[1] < -edge || sp[1] > VH + edge) return; // off his screen
+        // Off his screen: not drawn, and not looked at again until it is on it (reviewer 7680658727).
+        if (sp[0] < -edge || sp[0] > VW + edge || sp[1] < -edge || sp[1] > VH + edge) return;
+        if (gone && !(e.checkAt > b.time)) {
+          e.checkAt = b.time + MEM_RECHECK;
+          if (fpsSees(m.x, m.z, m.kind === 'scorch' ? 'crouch' : 'prone')) {
+            mem.marks.delete(m); // he looks, and it is gone
+            return;
+          }
+        }
         drawMark(m, e.seenT - m.t);
       });
       // Bounded as the world's marks are: past MEM_MARKS dropped ones, the oldest are forgotten.
@@ -1571,8 +1572,12 @@
         delete mem.last[id];
       }
     } else if (mem.ident[id] < 1) {
-      var q = BraidFog.sightQuality(b.terrain, m.x, m.z, m.stance, who.x, who.z, who.stance, who.moving),
-        act = BraidFog.activity(who.stance, who.moving);
+      // Kit 7680575934: a man firing gives himself away as a moving one does (flash, tracers):
+      // the still rate (activity) is lifted; how deep in sight range he is stays the world's rule.
+      var fired = b.rt ? b.rt.f.lastFiredAt[who.idx] : 0,
+        shows = who.moving || (fired > 0 && b.time - fired <= FIRE_SHOWS),
+        q = BraidFog.sightQuality(b.terrain, m.x, m.z, m.stance, who.x, who.z, who.stance, who.moving),
+        act = BraidFog.activity(who.stance, shows);
       mem.rate[id] = BraidFog.rate(q, act);
       mem.ident[id] = BraidFog.identify(mem.ident[id], mem.dt, q, act);
     }
