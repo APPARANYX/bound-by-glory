@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 'use strict';
-/* #879 item 2, W1 (?coverOrderLine=0 off): a calm man may take a slot up to 3 m behind him on his goal axis (a step
-   back into cover); further back is still refused. Kit's #926 co-occurrence (9 battles): the order line alone held
-   455 failed searches. Under the real tactical controller (General tick every 0.45 s). */
+/* #879 item 2, W1 (?coverOrderLine=0 off): a calm man may take a slot up to 10 m behind him on his goal axis; further
+   back is still refused. Kit's #926 co-occurrence (9 battles): the order line alone held 455 failed searches. #928
+   shipped 3 m; its gate found the nearest held slot 5 m or more behind in 326 of them, so Ivan widened it to 10 m.
+   Under the real tactical controller (General tick every 0.45 s). */
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { range } = require('./fixtures/soldier-skills-lab-fixture');
@@ -61,12 +62,12 @@ function staged(flag, startZ, steps) {
   };
 }
 
-test('calm, a slot a step behind him is taken (fails on main)', () => {
+test('calm, a slot a step behind him is taken (fails on 71aeabe9)', () => {
   const r = staged('', -15.5);
   assert.ok(r.bound, 'he bounds: ' + JSON.stringify(r.outcomes));
   assert.ok(
-    r.bound.behind > 0 && r.bound.behind <= 3,
-    'to a slot behind him, within 3 m (' + r.bound.behind + ')'
+    r.bound.behind > 0 && r.bound.behind <= 10,
+    'to a slot behind him, within 10 m (' + r.bound.behind + ')'
   );
   assert.ok(r.reached, 'and reaches it');
 });
@@ -77,9 +78,21 @@ test('?coverOrderLine=0: the same slot is refused on the order line, as before',
   assert.ok(r.outcomes['rejected:behind-order-line'] > 0 && !r.outcomes.selected, JSON.stringify(r.outcomes));
 });
 
-test('further back than 3 m is still refused, with or without the flag', () => {
+test('calm, a slot 5-10 m behind him is taken (fails on a6823753, the 3 m tolerance)', () => {
+  const r = staged('', -12);
+  assert.ok(r.bound, 'he bounds: ' + JSON.stringify(r.outcomes));
+  assert.ok(
+    r.bound.behind > 3 && r.bound.behind <= 10,
+    'to a slot 3-10 m behind him (' + r.bound.behind + ')'
+  );
+  assert.ok(r.reached, 'and reaches it');
+  const off = staged('&coverOrderLine=0', -12);
+  assert.equal(off.bound, null, '?coverOrderLine=0: refused');
+});
+
+test('further back than 10 m is still refused, with or without the flag', () => {
   for (const flag of ['', '&coverOrderLine=0']) {
-    const r = staged(flag, -12);
+    const r = staged(flag, -6);
     assert.equal(r.bound, null, flag + ': no bound');
     assert.ok(r.outcomes['rejected:behind-order-line'] > 0, flag + ': ' + JSON.stringify(r.outcomes));
   }

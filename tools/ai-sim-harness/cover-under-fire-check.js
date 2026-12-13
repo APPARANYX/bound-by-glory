@@ -78,14 +78,16 @@ test('under fire but not pinned, he takes the shelter behind him (fails on main)
   assert.ok(r.reached, 'and reaches it');
 });
 
-test('calm, every slot behind him is refused on the order line, as before', () => {
-  const r = staged('', false);
+/* The calm controls isolate U from W1 (#879, ?coverOrderLine): at 10 m the order-line tolerance alone would take the
+   slots 3.5 m behind him, so W1 is off in them. */
+test('calm, every slot behind him is refused on the order line, as before (W1 off)', () => {
+  const r = staged('&coverOrderLine=0', false);
   assert.equal(r.bound, null, 'no bound');
   assert.ok(r.outcomes['rejected:behind-order-line'] > 0 && !r.outcomes.selected, JSON.stringify(r.outcomes));
 });
 
-test('?coverUnderFire=0: under fire he searches as a calm man again', () => {
-  const r = staged('&coverUnderFire=0', true);
+test('?coverUnderFire=0: under fire he searches as a calm man again (W1 off)', () => {
+  const r = staged('&coverUnderFire=0&coverOrderLine=0', true);
   assert.equal(r.bound, null, 'no bound');
   assert.ok(r.outcomes['rejected:behind-order-line'] > 0 && !r.outcomes.selected, JSON.stringify(r.outcomes));
 });

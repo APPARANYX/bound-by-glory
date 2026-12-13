@@ -175,14 +175,34 @@ assert.ok(
   'the squad stays with the controller window, not the personal cover skill'
 );
 
-const opposed = range('labMode=soldier&labRole=rifleman');
+/* Spec 004 FR-003 as first written: a calm man rejects cover behind his adopted direction. #879 W1 (Ivan, 2026-12-13)
+   lets him take cover up to 10 m behind him; the strict rule is ?coverOrderLine=0, so it is checked there. */
+const opposed = range('labMode=soldier&labRole=rifleman&coverOrderLine=0');
 const man = opposed.sim.rosterOf('us')[0];
 man.orderDestination = { x: 0, z: -100 };
 opposed.lab.advance(2);
-assert.equal(man.eng.ownCover, undefined, 'a calm man rejects a wall behind the adopted movement direction');
+assert.equal(
+  man.eng.ownCover,
+  undefined,
+  '?coverOrderLine=0: a calm man rejects a wall behind the adopted movement direction'
+);
 man.suppressedUntil = opposed.sim.time + 3;
 opposed.lab.advance(8);
 assert.ok(man.eng.ownCover, 'the same wall is usable as an evade destination under suppression');
+{
+  const w1 = range('labMode=soldier&labRole=rifleman');
+  const calm = w1.sim.rosterOf('us')[0];
+  calm.orderDestination = { x: 0, z: -100 };
+  w1.lab.advance(2);
+  assert.ok(calm.eng.ownCover, 'W1: the calm man takes the wall about 3.6 m behind him');
+  /* Behind him on his goal axis (toward the order destination), as takeCover's order-line test measures it. */
+  const p = calm.root.position,
+    g = calm.orderDestination,
+    len = Math.hypot(g.x - p.x, g.z - p.z),
+    c = calm.eng.ownCover,
+    behind = -(((c.x - p.x) * (g.x - p.x)) / len + ((c.z - p.z) * (g.z - p.z)) / len);
+  assert.ok(behind > 0 && behind <= 10, 'behind him, within the 10 m order-line tolerance (' + behind + ')');
+}
 
 function defenseLayout(sim) {
   return (sim.obstacles || [])
