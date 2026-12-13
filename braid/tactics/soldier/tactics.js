@@ -1975,8 +1975,22 @@
     }
   ];
 
+  /* moveOwner (Kit, #905 7666898554): the action that owns a soldier's live
+     move (see Runtime.moveOwner) gives him up before he is there only to an
+     action of a strictly lower tier number. Untiered actions are the lowest
+     tier. Nerve (break) and a retreat (fallback) take him from anything
+     below them, and their own hold does not run out while they are
+     eligible (MOVE_KEEP_TIER). A new task role from his squad ends any
+     lease at once (7667759279). */
+  var MOVE_TIER = { grenade: 0, break: 1, fallback: 1, treat: 2, drag: 2, cover: 3, clear: 3 };
+  var MOVE_KEEP_TIER = 1;
+  for (var t = 0; t < soldier.length; t++)
+    if (MOVE_TIER[soldier[t].id] != null) soldier[t].tier = MOVE_TIER[soldier[t].id];
+
   return {
     table: soldier,
+    moveTier: MOVE_TIER,
+    moveKeepTier: MOVE_KEEP_TIER,
     coverFor: coverFor,
     formationPoint: formationPoint,
     beyondPlace: beyondPlace,

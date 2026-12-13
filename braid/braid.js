@@ -43,6 +43,11 @@
       dz = az - bz;
     return Math.sqrt(dx * dx + dz * dz);
   }
+  // An action's movement-arbitration tier (moveOwner): lower outranks; untiered is lowest.
+  var LOWEST_TIER = 9;
+  function moveTier(a) {
+    return a && a.tier != null ? a.tier : LOWEST_TIER;
+  }
   function copy(o) {
     var out = {};
     if (o) for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) out[k] = o[k];
@@ -127,7 +132,8 @@
     think: [0.3, 0.55, 1.5],
     contactThink: [0.16, 0.3, 1.0],
     reportEvery: 1.6,
-    sitrepEvery: 2.0
+    sitrepEvery: 2.0,
+    moveLease: 6 // s: longest a soldier's movement owner keeps him against same-tier actions (moveOwner)
   };
 
   function Runtime(opts) {
@@ -288,7 +294,8 @@
       'estDist',
       'estBad',
       'displacedAt',
-      'culminatedAt'
+      'culminatedAt',
+      'moverAt' // when the soldier's movement owner (I.mover) took him
     ];
     var i32 = [
       'kind',
@@ -298,6 +305,8 @@
       'team',
       'alive',
       'action',
+      'mover', // soldier: index of the action that owns his live move intent, -1 none (moveOwner)
+      'moverTask', // his task role when that owner took him
       'move',
       'moveMode',
       'stance',
@@ -348,6 +357,7 @@
       this.i.treat[c] = -1;
       this.i.drag[c] = -1;
       this.i.dragDone[c] = -1;
+      this.i.mover[c] = -1;
       this.children[c] = [];
       this.actionName[c] = 'idle';
     }
@@ -465,7 +475,8 @@
       boundPast: true,
       hopTest: true,
       haulClear: true,
-      boundLateral: true
+      boundLateral: true,
+      moveOwner: true
     };
     this.culminated = []; // squad -> { obj, t }: the objective its attack culminated on
     this.plans = []; // force -> its committed plan (intention)
@@ -1215,9 +1226,17 @@
 
   /* ---- the one cognitive loop ---- */
 
-  Runtime.prototype.choose = function (table, c, current, rows) {
+  /* owner (moveOwner): the tier of the action that owns this soldier's
+     live move, or -1. While it is eligible, only an action of a strictly
+     higher tier (a lower number) can take him from it; if it is not, the
+     choice is the usual one. Both come from the same single evaluation. */
+  Runtime.prototype.choose = function (table, c, current, rows, owner) {
     var best = -1,
-      bestScore = -Infinity;
+      bestScore = -Infinity,
+      kept = -1,
+      keptScore = -Infinity,
+      ownerOk = false,
+      leased = owner != null && owner >= 0;
     for (var k = 0; k < table.length; k++) {
       var a = table[k];
       if (a.when && !a.when(c)) {
@@ -1238,7 +1257,15 @@
         bestScore = s;
         best = k;
       }
+      if (leased) {
+        if (k === current) ownerOk = true;
+        if ((k === current || moveTier(a) < owner) && s > keptScore) {
+          keptScore = s;
+          kept = k;
+        }
+      }
     }
+    if (leased && ownerOk) return kept;
     return best < 0 ? 0 : best;
   };
 
@@ -1331,6 +1358,41 @@
     return true;
   };
 
+  /* moveOwner: one owner for a soldier's movement (Kit, #905 7666898554,
+     7667759279). The action that set his live move keeps him against
+     actions of its own tier or lower until he is there (0.9 m, the world's
+     arrival radius out of doors), the world rejects the goal, the owner
+     holds or is no longer eligible, his squad gives him a new task role,
+     or cfg.moveLease has run out: a commitment with explicit break
+     conditions, never renewed by the owner's own later moves. Tiers at or
+     above tactics.moveKeepTier (break, fallback) do not run out: they last
+     while the owner is eligible. (Waiting out the lease across a new task
+     made a man carry on with the old order and amplified squad order
+     churn: #905 7667628981.) Returns the owner's tier, or -1 when nothing
+     is owned. */
+  Runtime.prototype.moveOwner = function (i, current, action) {
+    var I = this.i,
+      f = this.f,
+      T = this.tactics;
+    if (!this.flags.moveOwner || I.kind[i] !== KIND.SOLDIER || !action) return -1;
+    if (!I.move[i] || I.mover[i] !== current || I.taskRole[i] !== I.moverTask[i]) return -1;
+    var tier = moveTier(action),
+      keep = T && T.moveKeepTier != null && tier <= T.moveKeepTier;
+    if (!keep && this.t - f.moverAt[i] >= this.cfg.moveLease) return -1;
+    var gx = f.intentX[i],
+      gz = f.intentZ[i],
+      r = this.goalResults[i];
+    if (r && r.requestedX === gx && r.requestedZ === gz) {
+      if (r.status === 'rejected') return -1;
+      if (r.status === 'accepted') {
+        gx = r.x;
+        gz = r.z;
+      }
+    }
+    if (dist(f.x[i], f.z[i], gx, gz) < 0.9) return -1;
+    return tier;
+  };
+
   Runtime.prototype.think = function (i) {
     if (!this.tactics) return;
     var f = this.f,
@@ -1376,7 +1438,9 @@
        same evaluation; it never re-runs one (that changed state). Only the
        man being inspected is recorded. */
     var rows = this.inspect === i ? [] : null;
-    var chosen = hard ? current : this.choose(table, c, current, rows);
+    var chosen = hard
+      ? current
+      : this.choose(table, c, current, rows, this.moveOwner(i, current, currentAction));
     if (chosen !== current) {
       var a = table[chosen];
       I.action[i] = chosen;
@@ -1409,6 +1473,17 @@
       this.avoidPts[i] = null;
     }
     if (act.run) act.run(c);
+    /* moveOwner: the action that leaves him with a move intent owns his
+       movement from the think it first did, under the task role he had
+       then; a hold gives it up. */
+    if (I.kind[i] === KIND.SOLDIER) {
+      if (!I.move[i]) I.mover[i] = -1;
+      else if (I.mover[i] !== current) {
+        I.mover[i] = current;
+        f.moverAt[i] = this.t;
+        I.moverTask[i] = I.taskRole[i];
+      }
+    }
     if (this.tactics.post) this.tactics.post(c);
     if (rows && this.tactics.record) {
       if (hard) rows = this.decisions[i] ? this.decisions[i].candidates : [];
