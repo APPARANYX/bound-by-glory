@@ -167,6 +167,10 @@
        nearer it. On: the held spot's test (2 m plus a quarter of the way to
        it), so the two cannot disagree about the same spot. */
     rt.flags.hopTest = opts.hopTest !== false;
+    /* haulClear:false: haulStraight tests the haul line with 0.3 m of
+       clearance. On: with a body's (WALL_MARGIN, 0.65 m), as the haul's own
+       steps need. */
+    rt.flags.haulClear = opts.haulClear !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped
@@ -747,7 +751,16 @@
          house, and stopped half way). */
       var spot = null;
       for (var k = 0; k < res.spots.length && !spot; k++)
-        if (!HAUL_STRAIGHT || !terrain.segmentBlocked(c.x, c.z, res.spots[k].x, res.spots[k].z, 0.3))
+        if (
+          !HAUL_STRAIGHT ||
+          !terrain.segmentBlocked(
+            c.x,
+            c.z,
+            res.spots[k].x,
+            res.spots[k].z,
+            rt.flags.haulClear !== false ? WALL_MARGIN : 0.3
+          )
+        )
           spot = res.spots[k];
       return { exposed: !res.sheltered, spot: spot };
     };

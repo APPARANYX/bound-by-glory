@@ -4,7 +4,7 @@
  * windowThrow, wallGrenade, downedClear, arrivedHold, dropNotBack, roomEdge,
  * rushKneel, isolatedDrop, medicOnWay, clearOfCasualty, trackBack, haulDone,
  * dragFollow, casualtyKeep, careCommit, patchQuiet, nadeWait, towardHeld,
- * haulStraight, boundPast and hopTest (settleSafe: braid-presentation and the
+ * haulStraight, haulClear, boundPast and hopTest (settleSafe: braid-presentation and the
  * combat audit's post-throw ingress). Run: node scripts/probes/braid-phase2-check.js
  * Cognition frozen (rt.tactics = null); actions called on hand-built
  * contexts, as the care check does. No browser, CI or benchmark.
@@ -883,6 +883,30 @@ check('hopTest: a cover hop far to one side of the way is not taken', () => {
   };
   assert.equal(run(), false, 'not to the crater');
   assert.equal(run({ hopTest: false }), true, 'hopTest:false: to the crater');
+});
+
+check('haulClear: a shelter whose straight haul passes within a body of a wall end is refused', () => {
+  const run = opts => {
+    const b = W.createBattle(
+      Object.assign({ seed: 7, scenario: 'duel', duration: 60, variety: false }, opts)
+    );
+    b.rt.tactics = null;
+    const cas = b.order.map(id => b.bodies[id]).find(m => m.side === 0);
+    cas.x = 250;
+    cas.z = 150;
+    // The reviewer's case: the line clears the wall's end by 0.3 m, not by a body (0.65 m).
+    b.terrain.features.push({ type: 'cwall', x: 250, z: 153, hw: 2, hd: 0.4, a: 0, h: 2.5 });
+    const shelter = { x: 256.5, z: 156, stance: 'prone', type: 'crater' },
+      orig = b.terrain.coverInfo;
+    b.terrain.coverInfo = function () {
+      return { sheltered: false, spots: [shelter] };
+    };
+    const r = b.rt.adapter.shelterNear(cas.idx, 250, 250, 10);
+    b.terrain.coverInfo = orig;
+    return r.spot;
+  };
+  assert.equal(run(), null, 'refused');
+  assert.ok(run({ haulClear: false }), 'haulClear:false: taken (0.3 m clearance)');
 });
 
 console.log(failed + ' phase 2 contract failures');
