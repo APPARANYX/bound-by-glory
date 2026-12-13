@@ -4,7 +4,7 @@
  * windowThrow, wallGrenade, downedClear, arrivedHold, dropNotBack, roomEdge,
  * rushKneel, isolatedDrop, medicOnWay, clearOfCasualty, trackBack, haulDone,
  * dragFollow, casualtyKeep, careCommit, patchQuiet, nadeWait, towardHeld,
- * haulStraight, haulClear, boundPast, hopTest and remoteCover (settleSafe: braid-presentation and the
+ * haulStraight, haulClear, boundPast and hopTest (settleSafe: braid-presentation and the
  * combat audit's post-throw ingress). Run: node scripts/probes/braid-phase2-check.js
  * Cognition frozen (rt.tactics = null); actions called on hand-built
  * contexts, as the care check does. No browser, CI or benchmark.
@@ -87,9 +87,8 @@ check('pressOn: on the attack, a heard enemy 130 m off does not send him back to
 
 check('pressOn: withdrawing, he takes cover on the way back, not back toward the enemy', () => {
   // The crater at (250, 170). A withdrawal's direction is the line of attack (north).
-  // remoteCover off: this is pressOn's own direction rule (remoteCover refuses both, see its check).
   const run = (z, opts) => {
-    const { b, man } = field(Object.assign({ remoteCover: false }, opts));
+    const { b, man } = field(opts);
     man.z = z;
     b.rt.f.z[man.idx] = z;
     return action('cover').score(
@@ -104,55 +103,6 @@ check('pressOn: withdrawing, he takes cover on the way back, not back toward the
   assert.ok(run(182) > 0.5, 'cover 12 m on the way back: taken (' + run(182) + ')');
   assert.equal(run(158), 0, 'cover 12 m toward the enemy: not taken');
   assert.ok(run(158, { pressOn: false }) > 0.5, 'pressOn:false: any cover');
-});
-
-check('remoteCover: a remote enemy and nobody shooting at him: no run to cover 12 m to his side', () => {
-  /* The crater at (250, 170). Advancing north, the man at (238, 170): the
-     crater is 12 m to his side (not behind him: pressOn passes it). */
-  const run = (x, extra, opts) => {
-    const { b, man } = field(opts);
-    man.x = x;
-    man.z = 170;
-    b.rt.f.x[man.idx] = x;
-    b.rt.f.z[man.idx] = 170;
-    return action('cover').score(
-      ctx(
-        b,
-        man,
-        Object.assign(
-          {
-            contact: true,
-            underFire: false,
-            task: { roleCode: 1, x: 250, z: 400, dx: 0, dz: 1 },
-            threat: { sub: -2, src: 2, x: 250, z: 300, d: 130, conf: 0.6, seen: b.time }
-          },
-          typeof extra === 'function' ? extra(b) : extra
-        )
-      )
-    );
-  };
-  assert.equal(run(238), 0, 'heard at 130 m, cover 12 m off: he keeps on');
-  assert.ok(run(245) > 0.5, 'cover 5 m off: taken (' + run(245) + ')');
-  assert.ok(run(238, { underFire: true }) > 0.5, 'under fire: taken (' + run(238, { underFire: true }) + ')');
-  const seen = b => ({ threat: { sub: -2, src: 0, x: 250, z: 230, d: 60, conf: 0.9, seen: b.time } });
-  assert.ok(run(238, seen) > 0.5, 'seen at 60 m just now: taken (' + run(238, seen) + ')');
-  assert.ok(
-    run(238, {}, { remoteCover: false }) > 0.5,
-    'remoteCover:false: taken (' + run(238, {}, { remoteCover: false }) + ')'
-  );
-  // Withdrawing, the same: cover 12 m on his way back is not a detour he makes for a remote enemy.
-  const { b, man } = field();
-  man.z = 182;
-  b.rt.f.z[man.idx] = 182;
-  const w = action('cover').score(
-    ctx(b, man, {
-      contact: true,
-      underFire: false,
-      task: { roleCode: 4, x: 250, z: 400, dx: 0, dz: 1 },
-      threat: { sub: -2, src: 2, x: 250, z: 312, d: 130, conf: 0.6, seen: b.time }
-    })
-  );
-  assert.equal(w, 0, 'withdrawing, cover 12 m back: he keeps withdrawing');
 });
 
 check('pressOn: supporting, a heard enemy does not send him back to cover behind him; he gets down', () => {

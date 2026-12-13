@@ -1498,20 +1498,6 @@
         // pressOn: on the attack and not under fire, he does not run back to cover.
         var pc0 = pickCover(c);
         if (coverBehind(c, pc0)) return 0;
-        /* remoteCover: the enemy out of reach of him (heard, an old sighting,
-           or seen beyond 110 m) and nobody shooting at him: only cover he can
-           step into (6 m). The nearest cover at any distance sent men 12 to
-           49 m to one side or back, for a man heard 100-190 m off, and
-           their way on reversed it (the inspection of c41578d1). */
-        if (
-          c.rt.flags.remoteCover !== false &&
-          c.rt.flags.pressOn !== false &&
-          !c.underFire &&
-          remoteThreat(c) &&
-          pc0 &&
-          dist(c.x, c.z, pc0.x, pc0.z) > 6
-        )
-          return 0;
         // trackBack: nor back over his own ground, the enemy out of reach of him.
         if (
           c.rt.flags.pressOn !== false &&
