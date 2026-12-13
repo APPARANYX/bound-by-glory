@@ -2418,16 +2418,29 @@
       releaseOwnCover(s, battle, (claim ? 'cover-held-idle ' : 'claim-lost ') + e.state);
       if (e.state === 'bound' && !e.urgentBound) decide(s, battle, 'personal cover lost');
     }
-    if (
-      !threat ||
-      inCover(s, battle) ||
-      currentCover(s, battle) ||
-      s.reloading ||
-      s.clearingStoppage ||
-      STATES[e.state].next.indexOf('bound') < 0 ||
-      !beginPersonalCoverSearch(s, battle)
-    )
+    /* The search's pre-gates, in order; the first that fails names itself. #879 item 2: with the observe-only
+       BattleCoverEligibilityObserver attached (absent on the page), that name goes to the probe. */
+    var E = root.BattleCoverEligibilityObserver,
+      gate = !threat
+        ? 'no-threat'
+        : inCover(s, battle)
+          ? 'in-cover'
+          : currentCover(s, battle)
+            ? 'has-claim'
+            : s.reloading
+              ? 'reloading'
+              : s.clearingStoppage
+                ? 'stoppage'
+                : STATES[e.state].next.indexOf('bound') < 0
+                  ? 'state'
+                  : !beginPersonalCoverSearch(s, battle)
+                    ? 'cadence'
+                    : null;
+    if (gate) {
+      if (typeof E === 'function')
+        E(s, battle, 'pre-gate', gate === 'state' ? 'state ' + e.state : gate, null);
       return false;
+    }
     var p = posOf(s),
       suppressed = s.suppressedUntil > battle.time,
       goal = s._fireteamDestination || s.orderDestination || posOf(threat),
@@ -2441,6 +2454,7 @@
       length = Math.hypot(dx, dz);
     }
     var forward = !suppressed && length > 0 ? { x: dx / length, z: dz / length } : null,
+      tally = typeof E === 'function' ? {} : null,
       cover = findCover(s, battle, {
         threat: threat,
         personalTarget: threat === s.target,
@@ -2448,8 +2462,10 @@
         forward: forward,
         notBehind: forward && { axis: forward, allow: 0 },
         evade: suppressed,
-        preferFire: threat === s.target && SA().isMachineGun(s)
+        preferFire: threat === s.target && SA().isMachineGun(s),
+        tally: tally
       });
+    if (tally) E(s, battle, 'search', cover ? 'selected' : 'none', tally);
     if (!cover) return false;
     e.cover = e.ownCover = cover;
     var claimedUnder = adoptedOrderArea(s, battle);
