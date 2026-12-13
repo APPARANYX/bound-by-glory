@@ -5,6 +5,7 @@
    search. Kit's measurement on #922 (9 battles): pins broke 68 of 95 interrupted S1 bounds; 23 of those men
    reached no cover within 30 s. All cases run under the real tactical controller (General tick every 0.45 s). */
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const { range } = require('./fixtures/soldier-skills-lab-fixture');
 
 const RESUME = 'soldier-skill:take-cover:resume';
@@ -151,6 +152,67 @@ test('squad lab: every man pinned on his way goes on to his own slot', () => {
     3,
     'off: three get back through the fresh search, as on main'
   );
+});
+
+/* Same-seed equivalence: under ?coverResume=0 every man's position, state, life, target and own-cover slot, every
+   5 lab steps, in the lone pinned case (500 steps) and the squad pinned case (300 steps), hash as on main c196b391,
+   where the flag does not exist. Produced from a c196b391 worktree; never regenerate it from a newer head. */
+function offSnapshots() {
+  function frames(w, steps, onStep) {
+    const all = () => [].concat(w.sim.rosterOf('us') || [], w.sim.rosterOf('ge') || []),
+      out = [];
+    for (let i = 0; i < steps; i++) {
+      if (onStep) onStep(w, i);
+      w.lab.advance(1);
+      if (i % 5 === 0)
+        out.push(
+          all().map(m => [
+            m.id,
+            +m.root.position.x.toFixed(4),
+            +m.root.position.z.toFixed(4),
+            m.eng && m.eng.state,
+            m.dead ? 1 : 0,
+            m.target ? m.target.id : null,
+            (m.eng && m.eng.ownCover && m.eng.ownCover.slotId) || null
+          ])
+        );
+    }
+    return crypto.createHash('sha256').update(JSON.stringify(out)).digest('hex');
+  }
+  const lone = range('labMode=soldier&labRole=rifleman&labPin=4&labPinAt=20&coverResume=0', {
+    controller: true
+  });
+  lone.lab.configure({ targetDistanceM: 120, coverOffsetM: 100 });
+  lone.lab.applyTunables({ 'take-cover.maxRange': 120 });
+  lone.lab.reset();
+  if (!lone.root.BattleTacticalController.controls(lone.sim, lone.sim.rosterOf('us')[0].squad))
+    lone.root.BattleModules.runHook('onBattleStart', lone.sim, {});
+  const pinned = new Set(),
+    sq = range('labMode=squad&coverResume=0', { controller: true });
+  return {
+    lonePinned: frames(lone, 500),
+    squadPinned: frames(sq, 300, w => {
+      for (const m of w.sim._roster.us) {
+        const e = m.eng || {};
+        if (
+          !pinned.has(m) &&
+          e.state === 'bound' &&
+          e.moveReason === 'soldier-skill:take-cover' &&
+          w.sim.time - e.since > 2 &&
+          !w.root.SquadAI.isLeader(m)
+        ) {
+          w.root.SquadAI.pin(m, w.sim, 3);
+          pinned.add(m);
+        }
+      }
+    })
+  };
+}
+test('same-seed equivalence: ?coverResume=0 is main c196b391 in both pinned cases', () => {
+  assert.deepEqual(offSnapshots(), {
+    lonePinned: '083584ce2dc608c84bb4c61dd931fda43a81df3c9f389e45c79c32426ce4f78e',
+    squadPinned: '28ec6dcf77c17c4b3c0c64616a99e71b4894113d6be708312a56432c90f242bd'
+  });
 });
 
 console.log('cover-resume-check: ' + n + ' passed');
