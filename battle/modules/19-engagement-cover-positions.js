@@ -768,6 +768,29 @@
         dist(path[path.length - 1].x, path[path.length - 1].z, to.x, to.z) <= 0.35
       );
     }
+    /* #879 item 2 census (observe-only, take-cover's probe tally only): for a search that found no candidate, how far
+       the nearest slot lies at all, and the nearest one that faces the threat with its shelter in between, whatever
+       the range, claims or quality. Reads the registry's built slots and the same shelter test; writes nothing. */
+    function nearestCover(s, battle, threat) {
+      var c = coverRegistry(battle),
+        p = posOf(s),
+        t = threat.root ? posOf(threat) : threat,
+        P = root.BattleNavigationPhysicality,
+        out = { anyM: null, shelteringM: null };
+      if (!c.slots) buildCoverSlots(c); // the same lazy build any search makes; deterministic from the obstacles
+      c.slots.forEach(function (slots) {
+        for (var j = 0; j < slots.length; j++) {
+          var slot = slots[j],
+            d = dist(p.x, p.z, slot.x, slot.z);
+          if (out.anyM == null || d < out.anyM) out.anyM = d;
+          if (out.shelteringM != null && d >= out.shelteringM) continue;
+          if ((t.x - slot.x) * slot.normalX + (t.z - slot.z) * slot.normalZ >= 0) continue;
+          if (P && P.shapeHit && !P.shapeHit(slot, t, slot.shape, 0)) continue;
+          out.shelteringM = d;
+        }
+      });
+      return out;
+    }
     var LATE_GATES = {
       'lower-ranked-slot': 1,
       'no-standing-los': 1,
@@ -838,6 +861,7 @@
             orderLineOnlyMinBehind: null
           })
         : null;
+      if (tally && !candidates.length) tally.nearest = nearestCover(s, battle, target);
       for (var i = 0; i < candidates.length; i++) {
         var pt = candidates[i],
           moveD = pt.distance;
