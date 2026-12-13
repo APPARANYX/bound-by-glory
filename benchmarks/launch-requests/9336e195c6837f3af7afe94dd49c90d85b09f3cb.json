@@ -1,0 +1,17 @@
+{
+  "branch": "work/benchmark-launch/pr916-causal-on",
+  "launch_parent_sha": "41dbc95124a756066374865c1ca7eb71164080eb",
+  "launch_sha": "9336e195c6837f3af7afe94dd49c90d85b09f3cb",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "archive/benchmark-source/41dbc95124a756066374865c1ca7eb71164080eb",
+  "request": {
+    "benchmark": "causal",
+    "query": "strategicInterception=0",
+    "ref": "claude/spec004-s3-cut-off-179698817513253",
+    "seconds": "600",
+    "seeds": "20"
+  },
+  "schema_version": 1,
+  "source_ref": "claude/spec004-s3-cut-off-179698817513253",
+  "source_sha_at_archive": null
+}
