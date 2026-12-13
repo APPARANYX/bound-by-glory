@@ -192,7 +192,8 @@ check('breakDrop: his nerve goes and he drops flat for 1.5 s before he moves', (
 });
 
 check('roomCover: clearing a house, his nerve goes in the room: he goes down there, not out to cover', () => {
-  const run = (opts, enemyIn) => {
+  // out: metres outside the house's south wall (none: in the middle of the room).
+  const run = (opts, enemyIn, out) => {
     const b = W.createBattle(
       Object.assign({ seed: 7, scenario: 'meeting', duration: 60, variety: false }, opts)
     );
@@ -201,9 +202,10 @@ check('roomCover: clearing a house, his nerve goes in the room: he goes down the
       info = b.rt.adapter.houseAt(B.x, B.z),
       man = b.order.map(id => b.bodies[id]).find(m => m.side === 0),
       i = man.idx,
-      f = b.rt.f;
-    man.x = info.x;
-    man.z = info.z;
+      f = b.rt.f,
+      lz = out == null ? 0 : -info.hd - out;
+    man.x = info.x - lz * Math.sin(info.a);
+    man.z = info.z + lz * Math.cos(info.a);
     f.x[i] = man.x;
     f.z[i] = man.z;
     f.actionStart[i] = b.time - 2; // past the 1.5 s drop
@@ -231,13 +233,20 @@ check('roomCover: clearing a house, his nerve goes in the room: he goes down the
   };
   const on = run(),
     off = run({ roomCover: false }),
-    inside = run({}, true);
+    inside = run({}, true),
+    atWall = run({}, false, 2),
+    offWall = run({ roomCover: false }, false, 2),
+    away = run({}, false, 6);
   assert.equal(on.move, 0, 'he holds where he is');
   assert.equal(on.stance, 2, 'prone');
   assert.equal(on.spot, false, 'no spot is committed');
   assert.equal(off.move, 1, 'roomCover:false: he moves (' + off.to.toFixed(1) + ' m)');
   assert.ok(off.out, 'roomCover:false: out of the house');
   assert.equal(inside.move, 1, 'an enemy believed inside: he leaves (' + inside.to.toFixed(1) + ' m)');
+  // At its wall: 2 m out, inside the stack's 2.7 m reach (the stack line 1.3 m out, held within 1.4 m).
+  assert.equal(atWall.move, 0, '2 m outside its wall: he holds there');
+  assert.equal(offWall.move, 1, 'roomCover:false: 2 m outside its wall, he moves');
+  assert.equal(away.move, 1, '6 m outside its wall: not at the house, he moves');
 });
 
 check('boundOnFire: a man of the moving team rushes only while his base of fire is shooting', () => {
