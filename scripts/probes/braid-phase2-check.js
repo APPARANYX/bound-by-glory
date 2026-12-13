@@ -4,7 +4,7 @@
  * windowThrow, wallGrenade, downedClear, arrivedHold, dropNotBack, roomEdge,
  * rushKneel, isolatedDrop, medicOnWay, clearOfCasualty, trackBack, haulDone,
  * dragFollow, casualtyKeep, careCommit, patchQuiet, nadeWait, towardHeld,
- * haulStraight, haulClear, boundPast, hopTest and boundLateral (settleSafe: braid-presentation and the
+ * haulStraight, haulClear, boundPast, hopTest, boundLateral and supportReach (settleSafe: braid-presentation and the
  * combat audit's post-throw ingress). Run: node scripts/probes/braid-phase2-check.js
  * Cognition frozen (rt.tactics = null); actions called on hand-built
  * contexts, as the care check does. No browser, CI or benchmark.
@@ -127,6 +127,39 @@ check('pressOn: supporting, a heard enemy does not send him back to cover behind
     1,
     'pressOn:false, dropNotBack:false: back to the crater'
   );
+});
+
+check('supportReach: supporting, in contact, cover beyond his support reach does not take him', () => {
+  // The crater at (250, 170) is the only cover; a heard enemy 140 m north; a support task north.
+  const run = (z, underFire, opts) => {
+    const { b, man } = field(opts);
+    man.z = z;
+    b.rt.f.z[man.idx] = z;
+    b.rt.f.coverSetAt[man.idx] = 0;
+    const base = () =>
+      ctx(b, man, {
+        contact: true,
+        underFire: underFire,
+        task: { roleCode: 3, x: 250, z: 400, dx: 0, dz: 1 },
+        threat: { sub: -2, src: 2, x: 250, z: 290, d: 290 - z, conf: 0.6, seen: b.time },
+        threatDist: 290 - z
+      });
+    const score = action('cover').score(base());
+    b.rt.i.move[man.idx] = 0;
+    action('support').run(base());
+    const it = b.rt.intent(man.idx);
+    return { score, move: b.rt.i.move[man.idx], z: it.move ? +it.z.toFixed(1) : null };
+  };
+  const far = run(150, false),
+    farFire = run(150, true),
+    near = run(160, false),
+    off = run(150, false, { supportReach: false });
+  assert.equal(far.score, 0, 'the crater 20 m on: cover does not take him');
+  assert.equal(far.move, 0, 'support gets him down where he is');
+  assert.equal(farFire.score, 0, 'under fire, the same: no cover within his 12 m');
+  assert.ok(near.score > 1, 'the crater 10 m on: cover takes him (' + near.score + ')');
+  assert.equal(near.z, 170, 'to the crater support would take too');
+  assert.ok(off.score > 1, 'supportReach:false: cover takes him 20 m on (' + off.score + ')');
 });
 
 check('cornerWait: waiting his turn at a corner, he does not walk back to his place', () => {

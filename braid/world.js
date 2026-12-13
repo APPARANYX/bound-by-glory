@@ -189,6 +189,11 @@
        he holds his way until the burst (nadeWait) rather than the grenade
        action taking him. */
     rt.flags.routeShout = opts.routeShout !== false;
+    /* supportReach:false: a man on a support task who comes into contact
+       is taken by the cover action to its own pick, however far off his
+       way. On: only to the cover his support action would take (within
+       12 m, not back); otherwise support gets him down where he is. */
+    rt.flags.supportReach = opts.supportReach !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped
