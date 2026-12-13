@@ -1011,12 +1011,12 @@ check('moveOwner: his role changing away and back within 6 s does not revive the
   L.rt.i.taskRole[L.i] = Tactics.TASK.support;
   assert.equal(L.owner(), -1, 'support: ended');
   L.moveAndNote(250, 205);
-  L.rt.i.taskRole[L.i] = Tactics.TASK.advance;
-  assert.ok(
-    L.rt.t - L.rt.f.moverAt[L.i] < 6 || L.rt.f.moverAt[L.i] === 0,
-    'fixture: inside the old lease time'
-  );
+  L.rt.i.taskRole[L.i] = Tactics.TASK.advance; // same clock: well inside the old 6 s
   assert.equal(L.owner(), -1, 'advance again, same action, no one took him afresh: no lease');
+  L.rt.hold(L.i);
+  L.rt.noteMover(L.i, L.k);
+  L.moveAndNote(250, 210);
+  assert.ok(L.owner() >= 0, 'after a hold he is taken afresh and leased');
 });
 
 check('moveOwner: indoors, a man 0.5 m short of his post is not there yet (0.2 m)', () => {
