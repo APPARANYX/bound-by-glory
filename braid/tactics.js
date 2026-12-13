@@ -270,6 +270,49 @@
     });
     return pts.slice(0, 3);
   }
+  /* clearOfCasualty: the friend of his lying wounded nearest (x, z), within
+     r m, or -1. */
+  function downedNear(c, x, z, r) {
+    var rt = c.rt,
+      I = rt.i,
+      f = rt.f,
+      best = -1,
+      bd = r;
+    for (var j = 0; j < rt.n; j++) {
+      if (
+        j === c.i ||
+        I.kind[j] !== 0 ||
+        I.alive[j] ||
+        I.side[j] !== I.side[c.i] ||
+        rt.actionName[j] !== 'down'
+      )
+        continue;
+      var d = dist(x, z, f.x[j], f.z[j]);
+      if (d < bd) {
+        bd = d;
+        best = j;
+      }
+    }
+    return best;
+  }
+  /* The point (x, z), or, with a friend lying wounded within 1.1 m of it, the
+     point 1.6 m from him on that side (toward bx, bz if it is on him). */
+  function offBody(c, x, z, bx, bz) {
+    if (c.rt.flags.clearOfCasualty === false) return { x: x, z: z };
+    var j = downedNear(c, x, z, 1.1);
+    if (j < 0) return { x: x, z: z };
+    var ox = c.rt.f.x[j],
+      oz = c.rt.f.z[j],
+      dx = x - ox,
+      dz = z - oz,
+      l = Math.sqrt(dx * dx + dz * dz);
+    if (l < 0.2) {
+      dx = bx - ox;
+      dz = bz - oz;
+      l = Math.sqrt(dx * dx + dz * dz) || 1;
+    }
+    return { x: ox + (dx / l) * 1.6, z: oz + (dz / l) * 1.6 };
+  }
   /* A point beside a man, on the helper's side of him: where a medic kneels
      or a dragger takes hold. Movement counts a goal within 0.9 m as
      reached, and the body gap keeps the two 1.1 m apart, so aiming 0.6 m
@@ -547,8 +590,9 @@
     f.coverSince[c.i] = c.t;
     c.rt.i.coverStanceTarget[c.i] = spot.stance === 'prone' ? 2 : 1;
     // 0: real cover from the terrain; 1: a point in the open (rush end,
-    // stop); 2: a window or door post in a house.
-    c.rt.i.coverKind[c.i] = spot.post ? 2 : spot.type ? 0 : 1;
+    // stop); 2: a window or door post in a house; 3: down where he was
+    // (dropNotBack), kept while the cover action lasts.
+    c.rt.i.coverKind[c.i] = spot.post ? 2 : spot.type ? 0 : spot.drop ? 3 : 1;
     c.rt.i.cornerId[c.i] = -1; // coverX now means this spot, not a corner stop
   }
   /* A long run to cover, with rests on the way, keeps its claim alive. Capped
@@ -566,6 +610,7 @@
     if (spotTaken(c, x, z)) return null;
     var held = { x: x, z: z, stance: ['stand', 'crouch', 'prone'][c.rt.i.coverStanceTarget[i]] || 'crouch' };
     if (c.rt.i.coverKind[i] === 2) held.post = true;
+    if (c.rt.i.coverKind[i] === 3) held.drop = true;
     return held;
   }
   /* How close counts as being at a spot: at a window or door post, right
@@ -707,6 +752,19 @@
       ahead = (spot.x - c.x) * d.x + (spot.z - c.z) * d.z;
     return rc === TASK.withdraw ? ahead > 3 : ahead < -3;
   }
+  /* dropNotBack: seen but not under fire, on the attack (advancing,
+     bounding, supporting a bound) and not badly hurt, with the cover he
+     would take more than 3 m behind him along his task's direction: he
+     gets down where he is, prone, and fights from there. Running back,
+     then forward again with the next bound, was the to and fro at the
+     start of every contact. Under fire, any cover will do, as before. */
+  function dropHere(c, spot) {
+    if (!spot || c.rt.flags.dropNotBack === false || c.underFire || c.hp < 50 || !c.task) return false;
+    var rc = c.task.roleCode;
+    if (rc !== TASK.bound && rc !== TASK.advance && rc !== TASK.support) return false;
+    var d = orderDir(c.task);
+    return (spot.x - c.x) * d.x + (spot.z - c.z) * d.z < -3;
+  }
   /* pressOn: the enemy he is in contact with cannot hit him from where he
      is believed to be: heard or told of, an old sighting, or seen beyond
      110 m. A man he sees within 110 m sends him to cover as before. */
@@ -768,6 +826,8 @@
 
   function coverToward(c, tx, tz) {
     var held = heldSpot(c);
+    // Where he dropped (dropNotBack) is no place to bound to or from.
+    if (held && held.drop) held = null;
     if (held) {
       if (dist(c.x, c.z, held.x, held.z) > 1.3) return held;
       if (arriveDwell(c, 1.2, 1.8)) return held;
@@ -998,6 +1058,21 @@
   function moveTo(c, x, z, mode) {
     var I = c.rt.i,
       i = c.i;
+    /* arrivedHold: a move to where he already stands, inside the world's
+       arrival radius (0.2 m at a post indoors, 0.9 m out of doors), is a
+       hold. The world had stopped him there anyway; the move intent kept
+       on the spot left a sprint intent on a man lying in his cover (no
+       fire while sprinting) and read as a man still under way. */
+    if (c.rt.flags.arrivedHold !== false) {
+      var here = dist(c.x, c.z, x, z);
+      if (
+        here < 0.9 &&
+        (here < 0.2 || !c.rt.flags.windowPosts || !c.rt.adapter.houseAt || !c.rt.adapter.houseAt(x, z))
+      ) {
+        c.rt.hold(i);
+        return;
+      }
+    }
     var entry = houseEntry(c, x, z);
     if (entry === 'look') {
       c.rt.hold(i);
@@ -1146,7 +1221,11 @@
            second and a half, before he crawls or runs anywhere. (Going
            straight on from a dash forward into a crawl back was the to and
            fro of men breaking under fire.) */
-        if (c.rt.flags.breakDrop !== false && c.t - f.actionStart[c.i] < 1.5 && !c.isolated) {
+        if (
+          c.rt.flags.breakDrop !== false &&
+          c.t - f.actionStart[c.i] < 1.5 &&
+          (!c.isolated || c.rt.flags.isolatedDrop !== false)
+        ) {
           c.rt.i.desiredStance[c.i] = 2;
           c.rt.hold(c.i);
           return;
@@ -1304,6 +1383,20 @@
            while still far off and under fire; the last 20 m he just goes. */
         if (c.role === ROLE.medic && c.casualty && c.casualty.downed && (c.casualty.d <= 20 || !c.underFire))
           return 0;
+        /* medicOnWay: and only cover on his way to him (no farther from the
+           man than he is now). Cover off his way had him run to it under
+           fire and back toward the man when the fire paused, over and over. */
+        if (
+          c.role === ROLE.medic &&
+          c.casualty &&
+          c.casualty.downed &&
+          c.rt.flags.medicOnWay !== false &&
+          !enRoute(c) &&
+          !holdingSpot(c)
+        ) {
+          var ms = pickCover(c);
+          if (ms && dist(ms.x, ms.z, c.casualty.x, c.casualty.z) > c.casualty.d) return 0;
+        }
         if (holdingSpot(c)) return 0.92;
         // Halfway there: a run he started is a run he finishes.
         if (enRoute(c)) return 1.0;
@@ -1333,6 +1426,20 @@
           f = rt.f,
           I = rt.i;
         var target = heldSpot(c);
+        /* dropNotBack: a spot he took before this cover began (his last
+           cover, a stop on the way) is weighed as a fresh one: he does not
+           run back to it unless he is under fire. It was what the score had
+           not looked at: it chose cover for a spot ahead or aside, and the
+           run took him back 17 m to the trench he had left. */
+        if (
+          target &&
+          rt.flags.dropNotBack !== false &&
+          f.coverSince[c.i] < f.actionStart[c.i] &&
+          (coverBehind(c, target) || dropHere(c, target))
+        ) {
+          f.coverSetAt[c.i] = 0;
+          target = null;
+        }
         // Reached a point in the open (a rush end, a corner stop) and still
         // exposed: that point is done with; find real cover.
         if (target && I.coverKind[c.i] === 1 && dist(c.x, c.z, target.x, target.z) < 1.3 && c.contact) {
@@ -1341,6 +1448,8 @@
         }
         if (!target) {
           target = pickCover(c);
+          // dropNotBack: not back to it; down where he is.
+          if (dropHere(c, target)) target = { x: c.x, z: c.z, stance: 'prone', drop: true };
           if (target) commitSpot(c, target);
         }
         if (!target) {
@@ -1389,8 +1498,19 @@
           rt.hold(i);
           return;
         }
+        /* clearOfCasualty: he does not stand on a friend lying wounded (in
+           the room, at the door): his place beside him instead, and if he
+           is on one now, he steps off him first. (Pressed onto a man down at
+           his corner, he stood on him for seconds.) */
+        if (rt.flags.clearOfCasualty !== false && downedNear(c, c.x, c.z, 1.1) >= 0) {
+          var off = offBody(c, c.x, c.z, B.x, B.z);
+          I.desiredStance[i] = 1;
+          moveTo(c, off.x, off.z, 'walk');
+          return;
+        }
         var slot = roomSlot(B, tk.door, tk.slot),
           q = entryQueue(rt, I.side[i], tk.bld, tk.door);
+        slot = offBody(c, slot.x, slot.z, B.x, B.z);
         // Queue upkeep: the dead, the ones inside, and the ones who left.
         for (var k = q.list.length - 1; k >= 0; k--) {
           var e = q.list[k];
@@ -1404,7 +1524,12 @@
           )
             q.list.splice(k, 1);
         }
-        if (insideB(B, c.x, c.z, 0.6)) {
+        /* roomEdge: inside its walls he is in the room, however near a wall
+           (a window post is within a metre of one). Counted only 0.6 m
+           in from the walls, a man walking to his post was out of the room
+           a step short of it, sent round to the stack, back in, and so
+           on: a man shuttling by a window for half a minute. */
+        if (insideB(B, c.x, c.z, rt.flags.roomEdge !== false ? 0 : 0.6)) {
           /* In the room. With nobody believed in it, it is checked, and he
              holds it from a window or door post (windowPosts): the ones
              facing the way the squad is looking first, one man each. The
@@ -1416,6 +1541,8 @@
             post = holdPost(c, B, tk);
           }
           I.desiredStance[i] = 1;
+          if (post && rt.flags.clearOfCasualty !== false && downedNear(c, post.x, post.z, 1.1) >= 0)
+            post = null;
           if (post) {
             useCoverStance(c, post);
             goToSpot(c, post, c.contact ? 'dash' : 'walk');
@@ -1475,7 +1602,8 @@
           return;
         }
         var sp = stackPoint(B, tk.door, tk.side || 1, pos),
-          door = B.doors[tk.door] || B.doors[0];
+          door = B.doors[tk.door] || B.doors[0],
+          spOff = offBody(c, sp.x, sp.z, c.x, c.z);
         I.desiredStance[i] = 1;
         lookAt(c, door.x, door.z, 0.8);
         /* The frag: he steps into the mouth of the doorway and tosses it
@@ -1499,8 +1627,8 @@
             return;
           }
         }
-        if (dist(c.x, c.z, sp.x, sp.z) > 1.4) {
-          moveTo(c, sp.x, sp.z, c.contact && dist(c.x, c.z, sp.x, sp.z) > 5 ? 'dash' : 'walk');
+        if (dist(c.x, c.z, spOff.x, spOff.z) > 1.4) {
+          moveTo(c, spOff.x, spOff.z, c.contact && dist(c.x, c.z, spOff.x, spOff.z) > 5 ? 'dash' : 'walk');
           return;
         }
         rt.hold(i);
@@ -1554,26 +1682,34 @@
         }
         /* boundOnFire: the squad orders the rush while its base is firing,
            but its order reaches him late (voice, his own reaction). So he
-           listens for the other team's rifles himself: he gets up only
-           within 1 s of a shot from them, and once up runs on through a
-           pause of up to RUSH_PAUSE (a reload, a new aim). After that with
-           no shot he gets down where he is until they fire again. */
+           listens for the other team's rifles himself: he moves only within
+           1 s of a shot from them (rushKneel; off: once up he ran on
+           through a pause of up to RUSH_PAUSE). Without one he stops where
+           he is until they fire again: on one knee for the first 2 s (see
+           post), then flat. */
         var sq = c.rt.i.parent[c.i],
+          kneel = c.rt.flags.rushKneel !== false,
           rushing = c.rt.i.move[c.i] && c.rt.i.moveMode[c.i] === 2;
         if (
           tk.rush &&
           c.rt.flags.boundOnFire !== false &&
           sq >= 0 &&
-          !teamFiring(c.rt, sq, 1 - c.rt.i.team[c.i], c.t, rushing ? RUSH_PAUSE : 1) &&
+          !teamFiring(c.rt, sq, 1 - c.rt.i.team[c.i], c.t, !kneel && rushing ? RUSH_PAUSE : 1) &&
           !smokeCovers(c.rt, sq, c.t, c.x, c.z, x, z)
         ) {
+          // Stopped mid-rush he kneels; a man already down stays down.
+          if (kneel && rushing) {
+            var rw = c.rt.rushWait || (c.rt.rushWait = []);
+            if (!(rw[c.i] >= 0)) rw[c.i] = c.t;
+          }
           c.rt.i.desiredStance[c.i] = 2;
           c.rt.hold(c.i);
           return;
         }
+        if (c.rt.rushWait) c.rt.rushWait[c.i] = -1;
         if (!tk.rush && cornerCheck(c, x, z)) return;
         var spot = heldSpot(c);
-        if (spot && dist(spot.x, spot.z, x, z) > 12) spot = null;
+        if (spot && (spot.drop || dist(spot.x, spot.z, x, z) > 12)) spot = null;
         if (!spot) {
           var cov = coverFor(c);
           for (var s = 0; s < cov.spots.length; s++) {
@@ -1661,8 +1797,9 @@
             dist(c.x, c.z, near.x, near.z) <= 12 &&
             (near.post || !(c._cover && c._cover.sheltered)) &&
             /* pressOn: not under fire, he does not go back to it: he gets
-               down where he is and shoots. */
-            !coverBehind(c, near)
+               down where he is and shoots (dropNotBack: seen, too). */
+            !coverBehind(c, near) &&
+            !dropHere(c, near)
           ) {
             if (!heldSpot(c)) commitSpot(c, near);
             useCoverStance(c, near);
@@ -3299,12 +3436,18 @@
         if (r.contact) fighting = true;
       }
       if (P.effort.length && effortStrength(rt, force, P) < 0.6) return 'main effort below 60%';
-      /* Held up: in contact, and 60 s without 15 m of ground toward its
-         objective (the mean of its sitreps): the reserve reinforces it. */
+      /* Held up: in contact, and 60 s of that contact without 15 m of
+         ground toward its objective (the mean of its sitreps): the reserve
+         reinforces it. Out of contact the clock does not run: it starts
+         again with the first contact reported (contactClock; off, quiet
+         time before the contact counted, and the reserve could go after
+         1 s of fighting). */
       if (n) {
         var dS = sum / n;
-        if (!P.progress || dS < P.progress.d - 15) P.progress = { t: rt.t, d: dS };
-        else if (fighting && rt.t - P.progress.t > 60)
+        var clock = rt.flags.contactClock !== false;
+        if (clock && !fighting) P.progress = null;
+        else if (!P.progress || dS < P.progress.d - 15) P.progress = { t: rt.t, d: dS };
+        else if ((clock || fighting) && rt.t - P.progress.t > 60)
           return 'main effort held up ' + Math.round(dS) + ' m short of ' + S.id;
       }
       return null;
@@ -3607,7 +3750,16 @@
       peekToggled = false,
       cycling = false,
       behindWall = sheltered && !!coverNow.hide;
+    /* rushKneel: stopped in a rush for his base's fire, not under fire
+       himself: he kneels, ready to go on, in cover or not, for 2 s before
+       he goes flat (or ducks behind his wall). Down at every pause in the
+       base's fire and up again was the bobbing of the strict 1 s rule. */
+    var rushWait = rt.rushWait && rt.rushWait[c.i] >= 0 ? c.t - rt.rushWait[c.i] : -1;
+    // Moving again, out of the bound, or flat under fire: the wait is over.
+    if (rushWait >= 0 && (name !== 'bound' || I.move[c.i] || c.underFire || rushWait >= 2))
+      rt.rushWait[c.i] = rushWait = -1;
     if (I.move[c.i]) next = I.moveMode[c.i] === 0 ? 2 : want >= 0 ? Math.min(want, 1) : c.contact ? 1 : 0;
+    else if (rushWait >= 0) next = 1;
     else if (behindWall) {
       /* Fire and duck behind a wall: up at the lowest posture that sees over
          it for 3-6 s of shooting, then down in the posture that hides him

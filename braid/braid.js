@@ -442,7 +442,15 @@
       boundOnFire: true,
       wallGrenade: true,
       intention: true,
-      downedClear: true
+      downedClear: true,
+      arrivedHold: true,
+      dropNotBack: true,
+      roomEdge: true,
+      rushKneel: true,
+      medicOnWay: true,
+      contactClock: true,
+      isolatedDrop: true,
+      clearOfCasualty: true
     };
     this.culminated = []; // squad -> { obj, t }: the objective its attack culminated on
     this.plans = []; // force -> its committed plan (intention)
@@ -1657,6 +1665,7 @@
     this.playerThrow = null;
     this.playerSteady = false;
     this.plans = [];
+    this.rushWait = null;
   };
 
   return {

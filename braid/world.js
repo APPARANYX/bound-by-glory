@@ -129,6 +129,37 @@
        (he is not counted among the living). On: none within 13 m of the
        burst. */
     rt.flags.downedClear = opts.downedClear !== false;
+    /* arrivedHold:false: a soldier's move to the spot he already stands on
+       stays a move intent (the world stops him on arrival regardless). On:
+       it is a hold. */
+    rt.flags.arrivedHold = opts.arrivedHold !== false;
+    /* dropNotBack:false: a man seen (not under fire) on the attack runs back
+       to the nearest cover even when it is behind him. On: with that cover
+       more than 3 m behind him he gets down where he is, prone. */
+    rt.flags.dropNotBack = opts.dropNotBack !== false;
+    /* roomEdge:false: a man clearing a house counts as in its room only
+       0.6 m in from its walls. On: anywhere inside them. */
+    rt.flags.roomEdge = opts.roomEdge !== false;
+    /* rushKneel:false: a man up in a contact rush runs on through a pause
+       of up to 2 s in his base's fire, and drops flat as soon as he stops.
+       On: he moves only within 1 s of a shot from his base, and stopped
+       he kneels for 2 s before he goes flat. */
+    rt.flags.rushKneel = opts.rushKneel !== false;
+    /* medicOnWay:false: a medic going to a man down, under fire and more
+       than 20 m off, takes the nearest cover wherever it is. On: only cover
+       no farther from the man than he is. */
+    rt.flags.medicOnWay = opts.medicOnWay !== false;
+    /* contactClock:false: the reserve's "held up" clock (intention) runs
+       from the main effort's first sitrep, in contact or not. On: from its
+       first reported contact. */
+    rt.flags.contactClock = opts.contactClock !== false;
+    /* isolatedDrop:false: breakDrop spares a man cut off from his squad (he
+       moves at once). On: he drops flat first like anyone else. */
+    rt.flags.isolatedDrop = opts.isolatedDrop !== false;
+    /* clearOfCasualty:false: a man clearing a house goes to his corner,
+       post or stack place even with a friend lying wounded on it (the world
+       lets him step over a man down only when boxed in). On: beside him. */
+    rt.flags.clearOfCasualty = opts.clearOfCasualty !== false;
     rt.flags.care = CARE;
     rt.flags.estimate = ESTIMATE;
     rt.flags.recover = RECOVER;

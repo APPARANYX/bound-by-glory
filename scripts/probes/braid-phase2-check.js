@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* Offline fixtures for the #905 phase 2 movement and grenade rules, each
  * with its off flag: cornerWait, pressOn, breakDrop, boundOnFire,
- * windowThrow, wallGrenade and downedClear. Run: node scripts/probes/braid-phase2-check.js
+ * windowThrow, wallGrenade, downedClear, arrivedHold, dropNotBack, roomEdge,
+ * rushKneel, isolatedDrop, medicOnWay and clearOfCasualty. Run: node scripts/probes/braid-phase2-check.js
  * Cognition frozen (rt.tactics = null); actions called on hand-built
  * contexts, as the care check does. No browser, CI or benchmark.
  */
@@ -118,7 +119,11 @@ check('pressOn: supporting, a heard enemy does not send him back to cover behind
     return b.rt.i.move[man.idx];
   };
   assert.equal(run(), 0, 'he holds where he is');
-  assert.equal(run({ pressOn: false }), 1, 'pressOn:false: back to the crater');
+  assert.equal(
+    run({ pressOn: false, dropNotBack: false }),
+    1,
+    'pressOn:false, dropNotBack:false: back to the crater'
+  );
 });
 
 check('cornerWait: waiting his turn at a corner, he does not walk back to his place', () => {
@@ -203,8 +208,9 @@ check('boundOnFire: a man of the moving team rushes only while his base of fire 
   assert.equal(run({}, null), 0, 'base silent: he stays down');
   assert.equal(run({}, 0.3), 1, 'base fired 0.3 s ago: he goes');
   assert.equal(run({}, 1.5), 0, 'down, base last fired 1.5 s ago: he stays down');
-  assert.equal(run({}, 1.5, true), 1, 'up in his rush, a 1.5 s pause in their fire: he runs on');
-  assert.equal(run({}, 3, true), 0, 'up, 3 s without a shot: he gets down');
+  assert.equal(run({}, 1.5, true), 0, 'up in his rush, 1.5 s without a shot: he stops (rushKneel)');
+  assert.equal(run({ rushKneel: false }, 1.5, true), 1, 'rushKneel:false: a 1.5 s pause, he runs on');
+  assert.equal(run({ rushKneel: false }, 3, true), 0, 'rushKneel:false: 3 s without a shot, he gets down');
   assert.equal(run({ boundOnFire: false }, null), 1, 'boundOnFire:false: he goes anyway');
 });
 
@@ -282,6 +288,286 @@ check('downedClear: no grenade within 13 m of a friend lying wounded', () => {
   };
   assert.equal(run(), 0, 'he does not throw');
   assert.equal(run({ downedClear: false }), 1, 'downedClear:false: he throws');
+});
+
+check('rushKneel: stopped for his base, he kneels 2 s, then goes flat', () => {
+  const run = (opts, waited, underFire) => {
+    const { b, man, all } = field(opts);
+    const sq = b.rt.i.parent[man.idx];
+    all.forEach(m => {
+      if (b.rt.i.parent[m.idx] === sq) b.rt.f.lastFiredAt[m.idx] = 0;
+    });
+    const task = { roleCode: 2, x: 250, z: 200, boundX: 250, boundZ: 190, rush: true, dx: 0, dz: 1 };
+    b.rt.tasks[man.idx] = task;
+    b.rt.actionName[man.idx] = 'bound';
+    const threat = { sub: -2, src: 0, x: 250, z: 260, d: 110, conf: 1, seen: b.time };
+    b.rt.i.move[man.idx] = 1;
+    b.rt.i.moveMode[man.idx] = 2;
+    action('bound').run(ctx(b, man, { contact: true, task, threat, threatDist: 110 }));
+    if (b.rt.rushWait) b.rt.rushWait[man.idx] = b.time - waited;
+    b.rt.i.stance[man.idx] = 1;
+    b.rt.f.stanceAt[man.idx] = b.time - 5;
+    Tactics.post(ctx(b, man, { contact: true, task, threat, threatDist: 110, underFire: !!underFire }));
+    return b.rt.i.stance[man.idx];
+  };
+  assert.equal(run({}, 0.5), 1, '0.5 s: on one knee');
+  assert.equal(run({}, 2.5), 2, '2.5 s: flat');
+  assert.equal(run({}, 0.5, true), 2, 'under fire: flat at once');
+  assert.equal(run({ rushKneel: false }, 0.5), 2, 'rushKneel:false: flat at once');
+});
+
+check('arrivedHold: a move to where he stands is a hold', () => {
+  const run = (opts, off) => {
+    const { b, man } = field(opts);
+    b.rt.i.move[man.idx] = 0;
+    // A task whose formation point for him lies `off` m north of where he stands.
+    const task = { roleCode: 1, x: 250, z: 300, r: 0, dx: 0, dz: 1 };
+    const fp = Tactics.formationPoint(ctx(b, man, { task }));
+    task.x += man.x - fp.x;
+    task.z += man.z - fp.z + off;
+    action('advance').run(ctx(b, man, { contact: false, task }));
+    return b.rt.i.move[man.idx];
+  };
+  assert.equal(run({}, 0.5), 0, '0.5 m from his place: he holds');
+  assert.equal(run({ arrivedHold: false }, 0.5), 1, 'arrivedHold:false: a move to it');
+  assert.equal(run({}, 5), 1, '5 m off: he moves');
+});
+
+check(
+  'dropNotBack: seen, not under fire, cover behind him: he drops where he is; under fire he takes it',
+  () => {
+    const run = (opts, uf) => {
+      const { b, man } = field(opts);
+      man.z = 182;
+      b.rt.f.z[man.idx] = 182;
+      b.rt.f.coverSetAt[man.idx] = 0;
+      b.rt.i.move[man.idx] = 0;
+      action('cover').run(
+        ctx(b, man, {
+          contact: true,
+          underFire: !!uf,
+          task: { roleCode: 1, x: 250, z: 400, dx: 0, dz: 1 },
+          threat: { sub: -2, src: 0, x: 250, z: 242, d: 60, conf: 1, seen: b.time },
+          threatDist: 60
+        })
+      );
+      return { move: b.rt.i.move[man.idx], stance: b.rt.i.desiredStance[man.idx] };
+    };
+    const on = run();
+    assert.equal(on.move, 0, 'he does not run back');
+    assert.equal(on.stance, 2, 'prone');
+    assert.equal(run({ dropNotBack: false }).move, 1, 'dropNotBack:false: back to the crater');
+    assert.equal(run({}, true).move, 1, 'under fire: back to the crater');
+  }
+);
+
+check('breakDrop: a man cut off from his squad drops too', () => {
+  const run = opts => {
+    const { b, man } = field(opts);
+    b.rt.f.actionStart[man.idx] = b.time;
+    b.rt.i.move[man.idx] = 1;
+    action('break').run(
+      ctx(b, man, {
+        contact: true,
+        underFire: true,
+        isolated: true,
+        threat: { sub: -2, src: 0, x: 250, z: 200, d: 50, conf: 1, seen: b.time },
+        threatDist: 50
+      })
+    );
+    return b.rt.i.move[man.idx];
+  };
+  assert.equal(run(), 0, 'isolated: he drops first');
+  assert.equal(run({ isolatedDrop: false }), 1, 'isolatedDrop:false (the old exemption): he does not');
+});
+
+check('roomEdge: a man clearing a house, 0.4 m inside its wall, is in the room', () => {
+  const run = opts => {
+    const b = W.createBattle(
+      Object.assign({ seed: 7, scenario: 'meeting', duration: 60, variety: false }, opts)
+    );
+    b.rt.tactics = null;
+    const B = b.terrain.features.find(f => f.type === 'building' && f.x === 120 && f.z === 250),
+      info = b.rt.adapter.houseAt(B.x, B.z),
+      man = b.order.map(id => b.bodies[id]).find(m => m.side === 0 && m.role === 0);
+    // Just inside the south wall, half way along it.
+    const l = { x: 0, z: -info.hd + 0.4 },
+      co = Math.cos(info.a),
+      si = Math.sin(info.a);
+    man.x = info.x + l.x * co - l.z * si;
+    man.z = info.z + l.x * si + l.z * co;
+    b.rt.f.x[man.idx] = man.x;
+    b.rt.f.z[man.idx] = man.z;
+    b.rt.i.move[man.idx] = 0;
+    action('clear').run(
+      ctx(b, man, {
+        contact: false,
+        task: { roleCode: 7, bld: info.id, door: 0, slot: 0, x: info.x, z: info.z, dx: 0, dz: 1 }
+      })
+    );
+    const it = b.rt.intent(man.idx);
+    return !it.move || !!b.rt.adapter.houseAt(it.x, it.z);
+  };
+  assert.equal(run(), true, 'he stays in the room');
+  assert.equal(run({ roomEdge: false }), false, 'roomEdge:false: sent round to the stack outside');
+});
+
+check('rushKneel: a man already down when his base falls silent stays down (no kneel)', () => {
+  const { b, man, all } = field();
+  const sq = b.rt.i.parent[man.idx];
+  all.forEach(m => {
+    if (b.rt.i.parent[m.idx] === sq) b.rt.f.lastFiredAt[m.idx] = 0;
+  });
+  const task = { roleCode: 2, x: 250, z: 200, boundX: 250, boundZ: 190, rush: true, dx: 0, dz: 1 };
+  b.rt.tasks[man.idx] = task;
+  b.rt.actionName[man.idx] = 'bound';
+  b.rt.i.move[man.idx] = 0;
+  action('bound').run(ctx(b, man, { contact: true, task }));
+  assert.ok(!(b.rt.rushWait && b.rt.rushWait[man.idx] >= 0), 'no kneel timer for a man who was not running');
+});
+
+check('dropNotBack: the drop is kept, not re-made each think, and is no stop for the next bound', () => {
+  const { b, man } = field();
+  man.z = 182;
+  b.rt.f.z[man.idx] = 182;
+  b.rt.f.coverSetAt[man.idx] = 0;
+  const task = { roleCode: 1, x: 250, z: 400, dx: 0, dz: 1 },
+    threat = { sub: -2, src: 0, x: 250, z: 242, d: 60, conf: 1, seen: b.time };
+  b.rt.actionName[man.idx] = 'cover';
+  b.rt.f.actionStart[man.idx] = b.time - 1;
+  action('cover').run(ctx(b, man, { contact: true, task, threat, threatDist: 60 }));
+  const set = b.rt.f.coverSetAt[man.idx];
+  assert.equal(b.rt.i.coverKind[man.idx], 3, 'a drop spot');
+  action('cover').run(ctx(b, man, { contact: true, task, threat, threatDist: 60 }));
+  assert.equal(b.rt.f.coverSetAt[man.idx], set, 'the same drop on the next think');
+  // The next bound, 15 m ahead, with his base firing: he goes.
+  const sq = b.rt.i.parent[man.idx];
+  b.rt.children[sq].forEach(j => {
+    if (b.rt.i.team[j] !== b.rt.i.team[man.idx]) b.rt.f.lastFiredAt[j] = b.time - 0.2;
+  });
+  const btask = { roleCode: 2, x: 250, z: 400, boundX: 250, boundZ: 197, rush: true, dx: 0, dz: 1 };
+  b.rt.actionName[man.idx] = 'bound';
+  action('bound').run(ctx(b, man, { contact: true, task: btask, threat, threatDist: 60 }));
+  assert.equal(b.rt.i.move[man.idx], 1, 'he rushes on');
+});
+
+check('dropNotBack: a cover spot taken before this cover began is not run back to', () => {
+  const run = opts => {
+    const { b, man } = field(opts);
+    man.z = 182;
+    b.rt.f.z[man.idx] = 182;
+    // The crater (250, 170), 12 m behind him, taken 8 s ago, before this cover began.
+    b.rt.f.coverX[man.idx] = 250;
+    b.rt.f.coverZ[man.idx] = 168;
+    b.rt.f.coverSetAt[man.idx] = b.time - 8;
+    b.rt.f.coverSince[man.idx] = b.time - 8;
+    b.rt.i.coverKind[man.idx] = 0;
+    b.rt.f.actionStart[man.idx] = b.time - 0.2;
+    b.rt.actionName[man.idx] = 'cover';
+    b.rt.i.move[man.idx] = 0;
+    action('cover').run(
+      ctx(b, man, {
+        contact: true,
+        task: { roleCode: 1, x: 250, z: 400, dx: 0, dz: 1 },
+        threat: { sub: -2, src: 0, x: 250, z: 242, d: 60, conf: 1, seen: b.time },
+        threatDist: 60
+      })
+    );
+    return b.rt.i.move[man.idx];
+  };
+  assert.equal(run(), 0, 'he drops where he is');
+  assert.equal(run({ dropNotBack: false }), 1, 'dropNotBack:false: back to it');
+});
+
+check('dropNotBack: supporting, seen, not under fire, cover behind him: he gets down where he is', () => {
+  const run = opts => {
+    const { b, man } = field(opts);
+    man.z = 182;
+    b.rt.f.z[man.idx] = 182;
+    b.rt.i.move[man.idx] = 0;
+    action('support').run(
+      ctx(b, man, {
+        contact: true,
+        underFire: false,
+        task: { roleCode: 3, x: 250, z: 400, dx: 0, dz: 1 },
+        threat: { sub: -2, src: 0, x: 250, z: 242, d: 60, conf: 1, seen: b.time },
+        threatDist: 60
+      })
+    );
+    return b.rt.i.move[man.idx];
+  };
+  assert.equal(run(), 0, 'he holds');
+  assert.equal(
+    run({ dropNotBack: false }),
+    1,
+    'dropNotBack:false: back to the crater (a seen enemy: pressOn does not apply)'
+  );
+});
+
+check('medicOnWay: under fire, 30 m from a man down, a medic takes only cover on his way', () => {
+  const run = (opts, casZ) => {
+    const { b, man } = field(opts);
+    man.role = 4;
+    b.rt.i.role[man.idx] = 4;
+    man.z = 182;
+    b.rt.f.z[man.idx] = 182;
+    return action('cover').score(
+      ctx(b, man, {
+        role: 4,
+        contact: true,
+        underFire: true,
+        task: { roleCode: 3, x: 250, z: 400, dx: 0, dz: 1 },
+        threat: { sub: -2, src: 0, x: 250, z: 260, d: 78, conf: 1, seen: b.time },
+        threatDist: 78,
+        casualty: { sub: 3, x: 250, z: casZ, downed: true, d: Math.abs(casZ - 182) }
+      })
+    );
+  };
+  // The nearest cover, the crater at (250, 170), is behind him; the man down is 30 m ahead.
+  assert.equal(run({}, 212), 0, 'cover away from the man: not taken');
+  assert.ok(run({ medicOnWay: false }, 212) > 0.5, 'medicOnWay:false: taken');
+  assert.ok(run({}, 152) > 0.5, 'the man down behind him, past the crater: on his way, taken');
+});
+
+check('clearOfCasualty: clearing a house, he does not stand on a friend lying wounded', () => {
+  const run = opts => {
+    const b = W.createBattle(
+      Object.assign({ seed: 7, scenario: 'meeting', duration: 60, variety: false }, opts)
+    );
+    b.rt.tactics = null;
+    const B = b.terrain.features.find(f => f.type === 'building' && f.x === 120 && f.z === 250),
+      info = b.rt.adapter.houseAt(B.x, B.z),
+      men = b.order.map(id => b.bodies[id]).filter(m => m.side === 0),
+      man = men[0],
+      down = men[1];
+    man.x = info.x;
+    man.z = info.z;
+    b.rt.f.x[man.idx] = man.x;
+    b.rt.f.z[man.idx] = man.z;
+    // A friend down 0.6 m from him, in the room.
+    down.x = info.x + 0.6;
+    down.z = info.z;
+    b.rt.f.x[down.idx] = down.x;
+    b.rt.f.z[down.idx] = down.z;
+    b.rt.i.alive[down.idx] = 0;
+    b.rt.actionName[down.idx] = 'down';
+    b.rt.i.move[man.idx] = 0;
+    action('clear').run(
+      ctx(b, man, {
+        contact: false,
+        task: { roleCode: 7, bld: info.id, door: 0, slot: 0, x: info.x, z: info.z, dx: 0, dz: 1 }
+      })
+    );
+    const it = b.rt.intent(man.idx);
+    return it.move ? Math.hypot(it.x - down.x, it.z - down.z) : -1;
+  };
+  const on = run();
+  assert.ok(on > 1.5, 'he steps off him (' + on.toFixed(2) + ' m)');
+  assert.notEqual(
+    run({ clearOfCasualty: false }).toFixed(2),
+    on.toFixed(2),
+    'clearOfCasualty:false: to his corner as before'
+  );
 });
 
 console.log(failed + ' phase 2 contract failures');

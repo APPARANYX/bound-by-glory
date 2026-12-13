@@ -239,6 +239,49 @@ check('the reserve reinforces a main effort held up in contact (60 s without 15 
   assert.equal(Tactics.brief(b2.rt, us2).reserveOut, false, '20 m every 30 s: not held up');
 });
 
+check('held up counts contact time only: 100 s quiet, then 60 s of contact before the reserve goes', () => {
+  const b = battle('meeting'),
+    us = forceOf(b, 0);
+  think(b, us);
+  const P = b.rt.plans[us],
+    at = (t, contact) => {
+      b.rt.t = t;
+      P.effort.forEach(j =>
+        sitrep(b, us, j, {
+          x: 250,
+          z: 120,
+          contact: contact ? { x: 250, z: 200, conf: 0.4 } : null,
+          strength: 0.9
+        })
+      );
+      return think(b, us).reserveOut;
+    };
+  assert.equal(at(0, false), false);
+  assert.equal(at(100, false), false, '100 s out of contact');
+  assert.equal(at(101, true), false, 'first contact: the clock starts now');
+  assert.equal(at(161, true), false, '60 s of contact');
+  assert.equal(at(162, true), true, '61 s of contact: the reserve goes');
+  const b2 = battle('meeting', { contactClock: false }),
+    us2 = forceOf(b2, 0);
+  think(b2, us2);
+  const P2 = b2.rt.plans[us2],
+    at2 = (t, contact) => {
+      b2.rt.t = t;
+      P2.effort.forEach(j =>
+        sitrep(b2, us2, j, {
+          x: 250,
+          z: 120,
+          contact: contact ? { x: 250, z: 200, conf: 0.4 } : null,
+          strength: 0.9
+        })
+      );
+      return think(b2, us2).reserveOut;
+    };
+  at2(0, false);
+  at2(100, false);
+  assert.equal(at2(101, true), true, 'contactClock:false: the old clock, out after 1 s of contact');
+});
+
 check(
   'the reserve: the backstop at 4:00, the onFirst trigger, a reserve lost before it was committed',
   () => {

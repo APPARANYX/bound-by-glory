@@ -374,6 +374,25 @@ function runCase(label, options, opts) {
             break;
           }
         }
+        /* The squad's own rule for a crossing without fire: its delivered
+           smoke, ready and not yet gone, within 8 m of the bound. */
+        var smokeRes = battle.rt.smokeResults[sq],
+          F = battle.rt.f,
+          smoked = false;
+        if (
+          smokeRes &&
+          smokeRes.status === 'landed' &&
+          battle.time >= smokeRes.readyAt &&
+          battle.time < smokeRes.expiresAt
+        ) {
+          var ax = F.boundFromX[sq],
+            az = F.boundFromZ[sq],
+            sdx = F.boundX[sq] - ax,
+            sdz = F.boundZ[sq] - az,
+            sl2 = sdx * sdx + sdz * sdz || 1,
+            su = Math.max(0, Math.min(1, ((smokeRes.x - ax) * sdx + (smokeRes.z - az) * sdz) / sl2));
+          smoked = Math.hypot(ax + sdx * su - smokeRes.x, az + sdz * su - smokeRes.z) <= 8;
+        }
         for (var mv = 0; mv < children.length; mv++) {
           var mover = children[mv];
           if (
@@ -392,6 +411,9 @@ function runCase(label, options, opts) {
             if (baseFiring)
               boundFire[side].contactMovingWithFireTicks =
                 (boundFire[side].contactMovingWithFireTicks || 0) + 1;
+            if (baseFiring || smoked)
+              boundFire[side].contactMovingCoveredTicks =
+                (boundFire[side].contactMovingCoveredTicks || 0) + 1;
           }
         }
       }
@@ -430,6 +452,12 @@ function runCase(label, options, opts) {
     );
     boundFire[s].contactMovingWithFirePct = round(
       (100 * (boundFire[s].contactMovingWithFireTicks || 0)) /
+        Math.max(1, boundFire[s].contactMovingTicks || 0),
+      1
+    );
+    // Moving with a base-team shot in the last 1 s, or under the squad's smoke.
+    boundFire[s].contactMovingCoveredPct = round(
+      (100 * (boundFire[s].contactMovingCoveredTicks || 0)) /
         Math.max(1, boundFire[s].contactMovingTicks || 0),
       1
     );

@@ -419,7 +419,15 @@
         windowThrow: true,
         wallGrenade: true,
         intention: true,
-        downedClear: true
+        downedClear: true,
+        arrivedHold: true,
+        dropNotBack: true,
+        roomEdge: true,
+        rushKneel: true,
+        medicOnWay: true,
+        contactClock: true,
+        isolatedDrop: true,
+        clearOfCasualty: true
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -449,6 +457,14 @@
       else if (v === 'no-wall-grenade') flags.wallGrenade = false;
       else if (v === 'no-intention') flags.intention = false;
       else if (v === 'no-downed-clear') flags.downedClear = false;
+      else if (v === 'no-arrived-hold') flags.arrivedHold = false;
+      else if (v === 'no-drop-not-back') flags.dropNotBack = false;
+      else if (v === 'no-room-edge') flags.roomEdge = false;
+      else if (v === 'no-rush-kneel') flags.rushKneel = false;
+      else if (v === 'no-medic-on-way') flags.medicOnWay = false;
+      else if (v === 'no-contact-clock') flags.contactClock = false;
+      else if (v === 'no-isolated-drop') flags.isolatedDrop = false;
+      else if (v === 'no-clear-of-casualty') flags.clearOfCasualty = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
@@ -482,7 +498,15 @@
       windowThrow: flags.windowThrow,
       wallGrenade: flags.wallGrenade,
       intention: flags.intention,
-      downedClear: flags.downedClear
+      downedClear: flags.downedClear,
+      arrivedHold: flags.arrivedHold,
+      dropNotBack: flags.dropNotBack,
+      roomEdge: flags.roomEdge,
+      rushKneel: flags.rushKneel,
+      medicOnWay: flags.medicOnWay,
+      contactClock: flags.contactClock,
+      isolatedDrop: flags.isolatedDrop,
+      clearOfCasualty: flags.clearOfCasualty
     });
   }
 
