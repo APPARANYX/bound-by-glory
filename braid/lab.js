@@ -148,6 +148,42 @@
     FRIEND_HEARD = 45; // friends within 45 m he knows of (perception)
   var fps = null, // this frame's player view (playerCamera), or null
     mapCam = null; // the map camera's zoom, kept while the player view has the camera
+  /* ---- fog of war (#905 punch list 1, Ivan 2026-12-13) ----
+     What the played man has seen stays on his screen as he last saw it:
+     the dead and the men down where he saw them lie, and the blood and
+     scorch on the ground, dimmed while out of his sight (fogMemory). An
+     enemy he spots comes up over 0.3 s, and one he loses leaves a fading
+     "last seen" figure where his belief puts him. Houses darken what they
+     hide from him, by the world's own rule of sight (houseShadow, fog.js).
+     Presentation only: the battle never reads any of it. A new man played
+     or a new battle starts the memory empty. ?fogMemory=0 and
+     ?houseShadow=0 each restore the view as it was. */
+  var FOG_MEMORY = !/[?&]fogMemory=(0|false|off)(&|$)/i.test(location.search),
+    HOUSE_SHADOW = !/[?&]houseShadow=(0|false|off)(&|$)/i.test(location.search),
+    MEM_ALPHA = 0.5, // how a remembered thing out of his sight is drawn
+    SPOT_FADE = 0.3, // s: an enemy he has just spotted comes up over this long
+    MEM_RECHECK = 0.25, // s: how often a remembered body's spot is looked at again
+    memo = null; // this man's memory (fogMemo)
+  function fogMemo(b) {
+    var who = fps ? fps.m.id : null;
+    if (!fps || !FOG_MEMORY) return null;
+    if (!memo || memo.b !== b || memo.who !== who || b.time < memo.t)
+      memo = {
+        b: b,
+        who: who,
+        t: b.time,
+        bodies: Object.create(null), // id -> what he last saw of a man dead or down
+        marks: typeof WeakSet === 'function' ? new WeakSet() : null, // the marks he has seen
+        since: Object.create(null), // enemy id -> when he came into sight this time
+        last: Object.create(null), // enemy id -> how he last saw him on his feet
+        checkAt: Object.create(null), // id -> when his remembered spot is next looked at
+        inSight: Object.create(null), // enemy id -> the last frame he was on his screen
+        frame: 0
+      };
+    memo.t = b.time;
+    memo.frame++;
+    return memo;
+  }
   function fitPpm() {
     return Math.min(VW, VH) / MAP;
   }
@@ -644,11 +680,18 @@
   /* Ground marks from the world: blood spatter, drips, grenade scorch.
      Fresh blood is bright; it darkens over a minute as it soaks in. */
   function drawMarks(b) {
-    var marks = b.marks || [];
+    var marks = b.marks || [],
+      mem = fps && FOG_MEMORY && memo && memo.marks ? memo : null;
     for (var k = 0; k < marks.length; k++) {
       var m = marks[k];
-      // In the player view, only the marks he can see on the ground (a scorch from farther off).
-      if (fps && !fpsSees(m.x, m.z, m.kind === 'scorch' ? 'crouch' : 'prone')) continue;
+      /* In the player view, only the marks he can see on the ground (a
+         scorch from farther off); with fogMemory also the ones he has seen,
+         dimmed while he cannot see them. */
+      ctx.globalAlpha = 1;
+      if (fps && !fpsSees(m.x, m.z, m.kind === 'scorch' ? 'crouch' : 'prone')) {
+        if (!mem || !mem.marks.has(m)) continue;
+        ctx.globalAlpha = MEM_ALPHA;
+      } else if (mem) mem.marks.add(m);
       var p = xy(m.x, m.z),
         age = b.time - m.t;
       if (m.kind === 'scorch') {
@@ -708,6 +751,7 @@
       }
       ctx.restore();
     }
+    ctx.globalAlpha = 1;
   }
 
   /* A man down: the blood pool spreads under him while he bleeds, and
@@ -719,14 +763,28 @@
       var dn2 = all[dw];
       if (!dn2.downed) continue;
       if (fps && !fpsSees(dn2.x, dn2.z, 'prone')) continue; // a man down he cannot see: no pool
-      var pp = xy(dn2.x, dn2.z),
-        poolAge = Math.min(1, ((dn2.stabilized ? dn2.downedAt + 20 : b.time) - dn2.downedAt) / 60),
-        pr2 = Math.max(2.5, (0.4 + 0.8 * Math.max(0, poolAge)) * scale);
-      ctx.fillStyle = 'rgba(96,10,10,.72)';
-      ctx.beginPath();
-      ctx.ellipse(pp[0] + pr2 * 0.2, pp[1] + pr2 * 0.3, pr2, pr2 * 0.75, 0.4, 0, Math.PI * 2);
-      ctx.fill();
+      drawPool(dn2, b.time);
     }
+    // fogMemory: the pool under a man he saw lie, as it was when he last saw it, dimmed.
+    var mem = fps && FOG_MEMORY ? memo : null;
+    if (!mem) return;
+    for (var id in mem.bodies) {
+      var r = mem.bodies[id];
+      if (!r.inSight && r.downed && r.alive) {
+        ctx.globalAlpha = MEM_ALPHA;
+        drawPool(r, r.seenT);
+        ctx.globalAlpha = 1;
+      }
+    }
+  }
+  function drawPool(dn2, now) {
+    var pp = xy(dn2.x, dn2.z),
+      poolAge = Math.min(1, ((dn2.stabilized ? dn2.downedAt + 20 : now) - dn2.downedAt) / 60),
+      pr2 = Math.max(2.5, (0.4 + 0.8 * Math.max(0, poolAge)) * scale);
+    ctx.fillStyle = 'rgba(96,10,10,.72)';
+    ctx.beginPath();
+    ctx.ellipse(pp[0] + pr2 * 0.2, pp[1] + pr2 * 0.3, pr2, pr2 * 0.75, 0.4, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   /* Building tops, drawn over the men: the house walls, window frames and
@@ -882,6 +940,7 @@
     var view = playerCamera(b);
     if (view && !fps && !mapCam) mapCam = { mul: cam.mul };
     fps = view;
+    var mem = fogMemo(b);
     if (!fps && mapCam) {
       // The player view is over: the map camera gets its zoom back, centred where he was.
       cam.mul = mapCam.mul;
@@ -1185,10 +1244,15 @@
     var selectedIdx = selected ? b.rt.idOf(selected) : -1;
     var alpha = state.running && !b.ended ? state.accumulator / b.dt : 1,
       deadList = [],
-      liveList = [];
+      liveList = [],
+      memList = [];
     for (var dn = 0; dn < b.order.length; dn++) {
       var who = b.bodies[b.order[dn]];
-      if (fps && !fpsKnows(who)) continue;
+      if (fps && !fpsKnows(who)) {
+        if (mem) recall(b, mem, who, memList);
+        continue;
+      }
+      if (mem) remember(b, mem, who);
       if (!who.alive) deadList.push({ body: who, p: xy(who.x, who.z) });
       else {
         var ps = BraidPresentation.pose(who, alpha);
@@ -1196,6 +1260,14 @@
       }
     }
     drawShadows(b, deadList, liveList);
+    // fogMemory: the dead and the men down he remembers, where he saw them, dimmed.
+    for (var mr = 0; mr < memList.length; mr++) {
+      var rb = memList[mr];
+      ctx.globalAlpha = MEM_ALPHA;
+      if (!rb.alive) BraidSprites.drawCorpse(ctx, rb, rb.p[0], rb.p[1], scale, rb.seenT, 'body');
+      else BraidSprites.draw(ctx, rb, rb.p[0], rb.p[1], scale, false, rb.seenT, 'body');
+      ctx.globalAlpha = 1;
+    }
     // The dead stay where they fell, under the living.
     for (var dd = 0; dd < deadList.length; dd++)
       BraidSprites.drawCorpse(
@@ -1212,7 +1284,11 @@
         pose = liveList[n].pose;
       var bp = liveList[n].p,
         it = b.rt.intent(body.idx);
+      // fogMemory: an enemy he has just spotted comes up over SPOT_FADE.
+      if (mem && body.side !== fps.m.side && mem.since[body.id] != null)
+        ctx.globalAlpha = Math.max(0.15, Math.min(1, (b.time - mem.since[body.id]) / SPOT_FADE));
       BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
+      ctx.globalAlpha = 1;
       if (body.downed) {
         /* Over a man down: a red X while he waits for help (blinking), a
            white cross once he is dressed, and the medic's progress. Never
@@ -1252,6 +1328,7 @@
         ctx.fillRect(bp[0] - 7, bp[1] + 11, 14 * Math.max(0, body.hp / (body.maxHp || 100)), 2);
       }
     }
+    if (fps && HOUSE_SHADOW) drawHouseShadows(b);
     drawBuildingTops(b, liveList);
     if (fps) drawBlind();
 
@@ -1380,6 +1457,132 @@
   function fpsKnowsQuiet(o) {
     return Math.hypot(o.x - fps.m.x, o.z - fps.m.z) < FRIEND_HEARD || fpsSees(o.x, o.z, o.stance);
   }
+  /* fogMemory: a man on his screen now goes into his memory. Dead or
+     down: as he lies (place, state, when). An enemy on his feet: when this
+     sighting began (the fade-in) and how he looked (the "last seen"
+     figure once he is lost), kept every MEM_RECHECK. */
+  function remember(b, mem, who) {
+    if (who === fps.m) return;
+    if (!who.alive || who.downed) {
+      var r = mem.bodies[who.id];
+      if (
+        !r ||
+        r.x !== who.x ||
+        r.z !== who.z ||
+        r.alive !== who.alive ||
+        r.downed !== who.downed ||
+        r.stabilized !== who.stabilized
+      )
+        r = mem.bodies[who.id] = Object.assign({}, who);
+      r.inSight = true;
+      r.seenT = b.time;
+      return;
+    }
+    if (mem.bodies[who.id]) delete mem.bodies[who.id]; // on his feet again
+    if (who.side === fps.m.side) return;
+    if (mem.inSight[who.id] !== mem.frame - 1) mem.since[who.id] = b.time;
+    mem.inSight[who.id] = mem.frame;
+    var l = mem.last[who.id];
+    if (!l || b.time - l.seenT >= MEM_RECHECK) {
+      l = mem.last[who.id] = Object.assign({}, who);
+      l.seenT = b.time;
+    }
+  }
+  /* fogMemory: a man dead or down he saw but cannot see now: drawn as he
+     last saw him, until he looks at that spot again and the man is not
+     there (dragged off), when the memory goes. */
+  function recall(b, mem, who, memList) {
+    var r = mem.bodies[who.id];
+    if (!r) return;
+    r.inSight = false;
+    if (!(mem.checkAt[who.id] > b.time)) {
+      mem.checkAt[who.id] = b.time + MEM_RECHECK;
+      if (fpsSees(r.x, r.z, 'prone')) {
+        delete mem.bodies[who.id];
+        return;
+      }
+    }
+    r.p = xy(r.x, r.z);
+    memList.push(r);
+  }
+  /* houseShadow: the ground the houses hide from him, darkened like the
+     ground outside his focus cone, by the world's rule of sight through
+     houses (fog.js). Within his cone only (outside it, drawBlind already
+     has it dark). In a room, everything but the room and the wedge he
+     sees out of the wall he is posted at. */
+  var fogCanvas = null,
+    fogHouses = null;
+  function drawHouseShadows(b) {
+    var Fog = typeof BraidFog !== 'undefined' ? BraidFog : null;
+    if (!Fog) return;
+    if (!fogHouses || fogHouses.b !== b) fogHouses = { b: b, list: Fog.houses(b.terrain.features) };
+    var ex = fps.x,
+      ez = fps.z,
+      far = Math.max(SIGHT, Math.hypot(VW, VH) / fps.ppm) + 40,
+      polys = [],
+      inside = null;
+    for (var k = 0; k < fogHouses.list.length; k++) {
+      var B = fogHouses.list[k];
+      if (Math.hypot(B.x - ex, B.z - ez) > far) continue;
+      // The battle's window posts are on in battle A (the played battle's defaults).
+      if (Fog.inRoom(B, ex, ez)) inside = Fog.roomView(B, ex, ez, far, true);
+      else polys.push.apply(polys, Fog.shadow(B, ex, ez, far));
+    }
+    if (!polys.length && !inside) return;
+    if (!fogCanvas) fogCanvas = document.createElement('canvas');
+    if (fogCanvas.width !== canvas.width || fogCanvas.height !== canvas.height) {
+      fogCanvas.width = canvas.width;
+      fogCanvas.height = canvas.height;
+    }
+    var g = fogCanvas.getContext('2d');
+    function path(list) {
+      g.beginPath();
+      for (var q = 0; q < list.length; q++)
+        for (var i = 0; i < list[q].length; i++) {
+          var sp = toScreen(list[q][i][0], list[q][i][1]);
+          if (i) g.lineTo(sp[0], sp[1]);
+          else g.moveTo(sp[0], sp[1]);
+        }
+      g.closePath();
+    }
+    g.setTransform(RATIO, 0, 0, RATIO, 0, 0);
+    g.globalCompositeOperation = 'source-over';
+    g.clearRect(0, 0, VW, VH);
+    g.fillStyle = '#060805';
+    if (inside) {
+      g.fillRect(0, 0, VW, VH);
+      g.globalCompositeOperation = 'destination-out';
+      for (var w = 0; w < inside.length; w++) {
+        path([inside[w]]);
+        g.fill();
+      }
+      g.globalCompositeOperation = 'source-over';
+    }
+    if (polys.length) {
+      // One path, every quad wound the same way: their union, darkened once.
+      g.beginPath();
+      for (var q2 = 0; q2 < polys.length; q2++)
+        for (var j = 0; j < polys[q2].length; j++) {
+          var s2 = toScreen(polys[q2][j][0], polys[q2][j][1]);
+          if (j) g.lineTo(s2[0], s2[1]);
+          else g.moveTo(s2[0], s2[1]);
+        }
+      g.fill('nonzero');
+    }
+    // Only within his focus cone (drawBlind's), so the dark is not doubled outside it.
+    g.globalCompositeOperation = 'destination-in';
+    g.beginPath();
+    g.moveTo(fps.ax, fps.ay);
+    g.arc(fps.ax, fps.ay, Math.hypot(VW, VH) * 2, -Math.PI / 2 - FOCUS_HALF, -Math.PI / 2 + FOCUS_HALF);
+    g.closePath();
+    g.fill();
+    g.globalCompositeOperation = 'source-over';
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 0.58;
+    ctx.drawImage(fogCanvas, 0, 0);
+    ctx.restore();
+  }
   /* Outside his focus cone the ground is dark: he cannot look there
      without turning. Drawn over everything but his own place, so a friend
      he only hears behind him, or a man within 12 m out of the cone, shows
@@ -1424,7 +1627,16 @@
     for (var k = 0; k < list.length; k++) {
       var t = list[k];
       if (t.source === 'seen' && t.age < 0.5 && m.visible.has(t.sub)) continue;
-      var a = Math.max(0.15, 1 - t.age / 30);
+      var a = Math.max(0.15, 1 - t.age / 30),
+        // fogMemory: a man he saw and lost: a dim figure where he believes him, as he last saw him.
+        ghost = FOG_MEMORY && memo && t.source === 'seen' ? memo.last[b.rt.ext[t.sub]] : null;
+      if (ghost) {
+        var gp = xy(t.x, t.z);
+        ctx.globalAlpha = 0.45 * a;
+        BraidSprites.draw(ctx, ghost, gp[0], gp[1], scale, false, ghost.seenT, 'body');
+        ctx.globalAlpha = 1;
+        continue;
+      }
       ring(
         t.x,
         t.z,
