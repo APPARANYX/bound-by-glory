@@ -902,6 +902,13 @@
       if (travel < 3) continue;
       var remaining = dist(s.x, s.z, tx, tz);
       if (remaining > current - 2) continue;
+      // towardHeld: a new hop must pass the same test as the spot he holds.
+      if (
+        c.rt.flags.towardHeld !== false &&
+        c.rt.flags.hopTest !== false &&
+        remaining > current - 2 - 0.25 * travel
+      )
+        continue;
       var score = current - remaining - travel * 0.1 + (s.score || 0) * 0.2;
       if (score > bestScore) {
         bestScore = score;
@@ -1778,6 +1785,18 @@
           c.rt.hold(c.i);
           return;
         }
+        /* boundPast: already past his place in the line (3 m beyond it along
+           the bound's direction; he was ahead of his squad when it went to
+           ground), he does not walk back to it: he gets down where he is,
+           and the squad counts him as arrived. */
+        if (c.rt.flags.boundPast !== false && tk.boundX != null) {
+          var bd = orderDir(tk);
+          if ((x - c.x) * bd.x + (z - c.z) * bd.z < -3) {
+            c.rt.i.desiredStance[c.i] = c.contact ? 2 : 1;
+            c.rt.hold(c.i);
+            return;
+          }
+        }
         /* boundOnFire: the squad orders the rush while its base is firing,
            but its order reaches him late (voice, his own reaction). So he
            listens for the other team's rifles himself: he moves only within
@@ -2642,8 +2661,15 @@
       /* He has arrived when he is within 13 m of his own place in the line
          (the bound point plus his offset). The bound action lets him take
          cover up to 12 m from that place, so arrival must allow the same. */
-      var off = teamOffsetOf(rt, j, d);
-      if (dist(f.x[j], f.z[j], f.boundX[c.i] + off.x, f.boundZ[c.i] + off.z) < 13) arrived++;
+      var off = teamOffsetOf(rt, j, d),
+        px = f.boundX[c.i] + off.x,
+        pz = f.boundZ[c.i] + off.z;
+      if (
+        dist(f.x[j], f.z[j], px, pz) < 13 ||
+        // boundPast: a man beyond his place counts as there.
+        (rt.flags.boundPast !== false && (px - f.x[j]) * d.x + (pz - f.z[j]) * d.z < -3)
+      )
+        arrived++;
       if (f.stress[j] > 0.75) stressed++;
     }
     var aborted = movers.length > 0 && stressed > movers.length * 0.5;

@@ -160,6 +160,13 @@
        a wall from him. On: only one he can be hauled to in a straight line. */
     var HAUL_STRAIGHT = opts.haulStraight !== false;
     rt.flags.haulStraight = HAUL_STRAIGHT;
+    /* boundPast:false: a man already beyond his place in a bound walks back
+       to it. On: he gets down where he is and counts as arrived. */
+    rt.flags.boundPast = opts.boundPast !== false;
+    /* hopTest:false: a new cover hop toward a goal needs only to be 2 m
+       nearer it. On: the held spot's test (2 m plus a quarter of the way to
+       it), so the two cannot disagree about the same spot. */
+    rt.flags.hopTest = opts.hopTest !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped

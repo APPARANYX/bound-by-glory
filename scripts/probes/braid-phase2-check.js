@@ -3,8 +3,8 @@
  * with its off flag: cornerWait, pressOn, breakDrop, boundOnFire,
  * windowThrow, wallGrenade, downedClear, arrivedHold, dropNotBack, roomEdge,
  * rushKneel, isolatedDrop, medicOnWay, clearOfCasualty, trackBack, haulDone,
- * dragFollow, casualtyKeep, careCommit, patchQuiet, nadeWait, towardHeld and
- * haulStraight (settleSafe: braid-presentation and the
+ * dragFollow, casualtyKeep, careCommit, patchQuiet, nadeWait, towardHeld,
+ * haulStraight, boundPast and hopTest (settleSafe: braid-presentation and the
  * combat audit's post-throw ingress). Run: node scripts/probes/braid-phase2-check.js
  * Cognition frozen (rt.tactics = null); actions called on hand-built
  * contexts, as the care check does. No browser, CI or benchmark.
@@ -842,6 +842,47 @@ check('haulStraight: a casualty is not hauled to shelter across a wall', () => {
   };
   assert.equal(run().type, 'crater', 'the straight one');
   assert.equal(run({ haulStraight: false }).type, 'wall', 'haulStraight:false: across the wall');
+});
+
+check('boundPast: past his place in the bound, he does not walk back to it', () => {
+  const run = opts => {
+    const { b, man } = field(opts);
+    b.rt.i.move[man.idx] = 0;
+    // His place is 10 m behind him along the bound's direction (north).
+    const task = { roleCode: 2, x: 250, z: 300, boundX: 250, boundZ: 140, rush: false, dx: 0, dz: 1 };
+    action('bound').run(ctx(b, man, { contact: false, task }));
+    return b.rt.i.move[man.idx];
+  };
+  assert.equal(run(), 0, 'he stays');
+  assert.equal(run({ boundPast: false }), 1, 'boundPast:false: back to his place');
+});
+
+check('hopTest: a cover hop far to one side of the way is not taken', () => {
+  const run = opts => {
+    const { b, man } = field(opts);
+    // The crater at (250, 170) is 7 m to his side and gains him 2.5 m on a place 81 m off.
+    man.x = 245;
+    man.z = 175;
+    b.rt.f.x[man.idx] = 245;
+    b.rt.f.z[man.idx] = 175;
+    b.rt.i.move[man.idx] = 0;
+    const sq = b.rt.i.parent[man.idx];
+    b.rt.children[sq].forEach(j => {
+      if (b.rt.i.team[j] !== b.rt.i.team[man.idx]) b.rt.f.lastFiredAt[j] = b.time - 0.2;
+    });
+    const task = { roleCode: 2, x: 215, z: 20, boundX: 215, boundZ: 100, rush: true, dx: 0, dz: -1 };
+    action('bound').run(
+      ctx(b, man, {
+        contact: true,
+        task,
+        threat: { sub: -2, src: 0, x: 250, z: 300, d: 125, conf: 1, seen: b.time }
+      })
+    );
+    const it = b.rt.intent(man.idx);
+    return Math.hypot(it.x - 250, it.z - 170) < 1;
+  };
+  assert.equal(run(), false, 'not to the crater');
+  assert.equal(run({ hopTest: false }), true, 'hopTest:false: to the crater');
 });
 
 console.log(failed + ' phase 2 contract failures');
