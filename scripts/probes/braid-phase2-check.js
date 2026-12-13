@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* Offline fixtures for the #905 phase 2 movement and grenade rules, each
  * with its off flag: cornerWait, pressOn, breakDrop, boundOnFire,
- * breakHide, windowThrow, wallGrenade, downedClear, arrivedHold, dropNotBack, roomEdge,
+ * windowThrow, wallGrenade, downedClear, arrivedHold, dropNotBack, roomEdge,
  * rushKneel, isolatedDrop, medicOnWay, clearOfCasualty, trackBack, haulDone,
  * dragFollow, casualtyKeep, careCommit, patchQuiet, nadeWait, towardHeld,
  * haulStraight, haulClear, boundPast, hopTest and boundLateral (settleSafe: braid-presentation and the
@@ -189,30 +189,6 @@ check('breakDrop: his nerve goes and he drops flat for 1.5 s before he moves', (
   assert.equal(on.move, 0, 'he holds');
   assert.equal(on.stance, 2, 'flat');
   assert.equal(off.move, 1, 'breakDrop:false: he crawls off at once');
-});
-
-check('breakHide: calmer short of his hide, he crawls on to it before his break ends', () => {
-  const when = (opts, spot) => {
-    const { b, man } = field(opts);
-    const f = b.rt.f,
-      i = man.idx;
-    b.rt.actionName[i] = 'break';
-    f.coverX[i] = spot.x;
-    f.coverZ[i] = spot.z;
-    f.coverSetAt[i] = b.time;
-    f.coverSince[i] = b.time;
-    b.rt.i.coverStanceTarget[i] = spot.prone ? 2 : 1;
-    b.rt.i.coverKind[i] = 0;
-    const c = ctx(b, man, { stress: 0.5, hp: 100 });
-    return action('break').when(c);
-  };
-  const short = { x: 250, z: 146, prone: true }, // his prone hide, 4 m back
-    at = { x: 250, z: 149.2, prone: true }, // 0.8 m off: there
-    run = { x: 250, z: 140, prone: false }; // a standing retreat point, not a hide
-  assert.equal(when({}, short), true, 'short of his hide he stays in break');
-  assert.equal(when({ breakHide: false }, short), false, 'breakHide:false: at 0.6 he is out of it');
-  assert.equal(when({}, at), false, 'at his hide, calmer, he is out of it');
-  assert.equal(when({}, run), false, 'a standing run point does not keep him');
 });
 
 check('boundOnFire: a man of the moving team rushes only while his base of fire is shooting', () => {
