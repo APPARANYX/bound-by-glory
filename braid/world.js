@@ -1473,6 +1473,7 @@
     function noticedGrenade(b) {
       var best = null,
         bd = 16,
+        bestG = null,
         heard = null,
         hd = Infinity;
       for (var k = 0; k < grenades.length; k++) {
@@ -1485,7 +1486,7 @@
         if (g.t < (own ? 0.3 : g.flight + 0.35)) continue;
         var d = dist(b.x, b.z, g.tx, g.tz);
         if (d >= bd) {
-          var thrower = own && rt.flags.routeShout && !best ? bodies[g.from] : null;
+          var thrower = own && rt.flags.routeShout && d >= 16 ? bodies[g.from] : null;
           if (thrower && d < hd && dist(b.x, b.z, thrower.x, thrower.z) < ROUTE_SHOUT && routeCrosses(b, g)) {
             hd = d;
             heard = { x: g.tx, z: g.tz, left: Math.max(0, g.fuse - g.t), friendly: true, route: true };
@@ -1495,7 +1496,12 @@
         if (!own && d > 7 && !los(b.x, b.z, g.tx, g.tz, b.stance, 'prone')) continue;
         bd = d;
         best = { x: g.tx, z: g.tz, left: Math.max(0, g.fuse - g.t), friendly: own };
+        bestG = g;
       }
+      /* A nearer grenade that does not threaten him (13 m or more off, his
+         way clear of it) does not hide the one his way crosses (review of
+         b4126041, finding 1). */
+      if (best && heard && bd >= 13 && !routeCrosses(b, bestG)) return heard;
       return best || heard;
     }
 

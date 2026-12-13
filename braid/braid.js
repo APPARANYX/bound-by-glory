@@ -1774,6 +1774,10 @@
       this.i.action[i] = 0;
       // moveOwner: no lease survives a restart (its start time is of the old clock).
       this.dropMover(i);
+      // Nor a grenade he knew of: its time is of the old clock too (review of b4126041, finding 2).
+      this.f.grenBlowAt[i] = 0;
+      this.i.grenFriendly[i] = 0;
+      this.i.grenRoute[i] = 0;
       this.actionName[i] = 'idle';
       this.i.casSub[i] = -1;
       this.i.treat[i] = -1;

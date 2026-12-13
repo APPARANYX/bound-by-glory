@@ -1144,5 +1144,69 @@ check(
   }
 );
 
+// A friendly grenade landed at (gx, gz), 0.4 s after the throw, from `from` (review of b4126041).
+function frag(b, from, gx, gz) {
+  b.grenades.push({
+    fuse: 4.5,
+    side: from.side,
+    from: from.id,
+    x: gx,
+    z: gz,
+    sx: from.x,
+    sz: from.z,
+    ix: gx,
+    iz: gz,
+    tx: gx,
+    tz: gz,
+    H: 0,
+    s1: 1,
+    h: 0,
+    bounced: false,
+    flightA: 0,
+    flight: 0,
+    landed: true,
+    t: 0.4
+  });
+}
+
+check('routeShout: a nearer grenade off his way does not hide the one his way crosses', () => {
+  const run = opts => {
+    const { b, man, all } = field(opts);
+    const thrower = all.find(m => m.side === 0 && m !== man);
+    thrower.x = man.x + 4;
+    thrower.z = man.z;
+    b.rt.move(man.idx, man.x, man.z + 40, 'walk');
+    frag(b, thrower, man.x, man.z + 25); // on his way, 25 m ahead
+    frag(b, thrower, man.x + 14, man.z - 2); // 14.1 m off him, 14 m off his way
+    b.step();
+    return {
+      told: b.rt.f.grenBlowAt[man.idx] > b.time,
+      z: b.rt.f.grenZ[man.idx],
+      route: b.rt.i.grenRoute[man.idx]
+    };
+  };
+  const on = run({});
+  assert.equal(on.told && Math.round(on.z - 150), 25, 'he knows the one his way crosses');
+  assert.equal(on.route, 1, 'from the shout');
+  assert.equal(Math.round(run({ routeShout: false }).z - 150), -2, 'routeShout:false: only the nearer one');
+});
+
+check('Runtime.reset forgets the grenade he knew of (time, side, route)', () => {
+  const { b, man, all } = field();
+  const thrower = all.find(m => m.side === 0 && m !== man);
+  thrower.x = man.x + 4;
+  thrower.z = man.z;
+  b.rt.move(man.idx, man.x, man.z + 40, 'walk');
+  frag(b, thrower, man.x, man.z + 25);
+  b.step();
+  assert.ok(b.rt.f.grenBlowAt[man.idx] > 0 && b.rt.i.grenRoute[man.idx] === 1, 'fixture: told by the shout');
+  b.rt.reset(7);
+  assert.deepEqual(
+    [b.rt.f.grenBlowAt[man.idx], b.rt.i.grenFriendly[man.idx], b.rt.i.grenRoute[man.idx]],
+    [0, 0, 0],
+    'grenBlowAt, grenFriendly, grenRoute cleared'
+  );
+});
+
 console.log(failed + ' phase 2 contract failures');
 process.exitCode = failed ? 1 : 0;
