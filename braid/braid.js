@@ -479,7 +479,8 @@
       haulClear: true,
       boundLateral: true,
       moveOwner: true,
-      routeShout: true
+      routeShout: true,
+      roomCover: true
     };
     this.culminated = []; // squad -> { obj, t }: the objective its attack culminated on
     this.plans = []; // force -> its committed plan (intention)

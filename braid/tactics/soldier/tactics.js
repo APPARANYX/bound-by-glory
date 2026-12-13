@@ -309,6 +309,16 @@
       along = 2.6 + 1.3 * pos;
     return { x: d.x + nx * 1.3 + tx * along, z: d.z + nz * 1.3 + tz * along, nx: nx, nz: nz, tx: tx, tz: tz };
   }
+  /* houseCover: on a clear task, in that house or at its walls, within the
+     reach of its stack (the stack line 1.3 m out, his place held within
+     1.4 m of it), with no enemy he believes inside. */
+  var STACK_REACH = 1.3 + 1.4;
+  function houseCover(c) {
+    var tk = c.task;
+    if (!tk || tk.roleCode !== TASK.clear || tk.bld == null || !c.rt.adapter.building) return false;
+    var B = c.rt.adapter.building(tk.bld);
+    return !!B && insideB(B, c.x, c.z, -STACK_REACH) && !enemyInside(c, B);
+  }
   function entryQueue(rt, side, bld, door) {
     var all = rt.entryQ || (rt.entryQ = Object.create(null)),
       key = side + ':' + bld + ':' + door;
@@ -1069,6 +1079,16 @@
         var held = heldSpot(c);
         if (held && dist(c.x, c.z, held.x, held.z) < 1.4) {
           keepSpot(c);
+          c.rt.i.desiredStance[c.i] = 2;
+          c.rt.hold(c.i);
+          return;
+        }
+        /* roomCover: clearing a house, in its room or at its walls, the
+           house is his cover (cover.score): his nerve takes him down there.
+           Cover outside, 8-18 m off, was a run out that clear then sent him
+           back in from (#905 7676900824). Not when he believes an enemy is
+           inside, and not cut off. */
+        if (!held && c.threat && !c.isolated && c.rt.flags.roomCover !== false && houseCover(c)) {
           c.rt.i.desiredStance[c.i] = 2;
           c.rt.hold(c.i);
           return;

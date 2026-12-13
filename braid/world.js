@@ -189,6 +189,11 @@
        he holds his way until the burst (nadeWait) rather than the grenade
        action taking him. */
     rt.flags.routeShout = opts.routeShout !== false;
+    /* roomCover:false: a man clearing a house whose nerve goes in its room
+       or at its walls looks for cover outside (22 m, no closer to the
+       enemy) or crawls 6 m back, as before. On: the house is his cover and he
+       goes down where he is (break, soldier tactics). */
+    rt.flags.roomCover = opts.roomCover !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped
