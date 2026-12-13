@@ -31,6 +31,25 @@ Comments on #905:
 
 After the gate, the structure split comes next (tactics by force/squad/soldier, then world by terrain/movement/fire), tick-identical, per comments 7665863190 and 7665897289. Respawns come after that.
 
+### Later directions that change the order (read these before resuming)
+
+- **A second developer thread ("Braid Dev")** took the structure split on `experiment/braid-solid-world` (7666143233).
+  - Kit accepted its baseline in 7666343946: head stays tick-identical at 59/28; `boundLateral:false` stays at 57/33; paired replay is identical.
+  - As of this handoff, that thread has pushed nothing to #905, whose head is still `13f4addf`.
+- **Ivan, 7666423211 and 7666464276: genome trace first.** This is an observer-only trace for each stuck or frozen man that records:
+  - what was called and when;
+  - his last call, or the silence;
+  - competing writers on goal or action (cover vs squad task vs nerve);
+  - the last writer and the competing writer;
+  - whether the case is absorbing or a writer fight.
+
+  It must prove identity, then a 13-battle batch shows the strict count is unchanged. The structure split comes after the trace evidence.
+- **Ivan, 7666515221:** hard stop and hand off to Opus.
+- **This developer thread did not write the genome trace and ran no genome batch.** If the Braid Dev thread has genome work, it will be on its own handoff branch.
+  - `braid-stuck-trace.js` (observe-only, `--verify`) already names the issuing `tactics.js` call site for each intent. It is the natural base for the genome trace.
+- **Sequencing is unconfirmed.** Kit's 7666079094 put the `withdrawCover` replica re-test and the next-cause inspection first. The later genome directions put the trace first. Confirm the order with Kit before running either.
+- **Reviewer, 7666392469** (review of `6a7ef62d`): it agrees with the revert and suggests keeping both cover candidates out unless new evidence comes. Kit's 7666079094 already asks for a fresh replica re-test of `withdrawCover`, which is that new evidence. The reviewer's 7666423364 has no new findings at `13f4addf`.
+
 ### Gate at head (strict, still red)
 
 **59 stuck / 28 frozen, 2 of 13 battles passing** (countryside 11 at 1/0, trench at 2/0).
