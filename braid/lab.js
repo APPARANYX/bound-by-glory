@@ -168,6 +168,8 @@
      as it was. */
   var FOG_MEMORY = !/[?&]fogMemory=(0|false|off)(&|$)/i.test(location.search),
     HOUSE_SHADOW = !/[?&]houseShadow=(0|false|off)(&|$)/i.test(location.search),
+    // beliefWarp: enemies he believes in but cannot see show as the warp, not a red ring and "?".
+    BELIEF_WARP = !/[?&]beliefWarp=(0|false|off)(&|$)/i.test(location.search),
     MEM_ALPHA = 0.5, // how a remembered thing out of his sight is drawn
     IDENT_HOLD = 2, // s: an enemy back in sight within this long is still made out
     MEM_RECHECK = 0.25, // s: how often a remembered body's spot is looked at again
@@ -1358,7 +1360,7 @@
       // fogMemory: an enemy he is still making out: the shimmer, and the man firming up in it.
       var made = liveList[n].made;
       if (made < 1) {
-        var fl = flutter(mem, body, pose);
+        var fl = flutter(mem, body.id, pose.x, pose.z, spottingHz(mem, body.id));
         drawSpotted(mem.tr, mem.flutterAt[body.id] || pose, 1 - made, fl);
         ctx.globalAlpha = made;
       }
@@ -1647,19 +1649,22 @@
      second, more as he is easier to make out (fog.js rate: near, in the
      open, moving) and as he is being made out. Each flutter is dropped
      where he is as it starts and stays there (Ivan: not a tracker): a
-     moving man leaves a trail of them, not one that follows him. 0 to 1
-     this frame. */
+     moving man leaves a trail of them, not one that follows him. The same
+     phase runs on once he is lost (drawBeliefWarps), so one man never has
+     two flutters at once. hz: flutters a second; (x, z): where the next one
+     is dropped. 0 to 1 this frame. */
   var FLUTTER_MIN = 0.8,
     FLUTTER_SEEN = 2.5,
     FLUTTER_MADE = 3,
     FLUTTER_PEAK = 6; // the higher, the shorter each flutter within its cycle
-  function flutter(mem, body, pose) {
-    var id = body.id,
-      hz = FLUTTER_MIN + FLUTTER_SEEN * (mem.rate[id] || 0) + FLUTTER_MADE * (mem.ident[id] || 0),
-      ph = (mem.flutter[id] == null ? Math.PI / 2 : mem.flutter[id]) + 2 * Math.PI * hz * mem.dtr;
+  function spottingHz(mem, id) {
+    return FLUTTER_MIN + FLUTTER_SEEN * (mem.rate[id] || 0) + FLUTTER_MADE * (mem.ident[id] || 0);
+  }
+  function flutter(mem, id, x, z, hz) {
+    var ph = (mem.flutter[id] || 0) + 2 * Math.PI * hz * mem.dtr;
     if (ph >= 2 * Math.PI || !mem.flutterAt[id]) {
       ph %= 2 * Math.PI;
-      mem.flutterAt[id] = { x: pose.x, z: pose.z }; // a new flutter: dropped where he is now
+      mem.flutterAt[id] = { x: x, z: z }; // a new flutter: dropped here, and it stays here
     }
     mem.flutter[id] = ph;
     var sn = Math.sin(ph);
@@ -1832,14 +1837,65 @@
     }
     ctx.restore();
   }
+  /* beliefWarp (Ivan, 2026-12-13, via Kit 7681477043: the warp replaces the
+     "?" markers, too arcadey). Each track he holds on a man he cannot see
+     now flutters the ground where he believes him, slower and fainter as
+     the belief ages over its BELIEF_LIFE, fainter still when he was only
+     told or heard. A man he had made out first shows as his dim last-seen
+     figure, which fades over GHOST_LIFE as the warp takes over. One phase
+     per man (flutter): a man in sight this frame flutters only as spotted.
+     At most WARP_MAX flutters a frame on his screen, the plainest first
+     (reviewer 7680868737: each is a canvas copy and 12 clipped draws). */
+  var BELIEF_LIFE = 30,
+    GHOST_LIFE = 15,
+    GHOST_ALPHA = 0.45,
+    BELIEF_HZ = { seen: 0.6, other: 0.4 },
+    BELIEF_W = { seen: 0.7, other: 0.45 },
+    WARP_MAX = 6;
+  function drawBeliefWarps(b, m, list) {
+    var warps = [];
+    for (var k = 0; k < list.length; k++) {
+      var t = list[k],
+        id = b.rt.ext[t.sub];
+      if (t.source === 'seen' && t.age < 0.5 && m.visible.has(t.sub)) continue;
+      if (memo.inSight[id] === memo.frame) continue; // drawn as a man this frame
+      var life = Math.max(0, 1 - t.age / BELIEF_LIFE);
+      if (!(life > 0)) continue;
+      var kind = t.source === 'seen' ? 'seen' : 'other',
+        ghost = kind === 'seen' ? memo.last[id] : null,
+        g = ghost ? Math.max(0, 1 - t.age / GHOST_LIFE) : 0;
+      if (g > 0) {
+        var gp = xy(t.x, t.z);
+        ctx.globalAlpha = GHOST_ALPHA * g;
+        BraidSprites.draw(ctx, ghost, gp[0], gp[1], scale, false, ghost.seenT, 'body');
+        ctx.globalAlpha = 1;
+      }
+      var fl = flutter(memo, id, t.x, t.z, BELIEF_HZ[kind] * (0.4 + 0.6 * life)),
+        w = BELIEF_W[kind] * life * (1 - g),
+        at = memo.flutterAt[id];
+      if (!(w * fl >= 0.02)) continue;
+      // Off his screen: it takes no place under WARP_MAX (reviewer 7681745189); its phase still runs.
+      var sp = toScreen(at.x, at.z),
+        R = Math.max(14, 2.2 * scale);
+      if (sp[0] < -R || sp[0] > VW + R || sp[1] < -R || sp[1] > VH + R) continue;
+      warps.push({ at: at, w: w, fl: fl });
+    }
+    warps.sort(function (p, q) {
+      return q.w * q.fl - p.w * p.fl;
+    });
+    for (var n = 0; n < warps.length && n < WARP_MAX; n++)
+      drawSpotted(memo.tr, warps[n].at, warps[n].w, warps[n].fl);
+  }
   /* What he believes beyond what he sees: each track he holds that is not
      a man in sight right now, as a red ring with a question mark, fading
      over its 30 s; told and heard ones dashed. Then the heads-up text:
      magazine, view reach, a compass needle pointing north. */
   function drawPlayerHud(b) {
     var m = fps.m,
-      list = b.rt.beliefs(m.idx);
-    for (var k = 0; k < list.length; k++) {
+      list = b.rt.beliefs(m.idx),
+      warp = FOG_MEMORY && BELIEF_WARP && memo && memo.b === b;
+    if (warp) drawBeliefWarps(b, m, list);
+    for (var k = 0; !warp && k < list.length; k++) {
       var t = list[k];
       if (t.source === 'seen' && t.age < 0.5 && m.visible.has(t.sub)) continue;
       var a = Math.max(0.15, 1 - t.age / 30),
@@ -1865,7 +1921,7 @@
     ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
     ctx.font = 'bold 12px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    for (var q = 0; q < list.length; q++) {
+    for (var q = 0; !warp && q < list.length; q++) {
       var tq = list[q];
       if (tq.source === 'seen' && tq.age < 0.5 && m.visible.has(tq.sub)) continue;
       var sp = toScreen(tq.x, tq.z);
