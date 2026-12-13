@@ -97,15 +97,23 @@
   var STANCE_HOLD = 4.0,
     PRONE_HOLD = 5.5,
     LOW_GAP_HOLD = 2.0;
+  /* #879 R (#930 census: for 78% of the take-cover searches that found no candidate, the nearest sheltering slot lay
+     26-50 m away): S1 take-cover searches out to 50 m. The ranking already scores distance, so a nearer slot still
+     wins. Other cover searches keep COVER_RANGE. ?coverSearchRange=0 restores 26 m (the lab default too). */
+  var COVER_SEARCH_RANGE = !(
+      typeof location !== 'undefined' &&
+      /[?&]coverSearchRange=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
+    ),
+    TAKE_COVER_RANGE = COVER_SEARCH_RANGE ? 50 : 26;
   var COVER_RANGE = 26,
     COVER_ARRIVED = 1.2,
     COVER_TUNING = {
-      maxRange: 26,
+      maxRange: TAKE_COVER_RANGE,
       searchInterval: 0.9,
       personalPaceFraction: 0.58
     },
     COVER_TUNING_DEFAULTS = {
-      maxRange: 26,
+      maxRange: TAKE_COVER_RANGE,
       searchInterval: 0.9,
       personalPaceFraction: 0.58
     };

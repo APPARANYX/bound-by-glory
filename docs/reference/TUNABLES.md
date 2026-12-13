@@ -54,6 +54,7 @@ constant; `RETREAT_CASUALTY_FRAC` below is `squad-ai.js`'s fallback for a squad 
 - `ALERT_HOLD = 4.5` — threat sector hold time (s)
 - `STANCE_HOLD = 4.0` — stance hold time (s)
 - `COVER_RANGE = 26` — cover search range (m)
+- `TAKE_COVER_RANGE = 50` — S1 take-cover's own search range (m), the Skills Lab's `take-cover.maxRange` default (#879 R; `?coverSearchRange=0` restores 26)
 - `GUNNER_SETUP = 1.4` — gunner setup time (s)
 - `MAX_SUPPRESSORS = 2` — max suppressors per target
 - `PREWARNED_REACT = 0.55` — pre-warned reaction time (s)

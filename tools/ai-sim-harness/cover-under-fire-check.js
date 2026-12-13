@@ -9,7 +9,7 @@ const crypto = require('node:crypto');
 const { range } = require('./fixtures/soldier-skills-lab-fixture');
 
 /* The main snapshot predates later behaviour changes, so their flags go off too (#879 W1: ?coverOrderLine). */
-const LATER_OFF = '&coverOrderLine=0';
+const LATER_OFF = '&coverOrderLine=0&coverSearchRange=0';
 let n = 0;
 function test(name, fn) {
   fn();
