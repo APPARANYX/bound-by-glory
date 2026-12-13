@@ -171,6 +171,7 @@
     MEM_ALPHA = 0.5, // how a remembered thing out of his sight is drawn
     IDENT_HOLD = 2, // s: an enemy back in sight within this long is still made out
     MEM_RECHECK = 0.25, // s: how often a remembered body's spot is looked at again
+    MEM_MARKS = 900, // marks he remembers after the world has dropped them: the world's own cap (world.js MAX_MARKS)
     memo = null; // this man's memory (fogMemo)
   function fogMemo(b) {
     var who = fps ? fps.m.id : null;
@@ -182,6 +183,7 @@
         t: b.time,
         bodies: Object.create(null), // id -> what he last saw of a man dead or down
         stale: [], // where he saw a man lie who has since been seen elsewhere (dragged, up)
+        dropped: [], // marks he remembers that the world has dropped, oldest first (MEM_MARKS)
         marks: new Map(), // mark -> when he last saw it (seenT), whether it is still in the world
         ident: Object.create(null), // enemy id -> how far he has made him out (0 to 1)
         seenAt: Object.create(null), // enemy id -> when he last had him in sight
@@ -719,15 +721,26 @@
       ctx.globalAlpha = MEM_ALPHA;
       mem.marks.forEach(function (e, m) {
         if (e.inSight === mem.frame) return;
-        if (e.live !== mem.frame && !(e.checkAt > b.time)) {
-          e.checkAt = b.time + MEM_RECHECK;
-          if (fpsSees(m.x, m.z, m.kind === 'scorch' ? 'crouch' : 'prone')) {
-            mem.marks.delete(m); // he looks, and it is gone
-            return;
+        if (e.live !== mem.frame) {
+          if (!e.dropped) {
+            e.dropped = true;
+            mem.dropped.push(m);
+          }
+          if (!(e.checkAt > b.time)) {
+            e.checkAt = b.time + MEM_RECHECK;
+            if (fpsSees(m.x, m.z, m.kind === 'scorch' ? 'crouch' : 'prone')) {
+              mem.marks.delete(m); // he looks, and it is gone
+              return;
+            }
           }
         }
+        var sp = toScreen(m.x, m.z),
+          edge = 40 + (m.r || 1) * scale;
+        if (sp[0] < -edge || sp[0] > VW + edge || sp[1] < -edge || sp[1] > VH + edge) return; // off his screen
         drawMark(m, e.seenT - m.t);
       });
+      // Bounded as the world's marks are: past MEM_MARKS dropped ones, the oldest are forgotten.
+      while (mem.dropped.length > MEM_MARKS) mem.marks.delete(mem.dropped.shift());
     }
     ctx.globalAlpha = 1;
   }
@@ -805,14 +818,17 @@
     // fogMemory: the pool under a man he saw lie, as it was when he last saw it, dimmed.
     var mem = fps && FOG_MEMORY ? memo : null;
     if (!mem) return;
+    ctx.globalAlpha = MEM_ALPHA;
     for (var id in mem.bodies) {
       var r = mem.bodies[id];
-      if (!r.inSight && r.downed && r.alive) {
-        ctx.globalAlpha = MEM_ALPHA;
-        drawPool(r, r.seenT);
-        ctx.globalAlpha = 1;
-      }
+      if (!r.inSight && r.downed && r.alive) drawPool(r, r.seenT);
     }
+    // And under the old pictures left where a man was dragged from (leaveStale), as it was then.
+    for (var st = 0; st < mem.stale.length; st++) {
+      var sr = mem.stale[st];
+      if (sr.downed && sr.alive) drawPool(sr, sr.seenT);
+    }
+    ctx.globalAlpha = 1;
   }
   function drawPool(dn2, now) {
     var pp = xy(dn2.x, dn2.z),

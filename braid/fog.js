@@ -155,8 +155,8 @@
         [ihw, ihd],
         [-ihw, ihd]
       ]);
+    // Each face in its own frame: the face at X = fX, along Z.
     else
-      // Each face in its own frame: the face at X = fX, along Z.
       [
         [1, 0, B.hw, B.hd],
         [-1, 0, B.hw, B.hd],
