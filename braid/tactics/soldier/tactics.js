@@ -1041,6 +1041,17 @@
           c.casualty.d <= 25
         )
           return c.hp < c.doctrine.breakHp;
+        /* breakHide: gone to ground, he gets to the prone hide he chose
+           (run's own 1.4 m arrival, 25 m reach) before calming lets him go.
+           Let go at 0.6 a few metres short of it, the next action took him
+           straight back toward the enemy: a crawl back and a dash forward
+           in one 8 s (#905 7672953867). The hide claim's own 40 s cap
+           (keepSpot) still ends it. */
+        if (already && c.rt.flags.breakHide !== false) {
+          var hide = heldSpot(c),
+            hd = hide ? dist(c.x, c.z, hide.x, hide.z) : 0;
+          if (hide && hide.stance === 'prone' && hd >= 1.4 && hd < 25) return true;
+        }
         return c.stress > (already ? 0.6 : limit) || c.hp < c.doctrine.breakHp;
       },
       score: function (c) {

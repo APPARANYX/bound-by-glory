@@ -189,6 +189,10 @@
        he holds his way until the burst (nadeWait) rather than the grenade
        action taking him. */
     rt.flags.routeShout = opts.routeShout !== false;
+    /* breakHide:false: a man whose nerve broke leaves the break action as
+       soon as his stress is down to 0.6, wherever he is. On: not before he
+       has reached the prone hide the break action chose (within 25 m). */
+    rt.flags.breakHide = opts.breakHide !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped
