@@ -83,18 +83,28 @@
       reason: reason
     });
   }
-  function allowCover(s, sim, pt) {
+  /* How far forward of him along his assault squad's axis the point lies, or null when the guard does not apply
+     (no assault, retreating, suppressed, no axis). Pure: allowCover and the #879 eligibility probe read it. */
+  function assaultForward(s, sim, pt) {
     var q = s && s.squad;
     if (!q || q.commandPhase !== 'assault' || q.state === 'retreat' || (+s.suppressedUntil || 0) > sim.time)
-      return true;
+      return null;
     var ax = axis(sim, q),
       here = pos(s);
-    if (!ax || !here) return true;
-    var fw = (pt.x - here.x) * ax.fx + (pt.z - here.z) * ax.fz;
-    if (fw >= MIN_COVER_FORWARD) return true;
+    if (!ax || !here) return null;
+    return (pt.x - here.x) * ax.fx + (pt.z - here.z) * ax.fz;
+  }
+  function allowCover(s, sim, pt) {
+    var fw = assaultForward(s, sim, pt);
+    if (fw == null || fw >= MIN_COVER_FORWARD) return true;
     bump(sim, 'coverRejects');
     if (fw >= -0.25) bump(sim, 'lateralCoverRejects');
     return false;
+  }
+  /* The same answer as allowCover without its counters (observe-only callers). */
+  function forwardOk(s, sim, pt) {
+    var fw = assaultForward(s, sim, pt);
+    return fw == null || fw >= MIN_COVER_FORWARD;
   }
   function contact(s, b) {
     var q = s && s.squad,
@@ -305,7 +315,11 @@
     onBattleRestart: reset,
     onSimulationStep: markUrgent
   });
-  root.BattleAssaultForwardGuard = { version: '1.4-personal-hysteresis', allowCover: allowCover };
+  root.BattleAssaultForwardGuard = {
+    version: '1.4-personal-hysteresis',
+    allowCover: allowCover,
+    forwardOk: forwardOk
+  };
   root.BattleCombatUrgency = {
     version: '1.5-first-contact-preview',
     firstContactResponseOn: FIRST_CONTACT_RESPONSE,

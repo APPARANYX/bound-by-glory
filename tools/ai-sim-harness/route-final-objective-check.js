@@ -123,6 +123,24 @@ function coverAxis() {
     false,
     'cover 10 m behind the end of the route is still refused'
   );
+  /* #879 item 2: forwardOk is allowCover's answer without its counters (the eligibility probe's pure read). */
+  const pts = [
+    { x: 0, z: 10 },
+    { x: 0, z: -10 },
+    { x: 5, z: 1 },
+    { x: -5, z: 1.6 },
+    { x: 3, z: -0.1 }
+  ];
+  assert.deepEqual(
+    pts.map(p => guard.forwardOk(s, sim, p)),
+    pts.map(p => guard.allowCover(s, sim, p)),
+    'forwardOk agrees with allowCover'
+  );
+  s.suppressedUntil = 20;
+  assert.ok(
+    pts.every(p => guard.forwardOk(s, sim, p) && guard.allowCover(s, sim, p)),
+    'both let a suppressed man take any cover'
+  );
 }
 
 forwardProgress();

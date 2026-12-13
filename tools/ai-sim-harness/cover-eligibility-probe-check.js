@@ -56,6 +56,20 @@ assert.ok(
 assert.ok(Object.keys(t.choice).length > 0, 'choice-gate refusals are counted');
 assert.ok(t.cadence > 0 && Object.keys(t.preGate).length > 0, 'pre-gates are counted, cadence apart');
 assert.ok(on.report.bySide.us && on.report.bySide.ge, 'per side');
+/* Gate co-occurrence: every search is classed once, and the classes are the known ones. */
+assert.equal(
+  Object.values(t.searchClass).reduce((x, y) => x + y, 0),
+  t.searches,
+  'every search has one class: ' + JSON.stringify(t.searchClass)
+);
+assert.ok(
+  Object.keys(t.searchClass).every(k =>
+    ['selected', 'no-candidate', 'blocked-late', 'unlock-single', 'unlock-pair', 'locked'].includes(k)
+  ),
+  'known classes only'
+);
+assert.equal(t.searchClass.selected, t.outcome.selected || 0, 'selected searches match the outcome count');
+assert.ok(t.late.qualified >= t.outcome.selected, 'each selected search had a qualified candidate');
 console.log(
   'cover-eligibility-probe-check: OK (' +
     t.searches +
