@@ -1,0 +1,26 @@
+{
+  "branch": "work/benchmark-launch/pr916-meeting",
+  "launch_parent_sha": "41dbc95124a756066374865c1ca7eb71164080eb",
+  "launch_sha": "9cc12c932ab2b2923b44fa85c16af850bfb4a371",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "archive/benchmark-source/41dbc95124a756066374865c1ca7eb71164080eb",
+  "request": {
+    "battle_type": "meeting",
+    "benchmark": "standard",
+    "correlation_id": "PR916-41dbc951",
+    "origin_agent": "kit",
+    "purpose": "PR #916 Spec 004 S3 personal retreat, meeting, main 9eba5a58+personalRetreat=0 vs head 41dbc951 default, strategicInterception=0 both arms",
+    "query_off": "strategicInterception=0&personalRetreat=0",
+    "query_on": "strategicInterception=0",
+    "ref": "claude/spec004-s3-cut-off-179698817513253",
+    "ref_off": "9eba5a589716f79ac4c18f5d32450ac3f4a3f7ef",
+    "runner_pool": "github",
+    "seed": "916-fresh-20261211",
+    "seeds": "60",
+    "sim_seconds": "600",
+    "windows": "0+600"
+  },
+  "schema_version": 1,
+  "source_ref": "claude/spec004-s3-cut-off-179698817513253",
+  "source_sha_at_archive": null
+}
