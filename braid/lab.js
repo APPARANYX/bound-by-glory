@@ -1844,8 +1844,8 @@
      told or heard. A man he had made out first shows as his dim last-seen
      figure, which fades over GHOST_LIFE as the warp takes over. One phase
      per man (flutter): a man in sight this frame flutters only as spotted.
-     At most WARP_MAX flutters a frame, the plainest first (reviewer
-     7680868737: each is a canvas copy and 12 clipped draws). */
+     At most WARP_MAX flutters a frame on his screen, the plainest first
+     (reviewer 7680868737: each is a canvas copy and 12 clipped draws). */
   var BELIEF_LIFE = 30,
     GHOST_LIFE = 15,
     GHOST_ALPHA = 0.45,
@@ -1871,8 +1871,14 @@
         ctx.globalAlpha = 1;
       }
       var fl = flutter(memo, id, t.x, t.z, BELIEF_HZ[kind] * (0.4 + 0.6 * life)),
-        w = BELIEF_W[kind] * life * (1 - g);
-      if (w * fl >= 0.02) warps.push({ at: memo.flutterAt[id], w: w, fl: fl });
+        w = BELIEF_W[kind] * life * (1 - g),
+        at = memo.flutterAt[id];
+      if (!(w * fl >= 0.02)) continue;
+      // Off his screen: it takes no place under WARP_MAX (reviewer 7681745189); its phase still runs.
+      var sp = toScreen(at.x, at.z),
+        R = Math.max(14, 2.2 * scale);
+      if (sp[0] < -R || sp[0] > VW + R || sp[1] < -R || sp[1] > VH + R) continue;
+      warps.push({ at: at, w: w, fl: fl });
     }
     warps.sort(function (p, q) {
       return q.w * q.fl - p.w * p.fl;
