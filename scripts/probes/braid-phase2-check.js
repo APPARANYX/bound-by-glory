@@ -985,15 +985,22 @@ function leased(opts, scenario) {
   });
 }
 
-check('moveOwner: a new task role ends the lease, and the same action takes a fresh one under it', () => {
+/* The take-only rule (Kit, #905 7669108727): a new task role ends the lease
+   and the action carrying on under the new order is not leased again; the
+   next action that takes him, or a hold, starts afresh. */
+check('moveOwner: a new task role ends the lease; the same action carrying on is not re-leased', () => {
   const L = leased();
   L.moveAndNote(250, 200);
   assert.ok(L.owner() >= 0, 'leased under his first role');
   L.rt.i.taskRole[L.i] = Tactics.TASK.support;
   assert.equal(L.owner(), -1, 'a new task role ends it');
   L.moveAndNote(250, 210);
-  assert.equal(L.rt.i.moverTask[L.i], Tactics.TASK.support, 'the new role is recorded');
-  assert.ok(L.owner() >= 0, 'and the same action holds a fresh lease under it');
+  assert.equal(L.owner(), -1, 'the same action moving him on under the new role: still no lease');
+  L.rt.hold(L.i);
+  L.rt.noteMover(L.i, L.k);
+  L.moveAndNote(250, 220);
+  assert.equal(L.rt.i.moverTask[L.i], Tactics.TASK.support, 'after a hold, taken afresh under the new role');
+  assert.ok(L.owner() >= 0, 'and leased');
   assert.equal(leased({ moveOwner: false }).owner(), -1, 'moveOwner:false: no lease');
 });
 

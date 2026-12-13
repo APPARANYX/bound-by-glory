@@ -1368,22 +1368,24 @@
      commitment with explicit break conditions, never renewed by the
      owner's own later moves. Tiers at or above tactics.moveKeepTier
      (break, fallback) do not run out: they last while the owner is
-     eligible. A new task role ends the lease outright (I.mover cleared),
-     so whichever action moves him under the new role, the same one
-     included, takes a fresh lease (review of ba3c7696, finding 1).
-     (Waiting out the lease across a new task made a man carry on with the
-     old order and amplified squad order churn: #905 7667628981.) Returns
-     the owner's tier, or -1 when nothing is owned. */
+     eligible.
+     The rule, deliberately asymmetric (Kit, #905 7669108727): a lease is
+     taken only when an action TAKES him (noteMover). A new task role ends
+     it, and the action that carries on under the new order is not leased
+     again; he is free to be taken by whatever the new situation calls
+     for, and the next action that takes him, or a hold, starts afresh.
+     Re-leasing the same action on every task change re-locked him
+     against the engage / hold choices that stop him, every few seconds
+     under squad task churn (63a0cfda: 33 stuck +10.8 against ba3c7696);
+     waiting out the lease across a new task (c38a725c) made him carry on
+     with the old order (#905 7667628981). Returns the owner's tier, or -1
+     when nothing is owned. */
   Runtime.prototype.moveOwner = function (i, current, action) {
     var I = this.i,
       f = this.f,
       T = this.tactics;
     if (!this.flags.moveOwner || I.kind[i] !== KIND.SOLDIER || !action) return -1;
-    if (!I.move[i] || I.mover[i] !== current) return -1;
-    if (I.taskRole[i] !== I.moverTask[i]) {
-      this.dropMover(i);
-      return -1;
-    }
+    if (!I.move[i] || I.mover[i] !== current || I.taskRole[i] !== I.moverTask[i]) return -1;
     var tier = moveTier(action),
       keep = T && T.moveKeepTier != null && tier <= T.moveKeepTier;
     if (!keep && this.t - f.moverAt[i] >= this.cfg.moveLease) return -1;
@@ -1409,8 +1411,9 @@
     this.i.moverTask[i] = -1;
   };
   /* After his action ran: the action that leaves him with a move intent
-     owns his movement from the think it first did, under the task role he
-     had then; a hold gives it up. */
+     owns his movement from the think it first took him, under the task
+     role he had then; a hold gives it up. An action already his owner is
+     not re-leased, whatever his role is now (see moveOwner). */
   Runtime.prototype.noteMover = function (i, current) {
     var I = this.i;
     if (!I.move[i]) I.mover[i] = -1;
