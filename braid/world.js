@@ -175,12 +175,6 @@
        bound from the distance along the bound's direction alone. On: he
        must also be within 13 m of it across that direction. */
     rt.flags.boundLateral = opts.boundLateral !== false;
-    /* moveOwner:false: every think any eligible action can take a soldier
-       with a better score, whatever move another action has him on. On: the
-       action that set his live move owns it until he is there, the goal is
-       rejected, it holds or is no longer eligible, or 6 s have passed; only
-       a higher-tier action (tactics soldier table) takes him from it. */
-    rt.flags.moveOwner = opts.moveOwner !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped
