@@ -1613,7 +1613,7 @@
      between ticks), so it holds still while the battle is paused. */
   var SPOT_TONES = ['20,22,16', '232,226,200', '20,22,16'];
   function drawSpotted(t, body, p, k) {
-    var r = Math.max(7, 1.2 * scale),
+    var r = Math.max(10, 1.7 * scale),
       go = body.moving ? 1 : 0.55,
       ph = (body.idx || 0) * 2.399 + t * 6 * go;
     for (var i = 0; i < 3; i++) {
@@ -1621,7 +1621,7 @@
         x = p[0] + Math.cos(a) * r * 0.4 * go,
         y = p[1] + Math.sin(a * 1.3) * r * 0.4 * go,
         g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      g.addColorStop(0, 'rgba(' + SPOT_TONES[i] + ',' + ((i === 1 ? 0.2 : 0.3) * k).toFixed(3) + ')');
+      g.addColorStop(0, 'rgba(' + SPOT_TONES[i] + ',' + ((i === 1 ? 0.4 : 0.5) * k).toFixed(3) + ')');
       g.addColorStop(1, 'rgba(' + SPOT_TONES[i] + ',0)');
       ctx.fillStyle = g;
       ctx.beginPath();
