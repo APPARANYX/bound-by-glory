@@ -148,6 +148,62 @@
     FRIEND_HEARD = 45; // friends within 45 m he knows of (perception)
   var fps = null, // this frame's player view (playerCamera), or null
     mapCam = null; // the map camera's zoom, kept while the player view has the camera
+  /* ---- fog of war (#905 punch list 1, Ivan 2026-12-13) ----
+     What the played man has seen stays on his screen as he last saw it:
+     the dead and the men down where he saw them lie, and the blood and
+     scorch on the ground, dimmed while out of his sight (fogMemory). It is
+     memory, not truth (Kit 7680245029): a body dragged off or a mark the
+     world has dropped stays as he saw it until he looks at the spot again.
+     An enemy he spots is first only "something moved there", a shimmer
+     where he is, that firms up into the man as he makes him out: as fast
+     as the sighting is solid (fog.js sightQuality: how deep in his sight
+     range, how much shows over cover) and as the man gives himself away
+     (fog.js activity: moving at the full rate, still at half, a still man
+     lying slowest). One he loses after making him out leaves a fading
+     "last seen" figure where his belief puts him; one lost before that,
+     the marker. Houses darken what they hide from him, by the world's own
+     rule of sight (houseShadow, fog.js). Presentation only: the battle
+     never reads any of it. A new man played or a new battle starts the
+     memory empty. ?fogMemory=0 and ?houseShadow=0 each restore the view
+     as it was. */
+  var FOG_MEMORY = !/[?&]fogMemory=(0|false|off)(&|$)/i.test(location.search),
+    HOUSE_SHADOW = !/[?&]houseShadow=(0|false|off)(&|$)/i.test(location.search),
+    MEM_ALPHA = 0.5, // how a remembered thing out of his sight is drawn
+    IDENT_HOLD = 2, // s: an enemy back in sight within this long is still made out
+    MEM_RECHECK = 0.25, // s: how often a remembered body's spot is looked at again
+    FIRE_SHOWS = 1, // s: a man who fired this lately is made out as if moving (Kit 7680575934)
+    MEM_MARKS = 900, // marks he remembers after the world has dropped them: the world's own cap (world.js MAX_MARKS)
+    memo = null; // this man's memory (fogMemo)
+  function fogMemo(b) {
+    var who = fps ? fps.m.id : null;
+    if (!fps || !FOG_MEMORY) return null;
+    if (!memo || memo.b !== b || memo.who !== who || b.time < memo.t)
+      memo = {
+        b: b,
+        who: who,
+        t: b.time,
+        bodies: Object.create(null), // id -> what he last saw of a man dead or down
+        stale: [], // where he saw a man lie who has since been seen elsewhere (dragged, up)
+        dropped: [], // marks he remembers that the world has dropped, oldest first (MEM_MARKS)
+        marks: new Map(), // mark -> when he last saw it (seenT), whether it is still in the world
+        ident: Object.create(null), // enemy id -> how far he has made him out (0 to 1)
+        rate: Object.create(null), // enemy id -> how fast he is making him out (fog.js rate)
+        flutter: Object.create(null), // enemy id -> the spotting flutter's phase
+        flutterAt: Object.create(null), // enemy id -> where this flutter was dropped (it does not follow him)
+        tr: null, // battle time as last drawn (between ticks)
+        dtr: 0,
+        seenAt: Object.create(null), // enemy id -> when he last had him in sight
+        last: Object.create(null), // enemy id -> how he last saw him on his feet, once made out
+        checkAt: Object.create(null), // id -> when his remembered spot is next looked at
+        inSight: Object.create(null), // enemy id -> the last frame he was on his screen
+        frame: 0,
+        dt: 0
+      };
+    memo.dt = Math.max(0, b.time - memo.t);
+    memo.t = b.time;
+    memo.frame++;
+    return memo;
+  }
   function fitPpm() {
     return Math.min(VW, VH) / MAP;
   }
@@ -645,72 +701,113 @@
   }
 
   /* Ground marks from the world: blood spatter, drips, grenade scorch.
-     Fresh blood is bright; it darkens over a minute as it soaks in. */
+     Fresh blood is bright; it darkens over a minute as it soaks in. In the
+     player view, only the marks he can see on the ground (a scorch from
+     farther off). fogMemory: the ones he has seen stay as he last saw them
+     (their age then), dimmed while he cannot see them, also after the
+     world has dropped them (its 900-mark cap), until he looks at the spot
+     again and they are not there (Kit 7680245029: memory, not truth). */
   function drawMarks(b) {
-    var marks = b.marks || [];
+    var marks = b.marks || [],
+      mem = fps && FOG_MEMORY && memo ? memo : null;
+    ctx.globalAlpha = 1;
     for (var k = 0; k < marks.length; k++) {
-      var m = marks[k];
-      // In the player view, only the marks he can see on the ground (a scorch from farther off).
+      var m = marks[k],
+        e = mem ? mem.marks.get(m) : null;
+      if (e) e.live = mem.frame;
       if (fps && !fpsSees(m.x, m.z, m.kind === 'scorch' ? 'crouch' : 'prone')) continue;
-      var p = xy(m.x, m.z),
-        age = b.time - m.t;
-      if (m.kind === 'scorch') {
-        var r = Math.max(4, m.r * scale),
-          g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r);
-        g.addColorStop(0, 'rgba(18,16,12,.7)');
-        g.addColorStop(0.6, 'rgba(30,26,18,.45)');
-        g.addColorStop(1, 'rgba(40,34,22,0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(p[0], p[1], r, 0, Math.PI * 2);
-        ctx.fill();
-        continue;
+      if (mem) {
+        if (!e) mem.marks.set(m, (e = {}));
+        e.seenT = b.time;
+        e.live = e.inSight = mem.frame;
       }
-      var fresh = Math.max(0, 1 - age / 60),
-        col = 'rgba(' + Math.round(70 + 50 * fresh) + ',' + Math.round(9 + 6 * fresh) + ',10,.8)';
-      ctx.fillStyle = col;
-      if (m.kind === 'drip') {
-        // Drops soak in and are gone in about a minute and a half.
-        var dripFade = 1 - age / 90;
-        if (dripFade <= 0) continue;
-        ctx.fillStyle =
-          'rgba(' +
-          Math.round(70 + 50 * fresh) +
-          ',' +
-          Math.round(9 + 6 * fresh) +
-          ',10,' +
-          (0.8 * dripFade).toFixed(3) +
-          ')';
-        ctx.beginPath();
-        ctx.arc(p[0], p[1], Math.max(0.8, (0.08 + 0.08 * m.s) * scale), 0, Math.PI * 2);
-        ctx.fill();
-        continue;
-      }
-      // Spatter: a streak along the shot, then droplets fanning out past it.
-      var ang = m.ang || 0,
-        sx = Math.sin(ang),
-        sy = -Math.cos(ang),
-        len = Math.max(2.5, 0.45 * m.s * scale);
-      ctx.save();
-      ctx.translate(p[0], p[1]);
-      ctx.rotate(Math.atan2(sy, sx));
-      ctx.beginPath();
-      ctx.ellipse(0, 0, len, len * 0.38, 0, 0, Math.PI * 2);
-      ctx.fill();
-      for (var d = 0; d < 5; d++) {
-        var h = (m.h * (d + 3) * 7.13) % 1;
-        ctx.beginPath();
-        ctx.arc(
-          len * (1 + h * 1.4),
-          (h - 0.5) * len * 1.3,
-          Math.max(0.7, len * (0.14 + 0.1 * ((h * 5) % 1))),
-          0,
-          Math.PI * 2
-        );
-        ctx.fill();
-      }
-      ctx.restore();
+      drawMark(m, b.time - m.t);
     }
+    if (mem) {
+      ctx.globalAlpha = MEM_ALPHA;
+      mem.marks.forEach(function (e, m) {
+        if (e.inSight === mem.frame) return;
+        var gone = e.live !== mem.frame;
+        if (gone && !e.dropped) {
+          e.dropped = true;
+          mem.dropped.push(m);
+        }
+        var sp = toScreen(m.x, m.z),
+          edge = 40 + (m.r || 1) * scale;
+        // Off his screen: not drawn, and not looked at again until it is on it (reviewer 7680658727).
+        if (sp[0] < -edge || sp[0] > VW + edge || sp[1] < -edge || sp[1] > VH + edge) return;
+        if (gone && !(e.checkAt > b.time)) {
+          e.checkAt = b.time + MEM_RECHECK;
+          if (fpsSees(m.x, m.z, m.kind === 'scorch' ? 'crouch' : 'prone')) {
+            mem.marks.delete(m); // he looks, and it is gone
+            return;
+          }
+        }
+        drawMark(m, e.seenT - m.t);
+      });
+      // Bounded as the world's marks are: past MEM_MARKS dropped ones, the oldest are forgotten.
+      while (mem.dropped.length > MEM_MARKS) mem.marks.delete(mem.dropped.shift());
+    }
+    ctx.globalAlpha = 1;
+  }
+  function drawMark(m, age) {
+    var p = xy(m.x, m.z);
+    if (m.kind === 'scorch') {
+      var r = Math.max(4, m.r * scale),
+        g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r);
+      g.addColorStop(0, 'rgba(18,16,12,.7)');
+      g.addColorStop(0.6, 'rgba(30,26,18,.45)');
+      g.addColorStop(1, 'rgba(40,34,22,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], r, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+    var fresh = Math.max(0, 1 - age / 60),
+      col = 'rgba(' + Math.round(70 + 50 * fresh) + ',' + Math.round(9 + 6 * fresh) + ',10,.8)';
+    ctx.fillStyle = col;
+    if (m.kind === 'drip') {
+      // Drops soak in and are gone in about a minute and a half.
+      var dripFade = 1 - age / 90;
+      if (dripFade <= 0) return;
+      ctx.fillStyle =
+        'rgba(' +
+        Math.round(70 + 50 * fresh) +
+        ',' +
+        Math.round(9 + 6 * fresh) +
+        ',10,' +
+        (0.8 * dripFade).toFixed(3) +
+        ')';
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], Math.max(0.8, (0.08 + 0.08 * m.s) * scale), 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+    // Spatter: a streak along the shot, then droplets fanning out past it.
+    var ang = m.ang || 0,
+      sx = Math.sin(ang),
+      sy = -Math.cos(ang),
+      len = Math.max(2.5, 0.45 * m.s * scale);
+    ctx.save();
+    ctx.translate(p[0], p[1]);
+    ctx.rotate(Math.atan2(sy, sx));
+    ctx.beginPath();
+    ctx.ellipse(0, 0, len, len * 0.38, 0, 0, Math.PI * 2);
+    ctx.fill();
+    for (var d = 0; d < 5; d++) {
+      var h = (m.h * (d + 3) * 7.13) % 1;
+      ctx.beginPath();
+      ctx.arc(
+        len * (1 + h * 1.4),
+        (h - 0.5) * len * 1.3,
+        Math.max(0.7, len * (0.14 + 0.1 * ((h * 5) % 1))),
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   /* A man down: the blood pool spreads under him while he bleeds, and
@@ -722,14 +819,31 @@
       var dn2 = all[dw];
       if (!dn2.downed) continue;
       if (fps && !fpsSees(dn2.x, dn2.z, 'prone')) continue; // a man down he cannot see: no pool
-      var pp = xy(dn2.x, dn2.z),
-        poolAge = Math.min(1, ((dn2.stabilized ? dn2.downedAt + 20 : b.time) - dn2.downedAt) / 60),
-        pr2 = Math.max(2.5, (0.4 + 0.8 * Math.max(0, poolAge)) * scale);
-      ctx.fillStyle = 'rgba(96,10,10,.72)';
-      ctx.beginPath();
-      ctx.ellipse(pp[0] + pr2 * 0.2, pp[1] + pr2 * 0.3, pr2, pr2 * 0.75, 0.4, 0, Math.PI * 2);
-      ctx.fill();
+      drawPool(dn2, b.time);
     }
+    // fogMemory: the pool under a man he saw lie, as it was when he last saw it, dimmed.
+    var mem = fps && FOG_MEMORY ? memo : null;
+    if (!mem) return;
+    ctx.globalAlpha = MEM_ALPHA;
+    for (var id in mem.bodies) {
+      var r = mem.bodies[id];
+      if (!r.inSight && r.downed && r.alive) drawPool(r, r.seenT);
+    }
+    // And under the old pictures left where a man was dragged from (leaveStale), as it was then.
+    for (var st = 0; st < mem.stale.length; st++) {
+      var sr = mem.stale[st];
+      if (sr.downed && sr.alive) drawPool(sr, sr.seenT);
+    }
+    ctx.globalAlpha = 1;
+  }
+  function drawPool(dn2, now) {
+    var pp = xy(dn2.x, dn2.z),
+      poolAge = Math.min(1, ((dn2.stabilized ? dn2.downedAt + 20 : now) - dn2.downedAt) / 60),
+      pr2 = Math.max(2.5, (0.4 + 0.8 * Math.max(0, poolAge)) * scale);
+    ctx.fillStyle = 'rgba(96,10,10,.72)';
+    ctx.beginPath();
+    ctx.ellipse(pp[0] + pr2 * 0.2, pp[1] + pr2 * 0.3, pr2, pr2 * 0.75, 0.4, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   /* Building tops, drawn over the men: the house walls, window frames and
@@ -862,7 +976,10 @@
         b.time,
         'shadow'
       );
-    for (var j = 0; j < liveList.length; j++)
+    for (var j = 0; j < liveList.length; j++) {
+      var made = liveList[j].made == null ? 1 : liveList[j].made; // fogMemory: a man not yet made out casts as much as shows
+      if (made <= 0) continue;
+      sc.globalAlpha = made;
       BraidSprites.draw(
         sc,
         liveList[j].pose,
@@ -873,6 +990,8 @@
         b.time,
         'shadow'
       );
+      sc.globalAlpha = 1;
+    }
     BraidSprites.setShadowLayer(false);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -885,6 +1004,7 @@
     var view = playerCamera(b);
     if (view && !fps && !mapCam) mapCam = { mul: cam.mul };
     fps = view;
+    var mem = fogMemo(b);
     if (!fps && mapCam) {
       // The player view is over: the map camera gets its zoom back, centred where he was.
       cam.mul = mapCam.mul;
@@ -1188,17 +1308,37 @@
     var selectedIdx = selected ? b.rt.idOf(selected) : -1;
     var alpha = state.running && !b.ended ? state.accumulator / b.dt : 1,
       deadList = [],
-      liveList = [];
+      liveList = [],
+      memList = [];
+    if (mem) {
+      // Battle time as drawn, between ticks: the spotting flutter runs on it (still while paused).
+      var tr = b.time + alpha * b.dt;
+      mem.dtr = mem.tr == null ? 0 : Math.max(0, Math.min(0.25, tr - mem.tr));
+      mem.tr = tr;
+    }
     for (var dn = 0; dn < b.order.length; dn++) {
       var who = b.bodies[b.order[dn]];
-      if (fps && !fpsKnows(who)) continue;
+      if (fps && !fpsKnows(who)) {
+        if (mem) recall(b, mem, who, memList);
+        continue;
+      }
+      if (mem) remember(b, mem, who);
       if (!who.alive) deadList.push({ body: who, p: xy(who.x, who.z) });
       else {
         var ps = BraidPresentation.pose(who, alpha);
-        liveList.push({ body: who, pose: ps, p: xy(ps.x, ps.z) });
+        liveList.push({ body: who, pose: ps, p: xy(ps.x, ps.z), made: madeOut(mem, who) });
       }
     }
+    if (mem) recallStale(b, mem, memList);
     drawShadows(b, deadList, liveList);
+    // fogMemory: the dead and the men down he remembers, where he saw them, dimmed.
+    for (var mr = 0; mr < memList.length; mr++) {
+      var rb = memList[mr];
+      ctx.globalAlpha = MEM_ALPHA;
+      if (!rb.alive) BraidSprites.drawCorpse(ctx, rb, rb.p[0], rb.p[1], scale, rb.seenT, 'body');
+      else BraidSprites.draw(ctx, rb, rb.p[0], rb.p[1], scale, false, rb.seenT, 'body');
+      ctx.globalAlpha = 1;
+    }
     // The dead stay where they fell, under the living.
     for (var dd = 0; dd < deadList.length; dd++)
       BraidSprites.drawCorpse(
@@ -1215,7 +1355,15 @@
         pose = liveList[n].pose;
       var bp = liveList[n].p,
         it = b.rt.intent(body.idx);
-      BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
+      // fogMemory: an enemy he is still making out: the shimmer, and the man firming up in it.
+      var made = liveList[n].made;
+      if (made < 1) {
+        var fl = flutter(mem, body, pose);
+        drawSpotted(mem.tr, mem.flutterAt[body.id] || pose, 1 - made, fl);
+        ctx.globalAlpha = made;
+      }
+      if (made > 0) BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
+      ctx.globalAlpha = 1;
       if (body.downed) {
         /* Over a man down: a red X while he waits for help (blinking), a
            white cross once he is dressed, and the medic's progress. Never
@@ -1255,6 +1403,7 @@
         ctx.fillRect(bp[0] - 7, bp[1] + 11, 14 * Math.max(0, body.hp / (body.maxHp || 100)), 2);
       }
     }
+    if (fps && HOUSE_SHADOW) drawHouseShadows(b);
     drawBuildingTops(b, liveList);
     if (fps) drawBlind();
 
@@ -1383,6 +1532,272 @@
   function fpsKnowsQuiet(o) {
     return Math.hypot(o.x - fps.m.x, o.z - fps.m.z) < FRIEND_HEARD || fpsSees(o.x, o.z, o.stance);
   }
+  /* fogMemory: a man on his screen now goes into his memory. Dead or
+     down: as he lies (place, state, when). An enemy on his feet: how far
+     he has made him out (built while he stays in sight, by how solid the
+     sighting is; back to nothing if he was out of sight longer than
+     IDENT_HOLD) and, once made out, how he looked (the "last seen" figure
+     once he is lost), kept every MEM_RECHECK. */
+  function remember(b, mem, who) {
+    if (who === fps.m) return;
+    if (!who.alive || who.downed) {
+      var r = mem.bodies[who.id];
+      if (
+        !r ||
+        r.x !== who.x ||
+        r.z !== who.z ||
+        r.alive !== who.alive ||
+        r.downed !== who.downed ||
+        r.stabilized !== who.stabilized
+      ) {
+        if (r) leaveStale(mem, r, who);
+        r = mem.bodies[who.id] = Object.assign({}, who);
+      }
+      r.inSight = true;
+      r.seenT = b.time;
+      return;
+    }
+    if (mem.bodies[who.id]) {
+      leaveStale(mem, mem.bodies[who.id], who); // on his feet again
+      delete mem.bodies[who.id];
+    }
+    if (who.side === fps.m.side) return;
+    var id = who.id,
+      m = fps.m;
+    if (mem.inSight[id] !== mem.frame - 1) {
+      if (!(b.time - mem.seenAt[id] <= IDENT_HOLD)) {
+        mem.ident[id] = typeof BraidFog !== 'undefined' ? 0 : 1; // no fog.js: as before, at once
+        mem.flutter[id] = Math.PI / 2; // the first flutter comes the moment he is spotted, where he is
+        mem.flutterAt[id] = { x: who.x, z: who.z };
+        delete mem.last[id];
+      }
+    } else if (mem.ident[id] < 1) {
+      // Kit 7680575934: a man firing gives himself away as a moving one does (flash, tracers):
+      // the still rate (activity) is lifted; how deep in sight range he is stays the world's rule.
+      var fired = b.rt ? b.rt.f.lastFiredAt[who.idx] : 0,
+        shows = who.moving || (fired > 0 && b.time - fired <= FIRE_SHOWS),
+        q = BraidFog.sightQuality(b.terrain, m.x, m.z, m.stance, who.x, who.z, who.stance, who.moving),
+        act = BraidFog.activity(who.stance, shows);
+      mem.rate[id] = BraidFog.rate(q, act);
+      mem.ident[id] = BraidFog.identify(mem.ident[id], mem.dt, q, act);
+    }
+    mem.inSight[id] = mem.frame;
+    mem.seenAt[id] = b.time;
+    if (mem.ident[id] < 1) return;
+    var l = mem.last[id];
+    if (!l || b.time - l.seenT >= MEM_RECHECK) {
+      l = mem.last[who.id] = Object.assign({}, who);
+      l.seenT = b.time;
+    }
+  }
+  /* fogMemory: memory, not truth (Kit 7680245029). A man he remembers
+     lying at a spot he cannot see now, seen again somewhere else (dragged
+     off, or up and away): the old picture stays where it was until he
+     looks at that spot again. Seen moving from a spot he can still see,
+     nothing is left behind. STALE_MOVE: more than a man's width. */
+  var STALE_MOVE = 0.5;
+  function leaveStale(mem, r, who) {
+    if (Math.hypot(r.x - who.x, r.z - who.z) <= STALE_MOVE || fpsSees(r.x, r.z, 'prone')) return;
+    r.inSight = false;
+    mem.stale.push(r);
+  }
+  function recallStale(b, mem, memList) {
+    for (var k = mem.stale.length - 1; k >= 0; k--) {
+      var r = mem.stale[k];
+      if (!(r.checkAt > b.time)) {
+        r.checkAt = b.time + MEM_RECHECK;
+        if (fpsSees(r.x, r.z, 'prone')) {
+          mem.stale.splice(k, 1);
+          continue;
+        }
+      }
+      r.p = xy(r.x, r.z);
+      memList.push(r);
+    }
+  }
+  /* fogMemory: a man dead or down he saw but cannot see now: drawn as he
+     last saw him, until he looks at that spot again and the man is not
+     there (dragged off), when the memory goes. */
+  function recall(b, mem, who, memList) {
+    var r = mem.bodies[who.id];
+    if (!r) return;
+    r.inSight = false;
+    if (!(mem.checkAt[who.id] > b.time)) {
+      mem.checkAt[who.id] = b.time + MEM_RECHECK;
+      if (fpsSees(r.x, r.z, 'prone')) {
+        delete mem.bodies[who.id];
+        return;
+      }
+    }
+    r.p = xy(r.x, r.z);
+    memList.push(r);
+  }
+  /* fogMemory: how much of an enemy on his screen shows, 0 to 1: his
+     making-out eased in (smoothstep), 1 for everyone else. */
+  function madeOut(mem, who) {
+    if (!mem || who === fps.m || who.side === fps.m.side || who.downed) return 1;
+    var k = mem.ident[who.id];
+    if (k == null || k >= 1) return 1;
+    return k * k * (3 - 2 * k);
+  }
+  /* fogMemory: "something moved there" (Ivan, 2026-12-13: a warp of the
+     ground around him, not a constant thing; a flutter for a moment that
+     quickens the closer and plainer he is, until he starts to fade in).
+     Brief flutters, one per cycle of a phase that runs FLUTTER_MIN times a
+     second, more as he is easier to make out (fog.js rate: near, in the
+     open, moving) and as he is being made out. Each flutter is dropped
+     where he is as it starts and stays there (Ivan: not a tracker): a
+     moving man leaves a trail of them, not one that follows him. 0 to 1
+     this frame. */
+  var FLUTTER_MIN = 0.8,
+    FLUTTER_SEEN = 2.5,
+    FLUTTER_MADE = 3,
+    FLUTTER_PEAK = 6; // the higher, the shorter each flutter within its cycle
+  function flutter(mem, body, pose) {
+    var id = body.id,
+      hz = FLUTTER_MIN + FLUTTER_SEEN * (mem.rate[id] || 0) + FLUTTER_MADE * (mem.ident[id] || 0),
+      ph = (mem.flutter[id] == null ? Math.PI / 2 : mem.flutter[id]) + 2 * Math.PI * hz * mem.dtr;
+    if (ph >= 2 * Math.PI || !mem.flutterAt[id]) {
+      ph %= 2 * Math.PI;
+      mem.flutterAt[id] = { x: pose.x, z: pose.z }; // a new flutter: dropped where he is now
+    }
+    mem.flutter[id] = ph;
+    var sn = Math.sin(ph);
+    return sn > 0 ? Math.pow(sn, FLUTTER_PEAK) : 0;
+  }
+  /* The warp: the ground about him (2.2 m, at least 14 px) seen as through
+     a lens, bulged at the middle and rippling while it flutters. No outline
+     (Ivan, 2026-12-13: just the warp), no colour of his side, no shape of
+     him: drawn before his figure, from what is already on the canvas. Rings
+     from the rim in, each magnified more than the one outside it (SPOT_BULGE
+     at the middle). w: how much is still not made out (1 - made); fl: the
+     flutter now. t: battle time as drawn. */
+  var spotCanvas = null,
+    SPOT_RINGS = 12,
+    SPOT_BULGE = 1.1,
+    SPOT_RIPPLE = 0.18;
+  function drawSpotted(t, pose, w, fl) {
+    var a = w * fl;
+    if (a < 0.02) return;
+    var sp = toScreen(pose.x, pose.z),
+      cx = sp[0] * RATIO,
+      cy = sp[1] * RATIO,
+      R = Math.max(14, 2.2 * scale) * RATIO,
+      n = Math.ceil(2 * R),
+      x0 = Math.round(cx - R),
+      y0 = Math.round(cy - R);
+    if (!spotCanvas) spotCanvas = document.createElement('canvas');
+    if (spotCanvas.width < n || spotCanvas.height < n) spotCanvas.width = spotCanvas.height = n;
+    var g = spotCanvas.getContext('2d'),
+      sx = Math.max(0, x0),
+      sy = Math.max(0, y0),
+      sw = Math.min(canvas.width, x0 + n) - sx,
+      sh = Math.min(canvas.height, y0 + n) - sy;
+    if (sw <= 0 || sh <= 0) return;
+    g.clearRect(0, 0, n, n);
+    g.drawImage(canvas, sx, sy, sw, sh, sx - x0, sy - y0, sw, sh);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    for (var i = 0; i < SPOT_RINGS; i++) {
+      var f = 1 - i / SPOT_RINGS,
+        m = 1 + a * (SPOT_BULGE * (1 - f * f) + SPOT_RIPPLE * Math.sin(t * 26 + i * 1.1)),
+        ox = a * R * 0.06 * Math.sin(t * 19 + i * 0.7),
+        oy = a * R * 0.06 * Math.cos(t * 23 + i * 1.3);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * f, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(spotCanvas, 0, 0, n, n, cx - R * m + ox, cy - R * m + oy, n * m, n * m);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+  /* houseShadow: the ground the houses hide from him, darkened like the
+     ground outside his focus cone, by the world's rule of sight through
+     houses (fog.js). Within his cone only (outside it, drawBlind already
+     has it dark). In a room, everything but the room and the wedge he
+     sees out of the wall he is posted at. */
+  var fogCanvas = null,
+    fogHouses = null;
+  function drawHouseShadows(b) {
+    var Fog = typeof BraidFog !== 'undefined' ? BraidFog : null;
+    if (!Fog) return;
+    if (!fogHouses || fogHouses.b !== b) fogHouses = { b: b, list: Fog.houses(b.terrain.features) };
+    var ex = fps.x,
+      ez = fps.z,
+      far = Math.max(SIGHT, Math.hypot(VW, VH) / fps.ppm) + 40,
+      polys = [],
+      inside = null;
+    for (var k = 0; k < fogHouses.list.length; k++) {
+      var B = fogHouses.list[k];
+      if (Math.hypot(B.x - ex, B.z - ez) > far) continue;
+      // The battle's window posts are on in battle A (the played battle's defaults).
+      if (Fog.inRoom(B, ex, ez)) inside = Fog.roomView(B, ex, ez, far, true);
+      else {
+        polys.push.apply(polys, Fog.shadow(B, ex, ez, far));
+        /* Less the part of the room he sees into (a man posted at the wall
+           toward him), wound the other way: it comes out of this house's
+           darkness, not out of another house's in front of it. Its curved
+           edge to 1.5 screen pixels. */
+        polys.push.apply(polys, Fog.roomSeen(B, ex, ez, true, Math.max(0.05, 1.5 / fps.ppm)));
+      }
+    }
+    if (!polys.length && !inside) return;
+    if (!fogCanvas) fogCanvas = document.createElement('canvas');
+    if (fogCanvas.width !== canvas.width || fogCanvas.height !== canvas.height) {
+      fogCanvas.width = canvas.width;
+      fogCanvas.height = canvas.height;
+    }
+    var g = fogCanvas.getContext('2d');
+    function path(list) {
+      g.beginPath();
+      for (var q = 0; q < list.length; q++)
+        for (var i = 0; i < list[q].length; i++) {
+          var sp = toScreen(list[q][i][0], list[q][i][1]);
+          if (i) g.lineTo(sp[0], sp[1]);
+          else g.moveTo(sp[0], sp[1]);
+        }
+      g.closePath();
+    }
+    g.setTransform(RATIO, 0, 0, RATIO, 0, 0);
+    g.globalCompositeOperation = 'source-over';
+    g.clearRect(0, 0, VW, VH);
+    g.fillStyle = '#060805';
+    if (inside) {
+      g.fillRect(0, 0, VW, VH);
+      g.globalCompositeOperation = 'destination-out';
+      for (var w = 0; w < inside.length; w++) {
+        path([inside[w]]);
+        g.fill();
+      }
+      g.globalCompositeOperation = 'source-over';
+    }
+    if (polys.length) {
+      /* One path, nonzero: every shadow quad wound the same way (their
+         union, darkened once), the rooms' seen parts the other way. */
+      g.beginPath();
+      for (var q2 = 0; q2 < polys.length; q2++)
+        for (var j = 0; j < polys[q2].length; j++) {
+          var s2 = toScreen(polys[q2][j][0], polys[q2][j][1]);
+          if (j) g.lineTo(s2[0], s2[1]);
+          else g.moveTo(s2[0], s2[1]);
+        }
+      g.fill('nonzero');
+    }
+    // Only within his focus cone (drawBlind's), so the dark is not doubled outside it.
+    g.globalCompositeOperation = 'destination-in';
+    g.beginPath();
+    g.moveTo(fps.ax, fps.ay);
+    g.arc(fps.ax, fps.ay, Math.hypot(VW, VH) * 2, -Math.PI / 2 - FOCUS_HALF, -Math.PI / 2 + FOCUS_HALF);
+    g.closePath();
+    g.fill();
+    g.globalCompositeOperation = 'source-over';
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 0.58;
+    ctx.drawImage(fogCanvas, 0, 0);
+    ctx.restore();
+  }
   /* Outside his focus cone the ground is dark: he cannot look there
      without turning. Drawn over everything but his own place, so a friend
      he only hears behind him, or a man within 12 m out of the cone, shows
@@ -1427,7 +1842,16 @@
     for (var k = 0; k < list.length; k++) {
       var t = list[k];
       if (t.source === 'seen' && t.age < 0.5 && m.visible.has(t.sub)) continue;
-      var a = Math.max(0.15, 1 - t.age / 30);
+      var a = Math.max(0.15, 1 - t.age / 30),
+        // fogMemory: a man he saw and lost: a dim figure where he believes him, as he last saw him.
+        ghost = FOG_MEMORY && memo && t.source === 'seen' ? memo.last[b.rt.ext[t.sub]] : null;
+      if (ghost) {
+        var gp = xy(t.x, t.z);
+        ctx.globalAlpha = 0.45 * a;
+        BraidSprites.draw(ctx, ghost, gp[0], gp[1], scale, false, ghost.seenT, 'body');
+        ctx.globalAlpha = 1;
+        continue;
+      }
       ring(
         t.x,
         t.z,
