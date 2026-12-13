@@ -183,6 +183,12 @@
        are eligible); only a higher-tier action (tactics soldier table)
        takes him from it. */
     rt.flags.moveOwner = opts.moveOwner !== false;
+    /* routeShout:false: a friendly hears of his own side's grenade only
+       within 16 m of where it is going. On: also within 30 m of the thrower
+       when his way passes within its 13 m (noticedGrenade); told that way,
+       he holds his way until the burst (nadeWait) rather than the grenade
+       action taking him. */
+    rt.flags.routeShout = opts.routeShout !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped
@@ -1448,9 +1454,27 @@
 
     /* A grenade that has landed near him: he sees it land or hears the thud
        and the shout, about a third of a second after it lands. Nearest wins. */
+    /* routeShout: farther off, his own side's grenade he also knows from the
+       shout when he is within earshot of the thrower (ROUTE_SHOUT) and the
+       way he means to go passes within its 13 m: the men who could run into
+       it before it goes, and were not told. Within 16 m still wins. */
+    var ROUTE_SHOUT = 30;
+    function routeCrosses(b, g) {
+      var it = rt.intent(b.idx);
+      if (!it || !it.move) return false;
+      var ax = b.x,
+        az = b.z,
+        dx = it.x - ax,
+        dz = it.z - az,
+        l2 = dx * dx + dz * dz,
+        u = l2 ? clamp(((g.tx - ax) * dx + (g.tz - az) * dz) / l2, 0, 1) : 0;
+      return dist(ax + u * dx, az + u * dz, g.tx, g.tz) < 13;
+    }
     function noticedGrenade(b) {
       var best = null,
-        bd = 16;
+        bd = 16,
+        heard = null,
+        hd = Infinity;
       for (var k = 0; k < grenades.length; k++) {
         var g = grenades[k];
         if (g.kind === 'smoke') continue;
@@ -1460,12 +1484,19 @@
         var own = g.side === b.side;
         if (g.t < (own ? 0.3 : g.flight + 0.35)) continue;
         var d = dist(b.x, b.z, g.tx, g.tz);
-        if (d >= bd) continue;
+        if (d >= bd) {
+          var thrower = own && rt.flags.routeShout && !best ? bodies[g.from] : null;
+          if (thrower && d < hd && dist(b.x, b.z, thrower.x, thrower.z) < ROUTE_SHOUT && routeCrosses(b, g)) {
+            hd = d;
+            heard = { x: g.tx, z: g.tz, left: Math.max(0, g.fuse - g.t), friendly: true, route: true };
+          }
+          continue;
+        }
         if (!own && d > 7 && !los(b.x, b.z, g.tx, g.tz, b.stance, 'prone')) continue;
         bd = d;
         best = { x: g.tx, z: g.tz, left: Math.max(0, g.fuse - g.t), friendly: own };
       }
-      return best;
+      return best || heard;
     }
 
     function wrapAngle(a) {

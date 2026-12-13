@@ -334,6 +334,7 @@
       'throw',
       'smoke',
       'grenFriendly',
+      'grenRoute', // that grenade he knows only from the shout, his way crossing it (routeShout)
       'casSub', // body index of the casualty he knows of, -1 none
       'casDowned',
       'casHurt', // the casualty is on his feet with a wound to dress, not bleeding (patchUp)
@@ -477,7 +478,8 @@
       hopTest: true,
       haulClear: true,
       boundLateral: true,
-      moveOwner: true
+      moveOwner: true,
+      routeShout: true
     };
     this.culminated = []; // squad -> { obj, t }: the objective its attack culminated on
     this.plans = []; // force -> its committed plan (intention)
@@ -742,6 +744,7 @@
       f.grenZ[i] = o.grenade.z;
       f.grenBlowAt[i] = blow;
       I.grenFriendly[i] = o.grenade.friendly ? 1 : 0;
+      I.grenRoute[i] = o.grenade.route ? 1 : 0;
     }
     var vis = o.visible || [];
     if (vis.length) f.sawAt[i] = this.t;

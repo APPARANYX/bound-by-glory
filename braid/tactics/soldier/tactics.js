@@ -326,7 +326,6 @@
     return false;
   }
 
-
   function teamOffset(c, o) {
     return teamOffsetOf(c.rt, c.i, orderDir(o));
   }
@@ -957,6 +956,12 @@
           i = c.i;
         if (f.grenBlowAt[i] <= c.t) return false;
         if (dist(c.x, c.z, f.grenX[i], f.grenZ[i]) < 13) return true;
+        /* routeShout: a grenade he knows only from the shout, his way
+           crossing it from farther off, does not take him from what he is
+           doing: moveTo (nadeWait) holds that way until the burst. Taking
+           him cost the owner of his move and a fresh start after the burst
+           (#905 7671429911, 7671540334). */
+        if (I.grenRoute[i]) return false;
         if (!I.move[i]) return false;
         var gx = f.intentX[i],
           gz = f.intentZ[i],
