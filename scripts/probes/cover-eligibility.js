@@ -19,7 +19,9 @@
      unlock-pair    only a pair would (unlockPair)
      locked         three or more gates hold every candidate
    blockedLateBy counts the blocked-late searches by their commonest later failure.
-   underFireSearches / underFireClass: the searches by a man under fire but not pinned (#879 U, ?coverUnderFire). */
+   underFireSearches / underFireClass: the searches by a man under fire but not pinned (#879 U, ?coverUnderFire). 
+   orderLineReach: for searches no candidate passed the geometric gates, the distance behind him of the nearest slot
+   held only by the order line, binned (#879 W1, ?coverOrderLine: its tolerance reaches the bins up to it). */
 (function (root) {
   var c;
   function bump(map, key, n) {
@@ -42,7 +44,8 @@
       blockedLateBy: {},
       late: {},
       underFireSearches: 0,
-      underFireClass: {}
+      underFireClass: {},
+      orderLineReach: {}
     });
   }
   function record(r, stage, code, tally) {
@@ -72,6 +75,14 @@
       out = (tally && tally.outcome) || code,
       cls = classOf(r, cc, out);
     if (cls) bump(r.searchClass, cls);
+    /* #879 W1: for a search no candidate passed the geometric gates, how far behind him the nearest slot held only by
+       the order line lies; a tolerance of N m reaches the searches in the bins up to N. */
+    var mb = cc && !cc.geometricPass ? cc.orderLineOnlyMinBehind : null;
+    if (mb != null)
+      bump(
+        r.orderLineReach,
+        mb < 1 ? '0-1m' : mb < 2 ? '1-2m' : mb < 3 ? '2-3m' : mb < 5 ? '3-5m' : mb < 10 ? '5-10m' : '10m+'
+      );
     /* #879 U: the men taking fire without being pinned, whom ?coverUnderFire searches like suppressed men. */
     if (tally && tally.underFire) {
       r.underFireSearches++;

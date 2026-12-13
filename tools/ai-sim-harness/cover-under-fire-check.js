@@ -8,6 +8,8 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { range } = require('./fixtures/soldier-skills-lab-fixture');
 
+/* The main snapshot predates later behaviour changes, so their flags go off too (#879 W1: ?coverOrderLine). */
+const LATER_OFF = '&coverOrderLine=0';
 let n = 0;
 function test(name, fn) {
   fn();
@@ -113,7 +115,10 @@ function squadHash(flag) {
 }
 test('same-seed equivalence: ?coverUnderFire=0 is main e4b5f20c', () => {
   assert.deepEqual(
-    { underFire: staged('&coverUnderFire=0', true).hash, squad: squadHash('&coverUnderFire=0') },
+    {
+      underFire: staged('&coverUnderFire=0' + LATER_OFF, true).hash,
+      squad: squadHash('&coverUnderFire=0' + LATER_OFF)
+    },
     {
       underFire: 'e94dd1337ff5bba0cb081d5fc39f7255d294fbd01945784e3aec0570b4778640',
       squad: 'efc4e8da1b73b2b019b398ec69af91d64e8832c3614be485e0bee27a5315ff64'
