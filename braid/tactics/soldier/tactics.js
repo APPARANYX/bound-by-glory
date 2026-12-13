@@ -525,21 +525,6 @@
       ahead = (spot.x - c.x) * d.x + (spot.z - c.z) * d.z;
     return rc === TASK.withdraw ? ahead > 3 : ahead < -3;
   }
-  /* The cover a man on a support task takes in contact: the spot he holds,
-     else the nearest pick, within 12 m, and not back: pressOn, not under
-     fire he does not go back to it, he gets down where he is and shoots
-     (dropNotBack: seen, too). Null: he gets down where he is. One rule for
-     support.run and, with supportReach, for cover.score. */
-  function supportCover(c) {
-    var near = heldSpot(c) || pickCover(c);
-    return near &&
-      dist(c.x, c.z, near.x, near.z) <= 12 &&
-      (near.post || !(c._cover && c._cover.sheltered)) &&
-      !coverBehind(c, near) &&
-      !dropHere(c, near)
-      ? near
-      : null;
-  }
   /* dropNotBack: seen but not under fire, on the attack (advancing,
      bounding, supporting a bound) and not badly hurt, with the cover he
      would take more than 3 m behind him along his task's direction: he
@@ -1278,18 +1263,6 @@
           undoesGround(c, pc0)
         )
           return 0;
-        /* supportReach: on a support task, the cover he takes in contact is
-           the cover support.run would take (supportCover); otherwise support
-           gets him down where he is. Cover's own pick, 6-27 m off his way,
-           ran him off his walk to his support place, and support walked him
-           back (#905 7675355251). */
-        if (
-          c.rt.flags.supportReach !== false &&
-          c.task &&
-          c.task.roleCode === TASK.support &&
-          !supportCover(c)
-        )
-          return 0;
         var D = c.doctrine;
         var s =
           (D.coverBase +
@@ -1688,8 +1661,16 @@
       run: function (c) {
         if (!c.threat) watchSector(c);
         if (c.contact) {
-          var near = supportCover(c);
-          if (near) {
+          var near = heldSpot(c) || pickCover(c);
+          if (
+            near &&
+            dist(c.x, c.z, near.x, near.z) <= 12 &&
+            (near.post || !(c._cover && c._cover.sheltered)) &&
+            /* pressOn: not under fire, he does not go back to it: he gets
+               down where he is and shoots (dropNotBack: seen, too). */
+            !coverBehind(c, near) &&
+            !dropHere(c, near)
+          ) {
             if (!heldSpot(c)) commitSpot(c, near);
             useCoverStance(c, near);
             goToSpot(c, near, 'dash');
