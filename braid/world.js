@@ -175,6 +175,10 @@
        bound from the distance along the bound's direction alone. On: he
        must also be within 13 m of it across that direction. */
     rt.flags.boundLateral = opts.boundLateral !== false;
+    /* withdrawCover:false: withdrawing, a man takes the cover action to any
+       cover, the spot he just left behind him included. On: not to cover
+       more than 2 m farther from his rally point than he is. */
+    rt.flags.withdrawCover = opts.withdrawCover !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped
