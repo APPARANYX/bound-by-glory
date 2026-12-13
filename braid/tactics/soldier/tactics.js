@@ -1231,7 +1231,9 @@
         /* Clearing or holding a building: the stack against its wall and the
            room are his cover. Leaving them for cover outside, then being sent
            back, was the back-and-forth around contested farmhouses. Only a
-           grenade or panic takes him out of it. */
+           grenade takes him out of it. Panic takes him down inside it
+           (roomCover, break), or out when he believes an enemy is inside or
+           with roomCover off. */
         if (c.task && c.task.roleCode === TASK.clear) return 0;
         /* careCommit: going for a man down, or hauling him to shelter, he
            does not break off to take cover himself: the haul is his way
