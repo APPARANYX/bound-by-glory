@@ -358,6 +358,7 @@
       this.i.drag[c] = -1;
       this.i.dragDone[c] = -1;
       this.i.mover[c] = -1;
+      this.i.moverTask[c] = -1;
       this.children[c] = [];
       this.actionName[c] = 'idle';
     }
@@ -1360,22 +1361,29 @@
 
   /* moveOwner: one owner for a soldier's movement (Kit, #905 7666898554,
      7667759279). The action that set his live move keeps him against
-     actions of its own tier or lower until he is there (0.9 m, the world's
-     arrival radius out of doors), the world rejects the goal, the owner
-     holds or is no longer eligible, his squad gives him a new task role,
-     or cfg.moveLease has run out: a commitment with explicit break
-     conditions, never renewed by the owner's own later moves. Tiers at or
-     above tactics.moveKeepTier (break, fallback) do not run out: they last
-     while the owner is eligible. (Waiting out the lease across a new task
-     made a man carry on with the old order and amplified squad order
-     churn: #905 7667628981.) Returns the owner's tier, or -1 when nothing
-     is owned. */
+     actions of its own tier or lower until he is there (the world's
+     arrival radius: 0.2 m at a post indoors, 0.9 m out of doors), the
+     world rejects the goal, the owner holds or is no longer eligible, his
+     squad gives him a new task role, or cfg.moveLease has run out: a
+     commitment with explicit break conditions, never renewed by the
+     owner's own later moves. Tiers at or above tactics.moveKeepTier
+     (break, fallback) do not run out: they last while the owner is
+     eligible. A new task role ends the lease outright (I.mover cleared),
+     so whichever action moves him under the new role, the same one
+     included, takes a fresh lease (review of ba3c7696, finding 1).
+     (Waiting out the lease across a new task made a man carry on with the
+     old order and amplified squad order churn: #905 7667628981.) Returns
+     the owner's tier, or -1 when nothing is owned. */
   Runtime.prototype.moveOwner = function (i, current, action) {
     var I = this.i,
       f = this.f,
       T = this.tactics;
     if (!this.flags.moveOwner || I.kind[i] !== KIND.SOLDIER || !action) return -1;
-    if (!I.move[i] || I.mover[i] !== current || I.taskRole[i] !== I.moverTask[i]) return -1;
+    if (!I.move[i] || I.mover[i] !== current) return -1;
+    if (I.taskRole[i] !== I.moverTask[i]) {
+      this.dropMover(i);
+      return -1;
+    }
     var tier = moveTier(action),
       keep = T && T.moveKeepTier != null && tier <= T.moveKeepTier;
     if (!keep && this.t - f.moverAt[i] >= this.cfg.moveLease) return -1;
@@ -1389,8 +1397,28 @@
         gz = r.z;
       }
     }
-    if (dist(f.x[i], f.z[i], gx, gz) < 0.9) return -1;
+    // The world's arrival radius (and arrivedHold's): 0.2 m at a post indoors (review of ba3c7696, finding 2).
+    var here = dist(f.x[i], f.z[i], gx, gz),
+      indoors = this.flags.windowPosts && this.adapter.houseAt && this.adapter.houseAt(gx, gz);
+    if (here < 0.2 || (here < 0.9 && !indoors)) return -1;
     return tier;
+  };
+  Runtime.prototype.dropMover = function (i) {
+    this.i.mover[i] = -1;
+    this.f.moverAt[i] = 0;
+    this.i.moverTask[i] = -1;
+  };
+  /* After his action ran: the action that leaves him with a move intent
+     owns his movement from the think it first did, under the task role he
+     had then; a hold gives it up. */
+  Runtime.prototype.noteMover = function (i, current) {
+    var I = this.i;
+    if (!I.move[i]) I.mover[i] = -1;
+    else if (I.mover[i] !== current) {
+      I.mover[i] = current;
+      this.f.moverAt[i] = this.t;
+      I.moverTask[i] = I.taskRole[i];
+    }
   };
 
   Runtime.prototype.think = function (i) {
@@ -1473,17 +1501,7 @@
       this.avoidPts[i] = null;
     }
     if (act.run) act.run(c);
-    /* moveOwner: the action that leaves him with a move intent owns his
-       movement from the think it first did, under the task role he had
-       then; a hold gives it up. */
-    if (I.kind[i] === KIND.SOLDIER) {
-      if (!I.move[i]) I.mover[i] = -1;
-      else if (I.mover[i] !== current) {
-        I.mover[i] = current;
-        f.moverAt[i] = this.t;
-        I.moverTask[i] = I.taskRole[i];
-      }
-    }
+    if (I.kind[i] === KIND.SOLDIER) this.noteMover(i, current); // moveOwner
     if (this.tactics.post) this.tactics.post(c);
     if (rows && this.tactics.record) {
       if (hard) rows = this.decisions[i] ? this.decisions[i].candidates : [];
@@ -1744,7 +1762,7 @@
       this.i.alive[i] = 1;
       this.i.action[i] = 0;
       // moveOwner: no lease survives a restart (its start time is of the old clock).
-      this.i.mover[i] = -1;
+      this.dropMover(i);
       this.actionName[i] = 'idle';
       this.i.casSub[i] = -1;
       this.i.treat[i] = -1;

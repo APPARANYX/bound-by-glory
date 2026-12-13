@@ -957,5 +957,78 @@ check('haulClear: a shelter whose straight haul passes within a body of a wall e
   assert.ok(run({ haulClear: false }), 'haulClear:false: taken (0.3 m clearance)');
 });
 
+/* moveOwner (review of ba3c7696): the lease state of Runtime.moveOwner /
+   noteMover, driven directly; cognition stays frozen. */
+function leased(opts, scenario) {
+  const f = field(opts, scenario),
+    rt = f.b.rt,
+    i = f.man.idx,
+    k = Tactics.tables[0].findIndex(a => a.id === 'advance');
+  rt.tactics = Tactics; // moveOwner reads moveKeepTier
+  rt.i.action[i] = k;
+  rt.i.taskRole[i] = Tactics.TASK.advance;
+  return Object.assign(f, {
+    rt,
+    i,
+    k,
+    owner: () => rt.moveOwner(i, k, Tactics.tables[0][k]),
+    moveAndNote: (x, z) => {
+      rt.move(i, x, z, 'walk');
+      if (rt.noteMover) rt.noteMover(i, k);
+      // Before noteMover (ba3c7696), think() did this inline after the action ran.
+      else if (rt.i.mover[i] !== k) {
+        rt.i.mover[i] = k;
+        rt.f.moverAt[i] = rt.t;
+        rt.i.moverTask[i] = rt.i.taskRole[i];
+      }
+    }
+  });
+}
+
+check('moveOwner: a new task role ends the lease, and the same action takes a fresh one under it', () => {
+  const L = leased();
+  L.moveAndNote(250, 200);
+  assert.ok(L.owner() >= 0, 'leased under his first role');
+  L.rt.i.taskRole[L.i] = Tactics.TASK.support;
+  assert.equal(L.owner(), -1, 'a new task role ends it');
+  L.moveAndNote(250, 210);
+  assert.equal(L.rt.i.moverTask[L.i], Tactics.TASK.support, 'the new role is recorded');
+  assert.ok(L.owner() >= 0, 'and the same action holds a fresh lease under it');
+  assert.equal(leased({ moveOwner: false }).owner(), -1, 'moveOwner:false: no lease');
+});
+
+check('moveOwner: indoors, a man 0.5 m short of his post is not there yet (0.2 m)', () => {
+  const run = (indoors, opts) => {
+    const L = leased(opts, 'village'),
+      B = L.b.covers.find(c => c.type === 'building'),
+      gx = indoors ? B.x : 250,
+      gz = indoors ? B.z : 150;
+    assert.equal(
+      !!L.rt.adapter.houseAt(gx, gz),
+      indoors,
+      'fixture: goal ' + (indoors ? 'in' : 'out of') + ' a house'
+    );
+    L.rt.f.x[L.i] = gx + 0.5;
+    L.rt.f.z[L.i] = gz;
+    L.moveAndNote(gx, gz);
+    return L.owner();
+  };
+  assert.ok(run(true) >= 0, 'indoors at 0.5 m: still his lease');
+  assert.equal(run(false), -1, 'out of doors at 0.5 m: arrived (0.9 m)');
+  assert.equal(run(true, { windowPosts: false }), -1, 'windowPosts:false: 0.9 m indoors too');
+});
+
+check('moveOwner: Runtime.reset leaves no lease state', () => {
+  const L = leased();
+  L.moveAndNote(250, 200);
+  assert.ok(L.owner() >= 0, 'leased');
+  L.rt.reset(7);
+  assert.deepEqual(
+    [L.rt.i.mover[L.i], L.rt.f.moverAt[L.i], L.rt.i.moverTask[L.i]],
+    [-1, 0, -1],
+    'mover, moverAt, moverTask cleared'
+  );
+});
+
 console.log(failed + ' phase 2 contract failures');
 process.exitCode = failed ? 1 : 0;
