@@ -1004,6 +1004,21 @@ check('moveOwner: a new task role ends the lease; the same action carrying on is
   assert.equal(leased({ moveOwner: false }).owner(), -1, 'moveOwner:false: no lease');
 });
 
+check('moveOwner: his role changing away and back within 6 s does not revive the old lease', () => {
+  const L = leased();
+  L.moveAndNote(250, 200);
+  assert.ok(L.owner() >= 0, 'leased under advance');
+  L.rt.i.taskRole[L.i] = Tactics.TASK.support;
+  assert.equal(L.owner(), -1, 'support: ended');
+  L.moveAndNote(250, 205);
+  L.rt.i.taskRole[L.i] = Tactics.TASK.advance;
+  assert.ok(
+    L.rt.t - L.rt.f.moverAt[L.i] < 6 || L.rt.f.moverAt[L.i] === 0,
+    'fixture: inside the old lease time'
+  );
+  assert.equal(L.owner(), -1, 'advance again, same action, no one took him afresh: no lease');
+});
+
 check('moveOwner: indoors, a man 0.5 m short of his post is not there yet (0.2 m)', () => {
   const run = (indoors, opts) => {
     const L = leased(opts, 'village'),
