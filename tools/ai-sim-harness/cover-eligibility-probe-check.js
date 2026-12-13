@@ -70,6 +70,27 @@ assert.ok(
 );
 assert.equal(t.searchClass.selected, t.outcome.selected || 0, 'selected searches match the outcome count');
 assert.ok(t.late.qualified >= t.outcome.selected, 'each selected search had a qualified candidate');
+/* #879 census: the lone lab with its wall 98 m off and the default 26 m search finds no candidate; the census puts
+   the nearest sheltering slot in the 75-100 m bin. */
+{
+  const w = range('labMode=soldier&labRole=rifleman', { controller: true });
+  w.lab.configure({ targetDistanceM: 120, coverOffsetM: 100 });
+  w.lab.reset();
+  if (!w.root.BattleTacticalController.controls(w.sim, w.sim.rosterOf('us')[0].squad))
+    w.root.BattleModules.runHook('onBattleStart', w.sim, {});
+  new Function('window', PROBE)(w.root);
+  const P = w.root.BattleProbes['cover-eligibility'];
+  P.start(w.sim);
+  for (let i = 0; i < 200; i++) w.lab.advance(1);
+  const u = P.report(w.sim).bySide.us;
+  assert.ok(u && u.noCandidate > 0, 'fixture: searches with no candidate');
+  assert.ok(u.nearestSheltering['75-100m'] > 0, 'census: ' + JSON.stringify(u.nearestSheltering));
+  assert.equal(
+    Object.values(u.nearestSheltering).reduce((x, y) => x + y, 0),
+    u.noCandidate,
+    'one census bin per no-candidate search'
+  );
+}
 console.log(
   'cover-eligibility-probe-check: OK (' +
     t.searches +

@@ -21,7 +21,11 @@
    blockedLateBy counts the blocked-late searches by their commonest later failure.
    underFireSearches / underFireClass: the searches by a man under fire but not pinned (#879 U, ?coverUnderFire). 
    orderLineReach: for searches no candidate passed the geometric gates, the distance behind him of the nearest slot
-   held only by the order line, binned (#879 W1, ?coverOrderLine: its tolerance reaches the bins up to it). */
+   held only by the order line, binned with inclusive upper edges as the tolerance test is (#879 W1, ?coverOrderLine:
+   its tolerance reaches the bins up to it; 'over-10m' is what 10 m does not reach). 
+   nearestAny / nearestSheltering: for searches with no candidate, the distance to the nearest slot at all and to the
+   nearest that faces the threat with shelter in between, whatever range, claims or quality (#879 census: is cover
+   too far apart, or the search too small?). */
 (function (root) {
   var c;
   function bump(map, key, n) {
@@ -45,8 +49,25 @@
       late: {},
       underFireSearches: 0,
       underFireClass: {},
-      orderLineReach: {}
+      orderLineReach: {},
+      nearestAny: {},
+      nearestSheltering: {}
     });
+  }
+  function distBin(m) {
+    return m == null
+      ? 'none'
+      : m < 26
+        ? '<26m'
+        : m < 35
+          ? '26-35m'
+          : m < 50
+            ? '35-50m'
+            : m < 75
+              ? '50-75m'
+              : m < 100
+                ? '75-100m'
+                : '100m+';
   }
   function record(r, stage, code, tally) {
     if (stage === 'pre-gate') {
@@ -70,6 +91,12 @@
     if (!f.candidate) {
       r.noCandidate++;
       bump(r.noCandidateBy, worst || 'no-slot-near');
+      /* #879 census: how far the nearest slot is, and the nearest that would shelter him from this threat. */
+      var nr = tally && tally.nearest;
+      if (nr) {
+        bump(r.nearestAny, distBin(nr.anyM));
+        bump(r.nearestSheltering, distBin(nr.shelteringM));
+      }
     }
     var cc = tally && tally.cooc,
       out = (tally && tally.outcome) || code,
@@ -81,7 +108,17 @@
     if (mb != null)
       bump(
         r.orderLineReach,
-        mb < 1 ? '0-1m' : mb < 2 ? '1-2m' : mb < 3 ? '2-3m' : mb < 5 ? '3-5m' : mb < 10 ? '5-10m' : '10m+'
+        mb <= 1
+          ? '0-1m'
+          : mb <= 2
+            ? '1-2m'
+            : mb <= 3
+              ? '2-3m'
+              : mb <= 5
+                ? '3-5m'
+                : mb <= 10
+                  ? '5-10m'
+                  : 'over-10m'
       );
     /* #879 U: the men taking fire without being pinned, whom ?coverUnderFire searches like suppressed men. */
     if (tally && tally.underFire) {
