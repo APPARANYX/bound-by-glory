@@ -2418,11 +2418,10 @@
       releaseOwnCover(s, battle, (claim ? 'cover-held-idle ' : 'claim-lost ') + e.state);
       if (e.state === 'bound' && !e.urgentBound) decide(s, battle, 'personal cover lost');
     }
-    /* #879 item 2 (observe-only): with a probe attached, the same gates in the same order name the one that stopped
-       the search; without one this is the plain test below. */
-    var E = root.BattleCoverEligibilityObserver;
-    if (typeof E === 'function') {
-      var gate = !threat
+    /* The search's pre-gates, in order; the first that fails names itself. #879 item 2: with the observe-only
+       BattleCoverEligibilityObserver attached (absent on the page), that name goes to the probe. */
+    var E = root.BattleCoverEligibilityObserver,
+      gate = !threat
         ? 'no-threat'
         : inCover(s, battle)
           ? 'in-cover'
@@ -2433,24 +2432,15 @@
               : s.clearingStoppage
                 ? 'stoppage'
                 : STATES[e.state].next.indexOf('bound') < 0
-                  ? 'state ' + e.state
+                  ? 'state'
                   : !beginPersonalCoverSearch(s, battle)
                     ? 'cadence'
                     : null;
-      if (gate) {
-        E(s, battle, 'pre-gate', gate, null);
-        return false;
-      }
-    } else if (
-      !threat ||
-      inCover(s, battle) ||
-      currentCover(s, battle) ||
-      s.reloading ||
-      s.clearingStoppage ||
-      STATES[e.state].next.indexOf('bound') < 0 ||
-      !beginPersonalCoverSearch(s, battle)
-    )
+    if (gate) {
+      if (typeof E === 'function')
+        E(s, battle, 'pre-gate', gate === 'state' ? 'state ' + e.state : gate, null);
       return false;
+    }
     var p = posOf(s),
       suppressed = s.suppressedUntil > battle.time,
       goal = s._fireteamDestination || s.orderDestination || posOf(threat),
