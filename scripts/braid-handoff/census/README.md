@@ -46,4 +46,4 @@ node $T/transition-census.js /tmp/census-ctl
 ## Results so far
 
 - Gate-wide census at `ad32358b` (7672953867): survival 61 stuck / 29 frozen (break start 50/25), action 29/14, order 26/10, none 20/10, entry 1/1. Break exit mid-move followed by a reversal: 42/22.
-- `breakHide` (this branch, reverted): the break now ends at the hide, but the reversal stays. See the revert commit and the result comment on #905.
+- `breakHide` (this branch, reverted; 7674285107): the break now ends at the hide, but the reversal stays. The reversal is the hand-off from break to cover: with no cover in reach, `break.run` crawls him to a point 6 m back in the open (`coverKind` 1); once he is calm, `cover.run` walks him to it, and within 1.3 m its open-point rule drops it and sends him to real cover the other way (break > cover reversals: 18 / 3 at `861b35a5`, all 26 / 14 at the candidate).
