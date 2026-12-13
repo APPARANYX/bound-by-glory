@@ -829,7 +829,14 @@
          fails, all of them rather than the first, and for those that pass them how the later gates went. Pure reads
          only (the forward guard's counter-free answer); unreachable-memory and the line/path gates are not re-run. */
       cooc = tally
-        ? (tally.cooc = { candidates: candidates.length, geometricPass: 0, single: {}, pair: {}, late: {} })
+        ? (tally.cooc = {
+            candidates: candidates.length,
+            geometricPass: 0,
+            single: {},
+            pair: {},
+            late: {},
+            orderLineOnlyMinBehind: null
+          })
         : null;
       for (var i = 0; i < candidates.length; i++) {
         var pt = candidates[i],
@@ -894,8 +901,16 @@
         for (var k = 0; k < candidates.length; k++) {
           var fails = geometricFails(s, battle, candidates[k], target, opts, leads);
           if (!fails.length) cooc.geometricPass++;
-          else if (fails.length === 1) bumpCount(cooc.single, fails[0]);
-          else if (fails.length === 2) bumpCount(cooc.pair, fails.join('+'));
+          else if (fails.length === 1) {
+            bumpCount(cooc.single, fails[0]);
+            /* W1 reach: how far behind him, on his goal axis, the nearest slot held only by the order line lies. */
+            if (fails[0] === 'behind-order-line') {
+              var ax = opts.notBehind.axis,
+                behind = -((candidates[k].x - p.x) * ax.x + (candidates[k].z - p.z) * ax.z);
+              if (cooc.orderLineOnlyMinBehind == null || behind < cooc.orderLineOnlyMinBehind)
+                cooc.orderLineOnlyMinBehind = behind;
+            }
+          } else if (fails.length === 2) bumpCount(cooc.pair, fails.join('+'));
         }
       var incumbent = state(s).state === 'bound' && state(s).cover,
         claim = currentCover(s, battle);

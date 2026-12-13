@@ -9,8 +9,9 @@ const crypto = require('node:crypto');
 const { range } = require('./fixtures/soldier-skills-lab-fixture');
 
 const RESUME = 'soldier-skill:take-cover:resume';
-/* The main snapshots below predate later behaviour changes, so those flags go off too (#879 U: ?coverUnderFire). */
-const LATER_OFF = '&coverUnderFire=0';
+/* The main snapshots below predate later behaviour changes, so those flags go off too (#879 U ?coverUnderFire,
+   W1 ?coverOrderLine). */
+const LATER_OFF = '&coverUnderFire=0&coverOrderLine=0';
 let n = 0;
 function test(name, fn) {
   fn();
