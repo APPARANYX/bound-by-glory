@@ -2418,7 +2418,30 @@
       releaseOwnCover(s, battle, (claim ? 'cover-held-idle ' : 'claim-lost ') + e.state);
       if (e.state === 'bound' && !e.urgentBound) decide(s, battle, 'personal cover lost');
     }
-    if (
+    /* #879 item 2 (observe-only): with a probe attached, the same gates in the same order name the one that stopped
+       the search; without one this is the plain test below. */
+    var E = root.BattleCoverEligibilityObserver;
+    if (typeof E === 'function') {
+      var gate = !threat
+        ? 'no-threat'
+        : inCover(s, battle)
+          ? 'in-cover'
+          : currentCover(s, battle)
+            ? 'has-claim'
+            : s.reloading
+              ? 'reloading'
+              : s.clearingStoppage
+                ? 'stoppage'
+                : STATES[e.state].next.indexOf('bound') < 0
+                  ? 'state ' + e.state
+                  : !beginPersonalCoverSearch(s, battle)
+                    ? 'cadence'
+                    : null;
+      if (gate) {
+        E(s, battle, 'pre-gate', gate, null);
+        return false;
+      }
+    } else if (
       !threat ||
       inCover(s, battle) ||
       currentCover(s, battle) ||
@@ -2441,6 +2464,7 @@
       length = Math.hypot(dx, dz);
     }
     var forward = !suppressed && length > 0 ? { x: dx / length, z: dz / length } : null,
+      tally = typeof E === 'function' ? {} : null,
       cover = findCover(s, battle, {
         threat: threat,
         personalTarget: threat === s.target,
@@ -2448,8 +2472,10 @@
         forward: forward,
         notBehind: forward && { axis: forward, allow: 0 },
         evade: suppressed,
-        preferFire: threat === s.target && SA().isMachineGun(s)
+        preferFire: threat === s.target && SA().isMachineGun(s),
+        tally: tally
       });
+    if (tally) E(s, battle, 'search', cover ? 'selected' : 'none', tally);
     if (!cover) return false;
     e.cover = e.ownCover = cover;
     var claimedUnder = adoptedOrderArea(s, battle);

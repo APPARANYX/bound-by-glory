@@ -654,9 +654,14 @@
        quality, the candidate record), but still passes through the same shield test and claim scan,
        so stale claims are dropped exactly when they would have been. The result is coverCandidates
        minus the refused slots, in the same order; with the cache off `keep` is ignored. */
-    function candidatesWhere(s, battle, threat, maxRange, keep) {
+    /* `tally` (#879 item 2, observe-only): only S1 take-cover's search passes it, and only with a probe attached. It
+       counts why each nearby slot is not a candidate; the result is the same with or without it. */
+    function candidatesWhere(s, battle, threat, maxRange, keep, tally) {
       if (!CACHED_COVER_KEYS) keep = null;
       var F = field();
+      function count(code) {
+        tally[code] = (tally[code] || 0) + 1;
+      }
       if (!F || !threat) return [];
       var c = coverRegistry(battle),
         p = posOf(s),
@@ -668,6 +673,7 @@
         out = [],
         seen = new Set(),
         P = root.BattleNavigationPhysicality;
+      if (tally) tally.obstacles = (tally.obstacles || 0) + obs.length;
       for (var i = 0; i < obs.length; i++) {
         var slots = coverSlots(c, obs[i]);
         if (!slots.length || seen.has(slots)) continue;
@@ -676,20 +682,32 @@
           var slot = slots[j],
             dx = t.x - slot.x,
             dz = t.z - slot.z;
-          if (dx * slot.normalX + dz * slot.normalZ >= 0 || dist(p.x, p.z, slot.x, slot.z) > maxRange)
+          if (dx * slot.normalX + dz * slot.normalZ >= 0 || dist(p.x, p.z, slot.x, slot.z) > maxRange) {
+            if (tally) count(dist(p.x, p.z, slot.x, slot.z) > maxRange ? 'out-of-range' : 'faces-away');
             continue;
+          }
           // The sheltering physical volume must actually lie between this slot and the threat.
-          if (P && P.shapeHit && !P.shapeHit(slot, t, slot.shape, 0)) continue;
+          if (P && P.shapeHit && !P.shapeHit(slot, t, slot.shape, 0)) {
+            if (tally) count('no-shelter');
+            continue;
+          }
           if (keep && !keep(slot)) {
             coverUnclaimed(c, slot, s, battle);
             continue;
           }
-          if (!coverAvailable(c, slot, s, battle)) continue;
+          if (!coverAvailable(c, slot, s, battle)) {
+            if (tally) count('held');
+            continue;
+          }
           /* The registry is rebuilt whenever battle.obstacles changes (identity, length or physical
              version), so a stored build-time quality is this same call on this same obstacle set. */
           var quality = CACHED_COVER_KEYS ? c.quality.get(slot) : undefined;
           if (quality === undefined) quality = F.coverPotentialAt(battle.obstacles, slot.x, slot.z);
-          if (quality > USEFUL_COVER) continue;
+          if (quality > USEFUL_COVER) {
+            if (tally) count('poor-quality');
+            continue;
+          }
+          if (tally) count('candidate');
           out.push({
             x: slot.x,
             z: slot.z,
@@ -756,11 +774,17 @@
       /* The causal observer receives outcomes of *actual* eligibility gates.
        Nothing is recomputed and the decision is unchanged without a probe. */
       var notify = root.BattleCausalInaction && root.BattleCausalInaction.coverDecision,
-        rejections = notify ? {} : null;
+        tally = opts.tally || null,
+        rejections = notify || tally ? {} : null;
+      if (tally) {
+        tally.filter = {};
+        tally.choice = rejections;
+      }
       function rejected(code) {
         if (rejections) rejections[code] = (rejections[code] || 0) + 1;
       }
       function observed(code, goal) {
+        if (tally) tally.outcome = code;
         if (notify) notify(s, battle, 'normal-cover', code, rejections, goal && { x: goal.x, z: goal.z });
       }
       if (!target) {
@@ -769,7 +793,9 @@
       }
       var p = posOf(s),
         forward = opts.forward || null,
-        candidates = coverCandidates(s, battle, target, opts.maxRange || COVER_RANGE),
+        candidates = tally
+          ? candidatesWhere(s, battle, target, opts.maxRange || COVER_RANGE, null, tally.filter)
+          : coverCandidates(s, battle, target, opts.maxRange || COVER_RANGE),
         best = null,
         bestScore = -Infinity,
         leads = SA().isLeader(s);
