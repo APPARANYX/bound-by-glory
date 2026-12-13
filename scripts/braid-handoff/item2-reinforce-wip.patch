@@ -1,0 +1,224 @@
+diff --git a/braid/world.js b/braid/world.js
+index 8a0287ba..9485feab 100644
+--- a/braid/world.js
++++ b/braid/world.js
+@@ -129,6 +129,16 @@
+        (he is not counted among the living). On: none within 13 m of the
+        burst. */
+     rt.flags.downedClear = opts.downedClear !== false;
++    /* reinforce:false: a side has the squads it started with and loses
++       when nobody of it is left on his feet. On: each general may ask for
++       a fresh squad for every squad he loses, up to his side's pool
++       (opts.reinforcements; by default as many as it started with, none
++       for a side of one squad); it arrives at his base line
++       REINFORCE_DELAY s later, and a side has lost only when nobody is on
++       his feet and no squad is coming or left to ask for. */
++    var REINFORCE = opts.reinforce !== false,
++      REINFORCE_DELAY = 60;
++    rt.flags.reinforce = REINFORCE;
+     rt.flags.care = CARE;
+     rt.flags.estimate = ESTIMATE;
+     rt.flags.recover = RECOVER;
+@@ -814,11 +824,17 @@
+     }
+ 
+     /* ---- order of battle ---- */
++    function baseLine(side) {
++      var north = opts.swap ? side === 0 : side === 1,
++        sp = country ? country.spawn : null;
++      return { north: north, sp: sp, z: sp ? (north ? sp.geZ : sp.usZ) : north ? 465 : 35 };
++    }
+     function spawnSide(side) {
+       var tag = sideName(side);
+-      var north = opts.swap ? side === 0 : side === 1;
+-      var sp = country ? country.spawn : null;
+-      var baseZ = sp ? (north ? sp.geZ : sp.usZ) : north ? 465 : 35;
++      var line = baseLine(side),
++        north = line.north,
++        sp = line.sp,
++        baseZ = line.z;
+       var hq = tag + '-hq';
+       rt.spawn({
+         id: hq,
+@@ -835,91 +851,99 @@
+       for (var s = 0; s < count; s++) {
+         var sx = sp ? size / 2 + (s - (count - 1) / 2) * spacing : 70 + s * spacing;
+         var sz = baseZ + (s % 2) * 10 * (north ? -1 : 1);
+-        var sqId = tag + '-s' + s;
+-        rt.spawn({
+-          id: sqId,
+-          kind: K.SQUAD,
++        spawnSquad(side, s, sx, sz, s === 3 ? 1 : 0); // one reserve squad per side
++      }
++    }
++    // A squad of perSquad men in two files, its sergeant at the head.
++    function spawnSquad(side, s, sx, sz, squadRole) {
++      var tag = sideName(side),
++        north = baseLine(side).north,
++        hq = tag + '-hq';
++      var sqId = tag + '-s' + s;
++      rt.spawn({
++        id: sqId,
++        kind: K.SQUAD,
++        side: side,
++        role: squadRole,
++        parent: hq,
++        x: sx,
++        z: sz
++      });
++      var dealt = VARIETY ? manStats(side, s) : null;
++      for (var m = 0; m < perSquad; m++) {
++        // The last man of a full squad is its medic.
++        var role =
++          m === 0
++            ? ROLE.sergeant
++            : m === 1
++              ? ROLE.gunner
++              : m === 2
++                ? ROLE.scout
++                : CARE && perSquad >= 5 && m === perSquad - 1
++                  ? ROLE.medic
++                  : ROLE.rifleman;
++        var row = Math.floor(m / 2),
++          sideOffset = m % 2 ? 1 : -1;
++        var x = sx + sideOffset * 4.5;
++        var z = sz - row * 4.5 * (north ? -1 : 1);
++        var id = sqId + '-m' + m;
++        var build = buildFor(role, dealt ? dealt[m] : null);
++        var idx = rt.spawn({
++          id: id,
++          kind: K.SOLDIER,
+           side: side,
+-          role: s === 3 ? 1 : 0, // one reserve squad per side
+-          parent: hq,
+-          x: sx,
+-          z: sz
++          role: role,
++          team: m % 2,
++          parent: sqId,
++          x: x,
++          z: z,
++          hp: build.hp,
++          react: build.react,
++          nerve: build.nerve,
++          grenades: role === ROLE.medic ? 0 : undefined,
++          smokes: role === ROLE.medic && MEDIC_SMOKE ? 2 : undefined
+         });
+-        var dealt = VARIETY ? manStats(side, s) : null;
+-        for (var m = 0; m < perSquad; m++) {
+-          // The last man of a full squad is its medic.
+-          var role =
+-            m === 0
+-              ? ROLE.sergeant
+-              : m === 1
+-                ? ROLE.gunner
+-                : m === 2
+-                  ? ROLE.scout
+-                  : CARE && perSquad >= 5 && m === perSquad - 1
+-                    ? ROLE.medic
+-                    : ROLE.rifleman;
+-          var row = Math.floor(m / 2),
+-            sideOffset = m % 2 ? 1 : -1;
+-          var x = sx + sideOffset * 4.5;
+-          var z = sz - row * 4.5 * (north ? -1 : 1);
+-          var id = sqId + '-m' + m;
+-          var build = buildFor(role, dealt ? dealt[m] : null);
+-          var idx = rt.spawn({
+-            id: id,
+-            kind: K.SOLDIER,
+-            side: side,
+-            role: role,
+-            team: m % 2,
+-            parent: sqId,
+-            x: x,
+-            z: z,
+-            hp: build.hp,
+-            react: build.react,
+-            nerve: build.nerve,
+-            grenades: role === ROLE.medic ? 0 : undefined,
+-            smokes: role === ROLE.medic && MEDIC_SMOKE ? 2 : undefined
+-          });
+-          bodies[id] = {
+-            id: id,
+-            idx: idx,
+-            side: side,
+-            role: role,
+-            team: m % 2,
+-            squad: sqId,
+-            x: x,
+-            z: z,
+-            heading: north ? Math.PI : 0,
+-            hp: build.hp,
+-            maxHp: build.hp,
+-            // Per man (buildFor): ground speed and sprint multipliers, hit
+-            // chance, drawn size, and the stats they come from.
+-            speedMul: build.speedMul,
+-            dashMul: build.dashMul,
+-            aimMul: build.aimMul,
+-            build: build.size,
+-            traits: build.traits,
+-            ammo: role === ROLE.medic ? 0 : 8, // the medic is unarmed
+-            stamina: 1,
+-            alive: true,
+-            // Casualty state (world-owned): see woundBleed, downBody, careActions.
+-            downed: false,
+-            stabilized: false,
+-            bleedMinor: 0,
+-            bleedMajor: 0,
+-            treatT: 0,
+-            helper: null,
+-            dragging: null,
+-            cooldown: rng.range(0, 0.5),
+-            reload: 0,
+-            stance: 'stand',
+-            moving: false,
+-            visible: new Set(),
+-            flash: 0,
+-            hitFlash: 0
+-          };
+-          order.push(id);
+-        }
++        bodies[id] = {
++          id: id,
++          idx: idx,
++          side: side,
++          role: role,
++          team: m % 2,
++          squad: sqId,
++          x: x,
++          z: z,
++          heading: north ? Math.PI : 0,
++          hp: build.hp,
++          maxHp: build.hp,
++          // Per man (buildFor): ground speed and sprint multipliers, hit
++          // chance, drawn size, and the stats they come from.
++          speedMul: build.speedMul,
++          dashMul: build.dashMul,
++          aimMul: build.aimMul,
++          build: build.size,
++          traits: build.traits,
++          ammo: role === ROLE.medic ? 0 : 8, // the medic is unarmed
++          stamina: 1,
++          alive: true,
++          // Casualty state (world-owned): see woundBleed, downBody, careActions.
++          downed: false,
++          stabilized: false,
++          bleedMinor: 0,
++          bleedMajor: 0,
++          treatT: 0,
++          helper: null,
++          dragging: null,
++          cooldown: rng.range(0, 0.5),
++          reload: 0,
++          stance: 'stand',
++          moving: false,
++          visible: new Set(),
++          flash: 0,
++          hitFlash: 0
++        };
++        order.push(id);
+       }
++      return sqId;
+     }
+     if (opts.reverseSpawn) {
+       spawnSide(1);

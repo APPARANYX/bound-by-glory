@@ -1,0 +1,12 @@
+node .pto/fmo.js /projects/sandbox/.b9f meeting 3 5 > .pto/fo_b_meeting_3_5
+node .pto/fmo.js . meeting 3 5 > .pto/fo_h_meeting_3_5
+node .pto/fmo.js . meeting 3 5 boundOnFire > .pto/fo_n_meeting_3_5
+node .pto/fmo.js /projects/sandbox/.b9f meeting 7 5 > .pto/fo_b_meeting_7_5
+node .pto/fmo.js . meeting 7 5 > .pto/fo_h_meeting_7_5
+node .pto/fmo.js . meeting 7 5 boundOnFire > .pto/fo_n_meeting_7_5
+node .pto/fmo.js /projects/sandbox/.b9f village 7 3 > .pto/fo_b_village_7_3
+node .pto/fmo.js . village 7 3 > .pto/fo_h_village_7_3
+node .pto/fmo.js . village 7 3 boundOnFire > .pto/fo_n_village_7_3
+node .pto/fmo.js /projects/sandbox/.b9f strongpoint 7 3 > .pto/fo_b_strongpoint_7_3
+node .pto/fmo.js . strongpoint 7 3 > .pto/fo_h_strongpoint_7_3
+node .pto/fmo.js . strongpoint 7 3 boundOnFire > .pto/fo_n_strongpoint_7_3

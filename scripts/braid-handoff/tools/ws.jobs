@@ -1,0 +1,13 @@
+node .pto/why-stuck.js . countryside 1 5 600 > .pto/ws/countryside1.json
+node .pto/why-stuck.js . countryside 7 5 600 > .pto/ws/countryside7.json
+node .pto/why-stuck.js . countryside 11 5 600 > .pto/ws/countryside11.json
+node .pto/why-stuck.js . countryside 42 5 600 > .pto/ws/countryside42.json
+node .pto/why-stuck.js . meeting 3 5 600 > .pto/ws/meeting3.json
+node .pto/why-stuck.js . meeting 7 5 600 > .pto/ws/meeting7.json
+node .pto/why-stuck.js . defense 7 5 600 > .pto/ws/defense7.json
+node .pto/why-stuck.js . village 7 3 600 > .pto/ws/village7.json
+node .pto/why-stuck.js . strongpoint 7 3 600 > .pto/ws/strongpoint7.json
+node .pto/why-stuck.js . trench 7 2 600 > .pto/ws/trench7.json
+node .pto/why-stuck.js . duel 7 1 600 > .pto/ws/duel7.json
+node .pto/why-stuck.js . open-cover 7 1 600 > .pto/ws/open-cover7.json
+node .pto/why-stuck.js . cutoff 7 - 600 > .pto/ws/cutoff7.json

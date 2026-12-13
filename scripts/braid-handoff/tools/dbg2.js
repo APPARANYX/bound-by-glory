@@ -1,0 +1,22 @@
+const W = require('../braid/world.js'), T = require('../braid/tactics.js');
+const b = W.createBattle({ seed: 7, scenario: 'duel', duration: 600, variety: false });
+b.rt.tactics = null;
+const all = b.order.map(id => b.bodies[id]);
+all.forEach((m, k) => { m.x = 20 + (k % 10) * 6; m.z = m.side ? 480 : 20; m.previous = null; b.rt.i.move[m.idx] = 0; });
+for (let k = 0; k < 2; k++) b.step();
+const man = all.find(m => m.side === 0 && m.role === 0);
+man.x = 250; man.z = 150; b.rt.f.x[man.idx] = 250; b.rt.f.z[man.idx] = 150;
+b.terrain.features.push({ type: 'cwall', x: 250, z: 141, hw: 4, hd: 0.4, a: 0, h: 1.2 });
+const c = Object.assign(T.context(b.rt, man.idx), { contact: true, underFire: false, task: { roleCode: 1, x: 250, z: 400, dx: 0, dz: 1 }, threat: { sub: -2, src: 2, x: 250, z: 280, d: 130, conf: 0.6, seen: b.time } });
+console.log('hp', c.hp, 'flags.pressOn', b.rt.flags.pressOn, 'underFire', c.underFire);
+const sc = T.tables[0].find(a => a.id === 'cover').score(c);
+console.log('score', sc, 'cover', JSON.stringify(c._cover && { sheltered: c._cover.sheltered, n: c._cover.spots.length }), 'seek', JSON.stringify(c._seek));
+// bound
+const sq = b.rt.i.parent[man.idx];
+const mate = all.find(m => m !== man && b.rt.i.parent[m.idx] === sq && b.rt.i.team[m.idx] !== b.rt.i.team[man.idx]);
+console.log('mate', mate && mate.id, 'teams', b.rt.i.team[man.idx], mate && b.rt.i.team[mate.idx], 'alive', mate && b.rt.i.alive[mate.idx]);
+b.rt.f.lastFiredAt[mate.idx] = b.time - 0.3;
+const c2 = Object.assign(T.context(b.rt, man.idx), { contact: true, task: { roleCode: 2, x: 250, z: 200, boundX: 250, boundZ: 190, rush: true, dx: 0, dz: 1 } });
+b.rt.i.move[man.idx] = 0;
+T.tables[0].find(a => a.id === 'bound').run(c2);
+console.log('move', b.rt.i.move[man.idx], 'intent', b.rt.f.intentX[man.idx].toFixed(1), b.rt.f.intentZ[man.idx].toFixed(1), 'desired', b.rt.i.desiredStance[man.idx], 't', c2.t, b.time);

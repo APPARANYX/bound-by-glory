@@ -1,0 +1,12 @@
+const W = require('../braid/world.js'), T = require('../braid/tactics.js');
+const b = W.createBattle({ seed: 7, scenario: 'duel', duration: 600, variety: false, hopTest: false });
+b.rt.tactics = null;
+const all = b.order.map(id => b.bodies[id]);
+all.forEach((m, k) => { m.x = 20 + (k % 10) * 6; m.z = m.side ? 480 : 20; m.previous = null; b.rt.i.move[m.idx] = 0; });
+for (let k = 0; k < 30; k++) b.step();
+const man = all.find(m => m.side === 0 && m.role === 0);
+man.x = 230; man.z = 170; b.rt.f.x[man.idx] = 230; b.rt.f.z[man.idx] = 170;
+const task = { roleCode: 2, x: 250, z: 300, boundX: 250, boundZ: 200, rush: true, dx: 0, dz: 1 };
+const c = Object.assign(T.context(b.rt, man.idx), { contact: true, task, threat: { sub: -2, src: 0, x: 250, z: 300, d: 130, conf: 1, seen: b.time } });
+const cov = T.coverFor(c);
+console.log('spots', JSON.stringify(cov.spots.slice(0, 6).map(s => [s.x.toFixed(1), s.z.toFixed(1), s.type])));

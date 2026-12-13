@@ -1,0 +1,13 @@
+cd ../.b9f && node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case countryside-1 > /projects/sandbox/bound-by-glory/.pto/cb/countryside-1.json 2>&1
+cd ../.b9f && node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case countryside-7 > /projects/sandbox/bound-by-glory/.pto/cb/countryside-7.json 2>&1
+cd ../.b9f && node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case countryside-11 > /projects/sandbox/bound-by-glory/.pto/cb/countryside-11.json 2>&1
+cd ../.b9f && node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case countryside-42 > /projects/sandbox/bound-by-glory/.pto/cb/countryside-42.json 2>&1
+cd ../.b9f && node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case meeting-3 > /projects/sandbox/bound-by-glory/.pto/cb/meeting-3.json 2>&1
+cd ../.b9f && node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case meeting-7 > /projects/sandbox/bound-by-glory/.pto/cb/meeting-7.json 2>&1
+cd ../.b9f && node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case defense-7-5v5 > /projects/sandbox/bound-by-glory/.pto/cb/defense-7-5v5.json 2>&1
+cd ../.b9f && node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case village-7-3v3 > /projects/sandbox/bound-by-glory/.pto/cb/village-7-3v3.json 2>&1
+cd ../.b9f && node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case strongpoint-7-3v3 > /projects/sandbox/bound-by-glory/.pto/cb/strongpoint-7-3v3.json 2>&1
+cd ../.b9f && node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case trench-7-2v2 > /projects/sandbox/bound-by-glory/.pto/cb/trench-7-2v2.json 2>&1
+cd ../.b9f && node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case duel-7-1v1 > /projects/sandbox/bound-by-glory/.pto/cb/duel-7-1v1.json 2>&1
+cd ../.b9f && node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case open-cover-7-1v1 > /projects/sandbox/bound-by-glory/.pto/cb/open-cover-7-1v1.json 2>&1
+cd ../.b9f && node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case cutoff-7-1v2 > /projects/sandbox/bound-by-glory/.pto/cb/cutoff-7-1v2.json 2>&1

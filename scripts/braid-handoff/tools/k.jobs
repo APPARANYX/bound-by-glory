@@ -1,0 +1,35 @@
+node .pto/sum.js . meeting 7 5 600  > .pto/k_none_meeting7
+node .pto/sum.js . meeting 7 5 600 pressOn > .pto/k_pressOn_meeting7
+node .pto/sum.js . meeting 7 5 600 breakDrop > .pto/k_breakDrop_meeting7
+node .pto/sum.js . meeting 7 5 600 cornerWait > .pto/k_cornerWait_meeting7
+node .pto/sum.js ../.b9f meeting 7 5 600 > .pto/k_base_meeting7
+node .pto/sum.js . meeting 3 5 600  > .pto/k_none_meeting3
+node .pto/sum.js . meeting 3 5 600 pressOn > .pto/k_pressOn_meeting3
+node .pto/sum.js . meeting 3 5 600 breakDrop > .pto/k_breakDrop_meeting3
+node .pto/sum.js . meeting 3 5 600 cornerWait > .pto/k_cornerWait_meeting3
+node .pto/sum.js ../.b9f meeting 3 5 600 > .pto/k_base_meeting3
+node .pto/sum.js . countryside 7 5 600  > .pto/k_none_countryside7
+node .pto/sum.js . countryside 7 5 600 pressOn > .pto/k_pressOn_countryside7
+node .pto/sum.js . countryside 7 5 600 breakDrop > .pto/k_breakDrop_countryside7
+node .pto/sum.js . countryside 7 5 600 cornerWait > .pto/k_cornerWait_countryside7
+node .pto/sum.js ../.b9f countryside 7 5 600 > .pto/k_base_countryside7
+node .pto/sum.js . countryside 11 5 600  > .pto/k_none_countryside11
+node .pto/sum.js . countryside 11 5 600 pressOn > .pto/k_pressOn_countryside11
+node .pto/sum.js . countryside 11 5 600 breakDrop > .pto/k_breakDrop_countryside11
+node .pto/sum.js . countryside 11 5 600 cornerWait > .pto/k_cornerWait_countryside11
+node .pto/sum.js ../.b9f countryside 11 5 600 > .pto/k_base_countryside11
+node .pto/sum.js . defense 7 5 600  > .pto/k_none_defense7
+node .pto/sum.js . defense 7 5 600 pressOn > .pto/k_pressOn_defense7
+node .pto/sum.js . defense 7 5 600 breakDrop > .pto/k_breakDrop_defense7
+node .pto/sum.js . defense 7 5 600 cornerWait > .pto/k_cornerWait_defense7
+node .pto/sum.js ../.b9f defense 7 5 600 > .pto/k_base_defense7
+node .pto/sum.js . village 7 3 600  > .pto/k_none_village7
+node .pto/sum.js . village 7 3 600 pressOn > .pto/k_pressOn_village7
+node .pto/sum.js . village 7 3 600 breakDrop > .pto/k_breakDrop_village7
+node .pto/sum.js . village 7 3 600 cornerWait > .pto/k_cornerWait_village7
+node .pto/sum.js ../.b9f village 7 3 600 > .pto/k_base_village7
+node .pto/sum.js . strongpoint 7 3 600  > .pto/k_none_strongpoint7
+node .pto/sum.js . strongpoint 7 3 600 pressOn > .pto/k_pressOn_strongpoint7
+node .pto/sum.js . strongpoint 7 3 600 breakDrop > .pto/k_breakDrop_strongpoint7
+node .pto/sum.js . strongpoint 7 3 600 cornerWait > .pto/k_cornerWait_strongpoint7
+node .pto/sum.js ../.b9f strongpoint 7 3 600 > .pto/k_base_strongpoint7

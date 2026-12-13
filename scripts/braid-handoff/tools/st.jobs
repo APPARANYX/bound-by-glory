@@ -1,0 +1,13 @@
+node scripts/probes/braid-stuck-audit.js --case countryside-1 --json --report-only > .pto/st/countryside-1.json 2>&1
+node scripts/probes/braid-stuck-audit.js --case countryside-7 --json --report-only > .pto/st/countryside-7.json 2>&1
+node scripts/probes/braid-stuck-audit.js --case countryside-11 --json --report-only > .pto/st/countryside-11.json 2>&1
+node scripts/probes/braid-stuck-audit.js --case countryside-42 --json --report-only > .pto/st/countryside-42.json 2>&1
+node scripts/probes/braid-stuck-audit.js --case meeting-3 --json --report-only > .pto/st/meeting-3.json 2>&1
+node scripts/probes/braid-stuck-audit.js --case meeting-7 --json --report-only > .pto/st/meeting-7.json 2>&1
+node scripts/probes/braid-stuck-audit.js --case defense-7-5v5 --json --report-only > .pto/st/defense-7-5v5.json 2>&1
+node scripts/probes/braid-stuck-audit.js --case village-7-3v3 --json --report-only > .pto/st/village-7-3v3.json 2>&1
+node scripts/probes/braid-stuck-audit.js --case strongpoint-7-3v3 --json --report-only > .pto/st/strongpoint-7-3v3.json 2>&1
+node scripts/probes/braid-stuck-audit.js --case trench-7-2v2 --json --report-only > .pto/st/trench-7-2v2.json 2>&1
+node scripts/probes/braid-stuck-audit.js --case duel-7-1v1 --json --report-only > .pto/st/duel-7-1v1.json 2>&1
+node scripts/probes/braid-stuck-audit.js --case open-cover-7-1v1 --json --report-only > .pto/st/open-cover-7-1v1.json 2>&1
+node scripts/probes/braid-stuck-audit.js --case cutoff-7-1v2 --json --report-only > .pto/st/cutoff-7-1v2.json 2>&1

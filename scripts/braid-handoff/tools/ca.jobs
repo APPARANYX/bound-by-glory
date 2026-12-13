@@ -1,0 +1,13 @@
+node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case countryside-1 > .pto/ca/countryside-1.json 2>&1
+node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case countryside-7 > .pto/ca/countryside-7.json 2>&1
+node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case countryside-11 > .pto/ca/countryside-11.json 2>&1
+node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case countryside-42 > .pto/ca/countryside-42.json 2>&1
+node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case meeting-3 > .pto/ca/meeting-3.json 2>&1
+node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case meeting-7 > .pto/ca/meeting-7.json 2>&1
+node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case defense-7-5v5 > .pto/ca/defense-7-5v5.json 2>&1
+node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case village-7-3v3 > .pto/ca/village-7-3v3.json 2>&1
+node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case strongpoint-7-3v3 > .pto/ca/strongpoint-7-3v3.json 2>&1
+node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case trench-7-2v2 > .pto/ca/trench-7-2v2.json 2>&1
+node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case duel-7-1v1 > .pto/ca/duel-7-1v1.json 2>&1
+node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case open-cover-7-1v1 > .pto/ca/open-cover-7-1v1.json 2>&1
+node scripts/probes/braid-combat-audit.js --seconds 600 --json --skip-meta --case cutoff-7-1v2 > .pto/ca/cutoff-7-1v2.json 2>&1
