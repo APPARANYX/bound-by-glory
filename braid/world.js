@@ -171,6 +171,10 @@
        clearance. On: with a body's (WALL_MARGIN, 0.65 m), as the haul's own
        steps need. */
     rt.flags.haulClear = opts.haulClear !== false;
+    /* remoteCover:false: in contact with an enemy out of reach of him and
+       not under fire, a man runs to the nearest cover at any distance. On:
+       only to cover within 6 m. */
+    rt.flags.remoteCover = opts.remoteCover !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped
