@@ -1,0 +1,13 @@
+countryside-1
+countryside-7
+countryside-11
+countryside-42
+meeting-3
+meeting-7
+defense-7-5v5
+village-7-3v3
+strongpoint-7-3v3
+trench-7-2v2
+duel-7-1v1
+open-cover-7-1v1
+cutoff-7-1v2
