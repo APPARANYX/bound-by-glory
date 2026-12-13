@@ -45,8 +45,6 @@
   }
   // An action's movement-arbitration tier (moveOwner): lower outranks; untiered is lowest.
   var LOWEST_TIER = 9;
-  // I.moverTask of a voided lease: no task role (they are >= -1) matches it.
-  var LEASE_VOID = -2;
   function moveTier(a) {
     return a && a.tier != null ? a.tier : LOWEST_TIER;
   }
@@ -1387,14 +1385,7 @@
       f = this.f,
       T = this.tactics;
     if (!this.flags.moveOwner || I.kind[i] !== KIND.SOLDIER || !action) return -1;
-    if (!I.move[i] || I.mover[i] !== current) return -1;
-    if (I.taskRole[i] !== I.moverTask[i]) {
-      /* Void the lease, keep the owner: the same action stays unleased,
-         and his role coming back cannot revive it (review of d1ebe76b). */
-      I.moverTask[i] = LEASE_VOID;
-      f.moverAt[i] = 0;
-      return -1;
-    }
+    if (!I.move[i] || I.mover[i] !== current || I.taskRole[i] !== I.moverTask[i]) return -1;
     var tier = moveTier(action),
       keep = T && T.moveKeepTier != null && tier <= T.moveKeepTier;
     if (!keep && this.t - f.moverAt[i] >= this.cfg.moveLease) return -1;
