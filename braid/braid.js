@@ -1743,6 +1743,8 @@
       this.reports[i] = null;
       this.i.alive[i] = 1;
       this.i.action[i] = 0;
+      // moveOwner: no lease survives a restart (its start time is of the old clock).
+      this.i.mover[i] = -1;
       this.actionName[i] = 'idle';
       this.i.casSub[i] = -1;
       this.i.treat[i] = -1;
