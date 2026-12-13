@@ -34,6 +34,39 @@ function rng(seed) {
   };
 }
 var FAR = 400;
+// Signed winding number of a polygon about (x, z).
+function wind(poly, x, z) {
+  var w = 0;
+  for (var k = 0; k < poly.length; k++) {
+    var a = poly[k],
+      b = poly[(k + 1) % poly.length],
+      c = (b[0] - a[0]) * (z - a[1]) - (x - a[0]) * (b[1] - a[1]);
+    if (a[1] <= z) {
+      if (b[1] > z && c > 0) w++;
+    } else if (b[1] <= z && c < 0) w--;
+  }
+  return w;
+}
+/* Dark as lab.js draws it: in a room, all but roomView's polygons; and
+ * one nonzero path of every other house's shadow quads with its seen part
+ * of the room wound the other way. */
+function drawnDark(list, ex, ez, x, z) {
+  var dark = false,
+    sum = 0;
+  for (var k = 0; k < list.length; k++) {
+    var B = list[k];
+    if (Fog.inRoom(B, ex, ez)) {
+      if (!Fog.inAny(Fog.roomView(B, ex, ez, FAR, true), x, z)) dark = true;
+      continue;
+    }
+    Fog.shadow(B, ex, ez, FAR)
+      .concat(Fog.roomSeen(B, ex, ez, true, 0.02))
+      .forEach(function (poly) {
+        sum += wind(poly, x, z);
+      });
+  }
+  return dark || sum !== 0;
+}
 [
   { scenario: 'meeting', seed: 7 },
   { scenario: 'village', seed: 7, squads: 3, enemySquads: 3 },
@@ -116,6 +149,121 @@ var FAR = 400;
     assert.ok(dark > 0 && dark < pairs, 'both dark and lit pairs are tested');
     assert.equal(bad.length, 0, 'disagreements: ' + bad.join('; '));
   });
+});
+/* Into a room from outside (reviewer 7680171772): a man inside a room is
+ * seen from outside only where he would be posted at the wall toward the
+ * eye (world.js postedOut); fog.js roomSeen cuts that part of the room out
+ * of the house's darkness. Viewers outside (some on the house's own
+ * footprint, a doorway) and inside other rooms; targets anywhere in a
+ * room. The edge where a line leaves 1.6 m off is curved and drawn in
+ * 2 cm steps: a disagreement counts only if the world gives the same
+ * answer everywhere within 5 cm of the target. */
+[
+  { scenario: 'meeting', seed: 7 },
+  { scenario: 'meeting', seed: 3 },
+  { scenario: 'countryside', seed: 7, squads: 5, enemySquads: 5 }
+].forEach(function (o) {
+  check(
+    o.scenario + ' ' + o.seed + ': the part of a room seen from outside matches the window-post rule',
+    function () {
+      var b = W.createBattle(Object.assign({ duration: 60, variety: false }, o));
+      b.terrain.los = function () {
+        return true;
+      };
+      var list = Fog.houses(b.terrain.features),
+        rand = rng(o.seed * 104729 + o.scenario.length),
+        pairs = 0,
+        lit = 0,
+        edge = 0,
+        wrong = 0,
+        drawnOff = 0,
+        bad = [];
+      function at(H, lx, lz) {
+        var co = Math.cos(H.a || 0),
+          si = Math.sin(H.a || 0);
+        return [H.x + lx * co - lz * si, H.z + lx * si + lz * co];
+      }
+      for (var v = 0; v < 600; v++) {
+        var H = list[Math.floor(rand() * list.length)],
+          T = H.t || 0.55,
+          e;
+        if (v % 6 === 0) {
+          // On the house's footprint, outside its room: in the wall's line or a doorway.
+          var side = Math.floor(rand() * 4),
+            depth = H.hw - 0.6 + 0.01 + rand() * (T + 0.59 - 0.01);
+          e =
+            side < 2
+              ? at(H, (side ? -1 : 1) * Math.min(depth, H.hw + T), (rand() * 2 - 1) * (H.hd + T))
+              : at(
+                  H,
+                  (rand() * 2 - 1) * (H.hw + T),
+                  (side === 2 ? -1 : 1) * Math.min(H.hd - 0.6 + 0.01 + rand() * (T + 0.58), H.hd + T)
+                );
+          if (Fog.inRoom(H, e[0], e[1])) continue;
+        } else if (v % 6 === 1)
+          e = at(H, (rand() * 2 - 1) * (H.hw - 0.7), (rand() * 2 - 1) * (H.hd - 0.7)); // in a room
+        else {
+          var ang = rand() * Math.PI * 2,
+            r = Math.max(H.hw, H.hd) + 0.6 + rand() * 60;
+          e = [H.x + Math.cos(ang) * r, H.z + Math.sin(ang) * r];
+        }
+        for (var t = 0; t < 40; t++) {
+          var R = list[Math.floor(rand() * list.length)];
+          if (Math.hypot(R.x - e[0], R.z - e[1]) > 110 && t % 2) R = H; // half of them in the eye's own house's neighbours
+          var x = at(R, (rand() * 2 - 1) * (R.hw - 0.6), (rand() * 2 - 1) * (R.hd - 0.6));
+          if (Math.hypot(x[0] - e[0], x[1] - e[1]) > 112) continue;
+          var seen = b.los(e[0], e[1], x[0], x[1], 'stand', 'stand'),
+            hid = Fog.hidden(list, e[0], e[1], x[0], x[1], FAR, true);
+          pairs++;
+          if (!hid) lit++;
+          if (drawnDark(list, e[0], e[1], x[0], x[1]) !== hid) drawnOff++;
+          if (seen === !hid) continue;
+          var flips = false;
+          for (var k = 0; k < 8 && !flips; k++) {
+            var a = (k * Math.PI) / 4;
+            if (
+              b.los(e[0], e[1], x[0] + Math.cos(a) * 0.05, x[1] + Math.sin(a) * 0.05, 'stand', 'stand') !==
+              seen
+            )
+              flips = true;
+          }
+          if (flips) edge++;
+          else if (++wrong <= 5)
+            bad.push(
+              '(' +
+                e[0].toFixed(2) +
+                ',' +
+                e[1].toFixed(2) +
+                ')->(' +
+                x[0].toFixed(2) +
+                ',' +
+                x[1].toFixed(2) +
+                ') los ' +
+                seen +
+                ' dark ' +
+                hid
+            );
+        }
+      }
+      console.log(
+        '  ' +
+          o.scenario +
+          ': ' +
+          pairs +
+          ' pairs into rooms, ' +
+          lit +
+          ' seen, ' +
+          edge +
+          ' on the 5 cm edge, ' +
+          wrong +
+          ' disagree; the drawn path differs on ' +
+          drawnOff
+      );
+      assert.ok(lit > 0 && lit < pairs, 'both seen and hidden room targets are tested');
+      assert.equal(wrong, 0, wrong + ' disagreements, the first: ' + bad.join('; '));
+      assert.equal(drawnOff, 0, 'the nonzero path lab.js draws differs from the check on ' + drawnOff);
+    }
+  );
 });
 /* Spotting (fog.js sightQuality, identify): a solid sighting is made out
  * in 0.3 s and the faintest in 3 s; within 12 m every sighting is solid;

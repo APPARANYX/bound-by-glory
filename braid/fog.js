@@ -5,9 +5,11 @@
 
    Outside a room, a house hides every point whose line from his eye
    crosses its room (inset 0.6 m from the walls): the room and the ground
-   behind it. Inside a room (clear of its walls by 0.6 m), with window posts
-   on, he sees out only through the wall he is posted at: within 1.2 m of
-   its inner face, along lines that cross it within 1.6 m of him. */
+   behind it, except the part of the room where a man would be posted at
+   the wall toward him (roomSeen). Inside a room (clear of its walls by
+   0.6 m), with window posts on, he sees out only through the wall he is
+   posted at: within 1.2 m of its inner face, along lines that cross it
+   within 1.6 m of him. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.BraidFog = factory();
@@ -130,6 +132,122 @@
       if (faces[k].n <= POST_REACH) lit.push(extrude(e, faces[k].a, faces[k].b, far));
     return lit;
   }
+  /* Outside B's room: the part of the room he sees into, as polygons. The
+     same rule from the other end (world.js postedOut, the man inside at q):
+     a man in the room is seen from outside only at the wall the line
+     leaves by, his centre within 1.2 m of its inner face (by |x| and |z|,
+     as postedOut has it, so also at the opposite wall, seen straight
+     across the room), the line crossing the face within 1.6 m of him along
+     it. From the house's own footprint (a doorway, the wall's line), the
+     whole room. step: metres between the samples of a face (the edge
+     where a line leaves 1.6 m off is curved). windowPosts false: the whole
+     room. Polygons wound against shadow()'s, to cut out of it. */
+  function roomSeen(B, ex, ez, windowPosts, step) {
+    var T = B.t || WALL,
+      p = local(B, ex, ez),
+      ihw = B.hw - INSET,
+      ihd = B.hd - INSET,
+      out = [];
+    if (windowPosts === false || (Math.abs(p.x) <= B.hw + T && Math.abs(p.z) <= B.hd + T))
+      out.push([
+        [-ihw, -ihd],
+        [ihw, -ihd],
+        [ihw, ihd],
+        [-ihw, ihd]
+      ]);
+    else
+      // Each face in its own frame: the face at X = fX, along Z.
+      [
+        [1, 0, B.hw, B.hd],
+        [-1, 0, B.hw, B.hd],
+        [0, 1, B.hd, B.hw],
+        [0, -1, B.hd, B.hw]
+      ].forEach(function (f) {
+        var ax = f[0],
+          az = f[1],
+          fX = f[2] - T,
+          fZ = f[3] - T,
+          ihX = f[2] - INSET,
+          ihZ = f[3] - INSET,
+          // local (x, z) to the face frame: X along the face's normal, Z along it
+          PX = ax * p.x + az * p.z,
+          PZ = -az * p.x + ax * p.z,
+          D = PX - fX;
+        if (D <= 1e-9) return; // he is not beyond this face: no line leaves by it toward him
+        var spans = [[fX - ihX, Math.min(POST_REACH, fX + ihX)]],
+          far0 = 2 * fX - POST_REACH; // depth past the face where the opposite wall's 1.2 m begins
+        if (far0 <= spans[0][1]) spans[0][1] = fX + ihX;
+        else spans.push([far0, fX + ihX]);
+        spans.forEach(function (sp) {
+          var lo = sp[0],
+            hi = sp[1],
+            cs = [],
+            n = Math.max(2, Math.ceil((2 * fZ) / (step || 0.1)));
+          for (var k = 0; k <= n; k++) cs.push(-fZ + (2 * fZ * k) / n);
+          // Where the 1.6 m limit meets the span's ends: exact corners.
+          [lo, hi].forEach(function (d) {
+            var w = (POST_SPAN * D) / d;
+            if (Math.abs(PZ + w) < fZ) cs.push(PZ + w);
+            if (Math.abs(PZ - w) < fZ) cs.push(PZ - w);
+          });
+          if (Math.abs(PZ) < fZ) cs.push(PZ);
+          cs.sort(function (a, b) {
+            return a - b;
+          });
+          var run = [];
+          function q(c, d) {
+            var X = fX - d,
+              Z = c + (d * (c - PZ)) / D;
+            return [ax * X - az * Z, az * X + ax * Z]; // back to local x, z
+          }
+          function flush() {
+            if (run.length > 1) {
+              var poly = [];
+              for (var i = 0; i < run.length; i++) poly.push(q(run[i][0], lo));
+              for (var j = run.length - 1; j >= 0; j--) poly.push(q(run[j][0], run[j][1]));
+              poly = clipZ(poly, ax, az, ihZ);
+              if (poly.length > 2) out.push(poly);
+            }
+            run = [];
+          }
+          for (var c = 0; c < cs.length; c++) {
+            var u = Math.abs(cs[c] - PZ),
+              d = Math.min(hi, u < 1e-12 ? Infinity : (POST_SPAN * D) / u);
+            if (d >= lo - 1e-9) run.push([cs[c], Math.max(lo, d)]);
+            else flush();
+          }
+          flush();
+        });
+      });
+    return out.map(function (poly) {
+      var w = poly.map(function (v) {
+        return world(B, v[0], v[1]);
+      });
+      return area(w) > 0 ? w.reverse() : w;
+    });
+  }
+  // Keep the part of a face-frame polygon (local coordinates) with |Z| <= ihZ.
+  function clipZ(poly, ax, az, ihZ) {
+    function Z(v) {
+      return -az * v[0] + ax * v[1];
+    }
+    [1, -1].forEach(function (sg) {
+      var res = [];
+      for (var k = 0; k < poly.length; k++) {
+        var a = poly[k],
+          b = poly[(k + 1) % poly.length],
+          da = ihZ - sg * Z(a),
+          db = ihZ - sg * Z(b);
+        if (da >= 0) res.push(a);
+        if (da >= 0 !== db >= 0) {
+          var t = da / (da - db);
+          res.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+        }
+      }
+      poly = res;
+    });
+    return poly;
+  }
   function inPoly(poly, x, z) {
     var inside = false;
     for (var k = 0, j = poly.length - 1; k < poly.length; j = k++) {
@@ -151,7 +269,8 @@
       if (inRoom(B, ex, ez)) {
         var lit = roomView(B, ex, ez, far, windowPosts);
         if (lit && !inAny(lit, x, z)) return true;
-      } else if (inAny(shadow(B, ex, ez, far), x, z)) return true;
+      } else if (inAny(shadow(B, ex, ez, far), x, z) && !inAny(roomSeen(B, ex, ez, windowPosts, 0.02), x, z))
+        return true;
     }
     return false;
   }
@@ -192,6 +311,7 @@
     inRoom: inRoom,
     shadow: shadow,
     roomView: roomView,
+    roomSeen: roomSeen,
     hidden: hidden,
     inAny: inAny,
     sightQuality: sightQuality,

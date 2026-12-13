@@ -1588,7 +1588,14 @@
       if (Math.hypot(B.x - ex, B.z - ez) > far) continue;
       // The battle's window posts are on in battle A (the played battle's defaults).
       if (Fog.inRoom(B, ex, ez)) inside = Fog.roomView(B, ex, ez, far, true);
-      else polys.push.apply(polys, Fog.shadow(B, ex, ez, far));
+      else {
+        polys.push.apply(polys, Fog.shadow(B, ex, ez, far));
+        /* Less the part of the room he sees into (a man posted at the wall
+           toward him), wound the other way: it comes out of this house's
+           darkness, not out of another house's in front of it. Its curved
+           edge to 1.5 screen pixels. */
+        polys.push.apply(polys, Fog.roomSeen(B, ex, ez, true, Math.max(0.05, 1.5 / fps.ppm)));
+      }
     }
     if (!polys.length && !inside) return;
     if (!fogCanvas) fogCanvas = document.createElement('canvas');
@@ -1621,7 +1628,8 @@
       g.globalCompositeOperation = 'source-over';
     }
     if (polys.length) {
-      // One path, every quad wound the same way: their union, darkened once.
+      /* One path, nonzero: every shadow quad wound the same way (their
+         union, darkened once), the rooms' seen parts the other way. */
       g.beginPath();
       for (var q2 = 0; q2 < polys.length; q2++)
         for (var j = 0; j < polys[q2].length; j++) {
