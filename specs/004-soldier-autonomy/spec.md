@@ -71,7 +71,7 @@ When a man comes under fire or sees an enemy, he finds the nearest cover he can 
 
 1. **Given** a man in contact in the open with legal cover in range, **When** no controller task holds him, **Then** he chooses cover through the soldier policy, moves there under `cover-bound` and fights from it.
 2. **Given** the same man already holds a covered-bound task or a firing station, **When** he comes into contact, **Then** he keeps that task; his own choice does not compete.
-3. **Given** cover lies behind him relative to his squad's direction, **When** he is not suppressed, **Then** he prefers cover toward the direction; he accepts cover behind him only when suppressed (the existing evade rule).
+3. **Given** cover lies behind him relative to his squad's direction, **When** he is not suppressed, **Then** he prefers cover toward the direction; he accepts cover behind him only when suppressed (the existing evade rule). *Amended 2026-12-13 (Ivan, #879 W1, #928 and its 10 m follow-up): he also accepts cover up to 10 m behind him; `?coverOrderLine=0` restores the rule as first written.*
 4. **Given** `?soldierCover=0`, **Then** behavior equals today's `main`.
 
 ### Single-soldier Skills Lab
@@ -141,7 +141,7 @@ Retreat and regroup reach a man only when he hears them, by voice, sight or rela
 
 - **FR-001**: A man in personal contact (his own seen threat or incoming fire) whose squad's controller holds no task for him MUST choose cover himself through the existing soldier policy slots `cover.score` / `cover.take` and the cover owner's `findCover`.
 - **FR-002**: His own cover choice MUST be outranked by a controller covered bound, a firing station, a squad retreat or regroup he has received, and a stress reaction; it MUST NOT add a new movement writer, priority level or timer beyond the cover owner's existing search cadence.
-- **FR-003**: When not suppressed, his choice MUST prefer cover toward his adopted order's direction; cover behind him is allowed only under the existing evade rule.
+- **FR-003**: When not suppressed, his choice MUST prefer cover toward his adopted order's direction; cover behind him is allowed only under the existing evade rule. *Amended 2026-12-13 (Ivan, #879 W1): cover up to 10 m behind him is also allowed, still ranked below forward cover; `?coverOrderLine=0` restores the rule as first written.*
 - **FR-004**: He MUST fight from the chosen cover (stance, facing and fire through the existing 13k and 19b owners) and release it through the cover owner when he leaves.
 - **FR-005**: `?soldierCover=0` MUST restore today's behavior exactly.
 - **FR-006**: A movement order MUST carry an area (point plus radius, derived from the existing formation spacing) as well as a point; publication stays the Squad Leader's.

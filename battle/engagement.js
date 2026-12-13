@@ -46,13 +46,14 @@
      incoming fire in the return-fire window) he now searches as a suppressed man does. The assault forward guard
      (module 44) is unchanged. ?coverUnderFire=0 restores the calm search for him. */
   /* #879 item 2, W1 (#926 co-occurrence: the order line alone held 455 failed searches): a calm man may take a slot up
-     to ORDER_LINE_TOLERANCE_M behind him on his goal axis, a step back into cover rather than a withdrawal; further
-     back is still refused, and the ranking still prefers forward slots. ?coverOrderLine=0 restores allow 0. */
+     to ORDER_LINE_TOLERANCE_M behind him on his goal axis; further back is still refused, and the ranking still
+     prefers forward slots. #928 shipped 3 m, which reached 85 of those 455 searches (#928 gate: the nearest held slot
+     lay 5 m or more behind in 326), so Ivan widened it to 10 m (2026-12-13). ?coverOrderLine=0 restores allow 0. */
   var COVER_ORDER_LINE = !(
       typeof location !== 'undefined' &&
       /[?&]coverOrderLine=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
     ),
-    ORDER_LINE_TOLERANCE_M = 3;
+    ORDER_LINE_TOLERANCE_M = 10;
   var COVER_UNDER_FIRE = !(
     typeof location !== 'undefined' &&
     /[?&]coverUnderFire=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
