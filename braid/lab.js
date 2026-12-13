@@ -444,8 +444,7 @@
         haulClear: true,
         boundLateral: true,
         moveOwner: true,
-        routeShout: true,
-        roomCover: true
+        routeShout: true
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -500,7 +499,6 @@
       else if (v === 'no-bound-lateral') flags.boundLateral = false;
       else if (v === 'no-move-owner') flags.moveOwner = false;
       else if (v === 'no-route-shout') flags.routeShout = false;
-      else if (v === 'no-room-cover') flags.roomCover = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
@@ -559,8 +557,7 @@
       haulClear: flags.haulClear,
       boundLateral: flags.boundLateral,
       moveOwner: flags.moveOwner,
-      routeShout: flags.routeShout,
-      roomCover: flags.roomCover
+      routeShout: flags.routeShout
     });
   }
 

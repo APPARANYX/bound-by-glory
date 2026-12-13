@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* Offline fixtures for the #905 phase 2 movement and grenade rules, each
- * with its off flag: cornerWait, pressOn, breakDrop, roomCover, boundOnFire,
+ * with its off flag: cornerWait, pressOn, breakDrop, boundOnFire,
  * windowThrow, wallGrenade, downedClear, arrivedHold, dropNotBack, roomEdge,
  * rushKneel, isolatedDrop, medicOnWay, clearOfCasualty, trackBack, haulDone,
  * dragFollow, casualtyKeep, careCommit, patchQuiet, nadeWait, towardHeld,
@@ -189,64 +189,6 @@ check('breakDrop: his nerve goes and he drops flat for 1.5 s before he moves', (
   assert.equal(on.move, 0, 'he holds');
   assert.equal(on.stance, 2, 'flat');
   assert.equal(off.move, 1, 'breakDrop:false: he crawls off at once');
-});
-
-check('roomCover: clearing a house, his nerve goes in the room: he goes down there, not out to cover', () => {
-  // out: metres outside the house's south wall (none: in the middle of the room).
-  const run = (opts, enemyIn, out) => {
-    const b = W.createBattle(
-      Object.assign({ seed: 7, scenario: 'meeting', duration: 60, variety: false }, opts)
-    );
-    b.rt.tactics = null;
-    const B = b.terrain.features.find(f => f.type === 'building' && f.x === 120 && f.z === 250),
-      info = b.rt.adapter.houseAt(B.x, B.z),
-      man = b.order.map(id => b.bodies[id]).find(m => m.side === 0),
-      i = man.idx,
-      f = b.rt.f,
-      lz = out == null ? 0 : -info.hd - out;
-    man.x = info.x - lz * Math.sin(info.a);
-    man.z = info.z + lz * Math.cos(info.a);
-    f.x[i] = man.x;
-    f.z[i] = man.z;
-    f.actionStart[i] = b.time - 2; // past the 1.5 s drop
-    f.coverSetAt[i] = 0; // no spot of his own
-    // What he believes: the enemy 40 m off, outside; with enemyIn, also one inside the house.
-    if (enemyIn) b.rt.bestTrack = () => ({ x: info.x + 1, z: info.z, conf: 1 });
-    const c = ctx(b, man, {
-      contact: true,
-      underFire: true,
-      isolated: false,
-      threat: { sub: -2, src: 0, x: info.x, z: info.z + 40, d: 40, conf: 1, seen: b.time },
-      threatDist: 40,
-      task: { roleCode: 7, bld: info.id, door: 0, slot: 0, x: info.x, z: info.z, dx: 0, dz: 1 }
-    });
-    b.rt.i.move[i] = 0;
-    action('break').run(c);
-    const it = b.rt.intent(i);
-    return {
-      move: it.move ? 1 : 0,
-      stance: b.rt.i.desiredStance[i],
-      spot: f.coverSetAt[i] > 0,
-      to: it.move ? Math.hypot(it.x - info.x, it.z - info.z) : 0,
-      out: it.move ? !b.rt.adapter.houseAt(it.x, it.z) : false
-    };
-  };
-  const on = run(),
-    off = run({ roomCover: false }),
-    inside = run({}, true),
-    atWall = run({}, false, 2),
-    offWall = run({ roomCover: false }, false, 2),
-    away = run({}, false, 6);
-  assert.equal(on.move, 0, 'he holds where he is');
-  assert.equal(on.stance, 2, 'prone');
-  assert.equal(on.spot, false, 'no spot is committed');
-  assert.equal(off.move, 1, 'roomCover:false: he moves (' + off.to.toFixed(1) + ' m)');
-  assert.ok(off.out, 'roomCover:false: out of the house');
-  assert.equal(inside.move, 1, 'an enemy believed inside: he leaves (' + inside.to.toFixed(1) + ' m)');
-  // At its wall: 2 m out, inside the stack's 2.7 m reach (the stack line 1.3 m out, held within 1.4 m).
-  assert.equal(atWall.move, 0, '2 m outside its wall: he holds there');
-  assert.equal(offWall.move, 1, 'roomCover:false: 2 m outside its wall, he moves');
-  assert.equal(away.move, 1, '6 m outside its wall: not at the house, he moves');
 });
 
 check('boundOnFire: a man of the moving team rushes only while his base of fire is shooting', () => {
