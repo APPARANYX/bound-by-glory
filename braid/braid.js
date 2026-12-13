@@ -464,7 +464,8 @@
       haulStraight: true,
       boundPast: true,
       hopTest: true,
-      haulClear: true
+      haulClear: true,
+      boundLateral: true
     };
     this.culminated = []; // squad -> { obj, t }: the objective its attack culminated on
     this.plans = []; // force -> its committed plan (intention)

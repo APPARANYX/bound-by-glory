@@ -4,7 +4,7 @@
  * windowThrow, wallGrenade, downedClear, arrivedHold, dropNotBack, roomEdge,
  * rushKneel, isolatedDrop, medicOnWay, clearOfCasualty, trackBack, haulDone,
  * dragFollow, casualtyKeep, careCommit, patchQuiet, nadeWait, towardHeld,
- * haulStraight, haulClear, boundPast and hopTest (settleSafe: braid-presentation and the
+ * haulStraight, haulClear, boundPast, hopTest and boundLateral (settleSafe: braid-presentation and the
  * combat audit's post-throw ingress). Run: node scripts/probes/braid-phase2-check.js
  * Cognition frozen (rt.tactics = null); actions called on hand-built
  * contexts, as the care check does. No browser, CI or benchmark.
@@ -855,6 +855,54 @@ check('boundPast: past his place in the bound, he does not walk back to it', () 
   };
   assert.equal(run(), 0, 'he stays');
   assert.equal(run({ boundPast: false }), 1, 'boundPast:false: back to his place');
+});
+
+check('boundLateral: 50 m to the side of his bound place is not past it, for the man or the squad', () => {
+  /* Bound north; the team's place (250, 200), his own within 7.5 m of it
+     along the line. At (300, 204) he is 4 m ahead and over 40 m to the side. */
+  const task = { roleCode: 2, x: 250, z: 300, boundX: 250, boundZ: 200, rush: false, dx: 0, dz: 1 };
+  const man = (x, z, opts) => {
+    const { b, man } = field(opts);
+    man.x = x;
+    man.z = z;
+    b.rt.f.x[man.idx] = x;
+    b.rt.f.z[man.idx] = z;
+    b.rt.i.move[man.idx] = 0;
+    action('bound').run(ctx(b, man, { contact: false, task }));
+    return b.rt.i.move[man.idx];
+  };
+  assert.equal(man(300, 204), 1, 'he goes to his place');
+  assert.equal(man(250, 255), 0, '55 m ahead on the line: he stays');
+  assert.equal(man(300, 204, { boundLateral: false }), 0, 'boundLateral:false: held where he is');
+  // The squad's arrival count: its moving team all at (300, 204). Still bounding = not arrived.
+  const squad = opts => {
+    const { b, man } = field(opts);
+    const rt = b.rt,
+      sq = rt.i.parent[man.idx],
+      team = rt.i.team[man.idx];
+    rt.i.boundState[sq] = 1;
+    rt.i.boundTeam[sq] = team;
+    rt.f.boundStart[sq] = b.time;
+    rt.f.boundFromX[sq] = 250;
+    rt.f.boundFromZ[sq] = 150;
+    rt.f.boundX[sq] = 250;
+    rt.f.boundZ[sq] = 200;
+    rt.children[sq].forEach(j => {
+      if (rt.i.team[j] !== team) return;
+      rt.f.x[j] = 300;
+      rt.f.z[j] = 204;
+      rt.f.stress[j] = 0;
+    });
+    const c = Object.assign(Tactics.context(rt, sq), {
+      contact: false,
+      danger: true,
+      order: { x: 250, z: 400, dx: 0, dz: 1, r: 30, posture: 'assault' }
+    });
+    Tactics.tables[1].find(a => a.id === 'bound').run(c);
+    return rt.i.boundState[sq];
+  };
+  assert.equal(squad(), 1, 'the bound goes on: they have not arrived');
+  assert.equal(squad({ boundLateral: false }), 0, 'boundLateral:false: counted arrived, the bound ends');
 });
 
 check('hopTest: a cover hop far to one side of the way is not taken', () => {

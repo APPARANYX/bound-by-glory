@@ -171,6 +171,10 @@
        clearance. On: with a body's (WALL_MARGIN, 0.65 m), as the haul's own
        steps need. */
     rt.flags.haulClear = opts.haulClear !== false;
+    /* boundLateral:false: boundPast counts a man as beyond his place in a
+       bound from the distance along the bound's direction alone. On: he
+       must also be within 13 m of it across that direction. */
+    rt.flags.boundLateral = opts.boundLateral !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped

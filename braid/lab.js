@@ -441,7 +441,8 @@
         haulStraight: true,
         boundPast: true,
         hopTest: true,
-        haulClear: true
+        haulClear: true,
+        boundLateral: true
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -493,6 +494,7 @@
       else if (v === 'no-bound-past') flags.boundPast = false;
       else if (v === 'no-hop-test') flags.hopTest = false;
       else if (v === 'no-haul-clear') flags.haulClear = false;
+      else if (v === 'no-bound-lateral') flags.boundLateral = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
@@ -548,7 +550,8 @@
       haulStraight: flags.haulStraight,
       boundPast: flags.boundPast,
       hopTest: flags.hopTest,
-      haulClear: flags.haulClear
+      haulClear: flags.haulClear,
+      boundLateral: flags.boundLateral
     });
   }
 

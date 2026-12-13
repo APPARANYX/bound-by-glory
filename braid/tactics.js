@@ -592,6 +592,16 @@
     return teamOffsetOf(c.rt, c.i, orderDir(o));
   }
   // His place in his team's line, 5 m apart, across the direction d.
+  /* boundPast: a man is beyond his place in the bound line when he is more
+     than 3 m past it along the bound's direction d and (boundLateral) within
+     13 m of it across that direction, the arrival tolerance. One test for
+     the bound action's hold and the squad's arrival count, so they agree.
+     The projection alone counted a man 50 m to one side and 4 m ahead as
+     past his place (review of 9cbfae50). */
+  function beyondPlace(rt, x, z, px, pz, d) {
+    if ((px - x) * d.x + (pz - z) * d.z >= -3) return false;
+    return rt.flags.boundLateral === false || Math.abs((x - px) * d.z - (z - pz) * d.x) < 13;
+  }
   function teamOffsetOf(rt, i, d) {
     var p = rt.i.parent[i],
       mates = p >= 0 ? livingChildren(rt, p, rt.i.team[i]) : [i],
@@ -1790,8 +1800,7 @@
            ground), he does not walk back to it: he gets down where he is,
            and the squad counts him as arrived. */
         if (c.rt.flags.boundPast !== false && tk.boundX != null) {
-          var bd = orderDir(tk);
-          if ((x - c.x) * bd.x + (z - c.z) * bd.z < -3) {
+          if (beyondPlace(c.rt, c.x, c.z, x, z, orderDir(tk))) {
             c.rt.i.desiredStance[c.i] = c.contact ? 2 : 1;
             c.rt.hold(c.i);
             return;
@@ -2667,7 +2676,7 @@
       if (
         dist(f.x[j], f.z[j], px, pz) < 13 ||
         // boundPast: a man beyond his place counts as there.
-        (rt.flags.boundPast !== false && (px - f.x[j]) * d.x + (pz - f.z[j]) * d.z < -3)
+        (rt.flags.boundPast !== false && beyondPlace(rt, f.x[j], f.z[j], px, pz, d))
       )
         arrived++;
       if (f.stress[j] > 0.75) stressed++;
