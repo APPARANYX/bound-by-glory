@@ -351,11 +351,29 @@
     }
     var ux = g.x - cs.x,
       uz = g.z - cs.z,
-      ul = Math.sqrt(ux * ux + uz * uz) || 1;
+      ul = Math.sqrt(ux * ux + uz * uz) || 1,
+      hx = g.x + (ux / ul) * 1.2,
+      hz = g.z + (uz / ul) * 1.2;
+    /* haulDone: he has walked as far as the world will let him (his goal,
+       or the open ground the world moved it to, by a wall), and the man is
+       still short of the shelter: that is as far as he is going; done. He
+       stood there hauling on for 20 s, and the medic with him. */
+    if (rt.flags.haulDone !== false && c.t - g.t > 1) {
+      var gr = rt.goalResults[i],
+        ex =
+          gr && gr.status === 'accepted' && gr.requestedX === hx && gr.requestedZ === hz
+            ? gr
+            : { x: hx, z: hz };
+      if (dist(c.x, c.z, ex.x, ex.z) < 1.0) {
+        goals[i] = null;
+        I.dragDone[i] = cs.sub;
+        return false;
+      }
+    }
     I.drag[i] = cs.sub;
     I.treat[i] = -1;
     I.desiredStance[i] = 1;
-    rt.move(i, g.x + (ux / ul) * 1.2, g.z + (uz / ul) * 1.2, 'walk');
+    rt.move(i, hx, hz, 'walk');
     return true;
   }
 
@@ -442,6 +460,13 @@
     var co = Math.cos(B.a),
       si = Math.sin(B.a);
     return { x: B.x + lx * co - lz * si, z: B.z + lx * si + lz * co };
+  }
+  /* In the room of house B (clearing it). roomEdge: anywhere inside its
+     walls, for the action; roomOne: for its stack queue and its name too
+     (off: 0.6 m and 0.4 m in from the walls for those, as they were). */
+  function inRoom(rt, B, x, z, oldMargin, forAction) {
+    var edge = rt.flags.roomEdge !== false && (forAction || rt.flags.roomOne !== false);
+    return insideB(B, x, z, edge ? 0 : oldMargin);
   }
   function insideB(B, x, z, m) {
     var l = bLocal(B, x, z);
@@ -761,9 +786,33 @@
   function dropHere(c, spot) {
     if (!spot || c.rt.flags.dropNotBack === false || c.underFire || c.hp < 50 || !c.task) return false;
     var rc = c.task.roleCode;
+    // trackBack: back over the ground he made in the last few seconds, on any task but a withdrawal.
+    if (rc !== TASK.withdraw && rc !== TASK.clear && undoesGround(c, spot)) return true;
     if (rc !== TASK.bound && rc !== TASK.advance && rc !== TASK.support) return false;
     var d = orderDir(c.task);
     return (spot.x - c.x) * d.x + (spot.z - c.z) * d.z < -3;
+  }
+  /* trackBack: where he has been. Each think keeps his position once a
+     second for 8 s (rt.trail). A spot undoes his ground when he has made
+     more than 4 m in the last 4-8 s and the spot is nearer where he was
+     then than he is now by more than 3 m. The task direction alone missed
+     the to and fro of a man walking back to his support place and then
+     dashing forward to cover, or of a scout. */
+  function noteTrail(c) {
+    if (c.rt.flags.trackBack === false || c.rt.flags.dropNotBack === false) return;
+    var tr = c.rt.trail || (c.rt.trail = []),
+      list = tr[c.i] || (tr[c.i] = []);
+    if (!list.length || c.t - list[list.length - 1].t >= 1) list.push({ t: c.t, x: c.x, z: c.z });
+    while (list.length && c.t - list[0].t > 8.5) list.shift();
+  }
+  function undoesGround(c, spot) {
+    if (c.rt.flags.trackBack === false || !c.rt.trail) return false;
+    var list = c.rt.trail[c.i];
+    if (!list || !list.length) return false;
+    var p = list[0];
+    if (c.t - p.t < 4) return false;
+    var made = dist(c.x, c.z, p.x, p.z);
+    return made > 4 && dist(spot.x, spot.z, p.x, p.z) < made - 3;
   }
   /* pressOn: the enemy he is in contact with cannot hit him from where he
      is believed to be: heard or told of, an old sighting, or seen beyond
@@ -1403,7 +1452,19 @@
         coverFor(c);
         if (c._cover.sheltered || !pickCover(c)) return 0;
         // pressOn: on the attack and not under fire, he does not run back to cover.
-        if (coverBehind(c, pickCover(c))) return 0;
+        var pc0 = pickCover(c);
+        if (coverBehind(c, pc0)) return 0;
+        // trackBack: nor back over his own ground, the enemy out of reach of him.
+        if (
+          c.rt.flags.pressOn !== false &&
+          !c.underFire &&
+          c.hp >= 50 &&
+          c.task &&
+          c.task.roleCode !== TASK.withdraw &&
+          remoteThreat(c) &&
+          undoesGround(c, pc0)
+        )
+          return 0;
         var D = c.doctrine;
         var s =
           (D.coverBase +
@@ -1484,7 +1545,7 @@
       },
       why: function (c) {
         var B = c.rt.adapter.building ? c.rt.adapter.building(c.task.bld) : null;
-        return B && insideB(B, c.x, c.z, 0.4) ? 'hold-room' : 'stack-and-enter';
+        return B && inRoom(c.rt, B, c.x, c.z, 0.4) ? 'hold-room' : 'stack-and-enter';
       },
       run: function (c) {
         var rt = c.rt,
@@ -1517,7 +1578,7 @@
           if (
             !I.alive[e.i] ||
             c.t - e.seen > 3 ||
-            insideB(B, f.x[e.i], f.z[e.i], 0.6) ||
+            inRoom(rt, B, f.x[e.i], f.z[e.i], 0.6) ||
             // A man sent in stays sent; only give up on him if he is stuck
             // far longer than any route round a building takes.
             (e.go && c.t - e.go > 25)
@@ -1529,7 +1590,7 @@
            in from the walls, a man walking to his post was out of the room
            a step short of it, sent round to the stack, back in, and so
            on: a man shuttling by a window for half a minute. */
-        if (insideB(B, c.x, c.z, rt.flags.roomEdge !== false ? 0 : 0.6)) {
+        if (inRoom(rt, B, c.x, c.z, 0.6, true)) {
           /* In the room. With nobody believed in it, it is checked, and he
              holds it from a window or door post (windowPosts): the ones
              facing the way the squad is looking first, one man each. The
@@ -1929,8 +1990,10 @@
           I = rt.i,
           i = c.i,
           cs = c.casualty;
+        // dragFollow: hauling him already, he hauls on while the man is within 2.2 m (the world lets go at 2.4).
+        var hauling = rt.flags.dragFollow !== false && I.drag[i] === cs.sub && rt.actionName[i] === 'drag';
         I.drag[i] = cs.sub;
-        if (cs.d > 1.6) {
+        if (cs.d > (hauling ? 2.2 : 1.6)) {
           var by = besideMan(c, cs);
           I.desiredStance[i] = 1;
           moveTo(c, by.x, by.z, cs.d > 4 ? 'dash' : 'walk');
@@ -3695,6 +3758,7 @@
   }
 
   function postSoldier(c) {
+    noteTrail(c);
     var rt = c.rt,
       f = rt.f,
       I = rt.i,

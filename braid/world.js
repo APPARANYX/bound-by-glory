@@ -140,6 +140,9 @@
     /* roomEdge:false: a man clearing a house counts as in its room only
        0.6 m in from its walls. On: anywhere inside them. */
     rt.flags.roomEdge = opts.roomEdge !== false;
+    /* roomOne:false: the clear action's stack queue and its name keep
+       their own margins (0.6 m, 0.4 m) while the action uses roomEdge's. */
+    rt.flags.roomOne = opts.roomOne !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped
@@ -160,6 +163,29 @@
        post or stack place even with a friend lying wounded on it (the world
        lets him step over a man down only when boxed in). On: beside him. */
     rt.flags.clearOfCasualty = opts.clearOfCasualty !== false;
+    /* trackBack:false: dropNotBack and pressOn judge "behind him" only along
+       his task's direction. On: also cover back over the ground he made in
+       the last 4-8 s (his own track), on any task but a withdrawal. */
+    rt.flags.trackBack = opts.trackBack !== false;
+    /* settleSafe:false: a man lying down shuffles clear of a wall (settleProne)
+       even into a live friendly grenade's 13 m. On: not into it. */
+    var SETTLE_SAFE = opts.settleSafe !== false;
+    rt.flags.settleSafe = SETTLE_SAFE;
+    /* dragFollow:false: a man hauled into a wall's clearance stops there
+       while his dragger walks on, and the dragger goes back to him at
+       1.6 m: the two shuffled on the spot. On: the hauled man slides along
+       the wall, and the dragger hauls on while he is within 2.2 m. */
+    var DRAG_FOLLOW = opts.dragFollow !== false;
+    rt.flags.dragFollow = DRAG_FOLLOW;
+    /* casualtyKeep:false: who a helper goes to is chosen afresh every tick
+       (he turned between two men, and lost a man he went out of sight of).
+       On: the man he had in the last 3 s he keeps knowing of and prefers. */
+    var CAS_KEEP = opts.casualtyKeep !== false;
+    rt.flags.casualtyKeep = CAS_KEEP;
+    /* haulDone:false: a man hauling a casualty to shelter hauls on toward a
+       point the world cannot take him to (by a wall) until 20 s pass. On:
+       at the end of the way he can go, the haul is done. */
+    rt.flags.haulDone = opts.haulDone !== false;
     rt.flags.care = CARE;
     rt.flags.estimate = ESTIMATE;
     rt.flags.recover = RECOVER;
@@ -1217,10 +1243,20 @@
           var reach = o.squad === b.squad ? 90 : medicOn[o.squad] ? 50 : 80;
           if (o.downed ? d > reach : d > 30) continue;
         } else if (!o.downed || o.nearestHelper !== b.id || d > 15) continue;
-        var knows = d < 25 || (medic && o.downed) || (d < 60 && los(b.x, b.z, o.x, o.z, b.stance, 'prone'));
+        /* casualtyKeep: the man he was going to in the last 3 s he still
+           knows of and still prefers (30 m), unless one goes down. Lost
+           from sight a moment, or a step nearer another, he turned from one
+           to the other and back. */
+        var kept = CAS_KEEP && b.casKeep && b.casKeep.id === o.id && time - b.casKeep.t < 3;
+        var knows =
+          kept || d < 25 || (medic && o.downed) || (d < 60 && los(b.x, b.z, o.x, o.z, b.stance, 'prone'));
         if (!knows) continue;
         // A man down first, then the bleeding; the man he already has stays his.
-        var u = (o.downed ? 0 : 1000) + d - (medic && o.medicBy === b.id ? 30 : 0);
+        var u =
+          (o.downed ? 0 : 1000) +
+          d -
+          (medic && o.medicBy === b.id ? 30 : 0) -
+          (kept && !(medic && o.medicBy === b.id) ? 30 : 0);
         /* Himself: before anyone when he bleeds badly (he would go down on
            the way), otherwise after the men down and before the others. */
         if (o === b) u = bleedRate(b) > 0.15 ? -100 : 500;
@@ -1229,6 +1265,7 @@
           best = o;
         }
       }
+      if (CAS_KEEP && best) b.casKeep = { id: best.id, t: time };
       return best
         ? {
             sub: best.idx,
@@ -1414,6 +1451,14 @@
         var nx = b.x + fx * s * dir,
           nz = b.z + fz * s * dir;
         if (!canStep(b.x, b.z, nx, nz)) return;
+        /* settleSafe: a shuffle is a step like any other, never into the
+           blast of a live friendly grenade (a man going flat at its 13 m
+           edge shuffled 3 cm inside it). */
+        if (
+          SETTLE_SAFE &&
+          !friendlyGrenadeSafe(b, b.x + fx * Math.min(s, 0.12) * dir, b.z + fz * Math.min(s, 0.12) * dir)
+        )
+          return;
         var o = proneClear(nx, nz, fx, fz);
         if (o.front && o.back) {
           // He shuffles there on his elbows, 1.2 m/s at most: no jumps.
@@ -2420,12 +2465,31 @@
           sl = 0.47;
         }
         // Nor is he hauled into the blast of a friendly grenade.
-        if (
-          sl > 0.01 &&
-          canStep(c.x, c.z, c.x + sx, c.z + sz) &&
-          friendlyGrenadeSafe(c, c.x + sx, c.z + sz) &&
-          (!DRAG_FIXES || clearOfOtherDown(c, c.x + sx, c.z + sz))
-        ) {
+        var haulOk = function (hx, hz) {
+          return (
+            canStep(c.x, c.z, c.x + hx, c.z + hz) &&
+            friendlyGrenadeSafe(c, c.x + hx, c.z + hz) &&
+            (!DRAG_FIXES || clearOfOtherDown(c, c.x + hx, c.z + hz))
+          );
+        };
+        /* dragFollow: hauled toward a man round a wall's end, he slides
+           along the wall (the step turned up to 66 degrees, shortened by
+           the turn) instead of stopping at it while the dragger hauls on. */
+        if (DRAG_FOLLOW && sl > 0.01 && !haulOk(sx, sz))
+          for (var ta = 0; ta < 4; ta++) {
+            var tr = [0.6, -0.6, 1.15, -1.15][ta],
+              tc = Math.cos(tr),
+              ts = Math.sin(tr),
+              hx = (sx * tc + sz * ts) * tc,
+              hz = (-sx * ts + sz * tc) * tc;
+            if (haulOk(hx, hz)) {
+              sx = hx;
+              sz = hz;
+              sl = Math.sqrt(sx * sx + sz * sz);
+              break;
+            }
+          }
+        if (sl > 0.01 && haulOk(sx, sz)) {
           c.x += sx;
           c.z += sz;
           c.moving = true;

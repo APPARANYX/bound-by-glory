@@ -427,7 +427,13 @@
         medicOnWay: true,
         contactClock: true,
         isolatedDrop: true,
-        clearOfCasualty: true
+        clearOfCasualty: true,
+        trackBack: true,
+        settleSafe: true,
+        dragFollow: true,
+        casualtyKeep: true,
+        haulDone: true,
+        roomOne: true
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -465,6 +471,12 @@
       else if (v === 'no-contact-clock') flags.contactClock = false;
       else if (v === 'no-isolated-drop') flags.isolatedDrop = false;
       else if (v === 'no-clear-of-casualty') flags.clearOfCasualty = false;
+      else if (v === 'no-track-back') flags.trackBack = false;
+      else if (v === 'no-settle-safe') flags.settleSafe = false;
+      else if (v === 'no-drag-follow') flags.dragFollow = false;
+      else if (v === 'no-casualty-keep') flags.casualtyKeep = false;
+      else if (v === 'no-haul-done') flags.haulDone = false;
+      else if (v === 'no-room-one') flags.roomOne = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
@@ -506,7 +518,13 @@
       medicOnWay: flags.medicOnWay,
       contactClock: flags.contactClock,
       isolatedDrop: flags.isolatedDrop,
-      clearOfCasualty: flags.clearOfCasualty
+      clearOfCasualty: flags.clearOfCasualty,
+      trackBack: flags.trackBack,
+      settleSafe: flags.settleSafe,
+      dragFollow: flags.dragFollow,
+      casualtyKeep: flags.casualtyKeep,
+      haulDone: flags.haulDone,
+      roomOne: flags.roomOne
     });
   }
 

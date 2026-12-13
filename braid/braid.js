@@ -450,7 +450,13 @@
       medicOnWay: true,
       contactClock: true,
       isolatedDrop: true,
-      clearOfCasualty: true
+      clearOfCasualty: true,
+      trackBack: true,
+      settleSafe: true,
+      dragFollow: true,
+      casualtyKeep: true,
+      haulDone: true,
+      roomOne: true
     };
     this.culminated = []; // squad -> { obj, t }: the objective its attack culminated on
     this.plans = []; // force -> its committed plan (intention)
@@ -1666,6 +1672,7 @@
     this.playerSteady = false;
     this.plans = [];
     this.rushWait = null;
+    this.trail = null;
   };
 
   return {

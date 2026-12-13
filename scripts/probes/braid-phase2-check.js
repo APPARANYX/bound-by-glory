@@ -2,7 +2,9 @@
 /* Offline fixtures for the #905 phase 2 movement and grenade rules, each
  * with its off flag: cornerWait, pressOn, breakDrop, boundOnFire,
  * windowThrow, wallGrenade, downedClear, arrivedHold, dropNotBack, roomEdge,
- * rushKneel, isolatedDrop, medicOnWay and clearOfCasualty. Run: node scripts/probes/braid-phase2-check.js
+ * rushKneel, isolatedDrop, medicOnWay, clearOfCasualty, trackBack, haulDone,
+ * dragFollow and casualtyKeep (settleSafe: braid-presentation and the
+ * combat audit's post-throw ingress). Run: node scripts/probes/braid-phase2-check.js
  * Cognition frozen (rt.tactics = null); actions called on hand-built
  * contexts, as the care check does. No browser, CI or benchmark.
  */
@@ -568,6 +570,176 @@ check('clearOfCasualty: clearing a house, he does not stand on a friend lying wo
     on.toFixed(2),
     'clearOfCasualty:false: to his corner as before'
   );
+});
+
+check('trackBack: cover back over the ground he just made, not under fire: he drops where he is', () => {
+  const run = opts => {
+    const { b, man } = field(opts);
+    // He walked from (250, 166) to (250, 182) in the last 8 s; the crater (250, 170) is behind him on his track.
+    man.z = 182;
+    b.rt.f.z[man.idx] = 182;
+    b.rt.trail = [];
+    b.rt.trail[man.idx] = [
+      { t: b.time - 7, x: 250, z: 166 },
+      { t: b.time - 3, x: 250, z: 176 }
+    ];
+    b.rt.f.coverSetAt[man.idx] = 0;
+    b.rt.i.move[man.idx] = 0;
+    // His task points south: along it, the crater is ahead of him.
+    action('cover').run(
+      ctx(b, man, {
+        contact: true,
+        task: { roleCode: 3, x: 250, z: 100, dx: 0, dz: -1 },
+        threat: { sub: -2, src: 0, x: 250, z: 242, d: 60, conf: 1, seen: b.time },
+        threatDist: 60
+      })
+    );
+    return b.rt.i.move[man.idx];
+  };
+  assert.equal(run(), 0, 'he drops');
+  assert.equal(run({ trackBack: false }), 1, 'trackBack:false: back to the crater (ahead along his task)');
+});
+
+check('haulDone: at the end of the way he can haul (by a wall), the haul is done', () => {
+  const run = opts => {
+    const { b, man, all } = field(opts);
+    const cas = all.find(m => m !== man && m.side === 0 && b.rt.i.parent[m.idx] === b.rt.i.parent[man.idx]);
+    cas.x = 250;
+    cas.z = 148.85;
+    b.rt.f.x[cas.idx] = cas.x;
+    b.rt.f.z[cas.idx] = cas.z;
+    b.rt.i.alive[cas.idx] = 0;
+    b.rt.actionName[cas.idx] = 'down';
+    // His shelter point 3 m on, the point beyond it 4.2 m on, where he already stands (the world's repair).
+    b.rt.dragGoal = [];
+    b.rt.dragGoal[man.idx] = { sub: cas.idx, x: 250, z: 151.85, t: b.time - 5 };
+    const hx = 250,
+      hz = 151.85 + 1.2;
+    b.rt.goalResults[man.idx] = { requestedX: hx, requestedZ: hz, status: 'accepted', x: 250, z: 150.4 };
+    const c = ctx(b, man, {
+      contact: true,
+      threat: { sub: -2, src: 0, x: 250, z: 240, d: 90, conf: 1, seen: b.time },
+      casualty: { sub: cas.idx, x: cas.x, z: cas.z, downed: true, d: 1.15 }
+    });
+    action('drag').run(c);
+    return b.rt.i.dragDone[man.idx] === cas.idx;
+  };
+  assert.equal(run(), true, 'done');
+  assert.equal(run({ haulDone: false }), false, 'haulDone:false: he hauls on');
+});
+
+check('dragFollow: hauled into a wall, the man slides along it; the dragger hauls on to 2.2 m', () => {
+  const run = opts => {
+    const { b, man, all } = field(opts);
+    b.terrain.features.push({ type: 'cwall', x: 251.3, z: 150, hw: 0.4, hd: 4, a: 0, h: 1.2 });
+    const cas = all.find(m => m !== man && m.side === 0);
+    // The dragger 1.6 m north-east of him, round the wall's end; the straight haul cuts into it.
+    man.x = 250.3;
+    man.z = 154.6;
+    cas.x = 250.2;
+    cas.z = 152.9;
+    cas.downed = true;
+    cas.alive = true;
+    cas.helper = man.id;
+    man.dragging = cas.id;
+    b.rt.f.x[man.idx] = man.x;
+    b.rt.f.z[man.idx] = man.z;
+    b.rt.i.drag[man.idx] = cas.idx;
+    b.rt.i.move[man.idx] = 0;
+    const z0 = cas.z;
+    b.step();
+    return +(cas.z - z0).toFixed(3);
+  };
+  assert.ok(run() > 0.01, 'he moves (' + run() + ')');
+  const hold = opts => {
+    const { b, man, all } = field(opts);
+    const cas = all.find(m => m !== man && m.side === 0);
+    b.rt.i.drag[man.idx] = cas.idx;
+    b.rt.actionName[man.idx] = 'drag';
+    b.rt.dragGoal = [];
+    b.rt.dragGoal[man.idx] = { sub: cas.idx, x: 250, z: 160, t: b.time };
+    action('drag').run(
+      ctx(b, man, {
+        contact: true,
+        threat: { sub: -2, src: 0, x: 250, z: 240, d: 90, conf: 1, seen: b.time },
+        casualty: { sub: cas.idx, x: 250, z: 148.2, downed: true, d: 1.8 }
+      })
+    );
+    const it = b.rt.intent(man.idx);
+    return it.z > 150;
+  };
+  assert.equal(hold(), true, 'at 1.8 m he hauls on toward the shelter');
+  assert.equal(hold({ dragFollow: false }), false, 'dragFollow:false: back to him first');
+});
+
+check('casualtyKeep: a medic keeps going to the man he had, a step nearer another', () => {
+  const run = opts => {
+    const b = W.createBattle(
+      Object.assign({ seed: 7, scenario: 'duel', duration: 60, variety: false }, opts)
+    );
+    b.rt.tactics = null;
+    const us = b.order.map(id => b.bodies[id]).filter(m => m.side === 0),
+      medic = us.find(m => m.role === 4) || us[3],
+      [a, c] = us.filter(m => m !== medic);
+    b.order
+      .map(id => b.bodies[id])
+      .forEach(m => {
+        if (m.side === 1) m.z = 480;
+      });
+    medic.role = 4;
+    medic.x = 250;
+    medic.z = 150;
+    [a, c].forEach((m, k) => {
+      m.x = 250 + (k ? 1 : -1) * 10;
+      m.z = 150;
+      m.downed = true;
+      m.hp = 10;
+      m.bleedMajor = 0.3;
+    });
+    a.x = 239.5; // A 10.5 m off, C 10 m
+    medic.casKeep = { id: a.id, t: 0 };
+    b.step();
+    return b.rt.i.casSub[medic.idx] === a.idx;
+  };
+  assert.equal(run(), true, 'he stays with A');
+  assert.equal(run({ casualtyKeep: false }), false, 'casualtyKeep:false: to C, the nearer');
+});
+
+check('roomOne: one test of "in the room" for the action, its stack queue and its name', () => {
+  const run = opts => {
+    const b = W.createBattle(
+      Object.assign({ seed: 7, scenario: 'meeting', duration: 60, variety: false }, opts)
+    );
+    b.rt.tactics = null;
+    const B = b.terrain.features.find(f => f.type === 'building' && f.x === 120 && f.z === 250),
+      info = b.rt.adapter.houseAt(B.x, B.z),
+      us = b.order.map(id => b.bodies[id]).filter(m => m.side === 0),
+      [inner, outer] = us;
+    const co = Math.cos(info.a),
+      si = Math.sin(info.a),
+      at = (m, lz) => {
+        m.x = info.x - lz * si;
+        m.z = info.z + lz * co;
+        b.rt.f.x[m.idx] = m.x;
+        b.rt.f.z[m.idx] = m.z;
+      };
+    at(inner, -info.hd + 0.3); // 0.3 m inside the south wall
+    at(outer, -info.hd - 6);
+    const task = { roleCode: 7, bld: info.id, door: 0, slot: 0, x: info.x, z: info.z, dx: 0, dz: 1 };
+    // The inner man is still in the door queue; the outer man's think prunes it.
+    const key = b.rt.i.side[inner.idx] + ':' + info.id + ':0';
+    b.rt.entryQ = Object.create(null);
+    b.rt.entryQ[key] = { list: [{ i: inner.idx, seen: b.time, go: 0 }], nextAt: 0, nadeAt: -1e9 };
+    action('clear').run(ctx(b, outer, { contact: false, task }));
+    const queued = b.rt.entryQ[key].list.map(e => e.i).indexOf(inner.idx) >= 0;
+    return { queued, why: action('clear').why(ctx(b, inner, { task })) };
+  };
+  const on = run(),
+    off = run({ roomOne: false });
+  assert.equal(on.why, 'hold-room', 'named holding the room');
+  assert.equal(off.why, 'stack-and-enter', 'roomOne:false: named stacking');
+  assert.equal(on.queued, false, 'not left waiting in the stack');
+  assert.equal(off.queued, true, 'roomOne:false: still in the queue');
 });
 
 console.log(failed + ' phase 2 contract failures');
