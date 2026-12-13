@@ -985,15 +985,15 @@ function leased(opts, scenario) {
   });
 }
 
-/* The take-only rule (Kit, #905 7669108727): a new task role ends the lease
-   and the action carrying on under the new order is not leased again; the
-   next action that takes him, or a hold, starts afresh. */
-check('moveOwner: a new task role ends the lease; the same action carrying on is not re-leased', () => {
+/* The take-only rule (Kit, #905 7669108727, 7670183229): a new task role
+   suspends the lease and the action carrying on under the new order is not
+   leased again; the next action that takes him, or a hold, starts afresh. */
+check('moveOwner: a new task role suspends the lease; the same action carrying on is not re-leased', () => {
   const L = leased();
   L.moveAndNote(250, 200);
   assert.ok(L.owner() >= 0, 'leased under his first role');
   L.rt.i.taskRole[L.i] = Tactics.TASK.support;
-  assert.equal(L.owner(), -1, 'a new task role ends it');
+  assert.equal(L.owner(), -1, 'a new task role suspends it');
   L.moveAndNote(250, 210);
   assert.equal(L.owner(), -1, 'the same action moving him on under the new role: still no lease');
   L.rt.hold(L.i);
@@ -1003,6 +1003,25 @@ check('moveOwner: a new task role ends the lease; the same action carrying on is
   assert.ok(L.owner() >= 0, 'and leased');
   assert.equal(leased({ moveOwner: false }).owner(), -1, 'moveOwner:false: no lease');
 });
+
+/* Suspend and resume (#905 7670061838): his role coming back to the one the
+   lease was taken under resumes it on its original clock, never longer. */
+check(
+  'moveOwner: role A -> B -> A resumes the lease on its first clock, and it still ends 6 s after the take',
+  () => {
+    const L = leased();
+    L.moveAndNote(250, 200);
+    const took = L.rt.f.moverAt[L.i];
+    L.rt.i.taskRole[L.i] = Tactics.TASK.support;
+    assert.equal(L.owner(), -1, 'B: suspended');
+    L.moveAndNote(250, 205);
+    L.rt.i.taskRole[L.i] = Tactics.TASK.advance;
+    assert.ok(L.owner() >= 0, 'A again within 6 s: resumed');
+    assert.equal(L.rt.f.moverAt[L.i], took, 'on the clock of the take, not re-armed');
+    L.rt.t = took + 6;
+    assert.equal(L.owner(), -1, '6 s after the take: over');
+  }
+);
 
 check('moveOwner: indoors, a man 0.5 m short of his post is not there yet (0.2 m)', () => {
   const run = (indoors, opts) => {

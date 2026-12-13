@@ -1370,10 +1370,15 @@
      (break, fallback) do not run out: they last while the owner is
      eligible.
      The rule, deliberately asymmetric (Kit, #905 7669108727): a lease is
-     taken only when an action TAKES him (noteMover). A new task role ends
-     it, and the action that carries on under the new order is not leased
-     again; he is free to be taken by whatever the new situation calls
-     for, and the next action that takes him, or a hold, starts afresh.
+     taken only when an action TAKES him (noteMover). A new task role
+     suspends it, and the action that carries on under the new order is
+     not leased again; he is free to be taken by whatever the new
+     situation calls for, and the next action that takes him, or a hold,
+     starts afresh. If his role comes back to the one the lease was taken
+     under, it resumes on its original clock (never past 6 s from the
+     take, never re-armed): squad churn A -> B -> A puts him back on the
+     order he was leased under (Kit, #905 7670183229; voiding it instead,
+     bfbb8926: 33 stuck +15.3, frozen +12.0 against d1ebe76b).
      Re-leasing the same action on every task change re-locked him
      against the engage / hold choices that stop him, every few seconds
      under squad task churn (63a0cfda: 33 stuck +10.8 against ba3c7696);
