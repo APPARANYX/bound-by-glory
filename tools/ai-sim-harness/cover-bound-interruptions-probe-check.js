@@ -66,6 +66,12 @@ assert.ok(
   'with its state and reason'
 );
 assert.ok(pin.reboundSame >= 1 && pin.reachedSame >= 1, 'a pinned man who goes back to his slot is counted');
+/* #924 diagnosis: Engagement's observe-only hook names what released his cover and what the resume decided. */
+assert.ok(pin.resumed >= 1, 'a resumed bound is counted through the hook (' + pin.resumed + ')');
+assert.ok(
+  Array.isArray(pin.neitherWhy) && pin.neitherWhy.every(k => / x\d+$/.test(k)),
+  'men who reached no cover carry their release and resume reasons: ' + JSON.stringify(pin.neitherWhy)
+);
 for (const [cause, row] of Object.entries(r.byCause)) {
   assert.ok(row.reachedSame + row.reachedOther <= row.n, cause + ': reached never exceeds interruptions');
   assert.ok(row.neither <= row.n, cause + ': neither never exceeds interruptions');
