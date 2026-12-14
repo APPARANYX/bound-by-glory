@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-/* cornerSqueeze (world.js): a man going through a door or round a corner of
-   his planned way passes a comrade standing still there; hard separation
+/* cornerSqueeze (world.js): a man going through a door or along a planned
+   way round a wall passes a comrade standing still there; hard separation
    still keeps them apart. Off (cornerSqueeze:false) the standing man's
    spacing push turned him back off the corner, into the wall, every step.
 
