@@ -194,6 +194,9 @@
        at once: the shade there thins away in wisps, the thin mist first and
        the thick banks last, over about a second. ?shadeWisp=0: at once. */
     SHADE_WISP = !/[?&]shadeWisp=(0|false|off)(&|$)/i.test(location.search),
+    // mistAlpha (Ivan 2026-12-14): the shade half see-through in the mist's gaps. ?mistAlpha=0: opaque throughout.
+    MIST_ALPHA = !/[?&]mistAlpha=(0|false|off)(&|$)/i.test(location.search),
+    MIST_GAP = 0.5,
     /* shadeHeight (Ivan 2026-12-14): an object lower than his eye (by
        stance) casts a shade that ends where his line over it comes down to
        a man lying behind it, so it shortens as he comes up to it.
@@ -2058,7 +2061,8 @@
     { tile: 96, vx: 0.9, vz: 0.35, alpha: 0.3 },
     { tile: 41, vx: 1.6, vz: -0.25, alpha: 0.16 }
   ];
-  function drawDriftFog(g, M) {
+  // gain: times each layer's alpha (1 for the mist itself; more for mistAlpha's mask, where 0.46 is the two layers' full sum).
+  function drawDriftFog(g, M, gain) {
     var tile = cloudTile(),
       N = tile.width,
       p0 = toScreen(0, 0),
@@ -2086,7 +2090,7 @@
       );
       g.translate(dx, dz);
       g.scale(u, u);
-      g.globalAlpha = L.alpha;
+      g.globalAlpha = Math.min(1, L.alpha * (gain || 1));
       var cx = (fps.x - dx) / u,
         cz = (fps.z - dz) / u,
         r = reach / u;
@@ -2291,7 +2295,19 @@
       og.globalCompositeOperation = 'source-over';
       og.fillStyle = 'rgba(0,0,0,' + SHADE_BLACK + ')';
       og.fillRect(0, 0, w, h);
-      if (SHADE_FOG) drawDriftFog(og, M);
+      if (SHADE_FOG) drawDriftFog(og, M, 1);
+      /* mistAlpha (Ivan 2026-12-14): the shade is see-through where the
+         mist is thin: half (MIST_GAP) in its gaps, near solid in its banks.
+         An alpha mask from the same cloud layers, 0.5 + their density. */
+      if (SHADE_FOG && MIST_ALPHA) {
+        var am = lowCanvas('mistAlpha', w, h),
+          ag = am.getContext('2d');
+        ag.fillStyle = 'rgba(0,0,0,' + MIST_GAP + ')';
+        ag.fillRect(0, 0, w, h);
+        drawDriftFog(ag, M, (1 - MIST_GAP) / 0.46);
+        og.globalCompositeOperation = 'destination-in';
+        og.drawImage(am, 0, 0);
+      }
       og.globalCompositeOperation = 'destination-in';
       og.drawImage(SHADE_FOG && SHADE_WISP ? wispMask(soft, w, h, M) : soft, 0, 0);
       og.globalCompositeOperation = 'source-over';
