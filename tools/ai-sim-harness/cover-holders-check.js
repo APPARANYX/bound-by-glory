@@ -18,31 +18,36 @@ function test(name, fn) {
 }
 
 /* The lone rifleman with the wall `offset` m ahead and the target 120 m away. `lease` stubs his lease role and
-   whether he is spare; `supporter` names him a supporter of an open covered-maneuver window. */
-function lone(flag, offset, lease, supporter, steps) {
+   whether he is spare; `supporter` names him a supporter of an open covered-maneuver window (13e names supporters
+   by string id). With `late`, the lease takes him only once he is already bounding to a slot of his own. */
+function lone(flag, offset, lease, supporter, steps, late) {
   const w = range('labMode=soldier&labRole=rifleman' + flag, { controller: true });
   w.lab.configure({ targetDistanceM: 120, coverOffsetM: offset });
   w.lab.reset();
   const man = w.sim.rosterOf('us')[0];
   if (!w.root.BattleTacticalController.controls(w.sim, man.squad))
     w.root.BattleModules.runHook('onBattleStart', w.sim, {});
-  if (lease) {
+  const install = () => {
     const B = w.root.BattleSquadStability.controllerBound;
     B.role = s => (s === man ? lease.role : null);
     B.spare = s => s === man && lease.spare;
-  }
+  };
+  if (lease && !late) install();
   if (supporter) {
     const CM = w.root.BattleTacticalCoveredManeuver,
       summary = CM.summary;
-    CM.summary = sq => (sq === man.squad ? { pendingCover: true, supporters: [man.id] } : summary(sq));
+    CM.summary = sq =>
+      sq === man.squad ? { pendingCover: true, supporters: [String(man.id)] } : summary(sq);
   }
   const all = () => [].concat(w.sim.rosterOf('us') || [], w.sim.rosterOf('ge') || []),
     frames = [];
   let bound = null;
   for (let i = 0; i < (steps || 300); i++) {
     w.lab.advance(1);
-    if (!bound && man.eng.state === 'bound')
+    if (!bound && man.eng.state === 'bound') {
       bound = { slot: man.eng.cover.slotId, distance: man.eng.cover.distance, reason: man.eng.moveReason };
+      if (lease && late) install();
+    }
     if (i % 5 === 0)
       frames.push(
         all().map(m => [
@@ -89,6 +94,14 @@ test('a spare holder searches out to 15 m only; a man outside any lease still re
   assert.equal(lone('', 25, SPARE, false, 150).bound, null, 'the wall 23 m off is past the holder range');
   const free = lone('', 25, null, false, 150);
   assert.ok(free.bound && free.bound.distance > 15, 'the same wall for a man outside any lease');
+});
+
+test('a man bounding to his own slot 23 m off when the lease takes him as a spare holder lets it go', () => {
+  const free = lone('', 25, null, false, 150);
+  assert.ok(free.reached, 'outside any lease he reaches the 23 m slot');
+  const r = lone('', 25, SPARE, false, 150, true);
+  assert.ok(r.bound && r.bound.distance > 15, 'he was bounding to a slot past the holder range');
+  assert.equal(r.reached, false, 'as a spare holder he neither finishes that bound nor resumes it');
 });
 
 test('?coverHolders=0: the spare holder stays held, as before', () => {

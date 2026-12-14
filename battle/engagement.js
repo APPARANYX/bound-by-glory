@@ -2339,10 +2339,11 @@
      where he last saw it) with its shelter in between, is free, and is not marked unreachable. Then the same bound
      restarts toward it, timed from where he stands. Returns 'go' (bounding again), 'wait' (he cannot move yet; keep
      the record) or null (the slot no longer serves: the caller releases it). */
-  function resumeOwnCover(s, battle, threat, fight) {
+  function resumeOwnCover(s, battle, threat, fight, range) {
     var e = state(s),
       own = e.ownCover,
-      against = threat || e.lastSeen;
+      against = threat || e.lastSeen,
+      reach = range || COVER_TUNING.maxRange;
     function out(code, value) {
       if (root.BattleCoverResumeObserver)
         coverResumeObserved(s, battle, 'resume', typeof code === 'function' ? code() : code);
@@ -2367,7 +2368,7 @@
                     : 'state ' + e.state)
         );
       }, 'wait');
-    var list = coverCandidatesWhere(s, battle, against, COVER_TUNING.maxRange, function (slot) {
+    var list = coverCandidatesWhere(s, battle, against, reach, function (slot) {
         return slot.id === own.slotId;
       }),
       fresh = null;
@@ -2380,7 +2381,7 @@
           t = against.root ? posOf(against) : against,
           sl = own.slot;
         why +=
-          dist(p.x, p.z, sl.x, sl.z) > COVER_TUNING.maxRange
+          dist(p.x, p.z, sl.x, sl.z) > reach
             ? ':out-of-range'
             : (t.x - sl.x) * sl.normalX + (t.z - sl.z) * sl.normalZ >= 0
               ? ':faces-away'
@@ -2399,7 +2400,16 @@
   }
   function takeCover(s, battle, drill, threat, holder) {
     var e = state(s),
-      fight = !drill || drill === 'fire' || drill === 'march';
+      fight = !drill || drill === 'fire' || drill === 'march',
+      /* #879 3e: a spare holder's reach, for a fresh search, a resume and a slot he already holds alike. */
+      range = holder ? Math.min(HOLDER_COVER_RANGE_M, COVER_TUNING.maxRange) : COVER_TUNING.maxRange;
+    if (e.ownCover && holder) {
+      var here = posOf(s);
+      if (dist(here.x, here.z, e.ownCover.x, e.ownCover.z) > range) {
+        releaseOwnCover(s, battle, 'holder-range ' + e.state);
+        if (e.state === 'bound' && !e.urgentBound) decide(s, battle, 'personal cover out of holder range');
+      }
+    }
     if (e.ownCover) {
       var claim = e.cover === e.ownCover && currentCover(s, battle);
       /* A stress reaction clears e.cover as it starts and ends (19a); his own record is what he resumes. */
@@ -2409,7 +2419,7 @@
         (e.cover === e.ownCover || (COVER_RESUME_REACTION && !e.cover)) &&
         e.state !== 'bound'
       ) {
-        var resumed = resumeOwnCover(s, battle, threat, fight);
+        var resumed = resumeOwnCover(s, battle, threat, fight, range);
         if (resumed === 'go') return true;
         if (resumed === 'wait') return false;
       }
@@ -2498,7 +2508,7 @@
       cover = findCover(s, battle, {
         threat: threat,
         personalTarget: threat === s.target,
-        maxRange: holder ? Math.min(HOLDER_COVER_RANGE_M, COVER_TUNING.maxRange) : COVER_TUNING.maxRange,
+        maxRange: range,
         forward: forward,
         notBehind: forward && { axis: forward, allow: COVER_ORDER_LINE ? ORDER_LINE_TOLERANCE_M : 0 },
         evade: pressed,
@@ -2534,7 +2544,8 @@
     if (!B || !B.spare || B.role(s, battle) !== 'cover' || !B.spare(s, battle)) return false;
     var CM = root.BattleTacticalCoveredManeuver,
       summary = CM && CM.summary && s.squad ? CM.summary(s.squad) : null;
-    return !(summary && summary.pendingCover && (summary.supporters || []).indexOf(s.id) >= 0);
+    /* 13e names its supporters by string id; soldier ids are numbers. */
+    return !(summary && summary.pendingCover && (summary.supporters || []).indexOf(String(s.id)) >= 0);
   }
   function soldierSkillTick(s, battle, task, drill) {
     var K = root.BattleSoldierSkills;
