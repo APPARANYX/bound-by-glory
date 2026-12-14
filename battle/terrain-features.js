@@ -47,8 +47,8 @@
     HEDGE_BURY = 0.25;
   /* #879 3g, hedge firing gaps (#879 3f census): a man behind a tall hedge can never see over it standing, so hedge
      slots were shelter only. Along each run, one render chunk (about 3 m) in every HEDGE_GAP_EVERY has its growth cut
-     down to the earth bank, HEDGE_BANK_HEIGHT high: sight and rounds pass over it standing, a crouched or prone man
-     stays behind it, and movement stays solid. Never a run's first or last chunk; the phase comes from its own RNG
+     down to the earth bank, HEDGE_BANK_HEIGHT high: sight and rounds pass over it standing (and just over it from a
+     crouched eye, 1.05 m), a prone man stays behind it, and movement stays solid. Never a run's first or last chunk; the phase comes from its own RNG
      stream, so no other placement moves. ?hedgeGaps=0 cuts none (scatter as before). */
   var HEDGE_GAPS = !/[?&]hedgeGaps=(?:0|off|false)(?:&|#|$)/i.test(
       (root.location && root.location.search) || ''

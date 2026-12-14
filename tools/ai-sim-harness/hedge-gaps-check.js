@@ -177,6 +177,46 @@ test('over a gap a standing man sees and shoots; prone he is hidden; the growth 
   assert.ok(beside > 20 && blinded === beside, 'the growth 3 m on still blinds: ' + blinded + '/' + beside);
 });
 
+/* Kiro on 4b9709eb: a notch elsewhere must not change any line that stays clear of it. His corner-tangent line, then
+   3,000 seeded lines confined to the growth's end of the prism: the notched prism answers exactly as the plain one. */
+test('a notch changes nothing for a line that stays clear of it, a corner-grazing line included', () => {
+  const F = world(SEEDS[0], '?hedgeGaps=0').F,
+    plain = {
+      shape: 'obb',
+      x: 0,
+      z: 0,
+      hx: 10,
+      hz: 1,
+      ux: 1,
+      uz: 0,
+      vx: 0,
+      vz: 1,
+      y: 0,
+      y0: 0,
+      y1: 0,
+      height: 3
+    },
+    notched = { ...plain, notches: [{ u0: 5, u1: 6, top0: 1, top1: 1 }] },
+    tangent = [
+      { x: -11, z: -0.5, y: 1.5 },
+      { x: -9, z: -1.5, y: 1.5 }
+    ];
+  assert.equal(F.sightHitT(plain, ...tangent), 0.5, 'fixture: the plain prism is hit at its corner');
+  assert.equal(F.sightHitT(notched, ...tangent), 0.5, 'the corner still blocks with a notch elsewhere');
+  let seed = 7;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  let hits = 0;
+  for (let i = 0; i < 3000; i++) {
+    const a = { x: -12 + rnd() * 16, z: -3 + rnd() * 6, y: rnd() * 4 },
+      b = { x: -12 + rnd() * 16, z: -3 + rnd() * 6, y: rnd() * 4 },
+      p = F.sightHitT(plain, a, b),
+      q = F.sightHitT(notched, a, b);
+    if (p != null) hits++;
+    assert.ok(p === q || (p != null && q != null && Math.abs(p - q) < 1e-9), JSON.stringify({ a, b, p, q }));
+  }
+  assert.ok(hits > 500, 'fixture: many lines hit the growth (' + hits + ')');
+});
+
 test('?hedgeGaps=0 cuts none, and the rest of the scatter is the same with gaps on', () => {
   for (const seed of SEEDS) {
     const on = world(seed, ''),
