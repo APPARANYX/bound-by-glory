@@ -503,7 +503,9 @@
         boundLateral: true,
         moveOwner: true,
         routeShout: true,
-        goToGround: true
+        goToGround: true,
+        // ?weapons=0: every man fires the old rifle (world.js weapons).
+        weapons: !/[?&]weapons=(0|false|off)(&|$)/i.test(location.search)
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -559,6 +561,7 @@
       else if (v === 'no-move-owner') flags.moveOwner = false;
       else if (v === 'no-route-shout') flags.routeShout = false;
       else if (v === 'no-go-to-ground') flags.goToGround = false;
+      else if (v === 'no-weapons') flags.weapons = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
@@ -618,7 +621,8 @@
       boundLateral: flags.boundLateral,
       moveOwner: flags.moveOwner,
       routeShout: flags.routeShout,
-      goToGround: flags.goToGround
+      goToGround: flags.goToGround,
+      weapons: flags.weapons
     });
   }
 
@@ -1931,7 +1935,7 @@
     if (m.role !== 4) {
       ctx.font = '11px system-ui, sans-serif';
       ctx.fillStyle = m.reload > 0 ? 'rgba(255,170,90,.95)' : 'rgba(240,200,110,.95)';
-      ctx.fillText(m.reload > 0 ? 'reloading' : m.ammo + ' / 8', fps.ax, fps.ay + 2.2 * scale + 16);
+      ctx.fillText(m.reload > 0 ? 'reloading' : m.ammo + ' / ' + magOf(m), fps.ax, fps.ay + 2.2 * scale + 16);
     }
     ctx.textAlign = 'right';
     ctx.fillStyle = 'rgba(240,200,110,.85)';
@@ -1997,7 +2001,7 @@
       ctx.font = '11px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = m.reload > 0 ? 'rgba(255,170,90,.95)' : 'rgba(240,200,110,.95)';
-      ctx.fillText(m.reload > 0 ? 'reloading' : m.ammo + ' / 8', at[0], at[1] + 2.2 * scale + 14);
+      ctx.fillText(m.reload > 0 ? 'reloading' : m.ammo + ' / ' + magOf(m), at[0], at[1] + 2.2 * scale + 14);
     }
     if (v && v.grenade) {
       line(muzzle, xy(v.grenade.x, v.grenade.z), 'rgba(255,170,90,.55)', 1, [2, 4]);
@@ -2005,6 +2009,10 @@
     }
   }
 
+  // A man's magazine: his weapon's (world weapons), else the old rifle's 8.
+  function magOf(m) {
+    return (m.weapon && m.weapon.magazine) || 8;
+  }
   function row(label, value, cls) {
     return (
       '<div class="row"><span>' +
@@ -2394,7 +2402,8 @@
           );
           html += row(
             'weapon',
-            it.fire ? (it.fire === 1 ? 'aimed #' + b.rt.idOf(it.target) : 'suppression') : 'hold'
+            (wb.weapon ? wb.weapon.label + ' ' + wb.ammo + '/' + wb.weapon.magazine + ' · ' : '') +
+              (it.fire ? (it.fire === 1 ? 'aimed #' + b.rt.idOf(it.target) : 'suppression') : 'hold')
           );
           var bs = snap.beliefs;
           for (var q = 0; q < bs.length; q++)
