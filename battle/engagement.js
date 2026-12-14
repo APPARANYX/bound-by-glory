@@ -117,6 +117,17 @@
       searchInterval: 0.9,
       personalPaceFraction: 0.58
     };
+  /* #879 3e (#944: 45 of the 26 m SC-001 misses were base-of-fire men held by their bound lease in the open, cover in
+     reach): a lease holder the support stays met without (module 16 controllerBound.spare), and who is not a named
+     supporter of an open covered-maneuver window, may run S1 take-cover, searching out to HOLDER_COVER_RANGE_M.
+     Until the other holders have fired nobody is spare; when he stops being spare the lease claims him again and S1
+     lets go.
+     ?coverHolders=0 keeps every holder a moving task. */
+  var COVER_HOLDERS = !(
+      typeof location !== 'undefined' &&
+      /[?&]coverHolders=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
+    ),
+    HOLDER_COVER_RANGE_M = 15;
   var GUNNER_SETUP = 1.4;
   /* ?controllerGunner=0: a controlled machine gun on a suppress task is handed to advance every tick, so it never emplaces (the old behaviour). */
   /* ?contactActionStable=0 limits the quiet-alert hold below to a suppressing machine gun, as before. */
@@ -2386,7 +2397,7 @@
     bound(s, battle, fight);
     return out('go', 'go');
   }
-  function takeCover(s, battle, drill, threat) {
+  function takeCover(s, battle, drill, threat, holder) {
     var e = state(s),
       fight = !drill || drill === 'fire' || drill === 'march';
     if (e.ownCover) {
@@ -2487,7 +2498,7 @@
       cover = findCover(s, battle, {
         threat: threat,
         personalTarget: threat === s.target,
-        maxRange: COVER_TUNING.maxRange,
+        maxRange: holder ? Math.min(HOLDER_COVER_RANGE_M, COVER_TUNING.maxRange) : COVER_TUNING.maxRange,
         forward: forward,
         notBehind: forward && { axis: forward, allow: COVER_ORDER_LINE ? ORDER_LINE_TOLERANCE_M : 0 },
         evade: pressed,
@@ -2517,6 +2528,14 @@
       summary = CM && CM.summary && s.squad ? CM.summary(s.squad) : null;
     return !!(summary && summary.pendingCover);
   }
+  /* #879 3e: a spare base-of-fire holder (see COVER_HOLDERS). */
+  function spareHolder(s, battle) {
+    var B = COVER_HOLDERS && root.BattleSquadStability && root.BattleSquadStability.controllerBound;
+    if (!B || !B.spare || B.role(s, battle) !== 'cover' || !B.spare(s, battle)) return false;
+    var CM = root.BattleTacticalCoveredManeuver,
+      summary = CM && CM.summary && s.squad ? CM.summary(s.squad) : null;
+    return !(summary && summary.pendingCover && (summary.supporters || []).indexOf(s.id) >= 0);
+  }
   function soldierSkillTick(s, battle, task, drill) {
     var K = root.BattleSoldierSkills;
     if (!K || !K.on()) return false;
@@ -2527,19 +2546,21 @@
         : contact && contact.source === 'incoming' && underFireNow(s, battle)
           ? { root: { position: { x: contact.x, z: contact.z } } }
           : null;
-    var id = K.select(s, {
-      movingTask:
-        drill === 'bound' ||
-        drill === 'grenade' ||
-        drill === 'pinned' ||
-        drill === 'station' ||
-        controllerMovementTask(s, battle),
-      reacting: reacting(s),
-      receivedRetreat: s.squad && s.squad.commandPhase === 'regroup',
-      personalContact: !!threat,
-      ownCover: !!e.ownCover,
-      orderAhead: orderAhead(s, battle, e, drill)
-    });
+    /* #879 3e: a spare base-of-fire holder is not a moving task, and only take-cover may take him (no order leg). */
+    var holder = false,
+      id = K.select(s, {
+        movingTask:
+          drill === 'bound' ||
+          drill === 'grenade' ||
+          drill === 'pinned' ||
+          drill === 'station' ||
+          (controllerMovementTask(s, battle) && !(holder = spareHolder(s, battle))),
+        reacting: reacting(s),
+        receivedRetreat: s.squad && s.squad.commandPhase === 'regroup',
+        personalContact: !!threat,
+        ownCover: !!e.ownCover,
+        orderAhead: orderAhead(s, battle, e, drill) && !holder
+      });
     var run = id && SOLDIER_SKILL_RUNNERS[id],
       area = e.followLeg ? adoptedOrderArea(s, battle) : null;
     /* S2: a pin, a reload or a controller hold pauses his open-ground leg; it ends when the order changes (a new key),
@@ -2553,7 +2574,7 @@
         releaseOwnCover(s, battle, 'no-skill ' + (drill || 'none') + (id ? ' ' + id : ''));
       return false;
     }
-    if (!run(s, battle, drill, threat)) return false;
+    if (!run(s, battle, drill, threat, holder)) return false;
     if (id !== 'follow-direction') e.followLeg = null; // another skill took him: his open-ground leg is over
     if (task) {
       task.reason = 'soldier-skill:' + id;

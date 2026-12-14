@@ -243,12 +243,18 @@ test('leader and machine gun require two real forward firing riflemen before a s
   assert.equal(h.movers.length, 1);
   assert.equal(h.movers[0], gunner);
   assert.ok(h.holders.includes(leader), 'the squad leader remains available to command');
+  /* #879 3e: the relocation arms on two firing holders. Without one of the two it would not, so neither is spare;
+     the leader's support is not needed, so he is (Engagement may then let him take cover near him). */
+  assert.equal(Q.controllerBound.spare(shooters[0], w.b), false, 'a supporter the lease needs is not spare');
+  assert.equal(Q.controllerBound.spare(leader, w.b), true, 'a holder the support does not need is spare');
+  assert.equal(Q.controllerBound.spare(gunner, w.b), false, 'the mover is not a holder');
   assert.equal(
     Q.controllerBound.begin(w.q, w.b, { ...param, moverId: String(leader.id) }),
     null,
     'one support move at a time'
   );
   assert.ok(Q.controllerBound.end(w.q, w.b, h));
+  assert.equal(Q.controllerBound.spare(leader, w.b), false, 'no lease, nobody is spare');
   w.E.supportDischarged = original;
   clean(w);
 });
