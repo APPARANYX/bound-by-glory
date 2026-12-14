@@ -240,6 +240,11 @@
       // Physical feedback from world execution; squad bounds read this to
       // move only while their designated base of fire is actually firing.
       'lastFiredAt',
+      // panic: where and when he last set out from (pinned: no metre made since, see notePinned).
+      'pinX',
+      'pinZ',
+      'pinAt',
+      'panicAt', // when his last panic spell began (its shout)
       // Per man (VARIETY): his reaction time and nerve, as multipliers.
       'react',
       'nerve',
@@ -428,7 +433,11 @@
       dragStarts: 0,
       displacements: 0,
       estimateReplans: 0,
-      culminations: 0
+      culminations: 0,
+      panics: 0, // panic spells (each one shout)
+      panicRepeats: 0, // of them, by a man who panicked within the 30 s before
+      panicCover: 0, // spells that scrambled to a cover spot
+      panicGround: 0 // spells with no cover in reach (or already sheltered): flat where he was
     };
     // Which echelon-specific features are on (world opts care / estimate).
     /* Every flag the tactics read, defaulted on in one place (the world sets
@@ -480,7 +489,8 @@
       boundLateral: true,
       moveOwner: true,
       routeShout: true,
-      goToGround: true
+      goToGround: true,
+      panic: true
     };
     this.culminated = []; // squad -> { obj, t }: the objective its attack culminated on
     this.plans = []; // force -> its committed plan (intention)
@@ -1433,6 +1443,33 @@
     }
   };
 
+  /* panic (Ivan 2026-12-13, via Kit 7684447085): how long he has been
+     trying to get somewhere and not getting there, as he would know it.
+     The stuck audit's rule, from his side: a move intent whose goal (the
+     one the world accepted) is more than 3 m off, and under 1 m made from
+     where he set out. No move, a hold, arriving or a metre made: he sets out
+     again from here. Read as c.pinned; nothing else uses it. */
+  Runtime.prototype.notePinned = function (i) {
+    var f = this.f,
+      I = this.i,
+      going = false;
+    if (I.move[i]) {
+      var gx = f.intentX[i],
+        gz = f.intentZ[i],
+        r = this.goalResults[i];
+      if (r && r.requestedX === gx && r.requestedZ === gz && r.status === 'accepted') {
+        gx = r.x;
+        gz = r.z;
+      }
+      going = dist(f.x[i], f.z[i], gx, gz) > 3;
+    }
+    if (!going || dist(f.x[i], f.z[i], f.pinX[i], f.pinZ[i]) >= 1) {
+      f.pinX[i] = f.x[i];
+      f.pinZ[i] = f.z[i];
+      f.pinAt[i] = this.t;
+    }
+  };
+
   Runtime.prototype.think = function (i) {
     if (!this.tactics) return;
     var f = this.f,
@@ -1452,6 +1489,7 @@
       f.stress[i] = clamp(f.stress[i] - dt * 0.008, 0, 1);
     }
     if (I.underFire[i] && this.t - f.lastShotAt[i] > 3) I.underFire[i] = 0;
+    if (I.kind[i] === KIND.SOLDIER) this.notePinned(i);
     if (I.sawWithdraw[i] && this.t - f.withdrawSeenAt[i] > 25) I.sawWithdraw[i] = 0;
     /* The soldier the player controls decides nothing himself: his intent
        is the player's (playerInput). His beliefs and nerve still run. */

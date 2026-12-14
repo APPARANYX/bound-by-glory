@@ -4,7 +4,7 @@
  * windowThrow, wallGrenade, downedClear, arrivedHold, dropNotBack, roomEdge,
  * rushKneel, isolatedDrop, medicOnWay, clearOfCasualty, trackBack, haulDone,
  * dragFollow, casualtyKeep, careCommit, patchQuiet, nadeWait, towardHeld,
- * haulStraight, haulClear, boundPast, hopTest and boundLateral (settleSafe: braid-presentation and the
+ * haulStraight, haulClear, boundPast, hopTest, boundLateral and panic (settleSafe: braid-presentation and the
  * combat audit's post-throw ingress). Run: node scripts/probes/braid-phase2-check.js
  * Cognition frozen (rt.tactics = null); actions called on hand-built
  * contexts, as the care check does. No browser, CI or benchmark.
@@ -224,6 +224,77 @@ check('goToGround: broken, with no cover in reach, he goes prone where he is and
   assert.ok(off.spot && off.spot.kind === 1, 'goToGround:false: to a point in the open');
   assert.equal(+(150 - off.spot.z).toFixed(1), 6, 'goToGround:false: 6 m straight back');
 });
+
+check(
+  'panic: pinned under fire, he swears, hits the dirt, then scrambles flat to the nearest cover in reach',
+  () => {
+    // Trying to go north to (250, 200), 5 s without a metre made, rounds from the south;
+    // the crater at (250, 170) is 8 m on, away from the fire; an enemy 17 m off hears him.
+    const run = (opts, sinceStart) => {
+      const { b, man, all } = field(opts);
+      const f = b.rt.f,
+        I = b.rt.i,
+        i = man.idx,
+        ear = all.find(m => m.side === 1);
+      man.z = 162;
+      f.z[i] = 162;
+      ear.x = 262;
+      ear.z = 150;
+      f.x[ear.idx] = 262;
+      f.z[ear.idx] = 150;
+      I.move[i] = 1;
+      f.intentX[i] = 250;
+      f.intentZ[i] = 200;
+      f.pinX[i] = 250;
+      f.pinZ[i] = 162;
+      f.pinAt[i] = b.time - 5;
+      f.coverSetAt[i] = 0;
+      const heard = () => {
+        let n = 0;
+        for (let k = 0; k < 8; k++)
+          if (b.rt.tr.sub[ear.idx * 8 + k] !== -1 && b.rt.tr.src[ear.idx * 8 + k] === 2) n++;
+        return n;
+      };
+      const extra = {
+          contact: true,
+          underFire: true,
+          isolated: false,
+          threat: { sub: -2, src: 0, x: 250, z: 110, d: 52, conf: 1, seen: b.time },
+          threatDist: 52
+        },
+        eligible = action('panic').when(ctx(b, man, extra)),
+        calm = action('panic').when(ctx(b, man, Object.assign({}, extra, { underFire: false }))),
+        before = heard();
+      b.rt.actionName[i] = 'panic';
+      f.actionStart[i] = b.time - sinceStart;
+      action('panic').run(ctx(b, man, extra));
+      return {
+        eligible,
+        calm,
+        panics: b.rt.metrics.panics,
+        heardBy: heard() - before,
+        move: I.move[i],
+        mode: I.moveMode[i],
+        stance: I.desiredStance[i],
+        to: I.move[i] ? { x: f.intentX[i], z: f.intentZ[i] } : null
+      };
+    };
+    const drop = run({}, 0),
+      scramble = run({}, 2),
+      off = run({ panic: false }, 0);
+    assert.equal(drop.eligible, true, 'pinned 5 s under fire: panic is eligible');
+    assert.equal(drop.calm, false, 'not under fire: no panic');
+    assert.equal(drop.panics, 1, 'one spell, one shout');
+    assert.ok(drop.heardBy >= 1, 'the enemy 17 m off hears him');
+    assert.equal(drop.move, 0, 'first he hits the dirt');
+    assert.equal(drop.stance, 2, 'flat');
+    assert.equal(scramble.move, 1, 'after the drop he scrambles');
+    assert.equal(scramble.mode, 2, 'a dash: the cover is over 6 m off');
+    assert.ok(scramble.to && Math.abs(scramble.to.z - 170) < 3, 'to the crater, away from the fire');
+    assert.equal(scramble.stance, 2, 'flat');
+    assert.equal(off.eligible, false, 'panic:false: never');
+  }
+);
 
 check('boundOnFire: a man of the moving team rushes only while his base of fire is shooting', () => {
   const run = (opts, baseFired, up) => {

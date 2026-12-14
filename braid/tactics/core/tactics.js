@@ -161,6 +161,7 @@
       order: rt.orders[i] || null,
       task: rt.tasks[i] || null,
       underFire: !!I.underFire[i],
+      pinned: f.pinAt ? t - f.pinAt[i] : 0, // s trying to move without making a metre (Runtime.notePinned)
       _cover: undefined,
       _coverFor: undefined
     };
