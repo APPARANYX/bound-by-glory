@@ -2082,7 +2082,8 @@
     var m = fps.m,
       f = b.terrain.featureAt ? b.terrain.featureAt(m.x, m.z) : null;
     if (!f) return null;
-    if (f.type === 'foxhole' && m.stance === 'prone') return f;
+    // A shell crater too (Ivan 2026-12-14: holes): lying in one, his eye is 0.25 m, under the 0.45 he needs.
+    if ((f.type === 'foxhole' || f.type === 'crater') && m.stance === 'prone') return f;
     if (f.type === 'trench' && (m.stance === 'prone' || m.stance === 'crouch')) return f;
     return null;
   }
@@ -2101,7 +2102,7 @@
     g.fillStyle = '#000';
     g.fillRect(-M, -M, VW + 2 * M, VH + 2 * M);
     g.globalCompositeOperation = 'destination-out';
-    if (f.type === 'foxhole') {
+    if (f.type !== 'trench') {
       var c = toScreen(f.x, f.z);
       g.beginPath();
       g.arc(c[0], c[1], f.r * scale, 0, Math.PI * 2);
