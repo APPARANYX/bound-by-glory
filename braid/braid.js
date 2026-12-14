@@ -240,11 +240,7 @@
       // Physical feedback from world execution; squad bounds read this to
       // move only while their designated base of fire is actually firing.
       'lastFiredAt',
-      // panic: where and when he last set out from (pinned: no metre made since, see notePinned).
-      'pinX',
-      'pinZ',
-      'pinAt',
-      'panicAt', // when his last panic spell began (its shout)
+      'panicAt', // panic: when his last spell began (its shout)
       // Per man (VARIETY): his reaction time and nerve, as multipliers.
       'react',
       'nerve',
@@ -1443,15 +1439,18 @@
     }
   };
 
-  /* panic (Ivan 2026-12-13, via Kit 7684447085): how long he has been
-     trying to get somewhere and not getting there, as he would know it.
-     The stuck audit's rule, from his side: a move intent whose goal (the
-     one the world accepted) is more than 3 m off, and under 1 m made from
-     where he set out. No move, a hold, arriving or a metre made: he sets out
-     again from here. Read as c.pinned; nothing else uses it. */
+  /* panic (Ivan 2026-12-13, via Kit 7684447085): where he has been while
+     trying to get somewhere, as he would know it, for the soldier panic
+     action to ask whether he is getting there. The stuck audit's rule from
+     his side: one sample a think while he has a move intent whose goal (the
+     one the world accepted) is more than 3 m off; no move, a hold or
+     arriving clears it. Kept for PIN_TRAIL, the audit's 8 s window.
+     Nothing else reads it. */
+  var PIN_TRAIL = 8;
   Runtime.prototype.notePinned = function (i) {
     var f = this.f,
       I = this.i,
+      trails = this.pinTrail || (this.pinTrail = []),
       going = false;
     if (I.move[i]) {
       var gx = f.intentX[i],
@@ -1463,11 +1462,14 @@
       }
       going = dist(f.x[i], f.z[i], gx, gz) > 3;
     }
-    if (!going || dist(f.x[i], f.z[i], f.pinX[i], f.pinZ[i]) >= 1) {
-      f.pinX[i] = f.x[i];
-      f.pinZ[i] = f.z[i];
-      f.pinAt[i] = this.t;
+    if (!going) {
+      trails[i] = null;
+      return;
     }
+    var tr = trails[i] || (trails[i] = []);
+    tr.push({ t: this.t, x: f.x[i], z: f.z[i] });
+    // Keep one sample at or before PIN_TRAIL ago, and everything since.
+    while (tr.length > 1 && tr[1].t <= this.t - PIN_TRAIL) tr.shift();
   };
 
   Runtime.prototype.think = function (i) {

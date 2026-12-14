@@ -26,6 +26,17 @@
     PANIC_SPELL = PANIC_DROP + RUSH_PAUSE,
     PANIC_REACH = 4.7 * RUSH_PAUSE,
     PANIC_VOICE = 30;
+  /* Pinned: trying to get somewhere (a move intent, its goal over 3 m off)
+     for the last w s and under a metre from where he was w s ago: the stuck
+     audit's test over a w s window, from his own trail (Runtime.notePinned).
+     Going there and back counts, as in the audit. */
+  function pinned(c, w) {
+    var tr = c.rt.pinTrail && c.rt.pinTrail[c.i];
+    if (!tr || !tr.length || tr[0].t > c.t - w) return false;
+    var s = tr[0];
+    for (var k = 1; k < tr.length && tr[k].t <= c.t - w; k++) s = tr[k];
+    return dist(c.x, c.z, s.x, s.z) < 1;
+  }
   var teamFiring = Fire.teamFiring;
   var smokeCovers = Fire.smokeCovers;
 
@@ -1163,8 +1174,8 @@
     {
       /* panic (Ivan, 2026-12-13, via Kit 7684447085): pinned under fire. He
          has been trying to get somewhere for PANIC_AFTER, two bolt cycles,
-         without making a metre while rounds come in (c.pinned,
-         Runtime.notePinned). Not a break: his nerve holds and he stays in
+         and is not a metre on from where he was then, while rounds come in
+         (pinned). Not a break: his nerve holds and he stays in
          the fight. He swears out loud, once a spell: men of both sides
          within a shout's range hear him (rt.noise: a friend's voice to his
          own side, a heard track on him to the enemy). He hits the dirt for
@@ -1183,7 +1194,7 @@
         var rt = c.rt;
         if (rt.flags.panic === false) return false;
         if (rt.actionName[c.i] === 'panic') return c.t - rt.f.actionStart[c.i] < PANIC_SPELL;
-        if (!c.underFire || !(c.pinned >= PANIC_AFTER)) return false;
+        if (!c.underFire || !pinned(c, PANIC_AFTER)) return false;
         // medicNerve: a medic going to a man down within 25 m does not stop for fear (as break).
         return !(
           c.role === ROLE.medic &&
