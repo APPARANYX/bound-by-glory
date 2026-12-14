@@ -120,8 +120,7 @@
   /* #879 3e (#944: 45 of the 26 m SC-001 misses were base-of-fire men held by their bound lease in the open, cover in
      reach): a lease holder the support stays met without (module 16 controllerBound.spare), and who is not a named
      supporter of an open covered-maneuver window, may run S1 take-cover, searching out to HOLDER_COVER_RANGE_M.
-     Until the other holders have fired nobody is spare; when he stops being spare the lease claims him again and S1
-     lets go.
+     Before the lease arms nobody is spare; when he stops being spare the lease claims him again and S1 lets go.
      ?coverHolders=0 keeps every holder a moving task. */
   var COVER_HOLDERS = !(
       typeof location !== 'undefined' &&
