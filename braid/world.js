@@ -861,7 +861,11 @@
        world itself uses to plan a path round one (segmentBlocked, 0.55 m). */
     rt.adapter.wayBlocked = function (id, x, z) {
       var b = bodies[id];
-      return b ? terrain.segmentBlocked(b.x, b.z, x, z, 0.55) : false;
+      /* Indoors the walls of the rooms are cover and the doors are near: the
+         straight-way test is for a man outside, who would crawl round a
+         house to a spot behind its wall. (Inside, every spot past a room
+         wall failed it and men who broke lay where they were.) */
+      return b && !terrain.buildingAt(b.x, b.z) ? terrain.segmentBlocked(b.x, b.z, x, z, 0.55) : false;
     };
     rt.adapter.grenadeEscape = function (id, gx, gz) {
       var b = bodies[id];
