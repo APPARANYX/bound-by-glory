@@ -22,7 +22,20 @@
     TRUNK = c3('4a3624'),
     HEDGE = c3('3f5a2e'),
     ROCK = c3('6d6a61'),
-    STONE = c3('7a7568');
+    STONE = c3('7a7568'),
+    EARTH = c3('5b4a37'),
+    CRATER_FLOOR = c3('342a1f');
+  /* #879 item 3b: shell holes, low cover in open ground (SC-001 re-measure: attackers' cover occupancy ~0; #937: 91% of
+     selected slots are under 1.2 m). One attempt per SHELL_HOLE_AREA m², from their own RNG stream, placed last through
+     the #414 passage gap. Represented as a low earth rim: heightAt has no deformation path, so men lie at the rim, not
+     in a dug hole. ?shellHoles=0 places none (scatter as before). */
+  var SHELL_HOLES = !/[?&]shellHoles=(?:0|off|false)(?:&|#|$)/i.test(
+      (root.location && root.location.search) || ''
+    ),
+    SHELL_HOLE_AREA = 4000,
+    SHELL_HOLE_HEIGHT = 0.55,
+    SHELL_HOLE_COVER = 0.4,
+    SHELL_HOLE_PASSAGE = 1.6;
   /* Mature Normandy bocage ranges from tall bank-and-growth masses to roughly 15 ft / 4.57 m.
      Height varies once per generated hedge run; every 3 m terrain-following render chunk in that
      run gets the same height so the runtime coalescer's one LOS/nav/ballistic volume stays exactly
@@ -233,6 +246,30 @@
     m.bakeCurrentTransformIntoVertices();
     m.position.set(x, y + 0.28, z);
     return orientGroundMesh(m, heightAt, x, z, rot, len / 2, 0.275);
+  }
+  /* A shell hole's earth rim and dark floor (procedural; vertex colours on the shared feature material). */
+  function buildShellHole(scene, x, y, z, rimR, heightAt) {
+    var rim = BABYLON.MeshBuilder.CreateTorus(
+      'f',
+      { diameter: rimR * 2, thickness: 0.9, tessellation: 10 },
+      scene
+    );
+    rim.scaling.set(1, SHELL_HOLE_HEIGHT / 0.9, 1);
+    rim.position.set(0, SHELL_HOLE_HEIGHT / 2 - 0.08, 0);
+    rim.bakeCurrentTransformIntoVertices();
+    paint(rim, EARTH);
+    var floor = BABYLON.MeshBuilder.CreateDisc(
+      'f',
+      { radius: Math.max(0.3, rimR - 0.35), tessellation: 10 },
+      scene
+    );
+    floor.rotation.x = Math.PI / 2;
+    floor.position.set(0, 0.04, 0);
+    floor.bakeCurrentTransformIntoVertices();
+    paint(floor, CRATER_FLOOR);
+    var m = BABYLON.Mesh.MergeMeshes([rim, floor], true, true, undefined, false, false) || rim;
+    m.position.set(x, y, z);
+    return orientGroundMesh(m, heightAt, x, z, 0, rimR, rimR);
   }
   function buildWallStub(scene, x, y, z, len, rot, heightAt) {
     var m = box(scene, [len, 1.05, 0.5], STONE, [0, 0.52, 0], [0, rot, 0]);
@@ -676,6 +713,28 @@
       }
     }
 
+    /* #879 item 3b: shell holes. Their own stream, so no existing draw, id or placement decision moves; every attempt
+       draws the same three values, so a rejection draws nothing extra. */
+    if (SHELL_HOLES) {
+      var holeRng = mulberry32((terrainSeed ^ 0x63726174) >>> 0),
+        holes = opts.shellHoleCount || Math.round(area / SHELL_HOLE_AREA);
+      for (i = 0; i < holes; i++) {
+        var hx = (holeRng() - 0.5) * halfW * 2,
+          hz = (holeRng() - 0.5) * keepoutZ * 2,
+          rimR = 1.1 + holeRng() * 0.5,
+          holeCandidate = { shape: 'circle', x: hx, z: hz, radius: rimR, placementRadius: rimR + 0.5 };
+        if (
+          pointBlockedByBuilding(hx, hz, rimR + 0.5) ||
+          !placementAllowed(holeCandidate, SHELL_HOLE_PASSAGE)
+        )
+          continue;
+        var holeFp = addCircle(hx, hz, rimR, 'crater', 'crater-' + physicalSeq++);
+        holeFp.placementRadius = rimR + 0.5;
+        place(buildShellHole(scene, hx, visualHeight(hx, hz), hz, rimR, visualHeight), hx, hz);
+        addObstacle(hx, hz, rimR + 0.2, SHELL_HOLE_COVER, SHELL_HOLE_HEIGHT, 'crater', holeFp.id);
+      }
+    }
+
     obstacles.__physicalFootprints = physical;
     obstacles.__physicalVersion = 4;
 
@@ -718,6 +777,9 @@
     hedgeHeightMin: HEDGE_HEIGHT_MIN,
     hedgeHeightMax: HEDGE_HEIGHT_MAX,
     hedgeChunk: HEDGE_CHUNK,
+    shellHoles: function () {
+      return SHELL_HOLES;
+    },
     footprintOverlap: footprintOverlap,
     placementClear: placementClear,
     roadClear: roadClear,

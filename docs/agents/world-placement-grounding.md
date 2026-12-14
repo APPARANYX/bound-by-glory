@@ -53,6 +53,14 @@ reserve clear approach lanes. Buildings retain their existing exclusion zones.
 A rejected candidate is **omitted**, not shoved into another barrier; the same
 seed produces the same decision with no new RNG draws.
 
+Shell holes (#879 item 3b, `?shellHoles=0` places none) are placed last, one
+attempt per 4,000 m², from their own RNG stream (`terrainSeed ^ 'crat'`), so
+no earlier draw, id or decision moves. Each keeps the #414 1.6 m passage from
+every accepted footprint, roads and the flag corridors, and the building
+keepout. A hole is a low earth rim (physical circle, tactical `height 0.55`,
+`cover 0.4`, `type 'crater'`): terrain has no deformation path, so men lie at
+the rim rather than in a dug hole. `shell-hole-check.js` is the gate.
+
 A continuous hedge consists of touching terrain-prism sections; numerical
 rounding at the shared face does not count as a physical overlap. Distinct
 intersections still fail the seeded geometry regression.
