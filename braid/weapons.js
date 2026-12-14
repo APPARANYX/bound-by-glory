@@ -1,0 +1,269 @@
+/* The weapons BRAID's men carry: each side's issued arm for each squad role.
+ *
+ * The numbers are the main game's, not new ones: battle/weapons.js (STATS per
+ * kind, PROFILES per side, sourced there from FM 23-5/23-45/23-55 and the
+ * German manuals) with the practical ranges and combat groups that
+ * battle/modules/10-effective-ranges.js sets on the kinds. They are copied
+ * here because that file needs Babylon to load; the probe
+ * scripts/probes/braid-weapons-check.js fails if the copies drift.
+ *
+ * What BRAID reads from them:
+ *   magazine, reloadTime  rounds before a reload, and its length (s)
+ *   rof                   aimed trigger pulls a second (semi-automatic, bolt)
+ *   cyclic, burst,        an automatic trigger pull is a burst of burst[0]..
+ *   burstPause            burst[1] rounds at the cyclic rate (rounds a
+ *                         second), then burstPause s to re-lay the gun
+ *   autoWithin            (FG 42) bursts only inside this range, else aimed
+ *                         single rounds at rof
+ *   combatSigmaAt100,     the shooter-and-weapon combat group: one-axis
+ *   rangeDispersion,      Gaussian sigma in m at 100 m, widening past
+ *   falloffStart, range,  falloffStart by up to rangeDispersion at range;
+ *   burstClimb            each later round of a burst lands wider
+ *   damage                wound severity of a torso hit (the rifle's 55 is
+ *                         BRAID's own wound table)
+ *
+ * hitScale() is how much a round from this weapon is worth against a man,
+ * relative to an aimed rifle round at the same range: the chance its combat
+ * group puts it on a standing man (0.5 m by 1.75 m, aimed at his middle)
+ * over the rifle's chance. The rifle is 1 at every range, so BRAID's own hit
+ * model (calibrated on the rifle) is unchanged for riflemen.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.BraidWeapons = factory();
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  // battle/weapons.js STATS (the kinds BRAID's roles carry).
+  var STATS = {
+    rifle: {
+      label: 'M1-pattern rifle',
+      damage: 55,
+      power: 1,
+      rof: 0.95,
+      range: 140,
+      falloffStart: 85,
+      accuracy: 0.8,
+      suppressive: false,
+      magazine: 8,
+      reloadTime: 2.6
+    },
+    carbine: {
+      label: 'carbine',
+      damage: 38,
+      power: 0.62,
+      rof: 1.35,
+      range: 110,
+      falloffStart: 65,
+      accuracy: 0.76,
+      suppressive: false,
+      magazine: 15,
+      reloadTime: 2.25
+    },
+    smg: {
+      label: 'submachine gun',
+      damage: 32,
+      power: 0.55,
+      rof: 2.4,
+      cyclic: 10,
+      burst: [3, 5],
+      burstPause: 0.75,
+      burstClimb: 0.12,
+      range: 90,
+      falloffStart: 45,
+      accuracy: 0.62,
+      suppressive: false,
+      magazine: 30,
+      reloadTime: 2.6
+    },
+    lmg: {
+      label: 'light machine gun',
+      damage: 55,
+      power: 1,
+      rof: 3.4,
+      cyclic: 10,
+      burst: [4, 7],
+      burstPause: 0.95,
+      burstClimb: 0.09,
+      range: 165,
+      falloffStart: 100,
+      accuracy: 0.52,
+      suppressive: true,
+      magazine: 250,
+      reloadTime: 6.5
+    }
+  };
+  // battle/modules/10-effective-ranges.js EFFECTIVE, set on the kinds above.
+  var EFFECTIVE = {
+    rifle: { range: 450, falloffStart: 300, combatSigmaAt100: 0.095, rangeDispersion: 0.45 },
+    carbine: { range: 250, falloffStart: 160, combatSigmaAt100: 0.14, rangeDispersion: 0.5 },
+    lmg: { range: 500, falloffStart: 300, combatSigmaAt100: 0.26, rangeDispersion: 0.5 },
+    smg: { range: 150, falloffStart: 85, combatSigmaAt100: 0.3, rangeDispersion: 0.65 }
+  };
+  // battle/weapons.js PROFILES: what each side issued for a kind.
+  var PROFILES = {
+    us: {
+      rifle: { model: 'm1-garand', label: 'M1 Garand', magazine: 8, rof: 0.95, reloadTime: 2.4 },
+      smg: {
+        model: 'thompson',
+        label: 'Thompson M1A1',
+        magazine: 30,
+        cyclic: 11.7,
+        burst: [3, 5],
+        burstClimb: 0.14,
+        selector: ['auto', 'semi'],
+        damage: 34,
+        power: 0.6
+      },
+      lmg: {
+        model: 'm1919a6',
+        label: 'Browning M1919A6',
+        magazine: 250,
+        cyclic: 8,
+        burst: [4, 6],
+        burstPause: 0.95,
+        burstClimb: 0.07,
+        reloadTime: 7.5
+      },
+      carbine: { model: 'm1-carbine', label: 'M1 Carbine', magazine: 15 }
+    },
+    ge: {
+      rifle: { model: 'kar98k', label: 'Karabiner 98k', magazine: 5, rof: 0.5, reloadTime: 3.2 },
+      smg: {
+        model: 'mp40',
+        label: 'MP 40',
+        magazine: 32,
+        cyclic: 9.2,
+        burst: [3, 6],
+        burstClimb: 0.08,
+        damage: 30,
+        power: 0.5
+      },
+      lmg: {
+        model: 'mg42',
+        label: 'MG 42',
+        magazine: 250,
+        cyclic: 20,
+        burst: [5, 8],
+        burstPause: 1.0,
+        burstClimb: 0.12,
+        reloadTime: 6.0
+      },
+      carbine: {
+        model: 'fg42',
+        label: 'FG 42',
+        damage: 55,
+        power: 1,
+        magazine: 20,
+        carried: 160,
+        rof: 0.9,
+        cyclic: 12.5,
+        burst: [3, 5],
+        burstPause: 0.9,
+        burstClimb: 0.2,
+        autoWithin: 50,
+        selector: ['semi', 'auto'],
+        range: 450,
+        falloffStart: 300,
+        accuracy: 0.78,
+        combatSigmaAt100: 0.11,
+        rangeDispersion: 0.45,
+        reloadTime: 2.6
+      }
+    }
+  };
+  /* BRAID's squad roles (tactics/core ROLE: rifleman 0, gunner 1, scout 2,
+     sergeant 3, medic 4) to the main game's kinds; the medic is unarmed.
+     The same map as braid/audio.js WEAPON. */
+  var ROLE_KIND = { 0: 'rifle', 1: 'lmg', 2: 'carbine', 3: 'smg' };
+  var SIDES = ['us', 'ge'];
+  /* The main game's combat calibration (14-z-ballistic-raycast: x1.65 with
+     projectile flight, its default), a gunner on his bipod (x0.72 when set
+     up) and muzzle climb held to half by a bipod or lying flat. */
+  var COMBAT = 1.65,
+    BIPOD = 0.72,
+    BRACED_CLIMB = 0.5;
+  // A standing man, aimed at his middle: half his width and half his height (m).
+  var HALF_W = 0.25,
+    HALF_H = 0.875;
+
+  function kindStats(kind) {
+    var s = {},
+      k;
+    for (k in STATS[kind]) s[k] = STATS[kind][k];
+    for (k in EFFECTIVE[kind]) s[k] = EFFECTIVE[kind][k];
+    return s;
+  }
+  /* The weapon a man of this side (0 US, 1 GE) and role is issued, or null
+     for the medic. A fresh object each time: the profile over its kind. */
+  function issue(side, role) {
+    var kind = ROLE_KIND[role];
+    if (!kind) return null;
+    var w = kindStats(kind),
+      over = PROFILES[SIDES[side] || 'us'][kind] || {};
+    for (var k in over) w[k] = over[k];
+    w.kind = kind;
+    w.auto = !!(w.cyclic > 0 && w.burst);
+    return w;
+  }
+  // The model name only (sounds, stats), for a role.
+  function model(side, role) {
+    var w = issue(side, role);
+    return w ? w.model : null;
+  }
+
+  function erf(x) {
+    // Abramowitz and Stegun 7.1.26 (error under 1.5e-7).
+    var s = x < 0 ? -1 : 1;
+    x = Math.abs(x);
+    var t = 1 / (1 + 0.3275911 * x),
+      y =
+        1 -
+        ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) *
+          t *
+          Math.exp(-x * x);
+    return s * y;
+  }
+  // The group's one-axis spread (m) at d m, for the round'th round of a burst.
+  function sigmaAt(w, d, round, braced) {
+    var s = (w.combatSigmaAt100 / 100) * d * COMBAT;
+    if (braced && w.kind === 'lmg') s *= BIPOD;
+    if (round > 0 && w.burstClimb > 0) s *= 1 + round * w.burstClimb * (braced ? BRACED_CLIMB : 1);
+    if (d > w.falloffStart) {
+      var f = (d - w.falloffStart) / Math.max(1, w.range - w.falloffStart);
+      s *= 1 + Math.min(1, Math.max(0, f)) * (w.rangeDispersion || 0);
+    }
+    return s;
+  }
+  function onMan(sigma) {
+    if (sigma <= 1e-9) return 1;
+    var k = Math.SQRT2 * sigma;
+    return erf(HALF_W / k) * erf(HALF_H / k);
+  }
+  var RIFLE = kindStats('rifle');
+  RIFLE.kind = 'rifle';
+  /* A round from w at d m (the round'th of its burst, braced: prone and
+     still), against an aimed rifle round at the same range. */
+  function hitScale(w, d, round, braced) {
+    var mine = onMan(sigmaAt(w, d, round || 0, !!braced)),
+      rifle = onMan(sigmaAt(RIFLE, d, 0, false));
+    return rifle > 0 ? mine / rifle : 1;
+  }
+  // Does a trigger pull at d m fire a burst?
+  function burstAt(w, d) {
+    return !!(w && w.auto && (w.autoWithin == null || d <= w.autoWithin));
+  }
+
+  return {
+    STATS: STATS,
+    EFFECTIVE: EFFECTIVE,
+    PROFILES: PROFILES,
+    ROLE_KIND: ROLE_KIND,
+    RIFLE_DAMAGE: STATS.rifle.damage,
+    issue: issue,
+    model: model,
+    hitScale: hitScale,
+    burstAt: burstAt,
+    sigmaAt: sigmaAt
+  };
+});
