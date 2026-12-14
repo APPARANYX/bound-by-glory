@@ -1,0 +1,245 @@
+/* #879 3c: SC-001 episodes, and why a man with usable cover in reach is not in it 10 s later. Observe only.
+   Kit's SC-001 proxy (#858): every second, an episode starts for a live man with a target, not in cover, not embarked,
+   with BattleCoverPositions.candidates(man, sim, target, R) > 0, at most one per man per 60 s, at R = 26 m and 50 m.
+   It is followed for 10 s and ends as one outcome:
+     in-cover                prone cover potential at his position <= 0.88 (the soldier mind's own test)
+     died
+     bounding:<own|controller> <m to go>   still bound to a slot when the window ends
+     at-slot-not-cover:<own|controller>    reached the slot he was bound to, but it fails the 0.88 test there
+     left-slot:<state>       was bound to a slot (or take-cover chose one) in the window, and is no longer bound to it
+                             nor at it
+     search-failed:<class>   take-cover searched and every search failed (no-candidate, blocked-late, unlock-single,
+                             unlock-pair, locked; the commonest)
+     pre-gated:<gate>        take-cover was stopped only by its pre-gates (reloading, has-claim, state, cadence...)
+     not-attempted:<state> <reason>   take-cover never ran: a controller task, a reaction or a retreat held him
+   The take-cover events come from Engagement's observe-only BattleCoverEligibilityObserver, which this probe chains
+   (any observer already installed, such as the cover-eligibility probe's, keeps receiving every call). */
+(function (root) {
+  var RADII = [26, 50],
+    FOLLOW_S = 10,
+    GAP_S = 60,
+    USEFUL = 0.88,
+    AT_SLOT_M = 1.5,
+    c,
+    perR,
+    events,
+    mine,
+    prev;
+  function bump(map, key) {
+    map[key] = (map[key] || 0) + 1;
+  }
+  function inCover(s, sim) {
+    var F = root.BattleObstacleField,
+      p = s.root && s.root.position;
+    return !!(F && p && F.coverPotentialAt(sim.obstacles, p.x, p.z) <= USEFUL);
+  }
+  function embarked(s) {
+    var T = root.BattleSquadTransport;
+    return !!(T && T.carrierId && T.carrierId(s) != null);
+  }
+  function classOf(tally) {
+    var cc = tally && tally.cooc,
+      out = (tally && tally.outcome) || '';
+    if (out === 'selected' || out === 'incumbent-preferred') return 'selected';
+    if (!cc) return 'unclassed';
+    if (!cc.candidates) return 'no-candidate';
+    if (cc.geometricPass) return 'blocked-late';
+    if (Object.keys(cc.single || {}).length) return 'unlock-single';
+    if (Object.keys(cc.pair || {}).length) return 'unlock-pair';
+    return 'locked';
+  }
+  function observe(s, battle, stage, code, tally) {
+    if (typeof prev === 'function') prev(s, battle, stage, code, tally);
+    var list = events.get(s);
+    if (!list) events.set(s, (list = []));
+    list.push({
+      t: +battle.time || 0,
+      stage: String(stage),
+      code: stage === 'search' ? classOf(tally) : String(code)
+    });
+    while (list.length && list[0].t < (+battle.time || 0) - FOLLOW_S - 2) list.shift();
+  }
+  /* Chain onto whatever observer is installed now; re-checked each sample in case a later probe replaced it. The
+     runner starts every probe before the first step, so at most that first 0.15 s step's calls miss this one. */
+  function install() {
+    if (root.BattleCoverEligibilityObserver === mine) return;
+    prev = root.BattleCoverEligibilityObserver;
+    root.BattleCoverEligibilityObserver = mine;
+  }
+  function stateLabel(s) {
+    var e = s.eng || {},
+      why = String((e.transition && e.transition.reason) || e.moveReason || '');
+    return (e.state || '?') + ' ' + why.slice(0, 32);
+  }
+  function commonest(map) {
+    var best = null;
+    Object.keys(map).forEach(function (k) {
+      if (best == null || map[k] > map[best]) best = k;
+    });
+    return best;
+  }
+  function bucket(m) {
+    return m < 5 ? '<5m' : m < 15 ? '5-15m' : m < 30 ? '15-30m' : '30m+';
+  }
+  function close(r, ep, s, sim, outcome) {
+    var side = (r.bySide[s.faction] = r.bySide[s.faction] || {
+      episodes: 0,
+      inCover: 0,
+      died: 0,
+      causes: {}
+    });
+    r.episodes++;
+    side.episodes++;
+    if (outcome === 'in-cover') {
+      r.inCover++;
+      side.inCover++;
+      var dt = ep.coverAt - ep.at;
+      bump(r.timeToCover, dt < 2 ? '<2s' : dt < 5 ? '2-5s' : '5-10s');
+    } else if (outcome === 'died') {
+      r.died++;
+      side.died++;
+    } else {
+      bump(r.causes, outcome);
+      bump(side.causes, outcome);
+    }
+  }
+  function ownBound(e) {
+    return String(e.moveReason || '').indexOf('soldier-skill:take-cover') === 0;
+  }
+  /* The last slot he was bound to inside the window. */
+  function trackSlot(ep, s) {
+    var e = s.eng || {},
+      cv = e.cover;
+    if (e.state === 'bound' && cv) ep.slot = { x: cv.x, z: cv.z, own: ownBound(e) };
+  }
+  function cause(ep, s, sim) {
+    var e = s.eng || {},
+      cv = e.cover,
+      p = s.root.position;
+    if (e.state === 'bound' && cv)
+      return (
+        'bounding:' + (ownBound(e) ? 'own' : 'controller') + ' ' + bucket(Math.hypot(p.x - cv.x, p.z - cv.z))
+      );
+    if (ep.slot) {
+      if (Math.hypot(p.x - ep.slot.x, p.z - ep.slot.z) < AT_SLOT_M)
+        return 'at-slot-not-cover:' + (ep.slot.own ? 'own' : 'controller');
+      return 'left-slot:' + (e.state || '?');
+    }
+    var list = (events.get(s) || []).filter(function (x) {
+        return x.t >= ep.at - 1e-6 && x.t <= ep.at + FOLLOW_S + 1e-6;
+      }),
+      searches = {},
+      gates = {},
+      selected = false;
+    list.forEach(function (x) {
+      if (x.stage === 'search') {
+        if (x.code === 'selected') selected = true;
+        else bump(searches, x.code);
+      } else bump(gates, x.code);
+    });
+    if (selected) return 'left-slot:' + (e.state || '?');
+    if (Object.keys(searches).length) return 'search-failed:' + commonest(searches);
+    var real = Object.keys(gates).filter(function (k) {
+      return k !== 'cadence';
+    });
+    if (real.length) {
+      var g = {};
+      real.forEach(function (k) {
+        g[k] = gates[k];
+      });
+      return 'pre-gated:' + commonest(g);
+    }
+    if (gates.cadence) return 'pre-gated:cadence';
+    return 'not-attempted:' + commonest(ep.states);
+  }
+  (root.BattleProbes = root.BattleProbes || {})['sc001-episodes'] = {
+    every: 1,
+    start: function () {
+      c = { followSeconds: FOLLOW_S, byRadius: {} };
+      perR = RADII.map(function (R) {
+        var r = (c.byRadius[R + 'm'] = {
+          episodes: 0,
+          inCover: 0,
+          died: 0,
+          causes: {},
+          timeToCover: {},
+          bySide: {}
+        });
+        return { R: R, r: r, open: new Map(), last: new Map() };
+      });
+      events = new Map();
+      mine = observe;
+      prev = null;
+      install();
+    },
+    sample: function (sim) {
+      install();
+      var all = root.BattleModules.unitsFor(sim),
+        now = +sim.time || 0;
+      for (var i = 0; i < all.length; i++) {
+        var s = all[i];
+        if (!s || !s.root) continue;
+        for (var k = 0; k < perR.length; k++) {
+          var q = perR[k],
+            ep = q.open.get(s);
+          if (ep) {
+            if (s.dead) {
+              close(q.r, ep, s, sim, 'died');
+              q.open.delete(s);
+              continue;
+            }
+            if (inCover(s, sim)) {
+              ep.coverAt = now;
+              close(q.r, ep, s, sim, 'in-cover');
+              q.open.delete(s);
+              continue;
+            }
+            bump(ep.states, stateLabel(s));
+            trackSlot(ep, s);
+            if (now - ep.at >= FOLLOW_S - 1e-6) {
+              close(q.r, ep, s, sim, cause(ep, s, sim));
+              q.open.delete(s);
+            }
+            continue;
+          }
+          if (s.dead || !s.target || s.target.dead || embarked(s)) continue;
+          if (q.last.has(s) && now - q.last.get(s) < GAP_S) continue;
+          if (inCover(s, sim)) continue;
+          var C = root.BattleCoverPositions,
+            cands = C && C.candidates ? C.candidates(s, sim, s.target, q.R) : [];
+          if (!cands || !cands.length) continue;
+          q.last.set(s, now);
+          var states = {},
+            fresh = { at: now, states: states };
+          bump(states, stateLabel(s));
+          trackSlot(fresh, s);
+          q.open.set(s, fresh);
+        }
+      }
+    },
+    report: function (sim) {
+      perR.forEach(function (q) {
+        q.r.openAtEnd = q.open.size;
+        Object.keys(q.r.bySide).forEach(function (f) {
+          var side = q.r.bySide[f];
+          side.causes = top(side.causes, 10);
+        });
+        q.r.causes = top(q.r.causes, 16);
+      });
+      if (root.BattleCoverEligibilityObserver === mine) root.BattleCoverEligibilityObserver = prev || null;
+      return c;
+    }
+  };
+  function top(map, k) {
+    var out = {};
+    Object.keys(map)
+      .sort(function (a, b) {
+        return map[b] - map[a];
+      })
+      .slice(0, k)
+      .forEach(function (key) {
+        out[key] = map[key];
+      });
+    return out;
+  }
+})(window);
