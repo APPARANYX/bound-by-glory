@@ -196,6 +196,7 @@
     SHADE_WISP = !/[?&]shadeWisp=(0|false|off)(&|$)/i.test(location.search),
     // mistAlpha (Ivan 2026-12-14): the shade half see-through in the mist's gaps. ?mistAlpha=0: opaque throughout.
     MIST_ALPHA = !/[?&]mistAlpha=(0|false|off)(&|$)/i.test(location.search),
+    MIST_OPACITY = 0.9,
     MIST_BLUR = !/[?&]mistBlur=(0|false|off)(&|$)/i.test(location.search),
     MIST_GAP = 0.5,
     /* shadeHeight (Ivan 2026-12-14): an object lower than his eye (by
@@ -2315,8 +2316,11 @@
         ag.fillStyle = 'rgba(0,0,0,' + MIST_GAP + ')';
         ag.fillRect(0, 0, w, h);
         drawDriftFog(ag, M, (1 - MIST_GAP) / 0.46);
+        /* Ivan 2026-12-14: the whole mist overlay 10% lighter (MIST_OPACITY). */
         og.globalCompositeOperation = 'destination-in';
+        og.globalAlpha = MIST_OPACITY;
         og.drawImage(am, 0, 0);
+        og.globalAlpha = 1;
       }
       var sm = SHADE_FOG && SHADE_WISP ? wispMask(soft, w, h, M) : soft;
       og.globalCompositeOperation = 'destination-in';
