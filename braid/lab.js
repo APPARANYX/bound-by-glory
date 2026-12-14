@@ -1949,7 +1949,8 @@
       far = Math.max(SIGHT, Math.hypot(VW, VH) / fps.ppm) + 40,
       polys = [],
       inside = null;
-    for (var k = 0; k < fogHouses.list.length; k++) {
+    // ?houseShadow=0 still means no house darkness: then only the other objects cast.
+    for (var k = 0; HOUSE_SHADOW && k < fogHouses.list.length; k++) {
       var B = fogHouses.list[k];
       if (Math.hypot(B.x - ex, B.z - ez) > far) continue;
       if (Fog.inRoom(B, ex, ez)) inside = Fog.roomView(B, ex, ez, far, true);
