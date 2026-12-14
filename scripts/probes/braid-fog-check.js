@@ -393,27 +393,29 @@ check('spotting: a man behind a wall in a battle shows less than in the open', f
   assert.ok(tried > 0, 'some walls stand between');
   assert.equal(less, tried);
 });
-/* Fog shade (Ivan, 2026-12-14): for every kind of caster, a point outside
-   it is in its shade exactly when the line from the eye to the point
-   crosses it (by the caster's outline: rectangles full size, round ones at
-   0.82 of a hedge's radius, 0.9 of rubble's, 16-sided); a point inside it
-   is shaded exactly when it lies past the line between the two points the
-   grazing lines touch (the shade starts mid object); an eye inside casts
-   none; holes, trenches and houses are not casters. */
-// The two outline points the lines from the eye graze (widest angles either side of the centre).
-function grazing(poly, ex, ez, f) {
-  var c = Math.atan2(f.z - ez, f.x - ex),
-    lo = null,
-    hi = null,
-    alo = Infinity,
-    ahi = -Infinity;
-  poly.forEach(function (v) {
-    var a = Math.atan2(v[1] - ez, v[0] - ex) - c;
-    a = Math.atan2(Math.sin(a), Math.cos(a));
-    if (a < alo) (alo = a), (lo = v);
-    if (a > ahi) (ahi = a), (hi = v);
-  });
-  return [lo, hi];
+/* Fog shade (Ivan, 2026-12-14): for every kind of caster, a point is in
+   its shade exactly when the line from the eye to it crosses the caster's
+   midline: a wall's or hedgerow's centre line along its longer side, a
+   round one's diameter across the line of sight (0.82 of a hedge's radius,
+   0.9 of rubble's). An eye inside the caster (16-sided outline) casts none;
+   holes, trenches and houses are not casters. */
+function midOf(f, ex, ez) {
+  if (f.hw != null) {
+    var co = Math.cos(f.a || 0),
+      si = Math.sin(f.a || 0),
+      lx = f.hw >= f.hd ? f.hw : 0,
+      lz = f.hw >= f.hd ? 0 : f.hd;
+    return [
+      [f.x - lx * co + lz * si, f.z - lx * si - lz * co],
+      [f.x + lx * co - lz * si, f.z + lx * si + lz * co]
+    ];
+  }
+  var r = f.r * (f.type === 'hedge' ? 0.82 : 0.9),
+    a = Math.atan2(f.z - ez, f.x - ex) + Math.PI / 2;
+  return [
+    [f.x - Math.cos(a) * r, f.z - Math.sin(a) * r],
+    [f.x + Math.cos(a) * r, f.z + Math.sin(a) * r]
+  ];
 }
 function segCrossesPoly(ax, az, bx, bz, poly) {
   function cross(o, p, q) {
@@ -450,11 +452,12 @@ function outlineOf(f) {
   }
   return v;
 }
-check('fog shade: shaded exactly when the line crosses the caster', function () {
+check('fog shade: shaded exactly when the line crosses the midline', function () {
   var R = rng(905),
     casters = [
       { type: 'cwall', x: 0, z: 0, hw: 6, hd: 0.4, a: 0.3, h: 1.2 },
       { type: 'hedgerow', x: 0, z: 0, hw: 20, hd: 1.6, a: -1.1, h: 2 },
+      { type: 'cwall', x: 0, z: 0, hw: 0.5, hd: 4, a: 0.9, h: 1.2 },
       { type: 'hedge', x: 0, z: 0, r: 3.5, h: 5 },
       { type: 'wall', x: 0, z: 0, r: 2, h: 0.9 }
     ],
@@ -468,30 +471,17 @@ check('fog shade: shaded exactly when the line crosses the caster', function () 
         assert.equal(Fog.shade(f, ex, ez, FAR), null, f.type + ': an eye inside casts none');
         continue;
       }
-      var g = grazing(poly, ex, ez, f);
-      for (var ip = 0; ip < 20; ip++) {
-        // A point inside the caster: shaded exactly when past the grazing chord.
-        var u = R(),
-          w2 = R(),
-          a = poly[Math.floor(R() * poly.length)],
-          b = poly[Math.floor(R() * poly.length)],
-          px = f.x * (1 - u) + (a[0] * (1 - w2) + b[0] * w2) * u * 0.98,
-          pz = f.z * (1 - u) + (a[1] * (1 - w2) + b[1] * w2) * u * 0.98;
-        if (!Fog.inAny([poly], px, pz)) continue;
-        var wantIn = segCrossesPoly(ex, ez, px, pz, g),
-          gotIn = Fog.shaded([f], ex, ez, px, pz, FAR);
-        if (Math.abs((g[1][0] - g[0][0]) * (pz - g[0][1]) - (g[1][1] - g[0][1]) * (px - g[0][0])) < 1e-6)
-          continue;
-        assert.equal(gotIn, wantIn, f.type + ' inside point ' + px.toFixed(2) + ',' + pz.toFixed(2));
-        n++;
-      }
-      for (var p = 0; p < 20; p++) {
-        var x = (R() - 0.5) * 160,
-          z = (R() - 0.5) * 160;
+      var m = midOf(f, ex, ez);
+      for (var p = 0; p < 40; p++) {
+        // Half the points near the caster (across its midline), half anywhere.
+        var near = p % 2 === 0,
+          x = near ? (R() - 0.5) * 2 * (f.hw || f.r) : (R() - 0.5) * 160,
+          z = near ? (R() - 0.5) * 2 * (f.hw || f.r) : (R() - 0.5) * 160;
         if (Math.hypot(x - ex, z - ez) > FAR - 10) continue;
-        var want = Fog.inAny([poly], x, z)
-            ? segCrossesPoly(ex, ez, x, z, g)
-            : segCrossesPoly(ex, ez, x, z, poly),
+        // On the midline itself (within a millimetre) either answer is right.
+        if (Math.abs((m[1][0] - m[0][0]) * (z - m[0][1]) - (m[1][1] - m[0][1]) * (x - m[0][0])) < 1e-3)
+          continue;
+        var want = segCrossesPoly(ex, ez, x, z, m),
           got = Fog.shaded([f], ex, ez, x, z, FAR);
         assert.equal(
           got,

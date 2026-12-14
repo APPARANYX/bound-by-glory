@@ -174,9 +174,9 @@
        edges, all round him. ?fogShade=0: houses only, half dark, in his
        cone only, hard edged (houseShadow as it was). */
     FOG_SHADE = !/[?&]fogShade=(0|false|off)(&|$)/i.test(location.search),
-    /* coneBlur (Ivan, 2026-12-14): his focus cone's edges are feathered
-       and the ground outside it (behind him) is blurred as well as dark.
-       ?coneBlur=0: a hard-edged dark wedge, nothing blurred. */
+    /* coneBlur (Ivan, 2026-12-14): the ground outside his focus cone
+       (behind him) is blurred, not darkened, fading in outward from the
+       cone's edge. ?coneBlur=0: a hard-edged dark wedge, nothing blurred. */
     CONE_BLUR = !/[?&]coneBlur=(0|false|off)(&|$)/i.test(location.search),
     /* blastWarp (Ivan, 2026-12-14): a grenade bursting throws a ring of
        warped air out from it, the ground seen through it bent, for its
@@ -2010,12 +2010,11 @@
     ctx.drawImage(soft, -M, -M, w / LOW, h / LOW);
     ctx.restore();
   }
-  /* coneBlur: outside his focus cone the ground is dark (as drawBlind) and
-     blurred, the cone's edges feathered: the screen as drawn so far,
-     shrunk by halves to an eighth and blurred once more, darkened, and
-     laid over it through the feathered mask of the ground outside his
-     cone (less his own place, 2.5 m). In the cone past 112 m: dimmer, as
-     drawBlind. */
+  /* coneBlur: outside his focus cone the ground is blurred: the screen
+     as drawn so far, shrunk by halves to an eighth and blurred once more,
+     laid over it through a feathered mask of the ground outside his cone
+     (less his own place, 2.5 m) that starts at the cone's edge and is full
+     a feather out. In the cone past 112 m: dimmer, as drawBlind. */
   function drawBlindSoft() {
     var far = Math.hypot(VW, VH) * 2,
       a0 = -Math.PI / 2 - FOCUS_HALF,
@@ -2024,20 +2023,25 @@
       M = coneFeatherPx() * 2,
       w = Math.ceil((VW + 2 * M) * LOW),
       h = Math.ceil((VH + 2 * M) * LOW);
-    // The mask: everything but the cone and his own place.
-    var mask = lowCanvas('blindMask', w, h),
+    /* The mask: everything but the cone and his own place, both widened by
+       the feather (Ivan 2026-12-14: the fade runs outward from the cone's
+       edge, the cone itself stays sharp). The wedge's sides move out by
+       the feather when its point moves back by feather / sin(half angle). */
+    var fr = coneFeatherPx(),
+      ay2 = fps.ay + fr / Math.sin(FOCUS_HALF),
+      mask = lowCanvas('blindMask', w, h),
       g = mask.getContext('2d');
     g.setTransform(LOW, 0, 0, LOW, M * LOW, M * LOW);
     g.fillStyle = '#000';
     g.beginPath();
     g.rect(-M, -M, VW + 2 * M, VH + 2 * M);
-    g.moveTo(fps.ax, fps.ay);
-    g.arc(fps.ax, fps.ay, far, a0, a1);
+    g.moveTo(fps.ax, ay2);
+    g.arc(fps.ax, ay2, far, a0, a1);
     g.closePath();
     g.fill('evenodd');
     g.globalCompositeOperation = 'destination-out';
     g.beginPath();
-    g.arc(fps.ax, fps.ay, 2.5 * scale, 0, Math.PI * 2);
+    g.arc(fps.ax, fps.ay, 2.5 * scale + fr, 0, Math.PI * 2);
     g.fill();
     g.globalCompositeOperation = 'source-over';
     var soft = blurLow(
@@ -2061,14 +2065,12 @@
     }
     var layer = lowCanvas('blindLayer', w, h),
       lg = layer.getContext('2d');
-    lg.fillStyle = '#060805';
-    lg.fillRect(0, 0, w, h); // past the screen's edge: dark, not clear
+    // Past the screen's edge: the screen stretched over it, so the blur does not darken the edges.
+    lg.drawImage(src, 0, 0, sw, shh, 0, 0, w, h);
     lg.drawImage(src, 0, 0, sw, shh, M * LOW, M * LOW, VW * LOW, VH * LOW);
     var blurred = blurLow(layer, lowCanvas('blindTmp2', w, h), lowCanvas('blindBlur', w, h), 1.5),
       bg = blurred.getContext('2d');
-    // Darkened as drawBlind's .58, then kept only where the soft mask is.
-    bg.fillStyle = 'rgba(6,8,5,.58)';
-    bg.fillRect(0, 0, w, h);
+    // Blur only, no tint (Ivan 2026-12-14): kept only where the soft mask is.
     bg.globalCompositeOperation = 'destination-in';
     bg.drawImage(soft, 0, 0);
     bg.globalCompositeOperation = 'source-over';

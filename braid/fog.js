@@ -307,41 +307,33 @@
     }
     return area(v) < 0 ? v.reverse() : v;
   }
+  /* The line the shade starts on (Ivan 2026-12-14): the object's midline
+     along its length. A wall or hedgerow: its centre line end to end (the
+     longer side). A round one (hedge, tree, rubble): its diameter across
+     the line of sight. So the near half of it shows and its far half fades
+     into the shade. */
+  function midline(f, ex, ez) {
+    if (f.hw != null)
+      return f.hw >= f.hd ? [world(f, -f.hw, 0), world(f, f.hw, 0)] : [world(f, 0, -f.hd), world(f, 0, f.hd)];
+    var r = f.r * (f.type === 'hedge' ? 0.82 : 0.9),
+      dx = f.x - ex,
+      dz = f.z - ez,
+      d = Math.hypot(dx, dz) || 1,
+      px = (-dz / d) * r,
+      pz = (dx / d) * r;
+    return [
+      [f.x - px, f.z - pz],
+      [f.x + px, f.z + pz]
+    ];
+  }
   /* What caster f hides from the eye (ex, ez), out to far metres, as one
-     polygon: from the line between the two points where the lines that
-     graze it touch it (through the middle of the object, Ivan 2026-12-14:
-     the shade starts mid object, so its far half fades into it), then an
-     arc at far metres between the grazing lines. Wound like shadow()'s
-     quads. null if he is inside it (he sees out of a hedge he stands
-     in). */
+     polygon: its midline, then an arc at far metres between the lines from
+     the eye through the midline's ends (extrude). Wound like shadow()'s
+     quads. null if he is inside it (he sees out of a hedge he stands in). */
   function shade(f, ex, ez, far) {
-    var v = outline(f),
-      n = v.length,
-      back = [];
-    for (var k = 0; k < n; k++) {
-      var a = v[k],
-        b = v[(k + 1) % n];
-      // Counter-clockwise: the outward normal of a->b is (dz, -dx). Facing away when the eye is behind it.
-      back.push((b[1] - a[1]) * (ex - a[0]) - (b[0] - a[0]) * (ez - a[1]) < 0);
-    }
-    var i0 = -1;
-    for (var j = 0; j < n; j++) if (back[j] && !back[(j + n - 1) % n]) i0 = j;
-    if (i0 < 0) return null; // every edge faces away (inside) or none does
-    // The two points where the grazing lines touch it; the shade starts on the line between them, mid object.
-    var c = 0;
-    while (c < n && back[(i0 + c) % n]) c++;
-    var first = v[i0],
-      last = v[(i0 + c) % n],
-      chain = [first, last],
-      aa = Math.atan2(first[1] - ez, first[0] - ex),
-      ab = Math.atan2(last[1] - ez, last[0] - ex),
-      span = Math.atan2(Math.sin(aa - ab), Math.cos(aa - ab)),
-      steps = Math.max(1, Math.ceil(Math.abs(span) / (Math.PI / 12)));
-    for (var s = 0; s <= steps; s++) {
-      var t = ab + (span * s) / steps;
-      chain.push([ex + Math.cos(t) * far, ez + Math.sin(t) * far]);
-    }
-    return area(chain) < 0 ? chain.reverse() : chain;
+    if (inPoly(outline(f), ex, ez)) return null;
+    var m = midline(f, ex, ez);
+    return extrude([ex, ez], m[0], m[1], far);
   }
   // For checks: is (x, z) in the fog shade of these casters, from the eye (ex, ez)?
   function shaded(casters, ex, ez, x, z, far) {
@@ -408,6 +400,7 @@
     hidden: hidden,
     shadeCasters: shadeCasters,
     shade: shade,
+    midline: midline,
     shaded: shaded,
     inAny: inAny,
     sightQuality: sightQuality,
