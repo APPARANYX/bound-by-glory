@@ -183,6 +183,9 @@
     CONE_BLUR = !/[?&]coneBlur=(0|false|off)(&|$)/i.test(location.search),
     // coneGrey (Ivan 2026-12-14): outside the cone the colour drains with distance from its edge. ?coneGrey=0: colour kept.
     DESATURATE = !/[?&]coneGrey=(0|false|off)(&|$)/i.test(location.search),
+    // shadeLook (Ivan 2026-12-14): the fog shade shows what is behind it blurred, grey, 90% black. ?shadeLook=0: opaque.
+    SHADE_LOOK = !/[?&]shadeLook=(0|false|off)(&|$)/i.test(location.search),
+    SHADE_BLACK = 0.9,
     /* blastWarp (Ivan, 2026-12-14): a grenade bursting throws a ring of
        warped air out from it, the ground seen through it bent, for its
        first half second. ?blastWarp=0: the flash and ring only. */
@@ -2011,11 +2014,28 @@
         }
       g.fill('nonzero');
     }
-    var soft = blurLow(mask, lowCanvas('shadeTmp', w, h), lowCanvas('shadeSoft', w, h), featherPx() * LOW);
+    var soft = blurLow(mask, lowCanvas('shadeTmp', w, h), lowCanvas('shadeSoft', w, h), featherPx() * LOW),
+      out = soft;
+    /* shadeLook (Ivan 2026-12-14): in the shade, what is behind shows
+       through heavily blurred (about 3 m), fully grey, under 90% black.
+       ?shadeLook=0: the opaque shade. */
+    if (SHADE_LOOK) {
+      out = sceneLow('shade', w, h, M, Math.max(4, 3 * scale * LOW), 3);
+      var og = out.getContext('2d');
+      og.globalCompositeOperation = 'saturation';
+      og.fillStyle = '#808080';
+      og.fillRect(0, 0, w, h);
+      og.globalCompositeOperation = 'source-over';
+      og.fillStyle = 'rgba(0,0,0,' + SHADE_BLACK + ')';
+      og.fillRect(0, 0, w, h);
+      og.globalCompositeOperation = 'destination-in';
+      og.drawImage(soft, 0, 0);
+      og.globalCompositeOperation = 'source-over';
+    }
     ctx.save();
     ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(soft, -M, -M, w / LOW, h / LOW);
+    ctx.drawImage(out, -M, -M, w / LOW, h / LOW);
     ctx.restore();
   }
   /* coneBlur: outside his focus cone the ground is blurred: the screen
@@ -2023,6 +2043,40 @@
      laid over it through a feathered mask of the ground outside his cone
      (less his own place, 2.5 m) that starts at the cone's edge and is full
      a feather out. In the cone past 112 m: dimmer, as drawBlind. */
+  /* The screen as drawn so far at the low resolution (w x h, M px of
+     margin each side), blurred by about r low px (rounds times): shrunk by
+     halves first (each step averages, so the last is a fair blur). Past
+     the screen's edge the screen is stretched over it, so the blur does
+     not darken the edges. */
+  function sceneLow(name, w, h, M, r, rounds) {
+    var src = canvas,
+      sw = canvas.width,
+      shh = canvas.height,
+      lvl = 0;
+    while (sw / 2 > w && lvl < 4) {
+      var half = lowCanvas('sceneHalf' + lvl, Math.ceil(sw / 2), Math.ceil(shh / 2));
+      half.getContext('2d').drawImage(src, 0, 0, sw, shh, 0, 0, half.width, half.height);
+      src = half;
+      sw = half.width;
+      shh = half.height;
+      lvl++;
+    }
+    var layer = lowCanvas(name + 'Layer', w, h),
+      lg = layer.getContext('2d');
+    lg.drawImage(src, 0, 0, sw, shh, 0, 0, w, h);
+    lg.drawImage(src, 0, 0, sw, shh, M * LOW, M * LOW, VW * LOW, VH * LOW);
+    var tmp = lowCanvas(name + 'BlurTmp', w, h),
+      a = lowCanvas(name + 'BlurA', w, h),
+      b = lowCanvas(name + 'BlurB', w, h),
+      out = layer,
+      per = r / Math.sqrt(rounds || 1);
+    for (var q = 0; q < (rounds || 1); q++) {
+      var dst = q % 2 ? b : a;
+      blurLow(out, tmp, dst, per);
+      out = dst;
+    }
+    return out;
+  }
   /* The ground outside his cone and his own place, at low resolution: the
      wedge's sides moved out by off px (its point moved back by off /
      sin(half angle)) and the circle about him grown by off, then blurred by
@@ -2085,25 +2139,7 @@
       gw = Math.ceil(w / 2),
       gh = Math.ceil(h / 2),
       grey = DESATURATE ? outsideCone('grey', gw, gh, M, fr * 3, fr * 3, 2, 0.5) : null;
-    // The scene, shrunk by halves (each step averages, so the last is a fair blur), to the mask's size.
-    var src = canvas,
-      sw = canvas.width,
-      shh = canvas.height,
-      lvl = 0;
-    while (sw / 2 > w && lvl < 4) {
-      var half = lowCanvas('blindHalf' + lvl, Math.ceil(sw / 2), Math.ceil(shh / 2));
-      half.getContext('2d').drawImage(src, 0, 0, sw, shh, 0, 0, half.width, half.height);
-      src = half;
-      sw = half.width;
-      shh = half.height;
-      lvl++;
-    }
-    var layer = lowCanvas('blindLayer', w, h),
-      lg = layer.getContext('2d');
-    // Past the screen's edge: the screen stretched over it, so the blur does not darken the edges.
-    lg.drawImage(src, 0, 0, sw, shh, 0, 0, w, h);
-    lg.drawImage(src, 0, 0, sw, shh, M * LOW, M * LOW, VW * LOW, VH * LOW);
-    var blurred = blurLow(layer, lowCanvas('blindTmp2', w, h), lowCanvas('blindBlur', w, h), 1.5),
+    var blurred = sceneLow('blind', w, h, M, 1.5, 1),
       bg = blurred.getContext('2d');
     if (grey) {
       // The blurred scene in grey (its saturation taken to nothing), laid over it through the wider mask.
