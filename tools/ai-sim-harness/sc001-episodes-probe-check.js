@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-/* scripts/probes/sc001-episodes.js (#879 3c, 3d): Kit's SC-001 proxy as a probe. An episode starts for a live man with
+/* scripts/probes/sc001-episodes.js (#879 3c, 3d, 3h): Kit's SC-001 proxy as a probe. An episode starts for a live man with
    a target, not in cover, not embarked, with a usable slot in reach at 26 m and 50 m, and after 10 s ends in cover, at
    his building station, dead or with one cause; a man who never ran take-cover is classed by what held him. A stub
    world drives one man into each outcome and each holder; then the squad Skills Lab under the real tactical
@@ -50,6 +50,30 @@ function consistent(r, label) {
       label + ': per side, one outcome per closed episode'
     )
   );
+  /* #879 3h: every closed episode falls in one bin of each density table, and each bin's outcomes add up. */
+  for (const key of ['byCandidates', 'byNearest', 'byNearestType']) {
+    const bins = Object.values(r[key]);
+    assert.equal(
+      bins.reduce((a, b) => a + b.episodes, 0),
+      r.episodes,
+      label + ': ' + key + ' holds every episode'
+    );
+    assert.equal(
+      bins.reduce((a, b) => a + b.inCover, 0),
+      r.inCover,
+      label + ': ' + key + ' in cover'
+    );
+    bins.forEach(b =>
+      assert.equal(b.inCover + b.inStation + b.died + b.missed, b.episodes, label + ': ' + key + ' bin')
+    );
+  }
+  sides.forEach(s =>
+    assert.equal(
+      Object.values(s.byNearest).reduce((a, b) => a + b.episodes, 0),
+      s.episodes,
+      label + ': per side byNearest'
+    )
+  );
 }
 
 /* 1. Stub world: cover potential is good (0.5) only at x >= 100; every man but 'far' has a slot in reach at 26 m. */
@@ -61,7 +85,19 @@ function consistent(r, label) {
     root = {
       BattleModules: { unitsFor: sim => sim.men },
       BattleObstacleField: { coverPotentialAt: (o, x) => (x >= 100 ? 0.5 : 1) },
-      BattleCoverPositions: { candidates: (s, sim, t, R) => (s.id === 'far' && R < 50 ? [] : [{}]) },
+      /* Three candidates for everyone, a shell hole 3 m off and two hedge slots; far has only a wall 40 m off. */
+      BattleCoverPositions: {
+        candidates: (s, sim, t, R) =>
+          s.id === 'far'
+            ? R < 50
+              ? []
+              : [{ distance: 40, type: 'wall' }]
+            : [
+                { distance: 12, type: 'hedge' },
+                { distance: 3, type: 'crater' },
+                { distance: 14, type: 'hedge' }
+              ]
+      },
       BattleSquadTransport: { carrierId: s => (s.id === 'rider' ? 7 : null) },
       BattleTacticalPositions: {
         current: s => (occupied.has(s.id) ? { occupiedAt: occupied.get(s.id) } : null)
@@ -182,6 +218,16 @@ function consistent(r, label) {
   assert.equal(r26.notAttemptedStates['move controller hold'], 1, 'the state label is kept');
   assert.equal(r50.causes['not-attempted:no-trigger:move'], 2, 'held and far at 50 m');
   assert.equal(r26.openAtEnd, 0);
+  /* #879 3h: the density tables. */
+  assert.deepEqual(r26.byNearest, {
+    '<5m': { episodes: 21, inCover: 1, inStation: 2, died: 1, missed: 17 }
+  });
+  assert.deepEqual(Object.keys(r26.byCandidates), ['2-3']);
+  assert.deepEqual(Object.keys(r26.byNearestType), ['crater'], 'the nearest candidate is the hole');
+  assert.deepEqual(r26.candidateTypes, { hedge: 42, crater: 21 }, 'candidates summed by type');
+  assert.deepEqual(r50.byNearest['26-50m'], { episodes: 1, inCover: 0, inStation: 0, died: 0, missed: 1 });
+  assert.equal(r50.byNearestType.wall.episodes, 1);
+  assert.equal(r50.byCandidates['1'].episodes, 1);
   consistent(r26, 'stub 26m');
   consistent(r50, 'stub 50m');
 }
