@@ -86,6 +86,7 @@
       episodes: 0,
       inCover: 0,
       died: 0,
+      causeKind: {},
       causes: {}
     });
     r.episodes++;
@@ -101,6 +102,8 @@
     } else {
       bump(r.causes, outcome);
       bump(side.causes, outcome);
+      bump(r.causeKind, outcome.split(':')[0]);
+      bump(side.causeKind, outcome.split(':')[0]);
     }
   }
   function ownBound(e) {
@@ -161,6 +164,7 @@
           episodes: 0,
           inCover: 0,
           died: 0,
+          causeKind: {},
           causes: {},
           timeToCover: {},
           bySide: {}
@@ -230,15 +234,16 @@
       return c;
     }
   };
+  /* The k commonest labels; the rest add up under 'other', so the counts still sum to the closed episodes. */
   function top(map, k) {
     var out = {};
     Object.keys(map)
       .sort(function (a, b) {
         return map[b] - map[a];
       })
-      .slice(0, k)
-      .forEach(function (key) {
-        out[key] = map[key];
+      .forEach(function (key, i) {
+        if (i < k) out[key] = map[key];
+        else out.other = (out.other || 0) + map[key];
       });
     return out;
   }

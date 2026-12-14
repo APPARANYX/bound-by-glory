@@ -13,20 +13,31 @@ const ELIG = fs.readFileSync(path.join(__dirname, '../../scripts/probes/cover-el
 
 const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
 const KNOWN =
-  /^(bounding:(own|controller) (<5m|5-15m|15-30m|30m\+)|at-slot-not-cover:(own|controller)|left-slot:|search-failed:|pre-gated:|not-attempted:)/;
+  /^(bounding:(own|controller) (<5m|5-15m|15-30m|30m\+)$|at-slot-not-cover:(own|controller)$|left-slot:|search-failed:|pre-gated:|not-attempted:|other$)/;
+const KINDS = ['bounding', 'at-slot-not-cover', 'left-slot', 'search-failed', 'pre-gated', 'not-attempted'];
 function consistent(r, label) {
   assert.equal(
     r.inCover + r.died + sum(r.causes),
-    r.episodes - r.openAtEnd,
+    r.episodes,
     label + ': every closed episode has one outcome'
   );
+  assert.ok(Number.isInteger(r.openAtEnd), label + ': open episodes at the end are counted apart');
   assert.equal(sum(r.timeToCover), r.inCover, label + ': one time-to-cover bin per man in cover');
   Object.keys(r.causes).forEach(k => assert.match(k, KNOWN, label + ': known cause ' + k));
+  assert.equal(sum(r.causeKind), sum(r.causes), label + ': one kind per cause');
+  Object.keys(r.causeKind).forEach(k => assert.ok(KINDS.includes(k), label + ': known kind ' + k));
   const sides = Object.values(r.bySide);
   assert.equal(
     sides.reduce((a, s) => a + s.episodes, 0),
     r.episodes,
     label + ': the sides add up to the total'
+  );
+  sides.forEach(s =>
+    assert.equal(
+      s.inCover + s.died + sum(s.causes),
+      s.episodes,
+      label + ': per side, one outcome per closed episode'
+    )
   );
 }
 
@@ -112,6 +123,14 @@ function consistent(r, label) {
     'search-failed:blocked-late': 1,
     'pre-gated:reloading': 1,
     'not-attempted:move controller hold': 1
+  });
+  assert.deepEqual(r26.causeKind, {
+    bounding: 2,
+    'at-slot-not-cover': 1,
+    'left-slot': 2,
+    'search-failed': 1,
+    'pre-gated': 1,
+    'not-attempted': 1
   });
   assert.equal(r50.causes['not-attempted:move formation'], 1);
   assert.equal(r26.openAtEnd, 0);
