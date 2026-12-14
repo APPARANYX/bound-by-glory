@@ -195,8 +195,8 @@
     rt.flags.goToGround = opts.goToGround !== false;
     /* cornerSqueeze:false: every comrade within his space pushes a man
        aside, even one standing still in the door or at the wall's end he
-       must pass through. On: going through a door or round a corner of his
-       planned way, a comrade who is standing still is not given an
+       must pass through. On: going through a door or on a way planned
+       round a wall, a comrade who is standing still is not given an
        interval; hard separation still keeps them apart. */
     rt.flags.cornerSqueeze = opts.cornerSqueeze !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
@@ -1764,11 +1764,11 @@
            point) or standing at a hedge's end pushed every comrade who came
            to pass him back off the door or the corner, into the wall, and
            the step was refused: men shuffling in a door or at a hedge's end
-           for half a minute (the corner of his planned way can lie 4-5 m
-           past the hedge's end). A passage is passed: the man standing in
-           it only keeps feet apart. */
-        squeeze =
-          (!!wp || (b.needPath && !!b.nav && b.nav.i < b.nav.pts.length - 1)) && rt.flags.cornerSqueeze;
+           for half a minute. Any planned way counts, not only its corners:
+           its next point can lie 4-5 m past the hedge's end, or be the goal
+           itself, the wall still across the straight line. A passage is
+           passed: the man standing in it only keeps feet apart. */
+        squeeze = (!!wp || !!b.needPath) && rt.flags.cornerSqueeze;
       for (var k = 0; k < all.length; k++) {
         var o = all[k];
         // The man he is going to help is the one body he goes right up to.
