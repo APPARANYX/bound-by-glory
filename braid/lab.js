@@ -2038,13 +2038,20 @@
       g = mask.getContext('2d');
     g.setTransform(LOW * k, 0, 0, LOW * k, M * LOW * k, M * LOW * k);
     g.fillStyle = '#000';
+    g.fillRect(-M, -M, VW + 2 * M, VH + 2 * M);
+    g.globalCompositeOperation = 'destination-out';
+    /* Cut out the cone, out to his sight (112 m) plus off (Ivan 2026-12-14:
+       the far edge gets the same fade as the sides). */
+    g.save();
     g.beginPath();
-    g.rect(-M, -M, VW + 2 * M, VH + 2 * M);
+    g.arc(fps.ax, fps.ay, SIGHT * scale + off, 0, Math.PI * 2);
+    g.clip();
+    g.beginPath();
     g.moveTo(fps.ax, ay2);
     g.arc(fps.ax, ay2, far, a0, a1);
     g.closePath();
-    g.fill('evenodd');
-    g.globalCompositeOperation = 'destination-out';
+    g.fill();
+    g.restore();
     g.beginPath();
     g.arc(fps.ax, fps.ay, 2.5 * scale + off, 0, Math.PI * 2);
     g.fill();
@@ -2054,8 +2061,8 @@
       b = lowCanvas(name + 'SoftB', w, h),
       src = mask,
       per = (r * LOW * k) / Math.sqrt(rounds || 1);
-    for (var k = 0; k < (rounds || 1); k++) {
-      var dst = k % 2 ? b : a;
+    for (var q = 0; q < (rounds || 1); q++) {
+      var dst = q % 2 ? b : a;
       blurLow(src, tmp, dst, per);
       src = dst;
     }
@@ -2067,14 +2074,10 @@
      (less his own place, 2.5 m) that starts at the cone's edge and is full
      a feather (about 4 m) out. And it loses its colour (Ivan 2026-12-14:
      desaturates as it goes further out): grey from the cone's edge, full
-     grey about six feathers (some 24 m) out. In the cone past 112 m:
-     dimmer, as drawBlind. */
+     grey about six feathers (some 24 m) out. Past his sight (112 m) the
+     same, from that arc outward (no dark band). */
   function drawBlindSoft() {
-    var far = Math.hypot(VW, VH) * 2,
-      a0 = -Math.PI / 2 - FOCUS_HALF,
-      a1 = -Math.PI / 2 + FOCUS_HALF,
-      sight = SIGHT * scale,
-      fr = coneFeatherPx(),
+    var fr = coneFeatherPx(),
       M = fr * 4,
       w = Math.ceil((VW + 2 * M) * LOW),
       h = Math.ceil((VH + 2 * M) * LOW),
@@ -2123,14 +2126,6 @@
     ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(blurred, -M, -M, w / LOW, h / LOW);
-    if (sight < far) {
-      ctx.fillStyle = 'rgba(6,8,5,.3)';
-      ctx.beginPath();
-      ctx.arc(fps.ax, fps.ay, far, a0, a1);
-      ctx.arc(fps.ax, fps.ay, sight, a1, a0, true);
-      ctx.closePath();
-      ctx.fill();
-    }
     ctx.restore();
   }
 
