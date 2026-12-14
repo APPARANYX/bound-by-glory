@@ -1597,10 +1597,11 @@
     } else if (h.armed && controllerBoundSupport(h, battle) < 2) return null;
     return h;
   }
-  function controllerBoundSupport(h, battle) {
+  function controllerBoundSupport(h, battle, without) {
     var E = root.BattleEngagement,
       M = root.BattleAmmunition;
     return h.holders.filter(function (s) {
+      if (without && s === without) return false;
       var shot = M && M.shotEvidence && M.shotEvidence(s, battle);
       return (
         (!h.coverTeam || teamKeyFor(s) === h.coverTeam) &&
@@ -1617,10 +1618,24 @@
       );
     }).length;
   }
+  function controllerBoundNeed(h) {
+    return h.supportRelocation ? 2 : h.moverId || h.moverIds ? 1 : 2;
+  }
+  /* #879 3e: a holder is spare when the lease has armed and the support it arms on stays met without him (Kit: before
+     arming nobody is spare, so the base of fire forms first). Read only; Engagement asks it so that a spare
+     base-of-fire man may take cover near him (?coverHolders=0 never asks). */
+  function controllerBoundSpare(s, battle) {
+    var h = s && currentControllerBound(s.squad, battle);
+    return !!(
+      h &&
+      h.armed === true &&
+      h.holders.indexOf(s) >= 0 &&
+      controllerBoundSupport(h, battle, s) >= controllerBoundNeed(h)
+    );
+  }
   function controllerBoundArm(sq, battle) {
     var h = currentControllerBound(sq, battle);
-    if (!h || controllerBoundSupport(h, battle) < (h.supportRelocation ? 2 : h.moverId || h.moverIds ? 1 : 2))
-      return false;
+    if (!h || controllerBoundSupport(h, battle) < controllerBoundNeed(h)) return false;
     h.armed = true;
     return true;
   }
@@ -3012,6 +3027,7 @@
       end: controllerBoundEnd,
       current: currentControllerBound,
       role: controllerBoundRole,
+      spare: controllerBoundSpare,
       arm: controllerBoundArm,
       resolveMover: controllerBoundResolveMover,
       enroll: controllerBoundEnroll
