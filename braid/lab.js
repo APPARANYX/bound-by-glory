@@ -511,7 +511,9 @@
         // ?stepPast=0 (or the token no-step-past): a clearer steps off a fallen friend on his own side.
         stepPast: !/[?&]stepPast=(0|false|off)(&|$)/i.test(location.search),
         // ?clearNerve=0 (or the token no-clear-nerve): a man who broke off a house goes straight back in.
-        clearNerve: !/[?&]clearNerve=(0|false|off)(&|$)/i.test(location.search)
+        clearNerve: !/[?&]clearNerve=(0|false|off)(&|$)/i.test(location.search),
+        // ?claimPass=0 (or the token no-claim-pass): a comrade pausing on a man's cover spot takes it from him.
+        claimPass: !/[?&]claimPass=(0|false|off)(&|$)/i.test(location.search)
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -571,6 +573,7 @@
       else if (v === 'no-corner-squeeze') flags.cornerSqueeze = false;
       else if (v === 'no-step-past') flags.stepPast = false;
       else if (v === 'no-clear-nerve') flags.clearNerve = false;
+      else if (v === 'no-claim-pass') flags.claimPass = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
@@ -634,7 +637,8 @@
       panic: flags.panic,
       cornerSqueeze: flags.cornerSqueeze,
       stepPast: flags.stepPast,
-      clearNerve: flags.clearNerve
+      clearNerve: flags.clearNerve,
+      claimPass: flags.claimPass
     });
   }
 

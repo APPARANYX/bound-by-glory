@@ -4,7 +4,7 @@
  * windowThrow, wallGrenade, downedClear, arrivedHold, dropNotBack, roomEdge,
  * rushKneel, isolatedDrop, medicOnWay, clearOfCasualty, trackBack, haulDone,
  * dragFollow, casualtyKeep, careCommit, patchQuiet, nadeWait, towardHeld,
- * haulStraight, haulClear, boundPast, hopTest, boundLateral, panic, stepPast and clearNerve (settleSafe: braid-presentation and the
+ * haulStraight, haulClear, boundPast, hopTest, boundLateral, panic, stepPast, clearNerve and claimPass (settleSafe: braid-presentation and the
  * combat audit's post-throw ingress). Run: node scripts/probes/braid-phase2-check.js
  * Cognition frozen (rt.tactics = null); actions called on hand-built
  * contexts, as the care check does. No browser, CI or benchmark.
@@ -1448,6 +1448,35 @@ check('Runtime.reset forgets clearNerve: the house he broke off', () => {
   b.rt.i.brokeOff[man.idx] = 3;
   b.rt.reset(7);
   assert.equal(b.rt.i.brokeOff[man.idx], -1, 'brokeOff cleared');
+});
+
+check("claimPass: a comrade pausing on a man's cover spot on his way to his own does not take it", () => {
+  const run = (opts, setup) => {
+    const { b, man, all } = field(opts);
+    const f = b.rt.f,
+      S = { x: 250, z: 156 };
+    // He is committed to S, 6 m ahead of him.
+    f.coverX[man.idx] = S.x;
+    f.coverZ[man.idx] = S.z;
+    f.coverSetAt[man.idx] = b.time;
+    const mate = all.find(m => m.side === 0 && m !== man && m.alive),
+      foe = all.find(m => m.side === 1 && m.alive);
+    const other = setup === 'foe' ? foe : mate;
+    other.x = S.x + 0.5;
+    other.z = S.z;
+    other.moving = false;
+    b.rt.f.x[other.idx] = other.x;
+    b.rt.f.z[other.idx] = other.z;
+    // His own live claim is 5 m on, unless he has none.
+    f.coverX[other.idx] = S.x + 5.5;
+    f.coverZ[other.idx] = S.z;
+    f.coverSetAt[other.idx] = setup === 'noClaim' ? 0 : b.time;
+    return b.rt.adapter.spotTaken(man.id, S.x, S.z);
+  };
+  assert.equal(run({}, 'mate'), false, 'a squadmate stopped on it on his way to his own spot: still his');
+  assert.equal(run({ claimPass: false }, 'mate'), true, 'claimPass:false: taken, as before');
+  assert.equal(run({}, 'noClaim'), true, 'a squadmate standing on it with no spot of his own: taken');
+  assert.equal(run({}, 'foe'), true, 'an enemy standing on it: taken');
 });
 
 console.log(failed + ' phase 2 contract failures');

@@ -214,6 +214,11 @@
        ran from. On: he does not go back into that house until he is as calm
        as men are when they go in (soldier clear action, CLEAR_NERVE). */
     rt.flags.clearNerve = opts.clearNerve !== false;
+    /* claimPass:false: any comrade standing still within 3.8 m of a man's
+       committed cover spot takes it from him, even one only pausing on his
+       way to a spot of his own. On: such a passer does not (world
+       claimedBy, passingThrough); his own claim still counts where it is. */
+    rt.flags.claimPass = opts.claimPass !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped
@@ -428,7 +433,8 @@
        spot committed earlier in the same tick, so two men could pick it.)
        `skipMoving` leaves out men who are passing through. */
     function claimedBy(x, z, exceptId, skipMoving) {
-      var f = rt.f;
+      var f = rt.f,
+        me = skipMoving && rt.flags.claimPass ? bodies[exceptId] : null;
       for (var k = 0; k < order.length; k++) {
         var b = bodies[order[k]];
         if (!b.alive || b.downed || b.id === exceptId) continue;
@@ -436,7 +442,7 @@
         if (!(skipMoving && b.moving)) {
           dx = b.x - x;
           dz = b.z - z;
-          if (dx * dx + dz * dz < CLAIM_R2) return true;
+          if (dx * dx + dz * dz < CLAIM_R2 && !(me && passingThrough(b, me))) return true;
         }
         var i = b.idx;
         if (f.coverSetAt[i] > 0 && time - f.coverSetAt[i] < 10) {
@@ -446,6 +452,16 @@
         }
       }
       return false;
+    }
+    /* claimPass: a comrade who stops on a man's committed spot while his own
+       live claim is elsewhere is on his way there, not taking the spot (his
+       claim, wherever it is, is still checked). Counted as a man standing
+       on it, a squadmate pausing in his crawl past took the spot from a
+       breaking man 2 m short of it, and sent him crawling back. */
+    function passingThrough(b, me) {
+      var f = rt.f,
+        j = b.idx;
+      return b.side === me.side && f.coverSetAt[j] > 0 && time - f.coverSetAt[j] < 10;
     }
     function isClaimed(x, z, exceptId) {
       return claimedBy(x, z, exceptId, false);
