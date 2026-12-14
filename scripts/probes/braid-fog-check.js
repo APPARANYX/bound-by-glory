@@ -396,9 +396,25 @@ check('spotting: a man behind a wall in a battle shows less than in the open', f
 /* Fog shade (Ivan, 2026-12-14): for every kind of caster, a point outside
    it is in its shade exactly when the line from the eye to the point
    crosses it (by the caster's outline: rectangles full size, round ones at
-   0.82 of a hedge's radius, 0.9 of rubble's, 16-sided); points inside it
-   are never shaded (he sees its near face); an eye inside casts none; holes,
-   trenches and houses are not casters. */
+   0.82 of a hedge's radius, 0.9 of rubble's, 16-sided); a point inside it
+   is shaded exactly when it lies past the line between the two points the
+   grazing lines touch (the shade starts mid object); an eye inside casts
+   none; holes, trenches and houses are not casters. */
+// The two outline points the lines from the eye graze (widest angles either side of the centre).
+function grazing(poly, ex, ez, f) {
+  var c = Math.atan2(f.z - ez, f.x - ex),
+    lo = null,
+    hi = null,
+    alo = Infinity,
+    ahi = -Infinity;
+  poly.forEach(function (v) {
+    var a = Math.atan2(v[1] - ez, v[0] - ex) - c;
+    a = Math.atan2(Math.sin(a), Math.cos(a));
+    if (a < alo) (alo = a), (lo = v);
+    if (a > ahi) (ahi = a), (hi = v);
+  });
+  return [lo, hi];
+}
 function segCrossesPoly(ax, az, bx, bz, poly) {
   function cross(o, p, q) {
     return (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]);
@@ -452,11 +468,30 @@ check('fog shade: shaded exactly when the line crosses the caster', function () 
         assert.equal(Fog.shade(f, ex, ez, FAR), null, f.type + ': an eye inside casts none');
         continue;
       }
+      var g = grazing(poly, ex, ez, f);
+      for (var ip = 0; ip < 20; ip++) {
+        // A point inside the caster: shaded exactly when past the grazing chord.
+        var u = R(),
+          w2 = R(),
+          a = poly[Math.floor(R() * poly.length)],
+          b = poly[Math.floor(R() * poly.length)],
+          px = f.x * (1 - u) + (a[0] * (1 - w2) + b[0] * w2) * u * 0.98,
+          pz = f.z * (1 - u) + (a[1] * (1 - w2) + b[1] * w2) * u * 0.98;
+        if (!Fog.inAny([poly], px, pz)) continue;
+        var wantIn = segCrossesPoly(ex, ez, px, pz, g),
+          gotIn = Fog.shaded([f], ex, ez, px, pz, FAR);
+        if (Math.abs((g[1][0] - g[0][0]) * (pz - g[0][1]) - (g[1][1] - g[0][1]) * (px - g[0][0])) < 1e-6)
+          continue;
+        assert.equal(gotIn, wantIn, f.type + ' inside point ' + px.toFixed(2) + ',' + pz.toFixed(2));
+        n++;
+      }
       for (var p = 0; p < 20; p++) {
         var x = (R() - 0.5) * 160,
           z = (R() - 0.5) * 160;
         if (Math.hypot(x - ex, z - ez) > FAR - 10) continue;
-        var want = !Fog.inAny([poly], x, z) && segCrossesPoly(ex, ez, x, z, poly),
+        var want = Fog.inAny([poly], x, z)
+            ? segCrossesPoly(ex, ez, x, z, g)
+            : segCrossesPoly(ex, ez, x, z, poly),
           got = Fog.shaded([f], ex, ez, x, z, FAR);
         assert.equal(
           got,

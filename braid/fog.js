@@ -308,11 +308,12 @@
     return area(v) < 0 ? v.reverse() : v;
   }
   /* What caster f hides from the eye (ex, ez), out to far metres, as one
-     polygon: the far side of its outline (the edges facing away from him),
-     then an arc at far metres between the two lines that graze it. Wound
-     like shadow()'s quads. null if he is inside it (he sees out of a hedge
-     he stands in). The object itself is not in it: what he sees is its
-     near face. */
+     polygon: from the line between the two points where the lines that
+     graze it touch it (through the middle of the object, Ivan 2026-12-14:
+     the shade starts mid object, so its far half fades into it), then an
+     arc at far metres between the grazing lines. Wound like shadow()'s
+     quads. null if he is inside it (he sees out of a hedge he stands
+     in). */
   function shade(f, ex, ez, far) {
     var v = outline(f),
       n = v.length,
@@ -326,10 +327,12 @@
     var i0 = -1;
     for (var j = 0; j < n; j++) if (back[j] && !back[(j + n - 1) % n]) i0 = j;
     if (i0 < 0) return null; // every edge faces away (inside) or none does
-    var chain = [v[i0]];
-    for (var c = 0; c < n && back[(i0 + c) % n]; c++) chain.push(v[(i0 + c + 1) % n]);
-    var first = chain[0],
-      last = chain[chain.length - 1],
+    // The two points where the grazing lines touch it; the shade starts on the line between them, mid object.
+    var c = 0;
+    while (c < n && back[(i0 + c) % n]) c++;
+    var first = v[i0],
+      last = v[(i0 + c) % n],
+      chain = [first, last],
       aa = Math.atan2(first[1] - ez, first[0] - ex),
       ab = Math.atan2(last[1] - ez, last[0] - ex),
       span = Math.atan2(Math.sin(aa - ab), Math.cos(aa - ab)),

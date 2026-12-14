@@ -1911,7 +1911,7 @@
   }
   // src blurred by about r of its own pixels into dst (same size), by way of tmp.
   function blurLow(src, tmp, dst, r) {
-    var taps = Math.max(1, Math.min(4, Math.ceil(r))),
+    var taps = Math.max(1, Math.min(8, Math.ceil(r))),
       stepPx = r / taps,
       n = taps * 2 + 1;
     [
@@ -1932,6 +1932,10 @@
   // The feather, in CSS px: about a metre on the ground, 6 to 18 px.
   function featherPx() {
     return Math.max(6, Math.min(18, 1.2 * scale));
+  }
+  // The cone's soft edge, wider (Ivan 2026-12-14): about four metres, 18 to 56 px.
+  function coneFeatherPx() {
+    return Math.max(18, Math.min(56, 4 * scale));
   }
   var shadeCasters = null;
   /* fogShade: the houses' darkness by the world's rule (as houseShadow),
@@ -2017,7 +2021,7 @@
       a0 = -Math.PI / 2 - FOCUS_HALF,
       a1 = -Math.PI / 2 + FOCUS_HALF,
       sight = SIGHT * scale,
-      M = featherPx() * 2,
+      M = coneFeatherPx() * 2,
       w = Math.ceil((VW + 2 * M) * LOW),
       h = Math.ceil((VH + 2 * M) * LOW);
     // The mask: everything but the cone and his own place.
@@ -2036,7 +2040,12 @@
     g.arc(fps.ax, fps.ay, 2.5 * scale, 0, Math.PI * 2);
     g.fill();
     g.globalCompositeOperation = 'source-over';
-    var soft = blurLow(mask, lowCanvas('blindTmp', w, h), lowCanvas('blindSoft', w, h), featherPx() * LOW);
+    var soft = blurLow(
+      mask,
+      lowCanvas('blindTmp', w, h),
+      lowCanvas('blindSoft', w, h),
+      coneFeatherPx() * LOW
+    );
     // The scene, shrunk by halves (each step averages, so the last is a fair blur), to the mask's size.
     var src = canvas,
       sw = canvas.width,
