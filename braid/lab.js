@@ -142,7 +142,10 @@
     FPS_ANCHOR = 0.8,
     FPS_AHEAD = [40, 60, 90, 130, 180], // metres of view ahead of him
     FPS_ADS = 1.6,
-    FOCUS_HALF = Math.acos(0.38),
+    // playerCone (Ivan 2026-12-14): his focus cone is 160 degrees (world.js focusCos); ?playerCone=0: ~136 as every man's.
+    PLAYER_CONE = !/[?&]playerCone=(0|false|off)(&|$)/i.test(location.search),
+    FOCUS_COS = PLAYER_CONE ? Math.cos((80 * Math.PI) / 180) : 0.38,
+    FOCUS_HALF = Math.acos(FOCUS_COS),
     NEAR_ALL = 12, // within 12 m he knows a man all round (perception)
     SIGHT = 112, // m: the farthest he sees a man standing (perception; x0.75 crouched, x0.5 lying)
     FRIEND_HEARD = 45; // friends within 45 m he knows of (perception)
@@ -178,6 +181,8 @@
        (behind him) is blurred, not darkened, fading in outward from the
        cone's edge. ?coneBlur=0: a hard-edged dark wedge, nothing blurred. */
     CONE_BLUR = !/[?&]coneBlur=(0|false|off)(&|$)/i.test(location.search),
+    // coneGrey (Ivan 2026-12-14): outside the cone the colour drains with distance from its edge. ?coneGrey=0: colour kept.
+    DESATURATE = !/[?&]coneGrey=(0|false|off)(&|$)/i.test(location.search),
     /* blastWarp (Ivan, 2026-12-14): a grenade bursting throws a ring of
        warped air out from it, the ground seen through it bent, for its
        first half second. ?blastWarp=0: the flash and ring only. */
@@ -521,7 +526,9 @@
         // ?panic=0 (or the token no-panic): no panic under fire.
         panic: !/[?&]panic=(0|false|off)(&|$)/i.test(location.search),
         // ?cornerSqueeze=0 (or the token no-corner-squeeze): a man standing in a door or at a corner pushes passers back.
-        cornerSqueeze: !/[?&]cornerSqueeze=(0|false|off)(&|$)/i.test(location.search)
+        cornerSqueeze: !/[?&]cornerSqueeze=(0|false|off)(&|$)/i.test(location.search),
+        // ?playerCone=0: the player's man sees in the same ~136 degree cone as every soldier, not 160.
+        playerCone: PLAYER_CONE
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -640,7 +647,8 @@
       routeShout: flags.routeShout,
       goToGround: flags.goToGround,
       panic: flags.panic,
-      cornerSqueeze: flags.cornerSqueeze
+      cornerSqueeze: flags.cornerSqueeze,
+      playerCone: flags.playerCone
     });
   }
 
@@ -1522,7 +1530,7 @@
     if (d > SIGHT * (stance === 'prone' ? 0.5 : stance === 'crouch' ? 0.75 : 1)) return false;
     if (d > NEAR_ALL) {
       var dot = ((x - m.x) * Math.sin(m.heading || 0) + (z - m.z) * Math.cos(m.heading || 0)) / d;
-      if (dot < 0.38) return false;
+      if (dot < FOCUS_COS) return false;
     }
     return fps.b.los(m.x, m.z, x, z, m.stance, stance || 'stand');
   }
@@ -2015,23 +2023,20 @@
      laid over it through a feathered mask of the ground outside his cone
      (less his own place, 2.5 m) that starts at the cone's edge and is full
      a feather out. In the cone past 112 m: dimmer, as drawBlind. */
-  function drawBlindSoft() {
+  /* The ground outside his cone and his own place, at low resolution: the
+     wedge's sides moved out by off px (its point moved back by off /
+     sin(half angle)) and the circle about him grown by off, then blurred by
+     about r px (rounds times). So it starts at the cone's edge plus off - r
+     and is full at off + r. */
+  function outsideCone(name, w, h, M, off, r, rounds, k) {
+    k = k || 1; // a fraction of LOW: a wide, soft mask needs no more
     var far = Math.hypot(VW, VH) * 2,
       a0 = -Math.PI / 2 - FOCUS_HALF,
       a1 = -Math.PI / 2 + FOCUS_HALF,
-      sight = SIGHT * scale,
-      M = coneFeatherPx() * 2,
-      w = Math.ceil((VW + 2 * M) * LOW),
-      h = Math.ceil((VH + 2 * M) * LOW);
-    /* The mask: everything but the cone and his own place, both widened by
-       the feather (Ivan 2026-12-14: the fade runs outward from the cone's
-       edge, the cone itself stays sharp). The wedge's sides move out by
-       the feather when its point moves back by feather / sin(half angle). */
-    var fr = coneFeatherPx(),
-      ay2 = fps.ay + fr / Math.sin(FOCUS_HALF),
-      mask = lowCanvas('blindMask', w, h),
+      ay2 = fps.ay + off / Math.sin(FOCUS_HALF),
+      mask = lowCanvas(name + 'Mask', w, h),
       g = mask.getContext('2d');
-    g.setTransform(LOW, 0, 0, LOW, M * LOW, M * LOW);
+    g.setTransform(LOW * k, 0, 0, LOW * k, M * LOW * k, M * LOW * k);
     g.fillStyle = '#000';
     g.beginPath();
     g.rect(-M, -M, VW + 2 * M, VH + 2 * M);
@@ -2041,15 +2046,42 @@
     g.fill('evenodd');
     g.globalCompositeOperation = 'destination-out';
     g.beginPath();
-    g.arc(fps.ax, fps.ay, 2.5 * scale + fr, 0, Math.PI * 2);
+    g.arc(fps.ax, fps.ay, 2.5 * scale + off, 0, Math.PI * 2);
     g.fill();
     g.globalCompositeOperation = 'source-over';
-    var soft = blurLow(
-      mask,
-      lowCanvas('blindTmp', w, h),
-      lowCanvas('blindSoft', w, h),
-      coneFeatherPx() * LOW
-    );
+    var tmp = lowCanvas(name + 'Tmp', w, h),
+      a = lowCanvas(name + 'SoftA', w, h),
+      b = lowCanvas(name + 'SoftB', w, h),
+      src = mask,
+      per = (r * LOW * k) / Math.sqrt(rounds || 1);
+    for (var k = 0; k < (rounds || 1); k++) {
+      var dst = k % 2 ? b : a;
+      blurLow(src, tmp, dst, per);
+      src = dst;
+    }
+    return src;
+  }
+  /* coneBlur: outside his focus cone the ground is blurred: the screen
+     as drawn so far, shrunk by halves to an eighth and blurred once more,
+     laid over it through a feathered mask of the ground outside his cone
+     (less his own place, 2.5 m) that starts at the cone's edge and is full
+     a feather (about 4 m) out. And it loses its colour (Ivan 2026-12-14:
+     desaturates as it goes further out): grey from the cone's edge, full
+     grey about six feathers (some 24 m) out. In the cone past 112 m:
+     dimmer, as drawBlind. */
+  function drawBlindSoft() {
+    var far = Math.hypot(VW, VH) * 2,
+      a0 = -Math.PI / 2 - FOCUS_HALF,
+      a1 = -Math.PI / 2 + FOCUS_HALF,
+      sight = SIGHT * scale,
+      fr = coneFeatherPx(),
+      M = fr * 4,
+      w = Math.ceil((VW + 2 * M) * LOW),
+      h = Math.ceil((VH + 2 * M) * LOW),
+      soft = outsideCone('blind', w, h, M, fr, fr, 1),
+      gw = Math.ceil(w / 2),
+      gh = Math.ceil(h / 2),
+      grey = DESATURATE ? outsideCone('grey', gw, gh, M, fr * 3, fr * 3, 2, 0.5) : null;
     // The scene, shrunk by halves (each step averages, so the last is a fair blur), to the mask's size.
     var src = canvas,
       sw = canvas.width,
@@ -2070,6 +2102,19 @@
     lg.drawImage(src, 0, 0, sw, shh, M * LOW, M * LOW, VW * LOW, VH * LOW);
     var blurred = blurLow(layer, lowCanvas('blindTmp2', w, h), lowCanvas('blindBlur', w, h), 1.5),
       bg = blurred.getContext('2d');
+    if (grey) {
+      // The blurred scene in grey (its saturation taken to nothing), laid over it through the wider mask.
+      var gc = lowCanvas('greyLayer', w, h),
+        gg = gc.getContext('2d');
+      gg.drawImage(blurred, 0, 0);
+      gg.globalCompositeOperation = 'saturation';
+      gg.fillStyle = '#808080';
+      gg.fillRect(0, 0, w, h);
+      gg.globalCompositeOperation = 'destination-in';
+      gg.drawImage(grey, 0, 0, gw, gh, 0, 0, w, h);
+      gg.globalCompositeOperation = 'source-over';
+      bg.drawImage(gc, 0, 0);
+    }
     // Blur only, no tint (Ivan 2026-12-14): kept only where the soft mask is.
     bg.globalCompositeOperation = 'destination-in';
     bg.drawImage(soft, 0, 0);
@@ -2088,6 +2133,7 @@
     }
     ctx.restore();
   }
+
   /* Outside his focus cone the ground is dark: he cannot look there
      without turning. Drawn over everything but his own place, so a friend
      he only hears behind him, or a man within 12 m out of the cone, shows
