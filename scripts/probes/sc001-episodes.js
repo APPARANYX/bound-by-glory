@@ -3,6 +3,9 @@
    with BattleCoverPositions.candidates(man, sim, target, R) > 0, at most one per man per 60 s, at R = 26 m and 50 m.
    It is followed for 10 s and ends as one outcome:
      in-cover                prone cover potential at his position <= 0.88 (the soldier mind's own test)
+     in-station              (#879 3d) he occupies his building firing station: behind a navigation wall, which the
+                             obstacle field cannot see, so the 0.88 test reads 1.0 there; counted apart, so SC-001
+                             can be read with station holders covered or excluded
      died
      bounding:<own|controller> <m to go>   still bound to a slot when the window ends
      at-slot-not-cover:<own|controller>    reached the slot he was bound to, but it fails the 0.88 test there
@@ -11,7 +14,13 @@
      search-failed:<class>   take-cover searched and every search failed (no-candidate, blocked-late, unlock-single,
                              unlock-pair, locked; the commonest)
      pre-gated:<gate>        take-cover was stopped only by its pre-gates (reloading, has-claim, state, cadence...)
-     not-attempted:<state> <reason>   take-cover never ran: a controller task, a reaction or a retreat held him
+     not-attempted:<held-by> take-cover never ran. (#879 3d) held-by is the commonest, over the window's samples, of
+                             what kept it from running, read from the facts Engagement's runDrill and
+                             BattleSoldierSkills.select use, in their order: reaction:<flee|cower|freeze|rage>,
+                             withdraw, grenade, station-assigned (walking to his window), pinned (the pinned drill is
+                             a moving task), bound-lease:<move|cover>, covered-maneuver (an open window claims every
+                             man of the squad), regroup, follow-direction, or no-trigger:<state>. It is the probe's
+                             reading, not a hook. notAttemptedStates keeps the state and reason labels.
    The take-cover events come from Engagement's observe-only BattleCoverEligibilityObserver, which this probe chains
    (any observer already installed, such as the cover-eligibility probe's, keeps receiving every call). */
 (function (root) {
@@ -32,6 +41,38 @@
     var F = root.BattleObstacleField,
       p = s.root && s.root.position;
     return !!(F && p && F.coverPotentialAt(sim.obstacles, p.x, p.z) <= USEFUL);
+  }
+  function inStation(s) {
+    var P = root.BattleTacticalPositions,
+      t = P && P.current ? P.current(s) : null;
+    return !!(t && t.occupiedAt != null);
+  }
+  var REACTIONS = { flee: 1, cower: 1, freeze: 1, rage: 1 };
+  /* What kept take-cover from running this second, in runDrill's then select()'s order. windows caches each squad's
+     covered-maneuver window for the sample. */
+  function heldBy(s, sim, windows) {
+    var e = s.eng || {},
+      st = e.state || '?';
+    if (REACTIONS[st]) return 'reaction:' + st;
+    if (st === 'withdraw') return 'withdraw';
+    if (st === 'throw') return 'grenade';
+    if (st === 'station') return 'station-assigned';
+    if (st === 'pinned') return 'pinned';
+    var Q = root.BattleSquadStability,
+      role = Q && Q.controllerBound && Q.controllerBound.role ? Q.controllerBound.role(s, sim) : null;
+    if (role) return 'bound-lease:' + role;
+    var sq = s.squad;
+    if (sq) {
+      if (!windows.has(sq)) {
+        var CM = root.BattleTacticalCoveredManeuver,
+          sum = CM && CM.summary ? CM.summary(sq) : null;
+        windows.set(sq, !!(sum && sum.pendingCover));
+      }
+      if (windows.get(sq)) return 'covered-maneuver';
+      if (sq.commandPhase === 'regroup') return 'regroup';
+    }
+    if (e.followLeg) return 'follow-direction';
+    return 'no-trigger:' + st;
   }
   function embarked(s) {
     var T = root.BattleSquadTransport;
@@ -85,6 +126,7 @@
     var side = (r.bySide[s.faction] = r.bySide[s.faction] || {
       episodes: 0,
       inCover: 0,
+      inStation: 0,
       died: 0,
       causeKind: {},
       causes: {}
@@ -96,6 +138,9 @@
       side.inCover++;
       var dt = ep.coverAt - ep.at;
       bump(r.timeToCover, dt < 2 ? '<2s' : dt < 5 ? '2-5s' : '5-10s');
+    } else if (outcome === 'in-station') {
+      r.inStation++;
+      side.inStation++;
     } else if (outcome === 'died') {
       r.died++;
       side.died++;
@@ -104,6 +149,7 @@
       bump(side.causes, outcome);
       bump(r.causeKind, outcome.split(':')[0]);
       bump(side.causeKind, outcome.split(':')[0]);
+      if (outcome.indexOf('not-attempted:') === 0) bump(r.notAttemptedStates, commonest(ep.states));
     }
   }
   function ownBound(e) {
@@ -153,7 +199,7 @@
       return 'pre-gated:' + commonest(g);
     }
     if (gates.cadence) return 'pre-gated:cadence';
-    return 'not-attempted:' + commonest(ep.states);
+    return 'not-attempted:' + commonest(ep.held);
   }
   (root.BattleProbes = root.BattleProbes || {})['sc001-episodes'] = {
     every: 1,
@@ -163,9 +209,11 @@
         var r = (c.byRadius[R + 'm'] = {
           episodes: 0,
           inCover: 0,
+          inStation: 0,
           died: 0,
           causeKind: {},
           causes: {},
+          notAttemptedStates: {},
           timeToCover: {},
           bySide: {}
         });
@@ -179,10 +227,12 @@
     sample: function (sim) {
       install();
       var all = root.BattleModules.unitsFor(sim),
-        now = +sim.time || 0;
+        now = +sim.time || 0,
+        windows = new Map();
       for (var i = 0; i < all.length; i++) {
         var s = all[i];
         if (!s || !s.root) continue;
+        var held = null;
         for (var k = 0; k < perR.length; k++) {
           var q = perR[k],
             ep = q.open.get(s);
@@ -198,7 +248,13 @@
               q.open.delete(s);
               continue;
             }
+            if (inStation(s)) {
+              close(q.r, ep, s, sim, 'in-station');
+              q.open.delete(s);
+              continue;
+            }
             bump(ep.states, stateLabel(s));
+            bump(ep.held, held || (held = heldBy(s, sim, windows)));
             trackSlot(ep, s);
             if (now - ep.at >= FOLLOW_S - 1e-6) {
               close(q.r, ep, s, sim, cause(ep, s, sim));
@@ -213,9 +269,14 @@
             cands = C && C.candidates ? C.candidates(s, sim, s.target, q.R) : [];
           if (!cands || !cands.length) continue;
           q.last.set(s, now);
-          var states = {},
-            fresh = { at: now, states: states };
-          bump(states, stateLabel(s));
+          var fresh = { at: now, states: {}, held: {} };
+          /* The episode keeps Kit's proxy's start; a man already holding his station ends it at once. */
+          if (inStation(s)) {
+            close(q.r, fresh, s, sim, 'in-station');
+            continue;
+          }
+          bump(fresh.states, stateLabel(s));
+          bump(fresh.held, held || (held = heldBy(s, sim, windows)));
           trackSlot(fresh, s);
           q.open.set(s, fresh);
         }
@@ -229,6 +290,7 @@
           side.causes = top(side.causes, 10);
         });
         q.r.causes = top(q.r.causes, 16);
+        q.r.notAttemptedStates = top(q.r.notAttemptedStates, 16);
       });
       if (root.BattleCoverEligibilityObserver === mine) root.BattleCoverEligibilityObserver = prev || null;
       return c;

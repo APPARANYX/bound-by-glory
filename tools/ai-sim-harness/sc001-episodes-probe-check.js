@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 'use strict';
-/* scripts/probes/sc001-episodes.js (#879 3c): Kit's SC-001 proxy as a probe. An episode starts for a live man with a
-   target, not in cover, not embarked, with a usable slot in reach at 26 m and 50 m, and after 10 s ends in cover, dead
-   or with one cause. A stub world drives one man into each outcome; then the squad Skills Lab under the real tactical
+/* scripts/probes/sc001-episodes.js (#879 3c, 3d): Kit's SC-001 proxy as a probe. An episode starts for a live man with
+   a target, not in cover, not embarked, with a usable slot in reach at 26 m and 50 m, and after 10 s ends in cover, at
+   his building station, dead or with one cause; a man who never ran take-cover is classed by what held him. A stub
+   world drives one man into each outcome and each holder; then the squad Skills Lab under the real tactical
    controller shows the probe is observe-only and still lets the cover-eligibility probe count every search. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -12,12 +13,17 @@ const PROBE = fs.readFileSync(path.join(__dirname, '../../scripts/probes/sc001-e
 const ELIG = fs.readFileSync(path.join(__dirname, '../../scripts/probes/cover-eligibility.js'), 'utf8');
 
 const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
-const KNOWN =
-  /^(bounding:(own|controller) (<5m|5-15m|15-30m|30m\+)$|at-slot-not-cover:(own|controller)$|left-slot:|search-failed:|pre-gated:|not-attempted:|other$)/;
+const HELD =
+  'reaction:(flee|cower|freeze|rage)|withdraw|grenade|station-assigned|pinned|bound-lease:(move|cover)|covered-maneuver|regroup|follow-direction|no-trigger:.+';
+const KNOWN = new RegExp(
+  '^(bounding:(own|controller) (<5m|5-15m|15-30m|30m\\+)$|at-slot-not-cover:(own|controller)$|left-slot:|search-failed:|pre-gated:|not-attempted:(' +
+    HELD +
+    ')$|other$)'
+);
 const KINDS = ['bounding', 'at-slot-not-cover', 'left-slot', 'search-failed', 'pre-gated', 'not-attempted'];
 function consistent(r, label) {
   assert.equal(
-    r.inCover + r.died + sum(r.causes),
+    r.inCover + r.inStation + r.died + sum(r.causes),
     r.episodes,
     label + ': every closed episode has one outcome'
   );
@@ -26,6 +32,11 @@ function consistent(r, label) {
   Object.keys(r.causes).forEach(k => assert.match(k, KNOWN, label + ': known cause ' + k));
   assert.equal(sum(r.causeKind), sum(r.causes), label + ': one kind per cause');
   Object.keys(r.causeKind).forEach(k => assert.ok(KINDS.includes(k), label + ': known kind ' + k));
+  assert.equal(
+    sum(r.notAttemptedStates),
+    r.causeKind['not-attempted'] || 0,
+    label + ': one state label per not-attempted episode'
+  );
   const sides = Object.values(r.bySide);
   assert.equal(
     sides.reduce((a, s) => a + s.episodes, 0),
@@ -34,7 +45,7 @@ function consistent(r, label) {
   );
   sides.forEach(s =>
     assert.equal(
-      s.inCover + s.died + sum(s.causes),
+      s.inCover + s.inStation + s.died + sum(s.causes),
       s.episodes,
       label + ': per side, one outcome per closed episode'
     )
@@ -43,16 +54,27 @@ function consistent(r, label) {
 
 /* 1. Stub world: cover potential is good (0.5) only at x >= 100; every man but 'far' has a slot in reach at 26 m. */
 {
-  let calls = 0;
+  let calls = 0,
+    summaries = 0;
   const before = () => calls++,
+    occupied = new Map(),
     root = {
       BattleModules: { unitsFor: sim => sim.men },
       BattleObstacleField: { coverPotentialAt: (o, x) => (x >= 100 ? 0.5 : 1) },
       BattleCoverPositions: { candidates: (s, sim, t, R) => (s.id === 'far' && R < 50 ? [] : [{}]) },
       BattleSquadTransport: { carrierId: s => (s.id === 'rider' ? 7 : null) },
+      BattleTacticalPositions: {
+        current: s => (occupied.has(s.id) ? { occupiedAt: occupied.get(s.id) } : null)
+      },
+      BattleSquadStability: { controllerBound: { role: s => (s.id === 'holder' ? 'cover' : null) } },
+      BattleTacticalCoveredManeuver: {
+        summary: sq => (summaries++, { pendingCover: sq.id === 'window' })
+      },
       BattleCoverEligibilityObserver: before
     },
-    foe = { dead: false };
+    foe = { dead: false },
+    open = { id: 'window' },
+    rallying = { id: 'rally', commandPhase: 'regroup' };
   new Function('window', PROBE)(root);
   const P = root.BattleProbes['sc001-episodes'];
   function man(id, x, eng, extra) {
@@ -76,9 +98,22 @@ function consistent(r, label) {
       far: man('far', 0, { state: 'move', moveReason: 'formation' }),
       rider: man('rider', 0, { state: 'engage' }),
       covered: man('covered', 100, { state: 'engage' }),
-      calm: man('calm', 0, { state: 'engage' }, { target: null })
+      calm: man('calm', 0, { state: 'engage' }, { target: null }),
+      /* #879 3d: building stations and the holders. */
+      walks: man('walks', 0, { state: 'station', transition: { reason: 'firing station' } }),
+      holds: man('holds', 0, { state: 'station', transition: { reason: 'firing station' } }),
+      cowers: man('cowers', 0, { state: 'cower' }),
+      backs: man('backs', 0, { state: 'withdraw' }),
+      pinned: man('pinned', 0, { state: 'pinned' }),
+      holder: man('holder', 0, { state: 'engage' }),
+      support: man('support', 0, { state: 'engage' }, { squad: open }),
+      support2: man('support2', 0, { state: 'engage' }, { squad: open }),
+      regrouper: man('regrouper', 0, { state: 'advance' }, { squad: rallying }),
+      legs: man('legs', 0, { state: 'advance', followLeg: { key: 1 } }),
+      throws: man('throws', 0, { state: 'throw' })
     },
     sim = { time: 0, men: Object.values(M) };
+  occupied.set('holds', 0);
   P.start(sim);
   assert.notEqual(root.BattleCoverEligibilityObserver, before, 'the probe installs its own observer');
   const O = (s, stage, code, tally) => root.BattleCoverEligibilityObserver(s, sim, stage, code, tally);
@@ -98,6 +133,8 @@ function consistent(r, label) {
     if (t === 4) O(M.searches, 'search', 'none', { outcome: 'none', cooc: { candidates: 0 } });
     if (t >= 1 && t <= 3) O(M.gated, 'pre-gate', 'cadence');
     if (t === 5) O(M.gated, 'pre-gate', 'reloading');
+    /* He walks to his window for 6 s, then occupies it. */
+    if (t === 6) occupied.set('walks', 6);
     P.sample(sim);
   }
   const rep = P.report(sim),
@@ -105,14 +142,16 @@ function consistent(r, label) {
     r50 = rep.byRadius['50m'];
   assert.equal(root.BattleCoverEligibilityObserver, before, 'the report restores the observer it chained');
   assert.equal(calls, 8, 'the observer installed before keeps every call');
+  assert.ok(summaries <= 11 * 2, 'one covered-maneuver summary per squad per sample: ' + summaries);
   assert.equal(
     r26.episodes,
-    10,
+    21,
     'no episode for the rider, the man in cover, the man without a target, or far at 26 m'
   );
-  assert.equal(r50.episodes, 11, 'far has a slot in reach at 50 m');
+  assert.equal(r50.episodes, 22, 'far has a slot in reach at 50 m');
   assert.equal(r26.inCover, 1);
   assert.deepEqual(r26.timeToCover, { '2-5s': 1 });
+  assert.equal(r26.inStation, 2, 'at his window from the start, and after walking to it');
   assert.equal(r26.died, 1);
   assert.deepEqual(r26.causes, {
     'bounding:own 30m+': 1,
@@ -122,7 +161,15 @@ function consistent(r, label) {
     'left-slot:rage': 1,
     'search-failed:blocked-late': 1,
     'pre-gated:reloading': 1,
-    'not-attempted:move controller hold': 1
+    'not-attempted:no-trigger:move': 1,
+    'not-attempted:reaction:cower': 1,
+    'not-attempted:withdraw': 1,
+    'not-attempted:pinned': 1,
+    'not-attempted:bound-lease:cover': 1,
+    'not-attempted:covered-maneuver': 2,
+    'not-attempted:regroup': 1,
+    'not-attempted:follow-direction': 1,
+    'not-attempted:grenade': 1
   });
   assert.deepEqual(r26.causeKind, {
     bounding: 2,
@@ -130,9 +177,10 @@ function consistent(r, label) {
     'left-slot': 2,
     'search-failed': 1,
     'pre-gated': 1,
-    'not-attempted': 1
+    'not-attempted': 10
   });
-  assert.equal(r50.causes['not-attempted:move formation'], 1);
+  assert.equal(r26.notAttemptedStates['move controller hold'], 1, 'the state label is kept');
+  assert.equal(r50.causes['not-attempted:no-trigger:move'], 2, 'held and far at 50 m');
   assert.equal(r26.openAtEnd, 0);
   consistent(r26, 'stub 26m');
   consistent(r50, 'stub 50m');
