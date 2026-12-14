@@ -191,6 +191,13 @@
        a man lying behind it, so it shortens as he comes up to it.
        ?shadeHeight=0: every object's shade runs to the edge of sight. */
     SHADE_HEIGHT = !/[?&]shadeHeight=(0|false|off)(&|$)/i.test(location.search),
+    // shadeTail (Ivan 2026-12-14): short shades fade out gradually along their length. ?shadeTail=0: a feathered edge only.
+    SHADE_TAIL = !/[?&]shadeTail=(0|false|off)(&|$)/i.test(location.search),
+    /* dugIn (Ivan 2026-12-14): lying in a foxhole, or crouched or lying in
+       a trench, he cannot see out of it: all round outside it the ground
+       is blurred and half black (his other shades kept). ?dugIn=0: off. */
+    DUG_IN = !/[?&]dugIn=(0|false|off)(&|$)/i.test(location.search),
+    DUG_BLACK = 0.5,
     /* blastWarp (Ivan, 2026-12-14): a grenade bursting throws a ring of
        warped air out from it, the ground seen through it bent, for its
        first half second. ?blastWarp=0: the flash and ring only. */
@@ -1450,6 +1457,7 @@
     if (fps && FOG_SHADE) drawFogShade(b);
     else if (fps && HOUSE_SHADOW) drawHouseShadows(b);
     drawBuildingTops(b, liveList);
+    if (fps && DUG_IN) drawDugIn(b);
     if (fps) {
       if (CONE_BLUR) drawBlindSoft();
       else drawBlind();
@@ -1981,13 +1989,15 @@
     }
     // shadeHeight: his eye height, so what he sees over casts a shade that shortens as he nears it.
     var eyeH = SHADE_HEIGHT && b.terrain.eye ? b.terrain.eye(ex, ez, fps.m.stance) : null;
+    var tails = []; // short shades (shadeHeight), drawn on their own to fade out along their length
     for (var c = 0; c < shadeCasters.list.length; c++) {
       var f = shadeCasters.list[c];
       if (Math.hypot(f.x - ex, f.z - ez) > far) continue;
       var sh = Fog.shade(f, ex, ez, far, eyeH);
-      if (sh) polys.push(sh);
+      if (sh && sh.tail && SHADE_TAIL) tails.push(sh);
+      else if (sh) polys.push(sh);
     }
-    if (!polys.length && !inside) return;
+    if (!polys.length && !inside && !tails.length) return;
     var M = featherPx() * 2, // margin past the screen, so the feather does not fade at its edge
       w = Math.ceil((VW + 2 * M) * LOW),
       h = Math.ceil((VH + 2 * M) * LOW),
@@ -2021,6 +2031,26 @@
         }
       g.fill('nonzero');
     }
+    /* shadeTail (Ivan 2026-12-14): a short shade fades out gradually over
+       the far two thirds of its length, not only at the feathered edge. */
+    for (var tl = 0; tl < tails.length; tl++) {
+      var T = tails[tl],
+        t0 = toScreen(T.tail[0][0], T.tail[0][1]),
+        t1 = toScreen(T.tail[1][0], T.tail[1][1]),
+        grad = g.createLinearGradient(t0[0], t0[1], t1[0], t1[1]);
+      grad.addColorStop(0, 'rgba(10,12,9,1)');
+      grad.addColorStop(0.33, 'rgba(10,12,9,1)');
+      grad.addColorStop(1, 'rgba(10,12,9,0)');
+      g.fillStyle = grad;
+      g.beginPath();
+      for (var tj = 0; tj < T.length; tj++) {
+        var ts = toScreen(T[tj][0], T[tj][1]);
+        if (tj) g.lineTo(ts[0], ts[1]);
+        else g.moveTo(ts[0], ts[1]);
+      }
+      g.closePath();
+      g.fill();
+    }
     var soft = blurLow(mask, lowCanvas('shadeTmp', w, h), lowCanvas('shadeSoft', w, h), featherPx() * LOW),
       out = soft;
     /* shadeLook (Ivan 2026-12-14): in the shade, what is behind shows
@@ -2039,6 +2069,62 @@
       og.drawImage(soft, 0, 0);
       og.globalCompositeOperation = 'source-over';
     }
+    ctx.save();
+    ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(out, -M, -M, w / LOW, h / LOW);
+    ctx.restore();
+  }
+  /* dugIn: the hole he is down in (a foxhole lying; a trench crouched or
+     lying: world.js has his eye under the 0.45 m he needs to see out),
+     or null. */
+  function dugInHole(b) {
+    var m = fps.m,
+      f = b.terrain.featureAt ? b.terrain.featureAt(m.x, m.z) : null;
+    if (!f) return null;
+    if (f.type === 'foxhole' && m.stance === 'prone') return f;
+    if (f.type === 'trench' && (m.stance === 'prone' || m.stance === 'crouch')) return f;
+    return null;
+  }
+  /* Everything outside his hole, blurred and half black, the hole's edge
+     feathered (a foxhole's ring, a trench's sides and ends). */
+  function drawDugIn(b) {
+    var f = dugInHole(b);
+    if (!f) return;
+    var fr = featherPx(),
+      M = fr * 2,
+      w = Math.ceil((VW + 2 * M) * LOW),
+      h = Math.ceil((VH + 2 * M) * LOW),
+      mask = lowCanvas('dugMask', w, h),
+      g = mask.getContext('2d');
+    g.setTransform(LOW, 0, 0, LOW, M * LOW, M * LOW);
+    g.fillStyle = '#000';
+    g.fillRect(-M, -M, VW + 2 * M, VH + 2 * M);
+    g.globalCompositeOperation = 'destination-out';
+    if (f.type === 'foxhole') {
+      var c = toScreen(f.x, f.z);
+      g.beginPath();
+      g.arc(c[0], c[1], f.r * scale, 0, Math.PI * 2);
+      g.fill();
+    } else {
+      var p0 = toScreen(f.x, f.z),
+        p1 = toScreen(f.x2, f.z2);
+      g.lineCap = 'round';
+      g.lineWidth = 2 * f.w * scale;
+      g.beginPath();
+      g.moveTo(p0[0], p0[1]);
+      g.lineTo(p1[0], p1[1]);
+      g.stroke();
+    }
+    g.globalCompositeOperation = 'source-over';
+    var soft = blurLow(mask, lowCanvas('dugTmp', w, h), lowCanvas('dugSoft', w, h), fr * LOW),
+      out = sceneLow('dug', w, h, M, Math.max(4, 3 * scale * LOW), 3),
+      og = out.getContext('2d');
+    og.fillStyle = 'rgba(0,0,0,' + DUG_BLACK + ')';
+    og.fillRect(0, 0, w, h);
+    og.globalCompositeOperation = 'destination-in';
+    og.drawImage(soft, 0, 0);
+    og.globalCompositeOperation = 'source-over';
     ctx.save();
     ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
     ctx.imageSmoothingEnabled = true;

@@ -352,7 +352,11 @@
       return [ex + (p[0] - ex) * s, ez + (p[1] - ez) * s];
     }
     var q = [m[0], m[1], out(m[1]), out(m[0])];
-    return area(q) < 0 ? q.reverse() : q;
+    q = area(q) < 0 ? q.reverse() : q;
+    // Its tail, for a fade: from the midline's middle to the far end's middle.
+    var o = out([(m[0][0] + m[1][0]) / 2, (m[0][1] + m[1][1]) / 2]);
+    q.tail = [[(m[0][0] + m[1][0]) / 2, (m[0][1] + m[1][1]) / 2], o];
+    return q;
   }
   // For checks: is (x, z) in the fog shade of these casters, from the eye (ex, ez)?
   function shaded(casters, ex, ez, x, z, far, eye) {
