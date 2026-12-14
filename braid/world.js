@@ -23,6 +23,10 @@
   'use strict';
 
   var K = Braid.KIND;
+  /* The issued weapons (weapons.js): beside this file under node, else the
+     page's global (lab.html and index.html load it first). */
+  var Weapons =
+    typeof module === 'object' && module.exports ? require('./weapons.js') : globalThis.BraidWeapons;
   var R = Braid.ROLE || {};
   var ROLE = Tactics.ROLE;
   var clamp = Braid.clamp;
@@ -229,6 +233,14 @@
        post or stack place even with a friend lying wounded on it (the world
        lets him step over a man down only when boxed in). On: beside him. */
     rt.flags.clearOfCasualty = opts.clearOfCasualty !== false;
+    /* weapons:false: every man fires the old rifle (8 rounds, a round each
+       0.7 s, 2.5 s to reload; the gunner a round each 0.2 s, 3.4 s, and a
+       0.32 base chance against 0.29). On: each man carries his side's real
+       arm for his role (weapons.js, the main game's table): the Garand or
+       Kar98k, the Thompson or MP 40 in bursts, the M1 carbine or FG 42, the
+       M1919A6 or MG 42 on a 250-round belt in bursts. */
+    var WEAPONS = opts.weapons !== false && !!Weapons;
+    rt.flags.weapons = WEAPONS;
     /* trackBack:false: dropNotBack and pressOn judge "behind him" only along
        his task's direction. On: also cover back over the ground he made in
        the last 4-8 s (his own track), on any task but a withdrawal. */
@@ -479,6 +491,7 @@
       grenadeKills: 0,
       grenadeHits: 0,
       hitsBy: { head: 0, torso: 0, arm: 0, leg: 0 },
+      weapons: {}, // by model: shots, hits, kills, suppressed, hitRange (sum of m), near (hits within 50 m)
       smokes: 0,
       explosions: 0,
       kills: { us: 0, ge: 0 },
@@ -1003,6 +1016,7 @@
           var z = sz - row * 4.5 * (north ? -1 : 1);
           var id = sqId + '-m' + m;
           var build = buildFor(role, dealt ? dealt[m] : null);
+          var arm = WEAPONS ? Weapons.issue(side, role) : null;
           var idx = rt.spawn({
             id: id,
             kind: K.SOLDIER,
@@ -1037,7 +1051,13 @@
             aimMul: build.aimMul,
             build: build.size,
             traits: build.traits,
-            ammo: role === ROLE.medic ? 0 : 8, // the medic is unarmed
+            // The medic is unarmed. weapon: his issued arm (weapons on), or null for the old rifle.
+            weapon: arm,
+            ammo: role === ROLE.medic ? 0 : arm ? arm.magazine : 8,
+            burstLeft: 0, // rounds left in the burst he is firing (weapons)
+            burstDue: 0,
+            burstRound: 0,
+            burstAt: -1,
             stamina: 1,
             alive: true,
             // Casualty state (world-owned): see woundBleed, downBody, careActions.
@@ -1994,20 +2014,39 @@
     function samePlanGoal(nv, gx, gz) {
       return dist(nv.gx, nv.gz, gx, gz) <= 4 && !terrain.segmentBlocked(nv.gx, nv.gz, gx, gz, 0);
     }
+    /* A burst is over (weapons): he lets go of the trigger and re-lays the
+       gun before the next one. */
+    function endBurst(b) {
+      b.burstLeft = 0;
+      b.burstDue = 0;
+      b.burstRound = 0;
+      b.cooldown = Math.max(b.cooldown, b.weapon.burstPause || 0);
+    }
+    // The player's trigger on an automatic: the mode his weapon is drawn in.
+    function playerAuto(w) {
+      return w.selector ? w.selector[0] === 'auto' : w.auto;
+    }
     function fireBody(b, it, dt) {
       b.cooldown = Math.max(0, b.cooldown - dt);
       if (b.reload > 0) {
         b.reload -= dt;
-        if (b.reload <= 0) b.ammo = 8;
+        if (b.reload <= 0) b.ammo = b.weapon ? b.weapon.magazine : 8;
       }
       b.flash = Math.max(0, b.flash - dt);
       b.hitFlash = Math.max(0, b.hitFlash - dt);
+      /* A burst lasts while he keeps firing it: a tick with none of its
+         rounds (no target, turned off it, a friend in the lane) ends it. */
+      if (b.burstLeft && b.burstAt < time - dt * 1.5) endBurst(b);
       if (!it.fire || b.reload > 0 || b.cooldown > 0 || b.ammo <= 0 || b.role === ROLE.medic) return;
       // The player's trigger: a round down the bore, no target and no AI fire rules.
       if (it.fire === 3) {
         // BRAID's rule for every man: sprinting, he does not fire.
         if (it.move && it.mode === 'dash') return;
         playerRound(b, it);
+        /* His weapon's own rate (weapons): an automatic drawn on full auto
+           cycles while the trigger is held (no faster than a round a tick),
+           anything else one aimed round each 1 / rof s. */
+        if (b.weapon) b.cooldown = playerAuto(b.weapon) ? 1 / b.weapon.cyclic : 1 / b.weapon.rof;
         return;
       }
       var tx,
@@ -2063,19 +2102,59 @@
         if (qx * qx + qz * qz > 0.36) continue;
         return;
       }
-      spendRound(b, target, tx, tz);
+      /* How many rounds this tick. The old rifle and a weapon fired single:
+         one, then 1 / rof s (weapons) before the next. An automatic inside
+         its burst range (weapons): a burst of burst[0]..burst[1] rounds at
+         the cyclic rate, its first round at once; at 0.1 s a tick the
+         MG 42's 20 a second are two a tick. */
+      var rounds = 1,
+        W = b.weapon;
+      if (W) {
+        if (Weapons.burstAt(W, d)) {
+          if (!b.burstLeft) {
+            b.burstLeft = W.burst[0] + Math.floor(rng.next() * (W.burst[1] - W.burst[0] + 1));
+            b.burstDue = 1;
+            b.burstRound = 0;
+          } else b.burstDue += W.cyclic * dt;
+          b.burstAt = time;
+          rounds = Math.min(Math.floor(b.burstDue), b.burstLeft, b.ammo);
+          b.burstDue -= rounds;
+        } else b.cooldown = 1 / W.rof;
+      }
+      for (var r = 0; r < rounds; r++) {
+        // One crack heard for the tick's rounds: the noise of a burst, not of each round.
+        fireRound(b, target, tx, tz, d, r > 0);
+        if (b.burstLeft) {
+          b.burstRound++;
+          if (--b.burstLeft === 0) endBurst(b);
+        }
+      }
+    }
+    /* A round on its way at (tx, tz), d m off: at the target he aims at, or
+       into the beaten zone (no target). quiet: not the tick's first round. */
+    function fireRound(b, target, tx, tz, d, quiet) {
+      spendRound(b, target, tx, tz, quiet);
 
       if (!target) {
         /* Suppressive fire still frightens anyone near the beaten zone. */
         var foes = bodyList(1 - b.side, true);
         for (var k = 0; k < foes.length; k++)
-          if (dist(foes[k].x, foes[k].z, tx, tz) < 7)
+          if (dist(foes[k].x, foes[k].z, tx, tz) < 7) {
             rt.signal(foes[k].idx, 'suppressed', { x: b.x, z: b.z });
+            weaponStat(b).suppressed++;
+          }
         sound({ kind: 'impact', x: tx, z: tz, sx: b.x, sz: b.z, surface: surfaceAt(tx, tz), from: b.idx });
         return;
       }
       // Aimed fire from a calm man at a seen target. Everything below this cuts it.
-      var base = b.role === ROLE.gunner ? 0.32 : 0.29;
+      /* With weapons, every man's base is the rifle's, times what a round
+         from his weapon is worth at this range (its combat group, the
+         round of the burst, a gunner flat and still on his bipod). */
+      var base = b.weapon
+        ? 0.29 * Weapons.hitScale(b.weapon, d, b.burstRound, b.stance === 'prone' && !b.moving)
+        : b.role === ROLE.gunner
+          ? 0.32
+          : 0.29;
       var rangeFactor = clamp(1 - d / 170, 0.28, 1);
       var shooterStance = b.stance === 'prone' ? 1.12 : b.stance === 'crouch' ? 1 : 0.82;
       var targetStance = target.stance === 'prone' ? 0.45 : target.stance === 'crouch' ? 0.7 : 1;
@@ -2136,16 +2215,40 @@
           settled *
           (b.aimMul || 1) *
           (headOnly ? 1 : Math.min(1, shows * 1.25));
-      if (hit) strike(b, target, headOnly ? { part: 'head', damage: 100 } : woundFor(target, shows));
-      else {
+      if (hit) {
+        noteHit(b, d);
+        strike(b, target, headOnly ? { part: 'head', damage: 100 } : armed(b, woundFor(target, shows)));
+      } else {
         rt.signal(target.idx, 'suppressed', { x: b.x, z: b.z });
+        weaponStat(b).suppressed++;
         effects.push({ kind: 'miss', x: tx, z: tz, life: 0.12 });
         sound({ kind: 'impact', x: tx, z: tz, sx: b.x, sz: b.z, surface: surfaceAt(tx, tz), from: b.idx });
       }
     }
+    /* Rounds, hits, kills and suppression by weapon model (stats.weapons):
+       measurement only. The model is his role's issued arm, also with
+       weapons off, so both arms of a comparison share the keys. */
+    function weaponStat(b) {
+      var m = (b.weapon && b.weapon.model) || (Weapons && Weapons.model(b.side, b.role)) || 'rifle',
+        e = stats.weapons[m];
+      if (!e) e = stats.weapons[m] = { shots: 0, hits: 0, kills: 0, suppressed: 0, hitRange: 0, near: 0 };
+      return e;
+    }
+    function noteHit(b, d) {
+      var e = weaponStat(b);
+      e.hits++;
+      e.hitRange += d;
+      if (d <= 50) e.near++;
+    }
+    /* A wound from his weapon (weapons): a lighter round wounds less, by
+       its torso damage against the rifle's. A head shot kills whatever hit it. */
+    function armed(b, wound) {
+      if (b.weapon && wound.part !== 'head') wound.damage *= b.weapon.damage / Weapons.RIFLE_DAMAGE;
+      return wound;
+    }
     /* A round leaves his rifle: what every shot costs and shows (the AI's
        and the player's alike). */
-    function spendRound(b, target, tx, tz) {
+    function spendRound(b, target, tx, tz, quiet) {
       // Test hook (audits only): the shot exactly as fired. Never set by the lab.
       if (opts.onShot) opts.onShot(b, target, tx, tz);
       // Actual execution feedback, not an intention: the squad token uses it
@@ -2153,14 +2256,19 @@
       rt.f.lastFiredAt[b.idx] = time;
       rt.f.shotsFired[b.idx]++;
       b.ammo--;
-      b.cooldown = b.role === ROLE.gunner ? 0.2 : 0.7;
+      // The old rifle's cycle; a weapon's own is set by whoever fires it.
+      if (!b.weapon) b.cooldown = b.role === ROLE.gunner ? 0.2 : 0.7;
       b.flash = 0.08;
       stats.shots++;
-      rt.noise(b.x, b.z, b.side, 145, true);
+      weaponStat(b).shots++;
+      if (!quiet) rt.noise(b.x, b.z, b.side, 145, true);
       effects.push({ kind: 'shot', x: b.x, z: b.z, tx: tx, tz: tz, side: b.side, from: b.id, life: 0.09 });
       sound({ kind: 'fire', x: b.x, z: b.z, tx: tx, tz: tz, side: b.side, role: b.role, from: b.idx });
       if (b.ammo <= 0) {
-        b.reload = b.role === ROLE.gunner ? 3.4 : 2.5;
+        b.reload = b.weapon ? b.weapon.reloadTime : b.role === ROLE.gunner ? 3.4 : 2.5;
+        b.burstLeft = 0;
+        b.burstDue = 0;
+        b.burstRound = 0;
         sound({ kind: 'reload', x: b.x, z: b.z, side: b.side, role: b.role, from: b.idx, dur: b.reload });
       }
     }
@@ -2304,7 +2412,8 @@
         hitMan = m;
         end = c.t;
         var shows = mask > 0 ? clamp((top - mask) / top, 0.15, 1) : 1;
-        wound = headOnly ? { part: 'head', damage: 100 } : woundFor(m, shows);
+        wound = headOnly ? { part: 'head', damage: 100 } : armed(b, woundFor(m, shows));
+        noteHit(b, c.t);
       }
       var tx = b.x + ux * end,
         tz = b.z + uz * end;
@@ -2738,6 +2847,8 @@
       victim.previous = null;
       // A man killed by his own side (a grenade) is not the enemy's kill nor his side's.
       if (killer.side !== victim.side) stats.kills[sideName(killer.side)]++;
+      if (killer.side !== victim.side && part && part !== 'blast' && part !== 'wounds')
+        weaponStat(killer).kills++;
       else stats.friendlyKills = (stats.friendlyKills || 0) + 1;
       rt.signal(victim.idx, 'death', {});
       effects.push({ kind: 'death', x: victim.x, z: victim.z, side: victim.side, life: 4 });
@@ -3486,6 +3597,7 @@
         grenades: stats.grenadesThrown,
         grenadeHits: stats.grenadeHits,
         hitsBy: stats.hitsBy,
+        weapons: stats.weapons,
         grenadeKills: stats.grenadeKills,
         smokes: stats.smokes,
         explosions: stats.explosions,
