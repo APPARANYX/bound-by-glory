@@ -106,6 +106,27 @@
     }
     return { x: ox + (dx / l) * 1.6, z: oz + (dz / l) * 1.6 };
   }
+  /* rushRoom: the end of a rush in the open is a point he commits to. One
+     inside a comrade's claim, or under a comrade lying there, is lost as
+     soon as either of them checks his spot, and the loser picks again: in a
+     team rushing abreast that was most of the claim churn (#905 claim
+     census). So a taken end moves sideways, across the rush, by half the
+     5 m interval of the line and then a whole one, either side, to the
+     first that nobody holds by the test he keeps it by (spotTaken). It is
+     as far forward as before. If all are held, the end as before. */
+  function rushEnd(c, x, z) {
+    if (!spotTaken(c, x, z)) return { x: x, z: z };
+    var dx = x - c.x,
+      dz = z - c.z,
+      d = Math.sqrt(dx * dx + dz * dz) || 1,
+      offs = [2.5, -2.5, 5, -5];
+    for (var k = 0; k < offs.length; k++) {
+      var px = x + (-dz / d) * offs[k],
+        pz = z + (dx / d) * offs[k];
+      if (!spotTaken(c, px, pz)) return { x: px, z: pz };
+    }
+    return { x: x, z: z };
+  }
   /* stepPast: where a man standing on the friend lying wounded j steps off
      him when he is on his way to (tx, tz): 1.6 m from him on that side, or
      (tx, tz) itself if it is nearer. Stepped off on his own side, a man
@@ -1762,6 +1783,11 @@
           if (rd > 12) {
             x = c.x + ((x - c.x) / rd) * 12;
             z = c.z + ((z - c.z) / rd) * 12;
+          }
+          if (c.rt.flags.rushRoom) {
+            var end = rushEnd(c, x, z);
+            x = end.x;
+            z = end.z;
           }
           commitSpot(c, { x: x, z: z, stance: 'prone' });
           c.rt.i.desiredStance[c.i] = 2;

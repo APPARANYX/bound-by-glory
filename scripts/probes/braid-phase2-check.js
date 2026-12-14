@@ -4,7 +4,7 @@
  * windowThrow, wallGrenade, downedClear, arrivedHold, dropNotBack, roomEdge,
  * rushKneel, isolatedDrop, medicOnWay, clearOfCasualty, trackBack, haulDone,
  * dragFollow, casualtyKeep, careCommit, patchQuiet, nadeWait, towardHeld,
- * haulStraight, haulClear, boundPast, hopTest, boundLateral, panic, stepPast, clearNerve and claimPass (settleSafe: braid-presentation and the
+ * haulStraight, haulClear, boundPast, hopTest, boundLateral, panic, stepPast, clearNerve, claimPass and rushRoom (settleSafe: braid-presentation and the
  * combat audit's post-throw ingress). Run: node scripts/probes/braid-phase2-check.js
  * Cognition frozen (rt.tactics = null); actions called on hand-built
  * contexts, as the care check does. No browser, CI or benchmark.
@@ -1477,6 +1477,44 @@ check("claimPass: a comrade pausing on a man's cover spot on his way to his own 
   assert.equal(run({ claimPass: false }, 'mate'), true, 'claimPass:false: taken, as before');
   assert.equal(run({}, 'noClaim'), true, 'a squadmate standing on it with no spot of his own: taken');
   assert.equal(run({}, 'foe'), true, 'an enemy standing on it: taken');
+});
+
+check("rushRoom: a rush in the open does not end on a comrade's claim; the end moves across the rush", () => {
+  const run = (opts, claimAt) => {
+    const { b, man, all } = field(opts);
+    const sq = b.rt.i.parent[man.idx],
+      I = b.rt.i,
+      f = b.rt.f;
+    // His base of fire is shooting, so he rushes.
+    b.rt.children[sq].forEach(j => {
+      if (I.team[j] !== I.team[man.idx]) f.lastFiredAt[j] = b.time - 0.2;
+    });
+    const mate = all.find(
+      m => m.side === 0 && m !== man && m.alive && I.parent[m.idx] === sq && I.team[m.idx] === I.team[man.idx]
+    );
+    f.coverSetAt[man.idx] = 0;
+    if (claimAt) {
+      f.coverX[mate.idx] = claimAt.x;
+      f.coverZ[mate.idx] = claimAt.z;
+      f.coverSetAt[mate.idx] = b.time;
+    }
+    const task = { roleCode: 2, x: 250, z: 400, boundX: 250, boundZ: 300, rush: true, dx: 0, dz: 1 };
+    b.rt.actionName[man.idx] = 'bound';
+    action('bound').run(ctx(b, man, { contact: true, task }));
+    return { x: f.coverX[man.idx], z: f.coverZ[man.idx], kind: I.coverKind[man.idx], move: I.move[man.idx] };
+  };
+  const free = run({});
+  assert.equal(free.kind, 1, 'no cover on the way: a rush end in the open');
+  assert.ok(Math.abs(free.z - 162) < 0.5, 'the rush is 12 m');
+  const on = run({}, free),
+    off = run({ rushRoom: false }, free);
+  assert.ok(Math.hypot(on.x - free.x, on.z - free.z) >= 3.8, "not inside the comrade's claim");
+  assert.ok(Math.abs(on.z - free.z) < 0.5, 'as far forward: moved across the rush, not short of it');
+  assert.equal(on.move, 1, 'he still rushes');
+  assert.ok(
+    Math.hypot(off.x - free.x, off.z - free.z) < 0.01,
+    "rushRoom:false: on the comrade's claim, as before"
+  );
 });
 
 console.log(failed + ' phase 2 contract failures');

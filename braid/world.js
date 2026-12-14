@@ -219,6 +219,11 @@
        way to a spot of his own. On: such a passer does not (world
        claimedBy, passingThrough); his own claim still counts where it is. */
     rt.flags.claimPass = opts.claimPass !== false;
+    /* rushRoom:false: a rush in the open ends 12 m on toward his place in
+       the line wherever that is, even inside a comrade's claim. On: a taken
+       end moves across the rush, half a line interval or a whole one, to
+       ground nobody holds (soldier bound action, rushEnd). */
+    rt.flags.rushRoom = opts.rushRoom !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped
