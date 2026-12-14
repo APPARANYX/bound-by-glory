@@ -17,26 +17,6 @@
   var segmentPointDistance = Core.segmentPointDistance;
   var estimateOn = Core.estimateOn;
   var RUSH_PAUSE = Fire.RUSH_PAUSE;
-  /* panic: pinned after two bolt cycles of no ground made under fire; down
-     for breakDrop's 1.5 s, then a spell of one more bolt-cycle pause to
-     scramble; cover within a 2 s dash (4.7 m/s, the world's sprint); his
-     swearing carries as far as a shout (world.js ROUTE_SHOUT). */
-  var PANIC_AFTER = 2 * RUSH_PAUSE,
-    PANIC_DROP = 1.5,
-    PANIC_SPELL = PANIC_DROP + RUSH_PAUSE,
-    PANIC_REACH = 4.7 * RUSH_PAUSE,
-    PANIC_VOICE = 30;
-  /* Pinned: trying to get somewhere (a move intent, its goal over 3 m off)
-     for the last w s and under a metre from where he was w s ago: the stuck
-     audit's test over a w s window, from his own trail (Runtime.notePinned).
-     Going there and back counts, as in the audit. */
-  function pinned(c, w) {
-    var tr = c.rt.pinTrail && c.rt.pinTrail[c.i];
-    if (!tr || !tr.length || tr[0].t > c.t - w) return false;
-    var s = tr[0];
-    for (var k = 1; k < tr.length && tr[k].t <= c.t - w; k++) s = tr[k];
-    return dist(c.x, c.z, s.x, s.z) < 1;
-  }
   var teamFiring = Fire.teamFiring;
   var smokeCovers = Fire.smokeCovers;
 
@@ -1172,95 +1152,6 @@
       }
     },
     {
-      /* panic (Ivan, 2026-12-13, via Kit 7684447085): pinned under fire. He
-         has been trying to get somewhere for PANIC_AFTER, two bolt cycles,
-         and is not a metre on from where he was then, while rounds come in
-         (pinned). Not a break: his nerve holds and he stays in
-         the fight. He swears out loud, once a spell: men of both sides
-         within a shout's range hear him (rt.noise: a friend's voice to his
-         own side, a heard track on him to the enemy). He hits the dirt for
-         PANIC_DROP, as breakDrop, then scrambles flat to the nearest cover
-         he can reach in a short dash (PANIC_REACH) that is no closer to the
-         enemy (break's rule). The spot is his (commitSpot), so cover and
-         engage keep it once the spell is over: he recovers there, in
-         place. Already sheltered, or no cover in reach: flat where he is.
-         Only the drop is a hard commitment, so his nerve going (break)
-         still takes him after it; a new spell needs a fresh PANIC_AFTER
-         pinned under fire. */
-      id: 'panic',
-      min: PANIC_DROP,
-      hard: true,
-      when: function (c) {
-        var rt = c.rt;
-        if (rt.flags.panic === false) return false;
-        if (rt.actionName[c.i] === 'panic') return c.t - rt.f.actionStart[c.i] < PANIC_SPELL;
-        if (!c.underFire || !pinned(c, PANIC_AFTER)) return false;
-        // medicNerve: a medic going to a man down within 25 m does not stop for fear (as break).
-        return !(
-          c.role === ROLE.medic &&
-          rt.flags.medicNerve &&
-          c.casualty &&
-          c.casualty.downed &&
-          c.casualty.d <= 25
-        );
-      },
-      score: function () {
-        return 1.3;
-      },
-      why: function () {
-        return 'pinned';
-      },
-      run: function (c) {
-        var rt = c.rt,
-          f = rt.f,
-          I = rt.i,
-          i = c.i,
-          plans = rt.panicPlan || (rt.panicPlan = []),
-          plan = plans[i];
-        if (!plan || plan.t !== f.actionStart[i]) {
-          // The spell begins: the shout.
-          if (f.panicAt[i] > 0 && f.actionStart[i] - f.panicAt[i] < 30) rt.metrics.panicRepeats++;
-          f.panicAt[i] = c.t;
-          rt.metrics.panics++;
-          rt.noise(c.x, c.z, I.side[i], PANIC_VOICE, true);
-          plan = plans[i] = { t: f.actionStart[i], spot: null, chosen: false };
-        }
-        I.desiredStance[i] = 2;
-        if (c.t - f.actionStart[i] < PANIC_DROP) {
-          rt.hold(i);
-          return;
-        }
-        if (!plan.chosen) {
-          plan.chosen = true;
-          var cov = coverFor(c),
-            best = null,
-            bd = PANIC_REACH;
-          for (var k = 0; !cov.sheltered && c.threat && k < cov.spots.length; k++) {
-            var sp = cov.spots[k],
-              d = dist(c.x, c.z, sp.x, sp.z);
-            if (d > bd) continue;
-            if (dist(sp.x, sp.z, c.threat.x, c.threat.z) < c.threatDist - 3) continue;
-            if (spotTaken(c, sp.x, sp.z)) continue;
-            best = sp;
-            bd = d;
-          }
-          if (best) {
-            plan.spot = { x: best.x, z: best.z, stance: 'prone', type: best.type };
-            commitSpot(c, plan.spot);
-            rt.metrics.panicCover++;
-          } else rt.metrics.panicGround++;
-        }
-        var to = plan.spot;
-        if (to && dist(c.x, c.z, to.x, to.z) > 1.3) {
-          keepSpot(c);
-          moveTo(c, to.x, to.z, dist(c.x, c.z, to.x, to.z) > 6 ? 'dash' : 'crawl');
-          return;
-        }
-        if (to) keepSpot(c);
-        rt.hold(i);
-      }
-    },
-    {
       id: 'fallback',
       min: 1.4,
       hard: true,
@@ -2106,7 +1997,7 @@
      below them, and their own hold does not run out while they are
      eligible (MOVE_KEEP_TIER). A new task role from his squad ends any
      lease at once (7667759279). */
-  var MOVE_TIER = { grenade: 0, break: 1, panic: 1, fallback: 1, treat: 2, drag: 2, cover: 3, clear: 3 };
+  var MOVE_TIER = { grenade: 0, break: 1, fallback: 1, treat: 2, drag: 2, cover: 3, clear: 3 };
   var MOVE_KEEP_TIER = 1;
   for (var t = 0; t < soldier.length; t++)
     if (MOVE_TIER[soldier[t].id] != null) soldier[t].tier = MOVE_TIER[soldier[t].id];

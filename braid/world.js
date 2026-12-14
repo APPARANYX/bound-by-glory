@@ -193,11 +193,6 @@
        point 6 m straight back from the threat, in the open. On: he goes
        prone where he is and holds until he is calm. */
     rt.flags.goToGround = opts.goToGround !== false;
-    /* panic:false: a man pinned under fire (trying to move, no metre made in
-       4 s while rounds come in) goes on as before. On: he swears, hits the
-       dirt and scrambles to the nearest cover in reach, or stays flat, and
-       fights from there (soldier panic action). */
-    rt.flags.panic = opts.panic !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped

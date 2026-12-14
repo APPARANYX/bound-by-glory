@@ -111,7 +111,7 @@
       name = rt.actionName[c.i];
     I.fire[c.i] = 0;
     I.target[c.i] = -1;
-    if (name !== 'break' && name !== 'panic' && name !== 'fallback' && c.threat && c.ammo > 0) {
+    if (name !== 'break' && name !== 'fallback' && c.threat && c.ammo > 0) {
       /* Aimed fire only at a man seen in this look (a seen track ages: a
          remembered sighting is shot at as suppression, at where he was). */
       var aimAt =
@@ -142,7 +142,6 @@
       c.ammo > 0 &&
       c.role !== ROLE.medic &&
       name !== 'break' &&
-      name !== 'panic' &&
       name !== 'fallback' &&
       name !== 'grenade'
     ) {
@@ -183,7 +182,6 @@
           fireS >= 0 &&
           c.ammo > 0 &&
           name !== 'break' &&
-          name !== 'panic' &&
           name !== 'grenade' &&
           name !== 'fallback';
       if (!canPeek) I.peekUp[c.i] = 0;
@@ -228,7 +226,6 @@
       atPost.kind === 'window' &&
       !cycling &&
       name !== 'break' &&
-      name !== 'panic' &&
       name !== 'grenade' &&
       name !== 'fallback'
     )
@@ -243,7 +240,6 @@
         peekToggled ||
         name === 'grenade' ||
         name === 'break' ||
-        name === 'panic' ||
         held >= (next > prev ? 0.3 : 0.8)
       ) {
         I.stance[c.i] = next;
@@ -321,7 +317,6 @@
     if (
       !clearFrag &&
       name !== 'break' &&
-      name !== 'panic' &&
       name !== 'fallback' &&
       name !== 'grenade' &&
       f.grenades[c.i] > 0 &&
@@ -406,7 +401,6 @@
       f.smokes[c.i] > 0 &&
       c.t >= f.smokeAt[c.i] &&
       name !== 'break' &&
-      name !== 'panic' &&
       name !== 'grenade' &&
       dist(c.x, c.z, stk.smokeX, stk.smokeZ) > 6 &&
       dist(c.x, c.z, stk.smokeX, stk.smokeZ) < 70
@@ -418,7 +412,6 @@
     } else if (
       c.role !== ROLE.medic &&
       name !== 'break' &&
-      name !== 'panic' &&
       name !== 'fallback' &&
       f.smokes[c.i] > 0 &&
       c.t >= f.smokeAt[c.i] &&
