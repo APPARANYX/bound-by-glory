@@ -503,9 +503,23 @@
         --right-w: calc(min(80vw, 340px) + var(--safe-right));
         --left-w: calc(min(76vw, 290px) + var(--safe-left));
         --tab: 30px;
+        /* The Map tools tab may reach into the home bar's inset: its label
+           sits lower, clear of the bar but near the edge. */
+        --tab-bottom: max(0px, calc(var(--safe-bottom) - 14px));
         height: 100%;
         overflow: hidden;
         overscroll-behavior: none;
+      }
+      /* Chrome on the iPhone lays the page out clear of the notch in
+         landscape (the ground-coloured strip there is not the page) but
+         still reports the notch as a safe-area inset, so padding for it
+         again set the side tabs and drawers 47 px in from the page edge.
+         mobile.js sets sides-clear when the page is narrower than the
+         screen across, that is, when the browser already keeps it clear. */
+      html.mobile.sides-clear,
+      html.mobile.sides-clear body {
+        --safe-left: 0px;
+        --safe-right: 0px;
       }
       /* Nothing may hang off the right or bottom edge of the page. The
          closed drawers wait just off screen (Panels 390 px to the right,
@@ -577,8 +591,8 @@
         max-height: 70dvh;
         overflow: auto;
         transform: translateY(-100%);
-        padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 8px
-          max(10px, env(safe-area-inset-left));
+        padding: max(8px, env(safe-area-inset-top)) max(10px, var(--safe-right)) 8px
+          max(10px, var(--safe-left));
         border-bottom: 1px solid var(--line);
       }
       html.mobile aside {
@@ -592,7 +606,7 @@
         transform: translateX(100%);
         border-left: 1px solid var(--line);
         border-top: 0;
-        padding-right: env(safe-area-inset-right);
+        padding-right: var(--safe-right);
       }
       html.mobile .map-tools {
         left: 0;
@@ -601,8 +615,8 @@
         flex-wrap: wrap;
         gap: 8px 12px;
         transform: translateY(100%);
-        padding: 8px max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom))
-          max(10px, env(safe-area-inset-left));
+        padding: 8px max(10px, var(--safe-right)) max(8px, env(safe-area-inset-bottom))
+          max(10px, var(--safe-left));
         border-top: 1px solid var(--line);
       }
       /* Controls in the drawers are a little lower than the page's 44 px
@@ -630,7 +644,7 @@
         border-right: 1px solid var(--line);
         border-radius: 0;
         padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom))
-          max(12px, env(safe-area-inset-left));
+          max(12px, var(--safe-left));
       }
       html.mobile.open-top header,
       html.mobile.open-right aside,
@@ -654,10 +668,11 @@
         transform: translateX(-50%);
         font-size: 11px;
       }
-      /* The edge tabs touch the screen edge. Past a notch or the home bar
-         a tab grows by that inset, so it still reaches the edge while its
-         label stays where it can be read and tapped. A finger gets 8-10 px
-         more than the tab shows, on the sides away from the edge. */
+      /* The edge tabs touch the page edge. Past a notch a tab grows by
+         the inset, so it still reaches the edge while its label stays
+         where it can be read and tapped; the Map tools tab grows by less
+         (--tab-bottom). A finger gets 8-10 px more than the tab shows, on
+         the sides away from the edge. */
       html.mobile .edge {
         display: flex;
         align-items: center;
@@ -700,8 +715,8 @@
         left: 50%;
         margin-left: -56px;
         width: 112px;
-        height: calc(var(--tab) + var(--safe-bottom));
-        padding-bottom: var(--safe-bottom);
+        height: calc(var(--tab) + var(--tab-bottom));
+        padding-bottom: var(--tab-bottom);
         border-bottom: 0;
         border-radius: 10px 10px 0 0;
       }
@@ -1188,6 +1203,6 @@
     <script src="audio.js?v=3"></script>
     <script src="lab.js?v=36"></script>
     <script src="responsive-ui.js"></script>
-    <script src="mobile.js?v=9"></script>
+    <script src="mobile.js?v=10"></script>
   </body>
 </html>

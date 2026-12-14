@@ -898,7 +898,11 @@
         ],
         ['map', v.map ? r(v.map[2]) + ' × ' + r(v.map[3]) + ' at ' + r(v.map[0]) + ',' + r(v.map[1]) : '—'],
         ['page', r(v.page[0]) + ' × ' + r(v.page[1]) + ' scrolled ' + r(v.page[2]) + ',' + r(v.page[3])],
-        ['safe L T R B', v.safe.map(r).join(' ')]
+        ['safe L T R B', v.safe.map(r).join(' ')],
+        [
+          'sides',
+          root.classList.contains('sides-clear') ? 'kept clear by the browser' : 'padded by safe L / R'
+        ]
       ];
     t.innerHTML = rows
       .map(function (row) {
@@ -906,10 +910,30 @@
       })
       .join('');
   }
+  /* Chrome on the iPhone keeps the page clear of the notch in landscape
+     yet still reports the notch as a safe-area inset. A page narrower than
+     the screen across is already clear of the sides, so sides-clear (CSS)
+     drops the side insets instead of adding them a second time. */
+  function sidesClear() {
+    var w = root.clientWidth,
+      h = root.clientHeight,
+      a = Math.max(screen.width, screen.height),
+      b = Math.min(screen.width, screen.height),
+      clear = w < (w > h ? a : b) - 1;
+    root.classList.toggle('sides-clear', clear);
+    return clear;
+  }
   if (mobile) {
-    window.addEventListener('resize', fillScreenInfo);
+    sidesClear();
+    window.addEventListener('resize', function () {
+      sidesClear();
+      fillScreenInfo();
+    });
     window.addEventListener('orientationchange', function () {
-      setTimeout(fillScreenInfo, 300);
+      setTimeout(function () {
+        sidesClear();
+        fillScreenInfo();
+      }, 300);
     });
     var helpTab = el('edgeLeft');
     if (helpTab) helpTab.addEventListener('click', fillScreenInfo);
