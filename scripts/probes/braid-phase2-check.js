@@ -4,7 +4,7 @@
  * windowThrow, wallGrenade, downedClear, arrivedHold, dropNotBack, roomEdge,
  * rushKneel, isolatedDrop, medicOnWay, clearOfCasualty, trackBack, haulDone,
  * dragFollow, casualtyKeep, careCommit, patchQuiet, nadeWait, towardHeld,
- * haulStraight, haulClear, boundPast, hopTest, boundLateral, panic, stepPast and clearNerve (settleSafe: braid-presentation and the
+ * haulStraight, haulClear, boundPast, hopTest, boundLateral, panic, stepPast, clearNerve and breakReach (settleSafe: braid-presentation and the
  * combat audit's post-throw ingress). Run: node scripts/probes/braid-phase2-check.js
  * Cognition frozen (rt.tactics = null); actions called on hand-built
  * contexts, as the care check does. No browser, CI or benchmark.
@@ -1448,6 +1448,48 @@ check('Runtime.reset forgets clearNerve: the house he broke off', () => {
   b.rt.i.brokeOff[man.idx] = 3;
   b.rt.reset(7);
   assert.equal(b.rt.i.brokeOff[man.idx], -1, 'brokeOff cleared');
+});
+
+check('breakReach: a man on break does not crawl to a cover spot through a wall from him', () => {
+  const run = opts => {
+    const b = W.createBattle(
+      Object.assign(
+        { seed: 7, scenario: 'open-cover', squads: 1, enemySquads: 1, duration: 600, variety: false },
+        opts
+      )
+    );
+    b.rt.tactics = null;
+    for (let k = 0; k < 5; k++) b.step();
+    const man = b.bodies['us-s0-m0'],
+      f = b.rt.f,
+      I = b.rt.i;
+    // Inside the house at (120, 250), by its south wall; his spot is 3 m off, outside through that wall.
+    man.x = 111.1;
+    man.z = 244.3;
+    f.x[man.idx] = man.x;
+    f.z[man.idx] = man.z;
+    f.coverX[man.idx] = 110.2;
+    f.coverZ[man.idx] = 241.4;
+    f.coverSetAt[man.idx] = b.time;
+    f.coverSince[man.idx] = b.time;
+    I.coverKind[man.idx] = 0;
+    b.rt.actionName[man.idx] = 'break';
+    f.actionStart[man.idx] = b.time - 5;
+    I.move[man.idx] = 0;
+    const threat = { sub: -2, src: 0, x: 110, z: 200, d: 44, conf: 1, seen: b.time };
+    action('break').run(ctx(b, man, { contact: true, threat, threatDist: 44 }));
+    return {
+      toSpot: I.move[man.idx] === 1 && f.intentX[man.idx] === 110.2 && f.intentZ[man.idx] === 241.4,
+      spotKept: f.coverX[man.idx] === 110.2 && f.coverZ[man.idx] === 241.4,
+      blocked: b.rt.adapter.wayBlocked ? b.rt.adapter.wayBlocked(man.id, 110.2, 241.4) : null
+    };
+  };
+  const on = run({}),
+    off = run({ breakReach: false });
+  assert.equal(on.blocked, true, 'the world says the way is through a wall');
+  assert.equal(on.toSpot, false, 'he does not crawl for it');
+  assert.equal(on.spotKept, false, 'he takes other cover (or goes to ground)');
+  assert.equal(off.toSpot, true, 'breakReach:false: he crawls for it, as before');
 });
 
 console.log(failed + ' phase 2 contract failures');

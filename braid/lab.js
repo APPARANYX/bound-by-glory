@@ -515,7 +515,9 @@
         // ?weapons=0: every man fires the old rifle (world.js weapons).
         weapons: !/[?&]weapons=(0|false|off)(&|$)/i.test(location.search),
         // ?burstStop=0 (or the token no-burst-stop): a burst keeps firing at the man it put down.
-        burstStop: !/[?&]burstStop=(0|false|off)(&|$)/i.test(location.search)
+        burstStop: !/[?&]burstStop=(0|false|off)(&|$)/i.test(location.search),
+        // ?breakReach=0 (or the token no-break-reach): a man on break crawls round a wall to cover behind it.
+        breakReach: !/[?&]breakReach=(0|false|off)(&|$)/i.test(location.search)
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -577,6 +579,7 @@
       else if (v === 'no-clear-nerve') flags.clearNerve = false;
       else if (v === 'no-weapons') flags.weapons = false;
       else if (v === 'no-burst-stop') flags.burstStop = false;
+      else if (v === 'no-break-reach') flags.breakReach = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
@@ -642,7 +645,8 @@
       stepPast: flags.stepPast,
       clearNerve: flags.clearNerve,
       weapons: flags.weapons,
-      burstStop: flags.burstStop
+      burstStop: flags.burstStop,
+      breakReach: flags.breakReach
     });
   }
 
