@@ -45,6 +45,16 @@
     HEDGE_HEIGHT_MAX = 4.57,
     HEDGE_CHUNK = 3.0,
     HEDGE_BURY = 0.25;
+  /* #879 3g, hedge firing gaps (#879 3f census): a man behind a tall hedge can never see over it standing, so hedge
+     slots were shelter only. Along each run, one render chunk (about 3 m) in every HEDGE_GAP_EVERY has its growth cut
+     down to the earth bank, HEDGE_BANK_HEIGHT high: sight and rounds pass over it standing, a crouched or prone man
+     stays behind it, and movement stays solid. Never a run's first or last chunk; the phase comes from its own RNG
+     stream, so no other placement moves. ?hedgeGaps=0 cuts none (scatter as before). */
+  var HEDGE_GAPS = !/[?&]hedgeGaps=(?:0|off|false)(?:&|#|$)/i.test(
+      (root.location && root.location.search) || ''
+    ),
+    HEDGE_BANK_HEIGHT = 1.0,
+    HEDGE_GAP_EVERY = 3;
 
   function paint(mesh, color) {
     var n = mesh.getTotalVertices(),
@@ -394,6 +404,7 @@
       /* Height owns a separate deterministic stream so changing bocage scale cannot shift the
          existing X/Z hedge layout or any later clutter draws from the terrain RNG. */
       hedgeHeightRng = mulberry32((terrainSeed ^ 0x6b6f6361) >>> 0),
+      hedgeGapRng = mulberry32((terrainSeed ^ 0x67617073) >>> 0),
       halfW = fieldW * 0.46,
       entries = [],
       obstacles = [],
@@ -494,7 +505,7 @@
       physical.push(fp);
       return fp;
     }
-    function addHedgeVolume(ax, az, bx, bz, visibleHeight) {
+    function addHedgeVolume(ax, az, bx, bz, visibleHeight, bank) {
       var dx = bx - ax,
         dz = bz - az,
         len = Math.hypot(dx, dz) || 0.001,
@@ -502,10 +513,9 @@
         uz = dz / len,
         vx = -uz,
         vz = ux;
-      visibleHeight = Math.max(
-        HEDGE_HEIGHT_MIN,
-        Math.min(HEDGE_HEIGHT_MAX, +visibleHeight || HEDGE_HEIGHT_MIN)
-      );
+      visibleHeight = bank
+        ? HEDGE_BANK_HEIGHT
+        : Math.max(HEDGE_HEIGHT_MIN, Math.min(HEDGE_HEIGHT_MAX, +visibleHeight || HEDGE_HEIGHT_MIN));
       var y0 = heightAt(ax, az) - HEDGE_BURY,
         y1 = heightAt(bx, bz) - HEDGE_BURY,
         id = 'hedge-' + physicalSeq++;
@@ -531,6 +541,7 @@
         radius: HEDGE_WIDTH / 2,
         cover: 0.62
       };
+      if (bank) fp.gap = true; // #879 3g: a firing gap, cut down to the bank (the coalescer keeps it apart)
       /* The SAME object is published to tactical and physical consumers. */
       physical.push(fp);
       obstacles.push(fp);
@@ -616,15 +627,18 @@
         };
         if (!segmentBlockedByBuilding(ax, az, bx, bz, HEDGE_WIDTH) && placementAllowed(hedgeCandidate, 0.7)) {
           var pieces = Math.max(1, Math.ceil(segLen / HEDGE_CHUNK)),
-            runHeight = HEDGE_HEIGHT_MIN + hedgeHeightRng() * (HEDGE_HEIGHT_MAX - HEDGE_HEIGHT_MIN);
+            runHeight = HEDGE_HEIGHT_MIN + hedgeHeightRng() * (HEDGE_HEIGHT_MAX - HEDGE_HEIGHT_MIN),
+            /* #879 3g: drawn for every run, so the gap stream does not depend on the flag's other effects. */
+            gapPhase = Math.floor(hedgeGapRng() * HEDGE_GAP_EVERY);
           for (var h = 0; h < pieces; h++) {
             var u0 = h / pieces,
               u1 = (h + 1) / pieces,
               pax = ax + (bx - ax) * u0,
               paz = az + (bz - az) * u0,
               pbx = ax + (bx - ax) * u1,
-              pbz = az + (bz - az) * u1;
-            var fp = addHedgeVolume(pax, paz, pbx, pbz, runHeight);
+              pbz = az + (bz - az) * u1,
+              bank = HEDGE_GAPS && h > 0 && h < pieces - 1 && (h + gapPhase) % HEDGE_GAP_EVERY === 0;
+            var fp = addHedgeVolume(pax, paz, pbx, pbz, runHeight, bank);
             place(buildHedgePrism(scene, fp), fp.x, fp.z);
           }
         }

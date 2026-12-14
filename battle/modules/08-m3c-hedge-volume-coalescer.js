@@ -90,8 +90,12 @@
     for (var i = 0; i < run.length; i++) {
       var fp = run[i];
       samples.push(endPoint(fp, true));
-      baseHeight = Math.max(baseHeight, num(fp.height, 0));
-      visibleHeight = Math.max(visibleHeight, num(fp.visibleHeight, 0));
+      /* #879 3g: a firing gap is cut down to its bank; the run's prism takes the growth's height and keeps the gap
+         as a notch (below). */
+      if (!fp.gap) {
+        baseHeight = Math.max(baseHeight, num(fp.height, 0));
+        visibleHeight = Math.max(visibleHeight, num(fp.visibleHeight, 0));
+      }
       hz = Math.max(hz, num(fp.hz, 1));
       cover = Math.min(cover, num(fp.cover, 1));
     }
@@ -112,7 +116,7 @@
       y1 = endBase - down,
       height = baseHeight + down + up,
       id = String(first.id || 'hedge') + '~' + String(last.id || run.length);
-    return {
+    var merged = {
       id: id,
       physicalId: id,
       type: 'hedge',
@@ -136,6 +140,22 @@
       sourceSegments: run.length,
       terrainEnvelope: { down: down, up: up, samples: samples.length }
     };
+    /* #879 3g: each gap chunk becomes a notch on the merged prism, its along-axis span (u0..u1 from the centre) and its
+       bank top above the merged base at each end. The obstacle field's prism test uses the notch's top there, so
+       sight and rounds pass over the bank; movement and the footprint stay the whole run. */
+    var notches = [];
+    for (i = 0; i < run.length; i++) {
+      if (!run[i].gap) continue;
+      var ends = [endPoint(run[i], false), endPoint(run[i], true)].map(function (e) {
+        var lx = (e.x - merged.x) * ux + (e.z - merged.z) * uz,
+          base = y0 + (y1 - y0) * Math.max(0, Math.min(1, (lx / merged.hx + 1) * 0.5));
+        return { u: lx, top: e.y + num(run[i].height, 0) - base };
+      });
+      if (ends[0].u > ends[1].u) ends.reverse();
+      notches.push({ u0: ends[0].u, u1: ends[1].u, top0: ends[0].top, top1: ends[1].top });
+    }
+    if (notches.length) merged.notches = notches;
+    return merged;
   }
   function coalesce(list) {
     var out = [],

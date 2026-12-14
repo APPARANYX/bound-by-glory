@@ -3504,6 +3504,29 @@
  "tools/ai-sim-harness/gunner-trace-check.js": [
   "scripts/probes/gunner-trace.cjs"
  ],
+ "tools/ai-sim-harness/hedge-gaps-check.js": [
+  "battle/battle-navigation.js",
+  "battle/battle-sim.js",
+  "battle/core-runtime.js",
+  "battle/engagement.js",
+  "battle/modules/08-m3c-hedge-volume-coalescer.js",
+  "battle/modules/13k-tactical-soldier-policy.js",
+  "battle/modules/13l-soldier-skills.js",
+  "battle/modules/19-engagement-cover-positions.js",
+  "battle/modules/19a-engagement-stress-reactions.js",
+  "battle/modules/19b-engagement-fire-stance.js",
+  "battle/modules/39-navigation-physicality-debug.js",
+  "battle/modules/52-survival-tactical-route.js",
+  "battle/movement-resolver.js",
+  "battle/obstacle-field.js",
+  "battle/scenario-generator.js",
+  "battle/squad-ai.js",
+  "battle/terrain-features.js",
+  "battle/weapons.js",
+  "tools/ai-sim-harness/harness.js",
+  "tools/ai-sim-harness/module-loader.js",
+  "tools/ai-sim-harness/squad-command-stack.js"
+ ],
  "tools/ai-sim-harness/hill-stalemate-check.js": [
   "battle/battle-navigation.js",
   "battle/battle-sim.js",
