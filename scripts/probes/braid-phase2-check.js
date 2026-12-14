@@ -228,7 +228,7 @@ check('goToGround: broken, with no cover in reach, he goes prone where he is and
 check(
   'panic: pinned under fire, he swears, hits the dirt, then scrambles flat to the nearest cover in reach',
   () => {
-    // Trying to go north to (250, 200), 5 s without a metre made, rounds from the south;
+    // Trying to go north to (250, 200), 5 s and not a metre on, rounds from the south;
     // the crater at (250, 170) is 8 m on, away from the fire; an enemy 17 m off hears him.
     const run = (opts, sinceStart) => {
       const { b, man, all } = field(opts);
@@ -245,9 +245,9 @@ check(
       I.move[i] = 1;
       f.intentX[i] = 250;
       f.intentZ[i] = 200;
-      f.pinX[i] = 250;
-      f.pinZ[i] = 162;
-      f.pinAt[i] = b.time - 5;
+      // His trail: 5 s of trying, and still within a metre of where he was.
+      b.rt.pinTrail = b.rt.pinTrail || [];
+      b.rt.pinTrail[i] = [0, 1, 2, 3, 4, 5].map(k => ({ t: b.time - 5 + k, x: 250, z: 162 - (k % 2) * 0.6 }));
       f.coverSetAt[i] = 0;
       const heard = () => {
         let n = 0;
