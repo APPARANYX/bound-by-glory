@@ -101,6 +101,21 @@
     }
     return { x: ox + (dx / l) * 1.6, z: oz + (dz / l) * 1.6 };
   }
+  /* stepPast: where a man standing on the friend lying wounded j steps off
+     him when he is on his way to (tx, tz): 1.6 m from him on that side, or
+     (tx, tz) itself if it is nearer. Stepped off on his own side, a man
+     whose post lay beyond the casualty walked back over him, stepped off
+     on his own side again, and so on: a man circling a body for minutes. */
+  function pastBody(c, j, tx, tz) {
+    var ox = c.rt.f.x[j],
+      oz = c.rt.f.z[j],
+      dx = tx - ox,
+      dz = tz - oz,
+      l = Math.sqrt(dx * dx + dz * dz);
+    if (l < 0.2) return offBody(c, c.x, c.z, tx, tz);
+    if (l <= 1.6) return { x: tx, z: tz };
+    return { x: ox + (dx / l) * 1.6, z: oz + (dz / l) * 1.6 };
+  }
   /* A point beside a man, on the helper's side of him: where a medic kneels
      or a dragger takes hold. Movement counts a goal within 0.9 m as
      reached, and the body gap keeps the two 1.1 m apart, so aiming 0.6 m
@@ -1479,8 +1494,11 @@
         /* clearOfCasualty: he does not stand on a friend lying wounded (in
            the room, at the door): his place beside him instead, and if he
            is on one now, he steps off him first. (Pressed onto a man down at
-           his corner, he stood on him for seconds.) */
-        if (rt.flags.clearOfCasualty !== false && downedNear(c, c.x, c.z, 1.1) >= 0) {
+           his corner, he stood on him for seconds.) In the room, with
+           stepPast, he steps off on the side he is going (below). */
+        var inside = inRoom(rt, B, c.x, c.z, 0.6, true),
+          stepPast = inside && rt.flags.stepPast;
+        if (rt.flags.clearOfCasualty !== false && !stepPast && downedNear(c, c.x, c.z, 1.1) >= 0) {
           var off = offBody(c, c.x, c.z, B.x, B.z);
           I.desiredStance[i] = 1;
           moveTo(c, off.x, off.z, 'walk');
@@ -1507,7 +1525,7 @@
            in from the walls, a man walking to his post was out of the room
            a step short of it, sent round to the stack, back in, and so
            on: a man shuttling by a window for half a minute. */
-        if (inRoom(rt, B, c.x, c.z, 0.6, true)) {
+        if (inside) {
           /* In the room. With nobody believed in it, it is checked, and he
              holds it from a window or door post (windowPosts): the ones
              facing the way the squad is looking first, one man each. The
@@ -1521,6 +1539,13 @@
           I.desiredStance[i] = 1;
           if (post && rt.flags.clearOfCasualty !== false && downedNear(c, post.x, post.z, 1.1) >= 0)
             post = null;
+          var dn = stepPast && rt.flags.clearOfCasualty !== false ? downedNear(c, c.x, c.z, 1.1) : -1;
+          if (dn >= 0) {
+            var dest = post || slot,
+              past = pastBody(c, dn, dest.x, dest.z);
+            moveTo(c, past.x, past.z, 'walk');
+            return;
+          }
           if (post) {
             useCoverStance(c, post);
             goToSpot(c, post, c.contact ? 'dash' : 'walk');
