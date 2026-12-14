@@ -505,7 +505,9 @@
         routeShout: true,
         goToGround: true,
         // ?panic=0 (or the token no-panic): no panic under fire.
-        panic: !/[?&]panic=(0|false|off)(&|$)/i.test(location.search)
+        panic: !/[?&]panic=(0|false|off)(&|$)/i.test(location.search),
+        // ?cornerSqueeze=0 (or the token no-corner-squeeze): a man standing in a door or at a corner pushes passers back.
+        cornerSqueeze: !/[?&]cornerSqueeze=(0|false|off)(&|$)/i.test(location.search)
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -562,6 +564,7 @@
       else if (v === 'no-route-shout') flags.routeShout = false;
       else if (v === 'no-go-to-ground') flags.goToGround = false;
       else if (v === 'no-panic') flags.panic = false;
+      else if (v === 'no-corner-squeeze') flags.cornerSqueeze = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
@@ -622,7 +625,8 @@
       moveOwner: flags.moveOwner,
       routeShout: flags.routeShout,
       goToGround: flags.goToGround,
-      panic: flags.panic
+      panic: flags.panic,
+      cornerSqueeze: flags.cornerSqueeze
     });
   }
 
