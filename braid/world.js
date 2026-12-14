@@ -262,6 +262,22 @@
        fires one round a tick. */
     var BURST_STOP = opts.burstStop !== false;
     rt.flags.burstStop = BURST_STOP;
+    /* sightReact:false: a man fires aimed rounds at an enemy the tick his
+       perception first shows him (up from cover, round a corner). On (Ivan
+       2026-12-14): he first makes the man out, the main game's recognition
+       time (engagement.js REACT: 0.7 s a rifleman, times his own react,
+       which carries the role and TAC), and 0.55 of it (PREWARNED_REACT) for
+       a man he has seen before. Every soldier, either side; not the
+       player's own trigger. */
+    var SIGHT_REACT = opts.sightReact !== false;
+    rt.flags.sightReact = SIGHT_REACT;
+    /* aimSettle:false: a man fires the tick his body comes within ~11
+       degrees of his aim, however far he swung to get there. On (Ivan
+       2026-12-14): a swing of the rifle onto a new aim takes AIM_SETTLE s a
+       radian to settle (a quarter turn ~0.55 s, a man behind him ~1.1 s)
+       before he fires, aimed or suppressive. Not the player's own trigger. */
+    var AIM_SETTLE_ON = opts.aimSettle !== false;
+    rt.flags.aimSettle = AIM_SETTLE_ON;
     /* trackBack:false: dropNotBack and pressOn judge "behind him" only along
        his task's direction. On: also cover back over the ground he made in
        the last 4-8 s (his own track), on any task but a withdrawal. */
@@ -1520,6 +1536,7 @@
           })
         );
         b.downSeen = downEnemy ? downEnemy.sub : -1;
+        if (SIGHT_REACT) sighting(b);
       }
     }
 
@@ -1988,6 +2005,38 @@
       b.stamina = clamp(s, 0, 1);
     }
 
+    /* sightReact: when each enemy he sees came into his sight. A sighting
+       broken for more than SIGHT_LOST s starts again, and makes him a man
+       seen before (sightKnown). */
+    var SIGHT_REACT_S = 0.7, // s: the main game's rifleman recognition (engagement.js REACT)
+      SIGHT_PREWARNED = 0.55, // engagement.js PREWARNED_REACT
+      SIGHT_LOST = 1; // s out of his sight that makes the next sighting a fresh one
+    function sighting(b) {
+      if (!b.sightFrom) {
+        b.sightFrom = new Map();
+        b.sightLast = new Map();
+        b.sightKnown = new Set();
+      }
+      b.visible.forEach(function (v) {
+        var last = b.sightLast.get(v);
+        if (last == null || last < time - SIGHT_LOST - 1e-9) {
+          if (last != null) b.sightKnown.add(v);
+          b.sightFrom.set(v, time);
+        }
+        b.sightLast.set(v, time);
+      });
+    }
+    // How long he takes to make out the man he sees (sightReact).
+    function sightDelay(b, idx) {
+      return (
+        SIGHT_REACT_S *
+        (rt.f.react[b.idx] || 1) *
+        (b.sightKnown && b.sightKnown.has(idx) ? SIGHT_PREWARNED : 1)
+      );
+    }
+    var AIM_SETTLE = 0.35, // s a radian of swing (aimSettle)
+      AIM_ON = 0.2; // rad: within this of his aim he is on it (fireBody's aimed-fire test)
+
     /* The body turns toward what the man wants to face at a limited rate:
        his aim when fighting, otherwise the way he is going. Perception and
        fire both use this real facing, so a man cannot see or shoot behind him
@@ -2022,6 +2071,15 @@
         turn = diff > lim ? lim : diff < -lim ? -lim : diff;
       b.heading = wrapAngle((b.heading || 0) + turn);
       b.turned = Math.abs(turn);
+      /* aimSettle: the widest he was off what he wants since he was last on
+         it; coming on, his rifle settles for AIM_SETTLE s a radian of it. */
+      if (AIM_SETTLE_ON) {
+        if (Math.abs(diff) > AIM_ON) b.swing = Math.max(b.swing || 0, Math.abs(diff));
+        if (b.swing && Math.abs(diff - turn) <= AIM_ON) {
+          b.settleAt = time + AIM_SETTLE * b.swing;
+          b.swing = 0;
+        }
+      }
     }
 
     /* A man lying wounded is ground to step round, like a wall: no step
@@ -2080,6 +2138,8 @@
         if (b.weapon) b.cooldown = playerAuto(b.weapon) ? 1 / b.weapon.cyclic : 1 / b.weapon.rof;
         return;
       }
+      // aimSettle: his rifle still swinging onto his aim, or settling on it.
+      if (AIM_SETTLE_ON && (b.swing || (b.settleAt != null && time < b.settleAt - 1e-9))) return;
       var tx,
         tz,
         target = null;
@@ -2095,6 +2155,13 @@
            one he sees lying near him (FINISH_OFF). */
         if (
           target.downed ? !FINISH_OFF || b.downSeen !== target.idx : !b.visible || !b.visible.has(target.idx)
+        )
+          return;
+        // sightReact: a man he has only just seen is made out before he aims at him.
+        if (
+          SIGHT_REACT &&
+          !target.downed &&
+          time - b.sightFrom.get(target.idx) < sightDelay(b, target.idx) - 1e-9
         )
           return;
         if (Math.abs(angleDiff(b.heading, Math.atan2(target.x - b.x, target.z - b.z))) > 0.2) return;
