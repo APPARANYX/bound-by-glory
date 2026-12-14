@@ -292,7 +292,8 @@ const MAIN = {
 };
 test('?workPlacement=0 equals main 1c57eb04 on every defend seed', () => {
   for (const [seed, d] of DEFEND) {
-    const off = signature(world(seed, d, '?workPlacement=0').plan);
+    /* #879 3b: the snapshot predates shell holes, which the planner avoids, so they go off too. */
+    const off = signature(world(seed, d, '?workPlacement=0&shellHoles=0').plan);
     if (process.env.PRINT_WORK_PLACEMENT_SNAPSHOT) console.log('SNAPSHOT ' + seed + '|' + d + ' ' + off);
     else assert.equal(off, MAIN[seed + '|' + d], seed + ' ' + d + ' off equals main');
   }
