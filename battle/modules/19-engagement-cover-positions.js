@@ -791,6 +791,91 @@
       });
       return out;
     }
+    /* #879 item 3a census (observe-only, take-cover's probe tally only): the cover type and height band of a candidate
+       refused on standing LOS, and whether the corners of its face would serve: just inside each end (still behind the
+       face) and just past it, at the slot's depth. A corner serves when the same shelter test and the same standing LOS
+       test both pass from it. Pure reads; nothing is added to the registry. */
+    function heightBand(h) {
+      return !(h > 0)
+        ? 'unknown'
+        : h < 1.2
+          ? '<1.2m'
+          : h < 1.8
+            ? '1.2-1.8m'
+            : h < 3
+              ? '1.8-3m'
+              : h < 6
+                ? '3-6m'
+                : '6m+';
+    }
+    function slotKind(pt) {
+      var ob = pt.obstacle || (pt.slot && pt.slot.obstacle) || {},
+        fp = (pt.slot && pt.slot.shape) || ob;
+      return {
+        type: String(ob.type || pt.type || 'cover'),
+        height: heightBand(+ob.height || +fp.height || +ob.visibleHeight)
+      };
+    }
+    /* What blinds him at the slot: his own cover ('own-cover', which a corner or a lower slot can answer), other cover
+       on the line ('other-cover', which no slot on this shape answers), or neither ('ground', terrain or a crest). The
+       same sight geometry as Perception's line of sight (eye heights, the obstacle field's first blocker). */
+    function blindBy(pt, target, battle) {
+      var F = field(),
+        A = SA();
+      if (!F || !F.sightBlocker || !A.eyeHeight) return 'unknown';
+      var t = target.root ? posOf(target) : target,
+        a = { x: pt.x, z: pt.z, y: battle.heightAt(pt.x, pt.z) + A.eyeHeight({}) },
+        b = {
+          x: t.x,
+          z: t.z,
+          y: battle.heightAt(t.x, t.z) + (target.root ? A.eyeHeight(target) : A.eyeHeight({}))
+        },
+        hit = F.sightBlocker(battle.obstacles, a, b);
+      if (!hit) return 'ground';
+      var ob = pt.obstacle || (pt.slot && pt.slot.obstacle) || {},
+        fp = pt.slot && pt.slot.shape;
+      return hit === ob ||
+        hit === fp ||
+        (hit.physicalId != null && String(hit.physicalId) === String(ob.physicalId))
+        ? 'own-cover'
+        : 'other-cover';
+    }
+    function cornerReach(pt, target, battle) {
+      var slot = pt.slot,
+        fp = slot && slot.shape,
+        P = root.BattleNavigationPhysicality,
+        out = { inside: false, past: false };
+      if (!fp || fp.shape !== 'obb' || !P || !P.shapeHit) return out;
+      var ux = isFinite(+fp.ux) ? +fp.ux : 1,
+        uz = +fp.uz || 0,
+        l = Math.hypot(ux, uz) || 1;
+      ux /= l;
+      uz /= l;
+      var vx = isFinite(+fp.vx) ? +fp.vx : -uz,
+        vz = isFinite(+fp.vz) ? +fp.vz : ux,
+        vl = Math.hypot(vx, vz) || 1;
+      vx /= vl;
+      vz /= vl;
+      /* The face's along-axis is the one perpendicular to the slot's normal. */
+      var alongU = Math.abs(slot.normalX * ux + slot.normalZ * uz) < 0.5,
+        tx = alongU ? ux : vx,
+        tz = alongU ? uz : vz,
+        half = alongU ? +fp.hx || 0.5 : +fp.hz || 0.5,
+        along = (slot.x - fp.x) * tx + (slot.z - fp.z) * tz,
+        bx = slot.x - tx * along,
+        bz = slot.z - tz * along,
+        t = target.root ? posOf(target) : target;
+      [
+        ['inside', half - 0.25],
+        ['past', half + 0.6]
+      ].forEach(function (c) {
+        for (var sgn = -1; sgn <= 1; sgn += 2) {
+          var q = { x: bx + tx * c[1] * sgn, z: bz + tz * c[1] * sgn };
+          if (P.shapeHit(q, t, fp, 0) && seesFrom(q, 'stand', target, battle)) out[c[0]] = true;
+        }
+      });
+      return out;
+    }
     var LATE_GATES = {
       'lower-ranked-slot': 1,
       'no-standing-los': 1,
@@ -858,7 +943,12 @@
             single: {},
             pair: {},
             late: {},
-            orderLineOnlyMinBehind: null
+            orderLineOnlyMinBehind: null,
+            blindType: {},
+            blindHeight: {},
+            blindBy: {},
+            cornerInside: false,
+            cornerPast: false
           })
         : null;
       if (tally && !candidates.length) tally.nearest = nearestCover(s, battle, target);
@@ -903,6 +993,15 @@
         // Cover to fight from keeps a line to the threat (standing is the highest he can rise); evading takes any.
         if (COVER_FIRE && !opts.evade && !seesFrom(pt, 'stand', target, battle)) {
           rejected('no-standing-los');
+          if (cooc) {
+            var kind = slotKind(pt),
+              corner = cornerReach(pt, target, battle);
+            bumpCount(cooc.blindType, kind.type);
+            bumpCount(cooc.blindHeight, kind.height);
+            bumpCount(cooc.blindBy, blindBy(pt, target, battle));
+            if (corner.inside) cooc.cornerInside = true;
+            if (corner.past) cooc.cornerPast = true;
+          }
           continue;
         }
         if (
@@ -968,6 +1067,7 @@
         }).value === 'none'
       )
         best = null;
+      if (tally && best) tally.selectedKind = slotKind(best);
       if (best && !reserveCover(s, battle, best.slot, 'engagement')) {
         observed('reservation-failed');
         return null;
