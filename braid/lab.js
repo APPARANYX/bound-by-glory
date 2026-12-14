@@ -186,6 +186,11 @@
     // shadeLook (Ivan 2026-12-14): the fog shade shows what is behind it blurred, grey, 90% black. ?shadeLook=0: opaque.
     SHADE_LOOK = !/[?&]shadeLook=(0|false|off)(&|$)/i.test(location.search),
     SHADE_BLACK = 0.9,
+    /* shadeHeight (Ivan 2026-12-14): an object lower than his eye (by
+       stance) casts a shade that ends where his line over it comes down to
+       a man lying behind it, so it shortens as he comes up to it.
+       ?shadeHeight=0: every object's shade runs to the edge of sight. */
+    SHADE_HEIGHT = !/[?&]shadeHeight=(0|false|off)(&|$)/i.test(location.search),
     /* blastWarp (Ivan, 2026-12-14): a grenade bursting throws a ring of
        warped air out from it, the ground seen through it bent, for its
        first half second. ?blastWarp=0: the flash and ring only. */
@@ -1974,10 +1979,12 @@
         polys.push.apply(polys, Fog.roomSeen(B, ex, ez, true, Math.max(0.05, 1.5 / fps.ppm)));
       }
     }
+    // shadeHeight: his eye height, so what he sees over casts a shade that shortens as he nears it.
+    var eyeH = SHADE_HEIGHT && b.terrain.eye ? b.terrain.eye(ex, ez, fps.m.stance) : null;
     for (var c = 0; c < shadeCasters.list.length; c++) {
       var f = shadeCasters.list[c];
       if (Math.hypot(f.x - ex, f.z - ez) > far) continue;
-      var sh = Fog.shade(f, ex, ez, far);
+      var sh = Fog.shade(f, ex, ez, far, eyeH);
       if (sh) polys.push(sh);
     }
     if (!polys.length && !inside) return;

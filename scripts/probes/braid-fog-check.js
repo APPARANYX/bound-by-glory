@@ -502,6 +502,58 @@ check('fog shade: shaded exactly when the line crosses the midline', function ()
   });
   console.log('  ' + n + ' points');
 });
+/* Over a caster lower than his eye, the shade ends where his line over
+   its top comes down to a lying man's top (0.5 m): a point is shaded
+   exactly when the line crosses the midline and the point is within k
+   times the midline's distance along that line, k = (eye - 0.5) / (eye -
+   h). At or below the caster's height it runs out to far, as before. */
+check('fog shade: what he sees over shortens with his eye height', function () {
+  var R = rng(945),
+    casters = [
+      { type: 'cwall', x: 0, z: 0, hw: 6, hd: 0.4, a: 0.3, h: 1.2 },
+      { type: 'wall', x: 0, z: 0, r: 2, h: 0.9 },
+      { type: 'hedgerow', x: 0, z: 0, hw: 20, hd: 1.6, a: -1.1, h: 2 }
+    ],
+    eyes = [1.65, 1.05, 0.45],
+    n = 0,
+    finite = 0;
+  casters.forEach(function (f) {
+    var poly = outlineOf(f);
+    eyes.forEach(function (eye) {
+      var k = eye > f.h ? Math.max(1, (eye - 0.5) / (eye - f.h)) : Infinity;
+      if (k < Infinity) finite++;
+      for (var t = 0; t < 200; t++) {
+        var ex = (R() - 0.5) * 60,
+          ez = (R() - 0.5) * 60;
+        if (Fog.inAny([poly], ex, ez)) continue;
+        var m = midOf(f, ex, ez);
+        for (var p = 0; p < 30; p++) {
+          var x = (R() - 0.5) * 120,
+            z = (R() - 0.5) * 120;
+          if (Math.abs((m[1][0] - m[0][0]) * (z - m[0][1]) - (m[1][1] - m[0][1]) * (x - m[0][0])) < 1e-3)
+            continue;
+          var want = segCrossesPoly(ex, ez, x, z, m);
+          if (want && k < Infinity) {
+            // Where the line meets the midline, as a fraction of the way to the point.
+            var dx = x - ex,
+              dz = z - ez,
+              ux = m[1][0] - m[0][0],
+              uz = m[1][1] - m[0][1],
+              den = dx * uz - dz * ux,
+              tt = ((m[0][0] - ex) * uz - (m[0][1] - ez) * ux) / den,
+              lim = tt * k;
+            if (Math.abs(lim - 1) < 1e-6) continue;
+            want = lim > 1;
+          }
+          assert.equal(Fog.shaded([f], ex, ez, x, z, FAR, eye), want, f.type + ' eye height ' + eye);
+          n++;
+        }
+      }
+    });
+  });
+  assert.ok(finite >= 3, 'some casters lower than the eye');
+  console.log('  ' + n + ' points');
+});
 check('fog shade: holes, trenches and houses cast none', function () {
   var list = Fog.shadeCasters([
     { type: 'foxhole', x: 0, z: 0, r: 1.8, depth: 1.4 },

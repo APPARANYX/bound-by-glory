@@ -329,16 +329,35 @@
   /* What caster f hides from the eye (ex, ez), out to far metres, as one
      polygon: its midline, then an arc at far metres between the lines from
      the eye through the midline's ends (extrude). Wound like shadow()'s
-     quads. null if he is inside it (he sees out of a hedge he stands in). */
-  function shade(f, ex, ez, far) {
+     quads. null if he is inside it (he sees out of a hedge he stands in).
+     eye (optional, Ivan 2026-12-14: the shade of what he sees over
+     shortens as he comes up to it): his eye height. Over a caster lower
+     than his eye, the shade ends where his line over its top comes down to
+     a man lying behind it (SHADE_LOW, the lying figure's top): at k times
+     the midline's distance along each line, k = (eye - SHADE_LOW) / (eye -
+     h). Standing close behind a low wall, he sees almost all round it. */
+  var SHADE_LOW = 0.5;
+  function shadeReach(f, eye) {
+    if (eye == null || !(f.h > 0) || eye <= f.h + 1e-6) return Infinity;
+    return Math.max(1, (eye - SHADE_LOW) / (eye - f.h));
+  }
+  function shade(f, ex, ez, far, eye) {
     if (inPoly(outline(f), ex, ez)) return null;
-    var m = midline(f, ex, ez);
-    return extrude([ex, ez], m[0], m[1], far);
+    var m = midline(f, ex, ez),
+      k = shadeReach(f, eye);
+    if (k === Infinity) return extrude([ex, ez], m[0], m[1], far);
+    function out(p) {
+      var d = Math.hypot(p[0] - ex, p[1] - ez),
+        s = Math.min(k, far / (d || 1));
+      return [ex + (p[0] - ex) * s, ez + (p[1] - ez) * s];
+    }
+    var q = [m[0], m[1], out(m[1]), out(m[0])];
+    return area(q) < 0 ? q.reverse() : q;
   }
   // For checks: is (x, z) in the fog shade of these casters, from the eye (ex, ez)?
-  function shaded(casters, ex, ez, x, z, far) {
+  function shaded(casters, ex, ez, x, z, far, eye) {
     for (var k = 0; k < casters.length; k++) {
-      var p = shade(casters[k], ex, ez, far);
+      var p = shade(casters[k], ex, ez, far, eye);
       if (p && inPoly(p, x, z)) return true;
     }
     return false;
@@ -401,6 +420,7 @@
     shadeCasters: shadeCasters,
     shade: shade,
     midline: midline,
+    shadeReach: shadeReach,
     shaded: shaded,
     inAny: inAny,
     sightQuality: sightQuality,
