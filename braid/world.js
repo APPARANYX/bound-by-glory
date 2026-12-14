@@ -1992,18 +1992,15 @@
       SIGHT_PREWARNED = 0.55, // engagement.js PREWARNED_REACT
       SIGHT_LOST = 1; // s out of his sight that makes the next sighting a fresh one
     function sighting(b) {
-      if (!b.sightFrom) {
-        b.sightFrom = new Map();
-        b.sightLast = new Map();
-        b.sightKnown = new Set();
-      }
+      var s = rt.sight[b.idx];
+      if (!s) s = rt.sight[b.idx] = { from: new Map(), last: new Map(), known: new Set() };
       b.visible.forEach(function (v) {
-        var last = b.sightLast.get(v);
+        var last = s.last.get(v);
         if (last == null || last < time - SIGHT_LOST - 1e-9) {
-          if (last != null) b.sightKnown.add(v);
-          b.sightFrom.set(v, time);
+          if (last != null) s.known.add(v);
+          s.from.set(v, time);
         }
-        b.sightLast.set(v, time);
+        s.last.set(v, time);
       });
     }
     // How long he takes to make out the man he sees (sightReact).
@@ -2011,7 +2008,7 @@
       return (
         SIGHT_REACT_S *
         (rt.f.react[b.idx] || 1) *
-        (b.sightKnown && b.sightKnown.has(idx) ? SIGHT_PREWARNED : 1)
+        (rt.sight[b.idx] && rt.sight[b.idx].known.has(idx) ? SIGHT_PREWARNED : 1)
       );
     }
     var AIM_SETTLE = 0.35, // s a radian of swing (aimSettle)
@@ -2054,10 +2051,12 @@
       /* aimSettle: the widest he was off what he wants since he was last on
          it; coming on, his rifle settles for AIM_SETTLE s a radian of it. */
       if (AIM_SETTLE_ON) {
-        if (Math.abs(diff) > AIM_ON) b.swing = Math.max(b.swing || 0, Math.abs(diff));
-        if (b.swing && Math.abs(diff - turn) <= AIM_ON) {
-          b.settleAt = time + AIM_SETTLE * b.swing;
-          b.swing = 0;
+        var F = rt.f,
+          j = b.idx;
+        if (Math.abs(diff) > AIM_ON) F.aimSwing[j] = Math.max(F.aimSwing[j], Math.abs(diff));
+        if (F.aimSwing[j] && Math.abs(diff - turn) <= AIM_ON) {
+          F.aimSettleAt[j] = time + AIM_SETTLE * F.aimSwing[j];
+          F.aimSwing[j] = 0;
         }
       }
     }
@@ -2119,7 +2118,7 @@
         return;
       }
       // aimSettle: his rifle still swinging onto his aim, or settling on it.
-      if (AIM_SETTLE_ON && (b.swing || (b.settleAt != null && time < b.settleAt - 1e-9))) return;
+      if (AIM_SETTLE_ON && (rt.f.aimSwing[b.idx] || time < rt.f.aimSettleAt[b.idx] - 1e-9)) return;
       var tx,
         tz,
         target = null;
@@ -2141,7 +2140,7 @@
         if (
           SIGHT_REACT &&
           !target.downed &&
-          time - b.sightFrom.get(target.idx) < sightDelay(b, target.idx) - 1e-9
+          time - rt.sight[b.idx].from.get(target.idx) < sightDelay(b, target.idx) - 1e-9
         )
           return;
         if (Math.abs(angleDiff(b.heading, Math.atan2(target.x - b.x, target.z - b.z))) > 0.2) return;

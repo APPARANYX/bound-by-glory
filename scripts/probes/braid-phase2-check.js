@@ -1450,5 +1450,18 @@ check('Runtime.reset forgets clearNerve: the house he broke off', () => {
   assert.equal(b.rt.i.brokeOff[man.idx], -1, 'brokeOff cleared');
 });
 
+check('Runtime.reset forgets his reaction and aim clocks (sightReact, aimSettle)', () => {
+  const { b, man } = field();
+  b.step();
+  const i = man.idx;
+  b.rt.f.aimSwing[i] = 1;
+  b.rt.f.aimSettleAt[i] = 100;
+  b.rt.sight[i] = { from: new Map([[2, 100]]), last: new Map([[2, 100]]), known: new Set([2]) };
+  b.rt.reset(7);
+  assert.equal(b.rt.f.aimSwing[i], 0, 'swing cleared');
+  assert.equal(b.rt.f.aimSettleAt[i], 0, 'settle clock cleared');
+  assert.equal(b.rt.sight[i], null, 'sightings cleared');
+});
+
 console.log(failed + ' phase 2 contract failures');
 process.exitCode = failed ? 1 : 0;
