@@ -289,7 +289,8 @@
     for (var k = 0; k + 1 < cuts.length; k++) {
       var s0 = cuts[k],
         s1 = cuts[k + 1];
-      if (s1 - s0 < 1e-12) continue;
+      /* A zero-length piece (a line grazing a corner, or a notch edge on the slab's end) is a point: it hits when that
+         point is inside, as the plain prism test would say (Kiro). */
       var um = A.x + dl * ((s0 + s1) / 2),
         notch = null;
       for (i = 0; i < notches.length && !notch; i++)
