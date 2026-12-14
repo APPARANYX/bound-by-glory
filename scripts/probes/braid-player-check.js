@@ -106,6 +106,14 @@ function keepUp(b, m) {
   m.legHits = m.armHits = 0;
   b.rt.i.alive[m.idx] = 1;
 }
+/* Rounds RT fires in n ticks at his weapon's own rate (world weapons: the
+   Garand a round each 1 / 0.95 s; weapons:false, the old rifle each 0.7 s),
+   with the magazine topped up every tick as trigger() does. */
+function roundsIn(man, n) {
+  const per = man.weapon ? 1 / man.weapon.rof : 0.7,
+    ticks = Math.ceil(per / 0.1 - 1e-9);
+  return Math.ceil(n / ticks);
+}
 // Hold RT with the body facing `aim` for n ticks; the rounds fired and the hits on each man watched.
 function trigger(b, man, foe, aim, n, steady, also) {
   const watch = [foe].concat(also || []),
@@ -127,10 +135,18 @@ function trigger(b, man, foe, aim, n, steady, also) {
 check('RT fires whenever the rifle is ready, wherever he points: no target, no facing rule', () => {
   const { b, man, foe } = range();
   // Pointing well away from the German (east): the rifle still fires, at its own rate.
-  const away = trigger(b, man, foe, Math.PI / 2, 80);
-  assert.ok(away.shots >= 10 && away.shots <= 12, '8 s at 0.7 s a round: ' + away.shots);
+  const away = trigger(b, man, foe, Math.PI / 2, 80),
+    want = roundsIn(man, 80);
+  assert.ok(Math.abs(away.shots - want) <= 1, "8 s at his weapon's rate, " + want + ': ' + away.shots);
   assert.equal(away.hits, 0, 'nothing on that line');
   assert.equal(b.rt.i.target[man.idx], -1, 'no target is ever picked for him');
+});
+
+check('weapons:false: RT fires the old rifle, a round each 0.7 s', () => {
+  const { b, man, foe } = range({ weapons: false });
+  assert.equal(man.weapon, null);
+  const away = trigger(b, man, foe, Math.PI / 2, 80);
+  assert.ok(away.shots >= 10 && away.shots <= 12, '8 s at 0.7 s a round: ' + away.shots);
 });
 
 check('his rounds go where he points: on the German they hit him, 5 degrees off they miss', () => {
@@ -221,7 +237,7 @@ check('his round does not cross a room and leave by the far window (throughHouse
   );
   b.rt.possess(man.idx);
   const r = trigger(b, man, foe, 0, 200, true);
-  assert.ok(r.shots > 20);
+  assert.ok(r.shots >= roundsIn(man, 200) - 1, 'he fired: ' + r.shots);
   assert.equal(r.hits, 0, 'no hit through the house');
 });
 
