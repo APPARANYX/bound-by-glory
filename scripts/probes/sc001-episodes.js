@@ -24,7 +24,8 @@
    #879 3h, density against selections: at each episode's start, his candidates are counted and typed and the nearest
    measured; byCandidates (1, 2-3, 4-7, 8-15, 16+), byNearest (<5, 5-10, 10-15, 15-26, 26-50 m; also per side) and
    byNearestType give episodes, in cover, in station, died and missed per bin; candidateTypes sums the candidates by
-   cover type.
+   cover type. #879 3i: every byNearest and byNearestType bin (and per side) also splits its missed episodes by
+   causeKind and keeps their top causes, so the ceiling at <5 m can be read by cause.
    The take-cover events come from Engagement's observe-only BattleCoverEligibilityObserver, which this probe chains
    (any observer already installed, such as the cover-eligibility probe's, keeps receiving every call). */
 (function (root) {
@@ -145,21 +146,32 @@
   function nearBin(m) {
     return m < 5 ? '<5m' : m < 10 ? '5-10m' : m < 15 ? '10-15m' : m < 26 ? '15-26m' : '26-50m';
   }
-  function tallyOutcome(map, key, outcome) {
+  /* #879 3i: with `causes`, a bin also splits its misses by cause kind and keeps their top causes (report). */
+  function tallyOutcome(map, key, outcome, causes) {
     var b = (map[key] = map[key] || { episodes: 0, inCover: 0, inStation: 0, died: 0, missed: 0 });
+    if (causes && !b.causeKind) {
+      b.causeKind = {};
+      b.causes = {};
+    }
     b.episodes++;
     if (outcome === 'in-cover') b.inCover++;
     else if (outcome === 'in-station') b.inStation++;
     else if (outcome === 'died') b.died++;
-    else b.missed++;
+    else {
+      b.missed++;
+      if (causes) {
+        bump(b.causeKind, outcome.split(':')[0]);
+        bump(b.causes, outcome);
+      }
+    }
   }
   function tallyDensity(r, side, ep, outcome) {
     var d = ep.density;
     if (!d) return;
     tallyOutcome(r.byCandidates, countBin(d.n), outcome);
-    tallyOutcome(r.byNearest, nearBin(d.nearest), outcome);
-    tallyOutcome(side.byNearest, nearBin(d.nearest), outcome);
-    tallyOutcome(r.byNearestType, d.nearestType, outcome);
+    tallyOutcome(r.byNearest, nearBin(d.nearest), outcome, true);
+    tallyOutcome(side.byNearest, nearBin(d.nearest), outcome, true);
+    tallyOutcome(r.byNearestType, d.nearestType, outcome, true);
     Object.keys(d.types).forEach(function (t) {
       bump(r.candidateTypes, t, d.types[t]);
     });
@@ -339,6 +351,18 @@
         });
         q.r.causes = top(q.r.causes, 16);
         q.r.notAttemptedStates = top(q.r.notAttemptedStates, 16);
+        /* #879 3i: each density bin's top miss causes. */
+        [q.r.byNearest, q.r.byNearestType]
+          .concat(
+            Object.keys(q.r.bySide).map(function (f) {
+              return q.r.bySide[f].byNearest;
+            })
+          )
+          .forEach(function (table) {
+            Object.keys(table).forEach(function (k) {
+              if (table[k].causes) table[k].causes = top(table[k].causes, 8);
+            });
+          });
       });
       if (root.BattleCoverEligibilityObserver === mine) root.BattleCoverEligibilityObserver = prev || null;
       return c;
