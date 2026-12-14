@@ -97,6 +97,36 @@ assert.ok(t.late.qualified >= t.outcome.selected, 'each selected search had a qu
     t.searchClass['blocked-late'] || 0,
     'one corner verdict per blocked-late search'
   );
+  /* #879 3f: the hedge gap census. One angle bin per hedge candidate his own hedge blinds; a wider gap sees whatever a
+     narrower one does; no variant rescues more blocked-late searches than were tested. On this lab the blind hedge
+     candidates sit 20-45 degrees off their facing, so only a 2 m gap stood in serves them. */
+  assert.ok(t.gapCandidates > 0, 'fixture: hedge candidates blinded by their own hedge');
+  assert.ok(
+    t.gapCandidates <= (t.blindBy['own-cover'] || 0),
+    'gap candidates are own-cover blind candidates'
+  );
+  assert.equal(
+    Object.values(t.gapAngle).reduce((x, y) => x + y, 0),
+    t.gapCandidates,
+    'one angle bin per gap candidate'
+  );
+  for (const pos of ['behind', 'in-gap'])
+    for (const [narrow, wide] of [
+      ['0.8', '1.2'],
+      ['1.2', '2']
+    ])
+      assert.ok(
+        (t.gapSees[pos + '-' + narrow] || 0) <= (t.gapSees[pos + '-' + wide] || 0),
+        pos + ': a ' + wide + ' m gap sees what a ' + narrow + ' m gap does'
+      );
+  assert.ok(
+    (t.gapSees['in-gap-2'] || 0) > 0 && !t.gapSees['behind-0.8'],
+    'fixture: ' + JSON.stringify(t.gapSees)
+  );
+  assert.ok(t.blockedLateGap.searches <= (t.searchClass['blocked-late'] || 0));
+  Object.keys(t.blockedLateGap).forEach(k =>
+    assert.ok(t.blockedLateGap[k] <= t.blockedLateGap.searches, 'rescues within the tested searches: ' + k)
+  );
   assert.equal(
     Object.values(t.selectedType).reduce((x, y) => x + y, 0),
     t.searchClass.selected || 0,

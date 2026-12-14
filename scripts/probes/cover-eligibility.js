@@ -30,7 +30,12 @@
    him (own-cover, other-cover, ground). blockedLateCorner: for
    blocked-late searches, whether a corner of a blind candidate's face would serve (inside: just inside the end, past:
    just past it; sheltered and with a standing line). selectedType / selectedHeight: what the selected slots were
-   (#879 item 3a). */
+   (#879 item 3a).
+   #879 3f, hedge firing gaps: gapCandidates counts the hedge long-face candidates refused on standing LOS by their own
+   hedge; gapAngle bins the angle between the slot's facing and the threat; gapSees counts, per gap width (0.8, 1.2,
+   2.0 m) and slot position ('behind': the slot where it is; 'in-gap': standing in the gap on the hedge's
+   centreline), those a gap centred on the slot would let see the threat; blockedLateGap counts the blocked-late
+   searches with such a candidate ('searches') and, per variant, those any candidate would rescue. */
 (function (root) {
   var c;
   function bump(map, key, n) {
@@ -61,6 +66,10 @@
       blindHeight: {},
       blindBy: {},
       blockedLateCorner: { inside: 0, past: 0, either: 0, neither: 0 },
+      gapCandidates: 0,
+      gapAngle: {},
+      gapSees: {},
+      blockedLateGap: { searches: 0 },
       selectedType: {},
       selectedHeight: {}
     });
@@ -130,6 +139,21 @@
         if (cc.cornerPast) bc.past++;
         if (cc.cornerInside || cc.cornerPast) bc.either++;
         else bc.neither++;
+      }
+      /* #879 3f: hedge candidates blinded by their own hedge, and whether a gap of each width and slot position would
+         let him see; per blocked-late search with such a candidate, whether any would. */
+      r.gapCandidates += cc.gapCandidates || 0;
+      Object.keys(cc.gapAngle || {}).forEach(function (k) {
+        bump(r.gapAngle, k, cc.gapAngle[k]);
+      });
+      Object.keys(cc.gapSees || {}).forEach(function (k) {
+        bump(r.gapSees, k, cc.gapSees[k]);
+      });
+      if (cls === 'blocked-late' && cc.gapCandidates) {
+        r.blockedLateGap.searches++;
+        Object.keys(cc.gapRescue || {}).forEach(function (k) {
+          bump(r.blockedLateGap, k);
+        });
       }
     }
     if (tally && tally.selectedKind && cls === 'selected') {

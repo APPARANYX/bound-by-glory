@@ -876,6 +876,78 @@
       });
       return out;
     }
+    /* #879 3f census (observe-only, take-cover's probe tally only): for a slot on a hedge's long face that his own hedge
+       blinds, would a firing gap of width w centred on the slot let him see the threat standing? Two positions: the
+       slot where it is ('behind') and standing in the gap on the hedge's centreline ('in-gap'). The line must cross
+       the hedge's whole thickness inside the gap; the rest of it is tested with the obstacle field and the navigation
+       walls (terrain is not re-sampled). Also the angle between the slot's facing and the threat. Pure reads. */
+    var GAP_WIDTHS = [0.8, 1.2, 2.0];
+    function gapReach(pt, target, battle) {
+      var slot = pt.slot,
+        fp = slot && slot.shape,
+        F = field(),
+        A = SA(),
+        N = root.BattleNavigation;
+      if (!fp || fp.shape !== 'obb' || String(fp.type) !== 'hedge' || !F || !A.eyeHeight) return null;
+      var ux = isFinite(+fp.ux) ? +fp.ux : 1,
+        uz = +fp.uz || 0,
+        l = Math.hypot(ux, uz) || 1;
+      ux /= l;
+      uz /= l;
+      var vx = isFinite(+fp.vx) ? +fp.vx : -uz,
+        vz = isFinite(+fp.vz) ? +fp.vz : ux,
+        vl = Math.hypot(vx, vz) || 1;
+      vx /= vl;
+      vz /= vl;
+      if (Math.abs(slot.normalX * vx + slot.normalZ * vz) < 0.5) return null; // an end face: no gap there
+      var hz = +fp.hz || 0.5,
+        along = (slot.x - fp.x) * ux + (slot.z - fp.z) * uz,
+        t = target.root ? posOf(target) : target,
+        b = {
+          x: t.x,
+          z: t.z,
+          y: battle.heightAt(t.x, t.z) + (target.root ? A.eyeHeight(target) : A.eyeHeight({}))
+        },
+        dx = t.x - slot.x,
+        dz = t.z - slot.z,
+        dl = Math.hypot(dx, dz) || 1,
+        /* A slot's normal points away from its cover, so the threat lies along minus the normal. */
+        out = {
+          angle:
+            (Math.acos(Math.max(-1, Math.min(1, -(dx * slot.normalX + dz * slot.normalZ) / dl))) * 180) /
+            Math.PI
+        };
+      function at(p, k) {
+        return { x: p.x + (b.x - p.x) * k, z: p.z + (b.z - p.z) * k, y: p.y + (b.y - p.y) * k };
+      }
+      [
+        ['behind', { x: slot.x, z: slot.z }],
+        ['in-gap', { x: fp.x + ux * along, z: fp.z + uz * along }]
+      ].forEach(function (pos) {
+        var a = { x: pos[1].x, z: pos[1].z, y: battle.heightAt(pos[1].x, pos[1].z) + A.eyeHeight({}) },
+          av = (a.x - fp.x) * vx + (a.z - fp.z) * vz,
+          bv = (b.x - fp.x) * vx + (b.z - fp.z) * vz,
+          au = (a.x - fp.x) * ux + (a.z - fp.z) * uz,
+          bu = (b.x - fp.x) * ux + (b.z - fp.z) * uz,
+          dv = bv - av;
+        if (Math.abs(dv) < 1e-9) return;
+        /* Where the line is inside the hedge's thickness, |v| <= hz. */
+        var k0 = Math.max(0, Math.min((-hz - av) / dv, (hz - av) / dv)),
+          k1 = Math.min(1, Math.max((-hz - av) / dv, (hz - av) / dv));
+        if (k1 <= k0) return;
+        var u0 = au + (bu - au) * k0 - along,
+          u1 = au + (bu - au) * k1 - along,
+          offset = Math.max(Math.abs(u0), Math.abs(u1)),
+          eps = 0.02,
+          before = k0 > eps ? F.sightBlocked(battle.obstacles, a, at(a, k0 - eps)) : false,
+          after = F.sightBlocked(battle.obstacles, at(a, Math.min(1, k1 + eps)), b),
+          walls = !!(N && N.lineOfSightBlocked && N.lineOfSightBlocked(a, b, a.y, b.y));
+        GAP_WIDTHS.forEach(function (w) {
+          out[pos[0] + '-' + w] = offset <= w / 2 && !before && !after && !walls;
+        });
+      });
+      return out;
+    }
     var LATE_GATES = {
       'lower-ranked-slot': 1,
       'no-standing-los': 1,
@@ -948,7 +1020,11 @@
             blindHeight: {},
             blindBy: {},
             cornerInside: false,
-            cornerPast: false
+            cornerPast: false,
+            gapCandidates: 0,
+            gapAngle: {},
+            gapSees: {},
+            gapRescue: {}
           })
         : null;
       if (tally && !candidates.length) tally.nearest = nearestCover(s, battle, target);
@@ -996,11 +1072,37 @@
           if (cooc) {
             var kind = slotKind(pt),
               corner = cornerReach(pt, target, battle);
+            var by = blindBy(pt, target, battle),
+              gap = by === 'own-cover' ? gapReach(pt, target, battle) : null;
             bumpCount(cooc.blindType, kind.type);
             bumpCount(cooc.blindHeight, kind.height);
-            bumpCount(cooc.blindBy, blindBy(pt, target, battle));
+            bumpCount(cooc.blindBy, by);
             if (corner.inside) cooc.cornerInside = true;
             if (corner.past) cooc.cornerPast = true;
+            /* #879 3f: the hedge gap census for this blind candidate. */
+            if (gap) {
+              cooc.gapCandidates++;
+              bumpCount(
+                cooc.gapAngle,
+                gap.angle < 7
+                  ? '<7'
+                  : gap.angle < 12
+                    ? '7-12'
+                    : gap.angle < 20
+                      ? '12-20'
+                      : gap.angle < 30
+                        ? '20-30'
+                        : gap.angle < 45
+                          ? '30-45'
+                          : '45+'
+              );
+              Object.keys(gap).forEach(function (key) {
+                if (key !== 'angle' && gap[key]) {
+                  bumpCount(cooc.gapSees, key);
+                  cooc.gapRescue[key] = true;
+                }
+              });
+            }
           }
           continue;
         }
