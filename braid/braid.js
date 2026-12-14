@@ -342,6 +342,7 @@
       'treat', // intent: treat this casualty (index), -1 none
       'drag', // intent: drag this casualty (index), -1 none
       'dragDone', // the man he last dragged to shelter: left for the medic
+      'brokeOff', // clearNerve: the building he broke off clearing, -1 none
       'estVerdict' // running estimate: 0 ok, 1 blind, 2 losing, 3 stalled, 4 losing exchange, 5 culminated
     ];
     this.f = {};
@@ -359,6 +360,7 @@
       this.i.treat[c] = -1;
       this.i.drag[c] = -1;
       this.i.dragDone[c] = -1;
+      this.i.brokeOff[c] = -1;
       this.i.mover[c] = -1;
       this.i.moverTask[c] = -1;
       this.children[c] = [];
@@ -1826,6 +1828,7 @@
       this.i.treat[i] = -1;
       this.i.drag[i] = -1;
       this.i.dragDone[i] = -1;
+      this.i.brokeOff[i] = -1;
       this.avoidPts[i] = null;
       if (this.downEnemy) this.downEnemy[i] = null;
     }

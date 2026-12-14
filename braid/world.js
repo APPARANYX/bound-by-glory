@@ -209,6 +209,11 @@
        corner lies beyond him. On: he steps off on the side he is going
        (soldier clear action, pastBody). */
     rt.flags.stepPast = opts.stepPast !== false;
+    /* clearNerve:false: a man who broke while clearing a house goes back in
+       as soon as his break is over (stress under 0.6), into the house he
+       ran from. On: he does not go back into that house until he is as calm
+       as men are when they go in (soldier clear action, CLEAR_NERVE). */
+    rt.flags.clearNerve = opts.clearNerve !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped
