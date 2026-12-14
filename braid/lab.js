@@ -571,7 +571,13 @@
         // ?cornerSqueeze=0 (or the token no-corner-squeeze): a man standing in a door or at a corner pushes passers back.
         cornerSqueeze: !/[?&]cornerSqueeze=(0|false|off)(&|$)/i.test(location.search),
         // ?playerCone=0: the player's man sees in the same ~136 degree cone as every soldier, not 160.
-        playerCone: PLAYER_CONE
+        playerCone: PLAYER_CONE,
+        // ?stepPast=0 (or the token no-step-past): a clearer steps off a fallen friend on his own side.
+        stepPast: !/[?&]stepPast=(0|false|off)(&|$)/i.test(location.search),
+        // ?clearNerve=0 (or the token no-clear-nerve): a man who broke off a house goes straight back in.
+        clearNerve: !/[?&]clearNerve=(0|false|off)(&|$)/i.test(location.search),
+        // ?weapons=0: every man fires the old rifle (world.js weapons).
+        weapons: !/[?&]weapons=(0|false|off)(&|$)/i.test(location.search)
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -629,6 +635,9 @@
       else if (v === 'no-go-to-ground') flags.goToGround = false;
       else if (v === 'no-panic') flags.panic = false;
       else if (v === 'no-corner-squeeze') flags.cornerSqueeze = false;
+      else if (v === 'no-step-past') flags.stepPast = false;
+      else if (v === 'no-clear-nerve') flags.clearNerve = false;
+      else if (v === 'no-weapons') flags.weapons = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     return BraidWorld.createBattle({
@@ -691,7 +700,10 @@
       goToGround: flags.goToGround,
       panic: flags.panic,
       cornerSqueeze: flags.cornerSqueeze,
-      playerCone: flags.playerCone
+      playerCone: flags.playerCone,
+      stepPast: flags.stepPast,
+      clearNerve: flags.clearNerve,
+      weapons: flags.weapons
     });
   }
 
@@ -2788,7 +2800,7 @@
     if (m.role !== 4) {
       ctx.font = '11px system-ui, sans-serif';
       ctx.fillStyle = m.reload > 0 ? 'rgba(255,170,90,.95)' : 'rgba(240,200,110,.95)';
-      ctx.fillText(m.reload > 0 ? 'reloading' : m.ammo + ' / 8', fps.ax, fps.ay + 2.2 * scale + 16);
+      ctx.fillText(m.reload > 0 ? 'reloading' : m.ammo + ' / ' + magOf(m), fps.ax, fps.ay + 2.2 * scale + 16);
     }
     ctx.textAlign = 'right';
     ctx.fillStyle = 'rgba(240,200,110,.85)';
@@ -2854,7 +2866,7 @@
       ctx.font = '11px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = m.reload > 0 ? 'rgba(255,170,90,.95)' : 'rgba(240,200,110,.95)';
-      ctx.fillText(m.reload > 0 ? 'reloading' : m.ammo + ' / 8', at[0], at[1] + 2.2 * scale + 14);
+      ctx.fillText(m.reload > 0 ? 'reloading' : m.ammo + ' / ' + magOf(m), at[0], at[1] + 2.2 * scale + 14);
     }
     if (v && v.grenade) {
       line(muzzle, xy(v.grenade.x, v.grenade.z), 'rgba(255,170,90,.55)', 1, [2, 4]);
@@ -2862,6 +2874,10 @@
     }
   }
 
+  // A man's magazine: his weapon's (world weapons), else the old rifle's 8.
+  function magOf(m) {
+    return (m.weapon && m.weapon.magazine) || 8;
+  }
   function row(label, value, cls) {
     return (
       '<div class="row"><span>' +
@@ -3251,7 +3267,8 @@
           );
           html += row(
             'weapon',
-            it.fire ? (it.fire === 1 ? 'aimed #' + b.rt.idOf(it.target) : 'suppression') : 'hold'
+            (wb.weapon ? wb.weapon.label + ' ' + wb.ammo + '/' + wb.weapon.magazine + ' · ' : '') +
+              (it.fire ? (it.fire === 1 ? 'aimed #' + b.rt.idOf(it.target) : 'suppression') : 'hold')
           );
           var bs = snap.beliefs;
           for (var q = 0; q < bs.length; q++)

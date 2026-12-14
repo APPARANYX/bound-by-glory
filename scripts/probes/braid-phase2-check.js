@@ -4,7 +4,7 @@
  * windowThrow, wallGrenade, downedClear, arrivedHold, dropNotBack, roomEdge,
  * rushKneel, isolatedDrop, medicOnWay, clearOfCasualty, trackBack, haulDone,
  * dragFollow, casualtyKeep, careCommit, patchQuiet, nadeWait, towardHeld,
- * haulStraight, haulClear, boundPast, hopTest, boundLateral and panic (settleSafe: braid-presentation and the
+ * haulStraight, haulClear, boundPast, hopTest, boundLateral, panic, stepPast and clearNerve (settleSafe: braid-presentation and the
  * combat audit's post-throw ingress). Run: node scripts/probes/braid-phase2-check.js
  * Cognition frozen (rt.tactics = null); actions called on hand-built
  * contexts, as the care check does. No browser, CI or benchmark.
@@ -678,6 +678,57 @@ check('clearOfCasualty: clearing a house, he does not stand on a friend lying wo
   );
 });
 
+check('stepPast: in a room, a man on a friend lying wounded steps off on the side he is going', () => {
+  const run = (opts, downAt) => {
+    const b = W.createBattle(
+      Object.assign({ seed: 7, scenario: 'meeting', duration: 60, variety: false }, opts)
+    );
+    b.rt.tactics = null;
+    const B = b.terrain.features.find(f => f.type === 'building' && f.x === 120 && f.z === 250),
+      info = b.rt.adapter.houseAt(B.x, B.z),
+      men = b.order.map(id => b.bodies[id]).filter(m => m.side === 0),
+      man = men[0],
+      down = men[1];
+    man.x = info.x;
+    man.z = info.z;
+    b.rt.f.x[man.idx] = man.x;
+    b.rt.f.z[man.idx] = man.z;
+    if (downAt) {
+      down.x = downAt.x;
+      down.z = downAt.z;
+      b.rt.f.x[down.idx] = down.x;
+      b.rt.f.z[down.idx] = down.z;
+      b.rt.i.alive[down.idx] = 0;
+      b.rt.actionName[down.idx] = 'down';
+    }
+    b.rt.i.move[man.idx] = 0;
+    action('clear').run(
+      ctx(b, man, {
+        contact: false,
+        task: { roleCode: 7, bld: info.id, door: 0, slot: 0, x: info.x, z: info.z, dx: 0, dz: 1 }
+      })
+    );
+    const it = b.rt.intent(man.idx);
+    return { man: { x: man.x, z: man.z }, move: it.move, x: it.x, z: it.z };
+  };
+  // Where he is going in the room with nobody down.
+  const free = run({}),
+    l = Math.hypot(free.x - free.man.x, free.z - free.man.z);
+  assert.ok(free.move && l > 2.5, 'his corner or post is across the room (' + l.toFixed(2) + ' m)');
+  // A friend lies 0.6 m from him on the way there: he is on him.
+  const O = {
+    x: free.man.x + ((free.x - free.man.x) / l) * 0.6,
+    z: free.man.z + ((free.z - free.man.z) / l) * 0.6
+  };
+  const side = r => (r.x - O.x) * (free.x - O.x) + (r.z - O.z) * (free.z - O.z),
+    on = run({}, O),
+    off = run({ stepPast: false }, O);
+  assert.ok(on.move && Math.hypot(on.x - O.x, on.z - O.z) > 1.5, 'he steps off him');
+  assert.ok(side(on) > 0, 'past him, on the side of his corner');
+  assert.ok(off.move && Math.hypot(off.x - O.x, off.z - O.z) > 1.5, 'stepPast:false: he steps off him');
+  assert.ok(side(off) < 0, 'stepPast:false: on his own side, back the way he came, as before');
+});
+
 check('trackBack: cover back over the ground he just made, not under fire: he drops where he is', () => {
   const run = opts => {
     const { b, man } = field(opts);
@@ -1331,6 +1382,72 @@ check('Runtime.reset forgets panic: the pinned trail, the spell and when it bega
     !b.rt.pinTrail || !b.rt.pinTrail[man.idx] || b.rt.pinTrail[man.idx][0].t <= b.rt.t,
     'no future-dated sample'
   );
+});
+
+check(
+  'clearNerve: a man who broke off clearing a house stays out of it until he is as calm as men going in',
+  () => {
+    const run = opts => {
+      const { b, man } = field(opts, 'strongpoint');
+      const B = b.rt.adapter.buildingNear(man.x, man.z, 2000),
+        i = man.idx,
+        f = b.rt.f;
+      const task = {
+        roleCode: 7,
+        bld: B.id,
+        door: 0,
+        side: 1,
+        slot: 0,
+        x: B.x,
+        z: B.z,
+        dx: 0,
+        dz: 1,
+        r: 30,
+        posture: 'assault',
+        frag: false
+      };
+      // His nerve goes while he is on the clear: the break's first tick (he drops where he is).
+      b.rt.actionName[i] = 'break';
+      f.actionStart[i] = b.time;
+      action('break').run(ctx(b, man, { task, stress: 0.95, threat: null, isolated: false }));
+      const at = s => action('clear').when(ctx(b, man, { task, stress: s }));
+      const out = {
+        mark: b.rt.i.brokeOff[i],
+        at59: at(0.59),
+        at11: at(0.11),
+        at09: at(0.09),
+        other: action('clear').when(
+          ctx(b, man, { task: Object.assign({}, task, { bld: B.id + 1 }), stress: 0.59 })
+        )
+      };
+      // Calm, he goes back in: the mark is spent, and a fresh fright does not keep him out.
+      b.rt.actionName[i] = 'clear';
+      f.actionStart[i] = b.time;
+      action('clear').run(ctx(b, man, { task, stress: 0.09 }));
+      out.after = b.rt.i.brokeOff[i];
+      out.again = at(0.59);
+      return out;
+    };
+    const on = run({}),
+      off = run({ clearNerve: false });
+    assert.ok(on.mark >= 0, 'breaking on a clear marks the house he broke off');
+    assert.equal(on.at59, false, 'break over (0.59): he does not go back in');
+    assert.equal(on.at11, false, 'still above 0.1: he stays out');
+    assert.equal(on.at09, true, 'under 0.1: he goes back in');
+    assert.equal(on.other, true, 'another house: no hold on him');
+    assert.equal(on.after, -1, 'once back in, the mark is spent');
+    assert.equal(on.again, true, 'a later fright without a break does not keep him out');
+    assert.equal(off.mark, -1, 'clearNerve:false: no mark');
+    assert.equal(off.at59, true, 'clearNerve:false: straight back in at 0.59, as before');
+  }
+);
+
+check('Runtime.reset forgets clearNerve: the house he broke off', () => {
+  const { b, man } = field();
+  b.step();
+  b.rt.i.brokeOff[man.idx] = 3;
+  b.rt.reset(7);
+  assert.equal(b.rt.i.brokeOff[man.idx], -1, 'brokeOff cleared');
 });
 
 console.log(failed + ' phase 2 contract failures');

@@ -26,6 +26,11 @@
     PANIC_SPELL = PANIC_DROP + RUSH_PAUSE,
     PANIC_REACH = 4.7 * RUSH_PAUSE,
     PANIC_VOICE = 30;
+  /* clearNerve: how calm a man who broke while clearing a house must be
+     before he goes back into it. Men going into their house for the first
+     time are under 0.1 stress 95% of the time (census on #905, 897 entries
+     over 33 battles, weapons on and off: p95 0.095). */
+  var CLEAR_NERVE = 0.1;
   /* Pinned: trying to get somewhere (a move intent, its goal over 3 m off)
      for the last w s and under a metre from where he was w s ago: the stuck
      audit's test over a w s window, from his own trail (Runtime.notePinned).
@@ -99,6 +104,21 @@
       dz = bz - oz;
       l = Math.sqrt(dx * dx + dz * dz) || 1;
     }
+    return { x: ox + (dx / l) * 1.6, z: oz + (dz / l) * 1.6 };
+  }
+  /* stepPast: where a man standing on the friend lying wounded j steps off
+     him when he is on his way to (tx, tz): 1.6 m from him on that side, or
+     (tx, tz) itself if it is nearer. Stepped off on his own side, a man
+     whose post lay beyond the casualty walked back over him, stepped off
+     on his own side again, and so on: a man circling a body for minutes. */
+  function pastBody(c, j, tx, tz) {
+    var ox = c.rt.f.x[j],
+      oz = c.rt.f.z[j],
+      dx = tx - ox,
+      dz = tz - oz,
+      l = Math.sqrt(dx * dx + dz * dz);
+    if (l < 0.2) return offBody(c, c.x, c.z, tx, tz);
+    if (l <= 1.6) return { x: tx, z: tz };
     return { x: ox + (dx / l) * 1.6, z: oz + (dz / l) * 1.6 };
   }
   /* A point beside a man, on the helper's side of him: where a medic kneels
@@ -1071,6 +1091,10 @@
       },
       run: function (c) {
         var f = c.rt.f;
+        /* clearNerve: he broke off clearing this house; he does not go back
+           in until he is calm (clear action). */
+        if (c.rt.flags.clearNerve && c.task && c.task.roleCode === TASK.clear && c.task.bld != null)
+          c.rt.i.brokeOff[c.i] = c.task.bld;
         /* breakDrop: his nerve goes and he hits the dirt where he is, for a
            second and a half, before he crawls or runs anywhere. (Going
            straight on from a dash forward into a crawl back was the to and
@@ -1455,7 +1479,12 @@
       id: 'clear',
       min: 0.6,
       when: function (c) {
-        return !!c.task && c.task.roleCode === TASK.clear && c.task.bld != null;
+        if (!c.task || c.task.roleCode !== TASK.clear || c.task.bld == null) return false;
+        /* clearNerve: a man who broke off clearing this house stays out of
+           it, in his cover, until he is as calm as men going in are
+           (CLEAR_NERVE). Without it he ran out, calmed to 0.6 in a few
+           seconds and dashed straight back into the fire he broke from. */
+        return !(c.rt.flags.clearNerve && c.rt.i.brokeOff[c.i] === c.task.bld && c.stress >= CLEAR_NERVE);
       },
       score: function () {
         return 1.04;
@@ -1472,6 +1501,8 @@
           tk = c.task,
           B = rt.adapter.building ? rt.adapter.building(tk.bld) : null;
         I.throw[i] = 0;
+        // clearNerve: calm again, he goes back in; a fresh break marks him again.
+        if (I.brokeOff[i] === tk.bld) I.brokeOff[i] = -1;
         if (!B) {
           rt.hold(i);
           return;
@@ -1479,8 +1510,11 @@
         /* clearOfCasualty: he does not stand on a friend lying wounded (in
            the room, at the door): his place beside him instead, and if he
            is on one now, he steps off him first. (Pressed onto a man down at
-           his corner, he stood on him for seconds.) */
-        if (rt.flags.clearOfCasualty !== false && downedNear(c, c.x, c.z, 1.1) >= 0) {
+           his corner, he stood on him for seconds.) In the room, with
+           stepPast, he steps off on the side he is going (below). */
+        var inside = inRoom(rt, B, c.x, c.z, 0.6, true),
+          stepPast = inside && rt.flags.stepPast;
+        if (rt.flags.clearOfCasualty !== false && !stepPast && downedNear(c, c.x, c.z, 1.1) >= 0) {
           var off = offBody(c, c.x, c.z, B.x, B.z);
           I.desiredStance[i] = 1;
           moveTo(c, off.x, off.z, 'walk');
@@ -1507,7 +1541,7 @@
            in from the walls, a man walking to his post was out of the room
            a step short of it, sent round to the stack, back in, and so
            on: a man shuttling by a window for half a minute. */
-        if (inRoom(rt, B, c.x, c.z, 0.6, true)) {
+        if (inside) {
           /* In the room. With nobody believed in it, it is checked, and he
              holds it from a window or door post (windowPosts): the ones
              facing the way the squad is looking first, one man each. The
@@ -1521,6 +1555,13 @@
           I.desiredStance[i] = 1;
           if (post && rt.flags.clearOfCasualty !== false && downedNear(c, post.x, post.z, 1.1) >= 0)
             post = null;
+          var dn = stepPast && rt.flags.clearOfCasualty !== false ? downedNear(c, c.x, c.z, 1.1) : -1;
+          if (dn >= 0) {
+            var dest = post || slot,
+              past = pastBody(c, dn, dest.x, dest.z);
+            moveTo(c, past.x, past.z, 'walk');
+            return;
+          }
           if (post) {
             useCoverStance(c, post);
             goToSpot(c, post, c.contact ? 'dash' : 'walk');
