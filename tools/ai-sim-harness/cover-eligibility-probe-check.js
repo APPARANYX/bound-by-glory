@@ -72,6 +72,37 @@ assert.ok(
 );
 assert.equal(t.searchClass.selected, t.outcome.selected || 0, 'selected searches match the outcome count');
 assert.ok(t.late.qualified >= t.outcome.selected, 'each selected search had a qualified candidate');
+/* #879 item 3a: every blind candidate is counted once by type, once by height band and once by what blinds him; each
+   blocked-late search gets one corner verdict; selected slots carry their kind. */
+{
+  const blind = Object.values(t.blindType).reduce((x, y) => x + y, 0);
+  assert.ok(blind > 0, 'fixture: blind candidates at 26 m');
+  assert.equal(
+    Object.values(t.blindHeight).reduce((x, y) => x + y, 0),
+    blind,
+    'one height band per blind candidate'
+  );
+  assert.equal(
+    Object.values(t.blindBy).reduce((x, y) => x + y, 0),
+    blind,
+    'one blinder per blind candidate'
+  );
+  assert.ok(
+    Object.keys(t.blindBy).every(k => ['own-cover', 'other-cover', 'ground', 'unknown'].includes(k)),
+    'known blinders: ' + JSON.stringify(t.blindBy)
+  );
+  const bc = t.blockedLateCorner;
+  assert.equal(
+    bc.either + bc.neither,
+    t.searchClass['blocked-late'] || 0,
+    'one corner verdict per blocked-late search'
+  );
+  assert.equal(
+    Object.values(t.selectedType).reduce((x, y) => x + y, 0),
+    t.searchClass.selected || 0,
+    'one kind per selected search'
+  );
+}
 /* #879 census: the lone lab with its wall 98 m off and the default 26 m search finds no candidate; the census puts
    the nearest sheltering slot in the 75-100 m bin. */
 {

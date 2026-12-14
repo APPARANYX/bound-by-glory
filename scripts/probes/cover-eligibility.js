@@ -25,7 +25,12 @@
    its tolerance reaches the bins up to it; 'over-10m' is what 10 m does not reach). 
    nearestAny / nearestSheltering: for searches with no candidate, the distance to the nearest slot at all and to the
    nearest that faces the threat with shelter in between, whatever range, claims or quality (#879 census: is cover
-   too far apart, or the search too small?). */
+   too far apart, or the search too small?). 
+   blindType / blindHeight / blindBy: candidates refused on standing LOS, by cover type, height band and what blinds
+   him (own-cover, other-cover, ground). blockedLateCorner: for
+   blocked-late searches, whether a corner of a blind candidate's face would serve (inside: just inside the end, past:
+   just past it; sheltered and with a standing line). selectedType / selectedHeight: what the selected slots were
+   (#879 item 3a). */
 (function (root) {
   var c;
   function bump(map, key, n) {
@@ -51,7 +56,13 @@
       underFireClass: {},
       orderLineReach: {},
       nearestAny: {},
-      nearestSheltering: {}
+      nearestSheltering: {},
+      blindType: {},
+      blindHeight: {},
+      blindBy: {},
+      blockedLateCorner: { inside: 0, past: 0, either: 0, neither: 0 },
+      selectedType: {},
+      selectedHeight: {}
     });
   }
   function distBin(m) {
@@ -102,6 +113,29 @@
       out = (tally && tally.outcome) || code,
       cls = classOf(r, cc, out);
     if (cls) bump(r.searchClass, cls);
+    /* #879 item 3a: blind candidates by type and height, the corner reach of blocked-late searches, selected kinds. */
+    if (cc) {
+      Object.keys(cc.blindType || {}).forEach(function (k) {
+        bump(r.blindType, k, cc.blindType[k]);
+      });
+      Object.keys(cc.blindHeight || {}).forEach(function (k) {
+        bump(r.blindHeight, k, cc.blindHeight[k]);
+      });
+      Object.keys(cc.blindBy || {}).forEach(function (k) {
+        bump(r.blindBy, k, cc.blindBy[k]);
+      });
+      if (cls === 'blocked-late') {
+        var bc = r.blockedLateCorner;
+        if (cc.cornerInside) bc.inside++;
+        if (cc.cornerPast) bc.past++;
+        if (cc.cornerInside || cc.cornerPast) bc.either++;
+        else bc.neither++;
+      }
+    }
+    if (tally && tally.selectedKind && cls === 'selected') {
+      bump(r.selectedType, tally.selectedKind.type);
+      bump(r.selectedHeight, tally.selectedKind.height);
+    }
     /* #879 W1: for a search no candidate passed the geometric gates, how far behind him the nearest slot held only by
        the order line lies; a tolerance of N m reaches the searches in the bins up to N. */
     var mb = cc && !cc.geometricPass ? cc.orderLineOnlyMinBehind : null;
