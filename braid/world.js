@@ -193,6 +193,12 @@
        point 6 m straight back from the threat, in the open. On: he goes
        prone where he is and holds until he is calm. */
     rt.flags.goToGround = opts.goToGround !== false;
+    /* cornerSqueeze:false: every comrade within his space pushes a man
+       aside, even one standing still in the door or at the wall's end he
+       must pass through. On: going through a door or round a corner of his
+       planned way (within 4 m of it), a comrade who is standing still is
+       not given an interval; hard separation still keeps them apart. */
+    rt.flags.cornerSqueeze = opts.cornerSqueeze !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped
@@ -1753,7 +1759,17 @@
          over the last 3 m to a place in a room: men stand a window apart
          there, and the push kept him off his post. Hard separation still
          keeps bodies apart. */
-      var all = b.arriveTol < 0.9 && d < 3 ? [] : bodyList(b.side, true);
+      var all = b.arriveTol < 0.9 && d < 3 ? [] : bodyList(b.side, true),
+        /* cornerSqueeze: a man posted in a doorway (a clearer at its inner
+           point) or standing at a hedge's end pushed every comrade who came
+           to pass him back off the door or the corner, into the wall, and
+           the step was refused: men shuffling in a door or at a hedge's end
+           for half a minute. A passage is passed: the man standing in it
+           only keeps feet apart. */
+        squeeze =
+          d < 4 &&
+          (!!wp || (b.needPath && !!b.nav && b.nav.i < b.nav.pts.length - 1)) &&
+          rt.flags.cornerSqueeze;
       for (var k = 0; k < all.length; k++) {
         var o = all[k];
         // The man he is going to help is the one body he goes right up to.
@@ -1763,6 +1779,7 @@
            push steered a man passing him at a wall corner into the wall,
            and every step was refused: frozen for seconds beside him. */
         if (o.downed) continue;
+        if (squeeze && !o.moving) continue;
         var ox = b.x - o.x,
           oz = b.z - o.z;
         var dd = ox * ox + oz * oz;
