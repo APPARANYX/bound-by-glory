@@ -204,6 +204,11 @@
        round a wall, a comrade who is standing still is not given an
        interval; hard separation still keeps them apart. */
     rt.flags.cornerSqueeze = opts.cornerSqueeze !== false;
+    /* stepPast:false: a clearer in a room who finds himself on a friend
+       lying wounded steps off him on his own side, even when his post or
+       corner lies beyond him. On: he steps off on the side he is going
+       (soldier clear action, pastBody). */
+    rt.flags.stepPast = opts.stepPast !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped
