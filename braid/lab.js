@@ -198,6 +198,13 @@
        is blurred and half black (his other shades kept). ?dugIn=0: off. */
     DUG_IN = !/[?&]dugIn=(0|false|off)(&|$)/i.test(location.search),
     DUG_BLACK = 0.5,
+    /* holeLook (Ivan 2026-12-14): a man going down into a foxhole or shell
+       crater, or coming out, gets the trench's edge: dust off the lip, the
+       drop (0.6 s) and haul-out (1.0 s), drawn 10% smaller inside. Drawn
+       only: the battle does not slow him or tire him as a trench does.
+       ?holeLook=0: off. */
+    HOLE_LOOK = !/[?&]holeLook=(0|false|off)(&|$)/i.test(location.search),
+    HOLE_DUST = 0.6,
     /* blastWarp (Ivan, 2026-12-14): a grenade bursting throws a ring of
        warped air out from it, the ground seen through it bent, for its
        first half second. ?blastWarp=0: the flash and ring only. */
@@ -1279,6 +1286,21 @@
       }
     }
 
+    // holeLook: earth kicked off a foxhole's or crater's lip.
+    if (HOLE_LOOK && holes && holes.b === b) {
+      holes.dust = holes.dust.filter(function (d) {
+        return b.time - d.t < HOLE_DUST;
+      });
+      for (var hd = 0; hd < holes.dust.length; hd++) {
+        var du = holes.dust[hd],
+          hp = xy(du.x, du.z),
+          hpr = (b.time - du.t) / HOLE_DUST;
+        ctx.fillStyle = 'rgba(150,128,90,' + (0.45 * (1 - hpr)).toFixed(3) + ')';
+        ctx.beginPath();
+        ctx.arc(hp[0], hp[1], Math.max(3, (0.6 + hpr * 1.2) * scale), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
     // blastWarp: over the flash, so the flash bends with the ground.
     for (var bw = 0; blasts && bw < blasts.length; bw++) drawBlastWarp(blasts[bw]);
     for (var gi = 0; gi < b.grenades.length; gi++) {
@@ -1377,6 +1399,7 @@
       if (!who.alive) deadList.push({ body: who, p: xy(who.x, who.z) });
       else {
         var ps = BraidPresentation.pose(who, alpha);
+        if (HOLE_LOOK) holeLook(b, who, ps);
         liveList.push({ body: who, pose: ps, p: xy(ps.x, ps.z), made: madeOut(mem, who) });
       }
     }
@@ -2074,6 +2097,27 @@
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(out, -M, -M, w / LOW, h / LOW);
     ctx.restore();
+  }
+  /* holeLook: who is in a foxhole or crater, by the lab's own reading of
+     the ground (terrain.featureAt), and when each went in or came out. The
+     pose (a copy, BraidPresentation.pose) gets the trench's inTrench and
+     climb, so the sprite draws the trench's edge for him. */
+  var holes = null;
+  function holeLook(b, who, ps) {
+    if (!holes || holes.b !== b)
+      holes = { b: b, in: Object.create(null), climb: Object.create(null), dust: [] };
+    if (who.inTrench || !b.terrain.featureAt) return;
+    var f = b.terrain.featureAt(who.x, who.z),
+      inH = !!(f && (f.type === 'foxhole' || f.type === 'crater')),
+      was = holes.in[who.id];
+    if (was != null && was !== inH) {
+      holes.climb[who.id] = { dir: inH ? 'in' : 'out', from: b.time, until: b.time + (inH ? 0.6 : 1.0) };
+      holes.dust.push({ x: who.x, z: who.z, t: b.time });
+    }
+    holes.in[who.id] = inH;
+    if (inH) ps.inTrench = true;
+    var c = holes.climb[who.id];
+    if (c && b.time < c.until) ps.climb = c;
   }
   /* dugIn: the hole he is down in (a foxhole lying; a trench crouched or
      lying: world.js has his eye under the 0.45 m he needs to see out),
