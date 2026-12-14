@@ -186,6 +186,14 @@
     // shadeLook (Ivan 2026-12-14): the fog shade shows what is behind it blurred, grey, 90% black. ?shadeLook=0: opaque.
     SHADE_LOOK = !/[?&]shadeLook=(0|false|off)(&|$)/i.test(location.search),
     SHADE_BLACK = 0.9,
+    /* shadeFog (Ivan 2026-12-14): mist drifts through the fog shade: two
+       layers of soft cloud lying on the ground, moving with the wind at
+       different speeds. ?shadeFog=0: the shade without it. */
+    SHADE_FOG = !/[?&]shadeFog=(0|false|off)(&|$)/i.test(location.search),
+    /* shadeWisp (Ivan 2026-12-14): ground coming into view is not uncovered
+       at once: the shade there thins away in wisps, the thin mist first and
+       the thick banks last, over about a second. ?shadeWisp=0: at once. */
+    SHADE_WISP = !/[?&]shadeWisp=(0|false|off)(&|$)/i.test(location.search),
     /* shadeHeight (Ivan 2026-12-14): an object lower than his eye (by
        stance) casts a shade that ends where his line over it comes down to
        a man lying behind it, so it shortens as he comes up to it.
@@ -1984,6 +1992,201 @@
   function coneFeatherPx() {
     return Math.max(18, Math.min(56, 4 * scale));
   }
+  /* shadeFog: a tileable cloud texture, made once: fractal value noise
+     (6 octaves on a lattice that wraps), so it repeats without a seam.
+     White, its alpha the cloud's density, soft-thresholded so it has gaps
+     and thick banks rather than an even haze. */
+  var fogTile = null;
+  function cloudTile() {
+    if (fogTile) return fogTile;
+    var N = 128,
+      c = document.createElement('canvas');
+    c.width = c.height = N;
+    var g = c.getContext('2d'),
+      img = g.createImageData(N, N),
+      seed = 9137;
+    function rnd() {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    }
+    var octaves = [],
+      sum = 0;
+    for (var o = 0, cells = 4, amp = 1; o < 6; o++, cells *= 2, amp *= 0.42) {
+      var lat = new Float32Array(cells * cells);
+      for (var i = 0; i < lat.length; i++) lat[i] = rnd();
+      octaves.push({ cells: cells, amp: amp, lat: lat });
+      sum += amp;
+    }
+    function smooth(t) {
+      return t * t * (3 - 2 * t);
+    }
+    for (var y = 0; y < N; y++)
+      for (var x = 0; x < N; x++) {
+        var v = 0;
+        for (var k = 0; k < octaves.length; k++) {
+          var O = octaves[k],
+            fx = (x / N) * O.cells,
+            fy = (y / N) * O.cells,
+            x0 = Math.floor(fx),
+            y0 = Math.floor(fy),
+            tx = smooth(fx - x0),
+            ty = smooth(fy - y0),
+            x1 = (x0 + 1) % O.cells,
+            y1 = (y0 + 1) % O.cells,
+            a = O.lat[y0 * O.cells + x0],
+            bb = O.lat[y0 * O.cells + x1],
+            cc = O.lat[y1 * O.cells + x0],
+            d = O.lat[y1 * O.cells + x1];
+          v += O.amp * (a + (bb - a) * tx + (cc - a) * ty + (a - bb - cc + d) * tx * ty);
+        }
+        v /= sum;
+        var dens = Math.max(0, Math.min(1, (v - 0.3) / 0.45)),
+          q = (y * N + x) * 4;
+        img.data[q] = 168;
+        img.data[q + 1] = 172;
+        img.data[q + 2] = 176;
+        img.data[q + 3] = Math.round(255 * dens * dens * (3 - 2 * dens));
+      }
+    g.putImageData(img, 0, 0);
+    return (fogTile = c);
+  }
+  /* The two layers, laid on the ground (so they keep their place as he
+     turns and walks) and drifting with the wind: a broad bank (96 m a tile,
+     0.9 m/s) and finer wisps over it (41 m, 1.6 m/s, a little across).
+     g: a low-resolution layer with M css px of margin. */
+  var FOG_LAYERS = [
+    { tile: 96, vx: 0.9, vz: 0.35, alpha: 0.3 },
+    { tile: 41, vx: 1.6, vz: -0.25, alpha: 0.16 }
+  ];
+  function drawDriftFog(g, M) {
+    var tile = cloudTile(),
+      N = tile.width,
+      p0 = toScreen(0, 0),
+      px = toScreen(1, 0),
+      pz = toScreen(0, 1),
+      t = performance.now() / 1000,
+      reach = Math.hypot(VW, VH) / fps.ppm + 20,
+      pat = g.createPattern(tile, 'repeat');
+    g.save();
+    g.imageSmoothingEnabled = true;
+    g.fillStyle = pat;
+    for (var k = 0; k < FOG_LAYERS.length; k++) {
+      var L = FOG_LAYERS[k],
+        dx = (L.vx * t) % L.tile,
+        dz = (L.vz * t) % L.tile,
+        u = L.tile / N; // metres a texel
+      // world (x, z) to the layer's pixels: LOW x (css of toScreen + margin)
+      g.setTransform(
+        LOW * (px[0] - p0[0]),
+        LOW * (px[1] - p0[1]),
+        LOW * (pz[0] - p0[0]),
+        LOW * (pz[1] - p0[1]),
+        LOW * (p0[0] + M),
+        LOW * (p0[1] + M)
+      );
+      g.translate(dx, dz);
+      g.scale(u, u);
+      g.globalAlpha = L.alpha;
+      var cx = (fps.x - dx) / u,
+        cz = (fps.z - dz) / u,
+        r = reach / u;
+      g.fillRect(cx - r, cz - r, 2 * r, 2 * r);
+    }
+    g.restore();
+  }
+  /* shadeWisp: last frame's shade, kept on the ground: redrawn where that
+     ground is on the screen now (the world-to-screen map of then, undone,
+     then this frame's), eaten away by the mist's own gaps (the cloud tile,
+     inverted: thin mist goes first) and fading as a whole, then this
+     frame's shade laid over it. So what he can see now comes clear in
+     wisps, and the shade he turns into is there at once. */
+  var wisp = null,
+    WISP_LIFE = 1.1, // s: the last of the thick banks gone
+    WISP_EAT = 2.4; // how much faster the thin mist goes
+  function groundMap(M) {
+    var p0 = toScreen(0, 0),
+      px = toScreen(1, 0),
+      pz = toScreen(0, 1);
+    return [
+      LOW * (px[0] - p0[0]),
+      LOW * (px[1] - p0[1]),
+      LOW * (pz[0] - p0[0]),
+      LOW * (pz[1] - p0[1]),
+      LOW * (p0[0] + M),
+      LOW * (p0[1] + M)
+    ];
+  }
+  function invert(m) {
+    var det = m[0] * m[3] - m[1] * m[2];
+    return [
+      m[3] / det,
+      -m[1] / det,
+      -m[2] / det,
+      m[0] / det,
+      (m[2] * m[5] - m[3] * m[4]) / det,
+      (m[1] * m[4] - m[0] * m[5]) / det
+    ];
+  }
+  function compose(a, b) {
+    // a after b
+    return [
+      a[0] * b[0] + a[2] * b[1],
+      a[1] * b[0] + a[3] * b[1],
+      a[0] * b[2] + a[2] * b[3],
+      a[1] * b[2] + a[3] * b[3],
+      a[0] * b[4] + a[2] * b[5] + a[4],
+      a[1] * b[4] + a[3] * b[5] + a[5]
+    ];
+  }
+  var gapTile = null;
+  function cloudGaps() {
+    if (gapTile) return gapTile;
+    var src = cloudTile(),
+      c = document.createElement('canvas');
+    c.width = src.width;
+    c.height = src.height;
+    var g = c.getContext('2d');
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, c.width, c.height);
+    g.globalCompositeOperation = 'destination-out';
+    g.drawImage(src, 0, 0);
+    return (gapTile = c);
+  }
+  function wispMask(soft, w, h, M) {
+    var now = performance.now() / 1000,
+      map = groundMap(M),
+      prev = wisp && wisp.w === w && wisp.h === h ? wisp : null,
+      dt = prev ? Math.min(0.25, Math.max(0, now - prev.t)) : 0,
+      next = lowCanvas(prev && prev.cur === 'wispA' ? 'wispB' : 'wispA', w, h),
+      g = next.getContext('2d');
+    if (prev && dt > 0) {
+      var back = compose(map, invert(prev.map));
+      g.setTransform(back[0], back[1], back[2], back[3], back[4], back[5]);
+      g.globalAlpha = Math.max(0, 1 - dt / WISP_LIFE);
+      g.drawImage(lowCanvases[prev.cur], 0, 0);
+      g.globalAlpha = 1;
+      // The gaps in the mist eat it first: the inverted cloud tile, on the ground, drifting with the bank.
+      var L = FOG_LAYERS[0],
+        u = L.tile / cloudGaps().width,
+        tt = now;
+      g.setTransform(map[0], map[1], map[2], map[3], map[4], map[5]);
+      g.translate((L.vx * tt) % L.tile, (L.vz * tt) % L.tile);
+      g.scale(u, u);
+      g.globalCompositeOperation = 'destination-out';
+      g.globalAlpha = Math.min(1, (dt / WISP_LIFE) * WISP_EAT);
+      g.fillStyle = g.createPattern(cloudGaps(), 'repeat');
+      var r = (Math.hypot(VW, VH) / fps.ppm + 20) / u,
+        cx = (fps.x - ((L.vx * tt) % L.tile)) / u,
+        cz = (fps.z - ((L.vz * tt) % L.tile)) / u;
+      g.fillRect(cx - r, cz - r, 2 * r, 2 * r);
+      g.globalAlpha = 1;
+      g.globalCompositeOperation = 'source-over';
+      g.setTransform(1, 0, 0, 1, 0, 0);
+    }
+    g.drawImage(soft, 0, 0);
+    wisp = { w: w, h: h, map: map, t: now, cur: next === lowCanvases.wispA ? 'wispA' : 'wispB' };
+    return next;
+  }
   var shadeCasters = null;
   /* fogShade: the houses' darkness by the world's rule (as houseShadow),
      and the fog shade of every other object he cannot see through
@@ -2088,8 +2291,9 @@
       og.globalCompositeOperation = 'source-over';
       og.fillStyle = 'rgba(0,0,0,' + SHADE_BLACK + ')';
       og.fillRect(0, 0, w, h);
+      if (SHADE_FOG) drawDriftFog(og, M);
       og.globalCompositeOperation = 'destination-in';
-      og.drawImage(soft, 0, 0);
+      og.drawImage(SHADE_FOG && SHADE_WISP ? wispMask(soft, w, h, M) : soft, 0, 0);
       og.globalCompositeOperation = 'source-over';
     }
     ctx.save();
