@@ -243,8 +243,13 @@ test('leader and machine gun require two real forward firing riflemen before a s
   assert.equal(h.movers.length, 1);
   assert.equal(h.movers[0], gunner);
   assert.ok(h.holders.includes(leader), 'the squad leader remains available to command');
-  /* #879 3e: the relocation arms on two firing holders. Without one of the two it would not, so neither is spare;
-     the leader's support is not needed, so he is (Engagement may then let him take cover near him). */
+  /* #879 3e: before the lease arms nobody is spare (Kit), though the two receipts already meet its need. Armed, the
+     relocation still needs both firing holders, so neither is spare; the leader's support is not needed, so he is
+     (Engagement may then let him take cover near him). */
+  assert.equal(h.armed, undefined, 'fixture: not armed yet');
+  assert.equal(Q.controllerBound.spare(leader, w.b), false, 'before arming nobody is spare');
+  assert.equal(Q.controllerBound.spare(shooters[0], w.b), false, 'before arming nobody is spare');
+  assert.ok(Q.controllerBound.arm(w.q, w.b), 'the two receipts arm it');
   assert.equal(Q.controllerBound.spare(shooters[0], w.b), false, 'a supporter the lease needs is not spare');
   assert.equal(Q.controllerBound.spare(leader, w.b), true, 'a holder the support does not need is spare');
   assert.equal(Q.controllerBound.spare(gunner, w.b), false, 'the mover is not a holder');

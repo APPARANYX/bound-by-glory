@@ -1621,12 +1621,14 @@
   function controllerBoundNeed(h) {
     return h.supportRelocation ? 2 : h.moverId || h.moverIds ? 1 : 2;
   }
-  /* #879 3e: a holder is spare when the support the lease arms on stays met without him. Read only; Engagement asks
-     it so that a spare base-of-fire man may take cover near him (?coverHolders=0 never asks). */
+  /* #879 3e: a holder is spare when the lease has armed and the support it arms on stays met without him (Kit: before
+     arming nobody is spare, so the base of fire forms first). Read only; Engagement asks it so that a spare
+     base-of-fire man may take cover near him (?coverHolders=0 never asks). */
   function controllerBoundSpare(s, battle) {
     var h = s && currentControllerBound(s.squad, battle);
     return !!(
       h &&
+      h.armed === true &&
       h.holders.indexOf(s) >= 0 &&
       controllerBoundSupport(h, battle, s) >= controllerBoundNeed(h)
     );
