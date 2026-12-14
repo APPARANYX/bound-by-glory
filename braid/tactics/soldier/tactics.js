@@ -26,6 +26,11 @@
     PANIC_SPELL = PANIC_DROP + RUSH_PAUSE,
     PANIC_REACH = 4.7 * RUSH_PAUSE,
     PANIC_VOICE = 30;
+  /* clearNerve: how calm a man who broke while clearing a house must be
+     before he goes back into it. Men going into their house for the first
+     time are under 0.1 stress 95% of the time (census on #905, 897 entries
+     over 33 battles, weapons on and off: p95 0.095). */
+  var CLEAR_NERVE = 0.1;
   /* Pinned: trying to get somewhere (a move intent, its goal over 3 m off)
      for the last w s and under a metre from where he was w s ago: the stuck
      audit's test over a w s window, from his own trail (Runtime.notePinned).
@@ -1086,6 +1091,10 @@
       },
       run: function (c) {
         var f = c.rt.f;
+        /* clearNerve: he broke off clearing this house; he does not go back
+           in until he is calm (clear action). */
+        if (c.rt.flags.clearNerve && c.task && c.task.roleCode === TASK.clear && c.task.bld != null)
+          c.rt.i.brokeOff[c.i] = c.task.bld;
         /* breakDrop: his nerve goes and he hits the dirt where he is, for a
            second and a half, before he crawls or runs anywhere. (Going
            straight on from a dash forward into a crawl back was the to and
@@ -1470,7 +1479,12 @@
       id: 'clear',
       min: 0.6,
       when: function (c) {
-        return !!c.task && c.task.roleCode === TASK.clear && c.task.bld != null;
+        if (!c.task || c.task.roleCode !== TASK.clear || c.task.bld == null) return false;
+        /* clearNerve: a man who broke off clearing this house stays out of
+           it, in his cover, until he is as calm as men going in are
+           (CLEAR_NERVE). Without it he ran out, calmed to 0.6 in a few
+           seconds and dashed straight back into the fire he broke from. */
+        return !(c.rt.flags.clearNerve && c.rt.i.brokeOff[c.i] === c.task.bld && c.stress >= CLEAR_NERVE);
       },
       score: function () {
         return 1.04;
@@ -1487,6 +1501,8 @@
           tk = c.task,
           B = rt.adapter.building ? rt.adapter.building(tk.bld) : null;
         I.throw[i] = 0;
+        // clearNerve: calm again, he goes back in; a fresh break marks him again.
+        if (I.brokeOff[i] === tk.bld) I.brokeOff[i] = -1;
         if (!B) {
           rt.hold(i);
           return;
