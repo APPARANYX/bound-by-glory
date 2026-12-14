@@ -2290,19 +2290,19 @@
     if (SHADE_LOOK) {
       out = sceneLow('shade', w, h, M, Math.max(4, 3 * scale * LOW), 3);
       var og = out.getContext('2d');
-      og.globalCompositeOperation = 'saturation';
-      og.fillStyle = '#808080';
-      og.fillRect(0, 0, w, h);
-      og.globalCompositeOperation = 'source-over';
       /* mistBlur (Ivan 2026-12-14): under the mist's gaps the ground is
-         still blurred and grey, never sharp: the blurred grey scene is kept
-         as a solid base under the see-through black and mist.
+         still blurred, never sharp, but keeps its colour: the blurred scene
+         is kept as a solid base under the see-through grey, black and mist.
          ?mistBlur=0: the sharp scene shows through the gaps. */
       var base = null;
       if (SHADE_FOG && MIST_ALPHA && MIST_BLUR) {
         base = lowCanvas('shadeBase', w, h);
         base.getContext('2d').drawImage(out, 0, 0);
       }
+      og.globalCompositeOperation = 'saturation';
+      og.fillStyle = '#808080';
+      og.fillRect(0, 0, w, h);
+      og.globalCompositeOperation = 'source-over';
       og.fillStyle = 'rgba(0,0,0,' + SHADE_BLACK + ')';
       og.fillRect(0, 0, w, h);
       if (SHADE_FOG) drawDriftFog(og, M, 1);
