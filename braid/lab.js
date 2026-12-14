@@ -222,6 +222,14 @@
        warped air out from it, the ground seen through it bent, for its
        first half second. ?blastWarp=0: the flash and ring only. */
     BLAST_WARP = !/[?&]blastWarp=(0|false|off)(&|$)/i.test(location.search),
+    /* hitFeel (Ivan, 2026-12-14): a round cracking past his man (an enemy
+       shot whose line runs within NEAR_MISS of him, the world's own
+       crack-past distance) gives a quick camera shake and a flash of
+       full-screen grey; a hit on him a harder one, plus a red marker on
+       the viewport's edge in one of 8 directions toward the shooter.
+       Presentation only. ?hitFeel=0: none of it. */
+    HIT_FEEL = !/[?&]hitFeel=(0|false|off)(&|$)/i.test(location.search),
+    NEAR_MISS = 3, // m (world.js: an enemy within 3 m of a round's path is pinned)
     // beliefWarp: enemies he believes in but cannot see show as the warp, not a red ring and "?".
     BELIEF_WARP = !/[?&]beliefWarp=(0|false|off)(&|$)/i.test(location.search),
     MEM_ALPHA = 0.5, // how a remembered thing out of his sight is drawn
@@ -1082,6 +1090,7 @@
     /* His man is down and the next is not yet his: nothing he could see
        is shown (the whole map would be the truth). */
     if (!fps && PLAYER_CAM && state.playerSession && b === state.a && state.view === 'A' && !b.ended) {
+      canvas.style.transform = ''; // no hitFeel shake left on
       ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
       ctx.fillStyle = '#070906';
       ctx.fillRect(0, 0, VW, VH);
@@ -1498,6 +1507,7 @@
       if (CONE_BLUR) drawBlindSoft();
       else drawBlind();
     }
+    if (HIT_FEEL) drawFeel();
 
     if (selectedIdx >= 0 && b.rt.i.alive[selectedIdx] && !fps) {
       var rt = b.rt,
@@ -1819,6 +1829,110 @@
     BLAST_BEND = 0.3,
     BLAST_BAND = 0.35,
     blastCanvas = null;
+  /* hitFeel: what each tick's rounds did to his man, read from the
+     world's own effects after every step (a shot's effect lives one tick).
+     shake and grey are 0..1 kicks that fade in real time; marks hold the
+     world direction to each shooter who hit him, so the marker turns as
+     he turns. */
+  var feel = { b: null, seen: new WeakSet(), hitAt: null, shake: 0, grey: 0, at: 0, marks: [] };
+  function feelKick(shake, grey) {
+    var now = performance.now() / 1000;
+    feelDecay(now);
+    feel.shake = Math.min(1, feel.shake + shake);
+    feel.grey = Math.min(1, feel.grey + grey);
+  }
+  function feelDecay(now) {
+    var dt = Math.max(0, now - (feel.at || now));
+    feel.at = now;
+    feel.shake *= Math.exp(-dt / 0.09);
+    feel.grey *= Math.exp(-dt / 0.22);
+  }
+  function feelScan(b) {
+    if (!PLAYER_CAM || b !== state.a || b.rt.player < 0) return;
+    var m = b.bodies[b.rt.ext[b.rt.player]];
+    if (!m || !m.alive) return;
+    if (feel.b !== b) {
+      feel.b = b;
+      feel.seen = new WeakSet();
+      feel.hitAt = m.hitAt;
+      feel.marks = [];
+    }
+    var hit = m.hitAt != null && m.hitAt !== feel.hitAt,
+      near = false;
+    feel.hitAt = m.hitAt;
+    for (var e = 0; e < b.effects.length; e++) {
+      var fx = b.effects[e];
+      if (feel.seen.has(fx)) continue;
+      feel.seen.add(fx);
+      if (fx.kind === 'shot' && fx.side !== m.side) {
+        // The round's line, from his rifle to where it ended: how close to him.
+        var lx = fx.tx - fx.x,
+          lz = fx.tz - fx.z,
+          L2 = lx * lx + lz * lz || 1e-9,
+          u = Math.max(0, Math.min(1, ((m.x - fx.x) * lx + (m.z - fx.z) * lz) / L2)),
+          qx = fx.x + lx * u - m.x,
+          qz = fx.z + lz * u - m.z;
+        if (qx * qx + qz * qz <= NEAR_MISS * NEAR_MISS) near = true;
+      } else if (hit && fx.kind === 'hit' && Math.hypot(fx.x - m.x, fx.z - m.z) < 0.5) {
+        // fx.ang points from the shooter to him: the marker points back up it.
+        feel.marks.push({ dx: -Math.sin(fx.ang), dz: -Math.cos(fx.ang), at: performance.now() / 1000 });
+        if (feel.marks.length > 8) feel.marks.shift();
+      }
+    }
+    if (hit) feelKick(0.9, 0.85);
+    else if (near) feelKick(0.4, 0.45);
+  }
+  var MARK_LIFE = 1.2; // s a hit marker shows
+  function drawFeel() {
+    var now = performance.now() / 1000;
+    feelDecay(now);
+    var on = !!(fps && feel.b === fps.b),
+      sh = on ? feel.shake : 0;
+    canvas.style.transform =
+      sh > 0.02
+        ? 'translate(' +
+          ((Math.random() * 2 - 1) * 9 * sh).toFixed(1) +
+          'px,' +
+          ((Math.random() * 2 - 1) * 9 * sh).toFixed(1) +
+          'px) scale(' +
+          (1 + 0.025 * sh).toFixed(4) +
+          ')'
+        : '';
+    if (!on) return;
+    ctx.save();
+    ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
+    if (feel.grey > 0.02) {
+      ctx.globalCompositeOperation = 'saturation';
+      ctx.globalAlpha = Math.min(1, feel.grey);
+      ctx.fillStyle = '#808080';
+      ctx.fillRect(0, 0, VW, VH);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    var o = toScreen(fps.m.x, fps.m.z),
+      R = 0.42 * Math.min(VW, VH);
+    for (var i = feel.marks.length - 1; i >= 0; i--) {
+      var mk = feel.marks[i],
+        age = now - mk.at;
+      if (age > MARK_LIFE) {
+        feel.marks.splice(i, 1);
+        continue;
+      }
+      // The shooter's side on his screen now, in one of 8 directions.
+      var p = toScreen(fps.m.x + mk.dx * 10, fps.m.z + mk.dz * 10),
+        sector = ((Math.round(Math.atan2(p[1] - o[1], p[0] - o[0]) / (Math.PI / 4)) % 8) + 8) % 8,
+        cx = VW / 2 + [1, 1, 0, -1, -1, -1, 0, 1][sector] * (VW / 2),
+        cy = VH / 2 + [0, 1, 1, 1, 0, -1, -1, -1][sector] * (VH / 2),
+        a = 0.75 * (1 - age / MARK_LIFE),
+        g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+      g.addColorStop(0, 'rgba(200,16,16,' + a.toFixed(3) + ')');
+      g.addColorStop(0.45, 'rgba(170,10,10,' + (a * 0.45).toFixed(3) + ')');
+      g.addColorStop(1, 'rgba(150,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(cx - R, cy - R, 2 * R, 2 * R);
+    }
+    ctx.restore();
+  }
   function drawBlastWarp(fx) {
     var age = (fx.max || 0.7) - fx.life;
     if (age < 0 || age > BLAST_T) return;
@@ -3450,7 +3564,10 @@
         steps < 100 &&
         (!state.a.ended || (state.b && !state.b.ended))
       ) {
-        if (!state.a.ended) state.a.step();
+        if (!state.a.ended) {
+          state.a.step();
+          if (HIT_FEEL) feelScan(state.a);
+        }
         if (state.b && !state.b.ended) state.b.step();
         state.accumulator -= state.a.dt;
         steps++;
