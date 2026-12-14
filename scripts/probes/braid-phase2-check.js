@@ -1313,5 +1313,25 @@ check('Runtime.reset forgets the grenade he knew of (time, side, route)', () => 
   );
 });
 
+check('Runtime.reset forgets panic: the pinned trail, the spell and when it began (review on #940)', () => {
+  const { b, man } = field();
+  b.step();
+  b.rt.pinTrail = b.rt.pinTrail || [];
+  b.rt.pinTrail[man.idx] = [{ t: 100, x: 1, z: 2 }];
+  b.rt.panicPlan = b.rt.panicPlan || [];
+  b.rt.panicPlan[man.idx] = { t: 100, spot: null, chosen: false };
+  b.rt.f.panicAt[man.idx] = 100;
+  b.rt.reset(7);
+  assert.equal(b.rt.pinTrail, null, 'pinTrail cleared');
+  assert.equal(b.rt.panicPlan, null, 'panicPlan cleared');
+  assert.equal(b.rt.f.panicAt[man.idx], 0, 'panicAt cleared');
+  // After the reset he can be pinned again on the new clock.
+  b.rt.notePinned(man.idx);
+  assert.ok(
+    !b.rt.pinTrail || !b.rt.pinTrail[man.idx] || b.rt.pinTrail[man.idx][0].t <= b.rt.t,
+    'no future-dated sample'
+  );
+});
+
 console.log(failed + ' phase 2 contract failures');
 process.exitCode = failed ? 1 : 0;

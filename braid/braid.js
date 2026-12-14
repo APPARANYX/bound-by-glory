@@ -1819,6 +1819,8 @@
       this.f.grenBlowAt[i] = 0;
       this.i.grenFriendly[i] = 0;
       this.i.grenRoute[i] = 0;
+      // Nor when his last panic began (review of f0cc2b4 on #940): it reads as a repeat on the new clock.
+      this.f.panicAt[i] = 0;
       this.actionName[i] = 'idle';
       this.i.casSub[i] = -1;
       this.i.treat[i] = -1;
@@ -1833,6 +1835,9 @@
     this.plans = [];
     this.rushWait = null;
     this.trail = null;
+    // panic: his pinned trail and his spell's spot are of the old clock (a future-dated trail reads unpinned).
+    this.pinTrail = null;
+    this.panicPlan = null;
   };
 
   return {
