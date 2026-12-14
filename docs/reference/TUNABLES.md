@@ -57,6 +57,7 @@ constant; `RETREAT_CASUALTY_FRAC` below is `squad-ai.js`'s fallback for a squad 
 - `TAKE_COVER_RANGE = 50` — S1 take-cover's own search range (m), the Skills Lab's `take-cover.maxRange` default (#879 R; `?coverSearchRange=0` restores 26)
 - `HOLDER_COVER_RANGE_M = 15` — how far a spare base-of-fire holder may search for cover (m) (`engagement.js`; #879 3e, `?coverHolders=0` keeps every bound-lease holder held)
 - `SHELL_HOLE_AREA = 4000`, `SHELL_HOLE_HEIGHT = 0.55`, `SHELL_HOLE_COVER = 0.4`, `SHELL_HOLE_PASSAGE = 1.6` — terrain scatter's shell holes: one attempt per area (m²), rim height (m), cover value, #414 passage gap (m) (`terrain-features.js`; #879 item 3b, `?shellHoles=0` places none)
+- `HEDGE_BANK_HEIGHT = 1.0`, `HEDGE_GAP_EVERY = 3` — hedge firing gaps: the visible bank height (m) a gap chunk is cut down to, and one gap chunk in every N chunks of a run (`terrain-features.js`; #879 3g, `?hedgeGaps=0` cuts none)
 - `GUNNER_SETUP = 1.4` — gunner setup time (s)
 - `MAX_SUPPRESSORS = 2` — max suppressors per target
 - `PREWARNED_REACT = 0.55` — pre-warned reaction time (s)
