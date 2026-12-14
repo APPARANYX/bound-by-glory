@@ -251,6 +251,12 @@
        M1919A6 or MG 42 on a 250-round belt in bursts. */
     var WEAPONS = opts.weapons !== false && !!Weapons;
     rt.flags.weapons = WEAPONS;
+    /* burstStop:false: a burst fires all of its tick's rounds at the man it
+       began on, even after an earlier round of it puts him down or kills
+       him. On: it stops there (fireBody). Only with weapons: the old rifle
+       fires one round a tick. */
+    var BURST_STOP = opts.burstStop !== false;
+    rt.flags.burstStop = BURST_STOP;
     /* trackBack:false: dropNotBack and pressOn judge "behind him" only along
        his task's direction. On: also cover back over the ground he made in
        the last 4-8 s (his own track), on any task but a withdrawal. */
@@ -2131,7 +2137,16 @@
           b.burstDue -= rounds;
         } else b.cooldown = 1 / W.rof;
       }
+      var wasDown = !!(target && target.downed);
       for (var r = 0; r < rounds; r++) {
+        /* A burst stops on the man it puts down: the rest of it is not fired
+           at a body that went down (or died) under its earlier rounds. Only
+           a man already down when the burst began (FINISH_OFF) is fired on
+           down, and not once he is dead. */
+        if (BURST_STOP && r > 0 && target && (!target.alive || (target.downed && !wasDown))) {
+          endBurst(b);
+          break;
+        }
         // One crack heard for the tick's rounds: the noise of a burst, not of each round.
         fireRound(b, target, tx, tz, d, r > 0);
         if (b.burstLeft) {
@@ -2861,10 +2876,11 @@
       victim.moving = false;
       victim.previous = null;
       // A man killed by his own side (a grenade) is not the enemy's kill nor his side's.
-      if (killer.side !== victim.side) stats.kills[sideName(killer.side)]++;
-      if (killer.side !== victim.side && part && part !== 'blast' && part !== 'wounds')
-        weaponStat(killer).kills++;
-      else stats.friendlyKills = (stats.friendlyKills || 0) + 1;
+      if (killer.side !== victim.side) {
+        stats.kills[sideName(killer.side)]++;
+        // A round's kill is his weapon's (a blast or his wounds are not).
+        if (part && part !== 'blast' && part !== 'wounds') weaponStat(killer).kills++;
+      } else stats.friendlyKills = (stats.friendlyKills || 0) + 1;
       rt.signal(victim.idx, 'death', {});
       effects.push({ kind: 'death', x: victim.x, z: victim.z, side: victim.side, life: 4 });
       if (wasDown) return; // his enemies saw him go down already

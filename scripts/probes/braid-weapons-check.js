@@ -11,6 +11,10 @@
  *    on his bipod tighter than one standing.
  * 3. In a battle (onShot, the audits' hook), every weapon keeps its own rate,
  *    burst, magazine and reload; weapons:false keeps the old rifle for all.
+ * 4. A burst stops on the man it puts down (burstStop): no round of it goes
+ *    to a body that went down or died since the tick began.
+ * 5. Every death is one kill: an enemy's (his side's count) or his own
+ *    side's (friendlyKills), whatever killed him.
  */
 'use strict';
 const assert = require('node:assert/strict');
@@ -211,6 +215,60 @@ check('stats.weapons counts rounds, hits and kills by model (both arms)', () => 
     assert.equal(shots, battle.stats.shots);
     assert.ok(hits <= battle.stats.hits);
     assert.ok(s['m1-garand'] && s.kar98k, "keyed by the role's model");
+  }
+});
+
+// Aimed rounds at a man who went down or died since the tick began (village-7-3v3 to 170 s).
+function burstOnDown(opts) {
+  let battle = null,
+    down = new Set(),
+    aimed = 0;
+  const bad = [];
+  battle = W.createBattle(
+    Object.assign(
+      {
+        seed: 7,
+        scenario: 'village',
+        squads: 3,
+        enemySquads: 3,
+        duration: 170,
+        onShot(b, target) {
+          if (!target) return;
+          aimed++;
+          if (!target.alive || (target.downed && !down.has(target.idx)))
+            bad.push(b.id + ' at ' + battle.time.toFixed(1) + ' s');
+        }
+      },
+      opts
+    )
+  );
+  const men = battle.order.map(id => battle.bodies[id]);
+  while (!battle.ended && battle.time < 170 - 1e-9) {
+    down = new Set(men.filter(m => m.downed).map(m => m.idx));
+    battle.step();
+  }
+  return { aimed, bad };
+}
+
+check('burstStop: a burst fires no round at a man its earlier rounds put down', () => {
+  const on = burstOnDown({});
+  assert.ok(on.aimed > 100, 'aimed rounds: ' + on.aimed);
+  assert.deepEqual(on.bad, [], 'rounds at a man just down');
+  // The same battle with the old burst (burstStop:false): the MG 42 fires on at the man he downed.
+  assert.ok(burstOnDown({ burstStop: false }).bad.length > 0, 'burstStop:false keeps firing');
+});
+
+check('every death is one kill: an enemy kill or a friendly kill, never both', () => {
+  for (const opts of [{}, { weapons: false }]) {
+    const { battle } = fired(opts, 240);
+    const dead = battle.order.filter(id => !battle.bodies[id].alive).length;
+    const st = battle.stats;
+    assert.ok(dead > 0, 'deaths in the battle');
+    assert.equal(
+      st.kills.us + st.kills.ge + (st.friendlyKills || 0),
+      dead,
+      'kills + friendly kills = deaths'
+    );
   }
 });
 
