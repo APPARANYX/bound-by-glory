@@ -168,6 +168,20 @@
      as it was. */
   var FOG_MEMORY = !/[?&]fogMemory=(0|false|off)(&|$)/i.test(location.search),
     HOUSE_SHADOW = !/[?&]houseShadow=(0|false|off)(&|$)/i.test(location.search),
+    /* fogShade (Ivan, 2026-12-14): every object he cannot see through
+       (walls, hedgerows, hedges, trees, rubble; not holes or trenches) and
+       every house hides what is behind it from him, opaque, with feathered
+       edges, all round him. ?fogShade=0: houses only, half dark, in his
+       cone only, hard edged (houseShadow as it was). */
+    FOG_SHADE = !/[?&]fogShade=(0|false|off)(&|$)/i.test(location.search),
+    /* coneBlur (Ivan, 2026-12-14): his focus cone's edges are feathered
+       and the ground outside it (behind him) is blurred as well as dark.
+       ?coneBlur=0: a hard-edged dark wedge, nothing blurred. */
+    CONE_BLUR = !/[?&]coneBlur=(0|false|off)(&|$)/i.test(location.search),
+    /* blastWarp (Ivan, 2026-12-14): a grenade bursting throws a ring of
+       warped air out from it, the ground seen through it bent, for its
+       first half second. ?blastWarp=0: the flash and ring only. */
+    BLAST_WARP = !/[?&]blastWarp=(0|false|off)(&|$)/i.test(location.search),
     // beliefWarp: enemies he believes in but cannot see show as the warp, not a red ring and "?".
     BELIEF_WARP = !/[?&]beliefWarp=(0|false|off)(&|$)/i.test(location.search),
     MEM_ALPHA = 0.5, // how a remembered thing out of his sight is drawn
@@ -1188,6 +1202,7 @@
       }
     }
 
+    var blasts = null;
     for (var e = 0; e < b.effects.length; e++) {
       var fx = b.effects[e];
       if (fps && !fpsEffect(fx)) continue;
@@ -1210,6 +1225,7 @@
         ctx.beginPath();
         ctx.arc(ep[0], ep[1], fx.r * scale * (0.5 + progress * 0.7), 0, Math.PI * 2);
         ctx.stroke();
+        if (BLAST_WARP) (blasts || (blasts = [])).push(fx);
       } else if (fx.kind === 'dust') {
         // Earth kicked off the trench lip as he drops in or hauls out.
         var dp0 = xy(fx.x, fx.z),
@@ -1240,6 +1256,8 @@
       }
     }
 
+    // blastWarp: over the flash, so the flash bends with the ground.
+    for (var bw = 0; blasts && bw < blasts.length; bw++) drawBlastWarp(blasts[bw]);
     for (var gi = 0; gi < b.grenades.length; gi++) {
       var g = b.grenades[gi];
       /* His own; any he sees; a friend's he hears called within 16 m once
@@ -1413,9 +1431,13 @@
         ctx.fillRect(bp[0] - 7, bp[1] + 11, 14 * Math.max(0, body.hp / (body.maxHp || 100)), 2);
       }
     }
-    if (fps && HOUSE_SHADOW) drawHouseShadows(b);
+    if (fps && FOG_SHADE) drawFogShade(b);
+    else if (fps && HOUSE_SHADOW) drawHouseShadows(b);
     drawBuildingTops(b, liveList);
-    if (fps) drawBlind();
+    if (fps) {
+      if (CONE_BLUR) drawBlindSoft();
+      else drawBlind();
+    }
 
     if (selectedIdx >= 0 && b.rt.i.alive[selectedIdx] && !fps) {
       var rt = b.rt,
@@ -1725,6 +1747,59 @@
     }
     ctx.restore();
   }
+  /* blastWarp: the shock ring of a grenade burst. The screen about the
+     burst out to the ring's reach is copied, then laid back in rings from
+     the rim in (as drawSpotted), each magnified by how near it is to the
+     shock front (a bump BLAST_BAND of the blast radius wide), so the ground
+     just inside the front is pushed out over it. The front runs from a
+     third of the burst radius to 1.6 of it in BLAST_T, the bend dying as
+     it goes. */
+  var BLAST_T = 0.45,
+    BLAST_RINGS = 10,
+    BLAST_BEND = 0.3,
+    BLAST_BAND = 0.35,
+    blastCanvas = null;
+  function drawBlastWarp(fx) {
+    var age = (fx.max || 0.7) - fx.life;
+    if (age < 0 || age > BLAST_T) return;
+    var p = age / BLAST_T,
+      amp = BLAST_BEND * (1 - p) * (1 - p),
+      sp = toScreen(fx.x, fx.z),
+      cx = sp[0] * RATIO,
+      cy = sp[1] * RATIO,
+      rb = Math.max(4, (fx.r || 4) * scale) * RATIO, // the burst radius, device px
+      front = rb * (0.33 + 1.27 * p),
+      band = rb * BLAST_BAND,
+      R = front + band * 2,
+      n = Math.ceil(2 * R),
+      x0 = Math.round(cx - R),
+      y0 = Math.round(cy - R);
+    if (amp < 0.005 || R < 4) return;
+    if (!blastCanvas) blastCanvas = document.createElement('canvas');
+    if (blastCanvas.width < n || blastCanvas.height < n) blastCanvas.width = blastCanvas.height = n;
+    var g = blastCanvas.getContext('2d'),
+      sx = Math.max(0, x0),
+      sy = Math.max(0, y0),
+      sw = Math.min(canvas.width, x0 + n) - sx,
+      sh = Math.min(canvas.height, y0 + n) - sy;
+    if (sw <= 0 || sh <= 0) return;
+    g.clearRect(0, 0, n, n);
+    g.drawImage(canvas, sx, sy, sw, sh, sx - x0, sy - y0, sw, sh);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    for (var i = 0; i < BLAST_RINGS; i++) {
+      var rr = R * (1 - i / BLAST_RINGS),
+        d = (rr - front) / band,
+        m = 1 + amp * Math.exp(-d * d);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, rr, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(blastCanvas, 0, 0, n, n, cx - R * m, cy - R * m, n * m, n * m);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
   /* houseShadow: the ground the houses hide from him, darkened like the
      ground outside his focus cone, by the world's rule of sight through
      houses (fog.js). Within his cone only (outside it, drawBlind already
@@ -1809,6 +1884,196 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 0.58;
     ctx.drawImage(fogCanvas, 0, 0);
+    ctx.restore();
+  }
+  /* ---- fog shade and the soft cone (Ivan, 2026-12-14) ----
+     Both are drawn as a hard mask at a quarter of the screen's CSS
+     resolution (LOW), blurred there (two box passes, additive, so the
+     alpha falls off evenly), then stretched over the screen, which
+     smooths it once more. Canvas filter and shadowBlur are not used: a
+     plain drawImage works the same in every browser, iPhone Safari too. */
+  var LOW = 0.25,
+    SHADE_FILL = '#0a0c09', // the fog shade: opaque, the darkness's own colour
+    lowCanvases = Object.create(null);
+  function lowCanvas(name, w, h) {
+    var c = lowCanvases[name];
+    if (!c) c = lowCanvases[name] = document.createElement('canvas');
+    var g = c.getContext('2d');
+    if (c.width !== w || c.height !== h) {
+      c.width = w;
+      c.height = h;
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+    g.clearRect(0, 0, w, h);
+    return c;
+  }
+  // src blurred by about r of its own pixels into dst (same size), by way of tmp.
+  function blurLow(src, tmp, dst, r) {
+    var taps = Math.max(1, Math.min(4, Math.ceil(r))),
+      stepPx = r / taps,
+      n = taps * 2 + 1;
+    [
+      [src, tmp, 1, 0],
+      [tmp, dst, 0, 1]
+    ].forEach(function (pass) {
+      var g = pass[1].getContext('2d');
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, pass[1].width, pass[1].height);
+      g.globalCompositeOperation = 'lighter';
+      g.globalAlpha = 1 / n;
+      for (var k = -taps; k <= taps; k++) g.drawImage(pass[0], k * stepPx * pass[2], k * stepPx * pass[3]);
+      g.globalAlpha = 1;
+      g.globalCompositeOperation = 'source-over';
+    });
+    return dst;
+  }
+  // The feather, in CSS px: about a metre on the ground, 6 to 18 px.
+  function featherPx() {
+    return Math.max(6, Math.min(18, 1.2 * scale));
+  }
+  var shadeCasters = null;
+  /* fogShade: the houses' darkness by the world's rule (as houseShadow),
+     and the fog shade of every other object he cannot see through
+     (fog.js shade), as one opaque, feathered layer. All round him: behind
+     him drawBlindSoft darkens and blurs over it. */
+  function drawFogShade(b) {
+    var Fog = typeof BraidFog !== 'undefined' ? BraidFog : null;
+    if (!Fog || !Fog.shade) return;
+    if (!fogHouses || fogHouses.b !== b) fogHouses = { b: b, list: Fog.houses(b.terrain.features) };
+    if (!shadeCasters || shadeCasters.b !== b)
+      shadeCasters = { b: b, list: Fog.shadeCasters(b.terrain.features) };
+    var ex = fps.x,
+      ez = fps.z,
+      far = Math.max(SIGHT, Math.hypot(VW, VH) / fps.ppm) + 40,
+      polys = [],
+      inside = null;
+    for (var k = 0; k < fogHouses.list.length; k++) {
+      var B = fogHouses.list[k];
+      if (Math.hypot(B.x - ex, B.z - ez) > far) continue;
+      if (Fog.inRoom(B, ex, ez)) inside = Fog.roomView(B, ex, ez, far, true);
+      else {
+        polys.push.apply(polys, Fog.shadow(B, ex, ez, far));
+        polys.push.apply(polys, Fog.roomSeen(B, ex, ez, true, Math.max(0.05, 1.5 / fps.ppm)));
+      }
+    }
+    for (var c = 0; c < shadeCasters.list.length; c++) {
+      var f = shadeCasters.list[c];
+      if (Math.hypot(f.x - ex, f.z - ez) > far) continue;
+      var sh = Fog.shade(f, ex, ez, far);
+      if (sh) polys.push(sh);
+    }
+    if (!polys.length && !inside) return;
+    var M = featherPx() * 2, // margin past the screen, so the feather does not fade at its edge
+      w = Math.ceil((VW + 2 * M) * LOW),
+      h = Math.ceil((VH + 2 * M) * LOW),
+      mask = lowCanvas('shadeMask', w, h),
+      g = mask.getContext('2d');
+    g.setTransform(LOW, 0, 0, LOW, M * LOW, M * LOW);
+    g.fillStyle = SHADE_FILL;
+    if (inside) {
+      g.fillRect(-M, -M, VW + 2 * M, VH + 2 * M);
+      g.globalCompositeOperation = 'destination-out';
+      for (var q = 0; q < inside.length; q++) {
+        g.beginPath();
+        for (var i = 0; i < inside[q].length; i++) {
+          var sp = toScreen(inside[q][i][0], inside[q][i][1]);
+          if (i) g.lineTo(sp[0], sp[1]);
+          else g.moveTo(sp[0], sp[1]);
+        }
+        g.closePath();
+        g.fill();
+      }
+      g.globalCompositeOperation = 'source-over';
+    }
+    if (polys.length) {
+      // One path, nonzero: the shades wound one way, the rooms' seen parts the other (as houseShadow).
+      g.beginPath();
+      for (var q2 = 0; q2 < polys.length; q2++)
+        for (var j = 0; j < polys[q2].length; j++) {
+          var s2 = toScreen(polys[q2][j][0], polys[q2][j][1]);
+          if (j) g.lineTo(s2[0], s2[1]);
+          else g.moveTo(s2[0], s2[1]);
+        }
+      g.fill('nonzero');
+    }
+    var soft = blurLow(mask, lowCanvas('shadeTmp', w, h), lowCanvas('shadeSoft', w, h), featherPx() * LOW);
+    ctx.save();
+    ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(soft, -M, -M, w / LOW, h / LOW);
+    ctx.restore();
+  }
+  /* coneBlur: outside his focus cone the ground is dark (as drawBlind) and
+     blurred, the cone's edges feathered: the screen as drawn so far,
+     shrunk by halves to an eighth and blurred once more, darkened, and
+     laid over it through the feathered mask of the ground outside his
+     cone (less his own place, 2.5 m). In the cone past 112 m: dimmer, as
+     drawBlind. */
+  function drawBlindSoft() {
+    var far = Math.hypot(VW, VH) * 2,
+      a0 = -Math.PI / 2 - FOCUS_HALF,
+      a1 = -Math.PI / 2 + FOCUS_HALF,
+      sight = SIGHT * scale,
+      M = featherPx() * 2,
+      w = Math.ceil((VW + 2 * M) * LOW),
+      h = Math.ceil((VH + 2 * M) * LOW);
+    // The mask: everything but the cone and his own place.
+    var mask = lowCanvas('blindMask', w, h),
+      g = mask.getContext('2d');
+    g.setTransform(LOW, 0, 0, LOW, M * LOW, M * LOW);
+    g.fillStyle = '#000';
+    g.beginPath();
+    g.rect(-M, -M, VW + 2 * M, VH + 2 * M);
+    g.moveTo(fps.ax, fps.ay);
+    g.arc(fps.ax, fps.ay, far, a0, a1);
+    g.closePath();
+    g.fill('evenodd');
+    g.globalCompositeOperation = 'destination-out';
+    g.beginPath();
+    g.arc(fps.ax, fps.ay, 2.5 * scale, 0, Math.PI * 2);
+    g.fill();
+    g.globalCompositeOperation = 'source-over';
+    var soft = blurLow(mask, lowCanvas('blindTmp', w, h), lowCanvas('blindSoft', w, h), featherPx() * LOW);
+    // The scene, shrunk by halves (each step averages, so the last is a fair blur), to the mask's size.
+    var src = canvas,
+      sw = canvas.width,
+      shh = canvas.height,
+      lvl = 0;
+    while (sw / 2 > w && lvl < 4) {
+      var half = lowCanvas('blindHalf' + lvl, Math.ceil(sw / 2), Math.ceil(shh / 2));
+      half.getContext('2d').drawImage(src, 0, 0, sw, shh, 0, 0, half.width, half.height);
+      src = half;
+      sw = half.width;
+      shh = half.height;
+      lvl++;
+    }
+    var layer = lowCanvas('blindLayer', w, h),
+      lg = layer.getContext('2d');
+    lg.fillStyle = '#060805';
+    lg.fillRect(0, 0, w, h); // past the screen's edge: dark, not clear
+    lg.drawImage(src, 0, 0, sw, shh, M * LOW, M * LOW, VW * LOW, VH * LOW);
+    var blurred = blurLow(layer, lowCanvas('blindTmp2', w, h), lowCanvas('blindBlur', w, h), 1.5),
+      bg = blurred.getContext('2d');
+    // Darkened as drawBlind's .58, then kept only where the soft mask is.
+    bg.fillStyle = 'rgba(6,8,5,.58)';
+    bg.fillRect(0, 0, w, h);
+    bg.globalCompositeOperation = 'destination-in';
+    bg.drawImage(soft, 0, 0);
+    bg.globalCompositeOperation = 'source-over';
+    ctx.save();
+    ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(blurred, -M, -M, w / LOW, h / LOW);
+    if (sight < far) {
+      ctx.fillStyle = 'rgba(6,8,5,.3)';
+      ctx.beginPath();
+      ctx.arc(fps.ax, fps.ay, far, a0, a1);
+      ctx.arc(fps.ax, fps.ay, sight, a1, a0, true);
+      ctx.closePath();
+      ctx.fill();
+    }
     ctx.restore();
   }
   /* Outside his focus cone the ground is dark: he cannot look there

@@ -275,6 +275,80 @@
     return false;
   }
 
+  /* Fog shade (Ivan, 2026-12-14): every object he cannot see through
+     hides what is behind it, opaque, feathered on screen. The casters are
+     the world's sight blockers outside the houses (terrain.js los): walls
+     and hedgerows (rectangles, full size) and round ones (hedges and trees
+     at 0.82 of their radius, rubble at 0.9, as the sight line uses them).
+     Holes and trenches cast none (they are dug into the ground); a house
+     keeps its own rule (shadow, roomSeen) and its parts (bwall, sill) are
+     not casters. */
+  var SHADE_RECT = { cwall: 1, hedgerow: 1 },
+    NO_SHADE = { building: 1, floor: 1, bwall: 1, sill: 1, trench: 1, foxhole: 1, crater: 1 },
+    ROUND = 16;
+  function shadeCasters(features) {
+    return features.filter(function (f) {
+      if (NO_SHADE[f.type]) return false;
+      if (f.hw != null) return !!SHADE_RECT[f.type];
+      return f.r > 0;
+    });
+  }
+  // The caster's outline, counter-clockwise (positive area) in x, z.
+  function outline(f) {
+    var v = [];
+    if (f.hw != null)
+      v = [world(f, -f.hw, -f.hd), world(f, f.hw, -f.hd), world(f, f.hw, f.hd), world(f, -f.hw, f.hd)];
+    else {
+      var r = f.r * (f.type === 'hedge' ? 0.82 : 0.9);
+      for (var k = 0; k < ROUND; k++) {
+        var t = (k / ROUND) * Math.PI * 2;
+        v.push([f.x + Math.cos(t) * r, f.z + Math.sin(t) * r]);
+      }
+    }
+    return area(v) < 0 ? v.reverse() : v;
+  }
+  /* What caster f hides from the eye (ex, ez), out to far metres, as one
+     polygon: the far side of its outline (the edges facing away from him),
+     then an arc at far metres between the two lines that graze it. Wound
+     like shadow()'s quads. null if he is inside it (he sees out of a hedge
+     he stands in). The object itself is not in it: what he sees is its
+     near face. */
+  function shade(f, ex, ez, far) {
+    var v = outline(f),
+      n = v.length,
+      back = [];
+    for (var k = 0; k < n; k++) {
+      var a = v[k],
+        b = v[(k + 1) % n];
+      // Counter-clockwise: the outward normal of a->b is (dz, -dx). Facing away when the eye is behind it.
+      back.push((b[1] - a[1]) * (ex - a[0]) - (b[0] - a[0]) * (ez - a[1]) < 0);
+    }
+    var i0 = -1;
+    for (var j = 0; j < n; j++) if (back[j] && !back[(j + n - 1) % n]) i0 = j;
+    if (i0 < 0) return null; // every edge faces away (inside) or none does
+    var chain = [v[i0]];
+    for (var c = 0; c < n && back[(i0 + c) % n]; c++) chain.push(v[(i0 + c + 1) % n]);
+    var first = chain[0],
+      last = chain[chain.length - 1],
+      aa = Math.atan2(first[1] - ez, first[0] - ex),
+      ab = Math.atan2(last[1] - ez, last[0] - ex),
+      span = Math.atan2(Math.sin(aa - ab), Math.cos(aa - ab)),
+      steps = Math.max(1, Math.ceil(Math.abs(span) / (Math.PI / 12)));
+    for (var s = 0; s <= steps; s++) {
+      var t = ab + (span * s) / steps;
+      chain.push([ex + Math.cos(t) * far, ez + Math.sin(t) * far]);
+    }
+    return area(chain) < 0 ? chain.reverse() : chain;
+  }
+  // For checks: is (x, z) in the fog shade of these casters, from the eye (ex, ez)?
+  function shaded(casters, ex, ez, x, z, far) {
+    for (var k = 0; k < casters.length; k++) {
+      var p = shade(casters[k], ex, ez, far);
+      if (p && inPoly(p, x, z)) return true;
+    }
+    return false;
+  }
+
   /* Spotting (Kit 7679052880: detection first, identification second). How
      solid his sighting of a man is, 0 to 1, by two of the world's own rules:
      how deep inside his sight range the man stands (world.js perception:
@@ -329,6 +403,9 @@
     roomView: roomView,
     roomSeen: roomSeen,
     hidden: hidden,
+    shadeCasters: shadeCasters,
+    shade: shade,
+    shaded: shaded,
     inAny: inAny,
     sightQuality: sightQuality,
     activity: activity,
