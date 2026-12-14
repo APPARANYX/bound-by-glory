@@ -196,6 +196,7 @@
     SHADE_WISP = !/[?&]shadeWisp=(0|false|off)(&|$)/i.test(location.search),
     // mistAlpha (Ivan 2026-12-14): the shade half see-through in the mist's gaps. ?mistAlpha=0: opaque throughout.
     MIST_ALPHA = !/[?&]mistAlpha=(0|false|off)(&|$)/i.test(location.search),
+    MIST_BLUR = !/[?&]mistBlur=(0|false|off)(&|$)/i.test(location.search),
     MIST_GAP = 0.5,
     /* shadeHeight (Ivan 2026-12-14): an object lower than his eye (by
        stance) casts a shade that ends where his line over it comes down to
@@ -2293,6 +2294,15 @@
       og.fillStyle = '#808080';
       og.fillRect(0, 0, w, h);
       og.globalCompositeOperation = 'source-over';
+      /* mistBlur (Ivan 2026-12-14): under the mist's gaps the ground is
+         still blurred and grey, never sharp: the blurred grey scene is kept
+         as a solid base under the see-through black and mist.
+         ?mistBlur=0: the sharp scene shows through the gaps. */
+      var base = null;
+      if (SHADE_FOG && MIST_ALPHA && MIST_BLUR) {
+        base = lowCanvas('shadeBase', w, h);
+        base.getContext('2d').drawImage(out, 0, 0);
+      }
       og.fillStyle = 'rgba(0,0,0,' + SHADE_BLACK + ')';
       og.fillRect(0, 0, w, h);
       if (SHADE_FOG) drawDriftFog(og, M, 1);
@@ -2308,9 +2318,18 @@
         og.globalCompositeOperation = 'destination-in';
         og.drawImage(am, 0, 0);
       }
+      var sm = SHADE_FOG && SHADE_WISP ? wispMask(soft, w, h, M) : soft;
       og.globalCompositeOperation = 'destination-in';
-      og.drawImage(SHADE_FOG && SHADE_WISP ? wispMask(soft, w, h, M) : soft, 0, 0);
+      og.drawImage(sm, 0, 0);
       og.globalCompositeOperation = 'source-over';
+      if (base) {
+        var bg = base.getContext('2d');
+        bg.globalCompositeOperation = 'destination-in';
+        bg.drawImage(sm, 0, 0);
+        bg.globalCompositeOperation = 'source-over';
+        bg.drawImage(out, 0, 0);
+        out = base;
+      }
     }
     ctx.save();
     ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
