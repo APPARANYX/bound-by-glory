@@ -1,0 +1,31 @@
+<!doctype html><html><body style="margin:0;background:#0000">
+<canvas id="c" width="256" height="256"></canvas>
+<script src="/spike/babylon.js"></script>
+<script src="/spike/loaders.js"></script>
+<script>
+(async () => {
+  try {
+    const c = document.getElementById('c');
+    const engine = new BABYLON.Engine(c, true, { preserveDrawingBuffer: true, alpha: true });
+    const scene = new BABYLON.Scene(engine);
+    scene.clearColor = new BABYLON.Color4(0, 0, 0, 0);
+    const cam = new BABYLON.FreeCamera('top', new BABYLON.Vector3(0, 20, 0), scene);
+    cam.mode = BABYLON.Camera.ORTHOGRAPHIC_CAMERA;
+    cam.upVector = new BABYLON.Vector3(0, 0, 1);
+    cam.setTarget(BABYLON.Vector3.Zero());
+    const h = 1.1; cam.orthoLeft = -h; cam.orthoRight = h; cam.orthoTop = h; cam.orthoBottom = -h;
+    new BABYLON.HemisphericLight('sky', new BABYLON.Vector3(0, 1, 0), scene).intensity = 0.7;
+    const sun = new BABYLON.DirectionalLight('sun', new BABYLON.Vector3(-0.5, -1, -0.35), scene); sun.intensity = 1.2;
+    const r = await BABYLON.SceneLoader.ImportMeshAsync('', '/Assets/soldiers/', 'us-paratrooper.fbx', scene);
+    const w = await BABYLON.SceneLoader.ImportMeshAsync('', '/Assets/weapons/', 'm1-garand.fbx', scene);
+    const root = r.meshes[0];
+    const bb = root.getHierarchyBoundingVectors(true);
+    const height = bb.max.y - bb.min.y;
+    root.scaling.scaleInPlace(1.8 / height);
+    const info = { meshes: r.meshes.length, skeletons: r.skeletons.length, groups: r.animationGroups.length, bones: r.skeletons[0] ? r.skeletons[0].bones.length : 0, height, weaponMeshes: w.meshes.length, gl: engine.webGLVersion, renderer: engine.getGlInfo().renderer };
+    await scene.whenReadyAsync();
+    scene.render(); scene.render();
+    window.__done = { info, png: c.toDataURL('image/png') };
+  } catch (e) { window.__done = { error: String(e && e.stack || e) }; }
+})();
+</script></body></html>
