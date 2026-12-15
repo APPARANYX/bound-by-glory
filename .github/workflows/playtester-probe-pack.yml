@@ -1,97 +1,77 @@
 name: ⭐ Playtester Probe Pack
 
-# Paired full battles with the observe-only probes attached, off arm against on arm, same seeds. One table for
-# outcomes (`outcome`: winner, living, kills, objectives held), causes (`playtest` and the per-behaviour probes: pins,
-# suppressors, bounds, fire control, stalls, flicker) and broken behaviour (`causal-inaction`: men who hold a target
-# and do not fire, or hold an order and do not move). The standard benchmark stays the merge gate. Probes never change a battle (see scripts/run_probe.cjs).
+# TEMPORARY measurement definition on branch claude/976-census-probe-pack, for the #976 cover-gaps census (#879).
+# Never merged; main keeps the general probe pack. It only ever checks out the head of #976:
+#   CANDIDATE_SHA  c2a5d25c (#976's exact head), served locally at its defaults (no page query, no preview.json)
+# One job per registered battle (one browser at a time): the #974 set (us-defend:11-18, meeting:11, ge-defend:11) plus
+# meeting:12-14 and ge-defend:12-14, 600 s, PROBE=cover-gaps,sc001-episodes. us-defend:11 also plays its observer-off
+# control (PROBE_CONTROL=1), whose fingerprint must match. A failed battle (exit, page error, load failure, control
+# mismatch) is retried once and never replaced. Raw reports, failed attempts and logs are uploaded; the summary job
+# checks every battle's SC-001 totals at 26 m and 50 m, overall and per side, checks that cover-gaps' episodes equal
+# sc001-episodes' 26 m episodes and that every cover-gaps table adds up, pools them by role and battle type, and
+# evaluates #976's registered trigger (R1 placement, R2 slot generation). Nothing here edits #976 or main.
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/playtester-probe-pack.yml'
   workflow_dispatch:
     inputs:
-      seed:
-        description: 'Seed prefix; battle seeds are <prefix>-<type>-NNNN'
+      census:
+        description: 'The registered #976 census (the only choice)'
         required: true
-        default: 'pack-1'
-      seeds:
-        description: 'Paired seeds per scenario'
-        required: false
-        default: '40'
-      map:
-        description: 'tactical = 2 km map (strategicInterception=0 pinned in both arms), strategic = the 5 km default map'
-        required: false
-        default: 'tactical'
         type: choice
-        options: [tactical, strategic]
-      sim_seconds:
-        description: 'Simulation seconds per battle (blank: 600 tactical, 1800 strategic)'
-        required: false
-        default: ''
-      query_off:
-        description: 'Query flags for the off arm (strategicInterception=0 is added to both arms if absent)'
-        required: true
-        default: 'strategicInterception=0'
-      query_on:
-        description: 'Query flags for the on arm'
-        required: true
-        default: 'strategicInterception=0'
-      probes:
-        description: 'Comma-separated probes from scripts/probes'
-        required: false
-        default: 'outcome,playtest,causal-inaction,move-stalls,contact-flicker,bound-episodes,squad-idle,retreat-episodes,fire-gates,clear-contact'
-      origin_agent:
-        description: 'Who dispatched this (for the run title)'
-        required: false
-        default: ''
-      purpose:
-        description: 'What the pair tests'
-        required: false
-        default: ''
+        options: [registered]
+        default: registered
 
 permissions:
   contents: read
 
-run-name: Probe pack ${{ github.event.inputs.seed || 'pr-smoke' }} ${{ github.event.inputs.purpose }}
+run-name: '#976 census: c2a5d25c at defaults, 16 registered battles'
+
+env:
+  CANDIDATE_SHA: c2a5d25c3d3d036cdfe58c511dae4ac743b7015d
+  PROBE: cover-gaps,sc001-episodes
+  PROBE_SECONDS: '600'
+  PAGE: http://127.0.0.1:8765/grasstex/battle_sim_local.php
 
 jobs:
-  # Risk routing (scripts/classify_ci_risk.py): skipped on docs, housekeeping and
-  # CI-config-only PRs; manual runs, CI_RISK_ROUTING=off and label ci-full run it all.
-  route:
-    uses: ./.github/workflows/risk-route.yml
-  plan:
-    needs: route
-    if: needs.route.outputs.battle_checks == 'true'
-    runs-on: ubuntu-latest
-    outputs:
-      shards: ${{ steps.plan.outputs.shards }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Check the pack code
-        run: |
-          node --check scripts/probes/playtest.js
-          node --check scripts/merge_probe_pack.cjs
-          node tools/ai-sim-harness/probe-pack-check.js
-      - id: plan
-        env:
-          SEEDS: ${{ github.event.inputs.seeds || '2' }}
-        run: echo "shards=$(node scripts/plan_benchmark_shards.cjs "$SEEDS" 10)" >> "$GITHUB_OUTPUT"
-
-  run:
-    name: ${{ matrix.battle_type }} · shard ${{ matrix.shard.shard }}
-    needs: plan
+  census:
+    name: ${{ matrix.battle }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        battle_type: [meeting, us-defend, ge-defend]
-        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+        battle:
+          - us-defend:11
+          - us-defend:12
+          - us-defend:13
+          - us-defend:14
+          - us-defend:15
+          - us-defend:16
+          - us-defend:17
+          - us-defend:18
+          - meeting:11
+          - meeting:12
+          - meeting:13
+          - meeting:14
+          - ge-defend:11
+          - ge-defend:12
+          - ge-defend:13
+          - ge-defend:14
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out #976's head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+      - name: Verify the served commit and defaults
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test ! -e preview.json   # local mode: no preview marker, so the page reads no production state
+          mkdir -p reports/logs
+          {
+            echo "served $(git rev-parse HEAD)"
+            echo "page $PAGE (no query: defaults)"
+            echo "state files: $(ls state 2>/dev/null | tr '\n' ' ' || true)"
+          } | tee reports/served.txt
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -106,80 +86,180 @@ jobs:
           ln -s "$GITHUB_WORKSPACE" /tmp/battle-www/grasstex
           PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8765 -t /tmp/battle-www >/tmp/battle-php.log 2>&1 &
           for i in $(seq 1 30); do
-            if curl -fsS 'http://127.0.0.1:8765/grasstex/battle_sim_local.php?seed=healthcheck' >/dev/null; then exit 0; fi
+            if curl -fsS "$PAGE?seed=healthcheck" >/dev/null; then exit 0; fi
             sleep 1
           done
           cat /tmp/battle-php.log
           exit 1
-      - name: Play both arms
+      - name: Play the battle
         env:
-          TYPE: ${{ matrix.battle_type }}
-          PREFIX: ${{ github.event.inputs.seed || 'pack-pr' }}
-          FIRST: ${{ matrix.shard.first }}
-          COUNT: ${{ matrix.shard.count }}
-          MAP: ${{ github.event.inputs.map || 'tactical' }}
-          QUERY_OFF: ${{ github.event.inputs.query_off || 'strategicInterception=0' }}
-          QUERY_ON: ${{ github.event.inputs.query_on || 'strategicInterception=0' }}
-          PROBE: ${{ github.event.inputs.probes || 'outcome,playtest,causal-inaction,move-stalls,contact-flicker,bound-episodes,squad-idle,retreat-episodes,fire-gates,clear-contact' }}
-          PROBE_SECONDS: ${{ github.event.inputs.sim_seconds || (github.event_name == 'pull_request' && '240') || (github.event.inputs.map == 'strategic' && '1800') || '600' }}
+          BATTLE: ${{ matrix.battle }}
         run: |
           set -uo pipefail
-          mkdir -p reports/off reports/on
-          battles=""
-          for i in $(seq 1 "$COUNT"); do
-            n=$(printf '%04d' $((FIRST + i)))
-            battles="${battles:+$battles,}${TYPE}:${PREFIX}-${TYPE}-${n}"
-          done
-          rc=0
-          for arm in off on; do
-            if [ "$arm" = off ]; then q="$QUERY_OFF"; else q="$QUERY_ON"; fi
-            # Since #591 the default battle is the strategic 5 km map; the tactical map needs it pinned off in both arms.
-            if [ "$MAP" = tactical ]; then
-              case "&$q&" in *"&strategicInterception="*) ;; *) q="strategicInterception=0${q:+&$q}" ;; esac
+          name="${BATTLE/:/-}"
+          log="reports/logs/$name.log"
+          control=0
+          [ "$BATTLE" = "us-defend:11" ] && control=1
+          for attempt in 1 2; do
+            if PROBE_BATTLES="$BATTLE" PROBE_URL="$PAGE" PROBE_CONTROL="$control" PROBE_OUTPUT="reports/$name.json" \
+              node scripts/run_probe.cjs >/dev/null 2>>"$log"; then
+              echo "$BATTLE ok, attempt $attempt (control $control)" | tee -a "$log"
+              exit 0
             fi
-            PROBE_BATTLES="$battles" \
-            PROBE_URL="http://127.0.0.1:8765/grasstex/battle_sim_local.php?${q}" \
-            PROBE_OUTPUT="reports/${arm}/${TYPE}-${{ matrix.shard.shard }}.json" \
-            node scripts/run_probe.cjs >/dev/null || rc=1
+            echo "$BATTLE FAILED, attempt $attempt (control $control)" | tee -a "$log"
+            [ -f "reports/$name.json" ] && mv "reports/$name.json" "reports/$name.failed-$attempt.json"
           done
-          exit $rc
-      - name: Save evidence
+          echo "$BATTLE" > "reports/logs/$name.failed.txt"
+          exit 1
+      - name: Keep the server log
+        if: always()
+        env:
+          BATTLE: ${{ matrix.battle }}
+        run: cp /tmp/battle-php.log "reports/logs/battle-php-${BATTLE/:/-}.log" 2>/dev/null || true
+      - name: Save the battle
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: probe-pack-${{ matrix.battle_type }}-${{ matrix.shard.shard }}
+          name: census-${{ strategy.job-index }}
           path: reports/
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 30
 
-  merge:
-    needs: [route, run]
-    if: always() && needs.route.outputs.battle_checks == 'true'
+  summary:
+    name: Reconcile and add up
+    needs: census
+    if: always()
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - uses: actions/download-artifact@v4
         with:
-          pattern: probe-pack-*
+          pattern: census-*
           path: evidence
-      - name: Compare arms
+      - name: Summarise
         run: |
           mkdir -p result
-          off=$(find evidence -path '*/off/*.json' | tr '\n' ' ')
-          on=$(find evidence -path '*/on/*.json' | tr '\n' ' ')
-          node scripts/merge_probe_pack.cjs --off $off --on $on --json result/probe-pack.json --md result/probe-pack.md
-          # Also print the table to the job log, where agents without artifact access read it.
-          tee -a "$GITHUB_STEP_SUMMARY" < result/probe-pack.md
-          for t in meeting us-defend ge-defend; do
-            o=$(find evidence -path "*/off/${t}-*.json" | tr '\n' ' ')
-            n=$(find evidence -path "*/on/${t}-*.json" | tr '\n' ' ')
-            [ -n "$o" ] && [ -n "$n" ] && node scripts/merge_probe_pack.cjs --off $o --on $n --json "result/probe-pack-${t}.json" --md "result/probe-pack-${t}.md" >/dev/null || true
-          done
+          node - <<'JS'
+          const fs = require('fs'), path = require('path');
+          const REG = 'us-defend:11,us-defend:12,us-defend:13,us-defend:14,us-defend:15,us-defend:16,us-defend:17,us-defend:18,meeting:11,meeting:12,meeting:13,meeting:14,ge-defend:11,ge-defend:12,ge-defend:13,ge-defend:14'.split(',');
+          const files = [];
+          (function walk(p) { if (!fs.existsSync(p)) return; if (fs.statSync(p).isDirectory()) fs.readdirSync(p).forEach(f => walk(path.join(p, f))); else if (p.endsWith('.json') && !p.includes('.failed-')) files.push(p); })('evidence');
+          const got = new Map();
+          for (const f of files) { const d = JSON.parse(fs.readFileSync(f, 'utf8')); for (const b of d.battles || []) got.set(b.type + ':' + b.seed, b); }
+          const sum = o => Object.values(o || {}).reduce((a, b) => a + (typeof b === 'number' ? b : b.n), 0);
+          const OUT = ['in-cover', 'in-station', 'died', 'missed'];
+          const lines = ['## #976 cover-gaps census', ''], bad = [];
+          const missing = REG.filter(k => !got.has(k));
+          lines.push(`Battles: ${REG.length - missing.length} of ${REG.length}${missing.length ? ' (missing: ' + missing.join(', ') + ')' : ''}.`);
+          const ctl = got.get('us-defend:11');
+          lines.push(`Observer-off control on us-defend:11: ${ctl ? (ctl.sameBattle === true ? 'same battle' : 'MISMATCH or absent (' + ctl.sameBattle + ')') : 'missing'}.`);
+          const errs = [...got.values()].reduce((a, b) => a + (b.errors || []).length, 0);
+          lines.push(`Page errors across battles: ${errs}.`, '');
+          /* Attacker or defender by battle type; both attack in a meeting. */
+          const role = (type, side) => (type === 'meeting' ? 'attacker' : (type === 'us-defend') === (side === 'us') ? 'defender' : 'attacker');
+          const row = () => ({ n: 0, 'in-cover': 0, 'in-station': 0, died: 0, missed: 0 });
+          const addRow = (into, r) => { for (const k of ['n', ...OUT]) into[k] += r[k] || 0; };
+          const addRows = (into, from) => { for (const [k, r] of Object.entries(from || {})) addRow((into[k] = into[k] || row()), r); };
+          const KEYS = ['byGap', 'byObjective', 'byNearestKind', 'bySlots15', 'bySlots26', 'byAnchor'];
+          const blankT = () => ({ n: 0, byGap: {}, byObjective: {}, byObjectiveGap: {}, byNearestKind: {}, bySlots15: {}, bySlots26: {}, byAnchor: {}, nearestByKind: {} });
+          const foldT = (P, t) => {
+            P.n += t.n;
+            for (const k of KEYS) addRows(P[k], t[k]);
+            for (const [b, g] of Object.entries(t.byObjectiveGap || {})) addRows((P.byObjectiveGap[b] = P.byObjectiveGap[b] || {}), g);
+            for (const [k, bins] of Object.entries(t.nearestByKind || {})) { const m = (P.nearestByKind[k] = P.nearestByKind[k] || {}); for (const [x, v] of Object.entries(bins)) m[x] = (m[x] || 0) + v; }
+          };
+          const POPS = ['episodes', 'exposures', 'ineligible', 'flee'];
+          const blankB = () => Object.fromEntries(POPS.map(p => [p, blankT()]));
+          const foldB = (P, b) => POPS.forEach(p => foldT(P[p], b[p] || blankT()));
+          const checkT = (k, label, name, t) => {
+            for (const key of KEYS) if (sum(t[key]) !== t.n) bad.push(`${k} ${label} ${name}: ${key} does not add up`);
+            if (Object.values(t.byObjectiveGap || {}).reduce((a, g) => a + sum(g), 0) !== t.n) bad.push(`${k} ${label} ${name}: byObjectiveGap does not add up`);
+            for (const [kind, bins] of Object.entries(t.nearestByKind || {})) if (sum(bins) !== t.n) bad.push(`${k} ${label} ${name}: nearestByKind ${kind} does not add up`);
+            if (name !== 'flee') for (const [g, r] of Object.entries(t.byGap)) if (OUT.reduce((a, o) => a + r[o], 0) !== r.n) bad.push(`${k} ${label} ${name}: ${g} outcomes do not add up`);
+          };
+          /* cover-gaps' episodes are sc001-episodes' 26 m episodes, outcome for outcome. */
+          const agree = (k, label, ep, open, r) => {
+            const o = x => Object.values(ep.byGap).reduce((a, g) => a + g[x], 0);
+            if (ep.n !== r.episodes || o('in-cover') !== r.inCover || o('in-station') !== r.inStation || o('died') !== r.died)
+              bad.push(`${k} ${label}: cover-gaps episodes ${ep.n} (${o('in-cover')}/${o('in-station')}/${o('died')}) differ from sc001 26 m ${r.episodes} (${r.inCover}/${r.inStation}/${r.died})`);
+            if (open != null && open !== r.openAtEnd) bad.push(`${k} ${label}: episodes open at the end differ (${open} vs ${r.openAtEnd})`);
+          };
+          const byType = {}, byRole = { attacker: blankB(), defender: blankB() }, all = blankB();
+          for (const [k, b] of got) {
+            const sc = b.reports && b.reports['sc001-episodes'], cg = b.reports && b.reports['cover-gaps'];
+            if (!sc || !cg) { bad.push(k + ': a probe report is missing'); continue; }
+            for (const R of ['26m', '50m']) {
+              const r = sc.byRadius[R];
+              if (r.inCover + r.inStation + r.died + sum(r.causes) !== r.episodes) bad.push(`${k} ${R}: SC-001 totals do not reconcile`);
+              for (const [f, x] of Object.entries(r.bySide || {}))
+                if (x.inCover + x.inStation + x.died + sum(x.causes) !== x.episodes) bad.push(`${k} ${R} ${f}: SC-001 side totals do not reconcile`);
+            }
+            const r26 = sc.byRadius['26m'];
+            agree(k, 'total', cg.total.episodes, cg.openAtEnd.episodes, r26);
+            for (const [f, x] of Object.entries(cg.bySide || {})) if (r26.bySide && r26.bySide[f]) agree(k, f, x.episodes, null, r26.bySide[f]);
+            POPS.forEach(p => checkT(k, 'total', p, cg.total[p]));
+            if (cg.total.ineligible.n > cg.total.exposures.n) bad.push(`${k}: more ineligible than exposures`);
+            foldB(all, cg.total);
+            const type = b.type;
+            byType[type] = byType[type] || {};
+            for (const [f, x] of Object.entries(cg.bySide || {})) {
+              POPS.forEach(p => checkT(k, f, p, x[p]));
+              foldB((byType[type][f] = byType[type][f] || blankB()), x);
+              foldB(byRole[role(type, f)], x);
+            }
+          }
+          lines.push(bad.length ? 'Checks FAILED:\n' + bad.map(x => '- ' + x).join('\n') : "Every battle reconciles (SC-001 at 26 m and 50 m, overall and per side), cover-gaps' episodes equal sc001-episodes' 26 m episodes in every battle and side, and every cover-gaps table adds up.", '');
+          const loss = r => (r ? r.missed + r.died : 0);
+          const pct = (a, b) => (b ? ((100 * a) / b).toFixed(1) + '%' : '-');
+          /* R1: open-ground losses by role x objective band. */
+          const BANDS = ['<50m', '50-100m', '100-200m', '200-400m', '400m+', 'none'];
+          const cells = [];
+          let openLoss = 0;
+          for (const rl of ['attacker', 'defender'])
+            for (const band of BANDS) {
+              const P = byRole[rl], e = (P.episodes.byObjectiveGap[band] || {}).open, i = (P.ineligible.byObjectiveGap[band] || {}).open;
+              const n = loss(e) + loss(i);
+              openLoss += n;
+              cells.push({ role: rl, band, episodeLoss: loss(e), ineligibleLoss: loss(i), n });
+            }
+          cells.sort((a, b) => b.n - a.n);
+          const top = cells[0];
+          const r1 = !!(top && openLoss && top.n >= 30 && top.n / openLoss >= 0.4);
+          /* R2: ineligible losses with cover within 15 m. */
+          const IG = all.ineligible.byGap, inelLoss = Object.values(IG).reduce((a, r) => a + loss(r), 0), nearLoss = loss(IG['no-slot']) + loss(IG['slot-near']);
+          const r2 = !!(inelLoss && nearLoss / inelLoss >= 0.5);
+          lines.push('### Registered trigger', '',
+            `R1 placement: open-ground losses ${openLoss}; largest role x band cell ${top ? `${top.role} ${top.band}: ${top.n} (${pct(top.n, openLoss)})` : '-'} -> ${r1 ? 'FIRES' : 'does not fire'} (needs >= 40% and >= 30).`, '',
+            '| role | band | episode losses (open) | ineligible losses (open) | total | share |', '|---|---|---|---|---|---|',
+            ...cells.filter(c => c.n).map(c => `| ${c.role} | ${c.band} | ${c.episodeLoss} | ${c.ineligibleLoss} | ${c.n} | ${pct(c.n, openLoss)} |`), '',
+            `R2 slot generation: ineligible losses ${inelLoss}; with cover within 15 m (no-slot ${loss(IG['no-slot'])}, slot-near ${loss(IG['slot-near'])}) ${nearLoss} (${pct(nearLoss, inelLoss)}) -> ${r2 ? 'FIRES' : 'does not fire'} (needs >= 50%).`, '');
+          const rateTable = (title, rows) => {
+            lines.push(`#### ${title}`, '', '| row | n | in cover | in station | died | missed | in cover | in cover or station |', '|---|---|---|---|---|---|---|---|');
+            for (const [k, r] of Object.entries(rows).sort((a, b) => b[1].n - a[1].n)) lines.push(`| ${k} | ${r.n} | ${r['in-cover']} | ${r['in-station']} | ${r.died} | ${r.missed} | ${pct(r['in-cover'], r.n)} | ${pct(r['in-cover'] + r['in-station'], r.n)} |`);
+            lines.push('');
+          };
+          const show = (name, B) => {
+            lines.push(`### ${name}`, '', `Episodes ${B.episodes.n}; exposures ${B.exposures.n}, ineligible ${B.ineligible.n} (${pct(B.ineligible.n, B.exposures.n)}); flee starts ${B.flee.n}.`, '');
+            rateTable(`${name}: SC-001 26 m episodes by gap`, B.episodes.byGap);
+            rateTable(`${name}: SC-001 26 m episodes by objective band`, B.episodes.byObjective);
+            rateTable(`${name}: exposures by gap`, B.exposures.byGap);
+            rateTable(`${name}: ineligible exposures by nearest kind`, B.ineligible.byNearestKind);
+            lines.push(`${name}: flee starts by gap ${JSON.stringify(Object.fromEntries(Object.entries(B.flee.byGap).map(([k, r]) => [k, r.n])))}; by objective ${JSON.stringify(Object.fromEntries(Object.entries(B.flee.byObjective).map(([k, r]) => [k, r.n])))}; exposures by anchor ${JSON.stringify(Object.fromEntries(Object.entries(B.exposures.byAnchor).map(([k, r]) => [k, r.n])))}.`, '');
+          };
+          show('All', all);
+          show('Attackers', byRole.attacker);
+          show('Defenders', byRole.defender);
+          for (const [t, sides] of Object.entries(byType)) for (const [f, B] of Object.entries(sides)) show(`${t} ${f} (${role(t, f)})`, B);
+          const md = lines.join('\n');
+          fs.mkdirSync('result', { recursive: true });
+          fs.writeFileSync('result/census.md', md + '\n');
+          fs.writeFileSync('result/census.json', JSON.stringify({ missing, control: ctl ? ctl.sameBattle : null, errors: errs, bad, trigger: { r1, r2, openLoss, cells, inelLoss, nearLoss }, all, byRole, byType }, null, 1));
+          if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + '\n');
+          console.log(md);
+          if (missing.length || bad.length || errs || !(ctl && ctl.sameBattle === true)) process.exitCode = 1;
+          JS
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: probe-pack-result
+          name: census-result
           path: result/
           retention-days: 30
