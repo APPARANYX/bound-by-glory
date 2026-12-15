@@ -299,6 +299,19 @@
         q = s.squad || {},
         eng = s.eng,
         p = s.root && s.root.position;
+      /* #879 3j: a broken man's flee to cover (19a) holds his slot while he runs to it and lies in it. */
+      if (e.kind === 'flee')
+        return !!(
+          !s.dead &&
+          !s.incapacitated &&
+          !battle.winner &&
+          p &&
+          eng &&
+          eng.state === 'flee' &&
+          eng.fledPhase === 'cover' &&
+          eng.fleeCover &&
+          eng.fleeCover.slotId === e.slot.id
+        );
       if (
         s.dead ||
         s.incapacitated ||
