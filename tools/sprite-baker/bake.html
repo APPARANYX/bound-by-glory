@@ -139,7 +139,8 @@
               return Math.hypot(h[0], h[1]) > 0.8;
             });
           }
-          var offsets = [];
+          var offsets = [],
+            unstable = 0;
           for (var k = 0; k < N; k++) {
             if (direct) {
               /* The clip itself on his lower layer at this frame's phase, nothing blended over it. */
@@ -151,8 +152,21 @@
             cam.position.set(p.x + ox, 40, p.z + oz);
             cam.setTarget(new BABYLON.Vector3(p.x + ox, 0, p.z + oz));
 
-            scene.render();
-            frames.push(c.toDataURL('image/png'));
+            /* Stability guard: under parallel load a frame very rarely came out a few levels off. A frame
+               counts only when two renders of the same pose agree; up to 6 tries, then the bake fails. */
+            var shot = null;
+            for (var tries = 0; tries < 6; tries++) {
+              scene.render();
+              var s1 = c.toDataURL('image/png');
+              scene.render();
+              if (s1 === c.toDataURL('image/png')) {
+                shot = s1;
+                break;
+              }
+              unstable++;
+            }
+            if (!shot) throw new Error('frame ' + k + ' never rendered the same twice');
+            frames.push(shot);
             /* Where his root (the ground point the runtime places) sits in this frame, in master px from the
                frame centre; [0, 0] unless the frame follows his hips. */
             var rp = BABYLON.Vector3.Project(
@@ -202,6 +216,7 @@
               model: modelFile,
               span: SPAN,
               follow: follow,
+              unstable: unstable,
               offsets: offsets,
               loop: !!clip.loop,
               duration: dur,

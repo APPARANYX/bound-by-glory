@@ -312,7 +312,8 @@ async function bakeOne(faction, name) {
     d.info.mode,
     d.info.duration.toFixed(2) + 's',
     'span',
-    span
+    span,
+    d.info.unstable ? 'unstable-retries ' + d.info.unstable : ''
   );
   return d.info.uniqueFrames;
 }
