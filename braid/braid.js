@@ -1579,7 +1579,8 @@
     this.i.move[i] = 1;
     this.f.intentX[i] = x;
     this.f.intentZ[i] = z;
-    this.i.moveMode[i] = mode === 'dash' ? 2 : mode === 'crawl' ? 0 : 1;
+    /* 'slow' (3) is the played man's walk (playerGait): only the player's input asks for it. */
+    this.i.moveMode[i] = mode === 'dash' ? 2 : mode === 'crawl' ? 0 : mode === 'slow' ? 3 : 1;
   };
   /* World feedback: a local destination can be repaired or rejected, but
      this must never rewrite a newer intent or the squad's original task. */
@@ -1741,7 +1742,7 @@
     out.move = !!I.move[i];
     out.x = this.f.intentX[i];
     out.z = this.f.intentZ[i];
-    out.mode = ['crawl', 'walk', 'dash'][I.moveMode[i]];
+    out.mode = ['crawl', 'walk', 'dash', 'slow'][I.moveMode[i]];
     out.stance = ['stand', 'crouch', 'prone'][I.stance[i]];
     out.heading = this.f.heading[i];
     out.aim = I.hasAim[i] ? this.f.aimHeading[i] : null;

@@ -1822,7 +1822,12 @@
       // Out of breath, a sprint is a stumbling jog.
       var dash = (b.stamina == null || b.stamina > 0.02 ? 4.7 : 2.4) * (b.dashMul || 1);
       // His own pace (VARIETY, MEDIC_KIT): 1 for everyone otherwise.
-      var speed = it.mode === 'dash' ? dash : (it.mode === 'crawl' ? 1.15 : 2.8) * (b.speedMul || 1);
+      /* playerGait: the played man walks ('slow', 1.5 m/s, the rifle walk clip's own pace), runs ('walk',
+         2.8 m/s, the pace everyone moves at) or sprints ('dash'). Only the player's input asks for 'slow'. */
+      var speed =
+        it.mode === 'dash'
+          ? dash
+          : (it.mode === 'crawl' ? 1.15 : it.mode === 'slow' ? PLAYER_WALK : 2.8) * (b.speedMul || 1);
       if (it.stance === 'crouch') speed *= 0.74;
       if (it.stance === 'prone') speed *= 0.42;
       speed *= terrain.moveCost(b.x, b.z);
@@ -1996,7 +2001,8 @@
        blown. Lying still he gets his breath back in about 3 s; standing or
        crouched a little slower; walking or crawling slowly. A leg wound tires
        him faster. The world owns the number; the AI decides what to do. */
-    var SPRINT_SECONDS = 7;
+    var SPRINT_SECONDS = 7,
+      PLAYER_WALK = 1.5; // m/s (playerGait 'slow')
     function breathe(b, it, speed, dt) {
       var s = b.stamina == null ? 1 : b.stamina;
       if (it.move && it.mode === 'dash' && speed > 3) s -= (dt / SPRINT_SECONDS) * (b.legHits ? 1.5 : 1);
@@ -3533,6 +3539,20 @@
         var stepLen = Math.hypot(b.x - b.previous.x, b.z - b.previous.z);
         b.travel = (b.travel || 0) + stepLen;
         breathe(b, it, stepLen / dt, dt);
+        /* playerGait: the gait the played man asked for, for the renderer (presentation reads it; the AI never
+           does). Out of breath a sprint is the stumbling jog the speed above already gives: 'blown'. */
+        b.gait =
+          b.idx === rt.player && it.move && b.moving
+            ? it.mode === 'dash'
+              ? b.stamina == null || b.stamina > 0.02
+                ? 'sprint'
+                : 'blown'
+              : it.mode === 'slow'
+                ? 'walk'
+                : it.mode === 'crawl'
+                  ? 'crawl'
+                  : 'run'
+            : null;
         dripBlood(b);
         fireBody(b, it, dt);
         if (it.throw) throwGrenade(b, it);

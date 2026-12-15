@@ -102,20 +102,33 @@
         }
         sectors[body.id] = sec;
       }
-      var fam =
-        stance === 'prone'
-          ? sec >= 3 && sec <= 5
-            ? 'prone-back'
-            : 'prone-crawl'
-          : stance === 'crouch'
-            ? v > 2.2
-              ? 'crouch-run'
-              : 'crouch-walk'
-            : v > 4.6 && sec === 0
-              ? 'sprint'
-              : v > 2.4
-                ? 'run'
-                : 'walk';
+      /* The played man's gait comes from his input (world body.gait, playerGait), not from his speed, which
+         wavers at the edges (terrain, stress, a blown sprint): one sheet for as long as he holds one gait. */
+      var gait = body.gait,
+        fam =
+          stance === 'prone'
+            ? sec >= 3 && sec <= 5
+              ? 'prone-back'
+              : 'prone-crawl'
+            : stance === 'crouch'
+              ? gait
+                ? gait === 'sprint' || gait === 'blown'
+                  ? 'crouch-run'
+                  : 'crouch-walk'
+                : v > 2.2
+                  ? 'crouch-run'
+                  : 'crouch-walk'
+              : gait
+                ? gait === 'sprint' && sec === 0
+                  ? 'sprint'
+                  : gait === 'walk'
+                    ? 'walk'
+                    : 'run'
+                : v > 4.6 && sec === 0
+                  ? 'sprint'
+                  : v > 2.4
+                    ? 'run'
+                    : 'walk';
       var name =
         stance === 'prone' || fam === 'sprint'
           ? fam

@@ -121,6 +121,10 @@
     PAN_PRECISION = 0.28;
   // Player mode (main game constants): look rate and its share while aiming, the move point ahead.
   var PLAYER = !/[?&]player=(0|false|off)(&|$)/i.test(location.search),
+    /* playerGait (Ivan 2026-12-15): no Run walks (1.5 m/s), hold Run runs (2.8 m/s, today's pace), tap then
+       hold Run sprints (4.7 m/s). Blown in a sprint he settles to a run, and sprints again only from a fresh
+       tap-and-hold once he has his breath back (REARM). ?playerGait=0: Run sprints, no Run is 2.8 m/s, as before. */
+    PLAYER_GAIT = !/[?&]playerGait=(0|false|off)(&|$)/i.test(location.search) && !!window.BraidRunGesture,
     PLAYER_LOOK_RATE = 2.2,
     PLAYER_ADS_SENSITIVITY = 0.18,
     PLAYER_MOVE_AHEAD = 6,
@@ -129,11 +133,11 @@
       ? 'Xbox controller connected · LS pan · triggers zoom · A select · X run / pause · Menu play a soldier'
       : 'Xbox controller connected · LS pan · triggers zoom · A select · View panels · Menu run',
     PLAYER_PAD_HINT =
-      'Xbox: LS move · L3 run · RS aim · LT steady · RT fire · RB grenade · A prone · B crouch · X dress / drag · Menu tap next / hold controls · View exit',
+      'Xbox: LS move · hold L3 run · tap then hold L3 sprint · RS aim · LT steady · RT fire · RB grenade · A prone · B crouch · X dress / drag · Menu tap next / hold controls · View exit',
     FPS_PAD_HINT =
-      'Xbox: LS forward / strafe · L3 run · RS turn · LT steady · RT fire · RB grenade (RS up / down: range) · A prone · B crouch · X dress / drag · D-pad view reach · Menu next · View exit',
+      'Xbox: LS forward / strafe · hold L3 run · tap then hold L3 sprint · RS turn · LT steady · RT fire · RB grenade (RS up / down: range) · A prone · B crouch · X dress / drag · D-pad view reach · Menu next · View exit',
     DESK_HINT =
-      'Keys: WASD move · Shift run · mouse turn (click the map to take it, Esc gives it back) · left fire · right steady · wheel view reach · G grenade · C crouch · Z prone · F dress / drag · P next · V exit',
+      'Keys: WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn (click the map to take it, Esc gives it back) · left fire · right steady · wheel view reach · G grenade · C crouch · Z prone · F dress / drag · P next · V exit',
     TURN_LEAD = 0.5; // rad: how far his turn may run ahead of his body (he turns slowest lying down)
   // The player camera: the top-down FPS view turns the controls with him (lab.js playerCamera).
   function fpsCam(c) {
@@ -356,7 +360,9 @@
       shots: null,
       pulseAt: 0,
       hp: null,
-      lostAt: null
+      lostAt: null,
+      gesture: PLAYER_GAIT ? window.BraidRunGesture.create() : null,
+      runHeld: false
     };
   }
   function startPlayer(c, id, fromDesk) {
@@ -511,7 +517,15 @@
       rt = P.battle.rt,
       aiming = inp.aiming,
       firing = inp.firing,
-      run = inp.run && !aiming;
+      run = inp.run && !aiming,
+      gait = run ? 'sprint' : 'run'; // ?playerGait=0: today's two paces
+    if (pl.gesture) {
+      // Press edges from the held level (Shift, L3, a touch Run): key repeat never makes an edge.
+      if (inp.run && !pl.runHeld) pl.gesture.press(now);
+      else if (!inp.run && pl.runHeld) pl.gesture.release(now);
+      pl.runHeld = inp.run;
+      gait = pl.gesture.gait(m.stamina, aiming);
+    }
     if (pl.hp != null && m.hp < pl.hp - 0.5) rumble(pad, 230, 0.85, 0.65); // hit
     pl.hp = m.hp;
 
@@ -597,7 +611,7 @@
       move = {
         x: m.x + wx * k,
         z: m.z + wz * k,
-        mode: pl.stance === 2 ? 'crawl' : run ? 'dash' : 'walk'
+        mode: pl.stance === 2 ? 'crawl' : gait === 'sprint' ? 'dash' : gait === 'run' ? 'walk' : 'slow'
       };
     }
 
@@ -771,6 +785,10 @@
     window.addEventListener('blur', function () {
       desk.keys = Object.create(null);
       desk.fire = desk.aim = false;
+      if (pl && pl.gesture) {
+        pl.gesture.cancel();
+        pl.runHeld = false;
+      }
     });
     document.addEventListener('pointerlockchange', function () {
       if (!locked()) {
