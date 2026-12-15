@@ -96,3 +96,10 @@ node tools/sprite-baker/sync.mjs [--dry-run]
 - The source models, if they aren't `us-paratrooper.fbx` and `m1-garand.fbx`.
 - Phase 3 approval criteria.
 - Whether the "cinematic" look needs Blender-grade lighting. That decides whether the Chromium bake is enough.
+
+## Phase 2 progress log
+
+- **2026-12-15, `spike/pose.html` (work in progress, not working yet).** It imports `Rifle Walk Forward - Walk Forward.fbx` onto the paratrooper with Babylon's own `ImportAnimationsAsync`, the way the Motion Lab does, and steps frames by phase.
+  - **37 of the clip's 91 tracks find no target.** They are the leg chains, which the FBX loader routes through `__fbx_inheritScale` helper nodes. So a plain name-matched import doesn't animate the legs.
+  - **The render is still blank once the real root (`__fbx_root__`) is scaled to 1.80 m.** Framing and culling still need fixing.
+  - **Decision for the next step:** drive the pose through the battle's own clip pipeline (`52-fbx-clip-converter.js` `convertClip`, `sourceRig`, `52-fbx-model-retarget.js`) instead of the raw import. That's what the 3D battle plays, so the sprites match it. The raw import was only a shortcut.

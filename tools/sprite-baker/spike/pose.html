@@ -1,0 +1,117 @@
+<!doctype html>
+<html>
+  <body style="margin: 0">
+    <canvas id="c" width="512" height="256"></canvas>
+    <script src="/spike/babylon.js"></script>
+    <script src="/spike/loaders.js"></script>
+    <script>
+      (async () => {
+        try {
+          const c = document.getElementById('c');
+          const engine = new BABYLON.Engine(c, true, { preserveDrawingBuffer: true, alpha: true });
+          const scene = new BABYLON.Scene(engine);
+          scene.clearColor = new BABYLON.Color4(0, 0, 0, 0);
+          // Top-down orthographic (left half) and a side check view (right half).
+          const top = new BABYLON.FreeCamera('top', new BABYLON.Vector3(0, 20, 0), scene);
+          top.mode = BABYLON.Camera.ORTHOGRAPHIC_CAMERA;
+          top.upVector = new BABYLON.Vector3(0, 0, 1);
+          top.setTarget(BABYLON.Vector3.Zero());
+          const side = new BABYLON.FreeCamera('side', new BABYLON.Vector3(20, 0.9, 0), scene);
+          side.mode = BABYLON.Camera.ORTHOGRAPHIC_CAMERA;
+          side.setTarget(new BABYLON.Vector3(0, 0.9, 0));
+          for (const cam of [top, side]) {
+            const h = 1.1;
+            cam.orthoLeft = -h;
+            cam.orthoRight = h;
+            cam.orthoTop = h;
+            cam.orthoBottom = -h;
+          }
+          top.viewport = new BABYLON.Viewport(0, 0, 0.5, 1);
+          side.viewport = new BABYLON.Viewport(0.5, 0, 0.5, 1);
+          scene.activeCameras = [top, side];
+          new BABYLON.HemisphericLight('sky', new BABYLON.Vector3(0, 1, 0), scene).intensity = 0.75;
+          const sun = new BABYLON.DirectionalLight('sun', new BABYLON.Vector3(-0.5, -1, -0.35), scene);
+          sun.intensity = 1.1;
+          const r = await BABYLON.SceneLoader.ImportMeshAsync(
+            '',
+            '/Assets/soldiers/',
+            'us-paratrooper.fbx',
+            scene
+          );
+          const root = [...r.meshes, ...r.transformNodes].find(n => !n.parent);
+          r.animationGroups.forEach(g => g.dispose());
+          const nodes = new Map();
+          r.transformNodes.forEach(n => nodes.set(n.name, n));
+          if (r.skeletons[0])
+            r.skeletons[0].bones.forEach(b => {
+              const t = b.getTransformNode();
+              if (t) nodes.set(t.name, t);
+            });
+          const clip =
+            new URLSearchParams(location.search).get('clip') || 'Rifle Walk Forward - Walk Forward';
+          const groups = await BABYLON.SceneLoader.ImportAnimationsAsync(
+            '/Assets/animations/',
+            clip + '.fbx',
+            scene,
+            false,
+            BABYLON.SceneLoaderAnimationGroupLoadingMode.NoSync,
+            t => nodes.get(t.name) || null
+          );
+          const g0 = scene.animationGroups[scene.animationGroups.length - 1];
+          const g = new BABYLON.AnimationGroup('clip', scene);
+          let unmatched = 0;
+          const g0names = g0.targetedAnimations.filter(ta => !ta.target).map(ta => ta.animation.name);
+          g0.targetedAnimations.forEach(ta => {
+            if (ta.target) g.addTargetedAnimation(ta.animation, ta.target);
+            else unmatched++;
+          });
+          g.normalize(g0.from, g0.to);
+          g0.dispose();
+          const bb0 = root.getHierarchyBoundingVectors(true);
+          const scale = 1.8 / (bb0.max.y - bb0.min.y);
+          root.scaling.scaleInPlace(scale);
+          // Freeze root motion: keep him centred (in-place sampling; distance drives phase in the game).
+          const hips = [...nodes.values()].find(n => /hips$/i.test(n.name));
+          const frames = [];
+          const from = g.from,
+            to = g.to,
+            N = +(new URLSearchParams(location.search).get('n') || 8);
+          g.start(false);
+          g.pause();
+          for (let k = 0; k < N; k++) {
+            g.goToFrame(from + ((to - from) * k) / N);
+            if (hips) {
+              hips.position.x = 0;
+              hips.position.z = 0;
+            }
+            scene.render();
+            frames.push(c.toDataURL('image/png'));
+          }
+          const roots = [...r.meshes, ...r.transformNodes]
+            .filter(n => !n.parent)
+            .map(n => n.name + ':' + n.getClassName() + ':' + n.scaling.x.toFixed(3));
+          const hw = hips ? hips.getAbsolutePosition() : null;
+          window.__done = {
+            info: {
+              roots,
+              hipsWorld: hw && [hw.x, hw.y, hw.z].map(v => +v.toFixed(3)),
+              hipsParent: hips && hips.parent && hips.parent.name,
+              unmatchedNames: g0names.slice(0, 8),
+              clip,
+              groups: scene.animationGroups.length,
+              from,
+              to,
+              targeted: g.targetedAnimations.length,
+              unmatched,
+              hips: hips && hips.name,
+              scale
+            },
+            frames
+          };
+        } catch (e) {
+          window.__done = { error: String((e && e.stack) || e) };
+        }
+      })();
+    </script>
+  </body>
+</html>
