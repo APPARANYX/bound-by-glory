@@ -41,6 +41,23 @@ await page.setContent(`<!doctype html><body><script>
 window.webp=async function(u,q){const i=new Image();i.src=u;await i.decode();const c=document.createElement('canvas');c.width=i.width;c.height=i.height;
  c.getContext('2d').drawImage(i,0,0);return c.toDataURL('image/webp',q);};
 </script></body>`);
+/* Cache tags: each sheet keeps the rev it had in the destination's atlas.json and goes up by one when its bytes
+   change, so the runtime (atlas.js: file?v=rev) refetches only the sheets that changed. A sheet with no earlier
+   rev starts at 1. */
+const prev = (() => {
+  try {
+    const a = JSON.parse(fs.readFileSync(path.join(dst, 'atlas.json'), 'utf8')),
+      out = {};
+    for (const [fac, F] of Object.entries(a.factions))
+      for (const [name, c] of Object.entries(F.clips)) {
+        const f = path.join(dst, c.file.replace(/\?.*$/, ''));
+        out[fac + '/' + name] = { rev: c.rev || 1, bytes: fs.existsSync(f) ? fs.readFileSync(f) : null };
+      }
+    return out;
+  } catch (e) {
+    return {};
+  }
+})();
 fs.rmSync(dst, { recursive: true, force: true });
 const atlas = {
   schema: 'braid-sprite-atlas/1',
@@ -67,8 +84,11 @@ for (const [fac, F] of Object.entries(m.factions)) {
     fs.writeFileSync(path.join(dst, file), buf);
     bytes += buf.length;
     const sc = v => (v ? v.map(p => (p ? [+(p[0] * k).toFixed(1), +(p[1] * k).toFixed(1)] : null)) : null);
+    const was = prev[fac + '/' + name],
+      rev = !was ? 1 : was.bytes && was.bytes.equals(buf) ? was.rev : was.rev + 1;
     out.clips[name] = {
       file,
+      rev,
       key: c.clipKey,
       stance: c.stance,
       playback: c.playback,

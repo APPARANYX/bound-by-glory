@@ -19,7 +19,7 @@
     idle: { key: 'idle', stance: 'stand', path: 'state', mode: 'loop' },
     walk: { key: 'walk0', stance: 'stand', path: 'state', move: true, mode: 'distance' },
     'crouch-walk': { key: 'crouch0', stance: 'crouch', path: 'state', move: true, mode: 'distance' },
-    'prone-crawl': { key: 'proneForward', stance: 'prone', path: 'state', move: true, mode: 'distance' },
+    'prone-crawl': { key: 'proneForward', stance: 'prone', path: 'direct', mode: 'distance' },
     aim: { key: 'aim', stance: 'stand', path: 'state', aim: true, mode: 'loop' },
     reload: { key: 'reload', stance: 'stand', path: 'state', reload: true, mode: 'once' },
     // Stance idles and aims, state path.
