@@ -141,21 +141,22 @@
     /* Prone rolls (Ivan 2026-12-15, ?proneRoll=1, player only): Q / D-pad left rolls him left, E / D-pad right
        right, one press one roll, from a settled prone. The clips (tools/sprite-baker/library.js: Rolling Left
        While Aiming Rifle, Rifle Prone Rolling Right) carry his hips sideways along LAT, metres at 24 even steps
-       over dur (the US bake; GE within 0.03 m). The world moves him there through its own movement and walls
+       over dur (the US bake; GE within 0.03 m), compressed to 1.0 s: the clip's 24 frames play across it and
+       the travel is the clip's own. The world moves him there through its own movement and walls
        (it.roll: the point on that path now), so a wall stops the roll short; the clip plays to its end.
        The roll is drawn only by the sprite atlas (?spriteAtlas=1): with the atlas off the procedural figure
        shows the world's sideways move and no roll. */
     PRONE_ROLL = PLAYER && /[?&]proneRoll=(1|on|true)(&|$)/i.test(location.search),
     ROLL = {
       right: {
-        dur: 3.2667,
+        dur: 1, // Ivan 2026-12-15 (#980): every roll takes exactly 1.0 game second (authored 3.27 s)
         lat: [
           0.01, 0.02, 0.04, 0.09, 0.17, 0.26, 0.35, 0.42, 0.48, 0.52, 0.57, 0.62, 0.68, 0.74, 0.82, 0.89,
           0.96, 1.01, 1.03, 1.03, 1.03, 1.02, 1.02, 1.02
         ]
       },
       left: {
-        dur: 2.5,
+        dur: 1, // authored 2.5 s
         lat: [
           0.01, 0.06, 0.14, 0.23, 0.31, 0.38, 0.45, 0.5, 0.55, 0.61, 0.7, 0.82, 0.93, 1.0, 1.04, 1.09, 1.14,
           1.17, 1.17, 1.16, 1.14, 1.12, 1.11, 1.12
@@ -821,6 +822,9 @@
       pl.stance === 2 &&
       !rising &&
       (gait === 'run' || gait === 'sprint');
+    /* Backward prone crawl at the forward crawl's pace (Ivan 2026-12-15, #980): the world's facing penalty is
+       waived for his straight-back crawl only (it.evenCrawl). ?playerGait=0: the penalty as before. */
+    var evenCrawl = PLAYER_GAIT && !!move && !rolling && pl.stance === 2;
     var p = {
         move: move,
         aim: aim,
@@ -829,7 +833,8 @@
         treat: -1,
         drag: -1,
         fast: fast,
-        roll: rollTo
+        roll: rollTo,
+        evenCrawl: evenCrawl
       },
       view = { aim: aim, long: aiming, grenade: null };
     if (pl.grenade) {

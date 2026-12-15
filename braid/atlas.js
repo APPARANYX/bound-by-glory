@@ -14,7 +14,7 @@
     ON = !!m,
     ALL_ROLES = !!(m && /all/i.test(m[1])),
     BASE = 'sprites/rifleman/',
-    ATLAS_REV = 3, // atlas.json's cache tag: up by one with every export that changes it
+    ATLAS_REV = 4, // atlas.json's cache tag: up by one with every export that changes it
     RIFLEMAN = 0,
     MEDIC = 4,
     /* ?playerGait=0 restores the old controls, so the renderer goes back to its old reading too: the world's

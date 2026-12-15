@@ -1198,7 +1198,8 @@
         direct: it.direct,
         // the played man's crawl pace and roll (player-only; false / 0 for everyone else) go with the goal
         fast: it.fast,
-        roll: it.roll
+        roll: it.roll,
+        evenCrawl: it.evenCrawl
       };
     }
     /* Nobody stands inside a wall: settle a body onto the nearest open ground. */
@@ -1844,9 +1845,10 @@
       if (b.legHits) speed *= b.legHits > 1 ? 0.35 : 0.6; // a leg wound: he limps
       if (b.dragging) speed = Math.min(speed, 0.9); // hauling a man by his harness
       /* The played man rolling prone (it.roll, only his input sets it): this tick's pace is what is left to the
-         roll's point now (at most 1.5 m/s), through the same walls. Never back: past it, he waits. */
+         roll's point now (at most 4 m/s: the 1.0 s roll's steepest 0.1 s is about 2.3 m/s, so the cap never
+         cuts the path on open ground), through the same walls. Never back: past it, he waits. */
       if (it.roll)
-        speed = clamp(((it.roll.x - b.x) * it.roll.ux + (it.roll.z - b.z) * it.roll.uz) / dt, 0, 1.5);
+        speed = clamp(((it.roll.x - b.x) * it.roll.ux + (it.roll.z - b.z) * it.roll.uz) / dt, 0, 4);
       var dir = { x: dx / d, z: dz / d };
 
       /* Personal space: local repulsion, no central formation solver. Not
@@ -1909,7 +1911,11 @@
       var face = b.heading || 0,
         off = Math.abs(angleDiff(face, Math.atan2(dir.x, dir.z)));
       // A roll goes square to his facing by design: its pace is the clip's.
-      if (!it.roll) speed *= off < 0.8 ? 1 : 1 - 0.45 * Math.min(1, (off - 0.8) / (Math.PI - 0.8));
+      /* it.evenCrawl (the played man only, mobile.js): crawling prone straight back (within 22.5 degrees of
+         directly behind, the backward crawl sector) he keeps his forward pace; sideways and diagonals as before. */
+      var evenBack = it.evenCrawl && it.stance === 'prone' && off >= Math.PI - Math.PI / 8;
+      if (!it.roll && !evenBack)
+        speed *= off < 0.8 ? 1 : 1 - 0.45 * Math.min(1, (off - 0.8) / (Math.PI - 0.8));
 
       var step = Math.min(speed * dt, d);
       // Keep the chosen passing side through an obstacle encounter. The old

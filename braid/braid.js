@@ -179,6 +179,7 @@
     this.playerSteady = false;
     this.playerFast = false; // the played man crawling fast (Run held prone, mobile.js)
     this.playerRoll = null; // the played man rolling prone: where the roll takes him now (mobile.js ?proneRoll=1)
+    this.playerEvenCrawl = false; // the played man's backward prone crawl at his forward pace (mobile.js)
     this.smokeResolvedAt = new Float64Array(cap);
     this.lastDirective = new Array(cap); // sender and issue time of the last directive obeyed
     this.reports = new Array(cap);
@@ -1689,6 +1690,7 @@
     I.target[i] = -1;
     this.playerSteady = !!p.steady;
     this.playerFast = !!p.fast;
+    this.playerEvenCrawl = !!p.evenCrawl;
     this.playerRoll =
       p.roll && isFinite(p.roll.x) && isFinite(p.roll.z) && isFinite(p.roll.ux) && isFinite(p.roll.uz)
         ? { x: +p.roll.x, z: +p.roll.z, ux: +p.roll.ux, uz: +p.roll.uz }
@@ -1773,6 +1775,7 @@
     out.direct = i === this.player; // the player steers: no route planned round walls for him
     out.steady = out.direct && this.playerSteady; // and steadies his aim (LT)
     out.fast = out.direct && this.playerFast; // and crawls fast (Run held, prone)
+    out.evenCrawl = out.direct && this.playerEvenCrawl; // and crawls backward as fast as forward
     out.roll = out.direct ? this.playerRoll : null; // and rolls, toward this point
     return out;
   };
@@ -1856,6 +1859,7 @@
     this.playerSteady = false;
     this.playerFast = false;
     this.playerRoll = null;
+    this.playerEvenCrawl = false;
     this.plans = [];
     this.rushWait = null;
     this.trail = null;

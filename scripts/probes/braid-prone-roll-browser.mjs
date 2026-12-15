@@ -311,8 +311,8 @@ function idle(label, tail) {
       (drift >= 0.01 && near < 1.5 ? `: world separation, a man ${near.toFixed(1)} m away` : '')
   );
 }
-const RIGHT = { dur: 3.27, lat: [0.88, 1.15] },
-  LEFT = { dur: 2.5, lat: [0.98, 1.27] };
+const RIGHT = { dur: 1.0, lat: [0.88, 1.15] },
+  LEFT = { dur: 1.0, lat: [0.98, 1.27] };
 
 for (const [side, fac] of [
   [0, 'US'],
