@@ -5,6 +5,7 @@
   else root.BraidSprites = factory();
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
+  var G = typeof globalThis !== 'undefined' ? globalThis : {};
   var cache = Object.create(null);
   var palettes = [
     { cloth: '#777951', shade: '#424936', helmet: '#4c593a', web: '#b2a783', band: '#7fb6ff' },
@@ -307,6 +308,14 @@
      A man killed lying down just goes slack where he lies. */
   var FALL = 1.1;
   function drawCorpse(ctx, body, x, y, scale, now, layer) {
+    if (
+      layer !== 'shadow' &&
+      G.BraidAtlas &&
+      G.BraidAtlas.on &&
+      G.BraidAtlas.drawCorpse(ctx, body, x, y, scale, now)
+    ) {
+      return; // the blood pool stays the shadow layer's (lab.js draws it first, layer 'shadow')
+    }
     var base = figureSize(scale) * (body.build || 1) * (body.inTrench ? TRENCH_SCALE : 1),
       age = Math.max(0, now - (body.diedAt || 0)),
       was = body.deathStance || 'stand',
@@ -454,6 +463,22 @@
     if (layer === 'shadow') {
       ctx.restore();
       return;
+    }
+    /* spriteAtlas: the baked figure in place of the procedural one when it has a sheet for him. */
+    if (G.BraidAtlas && G.BraidAtlas.on) {
+      ctx.restore();
+      if (G.BraidAtlas.drawBody(ctx, body, x, y, scale, now)) {
+        if (selected) {
+          ctx.strokeStyle = '#f5e6ad';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(x, y, sizeTo * 0.46, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        return;
+      }
+      ctx.save();
+      ctx.translate(x, y);
     }
     ctx.imageSmoothingEnabled = true;
     if (tr) figure(ctx, make(body.side, from, body.role, -1), from, sizeFrom, facing, 1 - w);
