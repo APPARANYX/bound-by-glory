@@ -71,6 +71,14 @@
           soldier.crouching = spec.stance === 'crouch';
           soldier.prone = spec.stance === 'prone';
           var state = {};
+          /* mirrorCycle (library.js): a one-leg take made a full alternating-leg cycle by the shared mirror
+             (battle/fbx-mirror-cycle.js), on this freshly created soldier's rest pose. */
+          var mirrorInfo = null;
+          if (spec.mirrorCycle) {
+            var mc = window.BattleFbxMirrorCycle.build(clip, soldier._fbx, BABYLON);
+            clip = mc.clip;
+            mirrorInfo = { legs: mc.legs, upper: mc.upper };
+          }
           var direct = spec.path === 'direct',
             mode = spec.mode || (clip.loop ? 'loop' : 'once'),
             speed = spec.move || mode === 'distance' ? clip.speed : 0,
@@ -144,7 +152,11 @@
             });
           }
           var offsets = [],
-            unstable = 0;
+            unstable = 0,
+            /* Limbs per frame (bake.mjs --bones): where his feet, knees and hands are against the hips, ground
+               metres (x his right, z his forward) and height, for reading a clip's gait without the pictures. */
+            LIMBS = ['leftfoot', 'rightfoot', 'leftleg', 'rightleg', 'lefthand', 'righthand'],
+            limbs = [];
           for (var k = 0; k < N; k++) {
             if (direct) {
               /* The clip itself on his lower layer at this frame's phase, nothing blended over it. */
@@ -171,6 +183,15 @@
             }
             if (!shot) throw new Error('frame ' + k + ' never rendered the same twice');
             frames.push(shot);
+            var hp0 = hips ? hips.getAbsolutePosition() : root.position,
+              lf = {};
+            LIMBS.forEach(function (b) {
+              var nd = S.boneNode(soldier, b);
+              if (!nd) return;
+              var q = nd.getAbsolutePosition();
+              lf[b] = [+(q.x - hp0.x).toFixed(3), +(q.z - hp0.z).toFixed(3), +q.y.toFixed(3)];
+            });
+            limbs.push(lf);
             /* Where his root (the ground point the runtime places) sits in this frame, in master px from the
                frame centre; [0, 0] unless the frame follows his hips. */
             var rp = BABYLON.Vector3.Project(
@@ -234,9 +255,11 @@
               renderer: engine.getGlInfo().renderer,
               babylon: BABYLON.Engine.Version,
               uniqueFrames: new Set(frames).size,
-              playing: Array.from(new Set(playing))
+              playing: Array.from(new Set(playing)),
+              mirror: mirrorInfo
             },
             muzzle: muzzle,
+            limbs: limbs,
             frames: frames
           };
         } catch (e) {

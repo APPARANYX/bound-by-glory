@@ -19,7 +19,16 @@
     idle: { key: 'idle', stance: 'stand', path: 'state', mode: 'loop' },
     walk: { key: 'walk0', stance: 'stand', path: 'state', move: true, mode: 'distance' },
     'crouch-walk': { key: 'crouch0', stance: 'crouch', path: 'state', move: true, mode: 'distance' },
-    'prone-crawl': { key: 'proneForward', stance: 'prone', path: 'direct', mode: 'distance' },
+    /* The prone crawls (Ivan 2026-12-15, #980): each source take is one leg's stroke (forward: the right knee
+       swings 94 degrees, the left 17; backward: the left 124, the right 17), so each is baked as the take and
+       then its leg-swapped mirror (mirrorCycle, bake.html): a full alternating cycle, twice the stride. */
+    'prone-crawl': {
+      key: 'proneForward',
+      stance: 'prone',
+      path: 'direct',
+      mode: 'distance',
+      mirrorCycle: true
+    },
     aim: { key: 'aim', stance: 'stand', path: 'state', aim: true, mode: 'loop' },
     reload: { key: 'reload', stance: 'stand', path: 'state', reload: true, mode: 'once' },
     // Stance idles and aims, state path.
@@ -46,7 +55,13 @@
     sprint: { key: 'sprint0', stance: 'stand', path: 'direct', mode: 'distance' },
     'crouch-walk-back': { key: 'crouch4', stance: 'crouch', path: 'direct', mode: 'distance' },
     'crouch-run': { key: 'crouchRun0', stance: 'crouch', path: 'direct', mode: 'distance' },
-    'prone-back': { key: 'proneBackward', stance: 'prone', path: 'direct', mode: 'distance' },
+    'prone-back': {
+      key: 'proneBackward',
+      stance: 'prone',
+      path: 'direct',
+      mode: 'distance',
+      mirrorCycle: true
+    },
     // Idle variants and turns, direct.
     'idle-look': { key: 'idleLook', stance: 'stand', path: 'direct' },
     'idle-two-hand': { key: 'idleTwoHand', stance: 'stand', path: 'direct' },

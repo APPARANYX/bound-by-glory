@@ -59,7 +59,13 @@ const modules = fs
   .filter(f => /^5[23]-fbx-.*\.js$/.test(f))
   .sort()
   .map(f => 'battle/modules/' + f);
-const battleScripts = ['battle/core-runtime.js', 'battle/soldier.js', 'battle/weapons.js', ...modules];
+const battleScripts = [
+  'battle/core-runtime.js',
+  'battle/soldier.js',
+  'battle/weapons.js',
+  ...modules,
+  'battle/fbx-mirror-cycle.js'
+];
 /* Inputs every bake shares: a change here rebakes everything (sync.mjs says so before baking). */
 const shared = [
   'Assets/animations/prepared-clips.bin',
@@ -215,6 +221,8 @@ async function bakeOne(faction, name) {
     );
     await page.waitForFunction(() => window.__done, null, { timeout: 300000 });
     d = await page.evaluate(() => window.__done);
+    if (flag('bones') && d.limbs)
+      fs.writeFileSync(path.join(outDir, `${faction}-${name}.limbs.json`), JSON.stringify(d.limbs));
     if (d.error) throw new Error(faction + ':' + name + ': ' + d.error);
     if (errs.length) throw new Error(faction + ':' + name + ': page errors ' + errs.join(' | '));
   } finally {
@@ -291,6 +299,7 @@ async function bakeOne(faction, name) {
     timestamps: Array.from({ length: FRAMES }, (_, k) => +((k + 1) * dt).toFixed(4)),
     groundSpeed: +d.info.speed.toFixed(4),
     strideM: +d.info.stride.toFixed(4),
+    mirrorCycle: d.info.mirror || undefined,
     spanM: span,
     sheets,
     contact: { gameplay: `${rel}/contact-256.png`, master: `${rel}/contact-master.png` },
