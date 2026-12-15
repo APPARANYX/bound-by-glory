@@ -72,7 +72,7 @@ check('he walks where the stick points, and is not routed round walls for him', 
 
 /* Frozen cognition on open ground: the played rifleman at (250, 150)
    facing north, a German 40 m north, everyone else far off. */
-function range(opts) {
+function range(opts, side = 0, role = 0) {
   const b = W.createBattle(
     Object.assign({ seed: 7, scenario: 'duel', duration: 600, variety: false }, opts || {})
   );
@@ -85,8 +85,8 @@ function range(opts) {
     b.rt.i.move[m.idx] = 0;
     b.rt.i.fire[m.idx] = 0;
   });
-  const man = all.find(m => m.side === 0 && m.role === 0),
-    foe = all.find(m => m.side === 1 && m.role === 0);
+  const man = all.find(m => m.side === side && m.role === role),
+    foe = all.find(m => m.side === 1 - side && m.role === 0);
   man.x = 250;
   man.z = 150;
   man.heading = 0;
@@ -140,6 +140,54 @@ check('RT fires whenever the rifle is ready, wherever he points: no target, no f
   assert.ok(Math.abs(away.shots - want) <= 1, "8 s at his weapon's rate, " + want + ': ' + away.shots);
   assert.equal(away.hits, 0, 'nothing on that line');
   assert.equal(b.rt.i.target[man.idx], -1, 'no target is ever picked for him');
+});
+
+check('held automatic fire sustains its configured cadence across the 100 ms simulation steps', () => {
+  for (const [side, role, model, rate] of [
+    [0, 1, 'm1919a6', 8],
+    [0, 3, 'thompson', 11.7],
+    [1, 1, 'mg42', 20],
+    [1, 3, 'mp40', 9.2]
+  ]) {
+    const { b, man, foe } = range({}, side, role);
+    assert.equal(man.weapon.model, model);
+    assert.equal(man.weapon.cyclic, rate);
+    man.cooldown = 0; // compare uninterrupted fire, not the pre-battle cooldown
+    const n = trigger(b, man, foe, Math.PI / 2, 100).shots;
+    assert.ok(Math.abs(n - rate * 10) <= 1, model + ': ' + n + ' rounds in 10 simulated seconds');
+    if (rate === 20) {
+      const delayed = b.sounds.find(e => e.kind === 'fire' && e.from === man.idx && e.delay > 0);
+      assert.equal(delayed && delayed.delay, 0.05, 'two rounds in a tick do not share one audio onset');
+    }
+  }
+});
+
+check('automatic timing neither banks shots while released nor exceeds the remaining magazine', () => {
+  const { b, man } = range({}, 1, 1);
+  const input = fire => b.rt.playerInput({ aim: Math.PI / 2, stance: 0, fire });
+  input(3);
+  b.step();
+  input(0);
+  steps(b, 20);
+  const before = b.rt.f.shotsFired[man.idx];
+  input(3);
+  b.step();
+  assert.equal(b.rt.f.shotsFired[man.idx] - before, 1, 'release must not bank missed rounds');
+  man.ammo = 1;
+  b.step();
+  assert.equal(b.rt.f.shotsFired[man.idx] - before, 2, 'only one round remains when two are due');
+  assert.equal(man.ammo, 0);
+  assert.ok(man.reload > 0);
+  const empty = b.rt.f.shotsFired[man.idx];
+  steps(b, 20);
+  assert.equal(b.rt.f.shotsFired[man.idx], empty, 'cannot fire while reloading');
+});
+
+check('the played FG 42 stays in its default semi-automatic mode', () => {
+  const { b, man, foe } = range({}, 1, 2);
+  assert.equal(man.weapon.model, 'fg42');
+  assert.equal(man.weapon.selector[0], 'semi');
+  assert.equal(trigger(b, man, foe, Math.PI / 2, 100).shots, roundsIn(man, 100));
 });
 
 check('weapons:false: RT fires the old rifle, a round each 0.7 s', () => {
