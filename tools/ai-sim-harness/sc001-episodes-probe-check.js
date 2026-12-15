@@ -205,6 +205,7 @@ function consistent(r, label) {
   assert.equal(typeof root.BattleSoldierSkillObserver, 'function');
   assert.equal(root.BattleSoldierSkillObserver(), 10, 'and the report restores it');
   assert.deepEqual(r26.noTriggerTargetM, { '50-100m': 1 }, "held's target was 80 m off");
+  assert.deepEqual(r26.bySide.us.noTriggerTargetM, { '50-100m': 1 }, 'per side too (Kiro)');
   assert.ok(summaries <= 11 * 2, 'one covered-maneuver summary per squad per sample: ' + summaries);
   assert.equal(
     r26.episodes,

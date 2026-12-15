@@ -216,7 +216,8 @@
       died: 0,
       causeKind: {},
       causes: {},
-      byNearest: {}
+      byNearest: {},
+      noTriggerTargetM: {}
     });
     r.episodes++;
     side.episodes++;
@@ -240,8 +241,10 @@
       if (outcome.indexOf('not-attempted:') === 0) bump(r.notAttemptedStates, commonest(ep.states));
       /* #879 no-trigger measure: how far his target was when the episode began. */
       if (outcome.indexOf('not-attempted:no-trigger:') === 0 && ep.targetM != null) {
-        var m = ep.targetM;
-        bump(r.noTriggerTargetM, m < 50 ? '<50m' : m < 100 ? '50-100m' : m < 200 ? '100-200m' : '200m+');
+        var m = ep.targetM,
+          mb = m < 50 ? '<50m' : m < 100 ? '50-100m' : m < 200 ? '100-200m' : '200m+';
+        bump(r.noTriggerTargetM, mb);
+        bump(side.noTriggerTargetM, mb);
       }
     }
   }
