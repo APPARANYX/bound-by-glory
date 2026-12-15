@@ -14,7 +14,7 @@
     ON = !!m,
     ALL_ROLES = !!(m && /all/i.test(m[1])),
     BASE = 'sprites/rifleman/',
-    ATLAS_REV = 2, // atlas.json's cache tag: up by one with every export that changes it
+    ATLAS_REV = 3, // atlas.json's cache tag: up by one with every export that changes it
     RIFLEMAN = 0,
     MEDIC = 4,
     /* ?playerGait=0 restores the old controls, so the renderer goes back to its old reading too: the world's
@@ -118,6 +118,23 @@
   function choose(body, now) {
     var stance = body.stance || 'stand',
       pre = stance === 'stand' ? '' : stance + '-';
+    /* The played man rolling prone (mobile.js ?proneRoll=1: rollAt / rollDur / rollSide / rollHeading): the roll
+       played by time from its start, facing the way he faced. The world carries his body along the roll, so
+       the frame is drawn on his hips (hips: true), not on the clip's start point. */
+    if (
+      stance === 'prone' &&
+      body.rollAt != null &&
+      body.rollDur > 0 &&
+      now != null &&
+      now >= body.rollAt &&
+      now < body.rollAt + body.rollDur
+    )
+      return {
+        name: 'prone-roll-' + (body.rollSide === 'left' ? 'left' : 'right'),
+        p: (now - body.rollAt) / body.rollDur,
+        face: body.rollHeading,
+        hips: true
+      };
     if (body.stanceFrom && body.stanceAt != null && body.stanceFrom !== stance && now != null) {
       var tname = body.stanceFrom + '-to-' + stance,
         rise = riseOf(body),
@@ -223,7 +240,7 @@
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(facing);
-    if (root) ctx.translate(-root[0] * f, -root[1] * f);
+    if (root && !s.hips) ctx.translate(-root[0] * f, -root[1] * f);
     if (s.half) ctx.drawImage(s.img, r[0] / 2, r[1] / 2, r[2] / 2, r[3] / 2, -w / 2, -w / 2, w, w);
     else ctx.drawImage(s.img, r[0], r[1], r[2], r[3], -w / 2, -w / 2, w, w);
     ctx.restore();
@@ -311,6 +328,7 @@
       var size = tm
         ? sizeOf(tm[1]) + (sizeOf(tm[2]) - sizeOf(tm[1])) * Math.max(0, Math.min(1, r.ch.p))
         : sizeOf(b.stance || 'stand');
+      if (ch.hips) s.hips = true;
       var out = { s: s, k: pick(s.clip, r.ch), facing: facing, mul: base * size, size: size, stance: st0 };
       last[body.id] = out;
       return out;
@@ -403,7 +421,7 @@
     } else
       blit(
         ctx,
-        { clip: fr.s.clip, img: silhouette(fr.s).img, half: true },
+        { clip: fr.s.clip, img: silhouette(fr.s).img, half: true, hips: fr.s.hips },
         fr.k,
         x + off * 0.8,
         y + off,
@@ -464,6 +482,8 @@
       'crouch-fire',
       'prone-fire'
     ];
+    // ?proneRoll=1 (mobile.js): the two rolls too, so the first press never waits for its sheet.
+    if (/[?&]proneRoll=(1|on|true)(&|$)/i.test(search)) core.push('prone-roll-left', 'prone-roll-right');
     FACTION.forEach(function (f) {
       core.forEach(function (n) {
         sheet(f, n);

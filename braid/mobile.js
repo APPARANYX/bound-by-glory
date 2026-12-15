@@ -138,6 +138,28 @@
       crouch: 1.1 / 1.5 / RISE_RATE,
       prone: (1.8 / 1.35 + 1.1 / 1.5) / RISE_RATE
     },
+    /* Prone rolls (Ivan 2026-12-15, ?proneRoll=1, player only): Q / D-pad left rolls him left, E / D-pad right
+       right, one press one roll, from a settled prone. The clips (tools/sprite-baker/library.js: Rolling Left
+       While Aiming Rifle, Rifle Prone Rolling Right) carry his hips sideways along LAT, metres at 24 even steps
+       over dur (the US bake; GE within 0.03 m). The world moves him there through its own movement and walls
+       (it.roll: the pace for this tick), so a wall stops the roll short; the clip plays to its end. */
+    PRONE_ROLL = PLAYER && /[?&]proneRoll=(1|on|true)(&|$)/i.test(location.search),
+    ROLL = {
+      right: {
+        dur: 3.2667,
+        lat: [
+          0.01, 0.02, 0.04, 0.09, 0.17, 0.26, 0.35, 0.42, 0.48, 0.52, 0.57, 0.62, 0.68, 0.74, 0.82, 0.89,
+          0.96, 1.01, 1.03, 1.03, 1.03, 1.02, 1.02, 1.02
+        ]
+      },
+      left: {
+        dur: 2.5,
+        lat: [
+          0.01, 0.06, 0.14, 0.23, 0.31, 0.38, 0.45, 0.5, 0.55, 0.61, 0.7, 0.82, 0.93, 1.0, 1.04, 1.09, 1.14,
+          1.17, 1.17, 1.16, 1.14, 1.12, 1.11, 1.12
+        ]
+      }
+    },
     PLAYER_LOOK_RATE = 2.2,
     PLAYER_ADS_SENSITIVITY = 0.18,
     PLAYER_MOVE_AHEAD = 6,
@@ -461,6 +483,8 @@
       skip: false,
       prone: false,
       crouch: false,
+      rollLeft: false, // ?proneRoll=1: Q / D-pad left, a press (not a hold)
+      rollRight: false, // E / D-pad right
       selector: false,
       grenade: false,
       care: false,
@@ -486,6 +510,8 @@
     inp.next = menuTap(pad, now);
     inp.skip = inp.prone = pressed(pad, 0);
     inp.crouch = pressed(pad, 1);
+    inp.rollLeft = pressed(pad, 14);
+    inp.rollRight = pressed(pad, 15);
     inp.selector = pressed(pad, 3);
     inp.grenade = pressed(pad, 5);
     inp.care = pressed(pad, 2);
@@ -582,6 +608,46 @@
     if (pl.hp != null && m.hp < pl.hp - 0.5) rumble(pad, 230, 0.85, 0.65); // hit
     pl.hp = m.hp;
 
+    /* Prone roll (?proneRoll=1): a press of Q / E (D-pad left / right) from a settled prone rolls him one roll
+       sideways, square to the way he faces. While it lasts he keeps his facing, and stance keys, the stand-up
+       to a sprint, the trigger and grenades wait; a held key never rolls again (presses only). The body carries
+       rollAt / rollDur / rollSide / rollHeading for the renderer only; the world reads only it.roll. */
+    var bt = P.battle.time;
+    if (pl.roll && (m.stance !== 'prone' || bt < pl.roll.at || bt >= pl.roll.at + pl.roll.dur)) endRoll(m);
+    if (
+      !pl.roll &&
+      PRONE_ROLL &&
+      inp.rollLeft !== inp.rollRight &&
+      pl.stance === 2 &&
+      m.stance === 'prone' &&
+      !pl.rise &&
+      (m.stanceAt == null || bt - m.stanceAt >= 0.65)
+    ) {
+      var side = inp.rollRight ? 'right' : 'left',
+        h = m.heading || 0;
+      pl.roll = {
+        at: bt,
+        dur: ROLL[side].dur,
+        lat: ROLL[side].lat,
+        // his right, square to his facing (forward is (sin h, cos h)); a left roll goes the other way
+        ux: Math.cos(h) * (side === 'right' ? 1 : -1),
+        uz: -Math.sin(h) * (side === 'right' ? 1 : -1),
+        x0: m.x,
+        z0: m.z,
+        h: h
+      };
+      m.rollAt = bt;
+      m.rollDur = pl.roll.dur;
+      m.rollSide = side;
+      m.rollHeading = h;
+    }
+    var rolling = !!pl.roll;
+    if (rolling) {
+      inp.prone = inp.crouch = inp.grenade = false;
+      freshSprint = false;
+      firing = false;
+    }
+
     // Stance: A / Z prone, B / C crouch, each a toggle back to standing (main game).
     if (inp.prone) pl.stance = pl.stance === 2 ? 0 : 2;
     if (inp.crouch) pl.stance = pl.stance === 1 ? 0 : 1;
@@ -590,7 +656,6 @@
        let go or cancelled, a walk. Another stance key during the rise ends it there, and he keeps that stance
        until a new tap-then-hold. The body carries riseAt / riseDur for the renderer only (atlas.js,
        sprites.js); the world never reads them. */
-    var bt = P.battle.time;
     if (pl.rise && (pl.stance !== 0 || bt < pl.rise.at)) endRise(m);
     if (!pl.rise && PLAYER_GAIT && freshSprint && gait === 'sprint' && pl.stance !== 0) {
       var riseDur = RISE[pl.stance === 2 ? 'prone' : 'crouch'];
@@ -715,12 +780,45 @@
     if (!fps && pl.grenade && inp.range)
       pl.grenadeDist = Math.max(5, Math.min(40, pl.grenadeDist + inp.range));
     var aim = pl.aim != null ? pl.aim : firing || pl.grenade ? m.heading || 0 : null;
+    /* Rolling: his facing held, and a move square to it toward the point on the clip's path 0.1 s ahead. The
+       world takes each tick's pace from what is left to that point (it.roll), so a slow frame never carries
+       him past the path; against a wall it stops him, and the clip still plays out. */
+    var rollTo = null;
+    if (rolling) {
+      var R = pl.roll,
+        lat = function (t) {
+          // the clip's lateral offset at t s (frame k ends at (k + 1) / 24 of the clip), 0 at its start
+          var f = (Math.max(0, Math.min(R.dur, t)) / R.dur) * R.lat.length - 1;
+          if (f < 0) return R.lat[0] * (f + 1);
+          var i = Math.min(R.lat.length - 2, Math.floor(f));
+          return R.lat[i] + (R.lat[i + 1] - R.lat[i]) * Math.min(1, f - i);
+        },
+        to = lat(bt - R.at + 0.1);
+      rollTo = { x: R.x0 + R.ux * to, z: R.z0 + R.uz * to, ux: R.ux, uz: R.uz };
+      aim = R.h;
+      move = { x: m.x + R.ux * PLAYER_MOVE_AHEAD, z: m.z + R.uz * PLAYER_MOVE_AHEAD, mode: 'crawl' };
+    }
 
     /* Fast crawl (Ivan 2026-12-15): prone with Run held (Shift, L3 or touch Run; a held sprint too), he crawls
        1.5x as fast in every direction (world PLAYER_FAST_CRAWL). Steadying his aim, or getting up to a
        sprint, he does not. ?playerGait=0: the crawl as before. */
-    var fast = PLAYER_GAIT && !!move && pl.stance === 2 && !rising && (gait === 'run' || gait === 'sprint');
-    var p = { move: move, aim: aim, stance: pl.stance, fire: 0, treat: -1, drag: -1, fast: fast },
+    var fast =
+      PLAYER_GAIT &&
+      !!move &&
+      !rolling &&
+      pl.stance === 2 &&
+      !rising &&
+      (gait === 'run' || gait === 'sprint');
+    var p = {
+        move: move,
+        aim: aim,
+        stance: pl.stance,
+        fire: 0,
+        treat: -1,
+        drag: -1,
+        fast: fast,
+        roll: rollTo
+      },
       view = { aim: aim, long: aiming, grenade: null };
     if (pl.grenade) {
       var gh = aim != null ? aim : m.heading || 0;
@@ -815,6 +913,11 @@
       pl.padHold = true; // an L3 held through the cancel must be released before it counts again
     }
     touch.run = false;
+  }
+  // The roll is over (played out, or he is no longer prone): the renderer's marks go with it.
+  function endRoll(m) {
+    if (pl) pl.roll = null;
+    if (m) m.rollAt = m.rollDur = m.rollSide = m.rollHeading = undefined;
   }
   // The stand-up to a sprint is over (upright, or another stance asked for): the renderer's marks go with it.
   function endRise(m) {
@@ -1002,6 +1105,8 @@
     inp.skip = !!(e[' '] || e.enter);
     inp.prone = !!e.z;
     inp.crouch = !!e.c;
+    inp.rollLeft = !!e.q;
+    inp.rollRight = !!e.e;
     inp.selector = !!e.b;
     inp.grenade = !!e.g;
     inp.care = !!e.f;
@@ -1039,7 +1144,11 @@
         else if (key === 'shift') {
           if (!ev.repeat && !desk.keys.shift) runPress();
           desk.keys.shift = true;
-        } else if (('pvzcbgf '.indexOf(key) >= 0 && key.length === 1) || key === 'enter') {
+        } else if (
+          ('pvzcbgf '.indexOf(key) >= 0 && key.length === 1) ||
+          key === 'enter' ||
+          (PRONE_ROLL && (key === 'q' || key === 'e'))
+        ) {
           if (!ev.repeat) desk.edges[key] = true;
         } else return;
         ev.preventDefault();

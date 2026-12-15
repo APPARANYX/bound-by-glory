@@ -126,7 +126,13 @@ async function open(query, side) {
               gait: m.gait || null,
               x: m.x,
               z: m.z,
-              sta: m.stamina == null ? 1 : m.stamina
+              sta: m.stamina == null ? 1 : m.stamina,
+              moving: !!m.moving,
+              // the nearest other living man: tells world separation from his own motion
+              near: Object.values(window.braidLab.battle().bodies).reduce(
+                (d, o) => (o.alive && o.id !== m.id ? Math.min(d, Math.hypot(o.x - m.x, o.z - m.z)) : d),
+                99
+              )
             },
             window.__drawn
           )
@@ -263,13 +269,21 @@ for (const [side, fac] of [
     );
     const stop = await record(p, () => p.waitForTimeout(1200));
     const tail = stop.filter(r => r.t >= stop[stop.length - 1].t - 0.5);
+    /* Drawn as a still prone idle, not turning. A position change there while the world has him not moving
+       and another man within 1.5 m is the world's hard separation pushing the two apart (no part of his crawl
+       or its animation): reported as such. Any other drift is a failure. */
+    const drift = moved(tail),
+      near = Math.min(...tail.map(r => r.near)),
+      separation = drift >= 0.01 && near < 1.5 && tail.every(r => !r.moving);
     check(
       `${fac} crawl ${label}: stops to a steady prone idle`,
       tail.length >= 3 &&
         tail.every(r => r.sheet === 'prone-idle') &&
-        moved(tail) < 0.01 &&
+        (drift < 0.01 || separation) &&
         Math.max(...tail.map(r => Math.abs(wrap(r.rot - tail[0].rot)))) < 0.02,
-      tail.map(r => r.sheet).join(',')
+      `${[...new Set(tail.map(r => r.sheet))].join(',')}, ${drift.toFixed(2)} m in the last 0.5 s` +
+        (separation ? `: world separation, a man ${near.toFixed(1)} m away, not moving himself` : '') +
+        (drift >= 0.01 && !separation ? `, nearest man ${near.toFixed(1)} m` : '')
     );
     const tr = turnRate(log.concat(stop));
     check(
