@@ -4,7 +4,7 @@
  * windowThrow, wallGrenade, downedClear, arrivedHold, dropNotBack, roomEdge,
  * rushKneel, isolatedDrop, medicOnWay, clearOfCasualty, trackBack, haulDone,
  * dragFollow, casualtyKeep, careCommit, patchQuiet, nadeWait, towardHeld,
- * haulStraight, haulClear, boundPast, hopTest, boundLateral, panic, stepPast and clearNerve (settleSafe: braid-presentation and the
+ * haulStraight, haulClear, boundPast, hopTest, boundLateral, panic, stepPast, clearNerve and breakReach (settleSafe: braid-presentation and the
  * combat audit's post-throw ingress). Run: node scripts/probes/braid-phase2-check.js
  * Cognition frozen (rt.tactics = null); actions called on hand-built
  * contexts, as the care check does. No browser, CI or benchmark.
@@ -1449,6 +1449,60 @@ check('Runtime.reset forgets clearNerve: the house he broke off', () => {
   b.rt.reset(7);
   assert.equal(b.rt.i.brokeOff[man.idx], -1, 'brokeOff cleared');
 });
+
+check(
+  'breakReach: a man on break outdoors does not crawl to a cover spot through a wall; indoors he keeps his choice',
+  () => {
+    // open-cover's house at (120, 250): (110.2, 241.4) is outside its south wall, (111.1, 244.3) inside it.
+    const run = (opts, at, spot) => {
+      const b = W.createBattle(
+        Object.assign(
+          { seed: 7, scenario: 'open-cover', squads: 1, enemySquads: 1, duration: 600, variety: false },
+          opts
+        )
+      );
+      b.rt.tactics = null;
+      for (let k = 0; k < 5; k++) b.step();
+      const man = b.bodies['us-s0-m0'],
+        f = b.rt.f,
+        I = b.rt.i;
+      man.x = at[0];
+      man.z = at[1];
+      f.x[man.idx] = man.x;
+      f.z[man.idx] = man.z;
+      f.coverX[man.idx] = spot[0];
+      f.coverZ[man.idx] = spot[1];
+      f.coverSetAt[man.idx] = b.time;
+      f.coverSince[man.idx] = b.time;
+      I.coverKind[man.idx] = 0;
+      b.rt.actionName[man.idx] = 'break';
+      f.actionStart[man.idx] = b.time - 5;
+      I.move[man.idx] = 0;
+      const threat = { sub: -2, src: 0, x: 110, z: 200, d: 44, conf: 1, seen: b.time };
+      action('break').run(ctx(b, man, { contact: true, threat, threatDist: 44 }));
+      return {
+        // He moves, his spot still that one (a spot in a house he makes for by its door).
+        toSpot: I.move[man.idx] === 1 && f.coverX[man.idx] === spot[0] && f.coverZ[man.idx] === spot[1],
+        walled: b.terrain.segmentBlocked(at[0], at[1], spot[0], spot[1], 0.55),
+        inside: !!b.terrain.buildingAt(at[0], at[1])
+      };
+    };
+    const OUT = [110.2, 241.4],
+      IN = [111.1, 244.3];
+    // Outside the house, his spot inside it through the wall.
+    const on = run({}, OUT, IN),
+      off = run({ breakReach: false }, OUT, IN);
+    assert.equal(on.inside, false);
+    assert.equal(on.walled, true, 'the way is through the wall');
+    assert.equal(on.toSpot, false, 'he does not crawl round the house for it');
+    assert.equal(off.toSpot, true, 'breakReach:false: he crawls for it, as before');
+    // Inside the house, his spot outside through the wall: indoors he keeps the old choice.
+    const inOn = run({}, IN, OUT);
+    assert.equal(inOn.inside, true);
+    assert.equal(inOn.walled, true);
+    assert.equal(inOn.toSpot, true, 'indoors the straight-way test does not apply');
+  }
+);
 
 console.log(failed + ' phase 2 contract failures');
 process.exitCode = failed ? 1 : 0;

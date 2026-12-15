@@ -223,6 +223,11 @@
        his cone is 160 degrees (cos 80 degrees); every other man's is
        unchanged, so a battle with no player is the same. */
     rt.flags.playerCone = opts.playerCone !== false;
+    /* breakReach:false: a man on break crawls to his cover spot even when a
+       wall stands between him and it, the long way round. On: he takes only
+       cover he can crawl to straight; with none, he goes to ground where he
+       is (soldier break action, breakAround; adapter wayBlocked). */
+    rt.flags.breakReach = opts.breakReach !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped
@@ -857,6 +862,16 @@
        it is directly reachable. Search outward rays from the grenade and
        return the farthest legal point the man can reach without routing
        through a wall or first running closer to the burst. */
+    /* Is the straight way from man id to (x, z) through a wall? The test the
+       world itself uses to plan a path round one (segmentBlocked, 0.55 m). */
+    rt.adapter.wayBlocked = function (id, x, z) {
+      var b = bodies[id];
+      /* Indoors the walls of the rooms are cover and the doors are near: the
+         straight-way test is for a man outside, who would crawl round a
+         house to a spot behind its wall. (Inside, every spot past a room
+         wall failed it and men who broke lay where they were.) */
+      return b && !terrain.buildingAt(b.x, b.z) ? terrain.segmentBlocked(b.x, b.z, x, z, 0.55) : false;
+    };
     rt.adapter.grenadeEscape = function (id, gx, gz) {
       var b = bodies[id];
       if (!b) return null;

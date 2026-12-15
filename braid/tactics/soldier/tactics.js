@@ -414,6 +414,16 @@
     var f = c.rt.f;
     if (c.t - f.coverSince[c.i] < 40) f.coverSetAt[c.i] = c.t;
   }
+  /* breakReach: a man on break goes to cover he can crawl to straight. A
+     spot behind a wall from him (a house wall, a garden wall: the world
+     would plan a way round it) is not cover for a frightened man: he
+     crawled round the house to a spot 3 m away through the wall, under
+     fire, and got nowhere (#905 break-crawl census: crawls with the way
+     blocked were 13% of break crawls and 28 of 31 that stalled). */
+  function breakAround(c, spot) {
+    var a = c.rt.adapter.wayBlocked;
+    return !!(c.rt.flags.breakReach && a && a(c.rt.ext[c.i], spot.x, spot.z));
+  }
   function heldSpot(c) {
     var f = c.rt.f,
       i = c.i;
@@ -1117,12 +1127,14 @@
           c.rt.hold(c.i);
           return;
         }
+        if (held && breakAround(c, held)) held = null;
         if (!held && c.threat) {
           var cov = coverFor(c);
           for (var k = 0; k < cov.spots.length; k++) {
             var sp = cov.spots[k];
             if (dist(c.x, c.z, sp.x, sp.z) > 22) continue;
             if (dist(sp.x, sp.z, c.threat.x, c.threat.z) < c.threatDist - 3) continue;
+            if (breakAround(c, sp)) continue;
             held = { x: sp.x, z: sp.z, stance: 'prone', type: sp.type };
             commitSpot(c, held);
             break;
@@ -1140,6 +1152,7 @@
              wavering sense of where the fire is, had him crawl back and
              forth on the spot). */
           var held0 = heldSpot(c);
+          if (held0 && breakAround(c, held0)) held0 = null;
           if (held0 && dist(c.x, c.z, held0.x, held0.z) > 1) {
             c.rt.i.desiredStance[c.i] = 2;
             moveTo(c, held0.x, held0.z, 'crawl');
