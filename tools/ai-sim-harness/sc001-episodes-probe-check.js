@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-/* scripts/probes/sc001-episodes.js (#879 3c, 3d, 3h): Kit's SC-001 proxy as a probe. An episode starts for a live man with
+/* scripts/probes/sc001-episodes.js (#879 3c, 3d, 3h, 3i): Kit's SC-001 proxy as a probe. An episode starts for a live man with
    a target, not in cover, not embarked, with a usable slot in reach at 26 m and 50 m, and after 10 s ends in cover, at
    his building station, dead or with one cause; a man who never ran take-cover is classed by what held him. A stub
    world drives one man into each outcome and each holder; then the squad Skills Lab under the real tactical
@@ -66,6 +66,13 @@ function consistent(r, label) {
     bins.forEach(b =>
       assert.equal(b.inCover + b.inStation + b.died + b.missed, b.episodes, label + ': ' + key + ' bin')
     );
+    /* #879 3i: the nearest-candidate tables split every miss by cause kind; the top causes plus 'other' add up. */
+    if (key !== 'byCandidates')
+      bins.forEach(b => {
+        assert.equal(sum(b.causeKind), b.missed, label + ': ' + key + ' one cause kind per miss');
+        assert.equal(sum(b.causes), b.missed, label + ': ' + key + ' causes add up');
+        Object.keys(b.causeKind).forEach(k => assert.ok(KINDS.includes(k), label + ': known kind ' + k));
+      });
   }
   sides.forEach(s =>
     assert.equal(
@@ -219,13 +226,28 @@ function consistent(r, label) {
   assert.equal(r50.causes['not-attempted:no-trigger:move'], 2, 'held and far at 50 m');
   assert.equal(r26.openAtEnd, 0);
   /* #879 3h: the density tables. */
-  assert.deepEqual(r26.byNearest, {
-    '<5m': { episodes: 21, inCover: 1, inStation: 2, died: 1, missed: 17 }
-  });
+  {
+    const near = r26.byNearest['<5m'];
+    assert.deepEqual(Object.keys(r26.byNearest), ['<5m']);
+    assert.deepEqual(
+      [near.episodes, near.inCover, near.inStation, near.died, near.missed],
+      [21, 1, 2, 1, 17]
+    );
+    assert.deepEqual(near.causeKind, r26.causeKind, '#879 3i: the one bin holds every miss, split by kind');
+    assert.equal(sum(near.causes), 17);
+  }
   assert.deepEqual(Object.keys(r26.byCandidates), ['2-3']);
   assert.deepEqual(Object.keys(r26.byNearestType), ['crater'], 'the nearest candidate is the hole');
   assert.deepEqual(r26.candidateTypes, { hedge: 42, crater: 21 }, 'candidates summed by type');
-  assert.deepEqual(r50.byNearest['26-50m'], { episodes: 1, inCover: 0, inStation: 0, died: 0, missed: 1 });
+  assert.deepEqual(r50.byNearest['26-50m'], {
+    episodes: 1,
+    inCover: 0,
+    inStation: 0,
+    died: 0,
+    missed: 1,
+    causeKind: { 'not-attempted': 1 },
+    causes: { 'not-attempted:no-trigger:move': 1 }
+  });
   assert.equal(r50.byNearestType.wall.episodes, 1);
   assert.equal(r50.byCandidates['1'].episodes, 1);
   consistent(r26, 'stub 26m');
