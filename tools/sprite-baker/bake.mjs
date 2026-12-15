@@ -22,7 +22,7 @@ const require = createRequire(import.meta.url);
 const LIB = require('./library.js');
 globalThis.window = globalThis;
 require(path.join(repo, 'battle/modules/53-fbx-clip-table.js'));
-const CLIP_FILES = globalThis.BattleFbxClips.clips;
+const CLIP_FILES = Object.assign({}, globalThis.BattleFbxClips.clips, LIB.extraClips || {});
 
 const arg = (n, d) => {
   const i = process.argv.indexOf('--' + n);
@@ -104,6 +104,12 @@ const page0 = fs
       ...battleScripts.map(s => '/' + s)
     ]
       .map(s => `<script src="${s}"></script>`)
+      /* Baker-only clips (library.js extraClips) join the table before the backend reads it. */
+      .map(t =>
+        /53-fbx-clip-table\.js/.test(t)
+          ? t + '\n<script>Object.assign(BattleFbxClips.clips, BraidSpriteLibrary.extraClips || {});</script>'
+          : t
+      )
       .join('\n')
   );
 

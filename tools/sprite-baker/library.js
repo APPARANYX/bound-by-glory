@@ -151,8 +151,24 @@
       span: 4.8
     };
   });
+  /* Clips the battle's table (battle/modules/53-fbx-clip-table.js) does not use, added for baking only:
+     bake.mjs puts them into BattleFbxClips.clips before the backend loads, so the game's table and clip pack
+     are unchanged. key -> [Assets/animations file, loops]; not looping, so the hips keep their travel. */
+  var EXTRA = {
+    proneRollRight: ['Rifle Prone Rolling Right - Prone Roll', 0],
+    rollLeftAim: ['Rolling Left While Aiming Rifle - Roll Left', 0]
+  };
+  /* Prone rolls (Ivan 2026-12-15, #977 7749148003), a player-only Lab action. Auditioned against the Game Blend
+     versions (US / GE, last frame against prone-idle, hips aligned): Rifle Prone Rolling Right IoU 0.72 / 0.91
+     (blend 0.63 / 0.74); Rolling Left While Aiming Rifle 0.72 / 0.91 (blend 0.72 / 0.89, a tilted rifle at its
+     start). Both start and end face-down prone, roll over the back with the rifle in both hands, and carry the
+     hips 1.0 m right / 1.1 m left with under 0.02 m forward drift: the authentic left clip, no mirror. span 4.8:
+     the frame follows his hips (root offsets per frame). */
+  L['prone-roll-right'] = { key: 'proneRollRight', stance: 'prone', path: 'direct', mode: 'once', span: 4.8 };
+  L['prone-roll-left'] = { key: 'rollLeftAim', stance: 'prone', path: 'direct', mode: 'once', span: 4.8 };
   return {
     clips: L,
+    extraClips: EXTRA,
     factions: { us: { label: 'US paratrooper, M1 Garand' }, ge: { label: 'German paratrooper, Kar98k' } },
     SECTOR: SECTOR,
     POC: ['idle', 'walk', 'crouch-walk', 'prone-crawl', 'aim', 'reload'],
