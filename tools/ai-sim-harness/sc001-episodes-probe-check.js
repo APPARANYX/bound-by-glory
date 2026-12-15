@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-/* scripts/probes/sc001-episodes.js (#879 3c, 3d, 3h, 3i): Kit's SC-001 proxy as a probe. An episode starts for a live man with
+/* scripts/probes/sc001-episodes.js (#879 3c, 3d, 3h, 3i, unlock-single dig): Kit's SC-001 proxy as a probe. An episode starts for a live man with
    a target, not in cover, not embarked, with a usable slot in reach at 26 m and 50 m, and after 10 s ends in cover, at
    his building station, dead or with one cause; a man who never ran take-cover is classed by what held him. A stub
    world drives one man into each outcome and each holder; then the squad Skills Lab under the real tactical
@@ -320,6 +320,36 @@ const lab = both.episodes.byRadius['50m'];
 assert.ok(lab.episodes > 0 && lab.inCover > 0, 'fixture: episodes, some in cover: ' + JSON.stringify(lab));
 consistent(lab, 'lab 50m');
 consistent(both.episodes.byRadius['26m'], 'lab 26m');
+/* #879 unlock-single dig: an episode that ends search-failed:unlock-single carries the gate that held his nearest
+   one-gate candidate (the lone lab man staged 6 m past his wall, as in cover-eligibility-probe-check). */
+{
+  const w = range('labMode=soldier&labRole=rifleman', { controller: true });
+  w.lab.configure({ targetDistanceM: 35, coverOffsetM: 0 });
+  w.lab.reset();
+  const man = w.sim.rosterOf('us')[0];
+  if (!w.root.BattleTacticalController.controls(w.sim, man.squad))
+    w.root.BattleModules.runHook('onBattleStart', w.sim, {});
+  man.root.position.z = -6;
+  w.root.BattleModules.unitsFor = s => [].concat(s.rosterOf('us') || [], s.rosterOf('ge') || []);
+  new Function('window', PROBE)(w.root);
+  const P = w.root.BattleProbes['sc001-episodes'];
+  P.start(w.sim);
+  let acc = 0;
+  for (let i = 0; i < 400; i++) {
+    w.lab.advance(1);
+    acc += 0.15;
+    if (acc >= 1 - 1e-9) {
+      acc -= 1;
+      P.sample(w.sim);
+    }
+  }
+  const r = P.report(w.sim).byRadius['26m'];
+  assert.ok(
+    r.causes['search-failed:unlock-single:behind-order-line'] > 0,
+    'the gate is named: ' + JSON.stringify(r.causes)
+  );
+  consistent(r, 'staged 26m');
+}
 console.log(
   'sc001-episodes-probe-check: OK (lab 50 m: ' +
     lab.episodes +
