@@ -180,6 +180,18 @@
   /* Climbing a trench edge (body.climb, 0.6 s in, 1.0 s out): he goes over in a crouch (prone stays prone),
      and grows or shrinks between the trench scale and full size, as the procedural figure does. */
   var TRENCH = 0.9;
+  /* On-screen size (Ivan 2026-12-15, #905 7738715061): the baked man is drawn at the procedural figure's
+     visible size, not at true metres. Measured at the same scale, stance, facing and unit (tools: body
+     pixels after a 6 cm opening, so the rifle barrel does not count; US and GE averaged), the procedural body
+     covers 1.53x the baked one's linear size standing, 1.22x crouched and 1.14x prone. ?atlasTrue=1 draws true
+     metres for comparison. Pivot, root offset, shadow and muzzle all scale with it; collision and the
+     selection ring are untouched. */
+  var SIZE = /[?&]atlasTrue=1\b/.test(search)
+    ? { stand: 1, crouch: 1, prone: 1 }
+    : { stand: 1.53, crouch: 1.22, prone: 1.14 };
+  function sizeOf(stance) {
+    return SIZE[stance] || SIZE.stand;
+  }
   function climbOf(body, now) {
     var c = body.climb;
     if (!c || now == null || now >= c.until || now < c.from) return null;
@@ -209,6 +221,7 @@
       r = resolve(fac, ch),
       s = sheet(fac, r.name),
       mul = (body.build || 1) * (cl ? cl.mul : body.inTrench ? TRENCH : 1),
+      base = mul,
       facing = !body.moving && body.aimHeading != null ? body.aimHeading : body.heading || 0,
       F = atlas.factions[fac];
     if (!F.clips[r.name]) {
@@ -219,7 +232,10 @@
       /* The shadow follows the pose: during a stance change, the stance he is nearer to. */
       var tm = /^(\w+)-to-(\w+)$/.exec(r.name),
         st0 = tm ? (r.ch.p < 0.5 ? tm[1] : tm[2]) : b.stance || 'stand';
-      var out = { s: s, k: pick(s.clip, r.ch), facing: facing, mul: mul, stance: st0 };
+      var size = tm
+        ? sizeOf(tm[1]) + (sizeOf(tm[2]) - sizeOf(tm[1])) * Math.max(0, Math.min(1, r.ch.p))
+        : sizeOf(b.stance || 'stand');
+      var out = { s: s, k: pick(s.clip, r.ch), facing: facing, mul: base * size, stance: st0 };
       last[body.id] = out;
       return out;
     }
@@ -228,9 +244,9 @@
     stats.pending++;
     var st = b.stance || 'stand',
       idle = sheet(fac, st === 'stand' ? 'idle' : st + '-idle');
-    if (idle) return { s: idle, k: 0, facing: facing, mul: mul, stance: st, held: true };
+    if (idle) return { s: idle, k: 0, facing: facing, mul: base * sizeOf(st), stance: st, held: true };
     var l = last[body.id];
-    if (l) return { s: l.s, k: l.k, facing: facing, mul: mul, stance: l.stance, held: true };
+    if (l) return { s: l.s, k: l.k, facing: facing, mul: l.mul, stance: l.stance, held: true };
     stats.fellBack++; // nothing baked ready for him yet: the procedural figure, this frame only
     return null;
   }
@@ -254,6 +270,27 @@
         t.img = bm;
       });
     return t;
+  }
+  /* His muzzle flash at the baked rifle's muzzle (the sheet records it per frame), in the procedural flash's
+     colour and size. */
+  function flash(ctx, fr, x, y, scale) {
+    var c = fr.s.clip,
+      m = c.muzzle && c.muzzle[fr.k];
+    if (!m) return;
+    var f = (Math.max(scale, MIN_PX / 2.6) / atlas.pxPerMetre) * fr.mul,
+      root = (c.root && c.root[fr.k]) || [0, 0],
+      u = Math.max(scale, MIN_PX / 2.6);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(fr.facing);
+    ctx.translate((m[0] - root[0]) * f, (m[1] - root[1]) * f);
+    ctx.fillStyle = '#ffe6a1';
+    ctx.beginPath();
+    ctx.moveTo(-0.07 * u, 0);
+    ctx.lineTo(0, -0.42 * u);
+    ctx.lineTo(0.07 * u, 0);
+    ctx.fill();
+    ctx.restore();
   }
   function drawShadow(ctx, fr, x, y, scale, solid) {
     var sh = SH[fr.stance] || SH.stand,
@@ -310,6 +347,7 @@
     if (layer !== 'body') drawShadow(ctx, fr, x, y, scale, solid);
     if (layer !== 'shadow') {
       blit(ctx, fr.s, fr.k, x, y, scale, fr.facing, fr.mul);
+      if (body.flash > 0) flash(ctx, fr, x, y, scale);
       stats.drawn++;
     }
     return true;
@@ -388,7 +426,7 @@
       y,
       scale,
       body.heading || 0,
-      (body.build || 1) * (body.inTrench ? 0.9 : 1)
+      (body.build || 1) * (body.inTrench ? 0.9 : 1) * sizeOf('prone')
     );
     return true;
   }
