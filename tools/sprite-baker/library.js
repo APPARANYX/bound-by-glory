@@ -104,6 +104,24 @@
     });
   });
   L['crouch-run-back'] = { key: 'crouchRun4', stance: 'crouch', path: 'direct', mode: 'distance' };
+  /* Aiming while he walks (Ivan 2026-12-15, item 3): the battle's own state machine, the rifle up (aim over the
+     upper body) on the walk family in each sector, so the legs and the shouldered rifle are the 3D battle's own
+     blend. dir: the sector he steps toward, the root moved that way while he faces forward. */
+  [
+    ['aim-walk', 'walk', 'stand'],
+    ['crouch-aim-walk', 'crouch', 'crouch']
+  ].forEach(function (f) {
+    for (var d = 0; d < 8; d++)
+      L[f[0] + (d === 0 ? '' : d === 4 ? '-back' : '-' + SECTOR[d])] = {
+        key: f[1] + d,
+        stance: f[2],
+        path: 'state',
+        move: true,
+        aim: true,
+        dir: d,
+        mode: 'distance'
+      };
+  });
 
   // Deaths, direct, once; a falling man needs a wider frame (same scale).
   [

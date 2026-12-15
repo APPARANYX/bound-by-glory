@@ -78,7 +78,11 @@
             dt = dur / N;
           if (spec.aim) state.aimPoint = { x: 0, y: 1.2, z: 50 };
           var step = function () {
-            if (spec.move) root.position.z += speed * dt;
+            if (spec.move) {
+              var dirA = ((spec.dir || 0) * Math.PI) / 4; // sector, clockwise from his forward (+Z; his right is +X)
+              root.position.x += Math.sin(dirA) * speed * dt;
+              root.position.z += Math.cos(dirA) * speed * dt;
+            }
             if (spec.aim) state.aimPoint = { x: root.position.x, y: 1.2, z: root.position.z + 50 };
             soldier.moving = !!spec.move;
             soldier.animationBinding.update(soldier, state, dt);
