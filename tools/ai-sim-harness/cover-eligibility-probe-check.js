@@ -154,6 +154,50 @@ assert.ok(t.late.qualified >= t.outcome.selected, 'each selected search had a qu
     'one census bin per no-candidate search'
   );
 }
+/* #879 unlock-single dig: the lone lab man staged 6 m past his wall toward the enemy, calm, so the wall's slots lie
+   more than 10 m behind him on his goal axis and the order line alone holds them. Every unlock-single search names the
+   gate that held its nearest one-gate candidate, once. With the wall's shape given a notch over its whole length,
+   every such slot reads as a hedge firing-gap slot. */
+function stagedUnlock(notched) {
+  const w = range('labMode=soldier&labRole=rifleman', { controller: true });
+  w.lab.configure({ targetDistanceM: 35, coverOffsetM: 0 });
+  w.lab.reset();
+  const man = w.sim.rosterOf('us')[0];
+  if (!w.root.BattleTacticalController.controls(w.sim, man.squad))
+    w.root.BattleModules.runHook('onBattleStart', w.sim, {});
+  man.root.position.z = -6;
+  if (notched)
+    for (const fp of w.sim.obstacles.__physicalFootprints || [])
+      if (fp.shape === 'obb') fp.notches = [{ u0: -50, u1: 50, top0: 0, top1: 0 }];
+  new Function('window', PROBE)(w.root);
+  const P = w.root.BattleProbes['cover-eligibility'];
+  P.start(w.sim);
+  for (let i = 0; i < 120; i++) w.lab.advance(1);
+  return P.report(w.sim).total;
+}
+{
+  const u = stagedUnlock(false),
+    best = u.unlockSingleBest,
+    total = Object.values(best).reduce((a, g) => a + g.searches, 0);
+  assert.ok(u.searchClass['unlock-single'] > 0, 'fixture: unlock-single searches');
+  assert.equal(total, u.searchClass['unlock-single'], 'one gate per unlock-single search');
+  assert.ok(best['behind-order-line'].searches > 0, 'the order line holds the slots behind him');
+  for (const [gate, g] of Object.entries(best)) {
+    for (const k of ['byType', 'margin', 'distance'])
+      assert.equal(
+        Object.values(g[k]).reduce((a, b) => a + b, 0),
+        g.searches,
+        gate + ': one ' + k + ' per search'
+      );
+    assert.equal(g.gapSlots, 0, gate + ': no gap slots on this wall');
+  }
+  assert.ok(
+    Object.keys(best['behind-order-line'].margin).every(k => k !== 'n/a'),
+    'the order line fails by a distance'
+  );
+  const v = stagedUnlock(true).unlockSingleBest;
+  for (const [gate, g] of Object.entries(v)) assert.equal(g.gapSlots, g.searches, gate + ': all gap slots');
+}
 console.log(
   'cover-eligibility-probe-check: OK (' +
     t.searches +

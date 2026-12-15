@@ -972,6 +972,43 @@
         out.push('behind-order-line');
       return out;
     }
+    /* #879 unlock-single dig (observe-only, take-cover's probe tally only): for a candidate one geometric gate alone
+       refuses, the gate, the slot's cover type, whether it is a hedge firing-gap slot (its along-axis position lies in
+       a notch of its shape, #879 3g), how far it fails that gate in metres (behind the order line past its allowance,
+       nearer the enemy than the minimum, farther from the leader's anchor than 18 m; null for the forward guard) and
+       its distance from him. Pure reads. */
+    function singleFail(s, battle, pt, target, opts, gate) {
+      var p = posOf(s),
+        t = posOf(target),
+        slot = pt.slot || {},
+        fp = slot.shape,
+        gap = false,
+        margin = null;
+      if (fp && fp.notches && fp.notches.length) {
+        var ux = isFinite(+fp.ux) ? +fp.ux : 1,
+          uz = +fp.uz || 0,
+          l = Math.hypot(ux, uz) || 1,
+          along = ((pt.x - fp.x) * ux + (pt.z - fp.z) * uz) / l;
+        for (var i = 0; i < fp.notches.length && !gap; i++)
+          if (along >= fp.notches[i].u0 && along <= fp.notches[i].u1) gap = true;
+      }
+      if (gate === 'behind-order-line') {
+        var ax = opts.notBehind.axis;
+        margin = -((pt.x - p.x) * ax.x + (pt.z - p.z) * ax.z) - opts.notBehind.allow;
+      } else if (gate === 'target-too-close')
+        margin = (opts.minEnemyDistance || 12) - dist(pt.x, pt.z, t.x, t.z);
+      else if (gate === 'leader-anchor-limit') {
+        var anchor = s.orderDestination || (s.squad && s.squad.orderAnchor);
+        margin = anchor ? dist(pt.x, pt.z, anchor.x, anchor.z) - 18 : null;
+      }
+      return {
+        gate: gate,
+        type: String(pt.type || slot.type || '?'),
+        gap: gap,
+        margin: margin,
+        distance: pt.distance
+      };
+    }
     function findCover(s, battle, opts) {
       opts = opts || {};
       var cooc = null;
@@ -1128,6 +1165,9 @@
           if (!fails.length) cooc.geometricPass++;
           else if (fails.length === 1) {
             bumpCount(cooc.single, fails[0]);
+            /* #879 unlock-single dig: the nearest candidate held by one gate alone, what it is and how far it fails. */
+            var one = singleFail(s, battle, candidates[k], target, opts, fails[0]);
+            if (!cooc.singleBest || one.distance < cooc.singleBest.distance) cooc.singleBest = one;
             /* W1 reach: how far behind him, on his goal axis, the nearest slot held only by the order line lies. */
             if (fails[0] === 'behind-order-line') {
               var ax = opts.notBehind.axis,

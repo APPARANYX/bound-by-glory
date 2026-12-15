@@ -35,7 +35,10 @@
    hedge; gapAngle bins the angle between the slot's facing and the threat; gapSees counts, per gap width (0.8, 1.2,
    2.0 m) and slot position ('behind': the slot where it is; 'in-gap': standing in the gap on the hedge's
    centreline), those a gap centred on the slot would let see the threat; blockedLateGap counts the blocked-late
-   searches with such a candidate ('searches') and, per variant, those any candidate would rescue. */
+   searches with such a candidate ('searches') and, per variant, those any candidate would rescue.
+   #879 unlock-single dig: unlockSingleBest, per gate, the unlock-single searches whose nearest one-gate candidate that
+   gate held: its cover type, how many were hedge firing-gap slots, how far it failed the gate (0-1, 1-3, 3-6, 6-10,
+   10 m+; n/a for the forward guard) and how far it lay from him. */
 (function (root) {
   var c;
   function bump(map, key, n) {
@@ -70,6 +73,7 @@
       gapAngle: {},
       gapSees: {},
       blockedLateGap: { searches: 0 },
+      unlockSingleBest: {},
       selectedType: {},
       selectedHeight: {}
     });
@@ -184,6 +188,19 @@
       if (cls) bump(r.underFireClass, cls);
     }
   }
+  function marginBin(m) {
+    return m == null
+      ? 'n/a'
+      : m <= 1
+        ? '0-1m'
+        : m <= 3
+          ? '1-3m'
+          : m <= 6
+            ? '3-6m'
+            : m <= 10
+              ? '6-10m'
+              : '10m+';
+  }
   function classOf(r, cc, out) {
     if (!cc) return null;
     Object.keys(cc.late).forEach(function (k) {
@@ -205,6 +222,25 @@
       singles.forEach(function (k) {
         bump(r.unlockBy, k);
       });
+      /* #879 unlock-single dig: the nearest candidate one gate alone held, per gate. */
+      var b1 = cc.singleBest;
+      if (b1) {
+        var g = (r.unlockSingleBest[b1.gate] = r.unlockSingleBest[b1.gate] || {
+          searches: 0,
+          byType: {},
+          gapSlots: 0,
+          margin: {},
+          distance: {}
+        });
+        g.searches++;
+        bump(g.byType, b1.type);
+        if (b1.gap) g.gapSlots++;
+        bump(g.margin, marginBin(b1.margin));
+        bump(
+          g.distance,
+          b1.distance < 5 ? '<5m' : b1.distance < 15 ? '5-15m' : b1.distance < 26 ? '15-26m' : '26-50m'
+        );
+      }
       return 'unlock-single';
     }
     if (pairs.length) {
