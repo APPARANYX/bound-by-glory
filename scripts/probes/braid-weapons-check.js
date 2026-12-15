@@ -88,6 +88,27 @@ check("each role carries its side's arm; the medic none", () => {
   assert.equal(Weapons.issue(1, 0).magazine, 5);
 });
 
+check('BRAID issues the agreed RPMs and only overrides cadence from the shared profiles', () => {
+  const main = mainGameTable();
+  const targets = [
+    [[50, null], [204, 480], [60, null], [144, 700]],
+    [[15, null], [204, 1200], [54, 750], [144, 550]]
+  ];
+  for (const side of [0, 1])
+    for (const role of [0, 1, 2, 3]) {
+      const mine = Weapons.issue(side, role);
+      const shared = main.profileStats(Weapons.ROLE_KIND[role], side ? 'ge' : 'us');
+      const [aimed, cyclic] = targets[side][role];
+      assert.ok(Math.abs(mine.rof * 60 - aimed) < 1e-9, mine.model + ' aimed');
+      if (cyclic === null) assert.equal(mine.cyclic, undefined, mine.model + ' not automatic');
+      else assert.ok(Math.abs(mine.cyclic * 60 - cyclic) < 1e-9, mine.model + ' automatic');
+      for (const field in shared) {
+        if (!['rof', 'cyclic'].includes(field))
+          assert.deepEqual(mine[field], plain(shared[field]), mine.model + ' ' + field);
+      }
+    }
+});
+
 check(
   'hitScale: the rifle is 1; an SMG near it close in, far under it at 100 m; a bipod tightens the MG',
   () => {
@@ -218,7 +239,7 @@ check('stats.weapons counts rounds, hits and kills by model (both arms)', () => 
   }
 });
 
-// Aimed rounds at a man who went down or died since the tick began (village-7-3v3 to 170 s).
+// Aimed rounds at a man who went down or died since the tick began (village 3v3 to 170 s).
 function burstOnDown(opts) {
   let battle = null,
     down = new Set(),
@@ -251,15 +272,14 @@ function burstOnDown(opts) {
 }
 
 check('burstStop: a burst fires no round at a man its earlier rounds put down', () => {
-  const on = burstOnDown({});
-  assert.ok(on.aimed > 100, 'aimed rounds: ' + on.aimed);
+  // Seed 1 reproduces the original symptom at the #973 rates. Hold everything
+  // but the stop rule fixed so the negative control actually exercises it.
+  const opts = { seed: 1, sightReact: false, aimSettle: false };
+  const on = burstOnDown({ ...opts, burstStop: true });
+  const off = burstOnDown({ ...opts, burstStop: false });
+  assert.ok(on.aimed > 100 && off.aimed > 100, 'both arms fired aimed rounds');
   assert.deepEqual(on.bad, [], 'rounds at a man just down');
-  /* The same battle with the old burst (burstStop:false): the MG 42 fires on at the man he downed.
-     Without the reaction and aim times too, the battle the fix was found in. */
-  assert.ok(
-    burstOnDown({ burstStop: false, sightReact: false, aimSettle: false }).bad.length > 0,
-    'burstStop:false keeps firing'
-  );
+  assert.ok(off.bad.length > 0, 'burstStop:false keeps firing');
 });
 
 check('every death is one kill: an enemy kill or a friendly kill, never both', () => {

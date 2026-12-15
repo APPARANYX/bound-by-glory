@@ -2137,16 +2137,32 @@
       /* A burst lasts while he keeps firing it: a tick with none of its
          rounds (no target, turned off it, a friend in the lane) ends it. */
       if (b.burstLeft && b.burstAt < time - dt * 1.5) endBurst(b);
-      if (!it.fire || b.reload > 0 || b.cooldown > 0 || b.ammo <= 0 || b.role === ROLE.medic) return;
+      var playerDash = it.fire === 3 && it.move && it.mode === 'dash',
+        heldAuto = it.fire === 3 && !playerDash && b.reload <= 0 && b.ammo > 0 && b.weapon && playerAuto(b.weapon);
+      // Only a continuous, eligible trigger hold carries a round's fractional tick.
+      if (!heldAuto && b.playerAutoAt !== undefined) b.playerAutoAt = undefined;
+      if (!it.fire || b.reload > 0 || b.ammo <= 0 || b.role === ROLE.medic) return;
+      if (b.cooldown > 0 && (!heldAuto || b.playerAutoAt === undefined)) return;
       // The player's trigger: a round down the bore, no target and no AI fire rules.
       if (it.fire === 3) {
-        // BRAID's rule for every man: sprinting, he does not fire.
-        if (it.move && it.mode === 'dash') return;
-        playerRound(b, it);
-        /* His weapon's own rate (weapons): an automatic drawn on full auto
-           cycles while the trigger is held (no faster than a round a tick),
-           anything else one aimed round each 1 / rof s. */
-        if (b.weapon) b.cooldown = playerAuto(b.weapon) ? 1 / b.weapon.cyclic : 1 / b.weapon.rof;
+        if (playerDash) return;
+        if (heldAuto) {
+          // Keep the exact deadline, not a cooldown rounded up by every shot.
+          // More than one round may be due at the same simulation step.
+          var interval = 1 / b.weapon.cyclic,
+            shot = 0;
+          if (b.playerAutoAt === undefined) b.playerAutoAt = time;
+          while (b.playerAutoAt <= time + 1e-9 && b.ammo > 0) {
+            playerRound(b, it, shot * interval);
+            b.playerAutoAt += interval;
+            shot++;
+          }
+          b.cooldown = Math.max(0, b.playerAutoAt - time);
+          if (b.ammo <= 0) b.playerAutoAt = undefined;
+        } else {
+          playerRound(b, it);
+          if (b.weapon) b.cooldown = 1 / b.weapon.rof;
+        }
         return;
       }
       // aimSettle: his rifle still swinging onto his aim, or settling on it.
@@ -2366,7 +2382,7 @@
     }
     /* A round leaves his rifle: what every shot costs and shows (the AI's
        and the player's alike). */
-    function spendRound(b, target, tx, tz, quiet) {
+    function spendRound(b, target, tx, tz, quiet, audioDelay) {
       // Test hook (audits only): the shot exactly as fired. Never set by the lab.
       if (opts.onShot) opts.onShot(b, target, tx, tz);
       // Actual execution feedback, not an intention: the squad token uses it
@@ -2381,7 +2397,9 @@
       weaponStat(b).shots++;
       if (!quiet) rt.noise(b.x, b.z, b.side, 145, true);
       effects.push({ kind: 'shot', x: b.x, z: b.z, tx: tx, tz: tz, side: b.side, from: b.id, life: 0.09 });
-      sound({ kind: 'fire', x: b.x, z: b.z, tx: tx, tz: tz, side: b.side, role: b.role, from: b.idx });
+      var fireSound = { kind: 'fire', x: b.x, z: b.z, tx: tx, tz: tz, side: b.side, role: b.role, from: b.idx };
+      if (audioDelay) fireSound.delay = audioDelay;
+      sound(fireSound);
       if (b.ammo <= 0) {
         b.reload = b.weapon ? b.weapon.reloadTime : b.role === ROLE.gunner ? 3.4 : 2.5;
         b.burstLeft = 0;
@@ -2461,7 +2479,7 @@
         v = rng.next();
       return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
     }
-    function playerRound(b, it) {
+    function playerRound(b, it, audioDelay) {
       var spread =
         (PLAYER_SPREAD *
           (it.steady ? 1 : 2) *
@@ -2540,7 +2558,7 @@
       }
       var tx = b.x + ux * end,
         tz = b.z + uz * end;
-      spendRound(b, null, tx, tz);
+      spendRound(b, null, tx, tz, false, audioDelay);
       // Rounds cracking past: an enemy within 3 m of its path is pinned.
       for (var q = 0; q < on.length; q++) {
         var w = on[q].o;
