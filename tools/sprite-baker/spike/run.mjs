@@ -46,7 +46,11 @@ page.on('console', m => console.log('console:', m.text().slice(0, 200)));
 await page.route('http://bake.local/**', async r => {
   const p = decodeURIComponent(new URL(r.request().url()).pathname);
   const f = p.startsWith('/spike/') ? path.join(here, p.slice(7)) : path.join(repo, p);
-  const type = f.endsWith('.html') ? 'text/html' : f.endsWith('.js') ? 'text/javascript' : 'application/octet-stream';
+  const type = f.endsWith('.html')
+    ? 'text/html'
+    : f.endsWith('.js')
+      ? 'text/javascript'
+      : 'application/octet-stream';
   try {
     await r.fulfill({ body: fs.readFileSync(f), contentType: type });
   } catch (e) {

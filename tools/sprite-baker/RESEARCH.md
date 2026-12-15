@@ -14,16 +14,16 @@ Ivan's full 19:09 EST spec hasn't reached this thread yet. Anything below that d
 
 ## What the repo already has
 
-| What | Where | Use for the baker |
-|---|---|---|
-| Rigged soldier models | `Assets/soldiers/*.fbx`. `us-paratrooper.fbx` is the battle's default US model (`battle/modules/53-fbx-soldier-backend.js:61`). | Source mesh. It has 66 bones and is about 100 units tall as imported. |
-| Weapons | `Assets/weapons/m1-garand.fbx` (prepared by `tools/prepare-weapon-model.py`, barrel along +Z) | Source weapon. |
-| Clip library | `Assets/animations/*.fbx` (Mixamo rifle set), plus `prepared-clips.bin` | Animation source. |
-| Clip table | `battle/modules/53-fbx-clip-table.js` (`BattleFbxClips`) | Names the clips the game plays: idle, aim, crouch, prone, prone forward and back, fire, reload, and 8-way walk, run, sprint and crouch families. |
-| Grip calibration | `battle/modules/52-fbx-weapon-calibration.js` (`WEAPON_POINTS['m1-garand.fbx']`, per-model overrides, Motion Lab sidecars) | Puts the Garand in the hands exactly as the game does. |
-| Retarget and pose | `52-fbx-model-retarget.js`, `52-fbx-render-pose.js`, `53-fbx-soldier-backend.js` (`BattleFbxSoldier.modelClip`, `.grips`, `.speeds`) | Clip retargeting and the per-clip ground speed needed for distance-driven playback. |
-| Motion Lab | `labs/fbx-animation-lab.html` | It already imports with Babylon 9.27.1 and normalises the model to 1.80 m. Its notes say calibration is only valid if import goes through the same FBX loader as the battle. |
-| Fallback renderer | `braid/sprites.js` | Procedural canvas figures, cached 24-pose cycles driven by distance. It has to keep working when baked sheets are missing. |
+| What                  | Where                                                                                                                                | Use for the baker                                                                                                                                                            |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rigged soldier models | `Assets/soldiers/*.fbx`. `us-paratrooper.fbx` is the battle's default US model (`battle/modules/53-fbx-soldier-backend.js:61`).      | Source mesh. It has 66 bones and is about 100 units tall as imported.                                                                                                        |
+| Weapons               | `Assets/weapons/m1-garand.fbx` (prepared by `tools/prepare-weapon-model.py`, barrel along +Z)                                        | Source weapon.                                                                                                                                                               |
+| Clip library          | `Assets/animations/*.fbx` (Mixamo rifle set), plus `prepared-clips.bin`                                                              | Animation source.                                                                                                                                                            |
+| Clip table            | `battle/modules/53-fbx-clip-table.js` (`BattleFbxClips`)                                                                             | Names the clips the game plays: idle, aim, crouch, prone, prone forward and back, fire, reload, and 8-way walk, run, sprint and crouch families.                             |
+| Grip calibration      | `battle/modules/52-fbx-weapon-calibration.js` (`WEAPON_POINTS['m1-garand.fbx']`, per-model overrides, Motion Lab sidecars)           | Puts the Garand in the hands exactly as the game does.                                                                                                                       |
+| Retarget and pose     | `52-fbx-model-retarget.js`, `52-fbx-render-pose.js`, `53-fbx-soldier-backend.js` (`BattleFbxSoldier.modelClip`, `.grips`, `.speeds`) | Clip retargeting and the per-clip ground speed needed for distance-driven playback.                                                                                          |
+| Motion Lab            | `labs/fbx-animation-lab.html`                                                                                                        | It already imports with Babylon 9.27.1 and normalises the model to 1.80 m. Its notes say calibration is only valid if import goes through the same FBX loader as the battle. |
+| Fallback renderer     | `braid/sprites.js`                                                                                                                   | Procedural canvas figures, cached 24-pose cycles driven by distance. It has to keep working when baked sheets are missing.                                                   |
 
 ## Renderer choice
 
@@ -46,6 +46,7 @@ PLAYWRIGHT_CORE=<playwright-core/index.mjs> CHROME=<chromium> node tools/sprite-
 ```
 
 What it showed:
+
 - Babylon 9.27.1 runs on WebGL2 in headless Chromium, on SwiftShader (Vulkan).
 - `us-paratrooper.fbx` imports with 1 mesh and 1 skeleton (66 bones). `m1-garand.fbx` imports as 1 mesh.
 - The 256×256 PNG is byte-identical across two runs.
