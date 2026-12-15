@@ -36,6 +36,67 @@
     SHELL_HOLE_HEIGHT = 0.55,
     SHELL_HOLE_COVER = 0.4,
     SHELL_HOLE_PASSAGE = 1.6;
+  /* TEST-ONLY PILOT, never merged (#976, Ivan via Kit, 2026-12-15): ?coverPatch=1 adds one fixed patch of low and medium
+     cover on one exposed German approach of one map, us-defend seed '12' at page defaults (the 5 km front-lines map,
+     scenario strategic-lines-23a5fa5b): along road-7, 140-185 m from the centre-line objective obj-7, where the Germans
+     walk after their 180 m dismount. Twelve items, six low stone walls (4 m x 0.5 m, 1.05 m, set across the approach
+     so their far face shelters from obj-7) and six shell holes (rim 1.3 m, 0.55 m), in four rows 15 m apart at 10 m
+     either side of the road centre and 22 m on the side away from road-9. No hedges. Each item passes the #414 rule
+     (exact footprint, 1.6 m passage, roads, flag corridors, building keepout) or is omitted and counted; no RNG draw.
+     Placed after everything else, so no earlier draw, id or decision moves. Off (the default), nothing runs; on any
+     other map the plan is empty and nothing is placed. */
+  var COVER_PATCH = /[?&]coverPatch=1(?:&|#|$)/.test((root.location && root.location.search) || ''),
+    COVER_PATCH_SCENARIO = 'strategic-lines-23a5fa5b',
+    COVER_PATCH_ROWS = [140, 155, 170, 185],
+    COVER_PATCH_PASSAGE = 1.6,
+    lastCoverPatch = null;
+  /* The planned items for a scenario, or null when it is not the pilot's map. Pure: reads the scenario only. */
+  function coverPatchPlan(scenario) {
+    if (!scenario || scenario.id !== COVER_PATCH_SCENARIO) return null;
+    var objective = (scenario.objectives || []).filter(function (o) {
+        return o.id === 'strategic-obj-7';
+      })[0],
+      road = (scenario.roads || []).filter(function (r) {
+        return r.id === 'strategic-road-7';
+      })[0];
+    if (!objective || !road) return null;
+    var far = road.fromObjectiveId === objective.id ? { x: road.bx, z: road.bz } : { x: road.ax, z: road.az },
+      len = Math.hypot(far.x - objective.x, far.z - objective.z) || 1,
+      ux = (far.x - objective.x) / len,
+      uz = (far.z - objective.z) / len,
+      nx = -uz,
+      nz = ux,
+      /* A wall's long axis (cos rot, -sin rot) lies across the approach, along the normal. */
+      wallRot = Math.atan2(-nz, nx),
+      pattern = [
+        ['wall', 'crater', 'crater'],
+        ['crater', 'wall', 'wall']
+      ],
+      lats = [-10, 10, -22],
+      items = [];
+    COVER_PATCH_ROWS.forEach(function (d, row) {
+      lats.forEach(function (lat, col) {
+        items.push({
+          id: 'patch-' + row + '-' + col,
+          kind: pattern[row % 2][col],
+          d: d,
+          lat: lat,
+          x: objective.x + ux * d + nx * lat,
+          z: objective.z + uz * d + nz * lat,
+          rot: wallRot
+        });
+      });
+    });
+    return {
+      scenarioId: scenario.id,
+      objectiveId: objective.id,
+      roadId: road.id,
+      origin: { x: objective.x, z: objective.z },
+      axis: { x: ux, z: uz },
+      normal: { x: nx, z: nz },
+      items: items
+    };
+  }
   /* Mature Normandy bocage ranges from tall bank-and-growth masses to roughly 15 ft / 4.57 m.
      Height varies once per generated hedge run; every 3 m terrain-following render chunk in that
      run gets the same height so the runtime coalescer's one LOS/nav/ballistic volume stays exactly
@@ -735,6 +796,54 @@
       }
     }
 
+    /* TEST-ONLY PILOT (?coverPatch=1, see COVER_PATCH): the fixed patch, last, through the #414 rule. */
+    if (COVER_PATCH) {
+      var patchPlan = coverPatchPlan(scenario),
+        patch = { on: true, plan: patchPlan, placed: [], omitted: [] };
+      (patchPlan ? patchPlan.items : []).forEach(function (it) {
+        var wall = it.kind === 'wall',
+          candidate = wall
+            ? rectFootprint(it.x, it.z, 2, 0.25, it.rot)
+            : { shape: 'circle', x: it.x, z: it.z, radius: 1.3, placementRadius: 1.8 },
+          bound = wall ? Math.hypot(2, 0.25) : 1.8;
+        if (pointBlockedByBuilding(it.x, it.z, bound))
+          return patch.omitted.push({ id: it.id, why: 'building' });
+        if (!placementAllowed(candidate, COVER_PATCH_PASSAGE))
+          return patch.omitted.push({ id: it.id, why: 'placement' });
+        if (wall) {
+          var pw = addObb(it.x, it.z, 2, 0.25, it.rot, 'wall', it.id);
+          place(
+            buildWallStub(scene, it.x, visualHeight(it.x, it.z), it.z, 4, it.rot, visualHeight),
+            it.x,
+            it.z
+          );
+          for (var pv = -2; pv <= 2; pv += 4)
+            addObstacle(
+              it.x + Math.cos(it.rot) * pv,
+              it.z - Math.sin(it.rot) * pv,
+              1.6,
+              0.5,
+              1.05,
+              'wall',
+              pw.id
+            );
+        } else {
+          var ph = addCircle(it.x, it.z, 1.3, 'crater', it.id);
+          ph.placementRadius = 1.8;
+          place(buildShellHole(scene, it.x, visualHeight(it.x, it.z), it.z, 1.3, visualHeight), it.x, it.z);
+          addObstacle(it.x, it.z, 1.5, SHELL_HOLE_COVER, SHELL_HOLE_HEIGHT, 'crater', ph.id);
+        }
+        patch.placed.push({ id: it.id, kind: it.kind, x: it.x, z: it.z, d: it.d, lat: it.lat });
+      });
+      lastCoverPatch = patch;
+      root.GTLog(
+        '[TERRAIN] TEST-ONLY cover patch: ' +
+          (patchPlan
+            ? patch.placed.length + ' placed, ' + patch.omitted.length + ' omitted on ' + patchPlan.scenarioId
+            : 'not this map, nothing placed')
+      );
+    }
+
     obstacles.__physicalFootprints = physical;
     obstacles.__physicalVersion = 4;
 
@@ -779,6 +888,12 @@
     hedgeChunk: HEDGE_CHUNK,
     shellHoles: function () {
       return SHELL_HOLES;
+    },
+    /* TEST-ONLY PILOT: the patch plan for a scenario (null off the pilot's map), and what the last scatter placed
+       (null when ?coverPatch=1 is absent). */
+    coverPatchPlan: coverPatchPlan,
+    coverPatch: function () {
+      return lastCoverPatch;
     },
     footprintOverlap: footprintOverlap,
     placementClear: placementClear,
