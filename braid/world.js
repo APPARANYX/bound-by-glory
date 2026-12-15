@@ -2008,7 +2008,13 @@
     /* sightReact: when each enemy he sees came into his sight. A sighting
        broken for more than SIGHT_LOST s starts again, and makes him a man
        seen before (sightKnown). */
-    var SIGHT_REACT_S = 0.7, // s: the main game's rifleman recognition (engagement.js REACT)
+    /* SIGHT_SCALE (Ivan 2026-12-15, #958 headless retune): the main game's
+       full recognition held fire long enough that, with breakReach, men
+       stayed under fire and stuck/frozen rose past bounds (stuck +14%,
+       frozen +19% on the standard set). A quarter of it keeps a reaction
+       before aimed fire and clears the bounds (#958 sweep, S6). */
+    var SIGHT_SCALE = 0.25,
+      SIGHT_REACT_S = 0.7 * SIGHT_SCALE, // s: the main game's rifleman recognition (engagement.js REACT), scaled
       SIGHT_PREWARNED = 0.55, // engagement.js PREWARNED_REACT
       SIGHT_LOST = 1; // s out of his sight that makes the next sighting a fresh one
     function sighting(b) {

@@ -6,7 +6,7 @@
  *   node scripts/probes/braid-aim-time-check.js
  *
  * 1. sightReact: an aimed round goes only to a man the shooter has had in
- *    sight for his recognition time (0.7 s times his react, 0.55 of it for
+ *    sight for his recognition time (0.7 s x SIGHT_SCALE 0.25 times his react, 0.55 of it for
  *    a man seen before); none on the tick of a fresh sighting.
  * 2. aimSettle: no AI round within AIM_SETTLE s a radian of a swing of the
  *    body of more than 60 degrees.
@@ -32,7 +32,7 @@ function check(name, fn) {
 const SECONDS = 170,
   DT = 0.1,
   LOST = 1, // s out of sight that makes a sighting fresh (world.js SIGHT_LOST)
-  REACT = 0.7 * 0.55, // the shortest recognition, before his own react multiplier
+  REACT = 0.7 * 0.25 * 0.55, // the shortest recognition (world.js SIGHT_REACT_S x SIGHT_PREWARNED), before his own react multiplier
   SETTLE = 0.35, // s a radian (world.js AIM_SETTLE)
   ON = 0.2; // rad: on his aim
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
