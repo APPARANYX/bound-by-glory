@@ -93,25 +93,23 @@ for (const [file, url] of [
   const f = path.join(here, 'spike', file);
   if (!fs.existsSync(f)) fs.writeFileSync(f, Buffer.from(await (await fetch(url)).arrayBuffer()));
 }
-const page0 = fs
-  .readFileSync(path.join(here, 'bake.html'), 'utf8')
-  .replace(
-    '<!-- SCRIPTS -->',
-    [
-      '/spike/babylon.js',
-      '/spike/loaders.js',
-      '/tools/sprite-baker/library.js',
-      ...battleScripts.map(s => '/' + s)
-    ]
-      .map(s => `<script src="${s}"></script>`)
-      /* Baker-only clips (library.js extraClips) join the table before the backend reads it. */
-      .map(t =>
-        /53-fbx-clip-table\.js/.test(t)
-          ? t + '\n<script>Object.assign(BattleFbxClips.clips, BraidSpriteLibrary.extraClips || {});</script>'
-          : t
-      )
-      .join('\n')
-  );
+const page0 = fs.readFileSync(path.join(here, 'bake.html'), 'utf8').replace(
+  '<!-- SCRIPTS -->',
+  [
+    '/spike/babylon.js',
+    '/spike/loaders.js',
+    '/tools/sprite-baker/library.js',
+    ...battleScripts.map(s => '/' + s)
+  ]
+    .map(s => `<script src="${s}"></script>`)
+    /* Baker-only clips (library.js extraClips) join the table before the backend reads it. */
+    .map(t =>
+      /53-fbx-clip-table\.js/.test(t)
+        ? t + '\n<script>Object.assign(BattleFbxClips.clips, BraidSpriteLibrary.extraClips || {});</script>'
+        : t
+    )
+    .join('\n')
+);
 
 const { chromium } = await import(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 /* Single-process flags: in a locked-down Linux sandbox the multi-process renderer never starts. */
