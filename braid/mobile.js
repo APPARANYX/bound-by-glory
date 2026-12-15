@@ -142,7 +142,9 @@
        right, one press one roll, from a settled prone. The clips (tools/sprite-baker/library.js: Rolling Left
        While Aiming Rifle, Rifle Prone Rolling Right) carry his hips sideways along LAT, metres at 24 even steps
        over dur (the US bake; GE within 0.03 m). The world moves him there through its own movement and walls
-       (it.roll: the pace for this tick), so a wall stops the roll short; the clip plays to its end. */
+       (it.roll: the point on that path now), so a wall stops the roll short; the clip plays to its end.
+       The roll is drawn only by the sprite atlas (?spriteAtlas=1): with the atlas off the procedural figure
+       shows the world's sideways move and no roll. */
     PRONE_ROLL = PLAYER && /[?&]proneRoll=(1|on|true)(&|$)/i.test(location.search),
     ROLL = {
       right: {
@@ -174,6 +176,12 @@
     DESK_HINT =
       'Keys: WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn (click the map to take it, Esc gives it back) · left fire · right steady · wheel view reach · G grenade · C crouch · Z prone · F dress / drag · P next · V exit',
     TURN_LEAD = 0.5; // rad: how far his turn may run ahead of his body (he turns slowest lying down)
+  // ?proneRoll=1: the roll keys in the controls toast.
+  if (PRONE_ROLL) {
+    DESK_HINT += ' · Q / E roll (prone)';
+    PLAYER_PAD_HINT += ' · D-pad left / right roll (prone)';
+    FPS_PAD_HINT += ' · D-pad left / right roll (prone)';
+  }
   // The player camera: the top-down FPS view turns the controls with him (lab.js playerCamera).
   function fpsCam(c) {
     return !!(c.playerCamera && c.playerCamera() === 'fps');
@@ -453,6 +461,7 @@
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
     desk.fire = desk.aim = false;
     if (pl && pl.adsZoomed) c.zoom(1 / ADS_ZOOM);
+    letGo();
     c.release();
     playing = false;
     pl = null;
@@ -558,6 +567,7 @@
       if (nx) {
         if (pl.adsZoomed) c.zoom(1 / ADS_ZOOM);
         var keep = pl.battle;
+        letGo();
         touchRelease();
         pl = freshPlayer(pl.side);
         pl.battle = keep;
@@ -582,6 +592,7 @@
           got = c.next(side);
         if (got) {
           var kept = pl.battle;
+          letGo();
           touchRelease();
           pl = freshPlayer(side);
           pl.battle = kept;
@@ -607,6 +618,7 @@
     pl.modeWas = mode;
     if (pl.hp != null && m.hp < pl.hp - 0.5) rumble(pad, 230, 0.85, 0.65); // hit
     pl.hp = m.hp;
+    pl.body = m; // the body his rise and roll marks are on (letGo clears them when he leaves it)
 
     /* Prone roll (?proneRoll=1): a press of Q / E (D-pad left / right) from a settled prone rolls him one roll
        sideways, square to the way he faces. While it lasts he keeps his facing, and stance keys, the stand-up
@@ -913,6 +925,15 @@
       pl.padHold = true; // an L3 held through the cancel must be released before it counts again
     }
     touch.run = false;
+  }
+  /* Leaving his man (exit, the next soldier, his man down): a rise or roll in progress ends with him, so no
+     render mark stays on a body the player no longer drives (review #979). */
+  function letGo() {
+    if (pl && pl.body) {
+      endRise(pl.body);
+      endRoll(pl.body);
+      pl.body = null;
+    }
   }
   // The roll is over (played out, or he is no longer prone): the renderer's marks go with it.
   function endRoll(m) {

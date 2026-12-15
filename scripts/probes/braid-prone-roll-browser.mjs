@@ -425,6 +425,42 @@ for (const [side, fac] of [
       `${b0.st}: ${[...new Set(log.map(q => q.sheet))].join(',')}, moved ${Math.hypot(last.x - b0.x, last.z - b0.z).toFixed(2)}`
     );
   }
+  /* Leaving his man mid-roll (review #979): P (the next soldier) and V (exit), 0.4 s into a roll, leave no roll
+     marks on the body he left. */
+  for (const [key, what] of [
+    ['p', 'the next soldier'],
+    ['v', 'exit']
+  ]) {
+    if (key === 'v' || (await p.evaluate(() => window.braidLab.controls.player().body.stance)) !== 'prone') {
+      if (!(await p.evaluate(() => window.braidMobile.playing()))) {
+        await p.keyboard.press('p');
+        await p.waitForTimeout(800);
+      }
+      await p.keyboard.press('z');
+      await p.waitForTimeout(2500);
+    }
+    const id = await p.evaluate(() => window.braidLab.controls.player().body.id);
+    await p.keyboard.press('e');
+    await p.waitForTimeout(400);
+    const during = await p.evaluate(id => window.braidLab.battle().bodies[id].rollAt != null, id);
+    await p.keyboard.press(key);
+    await p.waitForTimeout(300);
+    const left = await p.evaluate(id => {
+      const b = window.braidLab.battle().bodies[id];
+      return {
+        rollAt: b.rollAt,
+        rollDur: b.rollDur,
+        rollSide: b.rollSide,
+        rollHeading: b.rollHeading,
+        riseAt: b.riseAt
+      };
+    }, id);
+    check(
+      `${fac}, ${what} mid-roll: no roll marks stay on the man he left`,
+      during && Object.values(left).every(v => v == null),
+      `rolling before: ${during}; after: ${JSON.stringify(left)}`
+    );
+  }
   check(`${fac}: no page errors`, errors.length === 0, errors.join(' | '));
   await browser.close();
 }
