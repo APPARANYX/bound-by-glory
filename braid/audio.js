@@ -210,7 +210,7 @@
     }
 
     /* ---- events from the world ---- */
-    function gunshot(e, L, n) {
+    function gunshot(e, L, n, speed) {
       var model = WEAPON[e.side][e.role] || WEAPON[e.side][0],
         w = 'weapon.' + model,
         d = distTo(L, e.x, e.z),
@@ -219,11 +219,13 @@
       var t = Math.max(0, Math.min(1, (d - 70) / 75)),
         gn = Math.cos((t * Math.PI) / 2),
         gf = Math.sin((t * Math.PI) / 2);
+      var delay = e.delay ? e.delay / (speed > 0 ? speed : 1) : 0;
       if (gn > 0.01)
-        play(pick(list(w, 'fire'), n), base * gn * linear(d, NEAR.max, NEAR.rolloff), e, L, { d: d });
+        play(pick(list(w, 'fire'), n), base * gn * linear(d, NEAR.max, NEAR.rolloff), e, L, { d: d, delay: delay });
       if (gf > 0.01)
         play(pick(list(w, 'fireDistant'), n + 1), base * gf * linear(d, FAR.max, FAR.rolloff), e, L, {
-          d: d
+          d: d,
+          delay: delay
         });
       // A round passing close by the listener: supersonic crack, or the
       // whiz of a pistol-calibre SMG round.
@@ -244,7 +246,8 @@
             L,
             {
               d: perp,
-              noDelay: true
+              noDelay: true,
+              delay: delay
             }
           );
         }
@@ -460,7 +463,7 @@
       for (var k = start; k < list0.length; k++) {
         var e = list0[k],
           n = e.seq;
-        if (e.kind === 'fire') gunshot(e, L, n);
+        if (e.kind === 'fire') gunshot(e, L, n, speed);
         else if (e.kind === 'impact') impact(e, L, n);
         else if (e.kind === 'flesh') flesh(e, L, n);
         else if (e.kind === 'throw') {

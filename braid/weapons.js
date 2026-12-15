@@ -1,11 +1,12 @@
 /* The weapons BRAID's men carry: each side's issued arm for each squad role.
  *
- * The numbers are the main game's, not new ones: battle/weapons.js (STATS per
+ * The base profiles are the main game's: battle/weapons.js (STATS per
  * kind, PROFILES per side, sourced there from FM 23-5/23-45/23-55 and the
  * German manuals) with the practical ranges and combat groups that
  * battle/modules/10-effective-ranges.js sets on the kinds. They are copied
  * here because that file needs Babylon to load; the probe
- * scripts/probes/braid-weapons-check.js fails if the copies drift.
+ * scripts/probes/braid-weapons-check.js fails if the copies drift. BRAID's
+ * issued rate overrides below are its own balance targets (issue #973).
  *
  * What BRAID reads from them:
  *   magazine, reloadTime  rounds before a reload, and its length (s)
@@ -172,6 +173,15 @@
       }
     }
   };
+  // BRAID cadence targets in rounds/minute (#973). Only the listed field is overridden;
+  // the main profile, magazine, reload, burst length, and post-burst pause stay intact.
+  var BRAID_CADENCE_RPM = {
+    'm1-garand': { rof: 50 },
+    'm1-carbine': { rof: 60 },
+    kar98k: { rof: 15 },
+    thompson: { cyclic: 700 },
+    mp40: { cyclic: 550 }
+  };
   /* BRAID's squad roles (tactics/core ROLE: rifleman 0, gunner 1, scout 2,
      sergeant 3, medic 4) to the main game's kinds; the medic is unarmed.
      The same map as braid/audio.js WEAPON. */
@@ -202,6 +212,8 @@
     var w = kindStats(kind),
       over = PROFILES[SIDES[side] || 'us'][kind] || {};
     for (var k in over) w[k] = over[k];
+    var cadence = BRAID_CADENCE_RPM[w.model];
+    if (cadence) for (var field in cadence) w[field] = cadence[field] / 60;
     w.kind = kind;
     w.auto = !!(w.cyclic > 0 && w.burst);
     return w;
