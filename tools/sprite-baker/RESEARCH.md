@@ -103,3 +103,9 @@ node tools/sprite-baker/sync.mjs [--dry-run]
   - **37 of the clip's 91 tracks find no target.** They are the leg chains, which the FBX loader routes through `__fbx_inheritScale` helper nodes. So a plain name-matched import doesn't animate the legs.
   - **The render is still blank once the real root (`__fbx_root__`) is scaled to 1.80 m.** Framing and culling still need fixing.
   - **Decision for the next step:** drive the pose through the battle's own clip pipeline (`52-fbx-clip-converter.js` `convertClip`, `sourceRig`, `52-fbx-model-retarget.js`) instead of the raw import. That's what the 3D battle plays, so the sprites match it. The raw import was only a shortcut.
+- **2026-12-15, `spike/walk.html`: posing works through the battle's own backend.**
+  - **Setup:** the page loads `battle/core-runtime.js`, `battle/soldier.js` and every `battle/modules/5[23]-fbx-*.js` module, read-only and unedited. `BattleFbxSoldier.load(scene)` loads 118 clips onto the 66-bone rig in about 2.3 s. `BattleSoldierModel.createSoldier(scene, 'us', 'rifleman')` gives the paratrooper.
+  - **Driving the clip:** the soldier is moved forward at the clip's own ground speed, which is 1.53 m/s for `walk0`. Each frame calls `animationBinding.update(soldier, state, duration/N)`, exactly as the battle drives him. Frames come after a warm-up of 3 cycles.
+  - **Output:** top-down orthographic on the left, side view on the right (`ref/walk0-f2of8-top-side.png`).
+  - **Correction to `7867a1e4`:** that commit message calls the frames deterministic, but they weren't. `52-fbx-animation-state.js` and `soldier.js` call `Math.random`. The page now seeds `Math.random` and stubs `performance.now` before any script loads. Since then, 8 of 8 frames are byte-identical across two runs.
+  - **Next:** the Garand isn't equipped yet (`soldier.weapon` is unset), and he needs to face each heading. Pixel scale and heading count are still open, waiting on the spec.
