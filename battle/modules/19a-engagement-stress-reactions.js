@@ -34,6 +34,16 @@
   var FLED_RELOAD_CLEAR = !/[?&]fledReloadClear=0(?:&|#|$)/i.test(
     typeof location !== 'undefined' ? location.search || '' : ''
   );
+  /* #879 3j (#955: flee was the largest reason men with usable cover under 5 m missed it; #959 measure): a man who
+     breaks first bolts into the nearest usable slot within FLEE_COVER.reach that shelters him from his trouble and does
+     not take him more than FLEE_COVER.toward closer to it (the cover owner's candidates, claimed as kind 'flee'). He
+     goes to ground there and stays down while fire is on him; once he has been down FLEE_COVER.holdMin with no fire on
+     him, or FLEE_COVER.holdMax in all, he runs on to his refuge as before. Not reaching it (stuck) sends him on too.
+     The flee reaction keeps owning his move. ?fleeToCover=0 runs straight to the refuge. */
+  var FLEE_TO_COVER = !/[?&]fleeToCover=(?:0|off|false)(?:&|#|$)/i.test(
+      typeof location !== 'undefined' ? location.search || '' : ''
+    ),
+    FLEE_COVER = { reach: 6, toward: 1, arrived: 0.5, holdMin: 4, holdMax: 30 };
   if (root._engagementStressReactions) return;
 
   /* Factory: the module calls it itself at load time with engagement.js's ctx (see above). */
@@ -287,6 +297,16 @@
        time-limit force score, BattleCommanderDoctrine.forceUnits) no longer sees him until a
        retreating squad takes him back in (releaseFled restores him). */
       s.countsForElimination = false;
+      /* #879 3j: cover a few metres off first, if there is some. */
+      var slot = FLEE_TO_COVER ? fleeCoverSlot(s, battle) : null,
+        C = root.BattleCoverPositions;
+      if (slot && C.reserve && C.reserve(s, battle, slot.slot, 'flee')) {
+        e.fledPhase = 'cover';
+        e.fleeCover = { x: slot.x, z: slot.z, slotId: slot.slotId };
+        e.fleeCoverAt = null;
+        e.refugeBest = dist(posOf(s).x, posOf(s).z, slot.x, slot.z);
+        e.refugeAt = battle.time;
+      }
       relief('fled', s, battle, {});
       telemetry(battle, 'decision-fled', {
         faction: s.faction,
@@ -294,6 +314,32 @@
         squad: sq ? sq.id : null,
         weaponLeft: !s.weapon
       });
+    }
+    /* #879 3j: the nearest usable slot that would shelter him from his trouble without taking him toward it. */
+    function fleeCoverSlot(s, battle) {
+      var C = root.BattleCoverPositions,
+        th = trouble(s, battle);
+      if (!C || !C.candidates || !th) return null;
+      var p = posOf(s),
+        dMe = dist(p.x, p.z, th.x, th.z),
+        list = C.candidates(s, battle, th, FLEE_COVER.reach) || [],
+        best = null;
+      for (var i = 0; i < list.length; i++) {
+        var q = list[i];
+        if (dist(q.x, q.z, th.x, th.z) < dMe - FLEE_COVER.toward) continue;
+        if (!best || q.distance < best.distance) best = q;
+      }
+      return best;
+    }
+    function leaveFleeCover(s, battle, why) {
+      var e = state(s),
+        C = root.BattleCoverPositions;
+      if (C && C.release) C.release(s, battle, 'flee');
+      e.fleeCover = null;
+      e.fleeCoverAt = null;
+      e.fledPhase = 'run';
+      e.refuge = null;
+      noteAct(s, 'flee', 'cover-' + why);
     }
     function goHome(s, battle, why) {
       var e = state(s),
@@ -393,6 +439,36 @@
       s.state = 'retreat';
       s.setUp = false;
       if (e.state !== 'flee') transition(s, battle, 'flee', 0, 'fled');
+      if (e.fledPhase === 'cover') {
+        var fc = e.fleeCover;
+        if (!fc) e.fledPhase = 'run';
+        else if (e.fleeCoverAt == null) {
+          if (runTo(s, battle, fc, FLEE_COVER.arrived, true)) {
+            if (dist(p.x, p.z, fc.x, fc.z) > FLEE_COVER.arrived + 0.05) leaveFleeCover(s, battle, 'stuck');
+            else {
+              e.fleeCoverAt = now;
+              noteAct(s, 'flee', 'cover');
+            }
+          }
+          if (e.fledPhase === 'cover') return;
+        } else {
+          var E = root.BattleEngagement,
+            fire = !!(E && E.underFireNow && E.underFireNow(s, battle)),
+            down = now - e.fleeCoverAt;
+          if ((down >= FLEE_COVER.holdMin && !fire) || down >= FLEE_COVER.holdMax)
+            leaveFleeCover(s, battle, fire ? 'timeout' : 'lull');
+          else {
+            move(s, battle, { x: p.x, z: p.z }, 'flee');
+            (REFUGE_HOLD ? ctx.commitStanceRespectHold : commitStance)(
+              s,
+              battle,
+              proneRole(s) ? 'prone' : 'crouch',
+              1.0
+            );
+            return;
+          }
+        }
+      }
       if (e.fledPhase === 'run') {
         if (!e.refuge) pickRefuge(s, battle);
         if (!runTo(s, battle, e.refuge, T.FLEE_ARRIVED, true)) return;
