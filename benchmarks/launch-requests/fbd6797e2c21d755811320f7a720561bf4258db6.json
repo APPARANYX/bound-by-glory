@@ -1,0 +1,17 @@
+{
+  "branch": "work/benchmark-launch/pr918-causal-on",
+  "launch_parent_sha": "519d64295040bc362c3ae5fd180178313caf684a",
+  "launch_sha": "fbd6797e2c21d755811320f7a720561bf4258db6",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "archive/benchmark-source/519d64295040bc362c3ae5fd180178313caf684a",
+  "request": {
+    "benchmark": "causal",
+    "query": "strategicInterception=0",
+    "ref": "claude/414-work-placement",
+    "seconds": "600",
+    "seeds": "20"
+  },
+  "schema_version": 1,
+  "source_ref": "claude/414-work-placement",
+  "source_sha_at_archive": null
+}
