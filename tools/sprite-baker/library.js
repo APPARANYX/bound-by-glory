@@ -89,6 +89,22 @@
     'flee-enter': { key: 'reactionFleeEnter', stance: 'stand', path: 'direct', mode: 'once' },
     'flee-run': { key: 'reactionFleeRun', stance: 'stand', path: 'direct', mode: 'distance' }
   };
+  /* Strafes and diagonals (Ivan 2026-12-15): the battle's 8-way families, sector 0..7 clockwise from his
+     facing (0 forward, 2 right, 4 back, 6 left). Forward (0) and back (4) are above; sprint stays forward only.
+     The runtime picks the sector from his ground velocity against the way he faces (aim when he has one). */
+  var SECTOR = { 1: 'fwd-right', 2: 'right', 3: 'back-right', 5: 'back-left', 6: 'left', 7: 'fwd-left' };
+  [
+    ['walk', 'walk', 'stand'],
+    ['run', 'run', 'stand'],
+    ['crouch-walk', 'crouch', 'crouch'],
+    ['crouch-run', 'crouchRun', 'crouch']
+  ].forEach(function (f) {
+    Object.keys(SECTOR).forEach(function (d) {
+      L[f[0] + '-' + SECTOR[d]] = { key: f[1] + d, stance: f[2], path: 'direct', mode: 'distance' };
+    });
+  });
+  L['crouch-run-back'] = { key: 'crouchRun4', stance: 'crouch', path: 'direct', mode: 'distance' };
+
   // Deaths, direct, once; a falling man needs a wider frame (same scale).
   [
     'deathFront',
@@ -120,6 +136,7 @@
   return {
     clips: L,
     factions: { us: { label: 'US paratrooper, M1 Garand' }, ge: { label: 'German paratrooper, Kar98k' } },
+    SECTOR: SECTOR,
     POC: ['idle', 'walk', 'crouch-walk', 'prone-crawl', 'aim', 'reload'],
     SPAN: 3.2
   };
