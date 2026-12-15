@@ -86,6 +86,7 @@ function consistent(r, label) {
 /* 1. Stub world: cover potential is good (0.5) only at x >= 100; every man but 'far' has a slot in reach at 26 m. */
 {
   let calls = 0,
+    skillCalls = 0,
     summaries = 0;
   const before = () => calls++,
     occupied = new Map(),
@@ -113,7 +114,8 @@ function consistent(r, label) {
       BattleTacticalCoveredManeuver: {
         summary: sq => (summaries++, { pendingCover: sq.id === 'window' })
       },
-      BattleCoverEligibilityObserver: before
+      BattleCoverEligibilityObserver: before,
+      BattleSoldierSkillObserver: () => skillCalls++
     },
     foe = { dead: false },
     open = { id: 'window' },
@@ -137,7 +139,12 @@ function consistent(r, label) {
       picks: man('picks', 0, { state: 'engage' }),
       searches: man('searches', 0, { state: 'engage' }),
       gated: man('gated', 0, { state: 'engage' }),
-      held: man('held', 0, { state: 'move', transition: { reason: 'controller hold' } }),
+      held: man(
+        'held',
+        0,
+        { state: 'move', transition: { reason: 'controller hold' } },
+        { target: { dead: false, root: { position: { x: 0, z: 80 } } } }
+      ),
       far: man('far', 0, { state: 'move', moveReason: 'formation' }),
       rider: man('rider', 0, { state: 'engage' }),
       covered: man('covered', 100, { state: 'engage' }),
@@ -176,6 +183,15 @@ function consistent(r, label) {
     if (t === 4) O(M.searches, 'search', 'none', { outcome: 'none', cooc: { candidates: 0 } });
     if (t >= 1 && t <= 3) O(M.gated, 'pre-gate', 'cadence');
     if (t === 5) O(M.gated, 'pre-gate', 'reloading');
+    /* #879 no-trigger measure: the skill tick ran for held, saw no threat and chose nothing. */
+    if (t >= 1)
+      root.BattleSoldierSkillObserver(
+        M.held,
+        sim,
+        'march',
+        { personalContact: false, ownCover: false },
+        null
+      );
     /* He walks to his window for 6 s, then occupies it. */
     if (t === 6) occupied.set('walks', 6);
     P.sample(sim);
@@ -185,6 +201,10 @@ function consistent(r, label) {
     r50 = rep.byRadius['50m'];
   assert.equal(root.BattleCoverEligibilityObserver, before, 'the report restores the observer it chained');
   assert.equal(calls, 8, 'the observer installed before keeps every call');
+  assert.equal(skillCalls, 10, 'the skill observer installed before keeps every call too');
+  assert.equal(typeof root.BattleSoldierSkillObserver, 'function');
+  assert.equal(root.BattleSoldierSkillObserver(), 10, 'and the report restores it');
+  assert.deepEqual(r26.noTriggerTargetM, { '50-100m': 1 }, "held's target was 80 m off");
   assert.ok(summaries <= 11 * 2, 'one covered-maneuver summary per squad per sample: ' + summaries);
   assert.equal(
     r26.episodes,
@@ -204,7 +224,7 @@ function consistent(r, label) {
     'left-slot:rage': 1,
     'search-failed:blocked-late': 1,
     'pre-gated:reloading': 1,
-    'not-attempted:no-trigger:move': 1,
+    'not-attempted:no-trigger:move:no-contact': 1,
     'not-attempted:reaction:cower': 1,
     'not-attempted:withdraw': 1,
     'not-attempted:pinned': 1,
@@ -223,7 +243,12 @@ function consistent(r, label) {
     'not-attempted': 10
   });
   assert.equal(r26.notAttemptedStates['move controller hold'], 1, 'the state label is kept');
-  assert.equal(r50.causes['not-attempted:no-trigger:move'], 2, 'held and far at 50 m');
+  assert.equal(r50.causes['not-attempted:no-trigger:move:no-contact'], 1, 'held at 50 m');
+  assert.equal(
+    r50.causes['not-attempted:no-trigger:move:no-skill-tick'],
+    1,
+    'far at 50 m: no skill tick reached him'
+  );
   assert.equal(r26.openAtEnd, 0);
   /* #879 3h: the density tables. */
   {
@@ -246,7 +271,7 @@ function consistent(r, label) {
     died: 0,
     missed: 1,
     causeKind: { 'not-attempted': 1 },
-    causes: { 'not-attempted:no-trigger:move': 1 }
+    causes: { 'not-attempted:no-trigger:move:no-skill-tick': 1 }
   });
   assert.equal(r50.byNearestType.wall.episodes, 1);
   assert.equal(r50.byCandidates['1'].episodes, 1);
@@ -349,6 +374,47 @@ consistent(both.episodes.byRadius['26m'], 'lab 26m');
     'the gate is named: ' + JSON.stringify(r.causes)
   );
   consistent(r, 'staged 26m');
+}
+/* #879 no-trigger measure, Engagement's side: BattleSoldierSkillObserver receives, each soldier-skill tick, the facts
+   object select saw and select's choice, and attaching it changes nothing in the squad lab. */
+{
+  function labRun(withHook) {
+    const w = range('labMode=squad', { controller: true }),
+      seen = { calls: 0, keys: null, ids: {} };
+    if (withHook)
+      w.root.BattleSoldierSkillObserver = (s, b, drill, facts, id) => {
+        seen.calls++;
+        seen.keys = Object.keys(facts).sort();
+        seen.ids[id || 'none'] = (seen.ids[id || 'none'] || 0) + 1;
+      };
+    for (let i = 0; i < 300; i++) w.lab.advance(1);
+    const end = w.sim._roster.us
+      .concat(w.sim._roster.ge)
+      .map(m => [
+        m.id,
+        +m.root.position.x.toFixed(6),
+        +m.root.position.z.toFixed(6),
+        m.eng && m.eng.state,
+        m.hp
+      ]);
+    return { seen, end };
+  }
+  const hooked = labRun(true),
+    bare = labRun(false);
+  assert.deepEqual(hooked.end, bare.end, 'the skill observer is observe-only');
+  assert.ok(hooked.seen.calls > 0, 'it is called');
+  assert.deepEqual(hooked.seen.keys, [
+    'movingTask',
+    'orderAhead',
+    'ownCover',
+    'personalContact',
+    'reacting',
+    'receivedRetreat'
+  ]);
+  assert.ok(
+    hooked.seen.ids['take-cover'] > 0,
+    'it sees take-cover chosen: ' + JSON.stringify(hooked.seen.ids)
+  );
 }
 console.log(
   'sc001-episodes-probe-check: OK (lab 50 m: ' +

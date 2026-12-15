@@ -26,6 +26,11 @@
    byNearestType give episodes, in cover, in station, died and missed per bin; candidateTypes sums the candidates by
    cover type. #879 3i: every byNearest and byNearestType bin (and per side) also splits its missed episodes by
    causeKind and keeps their top causes, so the ceiling at <5 m can be read by cause.
+   #879 no-trigger measure: a not-attempted:no-trigger:<state> episode also names why the soldier-skill tick did not
+   run take-cover, the commonest reason in his window from Engagement's observe-only BattleSoldierSkillObserver
+   (chained as below): moving-task, reacting, regroup, follow-direction, take-cover-before-gates (take-cover ran and
+   returned before its gates: own cover held or resumed), no-contact (no combat threat and no own cover), no-skill,
+   or no-skill-tick (the tick never ran for him); noTriggerTargetM bins his target's distance at the start.
    The take-cover events come from Engagement's observe-only BattleCoverEligibilityObserver, which this probe chains
    (any observer already installed, such as the cover-eligibility probe's, keeps receiving every call). */
 (function (root) {
@@ -38,7 +43,10 @@
     perR,
     events,
     mine,
-    prev;
+    prev,
+    skillEvents,
+    mineSkill,
+    prevSkill;
   function bump(map, key, n) {
     map[key] = (map[key] || 0) + (n == null ? 1 : n);
   }
@@ -109,7 +117,29 @@
   }
   /* Chain onto whatever observer is installed now; re-checked each sample in case a later probe replaced it. The
      runner starts every probe before the first step, so at most that first 0.15 s step's calls miss this one. */
+  /* #879 no-trigger measure: Engagement's observe-only BattleSoldierSkillObserver reports the facts each soldier-skill
+     tick gave BattleSoldierSkills.select and what it chose. Chained like the cover observer. */
+  function skillReason(drill, f, id) {
+    if (f.movingTask) return 'moving-task';
+    if (f.reacting) return 'reacting';
+    if (f.receivedRetreat) return 'regroup';
+    if (id === 'follow-direction') return 'follow-direction';
+    if (id === 'take-cover') return 'take-cover-before-gates';
+    if (!f.personalContact && !f.ownCover) return 'no-contact';
+    return 'no-skill';
+  }
+  function observeSkill(s, battle, drill, facts, id) {
+    if (typeof prevSkill === 'function') prevSkill(s, battle, drill, facts, id);
+    var list = skillEvents.get(s);
+    if (!list) skillEvents.set(s, (list = []));
+    list.push({ t: +battle.time || 0, reason: skillReason(drill, facts || {}, id) });
+    while (list.length && list[0].t < (+battle.time || 0) - FOLLOW_S - 2) list.shift();
+  }
   function install() {
+    if (root.BattleSoldierSkillObserver !== mineSkill) {
+      prevSkill = root.BattleSoldierSkillObserver;
+      root.BattleSoldierSkillObserver = mineSkill;
+    }
     if (root.BattleCoverEligibilityObserver === mine) return;
     prev = root.BattleCoverEligibilityObserver;
     root.BattleCoverEligibilityObserver = mine;
@@ -208,6 +238,11 @@
       bump(r.causeKind, outcome.split(':')[0]);
       bump(side.causeKind, outcome.split(':')[0]);
       if (outcome.indexOf('not-attempted:') === 0) bump(r.notAttemptedStates, commonest(ep.states));
+      /* #879 no-trigger measure: how far his target was when the episode began. */
+      if (outcome.indexOf('not-attempted:no-trigger:') === 0 && ep.targetM != null) {
+        var m = ep.targetM;
+        bump(r.noTriggerTargetM, m < 50 ? '<50m' : m < 100 ? '50-100m' : m < 200 ? '100-200m' : '200m+');
+      }
     }
   }
   function ownBound(e) {
@@ -257,7 +292,16 @@
       return 'pre-gated:' + commonest(g);
     }
     if (gates.cadence) return 'pre-gated:cadence';
-    return 'not-attempted:' + commonest(ep.held);
+    var held = commonest(ep.held);
+    /* #879 no-trigger measure: why the skill tick did not run take-cover, the commonest reason in his window. */
+    if (String(held).indexOf('no-trigger:') === 0) {
+      var why = {};
+      (skillEvents.get(s) || []).forEach(function (x) {
+        if (x.t >= ep.at - 1e-6 && x.t <= ep.at + FOLLOW_S + 1e-6) bump(why, x.reason);
+      });
+      held += ':' + (commonest(why) || 'no-skill-tick');
+    }
+    return 'not-attempted:' + held;
   }
   (root.BattleProbes = root.BattleProbes || {})['sc001-episodes'] = {
     every: 1,
@@ -272,6 +316,7 @@
           causeKind: {},
           causes: {},
           notAttemptedStates: {},
+          noTriggerTargetM: {},
           timeToCover: {},
           byCandidates: {},
           byNearest: {},
@@ -284,6 +329,9 @@
       events = new Map();
       mine = observe;
       prev = null;
+      skillEvents = new Map();
+      mineSkill = observeSkill;
+      prevSkill = null;
       install();
     },
     sample: function (sim) {
@@ -331,7 +379,18 @@
             cands = C && C.candidates ? C.candidates(s, sim, s.target, q.R) : [];
           if (!cands || !cands.length) continue;
           q.last.set(s, now);
-          var fresh = { at: now, states: {}, held: {}, density: density(cands) };
+          var fresh = {
+            at: now,
+            states: {},
+            held: {},
+            density: density(cands),
+            targetM: s.target.root
+              ? Math.hypot(
+                  s.target.root.position.x - s.root.position.x,
+                  s.target.root.position.z - s.root.position.z
+                )
+              : null
+          };
           /* The episode keeps Kit's proxy's start; a man already holding his station ends it at once. */
           if (inStation(s)) {
             close(q.r, fresh, s, sim, 'in-station');
@@ -367,6 +426,7 @@
           });
       });
       if (root.BattleCoverEligibilityObserver === mine) root.BattleCoverEligibilityObserver = prev || null;
+      if (root.BattleSoldierSkillObserver === mineSkill) root.BattleSoldierSkillObserver = prevSkill || null;
       return c;
     }
   };
