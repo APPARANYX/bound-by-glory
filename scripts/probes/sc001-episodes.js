@@ -21,6 +21,11 @@
                              a moving task), bound-lease:<move|cover>, covered-maneuver (an open window claims every
                              man of the squad), regroup, follow-direction, or no-trigger:<state>. It is the probe's
                              reading, not a hook. notAttemptedStates keeps the state and reason labels.
+   #879 3h, density against selections: at each episode's start, his candidates are counted and typed and the nearest
+   measured; byCandidates (1, 2-3, 4-7, 8-15, 16+), byNearest (<5, 5-10, 10-15, 15-26, 26-50 m; also per side) and
+   byNearestType give episodes, in cover, in station, died and missed per bin; candidateTypes sums the candidates by
+   cover type. #879 3i: every byNearest and byNearestType bin (and per side) also splits its missed episodes by
+   causeKind and keeps their top causes, so the ceiling at <5 m can be read by cause.
    The take-cover events come from Engagement's observe-only BattleCoverEligibilityObserver, which this probe chains
    (any observer already installed, such as the cover-eligibility probe's, keeps receiving every call). */
 (function (root) {
@@ -34,8 +39,8 @@
     events,
     mine,
     prev;
-  function bump(map, key) {
-    map[key] = (map[key] || 0) + 1;
+  function bump(map, key, n) {
+    map[key] = (map[key] || 0) + (n == null ? 1 : n);
   }
   function inCover(s, sim) {
     var F = root.BattleObstacleField,
@@ -122,6 +127,55 @@
   function bucket(m) {
     return m < 5 ? '<5m' : m < 15 ? '5-15m' : m < 30 ? '15-30m' : '30m+';
   }
+  /* #879 3h: the cover a man had when his episode began, and how the episode ended against it. */
+  function density(cands) {
+    var d = { n: cands.length, nearest: Infinity, nearestType: '?', types: {} };
+    for (var i = 0; i < cands.length; i++) {
+      var t = String(cands[i].type || '?');
+      bump(d.types, t);
+      if (+cands[i].distance < d.nearest) {
+        d.nearest = +cands[i].distance;
+        d.nearestType = t;
+      }
+    }
+    return d;
+  }
+  function countBin(n) {
+    return n <= 1 ? '1' : n <= 3 ? '2-3' : n <= 7 ? '4-7' : n <= 15 ? '8-15' : '16+';
+  }
+  function nearBin(m) {
+    return m < 5 ? '<5m' : m < 10 ? '5-10m' : m < 15 ? '10-15m' : m < 26 ? '15-26m' : '26-50m';
+  }
+  /* #879 3i: with `causes`, a bin also splits its misses by cause kind and keeps their top causes (report). */
+  function tallyOutcome(map, key, outcome, causes) {
+    var b = (map[key] = map[key] || { episodes: 0, inCover: 0, inStation: 0, died: 0, missed: 0 });
+    if (causes && !b.causeKind) {
+      b.causeKind = {};
+      b.causes = {};
+    }
+    b.episodes++;
+    if (outcome === 'in-cover') b.inCover++;
+    else if (outcome === 'in-station') b.inStation++;
+    else if (outcome === 'died') b.died++;
+    else {
+      b.missed++;
+      if (causes) {
+        bump(b.causeKind, outcome.split(':')[0]);
+        bump(b.causes, outcome);
+      }
+    }
+  }
+  function tallyDensity(r, side, ep, outcome) {
+    var d = ep.density;
+    if (!d) return;
+    tallyOutcome(r.byCandidates, countBin(d.n), outcome);
+    tallyOutcome(r.byNearest, nearBin(d.nearest), outcome, true);
+    tallyOutcome(side.byNearest, nearBin(d.nearest), outcome, true);
+    tallyOutcome(r.byNearestType, d.nearestType, outcome, true);
+    Object.keys(d.types).forEach(function (t) {
+      bump(r.candidateTypes, t, d.types[t]);
+    });
+  }
   function close(r, ep, s, sim, outcome) {
     var side = (r.bySide[s.faction] = r.bySide[s.faction] || {
       episodes: 0,
@@ -129,10 +183,12 @@
       inStation: 0,
       died: 0,
       causeKind: {},
-      causes: {}
+      causes: {},
+      byNearest: {}
     });
     r.episodes++;
     side.episodes++;
+    tallyDensity(r, side, ep, outcome);
     if (outcome === 'in-cover') {
       r.inCover++;
       side.inCover++;
@@ -215,6 +271,10 @@
           causes: {},
           notAttemptedStates: {},
           timeToCover: {},
+          byCandidates: {},
+          byNearest: {},
+          byNearestType: {},
+          candidateTypes: {},
           bySide: {}
         });
         return { R: R, r: r, open: new Map(), last: new Map() };
@@ -269,7 +329,7 @@
             cands = C && C.candidates ? C.candidates(s, sim, s.target, q.R) : [];
           if (!cands || !cands.length) continue;
           q.last.set(s, now);
-          var fresh = { at: now, states: {}, held: {} };
+          var fresh = { at: now, states: {}, held: {}, density: density(cands) };
           /* The episode keeps Kit's proxy's start; a man already holding his station ends it at once. */
           if (inStation(s)) {
             close(q.r, fresh, s, sim, 'in-station');
@@ -291,6 +351,18 @@
         });
         q.r.causes = top(q.r.causes, 16);
         q.r.notAttemptedStates = top(q.r.notAttemptedStates, 16);
+        /* #879 3i: each density bin's top miss causes. */
+        [q.r.byNearest, q.r.byNearestType]
+          .concat(
+            Object.keys(q.r.bySide).map(function (f) {
+              return q.r.bySide[f].byNearest;
+            })
+          )
+          .forEach(function (table) {
+            Object.keys(table).forEach(function (k) {
+              if (table[k].causes) table[k].causes = top(table[k].causes, 8);
+            });
+          });
       });
       if (root.BattleCoverEligibilityObserver === mine) root.BattleCoverEligibilityObserver = prev || null;
       return c;
