@@ -2558,7 +2558,7 @@
           : null;
     /* #879 3e: a spare base-of-fire holder is not a moving task, and only take-cover may take him (no order leg). */
     var holder = false,
-      id = K.select(s, {
+      facts = {
         movingTask:
           drill === 'bound' ||
           drill === 'grenade' ||
@@ -2570,7 +2570,12 @@
         personalContact: !!threat,
         ownCover: !!e.ownCover,
         orderAhead: orderAhead(s, battle, e, drill) && !holder
-      });
+      },
+      id = K.select(s, facts);
+    /* #879 no-trigger measure: with the observe-only BattleSoldierSkillObserver attached (absent on the page), the
+       facts select saw and what it chose go to the probe. */
+    var SO = root.BattleSoldierSkillObserver;
+    if (typeof SO === 'function') SO(s, battle, drill, facts, id || null);
     var run = id && SOLDIER_SKILL_RUNNERS[id],
       area = e.followLeg ? adoptedOrderArea(s, battle) : null;
     /* S2: a pin, a reload or a controller hold pauses his open-ground leg; it ends when the order changes (a new key),
