@@ -63,6 +63,30 @@ What it showed:
 
 Phase 3 is POC contact sheets for the paratrooper with Garand, for Ivan's approval. No battle wiring happens before that approval.
 
+## Sync pass (Ivan, #905 7718785882)
+
+When the production soldier models, textures, animations or calibration change, one command brings the sprites back in line:
+
+```
+node tools/sprite-baker/sync.mjs [--dry-run]
+```
+
+1. **Detect.** The manifest stores, for every baked sheet, the git blob hash of each source it was baked from, plus the commit it was baked at. The sources are:
+   - the model FBX and its textures;
+   - each clip FBX, or its entry in `prepared-clips.bin`;
+   - the weapon FBX;
+   - the calibration inputs (`52-fbx-weapon-calibration.js` and any `Assets/soldiers/<model>.json` sidecar);
+   - the retarget and pose modules;
+   - the baker's own code and settings (camera, lights, scale).
+
+   `sync` rehashes those files and lists every sheet with at least one changed input, along with which input changed.
+
+2. **Rebake only those sheets.** Untouched sheets are kept byte for byte. A change to the baker's own code or settings invalidates everything, and `sync` says so before baking.
+3. **Regenerate the manifest** with the new hashes and the new commit. The commit and hashes are recorded, never the time, so two runs on the same tree give an identical manifest.
+4. **Contact-sheet diff for Ivan.** For each rebaked sheet the diff shows old and new side by side with a per-frame pixel-difference overlay. It also lists sheets whose bytes didn't change even though an input did, for example a texture edit that isn't visible from above. Nothing is promoted to the files the battle loads until Ivan approves the diff.
+
+`--dry-run` stops after step 1. Because a rebake of unchanged inputs is byte-identical, which was already shown for the spike, the pixel diff is a true change signal and not render noise.
+
 ## Open: needs Ivan's full spec
 
 - Manifest fields.
