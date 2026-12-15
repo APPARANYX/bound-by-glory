@@ -171,6 +171,8 @@
     this.smokeResults = new Array(cap); // delivered result, not world truth
     this.smokeIntents = new Array(cap); // request associated with a soldier's current intent
     this.avoidPts = new Array(cap); // soldier -> enemy points his move keeps out of sight of (Runtime.avoid)
+    // sightReact (world): per man, when each enemy he sees came into his sight { from, last, known }.
+    this.sight = new Array(cap);
     // The soldier the player controls (possess), -1 none, and his grenade throw in flight to the world.
     this.player = -1;
     this.playerThrow = null;
@@ -241,6 +243,9 @@
       // move only while their designated base of fire is actually firing.
       'lastFiredAt',
       'panicAt', // panic: when his last spell began (its shout)
+      // aimSettle (world fireBody): the widest he was off his aim since last on it, and until when his rifle settles.
+      'aimSwing',
+      'aimSettleAt',
       // Per man (VARIETY): his reaction time and nerve, as multipliers.
       'react',
       'nerve',
@@ -1823,6 +1828,10 @@
       this.i.grenRoute[i] = 0;
       // Nor when his last panic began (review of f0cc2b4 on #940): it reads as a repeat on the new clock.
       this.f.panicAt[i] = 0;
+      // Nor his reaction and aim clocks (review of 720ed14a on #956): of the old clock too.
+      this.f.aimSwing[i] = 0;
+      this.f.aimSettleAt[i] = 0;
+      this.sight[i] = null;
       this.actionName[i] = 'idle';
       this.i.casSub[i] = -1;
       this.i.treat[i] = -1;
