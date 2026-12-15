@@ -218,6 +218,11 @@
        ran from. On: he does not go back into that house until he is as calm
        as men are when they go in (soldier clear action, CLEAR_NERVE). */
     rt.flags.clearNerve = opts.clearNerve !== false;
+    /* playerCone:false: the man the player controls sees in the same focus
+       cone as every soldier (cos 0.38, ~136 degrees). On (Ivan 2026-12-14):
+       his cone is 160 degrees (cos 80 degrees); every other man's is
+       unchanged, so a battle with no player is the same. */
+    rt.flags.playerCone = opts.playerCone !== false;
     /* rushKneel:false: a man up in a contact rush runs on through a pause
        of up to 2 s in his base's fire, and drops flat as soon as he stops.
        On: he moves only within 1 s of a shot from his base, and stopped
@@ -1440,7 +1445,7 @@
               if (dd0 < downD) {
                 var dot0 =
                   ((o.x - b.x) * Math.sin(b.heading) + (o.z - b.z) * Math.cos(b.heading)) / (dd0 || 1);
-                if ((dd0 <= 12 || dot0 >= 0.38) && los(b.x, b.z, o.x, o.z, b.stance, 'prone')) {
+                if ((dd0 <= 12 || dot0 >= focusCos(b)) && los(b.x, b.z, o.x, o.z, b.stance, 'prone')) {
                   downD = dd0;
                   downEnemy = { sub: o.idx, x: o.x, z: o.z, d: dd0 };
                 }
@@ -1468,7 +1473,7 @@
           var fx = Math.sin(b.heading),
             fz = Math.cos(b.heading);
           var dot = ((o.x - b.x) * fx + (o.z - b.z) * fz) / (d || 1);
-          if (d > 12 && dot < 0.38) continue; // ~68 degree focus cone
+          if (d > 12 && dot < focusCos(b)) continue; // ~68 degree focus cone (80 for the player's man, playerCone)
           if (!los(b.x, b.z, o.x, o.z, b.stance, o.stance)) continue;
           visible.push({
             sub: o.idx,
@@ -2338,6 +2343,11 @@
       }
     }
 
+    // The cosine of a man's half focus cone: 0.38 (~68 degrees); the player's man 80 degrees (playerCone).
+    var PLAYER_CONE_COS = Math.cos((80 * Math.PI) / 180);
+    function focusCos(b) {
+      return rt.flags.playerCone && b.idx === rt.player ? PLAYER_CONE_COS : 0.38;
+    }
     /* The player's round (it.fire 3), after the main game's playerFireRay:
        no target lock and none of the AI's fire rules (facing, a clear lane,
        a seen man). It goes down the bore, where his body faces, scattered
