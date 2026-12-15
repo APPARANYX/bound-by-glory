@@ -21,6 +21,17 @@
     images = Object.create(null),
     deathPool = null;
   var FACTION = ['us', 'ge'];
+  /* Why a living man was left to the procedural figure, counted (read by the gates: BraidAtlas.stats). */
+  var stats = {
+    drawn: 0,
+    excluded: 0,
+    noAtlas: 0,
+    absent: 0,
+    pending: 0,
+    absentNames: {},
+    excludedBy: {},
+    fellBack: 0
+  };
 
   function load() {
     if (!ON || atlas || loading || typeof fetch === 'undefined') return;
@@ -31,6 +42,7 @@
       })
       .then(function (a) {
         atlas = a;
+        if (atlas) preload();
       })
       .catch(function () {
         atlas = null; // no atlas: the procedural figure stays
@@ -122,27 +134,197 @@
     ctx.translate(x, y);
     ctx.rotate(facing);
     if (root) ctx.translate(-root[0] * f, -root[1] * f);
-    ctx.drawImage(s.img, r[0], r[1], r[2], r[3], -w / 2, -w / 2, w, w);
+    if (s.half) ctx.drawImage(s.img, r[0] / 2, r[1] / 2, r[2] / 2, r[3] / 2, -w / 2, -w / 2, w, w);
+    else ctx.drawImage(s.img, r[0], r[1], r[2], r[3], -w / 2, -w / 2, w, w);
     ctx.restore();
   }
   function usable(body) {
     return ON && atlas && (ALL_ROLES || body.role === RIFLEMAN) && FACTION[body.side];
   }
 
-  /* The living man's body layer. True when drawn; false leaves him to BraidSprites. */
-  function drawBody(ctx, body, x, y, scale, now) {
-    load();
-    if (!usable(body) || body.downed || body.dragging || body.climb) return false;
-    var ch = choose(body, now),
-      s = ch && sheet(FACTION[body.side], ch.name);
-    if (!s && ch && ch.p != null && ch.name.indexOf('-to-') > 0) {
-      ch = choose(Object.assign({}, body, { stanceFrom: null }), now);
-      s = sheet(FACTION[body.side], ch.name);
+  /* Stance changes the library has no single clip for go through crouch: the first half of the change plays
+     the move to crouch, the second the move on (stand <-> prone). */
+  var CHAIN = {
+    'stand-to-prone': ['stand-to-crouch', 'crouch-to-prone'],
+    'prone-to-stand': ['prone-to-crouch', 'crouch-to-stand']
+  };
+  function resolve(fac, ch) {
+    var parts = CHAIN[ch.name];
+    if (!parts) return { name: ch.name, ch: ch };
+    var second = ch.p >= 0.5;
+    return {
+      name: parts[second ? 1 : 0],
+      ch: { name: parts[second ? 1 : 0], p: second ? ch.p * 2 - 1 : ch.p * 2 }
+    };
+  }
+  /* Climbing a trench edge (body.climb, 0.6 s in, 1.0 s out): he goes over in a crouch (prone stays prone),
+     and grows or shrinks between the trench scale and full size, as the procedural figure does. */
+  var TRENCH = 0.9;
+  function climbOf(body, now) {
+    var c = body.climb;
+    if (!c || now == null || now >= c.until || now < c.from) return null;
+    var p = (now - c.from) / (c.until - c.from),
+      sn = Math.sin(Math.PI * p);
+    return c.dir === 'out' ? { mul: TRENCH + (1 - TRENCH) * p + 0.05 * sn } : { mul: 1 - (1 - TRENCH) * p };
+  }
+
+  var last = Object.create(null), // body id -> the last baked frame drawn for him
+    tinted = Object.create(null); // sheet key -> its dark silhouette (shadow), built once per sheet
+  var SHADOW_MODE = /[?&]atlasShadow=contact\b/i.test(search) ? 'contact' : 'silhouette';
+  var SH = {
+    // Offset toward the low sun (screen right and down, as the procedural shadow) in metres, and alpha.
+    stand: { off: 0.34, a: 0.34 },
+    crouch: { off: 0.21, a: 0.36 },
+    prone: { off: 0.07, a: 0.42 }
+  };
+
+  /* What a living man shows now: a ready sheet and frame, or null (leave him to the procedural figure). */
+  function frameFor(body, now) {
+    var fac = FACTION[body.side],
+      cl = climbOf(body, now),
+      b = cl
+        ? Object.assign({}, body, { stance: body.stance === 'prone' ? 'prone' : 'crouch', stanceFrom: null })
+        : body,
+      ch = choose(b, now),
+      r = resolve(fac, ch),
+      s = sheet(fac, r.name),
+      mul = (body.build || 1) * (cl ? cl.mul : body.inTrench ? TRENCH : 1),
+      facing = !body.moving && body.aimHeading != null ? body.aimHeading : body.heading || 0,
+      F = atlas.factions[fac];
+    if (!F.clips[r.name]) {
+      stats.absent++;
+      stats.absentNames[r.name] = (stats.absentNames[r.name] || 0) + 1;
     }
-    if (!s) return false;
-    var facing = !body.moving && body.aimHeading != null ? body.aimHeading : body.heading || 0;
-    blit(ctx, s, pick(s.clip, ch), x, y, scale, facing, (body.build || 1) * (body.inTrench ? 0.9 : 1));
+    if (s) {
+      /* The shadow follows the pose: during a stance change, the stance he is nearer to. */
+      var tm = /^(\w+)-to-(\w+)$/.exec(r.name),
+        st0 = tm ? (r.ch.p < 0.5 ? tm[1] : tm[2]) : b.stance || 'stand';
+      var out = { s: s, k: pick(s.clip, r.ch), facing: facing, mul: mul, stance: st0 };
+      last[body.id] = out;
+      return out;
+    }
+    /* Not ready (still loading, or a clip not in the library): his stance's idle if that is ready, else the last
+       baked frame he showed, turned to his heading now. Never a flash of the procedural figure in between. */
+    stats.pending++;
+    var st = b.stance || 'stand',
+      idle = sheet(fac, st === 'stand' ? 'idle' : st + '-idle');
+    if (idle) return { s: idle, k: 0, facing: facing, mul: mul, stance: st, held: true };
+    var l = last[body.id];
+    if (l) return { s: l.s, k: l.k, facing: facing, mul: mul, stance: l.stance, held: true };
+    stats.fellBack++; // nothing baked ready for him yet: the procedural figure, this frame only
+    return null;
+  }
+  /* The shadow is his own frame, darkened: built once per sheet at half resolution (a shadow is soft) and
+     kept as an ImageBitmap where the browser has one, which draws as fast as a sheet. */
+  function silhouette(s) {
+    var key = s.img.src,
+      t = tinted[key];
+    if (t) return t;
+    var c = document.createElement('canvas');
+    c.width = Math.ceil(s.img.naturalWidth / 2);
+    c.height = Math.ceil(s.img.naturalHeight / 2);
+    var g = c.getContext('2d');
+    g.drawImage(s.img, 0, 0, c.width, c.height);
+    g.globalCompositeOperation = 'source-in';
+    g.fillStyle = '#080d08';
+    g.fillRect(0, 0, c.width, c.height);
+    t = tinted[key] = { img: c };
+    if (typeof createImageBitmap === 'function')
+      createImageBitmap(c).then(function (bm) {
+        t.img = bm;
+      });
+    return t;
+  }
+  function drawShadow(ctx, fr, x, y, scale, solid) {
+    var sh = SH[fr.stance] || SH.stand,
+      u = Math.max(scale, MIN_PX / 2.6),
+      off = sh.off * u * fr.mul;
+    ctx.save();
+    if (!solid) ctx.globalAlpha *= sh.a;
+    if (SHADOW_MODE === 'contact') {
+      // A small contact shadow at his feet; prone it lies along his body.
+      ctx.translate(x + off * 0.4, y + off * 0.5);
+      ctx.rotate(fr.stance === 'prone' ? fr.facing : 0);
+      ctx.fillStyle = '#080d08';
+      ctx.beginPath();
+      ctx.ellipse(
+        0,
+        0,
+        u * (fr.stance === 'prone' ? 0.3 : 0.36) * fr.mul,
+        u * (fr.stance === 'prone' ? 0.8 : 0.26) * fr.mul,
+        0,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    } else
+      blit(
+        ctx,
+        { clip: fr.s.clip, img: silhouette(fr.s).img, half: true },
+        fr.k,
+        x + off * 0.8,
+        y + off,
+        scale,
+        fr.facing,
+        fr.mul
+      );
+    ctx.restore();
+  }
+
+  /* A living man, both layers ('shadow', 'body', or both when layer is unset). True when the atlas drew him
+     (the procedural figure, shadow included, must then stay off); false leaves him to BraidSprites. */
+  function figure(ctx, body, x, y, scale, now, layer, solid) {
+    if (!ON) return false;
+    if (!atlas) {
+      stats.noAtlas++;
+      return false;
+    }
+    if (!usable(body) || body.downed || body.dragging) {
+      var why = !usable(body) ? 'role' : body.downed ? 'downed' : 'dragging';
+      stats.excluded++;
+      stats.excludedBy[why] = (stats.excludedBy[why] || 0) + 1;
+      return false;
+    }
+    var fr = frameFor(body, now);
+    if (!fr) return false;
+    if (layer !== 'body') drawShadow(ctx, fr, x, y, scale, solid);
+    if (layer !== 'shadow') {
+      blit(ctx, fr.s, fr.k, x, y, scale, fr.facing, fr.mul);
+      stats.drawn++;
+    }
     return true;
+  }
+  function preload() {
+    // The poses every rifleman reaches in the first seconds: on the screen before he needs them.
+    var core = [
+      'idle',
+      'aim',
+      'walk',
+      'run',
+      'sprint',
+      'walk-back',
+      'crouch-idle',
+      'crouch-aim',
+      'crouch-walk',
+      'crouch-run',
+      'prone-idle',
+      'prone-crawl',
+      'stand-to-crouch',
+      'crouch-to-stand',
+      'crouch-to-prone',
+      'prone-to-crouch',
+      'reload',
+      'crouch-reload',
+      'prone-reload',
+      'fire',
+      'crouch-fire',
+      'prone-fire'
+    ];
+    FACTION.forEach(function (f) {
+      core.forEach(function (n) {
+        sheet(f, n);
+      });
+    });
   }
 
   /* The dead: a death clip played once from his death, then its last frame. Deaths whose clip carries him
@@ -191,10 +373,13 @@
     return true;
   }
 
+  load(); // fetch the atlas as soon as the page loads, not at the first man drawn
+
   return {
     on: ON,
+    stats: stats,
     load: load,
-    drawBody: drawBody,
+    figure: figure,
     drawCorpse: drawCorpse,
     ready: function () {
       return !!atlas;
