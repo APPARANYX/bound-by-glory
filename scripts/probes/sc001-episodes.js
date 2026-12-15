@@ -90,7 +90,9 @@
     if (!cc) return 'unclassed';
     if (!cc.candidates) return 'no-candidate';
     if (cc.geometricPass) return 'blocked-late';
-    if (Object.keys(cc.single || {}).length) return 'unlock-single';
+    /* #879 unlock-single dig: with the gate that held his nearest one-gate candidate. */
+    if (Object.keys(cc.single || {}).length)
+      return 'unlock-single' + (cc.singleBest ? ':' + cc.singleBest.gate : '');
     if (Object.keys(cc.pair || {}).length) return 'unlock-pair';
     return 'locked';
   }
