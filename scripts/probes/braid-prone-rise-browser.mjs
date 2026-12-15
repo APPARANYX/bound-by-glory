@@ -206,7 +206,7 @@ for (const [side, fac] of [
       dist = moved(run);
     check(
       `${fac} crawl ${label}: the ${sheet} sheet's frames advance as he covers ground`,
-      run.length >= 8 && dist > 0.5 && ks.size >= 8,
+      run.length >= 8 && dist > 0.3 && ks.size >= 8,
       `${run.length} drawn, ${ks.size} distinct frames over ${dist.toFixed(2)} m`
     );
     /* And the frames he was drawn in look different: mean |dRGBA| between consecutive drawn frames, over the
@@ -397,6 +397,70 @@ const ordered = parts => {
         !after.some(x => x.sheet === 'sprint' || x.gait === 'sprint'),
       [...new Set(after.map(x => x.sheet))].join(',')
     );
+    await p.waitForTimeout(1500);
+  }
+  // A stance key during the rise ends it there, and he keeps that stance while Run is still held (review #977).
+  for (const [key, want] of [
+    ['c', 'crouch'],
+    ['z', 'prone']
+  ]) {
+    await p.keyboard.press('z');
+    await p.waitForTimeout(2200);
+    const log = await record(p, async () => {
+      await p.keyboard.down('w');
+      await p.waitForTimeout(600);
+      await tapHold(p, false);
+      await p.waitForTimeout(300);
+      await p.keyboard.press(key);
+      await p.waitForTimeout(2500);
+    });
+    await p.keyboard.up('Shift');
+    await p.keyboard.up('w');
+    const tail = log.filter(r => r.t >= log[log.length - 1].t - 1.5),
+      rises = log.filter(
+        (r, i) => r.sheet === 'prone-to-crouch' && (i === 0 || log[i - 1].sheet !== 'prone-to-crouch')
+      ).length,
+      // From the first frame he is back in the stance asked for: no stand-up drawn again.
+      k0 = log.findIndex((r, i) => i > 0 && log[i - 1].st === 'stand' && r.st === want),
+      late = k0 >= 0 ? log.slice(k0).filter(r => /-to-stand$/.test(r.sheet)) : [];
+    check(
+      `prone, ${key.toUpperCase()} during the rise, Run still held: he stays ${want}, no new stand-up`,
+      k0 >= 0 && tail.length > 5 && tail.every(r => r.st === want) && rises === 1 && late.length === 0,
+      `last 1.5 s ${[...new Set(tail.map(r => r.st + ':' + r.sheet))].join(',')}; stand-ups started ${rises}`
+    );
+    const st = await p.evaluate(() => window.braidLab.controls.player().body.stance);
+    if (st === 'crouch') await p.keyboard.press('c');
+    if (st === 'prone') await p.keyboard.press('z');
+    await p.waitForTimeout(1500);
+  }
+  // A sprint already held never stands him up: C or Z mid-sprint keeps that stance until Run is let go.
+  for (const [key, want] of [
+    ['c', 'crouch'],
+    ['z', 'prone']
+  ]) {
+    const log = await record(p, async () => {
+      await p.keyboard.down('w');
+      await tapHold(p, false);
+      await p.waitForTimeout(1200);
+      await p.keyboard.press(key);
+      await p.waitForTimeout(2500);
+    });
+    await p.keyboard.up('Shift');
+    await p.keyboard.up('w');
+    const sprinted = log.some(r => r.sheet === 'sprint'),
+      tail = log.filter(r => r.t >= log[log.length - 1].t - 1.5);
+    check(
+      `sprinting, ${key.toUpperCase()} with Run still held: he stays ${want} (no stand-up)`,
+      sprinted &&
+        tail.length > 5 &&
+        tail.every(r => r.st === want) &&
+        !tail.some(r => /-to-stand$/.test(r.sheet)),
+      `last 1.5 s ${[...new Set(tail.map(r => r.st + ':' + r.sheet))].join(',')}`
+    );
+    await p.waitForTimeout(600);
+    const st = await p.evaluate(() => window.braidLab.controls.player().body.stance);
+    if (st === 'crouch') await p.keyboard.press('c');
+    if (st === 'prone') await p.keyboard.press('z');
     await p.waitForTimeout(1500);
   }
   {

@@ -573,19 +573,26 @@
     // The gesture is fed by the press and release events themselves (runPress / runRelease), so a quick tap
     // between two frames still counts.
     if (pl.gesture) gait = pl.gesture.gait(m.stamina, aiming);
+    /* The frame a tap-then-hold becomes a sprint (the gesture's own edge, after a blown or not-yet-rearmed
+       press has been demoted to a run): the only moment a stand-up to sprint may start. A sprint already held
+       never starts one, so C or Z during a sprint, or during the rise, keeps the stance asked for. */
+    var mode = pl.gesture ? pl.gesture.state() : null,
+      freshSprint = mode === 'sprint' && pl.modeWas !== 'sprint';
+    pl.modeWas = mode;
     if (pl.hp != null && m.hp < pl.hp - 0.5) rumble(pad, 230, 0.85, 0.65); // hit
     pl.hp = m.hp;
 
     // Stance: A / Z prone, B / C crouch, each a toggle back to standing (main game).
     if (inp.prone) pl.stance = pl.stance === 2 ? 0 : 2;
     if (inp.crouch) pl.stance = pl.stance === 1 ? 0 : 1;
-    /* Stand to sprint: once per gesture, from crouched or prone. He holds his place while he gets up (the
-       stand-up is drawn in place), then the gesture decides: still held with breath, a sprint; let go or
-       cancelled, a walk. Another stance key during the rise ends it there. The body carries riseAt / riseDur
-       for the renderer only (atlas.js, sprites.js); the world never reads them. */
+    /* Stand to sprint: on a fresh sprint gesture (freshSprint), from crouched or prone. He holds his place while
+       he gets up (the stand-up is drawn in place), then the gesture decides: still held with breath, a sprint;
+       let go or cancelled, a walk. Another stance key during the rise ends it there, and he keeps that stance
+       until a new tap-then-hold. The body carries riseAt / riseDur for the renderer only (atlas.js,
+       sprites.js); the world never reads them. */
     var bt = P.battle.time;
     if (pl.rise && (pl.stance !== 0 || bt < pl.rise.at)) endRise(m);
-    if (!pl.rise && PLAYER_GAIT && gait === 'sprint' && pl.stance !== 0) {
+    if (!pl.rise && PLAYER_GAIT && freshSprint && gait === 'sprint' && pl.stance !== 0) {
       var riseDur = RISE[pl.stance === 2 ? 'prone' : 'crouch'];
       pl.rise = { at: bt, dur: riseDur };
       m.riseAt = bt;
