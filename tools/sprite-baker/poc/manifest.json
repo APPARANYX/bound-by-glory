@@ -1,7 +1,7 @@
 {
  "schema": "braid-sprite-manifest/1",
- "sourceCommit": "2b57bb1c5c6e2ff98b7192588f92f7ff3405b0f5",
- "sourceDirty": true,
+ "sourceCommit": "e4c86e28e21b62570d320bb230c6285f75533f58",
+ "sourceDirty": false,
  "sourceHashes": {
   "Assets/soldiers/us-paratrooper.fbx": "aebc52b79a9dd54a9bf80b3a604bf34bb8cd1f44",
   "Assets/weapons/m1-garand.fbx": "ba12e324e327366f0eecd578b178b1aeaa07efb0",
@@ -26,8 +26,8 @@
   "battle/modules/52-fbx-weapon-calibration.js": "db39cb31e3001d55a56e1051497695cfba101f40",
   "battle/modules/53-fbx-clip-table.js": "fe396928d8d0d458e764d8b20d24ab7b7afad4a9",
   "battle/modules/53-fbx-soldier-backend.js": "51382747cb78b32bc7ce61da85efc478c7e9fbdb",
-  "tools/sprite-baker/bake.html": "35b6e98f5d1ed36c6e4a6c241c3fdd677b2a3095",
-  "tools/sprite-baker/bake.mjs": "3227688cdb614d7e629f5cd56b3e2537a6e8b00d"
+  "tools/sprite-baker/bake.html": "bd1ed2ca07371adcd9ca3e635751abe8ffedbb83",
+  "tools/sprite-baker/bake.mjs": "bfef6c371610916e5e01399efe21b0620b01fae9"
  },
  "model": {
   "file": "us-paratrooper.fbx",
