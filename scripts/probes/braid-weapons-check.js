@@ -88,6 +88,27 @@ check("each role carries its side's arm; the medic none", () => {
   assert.equal(Weapons.issue(1, 0).magazine, 5);
 });
 
+check('BRAID issues the agreed RPMs and only overrides cadence from the shared profiles', () => {
+  const main = mainGameTable();
+  const targets = [
+    [[50, null], [204, 480], [60, null], [144, 700]],
+    [[15, null], [204, 1200], [54, 750], [144, 550]]
+  ];
+  for (const side of [0, 1])
+    for (const role of [0, 1, 2, 3]) {
+      const mine = Weapons.issue(side, role);
+      const shared = main.profileStats(Weapons.ROLE_KIND[role], side ? 'ge' : 'us');
+      const [aimed, cyclic] = targets[side][role];
+      assert.ok(Math.abs(mine.rof * 60 - aimed) < 1e-9, mine.model + ' aimed');
+      if (cyclic === null) assert.equal(mine.cyclic, undefined, mine.model + ' not automatic');
+      else assert.ok(Math.abs(mine.cyclic * 60 - cyclic) < 1e-9, mine.model + ' automatic');
+      for (const field in shared) {
+        if (!['rof', 'cyclic'].includes(field))
+          assert.deepEqual(mine[field], plain(shared[field]), mine.model + ' ' + field);
+      }
+    }
+});
+
 check(
   'hitScale: the rifle is 1; an SMG near it close in, far under it at 100 m; a bipod tightens the MG',
   () => {

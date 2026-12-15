@@ -145,9 +145,9 @@ check('RT fires whenever the rifle is ready, wherever he points: no target, no f
 check('held automatic fire sustains its configured cadence across the 100 ms simulation steps', () => {
   for (const [side, role, model, rate] of [
     [0, 1, 'm1919a6', 8],
-    [0, 3, 'thompson', 11.7],
+    [0, 3, 'thompson', 700 / 60],
     [1, 1, 'mg42', 20],
-    [1, 3, 'mp40', 9.2]
+    [1, 3, 'mp40', 550 / 60]
   ]) {
     const { b, man, foe } = range({}, side, role);
     assert.equal(man.weapon.model, model);
@@ -202,7 +202,10 @@ check('his rounds go where he points: on the German they hit him, 5 degrees off 
     off = range();
   const a = trigger(on.b, on.man, on.foe, 0, 200, true),
     m = trigger(off.b, off.man, off.foe, 0.09, 200, true);
-  assert.ok(a.hits >= 8, 'aimed at him, steady: ' + a.hits + ' hits of ' + a.shots);
+  assert.ok(
+    a.shots >= 14 && a.hits / a.shots >= 0.43,
+    'aimed at him, steady: ' + a.hits + ' hits of ' + a.shots
+  );
   assert.equal(m.hits, 0, '0.09 rad off at 40 m (3.6 m): ' + m.hits + ' hits of ' + m.shots);
 });
 
