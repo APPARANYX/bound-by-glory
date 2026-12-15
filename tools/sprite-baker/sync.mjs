@@ -82,6 +82,7 @@ for (const j of jobs) {
   const dst = path.join(prev, j.fac, j.name + '.png');
   fs.mkdirSync(path.dirname(dst), { recursive: true });
   fs.copyFileSync(path.join(outDir, s.file), dst);
+  fs.cpSync(path.join(outDir, j.fac, j.name), path.join(prev, j.fac, j.name + '.dir'), { recursive: true });
   before[j.fac + ':' + j.name] = crypto.createHash('sha256').update(fs.readFileSync(dst)).digest('hex');
 }
 
@@ -149,16 +150,40 @@ for (const j of jobs) {
     fs.writeFileSync(path.join(outDir, dfile), Buffer.from(r.png.split(',')[1], 'base64'));
     per = r.per;
   }
-  rows.push({ key, why: j.why, same, per, old: `_prev/${j.fac}/${j.name}.png`, now: s.file, diff: dfile });
+  /* No pixel moved by more than 8 levels in any frame: the old bake stands (its files and manifest entry),
+     so a rebake that changed nothing visible leaves the library byte for byte as it was. */
+  let kept = false;
+  if (!same && per.every(n => n === 0)) {
+    fs.rmSync(path.join(outDir, j.fac, j.name), { recursive: true, force: true });
+    fs.cpSync(path.join(prev, j.fac, j.name + '.dir'), path.join(outDir, j.fac, j.name), { recursive: true });
+    const fresh = m2.factions[j.fac].clips[j.name];
+    m2.factions[j.fac].clips[j.name] = {
+      ...m.factions[j.fac].clips[j.name],
+      inputs: fresh.inputs,
+      bakedAt: fresh.bakedAt
+    };
+    kept = true;
+  }
+  rows.push({
+    key,
+    why: j.why,
+    same: same || kept,
+    kept,
+    per,
+    old: `_prev/${j.fac}/${j.name}.png`,
+    now: s.file,
+    diff: dfile
+  });
 }
 await browser.close();
+if (rows.some(r => r.kept)) fs.writeFileSync(manifestFile, JSON.stringify(m2, null, 1) + '\n');
 const report = `<!doctype html><meta charset="utf-8"><title>BRAID sprite sync report</title>
 <style>body{background:#333;color:#eee;font:13px sans-serif}td{vertical-align:top;padding:4px}img{max-width:32vw}</style>
 <p>Sync at ${m2.sourceCommit.slice(0, 8)}: ${rows.length} sheets rebaked, ${rows.filter(r => r.same).length} byte-identical. Old | new | changed pixels (red), gameplay 256 class. Not promoted to braid/ until approved (export.mjs).</p>
 <table>${rows
   .map(
     r =>
-      `<tr><td colspan=3><b>${r.key}</b> &larr; ${r.why.join(', ')}${r.same ? ' <i>(bytes unchanged: the change is not visible from above)</i>' : ' changed pixels per frame: ' + r.per.join(' ')}</td></tr>` +
+      `<tr><td colspan=3><b>${r.key}</b> &larr; ${r.why.join(', ')}${r.same ? (r.kept ? ' <i>(no pixel changed by more than 8 levels: old bake kept)</i>' : ' <i>(bytes unchanged: the change is not visible from above)</i>') : ' changed pixels per frame: ' + r.per.join(' ')}</td></tr>` +
       (r.same
         ? ''
         : `<tr><td><img src="${r.old}"></td><td><img src="${r.now}"></td><td><img src="${r.diff}"></td></tr>`)
@@ -168,7 +193,7 @@ fs.writeFileSync(path.join(outDir, 'sync-report.html'), report);
 console.log(
   'sync: rebaked',
   rows.length,
-  'identical',
+  'unchanged (kept old bytes ' + rows.filter(r => r.kept).length + ')',
   rows.filter(r => r.same).length,
   '-> sync-report.html'
 );
