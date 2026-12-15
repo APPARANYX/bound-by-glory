@@ -1,0 +1,26 @@
+{
+  "branch": "work/benchmark-launch/pr918-usdef",
+  "launch_parent_sha": "519d64295040bc362c3ae5fd180178313caf684a",
+  "launch_sha": "dfc24050f160bed1be0ff5130a517875cdf3459f",
+  "note": "Launch parent is preserved; the child's actual checkout SHA must be read from the child run.",
+  "parent_retention_ref": "archive/benchmark-source/519d64295040bc362c3ae5fd180178313caf684a",
+  "request": {
+    "battle_type": "us-defend",
+    "benchmark": "standard",
+    "correlation_id": "PR918-519d6429",
+    "origin_agent": "kit",
+    "purpose": "PR #918 #414 work placement, us-defend, main 1c57eb04+workPlacement=0 vs head 519d6429 default, strategicInterception=0 both arms",
+    "query_off": "strategicInterception=0&workPlacement=0",
+    "query_on": "strategicInterception=0",
+    "ref": "claude/414-work-placement",
+    "ref_off": "1c57eb04a7d999ea9c3aa5435e918ab21ab57127",
+    "runner_pool": "github",
+    "seed": "918-fresh-20261212",
+    "seeds": "60",
+    "sim_seconds": "600",
+    "windows": "0+600"
+  },
+  "schema_version": 1,
+  "source_ref": "claude/414-work-placement",
+  "source_sha_at_archive": null
+}
