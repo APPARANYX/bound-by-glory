@@ -247,8 +247,24 @@
       placeCross();
     }
     // Player mode takes the pad and the desktop together; otherwise the pad drives the camera.
+    // The pad is polled: its L3 edges are found here, once a frame.
+    if (c && PLAYER && playing && pl && pl.gesture) {
+      var l3 = !!pad && value(pad, 10) > 0.5;
+      if (l3 && !pl.padRun) runPress();
+      else if (!l3 && pl.padRun) runRelease();
+      pl.padRun = l3;
+    }
     if (c && PLAYER && playing)
-      stepPlayer(c, mergeInput(pad ? padInput(pad, now) : null, deskInput()), dt, now);
+      stepPlayer(
+        c,
+        mergeInput(
+          mergeInput(pad ? padInput(pad, now) : null, deskInput()),
+          TOUCH_PLAYER ? touchInput() : null
+        ),
+        dt,
+        now
+      );
+    if (TOUCH_PLAYER) showTouch();
     else if (c && pad) stepPad(c, pad, dt, now);
     if (pad) remember(pad);
     deskClear();
@@ -362,7 +378,7 @@
       hp: null,
       lostAt: null,
       gesture: PLAYER_GAIT ? window.BraidRunGesture.create() : null,
-      runHeld: false
+      padRun: false
     };
   }
   function startPlayer(c, id, fromDesk) {
@@ -373,10 +389,22 @@
     }
     var P = c.player();
     playing = true;
+    touchRelease(); // a new soldier: nothing held over from the last one
     pl = freshPlayer(P ? P.body.side : 0);
     pl.battle = P ? P.battle : null;
     showCross(false);
-    toast(got + ' · ' + (fromDesk ? DESK_HINT : fpsCam(c) ? FPS_PAD_HINT : PLAYER_PAD_HINT), 4200);
+    toast(
+      got +
+        ' · ' +
+        (fromDesk === 'touch'
+          ? TOUCH_HINT
+          : fromDesk
+            ? DESK_HINT
+            : fpsCam(c)
+              ? FPS_PAD_HINT
+              : PLAYER_PAD_HINT),
+      4200
+    );
     return true;
   }
   function stopPlayer(c, why) {
@@ -386,6 +414,7 @@
     c.release();
     playing = false;
     pl = null;
+    touchRelease();
     toast(why || 'Camera · Menu to play a soldier again', 1600);
   }
   // Main game playerRumble: dual-rumble where the pad has it, swallowed where it does not.
@@ -483,6 +512,7 @@
       if (nx) {
         if (pl.adsZoomed) c.zoom(1 / ADS_ZOOM);
         var keep = pl.battle;
+        touchRelease();
         pl = freshPlayer(pl.side);
         pl.battle = keep;
         toast(nx + ' · yours', 1200);
@@ -506,6 +536,7 @@
           got = c.next(side);
         if (got) {
           var kept = pl.battle;
+          touchRelease();
           pl = freshPlayer(side);
           pl.battle = kept;
           toast(got + ' · yours', 1400);
@@ -519,13 +550,9 @@
       firing = inp.firing,
       run = inp.run && !aiming,
       gait = run ? 'sprint' : 'run'; // ?playerGait=0: today's two paces
-    if (pl.gesture) {
-      // Press edges from the held level (Shift, L3, a touch Run): key repeat never makes an edge.
-      if (inp.run && !pl.runHeld) pl.gesture.press(now);
-      else if (!inp.run && pl.runHeld) pl.gesture.release(now);
-      pl.runHeld = inp.run;
-      gait = pl.gesture.gait(m.stamina, aiming);
-    }
+    // The gesture is fed by the press and release events themselves (runPress / runRelease), so a quick tap
+    // between two frames still counts.
+    if (pl.gesture) gait = pl.gesture.gait(m.stamina, aiming);
     if (pl.hp != null && m.hp < pl.hp - 0.5) rumble(pad, 230, 0.85, 0.65); // hit
     pl.hp = m.hp;
 
@@ -727,6 +754,187 @@
     var t = ev.target && ev.target.tagName;
     return t === 'INPUT' || t === 'SELECT' || t === 'TEXTAREA';
   }
+  /* The Run gesture cleared with no release (focus or pointer lock lost, a touch cancelled): no tap arms a
+     sprint, and the next frame starts from nothing held. */
+  function cancelRun() {
+    if (pl && pl.gesture) {
+      pl.gesture.cancel();
+      pl.padRun = false;
+    }
+    touch.run = false;
+  }
+  /* Run press and release edges, from the events (keydown without repeat, pointerdown / up) or the pad's
+     polled L3, on the page clock. */
+  function runPress() {
+    if (playing && pl && pl.gesture) pl.gesture.press(performance.now());
+  }
+  function runRelease() {
+    if (playing && pl && pl.gesture) pl.gesture.release(performance.now());
+  }
+
+  /* ---- touch player (playerGait): Play, a move stick, Run, Exit ----
+     On a touch screen (html.mobile, or ?touchPlayer=1 to try it with a mouse) a Play button takes a soldier.
+     Playing: drag the stick (left) to move, hold Run (right) to run, tap then hold Run to sprint, the same
+     gesture as Shift and L3, fed by the same press edges. A cancelled touch (the system took it), the page
+     losing focus or being hidden, Exit and a change of soldier all clear Run without a release. */
+  var TOUCH_HINT = 'stick moves · hold Run to run · tap then hold Run to sprint · Exit gives him back';
+  var TOUCH_PLAYER = PLAYER && (mobile || /[?&]touchPlayer=1\b/.test(location.search)),
+    touch = { run: false, mx: 0, mz: 0, stickId: null, runId: null, ui: null };
+  function touchInput() {
+    var inp = blankInput();
+    inp.run = touch.run;
+    inp.mx = touch.mx;
+    inp.mz = touch.mz;
+    return inp;
+  }
+  function touchControls() {
+    if (!TOUCH_PLAYER || touch.ui) return;
+    var mk = function (id, css, text) {
+      var b = document.createElement('div');
+      b.id = id;
+      b.textContent = text || '';
+      b.style.cssText =
+        'position:fixed;z-index:40;touch-action:none;user-select:none;-webkit-user-select:none;' +
+        'display:flex;align-items:center;justify-content:center;font:600 14px sans-serif;color:#f5e6ad;' +
+        'background:rgba(20,26,20,.55);border:1px solid rgba(245,230,173,.6);' +
+        css;
+      document.body.appendChild(b);
+      return b;
+    };
+    var pad = 'env(safe-area-inset-bottom, 0px)';
+    var ui = (touch.ui = {
+      play: mk(
+        'touchPlay',
+        'right:16px;bottom:calc(16px + ' + pad + ');padding:10px 16px;border-radius:8px;',
+        'Play'
+      ),
+      exit: mk(
+        'touchExit',
+        'left:16px;top:calc(12px + env(safe-area-inset-top, 0px));padding:8px 12px;border-radius:8px;',
+        'Exit'
+      ),
+      stick: mk(
+        'touchStick',
+        'left:18px;bottom:calc(18px + ' + pad + ');width:132px;height:132px;border-radius:50%;'
+      ),
+      knob: null,
+      run: mk(
+        'touchRun',
+        'right:22px;bottom:calc(30px + ' + pad + ');width:92px;height:92px;border-radius:50%;',
+        'Run'
+      )
+    });
+    ui.knob = document.createElement('div');
+    ui.knob.style.cssText =
+      'position:absolute;left:41px;top:41px;width:50px;height:50px;border-radius:50%;background:rgba(245,230,173,.55);pointer-events:none;';
+    ui.stick.appendChild(ui.knob);
+    var stop = function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    };
+    ui.play.addEventListener('pointerdown', function (ev) {
+      stop(ev);
+      var c = lab();
+      if (c && !playing) startPlayer(c, null, 'touch');
+      showTouch();
+    });
+    ui.exit.addEventListener('pointerdown', function (ev) {
+      stop(ev);
+      var c = lab();
+      if (c && playing) stopPlayer(c);
+      showTouch();
+    });
+    var stickAt = function (ev) {
+      var r = ui.stick.getBoundingClientRect(),
+        R = r.width / 2,
+        dx = (ev.clientX - (r.left + R)) / R,
+        dz = (ev.clientY - (r.top + R)) / R,
+        l = Math.hypot(dx, dz);
+      if (l > 1) {
+        dx /= l;
+        dz /= l;
+      }
+      touch.mx = Math.abs(dx) < 0.12 ? 0 : dx;
+      touch.mz = Math.abs(dz) < 0.12 ? 0 : -dz;
+      ui.knob.style.transform = 'translate(' + dx * 41 + 'px,' + dz * 41 + 'px)';
+    };
+    var stickEnd = function (ev) {
+      if (ev.pointerId !== touch.stickId) return;
+      touch.stickId = null;
+      touch.mx = touch.mz = 0;
+      ui.knob.style.transform = '';
+    };
+    ui.stick.addEventListener('pointerdown', function (ev) {
+      stop(ev);
+      if (touch.stickId != null) return;
+      touch.stickId = ev.pointerId;
+      try {
+        ui.stick.setPointerCapture(ev.pointerId);
+      } catch (e) {}
+      stickAt(ev);
+    });
+    ui.stick.addEventListener('pointermove', function (ev) {
+      if (ev.pointerId === touch.stickId) stickAt(ev);
+    });
+    ui.stick.addEventListener('pointerup', stickEnd);
+    ui.stick.addEventListener('pointercancel', stickEnd);
+    ui.stick.addEventListener('lostpointercapture', stickEnd);
+    // Run: one finger; up is a release (a tap if short), cancel is a cancel (never a tap).
+    ui.run.addEventListener('pointerdown', function (ev) {
+      stop(ev);
+      if (touch.runId != null) return;
+      touch.runId = ev.pointerId;
+      try {
+        ui.run.setPointerCapture(ev.pointerId);
+      } catch (e) {}
+      touch.run = true;
+      runPress();
+      ui.run.style.background = 'rgba(245,230,173,.35)';
+    });
+    var runOff = function (cancelled) {
+      return function (ev) {
+        if (ev.pointerId !== touch.runId) return;
+        touch.runId = null;
+        ui.run.style.background = 'rgba(20,26,20,.55)';
+        if (cancelled) cancelRun();
+        else {
+          touch.run = false;
+          runRelease();
+        }
+      };
+    };
+    ui.run.addEventListener('pointerup', runOff(false));
+    ui.run.addEventListener('pointercancel', runOff(true));
+    ui.run.addEventListener('lostpointercapture', function (ev) {
+      // Capture lost with the finger still down counts as a cancel; after a normal up it is already off.
+      if (ev.pointerId === touch.runId) runOff(true)(ev);
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) {
+        touchRelease();
+        cancelRun();
+      }
+    });
+    showTouch();
+  }
+  function touchRelease() {
+    touch.stickId = touch.runId = null;
+    touch.mx = touch.mz = 0;
+    touch.run = false;
+    if (touch.ui) {
+      touch.ui.knob.style.transform = '';
+      touch.ui.run.style.background = 'rgba(20,26,20,.55)';
+    }
+  }
+  function showTouch() {
+    if (!touch.ui) return;
+    touch.ui.play.style.display = playing ? 'none' : 'flex';
+    touch.ui.exit.style.display =
+      touch.ui.stick.style.display =
+      touch.ui.run.style.display =
+        playing ? 'flex' : 'none';
+  }
+
   function deskInput() {
     var inp = blankInput(),
       k = desk.keys,
@@ -770,8 +978,10 @@
         }
         if (!playing) return;
         if ('wasd'.indexOf(key) >= 0 && key.length === 1) desk.keys[key] = true;
-        else if (key === 'shift') desk.keys.shift = true;
-        else if (('pvzcbgf '.indexOf(key) >= 0 && key.length === 1) || key === 'enter') {
+        else if (key === 'shift') {
+          if (!ev.repeat && !desk.keys.shift) runPress();
+          desk.keys.shift = true;
+        } else if (('pvzcbgf '.indexOf(key) >= 0 && key.length === 1) || key === 'enter') {
           if (!ev.repeat) desk.edges[key] = true;
         } else return;
         ev.preventDefault();
@@ -780,21 +990,20 @@
     );
     window.addEventListener('keyup', function (ev) {
       var key = (ev.key || '').toLowerCase();
+      if (key === 'shift' && desk.keys.shift) runRelease();
       delete desk.keys[key];
     });
     window.addEventListener('blur', function () {
       desk.keys = Object.create(null);
       desk.fire = desk.aim = false;
-      if (pl && pl.gesture) {
-        pl.gesture.cancel();
-        pl.runHeld = false;
-      }
+      cancelRun();
     });
     document.addEventListener('pointerlockchange', function () {
       if (!locked()) {
         // Esc gave the mouse back: nothing stays held (main clears the keys too).
         desk.fire = desk.aim = false;
         desk.keys = Object.create(null);
+        cancelRun(); // a key held when the pointer went: no release, so no tap arms a sprint
       }
     });
     document.addEventListener('mousemove', function (ev) {
@@ -958,6 +1167,11 @@
     setTimeout(fillScreenInfo, 0);
   }
 
+  if (TOUCH_PLAYER) {
+    if (document.body) touchControls();
+    else document.addEventListener('DOMContentLoaded', touchControls);
+  }
+
   // For automated checks, real-device diagnostics and the console.
   window.braidMobile = {
     mobile: mobile,
@@ -973,6 +1187,9 @@
     },
     playerState: function () {
       return pl;
+    },
+    touch: function () {
+      return { on: TOUCH_PLAYER, run: touch.run, mx: touch.mx, mz: touch.mz };
     }
   };
 })();

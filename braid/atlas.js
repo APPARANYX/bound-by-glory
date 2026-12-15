@@ -15,6 +15,11 @@
     ALL_ROLES = !!(m && /all/i.test(m[1])),
     BASE = 'sprites/rifleman/',
     RIFLEMAN = 0,
+    MEDIC = 4,
+    /* ?playerGait=0 restores the old controls, so the renderer goes back to its old reading too: the world's
+       body.gait and body.steady (published for the played man) are ignored, and he is drawn from his speed
+       and aim like everyone else (review #968, #969). */
+    PLAYER_GAIT = !/[?&]playerGait=(0|false|off)(&|$)/i.test(search),
     MIN_PX = 11; // the procedural figure's floor (sprites.js FLOOR_PX): a man never shrinks below an icon
   var atlas = null,
     loading = false,
@@ -104,7 +109,7 @@
       }
       /* The played man's gait comes from his input (world body.gait, playerGait), not from his speed, which
          wavers at the edges (terrain, stress, a blown sprint): one sheet for as long as he holds one gait. */
-      var gait = body.gait,
+      var gait = PLAYER_GAIT ? body.gait : null,
         fam =
           stance === 'prone'
             ? sec >= 3 && sec <= 5
@@ -131,7 +136,7 @@
                     : 'walk';
       /* The played man steadying his aim while he walks: the rifle shouldered over the walk (aim-walk sheets,
          the 3D battle's own aim-over-walk blend), in his sector. */
-      if (body.steady && stance !== 'prone' && (fam === 'walk' || fam === 'crouch-walk'))
+      if (PLAYER_GAIT && body.steady && stance !== 'prone' && (fam === 'walk' || fam === 'crouch-walk'))
         fam = stance === 'crouch' ? 'crouch-aim-walk' : 'aim-walk';
       var name =
         stance === 'prone' || fam === 'sprint'
@@ -153,7 +158,7 @@
     if (body.flash > 0) return { name: pre + 'fire', p: 0.1 };
     if (stance === 'prone') return { name: 'prone-idle', t: now || 0 };
     // The played man: his aim pose only while he steadies it (body.steady), his idle otherwise.
-    if (body.steady === true || body.steady === false)
+    if (PLAYER_GAIT && (body.steady === true || body.steady === false))
       return { name: body.steady ? pre + 'aim' : pre + 'idle', t: now || 0 };
     var aiming = body.aimHeading != null && Math.abs(wrap(body.aimHeading - (body.heading || 0))) < 0.6;
     return { name: aiming ? pre + 'aim' : pre + 'idle', t: now || 0 };
@@ -185,7 +190,8 @@
     ctx.restore();
   }
   function usable(body) {
-    return ON && atlas && (ALL_ROLES || body.role === RIFLEMAN) && FACTION[body.side];
+    // The medic stays procedural (Ivan 2026-12-15): unarmed, and the battle has no unarmed or treating clips.
+    return ON && atlas && body.role !== MEDIC && (ALL_ROLES || body.role === RIFLEMAN) && FACTION[body.side];
   }
 
   /* Stance changes the library has no single clip for go through crouch: the first half of the change plays
@@ -262,7 +268,7 @@
       var size = tm
         ? sizeOf(tm[1]) + (sizeOf(tm[2]) - sizeOf(tm[1])) * Math.max(0, Math.min(1, r.ch.p))
         : sizeOf(b.stance || 'stand');
-      var out = { s: s, k: pick(s.clip, r.ch), facing: facing, mul: base * size, stance: st0 };
+      var out = { s: s, k: pick(s.clip, r.ch), facing: facing, mul: base * size, size: size, stance: st0 };
       last[body.id] = out;
       return out;
     }
@@ -273,7 +279,17 @@
       idle = sheet(fac, st === 'stand' ? 'idle' : st + '-idle');
     if (idle) return { s: idle, k: 0, facing: facing, mul: base * sizeOf(st), stance: st, held: true };
     var l = last[body.id];
-    if (l) return { s: l.s, k: l.k, facing: facing, mul: l.mul, stance: l.stance, held: true };
+    // The held frame keeps its stance size, but takes his build, trench and climb scale as they are now.
+    if (l)
+      return {
+        s: l.s,
+        k: l.k,
+        facing: facing,
+        mul: base * l.size,
+        size: l.size,
+        stance: l.stance,
+        held: true
+      };
     stats.fellBack++; // nothing baked ready for him yet: the procedural figure, this frame only
     return null;
   }
