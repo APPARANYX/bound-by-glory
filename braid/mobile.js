@@ -716,7 +716,11 @@
       pl.grenadeDist = Math.max(5, Math.min(40, pl.grenadeDist + inp.range));
     var aim = pl.aim != null ? pl.aim : firing || pl.grenade ? m.heading || 0 : null;
 
-    var p = { move: move, aim: aim, stance: pl.stance, fire: 0, treat: -1, drag: -1 },
+    /* Fast crawl (Ivan 2026-12-15): prone with Run held (Shift, L3 or touch Run; a held sprint too), he crawls
+       1.5x as fast in every direction (world PLAYER_FAST_CRAWL). Steadying his aim, or getting up to a
+       sprint, he does not. ?playerGait=0: the crawl as before. */
+    var fast = PLAYER_GAIT && !!move && pl.stance === 2 && !rising && (gait === 'run' || gait === 'sprint');
+    var p = { move: move, aim: aim, stance: pl.stance, fire: 0, treat: -1, drag: -1, fast: fast },
       view = { aim: aim, long: aiming, grenade: null };
     if (pl.grenade) {
       var gh = aim != null ? aim : m.heading || 0;

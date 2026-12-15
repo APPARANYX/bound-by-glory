@@ -120,7 +120,14 @@ async function open(query, side) {
         const m = P.body;
         window.__log.push(
           Object.assign(
-            { t: P.battle.time, st: m.stance, gait: m.gait || null, x: m.x, z: m.z },
+            {
+              t: P.battle.time,
+              st: m.stance,
+              gait: m.gait || null,
+              x: m.x,
+              z: m.z,
+              sta: m.stamina == null ? 1 : m.stamina
+            },
             window.__drawn
           )
         );
@@ -501,6 +508,81 @@ const ordered = parts => {
     [...new Set(log.map(x => x.sheet))].join(',')
   );
   check('?playerGait=0: no page errors', errors.length === 0, errors.join(' | '));
+  await browser.close();
+}
+
+/* 3. Fast crawl: Run held while prone is 1.5x the crawl, and the drawn crawl plays 1.5x as fast (frames per
+   metre unchanged: the distance-driven sheet, no second speed-up). Stamina recovers as on a plain crawl. */
+const pace = log => {
+  // Over the last 1.5 s: metres per battle second, drawn frame advances per second (forward steps mod 24,
+  // so a wrap counts as the step it is) and the stamina change per second.
+  const t1 = log.length ? log[log.length - 1].t : 0,
+    w = log.filter(r => r.t >= t1 - 1.5 && /^prone-(crawl|back)$/.test(r.sheet));
+  if (w.length < 6) return null;
+  const dt = w[w.length - 1].t - w[0].t;
+  let path = 0,
+    steps = 0;
+  for (let i = 1; i < w.length; i++) {
+    path += Math.hypot(w[i].x - w[i - 1].x, w[i].z - w[i - 1].z);
+    if (w[i].sheet === w[i - 1].sheet) steps += (((w[i].k - w[i - 1].k) % 24) + 24) % 24;
+  }
+  return {
+    v: path / dt,
+    fps: steps / dt,
+    perM: steps / Math.max(path, 1e-6),
+    sta: (w[w.length - 1].sta - w[0].sta) / dt,
+    n: w.length
+  };
+};
+const crawlPace = async (p, keys, run) => {
+  const log = await record(p, async () => {
+    await keysDown(p, keys);
+    if (run) await p.keyboard.down('Shift');
+    await p.waitForTimeout(2600);
+    if (run) await p.keyboard.up('Shift');
+    await keysUp(p, keys);
+  });
+  await p.waitForTimeout(900);
+  return pace(log);
+};
+for (const [query, label, ratio] of [
+  ['?spriteAtlas=1', 'Run held', 1.5],
+  ['?spriteAtlas=1&playerGait=0', '?playerGait=0, Run held', 1]
+]) {
+  const { browser, p, errors } = await open(query, 0);
+  await p.keyboard.press('z');
+  await p.waitForTimeout(2500);
+  // Stamina off the top first, so recovery is measured below 1.
+  await p.evaluate(() => (window.braidLab.controls.player().body.stamina = 0.4));
+  for (const [dir, keys] of [
+    ['forward', ['w']],
+    ['sideways', ['d']],
+    ['backward', ['s']]
+  ]) {
+    await p.evaluate(() => (window.braidLab.controls.player().body.stamina = 0.4));
+    const off = await crawlPace(p, keys, false);
+    await p.evaluate(() => (window.braidLab.controls.player().body.stamina = 0.4));
+    const on = await crawlPace(p, keys, true);
+    const ok = off && on,
+      rv = ok ? on.v / off.v : 0,
+      rf = ok ? on.fps / off.fps : 0,
+      rm = ok ? on.perM / off.perM : 0,
+      d = ok
+        ? `${off.v.toFixed(2)} -> ${on.v.toFixed(2)} m/s (x${rv.toFixed(2)}), ${off.fps.toFixed(1)} -> ${on.fps.toFixed(1)} frames/s (x${rf.toFixed(2)}), frames/m x${rm.toFixed(2)}, stamina/s ${off.sta.toFixed(3)} / ${on.sta.toFixed(3)}`
+        : 'too few crawl frames';
+    check(`fast crawl ${dir}, ${label}: speed x${ratio}`, ok && Math.abs(rv - ratio) < 0.12 * ratio, d);
+    check(
+      `fast crawl ${dir}, ${label}: drawn crawl cadence x${ratio}, frames per metre unchanged`,
+      ok && Math.abs(rf - ratio) < 0.2 * ratio && Math.abs(rm - 1) < 0.2,
+      d
+    );
+    check(
+      `fast crawl ${dir}, ${label}: stamina recovers as on a plain crawl`,
+      ok && Math.abs(on.sta - off.sta) < 0.01,
+      d
+    );
+  }
+  check(`fast crawl, ${label}: no page errors`, errors.length === 0, errors.join(' | '));
   await browser.close();
 }
 

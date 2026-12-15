@@ -1827,7 +1827,11 @@
       var speed =
         it.mode === 'dash'
           ? dash
-          : (it.mode === 'crawl' ? 1.15 : it.mode === 'slow' ? PLAYER_WALK : 2.8) * (b.speedMul || 1);
+          : (it.mode === 'crawl'
+              ? 1.15 * (it.fast ? PLAYER_FAST_CRAWL : 1)
+              : it.mode === 'slow'
+                ? PLAYER_WALK
+                : 2.8) * (b.speedMul || 1);
       if (it.stance === 'crouch') speed *= 0.74;
       if (it.stance === 'prone') speed *= 0.42;
       speed *= terrain.moveCost(b.x, b.z);
@@ -2002,7 +2006,11 @@
        crouched a little slower; walking or crawling slowly. A leg wound tires
        him faster. The world owns the number; the AI decides what to do. */
     var SPRINT_SECONDS = 7,
-      PLAYER_WALK = 1.5; // m/s (playerGait 'slow')
+      PLAYER_WALK = 1.5, // m/s (playerGait 'slow')
+      /* The played man crawling with Run held (Ivan 2026-12-15, it.fast: only his input sets it): 1.5x the crawl,
+         in every direction. Stamina is the crawl's as before; the crawl sheet follows distance, so it plays
+         1.5x as fast with no extra speed-up. */
+      PLAYER_FAST_CRAWL = 1.5;
     function breathe(b, it, speed, dt) {
       var s = b.stamina == null ? 1 : b.stamina;
       if (it.move && it.mode === 'dash' && speed > 3) s -= (dt / SPRINT_SECONDS) * (b.legHits ? 1.5 : 1);
@@ -2138,7 +2146,8 @@
          rounds (no target, turned off it, a friend in the lane) ends it. */
       if (b.burstLeft && b.burstAt < time - dt * 1.5) endBurst(b);
       var playerDash = it.fire === 3 && it.move && it.mode === 'dash',
-        heldAuto = it.fire === 3 && !playerDash && b.reload <= 0 && b.ammo > 0 && b.weapon && playerAuto(b.weapon);
+        heldAuto =
+          it.fire === 3 && !playerDash && b.reload <= 0 && b.ammo > 0 && b.weapon && playerAuto(b.weapon);
       // Only a continuous, eligible trigger hold carries a round's fractional tick.
       if (!heldAuto && b.playerAutoAt !== undefined) b.playerAutoAt = undefined;
       if (!it.fire || b.reload > 0 || b.ammo <= 0 || b.role === ROLE.medic) return;
@@ -2397,7 +2406,16 @@
       weaponStat(b).shots++;
       if (!quiet) rt.noise(b.x, b.z, b.side, 145, true);
       effects.push({ kind: 'shot', x: b.x, z: b.z, tx: tx, tz: tz, side: b.side, from: b.id, life: 0.09 });
-      var fireSound = { kind: 'fire', x: b.x, z: b.z, tx: tx, tz: tz, side: b.side, role: b.role, from: b.idx };
+      var fireSound = {
+        kind: 'fire',
+        x: b.x,
+        z: b.z,
+        tx: tx,
+        tz: tz,
+        side: b.side,
+        role: b.role,
+        from: b.idx
+      };
       if (audioDelay) fireSound.delay = audioDelay;
       sound(fireSound);
       if (b.ammo <= 0) {

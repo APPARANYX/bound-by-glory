@@ -177,6 +177,7 @@
     this.player = -1;
     this.playerThrow = null;
     this.playerSteady = false;
+    this.playerFast = false; // the played man crawling fast (Run held prone, mobile.js)
     this.smokeResolvedAt = new Float64Array(cap);
     this.lastDirective = new Array(cap); // sender and issue time of the last directive obeyed
     this.reports = new Array(cap);
@@ -1686,6 +1687,7 @@
     I.fire[i] = p.fire === 3 ? 3 : 0;
     I.target[i] = -1;
     this.playerSteady = !!p.steady;
+    this.playerFast = !!p.fast;
     /* A throw stands until the world has thrown it (one grenade fewer) or
        1.5 s pass: a press seen between two ticks is not lost. */
     if (p.throwAt)
@@ -1765,6 +1767,7 @@
     out.avoid = I.move[i] ? this.avoidPts[i] || null : null;
     out.direct = i === this.player; // the player steers: no route planned round walls for him
     out.steady = out.direct && this.playerSteady; // and steadies his aim (LT)
+    out.fast = out.direct && this.playerFast; // and crawls fast (Run held, prone)
     return out;
   };
 
@@ -1845,6 +1848,7 @@
     this.player = -1;
     this.playerThrow = null;
     this.playerSteady = false;
+    this.playerFast = false;
     this.plans = [];
     this.rushWait = null;
     this.trail = null;
