@@ -1,0 +1,141 @@
+<!doctype html>
+<html>
+  <body style="margin: 0">
+    <canvas id="c" width="512" height="256" style="width: 512px; height: 256px"></canvas>
+    <script src="/spike/babylon.js"></script>
+    <script src="/spike/loaders.js"></script>
+    <script>
+      window.BATTLE_ASSET_BASE = '/Assets/';
+    </script>
+    <script src="/battle/core-runtime.js"></script>
+    <script src="/battle/soldier.js"></script>
+    <script src="/battle/modules/52-fbx-animation-state.js"></script>
+    <script src="/battle/modules/52-fbx-asset-import.js"></script>
+    <script src="/battle/modules/52-fbx-clip-converter.js"></script>
+    <script src="/battle/modules/52-fbx-clip-mixer.js"></script>
+    <script src="/battle/modules/52-fbx-library-lifecycle.js"></script>
+    <script src="/battle/modules/52-fbx-mesh-lod.js"></script>
+    <script src="/battle/modules/52-fbx-model-retarget.js"></script>
+    <script src="/battle/modules/52-fbx-prepared-pack.js"></script>
+    <script src="/battle/modules/52-fbx-render-lod.js"></script>
+    <script src="/battle/modules/52-fbx-render-pose.js"></script>
+    <script src="/battle/modules/52-fbx-retarget-quat.js"></script>
+    <script src="/battle/modules/52-fbx-retarget-rest.js"></script>
+    <script src="/battle/modules/52-fbx-rig-canon.js"></script>
+    <script src="/battle/modules/52-fbx-surface-damage.js"></script>
+    <script src="/battle/modules/52-fbx-weapon-calibration.js"></script>
+    <script src="/battle/modules/53-fbx-clip-table.js"></script>
+    <script src="/battle/modules/53-fbx-soldier-backend.js"></script>
+    <script>
+      (async () => {
+        try {
+          const c = document.getElementById('c');
+          const engine = new BABYLON.Engine(c, true, { preserveDrawingBuffer: true, alpha: true });
+          const scene = new BABYLON.Scene(engine);
+          scene.clearColor = new BABYLON.Color4(0, 0, 0, 0);
+          new BABYLON.HemisphericLight('sky', new BABYLON.Vector3(0, 1, 0), scene).intensity = 0.75;
+          const sun = new BABYLON.DirectionalLight('sun', new BABYLON.Vector3(-0.5, -1, -0.35), scene);
+          sun.intensity = 1.1;
+          const M = window.BattleSoldierModel,
+            S = window.BattleFbxSoldier;
+          await S.load(scene);
+          const soldier = M.createSoldier(scene, 'us', 'rifleman', null);
+          const top = new BABYLON.FreeCamera('top', new BABYLON.Vector3(0, 30, 0), scene);
+          top.mode = BABYLON.Camera.ORTHOGRAPHIC_CAMERA;
+          top.upVector = new BABYLON.Vector3(0, 0, 1);
+          const side = new BABYLON.FreeCamera('side', new BABYLON.Vector3(30, 0.9, 0), scene);
+          side.mode = BABYLON.Camera.ORTHOGRAPHIC_CAMERA;
+          for (const cam of [top, side]) {
+            const h = 1.1;
+            cam.orthoLeft = -h;
+            cam.orthoRight = h;
+            cam.orthoTop = h;
+            cam.orthoBottom = -h;
+            cam.minZ = 0.1;
+            cam.maxZ = 100;
+          }
+          top.viewport = new BABYLON.Viewport(0, 0, 0.5, 1);
+          side.viewport = new BABYLON.Viewport(0.5, 0, 0.5, 1);
+          scene.activeCameras = [top, side];
+          const q = new URLSearchParams(location.search);
+          const key = q.get('clip') || 'walk0',
+            N = +(q.get('n') || 24);
+          const clip = S.modelClip(scene, 'us-paratrooper.fbx', key);
+          const speed = clip ? clip.speed : 1.5,
+            dur = clip ? clip.duration : 1;
+          const root = soldier.root;
+          root.rotationQuaternion = null;
+          root.rotation.y = 0;
+          const state = {
+            moving: true,
+            running: false,
+            sprinting: false,
+            crouching: false,
+            prone: false,
+            aiming: false,
+            stance: 'stand'
+          };
+          const dt = dur / N;
+          const step = () => {
+            root.position.z += speed * dt;
+            M.update ? 0 : 0;
+            soldier.animationBinding.update(soldier, state, dt);
+          };
+          for (let k = 0; k < N * 3; k++) step(); // warm up: let the blend settle onto the cycle
+          await scene.whenReadyAsync();
+          const ready = scene.meshes.map(m => m.isReady(true));
+          const frames = [];
+          for (let k = 0; k < N; k++) {
+            step();
+            const p = root.position;
+            top.position.set(p.x, 30, p.z);
+            top.setTarget(new BABYLON.Vector3(p.x, 0, p.z));
+            side.position.set(p.x + 30, 0.9, p.z);
+            side.setTarget(new BABYLON.Vector3(p.x, 0.9, p.z));
+            scene.render();
+            frames.push(c.toDataURL('image/png'));
+          }
+          const fx = soldier._fbx;
+          const ms = scene.meshes.filter(m => m.getTotalVertices && m.getTotalVertices() > 0);
+          const vis = ms
+            .map(m => {
+              const b = m.getBoundingInfo().boundingBox;
+              return (
+                m.name +
+                ':' +
+                m.isEnabled() +
+                ':' +
+                m.isVisible +
+                ':' +
+                [b.minimumWorld.y, b.maximumWorld.y].map(v => v.toFixed(2)).join('..')
+              );
+            })
+            .slice(0, 6);
+          const rp = root.getAbsolutePosition();
+          window.__done = {
+            info: {
+              key,
+              speed,
+              dur,
+              N,
+              hasFx: !!fx,
+              weapon: soldier.weapon && (soldier.weapon.model || soldier.weapon.kind),
+              clipNow: fx && fx.current && fx.current.key,
+              z: root.position.z,
+              meshes: ms.length,
+              ready,
+              vis,
+              rootAbs: [rp.x, rp.y, rp.z].map(v => +v.toFixed(2)),
+              parent: root.parent && root.parent.name,
+              poseRoot: !!soldier.poseRoot,
+              enabled: root.isEnabled()
+            },
+            frames
+          };
+        } catch (e) {
+          window.__done = { error: String((e && e.stack) || e).slice(0, 1500) };
+        }
+      })();
+    </script>
+  </body>
+</html>
