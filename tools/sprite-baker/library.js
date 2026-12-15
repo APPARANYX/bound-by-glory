@@ -1,0 +1,126 @@
+/* BRAID sprite library: which battle clips are baked, and how each is driven.
+   Loaded by bake.html (window.BraidSpriteLibrary) and bake.mjs (require).
+   - path 'state': posed by the battle's own state machine (animationBinding.update / play), with the
+     stance and inputs below. The six POC clips Ivan approved stay on this path unchanged.
+   - path 'direct': the battle's retargeted clip set straight onto his lower layer at each frame's phase
+     (full-body clips the state machine only reaches through gameplay events: deaths, hits, turns,
+     reactions, transitions and the locomotion families).
+   mode: 'distance' (phase by ground distance / stride), 'loop' (by time), 'once' (by time from a trigger).
+   For direct clips mode defaults to the clip's own loop flag ('loop' or 'once'). span: frame size in metres
+   (default 3.2); px per metre is the same for every clip, so a wider frame is a larger sheet, not a
+   smaller man. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.BraidSpriteLibrary = factory();
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+  var L = {
+    // POC (approved 2026-12-15), state path.
+    idle: { key: 'idle', stance: 'stand', path: 'state', mode: 'loop' },
+    walk: { key: 'walk0', stance: 'stand', path: 'state', move: true, mode: 'distance' },
+    'crouch-walk': { key: 'crouch0', stance: 'crouch', path: 'state', move: true, mode: 'distance' },
+    'prone-crawl': { key: 'proneForward', stance: 'prone', path: 'state', move: true, mode: 'distance' },
+    aim: { key: 'aim', stance: 'stand', path: 'state', aim: true, mode: 'loop' },
+    reload: { key: 'reload', stance: 'stand', path: 'state', reload: true, mode: 'once' },
+    // Stance idles and aims, state path.
+    'crouch-idle': { key: 'crouchIdle', stance: 'crouch', path: 'state', mode: 'loop' },
+    'crouch-aim': { key: 'crouchAim', stance: 'crouch', path: 'state', aim: true, mode: 'loop' },
+    'prone-idle': { key: 'proneIdle', stance: 'prone', path: 'state', mode: 'loop' },
+    // Fire and reload in each stance, state path (the battle's own trigger).
+    fire: { key: 'fire', stance: 'stand', path: 'state', aim: true, fire: true, mode: 'once' },
+    'crouch-fire': {
+      key: 'fireCrouch',
+      stance: 'crouch',
+      path: 'state',
+      aim: true,
+      fire: true,
+      mode: 'once'
+    },
+    'prone-fire': { key: 'fireProne', stance: 'prone', path: 'state', fire: true, mode: 'once' },
+    'crouch-reload': { key: 'reloadCrouch', stance: 'crouch', path: 'state', reload: true, mode: 'once' },
+    'prone-reload': { key: 'reloadProne', stance: 'prone', path: 'state', reload: true, mode: 'once' },
+    // Locomotion, direct (forward and backward; one facing, the runtime rotates the sprite).
+    'walk-back': { key: 'walk4', stance: 'stand', path: 'direct', mode: 'distance' },
+    run: { key: 'run0', stance: 'stand', path: 'direct', mode: 'distance' },
+    'run-back': { key: 'run4', stance: 'stand', path: 'direct', mode: 'distance' },
+    sprint: { key: 'sprint0', stance: 'stand', path: 'direct', mode: 'distance' },
+    'crouch-walk-back': { key: 'crouch4', stance: 'crouch', path: 'direct', mode: 'distance' },
+    'crouch-run': { key: 'crouchRun0', stance: 'crouch', path: 'direct', mode: 'distance' },
+    'prone-back': { key: 'proneBackward', stance: 'prone', path: 'direct', mode: 'distance' },
+    // Idle variants and turns, direct.
+    'idle-look': { key: 'idleLook', stance: 'stand', path: 'direct' },
+    'idle-two-hand': { key: 'idleTwoHand', stance: 'stand', path: 'direct' },
+    'idle-fidget': { key: 'idleFidget', stance: 'stand', path: 'direct' },
+    'turn-left': { key: 'turnLeft', stance: 'stand', path: 'direct' },
+    'turn-right': { key: 'turnRight', stance: 'stand', path: 'direct' },
+    'crouch-turn-left': { key: 'crouchTurnLeft', stance: 'crouch', path: 'direct' },
+    'crouch-turn-right': { key: 'crouchTurnRight', stance: 'crouch', path: 'direct' },
+    'prone-turn-left': { key: 'proneTurnLeft', stance: 'prone', path: 'direct' },
+    'prone-turn-right': { key: 'proneTurnRight', stance: 'prone', path: 'direct' },
+    // Stance transitions, direct.
+    'stand-to-crouch': { key: 'standToCrouch', stance: 'stand', path: 'direct', mode: 'once' },
+    'crouch-to-stand': { key: 'crouchToStand', stance: 'crouch', path: 'direct', mode: 'once' },
+    'crouch-to-prone': { key: 'crouchToProne', stance: 'crouch', path: 'direct', mode: 'once' },
+    'prone-to-crouch': { key: 'proneToCrouch', stance: 'prone', path: 'direct', mode: 'once' },
+    // Grenades, hits and flinches, direct.
+    throw: { key: 'throw', stance: 'stand', path: 'direct', mode: 'once' },
+    'crouch-throw': { key: 'throwCrouch', stance: 'crouch', path: 'direct', mode: 'once' },
+    'prone-throw': { key: 'throwProne', stance: 'prone', path: 'direct', mode: 'once' },
+    hit: { key: 'hit', stance: 'stand', path: 'direct', mode: 'once' },
+    'crouch-hit': { key: 'hitCrouch', stance: 'crouch', path: 'direct', mode: 'once' },
+    'prone-hit': { key: 'hitProne', stance: 'prone', path: 'direct', mode: 'once' },
+    'run-hit': { key: 'hitRun', stance: 'stand', path: 'direct', mode: 'once' },
+    flinch: { key: 'flinch', stance: 'stand', path: 'direct', mode: 'once' },
+    'crouch-flinch': { key: 'flinchCrouch', stance: 'crouch', path: 'direct', mode: 'once' },
+    // Reactions, direct.
+    'cower-enter': { key: 'reactionCowerEnter', stance: 'stand', path: 'direct', mode: 'once' },
+    'cower-hold': { key: 'reactionCowerHold', stance: 'stand', path: 'direct', mode: 'loop' },
+    'cower-exit': { key: 'reactionCowerExit', stance: 'stand', path: 'direct', mode: 'once' },
+    'freeze-enter': { key: 'reactionFreezeEnter', stance: 'stand', path: 'direct', mode: 'once' },
+    'freeze-standing': { key: 'reactionFreezeStanding', stance: 'stand', path: 'direct', mode: 'loop' },
+    'freeze-sitting': { key: 'reactionFreezeSitting', stance: 'stand', path: 'direct', mode: 'loop' },
+    'freeze-fallen': {
+      key: 'reactionFreezeFallen',
+      stance: 'stand',
+      path: 'direct',
+      mode: 'loop',
+      span: 4.8
+    },
+    'flee-enter': { key: 'reactionFleeEnter', stance: 'stand', path: 'direct', mode: 'once' },
+    'flee-run': { key: 'reactionFleeRun', stance: 'stand', path: 'direct', mode: 'distance' }
+  };
+  // Deaths, direct, once; a falling man needs a wider frame (same scale).
+  [
+    'deathFront',
+    'deathBack',
+    'deathSide',
+    'deathBackHeadKnees',
+    'deathBackOneKnee',
+    'deathHitGround',
+    'deathChestKnees',
+    'deathHeadKnees',
+    'deathFrontHeadKnees',
+    'deathCrouch',
+    'deathCrouched',
+    'deathProne',
+    'deathRunning'
+  ].forEach(function (k) {
+    var name = k.replace(/[A-Z]/g, function (c) {
+      return '-' + c.toLowerCase();
+    });
+    L[name] = {
+      key: k,
+      stance:
+        k === 'deathProne' ? 'prone' : k === 'deathCrouch' || k === 'deathCrouched' ? 'crouch' : 'stand',
+      path: 'direct',
+      mode: 'once',
+      span: 4.8
+    };
+  });
+  return {
+    clips: L,
+    factions: { us: { label: 'US paratrooper, M1 Garand' }, ge: { label: 'German paratrooper, Kar98k' } },
+    POC: ['idle', 'walk', 'crouch-walk', 'prone-crawl', 'aim', 'reload'],
+    SPAN: 3.2
+  };
+});

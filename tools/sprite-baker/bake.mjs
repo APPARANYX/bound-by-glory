@@ -1,57 +1,89 @@
-// BRAID sprite baker (POC): US paratrooper + M1 Garand, single facing (up = forward), clips per Kit 7729013533.
+// BRAID sprite baker: the rifleman library (Ivan 7733838293), single facing (up = forward), every clip in
+// library.js, for each faction.
 //
-//   PLAYWRIGHT_CORE=<playwright-core/index.mjs> CHROME=<chromium> node tools/sprite-baker/bake.mjs [--clips a,b] [--out dir]
+//   PLAYWRIGHT_CORE=<playwright-core/index.mjs> CHROME=<chromium> node tools/sprite-baker/bake.mjs
+//     [--factions us,ge] [--clips a,b] [--jobs us:walk,ge:idle] [--out dir] [--workers 4] [--keep]
 //
-// For each clip: frames rendered at the master size by bake.html (posed by the battle's own FBX backend), then
-// a master sheet, a gameplay sheet (256 default, 192 and 512 also written), a contact sheet and an animated
-// preview page, and one manifest.json for the set. Inputs are hashed (git blob hashes) for the sync pass.
+// For each (faction, clip): frames rendered by bake.html, posed by the battle's own FBX backend, then sheets at
+// the master scale and the gameplay classes, a contact sheet at gameplay and at master/2, and one manifest.json
+// for the whole set (with every bake's input hashes, which sync.mjs compares). --keep keeps the manifest entries
+// of jobs not baked this run (sync uses it to rebake only what changed). The approved POC is the same code with
+// --factions us --clips idle,walk,crouch-walk,prone-crawl,aim,reload.
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { createRequire } from 'module';
 import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../..');
+const require = createRequire(import.meta.url);
+const LIB = require('./library.js');
+globalThis.window = globalThis;
+require(path.join(repo, 'battle/modules/53-fbx-clip-table.js'));
+const CLIP_FILES = globalThis.BattleFbxClips.clips;
+
 const arg = (n, d) => {
   const i = process.argv.indexOf('--' + n);
   return i >= 0 ? process.argv[i + 1] : d;
 };
-const ALL = ['idle', 'walk', 'crouch-walk', 'prone-crawl', 'aim', 'reload'];
-const clips = arg('clips', ALL.join(',')).split(',');
-const outDir = path.resolve(arg('out', path.join(here, 'poc')));
+const flag = n => process.argv.includes('--' + n);
+const outDir = path.resolve(arg('out', path.join(here, 'out')));
+const WORKERS = +arg('workers', 4);
+let jobs;
+if (arg('jobs'))
+  jobs = arg('jobs')
+    .split(',')
+    .map(j => j.split(':'));
+else {
+  const factions = arg('factions', 'us,ge').split(',');
+  const clips = arg('clips', Object.keys(LIB.clips).join(',')).split(',');
+  jobs = factions.flatMap(f => clips.map(c => [f, c]));
+}
+for (const [f, c] of jobs) {
+  if (!LIB.factions[f]) throw new Error('unknown faction ' + f);
+  if (!LIB.clips[c]) throw new Error('unknown clip ' + c);
+}
+
 const FRAMES = 24,
-  MASTER = 1024,
-  HALF = 1.6, // m: a 3.2 m square frame; prone with the rifle forward is about 2.4 m long
-  GAMEPLAY = [256, 192, 512];
+  COLS = 6,
+  PXM = 320, // px per metre at master: a 3.2 m frame is 1024 px
+  CLASSES = [256, 192, 512]; // gameplay classes: px for a 3.2 m frame (80, 60, 160 px per metre)
 const PIN = '9.27.1';
 /* Full quality, every frame posed: the battle's LOD/cull/texture-shrink switches are presentation-only. */
 const FLAGS = 'animLod=0&soldierCull=0&soldierLod=0&soldierTex=2048';
 
-/* Battle scripts loaded by the page, in the battle's own order (soldier, weapons, then modules sorted). */
 const modules = fs
   .readdirSync(path.join(repo, 'battle/modules'))
   .filter(f => /^5[23]-fbx-.*\.js$/.test(f))
   .sort()
   .map(f => 'battle/modules/' + f);
 const battleScripts = ['battle/core-runtime.js', 'battle/soldier.js', 'battle/weapons.js', ...modules];
-
-/* Sources whose change must trigger a rebake (sync pass). */
-const sources = [
-  'Assets/soldiers/us-paratrooper.fbx',
-  'Assets/weapons/m1-garand.fbx',
+/* Inputs every bake shares: a change here rebakes everything (sync.mjs says so before baking). */
+const shared = [
   'Assets/animations/prepared-clips.bin',
   ...battleScripts,
   'tools/sprite-baker/bake.html',
-  'tools/sprite-baker/bake.mjs'
+  'tools/sprite-baker/bake.mjs',
+  'tools/sprite-baker/library.js'
 ].filter(f => fs.existsSync(path.join(repo, f)));
 const git = (...a) => execFileSync('git', a, { cwd: repo }).toString().trim();
-const hashes = Object.fromEntries(sources.map(f => [f, git('hash-object', f)]));
+const hashOf = f => (fs.existsSync(path.join(repo, f)) ? git('hash-object', f) : null);
 let commit = 'unknown',
   dirty = true;
 try {
   commit = git('rev-parse', 'HEAD');
-  dirty = git('status', '--porcelain', '--', ...sources) !== '';
+  dirty =
+    git(
+      'status',
+      '--porcelain',
+      '--',
+      ...shared,
+      'Assets/soldiers',
+      'Assets/weapons',
+      'Assets/animations'
+    ) !== '';
 } catch (_) {}
 
 for (const [file, url] of [
@@ -65,12 +97,18 @@ const page0 = fs
   .readFileSync(path.join(here, 'bake.html'), 'utf8')
   .replace(
     '<!-- SCRIPTS -->',
-    ['/spike/babylon.js', '/spike/loaders.js', ...battleScripts.map(s => '/' + s)]
+    [
+      '/spike/babylon.js',
+      '/spike/loaders.js',
+      '/tools/sprite-baker/library.js',
+      ...battleScripts.map(s => '/' + s)
+    ]
       .map(s => `<script src="${s}"></script>`)
       .join('\n')
   );
 
 const { chromium } = await import(process.env.PLAYWRIGHT_CORE || 'playwright-core');
+/* Single-process flags: in a locked-down Linux sandbox the multi-process renderer never starts. */
 const launch = () =>
   chromium.launch({
     executablePath: process.env.CHROME || undefined,
@@ -106,7 +144,7 @@ async function serve(page, html) {
   });
 }
 
-/* Sheet assembly, scaling, contact sheet: done in a plain page with 2D canvas (no extra image deps). */
+/* Sheet assembly, scaling and contact sheets in a plain 2D-canvas page (no image dependencies). */
 const COMPOSE = `<!doctype html><body><script>
 async function img(u){const i=new Image();i.src=u;await i.decode();return i;}
 window.compose=async function(frames,size,cols){const ims=await Promise.all(frames.map(img));const rows=Math.ceil(ims.length/cols);
@@ -125,77 +163,123 @@ window.contact=async function(frames,size,cols,label,muzzle,scale){const ims=awa
 const write = (f, dataUrl) => fs.writeFileSync(f, Buffer.from(dataUrl.split(',')[1], 'base64'));
 const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 fs.mkdirSync(outDir, { recursive: true });
+const manifestFile = path.join(outDir, 'manifest.json');
+const old =
+  flag('keep') && fs.existsSync(manifestFile) ? JSON.parse(fs.readFileSync(manifestFile, 'utf8')) : null;
 const manifest = {
-  schema: 'braid-sprite-manifest/1',
+  schema: 'braid-sprite-manifest/2',
   sourceCommit: commit,
   sourceDirty: dirty,
-  sourceHashes: hashes,
-  model: { file: 'us-paratrooper.fbx', faction: 'us', role: 'rifleman', weapon: 'm1-garand.fbx' },
+  role: 'rifleman',
   facing:
     'up = soldier forward (+Z); the runtime rotates the sprite to his heading (360 degrees, no directional sheets)',
   render: {
     engine:
-      'Babylon.js ' + PIN + ' (battle build), FBX through the battle backend (battle/modules/5[23]-fbx-*)',
+      'Babylon.js ' +
+      PIN +
+      ' (battle build), FBX posed through the battle backend (battle/modules/5[23]-fbx-*)',
     camera: 'orthographic, straight down (-Y), up = +Z',
     lights: { sky: 0.75, sun: { dir: [-0.5, -1, -0.35], intensity: 1.1 } },
     background: 'transparent',
     battleFlags: FLAGS,
-    masterPx: MASTER,
-    spanM: 2 * HALF,
-    pxPerMetreMaster: MASTER / (2 * HALF),
-    gameplayPx: GAMEPLAY,
-    gameplayDefaultPx: 256,
-    pivot: 'frame centre = the soldier ground point under the root'
+    frames: FRAMES,
+    columns: COLS,
+    pxPerMetreMaster: PXM,
+    defaultSpanM: LIB.SPAN,
+    gameplayClasses: CLASSES,
+    gameplayDefault: 256,
+    gameplayNote:
+      'a class is px for a 3.2 m frame; a clip with a wider span gets a proportionally larger frame at the same px per metre',
+    pivot:
+      'frame centre = the soldier ground point under the root, except clips with follow: true, which are framed on his hips and give rootMasterPx per frame (where the root sits, master px from the frame centre); the runtime places that point on the man'
   },
-  clips: {}
+  sharedInputs: Object.fromEntries(shared.map(f => [f, hashOf(f)])),
+  factions: (old && old.factions) || {}
 };
 
-for (const name of clips) {
+async function bakeOne(faction, name) {
+  const spec = LIB.clips[name];
   const browser = await launch();
-  const page = await browser.newPage();
-  const errs = [];
-  page.on('pageerror', e => errs.push(String(e.message)));
-  await serve(page, page0);
-  await page.goto(
-    `http://bake.local/bake.html?${FLAGS}&clip=${encodeURIComponent(name)}&frames=${FRAMES}&master=${MASTER}&half=${HALF}`
-  );
-  await page.waitForFunction(() => window.__done, null, { timeout: 240000 });
-  const d = await page.evaluate(() => window.__done);
-  await browser.close();
-  if (d.error) throw new Error(name + ': ' + d.error);
-  if (errs.length) throw new Error(name + ': page errors ' + errs.join(' | '));
-
-  const b2 = await launch();
-  const p2 = await b2.newPage();
-  await p2.setContent(COMPOSE);
-  const cols = 6;
-  const dir = path.join(outDir, name);
-  fs.mkdirSync(dir, { recursive: true });
-  const files = {};
-  const master = await p2.evaluate(([f, s, c]) => window.compose(f, s, c), [d.frames, MASTER, cols]);
-  write(path.join(dir, `sheet-${MASTER}.png`), master.png);
-  files[MASTER] = { file: `${name}/sheet-${MASTER}.png`, w: master.w, h: master.h, rects: master.rects };
-  for (const g of GAMEPLAY) {
-    const s = await p2.evaluate(([f, sz, c]) => window.compose(f, sz, c), [d.frames, g, cols]);
-    write(path.join(dir, `sheet-${g}.png`), s.png);
-    files[g] = { file: `${name}/sheet-${g}.png`, w: s.w, h: s.h, rects: s.rects };
-  }
-  for (const [sz, lab, out] of [
-    [256, 'gameplay 256', 'contact-256.png'],
-    [MASTER / 2, 'master 1024 (shown at 1/2)', 'contact-master.png']
-  ]) {
-    const png = await p2.evaluate(
-      ([f, s, c, l, m, sc]) => window.contact(f, s, c, l, m, sc),
-      [d.frames, sz, cols, `${name} - ${lab} - ${FRAMES} frames, ${d.info.mode}`, d.muzzle, sz / MASTER]
+  let d;
+  try {
+    const page = await browser.newPage();
+    const errs = [];
+    page.on('pageerror', e => errs.push(String(e.message)));
+    await serve(page, page0);
+    await page.goto(
+      `http://bake.local/bake.html?${FLAGS}&faction=${faction}&clip=${encodeURIComponent(name)}&frames=${FRAMES}&pxm=${PXM}`
     );
-    write(path.join(dir, out), png);
+    await page.waitForFunction(() => window.__done, null, { timeout: 300000 });
+    d = await page.evaluate(() => window.__done);
+    if (d.error) throw new Error(faction + ':' + name + ': ' + d.error);
+    if (errs.length) throw new Error(faction + ':' + name + ': page errors ' + errs.join(' | '));
+  } finally {
+    await browser.close();
   }
-  await b2.close();
-  for (const k of Object.keys(files)) files[k].sha256 = sha(path.join(outDir, files[k].file));
+  const span = d.info.span,
+    master = d.info.master;
+  const b2 = await launch();
+  const dir = path.join(outDir, faction, name),
+    rel = faction + '/' + name;
+  fs.mkdirSync(dir, { recursive: true });
+  const sheets = {};
+  try {
+    const p2 = await b2.newPage();
+    await p2.setContent(COMPOSE);
+    const sizes = [['master', master], ...CLASSES.map(c => [String(c), Math.round((c * span) / LIB.SPAN)])];
+    for (const [cls, px] of sizes) {
+      const s = await p2.evaluate(([f, sz, c]) => window.compose(f, sz, c), [d.frames, px, COLS]);
+      const file = `sheet-${cls}.png`;
+      write(path.join(dir, file), s.png);
+      sheets[cls] = {
+        file: `${rel}/${file}`,
+        framePx: px,
+        w: s.w,
+        h: s.h,
+        rects: s.rects,
+        sha256: sha(path.join(dir, file))
+      };
+    }
+    const g = sheets['256'].framePx;
+    for (const [px, lab, file] of [
+      [g, 'gameplay 256', 'contact-256.png'],
+      [Math.round(master / 2), 'master (shown at 1/2)', 'contact-master.png']
+    ]) {
+      const png = await p2.evaluate(
+        ([f, s, c, l, m, sc]) => window.contact(f, s, c, l, m, sc),
+        [
+          d.frames,
+          px,
+          COLS,
+          `${faction} ${name} (${d.info.key}) - ${lab} - ${FRAMES} frames, ${d.info.mode}, span ${span} m`,
+          d.muzzle,
+          px / master
+        ]
+      );
+      write(path.join(dir, file), png);
+    }
+  } finally {
+    await b2.close();
+  }
+  const clipFile = CLIP_FILES[spec.key] ? 'Assets/animations/' + CLIP_FILES[spec.key][0] + '.fbx' : null;
+  const inputs = [
+    'Assets/soldiers/' + d.info.model,
+    'Assets/soldiers/' + d.info.model.replace(/\.fbx$/, '.json'),
+    'Assets/weapons/' + d.info.weapon,
+    clipFile
+  ].filter(f => f && fs.existsSync(path.join(repo, f)));
   const dt = d.info.duration / FRAMES;
-  manifest.clips[name] = {
+  const F = (manifest.factions[faction] = manifest.factions[faction] || {
+    label: LIB.factions[faction].label,
+    clips: {}
+  });
+  F.model = d.info.model;
+  F.weapon = d.info.weapon;
+  F.clips[name] = {
     clipKey: d.info.key,
-    source: 'battle clip table key ' + d.info.key,
+    clipFile: clipFile,
+    stance: spec.stance,
+    path: spec.path,
     playback: d.info.mode,
     loop: d.info.mode !== 'once',
     duration: +d.info.duration.toFixed(4),
@@ -203,45 +287,100 @@ for (const name of clips) {
     timestamps: Array.from({ length: FRAMES }, (_, k) => +((k + 1) * dt).toFixed(4)),
     groundSpeed: +d.info.speed.toFixed(4),
     strideM: +d.info.stride.toFixed(4),
-    sheets: files,
+    spanM: span,
+    sheets,
+    contact: { gameplay: `${rel}/contact-256.png`, master: `${rel}/contact-master.png` },
     muzzleMasterPx: d.muzzle,
+    follow: d.info.follow,
+    rootMasterPx: d.info.follow ? d.info.offsets : null,
     events:
       d.info.mode === 'once'
         ? [
             { t: 0, name: 'start' },
             { t: +d.info.duration.toFixed(4), name: 'end' }
           ]
-        : []
+        : [],
+    inputs: Object.fromEntries(inputs.map(f => [f, hashOf(f)])),
+    bakedAt: commit
   };
   console.log(
+    faction,
     name,
+    d.info.key,
     'unique',
-    d.info.uniqueFrames,
-    'state',
-    d.info.playing.join(' '),
-    '|',
-    d.info.weapon,
+    d.info.uniqueFrames + '/' + FRAMES,
+    d.info.mode,
     d.info.duration.toFixed(2) + 's',
-    'speed',
-    d.info.speed.toFixed(2)
+    'span',
+    span
   );
+  return d.info.uniqueFrames;
 }
 
-/* Animated preview page: every clip at master and gameplay size, played by its own mode. */
-const preview = `<!doctype html><meta charset="utf-8"><title>BRAID sprite POC preview</title>
-<style>body{background:#5b6640;color:#fff;font:13px sans-serif}div.c{display:inline-block;margin:8px;text-align:center}canvas{background:#6b7650;display:block;margin:4px auto}</style>
-<p>BRAID sprite POC, source ${commit.slice(0, 8)}${dirty ? ' (dirty)' : ''}. Left: gameplay 256. Right: master 1024 at half size. Locomotion plays by distance at the clip's ground speed.</p>
+const queue = jobs.slice(),
+  failures = [];
+await Promise.all(
+  Array.from({ length: Math.min(WORKERS, queue.length) }, async () => {
+    for (let j; (j = queue.shift());) {
+      try {
+        await bakeOne(j[0], j[1]);
+      } catch (e) {
+        failures.push(j.join(':') + ' ' + String(e.message).slice(0, 300));
+        console.log('FAIL', j.join(':'), String(e.message).slice(0, 300));
+      }
+    }
+  })
+);
+
+/* Stable order so a rebake of the same inputs writes the same manifest. */
+for (const f of Object.keys(manifest.factions)) {
+  const c = manifest.factions[f].clips;
+  manifest.factions[f].clips = Object.fromEntries(
+    Object.keys(c)
+      .sort()
+      .map(k => [k, c[k]])
+  );
+}
+manifest.factions = Object.fromEntries(
+  Object.keys(manifest.factions)
+    .sort()
+    .map(k => [k, manifest.factions[k]])
+);
+
+/* Animated preview (gameplay and master/2) and a contact-sheet index, one page each. */
+const preview = `<!doctype html><meta charset="utf-8"><title>BRAID sprite library preview</title>
+<style>body{background:#5b6640;color:#fff;font:13px sans-serif}div.c{display:inline-block;margin:6px;text-align:center;vertical-align:top}canvas{background:#6b7650;display:block;margin:4px auto}h2{clear:both}</style>
+<p>BRAID rifleman sprite library, source ${commit.slice(0, 8)}${dirty ? ' (dirty)' : ''}. Gameplay 256 class, then master at half size (?master=1). Locomotion plays by distance at the clip's ground speed; once-clips replay with a 0.8 s pause.</p>
 <div id="root"></div><script>
-const M=${JSON.stringify(manifest.clips)};const root=document.getElementById('root');
-for(const [name,c] of Object.entries(M)){for(const sz of [256,1024]){const s=c.sheets[sz];const im=new Image();im.src=s.file;const d=document.createElement('div');d.className='c';
- const cv=document.createElement('canvas');const show=sz===1024?512:256;cv.width=cv.height=show;d.append(cv,document.createTextNode(name+' @'+sz+' ('+c.playback+')'));root.append(d);
- let t0=performance.now();(function f(){const t=(performance.now()-t0)/1000;let k;
-  if(c.playback==='distance'){const dist=t*c.groundSpeed;k=Math.floor((dist/c.strideM)*c.frames)%c.frames;}
+const F=${JSON.stringify(Object.fromEntries(Object.entries(manifest.factions).map(([f, v]) => [f, v.clips])))};const big=/master=1/.test(location.search);const root=document.getElementById('root');
+for(const [fac,clips] of Object.entries(F)){const h=document.createElement('h2');h.textContent=fac;root.append(h);
+for(const [name,c] of Object.entries(clips)){const s=big?c.sheets.master:c.sheets['256'];const im=new Image();im.src=s.file;const d=document.createElement('div');d.className='c';
+ const cv=document.createElement('canvas');const show=big?Math.round(s.framePx/2):s.framePx;cv.width=cv.height=show;d.append(cv,document.createTextNode(name+' ('+c.playback+')'));root.append(d);
+ const t0=performance.now();(function f(){const t=(performance.now()-t0)/1000;let k;
+  if(c.playback==='distance'){k=Math.floor((t*c.groundSpeed/c.strideM)*c.frames)%c.frames;}
   else if(c.playback==='once'){k=Math.min(c.frames-1,Math.floor((t%(c.duration+0.8))/c.duration*c.frames));}
   else k=Math.floor((t/c.duration)*c.frames)%c.frames;
   const r=s.rects[k];const g=cv.getContext('2d');g.clearRect(0,0,show,show);if(im.complete)g.drawImage(im,r[0],r[1],r[2],r[3],0,0,show,show);requestAnimationFrame(f);})();}}
 </script>`;
 fs.writeFileSync(path.join(outDir, 'preview.html'), preview);
+const index = `<!doctype html><meta charset="utf-8"><title>BRAID sprite library contact sheets</title>
+<style>body{background:#333;color:#eee;font:13px sans-serif}img{max-width:100%;display:block;margin:4px 0 18px}</style>
+<p>Contact sheets, gameplay 256 class. Source ${commit.slice(0, 8)}. Pivot cross and red muzzle dot on every frame.</p>
+${Object.entries(manifest.factions)
+  .map(
+    ([f, v]) =>
+      `<h2>${f}: ${v.label}</h2>` +
+      Object.entries(v.clips)
+        .map(
+          ([n, c]) =>
+            `<h3>${n} (${c.clipKey}, ${c.playback})</h3><img src="${c.contact.gameplay}" loading="lazy">`
+        )
+        .join('\n')
+  )
+  .join('\n')}`;
+fs.writeFileSync(path.join(outDir, 'index.html'), index);
 manifest.preview = 'preview.html';
-fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 1) + '\n');
-console.log('wrote', path.relative(repo, outDir));
+manifest.index = 'index.html';
+fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 1) + '\n');
+console.log('wrote', path.relative(repo, outDir), 'jobs', jobs.length, 'failures', failures.length);
+if (failures.length) process.exitCode = 1;

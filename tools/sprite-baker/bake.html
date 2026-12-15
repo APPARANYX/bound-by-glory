@@ -26,18 +26,8 @@
     </script>
     <!-- SCRIPTS -->
     <script>
-      /* POC clips (Kit 7729013533). mode: how the runtime plays the sheet.
-         - distance: locomotion, phase advanced by ground distance / stride (stride = speed x duration);
-         - loop: idle/aim, by time;
-         - once: reload, by time, from the moment it is triggered. */
-      var CLIPS = {
-        idle: { key: 'idle', stance: 'stand', move: false, mode: 'loop' },
-        walk: { key: 'walk0', stance: 'stand', move: true, mode: 'distance' },
-        'crouch-walk': { key: 'crouch0', stance: 'crouch', move: true, mode: 'distance' },
-        'prone-crawl': { key: 'proneForward', stance: 'prone', move: true, mode: 'distance' },
-        aim: { key: 'aim', stance: 'stand', move: false, aim: true, mode: 'loop' },
-        reload: { key: 'reload', stance: 'stand', move: false, reload: true, mode: 'once' }
-      };
+      var LIB = window.BraidSpriteLibrary,
+        CLIPS = LIB.clips;
       (async function () {
         try {
           var q = new URLSearchParams(location.search),
@@ -45,8 +35,12 @@
             spec = CLIPS[name],
             N = +(q.get('frames') || 24),
             MASTER = +(q.get('master') || 1024),
-            HALF = +(q.get('half') || 1.25); // m: the frame spans 2 x HALF metres square
+            PXM = +(q.get('pxm') || 320), // px per metre at master
+            FACTION = q.get('faction') === 'ge' ? 'ge' : 'us';
           if (!spec) throw new Error('unknown clip ' + name);
+          var SPAN = spec.span || LIB.SPAN,
+            HALF = SPAN / 2;
+          MASTER = Math.round(SPAN * PXM);
           var c = document.getElementById('c');
           c.width = c.height = MASTER;
           var engine = new BABYLON.Engine(c, true, {
@@ -65,10 +59,11 @@
             S = window.BattleFbxSoldier,
             Wp = window.BattleWeapons;
           await S.load(scene);
-          var soldier = M.createSoldier(scene, 'us', 'rifleman', null);
+          var soldier = M.createSoldier(scene, FACTION, 'rifleman', null);
           var weapon = Wp.attachWeapon(scene, soldier.weaponSocket, 'rifle');
           Wp.arm(soldier, weapon, null);
-          var clip = S.modelClip(scene, 'us-paratrooper.fbx', spec.key);
+          var modelFile = soldier._fbx.lib.file,
+            clip = S.modelClip(scene, modelFile, spec.key);
           if (!clip) throw new Error('no clip ' + spec.key);
           var root = soldier.root;
           root.rotationQuaternion = null;
@@ -76,8 +71,10 @@
           soldier.crouching = spec.stance === 'crouch';
           soldier.prone = spec.stance === 'prone';
           var state = {};
-          var speed = spec.move ? clip.speed : 0,
-            dur = clip.duration,
+          var direct = spec.path === 'direct',
+            mode = spec.mode || (clip.loop ? 'loop' : 'once'),
+            speed = spec.move || mode === 'distance' ? clip.speed : 0,
+            dur = spec.window || clip.duration,
             dt = dur / N;
           if (spec.aim) state.aimPoint = { x: 0, y: 1.2, z: 50 };
           var step = function () {
@@ -88,6 +85,8 @@
           };
           /* Warm-up: three cycles so stance transitions and blends settle on the clip itself. */
           for (var w = 0; w < N * 3; w++) step();
+          if (spec.fire)
+            soldier.animationBinding.play(soldier.animationBinding.tags.fire, { delay: 0 }, soldier);
           if (spec.reload) {
             soldier.reloading = true;
             soldier.animationBinding.play(
@@ -111,27 +110,65 @@
             frames = [],
             muzzle = [],
             pxPerM = MASTER / (2 * HALF);
+          var fx = soldier._fbx;
+          function setDirect(k) {
+            fx.lower.entries = [
+              { clip: clip, t: Math.min(dur, ((k + 1) * dur) / N) % (clip.loop ? dur : 1e9), rate: 0, w: 1 }
+            ];
+            fx.upper.entries = [];
+            fx.overlay = fx.overlayTarget = 0;
+            fx.aim = 0;
+            fx.aimWanted = false;
+            fx.transition = null;
+          }
+          /* Follow: a direct clip whose body travels far from his root (a running fall, a man thrown down) is
+             framed on his hips' ground point instead; each frame records that point's offset from the root in
+             sheet metres (x right, y down), which the runtime adds (rotated with the sprite) to place the frame.
+             Every other clip keeps the root at the frame centre and offset [0, 0]. */
+          var hips = S.boneNode(soldier, 'hips'),
+            follow = false,
+            hipsAt = [];
+          if (direct && hips) {
+            for (var k0 = 0; k0 < N; k0++) {
+              setDirect(k0);
+              scene.render();
+              var hp = hips.getAbsolutePosition();
+              hipsAt.push([hp.x - root.position.x, hp.z - root.position.z]);
+            }
+            follow = hipsAt.some(function (h) {
+              return Math.hypot(h[0], h[1]) > 0.8;
+            });
+          }
+          var offsets = [];
           for (var k = 0; k < N; k++) {
-            step();
-            var p = root.position;
-            cam.position.set(p.x, 40, p.z);
-            cam.setTarget(new BABYLON.Vector3(p.x, 0, p.z));
+            if (direct) {
+              /* The clip itself on his lower layer at this frame's phase, nothing blended over it. */
+              setDirect(k);
+            } else step();
+            var p = root.position,
+              ox = follow ? Math.round(hipsAt[k][0] * 100) / 100 : 0,
+              oz = follow ? Math.round(hipsAt[k][1] * 100) / 100 : 0;
+            cam.position.set(p.x + ox, 40, p.z + oz);
+            cam.setTarget(new BABYLON.Vector3(p.x + ox, 0, p.z + oz));
+
             scene.render();
             frames.push(c.toDataURL('image/png'));
-            var fx = soldier._fbx,
-              lw = fx && fx.lower,
-              ent = lw && (lw.entries || lw.stack || lw.layers || lw);
+            /* Where his root (the ground point the runtime places) sits in this frame, in master px from the
+               frame centre; [0, 0] unless the frame follows his hips. */
+            var rp = BABYLON.Vector3.Project(
+              new BABYLON.Vector3(p.x, 0, p.z),
+              BABYLON.Matrix.Identity(),
+              scene.getTransformMatrix(),
+              cam.viewport.toGlobal(MASTER, MASTER)
+            );
+            offsets.push([+(rp.x - MASTER / 2).toFixed(1) || 0, +(rp.y - MASTER / 2).toFixed(1) || 0]);
             playing.push(
-              JSON.stringify(
-                Object.keys(fx || {}).length
-                  ? [
-                      fx.stance,
-                      fx.transition,
-                      fx.overlay && +fx.overlay.toFixed(2),
-                      fx.aim && +fx.aim.toFixed(2)
-                    ]
-                  : null
-              )
+              JSON.stringify([
+                fx.stance,
+                fx.transition,
+                +(fx.overlay || 0).toFixed(2),
+                +(fx.aim || 0).toFixed(2)
+              ])
             );
             /* Muzzle in sheet pixels relative to the pivot (the soldier's ground point at frame centre),
                x right, y down, plus its height in metres. */
@@ -160,7 +197,12 @@
             info: {
               clip: name,
               key: spec.key,
-              mode: spec.mode,
+              mode: mode,
+              path: spec.path,
+              model: modelFile,
+              span: SPAN,
+              follow: follow,
+              offsets: offsets,
               loop: !!clip.loop,
               duration: dur,
               frames: N,
