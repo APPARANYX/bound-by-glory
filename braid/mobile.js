@@ -125,6 +125,19 @@
        hold Run sprints (4.7 m/s). Blown in a sprint he settles to a run, and sprints again only from a fresh
        tap-and-hold once he has his breath back (REARM). ?playerGait=0: Run sprints, no Run is 2.8 m/s, as before. */
     PLAYER_GAIT = !/[?&]playerGait=(0|false|off)(&|$)/i.test(location.search) && !!window.BraidRunGesture,
+    /* Stand to sprint (Ivan 2026-12-15): a fresh sprint gesture while crouched or prone stands him up first, in
+       place, over the battle's own stand-up (battle/core-runtime.js BattlePostureTiming: prone to crouch 1.8 s
+       at 1.35x, crouch to stand 1.1 s at 1.5x) played RISE_RATE times faster; he sprints once upright if Run is
+       still held and his breath allows. ?riseRate=<x> tunes the speed-up (1.5 to start). */
+    RISE_RATE = (function () {
+      var m = /[?&]riseRate=([0-9.]+)/.exec(location.search),
+        v = m ? +m[1] : 1.5;
+      return v >= 0.5 && v <= 4 ? v : 1.5;
+    })(),
+    RISE = {
+      crouch: 1.1 / 1.5 / RISE_RATE,
+      prone: (1.8 / 1.35 + 1.1 / 1.5) / RISE_RATE
+    },
     PLAYER_LOOK_RATE = 2.2,
     PLAYER_ADS_SENSITIVITY = 0.18,
     PLAYER_MOVE_AHEAD = 6,
@@ -566,6 +579,27 @@
     // Stance: A / Z prone, B / C crouch, each a toggle back to standing (main game).
     if (inp.prone) pl.stance = pl.stance === 2 ? 0 : 2;
     if (inp.crouch) pl.stance = pl.stance === 1 ? 0 : 1;
+    /* Stand to sprint: once per gesture, from crouched or prone. He holds his place while he gets up (the
+       stand-up is drawn in place), then the gesture decides: still held with breath, a sprint; let go or
+       cancelled, a walk. Another stance key during the rise ends it there. The body carries riseAt / riseDur
+       for the renderer only (atlas.js, sprites.js); the world never reads them. */
+    var bt = P.battle.time;
+    if (pl.rise && (pl.stance !== 0 || bt < pl.rise.at)) endRise(m);
+    if (!pl.rise && PLAYER_GAIT && gait === 'sprint' && pl.stance !== 0) {
+      var riseDur = RISE[pl.stance === 2 ? 'prone' : 'crouch'];
+      pl.rise = { at: bt, dur: riseDur };
+      m.riseAt = bt;
+      m.riseDur = riseDur;
+      pl.stance = 0;
+    }
+    var rising = false;
+    if (pl.rise) {
+      // Up once the world has him standing and the stand-up has played from when it took his stance.
+      rising =
+        m.stance !== 'stand' || m.stanceAt == null || bt < Math.max(m.stanceAt, pl.rise.at) + pl.rise.dur;
+      if (!rising) endRise(m);
+      else gait = 'walk'; // no sprint until he is upright
+    }
     if (inp.selector) toast('No fire selector on this weapon', 900);
     // RB / G: a grenade ready, or put back. A trigger held when it is chosen must be let go first.
     if (inp.grenade) {
@@ -633,7 +667,7 @@
       mz = inp.mz,
       ml = Math.sqrt(mx * mx + mz * mz),
       move = null;
-    if (ml > 0.05) {
+    if (ml > 0.05 && !rising) {
       var k = PLAYER_MOVE_AHEAD / Math.max(ml, 1e-6),
         wx = mx,
         wz = mz;
@@ -770,6 +804,11 @@
       pl.padHold = true; // an L3 held through the cancel must be released before it counts again
     }
     touch.run = false;
+  }
+  // The stand-up to a sprint is over (upright, or another stance asked for): the renderer's marks go with it.
+  function endRise(m) {
+    if (pl) pl.rise = null;
+    if (m) m.riseAt = m.riseDur = undefined;
   }
   /* Run press and release edges, from the events (keydown without repeat, pointerdown / up) or the pad's
      polled L3, on the page clock. */

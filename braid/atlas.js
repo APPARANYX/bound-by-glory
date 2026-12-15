@@ -14,6 +14,7 @@
     ON = !!m,
     ALL_ROLES = !!(m && /all/i.test(m[1])),
     BASE = 'sprites/rifleman/',
+    ATLAS_REV = 2, // atlas.json's cache tag: up by one with every export that changes it
     RIFLEMAN = 0,
     MEDIC = 4,
     /* ?playerGait=0 restores the old controls, so the renderer goes back to its old reading too: the world's
@@ -45,7 +46,7 @@
   function load() {
     if (!ON || atlas || loading || typeof fetch === 'undefined') return;
     loading = true;
-    fetch(BASE + 'atlas.json')
+    fetch(BASE + 'atlas.json?v=' + ATLAS_REV)
       .then(function (r) {
         return r.ok ? r.json() : null;
       })
@@ -66,7 +67,7 @@
     if (!im) {
       im = images[key] = new Image();
       im.decoding = 'async';
-      im.src = BASE + c.file;
+      im.src = BASE + c.file + (c.rev > 1 ? '?v=' + c.rev : ''); // export.mjs: rev goes up when a sheet changes
     }
     return im.complete && im.naturalWidth ? { clip: c, img: im } : null;
   }
@@ -79,15 +80,53 @@
     return Math.atan2(Math.sin(a), Math.cos(a));
   }
 
+  /* Prone, the drawn body turns at most PRONE_TURN rad/s: setting off sideways, stopping from a turned crawl or
+     going from a backward to a forward crawl, he comes round on the ground instead of in one frame. */
+  var proneFacing = Object.create(null),
+    PRONE_TURN = 4.5;
+  function proneTurn(id, want, now) {
+    var f = proneFacing[id];
+    if (!f || now == null || f.at == null || now < f.at || now - f.at > 0.5) {
+      proneFacing[id] = { a: want, at: now };
+      return want;
+    }
+    var gap = wrap(want - f.a),
+      max = PRONE_TURN * (now - f.at),
+      a = Math.abs(gap) <= max ? want : f.a + (gap > 0 ? max : -max);
+    proneFacing[id] = { a: a, at: now };
+    return a;
+  }
+
+  /* The played man standing up to sprint (mobile.js riseAt / riseDur): this stance change is drawn over the
+     battle's own stand-up time, sped up, not the quick 0.3 / 0.65 s everyone else takes. Only the change the
+     world made for that rise (taken within RISE_TAKE s of the request) counts, so a stale mark never slows a
+     later one. */
+  var RISE_TAKE = 0.3,
+    RISE_HOLD = 0.25,
+    RISE_SPLIT = 1.8 / 1.35 / (1.8 / 1.35 + 1.1 / 1.5); // prone to stand: the share spent getting to a crouch
+  function riseOf(body) {
+    return body.riseDur > 0 &&
+      body.riseAt != null &&
+      body.stance === 'stand' &&
+      body.stanceAt >= body.riseAt - 1e-9 &&
+      body.stanceAt <= body.riseAt + RISE_TAKE
+      ? { dur: body.riseDur }
+      : null;
+  }
+
   /* Which clip and frame a living man shows. Null: leave him to the procedural figure. */
   function choose(body, now) {
     var stance = body.stance || 'stand',
       pre = stance === 'stand' ? '' : stance + '-';
     if (body.stanceFrom && body.stanceAt != null && body.stanceFrom !== stance && now != null) {
       var tname = body.stanceFrom + '-to-' + stance,
-        dur = stance === 'prone' || body.stanceFrom === 'prone' ? 0.65 : 0.3,
+        rise = riseOf(body),
+        dur = rise ? rise.dur : stance === 'prone' || body.stanceFrom === 'prone' ? 0.65 : 0.3,
         p = (now - body.stanceAt) / dur;
-      if (p >= 0 && p < 1) return { name: tname, p: p };
+      if (p >= 0 && p < 1) return { name: tname, p: p, rise: !!rise };
+      // Up, and the world has not set him off yet (a tick behind): the stand-up's last frame, not a flash of idle.
+      if (rise && !body.moving && p >= 1 && (p - 1) * dur < RISE_HOLD)
+        return { name: tname, p: 0.9999, rise: true };
     }
     if (body.moving) {
       /* Which way he steps against the way his body faces (heading: the world turns him toward his aim when
@@ -147,11 +186,11 @@
               ? fam + '-back'
               : fam + '-' + SECTOR_NAME[sec];
       /* Prone there is no sideways crawl: moving to his side he crawls the way he goes, his body turned to it,
-         so the sprite never slides sideways under a forward crawl. */
-      var face =
-        stance === 'prone' && v > 0.05 && (sec === 1 || sec === 2 || sec === 6 || sec === 7)
-          ? Math.atan2(body.vx, body.vz)
-          : null;
+         so the sprite never slides sideways under a forward crawl. Backing off on a diagonal he crawls
+         backward with his feet the way he goes. */
+      var face = null;
+      if (stance === 'prone' && v > 0.05 && sec !== 0 && sec !== 4)
+        face = sec === 3 || sec === 5 ? Math.atan2(-body.vx, -body.vz) : Math.atan2(body.vx, body.vz);
       return { name: name, travel: body.travel || 0, face: face };
     }
     if (body.reload > 0) return { name: pre + 'reload', reload: body.reload };
@@ -203,10 +242,12 @@
   function resolve(fac, ch) {
     var parts = CHAIN[ch.name];
     if (!parts) return { name: ch.name, ch: ch };
-    var second = ch.p >= 0.5;
+    // A stand-up to sprint splits the time as the battle's two clips do; any other change half and half.
+    var cut = ch.rise ? RISE_SPLIT : 0.5,
+      second = ch.p >= cut;
     return {
       name: parts[second ? 1 : 0],
-      ch: { name: parts[second ? 1 : 0], p: second ? ch.p * 2 - 1 : ch.p * 2 }
+      ch: { name: parts[second ? 1 : 0], p: second ? (ch.p - cut) / (1 - cut) : ch.p / cut }
     };
   }
   /* Climbing a trench edge (body.climb, 0.6 s in, 1.0 s out): he goes over in a crouch (prone stays prone),
@@ -257,6 +298,8 @@
       facing = !body.moving && body.aimHeading != null ? body.aimHeading : body.heading || 0,
       F = atlas.factions[fac];
     if (ch && ch.face != null) facing = ch.face;
+    if (/^prone-/.test(r.name)) facing = proneTurn(body.id, facing, now);
+    else if (proneFacing[body.id]) delete proneFacing[body.id];
     if (!F.clips[r.name]) {
       stats.absent++;
       stats.absentNames[r.name] = (stats.absentNames[r.name] || 0) + 1;

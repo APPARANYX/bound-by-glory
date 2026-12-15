@@ -412,7 +412,14 @@
   function transition(body, now) {
     if (now == null || body.stanceAt == null || !body.stanceFrom || body.stanceFrom === body.stance)
       return null;
-    var dur = body.stance === 'prone' || body.stanceFrom === 'prone' ? 0.65 : 0.3,
+    // The played man standing up to sprint (mobile.js riseAt / riseDur, as atlas.js): his rise's own time.
+    var rise =
+        body.riseDur > 0 &&
+        body.riseAt != null &&
+        body.stance === 'stand' &&
+        body.stanceAt >= body.riseAt - 1e-9 &&
+        body.stanceAt <= body.riseAt + 0.3,
+      dur = rise ? body.riseDur : body.stance === 'prone' || body.stanceFrom === 'prone' ? 0.65 : 0.3,
       p = (now - body.stanceAt) / dur;
     return p >= 0 && p < 1 ? { from: body.stanceFrom, p: p } : null;
   }
