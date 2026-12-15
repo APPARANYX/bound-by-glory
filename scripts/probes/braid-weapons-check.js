@@ -239,7 +239,7 @@ check('stats.weapons counts rounds, hits and kills by model (both arms)', () => 
   }
 });
 
-// Aimed rounds at a man who went down or died since the tick began (village-7-3v3 to 170 s).
+// Aimed rounds at a man who went down or died since the tick began (village 3v3 to 170 s).
 function burstOnDown(opts) {
   let battle = null,
     down = new Set(),
@@ -272,15 +272,14 @@ function burstOnDown(opts) {
 }
 
 check('burstStop: a burst fires no round at a man its earlier rounds put down', () => {
-  const on = burstOnDown({});
-  assert.ok(on.aimed > 100, 'aimed rounds: ' + on.aimed);
+  // Seed 1 reproduces the original symptom at the #973 rates. Hold everything
+  // but the stop rule fixed so the negative control actually exercises it.
+  const opts = { seed: 1, sightReact: false, aimSettle: false };
+  const on = burstOnDown({ ...opts, burstStop: true });
+  const off = burstOnDown({ ...opts, burstStop: false });
+  assert.ok(on.aimed > 100 && off.aimed > 100, 'both arms fired aimed rounds');
   assert.deepEqual(on.bad, [], 'rounds at a man just down');
-  /* The same battle with the old burst (burstStop:false): the MG 42 fires on at the man he downed.
-     Without the reaction and aim times too, the battle the fix was found in. */
-  assert.ok(
-    burstOnDown({ burstStop: false, sightReact: false, aimSettle: false }).bad.length > 0,
-    'burstStop:false keeps firing'
-  );
+  assert.ok(off.bad.length > 0, 'burstStop:false keeps firing');
 });
 
 check('every death is one kill: an enemy kill or a friendly kill, never both', () => {
