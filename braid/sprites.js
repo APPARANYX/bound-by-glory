@@ -457,28 +457,28 @@
     var sizeFrom = base * (STANCE_SCALE[from] || 1) * dip * climbMul,
       sizeTo = base * (STANCE_SCALE[cl ? climbStance : stance] || 1) * dip * climbMul;
 
+    /* spriteAtlas: when the baked figure has him, it draws his shadow and body, and none of the procedural
+       figure (shadow, transition ghost or feet) is drawn under it. */
+    if (
+      G.BraidAtlas &&
+      G.BraidAtlas.on &&
+      G.BraidAtlas.figure(ctx, body, x, y, scale, now, layer, shadowSolid)
+    ) {
+      if (selected && layer !== 'shadow') {
+        ctx.strokeStyle = '#f5e6ad';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(x, y, sizeTo * 0.46, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      return;
+    }
     ctx.save();
     ctx.translate(x, y);
     if (layer !== 'body') shadowBlend(ctx, from, cl ? climbStance : stance, w, sizeTo, facing, lift, false);
     if (layer === 'shadow') {
       ctx.restore();
       return;
-    }
-    /* spriteAtlas: the baked figure in place of the procedural one when it has a sheet for him. */
-    if (G.BraidAtlas && G.BraidAtlas.on) {
-      ctx.restore();
-      if (G.BraidAtlas.drawBody(ctx, body, x, y, scale, now)) {
-        if (selected) {
-          ctx.strokeStyle = '#f5e6ad';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.arc(x, y, sizeTo * 0.46, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        return;
-      }
-      ctx.save();
-      ctx.translate(x, y);
     }
     ctx.imageSmoothingEnabled = true;
     if (tr) figure(ctx, make(body.side, from, body.role, -1), from, sizeFrom, facing, 1 - w);
