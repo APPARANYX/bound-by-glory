@@ -21,6 +21,10 @@
     images = Object.create(null),
     deathPool = null;
   var FACTION = ['us', 'ge'];
+  // Strafe sectors (tools/sprite-baker/library.js SECTOR), and the per-man sector kept for hysteresis.
+  var SECTOR_NAME = { 1: 'fwd-right', 2: 'right', 3: 'back-right', 5: 'back-left', 6: 'left', 7: 'fwd-left' },
+    HYST = (8 * Math.PI) / 180,
+    sectors = Object.create(null);
   /* Why a living man was left to the procedural figure, counted (read by the gates: BraidAtlas.stats). */
   var stats = {
     drawn: 0,
@@ -81,29 +85,45 @@
       if (p >= 0 && p < 1) return { name: tname, p: p };
     }
     if (body.moving) {
+      /* Which way he steps against the way his body faces (heading: the world turns him toward his aim when
+         fighting, toward his way otherwise), in eight 45-degree sectors clockwise from forward. A sector is
+         kept until he is 8 degrees past its edge, so a man walking on a sector boundary does not flicker
+         between two sheets. */
       var v = Math.hypot(body.vx || 0, body.vz || 0),
-        h = body.heading || 0,
-        back = v > 0.05 && (Math.sin(h) * body.vx + Math.cos(h) * body.vz) / v < -0.3;
-      var name =
+        sec = 0;
+      if (v > 0.05) {
+        var rel = wrap(Math.atan2(body.vx, body.vz) - (body.heading || 0)),
+          q = rel / (Math.PI / 4),
+          prev = sectors[body.id];
+        sec = ((Math.round(q) % 8) + 8) % 8;
+        if (prev != null && prev !== sec) {
+          var d = Math.abs(wrap(rel - (prev * Math.PI) / 4));
+          if (d < Math.PI / 8 + HYST) sec = prev;
+        }
+        sectors[body.id] = sec;
+      }
+      var fam =
         stance === 'prone'
-          ? back
+          ? sec >= 3 && sec <= 5
             ? 'prone-back'
             : 'prone-crawl'
           : stance === 'crouch'
-            ? back
-              ? 'crouch-walk-back'
-              : v > 2.2
-                ? 'crouch-run'
-                : 'crouch-walk'
-            : back
-              ? v > 2.4
-                ? 'run-back'
-                : 'walk-back'
-              : v > 4.6
-                ? 'sprint'
-                : v > 2.4
-                  ? 'run'
-                  : 'walk';
+            ? v > 2.2
+              ? 'crouch-run'
+              : 'crouch-walk'
+            : v > 4.6 && sec === 0
+              ? 'sprint'
+              : v > 2.4
+                ? 'run'
+                : 'walk';
+      var name =
+        stance === 'prone' || fam === 'sprint'
+          ? fam
+          : sec === 0
+            ? fam
+            : sec === 4
+              ? fam + '-back'
+              : fam + '-' + SECTOR_NAME[sec];
       return { name: name, travel: body.travel || 0 };
     }
     if (body.reload > 0) return { name: pre + 'reload', reload: body.reload };
@@ -378,6 +398,10 @@
   return {
     on: ON,
     stats: stats,
+    /* Read-only, for gates: the sheet name a living man would show now (no draw, no load). */
+    clipFor: function (body, now) {
+      return atlas ? resolve(FACTION[body.side], choose(body, now)).name : null;
+    },
     load: load,
     figure: figure,
     drawCorpse: drawCorpse,
