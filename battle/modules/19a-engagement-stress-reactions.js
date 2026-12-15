@@ -339,6 +339,7 @@
       e.fleeCoverAt = null;
       e.fledPhase = 'run';
       e.refuge = null;
+      e.refugeTries = 0; // the refuge leg gets its own tries (Kiro: the cover leg's must not stop it short)
       noteAct(s, 'flee', 'cover-' + why);
     }
     function goHome(s, battle, why) {

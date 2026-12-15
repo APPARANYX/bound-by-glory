@@ -161,6 +161,30 @@ test('under fire he stays down; in a lull after 4 s down he runs on to his refug
   assert.ok(w.s.root.position.z < -5, 'running');
 });
 
+/* Kiro on 6851b694: tries the cover leg used must not carry into the refuge leg, or one no-headway interval on the
+   way to the refuge would end the run short of it. */
+test('the refuge leg starts with its own tries: a stalled moment on the way does not stop him short', () => {
+  const w = scenario('?stressAct=flee');
+  for (let k = 0; k < 5; k++) {
+    w.fire();
+    w.tick(1);
+  }
+  assert.ok(w.s.eng.fleeCoverAt != null, 'fixture: down at the slot');
+  w.s.eng.refugeTries = 3; // as a cover leg that was stuck a while leaves it
+  w.tick(5);
+  assert.equal(w.s.eng.fledPhase, 'run', 'the lull sends him on');
+  assert.equal(w.s.eng.refugeTries || 0, 0, 'with fresh tries');
+  /* One no-headway interval (FLEE_REPICK, 4 s): held where he is, he must still be running, not waiting. */
+  for (let t = 0; t < 4.5; t += H.AI_TICK) {
+    const at = { x: w.s.root.position.x, z: w.s.root.position.z };
+    w.tick(H.AI_TICK);
+    w.s.root.position.x = at.x;
+    w.s.root.position.z = at.z;
+  }
+  assert.equal(w.s.eng.fledPhase, 'run', 'still on his way');
+  assert.notEqual(w.s.eng.refugeHere, true);
+});
+
 test('after 30 s down he runs on even under fire', () => {
   const w = scenario('?stressAct=flee');
   for (let k = 0; k < 40 && w.s.eng.fledPhase === 'cover'; k++) {
