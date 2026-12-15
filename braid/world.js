@@ -3553,6 +3553,8 @@
                   ? 'crawl'
                   : 'run'
             : null;
+        // playerGait: whether the played man is steadying his aim (LT / right mouse), for the renderer.
+        b.steady = b.idx === rt.player ? !!it.steady : null;
         dripBlood(b);
         fireBody(b, it, dt);
         if (it.throw) throwGrenade(b, it);

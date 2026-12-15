@@ -129,6 +129,10 @@
                   : v > 2.4
                     ? 'run'
                     : 'walk';
+      /* The played man steadying his aim while he walks: the rifle shouldered over the walk (aim-walk sheets,
+         the 3D battle's own aim-over-walk blend), in his sector. */
+      if (body.steady && stance !== 'prone' && (fam === 'walk' || fam === 'crouch-walk'))
+        fam = stance === 'crouch' ? 'crouch-aim-walk' : 'aim-walk';
       var name =
         stance === 'prone' || fam === 'sprint'
           ? fam
@@ -137,11 +141,20 @@
             : sec === 4
               ? fam + '-back'
               : fam + '-' + SECTOR_NAME[sec];
-      return { name: name, travel: body.travel || 0 };
+      /* Prone there is no sideways crawl: moving to his side he crawls the way he goes, his body turned to it,
+         so the sprite never slides sideways under a forward crawl. */
+      var face =
+        stance === 'prone' && v > 0.05 && (sec === 1 || sec === 2 || sec === 6 || sec === 7)
+          ? Math.atan2(body.vx, body.vz)
+          : null;
+      return { name: name, travel: body.travel || 0, face: face };
     }
     if (body.reload > 0) return { name: pre + 'reload', reload: body.reload };
     if (body.flash > 0) return { name: pre + 'fire', p: 0.1 };
     if (stance === 'prone') return { name: 'prone-idle', t: now || 0 };
+    // The played man: his aim pose only while he steadies it (body.steady), his idle otherwise.
+    if (body.steady === true || body.steady === false)
+      return { name: body.steady ? pre + 'aim' : pre + 'idle', t: now || 0 };
     var aiming = body.aimHeading != null && Math.abs(wrap(body.aimHeading - (body.heading || 0))) < 0.6;
     return { name: aiming ? pre + 'aim' : pre + 'idle', t: now || 0 };
   }
@@ -237,6 +250,7 @@
       base = mul,
       facing = !body.moving && body.aimHeading != null ? body.aimHeading : body.heading || 0,
       F = atlas.factions[fac];
+    if (ch && ch.face != null) facing = ch.face;
     if (!F.clips[r.name]) {
       stats.absent++;
       stats.absentNames[r.name] = (stats.absentNames[r.name] || 0) + 1;
