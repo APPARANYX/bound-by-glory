@@ -250,9 +250,15 @@
     // The pad is polled: its L3 edges are found here, once a frame.
     if (c && PLAYER && playing && pl && pl.gesture) {
       var l3 = !!pad && value(pad, 10) > 0.5;
-      if (l3 && !pl.padRun) runPress();
-      else if (!l3 && pl.padRun) runRelease();
-      pl.padRun = l3;
+      if (pl.padHold) {
+        // After a cancel an L3 still held stays dead until it is let go (review #970): no new press from it.
+        if (!l3) pl.padHold = false;
+        pl.padRun = false;
+      } else {
+        if (l3 && !pl.padRun) runPress();
+        else if (!l3 && pl.padRun) runRelease();
+        pl.padRun = l3;
+      }
     }
     if (c && PLAYER && playing)
       stepPlayer(
@@ -378,7 +384,8 @@
       hp: null,
       lostAt: null,
       gesture: PLAYER_GAIT ? window.BraidRunGesture.create() : null,
-      padRun: false
+      padRun: false,
+      padHold: false
     };
   }
   function startPlayer(c, id, fromDesk) {
@@ -760,6 +767,7 @@
     if (pl && pl.gesture) {
       pl.gesture.cancel();
       pl.padRun = false;
+      pl.padHold = true; // an L3 held through the cancel must be released before it counts again
     }
     touch.run = false;
   }
@@ -996,6 +1004,7 @@
     window.addEventListener('blur', function () {
       desk.keys = Object.create(null);
       desk.fire = desk.aim = false;
+      touchRelease(); // the stick and Run fingers are let go too, not only Run (review #970)
       cancelRun();
     });
     document.addEventListener('pointerlockchange', function () {
@@ -1003,6 +1012,7 @@
         // Esc gave the mouse back: nothing stays held (main clears the keys too).
         desk.fire = desk.aim = false;
         desk.keys = Object.create(null);
+        touchRelease();
         cancelRun(); // a key held when the pointer went: no release, so no tap arms a sprint
       }
     });
