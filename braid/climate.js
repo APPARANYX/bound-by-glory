@@ -575,12 +575,24 @@
   }
   // Normalized plan views. Exclude the front-facing dormer on the sheet.
   const cuts = {
-    beacon: [12, 9, 393, 395], stack: [431, 9, 389, 393], spire: [850, 16, 381, 375],
-    pots: [19, 435, 374, 374], glass: [439, 432, 369, 380],
-    hatch: [19, 849, 374, 384], drain: [433, 849, 380, 381], canvas: [845, 850, 395, 382]
+    beacon: [12, 9, 393, 395],
+    stack: [431, 9, 389, 393],
+    spire: [850, 16, 381, 375],
+    pots: [19, 435, 374, 374],
+    glass: [439, 432, 369, 380],
+    hatch: [19, 849, 374, 384],
+    drain: [433, 849, 380, 381],
+    canvas: [845, 850, 395, 382]
   };
-  let details, pavingRequest, granite, materialRevision = 0;
-  const textured = enabled && query.get('villageArt') !== '0' && query.get('textures') !== '0' && typeof Image !== 'undefined';
+  let details,
+    pavingRequest,
+    granite,
+    materialRevision = 0;
+  const textured =
+    enabled &&
+    query.get('villageArt') !== '0' &&
+    query.get('textures') !== '0' &&
+    typeof Image !== 'undefined';
   if (textured) {
     const image = new Image();
     image.onload = () => {
@@ -782,10 +794,11 @@
       for (const sign of [-1, 1]) {
         if (details) {
           detail(g, 'canvas', -2.5, sign * 6 - 1.5, 5, 3);
-        } else for (let k = 0; k < 10; k++) {
-          g.fillStyle = k % 2 ? '#ded0ac' : sign < 0 ? '#853b32' : '#395851';
-          g.fillRect(-2.5 + k * 0.5, sign * 6 - 1.5, 0.51, 3);
-        }
+        } else
+          for (let k = 0; k < 10; k++) {
+            g.fillStyle = k % 2 ? '#ded0ac' : sign < 0 ? '#853b32' : '#395851';
+            g.fillRect(-2.5 + k * 0.5, sign * 6 - 1.5, 0.51, 3);
+          }
         g.fillStyle = '#211b163b';
         g.fillRect(-2.5, sign * 6, 5, 1.5);
       }
@@ -804,7 +817,10 @@
     for (const [extra, color] of [
       [5.2, '#564e42'],
       ...(granite && s >= 3
-        ? [[4.8, stone], [4.8, winter ? '#e7edf1ba' : '#e1cda66b']]
+        ? [
+            [4.8, stone],
+            [4.8, winter ? '#e7edf1ba' : '#e1cda66b']
+          ]
         : [[4.8, winter ? '#c3c5be' : '#a39a89']]),
       [0.5, '#463f38'],
       [0, stone],
@@ -929,7 +945,9 @@
       g.fillRect(233, -267 - offset, 34, 34);
       if (granite && s >= 4) {
         g.fillStyle = winter ? '#dce3e78c' : '#362c204d';
-        for (const { pts: [[x, z], [x2, z2]] } of map.roads) {
+        for (const {
+          pts: [[x, z], [x2, z2]]
+        } of map.roads) {
           g.fillRect(x - 6, -z2 - 6, x2 - x + 12, z2 - z + 12);
         }
       }
@@ -1085,12 +1103,14 @@
     if (details) {
       g.save();
       g.scale(1, b.shopSide);
-      for (let i = 0; i < 3; i++) detail(g, 'canvas', -half + i * 2 * half / 3, 0.52 * s, 2 * half / 3, 0.53 * s);
+      for (let i = 0; i < 3; i++)
+        detail(g, 'canvas', -half + (i * 2 * half) / 3, 0.52 * s, (2 * half) / 3, 0.53 * s);
       g.restore();
-    } else for (let i = 0; i < 16; i++) {
-      g.fillStyle = i % 2 ? '#e2d4a9' : ink;
-      g.fillRect(-half + (i * half) / 8, b.shopSide > 0 ? 0.61 * s : -s, half / 8, 0.39 * s);
-    }
+    } else
+      for (let i = 0; i < 16; i++) {
+        g.fillStyle = i % 2 ? '#e2d4a9' : ink;
+        g.fillRect(-half + (i * half) / 8, b.shopSide > 0 ? 0.61 * s : -s, half / 8, 0.39 * s);
+      }
     g.fillStyle = '#fff0bb';
     g.font = 'bold ' + Math.max(6, s * 0.97) + 'px Georgia, serif';
     g.textAlign = 'center';
