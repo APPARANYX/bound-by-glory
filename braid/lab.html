@@ -808,8 +808,21 @@
         top: calc(var(--safe-top) + 52px) !important;
       }
       /* Touch buttons have inline display styles updated by showTouch. */
-      html.mobile.clean-screen :is(header, aside, .map-tools, .legend, .edge, .drawer-scrim,
-        .badge, .toast, #touchPlay, #touchExit, #touchRun, #touchStick) {
+      html.mobile.clean-screen
+        :is(
+          header,
+          aside,
+          .map-tools,
+          .legend,
+          .edge,
+          .drawer-scrim,
+          .badge,
+          .toast,
+          #touchPlay,
+          #touchExit,
+          #touchRun,
+          #touchStick
+        ) {
         display: none !important;
       }
       .toast {
@@ -1230,7 +1243,15 @@
       </aside>
     </main>
     <button type="button" class="mobile-only" id="cleanScreen" aria-label="Hide UI">
-      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6">
+      <svg
+        viewBox="0 0 24 24"
+        width="24"
+        height="24"
+        aria-hidden="true"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.6"
+      >
         <path d="M3 12Q12 0 21 12Q12 24 3 12Z" />
         <circle cx="12" cy="12" r="3" />
         <path class="slash" d="M5 4L19 20" />
@@ -1270,6 +1291,6 @@
     <script src="lab.js?v=63"></script>
     <script src="responsive-ui.js"></script>
     <script src="run-gesture.js?v=1"></script>
-    <script src="mobile.js?v=20"></script>
+    <script src="mobile.js?v=21"></script>
   </body>
 </html>

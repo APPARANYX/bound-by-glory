@@ -2,43 +2,79 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const read = (file) => fs.readFileSync(require.resolve('../../braid/' + file), 'utf8');
+const read = file => fs.readFileSync(require.resolve('../../braid/' + file), 'utf8');
 const html = read('lab.html');
 const js = read('mobile.js');
-for (const [width, height] of [[390, 844], [844, 390]]) {
+for (const [width, height] of [
+  [390, 844],
+  [844, 390]
+]) {
   const nodes = {};
+  const attached = new Set();
   function node() {
     const classes = new Set(['mobile']);
     const events = {};
     return {
       style: {},
       classList: {
-        contains: (key) => classes.has(key),
+        contains: key => classes.has(key),
         toggle: (key, on) => (on ? classes.add(key) : classes.delete(key)),
-        add: (key) => classes.add(key)
+        add: key => classes.add(key)
       },
       addEventListener: (key, fn) => (events[key] = fn),
-      emit: (key, pointerId) => events[key]({
-        pointerId, clientX: 120, clientY: 66, preventDefault() {}, stopPropagation() {}
-      }),
+      emit: (key, pointerId) =>
+        events[key]({
+          pointerId,
+          clientX: 120,
+          clientY: 66,
+          preventDefault() {},
+          stopPropagation() {}
+        }),
       getBoundingClientRect: () => ({ left: 0, top: 0, width: 132 }),
-      setAttribute(key, value) { this[key] = value; },
-      appendChild(child) { nodes[child.id] = child; }
+      setAttribute(key, value) {
+        this[key] = value;
+      },
+      appendChild(child) {
+        attached.add(child);
+        if (child.id) nodes[child.id] = child;
+      },
+      remove() {
+        attached.delete(this);
+      }
     };
   }
   for (const [, id] of html.matchAll(/ id="([^"]+)"/g)) nodes[id] = node();
   assert.ok(nodes.cleanScreen, 'Missing clean screen toggle');
   const root = Object.assign(node(), { clientWidth: width, clientHeight: height });
   const document = Object.assign(node(), {
-    documentElement: root, body: node(), createElement: node, getElementById: (id) => nodes[id]
+    documentElement: root,
+    body: node(),
+    createElement: node,
+    getElementById: id => nodes[id]
   });
   const window = node();
+  window.braidLab = { controls: {} };
+  const pad = { id: 'Xbox', mapping: 'standard', buttons: [], axes: [] };
+  const navigator = { getGamepads: () => [pad] };
+  let frame;
+  const crossCount = () => [...attached].filter(child => child['aria-hidden'] === 'true').length;
   const noop = () => {};
   vm.runInNewContext(js, {
-    performance, window, document, location: { search: '' }, screen: { width, height },
-    setTimeout: noop, clearTimeout: noop, requestAnimationFrame: noop
+    navigator,
+    performance,
+    window,
+    document,
+    location: { search: '' },
+    screen: { width, height },
+    setTimeout: noop,
+    clearTimeout: noop,
+    requestAnimationFrame: fn => {
+      frame = fn;
+    }
   });
   const api = window.braidMobile;
+  frame(performance.now());
+  assert.equal(crossCount(), 1, 'Pad shows the camera crosshair');
   for (const edge of ['top', 'left', 'right', 'bottom']) {
     api.setDrawer(edge);
     assert.equal(api.open(), edge);
@@ -47,15 +83,20 @@ for (const [width, height] of [[390, 844], [844, 390]]) {
     assert.ok(api.touch().run && api.touch().mx > 0);
     nodes.cleanScreen.emit('click');
     assert.ok(root.classList.contains('clean-screen'));
+    frame(performance.now());
+    frame(performance.now());
+    assert.equal(crossCount(), 0, 'Controller polling must not restore a hidden crosshair');
     assert.equal(api.open(), null);
     api.setDrawer(edge);
     assert.equal(api.open(), null);
     nodes.cleanScreen.emit('click');
+    frame(performance.now());
+    assert.equal(crossCount(), 1, 'Show UI restores one camera crosshair');
     nodes.touchStick.emit('pointermove', 1);
     nodes.touchRun.emit('pointerup', 2);
     assert.equal(api.touch().run, false);
     assert.equal(api.touch().mx, 0);
     assert.ok(!root.classList.contains('clean-screen'));
   }
-  console.log(width + 'x' + height, 'four drawers and stale touch events passed');
+  console.log(width + 'x' + height, 'four drawers, Xbox crosshair and stale touch events passed');
 }
