@@ -3747,6 +3747,7 @@
   "scripts/probes/braid-combat-audit.js",
   "scripts/probes/braid-final-gaps-check.js",
   "scripts/probes/braid-fog-check.js",
+  "scripts/probes/braid-fog-edge.cjs",
   "scripts/probes/braid-foundation-audit.js",
   "scripts/probes/braid-intention-check.js",
   "scripts/probes/braid-offflag-replay.js",
