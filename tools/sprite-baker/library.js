@@ -196,7 +196,14 @@
       set: 'playable', // a playable unit: only what atlas.js can pick (Ivan 2026-12-16)
       // the manifest's faction labels (the rifleman's are factions below)
       labels: { us: 'US scout, M1 Carbine', ge: 'German scout, FG 42' }
-    } // US M1 Carbine, GE FG 42
+    }, // US M1 Carbine, GE FG 42
+    sergeant: {
+      weapon: 'smg', // squad-ai.js LOADOUTS: smg primary (US Thompson, GE MP40); the holstered pistol is not drawn
+      out: 'out-sergeant',
+      to: 'braid/sprites/sergeant',
+      set: 'playable',
+      labels: { us: 'US sergeant, Thompson', ge: 'German sergeant, MP40' }
+    }
   };
   /* The playable set (Ivan 2026-12-16): every clip braid/atlas.js can pick for a man the player may possess:
      AI locomotion (the 8-sector walk / run / crouch-walk / crouch-run families, sprint, prone crawl and back),
