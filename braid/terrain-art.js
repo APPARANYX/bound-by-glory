@@ -13,6 +13,52 @@
   'use strict';
   var GROUND_CELL = 50;
 
+  // Original 1254 px atlas. Frames are source pixels, including irregular
+  // foliage tips. The trench samples the continuous interior of the strip.
+  var frames = {
+    oak: [0, 0, 414, 417],
+    ash: [418, 0, 411, 417],
+    spruce: [840, 0, 414, 417],
+    thorn: [0, 418, 414, 412],
+    bramble: [418, 418, 418, 412],
+    rubble: [842, 424, 412, 406],
+    crater: [0, 835, 415, 419],
+    pit: [432, 875, 380, 358],
+    trench: [848, 940, 382, 224]
+  };
+  var atlas = null,
+    silhouettes = {};
+  if (
+    typeof Image !== 'undefined' &&
+    typeof location !== 'undefined' &&
+    /[?&]terrainArt=normandy(&|$)/.test(location.search)
+  ) {
+    var sheet = new Image();
+    sheet.onload = function () {
+      if (sheet.naturalWidth === 1254 && sheet.naturalHeight === 1254) atlas = sheet;
+    };
+    // Missing or invalid sheet leaves the procedural renderer in place.
+    sheet.src = 'terrain-normandy.webp?v=1';
+  }
+  // Cache the canopy alpha once per species, independent of zoom.
+  function foliageShadow(g, name, x, y, size) {
+    if (!silhouettes[name]) {
+      var c = document.createElement('canvas');
+      c.width = c.height = 144;
+      var ctx = c.getContext('2d');
+      stamp(ctx, name, 0, 0, 144, 144);
+      ctx.globalCompositeOperation = 'source-in';
+      ctx.fillStyle = 'rgba(12,21,11,.43)';
+      ctx.fillRect(0, 0, 144, 144);
+      silhouettes[name] = c;
+    }
+    g.drawImage(silhouettes[name], x, y, size, size);
+  }
+  function stamp(g, name, x, y, w, h) {
+    var a = frames[name];
+    g.drawImage(atlas, a[0], a[1], a[2], a[3], x, y, w, h);
+  }
+
   function bounds(f) {
     if (f.type === 'trench')
       return {
@@ -122,7 +168,8 @@
             var q1 = xy(px, pz);
             g.fillStyle = colors[j % 4];
             g.globalAlpha = al;
-            g.fillRect(q1[0], q1[1], fw * scale, fh * scale);
+            if (atlas) oval(q1[0], q1[1], fw * scale * 0.19, fh * scale * 0.3, colors[j % 4], j * 2.4);
+            else g.fillRect(q1[0], q1[1], fw * scale, fh * scale);
           }
         }
       g.globalAlpha = 1;
@@ -245,6 +292,20 @@
       body(hw, hd);
       g.restore();
     }
+    function drawHedge(f, shadow) {
+      var center = xy(f.x, f.z),
+        count = Math.max(1, Math.ceil(f.hw / (0.72 * f.hd))),
+        step = (2 * f.hw) / count,
+        size = 2.45 * f.hd * scale;
+      for (var i = 0; i < count; i++) {
+        var offset = (-f.hw + (i + 0.5) * step) * scale,
+          left = center[0] + offset * Math.cos(f.a || 0) - size / 2,
+          top = center[1] - offset * Math.sin(f.a || 0) - size / 2,
+          plant = rnd() < 0.5 ? 'thorn' : 'bramble';
+        if (shadow) foliageShadow(g, plant, left + scale, top + 1.35 * scale, size);
+        else stamp(g, plant, left, top, size, size);
+      }
+    }
     function drawRect(f) {
       if (f.type === 'floor') {
         rectFrame(f, 0, function (hw, hd) {
@@ -298,6 +359,10 @@
           g.strokeRect(-hw, -hd, hw * 2, hd * 2);
         });
       } else if (f.type === 'hedgerow') {
+        if (atlas && f.hd > 0) {
+          drawHedge(f, false);
+          return;
+        }
         rectFrame(f, 2, function (hw, hd) {
           g.fillStyle = '#243a26';
           g.fillRect(-hw, -hd, hw * 2, hd * 2);
@@ -355,6 +420,27 @@
         if (f.type === 'floor') drawRect(f);
         continue;
       }
+      if (atlas && f.type === 'hedge') {
+        var tall = f.h >= 4,
+          crown = tall ? ['oak', 'ash', 'spruce'][Math.floor(rnd() * 3)] : rnd() < 0.5 ? 'thorn' : 'bramble',
+          reach = r * 1.09;
+        foliageShadow(g, crown, p[0] - reach + scale, p[1] - reach + 1.4 * scale, reach * 2);
+        stamp(g, crown, p[0] - reach, p[1] - reach, reach * 2, reach * 2);
+        continue;
+      }
+      if (atlas && (f.type === 'crater' || f.type === 'foxhole' || (f.type === 'wall' && (f.h || 1) < 1))) {
+        var isPit = f.type === 'foxhole',
+          radius = f.type === 'wall' ? r * 1.1 : r * 1.36;
+        stamp(
+          g,
+          isPit ? 'pit' : f.type === 'wall' ? 'rubble' : 'crater',
+          p[0] - radius,
+          p[1] - radius,
+          radius * 2,
+          radius * 2
+        );
+        continue;
+      }
       if (f.type === 'trench') {
         var q = xy(f.x2, f.z2),
           dx = q[0] - p[0],
@@ -362,6 +448,27 @@
         var len = Math.hypot(dx, dy),
           nx = -dy / len,
           ny = dx / len;
+        if (atlas && len > 0) {
+          // Fit complete repeats between the original endpoints. Mirror alternate
+          // strips to join matching texels even on diagonal segments.
+          var span = 2 * (r + 2.3 * scale),
+            repeats = Math.max(1, Math.round(len / (span * 1.7))),
+            pitch = len / repeats;
+          stamp(g, 'crater', p[0] - span / 2, p[1] - span / 2, span, span);
+          stamp(g, 'crater', q[0] - span / 2, q[1] - span / 2, span, span);
+          g.save();
+          g.translate(p[0], p[1]);
+          g.rotate(Math.atan2(dy, dx));
+          for (var strip = 0; strip < repeats; strip++) {
+            g.save();
+            g.translate((strip + (strip % 2)) * pitch, 0);
+            if (strip % 2) g.scale(-1, 1);
+            stamp(g, 'trench', 0, -span / 2, pitch + 0.02 * scale, span);
+            g.restore();
+          }
+          g.restore();
+          continue;
+        }
         stroke(p, q, r * 2 + 7 * scale, '#6e6248');
         stroke(p, q, r * 2 + 3 * scale, '#998365');
         stroke(p, q, r * 2, '#292a20');
@@ -486,7 +593,10 @@
     for (var m0 = 0; m0 < features.length; m0++) {
       var fs = features[m0];
       if (fs.hw == null || fs.type === 'floor' || !overlaps(fs)) continue;
-      rectShadow(fs);
+      if (atlas && fs.type === 'hedgerow' && fs.hd > 0) {
+        reseed(m0 * 7919 + 13);
+        drawHedge(fs, true);
+      } else rectShadow(fs);
     }
     g.fillStyle = 'rgba(14,20,12,.34)';
     g.fill('nonzero');
@@ -505,7 +615,7 @@
     return function (ctx, viewXy, viewScale, features, size, ratio, roads) {
       var k = ratio || 1,
         scale = viewScale * k;
-      var nextKey = scale + ':' + size + ':' + features.length;
+      var nextKey = scale + ':' + size + ':' + features.length + ':' + !!atlas;
       if (nextKey !== key) {
         cache = document.createElement('canvas');
         cache.width = cache.height = Math.ceil(size * scale);
@@ -538,6 +648,7 @@
       MAX = 112, // tiles of both layers together
       cache = new Map(),
       overviews = {},
+      paintedAtlas = atlas,
       overviewScale = Math.min(2, 2048 / size);
     function getOverview(layer) {
       if (overviews[layer]) return overviews[layer];
@@ -584,6 +695,11 @@
        layer: 'ground' or 'over' (see paintRegion); both if omitted, in
        that order. Ground marks (blood, scorch) are drawn between them. */
     function draw(ctx, view, layer) {
+      if (paintedAtlas !== atlas) {
+        cache.clear();
+        overviews = {};
+        paintedAtlas = atlas;
+      }
       if (!layer) {
         draw(ctx, view, 'ground');
         draw(ctx, view, 'over');
