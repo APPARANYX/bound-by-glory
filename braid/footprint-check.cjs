@@ -75,7 +75,7 @@ for (const kind of ['station', 'port', 'crossing', 'landing']) {
 const bale = make('port',7).features.find(f => f.skin === 24);
 for (const [light,dx,dy] of [['dawn',-3.1,1.1],['noon',1,1],['sunset',3.4,1.25],['dusk',3.9,1.4],['night',0.32,0.38]]) {
   const env = vm.createContext({
-    BraidClimate: { enabled: true, options: {light}, portReady: () => true, prop: () => true }
+    BraidClimate: { enabled: true, cast: [dx,dy], options: {light}, portReady: () => true, prop: () => true }
   });
   vm.runInContext(source('terrain-art'),env);
   function shadow(skin) {

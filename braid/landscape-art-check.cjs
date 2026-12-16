@@ -8,10 +8,13 @@ const Terrain = require('./terrain.js');
 const read = name => fs.readFileSync(require.resolve('./' + name + '.js'), 'utf8');
 async function run() {
   const images = {};
-  for (const asset of ['normandy-spans','normandy-tide','normandy-freight','normandy-details', 'normandy-setts', 'terrain-normandy', 'normandy-grass', 'normandy-earth', 'normandy-village',
+  for (const asset of ['normandy-gardens','normandy-spans','normandy-tide','normandy-freight','normandy-details', 'normandy-setts', 'terrain-normandy', 'normandy-grass', 'normandy-earth', 'normandy-village',
     'normandy-wheat', 'normandy-seasons', 'normandy-crossings', 'normandy-town', 'normandy-port', 'normandy-blocks','normandy-regions','normandy-life']) {
     images[asset] = await loadImage(require.resolve('./sprites/terrain/' + asset + '.webp'));
   }
+  const chimney = process.env.CHIMNEY_SAMPLE;
+  const beach = process.env.BEACH_SAMPLE;
+  const garden = process.env.GARDEN_SAMPLE;
   const route = process.env.ROUTE_SAMPLE;
   const pairs = process.env.ROUTE_COMPARE;
   const compare = process.env.TEXTURE_SAMPLE;
@@ -26,7 +29,22 @@ async function run() {
   const lab = read('lab');
   let i = 0;
   const port = process.env.PORT_SAMPLE, blocks = process.env.BLOCK_SAMPLE;
-  for (const [kind, x, z, scale, settings] of pairs ? [
+  for (const [kind, x, z, scale, settings] of chimney ? [
+    ['station',70,233,34,'light=dawn'],
+    ['station',70,233,34,'light=sunset'],
+    ['metropolitan',312,69,32,'light=noon&film=grain']
+  ].flatMap(([k,x,z,s,q])=>[[k,x,z,s,q+'&propShadows=0'],[k,x,z,s,q]]) : beach ? [
+    ['landing',258,55,63,'light=dawn'],
+    ['landing',242,61,46,'light=sunset'],
+    ['port',222,35,34,'light=noon']
+  ].flatMap(([k,x,z,s,q])=>[[k,x,z,s,q+'&propShadows=0'],[k,x,z,s,q]]) : garden ? [
+    ['metropolitan',372,372,78,'light=noon&film=grain'],
+    ['metropolitan',173,332,75,'light=sunset&film=grain'],
+    ['port',266,133,68,'season=spring&film=grain'],
+    ['metropolitan',117,290,70,'light=dusk&weather=rain'],
+    ['metropolitan',195,323,70,'light=noon&film=grain'],
+    ['port',230,104,59,'season=winter&weather=snow&detail=mobile']
+  ] : pairs ? [
     ['landing',250,46,32,'light=noon'],
     ['crossing',250,250,29,'light=noon'],
     ['station',192,231,29,'light=noon&film=grain']
@@ -191,6 +209,6 @@ async function run() {
     i++;
     await new Promise(resolve => setImmediate(resolve));
   }
-  if (route || pairs || compare || roofs || life || urban || regions || blocks || port || process.env.LANDSCAPE_SAMPLE) fs.writeFileSync(route || pairs || compare || roofs || life || urban || regions || blocks || port || process.env.LANDSCAPE_SAMPLE, sheet.toBuffer('image/png'));
+  if (chimney || beach || garden || route || pairs || compare || roofs || life || urban || regions || blocks || port || process.env.LANDSCAPE_SAMPLE) fs.writeFileSync(chimney || beach || garden || route || pairs || compare || roofs || life || urban || regions || blocks || port || process.env.LANDSCAPE_SAMPLE, sheet.toBuffer('image/png'));
 }
 run().catch(err => { console.error(err); process.exitCode = 1; });
