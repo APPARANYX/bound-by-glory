@@ -120,12 +120,12 @@
   // drawn in plan at one scale on both axes, even on long, narrow buildings.
   // Roof space may be rotated or mirrored. Project the same sun vector as
   // the terrain back onto its local axes and clip at the eaves.
-  function roofShade(g, x, y, r, w, h, round) {
+  function roofShade(g, x, y, r, w, h, round, sun = cast) {
     if (r < 1 || (climate && climate.shadowArt === false)) return;
     const m = g.getTransform();
     const length = r * (round ? 1.6 : 1.18);
-    const dx = (length * (m.a * cast[0] + m.b * cast[1])) / Math.hypot(m.a, m.b);
-    const dy = (length * (m.c * cast[0] + m.d * cast[1])) / Math.hypot(m.c, m.d);
+    const dx = (length * (m.a * sun[0] + m.b * sun[1])) / Math.hypot(m.a, m.b);
+    const dy = (length * (m.c * sun[0] + m.d * sun[1])) / Math.hypot(m.c, m.d);
     g.save();
     g.beginPath();
     g.rect(-w, -h, 2 * w, 2 * h);
@@ -142,8 +142,8 @@
     g.stroke();
     g.restore();
   }
-  function cap(g, x, y, r, w, h) {
-    roofShade(g, x, y, r, w, h, false);
+  function cap(g, x, y, r, w, h, shade) {
+    shade(g, x, y, r, w, h, false);
     if (climate && climate.detail(g, 'pots', x - r, y - r, r * 2, r * 2)) return;
     g.fillStyle = '#302922';
     g.fillRect(x - r, y - r, 2 * r, 2 * r);
@@ -175,10 +175,43 @@
     g.fillStyle = '#cfb479';
     g.fillRect(-r * 0.09, -r * 0.09, r * 0.18, r * 0.18);
   }
+  // Cache fully opaque, local-space roofs by building. The caller still controls rotation
+  // and fading, and a new map can release every thumbnail without an explicit reset.
+  const smallRoofs = new WeakMap();
+  function smallRoof(g, f, hw, hd) {
+    if (!climate?.cityArt || !atlas || !village || !climate.blocksReady()) return false;
+    const revision = climate.materialRevision();
+    let entry = smallRoofs.get(f);
+    if (!entry || entry.revision !== revision) {
+      const canvas = document.createElement('canvas');
+      const w = f.hw + 0.45,
+        h = f.hd + 0.45;
+      const density = Math.min(8, (climate.mobile ? 40 : 68) / Math.max(w, h));
+      canvas.width = Math.ceil(2 * w * density);
+      canvas.height = Math.ceil(2 * h * density);
+      const context = canvas.getContext('2d');
+      context.translate(canvas.width / 2, canvas.height / 2);
+      // The thumbnail lacks the building rotation that normally projects sunlight.
+      const a = f.a || 0,
+        c = Math.cos(a),
+        s = Math.sin(a);
+      const sun = [c * cast[0] - s * cast[1], s * cast[0] + c * cast[1]];
+      function shade(ctx, x, y, r, width, height, round) {
+        roofShade(ctx, x, y, r, width, height, round, sun);
+      }
+      if (!detailedRoof(context, f, canvas.width / 2, canvas.height / 2, shade)) return false;
+      entry = { canvas, revision };
+      smallRoofs.set(f, entry);
+    }
+    g.drawImage(entry.canvas, -hw, -hd, 2 * hw, 2 * hd);
+    return true;
+  }
+
   // Called in the local frame of the existing roof. Inherit its fade.
   function roof(g, f, hw, hd) {
-    // At map scale a single roof is only a few dozen pixels across.
+    // Retain the simple map symbols during loading and with city art disabled.
     if (f.district && hw / (f.hw + 0.45) < 8) {
+      if (smallRoof(g, f, hw, hd)) return true;
       var key = Math.floor(f.x * 13 + f.z * 5);
       g.fillStyle = f.ruin
         ? '#473732'
@@ -203,6 +236,9 @@
       }
       return true;
     }
+    return detailedRoof(g, f, hw, hd, roofShade);
+  }
+  function detailedRoof(g, f, hw, hd, shade) {
     if (f.regional != null && regions) {
       g.save();
       if ((f.x + f.z) % 2) g.rotate(Math.PI);
@@ -211,7 +247,7 @@
         // Mirror the opposite hip over the old foreshortened chimney.
         g.scale(-1, 1);
         g.drawImage(regions, 422, 449, 203, 306, -hw, -hd, hw, 2 * hd);
-        cap(g, -0.53 * hw, -0.45 * hd, Math.min(hw, hd) * 0.09, hw, hd);
+        cap(g, -0.53 * hw, -0.45 * hd, Math.min(hw, hd) * 0.09, hw, hd, shade);
       }
       g.restore();
       return true;
@@ -220,13 +256,13 @@
       if (!village) return false;
       g.save();
       material(g, 'tin', -hw, -hd, 2 * hw, 2 * hd);
-      climate.works(g, f, hw, hd, roofShade);
+      climate.works(g, f, hw, hd, shade);
       g.restore();
       return true;
     }
     if (climate && climate.townRoof(g, f, hw, hd)) {
       const side = f.shopSide || 1;
-      cap(g, -0.73 * hw, -side * 0.27 * hd, Math.min(hw, hd) * 0.088, hw, hd);
+      cap(g, -0.73 * hw, -side * 0.27 * hd, Math.min(hw, hd) * 0.088, hw, hd, shade);
       climate.frontage(g, f, hw, hd);
       return true;
     }
@@ -251,7 +287,7 @@
       material(g, key, -w, -h, 2 * w, 2 * h);
       if (climate && key === 'tin' && hash % 2)
         climate.detail(g, 'hatch', w * 0.35, h * 0.27, h * 0.36, h * 0.36);
-      if (key === 'clay' || key === 'slate') cap(g, -w * 0.58, -h * 0.47, h * 0.105, w, h);
+      if (key === 'clay' || key === 'slate') cap(g, -w * 0.58, -h * 0.47, h * 0.105, w, h, shade);
     }
     g.restore();
     if (climate) climate.frontage(g, f, hw, hd);
@@ -734,16 +770,26 @@
     g.restore();
   }
 
+  function streetProp(g, f, hw, hd) {
+    if (!climate?.cityArt) return false;
+    if (f.parked) return climate.car(g, f.parked, -hw, -hd, 2 * hw, 2 * hd);
+    if (f.bench) return climate.garden(g, 'bench', -hw, -hd, 2 * hw, 2 * hd);
+    return false;
+  }
   // Project the sprite's alpha in world space, so the sun direction is
   // independent of the angle of the cart, wreck, boat or fence. Bake once
   // per variant, then use one translucent draw even where samples overlap.
   const propShadows = new Map();
   function propShadow(g, f, center, scale) {
     if (!climate || !climate.shadowArt || f.type !== 'cwall') return false;
-    const skin = f.skin;
-    if (![2, 8, 9, 18, 19, 21, 26].includes(skin)) return false;
-    const source = skin < 16 ? climate.townReady() : climate.portReady();
-    if (!source) return false;
+    const street = climate.cityArt && (f.parked || f.bench);
+    const skin = street ? (f.parked ? 'car' + f.parked : 'bench') : f.skin;
+    if (street) {
+      if (f.parked ? !climate.carsReady() : !climate.gardensReady()) return false;
+    } else {
+      if (![2, 8, 9, 18, 19, 21, 26].includes(skin)) return false;
+      if (!(skin < 16 ? climate.townReady() : climate.portReady())) return false;
+    }
     const angle = f.a || 0;
     const key = [skin, f.hw, f.hd, angle, f.h, climate.materialRevision()].join('/');
     let mask = propShadows.get(key);
@@ -767,7 +813,8 @@
         ctx.save();
         ctx.translate((dx * i) / steps - left, (dy * i) / steps - top);
         ctx.rotate(-angle);
-        climate.prop(ctx, skin, -f.hw, -f.hd, 2 * f.hw, 2 * f.hd);
+        if (street) streetProp(ctx, f, f.hw, f.hd);
+        else climate.prop(ctx, skin, -f.hw, -f.hd, 2 * f.hw, 2 * f.hd);
         ctx.restore();
       }
       const w = canvas.width / density,
@@ -1179,6 +1226,7 @@
         });
       } else if (f.parked || f.bench) {
         rectFrame(f, 0, function (hw, hd) {
+          if (streetProp(g, f, hw, hd)) return;
           g.scale(hw, hd);
           g.fillStyle = '#282724';
           if (f.bench) {
@@ -1557,7 +1605,8 @@
       if (atlas && fs.type === 'hedgerow' && fs.hd > 0) {
         reseed(m0 * 7919 + 13);
         drawHedge(fs, true);
-      } else if (fs.skin == null || !propShadow(g, fs, xy(fs.x, fs.z), scale)) rectShadow(fs);
+      } else if ((fs.skin == null && !fs.parked && !fs.bench) || !propShadow(g, fs, xy(fs.x, fs.z), scale))
+        rectShadow(fs);
     }
     g.fillStyle = 'rgba(14,20,12,.34)';
     g.fill('nonzero');
