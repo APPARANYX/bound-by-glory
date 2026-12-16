@@ -955,7 +955,8 @@
      doorway is framed by the wall rather than drawn on top of it. Then the
      roof: solid while nobody is inside, fading to 50% while anyone is, so
      you can watch the room fight. */
-  var roofAlpha = Object.create(null);
+  // Building indices are assigned lazily and can repeat across scenarios.
+  var roofAlpha = new WeakMap();
   function rectPath(f, grow) {
     var p = xy(f.x, f.z),
       hw = (f.hw + (grow || 0)) * scale,
@@ -972,6 +973,10 @@
       var f = feats[k];
       if (f.type === 'bwall') {
         var r = rectPath(f);
+        if (BraidTerrainArt.masonry(ctx, f, r.hw, r.hd)) {
+          ctx.restore();
+          continue;
+        }
         ctx.fillStyle = '#6b5547';
         ctx.fillRect(-r.hw, -r.hd, r.hw * 2, r.hd * 2);
         ctx.fillStyle = '#b39f8a';
@@ -1009,12 +1014,16 @@
       for (var j = 0; j < liveList.length && !inside; j++)
         if (b.terrain.buildingAt(liveList[j].body.x, liveList[j].body.z) === B) inside = true;
       var want = inside ? 0.5 : 1,
-        cur = roofAlpha[B._bi] == null ? want : roofAlpha[B._bi];
+        cur = roofAlpha.has(B) ? roofAlpha.get(B) : want;
       cur += (want - cur) * 0.15;
-      roofAlpha[B._bi] = cur;
+      roofAlpha.set(B, cur);
       var shed = B.hw * B.hd < 50,
         rr = rectPath(B, 0.45);
       ctx.globalAlpha = cur;
+      if (BraidTerrainArt.roof(ctx, B, rr.hw, rr.hd)) {
+        ctx.restore();
+        return;
+      }
       ctx.fillStyle = shed ? '#5d5c55' : '#7b4433';
       ctx.fillRect(-rr.hw, -rr.hd, rr.hw * 2, rr.hd * 2);
       // Two pitches meeting on a ridge along the long side; tile courses.
@@ -1456,6 +1465,15 @@
       }
     }
     if (mem) recallStale(b, mem, memList);
+    tileView.cropArea = (VW * VH) / (scale * scale);
+    BraidTerrainArt.drawCrops(
+      ctx,
+      xy,
+      tileView,
+      b.terrain,
+      liveList,
+      b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator))
+    );
     drawShadows(b, deadList, liveList);
     // fogMemory: the dead and the men down he remembers, where he saw them, dimmed.
     for (var mr = 0; mr < memList.length; mr++) {
@@ -1533,6 +1551,7 @@
     if (fps && FOG_SHADE) drawFogShade(b);
     else if (fps && HOUSE_SHADOW) drawHouseShadows(b);
     drawBuildingTops(b, liveList);
+    drawDaylight(b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator)));
     if (fps && DUG_IN) drawDugIn(b);
     if (fps) {
       if (CONE_BLUR) drawBlindSoft();
@@ -2200,6 +2219,61 @@
       }
     g.putImageData(img, 0, 0);
     return (fogTile = c);
+  }
+  // Bake the existing seamless cloud noise into a single repeating light map.
+  // The alpha curve passes through clear air between warm sun and cool shade.
+  var daylightOn =
+    typeof location !== 'undefined' &&
+    /[?&]terrainArt=normandy(&|$)/.test(location.search) &&
+    !/[?&]daylight=0(&|$)/.test(location.search);
+  var sunlight = null;
+  function makeDaylight() {
+    var tile = document.createElement('canvas'),
+      size = 512;
+    tile.width = tile.height = size;
+    var g = tile.getContext('2d'),
+      noise = cloudTile();
+    g.globalCompositeOperation = 'lighter';
+    // Integer repeats keep opposite edges continuous. Offset each octave.
+    [1, 4, 8].forEach(function (repeat, i) {
+      var span = size / repeat,
+        offset = i * 13;
+      g.globalAlpha = [0.24, 0.56, 0.2][i];
+      for (var y = -1; y < repeat; y++)
+        for (var x = -1; x < repeat; x++)
+          g.drawImage(noise, x * span + offset, y * span + offset, span, span);
+    });
+    var image = g.getImageData(0, 0, size, size),
+      data = image.data;
+    for (var k = 0; k < data.length; k += 4) {
+      var density = Math.max(-1, Math.min(1, (data[k + 3] / 255 - 0.45) * 2.25));
+      var shade = density > 0;
+      data[k] = shade ? 13 : 255;
+      data[k + 1] = shade ? 25 : 218;
+      data[k + 2] = shade ? 40 : 145;
+      data[k + 3] = Math.round(Math.abs(density) * (shade ? 98 : 32));
+    }
+    g.putImageData(image, 0, 0);
+    return ctx.createPattern(tile, 'repeat');
+  }
+  // The view already includes camera rotation and screen pixel ratio. Move
+  // only the pattern in metres. No terrain cache invalidation or HUD tint.
+  function drawDaylight(time) {
+    if (!daylightOn) return;
+    if (!sunlight) sunlight = makeDaylight();
+    if (!sunlight) return;
+    var span = 416,
+      unit = (span * scale) / 512,
+      start = xy(0, MAP),
+      dx = ((time * 1.65) % span) * scale,
+      dy = -((time * 0.62) % span) * scale;
+    ctx.save();
+    ctx.translate(start[0] + dx, start[1] + dy);
+    ctx.scale(unit, unit);
+    ctx.imageSmoothingEnabled = true;
+    ctx.fillStyle = sunlight;
+    ctx.fillRect(-dx / unit, -dy / unit, (MAP * scale) / unit, (MAP * scale) / unit);
+    ctx.restore();
   }
   /* The two layers, laid on the ground (so they keep their place as he
      turns and walks) and drifting with the wind: a broad bank (96 m a tile,

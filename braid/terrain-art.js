@@ -13,6 +13,469 @@
   'use strict';
   var GROUND_CELL = 50;
 
+  // Original 1254 px atlas. Frames are source pixels, including irregular
+  // foliage tips. The trench samples the continuous interior of the strip.
+  var frames = {
+    oak: [0, 0, 414, 417],
+    ash: [418, 0, 411, 417],
+    spruce: [840, 0, 414, 417],
+    thorn: [0, 418, 414, 412],
+    bramble: [418, 418, 418, 412],
+    rubble: [842, 424, 412, 406],
+    crater: [0, 835, 415, 419],
+    pit: [432, 875, 380, 358],
+    trench: [848, 940, 382, 224]
+  };
+  var debris = typeof location !== 'undefined' && !/[?&]debris=0(&|$)/.test(location.search);
+  var wheat = null,
+    village = null,
+    ground = null,
+    atlas = null,
+    silhouettes = {};
+  if (
+    typeof Image !== 'undefined' &&
+    typeof location !== 'undefined' &&
+    /[?&]terrainArt=normandy(&|$)/.test(location.search)
+  ) {
+    var sheet = new Image();
+    sheet.onload = function () {
+      if (sheet.naturalWidth === 1254 && sheet.naturalHeight === 1254) atlas = sheet;
+    };
+    // Missing or invalid sheet leaves the procedural renderer in place.
+    sheet.src = 'sprites/terrain/terrain-normandy.webp?v=1';
+    if (!/[?&]crops=0(&|$)/.test(location.search)) {
+      var grainSheet = new Image();
+      grainSheet.onload = function () {
+        if (grainSheet.naturalWidth) wheat = [grainSheet];
+      };
+      grainSheet.src = 'sprites/terrain/normandy-wheat.webp?v=1';
+    }
+    if (!/[?&]villageArt=0(&|$)/.test(location.search)) {
+      var buildings = new Image();
+      buildings.onload = function () {
+        if (buildings.naturalWidth === 1254 && buildings.naturalHeight === 1254) village = buildings;
+      };
+      buildings.src = 'sprites/terrain/normandy-village.webp?v=1';
+    }
+    if (!/[?&]groundArt=0(&|$)/.test(location.search)) {
+      var grass = new Image(),
+        earth = new Image();
+      grass.onload = earth.onload = function () {
+        // Publish both together so a partially loaded pair never gets cached.
+        if (!ground && grass.naturalWidth && earth.naturalWidth) ground = { grass: [grass], earth: [earth] };
+      };
+      grass.src = 'sprites/terrain/normandy-grass.webp?v=1';
+      earth.src = 'sprites/terrain/normandy-earth.webp?v=1';
+    }
+  }
+
+  // Source rectangles inset from the gutters of the 1254 px village sheet.
+  var villageFrames = {
+    clay: [19, 24, 590, 367],
+    slate: [646, 24, 588, 367],
+    broken: [19, 426, 590, 367],
+    tin: [646, 426, 588, 367],
+    limestone: [20, 840, 1214, 83],
+    rail: [86, 986, 314, 33],
+    post: [413, 969, 49, 50],
+    oakFloor: [17, 1068, 1218, 164]
+  };
+  function material(g, key, x, y, w, h) {
+    var a = villageFrames[key];
+    g.drawImage(village, a[0], a[1], a[2], a[3], x, y, w, h);
+  }
+  // Called in the local frame of the existing roof. Inherit its fade.
+  function roof(g, f, hw, hd) {
+    if (!village || !atlas) return false;
+    var hash = (Math.imul(Math.round(f.x * 10), 73856093) ^ Math.imul(Math.round(f.z * 10), 19349663)) >>> 0;
+    var key = f.hw * f.hd < 50 ? 'tin' : ['clay', 'slate', 'clay', 'slate', 'broken'][hash % 5];
+    g.save();
+    if (hd > hw) {
+      g.rotate(-Math.PI / 2);
+      var swap = hw;
+      hw = hd;
+      hd = swap;
+    }
+    material(g, key, -hw, -hd, 2 * hw, 2 * hd);
+    g.restore();
+    return true;
+  }
+  function masonry(g, f, hw, hd) {
+    if (!village || !atlas || hw <= 0 || hd <= 0) return false;
+    var count = Math.max(1, Math.round(hw / (hd * 14))),
+      width = (2 * hw) / count;
+    g.fillStyle = '#645b48';
+    g.fillRect(-hw, -hd, 2 * hw, 2 * hd);
+    for (var i = 0; i < count; i++) material(g, 'limestone', -hw + i * width, -hd, width, 2 * hd);
+    // Timber rails sit on the lowest field walls only. Never span a gap.
+    if (f.type === 'cwall' && f.h <= 1.1) {
+      var size = Math.min(hd * 1.85, hw),
+        n = Math.max(1, Math.round(hw / (hd * 3.6)));
+      material(g, 'rail', -hw, -hd * 0.44, 2 * hw, hd * 0.88);
+      for (var j = 0; j <= n; j++)
+        material(g, 'post', -hw + (j * (2 * hw - size)) / n, -size / 2, size, size);
+    }
+    return true;
+  }
+  // Halve once per level and reuse across tiles. At overview scale a single
+  // screen pixel can span dozens of blades, so sampling the original shimmers.
+  function groundPattern(g, levels, origin, span, angle) {
+    var level = 0;
+    while (levels[level].width > Math.max(32, 2 * span)) {
+      if (!levels[level + 1]) {
+        var c = document.createElement('canvas');
+        c.width = c.height = Math.ceil(levels[level].width / 2);
+        c.getContext('2d').drawImage(levels[level], 0, 0, c.width, c.height);
+        levels.push(c);
+      }
+      level++;
+    }
+    var image = levels[level],
+      pattern = g.createPattern(image, 'repeat');
+    if (!pattern || !pattern.setTransform) return null;
+    var unit = span / image.width,
+      x = unit * Math.cos(angle),
+      y = unit * Math.sin(angle);
+    pattern.setTransform({ a: x, b: y, c: -y, d: x, e: origin[0], f: origin[1] });
+    return pattern;
+  }
+  // Cache the canopy alpha once per species, independent of zoom.
+  function foliageShadow(g, name, x, y, size) {
+    if (!silhouettes[name]) {
+      var c = document.createElement('canvas');
+      c.width = c.height = 144;
+      var ctx = c.getContext('2d');
+      stamp(ctx, name, 0, 0, 144, 144);
+      ctx.globalCompositeOperation = 'source-in';
+      ctx.fillStyle = 'rgba(12,21,11,.43)';
+      ctx.fillRect(0, 0, 144, 144);
+      silhouettes[name] = c;
+    }
+    g.drawImage(silhouettes[name], x, y, size, size);
+  }
+  function stamp(g, name, x, y, w, h) {
+    var a = frames[name];
+    g.drawImage(atlas, a[0], a[1], a[2], a[3], x, y, w, h);
+  }
+
+  // One metre occupancy per plot. Only static geometry goes into this mask.
+  // It is shared by the cached ground and the moving stems, never simulation.
+  var plots = new WeakMap();
+  function plot(features, roads, ix, iz) {
+    var cache = plots.get(features);
+    if (!cache || cache.n !== features.length) {
+      cache = { n: features.length, cells: new Map() };
+      plots.set(features, cache);
+    }
+    var key = ix + ':' + iz;
+    if (cache.cells.has(key)) return cache.cells.get(key);
+    var x = ix * 130,
+      z = iz * 130,
+      seed = (Math.imul(ix, 73856093) ^ Math.imul(iz, 19349663)) >>> 0;
+    var field = {
+      x: x,
+      z: z,
+      left: 9 + (seed % 6),
+      right: 82 + (seed % 28),
+      bottom: 8 + ((seed >>> 6) % 7),
+      top: 119
+    };
+    // Keep the village lots as pasture. Alternate pasture with grain.
+    if (
+      seed % 5 === 2 ||
+      features.some(function (f) {
+        return f.type === 'building' && Math.abs(f.x - x - 65) < 76 && Math.abs(f.z - z - 65) < 76;
+      })
+    )
+      field = null;
+    cache.cells.set(key, field);
+    return field;
+  }
+  // The whole-map overview needs only the plot outline. Rasterize exclusions
+  // lazily as fields enter close view, retaining only the alpha channel.
+  function exclusions(field, features, roads) {
+    if (field.blocked) return field.blocked;
+    var x = field.x,
+      z = field.z;
+    var mask = document.createElement('canvas');
+    mask.width = mask.height = 130;
+    var g = mask.getContext('2d');
+    g.translate(-x, -z);
+    g.lineCap = g.lineJoin = 'round';
+    function line(a, b, c, d, width) {
+      g.beginPath();
+      g.moveTo(a, b);
+      g.lineTo(c, d);
+      g.lineWidth = width;
+      g.stroke();
+    }
+    roads.forEach(function (rd) {
+      for (var k = 1; k < rd.pts.length; k++) {
+        var a = rd.pts[k - 1],
+          b = rd.pts[k];
+        line(a[0], a[1], b[0], b[1], rd.w + 3);
+      }
+    });
+    features.forEach(function (f) {
+      var box = bounds(f);
+      if (box.x1 < x || box.x0 > x + 130 || box.z1 < z || box.z0 > z + 130) return;
+      if (f.type === 'trench') line(f.x, f.z, f.x2, f.z2, 2 * f.w + 6);
+      else if (f.hw != null) {
+        g.save();
+        g.translate(f.x, f.z);
+        g.rotate(f.a || 0);
+        g.fillRect(-f.hw - 1, -f.hd - 1, 2 * f.hw + 2, 2 * f.hd + 2);
+        g.restore();
+      } else {
+        g.beginPath();
+        g.arc(f.x, f.z, (f.r || 1) + 1, 0, Math.PI * 2);
+        g.fill();
+      }
+    });
+    var rgba = g.getImageData(0, 0, 130, 130).data;
+    field.blocked = new Uint8Array(130 * 130);
+    for (var i = 0; i < field.blocked.length; i++) field.blocked[i] = rgba[i * 4 + 3];
+    return field.blocked;
+  }
+  function fields(features, roads, x0, z0, x1, z1, visit) {
+    for (var iz = Math.max(0, Math.floor(z0 / 130)); iz <= Math.floor(z1 / 130); iz++)
+      for (var ix = Math.max(0, Math.floor(x0 / 130)); ix <= Math.floor(x1 / 130); ix++) {
+        var f = plot(features, roads, ix, iz);
+        if (f) visit(f);
+      }
+  }
+  // Paint once into close terrain tiles. Each margin has its own stable
+  // seed, so the same patch continues across tile boundaries.
+  function wildflowers(g, xy, scale, f, features, roads, region) {
+    if (scale < 8) return;
+    var blocked = exclusions(f, features, roads);
+    g.globalAlpha = 1;
+    for (var side = -1; side <= 1; side += 2) {
+      var seed = (Math.imul(f.x + 31, 73856093) ^ Math.imul(f.z + side, 19349663)) >>> 0;
+      var random = function () {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      for (var z = f.bottom + 2; z < f.top - 1; z += 2.2 + random() * 4.8) {
+        var x = (side < 0 ? f.left : f.right) + side * (0.35 + random() * 1.45);
+        var red = random() < 0.62;
+        for (var i = 0; i < 22; i++) {
+          var u = x + (random() + random() - 1) * 1.4,
+            v = z + (random() + random() - 1) * 2.1;
+          var radius = (0.054 + random() * 0.06) * scale;
+          var poppy = random() < 0.82 ? red : !red;
+          var wx = f.x + u,
+            wz = f.z + v;
+          if (
+            wx < region.x0 - 0.3 ||
+            wx > region.x1 + 0.3 ||
+            wz < region.z0 - 0.3 ||
+            wz > region.z1 + 0.3 ||
+            blocked[Math.floor(v) * 130 + Math.floor(u)]
+          )
+            continue;
+          var p = xy(wx, wz);
+          g.fillStyle = 'rgba(33,37,17,.55)';
+          g.beginPath();
+          g.ellipse(p[0] + radius * 0.5, p[1] + radius * 0.65, radius * 1.35, radius, 0, 0, Math.PI * 2);
+          g.fill();
+          g.fillStyle = poppy ? '#d74427' : '#efe5bd';
+          g.beginPath();
+          for (var j = 0; j < 4; j++) {
+            var a = (j * Math.PI) / 2 + i;
+            var px = p[0] + Math.cos(a) * radius * 0.53,
+              py = p[1] + Math.sin(a) * radius * 0.53;
+            g.moveTo(px + radius * 0.64, py);
+            g.arc(px, py, radius * 0.64, 0, Math.PI * 2);
+          }
+          g.fill();
+          g.fillStyle = poppy ? '#411d19' : '#bc8b26';
+          g.beginPath();
+          g.arc(p[0], p[1], radius * 0.34, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+    }
+  }
+  function grain(g, xy, scale, features, roads, region) {
+    var texture = groundPattern(g, wheat, xy(0, 0), 9 * scale, 0.08);
+    if (!texture) return;
+    g.save();
+    fields(features, roads, region.x0, region.z0, region.x1, region.z1, function (f) {
+      var p = xy(f.x + f.left, f.z + f.top),
+        w = (f.right - f.left) * scale,
+        h = (f.top - f.bottom) * scale;
+      g.fillStyle = texture;
+      for (var i = 0; i < 4; i++) {
+        var pad = i * scale * 0.5;
+        g.globalAlpha = i === 0 ? 0.46 : 0.17;
+        g.fillRect(p[0] - pad, p[1] - pad, w + 2 * pad, h + 2 * pad);
+      }
+      // A warm base softens close detail so moving ears remain readable.
+      g.globalAlpha = 0.19;
+      g.fillStyle = '#c6a552';
+      g.fillRect(p[0], p[1], w, h);
+      // Faint paired wheel lines, anchored to the plot across tile seams.
+      g.globalAlpha = 0.2;
+      g.fillStyle = '#392f14';
+      for (var u = 8; u < f.right - f.left - 2; u += 18) {
+        g.fillRect(p[0] + u * scale, p[1], 0.28 * scale, h);
+        g.fillRect(p[0] + (u + 1.6) * scale, p[1], 0.28 * scale, h);
+      }
+      wildflowers(g, xy, scale, f, features, roads, region);
+    });
+    g.restore();
+  }
+
+  // Sunlit chaff follows the crop wind. No particle history or unit inputs.
+  var fieldDust = typeof location !== 'undefined' && !/[?&]fieldDust=0(&|$)/.test(location.search);
+  function drawChaff(g, xy, f, blocked, scale, time, x0, z0, x1, z1) {
+    var gain = Math.min(1, (scale - 12) / 10);
+    if (!fieldDust || gain <= 0) return;
+    g.fillStyle = '#ffedb2';
+    for (
+      var j = Math.floor((Math.max(z0 - 2, f.z + f.bottom) - f.z) / 4);
+      j * 4 < Math.min(z1 - f.z, f.top);
+      j++
+    )
+      for (
+        var i = Math.floor((Math.max(x0 - 4, f.x + f.left) - f.x) / 4);
+        i * 4 < Math.min(x1 - f.x, f.right);
+        i++
+      ) {
+        var seed = (Math.imul(i + f.x + 17, 1597334677) ^ Math.imul(j + f.z + 3, 3812015801)) >>> 0;
+        var cycle = time / (4 + (seed & 3)) + ((seed >>> 8) & 255) / 256;
+        var t = cycle - Math.floor(cycle);
+        var u = i * 4 + (seed & 255) / 64 + 3.4 * t;
+        var v = j * 4 + (seed >>> 24) / 64 + 1.2 * t + 0.3 * Math.sin(7 * t + i);
+        if (
+          u < f.left ||
+          u > f.right ||
+          v < f.bottom ||
+          v > f.top ||
+          blocked[Math.floor(v) * 130 + Math.floor(u)]
+        )
+          continue;
+        var point = xy(f.x + u, f.z + v),
+          r = scale * (0.018 + (0.027 * ((seed >>> 16) & 255)) / 255);
+        var fade = gain * Math.sin(Math.PI * t) ** 2;
+        g.globalAlpha = 0.1 * fade;
+        g.beginPath();
+        g.arc(point[0], point[1], r * 3, 0, Math.PI * 2);
+        g.fill();
+        g.globalAlpha = 0.78 * fade;
+        g.beginPath();
+        g.ellipse(point[0], point[1], r * 1.6, r * 0.75, -0.34 + 0.65 * Math.sin(t * 9 + j), 0, Math.PI * 2);
+        g.fill();
+      }
+    g.globalAlpha = 1;
+  }
+
+  // Close-up detail only. The caller supplies the already-visible poses.
+  function drawCrops(g, xy, view, terrain, live, time) {
+    if (!atlas || !wheat || view.ppm < 6) return;
+    var scale = view.ppm,
+      x0 = view.x0 - 2,
+      z1 = view.z1 + 2,
+      x1 = x0 + view.w / scale + 4,
+      z0 = z1 - view.h / scale - 4;
+    g.save();
+    if (terrain.size && (x0 < 0 || z0 < 0 || x1 > terrain.size || z1 > terrain.size)) {
+      var corner = xy(0, terrain.size);
+      g.beginPath();
+      g.rect(corner[0], corner[1], terrain.size * scale, terrain.size * scale);
+      g.clip();
+      x1 = Math.min(terrain.size, x1);
+      z1 = Math.min(terrain.size, z1);
+    }
+    var people = new Map();
+    live.forEach(function (entry) {
+      var p = entry.pose;
+      if (entry.made !== 1 || p.x < x0 - 2 || p.x > x1 + 2 || p.z < z0 - 2 || p.z > z1 + 2) return;
+      // A glimpse of the darker stem bases where the canopy parts.
+      if (p.x >= 0 && p.z >= 0) {
+        var field = plot(terrain.features, terrain.roads || [], Math.floor(p.x / 130), Math.floor(p.z / 130));
+        if (
+          field &&
+          !exclusions(field, terrain.features, terrain.roads || [])[
+            Math.floor(p.z - field.z) * 130 + Math.floor(p.x - field.x)
+          ]
+        ) {
+          var foot = xy(p.x, p.z),
+            radius = 1.45 * scale;
+          var gap = g.createRadialGradient(foot[0], foot[1], 0, foot[0], foot[1], radius);
+          gap.addColorStop(0, 'rgba(44,34,10,.53)');
+          gap.addColorStop(1, 'rgba(44,34,10,0)');
+          g.fillStyle = gap;
+          g.fillRect(foot[0] - radius, foot[1] - radius, 2 * radius, 2 * radius);
+        }
+      }
+      for (var a = Math.floor((p.x - 1.6) / 4); a <= Math.floor((p.x + 1.6) / 4); a++)
+        for (var b = Math.floor((p.z - 1.6) / 4); b <= Math.floor((p.z + 1.6) / 4); b++) {
+          var key = a * 65536 + b;
+          if (!people.has(key)) people.set(key, []);
+          people.get(key).push(p);
+        }
+    });
+    // Stable world samples at each detail level, bounded for wide views.
+    var step = 0.36;
+    while ((view.cropArea || (view.w * view.h) / (scale * scale)) > step * step * 9400) step *= 2;
+    var stems = [[], [], []];
+    fields(terrain.features, terrain.roads || [], x0, z0, x1, z1, function (f) {
+      var blocked = exclusions(f, terrain.features, terrain.roads || []);
+      drawChaff(g, xy, f, blocked, scale, time, x0, z0, x1, z1);
+      for (var j = Math.floor(Math.max(z0, f.z + 2) / step); j * step < Math.min(z1, f.z + 128); j++)
+        for (var i = Math.floor(Math.max(x0, f.x + 2) / step); i * step < Math.min(x1, f.x + 128); i++) {
+          var hash = (Math.imul(i, 1597334677) ^ Math.imul(j, 3812015801)) >>> 0;
+          var x = (i + (hash & 255) / 256) * step,
+            z = (j + ((hash >>> 8) & 255) / 256) * step;
+          var u = x - f.x,
+            v = z - f.z;
+          if (u < 1 || u >= 129 || v < 1 || v >= 129 || blocked[Math.floor(v) * 130 + Math.floor(u)])
+            continue;
+          var gold = u >= f.left && u <= f.right && v >= f.bottom && v <= f.top;
+          var phase = x * 0.42 + z * 0.17 - time * 1.85 + Math.sin(z * 0.5 + time * 0.33);
+          var gust = Math.sin(phase) + 0.48 * Math.sin(phase * 1.9 + z * 0.32);
+          var dx = 0.23 + 0.2 * gust + (((hash >>> 16) & 255) / 255 - 0.5) * 0.32,
+            dz = 0.19 + 0.09 * gust + ((hash >>> 24) / 255 - 0.5) * 0.38;
+          var near = people.get(Math.floor(x / 4) * 65536 + Math.floor(z / 4));
+          if (near)
+            for (var k = 0; k < near.length; k++) {
+              var ax = x - near[k].x,
+                az = z - near[k].z;
+              var push = Math.max(0, 1 - (ax * ax + az * az) / 2.56);
+              dx += ax * push * 1.03;
+              dz += az * push * 1.03;
+            }
+          var p = xy(x, z);
+          stems[gold ? ((hash & 1024) !== 0 ? 2 : 1) : 0].push(p[0], p[1], dx * scale, -dz * scale);
+        }
+    });
+    g.lineCap = 'round';
+    stems.forEach(function (list, gold) {
+      for (var pass = 0; pass < 2; pass++) {
+        g.beginPath();
+        for (var i = 0; i < list.length; i += 4) {
+          var x = list[i],
+            y = list[i + 1],
+            dx = list[i + 2],
+            dy = list[i + 3];
+          g.moveTo(x + (pass ? 0.52 * dx : 0), y + (pass ? 0.52 * dy : 0));
+          g.lineTo(x + dx, y + dy);
+        }
+        g.strokeStyle = pass
+          ? gold === 2
+            ? 'rgba(255,230,155,.60)'
+            : gold
+              ? 'rgba(239,200,108,.38)'
+              : 'rgba(196,195,106,.42)'
+          : 'rgba(45,41,15,.29)';
+        g.lineWidth = Math.max(0.75, scale * (pass ? 0.067 : 0.046));
+        g.stroke();
+      }
+    });
+    g.restore();
+  }
   function bounds(f) {
     if (f.type === 'trench')
       return {
@@ -69,6 +532,51 @@
       g.lineTo(b[0], b[1]);
       g.stroke();
     }
+    // Flat fragments beneath the rubble sprite. The caller reseeds per
+    // feature, so two tiles meeting at a pile draw the same scatter.
+    function scatter(p, r) {
+      var axis = rnd() * Math.PI * 2;
+      for (var i = 0; i < 52; i++) {
+        var timber = i >= 46,
+          angle = axis + (i % 2) * Math.PI + (rnd() - 0.5) * 2.3;
+        var dist = r * (0.85 + rnd() * 0.31) + scale * rnd() * (timber ? 1.05 : 1.95);
+        var length = scale * (timber ? 0.85 + rnd() * 1.45 : 0.09 + rnd() * 0.29);
+        var width = scale * (timber ? 0.095 + rnd() * 0.14 : 0.065 + rnd() * 0.115);
+        var x = p[0] + Math.cos(angle) * dist,
+          y = p[1] + Math.sin(angle) * dist;
+        g.save();
+        g.translate(x, y);
+        g.rotate(angle + (rnd() - 0.5) * (timber ? 2.1 : 6));
+        g.translate(-length / 2, -width / 2);
+        g.fillStyle = 'rgba(27,20,13,.5)';
+        g.fillRect(width * 0.23, width * 0.34, length, width);
+        if (timber) {
+          g.beginPath();
+          g.moveTo(0, 0);
+          g.lineTo(length, 0);
+          g.lineTo(length - width, width * 0.4);
+          g.lineTo(length - width * 0.2, width * 0.56);
+          g.lineTo(length - width * 1.35, width);
+          g.lineTo(0, width);
+          g.closePath();
+          g.clip();
+          if (village) material(g, 'rail', 0, 0, length, width);
+          else {
+            g.fillStyle = '#937355';
+            g.fillRect(0, 0, length, width);
+          }
+          g.fillStyle = 'rgba(240,207,148,.56)';
+          g.fillRect(0, 0, length, width * 0.15);
+          g.fillRect(length - width * 0.9, width * 0.18, width, width * 0.11);
+        } else {
+          g.fillStyle = ['#9b5036', '#80432d', '#a25e42', '#88796a', '#b3a58a'][Math.floor(rnd() * 5)];
+          g.fillRect(0, 0, length, width);
+          g.fillStyle = 'rgba(250,226,181,.46)';
+          g.fillRect(0, 0, length, width * 0.23);
+        }
+        g.restore();
+      }
+    }
     function overlaps(f) {
       var b = f._artB || (f._artB = bounds(f));
       return !(b.x1 < region.x0 || b.x0 > region.x1 || b.z1 < region.z0 || b.z0 > region.z1);
@@ -77,6 +585,22 @@
     function paintGround() {
       g.fillStyle = '#555d3c';
       g.fillRect(0, 0, w, h);
+      var soil = null;
+      if (atlas && ground) {
+        // Tie both scales to the same world origin, including fractional overview scales.
+        var origin = xy(0, 0);
+        var pasture = groundPattern(g, ground.grass, origin, 28 * scale, 0.19);
+        soil = groundPattern(g, ground.earth, origin, 12 * scale, -0.31);
+        if (pasture) {
+          g.globalAlpha = 0.86;
+          g.fillStyle = pasture;
+          g.fillRect(0, 0, w, h);
+          g.globalAlpha = 0.24;
+          g.fillStyle = groundPattern(g, ground.grass, origin, 43 * scale, -0.67) || pasture;
+          g.fillRect(0, 0, w, h);
+          g.globalAlpha = 1;
+        }
+      }
       /* Ground, cell by cell: broad soil and meadow washes (reaching up to
        53 m, so neighbouring cells count), then grass, gravel and litter. */
       var C = GROUND_CELL,
@@ -103,29 +627,60 @@
             oval(q0[0], q0[1], rpx, rpx, wash);
           }
         }
+      if (soil) {
+        // Small broken patches, seeded independently of the tile and camera.
+        // A cluster reaches at most 8 m beyond its parent cell.
+        for (var iz = Math.floor((region.z0 - 8) / C); iz <= Math.floor((region.z1 + 8) / C); iz++)
+          for (var ix = Math.floor((region.x0 - 8) / C); ix <= Math.floor((region.x1 + 8) / C); ix++) {
+            reseed(ix * 73856093 + iz * 19349663 + 71);
+            for (var group = 0; group < 5; group++) {
+              var center = xy((ix + rnd()) * C, (iz + rnd()) * C),
+                direction = rnd() * Math.PI;
+              for (var n = 0; n < 11; n++) {
+                var d = (rnd() - 0.5) * 9 * scale,
+                  across = (rnd() - 0.5) * 3 * scale;
+                var x = center[0] + Math.cos(direction) * d - Math.sin(direction) * across;
+                var y = center[1] + Math.sin(direction) * d + Math.cos(direction) * across;
+                var length = (0.3 + 1.9 * rnd()) * scale;
+                g.globalAlpha = 0.06 + 0.15 * rnd();
+                if (x + length < 0 || y + length < 0 || x - length > w || y - length > h) continue;
+                oval(x, y, length, length * 0.46, soil, direction);
+              }
+            }
+          }
+        g.globalAlpha = 1;
+      }
       var fx0 = Math.floor(region.x0 / C),
         fx1 = Math.floor(region.x1 / C),
         fz0 = Math.floor(region.z0 / C),
         fz1 = Math.floor(region.z1 / C),
         colors = ['#6c7048', '#404e33', '#87815a', '#55573a'];
-      for (var gz = fz0; gz <= fz1; gz++)
-        for (var gx = fx0; gx <= fx1; gx++) {
-          reseed(gx * 83492791 + gz * 2971215073 + 11);
-          for (var j = 0; j < 220; j++) {
-            var px = (gx + rnd()) * C,
-              pz = (gz + rnd()) * C,
-              al = 0.15 + rnd() * 0.24,
-              fw = 0.3 + rnd(),
-              fh = 0.4 + rnd() * 1.5;
-            if (px < region.x0 - 1.5 || px > region.x1 + 1.5 || pz < region.z0 - 1.5 || pz > region.z1 + 1.5)
-              continue;
-            var q1 = xy(px, pz);
-            g.fillStyle = colors[j % 4];
-            g.globalAlpha = al;
-            g.fillRect(q1[0], q1[1], fw * scale, fh * scale);
+      if (!soil)
+        for (var gz = fz0; gz <= fz1; gz++)
+          for (var gx = fx0; gx <= fx1; gx++) {
+            reseed(gx * 83492791 + gz * 2971215073 + 11);
+            for (var j = 0; j < 220; j++) {
+              var px = (gx + rnd()) * C,
+                pz = (gz + rnd()) * C,
+                al = 0.15 + rnd() * 0.24,
+                fw = 0.3 + rnd(),
+                fh = 0.4 + rnd() * 1.5;
+              if (
+                px < region.x0 - 1.5 ||
+                px > region.x1 + 1.5 ||
+                pz < region.z0 - 1.5 ||
+                pz > region.z1 + 1.5
+              )
+                continue;
+              var q1 = xy(px, pz);
+              g.fillStyle = colors[j % 4];
+              g.globalAlpha = al;
+              if (atlas) oval(q1[0], q1[1], fw * scale * 0.19, fh * scale * 0.3, colors[j % 4], j * 2.4);
+              else g.fillRect(q1[0], q1[1], fw * scale, fh * scale);
+            }
           }
-        }
       g.globalAlpha = 1;
+      if (atlas && wheat) grain(g, xy, scale, features, roads, region);
       /* Dirt roads: a worn verge, a packed bed, two wheel ruts and the odd
        puddle-dark patch. Drawn under everything else. */
       roads.forEach(function (rd, ri) {
@@ -144,9 +699,18 @@
           for (var q = 1; q < pts.length; q++) g.lineTo(pts[q][0], pts[q][1]);
           g.stroke();
         }
-        path(wpx + 2.2 * scale, 'rgba(96,90,58,.55)');
-        path(wpx, '#8a7a58');
-        path(wpx * 0.82, '#958563');
+        if (soil) {
+          // Successively denser soil gives a worn grass shoulder.
+          for (var band = 4; band >= 0; band--) {
+            g.globalAlpha = band ? 0.12 + (4 - band) * 0.105 : 0.83;
+            path(wpx * (0.8 + 0.16 * band), soil);
+          }
+          g.globalAlpha = 1;
+        } else {
+          path(wpx + 2.2 * scale, 'rgba(96,90,58,.55)');
+          path(wpx, '#8a7a58');
+          path(wpx * 0.82, '#958563');
+        }
         // Wheel ruts: two darker lines a cart's width apart.
         for (var s = -1; s <= 1; s += 2) {
           var off = pts.map(function (p, q) {
@@ -157,7 +721,7 @@
               l = Math.hypot(dx, dy) || 1;
             return [p[0] - (dy / l) * s * wpx * 0.22, p[1] + (dx / l) * s * wpx * 0.22];
           });
-          g.strokeStyle = 'rgba(90,76,52,.55)';
+          g.strokeStyle = soil ? 'rgba(57,41,25,.29)' : 'rgba(90,76,52,.55)';
           g.lineWidth = Math.max(1, 0.35 * scale);
           g.beginPath();
           g.moveTo(off[0][0], off[0][1]);
@@ -245,9 +809,30 @@
       body(hw, hd);
       g.restore();
     }
+    function drawHedge(f, shadow) {
+      var center = xy(f.x, f.z),
+        count = Math.max(1, Math.ceil(f.hw / (0.72 * f.hd))),
+        step = (2 * f.hw) / count,
+        size = 2.45 * f.hd * scale;
+      for (var i = 0; i < count; i++) {
+        var offset = (-f.hw + (i + 0.5) * step) * scale,
+          left = center[0] + offset * Math.cos(f.a || 0) - size / 2,
+          top = center[1] - offset * Math.sin(f.a || 0) - size / 2,
+          plant = rnd() < 0.5 ? 'thorn' : 'bramble';
+        if (shadow) foliageShadow(g, plant, left + scale, top + 1.35 * scale, size);
+        else stamp(g, plant, left, top, size, size);
+      }
+    }
     function drawRect(f) {
       if (f.type === 'floor') {
         rectFrame(f, 0, function (hw, hd) {
+          if (atlas && village) {
+            var rows = Math.max(1, Math.round(hd / Math.max(1, hw * 0.18))),
+              height = (2 * hd) / rows;
+            for (var row = 0; row < rows; row++)
+              material(g, 'oakFloor', -hw, -hd + row * height, 2 * hw, height + 0.01);
+            return;
+          }
           g.fillStyle = f.kind === 'shed' ? '#5d5446' : '#67563f';
           g.fillRect(-hw, -hd, hw * 2, hd * 2);
           g.strokeStyle = 'rgba(30,22,14,.35)';
@@ -265,6 +850,7 @@
       } else if (f.type === 'cwall' && f.kind === 'stone') {
         // A dry-stone field or garden wall: irregular grey-brown stones.
         rectFrame(f, 1.1, function (hw, hd) {
+          if (masonry(g, f, hw, hd)) return;
           g.fillStyle = '#6f6a5c';
           g.fillRect(-hw, -hd, hw * 2, hd * 2);
           var st = Math.max(0.6 * scale, 1.5);
@@ -298,6 +884,10 @@
           g.strokeRect(-hw, -hd, hw * 2, hd * 2);
         });
       } else if (f.type === 'hedgerow') {
+        if (atlas && f.hd > 0) {
+          drawHedge(f, false);
+          return;
+        }
         rectFrame(f, 2, function (hw, hd) {
           g.fillStyle = '#243a26';
           g.fillRect(-hw, -hd, hw * 2, hd * 2);
@@ -324,6 +914,7 @@
         }
       } else if (f.type === 'bwall') {
         rectFrame(f, 2, function (hw, hd) {
+          if (masonry(g, f, hw, hd)) return;
           g.fillStyle = '#6b5547';
           g.fillRect(-hw, -hd, hw * 2, hd * 2);
           g.fillStyle = '#b39f8a';
@@ -355,6 +946,28 @@
         if (f.type === 'floor') drawRect(f);
         continue;
       }
+      if (atlas && f.type === 'hedge') {
+        var tall = f.h >= 4,
+          crown = tall ? ['oak', 'ash', 'spruce'][Math.floor(rnd() * 3)] : rnd() < 0.5 ? 'thorn' : 'bramble',
+          reach = r * 1.09;
+        foliageShadow(g, crown, p[0] - reach + scale, p[1] - reach + 1.4 * scale, reach * 2);
+        stamp(g, crown, p[0] - reach, p[1] - reach, reach * 2, reach * 2);
+        continue;
+      }
+      if (atlas && (f.type === 'crater' || f.type === 'foxhole' || (f.type === 'wall' && (f.h || 1) < 1))) {
+        if (debris && f.type === 'wall' && scale >= 4) scatter(p, r);
+        var isPit = f.type === 'foxhole',
+          radius = f.type === 'wall' ? r * 1.1 : r * 1.36;
+        stamp(
+          g,
+          isPit ? 'pit' : f.type === 'wall' ? 'rubble' : 'crater',
+          p[0] - radius,
+          p[1] - radius,
+          radius * 2,
+          radius * 2
+        );
+        continue;
+      }
       if (f.type === 'trench') {
         var q = xy(f.x2, f.z2),
           dx = q[0] - p[0],
@@ -362,6 +975,27 @@
         var len = Math.hypot(dx, dy),
           nx = -dy / len,
           ny = dx / len;
+        if (atlas && len > 0) {
+          // Fit complete repeats between the original endpoints. Mirror alternate
+          // strips to join matching texels even on diagonal segments.
+          var span = 2 * (r + 2.3 * scale),
+            repeats = Math.max(1, Math.round(len / (span * 1.7))),
+            pitch = len / repeats;
+          stamp(g, 'crater', p[0] - span / 2, p[1] - span / 2, span, span);
+          stamp(g, 'crater', q[0] - span / 2, q[1] - span / 2, span, span);
+          g.save();
+          g.translate(p[0], p[1]);
+          g.rotate(Math.atan2(dy, dx));
+          for (var strip = 0; strip < repeats; strip++) {
+            g.save();
+            g.translate((strip + (strip % 2)) * pitch, 0);
+            if (strip % 2) g.scale(-1, 1);
+            stamp(g, 'trench', 0, -span / 2, pitch + 0.02 * scale, span);
+            g.restore();
+          }
+          g.restore();
+          continue;
+        }
         stroke(p, q, r * 2 + 7 * scale, '#6e6248');
         stroke(p, q, r * 2 + 3 * scale, '#998365');
         stroke(p, q, r * 2, '#292a20');
@@ -486,7 +1120,10 @@
     for (var m0 = 0; m0 < features.length; m0++) {
       var fs = features[m0];
       if (fs.hw == null || fs.type === 'floor' || !overlaps(fs)) continue;
-      rectShadow(fs);
+      if (atlas && fs.type === 'hedgerow' && fs.hd > 0) {
+        reseed(m0 * 7919 + 13);
+        drawHedge(fs, true);
+      } else rectShadow(fs);
     }
     g.fillStyle = 'rgba(14,20,12,.34)';
     g.fill('nonzero');
@@ -505,7 +1142,20 @@
     return function (ctx, viewXy, viewScale, features, size, ratio, roads) {
       var k = ratio || 1,
         scale = viewScale * k;
-      var nextKey = scale + ':' + size + ':' + features.length;
+      var nextKey =
+        scale +
+        ':' +
+        size +
+        ':' +
+        features.length +
+        ':' +
+        !!atlas +
+        ':' +
+        !!ground +
+        ':' +
+        !!village +
+        ':' +
+        !!wheat;
       if (nextKey !== key) {
         cache = document.createElement('canvas');
         cache.width = cache.height = Math.ceil(size * scale);
@@ -538,6 +1188,10 @@
       MAX = 112, // tiles of both layers together
       cache = new Map(),
       overviews = {},
+      paintedAtlas = atlas,
+      paintedGround = ground,
+      paintedVillage = village,
+      paintedWheat = wheat,
       overviewScale = Math.min(2, 2048 / size);
     function getOverview(layer) {
       if (overviews[layer]) return overviews[layer];
@@ -584,6 +1238,19 @@
        layer: 'ground' or 'over' (see paintRegion); both if omitted, in
        that order. Ground marks (blood, scorch) are drawn between them. */
     function draw(ctx, view, layer) {
+      if (
+        paintedAtlas !== atlas ||
+        paintedGround !== ground ||
+        paintedVillage !== village ||
+        paintedWheat !== wheat
+      ) {
+        cache.clear();
+        overviews = {};
+        paintedAtlas = atlas;
+        paintedGround = ground;
+        paintedVillage = village;
+        paintedWheat = wheat;
+      }
       if (!layer) {
         draw(ctx, view, 'ground');
         draw(ctx, view, 'over');
@@ -661,5 +1328,12 @@
     return { draw: draw };
   }
 
-  return { painter: painter, tiles: tiles, paintRegion: paintRegion };
+  return {
+    drawCrops: drawCrops,
+    roof: roof,
+    masonry: masonry,
+    painter: painter,
+    tiles: tiles,
+    paintRegion: paintRegion
+  };
 });
