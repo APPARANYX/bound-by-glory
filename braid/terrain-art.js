@@ -326,6 +326,50 @@
     g.restore();
   }
 
+  // Sunlit chaff follows the crop wind. No particle history or unit inputs.
+  var fieldDust = typeof location !== 'undefined' && !/[?&]fieldDust=0(&|$)/.test(location.search);
+  function drawChaff(g, xy, f, blocked, scale, time, x0, z0, x1, z1) {
+    var gain = Math.min(1, (scale - 12) / 10);
+    if (!fieldDust || gain <= 0) return;
+    g.fillStyle = '#ffedb2';
+    for (
+      var j = Math.floor((Math.max(z0 - 2, f.z + f.bottom) - f.z) / 4);
+      j * 4 < Math.min(z1 - f.z, f.top);
+      j++
+    )
+      for (
+        var i = Math.floor((Math.max(x0 - 4, f.x + f.left) - f.x) / 4);
+        i * 4 < Math.min(x1 - f.x, f.right);
+        i++
+      ) {
+        var seed = (Math.imul(i + f.x + 17, 1597334677) ^ Math.imul(j + f.z + 3, 3812015801)) >>> 0;
+        var cycle = time / (4 + (seed & 3)) + ((seed >>> 8) & 255) / 256;
+        var t = cycle - Math.floor(cycle);
+        var u = i * 4 + (seed & 255) / 64 + 3.4 * t;
+        var v = j * 4 + (seed >>> 24) / 64 + 1.2 * t + 0.3 * Math.sin(7 * t + i);
+        if (
+          u < f.left ||
+          u > f.right ||
+          v < f.bottom ||
+          v > f.top ||
+          blocked[Math.floor(v) * 130 + Math.floor(u)]
+        )
+          continue;
+        var point = xy(f.x + u, f.z + v),
+          r = scale * (0.018 + (0.027 * ((seed >>> 16) & 255)) / 255);
+        var fade = gain * Math.sin(Math.PI * t) ** 2;
+        g.globalAlpha = 0.1 * fade;
+        g.beginPath();
+        g.arc(point[0], point[1], r * 3, 0, Math.PI * 2);
+        g.fill();
+        g.globalAlpha = 0.78 * fade;
+        g.beginPath();
+        g.ellipse(point[0], point[1], r * 1.6, r * 0.75, -0.34 + 0.65 * Math.sin(t * 9 + j), 0, Math.PI * 2);
+        g.fill();
+      }
+    g.globalAlpha = 1;
+  }
+
   // Close-up detail only. The caller supplies the already-visible poses.
   function drawCrops(g, xy, view, terrain, live, time) {
     if (!atlas || !wheat || view.ppm < 6) return;
@@ -378,6 +422,7 @@
     var stems = [[], [], []];
     fields(terrain.features, terrain.roads || [], x0, z0, x1, z1, function (f) {
       var blocked = exclusions(f, terrain.features, terrain.roads || []);
+      drawChaff(g, xy, f, blocked, scale, time, x0, z0, x1, z1);
       for (var j = Math.floor(Math.max(z0, f.z + 2) / step); j * step < Math.min(z1, f.z + 128); j++)
         for (var i = Math.floor(Math.max(x0, f.x + 2) / step); i * step < Math.min(x1, f.x + 128); i++) {
           var hash = (Math.imul(i, 1597334677) ^ Math.imul(j, 3812015801)) >>> 0;

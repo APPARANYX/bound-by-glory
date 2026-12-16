@@ -356,6 +356,27 @@ async function test() {
     return pixels.toBuffer('image/png');
   }
   const empty = cropPixels(3, -1);
+  const stillAir = setup('?terrainArt=normandy&fieldDust=0');
+  requested['terrain-normandy.webp']();
+  requested['normandy-wheat.webp']();
+  function dustDifference(t, ppm) {
+    const camera = { ...fieldView, ppm };
+    const render = a => {
+      ctx.drawImage(fieldBase, 0, 0);
+      a.drawCrops(ctx, point, camera, field, [], t);
+      assert.equal(ctx.globalAlpha, 1);
+      return ctx.getImageData(0, 0, 1024, 1024).data;
+    };
+    const off = render(stillAir),
+      on = render(art);
+    return Buffer.from(on.map((v, i) => Math.abs(v - off[i])));
+  }
+  const dust = dustDifference(3, 32);
+  assert.ok(dust.some(Boolean));
+  assert.ok(dust.equals(dustDifference(3, 32)));
+  assert.ok(!dust.equals(dustDifference(4, 32)));
+  assert.ok(!dustDifference(3, 12).some(Boolean));
+  console.log('Field dust toggle, pause, drift and zoom cutoff passed');
   assert.deepEqual(cropPixels(3, 0), empty);
   assert.deepEqual(cropPixels(3, 0.5), empty);
   assert.ok(!cropPixels(3, 1).equals(empty));
