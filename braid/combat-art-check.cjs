@@ -88,6 +88,17 @@ async function run() {
   const hit = { part: 'torso', ang: 1.57, life: 0.2, max: 0.3 };
   assert.equal(off.hit(ctx, hit, [1, 2], 20), false);
   assert.equal(off.tracer(ctx, {}, [1, 2], [8, 4], 20), false);
+  const shot = Object.freeze({ life: 0.09 });
+  function streak(renderer, elapsed) {
+    const c = createCanvas(240, 24);
+    renderer.tracer(c.getContext('2d'), shot, [10, 12], [225, 12], 18, elapsed);
+    return Buffer.from(c.data());
+  }
+  assert.ok(!streak(art, 0).equals(streak(art, 0.065)));
+  assert.ok(streak(art, 0.03).equals(streak(art, 0.03)));
+  assert.ok(streak(art, 0.095).every(v => v === 0));
+  const reduced = make('', true, true);
+  assert.ok(streak(reduced, 0).equals(streak(reduced, 0.065)));
   const unloaded = vm.createContext({});
   vm.runInContext(read('combat-art'), unloaded);
   assert.equal(unloaded.BraidCombatArt(new URLSearchParams()).pool(ctx, [0, 0], 20, {}), false);

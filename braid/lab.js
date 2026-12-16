@@ -1463,7 +1463,7 @@
       if (fx.kind === 'shot') {
         var start = xy(fx.x, fx.z),
           end = xy(fx.tx, fx.tz);
-        if (!combatArt || !combatArt.tracer(ctx, fx, start, end, scale))
+        if (!combatArt || !combatArt.tracer(ctx, fx, start, end, scale, sceneryTime - b.time))
           line(start, end, color(fx.side, 0.42), 1);
       } else if (fx.kind === 'smokePuff') {
         var ep = xy(fx.x, fx.z);

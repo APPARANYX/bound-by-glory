@@ -134,13 +134,15 @@
       stamp(g, frame.mist, p[0] + Math.cos(a) * reach, p[1] + Math.sin(a) * reach, d, d, a, 1 - t);
       return true;
     }
-    function tracer(g, fx, a, b, scale) {
+    function tracer(g, fx, a, b, scale, elapsed = 0) {
       if (!tracers) return false;
       const dx = b[0] - a[0],
         dy = b[1] - a[1],
         length = Math.hypot(dx, dy);
       if (length < 1) return true;
-      const life = Math.max(0, Math.min(1, fx.life / 0.09));
+      // A 90 ms tracer lives for less than one 100 ms world tick.
+      const life = Math.max(0, Math.min(1, (fx.life - (still ? 0 : elapsed)) / 0.09));
+      if (!life) return true;
       const end = length * (still ? 0.85 : 1 - 0.52 * life);
       const tail = Math.min(end, Math.max(18, Math.min(145, scale * 7)));
       const width = Math.min(2.1, Math.max(0.85, scale * 0.054));
