@@ -16,6 +16,7 @@
     const value = query.get(key);
     options[key] = enabled && values.includes(value) ? value : values[0];
   }
+  if (enabled && query.get('scenario') === 'ardennes' && !query.has('season')) options.season = 'winter';
   const { season, light, weather, water } = options;
   const mobile = enabled && (options.detail === 'mobile' || (options.detail === 'auto' &&
     typeof matchMedia === 'function' && matchMedia('(pointer: coarse) and (max-width: 1024px)').matches));
@@ -516,7 +517,8 @@
     prepare();
     if (map.scenery.city) prepareBlocks();
     const s = view.ppm, [ox, oy] = xy(0, 0);
-    const left = view.x0, right = left + view.w / s, top = view.z1, bottom = top - view.h / s;
+    const left = view.x0, right = left + view.w / s;
+    let top = view.z1, bottom = top - view.h / s;
     g.save();
     g.translate(ox, oy);
     g.scale(s, s);
@@ -577,11 +579,16 @@
         const [[x, z], [x2, z2]] = rd.pts;
         g.fillRect(x - 6, -z2 - 6, x2 - x + 12, z2 - z + 12);
       }
-      g.fillRect(233, -267, 34, 34);
+      const offset = map.scenery.dz || 0;
+      g.fillRect(233, -267 - offset, 34, 34);
       for (const rd of map.roads) {
         const [[x, z], [x2, z2]] = rd.pts;
         paving(x - 5, z - 5, x2 - x + 10, z2 - z + 10);
       }
+      g.save();
+      g.translate(0, -offset);
+      bottom -= offset;
+      top -= offset;
       paving(234, 234, 32, 32);
       for (const z of [242, 255]) {
         g.fillStyle = winter ? '#bbbfc1' : '#98917f';
@@ -610,6 +617,9 @@
           g.fillRect(x, -500, 0.12, 500);
         }
       }
+      g.restore();
+      bottom += offset;
+      top += offset;
     }
     if (town && s > (mobile ? 6 : 2)) {
       for (const d of map.scenery.litter) {
@@ -753,7 +763,7 @@
       }
     }
     // Striped canvas above the café terrace.
-    prop(g, 28, 257, -101, 14, 3.1);
+    prop(g, 28, 257 + map.scenery.dx, -101, 14, 3.1);
   }
 
   function harborLights(g, xy, view, map, time) {
@@ -784,6 +794,7 @@
           }
         }
       }
+      g.translate(map.scenery.dx, 0);
       for (const [x, z] of [[260, 98], [264, 98], [268, 98], [242, 99], [294, 94]]) {
         glow(x, -z, 4, 0.68);
         g.fillStyle = '#ffdf86';
@@ -839,8 +850,22 @@
       z <= view.z1 + 10 && z >= view.z1 - view.h / s - 10;
     g.save();
 
-    if (map.scenery.city && visible(250, 250)) {
-      const [cx, cy] = xy(250, 250);
+    if (map.scenery.region === 'desert' && !reduced && !wet && !winter && weather !== 'snow') {
+      const lo = Math.floor((view.x0 - 25)/32), hi = Math.ceil((view.x0 + view.w/s)/32);
+      for (let i=lo; i<=hi; i++) for (let j=Math.floor((view.z1-view.h/s)/16)-1; j<=view.z1/16; j++) {
+        const n = i*931 + j;
+        const u = (random(n) + t*0.135) % 1;
+        const [px,py] = xy(i*32 + 24*u, j*16 + random(n+15)*16 + 1.6*u);
+        g.globalAlpha = Math.sin(u*PI)*0.26;
+        const dust = g.createRadialGradient(px,py,0,px,py,8*s);
+        dust.addColorStop(0,'#ffdfad');
+        dust.addColorStop(1,'#ffdfad00');
+        g.fillStyle = dust;
+        g.fillRect(px-8*s,py-8*s,16*s,16*s);
+      }
+    }
+    if (map.scenery.city && visible(250, 250 + map.scenery.dz)) {
+      const [cx, cy] = xy(250, 250 + map.scenery.dz);
       g.lineWidth = 0.044 * s;
       g.strokeStyle = '#dbf6ec';
       for (let i = 0; i < 3; i++) {
@@ -929,6 +954,19 @@
         mist: '#d6d8c720', snow: '#becbda40' })[weather];
       g.fillRect(0, 0, w, h);
     }
+    // One soft pulse, tied to scene time so a paused storm stays still.
+    if (weather === 'storm' && !reduced) {
+      const phase = time % 17 - 3;
+      if (phase >= 0 && phase < 1.1) {
+        const flash = g.createRadialGradient(0.27*w, 0, 0, 0.27*w, 0, w+h);
+        flash.addColorStop(0, '#ebf5ff');
+        flash.addColorStop(1, '#779fec');
+        g.globalAlpha = 0.39 * Math.min(1, phase/0.09) * (1-phase/1.1)**2;
+        g.fillStyle = flash;
+        g.fillRect(0, 0, w, h);
+        g.globalAlpha = 1;
+      }
+    }
     if (grades[light]) {
       const gradient = g.createLinearGradient(0, 0, w * 0.82, h);
       grades[light].forEach((c, i) => gradient.addColorStop(i / 2, c));
@@ -973,7 +1011,38 @@
     }
     g.restore();
   }
+  function relief(g, xy, s, bounds, w, h, region) {
+    const sand = region === 'desert';
+    if (sand || region === 'ardennes') loadSeasons();
+    g.save();
+    if (sand || region === 'ardennes') {
+      g.globalAlpha = sand ? 0.96 : winter ? 0.48 : 0.18;
+      g.fillStyle = pattern(g, sand ? 1 : 2, xy(0,0), 21*s, 0.33, sand ? '#d3ae7d' : '#d6e1e7');
+      g.fillRect(0,0,w,h);
+    }
+    if (sand || region === 'tuscany') {
+      g.globalAlpha = 1;
+      g.fillStyle = sand ? '#e2a35839' : '#b8964245';
+      g.fillRect(0,0,w,h);
+      // Shaded dune ridges and agricultural terraces in world coordinates.
+      for (let z = 0; z <= 540; z += sand ? 37 : 23) {
+        if (z < bounds.z0-32 || z > bounds.z1+32) continue;
+        for (const sign of [-1,1]) {
+          g.beginPath();
+          for (let x = Math.floor(bounds.x0/2)*2-6; x < bounds.x1+8; x+=2) {
+            const y = z + 14*sin(x/48+z/60) + 3*sin(x/17+z/22) + sign*0.7;
+            g.lineTo(...xy(x,y));
+          }
+          g.strokeStyle = sign > 0 ? '#fff0ba36' : '#50341549';
+          g.lineWidth = (sand ? 2.8 : 1.3)*s;
+          g.stroke();
+        }
+      }
+    }
+    g.restore();
+  }
   root.BraidClimate = {
+    relief, sandReady: () => textures[1],
     enabled, mobile, finish, tileable, seasonalProps, still: reduced, choices, options, foliage, meadow, shore, course, atmosphere, district, prop, air, prepare,
     panes, townRoof, frontage, blocksReady: () => blocks, harborLights, portReady: () => portSheet, townReady: () => town,
     harvest: !winter && !spring,

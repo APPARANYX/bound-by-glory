@@ -24,6 +24,7 @@ async function test() {
   const images = {};
   for (const name of [
     'terrain-normandy',
+    'normandy-regions',
     'normandy-grass',
     'normandy-earth',
     'normandy-village',
@@ -86,7 +87,7 @@ async function test() {
   requested['terrain-normandy.webp']();
   const original = paint(old);
   const art = setup('?terrainArt=normandy');
-  assert.deepEqual(paint(art), baseline);
+  assert.ok(paint(art).equals(baseline), 'baseline');
   const tiles = art.tiles(features, 64, []);
   const view = { x0: 0, z1: 64, w: 1024, h: 1024, ppm: 16 };
   function tiled() {
@@ -95,17 +96,17 @@ async function test() {
   }
   const before = tiled();
   requested['terrain-normandy.webp']();
-  assert.deepEqual(paint(art), original);
+  assert.ok(paint(art).equals(original), 'original');
   const atlasTiles = tiled();
   requested['normandy-earth.webp']();
-  assert.deepEqual(paint(art), original);
+  assert.ok(paint(art).equals(original), 'original');
   requested['normandy-grass.webp']();
   const after = tiled();
   assert.ok(!atlasTiles.equals(after));
   assert.ok(!before.equals(after), 'Cached tiles must refresh on load');
   const sample = paint(art);
   assert.ok(!baseline.equals(sample));
-  assert.deepEqual(paint(art), sample);
+  assert.ok(paint(art).equals(sample));
   assert.ok(!original.equals(sample));
   const roads = [
     {
@@ -285,10 +286,10 @@ async function test() {
   }
   const home = terrain.buildingAt(18, 46);
   assert.ok(!scene(true).equals(village));
-  assert.equal(env.roofAlpha.get(home), 0.925);
-  assert.equal(env.roofAlpha.get(terrain.buildingAt(54, 46)), 1);
+  assert.equal(env.roofAlpha.get(home).value, 0.925);
+  assert.equal(env.roofAlpha.get(terrain.buildingAt(54, 46)).value, 1);
   scene(false);
-  assert.ok(env.roofAlpha.get(home) > 0.925);
+  assert.ok(env.roofAlpha.get(home).value > 0.925);
   // A camera straddling the wheat edge. Use the real sprite stride cycle.
   const spriteEnv = vm.createContext({ document: { createElement: () => createCanvas(1, 1) } });
   vm.runInContext(fs.readFileSync(require.resolve('./sprites.js'), 'utf8'), spriteEnv);

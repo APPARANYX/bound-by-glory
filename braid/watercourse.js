@@ -2,25 +2,27 @@
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory;
   else root.BraidWatercourse = factory;
-})(globalThis, function watercourse(kind) {
+})(globalThis, function watercourse(kind, lanes, shift) {
   'use strict';
+  shift = shift || 0;
   var sea = kind === 'landing' || kind === 'port';
   var piers = kind === 'port' ? [221, 273].map(function (x) {
-    return { x: x, hw: 2.8, start: 14, end: 70 };
+    return { x: x + shift, hw: 2.8, start: 14, end: 70 };
   }) : [];
-  if (!sea && kind !== 'crossing') return null;
+  const canal = kind === 'polders';
+  if (!sea && !canal && kind !== 'crossing') return null;
   function centre(x) {
-    return 250 + 6 * Math.sin((x - 250) / 31) + 2 * Math.sin((x - 250) / 11);
+    return canal ? 250 : 250 + 6 * Math.sin((x - 250) / 31) + 2 * Math.sin((x - 250) / 11);
   }
   function north(x) {
     return sea
       ? 49 + 3.4 * Math.sin(x / 19) + 1.1 * Math.sin(x / 4) + 0.28 * Math.cos(2 * x)
-      : centre(x) + 6 + 0.86 * Math.cos(x / 6) + 0.19 * Math.sin(2 * x);
+      : canal ? 257 : centre(x) + 6 + 0.86 * Math.cos(x / 6) + 0.19 * Math.sin(2 * x);
   }
   function south(x) {
-    return centre(x) - 6 + 0.82 * Math.sin(x / 8) + 0.2 * Math.cos(1.8 * x);
+    return canal ? 243 : centre(x) - 6 + 0.82 * Math.sin(x / 8) + 0.2 * Math.cos(1.8 * x);
   }
-  var bridges = sea ? [] : [120, 250, 380].map(function (x) {
+  var bridges = sea ? [] : (lanes || [120, 250, 380]).map(function (x) {
     return { x: x, z: centre(x), hw: 4, hd: 11 };
   });
   function surface(x, z) {

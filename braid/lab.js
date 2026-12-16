@@ -7,6 +7,14 @@
   'use strict';
 
   var SCENARIOS = {
+    ardennes: { label: 'Ardennes', squads: 3, enemySquads: 3, perSquad: 8,
+      note: 'Snowy spruce woods and scattered lodges. Select winter for deep snow. Change the seed to relocate landmarks.' },
+    polders: { label: 'Dutch polders', squads: 3, enemySquads: 3, perSquad: 8,
+      note: 'Windmills along a straight canal with three bridges. Change the seed to relocate landmarks.' },
+    tuscany: { label: 'Tuscan village', squads: 3, enemySquads: 3, perSquad: 8,
+      note: 'Terracotta roofs, olive groves and terraced hillsides. Change the seed to relocate landmarks.' },
+    desert: { label: 'North Africa', squads: 3, enemySquads: 3, perSquad: 8,
+      note: 'Sandstone outcrops, date palms and adobe courtyards. Change the seed to relocate landmarks.' },
     port: {
       label: 'Fishing port', squads: 3, enemySquads: 3, perSquad: 8,
       note: 'A fishing village with two walkable piers, a lighthouse, church, apple orchard and vineyard. Try dusk or night.'
@@ -982,7 +990,7 @@
     ctx.rotate(-(f.a || 0));
     return { hw: hw, hd: hd };
   }
-  function drawBuildingTops(b, liveList) {
+  function drawBuildingTops(b, liveList, time) {
     var feats = b.terrain.features,
       blds = [];
     for (var k = 0; k < feats.length; k++) {
@@ -1029,10 +1037,12 @@
       var inside = false;
       for (var j = 0; j < liveList.length && !inside; j++)
         if (b.terrain.buildingAt(liveList[j].body.x, liveList[j].body.z) === B) inside = true;
-      var want = inside ? 0.5 : 1,
-        cur = roofAlpha.has(B) ? roofAlpha.get(B) : want;
-      cur += (want - cur) * 0.15;
-      roofAlpha.set(B, cur);
+      var want = inside ? (BraidTerrainArt.furnished ? 0.14 : 0.5) : 1,
+        prev = roofAlpha.get(B),
+        dt = prev && time != null ? time - prev.time : 1/60,
+        cur = !prev || dt < 0 || want !== prev.want && dt === 0 ? want :
+          want + (prev.value - want) * Math.pow(0.85, 60*dt);
+      roofAlpha.set(B, { value: cur, time: time, want: want });
       var shed = B.hw * B.hd < 50,
         rr = rectPath(B, 0.45);
       ctx.globalAlpha = cur;
@@ -1152,6 +1162,7 @@
       var url = new URL(location.href);
       url.searchParams.set('terrainArt', 'normandy');
       url.searchParams.set('scenario', el('scenario').value);
+      url.searchParams.set('seed', seed());
       Object.keys(climateControls).forEach(function (key) {
         url.searchParams.set(key, climateControls[key].value);
       });
@@ -1607,10 +1618,11 @@
     }
     if (fps && FOG_SHADE) drawFogShade(b);
     else if (fps && HOUSE_SHADOW) drawHouseShadows(b);
-    drawBuildingTops(b, liveList);
+    drawBuildingTops(b, liveList, sceneryTime);
     if (!scenery || (scenery.options.light !== 'night' && scenery.options.weather === 'clear'))
       drawDaylight(sceneryTime);
     if (scenery) {
+      if (traces) traces.birds(ctx, xy, tileView, sceneryTime);
       scenery.air(ctx, xy, tileView, b.terrain, sceneryTime);
       scenery.atmosphere(ctx, VW, VH, sceneryTime, RATIO);
       scenery.panes(ctx, xy, tileView, b.terrain, sceneryTime);
@@ -4089,6 +4101,8 @@
     controls: controls
   };
 
+  var requestedSeed = new URLSearchParams(location.search).get('seed');
+  if (requestedSeed && /^-?\d+$/.test(requestedSeed)) el('seed').value = Number(requestedSeed) | 0;
   var requestedScenario = new URLSearchParams(location.search).get('scenario');
   if (Object.prototype.hasOwnProperty.call(SCENARIOS, requestedScenario)) el('scenario').value = requestedScenario;
   reset();

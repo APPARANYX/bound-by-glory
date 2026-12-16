@@ -57,3 +57,34 @@ battle.time = 0;
 marks.sample(battle, b);
 assert.ok(frame(marks, 0).equals(clear));
 console.log('Hidden movement, player/map switches, pause, fading, teleport, bridge, ripples and rewind passed');
+
+// Startle is local to the same viewer and clock as footprints.
+function flight(still) {
+  const local = traces({season:'summer'}, still);
+  const player = {id:'self', alive:true, x:5, z:5};
+  const other = {id:'other', alive:true, x:6, z:6};
+  const world = {time:0, order:['self','other'], bodies:{self:player,other},
+    terrain:{...battle.terrain,features:[{type:'hedge', x:5,z:6,h:6,r:2}]}};
+  function snapshot(t) {
+    g.clearRect(0,0,640,480);
+    local.birds(g,xy,view,t);
+    return Buffer.from(sheet.data());
+  }
+  local.sample(world,player);
+  world.time = 0.2;
+  other.z += 0.7;
+  local.sample(world,player);
+  assert.ok(snapshot(0.31).equals(clear));
+  player.z += 0.6;
+  world.time = 0.4;
+  local.sample(world,player);
+  const takeoff = snapshot(0.6);
+  assert.equal(takeoff.equals(clear),still);
+  assert.ok(takeoff.equals(snapshot(0.6)));
+  assert.ok(snapshot(5).equals(clear));
+  local.sample(world,other);
+  assert.ok(snapshot(0.6).equals(clear));
+}
+flight(true);
+flight(false);
+console.log('Bird reactions, hidden movement, pause, expiry, reduced motion and observer change passed');

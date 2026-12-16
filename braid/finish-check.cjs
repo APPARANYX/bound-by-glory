@@ -6,7 +6,7 @@ const { createCanvas, loadImage } = require('@napi-rs/canvas');
 const src = name => fs.readFileSync(require.resolve('./' + name + '.js'), 'utf8');
 async function check() {
   const images = {};
-  for (const name of ['terrain-normandy', 'normandy-earth', 'normandy-grass', 'normandy-village', 'normandy-wheat'])
+  for (const name of ['terrain-normandy', 'normandy-regions', 'normandy-earth', 'normandy-grass', 'normandy-village', 'normandy-wheat'])
     images[name] = await loadImage(require.resolve('./sprites/terrain/' + name + '.webp'));
   function setup(detail, film, reduced = false) {
     const env = vm.createContext({
@@ -45,6 +45,34 @@ async function check() {
     assert.ok(frame(c, 1).equals(frame(c, 1)));
     assert.equal(frame(c, 1).equals(frame(c, 2)), film !== 'grain');
   }
+  function brightness(still, t) {
+    const sky = setup('full','off&weather=storm',still).BraidClimate;
+    const c = createCanvas(240,160), g = c.getContext('2d');
+    g.fillStyle = '#343434';
+    g.fillRect(0,0,240,160);
+    sky.atmosphere(g,240,160,t,1);
+    return c.data().reduce((a,v)=>a+v,0)/(240*160*4);
+  }
+  assert.ok(brightness(false,3.1) > brightness(false,3)+15);
+  assert.equal(brightness(true,3.1),brightness(true,3));
+  function shadow(light) {
+    const scene = setup('full','off&light='+light);
+    vm.runInContext(src('terrain-art'),scene);
+    const c = createCanvas(400,300), g = c.getContext('2d');
+    scene.BraidTerrainArt.paintRegion(g,(x,z)=>[x*10,300-z*10],10,
+      {x0:0,x1:40,z0:0,z1:30},[{type:'building', x:20,z:15,hw:4,hd:3,a:0}],[],400,300,'over');
+    let min=400,max=0;
+    const pixels=c.data();
+    for(let i=3;i<pixels.length;i+=4) if(pixels[i]) {
+      const x=(i>>2)%400;
+      min=Math.min(x,min);
+      max=Math.max(x,max);
+    }
+    return [min,max];
+  }
+  const dawn = shadow('dawn'), noon = shadow('noon'), evening = shadow('sunset');
+  assert.ok(dawn[0]<noon[0]-50 && evening[1]>noon[1]+50);
+  console.log('Lightning, reduced motion and directional shadows passed');
   const reduced = setup('full', 'grain', true).BraidClimate;
   assert.ok(frame(reduced, 1).equals(frame(reduced, 2)));
   vm.runInContext(src('terrain-art'), env);

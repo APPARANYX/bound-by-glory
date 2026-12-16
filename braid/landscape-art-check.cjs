@@ -9,9 +9,10 @@ const read = name => fs.readFileSync(require.resolve('./' + name + '.js'), 'utf8
 async function run() {
   const images = {};
   for (const asset of ['terrain-normandy', 'normandy-grass', 'normandy-earth', 'normandy-village',
-    'normandy-wheat', 'normandy-seasons', 'normandy-crossings', 'normandy-town', 'normandy-port', 'normandy-blocks']) {
+    'normandy-wheat', 'normandy-seasons', 'normandy-crossings', 'normandy-town', 'normandy-port', 'normandy-blocks','normandy-regions']) {
     images[asset] = await loadImage(require.resolve('./sprites/terrain/' + asset + '.webp'));
   }
+  const regions = process.env.REGION_SAMPLE;
   const season = process.env.CHECK_SEASON;
   if (season) assert.ok(['winter', 'spring', 'summer', 'autumn'].includes(season));
   const w = season ? 480 : 1120, h = season ? 336 : 768;
@@ -19,7 +20,16 @@ async function run() {
   const lab = read('lab');
   let i = 0;
   const port = process.env.PORT_SAMPLE, blocks = process.env.BLOCK_SAMPLE;
-  for (const [kind, x, z, scale, settings] of season ? [
+  for (const [kind, x, z, scale, settings] of regions ? [
+    ['ardennes', 138, 244, 18, 'season='+(season || 'winter')+'&light=dawn&weather=snow'],
+    ['polders', 266, 258, 14, 'season='+(season || 'spring')+'&light=sunset'],
+    ['tuscany', 266, 245, 11, 'season='+(season || 'summer')+'&light=sunset'],
+    ['desert', 270, 237, 13, 'season='+(season || 'summer')+'&film='+(season === 'winter' ? 'grain' : 'period')],
+    ...season ? [] : [
+      ['tuscany', 280, 245, 48, 'light=noon&film=grain'],
+      ['station', 250, 247, 15, 'weather=storm&light=dusk']
+    ]
+  ] : season ? [
     ['station', 308, 247, 6, 'season=' + season + '&weather=rain'],
     ['port', 272, 141, 7, 'season=' + season + '&light=dawn'],
     ['crossing', 255, 260, 8, 'season=' + season],
@@ -104,7 +114,8 @@ async function run() {
       if (port) trail.paint(ctx, xy, view, time + 6);
       layer('over');
       art.breeze(ctx, xy, view, terrain, time);
-      env.drawBuildingTops({ terrain }, []);
+      if (regions && i===4) terrain.buildingAt = terrain.buildingAtPoint;
+      env.drawBuildingTops({ terrain }, regions && i===4 ? [{body:{x,z}}] : [], time);
       climate.air(ctx, xy, view, map, time);
       climate.atmosphere(ctx, w, h, time, 1);
       climate.panes(ctx, xy, view, terrain, time);
@@ -119,15 +130,16 @@ async function run() {
     assert.ok(climate.townReady());
     assert.equal(Boolean(climate.portReady()), kind === 'port');
     assert.equal(Boolean(climate.blocksReady()), kind === 'station');
-    const frame = paint(3);
+    const clock = regions && i===5 ? 3.1 : 3;
+    const frame = paint(clock);
     assert.ok(!frame.equals(fallback));
-    assert.ok(frame.equals(paint(3)), 'paused');
+    assert.ok(frame.equals(paint(clock)), 'paused');
     sheet.getContext('2d').drawImage(canvas, (i % 2) * w, Math.floor(i / 2) * h);
     assert.ok(!frame.equals(paint(5)), 'motion');
     console.log(kind, settings, 'fallback, pause and motion passed');
     i++;
     await new Promise(resolve => setImmediate(resolve));
   }
-  if (blocks || port || process.env.LANDSCAPE_SAMPLE) fs.writeFileSync(blocks || port || process.env.LANDSCAPE_SAMPLE, sheet.toBuffer('image/png'));
+  if (regions || blocks || port || process.env.LANDSCAPE_SAMPLE) fs.writeFileSync(regions || blocks || port || process.env.LANDSCAPE_SAMPLE, sheet.toBuffer('image/png'));
 }
 run().catch(err => { console.error(err); process.exitCode = 1; });

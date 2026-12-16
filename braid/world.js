@@ -41,15 +41,14 @@
     var perSquad = opts.perSquad == null ? 8 : opts.perSquad | 0;
     var enemySquads = opts.enemySquads == null ? squadCount : opts.enemySquads | 0;
     var scenario = opts.scenario || 'meeting';
-    // The countryside is a generated 1.2 km map; every other scenario uses
-    // the hand-built 500 m field.
+    // The countryside is a generated 1.2 km map; the Lab scenarios use 500 m fields.
     /* fewWindows:false: every house wall has windows (front and back two
        each, every gable end one, sheds too): the old 360-degree houses. */
     var FEW_WINDOWS = opts.fewWindows !== false;
     var country =
       scenario === 'countryside' && Countryside
         ? Countryside.generate(seed, opts.size || 1200, { fewWindows: FEW_WINDOWS })
-        : Landscapes ? Landscapes(scenario) : null;
+        : Landscapes ? Landscapes(scenario, seed) : null;
     var size = country ? country.size : 500;
     var dt = 0.1;
     var ACCEL = 14, // m/s^2: standstill to a full sprint in a third of a second
