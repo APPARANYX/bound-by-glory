@@ -43,10 +43,8 @@
     perR,
     events,
     mine,
-    prev,
     skillEvents,
-    mineSkill,
-    prevSkill;
+    mineSkill;
   function bump(map, key, n) {
     map[key] = (map[key] || 0) + (n == null ? 1 : n);
   }
@@ -105,7 +103,6 @@
     return 'locked';
   }
   function observe(s, battle, stage, code, tally) {
-    if (typeof prev === 'function') prev(s, battle, stage, code, tally);
     var list = events.get(s);
     if (!list) events.set(s, (list = []));
     list.push({
@@ -129,20 +126,47 @@
     return 'no-skill';
   }
   function observeSkill(s, battle, drill, facts, id) {
-    if (typeof prevSkill === 'function') prevSkill(s, battle, drill, facts, id);
     var list = skillEvents.get(s);
     if (!list) skillEvents.set(s, (list = []));
     list.push({ t: +battle.time || 0, reason: skillReason(drill, facts || {}, id) });
     while (list.length && list[0].t < (+battle.time || 0) - FOLLOW_S - 2) list.shift();
   }
-  function install() {
-    if (root.BattleSoldierSkillObserver !== mineSkill) {
-      prevSkill = root.BattleSoldierSkillObserver;
-      root.BattleSoldierSkillObserver = mineSkill;
+  /* Engagement's observe-only hooks are shared by every probe that chains them (sc001-episodes, under-fire-cover). Each
+     link carries its own prev, so a probe finds itself anywhere in the chain instead of re-installing on top of another
+     chaining probe (which made the two call each other forever, Kiro on #1035), and unlinks only itself at report. */
+  function link(fn) {
+    var node = function (a, b, c2, d, e2) {
+      if (typeof node.prev === 'function') node.prev(a, b, c2, d, e2);
+      fn(a, b, c2, d, e2);
+    };
+    node.prev = null;
+    node.chainLink = true;
+    return node;
+  }
+  function linked(name, node) {
+    for (var f = root[name], n = 0; f && n < 64; f = f.chainLink ? f.prev : null, n++)
+      if (f === node) return true;
+    return false;
+  }
+  function attach(name, node) {
+    if (linked(name, node)) return;
+    node.prev = root[name] || null;
+    root[name] = node;
+  }
+  function detach(name, node) {
+    if (root[name] === node) {
+      root[name] = node.prev || null;
+      return;
     }
-    if (root.BattleCoverEligibilityObserver === mine) return;
-    prev = root.BattleCoverEligibilityObserver;
-    root.BattleCoverEligibilityObserver = mine;
+    for (var f = root[name], n = 0; f && f.chainLink && n < 64; f = f.prev, n++)
+      if (f.prev === node) {
+        f.prev = node.prev;
+        return;
+      }
+  }
+  function install() {
+    attach('BattleSoldierSkillObserver', mineSkill);
+    attach('BattleCoverEligibilityObserver', mine);
   }
   function stateLabel(s) {
     var e = s.eng || {},
@@ -330,11 +354,9 @@
         return { R: R, r: r, open: new Map(), last: new Map() };
       });
       events = new Map();
-      mine = observe;
-      prev = null;
+      mine = link(observe);
       skillEvents = new Map();
-      mineSkill = observeSkill;
-      prevSkill = null;
+      mineSkill = link(observeSkill);
       install();
     },
     sample: function (sim) {
@@ -428,8 +450,8 @@
             });
           });
       });
-      if (root.BattleCoverEligibilityObserver === mine) root.BattleCoverEligibilityObserver = prev || null;
-      if (root.BattleSoldierSkillObserver === mineSkill) root.BattleSoldierSkillObserver = prevSkill || null;
+      detach('BattleCoverEligibilityObserver', mine);
+      detach('BattleSoldierSkillObserver', mineSkill);
       return c;
     }
   };

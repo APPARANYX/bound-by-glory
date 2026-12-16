@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { range } = require('./fixtures/soldier-skills-lab-fixture');
 const PROBE = fs.readFileSync(path.join(__dirname, '../../scripts/probes/under-fire-cover.js'), 'utf8');
+const SC001 = fs.readFileSync(path.join(__dirname, '../../scripts/probes/sc001-episodes.js'), 'utf8');
 const ELIG = fs.readFileSync(path.join(__dirname, '../../scripts/probes/cover-eligibility.js'), 'utf8');
 const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
 const OUT = ['inCover', 'inStation', 'died', 'open'];
@@ -225,4 +226,127 @@ assert.equal(both.observer, null, 'the hook is detached at report');
 const lab = alone.report.total;
 assert.ok(lab.episodes > 0, 'fixture: men come under fire in the lab: ' + JSON.stringify(lab));
 consistent(lab, 'lab');
+
+/* 3. Kiro on #1035: with sc001-episodes, which chains the same two hooks, in either run_probe order (start both, sample
+   both each second, report both), each hook call reaches both probes and the hook installed before once, never
+   recursing; the reports restore the hooks installed before, in either report order. */
+for (const order of [
+  ['sc001-episodes', 'under-fire-cover'],
+  ['under-fire-cover', 'sc001-episodes']
+])
+  for (const reportOrder of [order, order.slice().reverse()]) {
+    const seen = { cover: 0, skill: 0 },
+      cover0 = () => seen.cover++,
+      skill0 = () => seen.skill++,
+      foe = { dead: false, root: { position: { x: 0, z: 40 } } },
+      root = {
+        BattleModules: { unitsFor: sim => sim.men },
+        BattleObstacleField: { coverPotentialAt: () => 1 },
+        BattleEngagement: { underFireNow: () => true },
+        BattleCoverPositions: { candidates: () => [{ distance: 3 }], snapshot: () => [] },
+        BattleSquadStability: { controllerBound: { role: () => null } },
+        BattleCoverEligibilityObserver: cover0,
+        BattleSoldierSkillObserver: skill0
+      };
+    new Function('window', SC001)(root);
+    new Function('window', PROBE)(root);
+    const man = {
+        id: 'm',
+        faction: 'us',
+        dead: false,
+        target: foe,
+        root: { position: { x: 0, z: 0 } },
+        eng: { state: 'engage' }
+      },
+      sim = { time: 0, men: [man] },
+      P = order.map(n => root.BattleProbes[n]);
+    P.forEach(p => p.start(sim));
+    for (let t = 0; t <= 4; t++) {
+      sim.time = t;
+      P.forEach(p => p.sample(sim));
+      root.BattleCoverEligibilityObserver(man, sim, 'search', 'none', {
+        outcome: 'none',
+        cooc: { candidates: 2, geometricPass: true }
+      });
+      root.BattleSoldierSkillObserver(man, sim, 'fire', { personalContact: true }, null);
+    }
+    assert.deepEqual(seen, { cover: 5, skill: 5 }, order + ': the hook installed before gets each call once');
+    sim.time = 11;
+    P.forEach(p => p.sample(sim));
+    const reps = {};
+    reportOrder.forEach(n => (reps[n] = root.BattleProbes[n].report(sim)));
+    assert.equal(
+      root.BattleCoverEligibilityObserver,
+      cover0,
+      order + ' / ' + reportOrder + ': cover hook restored'
+    );
+    assert.equal(
+      root.BattleSoldierSkillObserver,
+      skill0,
+      order + ' / ' + reportOrder + ': skill hook restored'
+    );
+    assert.equal(
+      reps['under-fire-cover'].total.noStartCauses['search-failed:blocked-late'],
+      1,
+      order + ': under-fire-cover saw the searches'
+    );
+    assert.equal(
+      reps['sc001-episodes'].byRadius['26m'].causes['search-failed:blocked-late'],
+      1,
+      order + ': sc001-episodes saw the searches'
+    );
+  }
+
+/* 4. The squad lab with both chaining probes and cover-eligibility: the battle ends the same, and sc001-episodes and
+   cover-eligibility report exactly what they report without this probe. */
+{
+  function run(withUnder) {
+    const w = range('labMode=squad', { controller: true }),
+      sim = w.sim;
+    w.root.BattleModules.unitsFor = s => s._roster.us.concat(s._roster.ge);
+    const names = ['cover-eligibility', 'sc001-episodes'].concat(withUnder ? ['under-fire-cover'] : []);
+    new Function('window', ELIG)(w.root);
+    new Function('window', SC001)(w.root);
+    if (withUnder) new Function('window', PROBE)(w.root);
+    const P = names.map(n => w.root.BattleProbes[n]);
+    P.forEach(p => p.start(sim));
+    let acc = 0;
+    for (let i = 0; i < 600; i++) {
+      w.lab.advance(1);
+      acc += 0.15;
+      if (acc >= 1 - 1e-9) {
+        acc -= 1;
+        P.forEach(p => p.sample && p.sample(sim));
+      }
+    }
+    const out = {};
+    names.forEach((n, i) => (out[n] = P[i].report(sim)));
+    out.end = sim._roster.us
+      .concat(sim._roster.ge)
+      .map(m => [
+        m.id,
+        +m.root.position.x.toFixed(6),
+        +m.root.position.z.toFixed(6),
+        m.eng && m.eng.state,
+        m.hp
+      ]);
+    out.hooks = [w.root.BattleCoverEligibilityObserver, w.root.BattleSoldierSkillObserver];
+    return out;
+  }
+  const withU = run(true),
+    without = run(false);
+  assert.deepEqual(withU.end, without.end, 'observe only, three probes');
+  assert.deepEqual(
+    withU['sc001-episodes'],
+    without['sc001-episodes'],
+    'sc001-episodes unchanged beside this probe'
+  );
+  assert.deepEqual(
+    withU['cover-eligibility'],
+    without['cover-eligibility'],
+    'cover-eligibility unchanged beside it'
+  );
+  assert.ok(withU['under-fire-cover'].total.episodes > 0, 'lab episodes with all three');
+  consistent(withU['under-fire-cover'].total, 'lab, three probes');
+}
 console.log('under-fire-cover-probe-check: OK (lab: ' + JSON.stringify(lab) + ')');

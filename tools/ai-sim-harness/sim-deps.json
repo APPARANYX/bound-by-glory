@@ -8861,6 +8861,7 @@
   "battle/tactical-capability-contract.js",
   "battle/weapons.js",
   "scripts/probes/cover-eligibility.js",
+  "scripts/probes/sc001-episodes.js",
   "scripts/probes/under-fire-cover.js",
   "tools/ai-sim-harness/fixtures/soldier-skills-lab-fixture.js",
   "tools/ai-sim-harness/harness.js",
