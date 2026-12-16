@@ -45,7 +45,11 @@ if (arg('jobs'))
     .map(j => j.split(':'));
 else {
   const factions = arg('factions', 'us,ge').split(',');
-  const clips = arg('clips', Object.keys(LIB.clips).join(',')).split(',');
+  /* --set (library.js sets), else the role's own set, else every clip (the rifleman: the whole library). */
+  const setName = arg('set', LIB.roles[ROLE].set || null),
+    set = setName ? LIB.sets[setName] : null;
+  if (setName && !set) throw new Error('unknown set ' + setName);
+  const clips = arg('clips', (set || Object.keys(LIB.clips)).join(',')).split(',');
   jobs = factions.flatMap(f => clips.map(c => [f, c]));
 }
 for (const [f, c] of jobs) {
@@ -293,7 +297,7 @@ async function bakeOne(faction, name) {
   ].filter(f => f && fs.existsSync(path.join(repo, f)));
   const dt = d.info.duration / FRAMES;
   const F = (manifest.factions[faction] = manifest.factions[faction] || {
-    label: LIB.factions[faction].label,
+    label: (LIB.roles[ROLE].labels || {})[faction] || LIB.factions[faction].label,
     clips: {}
   });
   F.model = d.info.model;

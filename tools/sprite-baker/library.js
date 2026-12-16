@@ -189,10 +189,58 @@
      original paths). */
   var ROLES = {
     rifleman: { weapon: 'rifle', out: 'out', to: 'braid/sprites/rifleman' }, // US M1 Garand, GE Kar98k
-    scout: { weapon: 'carbine', out: 'out-scout', to: 'braid/sprites/scout' } // US M1 Carbine, GE FG 42
+    scout: {
+      weapon: 'carbine',
+      out: 'out-scout',
+      to: 'braid/sprites/scout',
+      set: 'playable', // a playable unit: only what atlas.js can pick (Ivan 2026-12-16)
+      // the manifest's faction labels (the rifleman's are factions below)
+      labels: { us: 'US scout, M1 Carbine', ge: 'German scout, FG 42' }
+    } // US M1 Carbine, GE FG 42
   };
+  /* The playable set (Ivan 2026-12-16): every clip braid/atlas.js can pick for a man the player may possess:
+     AI locomotion (the 8-sector walk / run / crouch-walk / crouch-run families, sprint, prone crawl and back),
+     the stance poses (idle, aim, fire, reload per stance), the stance changes, the deaths drawCorpse keeps (a fall
+     of 1.3 m at most), and the player-only aim-walk families and prone rolls. Not in it (atlas.js never picks
+     them): idle variants, turns, throws, hits, flinches, reactions, death-back-one-knee, death-running.
+     tools/sprite-baker/inventory.mjs derives the same groups from atlas.js's rules. */
+  var FAM = function (f) {
+    return [f, f + '-back'].concat(
+      Object.keys(SECTOR).map(function (d) {
+        return f + '-' + SECTOR[d];
+      })
+    );
+  };
+  var PLAYABLE = []
+    .concat(FAM('walk'), FAM('run'), FAM('crouch-walk'), FAM('crouch-run'), [
+      'sprint',
+      'prone-crawl',
+      'prone-back'
+    ])
+    .concat(['idle', 'aim', 'crouch-idle', 'crouch-aim', 'prone-idle'])
+    .concat(['fire', 'crouch-fire', 'prone-fire', 'reload', 'crouch-reload', 'prone-reload'])
+    .concat(['stand-to-crouch', 'crouch-to-stand', 'crouch-to-prone', 'prone-to-crouch'])
+    .concat(
+      [
+        'back',
+        'back-head-knees',
+        'chest-knees',
+        'crouch',
+        'crouched',
+        'front',
+        'front-head-knees',
+        'head-knees',
+        'hit-ground',
+        'prone',
+        'side'
+      ].map(function (d) {
+        return 'death-' + d;
+      })
+    )
+    .concat(FAM('aim-walk'), FAM('crouch-aim-walk'), ['prone-roll-left', 'prone-roll-right']);
   return {
     roles: ROLES,
+    sets: { playable: PLAYABLE },
     clips: L,
     extraClips: EXTRA,
     factions: { us: { label: 'US paratrooper, M1 Garand' }, ge: { label: 'German paratrooper, Kar98k' } },
