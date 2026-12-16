@@ -199,6 +199,26 @@ async function run() {
     assert.equal(Boolean(climate.blocksReady()), kind === 'station' || !!map.scenery.urban);
     if (life) assert.ok(dressing.ready());
     if (compare) assert.equal(climate.materialRevision()>0, i%2===1);
+    if (port && i === 0) {
+      // Isolate each pier. The old crop stamped the same bollard every half-width.
+      for (const pier of map.watercourse.piers) {
+        const deck = createCanvas(132, 1140), dc = deck.getContext('2d');
+        const origin = (a,b) => [66 + (a-pier.x)*20, 10 + (pier.end-b)*20];
+        climate.district(dc,origin,{x0:pier.x-3.3,z1:pier.end+0.5,w:132,h:1140,ppm:20},map,3);
+        const patch = y => dc.getImageData(28,y,65,36).data;
+        const a = patch(128), b = patch(184);
+        const variation = a.reduce((sum,v,j) => sum + Math.abs(v-b[j]),0) / a.length;
+        assert.ok(variation > 2, 'repeated pier hardware ' + variation);
+        const alpha = (x,y) => dc.getImageData(x,y,1,1).data[3];
+        for (const y of [11,570,1128]) {
+          assert.equal(alpha(66,y),255);
+          assert.equal(alpha(4,y),0);
+          assert.equal(alpha(128,y),0);
+        }
+        assert.equal(alpha(66,5),0);
+        assert.equal(alpha(66,1135),0);
+      }
+    }
     const clock = regions && i===5 ? 3.1 : 3;
     const frame = paint(clock);
     assert.ok(!frame.equals(fallback));

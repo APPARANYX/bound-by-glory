@@ -19,6 +19,8 @@
   }
   if (enabled && query.get('scenario') === 'ardennes' && !query.has('season')) options.season = 'winter';
   const { season, light, weather, water } = options;
+  const cast = { dawn: [-3.1, 1.1], sunset: [3.4, 1.25], dusk: [3.9, 1.4], night: [0.32, 0.38] }[light] || [1, 1];
+  const shadowArt = enabled && query.get('propShadows') !== '0';
   const mobile =
     enabled &&
     (options.detail === 'mobile' ||
@@ -495,7 +497,7 @@
     const left = Math.max(0, view.x0),
       right = Math.min(map.size, view.x0 + view.w / s);
     if (right <= left || bottom > (sea ? 80 : 272) || (!sea && top < 228)) return;
-    prepareRoute(c.bridges.length > 0, false);
+    prepareRoute(c.bridges.length > 0 || !!c.piers?.length, false);
     if (!crossingsLoaded) {
       crossingsLoaded = true;
       loadSeasons();
@@ -1364,29 +1366,59 @@
 
   function moorings(g, map, time) {
     for (const pier of map.watercourse.piers) {
-      const width = 2 * pier.hw;
-      for (let i = 0; i < 10; i++) {
-        const x = pier.x - pier.hw,
-          y = -pier.end + i * width;
-        g.fillStyle = '#594437';
-        g.fillRect(x, y, width, width + 0.01);
-        if (i === 2 || i === 9) prop(g, 20, x, y, width, width + 0.015);
-        else if (portSheet) {
-          const sy = 522 + (i % 3) * 10;
-          for (let j = 0; j < 2; j++)
-            g.drawImage(portSheet, 33, sy, 248, 93, x, y + (j * width) / 2, width, width / 2 + 0.01);
-          for (const px of [x + 0.39, x + width - 0.39]) {
-            g.fillStyle = '#382518';
+      const width = 2 * pier.hw,
+        length = pier.end - pier.start,
+        count = Math.ceil(length / width),
+        step = length / count;
+      g.save();
+      g.translate(pier.x - pier.hw, -pier.end);
+      g.fillStyle = '#594437';
+      g.fillRect(0, 0, width, length);
+      // Use clean transverse timber. The port sprite includes a bollard and a rope coil.
+      for (let i = 0; i < count; i++) {
+        g.save();
+        g.translate(0, i * step);
+        if (i % 2) {
+          g.translate(width, 0);
+          g.scale(-1, 1);
+        }
+        const h = step + (i + 1 < count ? 0.02 : 0);
+        if (spans) {
+          const offset = Math.floor(80 * random(pier.x + i));
+          g.drawImage(spans, 633, 3 + offset, 623, 536, 0, 0, width, h);
+        } else if (portSheet) {
+          g.drawImage(portSheet, 41, 520, 231, 55, 0, 0, width, h);
+        }
+        g.restore();
+      }
+      if (winter || wet) {
+        g.fillStyle = winter ? '#dde6efa1' : '#12212d47';
+        g.fillRect(0, 0, width, length);
+      }
+      // Paired pile caps along the outer beams, including the seaward end.
+      if (portSheet) {
+        for (let i = 0; i <= count; i++) {
+          const y = 0.4 + ((length - 0.8) * i) / count;
+          for (const x of [0.33, width - 0.33]) {
+            if (shadowArt) {
+              g.beginPath();
+              g.strokeStyle = '#17130e66';
+              g.lineWidth = 0.52;
+              g.lineCap = 'round';
+              g.moveTo(x, y);
+              g.lineTo(x + cast[0] * 0.36, y + cast[1] * 0.36);
+              g.stroke();
+            }
+            g.save();
             g.beginPath();
-            g.arc(px, y + 0.38, 0.26, 0, 2 * PI);
-            g.fill();
-            g.fillStyle = '#b59b75';
-            g.beginPath();
-            g.arc(px - 0.04, y + 0.32, 0.19, 0, 2 * PI);
-            g.fill();
+            g.arc(x, y, 0.29, 0, 2 * PI);
+            g.clip();
+            g.drawImage(portSheet, x < 1 ? 46 : 228, 371, 42, 42, x - 0.3, y - 0.3, 0.6, 0.6);
+            g.restore();
           }
         }
       }
+      g.restore();
     }
     g.lineWidth = 0.053;
     g.strokeStyle = '#29241c';
@@ -1730,8 +1762,8 @@
     detail,
     garden,
     gardensReady: () => !!gardens,
-    cast: { dawn: [-3.1, 1.1], sunset: [3.4, 1.25], dusk: [3.9, 1.4], night: [0.32, 0.38] }[light] || [1, 1],
-    shadowArt: enabled && query.get('propShadows') !== '0',
+    cast,
+    shadowArt,
     materialRevision: () => materialRevision,
     works,
     townRoof,
