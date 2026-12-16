@@ -225,7 +225,8 @@
       spire(g, h * 0.42);
     } else {
       material(g, key, -w, -h, 2 * w, 2 * h);
-      if (climate && key === 'tin' && hash % 2) climate.detail(g, 'hatch', w * 0.35, h * 0.27, h * 0.36, h * 0.36);
+      if (climate && key === 'tin' && hash % 2)
+        climate.detail(g, 'hatch', w * 0.35, h * 0.27, h * 0.36, h * 0.36);
       if (key === 'clay' || key === 'slate') cap(g, -w * 0.58, -h * 0.47, h * 0.105);
     }
     g.restore();
@@ -1467,7 +1468,8 @@
     g.fillStyle = 'rgba(14,20,12,.34)';
     g.fill('nonzero');
     for (const bale of bales) {
-      const [x, y] = xy(bale.x, bale.z), radius = bale.r * scale;
+      const [x, y] = xy(bale.x, bale.z),
+        radius = bale.r * scale;
       climate.prop(g, bale.skin, x - radius, y - radius, 2 * radius, 2 * radius);
     }
     for (var m = 0; m < features.length; m++) {
