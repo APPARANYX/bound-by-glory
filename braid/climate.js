@@ -71,18 +71,25 @@
   }
 
   const textures = [];
-  if (winter || autumn || water !== 'inland') {
+  let seasonsLoaded = false;
+  function loadSeasons() {
+    if (seasonsLoaded) return;
+    seasonsLoaded = true;
+    loadSheet('seasons', 0);
+  }
+  if (winter || autumn || water !== 'inland') loadSeasons();
+  function loadSheet(name, offset) {
     const sheet = new Image();
     sheet.onload = function () {
       if (sheet.naturalWidth !== 1254 || sheet.naturalHeight !== 1254) return;
       for (const k of [0, 1, 2, 3]) {
-        if (k < 2 ? water === 'inland' : k === 2 ? !winter : !autumn) continue;
+        if (!offset && ((k === 2 && !winter) || (k === 3 && !autumn))) continue;
         const tile = surface(512, 512);
         tile.getContext('2d').drawImage(sheet, 4 + (k % 2) * 627, 4 + (k >> 1) * 627, 619, 619, 0, 0, 512, 512);
-        textures[k] = tile;
+        textures[k + offset] = tile;
       }
     };
-    sheet.src = 'sprites/terrain/normandy-seasons.webp?v=1';
+    sheet.src = 'sprites/terrain/normandy-' + name + '.webp?v=1';
   }
   function pattern(g, k, origin, width, angle, fallback) {
     if (!textures[k]) return fallback;
@@ -219,6 +226,321 @@
     g.restore();
   }
 
+  // World-space strips. The tide is foam over a fixed bank, never a moving collision edge.
+  let crossingsLoaded = false;
+  function course(g, xy, view, map, time) {
+    const c = map.watercourse;
+    if (!c) return;
+    const s = view.ppm, sea = c.sea, top = view.z1, bottom = top - view.h / s;
+    const left = Math.max(0, view.x0), right = Math.min(map.size, view.x0 + view.w / s);
+    if (right <= left || bottom > (sea ? 80 : 272) || (!sea && top < 228)) return;
+    if (!crossingsLoaded) {
+      crossingsLoaded = true;
+      loadSeasons();
+      loadSheet('crossings', 5);
+    }
+    const [x0, y0] = xy(0, 0), t = reduced ? 0 : time;
+    g.save();
+    g.translate(x0, y0);
+    g.scale(s, s);
+    g.beginPath();
+    g.rect(left, -top, right - left, top - bottom);
+    g.clip();
+    const step = Math.max(0.125, 2 ** Math.ceil(Math.log2(1.5 / s)));
+    const first = Math.floor(left / step), last = Math.ceil(right / step);
+    const hi = c.north, lo = sea ? () => Math.min(-5, bottom - 1) : c.south;
+    function strip(lower, upper, fill, alpha = 1) {
+      g.beginPath();
+      for (let i = first; i <= last; i++) g.lineTo(i * step, -upper(i * step));
+      for (let i = last; i >= first; i--) g.lineTo(i * step, -lower(i * step));
+      g.fillStyle = fill;
+      g.globalAlpha = alpha;
+      g.fill();
+    }
+    const sand = pattern(g, 1, [0, 0], 11, 0.14, '#c5ad8d');
+    const gravel = pattern(g, 7, [0, 0], 5, 0.43, '#867764');
+    const reeds = pattern(g, 6, [0, 0], 4, 0.13, '#636035');
+    const fringe = x => 0.6 * sin(1.3 * x) + 0.23 * cos(4.1 * x) + 0.12 * sin(14 * x);
+    if (sea) {
+      for (let i = 0; i < 4; i++) {
+        strip(hi, x => hi(x) + 20 + i + 2 * fringe(x), sand, i ? 0.25 : 1);
+      }
+      const tracks = pattern(g, 8, [0, 0], 9, 0, '#a29278');
+      for (const lane of [120, 250, 380]) {
+        g.fillStyle = tracks;
+        for (let k = 0; k < 5; k++) {
+          g.globalAlpha = 0.23;
+          g.fillRect(lane - 4.5 + k * 0.5, -hi(lane) - 21 + k, 9 - k, 20 - 2 * k);
+        }
+      }
+      strip(hi, x => hi(x) + 3 + fringe(x), '#574534', 0.42);
+    } else {
+      strip(x => lo(x) - 1.3 - fringe(x), x => hi(x) + 1.3 + fringe(x), gravel);
+    }
+    strip(lo, hi, sea ? '#1e5264' : '#334d42');
+    strip(lo, hi, pattern(g, 0, [sea ? 0 : t * 0.61, sea ? -t * 0.58 : 0], sea ? 18 : 9, -0.12, '#215560'), sea ? 0.89 : 0.34);
+    strip(lo, hi, pattern(g, 0, [t * 0.25, -t * 0.09], 14, 0.35, '#25504e'), 0.21);
+    if (sea) {
+      strip(lo, () => c.deepEdge, '#071d30', 0.64);
+      for (let j = 1; j <= 6; j++) strip(x => hi(x) - 2 * j, hi, '#91cab0', 0.085);
+      for (let j = 0; j < 3; j++) {
+        const crest = x => hi(x) - j * 3.1 + 0.66 * sin(t * 1.53 + x * 0.42 + j) + 0.15 * fringe(x);
+        strip(x => crest(x) - 0.42 - 0.24 * sin(x * 3 + t), crest, '#f0fff9', 0.85 - j * 0.24);
+      }
+    } else {
+      strip(lo, x => lo(x) + 0.9, '#102820', 0.47);
+      strip(x => hi(x) - 1, hi, '#13241c', 0.5);
+    }
+    if (s >= 2) {
+      g.beginPath();
+      for (let i = Math.floor(left * 9); i < right * 9; i++) {
+        const x = i / 9, u = random(i), v = random(i + 121);
+        const y = sea ? hi(x) + 20 + 2 * fringe(x) : i % 2 ? hi(x) + 1 : lo(x) - 1;
+        if (sin(x * 0.83) + u > 0.38) {
+          g.moveTo(x + 0.36, -y);
+          g.ellipse(x, -y, 0.36, 0.12 + v * 0.73, 0, 0, 2 * PI);
+        }
+      }
+      g.fillStyle = reeds;
+      g.globalAlpha = 0.89;
+      g.fill();
+      g.fillStyle = '#efffff';
+      for (let i = Math.floor(left * 18); i < right * 18; i++) {
+        const x = i / 18, v = random(i), u = random(i + 61);
+        const y = sea ? hi(x) - v * v * 2 + 0.66 * sin(t * 1.53 + x * 0.42)
+          : lo(x) + 1 + v * (hi(x) - lo(x) - 2);
+        g.globalAlpha = sea ? 0.69 : 0.18 * (1 + sin(t * 2 + i));
+        g.fillRect(x, -y, 0.06 + u * (sea ? 0.15 : 0.39), 0.03 + v * 0.05);
+      }
+    }
+    for (const b of c.bridges) {
+      if (b.x + 7 < left || b.x - 7 > right) continue;
+      const x = b.x - b.hw, y = -b.z - b.hd;
+      g.globalAlpha = 1;
+      g.fillStyle = '#10191685';
+      g.fillRect(x + 1.1, y + 0.9, 2 * b.hw, 2 * b.hd);
+      for (let i = 0; i < 3; i++) {
+        const sy = y + i * 2 * b.hd / 3;
+        if (textures[5]) g.drawImage(textures[5], x, sy, b.hw * 2, b.hd * 2 / 3 + 0.01);
+        else {
+          g.fillStyle = '#887158';
+          g.fillRect(x, sy, 2 * b.hw, b.hd * 2 / 3);
+        }
+        for (const px of [x, x + b.hw * 2 - 0.32]) {
+          g.fillStyle = '#423328';
+          g.fillRect(px, sy, 0.32, b.hd * 2 / 3);
+          g.fillStyle = '#c5ad85';
+          g.fillRect(px, sy, 0.12, b.hd * 2 / 3);
+          for (let j = 0; j < 3; j++) {
+            g.fillStyle = '#30251d';
+            g.fillRect(px - 0.1, sy + j * 2.4, 0.52, 0.5);
+            g.fillStyle = '#aa916d';
+            g.fillRect(px - 0.12, sy + j * 2.4, 0.4, 0.38);
+          }
+        }
+      }
+    }
+    g.restore();
+  }
+
+  // Individual insets exclude adjoining props, especially the tall vehicles.
+  const frames = [
+    [35, 30, 245, 267], [334, 25, 272, 279], [646, 24, 278, 277], [945, 19, 295, 285],
+    [13, 331, 284, 281], [320, 318, 298, 294], [625, 322, 306, 291], [935, 316, 304, 296],
+    [80, 617, 152, 303], [330, 625, 274, 298], [699, 618, 164, 309], [941, 618, 305, 303],
+    [92, 931, 133, 317], [399, 928, 140, 319], [621, 939, 310, 303], [935, 930, 308, 316]
+  ];
+  let town, pending, stones;
+  function prepare() {
+    if (pending) return;
+    pending = new Image();
+    pending.onload = function () {
+      if (pending.naturalWidth === 1254 && pending.naturalHeight === 1254) town = pending;
+    };
+    pending.src = 'sprites/terrain/normandy-town.webp?v=1';
+  }
+  function prop(g, index, x, y, w, h) {
+    if (!town || !frames[index]) return false;
+    g.drawImage(town, ...frames[index], x, y, w, h);
+    return true;
+  }
+  function cobbles(g) {
+    if (!stones) {
+      stones = surface(512, 512);
+      const p = stones.getContext('2d');
+      p.fillStyle = '#393934';
+      p.fillRect(0, 0, 512, 512);
+      for (let j = 0; j < 32; j++) {
+        for (let i = -1; i < 16; i++) {
+          const n = j * 16 + ((i + 16) % 16);
+          const v = Math.round(93 + random(n) * 45);
+          const x = 32 * i + (j % 2) * 16, y = 16 * j;
+          p.fillStyle = 'rgb(' + (v + 4) + ',' + v + ',' + (v - 8) + ')';
+          p.beginPath();
+          p.roundRect(x, y, 30.5, 14.8, 3 + random(n + 3) * 2);
+          p.fill();
+          p.fillStyle = '#fffce52e';
+          p.fillRect(x + 4, y + 1, 22, 1.4);
+        }
+      }
+    }
+    return patternFromStone(g);
+  }
+  function patternFromStone(g) {
+    const pat = g.createPattern(stones, 'repeat');
+    if (!pat || !pat.setTransform) return '#827e75';
+    pat.setTransform({ a: 0.012, d: 0.012, b: 0, c: 0, e: 0, f: 0 });
+    return pat;
+  }
+  function district(g, xy, view, map) {
+    if (!map.scenery) return;
+    prepare();
+    const s = view.ppm, [ox, oy] = xy(0, 0);
+    const left = view.x0, right = left + view.w / s, top = view.z1, bottom = top - view.h / s;
+    g.save();
+    g.translate(ox, oy);
+    g.scale(s, s);
+    if (map.scenery.city) {
+      const pavement = s >= 4 ? cobbles(g) : '#827e75';
+      function paving(x, z, w, h) {
+        if (x + w < left || x > right || z + h < bottom || z > top) return;
+        const x1 = Math.max(left, x), z1 = Math.max(bottom, z);
+        g.fillStyle = pavement;
+        g.fillRect(x1, -Math.min(top, z + h), Math.min(right, x + w) - x1, Math.min(top, z + h) - z1);
+        if (wet) {
+          g.fillStyle = '#16232d6e';
+          g.fillRect(x, -z - h, w, h);
+          for (let i = 0; i < 22; i++) {
+            const n = x * 475 + z * 36 + i;
+            const px = x + w * random(n), pz = z + h * random(n + 311);
+            if (px < left - 3 || px > right + 3 || pz > top + 3 || pz < bottom - 3) continue;
+            g.fillStyle = '#b4cdde49';
+            g.beginPath();
+            g.ellipse(px, -pz, 0.4 + random(n + 66), 0.14 + random(n + 45) * 0.3, 0.4 * sin(n), 0, 2 * PI);
+            g.fill();
+          }
+        }
+      }
+      g.fillStyle = '#726c60';
+      for (const rd of map.roads) {
+        const [[x, z], [x2, z2]] = rd.pts;
+        g.fillRect(x - 6, -z2 - 6, x2 - x + 12, z2 - z + 12);
+      }
+      g.fillRect(233, -267, 34, 34);
+      for (const rd of map.roads) {
+        const [[x, z], [x2, z2]] = rd.pts;
+        paving(x - 5, z - 5, x2 - x + 10, z2 - z + 10);
+      }
+      paving(234, 234, 32, 32);
+      paving(195, 219, 8, 70);
+      paving(181, 219, 8, 70);
+      if (right > 188 && left < 196) {
+        g.fillStyle = '#454039';
+        g.fillRect(189, -500, 6, 500);
+        g.fillStyle = '#765847';
+        for (let i = Math.max(0, Math.floor(bottom)); i < Math.min(500, top); i++)
+          g.fillRect(190.35, -i, 3.3, 0.37);
+        for (const x of [191.2, 192.8]) {
+          g.fillStyle = '#261e1b';
+          g.fillRect(x - 0.08, -500, 0.29, 500);
+          g.fillStyle = '#bdb7a7';
+          g.fillRect(x, -500, 0.12, 500);
+        }
+      }
+    }
+    if (town && s > 2) {
+      for (const d of map.scenery.litter) {
+        if (d.x < left - 5 || d.x > right + 5 || d.z < bottom - 5 || d.z > top + 5) continue;
+        if (winter && (d.sprite === 6 || d.sprite === 7)) continue;
+        g.save();
+        g.translate(d.x, -d.z);
+        g.rotate(d.a);
+        prop(g, d.sprite, -d.size / 2, -d.size / 2, d.size, d.size);
+        g.restore();
+      }
+    }
+    g.restore();
+  }
+
+  function air(g, xy, view, map, time) {
+    if (!map.scenery || view.ppm < 2) return;
+    const s = view.ppm, t = reduced ? 0 : time;
+    const visible = (x, z) => x >= view.x0 - 10 && x <= view.x0 + view.w / s + 10 &&
+      z <= view.z1 + 10 && z >= view.z1 - view.h / s - 10;
+    g.save();
+    if (map.scenery.city && visible(250, 250)) {
+      const [cx, cy] = xy(250, 250);
+      g.lineWidth = 0.044 * s;
+      g.strokeStyle = '#dbf6ec';
+      for (let i = 0; i < 3; i++) {
+        const k = (t * 0.45 + i / 3) % 1;
+        g.globalAlpha = 0.5 * (1 - k);
+        g.beginPath();
+        g.arc(cx, cy, s * (0.83 + 1.98 * k), 0, 2 * PI);
+        g.stroke();
+      }
+    }
+    for (const [x, z] of map.scenery.smoke) {
+      if (!visible(x, z)) continue;
+      for (let i = 0; i < 14; i++) {
+        const k = (t * 0.15 + i / 14) % 1;
+        const [a, b] = xy(x + k * 5 + 0.42 * sin(t + i), z + k * 5);
+        const r = s * (1 + k * 2.4);
+        const cloud = g.createRadialGradient(a, b, 0, a, b, r);
+        cloud.addColorStop(0, '#161b19aa');
+        cloud.addColorStop(1, '#27282000');
+        g.globalAlpha = 0.53 * (1 - k);
+        g.fillStyle = cloud;
+        g.fillRect(a - r, b - r, 2 * r, 2 * r);
+        if (!wet && !winter && x !== 192) {
+          g.globalAlpha = 1 - k;
+          g.fillStyle = '#ffac44';
+          g.fillRect(a, b, 0.055 * s, 0.09 * s);
+        }
+      }
+    }
+    for (const f of map.features) {
+      if (f.type !== 'hedge' || f.h < 4 || !visible(f.x, f.z)) continue;
+      const [x, y] = xy(f.x, f.z);
+      if (weather === 'clear' && ['sunset', 'dawn'].includes(light)) {
+        const ray = g.createLinearGradient(x, y, x + 9 * s, y + 9 * s);
+        ray.addColorStop(0, '#ffdc9077');
+        ray.addColorStop(1, '#ffe6aa00');
+        g.globalAlpha = 0.49 + 0.06 * sin(t + f.x);
+        g.fillStyle = ray;
+        for (const dx of [-2, 0, 1]) {
+          g.beginPath();
+          g.moveTo(x + dx * s, y);
+          g.lineTo(x + (dx + 8) * s, y + 10 * s);
+          g.lineTo(x + (dx + 11) * s, y + 10 * s);
+          g.fill();
+        }
+        const r = 1.5 * s;
+        const glint = g.createRadialGradient(x, y, 0, x, y, r);
+        glint.addColorStop(0, '#fff6b8bb');
+        glint.addColorStop(1, '#ffc45700');
+        g.fillStyle = glint;
+        g.fillRect(x - r, y - r, 2 * r, 2 * r);
+        if (f.x % 3 === 0) {
+          g.lineWidth = 0.07 * s;
+          g.strokeStyle = '#ffca6c66';
+          g.beginPath();
+          g.arc(x + 3 * s, y + 3 * s, 0.75 * s, 0, PI * 2);
+          g.stroke();
+        }
+      }
+      if (wet || winter || weather === 'snow') continue;
+      for (let i = 0; i < 11; i++) {
+        const k = (0.18 * t + random(f.x + i)) % 1;
+        g.globalAlpha = 0.78 * sin(PI * k);
+        g.fillStyle = autumn ? '#e89a40' : '#f5dfab';
+        const d = (autumn ? 0.14 : 0.05) * s;
+        g.fillRect(x + (k * 7 + sin(i) * 2) * s, y + (k * 5 + sin(i + t) * 0.5) * s, d, d * 0.69);
+      }
+    }
+    g.restore();
+  }
+
   const grades = {
     dawn: ['#ffd09569', '#db897428', '#35456d53'],
     sunset: ['#ffb54dae', '#d970403e', '#441e4b7d'],
@@ -281,7 +603,8 @@
     g.restore();
   }
   root.BraidClimate = {
-    choices, options, foliage, meadow, shore, atmosphere,
+    choices, options, foliage, meadow, shore, course, atmosphere, district, prop, air, prepare,
+    townReady: () => town,
     harvest: !winter && !spring,
     surfaceReady: () => textures[winter ? 2 : 3]
   };

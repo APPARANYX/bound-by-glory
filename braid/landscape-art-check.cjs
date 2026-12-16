@@ -1,0 +1,91 @@
+// Offline Lab scenery checks. Like terrain-atlas-check.cjs, uses @napi-rs/canvas.
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const { createCanvas, loadImage } = require('@napi-rs/canvas');
+const landscape = require('./landscapes.js');
+const Terrain = require('./terrain.js');
+const read = name => fs.readFileSync(require.resolve('./' + name + '.js'), 'utf8');
+async function run() {
+  const images = {};
+  for (const asset of ['terrain-normandy', 'normandy-grass', 'normandy-earth', 'normandy-village',
+    'normandy-wheat', 'normandy-seasons', 'normandy-crossings', 'normandy-town']) {
+    images[asset] = await loadImage(require.resolve('./sprites/terrain/' + asset + '.webp'));
+  }
+  const w = 1120, h = 768;
+  const sheet = createCanvas(w * 2, h * 3);
+  const lab = read('lab');
+  let i = 0;
+  for (const [kind, x, z, scale, settings] of [
+    ['crossing', 250, 250, 20, 'season=autumn&light=dawn'],
+    ['landing', 250, 55, 18, 'light=noon'],
+    ['station', 220, 251, 11, 'weather=rain'],
+    ['station', 247, 249, 26, 'light=sunset'],
+    ['crossing', 268, 270, 31, 'season=autumn&light=sunset'],
+    ['station', 198, 276, 29, 'light=noon']
+  ]) {
+    const canvas = createCanvas(w, h), ctx = canvas.getContext('2d');
+    const xy = (a, b) => [w / 2 + (a - x) * scale, h / 2 + (z - b) * scale];
+    const pending = [];
+    const env = vm.createContext({
+      ctx, xy, scale, URLSearchParams, location: { search: '?terrainArt=normandy&' + settings },
+      document: { createElement: () => createCanvas(1, 1) },
+      Image: function () {
+        const image = createCanvas(1, 1);
+        Object.defineProperty(image, 'src', { set(path) {
+          const src = images[path.split('/').pop().split('.')[0]];
+          assert.ok(src, path);
+          pending.push(() => {
+            image.width = image.naturalWidth = src.width;
+            image.height = image.naturalHeight = src.height;
+            image.getContext('2d').drawImage(src, 0, 0);
+            image.onload();
+          });
+        } });
+        return image;
+      }
+    });
+    vm.runInContext(read('climate'), env);
+    vm.runInContext(read('terrain-art'), env);
+    vm.runInContext(lab.slice(lab.indexOf('var roofAlpha ='), lab.indexOf('var shadowCanvas =')), env);
+    const art = env.BraidTerrainArt, climate = env.BraidClimate;
+    const map = landscape(kind), terrain = Terrain.create(map);
+    const view = { x0: x - w / scale / 2, z1: z + h / scale / 2, w, h, ppm: scale };
+    const bounds = { ...view, x1: x + w / scale / 2, z0: z - h / scale / 2 };
+    // Limit the roof fixture to nearby buildings, including their overhang.
+    terrain.features = map.features.filter(f => Math.abs(f.x - x) < w / scale / 2 + 30 &&
+      Math.abs(f.z - z) < h / scale / 2 + 30);
+    let baked;
+    function paint(time) {
+      ctx.clearRect(0, 0, w, h);
+      const layer = name => art.paintRegion(ctx, xy, scale, bounds, map.features, map.roads, w, h, name);
+      if (baked) ctx.drawImage(baked, 0, 0);
+      else layer('ground');
+      if (!baked && climate.townReady()) {
+        baked = createCanvas(w, h);
+        baked.getContext('2d').drawImage(canvas, 0, 0);
+      }
+      climate.course(ctx, xy, view, map, time);
+      climate.district(ctx, xy, view, map);
+      layer('over');
+      env.drawBuildingTops({ terrain }, []);
+      climate.air(ctx, xy, view, map, time);
+      climate.atmosphere(ctx, w, h, time, 1);
+      assert.equal(ctx.globalAlpha, 1);
+      return Buffer.from(canvas.data());
+    }
+    const fallback = paint(3);
+    pending.forEach(fn => fn());
+    assert.ok(climate.townReady());
+    const frame = paint(3);
+    assert.ok(!frame.equals(fallback));
+    assert.ok(frame.equals(paint(3)), 'paused');
+    sheet.getContext('2d').drawImage(canvas, (i % 2) * w, Math.floor(i / 2) * h);
+    assert.ok(!frame.equals(paint(5)), 'motion');
+    console.log(kind, settings, 'fallback, pause and motion passed');
+    i++;
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  if (process.env.LANDSCAPE_SAMPLE) fs.writeFileSync(process.env.LANDSCAPE_SAMPLE, sheet.toBuffer('image/png'));
+}
+run().catch(err => { console.error(err); process.exitCode = 1; });

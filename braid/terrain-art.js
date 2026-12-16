@@ -87,6 +87,7 @@
   }
   // Called in the local frame of the existing roof. Inherit its fade.
   function roof(g, f, hw, hd) {
+    if (f.ruin && climate && climate.prop(g, 15, -hw, -hd, hw * 2, hd * 2)) return true;
     if (!village || !atlas) return false;
     var hash = (Math.imul(Math.round(f.x * 10), 73856093) ^ Math.imul(Math.round(f.z * 10), 19349663)) >>> 0;
     var key = f.hw * f.hd < 50 ? 'tin' : ['clay', 'slate', 'clay', 'slate', 'broken'][hash % 5];
@@ -826,7 +827,11 @@
       }
     }
     function drawRect(f) {
-      if (f.type === 'floor') {
+      if (f.skin != null && climate && climate.townReady()) {
+        rectFrame(f, 0, function (hw, hd) {
+          climate.prop(g, f.skin, -hw, -hd, hw * 2, hd * 2);
+        });
+      } else if (f.type === 'floor') {
         rectFrame(f, 0, function (hw, hd) {
           if (atlas && village) {
             var rows = Math.max(1, Math.round(hd / Math.max(1, hw * 0.18))),
@@ -948,6 +953,7 @@
         if (f.type === 'floor') drawRect(f);
         continue;
       }
+      if (f.skin != null && climate && climate.prop(g, f.skin, p[0] - r, p[1] - r, r * 2, r * 2)) continue;
       if (atlas && f.type === 'hedge') {
         var tall = f.h >= 4,
           crown = tall ? ['oak', 'ash', 'spruce'][Math.floor(rnd() * 3)] : rnd() < 0.5 ? 'thorn' : 'bramble',
@@ -1193,6 +1199,7 @@
       paintedAtlas = atlas,
       paintedGround = ground,
       paintedVillage = village,
+      paintedTown = climate && climate.townReady(),
       paintedSurface = climate && climate.surfaceReady(),
       paintedWheat = wheat,
       overviewScale = Math.min(2, 2048 / size);
@@ -1245,6 +1252,7 @@
         paintedAtlas !== atlas ||
         paintedGround !== ground ||
         paintedVillage !== village ||
+        paintedTown !== (climate && climate.townReady()) ||
         paintedSurface !== (climate && climate.surfaceReady()) ||
         paintedWheat !== wheat
       ) {
@@ -1253,6 +1261,7 @@
         paintedAtlas = atlas;
         paintedGround = ground;
         paintedVillage = village;
+        paintedTown = climate && climate.townReady();
         paintedSurface = climate && climate.surfaceReady();
         paintedWheat = wheat;
       }
