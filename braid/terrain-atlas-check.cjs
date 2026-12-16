@@ -316,7 +316,15 @@ async function test() {
   }
   const without = paintField();
   requested['normandy-wheat.webp']();
-  assert.ok(!paintField().equals(without));
+  const planted = paintField();
+  assert.ok(!planted.equals(without));
+  assert.deepEqual(paintField(), planted);
+  const verge = fieldBase.getContext('2d').getImageData(22 * 32, 0, 4 * 32, 1024).data;
+  let petals = 0;
+  for (let i = 0; i < verge.length; i += 4)
+    if (verge[i] > 180 && verge[i + 1] < 90 && verge[i + 2] < 70) petals++;
+  assert.ok(petals > 10, 'Poppies missing from the grass verge');
+  console.log('Red petal pixels on verge', petals);
   const light = lit('?terrainArt=normandy');
   Object.assign(light, { MAP: 130, scale: 32, xy: point });
   function fieldFrame(t, visibility, figures) {

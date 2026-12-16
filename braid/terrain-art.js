@@ -243,6 +243,59 @@
         if (f) visit(f);
       }
   }
+  // Paint once into close terrain tiles. Each margin has its own stable
+  // seed, so the same patch continues across tile boundaries.
+  function wildflowers(g, xy, scale, f, features, roads, region) {
+    if (scale < 8) return;
+    var blocked = exclusions(f, features, roads);
+    g.globalAlpha = 1;
+    for (var side = -1; side <= 1; side += 2) {
+      var seed = (Math.imul(f.x + 31, 73856093) ^ Math.imul(f.z + side, 19349663)) >>> 0;
+      var random = function () {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      for (var z = f.bottom + 2; z < f.top - 1; z += 2.2 + random() * 4.8) {
+        var x = (side < 0 ? f.left : f.right) + side * (0.35 + random() * 1.45);
+        var red = random() < 0.62;
+        for (var i = 0; i < 22; i++) {
+          var u = x + (random() + random() - 1) * 1.4,
+            v = z + (random() + random() - 1) * 2.1;
+          var radius = (0.054 + random() * 0.06) * scale;
+          var poppy = random() < 0.82 ? red : !red;
+          var wx = f.x + u,
+            wz = f.z + v;
+          if (
+            wx < region.x0 - 0.3 ||
+            wx > region.x1 + 0.3 ||
+            wz < region.z0 - 0.3 ||
+            wz > region.z1 + 0.3 ||
+            blocked[Math.floor(v) * 130 + Math.floor(u)]
+          )
+            continue;
+          var p = xy(wx, wz);
+          g.fillStyle = 'rgba(33,37,17,.55)';
+          g.beginPath();
+          g.ellipse(p[0] + radius * 0.5, p[1] + radius * 0.65, radius * 1.35, radius, 0, 0, Math.PI * 2);
+          g.fill();
+          g.fillStyle = poppy ? '#d74427' : '#efe5bd';
+          g.beginPath();
+          for (var j = 0; j < 4; j++) {
+            var a = (j * Math.PI) / 2 + i;
+            var px = p[0] + Math.cos(a) * radius * 0.53,
+              py = p[1] + Math.sin(a) * radius * 0.53;
+            g.moveTo(px + radius * 0.64, py);
+            g.arc(px, py, radius * 0.64, 0, Math.PI * 2);
+          }
+          g.fill();
+          g.fillStyle = poppy ? '#411d19' : '#bc8b26';
+          g.beginPath();
+          g.arc(p[0], p[1], radius * 0.34, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+    }
+  }
   function grain(g, xy, scale, features, roads, region) {
     var texture = groundPattern(g, wheat, xy(0, 0), 9 * scale, 0.08);
     if (!texture) return;
@@ -268,6 +321,7 @@
         g.fillRect(p[0] + u * scale, p[1], 0.28 * scale, h);
         g.fillRect(p[0] + (u + 1.6) * scale, p[1], 0.28 * scale, h);
       }
+      wildflowers(g, xy, scale, f, features, roads, region);
     });
     g.restore();
   }
