@@ -1104,6 +1104,7 @@
   }
 
   function draw(b) {
+    var clean = document.documentElement.classList.contains('clean-screen');
     var view = playerCamera(b);
     if (view && !fps && !mapCam) mapCam = { mul: cam.mul };
     fps = view;
@@ -1125,7 +1126,7 @@
       ctx.fillStyle = 'rgba(240,200,110,.9)';
       ctx.font = '14px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('Your man is down', VW / 2, VH / 2);
+      if (!clean) ctx.fillText('Your man is down', VW / 2, VH / 2);
       ctx.textAlign = 'left';
       return;
     }
@@ -1207,7 +1208,7 @@
     drawMarks(b);
     drawPools(b);
     tiles('over');
-    for (var o = 0; o < b.objectives.length; o++) {
+    for (var o = 0; !clean && o < b.objectives.length; o++) {
       var ob = b.objectives[o];
       /* In the player view the colour is who his squad was last told holds
          it (its objective beliefs), grey if nobody said; no garrison label. */
@@ -1246,7 +1247,7 @@
         text('held ' + b.rt.ext[ro.garrison], ob.x, ob.z, oc, '9px monospace');
     }
 
-    var showOrders = el('showOrders').checked && !fps;
+    var showOrders = !clean && el('showOrders').checked && !fps;
     if (showOrders) {
       for (var s = 0; s < b.rt.n; s++) {
         if (b.rt.i.kind[s] !== Braid.KIND.SQUAD || !b.rt.i.alive[s]) continue;
@@ -1261,7 +1262,7 @@
       }
     }
 
-    if (el('showLinks').checked && !fps) {
+    if (!clean && el('showLinks').checked && !fps) {
       var mail = b.rt.mailHeap.a;
       for (var m = 0; m < mail.length && m < 160; m++) {
         var msg = mail[m];
@@ -1427,7 +1428,7 @@
       }
     }
 
-    var selected = state.selected;
+    var selected = clean ? null : state.selected;
     var selectedIdx = selected ? b.rt.idOf(selected) : -1;
     var alpha = state.running && !b.ended ? state.accumulator / b.dt : 1,
       deadList = [],
@@ -1488,6 +1489,7 @@
       }
       if (made > 0) BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
       ctx.globalAlpha = 1;
+      if (clean) continue;
       if (body.downed) {
         /* Over a man down: a red X while he waits for help (blinking), a
            white cross once he is dressed, and the medic's progress. Never
@@ -1537,6 +1539,7 @@
     }
     if (HIT_FEEL) drawFeel();
 
+    if (clean) return; // Keep the battlefield and fog, skip selection and player HUD.
     if (selectedIdx >= 0 && b.rt.i.alive[selectedIdx] && !fps) {
       var rt = b.rt,
         f = rt.f;

@@ -782,6 +782,49 @@
       html.mobile.drawer-open .drawer-scrim {
         display: block;
       }
+      html.mobile #cleanScreen {
+        position: fixed;
+        top: calc(var(--safe-top) + 4px);
+        left: calc(var(--safe-left) + 6px);
+        z-index: 41;
+        width: 44px;
+        height: 44px;
+        padding: 10px;
+        border: 0;
+        background: transparent;
+        color: #f5e6ad;
+        touch-action: manipulation;
+      }
+      #cleanScreen svg {
+        display: block;
+        border-radius: 50%;
+        background: rgba(12, 18, 15, 0.7);
+      }
+      html.mobile:not(.clean-screen) #cleanScreen .slash {
+        display: none;
+      }
+      html.mobile #touchExit {
+        left: calc(var(--safe-left) + 8px) !important;
+        top: calc(var(--safe-top) + 52px) !important;
+      }
+      /* Touch buttons have inline display styles updated by showTouch. */
+      html.mobile.clean-screen
+        :is(
+          header,
+          aside,
+          .map-tools,
+          .legend,
+          .edge,
+          .drawer-scrim,
+          .badge,
+          .toast,
+          #touchPlay,
+          #touchExit,
+          #touchRun,
+          #touchStick
+        ) {
+        display: none !important;
+      }
       .toast {
         position: fixed;
         left: 50%;
@@ -1199,6 +1242,21 @@
         </section>
       </aside>
     </main>
+    <button type="button" class="mobile-only" id="cleanScreen" aria-label="Hide UI">
+      <svg
+        viewBox="0 0 24 24"
+        width="24"
+        height="24"
+        aria-hidden="true"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.6"
+      >
+        <path d="M3 12Q12 0 21 12Q12 24 3 12Z" />
+        <circle cx="12" cy="12" r="3" />
+        <path class="slash" d="M5 4L19 20" />
+      </svg>
+    </button>
     <button class="edge edge-top" id="edgeTop" aria-controls="labHeader" aria-expanded="false">
       Controls
     </button>
@@ -1230,9 +1288,9 @@
     <script src="presentation.js"></script>
     <script src="fog.js?v=11"></script>
     <script src="audio.js?v=4"></script>
-    <script src="lab.js?v=62"></script>
+    <script src="lab.js?v=63"></script>
     <script src="responsive-ui.js"></script>
     <script src="run-gesture.js?v=1"></script>
-    <script src="mobile.js?v=19"></script>
+    <script src="mobile.js?v=21"></script>
   </body>
 </html>
