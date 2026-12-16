@@ -22,12 +22,12 @@ async function run() {
   let i = 0;
   const port = process.env.PORT_SAMPLE, blocks = process.env.BLOCK_SAMPLE;
   for (const [kind, x, z, scale, settings] of urban ? [
-    ['urban-village',250,250,1.5,'light=dawn&film=grain'],
-    ['urban-town',250,250,1.5,'season=autumn&film=grain'],
-    ['metropolitan',250,250,1.5,'film=grain'],
-    ['metropolitan',250,250,4.8,'light=dusk&weather=rain'],
-    ['metropolitan',361,248,12,'light=sunset&film=grain'],
-    ['metropolitan',142,301,15,'season=winter&weather=snow&detail=mobile']
+    ['urban-village',250,250,2.1,'light=noon&film=grain'],
+    ['urban-town',250,250,1.85,'season=autumn&film=grain'],
+    ['metropolitan',250,250,1.66,'film=grain'],
+    ['metropolitan',247,233,6,'light=dusk&weather=rain'],
+    ['metropolitan',295,93,15,'light=sunset&film=grain'],
+    ['metropolitan',199,332,15,'season=winter&weather=snow&detail=mobile']
   ] : regions ? [
     ['ardennes', 138, 244, 18, 'season='+(season || 'winter')+'&light=dawn&weather=snow'],
     ['polders', 266, 258, 14, 'season='+(season || 'spring')+'&light=sunset'],

@@ -516,89 +516,76 @@
   // intersecting streets have continuous crossings. Keep all floors exposed.
   function streets(g, map, s, left, right, bottom, top, time) {
     const stone = s >= 3 ? cobbles(g) : '#827d74';
-    const visible = (x,z,w,d) => x+w>=left && x<=right && z+d>=bottom && z<=top;
     const wetStone = winter ? '#d7e1e787' : wet ? '#18304560' : '#483c321a';
-    for (const b of map.scenery.blocks) {
-      const x=b.x-b.width/2, z=b.z-b.depth/2;
-      if (!visible(x,z,b.width,b.depth)) continue;
-      for (const lane of b.lanes) {
-        const w = Math.min(lane.width,5);
-        g.fillStyle = stone;
-        g.fillRect(lane.x-w/2,-Math.max(lane.from,lane.to),w,Math.abs(lane.from-lane.to));
-      }
-      if (b.district==='market' || b.district==='industrial' || b.district==='commercial') {
-        const w = b.width-24, d = b.depth-2*b.band;
-        if (b.district==='market') {
-          g.fillStyle = stone;
-          g.fillRect(x,-b.z+d/2,b.width,b.band+3);
-          // Two striped canvas market stalls, leaving the fountain walk open.
-          for (const sign of [-1,1]) {
-            const u=b.x+sign*(w/2-3), v=-b.z+d/2+2;
-            g.fillStyle='#231f196e';
-            g.fillRect(u-2,v+0.55,5.2,3.1);
-            for(let k=0;k<10;k++) {
-              g.fillStyle=k%2 ? '#ded0ac' : sign<0 ? '#853b32' : '#395851';
-              g.fillRect(u-2.5+k*0.5,v,0.51,3);
-            }
-            g.fillStyle='#211b163b';
-            g.fillRect(u-2.5,v+1.5,5,1.5);
-          }
-        }
-        g.fillStyle = stone;
-        g.fillRect(b.x-w/2,-b.z-d/2,w,d);
-        if (b.district==='market') {
-          g.lineWidth = 0.35;
-          g.strokeStyle = '#c7bc9b';
-          for (const r of [4,Math.min(6.5,w*0.48)]) {
-            g.beginPath();
-            g.arc(b.x,-b.z,r,0,PI*2);
-            g.stroke();
-          }
-        }
-      }
+    const line=(a,b,w,style)=>{
+      g.beginPath();
+      g.moveTo(a[0],-a[1]);
+      g.lineTo(b[0],-b[1]);
+      g.strokeStyle=style;
+      g.lineWidth=w;
+      g.stroke();
+    };
+    g.save();
+    g.lineCap='round';
+    for(const b of map.scenery.blocks) {
+      for(const lane of b.lanes) line(lane.from,lane.to,lane.width,stone);
     }
-    for (const curb of [true,false]) for (const rd of map.roads) {
-      const [[x,z],[u,v]] = rd.pts;
-      const r=rd.w/2+(curb ? 2.55 : 0);
-      if (!visible(x-r,z-r,u-x+2*r,v-z+2*r)) continue;
-      g.fillStyle = curb ? (winter ? '#c3c5be' : '#9c9383') : stone;
-      g.fillRect(x-r,-v-r,u-x+2*r,v-z+2*r);
-      if (curb) {
-        g.strokeStyle='#564e42';
-        g.lineWidth=0.22;
-        g.strokeRect(x-r,-v-r,u-x+2*r,v-z+2*r);
-        if (s>3) {
-          g.fillStyle='#534a3e66';
-          if (u===x) for(let k=z;k<v;k+=1.7) g.fillRect(x-r,-k,2*r,0.06);
-          else for(let k=x;k<u;k+=1.7) g.fillRect(k,-z-r,0.06,2*r);
-        }
-      } else {
-        g.fillStyle=wetStone;
-        g.fillRect(x-r,-v-r,u-x+2*r,v-z+2*r);
-        if (wet && s>3) {
-          for (let i=0;i<55;i++) {
-            const n=x*73+z*31+i;
-            const px=x+(u-x)*random(n)+(random(n+82)-0.5)*r;
-            const pz=z+(v-z)*random(n)+(random(n+22)-0.5)*r;
-            if (!visible(px-2,pz-2,4,4)) continue;
-            g.fillStyle='#cedadd38';
-            g.beginPath();
-            g.ellipse(px,-pz,1.2,0.4,0.2,0,PI*2);
-            g.fill();
-            if (!reduced) rainRing(g,px,-pz,0.34,(time*2+random(n+16))%1);
-          }
-        }
+    const square=map.scenery.landmarks.find(l=>l.name==='MARCHÉ');
+    if(square) {
+      g.save();
+      g.translate(square.x,-square.z);
+      g.fillStyle=stone;
+      g.beginPath();
+      g.arc(0,0,9,0,2*PI);
+      g.fill();
+      for(const r of [4,7.7]) {
+        g.strokeStyle='#c7bc9b';
+        g.lineWidth=0.32;
+        g.beginPath();
+        g.arc(0,0,r,0,PI*2);
+        g.stroke();
       }
+      for(const sign of [-1,1]) {
+        for(let k=0;k<10;k++) {
+          g.fillStyle=k%2 ? '#ded0ac' : sign<0 ? '#853b32' : '#395851';
+          g.fillRect(-2.5+k*0.5,sign*6-1.5,0.51,3);
+        }
+        g.fillStyle='#211b163b';
+        g.fillRect(-2.5,sign*6,5,1.5);
+      }
+      g.restore();
     }
-    for (const rd of map.roads) if (rd.tram) {
-      const [[x,z],[,v]]=rd.pts;
-      for (const dx of [-2.4,-1,1,2.4]) {
+    // All passes share the exact centerlines used by terrain.onRoad.
+    // Draw the complete curb network before cutting the crossings through it.
+    const roads=map.roads.filter(({unpaved,pts:[[x,z],[u,v]]})=> !unpaved &&
+      Math.max(x,u)+12>=left && Math.min(x,u)-12<=right &&
+      Math.max(z,v)+12>=bottom && Math.min(z,v)-12<=top);
+    for(const [extra,color] of [[5.2,'#564e42'],[4.8,winter?'#c3c5be':'#a39a89'],
+      [0.5,'#463f38'],[0,stone],[0,wetStone]]) {
+      for(const {pts:[a,b],w} of roads) line(a,b,w+extra,color);
+    }
+    for (const {pts:[[x,z],[u,v]],tram,w} of roads) {
+      const length=Math.hypot(u-x,v-z);
+      g.save();
+      g.translate(x,-z);
+      g.rotate(Math.atan2(z-v,u-x));
+      if (tram) for (const d of [-2.4,-1,1,2.4]) {
         g.fillStyle='#262523';
-        g.fillRect(x+dx-0.14,-v,0.28,v-z);
+        g.fillRect(0,d-0.14,length,0.28);
         g.fillStyle='#bab7a8';
-        g.fillRect(x+dx,-v,0.1,v-z);
+        g.fillRect(0,d,length,0.1);
       }
+      if (wet && s>3) for(let i=0;i<length/8;i++) {
+        const n=x*73+z*31+i, px=length*random(n), py=(random(n+82)-0.5)*w*0.72;
+        g.fillStyle='#cedadd38';
+        g.beginPath();
+        g.ellipse(px,py,1.2,0.4,0.2,0,2*PI);
+        g.fill();
+        if (!reduced) rainRing(g,px,py,0.34,(time*2+random(n+16))%1);
+      }
+      g.restore();
     }
+    g.restore();
   }
   function district(g, xy, view, map, time = 0) {
     if (!map.scenery) return;

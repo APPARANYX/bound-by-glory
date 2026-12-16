@@ -19,11 +19,13 @@ for (const kind of ['urban-village','urban-town','metropolitan']) {
     assert.equal(new Set(map.objectives.map(o=>o.x)).size,3);
     for (const o of map.objectives) assert.ok(t.free(o.x,o.z,0.65));
     for (const b of map.scenery.blocks) {
-      assert.ok(b.lanes.length>=1);
+      assert.ok(b.poly.length>=3);
       for (const lane of b.lanes) {
-        assert.ok(!t.segmentBlocked(lane.x,lane.from,lane.x,lane.to,0.65), [kind,seed,lane.x,lane.to]);
+        assert.ok(!t.segmentBlocked(...lane.from,...lane.to,0.65), [kind,seed,'lane',lane.from,lane.to]);
       }
     }
+    assert.ok(map.scenery.blocks.some(b=>b.lanes.length));
+    assert.ok(new Set(map.roads.map(({pts:[a,b]})=>Math.round(Math.atan2(a[1]-b[1],a[0]-b[0])*10))).size>6);
     for (const road of map.roads) {
       const [a,b] = road.pts;
       assert.ok(!t.segmentBlocked(...a,...b,0.65),[kind,seed,a,b]);
@@ -35,11 +37,14 @@ for (const kind of ['urban-village','urban-town','metropolitan']) {
         assert.ok(!t.segmentBlocked(d.ox,d.oz,d.ix,d.iz,0.65), [kind,seed,f.x,f.z,d.ox,d.oz]);
         doors++;
       }
-      const half = b=>b.a ? [b.hd,b.hw] : [b.hw,b.hd];
-      const [w,h] = half(f);
+      const u=b=>[Math.cos(b.a),Math.sin(b.a)];
+      const v=b=>[-Math.sin(b.a),Math.cos(b.a)];
+      const dot=(p,q)=>p[0]*q[0]+p[1]*q[1];
+      const radius=(b,p)=>Math.abs(dot(u(b),p))*b.hw+Math.abs(dot(v(b),p))*b.hd;
       for (let j=0;j<n;j++) {
-        const other = buildings[j], [ow,oh] = half(other);
-        assert.ok(Math.abs(f.x-other.x)>=w+ow+1.09 || Math.abs(f.z-other.z)>=h+oh+1.09);
+        const o=buildings[j], d=[f.x-o.x,f.z-o.z];
+        if(Math.hypot(...d)>40) continue;
+        assert.ok([u(f),v(f),u(o),v(o)].some(p=>Math.abs(dot(d,p))>=radius(f,p)+radius(o,p)+1.09));
       }
     }
     if (seed===7) {

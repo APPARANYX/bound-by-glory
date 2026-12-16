@@ -108,7 +108,7 @@
   // Called in the local frame of the existing roof. Inherit its fade.
   function roof(g, f, hw, hd) {
     // At map scale a single roof is only a few dozen pixels across.
-    if (f.district && hw/(f.hw+0.45)<5) {
+    if (f.district && hw/(f.hw+0.45)<8) {
       var key = Math.floor(f.x*13+f.z*5);
       g.fillStyle = f.ruin ? '#473732' : f.roofSkin ? '#596066' : f.blockRoof>=2 ? '#6b6d68' :
         ['#98614b','#7a6254','#6a6966','#9c6a52','#675f59'][key%5];
@@ -946,7 +946,7 @@
       }
     }
     function drawRect(f) {
-      if (roads[0] && roads[0].region==='urban' && scale<5 &&
+      if (roads[0] && roads[0].region==='urban' && scale<8 &&
           (f.type==='floor' || f.type==='bwall' || f.type==='sill')) {
         rectFrame(f,0,function(hw,hd) {
           g.fillStyle = f.type==='floor' ? '#806955' : '#584a41';

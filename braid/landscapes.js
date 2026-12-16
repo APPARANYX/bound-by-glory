@@ -18,38 +18,172 @@
     const metro = columns === 6, village = columns === 3;
     const features = [], roads = [], litter = [], smoke = [], blocks = [], landmarks = [];
     const shops = ['CAFÉ', 'ÉPICERIE', 'PHARMACIE', 'BOULANGERIE', 'TABAC', 'LIBRAIRIE', 'FLEURISTE'];
-    const pitch = village ? 78 : metro ? 74 : 82;
-    const axis = count => Array.from({length: count+1}, (_, i) => 250 + (i-count/2)*pitch + int(-5,5));
-    const xs = axis(columns), zs = axis(rows);
-    const avenue = int(1,columns-1), cross = int(1,rows-1);
-    const works = int(0,1) ? 0 : columns-1;
-    const centre = int(1,columns-2), market = village ? int(0,2) : int(1,rows-2);
+    // A clipped town boundary, three intersecting avenues, then local
+    // subdivisions. Each cut ends on an existing street (a T junction).
     const damage = 0.04 + random()*0.23;
-    const widths = (axis, major) => axis.map((_,i) => i===major ? 16 : int(7,10));
-    const wx = widths(xs,avenue), wz = widths(zs,cross);
-    xs.forEach((x,i) => roads.push({region:'urban',pts:[[x,14],[x,486]],w:wx[i],tram:i===avenue && !village}));
-    zs.forEach((z,i) => roads.push({pts:[[xs[0]-12,z],[xs[columns]+12,z]],w:wz[i]}));
-    const sites = [];
-    for (let i=0;i<columns;i++) for (let j=0;j<rows;j++) {
-      if (i!==works && (i!==centre || j!==market)) sites.push([i,j]);
+    const scale = village ? 0.56 : metro ? 1 : 0.8;
+    const point = (x,z) => [250+x*scale,250+z*scale];
+    const rim = [
+      point(-int(110,185),-int(173,194)), point(int(46,154),-int(178,192)),
+      point(int(204,228),-int(96,141)), point(int(213,232),int(41,98)),
+      point(int(116,172),int(161,191)), point(-int(26,95),int(175,193)),
+      point(-int(179,215),int(117,154)), point(-int(211,234),-int(27,80))
+    ];
+    const approaches=[rim[0],rim[4]];
+    // Preserve a convex perimeter even when two corner offsets nearly align.
+    for (let i=rim.length-1;i>=0;i--) {
+      const a=rim[(i+rim.length-1)%rim.length], b=rim[i], c=rim[(i+1)%rim.length];
+      if ((b[0]-a[0])*(c[1]-b[1]) <= (b[1]-a[1])*(c[0]-b[0])) rim.splice(i,1);
     }
-    const special = new Map();
+    const delta = (p,q) => [p[0]-q[0],p[1]-q[1]];
+    const dot = (p,q) => p[0]*q[0]+p[1]*q[1];
+    const along = (p,u,t) => [p[0]+u[0]*t,p[1]+u[1]*t];
+    const normal = u => [-u[1],u[0]];
+    const length = p => Math.hypot(...p);
+    const unit = a => [Math.cos(a),Math.sin(a)];
+    const center = poly => poly.reduce((p,q)=>along(p,q,1/poly.length),[0,0]);
+    const area = poly => Math.abs(poly.reduce((sum,p,k)=>
+      sum+dot(normal(p),poly[(k+1)%poly.length]),0))/2;
+    function road(a,b,w,tram=false) {
+      roads.push({region:'urban',pts:[a,b],w,tram});
+    }
+    rim.forEach((p,i)=>road(p,rim[(i+1)%rim.length],7));
+    function cut(poly,p,u) {
+      const halves=[[],[]], ends=[], n=normal(u);
+      for (let i=0;i<poly.length;i++) {
+        const a=poly[i], b=poly[(i+1)%poly.length];
+        const d=dot(delta(a,p),n), e=dot(delta(b,p),n);
+        halves[d<0 ? 0 : 1].push(a);
+        if ((d<0)!==(e<0)) {
+          const q=along(a,delta(b,a),d/(d-e));
+          halves.forEach(h=>h.push(q));
+          ends.push(q);
+        }
+      }
+      return {halves:halves.map(h=>h.filter((q,i)=>length(delta(q,h[(i+1)%h.length]))>1e-6)),ends};
+    }
+    const hub = point(int(-39,39),int(-35,35));
+    const angle = int(-26,26)*Math.PI/180;
+    let parcels=[rim];
+    const axes=[];
+    for (let j=0;j<(village ? 2 : 3);j++) {
+      const a=angle+j*Math.PI/(village ? 2 : 3)+(j ? (random()-0.5)*0.28 : 0);
+      const u=unit(a);
+      const {ends}=cut(rim,hub,u);
+      const w=j===0 ? 15 : village ? 8 : 11;
+      road(...ends,w,!village && j===0);
+      axes.push({u,w});
+      parcels=parcels.flatMap(poly=>{
+        const {halves}=cut(poly,hub,u);
+        return halves.filter(h=>area(h)>1);
+      });
+    }
+    // Connect both deployment strips to the perimeter.
+    for (const [i,z] of [[0,12],[4,488]]) {
+      const k=Math.max(0,rim.indexOf(approaches[i/4]));
+      const p=along(rim[k],delta(rim[k+1],rim[k]),0.35+random()*0.3);
+      road(p,[p[0]+int(-35,35),z],9);
+    }
+    const approachRoads=roads.slice(-2);
+    while (parcels.length<columns*rows) {
+      parcels.sort((p,q)=>area(q)-area(p));
+      const poly=parcels.shift(), mid=center(poly);
+      let span=0, bearing=0;
+      for(const a of poly) for(const b of poly) {
+        const d=delta(a,b);
+        if(length(d)>span) { span=length(d); bearing=Math.atan2(d[1],d[0]); }
+      }
+      let best;
+      for(let i=0;i<12;i++) {
+        const u=unit(bearing+Math.PI/2+(random()-0.5)*1.35);
+        const offset=(random()-0.5)*span*0.19;
+        const choice=cut(poly,i===11 && !best ? mid : along(mid,normal(u),offset),u);
+        if(choice.ends.length!==2) continue;
+        const score=Math.min(...choice.halves.map(area))/length(delta(...choice.ends));
+        if(!best || score>best.score) best={...choice,score};
+      }
+      road(...best.ends,int(5,8));
+      parcels.push(...best.halves);
+    }
+
+    // Inward edge coordinates let us fit rectangular houses into oblique
+    // lots without warping sprites, moving doors or blocking the street.
+    const edges=poly=>poly.map((p,k)=>{
+      const d=delta(poly[(k+1)%poly.length],p), len=length(d);
+      const u=[d[0]/len,d[1]/len], n=normal(u);
+      const avenue=axes.find(ax=>Math.abs(dot(ax.u,n))<1e-7 &&
+        Math.abs(dot(delta(p,hub),n))<1e-6);
+      return {p,u,n,len,inset:(avenue ? avenue.w/2 : 4)+3};
+    }).sort((a,b)=>b.len-a.len);
+    const project=(box,u)=>Math.abs(dot(box.u,u))*box.hw+Math.abs(dot(box.n,u))*box.hd;
+    function overlaps(a,b) {
+      const d=delta(a.p,b.p);
+      return [a.u,a.n,b.u,b.n].every(u=>Math.abs(dot(d,u)) < project(a,u)+project(b,u)+1.15);
+    }
+    // Reserve an open market inside a broad parcel, away from the tram.
+    const openSpace=poly=>Math.min(...edges(poly).map(e=>dot(delta(center(poly),e.p),e.n)-e.inset));
+    const marketPoly=parcels.slice().sort((a,b)=>openSpace(b)-openSpace(a))[0];
+    for(const poly of parcels) {
+      const sides=edges(poly), mid=center(poly);
+      const lots=[], lanes=[], passages=[];
+      for(const edge of sides) {
+        const {p,u,n,len,inset}=edge;
+        const depth=village ? 11 : int(10,13);
+        let lo=0, hi=len;
+        // Clip the two long faces to every neighbouring setback line.
+        for(const wall of sides) {
+          if(wall===edge) continue;
+          const rate=dot(u,wall.n);
+          const margin=dot(delta(p,wall.p),wall.n)-wall.inset+
+            Math.min(inset*dot(n,wall.n),(inset+depth)*dot(n,wall.n));
+          if(rate>1e-7) lo=Math.max(lo,-margin/rate);
+          else if(rate< -1e-7) hi=Math.min(hi,-margin/rate);
+          else if(margin<0) hi=-1;
+        }
+        const span=hi-lo, gap=village ? 6 : metro ? 1.25 : 2.8;
+        if(span<10) continue;
+        const count=Math.max(1,Math.floor((span+gap)/(village ? 22 : metro ? 13 : 16)));
+        const extra=count>1 && !village ? 3 : 0;
+        const width=Math.min(19,(span+gap-extra)/count-gap);
+        const step=(span-width-extra)/Math.max(1,count-1);
+        for(let i=0;i<count;i++) {
+          const base=along(p,u,lo+width/2+(count===1 ? (span-width)/2 : i*step+(i>0 ? extra : 0)));
+          const lot={p:along(base,n,inset+depth/2),u,n,hw:width/2,hd:depth/2};
+          // Reserve the back-door path in addition to the physical footprint.
+          const reservation={...lot,p:along(lot.p,n,1.45),hd:lot.hd+1.45};
+          if(poly===marketPoly && length(delta(lot.p,mid))<Math.hypot(lot.hw,lot.hd)+10) continue;
+          if(lots.some(b=>overlaps(b.reservation,reservation)) || passages.some(b=>overlaps(b,reservation))) continue;
+          lots.push({...lot,reservation,edge,base});
+          if (i===1) {
+            const intercept=along(base,u,-step/2-extra/2);
+            const passage={p:along(intercept,n,(inset+depth)/2),u,n,hw:0.8,hd:(inset+depth)/2+0.8};
+            if(lots.some(b=>overlaps(b,passage))) continue;
+            passages.push(passage);
+            lanes.push({from:intercept,to:along(intercept,n,inset+depth+0.8),width:3});
+          }
+        }
+      }
+      const [x,z]=mid;
+      blocks.push({x,z,poly,lots,lanes,sides});
+    }
+    blocks.sort((a,b)=>b.lots.length-a.lots.length);
+    const crowded=blocks.filter(b=>b.lots.length);
+    const market=blocks.find(b=>b.poly===marketPoly);
+    const sites=crowded.filter(b=>b!==market);
     for (const name of ['ÉGLISE','MAIRIE','BANQUE','HÔTEL']) {
-      const [i,j] = sites.splice(int(0,sites.length-1),1)[0];
-      special.set(i+','+j,name);
+      const b=sites.splice(int(0,sites.length-1),1)[0];
+      if(b) b.role=name;
+      else crowded[0].extra=(crowded[0].extra||[]).concat(name);
     }
-    for (let i=0;i<columns;i++) for (let j=0;j<rows;j++) {
-      const plaza = i===centre && j===market;
-      const civic = special.get(i+','+j);
-      const district = plaza ? 'market' : civic ? 'civic' : i===works ? 'industrial' :
-        i===avenue || i===avenue-1 || j===cross ? 'commercial' : 'residential';
-      const left = xs[i]+wx[i]/2+3, right = xs[i+1]-wx[i+1]/2-3;
-      const low = zs[j]+wz[j]/2+3, high = zs[j+1]-wz[j+1]/2-3;
-      const x = (left+right)/2, z = (low+high)/2;
-      const width = right-left, depth = high-low;
-      const bombed = !civic && !plaza && random()<damage;
-      const parcel = {x,z,width,depth,district,bombed,lanes:[]};
-      blocks.push(parcel);
+    const works=delta(rim[int(0,rim.length-1)],hub);
+    for(const parcel of blocks) {
+      const {x,z,lots,sides}=parcel;
+      const plaza=parcel===market;
+      const district=plaza ? 'market' : parcel.role ? 'civic' :
+        dot(delta([x,z],hub),works)>dot(works,works)*0.37 ? 'industrial' :
+        length(delta([x,z],hub))<118*scale ? 'commercial' : 'residential';
+      const bombed=!plaza && !parcel.role && random()<damage;
+      Object.assign(parcel,{district,bombed});
       function building(cx,cz,w,d,a,side,role) {
         const parts = Terrain.building({x:cx,z:cz,w,d,a,doors:['front','back']});
         const b = parts.find(f=>f.type==='building');
@@ -69,70 +203,118 @@
         } else if (random()<0.52) b.blockRoof = int(0,1);
         features.push(...parts);
       }
-      // Through doors face both the public street and the shared court.
-      // One wider break per terrace provides a second approach to the yard.
-      const band = Math.min(int(12,16), (depth-22)/2);
-      parcel.band = band;
-      for (const side of [-1,1]) {
-        const cz = side===1 ? low+band/2 : high-band/2;
-        if (side===1 && civic) {
-          building(x,cz, civic==='ÉGLISE' ? 16 : width*0.74,band,0,side,civic);
-          continue;
+      for(const [i,lot] of lots.entries()) {
+        building(...lot.p,2*lot.hw,2*lot.hd,Math.atan2(lot.u[1],lot.u[0]),1,
+          i===0 ? parcel.role : parcel.extra?.[i-1]);
+      }
+      function clear(p,r) {
+        return parcel.lanes.every(l=>{
+          const d=delta(l.to,l.from), f=Math.max(0,Math.min(1,dot(delta(p,l.from),d)/dot(d,d)));
+          return length(delta(p,along(l.from,d,f)))>r+1;
+        }) && sides.every(e=>dot(delta(p,e.p),e.n)>e.inset+r) &&
+          lots.every(({reservation:b})=>Math.abs(dot(delta(p,b.p),b.u))>b.hw+r+0.8 ||
+            Math.abs(dot(delta(p,b.p),b.n))>b.hd+r+0.8);
+      }
+      const yard=[[x,z],...sides.map(e=>along(e.p,e.u,e.len/2)).map(p=>along([x,z],delta(p,[x,z]),0.32))]
+        .find(p=>clear(p,3.2));
+      if (plaza && yard) {
+        landmarks.push({name:'MARCHÉ',x:yard[0],z:yard[1]});
+        features.push({type:'wall',skin:14,x:yard[0],z:yard[1],r:3.1,h:1.05});
+      } else if (yard && district!=='industrial') {
+        features.push({type:'hedge',x:yard[0],z:yard[1],r:2.4,h:5});
+      }
+      // Park parallel to the frontage. Use a clear length of curb between
+      // intersections, with the pavement and front-door crossing kept free.
+      for (const lot of lots) {
+        const {base,edge,u,n}=lot;
+        const curb=along(base,u,lot.hw-1.8);
+        const car=along(curb,n,edge.inset-4.45);
+        const bench=along(curb,n,edge.inset-1.3);
+        if(parcel.lanes.some(l=>length(delta(l.from,car))<4)) continue;
+        if (roads.some(({pts:[a,b],w})=>{
+          const ab=delta(b,a), ac=delta(car,a);
+          if (Math.abs(dot(ab,n))<1e-6 && Math.abs(dot(delta(base,a),n))<1e-6) return false;
+          const f=Math.max(0,Math.min(1,dot(ac,ab)/dot(ab,ab)));
+          return length(delta(car,along(a,ab,f))) < w/2+7;
+        })) continue;
+        const a=Math.atan2(u[1],u[0]);
+        features.push({type:'cwall',x:bench[0],z:bench[1],hw:1.1,hd:0.32,a,h:0.85,bench:true});
+        if(random()<0.75) {
+          const wreck=bombed || random()<0.23;
+          features.push({type:'cwall',x:car[0],z:car[1],hw:1,hd:2.25,a:a+Math.PI/2,h:1.3,
+            ...(wreck ? {skin:10} : {parked:int(1,4)})});
+          if(wreck) smoke.push(car);
         }
-        if (plaza && side===1) continue;
-        const n = village ? 2 : metro ? (width>=55 && random()<0.6 ? 4 : 3) : int(2,3);
-        const entrance = int(0,n-2), alley = village ? 11 : metro ? 3.8 : 6;
-        const seam = village ? 5 : metro ? 1.15 : 2.9;
-        const w = (width-alley-(n-2)*seam)/n;
-        parcel.lanes.push({x:left+(entrance+1)*w+entrance*seam+alley/2,
-          from:side===1 ? low-3 : high+3, to:side===1 ? low+band+2 : high-band-2, width:alley});
-        for (let k=0;k<n;k++) {
-          const cx = left+w/2+k*(w+seam)+(k>entrance ? alley-seam : 0);
-          building(cx,cz,w,band,0,side);
-        }
+        break;
       }
-      if (!village) {
-        for (const side of [-1,1]) {
-          if (!metro && random()<0.42) continue;
-          const d = Math.min(12,width*0.24);
-          building(x+side*(width-d)/2,z,depth-2*band-8,d,Math.PI/2,side);
-        }
-      }
-      if (plaza) {
-        landmarks.push({name:'MARCHÉ',x,z});
-        features.push({type:'wall',skin:14,x,z,r:3.1,h:1.05});
-      } else if (district!=='industrial') {
-        features.push({type:'hedge',x:x+int(-2,2),z:z+int(-2,2),r:2.4,h:5});
-      }
-      // Park at the corner, clear of shop entries, tram lines and intersections.
-      const px = xs[i]+wx[i]/2-1.45, pz = low+2;
-      if (random()<0.72) {
-        const wreck = bombed || random()<0.25;
-        features.push({type:'cwall',x:px,z:pz,hw:1,hd:2.25,a:0,h:1.3,
-          ...(wreck ? {skin:10} : {parked:int(1,4)})});
-        if (wreck) smoke.push([px,pz]);
-      }
-      features.push({type:'cwall',x:right-1.5,z:low-1.4,hw:1.1,hd:0.32,a:0,h:0.85,bench:true});
+      delete parcel.sides;
+      delete parcel.lots;
     }
-    // Add trees on the outskirts, outside the approach roads and deployment strips.
-    for (const side of [-1,1]) {
-      const verge = side<0 ? xs[0] : 500-xs[columns];
-      for (let j=0;j<rows;j++) {
-        for (let n=0;n<(village ? 14 : metro ? 2 : 7);n++) {
-          const inset = int(6,Math.max(6,verge-19));
-          const x = side<0 ? inset : 500-inset;
-          const z = int(zs[j]+10,zs[j+1]-10);
-          if (features.some(f=>f.type==='hedge' && Math.hypot(f.x-x,f.z-z)<6)) continue;
-          features.push({type:'hedge',x,z,r:2.8,h:6});
-        }
+    // Roads continue past the last full blocks. The fringe thins out into
+    // short, uneven terraces and then scattered trees at the map margins.
+    for (const [i,side] of [[1,1],[3,1],[5,-1],[7,-1]]) {
+      const start=rim[i];
+      if (!start) continue;
+      const dx=side;
+      const end=[dx>0 ? 493 : 7,Math.max(28,Math.min(472,start[1]+int(-85,85)))];
+      const mid=along(start,delta(end,start),0.52);
+      mid[1]+=int(-15,15);
+      const outward=p=>edges(rim).some(e=>dot(delta(start,e.p),e.n)<1e-5 &&
+        dot(delta(p,start),e.n)<-2);
+      if (!outward(mid) || !outward(end)) continue;
+      for (const [a,b] of [[start,mid],[mid,end]]) {
+        road(a,b,6);
+        approachRoads.push(roads[roads.length-1]);
       }
     }
-    const scenery = {urban:true,kind,blocks,landmarks,damage,litter,smoke};
+    const distanceTo=(p,{pts:[a,b]})=>{
+      const ab=delta(b,a);
+      const t=Math.max(0,Math.min(1,dot(delta(p,a),ab)/dot(ab,ab)));
+      return length(delta(p,along(a,ab,t)));
+    };
+    const fringe=[];
+    let count=features.filter(f=>f.type==='building').length;
+    const perimeter=edges(rim);
+    for(const e of perimeter) {
+      if(random()<0.22) continue;
+      const start=random()*0.54+0.08;
+      const n=int(2,village ? 3 : 6);
+      for(let k=0;k<n && count<300;k++) {
+        const t=start*e.len+k*15.5;
+        if (t>e.len-12) break;
+        const p=along(along(e.p,e.u,t),e.n,-13);
+        if(p[0]<14 || p[0]>486 || p[1]<68 || p[1]>432) continue;
+        if(approachRoads.some(r=>distanceTo(p,r)<17)) continue;
+        const box={p,u:e.u,n:e.n,hw:7,hd:8};
+        if(fringe.some(b=>overlaps(box,b))) continue;
+        fringe.push(box);
+        count++;
+        const parts=Terrain.building({x:p[0],z:p[1],a:Math.atan2(-e.u[1],-e.u[0]),
+          w:int(11,14),d:int(9,11),doors:['front','back']});
+        parts.find(f=>f.type==='building').district='residential';
+        features.push(...parts);
+      }
+    }
+    for(let j=0;j<90;j++) {
+      const p=[int(8,492),int(69,431)];
+      if(fringe.some(b=>length(delta(b.p,p))<14)) continue;
+      if(!perimeter.some(e=>dot(delta(p,e.p),e.n)<-12)) continue;
+      if (approachRoads.some(({pts:[a,b]})=>{
+        const ab=delta(b,a);
+        return Math.abs(dot(delta(p,a),normal(ab)))<12*length(ab);
+      })) continue;
+      features.push({type:'hedge',x:p[0],z:p[1],r:2.7,h:6});
+    }
+    // Outlying lanes keep the base earth and wheel tracks. Only sections
+    // of the old boundary have been widened and paved.
+    for (const r of approachRoads) r.unpaved=true;
+    for (let i=0;i<rim.length;i++) roads[i].unpaved=village || (seed+i*3)%5!==0;
+    const scenery={urban:true,kind,blocks,landmarks,damage,litter,smoke,hub};
+    const [a,b]=roads[rim.length].pts;
     return {size:500,features,roads,scenery,
       spawn:{usZ:34,geZ:466,hqUsZ:13,hqGeZ:487,spacing:130},
-      objectives:(village ? [0,avenue,3] : [1,Math.round(columns/2),columns-1]).map((k,i)=>({
-        id:'ABC'[i],x:xs[k],z:zs[i===1 ? cross : Math.floor(rows/2)+(i===2 ? 1 : 0)],r:19
-      }))};
+      objectives:[along(hub,delta(a,hub),0.63),hub,along(hub,delta(b,hub),0.63)]
+        .sort((p,q)=>p[0]-q[0]).map(([x,z],i)=>({id:'ABC'[i],x,z,r:19}))};
   }
   return function landscape(kind, seed = 7) {
     if (kind === 'urban-village') return settlement(kind,seed,3,3);

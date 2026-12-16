@@ -12,7 +12,7 @@
     'urban-town': { label: 'Town', squads: 3, enemySquads: 3, perSquad: 8,
       note: 'Mixed blocks, workshops and a tram avenue. Change seed for new streets, landmarks and damage.' },
     'metropolitan': { label: 'Metropolitan', squads: 3, enemySquads: 3, perSquad: 8,
-      note: 'Dense courtyard blocks, tram tracks and narrow passages. Change seed for new streets, landmarks and damage.' },
+      note: 'Diagonal boulevards, tram tracks and narrow passages. Change seed for new streets, landmarks and damage.' },
     ardennes: { label: 'Ardennes', squads: 3, enemySquads: 3, perSquad: 8,
       note: 'Snowy spruce woods and scattered lodges. Select winter for deep snow. Change the seed to relocate landmarks.' },
     polders: { label: 'Dutch polders', squads: 3, enemySquads: 3, perSquad: 8,
@@ -1006,7 +1006,7 @@
       blds = [];
     for (var k = 0; k < feats.length; k++) {
       var f = feats[k];
-      if (view && view.ppm<5 && b.terrain.scenery && b.terrain.scenery.urban && f.type!=='building') continue;
+      if (view && view.ppm<8 && b.terrain.scenery && b.terrain.scenery.urban && f.type!=='building') continue;
       if (view && f.hw != null) {
         var reach = f.hw + f.hd + 2;
         if (f.x+reach < view.x0 || f.x-reach > view.x0+view.w/view.ppm ||
