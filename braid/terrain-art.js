@@ -26,6 +26,7 @@
     pit: [432, 875, 380, 358],
     trench: [848, 940, 382, 224]
   };
+  var climate = typeof BraidClimate !== 'undefined' ? BraidClimate : null;
   var debris = typeof location !== 'undefined' && !/[?&]debris=0(&|$)/.test(location.search);
   var wheat = null,
     village = null,
@@ -39,11 +40,11 @@
   ) {
     var sheet = new Image();
     sheet.onload = function () {
-      if (sheet.naturalWidth === 1254 && sheet.naturalHeight === 1254) atlas = sheet;
+      if (sheet.naturalWidth === 1254 && sheet.naturalHeight === 1254) atlas = climate ? climate.foliage(sheet, true) : sheet;
     };
     // Missing or invalid sheet leaves the procedural renderer in place.
     sheet.src = 'sprites/terrain/terrain-normandy.webp?v=1';
-    if (!/[?&]crops=0(&|$)/.test(location.search)) {
+    if ((!climate || climate.harvest) && !/[?&]crops=0(&|$)/.test(location.search)) {
       var grainSheet = new Image();
       grainSheet.onload = function () {
         if (grainSheet.naturalWidth) wheat = [grainSheet];
@@ -53,7 +54,7 @@
     if (!/[?&]villageArt=0(&|$)/.test(location.search)) {
       var buildings = new Image();
       buildings.onload = function () {
-        if (buildings.naturalWidth === 1254 && buildings.naturalHeight === 1254) village = buildings;
+        if (buildings.naturalWidth === 1254 && buildings.naturalHeight === 1254) village = climate ? climate.foliage(buildings, false, true) : buildings;
       };
       buildings.src = 'sprites/terrain/normandy-village.webp?v=1';
     }
@@ -62,7 +63,7 @@
         earth = new Image();
       grass.onload = earth.onload = function () {
         // Publish both together so a partially loaded pair never gets cached.
-        if (!ground && grass.naturalWidth && earth.naturalWidth) ground = { grass: [grass], earth: [earth] };
+        if (!ground && grass.naturalWidth && earth.naturalWidth) ground = { grass: [climate ? climate.foliage(grass, false) : grass], earth: [earth] };
       };
       grass.src = 'sprites/terrain/normandy-grass.webp?v=1';
       earth.src = 'sprites/terrain/normandy-earth.webp?v=1';
@@ -681,6 +682,7 @@
           }
       g.globalAlpha = 1;
       if (atlas && wheat) grain(g, xy, scale, features, roads, region);
+      if (climate) climate.meadow(g, xy, scale, region, w, h);
       /* Dirt roads: a worn verge, a packed bed, two wheel ruts and the odd
        puddle-dark patch. Drawn under everything else. */
       roads.forEach(function (rd, ri) {
@@ -1191,6 +1193,7 @@
       paintedAtlas = atlas,
       paintedGround = ground,
       paintedVillage = village,
+      paintedSurface = climate && climate.surfaceReady(),
       paintedWheat = wheat,
       overviewScale = Math.min(2, 2048 / size);
     function getOverview(layer) {
@@ -1242,6 +1245,7 @@
         paintedAtlas !== atlas ||
         paintedGround !== ground ||
         paintedVillage !== village ||
+        paintedSurface !== (climate && climate.surfaceReady()) ||
         paintedWheat !== wheat
       ) {
         cache.clear();
@@ -1249,6 +1253,7 @@
         paintedAtlas = atlas;
         paintedGround = ground;
         paintedVillage = village;
+        paintedSurface = climate && climate.surfaceReady();
         paintedWheat = wheat;
       }
       if (!layer) {

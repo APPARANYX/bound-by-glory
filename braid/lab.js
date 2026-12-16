@@ -1113,6 +1113,32 @@
     ctx.restore();
   }
 
+  var scenery = typeof BraidClimate !== 'undefined' ? BraidClimate : null;
+  if (scenery && el('climatePanel')) {
+    el('climatePanel').hidden = false;
+    var climateControls = {};
+    Object.keys(scenery.choices).forEach(function (key) {
+      var label = document.createElement('label');
+      label.textContent = key + ' ';
+      var select = document.createElement('select');
+      scenery.choices[key].forEach(function (value) {
+        select.add(new Option(value, value));
+      });
+      select.value = scenery.options[key];
+      climateControls[key] = select;
+      label.appendChild(select);
+      el('climateOptions').appendChild(label);
+    });
+    el('climateApply').onclick = function () {
+      var url = new URL(location.href);
+      url.searchParams.set('terrainArt', 'normandy');
+      Object.keys(climateControls).forEach(function (key) {
+        url.searchParams.set(key, climateControls[key].value);
+      });
+      location.assign(url.href);
+    };
+  }
+
   function draw(b) {
     var clean = document.documentElement.classList.contains('clean-screen');
     var view = playerCamera(b);
@@ -1214,7 +1240,9 @@
       b.terrain.drawView(ctx, tileView, layer);
       ctx.restore();
     }
+    var sceneryTime = b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator));
     tiles('ground');
+    if (scenery) scenery.shore(ctx, xy, tileView, MAP, sceneryTime);
     drawMarks(b);
     drawPools(b);
     tiles('over');
@@ -1551,7 +1579,9 @@
     if (fps && FOG_SHADE) drawFogShade(b);
     else if (fps && HOUSE_SHADOW) drawHouseShadows(b);
     drawBuildingTops(b, liveList);
-    drawDaylight(b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator)));
+    if (!scenery || (scenery.options.light !== 'night' && scenery.options.weather === 'clear'))
+      drawDaylight(sceneryTime);
+    if (scenery) scenery.atmosphere(ctx, VW, VH, sceneryTime, RATIO);
     if (fps && DUG_IN) drawDugIn(b);
     if (fps) {
       if (CONE_BLUR) drawBlindSoft();
