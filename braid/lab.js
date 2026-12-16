@@ -917,7 +917,7 @@
           e.dropped = true;
           mem.dropped.push(m);
         }
-        var sp = toScreen(m.x, m.z),
+        var sp = unbobbed(toScreen(m.x, m.z)),
           edge = 40 + (m.r || 1) * scale;
         // Off his screen: not drawn, and not looked at again until it is on it (reviewer 7680658727).
         if (sp[0] < -edge || sp[0] > VW + edge || sp[1] < -edge || sp[1] > VH + edge) return;
@@ -1234,7 +1234,31 @@
       requestedLens === 'all' ? 'all' : requestedLens === '0' || requestedLens === 'off' ? 'off' : 'player';
     lensMode.onchange = function () {
       if (lens) lens.reset();
+      if (bodyBob) bodyBob.reset();
     };
+  }
+  /* Body-camera bob and sway (camera-bob.js): the player view's anchor moves by a few px with his steps while the
+     world, fog and lens are drawn, and is back where it was before the HUD and any input. ?bodybob=0 or the
+     Metrics checkbox turn it off; the Body camera "Off" setting and reduced motion do too. */
+  var lensBob = el('lensBob'),
+    bodyBob =
+      typeof BraidCameraBob === 'function'
+        ? BraidCameraBob({
+            still:
+              !!(scenery && scenery.still) ||
+              (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+          })
+        : null,
+    bob = { x: 0, y: 0 }; // this frame's offset (CSS px), zero outside the world drawing
+  if (lensBob) {
+    if (/[?&]bodybob=(0|off|false)(&|$)/i.test(location.search)) lensBob.checked = false;
+    lensBob.onchange = function () {
+      if (bodyBob) bodyBob.reset();
+    };
+  }
+  // A screen point without this frame's bob: for the on-screen tests that decide what fog memory keeps.
+  function unbobbed(sp) {
+    return bob.x || bob.y ? [sp[0] - bob.x, sp[1] - bob.y] : sp;
   }
   var combatArt =
     typeof BraidCombatArt === 'function'
@@ -1311,6 +1335,23 @@
       return;
     }
     clampCam();
+    bob = { x: 0, y: 0 };
+    if (fps && bodyBob) {
+      var bobOn = lensBob && lensBob.checked && lens && lensMode && lensMode.value !== 'off',
+        bobTime = b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator));
+      if (bobOn) {
+        bob = bodyBob.offset(
+          b,
+          fps,
+          fps,
+          Math.min(VW, VH),
+          bobTime,
+          !!(state.playerView && state.playerView.long)
+        );
+        fps.ax += bob.x;
+        fps.ay += bob.y;
+      } else bodyBob.reset();
+    }
     ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
     ctx.clearRect(0, 0, VW, VH);
     applyView(ctx);
@@ -1358,8 +1399,11 @@
       var tw = Math.ceil(bx1 - bx0) + 4,
         th = Math.ceil(by1 - by0) + 4,
         tdpr = RATIO,
-        // The budget is counted for the square about him at any heading, so it never flips as he turns.
-        side = (2 * Math.hypot(Math.max(fps.ax, VW - fps.ax), Math.max(fps.ay, VH - fps.ay))) / cam.ppm;
+        // The budget is counted for the square about him at any heading, so it never flips as he turns (or bobs:
+        // the true anchor, without camera-bob's few px).
+        tax = fps.ax - bob.x,
+        tay = fps.ay - bob.y,
+        side = (2 * Math.hypot(Math.max(tax, VW - tax), Math.max(tay, VH - tay))) / cam.ppm;
       function tilesFor(d) {
         // terrain-art draw: the tile level is ppm x dpr rounded to a power of two; a tile is 512 px of it.
         var L = Math.pow(2, Math.round(Math.log(Math.max(0.25, Math.min(64, cam.ppm * d))) / Math.LN2)),
@@ -1758,6 +1802,12 @@
     }
     if (lens && lensMode && (lensMode.value === 'all' || (fps && lensMode.value === 'player')))
       lens.paint(ctx, b, fps, sceneryTime, !!(fps && state.playerView && state.playerView.long));
+    if (fps && (bob.x || bob.y)) {
+      // The HUD, hit indicators and input keep the player view's true anchor.
+      fps.ax -= bob.x;
+      fps.ay -= bob.y;
+    }
+    bob = { x: 0, y: 0 };
     if (HIT_FEEL) drawFeel();
 
     if (clean) return; // Keep the battlefield and fog, skip selection and player HUD.
@@ -1827,6 +1877,7 @@
       z: ps.z,
       face: face,
       rot: -face,
+      travel: ps.travel || 0, // the drawn distance he has walked (camera-bob.js steps by it)
       ax: VW / 2,
       ay: VH * FPS_ANCHOR,
       ahead: ahead,
@@ -3080,7 +3131,7 @@
         at = memo.flutterAt[id];
       if (!(w * fl >= 0.02)) continue;
       // Off his screen: it takes no place under WARP_MAX (reviewer 7681745189); its phase still runs.
-      var sp = toScreen(at.x, at.z),
+      var sp = unbobbed(toScreen(at.x, at.z)),
         R = Math.max(14, 2.2 * scale);
       if (sp[0] < -R || sp[0] > VW + R || sp[1] < -R || sp[1] > VH + R) continue;
       warps.push({ at: at, w: w, fl: fl });
