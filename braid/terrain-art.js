@@ -225,7 +225,8 @@
       spire(g, h * 0.42);
     } else {
       material(g, key, -w, -h, 2 * w, 2 * h);
-      if (climate && key === 'tin' && hash % 2) climate.detail(g, 'hatch', w * 0.35, h * 0.27, h * 0.36, h * 0.36);
+      if (climate && key === 'tin' && hash % 2)
+        climate.detail(g, 'hatch', w * 0.35, h * 0.27, h * 0.36, h * 0.36);
       if (key === 'clay' || key === 'slate') cap(g, -w * 0.58, -h * 0.47, h * 0.105);
     }
     g.restore();
@@ -981,6 +982,20 @@
       }
       return lo.slice(0, -1).concat(hi.slice(0, -1));
     }
+    // Sweep the circular footprint along the same light vector as the walls.
+    // Match their winding so overlapping shadows fill only once.
+    function baleShadow(f) {
+      var len = SHADOW_LEN.cwall * scale;
+      var center = xy(f.x, f.z),
+        radius = f.r * scale,
+        dx = len * cast[0],
+        dy = len * cast[1],
+        angle = Math.atan2(dy, dx) - Math.PI / 2;
+      g.moveTo(center[0] + radius * Math.cos(angle), center[1] + radius * Math.sin(angle));
+      g.arc(center[0] + dx, center[1] + dy, radius, angle, angle + Math.PI);
+      g.arc(center[0], center[1], radius, angle + Math.PI, angle + 2 * Math.PI);
+      g.closePath();
+    }
     function rectShadow(f) {
       var len = shadowLen(f) * scale;
       if (!len) return;
@@ -1226,6 +1241,7 @@
         });
       }
     }
+    var bales = [];
     for (var k = 0; k < features.length; k++) {
       var f = features[k];
       if (!overlaps(f) || (isGroundFeature(f) ? !GROUND : !OVER)) continue;
@@ -1260,6 +1276,11 @@
         if (f.regional !== 3) g.rotate(f.x * 3.41 + f.z);
         regional(g, f.regional, -r, -r, 2 * r, 2 * r);
         g.restore();
+        continue;
+      }
+      // Draw hay over the shared shadow pass, including its own shadow.
+      if (f.skin === 24 && climate && climate.portReady()) {
+        bales.push(f);
         continue;
       }
       if (f.skin != null && climate && climate.prop(g, f.skin, p[0] - r, p[1] - r, r * 2, r * 2)) continue;
@@ -1435,6 +1456,7 @@
     // overlap the ground is no darker), then the walls themselves.
     if (!OVER) return;
     g.beginPath();
+    for (const bale of bales) baleShadow(bale);
     for (var m0 = 0; m0 < features.length; m0++) {
       var fs = features[m0];
       if (fs.hw == null || fs.type === 'floor' || !overlaps(fs)) continue;
@@ -1445,6 +1467,11 @@
     }
     g.fillStyle = 'rgba(14,20,12,.34)';
     g.fill('nonzero');
+    for (const bale of bales) {
+      const [x, y] = xy(bale.x, bale.z),
+        radius = bale.r * scale;
+      climate.prop(g, bale.skin, x - radius, y - radius, 2 * radius, 2 * radius);
+    }
     for (var m = 0; m < features.length; m++) {
       var fm = features[m];
       if (fm.hw == null || fm.type === 'floor' || fm.type === 'building' || !overlaps(fm)) continue;

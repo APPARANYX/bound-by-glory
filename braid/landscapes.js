@@ -801,7 +801,8 @@
           features.push({ type: 'hedge', x: 265 + dx + i * 6, z: 137 + j * 5, r: 2, h: 4, skin: 23 });
         }
         block(26, 264 + dx + i * 6, 133, 5.9, 0.65, 1.1);
-        if (i % 2 === 0) block(24, 219 + dx + i * 4, 139, 4, 4, 2);
+        if (i % 2 === 0)
+          features.push({ type: 'wall', x: 219 + dx + i * 4, z: 139 + dz, r: 2, h: 2, skin: 24 });
       }
       for (let i = 0; i < 5; i++)
         for (let j = 0; j < 4; j++) block(25, 301 + dx + i * 4, 136 + j * 5, 2.1, 4.8, 1.4);
