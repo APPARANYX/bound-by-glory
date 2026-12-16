@@ -971,6 +971,102 @@
     }
     g.restore();
   }
+  // One 16 m repeat, in road-local coordinates. The outer two metres are
+  // flagstones, then a granite kerb and a shallow half-metre drainage run.
+  let pavementTile;
+  function pavementStrip() {
+    if (pavementTile) return pavementTile;
+    const c = surface(1024, 176);
+    const p = c.getContext('2d');
+    p.fillStyle = '#514c42';
+    p.fillRect(0, 0, c.width, c.height);
+    for (let i = 0; i < 16; i++) {
+      for (let row = 0; row < 3; row++) {
+        const x = i * 64;
+        const y = row * 64;
+        const h = row === 2 ? 16 : 64;
+        const n = i + row * 16;
+        const v = Math.round(155 + random(n) * 24 - (row === 2 ? 21 : 0));
+        p.fillStyle = 'rgb(' + (v + 8) + ',' + v + ',' + (v - 15) + ')';
+        p.beginPath();
+        p.roundRect(x + 1, y + 1, 62, h - 2, 1 + 3 * random(n + 81));
+        p.fill();
+        p.fillStyle = '#fff7dc77';
+        p.fillRect(x + 3, y + 1, 58, 1.5);
+        p.fillRect(x + 1, y + 3, 1, h - 6);
+        p.fillStyle = '#342d284d';
+        p.fillRect(x + 2, y + h - 3, 60, 2);
+      }
+    }
+    const trough = p.createLinearGradient(0, 144, 0, 176);
+    trough.addColorStop(0, '#27231e');
+    trough.addColorStop(0.29, wet ? '#273239' : '#524e46');
+    trough.addColorStop(0.86, wet ? '#778684' : '#898274');
+    trough.addColorStop(1, '#524e46');
+    p.fillStyle = trough;
+    p.fillRect(0, 144, 1024, 32);
+    if (wet) {
+      p.fillStyle = '#bed1d577';
+      p.fillRect(0, 157, 1024, 2);
+    }
+    // A recessed iron frame with bars across the flow.
+    p.fillStyle = '#211f1b';
+    p.fillRect(415, 144, 56, 32);
+    p.fillStyle = '#726859';
+    p.fillRect(417, 146, 52, 28);
+    p.fillStyle = '#161512';
+    for (let x = 420; x < 467; x += 6) p.fillRect(x, 149, 4, 22);
+    const pixels = p.getImageData(0, 0, c.width, c.height);
+    const data = pixels.data;
+    for (let j = 0; j < data.length; j += 4) {
+      const x = (j / 4) % c.width;
+      const y = Math.floor(j / 4 / c.width);
+      const grain = 38 * (random(j) - 0.5) + 7 * sin(x * 0.11 + sin(y * 0.13)) * cos(y * 0.09);
+      for (let k = 0; k < 3; k++) data[j + k] += grain;
+    }
+    p.putImageData(pixels, 0, 0);
+    if (winter || wet) {
+      p.fillStyle = winter ? '#e7edf1a8' : '#18304548';
+      p.fillRect(0, 0, c.width, winter ? 144 : 128);
+    }
+    pavementTile = c;
+    return c;
+  }
+  // Prefilter thin joints before zooming out to avoid broken, sparkling lines.
+  const pavementLevels = new Map();
+  function sidewalks(g, roads, s) {
+    const ppm = s < 6 ? 4 : s < 12 ? 8 : s < 24 ? 16 : s < 48 ? 32 : 64;
+    if (ppm === 64) pavementLevels.set(ppm, pavementStrip());
+    else if (!pavementLevels.has(ppm)) {
+      const tile = surface(16 * ppm, 2.75 * ppm);
+      const p = tile.getContext('2d');
+      p.imageSmoothingQuality = 'high';
+      p.drawImage(pavementStrip(), 0, 0, tile.width, tile.height);
+      pavementLevels.set(ppm, tile);
+    }
+    const pattern = g.createPattern(pavementLevels.get(ppm), 'repeat');
+    if (!pattern || !pattern.setTransform) return false;
+    pattern.setTransform({ a: 1 / ppm, d: 1 / ppm, b: 0, c: 0, e: 0, f: 0 });
+    for (const {
+      pts: [[x, z], [u, v]],
+      w
+    } of roads) {
+      const length = Math.hypot(u - x, v - z);
+      g.save();
+      g.translate(x, -z);
+      g.rotate(Math.atan2(z - v, u - x));
+      g.fillStyle = pattern;
+      for (const side of [-1, 1]) {
+        g.save();
+        g.scale(1, side);
+        g.translate(0, -w / 2 - 2.5);
+        g.fillRect(0, 0, length, 2.75);
+        g.restore();
+      }
+      g.restore();
+    }
+    return true;
+  }
   // World metres in the district frame. Paint curbs before road beds so
   // intersecting streets have continuous crossings. Keep all floors exposed.
   function streets(g, map, s, left, right, bottom, top, time) {
@@ -1027,24 +1123,23 @@
         Math.max(z, v) + 12 >= bottom &&
         Math.min(z, v) - 12 <= top
     );
-    for (const [extra, color] of [
-      [5.2, '#564e42'],
-      ...(granite && s >= 3
-        ? [
-            [4.8, stone],
-            [4.8, winter ? '#e7edf1ba' : '#e1cda66b']
-          ]
-        : [[4.8, winter ? '#c3c5be' : '#a39a89']]),
-      [0.5, '#463f38'],
-      [0, stone],
-      [0, wetStone]
-    ]) {
+    const pass = (extra, color) => {
       for (const {
         pts: [a, b],
         w
       } of roads)
         line(a, b, w + extra, color);
-    }
+    };
+    pass(5.2, '#564e42');
+    const slabs = cityArt && s >= 3 && roads.length > 0;
+    if (!slabs && granite && s >= 3) {
+      pass(4.8, stone);
+      pass(4.8, winter ? '#e7edf1ba' : '#e1cda66b');
+    } else pass(4.8, winter ? '#c3c5be' : '#a39a89');
+    const inset = slabs && sidewalks(g, roads, s) ? 0.5 : 0;
+    if (!inset) pass(0.5, '#463f38');
+    pass(-inset, stone);
+    pass(-inset, wetStone);
     for (const {
       pts: [[x, z], [u, v]],
       tram,
@@ -1054,7 +1149,7 @@
       g.save();
       g.translate(x, -z);
       g.rotate(Math.atan2(z - v, u - x));
-      if (!tram && length > 24 && s >= 8 && !winter) {
+      if (!inset && !tram && length > 24 && s >= 8 && !winter) {
         detail(g, 'drain', length * 0.41, w / 2 - 1.38, 1.15, 1.15);
       }
       if (tram)

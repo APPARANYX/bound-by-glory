@@ -193,7 +193,7 @@
       if (!cold && k % 2 === 0) curb('flowers', -edge + 1.62, 1.76, 0.81);
       if (b.shop || b.district === 'civic') {
         for (const sign of [-1, 1]) curb('bollard', sign * (b.hw - 0.5), 2.42, 0.48);
-        curb('grille', edge, 3.23, 0.74);
+        if (!climate.cityArt) curb('grille', edge, 3.23, 0.74);
       }
     }
     layouts.set(map, props);

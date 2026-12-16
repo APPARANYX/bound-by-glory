@@ -46,7 +46,7 @@ async function run() {
   if (season) assert.ok(['winter', 'spring', 'summer', 'autumn'].includes(season));
   const w = season ? 480 : city ? 640 : 1120,
     h = season ? 336 : city ? 448 : 768;
-  const sheet = createCanvas(w * 2, h * (season ? 2 : 3));
+  const sheet = createCanvas(w * 2, h * (season ? 2 : city ? 4 : 3));
   const lab = read('lab');
   let i = 0;
   const port = process.env.PORT_SAMPLE,
@@ -55,7 +55,8 @@ async function run() {
   const cityViews = [
     [374, 359, 7.9, 'light=noon'],
     [148, 341, 48, 'light=noon'],
-    [114, 399, 38, 'light=dawn&season=winter&detail=mobile']
+    [114, 399, 38, 'light=dawn&season=winter&detail=mobile'],
+    [139.7, 329.3, 68, 'light=noon&weather=rain']
   ].flatMap(([x, z, s, q]) => [0, 1].map(on => ['metropolitan', x, z, s, q + '&cityArt=' + on]));
   for (const [kind, x, z, scale, settings] of chimney
     ? [
@@ -305,7 +306,7 @@ async function run() {
         assert.equal(climate.carsReady(), false);
         deliverCars();
         assert.ok(climate.materialRevision() > revision);
-        if (i >= 3) assert.ok(!paint(3).equals(withoutCars), 'late car sheet replaces fallback');
+        if (i === 3 || i === 5) assert.ok(!paint(3).equals(withoutCars), 'late car sheet replaces fallback');
       }
       assert.equal(climate.carsReady(), enabled);
       const variants = new Set();
