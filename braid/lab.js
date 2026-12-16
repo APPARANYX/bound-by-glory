@@ -949,6 +949,7 @@
       ctx.fill();
       return;
     }
+    if (combatArt && combatArt.mark(ctx, m, p, scale, age)) return;
     var fresh = Math.max(0, 1 - age / 60),
       col = 'rgba(' + Math.round(70 + 50 * fresh) + ',' + Math.round(9 + 6 * fresh) + ',10,.8)';
     ctx.fillStyle = col;
@@ -1000,6 +1001,7 @@
      shadows. (A man down moves only when he is dragged.) */
   function drawPools(b) {
     var all = b.bodyList(null, true);
+    if (combatArt) combatArt.drag(ctx, b, all, xy, scale, fps && fps.m, fps ? fpsSees : null);
     for (var dw = 0; dw < all.length; dw++) {
       var dn2 = all[dw];
       if (!dn2.downed) continue;
@@ -1025,6 +1027,7 @@
     var pp = xy(dn2.x, dn2.z),
       poolAge = Math.min(1, ((dn2.stabilized ? dn2.downedAt + 20 : now) - dn2.downedAt) / 60),
       pr2 = Math.max(2.5, (0.4 + 0.8 * Math.max(0, poolAge)) * scale);
+    if (combatArt && combatArt.pool(ctx, pp, pr2, dn2)) return;
     ctx.fillStyle = 'rgba(96,10,10,.72)';
     ctx.beginPath();
     ctx.ellipse(pp[0] + pr2 * 0.2, pp[1] + pr2 * 0.3, pr2, pr2 * 0.75, 0.4, 0, Math.PI * 2);
@@ -1214,6 +1217,14 @@
   }
 
   var scenery = typeof BraidClimate !== 'undefined' ? BraidClimate : null;
+  var combatArt =
+    typeof BraidCombatArt === 'function'
+      ? BraidCombatArt(
+          new URLSearchParams(location.search),
+          scenery && scenery.mobile,
+          scenery && scenery.still
+        )
+      : null;
   var streetLife =
     scenery && scenery.enabled && scenery.options.life === 'on' && typeof BraidStreetLife === 'function'
       ? BraidStreetLife(scenery)
@@ -1365,6 +1376,7 @@
       traces.sample(b, fps ? fps.m : null);
       traces.paint(ctx, xy, tileView, sceneryTime);
     }
+    if (combatArt) combatArt.strikes(ctx, b, xy, tileView, fps ? fpsSees : null, false);
     drawMarks(b);
     drawPools(b);
     tiles('over');
@@ -1448,8 +1460,12 @@
     for (var e = 0; e < b.effects.length; e++) {
       var fx = b.effects[e];
       if (fps && !fpsEffect(fx)) continue;
-      if (fx.kind === 'shot') line(xy(fx.x, fx.z), xy(fx.tx, fx.tz), color(fx.side, 0.42), 1);
-      else if (fx.kind === 'smokePuff') {
+      if (fx.kind === 'shot') {
+        var start = xy(fx.x, fx.z),
+          end = xy(fx.tx, fx.tz);
+        if (!combatArt || !combatArt.tracer(ctx, fx, start, end, scale))
+          line(start, end, color(fx.side, 0.42), 1);
+      } else if (fx.kind === 'smokePuff') {
         var ep = xy(fx.x, fx.z);
         ctx.fillStyle = 'rgba(220,220,210,' + (0.35 * (fx.life / fx.max)).toFixed(3) + ')';
         ctx.beginPath();
@@ -1477,6 +1493,7 @@
         ctx.arc(dp0[0], dp0[1], Math.max(3, (0.6 + dpr * 1.2) * scale), 0, Math.PI * 2);
         ctx.fill();
       } else if (fx.kind === 'hit') {
+        if (combatArt && combatArt.hit(ctx, fx, xy(fx.x, fx.z), scale)) continue;
         // A red mist thrown out behind him along the line of the shot.
         var ep = xy(fx.x, fx.z),
           pr = 1 - fx.life / (fx.max || 0.3),
@@ -1702,6 +1719,7 @@
     if (fps && FOG_SHADE) drawFogShade(b);
     else if (fps && HOUSE_SHADOW) drawHouseShadows(b);
     drawBuildingTops(b, liveList, sceneryTime, tileView);
+    if (combatArt) combatArt.strikes(ctx, b, xy, tileView, fps ? fpsSees : null, true);
     if (!scenery || (scenery.options.light !== 'night' && scenery.options.weather === 'clear'))
       drawDaylight(sceneryTime);
     if (scenery) {
