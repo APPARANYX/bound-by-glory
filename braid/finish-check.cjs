@@ -78,11 +78,11 @@ async function check() {
   vm.runInContext(src('terrain-art'), env);
   const art = env.BraidTerrainArt;
   for (const scale of [4, 12, 32]) {
-    function region(x0, w) {
+    function region(x0, w, scenery) {
       const c = createCanvas(w, 192);
       const terrain = { x0, x1: x0 + w / scale, z1: 53, z0: 53 - 192 / scale };
       art.paintRegion(c.getContext('2d'), (x,z) => [(x - x0) * scale, (53 - z) * scale], scale, terrain,
-        [], [{ pts: [[0, 42], [30, 50], [100, 45]], w: 4 }], w, 192, 'ground');
+        [], [{ pts: [[0, 42], [30, 50], [100, 45]], w: 4 }], w, 192, 'ground', scenery);
       return c.getContext('2d');
     }
     const full = region(32 - 192 / scale, 384).getImageData(192, 0, 32, 192).data;
@@ -90,6 +90,15 @@ async function check() {
     const error = full.reduce((sum, v, i) => sum + Math.abs(v - half[i]), 0) / full.length;
     console.log(scale, 'px/m, road and field join mean error', error);
     assert.ok(error < 1);
+    const town = {urban:true,kind:'metropolitan',blocks:[
+      {poly:[[2,1],[90,1],[90,70],[2,70]],district:'commercial'}
+    ]};
+    const paved = region(32 - 192/scale,384,town).getImageData(192,0,32,192).data;
+    const seam = region(32,192,town).getImageData(0,0,32,192).data;
+    assert.ok(paved.some((v,i)=>v!==full[i]),'cobblestone ground was not painted');
+    const diff = paved.reduce((sum,v,i)=>sum+Math.abs(v-seam[i]),0)/paved.length;
+    console.log(scale,'px/m, paving join mean error',diff);
+    assert.ok(diff<1);
   }
   console.log('Detail, film, reduced motion and 3 zoom levels passed');
 }

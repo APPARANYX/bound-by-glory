@@ -27,7 +27,7 @@ async function run() {
     ['metropolitan',250,250,1.66,'film=grain'],
     ['metropolitan',247,233,6,'light=dusk&weather=rain'],
     ['metropolitan',295,93,15,'light=sunset&film=grain'],
-    ['metropolitan',199,332,15,'season=winter&weather=snow&detail=mobile']
+    ['metropolitan',133,258,24,'light=noon&film=grain&detail=mobile']
   ] : regions ? [
     ['ardennes', 138, 244, 18, 'season='+(season || 'winter')+'&light=dawn&weather=snow'],
     ['polders', 266, 258, 14, 'season='+(season || 'spring')+'&light=sunset'],
@@ -110,7 +110,7 @@ async function run() {
     let baked;
     function paint(time) {
       ctx.clearRect(0, 0, w, h);
-      const layer = name => art.paintRegion(ctx, xy, scale, bounds, map.features, map.roads, w, h, name);
+      const layer = name => art.paintRegion(ctx, xy, scale, bounds, map.features, map.roads, w, h, name, map.scenery);
       if (baked) ctx.drawImage(baked, 0, 0);
       else layer('ground');
       if (!baked && climate.townReady()) {

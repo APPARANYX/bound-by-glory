@@ -621,7 +621,7 @@
     g.restore();
   }
 
-  function paintRegion(g, xy, scale, region, features, roads, w, h, layer) {
+  function paintRegion(g, xy, scale, region, features, roads, w, h, layer, scenery) {
     roads = roads || [];
     var GROUND = layer !== 'over',
       OVER = layer !== 'ground';
@@ -802,6 +802,8 @@
       if (atlas && wheat && !biome) grain(g, xy, scale, features, roads, region);
       if (climate) climate.meadow(g, xy, scale, region, w, h);
       if (biome && biome !== 'urban' && climate && climate.relief) climate.relief(g, xy, scale, region, w, h, biome);
+      if (scenery && scenery.urban && climate && climate.courts)
+        climate.courts(g, xy, scale, region, scenery);
       /* Dirt roads: a worn verge, a packed bed, two wheel ruts and the odd
        puddle-dark patch. Drawn under everything else. */
       roads.forEach(function (rd, ri) {
@@ -946,7 +948,32 @@
       }
     }
     function drawRect(f) {
-      if (roads[0] && roads[0].region==='urban' && scale<8 &&
+      if (f.frontage) {
+        rectFrame(f,0,function(hw,hd) {
+          // Pale stone coping, dark mortar and squared end piers.
+          g.fillStyle='#393832';
+          g.fillRect(-hw,-hd,hw*2,hd*2);
+          g.fillStyle='#b9ae96';
+          g.fillRect(-hw,-hd,2*hw,hd*1.54);
+          if (scale<4) return;
+          var count=Math.max(2,Math.round(hw*2/scale/0.85)), span=2*hw/count;
+          for (var i=0;i<count;i++) {
+            g.fillStyle=['#b7ad99','#c5b89c','#a79f8f','#c3beae'][i%4];
+            g.fillRect(-hw+i*span,-hd,span*0.94,1.53*hd);
+            g.fillStyle='#f3ead5';
+            g.fillRect(-hw+i*span,-hd,span*0.94,0.21*hd);
+            g.fillStyle='#45423c';
+            g.fillRect(-hw+(i+0.94)*span,-hd,span*0.06,hd*1.54);
+          }
+          for (var side of [-1,1]) {
+            var x=side*(hw-hd);
+            g.fillStyle='#665f52';
+            g.fillRect(x-hd,-hd,2*hd,2*hd);
+            g.fillStyle='#d3c9b2';
+            g.fillRect(x-hd*0.83,-hd*0.94,hd*1.66,hd*1.6);
+          }
+        });
+      } else if (roads[0] && roads[0].region==='urban' && scale<8 &&
           (f.type==='floor' || f.type==='bwall' || f.type==='sill')) {
         rectFrame(f,0,function(hw,hd) {
           g.fillStyle = f.type==='floor' ? '#806955' : '#584a41';
@@ -1337,7 +1364,7 @@
      lab's low-resolution backdrop under tiles that are still painting). */
   function painter() {
     var cache, key;
-    return function (ctx, viewXy, viewScale, features, size, ratio, roads) {
+    return function (ctx, viewXy, viewScale, features, size, ratio, roads, scenery) {
       var k = ratio || 1,
         scale = viewScale * k;
       var nextKey =
@@ -1367,7 +1394,7 @@
           features,
           roads,
           cache.width,
-          cache.height
+          cache.height, undefined, scenery
         );
         key = nextKey;
       }
@@ -1381,7 +1408,7 @@
      zoom and only what is on screen is ever painted. A low-resolution
      picture of the whole map sits underneath while new tiles paint (at most
      two per frame, so panning never stalls). */
-  function tiles(features, size, roads) {
+  function tiles(features, size, roads, scenery) {
     var TILE = 512,
       MAX = 112, // tiles of both layers together
       cache = new Map(),
@@ -1411,7 +1438,7 @@
         roads,
         overview.width,
         overview.height,
-        layer
+        layer, scenery
       );
       return overview;
     }
@@ -1432,7 +1459,7 @@
         roads,
         TILE,
         TILE,
-        layer
+        layer, scenery
       );
       return c;
     }

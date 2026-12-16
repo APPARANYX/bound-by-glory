@@ -5,7 +5,7 @@ const Terrain = require('./terrain.js');
 const {createBattle} = require('./world.js');
 for (const kind of ['urban-village','urban-town','metropolitan']) {
   const counts = [], grids = new Set(), squares = new Set();
-  let doors = 0, ruins = 0;
+  let doors = 0, ruins = 0, walls = 0;
   for (let seed=0;seed<64;seed++) {
     const map = make(kind,seed);
     assert.ok(JSON.stringify(map) === JSON.stringify(make(kind,seed)));
@@ -30,6 +30,24 @@ for (const kind of ['urban-village','urban-town','metropolitan']) {
       const [a,b] = road.pts;
       assert.ok(!t.segmentBlocked(...a,...b,0.65),[kind,seed,a,b]);
     }
+    const u=b=>[Math.cos(b.a),Math.sin(b.a)];
+    const v=b=>[-Math.sin(b.a),Math.cos(b.a)];
+    const dot=(p,q)=>p[0]*q[0]+p[1]*q[1];
+    const radius=(b,p)=>Math.abs(dot(u(b),p))*b.hw+Math.abs(dot(v(b),p))*b.hd;
+    const frontage=map.features.filter(f=>f.frontage);
+    assert.ok(frontage.length>0);
+    walls+=frontage.length;
+    for(const wall of frontage) {
+      assert.equal(wall.kind,'stone');
+      assert.ok(wall.hw>=1.5 && wall.hw<=7.5 && wall.h<1);
+      assert.ok(!t.free(wall.x,wall.z,0));
+      for(const b of buildings) {
+        const d=[wall.x-b.x,wall.z-b.z];
+        if(Math.abs(d[0])>24 || Math.abs(d[1])>24) continue;
+        assert.ok([u(b),v(b),u(wall),v(wall)].some(p=>
+          Math.abs(dot(d,p))>=radius(b,p)+radius(wall,p)+1.1), [kind,seed,wall.x,wall.z]);
+      }
+    }
     for (const [n,f] of buildings.entries()) {
       if (f.ruin) ruins++;
       assert.equal(f.doors.length,2);
@@ -37,10 +55,6 @@ for (const kind of ['urban-village','urban-town','metropolitan']) {
         assert.ok(!t.segmentBlocked(d.ox,d.oz,d.ix,d.iz,0.65), [kind,seed,f.x,f.z,d.ox,d.oz]);
         doors++;
       }
-      const u=b=>[Math.cos(b.a),Math.sin(b.a)];
-      const v=b=>[-Math.sin(b.a),Math.cos(b.a)];
-      const dot=(p,q)=>p[0]*q[0]+p[1]*q[1];
-      const radius=(b,p)=>Math.abs(dot(u(b),p))*b.hw+Math.abs(dot(v(b),p))*b.hd;
       for (let j=0;j<n;j++) {
         const o=buildings[j], d=[f.x-o.x,f.z-o.z];
         if(Math.hypot(...d)>40) continue;
@@ -61,5 +75,5 @@ for (const kind of ['urban-village','urban-town','metropolitan']) {
   assert.equal(grids.size,64);
   assert.ok(squares.size>48 && ruins>0);
   if(kind==='metropolitan') assert.ok(Math.min(...counts)>=150 && Math.max(...counts)<=300);
-  console.log(kind,Math.min(...counts),Math.max(...counts),'buildings across',grids.size,'layouts,',doors,'door paths');
+  console.log(kind,Math.min(...counts),Math.max(...counts),'buildings across',grids.size,'layouts,',doors,'door paths,',walls,'low walls');
 }

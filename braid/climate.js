@@ -512,6 +512,44 @@
     g.stroke();
     g.restore();
   }
+  // Baked below the roads and floors. Use the same world origin for every
+  // tile, so that a single courtyard can straddle several zoom tiles.
+  function courts(g, xy, scale, bounds, scenery) {
+    const [ox,oy]=xy(0,0);
+    g.save();
+    g.translate(ox,oy);
+    g.scale(scale,scale);
+    const paving=scale>=3 ? cobbles(g) : '#918b7f';
+    for (const b of scenery.blocks) {
+      const poly=b.poly;
+      if (poly.every(p=>p[0]<bounds.x0) || poly.every(p=>p[0]>bounds.x1) ||
+          poly.every(p=>p[1]<bounds.z0) || poly.every(p=>p[1]>bounds.z1)) continue;
+      // Retain village gardens outside the square and civic plots.
+      if (scenery.kind==='urban-village' && !['civic','market','commercial'].includes(b.district)) continue;
+      g.beginPath();
+      for (const [x,z] of poly) g.lineTo(x,-z);
+      g.closePath();
+      if (b.garden) {
+        const [x,z]=b.garden, r=scenery.kind==='metropolitan' ? 3.2 : 4.8;
+        g.moveTo(x+r,-z);
+        g.arc(x,-z,r,0,2*PI);
+        g.closePath();
+      }
+      g.fillStyle=paving;
+      g.fill('evenodd');
+      g.fillStyle=winter ? '#e2e7ea96' : wet ? '#192d3b55' :
+        b.bombed ? '#36261947' : b.district==='industrial' ? '#50443738' : '#eecf9838';
+      g.fill('evenodd');
+      if (b.garden) {
+        g.beginPath();
+        g.arc(b.garden[0],-b.garden[1],scenery.kind==='metropolitan' ? 3.2 : 4.8,0,PI*2);
+        g.lineWidth=0.25;
+        g.strokeStyle='#575044';
+        g.stroke();
+      }
+    }
+    g.restore();
+  }
   // World metres in the district frame. Paint curbs before road beds so
   // intersecting streets have continuous crossings. Keep all floors exposed.
   function streets(g, map, s, left, right, bottom, top, time) {
@@ -1121,7 +1159,7 @@
     g.restore();
   }
   root.BraidClimate = {
-    relief, sandReady: () => textures[1],
+    courts, relief, sandReady: () => textures[1],
     enabled, mobile, finish, tileable, seasonalProps, still: reduced, choices, options, foliage, meadow, shore, course, atmosphere, district, prop, air, prepare,
     panes, townRoof, frontage, blocksReady: () => blocks, harborLights, portReady: () => portSheet, townReady: () => town,
     harvest: !winter && !spring,

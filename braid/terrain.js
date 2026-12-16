@@ -1252,13 +1252,13 @@
 
     var paint = Art.painter();
     function draw(ctx, xy, scale, ratio) {
-      paint(ctx, xy, scale, features, size, ratio, roads);
+      paint(ctx, xy, scale, features, size, ratio, roads, opts.scenery);
     }
     // Camera drawing: only the tiles in view, at the view's resolution.
     var tileSet = null;
     // layer: 'ground' or 'over' (see the art's paintRegion); both if omitted.
     function drawView(ctx, view, layer) {
-      if (!tileSet) tileSet = Art.tiles(features, size, roads);
+      if (!tileSet) tileSet = Art.tiles(features, size, roads, opts.scenery);
       tileSet.draw(ctx, view, layer);
     }
 

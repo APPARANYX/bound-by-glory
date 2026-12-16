@@ -221,6 +221,7 @@
         landmarks.push({name:'MARCHÉ',x:yard[0],z:yard[1]});
         features.push({type:'wall',skin:14,x:yard[0],z:yard[1],r:3.1,h:1.05});
       } else if (yard && district!=='industrial') {
+        parcel.garden=yard;
         features.push({type:'hedge',x:yard[0],z:yard[1],r:2.4,h:5});
       }
       // Park parallel to the frontage. Use a clear length of curb between
@@ -246,6 +247,46 @@
           if(wreck) smoke.push(car);
         }
         break;
+      }
+      // Trace the building line in half-metre steps. Keep a walkable
+      // strip around the corners, through entrances and along every alley.
+      const reserved=lots.map(l=>l.reservation);
+      for (const lane of parcel.lanes) {
+        const d=delta(lane.to,lane.from), len=length(d), u=[d[0]/len,d[1]/len];
+        reserved.push({p:along(lane.from,d,0.5),u,n:normal(u),hw:len/2,hd:lane.width/2});
+      }
+      for (const e of sides) {
+        const {u,n,len,inset}=e;
+        const start=along(e.p,n,inset);
+        const at=t=>along(start,u,t);
+        function available(t) {
+          const p=at(t);
+          if (sides.some(s=>s!==e && dot(delta(p,s.p),s.n)<s.inset+2.6)) return false;
+          if (yard && length(delta(p,yard))<(plaza ? 10 : 4.5)) return false;
+          const slice={p,u,n,hw:0.25,hd:0.38};
+          return !reserved.some(box=>overlaps(box,slice));
+        }
+        function span(lo,hi) {
+          // Interrupt long garden walls with a 3.5 m gateway.
+          const pieces=Math.ceil((hi-lo)/15);
+          const width=(hi-lo-3.5*(pieces-1))/pieces;
+          if (width<3) return;
+          for(let k=0;k<pieces;k++) {
+            const p=at(lo+width/2+k*(width+3.5));
+            features.push({type:'cwall',kind:'stone',frontage:true,x:p[0],z:p[1],
+              hw:width/2,hd:0.38,h:0.95,a:Math.atan2(u[1],u[0])});
+            reserved.push({p,u,n,hw:width/2,hd:0.38});
+          }
+        }
+        let from=null;
+        for(let t=0;t<=len;t+=0.5) {
+          if(t+0.5<=len && available(t+0.25)) {
+            if(from===null) from=t;
+          } else if(from!==null) {
+            span(from,t);
+            from=null;
+          }
+        }
       }
       delete parcel.sides;
       delete parcel.lots;
