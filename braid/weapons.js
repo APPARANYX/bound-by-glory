@@ -94,12 +94,26 @@
       reloadTime: 6.5
     }
   };
+  // battle/weapons.js STATS pistol: the sidearm (a medic's, the only one BRAID issues).
+  STATS.pistol = {
+    label: 'sidearm',
+    damage: 28,
+    power: 0.5,
+    rof: 1.6,
+    range: 55,
+    falloffStart: 28,
+    accuracy: 0.64,
+    suppressive: false,
+    magazine: 8,
+    reloadTime: 2.0
+  };
   // battle/modules/10-effective-ranges.js EFFECTIVE, set on the kinds above.
   var EFFECTIVE = {
     rifle: { range: 450, falloffStart: 300, combatSigmaAt100: 0.095, rangeDispersion: 0.45 },
     carbine: { range: 250, falloffStart: 160, combatSigmaAt100: 0.14, rangeDispersion: 0.5 },
     lmg: { range: 500, falloffStart: 300, combatSigmaAt100: 0.26, rangeDispersion: 0.5 },
-    smg: { range: 150, falloffStart: 85, combatSigmaAt100: 0.3, rangeDispersion: 0.65 }
+    smg: { range: 150, falloffStart: 85, combatSigmaAt100: 0.3, rangeDispersion: 0.65 },
+    pistol: { range: 25, falloffStart: 15, combatSigmaAt100: 0.2, rangeDispersion: 0.3 }
   };
   // battle/weapons.js PROFILES: what each side issued for a kind.
   var PROFILES = {
@@ -218,6 +232,21 @@
     w.auto = !!(w.cyclic > 0 && w.burst);
     return w;
   }
+  /* The medic's sidearm (Ivan 2026-12-16, world medicProtect): the side's own pistol (battle/weapons.js PROFILES
+     pistol), over the pistol kind. Only the player fires it; issue() and ROLE_KIND are unchanged, so no role's
+     issued weapon, and no AI fire, depend on it. */
+  var SIDEARM = {
+    us: { model: 'm1911a1', label: 'M1911A1', magazine: 7, damage: 30, power: 0.55 },
+    ge: { model: 'p38', label: 'Walther P38', magazine: 8, damage: 28, power: 0.5 }
+  };
+  function sidearm(side) {
+    var w = kindStats('pistol'),
+      over = SIDEARM[SIDES[side] || 'us'];
+    for (var k in over) w[k] = over[k];
+    w.kind = 'pistol';
+    w.auto = false;
+    return w;
+  }
   // The model name only (sounds, stats), for a role.
   function model(side, role) {
     var w = issue(side, role);
@@ -271,6 +300,7 @@
     EFFECTIVE: EFFECTIVE,
     PROFILES: PROFILES,
     ROLE_KIND: ROLE_KIND,
+    sidearm: sidearm,
     RIFLE_DAMAGE: STATS.rifle.damage,
     issue: issue,
     model: model,

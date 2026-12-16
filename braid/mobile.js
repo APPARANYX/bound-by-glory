@@ -873,7 +873,9 @@
        him. Steadying halves the spread. A medic carries no rifle. */
     p.steady = aiming;
     if (firing && !pl.grenade && !pl.spent) {
-      if (m.role === 4) {
+      // A medic fires his pistol when he carries one (world medicProtect); firing at an enemy in sight of one
+      // costs him his protection.
+      if (m.role === 4 && !m.sidearm) {
         if (!pl.toldUnarmed) toast('A medic carries no rifle', 900);
         pl.toldUnarmed = true;
       } else p.fire = 3;
