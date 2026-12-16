@@ -1217,6 +1217,25 @@
   }
 
   var scenery = typeof BraidClimate !== 'undefined' ? BraidClimate : null;
+  var lensMode = el('lensMode'),
+    lens =
+      typeof BraidCamera === 'function'
+        ? BraidCamera({
+            mobile:
+              !!(scenery && scenery.mobile) ||
+              (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches),
+            still: !!(scenery && scenery.still),
+            film: scenery ? scenery.options.film : 'off'
+          })
+        : null;
+  if (lensMode) {
+    var requestedLens = new URLSearchParams(location.search).get('bodycam');
+    lensMode.value =
+      requestedLens === 'all' ? 'all' : requestedLens === '0' || requestedLens === 'off' ? 'off' : 'player';
+    lensMode.onchange = function () {
+      if (lens) lens.reset();
+    };
+  }
   var combatArt =
     typeof BraidCombatArt === 'function'
       ? BraidCombatArt(
@@ -1254,6 +1273,7 @@
     el('climateApply').onclick = function () {
       var url = new URL(location.href);
       url.searchParams.set('terrainArt', 'normandy');
+      if (lensMode) url.searchParams.set('bodycam', lensMode.value);
       url.searchParams.set('scenario', el('scenario').value);
       url.searchParams.set('seed', seed());
       Object.keys(climateControls).forEach(function (key) {
@@ -1736,6 +1756,8 @@
       if (CONE_BLUR) drawBlindSoft();
       else drawBlind();
     }
+    if (lens && lensMode && (lensMode.value === 'all' || (fps && lensMode.value === 'player')))
+      lens.paint(ctx, b, fps, sceneryTime, !!(fps && state.playerView && state.playerView.long));
     if (HIT_FEEL) drawFeel();
 
     if (clean) return; // Keep the battlefield and fog, skip selection and player HUD.
