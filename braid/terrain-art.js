@@ -26,7 +26,8 @@
     pit: [432, 875, 380, 358],
     trench: [848, 940, 382, 224]
   };
-  var village = null,
+  var wheat = null,
+    village = null,
     ground = null,
     atlas = null,
     silhouettes = {};
@@ -41,6 +42,13 @@
     };
     // Missing or invalid sheet leaves the procedural renderer in place.
     sheet.src = 'terrain-normandy.webp?v=1';
+    if (!/[?&]crops=0(&|$)/.test(location.search)) {
+      var grainSheet = new Image();
+      grainSheet.onload = function () {
+        if (grainSheet.naturalWidth) wheat = [grainSheet];
+      };
+      grainSheet.src = 'normandy-wheat.webp?v=1';
+    }
     if (!/[?&]villageArt=0(&|$)/.test(location.search)) {
       var buildings = new Image();
       buildings.onload = function () {
@@ -149,6 +157,225 @@
     g.drawImage(atlas, a[0], a[1], a[2], a[3], x, y, w, h);
   }
 
+  // One metre occupancy per plot. Only static geometry goes into this mask.
+  // It is shared by the cached ground and the moving stems, never simulation.
+  var plots = new WeakMap();
+  function plot(features, roads, ix, iz) {
+    var cache = plots.get(features);
+    if (!cache || cache.n !== features.length) {
+      cache = { n: features.length, cells: new Map() };
+      plots.set(features, cache);
+    }
+    var key = ix + ':' + iz;
+    if (cache.cells.has(key)) return cache.cells.get(key);
+    var x = ix * 130,
+      z = iz * 130,
+      seed = (Math.imul(ix, 73856093) ^ Math.imul(iz, 19349663)) >>> 0;
+    var field = {
+      x: x,
+      z: z,
+      left: 9 + (seed % 6),
+      right: 82 + (seed % 28),
+      bottom: 8 + ((seed >>> 6) % 7),
+      top: 119
+    };
+    // Keep the village lots as pasture. Alternate pasture with grain.
+    if (
+      seed % 5 === 2 ||
+      features.some(function (f) {
+        return f.type === 'building' && Math.abs(f.x - x - 65) < 76 && Math.abs(f.z - z - 65) < 76;
+      })
+    )
+      field = null;
+    cache.cells.set(key, field);
+    return field;
+  }
+  // The whole-map overview needs only the plot outline. Rasterize exclusions
+  // lazily as fields enter close view, retaining only the alpha channel.
+  function exclusions(field, features, roads) {
+    if (field.blocked) return field.blocked;
+    var x = field.x,
+      z = field.z;
+    var mask = document.createElement('canvas');
+    mask.width = mask.height = 130;
+    var g = mask.getContext('2d');
+    g.translate(-x, -z);
+    g.lineCap = g.lineJoin = 'round';
+    function line(a, b, c, d, width) {
+      g.beginPath();
+      g.moveTo(a, b);
+      g.lineTo(c, d);
+      g.lineWidth = width;
+      g.stroke();
+    }
+    roads.forEach(function (rd) {
+      for (var k = 1; k < rd.pts.length; k++) {
+        var a = rd.pts[k - 1],
+          b = rd.pts[k];
+        line(a[0], a[1], b[0], b[1], rd.w + 3);
+      }
+    });
+    features.forEach(function (f) {
+      var box = bounds(f);
+      if (box.x1 < x || box.x0 > x + 130 || box.z1 < z || box.z0 > z + 130) return;
+      if (f.type === 'trench') line(f.x, f.z, f.x2, f.z2, 2 * f.w + 6);
+      else if (f.hw != null) {
+        g.save();
+        g.translate(f.x, f.z);
+        g.rotate(f.a || 0);
+        g.fillRect(-f.hw - 1, -f.hd - 1, 2 * f.hw + 2, 2 * f.hd + 2);
+        g.restore();
+      } else {
+        g.beginPath();
+        g.arc(f.x, f.z, (f.r || 1) + 1, 0, Math.PI * 2);
+        g.fill();
+      }
+    });
+    var rgba = g.getImageData(0, 0, 130, 130).data;
+    field.blocked = new Uint8Array(130 * 130);
+    for (var i = 0; i < field.blocked.length; i++) field.blocked[i] = rgba[i * 4 + 3];
+    return field.blocked;
+  }
+  function fields(features, roads, x0, z0, x1, z1, visit) {
+    for (var iz = Math.max(0, Math.floor(z0 / 130)); iz <= Math.floor(z1 / 130); iz++)
+      for (var ix = Math.max(0, Math.floor(x0 / 130)); ix <= Math.floor(x1 / 130); ix++) {
+        var f = plot(features, roads, ix, iz);
+        if (f) visit(f);
+      }
+  }
+  function grain(g, xy, scale, features, roads, region) {
+    var texture = groundPattern(g, wheat, xy(0, 0), 9 * scale, 0.08);
+    if (!texture) return;
+    g.save();
+    fields(features, roads, region.x0, region.z0, region.x1, region.z1, function (f) {
+      var p = xy(f.x + f.left, f.z + f.top),
+        w = (f.right - f.left) * scale,
+        h = (f.top - f.bottom) * scale;
+      g.fillStyle = texture;
+      for (var i = 0; i < 4; i++) {
+        var pad = i * scale * 0.5;
+        g.globalAlpha = i === 0 ? 0.46 : 0.17;
+        g.fillRect(p[0] - pad, p[1] - pad, w + 2 * pad, h + 2 * pad);
+      }
+      // A warm base softens close detail so moving ears remain readable.
+      g.globalAlpha = 0.19;
+      g.fillStyle = '#c6a552';
+      g.fillRect(p[0], p[1], w, h);
+      // Faint paired wheel lines, anchored to the plot across tile seams.
+      g.globalAlpha = 0.2;
+      g.fillStyle = '#392f14';
+      for (var u = 8; u < f.right - f.left - 2; u += 18) {
+        g.fillRect(p[0] + u * scale, p[1], 0.28 * scale, h);
+        g.fillRect(p[0] + (u + 1.6) * scale, p[1], 0.28 * scale, h);
+      }
+    });
+    g.restore();
+  }
+
+  // Close-up detail only. The caller supplies the already-visible poses.
+  function drawCrops(g, xy, view, terrain, live, time) {
+    if (!atlas || !wheat || view.ppm < 6) return;
+    var scale = view.ppm,
+      x0 = view.x0 - 2,
+      z1 = view.z1 + 2,
+      x1 = x0 + view.w / scale + 4,
+      z0 = z1 - view.h / scale - 4;
+    g.save();
+    if (terrain.size && (x0 < 0 || z0 < 0 || x1 > terrain.size || z1 > terrain.size)) {
+      var corner = xy(0, terrain.size);
+      g.beginPath();
+      g.rect(corner[0], corner[1], terrain.size * scale, terrain.size * scale);
+      g.clip();
+      x1 = Math.min(terrain.size, x1);
+      z1 = Math.min(terrain.size, z1);
+    }
+    var people = new Map();
+    live.forEach(function (entry) {
+      var p = entry.pose;
+      if (entry.made !== 1 || p.x < x0 - 2 || p.x > x1 + 2 || p.z < z0 - 2 || p.z > z1 + 2) return;
+      // A glimpse of the darker stem bases where the canopy parts.
+      if (p.x >= 0 && p.z >= 0) {
+        var field = plot(terrain.features, terrain.roads || [], Math.floor(p.x / 130), Math.floor(p.z / 130));
+        if (
+          field &&
+          !exclusions(field, terrain.features, terrain.roads || [])[
+            Math.floor(p.z - field.z) * 130 + Math.floor(p.x - field.x)
+          ]
+        ) {
+          var foot = xy(p.x, p.z),
+            radius = 1.45 * scale;
+          var gap = g.createRadialGradient(foot[0], foot[1], 0, foot[0], foot[1], radius);
+          gap.addColorStop(0, 'rgba(44,34,10,.53)');
+          gap.addColorStop(1, 'rgba(44,34,10,0)');
+          g.fillStyle = gap;
+          g.fillRect(foot[0] - radius, foot[1] - radius, 2 * radius, 2 * radius);
+        }
+      }
+      for (var a = Math.floor((p.x - 1.6) / 4); a <= Math.floor((p.x + 1.6) / 4); a++)
+        for (var b = Math.floor((p.z - 1.6) / 4); b <= Math.floor((p.z + 1.6) / 4); b++) {
+          var key = a * 65536 + b;
+          if (!people.has(key)) people.set(key, []);
+          people.get(key).push(p);
+        }
+    });
+    // Stable world samples at each detail level, bounded for wide views.
+    var step = 0.36;
+    while ((view.cropArea || (view.w * view.h) / (scale * scale)) > step * step * 9400) step *= 2;
+    var stems = [[], [], []];
+    fields(terrain.features, terrain.roads || [], x0, z0, x1, z1, function (f) {
+      var blocked = exclusions(f, terrain.features, terrain.roads || []);
+      for (var j = Math.floor(Math.max(z0, f.z + 2) / step); j * step < Math.min(z1, f.z + 128); j++)
+        for (var i = Math.floor(Math.max(x0, f.x + 2) / step); i * step < Math.min(x1, f.x + 128); i++) {
+          var hash = (Math.imul(i, 1597334677) ^ Math.imul(j, 3812015801)) >>> 0;
+          var x = (i + (hash & 255) / 256) * step,
+            z = (j + ((hash >>> 8) & 255) / 256) * step;
+          var u = x - f.x,
+            v = z - f.z;
+          if (u < 1 || u >= 129 || v < 1 || v >= 129 || blocked[Math.floor(v) * 130 + Math.floor(u)])
+            continue;
+          var gold = u >= f.left && u <= f.right && v >= f.bottom && v <= f.top;
+          var phase = x * 0.42 + z * 0.17 - time * 1.85 + Math.sin(z * 0.5 + time * 0.33);
+          var gust = Math.sin(phase) + 0.48 * Math.sin(phase * 1.9 + z * 0.32);
+          var dx = 0.23 + 0.2 * gust + (((hash >>> 16) & 255) / 255 - 0.5) * 0.32,
+            dz = 0.19 + 0.09 * gust + ((hash >>> 24) / 255 - 0.5) * 0.38;
+          var near = people.get(Math.floor(x / 4) * 65536 + Math.floor(z / 4));
+          if (near)
+            for (var k = 0; k < near.length; k++) {
+              var ax = x - near[k].x,
+                az = z - near[k].z;
+              var push = Math.max(0, 1 - (ax * ax + az * az) / 2.56);
+              dx += ax * push * 1.03;
+              dz += az * push * 1.03;
+            }
+          var p = xy(x, z);
+          stems[gold ? ((hash & 1024) !== 0 ? 2 : 1) : 0].push(p[0], p[1], dx * scale, -dz * scale);
+        }
+    });
+    g.lineCap = 'round';
+    stems.forEach(function (list, gold) {
+      for (var pass = 0; pass < 2; pass++) {
+        g.beginPath();
+        for (var i = 0; i < list.length; i += 4) {
+          var x = list[i],
+            y = list[i + 1],
+            dx = list[i + 2],
+            dy = list[i + 3];
+          g.moveTo(x + (pass ? 0.52 * dx : 0), y + (pass ? 0.52 * dy : 0));
+          g.lineTo(x + dx, y + dy);
+        }
+        g.strokeStyle = pass
+          ? gold === 2
+            ? 'rgba(255,230,155,.60)'
+            : gold
+              ? 'rgba(239,200,108,.38)'
+              : 'rgba(196,195,106,.42)'
+          : 'rgba(45,41,15,.29)';
+        g.lineWidth = Math.max(0.75, scale * (pass ? 0.067 : 0.046));
+        g.stroke();
+      }
+    });
+    g.restore();
+  }
   function bounds(f) {
     if (f.type === 'trench')
       return {
@@ -308,6 +535,7 @@
             }
           }
       g.globalAlpha = 1;
+      if (atlas && wheat) grain(g, xy, scale, features, roads, region);
       /* Dirt roads: a worn verge, a packed bed, two wheel ruts and the odd
        puddle-dark patch. Drawn under everything else. */
       roads.forEach(function (rd, ri) {
@@ -769,7 +997,19 @@
       var k = ratio || 1,
         scale = viewScale * k;
       var nextKey =
-        scale + ':' + size + ':' + features.length + ':' + !!atlas + ':' + !!ground + ':' + !!village;
+        scale +
+        ':' +
+        size +
+        ':' +
+        features.length +
+        ':' +
+        !!atlas +
+        ':' +
+        !!ground +
+        ':' +
+        !!village +
+        ':' +
+        !!wheat;
       if (nextKey !== key) {
         cache = document.createElement('canvas');
         cache.width = cache.height = Math.ceil(size * scale);
@@ -805,6 +1045,7 @@
       paintedAtlas = atlas,
       paintedGround = ground,
       paintedVillage = village,
+      paintedWheat = wheat,
       overviewScale = Math.min(2, 2048 / size);
     function getOverview(layer) {
       if (overviews[layer]) return overviews[layer];
@@ -851,12 +1092,18 @@
        layer: 'ground' or 'over' (see paintRegion); both if omitted, in
        that order. Ground marks (blood, scorch) are drawn between them. */
     function draw(ctx, view, layer) {
-      if (paintedAtlas !== atlas || paintedGround !== ground || paintedVillage !== village) {
+      if (
+        paintedAtlas !== atlas ||
+        paintedGround !== ground ||
+        paintedVillage !== village ||
+        paintedWheat !== wheat
+      ) {
         cache.clear();
         overviews = {};
         paintedAtlas = atlas;
         paintedGround = ground;
         paintedVillage = village;
+        paintedWheat = wheat;
       }
       if (!layer) {
         draw(ctx, view, 'ground');
@@ -935,5 +1182,12 @@
     return { draw: draw };
   }
 
-  return { roof: roof, masonry: masonry, painter: painter, tiles: tiles, paintRegion: paintRegion };
+  return {
+    drawCrops: drawCrops,
+    roof: roof,
+    masonry: masonry,
+    painter: painter,
+    tiles: tiles,
+    paintRegion: paintRegion
+  };
 });

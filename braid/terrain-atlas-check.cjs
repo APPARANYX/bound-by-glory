@@ -22,7 +22,13 @@ for (let i = 0; i < 9; i++)
   });
 async function test() {
   const images = {};
-  for (const name of ['terrain-normandy', 'normandy-grass', 'normandy-earth', 'normandy-village'])
+  for (const name of [
+    'terrain-normandy',
+    'normandy-grass',
+    'normandy-earth',
+    'normandy-village',
+    'normandy-wheat'
+  ])
     images[name + '.webp'] = await loadImage(require.resolve('./' + name + '.webp'));
   const pixels = createCanvas(1024, 1024);
   const ctx = pixels.getContext('2d');
@@ -67,7 +73,7 @@ async function test() {
   };
   const baseline = paint(setup(''));
   assert.deepEqual(Object.keys(requested), []);
-  const old = setup('?terrainArt=normandy&groundArt=0&villageArt=0');
+  const old = setup('?terrainArt=normandy&groundArt=0&villageArt=0&crops=0');
   assert.deepEqual(Object.keys(requested), ['terrain-normandy.webp']);
   requested['terrain-normandy.webp']();
   const original = paint(old);
@@ -275,6 +281,86 @@ async function test() {
   assert.equal(env.roofAlpha.get(terrain.buildingAt(54, 46)), 1);
   scene(false);
   assert.ok(env.roofAlpha.get(home) > 0.925);
+  // A camera straddling the wheat edge. Use the real sprite stride cycle.
+  const spriteEnv = vm.createContext({ document: { createElement: () => createCanvas(1, 1) } });
+  vm.runInContext(fs.readFileSync(require.resolve('./sprites.js'), 'utf8'), spriteEnv);
+  const fieldFeatures = [
+    { type: 'hedge', x: 87, z: 58, r: 3.4, h: 5 },
+    { type: 'hedge', x: 90, z: 55, r: 2.2, h: 2 }
+  ];
+  const fieldRoads = [
+    {
+      pts: [
+        [84, 26],
+        [91, 66]
+      ],
+      w: 2.6
+    }
+  ];
+  const field = { features: fieldFeatures, roads: fieldRoads };
+  const fieldView = { x0: 60, z1: 62, w: 1024, h: 1024, ppm: 32 };
+  const point = (x, z) => [(x - 60) * 32, (62 - z) * 32];
+  const fieldBase = createCanvas(1024, 1024);
+  function paintField() {
+    art.paintRegion(
+      fieldBase.getContext('2d'),
+      point,
+      32,
+      { x0: 60, x1: 92, z0: 30, z1: 62 },
+      fieldFeatures,
+      fieldRoads,
+      1024,
+      1024
+    );
+    return fieldBase.toBuffer('image/png');
+  }
+  const without = paintField();
+  requested['normandy-wheat.webp']();
+  assert.ok(!paintField().equals(without));
+  const light = lit('?terrainArt=normandy');
+  Object.assign(light, { MAP: 130, scale: 32, xy: point });
+  function fieldFrame(t, visibility, figures) {
+    ctx.drawImage(fieldBase, 0, 0);
+    const people = [0, 1, 2].map(i => {
+      const travel = t * 1.7;
+      const pose = {
+        x: 66 + travel * 0.91 - i * 2.2,
+        z: 41 + travel * 0.415 + i * 3.2,
+        heading: Math.atan2(0.91, 0.415),
+        side: 0,
+        role: 0,
+        moving: true,
+        travel: travel + i * 0.72,
+        stance: 'stand'
+      };
+      return { pose, made: visibility };
+    });
+    art.drawCrops(ctx, point, fieldView, field, visibility < 0 ? [] : people, t);
+    if (figures)
+      for (const { pose } of people) {
+        const [x, y] = point(pose.x, pose.z);
+        spriteEnv.BraidSprites.draw(ctx, pose, x, y, 32, false, t);
+      }
+    if (figures) light.drawDaylight(t);
+  }
+  function cropPixels(t, visibility) {
+    fieldFrame(t, visibility, false);
+    return pixels.toBuffer('image/png');
+  }
+  const empty = cropPixels(3, -1);
+  assert.deepEqual(cropPixels(3, 0), empty);
+  assert.deepEqual(cropPixels(3, 0.5), empty);
+  assert.ok(!cropPixels(3, 1).equals(empty));
+  assert.deepEqual(cropPixels(3, -1), empty);
+  assert.ok(!cropPixels(4, -1).equals(empty));
+  fieldFrame(4, 1, true);
+  if (process.env.FIELD_SAMPLE) fs.writeFileSync(process.env.FIELD_SAMPLE, pixels.toBuffer('image/png'));
+  if (process.env.FIELD_FRAMES)
+    for (let i = 0; i < 288; i++) {
+      fieldFrame(i / 24, 1, true);
+      fs.writeFileSync(process.env.FIELD_FRAMES + '/' + i + '.jpg', pixels.toBuffer('image/jpeg', 94));
+    }
+  console.log('Field texture, wind, recovery and hidden-pose isolation passed');
   console.log('Village textures, roof fade, neighbouring roof and restoration passed');
   console.log('Fallback, tile refresh and deterministic terrain rendering passed');
 }

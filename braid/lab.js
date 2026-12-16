@@ -1465,6 +1465,15 @@
       }
     }
     if (mem) recallStale(b, mem, memList);
+    tileView.cropArea = (VW * VH) / (scale * scale);
+    BraidTerrainArt.drawCrops(
+      ctx,
+      xy,
+      tileView,
+      b.terrain,
+      liveList,
+      b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator))
+    );
     drawShadows(b, deadList, liveList);
     // fogMemory: the dead and the men down he remembers, where he saw them, dimmed.
     for (var mr = 0; mr < memList.length; mr++) {
