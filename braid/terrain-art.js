@@ -122,6 +122,7 @@
   // Use clean strips of the existing roof materials. All raised details are
   // drawn in plan at one scale on both axes, even on long, narrow buildings.
   function cap(g, x, y, r) {
+    if (climate && climate.detail(g, 'pots', x - r, y - r, r * 2, r * 2)) return;
     g.fillStyle = '#302922';
     g.fillRect(x - r, y - r, 2 * r, 2 * r);
     g.fillStyle = '#b29b7e';
@@ -130,6 +131,7 @@
     g.fillRect(x - 0.54 * r, y - 0.54 * r, 1.08 * r, 1.08 * r);
   }
   function spire(g, r) {
+    if (climate && climate.detail(g, 'spire', -r, -r, r * 2, r * 2)) return;
     g.fillStyle = '#baa98d';
     g.fillRect(-r, -r, 2 * r, 2 * r);
     g.scale(0.88, 0.88);
@@ -223,6 +225,7 @@
       spire(g, h * 0.42);
     } else {
       material(g, key, -w, -h, 2 * w, 2 * h);
+      if (climate && key === 'tin' && hash % 2) climate.detail(g, 'hatch', w * 0.35, h * 0.27, h * 0.36, h * 0.36);
       if (key === 'clay' || key === 'slate') cap(g, -w * 0.58, -h * 0.47, h * 0.105);
     }
     g.restore();
@@ -1511,6 +1514,7 @@
       paintedRegions = regions,
       paintedSand = climate && climate.sandReady(),
       paintedPort = climate && climate.portReady(),
+      paintedMaterials = climate && climate.materialRevision(),
       paintedTown = climate && climate.townReady(),
       paintedSurface = climate && climate.surfaceReady(),
       paintedWheat = wheat,
@@ -1569,6 +1573,7 @@
         paintedRegions !== regions ||
         paintedSand !== (climate && climate.sandReady()) ||
         paintedPort !== (climate && climate.portReady()) ||
+        paintedMaterials !== (climate && climate.materialRevision()) ||
         paintedTown !== (climate && climate.townReady()) ||
         paintedSurface !== (climate && climate.surfaceReady()) ||
         paintedWheat !== wheat
@@ -1581,6 +1586,7 @@
         paintedRegions = regions;
         paintedSand = climate && climate.sandReady();
         paintedPort = climate && climate.portReady();
+        paintedMaterials = climate && climate.materialRevision();
         paintedTown = climate && climate.townReady();
         paintedSurface = climate && climate.surfaceReady();
         paintedWheat = wheat;

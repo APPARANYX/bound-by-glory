@@ -573,6 +573,28 @@
     };
     pending.src = 'sprites/terrain/normandy-town.webp?v=1';
   }
+  // Normalized plan views. Exclude the front-facing dormer on the sheet.
+  const cuts = {
+    beacon: [12, 9, 393, 395], stack: [431, 9, 389, 393], spire: [850, 16, 381, 375],
+    pots: [19, 435, 374, 374], glass: [439, 432, 369, 380],
+    hatch: [19, 849, 374, 384], drain: [433, 849, 380, 381], canvas: [845, 850, 395, 382]
+  };
+  let details, pavingRequest, granite, materialRevision = 0;
+  const textured = enabled && query.get('villageArt') !== '0' && query.get('textures') !== '0' && typeof Image !== 'undefined';
+  if (textured) {
+    const image = new Image();
+    image.onload = () => {
+      if (image.naturalWidth !== 1254 || image.naturalHeight !== 1254) return;
+      details = winter ? seasonalProps(image, false) : image;
+      materialRevision++;
+    };
+    image.src = 'sprites/terrain/normandy-details.webp?v=1';
+  }
+  function detail(g, name, x, y, w, h) {
+    if (!details) return false;
+    g.drawImage(details, ...cuts[name], x, y, w, h);
+    return true;
+  }
   function disc(g, r, color) {
     g.fillStyle = color;
     g.beginPath();
@@ -582,6 +604,7 @@
   // Paint once for the harbor tile cache. Radial masonry, gallery rail,
   // lantern and copper roof all share the beam's world-space centre.
   function lighthouse(g, x, y, r) {
+    if (detail(g, 'beacon', x - r, y - r, 2 * r, 2 * r)) return;
     g.save();
     g.translate(x, y);
     g.scale(r, r);
@@ -624,7 +647,16 @@
     return true;
   }
   function cobbles(g) {
-    if (!stones) {
+    if (textured && !pavingRequest) {
+      pavingRequest = new Image();
+      pavingRequest.onload = () => {
+        if (pavingRequest.naturalWidth !== 512 || pavingRequest.naturalHeight !== 512) return;
+        granite = tileable(pavingRequest);
+        materialRevision++;
+      };
+      pavingRequest.src = 'sprites/terrain/normandy-setts.webp?v=1';
+    }
+    if (!granite && !stones) {
       stones = surface(512, 512);
       const p = stones.getContext('2d');
       p.fillStyle = '#393934';
@@ -647,7 +679,7 @@
     return patternFromStone(g);
   }
   function patternFromStone(g) {
-    const pat = g.createPattern(stones, 'repeat');
+    const pat = g.createPattern(granite || stones, 'repeat');
     if (!pat || !pat.setTransform) return '#827e75';
     pat.setTransform({ a: 0.012, d: 0.012, b: 0, c: 0, e: 0, f: 0 });
     return pat;
@@ -748,7 +780,9 @@
         g.stroke();
       }
       for (const sign of [-1, 1]) {
-        for (let k = 0; k < 10; k++) {
+        if (details) {
+          detail(g, 'canvas', -2.5, sign * 6 - 1.5, 5, 3);
+        } else for (let k = 0; k < 10; k++) {
           g.fillStyle = k % 2 ? '#ded0ac' : sign < 0 ? '#853b32' : '#395851';
           g.fillRect(-2.5 + k * 0.5, sign * 6 - 1.5, 0.51, 3);
         }
@@ -769,7 +803,9 @@
     );
     for (const [extra, color] of [
       [5.2, '#564e42'],
-      [4.8, winter ? '#c3c5be' : '#a39a89'],
+      ...(granite && s >= 3
+        ? [[4.8, stone], [4.8, winter ? '#e7edf1ba' : '#e1cda66b']]
+        : [[4.8, winter ? '#c3c5be' : '#a39a89']]),
       [0.5, '#463f38'],
       [0, stone],
       [0, wetStone]
@@ -789,6 +825,9 @@
       g.save();
       g.translate(x, -z);
       g.rotate(Math.atan2(z - v, u - x));
+      if (!tram && length > 24 && s >= 8 && !winter) {
+        detail(g, 'drain', length * 0.41, w / 2 - 1.38, 1.15, 1.15);
+      }
       if (tram)
         for (const d of [-2.4, -1, 1, 2.4]) {
           g.fillStyle = '#262523';
@@ -881,13 +920,19 @@
           }
         }
       }
-      g.fillStyle = '#726c60';
+      g.fillStyle = granite && s >= 4 ? pavement : '#726c60';
       for (const rd of map.roads) {
         const [[x, z], [x2, z2]] = rd.pts;
         g.fillRect(x - 6, -z2 - 6, x2 - x + 12, z2 - z + 12);
       }
       const offset = map.scenery.dz || 0;
       g.fillRect(233, -267 - offset, 34, 34);
+      if (granite && s >= 4) {
+        g.fillStyle = winter ? '#dce3e78c' : '#362c204d';
+        for (const { pts: [[x, z], [x2, z2]] } of map.roads) {
+          g.fillRect(x - 6, -z2 - 6, x2 - x + 12, z2 - z + 12);
+        }
+      }
       for (const rd of map.roads) {
         const [[x, z], [x2, z2]] = rd.pts;
         paving(x - 5, z - 5, x2 - x + 10, z2 - z + 10);
@@ -953,6 +998,7 @@
     blockRequest.src = 'sprites/terrain/normandy-blocks.webp?v=1';
   }
   function flue(g, x, y, r) {
+    if (detail(g, 'stack', x - r, y - r, 2 * r, 2 * r)) return;
     g.save();
     g.translate(x, y);
     disc(g, r, '#3f362f');
@@ -980,6 +1026,7 @@
         for (let j = 0; j < count; j++) {
           g.fillStyle = j % 3 ? '#819095' : '#697776';
           const y = -h + ((j + 0.07) * 2 * h) / count;
+          if (detail(g, 'glass', x + span * 0.1, y, span * 0.32, (1.84 * h) / count)) continue;
           g.fillRect(x + span * 0.1, y, span * 0.32, (1.84 * h) / count);
           g.fillStyle = '#d6e5d855';
           g.fillRect(x + span * 0.1, y, span * 0.04, (1.84 * h) / count);
@@ -1011,6 +1058,7 @@
       for (let i = 0; i < 1 + (building.x % 3); i++) {
         const x = (i * 3 - 3) * u,
           y = -0.52 * h;
+        if (detail(g, 'glass', x, y, u * 1.8, u * 1.6)) continue;
         g.fillStyle = '#302d2bbd';
         g.fillRect(x, y, u * 1.8, u * 1.6);
         g.fillStyle = '#99afad';
@@ -1034,7 +1082,12 @@
     g.fillRect(-half, -1.08 * s, 2 * half, 2.19 * s);
     g.fillStyle = ink;
     g.fillRect(-half + 0.09 * s, -s, 2 * half - 0.18 * s, 2 * s);
-    for (let i = 0; i < 16; i++) {
+    if (details) {
+      g.save();
+      g.scale(1, b.shopSide);
+      for (let i = 0; i < 3; i++) detail(g, 'canvas', -half + i * 2 * half / 3, 0.52 * s, 2 * half / 3, 0.53 * s);
+      g.restore();
+    } else for (let i = 0; i < 16; i++) {
       g.fillStyle = i % 2 ? '#e2d4a9' : ink;
       g.fillRect(-half + (i * half) / 8, b.shopSide > 0 ? 0.61 * s : -s, half / 8, 0.39 * s);
     }
@@ -1448,6 +1501,8 @@
     air,
     prepare,
     panes,
+    detail,
+    materialRevision: () => materialRevision,
     works,
     townRoof,
     frontage,

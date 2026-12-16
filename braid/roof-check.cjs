@@ -5,6 +5,18 @@ const vm = require('node:vm');
 const landscape = require('./landscapes.js');
 const env = vm.createContext({URLSearchParams, location:{search:'?terrainArt=normandy'}});
 vm.runInContext(fs.readFileSync(require.resolve('./climate.js'),'utf8'),env);
+const painted = vm.createContext({
+  URLSearchParams, location:{search:'?terrainArt=normandy'},
+  Image: class {
+    set src(path) {
+      assert.match(path,/normandy-details/);
+      this.naturalWidth=this.naturalHeight=1254;
+      this.onload();
+    }
+  }
+});
+vm.runInContext(fs.readFileSync(require.resolve('./climate.js'),'utf8'),painted);
+assert.equal(painted.BraidClimate.materialRevision(),1);
 let stacks=0;
 for (const kind of ['port','station','urban-village','urban-town','metropolitan']) {
   for (const seed of [1,7,17,42]) {
@@ -15,6 +27,12 @@ for (const kind of ['port','station','urban-village','urban-town','metropolitan'
       let centre, count=0;
       const g={
         save(){},restore(){},fillRect(){},beginPath(){},fill(){},rotate(){},
+        drawImage(sheet,sx,sy,sw,sh,x,y,width,height){
+          if (sx!==431) return; // Skip roof lights.
+          assert.equal(width,height);
+          this.translate(x+width/2,y+height/2);
+          this.arc(0,0,width/2);
+        },
         translate(x,y){ centre=[x,y]; count++; },
         arc(x,y,r){
           assert.equal(x,0);
@@ -28,6 +46,10 @@ for (const kind of ['port','station','urban-village','urban-town','metropolitan'
       };
       env.BraidClimate.works(g,b,w,h);
       assert.equal(count,kind==='station' ? 2 : 1);
+      const fallbackCount=count;
+      count=0;
+      painted.BraidClimate.works(g,b,w,h);
+      assert.equal(count,fallbackCount);
       stacks+=count;
     }
   }

@@ -8,10 +8,11 @@ const Terrain = require('./terrain.js');
 const read = name => fs.readFileSync(require.resolve('./' + name + '.js'), 'utf8');
 async function run() {
   const images = {};
-  for (const asset of ['terrain-normandy', 'normandy-grass', 'normandy-earth', 'normandy-village',
+  for (const asset of ['normandy-details', 'normandy-setts', 'terrain-normandy', 'normandy-grass', 'normandy-earth', 'normandy-village',
     'normandy-wheat', 'normandy-seasons', 'normandy-crossings', 'normandy-town', 'normandy-port', 'normandy-blocks','normandy-regions','normandy-life']) {
     images[asset] = await loadImage(require.resolve('./sprites/terrain/' + asset + '.webp'));
   }
+  const compare = process.env.TEXTURE_SAMPLE;
   const roofs = process.env.ROOF_SAMPLE;
   const life = process.env.LIFE_SAMPLE;
   const urban = process.env.URBAN_SAMPLE;
@@ -23,7 +24,13 @@ async function run() {
   const lab = read('lab');
   let i = 0;
   const port = process.env.PORT_SAMPLE, blocks = process.env.BLOCK_SAMPLE;
-  for (const [kind, x, z, scale, settings] of roofs ? [
+  for (const [kind, x, z, scale, settings] of compare ? [
+    ['port',238,48,62,'light=dusk'],
+    ['station',70,239.9,70,'light=noon'],
+    ['port',242,112,61,'light=noon']
+  ].flatMap(([kind,x,z,s,settings])=>[
+    [kind,x,z,s,settings+'&textures=0'], [kind,x,z,s,settings]
+  ]) : roofs ? [
     ['station',70,233,32,'light=noon'],
     ['port',238,48,49,'light=dusk'],
     ['port',242,112,26,'light=noon'],
@@ -158,6 +165,7 @@ async function run() {
     assert.equal(Boolean(climate.portReady()), kind === 'port' || !!map.scenery.urban);
     assert.equal(Boolean(climate.blocksReady()), kind === 'station' || !!map.scenery.urban);
     if (life) assert.ok(dressing.ready());
+    if (compare) assert.equal(climate.materialRevision()>0, i%2===1);
     const clock = regions && i===5 ? 3.1 : 3;
     const frame = paint(clock);
     assert.ok(!frame.equals(fallback));
@@ -168,6 +176,6 @@ async function run() {
     i++;
     await new Promise(resolve => setImmediate(resolve));
   }
-  if (roofs || life || urban || regions || blocks || port || process.env.LANDSCAPE_SAMPLE) fs.writeFileSync(roofs || life || urban || regions || blocks || port || process.env.LANDSCAPE_SAMPLE, sheet.toBuffer('image/png'));
+  if (compare || roofs || life || urban || regions || blocks || port || process.env.LANDSCAPE_SAMPLE) fs.writeFileSync(compare || roofs || life || urban || regions || blocks || port || process.env.LANDSCAPE_SAMPLE, sheet.toBuffer('image/png'));
 }
 run().catch(err => { console.error(err); process.exitCode = 1; });
