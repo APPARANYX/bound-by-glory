@@ -53,7 +53,7 @@
   var EDGES = { top: 'edgeTop', right: 'edgeRight', bottom: 'edgeBottom', left: 'edgeLeft' },
     open = null;
   function setDrawer(name) {
-    if (!mobile) return;
+    if (!mobile || (name && root.classList.contains('clean-screen'))) return;
     if (name === open) name = null;
     open = name;
     for (var k in EDGES) {
@@ -75,6 +75,15 @@
         b.addEventListener('click', function () {
           setDrawer(k);
         });
+    });
+    var cleanScreen = el('cleanScreen');
+    cleanScreen.addEventListener('click', function () {
+      var hide = !root.classList.contains('clean-screen');
+      closeDrawer();
+      touchRelease();
+      cancelRun();
+      root.classList.toggle('clean-screen', hide);
+      cleanScreen.setAttribute('aria-label', hide ? 'Show UI' : 'Hide UI');
     });
     var scrim = el('drawerScrim');
     if (scrim) scrim.addEventListener('click', closeDrawer);
