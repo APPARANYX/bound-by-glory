@@ -164,3 +164,20 @@ pack); new generator packs in `Assets/soldiers/new/` are gitignored. Only the `.
 
 
 Mounted soldiers keep camera-distance mesh LOD updates while the seat owns their animation pose; approaching the truck restores the full mesh just as it does for infantry. Crew sight exempts only the boarded observer's own truck envelope. Other trucks and static cover still occlude sight. Dismount processes any free occupied exit independently and uses reachable flank/front assembly space when the usual rear line is obstructed. Fully blocked exits remain seated until safe space opens.
+
+**Prone crawl takes are one-leg strokes; use the mirror cycle (2026-12-15, BRAID #980).** The two prone
+crawl clips the battle binds (`53-fbx-clip-table.js` `proneForward`, `proneBackward`) each drive one leg
+only. Measured in the FBX curves themselves: `Moving Forward While In Prone Position` swings the right
+knee 94° against the left's 17°; `Moving Backward In Prone Position With Rifle` swings the left 124° against
+the right's 17°. Each file's whole take is that one stroke (AnimationStack 0-2.33 s and 0-1.875 s), so
+playing it on its own loop shows a man pushing with one leg. The crop, the bake range and the
+distance-to-frame mapping are not at fault. `battle/fbx-mirror-cycle.js`
+(`BattleFbxMirrorCycle.build(clip, soldier._fbx, BABYLON)`) turns such a take into a full alternating cycle:
+the take, then its mirror (hips reflected through his centre plane, legs swapped and reflected with a
+rest-pose correction, spine re-expressed so the upper body and right-handed rifle are unchanged, a
+crossfade where the two meet). The result is twice as long with twice the stride at the same ground speed.
+BRAID's sprite sheets are baked with it (`tools/sprite-baker/library.js` `mirrorCycle: true`, and
+`braid/sprites/rifleman/*/prone-crawl.webp` and `prone-back.webp` rev 3 / 2). The 3D battle does not call it
+yet. To use it there, load the file with the FBX modules and call `build` once per model on the retargeted
+`proneForward` / `proneBackward` clips of a freshly created soldier (rest pose), then bind the returned clip
+in their place.

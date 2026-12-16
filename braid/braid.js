@@ -177,6 +177,9 @@
     this.player = -1;
     this.playerThrow = null;
     this.playerSteady = false;
+    this.playerFast = false; // the played man crawling fast (Run held prone, mobile.js)
+    this.playerRoll = null; // the played man rolling prone: where the roll takes him now (mobile.js ?proneRoll=1)
+    this.playerEvenCrawl = false; // the played man's backward prone crawl at his forward pace (mobile.js)
     this.smokeResolvedAt = new Float64Array(cap);
     this.lastDirective = new Array(cap); // sender and issue time of the last directive obeyed
     this.reports = new Array(cap);
@@ -1579,7 +1582,8 @@
     this.i.move[i] = 1;
     this.f.intentX[i] = x;
     this.f.intentZ[i] = z;
-    this.i.moveMode[i] = mode === 'dash' ? 2 : mode === 'crawl' ? 0 : 1;
+    /* 'slow' (3) is the played man's walk (playerGait): only the player's input asks for it. */
+    this.i.moveMode[i] = mode === 'dash' ? 2 : mode === 'crawl' ? 0 : mode === 'slow' ? 3 : 1;
   };
   /* World feedback: a local destination can be repaired or rejected, but
      this must never rewrite a newer intent or the squad's original task. */
@@ -1685,6 +1689,12 @@
     I.fire[i] = p.fire === 3 ? 3 : 0;
     I.target[i] = -1;
     this.playerSteady = !!p.steady;
+    this.playerFast = !!p.fast;
+    this.playerEvenCrawl = !!p.evenCrawl;
+    this.playerRoll =
+      p.roll && isFinite(p.roll.x) && isFinite(p.roll.z) && isFinite(p.roll.ux) && isFinite(p.roll.uz)
+        ? { x: +p.roll.x, z: +p.roll.z, ux: +p.roll.ux, uz: +p.roll.uz }
+        : null;
     /* A throw stands until the world has thrown it (one grenade fewer) or
        1.5 s pass: a press seen between two ticks is not lost. */
     if (p.throwAt)
@@ -1741,7 +1751,7 @@
     out.move = !!I.move[i];
     out.x = this.f.intentX[i];
     out.z = this.f.intentZ[i];
-    out.mode = ['crawl', 'walk', 'dash'][I.moveMode[i]];
+    out.mode = ['crawl', 'walk', 'dash', 'slow'][I.moveMode[i]];
     out.stance = ['stand', 'crouch', 'prone'][I.stance[i]];
     out.heading = this.f.heading[i];
     out.aim = I.hasAim[i] ? this.f.aimHeading[i] : null;
@@ -1764,6 +1774,9 @@
     out.avoid = I.move[i] ? this.avoidPts[i] || null : null;
     out.direct = i === this.player; // the player steers: no route planned round walls for him
     out.steady = out.direct && this.playerSteady; // and steadies his aim (LT)
+    out.fast = out.direct && this.playerFast; // and crawls fast (Run held, prone)
+    out.evenCrawl = out.direct && this.playerEvenCrawl; // and crawls backward as fast as forward
+    out.roll = out.direct ? this.playerRoll : null; // and rolls, toward this point
     return out;
   };
 
@@ -1844,6 +1857,9 @@
     this.player = -1;
     this.playerThrow = null;
     this.playerSteady = false;
+    this.playerFast = false;
+    this.playerRoll = null;
+    this.playerEvenCrawl = false;
     this.plans = [];
     this.rushWait = null;
     this.trail = null;

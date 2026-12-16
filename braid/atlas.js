@@ -14,13 +14,23 @@
     ON = !!m,
     ALL_ROLES = !!(m && /all/i.test(m[1])),
     BASE = 'sprites/rifleman/',
+    ATLAS_REV = 4, // atlas.json's cache tag: up by one with every export that changes it
     RIFLEMAN = 0,
+    MEDIC = 4,
+    /* ?playerGait=0 restores the old controls, so the renderer goes back to its old reading too: the world's
+       body.gait and body.steady (published for the played man) are ignored, and he is drawn from his speed
+       and aim like everyone else (review #968, #969). */
+    PLAYER_GAIT = !/[?&]playerGait=(0|false|off)(&|$)/i.test(search),
     MIN_PX = 11; // the procedural figure's floor (sprites.js FLOOR_PX): a man never shrinks below an icon
   var atlas = null,
     loading = false,
     images = Object.create(null),
     deathPool = null;
   var FACTION = ['us', 'ge'];
+  // Strafe sectors (tools/sprite-baker/library.js SECTOR), and the per-man sector kept for hysteresis.
+  var SECTOR_NAME = { 1: 'fwd-right', 2: 'right', 3: 'back-right', 5: 'back-left', 6: 'left', 7: 'fwd-left' },
+    HYST = (8 * Math.PI) / 180,
+    sectors = Object.create(null);
   /* Why a living man was left to the procedural figure, counted (read by the gates: BraidAtlas.stats). */
   var stats = {
     drawn: 0,
@@ -36,7 +46,7 @@
   function load() {
     if (!ON || atlas || loading || typeof fetch === 'undefined') return;
     loading = true;
-    fetch(BASE + 'atlas.json')
+    fetch(BASE + 'atlas.json?v=' + ATLAS_REV)
       .then(function (r) {
         return r.ok ? r.json() : null;
       })
@@ -57,7 +67,7 @@
     if (!im) {
       im = images[key] = new Image();
       im.decoding = 'async';
-      im.src = BASE + c.file;
+      im.src = BASE + c.file + (c.rev > 1 ? '?v=' + c.rev : ''); // export.mjs: rev goes up when a sheet changes
     }
     return im.complete && im.naturalWidth ? { clip: c, img: im } : null;
   }
@@ -70,45 +80,142 @@
     return Math.atan2(Math.sin(a), Math.cos(a));
   }
 
+  /* Prone, the drawn body turns at most PRONE_TURN rad/s: setting off sideways, stopping from a turned crawl or
+     going from a backward to a forward crawl, he comes round on the ground instead of in one frame. */
+  var proneFacing = Object.create(null),
+    PRONE_TURN = 4.5;
+  function proneTurn(id, want, now) {
+    var f = proneFacing[id];
+    if (!f || now == null || f.at == null || now < f.at || now - f.at > 0.5) {
+      proneFacing[id] = { a: want, at: now };
+      return want;
+    }
+    var gap = wrap(want - f.a),
+      max = PRONE_TURN * (now - f.at),
+      a = Math.abs(gap) <= max ? want : f.a + (gap > 0 ? max : -max);
+    proneFacing[id] = { a: a, at: now };
+    return a;
+  }
+
+  /* The played man standing up to sprint (mobile.js riseAt / riseDur): this stance change is drawn over the
+     battle's own stand-up time, sped up, not the quick 0.3 / 0.65 s everyone else takes. Only the change the
+     world made for that rise (taken within RISE_TAKE s of the request) counts, so a stale mark never slows a
+     later one. */
+  var RISE_TAKE = 0.3,
+    RISE_HOLD = 0.25,
+    RISE_SPLIT = 1.8 / 1.35 / (1.8 / 1.35 + 1.1 / 1.5); // prone to stand: the share spent getting to a crouch
+  function riseOf(body) {
+    return body.riseDur > 0 &&
+      body.riseAt != null &&
+      body.stance === 'stand' &&
+      body.stanceAt >= body.riseAt - 1e-9 &&
+      body.stanceAt <= body.riseAt + RISE_TAKE
+      ? { dur: body.riseDur }
+      : null;
+  }
+
   /* Which clip and frame a living man shows. Null: leave him to the procedural figure. */
   function choose(body, now) {
     var stance = body.stance || 'stand',
       pre = stance === 'stand' ? '' : stance + '-';
+    /* The played man rolling prone (mobile.js ?proneRoll=1: rollAt / rollDur / rollSide / rollHeading): the roll
+       played by time from its start, facing the way he faced. The world carries his body along the roll, so
+       the frame is drawn on his hips (hips: true), not on the clip's start point. */
+    if (
+      stance === 'prone' &&
+      body.rollAt != null &&
+      body.rollDur > 0 &&
+      now != null &&
+      now >= body.rollAt &&
+      now < body.rollAt + body.rollDur
+    )
+      return {
+        name: 'prone-roll-' + (body.rollSide === 'left' ? 'left' : 'right'),
+        p: (now - body.rollAt) / body.rollDur,
+        face: body.rollHeading,
+        hips: true
+      };
     if (body.stanceFrom && body.stanceAt != null && body.stanceFrom !== stance && now != null) {
       var tname = body.stanceFrom + '-to-' + stance,
-        dur = stance === 'prone' || body.stanceFrom === 'prone' ? 0.65 : 0.3,
+        rise = riseOf(body),
+        dur = rise ? rise.dur : stance === 'prone' || body.stanceFrom === 'prone' ? 0.65 : 0.3,
         p = (now - body.stanceAt) / dur;
-      if (p >= 0 && p < 1) return { name: tname, p: p };
+      if (p >= 0 && p < 1) return { name: tname, p: p, rise: !!rise };
+      // Up, and the world has not set him off yet (a tick behind): the stand-up's last frame, not a flash of idle.
+      if (rise && !body.moving && p >= 1 && (p - 1) * dur < RISE_HOLD)
+        return { name: tname, p: 0.9999, rise: true };
     }
     if (body.moving) {
+      /* Which way he steps against the way his body faces (heading: the world turns him toward his aim when
+         fighting, toward his way otherwise), in eight 45-degree sectors clockwise from forward. A sector is
+         kept until he is 8 degrees past its edge, so a man walking on a sector boundary does not flicker
+         between two sheets. */
       var v = Math.hypot(body.vx || 0, body.vz || 0),
-        h = body.heading || 0,
-        back = v > 0.05 && (Math.sin(h) * body.vx + Math.cos(h) * body.vz) / v < -0.3;
+        sec = 0;
+      if (v > 0.05) {
+        var rel = wrap(Math.atan2(body.vx, body.vz) - (body.heading || 0)),
+          q = rel / (Math.PI / 4),
+          prev = sectors[body.id];
+        sec = ((Math.round(q) % 8) + 8) % 8;
+        if (prev != null && prev !== sec) {
+          var d = Math.abs(wrap(rel - (prev * Math.PI) / 4));
+          if (d < Math.PI / 8 + HYST) sec = prev;
+        }
+        sectors[body.id] = sec;
+      }
+      /* The played man's gait comes from his input (world body.gait, playerGait), not from his speed, which
+         wavers at the edges (terrain, stress, a blown sprint): one sheet for as long as he holds one gait. */
+      var gait = PLAYER_GAIT ? body.gait : null,
+        fam =
+          stance === 'prone'
+            ? sec >= 3 && sec <= 5
+              ? 'prone-back'
+              : 'prone-crawl'
+            : stance === 'crouch'
+              ? gait
+                ? gait === 'sprint' || gait === 'blown'
+                  ? 'crouch-run'
+                  : 'crouch-walk'
+                : v > 2.2
+                  ? 'crouch-run'
+                  : 'crouch-walk'
+              : gait
+                ? gait === 'sprint' && sec === 0
+                  ? 'sprint'
+                  : gait === 'walk'
+                    ? 'walk'
+                    : 'run'
+                : v > 4.6 && sec === 0
+                  ? 'sprint'
+                  : v > 2.4
+                    ? 'run'
+                    : 'walk';
+      /* The played man steadying his aim while he walks: the rifle shouldered over the walk (aim-walk sheets,
+         the 3D battle's own aim-over-walk blend), in his sector. */
+      if (PLAYER_GAIT && body.steady && stance !== 'prone' && (fam === 'walk' || fam === 'crouch-walk'))
+        fam = stance === 'crouch' ? 'crouch-aim-walk' : 'aim-walk';
       var name =
-        stance === 'prone'
-          ? back
-            ? 'prone-back'
-            : 'prone-crawl'
-          : stance === 'crouch'
-            ? back
-              ? 'crouch-walk-back'
-              : v > 2.2
-                ? 'crouch-run'
-                : 'crouch-walk'
-            : back
-              ? v > 2.4
-                ? 'run-back'
-                : 'walk-back'
-              : v > 4.6
-                ? 'sprint'
-                : v > 2.4
-                  ? 'run'
-                  : 'walk';
-      return { name: name, travel: body.travel || 0 };
+        stance === 'prone' || fam === 'sprint'
+          ? fam
+          : sec === 0
+            ? fam
+            : sec === 4
+              ? fam + '-back'
+              : fam + '-' + SECTOR_NAME[sec];
+      /* Prone there is no sideways crawl: moving to his side he crawls the way he goes, his body turned to it,
+         so the sprite never slides sideways under a forward crawl. Backing off on a diagonal he crawls
+         backward with his feet the way he goes. */
+      var face = null;
+      if (stance === 'prone' && v > 0.05 && sec !== 0 && sec !== 4)
+        face = sec === 3 || sec === 5 ? Math.atan2(-body.vx, -body.vz) : Math.atan2(body.vx, body.vz);
+      return { name: name, travel: body.travel || 0, face: face };
     }
     if (body.reload > 0) return { name: pre + 'reload', reload: body.reload };
     if (body.flash > 0) return { name: pre + 'fire', p: 0.1 };
     if (stance === 'prone') return { name: 'prone-idle', t: now || 0 };
+    // The played man: his aim pose only while he steadies it (body.steady), his idle otherwise.
+    if (PLAYER_GAIT && (body.steady === true || body.steady === false))
+      return { name: body.steady ? pre + 'aim' : pre + 'idle', t: now || 0 };
     var aiming = body.aimHeading != null && Math.abs(wrap(body.aimHeading - (body.heading || 0))) < 0.6;
     return { name: aiming ? pre + 'aim' : pre + 'idle', t: now || 0 };
   }
@@ -133,13 +240,14 @@
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(facing);
-    if (root) ctx.translate(-root[0] * f, -root[1] * f);
+    if (root && !s.hips) ctx.translate(-root[0] * f, -root[1] * f);
     if (s.half) ctx.drawImage(s.img, r[0] / 2, r[1] / 2, r[2] / 2, r[3] / 2, -w / 2, -w / 2, w, w);
     else ctx.drawImage(s.img, r[0], r[1], r[2], r[3], -w / 2, -w / 2, w, w);
     ctx.restore();
   }
   function usable(body) {
-    return ON && atlas && (ALL_ROLES || body.role === RIFLEMAN) && FACTION[body.side];
+    // The medic stays procedural (Ivan 2026-12-15): unarmed, and the battle has no unarmed or treating clips.
+    return ON && atlas && body.role !== MEDIC && (ALL_ROLES || body.role === RIFLEMAN) && FACTION[body.side];
   }
 
   /* Stance changes the library has no single clip for go through crouch: the first half of the change plays
@@ -151,15 +259,29 @@
   function resolve(fac, ch) {
     var parts = CHAIN[ch.name];
     if (!parts) return { name: ch.name, ch: ch };
-    var second = ch.p >= 0.5;
+    // A stand-up to sprint splits the time as the battle's two clips do; any other change half and half.
+    var cut = ch.rise ? RISE_SPLIT : 0.5,
+      second = ch.p >= cut;
     return {
       name: parts[second ? 1 : 0],
-      ch: { name: parts[second ? 1 : 0], p: second ? ch.p * 2 - 1 : ch.p * 2 }
+      ch: { name: parts[second ? 1 : 0], p: second ? (ch.p - cut) / (1 - cut) : ch.p / cut }
     };
   }
   /* Climbing a trench edge (body.climb, 0.6 s in, 1.0 s out): he goes over in a crouch (prone stays prone),
      and grows or shrinks between the trench scale and full size, as the procedural figure does. */
   var TRENCH = 0.9;
+  /* On-screen size (Ivan 2026-12-15, #905 7738715061): the baked man is drawn at the procedural figure's
+     visible size, not at true metres. Measured at the same scale, stance, facing and unit (tools: body
+     pixels after a 6 cm opening, so the rifle barrel does not count; US and GE averaged), the procedural body
+     covers 1.53x the baked one's linear size standing, 1.22x crouched and 1.14x prone. ?atlasTrue=1 draws true
+     metres for comparison. Pivot, root offset, shadow and muzzle all scale with it; collision and the
+     selection ring are untouched. */
+  var SIZE = /[?&]atlasTrue=1\b/.test(search)
+    ? { stand: 1, crouch: 1, prone: 1 }
+    : { stand: 1.53, crouch: 1.22, prone: 1.14 };
+  function sizeOf(stance) {
+    return SIZE[stance] || SIZE.stand;
+  }
   function climbOf(body, now) {
     var c = body.climb;
     if (!c || now == null || now >= c.until || now < c.from) return null;
@@ -189,8 +311,12 @@
       r = resolve(fac, ch),
       s = sheet(fac, r.name),
       mul = (body.build || 1) * (cl ? cl.mul : body.inTrench ? TRENCH : 1),
+      base = mul,
       facing = !body.moving && body.aimHeading != null ? body.aimHeading : body.heading || 0,
       F = atlas.factions[fac];
+    if (ch && ch.face != null) facing = ch.face;
+    if (/^prone-/.test(r.name)) facing = proneTurn(body.id, facing, now);
+    else if (proneFacing[body.id]) delete proneFacing[body.id];
     if (!F.clips[r.name]) {
       stats.absent++;
       stats.absentNames[r.name] = (stats.absentNames[r.name] || 0) + 1;
@@ -199,7 +325,11 @@
       /* The shadow follows the pose: during a stance change, the stance he is nearer to. */
       var tm = /^(\w+)-to-(\w+)$/.exec(r.name),
         st0 = tm ? (r.ch.p < 0.5 ? tm[1] : tm[2]) : b.stance || 'stand';
-      var out = { s: s, k: pick(s.clip, r.ch), facing: facing, mul: mul, stance: st0 };
+      var size = tm
+        ? sizeOf(tm[1]) + (sizeOf(tm[2]) - sizeOf(tm[1])) * Math.max(0, Math.min(1, r.ch.p))
+        : sizeOf(b.stance || 'stand');
+      if (ch.hips) s.hips = true;
+      var out = { s: s, k: pick(s.clip, r.ch), facing: facing, mul: base * size, size: size, stance: st0 };
       last[body.id] = out;
       return out;
     }
@@ -208,9 +338,19 @@
     stats.pending++;
     var st = b.stance || 'stand',
       idle = sheet(fac, st === 'stand' ? 'idle' : st + '-idle');
-    if (idle) return { s: idle, k: 0, facing: facing, mul: mul, stance: st, held: true };
+    if (idle) return { s: idle, k: 0, facing: facing, mul: base * sizeOf(st), stance: st, held: true };
     var l = last[body.id];
-    if (l) return { s: l.s, k: l.k, facing: facing, mul: mul, stance: l.stance, held: true };
+    // The held frame keeps its stance size, but takes his build, trench and climb scale as they are now.
+    if (l)
+      return {
+        s: l.s,
+        k: l.k,
+        facing: facing,
+        mul: base * l.size,
+        size: l.size,
+        stance: l.stance,
+        held: true
+      };
     stats.fellBack++; // nothing baked ready for him yet: the procedural figure, this frame only
     return null;
   }
@@ -234,6 +374,27 @@
         t.img = bm;
       });
     return t;
+  }
+  /* His muzzle flash at the baked rifle's muzzle (the sheet records it per frame), in the procedural flash's
+     colour and size. */
+  function flash(ctx, fr, x, y, scale) {
+    var c = fr.s.clip,
+      m = c.muzzle && c.muzzle[fr.k];
+    if (!m) return;
+    var f = (Math.max(scale, MIN_PX / 2.6) / atlas.pxPerMetre) * fr.mul,
+      root = (c.root && c.root[fr.k]) || [0, 0],
+      u = Math.max(scale, MIN_PX / 2.6);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(fr.facing);
+    ctx.translate((m[0] - root[0]) * f, (m[1] - root[1]) * f);
+    ctx.fillStyle = '#ffe6a1';
+    ctx.beginPath();
+    ctx.moveTo(-0.07 * u, 0);
+    ctx.lineTo(0, -0.42 * u);
+    ctx.lineTo(0.07 * u, 0);
+    ctx.fill();
+    ctx.restore();
   }
   function drawShadow(ctx, fr, x, y, scale, solid) {
     var sh = SH[fr.stance] || SH.stand,
@@ -260,7 +421,7 @@
     } else
       blit(
         ctx,
-        { clip: fr.s.clip, img: silhouette(fr.s).img, half: true },
+        { clip: fr.s.clip, img: silhouette(fr.s).img, half: true, hips: fr.s.hips },
         fr.k,
         x + off * 0.8,
         y + off,
@@ -290,6 +451,7 @@
     if (layer !== 'body') drawShadow(ctx, fr, x, y, scale, solid);
     if (layer !== 'shadow') {
       blit(ctx, fr.s, fr.k, x, y, scale, fr.facing, fr.mul);
+      if (body.flash > 0) flash(ctx, fr, x, y, scale);
       stats.drawn++;
     }
     return true;
@@ -320,6 +482,8 @@
       'crouch-fire',
       'prone-fire'
     ];
+    // ?proneRoll=1 (mobile.js): the two rolls too, so the first press never waits for its sheet.
+    if (/[?&]proneRoll=(1|on|true)(&|$)/i.test(search)) core.push('prone-roll-left', 'prone-roll-right');
     FACTION.forEach(function (f) {
       core.forEach(function (n) {
         sheet(f, n);
@@ -368,7 +532,7 @@
       y,
       scale,
       body.heading || 0,
-      (body.build || 1) * (body.inTrench ? 0.9 : 1)
+      (body.build || 1) * (body.inTrench ? 0.9 : 1) * sizeOf('prone')
     );
     return true;
   }
@@ -378,6 +542,10 @@
   return {
     on: ON,
     stats: stats,
+    /* Read-only, for gates: the sheet name a living man would show now (no draw, no load). */
+    clipFor: function (body, now) {
+      return atlas ? resolve(FACTION[body.side], choose(body, now)).name : null;
+    },
     load: load,
     figure: figure,
     drawCorpse: drawCorpse,

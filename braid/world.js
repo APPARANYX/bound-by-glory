@@ -1195,7 +1195,11 @@
         mode: it.mode,
         stance: it.stance,
         move: it.move,
-        direct: it.direct
+        direct: it.direct,
+        // the played man's crawl pace and roll (player-only; false / 0 for everyone else) go with the goal
+        fast: it.fast,
+        roll: it.roll,
+        evenCrawl: it.evenCrawl
       };
     }
     /* Nobody stands inside a wall: settle a body onto the nearest open ground. */
@@ -1822,7 +1826,16 @@
       // Out of breath, a sprint is a stumbling jog.
       var dash = (b.stamina == null || b.stamina > 0.02 ? 4.7 : 2.4) * (b.dashMul || 1);
       // His own pace (VARIETY, MEDIC_KIT): 1 for everyone otherwise.
-      var speed = it.mode === 'dash' ? dash : (it.mode === 'crawl' ? 1.15 : 2.8) * (b.speedMul || 1);
+      /* playerGait: the played man walks ('slow', 1.5 m/s, the rifle walk clip's own pace), runs ('walk',
+         2.8 m/s, the pace everyone moves at) or sprints ('dash'). Only the player's input asks for 'slow'. */
+      var speed =
+        it.mode === 'dash'
+          ? dash
+          : (it.mode === 'crawl'
+              ? 1.15 * (it.fast ? PLAYER_FAST_CRAWL : 1)
+              : it.mode === 'slow'
+                ? PLAYER_WALK
+                : 2.8) * (b.speedMul || 1);
       if (it.stance === 'crouch') speed *= 0.74;
       if (it.stance === 'prone') speed *= 0.42;
       speed *= terrain.moveCost(b.x, b.z);
@@ -1831,13 +1844,19 @@
       if (b.climb && time < b.climb.until) speed = Math.min(speed, b.climb.dir === 'out' ? 0.9 : 1.4);
       if (b.legHits) speed *= b.legHits > 1 ? 0.35 : 0.6; // a leg wound: he limps
       if (b.dragging) speed = Math.min(speed, 0.9); // hauling a man by his harness
+      /* The played man rolling prone (it.roll, only his input sets it): this tick's pace is what is left to the
+         roll's point now (at most 4 m/s: the 1.0 s roll's steepest 0.1 s is about 2.3 m/s, so the cap never
+         cuts the path on open ground), through the same walls. Never back: past it, he waits. */
+      if (it.roll)
+        speed = clamp(((it.roll.x - b.x) * it.roll.ux + (it.roll.z - b.z) * it.roll.uz) / dt, 0, 4);
       var dir = { x: dx / d, z: dz / d };
 
       /* Personal space: local repulsion, no central formation solver. Not
          over the last 3 m to a place in a room: men stand a window apart
          there, and the push kept him off his post. Hard separation still
          keeps bodies apart. */
-      var all = b.arriveTol < 0.9 && d < 3 ? [] : bodyList(b.side, true),
+      // A roll keeps its line: no spacing push (hard separation still keeps bodies apart).
+      var all = (b.arriveTol < 0.9 && d < 3) || it.roll ? [] : bodyList(b.side, true),
         /* cornerSqueeze: a man posted in a doorway (a clearer at its inner
            point) or standing at a hedge's end pushed every comrade who came
            to pass him back off the door or the corner, into the wall, and
@@ -1878,7 +1897,7 @@
          him instead, to one side, keeping the side he picked. */
       var gdx = dx / d,
         gdz = dz / d;
-      if (dir.x * gdx + dir.z * gdz < 0.3) {
+      if (!it.roll && dir.x * gdx + dir.z * gdz < 0.3) {
         if (!b.passSide) b.passSide = b.idx % 2 ? 1 : -1;
         var ps = b.passSide * 1.2,
           cs = Math.cos(ps),
@@ -1891,13 +1910,21 @@
          away while he keeps his rifle on the enemy is slower. */
       var face = b.heading || 0,
         off = Math.abs(angleDiff(face, Math.atan2(dir.x, dir.z)));
-      speed *= off < 0.8 ? 1 : 1 - 0.45 * Math.min(1, (off - 0.8) / (Math.PI - 0.8));
+      // A roll goes square to his facing by design: its pace is the clip's.
+      /* it.evenCrawl (the played man only, mobile.js): crawling prone straight back (within 22.5 degrees of
+         directly behind, the backward crawl sector) he keeps his forward pace; sideways and diagonals as before. */
+      var evenBack = it.evenCrawl && it.stance === 'prone' && off >= Math.PI - Math.PI / 8;
+      if (!it.roll && !evenBack)
+        speed *= off < 0.8 ? 1 : 1 - 0.45 * Math.min(1, (off - 0.8) / (Math.PI - 0.8));
 
       var step = Math.min(speed * dt, d);
       // Keep the chosen passing side through an obstacle encounter. The old
       // hemisphere-dependent bias flipped abruptly when heading crossed east/west.
       var bias = b.avoidSide || (b.idx % 2 ? 1 : -1);
-      var angles = [0, bias * 0.6, -bias * 0.6, bias * 1.15, -bias * 1.15, bias * 1.55, -bias * 1.55];
+      // A roll only goes straight: blocked, it stops there (no sliding round the obstacle).
+      var angles = it.roll
+        ? [0]
+        : [0, bias * 0.6, -bias * 0.6, bias * 1.15, -bias * 1.15, bias * 1.55, -bias * 1.55];
       var want = null,
         overDowned = false;
       /* Round a man lying wounded if any step clears him; boxed in (a
@@ -1996,7 +2023,12 @@
        blown. Lying still he gets his breath back in about 3 s; standing or
        crouched a little slower; walking or crawling slowly. A leg wound tires
        him faster. The world owns the number; the AI decides what to do. */
-    var SPRINT_SECONDS = 7;
+    var SPRINT_SECONDS = 7,
+      PLAYER_WALK = 1.5, // m/s (playerGait 'slow')
+      /* The played man crawling with Run held (Ivan 2026-12-15, it.fast: only his input sets it): 1.5x the crawl,
+         in every direction. Stamina is the crawl's as before; the crawl sheet follows distance, so it plays
+         1.5x as fast with no extra speed-up. */
+      PLAYER_FAST_CRAWL = 1.5;
     function breathe(b, it, speed, dt) {
       var s = b.stamina == null ? 1 : b.stamina;
       if (it.move && it.mode === 'dash' && speed > 3) s -= (dt / SPRINT_SECONDS) * (b.legHits ? 1.5 : 1);
@@ -2132,7 +2164,8 @@
          rounds (no target, turned off it, a friend in the lane) ends it. */
       if (b.burstLeft && b.burstAt < time - dt * 1.5) endBurst(b);
       var playerDash = it.fire === 3 && it.move && it.mode === 'dash',
-        heldAuto = it.fire === 3 && !playerDash && b.reload <= 0 && b.ammo > 0 && b.weapon && playerAuto(b.weapon);
+        heldAuto =
+          it.fire === 3 && !playerDash && b.reload <= 0 && b.ammo > 0 && b.weapon && playerAuto(b.weapon);
       // Only a continuous, eligible trigger hold carries a round's fractional tick.
       if (!heldAuto && b.playerAutoAt !== undefined) b.playerAutoAt = undefined;
       if (!it.fire || b.reload > 0 || b.ammo <= 0 || b.role === ROLE.medic) return;
@@ -2391,7 +2424,16 @@
       weaponStat(b).shots++;
       if (!quiet) rt.noise(b.x, b.z, b.side, 145, true);
       effects.push({ kind: 'shot', x: b.x, z: b.z, tx: tx, tz: tz, side: b.side, from: b.id, life: 0.09 });
-      var fireSound = { kind: 'fire', x: b.x, z: b.z, tx: tx, tz: tz, side: b.side, role: b.role, from: b.idx };
+      var fireSound = {
+        kind: 'fire',
+        x: b.x,
+        z: b.z,
+        tx: tx,
+        tz: tz,
+        side: b.side,
+        role: b.role,
+        from: b.idx
+      };
       if (audioDelay) fireSound.delay = audioDelay;
       sound(fireSound);
       if (b.ammo <= 0) {
@@ -3551,6 +3593,22 @@
         var stepLen = Math.hypot(b.x - b.previous.x, b.z - b.previous.z);
         b.travel = (b.travel || 0) + stepLen;
         breathe(b, it, stepLen / dt, dt);
+        /* playerGait: the gait the played man asked for, for the renderer (presentation reads it; the AI never
+           does). Out of breath a sprint is the stumbling jog the speed above already gives: 'blown'. */
+        b.gait =
+          b.idx === rt.player && it.move && b.moving
+            ? it.mode === 'dash'
+              ? b.stamina == null || b.stamina > 0.02
+                ? 'sprint'
+                : 'blown'
+              : it.mode === 'slow'
+                ? 'walk'
+                : it.mode === 'crawl'
+                  ? 'crawl'
+                  : 'run'
+            : null;
+        // playerGait: whether the played man is steadying his aim (LT / right mouse), for the renderer.
+        b.steady = b.idx === rt.player ? !!it.steady : null;
         dripBlood(b);
         fireBody(b, it, dt);
         if (it.throw) throwGrenade(b, it);

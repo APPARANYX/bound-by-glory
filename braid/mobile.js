@@ -121,6 +121,48 @@
     PAN_PRECISION = 0.28;
   // Player mode (main game constants): look rate and its share while aiming, the move point ahead.
   var PLAYER = !/[?&]player=(0|false|off)(&|$)/i.test(location.search),
+    /* playerGait (Ivan 2026-12-15): no Run walks (1.5 m/s), hold Run runs (2.8 m/s, today's pace), tap then
+       hold Run sprints (4.7 m/s). Blown in a sprint he settles to a run, and sprints again only from a fresh
+       tap-and-hold once he has his breath back (REARM). ?playerGait=0: Run sprints, no Run is 2.8 m/s, as before. */
+    PLAYER_GAIT = !/[?&]playerGait=(0|false|off)(&|$)/i.test(location.search) && !!window.BraidRunGesture,
+    /* Stand to sprint (Ivan 2026-12-15): a fresh sprint gesture while crouched or prone stands him up first, in
+       place, over the battle's own stand-up (battle/core-runtime.js BattlePostureTiming: prone to crouch 1.8 s
+       at 1.35x, crouch to stand 1.1 s at 1.5x) played RISE_RATE times faster; he sprints once upright if Run is
+       still held and his breath allows. ?riseRate=<x> tunes the speed-up (1.5 to start). */
+    RISE_RATE = (function () {
+      var m = /[?&]riseRate=([0-9.]+)/.exec(location.search),
+        v = m ? +m[1] : 1.5;
+      return v >= 0.5 && v <= 4 ? v : 1.5;
+    })(),
+    RISE = {
+      crouch: 1.1 / 1.5 / RISE_RATE,
+      prone: (1.8 / 1.35 + 1.1 / 1.5) / RISE_RATE
+    },
+    /* Prone rolls (Ivan 2026-12-15, ?proneRoll=1, player only): Q / D-pad left rolls him left, E / D-pad right
+       right, one press one roll, from a settled prone. The clips (tools/sprite-baker/library.js: Rolling Left
+       While Aiming Rifle, Rifle Prone Rolling Right) carry his hips sideways along LAT, metres at 24 even steps
+       over dur (the US bake; GE within 0.03 m), compressed to 1.0 s: the clip's 24 frames play across it and
+       the travel is the clip's own. The world moves him there through its own movement and walls
+       (it.roll: the point on that path now), so a wall stops the roll short; the clip plays to its end.
+       The roll is drawn only by the sprite atlas (?spriteAtlas=1): with the atlas off the procedural figure
+       shows the world's sideways move and no roll. */
+    PRONE_ROLL = PLAYER && /[?&]proneRoll=(1|on|true)(&|$)/i.test(location.search),
+    ROLL = {
+      right: {
+        dur: 1, // Ivan 2026-12-15 (#980): every roll takes exactly 1.0 game second (authored 3.27 s)
+        lat: [
+          0.01, 0.02, 0.04, 0.09, 0.17, 0.26, 0.35, 0.42, 0.48, 0.52, 0.57, 0.62, 0.68, 0.74, 0.82, 0.89,
+          0.96, 1.01, 1.03, 1.03, 1.03, 1.02, 1.02, 1.02
+        ]
+      },
+      left: {
+        dur: 1, // authored 2.5 s
+        lat: [
+          0.01, 0.06, 0.14, 0.23, 0.31, 0.38, 0.45, 0.5, 0.55, 0.61, 0.7, 0.82, 0.93, 1.0, 1.04, 1.09, 1.14,
+          1.17, 1.17, 1.16, 1.14, 1.12, 1.11, 1.12
+        ]
+      }
+    },
     PLAYER_LOOK_RATE = 2.2,
     PLAYER_ADS_SENSITIVITY = 0.18,
     PLAYER_MOVE_AHEAD = 6,
@@ -129,12 +171,18 @@
       ? 'Xbox controller connected · LS pan · triggers zoom · A select · X run / pause · Menu play a soldier'
       : 'Xbox controller connected · LS pan · triggers zoom · A select · View panels · Menu run',
     PLAYER_PAD_HINT =
-      'Xbox: LS move · L3 run · RS aim · LT steady · RT fire · RB grenade · A prone · B crouch · X dress / drag · Menu tap next / hold controls · View exit',
+      'Xbox: LS move · hold L3 run · tap then hold L3 sprint · RS aim · LT steady · RT fire · RB grenade · A prone · B crouch · X dress / drag · Menu tap next / hold controls · View exit',
     FPS_PAD_HINT =
-      'Xbox: LS forward / strafe · L3 run · RS turn · LT steady · RT fire · RB grenade (RS up / down: range) · A prone · B crouch · X dress / drag · D-pad view reach · Menu next · View exit',
+      'Xbox: LS forward / strafe · hold L3 run · tap then hold L3 sprint · RS turn · LT steady · RT fire · RB grenade (RS up / down: range) · A prone · B crouch · X dress / drag · D-pad view reach · Menu next · View exit',
     DESK_HINT =
-      'Keys: WASD move · Shift run · mouse turn (click the map to take it, Esc gives it back) · left fire · right steady · wheel view reach · G grenade · C crouch · Z prone · F dress / drag · P next · V exit',
+      'Keys: WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn (click the map to take it, Esc gives it back) · left fire · right steady · wheel view reach · G grenade · C crouch · Z prone · F dress / drag · P next · V exit',
     TURN_LEAD = 0.5; // rad: how far his turn may run ahead of his body (he turns slowest lying down)
+  // ?proneRoll=1: the roll keys in the controls toast.
+  if (PRONE_ROLL) {
+    DESK_HINT += ' · Q / E roll (prone)';
+    PLAYER_PAD_HINT += ' · D-pad left / right roll (prone)';
+    FPS_PAD_HINT += ' · D-pad left / right roll (prone)';
+  }
   // The player camera: the top-down FPS view turns the controls with him (lab.js playerCamera).
   function fpsCam(c) {
     return !!(c.playerCamera && c.playerCamera() === 'fps');
@@ -243,8 +291,30 @@
       placeCross();
     }
     // Player mode takes the pad and the desktop together; otherwise the pad drives the camera.
+    // The pad is polled: its L3 edges are found here, once a frame.
+    if (c && PLAYER && playing && pl && pl.gesture) {
+      var l3 = !!pad && value(pad, 10) > 0.5;
+      if (pl.padHold) {
+        // After a cancel an L3 still held stays dead until it is let go (review #970): no new press from it.
+        if (!l3) pl.padHold = false;
+        pl.padRun = false;
+      } else {
+        if (l3 && !pl.padRun) runPress();
+        else if (!l3 && pl.padRun) runRelease();
+        pl.padRun = l3;
+      }
+    }
     if (c && PLAYER && playing)
-      stepPlayer(c, mergeInput(pad ? padInput(pad, now) : null, deskInput()), dt, now);
+      stepPlayer(
+        c,
+        mergeInput(
+          mergeInput(pad ? padInput(pad, now) : null, deskInput()),
+          TOUCH_PLAYER ? touchInput() : null
+        ),
+        dt,
+        now
+      );
+    if (TOUCH_PLAYER) showTouch();
     else if (c && pad) stepPad(c, pad, dt, now);
     if (pad) remember(pad);
     deskClear();
@@ -356,7 +426,10 @@
       shots: null,
       pulseAt: 0,
       hp: null,
-      lostAt: null
+      lostAt: null,
+      gesture: PLAYER_GAIT ? window.BraidRunGesture.create() : null,
+      padRun: false,
+      padHold: false
     };
   }
   function startPlayer(c, id, fromDesk) {
@@ -367,19 +440,33 @@
     }
     var P = c.player();
     playing = true;
+    touchRelease(); // a new soldier: nothing held over from the last one
     pl = freshPlayer(P ? P.body.side : 0);
     pl.battle = P ? P.battle : null;
     showCross(false);
-    toast(got + ' · ' + (fromDesk ? DESK_HINT : fpsCam(c) ? FPS_PAD_HINT : PLAYER_PAD_HINT), 4200);
+    toast(
+      got +
+        ' · ' +
+        (fromDesk === 'touch'
+          ? TOUCH_HINT
+          : fromDesk
+            ? DESK_HINT
+            : fpsCam(c)
+              ? FPS_PAD_HINT
+              : PLAYER_PAD_HINT),
+      4200
+    );
     return true;
   }
   function stopPlayer(c, why) {
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
     desk.fire = desk.aim = false;
     if (pl && pl.adsZoomed) c.zoom(1 / ADS_ZOOM);
+    letGo();
     c.release();
     playing = false;
     pl = null;
+    touchRelease();
     toast(why || 'Camera · Menu to play a soldier again', 1600);
   }
   // Main game playerRumble: dual-rumble where the pad has it, swallowed where it does not.
@@ -406,6 +493,8 @@
       skip: false,
       prone: false,
       crouch: false,
+      rollLeft: false, // ?proneRoll=1: Q / D-pad left, a press (not a hold)
+      rollRight: false, // E / D-pad right
       selector: false,
       grenade: false,
       care: false,
@@ -431,6 +520,8 @@
     inp.next = menuTap(pad, now);
     inp.skip = inp.prone = pressed(pad, 0);
     inp.crouch = pressed(pad, 1);
+    inp.rollLeft = pressed(pad, 14);
+    inp.rollRight = pressed(pad, 15);
     inp.selector = pressed(pad, 3);
     inp.grenade = pressed(pad, 5);
     inp.care = pressed(pad, 2);
@@ -477,6 +568,8 @@
       if (nx) {
         if (pl.adsZoomed) c.zoom(1 / ADS_ZOOM);
         var keep = pl.battle;
+        letGo();
+        touchRelease();
         pl = freshPlayer(pl.side);
         pl.battle = keep;
         toast(nx + ' · yours', 1200);
@@ -500,6 +593,8 @@
           got = c.next(side);
         if (got) {
           var kept = pl.battle;
+          letGo();
+          touchRelease();
           pl = freshPlayer(side);
           pl.battle = kept;
           toast(got + ' · yours', 1400);
@@ -511,13 +606,85 @@
       rt = P.battle.rt,
       aiming = inp.aiming,
       firing = inp.firing,
-      run = inp.run && !aiming;
+      run = inp.run && !aiming,
+      gait = run ? 'sprint' : 'run'; // ?playerGait=0: today's two paces
+    // The gesture is fed by the press and release events themselves (runPress / runRelease), so a quick tap
+    // between two frames still counts.
+    if (pl.gesture) gait = pl.gesture.gait(m.stamina, aiming);
+    /* The frame a tap-then-hold becomes a sprint (the gesture's own edge, after a blown or not-yet-rearmed
+       press has been demoted to a run): the only moment a stand-up to sprint may start. A sprint already held
+       never starts one, so C or Z during a sprint, or during the rise, keeps the stance asked for. */
+    var mode = pl.gesture ? pl.gesture.state() : null,
+      freshSprint = mode === 'sprint' && pl.modeWas !== 'sprint';
+    pl.modeWas = mode;
     if (pl.hp != null && m.hp < pl.hp - 0.5) rumble(pad, 230, 0.85, 0.65); // hit
     pl.hp = m.hp;
+    pl.body = m; // the body his rise and roll marks are on (letGo clears them when he leaves it)
+
+    /* Prone roll (?proneRoll=1): a press of Q / E (D-pad left / right) from a settled prone rolls him one roll
+       sideways, square to the way he faces. While it lasts he keeps his facing, and stance keys, the stand-up
+       to a sprint, the trigger and grenades wait; a held key never rolls again (presses only). The body carries
+       rollAt / rollDur / rollSide / rollHeading for the renderer only; the world reads only it.roll. */
+    var bt = P.battle.time;
+    if (pl.roll && (m.stance !== 'prone' || bt < pl.roll.at || bt >= pl.roll.at + pl.roll.dur)) endRoll(m);
+    if (
+      !pl.roll &&
+      PRONE_ROLL &&
+      inp.rollLeft !== inp.rollRight &&
+      pl.stance === 2 &&
+      m.stance === 'prone' &&
+      !pl.rise &&
+      (m.stanceAt == null || bt - m.stanceAt >= 0.65)
+    ) {
+      var side = inp.rollRight ? 'right' : 'left',
+        h = m.heading || 0;
+      pl.roll = {
+        at: bt,
+        dur: ROLL[side].dur,
+        lat: ROLL[side].lat,
+        // his right, square to his facing (forward is (sin h, cos h)); a left roll goes the other way
+        ux: Math.cos(h) * (side === 'right' ? 1 : -1),
+        uz: -Math.sin(h) * (side === 'right' ? 1 : -1),
+        x0: m.x,
+        z0: m.z,
+        h: h
+      };
+      m.rollAt = bt;
+      m.rollDur = pl.roll.dur;
+      m.rollSide = side;
+      m.rollHeading = h;
+    }
+    var rolling = !!pl.roll;
+    if (rolling) {
+      inp.prone = inp.crouch = inp.grenade = false;
+      freshSprint = false;
+      firing = false;
+    }
 
     // Stance: A / Z prone, B / C crouch, each a toggle back to standing (main game).
     if (inp.prone) pl.stance = pl.stance === 2 ? 0 : 2;
     if (inp.crouch) pl.stance = pl.stance === 1 ? 0 : 1;
+    /* Stand to sprint: on a fresh sprint gesture (freshSprint), from crouched or prone. He holds his place while
+       he gets up (the stand-up is drawn in place), then the gesture decides: still held with breath, a sprint;
+       let go or cancelled, a walk. Another stance key during the rise ends it there, and he keeps that stance
+       until a new tap-then-hold. The body carries riseAt / riseDur for the renderer only (atlas.js,
+       sprites.js); the world never reads them. */
+    if (pl.rise && (pl.stance !== 0 || bt < pl.rise.at)) endRise(m);
+    if (!pl.rise && PLAYER_GAIT && freshSprint && gait === 'sprint' && pl.stance !== 0) {
+      var riseDur = RISE[pl.stance === 2 ? 'prone' : 'crouch'];
+      pl.rise = { at: bt, dur: riseDur };
+      m.riseAt = bt;
+      m.riseDur = riseDur;
+      pl.stance = 0;
+    }
+    var rising = false;
+    if (pl.rise) {
+      // Up once the world has him standing and the stand-up has played from when it took his stance.
+      rising =
+        m.stance !== 'stand' || m.stanceAt == null || bt < Math.max(m.stanceAt, pl.rise.at) + pl.rise.dur;
+      if (!rising) endRise(m);
+      else gait = 'walk'; // no sprint until he is upright
+    }
     if (inp.selector) toast('No fire selector on this weapon', 900);
     // RB / G: a grenade ready, or put back. A trigger held when it is chosen must be let go first.
     if (inp.grenade) {
@@ -585,7 +752,7 @@
       mz = inp.mz,
       ml = Math.sqrt(mx * mx + mz * mz),
       move = null;
-    if (ml > 0.05) {
+    if (ml > 0.05 && !rising) {
       var k = PLAYER_MOVE_AHEAD / Math.max(ml, 1e-6),
         wx = mx,
         wz = mz;
@@ -597,7 +764,7 @@
       move = {
         x: m.x + wx * k,
         z: m.z + wz * k,
-        mode: pl.stance === 2 ? 'crawl' : run ? 'dash' : 'walk'
+        mode: pl.stance === 2 ? 'crawl' : gait === 'sprint' ? 'dash' : gait === 'run' ? 'walk' : 'slow'
       };
     }
 
@@ -626,8 +793,49 @@
     if (!fps && pl.grenade && inp.range)
       pl.grenadeDist = Math.max(5, Math.min(40, pl.grenadeDist + inp.range));
     var aim = pl.aim != null ? pl.aim : firing || pl.grenade ? m.heading || 0 : null;
+    /* Rolling: his facing held, and a move square to it toward the point on the clip's path 0.1 s ahead. The
+       world takes each tick's pace from what is left to that point (it.roll), so a slow frame never carries
+       him past the path; against a wall it stops him, and the clip still plays out. */
+    var rollTo = null;
+    if (rolling) {
+      var R = pl.roll,
+        lat = function (t) {
+          // the clip's lateral offset at t s (frame k ends at (k + 1) / 24 of the clip), 0 at its start
+          var f = (Math.max(0, Math.min(R.dur, t)) / R.dur) * R.lat.length - 1;
+          if (f < 0) return R.lat[0] * (f + 1);
+          var i = Math.min(R.lat.length - 2, Math.floor(f));
+          return R.lat[i] + (R.lat[i + 1] - R.lat[i]) * Math.min(1, f - i);
+        },
+        to = lat(bt - R.at + 0.1);
+      rollTo = { x: R.x0 + R.ux * to, z: R.z0 + R.uz * to, ux: R.ux, uz: R.uz };
+      aim = R.h;
+      move = { x: m.x + R.ux * PLAYER_MOVE_AHEAD, z: m.z + R.uz * PLAYER_MOVE_AHEAD, mode: 'crawl' };
+    }
 
-    var p = { move: move, aim: aim, stance: pl.stance, fire: 0, treat: -1, drag: -1 },
+    /* Fast crawl (Ivan 2026-12-15): prone with Run held (Shift, L3 or touch Run; a held sprint too), he crawls
+       1.5x as fast in every direction (world PLAYER_FAST_CRAWL). Steadying his aim, or getting up to a
+       sprint, he does not. ?playerGait=0: the crawl as before. */
+    var fast =
+      PLAYER_GAIT &&
+      !!move &&
+      !rolling &&
+      pl.stance === 2 &&
+      !rising &&
+      (gait === 'run' || gait === 'sprint');
+    /* Backward prone crawl at the forward crawl's pace (Ivan 2026-12-15, #980): the world's facing penalty is
+       waived for his straight-back crawl only (it.evenCrawl). ?playerGait=0: the penalty as before. */
+    var evenCrawl = PLAYER_GAIT && !!move && !rolling && pl.stance === 2;
+    var p = {
+        move: move,
+        aim: aim,
+        stance: pl.stance,
+        fire: 0,
+        treat: -1,
+        drag: -1,
+        fast: fast,
+        roll: rollTo,
+        evenCrawl: evenCrawl
+      },
       view = { aim: aim, long: aiming, grenade: null };
     if (pl.grenade) {
       var gh = aim != null ? aim : m.heading || 0;
@@ -713,6 +921,207 @@
     var t = ev.target && ev.target.tagName;
     return t === 'INPUT' || t === 'SELECT' || t === 'TEXTAREA';
   }
+  /* The Run gesture cleared with no release (focus or pointer lock lost, a touch cancelled): no tap arms a
+     sprint, and the next frame starts from nothing held. */
+  function cancelRun() {
+    if (pl && pl.gesture) {
+      pl.gesture.cancel();
+      pl.padRun = false;
+      pl.padHold = true; // an L3 held through the cancel must be released before it counts again
+    }
+    touch.run = false;
+  }
+  /* Leaving his man (exit, the next soldier, his man down): a rise or roll in progress ends with him, so no
+     render mark stays on a body the player no longer drives (review #979). */
+  function letGo() {
+    if (pl && pl.body) {
+      endRise(pl.body);
+      endRoll(pl.body);
+      pl.body = null;
+    }
+  }
+  // The roll is over (played out, or he is no longer prone): the renderer's marks go with it.
+  function endRoll(m) {
+    if (pl) pl.roll = null;
+    if (m) m.rollAt = m.rollDur = m.rollSide = m.rollHeading = undefined;
+  }
+  // The stand-up to a sprint is over (upright, or another stance asked for): the renderer's marks go with it.
+  function endRise(m) {
+    if (pl) pl.rise = null;
+    if (m) m.riseAt = m.riseDur = undefined;
+  }
+  /* Run press and release edges, from the events (keydown without repeat, pointerdown / up) or the pad's
+     polled L3, on the page clock. */
+  function runPress() {
+    if (playing && pl && pl.gesture) pl.gesture.press(performance.now());
+  }
+  function runRelease() {
+    if (playing && pl && pl.gesture) pl.gesture.release(performance.now());
+  }
+
+  /* ---- touch player (playerGait): Play, a move stick, Run, Exit ----
+     On a touch screen (html.mobile, or ?touchPlayer=1 to try it with a mouse) a Play button takes a soldier.
+     Playing: drag the stick (left) to move, hold Run (right) to run, tap then hold Run to sprint, the same
+     gesture as Shift and L3, fed by the same press edges. A cancelled touch (the system took it), the page
+     losing focus or being hidden, Exit and a change of soldier all clear Run without a release. */
+  var TOUCH_HINT = 'stick moves · hold Run to run · tap then hold Run to sprint · Exit gives him back';
+  var TOUCH_PLAYER = PLAYER && (mobile || /[?&]touchPlayer=1\b/.test(location.search)),
+    touch = { run: false, mx: 0, mz: 0, stickId: null, runId: null, ui: null };
+  function touchInput() {
+    var inp = blankInput();
+    inp.run = touch.run;
+    inp.mx = touch.mx;
+    inp.mz = touch.mz;
+    return inp;
+  }
+  function touchControls() {
+    if (!TOUCH_PLAYER || touch.ui) return;
+    var mk = function (id, css, text) {
+      var b = document.createElement('div');
+      b.id = id;
+      b.textContent = text || '';
+      b.style.cssText =
+        'position:fixed;z-index:40;touch-action:none;user-select:none;-webkit-user-select:none;' +
+        'display:flex;align-items:center;justify-content:center;font:600 14px sans-serif;color:#f5e6ad;' +
+        'background:rgba(20,26,20,.55);border:1px solid rgba(245,230,173,.6);' +
+        css;
+      document.body.appendChild(b);
+      return b;
+    };
+    var pad = 'env(safe-area-inset-bottom, 0px)';
+    var ui = (touch.ui = {
+      play: mk(
+        'touchPlay',
+        'right:16px;bottom:calc(16px + ' + pad + ');padding:10px 16px;border-radius:8px;',
+        'Play'
+      ),
+      exit: mk(
+        'touchExit',
+        'left:16px;top:calc(12px + env(safe-area-inset-top, 0px));padding:8px 12px;border-radius:8px;',
+        'Exit'
+      ),
+      stick: mk(
+        'touchStick',
+        'left:18px;bottom:calc(18px + ' + pad + ');width:132px;height:132px;border-radius:50%;'
+      ),
+      knob: null,
+      run: mk(
+        'touchRun',
+        'right:22px;bottom:calc(30px + ' + pad + ');width:92px;height:92px;border-radius:50%;',
+        'Run'
+      )
+    });
+    ui.knob = document.createElement('div');
+    ui.knob.style.cssText =
+      'position:absolute;left:41px;top:41px;width:50px;height:50px;border-radius:50%;background:rgba(245,230,173,.55);pointer-events:none;';
+    ui.stick.appendChild(ui.knob);
+    var stop = function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    };
+    ui.play.addEventListener('pointerdown', function (ev) {
+      stop(ev);
+      var c = lab();
+      if (c && !playing) startPlayer(c, null, 'touch');
+      showTouch();
+    });
+    ui.exit.addEventListener('pointerdown', function (ev) {
+      stop(ev);
+      var c = lab();
+      if (c && playing) stopPlayer(c);
+      showTouch();
+    });
+    var stickAt = function (ev) {
+      var r = ui.stick.getBoundingClientRect(),
+        R = r.width / 2,
+        dx = (ev.clientX - (r.left + R)) / R,
+        dz = (ev.clientY - (r.top + R)) / R,
+        l = Math.hypot(dx, dz);
+      if (l > 1) {
+        dx /= l;
+        dz /= l;
+      }
+      touch.mx = Math.abs(dx) < 0.12 ? 0 : dx;
+      touch.mz = Math.abs(dz) < 0.12 ? 0 : -dz;
+      ui.knob.style.transform = 'translate(' + dx * 41 + 'px,' + dz * 41 + 'px)';
+    };
+    var stickEnd = function (ev) {
+      if (ev.pointerId !== touch.stickId) return;
+      touch.stickId = null;
+      touch.mx = touch.mz = 0;
+      ui.knob.style.transform = '';
+    };
+    ui.stick.addEventListener('pointerdown', function (ev) {
+      stop(ev);
+      if (touch.stickId != null) return;
+      touch.stickId = ev.pointerId;
+      try {
+        ui.stick.setPointerCapture(ev.pointerId);
+      } catch (e) {}
+      stickAt(ev);
+    });
+    ui.stick.addEventListener('pointermove', function (ev) {
+      if (ev.pointerId === touch.stickId) stickAt(ev);
+    });
+    ui.stick.addEventListener('pointerup', stickEnd);
+    ui.stick.addEventListener('pointercancel', stickEnd);
+    ui.stick.addEventListener('lostpointercapture', stickEnd);
+    // Run: one finger; up is a release (a tap if short), cancel is a cancel (never a tap).
+    ui.run.addEventListener('pointerdown', function (ev) {
+      stop(ev);
+      if (touch.runId != null) return;
+      touch.runId = ev.pointerId;
+      try {
+        ui.run.setPointerCapture(ev.pointerId);
+      } catch (e) {}
+      touch.run = true;
+      runPress();
+      ui.run.style.background = 'rgba(245,230,173,.35)';
+    });
+    var runOff = function (cancelled) {
+      return function (ev) {
+        if (ev.pointerId !== touch.runId) return;
+        touch.runId = null;
+        ui.run.style.background = 'rgba(20,26,20,.55)';
+        if (cancelled) cancelRun();
+        else {
+          touch.run = false;
+          runRelease();
+        }
+      };
+    };
+    ui.run.addEventListener('pointerup', runOff(false));
+    ui.run.addEventListener('pointercancel', runOff(true));
+    ui.run.addEventListener('lostpointercapture', function (ev) {
+      // Capture lost with the finger still down counts as a cancel; after a normal up it is already off.
+      if (ev.pointerId === touch.runId) runOff(true)(ev);
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) {
+        touchRelease();
+        cancelRun();
+      }
+    });
+    showTouch();
+  }
+  function touchRelease() {
+    touch.stickId = touch.runId = null;
+    touch.mx = touch.mz = 0;
+    touch.run = false;
+    if (touch.ui) {
+      touch.ui.knob.style.transform = '';
+      touch.ui.run.style.background = 'rgba(20,26,20,.55)';
+    }
+  }
+  function showTouch() {
+    if (!touch.ui) return;
+    touch.ui.play.style.display = playing ? 'none' : 'flex';
+    touch.ui.exit.style.display =
+      touch.ui.stick.style.display =
+      touch.ui.run.style.display =
+        playing ? 'flex' : 'none';
+  }
+
   function deskInput() {
     var inp = blankInput(),
       k = desk.keys,
@@ -722,6 +1131,8 @@
     inp.skip = !!(e[' '] || e.enter);
     inp.prone = !!e.z;
     inp.crouch = !!e.c;
+    inp.rollLeft = !!e.q;
+    inp.rollRight = !!e.e;
     inp.selector = !!e.b;
     inp.grenade = !!e.g;
     inp.care = !!e.f;
@@ -756,8 +1167,14 @@
         }
         if (!playing) return;
         if ('wasd'.indexOf(key) >= 0 && key.length === 1) desk.keys[key] = true;
-        else if (key === 'shift') desk.keys.shift = true;
-        else if (('pvzcbgf '.indexOf(key) >= 0 && key.length === 1) || key === 'enter') {
+        else if (key === 'shift') {
+          if (!ev.repeat && !desk.keys.shift) runPress();
+          desk.keys.shift = true;
+        } else if (
+          ('pvzcbgf '.indexOf(key) >= 0 && key.length === 1) ||
+          key === 'enter' ||
+          (PRONE_ROLL && (key === 'q' || key === 'e'))
+        ) {
           if (!ev.repeat) desk.edges[key] = true;
         } else return;
         ev.preventDefault();
@@ -766,17 +1183,22 @@
     );
     window.addEventListener('keyup', function (ev) {
       var key = (ev.key || '').toLowerCase();
+      if (key === 'shift' && desk.keys.shift) runRelease();
       delete desk.keys[key];
     });
     window.addEventListener('blur', function () {
       desk.keys = Object.create(null);
       desk.fire = desk.aim = false;
+      touchRelease(); // the stick and Run fingers are let go too, not only Run (review #970)
+      cancelRun();
     });
     document.addEventListener('pointerlockchange', function () {
       if (!locked()) {
         // Esc gave the mouse back: nothing stays held (main clears the keys too).
         desk.fire = desk.aim = false;
         desk.keys = Object.create(null);
+        touchRelease();
+        cancelRun(); // a key held when the pointer went: no release, so no tap arms a sprint
       }
     });
     document.addEventListener('mousemove', function (ev) {
@@ -940,6 +1362,11 @@
     setTimeout(fillScreenInfo, 0);
   }
 
+  if (TOUCH_PLAYER) {
+    if (document.body) touchControls();
+    else document.addEventListener('DOMContentLoaded', touchControls);
+  }
+
   // For automated checks, real-device diagnostics and the console.
   window.braidMobile = {
     mobile: mobile,
@@ -955,6 +1382,9 @@
     },
     playerState: function () {
       return pl;
+    },
+    touch: function () {
+      return { on: TOUCH_PLAYER, run: touch.run, mx: touch.mx, mz: touch.mz };
     }
   };
 })();
