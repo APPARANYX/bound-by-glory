@@ -194,6 +194,7 @@
        at once: the shade there thins away in wisps, the thin mist first and
        the thick banks last, over about a second. ?shadeWisp=0: at once. */
     SHADE_WISP = !/[?&]shadeWisp=(0|false|off)(&|$)/i.test(location.search),
+    CLOUD_EDGE = !/[?&]cloudEdge=(0|false|off)(&|$)/i.test(location.search),
     // mistAlpha (Ivan 2026-12-14): the shade half see-through in the mist's gaps. ?mistAlpha=0: opaque throughout.
     MIST_ALPHA = !/[?&]mistAlpha=(0|false|off)(&|$)/i.test(location.search),
     MIST_OPACITY = 0.9,
@@ -2209,7 +2210,8 @@
     { tile: 41, vx: 1.6, vz: -0.25, alpha: 0.16 }
   ];
   // gain: times each layer's alpha (1 for the mist itself; more for mistAlpha's mask, where 0.46 is the two layers' full sum).
-  function drawDriftFog(g, M, gain) {
+  function drawDriftFog(g, M, gain, layers) {
+    layers = layers || FOG_LAYERS;
     var tile = cloudTile(),
       N = tile.width,
       p0 = toScreen(0, 0),
@@ -2221,8 +2223,8 @@
     g.save();
     g.imageSmoothingEnabled = true;
     g.fillStyle = pat;
-    for (var k = 0; k < FOG_LAYERS.length; k++) {
-      var L = FOG_LAYERS[k],
+    for (var k = 0; k < layers.length; k++) {
+      var L = layers[k],
         dx = (L.vx * t) % L.tile,
         dz = (L.vz * t) % L.tile,
         u = L.tile / N; // metres a texel
@@ -2244,6 +2246,39 @@
       g.fillRect(cx - r, cz - r, 2 * r, 2 * r);
     }
     g.restore();
+  }
+  // A broken fringe outside the soft mask. Four taps in ground directions,
+  // longer downwind, with the same moving cloud banks as the shade. Only
+  // add opacity, never punch a hole in the mask or feed the fringe back.
+  var EDGE_LAYERS = [
+    { tile: 32, vx: 0.9, vz: 0.35, alpha: 1 },
+    { tile: 15, vx: 1.6, vz: -0.25, alpha: 0.52 }
+  ];
+  function cloudEdge(name, soft, M, spread) {
+    var w = soft.width,
+      h = soft.height,
+      fringe = lowCanvas(name + 'Fringe', w, h),
+      g = fringe.getContext('2d'),
+      angle = fps.rot - Math.atan2(FOG_LAYERS[0].vz, FOG_LAYERS[0].vx),
+      dx = Math.cos(angle) * spread * LOW,
+      dy = Math.sin(angle) * spread * LOW;
+    g.globalCompositeOperation = 'lighter';
+    g.globalAlpha = 0.58;
+    g.drawImage(soft, dx, dy);
+    g.globalAlpha = 0.46;
+    g.drawImage(soft, -dx * 0.75, -dy * 0.75);
+    g.drawImage(soft, -dy * 0.65, dx * 0.65);
+    g.drawImage(soft, dy * 0.65, -dx * 0.65);
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+    var clouds = lowCanvas(name + 'Clouds', w, h);
+    drawDriftFog(clouds.getContext('2d'), M, 1, EDGE_LAYERS);
+    g.globalCompositeOperation = 'destination-in';
+    g.drawImage(clouds, 0, 0);
+    g.drawImage(clouds, 0, 0); // Square the density to break up the fringe between banks.
+    g.globalCompositeOperation = 'source-over';
+    g.drawImage(soft, 0, 0);
+    return fringe;
   }
   /* shadeWisp: last frame's shade, kept on the ground: redrawn where that
      ground is on the screen now (the world-to-screen map of then, undone,
@@ -2375,7 +2410,9 @@
       else if (sh) polys.push(sh);
     }
     if (!polys.length && !inside && !tails.length) return;
-    var M = featherPx() * 2, // margin past the screen, so the feather does not fade at its edge
+    var cloud = CLOUD_EDGE && SHADE_LOOK && SHADE_FOG,
+      radius = featherPx() * (cloud ? 1.55 : 1),
+      M = radius * (cloud ? 3.5 : 2), // margin past the screen, so the feather does not fade at its edge
       w = Math.ceil((VW + 2 * M) * LOW),
       h = Math.ceil((VH + 2 * M) * LOW),
       mask = lowCanvas('shadeMask', w, h),
@@ -2428,7 +2465,10 @@
       g.closePath();
       g.fill();
     }
-    var soft = blurLow(mask, lowCanvas('shadeTmp', w, h), lowCanvas('shadeSoft', w, h), featherPx() * LOW),
+    // Accumulating a blurred mask makes even its faint edge opaque after
+    // a few frames. Keep the trail on the ground, then feather exactly once.
+    var history = cloud && SHADE_WISP ? wispMask(mask, w, h, M) : mask,
+      soft = blurLow(history, lowCanvas('shadeTmp', w, h), lowCanvas('shadeSoft', w, h), radius * LOW),
       out = soft;
     /* shadeLook (Ivan 2026-12-14): in the shade, what is behind shows
        through heavily blurred (about 3 m), fully grey, under 90% black.
@@ -2467,7 +2507,8 @@
         og.drawImage(am, 0, 0);
         og.globalAlpha = 1;
       }
-      var sm = SHADE_FOG && SHADE_WISP ? wispMask(soft, w, h, M) : soft;
+      var sm = cloud ? cloudEdge('shade', soft, M, radius * 2.3) : soft;
+      if (!cloud && SHADE_FOG && SHADE_WISP) sm = wispMask(soft, w, h, M);
       og.globalCompositeOperation = 'destination-in';
       og.drawImage(sm, 0, 0);
       og.globalCompositeOperation = 'source-over';
@@ -2682,6 +2723,7 @@
     }
     // Blur only, no tint (Ivan 2026-12-14): kept only where the soft mask is.
     bg.globalCompositeOperation = 'destination-in';
+    if (CLOUD_EDGE && FOG_SHADE && SHADE_FOG) soft = cloudEdge('blind', soft, M, Math.min(fr, scale * 2));
     bg.drawImage(soft, 0, 0);
     bg.globalCompositeOperation = 'source-over';
     ctx.save();
