@@ -19,6 +19,10 @@
   }
   if (enabled && query.get('scenario') === 'ardennes' && !query.has('season')) options.season = 'winter';
   const { season, light, weather, water } = options;
+  const cast = { dawn: [-3.1, 1.1], sunset: [3.4, 1.25], dusk: [3.9, 1.4], night: [0.32, 0.38] }[light] || [
+    1, 1
+  ];
+  const shadowArt = enabled && query.get('propShadows') !== '0';
   const mobile =
     enabled &&
     (options.detail === 'mobile' ||
@@ -183,11 +187,11 @@
     loadSheet('seasons', 0);
   }
   if (winter || autumn || water !== 'inland') loadSeasons();
-  function loadSheet(name, offset, cells = [0, 1, 2, 3]) {
+  function loadSheet(name, offset) {
     const sheet = new Image();
     sheet.onload = function () {
       if (sheet.naturalWidth !== 1254 || sheet.naturalHeight !== 1254) return;
-      for (const k of cells) {
+      for (let k = 0; k < 4; k++) {
         if (!offset && ((k === 2 && !winter) || (k === 3 && !autumn))) continue;
         const size = mobile && offset === 9 ? 256 : 512;
         const tile = surface(size, size);
@@ -271,7 +275,8 @@
     if (!infrastructure || typeof Image === 'undefined') return;
     if (!tideStarted) {
       tideStarted = true;
-      loadSheet('tide', 9, railView ? [3] : [0, 1, 2]);
+      // Lab resets reuse this sheet across water and rail scenarios.
+      loadSheet('tide', 9);
     }
     if ((bridges || railView) && !spanStarted) {
       spanStarted = true;
@@ -495,7 +500,7 @@
     const left = Math.max(0, view.x0),
       right = Math.min(map.size, view.x0 + view.w / s);
     if (right <= left || bottom > (sea ? 80 : 272) || (!sea && top < 228)) return;
-    prepareRoute(c.bridges.length > 0, false);
+    prepareRoute(c.bridges.length > 0 || !!c.piers?.length, false);
     if (!crossingsLoaded) {
       crossingsLoaded = true;
       loadSeasons();
@@ -753,6 +758,32 @@
     };
     image.src = 'sprites/terrain/normandy-details.webp?v=1';
   }
+  const gardenCuts = {
+    bench: [26, 40, 584, 335],
+    seat: [633, 42, 606, 334],
+    lamp: [27, 421, 278, 305],
+    bollard: [321, 425, 285, 302],
+    flowers: [619, 416, 307, 318],
+    grille: [938, 421, 305, 310],
+    coping: [6, 765, 1244, 212],
+    fence: [10, 1025, 1232, 197]
+  };
+  let gardens, gardenRequest;
+  function prepareGardens() {
+    if (!textured || gardenRequest || query.get('gardens') === '0') return;
+    gardenRequest = new Image();
+    gardenRequest.onload = () => {
+      if (gardenRequest.naturalWidth !== 1254 || gardenRequest.naturalHeight !== 1254) return;
+      gardens = winter ? seasonalProps(gardenRequest, false) : gardenRequest;
+      materialRevision++;
+    };
+    gardenRequest.src = 'sprites/terrain/normandy-gardens.webp?v=1';
+  }
+  function garden(g, name, x, y, w, h) {
+    if (!gardens) return false;
+    g.drawImage(gardens, ...gardenCuts[name], x, y, w, h);
+    return true;
+  }
   function detail(g, name, x, y, w, h) {
     if (!details) return false;
     g.drawImage(details, ...cuts[name], x, y, w, h);
@@ -799,6 +830,7 @@
     g.restore();
   }
   function prop(g, index, x, y, w, h, worldZ) {
+    if (index === 26 && garden(g, 'fence', x, y, w, h)) return true;
     if (index === 13 && freight && Number.isFinite(worldZ)) {
       const car = Math.abs(Math.round(worldZ)) % 3;
       g.drawImage(freight, 84 + 395 * car, 0, 299, 1249, x, y, w, h);
@@ -1026,6 +1058,7 @@
     if (!map.scenery) return;
     prepare();
     if (map.scenery.city || map.scenery.urban) prepareBlocks();
+    if (map.scenery.urban || map.scenery.port || map.scenery.city) prepareGardens();
     if (map.scenery.urban) preparePort();
     const s = view.ppm,
       [ox, oy] = xy(0, 0);
@@ -1202,7 +1235,7 @@
     disc(g, r * 0.69, '#191718');
     g.restore();
   }
-  function works(g, b, w, h) {
+  function works(g, b, w, h, shade) {
     const s = w / (b.hw + 0.45);
     // Add steel seams and glazed roof lights over the corrugated material.
     const n = Math.max(2, Math.round((2 * w) / (s * 4)));
@@ -1223,15 +1256,21 @@
         }
       }
     }
-    // Follow the smoke anchors from landscapes.js in local metres.
-    if (b.roofSkin === 30) flue(g, 3 * s, -4 * s, 1.37 * s);
-    else if (b.blockRoof === 3) {
-      if (b.district) flue(g, 0, 0, 1.72 * s);
-      else {
-        flue(g, -s, -6.9 * s, 1.72 * s);
-        flue(g, -s, 2.3 * s, 1.72 * s);
-      }
+    // Paint all shadows first so one stack never darkens another cap.
+    if (b.blockRoof !== 3 && b.roofSkin !== 30) return;
+    let stacks;
+    if (b.roofSkin === 30) stacks = [[3, -4, 1.37]];
+    else if (b.district) stacks = [[0, 0, 1.72]];
+    else {
+      stacks = [
+        [-1, -6.9, 1.72],
+        [-1, 2.3, 1.72]
+      ];
     }
+    if (shade) {
+      for (const [x, y, r] of stacks) shade(g, x * s, y * s, r * s, w, h, true);
+    }
+    for (const [x, y, r] of stacks) flue(g, x * s, y * s, r * s);
   }
   function townRoof(g, building, w, h) {
     if (!blocks || building.blockRoof == null) return false;
@@ -1328,31 +1367,88 @@
     g.restore();
   }
 
+  // Preserve the original port art while spans load, on failure, or with infrastructure off.
+  function legacyPier(g, pier) {
+    const width = 2 * pier.hw;
+    for (let i = 0; i < 10; i++) {
+      const x = pier.x - pier.hw,
+        y = -pier.end + i * width;
+      g.fillStyle = '#594437';
+      g.fillRect(x, y, width, width + 0.01);
+      if (i === 2 || i === 9) prop(g, 20, x, y, width, width + 0.015);
+      else if (portSheet) {
+        const sy = 522 + (i % 3) * 10;
+        for (let j = 0; j < 2; j++)
+          g.drawImage(portSheet, 33, sy, 248, 93, x, y + (j * width) / 2, width, width / 2 + 0.01);
+        for (const px of [x + 0.39, x + width - 0.39]) {
+          g.fillStyle = '#382518';
+          g.beginPath();
+          g.arc(px, y + 0.38, 0.26, 0, 2 * PI);
+          g.fill();
+          g.fillStyle = '#b59b75';
+          g.beginPath();
+          g.arc(px - 0.04, y + 0.32, 0.19, 0, 2 * PI);
+          g.fill();
+        }
+      }
+    }
+  }
+
   function moorings(g, map, time) {
     for (const pier of map.watercourse.piers) {
-      const width = 2 * pier.hw;
-      for (let i = 0; i < 10; i++) {
-        const x = pier.x - pier.hw,
-          y = -pier.end + i * width;
-        g.fillStyle = '#594437';
-        g.fillRect(x, y, width, width + 0.01);
-        if (i === 2 || i === 9) prop(g, 20, x, y, width, width + 0.015);
-        else if (portSheet) {
-          const sy = 522 + (i % 3) * 10;
-          for (let j = 0; j < 2; j++)
-            g.drawImage(portSheet, 33, sy, 248, 93, x, y + (j * width) / 2, width, width / 2 + 0.01);
-          for (const px of [x + 0.39, x + width - 0.39]) {
-            g.fillStyle = '#382518';
+      if (!infrastructure || !spans) {
+        legacyPier(g, pier);
+        continue;
+      }
+      const width = 2 * pier.hw,
+        length = pier.end - pier.start,
+        count = Math.ceil(length / width),
+        step = length / count;
+      g.save();
+      g.translate(pier.x - pier.hw, -pier.end);
+      g.fillStyle = '#594437';
+      g.fillRect(0, 0, width, length);
+      // Use clean transverse timber. The port sprite includes a bollard and a rope coil.
+      for (let i = 0; i < count; i++) {
+        g.save();
+        g.translate(0, i * step);
+        if (i % 2) {
+          g.translate(width, 0);
+          g.scale(-1, 1);
+        }
+        const h = step + (i + 1 < count ? 0.02 : 0);
+        const offset = Math.floor(80 * random(pier.x + i));
+        g.drawImage(spans, 633, 3 + offset, 623, 536, 0, 0, width, h);
+        g.restore();
+      }
+      if (winter || wet) {
+        g.fillStyle = winter ? '#dde6efa1' : '#12212d47';
+        g.fillRect(0, 0, width, length);
+      }
+      // Paired pile caps along the outer beams, including the seaward end.
+      if (portSheet) {
+        for (let i = 0; i <= count; i++) {
+          const y = 0.4 + ((length - 0.8) * i) / count;
+          for (const x of [0.33, width - 0.33]) {
+            if (shadowArt) {
+              g.beginPath();
+              g.strokeStyle = '#17130e66';
+              g.lineWidth = 0.52;
+              g.lineCap = 'round';
+              g.moveTo(x, y);
+              g.lineTo(x + cast[0] * 0.36, y + cast[1] * 0.36);
+              g.stroke();
+            }
+            g.save();
             g.beginPath();
-            g.arc(px, y + 0.38, 0.26, 0, 2 * PI);
-            g.fill();
-            g.fillStyle = '#b59b75';
-            g.beginPath();
-            g.arc(px - 0.04, y + 0.32, 0.19, 0, 2 * PI);
-            g.fill();
+            g.arc(x, y, 0.29, 0, 2 * PI);
+            g.clip();
+            g.drawImage(portSheet, x < 1 ? 46 : 228, 371, 42, 42, x - 0.3, y - 0.3, 0.6, 0.6);
+            g.restore();
           }
         }
       }
+      g.restore();
     }
     g.lineWidth = 0.053;
     g.strokeStyle = '#29241c';
@@ -1694,6 +1790,10 @@
     prepare,
     panes,
     detail,
+    garden,
+    gardensReady: () => !!gardens,
+    cast,
+    shadowArt,
     materialRevision: () => materialRevision,
     works,
     townRoof,

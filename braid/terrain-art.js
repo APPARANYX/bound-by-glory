@@ -46,10 +46,7 @@
     g.drawImage(regions, ...regionalFrames[index], x, y, w, h);
     return true;
   }
-  var sun = climate && climate.enabled && climate.options && climate.options.light;
-  var cast = { dawn: [-3.1, 1.1], sunset: [3.4, 1.25], dusk: [3.9, 1.4], night: [0.32, 0.38], noon: [1, 1] }[
-    sun
-  ] || [1, 1];
+  var cast = (climate && climate.cast) || [1, 1];
   var wheat = null,
     village = null,
     ground = null,
@@ -121,7 +118,32 @@
   }
   // Use clean strips of the existing roof materials. All raised details are
   // drawn in plan at one scale on both axes, even on long, narrow buildings.
-  function cap(g, x, y, r) {
+  // Roof space may be rotated or mirrored. Project the same sun vector as
+  // the terrain back onto its local axes and clip at the eaves.
+  function roofShade(g, x, y, r, w, h, round) {
+    if (r < 1 || (climate && climate.shadowArt === false)) return;
+    const m = g.getTransform();
+    const length = r * (round ? 1.6 : 1.18);
+    const dx = (length * (m.a * cast[0] + m.b * cast[1])) / Math.hypot(m.a, m.b);
+    const dy = (length * (m.c * cast[0] + m.d * cast[1])) / Math.hypot(m.c, m.d);
+    g.save();
+    g.beginPath();
+    g.rect(-w, -h, 2 * w, 2 * h);
+    g.clip();
+    const fade = g.createLinearGradient(x, y, x + dx, y + dy);
+    fade.addColorStop(0, '#100f0ca8');
+    fade.addColorStop(1, '#100f0c57');
+    g.strokeStyle = fade;
+    g.lineWidth = r * 1.84;
+    g.lineCap = round ? 'round' : 'square';
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + dx, y + dy);
+    g.stroke();
+    g.restore();
+  }
+  function cap(g, x, y, r, w, h) {
+    roofShade(g, x, y, r, w, h, false);
     if (climate && climate.detail(g, 'pots', x - r, y - r, r * 2, r * 2)) return;
     g.fillStyle = '#302922';
     g.fillRect(x - r, y - r, 2 * r, 2 * r);
@@ -189,7 +211,7 @@
         // Mirror the opposite hip over the old foreshortened chimney.
         g.scale(-1, 1);
         g.drawImage(regions, 422, 449, 203, 306, -hw, -hd, hw, 2 * hd);
-        cap(g, -0.53 * hw, -0.45 * hd, Math.min(hw, hd) * 0.09);
+        cap(g, -0.53 * hw, -0.45 * hd, Math.min(hw, hd) * 0.09, hw, hd);
       }
       g.restore();
       return true;
@@ -198,11 +220,13 @@
       if (!village) return false;
       g.save();
       material(g, 'tin', -hw, -hd, 2 * hw, 2 * hd);
-      climate.works(g, f, hw, hd);
+      climate.works(g, f, hw, hd, roofShade);
       g.restore();
       return true;
     }
     if (climate && climate.townRoof(g, f, hw, hd)) {
+      const side = f.shopSide || 1;
+      cap(g, -0.73 * hw, -side * 0.27 * hd, Math.min(hw, hd) * 0.088, hw, hd);
       climate.frontage(g, f, hw, hd);
       return true;
     }
@@ -227,7 +251,7 @@
       material(g, key, -w, -h, 2 * w, 2 * h);
       if (climate && key === 'tin' && hash % 2)
         climate.detail(g, 'hatch', w * 0.35, h * 0.27, h * 0.36, h * 0.36);
-      if (key === 'clay' || key === 'slate') cap(g, -w * 0.58, -h * 0.47, h * 0.105);
+      if (key === 'clay' || key === 'slate') cap(g, -w * 0.58, -h * 0.47, h * 0.105, w, h);
     }
     g.restore();
     if (climate) climate.frontage(g, f, hw, hd);
@@ -634,6 +658,7 @@
       };
     var r = f.hw != null ? Math.sqrt(f.hw * f.hw + f.hd * f.hd) + 3 : (f.r || 1) * 1.5 + 3;
     r += 3 * Math.max(0, Math.abs(cast[0]) - 1);
+    if (f.skin === 17 || f.skin === 27) r = Math.max(r, f.r + f.h * 0.63 * Math.hypot(...cast) + 1);
     return { x0: f.x - r, x1: f.x + r, z0: f.z - r, z1: f.z + r };
   }
 
@@ -709,6 +734,63 @@
     g.restore();
   }
 
+  // Project the sprite's alpha in world space, so the sun direction is
+  // independent of the angle of the cart, wreck, boat or fence. Bake once
+  // per variant, then use one translucent draw even where samples overlap.
+  const propShadows = new Map();
+  function propShadow(g, f, center, scale) {
+    if (!climate || !climate.shadowArt || f.type !== 'cwall') return false;
+    const skin = f.skin;
+    if (![2, 8, 9, 18, 19, 21, 26].includes(skin)) return false;
+    const source = skin < 16 ? climate.townReady() : climate.portReady();
+    if (!source) return false;
+    const angle = f.a || 0;
+    const key = [skin, f.hw, f.hd, angle, f.h, climate.materialRevision()].join('/');
+    let mask = propShadows.get(key);
+    if (!mask) {
+      const density = climate.mobile ? 12 : 24;
+      const dx = cast[0] * f.h * 0.63;
+      const dy = cast[1] * f.h * 0.63;
+      const c = Math.abs(Math.cos(angle)),
+        s = Math.abs(Math.sin(angle));
+      const rx = f.hw * c + f.hd * s + 0.12;
+      const ry = f.hd * c + f.hw * s + 0.12;
+      const left = Math.min(0, dx) - rx;
+      const top = Math.min(0, dy) - ry;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil((2 * rx + Math.abs(dx)) * density);
+      canvas.height = Math.ceil((2 * ry + Math.abs(dy)) * density);
+      const ctx = canvas.getContext('2d');
+      ctx.scale(density, density);
+      const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) * 7));
+      for (let i = 0; i <= steps; i++) {
+        ctx.save();
+        ctx.translate((dx * i) / steps - left, (dy * i) / steps - top);
+        ctx.rotate(-angle);
+        climate.prop(ctx, skin, -f.hw, -f.hd, 2 * f.hw, 2 * f.hd);
+        ctx.restore();
+      }
+      const w = canvas.width / density,
+        h = canvas.height / density;
+      ctx.globalCompositeOperation = 'source-in';
+      ctx.fillStyle = '#101911';
+      ctx.fillRect(0, 0, w, h);
+      mask = { canvas, left, top, w, h };
+      if (propShadows.size >= 48) propShadows.clear();
+      propShadows.set(key, mask);
+    }
+    g.save();
+    g.globalAlpha *= 0.33;
+    g.drawImage(
+      mask.canvas,
+      center[0] + mask.left * scale,
+      center[1] + mask.top * scale,
+      mask.w * scale,
+      mask.h * scale
+    );
+    g.restore();
+    return true;
+  }
   function paintRegion(g, xy, scale, region, features, roads, w, h, layer, scenery) {
     roads = roads || [];
     var GROUND = layer !== 'over',
@@ -984,8 +1066,8 @@
     }
     // Sweep the circular footprint along the same light vector as the walls.
     // Match their winding so overlapping shadows fill only once.
-    function baleShadow(f) {
-      var len = SHADOW_LEN.cwall * scale;
+    function roundShadow(f) {
+      var len = (f.skin === 24 ? SHADOW_LEN.cwall : f.h * 0.63) * scale;
       var center = xy(f.x, f.z),
         radius = f.r * scale,
         dx = len * cast[0],
@@ -1053,6 +1135,14 @@
     function drawRect(f) {
       if (f.frontage) {
         rectFrame(f, 0, function (hw, hd) {
+          if (scale >= 4 && climate && climate.garden) {
+            const n = Math.max(1, Math.round(hw / (6 * hd)));
+            const width = (2 * hw) / n;
+            if (climate.garden(g, 'coping', -hw, -hd, width, 2 * hd)) {
+              for (let i = 1; i < n; i++) climate.garden(g, 'coping', -hw + i * width, -hd, width, 2 * hd);
+              return;
+            }
+          }
           // Pale stone coping, dark mortar and squared end piers.
           g.fillStyle = '#393832';
           g.fillRect(-hw, -hd, hw * 2, hd * 2);
@@ -1241,7 +1331,7 @@
         });
       }
     }
-    var bales = [];
+    var roundProps = [];
     for (var k = 0; k < features.length; k++) {
       var f = features[k];
       if (!overlaps(f) || (isGroundFeature(f) ? !GROUND : !OVER)) continue;
@@ -1278,9 +1368,13 @@
         g.restore();
         continue;
       }
-      // Draw hay over the shared shadow pass, including its own shadow.
-      if (f.skin === 24 && climate && climate.portReady()) {
-        bales.push(f);
+      // Draw round silhouettes over the shared shadow pass.
+      if (
+        climate &&
+        (f.skin === 24 || (climate.shadowArt && (f.skin === 17 || f.skin === 27))) &&
+        climate.portReady()
+      ) {
+        roundProps.push(f);
         continue;
       }
       if (f.skin != null && climate && climate.prop(g, f.skin, p[0] - r, p[1] - r, r * 2, r * 2)) continue;
@@ -1456,21 +1550,21 @@
     // overlap the ground is no darker), then the walls themselves.
     if (!OVER) return;
     g.beginPath();
-    for (const bale of bales) baleShadow(bale);
+    for (const item of roundProps) roundShadow(item);
     for (var m0 = 0; m0 < features.length; m0++) {
       var fs = features[m0];
       if (fs.hw == null || fs.type === 'floor' || !overlaps(fs)) continue;
       if (atlas && fs.type === 'hedgerow' && fs.hd > 0) {
         reseed(m0 * 7919 + 13);
         drawHedge(fs, true);
-      } else rectShadow(fs);
+      } else if (fs.skin == null || !propShadow(g, fs, xy(fs.x, fs.z), scale)) rectShadow(fs);
     }
     g.fillStyle = 'rgba(14,20,12,.34)';
     g.fill('nonzero');
-    for (const bale of bales) {
-      const [x, y] = xy(bale.x, bale.z),
-        radius = bale.r * scale;
-      climate.prop(g, bale.skin, x - radius, y - radius, 2 * radius, 2 * radius);
+    for (const item of roundProps) {
+      const [x, y] = xy(item.x, item.z),
+        radius = item.r * scale;
+      climate.prop(g, item.skin, x - radius, y - radius, 2 * radius, 2 * radius);
     }
     for (var m = 0; m < features.length; m++) {
       var fm = features[m];

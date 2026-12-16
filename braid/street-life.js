@@ -63,6 +63,20 @@
           steps = Math.ceil(Math.hypot(dx, dz));
         for (let i = 0; i <= steps; i++) keep(from[0] + (dx * i) / steps, from[1] + (dz * i) / steps, 1.5);
       }
+    // The movement road grid is coarse. Check actual kerb positions instead.
+    function inStreet(x, z, radius) {
+      for (const road of map.roads) {
+        for (let i = 1; i < road.pts.length; i++) {
+          const [ax, az] = road.pts[i - 1];
+          const dx = road.pts[i][0] - ax;
+          const dz = road.pts[i][1] - az;
+          const q = ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1);
+          const t = Math.max(0, Math.min(1, q));
+          if (Math.hypot(x - ax - t * dx, z - az - t * dz) < road.w / 2 + radius) return true;
+        }
+      }
+      return false;
+    }
     function place(id, x, z, w, a, phase) {
       // Store delicate goods under cover in winter and during storms.
       if (cold || weather === 'storm') {
@@ -71,6 +85,7 @@
         if (id === 2 || id === 3 || id === 8) id = 10;
       }
       const r = w * 0.5;
+      if (['bench', 'seat', 'flowers', 'bollard'].includes(id) && inStreet(x, z, r)) return;
       if (!map.free(x, z, r + 0.07) || map.buildingAtPoint(x, z)) return;
       for (let i = -1; i <= 1; i++)
         for (let j = -1; j <= 1; j++) {
@@ -152,6 +167,35 @@
       }
       if (pick % 4 === 0) put(11, edge - 1, 2.93, 0.75, phase);
     }
+    // Add furniture after the original placements so they retain priority.
+    for (const b of map.features) {
+      if (b.frontage && b.hw >= 2.5) {
+        const k = Math.floor(b.x * 7 + b.z);
+        if (k % 4 !== 0) continue;
+        const a = b.a || 0;
+        const x = b.x + 1.55 * sin(a);
+        const z = b.z - 1.55 * cos(a);
+        place(k % 8 ? 'bench' : 'seat', x, z, 1.95, a, k);
+        if (!cold) place('flowers', x + 1.62 * cos(a), z + 1.62 * sin(a), 0.83, a, k);
+        continue;
+      }
+      if (b.type !== 'building' || b.ruin || b.district === 'industrial') continue;
+      const a = b.a || 0;
+      const side = b.shopSide || 1;
+      const k = Math.floor(b.x * 17 + b.z * 5);
+      const turn = a + (side < 0 ? PI : 0);
+      function curb(id, u, v, width) {
+        const dz = -side * (b.hd + v);
+        place(id, b.x + u * cos(a) - dz * sin(a), b.z + u * sin(a) + dz * cos(a), width, turn, k);
+      }
+      const edge = b.hw - 1.4;
+      if (k % 3 !== 0) curb(k % 2 ? 'bench' : 'seat', -edge, 1.86, 1.95);
+      if (!cold && k % 2 === 0) curb('flowers', -edge + 1.62, 1.76, 0.81);
+      if (b.shop || b.district === 'civic') {
+        for (const sign of [-1, 1]) curb('bollard', sign * (b.hw - 0.5), 2.42, 0.48);
+        curb('grille', edge, 3.23, 0.74);
+      }
+    }
     layouts.set(map, props);
     return props;
   }
@@ -204,6 +248,30 @@
       g.save();
       g.translate(x, y);
       g.scale(s, s);
+      if (climate.shadowArt && climate.gardensReady() && typeof p.id === 'string') {
+        const bench = p.id === 'bench' || p.id === 'seat';
+        const length =
+          p.id === 'lamp' ? 1.7 : bench ? 0.42 : p.id === 'bollard' ? 0.5 : p.id === 'flowers' ? 0.22 : 0;
+        if (length) {
+          const [dx, dy] = climate.cast;
+          g.save();
+          g.strokeStyle = '#13160f57';
+          g.lineCap = 'round';
+          g.lineWidth = p.id === 'lamp' ? 0.095 : bench ? 0.58 : p.w * 0.76;
+          g.beginPath();
+          if (bench) {
+            g.translate(dx * length, dy * length);
+            g.rotate(-p.a);
+            g.moveTo(-0.72, 0);
+            g.lineTo(0.72, 0);
+          } else {
+            g.moveTo(0, 0);
+            g.lineTo(dx * length, dy * length);
+          }
+          g.stroke();
+          g.restore();
+        }
+      }
       g.rotate(-p.a);
       if (p.id === 'line') washing(g, t + p.phase);
       else if (p.id === 'lamp') {
@@ -214,10 +282,19 @@
           g.fillStyle = glow;
           g.fillRect(-3.7, -3.7, 7.4, 7.4);
         }
+        if (climate.garden && climate.garden(g, 'lamp', -0.27, -0.27, 0.54, 0.54)) {
+          g.restore();
+          continue;
+        }
         g.fillStyle = '#26241f';
         g.fillRect(-0.17, -0.17, 0.34, 0.34);
         g.fillStyle = evening ? '#fff2c0' : '#887963';
         g.fillRect(-0.11, -0.11, 0.22, 0.22);
+      } else if (typeof p.id === 'string') {
+        if (climate.garden) {
+          const h = p.id === 'bench' || p.id === 'seat' ? p.w * 0.42 : p.w;
+          climate.garden(g, p.id, -p.w / 2, -h / 2, p.w, h);
+        }
       } else {
         const f = frames[p.id],
           w = p.w,
