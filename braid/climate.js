@@ -1052,6 +1052,7 @@
   function sidewalkJoints(roads) {
     if (junctions.has(roads)) return junctions.get(roads);
     const cuts = new Map();
+    const miters = new Map();
     const walks = [],
       joints = [];
     for (const road of roads) {
@@ -1066,6 +1067,7 @@
         dz = (v - z) / len;
       for (const side of [-1, 1]) {
         const gaps = [];
+        const corners = [];
         const offset = side * (w / 2 + 2.5);
         const angle = Math.atan2(side * dx, side * dz);
         const a = x - dz * offset,
@@ -1080,6 +1082,23 @@
           if (t < 0 || t > len || r < 0 || r > walk.len) continue;
           const sweep = Math.atan2(sin(walk.angle - angle), cos(walk.angle - angle));
           joints.push([a + t * dx, b + t * dz, angle, sweep]);
+          // Each edge of the channel meets its counterpart on the angle
+          // bisector. Cut from that diagonal until the crossing road takes over.
+          const slope = Math.tan(Math.abs(sweep) / 2);
+          const reachRoad = Math.max(2.75 * slope, (2.75 - 2 * cos(sweep)) / Math.abs(det));
+          function miter(at, sign, length) {
+            const inner = at + sign * 2 * slope;
+            const outer = at + sign * 2.75 * slope;
+            if (Math.min(inner, outer) < 0 || Math.max(inner, outer) > length) return;
+            return [inner, outer, at + sign * reachRoad];
+          }
+          // Keep the existing end cap if either street ends before the join.
+          const here = miter(t, Math.sign(walk.side * det), len);
+          const there = miter(r, -Math.sign(side * det), walk.len);
+          if (here && there) {
+            corners.push(here);
+            walk.corners.push(there);
+          }
           // A narrow fan leaves one walk projecting past the other. Stop
           // both runs on their radii and resume under the opposite curb.
           if (Math.abs(sweep) <= PI / 2) {
@@ -1090,10 +1109,14 @@
             walk.gaps.push([Math.min(r, other), Math.max(r, other)]);
           }
         }
-        walks.push({ a, b, dx, dz, len, angle, road, side, gaps });
+        walks.push({ a, b, dx, dz, len, angle, road, side, gaps, corners });
       }
     }
-    for (const { road, side, len, gaps } of walks) {
+    for (const { road, side, len, gaps, corners } of walks) {
+      if (corners.length) {
+        if (!miters.has(road)) miters.set(road, {});
+        miters.get(road)[side] = corners;
+      }
       if (!gaps.length) continue;
       const runs = [];
       let start = 0;
@@ -1105,13 +1128,13 @@
       if (!cuts.has(road)) cuts.set(road, {});
       cuts.get(road)[side] = runs;
     }
-    const layout = { joints, cuts };
+    const layout = { joints, cuts, miters };
     junctions.set(roads, layout);
     return layout;
   }
   // Prefilter thin joints before zooming out to avoid broken, sparkling lines.
   const pavementLevels = new Map();
-  function sidewalks(g, roads, s, joints, cuts) {
+  function sidewalks(g, roads, s, joints, { cuts, miters }) {
     const ppm = s < 6 ? 4 : s < 12 ? 8 : s < 24 ? 16 : s < 48 ? 32 : 64;
     if (ppm === 64) pavementLevels.set(ppm, pavementStrip());
     else if (!pavementLevels.has(ppm)) {
@@ -1140,8 +1163,19 @@
           g.save();
           g.scale(1, side);
           g.translate(0, -w / 2 - 2.5);
-          if (gutter) g.fillRect(0, 2, length, 0.75);
-          else {
+          if (gutter) {
+            for (const [inner, outer, end] of miters.get(road)?.[side] || []) {
+              g.beginPath();
+              g.rect(-1, 1, length + 2, 3);
+              g.moveTo(inner, 2);
+              g.lineTo(outer, 2.75);
+              g.lineTo(end, 2.75);
+              g.lineTo(end, 2);
+              g.closePath();
+              g.clip('evenodd');
+            }
+            g.fillRect(0, 2, length, 0.75);
+          } else {
             const runs = cuts.get(road)?.[side];
             if (!runs) g.fillRect(0, 0, length, 2.04);
             else
@@ -1266,7 +1300,7 @@
     const joints =
       slabs &&
       layout.joints.filter(([x, z]) => x >= left - 6 && x <= right + 6 && z >= bottom - 6 && z <= top + 6);
-    const inset = slabs && sidewalks(g, roads, s, joints, layout.cuts) ? 0.5 : 0;
+    const inset = slabs && sidewalks(g, roads, s, joints, layout) ? 0.5 : 0;
     if (!inset) pass(0.5, '#463f38');
     pass(-inset, stone);
     pass(-inset, wetStone);
