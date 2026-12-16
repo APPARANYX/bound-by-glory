@@ -4,9 +4,9 @@
 
 **Created**: 2026-11-28
 
-**Status**: Draft
+**Status**: Implemented (2026-12-16, owner's close-out call)
 
-**Completion note (2026-12-16)**: every E1/E2/E3 retirement slice is merged and gated: the final E3b follow-up #862 merged 2026-12-07 (`4ec0c3c9`) after Kit TEST-PASSED (T036). No legacy-selecting `controller*` flag remains (`controller-flag-classes-check.js` lists 0). Open before Status can read Complete: T024 (triage #812, now issue #858, and roadmap section 9), T040 (converge needs a `plan.md`, which this spec never had) and T041 (final FR evidence). T015/T016 stay deferred by the owner (speed recorded, tuning after Phase E).
+**Completion note (2026-12-16)**: every E1/E2/E3 retirement slice is merged and gated: the final E3b follow-up #862 merged 2026-12-07 (`4ec0c3c9`) after Kit TEST-PASSED (T036). No legacy-selecting `controller*` flag remains (`controller-flag-classes-check.js` lists 0). T024 triage found no before-E item, T040 is waived (no `plan.md`), T041 maps each FR to its evidence. T015/T016 stay deferred by the owner (speed recorded, tuning after Phase E); the recorded controller gaps and #858 are post-Phase E tuning work.
 
 **Input**: User description: "Final V1 controller acceptance: prepare for Phase E. Reconcile #815 and its related PRs, resolve the deterministic writer conflicts, complete the controller ownership audit, investigate the performance gate failure, close the physical acceptance gaps, and prepare the Phase E retirement plan (Meso, then Macro, then Micro) without deleting legacy paths." (Ivan, 2026-11-28)
 
