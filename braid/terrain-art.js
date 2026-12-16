@@ -26,6 +26,7 @@
     pit: [432, 875, 380, 358],
     trench: [848, 940, 382, 224]
   };
+  var debris = typeof location !== 'undefined' && !/[?&]debris=0(&|$)/.test(location.search);
   var wheat = null,
     village = null,
     ground = null,
@@ -531,6 +532,51 @@
       g.lineTo(b[0], b[1]);
       g.stroke();
     }
+    // Flat fragments beneath the rubble sprite. The caller reseeds per
+    // feature, so two tiles meeting at a pile draw the same scatter.
+    function scatter(p, r) {
+      var axis = rnd() * Math.PI * 2;
+      for (var i = 0; i < 52; i++) {
+        var timber = i >= 46,
+          angle = axis + (i % 2) * Math.PI + (rnd() - 0.5) * 2.3;
+        var dist = r * (0.85 + rnd() * 0.31) + scale * rnd() * (timber ? 1.05 : 1.95);
+        var length = scale * (timber ? 0.85 + rnd() * 1.45 : 0.09 + rnd() * 0.29);
+        var width = scale * (timber ? 0.095 + rnd() * 0.14 : 0.065 + rnd() * 0.115);
+        var x = p[0] + Math.cos(angle) * dist,
+          y = p[1] + Math.sin(angle) * dist;
+        g.save();
+        g.translate(x, y);
+        g.rotate(angle + (rnd() - 0.5) * (timber ? 2.1 : 6));
+        g.translate(-length / 2, -width / 2);
+        g.fillStyle = 'rgba(27,20,13,.5)';
+        g.fillRect(width * 0.23, width * 0.34, length, width);
+        if (timber) {
+          g.beginPath();
+          g.moveTo(0, 0);
+          g.lineTo(length, 0);
+          g.lineTo(length - width, width * 0.4);
+          g.lineTo(length - width * 0.2, width * 0.56);
+          g.lineTo(length - width * 1.35, width);
+          g.lineTo(0, width);
+          g.closePath();
+          g.clip();
+          if (village) material(g, 'rail', 0, 0, length, width);
+          else {
+            g.fillStyle = '#937355';
+            g.fillRect(0, 0, length, width);
+          }
+          g.fillStyle = 'rgba(240,207,148,.56)';
+          g.fillRect(0, 0, length, width * 0.15);
+          g.fillRect(length - width * 0.9, width * 0.18, width, width * 0.11);
+        } else {
+          g.fillStyle = ['#9b5036', '#80432d', '#a25e42', '#88796a', '#b3a58a'][Math.floor(rnd() * 5)];
+          g.fillRect(0, 0, length, width);
+          g.fillStyle = 'rgba(250,226,181,.46)';
+          g.fillRect(0, 0, length, width * 0.23);
+        }
+        g.restore();
+      }
+    }
     function overlaps(f) {
       var b = f._artB || (f._artB = bounds(f));
       return !(b.x1 < region.x0 || b.x0 > region.x1 || b.z1 < region.z0 || b.z0 > region.z1);
@@ -909,6 +955,7 @@
         continue;
       }
       if (atlas && (f.type === 'crater' || f.type === 'foxhole' || (f.type === 'wall' && (f.h || 1) < 1))) {
+        if (debris && f.type === 'wall' && scale >= 4) scatter(p, r);
         var isPit = f.type === 'foxhole',
           radius = f.type === 'wall' ? r * 1.1 : r * 1.36;
         stamp(

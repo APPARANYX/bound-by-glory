@@ -390,6 +390,31 @@ async function test() {
       fs.writeFileSync(process.env.FIELD_FRAMES + '/' + i + '.jpg', pixels.toBuffer('image/jpeg', 94));
     }
   console.log('Field texture, wind, recovery and hidden-pose isolation passed');
+  const noDebris = setup('?terrainArt=normandy&debris=0');
+  for (const file of Object.keys(requested)) requested[file]();
+  function ruin(renderer) {
+    const site = [
+      { type: 'wall', h: 0.6, x: 8, z: 8, r: 2.25 },
+      { type: 'hedge', h: 2, x: 1, z: 14, r: 3 },
+      { type: 'crater', x: 15, z: 3, r: 2 }
+    ];
+    renderer.paintRegion(
+      ctx,
+      (x, z) => [x * 64, (16 - z) * 64],
+      64,
+      { x0: 0, x1: 16, z0: 0, z1: 16 },
+      site,
+      [],
+      1024,
+      1024
+    );
+    return pixels.toBuffer('image/png');
+  }
+  const scatter = ruin(art);
+  assert.ok(!scatter.equals(ruin(noDebris)));
+  assert.deepEqual(ruin(art), scatter);
+  if (process.env.DEBRIS_SAMPLE) fs.writeFileSync(process.env.DEBRIS_SAMPLE, scatter);
+  console.log('Debris toggle and repeat passed');
   console.log('Village textures, roof fade, neighbouring roof and restoration passed');
   console.log('Fallback, tile refresh and deterministic terrain rendering passed');
 }
