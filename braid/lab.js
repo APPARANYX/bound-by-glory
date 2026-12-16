@@ -1613,6 +1613,7 @@
     if (scenery) {
       scenery.air(ctx, xy, tileView, b.terrain, sceneryTime);
       scenery.atmosphere(ctx, VW, VH, sceneryTime, RATIO);
+      scenery.panes(ctx, xy, tileView, b.terrain, sceneryTime);
     }
     if (scenery && b.terrain.scenery && b.terrain.scenery.port)
       scenery.harborLights(ctx, xy, tileView, b.terrain, sceneryTime);

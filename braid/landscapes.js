@@ -16,10 +16,11 @@
       features.push({ type: 'cwall', x, z, hw: w / 2, hd: d / 2, a, h, skin });
     }
     function house(x, z, w, d, damaged, roof) {
-      const parts = Terrain.building({ x, z, w, d, a: 0 });
+      const parts = Terrain.building({ x, z, w, d, a: 0, doors: ['front', 'back'] });
       if (roof) parts.find(f => f.type === 'building').roofSkin = roof;
       if (damaged) parts.find(f => f.type === 'building').ruin = true;
       features.push(...parts);
+      return parts.find(f => f.type === 'building');
     }
     function decal(sprite, x, z, size, a = 0) {
       litter.push({ sprite, x, z, size, a });
@@ -75,6 +76,26 @@
       block(9, 238, 257, 3, 3, 1, 0.32);
       block(2, 202, 254, 2.2, 2, 1);
       smoke.push([192, 281]);
+      // Two facing rows on the east shopping street, with alleys and rear courts.
+      const signs = ['BOULANGERIE', 'ÉPICERIE', 'CAFÉ DU MARCHÉ', 'LIBRAIRIE', 'PHARMACIE',
+        'HÔTEL DU NORD', 'BOUCHERIE', 'MERCERIE', 'POSTES', 'LE PETIT JOURNAL'];
+      for (let i = 0; i < signs.length; i++) {
+        const side = i < 5 ? 1 : -1;
+        const b = house(274 + 17 * (i % 5), 250 + side * 16, 14, 13 + i % 3, false);
+        Object.assign(b, { shop: signs[i], shopSide: side, shopColor: i % 4, blockRoof: i % 2 });
+      }
+      for (const z of [210, 290]) {
+        house(298, z, 17, 19, false).blockRoof = 0;
+        house(320, z, 18, 17, false).blockRoof = 1;
+      }
+      // Mill yard west of the railway. Smoke origins match both flues in the roof tile.
+      roads.push({ pts: [[57, 184], [57, 316]], w: 8 });
+      for (const z of [209, 233, 268, 292]) {
+        house(35, z, 26, 18, false).blockRoof = 2;
+        const mill = house(70, z, 13, 18, false);
+        mill.blockRoof = z === 233 || z === 268 ? 3 : 2;
+        if (mill.blockRoof === 3) smoke.push([69, z + 6.9], [69, z - 2.3]);
+      }
     }
     if (port) {
       roads.push({ pts: [[85, 86], [405, 86]], w: 6 }, { pts: [[187, 129], [329, 129]], w: 5 });
@@ -84,7 +105,7 @@
         block(21, pier.x + 5, 61, 3, 2.6, 1.2);
       }
       features.push({ type: 'wall', x: 238, z: 48, r: 5, h: 8, skin: 17 });
-      for (const x of [222, 235, 251, 281]) {
+      for (const x of [222, 231, 254, 281]) {
         features.push({ type: 'hedge', x, z: 119, h: 5.8, r: 2.7 });
         for (let i = 0; i < 14; i++) decal(i % 4 ? 6 : 7, x + Math.sin(i) * 3, 116 + Math.cos(2 * i), 1.5, i);
       }
@@ -93,7 +114,9 @@
       house(242, 112, 12, 25, false, 16);
       for (let row = 0; row < 3; row++)
         for (let col = 0; col < 4; col++) decal(22, 225 + 2.6 * col, 108 + row * 3.4, 2.15);
-      house(264, 105, 17, 10, false);
+      Object.assign(house(264, 105, 17, 10, false), {
+        shop: 'CAFÉ DU PORT', shopSide: 1, shopColor: 1
+      });
       block(29, 260, 95, 2.6, 2.6, 1.5);
       block(29, 266, 95, 2.6, 2.6, 1.5);
       block(31, 275, 92, 2.2, 4.4, 1.9, -0.14);

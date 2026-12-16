@@ -87,6 +87,10 @@
   }
   // Called in the local frame of the existing roof. Inherit its fade.
   function roof(g, f, hw, hd) {
+    if (climate && climate.townRoof(g, f, hw, hd)) {
+      climate.frontage(g, f, hw, hd);
+      return true;
+    }
     if (f.roofSkin && climate && climate.prop(g, f.roofSkin, -hw, -hd, hw * 2, hd * 2)) return true;
     if (f.ruin && climate && climate.prop(g, 15, -hw, -hd, hw * 2, hd * 2)) return true;
     if (!village || !atlas) return false;
@@ -101,6 +105,7 @@
     }
     material(g, key, -hw, -hd, 2 * hw, 2 * hd);
     g.restore();
+    if (climate) climate.frontage(g, f, hw, hd);
     return true;
   }
   function masonry(g, f, hw, hd) {

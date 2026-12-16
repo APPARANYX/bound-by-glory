@@ -514,6 +514,7 @@
   function district(g, xy, view, map, time = 0) {
     if (!map.scenery) return;
     prepare();
+    if (map.scenery.city) prepareBlocks();
     const s = view.ppm, [ox, oy] = xy(0, 0);
     const left = view.x0, right = left + view.w / s, top = view.z1, bottom = top - view.h / s;
     g.save();
@@ -582,6 +583,18 @@
         paving(x - 5, z - 5, x2 - x + 10, z2 - z + 10);
       }
       paving(234, 234, 32, 32);
+      for (const z of [242, 255]) {
+        g.fillStyle = winter ? '#bbbfc1' : '#98917f';
+        g.fillRect(266, -z - 3, 85, 3);
+        g.fillStyle = '#423d3799';
+        g.fillRect(266, -z - (z === 242 ? 3 : 0), 85, 0.12);
+        if (s > 3) {
+          for (let x = 266; x < 351; x += 1.4) {
+            g.fillStyle = '#49433d50';
+            g.fillRect(x, -z - 3, 0.054, 3);
+          }
+        }
+      }
       paving(195, 219, 8, 70);
       paving(181, 219, 8, 70);
       if (right > 188 && left < 196) {
@@ -608,6 +621,96 @@
         prop(g, d.sprite, -d.size / 2, -d.size / 2, d.size, d.size);
         g.restore();
       }
+    }
+    g.restore();
+  }
+
+  let blocks, blockRequest;
+  function prepareBlocks() {
+    if (blockRequest) return;
+    blockRequest = new Image();
+    blockRequest.onload = function () {
+      if (blockRequest.naturalWidth === 1254 && blockRequest.naturalHeight === 1254)
+        blocks = seasonalProps(blockRequest, false);
+    };
+    blockRequest.src = 'sprites/terrain/normandy-blocks.webp?v=1';
+  }
+  function townRoof(g, building, w, h) {
+    if (!blocks || building.blockRoof == null) return false;
+    const k = building.blockRoof;
+    g.save();
+    if (k < 3 && building.x % 2) g.scale(-1, 1);
+    if (k < 3 && building.z < 250) g.scale(1, -1);
+    g.drawImage(blocks, 5 + (k % 2) * 627, 5 + Math.floor(k / 2) * 627, 617, 617, -w, -h, w * 2, h * 2);
+    if (k < 3) {
+      g.fillStyle = ['#9658342e', '#1b292f35', '#81775b26', '#3b45252e'][building.x % 4];
+      g.fillRect(-w, -h, 2 * w, 2 * h);
+      if (building.shop && building.x % 3) {
+        const u = w / 8;
+        for (let i = 0; i < 1 + building.x % 3; i++) {
+          const x = (i * 3 - 3) * u, y = -0.52 * h;
+          g.fillStyle = '#302d2bbd';
+          g.fillRect(x, y, u * 1.8, u * 1.6);
+          g.fillStyle = '#99afad';
+          g.fillRect(x + 0.11 * u, y + 0.09 * u, u * 1.32, u * 1.08);
+          g.fillStyle = '#536364';
+          g.fillRect(x + 0.72 * u, y, 0.11 * u, u * 1.2);
+        }
+      }
+    }
+    g.restore();
+    return true;
+  }
+  function frontage(g, b, w, h) {
+    if (!b.shop || w < 24) return;
+    const s = w / (b.hw + 0.45);
+    const edge = b.shopSide * (h - 1.05 * s);
+    const half = Math.min(w * 0.89, 5.7 * s);
+    const ink = ['#123e36', '#6a2b22', '#263952', '#5a4325'][b.shopColor];
+    g.save();
+    g.translate(0, edge);
+    g.fillStyle = '#241e18';
+    g.fillRect(-half, -1.08 * s, 2 * half, 2.19 * s);
+    g.fillStyle = ink;
+    g.fillRect(-half + 0.09 * s, -s, 2 * half - 0.18 * s, 2 * s);
+    for (let i = 0; i < 16; i++) {
+      g.fillStyle = i % 2 ? '#e2d4a9' : ink;
+      g.fillRect(-half + i * half / 8, b.shopSide > 0 ? 0.61 * s : -s, half / 8, 0.39 * s);
+    }
+    g.fillStyle = '#fff0bb';
+    g.font = 'bold ' + Math.max(6, s * 0.97) + 'px Georgia, serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(b.shop, 0, -0.15 * s * b.shopSide, half * 1.86);
+    g.restore();
+  }
+  function panes(g, xy, view, map, time) {
+    if ((light !== 'dusk' && light !== 'night') || view.ppm < (mobile ? 6 : 3)) return;
+    const s = view.ppm, [ox, oy] = xy(0, 0);
+    g.save();
+    g.translate(ox, oy);
+    g.scale(s, s);
+    for (const f of map.features) {
+      if (f.type !== 'sill' || f.x < view.x0 - 3 || f.x > view.x0 + view.w / s + 3 ||
+          f.z > view.z1 + 3 || f.z < view.z1 - view.h / s - 3) continue;
+      const key = f.x + f.z * 13;
+      if (random(key) < 0.32) continue;
+      g.save();
+      g.translate(f.x, -f.z);
+      g.rotate(-f.a);
+      const halo = g.createRadialGradient(0, 0, 0, 0, 0, 2.4);
+      halo.addColorStop(0, '#ffbd528c');
+      halo.addColorStop(1, '#feaa3900');
+      g.fillStyle = halo;
+      g.fillRect(-2.4, -2.4, 4.8, 4.8);
+      g.fillStyle = '#422c1c';
+      g.fillRect(-f.hw, -0.3, f.hw * 2, 0.6);
+      g.fillStyle = '#ffdc8c';
+      for (let j = 0; j < 4; j++) {
+        g.globalAlpha = 0.68 + 0.24 * random(key + j) + 0.045 * sin((reduced ? 0 : time) * 2 + key);
+        g.fillRect(-f.hw + 0.06 + f.hw * j / 2, -0.22, f.hw / 2 - 0.11, 0.44);
+      }
+      g.restore();
     }
     g.restore();
   }
@@ -735,6 +838,7 @@
     const visible = (x, z) => x >= view.x0 - 10 && x <= view.x0 + view.w / s + 10 &&
       z <= view.z1 + 10 && z >= view.z1 - view.h / s - 10;
     g.save();
+
     if (map.scenery.city && visible(250, 250)) {
       const [cx, cy] = xy(250, 250);
       g.lineWidth = 0.044 * s;
@@ -759,7 +863,7 @@
         g.globalAlpha = 0.53 * (1 - k);
         g.fillStyle = cloud;
         g.fillRect(a - r, b - r, 2 * r, 2 * r);
-        if (!wet && !winter && x !== 192) {
+        if (!wet && !winter && x !== 192 && x > 100 && x !== 297) {
           g.globalAlpha = 1 - k;
           g.fillStyle = '#ffac44';
           g.fillRect(a, b, 0.055 * s, 0.09 * s);
@@ -871,7 +975,7 @@
   }
   root.BraidClimate = {
     enabled, mobile, finish, tileable, seasonalProps, still: reduced, choices, options, foliage, meadow, shore, course, atmosphere, district, prop, air, prepare,
-    harborLights, portReady: () => portSheet, townReady: () => town,
+    panes, townRoof, frontage, blocksReady: () => blocks, harborLights, portReady: () => portSheet, townReady: () => town,
     harvest: !winter && !spring,
     surfaceReady: () => textures[winter ? 2 : 3]
   };
