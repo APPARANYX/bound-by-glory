@@ -19,7 +19,9 @@
   }
   if (enabled && query.get('scenario') === 'ardennes' && !query.has('season')) options.season = 'winter';
   const { season, light, weather, water } = options;
-  const cast = { dawn: [-3.1, 1.1], sunset: [3.4, 1.25], dusk: [3.9, 1.4], night: [0.32, 0.38] }[light] || [1, 1];
+  const cast = { dawn: [-3.1, 1.1], sunset: [3.4, 1.25], dusk: [3.9, 1.4], night: [0.32, 0.38] }[light] || [
+    1, 1
+  ];
   const shadowArt = enabled && query.get('propShadows') !== '0';
   const mobile =
     enabled &&
@@ -185,11 +187,11 @@
     loadSheet('seasons', 0);
   }
   if (winter || autumn || water !== 'inland') loadSeasons();
-  function loadSheet(name, offset, cells = [0, 1, 2, 3]) {
+  function loadSheet(name, offset) {
     const sheet = new Image();
     sheet.onload = function () {
       if (sheet.naturalWidth !== 1254 || sheet.naturalHeight !== 1254) return;
-      for (const k of cells) {
+      for (let k = 0; k < 4; k++) {
         if (!offset && ((k === 2 && !winter) || (k === 3 && !autumn))) continue;
         const size = mobile && offset === 9 ? 256 : 512;
         const tile = surface(size, size);
@@ -273,7 +275,8 @@
     if (!infrastructure || typeof Image === 'undefined') return;
     if (!tideStarted) {
       tideStarted = true;
-      loadSheet('tide', 9, railView ? [3] : [0, 1, 2]);
+      // Lab resets reuse this sheet across water and rail scenarios.
+      loadSheet('tide', 9);
     }
     if ((bridges || railView) && !spanStarted) {
       spanStarted = true;
@@ -1364,8 +1367,39 @@
     g.restore();
   }
 
+  // Preserve the original port art while spans load, on failure, or with infrastructure off.
+  function legacyPier(g, pier) {
+    const width = 2 * pier.hw;
+    for (let i = 0; i < 10; i++) {
+      const x = pier.x - pier.hw,
+        y = -pier.end + i * width;
+      g.fillStyle = '#594437';
+      g.fillRect(x, y, width, width + 0.01);
+      if (i === 2 || i === 9) prop(g, 20, x, y, width, width + 0.015);
+      else if (portSheet) {
+        const sy = 522 + (i % 3) * 10;
+        for (let j = 0; j < 2; j++)
+          g.drawImage(portSheet, 33, sy, 248, 93, x, y + (j * width) / 2, width, width / 2 + 0.01);
+        for (const px of [x + 0.39, x + width - 0.39]) {
+          g.fillStyle = '#382518';
+          g.beginPath();
+          g.arc(px, y + 0.38, 0.26, 0, 2 * PI);
+          g.fill();
+          g.fillStyle = '#b59b75';
+          g.beginPath();
+          g.arc(px - 0.04, y + 0.32, 0.19, 0, 2 * PI);
+          g.fill();
+        }
+      }
+    }
+  }
+
   function moorings(g, map, time) {
     for (const pier of map.watercourse.piers) {
+      if (!infrastructure || !spans) {
+        legacyPier(g, pier);
+        continue;
+      }
       const width = 2 * pier.hw,
         length = pier.end - pier.start,
         count = Math.ceil(length / width),
@@ -1383,12 +1417,8 @@
           g.scale(-1, 1);
         }
         const h = step + (i + 1 < count ? 0.02 : 0);
-        if (spans) {
-          const offset = Math.floor(80 * random(pier.x + i));
-          g.drawImage(spans, 633, 3 + offset, 623, 536, 0, 0, width, h);
-        } else if (portSheet) {
-          g.drawImage(portSheet, 41, 520, 231, 55, 0, 0, width, h);
-        }
+        const offset = Math.floor(80 * random(pier.x + i));
+        g.drawImage(spans, 633, 3 + offset, 623, 536, 0, 0, width, h);
         g.restore();
       }
       if (winter || wet) {
