@@ -3750,6 +3750,7 @@
   "scripts/probes/braid-fog-edge.cjs",
   "scripts/probes/braid-foundation-audit.js",
   "scripts/probes/braid-intention-check.js",
+  "scripts/probes/braid-medic-check.js",
   "scripts/probes/braid-offflag-replay.js",
   "scripts/probes/braid-open-contracts-check.js",
   "scripts/probes/braid-open-contracts-stress.js",
