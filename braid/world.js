@@ -101,6 +101,13 @@
         /* medicSmoke:false: a medic carries no smoke. On: two smoke grenades,
          thrown to screen a man down who lies in the enemy's sight. */
         MEDIC_SMOKE = CARE && opts.medicSmoke !== false,
+        /* medicProtect:false (Lab ?medicProtect=0): the medic as before, unarmed and a target like any man. On
+         (Ivan 2026-12-16): he carries his side's pistol, holstered, and is a protected noncombatant: no
+         soldier deliberately shoots at or bombs a medic he has made out (rt.adapter.spares, from his own
+         sighting of him). He is not invulnerable: stray rounds, bursts and crossfire still hit him. He loses
+         that protection for the rest of the battle the moment he fires a round at an enemy while an enemy
+         sees him (playerRound). Only the player fires his pistol; the AI medic never does. */
+        MEDIC_PROTECT = CARE && opts.medicProtect !== false,
         /* medicRoute:false: a medic takes the direct way to a man down, at a
          walk when nobody is shooting. On: he runs, and on a way planned to
          keep him out of sight of the enemy he knows of. */
@@ -780,6 +787,24 @@
         return p ? { kind: p.kind, nx: p.nx, nz: p.nz } : null;
       };
       // From the post at (x, z), standing: can he see the threat point (tx, tz)?
+      /* medicProtect: does soldier i spare the man sub, a protected medic he has made out? Recognition is his
+         own sighting of him (sightReact's record: he has seen him long enough to make him out, sightDelay, or
+         seen him before), not a broadcast: a medic only heard, told of or never seen is not spared. Without
+         sightReact, recognition is seeing him now. */
+      if (MEDIC_PROTECT)
+        rt.adapter.spares = function (i, sub) {
+          var o = bodyAt(sub);
+          if (!o || !o.protectedMedic || o.side === (bodyAt(i) || {}).side) return false;
+          var me = bodyAt(i);
+          if (!me) return false;
+          if (!SIGHT_REACT) return !!(me.visible && me.visible.has(sub));
+          var s = rt.sight[i];
+          if (!s) return false;
+          if (s.known.has(sub)) return true;
+          var from = s.from.get(sub),
+            last = s.last.get(sub);
+          return from != null && last != null && last - from >= sightDelay(me, sub) - 1e-9;
+        };
       rt.adapter.postSees = function (x, z, tx, tz) {
         return terrain.los(x, z, tx, tz, terrain.eye(x, z, 'stand'), 1.55);
       };
@@ -1113,6 +1138,13 @@
               traits: build.traits,
               // The medic is unarmed. weapon: his issued arm (weapons on), or null for the old rifle.
               weapon: arm,
+              /* medicProtect: the medic's pistol, apart from weapon and ammo (the runtime's ammo stays 0, so no AI
+                 rule sees him armed), and his protected status. */
+              sidearm:
+                MEDIC_PROTECT && role === ROLE.medic
+                  ? { w: Weapons.sidearm(side), ammo: Weapons.sidearm(side).magazine }
+                  : undefined,
+              protectedMedic: MEDIC_PROTECT && role === ROLE.medic ? true : undefined,
               ammo: role === ROLE.medic ? 0 : arm ? arm.magazine : 8,
               burstLeft: 0, // rounds left in the burst he is firing (weapons)
               burstDue: 0,
@@ -2181,7 +2213,21 @@
       function playerAuto(w) {
         return w.selector ? w.selector[0] === 'auto' : w.auto;
       }
+      /* medicProtect: a medic's pistol is his only while he fires it. For the tick it is his weapon and ammunition,
+         and then goes back to the sidearm, so the runtime (and with it every AI rule) always sees him unarmed. */
       function fireBody(b, it, dt) {
+        if (!b.sidearm) return fireBodyArmed(b, it, dt);
+        b.weapon = b.sidearm.w;
+        b.ammo = b.sidearm.ammo;
+        try {
+          fireBodyArmed(b, it, dt);
+        } finally {
+          b.sidearm.ammo = b.ammo;
+          b.ammo = 0;
+          b.weapon = null;
+        }
+      }
+      function fireBodyArmed(b, it, dt) {
         b.cooldown = Math.max(0, b.cooldown - dt);
         if (b.reload > 0) {
           b.reload -= dt;
@@ -2197,7 +2243,14 @@
             it.fire === 3 && !playerDash && b.reload <= 0 && b.ammo > 0 && b.weapon && playerAuto(b.weapon);
         // Only a continuous, eligible trigger hold carries a round's fractional tick.
         if (!heldAuto && b.playerAutoAt !== undefined) b.playerAutoAt = undefined;
-        if (!it.fire || b.reload > 0 || b.ammo <= 0 || b.role === ROLE.medic) return;
+        // A medic fires only his sidearm, and only as the player's man (medicProtect).
+        if (
+          !it.fire ||
+          b.reload > 0 ||
+          b.ammo <= 0 ||
+          (b.role === ROLE.medic && !(b.sidearm && it.fire === 3))
+        )
+          return;
         if (b.cooldown > 0 && (!heldAuto || b.playerAutoAt === undefined)) return;
         // The player's trigger: a round down the bore, no target and no AI fire rules.
         if (it.fire === 3) {
@@ -2232,6 +2285,9 @@
         if (it.fire === 1 && it.target) {
           target = bodies[it.target];
           if (!target || !target.alive) return;
+          /* medicProtect: a target chosen before he had made the medic out is dropped the moment he has (the
+             tactics re-decide only when the man next thinks). */
+          if (target.protectedMedic && rt.adapter.spares && rt.adapter.spares(b.idx, target.idx)) return;
           /* Aimed fire needs him to see the man now (this step's perception),
            not a remembered sighting: otherwise the shot went to where the
            enemy really was, which he did not know. A man down only as the
@@ -2633,6 +2689,7 @@
         }
         var tx = b.x + ux * end,
           tz = b.z + uz * end;
+        if (b.protectedMedic) medicShot(b, on, hitMan, end);
         spendRound(b, null, tx, tz, false, audioDelay);
         // Rounds cracking past: an enemy within 3 m of its path is pinned.
         for (var q = 0; q < on.length; q++) {
@@ -2644,6 +2701,35 @@
         else {
           effects.push({ kind: 'miss', x: tx, z: tz, life: 0.12 });
           sound({ kind: 'impact', x: tx, z: tz, sx: b.x, sz: b.z, surface: surfaceAt(tx, tz), from: b.idx });
+        }
+      }
+
+      /* medicProtect: a protected medic's round. It is aimed at an enemy when it strikes one, or when the first
+         man within 1 m of its line (short of where it stops) is an enemy. If any enemy sees him as he fires it (that
+         enemy's own perception, b.visible, the set his aimed fire uses), he is a combatant from now on: his
+         protection is gone for the rest of the battle. A shot at no enemy, or one no enemy sees, changes nothing. */
+      function medicShot(b, on, hitMan, end) {
+        var aimed = !!(hitMan && hitMan.side !== b.side);
+        if (!aimed)
+          for (var n = 0; n < on.length; n++) {
+            if (on[n].t > end + 0.4) break;
+            if (on[n].lat > 1) continue;
+            aimed = on[n].o.side !== b.side;
+            break;
+          }
+        // Read by the probes only (scripts/probes/braid-medic-check.js): what the rule saw for his last round.
+        b.lastMedicShot = { at: time, aimed: aimed, seenBy: null };
+        if (!aimed) return;
+        var all = bodyList(null, true);
+        for (var k = 0; k < all.length; k++) {
+          var w = all[k];
+          if (w.side === b.side || !w.alive || w.downed || !w.visible || !w.visible.has(b.idx)) continue;
+          b.protectedMedic = false;
+          b.forfeitAt = time;
+          b.forfeitSeenBy = w.id;
+          b.lastMedicShot.seenBy = w.id;
+          stats.care.medicForfeits = (stats.care.medicForfeits || 0) + 1;
+          return;
         }
       }
 
@@ -2959,6 +3045,12 @@
               !(pt.helper && pt.helper !== b.id)
             ) {
               if (pt.downed) pt.helper = b.id;
+              /* Presentation only (braid/atlas.js, the medic's care pose; never read by the world): when he began
+                 working on this man, and that he still is. */
+              if (!(b.treatingAt >= time - dt0 - 1e-9) || b.treatingWho !== pt.id) b.treatFrom = time;
+              b.treatingAt = time;
+              b.treatingWho = pt.id;
+              b.treatingDowned = !!pt.downed;
               if (!(pt.treatT > 0)) rt.metrics.treatStarts++;
               pt.treatT = (pt.treatT || 0) + dt0;
               if (pt.treatT >= (pt === b ? TREAT_SELF : pt.downed ? TREAT_DOWN : TREAT_WALKING)) {

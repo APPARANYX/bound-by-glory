@@ -656,6 +656,8 @@
         clearNerve: !/[?&]clearNerve=(0|false|off)(&|$)/i.test(location.search),
         // ?weapons=0: every man fires the old rifle (world.js weapons).
         weapons: !/[?&]weapons=(0|false|off)(&|$)/i.test(location.search),
+        // ?medicProtect=0 (or the token no-medic-protect): the medic as before, unarmed and a target like anyone.
+        medicProtect: !/[?&]medicProtect=(0|false|off)(&|$)/i.test(location.search),
         // ?burstStop=0 (or the token no-burst-stop): a burst keeps firing at the man it put down.
         burstStop: !/[?&]burstStop=(0|false|off)(&|$)/i.test(location.search),
         // ?breakReach=0 (or the token no-break-reach): a man on break crawls round a wall to cover behind it.
@@ -725,6 +727,7 @@
       else if (v === 'no-clear-nerve') flags.clearNerve = false;
       else if (v === 'no-weapons') flags.weapons = false;
       else if (v === 'no-burst-stop') flags.burstStop = false;
+      else if (v === 'no-medic-protect') flags.medicProtect = false;
       else if (v === 'no-break-reach') flags.breakReach = false;
       else if (v === 'no-sight-react') flags.sightReact = false;
       else if (v === 'no-aim-settle') flags.aimSettle = false;
@@ -753,6 +756,7 @@
       selfAid: flags.selfAid,
       patchUp: flags.patchUp,
       medicSmoke: flags.medicSmoke,
+      medicProtect: flags.medicProtect,
       medicRoute: flags.medicRoute,
       cornerWait: flags.cornerWait,
       pressOn: flags.pressOn,
