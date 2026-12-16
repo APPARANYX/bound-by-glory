@@ -293,7 +293,7 @@ async function bakeOne(faction, name) {
   ].filter(f => f && fs.existsSync(path.join(repo, f)));
   const dt = d.info.duration / FRAMES;
   const F = (manifest.factions[faction] = manifest.factions[faction] || {
-    label: LIB.factions[faction].label,
+    label: (LIB.roles[ROLE].labels || {})[faction] || LIB.factions[faction].label,
     clips: {}
   });
   F.model = d.info.model;

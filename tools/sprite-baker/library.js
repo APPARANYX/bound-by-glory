@@ -189,7 +189,13 @@
      original paths). */
   var ROLES = {
     rifleman: { weapon: 'rifle', out: 'out', to: 'braid/sprites/rifleman' }, // US M1 Garand, GE Kar98k
-    scout: { weapon: 'carbine', out: 'out-scout', to: 'braid/sprites/scout' } // US M1 Carbine, GE FG 42
+    scout: {
+      weapon: 'carbine',
+      out: 'out-scout',
+      to: 'braid/sprites/scout',
+      // the manifest's faction labels (the rifleman's are factions below)
+      labels: { us: 'US scout, M1 Carbine', ge: 'German scout, FG 42' }
+    } // US M1 Carbine, GE FG 42
   };
   return {
     roles: ROLES,
