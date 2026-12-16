@@ -1126,6 +1126,9 @@
   }
 
   var scenery = typeof BraidClimate !== 'undefined' ? BraidClimate : null;
+  var traces = scenery && typeof BraidFieldTraces === 'function' &&
+    /[?&]terrainArt=normandy(&|$)/.test(location.search) && !/[?&]traces=0(&|$)/.test(location.search)
+    ? BraidFieldTraces(scenery.options, scenery.still) : null;
   if (scenery && el('climatePanel')) {
     el('climatePanel').hidden = false;
     var climateControls = {};
@@ -1258,11 +1261,16 @@
     if (scenery) {
       if (b.terrain.watercourse) scenery.course(ctx, xy, tileView, b.terrain, sceneryTime);
       else scenery.shore(ctx, xy, tileView, MAP, sceneryTime);
-      scenery.district(ctx, xy, tileView, b.terrain);
+      scenery.district(ctx, xy, tileView, b.terrain, sceneryTime);
+    }
+    if (traces) {
+      traces.sample(b, fps ? fps.m : null);
+      traces.paint(ctx, xy, tileView, sceneryTime);
     }
     drawMarks(b);
     drawPools(b);
     tiles('over');
+    if (traces && !scenery.still) BraidTerrainArt.breeze(ctx, xy, tileView, b.terrain, sceneryTime);
     for (var o = 0; !clean && o < b.objectives.length; o++) {
       var ob = b.objectives[o];
       /* In the player view the colour is who his squad was last told holds

@@ -1344,7 +1344,51 @@
     return { draw: draw };
   }
 
+  // Catch light on small groups of leaves. Solid silhouettes and shadows stay anchored.
+  var copses = new WeakMap();
+  function breeze(g, xy, view, terrain, time) {
+    if (!atlas || view.ppm < 6) return;
+    var list = copses.get(terrain.features);
+    if (!list || list.count !== terrain.features.length) {
+      list = terrain.features.filter(function (f) {
+        return f.type === 'hedge' && !f.skin;
+      });
+      list.count = terrain.features.length;
+      copses.set(terrain.features, list);
+    }
+    var wind = climate.options.weather === 'storm' ? 1.8 : 1;
+    var winter = climate.options.season === 'winter';
+    var fall = climate.options.season === 'autumn';
+    var s = view.ppm;
+    g.save();
+    for (var i = 0; i < list.length; i++) {
+      var f = list[i];
+      if (f.x + f.r < view.x0 || f.z - f.r > view.z1 ||
+          f.x - f.r > view.x0 + view.w / s || f.z + f.r < view.z1 - view.h / s) continue;
+      var p = xy(f.x, f.z);
+      var gust = time * 2.2 - f.x * 0.41 - f.z * 0.17;
+      for (var k = 0; k < 17; k++) {
+        var a = k * 2.4 + f.x, r = (0.27 + 0.046 * (k % 10)) * f.r;
+        var tilt = Math.sin(gust + 0.49 * r + Math.sin(a)) * wind;
+        var x = p[0] + s * (Math.cos(a) * r + tilt * 0.13);
+        var y = p[1] + s * (Math.sin(a) * r + tilt * 0.045);
+        g.globalAlpha = 0.095 + 0.036 * tilt;
+        g.fillStyle = k % 3 === 0 ? '#112310' : winter ? '#ffffff' : fall ? '#fbc471' : '#d0d67e';
+        g.beginPath();
+        for (var j = 0; j < 6; j++) {
+          var lx = x + s * Math.cos(3.8 * j) * 0.17;
+          var ly = y + s * Math.sin(3.8 * j) * 0.17;
+          g.moveTo(lx, ly);
+          g.ellipse(lx, ly, 0.13 * s, 0.055 * s, a + 0.6 * tilt, 0, Math.PI * 2);
+        }
+        g.fill();
+      }
+    }
+    g.restore();
+  }
+
   return {
+    breeze: breeze,
     drawCrops: drawCrops,
     roof: roof,
     masonry: masonry,

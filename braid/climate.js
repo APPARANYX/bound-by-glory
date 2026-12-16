@@ -313,6 +313,12 @@
         g.fillRect(x, -y, 0.06 + u * (sea ? 0.15 : 0.39), 0.03 + v * 0.05);
       }
     }
+    if (wet && !reduced && s >= 8) {
+      for (let j = Math.floor(left * 3); j <= right * 3; j++) {
+        const x = j / 3, z = hi(x) - 1 - random(j) * (sea ? 36 : 7);
+        rainRing(g, x, -z, 0.32, (t * 1.7 + random(j + 29)) % 1);
+      }
+    }
     for (const b of c.bridges) {
       if (b.x + 7 < left || b.x - 7 > right) continue;
       const x = b.x - b.hw, y = -b.z - b.hd;
@@ -392,7 +398,17 @@
     pat.setTransform({ a: 0.012, d: 0.012, b: 0, c: 0, e: 0, f: 0 });
     return pat;
   }
-  function district(g, xy, view, map) {
+  function rainRing(g, x, y, radius, phase) {
+    g.save();
+    g.globalAlpha = 0.66 * (1 - phase);
+    g.strokeStyle = '#d9e7ea';
+    g.lineWidth = 0.024;
+    g.beginPath();
+    g.ellipse(x, y, radius * phase, radius * phase * 0.57, 0.12, 0, 2 * PI);
+    g.stroke();
+    g.restore();
+  }
+  function district(g, xy, view, map, time = 0) {
     if (!map.scenery) return;
     prepare();
     const s = view.ppm, [ox, oy] = xy(0, 0);
@@ -418,6 +434,7 @@
             g.beginPath();
             g.ellipse(px, -pz, 0.4 + random(n + 66), 0.14 + random(n + 45) * 0.3, 0.4 * sin(n), 0, 2 * PI);
             g.fill();
+            if (s >= 9 && !reduced) rainRing(g, px, -pz, 0.28, (time * 1.9 + random(n + 8)) % 1);
           }
         }
       }
@@ -603,7 +620,7 @@
     g.restore();
   }
   root.BraidClimate = {
-    choices, options, foliage, meadow, shore, course, atmosphere, district, prop, air, prepare,
+    still: reduced, choices, options, foliage, meadow, shore, course, atmosphere, district, prop, air, prepare,
     townReady: () => town,
     harvest: !winter && !spring,
     surfaceReady: () => textures[winter ? 2 : 3]
