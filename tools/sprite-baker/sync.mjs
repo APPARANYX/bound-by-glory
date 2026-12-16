@@ -1,7 +1,8 @@
 // Sync pass (Ivan, #905 7718785882): bring the sprite library back in line with the production soldier models,
 // textures, animations, calibration and battle animation code.
 //
-//   PLAYWRIGHT_CORE=... CHROME=... node tools/sprite-baker/sync.mjs [--out dir] [--dry-run] [--workers 4]
+//   PLAYWRIGHT_CORE=... CHROME=... node tools/sprite-baker/sync.mjs [--role rifleman|scout] [--out dir] [--dry-run]
+//     [--workers 4]
 //     [--assume-changed path,path]   (test hook: treat these source files as changed)
 //
 // 1. Detect: rehash every input the manifest recorded (shared inputs and each sheet's own model, weapon, clip
@@ -17,6 +18,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
+import { createRequire } from 'module';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../..');
@@ -25,7 +27,11 @@ const arg = (n, d) => {
   return i >= 0 ? process.argv[i + 1] : d;
 };
 const flag = n => process.argv.includes('--' + n);
-const outDir = path.resolve(arg('out', path.join(here, 'out')));
+/* --role: the role whose library this is (library.js roles); its default out dir, and bake.mjs is told it. */
+const ROLES = createRequire(import.meta.url)('./library.js').roles,
+  ROLE = arg('role', 'rifleman');
+if (!ROLES[ROLE]) throw new Error('unknown role ' + ROLE);
+const outDir = path.resolve(arg('out', path.join(here, ROLES[ROLE].out)));
 const manifestFile = path.join(outDir, 'manifest.json');
 if (!fs.existsSync(manifestFile)) {
   console.log('no manifest at', path.relative(repo, manifestFile), '- run bake.mjs first');
@@ -91,6 +97,8 @@ execFileSync(
   [
     path.join(here, 'bake.mjs'),
     '--keep',
+    '--role',
+    ROLE,
     '--out',
     outDir,
     '--workers',

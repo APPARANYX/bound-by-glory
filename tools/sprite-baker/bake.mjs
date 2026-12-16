@@ -1,8 +1,12 @@
-// BRAID sprite baker: the rifleman library (Ivan 7733838293), single facing (up = forward), every clip in
-// library.js, for each faction.
+// BRAID sprite baker: a role's sprite library (the rifleman's, Ivan 7733838293; the scout's with --role scout),
+// single facing (up = forward), every clip in library.js, for each faction.
 //
 //   PLAYWRIGHT_CORE=<playwright-core/index.mjs> CHROME=<chromium> node tools/sprite-baker/bake.mjs
-//     [--factions us,ge] [--clips a,b] [--jobs us:walk,ge:idle] [--out dir] [--workers 4] [--keep]
+//     [--role rifleman|scout] [--factions us,ge] [--clips a,b] [--jobs us:walk,ge:idle] [--out dir] [--workers 4]
+//     [--keep] [--bones]
+//
+// --role picks the soldier and his loadout (library.js roles) and the default out dir (rifleman: out/, scout:
+// out-scout/); every role bakes the same clips.
 //
 // For each (faction, clip): frames rendered by bake.html, posed by the battle's own FBX backend, then sheets at
 // the master scale and the gameplay classes, a contact sheet at gameplay and at master/2, and one manifest.json
@@ -29,7 +33,10 @@ const arg = (n, d) => {
   return i >= 0 ? process.argv[i + 1] : d;
 };
 const flag = n => process.argv.includes('--' + n);
-const outDir = path.resolve(arg('out', path.join(here, 'out')));
+/* --role (library.js roles): whose library this is; the rifleman by default, in his original out/. */
+const ROLE = arg('role', 'rifleman');
+if (!LIB.roles[ROLE]) throw new Error('unknown role ' + ROLE);
+const outDir = path.resolve(arg('out', path.join(here, LIB.roles[ROLE].out)));
 const WORKERS = +arg('workers', 4);
 let jobs;
 if (arg('jobs'))
@@ -176,11 +183,15 @@ fs.mkdirSync(outDir, { recursive: true });
 const manifestFile = path.join(outDir, 'manifest.json');
 const old =
   flag('keep') && fs.existsSync(manifestFile) ? JSON.parse(fs.readFileSync(manifestFile, 'utf8')) : null;
+if (old && (old.role || 'rifleman') !== ROLE)
+  throw new Error(
+    `${manifestFile} is the ${old.role} library, not the ${ROLE}'s: pick its --role or another --out`
+  );
 const manifest = {
   schema: 'braid-sprite-manifest/2',
   sourceCommit: commit,
   sourceDirty: dirty,
-  role: 'rifleman',
+  role: ROLE,
   facing:
     'up = soldier forward (+Z); the runtime rotates the sprite to his heading (360 degrees, no directional sheets)',
   render: {
@@ -217,7 +228,7 @@ async function bakeOne(faction, name) {
     page.on('pageerror', e => errs.push(String(e.message)));
     await serve(page, page0);
     await page.goto(
-      `http://bake.local/bake.html?${FLAGS}&faction=${faction}&clip=${encodeURIComponent(name)}&frames=${FRAMES}&pxm=${PXM}`
+      `http://bake.local/bake.html?${FLAGS}&faction=${faction}&clip=${encodeURIComponent(name)}&frames=${FRAMES}&pxm=${PXM}${ROLE === 'rifleman' ? '' : '&role=' + ROLE}`
     );
     await page.waitForFunction(() => window.__done, null, { timeout: 300000 });
     d = await page.evaluate(() => window.__done);
@@ -364,7 +375,7 @@ manifest.factions = Object.fromEntries(
 /* Animated preview (gameplay and master/2) and a contact-sheet index, one page each. */
 const preview = `<!doctype html><meta charset="utf-8"><title>BRAID sprite library preview</title>
 <style>body{background:#5b6640;color:#fff;font:13px sans-serif}div.c{display:inline-block;margin:6px;text-align:center;vertical-align:top}canvas{background:#6b7650;display:block;margin:4px auto}h2{clear:both}</style>
-<p>BRAID rifleman sprite library, source ${commit.slice(0, 8)}${dirty ? ' (dirty)' : ''}. Gameplay 256 class, then master at half size (?master=1). Locomotion plays by distance at the clip's ground speed; once-clips replay with a 0.8 s pause.</p>
+<p>BRAID ${ROLE} sprite library, source ${commit.slice(0, 8)}${dirty ? ' (dirty)' : ''}. Gameplay 256 class, then master at half size (?master=1). Locomotion plays by distance at the clip's ground speed; once-clips replay with a 0.8 s pause.</p>
 <div id="root"></div><script>
 const F=${JSON.stringify(Object.fromEntries(Object.entries(manifest.factions).map(([f, v]) => [f, v.clips])))};const big=/master=1/.test(location.search);const root=document.getElementById('root');
 for(const [fac,clips] of Object.entries(F)){const h=document.createElement('h2');h.textContent=fac;root.append(h);

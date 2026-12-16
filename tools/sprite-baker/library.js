@@ -181,7 +181,18 @@
      the frame follows his hips (root offsets per frame). */
   L['prone-roll-right'] = { key: 'proneRollRight', stance: 'prone', path: 'direct', mode: 'once', span: 4.8 };
   L['prone-roll-left'] = { key: 'rollLeftAim', stance: 'prone', path: 'direct', mode: 'once', span: 4.8 };
+  /* Roles (Ivan 2026-12-16, scout slice): which soldier the battle builds (BattleSoldierModel.createSoldier role:
+     the FBX backend's MODEL_SETS picks his model) and the weapon kind he is issued (battle/squad-ai.js
+     LOADOUTS primary; BattleWeapons.PROFILES turns it into the side's own model). The animation state only
+     treats a pistol differently, so every long-gun role plays the same clips: the library is shared.
+     out / to: where bake.mjs writes the masters and export.mjs the gameplay sheets (the rifleman's are the
+     original paths). */
+  var ROLES = {
+    rifleman: { weapon: 'rifle', out: 'out', to: 'braid/sprites/rifleman' }, // US M1 Garand, GE Kar98k
+    scout: { weapon: 'carbine', out: 'out-scout', to: 'braid/sprites/scout' } // US M1 Carbine, GE FG 42
+  };
   return {
+    roles: ROLES,
     clips: L,
     extraClips: EXTRA,
     factions: { us: { label: 'US paratrooper, M1 Garand' }, ge: { label: 'German paratrooper, Kar98k' } },

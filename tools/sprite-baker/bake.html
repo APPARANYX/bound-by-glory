@@ -59,8 +59,12 @@
             S = window.BattleFbxSoldier,
             Wp = window.BattleWeapons;
           await S.load(scene);
-          var soldier = M.createSoldier(scene, FACTION, 'rifleman', null);
-          var weapon = Wp.attachWeapon(scene, soldier.weaponSocket, 'rifle');
+          // His role's model and loadout (library.js roles; the rifleman by default).
+          var ROLE = q.get('role') || 'rifleman',
+            roleSpec = LIB.roles[ROLE];
+          if (!roleSpec) throw new Error('unknown role ' + ROLE);
+          var soldier = M.createSoldier(scene, FACTION, ROLE, null);
+          var weapon = Wp.attachWeapon(scene, soldier.weaponSocket, roleSpec.weapon);
           Wp.arm(soldier, weapon, null);
           var modelFile = soldier._fbx.lib.file,
             clip = S.modelClip(scene, modelFile, spec.key);
@@ -248,6 +252,7 @@
               frames: N,
               speed: speed,
               stride: speed * dur,
+              role: ROLE,
               weapon: soldier.weapon && (soldier.weapon.model || soldier.weapon.kind),
               pxPerM: pxPerM,
               master: MASTER,

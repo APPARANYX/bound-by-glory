@@ -1,6 +1,7 @@
 // Batch export: the baked library -> the files BRAID's atlas renderer loads (braid/sprites/rifleman/).
 //
-//   PLAYWRIGHT_CORE=... CHROME=... node tools/sprite-baker/export.mjs [--out dir] [--class 256] [--to braid/sprites/rifleman]
+//   PLAYWRIGHT_CORE=... CHROME=... node tools/sprite-baker/export.mjs [--role rifleman|scout] [--out dir] [--class 256]
+//     [--to braid/sprites/<role>]
 //
 // Writes one WebP sheet per (faction, clip) at the chosen gameplay class and atlas.json: per clip the frame
 // rects, playback mode, duration, ground speed and stride (distance-driven locomotion), loop, and the root and
@@ -9,6 +10,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { createRequire } from 'module';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../..');
@@ -16,11 +18,17 @@ const arg = (n, d) => {
   const i = process.argv.indexOf('--' + n);
   return i >= 0 ? process.argv[i + 1] : d;
 };
-const src = path.resolve(arg('out', path.join(here, 'out')));
+/* --role: whose library (library.js roles): its out dir and its runtime folder by default (rifleman: out/ to
+   braid/sprites/rifleman, scout: out-scout/ to braid/sprites/scout). */
+const ROLES = createRequire(import.meta.url)('./library.js').roles,
+  ROLE = arg('role', 'rifleman');
+if (!ROLES[ROLE]) throw new Error('unknown role ' + ROLE);
+const src = path.resolve(arg('out', path.join(here, ROLES[ROLE].out)));
 const CLS = arg('class', '256');
-const dst = path.resolve(repo, arg('to', 'braid/sprites/rifleman'));
+const dst = path.resolve(repo, arg('to', ROLES[ROLE].to));
 const QUALITY = 0.9;
 const m = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json'), 'utf8'));
+if ((m.role || 'rifleman') !== ROLE) throw new Error(`${src} holds the ${m.role} library, not the ${ROLE}'s`);
 
 const { chromium } = await import(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const browser = await chromium.launch({
