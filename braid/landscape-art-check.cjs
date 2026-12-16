@@ -8,10 +8,33 @@ const Terrain = require('./terrain.js');
 const read = name => fs.readFileSync(require.resolve('./' + name + '.js'), 'utf8');
 async function run() {
   const images = {};
-  for (const asset of ['normandy-details', 'normandy-setts', 'terrain-normandy', 'normandy-grass', 'normandy-earth', 'normandy-village',
-    'normandy-wheat', 'normandy-seasons', 'normandy-crossings', 'normandy-town', 'normandy-port', 'normandy-blocks','normandy-regions','normandy-life']) {
+  for (const asset of [
+    'normandy-gardens',
+    'normandy-spans',
+    'normandy-tide',
+    'normandy-freight',
+    'normandy-details',
+    'normandy-setts',
+    'terrain-normandy',
+    'normandy-grass',
+    'normandy-earth',
+    'normandy-village',
+    'normandy-wheat',
+    'normandy-seasons',
+    'normandy-crossings',
+    'normandy-town',
+    'normandy-port',
+    'normandy-blocks',
+    'normandy-regions',
+    'normandy-life'
+  ]) {
     images[asset] = await loadImage(require.resolve('./sprites/terrain/' + asset + '.webp'));
   }
+  const chimney = process.env.CHIMNEY_SAMPLE;
+  const beach = process.env.BEACH_SAMPLE;
+  const garden = process.env.GARDEN_SAMPLE;
+  const route = process.env.ROUTE_SAMPLE;
+  const pairs = process.env.ROUTE_COMPARE;
   const compare = process.env.TEXTURE_SAMPLE;
   const roofs = process.env.ROOF_SAMPLE;
   const life = process.env.LIFE_SAMPLE;
@@ -19,92 +42,180 @@ async function run() {
   const regions = process.env.REGION_SAMPLE;
   const season = process.env.CHECK_SEASON;
   if (season) assert.ok(['winter', 'spring', 'summer', 'autumn'].includes(season));
-  const w = season ? 480 : 1120, h = season ? 336 : 768;
+  const w = season ? 480 : 1120,
+    h = season ? 336 : 768;
   const sheet = createCanvas(w * 2, h * (season ? 2 : 3));
   const lab = read('lab');
   let i = 0;
-  const port = process.env.PORT_SAMPLE, blocks = process.env.BLOCK_SAMPLE;
-  for (const [kind, x, z, scale, settings] of compare ? [
-    ['port',238,48,62,'light=dusk'],
-    ['station',70,239.9,70,'light=noon'],
-    ['port',242,112,61,'light=noon']
-  ].flatMap(([kind,x,z,s,settings])=>[
-    [kind,x,z,s,settings+'&textures=0'], [kind,x,z,s,settings]
-  ]) : roofs ? [
-    ['station',70,233,32,'light=noon'],
-    ['port',238,48,49,'light=dusk'],
-    ['port',242,112,26,'light=noon'],
-    ['metropolitan',312,69,30,'light=noon'],
-    ['port',294,101,36,'light=noon'],
-    ['metropolitan',374,359,31,'light=noon']
-  ] : life ? [
-    ['metropolitan', 312, 69, 55, 'light=noon'],
-    ['metropolitan', 295.4, 90, 54, 'light=dawn&film=grain'],
-    ['metropolitan', 160, 327, 49, 'season=spring'],
-    ['station', 280, 257, 52, 'light=dusk&weather=rain'],
-    ['metropolitan', 429, 210, 46, 'season=autumn&film=grain'],
-    ['metropolitan', 168, 285, 48, 'light=sunset&detail=mobile&film=grain']
-  ] : urban ? [
-    ['urban-village',250,250,2.1,'light=noon&film=grain'],
-    ['urban-town',250,250,1.85,'season=autumn&film=grain'],
-    ['metropolitan',250,250,1.66,'film=grain'],
-    ['metropolitan',247,233,6,'light=dusk&weather=rain'],
-    ['metropolitan',295,93,15,'light=sunset&film=grain'],
-    ['metropolitan',133,258,24,'light=noon&film=grain&detail=mobile']
-  ] : regions ? [
-    ['ardennes', 138, 244, 18, 'season='+(season || 'winter')+'&light=dawn&weather=snow'],
-    ['polders', 266, 258, 14, 'season='+(season || 'spring')+'&light=sunset'],
-    ['tuscany', 266, 245, 11, 'season='+(season || 'summer')+'&light=sunset'],
-    ['desert', 270, 237, 13, 'season='+(season || 'summer')+'&film='+(season === 'winter' ? 'grain' : 'period')],
-    ...season ? [] : [
-      ['tuscany', 280, 245, 48, 'light=noon&film=grain'],
-      ['station', 250, 247, 15, 'weather=storm&light=dusk']
-    ]
-  ] : season ? [
-    ['station', 308, 247, 6, 'season=' + season + '&weather=rain'],
-    ['port', 272, 141, 7, 'season=' + season + '&light=dawn'],
-    ['crossing', 255, 260, 8, 'season=' + season],
-    ['landing', 120, 66, 9, 'season=' + season]
-  ] : blocks ? [
-    ['station', 308, 250, 12, 'light=dusk&film=period'],
-    ['station', 56, 245, 13, 'season=autumn&light=dawn&film=grain'],
-    ['station', 292, 260, 26, 'light=night&weather=rain'],
-    ['port', 265, 98, 28, 'season=winter&light=dusk&weather=snow'],
-    ['crossing', 250, 208, 23, 'season=spring&weather=rain&detail=mobile'],
-    ['landing', 133, 77, 22, 'season=summer&light=sunset&film=period']
-  ] : port ? [
-    ['port', 228, 39, 18, 'light=noon'],
-    ['port', 234, 48, 17, 'light=night'],
-    ['port', 244, 108, 19, 'light=sunset'],
-    ['port', 274, 96, 21, 'light=dusk&weather=rain'],
-    ['port', 286, 144, 17, 'light=dawn'],
-    ['port', 239, 77, 52, 'season=winter&weather=snow']
-  ] : [
-    ['crossing', 250, 250, 20, 'season=autumn&light=dawn'],
-    ['landing', 250, 55, 18, 'light=noon'],
-    ['station', 220, 251, 11, 'weather=rain'],
-    ['station', 247, 249, 26, 'light=sunset'],
-    ['crossing', 268, 270, 31, 'season=autumn&light=sunset'],
-    ['station', 198, 276, 29, 'light=noon']
-  ]) {
-    const canvas = createCanvas(w, h), ctx = canvas.getContext('2d');
+  const port = process.env.PORT_SAMPLE,
+    blocks = process.env.BLOCK_SAMPLE;
+  for (const [kind, x, z, scale, settings] of chimney
+    ? [
+        ['station', 70, 233, 34, 'light=dawn'],
+        ['station', 70, 233, 34, 'light=sunset'],
+        ['metropolitan', 312, 69, 32, 'light=noon&film=grain']
+      ].flatMap(([k, x, z, s, q]) => [
+        [k, x, z, s, q + '&propShadows=0'],
+        [k, x, z, s, q]
+      ])
+    : beach
+      ? [
+          ['landing', 258, 55, 63, 'light=dawn'],
+          ['landing', 242, 61, 46, 'light=sunset'],
+          ['port', 222, 35, 34, 'light=noon']
+        ].flatMap(([k, x, z, s, q]) => [
+          [k, x, z, s, q + '&propShadows=0'],
+          [k, x, z, s, q]
+        ])
+      : garden
+        ? [
+            ['metropolitan', 372, 372, 78, 'light=noon&film=grain'],
+            ['metropolitan', 173, 332, 75, 'light=sunset&film=grain'],
+            ['port', 266, 133, 68, 'season=spring&film=grain'],
+            ['metropolitan', 117, 290, 70, 'light=dusk&weather=rain'],
+            ['metropolitan', 195, 323, 70, 'light=noon&film=grain'],
+            ['port', 230, 104, 59, 'season=winter&weather=snow&detail=mobile']
+          ]
+        : pairs
+          ? [
+              ['landing', 250, 46, 32, 'light=noon'],
+              ['crossing', 250, 250, 29, 'light=noon'],
+              ['station', 192, 231, 29, 'light=noon&film=grain']
+            ].flatMap(([kind, x, z, s, settings]) => [
+              [kind, x, z, s, settings + '&infrastructure=0'],
+              [kind, x, z, s, settings]
+            ])
+          : route
+            ? [
+                ['crossing', 120, 256.57, 27, 'light=noon'],
+                ['crossing', 380, 243.43, 27, 'season=autumn&light=sunset'],
+                ['station', 192, 275, 31, 'light=noon'],
+                ['station', 192, 248, 27, 'light=dusk&weather=rain'],
+                ['station', 189, 302, 24, 'season=winter&weather=snow&detail=mobile'],
+                ['port', 221, 48, 28, 'light=dawn']
+              ]
+            : compare
+              ? [
+                  ['port', 238, 48, 62, 'light=dusk'],
+                  ['station', 70, 239.9, 70, 'light=noon'],
+                  ['port', 242, 112, 61, 'light=noon']
+                ].flatMap(([kind, x, z, s, settings]) => [
+                  [kind, x, z, s, settings + '&textures=0'],
+                  [kind, x, z, s, settings]
+                ])
+              : roofs
+                ? [
+                    ['station', 70, 233, 32, 'light=noon'],
+                    ['port', 238, 48, 49, 'light=dusk'],
+                    ['port', 242, 112, 26, 'light=noon'],
+                    ['metropolitan', 312, 69, 30, 'light=noon'],
+                    ['port', 294, 101, 36, 'light=noon'],
+                    ['metropolitan', 374, 359, 31, 'light=noon']
+                  ]
+                : life
+                  ? [
+                      ['metropolitan', 312, 69, 55, 'light=noon'],
+                      ['metropolitan', 295.4, 90, 54, 'light=dawn&film=grain'],
+                      ['metropolitan', 160, 327, 49, 'season=spring'],
+                      ['station', 280, 257, 52, 'light=dusk&weather=rain'],
+                      ['metropolitan', 429, 210, 46, 'season=autumn&film=grain'],
+                      ['metropolitan', 168, 285, 48, 'light=sunset&detail=mobile&film=grain']
+                    ]
+                  : urban
+                    ? [
+                        ['urban-village', 250, 250, 2.1, 'light=noon&film=grain'],
+                        ['urban-town', 250, 250, 1.85, 'season=autumn&film=grain'],
+                        ['metropolitan', 250, 250, 1.66, 'film=grain'],
+                        ['metropolitan', 247, 233, 6, 'light=dusk&weather=rain'],
+                        ['metropolitan', 295, 93, 15, 'light=sunset&film=grain'],
+                        ['metropolitan', 133, 258, 24, 'light=noon&film=grain&detail=mobile']
+                      ]
+                    : regions
+                      ? [
+                          [
+                            'ardennes',
+                            138,
+                            244,
+                            18,
+                            'season=' + (season || 'winter') + '&light=dawn&weather=snow'
+                          ],
+                          ['polders', 266, 258, 14, 'season=' + (season || 'spring') + '&light=sunset'],
+                          ['tuscany', 266, 245, 11, 'season=' + (season || 'summer') + '&light=sunset'],
+                          [
+                            'desert',
+                            270,
+                            237,
+                            13,
+                            'season=' +
+                              (season || 'summer') +
+                              '&film=' +
+                              (season === 'winter' ? 'grain' : 'period')
+                          ],
+                          ...(season
+                            ? []
+                            : [
+                                ['tuscany', 280, 245, 48, 'light=noon&film=grain'],
+                                ['station', 250, 247, 15, 'weather=storm&light=dusk']
+                              ])
+                        ]
+                      : season
+                        ? [
+                            ['station', 308, 247, 6, 'season=' + season + '&weather=rain'],
+                            ['port', 272, 141, 7, 'season=' + season + '&light=dawn'],
+                            ['crossing', 255, 260, 8, 'season=' + season],
+                            ['landing', 120, 66, 9, 'season=' + season]
+                          ]
+                        : blocks
+                          ? [
+                              ['station', 308, 250, 12, 'light=dusk&film=period'],
+                              ['station', 56, 245, 13, 'season=autumn&light=dawn&film=grain'],
+                              ['station', 292, 260, 26, 'light=night&weather=rain'],
+                              ['port', 265, 98, 28, 'season=winter&light=dusk&weather=snow'],
+                              ['crossing', 250, 208, 23, 'season=spring&weather=rain&detail=mobile'],
+                              ['landing', 133, 77, 22, 'season=summer&light=sunset&film=period']
+                            ]
+                          : port
+                            ? [
+                                ['port', 228, 39, 18, 'light=noon'],
+                                ['port', 234, 48, 17, 'light=night'],
+                                ['port', 244, 108, 19, 'light=sunset'],
+                                ['port', 274, 96, 21, 'light=dusk&weather=rain'],
+                                ['port', 286, 144, 17, 'light=dawn'],
+                                ['port', 239, 77, 52, 'season=winter&weather=snow']
+                              ]
+                            : [
+                                ['crossing', 250, 250, 20, 'season=autumn&light=dawn'],
+                                ['landing', 250, 55, 18, 'light=noon'],
+                                ['station', 220, 251, 11, 'weather=rain'],
+                                ['station', 247, 249, 26, 'light=sunset'],
+                                ['crossing', 268, 270, 31, 'season=autumn&light=sunset'],
+                                ['station', 198, 276, 29, 'light=noon']
+                              ]) {
+    const canvas = createCanvas(w, h),
+      ctx = canvas.getContext('2d');
     const xy = (a, b) => [w / 2 + (a - x) * scale, h / 2 + (z - b) * scale];
     const pending = [];
     const env = vm.createContext({
-      ctx, xy, scale, URLSearchParams, location: { search: '?terrainArt=normandy&' + settings },
+      ctx,
+      xy,
+      scale,
+      URLSearchParams,
+      location: { search: '?terrainArt=normandy&' + settings },
       document: { createElement: () => createCanvas(1, 1) },
       Image: function () {
         const image = createCanvas(1, 1);
-        Object.defineProperty(image, 'src', { set(path) {
-          const src = images[path.split('/').pop().split('.')[0]];
-          assert.ok(src, path);
-          pending.push(() => {
-            image.width = image.naturalWidth = src.width;
-            image.height = image.naturalHeight = src.height;
-            image.getContext('2d').drawImage(src, 0, 0);
-            image.onload();
-          });
-        } });
+        Object.defineProperty(image, 'src', {
+          set(path) {
+            const src = images[path.split('/').pop().split('.')[0]];
+            assert.ok(src, path);
+            pending.push(() => {
+              image.width = image.naturalWidth = src.width;
+              image.height = image.naturalHeight = src.height;
+              image.getContext('2d').drawImage(src, 0, 0);
+              image.onload();
+            });
+          }
+        });
         return image;
       }
     });
@@ -112,14 +223,18 @@ async function run() {
     vm.runInContext(read('terrain-art'), env);
     vm.runInContext(read('street-life'), env);
     vm.runInContext(lab.slice(lab.indexOf('var roofAlpha ='), lab.indexOf('var shadowCanvas =')), env);
-    const art = env.BraidTerrainArt, climate = env.BraidClimate;
+    const art = env.BraidTerrainArt,
+      climate = env.BraidClimate;
     const dressing = env.BraidStreetLife(climate);
-    const map = landscape(kind), terrain = Terrain.create(map);
+    const map = landscape(kind),
+      terrain = Terrain.create(map);
     const view = { x0: x - w / scale / 2, z1: z + h / scale / 2, w, h, ppm: scale };
     const bounds = { ...view, x1: x + w / scale / 2, z0: z - h / scale / 2 };
     // Limit the roof fixture to nearby buildings, including their overhang.
-    if (!urban && !life) terrain.features = map.features.filter(f => Math.abs(f.x - x) < w / scale / 2 + 30 &&
-      Math.abs(f.z - z) < h / scale / 2 + 30);
+    if (!urban && !life)
+      terrain.features = map.features.filter(
+        f => Math.abs(f.x - x) < w / scale / 2 + 30 && Math.abs(f.z - z) < h / scale / 2 + 30
+      );
     const trail = require('./field-traces.js')(climate.options, false);
     const walker = { id: 'sample', alive: true };
     const scene = { terrain };
@@ -135,7 +250,8 @@ async function run() {
     let baked;
     function paint(time) {
       ctx.clearRect(0, 0, w, h);
-      const layer = name => art.paintRegion(ctx, xy, scale, bounds, map.features, map.roads, w, h, name, map.scenery);
+      const layer = name =>
+        art.paintRegion(ctx, xy, scale, bounds, map.features, map.roads, w, h, name, map.scenery);
       if (baked) ctx.drawImage(baked, 0, 0);
       else layer('ground');
       if (!baked && climate.townReady()) {
@@ -148,8 +264,8 @@ async function run() {
       if (port) trail.paint(ctx, xy, view, time + 6);
       layer('over');
       art.breeze(ctx, xy, view, terrain, time);
-      if (regions && i===4) terrain.buildingAt = terrain.buildingAtPoint;
-      env.drawBuildingTops({ terrain }, regions && i===4 ? [{body:{x,z}}] : [], time, view);
+      if (regions && i === 4) terrain.buildingAt = terrain.buildingAtPoint;
+      env.drawBuildingTops({ terrain }, regions && i === 4 ? [{ body: { x, z } }] : [], time, view);
       climate.air(ctx, xy, view, map, time);
       climate.atmosphere(ctx, w, h, time, 1);
       climate.panes(ctx, xy, view, terrain, time);
@@ -165,8 +281,36 @@ async function run() {
     assert.equal(Boolean(climate.portReady()), kind === 'port' || !!map.scenery.urban);
     assert.equal(Boolean(climate.blocksReady()), kind === 'station' || !!map.scenery.urban);
     if (life) assert.ok(dressing.ready());
-    if (compare) assert.equal(climate.materialRevision()>0, i%2===1);
-    const clock = regions && i===5 ? 3.1 : 3;
+    if (compare) assert.equal(climate.materialRevision() > 0, i % 2 === 1);
+    if (port && i === 0) {
+      // Isolate each pier. The old crop stamped the same bollard every half-width.
+      for (const pier of map.watercourse.piers) {
+        const deck = createCanvas(132, 1140),
+          dc = deck.getContext('2d');
+        const origin = (a, b) => [66 + (a - pier.x) * 20, 10 + (pier.end - b) * 20];
+        climate.district(
+          dc,
+          origin,
+          { x0: pier.x - 3.3, z1: pier.end + 0.5, w: 132, h: 1140, ppm: 20 },
+          map,
+          3
+        );
+        const patch = y => dc.getImageData(28, y, 65, 36).data;
+        const a = patch(128),
+          b = patch(184);
+        const variation = a.reduce((sum, v, j) => sum + Math.abs(v - b[j]), 0) / a.length;
+        assert.ok(variation > 2, 'repeated pier hardware ' + variation);
+        const alpha = (x, y) => dc.getImageData(x, y, 1, 1).data[3];
+        for (const y of [11, 570, 1128]) {
+          assert.equal(alpha(66, y), 255);
+          assert.equal(alpha(4, y), 0);
+          assert.equal(alpha(128, y), 0);
+        }
+        assert.equal(alpha(66, 5), 0);
+        assert.equal(alpha(66, 1135), 0);
+      }
+    }
+    const clock = regions && i === 5 ? 3.1 : 3;
     const frame = paint(clock);
     assert.ok(!frame.equals(fallback));
     assert.ok(frame.equals(paint(clock)), 'paused');
@@ -176,6 +320,39 @@ async function run() {
     i++;
     await new Promise(resolve => setImmediate(resolve));
   }
-  if (compare || roofs || life || urban || regions || blocks || port || process.env.LANDSCAPE_SAMPLE) fs.writeFileSync(compare || roofs || life || urban || regions || blocks || port || process.env.LANDSCAPE_SAMPLE, sheet.toBuffer('image/png'));
+  if (
+    chimney ||
+    beach ||
+    garden ||
+    route ||
+    pairs ||
+    compare ||
+    roofs ||
+    life ||
+    urban ||
+    regions ||
+    blocks ||
+    port ||
+    process.env.LANDSCAPE_SAMPLE
+  )
+    fs.writeFileSync(
+      chimney ||
+        beach ||
+        garden ||
+        route ||
+        pairs ||
+        compare ||
+        roofs ||
+        life ||
+        urban ||
+        regions ||
+        blocks ||
+        port ||
+        process.env.LANDSCAPE_SAMPLE,
+      sheet.toBuffer('image/png')
+    );
 }
-run().catch(err => { console.error(err); process.exitCode = 1; });
+run().catch(err => {
+  console.error(err);
+  process.exitCode = 1;
+});

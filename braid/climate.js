@@ -19,6 +19,10 @@
   }
   if (enabled && query.get('scenario') === 'ardennes' && !query.has('season')) options.season = 'winter';
   const { season, light, weather, water } = options;
+  const cast = { dawn: [-3.1, 1.1], sunset: [3.4, 1.25], dusk: [3.9, 1.4], night: [0.32, 0.38] }[light] || [
+    1, 1
+  ];
+  const shadowArt = enabled && query.get('propShadows') !== '0';
   const mobile =
     enabled &&
     (options.detail === 'mobile' ||
@@ -187,13 +191,14 @@
     const sheet = new Image();
     sheet.onload = function () {
       if (sheet.naturalWidth !== 1254 || sheet.naturalHeight !== 1254) return;
-      for (const k of [0, 1, 2, 3]) {
+      for (let k = 0; k < 4; k++) {
         if (!offset && ((k === 2 && !winter) || (k === 3 && !autumn))) continue;
-        const tile = surface(512, 512);
+        const size = mobile && offset === 9 ? 256 : 512;
+        const tile = surface(size, size);
         tile
           .getContext('2d')
-          .drawImage(sheet, 4 + (k % 2) * 627, 4 + (k >> 1) * 627, 619, 619, 0, 0, 512, 512);
-        textures[k + offset] = k === 0 && offset ? tile : tileable(tile);
+          .drawImage(sheet, 4 + (k % 2) * 627, 4 + (k >> 1) * 627, 619, 619, 0, 0, size, size);
+        textures[k + offset] = k === 0 && offset === 5 ? tile : tileable(tile);
       }
     };
     sheet.src = 'sprites/terrain/normandy-' + name + '.webp?v=1';
@@ -259,8 +264,119 @@
   }
 
   // The north margin is scenery only. Clip in world space before drawing anything.
+  // All pattern transforms use world metres. River stones stay put beneath
+  // moving highlights. The whitewater sheet is screened over the sea.
+  const infrastructure = enabled && query.get('infrastructure') !== '0' && query.get('textures') !== '0';
+  let spans, freight;
+  let tideStarted = false;
+  let spanStarted = false;
+  let freightStarted = false;
+  function prepareRoute(bridges, railView) {
+    if (!infrastructure || typeof Image === 'undefined') return;
+    if (!tideStarted) {
+      tideStarted = true;
+      // Lab resets reuse this sheet across water and rail scenarios.
+      loadSheet('tide', 9);
+    }
+    if ((bridges || railView) && !spanStarted) {
+      spanStarted = true;
+      const image = new Image();
+      image.onload = () => {
+        if (image.naturalWidth === 1261 && image.naturalHeight === 1247) spans = image;
+      };
+      image.src = 'sprites/terrain/normandy-spans.webp?v=1';
+    }
+    if (railView && !freightStarted) {
+      freightStarted = true;
+      const image = new Image();
+      image.onload = () => {
+        if (image.naturalWidth !== 1254 || image.naturalHeight !== 1254) return;
+        freight = winter ? seasonalProps(image, false) : image;
+        materialRevision++;
+      };
+      image.src = 'sprites/terrain/normandy-freight.webp?v=1';
+    }
+  }
+  function current(g, fill, low, high, ocean, t, s) {
+    if (!textures[9]) return;
+    const base = ocean ? 9 : 10;
+    const drift = ocean ? [0.09 * t, -0.23 * t] : [0, 0];
+    fill(low, high, pattern(g, base, drift, ocean ? 17 : 7, 0.08), ocean ? 0.87 : 0.69);
+    if (s < (mobile ? 8 : 4)) return;
+    g.save();
+    g.globalCompositeOperation = 'screen';
+    fill(low, high, pattern(g, 9, [t * (ocean ? -0.13 : 0.63), -t * 0.06], 9, -0.31), ocean ? 0.33 : 0.39);
+    g.restore();
+  }
+  function wash(g, fill, crest, sign, t, s, strength = 1) {
+    if (!textures[11] || s < (mobile ? 6 : 3)) return;
+    g.save();
+    g.globalCompositeOperation = 'screen';
+    const foam = pattern(g, 11, [t * 0.14, t * sign * 0.4], 8, 0.13);
+    for (const depth of [2.2, 0.91]) {
+      const edge = x => crest(x) + sign * depth * (1 + 0.19 * sin(2.4 * x + t));
+      fill(crest, edge, foam, strength * (depth > 1 ? 0.31 : 0.63));
+    }
+    g.restore();
+  }
+
+  function deck(g, b, index) {
+    const width = b.hw * 2;
+    const height = b.hd * 2;
+    const left = b.x - b.hw;
+    const top = -b.z - b.hd;
+    const [u, v] = [
+      [633, 3],
+      [3, 627],
+      [633, 627]
+    ][index];
+    for (let j = 0; j < 3; j++) {
+      g.drawImage(spans, u, v, 623, 616, left, top + (j * height) / 3, width, height / 3 + 0.01);
+    }
+    if (winter || wet) {
+      g.fillStyle = winter ? '#dde6efa1' : '#12212d47';
+      g.fillRect(left, top, width, height);
+    }
+  }
+
+  // Rail bed anchored to the station's local frame. The passing loop
+  // closes back onto the main line beyond the stationary locomotive.
+  function railBed(g, bottom, top, s) {
+    const start = Math.max(0, Math.floor(bottom / 6) * 6);
+    const end = Math.min(500, top);
+    const bed = (x, z, h) => {
+      g.drawImage(spans, 3, 3, 623, (615 * h) / 6, x - 3, -z - h, 6, h + 0.01);
+      if (winter || wet) {
+        g.fillStyle = winter ? '#e5edf682' : '#18252d33';
+        g.fillRect(x - 3, -z - h, 6, h);
+      }
+    };
+    for (let z = start; z < end; z += 6) bed(192, z, Math.min(6, 500 - z));
+    if (top < 292 || bottom > 364 || s < 3) return;
+    const at = z => 192 - 5.3 * Math.min(1, (z - 292) / 18, (364 - z) / 18);
+    // Crop to the wooden ties where the two ballast beds meet.
+    for (let z = 292; z < 364; z += 6) {
+      const dx = at(z + 6) - at(z);
+      g.save();
+      g.translate(at(z), -z);
+      g.transform(1, 0, -dx / 6, 1, 0, 0);
+      g.beginPath();
+      g.rect(-3, -6, 4.94, 6);
+      g.clip();
+      bed(0, 0, 6);
+      g.restore();
+    }
+    for (const x of [191.09, 192.99]) {
+      g.fillStyle = '#473429';
+      g.fillRect(x - 0.09, -364, 0.18, 72);
+      g.fillStyle = '#bba993';
+      g.fillRect(x - 0.05, -364, 0.08, 72);
+    }
+  }
+
   function shore(g, xy, view, size, time) {
     if (water === 'inland' || view.z1 <= size) return;
+    prepareRoute(false, false);
     const river = water === 'river',
       s = view.ppm,
       t = reduced ? 0 : time;
@@ -313,11 +429,13 @@
       river ? 0.29 : 0.89
     );
     band(tide, end, pattern(g, 0, [0, t * 0.51], 22, 0.37, '#226177'), 0.24);
+    current(g, band, tide, end, !river, t, s);
     for (let j = 1; j <= 6; j++) {
       band(tide, x => tide(x) + j * (river ? 0.21 : 0.66), river ? '#121d11' : '#8dcac0', 0.09);
     }
     if (river) band(x => far(x) - 0.7, far, '#17241e', 0.5);
     else {
+      wash(g, band, tide, 1, t, s);
       band(tide, x => tide(x) + 0.22 + 0.14 * sin(x * 4 + t), '#f2fffc', 0.72);
       band(
         x => tide(x) + 1.8,
@@ -382,6 +500,7 @@
     const left = Math.max(0, view.x0),
       right = Math.min(map.size, view.x0 + view.w / s);
     if (right <= left || bottom > (sea ? 80 : 272) || (!sea && top < 228)) return;
+    prepareRoute(c.bridges.length > 0 || !!c.piers?.length, false);
     if (!crossingsLoaded) {
       crossingsLoaded = true;
       loadSeasons();
@@ -440,16 +559,40 @@
       sea ? 0.89 : 0.34
     );
     strip(lo, hi, pattern(g, 0, [t * 0.25, -t * 0.09], 14, 0.35, '#25504e'), 0.21);
+    current(g, strip, lo, hi, sea, t, s);
     if (sea) {
       strip(lo, () => c.deepEdge, '#071d30', 0.64);
       for (let j = 1; j <= 6; j++) strip(x => hi(x) - 2 * j, hi, '#91cab0', 0.085);
-      for (let j = 0; j < 3; j++) {
-        const crest = x => hi(x) - j * 3.1 + 0.66 * sin(t * 1.53 + x * 0.42 + j) + 0.15 * fringe(x);
-        strip(x => crest(x) - 0.42 - 0.24 * sin(x * 3 + t), crest, '#f0fff9', 0.85 - j * 0.24);
+      if (textures[11] && s >= (mobile ? 6 : 3)) {
+        // Crests travel shoreward and fade before recycling offshore.
+        const count = mobile ? 2 : 3;
+        for (let j = 0; j < count; j++) {
+          const phase = (t * 0.12 + j / count) % 1;
+          const crest = x => {
+            const distance = (1 - phase) * (9 + sin(x * 0.41 + t));
+            return hi(x) - distance + 0.55 * sin(x * 0.64 + t) + 0.42 * fringe(x);
+          };
+          wash(g, strip, crest, -1, t, s, sin(PI * phase) ** 2);
+        }
+        const swash = x => hi(x) + 0.66 * sin(t * 1.53 + x * 0.42) + 0.24 * fringe(x);
+        wash(g, strip, swash, -1, t, s);
+        strip(x => swash(x) - 0.25 - 0.22 * sin(x * 3 + t), swash, '#f0fff9', 0.48);
+      } else {
+        for (let j = 0; j < 3; j++) {
+          const crest = x => hi(x) - j * 3.1 + 0.66 * sin(t * 1.53 + x * 0.42 + j) + 0.15 * fringe(x);
+          strip(x => crest(x) - 0.42 - 0.24 * sin(x * 3 + t), crest, '#f0fff9', 0.85 - j * 0.24);
+        }
       }
     } else {
-      strip(lo, x => lo(x) + 0.9, '#102820', 0.47);
-      strip(x => hi(x) - 1, hi, '#13241c', 0.5);
+      if (textures[10] && s >= 4) {
+        for (const d of [0.32, 0.8, 1.5]) {
+          strip(lo, x => lo(x) + d * (1 + 0.32 * fringe(x)), '#102820', 0.17);
+          strip(x => hi(x) - d * (1 - 0.3 * fringe(x)), hi, '#13241c', 0.18);
+        }
+      } else {
+        strip(lo, x => lo(x) + 0.9, '#102820', 0.47);
+        strip(x => hi(x) - 1, hi, '#13241c', 0.5);
+      }
     }
     if (s >= 2) {
       g.beginPath();
@@ -485,13 +628,26 @@
         rainRing(g, x, -z, 0.32, (t * 1.7 + random(j + 29)) % 1);
       }
     }
-    for (const b of c.bridges) {
+    const rotation = c.bridges.length ? Math.abs(Math.round(c.bridges[0].x)) % 3 : 0;
+    for (const [index, b] of c.bridges.entries()) {
       if (b.x + 7 < left || b.x - 7 > right) continue;
       const x = b.x - b.hw,
         y = -b.z - b.hd;
       g.globalAlpha = 1;
-      g.fillStyle = '#10191685';
-      g.fillRect(x + 1.1, y + 0.9, 2 * b.hw, 2 * b.hd);
+      if (spans) {
+        const reach = { dawn: -2.8, sunset: 2.9, dusk: 3.3, night: 0.35 }[light] || 1.1;
+        for (const d of [0.36, 0.72, 1]) {
+          g.fillStyle = '#10191642';
+          g.fillRect(x + reach * d, y + 0.9 * d, 2 * b.hw, 2 * b.hd);
+        }
+      } else {
+        g.fillStyle = '#10191685';
+        g.fillRect(x + 1.1, y + 0.9, 2 * b.hw, 2 * b.hd);
+      }
+      if (spans) {
+        deck(g, b, (index + rotation) % 3);
+        continue;
+      }
       for (let i = 0; i < 3; i++) {
         const sy = y + (i * 2 * b.hd) / 3;
         if (textures[5]) g.drawImage(textures[5], x, sy, b.hw * 2, (b.hd * 2) / 3 + 0.01);
@@ -602,6 +758,32 @@
     };
     image.src = 'sprites/terrain/normandy-details.webp?v=1';
   }
+  const gardenCuts = {
+    bench: [26, 40, 584, 335],
+    seat: [633, 42, 606, 334],
+    lamp: [27, 421, 278, 305],
+    bollard: [321, 425, 285, 302],
+    flowers: [619, 416, 307, 318],
+    grille: [938, 421, 305, 310],
+    coping: [6, 765, 1244, 212],
+    fence: [10, 1025, 1232, 197]
+  };
+  let gardens, gardenRequest;
+  function prepareGardens() {
+    if (!textured || gardenRequest || query.get('gardens') === '0') return;
+    gardenRequest = new Image();
+    gardenRequest.onload = () => {
+      if (gardenRequest.naturalWidth !== 1254 || gardenRequest.naturalHeight !== 1254) return;
+      gardens = winter ? seasonalProps(gardenRequest, false) : gardenRequest;
+      materialRevision++;
+    };
+    gardenRequest.src = 'sprites/terrain/normandy-gardens.webp?v=1';
+  }
+  function garden(g, name, x, y, w, h) {
+    if (!gardens) return false;
+    g.drawImage(gardens, ...gardenCuts[name], x, y, w, h);
+    return true;
+  }
   function detail(g, name, x, y, w, h) {
     if (!details) return false;
     g.drawImage(details, ...cuts[name], x, y, w, h);
@@ -647,7 +829,13 @@
     disc(g, 0.068, '#e1bb76');
     g.restore();
   }
-  function prop(g, index, x, y, w, h) {
+  function prop(g, index, x, y, w, h, worldZ) {
+    if (index === 26 && garden(g, 'fence', x, y, w, h)) return true;
+    if (index === 13 && freight && Number.isFinite(worldZ)) {
+      const car = Math.abs(Math.round(worldZ)) % 3;
+      g.drawImage(freight, 84 + 395 * car, 0, 299, 1249, x, y, w, h);
+      return true;
+    }
     if (index === 17 && portSheet) {
       lighthouse(g, x + w / 2, y + h / 2, Math.min(w, h) / 2);
       return true;
@@ -870,6 +1058,7 @@
     if (!map.scenery) return;
     prepare();
     if (map.scenery.city || map.scenery.urban) prepareBlocks();
+    if (map.scenery.urban || map.scenery.port || map.scenery.city) prepareGardens();
     if (map.scenery.urban) preparePort();
     const s = view.ppm,
       [ox, oy] = xy(0, 0);
@@ -898,6 +1087,7 @@
       moorings(g, map, reduced ? 0 : time);
     }
     if (map.scenery.city) {
+      prepareRoute(false, true);
       const pavement = s >= 4 ? cobbles(g) : '#827e75';
       function paving(x, z, w, h) {
         if (x + w < left || x > right || z + h < bottom || z > top) return;
@@ -974,7 +1164,22 @@
       }
       paving(195, 219, 8, 70);
       paving(181, 219, 8, 70);
-      if (right > 188 && left < 196) {
+      if (textures[12] && s >= 4) {
+        for (const side of [-1, 1]) {
+          g.save();
+          g.translate(192 + side * 3, -219);
+          g.transform(0, -1, -side, 0, 0, 0);
+          for (let i = 0; i < 14; i++) g.drawImage(textures[12], i * 5, -3, 5.01, 3);
+          if (winter || wet) {
+            g.fillStyle = winter ? '#e1eaf28f' : '#11233546';
+            g.fillRect(0, -3, 70, 3);
+          }
+          g.restore();
+        }
+      }
+      if (spans && right > 183 && left < 196) {
+        railBed(g, bottom, top, s);
+      } else if (right > 188 && left < 196) {
         g.fillStyle = '#454039';
         g.fillRect(189, -500, 6, 500);
         g.fillStyle = '#765847';
@@ -1030,7 +1235,7 @@
     disc(g, r * 0.69, '#191718');
     g.restore();
   }
-  function works(g, b, w, h) {
+  function works(g, b, w, h, shade) {
     const s = w / (b.hw + 0.45);
     // Add steel seams and glazed roof lights over the corrugated material.
     const n = Math.max(2, Math.round((2 * w) / (s * 4)));
@@ -1051,15 +1256,21 @@
         }
       }
     }
-    // Follow the smoke anchors from landscapes.js in local metres.
-    if (b.roofSkin === 30) flue(g, 3 * s, -4 * s, 1.37 * s);
-    else if (b.blockRoof === 3) {
-      if (b.district) flue(g, 0, 0, 1.72 * s);
-      else {
-        flue(g, -s, -6.9 * s, 1.72 * s);
-        flue(g, -s, 2.3 * s, 1.72 * s);
-      }
+    // Paint all shadows first so one stack never darkens another cap.
+    if (b.blockRoof !== 3 && b.roofSkin !== 30) return;
+    let stacks;
+    if (b.roofSkin === 30) stacks = [[3, -4, 1.37]];
+    else if (b.district) stacks = [[0, 0, 1.72]];
+    else {
+      stacks = [
+        [-1, -6.9, 1.72],
+        [-1, 2.3, 1.72]
+      ];
     }
+    if (shade) {
+      for (const [x, y, r] of stacks) shade(g, x * s, y * s, r * s, w, h, true);
+    }
+    for (const [x, y, r] of stacks) flue(g, x * s, y * s, r * s);
   }
   function townRoof(g, building, w, h) {
     if (!blocks || building.blockRoof == null) return false;
@@ -1156,31 +1367,88 @@
     g.restore();
   }
 
+  // Preserve the original port art while spans load, on failure, or with infrastructure off.
+  function legacyPier(g, pier) {
+    const width = 2 * pier.hw;
+    for (let i = 0; i < 10; i++) {
+      const x = pier.x - pier.hw,
+        y = -pier.end + i * width;
+      g.fillStyle = '#594437';
+      g.fillRect(x, y, width, width + 0.01);
+      if (i === 2 || i === 9) prop(g, 20, x, y, width, width + 0.015);
+      else if (portSheet) {
+        const sy = 522 + (i % 3) * 10;
+        for (let j = 0; j < 2; j++)
+          g.drawImage(portSheet, 33, sy, 248, 93, x, y + (j * width) / 2, width, width / 2 + 0.01);
+        for (const px of [x + 0.39, x + width - 0.39]) {
+          g.fillStyle = '#382518';
+          g.beginPath();
+          g.arc(px, y + 0.38, 0.26, 0, 2 * PI);
+          g.fill();
+          g.fillStyle = '#b59b75';
+          g.beginPath();
+          g.arc(px - 0.04, y + 0.32, 0.19, 0, 2 * PI);
+          g.fill();
+        }
+      }
+    }
+  }
+
   function moorings(g, map, time) {
     for (const pier of map.watercourse.piers) {
-      const width = 2 * pier.hw;
-      for (let i = 0; i < 10; i++) {
-        const x = pier.x - pier.hw,
-          y = -pier.end + i * width;
-        g.fillStyle = '#594437';
-        g.fillRect(x, y, width, width + 0.01);
-        if (i === 2 || i === 9) prop(g, 20, x, y, width, width + 0.015);
-        else if (portSheet) {
-          const sy = 522 + (i % 3) * 10;
-          for (let j = 0; j < 2; j++)
-            g.drawImage(portSheet, 33, sy, 248, 93, x, y + (j * width) / 2, width, width / 2 + 0.01);
-          for (const px of [x + 0.39, x + width - 0.39]) {
-            g.fillStyle = '#382518';
+      if (!infrastructure || !spans) {
+        legacyPier(g, pier);
+        continue;
+      }
+      const width = 2 * pier.hw,
+        length = pier.end - pier.start,
+        count = Math.ceil(length / width),
+        step = length / count;
+      g.save();
+      g.translate(pier.x - pier.hw, -pier.end);
+      g.fillStyle = '#594437';
+      g.fillRect(0, 0, width, length);
+      // Use clean transverse timber. The port sprite includes a bollard and a rope coil.
+      for (let i = 0; i < count; i++) {
+        g.save();
+        g.translate(0, i * step);
+        if (i % 2) {
+          g.translate(width, 0);
+          g.scale(-1, 1);
+        }
+        const h = step + (i + 1 < count ? 0.02 : 0);
+        const offset = Math.floor(80 * random(pier.x + i));
+        g.drawImage(spans, 633, 3 + offset, 623, 536, 0, 0, width, h);
+        g.restore();
+      }
+      if (winter || wet) {
+        g.fillStyle = winter ? '#dde6efa1' : '#12212d47';
+        g.fillRect(0, 0, width, length);
+      }
+      // Paired pile caps along the outer beams, including the seaward end.
+      if (portSheet) {
+        for (let i = 0; i <= count; i++) {
+          const y = 0.4 + ((length - 0.8) * i) / count;
+          for (const x of [0.33, width - 0.33]) {
+            if (shadowArt) {
+              g.beginPath();
+              g.strokeStyle = '#17130e66';
+              g.lineWidth = 0.52;
+              g.lineCap = 'round';
+              g.moveTo(x, y);
+              g.lineTo(x + cast[0] * 0.36, y + cast[1] * 0.36);
+              g.stroke();
+            }
+            g.save();
             g.beginPath();
-            g.arc(px, y + 0.38, 0.26, 0, 2 * PI);
-            g.fill();
-            g.fillStyle = '#b59b75';
-            g.beginPath();
-            g.arc(px - 0.04, y + 0.32, 0.19, 0, 2 * PI);
-            g.fill();
+            g.arc(x, y, 0.29, 0, 2 * PI);
+            g.clip();
+            g.drawImage(portSheet, x < 1 ? 46 : 228, 371, 42, 42, x - 0.3, y - 0.3, 0.6, 0.6);
+            g.restore();
           }
         }
       }
+      g.restore();
     }
     g.lineWidth = 0.053;
     g.strokeStyle = '#29241c';
@@ -1522,6 +1790,10 @@
     prepare,
     panes,
     detail,
+    garden,
+    gardensReady: () => !!gardens,
+    cast,
+    shadowArt,
     materialRevision: () => materialRevision,
     works,
     townRoof,
