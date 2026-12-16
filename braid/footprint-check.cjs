@@ -70,3 +70,41 @@ for (const kind of ['station', 'port', 'crossing', 'landing']) {
   assert.equal(seen.size, buildings.length + props.length);
   console.log(kind, props.length, 'solid sprites,', buildings.length, 'roofs,', doors, 'doors');
 }
+
+// Render just the shadow, leaving the opaque sprite out of the pixel checks.
+const bale = make('port',7).features.find(f => f.skin === 24);
+for (const [light,dx,dy] of [['dawn',-3.1,1.1],['noon',1,1],['sunset',3.4,1.25],['dusk',3.9,1.4],['night',0.32,0.38]]) {
+  const env = vm.createContext({
+    BraidClimate: { enabled: true, options: {light}, portReady: () => true, prop: () => true }
+  });
+  vm.runInContext(source('terrain-art'),env);
+  function shadow(skin) {
+    const feature = skin === 24 ? bale : {type:'cwall',x:bale.x,z:bale.z,hw:2,hd:2,h:2,skin};
+    const g = createCanvas(400,400).getContext('2d');
+    env.BraidTerrainArt.paintRegion(g, () => [200,200], 20,
+      {x0:0,x1:500,z0:0,z1:500}, [feature], [], 400,400,'over');
+    return (x,y) => g.getImageData(Math.round(x),Math.round(y),1,1).data[3];
+  }
+  const alpha = shadow(24), box = shadow(25);
+  const x = 200+32*dx, y = 200+32*dy, side = Math.sign(dx);
+  assert.equal(alpha(x+side*34,y+34),0,light+' clear corner');
+  assert.ok(box(x+side*34,y+34)>0,light+' rectangular control');
+  assert.ok(alpha(x+side*36,y)>0,light+' rounded tip');
+  assert.equal(alpha((x+200)/2,(y+200)/2),alpha(x,y),light+' continuous shade');
+}
+console.log('Round hay shadows and rectangular controls passed at five light settings');
+
+for (const seed of [1,7,17,42]) {
+  const map = make('port',seed), terrain = Terrain.create(map);
+  const bales = map.features.filter(f => f.skin === 24);
+  assert.equal(bales.length,3);
+  for (const {x,z,r} of bales) {
+    assert.equal(r,2);
+    assert.ok(!terrain.free(x,z,0));
+    assert.ok(!terrain.free(x+1.99,z,0));
+    assert.ok(terrain.free(x+1.95,z+1.95,0.65));
+    assert.ok(!terrain.segmentBlocked(x+1.83,z+1.98,x+1.98,z+1.83,0.65));
+    assert.ok(terrain.segmentBlocked(x-3,z,x+3,z,0.65));
+  }
+}
+console.log('12 hay bales passed centre, rim and padded corner movement checks');

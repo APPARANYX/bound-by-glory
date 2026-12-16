@@ -23,7 +23,7 @@ for (let i = 0; i < 9; i++)
 async function test() {
   const images = {};
   for (const name of [
-    'terrain-normandy',
+    'normandy-details', 'normandy-setts', 'terrain-normandy',
     'normandy-regions',
     'normandy-grass',
     'normandy-earth',

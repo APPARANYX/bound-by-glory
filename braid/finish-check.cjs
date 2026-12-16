@@ -6,7 +6,7 @@ const { createCanvas, loadImage } = require('@napi-rs/canvas');
 const src = name => fs.readFileSync(require.resolve('./' + name + '.js'), 'utf8');
 async function check() {
   const images = {};
-  for (const name of ['terrain-normandy', 'normandy-regions', 'normandy-earth', 'normandy-grass', 'normandy-village', 'normandy-wheat'])
+  for (const name of ['normandy-details', 'normandy-setts', 'terrain-normandy', 'normandy-regions', 'normandy-earth', 'normandy-grass', 'normandy-village', 'normandy-wheat'])
     images[name] = await loadImage(require.resolve('./sprites/terrain/' + name + '.webp'));
   function setup(detail, film, reduced = false) {
     const env = vm.createContext({
