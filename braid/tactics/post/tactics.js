@@ -7,11 +7,7 @@
       require('../squad/tactics.js')
     );
   else
-    root.BraidTacticsPost = factory(
-      root.BraidTacticsCore,
-      root.BraidTacticsSoldier,
-      root.BraidTacticsSquad
-    );
+    root.BraidTacticsPost = factory(root.BraidTacticsCore, root.BraidTacticsSoldier, root.BraidTacticsSquad);
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (Core, Soldier, Squad) {
   'use strict';
 
@@ -39,11 +35,20 @@
     for (var k = 0; k < 8; k++) {
       var j = base + k;
       if (rt.tr.sub[j] < 0 || rt.tr.src[j] !== 0 || c.t - rt.tr.seen[j] >= 0.35) continue;
+      if (spared(c, rt.tr.sub[j])) continue;
       var d = dist(c.x, c.z, rt.tr.x[j], rt.tr.z[j]);
       if (!best || d < best.d)
         best = { sub: rt.tr.sub[j], x: rt.tr.x[j], z: rt.tr.z[j], d: d, src: 0, seen: rt.tr.seen[j] };
     }
     return best;
+  }
+
+  /* medicProtect (world): a protected medic this man has made out is no target of his, for a shot, a burst of
+     suppression or a grenade. The world decides who is protected and what he has made out (adapter.spares); the
+     adapter has no spares when the rule is off, and nothing here changes. */
+  function spared(c, sub) {
+    var A = c.rt.adapter;
+    return !!(A.spares && sub >= 0 && A.spares(c.i, sub));
   }
 
   /* A medic's smoke (medicSmoke): a man down whom the enemy can see where
@@ -115,12 +120,15 @@
       /* Aimed fire only at a man seen in this look (a seen track ages: a
          remembered sighting is shot at as suppression, at where he was). */
       var aimAt =
-        c.threat.sub >= 0 && c.threat.src === 0 && c.t - c.threat.seen < 0.35 ? c.threat : freshSighting(c);
+        c.threat.sub >= 0 && c.threat.src === 0 && c.t - c.threat.seen < 0.35 && !spared(c, c.threat.sub)
+          ? c.threat
+          : freshSighting(c);
       if (aimAt && aimAt.d < 115) {
         I.fire[c.i] = 1;
         I.target[c.i] = aimAt.sub;
         c.aimAt = aimAt;
       } else if (
+        !spared(c, c.threat.sub) &&
         c.threat.conf > 0.45 &&
         (c.role === ROLE.gunner ||
           c.role === ROLE.sergeant ||
@@ -138,6 +146,7 @@
     var downE = rt.flags.finishOff && rt.downEnemy ? rt.downEnemy[c.i] : null;
     if (
       downE &&
+      !spared(c, downE.sub) &&
       I.fire[c.i] !== 1 &&
       c.ammo > 0 &&
       c.role !== ROLE.medic &&
@@ -328,6 +337,7 @@
       c.t >= f.throwAt[c.i] &&
       (I.parent[c.i] < 0 || c.t - f.squadGrenadeAt[I.parent[c.i]] >= 7) &&
       c.threat &&
+      !spared(c, c.threat.sub) &&
       (c.threat.src === 0 || c.threat.conf > 0.5 || wallTarget(c)) &&
       c.threat.d > 8 &&
       c.threat.d < GRENADE_REACH

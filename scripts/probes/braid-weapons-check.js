@@ -91,8 +91,18 @@ check("each role carries its side's arm; the medic none", () => {
 check('BRAID issues the agreed RPMs and only overrides cadence from the shared profiles', () => {
   const main = mainGameTable();
   const targets = [
-    [[50, null], [204, 480], [60, null], [144, 700]],
-    [[15, null], [204, 1200], [54, 750], [144, 550]]
+    [
+      [50, null],
+      [204, 480],
+      [60, null],
+      [144, 700]
+    ],
+    [
+      [15, null],
+      [204, 1200],
+      [54, 750],
+      [144, 550]
+    ]
   ];
   for (const side of [0, 1])
     for (const role of [0, 1, 2, 3]) {
@@ -273,13 +283,17 @@ function burstOnDown(opts) {
 
 check('burstStop: a burst fires no round at a man its earlier rounds put down', () => {
   // Seed 1 reproduces the original symptom at the #973 rates. Hold everything
-  // but the stop rule fixed so the negative control actually exercises it.
-  const opts = { seed: 1, sightReact: false, aimSettle: false };
+  // but the stop rule fixed so the negative control actually exercises it
+  // (medicProtect off too: sparing medics changes this seed's battle).
+  const opts = { seed: 1, sightReact: false, aimSettle: false, medicProtect: false };
   const on = burstOnDown({ ...opts, burstStop: true });
   const off = burstOnDown({ ...opts, burstStop: false });
   assert.ok(on.aimed > 100 && off.aimed > 100, 'both arms fired aimed rounds');
   assert.deepEqual(on.bad, [], 'rounds at a man just down');
   assert.ok(off.bad.length > 0, 'burstStop:false keeps firing');
+  // And with the default protected medic, the stop rule still holds.
+  const onProtected = burstOnDown({ seed: 1, sightReact: false, aimSettle: false, burstStop: true });
+  assert.deepEqual(onProtected.bad, [], 'rounds at a man just down, medics protected');
 });
 
 check('every death is one kill: an enemy kill or a friendly kill, never both', () => {

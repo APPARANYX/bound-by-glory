@@ -656,6 +656,8 @@
         clearNerve: !/[?&]clearNerve=(0|false|off)(&|$)/i.test(location.search),
         // ?weapons=0: every man fires the old rifle (world.js weapons).
         weapons: !/[?&]weapons=(0|false|off)(&|$)/i.test(location.search),
+        // ?medicProtect=0 (or the token no-medic-protect): the medic as before, unarmed and a target like anyone.
+        medicProtect: !/[?&]medicProtect=(0|false|off)(&|$)/i.test(location.search),
         // ?burstStop=0 (or the token no-burst-stop): a burst keeps firing at the man it put down.
         burstStop: !/[?&]burstStop=(0|false|off)(&|$)/i.test(location.search),
         // ?breakReach=0 (or the token no-break-reach): a man on break crawls round a wall to cover behind it.
@@ -725,6 +727,7 @@
       else if (v === 'no-clear-nerve') flags.clearNerve = false;
       else if (v === 'no-weapons') flags.weapons = false;
       else if (v === 'no-burst-stop') flags.burstStop = false;
+      else if (v === 'no-medic-protect') flags.medicProtect = false;
       else if (v === 'no-break-reach') flags.breakReach = false;
       else if (v === 'no-sight-react') flags.sightReact = false;
       else if (v === 'no-aim-settle') flags.aimSettle = false;
@@ -753,6 +756,7 @@
       selfAid: flags.selfAid,
       patchUp: flags.patchUp,
       medicSmoke: flags.medicSmoke,
+      medicProtect: flags.medicProtect,
       medicRoute: flags.medicRoute,
       cornerWait: flags.cornerWait,
       pressOn: flags.pressOn,
@@ -3089,10 +3093,14 @@
       ctx.fillStyle = 'rgba(255,120,105,' + (0.85 * Math.max(0.15, 1 - tq.age / 30)).toFixed(2) + ')';
       ctx.fillText('?', sp[0], sp[1] + 4);
     }
-    if (m.role !== 4) {
+    if (armed(m)) {
       ctx.font = '11px system-ui, sans-serif';
       ctx.fillStyle = m.reload > 0 ? 'rgba(255,170,90,.95)' : 'rgba(240,200,110,.95)';
-      ctx.fillText(m.reload > 0 ? 'reloading' : m.ammo + ' / ' + magOf(m), fps.ax, fps.ay + 2.2 * scale + 16);
+      ctx.fillText(
+        m.reload > 0 ? 'reloading' : ammoOf(m) + ' / ' + magOf(m),
+        fps.ax,
+        fps.ay + 2.2 * scale + 16
+      );
     }
     ctx.textAlign = 'right';
     ctx.fillStyle = 'rgba(240,200,110,.85)';
@@ -3138,7 +3146,7 @@
     var bore = fps ? fps.face : m.heading || 0,
       reach = v && v.long ? 120 : 30,
       muzzle = xy(px + Math.sin(bore) * 1.2, pz + Math.cos(bore) * 1.2);
-    if (m.role !== 4)
+    if (armed(m))
       line(
         muzzle,
         xy(px + Math.sin(bore) * reach, pz + Math.cos(bore) * reach),
@@ -3153,12 +3161,16 @@
         1,
         [2, 3]
       );
-    if (m.role !== 4 && !fps) {
+    if (armed(m) && !fps) {
       var at = xy(m.x, m.z);
       ctx.font = '11px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = m.reload > 0 ? 'rgba(255,170,90,.95)' : 'rgba(240,200,110,.95)';
-      ctx.fillText(m.reload > 0 ? 'reloading' : m.ammo + ' / ' + magOf(m), at[0], at[1] + 2.2 * scale + 14);
+      ctx.fillText(
+        m.reload > 0 ? 'reloading' : ammoOf(m) + ' / ' + magOf(m),
+        at[0],
+        at[1] + 2.2 * scale + 14
+      );
     }
     if (v && v.grenade) {
       line(muzzle, xy(v.grenade.x, v.grenade.z), 'rgba(255,170,90,.55)', 1, [2, 4]);
@@ -3166,9 +3178,29 @@
     }
   }
 
+  /* A man's arm for the displays: a protected medic's sidearm (the runtime's weapon and ammo stay null and 0 for
+     him on purpose), else his weapon. */
+  function armOf(m) {
+    return m.sidearm ? m.sidearm.w : m.weapon;
+  }
+  function ammoOf(m) {
+    return m.sidearm ? m.sidearm.ammo : m.ammo;
+  }
+  // Armed for the displays: anyone but a medic, and a medic with a sidearm.
+  function armed(m) {
+    return m.role !== 4 || !!m.sidearm;
+  }
   // A man's magazine: his weapon's (world weapons), else the old rifle's 8.
   function magOf(m) {
-    return (m.weapon && m.weapon.magazine) || 8;
+    var w = armOf(m);
+    return (w && w.magazine) || 8;
+  }
+  function roleName(m) {
+    return m.role === 4
+      ? m.sidearm
+        ? 'medic (sidearm)'
+        : 'medic (unarmed)'
+      : ['rifleman', 'gunner', 'scout', 'sergeant'][m.role] || m.role;
   }
   function row(label, value, cls) {
     return (
@@ -3442,13 +3474,13 @@
           ph = '';
         ph += row('id', selected + ' · soldier');
         ph += row('control', 'yours (player mode) · View hands him back', 'good');
-        ph += row('role', ['rifleman', 'gunner', 'scout', 'sergeant', 'medic (unarmed)'][pm.role] || pm.role);
+        ph += row('role', roleName(pm));
         ph += row('hp', pm.hp.toFixed(0) + ' of ' + (pm.maxHp || 100));
         if (pm.bleedMinor + pm.bleedMajor > 0)
           ph += row('bleeding', (pm.bleedMinor + pm.bleedMajor).toFixed(2) + ' hp/s', 'bad');
         ph += row(
           'ammo / grenades / smoke',
-          pm.ammo + ' / ' + b.rt.f.grenades[idx] + ' / ' + b.rt.f.smokes[idx]
+          ammoOf(pm) + ' / ' + b.rt.f.grenades[idx] + ' / ' + b.rt.f.smokes[idx]
         );
         ph += row('stance / stamina', pm.stance + ' / ' + pct(pm.stamina));
         ph += row('stress', b.rt.f.stress[idx].toFixed(2));
@@ -3506,7 +3538,7 @@
         );
         if (ex.kind === 'soldier') {
           var cb = b.bodies[selected];
-          if (cb && cb.role === 4) html += row('role', 'medic (unarmed)');
+          if (cb && cb.role === 4) html += row('role', roleName(cb));
           if (cb && cb.downed)
             html += row(
               'condition',
@@ -3527,7 +3559,7 @@
                 ex.casualty.distance +
                 ' m'
             );
-          html += row('hp / ammo', cb.hp.toFixed(0) + ' of ' + (cb.maxHp || 100) + ' / ' + cb.ammo);
+          html += row('hp / ammo', cb.hp.toFixed(0) + ' of ' + (cb.maxHp || 100) + ' / ' + ammoOf(cb));
           /* His build (variety): pace, sprint, aim, nerve and reaction as
              multipliers of the average man, and his drawn size. */
           if (cb.traits || cb.speedMul !== 1)
@@ -3559,7 +3591,7 @@
           );
           html += row(
             'weapon',
-            (wb.weapon ? wb.weapon.label + ' ' + wb.ammo + '/' + wb.weapon.magazine + ' · ' : '') +
+            (armOf(wb) ? armOf(wb).label + ' ' + ammoOf(wb) + '/' + armOf(wb).magazine + ' · ' : '') +
               (it.fire ? (it.fire === 1 ? 'aimed #' + b.rt.idOf(it.target) : 'suppression') : 'hold')
           );
           var bs = snap.beliefs;

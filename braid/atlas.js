@@ -1,4 +1,4 @@
-/* Default baked-sprite renderer (?spriteAtlas=0 disables): rifleman, scout, sergeant and gunner libraries from tools/sprite-baker, drawn
+/* Default baked-sprite renderer (?spriteAtlas=0 disables): rifleman, scout, sergeant, gunner and medic libraries from tools/sprite-baker, drawn
  * top-down and rotated to each man's heading. Presentation only: it reads render poses, never writes the
  * world. With it off, or for anything it has no sheet for (another role, a man down,
  * dragging, climbing a trench edge, a sheet not loaded yet), BraidSprites draws the procedural figure as
@@ -29,6 +29,11 @@
        gunner as before. */
     GUNNER_ON = !/[?&]spriteGunner=(0|false|off)(&|$)/i.test(search),
     MEDIC = 4,
+    /* The medic's own sheets (Ivan 2026-12-16: the rifleman's mesh, his side's pistol, a hip satchel and a white
+       cross on his helmet; tools/sprite-baker --role medic, the playable set plus his care poses). ?spriteMedic=0:
+       the medic as before (procedural). */
+    MEDIC_ON = !/[?&]spriteMedic=(0|false|off)(&|$)/i.test(search),
+    PRESS_S = 1.9, // the Holding Down press, as long as its clip
     /* ?playerGait=0 restores the old controls, so the renderer goes back to its old reading too: the world's
        body.gait and body.steady (published for the played man) are ignored, and he is drawn from his speed
        and aim like everyone else (review #968, #969). */
@@ -40,7 +45,8 @@
       rifleman: { name: 'rifleman', base: 'sprites/rifleman/', rev: 4, a: null, loading: false },
       scout: { name: 'scout', base: 'sprites/scout/', rev: 1, a: null, loading: false },
       sergeant: { name: 'sergeant', base: 'sprites/sergeant/', rev: 1, a: null, loading: false },
-      gunner: { name: 'gunner', base: 'sprites/gunner/', rev: 1, a: null, loading: false }
+      gunner: { name: 'gunner', base: 'sprites/gunner/', rev: 1, a: null, loading: false },
+      medic: { name: 'medic', base: 'sprites/medic/', rev: 1, a: null, loading: false }
     },
     atlas = null, // the rifleman's atlas (ready(), the gates)
     images = Object.create(null),
@@ -84,6 +90,7 @@
     if (SCOUT_ON) loadBook(BOOKS.scout);
     if (SERGEANT_ON) loadBook(BOOKS.sergeant);
     if (GUNNER_ON) loadBook(BOOKS.gunner);
+    if (MEDIC_ON) loadBook(BOOKS.medic);
   }
   // Whose sheets a living man is drawn from, or null (his role has none, or they are not loaded yet).
   function bookOf(body) {
@@ -91,6 +98,7 @@
       return BOOKS.scout.a ? BOOKS.scout : ALL_ROLES && atlas ? BOOKS.rifleman : null;
     if (body.role === SERGEANT && SERGEANT_ON)
       return BOOKS.sergeant.a ? BOOKS.sergeant : ALL_ROLES && atlas ? BOOKS.rifleman : null;
+    if (body.role === MEDIC) return MEDIC_ON && BOOKS.medic.a ? BOOKS.medic : null; // never the rifleman's
     if (body.role === GUNNER && GUNNER_ON)
       return BOOKS.gunner.a ? BOOKS.gunner : ALL_ROLES && atlas ? BOOKS.rifleman : null;
     return (ALL_ROLES || body.role === RIFLEMAN) && atlas ? BOOKS.rifleman : null;
@@ -153,6 +161,22 @@
 
   /* Which clip and frame a living man shows. Null: leave him to the procedural figure. */
   function choose(body, now) {
+    /* The medic at work (world careActions: treatingAt, treatFrom), still: a short press on a man down first
+       (Holding Down, as long as it lasts), then working on him (Working On Device); on a man on his feet he looks
+       him over (Kneeling Inspecting). By time from when he began. */
+    if (
+      body.role === MEDIC &&
+      body.treatingAt != null &&
+      now != null &&
+      now - body.treatingAt < 0.35 &&
+      !body.moving
+    ) {
+      var since = Math.max(0, now - (body.treatFrom != null ? body.treatFrom : body.treatingAt));
+      return {
+        name: !body.treatingDowned ? 'treat-check' : since < PRESS_S ? 'treat-press' : 'treat',
+        t: !body.treatingDowned || since < PRESS_S ? since : since - PRESS_S
+      };
+    }
     var stance = body.stance || 'stand',
       pre = stance === 'stand' ? '' : stance + '-';
     /* The played man rolling prone (mobile.js proneRoll enabled: rollAt / rollDur / rollSide / rollHeading): the roll
@@ -283,8 +307,8 @@
     ctx.restore();
   }
   function usable(body) {
-    // The medic stays procedural (Ivan 2026-12-15): unarmed, and the battle has no unarmed or treating clips.
-    return ON && body.role !== MEDIC && !!FACTION[body.side] && !!bookOf(body);
+    // The medic has his own sheets now (Ivan 2026-12-16); with ?spriteMedic=0 he is procedural, as before.
+    return ON && !!FACTION[body.side] && !!bookOf(body);
   }
 
   /* Stance changes the library has no single clip for go through crouch: the first half of the change plays
@@ -474,7 +498,7 @@
      (the procedural figure, shadow included, must then stay off); false leaves him to BraidSprites. */
   function figure(ctx, body, x, y, scale, now, layer, solid) {
     if (!ON) return false;
-    if (!atlas && !BOOKS.scout.a && !BOOKS.sergeant.a && !BOOKS.gunner.a) {
+    if (!atlas && !BOOKS.scout.a && !BOOKS.sergeant.a && !BOOKS.gunner.a && !BOOKS.medic.a) {
       stats.noAtlas++;
       return false;
     }
