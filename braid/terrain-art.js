@@ -42,20 +42,20 @@
       if (sheet.naturalWidth === 1254 && sheet.naturalHeight === 1254) atlas = sheet;
     };
     // Missing or invalid sheet leaves the procedural renderer in place.
-    sheet.src = 'terrain-normandy.webp?v=1';
+    sheet.src = 'sprites/terrain/terrain-normandy.webp?v=1';
     if (!/[?&]crops=0(&|$)/.test(location.search)) {
       var grainSheet = new Image();
       grainSheet.onload = function () {
         if (grainSheet.naturalWidth) wheat = [grainSheet];
       };
-      grainSheet.src = 'normandy-wheat.webp?v=1';
+      grainSheet.src = 'sprites/terrain/normandy-wheat.webp?v=1';
     }
     if (!/[?&]villageArt=0(&|$)/.test(location.search)) {
       var buildings = new Image();
       buildings.onload = function () {
         if (buildings.naturalWidth === 1254 && buildings.naturalHeight === 1254) village = buildings;
       };
-      buildings.src = 'normandy-village.webp?v=1';
+      buildings.src = 'sprites/terrain/normandy-village.webp?v=1';
     }
     if (!/[?&]groundArt=0(&|$)/.test(location.search)) {
       var grass = new Image(),
@@ -64,8 +64,8 @@
         // Publish both together so a partially loaded pair never gets cached.
         if (!ground && grass.naturalWidth && earth.naturalWidth) ground = { grass: [grass], earth: [earth] };
       };
-      grass.src = 'normandy-grass.webp?v=1';
-      earth.src = 'normandy-earth.webp?v=1';
+      grass.src = 'sprites/terrain/normandy-grass.webp?v=1';
+      earth.src = 'sprites/terrain/normandy-earth.webp?v=1';
     }
   }
 

@@ -29,7 +29,7 @@ async function test() {
     'normandy-village',
     'normandy-wheat'
   ])
-    images[name + '.webp'] = await loadImage(require.resolve('./' + name + '.webp'));
+    images[name + '.webp'] = await loadImage(require.resolve('./sprites/terrain/' + name + '.webp'));
   const pixels = createCanvas(1024, 1024);
   const ctx = pixels.getContext('2d');
   const requested = {};
@@ -42,7 +42,8 @@ async function test() {
         image.naturalWidth = 0;
         Object.defineProperty(image, 'src', {
           set(url) {
-            const name = url.split('?')[0];
+            assert.match(url, /^sprites\/terrain\/[a-z-]+\.webp\?v=\d+$/);
+            const name = url.split('/').pop().split('?')[0];
             const decoded = images[name];
             requested[name] = () => {
               image.naturalWidth = image.width = decoded.width;
