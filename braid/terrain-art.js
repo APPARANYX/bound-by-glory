@@ -376,6 +376,8 @@
   // Close-up detail only. The caller supplies the already-visible poses.
   function drawCrops(g, xy, view, terrain, live, time) {
     if (!atlas || !wheat || view.ppm < 6) return;
+    // Animated stalks and chaff must stay off authored roads, bridges and the sea.
+    if (terrain.scenery) return;
     var scale = view.ppm,
       x0 = view.x0 - 2,
       z1 = view.z1 + 2,

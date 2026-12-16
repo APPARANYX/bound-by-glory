@@ -7,6 +7,18 @@
   'use strict';
 
   var SCENARIOS = {
+    crossing: {
+      label: 'River crossing', squads: 3, enemySquads: 3, perSquad: 8,
+      note: 'Cross on one of three timber bridges or wade anywhere along the slower shallows.'
+    },
+    landing: {
+      label: 'Beach landing', squads: 3, enemySquads: 3, perSquad: 8,
+      note: 'Start in the surf and walk inland across wet sand. Dark offshore water is out of bounds.'
+    },
+    station: {
+      label: 'Railway town', squads: 3, enemySquads: 3, perSquad: 8,
+      note: 'A stationary train, stone streets, a fountain square and damaged houses. Go around the ends of the train.'
+    },
     countryside: {
       label: 'Countryside',
       squads: 5,
@@ -1132,6 +1144,7 @@
     el('climateApply').onclick = function () {
       var url = new URL(location.href);
       url.searchParams.set('terrainArt', 'normandy');
+      url.searchParams.set('scenario', el('scenario').value);
       Object.keys(climateControls).forEach(function (key) {
         url.searchParams.set(key, climateControls[key].value);
       });
@@ -1242,7 +1255,11 @@
     }
     var sceneryTime = b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator));
     tiles('ground');
-    if (scenery) scenery.shore(ctx, xy, tileView, MAP, sceneryTime);
+    if (scenery) {
+      if (b.terrain.watercourse) scenery.course(ctx, xy, tileView, b.terrain, sceneryTime);
+      else scenery.shore(ctx, xy, tileView, MAP, sceneryTime);
+      scenery.district(ctx, xy, tileView, b.terrain);
+    }
     drawMarks(b);
     drawPools(b);
     tiles('over');
@@ -1581,7 +1598,10 @@
     drawBuildingTops(b, liveList);
     if (!scenery || (scenery.options.light !== 'night' && scenery.options.weather === 'clear'))
       drawDaylight(sceneryTime);
-    if (scenery) scenery.atmosphere(ctx, VW, VH, sceneryTime, RATIO);
+    if (scenery) {
+      scenery.air(ctx, xy, tileView, b.terrain, sceneryTime);
+      scenery.atmosphere(ctx, VW, VH, sceneryTime, RATIO);
+    }
     if (fps && DUG_IN) drawDugIn(b);
     if (fps) {
       if (CONE_BLUR) drawBlindSoft();
@@ -4053,6 +4073,8 @@
     controls: controls
   };
 
+  var requestedScenario = new URLSearchParams(location.search).get('scenario');
+  if (Object.prototype.hasOwnProperty.call(SCENARIOS, requestedScenario)) el('scenario').value = requestedScenario;
   reset();
   requestAnimationFrame(frame);
 })();

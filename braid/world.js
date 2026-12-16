@@ -16,10 +16,11 @@
       require('./braid.js'),
       require('./tactics.js'),
       require('./terrain.js'),
-      require('./countryside.js')
+      require('./countryside.js'),
+      require('./landscapes.js')
     );
-  else root.BraidWorld = factory(root.Braid, root.BraidTactics, root.BraidTerrain, root.BraidCountryside);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Braid, Tactics, Terrain, Countryside) {
+  else root.BraidWorld = factory(root.Braid, root.BraidTactics, root.BraidTerrain, root.BraidCountryside, root.BraidLandscapes);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Braid, Tactics, Terrain, Countryside, Landscapes) {
   'use strict';
 
   var K = Braid.KIND;
@@ -48,7 +49,7 @@
     var country =
       scenario === 'countryside' && Countryside
         ? Countryside.generate(seed, opts.size || 1200, { fewWindows: FEW_WINDOWS })
-        : null;
+        : Landscapes ? Landscapes(scenario) : null;
     var size = country ? country.size : 500;
     var dt = 0.1;
     var ACCEL = 14, // m/s^2: standstill to a full sprint in a third of a second
@@ -327,6 +328,8 @@
     rt.mapSize = size;
     var terrain = Terrain.create({
       size: size,
+      watercourse: country && country.watercourse,
+      scenery: country && country.scenery,
       roads: country ? country.roads : [],
       features: country
         ? country.features
