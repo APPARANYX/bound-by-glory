@@ -751,7 +751,8 @@
       const density = climate.mobile ? 12 : 24;
       const dx = cast[0] * f.h * 0.63;
       const dy = cast[1] * f.h * 0.63;
-      const c = Math.abs(Math.cos(angle)), s = Math.abs(Math.sin(angle));
+      const c = Math.abs(Math.cos(angle)),
+        s = Math.abs(Math.sin(angle));
       const rx = f.hw * c + f.hd * s + 0.12;
       const ry = f.hd * c + f.hw * s + 0.12;
       const left = Math.min(0, dx) - rx;
@@ -769,7 +770,8 @@
         climate.prop(ctx, skin, -f.hw, -f.hd, 2 * f.hw, 2 * f.hd);
         ctx.restore();
       }
-      const w = canvas.width / density, h = canvas.height / density;
+      const w = canvas.width / density,
+        h = canvas.height / density;
       ctx.globalCompositeOperation = 'source-in';
       ctx.fillStyle = '#101911';
       ctx.fillRect(0, 0, w, h);
@@ -779,7 +781,13 @@
     }
     g.save();
     g.globalAlpha *= 0.33;
-    g.drawImage(mask.canvas, center[0] + mask.left * scale, center[1] + mask.top * scale, mask.w * scale, mask.h * scale);
+    g.drawImage(
+      mask.canvas,
+      center[0] + mask.left * scale,
+      center[1] + mask.top * scale,
+      mask.w * scale,
+      mask.h * scale
+    );
     g.restore();
     return true;
   }

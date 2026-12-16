@@ -250,7 +250,8 @@
       g.scale(s, s);
       if (climate.shadowArt && climate.gardensReady() && typeof p.id === 'string') {
         const bench = p.id === 'bench' || p.id === 'seat';
-        const length = p.id === 'lamp' ? 1.7 : bench ? 0.42 : p.id === 'bollard' ? 0.5 : p.id === 'flowers' ? 0.22 : 0;
+        const length =
+          p.id === 'lamp' ? 1.7 : bench ? 0.42 : p.id === 'bollard' ? 0.5 : p.id === 'flowers' ? 0.22 : 0;
         if (length) {
           const [dx, dy] = climate.cast;
           g.save();
