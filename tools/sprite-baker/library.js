@@ -76,7 +76,7 @@
     'stand-to-crouch': { key: 'standToCrouch', stance: 'stand', path: 'direct', mode: 'once' },
     'crouch-to-stand': { key: 'crouchToStand', stance: 'crouch', path: 'direct', mode: 'once' },
     'crouch-to-prone': { key: 'crouchToProne', stance: 'crouch', path: 'direct', mode: 'once' },
-    'prone-to-crouch': { key: 'proneToCrouch', stance: 'prone', path: 'direct', mode: 'once' },
+    'prone-to-crouch': { key: 'proneToCrouch', stance: 'prone', path: 'direct', mode: 'once', noBipod: true },
     // Grenades, hits and flinches, direct.
     throw: { key: 'throw', stance: 'stand', path: 'direct', mode: 'once' },
     'crouch-throw': { key: 'throwCrouch', stance: 'crouch', path: 'direct', mode: 'once' },
@@ -161,6 +161,7 @@
       key: k,
       stance:
         k === 'deathProne' ? 'prone' : k === 'deathCrouch' || k === 'deathCrouched' ? 'crouch' : 'stand',
+      noBipod: true, // the battle folds a bipod when he dies
       path: 'direct',
       mode: 'once',
       span: 4.8
@@ -179,8 +180,22 @@
      start). Both start and end face-down prone, roll over the back with the rifle in both hands, and carry the
      hips 1.0 m right / 1.1 m left with under 0.02 m forward drift: the authentic left clip, no mirror. span 4.8:
      the frame follows his hips (root offsets per frame). */
-  L['prone-roll-right'] = { key: 'proneRollRight', stance: 'prone', path: 'direct', mode: 'once', span: 4.8 };
-  L['prone-roll-left'] = { key: 'rollLeftAim', stance: 'prone', path: 'direct', mode: 'once', span: 4.8 };
+  L['prone-roll-right'] = {
+    key: 'proneRollRight',
+    stance: 'prone',
+    path: 'direct',
+    mode: 'once',
+    span: 4.8,
+    noBipod: true
+  };
+  L['prone-roll-left'] = {
+    key: 'rollLeftAim',
+    stance: 'prone',
+    path: 'direct',
+    mode: 'once',
+    span: 4.8,
+    noBipod: true
+  };
   /* Roles (Ivan 2026-12-16, scout slice): which soldier the battle builds (BattleSoldierModel.createSoldier role:
      the FBX backend's MODEL_SETS picks his model) and the weapon kind he is issued (battle/squad-ai.js
      LOADOUTS primary; BattleWeapons.PROFILES turns it into the side's own model). The animation state only
@@ -203,6 +218,14 @@
       to: 'braid/sprites/sergeant',
       set: 'playable',
       labels: { us: 'US sergeant, Thompson', ge: 'German sergeant, MP40' }
+    },
+    gunner: {
+      weapon: 'lmg', // squad-ai.js LOADOUTS: lmg primary (US M1919A6, GE MG 42); the backend swaps in the deployed
+      // bipod while he is prone, as in the battle; the holstered pistol is not drawn
+      out: 'out-gunner',
+      to: 'braid/sprites/gunner',
+      set: 'playable',
+      labels: { us: 'US gunner, M1919A6', ge: 'German gunner, MG 42' }
     }
   };
   /* The playable set (Ivan 2026-12-16): every clip braid/atlas.js can pick for a man the player may possess:

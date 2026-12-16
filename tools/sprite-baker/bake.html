@@ -136,6 +136,10 @@
             fx.aim = 0;
             fx.aimWanted = false;
             fx.transition = null;
+            /* A machine gun's bipod (a gunner): the battle deploys it whenever he is prone, except in a stance
+               change, a death, a throw or a reaction (52-fbx-animation-state.js); library.js noBipod marks the
+               direct clips that are one of those. Weapons without a bipod model ignore it. */
+            if (spec.noBipod) fx.bipod = false;
           }
           /* Follow: a direct clip whose body travels far from his root (a running fall, a man thrown down) is
              framed on his hips' ground point instead; each frame records that point's offset from the root in
