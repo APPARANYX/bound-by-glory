@@ -573,7 +573,50 @@
     };
     pending.src = 'sprites/terrain/normandy-town.webp?v=1';
   }
+  function disc(g, r, color) {
+    g.fillStyle = color;
+    g.beginPath();
+    g.arc(0, 0, r, 0, 2 * PI);
+    g.fill();
+  }
+  // Paint once for the harbor tile cache. Radial masonry, gallery rail,
+  // lantern and copper roof all share the beam's world-space centre.
+  function lighthouse(g, x, y, r) {
+    g.save();
+    g.translate(x, y);
+    g.scale(r, r);
+    disc(g, 1, '#413e36');
+    for (let i = 0; i < 32; i++) {
+      g.rotate(PI / 16);
+      g.fillStyle = ['#786f60', '#938775', '#b1a08b'][i % 3];
+      g.fillRect(0.72, -0.083, 0.26, 0.166);
+    }
+    disc(g, 0.8, '#e1d8bf');
+    disc(g, 0.74, '#585950');
+    disc(g, 0.7, '#b8afa0');
+    for (let i = 0; i < 24; i++) {
+      g.rotate(PI / 12);
+      g.fillStyle = '#383734';
+      g.fillRect(0.55, -0.014, 0.21, 0.028);
+    }
+    disc(g, 0.57, '#3a3430');
+    disc(g, 0.535, '#f7cf80');
+    disc(g, 0.48, '#67251c');
+    disc(g, 0.44, '#ab3f2d');
+    for (let i = 0; i < 12; i++) {
+      g.rotate(PI / 6);
+      g.fillStyle = '#702919';
+      g.fillRect(0, -0.009, 0.44, 0.018);
+    }
+    disc(g, 0.105, '#362e27');
+    disc(g, 0.068, '#e1bb76');
+    g.restore();
+  }
   function prop(g, index, x, y, w, h) {
+    if (index === 17 && portSheet) {
+      lighthouse(g, x + w / 2, y + h / 2, Math.min(w, h) / 2);
+      return true;
+    }
     const sheet = index < 16 ? town : portSheet;
     const source = index < 16 ? frames[index] : marine[index - 16];
     if (!sheet || !source) return false;
@@ -909,28 +952,71 @@
     };
     blockRequest.src = 'sprites/terrain/normandy-blocks.webp?v=1';
   }
+  function flue(g, x, y, r) {
+    g.save();
+    g.translate(x, y);
+    disc(g, r, '#3f362f');
+    disc(g, r * 0.93, '#b58260');
+    g.fillStyle = '#6f503b';
+    for (let i = 0; i < 20; i++) {
+      g.rotate(PI / 10);
+      g.fillRect(0.78 * r, 0, 0.15 * r, 0.023 * r);
+    }
+    disc(g, r * 0.8, '#653b2b');
+    disc(g, r * 0.69, '#191718');
+    g.restore();
+  }
+  function works(g, b, w, h) {
+    const s = w / (b.hw + 0.45);
+    // Add steel seams and glazed roof lights over the corrugated material.
+    const n = Math.max(2, Math.round((2 * w) / (s * 4)));
+    const span = (2 * w) / n;
+    for (let i = 0; i < n; i++) {
+      const x = -w + i * span;
+      g.fillStyle = '#312f2d';
+      g.fillRect(x, -h, span * 0.07, 2 * h);
+      if (b.blockRoof === 2 || i === 0 || i === n - 1) {
+        const count = Math.max(2, Math.floor(h / s));
+        for (let j = 0; j < count; j++) {
+          g.fillStyle = j % 3 ? '#819095' : '#697776';
+          const y = -h + ((j + 0.07) * 2 * h) / count;
+          g.fillRect(x + span * 0.1, y, span * 0.32, (1.84 * h) / count);
+          g.fillStyle = '#d6e5d855';
+          g.fillRect(x + span * 0.1, y, span * 0.04, (1.84 * h) / count);
+        }
+      }
+    }
+    // Follow the smoke anchors from landscapes.js in local metres.
+    if (b.roofSkin === 30) flue(g, 3 * s, -4 * s, 1.37 * s);
+    else if (b.blockRoof === 3) {
+      if (b.district) flue(g, 0, 0, 1.72 * s);
+      else {
+        flue(g, -s, -6.9 * s, 1.72 * s);
+        flue(g, -s, 2.3 * s, 1.72 * s);
+      }
+    }
+  }
   function townRoof(g, building, w, h) {
     if (!blocks || building.blockRoof == null) return false;
     const k = building.blockRoof;
     g.save();
-    if (k < 3 && building.x % 2) g.scale(-1, 1);
-    if (k < 3 && building.z < 250) g.scale(1, -1);
-    g.drawImage(blocks, 5 + (k % 2) * 627, 5 + Math.floor(k / 2) * 627, 617, 617, -w, -h, w * 2, h * 2);
-    if (k < 3) {
-      g.fillStyle = ['#9658342e', '#1b292f35', '#81775b26', '#3b45252e'][Math.floor(building.x) % 4];
-      g.fillRect(-w, -h, 2 * w, 2 * h);
-      if (building.shop && building.x % 3) {
-        const u = w / 8;
-        for (let i = 0; i < 1 + (building.x % 3); i++) {
-          const x = (i * 3 - 3) * u,
-            y = -0.52 * h;
-          g.fillStyle = '#302d2bbd';
-          g.fillRect(x, y, u * 1.8, u * 1.6);
-          g.fillStyle = '#99afad';
-          g.fillRect(x + 0.11 * u, y + 0.09 * u, u * 1.32, u * 1.08);
-          g.fillStyle = '#536364';
-          g.fillRect(x + 0.72 * u, y, 0.11 * u, u * 1.2);
-        }
+    if (building.x % 2) g.scale(-1, 1);
+    if (building.z < 250) g.scale(1, -1);
+    // Avoid the atlas edges with baked-in chimney sidewalls.
+    g.drawImage(blocks, k ? 750 : 128, 5, k ? 490 : 364, 617, -w, -h, w * 2, h * 2);
+    g.fillStyle = ['#9658342e', '#1b292f35', '#81775b26', '#3b45252e'][Math.floor(building.x) % 4];
+    g.fillRect(-w, -h, 2 * w, 2 * h);
+    if (building.shop && building.x % 3) {
+      const u = w / 8;
+      for (let i = 0; i < 1 + (building.x % 3); i++) {
+        const x = (i * 3 - 3) * u,
+          y = -0.52 * h;
+        g.fillStyle = '#302d2bbd';
+        g.fillRect(x, y, u * 1.8, u * 1.6);
+        g.fillStyle = '#99afad';
+        g.fillRect(x + 0.11 * u, y + 0.09 * u, u * 1.32, u * 1.08);
+        g.fillStyle = '#536364';
+        g.fillRect(x + 0.72 * u, y, 0.11 * u, u * 1.2);
       }
     }
     g.restore();
@@ -1082,7 +1168,7 @@
         g.fillRect(x - 0.6, -z, 1.2, 0.29);
       }
       g.save();
-      g.translate(238, -50.4);
+      g.translate(238, -48);
       g.rotate(0.46 * t + 0.5);
       const beam = g.createLinearGradient(0, 0, 56, 0);
       beam.addColorStop(0, '#fffddde0');
@@ -1099,7 +1185,7 @@
         g.fill();
       }
       g.restore();
-      glow(238, -50.4, 5, 0.88);
+      glow(238, -48, 5, 0.88);
     }
     // Gulls trace staggered ellipses over the tide line. No flight path reads unit positions.
     if (!night && !reduced && weather !== 'storm') {
@@ -1362,6 +1448,7 @@
     air,
     prepare,
     panes,
+    works,
     townRoof,
     frontage,
     blocksReady: () => blocks,
