@@ -206,6 +206,69 @@ async function test() {
   assert.ok(!village.equals(previous));
   assert.deepEqual(scene(false), village);
   if (process.env.VILLAGE_SAMPLE) fs.writeFileSync(process.env.VILLAGE_SAMPLE, village);
+  // Render the Lab's lighting over the same static village for every sample.
+  const lighting = lab.slice(lab.indexOf('var fogTile ='), lab.indexOf('var FOG_LAYERS ='));
+  const base = await loadImage(village);
+  function lit(search) {
+    const state = vm.createContext({
+      ctx,
+      xy,
+      scale: 16,
+      MAP: 64,
+      location: { search },
+      document: { createElement: () => createCanvas(1, 1) }
+    });
+    vm.runInContext(lighting, state);
+    return state;
+  }
+  function render(env, time) {
+    ctx.drawImage(base, 0, 0);
+    env.drawDaylight(time);
+    return pixels.toBuffer('image/png');
+  }
+  const day = lit('?terrainArt=normandy');
+  const off = render(lit(''), 0);
+  assert.deepEqual(render(lit('?terrainArt=normandy&daylight=0'), 0), off);
+  const start = render(day, 0),
+    pattern = day.sunlight;
+  assert.ok(!start.equals(off));
+  assert.deepEqual(render(day, 0), start);
+  const later = render(day, 18);
+  assert.ok(!later.equals(start));
+  assert.equal(day.sunlight, pattern);
+  assert.equal(ctx.globalAlpha, 1);
+  // A 90 degree camera rotation must carry the same light with the map.
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 1024, 1024);
+  day.drawDaylight(6);
+  const normal = ctx.getImageData(0, 0, 1024, 1024).data;
+  ctx.fillRect(0, 0, 1024, 1024);
+  ctx.save();
+  ctx.translate(1024, 0);
+  ctx.rotate(Math.PI / 2);
+  day.drawDaylight(6);
+  ctx.restore();
+  const rotated = ctx.getImageData(0, 0, 1024, 1024).data;
+  let maxError = 0;
+  for (let y = 12; y < 1024; y += 25)
+    for (let x = 12; x < 1024; x += 25)
+      maxError = Math.max(
+        maxError,
+        Math.abs(normal[(y * 1024 + x) * 4] - rotated[(x * 1024 + 1023 - y) * 4])
+      );
+  console.log('Maximum rotation error', maxError);
+  assert.ok(maxError <= 2);
+  if (process.env.DAYLIGHT_SAMPLE) {
+    fs.writeFileSync(process.env.DAYLIGHT_SAMPLE + '-0.png', start);
+    fs.writeFileSync(process.env.DAYLIGHT_SAMPLE + '-18.png', later);
+  }
+  if (process.env.DAYLIGHT_FRAMES) {
+    for (let i = 0; i < 432; i++) {
+      ctx.drawImage(base, 0, 0);
+      day.drawDaylight(i / 24);
+      fs.writeFileSync(process.env.DAYLIGHT_FRAMES + '/' + i + '.jpg', pixels.toBuffer('image/jpeg', 94));
+    }
+  }
   const home = terrain.buildingAt(18, 46);
   assert.ok(!scene(true).equals(village));
   assert.equal(env.roofAlpha.get(home), 0.925);
