@@ -21,40 +21,56 @@ for (let i = 0; i < 9; i++)
     h: i % 3 === 0 ? 2 : 6
   });
 async function test() {
-  const atlas = await loadImage(require.resolve('./terrain-normandy.webp'));
+  const images = {};
+  for (const name of ['terrain-normandy', 'normandy-grass', 'normandy-earth'])
+    images[name + '.webp'] = await loadImage(require.resolve('./' + name + '.webp'));
   const pixels = createCanvas(1024, 1024);
   const ctx = pixels.getContext('2d');
-  let requested;
+  const requested = {};
   function setup(search) {
     const env = {
       location: { search },
       document: { createElement: () => createCanvas(1, 1) },
       Image: function () {
-        requested = createCanvas(atlas.width, atlas.height);
-        requested.getContext('2d').drawImage(atlas, 0, 0);
-        requested.naturalWidth = atlas.width;
-        requested.naturalHeight = atlas.height;
-        return requested;
+        const image = createCanvas(1, 1);
+        image.naturalWidth = 0;
+        Object.defineProperty(image, 'src', {
+          set(url) {
+            const name = url.split('?')[0];
+            const decoded = images[name];
+            requested[name] = () => {
+              image.naturalWidth = image.width = decoded.width;
+              image.naturalHeight = image.height = decoded.height;
+              image.getContext('2d').drawImage(decoded, 0, 0);
+              image.onload();
+            };
+          }
+        });
+        return image;
       }
     };
     vm.runInNewContext(src, env);
     return env.BraidTerrainArt;
   }
-  const paint = art => {
+  const paint = (art, roads = []) => {
     art.paintRegion(
       ctx,
       (x, z) => [x * 16, (64 - z) * 16],
       16,
       { x0: 0, x1: 64, z0: 0, z1: 64 },
       features,
-      [],
+      roads,
       1024,
       1024
     );
     return pixels.toBuffer('image/png');
   };
   const baseline = paint(setup(''));
-  assert.equal(requested, undefined);
+  assert.deepEqual(Object.keys(requested), []);
+  const old = setup('?terrainArt=normandy&groundArt=0');
+  assert.deepEqual(Object.keys(requested), ['terrain-normandy.webp']);
+  requested['terrain-normandy.webp']();
+  const original = paint(old);
   const art = setup('?terrainArt=normandy');
   assert.deepEqual(paint(art), baseline);
   const tiles = art.tiles(features, 64, []);
@@ -64,12 +80,62 @@ async function test() {
     return pixels.toBuffer('image/png');
   }
   const before = tiled();
-  requested.onload();
+  requested['terrain-normandy.webp']();
+  assert.deepEqual(paint(art), original);
+  const atlasTiles = tiled();
+  requested['normandy-earth.webp']();
+  assert.deepEqual(paint(art), original);
+  requested['normandy-grass.webp']();
   const after = tiled();
+  assert.ok(!atlasTiles.equals(after));
   assert.ok(!before.equals(after), 'Cached tiles must refresh on load');
   const sample = paint(art);
   assert.ok(!baseline.equals(sample));
   assert.deepEqual(paint(art), sample);
+  assert.ok(!original.equals(sample));
+  const roads = [
+    {
+      pts: [
+        [0, 28],
+        [19, 23],
+        [39, 22],
+        [64, 28]
+      ],
+      w: 3.6
+    }
+  ];
+  const roadSample = paint(art, roads);
+  const overview = createCanvas(600, 600);
+  art
+    .tiles(features, 1200, roads)
+    .draw(overview.getContext('2d'), { x0: 0, z1: 1200, w: 600, h: 600, ppm: 0.5 });
+  assert.equal(overview.getContext('2d').getImageData(300, 300, 1, 1).data[3], 255);
+  if (process.env.OVERVIEW) fs.writeFileSync(process.env.OVERVIEW, overview.toBuffer('image/png'));
+  assert.ok(!roadSample.equals(sample));
+  if (process.env.ROAD_SAMPLE) fs.writeFileSync(process.env.ROAD_SAMPLE, roadSample);
+  // Check a strip straddling the x=32 m tile edge against the same pixels of the full map.
+  function strip(left, width) {
+    const c = createCanvas(width, 512);
+    art.paintRegion(
+      c.getContext('2d'),
+      (x, z) => [x * 16 - left, (64 - z) * 16],
+      16,
+      { x0: left / 16, x1: (left + width) / 16, z0: 32, z1: 64 },
+      [],
+      [],
+      width,
+      512,
+      'ground'
+    );
+    return c;
+  }
+  const wide = strip(0, 1024),
+    right = strip(512, 512);
+  const a = wide.getContext('2d').getImageData(512, 0, 32, 512).data;
+  const b = right.getContext('2d').getImageData(0, 0, 32, 512).data;
+  const error = a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length;
+  console.log('Mean tile edge error', error);
+  assert.ok(error < 1);
   if (process.env.TERRAIN_SAMPLE) fs.writeFileSync(process.env.TERRAIN_SAMPLE, sample);
   console.log('Fallback, tile refresh and deterministic terrain rendering passed');
 }

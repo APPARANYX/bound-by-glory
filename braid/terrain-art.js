@@ -26,7 +26,8 @@
     pit: [432, 875, 380, 358],
     trench: [848, 940, 382, 224]
   };
-  var atlas = null,
+  var ground = null,
+    atlas = null,
     silhouettes = {};
   if (
     typeof Image !== 'undefined' &&
@@ -39,6 +40,39 @@
     };
     // Missing or invalid sheet leaves the procedural renderer in place.
     sheet.src = 'terrain-normandy.webp?v=1';
+    if (!/[?&]groundArt=0(&|$)/.test(location.search)) {
+      var grass = new Image(),
+        earth = new Image();
+      grass.onload = earth.onload = function () {
+        // Publish both together so a partially loaded pair never gets cached.
+        if (!ground && grass.naturalWidth && earth.naturalWidth) ground = { grass: [grass], earth: [earth] };
+      };
+      grass.src = 'normandy-grass.webp?v=1';
+      earth.src = 'normandy-earth.webp?v=1';
+    }
+  }
+
+  // Halve once per level and reuse across tiles. At overview scale a single
+  // screen pixel can span dozens of blades, so sampling the original shimmers.
+  function groundPattern(g, levels, origin, span, angle) {
+    var level = 0;
+    while (levels[level].width > Math.max(32, 2 * span)) {
+      if (!levels[level + 1]) {
+        var c = document.createElement('canvas');
+        c.width = c.height = Math.ceil(levels[level].width / 2);
+        c.getContext('2d').drawImage(levels[level], 0, 0, c.width, c.height);
+        levels.push(c);
+      }
+      level++;
+    }
+    var image = levels[level],
+      pattern = g.createPattern(image, 'repeat');
+    if (!pattern || !pattern.setTransform) return null;
+    var unit = span / image.width,
+      x = unit * Math.cos(angle),
+      y = unit * Math.sin(angle);
+    pattern.setTransform({ a: x, b: y, c: -y, d: x, e: origin[0], f: origin[1] });
+    return pattern;
   }
   // Cache the canopy alpha once per species, independent of zoom.
   function foliageShadow(g, name, x, y, size) {
@@ -123,6 +157,22 @@
     function paintGround() {
       g.fillStyle = '#555d3c';
       g.fillRect(0, 0, w, h);
+      var soil = null;
+      if (atlas && ground) {
+        // Tie both scales to the same world origin, including fractional overview scales.
+        var origin = xy(0, 0);
+        var pasture = groundPattern(g, ground.grass, origin, 28 * scale, 0.19);
+        soil = groundPattern(g, ground.earth, origin, 12 * scale, -0.31);
+        if (pasture) {
+          g.globalAlpha = 0.86;
+          g.fillStyle = pasture;
+          g.fillRect(0, 0, w, h);
+          g.globalAlpha = 0.24;
+          g.fillStyle = groundPattern(g, ground.grass, origin, 43 * scale, -0.67) || pasture;
+          g.fillRect(0, 0, w, h);
+          g.globalAlpha = 1;
+        }
+      }
       /* Ground, cell by cell: broad soil and meadow washes (reaching up to
        53 m, so neighbouring cells count), then grass, gravel and litter. */
       var C = GROUND_CELL,
@@ -149,29 +199,58 @@
             oval(q0[0], q0[1], rpx, rpx, wash);
           }
         }
+      if (soil) {
+        // Small broken patches, seeded independently of the tile and camera.
+        // A cluster reaches at most 8 m beyond its parent cell.
+        for (var iz = Math.floor((region.z0 - 8) / C); iz <= Math.floor((region.z1 + 8) / C); iz++)
+          for (var ix = Math.floor((region.x0 - 8) / C); ix <= Math.floor((region.x1 + 8) / C); ix++) {
+            reseed(ix * 73856093 + iz * 19349663 + 71);
+            for (var group = 0; group < 5; group++) {
+              var center = xy((ix + rnd()) * C, (iz + rnd()) * C),
+                direction = rnd() * Math.PI;
+              for (var n = 0; n < 11; n++) {
+                var d = (rnd() - 0.5) * 9 * scale,
+                  across = (rnd() - 0.5) * 3 * scale;
+                var x = center[0] + Math.cos(direction) * d - Math.sin(direction) * across;
+                var y = center[1] + Math.sin(direction) * d + Math.cos(direction) * across;
+                var length = (0.3 + 1.9 * rnd()) * scale;
+                g.globalAlpha = 0.06 + 0.15 * rnd();
+                if (x + length < 0 || y + length < 0 || x - length > w || y - length > h) continue;
+                oval(x, y, length, length * 0.46, soil, direction);
+              }
+            }
+          }
+        g.globalAlpha = 1;
+      }
       var fx0 = Math.floor(region.x0 / C),
         fx1 = Math.floor(region.x1 / C),
         fz0 = Math.floor(region.z0 / C),
         fz1 = Math.floor(region.z1 / C),
         colors = ['#6c7048', '#404e33', '#87815a', '#55573a'];
-      for (var gz = fz0; gz <= fz1; gz++)
-        for (var gx = fx0; gx <= fx1; gx++) {
-          reseed(gx * 83492791 + gz * 2971215073 + 11);
-          for (var j = 0; j < 220; j++) {
-            var px = (gx + rnd()) * C,
-              pz = (gz + rnd()) * C,
-              al = 0.15 + rnd() * 0.24,
-              fw = 0.3 + rnd(),
-              fh = 0.4 + rnd() * 1.5;
-            if (px < region.x0 - 1.5 || px > region.x1 + 1.5 || pz < region.z0 - 1.5 || pz > region.z1 + 1.5)
-              continue;
-            var q1 = xy(px, pz);
-            g.fillStyle = colors[j % 4];
-            g.globalAlpha = al;
-            if (atlas) oval(q1[0], q1[1], fw * scale * 0.19, fh * scale * 0.3, colors[j % 4], j * 2.4);
-            else g.fillRect(q1[0], q1[1], fw * scale, fh * scale);
+      if (!soil)
+        for (var gz = fz0; gz <= fz1; gz++)
+          for (var gx = fx0; gx <= fx1; gx++) {
+            reseed(gx * 83492791 + gz * 2971215073 + 11);
+            for (var j = 0; j < 220; j++) {
+              var px = (gx + rnd()) * C,
+                pz = (gz + rnd()) * C,
+                al = 0.15 + rnd() * 0.24,
+                fw = 0.3 + rnd(),
+                fh = 0.4 + rnd() * 1.5;
+              if (
+                px < region.x0 - 1.5 ||
+                px > region.x1 + 1.5 ||
+                pz < region.z0 - 1.5 ||
+                pz > region.z1 + 1.5
+              )
+                continue;
+              var q1 = xy(px, pz);
+              g.fillStyle = colors[j % 4];
+              g.globalAlpha = al;
+              if (atlas) oval(q1[0], q1[1], fw * scale * 0.19, fh * scale * 0.3, colors[j % 4], j * 2.4);
+              else g.fillRect(q1[0], q1[1], fw * scale, fh * scale);
+            }
           }
-        }
       g.globalAlpha = 1;
       /* Dirt roads: a worn verge, a packed bed, two wheel ruts and the odd
        puddle-dark patch. Drawn under everything else. */
@@ -191,9 +270,18 @@
           for (var q = 1; q < pts.length; q++) g.lineTo(pts[q][0], pts[q][1]);
           g.stroke();
         }
-        path(wpx + 2.2 * scale, 'rgba(96,90,58,.55)');
-        path(wpx, '#8a7a58');
-        path(wpx * 0.82, '#958563');
+        if (soil) {
+          // Successively denser soil gives a worn grass shoulder.
+          for (var band = 4; band >= 0; band--) {
+            g.globalAlpha = band ? 0.12 + (4 - band) * 0.105 : 0.83;
+            path(wpx * (0.8 + 0.16 * band), soil);
+          }
+          g.globalAlpha = 1;
+        } else {
+          path(wpx + 2.2 * scale, 'rgba(96,90,58,.55)');
+          path(wpx, '#8a7a58');
+          path(wpx * 0.82, '#958563');
+        }
         // Wheel ruts: two darker lines a cart's width apart.
         for (var s = -1; s <= 1; s += 2) {
           var off = pts.map(function (p, q) {
@@ -204,7 +292,7 @@
               l = Math.hypot(dx, dy) || 1;
             return [p[0] - (dy / l) * s * wpx * 0.22, p[1] + (dx / l) * s * wpx * 0.22];
           });
-          g.strokeStyle = 'rgba(90,76,52,.55)';
+          g.strokeStyle = soil ? 'rgba(57,41,25,.29)' : 'rgba(90,76,52,.55)';
           g.lineWidth = Math.max(1, 0.35 * scale);
           g.beginPath();
           g.moveTo(off[0][0], off[0][1]);
@@ -615,7 +703,7 @@
     return function (ctx, viewXy, viewScale, features, size, ratio, roads) {
       var k = ratio || 1,
         scale = viewScale * k;
-      var nextKey = scale + ':' + size + ':' + features.length + ':' + !!atlas;
+      var nextKey = scale + ':' + size + ':' + features.length + ':' + !!atlas + ':' + !!ground;
       if (nextKey !== key) {
         cache = document.createElement('canvas');
         cache.width = cache.height = Math.ceil(size * scale);
@@ -649,6 +737,7 @@
       cache = new Map(),
       overviews = {},
       paintedAtlas = atlas,
+      paintedGround = ground,
       overviewScale = Math.min(2, 2048 / size);
     function getOverview(layer) {
       if (overviews[layer]) return overviews[layer];
@@ -695,10 +784,11 @@
        layer: 'ground' or 'over' (see paintRegion); both if omitted, in
        that order. Ground marks (blood, scorch) are drawn between them. */
     function draw(ctx, view, layer) {
-      if (paintedAtlas !== atlas) {
+      if (paintedAtlas !== atlas || paintedGround !== ground) {
         cache.clear();
         overviews = {};
         paintedAtlas = atlas;
+        paintedGround = ground;
       }
       if (!layer) {
         draw(ctx, view, 'ground');
