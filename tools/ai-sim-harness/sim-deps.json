@@ -4467,6 +4467,7 @@
   "scripts/probes/summarize_fire_silence_evidence.cjs",
   "scripts/probes/targeted-fire-control.cjs",
   "scripts/probes/timeline.js",
+  "scripts/probes/under-fire-cover.js",
   "scripts/probes/unreachable-men.js",
   "scripts/probes/vacant-objective.js",
   "scripts/probes/withdraw-cover.js",
