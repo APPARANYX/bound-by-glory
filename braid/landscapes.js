@@ -5,7 +5,139 @@
   else root.BraidLandscapes = factory(root.BraidTerrain, root.BraidWatercourse);
 })(globalThis, function (Terrain, watercourse) {
   'use strict';
+  // One private stream per layout. The renderer consumes geometry, never this stream.
+  function settlement(kind, seed, columns, rows) {
+    let state = (seed ^ 0x79ba9ef3) >>> 0;
+    function random() {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(state ^ state >>> 15, state | 1);
+      t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    }
+    const int = (lo, hi) => lo + Math.floor(random() * (hi - lo + 1));
+    const metro = columns === 6, village = columns === 3;
+    const features = [], roads = [], litter = [], smoke = [], blocks = [], landmarks = [];
+    const shops = ['CAFÉ', 'ÉPICERIE', 'PHARMACIE', 'BOULANGERIE', 'TABAC', 'LIBRAIRIE', 'FLEURISTE'];
+    const pitch = village ? 78 : metro ? 74 : 82;
+    const axis = count => Array.from({length: count+1}, (_, i) => 250 + (i-count/2)*pitch + int(-5,5));
+    const xs = axis(columns), zs = axis(rows);
+    const avenue = int(1,columns-1), cross = int(1,rows-1);
+    const works = int(0,1) ? 0 : columns-1;
+    const centre = int(1,columns-2), market = village ? int(0,2) : int(1,rows-2);
+    const damage = 0.04 + random()*0.23;
+    const widths = (axis, major) => axis.map((_,i) => i===major ? 16 : int(7,10));
+    const wx = widths(xs,avenue), wz = widths(zs,cross);
+    xs.forEach((x,i) => roads.push({region:'urban',pts:[[x,14],[x,486]],w:wx[i],tram:i===avenue && !village}));
+    zs.forEach((z,i) => roads.push({pts:[[xs[0]-12,z],[xs[columns]+12,z]],w:wz[i]}));
+    const sites = [];
+    for (let i=0;i<columns;i++) for (let j=0;j<rows;j++) {
+      if (i!==works && (i!==centre || j!==market)) sites.push([i,j]);
+    }
+    const special = new Map();
+    for (const name of ['ÉGLISE','MAIRIE','BANQUE','HÔTEL']) {
+      const [i,j] = sites.splice(int(0,sites.length-1),1)[0];
+      special.set(i+','+j,name);
+    }
+    for (let i=0;i<columns;i++) for (let j=0;j<rows;j++) {
+      const plaza = i===centre && j===market;
+      const civic = special.get(i+','+j);
+      const district = plaza ? 'market' : civic ? 'civic' : i===works ? 'industrial' :
+        i===avenue || i===avenue-1 || j===cross ? 'commercial' : 'residential';
+      const left = xs[i]+wx[i]/2+3, right = xs[i+1]-wx[i+1]/2-3;
+      const low = zs[j]+wz[j]/2+3, high = zs[j+1]-wz[j+1]/2-3;
+      const x = (left+right)/2, z = (low+high)/2;
+      const width = right-left, depth = high-low;
+      const bombed = !civic && !plaza && random()<damage;
+      const parcel = {x,z,width,depth,district,bombed,lanes:[]};
+      blocks.push(parcel);
+      function building(cx,cz,w,d,a,side,role) {
+        const parts = Terrain.building({x:cx,z:cz,w,d,a,doors:['front','back']});
+        const b = parts.find(f=>f.type==='building');
+        b.district = district;
+        if (role) landmarks.push({name:role,x:cx,z:cz});
+        if (role==='ÉGLISE') b.roofSkin = 16;
+        else if (!role && random() < (bombed ? 0.76 : damage*0.38)) {
+          b.ruin = true;
+          b.exposed = true;
+          litter.push({sprite:11,x:cx,z:cz,size:Math.min(w,d)*0.87,a:random()*3});
+          if (random()<0.24) smoke.push([cx,cz]);
+        } else if (district==='industrial') {
+          b.blockRoof = int(2,3);
+          if (b.blockRoof===3) smoke.push([cx,cz]);
+        } else if (role || district==='commercial' || plaza) {
+          Object.assign(b,{blockRoof:int(0,1),shop:role || shops[int(0,shops.length-1)],shopSide:side,shopColor:int(0,3)});
+        } else if (random()<0.52) b.blockRoof = int(0,1);
+        features.push(...parts);
+      }
+      // Through doors face both the public street and the shared court.
+      // One wider break per terrace provides a second approach to the yard.
+      const band = Math.min(int(12,16), (depth-22)/2);
+      parcel.band = band;
+      for (const side of [-1,1]) {
+        const cz = side===1 ? low+band/2 : high-band/2;
+        if (side===1 && civic) {
+          building(x,cz, civic==='ÉGLISE' ? 16 : width*0.74,band,0,side,civic);
+          continue;
+        }
+        if (plaza && side===1) continue;
+        const n = village ? 2 : metro ? (width>=55 && random()<0.6 ? 4 : 3) : int(2,3);
+        const entrance = int(0,n-2), alley = village ? 11 : metro ? 3.8 : 6;
+        const seam = village ? 5 : metro ? 1.15 : 2.9;
+        const w = (width-alley-(n-2)*seam)/n;
+        parcel.lanes.push({x:left+(entrance+1)*w+entrance*seam+alley/2,
+          from:side===1 ? low-3 : high+3, to:side===1 ? low+band+2 : high-band-2, width:alley});
+        for (let k=0;k<n;k++) {
+          const cx = left+w/2+k*(w+seam)+(k>entrance ? alley-seam : 0);
+          building(cx,cz,w,band,0,side);
+        }
+      }
+      if (!village) {
+        for (const side of [-1,1]) {
+          if (!metro && random()<0.42) continue;
+          const d = Math.min(12,width*0.24);
+          building(x+side*(width-d)/2,z,depth-2*band-8,d,Math.PI/2,side);
+        }
+      }
+      if (plaza) {
+        landmarks.push({name:'MARCHÉ',x,z});
+        features.push({type:'wall',skin:14,x,z,r:3.1,h:1.05});
+      } else if (district!=='industrial') {
+        features.push({type:'hedge',x:x+int(-2,2),z:z+int(-2,2),r:2.4,h:5});
+      }
+      // Park at the corner, clear of shop entries, tram lines and intersections.
+      const px = xs[i]+wx[i]/2-1.45, pz = low+2;
+      if (random()<0.72) {
+        const wreck = bombed || random()<0.25;
+        features.push({type:'cwall',x:px,z:pz,hw:1,hd:2.25,a:0,h:1.3,
+          ...(wreck ? {skin:10} : {parked:int(1,4)})});
+        if (wreck) smoke.push([px,pz]);
+      }
+      features.push({type:'cwall',x:right-1.5,z:low-1.4,hw:1.1,hd:0.32,a:0,h:0.85,bench:true});
+    }
+    // Add trees on the outskirts, outside the approach roads and deployment strips.
+    for (const side of [-1,1]) {
+      const verge = side<0 ? xs[0] : 500-xs[columns];
+      for (let j=0;j<rows;j++) {
+        for (let n=0;n<(village ? 14 : metro ? 2 : 7);n++) {
+          const inset = int(6,Math.max(6,verge-19));
+          const x = side<0 ? inset : 500-inset;
+          const z = int(zs[j]+10,zs[j+1]-10);
+          if (features.some(f=>f.type==='hedge' && Math.hypot(f.x-x,f.z-z)<6)) continue;
+          features.push({type:'hedge',x,z,r:2.8,h:6});
+        }
+      }
+    }
+    const scenery = {urban:true,kind,blocks,landmarks,damage,litter,smoke};
+    return {size:500,features,roads,scenery,
+      spawn:{usZ:34,geZ:466,hqUsZ:13,hqGeZ:487,spacing:130},
+      objectives:(village ? [0,avenue,3] : [1,Math.round(columns/2),columns-1]).map((k,i)=>({
+        id:'ABC'[i],x:xs[k],z:zs[i===1 ? cross : Math.floor(rows/2)+(i===2 ? 1 : 0)],r:19
+      }))};
+  }
   return function landscape(kind, seed = 7) {
+    if (kind === 'urban-village') return settlement(kind,seed,3,3);
+    if (kind === 'urban-town') return settlement(kind,seed,5,4);
+    if (kind === 'metropolitan') return settlement(kind,seed,6,5);
     const forest = kind === 'ardennes', dutch = kind === 'polders';
     const hills = kind === 'tuscany', desert = kind === 'desert';
     const regional = forest || dutch || hills || desert;

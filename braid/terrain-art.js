@@ -107,6 +107,27 @@
   }
   // Called in the local frame of the existing roof. Inherit its fade.
   function roof(g, f, hw, hd) {
+    // At map scale a single roof is only a few dozen pixels across.
+    if (f.district && hw/(f.hw+0.45)<5) {
+      var key = Math.floor(f.x*13+f.z*5);
+      g.fillStyle = f.ruin ? '#473732' : f.roofSkin ? '#596066' : f.blockRoof>=2 ? '#6b6d68' :
+        ['#98614b','#7a6254','#6a6966','#9c6a52','#675f59'][key%5];
+      g.fillRect(-hw,-hd,2*hw,2*hd);
+      g.fillStyle='#ffffff29';
+      g.fillRect(-hw,-hd,2*hw,hd);
+      g.fillStyle='#231e1a65';
+      g.fillRect(-hw,-0.5,hw*2,1);
+      g.fillRect(hw*0.39,-hd*0.72,hw*0.21,hd*0.39);
+      if (f.ruin) {
+        g.beginPath();
+        for (var i=0;i<12;i++) {
+          var radius=(i%2 ? 0.47 : 0.86);
+          g.lineTo(Math.cos(i*Math.PI/6)*hw*radius, Math.sin(i*Math.PI/6)*hd*radius);
+        }
+        g.fill();
+      }
+      return true;
+    }
     if (f.regional != null && regions) {
       g.save();
       if ((f.x+f.z)%2) g.rotate(Math.PI);
@@ -780,7 +801,7 @@
       var biome = roads.length && roads[0].region;
       if (atlas && wheat && !biome) grain(g, xy, scale, features, roads, region);
       if (climate) climate.meadow(g, xy, scale, region, w, h);
-      if (biome && climate && climate.relief) climate.relief(g, xy, scale, region, w, h, biome);
+      if (biome && biome !== 'urban' && climate && climate.relief) climate.relief(g, xy, scale, region, w, h, biome);
       /* Dirt roads: a worn verge, a packed bed, two wheel ruts and the odd
        puddle-dark patch. Drawn under everything else. */
       roads.forEach(function (rd, ri) {
@@ -925,7 +946,50 @@
       }
     }
     function drawRect(f) {
-      if (f.skin != null && climate && (f.skin < 16 ? climate.townReady() : climate.portReady())) {
+      if (roads[0] && roads[0].region==='urban' && scale<5 &&
+          (f.type==='floor' || f.type==='bwall' || f.type==='sill')) {
+        rectFrame(f,0,function(hw,hd) {
+          g.fillStyle = f.type==='floor' ? '#806955' : '#584a41';
+          g.fillRect(-hw,-hd,hw*2,hd*2);
+        });
+      } else if (f.parked || f.bench) {
+        rectFrame(f,0,function(hw,hd) {
+          g.scale(hw,hd);
+          g.fillStyle='#282724';
+          if (f.bench) {
+            g.fillRect(-0.79,-1,0.14,2);
+            g.fillRect(0.65,-1,0.14,2);
+            for (var i=0;i<4;i++) {
+              g.fillStyle=i===3 ? '#59341d' : '#926343';
+              g.fillRect(-1,-1+i*0.5,2,0.4);
+            }
+            return;
+          }
+          var paint=['#423731','#4c5c5c','#434845','#643d35'][f.parked-1];
+          for (var end of [-1,1]) {
+            g.fillStyle='#252627';
+            g.fillRect(-1,end*0.62-0.16,2,0.32);
+            g.fillStyle='#c0b7a3';
+            g.fillRect(-0.8,end*0.95-0.05,1.6,0.1);
+          }
+          function panel(w,y,h,r,color) {
+            g.fillStyle=color;
+            g.beginPath();
+            g.roundRect(-w,y,2*w,h,r);
+            g.fill();
+          }
+          panel(0.92,-0.94,1.88,0.28,paint);
+          panel(0.74,-0.54,1.23,0.18,'#242b2c');
+          panel(0.63,-0.49,0.21,0.07,'#819295');
+          panel(0.61,0.42,0.2,0.09,'#637377');
+          panel(0.67,-0.31,0.8,0.12,paint);
+          g.fillStyle='#f1deaf';
+          for (var side of [-1,1]) g.fillRect(0.64*side-0.1,-0.92,0.2,0.1);
+          g.fillStyle='#ffffff38';
+          g.fillRect(-0.54,-0.25,0.06,0.63);
+          g.fillRect(0,-0.9,0.035,0.33);
+        });
+      } else if (f.skin != null && climate && (f.skin < 16 ? climate.townReady() : climate.portReady())) {
         rectFrame(f, 0, function (hw, hd) {
           climate.prop(g, f.skin, -hw, -hd, hw * 2, hd * 2);
         });

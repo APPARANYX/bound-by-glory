@@ -12,6 +12,7 @@ async function run() {
     'normandy-wheat', 'normandy-seasons', 'normandy-crossings', 'normandy-town', 'normandy-port', 'normandy-blocks','normandy-regions']) {
     images[asset] = await loadImage(require.resolve('./sprites/terrain/' + asset + '.webp'));
   }
+  const urban = process.env.URBAN_SAMPLE;
   const regions = process.env.REGION_SAMPLE;
   const season = process.env.CHECK_SEASON;
   if (season) assert.ok(['winter', 'spring', 'summer', 'autumn'].includes(season));
@@ -20,7 +21,14 @@ async function run() {
   const lab = read('lab');
   let i = 0;
   const port = process.env.PORT_SAMPLE, blocks = process.env.BLOCK_SAMPLE;
-  for (const [kind, x, z, scale, settings] of regions ? [
+  for (const [kind, x, z, scale, settings] of urban ? [
+    ['urban-village',250,250,1.5,'light=dawn&film=grain'],
+    ['urban-town',250,250,1.5,'season=autumn&film=grain'],
+    ['metropolitan',250,250,1.5,'film=grain'],
+    ['metropolitan',250,250,4.8,'light=dusk&weather=rain'],
+    ['metropolitan',361,248,12,'light=sunset&film=grain'],
+    ['metropolitan',142,301,15,'season=winter&weather=snow&detail=mobile']
+  ] : regions ? [
     ['ardennes', 138, 244, 18, 'season='+(season || 'winter')+'&light=dawn&weather=snow'],
     ['polders', 266, 258, 14, 'season='+(season || 'spring')+'&light=sunset'],
     ['tuscany', 266, 245, 11, 'season='+(season || 'summer')+'&light=sunset'],
@@ -85,7 +93,7 @@ async function run() {
     const view = { x0: x - w / scale / 2, z1: z + h / scale / 2, w, h, ppm: scale };
     const bounds = { ...view, x1: x + w / scale / 2, z0: z - h / scale / 2 };
     // Limit the roof fixture to nearby buildings, including their overhang.
-    terrain.features = map.features.filter(f => Math.abs(f.x - x) < w / scale / 2 + 30 &&
+    if (!urban) terrain.features = map.features.filter(f => Math.abs(f.x - x) < w / scale / 2 + 30 &&
       Math.abs(f.z - z) < h / scale / 2 + 30);
     const trail = require('./field-traces.js')(climate.options, false);
     const walker = { id: 'sample', alive: true };
@@ -115,7 +123,7 @@ async function run() {
       layer('over');
       art.breeze(ctx, xy, view, terrain, time);
       if (regions && i===4) terrain.buildingAt = terrain.buildingAtPoint;
-      env.drawBuildingTops({ terrain }, regions && i===4 ? [{body:{x,z}}] : [], time);
+      env.drawBuildingTops({ terrain }, regions && i===4 ? [{body:{x,z}}] : [], time, view);
       climate.air(ctx, xy, view, map, time);
       climate.atmosphere(ctx, w, h, time, 1);
       climate.panes(ctx, xy, view, terrain, time);
@@ -128,8 +136,8 @@ async function run() {
     pending.forEach(fn => fn());
     if (season) assert.equal(climate.harvest, season === 'summer' || season === 'autumn');
     assert.ok(climate.townReady());
-    assert.equal(Boolean(climate.portReady()), kind === 'port');
-    assert.equal(Boolean(climate.blocksReady()), kind === 'station');
+    assert.equal(Boolean(climate.portReady()), kind === 'port' || !!urban);
+    assert.equal(Boolean(climate.blocksReady()), kind === 'station' || !!urban);
     const clock = regions && i===5 ? 3.1 : 3;
     const frame = paint(clock);
     assert.ok(!frame.equals(fallback));
@@ -140,6 +148,6 @@ async function run() {
     i++;
     await new Promise(resolve => setImmediate(resolve));
   }
-  if (regions || blocks || port || process.env.LANDSCAPE_SAMPLE) fs.writeFileSync(regions || blocks || port || process.env.LANDSCAPE_SAMPLE, sheet.toBuffer('image/png'));
+  if (urban || regions || blocks || port || process.env.LANDSCAPE_SAMPLE) fs.writeFileSync(urban || regions || blocks || port || process.env.LANDSCAPE_SAMPLE, sheet.toBuffer('image/png'));
 }
 run().catch(err => { console.error(err); process.exitCode = 1; });

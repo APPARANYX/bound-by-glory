@@ -7,6 +7,12 @@
   'use strict';
 
   var SCENARIOS = {
+    'urban-village': { label: 'Village', squads: 3, enemySquads: 3, perSquad: 8,
+      note: 'Detached rows and gardens. Change seed for new streets, landmarks and damage.' },
+    'urban-town': { label: 'Town', squads: 3, enemySquads: 3, perSquad: 8,
+      note: 'Mixed blocks, workshops and a tram avenue. Change seed for new streets, landmarks and damage.' },
+    'metropolitan': { label: 'Metropolitan', squads: 3, enemySquads: 3, perSquad: 8,
+      note: 'Dense courtyard blocks, tram tracks and narrow passages. Change seed for new streets, landmarks and damage.' },
     ardennes: { label: 'Ardennes', squads: 3, enemySquads: 3, perSquad: 8,
       note: 'Snowy spruce woods and scattered lodges. Select winter for deep snow. Change the seed to relocate landmarks.' },
     polders: { label: 'Dutch polders', squads: 3, enemySquads: 3, perSquad: 8,
@@ -990,11 +996,22 @@
     ctx.rotate(-(f.a || 0));
     return { hw: hw, hd: hd };
   }
-  function drawBuildingTops(b, liveList, time) {
+  function drawBuildingTops(b, liveList, time, view) {
+    var occupied = new Set();
+    for (var j=0;j<liveList.length;j++) {
+      var body=liveList[j].body;
+      occupied.add(b.terrain.buildingAt(body.x,body.z));
+    }
     var feats = b.terrain.features,
       blds = [];
     for (var k = 0; k < feats.length; k++) {
       var f = feats[k];
+      if (view && view.ppm<5 && b.terrain.scenery && b.terrain.scenery.urban && f.type!=='building') continue;
+      if (view && f.hw != null) {
+        var reach = f.hw + f.hd + 2;
+        if (f.x+reach < view.x0 || f.x-reach > view.x0+view.w/view.ppm ||
+            f.z-reach > view.z1 || f.z+reach < view.z1-view.h/view.ppm) continue;
+      }
       if (f.type === 'bwall') {
         var r = rectPath(f);
         if (BraidTerrainArt.masonry(ctx, f, r.hw, r.hd)) {
@@ -1034,9 +1051,7 @@
         ctx.restore();
       });
       // Roof: fades while anyone, of either side, is inside.
-      var inside = false;
-      for (var j = 0; j < liveList.length && !inside; j++)
-        if (b.terrain.buildingAt(liveList[j].body.x, liveList[j].body.z) === B) inside = true;
+      var inside = occupied.has(B);
       var want = inside ? (BraidTerrainArt.furnished ? 0.14 : 0.5) : 1,
         prev = roofAlpha.get(B),
         dt = prev && time != null ? time - prev.time : 1/60,
@@ -1045,7 +1060,7 @@
       roofAlpha.set(B, { value: cur, time: time, want: want });
       var shed = B.hw * B.hd < 50,
         rr = rectPath(B, 0.45);
-      ctx.globalAlpha = cur;
+      ctx.globalAlpha = B.exposed ? cur*0.52 : cur;
       if (BraidTerrainArt.roof(ctx, B, rr.hw, rr.hd)) {
         ctx.restore();
         return;
@@ -1618,7 +1633,7 @@
     }
     if (fps && FOG_SHADE) drawFogShade(b);
     else if (fps && HOUSE_SHADOW) drawHouseShadows(b);
-    drawBuildingTops(b, liveList, sceneryTime);
+    drawBuildingTops(b, liveList, sceneryTime, tileView);
     if (!scenery || (scenery.options.light !== 'night' && scenery.options.weather === 'clear'))
       drawDaylight(sceneryTime);
     if (scenery) {
