@@ -91,8 +91,18 @@ check("each role carries its side's arm; the medic none", () => {
 check('BRAID issues the agreed RPMs and only overrides cadence from the shared profiles', () => {
   const main = mainGameTable();
   const targets = [
-    [[50, null], [204, 480], [60, null], [144, 700]],
-    [[15, null], [204, 1200], [54, 750], [144, 550]]
+    [
+      [50, null],
+      [204, 480],
+      [60, null],
+      [144, 700]
+    ],
+    [
+      [15, null],
+      [204, 1200],
+      [54, 750],
+      [144, 550]
+    ]
   ];
   for (const side of [0, 1])
     for (const role of [0, 1, 2, 3]) {
