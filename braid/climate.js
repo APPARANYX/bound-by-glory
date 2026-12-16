@@ -2,6 +2,7 @@
 (function (root) {
   'use strict';
   const choices = {
+    life: ['on', 'off'],
     detail: ['auto', 'mobile', 'full'],
     film: ['off', 'period', 'grain'],
     season: ['summer', 'spring', 'autumn', 'winter'],

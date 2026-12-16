@@ -1155,6 +1155,8 @@
   }
 
   var scenery = typeof BraidClimate !== 'undefined' ? BraidClimate : null;
+  var streetLife = scenery && scenery.enabled && scenery.options.life === 'on' &&
+    typeof BraidStreetLife === 'function' ? BraidStreetLife(scenery) : null;
   var traces = scenery && typeof BraidFieldTraces === 'function' &&
     /[?&]terrainArt=normandy(&|$)/.test(location.search) && !/[?&]traces=0(&|$)/.test(location.search)
     ? BraidFieldTraces(scenery.options, scenery.still) : null;
@@ -1292,6 +1294,7 @@
       if (b.terrain.watercourse) scenery.course(ctx, xy, tileView, b.terrain, sceneryTime);
       else scenery.shore(ctx, xy, tileView, MAP, sceneryTime);
       scenery.district(ctx, xy, tileView, b.terrain, sceneryTime);
+      if (streetLife) streetLife.paint(ctx, xy, tileView, b.terrain, sceneryTime);
     }
     if (traces) {
       traces.sample(b, fps ? fps.m : null);
