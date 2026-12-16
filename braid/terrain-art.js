@@ -26,7 +26,8 @@
     pit: [432, 875, 380, 358],
     trench: [848, 940, 382, 224]
   };
-  var ground = null,
+  var village = null,
+    ground = null,
     atlas = null,
     silhouettes = {};
   if (
@@ -40,6 +41,13 @@
     };
     // Missing or invalid sheet leaves the procedural renderer in place.
     sheet.src = 'terrain-normandy.webp?v=1';
+    if (!/[?&]villageArt=0(&|$)/.test(location.search)) {
+      var buildings = new Image();
+      buildings.onload = function () {
+        if (buildings.naturalWidth === 1254 && buildings.naturalHeight === 1254) village = buildings;
+      };
+      buildings.src = 'normandy-village.webp?v=1';
+    }
     if (!/[?&]groundArt=0(&|$)/.test(location.search)) {
       var grass = new Image(),
         earth = new Image();
@@ -52,6 +60,54 @@
     }
   }
 
+  // Source rectangles inset from the gutters of the 1254 px village sheet.
+  var villageFrames = {
+    clay: [19, 24, 590, 367],
+    slate: [646, 24, 588, 367],
+    broken: [19, 426, 590, 367],
+    tin: [646, 426, 588, 367],
+    limestone: [20, 840, 1214, 83],
+    rail: [86, 986, 314, 33],
+    post: [413, 969, 49, 50],
+    oakFloor: [17, 1068, 1218, 164]
+  };
+  function material(g, key, x, y, w, h) {
+    var a = villageFrames[key];
+    g.drawImage(village, a[0], a[1], a[2], a[3], x, y, w, h);
+  }
+  // Called in the local frame of the existing roof. Inherit its fade.
+  function roof(g, f, hw, hd) {
+    if (!village || !atlas) return false;
+    var hash = (Math.imul(Math.round(f.x * 10), 73856093) ^ Math.imul(Math.round(f.z * 10), 19349663)) >>> 0;
+    var key = f.hw * f.hd < 50 ? 'tin' : ['clay', 'slate', 'clay', 'slate', 'broken'][hash % 5];
+    g.save();
+    if (hd > hw) {
+      g.rotate(-Math.PI / 2);
+      var swap = hw;
+      hw = hd;
+      hd = swap;
+    }
+    material(g, key, -hw, -hd, 2 * hw, 2 * hd);
+    g.restore();
+    return true;
+  }
+  function masonry(g, f, hw, hd) {
+    if (!village || !atlas || hw <= 0 || hd <= 0) return false;
+    var count = Math.max(1, Math.round(hw / (hd * 14))),
+      width = (2 * hw) / count;
+    g.fillStyle = '#645b48';
+    g.fillRect(-hw, -hd, 2 * hw, 2 * hd);
+    for (var i = 0; i < count; i++) material(g, 'limestone', -hw + i * width, -hd, width, 2 * hd);
+    // Timber rails sit on the lowest field walls only. Never span a gap.
+    if (f.type === 'cwall' && f.h <= 1.1) {
+      var size = Math.min(hd * 1.85, hw),
+        n = Math.max(1, Math.round(hw / (hd * 3.6)));
+      material(g, 'rail', -hw, -hd * 0.44, 2 * hw, hd * 0.88);
+      for (var j = 0; j <= n; j++)
+        material(g, 'post', -hw + (j * (2 * hw - size)) / n, -size / 2, size, size);
+    }
+    return true;
+  }
   // Halve once per level and reuse across tiles. At overview scale a single
   // screen pixel can span dozens of blades, so sampling the original shimmers.
   function groundPattern(g, levels, origin, span, angle) {
@@ -397,6 +453,13 @@
     function drawRect(f) {
       if (f.type === 'floor') {
         rectFrame(f, 0, function (hw, hd) {
+          if (atlas && village) {
+            var rows = Math.max(1, Math.round(hd / Math.max(1, hw * 0.18))),
+              height = (2 * hd) / rows;
+            for (var row = 0; row < rows; row++)
+              material(g, 'oakFloor', -hw, -hd + row * height, 2 * hw, height + 0.01);
+            return;
+          }
           g.fillStyle = f.kind === 'shed' ? '#5d5446' : '#67563f';
           g.fillRect(-hw, -hd, hw * 2, hd * 2);
           g.strokeStyle = 'rgba(30,22,14,.35)';
@@ -414,6 +477,7 @@
       } else if (f.type === 'cwall' && f.kind === 'stone') {
         // A dry-stone field or garden wall: irregular grey-brown stones.
         rectFrame(f, 1.1, function (hw, hd) {
+          if (masonry(g, f, hw, hd)) return;
           g.fillStyle = '#6f6a5c';
           g.fillRect(-hw, -hd, hw * 2, hd * 2);
           var st = Math.max(0.6 * scale, 1.5);
@@ -477,6 +541,7 @@
         }
       } else if (f.type === 'bwall') {
         rectFrame(f, 2, function (hw, hd) {
+          if (masonry(g, f, hw, hd)) return;
           g.fillStyle = '#6b5547';
           g.fillRect(-hw, -hd, hw * 2, hd * 2);
           g.fillStyle = '#b39f8a';
@@ -703,7 +768,8 @@
     return function (ctx, viewXy, viewScale, features, size, ratio, roads) {
       var k = ratio || 1,
         scale = viewScale * k;
-      var nextKey = scale + ':' + size + ':' + features.length + ':' + !!atlas + ':' + !!ground;
+      var nextKey =
+        scale + ':' + size + ':' + features.length + ':' + !!atlas + ':' + !!ground + ':' + !!village;
       if (nextKey !== key) {
         cache = document.createElement('canvas');
         cache.width = cache.height = Math.ceil(size * scale);
@@ -738,6 +804,7 @@
       overviews = {},
       paintedAtlas = atlas,
       paintedGround = ground,
+      paintedVillage = village,
       overviewScale = Math.min(2, 2048 / size);
     function getOverview(layer) {
       if (overviews[layer]) return overviews[layer];
@@ -784,11 +851,12 @@
        layer: 'ground' or 'over' (see paintRegion); both if omitted, in
        that order. Ground marks (blood, scorch) are drawn between them. */
     function draw(ctx, view, layer) {
-      if (paintedAtlas !== atlas || paintedGround !== ground) {
+      if (paintedAtlas !== atlas || paintedGround !== ground || paintedVillage !== village) {
         cache.clear();
         overviews = {};
         paintedAtlas = atlas;
         paintedGround = ground;
+        paintedVillage = village;
       }
       if (!layer) {
         draw(ctx, view, 'ground');
@@ -867,5 +935,5 @@
     return { draw: draw };
   }
 
-  return { painter: painter, tiles: tiles, paintRegion: paintRegion };
+  return { roof: roof, masonry: masonry, painter: painter, tiles: tiles, paintRegion: paintRegion };
 });

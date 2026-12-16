@@ -955,7 +955,8 @@
      doorway is framed by the wall rather than drawn on top of it. Then the
      roof: solid while nobody is inside, fading to 50% while anyone is, so
      you can watch the room fight. */
-  var roofAlpha = Object.create(null);
+  // Building indices are assigned lazily and can repeat across scenarios.
+  var roofAlpha = new WeakMap();
   function rectPath(f, grow) {
     var p = xy(f.x, f.z),
       hw = (f.hw + (grow || 0)) * scale,
@@ -972,6 +973,10 @@
       var f = feats[k];
       if (f.type === 'bwall') {
         var r = rectPath(f);
+        if (BraidTerrainArt.masonry(ctx, f, r.hw, r.hd)) {
+          ctx.restore();
+          continue;
+        }
         ctx.fillStyle = '#6b5547';
         ctx.fillRect(-r.hw, -r.hd, r.hw * 2, r.hd * 2);
         ctx.fillStyle = '#b39f8a';
@@ -1009,12 +1014,16 @@
       for (var j = 0; j < liveList.length && !inside; j++)
         if (b.terrain.buildingAt(liveList[j].body.x, liveList[j].body.z) === B) inside = true;
       var want = inside ? 0.5 : 1,
-        cur = roofAlpha[B._bi] == null ? want : roofAlpha[B._bi];
+        cur = roofAlpha.has(B) ? roofAlpha.get(B) : want;
       cur += (want - cur) * 0.15;
-      roofAlpha[B._bi] = cur;
+      roofAlpha.set(B, cur);
       var shed = B.hw * B.hd < 50,
         rr = rectPath(B, 0.45);
       ctx.globalAlpha = cur;
+      if (BraidTerrainArt.roof(ctx, B, rr.hw, rr.hd)) {
+        ctx.restore();
+        return;
+      }
       ctx.fillStyle = shed ? '#5d5c55' : '#7b4433';
       ctx.fillRect(-rr.hw, -rr.hd, rr.hw * 2, rr.hd * 2);
       // Two pitches meeting on a ridge along the long side; tile courses.

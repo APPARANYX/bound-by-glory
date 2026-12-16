@@ -22,7 +22,7 @@ for (let i = 0; i < 9; i++)
   });
 async function test() {
   const images = {};
-  for (const name of ['terrain-normandy', 'normandy-grass', 'normandy-earth'])
+  for (const name of ['terrain-normandy', 'normandy-grass', 'normandy-earth', 'normandy-village'])
     images[name + '.webp'] = await loadImage(require.resolve('./' + name + '.webp'));
   const pixels = createCanvas(1024, 1024);
   const ctx = pixels.getContext('2d');
@@ -67,7 +67,7 @@ async function test() {
   };
   const baseline = paint(setup(''));
   assert.deepEqual(Object.keys(requested), []);
-  const old = setup('?terrainArt=normandy&groundArt=0');
+  const old = setup('?terrainArt=normandy&groundArt=0&villageArt=0');
   assert.deepEqual(Object.keys(requested), ['terrain-normandy.webp']);
   requested['terrain-normandy.webp']();
   const original = paint(old);
@@ -137,6 +137,82 @@ async function test() {
   console.log('Mean tile edge error', error);
   assert.ok(error < 1);
   if (process.env.TERRAIN_SAMPLE) fs.writeFileSync(process.env.TERRAIN_SAMPLE, sample);
+  // Exercise the actual dynamic Lab roof pass, including a rotated footprint.
+  const terrainLib = require('./terrain.js');
+  const lots = [
+    { x: 18, z: 46, w: 18, d: 12, a: 0.13 },
+    { x: 54, z: 46, w: 12, d: 17, a: -0.12 },
+    { x: 18, z: 14, w: 18, d: 12, a: -0.14 },
+    { x: 47, z: 15, w: 11, d: 8, a: 0.12, kind: 'shed' }
+  ];
+  const villageFeatures = lots.flatMap(lot => terrainLib.building(lot));
+  for (const [x, z, hw, a, h] of [
+    [13, 35, 8, 0.13, 1.25],
+    [28, 37, 4, 0.13, 1.25],
+    [45, 25, 9, 0.1, 1],
+    [9, 24, 5, -0.14, 1],
+    [26, 22, 6, -0.14, 1.2]
+  ])
+    villageFeatures.push({ type: 'cwall', kind: 'stone', hw, hd: 0.4, x, z, a, h });
+  for (const [x, z, r] of [
+    [6, 49, 4],
+    [10, 57, 4],
+    [16, 58, 3],
+    [32, 48, 4],
+    [36, 42, 3],
+    [42, 39, 3],
+    [58, 8, 4],
+    [56, 13, 3],
+    [5, 12, 3],
+    [34, 8, 4],
+    [38, 11, 3],
+    [37, 17, 2]
+  ])
+    villageFeatures.push({ type: 'hedge', x, z, r, h: r === 3 ? 2 : 6 });
+  villageFeatures.push({ type: 'wall', h: 0.6, x: 24, z: 6, r: 2 }, { type: 'crater', x: 38, z: 55, r: 3 });
+  const terrain = terrainLib.create({ features: villageFeatures, size: 64 });
+  const lab = fs.readFileSync(require.resolve('./lab.js'), 'utf8');
+  const xy = (x, z) => [x * 16, (64 - z) * 16];
+  const env = vm.createContext({ ctx, xy, scale: 16, BraidTerrainArt: art });
+  vm.runInContext(lab.slice(lab.indexOf('var roofAlpha ='), lab.indexOf('var shadowCanvas =')), env);
+  function scene(occupied) {
+    art.paintRegion(
+      ctx,
+      xy,
+      16,
+      { x0: 0, x1: 64, z0: 0, z1: 64 },
+      villageFeatures,
+      [
+        {
+          pts: [
+            [0, 28],
+            [23, 30],
+            [39, 32],
+            [64, 33]
+          ],
+          w: 5
+        }
+      ],
+      1024,
+      1024
+    );
+    env.drawBuildingTops({ terrain }, occupied ? [{ body: lots[0] }] : []);
+    assert.equal(ctx.globalAlpha, 1);
+    return pixels.toBuffer('image/png');
+  }
+  const previous = scene(false);
+  requested['normandy-village.webp']();
+  const village = scene(false);
+  assert.ok(!village.equals(previous));
+  assert.deepEqual(scene(false), village);
+  if (process.env.VILLAGE_SAMPLE) fs.writeFileSync(process.env.VILLAGE_SAMPLE, village);
+  const home = terrain.buildingAt(18, 46);
+  assert.ok(!scene(true).equals(village));
+  assert.equal(env.roofAlpha.get(home), 0.925);
+  assert.equal(env.roofAlpha.get(terrain.buildingAt(54, 46)), 1);
+  scene(false);
+  assert.ok(env.roofAlpha.get(home) > 0.925);
+  console.log('Village textures, roof fade, neighbouring roof and restoration passed');
   console.log('Fallback, tile refresh and deterministic terrain rendering passed');
 }
 test().catch(err => {
