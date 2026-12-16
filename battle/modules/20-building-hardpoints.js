@@ -129,7 +129,86 @@
       String((r && r.objectiveId) || '')
     ].join('|');
   }
-  function canAssign(s) {
+  /* #879 station cover guard (Ivan's decision via Kit, 2026-12-16): a routine firing-window assignment does not take
+     a man out of his own occupied, genuinely sheltering cover during active or recent contact (the pinned pair on
+     #879: assigned from his wall, he was pinned crossing to the door and died). He is not offered a station while
+       own cover   Engagement's cover target is his own cover (eng.cover === eng.ownCover) and he is on its slot
+                   (within 0.45 m, the cover owner's occupied test);
+       sheltered   the 0.88 prone-cover test reads cover where he stands, and his slot still shields him from the
+                   current threat (BattleCoverPositions.shields, the cover owner's facing and shelter test);
+       contact     he has had a live target, or his squad a contact, within the last 10 s.
+     A real lull (no live target and no squad contact for 10 s) or a slot that no longer shields him lifts it. There is
+     no elapsed-hold timer and no distance exception. It gates new assignments only (13f's selection, candidates,
+     claim): a station already assigned keeps its whole decision path (update, ingress, release), and men not holding
+     their own cover are assigned as before. ?stationCoverGuard=0 restores the previous behaviour. */
+  var COVER_GUARD = !/[?&]stationCoverGuard=(?:0|off|false)(?:&|#|$)/i.test(
+      (root.location && root.location.search) || ''
+    ),
+    COVER_GUARD_LULL_S = 10,
+    COVER_GUARD_AT_M = 0.45,
+    COVER_GUARD_USEFUL = 0.88,
+    lastTargetAt = new WeakMap(),
+    guardHeld = new WeakMap(),
+    guardSim = null;
+  function guardContact(s, sim) {
+    var now = +sim.time || 0,
+      seen = lastTargetAt.get(s),
+      c = s.squad && s.squad.contact;
+    if (s.target && !s.target.dead) {
+      lastTargetAt.set(s, now);
+      return true;
+    }
+    if (seen != null && now - seen < COVER_GUARD_LULL_S) return true;
+    return !!(c && c.at != null && now - c.at < COVER_GUARD_LULL_S);
+  }
+  /* Why he keeps his cover ('' when the guard does not hold him): 'held', or why it lifted for a man on his own slot. */
+  function guardReason(s, sim) {
+    var e = s.eng,
+      own = e && e.ownCover,
+      slot = own && own.slot,
+      p = s.root && s.root.position;
+    if (!slot || e.cover !== own || !p || Math.hypot(p.x - slot.x, p.z - slot.z) > COVER_GUARD_AT_M)
+      return '';
+    var F = root.BattleObstacleField;
+    if (!F || F.coverPotentialAt(sim.obstacles, p.x, p.z) > COVER_GUARD_USEFUL) return '';
+    if (!guardContact(s, sim)) return 'lull';
+    /* The current threat: the one the station skill uses, else his target, the squad's contact or his last sight of
+       the enemy. With none to test against, nothing shows the slot has stopped protecting him. */
+    var R = root.BattleTacticalRoute,
+      c = s.squad && s.squad.contact,
+      threat =
+        (R && R.knownThreat && R.knownThreat(s, sim)) ||
+        (s.target && !s.target.dead ? s.target : null) ||
+        (c && c.at != null && +sim.time - c.at < COVER_GUARD_LULL_S ? c : null) ||
+        e.lastSeen ||
+        null,
+      C = root.BattleCoverPositions;
+    if (threat && C && C.shields && !C.shields(slot, threat)) return 'shelter-lost';
+    return 'held';
+  }
+  function coverGuarded(s, sim) {
+    sim = sim || guardSim;
+    if (!COVER_GUARD || !sim || !s.eng) return false;
+    var why = guardReason(s, sim),
+      c = context(sim),
+      g = (c.coverGuard = c.coverGuard || { holds: 0, liftedLull: 0, liftedShelterLost: 0 }),
+      held = guardHeld.get(s),
+      slotId = s.eng.ownCover && s.eng.ownCover.slotId;
+    if (why === 'held') {
+      if (held !== slotId) {
+        guardHeld.set(s, slotId);
+        g.holds++;
+      }
+      return true;
+    }
+    if (held != null && held === slotId && (why === 'lull' || why === 'shelter-lost')) {
+      if (why === 'lull') g.liftedLull++;
+      else g.liftedShelterLost++;
+    }
+    guardHeld.delete(s);
+    return false;
+  }
+  function canAssign(s, sim) {
     var sq = s && s.squad;
     return (
       !s.isPlayer &&
@@ -139,7 +218,8 @@
       phase(s) !== 'retreat' &&
       phase(s) !== 'regroup' &&
       POSITION_TASKS[job(s)] &&
-      (sq.state === 'engaged' || ['capture', 'defend', 'hold', 'support-hold'].indexOf(phase(s)) >= 0)
+      (sq.state === 'engaged' || ['capture', 'defend', 'hold', 'support-hold'].indexOf(phase(s)) >= 0) &&
+      !coverGuarded(s, sim)
     );
   }
   function emit(sim, type, t, extra) {
@@ -280,7 +360,7 @@
     return t;
   }
   function claim(s, sim, st, threat) {
-    if (!canAssign(s) || !st || !threat) return null;
+    if (!canAssign(s, sim) || !st || !threat) return null;
     var existing = current(s);
     if (existing) return existing;
     // Use the canonical geometry, so callers cannot invent a second identity for a physical port.
@@ -376,7 +456,7 @@
      Geometry, reservation and existing structure-duty masks remain in module 20. No
      claim, ingress, tactical action, cooldown or statistics change from a query. */
   function candidates(s, sim, threat, recordStats) {
-    if (!s || !s.root || !s.root.position || !threat || !canAssign(s)) return [];
+    if (!s || !s.root || !s.root.position || !threat || !canAssign(s, sim)) return [];
     var c = context(sim);
     if (structureEntryDuty(s, sim)) {
       if (recordStats) c.stats.structureEntryStationClaimsDeferred++;
@@ -409,6 +489,13 @@
   }
   function assign(sim) {
     maintain(sim);
+    if (COVER_GUARD) {
+      /* The station cover guard's contact clock: when each man last had a live target (bookkeeping only). */
+      guardSim = sim;
+      (sim._roster.us || []).concat(sim._roster.ge || []).forEach(function (s) {
+        if (s && !s.dead && s.target && !s.target.dead) lastTargetAt.set(s, +sim.time || 0);
+      });
+    }
     ['us', 'ge'].forEach(function (f) {
       (sim.factions[f].squads || []).forEach(function (sq) {
         /* Automatic selection is tactical policy (the controller's stationSelection dispatch); maintenance above
@@ -456,6 +543,7 @@
     out.live = live;
     out.recentReleases = c.history;
     out.rejectedWindows = N.rejectedWindows || [];
+    if (c.coverGuard) out.coverGuard = Object.assign({}, c.coverGuard);
     return snapshot(out);
   }
   function publish(sim) {

@@ -160,6 +160,10 @@ constant; `RETREAT_CASUALTY_FRAC` below is `squad-ai.js`'s fallback for a squad 
 ### 53-fbx-soldier-backend.js
 - `REACTION_ANIM = { fade: 0.32, cowerEnterRate: 3, cowerExitRate: 3, freezeEnterRate: 5, fleeEnterRate: 1, dropSide: 0.88, dropBack: 0.08, dropLift: 0.055, dropYaw: 0.35 }` — presentation-only stress-reaction cross-fade, authored-clip playback rates and discarded-weapon placement (m/rad); freeze holds are a deterministic visual choice, never an RNG draw
 
+### 20-building-hardpoints.js — station cover guard
+
+- `COVER_GUARD_LULL_S = 10`, `COVER_GUARD_AT_M = 0.45`, `COVER_GUARD_USEFUL = 0.88` — a man on his own occupied cover slot (within 0.45 m), sheltered there by the 0.88 prone-cover test and by his slot against the current threat (`BattleCoverPositions.shields`), is not offered a firing station while he has had a live target, or his squad a contact, within the last 10 s; a lull that long or a slot that no longer shields him lifts it (#879, `?stationCoverGuard=0` off)
+
 ### 39-navigation-physicality-debug.js
 - `BODY_RADIUS = 0.45` — soldier body radius (m)
 - `LOOKAHEAD_DISTANCE = 105` — path lookahead (m)

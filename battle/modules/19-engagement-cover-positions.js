@@ -1250,6 +1250,15 @@
         return coverCandidates(s, battle, threat, Math.min(450, Math.max(26, radius || 180)));
       },
       coverSnapshot: coverSnapshot,
+      /* #879 station cover guard (module 20): does this slot still shield a man on it from `threat`? The same two
+         tests candidatesWhere applies (the slot faces the threat; its sheltering volume lies between). Read only. */
+      shields: function (slot, threat) {
+        if (!slot || !threat) return false;
+        var t = threat.root ? posOf(threat) : threat,
+          P = root.BattleNavigationPhysicality;
+        if ((t.x - slot.x) * slot.normalX + (t.z - slot.z) * slot.normalZ >= 0) return false;
+        return !(P && P.shapeHit && !P.shapeHit(slot, t, slot.shape, 0));
+      },
       findCover: findCover,
       boundThreats: boundThreats,
       boundRoute: boundRoute,
