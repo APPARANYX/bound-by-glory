@@ -10,6 +10,7 @@ async function run() {
   const images = {};
   for (const asset of [
     'normandy-gardens',
+    'normandy-cars',
     'normandy-spans',
     'normandy-tide',
     'normandy-freight',
@@ -30,6 +31,7 @@ async function run() {
   ]) {
     images[asset] = await loadImage(require.resolve('./sprites/terrain/' + asset + '.webp'));
   }
+  const city = process.env.CITY_SAMPLE;
   const chimney = process.env.CHIMNEY_SAMPLE;
   const beach = process.env.BEACH_SAMPLE;
   const garden = process.env.GARDEN_SAMPLE;
@@ -42,13 +44,19 @@ async function run() {
   const regions = process.env.REGION_SAMPLE;
   const season = process.env.CHECK_SEASON;
   if (season) assert.ok(['winter', 'spring', 'summer', 'autumn'].includes(season));
-  const w = season ? 480 : 1120,
-    h = season ? 336 : 768;
+  const w = season ? 480 : city ? 640 : 1120,
+    h = season ? 336 : city ? 448 : 768;
   const sheet = createCanvas(w * 2, h * (season ? 2 : 3));
   const lab = read('lab');
   let i = 0;
   const port = process.env.PORT_SAMPLE,
     blocks = process.env.BLOCK_SAMPLE;
+  let originalCity;
+  const cityViews = [
+    [374, 359, 7.9, 'light=noon'],
+    [148, 341, 48, 'light=noon'],
+    [114, 399, 38, 'light=dawn&season=winter&detail=mobile']
+  ].flatMap(([x, z, s, q]) => [0, 1].map(on => ['metropolitan', x, z, s, q + '&cityArt=' + on]));
   for (const [kind, x, z, scale, settings] of chimney
     ? [
         ['station', 70, 233, 34, 'light=dawn'],
@@ -183,18 +191,21 @@ async function run() {
                                 ['port', 286, 144, 17, 'light=dawn'],
                                 ['port', 239, 77, 52, 'season=winter&weather=snow']
                               ]
-                            : [
-                                ['crossing', 250, 250, 20, 'season=autumn&light=dawn'],
-                                ['landing', 250, 55, 18, 'light=noon'],
-                                ['station', 220, 251, 11, 'weather=rain'],
-                                ['station', 247, 249, 26, 'light=sunset'],
-                                ['crossing', 268, 270, 31, 'season=autumn&light=sunset'],
-                                ['station', 198, 276, 29, 'light=noon']
-                              ]) {
+                            : city
+                              ? cityViews
+                              : [
+                                  ['crossing', 250, 250, 20, 'season=autumn&light=dawn'],
+                                  ['landing', 250, 55, 18, 'light=noon'],
+                                  ['station', 220, 251, 11, 'weather=rain'],
+                                  ['station', 247, 249, 26, 'light=sunset'],
+                                  ['crossing', 268, 270, 31, 'season=autumn&light=sunset'],
+                                  ['station', 198, 276, 29, 'light=noon']
+                                ]) {
     const canvas = createCanvas(w, h),
       ctx = canvas.getContext('2d');
     const xy = (a, b) => [w / 2 + (a - x) * scale, h / 2 + (z - b) * scale];
     const pending = [];
+    let deliverCars;
     const env = vm.createContext({
       ctx,
       xy,
@@ -208,12 +219,14 @@ async function run() {
           set(path) {
             const src = images[path.split('/').pop().split('.')[0]];
             assert.ok(src, path);
-            pending.push(() => {
+            const deliver = () => {
               image.width = image.naturalWidth = src.width;
               image.height = image.naturalHeight = src.height;
               image.getContext('2d').drawImage(src, 0, 0);
               image.onload();
-            });
+            };
+            if (city && path.includes('normandy-cars.')) deliverCars = deliver;
+            else pending.push(deliver);
           }
         });
         return image;
@@ -275,12 +288,60 @@ async function run() {
       return Buffer.from(canvas.data());
     }
     const fallback = paint(3);
+    if (city) assert.equal(climate.carsReady(), false);
     pending.forEach(fn => fn());
     if (season) assert.equal(climate.harvest, season === 'summer' || season === 'autumn');
     assert.ok(climate.townReady());
     assert.equal(Boolean(climate.portReady()), kind === 'port' || !!map.scenery.urban);
     assert.equal(Boolean(climate.blocksReady()), kind === 'station' || !!map.scenery.urban);
     if (life) assert.ok(dressing.ready());
+    if (city) {
+      const enabled = i % 2 === 1;
+      assert.equal(Boolean(deliverCars), enabled);
+      if (enabled) {
+        // Keep the car sheet unavailable until after a real fallback render.
+        const revision = climate.materialRevision();
+        const withoutCars = paint(3);
+        assert.equal(climate.carsReady(), false);
+        deliverCars();
+        assert.ok(climate.materialRevision() > revision);
+        if (i >= 3) assert.ok(!paint(3).equals(withoutCars), 'late car sheet replaces fallback');
+      }
+      assert.equal(climate.carsReady(), enabled);
+      const variants = new Set();
+      for (let k = 1; k <= 4; k++) {
+        const car = createCanvas(100, 225);
+        const ctx = car.getContext('2d');
+        assert.equal(climate.car(ctx, k, 0, 0, 100, 225), enabled);
+        if (enabled) {
+          assert.ok(ctx.getImageData(50, 110, 1, 1).data[3] > 245, 'opaque body');
+          assert.ok(ctx.getImageData(0, 0, 1, 1).data[3] < 10, 'transparent bumper corner');
+          variants.add(car.toBuffer('image/png').toString('base64'));
+        }
+      }
+      if (enabled) assert.equal(variants.size, 4);
+      const sample = createCanvas(224, 224),
+        g = sample.getContext('2d');
+      const building = map.features.find(f => f.type === 'building' && f.district && f.ruin);
+      g.translate(112, 112);
+      const calls = [];
+      const draw = g.drawImage.bind(g);
+      g.drawImage = (image, ...args) => {
+        calls.push(image);
+        return draw(image, ...args);
+      };
+      for (const ppm of [7.9, 4]) {
+        g.globalAlpha = ppm === 4 ? 0.5 : 1;
+        const alpha = g.globalAlpha;
+        assert.ok(art.roof(g, building, (building.hw + 0.45) * ppm, (building.hd + 0.45) * ppm));
+        assert.equal(g.globalAlpha, alpha, 'roof fade retained');
+      }
+      assert.equal(calls.length, enabled ? 2 : 0);
+      if (enabled) {
+        assert.equal(calls[0], calls[1], 'same thumbnail at both zooms');
+        assert.ok(Math.max(calls[0].width, calls[0].height) <= (climate.mobile ? 80 : 136));
+      }
+    }
     if (compare) assert.equal(climate.materialRevision() > 0, i % 2 === 1);
     if (port && i === 0) {
       // Isolate each pier. The old crop stamped the same bollard every half-width.
@@ -315,12 +376,20 @@ async function run() {
     assert.ok(!frame.equals(fallback));
     assert.ok(frame.equals(paint(clock)), 'paused');
     sheet.getContext('2d').drawImage(canvas, (i % 2) * w, Math.floor(i / 2) * h);
-    assert.ok(!frame.equals(paint(5)), 'motion');
-    console.log(kind, settings, 'fallback, pause and motion passed');
+    if (city) {
+      // A parked car may be the only object visible. Check the actual change at the same clock.
+      if (i % 2 === 0) originalCity = frame;
+      else assert.ok(!originalCity.equals(frame), 'city art replaces the original frame');
+      console.log(kind, settings, 'city fallback and paused rendering passed');
+    } else {
+      assert.ok(!frame.equals(paint(5)), 'motion');
+      console.log(kind, settings, 'fallback, pause and motion passed');
+    }
     i++;
     await new Promise(resolve => setImmediate(resolve));
   }
   if (
+    city ||
     chimney ||
     beach ||
     garden ||
@@ -336,7 +405,8 @@ async function run() {
     process.env.LANDSCAPE_SAMPLE
   )
     fs.writeFileSync(
-      chimney ||
+      city ||
+        chimney ||
         beach ||
         garden ||
         route ||

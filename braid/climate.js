@@ -758,6 +758,31 @@
     };
     image.src = 'sprites/terrain/normandy-details.webp?v=1';
   }
+  // One transparent plan view per seeded parked-car colour, nose toward local north.
+  const cityArt = textured && query.get('cityArt') !== '0';
+  const carCuts = [
+    [25, 21, 173, 434],
+    [237, 20, 162, 434],
+    [442, 17, 165, 439],
+    [646, 42, 164, 406]
+  ];
+  let cars, carRequest;
+  function prepareCars() {
+    if (!cityArt || carRequest) return;
+    carRequest = new Image();
+    carRequest.onload = () => {
+      if (carRequest.naturalWidth !== 836 || carRequest.naturalHeight !== 471) return;
+      cars = winter ? seasonalProps(carRequest, false) : carRequest;
+      materialRevision++;
+    };
+    carRequest.src = 'sprites/terrain/normandy-cars.webp?v=1';
+  }
+  function car(g, variant, x, y, w, h) {
+    const cut = carCuts[variant - 1];
+    if (!cars || !cut) return false;
+    g.drawImage(cars, ...cut, x, y, w, h);
+    return true;
+  }
   const gardenCuts = {
     bench: [26, 40, 584, 335],
     seat: [633, 42, 606, 334],
@@ -1059,7 +1084,10 @@
     prepare();
     if (map.scenery.city || map.scenery.urban) prepareBlocks();
     if (map.scenery.urban || map.scenery.port || map.scenery.city) prepareGardens();
-    if (map.scenery.urban) preparePort();
+    if (map.scenery.urban) {
+      preparePort();
+      prepareCars();
+    }
     const s = view.ppm,
       [ox, oy] = xy(0, 0);
     const left = view.x0,
@@ -1792,6 +1820,9 @@
     detail,
     garden,
     gardensReady: () => !!gardens,
+    cityArt,
+    car,
+    carsReady: () => !!cars,
     cast,
     shadowArt,
     materialRevision: () => materialRevision,
