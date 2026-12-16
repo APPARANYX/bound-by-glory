@@ -1016,6 +1016,15 @@
     p.fillRect(417, 146, 52, 28);
     p.fillStyle = '#161512';
     for (let x = 420; x < 467; x += 6) p.fillRect(x, 149, 4, 22);
+    stoneGrain(c, p);
+    if (winter || wet) {
+      p.fillStyle = winter ? '#e7edf1a8' : '#18304548';
+      p.fillRect(0, 0, c.width, winter ? 144 : 128);
+    }
+    pavementTile = c;
+    return c;
+  }
+  function stoneGrain(c, p) {
     const pixels = p.getImageData(0, 0, c.width, c.height);
     const data = pixels.data;
     for (let j = 0; j < data.length; j += 4) {
@@ -1025,16 +1034,59 @@
       for (let k = 0; k < 3; k++) data[j + k] += grain;
     }
     p.putImageData(pixels, 0, 0);
-    if (winter || wet) {
-      p.fillStyle = winter ? '#e7edf1a8' : '#18304548';
-      p.fillRect(0, 0, c.width, winter ? 144 : 128);
-    }
-    pavementTile = c;
+  }
+  let jointStone;
+  function roundSlab() {
+    if (jointStone) return jointStone;
+    const c = surface(256, 256);
+    const p = c.getContext('2d');
+    p.fillStyle = winter ? '#d8dde0' : wet ? '#878983' : '#b2aa9c';
+    p.fillRect(0, 0, 256, 256);
+    stoneGrain(c, p);
+    jointStone = c;
     return c;
+  }
+  // Centre the fan on the building-side edges of both walks. Cache on the
+  // full road list so the joints do not move as streets leave the viewport.
+  const junctions = new WeakMap();
+  function sidewalkJoints(roads) {
+    if (junctions.has(roads)) return junctions.get(roads);
+    const walks = [],
+      joints = [];
+    for (const {
+      pts: [[x, z], [u, v]],
+      w,
+      unpaved
+    } of roads) {
+      const len = Math.hypot(u - x, v - z);
+      if (unpaved || !len) continue;
+      const dx = (u - x) / len,
+        dz = (v - z) / len;
+      for (const side of [-1, 1]) {
+        const offset = side * (w / 2 + 2.5);
+        const angle = Math.atan2(side * dx, side * dz);
+        const a = x - dz * offset,
+          b = z + dx * offset;
+        for (const walk of walks) {
+          const det = dx * walk.dz - dz * walk.dx;
+          if (Math.abs(det) < 0.05) continue;
+          const ax = walk.a - a,
+            az = walk.b - b;
+          const t = (ax * walk.dz - az * walk.dx) / det;
+          const r = (ax * dz - az * dx) / det;
+          if (t < 0 || t > len || r < 0 || r > walk.len) continue;
+          const sweep = Math.atan2(sin(walk.angle - angle), cos(walk.angle - angle));
+          joints.push([a + t * dx, b + t * dz, angle, sweep]);
+        }
+        walks.push({ a, b, dx, dz, len, angle });
+      }
+    }
+    junctions.set(roads, joints);
+    return joints;
   }
   // Prefilter thin joints before zooming out to avoid broken, sparkling lines.
   const pavementLevels = new Map();
-  function sidewalks(g, roads, s) {
+  function sidewalks(g, roads, s, joints) {
     const ppm = s < 6 ? 4 : s < 12 ? 8 : s < 24 ? 16 : s < 48 ? 32 : 64;
     if (ppm === 64) pavementLevels.set(ppm, pavementStrip());
     else if (!pavementLevels.has(ppm)) {
@@ -1047,24 +1099,59 @@
     const pattern = g.createPattern(pavementLevels.get(ppm), 'repeat');
     if (!pattern || !pattern.setTransform) return false;
     pattern.setTransform({ a: 1 / ppm, d: 1 / ppm, b: 0, c: 0, e: 0, f: 0 });
-    for (const {
-      pts: [[x, z], [u, v]],
-      w
-    } of roads) {
-      const length = Math.hypot(u - x, v - z);
-      g.save();
-      g.translate(x, -z);
-      g.rotate(Math.atan2(z - v, u - x));
-      g.fillStyle = pattern;
-      for (const side of [-1, 1]) {
+
+    function strips(gutter) {
+      for (const {
+        pts: [[x, z], [u, v]],
+        w
+      } of roads) {
+        const length = Math.hypot(u - x, v - z);
         g.save();
-        g.scale(1, side);
-        g.translate(0, -w / 2 - 2.5);
-        g.fillRect(0, 0, length, 2.75);
+        g.translate(x, -z);
+        g.rotate(Math.atan2(z - v, u - x));
+        g.fillStyle = pattern;
+        for (const side of [-1, 1]) {
+          g.save();
+          g.scale(1, side);
+          g.translate(0, -w / 2 - 2.5);
+          if (gutter) g.fillRect(0, 2, length, 0.75);
+          else g.fillRect(0, 0, length, 2.04);
+          g.restore();
+        }
         g.restore();
       }
+    }
+    strips(false);
+    for (const [x, z, angle, sweep] of joints) {
+      g.save();
+      g.translate(x, -z);
+      g.rotate(angle + sweep / 2);
+      const half = Math.abs(sweep) / 2;
+      // The two radii run perpendicular to the curbs. Finish the remaining
+      // wedge out to their intersection, including on diagonal streets.
+      const tip = Math.min(6, 2 / cos(half));
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(2 * cos(half), -2 * sin(half));
+      g.lineTo(tip, 0);
+      g.lineTo(2 * cos(half), 2 * sin(half));
+      g.closePath();
+      g.clip();
+      g.drawImage(roundSlab(), 0, -2, tip, 4);
+      g.strokeStyle = '#514c42';
+      g.lineWidth = 0.055;
+      g.stroke();
+      g.beginPath();
+      for (let r = 2; r < tip; r++) {
+        const limit = Math.max(0, half - Math.acos(2 / r));
+        g.moveTo(r * cos(limit), -r * sin(limit));
+        g.arc(0, 0, r, -limit, limit);
+      }
+      g.lineWidth = 0.032;
+      g.stroke();
       g.restore();
     }
+    strips(true);
     return true;
   }
   // World metres in the district frame. Paint curbs before road beds so
@@ -1136,7 +1223,12 @@
       pass(4.8, stone);
       pass(4.8, winter ? '#e7edf1ba' : '#e1cda66b');
     } else pass(4.8, winter ? '#c3c5be' : '#a39a89');
-    const inset = slabs && sidewalks(g, roads, s) ? 0.5 : 0;
+    const joints =
+      slabs &&
+      sidewalkJoints(map.roads).filter(
+        ([x, z]) => x >= left - 6 && x <= right + 6 && z >= bottom - 6 && z <= top + 6
+      );
+    const inset = slabs && sidewalks(g, roads, s, joints) ? 0.5 : 0;
     if (!inset) pass(0.5, '#463f38');
     pass(-inset, stone);
     pass(-inset, wetStone);
