@@ -47,7 +47,7 @@
     if ((!climate || climate.harvest) && !/[?&]crops=0(&|$)/.test(location.search)) {
       var grainSheet = new Image();
       grainSheet.onload = function () {
-        if (grainSheet.naturalWidth) wheat = [grainSheet];
+        if (grainSheet.naturalWidth) wheat = [climate ? climate.tileable(grainSheet) : grainSheet];
       };
       grainSheet.src = 'sprites/terrain/normandy-wheat.webp?v=1';
     }
@@ -63,7 +63,7 @@
         earth = new Image();
       grass.onload = earth.onload = function () {
         // Publish both together so a partially loaded pair never gets cached.
-        if (!ground && grass.naturalWidth && earth.naturalWidth) ground = { grass: [climate ? climate.foliage(grass, false) : grass], earth: [earth] };
+        if (!ground && grass.naturalWidth && earth.naturalWidth) ground = { grass: [climate ? climate.tileable(climate.foliage(grass, false)) : grass], earth: [climate ? climate.tileable(earth) : earth] };
       };
       grass.src = 'sprites/terrain/normandy-grass.webp?v=1';
       earth.src = 'sprites/terrain/normandy-earth.webp?v=1';
@@ -314,6 +314,19 @@
         g.globalAlpha = i === 0 ? 0.46 : 0.17;
         g.fillRect(p[0] - pad, p[1] - pad, w + 2 * pad, h + 2 * pad);
       }
+      if (scale >= 3) {
+        g.globalAlpha = 0.34;
+        for (var edge = 0; edge < 2; edge++) {
+          for (var t = 0; t < h; t += scale) {
+            var dx = scale * (1.4 + 0.72 * Math.sin(t / scale * 1.79 + f.x));
+            g.fillRect(p[0] + edge * w - dx, p[1] + t, dx * 2, scale);
+          }
+          for (var u0 = 0; u0 < w; u0 += scale) {
+            var dy = scale * (1.4 + 0.78 * Math.sin(u0 / scale * 1.47 + f.z));
+            g.fillRect(p[0] + u0, p[1] + edge * h - dy, scale, dy * 2);
+          }
+        }
+      }
       // A warm base softens close detail so moving ears remain readable.
       g.globalAlpha = 0.19;
       g.fillStyle = '#c6a552';
@@ -508,6 +521,52 @@
       (f.type === 'wall' && (f.h || 1) < 1)
     );
   }
+  // Stable samples along the centreline keep shoulder erosion and tread marks aligned across tiles.
+  function shoulders(g, xy, scale, rd, region, index) {
+    if (scale < 2 || !climate || !climate.enabled) return;
+    var wet = ['rain', 'storm'].includes(climate.options.weather);
+    var snow = climate.options.season === 'winter';
+    var radius = rd.w * 0.5;
+    g.save();
+    for (var i = 1; i < rd.pts.length; i++) {
+      var a = rd.pts[i - 1], b = rd.pts[i], dx = b[0] - a[0], dz = b[1] - a[1];
+      var len = Math.hypot(dx, dz);
+      if (!len) continue;
+      dx /= len;
+      dz /= len;
+      var step = scale < 6 ? 0.8 : 0.26;
+      for (var q = 0; q * step < len; q++) {
+        var u = step * q, x = a[0] + dx * u, z = a[1] + dz * u;
+        if (x < region.x0 - radius - 4 || x > region.x1 + radius + 4 ||
+            z < region.z0 - radius - 4 || z > region.z1 + radius + 4) continue;
+        var p = xy(x, z), wave = x * 0.83 + z * 0.59 + index;
+        g.save();
+        g.translate(p[0], p[1]);
+        g.rotate(-Math.atan2(dz, dx));
+        g.scale(scale, scale);
+        for (var side = -1; side <= 1; side += 2) {
+          var jitter = Math.sin(wave * 13 + side * 72);
+          var offset = side * (radius + 0.43 * Math.sin(wave + side) + 0.21 * jitter);
+          g.fillStyle = snow ? '#d4dde857' : jitter > 0 ? '#47392640' : '#9a865643';
+          g.beginPath();
+          g.ellipse(0, offset, step * 1.9, 0.42 + jitter * 0.24, jitter * 0.31, 0, Math.PI * 2);
+          g.fill();
+          var rut = side * rd.w * 0.22 + 0.038 * Math.sin(wave);
+          g.fillStyle = wet ? '#241b1685' : '#35251542';
+          g.fillRect(0, rut - 0.13, step, 0.26);
+          if (scale >= 6) {
+            g.fillStyle = wet ? '#c6d4d676' : '#c4ac766e';
+            g.fillRect(0, rut + 0.13, step, 0.037);
+            g.fillStyle = '#30241788';
+            g.fillRect(0, rut - 0.105, 0.064, 0.21);
+          }
+        }
+        g.restore();
+      }
+    }
+    g.restore();
+  }
+
   function paintRegion(g, xy, scale, region, features, roads, w, h, layer) {
     roads = roads || [];
     var GROUND = layer !== 'over',
@@ -734,6 +793,7 @@
           for (var q2 = 1; q2 < off.length; q2++) g.lineTo(off[q2][0], off[q2][1]);
           g.stroke();
         }
+        shoulders(g, xy, scale, rd, region, ri);
         for (var pd = 0; pd < pts.length; pd += 3) {
           var pp = pts[pd],
             jx = (rnd() - 0.5) * wpx * 0.5,
@@ -961,6 +1021,7 @@
         var tall = f.h >= 4,
           crown = tall ? ['oak', 'ash', 'spruce'][Math.floor(rnd() * 3)] : rnd() < 0.5 ? 'thorn' : 'bramble',
           reach = r * 1.09;
+        species.set(f, crown);
         foliageShadow(g, crown, p[0] - reach + scale, p[1] - reach + 1.4 * scale, reach * 2);
         stamp(g, crown, p[0] - reach, p[1] - reach, reach * 2, reach * 2);
         continue;
@@ -1348,14 +1409,14 @@
     return { draw: draw };
   }
 
-  // Catch light on small groups of leaves. Solid silhouettes and shadows stay anchored.
-  var copses = new WeakMap();
+  // Move the outer crown over its anchored trunk and shadow.
+  var copses = new WeakMap(), species = new WeakMap();
   function breeze(g, xy, view, terrain, time) {
-    if (!atlas || view.ppm < 6) return;
+    if (!atlas || !climate || view.ppm < (climate.mobile ? 11 : 6)) return;
     var list = copses.get(terrain.features);
     if (!list || list.count !== terrain.features.length) {
       list = terrain.features.filter(function (f) {
-        return f.type === 'hedge' && !f.skin;
+        return f.type === 'hedge';
       });
       list.count = terrain.features.length;
       copses.set(terrain.features, list);
@@ -1371,7 +1432,13 @@
           f.x - f.r > view.x0 + view.w / s || f.z + f.r < view.z1 - view.h / s) continue;
       var p = xy(f.x, f.z);
       var gust = time * 2.2 - f.x * 0.41 - f.z * 0.17;
-      for (var k = 0; k < 17; k++) {
+      var span = f.r * 1.09 * s;
+      var shift = s * Math.min(0.18, f.r * 0.05) * wind * Math.sin(gust);
+      var lift = shift * 0.32 + 0.025 * s * Math.cos(1.9 * gust);
+      g.globalAlpha = 0.84;
+      if (f.skin === 23) climate.prop(g, 23, p[0] - f.r * s + shift, p[1] - f.r * s + lift, 2 * f.r * s, 2 * f.r * s);
+      else if (species.has(f)) stamp(g, species.get(f), p[0] - span + shift, p[1] - span + lift, span * 2, span * 2);
+      for (var k = 0; k < (climate.mobile ? 4 : 17); k++) {
         var a = k * 2.4 + f.x, r = (0.27 + 0.046 * (k % 10)) * f.r;
         var tilt = Math.sin(gust + 0.49 * r + Math.sin(a)) * wind;
         var x = p[0] + s * (Math.cos(a) * r + tilt * 0.13);

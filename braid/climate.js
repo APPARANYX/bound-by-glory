@@ -2,6 +2,8 @@
 (function (root) {
   'use strict';
   const choices = {
+    detail: ['auto', 'mobile', 'full'],
+    film: ['off', 'period', 'grain'],
     season: ['summer', 'spring', 'autumn', 'winter'],
     light: ['noon', 'dawn', 'sunset', 'dusk', 'night'],
     weather: ['clear', 'overcast', 'mist', 'rain', 'storm', 'snow'],
@@ -15,6 +17,8 @@
     options[key] = enabled && values.includes(value) ? value : values[0];
   }
   const { season, light, weather, water } = options;
+  const mobile = enabled && (options.detail === 'mobile' || (options.detail === 'auto' &&
+    typeof matchMedia === 'function' && matchMedia('(pointer: coarse) and (max-width: 1024px)').matches));
   const winter = season === 'winter';
   const autumn = season === 'autumn';
   const spring = season === 'spring';
@@ -70,6 +74,88 @@
     return c;
   }
 
+  // Grade each source once. Translucent cutouts retain their original alpha.
+  function seasonalProps(image, marine) {
+    if (season === 'summer') return image;
+    const c = surface(image.width, image.height), g = c.getContext('2d');
+    g.drawImage(image, 0, 0);
+    const pixels = g.getImageData(0, 0, c.width, c.height), p = pixels.data;
+    for (let i = 0; i < p.length; i += 4) {
+      if (!p[i + 3]) continue;
+      const x = (i / 4) % c.width, y = Math.floor(i / 4 / c.width);
+      const foliage = marine ? (x > 930 && y > 365 && y < 688) ||
+        (x > 357 && x < 556 && y > 670 && y < 964) : y > 320 && y < 612 && x > 314;
+      if (winter) {
+        const l = (p[i] + p[i + 1] * 2 + p[i + 2]) / 4;
+        const f = Math.min(1, Math.max(0, (l - 51) / 90)) * (foliage ? 0.87 : 0.63);
+        for (let k = 0; k < 3; k++) p[i + k] = p[i + k] * (1 - f) + (195 + k * 12 + l * 0.16) * f;
+      } else if (foliage && p[i + 1] > p[i + 2]) {
+        p[i] *= autumn ? 1.52 : 0.93;
+        p[i + 1] *= autumn ? 0.84 : 1.17;
+      }
+    }
+    g.putImageData(pixels, 0, 0);
+    return c;
+  }
+
+  // Feather opposite borders of a repeating material in source space.
+  function tileable(image) {
+    const w = image.naturalWidth || image.width, h = image.naturalHeight || image.height, c = surface(w, h), g = c.getContext('2d');
+    g.drawImage(image, 0, 0);
+    const pixels = g.getImageData(0, 0, w, h), p = pixels.data;
+    function join(n, length, stride, line) {
+      const band = Math.min(32, Math.floor(length / 5));
+      for (let i = 0; i < n; i++) {
+        for (let j = 0; j < band; j++) {
+          const a = 4 * (line * i + j * stride), b = 4 * (line * i + (length - 1 - j) * stride);
+          const f = 0.5 * (1 - j / band) ** 2;
+          for (let k = 0; k < 3; k++) {
+            const d = (p[b + k] - p[a + k]) * f;
+            p[a + k] += d;
+            p[b + k] -= d;
+          }
+        }
+      }
+    }
+    join(h, w, 1, w);
+    join(w, h, w, 1);
+    g.putImageData(pixels, 0, 0);
+    return c;
+  }
+
+  let stock;
+  function finish(g, w, h, time, ratio) {
+    if (options.film === 'off') return;
+    g.save();
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    g.globalCompositeOperation = 'soft-light';
+    g.fillStyle = '#c6aa77';
+    g.globalAlpha = 0.31;
+    g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = 'source-over';
+    g.globalAlpha = 0.075;
+    g.fillStyle = '#344c51';
+    g.fillRect(0, 0, w, h);
+    if (options.film === 'grain') {
+      if (!stock) {
+        const c = surface(192, 192), ctx = c.getContext('2d');
+        const frame = ctx.createImageData(192, 192);
+        for (let i = 0; i < frame.data.length; i += 4) {
+          const v = random(i) * 255;
+          frame.data.set([v, v, v, 255], i);
+        }
+        ctx.putImageData(frame, 0, 0);
+        stock = c;
+      }
+      const phase = reduced ? 0 : Math.floor(time * 16);
+      g.translate(-Math.floor(random(phase) * 192), -Math.floor(random(phase + 61) * 192));
+      g.fillStyle = g.createPattern(stock, 'repeat');
+      g.globalAlpha = 0.053;
+      g.fillRect(0, 0, w + 192, h + 192);
+    }
+    g.restore();
+  }
+
   const textures = [];
   let seasonsLoaded = false;
   function loadSeasons() {
@@ -86,7 +172,7 @@
         if (!offset && ((k === 2 && !winter) || (k === 3 && !autumn))) continue;
         const tile = surface(512, 512);
         tile.getContext('2d').drawImage(sheet, 4 + (k % 2) * 627, 4 + (k >> 1) * 627, 619, 619, 0, 0, 512, 512);
-        textures[k + offset] = tile;
+        textures[k + offset] = k === 0 && offset ? tile : tileable(tile);
       }
     };
     sheet.src = 'sprites/terrain/normandy-' + name + '.webp?v=1';
@@ -197,7 +283,7 @@
     const verge = pattern(g, winter ? 2 : 4, [0, 0], winter ? 22 : 28, 0.19, winter ? '#c6ced3' : '#555d3c');
     for (let k = 1; k <= 4; k++) band(() => 0, x => fringe(x) * k * 0.46, verge, 0.45);
     // Fixed metre cells keep the beach wrack, reeds and foam stable when panning.
-    const count = s < 2 ? 0 : s < 9 ? 6 : 42;
+    const count = s < 2 ? 0 : mobile || s < 9 ? 6 : 42;
     for (let i = Math.floor(left); count && i <= right; i++) {
       for (let j = 0; j < count; j++) {
         const n = i * 221 + j * 5, x = i + random(n), u = random(n + 1), v = random(n + 2);
@@ -246,7 +332,7 @@
     g.beginPath();
     g.rect(left, -top, right - left, top - bottom);
     g.clip();
-    const step = Math.max(0.125, 2 ** Math.ceil(Math.log2(1.5 / s)));
+    const step = Math.max(mobile ? 0.4 : 0.125, 2 ** Math.ceil(Math.log2(1.5 / s)));
     const first = Math.floor(left / step), last = Math.ceil(right / step);
     const hi = c.north, lo = sea ? () => Math.min(-5, bottom - 1) : c.south;
     function strip(lower, upper, fill, alpha = 1) {
@@ -367,7 +453,7 @@
     if (portPending) return;
     portPending = new Image();
     portPending.onload = function () {
-      if (portPending.naturalWidth === 1254 && portPending.naturalHeight === 1254) portSheet = portPending;
+      if (portPending.naturalWidth === 1254 && portPending.naturalHeight === 1254) portSheet = seasonalProps(portPending, true);
     };
     portPending.src = 'sprites/terrain/normandy-port.webp?v=1';
   }
@@ -376,7 +462,7 @@
     if (pending) return;
     pending = new Image();
     pending.onload = function () {
-      if (pending.naturalWidth === 1254 && pending.naturalHeight === 1254) town = pending;
+      if (pending.naturalWidth === 1254 && pending.naturalHeight === 1254) town = seasonalProps(pending, false);
     };
     pending.src = 'sprites/terrain/normandy-town.webp?v=1';
   }
@@ -453,8 +539,23 @@
       function paving(x, z, w, h) {
         if (x + w < left || x > right || z + h < bottom || z > top) return;
         const x1 = Math.max(left, x), z1 = Math.max(bottom, z);
+        g.fillStyle = winter ? '#c8d2da68' : '#544b3c55';
+        for (let j = Math.floor(x1); j < Math.min(right, x + w); j++) {
+          const depth = 0.24 + random(j + z) * 0.74;
+          g.fillRect(j, -z, 1, depth);
+          g.fillRect(j, -z - h - depth, 1, depth);
+        }
+        for (let j = Math.floor(z1); j < Math.min(top, z + h); j++) {
+          const depth = 0.21 + random(j + x) * 0.63;
+          g.fillRect(x - depth, -j, depth, 1);
+          g.fillRect(x + w, -j, depth, 1);
+        }
         g.fillStyle = pavement;
         g.fillRect(x1, -Math.min(top, z + h), Math.min(right, x + w) - x1, Math.min(top, z + h) - z1);
+        if (winter) {
+          g.fillStyle = '#c7d5e766';
+          g.fillRect(x, -z - h, w, h);
+        }
         if (wet) {
           g.fillStyle = '#16232d6e';
           g.fillRect(x, -z - h, w, h);
@@ -497,7 +598,7 @@
         }
       }
     }
-    if (town && s > 2) {
+    if (town && s > (mobile ? 6 : 2)) {
       for (const d of map.scenery.litter) {
         if (d.x < left - 5 || d.x > right + 5 || d.z < bottom - 5 || d.z > top + 5) continue;
         if (winter && (d.sprite === 6 || d.sprite === 7)) continue;
@@ -629,7 +730,7 @@
   }
 
   function air(g, xy, view, map, time) {
-    if (!map.scenery || view.ppm < 2) return;
+    if (!map.scenery || view.ppm < (mobile ? 5 : 2)) return;
     const s = view.ppm, t = reduced ? 0 : time;
     const visible = (x, z) => x >= view.x0 - 10 && x <= view.x0 + view.w / s + 10 &&
       z <= view.z1 + 10 && z >= view.z1 - view.h / s - 10;
@@ -751,7 +852,7 @@
     }
     if (wet || weather === 'snow') {
       const gust = weather === 'storm';
-      const count = Math.min(950, Math.floor(w * h / (gust ? 950 : 1800)));
+      const count = Math.min(mobile ? 245 : 950, Math.floor(w * h / (gust ? 950 : 1800)));
       for (let k = 0; k < 3; k++) {
         g.beginPath();
         const drift = (gust ? 390 : wet ? 150 : 21) * (1 + k * 0.3);
@@ -769,7 +870,7 @@
     g.restore();
   }
   root.BraidClimate = {
-    still: reduced, choices, options, foliage, meadow, shore, course, atmosphere, district, prop, air, prepare,
+    enabled, mobile, finish, tileable, seasonalProps, still: reduced, choices, options, foliage, meadow, shore, course, atmosphere, district, prop, air, prepare,
     harborLights, portReady: () => portSheet, townReady: () => town,
     harvest: !winter && !spring,
     surfaceReady: () => textures[winter ? 2 : 3]

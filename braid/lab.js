@@ -355,7 +355,7 @@
   }
   function fitBacking() {
     var r = (viewport || canvas).getBoundingClientRect(),
-      dpr = window.devicePixelRatio || 1,
+      dpr = Math.min(scenery && scenery.mobile ? 1.25 : Infinity, window.devicePixelRatio || 1),
       w = Math.max(1, r.width),
       h = Math.max(1, r.height),
       pw = Math.min(MAX_BACKING, Math.round(w * dpr)),
@@ -1616,6 +1616,7 @@
     }
     if (scenery && b.terrain.scenery && b.terrain.scenery.port)
       scenery.harborLights(ctx, xy, tileView, b.terrain, sceneryTime);
+    if (scenery) scenery.finish(ctx, VW, VH, sceneryTime, RATIO);
     if (fps && DUG_IN) drawDugIn(b);
     if (fps) {
       if (CONE_BLUR) drawBlindSoft();
