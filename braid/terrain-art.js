@@ -1126,7 +1126,7 @@
         });
       } else if (f.skin != null && climate && (f.skin < 16 ? climate.townReady() : climate.portReady())) {
         rectFrame(f, 0, function (hw, hd) {
-          climate.prop(g, f.skin, -hw, -hd, hw * 2, hd * 2);
+          climate.prop(g, f.skin, -hw, -hd, hw * 2, hd * 2, f.z);
         });
       } else if (f.type === 'floor') {
         rectFrame(f, 0, function (hw, hd) {
