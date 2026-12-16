@@ -2818,6 +2818,9 @@
     release: releaseCover,
     current: currentCover,
     snapshot: coverSnapshot,
+    shields: function (slot, threat) {
+      return coverImpl().shields(slot, threat);
+    },
     boundThreats: function (s, battle) {
       return coverImpl().boundThreats(s, battle);
     },

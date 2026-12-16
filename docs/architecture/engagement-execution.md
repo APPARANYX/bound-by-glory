@@ -117,6 +117,18 @@ all hold the post, and only the manager releases it. `BattleNavigationPhysicalit
 (assignee, anchor, pose, facing, aperture, stance, eye and bore status with the reason, target, state) and the Window Slots overlay draws
 the frame, the facing, the sector and the two rays. `window-port-check.js` holds it.
 
+**Station cover guard** (module 20 `canAssign`, #879; `?stationCoverGuard=0` is the previous behaviour). A routine window assignment does
+not take a man out of his own occupied, genuinely sheltering cover during active or recent contact: while his cover target is his own
+cover and he is on its slot, the 0.88 test reads cover there, his slot still shields him from the current threat
+(`BattleCoverPositions.shields`, the cover owner's own facing and shelter test) and he has had a live target or his squad a contact within
+10 s, the station skill (13f), `candidates` and `claim` all see `canAssign` false. A lull of 10 s with neither, or a slot that no longer
+shields him, lifts it; there is no hold timer and no distance exception. It gates new assignments only: an assigned station keeps its
+whole path (ingress, update, release), and men not holding their own cover are assigned as before. The station skill offers a window only
+against a known threat (module 52, no older than 10 s), so after a real lull no window is offered at all until contact returns, and the
+guard then holds him again. `sim._tacticalPositionSummary.coverGuard` counts holds and the two lifts. In the pinned #879 pair the window
+took the man from his wall at 9.90 s, he was pinned crossing to the door and died at 15.30 s; with the guard he keeps the wall.
+`station-cover-guard-check.js` holds it.
+
 What the port does not do (2026-10-01):
 
 - **Not measured, not looked at.** It is on by default and has had no paired standard benchmark (`query_off=windowPort=0`, `seeds`, both
