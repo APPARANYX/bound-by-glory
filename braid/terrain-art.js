@@ -106,8 +106,8 @@
 
   // Source rectangles inset from the gutters of the 1254 px village sheet.
   var villageFrames = {
-    clay: [19, 24, 590, 367],
-    slate: [646, 24, 588, 367],
+    clay: [277, 24, 332, 367],
+    slate: [893, 24, 341, 367],
     broken: [19, 426, 590, 367],
     tin: [646, 426, 588, 367],
     limestone: [20, 840, 1214, 83],
@@ -118,6 +118,38 @@
   function material(g, key, x, y, w, h) {
     var a = villageFrames[key];
     g.drawImage(village, a[0], a[1], a[2], a[3], x, y, w, h);
+  }
+  // Use clean strips of the existing roof materials. All raised details are
+  // drawn in plan at one scale on both axes, even on long, narrow buildings.
+  function cap(g, x, y, r) {
+    g.fillStyle = '#302922';
+    g.fillRect(x - r, y - r, 2 * r, 2 * r);
+    g.fillStyle = '#b29b7e';
+    g.fillRect(x - 0.86 * r, y - 0.86 * r, 1.72 * r, 1.72 * r);
+    g.fillStyle = '#181818';
+    g.fillRect(x - 0.54 * r, y - 0.54 * r, 1.08 * r, 1.08 * r);
+  }
+  function spire(g, r) {
+    g.fillStyle = '#baa98d';
+    g.fillRect(-r, -r, 2 * r, 2 * r);
+    g.scale(0.88, 0.88);
+    for (var color of ['#424c54', '#242b32', '#596670', '#788089']) {
+      g.fillStyle = color;
+      g.beginPath();
+      g.moveTo(-r, -r);
+      g.lineTo(r, -r);
+      g.lineTo(0, 0);
+      g.fill();
+      g.strokeStyle = '#19283261';
+      g.lineWidth = r * 0.035;
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(0, -r);
+      g.stroke();
+      g.rotate(Math.PI / 2);
+    }
+    g.fillStyle = '#cfb479';
+    g.fillRect(-r * 0.09, -r * 0.09, r * 0.18, r * 0.18);
   }
   // Called in the local frame of the existing roof. Inherit its fade.
   function roof(g, f, hw, hd) {
@@ -151,6 +183,20 @@
       g.save();
       if ((f.x + f.z) % 2) g.rotate(Math.PI);
       regional(g, f.regional, -hw, -hd, 2 * hw, 2 * hd);
+      if (f.regional === 4) {
+        // Mirror the opposite hip over the old foreshortened chimney.
+        g.scale(-1, 1);
+        g.drawImage(regions, 422, 449, 203, 306, -hw, -hd, hw, 2 * hd);
+        cap(g, -0.53 * hw, -0.45 * hd, Math.min(hw, hd) * 0.09);
+      }
+      g.restore();
+      return true;
+    }
+    if (climate && (f.blockRoof >= 2 || f.roofSkin === 30)) {
+      if (!village) return false;
+      g.save();
+      material(g, 'tin', -hw, -hd, 2 * hw, 2 * hd);
+      climate.works(g, f, hw, hd);
       g.restore();
       return true;
     }
@@ -158,19 +204,27 @@
       climate.frontage(g, f, hw, hd);
       return true;
     }
-    if (f.roofSkin && climate && climate.prop(g, f.roofSkin, -hw, -hd, hw * 2, hd * 2)) return true;
-    if (f.ruin && climate && climate.prop(g, 15, -hw, -hd, hw * 2, hd * 2)) return true;
     if (!village || !atlas) return false;
     var hash = (Math.imul(Math.round(f.x * 10), 73856093) ^ Math.imul(Math.round(f.z * 10), 19349663)) >>> 0;
-    var key = f.hw * f.hd < 50 ? 'tin' : ['clay', 'slate', 'clay', 'slate', 'broken'][hash % 5];
+    var key = f.ruin
+      ? 'broken'
+      : f.hw * f.hd < 50
+        ? 'tin'
+        : ['clay', 'slate', 'clay', 'slate', 'broken'][hash % 5];
     g.save();
-    if (hd > hw) {
-      g.rotate(-Math.PI / 2);
-      var swap = hw;
-      hw = hd;
-      hd = swap;
+    var w = Math.max(hw, hd),
+      h = Math.min(hw, hd);
+    if (hd > hw) g.rotate(-Math.PI / 2);
+    if (f.roofSkin === 16) {
+      // Crossed ridges and a centred belfry, with no visible tower walls.
+      material(g, 'slate', -w, -h, 2 * w, 2 * h);
+      g.rotate(Math.PI / 2);
+      material(g, 'slate', -h, -h * 0.57, h * 2, h * 1.14);
+      spire(g, h * 0.42);
+    } else {
+      material(g, key, -w, -h, 2 * w, 2 * h);
+      if (key === 'clay' || key === 'slate') cap(g, -w * 0.58, -h * 0.47, h * 0.105);
     }
-    material(g, key, -hw, -hd, 2 * hw, 2 * hd);
     g.restore();
     if (climate) climate.frontage(g, f, hw, hd);
     return true;
