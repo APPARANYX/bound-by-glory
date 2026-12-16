@@ -1,6 +1,6 @@
-/* Optional baked-sprite renderer (?spriteAtlas=1): the rifleman library from tools/sprite-baker, drawn
+/* Default baked-sprite renderer (?spriteAtlas=0 disables): rifleman and scout libraries from tools/sprite-baker, drawn
  * top-down and rotated to each man's heading. Presentation only: it reads render poses, never writes the
- * world. Off by default; with it off, or for anything it has no sheet for (another role, a man down,
+ * world. With it off, or for anything it has no sheet for (another role, a man down,
  * dragging, climbing a trench edge, a sheet not loaded yet), BraidSprites draws the procedural figure as
  * before. ?spriteAtlas=all uses the rifleman sheets for every role (a preview, until the other roles are baked).
  * Locomotion frames follow distance travelled (body.travel / the clip's stride), never wall time. */
@@ -11,19 +11,27 @@
   'use strict';
   var search = (typeof location !== 'undefined' && location.search) || '',
     m = /[?&]spriteAtlas=(1|on|true|all)\b/i.exec(search),
-    ON = !!m,
+    ON = !/[?&]spriteAtlas=(0|off|false)(&|$)/i.test(search),
     ALL_ROLES = !!(m && /all/i.test(m[1])),
-    BASE = 'sprites/rifleman/',
-    ATLAS_REV = 4, // atlas.json's cache tag: up by one with every export that changes it
     RIFLEMAN = 0,
+    SCOUT = 2,
+    /* The scout's own sheets (Ivan 2026-12-16: one playable unit per slice; tools/sprite-baker --role scout, the
+       playable set). ?spriteScout=0: the scout as before (procedural; the rifleman's sheets under
+       ?spriteAtlas=all). */
+    SCOUT_ON = !/[?&]spriteScout=(0|false|off)(&|$)/i.test(search),
     MEDIC = 4,
     /* ?playerGait=0 restores the old controls, so the renderer goes back to its old reading too: the world's
        body.gait and body.steady (published for the played man) are ignored, and he is drawn from his speed
        and aim like everyone else (review #968, #969). */
     PLAYER_GAIT = !/[?&]playerGait=(0|false|off)(&|$)/i.test(search),
     MIN_PX = 11; // the procedural figure's floor (sprites.js FLOOR_PX): a man never shrinks below an icon
-  var atlas = null,
-    loading = false,
+  /* One book per baked role: its folder, atlas.json's cache tag (up by one with every export that changes it)
+     and the atlas once loaded. The rifleman's book is the one every other role borrows under ?spriteAtlas=all. */
+  var BOOKS = {
+      rifleman: { name: 'rifleman', base: 'sprites/rifleman/', rev: 4, a: null, loading: false },
+      scout: { name: 'scout', base: 'sprites/scout/', rev: 1, a: null, loading: false }
+    },
+    atlas = null, // the rifleman's atlas (ready(), the gates)
     images = Object.create(null),
     deathPool = null;
   var FACTION = ['us', 'ge'];
@@ -43,33 +51,45 @@
     fellBack: 0
   };
 
-  function load() {
-    if (!ON || atlas || loading || typeof fetch === 'undefined') return;
-    loading = true;
-    fetch(BASE + 'atlas.json?v=' + ATLAS_REV)
+  function loadBook(bk) {
+    if (bk.a || bk.loading) return;
+    bk.loading = true;
+    fetch(bk.base + 'atlas.json?v=' + bk.rev)
       .then(function (r) {
         return r.ok ? r.json() : null;
       })
       .then(function (a) {
-        atlas = a;
-        if (atlas) preload();
+        bk.a = a;
+        if (bk === BOOKS.rifleman) atlas = a;
+        if (a) preload(bk);
       })
       .catch(function () {
-        atlas = null; // no atlas: the procedural figure stays
+        bk.a = null; // no atlas: the procedural figure stays
       });
   }
-  function sheet(fac, name) {
-    var F = atlas && atlas.factions[fac],
+  function load() {
+    if (!ON || typeof fetch === 'undefined') return;
+    loadBook(BOOKS.rifleman);
+    if (SCOUT_ON) loadBook(BOOKS.scout);
+  }
+  // Whose sheets a living man is drawn from, or null (his role has none, or they are not loaded yet).
+  function bookOf(body) {
+    if (body.role === SCOUT && SCOUT_ON)
+      return BOOKS.scout.a ? BOOKS.scout : ALL_ROLES && atlas ? BOOKS.rifleman : null;
+    return (ALL_ROLES || body.role === RIFLEMAN) && atlas ? BOOKS.rifleman : null;
+  }
+  function sheet(bk, fac, name) {
+    var F = bk && bk.a && bk.a.factions[fac],
       c = F && F.clips[name];
     if (!c) return null;
-    var key = fac + '/' + name,
+    var key = bk.name + '/' + fac + '/' + name,
       im = images[key];
     if (!im) {
       im = images[key] = new Image();
       im.decoding = 'async';
-      im.src = BASE + c.file + (c.rev > 1 ? '?v=' + c.rev : ''); // export.mjs: rev goes up when a sheet changes
+      im.src = bk.base + c.file + (c.rev > 1 ? '?v=' + c.rev : ''); // export.mjs: rev goes up when a sheet changes
     }
-    return im.complete && im.naturalWidth ? { clip: c, img: im } : null;
+    return im.complete && im.naturalWidth ? { clip: c, img: im, px: bk.a.pxPerMetre } : null;
   }
   function frameOf(c, t) {
     var n = c.frames,
@@ -118,7 +138,7 @@
   function choose(body, now) {
     var stance = body.stance || 'stand',
       pre = stance === 'stand' ? '' : stance + '-';
-    /* The played man rolling prone (mobile.js ?proneRoll=1: rollAt / rollDur / rollSide / rollHeading): the roll
+    /* The played man rolling prone (mobile.js proneRoll enabled: rollAt / rollDur / rollSide / rollHeading): the roll
        played by time from its start, facing the way he faced. The world carries his body along the roll, so
        the frame is drawn on his hips (hips: true), not on the clip's start point. */
     if (
@@ -232,7 +252,7 @@
   function blit(ctx, s, k, x, y, scale, facing, mul) {
     var c = s.clip,
       r = c.rects[k],
-      px = atlas.pxPerMetre,
+      px = s.px,
       // Screen px per sheet px; never smaller than the procedural figure's floor (2.6 m wide).
       f = (Math.max(scale, MIN_PX / 2.6) / px) * mul,
       w = r[2] * f,
@@ -247,7 +267,7 @@
   }
   function usable(body) {
     // The medic stays procedural (Ivan 2026-12-15): unarmed, and the battle has no unarmed or treating clips.
-    return ON && atlas && body.role !== MEDIC && (ALL_ROLES || body.role === RIFLEMAN) && FACTION[body.side];
+    return ON && body.role !== MEDIC && !!FACTION[body.side] && !!bookOf(body);
   }
 
   /* Stance changes the library has no single clip for go through crouch: the first half of the change plays
@@ -309,11 +329,12 @@
         : body,
       ch = choose(b, now),
       r = resolve(fac, ch),
-      s = sheet(fac, r.name),
+      bk = bookOf(body),
+      s = sheet(bk, fac, r.name),
       mul = (body.build || 1) * (cl ? cl.mul : body.inTrench ? TRENCH : 1),
       base = mul,
       facing = !body.moving && body.aimHeading != null ? body.aimHeading : body.heading || 0,
-      F = atlas.factions[fac];
+      F = bk.a.factions[fac];
     if (ch && ch.face != null) facing = ch.face;
     if (/^prone-/.test(r.name)) facing = proneTurn(body.id, facing, now);
     else if (proneFacing[body.id]) delete proneFacing[body.id];
@@ -337,7 +358,7 @@
        baked frame he showed, turned to his heading now. Never a flash of the procedural figure in between. */
     stats.pending++;
     var st = b.stance || 'stand',
-      idle = sheet(fac, st === 'stand' ? 'idle' : st + '-idle');
+      idle = sheet(bk, fac, st === 'stand' ? 'idle' : st + '-idle');
     if (idle) return { s: idle, k: 0, facing: facing, mul: base * sizeOf(st), stance: st, held: true };
     var l = last[body.id];
     // The held frame keeps its stance size, but takes his build, trench and climb scale as they are now.
@@ -381,7 +402,7 @@
     var c = fr.s.clip,
       m = c.muzzle && c.muzzle[fr.k];
     if (!m) return;
-    var f = (Math.max(scale, MIN_PX / 2.6) / atlas.pxPerMetre) * fr.mul,
+    var f = (Math.max(scale, MIN_PX / 2.6) / fr.s.px) * fr.mul,
       root = (c.root && c.root[fr.k]) || [0, 0],
       u = Math.max(scale, MIN_PX / 2.6);
     ctx.save();
@@ -421,7 +442,7 @@
     } else
       blit(
         ctx,
-        { clip: fr.s.clip, img: silhouette(fr.s).img, half: true, hips: fr.s.hips },
+        { clip: fr.s.clip, img: silhouette(fr.s).img, half: true, hips: fr.s.hips, px: fr.s.px },
         fr.k,
         x + off * 0.8,
         y + off,
@@ -436,7 +457,7 @@
      (the procedural figure, shadow included, must then stay off); false leaves him to BraidSprites. */
   function figure(ctx, body, x, y, scale, now, layer, solid) {
     if (!ON) return false;
-    if (!atlas) {
+    if (!atlas && !BOOKS.scout.a) {
       stats.noAtlas++;
       return false;
     }
@@ -456,8 +477,8 @@
     }
     return true;
   }
-  function preload() {
-    // The poses every rifleman reaches in the first seconds: on the screen before he needs them.
+  function preload(bk) {
+    // The poses every man reaches in the first seconds: on the screen before he needs them.
     var core = [
       'idle',
       'aim',
@@ -482,28 +503,28 @@
       'crouch-fire',
       'prone-fire'
     ];
-    // ?proneRoll=1 (mobile.js): the two rolls too, so the first press never waits for its sheet.
-    if (/[?&]proneRoll=(1|on|true)(&|$)/i.test(search)) core.push('prone-roll-left', 'prone-roll-right');
+    // proneRoll enabled (mobile.js): the two rolls too, so the first press never waits for its sheet.
+    if (!/[?&]proneRoll=(0|off|false)(&|$)/i.test(search)) core.push('prone-roll-left', 'prone-roll-right');
     FACTION.forEach(function (f) {
       core.forEach(function (n) {
-        sheet(f, n);
+        sheet(bk, f, n);
       });
     });
   }
 
   /* The dead: a death clip played once from his death, then its last frame. Deaths whose clip carries him
      more than 1.3 m are left out, and with no room to fall (fallRoom 0) he gets the one that moves least. */
-  function deaths(fac, stance) {
+  function deaths(bk, fac, stance) {
     if (!deathPool) deathPool = {};
-    var key = fac + stance;
+    var key = bk.name + fac + stance;
     if (deathPool[key]) return deathPool[key];
-    var F = atlas.factions[fac],
+    var F = bk.a.factions[fac],
       out = [];
     Object.keys(F.clips).forEach(function (n) {
       var c = F.clips[n];
       if (n.indexOf('death-') !== 0 || c.stance !== stance) return;
       var r = c.root && c.root[c.frames - 1],
-        d = r ? Math.hypot(r[0], r[1]) / atlas.pxPerMetre : 0;
+        d = r ? Math.hypot(r[0], r[1]) / bk.a.pxPerMetre : 0;
       if (d <= 1.3) out.push({ name: n, d: d });
     });
     out.sort(function (a, b) {
@@ -515,13 +536,14 @@
     load();
     if (!usable(body)) return false;
     var fac = FACTION[body.side],
+      bk = bookOf(body),
       was = body.deathStance || 'stand',
-      pool = deaths(fac, was);
-    if (!pool.length && was !== 'stand') pool = deaths(fac, 'stand');
+      pool = deaths(bk, fac, was);
+    if (!pool.length && was !== 'stand') pool = deaths(bk, fac, 'stand');
     if (!pool.length) return false;
     var pickD =
         body.fallRoom === 0 ? pool[0] : pool[Math.floor((body.look || 0) * pool.length) % pool.length],
-      s = sheet(fac, pickD.name);
+      s = sheet(bk, fac, pickD.name);
     if (!s) return false;
     var age = Math.max(0, (now || 0) - (body.diedAt || 0));
     blit(

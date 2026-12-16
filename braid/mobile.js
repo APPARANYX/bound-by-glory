@@ -147,7 +147,7 @@
       crouch: 1.1 / 1.5 / RISE_RATE,
       prone: (1.8 / 1.35 + 1.1 / 1.5) / RISE_RATE
     },
-    /* Prone rolls (Ivan 2026-12-15, ?proneRoll=1, player only): Q / D-pad left rolls him left, E / D-pad right
+    /* Prone rolls (Ivan 2026-12-15, proneRoll enabled, player only): Q / D-pad left rolls him left, E / D-pad right
        right, one press one roll, from a settled prone. The clips (tools/sprite-baker/library.js: Rolling Left
        While Aiming Rifle, Rifle Prone Rolling Right) carry his hips sideways along LAT, metres at 24 even steps
        over dur (the US bake; GE within 0.03 m), compressed to 1.0 s: the clip's 24 frames play across it and
@@ -155,7 +155,7 @@
        (it.roll: the point on that path now), so a wall stops the roll short; the clip plays to its end.
        The roll is drawn only by the sprite atlas (?spriteAtlas=1): with the atlas off the procedural figure
        shows the world's sideways move and no roll. */
-    PRONE_ROLL = PLAYER && /[?&]proneRoll=(1|on|true)(&|$)/i.test(location.search),
+    PRONE_ROLL = PLAYER && !/[?&]proneRoll=(0|off|false)(&|$)/i.test(location.search),
     ROLL = {
       right: {
         dur: 1, // Ivan 2026-12-15 (#980): every roll takes exactly 1.0 game second (authored 3.27 s)
@@ -186,7 +186,7 @@
     DESK_HINT =
       'Keys: WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn (click the map to take it, Esc gives it back) · left fire · right steady · wheel view reach · G grenade · C crouch · Z prone · F dress / drag · P next · V exit',
     TURN_LEAD = 0.5; // rad: how far his turn may run ahead of his body (he turns slowest lying down)
-  // ?proneRoll=1: the roll keys in the controls toast.
+  // proneRoll enabled: the roll keys in the controls toast.
   if (PRONE_ROLL) {
     DESK_HINT += ' · Q / E roll (prone)';
     PLAYER_PAD_HINT += ' · D-pad left / right roll (prone)';
@@ -502,7 +502,7 @@
       skip: false,
       prone: false,
       crouch: false,
-      rollLeft: false, // ?proneRoll=1: Q / D-pad left, a press (not a hold)
+      rollLeft: false, // proneRoll enabled: Q / D-pad left, a press (not a hold)
       rollRight: false, // E / D-pad right
       selector: false,
       grenade: false,
@@ -630,7 +630,7 @@
     pl.hp = m.hp;
     pl.body = m; // the body his rise and roll marks are on (letGo clears them when he leaves it)
 
-    /* Prone roll (?proneRoll=1): a press of Q / E (D-pad left / right) from a settled prone rolls him one roll
+    /* Prone roll (proneRoll enabled): a press of Q / E (D-pad left / right) from a settled prone rolls him one roll
        sideways, square to the way he faces. While it lasts he keeps his facing, and stance keys, the stand-up
        to a sprint, the trigger and grenades wait; a held key never rolls again (presses only). The body carries
        rollAt / rollDur / rollSide / rollHeading for the renderer only; the world reads only it.roll. */
