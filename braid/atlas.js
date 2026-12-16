@@ -1,4 +1,4 @@
-/* Default baked-sprite renderer (?spriteAtlas=0 disables): rifleman and scout libraries from tools/sprite-baker, drawn
+/* Default baked-sprite renderer (?spriteAtlas=0 disables): rifleman, scout, sergeant and gunner libraries from tools/sprite-baker, drawn
  * top-down and rotated to each man's heading. Presentation only: it reads render poses, never writes the
  * world. With it off, or for anything it has no sheet for (another role, a man down,
  * dragging, climbing a trench edge, a sheet not loaded yet), BraidSprites draws the procedural figure as
@@ -19,6 +19,15 @@
        playable set). ?spriteScout=0: the scout as before (procedural; the rifleman's sheets under
        ?spriteAtlas=all). */
     SCOUT_ON = !/[?&]spriteScout=(0|false|off)(&|$)/i.test(search),
+    SERGEANT = 3,
+    /* The sergeant's own sheets (Ivan 2026-12-16, the next playable unit: tools/sprite-baker --role sergeant, the
+       playable set, his Thompson / MP40). ?spriteSergeant=0: the sergeant as before. */
+    SERGEANT_ON = !/[?&]spriteSergeant=(0|false|off)(&|$)/i.test(search),
+    GUNNER = 1,
+    /* The gunner's own sheets (Ivan 2026-12-16, the last playable unit: tools/sprite-baker --role gunner, the
+       playable set, his M1919A6 / MG 42 with the bipod deployed prone as in the battle). ?spriteGunner=0: the
+       gunner as before. */
+    GUNNER_ON = !/[?&]spriteGunner=(0|false|off)(&|$)/i.test(search),
     MEDIC = 4,
     /* ?playerGait=0 restores the old controls, so the renderer goes back to its old reading too: the world's
        body.gait and body.steady (published for the played man) are ignored, and he is drawn from his speed
@@ -29,7 +38,9 @@
      and the atlas once loaded. The rifleman's book is the one every other role borrows under ?spriteAtlas=all. */
   var BOOKS = {
       rifleman: { name: 'rifleman', base: 'sprites/rifleman/', rev: 4, a: null, loading: false },
-      scout: { name: 'scout', base: 'sprites/scout/', rev: 1, a: null, loading: false }
+      scout: { name: 'scout', base: 'sprites/scout/', rev: 1, a: null, loading: false },
+      sergeant: { name: 'sergeant', base: 'sprites/sergeant/', rev: 1, a: null, loading: false },
+      gunner: { name: 'gunner', base: 'sprites/gunner/', rev: 1, a: null, loading: false }
     },
     atlas = null, // the rifleman's atlas (ready(), the gates)
     images = Object.create(null),
@@ -71,11 +82,17 @@
     if (!ON || typeof fetch === 'undefined') return;
     loadBook(BOOKS.rifleman);
     if (SCOUT_ON) loadBook(BOOKS.scout);
+    if (SERGEANT_ON) loadBook(BOOKS.sergeant);
+    if (GUNNER_ON) loadBook(BOOKS.gunner);
   }
   // Whose sheets a living man is drawn from, or null (his role has none, or they are not loaded yet).
   function bookOf(body) {
     if (body.role === SCOUT && SCOUT_ON)
       return BOOKS.scout.a ? BOOKS.scout : ALL_ROLES && atlas ? BOOKS.rifleman : null;
+    if (body.role === SERGEANT && SERGEANT_ON)
+      return BOOKS.sergeant.a ? BOOKS.sergeant : ALL_ROLES && atlas ? BOOKS.rifleman : null;
+    if (body.role === GUNNER && GUNNER_ON)
+      return BOOKS.gunner.a ? BOOKS.gunner : ALL_ROLES && atlas ? BOOKS.rifleman : null;
     return (ALL_ROLES || body.role === RIFLEMAN) && atlas ? BOOKS.rifleman : null;
   }
   function sheet(bk, fac, name) {
@@ -457,7 +474,7 @@
      (the procedural figure, shadow included, must then stay off); false leaves him to BraidSprites. */
   function figure(ctx, body, x, y, scale, now, layer, solid) {
     if (!ON) return false;
-    if (!atlas && !BOOKS.scout.a) {
+    if (!atlas && !BOOKS.scout.a && !BOOKS.sergeant.a && !BOOKS.gunner.a) {
       stats.noAtlas++;
       return false;
     }
