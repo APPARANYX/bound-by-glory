@@ -7,6 +7,10 @@
   'use strict';
 
   var SCENARIOS = {
+    port: {
+      label: 'Fishing port', squads: 3, enemySquads: 3, perSquad: 8,
+      note: 'A fishing village with two walkable piers, a lighthouse, church, apple orchard and vineyard. Try dusk or night.'
+    },
     crossing: {
       label: 'River crossing', squads: 3, enemySquads: 3, perSquad: 8,
       note: 'Cross on one of three timber bridges or wade anywhere along the slower shallows.'
@@ -1610,6 +1614,8 @@
       scenery.air(ctx, xy, tileView, b.terrain, sceneryTime);
       scenery.atmosphere(ctx, VW, VH, sceneryTime, RATIO);
     }
+    if (scenery && b.terrain.scenery && b.terrain.scenery.port)
+      scenery.harborLights(ctx, xy, tileView, b.terrain, sceneryTime);
     if (fps && DUG_IN) drawDugIn(b);
     if (fps) {
       if (CONE_BLUR) drawBlindSoft();

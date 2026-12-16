@@ -4,7 +4,10 @@
   else root.BraidWatercourse = factory;
 })(globalThis, function watercourse(kind) {
   'use strict';
-  var sea = kind === 'landing';
+  var sea = kind === 'landing' || kind === 'port';
+  var piers = kind === 'port' ? [221, 273].map(function (x) {
+    return { x: x, hw: 2.8, start: 14, end: 70 };
+  }) : [];
   if (!sea && kind !== 'crossing') return null;
   function centre(x) {
     return 250 + 6 * Math.sin((x - 250) / 31) + 2 * Math.sin((x - 250) / 11);
@@ -23,6 +26,10 @@
   function surface(x, z) {
     if (sea) {
       if (z < 10) return 'deep';
+      for (var k = 0; k < piers.length; k++) {
+        var p = piers[k];
+        if (Math.abs(x - p.x) <= p.hw && z >= p.start && z <= p.end) return 'deck';
+      }
       if (z <= north(x)) return 'surf';
       return z < north(x) + 21 ? 'sand' : 'land';
     }
@@ -33,5 +40,5 @@
     }
     return z >= south(x) && z <= north(x) ? 'ford' : 'land';
   }
-  return { sea: sea, bridges: bridges, north: north, south: south, surface: surface, deepEdge: sea ? 10 : 0 };
+  return { piers: piers, sea: sea, bridges: bridges, north: north, south: south, surface: surface, deepEdge: sea ? 10 : 0 };
 });

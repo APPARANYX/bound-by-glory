@@ -87,6 +87,7 @@
   }
   // Called in the local frame of the existing roof. Inherit its fade.
   function roof(g, f, hw, hd) {
+    if (f.roofSkin && climate && climate.prop(g, f.roofSkin, -hw, -hd, hw * 2, hd * 2)) return true;
     if (f.ruin && climate && climate.prop(g, 15, -hw, -hd, hw * 2, hd * 2)) return true;
     if (!village || !atlas) return false;
     var hash = (Math.imul(Math.round(f.x * 10), 73856093) ^ Math.imul(Math.round(f.z * 10), 19349663)) >>> 0;
@@ -829,7 +830,7 @@
       }
     }
     function drawRect(f) {
-      if (f.skin != null && climate && climate.townReady()) {
+      if (f.skin != null && climate && (f.skin < 16 ? climate.townReady() : climate.portReady())) {
         rectFrame(f, 0, function (hw, hd) {
           climate.prop(g, f.skin, -hw, -hd, hw * 2, hd * 2);
         });
@@ -1201,6 +1202,7 @@
       paintedAtlas = atlas,
       paintedGround = ground,
       paintedVillage = village,
+      paintedPort = climate && climate.portReady(),
       paintedTown = climate && climate.townReady(),
       paintedSurface = climate && climate.surfaceReady(),
       paintedWheat = wheat,
@@ -1254,6 +1256,7 @@
         paintedAtlas !== atlas ||
         paintedGround !== ground ||
         paintedVillage !== village ||
+        paintedPort !== (climate && climate.portReady()) ||
         paintedTown !== (climate && climate.townReady()) ||
         paintedSurface !== (climate && climate.surfaceReady()) ||
         paintedWheat !== wheat
@@ -1263,6 +1266,7 @@
         paintedAtlas = atlas;
         paintedGround = ground;
         paintedVillage = village;
+        paintedPort = climate && climate.portReady();
         paintedTown = climate && climate.townReady();
         paintedSurface = climate && climate.surfaceReady();
         paintedWheat = wheat;

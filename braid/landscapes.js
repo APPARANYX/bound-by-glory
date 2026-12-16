@@ -6,16 +6,18 @@
 })(globalThis, function (Terrain, watercourse) {
   'use strict';
   return function landscape(kind) {
-    if (!['crossing', 'landing', 'station'].includes(kind)) return null;
-    const city = kind === 'station', sea = kind === 'landing';
+    if (!['crossing', 'landing', 'station', 'port'].includes(kind)) return null;
+    const port = kind === 'port', city = kind === 'station', sea = kind === 'landing' || port;
+    const posts = port ? [198, 216, 234, 252, 270, 288, 306] : [];
     const features = [], roads = [], litter = [], smoke = [];
     const water = watercourse(kind);
     const lanes = [120, 250, 380];
     function block(skin, x, z, w, d, h, a = 0) {
       features.push({ type: 'cwall', x, z, hw: w / 2, hd: d / 2, a, h, skin });
     }
-    function house(x, z, w, d, damaged) {
+    function house(x, z, w, d, damaged, roof) {
       const parts = Terrain.building({ x, z, w, d, a: 0 });
+      if (roof) parts.find(f => f.type === 'building').roofSkin = roof;
       if (damaged) parts.find(f => f.type === 'building').ruin = true;
       features.push(...parts);
     }
@@ -40,11 +42,12 @@
     }
     for (const x of lanes) {
       roads.push({ pts: [[x, sea ? 60 : 15], [x, 485]], w: city ? 10 : 6 });
-      for (const z of city ? [102, 164, 334, 397] : sea ? [100, 159, 237, 324] : [110, 185, 307, 390]) {
+      for (const z of port && x === 250 ? [237, 324] : city ? [102, 164, 334, 397] : sea ? [100, 159, 237, 324] : [110, 185, 307, 390]) {
         grove(x - 48, z);
         house(x + 26, z, city ? 29 : 17, city ? 20 : 12, z === 164 || z === 159);
         features.push({ type: 'crater', x: x - 10, z: z + 6, r: 3, depth: 0.7 });
       }
+      if (port && x === 250) continue;
       if (city) {
         for (const z of [210, 290]) {
           house(x - 27, z, 27, 18, z === 210);
@@ -73,8 +76,42 @@
       block(2, 202, 254, 2.2, 2, 1);
       smoke.push([192, 281]);
     }
+    if (port) {
+      roads.push({ pts: [[85, 86], [405, 86]], w: 6 }, { pts: [[187, 129], [329, 129]], w: 5 });
+      for (const pier of water.piers) {
+        block(18, pier.x - 6, 31, 4.9, 12, 2.4, -0.06);
+        block(19, pier.x + 5, 39, 2.3, 5.3, 0.66, 0.17);
+        block(21, pier.x + 5, 61, 3, 2.6, 1.2);
+      }
+      features.push({ type: 'wall', x: 238, z: 48, r: 5, h: 8, skin: 17 });
+      for (const x of [222, 235, 251, 281]) {
+        features.push({ type: 'hedge', x, z: 119, h: 5.8, r: 2.7 });
+        for (let i = 0; i < 14; i++) decal(i % 4 ? 6 : 7, x + Math.sin(i) * 3, 116 + Math.cos(2 * i), 1.5, i);
+      }
+      for (const x of [226, 232]) block(26, x, 104, 5.8, 0.6, 1);
+      // The long nave and short transept share a single roof image.
+      house(242, 112, 12, 25, false, 16);
+      for (let row = 0; row < 3; row++)
+        for (let col = 0; col < 4; col++) decal(22, 225 + 2.6 * col, 108 + row * 3.4, 2.15);
+      house(264, 105, 17, 10, false);
+      block(29, 260, 95, 2.6, 2.6, 1.5);
+      block(29, 266, 95, 2.6, 2.6, 1.5);
+      block(31, 275, 92, 2.2, 4.4, 1.9, -0.14);
+      house(294, 101, 19, 14, false, 30);
+      smoke.push([297, 105]);
+      for (let i = 0; i < 6; i++) {
+        for (let j = 0; j < 4; j++) {
+          features.push({ type: 'hedge', x: 265 + i * 6, z: 137 + j * 5, r: 2, h: 4, skin: 23 });
+        }
+        block(26, 264 + i * 6, 133, 5.9, 0.65, 1.1);
+        if (i % 2 === 0) block(24, 219 + i * 4, 139, 4, 4, 2);
+      }
+      for (let i = 0; i < 5; i++)
+        for (let j = 0; j < 4; j++) block(25, 301 + i * 4, 136 + j * 5, 2.1, 4.8, 1.4);
+      for (const x of posts) features.push({ type: 'wall', x, z: 82, r: 0.32, h: 5, skin: 27 });
+    }
     return {
-      size: 500, roads, features, watercourse: water, scenery: { city, litter, smoke },
+      size: 500, roads, features, watercourse: water, scenery: { city, litter, smoke, port, posts },
       spawn: { usZ: sea ? 28 : 54, geZ: sea ? 298 : 446, hqUsZ: sea ? 13 : 24, hqGeZ: sea ? 320 : 476, spacing: 130 },
       objectives: lanes.map((x, i) => ({
         id: 'ABC'[i], x, z: sea ? 141 : city ? 240 : water.bridges[i].z, r: 24

@@ -9,14 +9,22 @@ const read = name => fs.readFileSync(require.resolve('./' + name + '.js'), 'utf8
 async function run() {
   const images = {};
   for (const asset of ['terrain-normandy', 'normandy-grass', 'normandy-earth', 'normandy-village',
-    'normandy-wheat', 'normandy-seasons', 'normandy-crossings', 'normandy-town']) {
+    'normandy-wheat', 'normandy-seasons', 'normandy-crossings', 'normandy-town', 'normandy-port']) {
     images[asset] = await loadImage(require.resolve('./sprites/terrain/' + asset + '.webp'));
   }
   const w = 1120, h = 768;
   const sheet = createCanvas(w * 2, h * 3);
   const lab = read('lab');
   let i = 0;
-  for (const [kind, x, z, scale, settings] of [
+  const port = process.env.PORT_SAMPLE;
+  for (const [kind, x, z, scale, settings] of port ? [
+    ['port', 228, 39, 18, 'light=noon'],
+    ['port', 234, 48, 17, 'light=night'],
+    ['port', 244, 108, 19, 'light=sunset'],
+    ['port', 274, 96, 21, 'light=dusk&weather=rain'],
+    ['port', 286, 144, 17, 'light=dawn'],
+    ['port', 239, 77, 52, 'season=winter&weather=snow']
+  ] : [
     ['crossing', 250, 250, 20, 'season=autumn&light=dawn'],
     ['landing', 250, 55, 18, 'light=noon'],
     ['station', 220, 251, 11, 'weather=rain'],
@@ -55,6 +63,18 @@ async function run() {
     // Limit the roof fixture to nearby buildings, including their overhang.
     terrain.features = map.features.filter(f => Math.abs(f.x - x) < w / scale / 2 + 30 &&
       Math.abs(f.z - z) < h / scale / 2 + 30);
+    const trail = require('./field-traces.js')(climate.options, false);
+    const walker = { id: 'sample', alive: true };
+    const scene = { terrain };
+    // A fixed walking path for footprints. No actor rendered.
+    if (port && i === 5) {
+      for (let tick = 0; tick <= 60; tick++) {
+        walker.x = 234 + tick * 0.14;
+        walker.z = 70 + tick * 0.22;
+        scene.time = tick / 10;
+        trail.sample(scene, walker);
+      }
+    }
     let baked;
     function paint(time) {
       ctx.clearRect(0, 0, w, h);
@@ -66,17 +86,21 @@ async function run() {
         baked.getContext('2d').drawImage(canvas, 0, 0);
       }
       climate.course(ctx, xy, view, map, time);
-      climate.district(ctx, xy, view, map);
+      climate.district(ctx, xy, view, map, time);
+      if (port) trail.paint(ctx, xy, view, time + 6);
       layer('over');
+      art.breeze(ctx, xy, view, terrain, time);
       env.drawBuildingTops({ terrain }, []);
       climate.air(ctx, xy, view, map, time);
       climate.atmosphere(ctx, w, h, time, 1);
+      if (port) climate.harborLights(ctx, xy, view, terrain, time);
       assert.equal(ctx.globalAlpha, 1);
       return Buffer.from(canvas.data());
     }
     const fallback = paint(3);
     pending.forEach(fn => fn());
     assert.ok(climate.townReady());
+    assert.equal(Boolean(climate.portReady()), Boolean(port));
     const frame = paint(3);
     assert.ok(!frame.equals(fallback));
     assert.ok(frame.equals(paint(3)), 'paused');
@@ -86,6 +110,6 @@ async function run() {
     i++;
     await new Promise(resolve => setImmediate(resolve));
   }
-  if (process.env.LANDSCAPE_SAMPLE) fs.writeFileSync(process.env.LANDSCAPE_SAMPLE, sheet.toBuffer('image/png'));
+  if (port || process.env.LANDSCAPE_SAMPLE) fs.writeFileSync(port || process.env.LANDSCAPE_SAMPLE, sheet.toBuffer('image/png'));
 }
 run().catch(err => { console.error(err); process.exitCode = 1; });

@@ -356,6 +356,21 @@
     [80, 617, 152, 303], [330, 625, 274, 298], [699, 618, 164, 309], [941, 618, 305, 303],
     [92, 931, 133, 317], [399, 928, 140, 319], [621, 939, 310, 303], [935, 930, 308, 316]
   ];
+  const marine = [
+    [60, 0, 198, 369], [330, 40, 282, 319], [714, 0, 158, 356], [1016, 35, 157, 310],
+    [25, 370, 265, 314], [310, 380, 320, 291], [680, 360, 205, 320], [930, 364, 324, 326],
+    [22, 689, 279, 280], [359, 673, 195, 290], [598, 756, 340, 145], [939, 763, 310, 143],
+    [8, 1010, 296, 222], [330, 968, 264, 286], [606, 963, 336, 284], [1000, 930, 190, 324]
+  ];
+  let portSheet, portPending;
+  function preparePort() {
+    if (portPending) return;
+    portPending = new Image();
+    portPending.onload = function () {
+      if (portPending.naturalWidth === 1254 && portPending.naturalHeight === 1254) portSheet = portPending;
+    };
+    portPending.src = 'sprites/terrain/normandy-port.webp?v=1';
+  }
   let town, pending, stones;
   function prepare() {
     if (pending) return;
@@ -366,8 +381,10 @@
     pending.src = 'sprites/terrain/normandy-town.webp?v=1';
   }
   function prop(g, index, x, y, w, h) {
-    if (!town || !frames[index]) return false;
-    g.drawImage(town, ...frames[index], x, y, w, h);
+    const sheet = index < 16 ? town : portSheet;
+    const source = index < 16 ? frames[index] : marine[index - 16];
+    if (!sheet || !source) return false;
+    g.drawImage(sheet, ...source, x, y, w, h);
     return true;
   }
   function cobbles(g) {
@@ -416,6 +433,21 @@
     g.save();
     g.translate(ox, oy);
     g.scale(s, s);
+    if (map.scenery.port) {
+      if (wet && s >= 4) {
+        for (let i = 0; i < 80; i++) {
+          const x = 85 + 320 * random(i + 38), z = 86 + 3.3 * (random(i) - 0.5);
+          if (x < left - 2 || x > right + 2 || z < bottom - 1 || z > top + 1) continue;
+          g.fillStyle = '#859aaa75';
+          g.beginPath();
+          g.ellipse(x, -z, 0.47 + random(i + 728), 0.32, 0.13, 0, 2 * PI);
+          g.fill();
+          if (!reduced) rainRing(g, x, -z, 0.39, (time * 1.9 + random(i)) % 1);
+        }
+      }
+      preparePort();
+      moorings(g, map, reduced ? 0 : time);
+    }
     if (map.scenery.city) {
       const pavement = s >= 4 ? cobbles(g) : '#827e75';
       function paving(x, z, w, h) {
@@ -473,6 +505,123 @@
         g.translate(d.x, -d.z);
         g.rotate(d.a);
         prop(g, d.sprite, -d.size / 2, -d.size / 2, d.size, d.size);
+        g.restore();
+      }
+    }
+    g.restore();
+  }
+
+  function moorings(g, map, time) {
+    for (const pier of map.watercourse.piers) {
+      const width = 2 * pier.hw;
+      for (let i = 0; i < 10; i++) {
+        const x = pier.x - pier.hw, y = -pier.end + i * width;
+        g.fillStyle = '#594437';
+        g.fillRect(x, y, width, width + 0.01);
+        if (i === 2 || i === 9) prop(g, 20, x, y, width, width + 0.015);
+        else if (portSheet) {
+          const sy = 522 + (i % 3) * 10;
+          for (let j = 0; j < 2; j++)
+            g.drawImage(portSheet, 33, sy, 248, 93, x, y + j * width / 2, width, width / 2 + 0.01);
+          for (const px of [x + 0.39, x + width - 0.39]) {
+            g.fillStyle = '#382518';
+            g.beginPath();
+            g.arc(px, y + 0.38, 0.26, 0, 2 * PI);
+            g.fill();
+            g.fillStyle = '#b59b75';
+            g.beginPath();
+            g.arc(px - 0.04, y + 0.32, 0.19, 0, 2 * PI);
+            g.fill();
+          }
+        }
+      }
+    }
+    g.lineWidth = 0.053;
+    g.strokeStyle = '#29241c';
+    const posts = map.scenery.posts;
+    for (let i = 1; i < posts.length; i++) {
+      const x = posts[i - 1], end = posts[i];
+      for (const off of [-0.3, 0.3]) {
+        g.beginPath();
+        g.moveTo(x, -82 + off);
+        g.quadraticCurveTo(x + 9, -81 + off + 0.1 * sin(time), end, -82 + off);
+        g.stroke();
+      }
+    }
+    // Striped canvas above the café terrace.
+    prop(g, 28, 257, -101, 14, 3.1);
+  }
+
+  function harborLights(g, xy, view, map, time) {
+    if (view.ppm < 1) return;
+    const [ox, oy] = xy(0, 0), t = reduced ? 0 : time;
+    const night = light === 'night' || light === 'dusk';
+    g.save();
+    g.translate(ox, oy);
+    g.scale(view.ppm, view.ppm);
+    function glow(x, y, r, strength) {
+      const light = g.createRadialGradient(x, y, 0, x, y, r);
+      light.addColorStop(0, '#fff0b3');
+      light.addColorStop(0.23, '#ffbe5791');
+      light.addColorStop(1, '#ff9d4100');
+      g.globalAlpha = strength;
+      g.fillStyle = light;
+      g.fillRect(x - r, y - r, 2 * r, 2 * r);
+    }
+    if (night) {
+      for (const x of map.scenery.posts) {
+        glow(x, -82, 6, 0.76 + 0.035 * sin(t * 4 + x));
+        glow(x, -82, 0.62, 1);
+        if (wet) {
+          for (let j = 0; j < 18; j++) {
+            g.globalAlpha = 0.36 * random(j + x);
+            g.fillStyle = '#ffd681';
+            g.fillRect(x - random(j + x) * 0.8, -84 - 0.28 * j, 0.33 + random(j + 38), 0.13);
+          }
+        }
+      }
+      for (const [x, z] of [[260, 98], [264, 98], [268, 98], [242, 99], [294, 94]]) {
+        glow(x, -z, 4, 0.68);
+        g.fillStyle = '#ffdf86';
+        g.fillRect(x - 0.6, -z, 1.2, 0.29);
+      }
+      g.save();
+      g.translate(238, -50.4);
+      g.rotate(0.46 * t + 0.5);
+      const beam = g.createLinearGradient(0, 0, 56, 0);
+      beam.addColorStop(0, '#fffddde0');
+      beam.addColorStop(1, '#ffe9b900');
+      g.fillStyle = beam;
+      for (let j = 0; j < 12; j++) {
+        const spread = 1.9 + j * 0.72;
+        g.globalAlpha = 0.067 - j * 0.0046;
+        g.beginPath();
+        g.moveTo(0, -0.38);
+        g.lineTo(56, -spread);
+        g.lineTo(56, spread);
+        g.lineTo(0, 0.38);
+        g.fill();
+      }
+      g.restore();
+      glow(238, -50.4, 5, 0.88);
+    }
+    // Gulls trace staggered ellipses over the tide line. No flight path reads unit positions.
+    if (!night && !reduced && weather !== 'storm') {
+      for (let j = 0; j < 7; j++) {
+        const a = 0.14 * t + j * 0.18;
+        const x = 236 + 23 * cos(a) + 4 * sin(j * 3), y = -38 + 12 * sin(a) + 4 * cos(j * 5);
+        g.save();
+        g.translate(x, y);
+        g.rotate(Math.atan2(12 * cos(a), -23 * sin(a)) + PI / 2);
+        g.globalAlpha = 0.87;
+        g.strokeStyle = '#f7f3df';
+        g.lineWidth = 0.12;
+        const span = 0.65 + 0.18 * cos(t * 5 + j);
+        g.beginPath();
+        g.moveTo(-span, 0.16);
+        g.quadraticCurveTo(-0.29, -0.2, 0, 0);
+        g.quadraticCurveTo(0.29, -0.2, span, 0.16);
+        g.stroke();
         g.restore();
       }
     }
@@ -621,7 +770,7 @@
   }
   root.BraidClimate = {
     still: reduced, choices, options, foliage, meadow, shore, course, atmosphere, district, prop, air, prepare,
-    townReady: () => town,
+    harborLights, portReady: () => portSheet, townReady: () => town,
     harvest: !winter && !spring,
     surfaceReady: () => textures[winter ? 2 : 3]
   };

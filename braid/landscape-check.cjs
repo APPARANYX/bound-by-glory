@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { createBattle } = require('./world.js');
 const create = scenario => createBattle({ scenario, squads: 3, enemySquads: 3, perSquad: 8, seed: 7 });
-for (const kind of ['crossing', 'landing', 'station']) {
+for (const kind of ['crossing', 'landing', 'station', 'port']) {
   const battle = create(kind), t = battle.terrain;
   assert.equal(battle.order.length, 48);
   for (const id of battle.order) {
@@ -29,6 +29,16 @@ for (const kind of ['crossing', 'landing', 'station']) {
     assert.ok(!t.segmentBlocked(250, 18, 250, 93, 0.65));
     assert.equal(t.moveCost(250, 24), 0.66);
     assert.equal(t.moveCost(250, 57), 0.89);
+  } else if (kind === 'port') {
+    assert.equal(t.watercourse.piers.length, 2);
+    for (const p of t.watercourse.piers) {
+      assert.ok(!t.segmentBlocked(p.x, p.start, p.x, p.end, 0.65));
+      assert.equal(t.moveCost(p.x, 27), 1.1);
+      assert.equal(t.moveCost(p.x + 3, 27), 0.66);
+      assert.ok(!t.free(p.x - 6, 31, 0));
+    }
+    assert.ok(!t.free(238, 48, 0));
+    assert.ok(t.buildingAtPoint(242, 112));
   } else {
     assert.ok(!t.free(250, 250, 0));
     assert.ok(t.segmentBlocked(180, 250, 204, 250, 0.65));
