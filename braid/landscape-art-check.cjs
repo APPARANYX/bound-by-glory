@@ -12,6 +12,7 @@ async function run() {
     'normandy-wheat', 'normandy-seasons', 'normandy-crossings', 'normandy-town', 'normandy-port', 'normandy-blocks','normandy-regions','normandy-life']) {
     images[asset] = await loadImage(require.resolve('./sprites/terrain/' + asset + '.webp'));
   }
+  const roofs = process.env.ROOF_SAMPLE;
   const life = process.env.LIFE_SAMPLE;
   const urban = process.env.URBAN_SAMPLE;
   const regions = process.env.REGION_SAMPLE;
@@ -22,7 +23,14 @@ async function run() {
   const lab = read('lab');
   let i = 0;
   const port = process.env.PORT_SAMPLE, blocks = process.env.BLOCK_SAMPLE;
-  for (const [kind, x, z, scale, settings] of life ? [
+  for (const [kind, x, z, scale, settings] of roofs ? [
+    ['station',70,233,32,'light=noon'],
+    ['port',238,48,49,'light=dusk'],
+    ['port',242,112,26,'light=noon'],
+    ['metropolitan',312,69,30,'light=noon'],
+    ['port',294,101,36,'light=noon'],
+    ['metropolitan',374,359,31,'light=noon']
+  ] : life ? [
     ['metropolitan', 312, 69, 55, 'light=noon'],
     ['metropolitan', 295.4, 90, 54, 'light=dawn&film=grain'],
     ['metropolitan', 160, 327, 49, 'season=spring'],
@@ -160,6 +168,6 @@ async function run() {
     i++;
     await new Promise(resolve => setImmediate(resolve));
   }
-  if (life || urban || regions || blocks || port || process.env.LANDSCAPE_SAMPLE) fs.writeFileSync(life || urban || regions || blocks || port || process.env.LANDSCAPE_SAMPLE, sheet.toBuffer('image/png'));
+  if (roofs || life || urban || regions || blocks || port || process.env.LANDSCAPE_SAMPLE) fs.writeFileSync(roofs || life || urban || regions || blocks || port || process.env.LANDSCAPE_SAMPLE, sheet.toBuffer('image/png'));
 }
 run().catch(err => { console.error(err); process.exitCode = 1; });
