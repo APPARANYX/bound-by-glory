@@ -296,7 +296,7 @@
         prev = [];
         toast(CAMERA_HINT, 3200);
       }
-      showCross(!playing);
+      showCross(!playing && !root.classList.contains('clean-screen'));
       placeCross();
     }
     // Player mode takes the pad and the desktop together; otherwise the pad drives the camera.
