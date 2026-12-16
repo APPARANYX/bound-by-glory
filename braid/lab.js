@@ -7,34 +7,81 @@
   'use strict';
 
   var SCENARIOS = {
-    'urban-village': { label: 'Village', squads: 3, enemySquads: 3, perSquad: 8,
-      note: 'Detached rows and gardens. Change seed for new streets, landmarks and damage.' },
-    'urban-town': { label: 'Town', squads: 3, enemySquads: 3, perSquad: 8,
-      note: 'Mixed blocks, workshops and a tram avenue. Change seed for new streets, landmarks and damage.' },
-    'metropolitan': { label: 'Metropolitan', squads: 3, enemySquads: 3, perSquad: 8,
-      note: 'Diagonal boulevards, tram tracks and narrow passages. Change seed for new streets, landmarks and damage.' },
-    ardennes: { label: 'Ardennes', squads: 3, enemySquads: 3, perSquad: 8,
-      note: 'Snowy spruce woods and scattered lodges. Select winter for deep snow. Change the seed to relocate landmarks.' },
-    polders: { label: 'Dutch polders', squads: 3, enemySquads: 3, perSquad: 8,
-      note: 'Windmills along a straight canal with three bridges. Change the seed to relocate landmarks.' },
-    tuscany: { label: 'Tuscan village', squads: 3, enemySquads: 3, perSquad: 8,
-      note: 'Terracotta roofs, olive groves and terraced hillsides. Change the seed to relocate landmarks.' },
-    desert: { label: 'North Africa', squads: 3, enemySquads: 3, perSquad: 8,
-      note: 'Sandstone outcrops, date palms and adobe courtyards. Change the seed to relocate landmarks.' },
+    'urban-village': {
+      label: 'Village',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'Detached rows and gardens. Change seed for new streets, landmarks and damage.'
+    },
+    'urban-town': {
+      label: 'Town',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'Mixed blocks, workshops and a tram avenue. Change seed for new streets, landmarks and damage.'
+    },
+    'metropolitan': {
+      label: 'Metropolitan',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'Diagonal boulevards, tram tracks and narrow passages. Change seed for new streets, landmarks and damage.'
+    },
+    ardennes: {
+      label: 'Ardennes',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'Snowy spruce woods and scattered lodges. Select winter for deep snow. Change the seed to relocate landmarks.'
+    },
+    polders: {
+      label: 'Dutch polders',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'Windmills along a straight canal with three bridges. Change the seed to relocate landmarks.'
+    },
+    tuscany: {
+      label: 'Tuscan village',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'Terracotta roofs, olive groves and terraced hillsides. Change the seed to relocate landmarks.'
+    },
+    desert: {
+      label: 'North Africa',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'Sandstone outcrops, date palms and adobe courtyards. Change the seed to relocate landmarks.'
+    },
     port: {
-      label: 'Fishing port', squads: 3, enemySquads: 3, perSquad: 8,
+      label: 'Fishing port',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
       note: 'A fishing village with two walkable piers, a lighthouse, church, apple orchard and vineyard. Try dusk or night.'
     },
     crossing: {
-      label: 'River crossing', squads: 3, enemySquads: 3, perSquad: 8,
+      label: 'River crossing',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
       note: 'Cross on one of three timber bridges or wade anywhere along the slower shallows.'
     },
     landing: {
-      label: 'Beach landing', squads: 3, enemySquads: 3, perSquad: 8,
+      label: 'Beach landing',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
       note: 'Start in the surf and walk inland across wet sand. Dark offshore water is out of bounds.'
     },
     station: {
-      label: 'Railway town', squads: 3, enemySquads: 3, perSquad: 8,
+      label: 'Railway town',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
       note: 'A stationary train, stone streets, a fountain square and damaged houses. Go around the ends of the train.'
     },
     countryside: {
@@ -998,19 +1045,25 @@
   }
   function drawBuildingTops(b, liveList, time, view) {
     var occupied = new Set();
-    for (var j=0;j<liveList.length;j++) {
-      var body=liveList[j].body;
-      occupied.add(b.terrain.buildingAt(body.x,body.z));
+    for (var j = 0; j < liveList.length; j++) {
+      var body = liveList[j].body;
+      occupied.add(b.terrain.buildingAt(body.x, body.z));
     }
     var feats = b.terrain.features,
       blds = [];
     for (var k = 0; k < feats.length; k++) {
       var f = feats[k];
-      if (view && view.ppm<8 && b.terrain.scenery && b.terrain.scenery.urban && f.type!=='building') continue;
+      if (view && view.ppm < 8 && b.terrain.scenery && b.terrain.scenery.urban && f.type !== 'building')
+        continue;
       if (view && f.hw != null) {
         var reach = f.hw + f.hd + 2;
-        if (f.x+reach < view.x0 || f.x-reach > view.x0+view.w/view.ppm ||
-            f.z-reach > view.z1 || f.z+reach < view.z1-view.h/view.ppm) continue;
+        if (
+          f.x + reach < view.x0 ||
+          f.x - reach > view.x0 + view.w / view.ppm ||
+          f.z - reach > view.z1 ||
+          f.z + reach < view.z1 - view.h / view.ppm
+        )
+          continue;
       }
       if (f.type === 'bwall') {
         var r = rectPath(f);
@@ -1054,13 +1107,15 @@
       var inside = occupied.has(B);
       var want = inside ? (BraidTerrainArt.furnished ? 0.14 : 0.5) : 1,
         prev = roofAlpha.get(B),
-        dt = prev && time != null ? time - prev.time : 1/60,
-        cur = !prev || dt < 0 || want !== prev.want && dt === 0 ? want :
-          want + (prev.value - want) * Math.pow(0.85, 60*dt);
+        dt = prev && time != null ? time - prev.time : 1 / 60,
+        cur =
+          !prev || dt < 0 || (want !== prev.want && dt === 0)
+            ? want
+            : want + (prev.value - want) * Math.pow(0.85, 60 * dt);
       roofAlpha.set(B, { value: cur, time: time, want: want });
       var shed = B.hw * B.hd < 50,
         rr = rectPath(B, 0.45);
-      ctx.globalAlpha = B.exposed ? cur*0.52 : cur;
+      ctx.globalAlpha = B.exposed ? cur * 0.52 : cur;
       if (BraidTerrainArt.roof(ctx, B, rr.hw, rr.hd)) {
         ctx.restore();
         return;
@@ -1155,11 +1210,17 @@
   }
 
   var scenery = typeof BraidClimate !== 'undefined' ? BraidClimate : null;
-  var streetLife = scenery && scenery.enabled && scenery.options.life === 'on' &&
-    typeof BraidStreetLife === 'function' ? BraidStreetLife(scenery) : null;
-  var traces = scenery && typeof BraidFieldTraces === 'function' &&
-    /[?&]terrainArt=normandy(&|$)/.test(location.search) && !/[?&]traces=0(&|$)/.test(location.search)
-    ? BraidFieldTraces(scenery.options, scenery.still) : null;
+  var streetLife =
+    scenery && scenery.enabled && scenery.options.life === 'on' && typeof BraidStreetLife === 'function'
+      ? BraidStreetLife(scenery)
+      : null;
+  var traces =
+    scenery &&
+    typeof BraidFieldTraces === 'function' &&
+    /[?&]terrainArt=normandy(&|$)/.test(location.search) &&
+    !/[?&]traces=0(&|$)/.test(location.search)
+      ? BraidFieldTraces(scenery.options, scenery.still)
+      : null;
   if (scenery && el('climatePanel')) {
     el('climatePanel').hidden = false;
     var climateControls = {};
@@ -4122,7 +4183,8 @@
   var requestedSeed = new URLSearchParams(location.search).get('seed');
   if (requestedSeed && /^-?\d+$/.test(requestedSeed)) el('seed').value = Number(requestedSeed) | 0;
   var requestedScenario = new URLSearchParams(location.search).get('scenario');
-  if (Object.prototype.hasOwnProperty.call(SCENARIOS, requestedScenario)) el('scenario').value = requestedScenario;
+  if (Object.prototype.hasOwnProperty.call(SCENARIOS, requestedScenario))
+    el('scenario').value = requestedScenario;
   reset();
   requestAnimationFrame(frame);
 })();

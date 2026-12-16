@@ -9,84 +9,94 @@
   const marks = new Array(1536);
   const flocks = [];
   const roosts = new Map();
-  const cell = (x,z) => Math.floor(x/16)*65536 + Math.floor(z/16);
+  const cell = (x, z) => Math.floor(x / 16) * 65536 + Math.floor(z / 16);
   function startle(x, z, now) {
     if (still || flocks.length >= 8) return;
-    for (let i=-1; i<=1; i++) for (let j=-1; j<=1; j++) {
-      const group = roosts.get(cell(x+16*i,z+16*j));
-      if (!group) continue;
-      for (const tree of group) {
-        if (now < tree.until || Math.hypot(x-tree.x,z-tree.z)>tree.radius) continue;
-        tree.until = now+24;
-        flocks.push({x:tree.x,z:tree.z,stamp:now,angle:Math.atan2(tree.z-z,tree.x-x)});
-        return;
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++) {
+        const group = roosts.get(cell(x + 16 * i, z + 16 * j));
+        if (!group) continue;
+        for (const tree of group) {
+          if (now < tree.until || Math.hypot(x - tree.x, z - tree.z) > tree.radius) continue;
+          tree.until = now + 24;
+          flocks.push({ x: tree.x, z: tree.z, stamp: now, angle: Math.atan2(tree.z - z, tree.x - x) });
+          return;
+        }
       }
-    }
   }
   function birds(g, xy, view, time) {
     if (!flocks.length || view.ppm < 3) return;
     g.save();
     g.strokeStyle = '#171815';
     g.lineCap = 'round';
-    for (const flock of flocks) for (let i=0;i<5;i++) {
-      const t = time-flock.stamp-0.062*i;
-      if (t<0 || t>=4) continue;
-      const a = flock.angle + (i-2)*0.26 + 0.14*Math.sin(t*2+i);
-      const dist = (6+i*0.76)*t;
-      const p = xy(flock.x+dist*Math.cos(a),flock.z+dist*Math.sin(a)+Math.min(t,1)*3);
-      g.save();
-      g.translate(...p);
-      g.scale(view.ppm,view.ppm);
-      g.rotate(Math.PI/2-a);
-      g.globalAlpha = Math.min(1,4-t);
-      g.lineWidth = 0.11;
-      const wing = 0.28*Math.sin(t*23+i);
-      g.beginPath();
-      g.moveTo(-0.52,wing);
-      g.quadraticCurveTo(-0.25,-0.28,0,0);
-      g.quadraticCurveTo(0.25,-0.28,0.52,wing);
-      g.stroke();
-      g.restore();
-    }
+    for (const flock of flocks)
+      for (let i = 0; i < 5; i++) {
+        const t = time - flock.stamp - 0.062 * i;
+        if (t < 0 || t >= 4) continue;
+        const a = flock.angle + (i - 2) * 0.26 + 0.14 * Math.sin(t * 2 + i);
+        const dist = (6 + i * 0.76) * t;
+        const p = xy(flock.x + dist * Math.cos(a), flock.z + dist * Math.sin(a) + Math.min(t, 1) * 3);
+        g.save();
+        g.translate(...p);
+        g.scale(view.ppm, view.ppm);
+        g.rotate(Math.PI / 2 - a);
+        g.globalAlpha = Math.min(1, 4 - t);
+        g.lineWidth = 0.11;
+        const wing = 0.28 * Math.sin(t * 23 + i);
+        g.beginPath();
+        g.moveTo(-0.52, wing);
+        g.quadraticCurveTo(-0.25, -0.28, 0, 0);
+        g.quadraticCurveTo(0.25, -0.28, 0.52, wing);
+        g.stroke();
+        g.restore();
+      }
     g.restore();
   }
   const feet = new Map();
-  let owner, observer, clock = -1, next = 0, count = 0;
+  let owner,
+    observer,
+    clock = -1,
+    next = 0,
+    count = 0;
 
   function sample(battle, viewer) {
-    const now = battle.time, map = battle.terrain;
+    const now = battle.time,
+      map = battle.terrain;
     if (battle !== owner || observer !== viewer || now < clock || now - clock > 1) {
       owner = battle;
       observer = viewer;
       feet.clear();
       flocks.length = 0;
       roosts.clear();
-      if (!still) for (const f of map.features || []) {
-        if (f.type !== 'hedge' || f.h < 4) continue;
-        const key = cell(f.x,f.z);
-        if (!roosts.has(key)) roosts.set(key,[]);
-        roosts.get(key).push({ x:f.x, z:f.z, radius:f.r+4, until:0 });
-      }
+      if (!still)
+        for (const f of map.features || []) {
+          if (f.type !== 'hedge' || f.h < 4) continue;
+          const key = cell(f.x, f.z);
+          if (!roosts.has(key)) roosts.set(key, []);
+          roosts.get(key).push({ x: f.x, z: f.z, radius: f.r + 4, until: 0 });
+        }
       count = next = 0;
       clock = -1;
     }
     if (now === clock) return;
     clock = now;
-    while (flocks.length && now-flocks[0].stamp > 4.4) flocks.shift();
+    while (flocks.length && now - flocks[0].stamp > 4.4) flocks.shift();
     function walk(m) {
       if (!m.alive || m.downed || m.stance === 'prone' || !Number.isFinite(m.x + m.z)) {
         feet.delete(m.id);
         return;
       }
       let p = feet.get(m.id);
-      const dx = p ? m.x - p.x : 0, dz = p ? m.z - p.z : 0;
+      const dx = p ? m.x - p.x : 0,
+        dz = p ? m.z - p.z : 0;
       const distance = Math.hypot(dx, dz);
       if (!p || distance > (now - p.time) * 8 + 0.3) {
         feet.set(m.id, { x: m.x, z: m.z, time: now, side: 1, remaining: 0.38 });
         return;
       }
       if (distance > 0) {
-        const ux = dx / distance, uz = dz / distance;
+        const ux = dx / distance,
+          uz = dz / distance;
         const stride = m.stance === 'crouch' ? 0.48 : 0.72;
         while (p.remaining <= distance) {
           const x = p.x + ux * p.remaining + p.side * uz * 0.115;
@@ -94,12 +104,19 @@
           const stamp = now - (now - p.time) * (1 - p.remaining / distance);
           p.remaining += stride;
           p.side *= -1;
-          startle(x,z,now);
+          startle(x, z, now);
           const surface = map.watercourse ? map.watercourse.surface(x, z) : 'land';
           if (surface === 'deck' || surface === 'deep' || map.buildingAtPoint(x, z)) continue;
           const water = surface === 'surf' || surface === 'ford';
-          const type = water ? 'water' : (surface === 'sand' || map.scenery?.region === 'desert') ? 'sand' : snow ? 'snow' :
-            wet || map.onRoad(x, z) ? 'mud' : 'grass';
+          const type = water
+            ? 'water'
+            : surface === 'sand' || map.scenery?.region === 'desert'
+              ? 'sand'
+              : snow
+                ? 'snow'
+                : wet || map.onRoad(x, z)
+                  ? 'mud'
+                  : 'grass';
           if (water && still) continue;
           const life = water ? 1.45 : type === 'grass' ? 5 : type === 'snow' ? 35 : wet ? 11 : 23;
           marks[next] = { x, z, stamp, type, life, angle: Math.atan2(ux, uz) };
@@ -127,7 +144,9 @@
   }
   function paint(g, xy, view, time) {
     if (view.ppm < 5) return;
-    const s = view.ppm, x1 = view.x0 + view.w / s, z0 = view.z1 - view.h / s;
+    const s = view.ppm,
+      x1 = view.x0 + view.w / s,
+      z0 = view.z1 - view.h / s;
     const origin = xy(0, 0);
     g.save();
     g.translate(origin[0], origin[1]);
@@ -135,9 +154,10 @@
     for (let i = 0; i < count; i++) {
       const m = marks[(next - count + i + marks.length) % marks.length];
       const age = time - m.stamp;
-      if (age < 0 || age >= m.life || m.x < view.x0 - 2 || m.x > x1 + 2 ||
-          m.z < z0 - 2 || m.z > view.z1 + 2) continue;
-      const k = age / m.life, fade = 1 - k * k;
+      if (age < 0 || age >= m.life || m.x < view.x0 - 2 || m.x > x1 + 2 || m.z < z0 - 2 || m.z > view.z1 + 2)
+        continue;
+      const k = age / m.life,
+        fade = 1 - k * k;
       g.save();
       g.translate(m.x, -m.z);
       g.rotate(m.angle);
@@ -162,7 +182,7 @@
         const ice = m.type === 'snow';
         for (let pass = 0; pass < 2; pass++) {
           g.globalAlpha = (pass ? 0.64 : 0.45) * fade;
-          g.fillStyle = pass ? (ice ? '#415573' : '#382b20') : (ice ? '#ffffff' : '#e3c698');
+          g.fillStyle = pass ? (ice ? '#415573' : '#382b20') : ice ? '#ffffff' : '#e3c698';
           g.beginPath();
           g.ellipse(0, -0.069, 0.078, 0.112, 0, 0, 2 * Math.PI);
           g.fill();

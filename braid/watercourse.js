@@ -6,9 +6,12 @@
   'use strict';
   shift = shift || 0;
   var sea = kind === 'landing' || kind === 'port';
-  var piers = kind === 'port' ? [221, 273].map(function (x) {
-    return { x: x + shift, hw: 2.8, start: 14, end: 70 };
-  }) : [];
+  var piers =
+    kind === 'port'
+      ? [221, 273].map(function (x) {
+          return { x: x + shift, hw: 2.8, start: 14, end: 70 };
+        })
+      : [];
   const canal = kind === 'polders';
   if (!sea && !canal && kind !== 'crossing') return null;
   function centre(x) {
@@ -17,14 +20,18 @@
   function north(x) {
     return sea
       ? 49 + 3.4 * Math.sin(x / 19) + 1.1 * Math.sin(x / 4) + 0.28 * Math.cos(2 * x)
-      : canal ? 257 : centre(x) + 6 + 0.86 * Math.cos(x / 6) + 0.19 * Math.sin(2 * x);
+      : canal
+        ? 257
+        : centre(x) + 6 + 0.86 * Math.cos(x / 6) + 0.19 * Math.sin(2 * x);
   }
   function south(x) {
     return canal ? 243 : centre(x) - 6 + 0.82 * Math.sin(x / 8) + 0.2 * Math.cos(1.8 * x);
   }
-  var bridges = sea ? [] : (lanes || [120, 250, 380]).map(function (x) {
-    return { x: x, z: centre(x), hw: 4, hd: 11 };
-  });
+  var bridges = sea
+    ? []
+    : (lanes || [120, 250, 380]).map(function (x) {
+        return { x: x, z: centre(x), hw: 4, hd: 11 };
+      });
   function surface(x, z) {
     if (sea) {
       if (z < 10) return 'deep';
@@ -42,5 +49,13 @@
     }
     return z >= south(x) && z <= north(x) ? 'ford' : 'land';
   }
-  return { piers: piers, sea: sea, bridges: bridges, north: north, south: south, surface: surface, deepEdge: sea ? 10 : 0 };
+  return {
+    piers: piers,
+    sea: sea,
+    bridges: bridges,
+    north: north,
+    south: south,
+    surface: surface,
+    deepEdge: sea ? 10 : 0
+  };
 });

@@ -841,11 +841,16 @@
     function moveCost(x, z) {
       if (watercourse) {
         switch (watercourse.surface(x, z)) {
-          case 'deep': return 0;
-          case 'surf': return 0.66;
-          case 'sand': return 0.89;
-          case 'ford': return 0.49;
-          case 'deck': return 1.1;
+          case 'deep':
+            return 0;
+          case 'surf':
+            return 0.66;
+          case 'sand':
+            return 0.89;
+          case 'ford':
+            return 0.49;
+          case 'deck':
+            return 1.1;
         }
       }
       var f = featureAt(x, z);
