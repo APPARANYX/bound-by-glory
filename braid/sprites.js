@@ -308,6 +308,14 @@
      A man killed lying down just goes slack where he lies. */
   var FALL = 1.1;
   function drawCorpse(ctx, body, x, y, scale, now, layer) {
+    // His shadow from the baked death frame when the atlas draws him (atlas.js; ?atlasCorpseShadow=0 for this one).
+    if (
+      layer === 'shadow' &&
+      G.BraidAtlas &&
+      G.BraidAtlas.on &&
+      G.BraidAtlas.drawCorpse(ctx, body, x, y, scale, now, 'shadow', shadowSolid)
+    )
+      return;
     if (
       layer !== 'shadow' &&
       G.BraidAtlas &&

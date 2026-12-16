@@ -458,8 +458,8 @@
     ctx.fill();
     ctx.restore();
   }
-  function drawShadow(ctx, fr, x, y, scale, solid) {
-    var sh = SH[fr.stance] || SH.stand,
+  function drawShadow(ctx, fr, x, y, scale, solid, over) {
+    var sh = over || SH[fr.stance] || SH.stand,
       u = Math.max(scale, MIN_PX / 2.6),
       off = sh.off * u * fr.mul;
     ctx.save();
@@ -573,30 +573,53 @@
     });
     return (deathPool[key] = out);
   }
-  function drawCorpse(ctx, body, x, y, scale, now) {
-    load();
-    if (!usable(body)) return false;
+  /* The shadow of the dead (Ivan 2026-12-16, #905 7783799828): his own death frame, darkened, at the same
+     facing, size and anchor as the body, as the living cast. Its sun offset and strength go smoothly from his
+     stance when he was hit to lying down over the clip, so it never jumps, and holds once he has settled.
+     ?atlasCorpseShadow=0 leaves the dead the procedural shadow, as before. */
+  var CORPSE_SHADOW = !/[?&]atlasCorpseShadow=(0|off|false)(&|$)/i.test(search);
+  function corpseFrame(body, now) {
+    if (!usable(body)) return null;
     var fac = FACTION[body.side],
       bk = bookOf(body),
       was = body.deathStance || 'stand',
       pool = deaths(bk, fac, was);
     if (!pool.length && was !== 'stand') pool = deaths(bk, fac, 'stand');
-    if (!pool.length) return false;
+    if (!pool.length) return null;
     var pickD =
         body.fallRoom === 0 ? pool[0] : pool[Math.floor((body.look || 0) * pool.length) % pool.length],
       s = sheet(bk, fac, pickD.name);
-    if (!s) return false;
-    var age = Math.max(0, (now || 0) - (body.diedAt || 0));
-    blit(
-      ctx,
-      s,
-      frameOf(s.clip, age),
-      x,
-      y,
-      scale,
-      body.heading || 0,
-      (body.build || 1) * (body.inTrench ? 0.9 : 1) * sizeOf('prone')
-    );
+    if (!s) return null;
+    var age = Math.max(0, (now || 0) - (body.diedAt || 0)),
+      p = Math.max(0, Math.min(1, age / (s.clip.duration || 1)));
+    return {
+      s: s,
+      k: frameOf(s.clip, age),
+      facing: body.heading || 0,
+      mul: (body.build || 1) * (body.inTrench ? 0.9 : 1) * sizeOf('prone'),
+      was: SH[was] ? was : 'stand',
+      p: p * p * (3 - 2 * p),
+      stance: p < 0.5 ? was : 'prone'
+    };
+  }
+  function drawCorpse(ctx, body, x, y, scale, now, layer, solid) {
+    load();
+    if (layer === 'shadow') {
+      if (!CORPSE_SHADOW) return false;
+      var cf = corpseFrame(body, now);
+      if (!cf) return false;
+      var a = SH[cf.was],
+        z = SH.prone;
+      drawShadow(ctx, cf, x, y, scale, solid, {
+        off: a.off + (z.off - a.off) * cf.p,
+        a: a.a + (z.a - a.a) * cf.p
+      });
+      return true;
+    }
+    // The body: the same frame, facing, size and anchor its shadow was drawn with.
+    var fr = corpseFrame(body, now);
+    if (!fr) return false;
+    blit(ctx, fr.s, fr.k, x, y, scale, fr.facing, fr.mul);
     return true;
   }
 
