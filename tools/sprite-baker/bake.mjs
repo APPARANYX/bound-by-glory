@@ -37,6 +37,22 @@ const flag = n => process.argv.includes('--' + n);
 const ROLE = arg('role', 'rifleman');
 if (!LIB.roles[ROLE]) throw new Error('unknown role ' + ROLE);
 const outDir = path.resolve(arg('out', path.join(here, LIB.roles[ROLE].out)));
+/* --anim-dir: a folder of staged motion files (library.js staged clips), served as Assets/animations/<file>
+   for this bake only. They are never copied into the repo; the manifest records their sha256 and that they
+   were staged. */
+const ANIM_DIR = arg('anim-dir', null) ? path.resolve(arg('anim-dir')) : null;
+/* Baker-only clips (library.js extraClips) whose file is here: in the repo, or staged in --anim-dir. A staged
+   clip with no file is left out of the table, so the backend never asks for it (a missing clip file stops the
+   whole soldier library loading). */
+const EXTRA_AVAILABLE = Object.fromEntries(
+  Object.entries(LIB.extraClips || {}).filter(
+    ([, v]) =>
+      fs.existsSync(path.join(repo, 'Assets/animations', v[0] + '.fbx')) ||
+      (ANIM_DIR && fs.existsSync(path.join(ANIM_DIR, v[0] + '.fbx')))
+  )
+);
+// The clip key a role plays for a library clip (library.js roles[role].keys: the medic's pistol poses).
+const keyOf = (name, spec) => (LIB.roles[ROLE].keys && LIB.roles[ROLE].keys[name]) || spec.key;
 const WORKERS = +arg('workers', 4);
 let jobs;
 if (arg('jobs'))
@@ -49,12 +65,17 @@ else {
   const setName = arg('set', LIB.roles[ROLE].set || null),
     set = setName ? LIB.sets[setName] : null;
   if (setName && !set) throw new Error('unknown set ' + setName);
-  const clips = arg('clips', (set || Object.keys(LIB.clips)).join(',')).split(',');
+  /* A clip marked only: [roles] (library.js: the medic's staged care poses) belongs to those roles alone, so
+     a full-library bake of any other role is unchanged. */
+  const mine = n => !LIB.clips[n].only || LIB.clips[n].only.indexOf(ROLE) >= 0;
+  const clips = arg('clips', (set || Object.keys(LIB.clips).filter(mine)).join(',')).split(',');
   jobs = factions.flatMap(f => clips.map(c => [f, c]));
 }
 for (const [f, c] of jobs) {
   if (!LIB.factions[f]) throw new Error('unknown faction ' + f);
   if (!LIB.clips[c]) throw new Error('unknown clip ' + c);
+  if (LIB.clips[c].only && LIB.clips[c].only.indexOf(ROLE) < 0)
+    throw new Error(c + ' is only for ' + LIB.clips[c].only);
 }
 
 const FRAMES = 24,
@@ -122,7 +143,10 @@ const page0 = fs.readFileSync(path.join(here, 'bake.html'), 'utf8').replace(
     /* Baker-only clips (library.js extraClips) join the table before the backend reads it. */
     .map(t =>
       /53-fbx-clip-table\.js/.test(t)
-        ? t + '\n<script>Object.assign(BattleFbxClips.clips, BraidSpriteLibrary.extraClips || {});</script>'
+        ? t +
+          '\n<script>Object.assign(BattleFbxClips.clips, ' +
+          JSON.stringify(EXTRA_AVAILABLE) +
+          ');</script>'
         : t
     )
     .join('\n')
@@ -151,7 +175,13 @@ async function serve(page, html) {
   await page.route('http://bake.local/**', async r => {
     const p = decodeURIComponent(new URL(r.request().url()).pathname);
     if (p === '/bake.html') return r.fulfill({ body: html, contentType: 'text/html' });
-    const file = p.startsWith('/spike/') ? path.join(here, 'spike', p.slice(7)) : path.join(repo, p);
+    let file = p.startsWith('/spike/') ? path.join(here, 'spike', p.slice(7)) : path.join(repo, p);
+    if (
+      ANIM_DIR &&
+      p.startsWith('/Assets/animations/') &&
+      fs.existsSync(path.join(ANIM_DIR, path.basename(p)))
+    )
+      file = path.join(ANIM_DIR, path.basename(p));
     try {
       const type = file.endsWith('.js')
         ? 'text/javascript'
@@ -232,7 +262,7 @@ async function bakeOne(faction, name) {
     page.on('pageerror', e => errs.push(String(e.message)));
     await serve(page, page0);
     await page.goto(
-      `http://bake.local/bake.html?${FLAGS}&faction=${faction}&clip=${encodeURIComponent(name)}&frames=${FRAMES}&pxm=${PXM}${ROLE === 'rifleman' ? '' : '&role=' + ROLE}`
+      `http://bake.local/bake.html?${FLAGS}&faction=${faction}&clip=${encodeURIComponent(name)}&frames=${FRAMES}&pxm=${PXM}${ROLE === 'rifleman' ? '' : '&role=' + ROLE}${process.env.NOKIT ? '&noKit=1' : ''}${process.env.TRIES || LIB.roles[ROLE].tries ? '&tries=' + (process.env.TRIES || LIB.roles[ROLE].tries) : ''}`
     );
     await page.waitForFunction(() => window.__done, null, { timeout: 300000 });
     d = await page.evaluate(() => window.__done);
@@ -288,7 +318,8 @@ async function bakeOne(faction, name) {
   } finally {
     await b2.close();
   }
-  const clipFile = CLIP_FILES[spec.key] ? 'Assets/animations/' + CLIP_FILES[spec.key][0] + '.fbx' : null;
+  const KEY = keyOf(name, spec),
+    clipFile = CLIP_FILES[KEY] ? 'Assets/animations/' + CLIP_FILES[KEY][0] + '.fbx' : null;
   const inputs = [
     'Assets/soldiers/' + d.info.model,
     'Assets/soldiers/' + d.info.model.replace(/\.fbx$/, '.json'),
@@ -302,8 +333,20 @@ async function bakeOne(faction, name) {
   });
   F.model = d.info.model;
   F.weapon = d.info.weapon;
+  /* A staged motion file (--anim-dir) is not in the repo: its own hash and the fact it was staged are kept. */
+  const staged =
+    ANIM_DIR && clipFile && fs.existsSync(path.join(ANIM_DIR, path.basename(clipFile)))
+      ? {
+          file: path.basename(clipFile),
+          sha256: crypto
+            .createHash('sha256')
+            .update(fs.readFileSync(path.join(ANIM_DIR, path.basename(clipFile))))
+            .digest('hex')
+        }
+      : undefined;
   F.clips[name] = {
     clipKey: d.info.key,
+    staged,
     clipFile: clipFile,
     stance: spec.stance,
     path: spec.path,
@@ -355,6 +398,7 @@ await Promise.all(
         await bakeOne(j[0], j[1]);
       } catch (e) {
         failures.push(j.join(':') + ' ' + String(e.message).slice(0, 300));
+
         console.log('FAIL', j.join(':'), String(e.message).slice(0, 300));
       }
     }

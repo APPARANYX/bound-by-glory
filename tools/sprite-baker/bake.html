@@ -59,16 +59,228 @@
             S = window.BattleFbxSoldier,
             Wp = window.BattleWeapons;
           await S.load(scene);
+          /* A staged clip (library.js staged: a motion the owner supplied, served from bake.mjs --anim-dir, never
+             in the repo) is a raw Mixamo export: no Blender armature node, centimetres, Y up, where the battle's
+             own clips are the re-exported Z-up, metre armature its prepared clips were converted from. Converted
+             against the battle's shared source rig it lands 100x too far and on the wrong axes. So it goes the
+             way the backend takes clips from another rig (53-fbx-soldier-backend.js prepareVehicleClips): its
+             own source rig, converted in place, then retargeted onto a private copy of this soldier's model. The
+             shared library, the clip pack and every other clip are untouched. */
+          async function stagedClip(soldier, key) {
+            var file = BattleFbxClips.clips[key];
+            if (!file) throw new Error('staged clip ' + key + ' not in this bake (no --anim-dir file)');
+            var Q = BABYLON.Quaternion,
+              V3 = BABYLON.Vector3,
+              RIG = window.BattleFbxRigCanon,
+              CONV = window.BattleFbxClipConverter.create({
+                Q: Q,
+                V3: V3,
+                FPS: 30,
+                rigScheme: RIG.rigScheme,
+                canon: RIG.canon
+              }),
+              RET = window.BattleFbxModelRetarget.create({
+                Q: Q,
+                V3: V3,
+                MX: BABYLON.Matrix,
+                FPS: 30,
+                canon: RIG.canon,
+                BONE: RIG.BONE
+              });
+            var c = await BABYLON.LoadAssetContainerAsync(
+              '/Assets/animations/' + encodeURIComponent(file[0]) + '.fbx',
+              scene,
+              {
+                pluginExtension: '.fbx'
+              }
+            );
+            try {
+              var lib = soldier._fbx.lib,
+                bones = soldier._fbx.st.bones,
+                own = CONV.sourceRig(c),
+                missing = bones.filter(function (n) {
+                  return !own.rest[n];
+                });
+              /* The one bone the Mixamo export lacks is Blender's armature node, which the battle's clips hang from:
+                 rotated -90 degrees about x and scaled x100, so under it the hips live in a Z-up, centimetre frame.
+                 Give the staged rig that same armature rest and re-express its hips (rest and every frame) in that
+                 frame: rotation q -> A^-1 q, position p -> A^-1 p / 100. Then its rig matches the battle's and the
+                 backend's retarget does the rest, as it does for the battle's own clips. */
+              if (missing.length && missing.join() !== 'armature')
+                throw new Error('staged rig lacks ' + missing.join(','));
+              var arm = lib.nodes.armature,
+                A = arm.rotationQuaternion.clone(),
+                Ainv = Q.Inverse(A),
+                SC = arm.scaling.x || 100,
+                rot = new BABYLON.Matrix();
+              Ainv.toRotationMatrix(rot);
+              var toArm = function (q) {
+                  return Ainv.multiply(q);
+                },
+                toArmP = function (p) {
+                  return V3.TransformCoordinates(p, rot).scale(1 / SC);
+                };
+              own.rest.armature = { q: A.clone(), p: arm.position.clone() };
+              own.rest.hips = { q: toArm(own.rest.hips.q), p: toArmP(own.rest.hips.p) };
+              var conv = CONV.convertClip(c, key, [file[0], 0], bones),
+                one = {},
+                hc = conv.channels[bones.indexOf('hips')];
+              if (hc) {
+                if (hc.rot)
+                  for (var f = 0; f < conv.frames; f++) {
+                    var o = f * 4,
+                      qq = toArm(new Q(hc.rot[o], hc.rot[o + 1], hc.rot[o + 2], hc.rot[o + 3]));
+                    hc.rot[o] = qq.x;
+                    hc.rot[o + 1] = qq.y;
+                    hc.rot[o + 2] = qq.z;
+                    hc.rot[o + 3] = qq.w;
+                  }
+                if (hc.pos)
+                  for (var g = 0; g < conv.frames; g++) {
+                    var u = g * 3,
+                      pp = toArmP(new V3(hc.pos[u], hc.pos[u + 1], hc.pos[u + 2]));
+                    hc.pos[u] = pp.x;
+                    hc.pos[u + 1] = pp.y;
+                    hc.pos[u + 2] = pp.z;
+                  }
+                /* In place (as the converter does for the battle's clips, in this armature's Z-up frame): the hips'
+                   net horizontal drift over the clip removed linearly, so he works on the spot he knelt at. */
+                if (hc.pos && conv.frames > 1) {
+                  var L3 = (conv.frames - 1) * 3,
+                    dx = hc.pos[L3] - hc.pos[0],
+                    dy = hc.pos[L3 + 1] - hc.pos[1];
+                  for (var h = 0; h < conv.frames; h++) {
+                    var w = h / (conv.frames - 1);
+                    hc.pos[h * 3] -= dx * w;
+                    hc.pos[h * 3 + 1] -= dy * w;
+                  }
+                }
+                conv.loop = !!file[1];
+                conv.travel = 0;
+              }
+              one[key] = conv;
+              var mapped = RET.retargetClips(Object.assign({}, lib), own, one, bones);
+              window.__staged = {
+                key: key,
+                frames: conv.frames,
+                duration: +conv.duration.toFixed(3),
+                missingBones: missing.length,
+                scheme: own.scheme
+              };
+              return mapped[key];
+            } finally {
+              c.dispose();
+            }
+          }
+          /* The medic's kit (library.js roles.medic.kit), set on his rest pose and carried by his bones from then
+             on: a satchel on his left hip (on the hips bone, so it follows the pelvis) on a strap over his right
+             shoulder (on the upper spine), and a white cross lying on the top of his helmet (on the head bone),
+             a game marker readable from straight above. */
+          function addMedicKit(soldier, weapon) {
+            var B = BABYLON,
+              bone = function (n) {
+                var nd = S.boneNode(soldier, n);
+                if (!nd) throw new Error('medic kit: no bone ' + n);
+                nd.computeWorldMatrix(true);
+                return nd;
+              };
+            soldier.root.computeWorldMatrix(true);
+            var hips = bone('hips'),
+              spine = bone('spine2'),
+              head = bone('head'),
+              hp = hips.getAbsolutePosition(),
+              sp = spine.getAbsolutePosition(),
+              hd = head.getAbsolutePosition();
+            var mat = function (id, c, emissive) {
+              var m = new B.StandardMaterial(id, scene);
+              m.diffuseColor = new B.Color3(c[0], c[1], c[2]);
+              m.specularColor = new B.Color3(0.05, 0.05, 0.05);
+              if (emissive) {
+                m.emissiveColor = new B.Color3(c[0], c[1], c[2]);
+                m.disableLighting = true;
+              }
+              return m;
+            };
+            var bagC = FACTION === 'ge' ? [0.34, 0.24, 0.14] : [0.4, 0.38, 0.26],
+              bag = B.MeshBuilder.CreateBox(
+                'medic-satchel',
+                { width: 0.09, height: 0.17, depth: 0.24 },
+                scene
+              );
+            bag.material = mat('medic-bag', bagC);
+            bag.position.set(hp.x - 0.2, hp.y - 0.06, hp.z - 0.02); // his left hip (he faces +z, his right +x)
+            bag.setParent(hips);
+            // The strap, front and back, from his right shoulder down to the bag.
+            var top = new B.Vector3(sp.x + 0.15, sp.y + 0.12, sp.z),
+              end = new B.Vector3(hp.x - 0.2, hp.y + 0.03, hp.z - 0.02),
+              strapM = mat(
+                'medic-strap',
+                bagC.map(function (v) {
+                  return v * 0.8;
+                })
+              );
+            [0.11, -0.11].forEach(function (dz, k) {
+              var a = top.add(new B.Vector3(0, 0, dz)),
+                b = end.add(new B.Vector3(0, 0, dz)),
+                len = B.Vector3.Distance(a, b),
+                st = B.MeshBuilder.CreateBox(
+                  'medic-strap' + k,
+                  { width: 0.035, height: len, depth: 0.012 },
+                  scene
+                );
+              st.material = strapM;
+              st.position = a.add(b).scale(0.5);
+              st.rotation.z = Math.atan2(-(b.x - a.x), b.y - a.y);
+              st.setParent(spine);
+            });
+            // The helmet top: straight down onto his own meshes at the head bone.
+            var mine = function (m) {
+                return (
+                  m.isEnabled() &&
+                  m.isVisible &&
+                  m.getTotalVertices() > 0 &&
+                  m.isDescendantOf(soldier.root) &&
+                  !(weapon && weapon.mesh && (m === weapon.mesh || m.isDescendantOf(weapon.mesh))) &&
+                  !/^medic-/.test(m.name)
+                );
+              },
+              pick = scene.pickWithRay(
+                new B.Ray(new B.Vector3(hd.x, hd.y + 2, hd.z), new B.Vector3(0, -1, 0), 4),
+                mine
+              ),
+              topY = pick && pick.hit ? pick.pickedPoint.y : hd.y + 0.2;
+            var white = mat('medic-cross', [1, 1, 1], true);
+            [
+              [0.15, 0.045],
+              [0.045, 0.15]
+            ].forEach(function (wd, k) {
+              var arm = B.MeshBuilder.CreateBox(
+                'medic-cross' + k,
+                { width: wd[0], height: 0.012, depth: wd[1] },
+                scene
+              );
+              arm.material = white;
+              arm.position.set(hd.x, topY + 0.004, hd.z);
+              arm.setParent(head);
+            });
+            window.__kit = { topY: +topY.toFixed(3), headY: +hd.y.toFixed(3), picked: !!(pick && pick.hit) };
+          }
           // His role's model and loadout (library.js roles; the rifleman by default).
           var ROLE = q.get('role') || 'rifleman',
             roleSpec = LIB.roles[ROLE];
           if (!roleSpec) throw new Error('unknown role ' + ROLE);
-          var soldier = M.createSoldier(scene, FACTION, ROLE, null);
+          // roleSpec.model: another role's mesh and rig (the medic wears the rifleman's).
+          var soldier = M.createSoldier(scene, FACTION, roleSpec.model || ROLE, null);
           var weapon = Wp.attachWeapon(scene, soldier.weaponSocket, roleSpec.weapon);
           Wp.arm(soldier, weapon, null);
+          // roleSpec.keys: the clip this role plays for this library clip (the medic's pistol poses).
+          var KEY = (roleSpec.keys && roleSpec.keys[name]) || spec.key;
+          if (roleSpec.kit === 'medic' && !q.get('noKit')) addMedicKit(soldier, weapon);
+          // holster (library.js: his care poses): both hands are busy, so his sidearm is holstered, not drawn.
+          if (spec.holster && weapon && weapon.mesh) weapon.mesh.setEnabled(false);
           var modelFile = soldier._fbx.lib.file,
-            clip = S.modelClip(scene, modelFile, spec.key);
-          if (!clip) throw new Error('no clip ' + spec.key);
+            clip = spec.staged ? await stagedClip(soldier, KEY) : S.modelClip(scene, modelFile, KEY);
+          if (!clip) throw new Error('no clip ' + KEY);
           var root = soldier.root;
           root.rotationQuaternion = null;
           root.rotation.y = 0; // facing +Z: up on the sheet
@@ -163,7 +375,7 @@
             unstable = 0,
             /* Limbs per frame (bake.mjs --bones): where his feet, knees and hands are against the hips, ground
                metres (x his right, z his forward) and height, for reading a clip's gait without the pictures. */
-            LIMBS = ['leftfoot', 'rightfoot', 'leftleg', 'rightleg', 'lefthand', 'righthand'],
+            LIMBS = ['leftfoot', 'rightfoot', 'leftleg', 'rightleg', 'lefthand', 'righthand', 'head'],
             limbs = [];
           for (var k = 0; k < N; k++) {
             if (direct) {
@@ -179,7 +391,7 @@
             /* Stability guard: under parallel load a frame very rarely came out a few levels off. A frame
                counts only when two renders of the same pose agree; up to 6 tries, then the bake fails. */
             var shot = null;
-            for (var tries = 0; tries < 6; tries++) {
+            for (var tries = 0; tries < (+q.get('tries') || 6); tries++) {
               scene.render();
               var s1 = c.toDataURL('image/png');
               scene.render();
@@ -243,7 +455,7 @@
           window.__done = {
             info: {
               clip: name,
-              key: spec.key,
+              key: KEY,
               mode: mode,
               path: spec.path,
               model: modelFile,
@@ -265,6 +477,8 @@
               babylon: BABYLON.Engine.Version,
               uniqueFrames: new Set(frames).size,
               playing: Array.from(new Set(playing)),
+              kit: window.__kit || null,
+              staged: window.__staged || null,
               mirror: mirrorInfo
             },
             muzzle: muzzle,

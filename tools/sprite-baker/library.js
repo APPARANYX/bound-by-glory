@@ -202,6 +202,51 @@
      treats a pistol differently, so every long-gun role plays the same clips: the library is shared.
      out / to: where bake.mjs writes the masters and export.mjs the gameplay sheets (the rifleman's are the
      original paths). */
+  var MEDIC_KEYS = { idle: 'pistolIdle', aim: 'pistolIdle', fire: 'pistolIdle' };
+  ['crouch-idle', 'crouch-aim', 'crouch-fire'].forEach(function (n) {
+    MEDIC_KEYS[n] = 'pistolKneel';
+  });
+  [
+    ['walk', 'pistolWalk'],
+    ['aim-walk', 'pistolWalk'],
+    ['run', 'pistolRun']
+  ].forEach(function (f) {
+    for (var d = 0; d < 8; d++)
+      MEDIC_KEYS[f[0] + (d === 0 ? '' : d === 4 ? '-back' : '-' + SECTOR[d])] = f[1] + d;
+  });
+  MEDIC_KEYS.sprint = 'pistolRun0'; // no pistol sprint in the library: his run, faster
+  /* His care poses (Ivan 2026-12-16): Mixamo motions the owner supplied, staged for the bake only and never
+     committed (bake.mjs --anim-dir). only: baked for these roles alone, so no other role's library changes. */
+  EXTRA.careDevice = ['Working_On_Device', 1];
+  EXTRA.careHold = ['Holding_Down', 1];
+  EXTRA.careInspect = ['Kneeling_Inspecting', 1];
+  L['treat'] = {
+    key: 'careDevice',
+    stance: 'crouch',
+    path: 'direct',
+    mode: 'loop',
+    only: ['medic'],
+    staged: true,
+    holster: true
+  };
+  L['treat-press'] = {
+    key: 'careHold',
+    stance: 'crouch',
+    path: 'direct',
+    mode: 'loop',
+    only: ['medic'],
+    staged: true,
+    holster: true
+  };
+  L['treat-check'] = {
+    key: 'careInspect',
+    stance: 'crouch',
+    path: 'direct',
+    mode: 'loop',
+    only: ['medic'],
+    staged: true,
+    holster: true
+  };
   var ROLES = {
     rifleman: { weapon: 'rifle', out: 'out', to: 'braid/sprites/rifleman' }, // US M1 Garand, GE Kar98k
     scout: {
@@ -226,6 +271,25 @@
       to: 'braid/sprites/gunner',
       set: 'playable',
       labels: { us: 'US gunner, M1919A6', ge: 'German gunner, MG 42' }
+    },
+    /* The medic (Ivan 2026-12-16): the rifleman's mesh and rig, the game's pistol (PROFILES pistol: M1911A1 /
+       P38) in hand, a satchel on the hip and a white cross on the helmet top (kit, bake.html). keys: the clips he
+       plays instead of the rifle ones, the battle's own pistol library (53-fbx-clip-table.js pistolIdle,
+       pistolKneel and the 4-way pistolWalk / pistolRun families, diagonals as the battle maps them); every other
+       clip is the rifle one with the pistol in hand, as the battle draws a pistol man. set: the playable set plus
+       his care poses. */
+    medic: {
+      model: 'rifleman',
+      weapon: 'pistol',
+      kit: 'medic',
+      /* His pistol's support-hand solve (render pass) carries a little state from one render to the next and, in
+         a few care poses, takes ~35 renders to settle; the bake's two-equal-renders guard waits up to this many. */
+      tries: 60,
+      out: 'out-medic',
+      to: 'braid/sprites/medic',
+      set: 'medic',
+      labels: { us: 'US medic, M1911A1', ge: 'German medic, P38' },
+      keys: MEDIC_KEYS
     }
   };
   /* The playable set (Ivan 2026-12-16): every clip braid/atlas.js can pick for a man the player may possess:
@@ -270,7 +334,7 @@
     .concat(FAM('aim-walk'), FAM('crouch-aim-walk'), ['prone-roll-left', 'prone-roll-right']);
   return {
     roles: ROLES,
-    sets: { playable: PLAYABLE },
+    sets: { playable: PLAYABLE, medic: PLAYABLE.concat(['treat', 'treat-press', 'treat-check']) },
     clips: L,
     extraClips: EXTRA,
     factions: { us: { label: 'US paratrooper, M1 Garand' }, ge: { label: 'German paratrooper, Kar98k' } },
