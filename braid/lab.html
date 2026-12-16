@@ -862,6 +862,19 @@
             >scenario
             <select id="scenario">
               <option value="countryside">Countryside (1.2 km, roads and villages)</option>
+              <optgroup label="Procedural urban density">
+                <option value="urban-village">Village · Detached rows and gardens</option>
+                <option value="urban-town">Town · Mixed blocks, workshops and a tram avenue</option>
+                <option value="metropolitan">Metropolitan · Diagonal boulevards, tram tracks and narrow passages</option>
+              </optgroup>
+              <option value="ardennes">Ardennes · seeded</option>
+              <option value="polders">Dutch polders · seeded</option>
+              <option value="tuscany">Tuscan village · seeded</option>
+              <option value="desert">North Africa · seeded</option>
+              <option value="port">Fishing port · lighthouse and orchards</option>
+              <option value="crossing">River crossing · three bridges</option>
+              <option value="landing">Beach landing · tidal flats</option>
+              <option value="station">Railway town · station square</option>
               <option value="meeting">Meeting engagement</option>
               <option value="defense">Deliberate attack vs prepared defense</option>
               <option value="trench">Trench line</option>
@@ -1077,6 +1090,12 @@
           <div id="briefLog"></div>
         </section>
         <section class="tab active" id="tab-metrics">
+          <details id="climatePanel" hidden>
+            <summary>Normandy scenery</summary>
+            <div class="overlay-toggles" id="climateOptions"></div>
+            <div class="note">Water settings decorate the north edge. Crossing and landing have their own shoreline. Applying restarts the Lab.</div>
+            <button type="button" id="climateApply">Apply and restart</button>
+          </details>
           <h2>Scenario</h2>
           <div class="note" id="scenarioNote"></div>
           <div class="overlay-toggles">
@@ -1278,17 +1297,22 @@
     <script src="tactics/force/tactics.js?v=1"></script>
     <script src="tactics/post/tactics.js?v=2"></script>
     <script src="tactics.js?v=18"></script>
-    <script src="terrain-art.js?v=11"></script>
-    <script src="terrain.js?v=9"></script>
+    <script src="climate.js?v=11"></script>
+    <script src="street-life.js?v=1"></script>
+    <script src="terrain-art.js?v=22"></script>
+    <script src="terrain.js?v=11"></script>
     <script src="countryside.js?v=2"></script>
     <script src="weapons.js?v=2"></script>
-    <script src="world.js?v=42"></script>
+    <script src="watercourse.js?v=3"></script>
+    <script src="landscapes.js?v=7"></script>
+    <script src="world.js?v=44"></script>
     <script src="atlas.js?v=11"></script>
     <script src="sprites.js?v=9"></script>
     <script src="presentation.js"></script>
     <script src="fog.js?v=11"></script>
     <script src="audio.js?v=4"></script>
-    <script src="lab.js?v=67"></script>
+    <script src="field-traces.js?v=2"></script>
+    <script src="lab.js?v=77"></script>
     <script src="responsive-ui.js"></script>
     <script src="run-gesture.js?v=1"></script>
     <script src="mobile.js?v=21"></script>

@@ -7,6 +7,83 @@
   'use strict';
 
   var SCENARIOS = {
+    'urban-village': {
+      label: 'Village',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'Detached rows and gardens. Change seed for new streets, landmarks and damage.'
+    },
+    'urban-town': {
+      label: 'Town',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'Mixed blocks, workshops and a tram avenue. Change seed for new streets, landmarks and damage.'
+    },
+    'metropolitan': {
+      label: 'Metropolitan',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'Diagonal boulevards, tram tracks and narrow passages. Change seed for new streets, landmarks and damage.'
+    },
+    ardennes: {
+      label: 'Ardennes',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'Snowy spruce woods and scattered lodges. Select winter for deep snow. Change the seed to relocate landmarks.'
+    },
+    polders: {
+      label: 'Dutch polders',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'Windmills along a straight canal with three bridges. Change the seed to relocate landmarks.'
+    },
+    tuscany: {
+      label: 'Tuscan village',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'Terracotta roofs, olive groves and terraced hillsides. Change the seed to relocate landmarks.'
+    },
+    desert: {
+      label: 'North Africa',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'Sandstone outcrops, date palms and adobe courtyards. Change the seed to relocate landmarks.'
+    },
+    port: {
+      label: 'Fishing port',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'A fishing village with two walkable piers, a lighthouse, church, apple orchard and vineyard. Try dusk or night.'
+    },
+    crossing: {
+      label: 'River crossing',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'Cross on one of three timber bridges or wade anywhere along the slower shallows.'
+    },
+    landing: {
+      label: 'Beach landing',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'Start in the surf and walk inland across wet sand. Dark offshore water is out of bounds.'
+    },
+    station: {
+      label: 'Railway town',
+      squads: 3,
+      enemySquads: 3,
+      perSquad: 8,
+      note: 'A stationary train, stone streets, a fountain square and damaged houses. Go around the ends of the train.'
+    },
     countryside: {
       label: 'Countryside',
       squads: 5,
@@ -339,7 +416,7 @@
   }
   function fitBacking() {
     var r = (viewport || canvas).getBoundingClientRect(),
-      dpr = window.devicePixelRatio || 1,
+      dpr = Math.min(scenery && scenery.mobile ? 1.25 : Infinity, window.devicePixelRatio || 1),
       w = Math.max(1, r.width),
       h = Math.max(1, r.height),
       pw = Math.min(MAX_BACKING, Math.round(w * dpr)),
@@ -966,11 +1043,28 @@
     ctx.rotate(-(f.a || 0));
     return { hw: hw, hd: hd };
   }
-  function drawBuildingTops(b, liveList) {
+  function drawBuildingTops(b, liveList, time, view) {
+    var occupied = new Set();
+    for (var j = 0; j < liveList.length; j++) {
+      var body = liveList[j].body;
+      occupied.add(b.terrain.buildingAt(body.x, body.z));
+    }
     var feats = b.terrain.features,
       blds = [];
     for (var k = 0; k < feats.length; k++) {
       var f = feats[k];
+      if (view && view.ppm < 8 && b.terrain.scenery && b.terrain.scenery.urban && f.type !== 'building')
+        continue;
+      if (view && f.hw != null) {
+        var reach = f.hw + f.hd + 2;
+        if (
+          f.x + reach < view.x0 ||
+          f.x - reach > view.x0 + view.w / view.ppm ||
+          f.z - reach > view.z1 ||
+          f.z + reach < view.z1 - view.h / view.ppm
+        )
+          continue;
+      }
       if (f.type === 'bwall') {
         var r = rectPath(f);
         if (BraidTerrainArt.masonry(ctx, f, r.hw, r.hd)) {
@@ -1010,16 +1104,18 @@
         ctx.restore();
       });
       // Roof: fades while anyone, of either side, is inside.
-      var inside = false;
-      for (var j = 0; j < liveList.length && !inside; j++)
-        if (b.terrain.buildingAt(liveList[j].body.x, liveList[j].body.z) === B) inside = true;
-      var want = inside ? 0.5 : 1,
-        cur = roofAlpha.has(B) ? roofAlpha.get(B) : want;
-      cur += (want - cur) * 0.15;
-      roofAlpha.set(B, cur);
+      var inside = occupied.has(B);
+      var want = inside ? (BraidTerrainArt.furnished ? 0.14 : 0.5) : 1,
+        prev = roofAlpha.get(B),
+        dt = prev && time != null ? time - prev.time : 1 / 60,
+        cur =
+          !prev || dt < 0 || (want !== prev.want && dt === 0)
+            ? want
+            : want + (prev.value - want) * Math.pow(0.85, 60 * dt);
+      roofAlpha.set(B, { value: cur, time: time, want: want });
       var shed = B.hw * B.hd < 50,
         rr = rectPath(B, 0.45);
-      ctx.globalAlpha = cur;
+      ctx.globalAlpha = B.exposed ? cur * 0.52 : cur;
       if (BraidTerrainArt.roof(ctx, B, rr.hw, rr.hd)) {
         ctx.restore();
         return;
@@ -1111,6 +1207,45 @@
     ctx.globalAlpha = 0.37;
     ctx.drawImage(shadowCanvas, 0, 0);
     ctx.restore();
+  }
+
+  var scenery = typeof BraidClimate !== 'undefined' ? BraidClimate : null;
+  var streetLife =
+    scenery && scenery.enabled && scenery.options.life === 'on' && typeof BraidStreetLife === 'function'
+      ? BraidStreetLife(scenery)
+      : null;
+  var traces =
+    scenery &&
+    typeof BraidFieldTraces === 'function' &&
+    /[?&]terrainArt=normandy(&|$)/.test(location.search) &&
+    !/[?&]traces=0(&|$)/.test(location.search)
+      ? BraidFieldTraces(scenery.options, scenery.still)
+      : null;
+  if (scenery && el('climatePanel')) {
+    el('climatePanel').hidden = false;
+    var climateControls = {};
+    Object.keys(scenery.choices).forEach(function (key) {
+      var label = document.createElement('label');
+      label.textContent = key + ' ';
+      var select = document.createElement('select');
+      scenery.choices[key].forEach(function (value) {
+        select.add(new Option(value, value));
+      });
+      select.value = scenery.options[key];
+      climateControls[key] = select;
+      label.appendChild(select);
+      el('climateOptions').appendChild(label);
+    });
+    el('climateApply').onclick = function () {
+      var url = new URL(location.href);
+      url.searchParams.set('terrainArt', 'normandy');
+      url.searchParams.set('scenario', el('scenario').value);
+      url.searchParams.set('seed', seed());
+      Object.keys(climateControls).forEach(function (key) {
+        url.searchParams.set(key, climateControls[key].value);
+      });
+      location.assign(url.href);
+    };
   }
 
   function draw(b) {
@@ -1214,10 +1349,22 @@
       b.terrain.drawView(ctx, tileView, layer);
       ctx.restore();
     }
+    var sceneryTime = b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator));
     tiles('ground');
+    if (scenery) {
+      if (b.terrain.watercourse) scenery.course(ctx, xy, tileView, b.terrain, sceneryTime);
+      else scenery.shore(ctx, xy, tileView, MAP, sceneryTime);
+      scenery.district(ctx, xy, tileView, b.terrain, sceneryTime);
+      if (streetLife) streetLife.paint(ctx, xy, tileView, b.terrain, sceneryTime);
+    }
+    if (traces) {
+      traces.sample(b, fps ? fps.m : null);
+      traces.paint(ctx, xy, tileView, sceneryTime);
+    }
     drawMarks(b);
     drawPools(b);
     tiles('over');
+    if (traces && !scenery.still) BraidTerrainArt.breeze(ctx, xy, tileView, b.terrain, sceneryTime);
     for (var o = 0; !clean && o < b.objectives.length; o++) {
       var ob = b.objectives[o];
       /* In the player view the colour is who his squad was last told holds
@@ -1550,8 +1697,18 @@
     }
     if (fps && FOG_SHADE) drawFogShade(b);
     else if (fps && HOUSE_SHADOW) drawHouseShadows(b);
-    drawBuildingTops(b, liveList);
-    drawDaylight(b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator)));
+    drawBuildingTops(b, liveList, sceneryTime, tileView);
+    if (!scenery || (scenery.options.light !== 'night' && scenery.options.weather === 'clear'))
+      drawDaylight(sceneryTime);
+    if (scenery) {
+      if (traces) traces.birds(ctx, xy, tileView, sceneryTime);
+      scenery.air(ctx, xy, tileView, b.terrain, sceneryTime);
+      scenery.atmosphere(ctx, VW, VH, sceneryTime, RATIO);
+      scenery.panes(ctx, xy, tileView, b.terrain, sceneryTime);
+    }
+    if (scenery && b.terrain.scenery && b.terrain.scenery.port)
+      scenery.harborLights(ctx, xy, tileView, b.terrain, sceneryTime);
+    if (scenery) scenery.finish(ctx, VW, VH, sceneryTime, RATIO);
     if (fps && DUG_IN) drawDugIn(b);
     if (fps) {
       if (CONE_BLUR) drawBlindSoft();
@@ -4023,6 +4180,11 @@
     controls: controls
   };
 
+  var requestedSeed = new URLSearchParams(location.search).get('seed');
+  if (requestedSeed && /^-?\d+$/.test(requestedSeed)) el('seed').value = Number(requestedSeed) | 0;
+  var requestedScenario = new URLSearchParams(location.search).get('scenario');
+  if (Object.prototype.hasOwnProperty.call(SCENARIOS, requestedScenario))
+    el('scenario').value = requestedScenario;
   reset();
   requestAnimationFrame(frame);
 })();

@@ -1,0 +1,165 @@
+// Offline Lab scenery checks. Like terrain-atlas-check.cjs, uses @napi-rs/canvas.
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const { createCanvas, loadImage } = require('@napi-rs/canvas');
+const landscape = require('./landscapes.js');
+const Terrain = require('./terrain.js');
+const read = name => fs.readFileSync(require.resolve('./' + name + '.js'), 'utf8');
+async function run() {
+  const images = {};
+  for (const asset of ['terrain-normandy', 'normandy-grass', 'normandy-earth', 'normandy-village',
+    'normandy-wheat', 'normandy-seasons', 'normandy-crossings', 'normandy-town', 'normandy-port', 'normandy-blocks','normandy-regions','normandy-life']) {
+    images[asset] = await loadImage(require.resolve('./sprites/terrain/' + asset + '.webp'));
+  }
+  const life = process.env.LIFE_SAMPLE;
+  const urban = process.env.URBAN_SAMPLE;
+  const regions = process.env.REGION_SAMPLE;
+  const season = process.env.CHECK_SEASON;
+  if (season) assert.ok(['winter', 'spring', 'summer', 'autumn'].includes(season));
+  const w = season ? 480 : 1120, h = season ? 336 : 768;
+  const sheet = createCanvas(w * 2, h * (season ? 2 : 3));
+  const lab = read('lab');
+  let i = 0;
+  const port = process.env.PORT_SAMPLE, blocks = process.env.BLOCK_SAMPLE;
+  for (const [kind, x, z, scale, settings] of life ? [
+    ['metropolitan', 312, 69, 55, 'light=noon'],
+    ['metropolitan', 295.4, 90, 54, 'light=dawn&film=grain'],
+    ['metropolitan', 160, 327, 49, 'season=spring'],
+    ['station', 280, 257, 52, 'light=dusk&weather=rain'],
+    ['metropolitan', 429, 210, 46, 'season=autumn&film=grain'],
+    ['metropolitan', 168, 285, 48, 'light=sunset&detail=mobile&film=grain']
+  ] : urban ? [
+    ['urban-village',250,250,2.1,'light=noon&film=grain'],
+    ['urban-town',250,250,1.85,'season=autumn&film=grain'],
+    ['metropolitan',250,250,1.66,'film=grain'],
+    ['metropolitan',247,233,6,'light=dusk&weather=rain'],
+    ['metropolitan',295,93,15,'light=sunset&film=grain'],
+    ['metropolitan',133,258,24,'light=noon&film=grain&detail=mobile']
+  ] : regions ? [
+    ['ardennes', 138, 244, 18, 'season='+(season || 'winter')+'&light=dawn&weather=snow'],
+    ['polders', 266, 258, 14, 'season='+(season || 'spring')+'&light=sunset'],
+    ['tuscany', 266, 245, 11, 'season='+(season || 'summer')+'&light=sunset'],
+    ['desert', 270, 237, 13, 'season='+(season || 'summer')+'&film='+(season === 'winter' ? 'grain' : 'period')],
+    ...season ? [] : [
+      ['tuscany', 280, 245, 48, 'light=noon&film=grain'],
+      ['station', 250, 247, 15, 'weather=storm&light=dusk']
+    ]
+  ] : season ? [
+    ['station', 308, 247, 6, 'season=' + season + '&weather=rain'],
+    ['port', 272, 141, 7, 'season=' + season + '&light=dawn'],
+    ['crossing', 255, 260, 8, 'season=' + season],
+    ['landing', 120, 66, 9, 'season=' + season]
+  ] : blocks ? [
+    ['station', 308, 250, 12, 'light=dusk&film=period'],
+    ['station', 56, 245, 13, 'season=autumn&light=dawn&film=grain'],
+    ['station', 292, 260, 26, 'light=night&weather=rain'],
+    ['port', 265, 98, 28, 'season=winter&light=dusk&weather=snow'],
+    ['crossing', 250, 208, 23, 'season=spring&weather=rain&detail=mobile'],
+    ['landing', 133, 77, 22, 'season=summer&light=sunset&film=period']
+  ] : port ? [
+    ['port', 228, 39, 18, 'light=noon'],
+    ['port', 234, 48, 17, 'light=night'],
+    ['port', 244, 108, 19, 'light=sunset'],
+    ['port', 274, 96, 21, 'light=dusk&weather=rain'],
+    ['port', 286, 144, 17, 'light=dawn'],
+    ['port', 239, 77, 52, 'season=winter&weather=snow']
+  ] : [
+    ['crossing', 250, 250, 20, 'season=autumn&light=dawn'],
+    ['landing', 250, 55, 18, 'light=noon'],
+    ['station', 220, 251, 11, 'weather=rain'],
+    ['station', 247, 249, 26, 'light=sunset'],
+    ['crossing', 268, 270, 31, 'season=autumn&light=sunset'],
+    ['station', 198, 276, 29, 'light=noon']
+  ]) {
+    const canvas = createCanvas(w, h), ctx = canvas.getContext('2d');
+    const xy = (a, b) => [w / 2 + (a - x) * scale, h / 2 + (z - b) * scale];
+    const pending = [];
+    const env = vm.createContext({
+      ctx, xy, scale, URLSearchParams, location: { search: '?terrainArt=normandy&' + settings },
+      document: { createElement: () => createCanvas(1, 1) },
+      Image: function () {
+        const image = createCanvas(1, 1);
+        Object.defineProperty(image, 'src', { set(path) {
+          const src = images[path.split('/').pop().split('.')[0]];
+          assert.ok(src, path);
+          pending.push(() => {
+            image.width = image.naturalWidth = src.width;
+            image.height = image.naturalHeight = src.height;
+            image.getContext('2d').drawImage(src, 0, 0);
+            image.onload();
+          });
+        } });
+        return image;
+      }
+    });
+    vm.runInContext(read('climate'), env);
+    vm.runInContext(read('terrain-art'), env);
+    vm.runInContext(read('street-life'), env);
+    vm.runInContext(lab.slice(lab.indexOf('var roofAlpha ='), lab.indexOf('var shadowCanvas =')), env);
+    const art = env.BraidTerrainArt, climate = env.BraidClimate;
+    const dressing = env.BraidStreetLife(climate);
+    const map = landscape(kind), terrain = Terrain.create(map);
+    const view = { x0: x - w / scale / 2, z1: z + h / scale / 2, w, h, ppm: scale };
+    const bounds = { ...view, x1: x + w / scale / 2, z0: z - h / scale / 2 };
+    // Limit the roof fixture to nearby buildings, including their overhang.
+    if (!urban && !life) terrain.features = map.features.filter(f => Math.abs(f.x - x) < w / scale / 2 + 30 &&
+      Math.abs(f.z - z) < h / scale / 2 + 30);
+    const trail = require('./field-traces.js')(climate.options, false);
+    const walker = { id: 'sample', alive: true };
+    const scene = { terrain };
+    // A fixed walking path for footprints. No actor rendered.
+    if (port && i === 5) {
+      for (let tick = 0; tick <= 60; tick++) {
+        walker.x = 234 + tick * 0.14;
+        walker.z = 70 + tick * 0.22;
+        scene.time = tick / 10;
+        trail.sample(scene, walker);
+      }
+    }
+    let baked;
+    function paint(time) {
+      ctx.clearRect(0, 0, w, h);
+      const layer = name => art.paintRegion(ctx, xy, scale, bounds, map.features, map.roads, w, h, name, map.scenery);
+      if (baked) ctx.drawImage(baked, 0, 0);
+      else layer('ground');
+      if (!baked && climate.townReady()) {
+        baked = createCanvas(w, h);
+        baked.getContext('2d').drawImage(canvas, 0, 0);
+      }
+      climate.course(ctx, xy, view, map, time);
+      climate.district(ctx, xy, view, map, time);
+      dressing.paint(ctx, xy, view, terrain, time);
+      if (port) trail.paint(ctx, xy, view, time + 6);
+      layer('over');
+      art.breeze(ctx, xy, view, terrain, time);
+      if (regions && i===4) terrain.buildingAt = terrain.buildingAtPoint;
+      env.drawBuildingTops({ terrain }, regions && i===4 ? [{body:{x,z}}] : [], time, view);
+      climate.air(ctx, xy, view, map, time);
+      climate.atmosphere(ctx, w, h, time, 1);
+      climate.panes(ctx, xy, view, terrain, time);
+      if (kind === 'port') climate.harborLights(ctx, xy, view, terrain, time);
+      climate.finish(ctx, w, h, time, 1);
+      assert.equal(ctx.globalAlpha, 1);
+      return Buffer.from(canvas.data());
+    }
+    const fallback = paint(3);
+    pending.forEach(fn => fn());
+    if (season) assert.equal(climate.harvest, season === 'summer' || season === 'autumn');
+    assert.ok(climate.townReady());
+    assert.equal(Boolean(climate.portReady()), kind === 'port' || !!map.scenery.urban);
+    assert.equal(Boolean(climate.blocksReady()), kind === 'station' || !!map.scenery.urban);
+    if (life) assert.ok(dressing.ready());
+    const clock = regions && i===5 ? 3.1 : 3;
+    const frame = paint(clock);
+    assert.ok(!frame.equals(fallback));
+    assert.ok(frame.equals(paint(clock)), 'paused');
+    sheet.getContext('2d').drawImage(canvas, (i % 2) * w, Math.floor(i / 2) * h);
+    assert.ok(!frame.equals(paint(5)), 'motion');
+    console.log(kind, settings, 'fallback, pause and motion passed');
+    i++;
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  if (life || urban || regions || blocks || port || process.env.LANDSCAPE_SAMPLE) fs.writeFileSync(life || urban || regions || blocks || port || process.env.LANDSCAPE_SAMPLE, sheet.toBuffer('image/png'));
+}
+run().catch(err => { console.error(err); process.exitCode = 1; });

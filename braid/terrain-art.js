@@ -26,7 +26,30 @@
     pit: [432, 875, 380, 358],
     trench: [848, 940, 382, 224]
   };
+  var climate = typeof BraidClimate !== 'undefined' ? BraidClimate : null;
   var debris = typeof location !== 'undefined' && !/[?&]debris=0(&|$)/.test(location.search);
+  var regions = null;
+  var regionalFrames = [
+    [0, 0, 400, 403],
+    [425, 0, 399, 404],
+    [834, 0, 420, 406],
+    [0, 406, 414, 403],
+    [422, 449, 407, 306],
+    [854, 413, 374, 380],
+    [42, 852, 328, 338],
+    [417, 815, 402, 422],
+    [823, 809, 431, 437]
+  ];
+  function regional(g, index, x, y, w, h) {
+    if (!regions) return false;
+    if (index === 0 && climate && climate.options.season !== 'winter') index = 1;
+    g.drawImage(regions, ...regionalFrames[index], x, y, w, h);
+    return true;
+  }
+  var sun = climate && climate.enabled && climate.options && climate.options.light;
+  var cast = { dawn: [-3.1, 1.1], sunset: [3.4, 1.25], dusk: [3.9, 1.4], night: [0.32, 0.38], noon: [1, 1] }[
+    sun
+  ] || [1, 1];
   var wheat = null,
     village = null,
     ground = null,
@@ -37,23 +60,31 @@
     typeof location !== 'undefined' &&
     /[?&]terrainArt=normandy(&|$)/.test(location.search)
   ) {
+    var localArt = new Image();
+    localArt.onload = function () {
+      if (localArt.naturalWidth === 1254 && localArt.naturalHeight === 1254) regions = localArt;
+    };
+    if (!/[?&]villageArt=0(&|$)/.test(location.search))
+      localArt.src = 'sprites/terrain/normandy-regions.webp?v=1';
     var sheet = new Image();
     sheet.onload = function () {
-      if (sheet.naturalWidth === 1254 && sheet.naturalHeight === 1254) atlas = sheet;
+      if (sheet.naturalWidth === 1254 && sheet.naturalHeight === 1254)
+        atlas = climate ? climate.foliage(sheet, true) : sheet;
     };
     // Missing or invalid sheet leaves the procedural renderer in place.
     sheet.src = 'sprites/terrain/terrain-normandy.webp?v=1';
-    if (!/[?&]crops=0(&|$)/.test(location.search)) {
+    if ((!climate || climate.harvest) && !/[?&]crops=0(&|$)/.test(location.search)) {
       var grainSheet = new Image();
       grainSheet.onload = function () {
-        if (grainSheet.naturalWidth) wheat = [grainSheet];
+        if (grainSheet.naturalWidth) wheat = [climate ? climate.tileable(grainSheet) : grainSheet];
       };
       grainSheet.src = 'sprites/terrain/normandy-wheat.webp?v=1';
     }
     if (!/[?&]villageArt=0(&|$)/.test(location.search)) {
       var buildings = new Image();
       buildings.onload = function () {
-        if (buildings.naturalWidth === 1254 && buildings.naturalHeight === 1254) village = buildings;
+        if (buildings.naturalWidth === 1254 && buildings.naturalHeight === 1254)
+          village = climate ? climate.foliage(buildings, false, true) : buildings;
       };
       buildings.src = 'sprites/terrain/normandy-village.webp?v=1';
     }
@@ -62,7 +93,11 @@
         earth = new Image();
       grass.onload = earth.onload = function () {
         // Publish both together so a partially loaded pair never gets cached.
-        if (!ground && grass.naturalWidth && earth.naturalWidth) ground = { grass: [grass], earth: [earth] };
+        if (!ground && grass.naturalWidth && earth.naturalWidth)
+          ground = {
+            grass: [climate ? climate.tileable(climate.foliage(grass, false)) : grass],
+            earth: [climate ? climate.tileable(earth) : earth]
+          };
       };
       grass.src = 'sprites/terrain/normandy-grass.webp?v=1';
       earth.src = 'sprites/terrain/normandy-earth.webp?v=1';
@@ -86,6 +121,45 @@
   }
   // Called in the local frame of the existing roof. Inherit its fade.
   function roof(g, f, hw, hd) {
+    // At map scale a single roof is only a few dozen pixels across.
+    if (f.district && hw / (f.hw + 0.45) < 8) {
+      var key = Math.floor(f.x * 13 + f.z * 5);
+      g.fillStyle = f.ruin
+        ? '#473732'
+        : f.roofSkin
+          ? '#596066'
+          : f.blockRoof >= 2
+            ? '#6b6d68'
+            : ['#98614b', '#7a6254', '#6a6966', '#9c6a52', '#675f59'][key % 5];
+      g.fillRect(-hw, -hd, 2 * hw, 2 * hd);
+      g.fillStyle = '#ffffff29';
+      g.fillRect(-hw, -hd, 2 * hw, hd);
+      g.fillStyle = '#231e1a65';
+      g.fillRect(-hw, -0.5, hw * 2, 1);
+      g.fillRect(hw * 0.39, -hd * 0.72, hw * 0.21, hd * 0.39);
+      if (f.ruin) {
+        g.beginPath();
+        for (var i = 0; i < 12; i++) {
+          var radius = i % 2 ? 0.47 : 0.86;
+          g.lineTo(Math.cos((i * Math.PI) / 6) * hw * radius, Math.sin((i * Math.PI) / 6) * hd * radius);
+        }
+        g.fill();
+      }
+      return true;
+    }
+    if (f.regional != null && regions) {
+      g.save();
+      if ((f.x + f.z) % 2) g.rotate(Math.PI);
+      regional(g, f.regional, -hw, -hd, 2 * hw, 2 * hd);
+      g.restore();
+      return true;
+    }
+    if (climate && climate.townRoof(g, f, hw, hd)) {
+      climate.frontage(g, f, hw, hd);
+      return true;
+    }
+    if (f.roofSkin && climate && climate.prop(g, f.roofSkin, -hw, -hd, hw * 2, hd * 2)) return true;
+    if (f.ruin && climate && climate.prop(g, 15, -hw, -hd, hw * 2, hd * 2)) return true;
     if (!village || !atlas) return false;
     var hash = (Math.imul(Math.round(f.x * 10), 73856093) ^ Math.imul(Math.round(f.z * 10), 19349663)) >>> 0;
     var key = f.hw * f.hd < 50 ? 'tin' : ['clay', 'slate', 'clay', 'slate', 'broken'][hash % 5];
@@ -98,6 +172,7 @@
     }
     material(g, key, -hw, -hd, 2 * hw, 2 * hd);
     g.restore();
+    if (climate) climate.frontage(g, f, hw, hd);
     return true;
   }
   function masonry(g, f, hw, hd) {
@@ -311,6 +386,19 @@
         g.globalAlpha = i === 0 ? 0.46 : 0.17;
         g.fillRect(p[0] - pad, p[1] - pad, w + 2 * pad, h + 2 * pad);
       }
+      if (scale >= 3) {
+        g.globalAlpha = 0.34;
+        for (var edge = 0; edge < 2; edge++) {
+          for (var t = 0; t < h; t += scale) {
+            var dx = scale * (1.4 + 0.72 * Math.sin((t / scale) * 1.79 + f.x));
+            g.fillRect(p[0] + edge * w - dx, p[1] + t, dx * 2, scale);
+          }
+          for (var u0 = 0; u0 < w; u0 += scale) {
+            var dy = scale * (1.4 + 0.78 * Math.sin((u0 / scale) * 1.47 + f.z));
+            g.fillRect(p[0] + u0, p[1] + edge * h - dy, scale, dy * 2);
+          }
+        }
+      }
       // A warm base softens close detail so moving ears remain readable.
       g.globalAlpha = 0.19;
       g.fillStyle = '#c6a552';
@@ -374,6 +462,8 @@
   // Close-up detail only. The caller supplies the already-visible poses.
   function drawCrops(g, xy, view, terrain, live, time) {
     if (!atlas || !wheat || view.ppm < 6) return;
+    // Animated stalks and chaff must stay off authored roads, bridges and the sea.
+    if (terrain.scenery) return;
     var scale = view.ppm,
       x0 = view.x0 - 2,
       z1 = view.z1 + 2,
@@ -485,6 +575,7 @@
         z1: Math.max(f.z, f.z2) + f.w + 9
       };
     var r = f.hw != null ? Math.sqrt(f.hw * f.hw + f.hd * f.hd) + 3 : (f.r || 1) * 1.5 + 3;
+    r += 3 * Math.max(0, Math.abs(cast[0]) - 1);
     return { x0: f.x - r, x1: f.x + r, z0: f.z - r, z1: f.z + r };
   }
 
@@ -503,7 +594,64 @@
       (f.type === 'wall' && (f.h || 1) < 1)
     );
   }
-  function paintRegion(g, xy, scale, region, features, roads, w, h, layer) {
+  // Stable samples along the centreline keep shoulder erosion and tread marks aligned across tiles.
+  function shoulders(g, xy, scale, rd, region, index) {
+    if (scale < 2 || !climate || !climate.enabled) return;
+    var wet = ['rain', 'storm'].includes(climate.options.weather);
+    var snow = climate.options.season === 'winter';
+    var radius = rd.w * 0.5;
+    g.save();
+    for (var i = 1; i < rd.pts.length; i++) {
+      var a = rd.pts[i - 1],
+        b = rd.pts[i],
+        dx = b[0] - a[0],
+        dz = b[1] - a[1];
+      var len = Math.hypot(dx, dz);
+      if (!len) continue;
+      dx /= len;
+      dz /= len;
+      var step = scale < 6 ? 0.8 : 0.26;
+      for (var q = 0; q * step < len; q++) {
+        var u = step * q,
+          x = a[0] + dx * u,
+          z = a[1] + dz * u;
+        if (
+          x < region.x0 - radius - 4 ||
+          x > region.x1 + radius + 4 ||
+          z < region.z0 - radius - 4 ||
+          z > region.z1 + radius + 4
+        )
+          continue;
+        var p = xy(x, z),
+          wave = x * 0.83 + z * 0.59 + index;
+        g.save();
+        g.translate(p[0], p[1]);
+        g.rotate(-Math.atan2(dz, dx));
+        g.scale(scale, scale);
+        for (var side = -1; side <= 1; side += 2) {
+          var jitter = Math.sin(wave * 13 + side * 72);
+          var offset = side * (radius + 0.43 * Math.sin(wave + side) + 0.21 * jitter);
+          g.fillStyle = snow ? '#d4dde857' : jitter > 0 ? '#47392640' : '#9a865643';
+          g.beginPath();
+          g.ellipse(0, offset, step * 1.9, 0.42 + jitter * 0.24, jitter * 0.31, 0, Math.PI * 2);
+          g.fill();
+          var rut = side * rd.w * 0.22 + 0.038 * Math.sin(wave);
+          g.fillStyle = wet ? '#241b1685' : '#35251542';
+          g.fillRect(0, rut - 0.13, step, 0.26);
+          if (scale >= 6) {
+            g.fillStyle = wet ? '#c6d4d676' : '#c4ac766e';
+            g.fillRect(0, rut + 0.13, step, 0.037);
+            g.fillStyle = '#30241788';
+            g.fillRect(0, rut - 0.105, 0.064, 0.21);
+          }
+        }
+        g.restore();
+      }
+    }
+    g.restore();
+  }
+
+  function paintRegion(g, xy, scale, region, features, roads, w, h, layer, scenery) {
     roads = roads || [];
     var GROUND = layer !== 'over',
       OVER = layer !== 'ground';
@@ -680,7 +828,13 @@
             }
           }
       g.globalAlpha = 1;
-      if (atlas && wheat) grain(g, xy, scale, features, roads, region);
+      var biome = roads.length && roads[0].region;
+      if (atlas && wheat && !biome) grain(g, xy, scale, features, roads, region);
+      if (climate) climate.meadow(g, xy, scale, region, w, h);
+      if (biome && biome !== 'urban' && climate && climate.relief)
+        climate.relief(g, xy, scale, region, w, h, biome);
+      if (scenery && scenery.urban && climate && climate.courts)
+        climate.courts(g, xy, scale, region, scenery);
       /* Dirt roads: a worn verge, a packed bed, two wheel ruts and the odd
        puddle-dark patch. Drawn under everything else. */
       roads.forEach(function (rd, ri) {
@@ -728,6 +882,7 @@
           for (var q2 = 1; q2 < off.length; q2++) g.lineTo(off[q2][0], off[q2][1]);
           g.stroke();
         }
+        shoulders(g, xy, scale, rd, region, ri);
         for (var pd = 0; pd < pts.length; pd += 3) {
           var pp = pts[pd],
             jx = (rnd() - 0.5) * wpx * 0.5,
@@ -790,7 +945,7 @@
         h = hull(
           foot.concat(
             foot.map(function (p) {
-              return [p[0] + len, p[1] + len];
+              return [p[0] + len * cast[0], p[1] + len * cast[1]];
             })
           )
         );
@@ -824,8 +979,86 @@
       }
     }
     function drawRect(f) {
-      if (f.type === 'floor') {
+      if (f.frontage) {
         rectFrame(f, 0, function (hw, hd) {
+          // Pale stone coping, dark mortar and squared end piers.
+          g.fillStyle = '#393832';
+          g.fillRect(-hw, -hd, hw * 2, hd * 2);
+          g.fillStyle = '#b9ae96';
+          g.fillRect(-hw, -hd, 2 * hw, hd * 1.54);
+          if (scale < 4) return;
+          var count = Math.max(2, Math.round((hw * 2) / scale / 0.85)),
+            span = (2 * hw) / count;
+          for (var i = 0; i < count; i++) {
+            g.fillStyle = ['#b7ad99', '#c5b89c', '#a79f8f', '#c3beae'][i % 4];
+            g.fillRect(-hw + i * span, -hd, span * 0.94, 1.53 * hd);
+            g.fillStyle = '#f3ead5';
+            g.fillRect(-hw + i * span, -hd, span * 0.94, 0.21 * hd);
+            g.fillStyle = '#45423c';
+            g.fillRect(-hw + (i + 0.94) * span, -hd, span * 0.06, hd * 1.54);
+          }
+          for (var side of [-1, 1]) {
+            var x = side * (hw - hd);
+            g.fillStyle = '#665f52';
+            g.fillRect(x - hd, -hd, 2 * hd, 2 * hd);
+            g.fillStyle = '#d3c9b2';
+            g.fillRect(x - hd * 0.83, -hd * 0.94, hd * 1.66, hd * 1.6);
+          }
+        });
+      } else if (
+        roads[0] &&
+        roads[0].region === 'urban' &&
+        scale < 8 &&
+        (f.type === 'floor' || f.type === 'bwall' || f.type === 'sill')
+      ) {
+        rectFrame(f, 0, function (hw, hd) {
+          g.fillStyle = f.type === 'floor' ? '#806955' : '#584a41';
+          g.fillRect(-hw, -hd, hw * 2, hd * 2);
+        });
+      } else if (f.parked || f.bench) {
+        rectFrame(f, 0, function (hw, hd) {
+          g.scale(hw, hd);
+          g.fillStyle = '#282724';
+          if (f.bench) {
+            g.fillRect(-0.79, -1, 0.14, 2);
+            g.fillRect(0.65, -1, 0.14, 2);
+            for (var i = 0; i < 4; i++) {
+              g.fillStyle = i === 3 ? '#59341d' : '#926343';
+              g.fillRect(-1, -1 + i * 0.5, 2, 0.4);
+            }
+            return;
+          }
+          var paint = ['#423731', '#4c5c5c', '#434845', '#643d35'][f.parked - 1];
+          for (var end of [-1, 1]) {
+            g.fillStyle = '#252627';
+            g.fillRect(-1, end * 0.62 - 0.16, 2, 0.32);
+            g.fillStyle = '#c0b7a3';
+            g.fillRect(-0.8, end * 0.95 - 0.05, 1.6, 0.1);
+          }
+          function panel(w, y, h, r, color) {
+            g.fillStyle = color;
+            g.beginPath();
+            g.roundRect(-w, y, 2 * w, h, r);
+            g.fill();
+          }
+          panel(0.92, -0.94, 1.88, 0.28, paint);
+          panel(0.74, -0.54, 1.23, 0.18, '#242b2c');
+          panel(0.63, -0.49, 0.21, 0.07, '#819295');
+          panel(0.61, 0.42, 0.2, 0.09, '#637377');
+          panel(0.67, -0.31, 0.8, 0.12, paint);
+          g.fillStyle = '#f1deaf';
+          for (var side of [-1, 1]) g.fillRect(0.64 * side - 0.1, -0.92, 0.2, 0.1);
+          g.fillStyle = '#ffffff38';
+          g.fillRect(-0.54, -0.25, 0.06, 0.63);
+          g.fillRect(0, -0.9, 0.035, 0.33);
+        });
+      } else if (f.skin != null && climate && (f.skin < 16 ? climate.townReady() : climate.portReady())) {
+        rectFrame(f, 0, function (hw, hd) {
+          climate.prop(g, f.skin, -hw, -hd, hw * 2, hd * 2);
+        });
+      } else if (f.type === 'floor') {
+        rectFrame(f, 0, function (hw, hd) {
+          if (f.kind !== 'shed' && regional(g, 6, -hw, -hd, hw * 2, hd * 2)) return;
           if (atlas && village) {
             var rows = Math.max(1, Math.round(hd / Math.max(1, hw * 0.18))),
               height = (2 * hd) / rows;
@@ -946,11 +1179,39 @@
         if (f.type === 'floor') drawRect(f);
         continue;
       }
+      if (f.regional != null && regions) {
+        g.save();
+        var key = 'region' + f.regional;
+        if (!silhouettes[key]) {
+          var shadow = document.createElement('canvas');
+          shadow.width = shadow.height = 144;
+          var shade = shadow.getContext('2d');
+          regional(shade, f.regional, 0, 0, 144, 144);
+          shade.globalCompositeOperation = 'source-in';
+          shade.fillStyle = '#101a16';
+          shade.fillRect(0, 0, 144, 144);
+          silhouettes[key] = shadow;
+        }
+        var offset = scale * Math.min(1.6, f.h / 5);
+        g.globalAlpha = 0.34;
+        g.translate(p[0] + cast[0] * offset, p[1] + cast[1] * offset);
+        if (f.regional !== 3) g.rotate(f.x * 3.41 + f.z);
+        g.drawImage(silhouettes[key], -r, -r, 2 * r, 2 * r);
+        g.restore();
+        g.save();
+        g.translate(p[0], p[1]);
+        if (f.regional !== 3) g.rotate(f.x * 3.41 + f.z);
+        regional(g, f.regional, -r, -r, 2 * r, 2 * r);
+        g.restore();
+        continue;
+      }
+      if (f.skin != null && climate && climate.prop(g, f.skin, p[0] - r, p[1] - r, r * 2, r * 2)) continue;
       if (atlas && f.type === 'hedge') {
         var tall = f.h >= 4,
           crown = tall ? ['oak', 'ash', 'spruce'][Math.floor(rnd() * 3)] : rnd() < 0.5 ? 'thorn' : 'bramble',
           reach = r * 1.09;
-        foliageShadow(g, crown, p[0] - reach + scale, p[1] - reach + 1.4 * scale, reach * 2);
+        species.set(f, crown);
+        foliageShadow(g, crown, p[0] - reach + cast[0] * scale, p[1] - reach + cast[1] * scale, reach * 2);
         stamp(g, crown, p[0] - reach, p[1] - reach, reach * 2, reach * 2);
         continue;
       }
@@ -1139,7 +1400,7 @@
      lab's low-resolution backdrop under tiles that are still painting). */
   function painter() {
     var cache, key;
-    return function (ctx, viewXy, viewScale, features, size, ratio, roads) {
+    return function (ctx, viewXy, viewScale, features, size, ratio, roads, scenery) {
       var k = ratio || 1,
         scale = viewScale * k;
       var nextKey =
@@ -1169,7 +1430,9 @@
           features,
           roads,
           cache.width,
-          cache.height
+          cache.height,
+          undefined,
+          scenery
         );
         key = nextKey;
       }
@@ -1183,7 +1446,7 @@
      zoom and only what is on screen is ever painted. A low-resolution
      picture of the whole map sits underneath while new tiles paint (at most
      two per frame, so panning never stalls). */
-  function tiles(features, size, roads) {
+  function tiles(features, size, roads, scenery) {
     var TILE = 512,
       MAX = 112, // tiles of both layers together
       cache = new Map(),
@@ -1191,6 +1454,11 @@
       paintedAtlas = atlas,
       paintedGround = ground,
       paintedVillage = village,
+      paintedRegions = regions,
+      paintedSand = climate && climate.sandReady(),
+      paintedPort = climate && climate.portReady(),
+      paintedTown = climate && climate.townReady(),
+      paintedSurface = climate && climate.surfaceReady(),
       paintedWheat = wheat,
       overviewScale = Math.min(2, 2048 / size);
     function getOverview(layer) {
@@ -1208,7 +1476,8 @@
         roads,
         overview.width,
         overview.height,
-        layer
+        layer,
+        scenery
       );
       return overview;
     }
@@ -1229,7 +1498,8 @@
         roads,
         TILE,
         TILE,
-        layer
+        layer,
+        scenery
       );
       return c;
     }
@@ -1242,6 +1512,11 @@
         paintedAtlas !== atlas ||
         paintedGround !== ground ||
         paintedVillage !== village ||
+        paintedRegions !== regions ||
+        paintedSand !== (climate && climate.sandReady()) ||
+        paintedPort !== (climate && climate.portReady()) ||
+        paintedTown !== (climate && climate.townReady()) ||
+        paintedSurface !== (climate && climate.surfaceReady()) ||
         paintedWheat !== wheat
       ) {
         cache.clear();
@@ -1249,6 +1524,11 @@
         paintedAtlas = atlas;
         paintedGround = ground;
         paintedVillage = village;
+        paintedRegions = regions;
+        paintedSand = climate && climate.sandReady();
+        paintedPort = climate && climate.portReady();
+        paintedTown = climate && climate.townReady();
+        paintedSurface = climate && climate.surfaceReady();
         paintedWheat = wheat;
       }
       if (!layer) {
@@ -1328,8 +1608,78 @@
     return { draw: draw };
   }
 
+  // Move the outer crown over its anchored trunk and shadow.
+  var copses = new WeakMap(),
+    species = new WeakMap();
+  function breeze(g, xy, view, terrain, time) {
+    if (!atlas || !climate || view.ppm < (climate.mobile ? 11 : 6)) return;
+    var list = copses.get(terrain.features);
+    if (!list || list.count !== terrain.features.length) {
+      list = terrain.features.filter(function (f) {
+        return f.type === 'hedge';
+      });
+      list.count = terrain.features.length;
+      copses.set(terrain.features, list);
+    }
+    var wind = climate.options.weather === 'storm' ? 1.8 : 1;
+    var winter = climate.options.season === 'winter';
+    var fall = climate.options.season === 'autumn';
+    var s = view.ppm;
+    g.save();
+    for (var i = 0; i < list.length; i++) {
+      var f = list[i];
+      if (
+        f.x + f.r < view.x0 ||
+        f.z - f.r > view.z1 ||
+        f.x - f.r > view.x0 + view.w / s ||
+        f.z + f.r < view.z1 - view.h / s
+      )
+        continue;
+      var p = xy(f.x, f.z);
+      var gust = time * 2.2 - f.x * 0.41 - f.z * 0.17;
+      var span = f.r * 1.09 * s;
+      var shift = s * Math.min(0.18, f.r * 0.05) * wind * Math.sin(gust);
+      var lift = shift * 0.32 + 0.025 * s * Math.cos(1.9 * gust);
+      g.globalAlpha = 0.84;
+      if (f.regional != null && regions) {
+        g.save();
+        g.translate(p[0] + shift, p[1] + lift);
+        g.rotate(f.x * 3.41 + f.z);
+        regional(g, f.regional, -f.r * s, -f.r * s, 2 * f.r * s, 2 * f.r * s);
+        g.restore();
+        continue;
+      }
+      if (f.skin === 23)
+        climate.prop(g, 23, p[0] - f.r * s + shift, p[1] - f.r * s + lift, 2 * f.r * s, 2 * f.r * s);
+      else if (species.has(f))
+        stamp(g, species.get(f), p[0] - span + shift, p[1] - span + lift, span * 2, span * 2);
+      for (var k = 0; k < (climate.mobile ? 4 : 17); k++) {
+        var a = k * 2.4 + f.x,
+          r = (0.27 + 0.046 * (k % 10)) * f.r;
+        var tilt = Math.sin(gust + 0.49 * r + Math.sin(a)) * wind;
+        var x = p[0] + s * (Math.cos(a) * r + tilt * 0.13);
+        var y = p[1] + s * (Math.sin(a) * r + tilt * 0.045);
+        g.globalAlpha = 0.095 + 0.036 * tilt;
+        g.fillStyle = k % 3 === 0 ? '#112310' : winter ? '#ffffff' : fall ? '#fbc471' : '#d0d67e';
+        g.beginPath();
+        for (var j = 0; j < 6; j++) {
+          var lx = x + s * Math.cos(3.8 * j) * 0.17;
+          var ly = y + s * Math.sin(3.8 * j) * 0.17;
+          g.moveTo(lx, ly);
+          g.ellipse(lx, ly, 0.13 * s, 0.055 * s, a + 0.6 * tilt, 0, Math.PI * 2);
+        }
+        g.fill();
+      }
+    }
+    g.restore();
+  }
+
   return {
+    breeze: breeze,
     drawCrops: drawCrops,
+    get furnished() {
+      return !!regions;
+    },
     roof: roof,
     masonry: masonry,
     painter: painter,

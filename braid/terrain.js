@@ -232,6 +232,7 @@
   function create(opts) {
     opts = opts || {};
     var features = opts.features || [];
+    var watercourse = opts.watercourse || null;
     var size = opts.size || 500;
     /* indoors:false: a house wall offers cover on whichever side faces
        away from the threat, outside included (men crouched in front of
@@ -548,6 +549,7 @@
       return out;
     }
     function free(x, z, margin) {
+      if (watercourse && watercourse.sea && z < watercourse.deepEdge + (margin || 0)) return false;
       if (x < 2 || z < 2 || x > size - 2 || z > size - 2) return false;
       var list = near(x, z);
       for (var k = 0; k < list.length; k++) {
@@ -571,6 +573,7 @@
     /* Does a straight walk from A to B hit a solid wall, hedge or building?
        Analytic (no sampling): rectangles by slab clip, circles by distance. */
     function segmentBlocked(ax, az, bx, bz, pad) {
+      if (watercourse && watercourse.sea && Math.min(az, bz) < watercourse.deepEdge + (pad || 0)) return true;
       var list = along(ax, az, bx, bz);
       for (var k = 0; k < list.length; k++) {
         var f = list[k];
@@ -836,6 +839,20 @@
     }
 
     function moveCost(x, z) {
+      if (watercourse) {
+        switch (watercourse.surface(x, z)) {
+          case 'deep':
+            return 0;
+          case 'surf':
+            return 0.66;
+          case 'sand':
+            return 0.89;
+          case 'ford':
+            return 0.49;
+          case 'deck':
+            return 1.1;
+        }
+      }
       var f = featureAt(x, z);
       if (!f) return onRoad(x, z) ? 1.1 : 1; // packed road beats ploughed field
       if (f.type === 'trench') return 0.78;
@@ -1240,13 +1257,13 @@
 
     var paint = Art.painter();
     function draw(ctx, xy, scale, ratio) {
-      paint(ctx, xy, scale, features, size, ratio, roads);
+      paint(ctx, xy, scale, features, size, ratio, roads, opts.scenery);
     }
     // Camera drawing: only the tiles in view, at the view's resolution.
     var tileSet = null;
     // layer: 'ground' or 'over' (see the art's paintRegion); both if omitted.
     function drawView(ctx, view, layer) {
-      if (!tileSet) tileSet = Art.tiles(features, size, roads);
+      if (!tileSet) tileSet = Art.tiles(features, size, roads, opts.scenery);
       tileSet.draw(ctx, view, layer);
     }
 
@@ -1256,6 +1273,8 @@
         return buildingAt(x, z);
       },
       drawView: drawView,
+      watercourse: watercourse,
+      scenery: opts.scenery || null,
       size: size,
       roads: roads,
       onRoad: onRoad,

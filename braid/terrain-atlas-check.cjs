@@ -24,15 +24,19 @@ async function test() {
   const images = {};
   for (const name of [
     'terrain-normandy',
+    'normandy-regions',
     'normandy-grass',
     'normandy-earth',
     'normandy-village',
-    'normandy-wheat'
+    'normandy-wheat',
+    'normandy-seasons'
   ])
     images[name + '.webp'] = await loadImage(require.resolve('./sprites/terrain/' + name + '.webp'));
   const pixels = createCanvas(1024, 1024);
   const ctx = pixels.getContext('2d');
   const requested = {};
+  let current;
+  const climateSrc = fs.readFileSync(require.resolve('./climate.js'), 'utf8');
   function setup(search) {
     const env = {
       location: { search },
@@ -56,7 +60,11 @@ async function test() {
         return image;
       }
     };
-    vm.runInNewContext(src, env);
+    env.URLSearchParams = URLSearchParams;
+    vm.createContext(env);
+    vm.runInContext(climateSrc, env);
+    current = env.BraidClimate;
+    vm.runInContext(src, env);
     return env.BraidTerrainArt;
   }
   const paint = (art, roads = []) => {
@@ -79,7 +87,7 @@ async function test() {
   requested['terrain-normandy.webp']();
   const original = paint(old);
   const art = setup('?terrainArt=normandy');
-  assert.deepEqual(paint(art), baseline);
+  assert.ok(paint(art).equals(baseline), 'baseline');
   const tiles = art.tiles(features, 64, []);
   const view = { x0: 0, z1: 64, w: 1024, h: 1024, ppm: 16 };
   function tiled() {
@@ -88,17 +96,17 @@ async function test() {
   }
   const before = tiled();
   requested['terrain-normandy.webp']();
-  assert.deepEqual(paint(art), original);
+  assert.ok(paint(art).equals(original), 'original');
   const atlasTiles = tiled();
   requested['normandy-earth.webp']();
-  assert.deepEqual(paint(art), original);
+  assert.ok(paint(art).equals(original), 'original');
   requested['normandy-grass.webp']();
   const after = tiled();
   assert.ok(!atlasTiles.equals(after));
   assert.ok(!before.equals(after), 'Cached tiles must refresh on load');
   const sample = paint(art);
   assert.ok(!baseline.equals(sample));
-  assert.deepEqual(paint(art), sample);
+  assert.ok(paint(art).equals(sample));
   assert.ok(!original.equals(sample));
   const roads = [
     {
@@ -182,8 +190,8 @@ async function test() {
   const xy = (x, z) => [x * 16, (64 - z) * 16];
   const env = vm.createContext({ ctx, xy, scale: 16, BraidTerrainArt: art });
   vm.runInContext(lab.slice(lab.indexOf('var roofAlpha ='), lab.indexOf('var shadowCanvas =')), env);
-  function scene(occupied) {
-    art.paintRegion(
+  function scene(occupied, renderer = art) {
+    renderer.paintRegion(
       ctx,
       xy,
       16,
@@ -278,10 +286,10 @@ async function test() {
   }
   const home = terrain.buildingAt(18, 46);
   assert.ok(!scene(true).equals(village));
-  assert.equal(env.roofAlpha.get(home), 0.925);
-  assert.equal(env.roofAlpha.get(terrain.buildingAt(54, 46)), 1);
+  assert.equal(env.roofAlpha.get(home).value, 0.925);
+  assert.equal(env.roofAlpha.get(terrain.buildingAt(54, 46)).value, 1);
   scene(false);
-  assert.ok(env.roofAlpha.get(home) > 0.925);
+  assert.ok(env.roofAlpha.get(home).value > 0.925);
   // A camera straddling the wheat edge. Use the real sprite stride cycle.
   const spriteEnv = vm.createContext({ document: { createElement: () => createCanvas(1, 1) } });
   vm.runInContext(fs.readFileSync(require.resolve('./sprites.js'), 'utf8'), spriteEnv);
@@ -415,6 +423,51 @@ async function test() {
   assert.ok(!scatter.equals(ruin(noDebris)));
   assert.deepEqual(ruin(art), scatter);
   if (process.env.DEBRIS_SAMPLE) fs.writeFileSync(process.env.DEBRIS_SAMPLE, scatter);
+  const seasons = new Set();
+  const preview = createCanvas(2048, 2304);
+  const sheet = preview.getContext('2d');
+  let index = 0;
+  for (const [season, light, weather, water] of [
+    ['spring', 'dawn', 'mist', 'river'],
+    ['summer', 'noon', 'clear', 'ocean'],
+    ['autumn', 'sunset', 'clear', 'inland'],
+    ['winter', 'dusk', 'snow', 'river'],
+    ['autumn', 'night', 'rain', 'inland'],
+    ['summer', 'dusk', 'storm', 'ocean']
+  ]) {
+    for (const key of Object.keys(requested)) delete requested[key];
+    const search = '?terrainArt=normandy&season=' + season + '&light=' + light + '&weather=' + weather + '&water=' + water;
+    const renderer = setup(search);
+    const climate = current;
+    for (const file of Object.keys(requested)) requested[file]();
+    env.BraidTerrainArt = renderer;
+    scene(false, renderer);
+    const background = createCanvas(1024, 1024);
+    background.getContext('2d').drawImage(pixels, 0, 0);
+    seasons.add(background.toDataURL('image/jpeg', 0.4));
+    if (process.env.SCENERY_DIR) fs.writeFileSync(process.env.SCENERY_DIR + '/' + index + '.jpg', background.toBuffer('image/jpeg', 94));
+    const edge = water === 'inland' ? 0 : 264;
+    function frame(time) {
+      ctx.clearRect(0, 0, 1024, 1024);
+      ctx.drawImage(background, 0, edge);
+      const north = (x, z) => [x * 16, (64 - z) * 16 + edge];
+      const before = ctx.getImageData(0, edge, 1024, 4).data;
+      climate.shore(ctx, north, { x0: 0, z1: 64 + edge / 16, ppm: 16, w: 1024 }, 64, time);
+      const after = ctx.getImageData(0, edge, 1024, 4).data;
+      assert.ok(before.every((v, i) => v === after[i]));
+      climate.atmosphere(ctx, 1024, 768, time, 1);
+      assert.equal(ctx.globalAlpha, 1);
+      return pixels.toBuffer('image/png');
+    }
+    const a = frame(5);
+    assert.ok(frame(5).equals(a), 'same clock gives identical scenery');
+    sheet.drawImage(pixels, 0, 0, 1024, 768, (index % 2) * 1024, Math.floor(index / 2) * 768, 1024, 768);
+    if (water !== 'inland' || weather === 'rain') assert.ok(!frame(7).equals(a));
+    index++;
+  }
+  assert.ok(seasons.size >= 4);
+  if (process.env.SCENERY_SAMPLE) fs.writeFileSync(process.env.SCENERY_SAMPLE, preview.toBuffer('image/png'));
+  console.log('Seasonal village, water boundary, weather motion and paused repeats passed');
   console.log('Debris toggle and repeat passed');
   console.log('Village textures, roof fade, neighbouring roof and restoration passed');
   console.log('Fallback, tile refresh and deterministic terrain rendering passed');
