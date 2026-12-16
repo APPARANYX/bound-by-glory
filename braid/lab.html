@@ -1090,6 +1090,12 @@
           <div id="briefLog"></div>
         </section>
         <section class="tab active" id="tab-metrics">
+          <label for="lensMode">Body camera</label>
+          <select id="lensMode">
+            <option value="player">Player only</option>
+            <option value="all">All views</option>
+            <option value="off">Off</option>
+          </select>
           <details id="climatePanel" hidden>
             <summary>Normandy scenery</summary>
             <div class="overlay-toggles" id="climateOptions"></div>
@@ -1313,7 +1319,8 @@
     <script src="audio.js?v=4"></script>
     <script src="field-traces.js?v=2"></script>
     <script src="combat-art.js?v=2"></script>
-    <script src="lab.js?v=81"></script>
+    <script src="camera.js?v=1"></script>
+    <script src="lab.js?v=82"></script>
     <script src="responsive-ui.js"></script>
     <script src="run-gesture.js?v=1"></script>
     <script src="mobile.js?v=23"></script>
