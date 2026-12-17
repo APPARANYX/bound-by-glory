@@ -9,6 +9,7 @@ const read = name => fs.readFileSync(require.resolve('./' + name + '.js'), 'utf8
 async function run() {
   const images = {};
   for (const asset of [
+    'normandy-woodland',
     'normandy-gardens',
     'normandy-cars',
     'normandy-spans',
@@ -31,6 +32,7 @@ async function run() {
   ]) {
     images[asset] = await loadImage(require.resolve('./sprites/terrain/' + asset + '.webp'));
   }
+  const woods = process.env.WOODLAND_SAMPLE;
   const city = process.env.CITY_SAMPLE;
   const chimney = process.env.CHIMNEY_SAMPLE;
   const beach = process.env.BEACH_SAMPLE;
@@ -44,14 +46,19 @@ async function run() {
   const regions = process.env.REGION_SAMPLE;
   const season = process.env.CHECK_SEASON;
   if (season) assert.ok(['winter', 'spring', 'summer', 'autumn'].includes(season));
-  const w = season ? 480 : city ? 640 : 1120,
-    h = season ? 336 : city ? 448 : 768;
+  const w = season ? 480 : city || woods ? 640 : 1120,
+    h = season ? 336 : city || woods ? 448 : 768;
   const sheet = createCanvas(w * 2, h * (season ? 2 : city ? 6 : 3));
   const lab = read('lab');
   let i = 0;
   const port = process.env.PORT_SAMPLE,
     blocks = process.env.BLOCK_SAMPLE;
   let originalCity;
+  const woodViews = [
+    [232, 258, 26, 'light=noon&season=summer'],
+    [232, 258, 26, 'light=dawn&season=autumn'],
+    [232, 258, 26, 'light=noon&season=winter&detail=mobile']
+  ].flatMap(([x, z, s, q]) => [0, 1].map(on => ['ardennes', x, z, s, q + '&undergrowth=' + on]));
   const cityViews = [
     [374, 359, 7.9, 'light=noon'],
     [148, 341, 48, 'light=noon'],
@@ -194,16 +201,18 @@ async function run() {
                                 ['port', 286, 144, 17, 'light=dawn'],
                                 ['port', 239, 77, 52, 'season=winter&weather=snow']
                               ]
-                            : city
-                              ? cityViews
-                              : [
-                                  ['crossing', 250, 250, 20, 'season=autumn&light=dawn'],
-                                  ['landing', 250, 55, 18, 'light=noon'],
-                                  ['station', 220, 251, 11, 'weather=rain'],
-                                  ['station', 247, 249, 26, 'light=sunset'],
-                                  ['crossing', 268, 270, 31, 'season=autumn&light=sunset'],
-                                  ['station', 198, 276, 29, 'light=noon']
-                                ]) {
+                            : woods
+                              ? woodViews
+                              : city
+                                ? cityViews
+                                : [
+                                    ['crossing', 250, 250, 20, 'season=autumn&light=dawn'],
+                                    ['landing', 250, 55, 18, 'light=noon'],
+                                    ['station', 220, 251, 11, 'weather=rain'],
+                                    ['station', 247, 249, 26, 'light=sunset'],
+                                    ['crossing', 268, 270, 31, 'season=autumn&light=sunset'],
+                                    ['station', 198, 276, 29, 'light=noon']
+                                  ]) {
     const canvas = createCanvas(w, h),
       ctx = canvas.getContext('2d');
     const xy = (a, b) => [w / 2 + (a - x) * scale, h / 2 + (z - b) * scale];
@@ -238,9 +247,11 @@ async function run() {
     vm.runInContext(read('climate'), env);
     vm.runInContext(read('terrain-art'), env);
     vm.runInContext(read('street-life'), env);
+    vm.runInContext(read('woodland'), env);
     vm.runInContext(lab.slice(lab.indexOf('var roofAlpha ='), lab.indexOf('var shadowCanvas =')), env);
     const art = env.BraidTerrainArt,
       climate = env.BraidClimate;
+    const floor = woods && i % 2 === 1 ? env.BraidWoodland(climate) : null;
     const dressing = env.BraidStreetLife(climate);
     const map = landscape(kind),
       terrain = Terrain.create(map);
@@ -277,6 +288,7 @@ async function run() {
       climate.course(ctx, xy, view, map, time);
       climate.district(ctx, xy, view, map, time);
       dressing.paint(ctx, xy, view, terrain, time);
+      if (floor) floor.paint(ctx, xy, view, terrain, time, trail);
       if (port) trail.paint(ctx, xy, view, time + 6);
       layer('over');
       art.breeze(ctx, xy, view, terrain, time);
@@ -379,7 +391,14 @@ async function run() {
     assert.ok(!frame.equals(fallback));
     assert.ok(frame.equals(paint(clock)), 'paused');
     sheet.getContext('2d').drawImage(canvas, (i % 2) * w, Math.floor(i / 2) * h);
-    if (city) {
+    if (woods) {
+      if (!floor) originalCity = frame;
+      else {
+        assert.ok(floor.ready());
+        assert.ok(!frame.equals(originalCity), 'woodland changes the rendered frame');
+      }
+      console.log(kind, settings, 'woodland preview passed');
+    } else if (city) {
       // A parked car may be the only object visible. Check the actual change at the same clock.
       if (i % 2 === 0) originalCity = frame;
       else assert.ok(!originalCity.equals(frame), 'city art replaces the original frame');
@@ -392,6 +411,7 @@ async function run() {
     await new Promise(resolve => setImmediate(resolve));
   }
   if (
+    woods ||
     city ||
     chimney ||
     beach ||
@@ -408,7 +428,8 @@ async function run() {
     process.env.LANDSCAPE_SAMPLE
   )
     fs.writeFileSync(
-      city ||
+      woods ||
+        city ||
         chimney ||
         beach ||
         garden ||
