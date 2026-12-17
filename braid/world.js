@@ -300,6 +300,9 @@
        his task's direction. On: also cover back over the ground he made in
        the last 4-8 s (his own track), on any task but a withdrawal. */
       rt.flags.trackBack = opts.trackBack !== false;
+      /* trackBackAside:false: trackBack sees only cover nearer his place of 4-8 s ago. On: also cover more than
+         3 m back along his own track that turns him back the way he came (soldier tactics undoesGround). */
+      rt.flags.trackBackAside = opts.trackBackAside !== false;
       /* settleSafe:false: a man lying down shuffles clear of a wall (settleProne)
        even into a live friendly grenade's 13 m. On: not into it. */
       var SETTLE_SAFE = opts.settleSafe !== false;
