@@ -50,7 +50,7 @@ jobs:
   preview:
     name: Upload branch preview
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 20
     env:
       WEB_ROOT: ${{ vars.BATTLE_WEB_ROOT || 'bound-by-glory' }}
     outputs:
@@ -179,7 +179,7 @@ jobs:
           contract_upload=''
           if [[ -f .preview/runtime-contract.php ]]; then contract_upload='put runtime-contract.php'; fi
           braid_upload=''
-          if [[ -d .preview/braid ]]; then braid_upload='mirror -R --delete --verbose=1 braid braid'; fi
+          if [[ -d .preview/braid ]]; then braid_upload='mirror -R --delete --parallel=6 --verbose=1 braid braid'; fi
           lftp -u "$FTP_USER","$FTP_PASSWORD" "$FTP_HOST" <<LFTP
           set cmd:fail-exit yes
           set net:max-retries 2
