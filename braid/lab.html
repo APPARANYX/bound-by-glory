@@ -872,10 +872,11 @@
         color: #ff9a7a;
       }
       /* Panels shown on the phone: the bottom edge holds the Map tools tab and the stick and Run sit on it,
-         so the line waits under the top tab until the eye button clears the screen. */
+         so the line waits near the top until the eye button clears the screen: below touch Exit
+         (html.mobile #touchExit, safe top + 52 px, about 34 px tall), never under it. */
       html.mobile .player-hud {
         position: fixed;
-        top: calc(var(--safe-top) + var(--tab) + 36px);
+        top: calc(var(--safe-top) + 92px);
         bottom: auto;
       }
       html.mobile.clean-screen .player-hud {
@@ -1385,7 +1386,7 @@
     <script src="field-traces.js?v=3"></script>
     <script src="combat-art.js?v=2"></script>
     <script src="woodland.js?v=1"></script>
-    <script src="lab.js?v=87"></script>
+    <script src="lab.js?v=88"></script>
     <script src="responsive-ui.js"></script>
     <script src="run-gesture.js?v=1"></script>
     <script src="mobile.js?v=27"></script>
