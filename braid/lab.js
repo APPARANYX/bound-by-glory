@@ -192,8 +192,11 @@
      onto a WebGL canvas under this one (which stays the input surface). Off (the default): Canvas2D as before. */
   var labCtx = ctx,
     GL = typeof BraidGL !== 'undefined' && BraidGL.ON ? BraidGL : null,
-    // Under FXAA small particles are drawn a little bigger so the smoothing does not wash them out (gl-layer).
-    FINE = (GL && GL.FINE) || 1;
+    // Under FXAA small particles are drawn a little bigger so the smoothing does not wash them out (gl-layer;
+    // the line weight slider changes it live).
+    fine = function () {
+      return (GL && GL.FINE) || 1;
+    };
   if (GL) GL.init(canvas);
   /* ---- camera ----
      The canvas is the size of the stage (any shape) and shows the map
@@ -1580,7 +1583,7 @@
             px = ep[0] + sx * along - sy * spread * reach * 0.6,
             py = ep[1] + sy * along + sx * spread * reach * 0.6;
           ctx.beginPath();
-          ctx.arc(px, py, Math.max(1, (big ? 0.16 : 0.11) * scale) * FINE, 0, Math.PI * 2);
+          ctx.arc(px, py, Math.max(1, (big ? 0.16 : 0.11) * scale) * fine(), 0, Math.PI * 2);
           ctx.fill();
         }
       }

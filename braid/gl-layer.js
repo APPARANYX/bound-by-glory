@@ -53,7 +53,15 @@
        before. ?webglFine=1 turns it off, ?webglFine=2 doubles. Text skips the FXAA pass (CRISP_TEXT): it is
        drawn on top of the smoothed picture, sharp; ?webglCrispText=0 smooths it with the rest. */
     fineFlag = /[?&]webglFine=([0-9.]+)(&|$)/.exec(search),
-    FINE = FXAA ? Math.max(1, Math.min(3, fineFlag ? +fineFlag[1] || 1 : 1.5)) : 1,
+    // The player's line weight setting (the slider in the header, kept per browser) unless the URL sets one.
+    fineStored = (function () {
+      try {
+        return +localStorage.getItem('braidLineWeight') || 0;
+      } catch (e) {
+        return 0;
+      }
+    })(),
+    FINE = FXAA ? clampFine(fineFlag ? +fineFlag[1] || 1 : fineStored || 1.5) : 1,
     CRISP_TEXT = FXAA && !/[?&]webglCrispText=0(&|$)/i.test(search),
     halfFlag = /[?&]webglHalf=(0|1|on|off|true|false)(&|$)/i.exec(search),
     HALF = halfFlag ? /^(1|on|true)$/i.test(halfFlag[1]) : touch,
@@ -361,6 +369,10 @@
   Pattern.prototype.setTransform = function (m) {
     this.m = m;
   };
+
+  function clampFine(v) {
+    return Math.max(1, Math.min(3, Math.round(v * 10) / 10));
+  }
 
   /* ---- pools ---- */
   var pools = { sprite: [], graphics: [], text: [] },
@@ -2001,7 +2013,20 @@
   return {
     ON: ON,
     HALF: HALF,
-    FINE: FINE,
+    get FINE() {
+      return FINE;
+    },
+    FXAA: FXAA,
+    /* The line weight slider: live, FXAA only (MSAA and AA off keep the widths of before), kept per browser.
+       Returns the weight in use. */
+    setFine: function (v) {
+      if (!FXAA) return FINE;
+      FINE = clampFine(+v || 1);
+      try {
+        localStorage.setItem('braidLineWeight', String(FINE));
+      } catch (e) {}
+      return FINE;
+    },
     init: init,
     begin: begin,
     end: end,

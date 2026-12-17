@@ -756,9 +756,37 @@
     anchor.insertAdjacentElement('afterend', lab);
   }
 
+  /* Line weight (Ivan 2026-12-17): under FXAA, how much heavier thin lines, rings and particles are drawn
+     (BraidGL FINE, 1 = as drawn, default 1.5). Live, kept per browser; shown only with Pixi FXAA, since MSAA
+     and AA off keep the widths of before. */
+  function addLineWeight() {
+    var GL = typeof BraidGL !== 'undefined' ? BraidGL : null,
+      anchor = el('renderMode');
+    if (!GL || !GL.ON || !GL.FXAA || !GL.setFine || !anchor || el('lineWeight')) return;
+    var lab = document.createElement('label'),
+      input = document.createElement('input'),
+      out = document.createElement('span');
+    input.type = 'range';
+    input.id = 'lineWeight';
+    input.min = '1';
+    input.max = '2.5';
+    input.step = '0.1';
+    input.value = String(GL.FINE);
+    input.title = 'How much heavier thin lines, rings and particles are drawn under FXAA';
+    out.textContent = (+GL.FINE).toFixed(1) + 'x';
+    input.addEventListener('input', function () {
+      out.textContent = GL.setFine(input.value).toFixed(1) + 'x';
+    });
+    lab.appendChild(document.createTextNode('lines '));
+    lab.appendChild(input);
+    lab.appendChild(out);
+    anchor.parentNode.insertAdjacentElement('afterend', lab);
+  }
+
   function boot() {
     addButton();
     addRenderSelect();
+    addLineWeight();
     // After lab.js has wired its controls.
     setTimeout(resume, 500);
   }

@@ -129,6 +129,12 @@ assert.equal(setup('?webgl=1&webglAA=msaa', false).stats().fine, 1);
 assert.equal(setup('?webgl=1&webglAA=0', false).stats().fine, 1);
 assert.equal(setup('?webgl=1&webglFine=1', false).stats().fine, 1);
 assert.equal(setup('?webgl=1&webglCrispText=0', false).stats().crispText, false);
+// The line weight slider: live under FXAA, clamped 1-3; MSAA keeps 1.
+const slid = setup('?webgl=1', false);
+assert.equal(slid.setFine(2), 2);
+assert.equal(slid.FINE, 2);
+assert.equal(slid.setFine(9), 3);
+assert.equal(setup('?webgl=1&webglAA=msaa', false).setFine(2), 1);
 const full = setup('?webgl=1&webglHalf=0&webglAA=1', true);
 assert(!full.HALF && full.stats().antialias);
 console.log(
