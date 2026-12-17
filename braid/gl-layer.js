@@ -1180,7 +1180,10 @@
       };
     });
     var h = GRAD_SIZE / 2;
-    if (kind === 'R' && RADIAL_FIX) {
+    /* Pixi's own ramp floods its texture with the last stop's colour, which is harmless when that stop is
+       clear (smoke, glows, the hit flash all match Canvas2D): only a ramp ending in colour (a vignette) needs
+       the Canvas2D-painted one, which costs more to make (Kit, #1049). */
+    if (kind === 'R' && RADIAL_FIX && list.length && list[list.length - 1].c[1] > 0) {
       g = radialRamp(list, ix, iy, ir);
       if (g) {
         stats.gradients++;
