@@ -3749,6 +3749,7 @@
   "scripts/probes/braid-fog-check.js",
   "scripts/probes/braid-fog-edge.cjs",
   "scripts/probes/braid-foundation-audit.js",
+  "scripts/probes/braid-hud-line-browser.mjs",
   "scripts/probes/braid-intention-check.js",
   "scripts/probes/braid-medic-check.js",
   "scripts/probes/braid-offflag-replay.js",
