@@ -30,6 +30,204 @@
   ];
   var SCENES = ['map fit', 'map 8x panning', 'player walking'];
 
+  /* Why a screen came out grey (Ivan 2026-12-17: "find the cause of the grey screen too?"). Collected from page
+     load (this script is not deferred, so it runs before the Lab's own scripts): page errors and rejected
+     promises, console errors and warnings, files that failed to load, lost WebGL contexts, and every canvas the
+     page makes (weakly held, so this does not keep them alive) to add up canvas memory. iOS Safari stops drawing
+     a 2D canvas once all canvases together pass its canvas memory limit, and says so only in its own console. */
+  var diag = { errors: [], failed: [], lost: 0, canvases: [] };
+  function note(list, text) {
+    text = String(text).slice(0, 200);
+    if (list.length < 25 && list.indexOf(text) < 0) list.push(text);
+  }
+  // Only while a test is running (each setting reloads the page, so this is in place from load), so a normal
+  // Lab page is left alone.
+  var benchRunning = (function () {
+    try {
+      var p = JSON.parse(sessionStorage.getItem(KEY) || 'null');
+      return !!(p && p.running);
+    } catch (e) {
+      return false;
+    }
+  })();
+  if (benchRunning) {
+    window.addEventListener(
+      'error',
+      function (e) {
+        var t = e.target;
+        if (t && t !== window && (t.src || t.href))
+          note(diag.failed, (t.tagName || '') + ' ' + (t.src || t.href));
+        else
+          note(
+            diag.errors,
+            'error: ' + (e.message || e) + (e.filename ? ' @ ' + e.filename + ':' + e.lineno : '')
+          );
+      },
+      true
+    );
+    window.addEventListener('unhandledrejection', function (e) {
+      var r = e.reason;
+      note(diag.errors, 'rejected: ' + ((r && (r.message || r.stack)) || r));
+    });
+    window.addEventListener(
+      'webglcontextlost',
+      function () {
+        diag.lost++;
+      },
+      true
+    );
+    // groupCollapsed: PixiJS puts its deprecation warnings' text there and the stack in a warn after it.
+    ['error', 'warn', 'groupCollapsed'].forEach(function (lvl) {
+      var orig = console[lvl];
+      if (!orig) return;
+      console[lvl] = function () {
+        try {
+          var text = Array.prototype.filter
+            .call(arguments, function (a) {
+              return !(typeof a === 'string' && /^[a-z-]+:[^;]*;/.test(a)); // %c style strings
+            })
+            .map(function (a) {
+              return a && a.message ? a.message : typeof a === 'object' ? safeJson(a) : String(a);
+            })
+            .join(' ')
+            .replace(/%[cs]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+          // A bare stack trace says nothing on its own.
+          if (text && !/^at /.test(text))
+            note(diag.errors, (lvl === 'error' ? 'error' : 'warn') + ': ' + text);
+        } catch (e) {}
+        return orig.apply(console, arguments);
+      };
+    });
+    function safeJson(a) {
+      try {
+        return JSON.stringify(a);
+      } catch (e) {
+        return String(a);
+      }
+    }
+    // Images made in script (new Image) are not in the page, so their load errors never reach window: watch
+    // each src as it is set. Fetches (Pixi loads KTX2 that way) by their status.
+    try {
+      var srcProp = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+      Object.defineProperty(HTMLImageElement.prototype, 'src', {
+        configurable: true,
+        enumerable: srcProp.enumerable,
+        get: srcProp.get,
+        set: function (v) {
+          if (!this.__benchWatch) {
+            this.__benchWatch = true;
+            this.addEventListener('error', function () {
+              note(diag.failed, 'IMG ' + this.src);
+            });
+          }
+          srcProp.set.call(this, v);
+        }
+      });
+    } catch (e) {}
+    if (window.fetch) {
+      var fetch0 = window.fetch;
+      window.fetch = function (input) {
+        var url = typeof input === 'string' ? input : (input && input.url) || String(input);
+        return fetch0.apply(this, arguments).then(
+          function (r) {
+            if (!r.ok) note(diag.failed, r.status + ' ' + url);
+            return r;
+          },
+          function (e) {
+            note(diag.failed, 'fetch failed (' + ((e && e.message) || e) + ') ' + url);
+            throw e;
+          }
+        );
+      };
+    }
+    if (typeof WeakRef === 'function') {
+      var make = document.createElement;
+      document.createElement = function (tag) {
+        var n = make.apply(document, arguments);
+        if (diag.canvases.length < 4000 && String(tag).toLowerCase() === 'canvas')
+          diag.canvases.push(new WeakRef(n));
+        return n;
+      };
+    }
+  }
+  // Failed loads by HTTP status, where the browser reports it (Safari does not; there the error event above has them).
+  function failedLoads() {
+    var out = diag.failed.slice();
+    try {
+      performance.getEntriesByType('resource').forEach(function (r) {
+        if (r.responseStatus >= 400) note(out, r.responseStatus + ' ' + r.name);
+      });
+    } catch (e) {}
+    return out;
+  }
+  function canvasMemory() {
+    var n = 0,
+      px = 0,
+      big = 0;
+    diag.canvases.forEach(function (w) {
+      var c = w.deref();
+      if (!c || !c.width) return;
+      n++;
+      px += c.width * c.height;
+      big = Math.max(big, c.width * c.height);
+    });
+    document.querySelectorAll('canvas').forEach(function (c) {
+      if (
+        diag.canvases.some(function (w) {
+          return w.deref() === c;
+        })
+      )
+        return;
+      n++;
+      px += c.width * c.height;
+      big = Math.max(big, c.width * c.height);
+    });
+    // 4 bytes a pixel.
+    return { canvases: n, MB: Math.round((px * 4) / 1048576), biggestMB: Math.round((big * 4) / 1048576) };
+  }
+  // Can the page still draw on a brand-new 2D canvas? If not, canvas memory is used up.
+  function freshCanvasDraws() {
+    try {
+      var c = document.createElement('canvas');
+      c.width = c.height = 2;
+      var g = c.getContext('2d');
+      if (!g) return false;
+      g.fillStyle = '#ff0000';
+      g.fillRect(0, 0, 2, 2);
+      return g.getImageData(0, 0, 1, 1).data[0] > 200;
+    } catch (e) {
+      return false;
+    }
+  }
+  function cause(src) {
+    var v = el('view'),
+      g = null;
+    try {
+      g = v && v.getContext('2d');
+    } catch (e) {}
+    return {
+      shown: src && src.className ? 'canvas.' + src.className : 'view',
+      view: v
+        ? v.width +
+          'x' +
+          v.height +
+          ' (css ' +
+          v.clientWidth +
+          'x' +
+          v.clientHeight +
+          ', dpr ' +
+          devicePixelRatio +
+          ')'
+        : 'none',
+      viewContextLost: g && g.isContextLost ? g.isContextLost() : 'n/a',
+      freshCanvasDraws: freshCanvasDraws(),
+      canvasMemory: canvasMemory(),
+      webglLost: diag.lost
+    };
+  }
+
   function load() {
     try {
       return JSON.parse(sessionStorage.getItem(KEY) || 'null');
@@ -115,7 +313,9 @@
       }
       var mean = sum / k,
         sd = Math.sqrt(Math.max(0, sq / k - mean * mean));
-      return { spread: +sd.toFixed(1), mean: Math.round(mean), blank: sd < FLAT };
+      var out = { spread: +sd.toFixed(1), mean: Math.round(mean), blank: sd < FLAT };
+      if (out.blank) out.cause = cause(src);
+      return out;
     } catch (e) {
       return { error: String((e && e.message) || e) };
     }
@@ -222,6 +422,10 @@
     key('keyup', 'w');
     var g2 = glStats(false);
     if (g2 && g2.unsupported && Object.keys(g2.unsupported).length) res.unsupported = g2.unsupported;
+    res.errors = diag.errors.slice();
+    res.failedLoads = failedLoads();
+    res.canvasMemory = canvasMemory();
+    if (diag.lost) res.webglLost = diag.lost;
     return res;
   }
 
@@ -250,6 +454,26 @@
     return info;
   }
 
+  function why(c) {
+    var w = [];
+    if (c.freshCanvasDraws === false) w.push('a new canvas cannot draw either: canvas memory used up');
+    if (c.viewContextLost === true) w.push('the view canvas lost its context');
+    if (c.webglLost) w.push('WebGL context lost ' + c.webglLost + 'x');
+    if (!w.length) w.push('no failure seen by the page');
+    return (
+      w.join('; ') +
+      ' (view ' +
+      c.view +
+      ', ' +
+      c.canvasMemory.canvases +
+      ' canvases ' +
+      c.canvasMemory.MB +
+      ' MB, showing ' +
+      c.shown +
+      ')'
+    );
+  }
+
   function report(plan) {
     var lines = ['BRAID Lab GPU test', 'When: ' + plan.started, 'Page: ' + plan.base, ''];
     var e = plan.env || {};
@@ -274,6 +498,7 @@
           lines.push(
             '   ' + (k + ':').padEnd(16) + ' BLANK SCREEN (nothing drawn: these times do not count)'
           );
+        if (s.screen && s.screen.cause) lines.push('   ' + ''.padEnd(16) + ' why: ' + why(s.screen.cause));
         lines.push(
           '   ' +
             (k + ':').padEnd(16) +
@@ -294,6 +519,23 @@
         );
       });
       if (r.unsupported) lines.push('   unsupported calls: ' + JSON.stringify(r.unsupported));
+      if (r.canvasMemory)
+        lines.push(
+          '   canvases: ' +
+            r.canvasMemory.canvases +
+            ', ' +
+            r.canvasMemory.MB +
+            ' MB (biggest ' +
+            r.canvasMemory.biggestMB +
+            ' MB)'
+        );
+      if (r.webglLost) lines.push('   WebGL context lost ' + r.webglLost + 'x');
+      (r.failedLoads || []).forEach(function (f) {
+        lines.push('   FAILED LOAD: ' + f);
+      });
+      (r.errors || []).forEach(function (e) {
+        lines.push('   ' + e);
+      });
       lines.push('');
     });
     lines.push('Raw:', JSON.stringify({ env: plan.env, results: plan.results }, null, 1));

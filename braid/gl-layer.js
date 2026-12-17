@@ -203,6 +203,8 @@
         e.state = 'failed';
         stats.ktx2.pending--;
         stats.ktx2.failed++;
+        // Say which file (the GPU test's report lists these): the WebP is drawn instead, or nothing for a stand-in.
+        console.warn('BraidGL: KTX2 sheet failed: ' + kurl);
       }
     );
     return e;
