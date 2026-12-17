@@ -293,13 +293,14 @@
       // frame), before the browser presents and clears it.
       if (gl && gl.on) src = document.querySelector('canvas.braid-gl');
       if (!src) src = el('view');
-      if (!src || !src.width) return null;
+      if (!src || !src.width) return unreadable('no battlefield canvas to sample', src);
       var n = 24,
         h = Math.max(1, Math.round((n * src.height) / src.width)),
         c = document.createElement('canvas');
       c.width = n;
       c.height = h;
       var g = c.getContext('2d');
+      if (!g) return unreadable('the sampling canvas got no 2D context', src);
       g.drawImage(src, 0, 0, n, h);
       var d = g.getImageData(0, 0, n, h).data,
         sum = 0,
@@ -317,8 +318,19 @@
       if (out.blank) out.cause = cause(src);
       return out;
     } catch (e) {
-      return { error: String((e && e.message) || e) };
+      return unreadable('could not read the screen: ' + String((e && e.message) || e), src);
     }
+  }
+  // The screen could not be sampled at all: neither a confirmed picture nor a confirmed blank, and the times
+  // do not count either way. Keep whatever diagnostics can still be gathered.
+  function unreadable(reason, src) {
+    var out = { unreadable: true, error: reason };
+    try {
+      out.cause = cause(src);
+    } catch (e) {
+      out.causeError = String((e && e.message) || e);
+    }
+    return out;
   }
 
   // Frame intervals over ms, by requestAnimationFrame.
@@ -456,7 +468,8 @@
 
   function why(c) {
     var w = [];
-    if (c.freshCanvasDraws === false) w.push('a new canvas cannot draw either: canvas memory used up');
+    if (c.freshCanvasDraws === false)
+      w.push('a new canvas cannot draw either (a clue to canvas memory running out, not proof)');
     if (c.viewContextLost === true) w.push('the view canvas lost its context');
     if (c.webglLost) w.push('WebGL context lost ' + c.webglLost + 'x');
     if (!w.length) w.push('no failure seen by the page');
@@ -498,10 +511,21 @@
           lines.push(
             '   ' + (k + ':').padEnd(16) + ' BLANK SCREEN (nothing drawn: these times do not count)'
           );
+        if (s.screen && s.screen.unreadable)
+          lines.push(
+            '   ' +
+              (k + ':').padEnd(16) +
+              ' UNREADABLE SCREEN (' +
+              s.screen.error +
+              '; not checked for blank: these times do not count)'
+          );
+        if (s.screen && s.screen.causeError)
+          lines.push('   ' + ''.padEnd(16) + ' why: unavailable (' + s.screen.causeError + ')');
         if (s.screen && s.screen.cause) lines.push('   ' + ''.padEnd(16) + ' why: ' + why(s.screen.cause));
         lines.push(
           '   ' +
             (k + ':').padEnd(16) +
+            (s.screen && (s.screen.blank || s.screen.unreadable) ? ' [NOT COUNTED]' : '') +
             ' median ' +
             s.medianMs +
             ' / p95 ' +
