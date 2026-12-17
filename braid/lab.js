@@ -1420,7 +1420,9 @@
       ctx.restore();
     }
     var sceneryTime = b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator));
+    if (ctx.braidPhase) ctx.braidPhase('ground');
     tiles('ground');
+    if (ctx.braidPhase) ctx.braidPhase('scenery');
     if (scenery) {
       if (b.terrain.watercourse) scenery.course(ctx, xy, tileView, b.terrain, sceneryTime);
       else scenery.shore(ctx, xy, tileView, MAP, sceneryTime);
@@ -1433,7 +1435,9 @@
     if (combatArt) combatArt.strikes(ctx, b, xy, tileView, fps ? fpsSees : null, false);
     drawMarks(b);
     drawPools(b);
+    if (ctx.braidPhase) ctx.braidPhase('over');
     tiles('over');
+    if (ctx.braidPhase) ctx.braidPhase('');
     if (traces && !scenery.still) BraidTerrainArt.breeze(ctx, xy, tileView, b.terrain, sceneryTime);
     for (var o = 0; !clean && o < b.objectives.length; o++) {
       var ob = b.objectives[o];
@@ -1696,7 +1700,9 @@
       liveList,
       b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator))
     );
+    if (ctx.braidPhase) ctx.braidPhase('shadows');
     drawShadows(b, deadList, liveList);
+    if (ctx.braidPhase) ctx.braidPhase('fallen');
     // fogMemory: the dead and the men down he remembers, where he saw them, dimmed.
     for (var mr = 0; mr < memList.length; mr++) {
       var rb = memList[mr];
@@ -1728,7 +1734,9 @@
         drawSpotted(mem.tr, mem.flutterAt[body.id] || pose, 1 - made, fl);
         ctx.globalAlpha = made;
       }
+      if (ctx.braidPhase) ctx.braidPhase('actor:' + body.id);
       if (made > 0) BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
+      if (ctx.braidPhase) ctx.braidPhase('');
       ctx.globalAlpha = 1;
       if (clean) continue;
       if (body.downed) {
@@ -1770,9 +1778,12 @@
         ctx.fillRect(bp[0] - 7, bp[1] + 11, 14 * Math.max(0, body.hp / (body.maxHp || 100)), 2);
       }
     }
+    if (ctx.braidPhase) ctx.braidPhase('');
     if (fps && FOG_SHADE) drawFogShade(b);
     else if (fps && HOUSE_SHADOW) drawHouseShadows(b);
+    if (ctx.braidPhase) ctx.braidPhase('roofs');
     drawBuildingTops(b, liveList, sceneryTime, tileView);
+    if (ctx.braidPhase) ctx.braidPhase('');
     if (combatArt) combatArt.strikes(ctx, b, xy, tileView, fps ? fpsSees : null, true);
     if (!scenery || (scenery.options.light !== 'night' && scenery.options.weather === 'clear'))
       drawDaylight(sceneryTime);
@@ -2084,6 +2095,7 @@
       sh = Math.min(canvas.height, y0 + n) - sy;
     if (sw <= 0 || sh <= 0) return;
     var src = sceneSrc(spotCanvas, g, x0, y0, n, sx, sy, sw, sh);
+    if (GL && GL.shaderWarp(src, cx, cy, R, [a, t, 0, 0], [R / n, SPOT_BULGE, SPOT_RIPPLE, SPOT_RINGS])) return;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (var i = 0; i < SPOT_RINGS; i++) {
@@ -2241,6 +2253,7 @@
       sh = Math.min(canvas.height, y0 + n) - sy;
     if (sw <= 0 || sh <= 0) return;
     var src = sceneSrc(blastCanvas, g, x0, y0, n, sx, sy, sw, sh);
+    if (GL && GL.shaderWarp(src, cx, cy, R, [amp, front / R, band / R, 1], [R / n, 0, 0, 0])) return;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (var i = 0; i < BLAST_RINGS; i++) {
@@ -2395,6 +2408,7 @@
   }
   // src blurred by about r of its own pixels into dst (same size), by way of tmp.
   function blurLow(src, tmp, dst, r) {
+    if (GL && GL.shaderBlur(src, tmp, dst, r)) return dst;
     var taps = Math.max(1, Math.min(8, Math.ceil(r))),
       stepPx = r / taps,
       n = taps * 2 + 1;

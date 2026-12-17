@@ -8,7 +8,8 @@
  * curves, rects; nonzero and evenodd), fills, strokes with dashes, clip, text, drawImage and the blend modes
  * (lighter, screen, multiply, saturation, soft-light, destination-out...). Each call becomes a pooled Pixi
  * Sprite, Graphics or Text in draw order, rebuilt every frame (immediate mode). The painters are not
- * rewritten: the same code draws, Pixi rasterises.
+ * rewritten: the same code draws, Pixi rasterises. The retained preview keeps sprite runs inside
+ * named phases and reuses the painted prefix on scene reads. webglRetained=0 restores the original path.
  *
  * What stays Canvas2D: painting done once into offscreen canvases (ground tiles, the painted scenery, the
  * procedural figures, the effect masks). Those canvases become textures; a canvas drawn on again is uploaded
@@ -16,7 +17,7 @@
  * fog shade, dug-in, spotted shimmer, blast warp) get it from Pixi (snapshot) at the resolution they use.
  *
  * Memory (Ivan 2026-12-17, the page reset on iPhone when play started): the baked men load as KTX2 only (their
- * WebP is never fetched or decoded under ?webgl=1), the half-size phone set (.m.ktx2) on touch devices, the
+ * WebP is never fetched or decoded under ?webgl=1), the half-size set with webglHalf=1, the
  * ground tiles' canvases are emptied once on the GPU and their textures freed when the tile cache drops them,
  * and Pixi's own texture GC is off (it would re-upload from an emptied canvas).
  *
@@ -30,10 +31,14 @@
     ON = /[?&]webgl=(1|on|true)(&|$)/i.test(search),
     // ?webglKtx=0: the baked sheets as plain WebP textures (to weigh KTX2 alone).
     KTX = !/[?&]webglKtx=(0|off|false)(&|$)/i.test(search),
+    RETAIN = ON && !/[?&]webglRetained=0(&|$)/i.test(search),
+    FLATTEN = RETAIN && !/[?&]webglScene=0(&|$)/i.test(search),
+    SHADERS = RETAIN && !/[?&]webglShaders=0(&|$)/i.test(search),
+    AA = RETAIN && !/[?&]webglAA=0(&|$)/i.test(search),
     halfFlag = /[?&]webglHalf=(0|1|on|off|true|false)(&|$)/i.exec(search),
     HALF = halfFlag
       ? /^(1|on|true)$/i.test(halfFlag[1])
-      : typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
+      : !RETAIN && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
     /* ?webglFx=0: the player view's blurred effects read the scene back to the CPU (readPixels) and run on
        Canvas2D canvases, as in the first port. Default: they stay on the GPU (layers below), no readback. */
     FX = !/[?&]webglFx=(0|off|false)(&|$)/i.test(search),
@@ -617,6 +622,7 @@
   /* Braid's own: draw what follows (until restore) as one group, shown at alpha as a whole, as Canvas2D code
      does by drawing into a canvas of its own and laying that over at an alpha (the men's shadows). */
   C.braidGroup = function () {
+    if (this === ctxGL) finishRun();
     var h = takeHolder();
     this.par.addChild(h);
     this.par = h;
@@ -631,8 +637,187 @@
     h.filters = [f];
     this.group = null;
   };
+  // Keep consecutive sprite runs intact within each painter. A vector, clip or
+  // parent change breaks a run, so it cannot move a sprite past its occluder.
+  var runs = new Map(), scope = '', serial = 0, current = null, epoch = 0;
+  var reused = 0, unchanged = 0, created = 0, passes = 0, warps = 0;
+  function finishRun() {
+    if (!current) return;
+    var c = current.group;
+    while (c.children.length > current.count) c.removeChildAt(c.children.length - 1).destroy();
+    current = null;
+  }
+  C.braidPhase = function (name) {
+    if (!RETAIN) return;
+    finishRun();
+    scope = name;
+    serial = 0;
+  };
+  function retainedSprite(ctx, t, m, alpha, tint) {
+    if (!current || current.group.parent !== ctx.par) {
+      finishRun();
+      var key = scope + '/' + serial++, run = runs.get(key);
+      // A repeated phase (e.g. a second view of one actor) must not steal its first draw.
+      while (run && run.epoch === epoch) {
+        key = scope + '/' + serial++;
+        run = runs.get(key);
+      }
+      if (!run) {
+        run = { group: new P.Container(), epoch: 0, count: 0 };
+        runs.set(key, run);
+      }
+      current = run;
+      run.epoch = epoch;
+      run.count = 0;
+      ctx.par.addChild(run.group);
+    }
+    var s = current.group.children[current.count++];
+    if (!s) {
+      s = new P.Sprite();
+      current.group.addChild(s);
+      created++;
+    } else reused++;
+    if (s.texture !== t) s.texture = t;
+    s.tint = tint == null ? 0xffffff : tint;
+    s.alpha = alpha;
+    s.blendMode = BLEND[ctx.gco] || 'normal';
+    if (!BLEND[ctx.gco]) miss('gco:' + ctx.gco);
+    var old = s.braidMatrix;
+    if (old && old[0] === m[0] && old[1] === m[1] && old[2] === m[2] &&
+        old[3] === m[3] && old[4] === m[4] && old[5] === m[5]) unchanged++;
+    else {
+      if (!pixMat) pixMat = new P.Matrix();
+      pixMat.set(m[0], m[1], m[2], m[3], m[4], m[5]);
+      s.setFromMatrix(pixMat);
+      s.braidMatrix = m;
+    }
+    stats.objects++;
+    ctx.g = null;
+    return s;
+  }
+  function retireRuns() {
+    finishRun();
+    runs.forEach(function (run, key) {
+      if (run.epoch !== epoch) {
+        run.group.destroy({ children: true });
+        runs.delete(key);
+      }
+    });
+  }
+
+  // Full texture quads only. Pixi supplies the projection (including RT flip),
+  // camera and local transforms. Keep one uniform set per outstanding draw.
+  var quadVertex = `
+    in vec2 aPosition;
+    in vec2 aUV;
+    uniform mat3 uProjectionMatrix;
+    uniform mat3 uWorldTransformMatrix;
+    uniform mat3 uTransformMatrix;
+    out vec2 vUV;
+    void main() {
+      vUV = aUV;
+      vec3 p = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix * vec3(aPosition, 1.);
+      gl_Position = vec4(p.xy, 0., 1.);
+    }`;
+  var blurFragment = `
+    in vec2 vUV;
+    uniform sampler2D uTexture;
+    uniform vec4 uParams;
+    out vec4 finalColor;
+    void main() {
+      vec4 sum = vec4(0.);
+      for (int i = -8; i <= 8; ++i) {
+        if (abs(float(i)) > uParams.z) continue;
+        vec2 q = vUV + float(i) * uParams.xy;
+        if (all(greaterThanEqual(q,vec2(0.))) && all(lessThanEqual(q,vec2(1.))))
+          sum += texture(uTexture,q);
+      }
+      finalColor = sum / (2. * uParams.z + 1.);
+    }`;
+  var warpFragment = `
+    in vec2 vUV;
+    uniform sampler2D uTexture;
+    uniform vec4 uParams;
+    uniform vec4 uShape;
+    out vec4 finalColor;
+    void main() {
+      vec2 d = 2. * vUV - 1.;
+      float r = length(d);
+      if (r > 1.) discard;
+      float a = uParams.x;
+      float m;
+      vec2 shift = vec2(0.);
+      if (uParams.w > 0.) {
+        float q = (r - uParams.y) / uParams.z;
+        m = 1. + a * exp(-q*q);
+      } else {
+        float i = (1. - r) * uShape.w;
+        float t = uParams.y;
+        m = 1. + a * (uShape.y * (1. - r*r) + uShape.z * sin(t*26. + i*1.1));
+        shift = a * .06 * vec2(sin(t*19. + i*.7), cos(t*23. + i*1.3));
+      }
+      vec2 uv = uShape.x * (vec2(1.) + (d-shift)/m);
+      if (any(lessThan(uv,vec2(0.))) || any(greaterThan(uv,vec2(1.)))) discard;
+      finalColor = texture(uTexture,uv);
+    }`;
+  var blurQuad, warpQuads = [];
+  function quad(fragment, texture) {
+    var shader = P.Shader.from({
+      gl: { vertex: quadVertex, fragment: fragment },
+      resources: {
+        uTexture: texture.source,
+        effect: {
+          uParams: { value: new Float32Array(4), type: 'vec4<f32>' },
+          uShape: { value: new Float32Array(4), type: 'vec4<f32>' }
+        }
+      }
+    });
+    return new P.Mesh({ geometry: new P.MeshGeometry(), shader: shader });
+  }
+  function bindQuad(mesh, tex, params, shape) {
+    var res = mesh.shader.resources;
+    res.uTexture = tex.source;
+    res.effect.uniforms.uParams.set(params);
+    if (shape) res.effect.uniforms.uShape.set(shape);
+    res.effect.update();
+  }
+  function blurPass(src, dst, dx, dy, taps) {
+    var tex = src.entry().tex;
+    if (!blurQuad) {
+      blurQuad = quad(blurFragment, tex);
+      blurQuad.stage = new P.Container();
+      blurQuad.stage.addChild(blurQuad);
+    }
+    bindQuad(blurQuad, tex, [dx / src.width, dy / src.height, taps, 0]);
+    blurQuad.scale.set(dst.width, dst.height);
+    app.renderer.render({ container: blurQuad.stage, target: dst.rt, clear: true, clearColor: [0,0,0,0] });
+    dst.dirty = false;
+    stats.layerRenders++;
+    passes++;
+  }
+  function shaderBlur(src, tmp, dst, r) {
+    if (!SHADERS || !active || !src.__glLayer || !tmp.__glLayer || !dst.__glLayer) return false;
+    var taps = Math.max(1, Math.min(8, Math.ceil(r)));
+    blurPass(src, tmp, r / taps, 0, taps);
+    blurPass(tmp, dst, 0, r / taps, taps);
+    return true;
+  }
+  function shaderWarp(src, cx, cy, radius, params, shape) {
+    if (!SHADERS || !active || !src.__glLayer) return false;
+    var tex = src.entry().tex;
+    var mesh = warpQuads[warps] || (warpQuads[warps] = quad(warpFragment, tex));
+    warps++;
+    bindQuad(mesh, tex, params, shape);
+    mesh.scale.set(2 * radius);
+    mesh.position.set(cx - radius, cy - radius);
+    ctxGL.place(mesh);
+    ctxGL.g = null;
+    return true;
+  }
+
   /* placing objects, in draw order */
   C.place = function (o) {
+    if (this === ctxGL) finishRun();
     var b = BLEND[this.gco];
     if (!b) miss('gco:' + this.gco);
     o.blendMode = b || 'normal';
@@ -650,6 +835,7 @@
     return g;
   };
   C.sprite = function (t, m, alpha, tint) {
+    if (RETAIN && this === ctxGL && scope) return retainedSprite(this, t, m, alpha, tint);
     var s = take('sprite');
     s.texture = t;
     s.tint = tint == null ? 0xffffff : tint;
@@ -1134,6 +1320,7 @@
     this.g = null;
   };
   C.clip = function (a, b) {
+    if (this === ctxGL) finishRun();
     var rule = typeof a === 'string' ? a : b,
       subs = solidSubs(this.path),
       mask = take('graphics');
@@ -1291,7 +1478,7 @@
           height: Math.max(1, host.height),
           resolution: 1,
           autoDensity: false,
-          antialias: false,
+          antialias: AA,
           backgroundColor: 0x0e1511,
           useBackBuffer: true, // saturation and soft-light (hit feel, weather) read what is under them
           textureGCActive: false, // it would re-upload ground tiles from emptied canvases
@@ -1361,6 +1548,14 @@
     st.transform = host.style.transform; // hitFeel shake moves both
     // Last frame's objects go back to their pools.
     rootC.removeChildren();
+    if (sceneBase && !flattened) {
+      sceneBase.destroy(true);
+      sceneBase = null;
+    }
+    flattened = false;
+    epoch++;
+    scope = '';
+    reused = unchanged = created = passes = warps = 0;
     for (var hi = 0; hi < holdersUsed; hi++) {
       holders[hi].removeChildren();
       holders[hi].mask = null;
@@ -1394,8 +1589,12 @@
   function end() {
     if (!active) return;
     var t0 = performance.now();
+    retireRuns();
     app.renderer.render(rootC);
     timing.render += performance.now() - t0;
+    // Release sampler references before the snapshot pool or a resized layer frees its target.
+    for (var wq = 0; wq < warps; wq++) warpQuads[wq].shader.resources.uTexture = WHITE.source;
+    if (blurQuad) blurQuad.shader.resources.uTexture = WHITE.source;
     // Static canvases (ground tiles) are on the GPU now: their pixels on the CPU are let go.
     for (var i = 0; i < toFree.length; i++) {
       var c = toFree[i],
@@ -1510,6 +1709,27 @@
      the device pixels, and the rect in device pixels (default: all). */
   var snapRt = Object.create(null),
     snapM = null;
+  // Freeze the already painted prefix once on the first scene read. Subsequent
+  // effects and final presentation see the same pixels in the same order.
+  // Never flatten inside a clip/group, or sample the current render target.
+  var sceneBase = null, flattened = false;
+  function freezeScene() {
+    if (!FLATTEN || !FX || flattened || ctxGL.par !== rootC || !rootC.children.length) return;
+    if (!sceneBase)
+      sceneBase = P.RenderTexture.create({ width: W, height: H, antialias: AA });
+    else if (sceneBase.width !== W || sceneBase.height !== H) sceneBase.resize(W, H);
+    app.renderer.render({
+      container: rootC, target: sceneBase, clear: true, clearColor: [0.055, 0.082, 0.067, 1]
+    });
+    rootC.removeChildren();
+    var base = take('sprite');
+    base.texture = sceneBase;
+    base.tint = 0xffffff;
+    base.setFromMatrix(new P.Matrix());
+    rootC.addChild(base);
+    ctxGL.g = null;
+    flattened = true;
+  }
   function snapshot(scale, x, y, w, h) {
     if (!active) return null;
     var t0 = performance.now();
@@ -1532,6 +1752,8 @@
       }
       rt = snapRt[key] = P.RenderTexture.create({ width: tw, height: th });
     }
+    finishRun();
+    freezeScene();
     if (!snapM) snapM = new P.Matrix();
     snapM.set(scale, 0, 0, scale, -x * scale, -y * scale);
     app.renderer.render({
@@ -1553,11 +1775,19 @@
   }
 
   /* Draw and frame times, both flag states (lab.js frame()). */
+  // Rolling interval window, sorted only when stats are requested.
+  var intervals = new Float32Array(4096), samples = 0;
+  function percentile(q) {
+    if (!samples) return 0;
+    var sorted = intervals.slice(0, Math.min(samples, intervals.length)).sort();
+    return +sorted[Math.ceil(sorted.length * q) - 1].toFixed(2);
+  }
   function time(drawMs, now) {
     timing.n++;
     timing.draw += drawMs;
     if (timing.lastAt) {
       var f = now - timing.lastAt;
+      intervals[samples++ % intervals.length] = f;
       timing.frame += f;
       if (f > timing.worstFrame) timing.worstFrame = f;
     }
@@ -1566,6 +1796,19 @@
   function report(reset) {
     var n = Math.max(1, timing.n),
       out = {
+        retained: RETAIN,
+        sceneCached: flattened,
+        scenePixels: sceneBase ? sceneBase.width * sceneBase.height : 0,
+        shaders: SHADERS,
+        antialias: AA,
+        runs: runs.size,
+        reusedSprites: reused,
+        unchangedTransforms: unchanged,
+        newSprites: created,
+        blurPasses: passes,
+        warpPasses: warps,
+        p95FrameMs: percentile(0.95),
+        medianFrameMs: percentile(0.5),
         on: ON,
         ready: stats.ready,
         failed: stats.failed,
@@ -1599,6 +1842,7 @@
         },
         unsupported: stats.unsupported
       };
+    if (reset) samples = 0;
     if (reset) timing = { n: 0, draw: 0, frame: 0, render: 0, snap: 0, worstFrame: 0, lastAt: 0 };
     return out;
   }
@@ -1615,6 +1859,8 @@
     active: function () {
       return active;
     },
+    shaderBlur: shaderBlur,
+    shaderWarp: shaderWarp,
     snapshot: snapshot,
     // A GPU layer for lab.js's lowCanvas (null under ?webglFx=0 or when Pixi is not drawing this frame).
     layer: function (name, w, h) {
