@@ -3243,33 +3243,62 @@
      sprint drops to a run. */
   var hudEl = null,
     hudText = {},
-    hudFit = false;
-  /* One line always: when the text has changed and no longer fits, step the font down (to 8 px at most),
-     so the end of the line (contacts, clock) is never cut off. Layout is read only after a change. */
+    hudFull = {},
+    hudShort = {},
+    hudFit = false,
+    HUD_MIN_PX = 9, // full words shrink to here, compact forms to HUD_TIGHT_PX, never below
+    HUD_TIGHT_PX = 8;
+  /* One line always, the clock and ammo never cut (Kit 7794988509: a 320 px phone clipped the clock). Only
+     after a text change: the full words, stepped down to HUD_MIN_PX; still too long, the compact forms
+     (gren 2 -> G2, stand -> st, breath 100 -> B100, ♥ 100 bleeding -> ♥100!, 3 seen -> ◉3) down to
+     HUD_TIGHT_PX; still too long, the stance goes (his body shows it). Layout is read only here. */
   function hudFitLine() {
     if (!hudFit || hudEl.hidden) return;
     hudFit = false;
+    var nodes = hudEl.querySelectorAll('[data-hud]'),
+      fits = function () {
+        return hudEl.scrollWidth <= hudEl.clientWidth + 1;
+      },
+      write = function (short) {
+        for (var i = 0; i < nodes.length; i++) {
+          var key = nodes[i].getAttribute('data-hud'),
+            text = (short && hudShort[key]) || hudFull[key] || '';
+          if (nodes[i].textContent !== text) nodes[i].textContent = text;
+          nodes[i].hidden = !text;
+        }
+      },
+      shrink = function (floor) {
+        var px = parseFloat(getComputedStyle(hudEl).fontSize) || 11;
+        while (!fits() && px > floor) {
+          px = Math.max(floor, px - 0.5);
+          hudEl.style.fontSize = px + 'px';
+        }
+      };
     hudEl.style.fontSize = '';
-    var px = parseFloat(getComputedStyle(hudEl).fontSize) || 11;
-    while (hudEl.scrollWidth > hudEl.clientWidth + 1 && px > 8) {
-      px -= 0.5;
-      hudEl.style.fontSize = px + 'px';
-    }
+    write(false);
+    shrink(HUD_MIN_PX);
+    if (fits()) return;
+    hudEl.style.fontSize = '';
+    write(true);
+    shrink(HUD_TIGHT_PX);
+    if (fits()) return;
+    var st = hudEl.querySelector('[data-hud="stance"]');
+    if (st && !/warn/.test(st.className)) st.hidden = true;
   }
   function hudClock(t) {
     t = Math.max(0, Math.floor(t));
     return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2);
   }
-  function hudSet(key, text, cls) {
+  function hudSet(key, text, cls, short) {
     var node = hudEl.querySelector('[data-hud="' + key + '"]');
     if (!node) return;
-    var k = text + '|' + (cls || '');
+    var k = text + '|' + (cls || '') + '|' + (short || '');
     if (hudText[key] === k) return;
     hudText[key] = k;
+    hudFull[key] = text;
+    hudShort[key] = text ? short || text : '';
     hudFit = true;
-    node.textContent = text;
     node.className = cls || '';
-    node.hidden = !text;
   }
   /* A weapon's short name for the one-line HUD, so it fits a phone held upright ('M1 Garand' -> 'Garand').
      Names already short stay as they are. */
@@ -3327,7 +3356,12 @@
         readied ? 'dim' : empty ? 'warn on' : 'on'
       );
     } else hudSet('weapon', 'unarmed', readied ? 'dim' : 'on');
-    hudSet('grenade', played.role === 4 && !nades ? '' : 'gren ' + nades, readied ? 'on' : 'dim');
+    hudSet(
+      'grenade',
+      played.role === 4 && !nades ? '' : 'gren ' + nades,
+      readied ? 'on' : 'dim',
+      'G' + nades
+    );
     var stance = !played.alive
       ? 'dead'
       : played.downed
@@ -3337,20 +3371,31 @@
           : played.stance === 'crouch'
             ? 'crouch'
             : 'stand';
-    hudSet('stance', stance, played.alive && !played.downed ? '' : 'warn');
+    hudSet(
+      'stance',
+      stance,
+      played.alive && !played.downed ? '' : 'warn',
+      { stand: 'st', crouch: 'cr', prone: 'pr' }[stance] || stance
+    );
     var hp = played.alive ? Math.max(0, Math.round((100 * played.hp) / (played.maxHp || 100))) : 0;
     var breath = played.stamina == null ? 1 : played.stamina,
       alert = played.alive && !played.downed;
     hudSet(
       'breath',
       !alert ? '' : breath <= 0.02 ? 'blown' : 'breath ' + Math.round(100 * breath),
-      breath <= 0.02 ? 'warn' : breath < 0.35 ? 'warn dim' : ''
+      breath <= 0.02 ? 'warn' : breath < 0.35 ? 'warn dim' : '',
+      breath <= 0.02 ? 'blown' : 'B' + Math.round(100 * breath)
     );
     var bleeding = played.alive && (played.bleedMinor || 0) + (played.bleedMajor || 0) > 0;
-    hudSet('health', '♥ ' + hp + (bleeding ? ' bleeding' : ''), hp < 40 || bleeding ? 'warn' : '');
+    hudSet(
+      'health',
+      '♥ ' + hp + (bleeding ? ' bleeding' : ''),
+      hp < 40 || bleeding ? 'warn' : '',
+      '♥' + hp + (bleeding ? '!' : '')
+    );
     if (fps) {
       var contacts = b.rt.beliefs(played.idx).length;
-      hudSet('fog', contacts + ' seen');
+      hudSet('fog', contacts + ' seen', '', '◉' + contacts);
     } else hudSet('fog', 'map view', 'dim');
     hudFitLine();
   }
