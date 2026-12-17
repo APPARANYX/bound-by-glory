@@ -199,5 +199,14 @@
     }
     g.restore();
   }
-  return { sample, paint, birds };
+  // Only expose the observer's existing trail. Parallel walkers can have
+  // interleaved timestamps, so inspect the entire bounded ring.
+  function recentSteps(time, visit) {
+    for (let i = 0; i < count; i++) {
+      const m = marks[i],
+        age = time - m.stamp;
+      if (age >= 0 && age < 4 && m.type !== 'water' && m.type !== 'sand') visit(m.x, m.z, 1 - age / 4);
+    }
+  }
+  return { sample, paint, birds, recentSteps };
 });

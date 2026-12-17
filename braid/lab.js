@@ -1225,6 +1225,13 @@
           scenery && scenery.still
         )
       : null;
+  var woodland =
+    scenery &&
+    scenery.enabled &&
+    typeof BraidWoodland === 'function' &&
+    !/[?&]undergrowth=0(&|$)/.test(location.search)
+      ? BraidWoodland(scenery)
+      : null;
   var streetLife =
     scenery && scenery.enabled && scenery.options.life === 'on' && typeof BraidStreetLife === 'function'
       ? BraidStreetLife(scenery)
@@ -1372,10 +1379,9 @@
       scenery.district(ctx, xy, tileView, b.terrain, sceneryTime);
       if (streetLife) streetLife.paint(ctx, xy, tileView, b.terrain, sceneryTime);
     }
-    if (traces) {
-      traces.sample(b, fps ? fps.m : null);
-      traces.paint(ctx, xy, tileView, sceneryTime);
-    }
+    if (traces) traces.sample(b, fps ? fps.m : null);
+    if (woodland) woodland.paint(ctx, xy, tileView, b.terrain, sceneryTime, traces);
+    if (traces) traces.paint(ctx, xy, tileView, sceneryTime);
     if (combatArt) combatArt.strikes(ctx, b, xy, tileView, fps ? fpsSees : null, false);
     drawMarks(b);
     drawPools(b);
