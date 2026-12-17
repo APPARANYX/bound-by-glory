@@ -376,13 +376,56 @@
     // Keep the village lots as pasture. Alternate pasture with grain.
     if (
       seed % 5 === 2 ||
+      (fieldLook && (seed >>> 3) % 4 === 1) || // fieldLook: more pasture breaks the rhythm
       features.some(function (f) {
         return f.type === 'building' && Math.abs(f.x - x - 65) < 76 && Math.abs(f.z - z - 65) < 76;
       })
     )
       field = null;
+    if (field && fieldLook) {
+      // fieldLook: each plot its own four corners (pulled in 0-18 m) and crop.
+      var h = seed;
+      var pull = function () {
+        h = (Math.imul(h ^ (h >>> 15), 2246822507) + 0x9e3779b9) >>> 0;
+        return (h >>> 8) / 16777216;
+      };
+      field.quad = [
+        [field.left + 18 * pull(), field.bottom + 18 * pull()],
+        [field.right - 18 * pull(), field.bottom + 18 * pull()],
+        [field.right - 18 * pull(), field.top - 18 * pull()],
+        [field.left + 18 * pull(), field.top - 18 * pull()]
+      ];
+      field.crop = Math.floor(pull() * FIELD_CROPS.length);
+    }
     cache.cells.set(key, field);
     return field;
+  }
+  /* fieldLook (2026-12-17 art punch list): grain plots on the 130 m grid were
+     identical axis-aligned ochre rectangles, a test pattern from above. Each
+     plot now has its own slightly skewed outline and one of three crops
+     (ripe wheat, pale barley, late green-gold), the stalks following the same
+     outline, and about one plot in four more is left as pasture. Art only: plots never touched collision or sight.
+     ?fieldLook=0: the old rectangles. */
+  var fieldLook =
+    typeof location === 'undefined' || !/[?&]fieldLook=(0|false|off)(&|$)/i.test(location.search);
+  var FIELD_CROPS = [
+    { base: '#c6a552', alpha: 0.46, tint: 0.19 },
+    { base: '#d9b866', alpha: 0.42, tint: 0.26 },
+    { base: '#9a9a4a', alpha: 0.4, tint: 0.28 }
+  ];
+  // Is plot-local point (u, v) inside the plot's outline (convex, either winding)?
+  function inField(f, u, v) {
+    if (!f.quad) return u >= f.left && u <= f.right && v >= f.bottom && v <= f.top;
+    var sign = 0;
+    for (var i = 0; i < 4; i++) {
+      var a = f.quad[i],
+        b = f.quad[(i + 1) % 4],
+        c = (b[0] - a[0]) * (v - a[1]) - (b[1] - a[1]) * (u - a[0]);
+      if (c === 0) continue;
+      if (!sign) sign = c > 0 ? 1 : -1;
+      else if ((c > 0 ? 1 : -1) !== sign) return false;
+    }
+    return true;
   }
   // The whole-map overview needs only the plot outline. Rasterize exclusions
   // lazily as fields enter close view, retaining only the alpha channel.
@@ -490,6 +533,40 @@
       }
     }
   }
+  function quadGrain(g, xy, scale, f, texture, p, w, h) {
+    var crop = FIELD_CROPS[f.crop] || FIELD_CROPS[0];
+    g.save();
+    g.beginPath();
+    f.quad.forEach(function (c, i) {
+      var q = xy(f.x + c[0], f.z + c[1]);
+      if (i) g.lineTo(q[0], q[1]);
+      else g.moveTo(q[0], q[1]);
+    });
+    g.closePath();
+    // A soft headland edge, then the crop, then its tint.
+    g.fillStyle = texture;
+    g.lineJoin = 'round';
+    for (var i = 3; i >= 1; i--) {
+      g.globalAlpha = 0.12;
+      g.lineWidth = i * 1.2 * scale;
+      g.strokeStyle = texture;
+      g.stroke();
+    }
+    g.globalAlpha = crop.alpha;
+    g.fill();
+    g.clip();
+    g.globalAlpha = crop.tint;
+    g.fillStyle = crop.base;
+    g.fillRect(p[0] - 12 * scale, p[1] - 12 * scale, w + 24 * scale, h + 24 * scale);
+    // Faint paired wheel lines, anchored to the plot across tile seams.
+    g.globalAlpha = 0.2;
+    g.fillStyle = '#392f14';
+    for (var u = 8; u < f.right - f.left - 2; u += 18) {
+      g.fillRect(p[0] + u * scale, p[1], 0.28 * scale, h);
+      g.fillRect(p[0] + (u + 1.6) * scale, p[1], 0.28 * scale, h);
+    }
+    g.restore();
+  }
   function grain(g, xy, scale, features, roads, region) {
     var texture = groundPattern(g, wheat, xy(0, 0), 9 * scale, 0.08);
     if (!texture) return;
@@ -498,6 +575,11 @@
       var p = xy(f.x + f.left, f.z + f.top),
         w = (f.right - f.left) * scale,
         h = (f.top - f.bottom) * scale;
+      if (f.quad) {
+        quadGrain(g, xy, scale, f, texture, p, w, h);
+        wildflowers(g, xy, scale, f, features, roads, region);
+        return;
+      }
       g.fillStyle = texture;
       for (var i = 0; i < 4; i++) {
         var pad = i * scale * 0.5;
@@ -641,7 +723,7 @@
             v = z - f.z;
           if (u < 1 || u >= 129 || v < 1 || v >= 129 || blocked[Math.floor(v) * 130 + Math.floor(u)])
             continue;
-          var gold = u >= f.left && u <= f.right && v >= f.bottom && v <= f.top;
+          var gold = inField(f, u, v);
           var phase = x * 0.42 + z * 0.17 - time * 1.85 + Math.sin(z * 0.5 + time * 0.33);
           var gust = Math.sin(phase) + 0.48 * Math.sin(phase * 1.9 + z * 0.32);
           var dx = 0.23 + 0.2 * gust + (((hash >>> 16) & 255) / 255 - 0.5) * 0.32,
@@ -713,6 +795,90 @@
       (f.type === 'wall' && (f.h || 1) < 1)
     );
   }
+  /* trackLook (2026-12-17 art punch list): two even, unbroken dark ruts with
+     a tick every step read as railway track. Farm-track ruts instead wander a
+     little, fade in and out, and a worn grass crown runs between them. Same
+     world position, same look on every tile. ?trackLook=0: the old ruts. */
+  var trackLook =
+    typeof location === 'undefined' || !/[?&]trackLook=(0|false|off)(&|$)/i.test(location.search);
+  function trackWave(u, k) {
+    return (
+      0.55 * Math.sin(u * 0.071 + k) +
+      0.3 * Math.sin(u * 0.23 + 2.1 * k) +
+      0.15 * Math.sin(u * 0.61 + 3.7 * k)
+    );
+  }
+  // Metres off the even rut line at world point (x, z), for one side.
+  function trackWander(x, z, w, side, index) {
+    return w * 0.09 * trackWave(x * 0.8 + z * 0.6, index * 1.3 + side * 0.9);
+  }
+  // 0..1: how well the rut shows here (low = grassed over or dry and faint).
+  function trackGap(x, z, side, index) {
+    return 0.5 + 0.5 * trackWave(x * 0.6 - z * 0.8, index * 2.7 + side * 1.9 + 5);
+  }
+  function farmTrack(g, xy, scale, rd, index, soil) {
+    var w = rd.w,
+      stepM = 1.5,
+      snowy = climate && climate.enabled && climate.options.season === 'winter';
+    // Walk the centreline in fixed metre steps from its start.
+    var line = [];
+    for (var i = 1; i < rd.pts.length; i++) {
+      var a = rd.pts[i - 1],
+        b = rd.pts[i],
+        dx = b[0] - a[0],
+        dz = b[1] - a[1],
+        len = Math.hypot(dx, dz);
+      if (!len) continue;
+      for (var u = 0; u < len; u += stepM)
+        line.push([a[0] + (dx * u) / len, a[1] + (dz * u) / len, -dz / len, dx / len]);
+    }
+    var last = rd.pts[rd.pts.length - 1];
+    if (line.length) line.push([last[0], last[1], line[line.length - 1][2], line[line.length - 1][3]]);
+    if (line.length < 2) return;
+    g.save();
+    g.lineCap = 'round';
+    // A worn grass crown between the ruts (not under snow).
+    if (!snowy) {
+      g.strokeStyle = soil ? 'rgba(96,112,62,.3)' : 'rgba(104,116,70,.36)';
+      g.lineWidth = Math.max(1, w * 0.2 * scale);
+      g.beginPath();
+      line.forEach(function (p, k) {
+        var q = xy(p[0], p[1]);
+        if (k) g.lineTo(q[0], q[1]);
+        else g.moveTo(q[0], q[1]);
+      });
+      g.stroke();
+    }
+    var base = soil ? [57, 41, 25, 0.24] : [90, 76, 52, 0.42];
+    g.lineWidth = Math.max(1, 0.5 * scale); // a soft trough, not a drawn line
+    for (var side = -1; side <= 1; side += 2) {
+      for (var k = 1; k < line.length; k++) {
+        var p0 = line[k - 1],
+          p1 = line[k],
+          show = trackGap(p0[0], p0[1], side, index);
+        if (show < 0.35) continue; // grassed over: a break in the rut
+        var o0 = side * w * 0.22 + trackWander(p0[0], p0[1], w, side, index),
+          o1 = side * w * 0.22 + trackWander(p1[0], p1[1], w, side, index),
+          q0 = xy(p0[0] + p0[2] * o0, p0[1] + p0[3] * o0),
+          q1 = xy(p1[0] + p1[2] * o1, p1[1] + p1[3] * o1);
+        g.strokeStyle =
+          'rgba(' +
+          base[0] +
+          ',' +
+          base[1] +
+          ',' +
+          base[2] +
+          ',' +
+          (base[3] * Math.min(1, show * 1.3)).toFixed(3) +
+          ')';
+        g.beginPath();
+        g.moveTo(q0[0], q0[1]);
+        g.lineTo(q1[0], q1[1]);
+        g.stroke();
+      }
+    }
+    g.restore();
+  }
   // Stable samples along the centreline keep shoulder erosion and tread marks aligned across tiles.
   function shoulders(g, xy, scale, rd, region, index) {
     if (scale < 2 || !climate || !climate.enabled) return;
@@ -755,13 +921,17 @@
           g.ellipse(0, offset, step * 1.9, 0.42 + jitter * 0.24, jitter * 0.31, 0, Math.PI * 2);
           g.fill();
           var rut = side * rd.w * 0.22 + 0.038 * Math.sin(wave);
+          if (trackLook) rut += trackWander(x, z, rd.w, side, index);
           g.fillStyle = wet ? '#241b1685' : '#35251542';
-          g.fillRect(0, rut - 0.13, step, 0.26);
-          if (scale >= 6) {
+          if (!trackLook) g.fillRect(0, rut - 0.13, step, 0.26); // trackLook: farmTrack owns the ruts
+          if (scale >= 6 && (!trackLook || jitter > 0.15)) {
             g.fillStyle = wet ? '#c6d4d676' : '#c4ac766e';
             g.fillRect(0, rut + 0.13, step, 0.037);
-            g.fillStyle = '#30241788';
-            g.fillRect(0, rut - 0.105, 0.064, 0.21);
+            // trackLook: the cross tick every step read as rail sleepers.
+            if (!trackLook) {
+              g.fillStyle = '#30241788';
+              g.fillRect(0, rut - 0.105, 0.064, 0.21);
+            }
           }
         }
         g.restore();
@@ -1053,22 +1223,24 @@
           path(wpx * 0.82, '#958563');
         }
         // Wheel ruts: two darker lines a cart's width apart.
-        for (var s = -1; s <= 1; s += 2) {
-          var off = pts.map(function (p, q) {
-            var a = pts[Math.max(0, q - 1)],
-              b = pts[Math.min(pts.length - 1, q + 1)],
-              dx = b[0] - a[0],
-              dy = b[1] - a[1],
-              l = Math.hypot(dx, dy) || 1;
-            return [p[0] - (dy / l) * s * wpx * 0.22, p[1] + (dx / l) * s * wpx * 0.22];
-          });
-          g.strokeStyle = soil ? 'rgba(57,41,25,.29)' : 'rgba(90,76,52,.55)';
-          g.lineWidth = Math.max(1, 0.35 * scale);
-          g.beginPath();
-          g.moveTo(off[0][0], off[0][1]);
-          for (var q2 = 1; q2 < off.length; q2++) g.lineTo(off[q2][0], off[q2][1]);
-          g.stroke();
-        }
+        if (trackLook) farmTrack(g, xy, scale, rd, ri, soil);
+        else
+          for (var s = -1; s <= 1; s += 2) {
+            var off = pts.map(function (p, q) {
+              var a = pts[Math.max(0, q - 1)],
+                b = pts[Math.min(pts.length - 1, q + 1)],
+                dx = b[0] - a[0],
+                dy = b[1] - a[1],
+                l = Math.hypot(dx, dy) || 1;
+              return [p[0] - (dy / l) * s * wpx * 0.22, p[1] + (dx / l) * s * wpx * 0.22];
+            });
+            g.strokeStyle = soil ? 'rgba(57,41,25,.29)' : 'rgba(90,76,52,.55)';
+            g.lineWidth = Math.max(1, 0.35 * scale);
+            g.beginPath();
+            g.moveTo(off[0][0], off[0][1]);
+            for (var q2 = 1; q2 < off.length; q2++) g.lineTo(off[q2][0], off[q2][1]);
+            g.stroke();
+          }
         shoulders(g, xy, scale, rd, region, ri);
         for (var pd = 0; pd < pts.length; pd += 3) {
           var pp = pts[pd],
