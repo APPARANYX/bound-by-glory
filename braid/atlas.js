@@ -41,6 +41,7 @@
     MIN_PX = 11; // the procedural figure's floor (sprites.js FLOOR_PX): a man never shrinks below an icon
   /* One book per baked role: its folder, atlas.json's cache tag (up by one with every export that changes it)
      and the atlas once loaded. The rifleman's book is the one every other role borrows under ?spriteAtlas=all. */
+  var GL = typeof BraidGL !== 'undefined' && BraidGL.ON ? BraidGL : null; // ?webgl=1 (gl-layer.js, loaded first)
   var BOOKS = {
       rifleman: { name: 'rifleman', base: 'sprites/rifleman/', rev: 4, a: null, loading: false },
       scout: { name: 'scout', base: 'sprites/scout/', rev: 1, a: null, loading: false },
@@ -110,10 +111,24 @@
     var key = bk.name + '/' + fac + '/' + name,
       im = images[key];
     if (!im) {
-      im = images[key] = new Image();
-      im.decoding = 'async';
-      im.src = bk.base + c.file + (c.rev > 1 ? '?v=' + c.rev : ''); // export.mjs: rev goes up when a sheet changes
+      var url = bk.base + c.file + (c.rev > 1 ? '?v=' + c.rev : ''); // export.mjs: rev goes up when a sheet changes
+      if (GL && GL.useSheets()) {
+        // ?webgl=1: the sheet's KTX2 is loaded by gl-layer.js; the WebP is never fetched.
+        var sw = 0,
+          sh = 0;
+        c.rects.forEach(function (r) {
+          sw = Math.max(sw, r[0] + r[2]);
+          sh = Math.max(sh, r[1] + r[3]);
+        });
+        im = images[key] = GL.sheet(url, sw, sh);
+      } else {
+        im = images[key] = new Image();
+        im.decoding = 'async';
+        im.src = url;
+      }
     }
+    // A KTX2 sheet is drawn only through the WebGL context, and once it has loaded.
+    if (im.__glSheet) return GL.active() && GL.ready(im) ? { clip: c, img: im, px: bk.a.pxPerMetre } : null;
     return im.complete && im.naturalWidth ? { clip: c, img: im, px: bk.a.pxPerMetre } : null;
   }
   function frameOf(c, t) {
@@ -290,7 +305,7 @@
     }
     return frameOf(c, ch.t);
   }
-  function blit(ctx, s, k, x, y, scale, facing, mul) {
+  function blit(ctx, s, k, x, y, scale, facing, mul, id, shadow, opacity) {
     var c = s.clip,
       r = c.rects[k],
       px = s.px,
@@ -298,6 +313,31 @@
       f = (Math.max(scale, MIN_PX / 2.6) / px) * mul,
       w = r[2] * f,
       root = c.root && c.root[k];
+    if (ctx.painters && id != null && !s.half) {
+      var dx = -w / 2,
+        dy = -w / 2;
+      if (root && !s.hips) {
+        dx -= root[0] * f;
+        dy -= root[1] * f;
+      }
+      if (
+        ctx.painters.soldier(
+          ctx,
+          id,
+          shadow,
+          s.img,
+          r,
+          x,
+          y,
+          w,
+          facing,
+          dx,
+          dy,
+          ctx.alpha * (opacity == null ? 1 : opacity)
+        )
+      )
+        return;
+    }
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(facing);
@@ -458,10 +498,14 @@
     ctx.fill();
     ctx.restore();
   }
-  function drawShadow(ctx, fr, x, y, scale, solid, over) {
+  function drawShadow(ctx, fr, x, y, scale, solid, over, id) {
     var sh = over || SH[fr.stance] || SH.stand,
       u = Math.max(scale, MIN_PX / 2.6),
       off = sh.off * u * fr.mul;
+    if (ctx.painters && id != null && SHADOW_MODE !== 'contact') {
+      blit(ctx, fr.s, fr.k, x + off * 0.8, y + off, scale, fr.facing, fr.mul, id, true, solid ? 1 : sh.a);
+      return;
+    }
     ctx.save();
     if (!solid) ctx.globalAlpha *= sh.a;
     if (SHADOW_MODE === 'contact') {
@@ -480,6 +524,10 @@
         Math.PI * 2
       );
       ctx.fill();
+    } else if (ctx.braidGL) {
+      // ?webgl=1: his own frame tinted near-black on the GPU (no silhouette canvas, no WebP pixels).
+      ctx.braidTint('#080d08');
+      blit(ctx, fr.s, fr.k, x + off * 0.8, y + off, scale, fr.facing, fr.mul);
     } else
       blit(
         ctx,
@@ -510,9 +558,9 @@
     }
     var fr = frameFor(body, now);
     if (!fr) return false;
-    if (layer !== 'body') drawShadow(ctx, fr, x, y, scale, solid);
+    if (layer !== 'body') drawShadow(ctx, fr, x, y, scale, solid, null, body.id);
     if (layer !== 'shadow') {
-      blit(ctx, fr.s, fr.k, x, y, scale, fr.facing, fr.mul);
+      blit(ctx, fr.s, fr.k, x, y, scale, fr.facing, fr.mul, body.id, false);
       if (body.flash > 0) flash(ctx, fr, x, y, scale);
       stats.drawn++;
     }
@@ -610,16 +658,25 @@
       if (!cf) return false;
       var a = SH[cf.was],
         z = SH.prone;
-      drawShadow(ctx, cf, x, y, scale, solid, {
-        off: a.off + (z.off - a.off) * cf.p,
-        a: a.a + (z.a - a.a) * cf.p
-      });
+      drawShadow(
+        ctx,
+        cf,
+        x,
+        y,
+        scale,
+        solid,
+        {
+          off: a.off + (z.off - a.off) * cf.p,
+          a: a.a + (z.a - a.a) * cf.p
+        },
+        body.id
+      );
       return true;
     }
     // The body: the same frame, facing, size and anchor its shadow was drawn with.
     var fr = corpseFrame(body, now);
     if (!fr) return false;
-    blit(ctx, fr.s, fr.k, x, y, scale, fr.facing, fr.mul);
+    blit(ctx, fr.s, fr.k, x, y, scale, fr.facing, fr.mul, body.id, false);
     return true;
   }
 

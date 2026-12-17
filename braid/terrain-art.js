@@ -200,10 +200,12 @@
         roofShade(ctx, x, y, r, width, height, round, sun);
       }
       if (!detailedRoof(context, f, canvas.width / 2, canvas.height / 2, shade)) return false;
+      if (entry && typeof BraidGL !== 'undefined') BraidGL.release(entry.canvas);
       entry = { canvas, revision };
       smallRoofs.set(f, entry);
     }
-    g.drawImage(entry.canvas, -hw, -hd, 2 * hw, 2 * hd);
+    if (g.painters) g.painters.roof(g, f, entry.canvas, hw, hd);
+    else g.drawImage(entry.canvas, -hw, -hd, 2 * hw, 2 * hd);
     return true;
   }
 
@@ -1692,6 +1694,7 @@
     function getOverview(layer) {
       if (overviews[layer]) return overviews[layer];
       var overview = (overviews[layer] = document.createElement('canvas'));
+      overview.__glStatic = true; // ?webgl=1: emptied once on the GPU (gl-layer.js)
       overview.width = overview.height = Math.ceil(size * overviewScale);
       paintRegion(
         overview.getContext('2d'),
@@ -1712,6 +1715,7 @@
     function paintTile(L, tx, tz, layer) {
       var T = TILE / L,
         c = document.createElement('canvas');
+      c.__glStatic = true; // ?webgl=1: emptied once on the GPU, its texture freed when the cache drops it
       c.width = c.height = TILE;
       var ox = tx * T,
         top = (tz + 1) * T;
@@ -1748,6 +1752,12 @@
         paintedSurface !== (climate && climate.surfaceReady()) ||
         paintedWheat !== wheat
       ) {
+        if (typeof BraidGL !== 'undefined') {
+          cache.forEach(function (t) {
+            BraidGL.release(t);
+          });
+          for (var ol in overviews) BraidGL.release(overviews[ol]);
+        }
         cache.clear();
         overviews = {};
         paintedAtlas = atlas;
@@ -1772,7 +1782,7 @@
         T = TILE / L,
         x1 = view.x0 + view.w / ppm,
         z0 = view.z1 - view.h / ppm;
-      if (layer === 'ground') {
+      if (!ctx.painters && layer === 'ground') {
         ctx.fillStyle = '#26301f';
         ctx.fillRect(0, 0, view.w, view.h);
       }
@@ -1783,7 +1793,8 @@
         sz = Math.min(size, view.z1),
         ex = Math.min(size, x1),
         ez = Math.max(0, z0);
-      if (ex > sx && sz > ez)
+      var nativeTiles = ctx.painters && ctx.painters.terrain(ctx, layer, view, ov, size, s);
+      if (!nativeTiles && ex > sx && sz > ez)
         ctx.drawImage(
           ov,
           sx * s,
@@ -1795,7 +1806,10 @@
           (ex - sx) * ppm,
           (sz - ez) * ppm
         );
-      if (dev <= s * 1.2) return; // the backdrop is already sharp enough
+      if (dev <= s * 1.2) {
+        if (nativeTiles) nativeTiles.done();
+        return;
+      } // the backdrop is already sharp enough
       var budget = 2, // new tiles painted per frame: panning never stalls a frame
         n = Math.ceil(size / T);
       for (var tz = Math.max(0, Math.floor(z0 / T)); tz <= Math.min(n - 1, Math.floor(view.z1 / T)); tz++)
@@ -1806,7 +1820,11 @@
             budget--;
             c = paintTile(L, tx, tz, layer);
             cache.set(key, c);
-            if (cache.size > MAX) cache.delete(cache.keys().next().value);
+            if (cache.size > MAX) {
+              var gone = cache.keys().next().value;
+              if (typeof BraidGL !== 'undefined') BraidGL.release(cache.get(gone));
+              cache.delete(gone);
+            }
           } else if (c) {
             cache.delete(key); // refresh its place in the LRU order
             cache.set(key, c);
@@ -1816,12 +1834,24 @@
           var wx0 = tx * T,
             wz1 = (tz + 1) * T,
             cw = Math.min(T, size - wx0),
-            ch = Math.min(T, wz1) - Math.max(0, wz1 - T),
+            ch = Math.min(size, wz1) - Math.max(0, wz1 - T),
             srcY = Math.max(0, wz1 - size) * L;
           /* Ground tiles overlap their neighbours by half a pixel so no
              seam shows; the transparent layer is placed exactly (overlapping
              there doubled the shadows along every seam). */
           var bleed = layer === 'ground' ? 0.25 : 0;
+          if (nativeTiles) {
+            nativeTiles.tile(
+              c,
+              [0, srcY, cw * L, Math.min(TILE - srcY, ch * L)],
+              wx0,
+              Math.min(wz1, size),
+              cw,
+              ch,
+              bleed
+            );
+            continue;
+          }
           ctx.drawImage(
             c,
             0,
@@ -1834,6 +1864,7 @@
             (Math.min(wz1, size) - (wz1 - T)) * ppm + 2 * bleed
           );
         }
+      if (nativeTiles) nativeTiles.done();
     }
     return { draw: draw };
   }

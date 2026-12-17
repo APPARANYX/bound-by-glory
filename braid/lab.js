@@ -188,6 +188,11 @@
 
   var canvas = document.getElementById('view');
   var ctx = canvas.getContext('2d');
+  /* ?webgl=1 (gl-layer.js): each frame is drawn through a Pixi-backed context in place of this canvas's own,
+     onto a WebGL canvas under this one (which stays the input surface). Off (the default): Canvas2D as before. */
+  var labCtx = ctx,
+    GL = typeof BraidGL !== 'undefined' && BraidGL.ON ? BraidGL : null;
+  if (GL) GL.init(canvas);
   /* ---- camera ----
      The canvas is the size of the stage (any shape) and shows the map
      through a camera: a centre in world metres and a zoom in CSS pixels per
@@ -1179,14 +1184,24 @@
      darker, and no shadow is ever painted over a neighbour's body. */
   var shadowCanvas = null;
   function drawShadows(b, deadList, liveList) {
-    if (!shadowCanvas) shadowCanvas = document.createElement('canvas');
-    if (shadowCanvas.width !== canvas.width || shadowCanvas.height !== canvas.height) {
-      shadowCanvas.width = canvas.width;
-      shadowCanvas.height = canvas.height;
+    if (!ctx.braidGL) {
+      if (!shadowCanvas) shadowCanvas = document.createElement('canvas');
+      if (shadowCanvas.width !== canvas.width || shadowCanvas.height !== canvas.height) {
+        shadowCanvas.width = canvas.width;
+        shadowCanvas.height = canvas.height;
+      }
     }
-    var sc = shadowCanvas.getContext('2d');
-    sc.setTransform(1, 0, 0, 1, 0, 0);
-    sc.clearRect(0, 0, shadowCanvas.width, shadowCanvas.height);
+    var sc;
+    if (ctx.braidGL) {
+      // webgl: the shadows go into a Pixi group shown at the same 0.37 as a whole (no shadow canvas).
+      sc = ctx;
+      sc.save();
+      sc.braidGroup();
+    } else {
+      sc = shadowCanvas.getContext('2d');
+      sc.setTransform(1, 0, 0, 1, 0, 0);
+      sc.clearRect(0, 0, shadowCanvas.width, shadowCanvas.height);
+    }
     applyView(sc);
     BraidSprites.setShadowLayer(true);
     for (var k = 0; k < deadList.length; k++)
@@ -1216,6 +1231,11 @@
       sc.globalAlpha = 1;
     }
     BraidSprites.setShadowLayer(false);
+    if (sc.braidGL) {
+      sc.braidGroupEnd(0.37);
+      sc.restore();
+      return;
+    }
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 0.37;
@@ -1298,6 +1318,17 @@
   }
 
   function draw(b) {
+    ctx = labCtx;
+    if (!GL || !GL.begin()) return drawFrame(b);
+    ctx = GL.ctx();
+    try {
+      drawFrame(b);
+    } finally {
+      GL.end();
+      ctx = labCtx;
+    }
+  }
+  function drawFrame(b) {
     var clean = document.documentElement.classList.contains('clean-screen');
     var view = playerCamera(b);
     if (view && !fps && !mapCam) mapCam = { mul: cam.mul };
@@ -1400,7 +1431,9 @@
       ctx.restore();
     }
     var sceneryTime = b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator));
+    if (ctx.braidPhase) ctx.braidPhase('ground');
     tiles('ground');
+    if (ctx.braidPhase) ctx.braidPhase('scenery');
     if (scenery) {
       if (b.terrain.watercourse) scenery.course(ctx, xy, tileView, b.terrain, sceneryTime);
       else scenery.shore(ctx, xy, tileView, MAP, sceneryTime);
@@ -1413,7 +1446,9 @@
     if (combatArt) combatArt.strikes(ctx, b, xy, tileView, fps ? fpsSees : null, false);
     drawMarks(b);
     drawPools(b);
+    if (ctx.braidPhase) ctx.braidPhase('over');
     tiles('over');
+    if (ctx.braidPhase) ctx.braidPhase('');
     if (traces && !scenery.still) BraidTerrainArt.breeze(ctx, xy, tileView, b.terrain, sceneryTime);
     for (var o = 0; !clean && o < b.objectives.length; o++) {
       var ob = b.objectives[o];
@@ -1676,7 +1711,9 @@
       liveList,
       b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator))
     );
+    if (ctx.braidPhase) ctx.braidPhase('shadows');
     drawShadows(b, deadList, liveList);
+    if (ctx.braidPhase) ctx.braidPhase('fallen');
     // fogMemory: the dead and the men down he remembers, where he saw them, dimmed.
     for (var mr = 0; mr < memList.length; mr++) {
       var rb = memList[mr];
@@ -1708,7 +1745,9 @@
         drawSpotted(mem.tr, mem.flutterAt[body.id] || pose, 1 - made, fl);
         ctx.globalAlpha = made;
       }
+      if (ctx.braidPhase) ctx.braidPhase('actor:' + body.id);
       if (made > 0) BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
+      if (ctx.braidPhase) ctx.braidPhase('');
       ctx.globalAlpha = 1;
       if (clean) continue;
       if (body.downed) {
@@ -1750,9 +1789,12 @@
         ctx.fillRect(bp[0] - 7, bp[1] + 11, 14 * Math.max(0, body.hp / (body.maxHp || 100)), 2);
       }
     }
+    if (ctx.braidPhase) ctx.braidPhase('');
     if (fps && FOG_SHADE) drawFogShade(b);
     else if (fps && HOUSE_SHADOW) drawHouseShadows(b);
+    if (ctx.braidPhase) ctx.braidPhase('roofs');
     drawBuildingTops(b, liveList, sceneryTime, tileView);
+    if (ctx.braidPhase) ctx.braidPhase('');
     if (combatArt) combatArt.strikes(ctx, b, xy, tileView, fps ? fpsSees : null, true);
     if (!scenery || (scenery.options.light !== 'night' && scenery.options.weather === 'clear'))
       drawDaylight(sceneryTime);
@@ -2070,8 +2112,9 @@
       sw = Math.min(canvas.width, x0 + n) - sx,
       sh = Math.min(canvas.height, y0 + n) - sy;
     if (sw <= 0 || sh <= 0) return;
-    g.clearRect(0, 0, n, n);
-    g.drawImage(canvas, sx, sy, sw, sh, sx - x0, sy - y0, sw, sh);
+    var src = sceneSrc(spotCanvas, g, x0, y0, n, sx, sy, sw, sh);
+    if (GL && GL.shaderWarp(src, cx, cy, R, [a, t, 0, 0], [R / n, SPOT_BULGE, SPOT_RIPPLE, SPOT_RINGS]))
+      return;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (var i = 0; i < SPOT_RINGS; i++) {
@@ -2083,7 +2126,7 @@
       ctx.beginPath();
       ctx.arc(cx, cy, R * f, 0, Math.PI * 2);
       ctx.clip();
-      ctx.drawImage(spotCanvas, 0, 0, n, n, cx - R * m + ox, cy - R * m + oy, n * m, n * m);
+      ctx.drawImage(src, 0, 0, n, n, cx - R * m + ox, cy - R * m + oy, n * m, n * m);
       ctx.restore();
     }
     ctx.restore();
@@ -2228,8 +2271,8 @@
       sw = Math.min(canvas.width, x0 + n) - sx,
       sh = Math.min(canvas.height, y0 + n) - sy;
     if (sw <= 0 || sh <= 0) return;
-    g.clearRect(0, 0, n, n);
-    g.drawImage(canvas, sx, sy, sw, sh, sx - x0, sy - y0, sw, sh);
+    var src = sceneSrc(blastCanvas, g, x0, y0, n, sx, sy, sw, sh);
+    if (GL && GL.shaderWarp(src, cx, cy, R, [amp, front / R, band / R, 1], [R / n, 0, 0, 0])) return;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (var i = 0; i < BLAST_RINGS; i++) {
@@ -2240,7 +2283,7 @@
       ctx.beginPath();
       ctx.arc(cx, cy, rr, 0, Math.PI * 2);
       ctx.clip();
-      ctx.drawImage(blastCanvas, 0, 0, n, n, cx - R * m, cy - R * m, n * m, n * m);
+      ctx.drawImage(src, 0, 0, n, n, cx - R * m, cy - R * m, n * m, n * m);
       ctx.restore();
     }
     ctx.restore();
@@ -2340,9 +2383,37 @@
   var LOW = 0.25,
     SHADE_FILL = '#0a0c09', // the fog shade: opaque, the darkness's own colour
     lowCanvases = Object.create(null);
+  // A piece of the scene drawn so far (device px) into g at (dx, dy): from Pixi under ?webgl=1.
+  function copyScene(g, sx, sy, sw, sh, dx, dy) {
+    if (GL && GL.active()) g.drawImage(GL.snapshot(1, sx, sy, sw, sh), 0, 0, sw, sh, dx, dy, sw, sh);
+    else g.drawImage(canvas, sx, sy, sw, sh, dx, dy, sw, sh);
+  }
+  /* The n x n square of the scene at (x0, y0), device px, to draw from: under ?webgl=1 Pixi's own copy
+     (on the GPU unless ?webglFx=0), otherwise copied into c (its context g; on-screen part sx, sy, sw, sh). */
+  function sceneSrc(c, g, x0, y0, n, sx, sy, sw, sh) {
+    if (GL && GL.active()) {
+      var s = GL.snapshot(1, x0, y0, n, n);
+      if (s && s.__glLayer) return s;
+      g.clearRect(0, 0, n, n);
+      g.drawImage(s, 0, 0);
+      return c;
+    }
+    g.clearRect(0, 0, n, n);
+    copyScene(g, sx, sy, sw, sh, sx - x0, sy - y0);
+    return c;
+  }
   function lowCanvas(name, w, h) {
     var c = lowCanvases[name];
-    if (!c) c = lowCanvases[name] = document.createElement('canvas');
+    /* ?webgl=1: a GPU layer of Pixi's (no readback, no upload); ?webglFx=0 or Canvas2D: a canvas. */
+    var L = GL && GL.layer(name, w, h);
+    if (L) {
+      lowCanvases[name] = L;
+      var lg = L.getContext('2d');
+      lg.reset();
+      lg.clearRect(0, 0, w, h);
+      return L;
+    }
+    if (!c || c.__glLayer) c = lowCanvases[name] = document.createElement('canvas');
     var g = c.getContext('2d');
     if (c.width !== w || c.height !== h) {
       c.width = w;
@@ -2356,6 +2427,7 @@
   }
   // src blurred by about r of its own pixels into dst (same size), by way of tmp.
   function blurLow(src, tmp, dst, r) {
+    if (GL && GL.shaderBlur(src, tmp, dst, r)) return dst;
     var taps = Math.max(1, Math.min(8, Math.ceil(r))),
       stepPx = r / taps,
       n = taps * 2 + 1;
@@ -2446,7 +2518,8 @@
     typeof location !== 'undefined' &&
     /[?&]terrainArt=normandy(&|$)/.test(location.search) &&
     !/[?&]daylight=0(&|$)/.test(location.search);
-  var sunlight = null;
+  var sunlight = null,
+    sunTile = null;
   function makeDaylight() {
     var tile = document.createElement('canvas'),
       size = 512;
@@ -2474,19 +2547,23 @@
       data[k + 3] = Math.round(Math.abs(density) * (shade ? 98 : 32));
     }
     g.putImageData(image, 0, 0);
-    return ctx.createPattern(tile, 'repeat');
+    sunTile = tile;
+    return tile;
   }
   // The view already includes camera rotation and screen pixel ratio. Move
   // only the pattern in metres. No terrain cache invalidation or HUD tint.
   function drawDaylight(time) {
     if (!daylightOn) return;
-    if (!sunlight) sunlight = makeDaylight();
-    if (!sunlight) return;
+    if (!sunTile) makeDaylight();
+    if (!ctx.painters && !sunlight) sunlight = ctx.createPattern(sunTile, 'repeat');
+    if (!ctx.painters && !sunlight) return;
     var span = 416,
       unit = (span * scale) / 512,
       start = xy(0, MAP),
       dx = ((time * 1.65) % span) * scale,
       dy = -((time * 0.62) % span) * scale;
+    if (ctx.painters)
+      return ctx.painters.daylight(ctx, sunTile, start[0], start[1], MAP * scale, span * scale, dx, dy);
     ctx.save();
     ctx.translate(start[0] + dx, start[1] + dy);
     ctx.scale(unit, unit);
@@ -2506,6 +2583,10 @@
   // gain: times each layer's alpha (1 for the mist itself; more for mistAlpha's mask, where 0.46 is the two layers' full sum).
   function drawDriftFog(g, M, gain, layers) {
     layers = layers || FOG_LAYERS;
+    if (g.painters && g.layer) {
+      g.painters.fog(g, cloudTile(), invert(groundMap(M)), performance.now() / 1000, gain || 1, layers);
+      return;
+    }
     var tile = cloudTile(),
       N = tile.width,
       p0 = toScreen(0, 0),
@@ -2914,6 +2995,12 @@
       sw = canvas.width,
       shh = canvas.height,
       lvl = 0;
+    if (GL && GL.active()) {
+      // webgl: Pixi draws the scene so far straight at the low resolution (no halving chain needed).
+      src = GL.snapshot(LOW / RATIO);
+      sw = src.width;
+      shh = src.height;
+    }
     while (sw / 2 > w && lvl < 4) {
       var half = lowCanvas('sceneHalf' + lvl, Math.ceil(sw / 2), Math.ceil(shh / 2));
       half.getContext('2d').drawImage(src, 0, 0, sw, shh, 0, 0, half.width, half.height);
@@ -4141,7 +4228,9 @@
     }
     camera(realDt);
     if (state.a) {
+      var drawAt = performance.now();
       draw(battle());
+      if (typeof BraidGL !== 'undefined') BraidGL.time(performance.now() - drawAt, now); // both flag states
       updatePanel(false);
       if (sound) sound.update(battle(), listener(), state.running ? state.speed : 1);
       if (sound && now - soundNoteAt > 1000) {

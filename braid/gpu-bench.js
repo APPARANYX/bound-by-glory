@@ -1,0 +1,405 @@
+/* BRAID Lab GPU test (Ivan 2026-12-17): one button that runs the same scripted scenes under each renderer
+ * setting and gives back a report to download. Canvas2D against Pixi, full-size against half-size soldier
+ * sheets, antialiasing on against off.
+ *
+ * Renderer flags are read when the page loads, so each setting is its own page load: the plan and the
+ * results so far live in sessionStorage, and the page reloads itself with the next setting's flags. A
+ * setting whose page dies part way (an iPhone memory reset) is recorded as "page reset" and the test
+ * goes on with the next one.
+ *
+ * Scenes, each measured for MEASURE_S after SETTLE_S: the map at fit with the battle running, the map at
+ * 8x panning across it, and the player view walking. Frame intervals are timed here (requestAnimationFrame),
+ * the same way under every setting; BraidGL.stats() adds draw time and texture memory where it has them.
+ * Presentation only: nothing here changes the battle.
+ */
+(function () {
+  'use strict';
+  var KEY = 'braidGpuBench',
+    QUICK = /[?&]benchQuick=1(&|$)/.test(location.search), // a short run, to check the test itself
+    SETTLE_S = QUICK ? 0.5 : 2,
+    MEASURE_S = QUICK ? 1.5 : 8,
+    READY_S = 25,
+    RENDER_FLAGS =
+      /^(webgl|webglKtx|webglHalf|webglAA|webglFx|webglSeg|webglRetained|webglScene|webglShaders|webglNative)$/;
+  var ARMS = [
+    { id: 'canvas2d', label: 'Canvas2D', q: 'webgl=0' },
+    { id: 'pixi-full-aa', label: 'Pixi, full sprites, AA on', q: 'webgl=1&webglHalf=0&webglAA=1' },
+    { id: 'pixi-full-noaa', label: 'Pixi, full sprites, AA off', q: 'webgl=1&webglHalf=0&webglAA=0' },
+    { id: 'pixi-small-aa', label: 'Pixi, small sprites, AA on', q: 'webgl=1&webglHalf=1&webglAA=1' },
+    { id: 'pixi-small-noaa', label: 'Pixi, small sprites, AA off', q: 'webgl=1&webglHalf=1&webglAA=0' }
+  ];
+  var SCENES = ['map fit', 'map 8x panning', 'player walking'];
+
+  function load() {
+    try {
+      return JSON.parse(sessionStorage.getItem(KEY) || 'null');
+    } catch (e) {
+      return null;
+    }
+  }
+  function save(plan) {
+    try {
+      sessionStorage.setItem(KEY, JSON.stringify(plan));
+    } catch (e) {}
+  }
+  function clear() {
+    try {
+      sessionStorage.removeItem(KEY);
+    } catch (e) {}
+  }
+  // The page's own query with the renderer flags replaced by the arm's.
+  function urlFor(arm, base) {
+    var keep = (base || '')
+      .replace(/^\?/, '')
+      .split('&')
+      .filter(function (kv) {
+        return kv && !RENDER_FLAGS.test(kv.split('=')[0]);
+      });
+    return location.pathname + '?' + keep.concat(arm.q.split('&')).join('&');
+  }
+  function wait(ms) {
+    return new Promise(function (r) {
+      setTimeout(r, ms);
+    });
+  }
+  function el(id) {
+    return document.getElementById(id);
+  }
+  function key(type, k) {
+    window.dispatchEvent(new KeyboardEvent(type, { key: k, bubbles: true }));
+  }
+  function setZoom(v) {
+    var s = el('mapZoom');
+    if (!s) return;
+    s.value = v;
+    s.dispatchEvent(new Event('change'));
+  }
+  function glStats(reset) {
+    try {
+      return typeof BraidGL !== 'undefined' && BraidGL.stats ? BraidGL.stats(reset) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // Frame intervals over ms, by requestAnimationFrame.
+  function measure(ms) {
+    return new Promise(function (done) {
+      var times = [],
+        last = 0,
+        end = performance.now() + ms;
+      glStats(true);
+      function tick(now) {
+        if (last) times.push(now - last);
+        last = now;
+        if (now < end) requestAnimationFrame(tick);
+        else {
+          var s = times.slice().sort(function (a, b) {
+              return a - b;
+            }),
+            pick = function (q) {
+              return s.length ? +s[Math.min(s.length - 1, Math.floor(s.length * q))].toFixed(1) : null;
+            },
+            sum = times.reduce(function (a, b) {
+              return a + b;
+            }, 0),
+            gl = glStats(false);
+          done({
+            frames: times.length,
+            fps: +((times.length * 1000) / Math.max(1, sum)).toFixed(1),
+            medianMs: pick(0.5),
+            p95Ms: pick(0.95),
+            p99Ms: pick(0.99),
+            worstMs: s.length ? +s[s.length - 1].toFixed(1) : null,
+            over33ms: times.filter(function (t) {
+              return t > 33.4;
+            }).length,
+            drawMs: gl ? gl.drawMs : null,
+            ktx2MB: gl && gl.on && gl.ktx2 ? gl.ktx2.MB : null,
+            plainMB: gl && gl.on && gl.plain ? gl.plain.MB : null,
+            heapMB:
+              performance.memory && performance.memory.usedJSHeapSize
+                ? Math.round(performance.memory.usedJSHeapSize / 1048576)
+                : null
+          });
+        }
+      }
+      requestAnimationFrame(tick);
+    });
+  }
+
+  // Pixi ready (or failed), its sheets loaded; Canvas2D: a short settle.
+  async function ready(on) {
+    var t0 = performance.now();
+    while (performance.now() - t0 < READY_S * 1000) {
+      var s = glStats(false);
+      if (!on) {
+        if (performance.now() - t0 > 3000) return true;
+      } else if (s && (s.failed || (s.ready && (!s.ktx2 || s.ktx2.pending === 0)))) return !s.failed;
+      await wait(250);
+    }
+    return false;
+  }
+
+  async function runArm(plan) {
+    var arm = ARMS[plan.i],
+      on = /webgl=1/.test(arm.q),
+      res = { arm: arm.id, label: arm.label, scenes: {} };
+    overlay('GPU test ' + (plan.i + 1) + '/' + ARMS.length + ': ' + arm.label + ' (loading)');
+    var ok = await ready(on);
+    var gl = glStats(false);
+    res.renderer = on ? (gl && gl.renderer) || 'not ready' : 'canvas2d';
+    res.ready = ok;
+    if (gl && on) {
+      res.half = gl.half;
+      res.antialias = gl.antialias === undefined ? 'n/a (this head has no webglAA)' : gl.antialias;
+      res.astc = gl.astc;
+    }
+    if (!ok && on)
+      res.note = 'Pixi did not become ready in ' + READY_S + ' s' + (gl && gl.failed ? ': ' + gl.failed : '');
+    var run = el('run');
+    if (run) run.click();
+    // 1: the map at fit, the battle running.
+    setZoom('1');
+    overlay('GPU test ' + (plan.i + 1) + '/' + ARMS.length + ': ' + arm.label + ' (' + SCENES[0] + ')');
+    await wait(SETTLE_S * 1000);
+    res.scenes[SCENES[0]] = await measure(MEASURE_S * 1000);
+    // 2: 8x, panning (the whole view moves every frame).
+    setZoom('8');
+    overlay('GPU test ' + (plan.i + 1) + '/' + ARMS.length + ': ' + arm.label + ' (' + SCENES[1] + ')');
+    await wait(SETTLE_S * 1000);
+    key('keydown', 'd');
+    res.scenes[SCENES[1]] = await measure(MEASURE_S * 1000);
+    key('keyup', 'd');
+    setZoom('1');
+    // 3: the player view, walking forward.
+    overlay('GPU test ' + (plan.i + 1) + '/' + ARMS.length + ': ' + arm.label + ' (' + SCENES[2] + ')');
+    key('keydown', 'p');
+    key('keyup', 'p');
+    await wait(SETTLE_S * 1000);
+    key('keydown', 'w');
+    res.scenes[SCENES[2]] = await measure(MEASURE_S * 1000);
+    key('keyup', 'w');
+    var g2 = glStats(false);
+    if (g2 && g2.unsupported && Object.keys(g2.unsupported).length) res.unsupported = g2.unsupported;
+    return res;
+  }
+
+  function env() {
+    var gl = null,
+      info = {};
+    try {
+      var c = document.createElement('canvas');
+      gl = c.getContext('webgl2') || c.getContext('webgl');
+      var dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
+      info.gpu = dbg
+        ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)
+        : gl
+          ? gl.getParameter(gl.RENDERER)
+          : 'none';
+      info.webgl2 = !!(
+        gl &&
+        typeof WebGL2RenderingContext !== 'undefined' &&
+        gl instanceof WebGL2RenderingContext
+      );
+    } catch (e) {}
+    info.userAgent = navigator.userAgent;
+    info.screen = screen.width + 'x' + screen.height + ' @' + (window.devicePixelRatio || 1) + 'x';
+    info.viewport = innerWidth + 'x' + innerHeight;
+    info.coarsePointer = matchMedia('(pointer: coarse)').matches;
+    return info;
+  }
+
+  function report(plan) {
+    var lines = ['BRAID Lab GPU test', 'When: ' + plan.started, 'Page: ' + plan.base, ''];
+    var e = plan.env || {};
+    lines.push(
+      'Device: ' + e.userAgent,
+      'GPU: ' + e.gpu + (e.webgl2 ? ' (WebGL2)' : ''),
+      'Screen: ' + e.screen + ', viewport ' + e.viewport,
+      ''
+    );
+    lines.push(
+      'Frame times per scene: median / p95 / worst ms, fps, frames over 33 ms. Draw = CPU ms to issue a frame. Mem = soldier KTX2 + other GPU textures MB, JS heap MB.',
+      ''
+    );
+    plan.results.forEach(function (r) {
+      lines.push('## ' + r.label + (r.renderer ? '  [' + r.renderer + ']' : ''));
+      if (r.crashed) lines.push('   PAGE RESET (the page reloaded part way: likely out of memory)');
+      if (r.note) lines.push('   ' + r.note);
+      if (r.half !== undefined) lines.push('   half-size sheets: ' + r.half + ', antialias: ' + r.antialias);
+      Object.keys(r.scenes || {}).forEach(function (k) {
+        var s = r.scenes[k];
+        lines.push(
+          '   ' +
+            (k + ':').padEnd(16) +
+            ' median ' +
+            s.medianMs +
+            ' / p95 ' +
+            s.p95Ms +
+            ' / worst ' +
+            s.worstMs +
+            ' ms, ' +
+            s.fps +
+            ' fps, ' +
+            s.over33ms +
+            ' over 33 ms' +
+            (s.drawMs != null ? ', draw ' + s.drawMs + ' ms' : '') +
+            (s.ktx2MB != null ? ', mem ' + s.ktx2MB + ' + ' + s.plainMB + ' MB' : '') +
+            (s.heapMB != null ? ', heap ' + s.heapMB + ' MB' : '')
+        );
+      });
+      if (r.unsupported) lines.push('   unsupported calls: ' + JSON.stringify(r.unsupported));
+      lines.push('');
+    });
+    lines.push('Raw:', JSON.stringify({ env: plan.env, results: plan.results }, null, 1));
+    return lines.join('\n');
+  }
+
+  var box = null;
+  function overlay(text, actions) {
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'braid-gpu-bench';
+      box.style.cssText =
+        'position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:99999;' +
+        'background:rgba(10,16,12,.94);color:#dfe8d6;border:1px solid #4d6b47;border-radius:8px;padding:10px;' +
+        'font:12px/1.4 ui-monospace,monospace;max-height:60vh;overflow:auto;white-space:pre-wrap';
+      document.body.appendChild(box);
+    }
+    box.textContent = text;
+    (actions || []).forEach(function (a) {
+      var b = document.createElement('button');
+      b.textContent = a[0];
+      b.style.cssText = 'margin:8px 8px 0 0;padding:6px 10px';
+      b.addEventListener('click', a[1]);
+      box.appendChild(b);
+    });
+  }
+
+  function download(text) {
+    var blob = new Blob([text], { type: 'text/plain' }),
+      a = document.createElement('a'),
+      stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'braid-gpu-test-' + stamp + '.txt';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    }, 4000);
+  }
+
+  function finish(plan) {
+    var text = report(plan);
+    clear();
+    overlay(text.split('\nRaw:')[0], [
+      [
+        'Download report',
+        function () {
+          download(text);
+        }
+      ],
+      [
+        'Close',
+        function () {
+          box.remove();
+          box = null;
+        }
+      ]
+    ]);
+  }
+
+  async function resume() {
+    var plan = load();
+    if (!plan || !plan.running) return;
+    if (plan.inArm === plan.i) {
+      // This setting's page was loaded before and never finished: it died (memory) and reloaded.
+      plan.results.push({ arm: ARMS[plan.i].id, label: ARMS[plan.i].label, crashed: true, scenes: {} });
+      plan.i++;
+      plan.inArm = -1;
+      save(plan);
+      if (plan.i >= ARMS.length) return finish(plan);
+      location.replace(urlFor(ARMS[plan.i], plan.base));
+      return;
+    }
+    plan.inArm = plan.i;
+    save(plan);
+    var res;
+    try {
+      res = await runArm(plan);
+    } catch (e) {
+      res = {
+        arm: ARMS[plan.i].id,
+        label: ARMS[plan.i].label,
+        note: 'error: ' + (e && e.message),
+        scenes: {}
+      };
+    }
+    plan = load() || plan;
+    plan.results.push(res);
+    plan.i++;
+    plan.inArm = -1;
+    save(plan);
+    if (plan.i >= ARMS.length) return finish(plan);
+    location.replace(urlFor(ARMS[plan.i], plan.base));
+  }
+
+  function start() {
+    var mins = Math.ceil((ARMS.length * (SCENES.length * (SETTLE_S + MEASURE_S) + 10)) / 60);
+    if (
+      !confirm(
+        'GPU test: ' +
+          ARMS.length +
+          ' renderer settings x ' +
+          SCENES.length +
+          ' scenes, about ' +
+          mins +
+          ' minutes. The page reloads between settings; leave it in front. Start?'
+      )
+    )
+      return;
+    var plan = {
+      running: true,
+      started: new Date().toISOString(),
+      base: location.search,
+      env: env(),
+      i: 0,
+      inArm: -1,
+      results: []
+    };
+    save(plan);
+    location.replace(urlFor(ARMS[0], plan.base));
+  }
+
+  function addButton() {
+    var anchor = el('export');
+    if (!anchor || el('gpuTest')) return;
+    var b = document.createElement('button');
+    b.id = 'gpuTest';
+    b.textContent = 'GPU test';
+    b.title =
+      'Times Canvas2D against Pixi (sprite size, antialiasing) on scripted scenes; download the report';
+    b.addEventListener('click', function () {
+      var plan = load();
+      if (plan && plan.running) {
+        if (confirm('A GPU test is running. Stop it?')) {
+          clear();
+          location.reload();
+        }
+        return;
+      }
+      start();
+    });
+    anchor.insertAdjacentElement('afterend', b);
+  }
+
+  function boot() {
+    addButton();
+    // After lab.js has wired its controls.
+    setTimeout(resume, 500);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
