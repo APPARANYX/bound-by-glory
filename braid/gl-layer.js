@@ -17,7 +17,7 @@
  * fog shade, dug-in, spotted shimmer, blast warp) get it from Pixi (snapshot) at the resolution they use.
  *
  * Memory (Ivan 2026-12-17, the page reset on iPhone when play started): the baked men load as KTX2 only (their
- * WebP is never fetched or decoded under ?webgl=1), the half-size set with webglHalf=1, the
+ * WebP is never fetched or decoded under ?webgl=1), half-size on coarse pointers unless webglHalf=0, the
  * ground tiles' canvases are emptied once on the GPU and their textures freed when the tile cache drops them,
  * and Pixi's own texture GC is off (it would re-upload from an emptied canvas).
  *
@@ -34,11 +34,11 @@
     RETAIN = ON && !/[?&]webglRetained=0(&|$)/i.test(search),
     FLATTEN = RETAIN && !/[?&]webglScene=0(&|$)/i.test(search),
     SHADERS = RETAIN && !/[?&]webglShaders=0(&|$)/i.test(search),
-    AA = RETAIN && !/[?&]webglAA=0(&|$)/i.test(search),
+    touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
+    aaFlag = /[?&]webglAA=(0|1|on|off|true|false)(&|$)/i.exec(search),
+    AA = RETAIN && (aaFlag ? /^(1|on|true)$/i.test(aaFlag[1]) : !touch),
     halfFlag = /[?&]webglHalf=(0|1|on|off|true|false)(&|$)/i.exec(search),
-    HALF = halfFlag
-      ? /^(1|on|true)$/i.test(halfFlag[1])
-      : !RETAIN && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
+    HALF = halfFlag ? /^(1|on|true)$/i.test(halfFlag[1]) : touch,
     /* ?webglFx=0: the player view's blurred effects read the scene back to the CPU (readPixels) and run on
        Canvas2D canvases, as in the first port. Default: they stay on the GPU (layers below), no readback. */
     FX = !/[?&]webglFx=(0|off|false)(&|$)/i.test(search),
@@ -799,7 +799,7 @@
     if (shape) res.effect.uniforms.uShape.set(shape);
     res.effect.update();
   }
-  function blurPass(src, dst, dx, dy, taps) {
+  function blurPass(src, dst, dx, dy, taps, vertical) {
     var tex = src.entry().tex;
     if (!blurQuad) {
       blurQuad = quad(blurFragment, tex);
@@ -808,8 +808,23 @@
     }
     bindQuad(blurQuad, tex, [dx / src.width, dy / src.height, taps, 0]);
     blurQuad.scale.set(dst.width, dst.height);
-    app.renderer.render({ container: blurQuad.stage, target: dst.rt, clear: true, clearColor: [0, 0, 0, 0] });
-    dst.dirty = false;
+    // Horizontal scratch is consumed immediately. The vertical result must survive
+    // subsequent shade/mask draws, including reads made before compositing.
+    var target = dst.rt;
+    if (vertical) {
+      if (!dst.blurBase) {
+        var rt = P.RenderTexture.create({ width: dst.width, height: dst.height });
+        dst.blurBase = new P.Sprite(rt);
+        dst.blurEntry = { tex: rt, frames: new Map(), k: 1, full: [dst.width, dst.height] };
+      }
+      target = dst.blurEntry.tex;
+      dst.cont.removeChildren();
+      dst.ctx.g = null;
+      dst.ctx.par = dst.cont;
+      dst.cont.addChild(dst.blurBase);
+    }
+    app.renderer.render({ container: blurQuad.stage, target, clear: true, clearColor: [0, 0, 0, 0] });
+    dst.dirty = target !== dst.rt;
     stats.layerRenders++;
     passes++;
   }
@@ -817,7 +832,7 @@
     if (!SHADERS || !active || !src.__glLayer || !tmp.__glLayer || !dst.__glLayer) return false;
     var taps = Math.max(1, Math.min(8, Math.ceil(r)));
     blurPass(src, tmp, r / taps, 0, taps);
-    blurPass(tmp, dst, 0, r / taps, taps);
+    blurPass(tmp, dst, 0, r / taps, taps, true);
     return true;
   }
   function shaderWarp(src, cx, cy, radius, params, shape) {
@@ -1663,6 +1678,14 @@
     w = Math.max(1, w | 0);
     h = Math.max(1, h | 0);
     if (this.rt && this.width === w && this.height === h) return;
+    if (this.blurBase) {
+      this.blurBase.destroy();
+      this.blurEntry.frames.forEach(function (t) {
+        t.destroy(false);
+      });
+      this.blurEntry.tex.destroy(true);
+      this.blurBase = this.blurEntry = null;
+    }
     if (this.rt) {
       if (this.en)
         this.en.frames.forEach(function (t) {
@@ -1687,6 +1710,10 @@
   };
   Layer.prototype.entry = function () {
     if (!this.rt) return null;
+    // A single base needs no copy. Overlays render to a different target so
+    // downstream layers can still sample the pristine blur without feedback.
+    if (this.blurBase && this.cont.children.length === 1 && this.cont.children[0] === this.blurBase)
+      return this.blurEntry;
     if (this.dirty && this.cont) {
       app.renderer.render({ container: this.cont, target: this.rt, clear: true, clearColor: [0, 0, 0, 0] });
       this.dirty = false;
@@ -1892,7 +1919,7 @@
     // Debug: a layer's pixels as a canvas (reads back: never per frame).
     peek: function (name) {
       var L = layers[name];
-      return L && L.rt ? app.renderer.extract.canvas({ target: L.rt }) : null;
+      return L && L.rt ? app.renderer.extract.canvas({ target: L.entry().tex }) : null;
     },
     // Under ?webgl=1 the baked sheets come as KTX2 only: atlas.js asks for a stand-in instead of an Image.
     useSheets: function () {
