@@ -956,6 +956,15 @@
           </label>
         </div>
       </details>
+      <details class="setup" id="climatePanel" hidden>
+        <summary>Weather, season &amp; time of day</summary>
+        <div class="setup-fields" id="climateOptions"></div>
+        <div class="note">
+          Painted art turns on with any change here. Water decorates the north edge; crossing and landing have
+          their own shoreline. Applying restarts the Lab with the same scenario and seed.
+        </div>
+        <button type="button" id="climateApply">Apply and restart</button>
+      </details>
       <button id="run" class="primary">Run</button>
       <button id="pause">Pause</button>
       <button id="step">Step</button>
@@ -1154,15 +1163,6 @@
           <div id="briefLog"></div>
         </section>
         <section class="tab active" id="tab-metrics">
-          <details id="climatePanel" hidden>
-            <summary>Normandy scenery</summary>
-            <div class="overlay-toggles" id="climateOptions"></div>
-            <div class="note">
-              Water settings decorate the north edge. Crossing and landing have their own shoreline. Applying
-              restarts the Lab.
-            </div>
-            <button type="button" id="climateApply">Apply and restart</button>
-          </details>
           <h2>Scenario</h2>
           <div class="note" id="scenarioNote"></div>
           <div class="overlay-toggles">
@@ -1381,7 +1381,7 @@
     <script src="field-traces.js?v=3"></script>
     <script src="combat-art.js?v=2"></script>
     <script src="woodland.js?v=1"></script>
-    <script src="lab.js?v=83"></script>
+    <script src="lab.js?v=84"></script>
     <script src="responsive-ui.js"></script>
     <script src="run-gesture.js?v=1"></script>
     <script src="mobile.js?v=25"></script>

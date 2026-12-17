@@ -1253,25 +1253,45 @@
   if (scenery && el('climatePanel')) {
     el('climatePanel').hidden = false;
     var climateControls = {};
-    Object.keys(scenery.choices).forEach(function (key) {
-      var label = document.createElement('label');
-      label.textContent = key + ' ';
-      var select = document.createElement('select');
-      scenery.choices[key].forEach(function (value) {
-        select.add(new Option(value, value));
+    var painted = /[?&]terrainArt=normandy(&|$)/.test(location.search);
+    var climateLabels = { art: 'painted art', light: 'time of day', life: 'street life', film: 'film look' };
+    var climateOrder = ['art', 'season', 'light', 'weather', 'water', 'life', 'detail', 'film'];
+    var climateChoices = Object.assign({ art: ['off', 'on'] }, scenery.choices);
+    climateOrder
+      .concat(
+        Object.keys(scenery.choices).filter(function (key) {
+          return climateOrder.indexOf(key) < 0;
+        })
+      )
+      .forEach(function (key) {
+        if (!climateChoices[key]) return;
+        var label = document.createElement('label');
+        label.textContent = (climateLabels[key] || key) + ' ';
+        var select = document.createElement('select');
+        climateChoices[key].forEach(function (value) {
+          select.add(new Option(value, value));
+        });
+        select.value = key === 'art' ? (painted ? 'on' : 'off') : scenery.options[key];
+        // Weather, season and light only show on the painted art.
+        if (key !== 'art')
+          select.addEventListener('change', function () {
+            climateControls.art.value = 'on';
+          });
+        climateControls[key] = select;
+        label.appendChild(select);
+        el('climateOptions').appendChild(label);
       });
-      select.value = scenery.options[key];
-      climateControls[key] = select;
-      label.appendChild(select);
-      el('climateOptions').appendChild(label);
-    });
     el('climateApply').onclick = function () {
       var url = new URL(location.href);
-      url.searchParams.set('terrainArt', 'normandy');
+      var on = climateControls.art.value === 'on';
+      if (on) url.searchParams.set('terrainArt', 'normandy');
+      else url.searchParams.delete('terrainArt');
       url.searchParams.set('scenario', el('scenario').value);
       url.searchParams.set('seed', seed());
       Object.keys(climateControls).forEach(function (key) {
-        url.searchParams.set(key, climateControls[key].value);
+        if (key === 'art') return;
+        if (on) url.searchParams.set(key, climateControls[key].value);
+        else url.searchParams.delete(key);
       });
       location.assign(url.href);
     };
