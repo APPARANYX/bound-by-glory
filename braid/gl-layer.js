@@ -1,18 +1,26 @@
-/* WebGL layer for the lab view (?webgl=1, off by default; ?webgl=0 or no flag draws everything with Canvas2D
- * as before). Ivan 2026-12-17: explore a port from Canvas2D to WebGL with KTX2 textures, Pixi as the
- * renderer. First slice: the ground tiles and the living men are drawn by Pixi on a canvas under the lab's own;
- * what lies between them (scenery, marks, orders, effects, shadows, the dead) is drawn by Canvas2D into one
- * band canvas that Pixi shows between the two; everything after the men (fog shade, house tops, weather, the
- * cone, hit feel, HUD) stays on the lab's canvas on top. The baked rifleman sheets load as KTX2 (ETC1S,
- * transcoded to ASTC on iPhone) when a .ktx2 sits beside the .webp; any other image or canvas becomes a plain
- * texture. Presentation only: nothing here reads or writes the battle.
+/* WebGL renderer for the lab view (?webgl=1, off by default; no flag or ?webgl=0 draws with Canvas2D as before).
+ * Ivan 2026-12-17: port Braid from Canvas2D to WebGL with KTX2 textures, Pixi as the renderer, every on-screen
+ * Canvas2D call mapped to Pixi.
  *
- * The painters are not rewritten. A recording context (record) takes the Canvas2D calls the tile and figure
- * code makes (transforms, globalAlpha, drawImage, fillRect) and turns each drawImage into a Pixi sprite with
- * the same matrix; any other call (paths, text) goes to a Canvas2D fallback with the same transform, so
- * nothing is lost, only drawn on the 2D side.
+ * How: under ?webgl=1 the lab's draw() gets a Pixi-backed context (ctx()) in place of its Canvas2D one, for the
+ * whole frame. It implements the part of the Canvas2D API Braid draws the screen with: transforms and
+ * save/restore, globalAlpha, colours, linear and radial gradients, patterns, paths (lines, arcs, ellipses,
+ * curves, rects; nonzero and evenodd), fills, strokes with dashes, clip, text, drawImage and the blend modes
+ * (lighter, screen, multiply, saturation, soft-light, destination-out...). Each call becomes a pooled Pixi
+ * Sprite, Graphics or Text in draw order, rebuilt every frame (immediate mode). The painters are not
+ * rewritten: the same code draws, Pixi rasterises.
  *
- * BraidGL.stats() is for Kit: draw and frame times (both flag states), texture bytes, KTX2 loads, sprites. */
+ * What stays Canvas2D: painting done once into offscreen canvases (ground tiles, the painted scenery, the
+ * procedural figures, the effect masks). Those canvases become textures; a canvas drawn on again is uploaded
+ * again (every Canvas2D draw call marks its canvas changed). Effects that read the finished scene (cone blur,
+ * fog shade, dug-in, spotted shimmer, blast warp) get it from Pixi (snapshot) at the resolution they use.
+ *
+ * Memory (Ivan 2026-12-17, the page reset on iPhone when play started): the baked men load as KTX2 only (their
+ * WebP is never fetched or decoded under ?webgl=1), the half-size phone set (.m.ktx2) on touch devices, the
+ * ground tiles' canvases are emptied once on the GPU and their textures freed when the tile cache drops them,
+ * and Pixi's own texture GC is off (it would re-upload from an emptied canvas).
+ *
+ * BraidGL.stats(reset) is for Kit: draw and frame times in both flag states, texture MB, KTX2 loads, objects. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.BraidGL = factory();
@@ -20,70 +28,148 @@
   'use strict';
   var search = (typeof location !== 'undefined' && location.search) || '',
     ON = /[?&]webgl=(1|on|true)(&|$)/i.test(search),
-    // ?webglKtx=0: the rifleman sheets as plain WebP textures too (to weigh KTX2 alone).
+    // ?webglKtx=0: the baked sheets as plain WebP textures (to weigh KTX2 alone).
     KTX = !/[?&]webglKtx=(0|off|false)(&|$)/i.test(search),
-    PIXI_URL = 'vendor/pixi-braid.min.js?v=1',
+    halfFlag = /[?&]webglHalf=(0|1|on|off|true|false)(&|$)/i.exec(search),
+    HALF = halfFlag
+      ? /^(1|on|true)$/i.test(halfFlag[1])
+      : typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
+    PIXI_URL = 'vendor/pixi-braid.min.js?v=2',
     KTX_JS = 'vendor/ktx/libktx.js',
     KTX_WASM = 'vendor/ktx/libktx.wasm',
-    KTX_SHEETS = /sprites\/rifleman\/(us|ge)\/[\w-]+\.webp(\?|$)/;
+    SHEET = /sprites\/(rifleman|scout|sergeant|gunner|medic)\/(us|ge)\/[\w-]+\.webp(\?|$)/;
 
-  var P = null, // the Pixi namespace once loaded
+  var P = null,
     app = null,
     glCanvas = null,
-    host = null, // the lab's canvas
+    host = null,
     failed = null,
-    stage,
-    groundLayer,
-    bandSprite,
-    menLayer,
-    band = null, // { canvas, ctx, tex }
+    rootC = null, // the frame's container
     W = 0,
-    H = 0;
+    H = 0,
+    active = false;
 
-  var timing = { n: 0, draw: 0, frame: 0, upload: 0, render: 0, worstFrame: 0, lastAt: 0 },
+  var timing = { n: 0, draw: 0, frame: 0, render: 0, snap: 0, worstFrame: 0, lastAt: 0 },
     stats = {
-      on: ON,
       ready: false,
       failed: null,
-      ktx2: { loaded: 0, failed: 0, pending: 0, bytes: 0 },
-      textures: 0,
-      textureBytes: 0,
-      sprites: 0,
-      fallbackCalls: 0
+      ktx2: { loaded: 0, failed: 0, pending: 0, bytes: 0, format: null },
+      plain: { live: 0, bytes: 0, uploads: 0, freedCanvases: 0 },
+      objects: 0,
+      snapshots: 0,
+      unsupported: {}
     };
+  function miss(what) {
+    stats.unsupported[what] = (stats.unsupported[what] || 0) + 1;
+  }
+
+  /* ---- canvases drawn on are uploaded again ----
+     Every Canvas2D call that changes pixels bumps its canvas's __glv; a texture made from that canvas is
+     re-uploaded when it is drawn and its __glv moved. */
+  function markDrawing() {
+    var protos = [];
+    if (typeof CanvasRenderingContext2D !== 'undefined') protos.push(CanvasRenderingContext2D.prototype);
+    if (typeof OffscreenCanvasRenderingContext2D !== 'undefined')
+      protos.push(OffscreenCanvasRenderingContext2D.prototype);
+    var names = [
+      'fillRect',
+      'strokeRect',
+      'clearRect',
+      'fill',
+      'stroke',
+      'drawImage',
+      'putImageData',
+      'fillText',
+      'strokeText'
+    ];
+    /* Patterns and gradients made by a Canvas2D context (and kept, like the daylight pattern made before Pixi
+       was ready) remember what they were made from, so the Pixi context can paint them too. */
+    protos.forEach(function (pr) {
+      var cp = pr.createPattern,
+        cl = pr.createLinearGradient,
+        cr = pr.createRadialGradient;
+      if (cp && !cp.__gl) {
+        pr.createPattern = function (src, rep) {
+          var o = cp.apply(this, arguments);
+          if (o) madeFrom.set(o, new Pattern(src, rep));
+          return o;
+        };
+        pr.createPattern.__gl = true;
+      }
+      [
+        ['createLinearGradient', cl, 'linear'],
+        ['createRadialGradient', cr, 'radial']
+      ].forEach(function (d) {
+        if (!d[1] || d[1].__gl) return;
+        pr[d[0]] = function () {
+          var o = d[1].apply(this, arguments);
+          madeFrom.set(o, new Gradient(d[2], Array.prototype.slice.call(arguments)));
+          return o;
+        };
+        pr[d[0]].__gl = true;
+      });
+    });
+    if (typeof CanvasGradient !== 'undefined' && !CanvasGradient.prototype.addColorStop.__gl) {
+      var acs = CanvasGradient.prototype.addColorStop;
+      CanvasGradient.prototype.addColorStop = function (o, c) {
+        acs.call(this, o, c);
+        var mine = madeFrom.get(this);
+        if (mine) mine.addColorStop(o, c);
+      };
+      CanvasGradient.prototype.addColorStop.__gl = true;
+    }
+    if (typeof CanvasPattern !== 'undefined' && !CanvasPattern.prototype.setTransform.__gl) {
+      var pst = CanvasPattern.prototype.setTransform;
+      CanvasPattern.prototype.setTransform = function (m) {
+        pst.call(this, m);
+        var mine = madeFrom.get(this);
+        if (mine) mine.setTransform(m);
+      };
+      CanvasPattern.prototype.setTransform.__gl = true;
+    }
+    protos.forEach(function (pr) {
+      names.forEach(function (n) {
+        var f = pr[n];
+        if (typeof f !== 'function' || f.__gl) return;
+        var w = function () {
+          var c = this.canvas;
+          if (c) c.__glv = (c.__glv || 0) + 1;
+          return f.apply(this, arguments);
+        };
+        w.__gl = true;
+        pr[n] = w;
+      });
+    });
+  }
+
+  var madeFrom = typeof WeakMap === 'function' ? new WeakMap() : null; // native pattern/gradient -> ours
 
   /* ---- textures ---- */
-  var texOf = typeof WeakMap === 'function' ? new WeakMap() : null, // image/canvas -> { tex, frames: Map }
-    ktx = Object.create(null), // sheet url -> { state: 'loading'|'ready'|'failed', tex, frames }
-    WHITE = null;
+  var plain = typeof Map === 'function' ? new Map() : null, // canvas/image -> entry
+    ktx = Object.create(null), // sheet url -> entry
+    WHITE = null,
+    toFree = []; // static canvases drawn this frame: emptied once uploaded
 
-  function bytesOf(src) {
-    var w = src.naturalWidth || src.width || 0,
-      h = src.naturalHeight || src.height || 0;
-    return w * h * 4;
+  function sizeOf(src) {
+    return [src.naturalWidth || src.width || 0, src.naturalHeight || src.height || 0];
   }
-  function ktxFor(img) {
-    if (!KTX || !img || !img.src) return null;
-    var src = img.src;
-    if (!KTX_SHEETS.test(src)) return null;
-    var e = ktx[src];
+  function ktxEntry(src) {
+    if (!KTX) return null;
+    var url = src && src.src;
+    if (!url || !SHEET.test(url)) return null;
+    var e = ktx[url];
     if (e) return e;
-    e = ktx[src] = { state: 'loading', tex: null, frames: new Map() };
+    e = ktx[url] = { state: 'loading', tex: null, frames: new Map(), k: 1 };
     stats.ktx2.pending++;
-    var url = src.replace(/\.webp(\?|$)/, '.ktx2$1');
-    P.Assets.load(url).then(
+    var kurl = url.replace(/\.webp(\?|$)/, (HALF ? '.m.ktx2' : '.ktx2') + '$1');
+    P.Assets.load(kurl).then(
       function (t) {
         e.tex = t;
         e.state = 'ready';
         stats.ktx2.pending--;
         stats.ktx2.loaded++;
         var s = t.source,
-          bpp = /astc|bc7|bc3|etc2-rgba8|bc2/.test(s.format)
-            ? 1
-            : /bc1|etc2-rgb8|bc4|eac-r11/.test(s.format)
-              ? 0.5
-              : 4;
-        // The whole mip chain: about a third more than the top level.
+          bpp = /bc1|etc2-rgb8|bc4|eac-r11/.test(s.format) ? 0.5 : /rgba8|bgra8/.test(s.format) ? 4 : 1;
         stats.ktx2.bytes += Math.round(
           s.pixelWidth * s.pixelHeight * bpp * (s.mipLevelCount > 1 ? 4 / 3 : 1)
         );
@@ -97,65 +183,177 @@
     );
     return e;
   }
-  // The texture for a draw source, or null while it is not ready (the call then goes to Canvas2D).
+  // The texture for a draw source, or null while it is not ready (nothing is drawn for it this frame).
   function entryFor(src) {
-    var k = ktxFor(src);
+    var k = ktxEntry(src);
     if (k) {
-      if (k.state === 'ready') return k;
-      if (k.state === 'loading') return null; // never upload the WebP meanwhile: its memory is what we weigh
+      if (k.state === 'ready') {
+        if (!k.full) {
+          // Rects come in the WebP's pixels; the phone set is half that.
+          var full = sizeOf(src);
+          k.full = full;
+          k.k = full[0] ? k.tex.source.width / full[0] : 1;
+        }
+        return k;
+      }
+      if (k.state === 'loading' || src.__glSheet) return null;
     }
-    if (src instanceof HTMLImageElement && !(src.complete && src.naturalWidth)) return null;
-    var e = texOf.get(src);
+    if (src.__glSheet) return null; // a sheet stand-in whose KTX2 failed: nothing to draw
+    if (
+      typeof HTMLImageElement !== 'undefined' &&
+      src instanceof HTMLImageElement &&
+      !(src.complete && src.naturalWidth)
+    )
+      return null;
+    var e = plain.get(src);
     if (!e) {
-      // Not Texture.from: that caches by source for good, and evicted ground tiles must be let go.
-      e = { tex: new P.Texture({ source: P.TextureSource.from(src) }), frames: new Map() };
-      texOf.set(src, e);
-      stats.textures++;
-      stats.textureBytes += bytesOf(src);
+      var sz = sizeOf(src);
+      if (!sz[0] || !sz[1]) return null;
+      var source = P.TextureSource.from(src);
+      /* Painted sheets and the big map pictures are drawn far smaller than their pixels: mipmaps, as Canvas2D's
+         downscaling smooths them (without, roofs and stamps sparkle). Canvases redrawn every frame get none. */
+      var mips = !(src instanceof HTMLCanvasElement) || sz[0] > 1024 || sz[1] > 1024;
+      if (mips) {
+        source.autoGenerateMipmaps = true;
+        source.style.mipmapFilter = 'linear';
+      }
+      e = {
+        tex: new P.Texture({ source: source }),
+        frames: new Map(),
+        k: 1,
+        v: src.__glv || 0,
+        bytes: Math.round(sz[0] * sz[1] * 4 * (mips ? 4 / 3 : 1)),
+        full: sz
+      };
+      plain.set(src, e);
+      stats.plain.live++;
+      stats.plain.bytes += e.bytes;
+      stats.plain.uploads++;
+    } else if ((src.__glv || 0) !== e.v && !e.freed) {
+      e.v = src.__glv || 0;
+      e.tex.source.update();
+      stats.plain.uploads++;
     }
+    if (src.__glStatic && !e.freed) toFree.push(src);
     return e;
   }
-  function frameTex(e, sx, sy, sw, sh, fullW, fullH) {
-    if (sx === 0 && sy === 0 && sw === fullW && sh === fullH) return e.tex;
+  // Let a canvas go (terrain-art drops a tile from its cache): its texture is destroyed.
+  function release(src) {
+    var e = plain && plain.get(src);
+    if (!e) return;
+    plain.delete(src);
+    stats.plain.live--;
+    stats.plain.bytes -= e.bytes;
+    e.frames.forEach(function (t) {
+      t.destroy(false);
+    });
+    e.tex.destroy(true);
+  }
+  function frameTex(e, sx, sy, sw, sh) {
+    var full = e.full;
+    if (sx === 0 && sy === 0 && sw === full[0] && sh === full[1]) return e.tex;
     var key = sx + ',' + sy + ',' + sw + ',' + sh,
       t = e.frames.get(key);
-    if (!t) {
-      // The source rect is in the draw source's pixels; a KTX2 sheet is the same size as its WebP.
-      var bw = e.tex.source.width,
-        bh = e.tex.source.height,
-        x0 = Math.max(0, sx),
-        y0 = Math.max(0, sy),
-        x1 = Math.min(bw, sx + sw),
-        y1 = Math.min(bh, sy + sh);
-      if (x1 <= x0 || y1 <= y0) return null;
-      t = new P.Texture({ source: e.tex.source, frame: new P.Rectangle(x0, y0, x1 - x0, y1 - y0) });
-      e.frames.set(key, t);
-    }
+    if (t) return t;
+    var k = e.k,
+      bw = e.tex.source.width,
+      bh = e.tex.source.height,
+      x0 = Math.max(0, sx * k),
+      y0 = Math.max(0, sy * k),
+      x1 = Math.min(bw, (sx + sw) * k),
+      y1 = Math.min(bh, (sy + sh) * k);
+    if (x1 <= x0 || y1 <= y0) return null;
+    t = new P.Texture({ source: e.tex.source, frame: new P.Rectangle(x0, y0, x1 - x0, y1 - y0) });
+    if (e.frames.size > 2000) e.frames.clear();
+    e.frames.set(key, t);
     return t;
   }
 
-  /* ---- sprite pools, one per layer, reused every frame ---- */
-  function pool(layer) {
-    return { layer: layer, list: [], used: 0 };
-  }
-  function nextSprite(pl) {
-    var s = pl.list[pl.used];
-    if (!s) {
-      s = new P.Sprite();
-      pl.list.push(s);
-      pl.layer.addChild(s);
+  /* ---- colours ---- */
+  var colorCache = Object.create(null),
+    colorKeys = 0;
+  // [0xRRGGBB, alpha] for a CSS colour string.
+  function color(v) {
+    if (typeof v !== 'string') return null;
+    var c = colorCache[v];
+    if (c) return c;
+    try {
+      var pc = new P.Color(v);
+      c = [pc.toNumber(), pc.alpha];
+    } catch (e) {
+      c = parseRgba(v);
     }
-    pl.used++;
-    s.visible = true;
-    return s;
+    if (colorKeys++ > 4000) {
+      colorCache = Object.create(null);
+      colorKeys = 0;
+    }
+    return (colorCache[v] = c);
   }
-  function endPool(pl) {
-    for (var i = pl.used; i < pl.list.length; i++) pl.list[i].visible = false;
-    stats.sprites += pl.used;
+  function parseRgba(v) {
+    var m = /rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+%?))?/i.exec(v);
+    if (!m) return [0, 1];
+    var a = m[4] == null ? 1 : /%$/.test(m[4]) ? parseFloat(m[4]) / 100 : +m[4];
+    return [((+m[1] & 255) << 16) | ((+m[2] & 255) << 8) | (+m[3] & 255), a];
   }
 
-  /* ---- the recording context ---- */
-  function multiply(m, a, b, c, d, e, f) {
+  /* ---- gradients and patterns (made by the context, painted by Pixi) ---- */
+  function Gradient(type, args) {
+    this.type = type;
+    this.args = args;
+    this.stops = [];
+  }
+  Gradient.prototype.addColorStop = function (o, c) {
+    this.stops.push({ offset: Math.max(0, Math.min(1, +o)), color: c });
+  };
+  function Pattern(src, rep) {
+    this.src = src;
+    this.rep = rep || 'repeat';
+  }
+  Pattern.prototype.setTransform = function (m) {
+    this.m = m;
+  };
+
+  /* ---- pools ---- */
+  var pools = { sprite: [], graphics: [], text: [] },
+    used = { sprite: 0, graphics: 0, text: 0 },
+    textCache = new Map(),
+    holders = [],
+    holdersUsed = 0,
+    alphaFilters = [];
+  function take(kind) {
+    var list = pools[kind],
+      o = list[used[kind]];
+    if (!o) {
+      o =
+        kind === 'sprite'
+          ? new P.Sprite()
+          : kind === 'graphics'
+            ? new P.Graphics()
+            : new P.Text({ text: '' });
+      list.push(o);
+    }
+    used[kind]++;
+    o.visible = true;
+    o.alpha = 1;
+    o.blendMode = 'normal';
+    if (kind === 'graphics') o.clear();
+    return o;
+  }
+  function takeHolder() {
+    var h = holders[holdersUsed];
+    if (!h) {
+      h = new P.Container();
+      holders.push(h);
+    }
+    h.__i = holdersUsed;
+    holdersUsed++;
+    h.visible = true;
+    return h;
+  }
+
+  /* ---- the context ---- */
+  var M0 = [1, 0, 0, 1, 0, 0];
+  function mul(m, a, b, c, d, e, f) {
     return [
       m[0] * a + m[2] * b,
       m[1] * a + m[3] * b,
@@ -165,110 +363,626 @@
       m[1] * e + m[3] * f + m[5]
     ];
   }
-  var mat = null;
-  function setMatrix(s, m) {
-    if (!mat) mat = new P.Matrix();
-    mat.set(m[0], m[1], m[2], m[3], m[4], m[5]);
-    s.setFromMatrix(mat);
+  function invert(m) {
+    var det = m[0] * m[3] - m[1] * m[2] || 1e-9;
+    return [
+      m[3] / det,
+      -m[1] / det,
+      -m[2] / det,
+      m[0] / det,
+      (m[2] * m[5] - m[3] * m[4]) / det,
+      (m[1] * m[4] - m[0] * m[5]) / det
+    ];
   }
-  /* A Canvas2D-shaped object over a sprite pool. fallback: the 2D context that gets every call it does not
-     turn into a sprite (with the same transform and alpha at that moment). */
-  function Recorder(pl) {
-    this.pl = pl;
-    this.fallback = null;
-    this.m = [1, 0, 0, 1, 0, 0];
+  var BLEND = {
+    'source-over': 'normal',
+    lighter: 'add',
+    screen: 'screen',
+    multiply: 'multiply',
+    'destination-out': 'erase',
+    saturation: 'saturation',
+    'soft-light': 'soft-light',
+    'hard-light': 'hard-light',
+    overlay: 'overlay',
+    darken: 'darken',
+    lighten: 'lighten',
+    color: 'color',
+    luminosity: 'luminosity',
+    hue: 'hue',
+    'color-dodge': 'color-dodge',
+    'color-burn': 'color-burn',
+    difference: 'difference',
+    exclusion: 'exclusion'
+  };
+  var pixMat = null,
+    scratch = null, // a 2D context for measureText
+    frameFills = [];
+  function scratchCtx() {
+    if (!scratch) scratch = document.createElement('canvas').getContext('2d');
+    return scratch;
+  }
+
+  function Ctx() {
+    this.reset();
+  }
+  var C = Ctx.prototype;
+  C.braidGL = true;
+  C.reset = function () {
+    this.m = M0.slice();
     this.alpha = 1;
-    this.fill = '#000';
+    this._fill = '#000';
+    this._stroke = '#000';
+    this.lineWidth = 1;
+    this.lineCap = 'butt';
+    this.lineJoin = 'miter';
+    this.miterLimit = 10;
+    this.dash = [];
+    this.lineDashOffset = 0;
+    this.font = '10px sans-serif';
+    this.textAlign = 'start';
+    this.textBaseline = 'alphabetic';
+    this.gco = 'source-over';
+    this.imageSmoothingEnabled = true;
+    this.imageSmoothingQuality = 'low';
+    this.tint = null;
     this.stack = [];
-  }
-  var R = Recorder.prototype;
-  R.reset = function (fallback) {
-    this.fallback = fallback;
-    this.m = [1, 0, 0, 1, 0, 0];
-    this.alpha = 1;
-    this.fill = '#000';
-    this.stack.length = 0;
+    this.par = rootC;
+    this.g = null; // the open Graphics (consecutive paths share it)
+    this.path = [];
+    this.cur = null;
   };
-  // Take the transform and alpha of a 2D context (the band the men are drawn among).
-  R.syncFrom = function (g) {
-    var t = g.getTransform();
-    this.m = [t.a, t.b, t.c, t.d, t.e, t.f];
-    this.alpha = g.globalAlpha;
-  };
-  R.save = function () {
-    this.stack.push([this.m, this.alpha, this.fill]);
-    if (this.fallback) this.fallback.save();
-  };
-  R.restore = function () {
-    var s = this.stack.pop();
-    if (s) {
-      this.m = s[0];
-      this.alpha = s[1];
-      this.fill = s[2];
+  Object.defineProperty(C, 'canvas', {
+    get: function () {
+      return host;
     }
-    if (this.fallback) this.fallback.restore();
+  });
+  Object.defineProperty(C, 'globalAlpha', {
+    get: function () {
+      return this.alpha;
+    },
+    set: function (v) {
+      if (isFinite(v)) this.alpha = Math.max(0, Math.min(1, +v));
+    }
+  });
+  Object.defineProperty(C, 'fillStyle', {
+    get: function () {
+      return this._fill;
+    },
+    set: function (v) {
+      this._fill = v;
+    }
+  });
+  Object.defineProperty(C, 'strokeStyle', {
+    get: function () {
+      return this._stroke;
+    },
+    set: function (v) {
+      this._stroke = v;
+    }
+  });
+  Object.defineProperty(C, 'globalCompositeOperation', {
+    get: function () {
+      return this.gco;
+    },
+    set: function (v) {
+      if (v !== this.gco) {
+        this.gco = v;
+        this.g = null;
+      }
+    }
+  });
+  Object.defineProperty(C, 'filter', {
+    get: function () {
+      return 'none';
+    },
+    set: function (v) {
+      if (v && v !== 'none') miss('filter');
+    }
+  });
+  ['shadowBlur', 'shadowColor', 'shadowOffsetX', 'shadowOffsetY'].forEach(function (n) {
+    Object.defineProperty(C, n, {
+      get: function () {
+        return n === 'shadowColor' ? 'rgba(0,0,0,0)' : 0;
+      },
+      set: function (v) {
+        if (v && n === 'shadowBlur') miss('shadowBlur');
+      }
+    });
+  });
+  C.save = function () {
+    this.stack.push({
+      m: this.m,
+      alpha: this.alpha,
+      fill: this._fill,
+      stroke: this._stroke,
+      lineWidth: this.lineWidth,
+      lineCap: this.lineCap,
+      lineJoin: this.lineJoin,
+      dash: this.dash,
+      lineDashOffset: this.lineDashOffset,
+      font: this.font,
+      textAlign: this.textAlign,
+      textBaseline: this.textBaseline,
+      gco: this.gco,
+      par: this.par,
+      tint: this.tint
+    });
   };
-  R.setTransform = function (a, b, c, d, e, f) {
-    if (typeof a === 'object') this.m = [a.a, a.b, a.c, a.d, a.e, a.f];
+  C.restore = function () {
+    var s = this.stack.pop();
+    if (!s) return;
+    this.m = s.m;
+    this.alpha = s.alpha;
+    this._fill = s.fill;
+    this._stroke = s.stroke;
+    this.lineWidth = s.lineWidth;
+    this.lineCap = s.lineCap;
+    this.lineJoin = s.lineJoin;
+    this.dash = s.dash;
+    this.lineDashOffset = s.lineDashOffset;
+    this.font = s.font;
+    this.textAlign = s.textAlign;
+    this.textBaseline = s.textBaseline;
+    if (this.gco !== s.gco || this.par !== s.par) this.g = null;
+    this.gco = s.gco;
+    this.par = s.par;
+    this.tint = s.tint;
+  };
+  C.setTransform = function (a, b, c, d, e, f) {
+    if (a && typeof a === 'object') this.m = [a.a, a.b, a.c, a.d, a.e, a.f];
+    else if (arguments.length === 0) this.m = M0.slice();
     else this.m = [a, b, c, d, e, f];
   };
-  R.resetTransform = function () {
-    this.m = [1, 0, 0, 1, 0, 0];
+  C.resetTransform = function () {
+    this.m = M0.slice();
   };
-  R.getTransform = function () {
+  C.getTransform = function () {
     var m = this.m;
     return typeof DOMMatrix === 'function'
       ? new DOMMatrix([m[0], m[1], m[2], m[3], m[4], m[5]])
       : { a: m[0], b: m[1], c: m[2], d: m[3], e: m[4], f: m[5] };
   };
-  R.transform = function (a, b, c, d, e, f) {
-    this.m = multiply(this.m, a, b, c, d, e, f);
+  C.transform = function (a, b, c, d, e, f) {
+    this.m = mul(this.m, a, b, c, d, e, f);
   };
-  R.translate = function (x, y) {
-    this.m = multiply(this.m, 1, 0, 0, 1, x, y);
+  C.translate = function (x, y) {
+    this.m = mul(this.m, 1, 0, 0, 1, x, y);
   };
-  R.scale = function (x, y) {
-    this.m = multiply(this.m, x, 0, 0, y, 0, 0);
+  C.scale = function (x, y) {
+    this.m = mul(this.m, x, 0, 0, y, 0, 0);
   };
-  R.rotate = function (a) {
+  C.rotate = function (a) {
     var c = Math.cos(a),
       s = Math.sin(a);
-    this.m = multiply(this.m, c, s, -s, c, 0, 0);
+    this.m = mul(this.m, c, s, -s, c, 0, 0);
   };
-  Object.defineProperty(R, 'globalAlpha', {
-    get: function () {
-      return this.alpha;
-    },
-    set: function (v) {
-      if (isFinite(v)) this.alpha = Math.max(0, Math.min(1, v));
-    }
-  });
-  Object.defineProperty(R, 'fillStyle', {
-    get: function () {
-      return this.fill;
-    },
-    set: function (v) {
-      this.fill = v;
-    }
-  });
-  R.clearRect = function () {}; // each layer starts empty every frame
-  R.fillRect = function (x, y, w, h) {
-    if (typeof this.fill !== 'string') return this.toFallback('fillRect', arguments);
-    var s = nextSprite(this.pl);
-    s.texture = WHITE;
-    s.tint = this.fill;
-    s.alpha = this.alpha;
-    setMatrix(s, multiply(this.m, w / WHITE.width, 0, 0, h / WHITE.height, x, y));
+  C.setLineDash = function (d) {
+    this.dash = d && d.length ? (d.length % 2 ? d.concat(d) : d.slice()) : [];
   };
-  R.drawImage = function (img, a, b, c, d, e, f, g, h) {
-    var en = img && entryFor(img);
-    if (!en) return this.toFallback('drawImage', arguments);
-    var fw = img.naturalWidth || img.width,
-      fh = img.naturalHeight || img.height,
+  C.getLineDash = function () {
+    return this.dash.slice();
+  };
+  C.createLinearGradient = function (x0, y0, x1, y1) {
+    return new Gradient('linear', [x0, y0, x1, y1]);
+  };
+  C.createRadialGradient = function (x0, y0, r0, x1, y1, r1) {
+    return new Gradient('radial', [x0, y0, r0, x1, y1, r1]);
+  };
+  C.createConicGradient = function () {
+    miss('conicGradient');
+    return new Gradient('linear', [0, 0, 1, 0]);
+  };
+  C.createPattern = function (src, rep) {
+    return new Pattern(src, rep);
+  };
+  C.measureText = function (t) {
+    var s = scratchCtx();
+    s.font = this.font;
+    return s.measureText(t);
+  };
+  C.getImageData = function (x, y, w, h) {
+    miss('getImageData');
+    return scratchCtx().createImageData(Math.max(1, w), Math.max(1, h));
+  };
+  C.createImageData = function (w, h) {
+    return scratchCtx().createImageData(w, h);
+  };
+  C.putImageData = function () {
+    miss('putImageData');
+  };
+  C.isPointInPath = function () {
+    return false;
+  };
+  // Braid's own: a silhouette tint for the next sprites (atlas shadows), null to stop.
+  C.braidTint = function (c) {
+    this.tint = c;
+  };
+
+  /* Braid's own: draw what follows (until restore) as one group, shown at alpha as a whole, as Canvas2D code
+     does by drawing into a canvas of its own and laying that over at an alpha (the men's shadows). */
+  C.braidGroup = function () {
+    var h = takeHolder();
+    this.par.addChild(h);
+    this.par = h;
+    this.group = h;
+    this.g = null;
+  };
+  C.braidGroupEnd = function (alpha) {
+    var h = this.group;
+    if (!h) return;
+    var f = alphaFilters[h.__i] || (alphaFilters[h.__i] = new P.AlphaFilter({ alpha: alpha }));
+    f.alpha = alpha;
+    h.filters = [f];
+    this.group = null;
+  };
+  /* placing objects, in draw order */
+  C.place = function (o) {
+    var b = BLEND[this.gco];
+    if (!b) miss('gco:' + this.gco);
+    o.blendMode = b || 'normal';
+    this.par.addChild(o);
+    stats.objects++;
+  };
+  C.graphics = function () {
+    // Consecutive paths share one Graphics while the blend mode and the clip stay the same.
+    var ch = this.par.children;
+    if (this.g && ch[ch.length - 1] === this.g) return this.g;
+    var g = take('graphics');
+    this.place(g);
+    this.g = g;
+    return g;
+  };
+  C.sprite = function (t, m, alpha, tint) {
+    var s = take('sprite');
+    s.texture = t;
+    s.tint = tint == null ? 0xffffff : tint;
+    s.alpha = alpha;
+    if (!pixMat) pixMat = new P.Matrix();
+    pixMat.set(m[0], m[1], m[2], m[3], m[4], m[5]);
+    s.setFromMatrix(pixMat);
+    this.place(s);
+    this.g = null;
+    return s;
+  };
+
+  /* paths, kept in device pixels */
+  C.pt = function (x, y) {
+    var m = this.m;
+    return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+  };
+  C.scaleOf = function () {
+    var m = this.m;
+    return Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
+  };
+  C.beginPath = function () {
+    this.path = [];
+    this.cur = null;
+  };
+  C.moveTo = function (x, y) {
+    var p = this.pt(x, y);
+    this.cur = { pts: [p[0], p[1]], closed: false };
+    this.path.push(this.cur);
+  };
+  C.lineTo = function (x, y) {
+    if (!this.cur) return this.moveTo(x, y);
+    var p = this.pt(x, y);
+    this.cur.pts.push(p[0], p[1]);
+  };
+  C.closePath = function () {
+    if (!this.cur) return;
+    this.cur.closed = true;
+    var p = this.cur.pts;
+    this.cur = { pts: [p[0], p[1]], closed: false };
+    this.path.push(this.cur);
+  };
+  C.rect = function (x, y, w, h) {
+    this.moveTo(x, y);
+    this.lineTo(x + w, y);
+    this.lineTo(x + w, y + h);
+    this.lineTo(x, y + h);
+    this.closePath();
+  };
+  C.roundRect = function (x, y, w, h) {
+    this.rect(x, y, w, h);
+  };
+  C.ellipse = function (x, y, rx, ry, rot, a0, a1, ccw) {
+    rx = Math.abs(rx);
+    ry = Math.abs(ry);
+    var TAU = Math.PI * 2,
+      sweep = a1 - a0;
+    if (!ccw) sweep = sweep >= TAU ? TAU : ((sweep % TAU) + TAU) % TAU;
+    else sweep = -sweep >= TAU ? -TAU : -(((-sweep % TAU) + TAU) % TAU);
+    var dev = Math.max(rx, ry) * this.scaleOf(),
+      n = Math.max(2, Math.min(256, Math.ceil(Math.abs(sweep) * Math.sqrt(Math.max(1, dev)) * 1.1))),
+      cr = Math.cos(rot || 0),
+      sr = Math.sin(rot || 0);
+    for (var i = 0; i <= n; i++) {
+      var a = a0 + (sweep * i) / n,
+        ex = rx * Math.cos(a),
+        ey = ry * Math.sin(a),
+        px = x + ex * cr - ey * sr,
+        py = y + ex * sr + ey * cr;
+      // An arc joins the current point with a line, as in Canvas2D.
+      this.lineTo(px, py);
+    }
+  };
+  C.arc = function (x, y, r, a0, a1, ccw) {
+    this.ellipse(x, y, r, r, 0, a0, a1, ccw);
+  };
+  C.arcTo = function (x1, y1) {
+    this.lineTo(x1, y1);
+  };
+  C.lastUser = function () {
+    var p = this.cur.pts,
+      inv = invert(this.m),
+      x = p[p.length - 2],
+      y = p[p.length - 1];
+    return [inv[0] * x + inv[2] * y + inv[4], inv[1] * x + inv[3] * y + inv[5]];
+  };
+  C.quadraticCurveTo = function (cx, cy, x, y) {
+    if (!this.cur) this.moveTo(cx, cy);
+    var s = this.lastUser();
+    for (var i = 1, n = 12; i <= n; i++) {
+      var t = i / n,
+        u = 1 - t;
+      this.lineTo(u * u * s[0] + 2 * u * t * cx + t * t * x, u * u * s[1] + 2 * u * t * cy + t * t * y);
+    }
+  };
+  C.bezierCurveTo = function (c1x, c1y, c2x, c2y, x, y) {
+    if (!this.cur) this.moveTo(c1x, c1y);
+    var s = this.lastUser();
+    for (var i = 1, n = 16; i <= n; i++) {
+      var t = i / n,
+        u = 1 - t;
+      this.lineTo(
+        u * u * u * s[0] + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * x,
+        u * u * u * s[1] + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * y
+      );
+    }
+  };
+
+  // A Pixi fill or stroke style for a Canvas2D style at this alpha, or null if nothing would show.
+  C.style = function (v, a) {
+    if (v && typeof v === 'object' && madeFrom && madeFrom.has(v)) v = madeFrom.get(v);
+    if (typeof v === 'string') {
+      var c = color(v);
+      return c && c[1] * a > 0 ? { color: c[0], alpha: c[1] * a } : null;
+    }
+    if (v instanceof Gradient) {
+      if (!v.stops.length) return null;
+      var g,
+        ar = v.args,
+        sc = this.scaleOf(),
+        stops = v.stops
+          .map(function (s) {
+            var c = color(s.color) || [0, 1];
+            return {
+              offset: s.offset,
+              color: new P.Color([
+                ((c[0] >> 16) & 255) / 255,
+                ((c[0] >> 8) & 255) / 255,
+                (c[0] & 255) / 255,
+                c[1]
+              ])
+            };
+          })
+          .sort(function (p, q) {
+            return p.offset - q.offset;
+          });
+      try {
+        if (v.type === 'linear') {
+          var s0 = this.pt(ar[0], ar[1]),
+            s1 = this.pt(ar[2], ar[3]);
+          g = new P.FillGradient({
+            type: 'linear',
+            start: { x: s0[0], y: s0[1] },
+            end: { x: s1[0], y: s1[1] },
+            colorStops: stops,
+            textureSpace: 'global'
+          });
+        } else {
+          var c0 = this.pt(ar[0], ar[1]),
+            c1 = this.pt(ar[3], ar[4]);
+          g = new P.FillGradient({
+            type: 'radial',
+            center: { x: c0[0], y: c0[1] },
+            innerRadius: ar[2] * sc,
+            outerCenter: { x: c1[0], y: c1[1] },
+            outerRadius: ar[5] * sc,
+            colorStops: stops,
+            textureSpace: 'global'
+          });
+        }
+      } catch (e) {
+        miss('gradient');
+        return null;
+      }
+      frameFills.push(g);
+      return { fill: g, alpha: a };
+    }
+    if (v instanceof Pattern) {
+      var en = entryFor(v.src);
+      if (!en) return null;
+      try {
+        // One FillPattern per texture, kept (destroying one destroys its texture).
+        var fp = en.pattern || (en.pattern = new P.FillPattern(en.tex, v.rep)),
+          m = this.m,
+          pm = new P.Matrix(m[0], m[1], m[2], m[3], m[4], m[5]);
+        if (v.m) pm.append(new P.Matrix(v.m.a, v.m.b, v.m.c, v.m.d, v.m.e, v.m.f));
+        fp.setTransform(pm);
+        return { fill: fp, alpha: a };
+      } catch (e) {
+        miss('pattern: ' + ((e && e.message) || e));
+        return null;
+      }
+    }
+    return null;
+  };
+  function solidSubs(path) {
+    return path.filter(function (s) {
+      return s.pts.length >= 6;
+    });
+  }
+  C.fill = function (a, b) {
+    var rule = typeof a === 'string' ? a : b;
+    var st = this.style(this._fill, this.alpha);
+    if (!st) return;
+    var subs = solidSubs(this.path);
+    if (!subs.length) return;
+    var g = this.graphics();
+    if (rule === 'evenodd' && subs.length > 1) {
+      g.poly(subs[0].pts, true).fill(st);
+      for (var i = 1; i < subs.length; i++) g.poly(subs[i].pts, true).cut();
+      return;
+    }
+    for (var j = 0; j < subs.length; j++) g.poly(subs[j].pts, true).fill(st);
+  };
+  C.stroke = function () {
+    var st = this.style(this._stroke, this.alpha);
+    if (!st) return;
+    var sc = this.scaleOf(),
+      w = this.lineWidth * sc;
+    if (!(w > 0)) return;
+    st.width = Math.max(0.5, w);
+    st.cap = this.lineCap;
+    st.join = this.lineJoin;
+    var g = this.graphics(),
+      dash = this.dash.length
+        ? this.dash.map(function (d) {
+            return d * sc;
+          })
+        : null;
+    for (var i = 0; i < this.path.length; i++) {
+      var s = this.path[i],
+        p = s.pts;
+      if (p.length < 4) continue;
+      if (s.closed) p = p.concat([p[0], p[1]]);
+      if (dash) dashed(g, p, dash, this.lineDashOffset * sc, st);
+      else g.poly(p, false).stroke(st);
+    }
+  };
+  function dashed(g, p, dash, off, st) {
+    var total = 0;
+    for (var k = 0; k < dash.length; k++) total += dash[k];
+    if (!(total > 0)) return g.poly(p, false).stroke(st);
+    var di = 0,
+      left = dash[0],
+      on = true;
+    off = ((off % total) + total) % total;
+    while (off > 0) {
+      if (off >= left) {
+        off -= left;
+        di = (di + 1) % dash.length;
+        left = dash[di];
+        on = !on;
+      } else {
+        left -= off;
+        off = 0;
+      }
+    }
+    var px = p[0],
+      py = p[1],
+      run = on ? [px, py] : null;
+    for (var i = 2; i < p.length; i += 2) {
+      var x = p[i],
+        y = p[i + 1],
+        len = Math.hypot(x - px, y - py),
+        t = 0;
+      while (len - t > left) {
+        t += left;
+        var qx = px + ((x - px) * t) / len,
+          qy = py + ((y - py) * t) / len;
+        if (on) {
+          run.push(qx, qy);
+          if (run.length >= 4) g.poly(run, false).stroke(st);
+          run = null;
+        } else run = [qx, qy];
+        on = !on;
+        di = (di + 1) % dash.length;
+        left = dash[di];
+      }
+      left -= len - t;
+      if (on) run.push(x, y);
+      px = x;
+      py = y;
+    }
+    if (on && run && run.length >= 4) g.poly(run, false).stroke(st);
+  }
+  C.withRect = function (x, y, w, h, fn) {
+    var path = this.path,
+      cur = this.cur;
+    this.beginPath();
+    this.rect(x, y, w, h);
+    fn.call(this);
+    this.path = path;
+    this.cur = cur;
+  };
+  C.fillRect = function (x, y, w, h) {
+    if (!w || !h) return;
+    var c = typeof this._fill === 'string' ? color(this._fill) : null;
+    if (c) {
+      if (!(c[1] * this.alpha > 0)) return;
+      // A tinted white quad: it batches with the sprites.
+      this.sprite(WHITE, mul(this.m, w / WHITE.width, 0, 0, h / WHITE.height, x, y), c[1] * this.alpha, c[0]);
+      return;
+    }
+    this.withRect(x, y, w, h, this.fill);
+  };
+  C.strokeRect = function (x, y, w, h) {
+    this.withRect(x, y, w, h, this.stroke);
+  };
+  C.clearRect = function (x, y, w, h) {
+    // Clearing the whole screen before anything is drawn is the frame's own clear; any other clear erases.
+    var p0 = this.pt(x, y),
+      p1 = this.pt(x + w, y + h);
+    if (
+      rootC.children.length === 0 &&
+      Math.min(p0[0], p1[0]) <= 0 &&
+      Math.min(p0[1], p1[1]) <= 0 &&
+      Math.max(p0[0], p1[0]) >= W &&
+      Math.max(p0[1], p1[1]) >= H
+    )
+      return;
+    var gco = this.gco,
+      f = this._fill,
+      a = this.alpha;
+    this.gco = 'destination-out';
+    this.g = null;
+    this._fill = '#000';
+    this.alpha = 1;
+    this.fillRect(x, y, w, h);
+    this._fill = f;
+    this.alpha = a;
+    this.gco = gco;
+    this.g = null;
+  };
+  C.clip = function (a, b) {
+    var rule = typeof a === 'string' ? a : b,
+      subs = solidSubs(this.path),
+      mask = take('graphics');
+    if (subs.length) {
+      mask.poly(subs[0].pts, true).fill(0xffffff);
+      for (var i = 1; i < subs.length; i++)
+        if (rule === 'evenodd') mask.poly(subs[i].pts, true).cut();
+        else mask.poly(subs[i].pts, true).fill(0xffffff);
+    }
+    var holder = takeHolder();
+    holder.addChild(mask);
+    holder.mask = mask;
+    this.par.addChild(holder);
+    this.par = holder;
+    this.g = null;
+  };
+
+  C.drawImage = function (img, a, b, c, d, e, f, g, h) {
+    if (!img) return;
+    var en = entryFor(img);
+    if (!en) return;
+    var full = en.full,
       sx = 0,
       sy = 0,
-      sw = fw,
-      sh = fh,
+      sw = full[0],
+      sh = full[1],
       dx,
       dy,
       dw,
@@ -290,94 +1004,79 @@
     } else {
       dx = a;
       dy = b;
-      dw = fw;
-      dh = fh;
+      dw = sw;
+      dh = sh;
     }
     if (!(sw > 0 && sh > 0 && dw && dh)) return;
-    var t = frameTex(en, sx, sy, sw, sh, fw, fh);
+    var t = frameTex(en, sx, sy, sw, sh);
     if (!t) return;
-    var s = nextSprite(this.pl);
-    s.texture = t;
-    s.tint = 0xffffff;
-    s.alpha = this.alpha;
-    // The frame may have been cut at the source's edge: place what is left where it falls.
-    var kx = dw / sw,
+    // Where the frame was cut at the source's edge, place what is left where it falls.
+    var k = en.k,
+      kx = dw / sw,
       ky = dh / sh,
-      ox = (t.frame.x - sx) * kx,
-      oy = (t.frame.y - sy) * ky;
-    setMatrix(s, multiply(this.m, kx, 0, 0, ky, dx + ox, dy + oy));
-  };
-  R.toFallback = function (name, args) {
-    var g = this.fallback;
-    if (!g) return;
-    stats.fallbackCalls++;
-    var m = this.m;
-    g.save();
-    g.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
-    g.globalAlpha = this.alpha;
-    g.fillStyle = this.fill;
-    g[name].apply(g, args);
-    g.restore();
-  };
-  // Everything else a painter may call: on the 2D side, with this transform and alpha.
-  [
-    'beginPath',
-    'closePath',
-    'moveTo',
-    'lineTo',
-    'arc',
-    'arcTo',
-    'ellipse',
-    'rect',
-    'quadraticCurveTo',
-    'bezierCurveTo'
-  ].forEach(function (n) {
-    // Path points take the transform at the time they are added, as in Canvas2D.
-    R[n] = function () {
-      var g = this.fallback;
-      if (!g) return;
-      var m = this.m;
-      g.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
-      g[n].apply(g, arguments);
-    };
-  });
-  ['fill', 'stroke', 'clip', 'fillText', 'strokeText', 'strokeRect', 'setLineDash'].forEach(function (n) {
-    R[n] = function () {
-      var g = this.fallback;
-      if (!g) return;
-      stats.fallbackCalls++;
-      var m = this.m;
-      g.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
-      g.globalAlpha = this.alpha;
-      if (n === 'fill' || n === 'fillText') g.fillStyle = this.fill;
-      g[n].apply(g, arguments);
-    };
-  });
-  [
-    'strokeStyle',
-    'lineWidth',
-    'lineCap',
-    'lineJoin',
-    'font',
-    'textAlign',
-    'textBaseline',
-    'globalCompositeOperation',
-    'imageSmoothingEnabled'
-  ].forEach(function (n) {
-    Object.defineProperty(R, n, {
-      get: function () {
-        return this.fallback ? this.fallback[n] : undefined;
-      },
-      set: function (v) {
-        if (this.fallback) this.fallback[n] = v;
-      }
-    });
-  });
-  R.measureText = function (t) {
-    return this.fallback ? this.fallback.measureText(t) : { width: 0 };
+      ox = (t.frame.x / k - sx) * kx,
+      oy = (t.frame.y / k - sy) * ky,
+      tint = this.tint ? (color(this.tint) || [0])[0] : null;
+    this.sprite(t, mul(this.m, kx / k, 0, 0, ky / k, dx + ox, dy + oy), this.alpha, tint);
   };
 
-  var groundPool, menPool, groundRec, menRec;
+  /* text */
+  function parseFont(f) {
+    var m = /([\d.]+)px\s+(.+)$/i.exec(f || '10px sans-serif');
+    return {
+      size: m ? +m[1] : 10,
+      family: m ? m[2].replace(/['"]/g, '') : 'sans-serif',
+      weight: /\bbold\b|\b[6-9]00\b/i.test(f) ? 'bold' : 'normal'
+    };
+  }
+  C.text = function (t, x, y, kind) {
+    t = String(t);
+    if (!t) return;
+    var style = kind === 'fill' ? this._fill : this._stroke,
+      c = color(typeof style === 'string' ? style : '#fff');
+    if (!c || !(c[1] * this.alpha > 0)) return;
+    var sc = this.scaleOf(),
+      key = this.font + '|' + kind + '|' + (kind === 'stroke' ? this.lineWidth : ''),
+      ts = textCache.get(key);
+    if (!ts) {
+      var fnt = parseFont(this.font);
+      ts = new P.TextStyle({
+        fontFamily: fnt.family,
+        fontSize: fnt.size,
+        fontWeight: fnt.weight,
+        fill: kind === 'fill' ? 0xffffff : 0x000000,
+        stroke: kind === 'stroke' ? { color: 0xffffff, width: this.lineWidth } : undefined
+      });
+      textCache.set(key, ts);
+    }
+    var o = take('text');
+    if (o.style !== ts) o.style = ts;
+    if (o.text !== t) o.text = t;
+    var res = Math.max(1, Math.min(4, Math.round(sc * 2) / 2));
+    if (o.resolution !== res) o.resolution = res;
+    o.tint = c[0];
+    o.alpha = c[1] * this.alpha;
+    var al = this.textAlign,
+      bl = this.textBaseline;
+    o.anchor.set(
+      al === 'center' ? 0.5 : al === 'right' || al === 'end' ? 1 : 0,
+      bl === 'middle' ? 0.5 : bl === 'top' || bl === 'hanging' ? 0 : bl === 'bottom' ? 1 : 0.78
+    );
+    if (!pixMat) pixMat = new P.Matrix();
+    var m = mul(this.m, 1, 0, 0, 1, x, y);
+    pixMat.set(m[0], m[1], m[2], m[3], m[4], m[5]);
+    o.setFromMatrix(pixMat);
+    this.place(o);
+    this.g = null;
+  };
+  C.fillText = function (t, x, y) {
+    this.text(t, x, y, 'fill');
+  };
+  C.strokeText = function (t, x, y) {
+    this.text(t, x, y, 'stroke');
+  };
+
+  var ctxGL = null;
 
   /* ---- set up ---- */
   function loadScript(src, done) {
@@ -394,12 +1093,16 @@
   function abs(u) {
     return new URL(u, location.href).href;
   }
+  function win() {
+    return typeof window !== 'undefined' ? window : globalThis;
+  }
   function init(canvas) {
     if (!ON || host || typeof document === 'undefined') return;
     host = canvas;
+    markDrawing();
     loadScript(PIXI_URL, function (err) {
-      if (err || !root().PIXI) return fail(err || new Error('no PIXI'));
-      P = root().PIXI;
+      if (err || !win().PIXI) return fail(err || new Error('no PIXI'));
+      P = win().PIXI;
       try {
         if (P.setKTXTranscoderPath) P.setKTXTranscoderPath({ jsUrl: abs(KTX_JS), wasmUrl: abs(KTX_WASM) });
       } catch (e) {}
@@ -413,12 +1116,13 @@
           autoDensity: false,
           antialias: false,
           backgroundColor: 0x0e1511,
-          preserveDrawingBuffer: true, // the cone blur and the warps copy the scene after it is drawn
+          useBackBuffer: true, // saturation and soft-light (hit feel, weather) read what is under them
+          textureGCActive: false, // it would re-upload ground tiles from emptied canvases
           autoStart: false,
           sharedTicker: false
         })
         .then(function () {
-          app.ticker && app.ticker.stop();
+          if (app.ticker) app.ticker.stop();
           glCanvas = app.canvas;
           glCanvas.className = 'braid-gl';
           glCanvas.setAttribute('aria-hidden', 'true');
@@ -429,27 +1133,20 @@
           host.parentNode.insertBefore(glCanvas, host);
           if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
           host.style.background = 'transparent';
-          stage = new P.Container();
-          groundLayer = new P.Container();
-          menLayer = new P.Container();
+          rootC = new P.Container();
           WHITE = P.Texture.WHITE;
-          var bc = document.createElement('canvas');
-          band = { canvas: bc, ctx: bc.getContext('2d'), tex: null };
-          bandSprite = new P.Sprite();
-          stage.addChild(groundLayer, bandSprite, menLayer);
-          groundPool = pool(groundLayer);
-          menPool = pool(menLayer);
-          groundRec = new Recorder(groundPool);
-          menRec = new Recorder(menPool);
+          ctxGL = new Ctx();
           stats.ready = true;
           stats.renderer = app.renderer.name || app.renderer.type;
-          stats.astc = !!(app.renderer.gl && app.renderer.gl.getExtension('WEBGL_compressed_texture_astc'));
+          var gl = app.renderer.gl;
+          stats.astc = !!(gl && gl.getExtension('WEBGL_compressed_texture_astc'));
+          // The lab canvas is only the input surface now: cleared once, then left alone.
+          var hc = host.getContext('2d');
+          hc.setTransform(1, 0, 0, 1, 0, 0);
+          hc.clearRect(0, 0, host.width, host.height);
         })
         .catch(fail);
     });
-  }
-  function root() {
-    return typeof window !== 'undefined' ? window : globalThis;
   }
   function fail(err) {
     failed = String((err && err.message) || err);
@@ -462,24 +1159,16 @@
   }
 
   /* ---- a frame ---- */
-  var frameOn = false;
-  // Start a frame. main: the lab's 2D context. Returns false when the layer is not ready (draw as before).
-  function begin(main) {
-    frameOn = !!(ON && stats.ready && app && !failed);
-    if (!frameOn) return false;
-    stats.sprites = 0;
-    stats.fallbackCalls = 0;
+  // Start a frame: true when draw() should draw to ctx() (Pixi), false to draw with Canvas2D as before.
+  function begin() {
+    active = !!(ON && stats.ready && app && !failed);
+    if (!active) return false;
     var w = host.width,
       h = host.height;
     if (w !== W || h !== H) {
       W = w;
       H = h;
       app.renderer.resize(w, h);
-      band.canvas.width = w;
-      band.canvas.height = h;
-      if (band.tex) band.tex.destroy(true);
-      band.tex = new P.Texture({ source: P.TextureSource.from(band.canvas) });
-      bandSprite.texture = band.tex;
     }
     var st = glCanvas.style;
     st.left = host.offsetLeft + 'px';
@@ -487,33 +1176,92 @@
     st.width = host.offsetWidth + 'px';
     st.height = host.offsetHeight + 'px';
     st.transform = host.style.transform; // hitFeel shake moves both
-    groundPool.used = 0;
-    menPool.used = 0;
-    // Paths or text the ground painter makes land at the bottom of the band.
-    groundRec.reset(band.ctx);
-    menRec.reset(band.ctx);
-    band.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    band.ctx.globalAlpha = 1;
-    band.ctx.globalCompositeOperation = 'source-over';
-    band.ctx.clearRect(0, 0, w, h);
+    // Last frame's objects go back to their pools.
+    rootC.removeChildren();
+    for (var hi = 0; hi < holdersUsed; hi++) {
+      holders[hi].removeChildren();
+      holders[hi].mask = null;
+      holders[hi].filters = null;
+    }
+    holdersUsed = 0;
+    used.sprite = used.graphics = used.text = 0;
+    frameFills.forEach(function (g) {
+      if (g.destroy) g.destroy();
+    });
+    frameFills = [];
+    stats.objects = 0;
+    ctxGL.reset();
     return true;
   }
-  // Draw the layers (call once the men are drawn, before anything copies the scene).
-  function flush() {
-    if (!frameOn) return;
+  function end() {
+    if (!active) return;
     var t0 = performance.now();
-    endPool(groundPool);
-    endPool(menPool);
-    band.tex.source.update();
-    var t1 = performance.now();
-    app.renderer.render(stage);
-    var t2 = performance.now();
-    timing.upload += t1 - t0;
-    timing.render += t2 - t1;
-    frameOn = false;
-    flushed = true;
+    app.renderer.render(rootC);
+    timing.render += performance.now() - t0;
+    // Static canvases (ground tiles) are on the GPU now: their pixels on the CPU are let go.
+    for (var i = 0; i < toFree.length; i++) {
+      var c = toFree[i],
+        e = plain.get(c);
+      if (e && !e.freed) {
+        e.freed = true;
+        c.width = c.height = 1;
+        stats.plain.freedCanvases++;
+      }
+    }
+    toFree.length = 0;
+    trim('sprite');
+    trim('graphics');
+    trim('text');
+    active = false;
   }
-  var flushed = false;
+  // A big frame (zoomed out) can leave many pooled objects idle: let most of them go.
+  function trim(kind) {
+    var list = pools[kind];
+    if (list.length > used[kind] * 2 + 256) {
+      list.splice(used[kind] + 256).forEach(function (o) {
+        o.destroy();
+      });
+    }
+  }
+  /* The scene drawn so far this frame, as a Canvas2D canvas, for the effects that blur or bend it: scale of
+     the device pixels, and the rect in device pixels (default: all). */
+  var snapRt = Object.create(null),
+    snapM = null;
+  function snapshot(scale, x, y, w, h) {
+    if (!active) return null;
+    var t0 = performance.now();
+    if (x == null) {
+      x = 0;
+      y = 0;
+      w = W;
+      h = H;
+    }
+    var tw = Math.max(1, Math.ceil(w * scale)),
+      th = Math.max(1, Math.ceil(h * scale)),
+      key = tw + 'x' + th,
+      rt = snapRt[key];
+    if (!rt) {
+      var keys = Object.keys(snapRt);
+      if (keys.length > 6) {
+        snapRt[keys[0]].destroy(true);
+        delete snapRt[keys[0]];
+      }
+      rt = snapRt[key] = P.RenderTexture.create({ width: tw, height: th });
+    }
+    if (!snapM) snapM = new P.Matrix();
+    snapM.set(scale, 0, 0, scale, -x * scale, -y * scale);
+    app.renderer.render({
+      container: rootC,
+      target: rt,
+      clear: true,
+      clearColor: [0.055, 0.082, 0.067, 1],
+      transform: snapM
+    });
+    var c = app.renderer.extract.canvas({ target: rt });
+    timing.snap += performance.now() - t0;
+    stats.snapshots++;
+    return c;
+  }
 
   /* Draw and frame times, both flag states (lab.js frame()). */
   function time(drawMs, now) {
@@ -534,14 +1282,15 @@
         failed: stats.failed,
         renderer: stats.renderer,
         astc: stats.astc,
+        half: HALF,
         frames: timing.n,
         drawMs: +(timing.draw / n).toFixed(2),
         frameMs: +(timing.frame / Math.max(1, n - 1)).toFixed(2),
         worstFrameMs: +timing.worstFrame.toFixed(1),
-        uploadMs: +(timing.upload / n).toFixed(2),
         renderMs: +(timing.render / n).toFixed(2),
-        sprites: stats.sprites,
-        fallbackCalls: stats.fallbackCalls,
+        snapshotMs: +(timing.snap / n).toFixed(2),
+        snapshotsTotal: stats.snapshots,
+        objects: stats.objects,
         ktx2: {
           loaded: stats.ktx2.loaded,
           failed: stats.ktx2.failed,
@@ -549,37 +1298,46 @@
           format: stats.ktx2.format,
           MB: +(stats.ktx2.bytes / 1048576).toFixed(1)
         },
-        plainTextures: stats.textures,
-        plainTextureMBMade: +(stats.textureBytes / 1048576).toFixed(1),
-        canvasMB: W ? +((W * H * 4 * 3) / 1048576).toFixed(1) : 0 // the GL canvas, its band and the lab's
+        plain: {
+          live: stats.plain.live,
+          MB: +(stats.plain.bytes / 1048576).toFixed(1),
+          uploads: stats.plain.uploads,
+          freedCanvases: stats.plain.freedCanvases
+        },
+        unsupported: stats.unsupported
       };
-    if (reset) timing = { n: 0, draw: 0, frame: 0, upload: 0, render: 0, worstFrame: 0, lastAt: 0 };
+    if (reset) timing = { n: 0, draw: 0, frame: 0, render: 0, snap: 0, worstFrame: 0, lastAt: 0 };
     return out;
   }
 
   return {
     ON: ON,
+    HALF: HALF,
     init: init,
     begin: begin,
-    flush: flush,
+    end: end,
+    ctx: function () {
+      return ctxGL;
+    },
+    active: function () {
+      return active;
+    },
+    snapshot: snapshot,
+    release: release,
+    // Under ?webgl=1 the baked sheets come as KTX2 only: atlas.js asks for a stand-in instead of an Image.
+    useSheets: function () {
+      return ON && KTX && !failed;
+    },
+    // True once a stand-in's KTX2 has loaded (and starts its load).
+    ready: function (im) {
+      if (!P) return false;
+      var e = ktxEntry(im);
+      return !!(e && e.state === 'ready');
+    },
+    sheet: function (url, w, h) {
+      return { src: abs(url), complete: true, naturalWidth: w, naturalHeight: h, __glSheet: true };
+    },
     time: time,
-    stats: report,
-    // The recording contexts and the band (valid between begin and flush).
-    ground: function () {
-      return groundRec;
-    },
-    men: function () {
-      return menRec;
-    },
-    bandCtx: function () {
-      return band && band.ctx;
-    },
-    // The GL picture, for code that copies the scene (null when the layer is off this frame).
-    sceneUnder: function () {
-      return flushed && glCanvas && !failed ? glCanvas : null;
-    },
-    endFrame: function () {
-      flushed = false;
-    }
+    stats: report
   };
 });

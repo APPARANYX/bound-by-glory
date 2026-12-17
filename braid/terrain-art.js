@@ -1692,6 +1692,7 @@
     function getOverview(layer) {
       if (overviews[layer]) return overviews[layer];
       var overview = (overviews[layer] = document.createElement('canvas'));
+      overview.__glStatic = true; // ?webgl=1: emptied once on the GPU (gl-layer.js)
       overview.width = overview.height = Math.ceil(size * overviewScale);
       paintRegion(
         overview.getContext('2d'),
@@ -1712,6 +1713,7 @@
     function paintTile(L, tx, tz, layer) {
       var T = TILE / L,
         c = document.createElement('canvas');
+      c.__glStatic = true; // ?webgl=1: emptied once on the GPU, its texture freed when the cache drops it
       c.width = c.height = TILE;
       var ox = tx * T,
         top = (tz + 1) * T;
@@ -1748,6 +1750,12 @@
         paintedSurface !== (climate && climate.surfaceReady()) ||
         paintedWheat !== wheat
       ) {
+        if (typeof BraidGL !== 'undefined') {
+          cache.forEach(function (t) {
+            BraidGL.release(t);
+          });
+          for (var ol in overviews) BraidGL.release(overviews[ol]);
+        }
         cache.clear();
         overviews = {};
         paintedAtlas = atlas;
@@ -1806,7 +1814,11 @@
             budget--;
             c = paintTile(L, tx, tz, layer);
             cache.set(key, c);
-            if (cache.size > MAX) cache.delete(cache.keys().next().value);
+            if (cache.size > MAX) {
+              var gone = cache.keys().next().value;
+              if (typeof BraidGL !== 'undefined') BraidGL.release(cache.get(gone));
+              cache.delete(gone);
+            }
           } else if (c) {
             cache.delete(key); // refresh its place in the LRU order
             cache.set(key, c);

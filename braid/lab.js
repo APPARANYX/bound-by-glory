@@ -188,9 +188,8 @@
 
   var canvas = document.getElementById('view');
   var ctx = canvas.getContext('2d');
-  /* ?webgl=1 (gl-layer.js): the ground and the living men are drawn by Pixi on a canvas under this one, and what
-     lies between them is drawn into a band canvas; ctx points at the band while it is drawn and is put back here
-     at the start of every draw. Off (the default): everything on this canvas, as before. */
+  /* ?webgl=1 (gl-layer.js): each frame is drawn through a Pixi-backed context in place of this canvas's own,
+     onto a WebGL canvas under this one (which stays the input surface). Off (the default): Canvas2D as before. */
   var labCtx = ctx,
     GL = typeof BraidGL !== 'undefined' && BraidGL.ON ? BraidGL : null;
   if (GL) GL.init(canvas);
@@ -1184,8 +1183,15 @@
       shadowCanvas.height = canvas.height;
     }
     var sc = shadowCanvas.getContext('2d');
-    sc.setTransform(1, 0, 0, 1, 0, 0);
-    sc.clearRect(0, 0, shadowCanvas.width, shadowCanvas.height);
+    if (ctx.braidGL) {
+      // webgl: the shadows go into a Pixi group shown at the same 0.37 as a whole (no shadow canvas).
+      sc = ctx;
+      sc.save();
+      sc.braidGroup();
+    } else {
+      sc.setTransform(1, 0, 0, 1, 0, 0);
+      sc.clearRect(0, 0, shadowCanvas.width, shadowCanvas.height);
+    }
     applyView(sc);
     BraidSprites.setShadowLayer(true);
     for (var k = 0; k < deadList.length; k++)
@@ -1215,6 +1221,11 @@
       sc.globalAlpha = 1;
     }
     BraidSprites.setShadowLayer(false);
+    if (sc.braidGL) {
+      sc.braidGroupEnd(0.37);
+      sc.restore();
+      return;
+    }
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 0.37;
@@ -1298,7 +1309,16 @@
 
   function draw(b) {
     ctx = labCtx;
-    if (GL) GL.endFrame();
+    if (!GL || !GL.begin()) return drawFrame(b);
+    ctx = GL.ctx();
+    try {
+      drawFrame(b);
+    } finally {
+      GL.end();
+      ctx = labCtx;
+    }
+  }
+  function drawFrame(b) {
     var clean = document.documentElement.classList.contains('clean-screen');
     var view = playerCamera(b);
     if (view && !fps && !mapCam) mapCam = { mul: cam.mul };
@@ -1392,25 +1412,15 @@
       };
       tileShift = [VW / 2 + bx0 - 2, VH / 2 + by0 - 2];
     }
-    function tiles(layer, g) {
-      g = g || ctx;
-      if (!tileShift) return b.terrain.drawView(g, tileView, layer);
-      g.save();
-      g.translate(tileShift[0], tileShift[1]);
-      b.terrain.drawView(g, tileView, layer);
-      g.restore();
+    function tiles(layer) {
+      if (!tileShift) return b.terrain.drawView(ctx, tileView, layer);
+      ctx.save();
+      ctx.translate(tileShift[0], tileShift[1]);
+      b.terrain.drawView(ctx, tileView, layer);
+      ctx.restore();
     }
     var sceneryTime = b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator));
-    var glOn = !!(GL && GL.begin(ctx)),
-      glMen = null;
-    if (glOn) {
-      // webgl: the ground goes to Pixi, then everything up to the living men to the band.
-      var glGround = GL.ground();
-      glGround.setTransform(ctx.getTransform());
-      tiles('ground', glGround);
-      ctx = GL.bandCtx();
-      ctx.setTransform(labCtx.getTransform());
-    } else tiles('ground');
+    tiles('ground');
     if (scenery) {
       if (b.terrain.watercourse) scenery.course(ctx, xy, tileView, b.terrain, sceneryTime);
       else scenery.shore(ctx, xy, tileView, MAP, sceneryTime);
@@ -1706,13 +1716,6 @@
         b.time,
         'body'
       );
-    if (glOn) {
-      // webgl: the band is done; the living men go to Pixi, their marks and everything after to this canvas.
-      labCtx.setTransform(ctx.getTransform());
-      ctx = labCtx;
-      glMen = GL.men();
-      glMen.reset(ctx);
-    }
     for (var n = 0; n < liveList.length; n++) {
       var body = liveList[n].body,
         pose = liveList[n].pose;
@@ -1725,11 +1728,7 @@
         drawSpotted(mem.tr, mem.flutterAt[body.id] || pose, 1 - made, fl);
         ctx.globalAlpha = made;
       }
-      if (made > 0 && glMen) {
-        glMen.syncFrom(ctx);
-        BraidSprites.draw(glMen, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
-      } else if (made > 0)
-        BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
+      if (made > 0) BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
       ctx.globalAlpha = 1;
       if (clean) continue;
       if (body.downed) {
@@ -1771,7 +1770,6 @@
         ctx.fillRect(bp[0] - 7, bp[1] + 11, 14 * Math.max(0, body.hp / (body.maxHp || 100)), 2);
       }
     }
-    if (glOn) GL.flush(); // Pixi draws now: the fog and the cone below copy the finished scene
     if (fps && FOG_SHADE) drawFogShade(b);
     else if (fps && HOUSE_SHADOW) drawHouseShadows(b);
     drawBuildingTops(b, liveList, sceneryTime, tileView);
@@ -2086,7 +2084,7 @@
       sh = Math.min(canvas.height, y0 + n) - sy;
     if (sw <= 0 || sh <= 0) return;
     g.clearRect(0, 0, n, n);
-    g.drawImage(sceneCopy(), sx, sy, sw, sh, sx - x0, sy - y0, sw, sh);
+    copyScene(g, sx, sy, sw, sh, sx - x0, sy - y0);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (var i = 0; i < SPOT_RINGS; i++) {
@@ -2244,7 +2242,7 @@
       sh = Math.min(canvas.height, y0 + n) - sy;
     if (sw <= 0 || sh <= 0) return;
     g.clearRect(0, 0, n, n);
-    g.drawImage(sceneCopy(), sx, sy, sw, sh, sx - x0, sy - y0, sw, sh);
+    copyScene(g, sx, sy, sw, sh, sx - x0, sy - y0);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (var i = 0; i < BLAST_RINGS; i++) {
@@ -2355,20 +2353,10 @@
   var LOW = 0.25,
     SHADE_FILL = '#0a0c09', // the fog shade: opaque, the darkness's own colour
     lowCanvases = Object.create(null);
-  /* The scene as drawn so far, for the effects that copy it. With ?webgl=1, once Pixi has drawn, the Pixi
-     canvas under this one and this one together; before that, the band being drawn (the ground is not in it
-     yet: the blast warp then bends only what lies on the ground). */
-  function sceneCopy() {
-    if (!GL) return canvas;
-    if (ctx !== labCtx) return ctx.canvas;
-    var under = GL.sceneUnder();
-    if (!under) return canvas;
-    var comp = lowCanvas('sceneComp', canvas.width, canvas.height),
-      cg = comp.getContext('2d');
-    cg.clearRect(0, 0, comp.width, comp.height);
-    cg.drawImage(under, 0, 0, comp.width, comp.height);
-    cg.drawImage(canvas, 0, 0);
-    return comp;
+  // A piece of the scene drawn so far (device px) into g at (dx, dy): from Pixi under ?webgl=1.
+  function copyScene(g, sx, sy, sw, sh, dx, dy) {
+    if (GL && GL.active()) g.drawImage(GL.snapshot(1, sx, sy, sw, sh), 0, 0, sw, sh, dx, dy, sw, sh);
+    else g.drawImage(canvas, sx, sy, sw, sh, dx, dy, sw, sh);
   }
   function lowCanvas(name, w, h) {
     var c = lowCanvases[name];
@@ -2940,10 +2928,16 @@
      the screen's edge the screen is stretched over it, so the blur does
      not darken the edges. */
   function sceneLow(name, w, h, M, r, rounds) {
-    var src = sceneCopy(),
+    var src = canvas,
       sw = canvas.width,
       shh = canvas.height,
       lvl = 0;
+    if (GL && GL.active()) {
+      // webgl: Pixi draws the scene so far straight at the low resolution (no halving chain needed).
+      src = GL.snapshot(LOW / RATIO);
+      sw = src.width;
+      shh = src.height;
+    }
     while (sw / 2 > w && lvl < 4) {
       var half = lowCanvas('sceneHalf' + lvl, Math.ceil(sw / 2), Math.ceil(shh / 2));
       half.getContext('2d').drawImage(src, 0, 0, sw, shh, 0, 0, half.width, half.height);

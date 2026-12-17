@@ -41,6 +41,7 @@
     MIN_PX = 11; // the procedural figure's floor (sprites.js FLOOR_PX): a man never shrinks below an icon
   /* One book per baked role: its folder, atlas.json's cache tag (up by one with every export that changes it)
      and the atlas once loaded. The rifleman's book is the one every other role borrows under ?spriteAtlas=all. */
+  var GL = typeof BraidGL !== 'undefined' && BraidGL.ON ? BraidGL : null; // ?webgl=1 (gl-layer.js, loaded first)
   var BOOKS = {
       rifleman: { name: 'rifleman', base: 'sprites/rifleman/', rev: 4, a: null, loading: false },
       scout: { name: 'scout', base: 'sprites/scout/', rev: 1, a: null, loading: false },
@@ -110,10 +111,24 @@
     var key = bk.name + '/' + fac + '/' + name,
       im = images[key];
     if (!im) {
-      im = images[key] = new Image();
-      im.decoding = 'async';
-      im.src = bk.base + c.file + (c.rev > 1 ? '?v=' + c.rev : ''); // export.mjs: rev goes up when a sheet changes
+      var url = bk.base + c.file + (c.rev > 1 ? '?v=' + c.rev : ''); // export.mjs: rev goes up when a sheet changes
+      if (GL && GL.useSheets()) {
+        // ?webgl=1: the sheet's KTX2 is loaded by gl-layer.js; the WebP is never fetched.
+        var sw = 0,
+          sh = 0;
+        c.rects.forEach(function (r) {
+          sw = Math.max(sw, r[0] + r[2]);
+          sh = Math.max(sh, r[1] + r[3]);
+        });
+        im = images[key] = GL.sheet(url, sw, sh);
+      } else {
+        im = images[key] = new Image();
+        im.decoding = 'async';
+        im.src = url;
+      }
     }
+    // A KTX2 sheet is drawn only through the WebGL context, and once it has loaded.
+    if (im.__glSheet) return GL.active() && GL.ready(im) ? { clip: c, img: im, px: bk.a.pxPerMetre } : null;
     return im.complete && im.naturalWidth ? { clip: c, img: im, px: bk.a.pxPerMetre } : null;
   }
   function frameOf(c, t) {
@@ -480,6 +495,10 @@
         Math.PI * 2
       );
       ctx.fill();
+    } else if (ctx.braidGL) {
+      // ?webgl=1: his own frame tinted near-black on the GPU (no silhouette canvas, no WebP pixels).
+      ctx.braidTint('#080d08');
+      blit(ctx, fr.s, fr.k, x + off * 0.8, y + off, scale, fr.facing, fr.mul);
     } else
       blit(
         ctx,
