@@ -450,7 +450,7 @@
     }
     if (s) {
       /* The shadow follows the pose: during a stance change, the stance he is nearer to. */
-      var tm = /^(\w+)-to-(\w+)$/.exec(r.name),
+      var tm = /^(?:pistol-)?(\w+)-to-(\w+)$/.exec(r.name),
         st0 = tm ? (r.ch.p < 0.5 ? tm[1] : tm[2]) : b.stance || 'stand';
       var size = tm
         ? sizeOf(tm[1]) + (sizeOf(tm[2]) - sizeOf(tm[1])) * Math.max(0, Math.min(1, r.ch.p))
