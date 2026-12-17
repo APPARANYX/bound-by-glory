@@ -37,6 +37,8 @@
     /* ?webglFx=0: the player view's blurred effects read the scene back to the CPU (readPixels) and run on
        Canvas2D canvases, as in the first port. Default: they stay on the GPU (layers below), no readback. */
     FX = !/[?&]webglFx=(0|off|false)(&|$)/i.test(search),
+    // ?webglSeg=0: many-line paths (crop stems) as Graphics strokes again, not one mesh of quads.
+    SEG = !/[?&]webglSeg=(0|off|false)(&|$)/i.test(search),
     PIXI_URL = 'vendor/pixi-braid.min.js?v=2',
     KTX_JS = 'vendor/ktx/libktx.js',
     KTX_WASM = 'vendor/ktx/libktx.wasm',
@@ -61,6 +63,8 @@
       objects: 0,
       snapshots: 0,
       layerRenders: 0,
+      gradients: 0,
+      snapshotTextures: 0,
       unsupported: {}
     };
   function miss(what) {
@@ -763,55 +767,43 @@
     }
     if (v instanceof Gradient) {
       if (!v.stops.length) return null;
-      var g,
-        ar = v.args,
+      var ar = v.args,
         sc = this.scaleOf(),
-        stops = v.stops
-          .map(function (s) {
-            var c = color(s.color) || [0, 1];
-            return {
-              offset: s.offset,
-              color: new P.Color([
-                ((c[0] >> 16) & 255) / 255,
-                ((c[0] >> 8) & 255) / 255,
-                (c[0] & 255) / 255,
-                c[1]
-              ])
-            };
-          })
-          .sort(function (p, q) {
-            return p.offset - q.offset;
-          });
+        m = new P.Matrix(),
+        base,
+        inst;
       try {
         if (v.type === 'linear') {
           var s0 = this.pt(ar[0], ar[1]),
-            s1 = this.pt(ar[2], ar[3]);
-          g = new P.FillGradient({
-            type: 'linear',
-            start: { x: s0[0], y: s0[1] },
-            end: { x: s1[0], y: s1[1] },
-            colorStops: stops,
-            textureSpace: 'global'
-          });
+            s1 = this.pt(ar[2], ar[3]),
+            dx = s1[0] - s0[0],
+            dy = s1[1] - s0[1],
+            dist = Math.sqrt(dx * dx + dy * dy);
+          if (!(dist > 0)) return null;
+          base = gradientBase(v, 'L', 0, 0, 0);
+          // The canonical ramp runs 0..256 px along x: stretched to the gradient's length, turned and placed.
+          m.scale(dist / GRAD_SIZE, 1);
+          m.rotate(Math.atan2(dy, dx));
+          m.translate(s0[0], s0[1]);
         } else {
           var c0 = this.pt(ar[0], ar[1]),
-            c1 = this.pt(ar[3], ar[4]);
-          g = new P.FillGradient({
-            type: 'radial',
-            center: { x: c0[0], y: c0[1] },
-            innerRadius: ar[2] * sc,
-            outerCenter: { x: c1[0], y: c1[1] },
-            outerRadius: ar[5] * sc,
-            colorStops: stops,
-            textureSpace: 'global'
-          });
+            c1 = this.pt(ar[3], ar[4]),
+            r1 = ar[5] * sc;
+          if (!(r1 > 0)) return null;
+          base = gradientBase(v, 'R', (c0[0] - c1[0]) / r1, (c0[1] - c1[1]) / r1, (ar[2] * sc) / r1);
+          // The canonical disc fills 256 px about its centre: scaled to the outer circle's box and placed.
+          m.scale((2 * r1) / GRAD_SIZE, (2 * r1) / GRAD_SIZE);
+          m.translate(c1[0] - r1, c1[1] - r1);
         }
       } catch (e) {
         miss('gradient');
         return null;
       }
-      frameFills.push(g);
-      return { fill: g, alpha: a };
+      if (!base) return null;
+      // Its own transform over the shared ramp texture (a FillGradient still, so Pixi clamps it at the edge).
+      inst = Object.create(base);
+      inst.transform = m;
+      return { fill: inst, alpha: a };
     }
     if (v instanceof Pattern) {
       var en = entryFor(v.src);
@@ -832,6 +824,70 @@
     }
     return null;
   };
+  /* Gradient ramps, cached by their stops and shape. A new FillGradient paints a canvas (256 x 256 for a radial
+     one) and uploads it: made for every gradient every frame, as at first, that was a texture upload per
+     gradient per frame (a man's trodden gap in the wheat is one). Now each look is made once, and every use
+     places the same texture with its own transform. */
+  var GRAD_SIZE = 256,
+    gradCache = typeof Map === 'function' ? new Map() : null;
+  function gradientBase(v, kind, ix, iy, ir) {
+    var key = kind,
+      list = [];
+    for (var i = 0; i < v.stops.length; i++) {
+      var st = v.stops[i],
+        c = color(st.color) || [0, 1];
+      list.push({ offset: st.offset, c: c });
+    }
+    list.sort(function (p, q) {
+      return p.offset - q.offset;
+    });
+    for (var j = 0; j < list.length; j++)
+      key += '|' + list[j].offset.toFixed(4) + ':' + list[j].c[0] + ':' + list[j].c[1].toFixed(3);
+    if (kind === 'R') key += '|' + ix.toFixed(3) + ',' + iy.toFixed(3) + ',' + ir.toFixed(3);
+    var g = gradCache.get(key);
+    if (g) {
+      gradCache.delete(key); // most recently used last
+      gradCache.set(key, g);
+      return g;
+    }
+    var stops = list.map(function (s) {
+      var c = s.c;
+      return {
+        offset: s.offset,
+        color: new P.Color([((c[0] >> 16) & 255) / 255, ((c[0] >> 8) & 255) / 255, (c[0] & 255) / 255, c[1]])
+      };
+    });
+    var h = GRAD_SIZE / 2;
+    g =
+      kind === 'L'
+        ? new P.FillGradient({
+            type: 'linear',
+            start: { x: 0, y: 0 },
+            end: { x: GRAD_SIZE, y: 0 },
+            colorStops: stops,
+            textureSpace: 'global'
+          })
+        : new P.FillGradient({
+            type: 'radial',
+            center: { x: h + ix * h, y: h + iy * h },
+            innerRadius: ir * h,
+            outerCenter: { x: h, y: h },
+            outerRadius: h,
+            colorStops: stops,
+            textureSpace: 'global'
+          });
+    g.buildGradient();
+    stats.gradients++;
+    gradCache.set(key, g);
+    if (gradCache.size > 512) {
+      var old = gradCache.keys().next().value,
+        og = gradCache.get(old);
+      gradCache.delete(old);
+      // Uses this frame still hold its texture: let it go once the frame has drawn.
+      frameFills.push(og);
+    }
+    return g;
+  }
   function solidSubs(path) {
     return path.filter(function (s) {
       return s.pts.length >= 6;
@@ -860,6 +916,7 @@
     st.width = Math.max(0.5, w);
     st.cap = this.lineCap;
     st.join = this.lineJoin;
+    if (SEG && !this.dash.length && st.color != null && this.segments(st, w)) return;
     var g = this.graphics(),
       dash = this.dash.length
         ? this.dash.map(function (d) {
@@ -874,6 +931,96 @@
       if (dash) dashed(g, p, dash, this.lineDashOffset * sc, st);
       else g.poly(p, false).stroke(st);
     }
+  };
+  /* A path of many short straight lines (the crops' stems: thousands a frame) as one mesh of quads, built
+     straight into its buffers. As Graphics strokes each one is its own tessellated stroke with round caps,
+     which is what made walking through wheat chug. Caps are squared off (half the width past each end): at
+     a pixel or two wide they look the same. False when the path is anything else. */
+  var meshes = [],
+    meshesUsed = 0;
+  C.segments = function (st, w) {
+    var path = this.path,
+      n = 0;
+    for (var i = 0; i < path.length; i++) {
+      var q = path[i].pts;
+      if (q.length === 4 && !path[i].closed) n++;
+      else if (q.length > 2 || path[i].closed) return false;
+    }
+    if (n < 32) return false;
+    var m = meshes[meshesUsed];
+    if (!m) {
+      m = meshes[meshesUsed] = {
+        pos: new Float32Array(0),
+        uv: null,
+        idx: null,
+        geo: null,
+        mesh: null,
+        cap: 0
+      };
+    }
+    meshesUsed++;
+    if (m.cap < n) {
+      var cap = Math.max(n, Math.ceil(m.cap * 1.5), 256);
+      m.pos = new Float32Array(cap * 8);
+      m.uv = new Float32Array(cap * 8);
+      m.idx = new Uint32Array(cap * 6);
+      for (var k = 0; k < cap; k++) {
+        var b = k * 4,
+          o = k * 6;
+        m.idx[o] = b;
+        m.idx[o + 1] = b + 1;
+        m.idx[o + 2] = b + 2;
+        m.idx[o + 3] = b;
+        m.idx[o + 4] = b + 2;
+        m.idx[o + 5] = b + 3;
+      }
+      m.cap = cap;
+      if (m.mesh) m.mesh.destroy({ children: false, texture: false });
+      m.geo = new P.MeshGeometry({ positions: m.pos, uvs: m.uv, indices: m.idx });
+      m.mesh = new P.Mesh({ geometry: m.geo, texture: WHITE });
+    }
+    var pos = m.pos,
+      hw = Math.max(0.5, w) / 2,
+      j = 0;
+    for (var s2 = 0; s2 < path.length; s2++) {
+      var p = path[s2].pts;
+      if (p.length !== 4) continue;
+      var x0 = p[0],
+        y0 = p[1],
+        x1 = p[2],
+        y1 = p[3],
+        dx = x1 - x0,
+        dy = y1 - y0,
+        len = Math.sqrt(dx * dx + dy * dy) || 1,
+        ux = (dx / len) * hw,
+        uy = (dy / len) * hw;
+      // Ends pushed out by half the width (the cap), sides by half the width (the normal).
+      x0 -= ux;
+      y0 -= uy;
+      x1 += ux;
+      y1 += uy;
+      pos[j] = x0 - uy;
+      pos[j + 1] = y0 + ux;
+      pos[j + 2] = x1 - uy;
+      pos[j + 3] = y1 + ux;
+      pos[j + 4] = x1 + uy;
+      pos[j + 5] = y1 - ux;
+      pos[j + 6] = x0 + uy;
+      pos[j + 7] = y0 - ux;
+      j += 8;
+    }
+    // Only the quads in use are drawn: the index buffer is cut to them.
+    var geo = m.geo;
+    geo.positions = pos;
+    geo.indices = m.idx.subarray(0, n * 6);
+    geo.getBuffer('aPosition').update();
+    var me = m.mesh;
+    me.tint = st.color;
+    me.alpha = st.alpha;
+    me.visible = true;
+    this.place(me);
+    this.g = null;
+    return true;
   };
   function dashed(g, p, dash, off, st) {
     var total = 0;
@@ -1220,6 +1367,7 @@
       holders[hi].filters = null;
     }
     holdersUsed = 0;
+    meshesUsed = 0;
     used.sprite = used.graphics = used.text = 0;
     frameFills.forEach(function (g) {
       if (g.destroy) g.destroy();
@@ -1230,7 +1378,16 @@
       layerList[li].cont.removeChildren();
       layerList[li].ctx.reset();
     }
-    for (var sk in snapUsed) snapUsed[sk] = 0;
+    /* Snapshots: a size not used last frame is let go, and of a size used, only as many as were used are kept.
+       (A blast's warp grows every frame: kept by size, every size it passed through stayed on the GPU.) */
+    for (var sk in snapPool) {
+      var list = snapPool[sk],
+        keep = snapUsed[sk] || 0;
+      for (var si = keep; si < list.length; si++) list[si].free();
+      list.length = keep;
+      if (!keep) delete snapPool[sk];
+      snapUsed[sk] = 0;
+    }
     ctxGL.reset();
     return true;
   }
@@ -1302,6 +1459,15 @@
     this.en = null;
     this.dirty = !!this.cont;
   };
+  Layer.prototype.free = function () {
+    if (this.en)
+      this.en.frames.forEach(function (t) {
+        t.destroy(false);
+      });
+    if (this.rt) this.rt.destroy(true);
+    this.rt = this.en = null;
+    stats.snapshotTextures--;
+  };
   Layer.prototype.entry = function () {
     if (!this.rt) return null;
     if (this.dirty && this.cont) {
@@ -1336,6 +1502,7 @@
     if (!L) {
       L = list[i] = new Layer(null);
       L.size(tw, th);
+      stats.snapshotTextures++;
     }
     return L;
   }
@@ -1413,6 +1580,8 @@
         snapshotMs: +(timing.snap / n).toFixed(2),
         snapshotsTotal: stats.snapshots,
         layerRenders: stats.layerRenders,
+        gradientsMade: stats.gradients,
+        snapshotTextures: stats.snapshotTextures,
         fx: FX,
         objects: stats.objects,
         ktx2: {
