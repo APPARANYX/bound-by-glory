@@ -147,7 +147,7 @@
     var scrim = el('drawerScrim');
     if (scrim) scrim.addEventListener('click', closeDrawer);
     window.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Escape') closeDrawer();
+      if (ev.key === 'Escape' && !(DRAWER_CLOSE && document.pointerLockElement)) closeDrawer();
     });
     if (DRAWER_CLOSE) {
       // A x in each drawer: in its tab row (Panels), title row (controls), tool row's start or help's corner.
