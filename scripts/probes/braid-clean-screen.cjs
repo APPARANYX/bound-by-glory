@@ -53,7 +53,17 @@ for (const [width, height] of [
     getElementById: id => nodes[id]
   });
   const window = node();
-  window.braidLab = { controls: {} };
+  // The map pad controls run on the phone map while a pad is connected (padHidesTouch): enough lab for them.
+  let possessed = 0;
+  window.braidLab = {
+    controls: {
+      view: () => ({ w: 100, h: 100 }),
+      pan() {},
+      zoom() {},
+      // Returning nobody keeps the fixture on the map; the call itself is what is checked.
+      possess: () => (possessed++, null)
+    }
+  };
   const pad = { id: 'Xbox', mapping: 'standard', buttons: [], axes: [] };
   const navigator = { getGamepads: () => [pad] };
   let frame;
@@ -126,5 +136,12 @@ for (const [width, height] of [
   frame(performance.now());
   assert.equal(nodes.touchPlay.style.display, 'flex', 'padHidesTouch: Play returns without a pad');
   pad.connected = true;
+  // padHidesTouch: from the phone map with a pad already connected (no touch Play), Menu takes a soldier.
+  const before = possessed;
+  pad.buttons[9] = { pressed: true, value: 1 };
+  frame(performance.now());
+  pad.buttons[9] = { pressed: false, value: 0 };
+  frame(performance.now());
+  assert.equal(possessed - before, 1, 'padHidesTouch: Menu on the phone map asks to play a soldier');
   console.log(width + 'x' + height, 'four drawers, Xbox crosshair and stale touch events passed');
 }

@@ -327,7 +327,9 @@
         now
       );
     if (TOUCH_PLAYER) showTouch(pad);
-    else if (c && pad) stepPad(c, pad, dt, now);
+    /* The pad's map controls (Menu plays, pan, zoom, select). padHidesTouch: on the phone too, outside
+       play, since the touch Play is gone while a pad is connected; in play stepPlayer has the pad. */
+    if (c && pad && (!TOUCH_PLAYER || (PAD_HIDES_TOUCH && !playing))) stepPad(c, pad, dt, now);
     if (pad) remember(pad);
     deskClear();
     requestAnimationFrame(frame);
