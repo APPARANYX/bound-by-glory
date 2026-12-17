@@ -676,7 +676,13 @@
       /* Only a frame drawn as he was hit: a man who went down first lay drawn by other painters since, and
          his last baked frame is the standing man before that (Kit, #1050). */
       var l = CORPSE_HOLD && last[body.id];
-      if (!l || age > HOLD_S || (body.diedAt || 0) - (l.at || 0) > HOLD_FRESH) return null;
+      if (
+        !l ||
+        age > HOLD_S ||
+        (body.diedAt || 0) - (l.at || 0) > HOLD_FRESH ||
+        (body.downedAt != null && body.downedAt >= (l.at || 0)) // down since that frame, however briefly
+      )
+        return null;
       return {
         s: l.s,
         k: l.k,
