@@ -108,6 +108,15 @@
          that protection for the rest of the battle the moment he fires a round at an enemy while an enemy
          sees him (playerRound). Only the player fires his pistol; the AI medic never does. */
         MEDIC_PROTECT = CARE && opts.medicProtect !== false,
+        /* medicRange:false (Lab ?medicRange=0): protection as medicProtect alone. On (Ivan 2026-12-17): a
+         medic is a noncombatant only near his own side, not a protected scout. More than MEDIC_RANGE_M from
+         every man of his side (on his feet, down or dead) he is a combatant: no one spares him while he is
+         out. Back within MEDIC_REGAIN_M he is protected again (the 5 m gap keeps it from flickering). Unlike
+         the firing rule this is not permanent. Each observer's own recognition (spares) is unchanged.
+         docs/reference/TUNABLES.md. */
+        MEDIC_RANGE = MEDIC_PROTECT && opts.medicRange !== false,
+        MEDIC_RANGE_M = opts.medicRangeM > 0 ? +opts.medicRangeM : 50,
+        MEDIC_REGAIN_M = MEDIC_RANGE_M - 5,
         /* medicRoute:false: a medic takes the direct way to a man down, at a
          walk when nobody is shooting. On: he runs, and on a way planned to
          keep him out of sight of the enemy he knows of. */
@@ -794,7 +803,7 @@
       if (MEDIC_PROTECT)
         rt.adapter.spares = function (i, sub) {
           var o = bodyAt(sub);
-          if (!o || !o.protectedMedic || o.side === (bodyAt(i) || {}).side) return false;
+          if (!o || !o.protectedMedic || o.medicOut || o.side === (bodyAt(i) || {}).side) return false;
           var me = bodyAt(i);
           if (!me) return false;
           if (!SIGHT_REACT) return !!(me.visible && me.visible.has(sub));
@@ -2704,6 +2713,33 @@
         }
       }
 
+      /* medicRange: each protected medic's distance to the nearest man of his side (any state, the dead
+         included), and whether he is out of range (medicOut, with the 50/45 m gap). Read by spares and the
+         Lab's range cue (allyDist). Run once a tick, after perception, before the runtime picks targets. */
+      function medicRanges() {
+        var all = bodyList(null, false);
+        for (var k = 0; k < all.length; k++) {
+          var m = all[k];
+          if (!m.protectedMedic || !m.alive) continue;
+          var best = Infinity;
+          for (var n = 0; n < all.length; n++) {
+            var o = all[n];
+            if (o === m || o.side !== m.side) continue;
+            var dx = o.x - m.x,
+              dz = o.z - m.z,
+              d2 = dx * dx + dz * dz;
+            if (d2 < best) best = d2;
+          }
+          m.allyDist = Math.sqrt(best);
+          if (m.medicOut) {
+            if (m.allyDist <= MEDIC_REGAIN_M) m.medicOut = false;
+          } else if (m.allyDist > MEDIC_RANGE_M) {
+            m.medicOut = true;
+            stats.care.medicOutOfRange = (stats.care.medicOutOfRange || 0) + 1;
+          }
+        }
+      }
+
       /* medicProtect: a protected medic's round. It is aimed at an enemy when it strikes one, or when the first
          man within 1 m of its line (short of where it stops) is an enemy. If any enemy sees him as he fires it (that
          enemy's own perception, b.visible, the set his aimed fire uses), he is a combatant from now on: his
@@ -3862,6 +3898,7 @@
         if (ended) return false;
         time = +(time + dt).toFixed(6);
         perception();
+        if (MEDIC_RANGE) medicRanges();
         rt.step(time);
         execute(dt);
         sampleTactical();

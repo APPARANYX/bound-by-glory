@@ -11,8 +11,11 @@
  *    drawing and steadying his aim does not forfeit; nearby contact does not forfeit; a round at the enemy
  *    the enemy cannot see does not forfeit; a round at nobody, in sight of the enemy, does not forfeit;
  *    a round at the enemy in his sight does, for the rest of the battle; after it he is no longer spared.
- * 5. AI, whole battles: with protection on no soldier ever aims a round at a protected medic; with it off they
- *    do; on, medics are still hurt (not invulnerable), and no AI medic ever fires.
+ * 5. AI, whole battles: with protection on no soldier ever aims a round at a protected medic in range; with it
+ *    off they do; on, medics are still hurt (not invulnerable), and no AI medic ever fires.
+ * 6. medicRange (Ivan 2026-12-17): a medic 60 m from every man of his side is out of range and not spared; at
+ *    47 m he is still out (the 45 m regain); at 40 m he is spared again; a dead body of his side counts; with
+ *    medicRange:false he is spared at 60 m. AI census: medics still treat men with the range on.
  */
 'use strict';
 const assert = require('node:assert/strict');
@@ -71,8 +74,8 @@ function openSpot(b) {
    every other man parked far away. */
 function duelScene(enemyFacesHim, opts, gap) {
   const G = gap || 6; // half the distance between them
-
-  const b = small(opts);
+  // His side is parked far off here, so the range rule (checked on its own below) is off for these scenes.
+  const b = small(Object.assign({ medicRange: false }, opts || {}));
   steps(b, 3);
   const all = men(b),
     med = all.find(m => m.side === 0 && m.role === 4),
@@ -195,7 +198,15 @@ check('a round at the enemy in his sight forfeits, for the rest of the battle', 
 
 // 5. Whole battles: the AI's aimed rounds at medics.
 function battleRun(opts) {
-  const out = { atProtected: 0, atMedics: 0, medicHurt: 0, medicShots: 0 };
+  const out = {
+    atProtected: 0,
+    atOutOfRange: 0,
+    atMedics: 0,
+    medicHurt: 0,
+    medicShots: 0,
+    treated: 0,
+    outs: 0
+  };
   const seeds = [7, 11];
   for (const seed of seeds) {
     const b = W.createBattle(
@@ -208,7 +219,8 @@ function battleRun(opts) {
             if (sh.role === 4) out.medicShots++;
             if (target && target.role === 4) {
               out.atMedics++;
-              if (target.protectedMedic) out.atProtected++;
+              if (target.protectedMedic && !target.medicOut) out.atProtected++;
+              else if (target.protectedMedic) out.atOutOfRange++;
             }
           }
         },
@@ -217,12 +229,16 @@ function battleRun(opts) {
     );
     while (!b.ended && b.time < 300) b.step();
     for (const m of men(b)) if (m.role === 4 && (m.hp < m.maxHp || !m.alive || m.downed)) out.medicHurt++;
+    const care = b.summary().care;
+    out.treated += care.treated;
+    out.outs += care.medicOutOfRange || 0;
   }
   return out;
 }
 const ON = battleRun({}),
-  OFF = battleRun({ medicProtect: false });
-check('AI, 2 battles x 300 s: no aimed round at a protected medic with protection on', () => {
+  OFF = battleRun({ medicProtect: false }),
+  NEAR = battleRun({ medicRange: false });
+check('AI, 2 battles x 300 s: no aimed round at a protected medic in range with protection on', () => {
   assert.equal(ON.atProtected, 0);
   return JSON.stringify(ON);
 });
@@ -233,6 +249,62 @@ check('AI, same battles with protection off: medics are shot at', () => {
 check('on: medics are still hurt (not invulnerable) and no AI medic fires', () => {
   assert.ok(ON.medicHurt > 0, 'some medic hurt');
   assert.equal(ON.medicShots, 0);
+});
+
+check('medicRange: medics still treat men with the range on (vs medicRange:false)', () => {
+  assert.ok(ON.treated > 0, 'some men treated');
+  assert.equal(NEAR.outs, 0);
+  return 'on ' + JSON.stringify(ON) + ' / range off ' + JSON.stringify(NEAR);
+});
+
+// 6. medicRange: the range rule, one medic, one enemy who has made him out, one man of his side at a set distance.
+function rangeScene(opts) {
+  const b = small(opts);
+  steps(b, 3);
+  const all = men(b),
+    med = all.find(m => m.side === 0 && m.role === 4),
+    mate = all.find(m => m.side === 0 && m.role === 0),
+    foe = all.find(m => m.side === 1 && m.role === 0);
+  const s = openSpot(b);
+  all.forEach((m, k) => {
+    if (m === med || m === mate || m === foe) return;
+    place(b, m, m.side ? 470 - k : 30 + k, m.side ? 470 : 30);
+  });
+  place(b, med, s.x, s.z, 0);
+  place(b, foe, s.x, s.z + 12, Math.atan2(0, -1));
+  // One tick with his mate at distance d (the range is measured in step), the enemy knowing him.
+  const at = d => {
+    place(b, mate, s.x, s.z - d, 0);
+    place(b, med, s.x, s.z, 0);
+    place(b, foe, s.x, s.z + 12, Math.atan2(0, -1));
+    b.step();
+    b.rt.sight[foe.idx] = { from: new Map(), last: new Map(), known: new Set([med.idx]) };
+    return b.rt.adapter.spares(foe.idx, med.idx);
+  };
+  return { b, med, mate, foe, at };
+}
+check('medicRange: out past 50 m, still out at 47 m, spared again at 40 m', () => {
+  const sc = rangeScene();
+  assert.equal(sc.at(30), true, 'in range at 30 m');
+  assert.equal(sc.at(60), false, 'not spared at 60 m');
+  assert.equal(sc.med.medicOut, true);
+  assert.equal(sc.at(47), false, 'still out at 47 m (regain at 45 m)');
+  assert.equal(sc.at(40), true, 'spared again at 40 m');
+  assert.equal(sc.med.medicOut, false);
+  assert.equal(sc.med.protectedMedic, true, 'not a forfeit: protection comes back');
+  return 'allyDist ' + sc.med.allyDist.toFixed(1) + ' m';
+});
+check('medicRange: a dead man of his side counts as his side', () => {
+  const sc = rangeScene();
+  sc.mate.alive = false;
+  sc.b.rt.i.alive[sc.mate.idx] = 0;
+  assert.equal(sc.at(30), true, 'within 30 m of the body');
+  assert.equal(sc.at(60), false);
+});
+check('medicRange:false: spared at 60 m (protection as medicProtect alone)', () => {
+  const sc = rangeScene({ medicRange: false });
+  assert.equal(sc.at(60), true);
+  assert.equal(sc.med.allyDist, undefined);
 });
 
 console.log(failed + ' medic failures');
