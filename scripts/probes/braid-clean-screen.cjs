@@ -118,5 +118,13 @@ for (const [width, height] of [
     !/clean-screen\s*:is\([^)]*#touchStick/.test(html.replace(/\s+/g, ' ')),
     'playerHud: the eye button must not hide the touch stick unconditionally'
   );
+  // padHidesTouch: a connected controller takes the on-screen touch controls away; they return without it.
+  frame(performance.now());
+  for (const id of ['touchPlay', 'touchExit', 'touchStick', 'touchRun'])
+    assert.equal(nodes[id].style.display, 'none', 'padHidesTouch: ' + id + ' hidden with a pad');
+  pad.connected = false;
+  frame(performance.now());
+  assert.equal(nodes.touchPlay.style.display, 'flex', 'padHidesTouch: Play returns without a pad');
+  pad.connected = true;
   console.log(width + 'x' + height, 'four drawers, Xbox crosshair and stale touch events passed');
 }

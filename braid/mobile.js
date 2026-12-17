@@ -326,7 +326,7 @@
         dt,
         now
       );
-    if (TOUCH_PLAYER) showTouch();
+    if (TOUCH_PLAYER) showTouch(pad);
     else if (c && pad) stepPad(c, pad, dt, now);
     if (pad) remember(pad);
     deskClear();
@@ -1127,13 +1127,22 @@
       touch.ui.run.style.background = 'rgba(20,26,20,.55)';
     }
   }
-  function showTouch() {
+  /* padHidesTouch (Ivan, 2026-12-17): with a controller connected the on-screen Play, Exit, stick and Run
+     go (Menu plays, View gives him back); they come back when it disconnects. A finger still on the stick
+     or Run is let go, never left held. ?padHidesTouch=0: the touch controls stay with a pad. */
+  var PAD_HIDES_TOUCH = !/[?&]padHidesTouch=(0|false|off)(&|$)/i.test(location.search);
+  function showTouch(pad) {
     if (!touch.ui) return;
-    touch.ui.play.style.display = playing ? 'none' : 'flex';
+    var hide = PAD_HIDES_TOUCH && !!(pad === undefined ? activePad() : pad);
+    if (hide && (touch.stickId != null || touch.runId != null)) {
+      touchRelease();
+      cancelRun();
+    }
+    touch.ui.play.style.display = hide || playing ? 'none' : 'flex';
     touch.ui.exit.style.display =
       touch.ui.stick.style.display =
       touch.ui.run.style.display =
-        playing ? 'flex' : 'none';
+        !hide && playing ? 'flex' : 'none';
   }
 
   function deskInput() {
