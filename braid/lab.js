@@ -2083,8 +2083,7 @@
       sw = Math.min(canvas.width, x0 + n) - sx,
       sh = Math.min(canvas.height, y0 + n) - sy;
     if (sw <= 0 || sh <= 0) return;
-    g.clearRect(0, 0, n, n);
-    copyScene(g, sx, sy, sw, sh, sx - x0, sy - y0);
+    var src = sceneSrc(spotCanvas, g, x0, y0, n, sx, sy, sw, sh);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (var i = 0; i < SPOT_RINGS; i++) {
@@ -2096,7 +2095,7 @@
       ctx.beginPath();
       ctx.arc(cx, cy, R * f, 0, Math.PI * 2);
       ctx.clip();
-      ctx.drawImage(spotCanvas, 0, 0, n, n, cx - R * m + ox, cy - R * m + oy, n * m, n * m);
+      ctx.drawImage(src, 0, 0, n, n, cx - R * m + ox, cy - R * m + oy, n * m, n * m);
       ctx.restore();
     }
     ctx.restore();
@@ -2241,8 +2240,7 @@
       sw = Math.min(canvas.width, x0 + n) - sx,
       sh = Math.min(canvas.height, y0 + n) - sy;
     if (sw <= 0 || sh <= 0) return;
-    g.clearRect(0, 0, n, n);
-    copyScene(g, sx, sy, sw, sh, sx - x0, sy - y0);
+    var src = sceneSrc(blastCanvas, g, x0, y0, n, sx, sy, sw, sh);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (var i = 0; i < BLAST_RINGS; i++) {
@@ -2253,7 +2251,7 @@
       ctx.beginPath();
       ctx.arc(cx, cy, rr, 0, Math.PI * 2);
       ctx.clip();
-      ctx.drawImage(blastCanvas, 0, 0, n, n, cx - R * m, cy - R * m, n * m, n * m);
+      ctx.drawImage(src, 0, 0, n, n, cx - R * m, cy - R * m, n * m, n * m);
       ctx.restore();
     }
     ctx.restore();
@@ -2358,9 +2356,32 @@
     if (GL && GL.active()) g.drawImage(GL.snapshot(1, sx, sy, sw, sh), 0, 0, sw, sh, dx, dy, sw, sh);
     else g.drawImage(canvas, sx, sy, sw, sh, dx, dy, sw, sh);
   }
+  /* The n x n square of the scene at (x0, y0), device px, to draw from: under ?webgl=1 Pixi's own copy
+     (on the GPU unless ?webglFx=0), otherwise copied into c (its context g; on-screen part sx, sy, sw, sh). */
+  function sceneSrc(c, g, x0, y0, n, sx, sy, sw, sh) {
+    if (GL && GL.active()) {
+      var s = GL.snapshot(1, x0, y0, n, n);
+      if (s && s.__glLayer) return s;
+      g.clearRect(0, 0, n, n);
+      g.drawImage(s, 0, 0);
+      return c;
+    }
+    g.clearRect(0, 0, n, n);
+    copyScene(g, sx, sy, sw, sh, sx - x0, sy - y0);
+    return c;
+  }
   function lowCanvas(name, w, h) {
     var c = lowCanvases[name];
-    if (!c) c = lowCanvases[name] = document.createElement('canvas');
+    /* ?webgl=1: a GPU layer of Pixi's (no readback, no upload); ?webglFx=0 or Canvas2D: a canvas. */
+    var L = GL && GL.layer(name, w, h);
+    if (L) {
+      lowCanvases[name] = L;
+      var lg = L.getContext('2d');
+      lg.reset();
+      lg.clearRect(0, 0, w, h);
+      return L;
+    }
+    if (!c || c.__glLayer) c = lowCanvases[name] = document.createElement('canvas');
     var g = c.getContext('2d');
     if (c.width !== w || c.height !== h) {
       c.width = w;

@@ -34,6 +34,9 @@
     HALF = halfFlag
       ? /^(1|on|true)$/i.test(halfFlag[1])
       : typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
+    /* ?webglFx=0: the player view's blurred effects read the scene back to the CPU (readPixels) and run on
+       Canvas2D canvases, as in the first port. Default: they stay on the GPU (layers below), no readback. */
+    FX = !/[?&]webglFx=(0|off|false)(&|$)/i.test(search),
     PIXI_URL = 'vendor/pixi-braid.min.js?v=2',
     KTX_JS = 'vendor/ktx/libktx.js',
     KTX_WASM = 'vendor/ktx/libktx.wasm',
@@ -57,6 +60,7 @@
       plain: { live: 0, bytes: 0, uploads: 0, freedCanvases: 0 },
       objects: 0,
       snapshots: 0,
+      layerRenders: 0,
       unsupported: {}
     };
   function miss(what) {
@@ -185,6 +189,7 @@
   }
   // The texture for a draw source, or null while it is not ready (nothing is drawn for it this frame).
   function entryFor(src) {
+    if (src.__glLayer) return src.entry();
     var k = ktxEntry(src);
     if (k) {
       if (k.state === 'ready') {
@@ -380,6 +385,11 @@
     screen: 'screen',
     multiply: 'multiply',
     'destination-out': 'erase',
+    // Registered on the renderer at init (plain blend functions; Canvas2D's also clear outside the drawn
+    // area, so they are used only where the source covers the whole target, as lab.js's layers do).
+    'destination-in': 'destination-in',
+    'source-in': 'source-in',
+    'source-atop': 'source-atop',
     saturation: 'saturation',
     'soft-light': 'soft-light',
     'hard-light': 'hard-light',
@@ -402,7 +412,9 @@
     return scratch;
   }
 
-  function Ctx() {
+  function Ctx(root, layer) {
+    this.root = root;
+    this.layer = layer || null;
     this.reset();
   }
   var C = Ctx.prototype;
@@ -426,7 +438,7 @@
     this.imageSmoothingQuality = 'low';
     this.tint = null;
     this.stack = [];
-    this.par = rootC;
+    this.par = this.root;
     this.g = null; // the open Graphics (consecutive paths share it)
     this.path = [];
     this.cur = null;
@@ -621,6 +633,7 @@
     if (!b) miss('gco:' + this.gco);
     o.blendMode = b || 'normal';
     this.par.addChild(o);
+    if (this.layer) this.layer.dirty = true;
     stats.objects++;
   };
   C.graphics = function () {
@@ -804,13 +817,14 @@
       var en = entryFor(v.src);
       if (!en) return null;
       try {
-        // One FillPattern per texture, kept (destroying one destroys its texture).
+        /* One FillPattern per texture, kept (destroying one destroys its texture); it sets the texture's
+           repeat. Each fill gets its own matrix: a FillPattern's own is shared by every fill made from it,
+           so a pattern drawn twice in a frame at two scales (the mist's two layers) would take the last. */
         var fp = en.pattern || (en.pattern = new P.FillPattern(en.tex, v.rep)),
           m = this.m,
           pm = new P.Matrix(m[0], m[1], m[2], m[3], m[4], m[5]);
         if (v.m) pm.append(new P.Matrix(v.m.a, v.m.b, v.m.c, v.m.d, v.m.e, v.m.f));
-        fp.setTransform(pm);
-        return { fill: fp, alpha: a };
+        return { texture: fp.texture, matrix: pm, textureSpace: 'global', color: 0xffffff, alpha: a };
       } catch (e) {
         miss('pattern: ' + ((e && e.message) || e));
         return null;
@@ -934,8 +948,24 @@
   C.clearRect = function (x, y, w, h) {
     // Clearing the whole screen before anything is drawn is the frame's own clear; any other clear erases.
     var p0 = this.pt(x, y),
-      p1 = this.pt(x + w, y + h);
+      p1 = this.pt(x + w, y + h),
+      L = this.layer;
+    // A layer cleared whole starts again empty (lowCanvas in lab.js does this before each use).
     if (
+      L &&
+      Math.min(p0[0], p1[0]) <= 0 &&
+      Math.min(p0[1], p1[1]) <= 0 &&
+      Math.max(p0[0], p1[0]) >= L.width &&
+      Math.max(p0[1], p1[1]) >= L.height
+    ) {
+      this.root.removeChildren();
+      this.par = this.root;
+      this.g = null;
+      L.dirty = true;
+      return;
+    }
+    if (
+      !L &&
       rootC.children.length === 0 &&
       Math.min(p0[0], p1[0]) <= 0 &&
       Math.min(p0[1], p1[1]) <= 0 &&
@@ -1135,10 +1165,16 @@
           host.style.background = 'transparent';
           rootC = new P.Container();
           WHITE = P.Texture.WHITE;
-          ctxGL = new Ctx();
+          var gl = app.renderer.gl;
+          ctxGL = new Ctx(rootC, null);
+          var bm = app.renderer.state && app.renderer.state.blendModesMap;
+          if (gl && bm) {
+            bm['destination-in'] = [gl.ZERO, gl.SRC_ALPHA];
+            bm['source-in'] = [gl.DST_ALPHA, gl.ZERO];
+            bm['source-atop'] = [gl.DST_ALPHA, gl.ONE_MINUS_SRC_ALPHA];
+          }
           stats.ready = true;
           stats.renderer = app.renderer.name || app.renderer.type;
-          var gl = app.renderer.gl;
           stats.astc = !!(gl && gl.getExtension('WEBGL_compressed_texture_astc'));
           // The lab canvas is only the input surface now: cleared once, then left alone.
           var hc = host.getContext('2d');
@@ -1190,6 +1226,11 @@
     });
     frameFills = [];
     stats.objects = 0;
+    for (var li = 0; li < layerList.length; li++) {
+      layerList[li].cont.removeChildren();
+      layerList[li].ctx.reset();
+    }
+    for (var sk in snapUsed) snapUsed[sk] = 0;
     ctxGL.reset();
     return true;
   }
@@ -1223,6 +1264,81 @@
       });
     }
   }
+  /* ---- layers: offscreen canvases on the GPU ----
+     lab.js's player-view effects (fog shade, soft cone) blur and mask the scene in small offscreen canvases.
+     Under ?webgl=1 those are layers: a context like the frame's that draws into a render texture. A layer is
+     rendered when it is drawn somewhere (as Canvas2D copies a canvas's pixels at drawImage), so later draws
+     into it do not change what was drawn before. Its texture is kept between frames (wispMask reads last
+     frame's). Nothing comes back to the CPU. */
+  var layers = Object.create(null),
+    layerList = [];
+  function Layer(cont) {
+    this.__glLayer = true;
+    this.cont = cont; // null: a snapshot, already rendered
+    this.ctx = cont ? new Ctx(cont, this) : null;
+    this.width = 0;
+    this.height = 0;
+    this.rt = null;
+    this.en = null;
+    this.dirty = false;
+  }
+  Layer.prototype.getContext = function () {
+    return this.ctx;
+  };
+  Layer.prototype.size = function (w, h) {
+    w = Math.max(1, w | 0);
+    h = Math.max(1, h | 0);
+    if (this.rt && this.width === w && this.height === h) return;
+    if (this.rt) {
+      if (this.en)
+        this.en.frames.forEach(function (t) {
+          t.destroy(false);
+        });
+      this.rt.destroy(true);
+    }
+    this.width = w;
+    this.height = h;
+    this.rt = P.RenderTexture.create({ width: w, height: h });
+    this.en = null;
+    this.dirty = !!this.cont;
+  };
+  Layer.prototype.entry = function () {
+    if (!this.rt) return null;
+    if (this.dirty && this.cont) {
+      app.renderer.render({ container: this.cont, target: this.rt, clear: true, clearColor: [0, 0, 0, 0] });
+      this.dirty = false;
+      stats.layerRenders++;
+    }
+    if (!this.en) this.en = { tex: this.rt, frames: new Map(), k: 1, full: [this.width, this.height] };
+    return this.en;
+  };
+  function layer(name, w, h) {
+    var L = layers[name];
+    if (!L) {
+      L = layers[name] = new Layer(new P.Container());
+      layerList.push(L);
+    }
+    L.size(w, h);
+    return L;
+  }
+
+  /* The scene drawn so far this frame, as a layer (GPU, ?webglFx default) or a Canvas2D canvas (?webglFx=0),
+     for the effects that blur or bend it. Each call this frame gets its own texture: what was drawn from an
+     earlier one keeps its pixels. */
+  var snapPool = Object.create(null),
+    snapUsed = Object.create(null);
+  function snapshotLayer(tw, th) {
+    var key = tw + 'x' + th,
+      list = snapPool[key] || (snapPool[key] = []),
+      i = snapUsed[key] || 0;
+    snapUsed[key] = i + 1;
+    var L = list[i];
+    if (!L) {
+      L = list[i] = new Layer(null);
+      L.size(tw, th);
+    }
+    return L;
+  }
   /* The scene drawn so far this frame, as a Canvas2D canvas, for the effects that blur or bend it: scale of
      the device pixels, and the rect in device pixels (default: all). */
   var snapRt = Object.create(null),
@@ -1239,7 +1355,8 @@
     var tw = Math.max(1, Math.ceil(w * scale)),
       th = Math.max(1, Math.ceil(h * scale)),
       key = tw + 'x' + th,
-      rt = snapRt[key];
+      L = FX ? snapshotLayer(tw, th) : null,
+      rt = L ? L.rt : snapRt[key];
     if (!rt) {
       var keys = Object.keys(snapRt);
       if (keys.length > 6) {
@@ -1257,6 +1374,11 @@
       clearColor: [0.055, 0.082, 0.067, 1],
       transform: snapM
     });
+    if (L) {
+      timing.snap += performance.now() - t0;
+      stats.snapshots++;
+      return L;
+    }
     var c = app.renderer.extract.canvas({ target: rt });
     timing.snap += performance.now() - t0;
     stats.snapshots++;
@@ -1290,6 +1412,8 @@
         renderMs: +(timing.render / n).toFixed(2),
         snapshotMs: +(timing.snap / n).toFixed(2),
         snapshotsTotal: stats.snapshots,
+        layerRenders: stats.layerRenders,
+        fx: FX,
         objects: stats.objects,
         ktx2: {
           loaded: stats.ktx2.loaded,
@@ -1323,7 +1447,16 @@
       return active;
     },
     snapshot: snapshot,
+    // A GPU layer for lab.js's lowCanvas (null under ?webglFx=0 or when Pixi is not drawing this frame).
+    layer: function (name, w, h) {
+      return FX && active ? layer(name, w, h) : null;
+    },
     release: release,
+    // Debug: a layer's pixels as a canvas (reads back: never per frame).
+    peek: function (name) {
+      var L = layers[name];
+      return L && L.rt ? app.renderer.extract.canvas({ target: L.rt }) : null;
+    },
     // Under ?webgl=1 the baked sheets come as KTX2 only: atlas.js asks for a stand-in instead of an Image.
     useSheets: function () {
       return ON && KTX && !failed;
