@@ -50,6 +50,51 @@
   }
 
   /* ---- drawers ---- */
+  /* drawerClose (Ivan 2026-12-17): on a desktop the top panels stayed open
+     with nothing to close them but their own title, and Esc (which the help
+     promises) only worked in the phone layout. Now each drawer has a close
+     (x) button where a mouse is present (the phone layout keeps its edge
+     tabs and map tap), each open "Scenario & setup" / "Weather" panel of
+     the desktop layout has one too, and Esc closes the open drawer or the
+     last open panel (not while the mouse is taken by a played man: then
+     Esc gives the mouse back, as before). ?drawerClose=0: as before. */
+  var DRAWER_CLOSE = !/[?&]drawerClose=(0|false|off)(&|$)/i.test(location.search);
+  if (DRAWER_CLOSE) root.classList.add('drawer-close');
+  function closeButton(label, onClose) {
+    var x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'drawer-x';
+    x.setAttribute('aria-label', label);
+    x.title = label + ' (Esc)';
+    x.textContent = '\u00d7';
+    x.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      onClose();
+    });
+    return x;
+  }
+  if (DRAWER_CLOSE && !mobile) {
+    var panels = Array.prototype.slice.call(document.querySelectorAll('details.setup'));
+    panels.forEach(function (d) {
+      var sum = d.querySelector('summary');
+      d.insertBefore(
+        closeButton('Close ' + (sum ? sum.textContent : 'the panel'), function () {
+          d.open = false;
+          if (sum) sum.focus();
+        }),
+        sum ? sum.nextSibling : d.firstChild
+      );
+    });
+    window.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Escape' || document.pointerLockElement) return;
+      for (var k = panels.length - 1; k >= 0; k--)
+        if (panels[k].open && !panels[k].hidden) {
+          panels[k].open = false;
+          return;
+        }
+    });
+  }
   var EDGES = { top: 'edgeTop', right: 'edgeRight', bottom: 'edgeBottom', left: 'edgeLeft' },
     open = null;
   function setDrawer(name) {
@@ -93,6 +138,22 @@
     window.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape') closeDrawer();
     });
+    if (DRAWER_CLOSE) {
+      // A x in each drawer: in its tab row (Panels), title row (controls), tool row's start or help's corner.
+      var homes = { top: 'labHeader', right: 'labPanels', bottom: 'mapTools', left: 'helpDrawer' };
+      Object.keys(homes).forEach(function (k) {
+        var d = el(homes[k]);
+        if (!d) return;
+        var x = closeButton('Close the drawer', closeDrawer);
+        if (k === 'top') {
+          var tag = d.querySelector('.tag');
+          d.insertBefore(x, tag ? tag.nextSibling : d.firstChild);
+        } else if (k === 'right') (d.querySelector('.tabs') || d).appendChild(x);
+        else d.insertBefore(x, d.firstChild); // map tools: at the left end, clear of Play
+
+        x.classList.add('drawer-x-' + k);
+      });
+    }
     // Picking a soldier on the map shows him: the panels open on the Inspector.
     var canvas = el('view');
     if (canvas)
