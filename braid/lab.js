@@ -188,6 +188,12 @@
 
   var canvas = document.getElementById('view');
   var ctx = canvas.getContext('2d');
+  /* ?webgl=1 (gl-layer.js): the ground and the living men are drawn by Pixi on a canvas under this one, and what
+     lies between them is drawn into a band canvas; ctx points at the band while it is drawn and is put back here
+     at the start of every draw. Off (the default): everything on this canvas, as before. */
+  var labCtx = ctx,
+    GL = typeof BraidGL !== 'undefined' && BraidGL.ON ? BraidGL : null;
+  if (GL) GL.init(canvas);
   /* ---- camera ----
      The canvas is the size of the stage (any shape) and shows the map
      through a camera: a centre in world metres and a zoom in CSS pixels per
@@ -1291,6 +1297,8 @@
   }
 
   function draw(b) {
+    ctx = labCtx;
+    if (GL) GL.endFrame();
     var clean = document.documentElement.classList.contains('clean-screen');
     var view = playerCamera(b);
     if (view && !fps && !mapCam) mapCam = { mul: cam.mul };
@@ -1384,15 +1392,25 @@
       };
       tileShift = [VW / 2 + bx0 - 2, VH / 2 + by0 - 2];
     }
-    function tiles(layer) {
-      if (!tileShift) return b.terrain.drawView(ctx, tileView, layer);
-      ctx.save();
-      ctx.translate(tileShift[0], tileShift[1]);
-      b.terrain.drawView(ctx, tileView, layer);
-      ctx.restore();
+    function tiles(layer, g) {
+      g = g || ctx;
+      if (!tileShift) return b.terrain.drawView(g, tileView, layer);
+      g.save();
+      g.translate(tileShift[0], tileShift[1]);
+      b.terrain.drawView(g, tileView, layer);
+      g.restore();
     }
     var sceneryTime = b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator));
-    tiles('ground');
+    var glOn = !!(GL && GL.begin(ctx)),
+      glMen = null;
+    if (glOn) {
+      // webgl: the ground goes to Pixi, then everything up to the living men to the band.
+      var glGround = GL.ground();
+      glGround.setTransform(ctx.getTransform());
+      tiles('ground', glGround);
+      ctx = GL.bandCtx();
+      ctx.setTransform(labCtx.getTransform());
+    } else tiles('ground');
     if (scenery) {
       if (b.terrain.watercourse) scenery.course(ctx, xy, tileView, b.terrain, sceneryTime);
       else scenery.shore(ctx, xy, tileView, MAP, sceneryTime);
@@ -1688,6 +1706,13 @@
         b.time,
         'body'
       );
+    if (glOn) {
+      // webgl: the band is done; the living men go to Pixi, their marks and everything after to this canvas.
+      labCtx.setTransform(ctx.getTransform());
+      ctx = labCtx;
+      glMen = GL.men();
+      glMen.reset(ctx);
+    }
     for (var n = 0; n < liveList.length; n++) {
       var body = liveList[n].body,
         pose = liveList[n].pose;
@@ -1700,7 +1725,11 @@
         drawSpotted(mem.tr, mem.flutterAt[body.id] || pose, 1 - made, fl);
         ctx.globalAlpha = made;
       }
-      if (made > 0) BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
+      if (made > 0 && glMen) {
+        glMen.syncFrom(ctx);
+        BraidSprites.draw(glMen, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
+      } else if (made > 0)
+        BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
       ctx.globalAlpha = 1;
       if (clean) continue;
       if (body.downed) {
@@ -1742,6 +1771,7 @@
         ctx.fillRect(bp[0] - 7, bp[1] + 11, 14 * Math.max(0, body.hp / (body.maxHp || 100)), 2);
       }
     }
+    if (glOn) GL.flush(); // Pixi draws now: the fog and the cone below copy the finished scene
     if (fps && FOG_SHADE) drawFogShade(b);
     else if (fps && HOUSE_SHADOW) drawHouseShadows(b);
     drawBuildingTops(b, liveList, sceneryTime, tileView);
@@ -2056,7 +2086,7 @@
       sh = Math.min(canvas.height, y0 + n) - sy;
     if (sw <= 0 || sh <= 0) return;
     g.clearRect(0, 0, n, n);
-    g.drawImage(canvas, sx, sy, sw, sh, sx - x0, sy - y0, sw, sh);
+    g.drawImage(sceneCopy(), sx, sy, sw, sh, sx - x0, sy - y0, sw, sh);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (var i = 0; i < SPOT_RINGS; i++) {
@@ -2214,7 +2244,7 @@
       sh = Math.min(canvas.height, y0 + n) - sy;
     if (sw <= 0 || sh <= 0) return;
     g.clearRect(0, 0, n, n);
-    g.drawImage(canvas, sx, sy, sw, sh, sx - x0, sy - y0, sw, sh);
+    g.drawImage(sceneCopy(), sx, sy, sw, sh, sx - x0, sy - y0, sw, sh);
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (var i = 0; i < BLAST_RINGS; i++) {
@@ -2325,6 +2355,21 @@
   var LOW = 0.25,
     SHADE_FILL = '#0a0c09', // the fog shade: opaque, the darkness's own colour
     lowCanvases = Object.create(null);
+  /* The scene as drawn so far, for the effects that copy it. With ?webgl=1, once Pixi has drawn, the Pixi
+     canvas under this one and this one together; before that, the band being drawn (the ground is not in it
+     yet: the blast warp then bends only what lies on the ground). */
+  function sceneCopy() {
+    if (!GL) return canvas;
+    if (ctx !== labCtx) return ctx.canvas;
+    var under = GL.sceneUnder();
+    if (!under) return canvas;
+    var comp = lowCanvas('sceneComp', canvas.width, canvas.height),
+      cg = comp.getContext('2d');
+    cg.clearRect(0, 0, comp.width, comp.height);
+    cg.drawImage(under, 0, 0, comp.width, comp.height);
+    cg.drawImage(canvas, 0, 0);
+    return comp;
+  }
   function lowCanvas(name, w, h) {
     var c = lowCanvases[name];
     if (!c) c = lowCanvases[name] = document.createElement('canvas');
@@ -2895,7 +2940,7 @@
      the screen's edge the screen is stretched over it, so the blur does
      not darken the edges. */
   function sceneLow(name, w, h, M, r, rounds) {
-    var src = canvas,
+    var src = sceneCopy(),
       sw = canvas.width,
       shh = canvas.height,
       lvl = 0;
@@ -3964,7 +4009,9 @@
     }
     camera(realDt);
     if (state.a) {
+      var drawAt = performance.now();
       draw(battle());
+      if (typeof BraidGL !== 'undefined') BraidGL.time(performance.now() - drawAt, now); // both flag states
       updatePanel(false);
       if (sound) sound.update(battle(), listener(), state.running ? state.speed : 1);
       if (sound && now - soundNoteAt > 1000) {
