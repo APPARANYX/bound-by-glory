@@ -6,7 +6,7 @@
 
 **Status**: Implemented (2026-12-16, owner's close-out call)
 
-**Completion note (2026-12-16)**: every E1/E2/E3 retirement slice is merged and gated: the final E3b follow-up #862 merged 2026-12-07 (`4ec0c3c9`) after Kit TEST-PASSED (T036). No legacy-selecting `controller*` flag remains (`controller-flag-classes-check.js` lists 0). T024 triage found no before-E item, T040 is waived (no `plan.md`), T041 maps each FR to its evidence. T015/T016 stay deferred by the owner (speed recorded, tuning after Phase E); the recorded controller gaps and #858 are post-Phase E tuning work.
+**Completion note (2026-12-16)**: every E1/E2/E3 retirement slice is merged and gated: the final E3b follow-up #862 merged 2026-12-07 (`4ec0c3c9`) after Kit TEST-PASSED (T036). No legacy-selecting `controller*` flag remains (`controller-flag-classes-check.js` lists 0). T024 triage found no before-E item, T040 is waived (no `plan.md`), T041 maps each FR to its evidence. T015/T016 stay deferred by the owner (speed recorded, tuning after Phase E); the recorded controller gaps, #863 (carried-over #812 items) and #858 (playtest baseline) are post-Phase E work.
 
 **Input**: User description: "Final V1 controller acceptance: prepare for Phase E. Reconcile #815 and its related PRs, resolve the deterministic writer conflicts, complete the controller ownership audit, investigate the performance gate failure, close the physical acceptance gaps, and prepare the Phase E retirement plan (Meso, then Macro, then Micro) without deleting legacy paths." (Ivan, 2026-11-28)
 
@@ -25,7 +25,7 @@ Only one runtime change reached `battle/**` since the #815 campaign source `24a8
 | #799, #808 fire-silence observers | Merged `65fd2236`, `08fb3cef` | Observer tags show which branch decided; not tactical correctness. Runtime unchanged since, so the instrumentation evidence stands. |
 | #810 covered-bound recovery | Merged `b47e1b54` | Focused exact-head lab evidence on its head. The post-#810 cancellation path never re-fired in #815 drill traces, so it is not yet shown on the combined head. |
 | #798 S1b-S1f | Merged `6f539405` | Merged with an acknowledged mixed lab result; no natural or drill receipts for posts, regroup, recon on the controller (#815). |
-| #812 v622 playtest | Open, parked | Observations, not proven defects; triaged under FR-012. |
+| #812 v622 playtest | Open, parked (closed 2026-12-07; items now on #863) | Observations, not proven defects; triaged under FR-012 (T024). |
 | #835 early stop | Merged `f0e64f5` | Standard paired benchmarks play 20 seeds first; `early_stop=false` plays every seed. Applies to all gates below. |
 
 **Evidence reuse rule for this project.** A result stays valid for a later head only if the diff between the two heads touches no file the test reads (`battle/**`, `battle_sim*.php`, `runtime-contract.php` for flag forwarding). Under that rule: the causal and probe pack PASS, Macro-off identity and transport PASS on `24a84de5` are **history** for current `main` (K1 touched `battle/squad-ai.js`), but they set the expectation; the next exact-head run re-confirms them rather than re-proving from scratch, and a K1-only regression in them is a K1 finding. Tooling-only heads (#840) leave every battle result valid.
