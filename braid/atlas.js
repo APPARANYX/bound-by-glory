@@ -33,12 +33,15 @@
        cross on his helmet; tools/sprite-baker --role medic, the playable set plus his care poses). ?spriteMedic=0:
        the medic as before (procedural). */
     MEDIC_ON = !/[?&]spriteMedic=(0|false|off)(&|$)/i.test(search),
-    /* medicDiagonals (Ivan 2026-12-17, Braid nit 1): the medic's diagonal runs were copies of his straight
-       pistol run (the battle's pistol run is 4-way), so running on a diagonal he slid with his legs pointing
-       the wrong way and looked frozen. They are rebaked from the rifle run's own diagonals, pistol in hand.
-       ?medicDiagonals=0: the straight run and run-back sheets on the diagonals, as before (the old diagonal
-       files were byte-identical copies of those). */
+    /* medicDiagonals (Ivan 2026-12-17, Braid nit 1): the medic's diagonal walks and runs were copies of his
+       straight pistol walk / run (the battle's pistol families are 4-way), so on a diagonal he slid with his legs
+       pointing the wrong way and looked frozen. They are rebaked from the library's pistol arc takes (pistol up,
+       the arc's yaw removed). ?medicDiagonals=0: the straight sheets on the diagonals, as before (the old
+       diagonal files were byte-identical copies of those). */
     MEDIC_DIAG = !/[?&]medicDiagonals=(0|false|off)(&|$)/i.test(search),
+    /* medicKneel (Ivan 2026-12-17: pistols only for medics): his stand / crouch changes in the pistol pose
+       (the library's Pistol Stand To Kneel / Kneel To Stand), not the rifle's. ?medicKneel=0: the rifle ones. */
+    MEDIC_KNEEL = !/[?&]medicKneel=(0|false|off)(&|$)/i.test(search),
     /* corpseHold (Ivan 2026-12-17, Braid nit 3): a death sheet loads the first time it is needed, and until it
        has, the dead man was drawn as the procedural figure (a flash of the old look at most deaths). Now he
        keeps the last baked frame he showed for up to HOLD_S while it loads. ?corpseHold=0: as before. */
@@ -58,7 +61,7 @@
       scout: { name: 'scout', base: 'sprites/scout/', rev: 1, a: null, loading: false },
       sergeant: { name: 'sergeant', base: 'sprites/sergeant/', rev: 1, a: null, loading: false },
       gunner: { name: 'gunner', base: 'sprites/gunner/', rev: 1, a: null, loading: false },
-      medic: { name: 'medic', base: 'sprites/medic/', rev: 2, a: null, loading: false }
+      medic: { name: 'medic', base: 'sprites/medic/', rev: 3, a: null, loading: false }
     },
     atlas = null, // the rifleman's atlas (ready(), the gates)
     images = Object.create(null),
@@ -412,10 +415,15 @@
     prone: { off: 0.07, a: 0.42 }
   };
 
-  // medicDiagonals off: his diagonal runs drawn from the straight run sheets, as before.
+  // The medic's own takes: diagonals (straight sheets with medicDiagonals off) and pistol kneel changes.
+  var DIAG = /^((?:aim-)?walk|run)-(fwd|back)-(left|right)$/;
   function medicDiag(body, r) {
-    if (MEDIC_DIAG || body.role !== MEDIC || !/^run-(fwd|back)-/.test(r.name)) return r;
-    return { name: /^run-fwd-/.test(r.name) ? 'run' : 'run-back', ch: r.ch };
+    if (body.role !== MEDIC) return r;
+    var d = DIAG.exec(r.name);
+    if (d && !MEDIC_DIAG) return { name: d[1] + (d[2] === 'back' ? '-back' : ''), ch: r.ch };
+    if (MEDIC_KNEEL && (r.name === 'stand-to-crouch' || r.name === 'crouch-to-stand'))
+      return { name: 'pistol-' + r.name, ch: r.ch };
+    return r;
   }
   /* What a living man shows now: a ready sheet and frame, or null (leave him to the procedural figure). */
   function frameFor(body, now) {
