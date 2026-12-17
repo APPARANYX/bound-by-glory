@@ -376,13 +376,56 @@
     // Keep the village lots as pasture. Alternate pasture with grain.
     if (
       seed % 5 === 2 ||
+      (fieldLook && (seed >>> 3) % 4 === 1) || // fieldLook: more pasture breaks the rhythm
       features.some(function (f) {
         return f.type === 'building' && Math.abs(f.x - x - 65) < 76 && Math.abs(f.z - z - 65) < 76;
       })
     )
       field = null;
+    if (field && fieldLook) {
+      // fieldLook: each plot its own four corners (pulled in 0-18 m) and crop.
+      var h = seed;
+      var pull = function () {
+        h = (Math.imul(h ^ (h >>> 15), 2246822507) + 0x9e3779b9) >>> 0;
+        return (h >>> 8) / 16777216;
+      };
+      field.quad = [
+        [field.left + 18 * pull(), field.bottom + 18 * pull()],
+        [field.right - 18 * pull(), field.bottom + 18 * pull()],
+        [field.right - 18 * pull(), field.top - 18 * pull()],
+        [field.left + 18 * pull(), field.top - 18 * pull()]
+      ];
+      field.crop = Math.floor(pull() * FIELD_CROPS.length);
+    }
     cache.cells.set(key, field);
     return field;
+  }
+  /* fieldLook (2026-12-17 art punch list): grain plots on the 130 m grid were
+     identical axis-aligned ochre rectangles, a test pattern from above. Each
+     plot now has its own slightly skewed outline and one of three crops
+     (ripe wheat, pale barley, late green-gold), the stalks following the same
+     outline, and about one plot in four more is left as pasture. Art only: plots never touched collision or sight.
+     ?fieldLook=0: the old rectangles. */
+  var fieldLook =
+    typeof location === 'undefined' || !/[?&]fieldLook=(0|false|off)(&|$)/i.test(location.search);
+  var FIELD_CROPS = [
+    { base: '#c6a552', alpha: 0.46, tint: 0.19 },
+    { base: '#d9b866', alpha: 0.42, tint: 0.26 },
+    { base: '#9a9a4a', alpha: 0.4, tint: 0.28 }
+  ];
+  // Is plot-local point (u, v) inside the plot's outline (convex, either winding)?
+  function inField(f, u, v) {
+    if (!f.quad) return u >= f.left && u <= f.right && v >= f.bottom && v <= f.top;
+    var sign = 0;
+    for (var i = 0; i < 4; i++) {
+      var a = f.quad[i],
+        b = f.quad[(i + 1) % 4],
+        c = (b[0] - a[0]) * (v - a[1]) - (b[1] - a[1]) * (u - a[0]);
+      if (c === 0) continue;
+      if (!sign) sign = c > 0 ? 1 : -1;
+      else if ((c > 0 ? 1 : -1) !== sign) return false;
+    }
+    return true;
   }
   // The whole-map overview needs only the plot outline. Rasterize exclusions
   // lazily as fields enter close view, retaining only the alpha channel.
@@ -490,6 +533,40 @@
       }
     }
   }
+  function quadGrain(g, xy, scale, f, texture, p, w, h) {
+    var crop = FIELD_CROPS[f.crop] || FIELD_CROPS[0];
+    g.save();
+    g.beginPath();
+    f.quad.forEach(function (c, i) {
+      var q = xy(f.x + c[0], f.z + c[1]);
+      if (i) g.lineTo(q[0], q[1]);
+      else g.moveTo(q[0], q[1]);
+    });
+    g.closePath();
+    // A soft headland edge, then the crop, then its tint.
+    g.fillStyle = texture;
+    g.lineJoin = 'round';
+    for (var i = 3; i >= 1; i--) {
+      g.globalAlpha = 0.12;
+      g.lineWidth = i * 1.2 * scale;
+      g.strokeStyle = texture;
+      g.stroke();
+    }
+    g.globalAlpha = crop.alpha;
+    g.fill();
+    g.clip();
+    g.globalAlpha = crop.tint;
+    g.fillStyle = crop.base;
+    g.fillRect(p[0] - 12 * scale, p[1] - 12 * scale, w + 24 * scale, h + 24 * scale);
+    // Faint paired wheel lines, anchored to the plot across tile seams.
+    g.globalAlpha = 0.2;
+    g.fillStyle = '#392f14';
+    for (var u = 8; u < f.right - f.left - 2; u += 18) {
+      g.fillRect(p[0] + u * scale, p[1], 0.28 * scale, h);
+      g.fillRect(p[0] + (u + 1.6) * scale, p[1], 0.28 * scale, h);
+    }
+    g.restore();
+  }
   function grain(g, xy, scale, features, roads, region) {
     var texture = groundPattern(g, wheat, xy(0, 0), 9 * scale, 0.08);
     if (!texture) return;
@@ -498,6 +575,11 @@
       var p = xy(f.x + f.left, f.z + f.top),
         w = (f.right - f.left) * scale,
         h = (f.top - f.bottom) * scale;
+      if (f.quad) {
+        quadGrain(g, xy, scale, f, texture, p, w, h);
+        wildflowers(g, xy, scale, f, features, roads, region);
+        return;
+      }
       g.fillStyle = texture;
       for (var i = 0; i < 4; i++) {
         var pad = i * scale * 0.5;
@@ -641,7 +723,7 @@
             v = z - f.z;
           if (u < 1 || u >= 129 || v < 1 || v >= 129 || blocked[Math.floor(v) * 130 + Math.floor(u)])
             continue;
-          var gold = u >= f.left && u <= f.right && v >= f.bottom && v <= f.top;
+          var gold = inField(f, u, v);
           var phase = x * 0.42 + z * 0.17 - time * 1.85 + Math.sin(z * 0.5 + time * 0.33);
           var gust = Math.sin(phase) + 0.48 * Math.sin(phase * 1.9 + z * 0.32);
           var dx = 0.23 + 0.2 * gust + (((hash >>> 16) & 255) / 255 - 0.5) * 0.32,
