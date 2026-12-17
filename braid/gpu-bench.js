@@ -82,6 +82,45 @@
     }
   }
 
+  /* Did the screen show anything? The battlefield (not the page's HUD) shrunk to a small grid: a near-flat
+     grid (luminance spread under FLAT) means nothing was drawn, as on an iPhone where Canvas2D ran out of canvas
+     memory and the player view came out plain grey (Ivan 2026-12-17). Then that scene's times are not to be
+     trusted: drawing nothing is cheap. */
+  var FLAT = 4;
+  function screenCheck() {
+    var src = null,
+      gl = glStats(false);
+    try {
+      // Pixi's own canvas, read in the animation frame Pixi drew it (measure's last tick runs after the Lab's
+      // frame), before the browser presents and clears it.
+      if (gl && gl.on) src = document.querySelector('canvas.braid-gl');
+      if (!src) src = el('view');
+      if (!src || !src.width) return null;
+      var n = 24,
+        h = Math.max(1, Math.round((n * src.height) / src.width)),
+        c = document.createElement('canvas');
+      c.width = n;
+      c.height = h;
+      var g = c.getContext('2d');
+      g.drawImage(src, 0, 0, n, h);
+      var d = g.getImageData(0, 0, n, h).data,
+        sum = 0,
+        sq = 0,
+        k = 0;
+      for (var i = 0; i < d.length; i += 4) {
+        var y = 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2];
+        sum += y;
+        sq += y * y;
+        k++;
+      }
+      var mean = sum / k,
+        sd = Math.sqrt(Math.max(0, sq / k - mean * mean));
+      return { spread: +sd.toFixed(1), mean: Math.round(mean), blank: sd < FLAT };
+    } catch (e) {
+      return { error: String((e && e.message) || e) };
+    }
+  }
+
   // Frame intervals over ms, by requestAnimationFrame.
   function measure(ms) {
     return new Promise(function (done) {
@@ -105,6 +144,7 @@
             }, 0),
             gl = glStats(false);
           done({
+            screen: screenCheck(),
             frames: times.length,
             fps: +((times.length * 1000) / Math.max(1, sum)).toFixed(1),
             medianMs: pick(0.5),
@@ -230,6 +270,10 @@
       if (r.half !== undefined) lines.push('   half-size sheets: ' + r.half + ', antialias: ' + r.antialias);
       Object.keys(r.scenes || {}).forEach(function (k) {
         var s = r.scenes[k];
+        if (s.screen && s.screen.blank)
+          lines.push(
+            '   ' + (k + ':').padEnd(16) + ' BLANK SCREEN (nothing drawn: these times do not count)'
+          );
         lines.push(
           '   ' +
             (k + ':').padEnd(16) +

@@ -32,7 +32,8 @@
     SHADERS = RETAIN && !/[?&]webglShaders=0(&|$)/i.test(search),
     touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
     aaFlag = /[?&]webglAA=(0|1|on|off|true|false)(&|$)/i.exec(search),
-    AA = RETAIN && (aaFlag ? /^(1|on|true)$/i.test(aaFlag[1]) : !touch),
+    // Antialiasing on everywhere (Ivan 2026-12-17: the iPhone GPU test showed no cost); ?webglAA=0 turns it off.
+    AA = RETAIN && (aaFlag ? /^(1|on|true)$/i.test(aaFlag[1]) : true),
     halfFlag = /[?&]webglHalf=(0|1|on|off|true|false)(&|$)/i.exec(search),
     HALF = halfFlag ? /^(1|on|true)$/i.test(halfFlag[1]) : touch,
     /* ?webglFx=0: the player view's blurred effects read the scene back to the CPU (readPixels) and run on
