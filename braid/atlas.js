@@ -236,7 +236,7 @@
         return stance === 'prone'
           ? { name: 'prone-crawl', travel: tn.travel }
           : { name: pre + 'walk-' + (tn.dir > 0 ? 'right' : 'left'), travel: tn.travel };
-    }
+    } else if (TURN_STEP) delete turns[body.id]; // moving, reloading or firing: a turn made then never steps him once he stops (Kit, #1051)
     if (body.moving) {
       /* Which way he steps against the way his body faces (heading: the world turns him toward his aim when
          fighting, toward his way otherwise), in eight 45-degree sectors clockwise from forward. A sector is
