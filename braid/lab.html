@@ -819,10 +819,67 @@
           .badge,
           .toast,
           #touchPlay,
-          #touchExit,
-          #touchRun,
-          #touchStick
+          #touchExit
         ) {
+        display: none !important;
+      }
+      /* playerHud: never hidden by the eye button, never catches a touch. */
+      .player-hud {
+        position: absolute;
+        top: 8px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 32;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 4px;
+        max-width: min(94vw, 620px);
+        font:
+          600 11px/1.2 ui-monospace,
+          monospace;
+        color: #f0c86e;
+        pointer-events: none;
+      }
+      .player-hud[hidden] {
+        display: none;
+      }
+      .player-hud b {
+        display: flex;
+        gap: 6px;
+        padding: 3px 6px;
+        border-radius: 4px;
+        background: rgba(10, 15, 12, 0.72);
+        border: 1px solid rgba(240, 200, 110, 0.25);
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .player-hud b:not(:has(span:not([hidden]))) {
+        display: none;
+      }
+      .player-hud span[hidden] {
+        display: none;
+      }
+      /* The slot in hand: underlined. */
+      .player-hud span.on {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .player-hud span.dim {
+        color: rgba(240, 200, 110, 0.55);
+      }
+      .player-hud span.warn {
+        color: #ff9a7a;
+      }
+      html.mobile .player-hud {
+        position: fixed;
+        top: calc(var(--safe-top) + var(--tab) + 36px);
+      }
+      html.mobile.clean-screen .player-hud {
+        top: calc(var(--safe-top) + 8px);
+      }
+      /* Without playerHud the eye button also hides the touch stick and Run, as before. */
+      html.mobile.clean-screen:not(.hud-on) :is(#touchStick, #touchRun) {
         display: none !important;
       }
       .toast {
@@ -865,7 +922,9 @@
               <optgroup label="Procedural urban density">
                 <option value="urban-village">Village · Detached rows and gardens</option>
                 <option value="urban-town">Town · Mixed blocks, workshops and a tram avenue</option>
-                <option value="metropolitan">Metropolitan · Diagonal boulevards, tram tracks and narrow passages</option>
+                <option value="metropolitan">
+                  Metropolitan · Diagonal boulevards, tram tracks and narrow passages
+                </option>
               </optgroup>
               <option value="ardennes">Ardennes · seeded</option>
               <option value="polders">Dutch polders · seeded</option>
@@ -955,6 +1014,11 @@
           <canvas id="view" width="800" height="800"></canvas>
         </div>
         <div class="badge" id="badge">A · balanced</div>
+        <div class="player-hud" id="playerHud" hidden>
+          <b><span data-hud="weapon" hidden></span><span data-hud="grenade" hidden></span></b>
+          <b><span data-hud="stance" hidden></span><span data-hud="health" hidden></span></b>
+          <b><span data-hud="fog"></span><span data-hud="time"></span></b>
+        </div>
         <div class="legend" id="helpDrawer">
           <h2 class="mobile-only">Map key</h2>
           blue marker US · warm marker GE · hedgerows · concrete walls · buildings ·
@@ -1093,7 +1157,10 @@
           <details id="climatePanel" hidden>
             <summary>Normandy scenery</summary>
             <div class="overlay-toggles" id="climateOptions"></div>
-            <div class="note">Water settings decorate the north edge. Crossing and landing have their own shoreline. Applying restarts the Lab.</div>
+            <div class="note">
+              Water settings decorate the north edge. Crossing and landing have their own shoreline. Applying
+              restarts the Lab.
+            </div>
             <button type="button" id="climateApply">Apply and restart</button>
           </details>
           <h2>Scenario</h2>
@@ -1314,9 +1381,9 @@
     <script src="field-traces.js?v=3"></script>
     <script src="combat-art.js?v=2"></script>
     <script src="woodland.js?v=1"></script>
-    <script src="lab.js?v=82"></script>
+    <script src="lab.js?v=83"></script>
     <script src="responsive-ui.js"></script>
     <script src="run-gesture.js?v=1"></script>
-    <script src="mobile.js?v=23"></script>
+    <script src="mobile.js?v=24"></script>
   </body>
 </html>

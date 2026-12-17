@@ -295,6 +295,13 @@
        only: the battle does not slow him or tire him as a trench does.
        ?holeLook=0: off. */
     HOLE_LOOK = !/[?&]holeLook=(0|false|off)(&|$)/i.test(location.search),
+    /* playerHud (#905 punch list, 2026-12-17): a compact HUD that the eye
+       button never hides: weapon slots with rounds and grenades, stance,
+       health, fog-of-war status and the battle timer. The eye button then
+       hides only the slide-outs; his aim line, magazine and contacts stay
+       drawn, and the touch stick and Run stay while he is played. Display
+       only. ?playerHud=0: the old eye button (hides everything) and no HUD. */
+    PLAYER_HUD = !/[?&]playerHud=(0|false|off)(&|$)/i.test(location.search),
     HOLE_DUST = 0.6,
     /* blastWarp (Ivan, 2026-12-14): a grenade bursting throws a ring of
        warped air out from it, the ground seen through it bent, for its
@@ -1275,6 +1282,7 @@
     var view = playerCamera(b);
     if (view && !fps && !mapCam) mapCam = { mul: cam.mul };
     fps = view;
+    if (PLAYER_HUD) updateHud(b);
     var mem = fogMemo(b);
     if (!fps && mapCam) {
       // The player view is over: the map camera gets its zoom back, centred where he was.
@@ -1744,7 +1752,14 @@
     }
     if (HIT_FEEL) drawFeel();
 
-    if (clean) return; // Keep the battlefield and fog, skip selection and player HUD.
+    if (clean) {
+      // Keep the battlefield and fog, skip selection. playerHud: his aim line and HUD stay.
+      if (PLAYER_HUD) {
+        drawPlayer(b);
+        if (fps) drawPlayerHud(b);
+      }
+      return;
+    }
     if (selectedIdx >= 0 && b.rt.i.alive[selectedIdx] && !fps) {
       var rt = b.rt,
         f = rt.f;
@@ -3202,6 +3217,77 @@
     }
   }
 
+  /* playerHud: one DOM line under the top tab, rewritten only when its text changes. Only what the
+     played man knows: his own weapon, rounds, grenades, stance and health, and his own contacts. */
+  var hudEl = null,
+    hudText = {};
+  function hudClock(t) {
+    t = Math.max(0, Math.floor(t));
+    return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2);
+  }
+  function hudSet(key, text, cls) {
+    var node = hudEl.querySelector('[data-hud="' + key + '"]');
+    if (!node) return;
+    var k = text + '|' + (cls || '');
+    if (hudText[key] === k) return;
+    hudText[key] = k;
+    node.textContent = text;
+    node.className = cls || '';
+    node.hidden = !text;
+  }
+  function updateHud(b) {
+    if (!hudEl) {
+      hudEl = el('playerHud');
+      if (!hudEl) return;
+      document.documentElement.classList.add('hud-on');
+      hudEl.hidden = false;
+    }
+    if (!b) return;
+    // Desktop: just inside the map's top edge, under the map tools row (the phone CSS places it itself).
+    var top =
+      viewport && !document.documentElement.classList.contains('mobile') ? viewport.offsetTop + 8 + 'px' : '';
+    if (hudEl.style.top !== top) hudEl.style.top = top;
+    var played = b === state.a && b.rt.player >= 0 ? b.bodies[b.rt.ext[b.rt.player]] : null;
+    hudSet('time', hudClock(b.time) + ' / ' + hudClock(b.duration || 1200) + (b.ended ? ' · ended' : ''));
+    if (!played) {
+      ['weapon', 'grenade', 'stance', 'health'].forEach(function (k) {
+        hudSet(k, '');
+      });
+      hudSet('fog', 'fog off · map', 'dim');
+      return;
+    }
+    var v = state.playerView,
+      nades = b.rt.f.grenades ? b.rt.f.grenades[played.idx] || 0 : 0,
+      readied = !!(v && v.grenade);
+    if (armed(played)) {
+      var w = armOf(played),
+        empty = played.reload > 0 || ammoOf(played) === 0;
+      hudSet(
+        'weapon',
+        (w && w.label ? w.label : 'rifle') +
+          ' ' +
+          (played.reload > 0 ? 'reloading' : ammoOf(played) + '/' + magOf(played)),
+        readied ? 'dim' : empty ? 'warn on' : 'on'
+      );
+    } else hudSet('weapon', 'unarmed', readied ? 'dim' : 'on');
+    hudSet('grenade', played.role === 4 && !nades ? '' : 'gren ×' + nades, readied ? 'on' : 'dim');
+    var stance = !played.alive
+      ? 'dead'
+      : played.downed
+        ? 'down'
+        : played.stance === 'prone'
+          ? 'prone'
+          : played.stance === 'crouch'
+            ? 'crouched'
+            : 'standing';
+    hudSet('stance', stance, played.alive && !played.downed ? '' : 'warn');
+    var hp = played.alive ? Math.max(0, Math.round((100 * played.hp) / (played.maxHp || 100))) : 0;
+    hudSet('health', '♥ ' + hp + '%', hp < 40 ? 'warn' : '');
+    if (fps) {
+      var contacts = b.rt.beliefs(played.idx).length;
+      hudSet('fog', 'fog on · ' + contacts + (contacts === 1 ? ' contact' : ' contacts'));
+    } else hudSet('fog', 'fog off · map', 'dim');
+  }
   /* A man's arm for the displays: a protected medic's sidearm (the runtime's weapon and ammo stay null and 0 for
      him on purpose), else his weapon. */
   function armOf(m) {

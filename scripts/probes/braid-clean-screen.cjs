@@ -98,5 +98,25 @@ for (const [width, height] of [
     assert.equal(api.touch().mx, 0);
     assert.ok(!root.classList.contains('clean-screen'));
   }
+  // playerHud (lab.js marks html.hud-on): the eye button hides the slide-outs only; play goes on.
+  root.classList.add('hud-on');
+  api.setDrawer('right');
+  nodes.touchStick.emit('pointerdown', 3);
+  nodes.touchRun.emit('pointerdown', 4);
+  nodes.cleanScreen.emit('click');
+  assert.ok(root.classList.contains('clean-screen'));
+  assert.equal(api.open(), null, 'playerHud: the eye button still closes the drawer');
+  assert.ok(api.touch().run && api.touch().mx > 0, 'playerHud: hiding the panels keeps his stick and Run');
+  nodes.cleanScreen.emit('click');
+  assert.ok(!root.classList.contains('clean-screen'));
+  nodes.touchStick.emit('pointerup', 3);
+  nodes.touchRun.emit('pointerup', 4);
+  assert.equal(api.touch().run, false);
+  assert.equal(api.touch().mx, 0);
+  root.classList.toggle('hud-on', false);
+  assert.ok(
+    !/clean-screen\s*:is\([^)]*#touchStick/.test(html.replace(/\s+/g, ' ')),
+    'playerHud: the eye button must not hide the touch stick unconditionally'
+  );
   console.log(width + 'x' + height, 'four drawers, Xbox crosshair and stale touch events passed');
 }

@@ -80,8 +80,11 @@
     cleanScreen.addEventListener('click', function () {
       var hide = !root.classList.contains('clean-screen');
       closeDrawer();
-      touchRelease();
-      cancelRun();
+      // playerHud: play goes on (stick and Run stay); without it the eye button ends his touch input.
+      if (!root.classList.contains('hud-on')) {
+        touchRelease();
+        cancelRun();
+      }
       root.classList.toggle('clean-screen', hide);
       cleanScreen.setAttribute('aria-label', hide ? 'Show UI' : 'Hide UI');
     });
