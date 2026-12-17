@@ -713,6 +713,90 @@
       (f.type === 'wall' && (f.h || 1) < 1)
     );
   }
+  /* trackLook (2026-12-17 art punch list): two even, unbroken dark ruts with
+     a tick every step read as railway track. Farm-track ruts instead wander a
+     little, fade in and out, and a worn grass crown runs between them. Same
+     world position, same look on every tile. ?trackLook=0: the old ruts. */
+  var trackLook =
+    typeof location === 'undefined' || !/[?&]trackLook=(0|false|off)(&|$)/i.test(location.search);
+  function trackWave(u, k) {
+    return (
+      0.55 * Math.sin(u * 0.071 + k) +
+      0.3 * Math.sin(u * 0.23 + 2.1 * k) +
+      0.15 * Math.sin(u * 0.61 + 3.7 * k)
+    );
+  }
+  // Metres off the even rut line at world point (x, z), for one side.
+  function trackWander(x, z, w, side, index) {
+    return w * 0.09 * trackWave(x * 0.8 + z * 0.6, index * 1.3 + side * 0.9);
+  }
+  // 0..1: how well the rut shows here (low = grassed over or dry and faint).
+  function trackGap(x, z, side, index) {
+    return 0.5 + 0.5 * trackWave(x * 0.6 - z * 0.8, index * 2.7 + side * 1.9 + 5);
+  }
+  function farmTrack(g, xy, scale, rd, index, soil) {
+    var w = rd.w,
+      stepM = 1.5,
+      snowy = climate && climate.enabled && climate.options.season === 'winter';
+    // Walk the centreline in fixed metre steps from its start.
+    var line = [];
+    for (var i = 1; i < rd.pts.length; i++) {
+      var a = rd.pts[i - 1],
+        b = rd.pts[i],
+        dx = b[0] - a[0],
+        dz = b[1] - a[1],
+        len = Math.hypot(dx, dz);
+      if (!len) continue;
+      for (var u = 0; u < len; u += stepM)
+        line.push([a[0] + (dx * u) / len, a[1] + (dz * u) / len, -dz / len, dx / len]);
+    }
+    var last = rd.pts[rd.pts.length - 1];
+    if (line.length) line.push([last[0], last[1], line[line.length - 1][2], line[line.length - 1][3]]);
+    if (line.length < 2) return;
+    g.save();
+    g.lineCap = 'round';
+    // A worn grass crown between the ruts (not under snow).
+    if (!snowy) {
+      g.strokeStyle = soil ? 'rgba(96,112,62,.3)' : 'rgba(104,116,70,.36)';
+      g.lineWidth = Math.max(1, w * 0.2 * scale);
+      g.beginPath();
+      line.forEach(function (p, k) {
+        var q = xy(p[0], p[1]);
+        if (k) g.lineTo(q[0], q[1]);
+        else g.moveTo(q[0], q[1]);
+      });
+      g.stroke();
+    }
+    var base = soil ? [57, 41, 25, 0.24] : [90, 76, 52, 0.42];
+    g.lineWidth = Math.max(1, 0.5 * scale); // a soft trough, not a drawn line
+    for (var side = -1; side <= 1; side += 2) {
+      for (var k = 1; k < line.length; k++) {
+        var p0 = line[k - 1],
+          p1 = line[k],
+          show = trackGap(p0[0], p0[1], side, index);
+        if (show < 0.35) continue; // grassed over: a break in the rut
+        var o0 = side * w * 0.22 + trackWander(p0[0], p0[1], w, side, index),
+          o1 = side * w * 0.22 + trackWander(p1[0], p1[1], w, side, index),
+          q0 = xy(p0[0] + p0[2] * o0, p0[1] + p0[3] * o0),
+          q1 = xy(p1[0] + p1[2] * o1, p1[1] + p1[3] * o1);
+        g.strokeStyle =
+          'rgba(' +
+          base[0] +
+          ',' +
+          base[1] +
+          ',' +
+          base[2] +
+          ',' +
+          (base[3] * Math.min(1, show * 1.3)).toFixed(3) +
+          ')';
+        g.beginPath();
+        g.moveTo(q0[0], q0[1]);
+        g.lineTo(q1[0], q1[1]);
+        g.stroke();
+      }
+    }
+    g.restore();
+  }
   // Stable samples along the centreline keep shoulder erosion and tread marks aligned across tiles.
   function shoulders(g, xy, scale, rd, region, index) {
     if (scale < 2 || !climate || !climate.enabled) return;
@@ -755,13 +839,17 @@
           g.ellipse(0, offset, step * 1.9, 0.42 + jitter * 0.24, jitter * 0.31, 0, Math.PI * 2);
           g.fill();
           var rut = side * rd.w * 0.22 + 0.038 * Math.sin(wave);
+          if (trackLook) rut += trackWander(x, z, rd.w, side, index);
           g.fillStyle = wet ? '#241b1685' : '#35251542';
-          g.fillRect(0, rut - 0.13, step, 0.26);
-          if (scale >= 6) {
+          if (!trackLook) g.fillRect(0, rut - 0.13, step, 0.26); // trackLook: farmTrack owns the ruts
+          if (scale >= 6 && (!trackLook || jitter > 0.15)) {
             g.fillStyle = wet ? '#c6d4d676' : '#c4ac766e';
             g.fillRect(0, rut + 0.13, step, 0.037);
-            g.fillStyle = '#30241788';
-            g.fillRect(0, rut - 0.105, 0.064, 0.21);
+            // trackLook: the cross tick every step read as rail sleepers.
+            if (!trackLook) {
+              g.fillStyle = '#30241788';
+              g.fillRect(0, rut - 0.105, 0.064, 0.21);
+            }
           }
         }
         g.restore();
@@ -1053,22 +1141,24 @@
           path(wpx * 0.82, '#958563');
         }
         // Wheel ruts: two darker lines a cart's width apart.
-        for (var s = -1; s <= 1; s += 2) {
-          var off = pts.map(function (p, q) {
-            var a = pts[Math.max(0, q - 1)],
-              b = pts[Math.min(pts.length - 1, q + 1)],
-              dx = b[0] - a[0],
-              dy = b[1] - a[1],
-              l = Math.hypot(dx, dy) || 1;
-            return [p[0] - (dy / l) * s * wpx * 0.22, p[1] + (dx / l) * s * wpx * 0.22];
-          });
-          g.strokeStyle = soil ? 'rgba(57,41,25,.29)' : 'rgba(90,76,52,.55)';
-          g.lineWidth = Math.max(1, 0.35 * scale);
-          g.beginPath();
-          g.moveTo(off[0][0], off[0][1]);
-          for (var q2 = 1; q2 < off.length; q2++) g.lineTo(off[q2][0], off[q2][1]);
-          g.stroke();
-        }
+        if (trackLook) farmTrack(g, xy, scale, rd, ri, soil);
+        else
+          for (var s = -1; s <= 1; s += 2) {
+            var off = pts.map(function (p, q) {
+              var a = pts[Math.max(0, q - 1)],
+                b = pts[Math.min(pts.length - 1, q + 1)],
+                dx = b[0] - a[0],
+                dy = b[1] - a[1],
+                l = Math.hypot(dx, dy) || 1;
+              return [p[0] - (dy / l) * s * wpx * 0.22, p[1] + (dx / l) * s * wpx * 0.22];
+            });
+            g.strokeStyle = soil ? 'rgba(57,41,25,.29)' : 'rgba(90,76,52,.55)';
+            g.lineWidth = Math.max(1, 0.35 * scale);
+            g.beginPath();
+            g.moveTo(off[0][0], off[0][1]);
+            for (var q2 = 1; q2 < off.length; q2++) g.lineTo(off[q2][0], off[q2][1]);
+            g.stroke();
+          }
         shoulders(g, xy, scale, rd, region, ri);
         for (var pd = 0; pd < pts.length; pd += 3) {
           var pp = pts[pd],
