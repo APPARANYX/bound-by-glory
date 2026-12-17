@@ -48,6 +48,13 @@
     AA = AA_MODE !== 'off',
     MSAA = AA_MODE === 'msaa',
     FXAA = AA_MODE === 'fxaa',
+    /* Under FXAA, fine detail is drawn a little heavier so the smoothing does not wash it out (Ivan 12-17):
+       thin strokes (rings, stems, tracers) and small particles, by FINE. MSAA and AA off keep the widths of
+       before. ?webglFine=1 turns it off, ?webglFine=2 doubles. Text skips the FXAA pass (CRISP_TEXT): it is
+       drawn on top of the smoothed picture, sharp; ?webglCrispText=0 smooths it with the rest. */
+    fineFlag = /[?&]webglFine=([0-9.]+)(&|$)/.exec(search),
+    FINE = FXAA ? Math.max(1, Math.min(3, fineFlag ? +fineFlag[1] || 1 : 1.5)) : 1,
+    CRISP_TEXT = FXAA && !/[?&]webglCrispText=0(&|$)/i.test(search),
     halfFlag = /[?&]webglHalf=(0|1|on|off|true|false)(&|$)/i.exec(search),
     HALF = halfFlag ? /^(1|on|true)$/i.test(halfFlag[1]) : touch,
     /* ?webglFx=0: the player view's blurred effects read the scene back to the CPU (readPixels) and run on
@@ -80,6 +87,7 @@
     host = null,
     failed = null,
     rootC = null, // the frame's container
+    textC = null, // CRISP_TEXT: the frame's text, drawn after the FXAA pass
     W = 0,
     H = 0,
     active = false;
@@ -854,6 +862,7 @@
     bindQuad(fxaaQuad, fxaaRt, [1 / W, 1 / H, 0, 0]);
     fxaaQuad.scale.set(W, H);
     app.renderer.render(fxaaQuad.stage);
+    if (textC && textC.children.length) app.renderer.render({ container: textC, clear: false });
   }
   function quad(fragment, texture) {
     var shader = P.Shader.from({
@@ -1208,6 +1217,8 @@
     var sc = this.scaleOf(),
       w = this.lineWidth * sc;
     if (!(w > 0)) return;
+    // FINE: thin lines gain most (x FINE), thick ones at most (FINE - 1) x 2.5 px.
+    if (FINE !== 1) w += (FINE - 1) * Math.min(w, 2.5);
     st.width = Math.max(0.5, w);
     st.cap = this.lineCap;
     st.join = this.lineJoin;
@@ -1539,7 +1550,11 @@
     var m = mul(this.m, 1, 0, 0, 1, x, y);
     pixMat.set(m[0], m[1], m[2], m[3], m[4], m[5]);
     o.setFromMatrix(pixMat);
+    // Text on the screen itself goes over the FXAA pass, sharp (text inside a group or a layer stays put).
+    var par = this.par;
+    if (CRISP_TEXT && textC && this === ctxGL && par === rootC) this.par = textC;
     this.place(o);
+    this.par = par;
     this.g = null;
   };
   C.fillText = function (t, x, y) {
@@ -1607,6 +1622,7 @@
           if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
           host.style.background = 'transparent';
           rootC = new P.Container();
+          textC = new P.Container();
           WHITE = P.Texture.WHITE;
           var gl = app.renderer.gl;
           ctxGL = new Ctx(rootC, null);
@@ -1658,6 +1674,7 @@
     st.transform = host.style.transform; // hitFeel shake moves both
     // Last frame's objects go back to their pools.
     rootC.removeChildren();
+    if (textC) textC.removeChildren();
     if (sceneBase && !flattened) {
       sceneBase.destroy(true);
       sceneBase = null;
@@ -1933,6 +1950,8 @@
         shaders: SHADERS,
         antialias: AA,
         aaMode: AA_MODE,
+        fine: FINE,
+        crispText: CRISP_TEXT,
         runs: runs.size,
         reusedSprites: reused,
         unchangedTransforms: unchanged,
@@ -1982,6 +2001,7 @@
   return {
     ON: ON,
     HALF: HALF,
+    FINE: FINE,
     init: init,
     begin: begin,
     end: end,

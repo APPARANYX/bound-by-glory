@@ -708,8 +708,53 @@
     anchor.insertAdjacentElement('afterend', b);
   }
 
+  /* Renderer setting (Ivan 2026-12-17: players pick by their machine): Canvas2D, or Pixi with FXAA, MSAA or
+     no antialiasing. Renderer flags are read at page load, so a change reloads the page with them. */
+  var RENDERS = [
+    { v: 'canvas2d', label: 'Canvas2D', q: { webgl: '0', webglAA: null } },
+    { v: 'fxaa', label: 'Pixi, FXAA', q: { webgl: '1', webglAA: null } },
+    { v: 'msaa', label: 'Pixi, MSAA', q: { webgl: '1', webglAA: 'msaa' } },
+    { v: 'off', label: 'Pixi, no AA', q: { webgl: '1', webglAA: '0' } }
+  ];
+  function currentRender() {
+    var p = new URLSearchParams(location.search);
+    if (p.get('webgl') !== '1') return 'canvas2d';
+    var aa = (p.get('webglAA') || '').toLowerCase();
+    return aa === 'msaa' ? 'msaa' : /^(0|off|false)$/.test(aa) ? 'off' : 'fxaa';
+  }
+  function addRenderSelect() {
+    var anchor = el('gpuTest') || el('export');
+    if (!anchor || el('renderMode')) return;
+    var lab = document.createElement('label'),
+      sel = document.createElement('select');
+    sel.id = 'renderMode';
+    sel.title = 'Renderer and antialiasing (reloads the page)';
+    RENDERS.forEach(function (r) {
+      var o = document.createElement('option');
+      o.value = r.v;
+      o.textContent = r.label;
+      sel.appendChild(o);
+    });
+    sel.value = currentRender();
+    sel.addEventListener('change', function () {
+      var r = RENDERS.filter(function (x) {
+          return x.v === sel.value;
+        })[0],
+        p = new URLSearchParams(location.search);
+      Object.keys(r.q).forEach(function (k) {
+        if (r.q[k] == null) p.delete(k);
+        else p.set(k, r.q[k]);
+      });
+      location.assign(location.pathname + '?' + p.toString() + location.hash);
+    });
+    lab.appendChild(document.createTextNode('render '));
+    lab.appendChild(sel);
+    anchor.insertAdjacentElement('afterend', lab);
+  }
+
   function boot() {
     addButton();
+    addRenderSelect();
     // After lab.js has wired its controls.
     setTimeout(resume, 500);
   }

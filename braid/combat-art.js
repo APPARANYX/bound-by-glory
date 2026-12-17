@@ -145,7 +145,9 @@
       if (!life) return true;
       const end = length * (still ? 0.85 : 1 - 0.52 * life);
       const tail = Math.min(end, Math.max(18, Math.min(145, scale * 7)));
-      const width = Math.min(2.1, Math.max(0.85, scale * 0.054));
+      // FINE (gl-layer, FXAA only): a little wider so the smoothing does not thin it out.
+      const fine = (typeof BraidGL !== 'undefined' && BraidGL.FINE) || 1;
+      const width = Math.min(2.1, Math.max(0.85, scale * 0.054)) * fine;
       g.save();
       g.translate(a[0], a[1]);
       g.rotate(Math.atan2(dy, dx));

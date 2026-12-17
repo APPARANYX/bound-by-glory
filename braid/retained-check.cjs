@@ -122,6 +122,13 @@ assert(!setup('?webgl=1&webglAA=0', true).stats().antialias);
 assert.equal(phone.stats().aaMode, 'fxaa');
 assert.equal(setup('?webgl=1&webglAA=msaa', false).stats().aaMode, 'msaa');
 assert.equal(setup('?webgl=1&webglAA=1', false).stats().aaMode, 'fxaa');
+// Under FXAA fine detail is drawn heavier (FINE) and text skips the pass; MSAA and AA off as before.
+assert.equal(phone.stats().fine, 1.5);
+assert.equal(phone.stats().crispText, true);
+assert.equal(setup('?webgl=1&webglAA=msaa', false).stats().fine, 1);
+assert.equal(setup('?webgl=1&webglAA=0', false).stats().fine, 1);
+assert.equal(setup('?webgl=1&webglFine=1', false).stats().fine, 1);
+assert.equal(setup('?webgl=1&webglCrispText=0', false).stats().crispText, false);
 const full = setup('?webgl=1&webglHalf=0&webglAA=1', true);
 assert(!full.HALF && full.stats().antialias);
 console.log(
