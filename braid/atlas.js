@@ -305,7 +305,7 @@
     }
     return frameOf(c, ch.t);
   }
-  function blit(ctx, s, k, x, y, scale, facing, mul) {
+  function blit(ctx, s, k, x, y, scale, facing, mul, id, shadow, opacity) {
     var c = s.clip,
       r = c.rects[k],
       px = s.px,
@@ -313,6 +313,31 @@
       f = (Math.max(scale, MIN_PX / 2.6) / px) * mul,
       w = r[2] * f,
       root = c.root && c.root[k];
+    if (ctx.painters && id != null && !s.half) {
+      var dx = -w / 2,
+        dy = -w / 2;
+      if (root && !s.hips) {
+        dx -= root[0] * f;
+        dy -= root[1] * f;
+      }
+      if (
+        ctx.painters.soldier(
+          ctx,
+          id,
+          shadow,
+          s.img,
+          r,
+          x,
+          y,
+          w,
+          facing,
+          dx,
+          dy,
+          ctx.alpha * (opacity == null ? 1 : opacity)
+        )
+      )
+        return;
+    }
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(facing);
@@ -473,10 +498,14 @@
     ctx.fill();
     ctx.restore();
   }
-  function drawShadow(ctx, fr, x, y, scale, solid, over) {
+  function drawShadow(ctx, fr, x, y, scale, solid, over, id) {
     var sh = over || SH[fr.stance] || SH.stand,
       u = Math.max(scale, MIN_PX / 2.6),
       off = sh.off * u * fr.mul;
+    if (ctx.painters && id != null && SHADOW_MODE !== 'contact') {
+      blit(ctx, fr.s, fr.k, x + off * 0.8, y + off, scale, fr.facing, fr.mul, id, true, solid ? 1 : sh.a);
+      return;
+    }
     ctx.save();
     if (!solid) ctx.globalAlpha *= sh.a;
     if (SHADOW_MODE === 'contact') {
@@ -529,9 +558,9 @@
     }
     var fr = frameFor(body, now);
     if (!fr) return false;
-    if (layer !== 'body') drawShadow(ctx, fr, x, y, scale, solid);
+    if (layer !== 'body') drawShadow(ctx, fr, x, y, scale, solid, null, body.id);
     if (layer !== 'shadow') {
-      blit(ctx, fr.s, fr.k, x, y, scale, fr.facing, fr.mul);
+      blit(ctx, fr.s, fr.k, x, y, scale, fr.facing, fr.mul, body.id, false);
       if (body.flash > 0) flash(ctx, fr, x, y, scale);
       stats.drawn++;
     }
@@ -629,16 +658,25 @@
       if (!cf) return false;
       var a = SH[cf.was],
         z = SH.prone;
-      drawShadow(ctx, cf, x, y, scale, solid, {
-        off: a.off + (z.off - a.off) * cf.p,
-        a: a.a + (z.a - a.a) * cf.p
-      });
+      drawShadow(
+        ctx,
+        cf,
+        x,
+        y,
+        scale,
+        solid,
+        {
+          off: a.off + (z.off - a.off) * cf.p,
+          a: a.a + (z.a - a.a) * cf.p
+        },
+        body.id
+      );
       return true;
     }
     // The body: the same frame, facing, size and anchor its shadow was drawn with.
     var fr = corpseFrame(body, now);
     if (!fr) return false;
-    blit(ctx, fr.s, fr.k, x, y, scale, fr.facing, fr.mul);
+    blit(ctx, fr.s, fr.k, x, y, scale, fr.facing, fr.mul, body.id, false);
     return true;
   }
 
