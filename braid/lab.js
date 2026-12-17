@@ -295,6 +295,11 @@
        only: the battle does not slow him or tire him as a trench does.
        ?holeLook=0: off. */
     HOLE_LOOK = !/[?&]holeLook=(0|false|off)(&|$)/i.test(location.search),
+    /* unitHalo (2026-12-17 art punch list): zoomed out, a man is a dark speck
+       on dark painted ground. A soft disc in his side's map colour sits under
+       him and fades away as he grows past 22 px on screen. Drawn only.
+       ?unitHalo=0: off. */
+    UNIT_HALO = !/[?&]unitHalo=(0|false|off)(&|$)/i.test(location.search),
     HOLE_DUST = 0.6,
     /* blastWarp (Ivan, 2026-12-14): a grenade bursting throws a ring of
        warped air out from it, the ground seen through it bent, for its
@@ -1171,6 +1176,36 @@
      on the ground once at 37%. Overlapping shadows merge instead of stacking
      darker, and no shadow is ever painted over a neighbour's body. */
   var shadowCanvas = null;
+  // unitHalo: one baked soft disc per side, stamped under each man the viewer sees.
+  var haloSprites = {};
+  function haloSprite(side) {
+    if (haloSprites[side]) return haloSprites[side];
+    var c = document.createElement('canvas'),
+      n = 64,
+      g = c.getContext('2d'),
+      grad = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
+    c.width = c.height = n;
+    var rgb = side ? '255,120,105' : '115,175,255'; // side 0 is US (map blue), 1 is GE (red)
+    grad.addColorStop(0, 'rgba(255,250,235,0.85)');
+    grad.addColorStop(0.35, 'rgba(' + rgb + ',0.7)');
+    grad.addColorStop(1, 'rgba(' + rgb + ',0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, n, n);
+    return (haloSprites[side] = c);
+  }
+  function drawUnitHalos(list, scale) {
+    var px = 2.6 * scale,
+      fade = Math.max(0, Math.min(1, (22 - px) / 8));
+    if (!fade) return;
+    var r = Math.max(11, px) * 0.95;
+    for (var h = 0; h < list.length; h++) {
+      var it = list[h];
+      if (it.made <= 0) continue;
+      ctx.globalAlpha = 0.75 * fade * Math.min(1, it.made);
+      ctx.drawImage(haloSprite(it.body.side ? 1 : 0), it.p[0] - r, it.p[1] - r, 2 * r, 2 * r);
+    }
+    ctx.globalAlpha = 1;
+  }
   function drawShadows(b, deadList, liveList) {
     if (!shadowCanvas) shadowCanvas = document.createElement('canvas');
     if (shadowCanvas.width !== canvas.width || shadowCanvas.height !== canvas.height) {
@@ -1688,6 +1723,7 @@
         b.time,
         'body'
       );
+    if (UNIT_HALO && !fps) drawUnitHalos(liveList, scale);
     for (var n = 0; n < liveList.length; n++) {
       var body = liveList[n].body,
         pose = liveList[n].pose;
