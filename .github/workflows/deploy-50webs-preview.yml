@@ -128,7 +128,9 @@ jobs:
             # The tactics modules live a folder down (braid/tactics/<layer>/tactics.js); lab.html loads them.
             if [ -d braid/tactics ]; then (cd braid && find tactics -type f -name '*.js' -exec cp --parents {} ../.preview/braid/ \;); fi
             # Baked sprite sheets for the optional atlas renderer (?spriteAtlas=1): atlas.json and WebP sheets.
-            if [ -d braid/sprites ]; then (cd braid && find sprites -type f \( -name '*.json' -o -name '*.webp' \) -exec cp --parents {} ../.preview/braid/ \;); fi
+            if [ -d braid/sprites ]; then (cd braid && find sprites -type f \( -name '*.json' -o -name '*.webp' -o -name '*.ktx2' \) -exec cp --parents {} ../.preview/braid/ \;); fi
+            # The ?webgl=1 renderer's vendored Pixi and KTX2 transcoder (braid/vendor/README.md).
+            if [ -d braid/vendor ]; then cp -r braid/vendor .preview/braid/; fi
           fi
           # Git tree diff selects only changed branch assets. A preview-only
           # .htaccess routes missing files to production's Assets/ tree.
