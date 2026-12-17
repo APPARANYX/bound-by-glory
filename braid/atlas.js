@@ -47,6 +47,7 @@
        keeps the last baked frame he showed for up to HOLD_S while it loads. ?corpseHold=0: as before. */
     CORPSE_HOLD = !/[?&]corpseHold=(0|false|off)(&|$)/i.test(search),
     HOLD_S = 1.5,
+    HOLD_FRESH = 0.5, // s: the held frame must be from his last moments on his feet
     PRESS_S = 1.9, // the Holding Down press, as long as its clip
     /* ?playerGait=0 restores the old controls, so the renderer goes back to its old reading too: the world's
        body.gait and body.steady (published for the played man) are ignored, and he is drawn from his speed
@@ -455,7 +456,15 @@
         ? sizeOf(tm[1]) + (sizeOf(tm[2]) - sizeOf(tm[1])) * Math.max(0, Math.min(1, r.ch.p))
         : sizeOf(b.stance || 'stand');
       if (ch.hips) s.hips = true;
-      var out = { s: s, k: pick(s.clip, r.ch), facing: facing, mul: base * size, size: size, stance: st0 };
+      var out = {
+        s: s,
+        k: pick(s.clip, r.ch),
+        facing: facing,
+        mul: base * size,
+        size: size,
+        stance: st0,
+        at: now || 0
+      };
       last[body.id] = out;
       return out;
     }
@@ -664,8 +673,10 @@
     var age = Math.max(0, (now || 0) - (body.diedAt || 0));
     if (!s) {
       // corpseHold: his last baked frame while his death sheet loads (it was requested just now).
+      /* Only a frame drawn as he was hit: a man who went down first lay drawn by other painters since, and
+         his last baked frame is the standing man before that (Kit, #1050). */
       var l = CORPSE_HOLD && last[body.id];
-      if (!l || age > HOLD_S) return null;
+      if (!l || age > HOLD_S || (body.diedAt || 0) - (l.at || 0) > HOLD_FRESH) return null;
       return {
         s: l.s,
         k: l.k,
