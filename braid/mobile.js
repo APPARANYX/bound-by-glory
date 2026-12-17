@@ -80,8 +80,11 @@
     cleanScreen.addEventListener('click', function () {
       var hide = !root.classList.contains('clean-screen');
       closeDrawer();
-      touchRelease();
-      cancelRun();
+      // playerHud: play goes on (stick and Run stay); without it the eye button ends his touch input.
+      if (!root.classList.contains('hud-on')) {
+        touchRelease();
+        cancelRun();
+      }
       root.classList.toggle('clean-screen', hide);
       cleanScreen.setAttribute('aria-label', hide ? 'Show UI' : 'Hide UI');
     });
@@ -280,6 +283,13 @@
     /* On the phone his last input would stand (walking on, firing): he goes
        back to himself. On the desktop the keyboard and mouse play on. */
     if (playing && lab() && mobile) stopPlayer(lab(), 'Controller disconnected · he is himself again');
+    /* padHidesTouch: the touch controls are back, so the panels come back too (the eye button had hidden
+       touch Play with them); a phone left with no pad must never be left with no way to play. */
+    if (mobile && PAD_HIDES_TOUCH && root.classList.contains('clean-screen')) {
+      root.classList.remove('clean-screen');
+      var eye = el('cleanScreen');
+      if (eye) eye.setAttribute('aria-label', 'Hide UI');
+    }
     toast(mobile ? 'Controller disconnected · touch controls' : 'Controller disconnected', 2200);
   });
 
@@ -323,8 +333,10 @@
         dt,
         now
       );
-    if (TOUCH_PLAYER) showTouch();
-    else if (c && pad) stepPad(c, pad, dt, now);
+    if (TOUCH_PLAYER) showTouch(pad);
+    /* The pad's map controls (Menu plays, pan, zoom, select). padHidesTouch: on the phone too, outside
+       play, since the touch Play is gone while a pad is connected; in play stepPlayer has the pad. */
+    if (c && pad && (!TOUCH_PLAYER || (PAD_HIDES_TOUCH && !playing))) stepPad(c, pad, dt, now);
     if (pad) remember(pad);
     deskClear();
     requestAnimationFrame(frame);
@@ -1124,13 +1136,22 @@
       touch.ui.run.style.background = 'rgba(20,26,20,.55)';
     }
   }
-  function showTouch() {
+  /* padHidesTouch (Ivan, 2026-12-17): with a controller connected the on-screen Play, Exit, stick and Run
+     go (Menu plays, View gives him back); they come back when it disconnects. A finger still on the stick
+     or Run is let go, never left held. ?padHidesTouch=0: the touch controls stay with a pad. */
+  var PAD_HIDES_TOUCH = !/[?&]padHidesTouch=(0|false|off)(&|$)/i.test(location.search);
+  function showTouch(pad) {
     if (!touch.ui) return;
-    touch.ui.play.style.display = playing ? 'none' : 'flex';
+    var hide = PAD_HIDES_TOUCH && !!(pad === undefined ? activePad() : pad);
+    if (hide && (touch.stickId != null || touch.runId != null)) {
+      touchRelease();
+      cancelRun();
+    }
+    touch.ui.play.style.display = hide || playing ? 'none' : 'flex';
     touch.ui.exit.style.display =
       touch.ui.stick.style.display =
       touch.ui.run.style.display =
-        playing ? 'flex' : 'none';
+        !hide && playing ? 'flex' : 'none';
   }
 
   function deskInput() {

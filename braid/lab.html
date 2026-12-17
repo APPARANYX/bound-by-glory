@@ -819,10 +819,72 @@
           .badge,
           .toast,
           #touchPlay,
-          #touchExit,
-          #touchRun,
-          #touchStick
+          #touchExit
         ) {
+        display: none !important;
+      }
+      /* playerHud: one line along the bottom of the map (Ivan 12-17: keep the camera clear), never hidden by
+         the eye button, never catches a touch. On the phone it sits under the stick and Run, in the strip
+         between them and the screen edge. */
+      .player-hud {
+        position: absolute;
+        bottom: 6px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 32;
+        display: flex;
+        flex-wrap: nowrap;
+        align-items: center;
+        max-width: calc(100% - 12px);
+        overflow: hidden;
+        padding: 1px 6px;
+        border-radius: 4px;
+        background: rgba(10, 15, 12, 0.6);
+        font:
+          600 clamp(9px, 2.4vw, 12px) / 1.3 ui-monospace,
+          monospace;
+        color: #f0c86e;
+        white-space: nowrap;
+        pointer-events: none;
+      }
+      .player-hud[hidden] {
+        display: none;
+      }
+      .player-hud span[hidden] {
+        display: none;
+      }
+      .player-hud span:not([hidden]) ~ span:not([hidden])::before {
+        content: '·';
+        margin: 0 0.45em;
+        color: rgba(240, 200, 110, 0.45);
+        text-decoration: none;
+        display: inline-block;
+      }
+      /* The slot in hand: underlined. */
+      .player-hud span.on {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .player-hud span.dim {
+        color: rgba(240, 200, 110, 0.55);
+      }
+      .player-hud span.warn {
+        color: #ff9a7a;
+      }
+      /* Panels shown on the phone: the bottom edge holds the Map tools tab and the stick and Run sit on it,
+         so the line waits near the top until the eye button clears the screen: below touch Exit
+         (html.mobile #touchExit, safe top + 52 px, about 34 px tall), never under it. */
+      html.mobile .player-hud {
+        position: fixed;
+        top: calc(var(--safe-top) + 92px);
+        bottom: auto;
+      }
+      html.mobile.clean-screen .player-hud {
+        top: auto;
+        bottom: calc(var(--safe-bottom) + 1px);
+      }
+      /* Without playerHud the eye button also hides the touch stick and Run, as before. */
+      html.mobile.clean-screen:not(.hud-on) :is(#touchStick, #touchRun) {
         display: none !important;
       }
       .toast {
@@ -966,6 +1028,11 @@
           <canvas id="view" width="800" height="800"></canvas>
         </div>
         <div class="badge" id="badge">A · balanced</div>
+        <div class="player-hud" id="playerHud" hidden>
+          <span data-hud="weapon" hidden></span><span data-hud="grenade" hidden></span
+          ><span data-hud="stance" hidden></span><span data-hud="breath" hidden></span
+          ><span data-hud="health" hidden></span><span data-hud="fog"></span><span data-hud="time"></span>
+        </div>
         <div class="legend" id="helpDrawer">
           <h2 class="mobile-only">Map key</h2>
           blue marker US · warm marker GE · hedgerows · concrete walls · buildings ·
@@ -1319,9 +1386,9 @@
     <script src="field-traces.js?v=3"></script>
     <script src="combat-art.js?v=2"></script>
     <script src="woodland.js?v=1"></script>
-    <script src="lab.js?v=83"></script>
+    <script src="lab.js?v=89"></script>
     <script src="responsive-ui.js"></script>
     <script src="run-gesture.js?v=1"></script>
-    <script src="mobile.js?v=23"></script>
+    <script src="mobile.js?v=27"></script>
   </body>
 </html>
