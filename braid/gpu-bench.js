@@ -625,6 +625,10 @@
   }
 
   async function resume() {
+    /* Only a page that loaded with a test already running carries it on (Kit 7810733722): the page where the
+       test was started is about to navigate away, and if its resume timer fired before the navigation
+       committed it would claim the first setting, so the real first page would then read it as a reset. */
+    if (!benchRunning) return;
     var plan = load();
     if (!plan || !plan.running) return;
     if (plan.inArm === plan.i) {
