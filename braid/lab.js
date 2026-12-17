@@ -3242,7 +3242,20 @@
      contacts. Breath is his sprint stamina (world.js breathe): 'blown' at the run gesture's BLOWN, where a
      sprint drops to a run. */
   var hudEl = null,
-    hudText = {};
+    hudText = {},
+    hudFit = false;
+  /* One line always: when the text has changed and no longer fits, step the font down (to 8 px at most),
+     so the end of the line (contacts, clock) is never cut off. Layout is read only after a change. */
+  function hudFitLine() {
+    if (!hudFit || hudEl.hidden) return;
+    hudFit = false;
+    hudEl.style.fontSize = '';
+    var px = parseFloat(getComputedStyle(hudEl).fontSize) || 11;
+    while (hudEl.scrollWidth > hudEl.clientWidth + 1 && px > 8) {
+      px -= 0.5;
+      hudEl.style.fontSize = px + 'px';
+    }
+  }
   function hudClock(t) {
     t = Math.max(0, Math.floor(t));
     return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2);
@@ -3253,9 +3266,27 @@
     var k = text + '|' + (cls || '');
     if (hudText[key] === k) return;
     hudText[key] = k;
+    hudFit = true;
     node.textContent = text;
     node.className = cls || '';
     node.hidden = !text;
+  }
+  /* A weapon's short name for the one-line HUD, so it fits a phone held upright ('M1 Garand' -> 'Garand').
+     Names already short stay as they are. */
+  var HUD_ARM = {
+    'M1 Garand': 'Garand',
+    'Thompson M1A1': 'Thompson',
+    'Browning M1919A6': 'M1919',
+    'M1 Carbine': 'Carbine',
+    'Karabiner 98k': 'Kar98k',
+    'Walther P38': 'P38',
+    'M1-pattern rifle': 'rifle',
+    'submachine gun': 'SMG',
+    'light machine gun': 'LMG'
+  };
+  function hudArm(w) {
+    var label = w && w.label ? String(w.label) : 'rifle';
+    return HUD_ARM[label] || label;
   }
   function updateHud(b) {
     if (!hudEl) {
@@ -3265,17 +3296,23 @@
       hudEl.hidden = false;
     }
     if (!b) return;
-    // Desktop: just inside the map's top edge, under the map tools row (the phone CSS places it itself).
+    // Desktop: just inside the map's bottom edge (the phone CSS places it itself).
     var top =
-      viewport && !document.documentElement.classList.contains('mobile') ? viewport.offsetTop + 8 + 'px' : '';
-    if (hudEl.style.top !== top) hudEl.style.top = top;
+      viewport && !document.documentElement.classList.contains('mobile')
+        ? viewport.offsetTop + viewport.offsetHeight - hudEl.offsetHeight - 6 + 'px'
+        : '';
+    if (hudEl.style.top !== top) {
+      hudEl.style.top = top;
+      hudEl.style.bottom = top ? 'auto' : '';
+    }
     var played = b === state.a && b.rt.player >= 0 ? b.bodies[b.rt.ext[b.rt.player]] : null;
-    hudSet('time', hudClock(b.time) + ' / ' + hudClock(b.duration || 1200) + (b.ended ? ' · ended' : ''));
+    hudSet('time', hudClock(b.time) + (b.ended ? ' ended' : ''));
     if (!played) {
       ['weapon', 'grenade', 'stance', 'breath', 'health'].forEach(function (k) {
         hudSet(k, '');
       });
-      hudSet('fog', 'fog off · map', 'dim');
+      hudSet('fog', 'map view', 'dim');
+      hudFitLine();
       return;
     }
     var v = state.playerView,
@@ -3286,13 +3323,11 @@
         empty = played.reload > 0 || ammoOf(played) === 0;
       hudSet(
         'weapon',
-        (w && w.label ? w.label : 'rifle') +
-          ' ' +
-          (played.reload > 0 ? 'reloading' : ammoOf(played) + '/' + magOf(played)),
+        hudArm(w) + ' ' + (played.reload > 0 ? 'reload' : ammoOf(played) + '/' + magOf(played)),
         readied ? 'dim' : empty ? 'warn on' : 'on'
       );
     } else hudSet('weapon', 'unarmed', readied ? 'dim' : 'on');
-    hudSet('grenade', played.role === 4 && !nades ? '' : 'gren ×' + nades, readied ? 'on' : 'dim');
+    hudSet('grenade', played.role === 4 && !nades ? '' : 'gren ' + nades, readied ? 'on' : 'dim');
     var stance = !played.alive
       ? 'dead'
       : played.downed
@@ -3300,23 +3335,24 @@
         : played.stance === 'prone'
           ? 'prone'
           : played.stance === 'crouch'
-            ? 'crouched'
-            : 'standing';
+            ? 'crouch'
+            : 'stand';
     hudSet('stance', stance, played.alive && !played.downed ? '' : 'warn');
     var hp = played.alive ? Math.max(0, Math.round((100 * played.hp) / (played.maxHp || 100))) : 0;
     var breath = played.stamina == null ? 1 : played.stamina,
       alert = played.alive && !played.downed;
     hudSet(
       'breath',
-      !alert ? '' : breath <= 0.02 ? 'blown' : 'breath ' + Math.round(100 * breath) + '%',
+      !alert ? '' : breath <= 0.02 ? 'blown' : 'breath ' + Math.round(100 * breath),
       breath <= 0.02 ? 'warn' : breath < 0.35 ? 'warn dim' : ''
     );
     var bleeding = played.alive && (played.bleedMinor || 0) + (played.bleedMajor || 0) > 0;
-    hudSet('health', '♥ ' + hp + '%' + (bleeding ? ' · bleeding' : ''), hp < 40 || bleeding ? 'warn' : '');
+    hudSet('health', '♥ ' + hp + (bleeding ? ' bleeding' : ''), hp < 40 || bleeding ? 'warn' : '');
     if (fps) {
       var contacts = b.rt.beliefs(played.idx).length;
-      hudSet('fog', 'fog on · ' + contacts + (contacts === 1 ? ' contact' : ' contacts'));
-    } else hudSet('fog', 'fog off · map', 'dim');
+      hudSet('fog', contacts + ' seen');
+    } else hudSet('fog', 'map view', 'dim');
+    hudFitLine();
   }
   /* A man's arm for the displays: a protected medic's sidearm (the runtime's weapon and ammo stay null and 0 for
      him on purpose), else his weapon. */
