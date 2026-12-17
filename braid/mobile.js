@@ -86,11 +86,22 @@
         sum ? sum.nextSibling : d.firstChild
       );
     });
+    // The panels in the order they were opened (Kit 7815198484): Esc closes the one opened last.
+    var opened = panels.filter(function (d) {
+      return d.open;
+    });
+    panels.forEach(function (d) {
+      d.addEventListener('toggle', function () {
+        var at = opened.indexOf(d);
+        if (at >= 0) opened.splice(at, 1);
+        if (d.open) opened.push(d);
+      });
+    });
     window.addEventListener('keydown', function (ev) {
       if (ev.key !== 'Escape' || document.pointerLockElement) return;
-      for (var k = panels.length - 1; k >= 0; k--)
-        if (panels[k].open && !panels[k].hidden) {
-          panels[k].open = false;
+      for (var k = opened.length - 1; k >= 0; k--)
+        if (opened[k].open && !opened[k].hidden) {
+          opened[k].open = false;
           return;
         }
     });
