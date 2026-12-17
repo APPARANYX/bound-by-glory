@@ -283,6 +283,13 @@
     /* On the phone his last input would stand (walking on, firing): he goes
        back to himself. On the desktop the keyboard and mouse play on. */
     if (playing && lab() && mobile) stopPlayer(lab(), 'Controller disconnected · he is himself again');
+    /* padHidesTouch: the touch controls are back, so the panels come back too (the eye button had hidden
+       touch Play with them); a phone left with no pad must never be left with no way to play. */
+    if (mobile && PAD_HIDES_TOUCH && root.classList.contains('clean-screen')) {
+      root.classList.remove('clean-screen');
+      var eye = el('cleanScreen');
+      if (eye) eye.setAttribute('aria-label', 'Hide UI');
+    }
     toast(mobile ? 'Controller disconnected · touch controls' : 'Controller disconnected', 2200);
   });
 

@@ -19,9 +19,11 @@ for (const [width, height] of [
       classList: {
         contains: key => classes.has(key),
         toggle: (key, on) => (on ? classes.add(key) : classes.delete(key)),
-        add: key => classes.add(key)
+        add: key => classes.add(key),
+        remove: key => classes.delete(key)
       },
       addEventListener: (key, fn) => (events[key] = fn),
+      fire: (key, ev) => events[key](ev),
       emit: (key, pointerId) =>
         events[key]({
           pointerId,
@@ -143,5 +145,15 @@ for (const [width, height] of [
   pad.buttons[9] = { pressed: false, value: 0 };
   frame(performance.now());
   assert.equal(possessed - before, 1, 'padHidesTouch: Menu on the phone map asks to play a soldier');
+  // padHidesTouch: a pad lost with the panels hidden brings the panels (and touch Play) back.
+  nodes.cleanScreen.emit('click');
+  assert.ok(root.classList.contains('clean-screen'));
+  pad.connected = false;
+  window.fire('gamepaddisconnected', { gamepad: pad });
+  frame(performance.now());
+  assert.ok(!root.classList.contains('clean-screen'), 'padHidesTouch: disconnect restores the panels');
+  assert.equal(nodes.touchPlay.style.display, 'flex', 'padHidesTouch: touch Play after a disconnect');
+  pad.connected = true;
+  frame(performance.now());
   console.log(width + 'x' + height, 'four drawers, Xbox crosshair and stale touch events passed');
 }
