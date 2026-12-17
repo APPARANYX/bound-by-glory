@@ -300,6 +300,13 @@
        only: the battle does not slow him or tire him as a trench does.
        ?holeLook=0: off. */
     HOLE_LOOK = !/[?&]holeLook=(0|false|off)(&|$)/i.test(location.search),
+    /* playerHud (#905 punch list, 2026-12-17): a compact HUD that the eye
+       button never hides: weapon slots with rounds and grenades, stance,
+       health, fog-of-war status and the battle timer. The eye button then
+       hides only the slide-outs; his aim line, magazine and contacts stay
+       drawn, and the touch stick and Run stay while he is played. Display
+       only. ?playerHud=0: the old eye button (hides everything) and no HUD. */
+    PLAYER_HUD = !/[?&]playerHud=(0|false|off)(&|$)/i.test(location.search),
     HOLE_DUST = 0.6,
     /* blastWarp (Ivan, 2026-12-14): a grenade bursting throws a ring of
        warped air out from it, the ground seen through it bent, for its
@@ -1323,6 +1330,7 @@
     var view = playerCamera(b);
     if (view && !fps && !mapCam) mapCam = { mul: cam.mul };
     fps = view;
+    if (PLAYER_HUD) updateHud(b);
     var mem = fogMemo(b);
     if (!fps && mapCam) {
       // The player view is over: the map camera gets its zoom back, centred where he was.
@@ -1792,7 +1800,14 @@
     }
     if (HIT_FEEL) drawFeel();
 
-    if (clean) return; // Keep the battlefield and fog, skip selection and player HUD.
+    if (clean) {
+      // Keep the battlefield and fog, skip selection. playerHud: his aim line and HUD stay.
+      if (PLAYER_HUD) {
+        drawPlayer(b);
+        if (fps) drawPlayerHud(b);
+      }
+      return;
+    }
     if (selectedIdx >= 0 && b.rt.i.alive[selectedIdx] && !fps) {
       var rt = b.rt,
         f = rt.f;
@@ -3282,6 +3297,168 @@
     }
   }
 
+  /* playerHud: one DOM line under the top tab, rewritten only when its text changes. Only what the
+     played man knows: his own weapon, rounds, grenades, stance, breath, health and bleeding, and his own
+     contacts. Breath is his sprint stamina (world.js breathe): 'blown' at the run gesture's BLOWN, where a
+     sprint drops to a run. */
+  var hudEl = null,
+    hudText = {},
+    hudFull = {},
+    hudShort = {},
+    hudFit = false,
+    HUD_MIN_PX = 9, // full words shrink to here, compact forms to HUD_TIGHT_PX, never below
+    HUD_TIGHT_PX = 8;
+  /* One line always, the clock and ammo never cut (Kit 7794988509: a 320 px phone clipped the clock). Only
+     after a text change: the full words, stepped down to HUD_MIN_PX; still too long, the compact forms
+     (gren 2 -> G2, stand -> st, breath 100 -> B100, ♥ 100 bleeding -> ♥100!, 3 seen -> ◉3) down to
+     HUD_TIGHT_PX; still too long, the stance goes (his body shows it). Layout is read only here. */
+  function hudFitLine() {
+    if (!hudFit || hudEl.hidden) return;
+    hudFit = false;
+    var nodes = hudEl.querySelectorAll('[data-hud]'),
+      fits = function () {
+        return hudEl.scrollWidth <= hudEl.clientWidth + 1;
+      },
+      write = function (short) {
+        for (var i = 0; i < nodes.length; i++) {
+          var key = nodes[i].getAttribute('data-hud'),
+            text = (short && hudShort[key]) || hudFull[key] || '';
+          if (nodes[i].textContent !== text) nodes[i].textContent = text;
+          nodes[i].hidden = !text;
+        }
+      },
+      shrink = function (floor) {
+        var px = parseFloat(getComputedStyle(hudEl).fontSize) || 11;
+        while (!fits() && px > floor) {
+          px = Math.max(floor, px - 0.5);
+          hudEl.style.fontSize = px + 'px';
+        }
+      };
+    hudEl.style.fontSize = '';
+    write(false);
+    shrink(HUD_MIN_PX);
+    if (fits()) return;
+    hudEl.style.fontSize = '';
+    write(true);
+    shrink(HUD_TIGHT_PX);
+    if (fits()) return;
+    var st = hudEl.querySelector('[data-hud="stance"]');
+    if (st && !/warn/.test(st.className)) st.hidden = true;
+  }
+  function hudClock(t) {
+    t = Math.max(0, Math.floor(t));
+    return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2);
+  }
+  function hudSet(key, text, cls, short) {
+    var node = hudEl.querySelector('[data-hud="' + key + '"]');
+    if (!node) return;
+    var k = text + '|' + (cls || '') + '|' + (short || '');
+    if (hudText[key] === k) return;
+    hudText[key] = k;
+    hudFull[key] = text;
+    hudShort[key] = text ? short || text : '';
+    hudFit = true;
+    node.className = cls || '';
+  }
+  /* A weapon's short name for the one-line HUD, so it fits a phone held upright ('M1 Garand' -> 'Garand').
+     Names already short stay as they are. */
+  var HUD_ARM = {
+    'M1 Garand': 'Garand',
+    'Thompson M1A1': 'Thompson',
+    'Browning M1919A6': 'M1919',
+    'M1 Carbine': 'Carbine',
+    'Karabiner 98k': 'Kar98k',
+    'Walther P38': 'P38',
+    'M1-pattern rifle': 'rifle',
+    'submachine gun': 'SMG',
+    'light machine gun': 'LMG'
+  };
+  function hudArm(w) {
+    var label = w && w.label ? String(w.label) : 'rifle';
+    return HUD_ARM[label] || label;
+  }
+  function updateHud(b) {
+    if (!hudEl) {
+      hudEl = el('playerHud');
+      if (!hudEl) return;
+      document.documentElement.classList.add('hud-on');
+      hudEl.hidden = false;
+    }
+    if (!b) return;
+    // Desktop: just inside the map's bottom edge (the phone CSS places it itself).
+    var top =
+      viewport && !document.documentElement.classList.contains('mobile')
+        ? viewport.offsetTop + viewport.offsetHeight - hudEl.offsetHeight - 6 + 'px'
+        : '';
+    if (hudEl.style.top !== top) {
+      hudEl.style.top = top;
+      hudEl.style.bottom = top ? 'auto' : '';
+    }
+    var played = b === state.a && b.rt.player >= 0 ? b.bodies[b.rt.ext[b.rt.player]] : null;
+    hudSet('time', hudClock(b.time) + (b.ended ? ' ended' : ''));
+    if (!played) {
+      ['weapon', 'grenade', 'stance', 'breath', 'health'].forEach(function (k) {
+        hudSet(k, '');
+      });
+      hudSet('fog', 'map view', 'dim');
+      hudFitLine();
+      return;
+    }
+    var v = state.playerView,
+      nades = b.rt.f.grenades ? b.rt.f.grenades[played.idx] || 0 : 0,
+      readied = !!(v && v.grenade);
+    if (armed(played)) {
+      var w = armOf(played),
+        empty = played.reload > 0 || ammoOf(played) === 0;
+      hudSet(
+        'weapon',
+        hudArm(w) + ' ' + (played.reload > 0 ? 'reload' : ammoOf(played) + '/' + magOf(played)),
+        readied ? 'dim' : empty ? 'warn on' : 'on'
+      );
+    } else hudSet('weapon', 'unarmed', readied ? 'dim' : 'on');
+    hudSet(
+      'grenade',
+      played.role === 4 && !nades ? '' : 'gren ' + nades,
+      readied ? 'on' : 'dim',
+      'G' + nades
+    );
+    var stance = !played.alive
+      ? 'dead'
+      : played.downed
+        ? 'down'
+        : played.stance === 'prone'
+          ? 'prone'
+          : played.stance === 'crouch'
+            ? 'crouch'
+            : 'stand';
+    hudSet(
+      'stance',
+      stance,
+      played.alive && !played.downed ? '' : 'warn',
+      { stand: 'st', crouch: 'cr', prone: 'pr' }[stance] || stance
+    );
+    var hp = played.alive ? Math.max(0, Math.round((100 * played.hp) / (played.maxHp || 100))) : 0;
+    var breath = played.stamina == null ? 1 : played.stamina,
+      alert = played.alive && !played.downed;
+    hudSet(
+      'breath',
+      !alert ? '' : breath <= 0.02 ? 'blown' : 'breath ' + Math.round(100 * breath),
+      breath <= 0.02 ? 'warn' : breath < 0.35 ? 'warn dim' : '',
+      breath <= 0.02 ? 'blown' : 'B' + Math.round(100 * breath)
+    );
+    var bleeding = played.alive && (played.bleedMinor || 0) + (played.bleedMajor || 0) > 0;
+    hudSet(
+      'health',
+      '♥ ' + hp + (bleeding ? ' bleeding' : ''),
+      hp < 40 || bleeding ? 'warn' : '',
+      '♥' + hp + (bleeding ? '!' : '')
+    );
+    if (fps) {
+      var contacts = b.rt.beliefs(played.idx).length;
+      hudSet('fog', contacts + ' seen', '', '◉' + contacts);
+    } else hudSet('fog', 'map view', 'dim');
+    hudFitLine();
+  }
   /* A man's arm for the displays: a protected medic's sidearm (the runtime's weapon and ammo stay null and 0 for
      him on purpose), else his weapon. */
   function armOf(m) {
