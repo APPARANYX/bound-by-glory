@@ -115,7 +115,26 @@ assert.equal(gl.stats(true).p95FrameMs, 32);
 assert.equal(gl.stats().p95FrameMs, 0);
 assert.equal(gl.stats().antialias, true);
 const phone = setup('?webgl=1', true);
-assert(phone.HALF && !phone.stats().antialias);
+// Phones: half-size sheets, antialiasing on (Ivan 2026-12-17); ?webglAA=0 turns it off.
+assert(phone.HALF && phone.stats().antialias);
+assert(!setup('?webgl=1&webglAA=0', true).stats().antialias);
+// Default antialiasing is one FXAA pass (Ivan 2026-12-17); ?webglAA=msaa is the multisampling of before.
+assert.equal(phone.stats().aaMode, 'fxaa');
+assert.equal(setup('?webgl=1&webglAA=msaa', false).stats().aaMode, 'msaa');
+assert.equal(setup('?webgl=1&webglAA=1', false).stats().aaMode, 'fxaa');
+// Under FXAA fine detail is drawn heavier (FINE) and text skips the pass; MSAA and AA off as before.
+assert.equal(phone.stats().fine, 1.5);
+assert.equal(phone.stats().crispText, true);
+assert.equal(setup('?webgl=1&webglAA=msaa', false).stats().fine, 1);
+assert.equal(setup('?webgl=1&webglAA=0', false).stats().fine, 1);
+assert.equal(setup('?webgl=1&webglFine=1', false).stats().fine, 1);
+assert.equal(setup('?webgl=1&webglCrispText=0', false).stats().crispText, false);
+// The line weight slider: live under FXAA, clamped 1-3; MSAA keeps 1.
+const slid = setup('?webgl=1', false);
+assert.equal(slid.setFine(2), 2);
+assert.equal(slid.FINE, 2);
+assert.equal(slid.setFine(9), 3);
+assert.equal(setup('?webgl=1&webglAA=msaa', false).setFine(2), 1);
 const full = setup('?webgl=1&webglHalf=0&webglAA=1', true);
 assert(!full.HALF && full.stats().antialias);
 console.log(
