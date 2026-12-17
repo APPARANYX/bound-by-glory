@@ -33,6 +33,17 @@
        cross on his helmet; tools/sprite-baker --role medic, the playable set plus his care poses). ?spriteMedic=0:
        the medic as before (procedural). */
     MEDIC_ON = !/[?&]spriteMedic=(0|false|off)(&|$)/i.test(search),
+    /* medicDiagonals (Ivan 2026-12-17, Braid nit 1): the medic's diagonal runs were copies of his straight
+       pistol run (the battle's pistol run is 4-way), so running on a diagonal he slid with his legs pointing
+       the wrong way and looked frozen. They are rebaked from the rifle run's own diagonals, pistol in hand.
+       ?medicDiagonals=0: the straight run and run-back sheets on the diagonals, as before (the old diagonal
+       files were byte-identical copies of those). */
+    MEDIC_DIAG = !/[?&]medicDiagonals=(0|false|off)(&|$)/i.test(search),
+    /* corpseHold (Ivan 2026-12-17, Braid nit 3): a death sheet loads the first time it is needed, and until it
+       has, the dead man was drawn as the procedural figure (a flash of the old look at most deaths). Now he
+       keeps the last baked frame he showed for up to HOLD_S while it loads. ?corpseHold=0: as before. */
+    CORPSE_HOLD = !/[?&]corpseHold=(0|false|off)(&|$)/i.test(search),
+    HOLD_S = 1.5,
     PRESS_S = 1.9, // the Holding Down press, as long as its clip
     /* ?playerGait=0 restores the old controls, so the renderer goes back to its old reading too: the world's
        body.gait and body.steady (published for the played man) are ignored, and he is drawn from his speed
@@ -47,7 +58,7 @@
       scout: { name: 'scout', base: 'sprites/scout/', rev: 1, a: null, loading: false },
       sergeant: { name: 'sergeant', base: 'sprites/sergeant/', rev: 1, a: null, loading: false },
       gunner: { name: 'gunner', base: 'sprites/gunner/', rev: 1, a: null, loading: false },
-      medic: { name: 'medic', base: 'sprites/medic/', rev: 1, a: null, loading: false }
+      medic: { name: 'medic', base: 'sprites/medic/', rev: 2, a: null, loading: false }
     },
     atlas = null, // the rifleman's atlas (ready(), the gates)
     images = Object.create(null),
@@ -401,6 +412,11 @@
     prone: { off: 0.07, a: 0.42 }
   };
 
+  // medicDiagonals off: his diagonal runs drawn from the straight run sheets, as before.
+  function medicDiag(body, r) {
+    if (MEDIC_DIAG || body.role !== MEDIC || !/^run-(fwd|back)-/.test(r.name)) return r;
+    return { name: /^run-fwd-/.test(r.name) ? 'run' : 'run-back', ch: r.ch };
+  }
   /* What a living man shows now: a ready sheet and frame, or null (leave him to the procedural figure). */
   function frameFor(body, now) {
     var fac = FACTION[body.side],
@@ -409,7 +425,7 @@
         ? Object.assign({}, body, { stance: body.stance === 'prone' ? 'prone' : 'crouch', stanceFrom: null })
         : body,
       ch = choose(b, now),
-      r = resolve(fac, ch),
+      r = medicDiag(body, resolve(fac, ch)),
       bk = bookOf(body),
       s = sheet(bk, fac, r.name),
       mul = (body.build || 1) * (cl ? cl.mul : body.inTrench ? TRENCH : 1),
@@ -637,9 +653,22 @@
     var pickD =
         body.fallRoom === 0 ? pool[0] : pool[Math.floor((body.look || 0) * pool.length) % pool.length],
       s = sheet(bk, fac, pickD.name);
-    if (!s) return null;
-    var age = Math.max(0, (now || 0) - (body.diedAt || 0)),
-      p = Math.max(0, Math.min(1, age / (s.clip.duration || 1)));
+    var age = Math.max(0, (now || 0) - (body.diedAt || 0));
+    if (!s) {
+      // corpseHold: his last baked frame while his death sheet loads (it was requested just now).
+      var l = CORPSE_HOLD && last[body.id];
+      if (!l || age > HOLD_S) return null;
+      return {
+        s: l.s,
+        k: l.k,
+        facing: body.heading || 0,
+        mul: l.mul,
+        was: SH[was] ? was : 'stand',
+        p: 0,
+        stance: was
+      };
+    }
+    var p = Math.max(0, Math.min(1, age / (s.clip.duration || 1)));
     return {
       s: s,
       k: frameOf(s.clip, age),
