@@ -108,9 +108,12 @@
       pressure.clear();
       if (traces && !climate.still) traces.recentSteps(time, foot);
       const [ox, oy] = xy(0, 0);
-      g.save();
-      g.translate(ox, oy);
-      g.scale(s, s);
+      const grove = g.painters && g.painters.woodland(g, ox, oy, s, sheet, frames, litter, glow, winter);
+      if (!grove) {
+        g.save();
+        g.translate(ox, oy);
+        g.scale(s, s);
+      }
       for (let i = Math.floor(left / 16); i <= Math.floor(right / 16); i++) {
         for (let j = Math.floor(bottom / 16); j <= Math.floor(top / 16); j++) {
           const group = groups.get(i * 65536 + j);
@@ -125,6 +128,19 @@
             const breeze = climate.still ? 0 : Math.sin(time * 2.2 - x * 0.41 - z * 0.17);
             const w = width * (plant && season === 'spring' ? 0.82 : 1);
             const h = (w * frames[k][3]) / frames[k][2];
+            if (grove) {
+              grove.plant(
+                p,
+                k,
+                plant,
+                w,
+                h,
+                bend,
+                breeze * (weather === 'storm' ? 0.13 : 0.055) + bend * 0.32,
+                breeze
+              );
+              continue;
+            }
             g.save();
             g.translate(x, -z);
             g.rotate(a);
@@ -143,7 +159,8 @@
           }
         }
       }
-      g.restore();
+      if (grove) grove.done();
+      else g.restore();
     }
     return { paint, ready: () => !!sheet };
   };

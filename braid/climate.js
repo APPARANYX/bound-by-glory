@@ -1356,7 +1356,13 @@
     g.save();
     g.translate(ox, oy);
     g.scale(s, s);
-    if (map.scenery.urban) streets(g, map, s, left, right, bottom, top, time);
+    if (map.scenery.urban) {
+      const cached =
+        g.painters &&
+        !wet &&
+        g.painters.roads(g, map, s, left, right, bottom, top, materialRevision, streets, BraidGL.release);
+      if (!cached) streets(g, map, s, left, right, bottom, top, time);
+    }
     if (map.scenery.port) {
       if (wet && s >= 4) {
         for (let i = 0; i < 80; i++) {
@@ -1484,15 +1490,32 @@
       top += offset;
     }
     if (town && s > (mobile ? 6 : 2)) {
-      for (const d of map.scenery.litter) {
-        if (d.x < left - 5 || d.x > right + 5 || d.z < bottom - 5 || d.z > top + 5) continue;
-        if (winter && (d.sprite === 6 || d.sprite === 7)) continue;
-        g.save();
-        g.translate(d.x, -d.z);
-        g.rotate(d.a);
-        prop(g, d.sprite, -d.size / 2, -d.size / 2, d.size, d.size);
-        g.restore();
-      }
+      if (g.painters && !map.scenery.litter.some(d => d.sprite === 17)) {
+        g.painters.district(
+          g,
+          map.scenery.litter,
+          town,
+          frames,
+          marine,
+          portSheet,
+          gardens,
+          gardenCuts,
+          winter,
+          left,
+          right,
+          top,
+          bottom
+        );
+      } else
+        for (const d of map.scenery.litter) {
+          if (d.x < left - 5 || d.x > right + 5 || d.z < bottom - 5 || d.z > top + 5) continue;
+          if (winter && (d.sprite === 6 || d.sprite === 7)) continue;
+          g.save();
+          g.translate(d.x, -d.z);
+          g.rotate(d.a);
+          prop(g, d.sprite, -d.size / 2, -d.size / 2, d.size, d.size);
+          g.restore();
+        }
     }
     g.restore();
   }
@@ -1951,9 +1974,83 @@
     night: ['#5178a685', '#132e54ae', '#05112ec4']
   };
   let haze;
+  function prepareHaze() {
+    if (!haze) {
+      haze = surface(320, 160);
+      const fog = haze.getContext('2d');
+      for (let i = 0; i < 25; i++) {
+        const x = random(i) * 320,
+          y = random(i + 42) * 160;
+        for (const dx of [-320, 0, 320]) {
+          const cloud = fog.createRadialGradient(x + dx, y, 0, x + dx, y, 57);
+          cloud.addColorStop(0, weather === 'mist' ? '#eff0df48' : '#dee5ed1e');
+          cloud.addColorStop(1, '#dee5ed00');
+          fog.fillStyle = cloud;
+          fog.fillRect(0, 0, 320, 160);
+        }
+      }
+    }
+    return haze;
+  }
+  let gradeTile, flashTile, aspect;
+  function nativeAtmosphere(g, w, h, t, ratio) {
+    // These textures depend only on the aspect ratio. Reuse their sources after resize.
+    const update = aspect !== w / h;
+    aspect = w / h;
+    const tint = {
+      rain: '#243d5452',
+      storm: '#0d213888',
+      overcast: '#58647844',
+      mist: '#d6d8c720',
+      snow: '#becbda40'
+    }[weather];
+    const grade = grades[light];
+    const storm = weather === 'storm' && !reduced;
+    if (update && (grade || storm)) {
+      const raster = (tile, radial) => {
+        const c = tile || surface(256, 256);
+        const b = c.getContext('2d');
+        b.setTransform(256 / w, 0, 0, 256 / h, 0, 0);
+        b.clearRect(0, 0, w, h);
+        const gradient = radial
+          ? b.createRadialGradient(0.27 * w, 0, 0, 0.27 * w, 0, w + h)
+          : b.createLinearGradient(0, 0, w * 0.82, h);
+        (radial ? ['#ebf5ff', '#779fec'] : grade).forEach((color, i) =>
+          gradient.addColorStop(radial ? i : i / 2, color)
+        );
+        b.fillStyle = gradient;
+        b.fillRect(0, 0, w, h);
+        return c;
+      };
+      if (grade) gradeTile = raster(gradeTile, false);
+      if (storm) flashTile = raster(flashTile, true);
+    }
+    const phase = (t % 17) - 3;
+    const flash = storm &&
+      phase >= 0 &&
+      phase < 1.1 && { art: flashTile, alpha: 0.39 * Math.min(1, phase / 0.09) * (1 - phase / 1.1) ** 2 };
+    const fog =
+      (weather === 'mist' || weather === 'storm' || weather === 'snow' || light === 'dawn') && prepareHaze();
+    g.painters.atmosphere(g, w, h, ratio, t, gradeTile, tint, flash, fog);
+    if (wet || weather === 'snow') {
+      const gust = weather === 'storm';
+      g.painters.weather(
+        g,
+        w,
+        h,
+        ratio,
+        t,
+        wet,
+        gust,
+        Math.min(mobile ? 245 : 950, Math.floor((w * h) / (gust ? 950 : 1800))),
+        random
+      );
+    }
+  }
   function atmosphere(g, w, h, time, ratio) {
     if (light === 'noon' && weather === 'clear') return;
     const t = reduced ? 0 : time;
+    if (g.painters) return nativeAtmosphere(g, w, h, t, ratio);
     g.save();
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     if (weather !== 'clear') {
@@ -1986,21 +2083,7 @@
       g.fillRect(0, 0, w, h);
     }
     if (weather === 'mist' || weather === 'storm' || weather === 'snow' || light === 'dawn') {
-      if (!haze) {
-        haze = surface(320, 160);
-        const fog = haze.getContext('2d');
-        for (let i = 0; i < 25; i++) {
-          const x = random(i) * 320,
-            y = random(i + 42) * 160;
-          for (const dx of [-320, 0, 320]) {
-            const cloud = fog.createRadialGradient(x + dx, y, 0, x + dx, y, 57);
-            cloud.addColorStop(0, weather === 'mist' ? '#eff0df48' : '#dee5ed1e');
-            cloud.addColorStop(1, '#dee5ed00');
-            fog.fillStyle = cloud;
-            fog.fillRect(0, 0, 320, 160);
-          }
-        }
-      }
+      prepareHaze();
       const offset = Math.floor(((t * 0.018) % 1) * w);
       g.drawImage(haze, offset - w, 0, w, h);
       g.drawImage(haze, offset, 0, w, h);
