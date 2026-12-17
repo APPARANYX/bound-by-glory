@@ -1,20 +1,20 @@
 name: ⭐ Playtester Probe Pack
 
-# TEMPORARY paired definition on branch claude/1041-paired-probe-pack, for #1041 (cover from belief), as Kit asked
-# (2026-12-17). Never merged; main keeps the general probe pack. Three arms, each pinned to one commit and served
-# locally with no preview.json:
-#   main  MAIN_SHA       d09c3463 (untouched Main, #1041's base)    ?strategicInterception=0
-#   off   CANDIDATE_SHA  2a6210a9 (#1041's exact head)              ?strategicInterception=0&coverFromBelief=0
-#   on    CANDIDATE_SHA  2a6210a9                                   ?strategicInterception=0
-# Paired fresh seeds 121-125 in meeting, us-defend and ge-defend, 600 s at the registered 0.15 s step,
-# PROBE=outcome,causal-inaction,sc001-episodes. One job per arm and battle (45), one browser each, a failed battle
-# retried once and never replaced; each job uploads its own raw report. The summary job makes matching off/main
-# fingerprints a hard gate for every battle before it compares on against off, by scenario and side.
+# TEMPORARY definition on branch claude/1041-paired-probe-pack, for #1041 (cover from belief): Kit's count after the
+# MIXED paired verdict (2026-12-17). Never merged; main keeps the general probe pack. Two arms at #1041's exact head,
+# served locally with no preview.json, with the #1035 probes (PROBE_SHA 26263ec7: under-fire-cover with byCase, and
+# sc001-episodes with the chaining fix) copied over scripts/probes/ and nothing else:
+#   off   CANDIDATE_SHA  2a6210a9   ?strategicInterception=0&coverFromBelief=0   (= Main, 15/15 fingerprints, run 49986317195)
+#   on    CANDIDATE_SHA  2a6210a9   ?strategicInterception=0
+# Seeds 121-125 in meeting, us-defend and ge-defend, 600 s at 0.15 s, PROBE=under-fire-cover,sc001-episodes. One job
+# per arm and battle (30), a failed battle retried once and never replaced. The summary gates on every battle present
+# and 0 page errors, then lays under-fire-cover's byCase side by side: how many men under fire had no target, a
+# callout, heard shot or remembered sighting, and a usable slot against it (belief-slot), and how many of them moved.
 on:
   workflow_dispatch:
     inputs:
       pack:
-        description: 'The registered #1041 pair (the only choice)'
+        description: 'The registered #1041 belief-case count (the only choice)'
         required: true
         type: choice
         options: [registered]
@@ -23,12 +23,12 @@ on:
 permissions:
   contents: read
 
-run-name: '#1041 paired pack: 2a6210a9 on/off vs Main d09c3463, seeds 121-125 x 3 scenarios'
+run-name: '#1041 belief-case count: 2a6210a9 on/off, probes 26263ec7, seeds 121-125 x 3 scenarios'
 
 env:
-  MAIN_SHA: d09c3463ec4d8ba6147154d6f65d951661866fb4
   CANDIDATE_SHA: 2a6210a9d0d742e8e224d523e012b54e50aed4f5
-  PROBE: outcome,causal-inaction,sc001-episodes
+  PROBE_SHA: 26263ec790b878632ac605f58abb1d2db8a3b7f7
+  PROBE: under-fire-cover,sc001-episodes
   PROBE_SECONDS: '600'
   PROBE_STEP: '0.15'
   PAGE: http://127.0.0.1:8765/grasstex/battle_sim_local.php
@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arm: [main, off, on]
+        arm: [off, on]
         battle:
           - meeting:121
           - meeting:122
@@ -63,7 +63,6 @@ jobs:
         id: arm
         run: |
           case "${{ matrix.arm }}" in
-            main) echo "sha=$MAIN_SHA" >> "$GITHUB_OUTPUT"; echo "query=strategicInterception=0" >> "$GITHUB_OUTPUT" ;;
             off) echo "sha=$CANDIDATE_SHA" >> "$GITHUB_OUTPUT"; echo "query=strategicInterception=0&coverFromBelief=0" >> "$GITHUB_OUTPUT" ;;
             on) echo "sha=$CANDIDATE_SHA" >> "$GITHUB_OUTPUT"; echo "query=strategicInterception=0" >> "$GITHUB_OUTPUT" ;;
           esac
@@ -76,8 +75,11 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "${{ steps.arm.outputs.sha }}"
           test ! -e preview.json
+          git fetch -q --depth=1 origin "$PROBE_SHA"
+          git checkout FETCH_HEAD -- scripts/probes/under-fire-cover.js scripts/probes/sc001-episodes.js
+          test "$(git diff --cached --name-only HEAD | sort | tr '\n' ' ')" = "scripts/probes/sc001-episodes.js scripts/probes/under-fire-cover.js "
           mkdir -p reports/logs
-          { echo "arm ${{ matrix.arm }}"; echo "served $(git rev-parse HEAD)"; echo "query ${{ steps.arm.outputs.query }}"; } | tee reports/served.txt
+          { echo "arm ${{ matrix.arm }}"; echo "served $(git rev-parse HEAD) + probes $PROBE_SHA"; echo "query ${{ steps.arm.outputs.query }}"; } | tee reports/served.txt
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -146,11 +148,11 @@ jobs:
           mkdir -p result
           node - <<'JS'
           const fs = require('fs'), path = require('path');
-          const ARMS = ['main', 'off', 'on'], TYPES = ['meeting', 'us-defend', 'ge-defend'], SEEDS = ['121', '122', '123', '124', '125'];
+          const ARMS = ['off', 'on'], TYPES = ['meeting', 'us-defend', 'ge-defend'], SEEDS = ['121', '122', '123', '124', '125'];
           const REG = TYPES.flatMap(t => SEEDS.map(s => t + ':' + s));
           const files = [];
           (function walk(p) { if (!fs.existsSync(p)) return; if (fs.statSync(p).isDirectory()) fs.readdirSync(p).forEach(f => walk(path.join(p, f))); else if (p.endsWith('.json') && !p.includes('.failed-')) files.push(p); })('evidence');
-          const got = { main: new Map(), off: new Map(), on: new Map() };
+          const got = { off: new Map(), on: new Map() };
           for (const f of files) {
             const arm = path.basename(f).split('-')[0];
             if (!got[arm]) continue;
@@ -158,7 +160,7 @@ jobs:
             for (const b of d.battles || []) got[arm].set(b.type + ':' + b.seed, b);
           }
           const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
-          const lines = ['## #1041 paired pack', ''], bad = [];
+          const lines = ['## #1041 belief-case count', ''], bad = [];
           for (const a of ARMS) {
             const miss = REG.filter(k => !got[a].has(k));
             lines.push(`Arm ${a}: ${REG.length - miss.length} of ${REG.length} battles${miss.length ? ' (missing: ' + miss.join(', ') + ')' : ''}.`);
@@ -166,47 +168,44 @@ jobs:
             const errs = [...got[a].values()].reduce((x, b) => x + (b.errors || []).length, 0);
             lines.push(`Arm ${a}: page errors ${errs}.`);
             if (errs) bad.push(`${a}: ${errs} page errors`);
-          }
-          const fpBad = REG.filter(k => got.main.has(k) && got.off.has(k) && got.main.get(k).fingerprint !== got.off.get(k).fingerprint);
-          lines.push('', `Gate, off = Main fingerprint: ${REG.length - fpBad.length} of ${REG.length} battles match${fpBad.length ? ' (MISMATCH: ' + fpBad.join(', ') + ')' : ''}.`);
-          if (fpBad.length) bad.push('off/main fingerprint mismatch: ' + fpBad.join(', '));
-          for (const k of REG) {
-            const b = got.on.get(k), s = b && b.reports && b.reports['sc001-episodes'];
-            if (!s) continue;
-            const r = s.byRadius['26m'];
-            if (r.inCover + r.inStation + r.died + sum(r.causes) !== r.episodes) bad.push(`on ${k}: SC-001 26 m does not reconcile`);
+            for (const [k, b] of got[a]) {
+              const u = b.reports && b.reports['under-fire-cover'];
+              if (!u) { bad.push(`${a} ${k}: no under-fire-cover report`); continue; }
+              const t = u.total, cs = Object.values(t.byCase || {});
+              if (!cs.length && t.episodes) bad.push(`${a} ${k}: no byCase (old probe?)`);
+              else if (cs.reduce((x, r) => x + r.episodes, 0) !== t.episodes) bad.push(`${a} ${k}: byCase does not reconcile`);
+            }
           }
           const gated = bad.length === 0;
-          lines.push('', gated ? 'All gates passed: every battle present, 0 page errors, off equals Main everywhere.' : 'GATE FAILED, no comparison drawn:\n' + bad.map(x => '- ' + x).join('\n'), '');
-          const out = { gated, bad, perBattle: {}, byType: {} };
+          lines.push('', gated ? 'All gates passed: every battle present, 0 page errors, byCase reconciles.' : 'GATE FAILED, no comparison drawn:\n' + bad.map(x => '- ' + x).join('\n'), '');
+          const out = { gated, bad, byArm: {}, byType: {} };
           if (gated) {
-            const blank = () => ({ battles: 0, usWins: 0, geWins: 0, draws: 0, aliveUs: 0, aliveGe: 0, killsUs: 0, killsGe: 0, sc: { episodes: 0, inCover: 0, inStation: 0, died: 0 }, scSide: {}, ciCounts: {} });
-            const fold = (P, b) => {
-              const o = b.reports.outcome, s = b.reports['sc001-episodes'].byRadius['26m'], ci = b.reports['causal-inaction'] || {};
-              P.battles++; if (o.winner === 'us') P.usWins++; else if (o.winner === 'ge') P.geWins++; else P.draws++;
-              P.aliveUs += o.aliveUs; P.aliveGe += o.aliveGe; P.killsUs += o.killsUs; P.killsGe += o.killsGe;
-              for (const k of ['episodes', 'inCover', 'inStation', 'died']) P.sc[k] += s[k];
-              for (const [f, x] of Object.entries(s.bySide || {})) { const t = (P.scSide[f] = P.scSide[f] || { episodes: 0, inCover: 0, died: 0 }); t.episodes += x.episodes; t.inCover += x.inCover; t.died += x.died; }
-              for (const [c, n] of Object.entries(ci.counts || {})) P.ciCounts[c] = (P.ciCounts[c] || 0) + n;
+            const CASES = ['target', 'incoming', 'belief-slot', 'belief-no-slot', 'no-belief'];
+            const blank = () => ({ episodes: 0, started: 0, inCover: 0, inStation: 0, died: 0, open: 0, noStart: 0, startedBy: {}, noStartCauses: {} });
+            const add = (m, o) => { for (const [k, v] of Object.entries(o || {})) m[k] = (m[k] || 0) + v; };
+            const fold = (A, side, b) => {
+              const t = b.reports['under-fire-cover'], r = side ? (t.bySide || {})[side] : t.total;
+              if (!r) return;
+              add(A.beliefSource, r.beliefSource);
+              for (const [c, x] of Object.entries(r.byCase || {})) {
+                const y = (A.byCase[c] = A.byCase[c] || blank());
+                for (const k of ['episodes', 'started', 'inCover', 'inStation', 'died', 'open', 'noStart']) y[k] += x[k] || 0;
+                add(y.startedBy, x.startedBy); add(y.noStartCauses, x.noStartCauses);
+              }
             };
-            for (const t of TYPES) {
-              out.byType[t] = {};
-              for (const a of ['off', 'on']) { const P = blank(); for (const s of SEEDS) fold(P, got[a].get(t + ':' + s)); out.byType[t][a] = P; }
-              const f = out.byType[t].off, n = out.byType[t].on;
-              lines.push(`### ${t}`, '', '| | off | on |', '|---|---|---|',
-                `| wins us / ge / none | ${f.usWins} / ${f.geWins} / ${f.draws} | ${n.usWins} / ${n.geWins} / ${n.draws} |`,
-                `| alive us / ge | ${f.aliveUs} / ${f.aliveGe} | ${n.aliveUs} / ${n.aliveGe} |`,
-                `| kills us / ge | ${f.killsUs} / ${f.killsGe} | ${n.killsUs} / ${n.killsGe} |`,
-                `| SC-001 26 m in cover / episodes | ${f.sc.inCover} / ${f.sc.episodes} | ${n.sc.inCover} / ${n.sc.episodes} |`,
-                ...['us', 'ge'].map(sd => `| SC-001 26 m ${sd} in cover / episodes | ${(f.scSide[sd] || {}).inCover || 0} / ${(f.scSide[sd] || {}).episodes || 0} | ${(n.scSide[sd] || {}).inCover || 0} / ${(n.scSide[sd] || {}).episodes || 0} |`),
-                '', 'causal-inaction counts, off: ' + JSON.stringify(f.ciCounts), '', 'causal-inaction counts, on: ' + JSON.stringify(n.ciCounts), '');
+            const agg = (a, keys, side) => { const A = { byCase: {}, beliefSource: {} }; for (const k of keys) fold(A, side, got[a].get(k)); return A; };
+            for (const a of ARMS) { out.byArm[a] = { all: agg(a, REG), us: agg(a, REG, 'us'), ge: agg(a, REG, 'ge') }; out.byType[a] = {}; for (const t of TYPES) out.byType[a][t] = agg(a, SEEDS.map(s => t + ':' + s)); }
+            const cell = (A, c) => { const x = A.byCase[c] || blank(); return `${x.episodes} / ${x.started} / ${x.inCover}`; };
+            const table = (title, f, n) => [`### ${title}`, '', 'episodes / started a move / reached cover', '', '| case | off | on |', '|---|---|---|', ...CASES.map(c => `| ${c} | ${cell(f, c)} | ${cell(n, c)} |`), ''];
+            lines.push(...table('All battles', out.byArm.off.all, out.byArm.on.all));
+            lines.push(...table('US', out.byArm.off.us, out.byArm.on.us), ...table('GE', out.byArm.off.ge, out.byArm.on.ge));
+            for (const t of TYPES) lines.push(...table(t, out.byType.off[t], out.byType.on[t]));
+            const top = m => Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => `${k} ${v}`).join(', ');
+            for (const a of ARMS) {
+              const bs = out.byArm[a].all.byCase['belief-slot'] || blank();
+              lines.push(`${a}, belief-slot started by: ${top(bs.startedBy) || 'none'}`, '', `${a}, belief-slot no-start causes: ${top(bs.noStartCauses) || 'none'}`, '');
             }
-            for (const k of REG) {
-              const f = got.off.get(k).reports.outcome, n = got.on.get(k).reports.outcome;
-              out.perBattle[k] = { off: f, on: n };
-            }
-            lines.push('### Per battle (winner, alive us/ge)', '', '| battle | off | on |', '|---|---|---|',
-              ...REG.map(k => { const x = out.perBattle[k]; return `| ${k} | ${x.off.winner || 'none'} ${x.off.aliveUs}/${x.off.aliveGe} | ${x.on.winner || 'none'} ${x.on.aliveUs}/${x.on.aliveGe} |`; }), '');
+            lines.push(`off, belief sources: ${top(out.byArm.off.all.beliefSource)}`, '', `on, belief sources: ${top(out.byArm.on.all.beliefSource)}`, '');
           }
           const md = lines.join('\n');
           fs.writeFileSync('result/pair.md', md + '\n');
