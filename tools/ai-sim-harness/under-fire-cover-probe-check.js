@@ -44,6 +44,16 @@ function consistent(r, label) {
     (r.bySlot['no-slot'] || { episodes: 0 }).episodes,
     label + ': raw bin per no-slot'
   );
+  const cases = Object.values(r.byCase);
+  for (const k of ['episodes', 'started', 'noStart', 'inCover', 'inStation', 'died', 'open'])
+    assert.equal(
+      cases.reduce((a, b) => a + b[k], 0),
+      r[k],
+      label + ': byCase ' + k
+    );
+  cases.forEach(b => assert.equal(sum(b.noStartCauses), b.noStart, label + ': a case reasons each no-start'));
+  cases.forEach(b => assert.equal(sum(b.startedBy), b.started, label + ': a case kinds each start'));
+  assert.equal(sum(r.beliefSource), r.episodes, label + ': one belief source each');
   Object.keys(r.noStartKind).forEach(k => assert.ok(['search-failed', 'pre-gated', 'held'].includes(k), k));
 }
 
@@ -166,9 +176,76 @@ function consistent(r, label) {
     'blind (no trouble) and the two open men'
   );
   assert.deepEqual(r.noSlotRaw, { '15-26m': 3 });
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(r.byCase).map(([k, v]) => [k, v.episodes])),
+    { target: 12, incoming: 1, 'no-belief': 1 },
+    'cases follow take-cover: target first, then his own belief'
+  );
+  assert.deepEqual(r.beliefSource, { target: 12, incoming: 1, none: 1 });
   assert.equal(r.openAtEnd, 0);
   consistent(r, 'stub');
   consistent(rep.bySide.us, 'stub us');
+}
+
+/* 1b. byCase (#1041): with no target, the belief's source and a usable slot against that belief name the case. 'told'
+   and 'seen' have a slot against their belief (x < 50), 'heard' only a slot against a far belief it does not hold, 'odd'
+   holds a source take-cover never reads. Nobody moves. */
+{
+  const beliefs = {
+      told: { source: 'told', x: 10, z: 30 },
+      seen: { source: 'seen', x: 20, z: 30 },
+      heard: { source: 'heard', x: 80, z: 30 },
+      inc: { source: 'incoming', x: 5, z: 30 },
+      odd: { source: 'rumour', x: 5, z: 30 },
+      nan: { source: 'told', x: NaN, z: 30 }
+    },
+    root = {
+      BattleModules: { unitsFor: sim => sim.men },
+      BattleObstacleField: { coverPotentialAt: () => 1 },
+      BattleEngagement: { underFireNow: () => true },
+      SquadAI: { soldierContact: s => beliefs[s.id] || null },
+      BattleCoverPositions: {
+        candidates: (s, sim, t) => (t && t.x < 50 ? [{ distance: 4 }] : []),
+        snapshot: () => []
+      },
+      BattleSquadStability: { controllerBound: { role: () => null } }
+    };
+  new Function('window', PROBE)(root);
+  const P = root.BattleProbes['under-fire-cover'],
+    foe = { dead: false, root: { position: { x: 0, z: 40 } } },
+    men = ['told', 'seen', 'heard', 'inc', 'odd', 'nan', 'blind', 'aimed'].map(id => ({
+      id,
+      faction: 'ge',
+      dead: false,
+      target: id === 'aimed' ? foe : null,
+      root: { position: { x: 0, z: 0 } },
+      eng: { state: 'alert' }
+    })),
+    sim = { time: 0, men };
+  P.start(sim);
+  for (let t = 0; t <= 11; t++) {
+    sim.time = t;
+    P.sample(sim);
+  }
+  const r = P.report(sim).total;
+  assert.deepEqual(Object.fromEntries(Object.entries(r.byCase).map(([k, v]) => [k, v.episodes])), {
+    'belief-slot': 2,
+    'belief-no-slot': 1,
+    incoming: 1,
+    'no-belief': 3,
+    target: 1
+  });
+  assert.deepEqual(r.beliefSource, {
+    told: 1,
+    seen: 1,
+    heard: 1,
+    incoming: 1,
+    rumour: 1,
+    none: 2,
+    target: 1
+  });
+  assert.equal(r.byCase['belief-slot'].noStart, 2, 'nobody moved');
+  consistent(r, 'cases');
 }
 
 /* 2. Squad Skills Lab: the battle ends the same with and without the probe; cover-eligibility, installed second,

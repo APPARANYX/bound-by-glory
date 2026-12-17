@@ -17,7 +17,11 @@
    An episode with no start that ends open or dead (noStart) is given the reason no move began, as sc001-episodes
    names it: search-failed:<class>, pre-gated:<gate>, or held:<what kept take-cover from running> (runDrill's and
    BattleSoldierSkills.select's facts in their order; no-trigger:<state> adds the soldier-skill tick's reason).
-   pinnedShare bins the share of his window's samples in which he was pinned (suppressedUntil ahead). */
+   pinnedShare bins the share of his window's samples in which he was pinned (suppressedUntil ahead).
+   byCase (#1041, Kit's count) splits the episodes by what take-cover could shelter from: 'target'; 'incoming'
+   (his own incoming-fire belief); 'belief-slot' (no target, a told, heard or seen belief from
+   SquadAI.soldierContact, and a usable slot against that belief within 26 m: the men ?coverFromBelief is meant to
+   move); 'belief-no-slot'; 'no-belief' (nothing to shelter from). beliefSource counts the belief's source. */
 (function (root) {
   'use strict';
   var R = 26,
@@ -187,6 +191,20 @@
     if (e.lastSeen) return { p: { x: e.lastSeen.x, z: e.lastSeen.z }, src: 'last-seen' };
     return null;
   }
+  /* The case take-cover sees: a combat target, else his own belief (SquadAI.soldierContact), with the nearest usable
+     slot against a told, heard or seen belief. */
+  function caseOf(s, sim, C) {
+    var t = s.target;
+    if (t && !t.dead && t.root) return { kase: 'target', src: 'target' };
+    var SA = root.SquadAI,
+      k = SA && SA.soldierContact ? SA.soldierContact(s, sim) : null;
+    if (!k || !isFinite(+k.x) || !isFinite(+k.z)) return { kase: 'no-belief', src: 'none' };
+    var src = String(k.source || '?');
+    if (src === 'incoming') return { kase: 'incoming', src: src };
+    if (src !== 'told' && src !== 'heard' && src !== 'seen') return { kase: 'no-belief', src: src };
+    var cands = C && C.candidates ? C.candidates(s, sim, { x: +k.x, z: +k.z }, R) || [] : [];
+    return { kase: cands.length ? 'belief-slot' : 'belief-no-slot', src: src };
+  }
   function slotBin(m) {
     return m == null ? 'no-slot' : m < 5 ? 'slot<5m' : m < 15 ? 'slot5-15m' : 'slot15-26m';
   }
@@ -234,6 +252,8 @@
     b.trouble = {};
     b.bySlot = {};
     b.noSlotRaw = {};
+    b.byCase = {};
+    b.beliefSource = {};
     b.pinnedShare = {};
     b.noStartPinnedShare = {};
     b.notStartedStates = {};
@@ -296,6 +316,11 @@
       bump(r.pinnedShare, pinBin(ep));
       row((r.bySlot[ep.slotBin] = r.bySlot[ep.slotBin] || blankRow()), outcome, started, reason);
       if (ep.slotBin === 'no-slot') bump(r.noSlotRaw, ep.rawBin);
+      var cr = (r.byCase[ep.kase] = r.byCase[ep.kase] || blankRow());
+      row(cr, outcome, started, reason);
+      cr.startedBy = cr.startedBy || {};
+      if (started) bump(cr.startedBy, ep.startKind);
+      bump(r.beliefSource, ep.beliefSrc);
     });
   }
   function stateLabel(s) {
@@ -366,7 +391,8 @@
           near = null;
         for (var j = 0; j < cands.length; j++)
           if (near == null || +cands[j].distance < near) near = +cands[j].distance;
-        var key = String(s.id) + ':' + s.faction;
+        var cs = caseOf(s, sim, C),
+          key = String(s.id) + ':' + s.faction;
         if (!c.menSeen[key]) {
           c.menSeen[key] = true;
           sideOf(s.faction).men++;
@@ -378,6 +404,8 @@
           troubleSrc: th ? th.src : 'none',
           slotBin: slotBin(near),
           rawBin: near == null ? rawBin(nearestRaw(s, sim)) : null,
+          kase: cs.kase,
+          beliefSrc: cs.src,
           samples: 0,
           pinned: 0,
           states: {},
@@ -406,6 +434,9 @@
           r.notStartedStates = top(r.notStartedStates, 12);
           Object.keys(r.bySlot).forEach(function (k) {
             r.bySlot[k].noStartCauses = top(r.bySlot[k].noStartCauses, 10);
+          });
+          Object.keys(r.byCase).forEach(function (k) {
+            r.byCase[k].noStartCauses = top(r.byCase[k].noStartCauses, 10);
           });
         });
       open.forEach(function (ep) {
