@@ -42,6 +42,21 @@
     TURN_MIN = 0.5, // rad/s
     TURN_HOLD = 0.2, // s
     TURN_STEP_M = 0.45, // m of stepping per radian turned
+    /* medicDiagonals (Ivan 2026-12-17, Braid nit 1): the medic's diagonal walks and runs were copies of his
+       straight pistol walk / run (the battle's pistol families are 4-way), so on a diagonal he slid with his legs
+       pointing the wrong way and looked frozen. They are rebaked from the library's pistol arc takes (pistol up,
+       the arc's yaw removed). ?medicDiagonals=0: the straight sheets on the diagonals, as before (the old
+       diagonal files were byte-identical copies of those). */
+    MEDIC_DIAG = !/[?&]medicDiagonals=(0|false|off)(&|$)/i.test(search),
+    /* medicKneel (Ivan 2026-12-17: pistols only for medics): his stand / crouch changes in the pistol pose
+       (the library's Pistol Stand To Kneel / Kneel To Stand), not the rifle's. ?medicKneel=0: the rifle ones. */
+    MEDIC_KNEEL = !/[?&]medicKneel=(0|false|off)(&|$)/i.test(search),
+    /* corpseHold (Ivan 2026-12-17, Braid nit 3): a death sheet loads the first time it is needed, and until it
+       has, the dead man was drawn as the procedural figure (a flash of the old look at most deaths). Now he
+       keeps the last baked frame he showed for up to HOLD_S while it loads. ?corpseHold=0: as before. */
+    CORPSE_HOLD = !/[?&]corpseHold=(0|false|off)(&|$)/i.test(search),
+    HOLD_S = 1.5,
+    HOLD_FRESH = 0.5, // s: the held frame must be from his last moments on his feet
     PRESS_S = 1.9, // the Holding Down press, as long as its clip
     /* ?playerGait=0 restores the old controls, so the renderer goes back to its old reading too: the world's
        body.gait and body.steady (published for the played man) are ignored, and he is drawn from his speed
@@ -56,7 +71,7 @@
       scout: { name: 'scout', base: 'sprites/scout/', rev: 1, a: null, loading: false },
       sergeant: { name: 'sergeant', base: 'sprites/sergeant/', rev: 1, a: null, loading: false },
       gunner: { name: 'gunner', base: 'sprites/gunner/', rev: 1, a: null, loading: false },
-      medic: { name: 'medic', base: 'sprites/medic/', rev: 1, a: null, loading: false }
+      medic: { name: 'medic', base: 'sprites/medic/', rev: 3, a: null, loading: false }
     },
     atlas = null, // the rifleman's atlas (ready(), the gates)
     images = Object.create(null),
@@ -449,6 +464,16 @@
     prone: { off: 0.07, a: 0.42 }
   };
 
+  // The medic's own takes: diagonals (straight sheets with medicDiagonals off) and pistol kneel changes.
+  var DIAG = /^((?:aim-)?walk|run)-(fwd|back)-(left|right)$/;
+  function medicDiag(body, r) {
+    if (body.role !== MEDIC) return r;
+    var d = DIAG.exec(r.name);
+    if (d && !MEDIC_DIAG) return { name: d[1] + (d[2] === 'back' ? '-back' : ''), ch: r.ch };
+    if (MEDIC_KNEEL && (r.name === 'stand-to-crouch' || r.name === 'crouch-to-stand'))
+      return { name: 'pistol-' + r.name, ch: r.ch };
+    return r;
+  }
   /* What a living man shows now: a ready sheet and frame, or null (leave him to the procedural figure). */
   function frameFor(body, now) {
     var fac = FACTION[body.side],
@@ -457,7 +482,7 @@
         ? Object.assign({}, body, { stance: body.stance === 'prone' ? 'prone' : 'crouch', stanceFrom: null })
         : body,
       ch = choose(b, now),
-      r = resolve(fac, ch),
+      r = medicDiag(body, resolve(fac, ch)),
       bk = bookOf(body),
       s = sheet(bk, fac, r.name),
       mul = (body.build || 1) * (cl ? cl.mul : body.inTrench ? TRENCH : 1),
@@ -473,13 +498,21 @@
     }
     if (s) {
       /* The shadow follows the pose: during a stance change, the stance he is nearer to. */
-      var tm = /^(\w+)-to-(\w+)$/.exec(r.name),
+      var tm = /^(?:pistol-)?(\w+)-to-(\w+)$/.exec(r.name),
         st0 = tm ? (r.ch.p < 0.5 ? tm[1] : tm[2]) : b.stance || 'stand';
       var size = tm
         ? sizeOf(tm[1]) + (sizeOf(tm[2]) - sizeOf(tm[1])) * Math.max(0, Math.min(1, r.ch.p))
         : sizeOf(b.stance || 'stand');
       if (ch.hips) s.hips = true;
-      var out = { s: s, k: pick(s.clip, r.ch), facing: facing, mul: base * size, size: size, stance: st0 };
+      var out = {
+        s: s,
+        k: pick(s.clip, r.ch),
+        facing: facing,
+        mul: base * size,
+        size: size,
+        stance: st0,
+        at: now || 0
+      };
       last[body.id] = out;
       return out;
     }
@@ -685,9 +718,30 @@
     var pickD =
         body.fallRoom === 0 ? pool[0] : pool[Math.floor((body.look || 0) * pool.length) % pool.length],
       s = sheet(bk, fac, pickD.name);
-    if (!s) return null;
-    var age = Math.max(0, (now || 0) - (body.diedAt || 0)),
-      p = Math.max(0, Math.min(1, age / (s.clip.duration || 1)));
+    var age = Math.max(0, (now || 0) - (body.diedAt || 0));
+    if (!s) {
+      // corpseHold: his last baked frame while his death sheet loads (it was requested just now).
+      /* Only a frame drawn as he was hit: a man who went down first lay drawn by other painters since, and
+         his last baked frame is the standing man before that (Kit, #1050). */
+      var l = CORPSE_HOLD && last[body.id];
+      if (
+        !l ||
+        age > HOLD_S ||
+        (body.diedAt || 0) - (l.at || 0) > HOLD_FRESH ||
+        (body.downedAt != null && body.downedAt >= (l.at || 0)) // down since that frame, however briefly
+      )
+        return null;
+      return {
+        s: l.s,
+        k: l.k,
+        facing: body.heading || 0,
+        mul: l.mul,
+        was: SH[was] ? was : 'stand',
+        p: 0,
+        stance: was
+      };
+    }
+    var p = Math.max(0, Math.min(1, age / (s.clip.duration || 1)));
     return {
       s: s,
       k: frameOf(s.clip, age),
