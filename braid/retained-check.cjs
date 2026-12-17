@@ -115,7 +115,9 @@ assert.equal(gl.stats(true).p95FrameMs, 32);
 assert.equal(gl.stats().p95FrameMs, 0);
 assert.equal(gl.stats().antialias, true);
 const phone = setup('?webgl=1', true);
-assert(phone.HALF && !phone.stats().antialias);
+// Phones: half-size sheets, antialiasing on (Ivan 2026-12-17); ?webglAA=0 turns it off.
+assert(phone.HALF && phone.stats().antialias);
+assert(!setup('?webgl=1&webglAA=0', true).stats().antialias);
 const full = setup('?webgl=1&webglHalf=0&webglAA=1', true);
 assert(!full.HALF && full.stats().antialias);
 console.log(
