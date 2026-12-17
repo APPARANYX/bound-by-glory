@@ -31,9 +31,23 @@
     FLATTEN = RETAIN && !/[?&]webglScene=0(&|$)/i.test(search),
     SHADERS = RETAIN && !/[?&]webglShaders=0(&|$)/i.test(search),
     touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
-    aaFlag = /[?&]webglAA=(0|1|on|off|true|false)(&|$)/i.exec(search),
-    // Antialiasing on everywhere (Ivan 2026-12-17: the iPhone GPU test showed no cost); ?webglAA=0 turns it off.
-    AA = RETAIN && (aaFlag ? /^(1|on|true)$/i.test(aaFlag[1]) : true),
+    aaFlag = /[?&]webglAA=(0|1|on|off|true|false|fxaa|msaa)(&|$)/i.exec(search),
+    /* Antialiasing on everywhere (Ivan 2026-12-17). Default FXAA: one edge-smoothing pass over the finished
+       picture (Ivan 12-17: soldier and objective rings, text; the desktop GPU test showed multisampling, which
+       smooths every edge as it is drawn, cost half the frame rate on big screens). ?webglAA=msaa is the
+       multisampling of before, ?webglAA=0 turns antialiasing off. */
+    AA_MODE = !RETAIN
+      ? 'off'
+      : !aaFlag
+        ? 'fxaa'
+        : /^(0|off|false)$/i.test(aaFlag[1])
+          ? 'off'
+          : /^msaa$/i.test(aaFlag[1])
+            ? 'msaa'
+            : 'fxaa',
+    AA = AA_MODE !== 'off',
+    MSAA = AA_MODE === 'msaa',
+    FXAA = AA_MODE === 'fxaa',
     halfFlag = /[?&]webglHalf=(0|1|on|off|true|false)(&|$)/i.exec(search),
     HALF = halfFlag ? /^(1|on|true)$/i.test(halfFlag[1]) : touch,
     /* ?webglFx=0: the player view's blurred effects read the scene back to the CPU (readPixels) and run on
@@ -792,6 +806,55 @@
     }`;
   var blurQuad,
     warpQuads = [];
+  /* FXAA (the console version of Lottes' FXAA): finds edges by luminance in a 3x3 cross and blends along
+     them, in one pass. uParams.xy = one pixel in uv. */
+  var fxaaFragment = `
+    in vec2 vUV;
+    uniform sampler2D uTexture;
+    uniform vec4 uParams;
+    out vec4 finalColor;
+    void main() {
+      vec2 px = uParams.xy;
+      vec3 L = vec3(0.299, 0.587, 0.114);
+      vec4 m = texture(uTexture, vUV);
+      float lNW = dot(texture(uTexture, vUV + vec2(-1., -1.) * px).rgb, L);
+      float lNE = dot(texture(uTexture, vUV + vec2(1., -1.) * px).rgb, L);
+      float lSW = dot(texture(uTexture, vUV + vec2(-1., 1.) * px).rgb, L);
+      float lSE = dot(texture(uTexture, vUV + vec2(1., 1.) * px).rgb, L);
+      float lM = dot(m.rgb, L);
+      float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+      float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+      if (lMax - lMin < max(0.0312, lMax * 0.125)) { finalColor = m; return; }
+      vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+      float reduce = max((lNW + lNE + lSW + lSE) * 0.03125, 1. / 128.);
+      float rcp = 1. / (min(abs(dir.x), abs(dir.y)) + reduce);
+      dir = clamp(dir * rcp, vec2(-8.), vec2(8.)) * px;
+      vec4 a = 0.5 * (texture(uTexture, vUV + dir * (1. / 3. - 0.5)) + texture(uTexture, vUV + dir * (2. / 3. - 0.5)));
+      vec4 b = a * 0.5 + 0.25 * (texture(uTexture, vUV - dir * 0.5) + texture(uTexture, vUV + dir * 0.5));
+      float lB = dot(b.rgb, L);
+      finalColor = (lB < lMin || lB > lMax) ? a : b;
+    }`;
+  var fxaaQuad = null,
+    fxaaRt = null;
+  // The frame into a texture, then one FXAA pass onto the screen.
+  function fxaaRender() {
+    if (!fxaaRt) fxaaRt = P.RenderTexture.create({ width: W, height: H });
+    else if (fxaaRt.width !== W || fxaaRt.height !== H) fxaaRt.resize(W, H);
+    app.renderer.render({
+      container: rootC,
+      target: fxaaRt,
+      clear: true,
+      clearColor: [0.055, 0.082, 0.067, 1]
+    });
+    if (!fxaaQuad) {
+      fxaaQuad = quad(fxaaFragment, fxaaRt);
+      fxaaQuad.stage = new P.Container();
+      fxaaQuad.stage.addChild(fxaaQuad);
+    }
+    bindQuad(fxaaQuad, fxaaRt, [1 / W, 1 / H, 0, 0]);
+    fxaaQuad.scale.set(W, H);
+    app.renderer.render(fxaaQuad.stage);
+  }
   function quad(fragment, texture) {
     var shader = P.Shader.from({
       gl: { vertex: quadVertex, fragment: fragment },
@@ -1524,7 +1587,7 @@
           height: Math.max(1, host.height),
           resolution: 1,
           autoDensity: false,
-          antialias: AA,
+          antialias: MSAA,
           backgroundColor: 0x0e1511,
           useBackBuffer: true, // saturation and soft-light (hit feel, weather) read what is under them
           textureGCActive: false, // it would re-upload ground tiles from emptied canvases
@@ -1639,7 +1702,8 @@
     var t0 = performance.now();
     retireRuns();
     if (painters) painters.end();
-    app.renderer.render(rootC);
+    if (FXAA) fxaaRender();
+    else app.renderer.render(rootC);
     timing.render += performance.now() - t0;
     // Release sampler references before the snapshot pool or a resized layer frees its target.
     for (var wq = 0; wq < warps; wq++) warpQuads[wq].shader.resources.uTexture = WHITE.source;
@@ -1778,7 +1842,7 @@
     flattened = false;
   function freezeScene() {
     if (!FLATTEN || !FX || flattened || ctxGL.par !== rootC || !rootC.children.length) return;
-    if (!sceneBase) sceneBase = P.RenderTexture.create({ width: W, height: H, antialias: AA });
+    if (!sceneBase) sceneBase = P.RenderTexture.create({ width: W, height: H, antialias: MSAA });
     else if (sceneBase.width !== W || sceneBase.height !== H) sceneBase.resize(W, H);
     app.renderer.render({
       container: rootC,
@@ -1868,6 +1932,7 @@
         scenePixels: sceneBase ? sceneBase.width * sceneBase.height : 0,
         shaders: SHADERS,
         antialias: AA,
+        aaMode: AA_MODE,
         runs: runs.size,
         reusedSprites: reused,
         unchangedTransforms: unchanged,

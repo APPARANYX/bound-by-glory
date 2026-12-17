@@ -118,6 +118,10 @@ const phone = setup('?webgl=1', true);
 // Phones: half-size sheets, antialiasing on (Ivan 2026-12-17); ?webglAA=0 turns it off.
 assert(phone.HALF && phone.stats().antialias);
 assert(!setup('?webgl=1&webglAA=0', true).stats().antialias);
+// Default antialiasing is one FXAA pass (Ivan 2026-12-17); ?webglAA=msaa is the multisampling of before.
+assert.equal(phone.stats().aaMode, 'fxaa');
+assert.equal(setup('?webgl=1&webglAA=msaa', false).stats().aaMode, 'msaa');
+assert.equal(setup('?webgl=1&webglAA=1', false).stats().aaMode, 'fxaa');
 const full = setup('?webgl=1&webglHalf=0&webglAA=1', true);
 assert(!full.HALF && full.stats().antialias);
 console.log(

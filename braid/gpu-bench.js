@@ -23,10 +23,12 @@
       /^(webgl|webglKtx|webglHalf|webglAA|webglFx|webglSeg|webglRetained|webglScene|webglShaders|webglNative)$/;
   var ARMS = [
     { id: 'canvas2d', label: 'Canvas2D', q: 'webgl=0' },
-    { id: 'pixi-full-aa', label: 'Pixi, full sprites, AA on', q: 'webgl=1&webglHalf=0&webglAA=1' },
+    { id: 'pixi-full-fxaa', label: 'Pixi, full sprites, FXAA', q: 'webgl=1&webglHalf=0&webglAA=fxaa' },
     { id: 'pixi-full-noaa', label: 'Pixi, full sprites, AA off', q: 'webgl=1&webglHalf=0&webglAA=0' },
-    { id: 'pixi-small-aa', label: 'Pixi, small sprites, AA on', q: 'webgl=1&webglHalf=1&webglAA=1' },
-    { id: 'pixi-small-noaa', label: 'Pixi, small sprites, AA off', q: 'webgl=1&webglHalf=1&webglAA=0' }
+    { id: 'pixi-small-fxaa', label: 'Pixi, small sprites, FXAA', q: 'webgl=1&webglHalf=1&webglAA=fxaa' },
+    { id: 'pixi-small-noaa', label: 'Pixi, small sprites, AA off', q: 'webgl=1&webglHalf=1&webglAA=0' },
+    // The multisampling AA of before (Ivan 12-17 swapped it for FXAA), for comparison.
+    { id: 'pixi-small-msaa', label: 'Pixi, small sprites, MSAA', q: 'webgl=1&webglHalf=1&webglAA=msaa' }
   ];
   var SCENES = ['map fit', 'map 8x panning', 'player walking'];
 
@@ -404,7 +406,8 @@
     res.ready = ok;
     if (gl && on) {
       res.half = gl.half;
-      res.antialias = gl.antialias === undefined ? 'n/a (this head has no webglAA)' : gl.antialias;
+      res.antialias =
+        gl.antialias === undefined ? 'n/a (this head has no webglAA)' : gl.aaMode || gl.antialias;
       res.astc = gl.astc;
     }
     if (!ok && on)
