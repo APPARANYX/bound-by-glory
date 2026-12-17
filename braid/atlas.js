@@ -33,6 +33,15 @@
        cross on his helmet; tools/sprite-baker --role medic, the playable set plus his care poses). ?spriteMedic=0:
        the medic as before (procedural). */
     MEDIC_ON = !/[?&]spriteMedic=(0|false|off)(&|$)/i.test(search),
+    /* turnStep (Ivan 2026-12-17): a man turning on the spot, not moving, stepped round with his feet still
+       looked like he floated. Now, standing or crouched, he plays a slow side step toward the way he turns
+       (walk-left / walk-right, crouch-walk-left / -right), its frames driven by the arc his feet cover
+       (TURN_STEP_M per radian); prone he crawls in place. Only while he turns faster than TURN_MIN, held
+       TURN_HOLD after, so a slow drift of his aim stays still. Presentation only. ?turnStep=0: as before. */
+    TURN_STEP = !/[?&]turnStep=(0|false|off)(&|$)/i.test(search),
+    TURN_MIN = 0.5, // rad/s
+    TURN_HOLD = 0.2, // s
+    TURN_STEP_M = 0.45, // m of stepping per radian turned
     PRESS_S = 1.9, // the Holding Down press, as long as its clip
     /* ?playerGait=0 restores the old controls, so the renderer goes back to its old reading too: the world's
        body.gait and body.steady (published for the played man) are ignored, and he is drawn from his speed
@@ -221,6 +230,13 @@
       if (rise && !body.moving && p >= 1 && (p - 1) * dur < RISE_HOLD)
         return { name: tname, p: 0.9999, rise: true };
     }
+    if (TURN_STEP && !body.moving && now != null && !(body.reload > 0) && !(body.flash > 0)) {
+      var tn = turnOf(body, now);
+      if (tn)
+        return stance === 'prone'
+          ? { name: 'prone-crawl', travel: tn.travel }
+          : { name: pre + 'walk-' + (tn.dir > 0 ? 'right' : 'left'), travel: tn.travel };
+    }
     if (body.moving) {
       /* Which way he steps against the way his body faces (heading: the world turns him toward his aim when
          fighting, toward his way otherwise), in eight 45-degree sectors clockwise from forward. A sector is
@@ -294,6 +310,27 @@
       return { name: body.steady ? pre + 'aim' : pre + 'idle', t: now || 0 };
     var aiming = body.aimHeading != null && Math.abs(wrap(body.aimHeading - (body.heading || 0))) < 0.6;
     return { name: aiming ? pre + 'aim' : pre + 'idle', t: now || 0 };
+  }
+  /* turnStep: how fast his drawn facing turns, from one battle tick to the next (a redraw within a tick changes
+     nothing), and the stepping it has covered. Returns { dir: +1 right / -1 left, travel } while he turns. */
+  var turns = Object.create(null);
+  function turnOf(body, now) {
+    var f = body.aimHeading != null ? body.aimHeading : body.heading || 0,
+      st = turns[body.id];
+    if (!st || now < st.t || now - st.t > 1)
+      st = turns[body.id] = { f: f, t: now, trav: 0, until: -1, dir: 1 };
+    else if (now > st.t) {
+      var d = wrap(f - st.f),
+        w = d / (now - st.t);
+      st.trav += Math.abs(d) * TURN_STEP_M;
+      if (Math.abs(w) > TURN_MIN) {
+        st.until = now + TURN_HOLD;
+        st.dir = d > 0 ? 1 : -1;
+      }
+      st.f = f;
+      st.t = now;
+    }
+    return now < st.until ? { dir: st.dir, travel: st.trav } : null;
   }
   function pick(c, ch) {
     if (ch.travel != null) return Math.floor((ch.travel / (c.strideM || 1)) * c.frames) % c.frames;
