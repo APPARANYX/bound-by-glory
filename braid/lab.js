@@ -3238,7 +3238,9 @@
   }
 
   /* playerHud: one DOM line under the top tab, rewritten only when its text changes. Only what the
-     played man knows: his own weapon, rounds, grenades, stance and health, and his own contacts. */
+     played man knows: his own weapon, rounds, grenades, stance, breath, health and bleeding, and his own
+     contacts. Breath is his sprint stamina (world.js breathe): 'blown' at the run gesture's BLOWN, where a
+     sprint drops to a run. */
   var hudEl = null,
     hudText = {};
   function hudClock(t) {
@@ -3270,7 +3272,7 @@
     var played = b === state.a && b.rt.player >= 0 ? b.bodies[b.rt.ext[b.rt.player]] : null;
     hudSet('time', hudClock(b.time) + ' / ' + hudClock(b.duration || 1200) + (b.ended ? ' · ended' : ''));
     if (!played) {
-      ['weapon', 'grenade', 'stance', 'health'].forEach(function (k) {
+      ['weapon', 'grenade', 'stance', 'breath', 'health'].forEach(function (k) {
         hudSet(k, '');
       });
       hudSet('fog', 'fog off · map', 'dim');
@@ -3302,7 +3304,15 @@
             : 'standing';
     hudSet('stance', stance, played.alive && !played.downed ? '' : 'warn');
     var hp = played.alive ? Math.max(0, Math.round((100 * played.hp) / (played.maxHp || 100))) : 0;
-    hudSet('health', '♥ ' + hp + '%', hp < 40 ? 'warn' : '');
+    var breath = played.stamina == null ? 1 : played.stamina,
+      alert = played.alive && !played.downed;
+    hudSet(
+      'breath',
+      !alert ? '' : breath <= 0.02 ? 'blown' : 'breath ' + Math.round(100 * breath) + '%',
+      breath <= 0.02 ? 'warn' : breath < 0.35 ? 'warn dim' : ''
+    );
+    var bleeding = played.alive && (played.bleedMinor || 0) + (played.bleedMajor || 0) > 0;
+    hudSet('health', '♥ ' + hp + '%' + (bleeding ? ' · bleeding' : ''), hp < 40 || bleeding ? 'warn' : '');
     if (fps) {
       var contacts = b.rt.beliefs(played.idx).length;
       hudSet('fog', 'fog on · ' + contacts + (contacts === 1 ? ' contact' : ' contacts'));
