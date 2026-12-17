@@ -30,6 +30,12 @@
     NATIVE = RETAIN && !/[?&]webglNative=0(&|$)/i.test(search),
     FLATTEN = RETAIN && !/[?&]webglScene=0(&|$)/i.test(search),
     SHADERS = RETAIN && !/[?&]webglShaders=0(&|$)/i.test(search),
+    /* webglRadial (Ivan 2026-12-17): radial gradients as Canvas2D draws them. Pixi's own ramp first floods its
+       whole texture with the last stop's colour and lays the gradient over it, so a gradient that runs from
+       clear to a colour (a vignette, an edge marker fading in) came out as a flat tint, and inside a non-zero
+       inner circle showed that colour where Canvas2D paints nothing. Each radial ramp is now painted by a 2D
+       canvas onto a clear texture. ?webglRadial=0: Pixi's ramp, as before. */
+    RADIAL_FIX = !/[?&]webglRadial=(0|off|false)(&|$)/i.test(search),
     touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
     aaFlag = /[?&]webglAA=(0|1|on|off|true|false|fxaa|msaa)(&|$)/i.exec(search),
     /* Antialiasing on everywhere (Ivan 2026-12-17). Default FXAA: one edge-smoothing pass over the finished
@@ -1174,6 +1180,18 @@
       };
     });
     var h = GRAD_SIZE / 2;
+    /* Pixi's own ramp floods its texture with the last stop's colour, which is harmless when that stop is
+       clear (smoke, glows, the hit flash all match Canvas2D): only a ramp ending in colour (a vignette) needs
+       the Canvas2D-painted one, which costs more to make (Kit, #1049). */
+    if (kind === 'R' && RADIAL_FIX && list.length && list[list.length - 1].c[1] > 0) {
+      g = radialRamp(list, ix, iy, ir);
+      if (g) {
+        stats.gradients++;
+        gradCache.set(key, g);
+        trimGradients();
+        return g;
+      }
+    }
     g =
       kind === 'L'
         ? new P.FillGradient({
@@ -1195,6 +1213,10 @@
     g.buildGradient();
     stats.gradients++;
     gradCache.set(key, g);
+    trimGradients();
+    return g;
+  }
+  function trimGradients() {
     if (gradCache.size > 512) {
       var old = gradCache.keys().next().value,
         og = gradCache.get(old);
@@ -1202,6 +1224,44 @@
       // Uses this frame still hold its texture: let it go once the frame has drawn.
       frameFills.push(og);
     }
+  }
+  /* webglRadial: the canonical radial ramp (outer circle filling the 256 px square, inner circle at (ix, iy)
+     and radius ir in units of the outer radius) painted by Canvas2D itself on a clear canvas, so the inside of
+     the inner circle stays clear and the pad beyond the outer circle is the last stop, exactly as Canvas2D.
+     A FillGradient still (the instance's transform places it), with this texture in place of its own; its
+     buildGradient then does nothing. */
+  function radialRamp(list, ix, iy, ir) {
+    if (typeof document === 'undefined') return null;
+    var h = GRAD_SIZE / 2,
+      cv = document.createElement('canvas');
+    cv.width = cv.height = GRAD_SIZE;
+    var c2 = cv.getContext('2d');
+    if (!c2) return null;
+    var rg = c2.createRadialGradient(h + ix * h, h + iy * h, Math.max(0, ir * h), h, h, h);
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i].c;
+      rg.addColorStop(
+        Math.max(0, Math.min(1, list[i].offset)),
+        'rgba(' + ((c[0] >> 16) & 255) + ',' + ((c[0] >> 8) & 255) + ',' + (c[0] & 255) + ',' + c[1] + ')'
+      );
+    }
+    c2.fillStyle = rg;
+    c2.fillRect(0, 0, GRAD_SIZE, GRAD_SIZE);
+    var g = new P.FillGradient({
+      type: 'radial',
+      center: { x: h, y: h },
+      innerRadius: 0,
+      outerCenter: { x: h, y: h },
+      outerRadius: h,
+      colorStops: [
+        { offset: 0, color: 'rgba(0,0,0,0)' },
+        { offset: 1, color: 'rgba(0,0,0,0)' }
+      ],
+      textureSpace: 'global'
+    });
+    g.texture = new P.Texture({ source: new P.CanvasSource({ resource: cv, addressMode: 'clamp-to-edge' }) });
+    g.transform = new P.Matrix();
+    g.buildGradient(); // a no-op now: it builds only when it has no texture
     return g;
   }
   function solidSubs(path) {
