@@ -1177,18 +1177,21 @@
      darker, and no shadow is ever painted over a neighbour's body. */
   var shadowCanvas = null;
   function drawShadows(b, deadList, liveList) {
-    if (!shadowCanvas) shadowCanvas = document.createElement('canvas');
-    if (shadowCanvas.width !== canvas.width || shadowCanvas.height !== canvas.height) {
-      shadowCanvas.width = canvas.width;
-      shadowCanvas.height = canvas.height;
+    if (!ctx.braidGL) {
+      if (!shadowCanvas) shadowCanvas = document.createElement('canvas');
+      if (shadowCanvas.width !== canvas.width || shadowCanvas.height !== canvas.height) {
+        shadowCanvas.width = canvas.width;
+        shadowCanvas.height = canvas.height;
+      }
     }
-    var sc = shadowCanvas.getContext('2d');
+    var sc;
     if (ctx.braidGL) {
       // webgl: the shadows go into a Pixi group shown at the same 0.37 as a whole (no shadow canvas).
       sc = ctx;
       sc.save();
       sc.braidGroup();
     } else {
+      sc = shadowCanvas.getContext('2d');
       sc.setTransform(1, 0, 0, 1, 0, 0);
       sc.clearRect(0, 0, shadowCanvas.width, shadowCanvas.height);
     }
@@ -2500,7 +2503,8 @@
     typeof location !== 'undefined' &&
     /[?&]terrainArt=normandy(&|$)/.test(location.search) &&
     !/[?&]daylight=0(&|$)/.test(location.search);
-  var sunlight = null;
+  var sunlight = null,
+    sunTile = null;
   function makeDaylight() {
     var tile = document.createElement('canvas'),
       size = 512;
@@ -2528,19 +2532,23 @@
       data[k + 3] = Math.round(Math.abs(density) * (shade ? 98 : 32));
     }
     g.putImageData(image, 0, 0);
-    return ctx.createPattern(tile, 'repeat');
+    sunTile = tile;
+    return tile;
   }
   // The view already includes camera rotation and screen pixel ratio. Move
   // only the pattern in metres. No terrain cache invalidation or HUD tint.
   function drawDaylight(time) {
     if (!daylightOn) return;
-    if (!sunlight) sunlight = makeDaylight();
-    if (!sunlight) return;
+    if (!sunTile) makeDaylight();
+    if (!ctx.painters && !sunlight) sunlight = ctx.createPattern(sunTile, 'repeat');
+    if (!ctx.painters && !sunlight) return;
     var span = 416,
       unit = (span * scale) / 512,
       start = xy(0, MAP),
       dx = ((time * 1.65) % span) * scale,
       dy = -((time * 0.62) % span) * scale;
+    if (ctx.painters)
+      return ctx.painters.daylight(ctx, sunTile, start[0], start[1], MAP * scale, span * scale, dx, dy);
     ctx.save();
     ctx.translate(start[0] + dx, start[1] + dy);
     ctx.scale(unit, unit);
@@ -2560,6 +2568,10 @@
   // gain: times each layer's alpha (1 for the mist itself; more for mistAlpha's mask, where 0.46 is the two layers' full sum).
   function drawDriftFog(g, M, gain, layers) {
     layers = layers || FOG_LAYERS;
+    if (g.painters && g.layer) {
+      g.painters.fog(g, cloudTile(), invert(groundMap(M)), performance.now() / 1000, gain || 1, layers);
+      return;
+    }
     var tile = cloudTile(),
       N = tile.width,
       p0 = toScreen(0, 0),

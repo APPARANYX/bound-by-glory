@@ -2,14 +2,9 @@
  * Ivan 2026-12-17: port Braid from Canvas2D to WebGL with KTX2 textures, Pixi as the renderer, every on-screen
  * Canvas2D call mapped to Pixi.
  *
- * How: under ?webgl=1 the lab's draw() gets a Pixi-backed context (ctx()) in place of its Canvas2D one, for the
- * whole frame. It implements the part of the Canvas2D API Braid draws the screen with: transforms and
- * save/restore, globalAlpha, colours, linear and radial gradients, patterns, paths (lines, arcs, ellipses,
- * curves, rects; nonzero and evenodd), fills, strokes with dashes, clip, text, drawImage and the blend modes
- * (lighter, screen, multiply, saturation, soft-light, destination-out...). Each call becomes a pooled Pixi
- * Sprite, Graphics or Text in draw order, rebuilt every frame (immediate mode). The painters are not
- * rewritten: the same code draws, Pixi rasterises. The retained preview keeps sprite runs inside
- * named phases and reuses the painted prefix on scene reads. webglRetained=0 restores the original path.
+ * Native painters receive shared atlas textures and attach their persistent objects in
+ * Lab order. webglNative=0 selects #1043. The context below still serves dynamic paths,
+ * masks, procedural fallbacks and the HUD. webglRetained=0 restores the #1042 path.
  *
  * What stays Canvas2D: painting done once into offscreen canvases (ground tiles, the painted scenery, the
  * procedural figures, the effect masks). Those canvases become textures; a canvas drawn on again is uploaded
@@ -32,6 +27,7 @@
     // ?webglKtx=0: the baked sheets as plain WebP textures (to weigh KTX2 alone).
     KTX = !/[?&]webglKtx=(0|off|false)(&|$)/i.test(search),
     RETAIN = ON && !/[?&]webglRetained=0(&|$)/i.test(search),
+    NATIVE = RETAIN && !/[?&]webglNative=0(&|$)/i.test(search),
     FLATTEN = RETAIN && !/[?&]webglScene=0(&|$)/i.test(search),
     SHADERS = RETAIN && !/[?&]webglShaders=0(&|$)/i.test(search),
     touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
@@ -49,6 +45,20 @@
     KTX_WASM = 'vendor/ktx/libktx.wasm',
     SHEET = /sprites\/(rifleman|scout|sergeant|gunner|medic)\/(us|ge)\/[\w-]+\.webp(\?|$)/;
 
+  var painters = null;
+  function nativeTexture(src, rect) {
+    var entry = entryFor(src);
+    return !entry ? null : rect ? frameTex(entry, rect[0], rect[1], rect[2], rect[3]) : entry.tex;
+  }
+  function nativeAttach(ctx, node) {
+    ctx.place(node);
+    ctx.g = null;
+  }
+  function initPainters() {
+    if (!NATIVE || typeof BraidPixiPainters !== 'function') return;
+    painters = BraidPixiPainters(P, nativeTexture, nativeAttach, quad, bindQuad);
+    ctxGL.painters = painters;
+  }
   var P = null,
     app = null,
     glCanvas = null,
@@ -1534,6 +1544,7 @@
           WHITE = P.Texture.WHITE;
           var gl = app.renderer.gl;
           ctxGL = new Ctx(rootC, null);
+          initPainters();
           var bm = app.renderer.state && app.renderer.state.blendModesMap;
           if (gl && bm) {
             bm['destination-in'] = [gl.ZERO, gl.SRC_ALPHA];
@@ -1587,6 +1598,7 @@
     }
     flattened = false;
     epoch++;
+    if (painters) painters.begin();
     scope = '';
     reused = unchanged = created = passes = warps = 0;
     for (var hi = 0; hi < holdersUsed; hi++) {
@@ -1623,6 +1635,7 @@
     if (!active) return;
     var t0 = performance.now();
     retireRuns();
+    if (painters) painters.end();
     app.renderer.render(rootC);
     timing.render += performance.now() - t0;
     // Release sampler references before the snapshot pool or a resized layer frees its target.
@@ -1665,6 +1678,7 @@
     this.__glLayer = true;
     this.cont = cont; // null: a snapshot, already rendered
     this.ctx = cont ? new Ctx(cont, this) : null;
+    if (this.ctx && painters && SHADERS) this.ctx.painters = painters;
     this.width = 0;
     this.height = 0;
     this.rt = null;
@@ -1845,6 +1859,7 @@
   function report(reset) {
     var n = Math.max(1, timing.n),
       out = {
+        nativePainters: painters ? painters.stats() : null,
         retained: RETAIN,
         sceneCached: flattened,
         scenePixels: sceneBase ? sceneBase.width * sceneBase.height : 0,
