@@ -184,7 +184,17 @@
   }
 
   /* Which clip and frame a living man shows. Null: leave him to the procedural figure. */
+  /* turnStep: the turn baseline follows him only while he could step: any draw that does not sample it (moving,
+     reloading, firing, a stance change, a roll, care) drops it, so a turn made then never steps him once that
+     ends (Kit, #1051). */
+  var turnSampled = false;
   function choose(body, now) {
+    turnSampled = false;
+    var ch = chooseNow(body, now);
+    if (TURN_STEP && !turnSampled) delete turns[body.id];
+    return ch;
+  }
+  function chooseNow(body, now) {
     /* The medic at work (world careActions: treatingAt, treatFrom), still: a short press on a man down first
        (Holding Down, as long as it lasts), then working on him (Working On Device); on a man on his feet he looks
        him over (Kneeling Inspecting). By time from when he began. */
@@ -236,7 +246,7 @@
         return stance === 'prone'
           ? { name: 'prone-crawl', travel: tn.travel }
           : { name: pre + 'walk-' + (tn.dir > 0 ? 'right' : 'left'), travel: tn.travel };
-    } else if (TURN_STEP) delete turns[body.id]; // moving, reloading or firing: a turn made then never steps him once he stops (Kit, #1051)
+    }
     if (body.moving) {
       /* Which way he steps against the way his body faces (heading: the world turns him toward his aim when
          fighting, toward his way otherwise), in eight 45-degree sectors clockwise from forward. A sector is
@@ -315,6 +325,7 @@
      nothing), and the stepping it has covered. Returns { dir: +1 right / -1 left, travel } while he turns. */
   var turns = Object.create(null);
   function turnOf(body, now) {
+    turnSampled = true;
     var f = body.aimHeading != null ? body.aimHeading : body.heading || 0,
       st = turns[body.id];
     if (!st || now < st.t || now - st.t > 1)
