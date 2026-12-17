@@ -639,8 +639,16 @@
   };
   // Keep consecutive sprite runs intact within each painter. A vector, clip or
   // parent change breaks a run, so it cannot move a sprite past its occluder.
-  var runs = new Map(), scope = '', serial = 0, current = null, epoch = 0;
-  var reused = 0, unchanged = 0, created = 0, passes = 0, warps = 0;
+  var runs = new Map(),
+    scope = '',
+    serial = 0,
+    current = null,
+    epoch = 0;
+  var reused = 0,
+    unchanged = 0,
+    created = 0,
+    passes = 0,
+    warps = 0;
   function finishRun() {
     if (!current) return;
     var c = current.group;
@@ -656,7 +664,8 @@
   function retainedSprite(ctx, t, m, alpha, tint) {
     if (!current || current.group.parent !== ctx.par) {
       finishRun();
-      var key = scope + '/' + serial++, run = runs.get(key);
+      var key = scope + '/' + serial++,
+        run = runs.get(key);
       // A repeated phase (e.g. a second view of one actor) must not steal its first draw.
       while (run && run.epoch === epoch) {
         key = scope + '/' + serial++;
@@ -683,8 +692,16 @@
     s.blendMode = BLEND[ctx.gco] || 'normal';
     if (!BLEND[ctx.gco]) miss('gco:' + ctx.gco);
     var old = s.braidMatrix;
-    if (old && old[0] === m[0] && old[1] === m[1] && old[2] === m[2] &&
-        old[3] === m[3] && old[4] === m[4] && old[5] === m[5]) unchanged++;
+    if (
+      old &&
+      old[0] === m[0] &&
+      old[1] === m[1] &&
+      old[2] === m[2] &&
+      old[3] === m[3] &&
+      old[4] === m[4] &&
+      old[5] === m[5]
+    )
+      unchanged++;
     else {
       if (!pixMat) pixMat = new P.Matrix();
       pixMat.set(m[0], m[1], m[2], m[3], m[4], m[5]);
@@ -760,7 +777,8 @@
       if (any(lessThan(uv,vec2(0.))) || any(greaterThan(uv,vec2(1.)))) discard;
       finalColor = texture(uTexture,uv);
     }`;
-  var blurQuad, warpQuads = [];
+  var blurQuad,
+    warpQuads = [];
   function quad(fragment, texture) {
     var shader = P.Shader.from({
       gl: { vertex: quadVertex, fragment: fragment },
@@ -790,7 +808,7 @@
     }
     bindQuad(blurQuad, tex, [dx / src.width, dy / src.height, taps, 0]);
     blurQuad.scale.set(dst.width, dst.height);
-    app.renderer.render({ container: blurQuad.stage, target: dst.rt, clear: true, clearColor: [0,0,0,0] });
+    app.renderer.render({ container: blurQuad.stage, target: dst.rt, clear: true, clearColor: [0, 0, 0, 0] });
     dst.dirty = false;
     stats.layerRenders++;
     passes++;
@@ -1712,14 +1730,17 @@
   // Freeze the already painted prefix once on the first scene read. Subsequent
   // effects and final presentation see the same pixels in the same order.
   // Never flatten inside a clip/group, or sample the current render target.
-  var sceneBase = null, flattened = false;
+  var sceneBase = null,
+    flattened = false;
   function freezeScene() {
     if (!FLATTEN || !FX || flattened || ctxGL.par !== rootC || !rootC.children.length) return;
-    if (!sceneBase)
-      sceneBase = P.RenderTexture.create({ width: W, height: H, antialias: AA });
+    if (!sceneBase) sceneBase = P.RenderTexture.create({ width: W, height: H, antialias: AA });
     else if (sceneBase.width !== W || sceneBase.height !== H) sceneBase.resize(W, H);
     app.renderer.render({
-      container: rootC, target: sceneBase, clear: true, clearColor: [0.055, 0.082, 0.067, 1]
+      container: rootC,
+      target: sceneBase,
+      clear: true,
+      clearColor: [0.055, 0.082, 0.067, 1]
     });
     rootC.removeChildren();
     var base = take('sprite');
@@ -1776,7 +1797,8 @@
 
   /* Draw and frame times, both flag states (lab.js frame()). */
   // Rolling interval window, sorted only when stats are requested.
-  var intervals = new Float32Array(4096), samples = 0;
+  var intervals = new Float32Array(4096),
+    samples = 0;
   function percentile(q) {
     if (!samples) return 0;
     var sorted = intervals.slice(0, Math.min(samples, intervals.length)).sort();

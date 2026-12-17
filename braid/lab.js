@@ -2095,7 +2095,8 @@
       sh = Math.min(canvas.height, y0 + n) - sy;
     if (sw <= 0 || sh <= 0) return;
     var src = sceneSrc(spotCanvas, g, x0, y0, n, sx, sy, sw, sh);
-    if (GL && GL.shaderWarp(src, cx, cy, R, [a, t, 0, 0], [R / n, SPOT_BULGE, SPOT_RIPPLE, SPOT_RINGS])) return;
+    if (GL && GL.shaderWarp(src, cx, cy, R, [a, t, 0, 0], [R / n, SPOT_BULGE, SPOT_RIPPLE, SPOT_RINGS]))
+      return;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (var i = 0; i < SPOT_RINGS; i++) {

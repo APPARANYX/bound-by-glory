@@ -3,9 +3,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const read = file => fs.readFileSync(__dirname + '/' + file, 'utf8');
 const P = Function(read('vendor/pixi-braid.min.js') + '\nreturn PIXI;')();
-P.DOMAdapter.set({ ...P.DOMAdapter.get(), createCanvas: () => ({getContext: () => null}) });
+P.DOMAdapter.set({ ...P.DOMAdapter.get(), createCanvas: () => ({ getContext: () => null }) });
 function setup(search) {
-  const source = read('gl-layer.js').replace('    ON: ON,', `
+  const source = read('gl-layer.js').replace(
+    '    ON: ON,',
+    `
     mount: function (pixi, renderer) {
       P = pixi;
       app = { renderer };
@@ -17,13 +19,20 @@ function setup(search) {
       ctxGL = new Ctx(rootC, null);
       return rootC;
     },
-    ON: ON,`);
-  const mod = {exports:{}};
-  Function('module', 'location', source)(mod, {search});
+    ON: ON,`
+  );
+  const mod = { exports: {} };
+  Function('module', 'location', source)(mod, { search });
   return mod.exports;
 }
-const gl = setup('?webgl=1'), draws = [];
-const root = gl.mount(P, {resize() {}, render(o) {draws.push(o.container || o);}});
+const gl = setup('?webgl=1'),
+  draws = [];
+const root = gl.mount(P, {
+  resize() {},
+  render(o) {
+    draws.push(o.container || o);
+  }
+});
 const c = gl.ctx();
 assert.equal(setup('').ON, false);
 assert.equal(setup('?webgl=0').ON, false);
@@ -32,10 +41,11 @@ assert.equal(setup('?webgl=1&webglRetained=0').stats().shaders, false);
 assert.equal(gl.HALF, false);
 function actor(id, x) {
   c.braidPhase('actor:' + id);
-  return c.sprite(P.Texture.WHITE, [1,0,0,1,x,1], 1);
+  return c.sprite(P.Texture.WHITE, [1, 0, 0, 1, x, 1], 1);
 }
 gl.begin();
-const a = actor(1, 3), b = actor(2, 4);
+const a = actor(1, 3),
+  b = actor(2, 4);
 gl.end();
 gl.begin();
 assert.equal(b, actor(2, 5));
@@ -48,37 +58,45 @@ assert.equal(gl.stats().reusedSprites, 2);
 gl.begin();
 actor(1, 4);
 c.braidPhase('ground');
-c.fillRect(0,0,1,1);
-c.fillRect(1,0,1,1);
+c.fillRect(0, 0, 1, 1);
+c.fillRect(1, 0, 1, 1);
 gl.end();
 assert(b.destroyed);
 gl.begin();
 c.braidPhase('ground');
-c.fillRect(0,0,1,1);
+c.fillRect(0, 0, 1, 1);
 const ground = root.children[0];
-const snap = gl.snapshot(1,0,0,32,32);
+const snap = gl.snapshot(1, 0, 0, 32, 32);
 assert.equal(ground.children.length, 1);
 assert.equal(gl.stats().sceneCached, true);
 const base = root.children[0];
-gl.snapshot(1,1,1,32,32);
-assert.equal(root.children[0],base);
-assert.equal(gl.stats().scenePixels,4096);
-const tmp = gl.layer('tmp',32,32), out = gl.layer('out',32,32);
-assert(gl.shaderBlur(snap,tmp,out,3));
-assert.equal(out.dirty,false);
-assert(gl.shaderWarp(snap,12,14,16,[0.3,0.5,0.2,1],[0.5,0,0,0]));
-assert(gl.shaderWarp(snap,16,17,16,[0.5,1,0,0],[0.5,1.1,0.18,12]));
-assert.notEqual(root.children[1],root.children[2]);
-assert.equal(root.children[1].shader.resources.uTexture,snap.rt.source);
+gl.snapshot(1, 1, 1, 32, 32);
+assert.equal(root.children[0], base);
+assert.equal(gl.stats().scenePixels, 4096);
+const tmp = gl.layer('tmp', 32, 32),
+  out = gl.layer('out', 32, 32);
+assert(gl.shaderBlur(snap, tmp, out, 3));
+assert.equal(out.dirty, false);
+assert(gl.shaderWarp(snap, 12, 14, 16, [0.3, 0.5, 0.2, 1], [0.5, 0, 0, 0]));
+assert(gl.shaderWarp(snap, 16, 17, 16, [0.5, 1, 0, 0], [0.5, 1.1, 0.18, 12]));
+assert.notEqual(root.children[1], root.children[2]);
+assert.equal(root.children[1].shader.resources.uTexture, snap.rt.source);
 gl.end();
-assert.equal(gl.stats().warpPasses,2);
-assert.equal(gl.stats().blurPasses,2);
-for (let i=0;i<2;i++) {gl.begin(); gl.end();}
-assert.equal(gl.stats().snapshotTextures,0);
-assert.equal(gl.stats().runs,0);
-assert.equal(gl.stats().scenePixels,0);
-[10,20,36,68].forEach(t=>gl.time(1,t));
-assert.equal(gl.stats().medianFrameMs,16);
-assert.equal(gl.stats(true).p95FrameMs,32);
-assert.equal(gl.stats().p95FrameMs,0);
-console.log('PASS Pixi',P.VERSION,'retention, ordering, retirement, shaders, snapshot cleanup, timing and flags');
+assert.equal(gl.stats().warpPasses, 2);
+assert.equal(gl.stats().blurPasses, 2);
+for (let i = 0; i < 2; i++) {
+  gl.begin();
+  gl.end();
+}
+assert.equal(gl.stats().snapshotTextures, 0);
+assert.equal(gl.stats().runs, 0);
+assert.equal(gl.stats().scenePixels, 0);
+[10, 20, 36, 68].forEach(t => gl.time(1, t));
+assert.equal(gl.stats().medianFrameMs, 16);
+assert.equal(gl.stats(true).p95FrameMs, 32);
+assert.equal(gl.stats().p95FrameMs, 0);
+console.log(
+  'PASS Pixi',
+  P.VERSION,
+  'retention, ordering, retirement, shaders, snapshot cleanup, timing and flags'
+);

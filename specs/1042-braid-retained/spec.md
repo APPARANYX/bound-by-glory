@@ -1,13 +1,13 @@
 # BRAID retained rendering preview
 **Status**: Active
 
-## US1 — Play a soldier and inspect the same battle on the map
+### User Story 1 — Play a soldier and inspect the same battle on the map
 **Owner (layer and capability)**: BRAID Lab presentation, Astra. Simulation, visibility decisions, timing and art assets remain unchanged.
 **Requirements**: FR-001, FR-002, FR-003
 
-- FR-001 Keep visible ground, scenery and actor sprite groups across frames. Respect occlusion, fog, removal and painter order.
-- FR-002 Execute blur and radial distortion on the GPU with bounded reuse. Keep independent controls for effects, resolution and rollback.
-- FR-003 Preserve Canvas2D by default. Offer full-size soldiers and antialiasing on the WebGL preview and report timings and counts.
+- **FR-001** Keep visible ground, scenery and actor sprite groups across frames. Respect occlusion, fog, removal and painter order.
+- **FR-002** Execute blur and radial distortion on the GPU with bounded reuse. Keep independent controls for effects, resolution and rollback.
+- **FR-003** Preserve Canvas2D by default. Offer full-size soldiers and antialiasing on the WebGL preview and report timings and counts.
 
 ## Acceptance Evidence
 - SC-001 Regression and equivalence. Verify reuse and removal offline, compare paired map and player captures including fog edges, corpses, crops, roofs and blasts.
