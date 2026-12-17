@@ -324,6 +324,14 @@
        the viewport's edge in one of 8 directions toward the shooter.
        Presentation only. ?hitFeel=0: none of it. */
     HIT_FEEL = !/[?&]hitFeel=(0|false|off)(&|$)/i.test(location.search),
+    /* smokeOver (Ivan, 2026-12-17): smoke-grenade smoke is drawn over the
+       men and bodies in it (they were drawn on top of it), under the
+       markers over men down and the HUD. His own man in smoke is drawn
+       again through it at OWN_IN_SMOKE so he is never lost. Drawing only:
+       smoke already blocks sight in the battle. ?smokeOver=0: smoke under
+       the men, as before. */
+    SMOKE_OVER = !/[?&]smokeOver=(0|false|off)(&|$)/i.test(location.search),
+    OWN_IN_SMOKE = 0.55,
     NEAR_MISS = 3, // m (world.js: an enemy within 3 m of a round's path is pinned)
     // beliefWarp: enemies he believes in but cannot see show as the warp, not a red ring and "?".
     BELIEF_WARP = !/[?&]beliefWarp=(0|false|off)(&|$)/i.test(location.search),
@@ -1333,6 +1341,88 @@
       ctx = labCtx;
     }
   }
+  /* Smoke: a cluster of overlapping puffs that grows from the canister,
+     drifts with the wind and thins out at the end. */
+  function drawSmokes(b) {
+    for (var si = 0; si < b.smokes.length; si++) {
+      var sm = b.smokes[si];
+      var sp = xy(sm.x, sm.z),
+        build = Math.min(1, (sm.age || 99) / 6.5),
+        fade = Math.min(1, sm.life / 8),
+        alpha = 0.62 * Math.min(1, 0.35 + build) * fade,
+        R = sm.r * scale;
+      for (var pf = 0; pf < 7; pf++) {
+        var ang = pf * 2.39996 + si,
+          rr = pf === 0 ? 0 : R * (0.35 + 0.08 * (pf % 3)),
+          px = sp[0] + Math.cos(ang + (sm.age || 0) * 0.05) * rr,
+          py = sp[1] + Math.sin(ang + (sm.age || 0) * 0.05) * rr,
+          pr = R * (pf === 0 ? 0.75 : 0.55);
+        var grd = ctx.createRadialGradient(px, py, pr * 0.1, px, py, Math.max(1, pr));
+        grd.addColorStop(0, 'rgba(214,217,208,' + alpha.toFixed(3) + ')');
+        grd.addColorStop(0.7, 'rgba(196,200,190,' + (alpha * 0.7).toFixed(3) + ')');
+        grd.addColorStop(1, 'rgba(190,195,185,0)');
+        ctx.fillStyle = grd;
+        ctx.beginPath();
+        ctx.arc(px, py, Math.max(1, pr), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // The marks over a live man: over a man down, and his health bar.
+  function drawManMarks(b, item, clean) {
+    if (clean) return;
+    var body = item.body,
+      bp = item.p;
+    if (body.downed) {
+      /* Over a man down: a red X while he waits for help (blinking), a
+         white cross once he is dressed, and the medic's progress. Never
+         a red cross: that emblem is protected. */
+      var mk = Math.max(3, Math.min(6, 0.9 * scale)),
+        my = bp[1] - Math.max(9, 1.6 * scale);
+      if (!body.stabilized && body.treatT > 0) {
+        ctx.strokeStyle = '#f1efe6';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(bp[0], my, mk + 2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, body.treatT / 8));
+        ctx.stroke();
+      }
+      if (body.stabilized) {
+        ctx.fillStyle = '#f1efe6';
+        ctx.fillRect(bp[0] - mk, my - mk / 3, mk * 2, (mk * 2) / 3);
+        ctx.fillRect(bp[0] - mk / 3, my - mk, (mk * 2) / 3, mk * 2);
+      } else if (Math.floor(b.time * 2) % 2 === 0) {
+        var xk = mk * 0.8;
+        ctx.save();
+        ctx.strokeStyle = '#d23a2f';
+        ctx.lineWidth = Math.max(2, (mk * 2) / 3);
+        ctx.lineCap = 'butt';
+        ctx.beginPath();
+        ctx.moveTo(bp[0] - xk, my - xk);
+        ctx.lineTo(bp[0] + xk, my + xk);
+        ctx.moveTo(bp[0] + xk, my - xk);
+        ctx.lineTo(bp[0] - xk, my + xk);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    if (body.hp < 70 && !(fps && body.side !== fps.m.side)) {
+      ctx.fillStyle = '#3a2020';
+      ctx.fillRect(bp[0] - 7, bp[1] + 11, 14, 2);
+      ctx.fillStyle = '#e6b36a';
+      ctx.fillRect(bp[0] - 7, bp[1] + 11, 14 * Math.max(0, body.hp / (body.maxHp || 100)), 2);
+    }
+  }
+
+  // smokeOver: his own man inside a smoke cloud, drawn again faintly through it.
+  function inSmoke(b, x, z) {
+    for (var i = 0; i < b.smokes.length; i++) {
+      var sm = b.smokes[i];
+      if ((sm.x - x) * (sm.x - x) + (sm.z - z) * (sm.z - z) < sm.r * sm.r) return true;
+    }
+    return false;
+  }
+
   function drawFrame(b) {
     var clean = document.documentElement.classList.contains('clean-screen');
     var view = playerCamera(b);
@@ -1654,31 +1744,7 @@
       }
     }
 
-    /* Smoke: a cluster of overlapping puffs that grows from the canister,
-       drifts with the wind and thins out at the end. */
-    for (var si = 0; si < b.smokes.length; si++) {
-      var sm = b.smokes[si];
-      var sp = xy(sm.x, sm.z),
-        build = Math.min(1, (sm.age || 99) / 6.5),
-        fade = Math.min(1, sm.life / 8),
-        alpha = 0.62 * Math.min(1, 0.35 + build) * fade,
-        R = sm.r * scale;
-      for (var pf = 0; pf < 7; pf++) {
-        var ang = pf * 2.39996 + si,
-          rr = pf === 0 ? 0 : R * (0.35 + 0.08 * (pf % 3)),
-          px = sp[0] + Math.cos(ang + (sm.age || 0) * 0.05) * rr,
-          py = sp[1] + Math.sin(ang + (sm.age || 0) * 0.05) * rr,
-          pr = R * (pf === 0 ? 0.75 : 0.55);
-        var grd = ctx.createRadialGradient(px, py, pr * 0.1, px, py, Math.max(1, pr));
-        grd.addColorStop(0, 'rgba(214,217,208,' + alpha.toFixed(3) + ')');
-        grd.addColorStop(0.7, 'rgba(196,200,190,' + (alpha * 0.7).toFixed(3) + ')');
-        grd.addColorStop(1, 'rgba(190,195,185,0)');
-        ctx.fillStyle = grd;
-        ctx.beginPath();
-        ctx.arc(px, py, Math.max(1, pr), 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
+    if (!SMOKE_OVER) drawSmokes(b);
 
     var selected = clean ? null : state.selected;
     var selectedIdx = selected ? b.rt.idOf(selected) : -1;
@@ -1754,45 +1820,22 @@
       if (made > 0) BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
       if (ctx.braidPhase) ctx.braidPhase('');
       ctx.globalAlpha = 1;
-      if (clean) continue;
-      if (body.downed) {
-        /* Over a man down: a red X while he waits for help (blinking), a
-           white cross once he is dressed, and the medic's progress. Never
-           a red cross: that emblem is protected. */
-        var mk = Math.max(3, Math.min(6, 0.9 * scale)),
-          my = bp[1] - Math.max(9, 1.6 * scale);
-        if (!body.stabilized && body.treatT > 0) {
-          ctx.strokeStyle = '#f1efe6';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(bp[0], my, mk + 2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, body.treatT / 8));
-          ctx.stroke();
-        }
-        if (body.stabilized) {
-          ctx.fillStyle = '#f1efe6';
-          ctx.fillRect(bp[0] - mk, my - mk / 3, mk * 2, (mk * 2) / 3);
-          ctx.fillRect(bp[0] - mk / 3, my - mk, (mk * 2) / 3, mk * 2);
-        } else if (Math.floor(b.time * 2) % 2 === 0) {
-          var xk = mk * 0.8;
-          ctx.save();
-          ctx.strokeStyle = '#d23a2f';
-          ctx.lineWidth = Math.max(2, (mk * 2) / 3);
-          ctx.lineCap = 'butt';
-          ctx.beginPath();
-          ctx.moveTo(bp[0] - xk, my - xk);
-          ctx.lineTo(bp[0] + xk, my + xk);
-          ctx.moveTo(bp[0] + xk, my - xk);
-          ctx.lineTo(bp[0] - xk, my + xk);
-          ctx.stroke();
-          ctx.restore();
-        }
+      if (!SMOKE_OVER) drawManMarks(b, liveList[n], clean);
+    }
+    if (SMOKE_OVER) {
+      if (ctx.braidPhase) ctx.braidPhase('smoke');
+      drawSmokes(b);
+      if (ctx.braidPhase) ctx.braidPhase('');
+      for (var on = 0; fps && b.smokes.length && on < liveList.length; on++) {
+        var own = liveList[on];
+        if (own.body !== fps.m || !inSmoke(b, own.pose.x, own.pose.z)) continue;
+        ctx.globalAlpha = OWN_IN_SMOKE;
+        if (ctx.braidPhase) ctx.braidPhase('ownInSmoke');
+        BraidSprites.draw(ctx, own.pose, own.p[0], own.p[1], scale, false, b.time, 'body');
+        if (ctx.braidPhase) ctx.braidPhase('');
+        ctx.globalAlpha = 1;
       }
-      if (body.hp < 70 && !(fps && body.side !== fps.m.side)) {
-        ctx.fillStyle = '#3a2020';
-        ctx.fillRect(bp[0] - 7, bp[1] + 11, 14, 2);
-        ctx.fillStyle = '#e6b36a';
-        ctx.fillRect(bp[0] - 7, bp[1] + 11, 14 * Math.max(0, body.hp / (body.maxHp || 100)), 2);
-      }
+      for (var mn = 0; mn < liveList.length; mn++) drawManMarks(b, liveList[mn], clean);
     }
     if (ctx.braidPhase) ctx.braidPhase('');
     if (fps && FOG_SHADE) drawFogShade(b);
