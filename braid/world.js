@@ -116,6 +116,13 @@
          docs/reference/TUNABLES.md. */
         MEDIC_RANGE = MEDIC_PROTECT && opts.medicRange !== false,
         MEDIC_RANGE_M = opts.medicRangeM > 0 ? +opts.medicRangeM : 50,
+        /* downedMedicSight:false (Lab ?downedMedicSight=0): a man lying down was never in anyone's sight record,
+         so a medic first seen lying wounded could not be made out, and the finish-off scan fired at him (#1056,
+         Village seed 5 at 520.4 s). On: an enemy lying down that a soldier can see, by the same sight rule as a
+         man on his feet (range for a prone man, focus cone, line of sight), goes into a sight record of his own
+         (sightDown). spares reads it for a man lying down, and aimed fire at any man lying down waits until he
+         has made him out, as aimed fire at a man on his feet does. Nothing else reads it. */
+        DOWNED_SIGHT = MEDIC_PROTECT && opts.downedMedicSight !== false,
         MEDIC_REGAIN_M = MEDIC_RANGE_M - 5,
         /* medicRoute:false: a medic takes the direct way to a man down, at a
          walk when nobody is shooting. On: he runs, and on a way planned to
@@ -309,6 +316,7 @@
        his task's direction. On: also cover back over the ground he made in
        the last 4-8 s (his own track), on any task but a withdrawal. */
       rt.flags.trackBack = opts.trackBack !== false;
+      rt.flags.downedMedicSight = DOWNED_SIGHT; // read-only, for the Lab and checks
       /* settleSafe:false: a man lying down shuffles clear of a wall (settleProne)
        even into a live friendly grenade's 13 m. On: not into it. */
       var SETTLE_SAFE = opts.settleSafe !== false;
@@ -806,14 +814,22 @@
           if (!o || !o.protectedMedic || o.medicOut || o.side === (bodyAt(i) || {}).side) return false;
           var me = bodyAt(i);
           if (!me) return false;
-          if (!SIGHT_REACT) return !!(me.visible && me.visible.has(sub));
-          var s = rt.sight[i];
-          if (!s) return false;
-          if (s.known.has(sub)) return true;
-          var from = s.from.get(sub),
-            last = s.last.get(sub);
-          return from != null && last != null && last - from >= sightDelay(me, sub) - 1e-9;
+          if (!SIGHT_REACT)
+            return !!(
+              (me.visible && me.visible.has(sub)) ||
+              (DOWNED_SIGHT && o.downed && me.visibleDown && me.visibleDown.has(sub))
+            );
+          if (madeOut(rt.sight[i], me, sub)) return true;
+          // downedMedicSight: or made out lying down (his sighting of him on the ground).
+          return DOWNED_SIGHT && o.downed && madeOut(sightDown[i], me, sub);
         };
+      function madeOut(s, me, sub) {
+        if (!s) return false;
+        if (s.known.has(sub)) return true;
+        var from = s.from.get(sub),
+          last = s.last.get(sub);
+        return from != null && last != null && last - from >= sightDelay(me, sub) - 1e-9;
+      }
       rt.adapter.postSees = function (x, z, tx, tz) {
         return terrain.los(x, z, tx, tz, terrain.eye(x, z, 'stand'), 1.55);
       };
@@ -1526,7 +1542,8 @@
           var visible = [];
           var friends = [];
           var downEnemy = null,
-            downD = 25;
+            downD = 25,
+            visibleDown = DOWNED_SIGHT ? [] : null;
           for (var c = 0; c < all.length; c++) {
             var o = all[c];
             if (o === b) continue;
@@ -1534,6 +1551,18 @@
             // unless FINISH_OFF: then the nearest enemy he sees lying within
             // 25 m, in his field of view.
             if (o.downed) {
+              // downedMedicSight: an enemy lying down he can see, by the rule for a prone man on his feet.
+              if (visibleDown && o.side !== b.side) {
+                var dv = dist(b.x, b.z, o.x, o.z);
+                if (
+                  dv <= 112 * 0.5 &&
+                  (dv <= 12 ||
+                    ((o.x - b.x) * Math.sin(b.heading) + (o.z - b.z) * Math.cos(b.heading)) / (dv || 1) >=
+                      focusCos(b)) &&
+                  los(b.x, b.z, o.x, o.z, b.stance, 'prone')
+                )
+                  visibleDown.push(o.idx);
+              }
               if (FINISH_OFF && o.side !== b.side && b.role !== ROLE.medic) {
                 var dd0 = dist(b.x, b.z, o.x, o.z);
                 if (dd0 < downD) {
@@ -1599,6 +1628,7 @@
             })
           );
           b.downSeen = downEnemy ? downEnemy.sub : -1;
+          if (visibleDown) b.visibleDown = new Set(visibleDown);
           if (SIGHT_REACT) sighting(b);
         }
       }
@@ -2119,10 +2149,19 @@
         SIGHT_REACT_S = 0.7 * SIGHT_SCALE, // s: the main game's rifleman recognition (engagement.js REACT), scaled
         SIGHT_PREWARNED = 0.55, // engagement.js PREWARNED_REACT
         SIGHT_LOST = 1; // s out of his sight that makes the next sighting a fresh one
+      var sightDown = []; // downedMedicSight: per soldier, his sight record of enemies lying down
       function sighting(b) {
         var s = rt.sight[b.idx];
         if (!s) s = rt.sight[b.idx] = { from: new Map(), last: new Map(), known: new Set() };
-        b.visible.forEach(function (v) {
+        noteSeen(s, b.visible);
+        if (b.visibleDown) {
+          var sd = sightDown[b.idx];
+          if (!sd) sd = sightDown[b.idx] = { from: new Map(), last: new Map(), known: new Set() };
+          noteSeen(sd, b.visibleDown);
+        }
+      }
+      function noteSeen(s, seen) {
+        seen.forEach(function (v) {
           var last = s.last.get(v);
           if (last == null || last < time - SIGHT_LOST - 1e-9) {
             if (last != null) s.known.add(v);
@@ -2312,6 +2351,17 @@
             SIGHT_REACT &&
             !target.downed &&
             time - rt.sight[b.idx].from.get(target.idx) < sightDelay(b, target.idx) - 1e-9
+          )
+            return;
+          /* downedMedicSight: the same for a man lying down: he makes him out before he aims, whoever he is (the
+             role is what making him out tells him, so the wait cannot depend on it). A protected medic he has
+             made out is then spared, above. */
+          if (
+            DOWNED_SIGHT &&
+            SIGHT_REACT &&
+            target.downed &&
+            !madeOut(sightDown[b.idx], b, target.idx) &&
+            !madeOut(rt.sight[b.idx], b, target.idx)
           )
             return;
           if (Math.abs(angleDiff(b.heading, Math.atan2(target.x - b.x, target.z - b.z))) > 0.2) return;
