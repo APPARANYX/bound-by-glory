@@ -63,6 +63,7 @@ function lieDown(b, m) {
 function scene(opts) {
   opts = opts || {};
   const shots = [];
+  let vic = null;
   const b = W.createBattle(
     Object.assign(
       {
@@ -72,16 +73,20 @@ function scene(opts) {
         enemySquads: 1,
         perSquad: 5,
         duration: 600,
-        onShot: (sh, t) => t && t.role === 4 && shots.push({ t: b.time, from: sh.id })
+        onShot: (sh, t) => t && t === vic && shots.push({ t: b.time, from: sh.id })
       },
       opts.world || {}
     )
   );
   for (let k = 0; k < 3; k++) b.step();
   const all = men(b),
-    med = all.find(m => m.side === 0 && m.role === 4),
     foe = all.find(m => m.side === 1 && m.role === 0),
-    mate = all.find(m => m.side === 0 && m.role === 0);
+    mate = all.find(m => m.side === 0 && m.role === 0),
+    // opts.rifleman: another US soldier (not a medic) lies there instead of the medic (same setup, same ticks).
+    med = opts.rifleman
+      ? all.find(m => m.side === 0 && m.role !== 4 && m !== mate)
+      : all.find(m => m.side === 0 && m.role === 4);
+  vic = med;
   const s = opts.spot || openSpot(b),
     gap = opts.gap || 10,
     toward = Math.atan2(0, -1);
@@ -185,45 +190,28 @@ check('50 m rule: a medic out of range is not spared lying down', () => {
   assert.equal(r.spares, false);
   assert.ok(r.shots > 0);
 });
-check('a rifleman lying wounded is finished off at the same tick as before', () => {
-  const run = opts => {
-    const shots = [];
-    const b = W.createBattle(
-      Object.assign(
-        {
-          seed: 7,
-          scenario: 'duel',
-          squads: 1,
-          enemySquads: 1,
-          perSquad: 5,
-          duration: 600,
-          onShot: (sh, t) => t && t.side === 0 && shots.push(+b.time.toFixed(2))
-        },
-        opts
-      )
-    );
-    for (let k = 0; k < 3; k++) b.step();
-    const all = men(b),
-      vic = all.find(m => m.side === 0 && m.role === 0),
-      foe = all.find(m => m.side === 1 && m.role === 0),
-      s = openSpot(b);
-    all.forEach(
-      (m, k) => m !== vic && m !== foe && place(b, m, m.side ? 470 - k * 3 : 30 + k * 3, m.side ? 470 : 30)
-    );
-    for (let k = 0; k < 40; k++) {
-      place(b, foe, s.x, s.z + 10, Math.atan2(0, -1));
-      b.rt.f.ammo[foe.idx] = Math.max(b.rt.f.ammo[foe.idx], 5);
-      place(b, vic, s.x, s.z);
-      lieDown(b, vic);
-      b.step();
-    }
-    return shots;
-  };
-  const on = run({}),
-    off = run({ downedMedicSight: false });
-  assert.ok(on.length > 0, 'he is finished off');
-  assert.deepEqual(on, off, 'same rounds at the same ticks');
-  return on.length + ' rounds, first at ' + on[0];
+check('first-shot timing does not depend on the role he has not yet made out', () => {
+  /* The make-out wait applies to anyone lying down: an out-of-range medic, a forfeited medic and a rifleman
+     are first shot on the same tick as each other (with the fix on, and with it off). Only a medic who is
+     still protected is then spared. (Kit 7832137782: the wait first branched on protectedMedic.) */
+  const first = w => ({
+    out: scene({ out: true, world: w }).firstAt,
+    forfeit: scene({ forfeit: true, world: w }).firstAt,
+    rifleman: scene({ rifleman: true, world: w }).firstAt,
+    eligible: scene({ world: w }).firstAt
+  });
+  const on = first({}),
+    off = first({ downedMedicSight: false });
+  assert.ok(
+    on.out != null && on.forfeit != null && on.rifleman != null,
+    'all three are shot: ' + JSON.stringify(on)
+  );
+  assert.equal(on.out, on.forfeit, 'out-of-range vs forfeited: ' + JSON.stringify(on));
+  assert.equal(on.rifleman, on.forfeit, 'rifleman vs forfeited: ' + JSON.stringify(on));
+  assert.equal(on.eligible, null, 'the protected medic is spared');
+  assert.equal(off.out, off.forfeit, 'flag off: ' + JSON.stringify(off));
+  assert.equal(off.rifleman, off.forfeit, 'flag off: ' + JSON.stringify(off));
+  return 'on ' + JSON.stringify(on) + ', off ' + JSON.stringify(off);
 });
 check('Village seed 5, nudge 13 (#1048 gate, 600 s): no aimed round at an in-range protected medic', () => {
   const run = opts => {

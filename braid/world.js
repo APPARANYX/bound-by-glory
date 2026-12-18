@@ -120,8 +120,8 @@
          so a medic first seen lying wounded could not be made out, and the finish-off scan fired at him (#1056,
          Village seed 5 at 520.4 s). On: an enemy lying down that a soldier can see, by the same sight rule as a
          man on his feet (range for a prone man, focus cone, line of sight), goes into a sight record of his own
-         (sightDown). spares reads it for a man lying down, and aimed fire at a protected medic lying down waits
-         until he has made him out, as aimed fire at a man on his feet does. Nothing else reads it. */
+         (sightDown). spares reads it for a man lying down, and aimed fire at any man lying down waits until he
+         has made him out, as aimed fire at a man on his feet does. Nothing else reads it. */
         DOWNED_SIGHT = MEDIC_PROTECT && opts.downedMedicSight !== false,
         MEDIC_REGAIN_M = MEDIC_RANGE_M - 5,
         /* medicRoute:false: a medic takes the direct way to a man down, at a
@@ -2353,13 +2353,13 @@
             time - rt.sight[b.idx].from.get(target.idx) < sightDelay(b, target.idx) - 1e-9
           )
             return;
-          /* downedMedicSight: the same for a protected medic lying down: he makes him out (and then spares him,
-             above) before he aims. Only for him: for anyone else lying down, making him out changes nothing. */
+          /* downedMedicSight: the same for a man lying down: he makes him out before he aims, whoever he is (the
+             role is what making him out tells him, so the wait cannot depend on it). A protected medic he has
+             made out is then spared, above. */
           if (
             DOWNED_SIGHT &&
             SIGHT_REACT &&
             target.downed &&
-            target.protectedMedic &&
             !madeOut(sightDown[b.idx], b, target.idx) &&
             !madeOut(rt.sight[b.idx], b, target.idx)
           )
