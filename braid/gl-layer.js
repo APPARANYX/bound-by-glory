@@ -1992,6 +1992,30 @@
     return c;
   }
 
+  /* The scene drawn so far, w x h pixels read back to the CPU (RGBA bytes): the body camera's exposure meter
+     (camera.js), at most every 0.2 s. Never per frame. */
+  var meterRt = null,
+    meterM = null;
+  function meter(w, h) {
+    if (!active) return null;
+    if (!meterRt || meterRt.width !== w || meterRt.height !== h) {
+      if (meterRt) meterRt.destroy(true);
+      meterRt = P.RenderTexture.create({ width: w, height: h });
+    }
+    finishRun();
+    freezeScene();
+    if (!meterM) meterM = new P.Matrix();
+    meterM.set(w / W, 0, 0, h / H, 0, 0);
+    app.renderer.render({
+      container: rootC,
+      target: meterRt,
+      clear: true,
+      clearColor: [0.055, 0.082, 0.067, 1],
+      transform: meterM
+    });
+    return app.renderer.extract.pixels({ target: meterRt }).pixels;
+  }
+
   /* Draw and frame times, both flag states (lab.js frame()). */
   // Rolling interval window, sorted only when stats are requested.
   var intervals = new Float32Array(4096),
@@ -2099,6 +2123,7 @@
     shaderBlur: shaderBlur,
     shaderWarp: shaderWarp,
     snapshot: snapshot,
+    meter: meter,
     // A GPU layer for lab.js's lowCanvas (null under ?webglFx=0 or when Pixi is not drawing this frame).
     layer: function (name, w, h) {
       return FX && active ? layer(name, w, h) : null;
