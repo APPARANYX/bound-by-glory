@@ -51,6 +51,11 @@
     /* medicKneel (Ivan 2026-12-17: pistols only for medics): his stand / crouch changes in the pistol pose
        (the library's Pistol Stand To Kneel / Kneel To Stand), not the rifle's. ?medicKneel=0: the rifle ones. */
     MEDIC_KNEEL = !/[?&]medicKneel=(0|false|off)(&|$)/i.test(search),
+    /* pistolStrafe (Ivan 2026-12-18, #905): the medic's strafes (walk, aim-walk and run, left and right) were the
+       library's pistol strafe take, which turns him side-on to his travel, so from above he strafed angled. They
+       are rebaked as one 3D pose: the rifle strafe's legs with the aimed pistol upper body (tools/sprite-baker
+       library.js blends, battle/fbx-strafe-blend.js). ?pistolStrafe=0: the old sheets (pistol-strafe-*). */
+    PISTOL_STRAFE = !/[?&]pistolStrafe=(0|false|off)(&|$)/i.test(search),
     /* corpseHold (Ivan 2026-12-17, Braid nit 3): a death sheet loads the first time it is needed, and until it
        has, the dead man was drawn as the procedural figure (a flash of the old look at most deaths). Now he
        keeps the last baked frame he showed for up to HOLD_S while it loads. ?corpseHold=0: as before. */
@@ -71,7 +76,7 @@
       scout: { name: 'scout', base: 'sprites/scout/', rev: 1, a: null, loading: false },
       sergeant: { name: 'sergeant', base: 'sprites/sergeant/', rev: 1, a: null, loading: false },
       gunner: { name: 'gunner', base: 'sprites/gunner/', rev: 1, a: null, loading: false },
-      medic: { name: 'medic', base: 'sprites/medic/', rev: 3, a: null, loading: false }
+      medic: { name: 'medic', base: 'sprites/medic/', rev: 4, a: null, loading: false }
     },
     atlas = null, // the rifleman's atlas (ready(), the gates)
     images = Object.create(null),
@@ -464,12 +469,17 @@
     prone: { off: 0.07, a: 0.42 }
   };
 
-  // The medic's own takes: diagonals (straight sheets with medicDiagonals off) and pistol kneel changes.
-  var DIAG = /^((?:aim-)?walk|run)-(fwd|back)-(left|right)$/;
+  /* The medic's own takes: diagonals (straight sheets with medicDiagonals off), pistol kneel changes and the
+     old pistol strafes (pistolStrafe off; the old run strafe was the walk one, the battle's pistol families share
+     the take). */
+  var DIAG = /^((?:aim-)?walk|run)-(fwd|back)-(left|right)$/,
+    STRAFE = /^(?:(aim-)?walk|run)-(left|right)$/;
   function medicDiag(body, r) {
     if (body.role !== MEDIC) return r;
     var d = DIAG.exec(r.name);
     if (d && !MEDIC_DIAG) return { name: d[1] + (d[2] === 'back' ? '-back' : ''), ch: r.ch };
+    var st = !PISTOL_STRAFE && STRAFE.exec(r.name);
+    if (st) return { name: 'pistol-strafe-' + (st[1] || '') + 'walk-' + st[2], ch: r.ch };
     if (MEDIC_KNEEL && (r.name === 'stand-to-crouch' || r.name === 'crouch-to-stand'))
       return { name: 'pistol-' + r.name, ch: r.ch };
     return r;
