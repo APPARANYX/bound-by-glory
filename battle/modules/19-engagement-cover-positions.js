@@ -408,6 +408,13 @@
         face(hx, -vx, -vz, ux, uz, hz);
         face(hz, ux, uz, vx, vz, hx);
         face(hz, -ux, -uz, vx, vz, hx);
+        /* #879 3g: one slot centred behind each firing gap on each long face. Appended, so earlier ids keep their
+           index and the overlap pass (newest first) keeps it over a face slot within claim spacing. */
+        (fp.notches || []).forEach(function (n) {
+          var along = (n.u0 + n.u1) / 2;
+          add(fp.x + vx * (hz + pad) + ux * along, fp.z + vz * (hz + pad) + uz * along, vx, vz);
+          add(fp.x - vx * (hz + pad) + ux * along, fp.z - vz * (hz + pad) + uz * along, -vx, -vz);
+        });
       } else {
         var radius = (+fp.radius || 1) + pad,
           count = Math.max(4, Math.floor((Math.PI * 2 * radius) / COVER_SPACING));

@@ -255,9 +255,76 @@
     if (!slab(A.x, dx, -hx, hx) || !slab(A.z, dz, -hz, hz) || t1 < 0 || t0 > 1) return null;
     return { t0: clamp(t0, 0, 1), t1: clamp(t1, 0, 1) };
   }
+  /* #879 3g: a hedge run's firing gaps are notches (the 08 coalescer): along u0..u1 of its axis the prism's top is the
+     bank's, top0..top1 above its base. The line is split where it crosses a notch edge; on each piece it hits when
+     0 <= height above base <= that piece's top somewhere, and both are linear in t there, so the first such t is the
+     lower end of two half-lines met with the piece. */
+  function notchTop(notch, u, full) {
+    if (!notch) return full;
+    var q = clamp((u - notch.u0) / (notch.u1 - notch.u0 || 1), 0, 1);
+    return notch.top0 + (notch.top1 - notch.top0) * q;
+  }
+  function notchedHitT(ob, a, b, h) {
+    var A = toLocal(ob, a.x, a.z),
+      B = toLocal(ob, b.x, b.z),
+      dl = B.x - A.x,
+      notches = ob.notches,
+      full = obstacleHeight(ob),
+      cuts = [h.t0, h.t1];
+    for (var i = 0; i < notches.length; i++)
+      if (Math.abs(dl) > 1e-10)
+        [notches[i].u0, notches[i].u1].forEach(function (edge) {
+          var t = (edge - A.x) / dl;
+          if (t > h.t0 && t < h.t1) cuts.push(t);
+        });
+    cuts.sort(function (x, y) {
+      return x - y;
+    });
+    function rel(t) {
+      var x = a.x + (b.x - a.x) * t,
+        z = a.z + (b.z - a.z) * t,
+        y = a.y + (b.y - a.y) * t;
+      return y - baseAt(ob, x, z);
+    }
+    for (var k = 0; k + 1 < cuts.length; k++) {
+      var s0 = cuts[k],
+        s1 = cuts[k + 1];
+      /* A zero-length piece (a line grazing a corner, or a notch edge on the slab's end) is a point: it hits when that
+         point is inside, as the plain prism test would say (Kiro). */
+      var um = A.x + dl * ((s0 + s1) / 2),
+        notch = null;
+      for (i = 0; i < notches.length && !notch; i++)
+        if (um >= notches[i].u0 && um <= notches[i].u1) notch = notches[i];
+      /* f(t) = rel(t) >= 0 and g(t) = top(t) - rel(t) >= 0 on [s0, s1]; both are linear in t. */
+      var lo = s0,
+        hi = s1,
+        f0 = rel(s0),
+        f1 = rel(s1),
+        g0 = notchTop(notch, A.x + dl * s0, full) - f0,
+        g1 = notchTop(notch, A.x + dl * s1, full) - f1,
+        ok = true;
+      [
+        [f0, f1],
+        [g0, g1]
+      ].forEach(function (c) {
+        if (!ok) return;
+        if (c[0] >= 0 && c[1] >= 0) return;
+        if (c[0] < 0 && c[1] < 0) {
+          ok = false;
+          return;
+        }
+        var root0 = s0 + (c[0] / (c[0] - c[1])) * (s1 - s0);
+        if (c[0] < 0) lo = Math.max(lo, root0);
+        else hi = Math.min(hi, root0);
+      });
+      if (ok && lo <= hi + 1e-8) return clamp(lo, 0, 1);
+    }
+    return null;
+  }
   function prismHitT(ob, a, b) {
     var h = obbInterval(ob, a, b);
     if (!h) return null;
+    if (ob.notches && ob.notches.length) return notchedHitT(ob, a, b, h);
     function rel(t) {
       var x = a.x + (b.x - a.x) * t,
         z = a.z + (b.z - a.z) * t,
