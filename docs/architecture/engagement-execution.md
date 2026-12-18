@@ -117,6 +117,13 @@ all hold the post, and only the manager releases it. `BattleNavigationPhysicalit
 (assignee, anchor, pose, facing, aperture, stance, eye and bore status with the reason, target, state) and the Window Slots overlay draws
 the frame, the facing, the sector and the two rays. `window-port-check.js` holds it.
 
+**Pinned crawl** (`engagement.js` `pinnedCrawl`, #879 after the #1041 belief-case count; `?pinnedCrawl=0` is the previous behaviour). The pin
+keeps a man low, not still. Pinned in the open (prone cover potential above 0.88) with a usable cover slot within 6 m, from take-cover's own
+search (any shelter, no order line, as a pressed man searches), or with his own cover that close, he crawls to it through take-cover's
+bound in the crawl stance (module 11's suppressed crawl gait), and the pin holds him there. 6 m is the slow suppressed crawl (0.5 m/s)
+over SC-001's 10 s window. Being pinned was the commonest hold on men under fire with a usable slot who never started a move (Kit run
+50056330549). `pinned-crawl-check.js` holds it.
+
 **Station cover guard** (module 20 `canAssign`, #879; `?stationCoverGuard=0` is the previous behaviour). A routine window assignment does
 not take a man out of his own occupied, genuinely sheltering cover during active or recent contact: while his cover target is his own
 cover and he is on its slot, the 0.88 test reads cover there, his slot still shields him from the current threat

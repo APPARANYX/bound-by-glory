@@ -68,6 +68,18 @@
       typeof location !== 'undefined' &&
       /[?&]coverResumeReaction=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
     );
+  /* #879 (#1041 belief-case count, Kit run 50056330549: of the men under fire with a usable slot who never started a
+     move, being pinned held the most, 55 of 310; Ivan 2026-12-18: a pinned man crawls to cover close by). The pin
+     keeps him low, not still: pinned in the open with a usable slot within PIN_CRAWL_RANGE_M he crawls to it through
+     take-cover's own search and bound (pinnedCrawl), and the pin holds him there. PIN_CRAWL_RANGE_M is what the slow
+     suppressed crawl (module 11's proneFast band, 0.5-0.8 m/s) covers inside SC-001's 10 s window at its slow end
+     (PIN_CRAWL_PACE). ?pinnedCrawl=0 holds a pinned man where he lies, as before. */
+  var PINNED_CRAWL = !(
+      typeof location !== 'undefined' &&
+      /[?&]pinnedCrawl=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
+    ),
+    PIN_CRAWL_PACE = 0.5,
+    PIN_CRAWL_RANGE_M = 6;
   function keepsOwnCoverThrough(from, next) {
     return (
       COVER_RESUME_REACTION &&
@@ -938,6 +950,7 @@
       e.moveReason = why || next;
       if (next !== 'assault') e.assaultGoal = null;
       e.urgentBound = false;
+      if (next !== 'bound') e.pinCrawl = false;
       if (why)
         telemetry(battle, 'decision-engagement', {
           soldier: s.id,
@@ -1489,12 +1502,13 @@
         !SA().isMachineGun(s) &&
         !!(N && N.movementClear && N.movementClear(p, { x: cover.x, z: cover.z }));
     /* Defer the native fallback. The resolver may choose a faster safe plan, or decline at final placement. */
+    var crawl = e.pinCrawl && s.suppressedUntil > battle.time;
     transitStance(
       s,
       battle,
-      dash ? 'stand' : 'crouch',
+      crawl ? 'crawl' : dash ? 'stand' : 'crouch',
       Math.max(1, e.until - battle.time),
-      dash ? 'purposeful cover dash' : 'cover-bound'
+      crawl ? 'pinned crawl to cover' : dash ? 'purposeful cover dash' : 'cover-bound'
     );
     move(s, battle, { x: cover.x, z: cover.z }, 'cover-bound');
   }
@@ -2546,16 +2560,84 @@
     /* 13e names its supporters by string id; soldier ids are numbers. */
     return !(summary && summary.pendingCover && (summary.supporters || []).indexOf(String(s.id)) >= 0);
   }
+  /* What take-cover shelters him from: his combat target, else the point his own incoming-fire belief names. */
+  function shelterThreat(s, battle) {
+    var contact = !s.target && SA().soldierContact(s, battle);
+    return combatThreat(s.target)
+      ? s.target
+      : contact && contact.source === 'incoming' && underFireNow(s, battle)
+        ? { root: { position: { x: contact.x, z: contact.z } } }
+        : null;
+  }
+  /* PINNED_CRAWL: the pinned drill's own move. A crawl he is on goes on (bound reads e.pinCrawl for the crawl
+     stance); otherwise, pinned in the open, he takes the nearest usable slot take-cover's search finds within
+     PIN_CRAWL_RANGE_M (any shelter, no order line, as a pressed man searches), or crawls on to his own cover when it
+     lies that close. True while he crawls; false leaves him to pinnedExecution. */
+  function pinnedCrawl(s, battle) {
+    if (!PINNED_CRAWL) return false;
+    var e = state(s);
+    if (e.pinCrawl && e.state === 'bound' && e.cover && e.cover === e.ownCover) {
+      if (!currentCover(s, battle)) {
+        releaseOwnCover(s, battle, 'crawl-claim-lost');
+        return false;
+      }
+      bound(s, battle, false);
+      if (e.state === 'bound') return true;
+      if (e.transition.reason !== 'reached cover')
+        releaseOwnCover(s, battle, 'crawl-ended ' + e.transition.reason);
+      return false;
+    }
+    if (
+      s.reloading ||
+      s.clearingStoppage ||
+      reacting(s) ||
+      grenadePending(s, battle) ||
+      inCover(s, battle) ||
+      STATES[e.state].next.indexOf('bound') < 0
+    )
+      return false;
+    var p = posOf(s),
+      own = e.ownCover;
+    if (own) {
+      var d = dist(p.x, p.z, own.x, own.z);
+      if (e.cover !== own || !currentCover(s, battle) || d > PIN_CRAWL_RANGE_M || d <= COVER_ARRIVED)
+        return false;
+      transition(s, battle, 'bound', d / PIN_CRAWL_PACE + 1, 'soldier-skill:take-cover pinned-crawl');
+      e.pinCrawl = true;
+      bound(s, battle, false);
+      return true;
+    }
+    var threat = shelterThreat(s, battle);
+    if (!threat || currentCover(s, battle) || !beginPersonalCoverSearch(s, battle)) return false;
+    var cover = findCover(s, battle, {
+      threat: threat,
+      personalTarget: threat === s.target,
+      maxRange: PIN_CRAWL_RANGE_M,
+      forward: null,
+      notBehind: null,
+      evade: true,
+      preferFire: false
+    });
+    if (!cover) return false;
+    e.cover = e.ownCover = cover;
+    e.ownCoverEnvelope = null;
+    e.suppressOrder = false;
+    transition(
+      s,
+      battle,
+      'bound',
+      cover.distance / PIN_CRAWL_PACE + 1,
+      'soldier-skill:take-cover pinned-crawl'
+    );
+    e.pinCrawl = true;
+    bound(s, battle, false);
+    return true;
+  }
   function soldierSkillTick(s, battle, task, drill) {
     var K = root.BattleSoldierSkills;
     if (!K || !K.on()) return false;
     var e = state(s),
-      contact = !s.target && SA().soldierContact(s, battle),
-      threat = combatThreat(s.target)
-        ? s.target
-        : contact && contact.source === 'incoming' && underFireNow(s, battle)
-          ? { root: { position: { x: contact.x, z: contact.z } } }
-          : null;
+      threat = shelterThreat(s, battle);
     /* #879 3e: a spare base-of-fire holder is not a moving task, and only take-cover may take him (no order leg). */
     var holder = false,
       facts = {
@@ -2585,7 +2667,7 @@
     if (e.followLeg && !legHolds(s, battle, e.followLeg, area)) e.followLeg = null;
     else if (e.followLeg) e.followLeg.envelopeId = area.envelopeId; // the same order, delivered again
     if (!run) {
-      if (e.ownCover && !(drill === 'pinned' && pinnedKeepsCover()))
+      if (e.ownCover && !(drill === 'pinned' && (pinnedKeepsCover() || e.pinCrawl)))
         releaseOwnCover(s, battle, 'no-skill ' + (drill || 'none') + (id ? ' ' + id : ''));
       return false;
     }
@@ -2733,9 +2815,12 @@
         task.reason = 'grenade-committed:await-native-release';
       } else task.reason = 'blocked:grenade-owner-gates';
     } else if (drill === 'pinned') {
-      if (e.state !== 'pinned') transition(s, battle, 'pinned', 0, 'controller:pinned');
-      pinnedExecution(s, battle);
-      task.reason = 'pinned';
+      if (pinnedCrawl(s, battle)) task.reason = 'pinned:crawl-to-cover';
+      else {
+        if (e.state !== 'pinned') transition(s, battle, 'pinned', 0, 'controller:pinned');
+        pinnedExecution(s, battle);
+        task.reason = 'pinned';
+      }
     } else {
       if (e.state !== 'alert') transition(s, battle, 'alert', 0, 'controller:' + drill);
       s.state = drill === 'suppress' ? 'suppress' : 'alert';

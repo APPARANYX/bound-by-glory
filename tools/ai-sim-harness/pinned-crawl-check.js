@@ -1,0 +1,120 @@
+#!/usr/bin/env node
+'use strict';
+/* #879 (#1041 belief-case count, Kit run 50056330549: being pinned held the most men under fire who had a usable slot
+   and never started a move). With ?pinnedCrawl on (default), a pinned man in the open with a usable cover slot within
+   6 m crawls to it; ?pinnedCrawl=0 holds him where he lies, as before. Under the real tactical controller. */
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const { range } = require('./fixtures/soldier-skills-lab-fixture');
+
+let n = 0;
+function test(name, fn) {
+  fn();
+  n++;
+  console.log('PASS ' + name);
+}
+
+/* The single-soldier lab, the wall level with his start (coverOffsetM 0), the man `back` metres behind it, his
+   target 35 m off. `pin` re-pins him every step (suppressedUntil 1.5 s ahead, a long rifle pin). */
+function staged(flag, back, pin) {
+  const w = range('labMode=soldier&labRole=rifleman' + flag, { controller: true });
+  w.lab.configure({ targetDistanceM: 35, coverOffsetM: 0 });
+  w.lab.reset();
+  const man = w.sim.rosterOf('us')[0];
+  if (!w.root.BattleTacticalController.controls(w.sim, man.squad))
+    w.root.BattleModules.runHook('onBattleStart', w.sim, {});
+  man.root.position.z -= back;
+  const start = { x: man.root.position.x, z: man.root.position.z },
+    frames = [];
+  let crawl = null,
+    crawling = 0,
+    slot = null;
+  for (let i = 0; i < 120; i++) {
+    if (pin) man.suppressedUntil = w.sim.time + 1.5;
+    w.lab.advance(1);
+    if (man.crawling) crawling++;
+    if (!crawl && /pinned-crawl/.test(man.eng.moveReason || '') && man.eng.state === 'bound') {
+      crawl = man.eng.moveReason;
+      slot = { x: man.eng.cover.x, z: man.eng.cover.z, d: man.eng.cover.distance };
+    }
+    if (i % 5 === 0)
+      frames.push([
+        +man.root.position.x.toFixed(4),
+        +man.root.position.z.toFixed(4),
+        man.eng.state,
+        (man.eng.ownCover && man.eng.ownCover.slotId) || null
+      ]);
+  }
+  const p = man.root.position,
+    F = w.root.BattleObstacleField;
+  return {
+    crawl,
+    crawling,
+    slot,
+    moved: Math.hypot(p.x - start.x, p.z - start.z),
+    atSlot: slot ? Math.hypot(p.x - slot.x, p.z - slot.z) : null,
+    covered: F.coverPotentialAt(w.sim.obstacles, p.x, p.z) <= 0.88,
+    state: man.eng.state,
+    hash: crypto.createHash('sha256').update(JSON.stringify(frames)).digest('hex').slice(0, 16)
+  };
+}
+/* The squad lab, end state hashed. */
+function squad(flag) {
+  const w = range('labMode=squad' + flag, { controller: true });
+  for (let i = 0; i < 600; i++) w.lab.advance(1);
+  const end = w.sim._roster.us
+    .concat(w.sim._roster.ge)
+    .map(m => [
+      m.id,
+      +m.root.position.x.toFixed(6),
+      +m.root.position.z.toFixed(6),
+      m.eng && m.eng.state,
+      m.hp
+    ]);
+  return crypto.createHash('sha256').update(JSON.stringify(end)).digest('hex').slice(0, 16);
+}
+
+test('pinned 4 m behind a wall, he crawls to it and lies in cover (fails on main)', () => {
+  const r = staged('', 4, true);
+  assert.equal(r.crawl, 'soldier-skill:take-cover pinned-crawl', 'he starts a crawl');
+  assert.ok(r.slot.d <= 6, 'to a slot within 6 m');
+  assert.ok(r.crawling >= 10, 'crawling, not running: ' + r.crawling + ' steps');
+  assert.ok(r.atSlot <= 0.5, 'reaches the slot: ' + r.atSlot);
+  assert.ok(r.covered, 'and lies in cover');
+});
+test('flag off: pinned, he stays where he lies', () => {
+  const r = staged('&pinnedCrawl=0', 4, true);
+  assert.equal(r.crawl, null);
+  assert.ok(r.moved < 0.25, 'moved ' + r.moved);
+  assert.equal(r.covered, false);
+});
+test('pinned 14 m behind the wall, no slot in crawl reach: he stays where he lies', () => {
+  const r = staged('', 14, true);
+  assert.equal(r.crawl, null);
+  assert.ok(r.moved < 0.25, 'moved ' + r.moved);
+});
+test('not pinned: his take-cover is unchanged by the flag', () => {
+  const on = staged('', 4, false),
+    off = staged('&pinnedCrawl=0', 4, false);
+  assert.equal(on.crawl, null, 'no crawl unpinned');
+  assert.equal(on.hash, off.hash);
+});
+/* sha256 (16 hex) on main d09c3463 (before this change): pinned near, pinned far, unpinned near, and the squad lab.
+   The flag off must reproduce them. */
+const MAIN = {
+  near: '4becfbcae643f55d',
+  far: '7dbaf2f50587510f',
+  free: 'f3a343baf5dc10bd',
+  squad: 'd8dec43f81a34758'
+};
+test('same-seed equivalence: ?pinnedCrawl=0 is main d09c3463', () => {
+  const off = {
+    near: staged('&pinnedCrawl=0', 4, true).hash,
+    far: staged('&pinnedCrawl=0', 14, true).hash,
+    free: staged('&pinnedCrawl=0', 4, false).hash,
+    squad: squad('&pinnedCrawl=0')
+  };
+  if (process.env.PRINT_MAIN) console.log(JSON.stringify(off));
+  assert.deepEqual(off, MAIN);
+});
+console.log('pinned-crawl-check: ' + n + ' tests passed');

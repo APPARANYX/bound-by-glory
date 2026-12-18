@@ -111,9 +111,10 @@
       classes: 'all',
       trigger: 'rounds pass close enough to pin him (SquadAI.pin)',
       owner: 'battle/engagement.js',
-      action: 'Engagement pinned state, low stance, resolver hold (85)',
+      action:
+        'Engagement pinned state, low stance, resolver hold (85); in the open with a usable slot within 6 m he crawls to it (take-cover search and bound)',
       rank: 'survival',
-      flag: 'none (retained physiology)'
+      flag: 'none for the pin (retained physiology); ?pinnedCrawl=0 holds him where he lies'
     },
     {
       id: 'stress-reaction',
