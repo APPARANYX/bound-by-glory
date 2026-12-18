@@ -117,6 +117,12 @@ all hold the post, and only the manager releases it. `BattleNavigationPhysicalit
 (assignee, anchor, pose, facing, aperture, stance, eye and bore status with the reason, target, state) and the Window Slots overlay draws
 the frame, the facing, the sector and the two rays. `window-port-check.js` holds it.
 
+**Cover from belief** (`engagement.js` `beliefShelters`, #879 after the #1035 census; `?coverFromBelief=0` is the previous behaviour). A man
+under fire (`underFireNow`) without a combat target used to take cover only from his own incoming-fire belief, which only the intended
+victim of aimed fire receives; 313 of 591 men under fire in the open had neither. He now takes cover from his best other belief too: a
+callout he was told, gunfire he heard or a sighting he remembers. It names only the direction take-cover shelters from; it is not a
+target and nothing fires at it. `cover-from-belief-check.js` holds it.
+
 **Station cover guard** (module 20 `canAssign`, #879; `?stationCoverGuard=0` is the previous behaviour). A routine window assignment does
 not take a man out of his own occupied, genuinely sheltering cover during active or recent contact: while his cover target is his own
 cover and he is on its slot, the 0.88 test reads cover there, his slot still shields him from the current threat

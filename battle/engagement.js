@@ -58,6 +58,11 @@
     typeof location !== 'undefined' &&
     /[?&]coverUnderFire=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
   );
+  /* #879 (#1035 census): see beliefShelters. ?coverFromBelief=0 restores incoming fire only. */
+  var COVER_FROM_BELIEF = !(
+    typeof location !== 'undefined' &&
+    /[?&]coverFromBelief=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
+  );
   /* #924 diagnosis (Kit, 9 battles): of the 26 pinned men who reached no cover, 15 lost it to a cower or freeze, which
      released his own cover as he went to ground. A cower or freeze is an involuntary halt like a pin, so he keeps the
      record through it and its end, and resumes when he can move. Flee and rage still release it: he leaves.
@@ -2546,6 +2551,19 @@
     /* 13e names its supporters by string id; soldier ids are numbers. */
     return !(summary && summary.pendingCover && (summary.supporters || []).indexOf(String(s.id)) >= 0);
   }
+  /* What a man under fire without a combat target may take cover from: his own incoming-fire belief, and (#879, #1035
+     census: 313 of 591 men under fire in the open had no target and no incoming belief, because only the intended
+     victim of aimed fire learns its origin) his best other belief, a callout he was told, gunfire he heard or a sighting
+     he remembers (the belief store keeps combat threats only). It only names the direction take-cover shelters from; it is not
+     a target and nothing fires at it. ?coverFromBelief=0 restores incoming fire only. */
+  function beliefShelters(contact) {
+    if (!contact || !isFinite(+contact.x) || !isFinite(+contact.z)) return false;
+    if (contact.source === 'incoming') return true;
+    return (
+      COVER_FROM_BELIEF &&
+      (contact.source === 'told' || contact.source === 'heard' || contact.source === 'seen')
+    );
+  }
   function soldierSkillTick(s, battle, task, drill) {
     var K = root.BattleSoldierSkills;
     if (!K || !K.on()) return false;
@@ -2553,7 +2571,7 @@
       contact = !s.target && SA().soldierContact(s, battle),
       threat = combatThreat(s.target)
         ? s.target
-        : contact && contact.source === 'incoming' && underFireNow(s, battle)
+        : contact && underFireNow(s, battle) && beliefShelters(contact)
           ? { root: { position: { x: contact.x, z: contact.z } } }
           : null;
     /* #879 3e: a spare base-of-fire holder is not a moving task, and only take-cover may take him (no order leg). */
