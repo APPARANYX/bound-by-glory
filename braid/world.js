@@ -116,6 +116,11 @@
          docs/reference/TUNABLES.md. */
         MEDIC_RANGE = MEDIC_PROTECT && opts.medicRange !== false,
         MEDIC_RANGE_M = opts.medicRangeM > 0 ? +opts.medicRangeM : 50,
+        /* ballistics:false (Lab ?ballistics=0): the player's round flies a flat 200 m, as before. On (Ivan
+         2026-12-18, #905 7850593428): it falls along his weapon's curve (Weapons.groundHit, Ivan's level-bore
+         table) from his bore height, at the elevation he set (rt.playerElev, the wheel, +-45 deg), and stops
+         where it meets the ground. Only the played man's round: the AI's fire is unchanged. */
+        BALLISTICS = opts.ballistics !== false,
         /* downedMedicSight:false (Lab ?downedMedicSight=0): a man lying down was never in anyone's sight record,
          so a medic first seen lying wounded could not be made out, and the finish-off scan fired at him (#1056,
          Village seed 5 at 520.4 s). On: an enemy lying down that a soldier can see, by the same sight rule as a
@@ -2580,7 +2585,11 @@
         stats.shots++;
         weaponStat(b).shots++;
         if (!quiet) rt.noise(b.x, b.z, b.side, 145, true);
-        effects.push({ kind: 'shot', x: b.x, z: b.z, tx: tx, tz: tz, side: b.side, from: b.id, life: 0.09 });
+        lastShot = { kind: 'shot', x: b.x, z: b.z, tx: tx, tz: tz, side: b.side, from: b.id, life: 0.09 };
+        // Presentation only (lab tracers): his weapon and stance, for where a missed round meets the ground.
+        lastShot.model = (b.weapon && b.weapon.model) || (Weapons && Weapons.model(b.side, b.role)) || null;
+        lastShot.stance = b.stance;
+        effects.push(lastShot);
         var fireSound = {
           kind: 'fire',
           x: b.x,
@@ -2602,7 +2611,9 @@
         }
       }
       // A round strikes a man: the wound, and what follows from it.
+      var lastShot = null; // the last round's shot effect (strike marks it: presentation only)
       function strike(b, target, wound) {
+        if (lastShot && lastShot.from === b.id) lastShot.hit = true;
         if (wound) {
           target.hp -= wound.damage;
           target.hitFlash = 0.15;
@@ -2688,16 +2699,46 @@
           ux = Math.sin(ang),
           uz = Math.cos(ang),
           eye = terrain.eye(b.x, b.z, b.stance),
-          stop = PLAYER_RANGE;
+          stop = PLAYER_RANGE,
+          elev = BALLISTICS ? clamp(rt.playerElev || 0, -Math.PI / 4, Math.PI / 4) : 0,
+          model = BALLISTICS
+            ? (b.sidearm && b.sidearm.w && b.sidearm.w.model) ||
+              (b.weapon && b.weapon.model) ||
+              (Weapons && Weapons.model(b.side, b.role)) ||
+              null
+            : null,
+          // ballistics: his bore, the table's for his stance, moved by how far his eye is from the open-ground eye.
+          bore = BALLISTICS
+            ? Math.max(
+                0.05,
+                Weapons.GROUND_BORE[
+                  b.stance === 'prone' ? 'prone' : b.stance === 'crouch' ? 'crouch' : 'stand'
+                ] +
+                  eye -
+                  (b.stance === 'prone' ? 0.45 : b.stance === 'crouch' ? 1.05 : 1.65)
+              )
+            : 0,
+          st0 = b.stance === 'prone' ? 'prone' : b.stance === 'crouch' ? 'crouch' : 'stand',
+          reachM = BALLISTICS ? Weapons.groundHit(model, st0, elev, bore) : PLAYER_RANGE,
+          grounded = BALLISTICS;
+        if (BALLISTICS) stop = reachM;
         // Where the line at his rifle's height meets a wall, a hedge or a building.
         /* ... or where it would cross a room and leave it (throughHouse: the
          world's rule for every sight line and shot; smoke does not stop it). */
-        for (var r = 1; r <= PLAYER_RANGE; r += 1)
+        for (var r = 1; r <= (BALLISTICS ? reachM : PLAYER_RANGE); r += 1)
           if (
-            !terrain.los(b.x, b.z, b.x + ux * r, b.z + uz * r, eye, eye) ||
+            !terrain.los(
+              b.x,
+              b.z,
+              b.x + ux * r,
+              b.z + uz * r,
+              eye,
+              BALLISTICS ? Math.max(0.05, eye + Weapons.roundHeight(model, st0, elev, bore, r) - bore) : eye
+            ) ||
             throughHouse(b.x, b.z, b.x + ux * r, b.z + uz * r)
           ) {
             stop = r - 0.5;
+            grounded = false; // a wall, hedge or house took it
             break;
           }
         var on = [],
@@ -2722,7 +2763,8 @@
           if (c.lat > 0.3) continue;
           var st = m.downed ? 'prone' : m.stance,
             top = FIGURE_TOP[st] || 1.75,
-            h = top / 2 + rise * c.t; // the round's height as it reaches him (aimed at his middle)
+            // the round's height as it reaches him (aimed at his middle), raised or lowered by his elevation
+            h = top / 2 + rise * c.t + (elev ? c.t * Math.tan(elev) : 0);
           if (h < 0 || h > top) continue; // over or under him
           var mask = terrain.maskAt
             ? terrain.maskAt(b.x, b.z, m.x, m.z, eye, terrain.eye(m.x, m.z, st), 2.5)
@@ -2753,6 +2795,13 @@
           tz = b.z + uz * end;
         if (b.protectedMedic) medicShot(b, on, hitMan, end);
         spendRound(b, null, tx, tz, false, audioDelay);
+        // Presentation only (lab tracers): how the round ended.
+        var sfx = effects[effects.length - 1];
+        if (sfx && sfx.kind === 'shot') {
+          sfx.player = true;
+          sfx.hit = !!hitMan;
+          sfx.ground = !hitMan && grounded && end >= stop - 1e-6;
+        }
         // Rounds cracking past: an enemy within 3 m of its path is pinned.
         for (var q = 0; q < on.length; q++) {
           var w = on[q].o;

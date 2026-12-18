@@ -295,7 +295,54 @@
     return !!(w && w.auto && (w.autoWithin == null || d <= w.autoWithin));
   }
 
+  /* Ballistics (Ivan 2026-12-18, #905 7850593428): where a level-bore round meets flat ground, metres, by
+     weapon model and stance. Ivan's table: G1 drag, WWII ball, bore 1.52 m standing, 0.91 crouched, 0.30
+     prone. BRAID's eye heights (terrain.eye) are 1.65 / 1.05 / 0.45: the bore sits 0.13-0.15 m under the
+     eye, so the table's bores are used for the round and the eye stays the sight line's. */
+  var GROUND_BORE = { stand: 1.52, crouch: 0.91, prone: 0.3 },
+    GROUND = {
+      'm1-garand': [397, 320, 196],
+      m1919a6: [397, 320, 196],
+      kar98k: [375, 298, 179],
+      mg42: [366, 291, 175],
+      fg42: [366, 291, 175],
+      'm1-carbine': [252, 206, 130],
+      mp40: [186, 148, 90],
+      p38: [177, 140, 84],
+      thompson: [150, 118, 69],
+      m1911a1: [135, 106, 62]
+    },
+    STANCE_I = { stand: 0, crouch: 1, prone: 2 };
+  /* Where the round meets the ground (m along the ground), fired at elevation elev (rad, + up) from a bore
+     height bore (default the table's for the stance). The drop is fitted to the table: d(t) = B0 (t / D0)^2,
+     so a level round from the table's bore lands at the table's distance. Capped at 2.5x the standing
+     level-bore distance (a round lobbed at 45 degrees on this curve would carry far past any map). Unknown
+     model: the Garand's. */
+  function groundHit(model, stance, elev, bore) {
+    var row = GROUND[model] || GROUND['m1-garand'],
+      si = STANCE_I[stance] == null ? 0 : STANCE_I[stance],
+      D0 = row[si],
+      B0 = GROUND_BORE[stance] || GROUND_BORE.stand,
+      B = bore == null ? B0 : Math.max(0.02, bore),
+      k = Math.tan(Math.max(-Math.PI / 4, Math.min(Math.PI / 4, elev || 0))),
+      a = B0 / (D0 * D0),
+      t = (k + Math.sqrt(k * k + 4 * a * B)) / (2 * a);
+    return Math.min(t, 2.5 * row[0]);
+  }
+  // The round's height above the ground t m out (same curve).
+  function roundHeight(model, stance, elev, bore, t) {
+    var row = GROUND[model] || GROUND['m1-garand'],
+      si = STANCE_I[stance] == null ? 0 : STANCE_I[stance],
+      B0 = GROUND_BORE[stance] || GROUND_BORE.stand,
+      B = bore == null ? B0 : bore;
+    return B + t * Math.tan(elev || 0) - B0 * Math.pow(t / row[si], 2);
+  }
+
   return {
+    GROUND: GROUND,
+    GROUND_BORE: GROUND_BORE,
+    groundHit: groundHit,
+    roundHeight: roundHeight,
     STATS: STATS,
     EFFECTIVE: EFFECTIVE,
     PROFILES: PROFILES,

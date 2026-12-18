@@ -10,6 +10,20 @@
     <meta name="apple-mobile-web-app-title" content="BRAID Lab" />
     <title>BRAID Lab — tactical AI workbench</title>
     <link rel="icon" href="data:," />
+    <script>
+      /* paintedDefault (Ivan 2026-12-18, #905 7850717628): painted art is on unless the URL says otherwise
+         (?terrainArt=off, or the Apply button with painted art off). Set in the URL before the scenery
+         scripts read it, so every reader agrees. */
+      (function () {
+        try {
+          var q = new URLSearchParams(location.search);
+          if (!q.has('terrainArt')) {
+            q.set('terrainArt', 'normandy');
+            history.replaceState(null, '', location.pathname + '?' + q.toString() + location.hash);
+          }
+        } catch (e) {}
+      })();
+    </script>
     <script src="gpu-bench.js?v=8"></script>
     <script>
       /* Phone layout, decided before the first paint. A phone is a coarse
@@ -1404,7 +1418,7 @@
       Help
     </button>
     <div class="toast" id="labToast" role="status" aria-live="polite"></div>
-    <script src="braid.js?v=29"></script>
+    <script src="braid.js?v=30"></script>
     <script src="tactics/core/tactics.js?v=2"></script>
     <script src="tactics/fire/tactics.js?v=1"></script>
     <script src="tactics/soldier/tactics.js?v=9"></script>
@@ -1417,10 +1431,10 @@
     <script src="terrain-art.js?v=30n"></script>
     <script src="terrain.js?v=11"></script>
     <script src="countryside.js?v=2"></script>
-    <script src="weapons.js?v=3"></script>
+    <script src="weapons.js?v=4"></script>
     <script src="watercourse.js?v=3"></script>
     <script src="landscapes.js?v=8"></script>
-    <script src="world.js?v=50"></script>
+    <script src="world.js?v=51"></script>
     <script src="pixi-painters.js?v=1"></script>
     <script src="gl-layer.js?v=14"></script>
     <script src="atlas.js?v=24"></script>
@@ -1433,9 +1447,9 @@
     <script src="woodland.js?v=2n"></script>
     <script src="camera.js?v=2"></script>
     <script src="camera-bob.js?v=1"></script>
-    <script src="lab.js?v=104"></script>
+    <script src="lab.js?v=105"></script>
     <script src="responsive-ui.js"></script>
     <script src="run-gesture.js?v=1"></script>
-    <script src="mobile.js?v=30"></script>
+    <script src="mobile.js?v=31"></script>
   </body>
 </html>
