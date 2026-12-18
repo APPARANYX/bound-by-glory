@@ -3745,6 +3745,7 @@
   "scripts/probes/braid-care-check.js",
   "scripts/probes/braid-clean-screen.cjs",
   "scripts/probes/braid-combat-audit.js",
+  "scripts/probes/braid-downed-medic-check.js",
   "scripts/probes/braid-final-gaps-check.js",
   "scripts/probes/braid-fog-check.js",
   "scripts/probes/braid-fog-edge.cjs",

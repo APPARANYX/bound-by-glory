@@ -685,6 +685,13 @@
         weapons: !/[?&]weapons=(0|false|off)(&|$)/i.test(location.search),
         // ?medicProtect=0 (or the token no-medic-protect): the medic as before, unarmed and a target like anyone.
         medicProtect: !/[?&]medicProtect=(0|false|off)(&|$)/i.test(location.search),
+        /* ?medicRange=0 (or the token no-medic-range): a protected medic stays protected however far he goes
+           from his side (world.js medicRange). On: out of range (50 m, back at 45 m) he is a combatant, and
+           the played medic sees the orange range edge (drawMedicRange). */
+        medicRange: !/[?&]medicRange=(0|false|off)(&|$)/i.test(location.search),
+        /* ?downedMedicSight=0 (or the token no-downed-medic-sight): a medic first seen lying wounded cannot be
+           made out, as before (world.js downedMedicSight, #1056). */
+        downedMedicSight: !/[?&]downedMedicSight=(0|false|off)(&|$)/i.test(location.search),
         // ?burstStop=0 (or the token no-burst-stop): a burst keeps firing at the man it put down.
         burstStop: !/[?&]burstStop=(0|false|off)(&|$)/i.test(location.search),
         // ?breakReach=0 (or the token no-break-reach): a man on break crawls round a wall to cover behind it.
@@ -756,6 +763,8 @@
       else if (v === 'no-weapons') flags.weapons = false;
       else if (v === 'no-burst-stop') flags.burstStop = false;
       else if (v === 'no-medic-protect') flags.medicProtect = false;
+      else if (v === 'no-medic-range') flags.medicRange = false;
+      else if (v === 'no-downed-medic-sight') flags.downedMedicSight = false;
       else if (v === 'no-break-reach') flags.breakReach = false;
       else if (v === 'no-sight-react') flags.sightReact = false;
       else if (v === 'no-aim-settle') flags.aimSettle = false;
@@ -785,6 +794,8 @@
       patchUp: flags.patchUp,
       medicSmoke: flags.medicSmoke,
       medicProtect: flags.medicProtect,
+      medicRange: flags.medicRange,
+      downedMedicSight: flags.downedMedicSight,
       medicRoute: flags.medicRoute,
       cornerWait: flags.cornerWait,
       pressOn: flags.pressOn,
@@ -946,7 +957,7 @@
           e.dropped = true;
           mem.dropped.push(m);
         }
-        var sp = toScreen(m.x, m.z),
+        var sp = unbobbed(toScreen(m.x, m.z)),
           edge = 40 + (m.r || 1) * scale;
         // Off his screen: not drawn, and not looked at again until it is on it (reviewer 7680658727).
         if (sp[0] < -edge || sp[0] > VW + edge || sp[1] < -edge || sp[1] > VH + edge) return;
@@ -1261,6 +1272,72 @@
   }
 
   var scenery = typeof BraidClimate !== 'undefined' ? BraidClimate : null;
+  var lensMode = el('lensMode'),
+    lens =
+      typeof BraidCamera === 'function'
+        ? BraidCamera({
+            mobile:
+              !!(scenery && scenery.mobile) ||
+              (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches),
+            still: !!(scenery && scenery.still),
+            film: scenery ? scenery.options.film : 'off'
+          })
+        : null;
+  if (lensMode) {
+    var requestedLens = new URLSearchParams(location.search).get('bodycam');
+    // Off unless asked for (Ivan 2026-12-18): ?bodycam=player (or 1) or ?bodycam=all, or the Metrics select.
+    lensMode.value =
+      requestedLens === 'all'
+        ? 'all'
+        : requestedLens === 'player' || requestedLens === '1'
+          ? 'player'
+          : 'off';
+    lensMode.onchange = function () {
+      if (lens) lens.reset();
+      if (bodyBob) bodyBob.reset();
+    };
+  }
+  // ?webgl=1: the lens draws with the Lab's GPU layers and Pixi's own copy of the frame (camera.js opticsGL).
+  var lensIO = {
+    gl: function () {
+      return !!(GL && GL.active());
+    },
+    layer: function (name, w, h) {
+      return lowCanvas(name, w, h);
+    },
+    blur: function (src, tmp, dst, r) {
+      return blurLow(src, tmp, dst, r);
+    },
+    scene: function (scale) {
+      return GL.snapshot(scale);
+    },
+    meter: function (w, h) {
+      return GL.meter(w, h);
+    }
+  };
+  /* Body-camera bob and sway (camera-bob.js): the player view's anchor moves by a few px with his steps while the
+     world, fog and lens are drawn, and is back where it was before the HUD and any input. ?bodybob=0 or the
+     Metrics checkbox turn it off; the Body camera "Off" setting and reduced motion do too. */
+  var lensBob = el('lensBob'),
+    bodyBob =
+      typeof BraidCameraBob === 'function'
+        ? BraidCameraBob({
+            still:
+              !!(scenery && scenery.still) ||
+              (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+          })
+        : null,
+    bob = { x: 0, y: 0 }; // this frame's offset (CSS px), zero outside the world drawing
+  if (lensBob) {
+    if (/[?&]bodybob=(0|off|false)(&|$)/i.test(location.search)) lensBob.checked = false;
+    lensBob.onchange = function () {
+      if (bodyBob) bodyBob.reset();
+    };
+  }
+  // A screen point without this frame's bob: for the on-screen tests that decide what fog memory keeps.
+  function unbobbed(sp) {
+    return bob.x || bob.y ? [sp[0] - bob.x, sp[1] - bob.y] : sp;
+  }
   var combatArt =
     typeof BraidCombatArt === 'function'
       ? BraidCombatArt(
@@ -1323,6 +1400,7 @@
       var on = climateControls.art.value === 'on';
       if (on) url.searchParams.set('terrainArt', 'normandy');
       else url.searchParams.delete('terrainArt');
+      if (lensMode) url.searchParams.set('bodycam', lensMode.value);
       url.searchParams.set('scenario', el('scenario').value);
       url.searchParams.set('seed', seed());
       Object.keys(climateControls).forEach(function (key) {
@@ -1456,6 +1534,23 @@
       return;
     }
     clampCam();
+    bob = { x: 0, y: 0 };
+    if (fps && bodyBob) {
+      var bobOn = lensBob && lensBob.checked && lens && lensMode && lensMode.value !== 'off',
+        bobTime = b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator));
+      if (bobOn) {
+        bob = bodyBob.offset(
+          b,
+          fps,
+          fps,
+          Math.min(VW, VH),
+          bobTime,
+          !!(state.playerView && state.playerView.long)
+        );
+        fps.ax += bob.x;
+        fps.ay += bob.y;
+      } else bodyBob.reset();
+    }
     ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
     ctx.clearRect(0, 0, VW, VH);
     applyView(ctx);
@@ -1503,8 +1598,11 @@
       var tw = Math.ceil(bx1 - bx0) + 4,
         th = Math.ceil(by1 - by0) + 4,
         tdpr = RATIO,
-        // The budget is counted for the square about him at any heading, so it never flips as he turns.
-        side = (2 * Math.hypot(Math.max(fps.ax, VW - fps.ax), Math.max(fps.ay, VH - fps.ay))) / cam.ppm;
+        // The budget is counted for the square about him at any heading, so it never flips as he turns (or bobs:
+        // the true anchor, without camera-bob's few px).
+        tax = fps.ax - bob.x,
+        tay = fps.ay - bob.y,
+        side = (2 * Math.hypot(Math.max(tax, VW - tax), Math.max(tay, VH - tay))) / cam.ppm;
       function tilesFor(d) {
         // terrain-art draw: the tile level is ppm x dpr rounded to a power of two; a tile is 512 px of it.
         var L = Math.pow(2, Math.round(Math.log(Math.max(0.25, Math.min(64, cam.ppm * d))) / Math.LN2)),
@@ -1864,7 +1962,16 @@
       if (CONE_BLUR) drawBlindSoft();
       else drawBlind();
     }
+    if (lens && lensMode && (lensMode.value === 'all' || (fps && lensMode.value === 'player')))
+      lens.paint(ctx, b, fps, sceneryTime, !!(fps && state.playerView && state.playerView.long), lensIO);
+    if (fps && (bob.x || bob.y)) {
+      // The HUD, hit indicators and input keep the player view's true anchor.
+      fps.ax -= bob.x;
+      fps.ay -= bob.y;
+    }
+    bob = { x: 0, y: 0 };
     if (HIT_FEEL) drawFeel();
+    if (fps) drawMedicRange();
 
     if (clean) {
       // Keep the battlefield and fog, skip selection. playerHud: his aim line and HUD stay.
@@ -1940,6 +2047,7 @@
       z: ps.z,
       face: face,
       rot: -face,
+      travel: ps.travel || 0, // the drawn distance he has walked (camera-bob.js steps by it)
       ax: VW / 2,
       ay: VH * FPS_ANCHOR,
       ahead: ahead,
@@ -2296,6 +2404,43 @@
       g.addColorStop(1, 'rgba(150,0,0,0)');
       ctx.fillStyle = g;
       ctx.fillRect(cx - R, cy - R, 2 * R, 2 * R);
+    }
+    ctx.restore();
+  }
+  /* medicRange (Ivan 2026-12-17): the played medic's range edge. From RANGE_WARN m off the nearest man of his
+     side an orange vignette pulses, faster and stronger toward the world's 50 m; out of range (no longer
+     protected) it is solid, and it clears once he is back within 45 m and under RANGE_WARN. Nothing shows
+     unless the world measures him (allyDist: medicRange on, he is a protected medic). 40 flat rects, no
+     canvas filter. */
+  var RANGE_WARN = 40,
+    RANGE_LIMIT = 50,
+    rangePulse = { phase: 0, at: 0 };
+  function drawMedicRange() {
+    var m = fps.m;
+    if (!m.protectedMedic || m.allyDist == null) return;
+    var out = !!m.medicOut,
+      k = Math.max(0, Math.min(1, (m.allyDist - RANGE_WARN) / (RANGE_LIMIT - RANGE_WARN))),
+      now = performance.now() / 1000,
+      dt = Math.min(0.1, Math.max(0, now - rangePulse.at));
+    rangePulse.at = now;
+    if (!out && k <= 0) return;
+    rangePulse.phase += dt * 2 * Math.PI * (0.8 + 2.4 * k);
+    var a = out ? 0.55 : (0.12 + 0.38 * k) * (0.55 + 0.45 * Math.sin(rangePulse.phase)),
+      depth = 0.2 * Math.min(VW, VH),
+      bands = 10,
+      w = depth / bands;
+    ctx.save();
+    ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
+    /* Bands of flat colour stepping in from each edge (no gradient: the Pixi painter's large radial
+       gradients do not match Canvas2D's), the outermost strongest. */
+    for (var n = 0; n < bands; n++) {
+      var t = 1 - n / bands,
+        o = n * w;
+      ctx.fillStyle = 'rgba(255,128,16,' + (a * t * t).toFixed(3) + ')';
+      ctx.fillRect(o, o, VW - 2 * o, w); // top
+      ctx.fillRect(o, VH - o - w, VW - 2 * o, w); // bottom
+      ctx.fillRect(o, o + w, w, VH - 2 * o - 2 * w); // left
+      ctx.fillRect(VW - o - w, o + w, w, VH - 2 * o - 2 * w); // right
     }
     ctx.restore();
   }
@@ -3238,7 +3383,7 @@
         at = memo.flutterAt[id];
       if (!(w * fl >= 0.02)) continue;
       // Off his screen: it takes no place under WARP_MAX (reviewer 7681745189); its phase still runs.
-      var sp = toScreen(at.x, at.z),
+      var sp = unbobbed(toScreen(at.x, at.z)),
         R = Math.max(14, 2.2 * scale);
       if (sp[0] < -R || sp[0] > VW + R || sp[1] < -R || sp[1] > VH + R) continue;
       warps.push({ at: at, w: w, fl: fl });
