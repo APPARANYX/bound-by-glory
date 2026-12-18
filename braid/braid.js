@@ -479,6 +479,7 @@
       isolatedDrop: true,
       clearOfCasualty: true,
       trackBack: true,
+      trackBackAside: true,
       settleSafe: true,
       dragFollow: true,
       casualtyKeep: true,

@@ -652,6 +652,8 @@
         isolatedDrop: true,
         clearOfCasualty: true,
         trackBack: true,
+        // ?trackBackAside=0 (or the token no-track-back-aside): trackBack sees only cover near his old place, as before.
+        trackBackAside: !/[?&]trackBackAside=(0|false|off)(&|$)/i.test(location.search),
         settleSafe: true,
         dragFollow: true,
         casualtyKeep: true,
@@ -736,6 +738,7 @@
       else if (v === 'no-isolated-drop') flags.isolatedDrop = false;
       else if (v === 'no-clear-of-casualty') flags.clearOfCasualty = false;
       else if (v === 'no-track-back') flags.trackBack = false;
+      else if (v === 'no-track-back-aside') flags.trackBackAside = false;
       else if (v === 'no-settle-safe') flags.settleSafe = false;
       else if (v === 'no-drag-follow') flags.dragFollow = false;
       else if (v === 'no-casualty-keep') flags.casualtyKeep = false;
@@ -811,6 +814,7 @@
       isolatedDrop: flags.isolatedDrop,
       clearOfCasualty: flags.clearOfCasualty,
       trackBack: flags.trackBack,
+      trackBackAside: flags.trackBackAside,
       settleSafe: flags.settleSafe,
       dragFollow: flags.dragFollow,
       casualtyKeep: flags.casualtyKeep,

@@ -3769,6 +3769,7 @@
   "scripts/probes/braid-stuck-classify.js",
   "scripts/probes/braid-stuck-trace.js",
   "scripts/probes/braid-touch-cancel-browser.mjs",
+  "scripts/probes/braid-trackback-aside-check.js",
   "scripts/probes/braid-variety-check.js",
   "scripts/probes/braid-view-edge.cjs",
   "scripts/probes/braid-weapons-check.js",
