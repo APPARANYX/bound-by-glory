@@ -2596,19 +2596,26 @@
       STATES[e.state].next.indexOf('bound') < 0
     )
       return false;
+    /* A claim another owner holds (a controller or route slot) is not his to trade. His own live claim within crawl
+       reach he crawls to; past it, or a record whose claim has dropped (Kiro, #1058), he searches afresh, and a slot
+       the search reserves replaces the old claim (the registry keeps one per man). */
     var p = posOf(s),
-      own = e.ownCover;
-    if (own) {
+      own = e.ownCover,
+      claim = currentCover(s, battle),
+      ownClaim = !!(claim && own && e.cover === own && claim.slot && claim.slot.id === own.slotId);
+    if (claim && !ownClaim) return false;
+    if (ownClaim) {
       var d = dist(p.x, p.z, own.x, own.z);
-      if (e.cover !== own || !currentCover(s, battle) || d > PIN_CRAWL_RANGE_M || d <= COVER_ARRIVED)
-        return false;
-      transition(s, battle, 'bound', d / PIN_CRAWL_PACE + 1, 'soldier-skill:take-cover pinned-crawl');
-      e.pinCrawl = true;
-      bound(s, battle, false);
-      return true;
+      if (d <= COVER_ARRIVED) return false;
+      if (d <= PIN_CRAWL_RANGE_M) {
+        transition(s, battle, 'bound', d / PIN_CRAWL_PACE + 1, 'soldier-skill:take-cover pinned-crawl');
+        e.pinCrawl = true;
+        bound(s, battle, false);
+        return true;
+      }
     }
     var threat = shelterThreat(s, battle);
-    if (!threat || currentCover(s, battle) || !beginPersonalCoverSearch(s, battle)) return false;
+    if (!threat || !beginPersonalCoverSearch(s, battle)) return false;
     var cover = findCover(s, battle, {
       threat: threat,
       personalTarget: threat === s.target,
@@ -2630,6 +2637,7 @@
       'soldier-skill:take-cover pinned-crawl'
     );
     e.pinCrawl = true;
+    e.moveReason = 'soldier-skill:take-cover pinned-crawl'; // also when he was already bound to his old slot
     bound(s, battle, false);
     return true;
   }

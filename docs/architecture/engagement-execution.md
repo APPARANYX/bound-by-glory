@@ -119,7 +119,7 @@ the frame, the facing, the sector and the two rays. `window-port-check.js` holds
 
 **Pinned crawl** (`engagement.js` `pinnedCrawl`, #879 after the #1041 belief-case count; `?pinnedCrawl=0` is the previous behaviour). The pin
 keeps a man low, not still. Pinned in the open (prone cover potential above 0.88) with a usable cover slot within 6 m, from take-cover's own
-search (any shelter, no order line, as a pressed man searches), or with his own cover that close, he crawls to it through take-cover's
+search (any shelter, no order line, as a pressed man searches), or with his own live claim that close (his own slot further off, or a record whose claim has dropped, does not stop the search; a slot it reserves replaces the old claim), he crawls to it through take-cover's
 bound in the crawl stance (module 11's suppressed crawl gait), and the pin holds him there. 6 m is the slow suppressed crawl (0.5 m/s)
 over SC-001's 10 s window. Being pinned was the commonest hold on men under fire with a usable slot who never started a move (Kit run
 50056330549). `pinned-crawl-check.js` holds it.

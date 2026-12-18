@@ -16,7 +16,7 @@ function test(name, fn) {
 
 /* The single-soldier lab, the wall level with his start (coverOffsetM 0), the man `back` metres behind it, his
    target 35 m off. `pin` re-pins him every step (suppressedUntil 1.5 s ahead, a long rifle pin). */
-function staged(flag, back, pin) {
+function staged(flag, back, pin, setup) {
   const w = range('labMode=soldier&labRole=rifleman' + flag, { controller: true });
   w.lab.configure({ targetDistanceM: 35, coverOffsetM: 0 });
   w.lab.reset();
@@ -24,6 +24,7 @@ function staged(flag, back, pin) {
   if (!w.root.BattleTacticalController.controls(w.sim, man.squad))
     w.root.BattleModules.runHook('onBattleStart', w.sim, {});
   man.root.position.z -= back;
+  if (setup) setup(w, man);
   const start = { x: man.root.position.x, z: man.root.position.z },
     frames = [];
   let crawl = null,
@@ -47,7 +48,9 @@ function staged(flag, back, pin) {
   }
   const p = man.root.position,
     F = w.root.BattleObstacleField;
+  const claim = w.root.BattleCoverPositions.current(man, w.sim);
   return {
+    claimed: claim && claim.slot ? claim.slot.id : null,
     crawl,
     crawling,
     slot,
@@ -81,6 +84,37 @@ test('pinned 4 m behind a wall, he crawls to it and lies in cover (fails on main
   assert.ok(r.crawling >= 10, 'crawling, not running: ' + r.crawling + ' steps');
   assert.ok(r.atSlot <= 0.5, 'reaches the slot: ' + r.atSlot);
   assert.ok(r.covered, 'and lies in cover');
+});
+/* Kiro (#1058): his own cover record must not keep him from the search. The two slots past crawl reach in this lab
+   are cover:0:5 (8 m) and cover:0:6 (11 m); cover:0:3 lies 3.8 m off. */
+const threatOf = (w, man) => w.sim.rosterOf('ge')[0];
+function ownRecord(slotId, live) {
+  return (w, man) => {
+    const C = w.root.BattleCoverPositions,
+      E = w.root.BattleEngagement,
+      far = (C.candidates(man, w.sim, threatOf(w, man), 50) || []).find(c => c.slotId === slotId);
+    assert.ok(far && far.distance > 6, 'fixture: ' + slotId + ' lies past crawl reach');
+    const e = E.stateOf(man);
+    e.cover = e.ownCover = far;
+    if (live) {
+      assert.ok(C.reserve(man, w.sim, far.slot, 'engagement'), 'fixture: his live claim');
+      e.state = 'bound';
+      e.until = w.sim.time + 30;
+    }
+  };
+}
+test('a stale own-cover record (claim dropped) does not stop the crawl (fails on 37312e80)', () => {
+  const r = staged('', 4, true, ownRecord('cover:0:6', false));
+  assert.equal(r.crawl, 'soldier-skill:take-cover pinned-crawl');
+  assert.ok(r.slot.d <= 6, 'to a slot within 6 m: ' + r.slot.d);
+  assert.ok(r.atSlot <= 0.5 && r.covered, 'and lies in cover');
+});
+test('his own live claim past 6 m: he crawls to a nearer slot, which replaces it (fails on 37312e80)', () => {
+  const r = staged('', 4, true, ownRecord('cover:0:6', true));
+  assert.equal(r.crawl, 'soldier-skill:take-cover pinned-crawl');
+  assert.ok(r.slot.d <= 6, 'to a slot within 6 m: ' + r.slot.d);
+  assert.notEqual(r.claimed, 'cover:0:6', 'the far claim is gone');
+  assert.ok(r.atSlot <= 0.5 && r.covered, 'and lies in cover');
 });
 test('flag off: pinned, he stays where he lies', () => {
   const r = staged('&pinnedCrawl=0', 4, true);
