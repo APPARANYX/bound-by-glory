@@ -687,6 +687,9 @@
            from his side (world.js medicRange). On: out of range (50 m, back at 45 m) he is a combatant, and
            the played medic sees the orange range edge (drawMedicRange). */
         medicRange: !/[?&]medicRange=(0|false|off)(&|$)/i.test(location.search),
+        /* ?downedMedicSight=0 (or the token no-downed-medic-sight): a medic first seen lying wounded cannot be
+           made out, as before (world.js downedMedicSight, #1056). */
+        downedMedicSight: !/[?&]downedMedicSight=(0|false|off)(&|$)/i.test(location.search),
         // ?burstStop=0 (or the token no-burst-stop): a burst keeps firing at the man it put down.
         burstStop: !/[?&]burstStop=(0|false|off)(&|$)/i.test(location.search),
         // ?breakReach=0 (or the token no-break-reach): a man on break crawls round a wall to cover behind it.
@@ -758,6 +761,7 @@
       else if (v === 'no-burst-stop') flags.burstStop = false;
       else if (v === 'no-medic-protect') flags.medicProtect = false;
       else if (v === 'no-medic-range') flags.medicRange = false;
+      else if (v === 'no-downed-medic-sight') flags.downedMedicSight = false;
       else if (v === 'no-break-reach') flags.breakReach = false;
       else if (v === 'no-sight-react') flags.sightReact = false;
       else if (v === 'no-aim-settle') flags.aimSettle = false;
@@ -788,6 +792,7 @@
       medicSmoke: flags.medicSmoke,
       medicProtect: flags.medicProtect,
       medicRange: flags.medicRange,
+      downedMedicSight: flags.downedMedicSight,
       medicRoute: flags.medicRoute,
       cornerWait: flags.cornerWait,
       pressOn: flags.pressOn,
