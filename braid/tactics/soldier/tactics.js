@@ -610,7 +610,20 @@
     var p = list[0];
     if (c.t - p.t < 4) return false;
     var made = dist(c.x, c.z, p.x, p.z);
-    return made > 4 && dist(spot.x, spot.z, p.x, p.z) < made - 3;
+    if (!(made > 4)) return false;
+    if (dist(spot.x, spot.z, p.x, p.z) < made - 3) return true;
+    /* trackBackAside (Ivan's AI audit, #905 7815443828): a spot level with where he was but off to one side
+       is as much going back. More than 3 m back along his own track, and the run to it turns him more than
+       ~114 deg from the way he came: he dashed 8-14 m back over the 7-12 m he had just made (countryside 1
+       and 11, duel), which the distance from his old place alone did not see. */
+    if (c.rt.flags.trackBackAside === false) return false;
+    var ux = (c.x - p.x) / made,
+      uz = (c.z - p.z) / made,
+      rx = spot.x - c.x,
+      rz = spot.z - c.z,
+      along = rx * ux + rz * uz,
+      run = Math.hypot(rx, rz);
+    return along < -3 && along < -0.4 * run;
   }
   /* pressOn: the enemy he is in contact with cannot hit him from where he
      is believed to be: heard or told of, an old sighting, or seen beyond
