@@ -257,13 +257,23 @@
     DEG = 180 / Math.PI,
     PLAYER_MOVE_AHEAD = 6,
     ADS_ZOOM = 1.6,
+    /* steadySwap (Ivan 2026-12-18, #905 7860583205): two steady buttons, the same slowed aim either way.
+       LT steadies and draws the view out (the long look, lab.js adsOut); LB steadies and closes in
+       ADS_ZOOM (1.6x). On the map view LT zooms out 1/ADS_ZOOM and LB in ADS_ZOOM.
+       ?steadySwap=0: LT alone steadies, as before (LB unused in play). */
+    STEADY_SWAP = !/[?&]steadySwap=(0|false|off)(&|$)/i.test(location.search),
+    STEADY_HINT = STEADY_SWAP ? 'LT steady out · LB steady in' : 'LT steady',
     CAMERA_HINT = PLAYER
       ? 'Xbox controller connected · LS pan · triggers zoom · A select · X run / pause · Menu play a soldier'
       : 'Xbox controller connected · LS pan · triggers zoom · A select · View panels · Menu run',
     PLAYER_PAD_HINT =
-      'Xbox: LS move · hold L3 run · tap then hold L3 sprint · RS aim · LT steady · RT fire · RB grenade · A prone · B crouch · X dress / drag · Menu tap next / hold controls · View exit',
+      'Xbox: LS move · hold L3 run · tap then hold L3 sprint · RS aim · ' +
+      STEADY_HINT +
+      ' · RT fire · RB grenade · A prone · B crouch · X dress / drag · Menu tap next / hold controls · View exit',
     FPS_PAD_HINT =
-      'Xbox: LS forward / strafe · hold L3 run · tap then hold L3 sprint · RS turn · LT steady · RT fire · RB grenade (RS up / down: range) · A prone · B crouch · X dress / drag · D-pad view reach · Menu next · View exit',
+      'Xbox: LS forward / strafe · hold L3 run · tap then hold L3 sprint · RS turn · ' +
+      STEADY_HINT +
+      ' · RT fire · RB grenade (RS up / down: range) · A prone · B crouch · X dress / drag · D-pad view reach · Menu next · View exit',
     DESK_HINT =
       'Keys: WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn (click the map to take it, Esc gives it back) · left fire · right steady · wheel bullet elevation · G grenade · C crouch · Z prone · F dress / drag · P next · V exit',
     TURN_LEAD = 0.5; // rad: how far his turn may run ahead of his body (he turns slowest lying down)
@@ -561,7 +571,7 @@
   function stopPlayer(c, why) {
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
     desk.fire = desk.aim = false;
-    if (pl && pl.adsZoomed) c.zoom(1 / ADS_ZOOM);
+    if (pl && pl.adsZoomed) c.zoom(1 / pl.adsZoomed);
     letGo();
     c.release();
     playing = false;
@@ -600,6 +610,7 @@
       care: false,
       reach: 0,
       aiming: false,
+      aimIn: false, // steadySwap: LB, steadying with the view closed in
       firing: false,
       run: false,
       mx: 0,
@@ -626,7 +637,8 @@
     inp.grenade = pressed(pad, 5);
     inp.care = pressed(pad, 2);
     inp.reach = (pressed(pad, 12) ? 1 : 0) - (pressed(pad, 13) ? 1 : 0);
-    inp.aiming = value(pad, 6) > 0.35;
+    inp.aimIn = STEADY_SWAP && value(pad, 4) > 0.5;
+    inp.aiming = value(pad, 6) > 0.35 || inp.aimIn;
     inp.firing = value(pad, 7) > 0.35;
     inp.run = value(pad, 10) > 0.5;
     inp.mx = shaped(ax[0]);
@@ -666,7 +678,7 @@
     if (inp.next) {
       var nx = c.next(pl.side);
       if (nx) {
-        if (pl.adsZoomed) c.zoom(1 / ADS_ZOOM);
+        if (pl.adsZoomed) c.zoom(1 / pl.adsZoomed);
         var keep = pl.battle;
         letGo();
         touchRelease();
@@ -682,8 +694,8 @@
       if (pl.lostAt == null) {
         pl.lostAt = now;
         if (pl.adsZoomed) {
-          c.zoom(1 / ADS_ZOOM);
-          pl.adsZoomed = false;
+          c.zoom(1 / pl.adsZoomed);
+          pl.adsZoomed = 0;
           pl.ads = false;
         }
         toast('Your man is down · another soldier in 3 s · A or Space now', 2600);
@@ -705,6 +717,7 @@
     var m = P.body,
       rt = P.battle.rt,
       aiming = inp.aiming,
+      aimIn = aiming && !!inp.aimIn, // steadySwap: LB closes in, LT draws out
       firing = inp.firing,
       run = inp.run && !aiming,
       gait = run ? 'sprint' : 'run'; // ?playerGait=0: today's two paces
@@ -813,9 +826,11 @@
        game: aiming down the sights). The FPS view closes in by itself; on
        the map view the zoom is applied once and taken back once. */
     pl.ads = aiming;
-    var wantZoom = aiming && !fps;
-    if (wantZoom !== !!pl.adsZoomed) {
-      c.zoom(wantZoom ? ADS_ZOOM : 1 / ADS_ZOOM);
+    // pl.adsZoomed: the zoom applied on the map view (0: none), taken back by dividing it out.
+    var wantZoom = aiming && !fps ? (STEADY_SWAP && !aimIn ? 1 / ADS_ZOOM : ADS_ZOOM) : 0;
+    if (wantZoom !== (pl.adsZoomed || 0)) {
+      if (pl.adsZoomed) c.zoom(1 / pl.adsZoomed);
+      if (wantZoom) c.zoom(wantZoom);
       pl.adsZoomed = wantZoom;
     }
     /* elevWheel (Ivan 2026-12-18, #905 7850796628): in the FPS view the mouse wheel sets the bullet's
@@ -948,7 +963,7 @@
         roll: rollTo,
         evenCrawl: evenCrawl
       },
-      view = { aim: aim, long: aiming, grenade: null };
+      view = { aim: aim, long: aiming, close: aimIn, grenade: null };
     if (pl.grenade) {
       var gh = aim != null ? aim : m.heading || 0;
       view.grenade = { x: m.x + Math.sin(gh) * pl.grenadeDist, z: m.z + Math.cos(gh) * pl.grenadeDist };
