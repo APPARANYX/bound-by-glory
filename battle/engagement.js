@@ -2569,6 +2569,18 @@
         ? { root: { position: { x: contact.x, z: contact.z } } }
         : null;
   }
+  /* What a pinned man's crawl shelters him from (#1058 census, Kit 7856183449): take-cover's own threat when it has
+     one, else the fire that pins him. take-cover's shelterThreat reads his incoming-fire belief only when he has no
+     target, and only while under fire now; a man pinned by someone other than his target (his target no combat
+     threat) had no threat on most pinned ticks, so the crawl never searched (census: 'no-threat' on most pinned
+     samples). The pin is itself the evidence of incoming fire: his incoming contact, else the squad's known threat. */
+  function pinThreat(s, battle) {
+    var t = shelterThreat(s, battle);
+    if (t || !(s.suppressedUntil > battle.time)) return t;
+    var c = SA().soldierContact(s, battle),
+      k = c && c.source === 'incoming' ? c : knownThreat(s, battle);
+    return k && isFinite(k.x) && isFinite(k.z) ? { root: { position: { x: k.x, z: k.z } } } : null;
+  }
   /* PINNED_CRAWL: the pinned drill's own move. A crawl he is on goes on (bound reads e.pinCrawl for the crawl
      stance); otherwise, pinned in the open, he takes the nearest usable slot take-cover's search finds within
      PIN_CRAWL_RANGE_M (any shelter, no order line, as a pressed man searches), or crawls on to his own cover when it
@@ -2614,7 +2626,7 @@
         return true;
       }
     }
-    var threat = shelterThreat(s, battle);
+    var threat = pinThreat(s, battle);
     if (!threat || !beginPersonalCoverSearch(s, battle)) return false;
     var cover = findCover(s, battle, {
       threat: threat,

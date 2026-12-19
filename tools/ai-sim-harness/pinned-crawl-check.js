@@ -24,7 +24,8 @@ function staged(flag, back, pin, setup) {
   if (!w.root.BattleTacticalController.controls(w.sim, man.squad))
     w.root.BattleModules.runHook('onBattleStart', w.sim, {});
   man.root.position.z -= back;
-  if (setup) setup(w, man);
+  // setup may return a per-step hook, run before each step (after the pin).
+  const each = setup ? setup(w, man) : null;
   const start = { x: man.root.position.x, z: man.root.position.z },
     frames = [];
   let crawl = null,
@@ -32,6 +33,7 @@ function staged(flag, back, pin, setup) {
     slot = null;
   for (let i = 0; i < 120; i++) {
     if (pin) man.suppressedUntil = w.sim.time + 1.5;
+    if (typeof each === 'function') each(w, man);
     w.lab.advance(1);
     if (man.crawling) crawling++;
     if (!crawl && /pinned-crawl/.test(man.eng.moveReason || '') && man.eng.state === 'bound') {
@@ -114,6 +116,25 @@ test('his own live claim past 6 m: he crawls to a nearer slot, which replaces it
   assert.equal(r.crawl, 'soldier-skill:take-cover pinned-crawl');
   assert.ok(r.slot.d <= 6, 'to a slot within 6 m: ' + r.slot.d);
   assert.notEqual(r.claimed, 'cover:0:6', 'the far claim is gone');
+  assert.ok(r.atSlot <= 0.5 && r.covered, 'and lies in cover');
+});
+/* #1058 census (Kit 7856183449): a man pinned by fire whose target is no combat threat (or who has none) had no
+   threat for take-cover's search, so the crawl never searched on most pinned ticks. The pin is the evidence: he
+   shelters from the fire's known source. Here his target is declared no combat threat every step and the fire is
+   known only from his last sighting. Fails on beebf6c2. */
+test('pinned with no combat-threat target: he still crawls, sheltering from the known fire (fails on beebf6c2)', () => {
+  const r = staged('', 4, true, (w, man) => {
+    const foe = threatOf(w, man),
+      E = w.root.BattleEngagement;
+    return () => {
+      // His target is the enemy in front of him, declared no combat threat; the fire pinning him is known only.
+      foe.combatThreat = false;
+      man.target = foe;
+      E.stateOf(man).lastSeen = { x: foe.root.position.x, z: foe.root.position.z };
+    };
+  });
+  assert.equal(r.crawl, 'soldier-skill:take-cover pinned-crawl', 'he starts a crawl');
+  assert.ok(r.slot.d <= 6, 'to a slot within 6 m');
   assert.ok(r.atSlot <= 0.5 && r.covered, 'and lies in cover');
 });
 test('flag off: pinned, he stays where he lies', () => {
