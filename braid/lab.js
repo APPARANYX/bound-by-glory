@@ -705,6 +705,8 @@
         breakReach: !/[?&]breakReach=(0|false|off)(&|$)/i.test(location.search),
         // ?sightReact=0 (or the token no-sight-react): a man fires at an enemy the tick he first sees him.
         sightReact: !/[?&]sightReact=(0|false|off)(&|$)/i.test(location.search),
+        // ?sightFloor=0 (or the token no-sight-floor): a man seen before is made out in ~0.1 s, as before.
+        sightFloor: !/[?&]sightFloor=(0|false|off)(&|$)/i.test(location.search),
         // ?aimSettle=0 (or the token no-aim-settle): a man fires the tick he swings onto his aim.
         aimSettle: !/[?&]aimSettle=(0|false|off)(&|$)/i.test(location.search)
       };
@@ -774,6 +776,7 @@
       else if (v === 'no-downed-medic-sight') flags.downedMedicSight = false;
       else if (v === 'no-break-reach') flags.breakReach = false;
       else if (v === 'no-sight-react') flags.sightReact = false;
+      else if (v === 'no-sight-floor') flags.sightFloor = false;
       else if (v === 'no-aim-settle') flags.aimSettle = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
@@ -849,6 +852,7 @@
       burstStop: flags.burstStop,
       breakReach: flags.breakReach,
       sightReact: flags.sightReact,
+      sightFloor: flags.sightFloor,
       aimSettle: flags.aimSettle
     });
   }
