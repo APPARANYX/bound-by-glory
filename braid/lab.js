@@ -2116,6 +2116,11 @@
     TRACER_STEP = !/[?&]tracerStep=(0|false|off)(&|$)/i.test(location.search),
     TRACER_UNSEEN = !/[?&]tracerUnseen=(0|false|off)(&|$)/i.test(location.search),
     TRACER_FINE = !/[?&]tracerFine=(0|false|off)(&|$)/i.test(location.search),
+    /* tracerZoom (Ivan 2026-12-19): zoomed out past the point where a man is drawn at his true 2.6 m (sprites.js
+       FLOOR_PX 11 px), the streak, its width and the ground puff shrink with the zoom instead of keeping their
+       close-up pixel size (streak at least 6 px, width at least 0.6 of its own). ?tracerZoom=0: fixed sizes. */
+    TRACER_ZOOM = !/[?&]tracerZoom=(0|false|off)(&|$)/i.test(location.search),
+    TRACER_TRUE_PPM = 11 / 2.6,
     flying = [],
     puffs = [],
     tracerSeen = typeof WeakSet === 'function' ? new WeakSet() : null,
@@ -2215,7 +2220,10 @@
     ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
-    var keep = [];
+    var keep = [],
+      zf = TRACER_ZOOM ? Math.min(1, scale / TRACER_TRUE_PPM) : 1, // tracerZoom: 1 close in, less zoomed out
+      tMin = TRACER_ZOOM ? Math.max(6, 26 * zf) : 26,
+      tMax = TRACER_ZOOM ? Math.max(tMin, 160 * zf) : 160;
     for (var k = 0; k < flying.length; k++) {
       var t = flying[k];
       if (t.t0 == null) t.t0 = now; // tracerStep: its flight starts on the frame that first draws it
@@ -2230,12 +2238,12 @@
         c = toScreen(t.x1, t.z1),
         f = t.u0 + (t.u1 - t.u0) * p,
         len = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1,
-        tail = Math.min(f * len, Math.max(26, Math.min(160, len * 0.22))),
+        tail = Math.min(f * len, Math.max(tMin, Math.min(tMax, len * 0.22))),
         hx = a[0] + (c[0] - a[0]) * f,
         hy = a[1] + (c[1] - a[1]) * f,
         tx = hx - ((c[0] - a[0]) / len) * tail,
         ty = hy - ((c[1] - a[1]) / len) * tail,
-        w = TRACER_FINE ? 1.4 : Math.max(1.2, Math.min(2.2, scale * 0.06)),
+        w = (TRACER_FINE ? 1.4 : Math.max(1.2, Math.min(2.2, scale * 0.06))) * Math.max(0.6, zf),
         warm = t.side === 0 ? '255,214,140' : '255,180,120';
       if (TRACER_FINE && Math.hypot(hx - tx, hy - ty) < 3) continue; // not yet a stroke: no round-cap blob
       var g = ctx.createLinearGradient(tx, ty, hx, hy);
@@ -2263,7 +2271,7 @@
       if (q >= 1 || q < 0) continue;
       keepP.push(pf);
       var sp = toScreen(pf.x, pf.z),
-        rr = Math.max(2.5, 0.35 * scale) * (0.5 + q);
+        rr = Math.max(2.5 * Math.max(0.4, zf), 0.35 * scale) * (0.5 + q);
       if (sp[0] < -20 || sp[0] > VW + 20 || sp[1] < -20 || sp[1] > VH + 20) continue;
       ctx.fillStyle =
         (pf.kind === 'wall' ? 'rgba(170,160,145,' : 'rgba(132,110,78,') + (0.6 * (1 - q)).toFixed(3) + ')';
