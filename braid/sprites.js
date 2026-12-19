@@ -127,7 +127,7 @@
      zooming in never makes a man smaller and never inflates him past his
      true size against walls and buildings. */
   /* trueSize (Ivan 2026-12-19): no 11 px floor, a man is his true 2.6 m at every zoom (fully zoomed out is the
-     general's view, read by squad icons); 1 px only so nothing draws at zero size. ?trueSize=0: the 11 px floor. */
+     general's view; the Lab draws no squad icons yet); 1 px only so nothing draws at zero size. ?trueSize=0: the 11 px floor. */
   var TRUE_SIZE = !/[?&]trueSize=(0|false|off)(&|$)/i.test(
     (typeof location !== 'undefined' && location.search) || ''
   );
