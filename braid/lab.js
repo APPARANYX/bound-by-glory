@@ -2355,8 +2355,9 @@
       ahead = FPS_AHEAD[Math.max(0, Math.min(FPS_AHEAD.length - 1, state.ahead))],
       ppm =
         ((VH * FPS_ANCHOR) / ahead) *
+        // steadySwap (mobile.js): LB's steady (view.close) closes in FPS_ADS; LT's draws out (adsOut).
         (state.playerView && state.playerView.long
-          ? ADS_OUT
+          ? ADS_OUT && !state.playerView.close
             ? ADS_SCALE[(m.sidearm && 'pistol') || (m.weapon && m.weapon.kind) || 'rifle'] || 0.8
             : FPS_ADS
           : 1);
