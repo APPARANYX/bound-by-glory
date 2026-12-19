@@ -321,6 +321,14 @@
        only: the battle does not slow him or tire him as a trench does.
        ?holeLook=0: off. */
     HOLE_LOOK = !/[?&]holeLook=(0|false|off)(&|$)/i.test(location.search),
+    /* markCull (Ivan 2026-12-19, end-of-battle lag): blood, drips, scorch and the dead off the screen are not
+       drawn, and drips past their 90 s soak are not walked at all. Marks pile up (world.js MAX_MARKS 900) and
+       were all drawn every frame, map view included. ?markCull=0: every mark and corpse drawn every frame. */
+    MARK_CULL = !/[?&]markCull=(0|false|off)(&|$)/i.test(location.search),
+    /* seenOnce (same ask): in the player view a mark or a dead man, once he has seen it, stays seen (they do
+       not move), and one he has not seen yet is looked at once a world tick, not every frame.
+       ?seenOnce=0: a line-of-sight check for each of them every frame, as before. */
+    SEEN_ONCE = !/[?&]seenOnce=(0|false|off)(&|$)/i.test(location.search),
     /* playerHud (#905 punch list, 2026-12-17): a compact HUD that the eye
        button never hides: weapon slots with rounds and grenades, stance,
        health, fog-of-war status and the battle timer. The eye button then
@@ -955,6 +963,25 @@
      (their age then), dimmed while he cannot see them, also after the
      world has dropped them (its 900-mark cap), until he looks at the spot
      again and they are not there (Kit 7680245029: memory, not truth). */
+  // markCull: is this spot (and reach rm metres round it) off the screen?
+  function offView(x, z, rm) {
+    var p = xy(x, z),
+      edge = 40 + rm * scale;
+    return p[0] < -edge || p[0] > VW + edge || p[1] < -edge || p[1] > VH + edge;
+  }
+  /* seenOnce: what the played man has seen of the things that never move (marks, the dead). true once seen;
+     otherwise the battle time he last looked, so he looks once a tick. A new battle or man starts it afresh. */
+  var seenOnce = null;
+  function seenOnceSees(b, o, x, z, stance) {
+    if (!seenOnce || seenOnce.b !== b || seenOnce.who !== fps.m.id)
+      seenOnce = { b: b, who: fps.m.id, at: new WeakMap() };
+    var v = seenOnce.at.get(o);
+    if (v === true) return true;
+    if (v === b.time) return false;
+    var yes = fpsSees(x, z, stance);
+    seenOnce.at.set(o, yes ? true : b.time);
+    return yes;
+  }
   function drawMarks(b) {
     var marks = b.marks || [],
       mem = fps && FOG_MEMORY && memo ? memo : null;
@@ -963,7 +990,12 @@
       var m = marks[k],
         e = mem ? mem.marks.get(m) : null;
       if (e) e.live = mem.frame;
-      if (fps && !fpsSees(m.x, m.z, m.kind === 'scorch' ? 'crouch' : 'prone')) continue;
+      if (MARK_CULL) {
+        if (m.kind === 'drip' && b.time - m.t >= 90) continue; // soaked in: nothing left to draw
+        if (offView(m.x, m.z, Math.max(m.r || 0, 3 * (m.s || 1)))) continue;
+      }
+      var mst = m.kind === 'scorch' ? 'crouch' : 'prone';
+      if (fps && !(SEEN_ONCE ? seenOnceSees(b, m, m.x, m.z, mst) : fpsSees(m.x, m.z, mst))) continue;
       if (mem) {
         if (!e) mem.marks.set(m, (e = {}));
         e.seenT = b.time;
@@ -1895,8 +1927,10 @@
         continue;
       }
       if (mem) remember(b, mem, who);
-      if (!who.alive) deadList.push({ body: who, p: xy(who.x, who.z) });
-      else {
+      if (!who.alive) {
+        // markCull: a dead man off the screen is not drawn (nor his shadow).
+        if (!(MARK_CULL && offView(who.x, who.z, 2))) deadList.push({ body: who, p: xy(who.x, who.z) });
+      } else {
         var ps = BraidPresentation.pose(who, alpha);
         if (HOLE_LOOK) holeLook(b, who, ps);
         liveList.push({ body: who, pose: ps, p: xy(ps.x, ps.z), made: madeOut(mem, who) });
@@ -2415,6 +2449,8 @@
     var m = fps.m,
       yes;
     if (o === m) yes = true;
+    else if (!o.alive && SEEN_ONCE)
+      yes = seenOnceSees(fps.b, o, o.x, o.z, 'prone'); // seenOnce: the dead lie still
     else if (!o.alive || o.downed) yes = fpsSees(o.x, o.z, 'prone');
     else if (o.side !== m.side) yes = !!(m.visible && m.visible.has(o.idx));
     else yes = Math.hypot(o.x - m.x, o.z - m.z) < FRIEND_HEARD || fpsSees(o.x, o.z, o.stance);
