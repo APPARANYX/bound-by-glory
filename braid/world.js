@@ -87,6 +87,11 @@
          nerve). On: each man has his own build and six stats, as in the
          main game (see manStats). */
         VARIETY = opts.variety !== false,
+        /* respawn (Ivan 2026-12-19, #905 7862220739): reinforcements from a pool the
+         objectives held feed, and forward posts a holding squad's sergeant builds,
+         that the enemy can destroy (see reinforceStep). Off here by default, so
+         headless judges and audits are unchanged; on in the Lab (?respawn=0 off). */
+        RESPAWN = !!opts.respawn,
         /* medicKit:false: a medic is as fast and as tough as a rifleman. On:
          no rifle and ammunition to carry, he is 6% faster, and 115 hp. */
         MEDIC_KIT = CARE && opts.medicKit !== false,
@@ -1091,12 +1096,14 @@
       }
 
       /* ---- order of battle ---- */
+      var startLine = [null, null]; // each side's start-line centre (respawn arrivals)
       function spawnSide(side) {
         var tag = sideName(side);
         var north = opts.swap ? side === 0 : side === 1;
         var sp = country ? country.spawn : null;
         var baseZ = sp ? (north ? sp.geZ : sp.usZ) : north ? 465 : 35;
         var hq = tag + '-hq';
+        startLine[side] = { x: size / 2, z: baseZ, north: north };
         rt.spawn({
           id: hq,
           kind: K.FORCE,
@@ -1122,94 +1129,99 @@
             x: sx,
             z: sz
           });
-          var dealt = VARIETY ? manStats(side, s) : null;
-          for (var m = 0; m < perSquad; m++) {
-            // The last man of a full squad is its medic.
-            var role =
-              m === 0
-                ? ROLE.sergeant
-                : m === 1
-                  ? ROLE.gunner
-                  : m === 2
-                    ? ROLE.scout
-                    : CARE && perSquad >= 5 && m === perSquad - 1
-                      ? ROLE.medic
-                      : ROLE.rifleman;
-            var row = Math.floor(m / 2),
-              sideOffset = m % 2 ? 1 : -1;
-            var x = sx + sideOffset * 4.5;
-            var z = sz - row * 4.5 * (north ? -1 : 1);
-            var id = sqId + '-m' + m;
-            var build = buildFor(role, dealt ? dealt[m] : null);
-            var arm = WEAPONS ? Weapons.issue(side, role) : null;
-            var idx = rt.spawn({
-              id: id,
-              kind: K.SOLDIER,
-              side: side,
-              role: role,
-              team: m % 2,
-              parent: sqId,
-              x: x,
-              z: z,
-              hp: build.hp,
-              react: build.react,
-              nerve: build.nerve,
-              grenades: role === ROLE.medic ? 0 : undefined,
-              smokes: role === ROLE.medic && MEDIC_SMOKE ? 2 : undefined
-            });
-            bodies[id] = {
-              id: id,
-              idx: idx,
-              side: side,
-              role: role,
-              team: m % 2,
-              squad: sqId,
-              x: x,
-              z: z,
-              heading: north ? Math.PI : 0,
-              hp: build.hp,
-              maxHp: build.hp,
-              // Per man (buildFor): ground speed and sprint multipliers, hit
-              // chance, drawn size, and the stats they come from.
-              speedMul: build.speedMul,
-              dashMul: build.dashMul,
-              aimMul: build.aimMul,
-              build: build.size,
-              traits: build.traits,
-              // The medic is unarmed. weapon: his issued arm (weapons on), or null for the old rifle.
-              weapon: arm,
-              /* medicProtect: the medic's pistol, apart from weapon and ammo (the runtime's ammo stays 0, so no AI
-                 rule sees him armed), and his protected status. */
-              sidearm:
-                MEDIC_PROTECT && role === ROLE.medic
-                  ? { w: Weapons.sidearm(side), ammo: Weapons.sidearm(side).magazine }
-                  : undefined,
-              protectedMedic: MEDIC_PROTECT && role === ROLE.medic ? true : undefined,
-              ammo: role === ROLE.medic ? 0 : arm ? arm.magazine : 8,
-              burstLeft: 0, // rounds left in the burst he is firing (weapons)
-              burstDue: 0,
-              burstRound: 0,
-              burstAt: -1,
-              stamina: 1,
-              alive: true,
-              // Casualty state (world-owned): see woundBleed, downBody, careActions.
-              downed: false,
-              stabilized: false,
-              bleedMinor: 0,
-              bleedMajor: 0,
-              treatT: 0,
-              helper: null,
-              dragging: null,
-              cooldown: rng.range(0, 0.5),
-              reload: 0,
-              stance: 'stand',
-              moving: false,
-              visible: new Set(),
-              flash: 0,
-              hitFlash: 0
-            };
-            order.push(id);
-          }
+          spawnMen(side, sqId, sx, sz, north, s);
+        }
+      }
+      /* The men of one squad, sergeant first, in two files behind (sx, sz): the start
+       line's, and (respawn) a fresh squad's. statKey picks their dealt stats. */
+      function spawnMen(side, sqId, sx, sz, north, statKey) {
+        var dealt = VARIETY ? manStats(side, statKey) : null;
+        for (var m = 0; m < perSquad; m++) {
+          // The last man of a full squad is its medic.
+          var role =
+            m === 0
+              ? ROLE.sergeant
+              : m === 1
+                ? ROLE.gunner
+                : m === 2
+                  ? ROLE.scout
+                  : CARE && perSquad >= 5 && m === perSquad - 1
+                    ? ROLE.medic
+                    : ROLE.rifleman;
+          var row = Math.floor(m / 2),
+            sideOffset = m % 2 ? 1 : -1;
+          var x = sx + sideOffset * 4.5;
+          var z = sz - row * 4.5 * (north ? -1 : 1);
+          var id = sqId + '-m' + m;
+          var build = buildFor(role, dealt ? dealt[m] : null);
+          var arm = WEAPONS ? Weapons.issue(side, role) : null;
+          var idx = rt.spawn({
+            id: id,
+            kind: K.SOLDIER,
+            side: side,
+            role: role,
+            team: m % 2,
+            parent: sqId,
+            x: x,
+            z: z,
+            hp: build.hp,
+            react: build.react,
+            nerve: build.nerve,
+            grenades: role === ROLE.medic ? 0 : undefined,
+            smokes: role === ROLE.medic && MEDIC_SMOKE ? 2 : undefined
+          });
+          bodies[id] = {
+            id: id,
+            idx: idx,
+            side: side,
+            role: role,
+            team: m % 2,
+            squad: sqId,
+            x: x,
+            z: z,
+            heading: north ? Math.PI : 0,
+            hp: build.hp,
+            maxHp: build.hp,
+            // Per man (buildFor): ground speed and sprint multipliers, hit
+            // chance, drawn size, and the stats they come from.
+            speedMul: build.speedMul,
+            dashMul: build.dashMul,
+            aimMul: build.aimMul,
+            build: build.size,
+            traits: build.traits,
+            // The medic is unarmed. weapon: his issued arm (weapons on), or null for the old rifle.
+            weapon: arm,
+            /* medicProtect: the medic's pistol, apart from weapon and ammo (the runtime's ammo stays 0, so no AI
+               rule sees him armed), and his protected status. */
+            sidearm:
+              MEDIC_PROTECT && role === ROLE.medic
+                ? { w: Weapons.sidearm(side), ammo: Weapons.sidearm(side).magazine }
+                : undefined,
+            protectedMedic: MEDIC_PROTECT && role === ROLE.medic ? true : undefined,
+            ammo: role === ROLE.medic ? 0 : arm ? arm.magazine : 8,
+            burstLeft: 0, // rounds left in the burst he is firing (weapons)
+            burstDue: 0,
+            burstRound: 0,
+            burstAt: -1,
+            stamina: 1,
+            alive: true,
+            // Casualty state (world-owned): see woundBleed, downBody, careActions.
+            downed: false,
+            stabilized: false,
+            bleedMinor: 0,
+            bleedMajor: 0,
+            treatT: 0,
+            helper: null,
+            dragging: null,
+            cooldown: rng.range(0, 0.5),
+            reload: 0,
+            stance: 'stand',
+            moving: false,
+            visible: new Set(),
+            flash: 0,
+            hitFlash: 0
+          };
+          order.push(id);
         }
       }
       if (opts.reverseSpawn) {
@@ -3318,6 +3330,226 @@
         }
       }
 
+      /* ---- respawn: reinforcements and forward posts (Ivan 2026-12-19, #905 7862220739) ----
+       A world lifecycle, run once a tick after the objectives, like a capture: no
+       decision loop. Each side has a pool of men, fed by the objectives it holds.
+       Down a squad's worth of fighting men, a fresh squad (new ids, never reused)
+       arrives after a delay at a forward post, if one is usable, else at the start
+       line; the force re-commits its plan around it (force intendRun). A post is
+       built by the senior man of a squad ordered to an objective his side holds,
+       and is destroyed by a grenade, by being overrun, or by losing the objective. */
+      var RF = {
+        POOL0: 2, // squads' worth of men at the start
+        CAP: 4, // squads' worth the pool holds at most
+        INCOME_S: 20, // s: +1 man per objective held, this often
+        DELAY_S: 30, // s: from the deficit seen to the arrival
+        BUILD_S: 20, // s at the objective to build a post
+        BUILD_CLEAR: 30, // m: no enemy on his feet this near while building
+        POST_MAX: 2, // posts (built or building) per side
+        POST_COOL: 60, // s between arrivals at one post
+        POST_CONTEST: 20, // m: an enemy this near makes a post unusable
+        HEARD: 120, // m: an arrival at a post is heard this far
+        BLAST: 4, // m: a grenade this near destroys a post
+        OVERRUN_IN: 6, // m: enemies this near ...
+        OVERRUN_HOLD: 10, // m: ... and no friend this near ...
+        OVERRUN_S: 5 // s: ... this long destroys a post
+      };
+      var reinforce = RESPAWN ? { sides: [], posts: [], log: [], nextIncome: RF.INCOME_S } : null;
+      function nearestFighting(side, x, z) {
+        var all = fightingList(side),
+          best = Infinity;
+        for (var k = 0; k < all.length; k++) best = Math.min(best, dist(all[k].x, all[k].z, x, z));
+        return best;
+      }
+      function canPay(side) {
+        var S = reinforce.sides[side];
+        return S.pool >= perSquad && rt.n + perSquad + 1 <= rt.cap;
+      }
+      function destroyPost(p, why) {
+        p.state = 'destroyed';
+        p.destroyedAt = time;
+        p.why = why;
+        reinforce.log.push({ t: +time.toFixed(1), side: sideName(p.side), post: p.id, destroyed: why });
+        effects.push({ kind: 'explosion', x: p.x, z: p.z, life: 0.5, max: 0.5, r: 5 });
+      }
+      function blastPosts(x, z) {
+        for (var k = 0; k < reinforce.posts.length; k++) {
+          var p = reinforce.posts[k];
+          if (p.state !== 'destroyed' && dist(p.x, p.z, x, z) <= RF.BLAST) destroyPost(p, 'grenade');
+        }
+      }
+      function postFor(side, objId) {
+        for (var k = 0; k < reinforce.posts.length; k++) {
+          var p = reinforce.posts[k];
+          if (p.side === side && p.objective === objId && p.state !== 'destroyed') return p;
+        }
+        return null;
+      }
+      function livePosts(side) {
+        return reinforce.posts.filter(function (p) {
+          return p.side === side && p.state !== 'destroyed';
+        });
+      }
+      function updatePosts(dt) {
+        var posts = reinforce.posts;
+        for (var k = 0; k < posts.length; k++) {
+          var p = posts[k];
+          if (p.state === 'destroyed') continue;
+          var o = objectives.find(function (q) {
+            return q.id === p.objective;
+          });
+          if (o && o.owner === sideName(1 - p.side)) {
+            destroyPost(p, 'objective lost');
+            continue;
+          }
+          if (
+            nearestFighting(1 - p.side, p.x, p.z) <= RF.OVERRUN_IN &&
+            nearestFighting(p.side, p.x, p.z) > RF.OVERRUN_HOLD
+          ) {
+            p.overrun += dt;
+            if (p.overrun >= RF.OVERRUN_S) destroyPost(p, 'overrun');
+          } else p.overrun = 0;
+        }
+        // Building: the senior man on his feet of a squad ordered to an objective his side holds.
+        for (var s = 0; s < rt.n; s++) {
+          if (rt.i.kind[s] !== K.SQUAD || !rt.i.alive[s]) continue;
+          var ord = rt.orders[s],
+            side = rt.i.side[s];
+          if (!ord || !ord.objectiveId) continue;
+          var ob = objectives.find(function (q) {
+            return q.id === ord.objectiveId;
+          });
+          if (!ob || ob.owner !== sideName(side)) continue;
+          var ext = rt.ext[s],
+            lead = null;
+          for (var m = 0; m < order.length && !lead; m++) {
+            var b = bodies[order[m]];
+            if (b.squad === ext && b.alive && !b.downed) lead = b;
+          }
+          if (!lead || dist(lead.x, lead.z, ob.x, ob.z) > ob.r) continue;
+          if (nearestFighting(1 - side, lead.x, lead.z) <= RF.BUILD_CLEAR) continue;
+          var p0 = postFor(side, ob.id);
+          if (!p0) {
+            if (livePosts(side).length >= RF.POST_MAX) continue;
+            p0 = {
+              id: sideName(side) + '-post' + (posts.length + 1),
+              side: side,
+              objective: ob.id,
+              x: lead.x,
+              z: lead.z,
+              state: 'building',
+              progress: 0,
+              builder: lead.id,
+              coolUntil: 0,
+              used: 0,
+              overrun: 0
+            };
+            posts.push(p0);
+          }
+          if (p0.state !== 'building' || p0.touched === time) continue;
+          p0.touched = time; // one squad's work a tick
+          p0.progress += dt;
+          if (p0.progress >= RF.BUILD_S) {
+            p0.state = 'built';
+            p0.builtAt = time;
+            reinforce.log.push({ t: +time.toFixed(1), side: sideName(side), post: p0.id, built: ob.id });
+          }
+        }
+      }
+      function arrivalPost(side) {
+        var force = rt.idOf(sideName(side) + '-hq'),
+          P = rt.plans && rt.plans[force],
+          fo = P && P.focus ? rt.objectives.get(P.focus) : null,
+          enemy = startLine[1 - side],
+          tx = fo ? fo.x : enemy.x,
+          tz = fo ? fo.z : enemy.z,
+          best = null,
+          bd = Infinity;
+        var list = livePosts(side);
+        for (var k = 0; k < list.length; k++) {
+          var p = list[k];
+          if (p.state !== 'built' || time < p.coolUntil) continue;
+          if (nearestFighting(1 - side, p.x, p.z) <= RF.POST_CONTEST) continue;
+          var d = dist(p.x, p.z, tx, tz);
+          if (d < bd) {
+            bd = d;
+            best = p;
+          }
+        }
+        return best;
+      }
+      function freeNear(x, z) {
+        if (free(x, z, WALL_MARGIN)) return [x, z];
+        for (var r = 1; r <= 12; r += 1)
+          for (var a = 0; a < 16; a++) {
+            var qx = clamp(x + Math.sin((a / 16) * Math.PI * 2) * r, 2, size - 2),
+              qz = clamp(z + Math.cos((a / 16) * Math.PI * 2) * r, 2, size - 2);
+            if (free(qx, qz, WALL_MARGIN)) return [qx, qz];
+          }
+        return [x, z];
+      }
+      function arrive(side) {
+        var S = reinforce.sides[side],
+          tag = sideName(side),
+          line = startLine[side],
+          post = arrivalPost(side),
+          x = post ? post.x : line.x,
+          z = post ? post.z : line.z,
+          sqId = tag + '-r' + S.next++;
+        rt.spawn({ id: sqId, kind: K.SQUAD, side: side, role: 0, parent: tag + '-hq', x: x, z: z });
+        var first = order.length;
+        spawnMen(side, sqId, x, z, line.north, 100 + S.next);
+        for (var k = first; k < order.length; k++) {
+          var b = bodies[order[k]],
+            at = freeNear(b.x, b.z);
+          if (at[0] !== b.x || at[1] !== b.z) moveBodyTo(b.id, at[0], at[1]);
+        }
+        S.pool -= perSquad;
+        S.arrived += perSquad;
+        if (post) {
+          post.coolUntil = time + RF.POST_COOL;
+          post.used++;
+          // Visible when used: the enemy near the post hears the squad arrive.
+          rt.noise(post.x, post.z, side, RF.HEARD, true);
+        }
+        reinforce.log.push({
+          t: +time.toFixed(1),
+          side: tag,
+          squad: sqId,
+          at: post ? post.id : 'start line'
+        });
+      }
+      function reinforceStep(dt) {
+        var R = reinforce;
+        if (!R.sides.length)
+          for (var sd = 0; sd < 2; sd++)
+            R.sides.push({
+              pool: RF.POOL0 * perSquad,
+              start: fightingList(sd).length,
+              arrived: 0,
+              due: null,
+              next: 1
+            });
+        if (time >= R.nextIncome) {
+          R.nextIncome += RF.INCOME_S;
+          for (var k = 0; k < objectives.length; k++) {
+            var ow = objectives[k].owner,
+              si = ow === 'us' ? 0 : ow === 'ge' ? 1 : -1;
+            if (si >= 0) R.sides[si].pool = Math.min(RF.CAP * perSquad, R.sides[si].pool + 1);
+          }
+        }
+        updatePosts(dt);
+        for (var side = 0; side < 2; side++) {
+          var S = R.sides[side],
+            deficit = S.start + S.arrived - fightingList(side).length;
+          if (S.due == null && deficit >= perSquad && canPay(side)) S.due = time + RF.DELAY_S;
+          if (S.due != null && time >= S.due) {
+            S.due = null;
+            if (canPay(side)) arrive(side);
+          }
+        }
+      }
+
       function updateObjectives(dt) {
         var alive = fightingList(null);
         for (var k = 0; k < objectives.length; k++) {
@@ -3613,6 +3845,7 @@
         mark({ kind: 'scorch', x: g.tx, z: g.tz, r: 1.6 + hash01(g.tx * 3.1 + g.tz) * 0.8 });
         sound({ kind: 'explosion', x: g.tx, z: g.tz, side: g.side });
         rt.noise(g.tx, g.tz, g.side, 190, true);
+        if (reinforce) blastPosts(g.tx, g.tz);
         var all = bodyList(null, true);
         for (var k = 0; k < all.length; k++) {
           var b = all[k];
@@ -3957,10 +4190,16 @@
         // A side with nobody left on his feet has lost, wounded or not.
         var us = fightingList(0).length,
           ge = fightingList(1).length;
+        /* respawn: a side out of men on his feet has lost only when it cannot pay
+         for a fresh squad (a side that can, waits for it). */
+        if (reinforce && reinforce.sides.length) {
+          if (us === 0 && canPay(0)) us = -1;
+          if (ge === 0 && canPay(1)) ge = -1;
+        }
         if (us === 0 || ge === 0 || time >= duration) {
           ended = true;
-          if (us === 0 && ge > 0) winner = 'ge';
-          else if (ge === 0 && us > 0) winner = 'us';
+          if (us === 0 && ge !== 0) winner = 'ge';
+          else if (ge === 0 && us !== 0) winner = 'us';
           else {
             // Men put out of the fight: the dead and the wounded lying out.
             var usScore = stats.kills.us + downedNow(1),
@@ -4011,6 +4250,7 @@
         execute(dt);
         sampleTactical();
         updateObjectives(dt);
+        if (reinforce) reinforceStep(dt);
         if (time >= nextHistory) {
           sampleHistory();
           nextHistory += 30;
@@ -4077,6 +4317,15 @@
             return { id: o.id, owner: o.owner };
           }),
           history: stats.history,
+          reinforce: reinforce
+            ? {
+                pool: {
+                  us: reinforce.sides[0] ? reinforce.sides[0].pool : 0,
+                  ge: reinforce.sides[1] ? reinforce.sides[1].pool : 0
+                },
+                log: reinforce.log
+              }
+            : undefined,
           runtime: {
             thinks: rt.stats.thinks,
             switches: rt.stats.switches,
@@ -4109,6 +4358,7 @@
         covers: terrain.features,
         terrain: terrain,
         objectives: objectives,
+        reinforce: reinforce,
         bodies: bodies,
         order: order,
         effects: effects,
