@@ -310,6 +310,13 @@
        player's own trigger. */
       var SIGHT_REACT = opts.sightReact !== false;
       rt.flags.sightReact = SIGHT_REACT;
+      /* sightFloor:false (Lab ?sightFloor=0): a man he has seen before, back in sight after more than
+       SIGHT_LOST s out of it, is made out in SIGHT_REACT_S x react x SIGHT_PREWARNED, about 0.1 s, under one
+       tick, so he fires on the next tick (pop-up census, #905 7860017831). On (Ivan 2026-12-19, test for
+       Kit): that wait is at least SIGHT_FLOOR_S. Only with sightReact; a fresh sighting is unchanged, and a
+       break of SIGHT_LOST s or less still keeps the old sighting (no wait). */
+      var SIGHT_FLOOR = SIGHT_REACT && opts.sightFloor !== false;
+      rt.flags.sightFloor = SIGHT_FLOOR;
       /* aimSettle:false: a man fires the tick his body comes within ~11
        degrees of his aim, however far he swung to get there. On (Ivan
        2026-12-14): a swing of the rifle onto a new aim takes AIM_SETTLE s a
@@ -2156,7 +2163,8 @@
       var SIGHT_SCALE = 0.25,
         SIGHT_REACT_S = 0.7 * SIGHT_SCALE, // s: the main game's rifleman recognition (engagement.js REACT), scaled
         SIGHT_PREWARNED = 0.55, // engagement.js PREWARNED_REACT
-        SIGHT_LOST = 1; // s out of his sight that makes the next sighting a fresh one
+        SIGHT_LOST = 1, // s out of his sight that makes the next sighting a fresh one
+        SIGHT_FLOOR_S = 0.3; // s: sightFloor, the least wait to make out a man seen before
       var sightDown = []; // downedMedicSight: per soldier, his sight record of enemies lying down
       function sighting(b) {
         var s = rt.sight[b.idx];
@@ -2180,11 +2188,9 @@
       }
       // How long he takes to make out the man he sees (sightReact).
       function sightDelay(b, idx) {
-        return (
-          SIGHT_REACT_S *
-          (rt.f.react[b.idx] || 1) *
-          (rt.sight[b.idx] && rt.sight[b.idx].known.has(idx) ? SIGHT_PREWARNED : 1)
-        );
+        var known = !!(rt.sight[b.idx] && rt.sight[b.idx].known.has(idx)),
+          d = SIGHT_REACT_S * (rt.f.react[b.idx] || 1) * (known ? SIGHT_PREWARNED : 1);
+        return known && SIGHT_FLOOR ? Math.max(d, SIGHT_FLOOR_S) : d;
       }
       var AIM_SETTLE = 0.35, // s a radian of swing (aimSettle)
         AIM_ON = 0.2; // rad: within this of his aim he is on it (fireBody's aimed-fire test)
