@@ -722,7 +722,9 @@
   ];
   function currentRender() {
     var p = new URLSearchParams(location.search);
-    if (p.get('webgl') !== '1') return 'canvas2d';
+    // No flag: what the page is drawing with (Pixi by default, Canvas2D where WebGL is missing).
+    var on = p.has('webgl') ? p.get('webgl') === '1' : typeof BraidGL !== 'undefined' && !!BraidGL.ON;
+    if (!on) return 'canvas2d';
     var aa = (p.get('webglAA') || '').toLowerCase();
     return aa === 'msaa' ? 'msaa' : /^(0|off|false)$/.test(aa) ? 'off' : 'fxaa';
   }
