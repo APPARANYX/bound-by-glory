@@ -50,7 +50,7 @@ jobs:
   preview:
     name: Upload branch preview
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 20
     env:
       WEB_ROOT: ${{ vars.BATTLE_WEB_ROOT || 'bound-by-glory' }}
     outputs:
@@ -121,6 +121,17 @@ jobs:
           # The AI map viewer of this branch (reads the branch's own battle/*.js; ?a=<url>&b=<url> or ?bench=<run> loads benchmark results).
           cp ai_flow_live.html .preview/ai_flow_live.html
           cp battle/modules/*.js .preview/battle/modules/
+          # Clean-room BRAID experiment and its lab (no battle runtime dependency).
+          if [ -d braid ]; then
+            mkdir -p .preview/braid
+            cp braid/*.js braid/*.html .preview/braid/
+            # The tactics modules live a folder down (braid/tactics/<layer>/tactics.js); lab.html loads them.
+            if [ -d braid/tactics ]; then (cd braid && find tactics -type f -name '*.js' -exec cp --parents {} ../.preview/braid/ \;); fi
+            # Baked sprite sheets for the optional atlas renderer (?spriteAtlas=1): atlas.json and WebP sheets.
+            if [ -d braid/sprites ]; then (cd braid && find sprites -type f \( -name '*.json' -o -name '*.webp' -o -name '*.ktx2' \) -exec cp --parents {} ../.preview/braid/ \;); fi
+            # The ?webgl=1 renderer's vendored Pixi and KTX2 transcoder (braid/vendor/README.md).
+            if [ -d braid/vendor ]; then cp -r braid/vendor .preview/braid/; fi
+          fi
           # Git tree diff selects only changed branch assets. A preview-only
           # .htaccess routes missing files to production's Assets/ tree.
           python3 scripts/prepare_preview_asset_overlay.py --base-ref origin/main --output .preview --site-root "$WEB_ROOT"
@@ -167,6 +178,8 @@ jobs:
           # lab calibrations are never deleted. preview.json is uploaded last.
           contract_upload=''
           if [[ -f .preview/runtime-contract.php ]]; then contract_upload='put runtime-contract.php'; fi
+          braid_upload=''
+          if [[ -d .preview/braid ]]; then braid_upload='mirror -R --delete --parallel=6 --verbose=1 braid braid'; fi
           lftp -u "$FTP_USER","$FTP_PASSWORD" "$FTP_HOST" <<LFTP
           set cmd:fail-exit yes
           set net:max-retries 2
@@ -181,6 +194,7 @@ jobs:
           # on deployed previews, despite local browser QA passing.
           mirror -R --delete --verbose=1 --exclude '\.json\$' --exclude '[Ss][Ii][Dd][Ee][Cc][Aa][Rr]' battle battle
           mirror -R --verbose=1 labs labs
+          $braid_upload
           mirror -R --delete --verbose=1 --transfer-all --exclude '\.json\$' --exclude '[Ll][Aa][Bb]' --exclude '[Ss][Ii][Dd][Ee][Cc][Aa][Rr]' Assets Assets
           # lftp mirror omits hidden dotfiles; explicit upload is mandatory.
           put Assets/.htaccess -o Assets/.htaccess
@@ -253,6 +267,12 @@ jobs:
             done
             echo "Vehicle Animation Lab preview and vehicle/animation inventory verified: $vehicle_lab_url"
           fi
+          if [[ -f braid/lab.html ]]; then
+            braid_lab_url="https://test.ivandpopov.com/${WEB_ROOT}/preview/$SLUG/braid/lab.html"
+            braid_lab_html="$(curl -fsSL "$braid_lab_url")"
+            grep -q 'BRAID LAB' <<<"$braid_lab_html"
+            echo "BRAID Lab preview verified: $braid_lab_url"
+          fi
           if [[ "${{ inputs.lab_qa }}" == "true" ]]; then
             lab="$(curl -fsSL "$url?combatLab=1")"
             grep -q 'window.PHASE_C_COMBAT_LAB=true' <<<"$lab"
@@ -271,6 +291,9 @@ jobs:
             echo "- German defending: $url?defender=ge"
             if [[ -f labs/vehicle-animation-lab.html ]]; then
               echo "- Vehicle Animation Lab: https://test.ivandpopov.com/${WEB_ROOT}/preview/$SLUG/labs/vehicle-animation-lab.html"
+            fi
+            if [[ -f braid/lab.html ]]; then
+              echo "- BRAID Lab: https://test.ivandpopov.com/${WEB_ROOT}/preview/$SLUG/braid/lab.html"
             fi
             echo "- Asset upload: only branch-changed FBX/GLB/PNG/BIN; unchanged assets served from production."
             echo "- Production untouched; preview makes no telemetry, policy or learning writes."
