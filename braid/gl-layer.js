@@ -1,4 +1,4 @@
-/* WebGL renderer for the lab view (?webgl=1, off by default; no flag or ?webgl=0 draws with Canvas2D as before).
+/* WebGL renderer for the lab view (the default where WebGL is available; ?webgl=0 draws with Canvas2D as before).
  * Ivan 2026-12-17: port Braid from Canvas2D to WebGL with KTX2 textures, Pixi as the renderer, every on-screen
  * Canvas2D call mapped to Pixi.
  *
@@ -23,7 +23,11 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
   var search = (typeof location !== 'undefined' && location.search) || '',
-    ON = /[?&]webgl=(1|on|true)(&|$)/i.test(search),
+    /* Default renderer (Ivan 2026-12-18, #905 7860435171): Pixi on WebGL with FXAA wherever the browser can
+       make a WebGL context; Canvas2D where it cannot (glProbe), or when Pixi fails to start (fail()).
+       ?webgl=0 forces Canvas2D for comparison; ?webgl=1 forces Pixi, as before. */
+    glFlag = /[?&]webgl=(0|1|on|off|true|false)(&|$)/i.exec(search),
+    ON = glFlag ? !/^(0|off|false)$/i.test(glFlag[1]) : glProbe(),
     // ?webglKtx=0: the baked sheets as plain WebP textures (to weigh KTX2 alone).
     KTX = !/[?&]webglKtx=(0|off|false)(&|$)/i.test(search),
     RETAIN = ON && !/[?&]webglRetained=0(&|$)/i.test(search),
@@ -1655,6 +1659,20 @@
   }
   function win() {
     return typeof window !== 'undefined' ? window : globalThis;
+  }
+  // Can this browser make a WebGL context? The test context is let go at once. No document (Node checks): no.
+  function glProbe() {
+    if (typeof document === 'undefined' || !document.createElement) return false;
+    try {
+      var c = document.createElement('canvas'),
+        gl = c.getContext('webgl2') || c.getContext('webgl');
+      if (!gl) return false;
+      var lose = gl.getExtension('WEBGL_lose_context');
+      if (lose) lose.loseContext();
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
   function init(canvas) {
     if (!ON || host || typeof document === 'undefined') return;
