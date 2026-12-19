@@ -234,6 +234,10 @@
        ?adsOut=0: as before. */
     ADS_OUT = !/[?&]adsOut=(0|false|off)(&|$)/i.test(location.search),
     ADS_SCALE = { rifle: 0.72, lmg: 0.74, carbine: 0.8, smg: 0.88, pistol: 0.94 },
+    /* lbAhead (Ivan 2026-12-19, #905): LB's steady (steadySwap, view.close) shows LB_AHEAD m ahead of him,
+       whatever the view's reach (from the 90 m default that is about 2.57x). ?lbAhead=0: LB closes in
+       FPS_ADS (1.6x), as #1067. */
+    LB_AHEAD = /[?&]lbAhead=(0|false|off)(&|$)/i.test(location.search) ? 0 : 35,
     // playerCone (Ivan 2026-12-14): his focus cone is 160 degrees (world.js focusCos); ?playerCone=0: ~136 as every man's.
     PLAYER_CONE = !/[?&]playerCone=(0|false|off)(&|$)/i.test(location.search),
     FOCUS_COS = PLAYER_CONE ? Math.cos((80 * Math.PI) / 180) : 0.38,
@@ -2352,15 +2356,19 @@
       ps = BraidPresentation.pose(m, alpha),
       // His drawn facing (the sprite's rule): that is what points up the screen.
       face = !m.moving && ps.aimHeading != null ? ps.aimHeading : ps.heading || 0,
-      ahead = FPS_AHEAD[Math.max(0, Math.min(FPS_AHEAD.length - 1, state.ahead))],
+      // lbAhead: LB's steady shows LB_AHEAD m ahead, whatever the view's reach.
+      lbClose = !!(LB_AHEAD && state.playerView && state.playerView.long && state.playerView.close),
+      ahead = lbClose ? LB_AHEAD : FPS_AHEAD[Math.max(0, Math.min(FPS_AHEAD.length - 1, state.ahead))],
       ppm =
         ((VH * FPS_ANCHOR) / ahead) *
         // steadySwap (mobile.js): LB's steady (view.close) closes in FPS_ADS; LT's draws out (adsOut).
-        (state.playerView && state.playerView.long
-          ? ADS_OUT && !state.playerView.close
-            ? ADS_SCALE[(m.sidearm && 'pistol') || (m.weapon && m.weapon.kind) || 'rifle'] || 0.8
-            : FPS_ADS
-          : 1);
+        (lbClose
+          ? 1
+          : state.playerView && state.playerView.long
+            ? ADS_OUT && !state.playerView.close
+              ? ADS_SCALE[(m.sidearm && 'pistol') || (m.weapon && m.weapon.kind) || 'rifle'] || 0.8
+              : FPS_ADS
+            : 1);
     return {
       b: b,
       m: m,
