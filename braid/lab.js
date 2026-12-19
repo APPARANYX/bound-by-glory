@@ -2054,6 +2054,19 @@
      on the screen, a puff of earth (ground) or a chip (wall). The world's hit is unchanged; the drawn one
      lags it by the flight. ?tracerFly=0: the old one-tick tracer. */
   var TRACER_FLY = !/[?&]tracerFly=(0|false|off)(&|$)/i.test(location.search),
+    /* Phone check follow-up (Ivan 2026-12-18, #905 7859432157), presentation only, each with its off flag.
+       tracerStep: every shot is taken for a tracer right after the world step that fired it, so a frame that
+       ran two steps (a phone hitch, a faster speed) still flies the first step's rounds; a tracer's flight
+       starts on the frame that first draws it. ?tracerStep=0: shots are taken only when a frame is drawn.
+       tracerUnseen: in the player view a round that cracks past him (within NEAR_MISS of its line, or
+       strikes him) flies even from a man he has not spotted, the same rounds that shake his view.
+       ?tracerUnseen=0: only rounds from men he knows of. tracerFine: one width at every zoom (1.4 px core,
+       a narrower, fainter glow) and nothing drawn until a stroke is 3 px long, so rounds just leaving his
+       rifle are not round blobs and bursts do not pile up into a thick bar. ?tracerFine=0: the width
+       follows the zoom, as before. */
+    TRACER_STEP = !/[?&]tracerStep=(0|false|off)(&|$)/i.test(location.search),
+    TRACER_UNSEEN = !/[?&]tracerUnseen=(0|false|off)(&|$)/i.test(location.search),
+    TRACER_FINE = !/[?&]tracerFine=(0|false|off)(&|$)/i.test(location.search),
     flying = [],
     puffs = [],
     tracerSeen = typeof WeakSet === 'function' ? new WeakSet() : null,
@@ -2138,6 +2151,16 @@
     });
     if (flying.length > 240) flying.shift();
   }
+  // tracerStep: after each world step, the shots it fired (the drawn battle's, by the drawn view's rule).
+  // Above 2x speed (many steps a frame) it stands aside, so a fast run does not launch them all at once.
+  function tracerScan(b) {
+    if (!TRACER_FLY || !TRACER_STEP || state.speed > 2 || b !== battle() || (fps && fps.b !== b)) return;
+    for (var e = 0; e < b.effects.length; e++) {
+      var fx = b.effects[e];
+      if (fx.kind !== 'shot' || (fps && !fpsEffect(fx))) continue;
+      launchTracer(b, fx, null);
+    }
+  }
   function drawTracers(b, now) {
     ctx.save();
     ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
@@ -2145,8 +2168,9 @@
     ctx.lineCap = 'round';
     var keep = [];
     for (var k = 0; k < flying.length; k++) {
-      var t = flying[k],
-        p = (now - t.t0) / t.T;
+      var t = flying[k];
+      if (t.t0 == null) t.t0 = now; // tracerStep: its flight starts on the frame that first draws it
+      var p = (now - t.t0) / t.T;
       if (p < 0) p = 0;
       if (p >= 1) {
         if (t.land === 'ground' || t.land === 'wall') puffs.push({ x: t.x1, z: t.z1, t0: now, kind: t.land });
@@ -2162,13 +2186,14 @@
         hy = a[1] + (c[1] - a[1]) * f,
         tx = hx - ((c[0] - a[0]) / len) * tail,
         ty = hy - ((c[1] - a[1]) / len) * tail,
-        w = Math.max(1.2, Math.min(2.2, scale * 0.06)),
-        warm = t.side === 0 ? '255,214,140' : '255,180,120',
-        g = ctx.createLinearGradient(tx, ty, hx, hy);
+        w = TRACER_FINE ? 1.4 : Math.max(1.2, Math.min(2.2, scale * 0.06)),
+        warm = t.side === 0 ? '255,214,140' : '255,180,120';
+      if (TRACER_FINE && Math.hypot(hx - tx, hy - ty) < 3) continue; // not yet a stroke: no round-cap blob
+      var g = ctx.createLinearGradient(tx, ty, hx, hy);
       g.addColorStop(0, 'rgba(' + warm + ',0)');
       g.addColorStop(1, 'rgba(' + warm + ',0.95)');
-      ctx.strokeStyle = 'rgba(' + warm + ',0.18)';
-      ctx.lineWidth = w * 3;
+      ctx.strokeStyle = 'rgba(' + warm + (TRACER_FINE ? ',0.13)' : ',0.18)');
+      ctx.lineWidth = w * (TRACER_FINE ? 2.2 : 3);
       ctx.beginPath();
       ctx.moveTo(tx, ty);
       ctx.lineTo(hx, hy);
@@ -2378,9 +2403,11 @@
   function fpsEffect(fx) {
     if (fx.kind === 'shot') {
       var sh = fps.b.bodies[fx.from];
-      return (
-        !!sh && (sh === fps.m || (sh.side === fps.m.side ? fpsKnowsQuiet(sh) : fps.m.visible.has(sh.idx)))
-      );
+      if (!sh) return false;
+      if (sh === fps.m || (sh.side === fps.m.side ? fpsKnowsQuiet(sh) : fps.m.visible.has(sh.idx)))
+        return true;
+      // tracerUnseen: a round cracking past him is seen, whoever fired it.
+      return TRACER_UNSEEN && sh.side !== fps.m.side && roundNear(fx, fps.m, NEAR_MISS);
     }
     if (fx.kind === 'hit' || fx.kind === 'dust') return fpsSees(fx.x, fx.z, fx.stance || 'crouch');
     return true; // explosions and smoke: seen or heard from anywhere
@@ -2612,6 +2639,16 @@
     feel.shake *= Math.exp(-dt / 0.09);
     feel.grey *= Math.exp(-dt / 0.22);
   }
+  // A round's line, from the rifle to where it ended, passes within r m of man m.
+  function roundNear(fx, m, r) {
+    var lx = fx.tx - fx.x,
+      lz = fx.tz - fx.z,
+      L2 = lx * lx + lz * lz || 1e-9,
+      u = Math.max(0, Math.min(1, ((m.x - fx.x) * lx + (m.z - fx.z) * lz) / L2)),
+      qx = fx.x + lx * u - m.x,
+      qz = fx.z + lz * u - m.z;
+    return qx * qx + qz * qz <= r * r;
+  }
   function feelScan(b) {
     if (!PLAYER_CAM || b !== state.a || b.rt.player < 0) return;
     var m = b.bodies[b.rt.ext[b.rt.player]];
@@ -2631,13 +2668,7 @@
       feel.seen.add(fx);
       if (fx.kind === 'shot' && fx.side !== m.side) {
         // The round's line, from his rifle to where it ended: how close to him.
-        var lx = fx.tx - fx.x,
-          lz = fx.tz - fx.z,
-          L2 = lx * lx + lz * lz || 1e-9,
-          u = Math.max(0, Math.min(1, ((m.x - fx.x) * lx + (m.z - fx.z) * lz) / L2)),
-          qx = fx.x + lx * u - m.x,
-          qz = fx.z + lz * u - m.z;
-        if (qx * qx + qz * qz <= NEAR_MISS * NEAR_MISS) near = true;
+        if (roundNear(fx, m, NEAR_MISS)) near = true;
       } else if (hit && fx.kind === 'hit' && Math.hypot(fx.x - m.x, fx.z - m.z) < 0.5) {
         // fx.ang points from the shooter to him: the marker points back up it.
         feel.marks.push({ dx: -Math.sin(fx.ang), dz: -Math.cos(fx.ang), at: performance.now() / 1000 });
@@ -4705,8 +4736,12 @@
         if (!state.a.ended) {
           state.a.step();
           if (HIT_FEEL) feelScan(state.a);
+          tracerScan(state.a);
         }
-        if (state.b && !state.b.ended) state.b.step();
+        if (state.b && !state.b.ended) {
+          state.b.step();
+          tracerScan(state.b);
+        }
         state.accumulator -= state.a.dt;
         steps++;
       }

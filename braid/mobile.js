@@ -250,6 +250,10 @@
     PLAYER_LOOK_RATE = 2.2,
     PLAYER_ADS_SENSITIVITY = 0.18,
     ELEV_WHEEL = !/[?&]elevWheel=(0|false|off)(&|$)/i.test(location.search),
+    /* padElev (Ivan 2026-12-18, #905 7859432157): with elevWheel on, the Xbox D-pad up / down in the FPS view
+       sets the bullet's elevation one wheel step a press, as the wheel does (and shows the dial).
+       ?padElev=0: the D-pad keeps the view's reach, as before. */
+    PAD_ELEV = ELEV_WHEEL && !/[?&]padElev=(0|false|off)(&|$)/i.test(location.search),
     DEG = 180 / Math.PI,
     PLAYER_MOVE_AHEAD = 6,
     ADS_ZOOM = 1.6,
@@ -269,6 +273,7 @@
     PLAYER_PAD_HINT += ' · D-pad left / right roll (prone)';
     FPS_PAD_HINT += ' · D-pad left / right roll (prone)';
   }
+  if (PAD_ELEV) FPS_PAD_HINT = FPS_PAD_HINT.replace('D-pad view reach', 'D-pad up / down bullet elevation');
   // The player camera: the top-down FPS view turns the controls with him (lab.js playerCamera).
   function fpsCam(c) {
     return !!(c.playerCamera && c.playerCamera() === 'fps');
@@ -816,8 +821,8 @@
     /* elevWheel (Ivan 2026-12-18, #905 7850796628): in the FPS view the mouse wheel sets the bullet's
        elevation, +-45 deg (fine steps near level: 0.25 deg within 3, 1 deg within 10, then 5), for arcing a
        round or shooting lower; the Lab shows a brief dial. ?elevWheel=0: the wheel is the view's reach, as
-       before. The D-pad keeps the view's reach. */
-    if (ELEV_WHEEL && fps && inp.reach && !inp.pad) {
+       before. The D-pad sets it too (padElev), or keeps the view's reach with ?padElev=0. */
+    if (ELEV_WHEEL && fps && inp.reach && (!inp.pad || PAD_ELEV)) {
       var e0 = (pl.elev || 0) * DEG,
         stp =
           Math.abs(e0) < 3 - 1e-9 || (Math.abs(e0) <= 3 + 1e-9 && inp.reach > 0 !== e0 > 0)
