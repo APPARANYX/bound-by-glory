@@ -229,6 +229,11 @@
     FPS_ANCHOR = 0.8,
     FPS_AHEAD = [40, 60, 90, 130, 180], // metres of view ahead of him
     FPS_ADS = 1.6,
+    /* adsOut (Ivan 2026-12-18, #905 7850796628): steadying (the long look) draws the view OUT by his weapon's
+       reach, so he sees a little further, instead of closing in 1.6x; the turn stays slowed (mobile.js).
+       ?adsOut=0: as before. */
+    ADS_OUT = !/[?&]adsOut=(0|false|off)(&|$)/i.test(location.search),
+    ADS_SCALE = { rifle: 0.72, lmg: 0.74, carbine: 0.8, smg: 0.88, pistol: 0.94 },
     // playerCone (Ivan 2026-12-14): his focus cone is 160 degrees (world.js focusCos); ?playerCone=0: ~136 as every man's.
     PLAYER_CONE = !/[?&]playerCone=(0|false|off)(&|$)/i.test(location.search),
     FOCUS_COS = PLAYER_CONE ? Math.cos((80 * Math.PI) / 180) : 0.38,
@@ -692,6 +697,8 @@
         /* ?downedMedicSight=0 (or the token no-downed-medic-sight): a medic first seen lying wounded cannot be
            made out, as before (world.js downedMedicSight, #1056). */
         downedMedicSight: !/[?&]downedMedicSight=(0|false|off)(&|$)/i.test(location.search),
+        // ?ballistics=0: the played man's round flies a flat 200 m, as before (world.js ballistics).
+        ballistics: !/[?&]ballistics=(0|false|off)(&|$)/i.test(location.search),
         // ?burstStop=0 (or the token no-burst-stop): a burst keeps firing at the man it put down.
         burstStop: !/[?&]burstStop=(0|false|off)(&|$)/i.test(location.search),
         // ?breakReach=0 (or the token no-break-reach): a man on break crawls round a wall to cover behind it.
@@ -796,6 +803,7 @@
       medicProtect: flags.medicProtect,
       medicRange: flags.medicRange,
       downedMedicSight: flags.downedMedicSight,
+      ballistics: flags.ballistics,
       medicRoute: flags.medicRoute,
       cornerWait: flags.cornerWait,
       pressOn: flags.pressOn,
@@ -1399,7 +1407,7 @@
       var url = new URL(location.href);
       var on = climateControls.art.value === 'on';
       if (on) url.searchParams.set('terrainArt', 'normandy');
-      else url.searchParams.delete('terrainArt');
+      else url.searchParams.set('terrainArt', 'off');
       if (lensMode) url.searchParams.set('bodycam', lensMode.value);
       url.searchParams.set('scenario', el('scenario').value);
       url.searchParams.set('seed', seed());
@@ -1727,6 +1735,10 @@
       var fx = b.effects[e];
       if (fps && !fpsEffect(fx)) continue;
       if (fx.kind === 'shot') {
+        if (TRACER_FLY) {
+          launchTracer(b, fx, sceneryTime);
+          continue;
+        }
         var start = xy(fx.x, fx.z),
           end = xy(fx.tx, fx.tz);
         if (!combatArt || !combatArt.tracer(ctx, fx, start, end, scale, sceneryTime - b.time))
@@ -1780,6 +1792,7 @@
         }
       }
     }
+    if (TRACER_FLY) drawTracers(b, sceneryTime);
 
     // holeLook: earth kicked off a foxhole's or crater's lip.
     if (HOLE_LOOK && holes && holes.b === b) {
@@ -2030,6 +2043,278 @@
   }
 
   // This frame's player view, or null: he is played, on his feet, in battle A.
+  /* tracerFly (Ivan 2026-12-18, #905 7850623638 / 7850692859 / 7851214735 / 7851228039): presentation only.
+     Each round is a tracer that flies its whole way: to the man it struck, the wall that stopped it, or where
+     it meets the ground (the player's round: the world's ballistics; an AI round that missed: on along its
+     line to his weapon's level-bore ground hit, Weapons.groundHit, cut by the first wall). The camera trick:
+     the part of the way on the screen takes a readable time (0.1-0.45 s, by its length on screen), the
+     parts off it none, so a long shot crosses the view and leaves it at the moment it lands, and one coming
+     in crosses from the view's edge to its target (the played man too). It is drawn in screen space, one
+     unbroken stroke at sub-pixel positions with a 1.2 px floor, so a long tracer stays whole. Where it lands
+     on the screen, a puff of earth (ground) or a chip (wall). The world's hit is unchanged; the drawn one
+     lags it by the flight. ?tracerFly=0: the old one-tick tracer. */
+  var TRACER_FLY = !/[?&]tracerFly=(0|false|off)(&|$)/i.test(location.search),
+    flying = [],
+    puffs = [],
+    tracerSeen = typeof WeakSet === 'function' ? new WeakSet() : null,
+    tracerBattle = null;
+  function clipFrac(a, c) {
+    // Liang-Barsky: the [u0, u1] of segment a->c inside the view (CSS px, 24 px margin); null if none.
+    var x0 = -24,
+      y0 = -24,
+      x1 = VW + 24,
+      y1 = VH + 24,
+      dx = c[0] - a[0],
+      dy = c[1] - a[1],
+      u0 = 0,
+      u1 = 1,
+      P = [-dx, dx, -dy, dy],
+      Q = [a[0] - x0, x1 - a[0], a[1] - y0, y1 - a[1]];
+    for (var k = 0; k < 4; k++) {
+      if (P[k] === 0) {
+        if (Q[k] < 0) return null;
+        continue;
+      }
+      var r = Q[k] / P[k];
+      if (P[k] < 0) u0 = Math.max(u0, r);
+      else u1 = Math.min(u1, r);
+      if (u0 > u1) return null;
+    }
+    return [u0, u1];
+  }
+  function launchTracer(b, fx, now) {
+    if (tracerBattle !== b) {
+      flying = [];
+      puffs = [];
+      tracerBattle = b;
+    }
+    if (tracerSeen) {
+      if (tracerSeen.has(fx)) return;
+      tracerSeen.add(fx);
+    } else if (fx.flown) return;
+    fx.flown = true;
+    var ex = fx.tx,
+      ez = fx.tz,
+      land = fx.player ? (fx.hit ? 'hit' : fx.ground ? 'ground' : 'wall') : fx.hit ? 'hit' : null;
+    if (!fx.player && !fx.hit && typeof BraidWeapons !== 'undefined') {
+      // An AI round that missed: on along its line to where it meets the ground, or the first wall.
+      var d = Math.hypot(fx.tx - fx.x, fx.tz - fx.z) || 1,
+        ux = (fx.tx - fx.x) / d,
+        uz = (fx.tz - fx.z) / d,
+        D = BraidWeapons.groundHit(fx.model, fx.stance || 'stand', 0),
+        st = fx.stance || 'stand';
+      land = 'ground';
+      if (D > d + 1) {
+        var n = Math.min(16, Math.ceil((D - d) / 12)),
+          reach = D;
+        for (var q = 1; q <= n; q++) {
+          var r = d + ((D - d) * q) / n;
+          if (!b.los(fx.x, fx.z, fx.x + ux * r, fx.z + uz * r, st, 'prone')) {
+            reach = d + ((D - d) * (q - 1)) / n;
+            land = 'wall';
+            break;
+          }
+        }
+        ex = fx.x + ux * reach;
+        ez = fx.z + uz * reach;
+      }
+    }
+    var a = toScreen(fx.x, fx.z),
+      c = toScreen(ex, ez),
+      u = clipFrac(a, c);
+    if (!u) return;
+    var px = Math.hypot(c[0] - a[0], c[1] - a[1]) * (u[1] - u[0]);
+    flying.push({
+      x0: fx.x,
+      z0: fx.z,
+      x1: ex,
+      z1: ez,
+      u0: u[0],
+      u1: u[1],
+      t0: now,
+      T: Math.max(0.1, Math.min(0.45, 0.06 + px / 2400)),
+      side: fx.side,
+      land: u[1] > 0.999 ? land : null
+    });
+    if (flying.length > 240) flying.shift();
+  }
+  function drawTracers(b, now) {
+    ctx.save();
+    ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    var keep = [];
+    for (var k = 0; k < flying.length; k++) {
+      var t = flying[k],
+        p = (now - t.t0) / t.T;
+      if (p < 0) p = 0;
+      if (p >= 1) {
+        if (t.land === 'ground' || t.land === 'wall') puffs.push({ x: t.x1, z: t.z1, t0: now, kind: t.land });
+        continue;
+      }
+      keep.push(t);
+      var a = toScreen(t.x0, t.z0),
+        c = toScreen(t.x1, t.z1),
+        f = t.u0 + (t.u1 - t.u0) * p,
+        len = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1,
+        tail = Math.min(f * len, Math.max(26, Math.min(160, len * 0.22))),
+        hx = a[0] + (c[0] - a[0]) * f,
+        hy = a[1] + (c[1] - a[1]) * f,
+        tx = hx - ((c[0] - a[0]) / len) * tail,
+        ty = hy - ((c[1] - a[1]) / len) * tail,
+        w = Math.max(1.2, Math.min(2.2, scale * 0.06)),
+        warm = t.side === 0 ? '255,214,140' : '255,180,120',
+        g = ctx.createLinearGradient(tx, ty, hx, hy);
+      g.addColorStop(0, 'rgba(' + warm + ',0)');
+      g.addColorStop(1, 'rgba(' + warm + ',0.95)');
+      ctx.strokeStyle = 'rgba(' + warm + ',0.18)';
+      ctx.lineWidth = w * 3;
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(hx, hy);
+      ctx.stroke();
+      ctx.strokeStyle = g;
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(hx, hy);
+      ctx.stroke();
+    }
+    flying = keep;
+    ctx.globalCompositeOperation = 'source-over';
+    var keepP = [];
+    for (var j = 0; j < puffs.length; j++) {
+      var pf = puffs[j],
+        q = (now - pf.t0) / 0.4;
+      if (q >= 1 || q < 0) continue;
+      keepP.push(pf);
+      var sp = toScreen(pf.x, pf.z),
+        rr = Math.max(2.5, 0.35 * scale) * (0.5 + q);
+      if (sp[0] < -20 || sp[0] > VW + 20 || sp[1] < -20 || sp[1] > VH + 20) continue;
+      ctx.fillStyle =
+        (pf.kind === 'wall' ? 'rgba(170,160,145,' : 'rgba(132,110,78,') + (0.6 * (1 - q)).toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(sp[0], sp[1], rr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(90,72,48,' + (0.5 * (1 - q)).toFixed(3) + ')';
+      for (var s2 = 0; s2 < 3; s2++) {
+        var an = s2 * 2.1 + pf.x;
+        ctx.fillRect(sp[0] + Math.cos(an) * rr * 1.3 - 1, sp[1] + Math.sin(an) * rr * 1.3 - 1, 2, 2);
+      }
+    }
+    puffs = keepP.slice(-120);
+    ctx.restore();
+  }
+  /* elevDial (Ivan 2026-12-18, #905 7850856165 / 7850858197): when the wheel sets the bullet's elevation, a
+     small dial shows for 1.6 s and fades: a degree arc each side (+-45, amber needle, 0 is level) and a
+     range ladder between them up to where the round meets the ground at this elevation. */
+  var dial = { elev: 0, at: -1e9 };
+  function drawElevDial(b, m) {
+    var e = b.rt.playerElev || 0,
+      nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (Math.abs(e - dial.elev) > 1e-9) {
+      dial.elev = e;
+      dial.at = nowMs;
+    }
+    var age = (nowMs - dial.at) / 1000;
+    if (age > 1.6 || typeof BraidWeapons === 'undefined') return;
+    var a = age < 1.1 ? 1 : 1 - (age - 1.1) / 0.5,
+      model =
+        (m.sidearm && m.sidearm.w && m.sidearm.w.model) ||
+        (m.weapon && m.weapon.model) ||
+        BraidWeapons.model(m.side, m.role),
+      st = m.stance === 'prone' ? 'prone' : m.stance === 'crouch' ? 'crouch' : 'stand',
+      reachM = BraidWeapons.groundHit(model, st, e),
+      maxM = BraidWeapons.groundHit(model, st, Math.PI / 4),
+      label = (m.sidearm && m.sidearm.w && m.sidearm.w.label) || (m.weapon && m.weapon.label) || 'rifle',
+      cx = VW / 2,
+      cy = VH * 0.42,
+      R = 46,
+      amber = 'rgba(240,200,110,';
+    ctx.save();
+    ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
+    ctx.globalAlpha = a;
+    ctx.lineWidth = 1;
+    ctx.font = '10px system-ui, sans-serif';
+    for (var side = -1; side <= 1; side += 2) {
+      var ox = cx + side * 70;
+      ctx.strokeStyle = amber + '.55)';
+      ctx.beginPath();
+      // A quarter arc facing out: +45 at the top, -45 at the bottom.
+      for (var d = -45; d <= 45; d += 3) {
+        var an = (d * Math.PI) / 180,
+          px = ox + side * Math.cos(an) * R * 0.4,
+          py = cy - Math.sin(an) * R;
+        if (d === -45) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      for (var t = -45; t <= 45; t += 15) {
+        var at = (t * Math.PI) / 180,
+          tx = ox + side * Math.cos(at) * R * 0.4,
+          ty = cy - Math.sin(at) * R;
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(tx + side * (t ? 5 : 9), ty);
+        ctx.stroke();
+        if (side < 0 && t % 45 === 0) {
+          ctx.fillStyle = amber + '.7)';
+          ctx.textAlign = 'right';
+          ctx.fillText((t > 0 ? '+' : '') + t, tx - 8, ty + 3);
+        }
+      }
+      var ne = Math.max(-45, Math.min(45, (e * 180) / Math.PI)),
+        nr = (ne * Math.PI) / 180,
+        nx = ox + side * Math.cos(nr) * R * 0.4,
+        ny = cy - Math.sin(nr) * R;
+      ctx.strokeStyle = amber + '.95)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(ox - side * 6, cy);
+      ctx.lineTo(nx + side * 6, ny);
+      ctx.stroke();
+      ctx.lineWidth = 1;
+    }
+    // The range ladder: 0 at the bottom, where a 45 deg round lands at the top; a bar where this one lands.
+    var top = cy - R,
+      bot = cy + R,
+      yAt = function (v) {
+        return bot - (bot - top) * Math.sqrt(Math.max(0, v) / maxM);
+      };
+    ctx.strokeStyle = amber + '.5)';
+    ctx.beginPath();
+    ctx.moveTo(cx, top);
+    ctx.lineTo(cx, bot);
+    ctx.stroke();
+    var steps = [50, 100, 200, 300, 400, 600, 800];
+    ctx.fillStyle = amber + '.7)';
+    ctx.textAlign = 'left';
+    for (var si = 0; si < steps.length; si++) {
+      if (steps[si] > maxM) break;
+      var ly = yAt(steps[si]);
+      ctx.beginPath();
+      ctx.moveTo(cx - 4, ly);
+      ctx.lineTo(cx + 4, ly);
+      ctx.stroke();
+      ctx.fillText(String(steps[si]), cx + 7, ly + 3);
+    }
+    var ry = yAt(reachM);
+    ctx.strokeStyle = amber + '.95)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 12, ry);
+    ctx.lineTo(cx + 12, ry);
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = amber + '.95)';
+    ctx.font = 'bold 11px system-ui, sans-serif';
+    ctx.fillText(
+      label + ' · ' + (ne > 0 ? '+' : '') + ne.toFixed(ne % 1 ? 2 : 0) + '° · ' + Math.round(reachM) + ' m',
+      cx,
+      bot + 18
+    );
+    ctx.restore();
+  }
   function playerCamera(b) {
     if (!PLAYER_CAM || !b || b !== state.a || b.rt.player < 0 || state.view !== 'A') return null;
     var m = b.bodies[b.rt.ext[b.rt.player]];
@@ -2039,7 +2324,13 @@
       // His drawn facing (the sprite's rule): that is what points up the screen.
       face = !m.moving && ps.aimHeading != null ? ps.aimHeading : ps.heading || 0,
       ahead = FPS_AHEAD[Math.max(0, Math.min(FPS_AHEAD.length - 1, state.ahead))],
-      ppm = ((VH * FPS_ANCHOR) / ahead) * (state.playerView && state.playerView.long ? FPS_ADS : 1);
+      ppm =
+        ((VH * FPS_ANCHOR) / ahead) *
+        (state.playerView && state.playerView.long
+          ? ADS_OUT
+            ? ADS_SCALE[(m.sidearm && 'pistol') || (m.weapon && m.weapon.kind) || 'rifle'] || 0.8
+            : FPS_ADS
+          : 1);
     return {
       b: b,
       m: m,
@@ -3453,6 +3744,7 @@
       VW - 14,
       72
     );
+    drawElevDial(b, m);
     // Compass: the needle points to north on the turned map.
     var cx = VW - 34,
       cy = 34,
@@ -4720,7 +5012,10 @@
   };
 
   var requestedSeed = new URLSearchParams(location.search).get('seed');
+  /* randomSeed (Ivan 2026-12-18, #905 7850717628): with no seed in the URL, each load starts a new battle (a
+     seed from 1 to 99999, shown in the seed box); ?seed=N pins it, as gates need. */
   if (requestedSeed && /^-?\d+$/.test(requestedSeed)) el('seed').value = Number(requestedSeed) | 0;
+  else el('seed').value = 1 + Math.floor(Math.random() * 99999);
   var requestedScenario = new URLSearchParams(location.search).get('scenario');
   if (Object.prototype.hasOwnProperty.call(SCENARIOS, requestedScenario))
     el('scenario').value = requestedScenario;

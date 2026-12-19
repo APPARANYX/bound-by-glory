@@ -1690,6 +1690,8 @@
     I.fire[i] = p.fire === 3 ? 3 : 0;
     I.target[i] = -1;
     this.playerSteady = !!p.steady;
+    // ballistics: the bullet's elevation he set with the wheel, radians (+ up), +-45 deg.
+    this.playerElev = isFinite(p.elev) ? Math.max(-Math.PI / 4, Math.min(Math.PI / 4, +p.elev)) : 0;
     this.playerFast = !!p.fast;
     this.playerEvenCrawl = !!p.evenCrawl;
     this.playerRoll =

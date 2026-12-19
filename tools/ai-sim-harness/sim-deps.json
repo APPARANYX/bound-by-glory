@@ -3742,6 +3742,7 @@
   "scripts/probes/bound-episodes.js",
   "scripts/probes/bound-motion.js",
   "scripts/probes/braid-aim-time-check.js",
+  "scripts/probes/braid-ballistics-check.js",
   "scripts/probes/braid-care-check.js",
   "scripts/probes/braid-clean-screen.cjs",
   "scripts/probes/braid-combat-audit.js",

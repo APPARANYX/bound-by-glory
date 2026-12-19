@@ -249,6 +249,8 @@
     },
     PLAYER_LOOK_RATE = 2.2,
     PLAYER_ADS_SENSITIVITY = 0.18,
+    ELEV_WHEEL = !/[?&]elevWheel=(0|false|off)(&|$)/i.test(location.search),
+    DEG = 180 / Math.PI,
     PLAYER_MOVE_AHEAD = 6,
     ADS_ZOOM = 1.6,
     CAMERA_HINT = PLAYER
@@ -259,7 +261,7 @@
     FPS_PAD_HINT =
       'Xbox: LS forward / strafe · hold L3 run · tap then hold L3 sprint · RS turn · LT steady · RT fire · RB grenade (RS up / down: range) · A prone · B crouch · X dress / drag · D-pad view reach · Menu next · View exit',
     DESK_HINT =
-      'Keys: WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn (click the map to take it, Esc gives it back) · left fire · right steady · wheel view reach · G grenade · C crouch · Z prone · F dress / drag · P next · V exit',
+      'Keys: WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn (click the map to take it, Esc gives it back) · left fire · right steady · wheel bullet elevation · G grenade · C crouch · Z prone · F dress / drag · P next · V exit',
     TURN_LEAD = 0.5; // rad: how far his turn may run ahead of his body (he turns slowest lying down)
   // proneRoll enabled: the roll keys in the controls toast.
   if (PRONE_ROLL) {
@@ -811,8 +813,20 @@
       c.zoom(wantZoom ? ADS_ZOOM : 1 / ADS_ZOOM);
       pl.adsZoomed = wantZoom;
     }
-    // D-pad up / down or the wheel in the FPS view: how far ahead he looks.
-    if (fps && inp.reach) toast('View ' + c.viewAhead(inp.reach > 0 ? 1 : -1) + ' m ahead', 900);
+    /* elevWheel (Ivan 2026-12-18, #905 7850796628): in the FPS view the mouse wheel sets the bullet's
+       elevation, +-45 deg (fine steps near level: 0.25 deg within 3, 1 deg within 10, then 5), for arcing a
+       round or shooting lower; the Lab shows a brief dial. ?elevWheel=0: the wheel is the view's reach, as
+       before. The D-pad keeps the view's reach. */
+    if (ELEV_WHEEL && fps && inp.reach && !inp.pad) {
+      var e0 = (pl.elev || 0) * DEG,
+        stp =
+          Math.abs(e0) < 3 - 1e-9 || (Math.abs(e0) <= 3 + 1e-9 && inp.reach > 0 !== e0 > 0)
+            ? 0.25
+            : Math.abs(e0) < 10 - 1e-9 || (Math.abs(e0) <= 10 + 1e-9 && inp.reach > 0 !== e0 > 0)
+              ? 1
+              : 5;
+      pl.elev = Math.max(-45, Math.min(45, Math.round((e0 + (inp.reach > 0 ? stp : -stp)) * 4) / 4)) / DEG;
+    } else if (fps && inp.reach) toast('View ' + c.viewAhead(inp.reach > 0 ? 1 : -1) + ' m ahead', 900);
     else if (inp.reach && !inp.pad) c.zoom(inp.reach > 0 ? 1.25 : 0.8); // map view: the wheel zooms
     /* Turning in the FPS view: RS x at 2.2 rad/s, or the mouse (main game:
        0.0022 rad a pixel), both 18% while steadying; the world turns with
@@ -970,6 +984,7 @@
       else if (cas.treat) p.treat = cas.idx;
       else p.drag = cas.idx;
     }
+    if (ELEV_WHEEL) p.elev = pl.elev || 0;
     c.playerInput(p, view);
     // A shot fired: a short buzz, at most one every 80 ms (main game).
     var shots = rt.f.shotsFired[P.idx];

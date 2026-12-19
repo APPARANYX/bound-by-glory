@@ -295,7 +295,179 @@
     return !!(w && w.auto && (w.autoWithin == null || d <= w.autoWithin));
   }
 
+  /* Ballistics (Ivan 2026-12-18, #905 7850593428): where a level-bore round meets flat ground, metres, by
+     weapon model and stance. Ivan's table: G1 drag, WWII ball, bore 1.52 m standing, 0.91 crouched, 0.30
+     prone. BRAID's eye heights (terrain.eye) are 1.65 / 1.05 / 0.45: the bore sits 0.13-0.15 m under the
+     eye, so the table's bores are used for the round and the eye stays the sight line's. */
+  var GROUND_BORE = { stand: 1.52, crouch: 0.91, prone: 0.3 },
+    GROUND = {
+      'm1-garand': [397, 320, 196],
+      m1919a6: [397, 320, 196],
+      kar98k: [375, 298, 179],
+      mg42: [366, 291, 175],
+      fg42: [366, 291, 175],
+      'm1-carbine': [252, 206, 130],
+      mp40: [186, 148, 90],
+      p38: [177, 140, 84],
+      thompson: [150, 118, 69],
+      m1911a1: [135, 106, 62]
+    },
+    STANCE_I = { stand: 0, crouch: 1, prone: 2 };
+  /* Flight (Ivan 2026-12-18, #1062 follow-up): the round is a point mass under gravity and quadratic drag,
+     a = -k |v| v (k in 1/m). Drag is calibrated from the straight 0 deg shot to max distance: per weapon
+     and stance, k is solved (bisection) so a level round from the table's bore lands at the table's
+     distance; that same k then flies every other elevation and bore (a trench, a raised angle). So the
+     level table values are exact and a raised round loses range to drag instead of carrying on a drop
+     parabola. MUZZLE is the muzzle speed (m/s), the one input the table doesn't hold: typical figures for
+     each arm, not from Ivan. Unknown model: the Garand's. */
+  var MUZZLE = {
+      'm1-garand': 853,
+      m1919a6: 853,
+      kar98k: 760,
+      mg42: 755,
+      fg42: 740,
+      'm1-carbine': 600,
+      mp40: 400,
+      p38: 350,
+      thompson: 290,
+      m1911a1: 253
+    },
+    GRAV = 9.81,
+    FLY_DT = 0.002,
+    FLY_STRIDE = 2,
+    dragK = {},
+    flights = {},
+    flightN = 0;
+  /* The G1 drag shape (Cd by Mach; the standard G1 curve as recalled, clamped past Mach 2): drag climbs
+     through the sound barrier, so a fast round sheds speed quickly early and a slow one keeps what it has.
+     Only the shape is fixed; k scales it per weapon and stance. A constant k (no Mach shape) was tried first:
+     it leaves a raised Garand carrying past 1,000 m at 1 deg. */
+  var SOUND = 340,
+    G1 = [
+      [0, 0.2629],
+      [0.5, 0.2032],
+      [0.6, 0.2034],
+      [0.7, 0.2165],
+      [0.8, 0.2546],
+      [0.9, 0.3415],
+      [1.0, 0.4805],
+      [1.1, 0.5883],
+      [1.2, 0.6393],
+      [1.3, 0.6589],
+      [1.4, 0.6625],
+      [1.6, 0.6474],
+      [1.8, 0.621],
+      [2.0, 0.5934]
+    ];
+  function cdAt(m) {
+    if (m >= 2) return G1[G1.length - 1][1];
+    for (var i = 1; i < G1.length; i++)
+      if (m <= G1[i][0]) {
+        var a = G1[i - 1],
+          b = G1[i];
+        return a[1] + ((b[1] - a[1]) * (m - a[0])) / (b[0] - a[0]);
+      }
+    return G1[G1.length - 1][1];
+  }
+  function rowOf(model) {
+    return GROUND[model] ? model : 'm1-garand';
+  }
+  // One flight from bore height B, elevation elev (rad), drag k: landing x, plus the (x, y) samples if asked.
+  function fly(v0, k, elev, B, keep) {
+    var x = 0,
+      y = B,
+      vx = v0 * Math.cos(elev),
+      vy = v0 * Math.sin(elev),
+      xs = keep ? [0] : null,
+      ys = keep ? [B] : null;
+    for (var i = 1; i < 60000; i++) {
+      var sp = Math.sqrt(vx * vx + vy * vy),
+        s = k * cdAt(sp / SOUND) * sp,
+        px = x,
+        py = y;
+      vx -= s * vx * FLY_DT;
+      vy -= (GRAV + s * vy) * FLY_DT;
+      x += vx * FLY_DT;
+      y += vy * FLY_DT;
+      if (y <= 0) {
+        var f = py / (py - y || 1),
+          lx = px + (x - px) * f;
+        if (keep) {
+          xs.push(lx);
+          ys.push(0);
+        }
+        return { range: lx, xs: xs, ys: ys };
+      }
+      if (keep && i % FLY_STRIDE === 0) {
+        xs.push(x);
+        ys.push(y);
+      }
+    }
+    return { range: x, xs: xs, ys: ys };
+  }
+  // The drag k that lands a level round from the table's bore at the table's distance.
+  function dragFor(model, stance) {
+    var m = rowOf(model),
+      si = STANCE_I[stance] == null ? 0 : STANCE_I[stance],
+      key = m + '|' + si;
+    if (dragK[key] != null) return dragK[key];
+    var D0 = GROUND[m][si],
+      B0 = GROUND_BORE[stance] || GROUND_BORE.stand,
+      v0 = MUZZLE[m],
+      lo = 0,
+      hi = 0.5;
+    for (var i = 0; i < 48; i++) {
+      var mid = (lo + hi) / 2;
+      if (fly(v0, mid, 0, B0, false).range > D0) lo = mid;
+      else hi = mid;
+    }
+    return (dragK[key] = (lo + hi) / 2);
+  }
+  function flightOf(model, stance, elev, bore) {
+    var m = rowOf(model),
+      st = STANCE_I[stance] == null ? 'stand' : stance,
+      B = bore == null ? GROUND_BORE[st] : Math.max(0.02, bore),
+      e = Math.max(-Math.PI / 4, Math.min(Math.PI / 4, elev || 0)),
+      key = m + '|' + st + '|' + Math.round(e * 1e4) + '|' + Math.round(B * 1e3),
+      f = flights[key];
+    if (f) return f;
+    if (flightN > 300) {
+      flights = {};
+      flightN = 0;
+    }
+    flightN++;
+    return (flights[key] = fly(MUZZLE[m], dragFor(m, st), e, B, true));
+  }
+  /* Where the round meets the ground (m along the ground), fired at elevation elev (rad, + up) from a bore
+     height bore (default the table's for the stance). Capped at 2.5x the standing level-bore distance, as
+     a safety against a map-crossing lob. */
+  function groundHit(model, stance, elev, bore) {
+    return Math.min(flightOf(model, stance, elev, bore).range, 2.5 * GROUND[rowOf(model)][0]);
+  }
+  // The round's height above the ground t m out (same flight).
+  function roundHeight(model, stance, elev, bore, t) {
+    var f = flightOf(model, stance, elev, bore),
+      xs = f.xs,
+      ys = f.ys,
+      lo = 0,
+      hi = xs.length - 1;
+    if (t <= 0) return ys[0];
+    if (t >= xs[hi]) return 0;
+    while (hi - lo > 1) {
+      var mid = (lo + hi) >> 1;
+      if (xs[mid] <= t) lo = mid;
+      else hi = mid;
+    }
+    return ys[lo] + ((ys[hi] - ys[lo]) * (t - xs[lo])) / (xs[hi] - xs[lo] || 1);
+  }
+
   return {
+    GROUND: GROUND,
+    GROUND_BORE: GROUND_BORE,
+    MUZZLE: MUZZLE,
+    dragFor: dragFor,
+    groundHit: groundHit,
+    roundHeight: roundHeight,
     STATS: STATS,
     EFFECTIVE: EFFECTIVE,
     PROFILES: PROFILES,
