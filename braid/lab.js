@@ -1560,6 +1560,38 @@
     return false;
   }
 
+  // squadIcons: one tactical symbol per squad with men still fighting, at their centre.
+  function drawSquadIcons(b) {
+    var a = Math.max(0, Math.min(1, (SQUAD_ICON_FADE - scale) / (SQUAD_ICON_FADE - SQUAD_ICON_FULL)));
+    if (a <= 0) return;
+    var sq = Object.create(null),
+      keys = [];
+    for (var k = 0; k < b.order.length; k++) {
+      var m = b.bodies[b.order[k]];
+      if (!m.alive || m.downed) continue;
+      var e = sq[m.squad];
+      if (!e) {
+        e = sq[m.squad] = { x: 0, z: 0, n: 0, side: m.side, id: m.squadSymbol || 'infantry' };
+        keys.push(m.squad);
+      }
+      e.x += m.x;
+      e.z += m.z;
+      e.n++;
+    }
+    for (var q = 0; q < keys.length; q++) {
+      var s = sq[keys[q]],
+        p = xy(s.x / s.n, s.z / s.n);
+      if (
+        p[0] < -SQUAD_ICON_PX ||
+        p[0] > VW + SQUAD_ICON_PX ||
+        p[1] < -SQUAD_ICON_PX ||
+        p[1] > VH + SQUAD_ICON_PX
+      )
+        continue;
+      BraidSquadSymbols.draw(ctx, s.id, p[0], p[1], SQUAD_ICON_PX, s.side, a);
+    }
+  }
+
   function drawFrame(b) {
     var clean = document.documentElement.classList.contains('clean-screen');
     var view = playerCamera(b);
@@ -2019,6 +2051,7 @@
     if (scenery && b.terrain.scenery && b.terrain.scenery.port)
       scenery.harborLights(ctx, xy, tileView, b.terrain, sceneryTime);
     if (scenery) scenery.finish(ctx, VW, VH, sceneryTime, RATIO);
+    if (SQUAD_ICONS && !fps && !clean) drawSquadIcons(b);
     if (fps && DUG_IN) drawDugIn(b);
     if (fps) {
       if (CONE_BLUR) drawBlindSoft();
@@ -2121,6 +2154,15 @@
        close-up pixel size (streak at least 6 px, width at least 0.6 of its own). ?tracerZoom=0: fixed sizes. */
     TRACER_ZOOM = !/[?&]tracerZoom=(0|false|off)(&|$)/i.test(location.search),
     TRACER_TRUE_PPM = 11 / 2.6,
+    /* squadIcons (Ivan 2026-12-19): zoomed out in the map view (the general's view), each squad is drawn as
+       the main game's tactical symbol (squad-symbols.js, from battle/modules/40), about 30 px wide, at its
+       fighting men's centre. It fades in from SQUAD_ICON_FADE px/m to full at SQUAD_ICON_FULL.
+       ?squadIcons=0: no icons. */
+    SQUAD_ICONS =
+      typeof BraidSquadSymbols !== 'undefined' && !/[?&]squadIcons=(0|false|off)(&|$)/i.test(location.search),
+    SQUAD_ICON_PX = 30,
+    SQUAD_ICON_FADE = 3,
+    SQUAD_ICON_FULL = 2,
     flying = [],
     puffs = [],
     tracerSeen = typeof WeakSet === 'function' ? new WeakSet() : null,
