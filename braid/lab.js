@@ -982,14 +982,104 @@
     seenOnce.at.set(o, yes ? true : b.time);
     return yes;
   }
+  /* groundBake: per battle, two layers of tiles (marks; the dead with their shadows), and what is in them. */
+  var bake = null;
+  function bakeNow(b) {
+    if (!GROUND_BAKE || fps || scale > BAKE_MAX_PPM) return null;
+    if (!bake || bake.b !== b)
+      bake = { b: b, marks: Object.create(null), dead: Object.create(null), done: new WeakSet(), budget: 0 };
+    return bake;
+  }
+  // Paint into every tile of the layer that the square of reach rm round (x, z) touches.
+  function bakeInto(layer, x, z, rm, paint) {
+    var T = BAKE_TILE_M,
+      px = T * BAKE_PPM;
+    for (var tx = Math.floor((x - rm) / T); tx <= Math.floor((x + rm) / T); tx++)
+      for (var tz = Math.floor((z - rm) / T); tz <= Math.floor((z + rm) / T); tz++) {
+        var key = tx + ',' + tz,
+          t = layer[key];
+        if (!t) {
+          var c = document.createElement('canvas');
+          c.width = c.height = px;
+          t = layer[key] = { c: c, g: c.getContext('2d'), x0: tx * T, z1: (tz + 1) * T };
+        }
+        paint(t.g, (x - t.x0) * BAKE_PPM, (t.z1 - z) * BAKE_PPM);
+      }
+  }
+  function drawBaked(layer) {
+    var T = BAKE_TILE_M;
+    for (var key in layer) {
+      var t = layer[key],
+        a = xy(t.x0, t.z1),
+        w = T * scale;
+      if (a[0] > VW || a[1] > VH || a[0] + w < 0 || a[1] + w < 0) continue;
+      ctx.drawImage(t.c, a[0], a[1], w, w);
+    }
+  }
+  // A settled mark into the marks layer (true: it is there now, or soaked away to nothing).
+  function bakeMark(bk, m, now) {
+    if (bk.done.has(m)) return true;
+    var age = now - m.t;
+    if (age < BAKE_MARK_AGE || bk.budget <= 0) return false;
+    bk.budget--;
+    bk.done.add(m);
+    if (m.kind === 'drip') return true; // soaked in: nothing left to paint
+    var ss = scale,
+      sc = ctx;
+    scale = BAKE_PPM;
+    try {
+      bakeInto(bk.marks, m.x, m.z, Math.max(m.r || 0, 3 * (m.s || 1)) + 1, function (g, x, y) {
+        ctx = g;
+        drawMark(m, age, [x, y]);
+      });
+    } finally {
+      scale = ss;
+      ctx = sc;
+    }
+    return true;
+  }
+  var bakeShade = null; // groundBake: one dead man's shadow, solid, before it goes on a tile at 0.37
+  function bakeDead(bk, who, now) {
+    if (bk.done.has(who)) return true;
+    if (now - (who.diedAt || 0) < BAKE_DEAD_AGE || bk.budget <= 0) return false;
+    if (typeof BraidAtlas !== 'undefined' && BraidAtlas.on && !BraidAtlas.ready()) return false; // not a stand-in figure
+    bk.budget--;
+    bk.done.add(who);
+    var R = 8,
+      S = Math.ceil(2 * R * BAKE_PPM);
+    if (!bakeShade) {
+      bakeShade = document.createElement('canvas');
+      bakeShade.width = bakeShade.height = S;
+    }
+    var sg = bakeShade.getContext('2d');
+    sg.setTransform(1, 0, 0, 1, 0, 0);
+    sg.clearRect(0, 0, S, S);
+    BraidSprites.setShadowLayer(true);
+    BraidSprites.drawCorpse(sg, who, S / 2, S / 2, BAKE_PPM, now, 'shadow');
+    BraidSprites.setShadowLayer(false);
+    bakeInto(bk.dead, who.x, who.z, R, function (g, x, y) {
+      g.save();
+      g.globalAlpha = 0.37;
+      g.drawImage(bakeShade, x - S / 2, y - S / 2);
+      g.restore();
+      BraidSprites.drawCorpse(g, who, x, y, BAKE_PPM, now, 'body');
+    });
+    return true;
+  }
   function drawMarks(b) {
     var marks = b.marks || [],
-      mem = fps && FOG_MEMORY && memo ? memo : null;
+      mem = fps && FOG_MEMORY && memo ? memo : null,
+      bk = bakeNow(b);
     ctx.globalAlpha = 1;
+    if (bk) {
+      bk.budget = BAKE_PER_FRAME;
+      drawBaked(bk.marks);
+    }
     for (var k = 0; k < marks.length; k++) {
       var m = marks[k],
         e = mem ? mem.marks.get(m) : null;
       if (e) e.live = mem.frame;
+      if (bk && bakeMark(bk, m, b.time)) continue; // groundBake: drawn from its tile
       if (MARK_CULL) {
         if (m.kind === 'drip' && b.time - m.t >= 90) continue; // soaked in: nothing left to draw
         if (offView(m.x, m.z, Math.max(m.r || 0, 3 * (m.s || 1)))) continue;
@@ -1030,8 +1120,8 @@
     }
     ctx.globalAlpha = 1;
   }
-  function drawMark(m, age) {
-    var p = xy(m.x, m.z);
+  function drawMark(m, age, at) {
+    var p = at || xy(m.x, m.z); // groundBake: at is the spot on a bake tile
     if (m.kind === 'scorch') {
       var r = Math.max(4, m.r * scale),
         g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r);
@@ -1945,7 +2035,8 @@
     var alpha = state.running && !b.ended ? state.accumulator / b.dt : 1,
       deadList = [],
       liveList = [],
-      memList = [];
+      memList = [],
+      deadBake = bakeNow(b); // groundBake (map view only)
     if (mem) {
       // Battle time as drawn, between ticks: the spotting flutter runs on it (still while paused).
       var tr = b.time + alpha * b.dt;
@@ -1960,6 +2051,7 @@
       }
       if (mem) remember(b, mem, who);
       if (!who.alive) {
+        if (deadBake && bakeDead(deadBake, who, b.time)) continue; // groundBake: drawn from its tile
         // markCull: a dead man off the screen is not drawn (nor his shadow).
         if (!(MARK_CULL && offView(who.x, who.z, 2))) deadList.push({ body: who, p: xy(who.x, who.z) });
       } else {
@@ -1989,6 +2081,7 @@
       else BraidSprites.draw(ctx, rb, rb.p[0], rb.p[1], scale, false, rb.seenT, 'body');
       ctx.globalAlpha = 1;
     }
+    if (deadBake) drawBaked(deadBake.dead); // groundBake: the settled dead and their shadows
     // The dead stay where they fell, under the living.
     for (var dd = 0; dd < deadList.length; dd++)
       BraidSprites.drawCorpse(
@@ -2161,6 +2254,20 @@
     SQUAD_ICONS =
       typeof BraidSquadSymbols !== 'undefined' && !/[?&]squadIcons=(0|false|off)(&|$)/i.test(location.search),
     SQUAD_ICON_PX = 30,
+    /* groundBake (Ivan 2026-12-19): in the map view, a mark once it has settled (90 s: drips soaked in,
+       spatter at its final colour) and a dead man once he has fallen (3 s) are painted once into ground tiles
+       (BAKE_TILE_M square, BAKE_PPM px/m, made only where something lies) and drawn from there, not one by one
+       every frame. Needs trueSize (the dead are then true size at every zoom). Closer than BAKE_MAX_PPM, and in
+       the player view, everything is drawn live as before. ?groundBake=0: no tiles. */
+    GROUND_BAKE =
+      !/[?&]groundBake=(0|false|off)(&|$)/i.test(location.search) &&
+      !/[?&]trueSize=(0|false|off)(&|$)/i.test(location.search),
+    BAKE_PPM = 4,
+    BAKE_TILE_M = 160,
+    BAKE_MAX_PPM = 6,
+    BAKE_PER_FRAME = 40,
+    BAKE_MARK_AGE = 90,
+    BAKE_DEAD_AGE = 3,
     SQUAD_ICON_FADE = 3,
     SQUAD_ICON_FULL = 2,
     flying = [],
