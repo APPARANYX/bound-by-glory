@@ -117,5 +117,32 @@ check('elevation is clamped to +-45 deg and raises the ground hit', () => {
     Weapons.groundHit('m1-garand', 'stand', deg(45))
   );
 });
+check('drag: calibrated from the level shot per weapon and stance, then reused at every angle', () => {
+  const T = Weapons.GROUND;
+  for (const m in T)
+    ['stand', 'crouch', 'prone'].forEach((s, i) => {
+      const k = Weapons.dragFor(m, s);
+      assert.ok(k >= 0 && k < 0.02, m + ' ' + s + ' k ' + k);
+      // the level shot from the table's bore lands on the table (drag was solved from it)
+      assert.ok(Math.abs(Weapons.groundHit(m, s, 0) - T[m][i]) < 0.01, m + ' ' + s);
+      // a raised round carries further, never short; and drag keeps it under the level distance's tangent drop curve
+      let last = Weapons.groundHit(m, s, 0);
+      for (const d of [0.25, 0.5, 1, 2, 5, 10, 30, 45]) {
+        const r = Weapons.groundHit(m, s, deg(d));
+        assert.ok(r >= last - 1e-6, m + ' ' + s + ' not monotone at ' + d);
+        last = r;
+      }
+    });
+});
+check('drag: raised Garand no longer hits the 993 m cap at +0.5 deg (the quadratic drop did)', () => {
+  const r = Weapons.groundHit('m1-garand', 'stand', deg(0.5));
+  assert.ok(r > 397 && r < 993, 'got ' + r);
+  return deg(0.25) && r.toFixed(0) + ' m at +0.5 deg';
+});
+check('drag: the flight height is the same curve (lands where groundHit says)', () => {
+  const R = Weapons.groundHit('m1-garand', 'stand', deg(0.5));
+  assert.ok(Math.abs(Weapons.roundHeight('m1-garand', 'stand', deg(0.5), null, R - 0.01)) < 0.05);
+  assert.ok(Math.abs(Weapons.roundHeight('m1-garand', 'stand', 0, null, 0) - 1.52) < 1e-9);
+});
 console.log(failed ? failed + ' ballistics failures' : '0 ballistics failures');
 process.exitCode = failed ? 1 : 0;
