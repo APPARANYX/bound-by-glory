@@ -67,7 +67,8 @@
        body.gait and body.steady (published for the played man) are ignored, and he is drawn from his speed
        and aim like everyone else (review #968, #969). */
     PLAYER_GAIT = !/[?&]playerGait=(0|false|off)(&|$)/i.test(search),
-    MIN_PX = 11; // the procedural figure's floor (sprites.js FLOOR_PX): a man never shrinks below an icon
+    // the procedural figure's floor (sprites.js FLOOR_PX): 1 px under trueSize (?trueSize=0: 11 px, an icon)
+    MIN_PX = /[?&]trueSize=(0|false|off)(&|$)/i.test(search) ? 11 : 1;
   /* One book per baked role: its folder, atlas.json's cache tag (up by one with every export that changes it)
      and the atlas once loaded. The rifleman's book is the one every other role borrows under ?spriteAtlas=all. */
   var GL = typeof BraidGL !== 'undefined' && BraidGL.ON ? BraidGL : null; // ?webgl=1 (gl-layer.js, loaded first)
