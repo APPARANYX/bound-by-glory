@@ -45,7 +45,10 @@ const rowsHash = r =>
 function world(search, opts) {
   opts = opts || {};
   H.resetIds();
-  const r = H.bootstrap({ controller: true, search: search || '' });
+  /* The subject is pinned in the open in phase 1. The pinned crawl (#879, pinned-crawl-check.js) would carry him to
+     another slot before T0, so this world keeps the pin as main 3cd05460 played it: ?pinnedCrawl=0 in every arm. */
+  search = (search || '?').replace(/^\?/, '?pinnedCrawl=0&').replace(/&$/, '');
+  const r = H.bootstrap({ controller: true, search });
   const load = f => loadModule(r, f, { console: { ...quietConsole, error() {} }, BABYLON: r.BABYLON });
   r.BattleModules.unitsFor = s => s._roster.us.concat(s._roster.ge);
   load('battle/battle-navigation.js');
