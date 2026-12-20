@@ -988,6 +988,9 @@
     if (!GROUND_BAKE || fps || scale > BAKE_MAX_PPM) return null;
     if (!bake || bake.b !== b)
       bake = { b: b, marks: Object.create(null), dead: Object.create(null), done: new WeakSet(), budget: 0 };
+    /* Under Pixi the baked men are KTX2 sheets that only the WebGL context can draw: a dead man cannot be painted
+       onto a 2D tile there, so he stays live (Ivan's phone froze, #1073 7878092165). */
+    bake.gl = !!ctx.braidGL;
     return bake;
   }
   // Paint into every tile of the layer that the square of reach rm round (x, z) touches.
@@ -1019,6 +1022,7 @@
   // A settled mark into the marks layer (true: it is there now, or soaked away to nothing).
   function bakeMark(bk, m, now) {
     if (bk.done.has(m)) return true;
+    if (bk.marksOff) return false;
     var age = now - m.t;
     if (age < BAKE_MARK_AGE || bk.budget <= 0) return false;
     bk.budget--;
@@ -1032,6 +1036,12 @@
         ctx = g;
         drawMark(m, age, [x, y]);
       });
+    } catch (err) {
+      // A paint that fails must not stop the frame loop: marks go back to live drawing for this battle.
+      bk.marksOff = true;
+      bk.done.delete(m);
+      if (typeof console !== 'undefined') console.warn('groundBake: marks off', err);
+      return false;
     } finally {
       scale = ss;
       ctx = sc;
@@ -1041,6 +1051,7 @@
   var bakeShade = null; // groundBake: one dead man's shadow, solid, before it goes on a tile at 0.37
   function bakeDead(bk, who, now) {
     if (bk.done.has(who)) return true;
+    if (bk.gl || bk.deadOff) return false;
     if (now - (who.diedAt || 0) < BAKE_DEAD_AGE || bk.budget <= 0) return false;
     if (typeof BraidAtlas !== 'undefined' && BraidAtlas.on && !BraidAtlas.ready()) return false; // not a stand-in figure
     bk.budget--;
@@ -1052,18 +1063,27 @@
       bakeShade.width = bakeShade.height = S;
     }
     var sg = bakeShade.getContext('2d');
-    sg.setTransform(1, 0, 0, 1, 0, 0);
-    sg.clearRect(0, 0, S, S);
-    BraidSprites.setShadowLayer(true);
-    BraidSprites.drawCorpse(sg, who, S / 2, S / 2, BAKE_PPM, now, 'shadow');
-    BraidSprites.setShadowLayer(false);
-    bakeInto(bk.dead, who.x, who.z, R, function (g, x, y) {
-      g.save();
-      g.globalAlpha = 0.37;
-      g.drawImage(bakeShade, x - S / 2, y - S / 2);
-      g.restore();
-      BraidSprites.drawCorpse(g, who, x, y, BAKE_PPM, now, 'body');
-    });
+    try {
+      sg.setTransform(1, 0, 0, 1, 0, 0);
+      sg.clearRect(0, 0, S, S);
+      BraidSprites.setShadowLayer(true);
+      BraidSprites.drawCorpse(sg, who, S / 2, S / 2, BAKE_PPM, now, 'shadow');
+      BraidSprites.setShadowLayer(false);
+      bakeInto(bk.dead, who.x, who.z, R, function (g, x, y) {
+        g.save();
+        g.globalAlpha = 0.37;
+        g.drawImage(bakeShade, x - S / 2, y - S / 2);
+        g.restore();
+        BraidSprites.drawCorpse(g, who, x, y, BAKE_PPM, now, 'body');
+      });
+    } catch (err) {
+      // As for marks: the dead go back to live drawing for this battle, and the frame goes on.
+      BraidSprites.setShadowLayer(false);
+      bk.deadOff = true;
+      bk.done.delete(who);
+      if (typeof console !== 'undefined') console.warn('groundBake: dead off', err);
+      return false;
+    }
     return true;
   }
   function drawMarks(b) {
