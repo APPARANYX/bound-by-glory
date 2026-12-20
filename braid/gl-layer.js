@@ -1132,7 +1132,7 @@
       // Its own transform over the shared ramp texture (a FillGradient still, so Pixi clamps it at the edge).
       inst = Object.create(base);
       inst.transform = m;
-      return { fill: inst, alpha: a };
+      return { fill: inst, alpha: a * gradScale };
     }
     if (v instanceof Pattern) {
       var en = entryFor(v.src);
@@ -1156,16 +1156,31 @@
   /* Gradient ramps, cached by their stops and shape. A new FillGradient paints a canvas (256 x 256 for a radial
      one) and uploads it: made for every gradient every frame, as at first, that was a texture upload per
      gradient per frame (a man's trodden gap in the wheat is one). Now each look is made once, and every use
-     places the same texture with its own transform. */
+     places the same texture with its own transform.
+     gradAlpha (lag census, 2026-12-20): a look that fades (smoke as it builds and thins, a glow dying) changed
+     its stops' alpha every frame, so it was a new 256 x 256 ramp painted and uploaded every frame, and the cache
+     filled with them. The stops' highest alpha is taken out into the fill's alpha: the ramp is made once at full
+     strength and the fade is the fill's alpha (the same pixels: a ramp is linear in its stops' alpha).
+     ?gradAlpha=0 keys on the stops as they are, as before. */
   var GRAD_SIZE = 256,
+    GRAD_ALPHA =
+      typeof location === 'undefined' || !/[?&]gradAlpha=(0|false|off)(&|$)/i.test(location.search),
+    gradScale = 1,
     gradCache = typeof Map === 'function' ? new Map() : null;
   function gradientBase(v, kind, ix, iy, ir) {
     var key = kind,
-      list = [];
+      list = [],
+      top = 0;
     for (var i = 0; i < v.stops.length; i++) {
       var st = v.stops[i],
         c = color(st.color) || [0, 1];
       list.push({ offset: st.offset, c: c });
+      if (c[1] > top) top = c[1];
+    }
+    gradScale = 1;
+    if (GRAD_ALPHA && top > 0 && top < 1) {
+      gradScale = top;
+      for (var k = 0; k < list.length; k++) list[k].c = [list[k].c[0], list[k].c[1] / top];
     }
     list.sort(function (p, q) {
       return p.offset - q.offset;

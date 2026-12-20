@@ -1629,12 +1629,20 @@
 
   function draw(b) {
     ctx = labCtx;
-    if (!GL || !GL.begin()) return drawFrame(b);
+    if (HITCH_LOG) hitchPh = { at: performance.now() };
+    if (!GL || !GL.begin()) {
+      drawFrame(b);
+      hp('rest');
+      return;
+    }
+    hp('begin');
     ctx = GL.ctx();
     try {
       drawFrame(b);
+      hp('rest');
     } finally {
       GL.end();
+      hp('submit');
       ctx = labCtx;
     }
   }
@@ -1794,6 +1802,7 @@
     fps = view;
     if (PLAYER_HUD) updateHud(b);
     var mem = fogMemo(b);
+    hp('setup');
     if (!fps && mapCam) {
       // The player view is over: the map camera gets its zoom back, centred where he was.
       cam.mul = mapCam.mul;
@@ -1912,6 +1921,7 @@
     var sceneryTime = b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator));
     if (ctx.braidPhase) ctx.braidPhase('ground');
     tiles('ground');
+    hp('ground');
     if (ctx.braidPhase) ctx.braidPhase('scenery');
     if (scenery) {
       if (b.terrain.watercourse) scenery.course(ctx, xy, tileView, b.terrain, sceneryTime);
@@ -1923,8 +1933,10 @@
     if (woodland) woodland.paint(ctx, xy, tileView, b.terrain, sceneryTime, traces);
     if (traces) traces.paint(ctx, xy, tileView, sceneryTime);
     if (combatArt) combatArt.strikes(ctx, b, xy, tileView, fps ? fpsSees : null, false);
+    hp('scenery');
     drawMarks(b);
     drawPools(b);
+    hp('marks');
     if (ctx.braidPhase) ctx.braidPhase('over');
     tiles('over');
     if (ctx.braidPhase) ctx.braidPhase('');
@@ -2004,6 +2016,7 @@
       }
     }
 
+    hp('over');
     var blasts = null;
     for (var e = 0; e < b.effects.length; e++) {
       var fx = b.effects[e];
@@ -2134,6 +2147,7 @@
     }
 
     if (!SMOKE_OVER) drawSmokes(b);
+    hp('effects');
 
     var selected = clean ? null : state.selected;
     var selectedIdx = selected ? b.rt.idOf(selected) : -1;
@@ -2166,6 +2180,7 @@
       }
     }
     if (mem) recallStale(b, mem, memList);
+    hp('lists');
     tileView.cropArea = (VW * VH) / (scale * scale);
     BraidTerrainArt.drawCrops(
       ctx,
@@ -2177,6 +2192,7 @@
     );
     if (ctx.braidPhase) ctx.braidPhase('shadows');
     drawShadows(b, deadList, liveList);
+    hp('crops+shadows');
     if (ctx.braidPhase) ctx.braidPhase('fallen');
     // fogMemory: the dead and the men down he remembers, where he saw them, dimmed.
     for (var mr = 0; mr < memList.length; mr++) {
@@ -2198,6 +2214,7 @@
         b.time,
         'body'
       );
+    hp('dead');
     for (var n = 0; n < liveList.length; n++) {
       var body = liveList[n].body,
         pose = liveList[n].pose;
@@ -2232,10 +2249,12 @@
       for (var mn = 0; mn < liveList.length; mn++) drawManMarks(b, liveList[mn], clean);
     }
     if (ctx.braidPhase) ctx.braidPhase('');
+    hp('live');
     if (fps && FOG_SHADE) drawFogShade(b);
     else if (fps && HOUSE_SHADOW) drawHouseShadows(b);
     if (ctx.braidPhase) ctx.braidPhase('roofs');
     drawBuildingTops(b, liveList, sceneryTime, tileView);
+    hp('roofs');
     if (ctx.braidPhase) ctx.braidPhase('');
     if (combatArt) combatArt.strikes(ctx, b, xy, tileView, fps ? fpsSees : null, true);
     if (!scenery || (scenery.options.light !== 'night' && scenery.options.weather === 'clear'))
@@ -5084,6 +5103,29 @@
     hitch = HITCH_LOG
       ? { list: [], last: 0, prev: null, dead: 0, ktxAt: -9, n: 0, box: null, shownAt: 0 }
       : null;
+  /* hitchLog phases: a frame's draw time split by what it was drawing (setup, ground, scenery, marks, over,
+     effects, lists, crops+shadows, dead, live, roofs, rest; under Pixi also begin and submit, the render call
+     whose GPU wait is the gpu figure). A slow frame notes its two longest. */
+  var hitchPh = null;
+  function hp(name) {
+    if (!hitchPh) return;
+    var t = performance.now();
+    hitchPh[name] = (hitchPh[name] || 0) + t - hitchPh.at;
+    hitchPh.at = t;
+  }
+  function hitchTop() {
+    var a = [];
+    for (var k in hitchPh) if (k !== 'at' && hitchPh[k] >= 1) a.push([k, hitchPh[k]]);
+    a.sort(function (p, q) {
+      return q[1] - p[1];
+    });
+    return a
+      .slice(0, 2)
+      .map(function (e) {
+        return e[0] + ' ' + e[1].toFixed(0);
+      })
+      .join(', ');
+  }
   function deadCount(b) {
     var n = 0;
     for (var id in b.bodies) if (!b.bodies[id].alive) n++;
@@ -5113,10 +5155,13 @@
           tiles: bakeTileUps - p.tiles,
           sim: +simMs.toFixed(1),
           gpu: +(c[2] || 0).toFixed(1),
-          draw: +drawMs.toFixed(1)
+          draw: +drawMs.toFixed(1),
+          top: hitchPh ? hitchTop() : '',
+          out: Math.max(0, Math.round(gap - simMs - drawMs)) // time between frames spent outside sim and draw
         });
       if (hitch.list.length > 400) hitch.list.shift();
     }
+    hitchPh = null;
     hitch.last = now;
     hitch.dead = d;
     hitch.prev = { c: c, baked: bakeCount, tiles: bakeTileUps };
@@ -5211,7 +5256,10 @@
               ' sim' +
               h.sim +
               ' draw' +
-              h.draw
+              h.draw +
+              (h.top ? ' (' + h.top + ')' : '') +
+              ' out' +
+              h.out
             );
           })
           .join('');
