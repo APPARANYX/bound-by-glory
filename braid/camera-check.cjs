@@ -6,6 +6,7 @@ const { createCanvas, loadImage } = require('@napi-rs/canvas');
 const read = name => fs.readFileSync(require.resolve('./' + name + '.js'), 'utf8');
 const buffers = [];
 const env = vm.createContext({
+  location: { search: '' }, // the lab's flags (view75, adsOut, lbAhead) at their defaults
   document: {
     createElement: () => {
       const c = createCanvas(1, 1);
@@ -121,14 +122,20 @@ async function run() {
   ]) {
     env.VW = w;
     env.VH = h;
+    /* Reach in metres at the defaults: the unzoomed view looks FPS_AHEAD[ahead] (view75: 75, 90, 130 for
+       indexes 2 to 4); LT's steady (long) keeps the weapon's absolute reach, 90 m / 0.72 for a rifle (adsOut);
+       LB's steady (long and close) shows 35 m (lbAhead), whatever the view. */
     for (const ahead of [2, 3, 4])
-      for (const aim of [false, true]) {
+      for (const steady of ['none', 'lt', 'lb']) {
+        const aim = steady !== 'none';
         state.ahead = ahead;
         state.playerView.long = aim;
+        state.playerView.close = steady === 'lb';
         const view = env.playerCamera(battle);
         assert.equal(view.ax, w / 2);
         assert.equal(view.ay, h * 0.8);
-        assert.ok(Math.abs(view.ay / view.ppm - [90, 130, 180][ahead - 2] / (aim ? 1.6 : 1)) < 1e-6);
+        const want = steady === 'lb' ? 35 : steady === 'lt' ? Math.round(90 / 0.72) : [75, 90, 130][ahead - 2];
+        assert.ok(Math.abs(view.ay / view.ppm - want) < 1e-6, steady + ' ' + ahead + ': ' + view.ay / view.ppm);
         const before = JSON.stringify(view);
         frame(lens, 2, view, aim, battle, w, h);
         assert.equal(JSON.stringify(env.playerCamera(battle)), before);
