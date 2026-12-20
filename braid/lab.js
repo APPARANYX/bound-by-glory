@@ -5510,7 +5510,7 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=7');
+      w = new Worker('sim-worker.js?v=8');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();
@@ -5537,7 +5537,12 @@
       if (sims[slot] !== me) return;
       if (m.type === 'ready') me.ready = true;
       else if (m.type === 'snap') me.queue.push(m);
-      else if (m.type === 'error') {
+      else if (m.type === 'skipping') me.skipAt = m.time;
+      else if (m.type === 'skipped' && me.skipDone) {
+        var sd = me.skipDone;
+        me.skipDone = null;
+        sd(m);
+      } else if (m.type === 'error') {
         simFail(m.message);
       }
     };
@@ -5996,10 +6001,39 @@
     });
     return men.length ? b.bodies[men[Math.floor(Math.random() * men.length)]] : null;
   }
+  /* skipTo (lagTest, Ivan 2026-12-20): battle A run to battle time `to` as fast as it goes, nothing drawn, the
+     Lab paused meanwhile; resolves with { from, time, ms } (battle seconds per real second = the sim's own
+     load). In the worker it runs there; on the page in 40 ms chunks, so the page keeps answering. */
+  function skipTo(to) {
+    var b = state.a;
+    if (!b) return Promise.resolve(null);
+    if (state.running) controls.toggleRun();
+    var me = sims.A && sims.A.b === b ? sims.A : null;
+    if (me) {
+      return new Promise(function (done) {
+        (function go() {
+          if (!me.ready) return void setTimeout(go, 100);
+          me.skipDone = done;
+          me.w.postMessage({ cmd: 'skip', to: to });
+        })();
+      });
+    }
+    return new Promise(function (done) {
+      var t0 = performance.now(),
+        from = b.time;
+      (function chunk() {
+        var end = performance.now() + 40;
+        while (!b.ended && b.time < to && performance.now() < end) b.step();
+        if (!b.ended && b.time < to) return void setTimeout(chunk, 0);
+        done({ from: from, time: b.time, ms: performance.now() - t0 });
+      })();
+    });
+  }
   window.braidLab = {
     battle: function () {
       return battle();
     },
+    skipTo: skipTo,
     sound: sound,
     listener: listener,
     controls: controls
