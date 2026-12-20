@@ -212,6 +212,26 @@ self.onmessage = function (e) {
         last = Date.now();
         tick();
       }
+    } else if (m.cmd === 'skip') {
+      /* lagTest (Ivan 2026-12-20): run the battle to m.to as fast as it goes, drawing nothing, then send one tick.
+         The deltas stay right across the gap (listDelta drops what went and adds what came; bodies and arrays
+         by field). Steps in 200 ms chunks, so a stop or a new message is never held up long. */
+      if (timer) clearTimeout(timer);
+      timer = 0;
+      running = false;
+      var t0 = Date.now(),
+        from = battle.time;
+      (function chunk() {
+        var end = Date.now() + 200;
+        while (!battle.ended && battle.time < m.to && Date.now() < end) battle.step();
+        if (!battle.ended && battle.time < m.to) {
+          self.postMessage({ type: 'skipping', time: battle.time });
+          return void setTimeout(chunk, 0);
+        }
+        self.postMessage(snapshot());
+        inflight++;
+        self.postMessage({ type: 'skipped', from: from, time: battle.time, ms: Date.now() - t0 });
+      })();
     } else if (m.cmd === 'run') {
       running = !!m.running;
       speed = m.speed || 1;

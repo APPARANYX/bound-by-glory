@@ -6,7 +6,7 @@
  * and the page reloads itself with the next setting. A setting whose page dies part way (an iPhone memory
  * reset) is recorded as "page reset" and the test goes on.
  *
- * For each snapshot the battle is run at the fastest speed up to that battle time (how fast it gets there is the
+ * For each snapshot the battle skips to that battle time with nothing drawn (how fast it gets there is the
  * sim's own load: battle seconds per real second), then at 1x on the map at fit for a few seconds of frames:
  * frame times, slow frames, draw time and texture memory (BraidGL.stats), men alive. Nothing here changes the
  * battle. ?benchQuick=1 runs a short version, to check the test itself.
@@ -15,11 +15,10 @@
   'use strict';
   var KEY = 'braidLagBench',
     QUICK = /[?&]benchQuick=1(&|$)/.test(location.search),
-    TIMES = QUICK ? [10, 30, 60] : [60, 400, 800], // battle seconds of the three snapshots
+    TIMES = QUICK ? [10, 30, 60] : [60, 600, 1100], // battle seconds of the three snapshots (a battle is 1200 s)
     LABELS = ['start', 'middle', 'late'],
     SETTLE_S = 2,
     MEASURE_S = QUICK ? 3 : 8,
-    FF_MAX_S = QUICK ? 120 : 600, // real seconds a fast-forward may take before the snapshot is taken anyway
     FLAGS = /^(simWorker|respawn|seed|hitchLog|benchQuick)$/;
   var ARMS = [
     { id: 'page-reinf', label: 'Sim on page (old), reinforcements', q: 'simWorker=0' },
@@ -85,10 +84,6 @@
         return;
       }
   }
-  function maxSpeed() {
-    var sel = el('speed');
-    return sel ? +sel.options[sel.options.length - 1].value : 1;
-  }
   function battleNow() {
     var L = lab(),
       b = L && L.battle();
@@ -148,19 +143,23 @@
     }
     L.controls.fit();
     for (var k = 0; k < TIMES.length; k++) {
-      overlay('Lag test ' + (plan.i + 1) + '/' + ARMS.length + ': ' + arm.label + ' (to ' + LABELS[k] + ')');
-      // Fast-forward: the fastest speed until the battle reaches this snapshot's time.
-      var b0 = battleNow(),
-        r0 = performance.now();
-      setSpeed(maxSpeed());
-      if (!L.controls.running()) L.controls.toggleRun();
-      var now = b0;
-      while (now && !now.ended && now.t < TIMES[k] && performance.now() - r0 < FF_MAX_S * 1000) {
-        await wait(250);
+      overlay(
+        'Lag test ' +
+          (plan.i + 1) +
+          '/' +
+          ARMS.length +
+          ': ' +
+          arm.label +
+          ' (skipping to ' +
+          TIMES[k] +
+          ' s, nothing drawn; a few minutes late in a battle)'
+      );
+      /* Skip: the same seed played to this snapshot's time as fast as the sim goes, nothing drawn (in the
+         worker, or on the page in chunks). Battle seconds per real second is the sim's own load. */
+      var sk = await L.skipTo(TIMES[k]),
         now = battleNow();
-      }
-      var realS = (performance.now() - r0) / 1000;
       setSpeed(1);
+      if (!L.controls.running()) L.controls.toggleRun();
       L.controls.fit();
       overlay('Lag test ' + (plan.i + 1) + '/' + ARMS.length + ': ' + arm.label + ' (' + LABELS[k] + ')');
       await wait(SETTLE_S * 1000);
@@ -169,8 +168,8 @@
       m.snap = LABELS[k];
       m.battleT = Math.round(after.t || 0);
       m.alive = after.alive;
-      m.ffRate = realS > 0.5 && now ? +((now.t - b0.t) / realS).toFixed(1) : null; // battle s per real s
-      m.reached = !!(now && now.t >= TIMES[k]);
+      m.simX = sk && sk.ms > 50 ? +((sk.time - sk.from) / (sk.ms / 1000)).toFixed(1) : null; // battle s per real s
+      m.reached = !!(now && (now.t >= TIMES[k] || now.ended));
       res.snaps.push(m);
       plan.partial = res;
       save(plan);
@@ -190,7 +189,7 @@
         (QUICK ? ' · quick' : ''),
       plan.env,
       '',
-      'snap    battle s  alive  fps   avg   p95   worst  >40ms  draw  sheets MB  canvas MB  fast-fwd x'
+      'snap    battle s  alive  fps   avg   p95   worst  >40ms  draw  sheets MB  canvas MB  sim speed x'
     ];
     plan.results.forEach(function (r) {
       rows.push('');
@@ -213,13 +212,13 @@
             c(m.drawMs, 6) +
             c(m.sheetsMB, 11) +
             c(m.canvasMB, 11) +
-            c(m.ffRate, 12)
+            c(m.simX, 13)
         );
       });
     });
     rows.push('');
-    rows.push('fast-fwd x: battle seconds per real second at the fastest speed (higher = lighter sim).');
-    rows.push('* the snapshot time was not reached in ' + FF_MAX_S + ' s; measured where the battle was.');
+    rows.push('sim speed x: battle seconds per real second while skipping to the snapshot, nothing drawn');
+    rows.push('(the sim alone; 1x needs 1, higher = lighter). * the battle ended before that time.');
     return rows.join('\n');
   }
 
@@ -302,7 +301,7 @@
         'Lag test: ' +
           ARMS.length +
           ' settings (sim on page / in a worker, with and without reinforcements), each run to the start, middle ' +
-          'and late battle. It can take 10-30 minutes on a phone. The page reloads between settings; leave it ' +
+          'and late battle. Each setting skips to battle time 60, 600 and 1100 s without drawing (the same seed each time), so it can take 20-40 minutes on a phone. The page reloads between settings; leave it ' +
           'in front. Start?'
       )
     )
