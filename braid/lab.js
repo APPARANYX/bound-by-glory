@@ -1632,17 +1632,17 @@
     if (HITCH_LOG) hitchPh = { at: performance.now() };
     if (!GL || !GL.begin()) {
       drawFrame(b);
-      hp('rest');
+      hitchMark('rest');
       return;
     }
-    hp('begin');
+    hitchMark('begin');
     ctx = GL.ctx();
     try {
       drawFrame(b);
-      hp('rest');
+      hitchMark('rest');
     } finally {
       GL.end();
-      hp('submit');
+      hitchMark('submit');
       ctx = labCtx;
     }
   }
@@ -1802,7 +1802,7 @@
     fps = view;
     if (PLAYER_HUD) updateHud(b);
     var mem = fogMemo(b);
-    hp('setup');
+    hitchMark('setup');
     if (!fps && mapCam) {
       // The player view is over: the map camera gets its zoom back, centred where he was.
       cam.mul = mapCam.mul;
@@ -1921,7 +1921,7 @@
     var sceneryTime = b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator));
     if (ctx.braidPhase) ctx.braidPhase('ground');
     tiles('ground');
-    hp('ground');
+    hitchMark('ground');
     if (ctx.braidPhase) ctx.braidPhase('scenery');
     if (scenery) {
       if (b.terrain.watercourse) scenery.course(ctx, xy, tileView, b.terrain, sceneryTime);
@@ -1933,10 +1933,10 @@
     if (woodland) woodland.paint(ctx, xy, tileView, b.terrain, sceneryTime, traces);
     if (traces) traces.paint(ctx, xy, tileView, sceneryTime);
     if (combatArt) combatArt.strikes(ctx, b, xy, tileView, fps ? fpsSees : null, false);
-    hp('scenery');
+    hitchMark('scenery');
     drawMarks(b);
     drawPools(b);
-    hp('marks');
+    hitchMark('marks');
     if (ctx.braidPhase) ctx.braidPhase('over');
     tiles('over');
     if (ctx.braidPhase) ctx.braidPhase('');
@@ -2016,7 +2016,7 @@
       }
     }
 
-    hp('over');
+    hitchMark('over');
     var blasts = null;
     for (var e = 0; e < b.effects.length; e++) {
       var fx = b.effects[e];
@@ -2147,7 +2147,7 @@
     }
 
     if (!SMOKE_OVER) drawSmokes(b);
-    hp('effects');
+    hitchMark('effects');
 
     var selected = clean ? null : state.selected;
     var selectedIdx = selected ? b.rt.idOf(selected) : -1;
@@ -2180,7 +2180,7 @@
       }
     }
     if (mem) recallStale(b, mem, memList);
-    hp('lists');
+    hitchMark('lists');
     tileView.cropArea = (VW * VH) / (scale * scale);
     BraidTerrainArt.drawCrops(
       ctx,
@@ -2192,7 +2192,7 @@
     );
     if (ctx.braidPhase) ctx.braidPhase('shadows');
     drawShadows(b, deadList, liveList);
-    hp('crops+shadows');
+    hitchMark('crops+shadows');
     if (ctx.braidPhase) ctx.braidPhase('fallen');
     // fogMemory: the dead and the men down he remembers, where he saw them, dimmed.
     for (var mr = 0; mr < memList.length; mr++) {
@@ -2214,7 +2214,7 @@
         b.time,
         'body'
       );
-    hp('dead');
+    hitchMark('dead');
     for (var n = 0; n < liveList.length; n++) {
       var body = liveList[n].body,
         pose = liveList[n].pose;
@@ -2249,12 +2249,12 @@
       for (var mn = 0; mn < liveList.length; mn++) drawManMarks(b, liveList[mn], clean);
     }
     if (ctx.braidPhase) ctx.braidPhase('');
-    hp('live');
+    hitchMark('live');
     if (fps && FOG_SHADE) drawFogShade(b);
     else if (fps && HOUSE_SHADOW) drawHouseShadows(b);
     if (ctx.braidPhase) ctx.braidPhase('roofs');
     drawBuildingTops(b, liveList, sceneryTime, tileView);
-    hp('roofs');
+    hitchMark('roofs');
     if (ctx.braidPhase) ctx.braidPhase('');
     if (combatArt) combatArt.strikes(ctx, b, xy, tileView, fps ? fpsSees : null, true);
     if (!scenery || (scenery.options.light !== 'night' && scenery.options.weather === 'clear'))
@@ -5103,11 +5103,11 @@
     hitch = HITCH_LOG
       ? { list: [], last: 0, prev: null, dead: 0, ktxAt: -9, n: 0, box: null, shownAt: 0 }
       : null;
-  /* hitchLog phases: a frame's draw time split by what it was drawing (setup, ground, scenery, marks, over,
+  /* hitchLog phases (hitchMark): a frame's draw time split by what it was drawing (setup, ground, scenery, marks, over,
      effects, lists, crops+shadows, dead, live, roofs, rest; under Pixi also begin and submit, the render call
      whose GPU wait is the gpu figure). A slow frame notes its two longest. */
   var hitchPh = null;
-  function hp(name) {
+  function hitchMark(name) {
     if (!hitchPh) return;
     var t = performance.now();
     hitchPh[name] = (hitchPh[name] || 0) + t - hitchPh.at;
