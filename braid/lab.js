@@ -5388,7 +5388,7 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=1');
+      w = new Worker('sim-worker.js?v=2');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();
@@ -5470,7 +5470,10 @@
       tracerScan(b);
       applied++;
     }
-    if (applied) me.lastAt = now;
+    if (applied) {
+      me.lastAt = now;
+      me.w.postMessage({ cmd: 'ack', n: applied }); // the worker runs at most two ticks ahead of the page
+    }
     // Between ticks the Lab draws men part way along (alpha = accumulator / dt), as with its own stepping.
     state.accumulator = run && me.lastAt ? Math.min(b.dt * 0.999, ((now - me.lastAt) / 1000) * sp) : 0;
     if (b.ended && state.running) {

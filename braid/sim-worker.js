@@ -14,6 +14,11 @@ var battle = null,
   acc = 0,
   last = 0,
   timer = 0,
+  /* Ticks posted and not yet taken in by lab.js (it acks each frame). The worker stays at most AHEAD ticks in
+     front of the page, so a slow page never builds a backlog (Kit, #1076 7880273509: at 16x a pause drained
+     200 s of queued ticks) and pause stops within a tick or two. */
+  inflight = 0,
+  AHEAD = 2,
   sentMarks = [], // the marks lab.js holds, in order (world.js only pushes at the end and shifts at the start)
   // The runtime's own data the Lab reads, directly or through intent/beliefs/objective/explain on its copy.
   RT_KEYS = [
@@ -79,17 +84,22 @@ function tick() {
   acc += Math.min(0.12, (now - last) / 1000) * speed;
   last = now;
   var steps = 0;
-  while (acc >= battle.dt && steps < 100 && !battle.ended) {
+  while (acc >= battle.dt && steps < 100 && !battle.ended && inflight < AHEAD) {
     battle.step();
     acc -= battle.dt;
     steps++;
     try {
       self.postMessage(snapshot());
+      inflight++;
     } catch (err) {
       self.postMessage({ type: 'error', message: 'snapshot: ' + (err && err.message) });
       running = false;
       return;
     }
+  }
+  if (inflight >= AHEAD) {
+    acc = Math.min(acc, battle.dt); // waiting on the page: no time owed beyond one tick
+    return; // the next ack starts the loop again
   }
   timer = setTimeout(tick, Math.max(4, Math.round(((battle.dt - acc) * 1000) / Math.max(0.25, speed))));
 }
@@ -101,8 +111,15 @@ self.onmessage = function (e) {
       battle = BraidWorld.createBattle(m.opts);
       sentMarks = [];
       acc = 0;
+      inflight = 0;
       running = false;
       self.postMessage({ type: 'ready', time: battle.time });
+    } else if (m.cmd === 'ack') {
+      inflight = Math.max(0, inflight - (m.n || 0));
+      if (running && !timer) {
+        last = Date.now();
+        tick();
+      }
     } else if (m.cmd === 'run') {
       running = !!m.running;
       speed = m.speed || 1;
