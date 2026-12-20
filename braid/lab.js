@@ -5095,6 +5095,10 @@
     if (p && c[1] !== p.c[1]) hitch.ktxAt = hitch.n;
     if (p && hitch.last) {
       var gap = now - hitch.last;
+      hitch.frames = (hitch.frames || 0) + 1;
+      hitch.sumGap = (hitch.sumGap || 0) + gap;
+      hitch.sumGpu = (hitch.sumGpu || 0) + (c[2] || 0);
+      hitch.sumCpu = (hitch.sumCpu || 0) + simMs + drawMs;
       if (gap > HITCH_MS)
         hitch.list.push({
           at: b ? +b.time.toFixed(1) : 0,
@@ -5105,6 +5109,7 @@
           baked: bakeCount - p.baked,
           tiles: bakeTileUps - p.tiles,
           sim: +simMs.toFixed(1),
+          gpu: +(c[2] || 0).toFixed(1),
           draw: +drawMs.toFixed(1)
         });
       if (hitch.list.length > 400) hitch.list.shift();
@@ -5122,7 +5127,7 @@
         document.body.appendChild(hitch.box);
       }
       var L = hitch.list,
-        k = { deaths: 0, uploads: 0, tiles: 0, ktx: 0, baked: 0, sim: 0, none: 0 };
+        k = { deaths: 0, uploads: 0, tiles: 0, ktx: 0, baked: 0, sim: 0, gpu: 0, none: 0 };
       L.forEach(function (h) {
         var any = false;
         if (h.deaths) {
@@ -5142,6 +5147,10 @@
           k.baked++;
           any = true;
         }
+        if (h.gpu > 25) {
+          k.gpu++;
+          any = true;
+        }
         if (h.sim > 8) {
           k.sim++;
           any = true;
@@ -5149,6 +5158,13 @@
         if (!any) k.none++;
       });
       hitch.box.textContent =
+        'all frames: avg ' +
+        (hitch.frames ? hitch.sumGap / hitch.frames : 0).toFixed(1) +
+        ' ms · gpu ' +
+        (hitch.frames ? hitch.sumGpu / hitch.frames : 0).toFixed(1) +
+        ' · sim+draw ' +
+        (hitch.frames ? hitch.sumCpu / hitch.frames : 0).toFixed(1) +
+        '\n' +
         'slow frames (>' +
         HITCH_MS +
         ' ms): ' +
@@ -5165,6 +5181,8 @@
         k.baked +
         ' · sim >8 ms ' +
         k.sim +
+        ' · GPU >25 ms ' +
+        k.gpu +
         ' · none of these ' +
         k.none +
         ' · any upload ' +
@@ -5185,6 +5203,8 @@
               (h.ktx ? ' ktx' : '') +
               ' bk' +
               h.baked +
+              ' gpu' +
+              h.gpu +
               ' sim' +
               h.sim +
               ' draw' +

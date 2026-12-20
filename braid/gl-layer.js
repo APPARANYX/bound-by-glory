@@ -110,7 +110,9 @@
     H = 0,
     active = false;
 
-  var timing = { n: 0, draw: 0, frame: 0, render: 0, snap: 0, worstFrame: 0, lastAt: 0 },
+  var timing = { n: 0, draw: 0, frame: 0, render: 0, snap: 0, worstFrame: 0, lastAt: 0, gpuLast: 0 },
+    GPU_SYNC = /[?&]hitchLog=(1|true|on)(&|$)/i.test(search),
+    syncPx = new Uint8Array(4),
     stats = {
       ready: false,
       failed: null,
@@ -1811,6 +1813,14 @@
     if (painters) painters.end();
     if (FXAA) fxaaRender();
     else app.renderer.render(rootC);
+    /* hitchLog (lab.js ?hitchLog=1): read one pixel back so the CPU waits for the GPU to finish this frame;
+       the render call plus that wait is the frame's GPU time (Safari has no GPU timer). It costs a stall, so
+       only with the log on. */
+    if (GPU_SYNC) {
+      var gl = app.renderer.gl;
+      if (gl) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, syncPx);
+      timing.gpuLast = performance.now() - t0;
+    }
     timing.render += performance.now() - t0;
     // Release sampler references before the snapshot pool or a resized layer frees its target.
     for (var wq = 0; wq < warps; wq++) warpQuads[wq].shader.resources.uTexture = WHITE.source;
@@ -2192,7 +2202,7 @@
     },
     // hitchLog (lab.js): running totals, cheap enough to read every frame: canvas uploads, KTX2 sheets loaded.
     counts: function () {
-      return [stats.plain.uploads, stats.ktx2.loaded];
+      return [stats.plain.uploads, stats.ktx2.loaded, timing.gpuLast];
     }
   };
 });
