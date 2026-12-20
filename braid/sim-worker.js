@@ -1,0 +1,115 @@
+/* simWorker (Ivan 2026-12-20, after the iPhone hitch census on #1074): the battle simulation in a background
+ * thread. On a phone one tick costs 25-45 ms, and on the page's own thread it landed in one frame ten times a
+ * second. Here it runs off that thread, and after every tick it posts what the Lab draws from; lab.js copies
+ * that into its own copy of the battle (made from the same options, so terrain and roster match) and draws.
+ * Stage 1: the map view only (no played soldier, no A/B). lab.js ?simWorker=1 turns it on.
+ *
+ * Messages in: {cmd:'init', scripts:[urls], opts}, {cmd:'run', running, speed}. Out: {type:'ready'},
+ * {type:'snap', ...} once per tick, {type:'error', message}. */
+/* global importScripts, BraidWorld */
+'use strict';
+var battle = null,
+  running = false,
+  speed = 1,
+  acc = 0,
+  last = 0,
+  timer = 0,
+  sentMarks = [], // the marks lab.js holds, in order (world.js only pushes at the end and shifts at the start)
+  // The runtime's own data the Lab reads, directly or through intent/beliefs/objective/explain on its copy.
+  RT_KEYS = [
+    'n',
+    't',
+    'ext',
+    'actionName',
+    'orders',
+    'objBelief',
+    'traces',
+    'tr',
+    'objectives',
+    'mailHeap',
+    'decisions'
+  ];
+
+function marksDelta(marks) {
+  // How many lab.js drops from the front, and the new ones to push.
+  var lastRef = sentMarks.length ? sentMarks[sentMarks.length - 1] : null,
+    idx = lastRef ? marks.lastIndexOf(lastRef) : -1,
+    keep = idx + 1,
+    out = { drop: sentMarks.length - keep, add: marks.slice(keep) };
+  if (idx < 0) out.drop = sentMarks.length;
+  sentMarks = marks.slice();
+  return out;
+}
+function snapshot() {
+  var b = battle,
+    rt = b.rt,
+    f = {},
+    i = {},
+    rtx = {},
+    objs = b.objectives.map(function (o) {
+      return Object.assign({}, o);
+    }),
+    k;
+  for (k in rt.f) f[k] = rt.f[k].slice(0, rt.n);
+  for (k in rt.i) i[k] = rt.i[k].slice(0, rt.n);
+  RT_KEYS.forEach(function (key) {
+    if (Object.prototype.hasOwnProperty.call(rt, key) && typeof rt[key] !== 'function') rtx[key] = rt[key];
+  });
+  return {
+    type: 'snap',
+    time: b.time,
+    ended: b.ended,
+    winner: b.winner,
+    f: f,
+    i: i,
+    rt: rtx,
+    bodies: b.bodies,
+    marks: marksDelta(b.marks),
+    effects: b.effects,
+    grenades: b.grenades,
+    smokes: b.smokes,
+    stats: b.stats,
+    objectives: objs
+  };
+}
+function tick() {
+  timer = 0;
+  if (!battle || !running || battle.ended) return;
+  var now = Date.now();
+  acc += Math.min(0.12, (now - last) / 1000) * speed;
+  last = now;
+  var steps = 0;
+  while (acc >= battle.dt && steps < 100 && !battle.ended) {
+    battle.step();
+    acc -= battle.dt;
+    steps++;
+    try {
+      self.postMessage(snapshot());
+    } catch (err) {
+      self.postMessage({ type: 'error', message: 'snapshot: ' + (err && err.message) });
+      running = false;
+      return;
+    }
+  }
+  timer = setTimeout(tick, Math.max(4, Math.round(((battle.dt - acc) * 1000) / Math.max(0.25, speed))));
+}
+self.onmessage = function (e) {
+  var m = e.data || {};
+  try {
+    if (m.cmd === 'init') {
+      if (!battle) importScripts.apply(self, m.scripts || []);
+      battle = BraidWorld.createBattle(m.opts);
+      sentMarks = [];
+      acc = 0;
+      running = false;
+      self.postMessage({ type: 'ready', time: battle.time });
+    } else if (m.cmd === 'run') {
+      running = !!m.running;
+      speed = m.speed || 1;
+      last = Date.now();
+      if (running && !timer) tick();
+    }
+  } catch (err) {
+    self.postMessage({ type: 'error', message: (err && err.stack) || String(err) });
+  }
+};

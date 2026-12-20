@@ -799,7 +799,7 @@
       else if (v === 'no-aim-settle') flags.aimSettle = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
-    return BraidWorld.createBattle({
+    var made = {
       seed: seed(),
       duration: 1200,
       scenario: el('scenario').value,
@@ -873,7 +873,10 @@
       sightReact: flags.sightReact,
       sightFloor: flags.sightFloor,
       aimSettle: flags.aimSettle
-    });
+    };
+    var built = BraidWorld.createBattle(made);
+    built.__opts = made; // simWorker: the worker builds the same battle from these
+    return built;
   }
 
   function reset() {
@@ -5358,14 +5361,136 @@
     p.box.lastChild.firstChild.style.width =
       Math.min(100, Math.max(n ? (100 * got) / n : 0, (100 * p.bytes) / PRELOAD_CAP)).toFixed(1) + '%';
   }
+  /* simWorker (Ivan 2026-12-20: the simulation off the page's thread, #1074 follow-up). Stage 1, ?simWorker=1:
+     battle A runs in sim-worker.js; after each tick it posts what the Lab draws from, and this copy of the
+     battle (built from the same options, so terrain and roster match) takes it in before the frame is drawn.
+     The map view only: no played soldier and no A/B compare (either keeps the old path). Off by default. */
+  var SIM_WORKER = /[?&]simWorker=(1|true|on)(&|$)/i.test(location.search) && typeof Worker === 'function',
+    SIM_SCRIPTS =
+      /\/(braid|tactics|terrain-art|terrain|countryside|weapons|watercourse|landscapes|world)\.js(\?|$)|\/tactics\/[a-z]+\/tactics\.js(\?|$)/,
+    simw = null; // { w, b, queue, ready, running, speed, lastAt }
+  function simStop() {
+    if (simw) {
+      simw.w.terminate();
+      simw.b.step = simw.step0; // the page's own stepping again, from this copy as it stands
+    }
+    simw = null;
+  }
+  function simStart(b) {
+    simStop();
+    if (!SIM_WORKER || !b || !b.__opts || state.b) return;
+    var scripts = Array.prototype.map
+      .call(document.scripts, function (sc) {
+        return sc.src;
+      })
+      .filter(function (src) {
+        return SIM_SCRIPTS.test(src); // in page order: terrain-art.js before terrain.js, which needs it
+      });
+    var w;
+    try {
+      w = new Worker('sim-worker.js?v=1');
+      w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
+    } catch (err) {
+      if (w) w.terminate();
+      if (typeof console !== 'undefined') console.warn('simWorker: off', err);
+      return;
+    }
+    var me = (simw = {
+      w: w,
+      b: b,
+      step0: b.step,
+      queue: [],
+      ready: false,
+      running: null,
+      speed: null,
+      lastAt: 0
+    });
+    w.onmessage = function (e) {
+      var m = e.data || {};
+      if (simw !== me) return;
+      if (m.type === 'ready') me.ready = true;
+      else if (m.type === 'snap') me.queue.push(m);
+      else if (m.type === 'error') {
+        if (typeof console !== 'undefined') console.error('simWorker: ' + m.message);
+        simStop(); // the page's own stepping takes over from where this copy stands
+      }
+    };
+    // This copy never steps itself: its state comes from the worker.
+    b.step = function () {
+      return !b.ended;
+    };
+  }
+  function setArr(dst, src) {
+    if (!dst || !src) return;
+    if (dst.set && src.length <= dst.length) dst.set(src);
+  }
+  function fill(dst, src) {
+    dst.length = 0;
+    for (var k = 0; k < src.length; k++) dst.push(src[k]);
+  }
+  function simApply(b, m) {
+    var rt = b.rt,
+      k;
+    for (k in m.f) setArr(rt.f[k], m.f[k]);
+    for (k in m.i) setArr(rt.i[k], m.i[k]);
+    for (k in m.rt) rt[k] = m.rt[k];
+    for (var id in m.bodies) {
+      if (b.bodies[id]) Object.assign(b.bodies[id], m.bodies[id]);
+      else b.bodies[id] = m.bodies[id];
+    }
+    if (m.marks.drop) b.marks.splice(0, m.marks.drop);
+    for (k = 0; k < m.marks.add.length; k++) b.marks.push(m.marks.add[k]);
+    fill(b.effects, m.effects);
+    fill(b.grenades, m.grenades);
+    fill(b.smokes, m.smokes);
+    Object.assign(b.stats, m.stats);
+    for (k = 0; k < m.objectives.length && k < b.objectives.length; k++)
+      Object.assign(b.objectives[k], m.objectives[k]);
+    var t = m.time,
+      ended = m.ended,
+      winner = m.winner;
+    Object.defineProperty(b, 'time', { get: () => t, configurable: true });
+    Object.defineProperty(b, 'ended', { get: () => ended, configurable: true });
+    Object.defineProperty(b, 'winner', { get: () => winner, configurable: true });
+  }
+  // The worker's battle A, this frame: run/pause and speed go to it, its ticks come back and are taken in.
+  function simFrame(now) {
+    var me = simw,
+      b = me.b;
+    var run = !!(state.running && me.ready && !b.ended),
+      sp = state.speed;
+    if (run !== me.running || sp !== me.speed) {
+      me.running = run;
+      me.speed = sp;
+      me.w.postMessage({ cmd: 'run', running: run, speed: sp });
+    }
+    var applied = 0;
+    while (me.queue.length) {
+      simApply(b, me.queue.shift());
+      tracerScan(b);
+      applied++;
+    }
+    if (applied) me.lastAt = now;
+    // Between ticks the Lab draws men part way along (alpha = accumulator / dt), as with its own stepping.
+    state.accumulator = run && me.lastAt ? Math.min(b.dt * 0.999, ((now - me.lastAt) / 1000) * sp) : 0;
+    if (b.ended && state.running) {
+      state.running = false;
+      el('run').textContent = 'Run';
+    }
+  }
   function frameBody(now) {
     if (preload && !preload.finished) preloadTick(now);
+    if (SIM_WORKER && state.a && !state.b && (!simw || simw.b !== state.a) && !state.playerSession)
+      simStart(state.a);
+    if (simw && (simw.b !== state.a || state.b)) simStop();
     var simAt = HITCH_LOG ? performance.now() : 0,
       simMs = 0,
       drawMs = 0;
     var realDt = Math.min(0.12, (now - state.last) / 1000);
     state.last = now;
-    if (
+    if (simw && simw.b === state.a) {
+      if (!(preload && !preload.finished)) simFrame(now); // simWorker: the worker steps battle A
+    } else if (
       state.running &&
       state.a &&
       (!state.a.ended || (state.b && !state.b.ended)) &&
@@ -5582,6 +5707,7 @@
     possess: function (id) {
       var b = state.a;
       if (!b || b.ended || state.view !== 'A') return null;
+      if (simw && simw.b === b) return null; // simWorker stage 1: the map view only, nobody played
       var man = id ? b.bodies[id] : null;
       if (!man && state.selected) man = b.bodies[state.selected];
       if (!man || !man.alive || man.downed) man = randomMan(b, 0, null);
