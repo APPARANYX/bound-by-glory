@@ -5101,8 +5101,13 @@
      frame is still asked for, and the error is logged (the first, then every 120th), so one drawing bug cannot
      stop the Lab for good. ?frameGuard=0: a throw ends the loop, as before. */
   var FRAME_GUARD = !/[?&]frameGuard=(0|false|off)(&|$)/i.test(location.search),
-    frameErrors = 0;
+    frameErrors = 0,
+    skipping = false; // skipTo on the page: no frame is drawn while the sim runs ahead (Kit's full lag test, 7894434837)
   function frame(now) {
+    if (skipping) {
+      requestAnimationFrame(frame);
+      return;
+    }
     if (!FRAME_GUARD) {
       frameBody(now);
       requestAnimationFrame(frame);
@@ -6003,7 +6008,9 @@
   }
   /* skipTo (lagTest, Ivan 2026-12-20): battle A run to battle time `to` as fast as it goes, nothing drawn, the
      Lab paused meanwhile; resolves with { from, time, ms } (battle seconds per real second = the sim's own
-     load). In the worker it runs there; on the page in 40 ms chunks, so the page keeps answering. */
+     load). In the worker it runs there; on the page in 200 ms chunks with no frame drawn between them (drawing a
+     paused battle between 40 ms chunks made a headless 60->600 s skip take over 25 minutes), so the page keeps
+     answering. */
   function skipTo(to) {
     var b = state.a;
     if (!b) return Promise.resolve(null);
@@ -6021,10 +6028,18 @@
     return new Promise(function (done) {
       var t0 = performance.now(),
         from = b.time;
+      skipping = true;
       (function chunk() {
-        var end = performance.now() + 40;
-        while (!b.ended && b.time < to && performance.now() < end) b.step();
+        var end = performance.now() + 200;
+        try {
+          while (!b.ended && b.time < to && performance.now() < end) b.step();
+        } catch (err) {
+          skipping = false; // a step that throws ends the skip, so frames come back and the test row shows short
+          if (typeof console !== 'undefined') console.error('skipTo: step failed', err);
+          return void done({ from: from, time: b.time, ms: performance.now() - t0 });
+        }
         if (!b.ended && b.time < to) return void setTimeout(chunk, 0);
+        skipping = false;
         done({ from: from, time: b.time, ms: performance.now() - t0 });
       })();
     });
