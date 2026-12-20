@@ -5372,14 +5372,26 @@
     simw = null; // { w, b, queue, ready, running, speed, lastAt }
   function simStop() {
     if (simw) {
+      var b = simw.b;
       simw.w.terminate();
-      simw.b.step = simw.step0; // the page's own stepping again, from this copy as it stands
+      // This copy gets its own step, summary, metrics and clock back (reviewer, #1076: the clock stayed frozen).
+      b.step = simw.step0;
       if (simw.summary0) {
-        simw.b.summary = simw.summary0;
-        simw.b.metrics = simw.metrics0;
+        b.summary = simw.summary0;
+        b.metrics = simw.metrics0;
       }
+      for (var key in simw.desc) Object.defineProperty(b, key, simw.desc[key]);
     }
     simw = null;
+  }
+  /* The worker failed: its battle cannot go on here (this copy's own world state never stepped), so the Lab
+     says so and starts the same battle afresh on the page's own path, and the worker is not tried again. */
+  function simFail(why) {
+    if (typeof console !== 'undefined')
+      console.error('simWorker: ' + why + ' (battle restarted on the page)');
+    SIM_WORKER = false;
+    simStop();
+    reset();
   }
   function simStart(b) {
     simStop();
@@ -5393,14 +5405,20 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=4');
+      w = new Worker('sim-worker.js?v=5');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();
       if (typeof console !== 'undefined') console.warn('simWorker: off', err);
+      SIM_WORKER = false; // not tried again every frame
       return;
     }
+    var desc = {};
+    ['time', 'ended', 'winner'].forEach(function (key) {
+      desc[key] = Object.getOwnPropertyDescriptor(b, key);
+    });
     var me = (simw = {
+      desc: desc,
       w: w,
       b: b,
       step0: b.step,
@@ -5416,8 +5434,7 @@
       if (m.type === 'ready') me.ready = true;
       else if (m.type === 'snap') me.queue.push(m);
       else if (m.type === 'error') {
-        if (typeof console !== 'undefined') console.error('simWorker: ' + m.message);
-        simStop(); // the page's own stepping takes over from where this copy stands
+        simFail(m.message);
       }
     };
     // This copy never steps itself: its state comes from the worker, and so do its summary and metrics.
@@ -5441,14 +5458,17 @@
     try {
       simw.w.postMessage({ cmd: 'call', fn: fn, args: args });
     } catch (err) {
-      if (typeof console !== 'undefined') console.error('simWorker: ' + fn, err);
-      b.__workerOff = true; // this battle goes back to the page's own stepping
-      simStop();
+      simFail(fn + ': ' + ((err && err.message) || err));
     }
   }
   function setArr(dst, src) {
     if (!dst || !src) return;
     if (dst.set && src.length <= dst.length) dst.set(src);
+  }
+  // sim-worker.js listDelta: drop from the front, add at the end.
+  function listApply(dst, d) {
+    if (d.drop) dst.splice(0, d.drop);
+    for (var k = 0; k < d.add.length; k++) dst.push(d.add[k]);
   }
   function fill(dst, src) {
     dst.length = 0;
@@ -5464,8 +5484,11 @@
       if (b.bodies[id]) Object.assign(b.bodies[id], m.bodies[id]);
       else b.bodies[id] = m.bodies[id];
     }
-    if (m.marks.drop) b.marks.splice(0, m.marks.drop);
-    for (k = 0; k < m.marks.add.length; k++) b.marks.push(m.marks.add[k]);
+    listApply(b.marks, m.marks);
+    if (m.traces) {
+      if (!Array.isArray(rt.traces)) rt.traces = [];
+      listApply(rt.traces, m.traces);
+    }
     if (m.order) fill(b.order, m.order);
     b.__summary = m.summary;
     b.__metrics = m.metrics;
@@ -5513,8 +5536,7 @@
   }
   function frameBody(now) {
     if (preload && !preload.finished) preloadTick(now);
-    if (SIM_WORKER && state.a && !state.b && (!simw || simw.b !== state.a) && !state.a.__workerOff)
-      simStart(state.a);
+    if (SIM_WORKER && state.a && !state.b && (!simw || simw.b !== state.a)) simStart(state.a);
     if (simw && (simw.b !== state.a || state.b)) simStop();
     var simAt = HITCH_LOG ? performance.now() : 0,
       simMs = 0,

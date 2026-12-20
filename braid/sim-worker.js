@@ -47,14 +47,35 @@ var battle = null,
   // What lab.js may do to this battle (stage 2). inspect is a field, the rest are Runtime methods.
   CALLS = { possess: 1, release: 1, playerInput: 1, inspect: 1 };
 
-function marksDelta(marks) {
-  // How many lab.js drops from the front, and the new ones to push.
-  var lastRef = sentMarks.length ? sentMarks[sentMarks.length - 1] : null,
-    idx = lastRef ? marks.lastIndexOf(lastRef) : -1,
+// A list that only grows at the end and drops from the front (marks, rt.traces): what lab.js drops and adds.
+function listDelta(list, sent) {
+  var lastRef = sent.length ? sent[sent.length - 1] : null,
+    idx = lastRef ? list.lastIndexOf(lastRef) : -1,
     keep = idx + 1,
-    out = { drop: sentMarks.length - keep, add: marks.slice(keep) };
-  if (idx < 0) out.drop = sentMarks.length;
-  sentMarks = marks.slice();
+    out = { drop: idx < 0 ? sent.length : sent.length - keep, add: list.slice(keep) };
+  return { delta: out, sent: list.slice() };
+}
+function marksDelta(marks) {
+  var d = listDelta(marks, sentMarks);
+  sentMarks = d.sent;
+  return d.delta;
+}
+/* Stage 3, fewer bytes a tick: a dead man whose record has not changed since it was last sent is left out
+   (late in a battle a third of the roster), and the runtime's belief tracks and decision log (rt.tr,
+   rt.decisions, ~100 KB) go only while someone is inspected or played, the only times lab.js reads them. */
+var sentDead = Object.create(null),
+  sentTraces = [];
+function bodiesToSend(bodies) {
+  var out = {};
+  for (var id in bodies) {
+    var m = bodies[id];
+    if (!m.alive) {
+      var j = JSON.stringify(m);
+      if (sentDead[id] === j) continue;
+      sentDead[id] = j;
+    }
+    out[id] = m;
+  }
   return out;
 }
 function snapshot() {
@@ -69,9 +90,13 @@ function snapshot() {
     k;
   for (k in rt.f) f[k] = rt.f[k].slice(0, rt.n);
   for (k in rt.i) i[k] = rt.i[k].slice(0, rt.n);
+  var detail = rt.inspect >= 0 || rt.player >= 0;
   RT_KEYS.forEach(function (key) {
+    if (key === 'traces' || (!detail && (key === 'tr' || key === 'decisions'))) return;
     if (Object.prototype.hasOwnProperty.call(rt, key) && typeof rt[key] !== 'function') rtx[key] = rt[key];
   });
+  var td = listDelta(rt.traces || [], sentTraces);
+  sentTraces = td.sent;
   var orderLen = sentOrder;
   sentOrder = b.order.length;
   return {
@@ -82,7 +107,8 @@ function snapshot() {
     f: f,
     i: i,
     rt: rtx,
-    bodies: b.bodies,
+    bodies: bodiesToSend(b.bodies),
+    traces: td.delta,
     marks: marksDelta(b.marks),
     effects: b.effects,
     grenades: b.grenades,
@@ -128,6 +154,8 @@ self.onmessage = function (e) {
       if (!battle) importScripts.apply(self, m.scripts || []);
       battle = BraidWorld.createBattle(m.opts);
       sentMarks = [];
+      sentTraces = [];
+      sentDead = Object.create(null);
       sentOrder = -1;
       acc = 0;
       inflight = 0;
