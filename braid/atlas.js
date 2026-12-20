@@ -668,32 +668,46 @@
       });
     });
   }
-  /* preloadBar (Ivan 2026-12-20): the sheets lab.js loads, and uploads to the GPU, before a battle runs: every
-     book's core poses and deaths, both sides (all: every clip), one per file. Null while a book still loads. */
-  function warmList(all) {
+  /* preloadBar (Ivan 2026-12-20): the sheets lab.js loads, and uploads to the GPU, before a battle runs, one
+     per file, most likely first. o.want: men per 'book/side' in this battle (only those are listed, each side's
+     roles taking turns by how many men they have); o.core adds the core poses, o.all every clip. Null while a
+     book still loads. */
+  function warmList(o) {
+    o = o || {};
     var out = [],
       seen = Object.create(null),
       core = coreNames(),
-      books = [];
-    for (var k in BOOKS) {
+      buckets = [];
+    for (var k in BOOKS) if (BOOKS[k].loading && !BOOKS[k].done) return null;
+    for (k in BOOKS) {
       var bk = BOOKS[k];
-      if (bk.loading && !bk.done) return null;
-      if (bk.a) books.push(bk);
-    }
-    books.forEach(function (bk) {
+      if (!bk.a) continue;
       FACTION.forEach(function (f) {
-        var F = bk.a.factions[f];
-        if (!F) return;
+        var F = bk.a.factions[f],
+          w = o.want ? o.want[bk.name + '/' + f] || 0 : 1;
+        if (!F || !w) return;
+        var list = [];
         Object.keys(F.clips).forEach(function (n) {
-          if (!all && core.indexOf(n) < 0 && n.indexOf('death-') !== 0) return;
+          var death = n.indexOf('death-') === 0;
+          if (!o.all && !death && !(o.core && core.indexOf(n) >= 0)) return;
           sheet(bk, f, n);
           var im = images[bk.name + '/' + f + '/' + n];
-          if (!im || seen[im.src]) return;
-          seen[im.src] = true;
-          out.push(im);
+          if (im) list.push(im);
         });
+        if (list.length) buckets.push({ w: w, list: list, i: 0 });
       });
-    });
+    }
+    for (;;) {
+      var best = null;
+      buckets.forEach(function (b) {
+        if (b.i < b.list.length && (!best || b.i / b.w < best.i / best.w)) best = b;
+      });
+      if (!best) break;
+      var im = best.list[best.i++];
+      if (seen[im.src]) continue;
+      seen[im.src] = true;
+      out.push(im);
+    }
     return out;
   }
   function coreNames() {

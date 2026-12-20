@@ -5198,11 +5198,21 @@
     window.braidHitches = function () {
       return hitch.list.slice();
     };
-  /* preloadBar (Ivan 2026-12-20, after the #1073 hitches): before a battle runs, every baked sheet it can need
-     (each role's core poses and deaths, both sides) is loaded and, under Pixi, put on the GPU, with a bar; the
-     battle clock waits for it (at most PRELOAD_MAX_MS). ?preload=all: every clip of every role (about 0.5 GB
-     of GPU memory on a phone, 2 GB on desktop). ?preload=0: sheets load at first draw, as before. */
+  /* preloadBar (Ivan 2026-12-20, after the #1073 hitches): before a battle runs, the death sheets of the roles
+     and sides in it are loaded and, under Pixi, put on the GPU, most likely first, with a bar; the battle clock
+     waits for it (at most PRELOAD_MAX_MS). It stops at a memory cap: Pixi keeps each compressed sheet's data in
+     page memory after the upload too, so a sheet counts twice (GPU + page). The first version loaded every
+     role's core poses and deaths (354 sheets, ~0.5 GB counted twice on a phone) and Ivan's iPhone reloaded.
+     ?preloadMB=N sets the cap (64 on a touch screen, 512 otherwise); ?preload=core adds the core poses,
+     ?preload=all every clip (both still capped); ?preload=0: sheets load at first draw, as before. */
   var PRELOAD_Q = (location.search.match(/[?&]preload=([^&]*)/i) || [])[1] || '',
+    PRELOAD_MB_Q = Number((location.search.match(/[?&]preloadMB=(\d+)/i) || [])[1]),
+    PRELOAD_CAP =
+      (PRELOAD_MB_Q > 0
+        ? PRELOAD_MB_Q
+        : typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+          ? 64
+          : 512) * 1048576,
     PRELOAD_MAX_MS = 60000,
     preload =
       !/^(0|false|off)$/i.test(PRELOAD_Q) &&
@@ -5220,7 +5230,10 @@
         preload.bytes += bytes || 0;
       } else preload.failed++;
     }
-    if (im.__glSheet && typeof BraidGL !== 'undefined' && BraidGL.warm) BraidGL.warm(im, end);
+    if (im.__glSheet && typeof BraidGL !== 'undefined' && BraidGL.warm)
+      BraidGL.warm(im, function (ok, bytes) {
+        end(ok, 2 * (bytes || 0)); // on the GPU, and Pixi's copy in page memory
+      });
     else if (im.decode)
       im.decode().then(
         function () {
@@ -5235,11 +5248,28 @@
   function preloadTick(now) {
     var p = preload;
     if (!p.t0) p.t0 = now;
-    if (!p.list) p.list = BraidAtlas.warmList(/^all$/i.test(PRELOAD_Q));
+    var b = battle();
+    if (!p.list && b) {
+      // Men per role and side in this battle (atlas.js bookOf: role 0 rifleman, 1 gunner, 2 scout, 3 sergeant, 4 medic).
+      var BOOK = ['rifleman', 'gunner', 'scout', 'sergeant', 'medic'],
+        SIDE = ['us', 'ge'],
+        want = {};
+      for (var id in b.bodies) {
+        var m = b.bodies[id],
+          key = (BOOK[m.role] || 'rifleman') + '/' + SIDE[m.side];
+        want[key] = (want[key] || 0) + 1;
+      }
+      p.list = BraidAtlas.warmList({
+        want: want,
+        all: /^all$/i.test(PRELOAD_Q),
+        core: /^core$/i.test(PRELOAD_Q)
+      });
+    }
+    if (p.list && p.bytes >= PRELOAD_CAP) p.next = p.list.length; // the cap: the rest load at first draw
     if (p.list) while (p.busy < 4 && p.next < p.list.length) preloadOne(p.list[p.next++]);
-    var n = p.list ? p.list.length : 0,
+    var n = p.list ? Math.min(p.list.length, p.next) : 0,
       got = p.done + p.failed;
-    if ((p.list && got >= n && !p.busy) || now - p.t0 > PRELOAD_MAX_MS) {
+    if ((p.list && p.next >= p.list.length && !p.busy) || now - p.t0 > PRELOAD_MAX_MS) {
       p.finished = true;
       if (p.box) p.box.remove();
       if (typeof console !== 'undefined')
@@ -5270,7 +5300,8 @@
     p.box.firstChild.textContent = n
       ? 'Loading soldiers ' + got + ' / ' + n + ' · ' + (p.bytes / 1048576).toFixed(0) + ' MB'
       : 'Loading soldiers…';
-    p.box.lastChild.firstChild.style.width = (n ? (100 * got) / n : 0).toFixed(1) + '%';
+    p.box.lastChild.firstChild.style.width =
+      Math.min(100, Math.max(n ? (100 * got) / n : 0, (100 * p.bytes) / PRELOAD_CAP)).toFixed(1) + '%';
   }
   function frameBody(now) {
     if (preload && !preload.finished) preloadTick(now);
