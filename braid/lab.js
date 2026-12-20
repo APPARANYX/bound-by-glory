@@ -5231,12 +5231,14 @@
       } else preload.failed++;
     }
     if (im.__glSheet && typeof BraidGL !== 'undefined' && BraidGL.warm)
-      BraidGL.warm(im, function (ok, bytes) {
+      BraidGL.warm(im, function (ok, bytes, format) {
+        if (format) preload.format = format; // the texture format this device uploads (an RGBA one: uncompressed)
         end(ok, 2 * (bytes || 0)); // on the GPU, and Pixi's copy in page memory
       });
     else if (im.decode)
       im.decode().then(
         function () {
+          preload.format = 'rgba8 (Canvas2D)';
           end(true, (im.naturalWidth || 0) * (im.naturalHeight || 0) * 4);
         },
         function () {
@@ -5271,7 +5273,20 @@
       got = p.done + p.failed;
     if ((p.list && p.next >= p.list.length && !p.busy) || now - p.t0 > PRELOAD_MAX_MS) {
       p.finished = true;
-      if (p.box) p.box.remove();
+      if (p.box) {
+        // The total stays up a few seconds, so a phone can read it (format: what this device uploads).
+        p.box.firstChild.textContent =
+          'Loaded ' +
+          p.done +
+          ' sheets · ' +
+          (p.bytes / 1048576).toFixed(0) +
+          ' MB (GPU + page copy)' +
+          (p.format ? ' · ' + p.format : '');
+        var box = p.box;
+        setTimeout(function () {
+          box.remove();
+        }, 5000);
+      }
       if (typeof console !== 'undefined')
         console.info(
           'preloadBar: ' +
@@ -5281,6 +5296,8 @@
             ' failed, ' +
             (p.bytes / 1048576).toFixed(0) +
             ' MB, ' +
+            (p.format || '') +
+            ', ' +
             Math.round(now - p.t0) +
             ' ms'
         );
@@ -5298,7 +5315,14 @@
       document.body.appendChild(p.box);
     }
     p.box.firstChild.textContent = n
-      ? 'Loading soldiers ' + got + ' / ' + n + ' · ' + (p.bytes / 1048576).toFixed(0) + ' MB'
+      ? 'Loading soldiers ' +
+        got +
+        ' / ' +
+        n +
+        ' · ' +
+        (p.bytes / 1048576).toFixed(0) +
+        ' MB (GPU + page copy)' +
+        (p.format ? ' · ' + p.format : '')
       : 'Loading soldiers…';
     p.box.lastChild.firstChild.style.width =
       Math.min(100, Math.max(n ? (100 * got) / n : 0, (100 * p.bytes) / PRELOAD_CAP)).toFixed(1) + '%';

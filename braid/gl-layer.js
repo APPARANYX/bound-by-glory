@@ -2183,7 +2183,11 @@
         } catch (err) {
           return done(false, 0);
         }
-        done(true, Math.round(s.pixelWidth * s.pixelHeight * bpp * (s.mipLevelCount > 1 ? 4 / 3 : 1)));
+        done(
+          true,
+          Math.round(s.pixelWidth * s.pixelHeight * bpp * (s.mipLevelCount > 1 ? 4 / 3 : 1)),
+          s.format
+        );
       })();
     },
     // hitchLog (lab.js): running totals, cheap enough to read every frame: canvas uploads, KTX2 sheets loaded.
