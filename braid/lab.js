@@ -5137,6 +5137,26 @@
       })
       .join(', ');
   }
+  /* hitchLog memory line (Ivan's phone, #1077: a long battle ended in a white page): what the GPU layer holds,
+     so a phone run shows whether it grows. Sheets are KTX2 death and pose sheets; canvases are ground tiles and
+     other plain textures; ramps are gradient textures kept (out of their cap). */
+  function hitchMem() {
+    if (typeof BraidGL === 'undefined' || !BraidGL.stats) return '';
+    var g = BraidGL.stats(false);
+    if (!g || !g.ktx2) return '';
+    return (
+      '\nmem: sheets ' +
+      g.ktx2.MB +
+      ' MB · canvases ' +
+      g.plain.MB +
+      ' MB (' +
+      g.plain.live +
+      ') · ramps ' +
+      g.gradientsKept +
+      '/' +
+      g.gradientsKeep
+    );
+  }
   function deadCount(b) {
     var n = 0;
     for (var id in b.bodies) if (!b.bodies[id].alive) n++;
@@ -5246,6 +5266,7 @@
         k.none +
         ' · any upload ' +
         k.uploads +
+        hitchMem() +
         L.slice(-3)
           .map(function (h) {
             return (

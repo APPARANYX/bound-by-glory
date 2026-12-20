@@ -1166,7 +1166,16 @@
     GRAD_ALPHA =
       typeof location === 'undefined' || !/[?&]gradAlpha=(0|false|off)(&|$)/i.test(location.search),
     gradScale = 1,
-    gradCache = typeof Map === 'function' ? new Map() : null;
+    gradCache = typeof Map === 'function' ? new Map() : null,
+    /* gradKeep (Ivan's phone, #1077: a long battle ended in a white "A problem occurred" page): a radial ramp is
+       a 256 x 256 canvas and its texture, about 0.5 MB, so 512 of them could hold ~256 MB. A touch screen keeps
+       the 96 most recently used (~48 MB at most); ?gradKeep=N sets it. */
+    GRAD_KEEP = (function () {
+      var q = typeof location !== 'undefined' && /[?&]gradKeep=(\d+)(&|$)/.exec(location.search);
+      if (q) return Math.max(8, +q[1]);
+      var touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+      return touch ? 96 : 512;
+    })();
   function gradientBase(v, kind, ix, iy, ir) {
     var key = kind,
       list = [],
@@ -1242,7 +1251,7 @@
     return g;
   }
   function trimGradients() {
-    if (gradCache.size > 512) {
+    if (gradCache.size > GRAD_KEEP) {
       var old = gradCache.keys().next().value,
         og = gradCache.get(old);
       gradCache.delete(old);
@@ -2128,6 +2137,8 @@
         snapshotsTotal: stats.snapshots,
         layerRenders: stats.layerRenders,
         gradientsMade: stats.gradients,
+        gradientsKept: gradCache ? gradCache.size : 0,
+        gradientsKeep: GRAD_KEEP,
         snapshotTextures: stats.snapshotTextures,
         fx: FX,
         objects: stats.objects,
