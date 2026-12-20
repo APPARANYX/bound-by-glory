@@ -1677,7 +1677,12 @@
      two per frame, so panning never stalls). */
   function tiles(features, size, roads, scenery) {
     var TILE = 512,
-      MAX = 112, // tiles of both layers together
+      // Tiles of both layers together: 112, or 64 on a touch screen (Ivan 2026-12-20, #1077); ?tileKeep=N.
+      MAX = (function () {
+        var q = typeof location !== 'undefined' && /[?&]tileKeep=(\d+)(&|$)/.exec(location.search);
+        if (q) return Math.max(16, +q[1]);
+        return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 64 : 112;
+      })(),
       cache = new Map(),
       overviews = {},
       paintedAtlas = atlas,

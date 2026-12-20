@@ -1799,6 +1799,19 @@
     }
   }
 
+  /* Ground tiles on a phone (Ivan 2026-12-20, #1077, his options 2 and 3): painted at most at 2 device px per
+     screen px (a 3x screen's ground is a little softer close up, and needs up to 3/4 fewer tile pixels), and the
+     tilted player view fits 30 tiles a layer, half the cache (terrain-art keeps 64 on a touch screen, 112
+     otherwise). ?tileDpr=N and ?tileKeep=N set them. */
+  var TILE_TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
+    TILE_DPR = (function () {
+      var q = /[?&]tileDpr=([\d.]+)(&|$)/.exec(location.search);
+      return q ? Math.max(0.5, +q[1]) : TILE_TOUCH ? 2 : Infinity;
+    })(),
+    TILE_LAYER_MAX = (function () {
+      var q = /[?&]tileKeep=(\d+)(&|$)/.exec(location.search);
+      return q ? Math.max(8, Math.floor(+q[1] / 2) - 2) : TILE_TOUCH ? 30 : 56;
+    })();
   function drawFrame(b) {
     var clean = document.documentElement.classList.contains('clean-screen');
     var view = playerCamera(b);
@@ -1858,7 +1871,7 @@
         ppm: cam.ppm,
         w: VW,
         h: VH,
-        dpr: RATIO
+        dpr: Math.min(RATIO, TILE_DPR)
       },
       tileShift = null;
     if (fps) {
@@ -1892,7 +1905,7 @@
       }
       var tw = Math.ceil(bx1 - bx0) + 4,
         th = Math.ceil(by1 - by0) + 4,
-        tdpr = RATIO,
+        tdpr = Math.min(RATIO, TILE_DPR),
         // The budget is counted for the square about him at any heading, so it never flips as he turns (or bobs:
         // the true anchor, without camera-bob's few px).
         tax = fps.ax - bob.x,
@@ -1904,7 +1917,7 @@
           n = Math.ceil(side / (512 / L)) + 1;
         return n * n;
       }
-      while (tdpr > 0.25 && tilesFor(tdpr) > 56) tdpr /= 2;
+      while (tdpr > 0.25 && tilesFor(tdpr) > TILE_LAYER_MAX) tdpr /= 2;
       tileView = {
         x0: cam.x + (bx0 - 2) / cam.ppm,
         z1: cam.z - (by0 - 2) / cam.ppm,
