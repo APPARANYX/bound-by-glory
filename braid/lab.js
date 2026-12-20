@@ -5411,7 +5411,7 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=6');
+      w = new Worker('sim-worker.js?v=7');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();

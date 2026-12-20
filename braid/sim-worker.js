@@ -68,6 +68,24 @@ function marksDelta(marks) {
    went away is named in __gone. A dead man who has settled sends nothing. */
 var sentBody = Object.create(null), // id -> { field: JSON last sent }
   sentTraces = [];
+var sentF = Object.create(null),
+  sentI = Object.create(null);
+// A copy of arr[0..n) if it differs from what was last sent for this key, else null.
+function changed(sent, key, arr, n) {
+  var was = sent[key];
+  if (was && was.length === n) {
+    var same = true;
+    for (var q = 0; q < n; q++)
+      if (was[q] !== arr[q] && !(was[q] !== was[q] && arr[q] !== arr[q])) {
+        same = false;
+        break;
+      }
+    if (same) return null;
+  }
+  var copy = arr.slice(0, n);
+  sent[key] = copy.slice();
+  return copy;
+}
 function bodiesToSend(bodies) {
   var out = {};
   for (var id in bodies) {
@@ -107,8 +125,9 @@ function snapshot() {
       return Object.assign({}, o);
     }),
     k;
-  for (k in rt.f) f[k] = rt.f[k].slice(0, rt.n);
-  for (k in rt.i) i[k] = rt.i[k].slice(0, rt.n);
+  // Only the runtime arrays that changed since last sent (many fields hold still, e.g. a dead man's).
+  for (k in rt.f) if ((f[k] = changed(sentF, k, rt.f[k], rt.n)) === null) delete f[k];
+  for (k in rt.i) if ((i[k] = changed(sentI, k, rt.i[k], rt.n)) === null) delete i[k];
   var detail = rt.inspect >= 0 || rt.player >= 0;
   RT_KEYS.forEach(function (key) {
     if (key === 'traces' || (!detail && (key === 'tr' || key === 'decisions'))) return;
@@ -175,6 +194,8 @@ self.onmessage = function (e) {
       sentMarks = [];
       sentTraces = [];
       sentBody = Object.create(null);
+      sentF = Object.create(null);
+      sentI = Object.create(null);
       sentOrder = -1;
       acc = 0;
       inflight = 0;
