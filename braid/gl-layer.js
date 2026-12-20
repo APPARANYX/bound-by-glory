@@ -1178,9 +1178,12 @@
       if (c[1] > top) top = c[1];
     }
     gradScale = 1;
-    if (GRAD_ALPHA && top > 0 && top < 1) {
-      gradScale = top;
-      for (var k = 0; k < list.length; k++) list[k].c = [list[k].c[0], list[k].c[1] / top];
+    if (GRAD_ALPHA && top > 0) {
+      /* The stops' alpha in steps of 1/64 (a ramp has 256 levels): smoke writes each stop's alpha rounded to 3
+         decimals, so the ratio between its stops shifts a little every frame and would still make a new ramp. */
+      if (top < 1) gradScale = top;
+      for (var k = 0; k < list.length; k++)
+        list[k].c = [list[k].c[0], Math.round((list[k].c[1] / gradScale) * 64) / 64];
     }
     list.sort(function (p, q) {
       return p.offset - q.offset;
