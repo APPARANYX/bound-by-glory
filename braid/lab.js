@@ -6034,6 +6034,10 @@
       return battle();
     },
     skipTo: skipTo,
+    // lagTest: true while the preload bar holds the battle clock (no tick is taken in meanwhile).
+    loading: function () {
+      return !!(preload && !preload.finished);
+    },
     sound: sound,
     listener: listener,
     controls: controls
