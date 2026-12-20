@@ -3508,6 +3508,7 @@
   "battle/core-runtime.js",
   "battle/engagement.js",
   "battle/fbx-mirror-cycle.js",
+  "battle/fbx-strafe-blend.js",
   "battle/full-audio-stress.js",
   "battle/module-registry.js",
   "battle/modules",
