@@ -33,8 +33,19 @@ var battle = null,
     'tr',
     'objectives',
     'mailHeap',
-    'decisions'
-  ];
+    'decisions',
+    // stage 2: the played soldier's state, and whose decisions are recorded
+    'player',
+    'playerThrow',
+    'playerSteady',
+    'playerElev',
+    'playerFast',
+    'playerEvenCrawl',
+    'playerRoll',
+    'inspect'
+  ],
+  // What lab.js may do to this battle (stage 2). inspect is a field, the rest are Runtime methods.
+  CALLS = { possess: 1, release: 1, playerInput: 1, inspect: 1 };
 
 function marksDelta(marks) {
   // How many lab.js drops from the front, and the new ones to push.
@@ -122,6 +133,11 @@ self.onmessage = function (e) {
       inflight = 0;
       running = false;
       self.postMessage({ type: 'ready', time: battle.time });
+    } else if (m.cmd === 'call') {
+      if (battle && CALLS[m.fn]) {
+        if (m.fn === 'inspect') battle.rt.inspect = m.args[0];
+        else battle.rt[m.fn].apply(battle.rt, m.args || []);
+      }
     } else if (m.cmd === 'ack') {
       inflight = Math.max(0, inflight - (m.n || 0));
       if (running && !timer) {

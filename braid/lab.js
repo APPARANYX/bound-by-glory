@@ -4622,6 +4622,7 @@
     var selected = state.selected;
     var idx = selected ? b.rt.idOf(selected) : -1;
     // Tells the runtime whose decisions to record. Recording never changes one.
+    if (b.rt.inspect !== idx) simCall(b, 'inspect', [idx]);
     b.rt.inspect = idx;
     if (idx >= 0) {
       var ex = b.rt.explain(idx),
@@ -5392,7 +5393,7 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=3');
+      w = new Worker('sim-worker.js?v=4');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();
@@ -5431,6 +5432,19 @@
     b.metrics = function () {
       return b.__metrics || me.metrics0.apply(b, arguments);
     };
+  }
+  /* simWorker stage 2 (played soldier): what changes the battle from the page (possess, release, his intent
+     each frame, whose decisions to record) is done on this copy, so the frame shows it at once, and sent to
+     the worker, whose battle is the one that ticks. */
+  function simCall(b, fn, args) {
+    if (!simw || simw.b !== b) return;
+    try {
+      simw.w.postMessage({ cmd: 'call', fn: fn, args: args });
+    } catch (err) {
+      if (typeof console !== 'undefined') console.error('simWorker: ' + fn, err);
+      b.__workerOff = true; // this battle goes back to the page's own stepping
+      simStop();
+    }
   }
   function setArr(dst, src) {
     if (!dst || !src) return;
@@ -5482,6 +5496,7 @@
     var applied = 0;
     while (me.queue.length) {
       simApply(b, me.queue.shift());
+      if (HIT_FEEL) feelScan(b);
       tracerScan(b);
       applied++;
     }
@@ -5498,7 +5513,7 @@
   }
   function frameBody(now) {
     if (preload && !preload.finished) preloadTick(now);
-    if (SIM_WORKER && state.a && !state.b && (!simw || simw.b !== state.a) && !state.playerSession)
+    if (SIM_WORKER && state.a && !state.b && (!simw || simw.b !== state.a) && !state.a.__workerOff)
       simStart(state.a);
     if (simw && (simw.b !== state.a || state.b)) simStop();
     var simAt = HITCH_LOG ? performance.now() : 0,
@@ -5725,11 +5740,11 @@
     possess: function (id) {
       var b = state.a;
       if (!b || b.ended || state.view !== 'A') return null;
-      if (simw && simw.b === b) return null; // simWorker stage 1: the map view only, nobody played
       var man = id ? b.bodies[id] : null;
       if (!man && state.selected) man = b.bodies[state.selected];
       if (!man || !man.alive || man.downed) man = randomMan(b, 0, null);
       if (!man || !b.rt.possess(man.idx)) return null;
+      simCall(b, 'possess', [man.idx]); // simWorker: the worker's battle takes him too
       state.playerSession = true;
       state.selected = man.id;
       state.follow = man.id;
@@ -5753,6 +5768,7 @@
       if (!b || b.rt.player < 0) return false;
       state.follow = b.rt.ext[b.rt.player]; // the map camera goes on following him
       b.rt.release();
+      simCall(b, 'release', []);
       updatePanel(true);
       return true;
     },
@@ -5790,7 +5806,9 @@
     playerInput: function (p, view) {
       var b = state.a;
       state.playerView = view || null;
-      return !!b && b.rt.playerInput(p);
+      if (!b) return false;
+      simCall(b, 'playerInput', [p]); // simWorker: his intent goes to the worker's battle, which ticks it
+      return b.rt.playerInput(p);
     },
     /* A man within reach (1.6 m) to help: for a medic one down, then one
        on his feet who is bleeding or hurt, then himself; for anyone else a
