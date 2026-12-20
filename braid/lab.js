@@ -5125,12 +5125,27 @@
         k = { deaths: 0, uploads: 0, tiles: 0, ktx: 0, baked: 0, sim: 0, none: 0 };
       L.forEach(function (h) {
         var any = false;
-        if (h.deaths) (k.deaths++, (any = true));
+        if (h.deaths) {
+          k.deaths++;
+          any = true;
+        }
         if (h.uploads) k.uploads++; // canvases redrawn every frame upload too: a count, not a cause
-        if (h.tiles) (k.tiles++, (any = true));
-        if (h.ktx) (k.ktx++, (any = true));
-        if (h.baked) (k.baked++, (any = true));
-        if (h.sim > 8) (k.sim++, (any = true));
+        if (h.tiles) {
+          k.tiles++;
+          any = true;
+        }
+        if (h.ktx) {
+          k.ktx++;
+          any = true;
+        }
+        if (h.baked) {
+          k.baked++;
+          any = true;
+        }
+        if (h.sim > 8) {
+          k.sim++;
+          any = true;
+        }
         if (!any) k.none++;
       });
       hitch.box.textContent =
