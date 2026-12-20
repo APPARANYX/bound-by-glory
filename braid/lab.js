@@ -5373,6 +5373,10 @@
     if (simw) {
       simw.w.terminate();
       simw.b.step = simw.step0; // the page's own stepping again, from this copy as it stands
+      if (simw.summary0) {
+        simw.b.summary = simw.summary0;
+        simw.b.metrics = simw.metrics0;
+      }
     }
     simw = null;
   }
@@ -5388,7 +5392,7 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=2');
+      w = new Worker('sim-worker.js?v=3');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();
@@ -5415,9 +5419,17 @@
         simStop(); // the page's own stepping takes over from where this copy stands
       }
     };
-    // This copy never steps itself: its state comes from the worker.
+    // This copy never steps itself: its state comes from the worker, and so do its summary and metrics.
+    me.summary0 = b.summary;
+    me.metrics0 = b.metrics;
     b.step = function () {
       return !b.ended;
+    };
+    b.summary = function () {
+      return b.__summary || me.summary0.apply(b, arguments);
+    };
+    b.metrics = function () {
+      return b.__metrics || me.metrics0.apply(b, arguments);
     };
   }
   function setArr(dst, src) {
@@ -5440,6 +5452,9 @@
     }
     if (m.marks.drop) b.marks.splice(0, m.marks.drop);
     for (k = 0; k < m.marks.add.length; k++) b.marks.push(m.marks.add[k]);
+    if (m.order) fill(b.order, m.order);
+    b.__summary = m.summary;
+    b.__metrics = m.metrics;
     fill(b.effects, m.effects);
     fill(b.grenades, m.grenades);
     fill(b.smokes, m.smokes);

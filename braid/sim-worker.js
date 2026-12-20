@@ -19,6 +19,7 @@ var battle = null,
      200 s of queued ticks) and pause stops within a tick or two. */
   inflight = 0,
   AHEAD = 2,
+  sentOrder = -1,
   sentMarks = [], // the marks lab.js holds, in order (world.js only pushes at the end and shifts at the start)
   // The runtime's own data the Lab reads, directly or through intent/beliefs/objective/explain on its copy.
   RT_KEYS = [
@@ -60,6 +61,8 @@ function snapshot() {
   RT_KEYS.forEach(function (key) {
     if (Object.prototype.hasOwnProperty.call(rt, key) && typeof rt[key] !== 'function') rtx[key] = rt[key];
   });
+  var orderLen = sentOrder;
+  sentOrder = b.order.length;
   return {
     type: 'snap',
     time: b.time,
@@ -74,7 +77,11 @@ function snapshot() {
     grenades: b.grenades,
     smokes: b.smokes,
     stats: b.stats,
-    objectives: objs
+    objectives: objs,
+    order: b.order.length !== orderLen ? b.order : null, // new men (respawns) only
+    // The panel reads these, and on lab.js's copy they would read its own (never stepped) world state.
+    summary: b.summary(),
+    metrics: b.metrics()
   };
 }
 function tick() {
@@ -110,6 +117,7 @@ self.onmessage = function (e) {
       if (!battle) importScripts.apply(self, m.scripts || []);
       battle = BraidWorld.createBattle(m.opts);
       sentMarks = [];
+      sentOrder = -1;
       acc = 0;
       inflight = 0;
       running = false;
