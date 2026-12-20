@@ -5267,8 +5267,19 @@
         core: /^core$/i.test(PRELOAD_Q)
       });
     }
-    if (p.list && p.bytes >= PRELOAD_CAP) p.next = p.list.length; // the cap: the rest load at first draw
-    if (p.list) while (p.busy < 4 && p.next < p.list.length) preloadOne(p.list[p.next++]);
+    /* The cap holds with sheets in flight (Kit, #1074 7879341136: four in flight overshot it): a new load starts
+       only while what is in, plus the sheets on their way and this one at the average size so far, stays under
+       it. The first sheet goes alone, to learn that size. Past the cap the rest load at first draw. */
+    if (p.list)
+      while (p.busy < 4 && p.next < p.list.length) {
+        var est = p.done ? p.bytes / p.done : 0;
+        if (p.busy && (!est || p.bytes + (p.busy + 1) * est > PRELOAD_CAP)) break;
+        if (!p.busy && p.done && p.bytes + est > PRELOAD_CAP) {
+          p.next = p.list.length;
+          break;
+        }
+        preloadOne(p.list[p.next++]);
+      }
     var n = p.list ? Math.min(p.list.length, p.next) : 0,
       got = p.done + p.failed;
     if ((p.list && p.next >= p.list.length && !p.busy) || now - p.t0 > PRELOAD_MAX_MS) {
