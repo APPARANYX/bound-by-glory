@@ -141,6 +141,8 @@
       res.note = 'the Lab did not start a battle';
       return res;
     }
+    // The preload bar holds the battle clock, and the worker's ticks are not taken in meanwhile (Kit, ce63315).
+    while (L.loading && L.loading() && performance.now() - t0 < 90000) await wait(250);
     L.controls.fit();
     for (var k = 0; k < TIMES.length; k++) {
       overlay(
@@ -157,7 +159,13 @@
       /* Skip: the same seed played to this snapshot's time as fast as the sim goes, nothing drawn (in the
          worker, or on the page in chunks). Battle seconds per real second is the sim's own load. */
       var sk = await L.skipTo(TIMES[k]),
+        w0 = performance.now(),
         now = battleNow();
+      // In the worker the skip's tick reaches the page's copy on its next frame: wait for it.
+      while (sk && now && now.t < sk.time - 0.05 && performance.now() - w0 < 3000) {
+        await wait(50);
+        now = battleNow();
+      }
       setSpeed(1);
       if (!L.controls.running()) L.controls.toggleRun();
       L.controls.fit();
@@ -169,7 +177,7 @@
       m.battleT = Math.round(after.t || 0);
       m.alive = after.alive;
       m.simX = sk && sk.ms > 50 ? +((sk.time - sk.from) / (sk.ms / 1000)).toFixed(1) : null; // battle s per real s
-      m.reached = !!(now && (now.t >= TIMES[k] || now.ended));
+      m.reached = !!(sk && (sk.time >= TIMES[k] || (now && now.ended)));
       res.snaps.push(m);
       plan.partial = res;
       save(plan);
