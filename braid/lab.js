@@ -5369,20 +5369,26 @@
   var SIM_WORKER = /[?&]simWorker=(1|true|on)(&|$)/i.test(location.search) && typeof Worker === 'function',
     SIM_SCRIPTS =
       /\/(braid|tactics|terrain-art|terrain|countryside|weapons|watercourse|landscapes|world)\.js(\?|$)|\/tactics\/[a-z]+\/tactics\.js(\?|$)/,
-    simw = null; // { w, b, queue, ready, running, speed, lastAt }
-  function simStop() {
-    if (simw) {
-      var b = simw.b;
-      simw.w.terminate();
+    // One worker per battle: A, and B while A/B compare runs. { w, b, queue, ready, running, speed, lastAt }
+    sims = { A: null, B: null };
+  function simStop(slot) {
+    var me = sims[slot];
+    if (me) {
+      var b = me.b;
+      me.w.terminate();
       // This copy gets its own step, summary, metrics and clock back (reviewer, #1076: the clock stayed frozen).
-      b.step = simw.step0;
-      if (simw.summary0) {
-        b.summary = simw.summary0;
-        b.metrics = simw.metrics0;
+      b.step = me.step0;
+      if (me.summary0) {
+        b.summary = me.summary0;
+        b.metrics = me.metrics0;
       }
-      for (var key in simw.desc) Object.defineProperty(b, key, simw.desc[key]);
+      for (var key in me.desc) Object.defineProperty(b, key, me.desc[key]);
     }
-    simw = null;
+    sims[slot] = null;
+  }
+  function simStopAll() {
+    simStop('A');
+    simStop('B');
   }
   /* The worker failed: its battle cannot go on here (this copy's own world state never stepped), so the Lab
      says so and starts the same battle afresh on the page's own path, and the worker is not tried again. */
@@ -5390,12 +5396,12 @@
     if (typeof console !== 'undefined')
       console.error('simWorker: ' + why + ' (battle restarted on the page)');
     SIM_WORKER = false;
-    simStop();
+    simStopAll();
     reset();
   }
-  function simStart(b) {
-    simStop();
-    if (!SIM_WORKER || !b || !b.__opts || state.b) return;
+  function simStart(b, slot) {
+    simStop(slot);
+    if (!SIM_WORKER || !b || !b.__opts) return;
     var scripts = Array.prototype.map
       .call(document.scripts, function (sc) {
         return sc.src;
@@ -5409,15 +5415,14 @@
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();
-      if (typeof console !== 'undefined') console.warn('simWorker: off', err);
-      SIM_WORKER = false; // not tried again every frame
+      simFail('could not start: ' + ((err && err.message) || err)); // not tried again every frame
       return;
     }
     var desc = {};
     ['time', 'ended', 'winner'].forEach(function (key) {
       desc[key] = Object.getOwnPropertyDescriptor(b, key);
     });
-    var me = (simw = {
+    var me = (sims[slot] = {
       desc: desc,
       w: w,
       b: b,
@@ -5430,7 +5435,7 @@
     });
     w.onmessage = function (e) {
       var m = e.data || {};
-      if (simw !== me) return;
+      if (sims[slot] !== me) return;
       if (m.type === 'ready') me.ready = true;
       else if (m.type === 'snap') me.queue.push(m);
       else if (m.type === 'error') {
@@ -5454,9 +5459,10 @@
      each frame, whose decisions to record) is done on this copy, so the frame shows it at once, and sent to
      the worker, whose battle is the one that ticks. */
   function simCall(b, fn, args) {
-    if (!simw || simw.b !== b) return;
+    var me = sims.A && sims.A.b === b ? sims.A : sims.B && sims.B.b === b ? sims.B : null;
+    if (!me) return;
     try {
-      simw.w.postMessage({ cmd: 'call', fn: fn, args: args });
+      me.w.postMessage({ cmd: 'call', fn: fn, args: args });
     } catch (err) {
       simFail(fn + ': ' + ((err && err.message) || err));
     }
@@ -5507,8 +5513,22 @@
   }
   // The worker's battle A, this frame: run/pause and speed go to it, its ticks come back and are taken in.
   function simFrame(now) {
-    var me = simw,
-      b = me.b;
+    var acc = null;
+    ['A', 'B'].forEach(function (slot) {
+      var me = sims[slot];
+      if (!me) return;
+      var a = simFrameOne(me, now);
+      if (acc === null) acc = a;
+    });
+    // Between ticks the Lab draws men part way along (alpha = accumulator / dt), as with its own stepping.
+    state.accumulator = acc || 0;
+    if (state.running && state.a.ended && (!state.b || state.b.ended)) {
+      state.running = false;
+      el('run').textContent = 'Run';
+    }
+  }
+  function simFrameOne(me, now) {
+    var b = me.b;
     var run = !!(state.running && me.ready && !b.ended),
       sp = state.speed;
     if (run !== me.running || sp !== me.speed) {
@@ -5527,24 +5547,22 @@
       me.lastAt = now;
       me.w.postMessage({ cmd: 'ack', n: applied }); // the worker runs at most two ticks ahead of the page
     }
-    // Between ticks the Lab draws men part way along (alpha = accumulator / dt), as with its own stepping.
-    state.accumulator = run && me.lastAt ? Math.min(b.dt * 0.999, ((now - me.lastAt) / 1000) * sp) : 0;
-    if (b.ended && state.running) {
-      state.running = false;
-      el('run').textContent = 'Run';
-    }
+    return run && me.lastAt ? Math.min(b.dt * 0.999, ((now - me.lastAt) / 1000) * sp) : 0;
   }
   function frameBody(now) {
     if (preload && !preload.finished) preloadTick(now);
-    if (SIM_WORKER && state.a && !state.b && (!simw || simw.b !== state.a)) simStart(state.a);
-    if (simw && (simw.b !== state.a || state.b)) simStop();
+    // simWorker: a worker for battle A, and for B while A/B compare runs; a worker whose battle went is stopped.
+    if (sims.A && sims.A.b !== state.a) simStop('A');
+    if (sims.B && sims.B.b !== state.b) simStop('B');
+    if (SIM_WORKER && state.a && !sims.A) simStart(state.a, 'A');
+    if (SIM_WORKER && state.b && !sims.B) simStart(state.b, 'B');
     var simAt = HITCH_LOG ? performance.now() : 0,
       simMs = 0,
       drawMs = 0;
     var realDt = Math.min(0.12, (now - state.last) / 1000);
     state.last = now;
-    if (simw && simw.b === state.a) {
-      if (!(preload && !preload.finished)) simFrame(now); // simWorker: the worker steps battle A
+    if (sims.A && (!state.b || sims.B)) {
+      if (!(preload && !preload.finished)) simFrame(now); // simWorker: the workers step the battles
     } else if (
       state.running &&
       state.a &&
