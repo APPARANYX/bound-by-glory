@@ -5102,12 +5102,14 @@
      stop the Lab for good. ?frameGuard=0: a throw ends the loop, as before. */
   var FRAME_GUARD = !/[?&]frameGuard=(0|false|off)(&|$)/i.test(location.search),
     frameErrors = 0,
-    skipping = false; // skipTo on the page: no frame is drawn while the sim runs ahead (Kit's full lag test, 7894434837)
+    skipping = false, // skipTo: no frame is drawn while the sim runs ahead (Kit's full lag test, 7894434837)
+    skipBeat = 0; // worker skip: when its last progress note came; 3 s of silence (a dead worker) brings frames back
   function frame(now) {
-    if (skipping) {
+    if (skipping && (!skipBeat || now - skipBeat < 3000)) {
       requestAnimationFrame(frame);
       return;
     }
+    skipping = false;
     if (!FRAME_GUARD) {
       frameBody(now);
       requestAnimationFrame(frame);
@@ -5542,8 +5544,12 @@
       if (sims[slot] !== me) return;
       if (m.type === 'ready') me.ready = true;
       else if (m.type === 'snap') me.queue.push(m);
-      else if (m.type === 'skipping') me.skipAt = m.time;
-      else if (m.type === 'skipped' && me.skipDone) {
+      else if (m.type === 'skipping') {
+        me.skipAt = m.time;
+        skipBeat = performance.now();
+      } else if (m.type === 'skipped' && me.skipDone) {
+        skipping = false;
+        skipBeat = 0;
         var sd = me.skipDone;
         me.skipDone = null;
         sd(m);
@@ -6021,6 +6027,8 @@
         (function go() {
           if (!me.ready) return void setTimeout(go, 100);
           me.skipDone = done;
+          skipping = true; // the page draws nothing meanwhile, so the worker has the CPU (Kit 7894911452)
+          skipBeat = performance.now();
           me.w.postMessage({ cmd: 'skip', to: to });
         })();
       });
@@ -6029,6 +6037,7 @@
       var t0 = performance.now(),
         from = b.time;
       skipping = true;
+      skipBeat = 0;
       (function chunk() {
         var end = performance.now() + 200;
         try {
