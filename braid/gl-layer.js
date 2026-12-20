@@ -2167,6 +2167,25 @@
     },
     time: time,
     stats: report,
+    /* preloadBar (lab.js): load a KTX2 stand-in's sheet and put it on the GPU now, not at its first draw; then
+       done(ok, bytes on the GPU). Waits for Pixi and for the load. */
+    warm: function (im, done) {
+      (function wait() {
+        if (failed || !ON) return done(false, 0);
+        if (!P || !app || !stats.ready) return void setTimeout(wait, 50);
+        var e = ktxEntry(im);
+        if (!e || e.state === 'failed') return done(false, 0);
+        if (e.state !== 'ready') return void setTimeout(wait, 30);
+        var s = e.tex.source,
+          bpp = /bc1|etc2-rgb8|bc4|eac-r11/.test(s.format) ? 0.5 : /rgba8|bgra8/.test(s.format) ? 4 : 1;
+        try {
+          if (app.renderer.texture && app.renderer.texture.initSource) app.renderer.texture.initSource(s);
+        } catch (err) {
+          return done(false, 0);
+        }
+        done(true, Math.round(s.pixelWidth * s.pixelHeight * bpp * (s.mipLevelCount > 1 ? 4 / 3 : 1)));
+      })();
+    },
     // hitchLog (lab.js): running totals, cheap enough to read every frame: canvas uploads, KTX2 sheets loaded.
     counts: function () {
       return [stats.plain.uploads, stats.ktx2.loaded];

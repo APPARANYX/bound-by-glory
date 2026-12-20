@@ -108,10 +108,12 @@
       })
       .then(function (a) {
         bk.a = a;
+        bk.done = true;
         if (bk === BOOKS.rifleman) atlas = a;
         if (a) preload(bk);
       })
       .catch(function () {
+        bk.done = true;
         bk.a = null; // no atlas: the procedural figure stays
       });
   }
@@ -659,6 +661,42 @@
     return true;
   }
   function preload(bk) {
+    var core = coreNames();
+    FACTION.forEach(function (f) {
+      core.forEach(function (n) {
+        sheet(bk, f, n);
+      });
+    });
+  }
+  /* preloadBar (Ivan 2026-12-20): the sheets lab.js loads, and uploads to the GPU, before a battle runs: every
+     book's core poses and deaths, both sides (all: every clip), one per file. Null while a book still loads. */
+  function warmList(all) {
+    var out = [],
+      seen = Object.create(null),
+      core = coreNames(),
+      books = [];
+    for (var k in BOOKS) {
+      var bk = BOOKS[k];
+      if (bk.loading && !bk.done) return null;
+      if (bk.a) books.push(bk);
+    }
+    books.forEach(function (bk) {
+      FACTION.forEach(function (f) {
+        var F = bk.a.factions[f];
+        if (!F) return;
+        Object.keys(F.clips).forEach(function (n) {
+          if (!all && core.indexOf(n) < 0 && n.indexOf('death-') !== 0) return;
+          sheet(bk, f, n);
+          var im = images[bk.name + '/' + f + '/' + n];
+          if (!im || seen[im.src]) return;
+          seen[im.src] = true;
+          out.push(im);
+        });
+      });
+    });
+    return out;
+  }
+  function coreNames() {
     // The poses every man reaches in the first seconds: on the screen before he needs them.
     var core = [
       'idle',
@@ -686,11 +724,7 @@
     ];
     // proneRoll enabled (mobile.js): the two rolls too, so the first press never waits for its sheet.
     if (!/[?&]proneRoll=(0|off|false)(&|$)/i.test(search)) core.push('prone-roll-left', 'prone-roll-right');
-    FACTION.forEach(function (f) {
-      core.forEach(function (n) {
-        sheet(bk, f, n);
-      });
-    });
+    return core;
   }
 
   /* The dead: a death clip played once from his death, then its last frame. Deaths whose clip carries him
@@ -803,6 +837,7 @@
       return atlas ? resolve(FACTION[body.side], choose(body, now)).name : null;
     },
     load: load,
+    warmList: warmList,
     figure: figure,
     drawCorpse: drawCorpse,
     ready: function () {

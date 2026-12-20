@@ -5198,13 +5198,93 @@
     window.braidHitches = function () {
       return hitch.list.slice();
     };
+  /* preloadBar (Ivan 2026-12-20, after the #1073 hitches): before a battle runs, every baked sheet it can need
+     (each role's core poses and deaths, both sides) is loaded and, under Pixi, put on the GPU, with a bar; the
+     battle clock waits for it (at most PRELOAD_MAX_MS). ?preload=all: every clip of every role (about 0.5 GB
+     of GPU memory on a phone, 2 GB on desktop). ?preload=0: sheets load at first draw, as before. */
+  var PRELOAD_Q = (location.search.match(/[?&]preload=([^&]*)/i) || [])[1] || '',
+    PRELOAD_MAX_MS = 60000,
+    preload =
+      !/^(0|false|off)$/i.test(PRELOAD_Q) &&
+      typeof BraidAtlas !== 'undefined' &&
+      BraidAtlas.on &&
+      BraidAtlas.warmList
+        ? { list: null, next: 0, busy: 0, done: 0, failed: 0, bytes: 0, finished: false, box: null, t0: 0 }
+        : null;
+  function preloadOne(im) {
+    preload.busy++;
+    function end(ok, bytes) {
+      preload.busy--;
+      if (ok) {
+        preload.done++;
+        preload.bytes += bytes || 0;
+      } else preload.failed++;
+    }
+    if (im.__glSheet && typeof BraidGL !== 'undefined' && BraidGL.warm) BraidGL.warm(im, end);
+    else if (im.decode)
+      im.decode().then(
+        function () {
+          end(true, (im.naturalWidth || 0) * (im.naturalHeight || 0) * 4);
+        },
+        function () {
+          end(false);
+        }
+      );
+    else end(!!im.complete, 0);
+  }
+  function preloadTick(now) {
+    var p = preload;
+    if (!p.t0) p.t0 = now;
+    if (!p.list) p.list = BraidAtlas.warmList(/^all$/i.test(PRELOAD_Q));
+    if (p.list) while (p.busy < 4 && p.next < p.list.length) preloadOne(p.list[p.next++]);
+    var n = p.list ? p.list.length : 0,
+      got = p.done + p.failed;
+    if ((p.list && got >= n && !p.busy) || now - p.t0 > PRELOAD_MAX_MS) {
+      p.finished = true;
+      if (p.box) p.box.remove();
+      if (typeof console !== 'undefined')
+        console.info(
+          'preloadBar: ' +
+            p.done +
+            ' sheets, ' +
+            p.failed +
+            ' failed, ' +
+            (p.bytes / 1048576).toFixed(0) +
+            ' MB, ' +
+            Math.round(now - p.t0) +
+            ' ms'
+        );
+      return;
+    }
+    if (!p.box) {
+      p.box = document.createElement('div');
+      p.box.style.cssText =
+        'position:fixed;left:50%;bottom:18%;transform:translateX(-50%);z-index:99;width:min(70vw,360px);' +
+        'font:12px/1.4 system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.7);padding:8px 10px;border-radius:6px;' +
+        'pointer-events:none;text-align:center';
+      p.box.innerHTML =
+        '<div></div><div style="height:6px;margin-top:6px;background:rgba(255,255,255,.2);border-radius:3px">' +
+        '<div style="height:100%;width:0;background:#e8d9a8;border-radius:3px"></div></div>';
+      document.body.appendChild(p.box);
+    }
+    p.box.firstChild.textContent = n
+      ? 'Loading soldiers ' + got + ' / ' + n + ' · ' + (p.bytes / 1048576).toFixed(0) + ' MB'
+      : 'Loading soldiers…';
+    p.box.lastChild.firstChild.style.width = (n ? (100 * got) / n : 0).toFixed(1) + '%';
+  }
   function frameBody(now) {
+    if (preload && !preload.finished) preloadTick(now);
     var simAt = HITCH_LOG ? performance.now() : 0,
       simMs = 0,
       drawMs = 0;
     var realDt = Math.min(0.12, (now - state.last) / 1000);
     state.last = now;
-    if (state.running && state.a && (!state.a.ended || (state.b && !state.b.ended))) {
+    if (
+      state.running &&
+      state.a &&
+      (!state.a.ended || (state.b && !state.b.ended)) &&
+      !(preload && !preload.finished) // preloadBar: the battle clock waits for the sheets
+    ) {
       state.accumulator += realDt * state.speed;
       var steps = 0;
       while (
