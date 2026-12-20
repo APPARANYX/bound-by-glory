@@ -4539,6 +4539,7 @@
       .join(' · ');
   }
 
+  var PANEL_IDLE = !/[?&]panelIdle=(0|false|off)(&|$)/i.test(location.search);
   function updatePanel(force) {
     var now = performance.now();
     if (!force && now - state.lastPanel < 200) return;
@@ -4560,6 +4561,16 @@
       ' · t=' +
       s.time.toFixed(1) +
       (s.ended ? ' · ' + s.winner.toUpperCase() : '');
+    /* panelIdle (Ivan's iPhone, #1077): on a phone with the Panels drawer shut, the panels' HTML is not rebuilt
+       five times a second. The shut drawer is still laid out, so each rebuild cost style and layout after the
+       frame (hitchLog's `out`). It catches up within 200 ms of opening. ?panelIdle=0 rebuilds always. */
+    if (
+      !force &&
+      PANEL_IDLE &&
+      document.documentElement.classList.contains('mobile') &&
+      !document.documentElement.classList.contains('open-right')
+    )
+      return;
     el('battle').innerHTML =
       row('time', s.time.toFixed(1) + ' / ' + (b.duration || 1200) + ' s') +
       row('US alive', '<span class="us">' + s.alive.us + '</span>') +
@@ -5430,6 +5441,7 @@
         b.metrics = me.metrics0;
       }
       for (var key in me.desc) Object.defineProperty(b, key, me.desc[key]);
+      b.__clock = null;
     }
     sims[slot] = null;
   }
@@ -5555,12 +5567,19 @@
     Object.assign(b.stats, m.stats);
     for (k = 0; k < m.objectives.length && k < b.objectives.length; k++)
       Object.assign(b.objectives[k], m.objectives[k]);
-    var t = m.time,
-      ended = m.ended,
-      winner = m.winner;
-    Object.defineProperty(b, 'time', { get: () => t, configurable: true });
-    Object.defineProperty(b, 'ended', { get: () => ended, configurable: true });
-    Object.defineProperty(b, 'winner', { get: () => winner, configurable: true });
+    /* The clock: its getters are put on this copy once, and each tick only changes what they read. Defining
+       them anew every tick changed the battle object's shape ten times a second, which costs every function
+       that reads it (Ivan's iPhone, #1077: page-side sim 11-15 ms on slow frames). */
+    var c = b.__clock;
+    if (!c) {
+      c = b.__clock = { t: 0, ended: false, winner: null };
+      Object.defineProperty(b, 'time', { get: () => c.t, configurable: true });
+      Object.defineProperty(b, 'ended', { get: () => c.ended, configurable: true });
+      Object.defineProperty(b, 'winner', { get: () => c.winner, configurable: true });
+    }
+    c.t = m.time;
+    c.ended = m.ended;
+    c.winner = m.winner;
   }
   // The worker's battle A, this frame: run/pause and speed go to it, its ticks come back and are taken in.
   function simFrame(now) {
