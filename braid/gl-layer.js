@@ -215,7 +215,27 @@
   var plain = typeof Map === 'function' ? new Map() : null, // canvas/image -> entry
     ktx = Object.create(null), // sheet url -> entry
     WHITE = null,
-    toFree = []; // static canvases drawn this frame: emptied once uploaded
+    toFree = [], // static canvases drawn this frame: emptied once uploaded
+    /* ktxFree (Ivan's phone, #1077: a long battle ended in a white page with ~260 MB of sheets): Pixi keeps each
+       KTX2 sheet's compressed data in page memory after the upload, so every sheet cost twice. Once a sheet is
+       on the GPU its page copy is let go (Pixi's texture GC is off here, so it is never uploaded again).
+       ?ktxKeep=1 keeps the copies. */
+    KTX_FREE = typeof location === 'undefined' || !/[?&]ktxKeep=(1|true|on)(&|$)/i.test(location.search),
+    ktxToFree = [];
+  function ktxDropCpu(e) {
+    if (!KTX_FREE || !e || e.cpuFreed || !e.tex || !app) return;
+    var s = e.tex.source;
+    try {
+      if (app.renderer.texture && app.renderer.texture.initSource) app.renderer.texture.initSource(s); // on the GPU first
+    } catch (err) {
+      return;
+    }
+    e.cpuFreed = true;
+    if (s && s.resource && s.resource.length) {
+      s.resource = [];
+      stats.ktx2.cpuFreed = (stats.ktx2.cpuFreed || 0) + 1;
+    }
+  }
 
   function sizeOf(src) {
     return [src.naturalWidth || src.width || 0, src.naturalHeight || src.height || 0];
@@ -263,6 +283,10 @@
           var full = sizeOf(src);
           k.full = full;
           k.k = full[0] ? k.tex.source.width / full[0] : 1;
+        }
+        if (KTX_FREE && !k.cpuFreed && !k.freeQueued) {
+          k.freeQueued = true;
+          ktxToFree.push(k);
         }
         return k;
       }
@@ -1874,6 +1898,8 @@
       }
     }
     toFree.length = 0;
+    for (var kf = 0; kf < ktxToFree.length; kf++) ktxDropCpu(ktxToFree[kf]);
+    ktxToFree.length = 0;
     trim('sprite');
     trim('graphics');
     trim('text');
@@ -2147,7 +2173,8 @@
           failed: stats.ktx2.failed,
           pending: stats.ktx2.pending,
           format: stats.ktx2.format,
-          MB: +(stats.ktx2.bytes / 1048576).toFixed(1)
+          MB: +(stats.ktx2.bytes / 1048576).toFixed(1),
+          pageCopiesFreed: stats.ktx2.cpuFreed || 0
         },
         plain: {
           live: stats.plain.live,
@@ -2233,6 +2260,7 @@
         } catch (err) {
           return done(false, 0);
         }
+        ktxDropCpu(e);
         done(
           true,
           Math.round(s.pixelWidth * s.pixelHeight * bpp * (s.mipLevelCount > 1 ? 4 / 3 : 1)),

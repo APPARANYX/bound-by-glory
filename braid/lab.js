@@ -5147,7 +5147,9 @@
     return (
       '\nmem: sheets ' +
       g.ktx2.MB +
-      ' MB · canvases ' +
+      ' MB (page copies freed ' +
+      (g.ktx2.pageCopiesFreed || 0) +
+      ') · canvases ' +
       g.plain.MB +
       ' MB (' +
       g.plain.live +
