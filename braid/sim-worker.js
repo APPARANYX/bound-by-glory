@@ -63,18 +63,55 @@ function marksDelta(marks) {
 /* Stage 3, fewer bytes a tick: a dead man whose record has not changed since it was last sent is left out
    (late in a battle a third of the roster), and the runtime's belief tracks and decision log (rt.tr,
    rt.decisions, ~100 KB) go only while someone is inspected or played, the only times lab.js reads them. */
-var sentDead = Object.create(null),
+/* Per field: a man's record goes with only the fields that changed since it was last sent (most of a soldier's
+   ~60 fields hold still from tick to tick), so lab.js decodes and throws away far less each tick; a field that
+   went away is named in __gone. A dead man who has settled sends nothing. */
+var sentBody = Object.create(null), // id -> { field: JSON last sent }
   sentTraces = [];
+var sentF = Object.create(null),
+  sentI = Object.create(null);
+// A copy of arr[0..n) if it differs from what was last sent for this key, else null.
+function changed(sent, key, arr, n) {
+  var was = sent[key];
+  if (was && was.length === n) {
+    var same = true;
+    for (var q = 0; q < n; q++)
+      if (was[q] !== arr[q] && !(was[q] !== was[q] && arr[q] !== arr[q])) {
+        same = false;
+        break;
+      }
+    if (same) return null;
+  }
+  var copy = arr.slice(0, n);
+  sent[key] = copy.slice();
+  return copy;
+}
 function bodiesToSend(bodies) {
   var out = {};
   for (var id in bodies) {
-    var m = bodies[id];
-    if (!m.alive) {
-      var j = JSON.stringify(m);
-      if (sentDead[id] === j) continue;
-      sentDead[id] = j;
+    var m = bodies[id],
+      was = sentBody[id],
+      part = null,
+      k,
+      j;
+    if (!was) {
+      was = sentBody[id] = Object.create(null);
+      part = {};
     }
-    out[id] = m;
+    for (k in m) {
+      j = JSON.stringify(m[k]);
+      if (j === undefined) j = 'u';
+      if (was[k] === j) continue;
+      was[k] = j;
+      (part || (part = {}))[k] = m[k];
+    }
+    for (k in was) {
+      if (k in m) continue;
+      delete was[k];
+      part = part || {};
+      (part.__gone || (part.__gone = [])).push(k);
+    }
+    if (part) out[id] = part;
   }
   return out;
 }
@@ -88,8 +125,9 @@ function snapshot() {
       return Object.assign({}, o);
     }),
     k;
-  for (k in rt.f) f[k] = rt.f[k].slice(0, rt.n);
-  for (k in rt.i) i[k] = rt.i[k].slice(0, rt.n);
+  // Only the runtime arrays that changed since last sent (many fields hold still, e.g. a dead man's).
+  for (k in rt.f) if ((f[k] = changed(sentF, k, rt.f[k], rt.n)) === null) delete f[k];
+  for (k in rt.i) if ((i[k] = changed(sentI, k, rt.i[k], rt.n)) === null) delete i[k];
   var detail = rt.inspect >= 0 || rt.player >= 0;
   RT_KEYS.forEach(function (key) {
     if (key === 'traces' || (!detail && (key === 'tr' || key === 'decisions'))) return;
@@ -155,7 +193,9 @@ self.onmessage = function (e) {
       battle = BraidWorld.createBattle(m.opts);
       sentMarks = [];
       sentTraces = [];
-      sentDead = Object.create(null);
+      sentBody = Object.create(null);
+      sentF = Object.create(null);
+      sentI = Object.create(null);
       sentOrder = -1;
       acc = 0;
       inflight = 0;

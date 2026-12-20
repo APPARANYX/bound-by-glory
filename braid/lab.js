@@ -5410,7 +5410,7 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=5');
+      w = new Worker('sim-worker.js?v=7');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();
@@ -5486,8 +5486,12 @@
     for (k in m.i) setArr(rt.i[k], m.i[k]);
     for (k in m.rt) rt[k] = m.rt[k];
     for (var id in m.bodies) {
-      if (b.bodies[id]) Object.assign(b.bodies[id], m.bodies[id]);
-      else b.bodies[id] = m.bodies[id];
+      var part = m.bodies[id],
+        gone = part.__gone;
+      if (gone) delete part.__gone;
+      if (b.bodies[id]) Object.assign(b.bodies[id], part);
+      else b.bodies[id] = part;
+      if (gone) for (k = 0; k < gone.length; k++) delete b.bodies[id][gone[k]];
     }
     listApply(b.marks, m.marks);
     if (m.traces) {
