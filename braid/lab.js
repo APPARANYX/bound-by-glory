@@ -321,6 +321,14 @@
        only: the battle does not slow him or tire him as a trench does.
        ?holeLook=0: off. */
     HOLE_LOOK = !/[?&]holeLook=(0|false|off)(&|$)/i.test(location.search),
+    /* markCull (Ivan 2026-12-19, end-of-battle lag): blood, drips, scorch and the dead off the screen are not
+       drawn, and drips past their 90 s soak are not walked at all. Marks pile up (world.js MAX_MARKS 900) and
+       were all drawn every frame, map view included. ?markCull=0: every mark and corpse drawn every frame. */
+    MARK_CULL = !/[?&]markCull=(0|false|off)(&|$)/i.test(location.search),
+    /* seenOnce (same ask): in the player view a mark or a dead man, once he has seen it, stays seen (they do
+       not move), and one he has not seen yet is looked at once a world tick, not every frame.
+       ?seenOnce=0: a line-of-sight check for each of them every frame, as before. */
+    SEEN_ONCE = !/[?&]seenOnce=(0|false|off)(&|$)/i.test(location.search),
     /* playerHud (#905 punch list, 2026-12-17): a compact HUD that the eye
        button never hides: weapon slots with rounds and grenades, stance,
        health, fog-of-war status and the battle timer. The eye button then
@@ -791,7 +799,7 @@
       else if (v === 'no-aim-settle') flags.aimSettle = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
-    return BraidWorld.createBattle({
+    var made = {
       seed: seed(),
       duration: 1200,
       scenario: el('scenario').value,
@@ -865,7 +873,10 @@
       sightReact: flags.sightReact,
       sightFloor: flags.sightFloor,
       aimSettle: flags.aimSettle
-    });
+    };
+    var built = BraidWorld.createBattle(made);
+    built.__opts = made; // simWorker: the worker builds the same battle from these
+    return built;
   }
 
   function reset() {
@@ -955,15 +966,196 @@
      (their age then), dimmed while he cannot see them, also after the
      world has dropped them (its 900-mark cap), until he looks at the spot
      again and they are not there (Kit 7680245029: memory, not truth). */
+  // markCull: is this spot (and reach rm metres round it) off the screen?
+  function offView(x, z, rm) {
+    var p = xy(x, z),
+      edge = 40 + rm * scale;
+    return p[0] < -edge || p[0] > VW + edge || p[1] < -edge || p[1] > VH + edge;
+  }
+  /* seenOnce: what the played man has seen of the things that never move (marks, the dead). true once seen;
+     otherwise the battle time he last looked, so he looks once a tick. A new battle or man starts it afresh. */
+  var seenOnce = null;
+  function seenOnceSees(b, o, x, z, stance) {
+    if (!seenOnce || seenOnce.b !== b || seenOnce.who !== fps.m.id)
+      seenOnce = { b: b, who: fps.m.id, at: new WeakMap() };
+    var v = seenOnce.at.get(o);
+    if (v === true) return true;
+    if (v === b.time) return false;
+    var yes = fpsSees(x, z, stance);
+    seenOnce.at.set(o, yes ? true : b.time);
+    return yes;
+  }
+  /* groundBake: per battle, two layers of tiles (marks; the dead with their shadows), and what is in them. */
+  var bake = null,
+    bakeCount = 0, // items baked so far (hitchLog reads it)
+    bakeTileUps = 0; // bake tiles drawn after new paint, so re-uploaded under Pixi (hitchLog)
+  function bakeNow(b) {
+    if (!GROUND_BAKE || fps || scale > BAKE_MAX_PPM) return null;
+    if (bake && bake.b !== b) freeBake(bake); // a new battle: the old tiles' canvases and textures go
+    if (!bake || bake.b !== b)
+      bake = {
+        b: b,
+        marks: Object.create(null),
+        dead: Object.create(null),
+        done: new WeakSet(),
+        budget: 0,
+        at: Object.create(null), // bakeSmooth: when each tile last took paint (performance.now)
+        tile: null,
+        until: 0
+      };
+    /* Under Pixi the baked men are KTX2 sheets that only the WebGL context can draw: a dead man cannot be painted
+       onto a 2D tile there, so he stays live (Ivan's phone froze, #1073 7878092165). */
+    bake.gl = !!ctx.braidGL;
+    return bake;
+  }
+  function freeBake(bk) {
+    [bk.marks, bk.dead].forEach(function (layer) {
+      for (var key in layer) {
+        if (typeof BraidGL !== 'undefined' && BraidGL.release) BraidGL.release(layer[key].c);
+        layer[key].c.width = layer[key].c.height = 0;
+      }
+    });
+  }
+  // Paint into every tile of the layer that the square of reach rm round (x, z) touches.
+  function bakeInto(layer, x, z, rm, paint) {
+    var T = BAKE_TILE_M,
+      px = T * BAKE_PPM;
+    for (var tx = Math.floor((x - rm) / T); tx <= Math.floor((x + rm) / T); tx++)
+      for (var tz = Math.floor((z - rm) / T); tz <= Math.floor((z + rm) / T); tz++) {
+        var key = tx + ',' + tz,
+          t = layer[key];
+        if (!t) {
+          var c = document.createElement('canvas');
+          c.width = c.height = px;
+          t = layer[key] = { c: c, g: c.getContext('2d'), x0: tx * T, z1: (tz + 1) * T };
+        }
+        paint(t.g, (x - t.x0) * BAKE_PPM, (t.z1 - z) * BAKE_PPM);
+        t.dirty = true;
+      }
+  }
+  /* bakeSmooth: may this frame paint something at (x, z) into the layer? One tile a frame, BAKE_MS of painting,
+     and each tile at most once every BAKE_TILE_GAP_MS. */
+  function bakeSlot(bk, layer, x, z) {
+    if (!BAKE_SMOOTH) return true;
+    var key =
+        (layer === bk.marks ? 'm' : 'd') + Math.floor(x / BAKE_TILE_M) + ',' + Math.floor(z / BAKE_TILE_M),
+      t = performance.now();
+    if (bk.tile) return bk.tile === key && t < bk.until;
+    if (t - (bk.at[key] || -1e9) < BAKE_TILE_GAP_MS) return false;
+    bk.tile = key;
+    bk.at[key] = t;
+    bk.until = t + BAKE_MS;
+    return true;
+  }
+  function drawBaked(layer) {
+    var T = BAKE_TILE_M;
+    for (var key in layer) {
+      var t = layer[key],
+        a = xy(t.x0, t.z1),
+        w = T * scale;
+      if (a[0] > VW || a[1] > VH || a[0] + w < 0 || a[1] + w < 0) continue;
+      if (t.dirty) {
+        t.dirty = false;
+        bakeTileUps++; // its texture goes up again with this draw (hitchLog)
+      }
+      ctx.drawImage(t.c, a[0], a[1], w, w);
+    }
+  }
+  // A settled mark into the marks layer (true: it is there now, or soaked away to nothing).
+  function bakeMark(bk, m, now) {
+    if (bk.done.has(m)) return true;
+    if (bk.marksOff) return false;
+    var age = now - m.t;
+    if (age < BAKE_MARK_AGE || bk.budget <= 0) return false;
+    if (m.kind === 'drip') {
+      bk.done.add(m);
+      return true; // soaked in: nothing left to paint
+    }
+    if (!bakeSlot(bk, bk.marks, m.x, m.z)) return false;
+    bk.budget--;
+    bk.done.add(m);
+    bakeCount++;
+    var ss = scale,
+      sc = ctx;
+    scale = BAKE_PPM;
+    try {
+      bakeInto(bk.marks, m.x, m.z, Math.max(m.r || 0, 3 * (m.s || 1)) + 1, function (g, x, y) {
+        ctx = g;
+        drawMark(m, age, [x, y]);
+      });
+    } catch (err) {
+      // A paint that fails must not stop the frame loop: marks go back to live drawing for this battle.
+      bk.marksOff = true;
+      bk.done.delete(m);
+      if (typeof console !== 'undefined') console.warn('groundBake: marks off', err);
+      return false;
+    } finally {
+      scale = ss;
+      ctx = sc;
+    }
+    return true;
+  }
+  var bakeShade = null; // groundBake: one dead man's shadow, solid, before it goes on a tile at 0.37
+  function bakeDead(bk, who, now) {
+    if (bk.done.has(who)) return true;
+    if (bk.gl || bk.deadOff) return false;
+    if (now - (who.diedAt || 0) < BAKE_DEAD_AGE || bk.budget <= 0) return false;
+    if (typeof BraidAtlas !== 'undefined' && BraidAtlas.on && !BraidAtlas.ready()) return false; // not a stand-in figure
+    if (!bakeSlot(bk, bk.dead, who.x, who.z)) return false;
+    bk.budget--;
+    bk.done.add(who);
+    bakeCount++;
+    var R = 8,
+      S = Math.ceil(2 * R * BAKE_PPM);
+    if (!bakeShade) {
+      bakeShade = document.createElement('canvas');
+      bakeShade.width = bakeShade.height = S;
+    }
+    var sg = bakeShade.getContext('2d');
+    try {
+      sg.setTransform(1, 0, 0, 1, 0, 0);
+      sg.clearRect(0, 0, S, S);
+      BraidSprites.setShadowLayer(true);
+      BraidSprites.drawCorpse(sg, who, S / 2, S / 2, BAKE_PPM, now, 'shadow');
+      BraidSprites.setShadowLayer(false);
+      bakeInto(bk.dead, who.x, who.z, R, function (g, x, y) {
+        g.save();
+        g.globalAlpha = 0.37;
+        g.drawImage(bakeShade, x - S / 2, y - S / 2);
+        g.restore();
+        BraidSprites.drawCorpse(g, who, x, y, BAKE_PPM, now, 'body');
+      });
+    } catch (err) {
+      // As for marks: the dead go back to live drawing for this battle, and the frame goes on.
+      BraidSprites.setShadowLayer(false);
+      bk.deadOff = true;
+      bk.done.delete(who);
+      if (typeof console !== 'undefined') console.warn('groundBake: dead off', err);
+      return false;
+    }
+    return true;
+  }
   function drawMarks(b) {
     var marks = b.marks || [],
-      mem = fps && FOG_MEMORY && memo ? memo : null;
+      mem = fps && FOG_MEMORY && memo ? memo : null,
+      bk = bakeNow(b);
     ctx.globalAlpha = 1;
+    if (bk) {
+      bk.budget = BAKE_PER_FRAME;
+      bk.tile = null;
+      drawBaked(bk.marks);
+    }
     for (var k = 0; k < marks.length; k++) {
       var m = marks[k],
         e = mem ? mem.marks.get(m) : null;
       if (e) e.live = mem.frame;
-      if (fps && !fpsSees(m.x, m.z, m.kind === 'scorch' ? 'crouch' : 'prone')) continue;
+      if (bk && bakeMark(bk, m, b.time)) continue; // groundBake: drawn from its tile
+      if (MARK_CULL) {
+        if (m.kind === 'drip' && b.time - m.t >= 90) continue; // soaked in: nothing left to draw
+        if (offView(m.x, m.z, Math.max(m.r || 0, 3 * (m.s || 1)))) continue;
+      }
+      var mst = m.kind === 'scorch' ? 'crouch' : 'prone';
+      if (fps && !(SEEN_ONCE ? seenOnceSees(b, m, m.x, m.z, mst) : fpsSees(m.x, m.z, mst))) continue;
       if (mem) {
         if (!e) mem.marks.set(m, (e = {}));
         e.seenT = b.time;
@@ -998,8 +1190,8 @@
     }
     ctx.globalAlpha = 1;
   }
-  function drawMark(m, age) {
-    var p = xy(m.x, m.z);
+  function drawMark(m, age, at) {
+    var p = at || xy(m.x, m.z); // groundBake: at is the spot on a bake tile
     if (m.kind === 'scorch') {
       var r = Math.max(4, m.r * scale),
         g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r);
@@ -1528,6 +1720,73 @@
     return false;
   }
 
+  /* iconSpread: push overlapping icon boxes apart, half each, along the axis that frees them soonest.
+     Box: the 54 x 32 frame plus its dot above (about 44 units tall), scaled to SQUAD_ICON_PX, 4 px apart. */
+  function spreadIcons(pts) {
+    var W = SQUAD_ICON_PX + 4,
+      H = (SQUAD_ICON_PX * 44) / 54 + 4;
+    for (var pass = 0; pass < 12; pass++) {
+      var moved = false;
+      for (var i = 0; i < pts.length; i++)
+        for (var j = i + 1; j < pts.length; j++) {
+          var A = pts[i].p,
+            B = pts[j].p,
+            dx = B[0] - A[0],
+            dy = B[1] - A[1],
+            ox = W - Math.abs(dx),
+            oy = H - Math.abs(dy);
+          if (ox <= 0 || oy <= 0) continue;
+          moved = true;
+          if (ox < oy) {
+            var sx = (dx > 0 || (dx === 0 && j > i) ? 1 : -1) * (ox * 0.5 + 0.25);
+            A[0] -= sx;
+            B[0] += sx;
+          } else {
+            var sy = (dy > 0 || (dy === 0 && j > i) ? 1 : -1) * (oy * 0.5 + 0.25);
+            A[1] -= sy;
+            B[1] += sy;
+          }
+        }
+      if (!moved) break;
+    }
+  }
+  // squadIcons: one tactical symbol per squad with men still fighting, at their centre.
+  function drawSquadIcons(b) {
+    var a = Math.max(0, Math.min(1, (SQUAD_ICON_FADE - scale) / (SQUAD_ICON_FADE - SQUAD_ICON_FULL)));
+    if (a <= 0) return;
+    var sq = Object.create(null),
+      keys = [];
+    for (var k = 0; k < b.order.length; k++) {
+      var m = b.bodies[b.order[k]];
+      if (!m.alive || m.downed) continue;
+      var e = sq[m.squad];
+      if (!e) {
+        e = sq[m.squad] = { x: 0, z: 0, n: 0, side: m.side, id: m.squadSymbol || 'infantry' };
+        keys.push(m.squad);
+      }
+      e.x += m.x;
+      e.z += m.z;
+      e.n++;
+    }
+    var pts = [];
+    for (var q = 0; q < keys.length; q++) {
+      var s = sq[keys[q]];
+      pts.push({ s: s, p: xy(s.x / s.n, s.z / s.n) });
+    }
+    if (ICON_SPREAD) spreadIcons(pts);
+    for (var r = 0; r < pts.length; r++) {
+      var pp = pts[r].p;
+      if (
+        pp[0] < -SQUAD_ICON_PX ||
+        pp[0] > VW + SQUAD_ICON_PX ||
+        pp[1] < -SQUAD_ICON_PX ||
+        pp[1] > VH + SQUAD_ICON_PX
+      )
+        continue;
+      BraidSquadSymbols.draw(ctx, pts[r].s.id, pp[0], pp[1], SQUAD_ICON_PX, pts[r].s.side, a);
+    }
+  }
+
   function drawFrame(b) {
     var clean = document.documentElement.classList.contains('clean-screen');
     var view = playerCamera(b);
@@ -1881,7 +2140,8 @@
     var alpha = state.running && !b.ended ? state.accumulator / b.dt : 1,
       deadList = [],
       liveList = [],
-      memList = [];
+      memList = [],
+      deadBake = bakeNow(b); // groundBake (map view only)
     if (mem) {
       // Battle time as drawn, between ticks: the spotting flutter runs on it (still while paused).
       var tr = b.time + alpha * b.dt;
@@ -1895,8 +2155,11 @@
         continue;
       }
       if (mem) remember(b, mem, who);
-      if (!who.alive) deadList.push({ body: who, p: xy(who.x, who.z) });
-      else {
+      if (!who.alive) {
+        if (deadBake && bakeDead(deadBake, who, b.time)) continue; // groundBake: drawn from its tile
+        // markCull: a dead man off the screen is not drawn (nor his shadow).
+        if (!(MARK_CULL && offView(who.x, who.z, 2))) deadList.push({ body: who, p: xy(who.x, who.z) });
+      } else {
         var ps = BraidPresentation.pose(who, alpha);
         if (HOLE_LOOK) holeLook(b, who, ps);
         liveList.push({ body: who, pose: ps, p: xy(ps.x, ps.z), made: madeOut(mem, who) });
@@ -1923,6 +2186,7 @@
       else BraidSprites.draw(ctx, rb, rb.p[0], rb.p[1], scale, false, rb.seenT, 'body');
       ctx.globalAlpha = 1;
     }
+    if (deadBake) drawBaked(deadBake.dead); // groundBake: the settled dead and their shadows
     // The dead stay where they fell, under the living.
     for (var dd = 0; dd < deadList.length; dd++)
       BraidSprites.drawCorpse(
@@ -1985,6 +2249,7 @@
     if (scenery && b.terrain.scenery && b.terrain.scenery.port)
       scenery.harborLights(ctx, xy, tileView, b.terrain, sceneryTime);
     if (scenery) scenery.finish(ctx, VW, VH, sceneryTime, RATIO);
+    if (SQUAD_ICONS && !fps && !clean) drawSquadIcons(b);
     if (fps && DUG_IN) drawDugIn(b);
     if (fps) {
       if (CONE_BLUR) drawBlindSoft();
@@ -2082,6 +2347,45 @@
     TRACER_STEP = !/[?&]tracerStep=(0|false|off)(&|$)/i.test(location.search),
     TRACER_UNSEEN = !/[?&]tracerUnseen=(0|false|off)(&|$)/i.test(location.search),
     TRACER_FINE = !/[?&]tracerFine=(0|false|off)(&|$)/i.test(location.search),
+    /* tracerZoom (Ivan 2026-12-19): zoomed out past the point where a man is drawn at his true 2.6 m (sprites.js
+       FLOOR_PX 11 px), the streak, its width and the ground puff shrink with the zoom instead of keeping their
+       close-up pixel size (streak at least 6 px, width at least 0.6 of its own). ?tracerZoom=0: fixed sizes. */
+    TRACER_ZOOM = !/[?&]tracerZoom=(0|false|off)(&|$)/i.test(location.search),
+    TRACER_TRUE_PPM = 11 / 2.6,
+    /* squadIcons (Ivan 2026-12-19): zoomed out in the map view (the general's view), each squad is drawn as
+       the main game's tactical symbol (squad-symbols.js, from battle/modules/40), about 30 px wide, at its
+       fighting men's centre. It fades in from SQUAD_ICON_FADE px/m to full at SQUAD_ICON_FULL.
+       ?squadIcons=0: no icons. */
+    SQUAD_ICONS =
+      typeof BraidSquadSymbols !== 'undefined' && !/[?&]squadIcons=(0|false|off)(&|$)/i.test(location.search),
+    SQUAD_ICON_PX = 30,
+    /* groundBake (Ivan 2026-12-19): in the map view, a mark once it has settled (90 s: drips soaked in,
+       spatter at its final colour) and a dead man once he has fallen (3 s) are painted once into ground tiles
+       (BAKE_TILE_M square, BAKE_PPM px/m, made only where something lies) and drawn from there, not one by one
+       every frame. Needs trueSize (the dead are then true size at every zoom). Closer than BAKE_MAX_PPM, and in
+       the player view, everything is drawn live as before. ?groundBake=0: no tiles. */
+    GROUND_BAKE =
+      !/[?&]groundBake=(0|false|off)(&|$)/i.test(location.search) &&
+      !/[?&]trueSize=(0|false|off)(&|$)/i.test(location.search),
+    BAKE_PPM = 4,
+    BAKE_TILE_M = /[?&]bakeSmooth=(0|false|off)(&|$)/i.test(location.search) ? 160 : 80,
+    BAKE_MAX_PPM = 6,
+    BAKE_PER_FRAME = 40,
+    /* bakeSmooth (Ivan's phone, #1073 7878700513): each baked mark or man re-uploads his whole tile to the GPU on
+       the next frame it is drawn. So tiles are 80 m (320 px, a quarter of the upload of a 160 m tile), a frame
+       bakes into one tile only and for at most BAKE_MS, and a tile takes new paint at most once a second (what
+       waits is drawn live meanwhile). ?bakeSmooth=0: 160 m tiles and the count budget alone, as before. */
+    BAKE_SMOOTH = !/[?&]bakeSmooth=(0|false|off)(&|$)/i.test(location.search),
+    BAKE_MS = 2,
+    BAKE_TILE_GAP_MS = 1000,
+    BAKE_MARK_AGE = 90,
+    BAKE_DEAD_AGE = 3,
+    /* iconSpread (Ivan 2026-12-19): squad icons that would overlap (squads bunched at an objective) are nudged
+       apart on screen until each frame and its echelon dot stand clear, a few passes, nearest way out.
+       ?iconSpread=0: each icon exactly at its squad's centre, piling up where squads bunch. */
+    ICON_SPREAD = !/[?&]iconSpread=(0|false|off)(&|$)/i.test(location.search),
+    SQUAD_ICON_FADE = 3,
+    SQUAD_ICON_FULL = 2,
     flying = [],
     puffs = [],
     tracerSeen = typeof WeakSet === 'function' ? new WeakSet() : null,
@@ -2181,7 +2485,10 @@
     ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
-    var keep = [];
+    var keep = [],
+      zf = TRACER_ZOOM ? Math.min(1, scale / TRACER_TRUE_PPM) : 1, // tracerZoom: 1 close in, less zoomed out
+      tMin = TRACER_ZOOM ? Math.max(6, 26 * zf) : 26,
+      tMax = TRACER_ZOOM ? Math.max(tMin, 160 * zf) : 160;
     for (var k = 0; k < flying.length; k++) {
       var t = flying[k];
       if (t.t0 == null) t.t0 = now; // tracerStep: its flight starts on the frame that first draws it
@@ -2196,12 +2503,12 @@
         c = toScreen(t.x1, t.z1),
         f = t.u0 + (t.u1 - t.u0) * p,
         len = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1,
-        tail = Math.min(f * len, Math.max(26, Math.min(160, len * 0.22))),
+        tail = Math.min(f * len, Math.max(tMin, Math.min(tMax, len * 0.22))),
         hx = a[0] + (c[0] - a[0]) * f,
         hy = a[1] + (c[1] - a[1]) * f,
         tx = hx - ((c[0] - a[0]) / len) * tail,
         ty = hy - ((c[1] - a[1]) / len) * tail,
-        w = TRACER_FINE ? 1.4 : Math.max(1.2, Math.min(2.2, scale * 0.06)),
+        w = (TRACER_FINE ? 1.4 : Math.max(1.2, Math.min(2.2, scale * 0.06))) * Math.max(0.6, zf),
         warm = t.side === 0 ? '255,214,140' : '255,180,120';
       if (TRACER_FINE && Math.hypot(hx - tx, hy - ty) < 3) continue; // not yet a stroke: no round-cap blob
       var g = ctx.createLinearGradient(tx, ty, hx, hy);
@@ -2229,7 +2536,7 @@
       if (q >= 1 || q < 0) continue;
       keepP.push(pf);
       var sp = toScreen(pf.x, pf.z),
-        rr = Math.max(2.5, 0.35 * scale) * (0.5 + q);
+        rr = Math.max(2.5 * Math.max(0.4, zf), 0.35 * scale) * (0.5 + q);
       if (sp[0] < -20 || sp[0] > VW + 20 || sp[1] < -20 || sp[1] > VH + 20) continue;
       ctx.fillStyle =
         (pf.kind === 'wall' ? 'rgba(170,160,145,' : 'rgba(132,110,78,') + (0.6 * (1 - q)).toFixed(3) + ')';
@@ -2415,6 +2722,8 @@
     var m = fps.m,
       yes;
     if (o === m) yes = true;
+    else if (!o.alive && SEEN_ONCE)
+      yes = seenOnceSees(fps.b, o, o.x, o.z, 'prone'); // seenOnce: the dead lie still
     else if (!o.alive || o.downed) yes = fpsSees(o.x, o.z, 'prone');
     else if (o.side !== m.side) yes = !!(m.visible && m.visible.has(o.idx));
     else yes = Math.hypot(o.x - m.x, o.z - m.z) < FRIEND_HEARD || fpsSees(o.x, o.z, o.stance);
@@ -4313,6 +4622,7 @@
     var selected = state.selected;
     var idx = selected ? b.rt.idOf(selected) : -1;
     // Tells the runtime whose decisions to record. Recording never changes one.
+    if (b.rt.inspect !== idx) simCall(b, 'inspect', [idx]);
     b.rt.inspect = idx;
     if (idx >= 0) {
       var ex = b.rt.explain(idx),
@@ -4744,11 +5054,9 @@
     });
   }
 
-  /* frameGuard (review of #1042/#1073, 2026-12-20): a throw anywhere in a frame used to skip the
-     requestAnimationFrame at its end, so the whole lab froze for good (camera stuck, weather gone) from one
-     bad draw, e.g. a painter given a context it cannot use under Pixi. Now the frame is caught, logged
-     (the first, then every 120th) and the loop goes on, so the next frame can recover. ?frameGuard=0: as
-     before, a throw ends the loop. */
+  /* frameGuard (reviewer on #1073 after Ivan's phone freeze; #1075's logging): whatever a frame throws, the next
+     frame is still asked for, and the error is logged (the first, then every 120th), so one drawing bug cannot
+     stop the Lab for good. ?frameGuard=0: a throw ends the loop, as before. */
   var FRAME_GUARD = !/[?&]frameGuard=(0|false|off)(&|$)/i.test(location.search),
     frameErrors = 0;
   function frame(now) {
@@ -4762,13 +5070,504 @@
     } catch (err) {
       if (frameErrors++ % 120 === 0 && typeof console !== 'undefined')
         console.error('frame failed (' + frameErrors + '), the loop goes on:', err);
+    } finally {
+      requestAnimationFrame(frame);
     }
-    requestAnimationFrame(frame);
+  }
+  /* hitchLog (Ivan's phone, #1073 7878700513): ?hitchLog=1 notes every frame that came more than HITCH_MS after
+     the last, with what that frame did: men who died, canvas uploads to the GPU (bake tiles among them), KTX2
+     sheets that finished loading this frame or the one before (they upload on their first draw), marks or men
+     baked, sim and draw ms. A box in the corner counts slow frames by cause, so a phone needs no console;
+     window.braidHitches() gives the list. */
+  var HITCH_LOG = /[?&]hitchLog=(1|true|on)(&|$)/i.test(location.search),
+    HITCH_MS = 40,
+    hitch = HITCH_LOG
+      ? { list: [], last: 0, prev: null, dead: 0, ktxAt: -9, n: 0, box: null, shownAt: 0 }
+      : null;
+  function deadCount(b) {
+    var n = 0;
+    for (var id in b.bodies) if (!b.bodies[id].alive) n++;
+    return n;
+  }
+  function hitchNote(now, simMs, drawMs) {
+    var b = battle(),
+      c = typeof BraidGL !== 'undefined' && BraidGL.counts ? BraidGL.counts() : [0, 0],
+      d = b ? deadCount(b) : 0,
+      p = hitch.prev;
+    hitch.n++;
+    if (p && c[1] !== p.c[1]) hitch.ktxAt = hitch.n;
+    if (p && hitch.last) {
+      var gap = now - hitch.last;
+      hitch.frames = (hitch.frames || 0) + 1;
+      hitch.sumGap = (hitch.sumGap || 0) + gap;
+      hitch.sumGpu = (hitch.sumGpu || 0) + (c[2] || 0);
+      hitch.sumCpu = (hitch.sumCpu || 0) + simMs + drawMs;
+      if (gap > HITCH_MS)
+        hitch.list.push({
+          at: b ? +b.time.toFixed(1) : 0,
+          ms: Math.round(gap),
+          deaths: Math.max(0, d - hitch.dead),
+          uploads: c[0] - p.c[0],
+          ktx: hitch.n - hitch.ktxAt <= 1,
+          baked: bakeCount - p.baked,
+          tiles: bakeTileUps - p.tiles,
+          sim: +simMs.toFixed(1),
+          gpu: +(c[2] || 0).toFixed(1),
+          draw: +drawMs.toFixed(1)
+        });
+      if (hitch.list.length > 400) hitch.list.shift();
+    }
+    hitch.last = now;
+    hitch.dead = d;
+    hitch.prev = { c: c, baked: bakeCount, tiles: bakeTileUps };
+    if (now - hitch.shownAt > 500) {
+      hitch.shownAt = now;
+      if (!hitch.box) {
+        hitch.box = document.createElement('div');
+        hitch.box.style.cssText =
+          'position:fixed;left:6px;top:6px;z-index:99;font:11px/1.35 monospace;color:#fff;background:rgba(0,0,0,.65);' +
+          'padding:4px 6px;pointer-events:none;white-space:pre';
+        document.body.appendChild(hitch.box);
+      }
+      var L = hitch.list,
+        k = { deaths: 0, uploads: 0, tiles: 0, ktx: 0, baked: 0, sim: 0, gpu: 0, none: 0 };
+      L.forEach(function (h) {
+        var any = false;
+        if (h.deaths) {
+          k.deaths++;
+          any = true;
+        }
+        if (h.uploads) k.uploads++; // canvases redrawn every frame upload too: a count, not a cause
+        if (h.tiles) {
+          k.tiles++;
+          any = true;
+        }
+        if (h.ktx) {
+          k.ktx++;
+          any = true;
+        }
+        if (h.baked) {
+          k.baked++;
+          any = true;
+        }
+        if (h.gpu > 25) {
+          k.gpu++;
+          any = true;
+        }
+        if (h.sim > 8) {
+          k.sim++;
+          any = true;
+        }
+        if (!any) k.none++;
+      });
+      hitch.box.textContent =
+        'all frames: avg ' +
+        (hitch.frames ? hitch.sumGap / hitch.frames : 0).toFixed(1) +
+        ' ms · gpu ' +
+        (hitch.frames ? hitch.sumGpu / hitch.frames : 0).toFixed(1) +
+        ' · sim+draw ' +
+        (hitch.frames ? hitch.sumCpu / hitch.frames : 0).toFixed(1) +
+        '\n' +
+        'slow frames (>' +
+        HITCH_MS +
+        ' ms): ' +
+        L.length +
+        '\n' +
+        'with a death ' +
+        k.deaths +
+        ' · bake tile up ' +
+        k.tiles +
+        ' · sheet loaded ' +
+        k.ktx +
+        '\n' +
+        'baked ' +
+        k.baked +
+        ' · sim >8 ms ' +
+        k.sim +
+        ' · GPU >25 ms ' +
+        k.gpu +
+        ' · none of these ' +
+        k.none +
+        ' · any upload ' +
+        k.uploads +
+        L.slice(-3)
+          .map(function (h) {
+            return (
+              '\n' +
+              h.at +
+              's ' +
+              h.ms +
+              'ms d' +
+              h.deaths +
+              ' up' +
+              h.uploads +
+              ' tile' +
+              h.tiles +
+              (h.ktx ? ' ktx' : '') +
+              ' bk' +
+              h.baked +
+              ' gpu' +
+              h.gpu +
+              ' sim' +
+              h.sim +
+              ' draw' +
+              h.draw
+            );
+          })
+          .join('');
+    }
+  }
+  if (HITCH_LOG && typeof window !== 'undefined')
+    window.braidHitches = function () {
+      return hitch.list.slice();
+    };
+  /* preloadBar (Ivan 2026-12-20, after the #1073 hitches): before a battle runs, the death sheets of the roles
+     and sides in it are loaded and, under Pixi, put on the GPU, most likely first, with a bar; the battle clock
+     waits for it (at most PRELOAD_MAX_MS). It stops at a memory cap: Pixi keeps each compressed sheet's data in
+     page memory after the upload too, so a sheet counts twice (GPU + page). The first version loaded every
+     role's core poses and deaths (354 sheets, ~0.5 GB counted twice on a phone) and Ivan's iPhone reloaded.
+     ?preloadMB=N sets the cap (64 on a touch screen, 512 otherwise); ?preload=core adds the core poses,
+     ?preload=all every clip (both still capped); ?preload=0: sheets load at first draw, as before. */
+  var PRELOAD_Q = (location.search.match(/[?&]preload=([^&]*)/i) || [])[1] || '',
+    PRELOAD_MB_Q = Number((location.search.match(/[?&]preloadMB=(\d+)/i) || [])[1]),
+    PRELOAD_CAP =
+      (PRELOAD_MB_Q > 0
+        ? PRELOAD_MB_Q
+        : typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+          ? 64
+          : 512) * 1048576,
+    PRELOAD_MAX_MS = 60000,
+    preload =
+      !/^(0|false|off)$/i.test(PRELOAD_Q) &&
+      typeof BraidAtlas !== 'undefined' &&
+      BraidAtlas.on &&
+      BraidAtlas.warmList
+        ? { list: null, next: 0, busy: 0, done: 0, failed: 0, bytes: 0, finished: false, box: null, t0: 0 }
+        : null;
+  function preloadOne(im) {
+    preload.busy++;
+    function end(ok, bytes) {
+      preload.busy--;
+      if (ok) {
+        preload.done++;
+        preload.bytes += bytes || 0;
+      } else preload.failed++;
+    }
+    if (im.__glSheet && typeof BraidGL !== 'undefined' && BraidGL.warm)
+      BraidGL.warm(im, function (ok, bytes, format) {
+        if (format) preload.format = format; // the texture format this device uploads (an RGBA one: uncompressed)
+        end(ok, 2 * (bytes || 0)); // on the GPU, and Pixi's copy in page memory
+      });
+    else if (im.decode)
+      im.decode().then(
+        function () {
+          preload.format = 'rgba8 (Canvas2D)';
+          end(true, (im.naturalWidth || 0) * (im.naturalHeight || 0) * 4);
+        },
+        function () {
+          end(false);
+        }
+      );
+    else end(!!im.complete, 0);
+  }
+  function preloadTick(now) {
+    var p = preload;
+    if (!p.t0) p.t0 = now;
+    var b = battle();
+    if (!p.list && b) {
+      // Men per role and side in this battle (atlas.js bookOf: role 0 rifleman, 1 gunner, 2 scout, 3 sergeant, 4 medic).
+      var BOOK = ['rifleman', 'gunner', 'scout', 'sergeant', 'medic'],
+        SIDE = ['us', 'ge'],
+        want = {};
+      for (var id in b.bodies) {
+        var m = b.bodies[id],
+          key = (BOOK[m.role] || 'rifleman') + '/' + SIDE[m.side];
+        want[key] = (want[key] || 0) + 1;
+      }
+      p.list = BraidAtlas.warmList({
+        want: want,
+        all: /^all$/i.test(PRELOAD_Q),
+        core: /^core$/i.test(PRELOAD_Q)
+      });
+    }
+    /* The cap holds with sheets in flight (Kit, #1074 7879341136: four in flight overshot it): a new load starts
+       only while what is in, plus the sheets on their way and this one at the average size so far, stays under
+       it. The first sheet goes alone, to learn that size. Past the cap the rest load at first draw. */
+    if (p.list)
+      while (p.busy < 4 && p.next < p.list.length) {
+        var est = p.done ? p.bytes / p.done : 0;
+        if (p.busy && (!est || p.bytes + (p.busy + 1) * est > PRELOAD_CAP)) break;
+        if (!p.busy && p.done && p.bytes + est > PRELOAD_CAP) {
+          p.next = p.list.length;
+          break;
+        }
+        preloadOne(p.list[p.next++]);
+      }
+    var n = p.list ? Math.min(p.list.length, p.next) : 0,
+      got = p.done + p.failed;
+    if ((p.list && p.next >= p.list.length && !p.busy) || now - p.t0 > PRELOAD_MAX_MS) {
+      p.finished = true;
+      if (p.box) {
+        // The total stays up a few seconds, so a phone can read it (format: what this device uploads).
+        p.box.firstChild.textContent =
+          'Loaded ' +
+          p.done +
+          ' sheets · ' +
+          (p.bytes / 1048576).toFixed(0) +
+          ' MB (GPU + page copy)' +
+          (p.format ? ' · ' + p.format : '');
+        var box = p.box;
+        setTimeout(function () {
+          box.remove();
+        }, 5000);
+      }
+      if (typeof console !== 'undefined')
+        console.info(
+          'preloadBar: ' +
+            p.done +
+            ' sheets, ' +
+            p.failed +
+            ' failed, ' +
+            (p.bytes / 1048576).toFixed(0) +
+            ' MB, ' +
+            (p.format || '') +
+            ', ' +
+            Math.round(now - p.t0) +
+            ' ms'
+        );
+      return;
+    }
+    if (!p.box) {
+      p.box = document.createElement('div');
+      p.box.style.cssText =
+        'position:fixed;left:50%;bottom:18%;transform:translateX(-50%);z-index:99;width:min(70vw,360px);' +
+        'font:12px/1.4 system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.7);padding:8px 10px;border-radius:6px;' +
+        'pointer-events:none;text-align:center';
+      p.box.innerHTML =
+        '<div></div><div style="height:6px;margin-top:6px;background:rgba(255,255,255,.2);border-radius:3px">' +
+        '<div style="height:100%;width:0;background:#e8d9a8;border-radius:3px"></div></div>';
+      document.body.appendChild(p.box);
+    }
+    p.box.firstChild.textContent = n
+      ? 'Loading soldiers ' +
+        got +
+        ' / ' +
+        n +
+        ' · ' +
+        (p.bytes / 1048576).toFixed(0) +
+        ' MB (GPU + page copy)' +
+        (p.format ? ' · ' + p.format : '')
+      : 'Loading soldiers…';
+    p.box.lastChild.firstChild.style.width =
+      Math.min(100, Math.max(n ? (100 * got) / n : 0, (100 * p.bytes) / PRELOAD_CAP)).toFixed(1) + '%';
+  }
+  /* simWorker (Ivan 2026-12-20: the simulation off the page's thread, #1074 follow-up). Stage 1, ?simWorker=1:
+     battle A runs in sim-worker.js; after each tick it posts what the Lab draws from, and this copy of the
+     battle (built from the same options, so terrain and roster match) takes it in before the frame is drawn.
+     The map view only: no played soldier and no A/B compare (either keeps the old path). Off by default. */
+  var SIM_WORKER = /[?&]simWorker=(1|true|on)(&|$)/i.test(location.search) && typeof Worker === 'function',
+    SIM_SCRIPTS =
+      /\/(braid|tactics|terrain-art|terrain|countryside|weapons|watercourse|landscapes|world)\.js(\?|$)|\/tactics\/[a-z]+\/tactics\.js(\?|$)/,
+    // One worker per battle: A, and B while A/B compare runs. { w, b, queue, ready, running, speed, lastAt }
+    sims = { A: null, B: null };
+  function simStop(slot) {
+    var me = sims[slot];
+    if (me) {
+      var b = me.b;
+      me.w.terminate();
+      // This copy gets its own step, summary, metrics and clock back (reviewer, #1076: the clock stayed frozen).
+      b.step = me.step0;
+      if (me.summary0) {
+        b.summary = me.summary0;
+        b.metrics = me.metrics0;
+      }
+      for (var key in me.desc) Object.defineProperty(b, key, me.desc[key]);
+    }
+    sims[slot] = null;
+  }
+  function simStopAll() {
+    simStop('A');
+    simStop('B');
+  }
+  /* The worker failed: its battle cannot go on here (this copy's own world state never stepped), so the Lab
+     says so and starts the same battle afresh on the page's own path, and the worker is not tried again. */
+  function simFail(why) {
+    if (typeof console !== 'undefined')
+      console.error('simWorker: ' + why + ' (battle restarted on the page)');
+    SIM_WORKER = false;
+    simStopAll();
+    reset();
+  }
+  function simStart(b, slot) {
+    simStop(slot);
+    if (!SIM_WORKER || !b || !b.__opts) return;
+    var scripts = Array.prototype.map
+      .call(document.scripts, function (sc) {
+        return sc.src;
+      })
+      .filter(function (src) {
+        return SIM_SCRIPTS.test(src); // in page order: terrain-art.js before terrain.js, which needs it
+      });
+    var w;
+    try {
+      w = new Worker('sim-worker.js?v=5');
+      w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
+    } catch (err) {
+      if (w) w.terminate();
+      simFail('could not start: ' + ((err && err.message) || err)); // not tried again every frame
+      return;
+    }
+    var desc = {};
+    ['time', 'ended', 'winner'].forEach(function (key) {
+      desc[key] = Object.getOwnPropertyDescriptor(b, key);
+    });
+    var me = (sims[slot] = {
+      desc: desc,
+      w: w,
+      b: b,
+      step0: b.step,
+      queue: [],
+      ready: false,
+      running: null,
+      speed: null,
+      lastAt: 0
+    });
+    w.onmessage = function (e) {
+      var m = e.data || {};
+      if (sims[slot] !== me) return;
+      if (m.type === 'ready') me.ready = true;
+      else if (m.type === 'snap') me.queue.push(m);
+      else if (m.type === 'error') {
+        simFail(m.message);
+      }
+    };
+    // This copy never steps itself: its state comes from the worker, and so do its summary and metrics.
+    me.summary0 = b.summary;
+    me.metrics0 = b.metrics;
+    b.step = function () {
+      return !b.ended;
+    };
+    b.summary = function () {
+      return b.__summary || me.summary0.apply(b, arguments);
+    };
+    b.metrics = function () {
+      return b.__metrics || me.metrics0.apply(b, arguments);
+    };
+  }
+  /* simWorker stage 2 (played soldier): what changes the battle from the page (possess, release, his intent
+     each frame, whose decisions to record) is done on this copy, so the frame shows it at once, and sent to
+     the worker, whose battle is the one that ticks. */
+  function simCall(b, fn, args) {
+    var me = sims.A && sims.A.b === b ? sims.A : sims.B && sims.B.b === b ? sims.B : null;
+    if (!me) return;
+    try {
+      me.w.postMessage({ cmd: 'call', fn: fn, args: args });
+    } catch (err) {
+      simFail(fn + ': ' + ((err && err.message) || err));
+    }
+  }
+  function setArr(dst, src) {
+    if (!dst || !src) return;
+    if (dst.set && src.length <= dst.length) dst.set(src);
+  }
+  // sim-worker.js listDelta: drop from the front, add at the end.
+  function listApply(dst, d) {
+    if (d.drop) dst.splice(0, d.drop);
+    for (var k = 0; k < d.add.length; k++) dst.push(d.add[k]);
+  }
+  function fill(dst, src) {
+    dst.length = 0;
+    for (var k = 0; k < src.length; k++) dst.push(src[k]);
+  }
+  function simApply(b, m) {
+    var rt = b.rt,
+      k;
+    for (k in m.f) setArr(rt.f[k], m.f[k]);
+    for (k in m.i) setArr(rt.i[k], m.i[k]);
+    for (k in m.rt) rt[k] = m.rt[k];
+    for (var id in m.bodies) {
+      if (b.bodies[id]) Object.assign(b.bodies[id], m.bodies[id]);
+      else b.bodies[id] = m.bodies[id];
+    }
+    listApply(b.marks, m.marks);
+    if (m.traces) {
+      if (!Array.isArray(rt.traces)) rt.traces = [];
+      listApply(rt.traces, m.traces);
+    }
+    if (m.order) fill(b.order, m.order);
+    b.__summary = m.summary;
+    b.__metrics = m.metrics;
+    fill(b.effects, m.effects);
+    fill(b.grenades, m.grenades);
+    fill(b.smokes, m.smokes);
+    Object.assign(b.stats, m.stats);
+    for (k = 0; k < m.objectives.length && k < b.objectives.length; k++)
+      Object.assign(b.objectives[k], m.objectives[k]);
+    var t = m.time,
+      ended = m.ended,
+      winner = m.winner;
+    Object.defineProperty(b, 'time', { get: () => t, configurable: true });
+    Object.defineProperty(b, 'ended', { get: () => ended, configurable: true });
+    Object.defineProperty(b, 'winner', { get: () => winner, configurable: true });
+  }
+  // The worker's battle A, this frame: run/pause and speed go to it, its ticks come back and are taken in.
+  function simFrame(now) {
+    var acc = null;
+    ['A', 'B'].forEach(function (slot) {
+      var me = sims[slot];
+      if (!me) return;
+      var a = simFrameOne(me, now);
+      if (acc === null) acc = a;
+    });
+    // Between ticks the Lab draws men part way along (alpha = accumulator / dt), as with its own stepping.
+    state.accumulator = acc || 0;
+    if (state.running && state.a.ended && (!state.b || state.b.ended)) {
+      state.running = false;
+      el('run').textContent = 'Run';
+    }
+  }
+  function simFrameOne(me, now) {
+    var b = me.b;
+    var run = !!(state.running && me.ready && !b.ended),
+      sp = state.speed;
+    if (run !== me.running || sp !== me.speed) {
+      me.running = run;
+      me.speed = sp;
+      me.w.postMessage({ cmd: 'run', running: run, speed: sp });
+    }
+    var applied = 0;
+    while (me.queue.length) {
+      simApply(b, me.queue.shift());
+      if (HIT_FEEL) feelScan(b);
+      tracerScan(b);
+      applied++;
+    }
+    if (applied) {
+      me.lastAt = now;
+      me.w.postMessage({ cmd: 'ack', n: applied }); // the worker runs at most two ticks ahead of the page
+    }
+    return run && me.lastAt ? Math.min(b.dt * 0.999, ((now - me.lastAt) / 1000) * sp) : 0;
   }
   function frameBody(now) {
+    if (preload && !preload.finished) preloadTick(now);
+    // simWorker: a worker for battle A, and for B while A/B compare runs; a worker whose battle went is stopped.
+    if (sims.A && sims.A.b !== state.a) simStop('A');
+    if (sims.B && sims.B.b !== state.b) simStop('B');
+    if (SIM_WORKER && state.a && !sims.A) simStart(state.a, 'A');
+    if (SIM_WORKER && state.b && !sims.B) simStart(state.b, 'B');
+    var simAt = HITCH_LOG ? performance.now() : 0,
+      simMs = 0,
+      drawMs = 0;
     var realDt = Math.min(0.12, (now - state.last) / 1000);
     state.last = now;
-    if (state.running && state.a && (!state.a.ended || (state.b && !state.b.ended))) {
+    if (sims.A && (!state.b || sims.B)) {
+      if (!(preload && !preload.finished)) simFrame(now); // simWorker: the workers step the battles
+    } else if (
+      state.running &&
+      state.a &&
+      (!state.a.ended || (state.b && !state.b.ended)) &&
+      !(preload && !preload.finished) // preloadBar: the battle clock waits for the sheets
+    ) {
       state.accumulator += realDt * state.speed;
       var steps = 0;
       while (
@@ -4793,11 +5592,14 @@
         el('run').textContent = 'Run';
       }
     }
+    if (HITCH_LOG) simMs = performance.now() - simAt;
     camera(realDt);
     if (state.a) {
       var drawAt = performance.now();
       draw(battle());
-      if (typeof BraidGL !== 'undefined') BraidGL.time(performance.now() - drawAt, now); // both flag states
+      drawMs = performance.now() - drawAt;
+      if (typeof BraidGL !== 'undefined') BraidGL.time(drawMs, now); // both flag states
+      if (HITCH_LOG) hitchNote(now, simMs, drawMs);
       updatePanel(false);
       if (sound) sound.update(battle(), listener(), state.running ? state.speed : 1);
       if (sound && now - soundNoteAt > 1000) {
@@ -4981,6 +5783,7 @@
       if (!man && state.selected) man = b.bodies[state.selected];
       if (!man || !man.alive || man.downed) man = randomMan(b, 0, null);
       if (!man || !b.rt.possess(man.idx)) return null;
+      simCall(b, 'possess', [man.idx]); // simWorker: the worker's battle takes him too
       state.playerSession = true;
       state.selected = man.id;
       state.follow = man.id;
@@ -5004,6 +5807,7 @@
       if (!b || b.rt.player < 0) return false;
       state.follow = b.rt.ext[b.rt.player]; // the map camera goes on following him
       b.rt.release();
+      simCall(b, 'release', []);
       updatePanel(true);
       return true;
     },
@@ -5041,7 +5845,9 @@
     playerInput: function (p, view) {
       var b = state.a;
       state.playerView = view || null;
-      return !!b && b.rt.playerInput(p);
+      if (!b) return false;
+      simCall(b, 'playerInput', [p]); // simWorker: his intent goes to the worker's battle, which ticks it
+      return b.rt.playerInput(p);
     },
     /* A man within reach (1.6 m) to help: for a medic one down, then one
        on his feet who is bleeding or hurt, then himself; for anyone else a
