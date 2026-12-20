@@ -222,6 +222,46 @@
        ?ktxKeep=1 keeps the copies. */
     KTX_FREE = typeof location === 'undefined' || !/[?&]ktxKeep=(1|true|on)(&|$)/i.test(location.search),
     ktxToFree = [];
+  /* ktxBudget (Kit on #1078: a long battle loaded 394 sheets, ~930 MB on desktop, and lost the WebGL context;
+     Ivan's phone reached ~260 MB): the sheets on the GPU are kept under a budget, 128 MB on a touch screen and
+     512 MB otherwise (?ktxBudget=N in MB). Every second, while over it, the sheet drawn longest ago (and not in
+     the last 5 s) is let go; drawn again, it loads again (the man shows his held or procedural frame meanwhile). */
+  var KTX_BUDGET = (function () {
+      var q = typeof location !== 'undefined' && /[?&]ktxBudget=(\d+)(&|$)/.exec(location.search);
+      if (q) return Math.max(16, +q[1]) * 1048576;
+      var touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+      return (touch ? 128 : 512) * 1048576;
+    })(),
+    ktxTrimAt = 0;
+  function ktxTrim() {
+    if (stats.ktx2.bytes <= KTX_BUDGET || epoch - ktxTrimAt < 60) return;
+    ktxTrimAt = epoch;
+    var list = [];
+    for (var u in ktx) {
+      var e = ktx[u];
+      if (e.state === 'ready' && e.bytes && epoch - e.lastUse > 300) list.push(e);
+    }
+    list.sort(function (a, b) {
+      return a.lastUse - b.lastUse;
+    });
+    for (var i = 0; i < list.length && stats.ktx2.bytes > KTX_BUDGET; i++) {
+      var g = list[i];
+      delete ktx[g.url];
+      stats.ktx2.bytes -= g.bytes;
+      stats.ktx2.loaded--;
+      stats.ktx2.evicted = (stats.ktx2.evicted || 0) + 1;
+      g.state = 'gone';
+      g.frames.forEach(function (t) {
+        t.destroy(false);
+      });
+      g.frames.clear();
+      try {
+        P.Assets.unload(g.kurl);
+      } catch (err) {
+        miss('ktx unload');
+      }
+    }
+  }
   function ktxDropCpu(e) {
     if (!KTX_FREE || !e || e.cpuFreed || !e.tex || !app) return;
     var s = e.tex.source;
@@ -249,17 +289,20 @@
     e = ktx[url] = { state: 'loading', tex: null, frames: new Map(), k: 1 };
     stats.ktx2.pending++;
     var kurl = url.replace(/\.webp(\?|$)/, (HALF ? '.m.ktx2' : '.ktx2') + '$1');
+    e.kurl = kurl;
+    e.url = url;
+    e.lastUse = epoch;
     P.Assets.load(kurl).then(
       function (t) {
+        if (ktx[url] !== e) return; // let go while it loaded (ktxBudget)
         e.tex = t;
         e.state = 'ready';
         stats.ktx2.pending--;
         stats.ktx2.loaded++;
         var s = t.source,
           bpp = /bc1|etc2-rgb8|bc4|eac-r11/.test(s.format) ? 0.5 : /rgba8|bgra8/.test(s.format) ? 4 : 1;
-        stats.ktx2.bytes += Math.round(
-          s.pixelWidth * s.pixelHeight * bpp * (s.mipLevelCount > 1 ? 4 / 3 : 1)
-        );
+        e.bytes = Math.round(s.pixelWidth * s.pixelHeight * bpp * (s.mipLevelCount > 1 ? 4 / 3 : 1));
+        stats.ktx2.bytes += e.bytes;
         stats.ktx2.format = s.format;
       },
       function () {
@@ -284,6 +327,7 @@
           k.full = full;
           k.k = full[0] ? k.tex.source.width / full[0] : 1;
         }
+        k.lastUse = epoch; // ktxBudget: least recently drawn sheets go first
         if (KTX_FREE && !k.cpuFreed && !k.freeQueued) {
           k.freeQueued = true;
           ktxToFree.push(k);
@@ -1900,6 +1944,7 @@
     toFree.length = 0;
     for (var kf = 0; kf < ktxToFree.length; kf++) ktxDropCpu(ktxToFree[kf]);
     ktxToFree.length = 0;
+    ktxTrim();
     trim('sprite');
     trim('graphics');
     trim('text');
@@ -2174,7 +2219,9 @@
           pending: stats.ktx2.pending,
           format: stats.ktx2.format,
           MB: +(stats.ktx2.bytes / 1048576).toFixed(1),
-          pageCopiesFreed: stats.ktx2.cpuFreed || 0
+          pageCopiesFreed: stats.ktx2.cpuFreed || 0,
+          evicted: stats.ktx2.evicted || 0,
+          budgetMB: Math.round(KTX_BUDGET / 1048576)
         },
         plain: {
           live: stats.plain.live,

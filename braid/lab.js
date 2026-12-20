@@ -5202,7 +5202,11 @@
       g.ktx2.MB +
       ' MB (page copies freed ' +
       (g.ktx2.pageCopiesFreed || 0) +
-      ') · canvases ' +
+      ', let go ' +
+      (g.ktx2.evicted || 0) +
+      ' of budget ' +
+      (g.ktx2.budgetMB || 0) +
+      ' MB) · canvases ' +
       g.plain.MB +
       ' MB (' +
       g.plain.live +

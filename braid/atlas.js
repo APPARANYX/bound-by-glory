@@ -142,6 +142,8 @@
     if (!c) return null;
     var key = bk.name + '/' + fac + '/' + name,
       im = images[key];
+    // glLost (Kit on #1078): once the WebGL context is gone the KTX2 stand-ins cannot be drawn; the WebP is fetched.
+    if (im && im.__glSheet && GL && !GL.useSheets()) im = images[key] = null;
     if (!im) {
       var url = bk.base + c.file + (c.rev > 1 ? '?v=' + c.rev : ''); // export.mjs: rev goes up when a sheet changes
       if (GL && GL.useSheets()) {
@@ -409,6 +411,8 @@
       )
         return;
     }
+    // A KTX2 stand-in is drawn only through the WebGL context (a held frame from before a lost context is not).
+    if (!s.img || (s.img.__glSheet && !ctx.braidGL)) return;
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(facing);
@@ -553,6 +557,7 @@
   /* The shadow is his own frame, darkened: built once per sheet at half resolution (a shadow is soft) and
      kept as an ImageBitmap where the browser has one, which draws as fast as a sheet. */
   function silhouette(s) {
+    if (s.img.__glSheet) return { img: null }; // a KTX2 stand-in has no pixels here (blit draws nothing)
     var key = s.img.src,
       t = tinted[key];
     if (t) return t;
