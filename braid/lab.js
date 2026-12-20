@@ -986,12 +986,21 @@
   var bake = null;
   function bakeNow(b) {
     if (!GROUND_BAKE || fps || scale > BAKE_MAX_PPM) return null;
+    if (bake && bake.b !== b) freeBake(bake); // a new battle: the old tiles' canvases and textures go
     if (!bake || bake.b !== b)
       bake = { b: b, marks: Object.create(null), dead: Object.create(null), done: new WeakSet(), budget: 0 };
     /* Under Pixi the baked men are KTX2 sheets that only the WebGL context can draw: a dead man cannot be painted
        onto a 2D tile there, so he stays live (Ivan's phone froze, #1073 7878092165). */
     bake.gl = !!ctx.braidGL;
     return bake;
+  }
+  function freeBake(bk) {
+    [bk.marks, bk.dead].forEach(function (layer) {
+      for (var key in layer) {
+        if (typeof BraidGL !== 'undefined' && BraidGL.release) BraidGL.release(layer[key].c);
+        layer[key].c.width = layer[key].c.height = 0;
+      }
+    });
   }
   // Paint into every tile of the layer that the square of reach rm round (x, z) touches.
   function bakeInto(layer, x, z, rm, paint) {
@@ -4996,7 +5005,28 @@
     });
   }
 
+  /* frameGuard (reviewer on #1073 after Ivan's phone freeze): whatever a frame throws, the next frame is still
+     asked for, and the error is logged once, so one drawing bug cannot stop the Lab for good.
+     ?frameGuard=0: a throw ends the loop, as before. */
+  var FRAME_GUARD = !/[?&]frameGuard=(0|false|off)(&|$)/i.test(location.search),
+    frameErr = false;
   function frame(now) {
+    if (!FRAME_GUARD) {
+      frameBody(now);
+      requestAnimationFrame(frame);
+      return;
+    }
+    try {
+      frameBody(now);
+    } catch (err) {
+      if (!frameErr && typeof console !== 'undefined')
+        console.error('frameGuard: frame threw, carrying on', err);
+      frameErr = true;
+    } finally {
+      requestAnimationFrame(frame);
+    }
+  }
+  function frameBody(now) {
     var realDt = Math.min(0.12, (now - state.last) / 1000);
     state.last = now;
     if (state.running && state.a && (!state.a.ended || (state.b && !state.b.ended))) {
@@ -5041,7 +5071,6 @@
             : 'WASD/drag/scroll pan · Q/E/pinch zoom' + (NO_PLAYER ? '' : ' · P play a soldier'));
       }
     }
-    requestAnimationFrame(frame);
   }
 
   /* ---- keys: WASD pans, Q zooms in, E zooms out ---- */
