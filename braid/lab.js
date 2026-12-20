@@ -983,12 +983,23 @@
     return yes;
   }
   /* groundBake: per battle, two layers of tiles (marks; the dead with their shadows), and what is in them. */
-  var bake = null;
+  var bake = null,
+    bakeCount = 0, // items baked so far (hitchLog reads it)
+    bakeTileUps = 0; // bake tiles drawn after new paint, so re-uploaded under Pixi (hitchLog)
   function bakeNow(b) {
     if (!GROUND_BAKE || fps || scale > BAKE_MAX_PPM) return null;
     if (bake && bake.b !== b) freeBake(bake); // a new battle: the old tiles' canvases and textures go
     if (!bake || bake.b !== b)
-      bake = { b: b, marks: Object.create(null), dead: Object.create(null), done: new WeakSet(), budget: 0 };
+      bake = {
+        b: b,
+        marks: Object.create(null),
+        dead: Object.create(null),
+        done: new WeakSet(),
+        budget: 0,
+        at: Object.create(null), // bakeSmooth: when each tile last took paint (performance.now)
+        tile: null,
+        until: 0
+      };
     /* Under Pixi the baked men are KTX2 sheets that only the WebGL context can draw: a dead man cannot be painted
        onto a 2D tile there, so he stays live (Ivan's phone froze, #1073 7878092165). */
     bake.gl = !!ctx.braidGL;
@@ -1016,7 +1027,22 @@
           t = layer[key] = { c: c, g: c.getContext('2d'), x0: tx * T, z1: (tz + 1) * T };
         }
         paint(t.g, (x - t.x0) * BAKE_PPM, (t.z1 - z) * BAKE_PPM);
+        t.dirty = true;
       }
+  }
+  /* bakeSmooth: may this frame paint something at (x, z) into the layer? One tile a frame, BAKE_MS of painting,
+     and each tile at most once every BAKE_TILE_GAP_MS. */
+  function bakeSlot(bk, layer, x, z) {
+    if (!BAKE_SMOOTH) return true;
+    var key =
+        (layer === bk.marks ? 'm' : 'd') + Math.floor(x / BAKE_TILE_M) + ',' + Math.floor(z / BAKE_TILE_M),
+      t = performance.now();
+    if (bk.tile) return bk.tile === key && t < bk.until;
+    if (t - (bk.at[key] || -1e9) < BAKE_TILE_GAP_MS) return false;
+    bk.tile = key;
+    bk.at[key] = t;
+    bk.until = t + BAKE_MS;
+    return true;
   }
   function drawBaked(layer) {
     var T = BAKE_TILE_M;
@@ -1025,6 +1051,10 @@
         a = xy(t.x0, t.z1),
         w = T * scale;
       if (a[0] > VW || a[1] > VH || a[0] + w < 0 || a[1] + w < 0) continue;
+      if (t.dirty) {
+        t.dirty = false;
+        bakeTileUps++; // its texture goes up again with this draw (hitchLog)
+      }
       ctx.drawImage(t.c, a[0], a[1], w, w);
     }
   }
@@ -1034,9 +1064,14 @@
     if (bk.marksOff) return false;
     var age = now - m.t;
     if (age < BAKE_MARK_AGE || bk.budget <= 0) return false;
+    if (m.kind === 'drip') {
+      bk.done.add(m);
+      return true; // soaked in: nothing left to paint
+    }
+    if (!bakeSlot(bk, bk.marks, m.x, m.z)) return false;
     bk.budget--;
     bk.done.add(m);
-    if (m.kind === 'drip') return true; // soaked in: nothing left to paint
+    bakeCount++;
     var ss = scale,
       sc = ctx;
     scale = BAKE_PPM;
@@ -1063,8 +1098,10 @@
     if (bk.gl || bk.deadOff) return false;
     if (now - (who.diedAt || 0) < BAKE_DEAD_AGE || bk.budget <= 0) return false;
     if (typeof BraidAtlas !== 'undefined' && BraidAtlas.on && !BraidAtlas.ready()) return false; // not a stand-in figure
+    if (!bakeSlot(bk, bk.dead, who.x, who.z)) return false;
     bk.budget--;
     bk.done.add(who);
+    bakeCount++;
     var R = 8,
       S = Math.ceil(2 * R * BAKE_PPM);
     if (!bakeShade) {
@@ -1102,6 +1139,7 @@
     ctx.globalAlpha = 1;
     if (bk) {
       bk.budget = BAKE_PER_FRAME;
+      bk.tile = null;
       drawBaked(bk.marks);
     }
     for (var k = 0; k < marks.length; k++) {
@@ -2327,9 +2365,16 @@
       !/[?&]groundBake=(0|false|off)(&|$)/i.test(location.search) &&
       !/[?&]trueSize=(0|false|off)(&|$)/i.test(location.search),
     BAKE_PPM = 4,
-    BAKE_TILE_M = 160,
+    BAKE_TILE_M = /[?&]bakeSmooth=(0|false|off)(&|$)/i.test(location.search) ? 160 : 80,
     BAKE_MAX_PPM = 6,
     BAKE_PER_FRAME = 40,
+    /* bakeSmooth (Ivan's phone, #1073 7878700513): each baked mark or man re-uploads his whole tile to the GPU on
+       the next frame it is drawn. So tiles are 80 m (320 px, a quarter of the upload of a 160 m tile), a frame
+       bakes into one tile only and for at most BAKE_MS, and a tile takes new paint at most once a second (what
+       waits is drawn live meanwhile). ?bakeSmooth=0: 160 m tiles and the count budget alone, as before. */
+    BAKE_SMOOTH = !/[?&]bakeSmooth=(0|false|off)(&|$)/i.test(location.search),
+    BAKE_MS = 2,
+    BAKE_TILE_GAP_MS = 1000,
     BAKE_MARK_AGE = 90,
     BAKE_DEAD_AGE = 3,
     /* iconSpread (Ivan 2026-12-19): squad icons that would overlap (squads bunched at an objective) are nudged
@@ -5026,7 +5071,122 @@
       requestAnimationFrame(frame);
     }
   }
+  /* hitchLog (Ivan's phone, #1073 7878700513): ?hitchLog=1 notes every frame that came more than HITCH_MS after
+     the last, with what that frame did: men who died, canvas uploads to the GPU (bake tiles among them), KTX2
+     sheets that finished loading this frame or the one before (they upload on their first draw), marks or men
+     baked, sim and draw ms. A box in the corner counts slow frames by cause, so a phone needs no console;
+     window.braidHitches() gives the list. */
+  var HITCH_LOG = /[?&]hitchLog=(1|true|on)(&|$)/i.test(location.search),
+    HITCH_MS = 40,
+    hitch = HITCH_LOG
+      ? { list: [], last: 0, prev: null, dead: 0, ktxAt: -9, n: 0, box: null, shownAt: 0 }
+      : null;
+  function deadCount(b) {
+    var n = 0;
+    for (var id in b.bodies) if (!b.bodies[id].alive) n++;
+    return n;
+  }
+  function hitchNote(now, simMs, drawMs) {
+    var b = battle(),
+      c = typeof BraidGL !== 'undefined' && BraidGL.counts ? BraidGL.counts() : [0, 0],
+      d = b ? deadCount(b) : 0,
+      p = hitch.prev;
+    hitch.n++;
+    if (p && c[1] !== p.c[1]) hitch.ktxAt = hitch.n;
+    if (p && hitch.last) {
+      var gap = now - hitch.last;
+      if (gap > HITCH_MS)
+        hitch.list.push({
+          at: b ? +b.time.toFixed(1) : 0,
+          ms: Math.round(gap),
+          deaths: Math.max(0, d - hitch.dead),
+          uploads: c[0] - p.c[0],
+          ktx: hitch.n - hitch.ktxAt <= 1,
+          baked: bakeCount - p.baked,
+          tiles: bakeTileUps - p.tiles,
+          sim: +simMs.toFixed(1),
+          draw: +drawMs.toFixed(1)
+        });
+      if (hitch.list.length > 400) hitch.list.shift();
+    }
+    hitch.last = now;
+    hitch.dead = d;
+    hitch.prev = { c: c, baked: bakeCount, tiles: bakeTileUps };
+    if (now - hitch.shownAt > 500) {
+      hitch.shownAt = now;
+      if (!hitch.box) {
+        hitch.box = document.createElement('div');
+        hitch.box.style.cssText =
+          'position:fixed;left:6px;top:6px;z-index:99;font:11px/1.35 monospace;color:#fff;background:rgba(0,0,0,.65);' +
+          'padding:4px 6px;pointer-events:none;white-space:pre';
+        document.body.appendChild(hitch.box);
+      }
+      var L = hitch.list,
+        k = { deaths: 0, uploads: 0, tiles: 0, ktx: 0, baked: 0, sim: 0, none: 0 };
+      L.forEach(function (h) {
+        var any = false;
+        if (h.deaths) (k.deaths++, (any = true));
+        if (h.uploads) k.uploads++; // canvases redrawn every frame upload too: a count, not a cause
+        if (h.tiles) (k.tiles++, (any = true));
+        if (h.ktx) (k.ktx++, (any = true));
+        if (h.baked) (k.baked++, (any = true));
+        if (h.sim > 8) (k.sim++, (any = true));
+        if (!any) k.none++;
+      });
+      hitch.box.textContent =
+        'slow frames (>' +
+        HITCH_MS +
+        ' ms): ' +
+        L.length +
+        '\n' +
+        'with a death ' +
+        k.deaths +
+        ' · bake tile up ' +
+        k.tiles +
+        ' · sheet loaded ' +
+        k.ktx +
+        '\n' +
+        'baked ' +
+        k.baked +
+        ' · sim >8 ms ' +
+        k.sim +
+        ' · none of these ' +
+        k.none +
+        ' · any upload ' +
+        k.uploads +
+        L.slice(-3)
+          .map(function (h) {
+            return (
+              '\n' +
+              h.at +
+              's ' +
+              h.ms +
+              'ms d' +
+              h.deaths +
+              ' up' +
+              h.uploads +
+              ' tile' +
+              h.tiles +
+              (h.ktx ? ' ktx' : '') +
+              ' bk' +
+              h.baked +
+              ' sim' +
+              h.sim +
+              ' draw' +
+              h.draw
+            );
+          })
+          .join('');
+    }
+  }
+  if (HITCH_LOG && typeof window !== 'undefined')
+    window.braidHitches = function () {
+      return hitch.list.slice();
+    };
   function frameBody(now) {
+    var simAt = HITCH_LOG ? performance.now() : 0,
+      simMs = 0,
+      drawMs = 0;
     var realDt = Math.min(0.12, (now - state.last) / 1000);
     state.last = now;
     if (state.running && state.a && (!state.a.ended || (state.b && !state.b.ended))) {
@@ -5054,11 +5214,14 @@
         el('run').textContent = 'Run';
       }
     }
+    if (HITCH_LOG) simMs = performance.now() - simAt;
     camera(realDt);
     if (state.a) {
       var drawAt = performance.now();
       draw(battle());
-      if (typeof BraidGL !== 'undefined') BraidGL.time(performance.now() - drawAt, now); // both flag states
+      drawMs = performance.now() - drawAt;
+      if (typeof BraidGL !== 'undefined') BraidGL.time(drawMs, now); // both flag states
+      if (HITCH_LOG) hitchNote(now, simMs, drawMs);
       updatePanel(false);
       if (sound) sound.update(battle(), listener(), state.running ? state.speed : 1);
       if (sound && now - soundNoteAt > 1000) {

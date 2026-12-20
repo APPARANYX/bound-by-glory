@@ -2166,6 +2166,10 @@
       return { src: abs(url), complete: true, naturalWidth: w, naturalHeight: h, __glSheet: true };
     },
     time: time,
-    stats: report
+    stats: report,
+    // hitchLog (lab.js): running totals, cheap enough to read every frame: canvas uploads, KTX2 sheets loaded.
+    counts: function () {
+      return [stats.plain.uploads, stats.ktx2.loaded];
+    }
   };
 });
