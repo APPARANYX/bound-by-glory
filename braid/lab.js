@@ -4744,7 +4744,28 @@
     });
   }
 
+  /* frameGuard (review of #1042/#1073, 2026-12-20): a throw anywhere in a frame used to skip the
+     requestAnimationFrame at its end, so the whole lab froze for good (camera stuck, weather gone) from one
+     bad draw, e.g. a painter given a context it cannot use under Pixi. Now the frame is caught, logged
+     (the first, then every 120th) and the loop goes on, so the next frame can recover. ?frameGuard=0: as
+     before, a throw ends the loop. */
+  var FRAME_GUARD = !/[?&]frameGuard=(0|false|off)(&|$)/i.test(location.search),
+    frameErrors = 0;
   function frame(now) {
+    if (!FRAME_GUARD) {
+      frameBody(now);
+      requestAnimationFrame(frame);
+      return;
+    }
+    try {
+      frameBody(now);
+    } catch (err) {
+      if (frameErrors++ % 120 === 0 && typeof console !== 'undefined')
+        console.error('frame failed (' + frameErrors + '), the loop goes on:', err);
+    }
+    requestAnimationFrame(frame);
+  }
+  function frameBody(now) {
     var realDt = Math.min(0.12, (now - state.last) / 1000);
     state.last = now;
     if (state.running && state.a && (!state.a.ended || (state.b && !state.b.ended))) {
@@ -4789,7 +4810,6 @@
             : 'WASD/drag/scroll pan · Q/E/pinch zoom' + (NO_PLAYER ? '' : ' · P play a soldier'));
       }
     }
-    requestAnimationFrame(frame);
   }
 
   /* ---- keys: WASD pans, Q zooms in, E zooms out ---- */
