@@ -369,6 +369,12 @@
          cover 8-18 m along it, then walked back past where they started to leave it. Off here by default;
          on in the Lab (?wayBack=0 off). */
       rt.flags.wayBack = !!opts.wayBack;
+      /* stayHere (Ivan 2026-12-21, #1082 census, meeting-7 us-s2-m0): a squad searching for fire it heard
+         tells the men not on the search to stay where they are. Sent by runner, the order arrived 12 s late
+         carrying the place each man stood when it was sent, and pulled men back 15 m from where they had since
+         gone. On: it is the place he is at when it reaches him. Off here by default; on in the Lab
+         (?stayHere=0 off). */
+      rt.flags.stayHere = !!opts.stayHere;
       rt.flags.downedMedicSight = DOWNED_SIGHT; // read-only, for the Lab and checks
       /* settleSafe:false: a man lying down shuffles clear of a wall (settleProne)
        even into a live friendly grenade's 13 m. On: not into it. */

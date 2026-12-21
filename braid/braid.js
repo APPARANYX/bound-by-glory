@@ -1091,6 +1091,12 @@
         I.orderPosture[to] = d.posture === 'defend' ? 1 : 0;
         f.lastOrderAt[to] = this.t;
       } else {
+        /* stayHere: a task to stay where he is (here) is his place when it reaches him. Sent by runner it
+           can arrive 12 s late; the place he stood when it was sent pulled him back 15 m. */
+        if (d.here) {
+          d.x = f.x[to];
+          d.z = f.z[to];
+        }
         this.tasks[to] = d;
         I.taskRole[to] = d.roleCode == null ? 0 : d.roleCode;
         I.taskPosture[to] = d.posture === 'defend' ? 1 : 0;

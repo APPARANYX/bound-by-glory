@@ -778,6 +778,8 @@
             r: isP ? 8 : 6,
             posture: 'assault',
             roleCode: isP ? TASK.scout : TASK.support,
+            // stayHere: "stay where you are" means where he is when it reaches him, not where he was when sent.
+            here: !isP && rt.flags.stayHere ? 1 : 0,
             lookX: tx,
             lookZ: tz,
             rallyX: f.safeX[c.i],
