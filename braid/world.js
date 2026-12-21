@@ -363,6 +363,12 @@
       /* trackBackAside:false: trackBack sees only cover nearer his place of 4-8 s ago. On: also cover more than
          3 m back along his own track that turns him back the way he came (soldier tactics undoesGround). */
       rt.flags.trackBackAside = opts.trackBackAside !== false;
+      /* wayBack (Ivan 2026-12-21, #1082 census): on the attack, at a far threat and not under fire, dropNotBack
+         also judges "behind him" along the way he is actually going (the next point of his planned path), not
+         only his task's straight line. A trench's way out can run opposite to the line to the goal: men took
+         cover 8-18 m along it, then walked back past where they started to leave it. Off here by default;
+         on in the Lab (?wayBack=0 off). */
+      rt.flags.wayBack = !!opts.wayBack;
       rt.flags.downedMedicSight = DOWNED_SIGHT; // read-only, for the Lab and checks
       /* settleSafe:false: a man lying down shuffles clear of a wall (settleProne)
        even into a live friendly grenade's 13 m. On: not into it. */
@@ -816,6 +822,14 @@
       };
       /* A committed spot is lost only to someone else's claim or a man standing
        on it, not to a squadmate jogging past. */
+      // wayBack: the next point of his planned path, or null when he walks straight or has none.
+      rt.adapter.wayAhead = function (id) {
+        var b = bodies[id],
+          nv = b && b.nav;
+        if (!nv || !nv.pts.length) return null;
+        var p = nv.pts[Math.min(nv.i, nv.pts.length - 1)];
+        return { x: p.x, z: p.z };
+      };
       rt.adapter.spotTaken = function (id, x, z) {
         return claimedBy(x, z, id, true);
       };

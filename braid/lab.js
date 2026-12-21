@@ -734,6 +734,8 @@
         respawn: !/[?&]respawn=(0|false|off)(&|$)/i.test(location.search),
         // ?trenchSpots=0 (or the token no-trench-spots): trench cover only at four fixed places along it.
         trenchSpots: !/[?&]trenchSpots=(0|false|off)(&|$)/i.test(location.search),
+        // ?wayBack=0 (or the token no-way-back): cover is "behind him" only along his task's straight line.
+        wayBack: !/[?&]wayBack=(0|false|off)(&|$)/i.test(location.search),
         // ?reacquire=0 (or the token no-reacquire): a break in sight under 1 s keeps the sighting (no wait).
         reacquire: !/[?&]reacquire=(0|false|off)(&|$)/i.test(location.search),
         // ?popSettle=0 (or the token no-pop-settle): a man fires the tick he makes out a man who pops up.
@@ -809,6 +811,7 @@
       else if (v === 'no-aim-settle') flags.aimSettle = false;
       else if (v === 'no-respawn') flags.respawn = false;
       else if (v === 'no-trench-spots') flags.trenchSpots = false;
+      else if (v === 'no-way-back') flags.wayBack = false;
       else if (v === 'no-reacquire') flags.reacquire = false;
       else if (v === 'no-pop-settle') flags.popSettle = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
@@ -890,6 +893,7 @@
       aimSettle: flags.aimSettle,
       respawn: flags.respawn,
       trenchSpots: flags.trenchSpots,
+      wayBack: flags.wayBack,
       reacquire: flags.reacquire,
       popSettle: flags.popSettle
     };

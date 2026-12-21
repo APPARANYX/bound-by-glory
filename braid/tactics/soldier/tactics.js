@@ -588,7 +588,19 @@
     if (rc !== TASK.withdraw && rc !== TASK.clear && undoesGround(c, spot)) return true;
     if (rc !== TASK.bound && rc !== TASK.advance && rc !== TASK.support) return false;
     var d = orderDir(c.task);
-    return (spot.x - c.x) * d.x + (spot.z - c.z) * d.z < -3;
+    if ((spot.x - c.x) * d.x + (spot.z - c.z) * d.z < -3) return true;
+    return wayBehind(c, spot);
+  }
+  /* wayBack: at a far threat, a spot more than 3 m back along the way he is actually going: toward the
+     next point of his planned path, or straight to his task's place when he has none. */
+  function wayBehind(c, spot) {
+    var rt = c.rt;
+    if (!rt.flags.wayBack || !remoteThreat(c) || !c.task) return false;
+    var w = rt.adapter.wayAhead ? rt.adapter.wayAhead(rt.ext[c.i]) : null;
+    if (!w || dist(c.x, c.z, w.x, w.z) < 2) w = { x: c.task.x, z: c.task.z };
+    var wl = dist(c.x, c.z, w.x, w.z);
+    if (wl < 2) return false;
+    return ((spot.x - c.x) * (w.x - c.x) + (spot.z - c.z) * (w.z - c.z)) / wl < -3;
   }
   /* trackBack: where he has been. Each think keeps his position once a
      second for 8 s (rt.trail). A spot undoes his ground when he has made
