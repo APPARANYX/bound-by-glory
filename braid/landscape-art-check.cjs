@@ -12,6 +12,7 @@ async function run() {
     'normandy-woodland',
     'normandy-gardens',
     'normandy-cars',
+    'normandy-signs',
     'normandy-spans',
     'normandy-tide',
     'normandy-freight',
@@ -32,6 +33,7 @@ async function run() {
   ]) {
     images[asset] = await loadImage(require.resolve('./sprites/terrain/' + asset + '.webp'));
   }
+  const signs = process.env.SIGN_SAMPLE;
   const woods = process.env.WOODLAND_SAMPLE;
   const city = process.env.CITY_SAMPLE;
   const chimney = process.env.CHIMNEY_SAMPLE;
@@ -46,8 +48,8 @@ async function run() {
   const regions = process.env.REGION_SAMPLE;
   const season = process.env.CHECK_SEASON;
   if (season) assert.ok(['winter', 'spring', 'summer', 'autumn'].includes(season));
-  const w = season ? 480 : city || woods ? 640 : 1120,
-    h = season ? 336 : city || woods ? 448 : 768;
+  const w = signs ? 820 : season ? 480 : city || woods ? 640 : 1120,
+    h = signs ? 340 : season ? 336 : city || woods ? 448 : 768;
   const sheet = createCanvas(w * 2, h * (season ? 2 : city ? 6 : 3));
   const lab = read('lab');
   let i = 0;
@@ -67,7 +69,12 @@ async function run() {
     [394.49, 320.55, 48, 'light=noon'],
     [380.55, 383.21, 46, 'light=noon']
   ].flatMap(([x, z, s, q]) => [0, 1].map(on => ['metropolitan', x, z, s, q + '&cityArt=' + on]));
-  for (const [kind, x, z, scale, settings] of chimney
+  const signViews = [
+    ['station', 308, 259, 49, 'light=noon'],
+    ['station', 282, 240, 23, 'light=noon&season=winter'],
+    ['port', 264, 100, 38, 'light=dawn']
+  ];
+  const samples = chimney
     ? [
         ['station', 70, 233, 34, 'light=dawn'],
         ['station', 70, 233, 34, 'light=sunset'],
@@ -212,12 +219,13 @@ async function run() {
                                     ['station', 247, 249, 26, 'light=sunset'],
                                     ['crossing', 268, 270, 31, 'season=autumn&light=sunset'],
                                     ['station', 198, 276, 29, 'light=noon']
-                                  ]) {
+                                  ];
+  for (const [kind, x, z, scale, settings] of signs ? signViews : samples) {
     const canvas = createCanvas(w, h),
       ctx = canvas.getContext('2d');
     const xy = (a, b) => [w / 2 + (a - x) * scale, h / 2 + (z - b) * scale];
     const pending = [];
-    let deliverCars;
+    let deliverCars, deliverSigns;
     const env = vm.createContext({
       ctx,
       xy,
@@ -238,6 +246,7 @@ async function run() {
               image.onload();
             };
             if (city && path.includes('normandy-cars.')) deliverCars = deliver;
+            else if (signs && path.includes('normandy-signs.')) deliverSigns = deliver;
             else pending.push(deliver);
           }
         });
@@ -386,6 +395,39 @@ async function run() {
         assert.equal(alpha(66, 1135), 0);
       }
     }
+    if (signs) {
+      const revision = climate.materialRevision();
+      const before = paint(3);
+      sheet.getContext('2d').putImageData(ctx.getImageData(0, 0, w, h), 0, i * h);
+      deliverSigns();
+      assert.equal(climate.materialRevision(), revision + 1);
+      if (i === 0) {
+        // Exercise actual map labels. A missing frame would call fillText.
+        const shops = new Map();
+        for (const kind of ['port', 'station', 'metropolitan'])
+          for (const seed of [1, 7, 17, 42])
+            for (const f of landscape(kind, seed).features) if (f.shop) shops.set(f.shop, f);
+        const cells = new Set();
+        const probe = createCanvas(300, 180).getContext('2d');
+        probe.fillText = name => assert.fail('Unpainted shop ' + name);
+        const draw = probe.drawImage.bind(probe);
+        probe.drawImage = (image, x, y, ...rest) => {
+          if (image.width === 1024 && image.height === 792) cells.add([x, y].join(','));
+          return draw(image, x, y, ...rest);
+        };
+        for (const f of shops.values()) climate.frontage(probe, f, 128, 72);
+        assert.equal(shops.size, 17);
+        assert.equal(cells.size, shops.size);
+        console.log(cells.size, 'distinct painted shop names');
+      }
+      const after = paint(3);
+      assert.ok(!before.equals(after), 'painted signs replace fallback');
+      assert.ok(after.equals(paint(3)), 'paused signage');
+      sheet.getContext('2d').putImageData(ctx.getImageData(0, 0, w, h), w, i * h);
+      console.log(kind, scale, 'sign replacement and paused rendering passed');
+      i++;
+      continue;
+    }
     const clock = regions && i === 5 ? 3.1 : 3;
     const frame = paint(clock);
     assert.ok(!frame.equals(fallback));
@@ -411,6 +453,7 @@ async function run() {
     await new Promise(resolve => setImmediate(resolve));
   }
   if (
+    signs ||
     woods ||
     city ||
     chimney ||
@@ -428,7 +471,8 @@ async function run() {
     process.env.LANDSCAPE_SAMPLE
   )
     fs.writeFileSync(
-      woods ||
+      signs ||
+        woods ||
         city ||
         chimney ||
         beach ||
