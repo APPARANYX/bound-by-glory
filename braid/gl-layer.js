@@ -84,7 +84,10 @@
     PIXI_URL = 'vendor/pixi-braid.min.js?v=2',
     KTX_JS = 'vendor/ktx/libktx.js',
     KTX_WASM = 'vendor/ktx/libktx.wasm',
-    SHEET = /sprites\/(rifleman|scout|sergeant|gunner|medic)\/(us|ge)\/[\w-]+\.webp(\?|$)/;
+    /* The sheets with KTX2 copies (NAME.ktx2, the phone's NAME.m.ktx2): the men's, and the painted shop signs
+       (Ivan 2026-12-21, #1084). Any other image goes up as a plain texture. */
+    SHEET =
+      /sprites\/((rifleman|scout|sergeant|gunner|medic)\/(us|ge)\/[\w-]+|terrain\/normandy-signs)\.webp(\?|$)/;
 
   var painters = null;
   function nativeTexture(src, rect) {
