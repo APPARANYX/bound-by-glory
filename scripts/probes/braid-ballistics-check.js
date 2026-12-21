@@ -147,5 +147,86 @@ check('drag: the flight height is the same curve (lands where groundHit says)', 
   assert.ok(Math.abs(Weapons.roundHeight('m1-garand', 'stand', deg(0.5), null, R - 0.01)) < 0.05);
   assert.ok(Math.abs(Weapons.roundHeight('m1-garand', 'stand', 0, null, 0) - 1.52) < 1e-9);
 });
+/* trueFlight (Ivan 2026-12-21): no 2.5x cap, the round ends at the map edge, and it strikes a man only where
+   its real height reaches him. Off by default in createBattle. */
+check('trueFlight off (default): a raised round still stops at the 2.5x cap or before', () => {
+  const r = fire({}, deg(5));
+  assert.ok(r.d <= 993 + 0.01 && !r.fx.arc, r.d.toFixed(1));
+  return r.d.toFixed(1) + ' m';
+});
+check('trueFlight: a +5 deg round flies on to the map edge (duel map), no landing puff', () => {
+  const r = fire({ trueFlight: true }, deg(5)),
+    S = 500,
+    edge = S - 20;
+  assert.ok(Math.abs(r.d - edge) < 1.5 && !r.fx.ground && r.fx.arc, r.d.toFixed(1) + ' vs edge ' + edge);
+  return (
+    r.d.toFixed(1) + ' m (Weapons.reach ' + Math.round(Weapons.reach('m1-garand', 'stand', deg(5))) + ' m)'
+  );
+});
+check('trueFlight: a level round lands where the uncapped curve meets the ground (same as the table)', () => {
+  const r = fire({ trueFlight: true }, 0);
+  assert.ok(r.d <= 397 + 0.01 && (r.d > 396 || !r.fx.ground), r.d.toFixed(1));
+  return r.d.toFixed(1) + ' m';
+});
+// A standing man's level round at an enemy lying 40 m out (downed, so he stays down): the old rule hits his
+// middle, trueFlight goes over him (the round is still ~1.5 m up there).
+function overProne(opts) {
+  let hits = 0,
+    shots = 0;
+  for (let n = 0; n < 4; n++) {
+    const b = W.createBattle(Object.assign({ seed: 11 + n, scenario: 'duel', duration: 600 }, opts));
+    for (let k = 0; k < 3; k++) b.step();
+    const all = b.order.map(id => b.bodies[id]),
+      me = all.find(m => m.side === 0 && m.role === 0),
+      foe = all.find(m => m.side === 1);
+    all.forEach((m, k) => {
+      if (m === me || m === foe) return;
+      m.x = b.rt.f.x[m.idx] = m.side ? 495 : 5 + k;
+      m.z = b.rt.f.z[m.idx] = m.side ? 495 : 5;
+    });
+    me.x = b.rt.f.x[me.idx] = 20;
+    me.z = b.rt.f.z[me.idx] = laneZ;
+    assert.ok(b.rt.possess(me.idx));
+    for (let k = 0; k < 16; k++) {
+      foe.downed = true;
+      foe.x = b.rt.f.x[foe.idx] = 60;
+      foe.z = b.rt.f.z[foe.idx] = laneZ;
+      me.heading = b.rt.f.heading[me.idx] = Math.PI / 2;
+      b.rt.playerInput({
+        move: null,
+        aim: Math.PI / 2,
+        stance: 0,
+        fire: k > 6 ? 3 : 0,
+        steady: true,
+        elev: 0
+      });
+      b.step();
+      b.effects.forEach(e => {
+        if (e.kind !== 'shot' || !e.player) return;
+        shots++;
+        if (e.hit) hits++;
+      });
+    }
+  }
+  return { hits, shots };
+}
+check('trueFlight: a standing level round passes over a prone man 40 m out; off, it can hit him', () => {
+  const on = overProne({ trueFlight: true }),
+    off = overProne({});
+  assert.ok(on.shots > 0 && on.hits === 0, 'trueFlight hits ' + on.hits + ' of ' + on.shots);
+  return (
+    'hits: trueFlight ' +
+    on.hits +
+    '/' +
+    on.shots +
+    ', off ' +
+    off.hits +
+    '/' +
+    off.shots +
+    ' (round height there ' +
+    Weapons.roundHeight('m1-garand', 'stand', 0, null, 40).toFixed(2) +
+    ' m)'
+  );
+});
 console.log(failed ? failed + ' ballistics failures' : '0 ballistics failures');
 process.exitCode = failed ? 1 : 0;
