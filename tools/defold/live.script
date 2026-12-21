@@ -190,6 +190,18 @@ local function player_frame(self)
     return f
 end
 
+-- The window in logical px (the fixed-fit projection shows all of 1024 x 1024 and more along the long side).
+local function window_fit()
+    local w, h = window.get_size()
+    local fz = math.min(w, h) / SIZE
+    return w, h, fz, (w - SIZE * fz) / 2, (h - SIZE * fz) / 2
+end
+local function fog_reach()
+    local w, h, fz = window_fit()
+    local hw, up = w / fz / 2, SIZE / 2 + h / fz / 2 - SIZE * (1 - FPS_ANCHOR)
+    return math.sqrt(hw * hw + up * up) / (s.view_ppm or SIZE * FPS_ANCHOR / 75) + 5
+end
+
 local function tick(self)
     self.steps = self.steps + 1
     local f = player_frame(self)
@@ -200,7 +212,8 @@ local function tick(self)
         if n == 14 then f.firing = true end
     end
     clear_input(self)
-    submit(self, {pl = f})
+    -- In the player view the bundle also shapes the fog shade, out to the screen's far corner from his eye.
+    submit(self, {pl = f, fog = s.fps and fog_reach() or 0})
     self.inflight = true
 end
 
@@ -208,6 +221,7 @@ end
 local function advance(self)
     self.inflight = false
     local f = collect(self, true)
+    s.fog_before = s.frame.views and s.frame.views[#s.frame.views].f or nil
     s.frame = f
     if f.scars then s.scars, s.ruins = f.scars, f.ruins end
     if f.toast then s.toast, s.toast_until = f.toast.text, socket.gettime() + f.toast.ms / 1000 end
@@ -230,6 +244,72 @@ local function camera(alpha)
     local da = math.atan2(math.sin(b[3] - a[3]), math.cos(b[3] - a[3]))
     local dh = math.atan2(math.sin(b[4] - a[4]), math.cos(b[4] - a[4]))
     return a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + da * t, a[4] + dh * t
+end
+
+-- The fog shade's triangles (battle.js fogShade, metres) into the view's meshes, in the view's own units.
+local STREAMS = {
+    {name = hash("position"), type = buffer.VALUE_TYPE_FLOAT32, count = 3},
+    {name = hash("texcoord0"), type = buffer.VALUE_TYPE_FLOAT32, count = 2}
+}
+local function fill_mesh(id, list, stride)
+    list = list or {}
+    local n = math.floor(#list / stride)
+    local buf = buffer.create(math.max(3, n), STREAMS)
+    local pos, tc = buffer.get_stream(buf, "position"), buffer.get_stream(buf, "texcoord0")
+    local U = s.ppm
+    for i = 0, n - 1 do
+        local o = i * stride
+        pos[i * 3 + 1] = list[o + 1] * U - 512
+        pos[i * 3 + 2] = list[o + 2] * U - 512
+        tc[i * 2 + 1] = stride == 3 and list[o + 3] or 0
+    end
+    resource.set_buffer(go.get("#" .. id, "vertices"), buf)
+end
+
+-- The fog shade nearest this render moment: the last tick's end, this tick's middle or its end.
+local function fog_at(alpha)
+    local views = s.frame.views
+    if alpha < .25 then return s.fog_before end
+    if alpha < .75 then return views[math.floor(#views / 2) + 1].f end
+    return views[#views].f
+end
+
+-- lab.js's player view looks for the render script (fx/composite.fp), in window pixels.
+local OFF = {on = false}
+local function send_fx(alpha, anchor)
+    if not s.fps then
+        msg.post("@render:", "braid_fx", OFF)
+        return
+    end
+    local fog = fog_at(alpha)
+    if fog ~= s.fog_shown then
+        s.fog_shown = fog
+        fill_mesh("fogv", fog and fog.v, 2)
+        fill_mesh("fogp", fog and fog.p, 2)
+        fill_mesh("fogt", fog and fog.t, 3)
+    end
+    local _, _, fz, ox, oy = window_fit()
+    local vp = s.view_ppm
+    local ppm = vp * fz
+    local eye = vmath.vector3(ox, oy, 0) + anchor * fz
+    -- Window px to world metres: undo the fit, the anchor, the turn and the zoom (view's transform).
+    local co, si = math.cos(s.camrot), math.sin(s.camrot)
+    local k = 1 / ppm
+    local qx, qy = -ox / fz - anchor.x, -oy / fz - anchor.y
+    local bx = (s.cx + (co * qx + si * qy) / s.zoom) / s.ppm
+    local bz = (s.cy + (-si * qx + co * qy) / s.zoom) / s.ppm
+    local d = fog and fog.d
+    local feather = clamp(1.2 * vp, 6, 18) -- lab.js featherPx
+    msg.post("@render:", "braid_fx", {
+        on = true,
+        inside = fog and fog.v and #fog.v > 0 or false,
+        eye = vmath.vector4(eye.x, eye.y, ppm, clamp(4 * vp, 18, 56) * fz),
+        cone = vmath.vector4(math.cos(math.rad(80)), math.sin(math.rad(80)), 112 * ppm, 2.5 * ppm),
+        w2a = vmath.vector4(k * co, k * si, -k * si, k * co),
+        w2b = vmath.vector4(bx, bz, fog and 1 or 0, feather * 1.55 * fz),
+        dug = d and vmath.vector4(d[1], d[2], d[3], d[4]) or vmath.vector4(),
+        dug2 = d and vmath.vector4(d[5] or 0, d[6] or 0, feather / vp, 0) or vmath.vector4(0, 0, 1, 0)
+    })
 end
 
 local function draw(self, alpha)
@@ -259,6 +339,7 @@ local function draw(self, alpha)
     go.set_rotation(vmath.quat_rotation_z(s.camrot))
     local c = vmath.rotate(vmath.quat_rotation_z(s.camrot), vmath.vector3(s.cx - 512, s.cy - 512, 0))
     go.set_position(anchor - c * s.zoom)
+    send_fx(alpha, anchor)
 end
 
 function update(self, dt)

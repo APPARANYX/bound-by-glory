@@ -20,6 +20,7 @@ function bundle(opts, { sheets, atlases } = {}) {
     'landscapes',
     'world',
     'presentation',
+    'fog',
     'atlas'
   ];
   // Give the UMD modules a private global instead of writing into the host page.
@@ -29,7 +30,7 @@ function bundle(opts, { sheets, atlases } = {}) {
     // ready (the game loads the PNG itself when the frame first shows).
     'function Image(){this.complete=true;this.naturalWidth=1;}\n' +
     order.map(f => local('../../braid/' + f + '.js')).join('\n;\n') +
-    '\n;const BraidWorld=globalThis.BraidWorld,BraidPresentation=globalThis.BraidPresentation,BraidAtlas=globalThis.BraidAtlas,BraidRunGesture=globalThis.BraidRunGesture;\n' +
+    '\n;const BraidWorld=globalThis.BraidWorld,BraidPresentation=globalThis.BraidPresentation,BraidAtlas=globalThis.BraidAtlas,BraidRunGesture=globalThis.BraidRunGesture,BraidFog=globalThis.BraidFog;\n' +
     (sheets
       ? 'const SHEETS=' +
         JSON.stringify(sheets.map(e => e.book + '/' + e.file)) +

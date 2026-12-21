@@ -1,0 +1,173 @@
+-- The live BRAID battle's render: the world (fixed-fit to 1024 x 1024 like the default render), then, in the
+-- player view, lab.js's looks over it as one screen pass (fx/composite.fp): the fog shade from a mask the
+-- shade's triangles fill by winding (the Lab's nonzero fill, in the stencil), the hole he is down in and the
+-- blurred, greying ground outside his focus cone. Then the HUD. view.script sends "braid_fx" every frame.
+local SIZE = 1024
+
+local function target(name, w, h, stencil)
+    local params = {
+        [graphics.BUFFER_TYPE_COLOR0_BIT] = {
+            format = graphics.TEXTURE_FORMAT_RGBA, width = w, height = h,
+            min_filter = graphics.TEXTURE_FILTER_LINEAR, mag_filter = graphics.TEXTURE_FILTER_LINEAR,
+            u_wrap = graphics.TEXTURE_WRAP_CLAMP_TO_EDGE, v_wrap = graphics.TEXTURE_WRAP_CLAMP_TO_EDGE
+        }
+    }
+    if stencil then
+        params[graphics.BUFFER_TYPE_STENCIL_BIT] = {format = graphics.TEXTURE_FORMAT_STENCIL, width = w, height = h}
+    end
+    return render.render_target(name, params)
+end
+
+function init(self)
+    self.tile = render.predicate({"tile"})
+    self.gui = render.predicate({"gui"})
+    self.text = render.predicate({"debug_text"})
+    self.fogv = render.predicate({"fogv"})
+    self.fogp = render.predicate({"fogp"})
+    self.fogt = render.predicate({"fogt"})
+    self.quad = render.predicate({"post"})
+    self.cb = render.constant_buffer()
+    self.fill = render.constant_buffer()
+    self.fx = {on = false}
+    self.clear = {[graphics.BUFFER_TYPE_COLOR0_BIT] = vmath.vector4(0.07, 0.08, 0.06, 1)}
+end
+
+local function sizes(self)
+    local w, h = render.get_window_width(), render.get_window_height()
+    if w == self.w and h == self.h then return end
+    self.w, self.h = w, h
+    local qw, qh = math.max(1, math.ceil(w / 4)), math.max(1, math.ceil(h / 4))
+    if not self.scene then
+        self.scene = target("scene", w, h)
+        self.small = target("small", qw, qh)
+        self.mask = target("mask", qw, qh, true)
+    else
+        render.set_render_target_size(self.scene, w, h)
+        render.set_render_target_size(self.small, qw, qh)
+        render.set_render_target_size(self.mask, qw, qh)
+    end
+end
+
+-- The default render's fixed-fit projection: all of 1024 x 1024 shows, centred, the rest of the window extra.
+local function world_proj(w, h)
+    local zoom = math.min(w / SIZE, h / SIZE)
+    local pw, ph = w / zoom, h / zoom
+    local left, bottom = -(pw - SIZE) / 2, -(ph - SIZE) / 2
+    return vmath.matrix4_orthographic(left, left + pw, bottom, bottom + ph, -1, 1)
+end
+
+-- The stencil counts the fans by winding: up for one way round, down for the other.
+local function winding(pred, view_proj)
+    render.set_color_mask(false, false, false, false)
+    render.enable_state(graphics.STATE_STENCIL_TEST)
+    render.set_stencil_mask(0xff)
+    render.set_stencil_func(graphics.COMPARE_FUNC_ALWAYS, 0, 0xff)
+    render.enable_state(graphics.STATE_CULL_FACE)
+    render.set_cull_face(graphics.FACE_TYPE_BACK)
+    render.set_stencil_op(graphics.STENCIL_OP_KEEP, graphics.STENCIL_OP_KEEP, graphics.STENCIL_OP_INCR_WRAP)
+    render.draw(pred, view_proj)
+    render.set_cull_face(graphics.FACE_TYPE_FRONT)
+    render.set_stencil_op(graphics.STENCIL_OP_KEEP, graphics.STENCIL_OP_KEEP, graphics.STENCIL_OP_DECR_WRAP)
+    render.draw(pred, view_proj)
+    render.disable_state(graphics.STATE_CULL_FACE)
+    render.set_color_mask(true, true, true, true)
+end
+-- Paint value where the count is not zero, clearing the count as it goes.
+local function fill_counted(self, value)
+    render.set_stencil_func(graphics.COMPARE_FUNC_NOTEQUAL, 0, 0xff)
+    render.set_stencil_op(graphics.STENCIL_OP_ZERO, graphics.STENCIL_OP_ZERO, graphics.STENCIL_OP_ZERO)
+    self.fill.fill = vmath.vector4(value, value, value, 1)
+    render.enable_material("fill")
+    render.draw(self.quad, {constants = self.fill})
+    render.disable_material()
+    render.disable_state(graphics.STATE_STENCIL_TEST)
+end
+
+function update(self)
+    sizes(self)
+    local w, h = self.w, self.h
+    local proj = world_proj(w, h)
+    local identity = vmath.matrix4()
+    local world = {frustum = proj}
+    render.set_depth_mask(false)
+    render.disable_state(graphics.STATE_DEPTH_TEST)
+    render.disable_state(graphics.STATE_STENCIL_TEST)
+    render.disable_state(graphics.STATE_CULL_FACE)
+
+    -- The world.
+    render.set_render_target(self.scene)
+    render.set_viewport(0, 0, w, h)
+    render.clear(self.clear)
+    render.set_view(identity)
+    render.set_projection(proj)
+    render.enable_state(graphics.STATE_BLEND)
+    render.set_blend_func(graphics.BLEND_FACTOR_SRC_ALPHA, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+    render.draw(self.tile, world)
+    render.disable_state(graphics.STATE_BLEND)
+
+    local fx = self.fx
+    if fx.on then
+        -- The quarter-size scene for the blurs.
+        render.set_render_target(self.small)
+        render.set_viewport(0, 0, math.ceil(w / 4), math.ceil(h / 4))
+        render.enable_texture("scene", self.scene, graphics.BUFFER_TYPE_COLOR0_BIT)
+        render.enable_material("down")
+        render.draw(self.quad)
+        render.disable_material()
+        render.disable_texture("scene")
+
+        -- The fog shade's mask (lab.js drawFogShade): in a room all is dark but what he sees (v); the
+        -- shadows and shades less the rooms he sees into (p), by winding; the short shades fade (t).
+        render.set_render_target(self.mask)
+        render.set_viewport(0, 0, math.ceil(w / 4), math.ceil(h / 4))
+        local inside = fx.inside and 1 or 0
+        render.set_stencil_mask(0xff)
+        render.clear({[graphics.BUFFER_TYPE_COLOR0_BIT] = vmath.vector4(inside, inside, inside, 1),
+            [graphics.BUFFER_TYPE_STENCIL_BIT] = 0})
+        render.set_view(identity)
+        render.set_projection(proj)
+        if fx.inside then
+            winding(self.fogv, {})
+            fill_counted(self, 0)
+        end
+        winding(self.fogp, {})
+        fill_counted(self, 1)
+        render.enable_state(graphics.STATE_BLEND)
+        render.set_blend_func(graphics.BLEND_FACTOR_ONE, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+        render.draw(self.fogt)
+        render.disable_state(graphics.STATE_BLEND)
+    end
+
+    -- On screen: the world, with the player view's looks.
+    render.set_render_target(render.RENDER_TARGET_DEFAULT)
+    render.set_viewport(0, 0, w, h)
+    render.clear(self.clear)
+    local cb = self.cb
+    cb.u_view = vmath.vector4(w, h, socket.gettime() % 3600, fx.on and 1 or 0)
+    if fx.on then
+        cb.u_eye, cb.u_cone, cb.u_w2a, cb.u_w2b = fx.eye, fx.cone, fx.w2a, fx.w2b
+        cb.u_dug, cb.u_dug2 = fx.dug, fx.dug2
+    end
+    render.enable_texture("scene", self.scene, graphics.BUFFER_TYPE_COLOR0_BIT)
+    render.enable_texture("small", self.small, graphics.BUFFER_TYPE_COLOR0_BIT)
+    render.enable_texture("mask", self.mask, graphics.BUFFER_TYPE_COLOR0_BIT)
+    render.draw(self.quad, {constants = cb})
+    render.disable_texture("scene")
+    render.disable_texture("small")
+    render.disable_texture("mask")
+
+    -- The HUD (the default render's GUI pass).
+    render.set_view(identity)
+    render.set_projection(vmath.matrix4_orthographic(0, w, 0, h, -1, 1))
+    render.enable_state(graphics.STATE_BLEND)
+    render.set_blend_func(graphics.BLEND_FACTOR_SRC_ALPHA, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+    render.enable_state(graphics.STATE_STENCIL_TEST)
+    render.draw(self.gui)
+    render.draw(self.text)
+    render.disable_state(graphics.STATE_STENCIL_TEST)
+    render.disable_state(graphics.STATE_BLEND)
+end
+
+function on_message(self, message_id, message)
+    if message_id == hash("braid_fx") then self.fx = message end
+end

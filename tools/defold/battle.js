@@ -120,9 +120,91 @@ function startBattle(options) {
       0
     );
   }
+  /* The fog shade and the hole he is dug into, for the player view with his eye at (ex, ez) (lab.js
+     drawFogShade, dugInHole; fog.js owns the shapes). As triangle fans in metres, for the game to fill by
+     winding (the Lab's nonzero fill): v, inside a room, what he sees of it and out of it (all else is dark);
+     p, the houses' shadows less the parts of rooms he sees into (wound the other way) and the objects' shades;
+     t, the short shades that fade along their length ([x, z, along] a corner); d, his hole. */
+  const FOG_STEP = 0.4; // metres between roomSeen's samples (the Lab's 1.5 px; finer than the feather)
+  let fogLists = null;
+  const r2 = v => Math.round(v * 100) / 100;
+  function fan(poly, out) {
+    for (let i = 1; i + 1 < poly.length; i++)
+      out.push(
+        r2(poly[0][0]),
+        r2(poly[0][1]),
+        r2(poly[i][0]),
+        r2(poly[i][1]),
+        r2(poly[i + 1][0]),
+        r2(poly[i + 1][1])
+      );
+  }
+  function signedArea(poly) {
+    let a = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i],
+        q = poly[(i + 1) % poly.length];
+      a += p[0] * q[1] - q[0] * p[1];
+    }
+    return a / 2;
+  }
+  function fogShade(m, ex, ez, reach) {
+    // lab.js: out past the screen's far corner (reach, metres, from the game) by 40 m.
+    const FOG_FAR = reach + 40;
+    const rev = b.terrain.damage ? b.terrain.damage.revision : 0;
+    if (!fogLists || fogLists.rev !== rev)
+      fogLists = {
+        rev,
+        houses: BraidFog.houses(b.terrain.features),
+        casters: BraidFog.shadeCasters(b.terrain.features)
+      };
+    const p = [],
+      t = [];
+    let v = null;
+    for (const B of fogLists.houses) {
+      if (Math.hypot(B.x - ex, B.z - ez) > reach + Math.hypot(B.hw, B.hd)) continue;
+      if (BraidFog.inRoom(B, ex, ez)) {
+        v = [];
+        // One way round, so overlapping parts of what he sees add up (their union).
+        for (const q of BraidFog.roomView(B, ex, ez, FOG_FAR, true) || [])
+          fan(signedArea(q) < 0 ? q.slice().reverse() : q, v);
+      } else {
+        for (const q of BraidFog.shadow(B, ex, ez, FOG_FAR)) fan(q, p);
+        for (const q of BraidFog.roomSeen(B, ex, ez, true, FOG_STEP)) fan(q, p);
+      }
+    }
+    const eye = b.terrain.eye ? b.terrain.eye(ex, ez, m.stance) : null;
+    for (const f of fogLists.casters) {
+      if (Math.hypot(f.x - ex, f.z - ez) > reach + (f.hw != null ? Math.hypot(f.hw, f.hd) : f.r)) continue;
+      const sh = BraidFog.shade(f, ex, ez, FOG_FAR, eye);
+      if (!sh) continue;
+      if (!sh.tail) {
+        fan(sh, p);
+        continue;
+      }
+      // Along the tail, 0 at the midline's middle to 1 at the far end (lab.js shadeTail's gradient).
+      const [a, z] = sh.tail,
+        dx = z[0] - a[0],
+        dz = z[1] - a[1],
+        L2 = dx * dx + dz * dz || 1;
+      const along = q => [q[0], q[1], ((q[0] - a[0]) * dx + (q[1] - a[1]) * dz) / L2];
+      for (let i = 1; i + 1 < sh.length; i++)
+        for (const q of [sh[0], sh[i], sh[i + 1]]) {
+          const g = along(q);
+          t.push(r2(g[0]), r2(g[1]), Math.round(g[2] * 1000) / 1000);
+        }
+    }
+    // lab.js dugInHole: lying in a foxhole or crater, or down in a trench, he sees out of it only blurred.
+    let d = null;
+    const h = b.terrain.featureAt ? b.terrain.featureAt(m.x, m.z) : null;
+    if (h && (h.type === 'foxhole' || h.type === 'crater') && m.stance === 'prone') d = [1, h.x, h.z, h.r];
+    if (h && h.type === 'trench' && (m.stance === 'prone' || m.stance === 'crouch'))
+      d = [2, h.x, h.z, h.w, h.x2, h.z2];
+    return { v, p, t, d };
+  }
   /* One render moment: the draw list (m) and, while he is played, the camera on him (c: x, z, his drawn
      facing, which points up the screen, and his heading, where his focus cone points). */
-  function view(alpha, known) {
+  function view(alpha, known, withFog) {
     const out = [];
     for (const i of b.order) {
       const u = b.bodies[i];
@@ -143,7 +225,7 @@ function startBattle(options) {
       const ps = BraidPresentation.pose(m, alpha);
       c = [ps.x, ps.z, !m.moving && ps.aimHeading != null ? ps.aimHeading : ps.heading || 0, ps.heading || 0];
     }
-    return { m: out, c };
+    return { m: out, c, f: m && withFog ? fogShade(m, c[0], c[1], withFog) : null };
   }
 
   function frame(input) {
@@ -231,7 +313,12 @@ function startBattle(options) {
     if (t) data.toast = t;
     if (input.views > 0) {
       data.views = [];
-      for (let k = 0; k <= input.views; k++) data.views.push(view(k / input.views, known));
+      // The fog shade (input.fog: how far the screen reaches from his eye, metres) at the middle and last
+      // moments; the game draws the nearer one (lab.js draws it from his eye every frame).
+      for (let k = 0; k <= input.views; k++)
+        data.views.push(
+          view(k / input.views, known, (k === input.views || 2 * k === input.views) && input.fog)
+        );
     }
     return data;
   }

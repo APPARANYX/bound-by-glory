@@ -10,7 +10,7 @@ custom_resources = /data
 
 [bootstrap]
 main_collection = /main.collectionc
-
+${live ? 'render = /fx/braid.renderc\n' : ''}
 [display]
 width = 1024
 height = 1024
@@ -156,6 +156,51 @@ ${instances.join('\n')}
 
 /* Live: the men are made at run time (a factory sprite each for body and shadow), their sheets loaded as the
    Lab picks them, so the scene holds only the map, the view and the HUD. */
+/* The player view's looks (fx/): the render script, its materials and the meshes' starting buffers. The fog
+   meshes are in world space under the view; the quad is already in clip space. */
+function fx(write, quote) {
+  const dir = path.join(__dirname, 'fx');
+  for (const f of fs.readdirSync(dir)) write('fx/' + f, fs.readFileSync(path.join(dir, f)));
+  write(
+    'fx/braid.render',
+    'script: "/fx/braid.render_script"\n' +
+      ['down', 'fill'].map(m => `materials { name: "${m}" material: "/fx/${m}.material" }\n`).join('')
+  );
+  const sampler = name =>
+    `samplers { name: "${name}" wrap_u: WRAP_MODE_CLAMP_TO_EDGE wrap_v: WRAP_MODE_CLAMP_TO_EDGE filter_min: FILTER_MODE_MIN_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n`;
+  const user = name =>
+    `fragment_constants { name: "${name}" type: CONSTANT_TYPE_USER value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 } }\n`;
+  for (const id of ['fogv', 'fogp', 'fogt'])
+    write(
+      `fx/${id}.material`,
+      `name: "${id}"\ntags: "${id}"\nvertex_program: "/fx/fog.vp"\nfragment_program: "/fx/fog.fp"\nvertex_space: VERTEX_SPACE_WORLD\nvertex_constants { name: "view_proj" type: CONSTANT_TYPE_VIEWPROJ }\n`
+    );
+  const quadMaterial = (name, fp, extra) =>
+    `name: "${name}"\ntags: "post"\nvertex_program: "/fx/quad.vp"\nfragment_program: "/fx/${fp}"\nvertex_space: VERTEX_SPACE_LOCAL\n${extra}`;
+  write(
+    'fx/post.material',
+    quadMaterial(
+      'post',
+      'composite.fp',
+      ['u_view', 'u_eye', 'u_cone', 'u_w2a', 'u_w2b', 'u_dug', 'u_dug2'].map(user).join('') +
+        ['scene', 'small', 'mask'].map(sampler).join('')
+    )
+  );
+  write('fx/down.material', quadMaterial('down', 'down.fp', sampler('scene')));
+  write('fx/fill.material', quadMaterial('fill', 'fill.fp', user('fill')));
+  const buffer = (pos, uv) =>
+    JSON.stringify([
+      { name: 'position', type: 'float32', count: 3, data: pos },
+      { name: 'texcoord0', type: 'float32', count: 2, data: uv }
+    ]);
+  for (const id of ['fogv', 'fogp', 'fogt'])
+    write(`fx/${id}.buffer`, buffer(new Array(9).fill(0), new Array(6).fill(0)));
+  write(
+    'fx/post.buffer',
+    buffer([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0], [0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1])
+  );
+}
+
 function liveScene(write, world) {
   const quote = text => JSON.stringify(text);
   const sprite = atlas =>
@@ -177,9 +222,19 @@ function liveScene(write, world) {
     'components { id: "view" component: "/view.script" }\n' +
       'components { id: "hud" component: "/hud.gui" }\n' +
       `embedded_components { id: "men" type: "factory" data: ${quote('prototype: "/man.go"\n')} }\n` +
-      `embedded_components { id: "flashes" type: "factory" data: ${quote('prototype: "/flash.go"\n')} }\n`
+      `embedded_components { id: "flashes" type: "factory" data: ${quote('prototype: "/flash.go"\n')} }\n` +
+      // The fog shade's triangles (filled each frame by view.script) and the screen pass's quad.
+      ['fogv', 'fogp', 'fogt', 'post']
+        .map(
+          id =>
+            `embedded_components { id: "${id}" type: "mesh" data: ${quote(
+              `material: "/fx/${id}.material"\nvertices: "/fx/${id}.buffer"\nprimitive_type: PRIMITIVE_TRIANGLES\nposition_stream: "position"\nnormal_stream: ""\n`
+            )} }\n`
+        )
+        .join('')
   );
   write('terrain.go', 'components { id: "ground" component: "/terrain.sprite" }\n');
+  fx(write, quote);
   const scale = 1024 / world.pixels;
   write(
     'main.collection',

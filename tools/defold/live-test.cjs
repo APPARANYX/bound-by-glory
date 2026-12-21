@@ -48,8 +48,9 @@ const controls = [],
   snapshots = [];
 let thrown = false;
 const drawn = new Set();
+let fogTriangles = 0;
 for (let i = 0; i < 120; i++) {
-  const input = { pl: controlsAt(i), views: i % 10 ? 0 : 2 };
+  const input = { pl: controlsAt(i), views: i % 10 ? 0 : 2, fog: i % 10 ? 0 : 120 };
   controls.push(input);
   sourcePlayer.step(JSON.parse(JSON.stringify(input.pl)), source.dt);
   source.step();
@@ -64,8 +65,14 @@ for (let i = 0; i < 120; i++) {
   // The draw lists: every man drawn has a baked sheet and a frame inside it (atlas.js picks both).
   if (input.views) {
     assert.equal(f.views.length, 3);
-    for (const v of f.views) {
+    for (const [k, v] of f.views.entries()) {
       if (i < 65) assert.ok(v.c && v.c.length === 4, 'camera on the played man');
+      // The fog shade at the middle and last moments while he is played: fans of finite metres.
+      if (i < 65 && k > 0) {
+        assert.ok(v.f && v.f.p.length % 6 === 0 && v.f.t.length % 9 === 0, 'fog shade tick ' + i);
+        assert.ok([...v.f.p, ...v.f.t].every(Number.isFinite));
+        fogTriangles += v.f.p.length / 6 + v.f.t.length / 9;
+      } else assert.equal(v.f, null);
       for (const e of v.m) {
         const sh = sheets[e[4] - 1];
         assert.ok(sh, 'no sheet for man ' + e[0] + ' tick ' + i);
@@ -99,6 +106,8 @@ assert.ok(
 assert.ok(source.stats.grenadesThrown > 0, 'a grenade thrown');
 assert.ok(source.stats.shots > 0 && source.stats.explosions > 0);
 assert.ok(drawn.size >= 4 && drawn.has('aim'), 'clips drawn: ' + [...drawn]);
+assert.ok(fogTriangles > 0, 'the fog shade has shapes');
+console.log('Fog shade:', fogTriangles, 'triangles over the played ticks');
 console.log('Draw lists: every man on a baked sheet, clips', [...drawn].sort().join(' '));
 console.log(
   'Source vs exported JS: 120 matching ticks,',
