@@ -89,9 +89,9 @@ check('1 deg down: lands short, on the ground (Garand standing ~83 m)', () => {
   assert.ok(r.d < 120, r.d.toFixed(1));
   return r.d.toFixed(1) + ' m';
 });
-check('prone, level: the prone table distance (196 m) at most', () => {
+check('prone, level: the prone table distance (196 m), within 3 m (one drag per weapon)', () => {
   const r = fire({}, 0, 2);
-  assert.ok(Math.abs(r.d - 196) < 2 && r.fx.ground, r.d.toFixed(1));
+  assert.ok(Math.abs(r.d - 196) < 3 && r.fx.ground, r.d.toFixed(1));
   return r.d.toFixed(1) + ' m';
 });
 check("table: every weapon and stance at level elevation matches Ivan's numbers", () => {
@@ -107,7 +107,8 @@ check("table: every weapon and stance at level elevation matches Ivan's numbers"
   };
   for (const m in T)
     ['stand', 'crouch', 'prone'].forEach((s, i) =>
-      assert.ok(Math.abs(Weapons.groundHit(m, s, 0) - T[m][i]) < 0.01, m + ' ' + s)
+      // standing exact (drag is solved from it); crouch and prone within 3 m (one drag per weapon, Kit 7899587201)
+      assert.ok(Math.abs(Weapons.groundHit(m, s, 0) - T[m][i]) < (i ? 3 : 0.01), m + ' ' + s)
     );
 });
 check('elevation is clamped to +-45 deg and raises the ground hit', () => {
@@ -117,14 +118,16 @@ check('elevation is clamped to +-45 deg and raises the ground hit', () => {
     Weapons.groundHit('m1-garand', 'stand', deg(45))
   );
 });
-check('drag: calibrated from the level shot per weapon and stance, then reused at every angle', () => {
+check('drag: one k per weapon from its standing level shot, reused at every stance and angle', () => {
   const T = Weapons.GROUND;
   for (const m in T)
     ['stand', 'crouch', 'prone'].forEach((s, i) => {
       const k = Weapons.dragFor(m, s);
       assert.ok(k >= 0 && k < 0.02, m + ' ' + s + ' k ' + k);
-      // the level shot from the table's bore lands on the table (drag was solved from it)
-      assert.ok(Math.abs(Weapons.groundHit(m, s, 0) - T[m][i]) < 0.01, m + ' ' + s);
+      // one bullet, one drag: the same k whatever the stance
+      assert.ok(k === Weapons.dragFor(m, 'stand'), m + ' ' + s + ' k differs from standing');
+      // the level shot lands on the table: standing exact, crouch and prone within 3 m
+      assert.ok(Math.abs(Weapons.groundHit(m, s, 0) - T[m][i]) < (i ? 3 : 0.01), m + ' ' + s);
       // a raised round carries further, never short; and drag keeps it under the level distance's tangent drop curve
       let last = Weapons.groundHit(m, s, 0);
       for (const d of [0.25, 0.5, 1, 2, 5, 10, 30, 45]) {
