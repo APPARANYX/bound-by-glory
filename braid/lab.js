@@ -321,6 +321,14 @@
        only: the battle does not slow him or tire him as a trench does.
        ?holeLook=0: off. */
     HOLE_LOOK = !/[?&]holeLook=(0|false|off)(&|$)/i.test(location.search),
+    /* markCull (Ivan 2026-12-19, end-of-battle lag): blood, drips, scorch and the dead off the screen are not
+       drawn, and drips past their 90 s soak are not walked at all. Marks pile up (world.js MAX_MARKS 900) and
+       were all drawn every frame, map view included. ?markCull=0: every mark and corpse drawn every frame. */
+    MARK_CULL = !/[?&]markCull=(0|false|off)(&|$)/i.test(location.search),
+    /* seenOnce (same ask): in the player view a mark or a dead man, once he has seen it, stays seen (they do
+       not move), and one he has not seen yet is looked at once a world tick, not every frame.
+       ?seenOnce=0: a line-of-sight check for each of them every frame, as before. */
+    SEEN_ONCE = !/[?&]seenOnce=(0|false|off)(&|$)/i.test(location.search),
     /* playerHud (#905 punch list, 2026-12-17): a compact HUD that the eye
        button never hides: weapon slots with rounds and grenades, stance,
        health, fog-of-war status and the battle timer. The eye button then
@@ -955,6 +963,25 @@
      (their age then), dimmed while he cannot see them, also after the
      world has dropped them (its 900-mark cap), until he looks at the spot
      again and they are not there (Kit 7680245029: memory, not truth). */
+  // markCull: is this spot (and reach rm metres round it) off the screen?
+  function offView(x, z, rm) {
+    var p = xy(x, z),
+      edge = 40 + rm * scale;
+    return p[0] < -edge || p[0] > VW + edge || p[1] < -edge || p[1] > VH + edge;
+  }
+  /* seenOnce: what the played man has seen of the things that never move (marks, the dead). true once seen;
+     otherwise the battle time he last looked, so he looks once a tick. A new battle or man starts it afresh. */
+  var seenOnce = null;
+  function seenOnceSees(b, o, x, z, stance) {
+    if (!seenOnce || seenOnce.b !== b || seenOnce.who !== fps.m.id)
+      seenOnce = { b: b, who: fps.m.id, at: new WeakMap() };
+    var v = seenOnce.at.get(o);
+    if (v === true) return true;
+    if (v === b.time) return false;
+    var yes = fpsSees(x, z, stance);
+    seenOnce.at.set(o, yes ? true : b.time);
+    return yes;
+  }
   function drawMarks(b) {
     var marks = b.marks || [],
       mem = fps && FOG_MEMORY && memo ? memo : null;
@@ -963,7 +990,12 @@
       var m = marks[k],
         e = mem ? mem.marks.get(m) : null;
       if (e) e.live = mem.frame;
-      if (fps && !fpsSees(m.x, m.z, m.kind === 'scorch' ? 'crouch' : 'prone')) continue;
+      if (MARK_CULL) {
+        if (m.kind === 'drip' && b.time - m.t >= 90) continue; // soaked in: nothing left to draw
+        if (offView(m.x, m.z, Math.max(m.r || 0, 3 * (m.s || 1)))) continue;
+      }
+      var mst = m.kind === 'scorch' ? 'crouch' : 'prone';
+      if (fps && !(SEEN_ONCE ? seenOnceSees(b, m, m.x, m.z, mst) : fpsSees(m.x, m.z, mst))) continue;
       if (mem) {
         if (!e) mem.marks.set(m, (e = {}));
         e.seenT = b.time;
@@ -1895,8 +1927,10 @@
         continue;
       }
       if (mem) remember(b, mem, who);
-      if (!who.alive) deadList.push({ body: who, p: xy(who.x, who.z) });
-      else {
+      if (!who.alive) {
+        // markCull: a dead man off the screen is not drawn (nor his shadow).
+        if (!(MARK_CULL && offView(who.x, who.z, 2))) deadList.push({ body: who, p: xy(who.x, who.z) });
+      } else {
         var ps = BraidPresentation.pose(who, alpha);
         if (HOLE_LOOK) holeLook(b, who, ps);
         liveList.push({ body: who, pose: ps, p: xy(ps.x, ps.z), made: madeOut(mem, who) });
@@ -2082,6 +2116,11 @@
     TRACER_STEP = !/[?&]tracerStep=(0|false|off)(&|$)/i.test(location.search),
     TRACER_UNSEEN = !/[?&]tracerUnseen=(0|false|off)(&|$)/i.test(location.search),
     TRACER_FINE = !/[?&]tracerFine=(0|false|off)(&|$)/i.test(location.search),
+    /* tracerZoom (Ivan 2026-12-19): zoomed out past the point where a man is drawn at his true 2.6 m (sprites.js
+       FLOOR_PX 11 px), the streak, its width and the ground puff shrink with the zoom instead of keeping their
+       close-up pixel size (streak at least 6 px, width at least 0.6 of its own). ?tracerZoom=0: fixed sizes. */
+    TRACER_ZOOM = !/[?&]tracerZoom=(0|false|off)(&|$)/i.test(location.search),
+    TRACER_TRUE_PPM = 11 / 2.6,
     flying = [],
     puffs = [],
     tracerSeen = typeof WeakSet === 'function' ? new WeakSet() : null,
@@ -2181,7 +2220,10 @@
     ctx.setTransform(RATIO, 0, 0, RATIO, 0, 0);
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
-    var keep = [];
+    var keep = [],
+      zf = TRACER_ZOOM ? Math.min(1, scale / TRACER_TRUE_PPM) : 1, // tracerZoom: 1 close in, less zoomed out
+      tMin = TRACER_ZOOM ? Math.max(6, 26 * zf) : 26,
+      tMax = TRACER_ZOOM ? Math.max(tMin, 160 * zf) : 160;
     for (var k = 0; k < flying.length; k++) {
       var t = flying[k];
       if (t.t0 == null) t.t0 = now; // tracerStep: its flight starts on the frame that first draws it
@@ -2196,12 +2238,12 @@
         c = toScreen(t.x1, t.z1),
         f = t.u0 + (t.u1 - t.u0) * p,
         len = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1,
-        tail = Math.min(f * len, Math.max(26, Math.min(160, len * 0.22))),
+        tail = Math.min(f * len, Math.max(tMin, Math.min(tMax, len * 0.22))),
         hx = a[0] + (c[0] - a[0]) * f,
         hy = a[1] + (c[1] - a[1]) * f,
         tx = hx - ((c[0] - a[0]) / len) * tail,
         ty = hy - ((c[1] - a[1]) / len) * tail,
-        w = TRACER_FINE ? 1.4 : Math.max(1.2, Math.min(2.2, scale * 0.06)),
+        w = (TRACER_FINE ? 1.4 : Math.max(1.2, Math.min(2.2, scale * 0.06))) * Math.max(0.6, zf),
         warm = t.side === 0 ? '255,214,140' : '255,180,120';
       if (TRACER_FINE && Math.hypot(hx - tx, hy - ty) < 3) continue; // not yet a stroke: no round-cap blob
       var g = ctx.createLinearGradient(tx, ty, hx, hy);
@@ -2229,7 +2271,7 @@
       if (q >= 1 || q < 0) continue;
       keepP.push(pf);
       var sp = toScreen(pf.x, pf.z),
-        rr = Math.max(2.5, 0.35 * scale) * (0.5 + q);
+        rr = Math.max(2.5 * Math.max(0.4, zf), 0.35 * scale) * (0.5 + q);
       if (sp[0] < -20 || sp[0] > VW + 20 || sp[1] < -20 || sp[1] > VH + 20) continue;
       ctx.fillStyle =
         (pf.kind === 'wall' ? 'rgba(170,160,145,' : 'rgba(132,110,78,') + (0.6 * (1 - q)).toFixed(3) + ')';
@@ -2415,6 +2457,8 @@
     var m = fps.m,
       yes;
     if (o === m) yes = true;
+    else if (!o.alive && SEEN_ONCE)
+      yes = seenOnceSees(fps.b, o, o.x, o.z, 'prone'); // seenOnce: the dead lie still
     else if (!o.alive || o.downed) yes = fpsSees(o.x, o.z, 'prone');
     else if (o.side !== m.side) yes = !!(m.visible && m.visible.has(o.idx));
     else yes = Math.hypot(o.x - m.x, o.z - m.z) < FRIEND_HEARD || fpsSees(o.x, o.z, o.stance);
