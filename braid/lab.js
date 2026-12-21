@@ -982,14 +982,171 @@
     seenOnce.at.set(o, yes ? true : b.time);
     return yes;
   }
+  /* groundBake: per battle, two layers of tiles (marks; the dead with their shadows), and what is in them. */
+  var bake = null,
+    bakeCount = 0, // items baked so far (hitchLog reads it)
+    bakeTileUps = 0; // bake tiles drawn after new paint, so re-uploaded under Pixi (hitchLog)
+  function bakeNow(b) {
+    if (!GROUND_BAKE || fps || scale > BAKE_MAX_PPM) return null;
+    if (bake && bake.b !== b) freeBake(bake); // a new battle: the old tiles' canvases and textures go
+    if (!bake || bake.b !== b)
+      bake = {
+        b: b,
+        marks: Object.create(null),
+        dead: Object.create(null),
+        done: new WeakSet(),
+        budget: 0,
+        at: Object.create(null), // bakeSmooth: when each tile last took paint (performance.now)
+        tile: null,
+        until: 0
+      };
+    /* Under Pixi the baked men are KTX2 sheets that only the WebGL context can draw: a dead man cannot be painted
+       onto a 2D tile there, so he stays live (Ivan's phone froze, #1073 7878092165). */
+    bake.gl = !!ctx.braidGL;
+    return bake;
+  }
+  function freeBake(bk) {
+    [bk.marks, bk.dead].forEach(function (layer) {
+      for (var key in layer) {
+        if (typeof BraidGL !== 'undefined' && BraidGL.release) BraidGL.release(layer[key].c);
+        layer[key].c.width = layer[key].c.height = 0;
+      }
+    });
+  }
+  // Paint into every tile of the layer that the square of reach rm round (x, z) touches.
+  function bakeInto(layer, x, z, rm, paint) {
+    var T = BAKE_TILE_M,
+      px = T * BAKE_PPM;
+    for (var tx = Math.floor((x - rm) / T); tx <= Math.floor((x + rm) / T); tx++)
+      for (var tz = Math.floor((z - rm) / T); tz <= Math.floor((z + rm) / T); tz++) {
+        var key = tx + ',' + tz,
+          t = layer[key];
+        if (!t) {
+          var c = document.createElement('canvas');
+          c.width = c.height = px;
+          t = layer[key] = { c: c, g: c.getContext('2d'), x0: tx * T, z1: (tz + 1) * T };
+        }
+        paint(t.g, (x - t.x0) * BAKE_PPM, (t.z1 - z) * BAKE_PPM);
+        t.dirty = true;
+      }
+  }
+  /* bakeSmooth: may this frame paint something at (x, z) into the layer? One tile a frame, BAKE_MS of painting,
+     and each tile at most once every BAKE_TILE_GAP_MS. */
+  function bakeSlot(bk, layer, x, z) {
+    if (!BAKE_SMOOTH) return true;
+    var key =
+        (layer === bk.marks ? 'm' : 'd') + Math.floor(x / BAKE_TILE_M) + ',' + Math.floor(z / BAKE_TILE_M),
+      t = performance.now();
+    if (bk.tile) return bk.tile === key && t < bk.until;
+    if (t - (bk.at[key] || -1e9) < BAKE_TILE_GAP_MS) return false;
+    bk.tile = key;
+    bk.at[key] = t;
+    bk.until = t + BAKE_MS;
+    return true;
+  }
+  function drawBaked(layer) {
+    var T = BAKE_TILE_M;
+    for (var key in layer) {
+      var t = layer[key],
+        a = xy(t.x0, t.z1),
+        w = T * scale;
+      if (a[0] > VW || a[1] > VH || a[0] + w < 0 || a[1] + w < 0) continue;
+      if (t.dirty) {
+        t.dirty = false;
+        bakeTileUps++; // its texture goes up again with this draw (hitchLog)
+      }
+      ctx.drawImage(t.c, a[0], a[1], w, w);
+    }
+  }
+  // A settled mark into the marks layer (true: it is there now, or soaked away to nothing).
+  function bakeMark(bk, m, now) {
+    if (bk.done.has(m)) return true;
+    if (bk.marksOff) return false;
+    var age = now - m.t;
+    if (age < BAKE_MARK_AGE || bk.budget <= 0) return false;
+    if (m.kind === 'drip') {
+      bk.done.add(m);
+      return true; // soaked in: nothing left to paint
+    }
+    if (!bakeSlot(bk, bk.marks, m.x, m.z)) return false;
+    bk.budget--;
+    bk.done.add(m);
+    bakeCount++;
+    var ss = scale,
+      sc = ctx;
+    scale = BAKE_PPM;
+    try {
+      bakeInto(bk.marks, m.x, m.z, Math.max(m.r || 0, 3 * (m.s || 1)) + 1, function (g, x, y) {
+        ctx = g;
+        drawMark(m, age, [x, y]);
+      });
+    } catch (err) {
+      // A paint that fails must not stop the frame loop: marks go back to live drawing for this battle.
+      bk.marksOff = true;
+      bk.done.delete(m);
+      if (typeof console !== 'undefined') console.warn('groundBake: marks off', err);
+      return false;
+    } finally {
+      scale = ss;
+      ctx = sc;
+    }
+    return true;
+  }
+  var bakeShade = null; // groundBake: one dead man's shadow, solid, before it goes on a tile at 0.37
+  function bakeDead(bk, who, now) {
+    if (bk.done.has(who)) return true;
+    if (bk.gl || bk.deadOff) return false;
+    if (now - (who.diedAt || 0) < BAKE_DEAD_AGE || bk.budget <= 0) return false;
+    if (typeof BraidAtlas !== 'undefined' && BraidAtlas.on && !BraidAtlas.ready()) return false; // not a stand-in figure
+    if (!bakeSlot(bk, bk.dead, who.x, who.z)) return false;
+    bk.budget--;
+    bk.done.add(who);
+    bakeCount++;
+    var R = 8,
+      S = Math.ceil(2 * R * BAKE_PPM);
+    if (!bakeShade) {
+      bakeShade = document.createElement('canvas');
+      bakeShade.width = bakeShade.height = S;
+    }
+    var sg = bakeShade.getContext('2d');
+    try {
+      sg.setTransform(1, 0, 0, 1, 0, 0);
+      sg.clearRect(0, 0, S, S);
+      BraidSprites.setShadowLayer(true);
+      BraidSprites.drawCorpse(sg, who, S / 2, S / 2, BAKE_PPM, now, 'shadow');
+      BraidSprites.setShadowLayer(false);
+      bakeInto(bk.dead, who.x, who.z, R, function (g, x, y) {
+        g.save();
+        g.globalAlpha = 0.37;
+        g.drawImage(bakeShade, x - S / 2, y - S / 2);
+        g.restore();
+        BraidSprites.drawCorpse(g, who, x, y, BAKE_PPM, now, 'body');
+      });
+    } catch (err) {
+      // As for marks: the dead go back to live drawing for this battle, and the frame goes on.
+      BraidSprites.setShadowLayer(false);
+      bk.deadOff = true;
+      bk.done.delete(who);
+      if (typeof console !== 'undefined') console.warn('groundBake: dead off', err);
+      return false;
+    }
+    return true;
+  }
   function drawMarks(b) {
     var marks = b.marks || [],
-      mem = fps && FOG_MEMORY && memo ? memo : null;
+      mem = fps && FOG_MEMORY && memo ? memo : null,
+      bk = bakeNow(b);
     ctx.globalAlpha = 1;
+    if (bk) {
+      bk.budget = BAKE_PER_FRAME;
+      bk.tile = null;
+      drawBaked(bk.marks);
+    }
     for (var k = 0; k < marks.length; k++) {
       var m = marks[k],
         e = mem ? mem.marks.get(m) : null;
       if (e) e.live = mem.frame;
+      if (bk && bakeMark(bk, m, b.time)) continue; // groundBake: drawn from its tile
       if (MARK_CULL) {
         if (m.kind === 'drip' && b.time - m.t >= 90) continue; // soaked in: nothing left to draw
         if (offView(m.x, m.z, Math.max(m.r || 0, 3 * (m.s || 1)))) continue;
@@ -1030,8 +1187,8 @@
     }
     ctx.globalAlpha = 1;
   }
-  function drawMark(m, age) {
-    var p = xy(m.x, m.z);
+  function drawMark(m, age, at) {
+    var p = at || xy(m.x, m.z); // groundBake: at is the spot on a bake tile
     if (m.kind === 'scorch') {
       var r = Math.max(4, m.r * scale),
         g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r);
@@ -1980,7 +2137,8 @@
     var alpha = state.running && !b.ended ? state.accumulator / b.dt : 1,
       deadList = [],
       liveList = [],
-      memList = [];
+      memList = [],
+      deadBake = bakeNow(b); // groundBake (map view only)
     if (mem) {
       // Battle time as drawn, between ticks: the spotting flutter runs on it (still while paused).
       var tr = b.time + alpha * b.dt;
@@ -1995,6 +2153,7 @@
       }
       if (mem) remember(b, mem, who);
       if (!who.alive) {
+        if (deadBake && bakeDead(deadBake, who, b.time)) continue; // groundBake: drawn from its tile
         // markCull: a dead man off the screen is not drawn (nor his shadow).
         if (!(MARK_CULL && offView(who.x, who.z, 2))) deadList.push({ body: who, p: xy(who.x, who.z) });
       } else {
@@ -2024,6 +2183,7 @@
       else BraidSprites.draw(ctx, rb, rb.p[0], rb.p[1], scale, false, rb.seenT, 'body');
       ctx.globalAlpha = 1;
     }
+    if (deadBake) drawBaked(deadBake.dead); // groundBake: the settled dead and their shadows
     // The dead stay where they fell, under the living.
     for (var dd = 0; dd < deadList.length; dd++)
       BraidSprites.drawCorpse(
@@ -2196,6 +2356,27 @@
     SQUAD_ICONS =
       typeof BraidSquadSymbols !== 'undefined' && !/[?&]squadIcons=(0|false|off)(&|$)/i.test(location.search),
     SQUAD_ICON_PX = 30,
+    /* groundBake (Ivan 2026-12-19): in the map view, a mark once it has settled (90 s: drips soaked in,
+       spatter at its final colour) and a dead man once he has fallen (3 s) are painted once into ground tiles
+       (BAKE_TILE_M square, BAKE_PPM px/m, made only where something lies) and drawn from there, not one by one
+       every frame. Needs trueSize (the dead are then true size at every zoom). Closer than BAKE_MAX_PPM, and in
+       the player view, everything is drawn live as before. ?groundBake=0: no tiles. */
+    GROUND_BAKE =
+      !/[?&]groundBake=(0|false|off)(&|$)/i.test(location.search) &&
+      !/[?&]trueSize=(0|false|off)(&|$)/i.test(location.search),
+    BAKE_PPM = 4,
+    BAKE_TILE_M = /[?&]bakeSmooth=(0|false|off)(&|$)/i.test(location.search) ? 160 : 80,
+    BAKE_MAX_PPM = 6,
+    BAKE_PER_FRAME = 40,
+    /* bakeSmooth (Ivan's phone, #1073 7878700513): each baked mark or man re-uploads his whole tile to the GPU on
+       the next frame it is drawn. So tiles are 80 m (320 px, a quarter of the upload of a 160 m tile), a frame
+       bakes into one tile only and for at most BAKE_MS, and a tile takes new paint at most once a second (what
+       waits is drawn live meanwhile). ?bakeSmooth=0: 160 m tiles and the count budget alone, as before. */
+    BAKE_SMOOTH = !/[?&]bakeSmooth=(0|false|off)(&|$)/i.test(location.search),
+    BAKE_MS = 2,
+    BAKE_TILE_GAP_MS = 1000,
+    BAKE_MARK_AGE = 90,
+    BAKE_DEAD_AGE = 3,
     /* iconSpread (Ivan 2026-12-19): squad icons that would overlap (squads bunched at an objective) are nudged
        apart on screen until each frame and its echelon dot stand clear, a few passes, nearest way out.
        ?iconSpread=0: each icon exactly at its squad's centre, piling up where squads bunch. */
@@ -4869,7 +5050,158 @@
     });
   }
 
+  /* frameGuard (reviewer on #1073 after Ivan's phone freeze): whatever a frame throws, the next frame is still
+     asked for, and the error is logged once, so one drawing bug cannot stop the Lab for good.
+     ?frameGuard=0: a throw ends the loop, as before. */
+  var FRAME_GUARD = !/[?&]frameGuard=(0|false|off)(&|$)/i.test(location.search),
+    frameErr = false;
   function frame(now) {
+    if (!FRAME_GUARD) {
+      frameBody(now);
+      requestAnimationFrame(frame);
+      return;
+    }
+    try {
+      frameBody(now);
+    } catch (err) {
+      if (!frameErr && typeof console !== 'undefined')
+        console.error('frameGuard: frame threw, carrying on', err);
+      frameErr = true;
+    } finally {
+      requestAnimationFrame(frame);
+    }
+  }
+  /* hitchLog (Ivan's phone, #1073 7878700513): ?hitchLog=1 notes every frame that came more than HITCH_MS after
+     the last, with what that frame did: men who died, canvas uploads to the GPU (bake tiles among them), KTX2
+     sheets that finished loading this frame or the one before (they upload on their first draw), marks or men
+     baked, sim and draw ms. A box in the corner counts slow frames by cause, so a phone needs no console;
+     window.braidHitches() gives the list. */
+  var HITCH_LOG = /[?&]hitchLog=(1|true|on)(&|$)/i.test(location.search),
+    HITCH_MS = 40,
+    hitch = HITCH_LOG
+      ? { list: [], last: 0, prev: null, dead: 0, ktxAt: -9, n: 0, box: null, shownAt: 0 }
+      : null;
+  function deadCount(b) {
+    var n = 0;
+    for (var id in b.bodies) if (!b.bodies[id].alive) n++;
+    return n;
+  }
+  function hitchNote(now, simMs, drawMs) {
+    var b = battle(),
+      c = typeof BraidGL !== 'undefined' && BraidGL.counts ? BraidGL.counts() : [0, 0],
+      d = b ? deadCount(b) : 0,
+      p = hitch.prev;
+    hitch.n++;
+    if (p && c[1] !== p.c[1]) hitch.ktxAt = hitch.n;
+    if (p && hitch.last) {
+      var gap = now - hitch.last;
+      if (gap > HITCH_MS)
+        hitch.list.push({
+          at: b ? +b.time.toFixed(1) : 0,
+          ms: Math.round(gap),
+          deaths: Math.max(0, d - hitch.dead),
+          uploads: c[0] - p.c[0],
+          ktx: hitch.n - hitch.ktxAt <= 1,
+          baked: bakeCount - p.baked,
+          tiles: bakeTileUps - p.tiles,
+          sim: +simMs.toFixed(1),
+          draw: +drawMs.toFixed(1)
+        });
+      if (hitch.list.length > 400) hitch.list.shift();
+    }
+    hitch.last = now;
+    hitch.dead = d;
+    hitch.prev = { c: c, baked: bakeCount, tiles: bakeTileUps };
+    if (now - hitch.shownAt > 500) {
+      hitch.shownAt = now;
+      if (!hitch.box) {
+        hitch.box = document.createElement('div');
+        hitch.box.style.cssText =
+          'position:fixed;left:6px;top:6px;z-index:99;font:11px/1.35 monospace;color:#fff;background:rgba(0,0,0,.65);' +
+          'padding:4px 6px;pointer-events:none;white-space:pre';
+        document.body.appendChild(hitch.box);
+      }
+      var L = hitch.list,
+        k = { deaths: 0, uploads: 0, tiles: 0, ktx: 0, baked: 0, sim: 0, none: 0 };
+      L.forEach(function (h) {
+        var any = false;
+        if (h.deaths) {
+          k.deaths++;
+          any = true;
+        }
+        if (h.uploads) k.uploads++; // canvases redrawn every frame upload too: a count, not a cause
+        if (h.tiles) {
+          k.tiles++;
+          any = true;
+        }
+        if (h.ktx) {
+          k.ktx++;
+          any = true;
+        }
+        if (h.baked) {
+          k.baked++;
+          any = true;
+        }
+        if (h.sim > 8) {
+          k.sim++;
+          any = true;
+        }
+        if (!any) k.none++;
+      });
+      hitch.box.textContent =
+        'slow frames (>' +
+        HITCH_MS +
+        ' ms): ' +
+        L.length +
+        '\n' +
+        'with a death ' +
+        k.deaths +
+        ' · bake tile up ' +
+        k.tiles +
+        ' · sheet loaded ' +
+        k.ktx +
+        '\n' +
+        'baked ' +
+        k.baked +
+        ' · sim >8 ms ' +
+        k.sim +
+        ' · none of these ' +
+        k.none +
+        ' · any upload ' +
+        k.uploads +
+        L.slice(-3)
+          .map(function (h) {
+            return (
+              '\n' +
+              h.at +
+              's ' +
+              h.ms +
+              'ms d' +
+              h.deaths +
+              ' up' +
+              h.uploads +
+              ' tile' +
+              h.tiles +
+              (h.ktx ? ' ktx' : '') +
+              ' bk' +
+              h.baked +
+              ' sim' +
+              h.sim +
+              ' draw' +
+              h.draw
+            );
+          })
+          .join('');
+    }
+  }
+  if (HITCH_LOG && typeof window !== 'undefined')
+    window.braidHitches = function () {
+      return hitch.list.slice();
+    };
+  function frameBody(now) {
+    var simAt = HITCH_LOG ? performance.now() : 0,
+      simMs = 0,
+      drawMs = 0;
     var realDt = Math.min(0.12, (now - state.last) / 1000);
     state.last = now;
     if (state.running && state.a && (!state.a.ended || (state.b && !state.b.ended))) {
@@ -4897,11 +5229,14 @@
         el('run').textContent = 'Run';
       }
     }
+    if (HITCH_LOG) simMs = performance.now() - simAt;
     camera(realDt);
     if (state.a) {
       var drawAt = performance.now();
       draw(battle());
-      if (typeof BraidGL !== 'undefined') BraidGL.time(performance.now() - drawAt, now); // both flag states
+      drawMs = performance.now() - drawAt;
+      if (typeof BraidGL !== 'undefined') BraidGL.time(drawMs, now); // both flag states
+      if (HITCH_LOG) hitchNote(now, simMs, drawMs);
       updatePanel(false);
       if (sound) sound.update(battle(), listener(), state.running ? state.speed : 1);
       if (sound && now - soundNoteAt > 1000) {
@@ -4914,7 +5249,6 @@
             : 'WASD/drag/scroll pan · Q/E/pinch zoom' + (NO_PLAYER ? '' : ' · P play a soldier'));
       }
     }
-    requestAnimationFrame(frame);
   }
 
   /* ---- keys: WASD pans, Q zooms in, E zooms out ---- */
