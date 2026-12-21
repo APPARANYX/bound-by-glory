@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-module.exports = function project(write, world, selected) {
+module.exports = function project(write, world, selected, live) {
   write(
     'game.project',
     `[project]
@@ -15,18 +15,36 @@ main_collection = /main.collectionc
 width = 1024
 height = 1024
 
-[input]
+${live ? '[script]\nshared_state = 1\n\n' : ''}[input]
 game_binding = /controls.input_bindingc
 `
   );
   write(
     'controls.input_binding',
-    ['LEFT', 'RIGHT', 'UP', 'DOWN', 'W', 'S', 'SPACE']
+    [
+      'LEFT',
+      'RIGHT',
+      'UP',
+      'DOWN',
+      'W',
+      'S',
+      'SPACE',
+      ...(live
+        ? ['A', 'D', 'M', 'G', 'H', 'T', 'F', 'V', 'R', 'P', 'C', 'Z', 'X', 'TAB', 'LSHIFT', 'Q', 'E', 'B']
+        : [])
+    ]
       .map((k) => `key_trigger { input: KEY_${k} action: "${k}" }`)
-      .join('\n')
+      .join('\n') +
+      (live
+        ? '\ntouch_trigger { input: TOUCH_MULTI action: "touch" }\nmouse_trigger { input: MOUSE_BUTTON_1 action: "shoot" }\nmouse_trigger { input: MOUSE_BUTTON_2 action: "steady" }\n'
+        : '')
   );
-  write('view.script', fs.readFileSync(path.join(__dirname, 'view.script')));
-  write('view.go', 'components { id: "view" component: "/view.script" }\n');
+  write('view.script', fs.readFileSync(path.join(__dirname, live ? 'live.script' : 'view.script')));
+  write(
+    'view.go',
+    'components { id: "view" component: "/view.script" }\n' +
+      (live ? 'components { id: "hud" component: "/hud.gui" }\n' : '')
+  );
   write('terrain.atlas', 'images { image: "/terrain.png" }\n');
   write(
     'terrain.sprite',

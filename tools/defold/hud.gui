@@ -1,0 +1,5 @@
+script: "/hud.gui_script"
+material: "/builtins/materials/gui.material"
+fonts { name: "default" font: "/builtins/fonts/default.font" }
+adjust_reference: ADJUST_REFERENCE_PARENT
+max_nodes: 768

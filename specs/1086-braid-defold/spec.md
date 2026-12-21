@@ -19,4 +19,15 @@ Ivan requested a converter following #1086. Target the standalone BRAID Lab. A n
 SC-001. Compare a fixed export with the source world and decoded sheets. Build with Bob.
 SC-002. Match issued weapons, dispersion, hit scaling and flight results within numeric tolerance on both sides.
 SC-003. Reject bad requests without publishing a partial project.
-No tactical change, physical validation or paired benchmark. Roll back by deleting the generated directory and reverting tooling. Live AI, dynamic painting, combat controls and mobile certification are outside this converter.
+No tactical change, physical validation or paired benchmark. Roll back by deleting the generated directory and reverting tooling. The original static export stays available. Mobile certification remains separate.
+
+### User Story 2 — Run the live battle in Defold
+
+**Owner (layer and capability)**: Astra, export and presentation. BRAID world retains sole ownership of movement, decisions, collision, damage, casualties and objectives.
+**Requirements**: FR-005, FR-006, FR-007
+
+- **FR-005** Bundle the existing simulation for live fixed steps and route possession, movement and combat through its public API. No duplicate tactical logic.
+- **FR-006** Show live poses, combat, weather, destruction, visibility and player HUD in Defold.
+- **FR-007** Validate a generated battle against the source and execute a native smoke test. Keep the static converter and source game independent.
+
+SC-004. Same seed and controls produce matching tick samples in the source and bundle. Show movement, AI activity, firing and actual damage. SC-005. A native build initializes and exercises the live loop. GPU, phone and performance claims require separate evidence.

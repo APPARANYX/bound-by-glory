@@ -186,6 +186,8 @@ async function convert({
   seed = 7,
   pixels = 1024,
   clips = 'idle',
+  live = false,
+  quickjs,
   compact = false
 }) {
   const force = scenarios().get(scenario);
@@ -198,8 +200,10 @@ async function convert({
   if (clips !== 'all')
     for (const name of wanted)
       if (!all.some((e) => e.name === name)) throw Error('Unknown animation ' + name);
-  const selected = all.filter((e) => clips === 'all' || wanted.has(e.name));
-  const battle = createBattle({ ...force, scenario, seed });
+  if (quickjs && !live) throw Error('Use --quickjs with --live');
+  if (live && clips !== 'idle') throw Error('Live mode uses its own ten-clip set');
+  let selected = all.filter((e) => clips === 'all' || wanted.has(e.name));
+  const battle = createBattle({ ...force, scenario, seed, destruction: live, trueFlight: live });
   const soldiers = battle
     .bodyList()
     .map(({ id, side, role, x, z, heading, stance, hp, ammo, squad, weapon, sidearm, traits }) => ({
@@ -241,9 +245,13 @@ async function convert({
     write('data/world.json', JSON.stringify(world));
     write('data/weapons.json', JSON.stringify(weapons));
     write('terrain.png', await paint(battle, pixels));
-    for (const e of selected) await sheet(e, write, compact);
+    if (live) {
+      const runtime = require('./live.cjs');
+      runtime.install(write, tmp, world, quickjs);
+      selected = await runtime.pack(write, world, all);
+    } else for (const e of selected) await sheet(e, write, compact);
     write('data/clips.json', JSON.stringify(selected));
-    require('./project.cjs')(write, world, selected);
+    require('./project.cjs')(write, world, selected, live);
     fs.renameSync(tmp, out);
     return {
       scenario,
@@ -268,6 +276,8 @@ if (require.main === module) {
       seed: { type: 'string' },
       pixels: { type: 'string' },
       clips: { type: 'string' },
+      live: { type: 'boolean' },
+      quickjs: { type: 'string' },
       compact: { type: 'boolean' },
       help: { type: 'boolean' }
     }
@@ -275,6 +285,8 @@ if (require.main === module) {
   if (v.help)
     console.log(`node export.cjs --out NEW_DIR [--scenario meeting] [--seed 7]
   [--pixels 512|1024|2048|4096] [--clips idle,walk,reload|all]
+--live exports a playable HTML5 project. Add --quickjs DIR for native Defold.
+Live controls: Tab possess/cycle, M observe, WASD move, mouse aim/fire, G grenade, H help.
 --compact limits textures to 1024 for the headless engine. Default keeps original frames.
 Scenarios: ${[...scenarios().keys()].join(', ')}
 Idle is always included. Additional clips export where present. Use a full WebP checkout.
