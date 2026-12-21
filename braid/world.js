@@ -2217,8 +2217,10 @@
             if (last != null) s.known.add(v);
             s.from.set(v, time);
           }
-          // popSettle: when the man came into his sight this time (new, or back after missing a tick or more).
-          if (POP_SETTLE && (last == null || last < time - dt - 1e-9)) s.back.set(v, time);
+          /* popSettle: when the man came into his sight this time (new, or back after POP_SETTLE_S s or more out
+             of it). A shorter flicker (a tick at a foliage or smoke edge) does not restart the settle, so it
+             cannot hold fire off him for as long as the flicker lasts (#1079 review). */
+          if (POP_SETTLE && (last == null || last < time - dt - POP_SETTLE_S + 1e-9)) s.back.set(v, time);
           s.last.set(v, time);
         });
       }
