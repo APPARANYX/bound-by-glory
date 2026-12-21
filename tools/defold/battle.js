@@ -7,7 +7,7 @@ function startBattle(options) {
     controlled = false,
     revision = -1,
     blasts = -1;
-  const valid = (u) => u && u.alive && !u.downed;
+  const valid = u => u && u.alive && !u.downed;
   const current = () => units[last];
   function takeNext() {
     for (let n = 1; n <= units.length; n++) {
@@ -87,7 +87,7 @@ function startBattle(options) {
       for (const id of u.visible) seen.add(id);
       if (u.visibleDown) for (const id of u.visibleDown) seen.add(id);
     }
-    const visible = (u) => !p || !u.side || seen.has(u.idx);
+    const visible = u => !p || !u.side || seen.has(u.idx);
     const damage = b.terrain.damage;
     const effects = [];
     for (const e of b.effects) {
@@ -107,8 +107,8 @@ function startBattle(options) {
       explosions: b.stats.explosions,
       revision: damage.revision,
       effects,
-      objectives: b.objectives.map((o) => [o.id, o.x, o.z, o.owner]),
-      men: units.map((u) =>
+      objectives: b.objectives.map(o => [o.id, o.x, o.z, o.owner]),
+      men: units.map(u =>
         visible(u)
           ? [
               u.x,
@@ -129,10 +129,10 @@ function startBattle(options) {
     if (revision !== damage.revision || blasts !== b.stats.explosions) {
       blasts = b.stats.explosions;
       revision = damage.revision;
-      data.scars = damage.scars.map((s) => [s.x, s.z, s.a, s.size, s.broken]);
+      data.scars = damage.scars.map(s => [s.x, s.z, s.a, s.size, s.broken]);
       data.ruins = b.covers
-        .filter((f) => f.type === 'building' && f.collapsed)
-        .map((f) => [f.x, f.z, f.a || 0, f.hw, f.hd]);
+        .filter(f => f.type === 'building' && f.collapsed)
+        .map(f => [f.x, f.z, f.a || 0, f.hw, f.hd]);
     }
     if (p) {
       data.fog = shade(p, input.zoom);
