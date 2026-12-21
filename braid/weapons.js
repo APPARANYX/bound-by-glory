@@ -343,7 +343,7 @@
   /* The G1 drag shape (Cd by Mach; McCoy's published G1 table, Kit-checked on #905 7899587201, clamped past
      Mach 2.5, which covers the fastest muzzle here, the Garand's ~2.5): drag climbs
      through the sound barrier, so a fast round sheds speed quickly early and a slow one keeps what it has.
-     Only the shape is fixed; k scales it per weapon and stance. A constant k (no Mach shape) was tried first:
+     Only the shape is fixed; k scales it per weapon. A constant k (no Mach shape) was tried first:
      it leaves a raised Garand carrying past 1,000 m at 1 deg. */
   var SOUND = 340,
     G1 = [
@@ -449,6 +449,11 @@
   function groundHit(model, stance, elev, bore) {
     return Math.min(flightOf(model, stance, elev, bore).range, 2.5 * GROUND[rowOf(model)][0]);
   }
+  /* trueFlight (Ivan 2026-12-21): where the round really meets the ground, no cap. The world ends it at the
+     map edge instead (world.js trueFlight). */
+  function reach(model, stance, elev, bore) {
+    return flightOf(model, stance, elev, bore).range;
+  }
   // The round's height above the ground t m out (same flight).
   function roundHeight(model, stance, elev, bore, t) {
     var f = flightOf(model, stance, elev, bore),
@@ -472,6 +477,7 @@
     MUZZLE: MUZZLE,
     dragFor: dragFor,
     groundHit: groundHit,
+    reach: reach,
     roundHeight: roundHeight,
     STATS: STATS,
     EFFECTIVE: EFFECTIVE,
