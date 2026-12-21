@@ -732,6 +732,18 @@
         aimSettle: !/[?&]aimSettle=(0|false|off)(&|$)/i.test(location.search),
         // ?respawn=0 (or the token no-respawn): no reinforcements or forward posts; a side out of men loses.
         respawn: !/[?&]respawn=(0|false|off)(&|$)/i.test(location.search),
+        // ?trenchSpots=0 (or the token no-trench-spots): trench cover only at four fixed places along it.
+        trenchSpots: !/[?&]trenchSpots=(0|false|off)(&|$)/i.test(location.search),
+        // ?wayBack=0 (or the token no-way-back): cover is "behind him" only along his task's straight line.
+        wayBack: !/[?&]wayBack=(0|false|off)(&|$)/i.test(location.search),
+        // ?stayHere=0 (or the token no-stay-here): "stay where you are" is the place he was when it was sent.
+        stayHere: !/[?&]stayHere=(0|false|off)(&|$)/i.test(location.search),
+        // ?scoutSearch=0 (or the token no-scout-search): a squad in a building sends its scout and one more man.
+        scoutSearch: !/[?&]scoutSearch=(0|false|off)(&|$)/i.test(location.search),
+        // ?scoutHold=0 (or the token no-scout-hold): a search that meets the enemy walks its searchers back.
+        scoutHold: !/[?&]scoutHold=(0|false|off)(&|$)/i.test(location.search),
+        // ?trenchAhead=0 (or the token no-trench-ahead): a man out of a trench may run back into it for cover.
+        trenchAhead: !/[?&]trenchAhead=(0|false|off)(&|$)/i.test(location.search),
         // ?reacquire=0 (or the token no-reacquire): a break in sight under 1 s keeps the sighting (no wait).
         reacquire: !/[?&]reacquire=(0|false|off)(&|$)/i.test(location.search),
         // ?popSettle=0 (or the token no-pop-settle): a man fires the tick he makes out a man who pops up.
@@ -806,6 +818,12 @@
       else if (v === 'no-sight-floor') flags.sightFloor = false;
       else if (v === 'no-aim-settle') flags.aimSettle = false;
       else if (v === 'no-respawn') flags.respawn = false;
+      else if (v === 'no-trench-spots') flags.trenchSpots = false;
+      else if (v === 'no-way-back') flags.wayBack = false;
+      else if (v === 'no-stay-here') flags.stayHere = false;
+      else if (v === 'no-scout-search') flags.scoutSearch = false;
+      else if (v === 'no-scout-hold') flags.scoutHold = false;
+      else if (v === 'no-trench-ahead') flags.trenchAhead = false;
       else if (v === 'no-reacquire') flags.reacquire = false;
       else if (v === 'no-pop-settle') flags.popSettle = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
@@ -886,6 +904,12 @@
       sightFloor: flags.sightFloor,
       aimSettle: flags.aimSettle,
       respawn: flags.respawn,
+      trenchSpots: flags.trenchSpots,
+      wayBack: flags.wayBack,
+      stayHere: flags.stayHere,
+      scoutSearch: flags.scoutSearch,
+      scoutHold: flags.scoutHold,
+      trenchAhead: flags.trenchAhead,
       reacquire: flags.reacquire,
       popSettle: flags.popSettle
     };

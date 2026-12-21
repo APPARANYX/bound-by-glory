@@ -84,7 +84,46 @@
 
   /* Sparse outbox keys. A changed order is sent at once; an unchanged order
      is repeated only as a slow heartbeat for late joiners. No order churn. */
+  /* scoutHold: a scout the search left out when it met the enemy is a forward observer. While he still has
+     the enemy in his own sight (seen in the last FO_SIGHT_S) and is not under heavy fire, every task his squad
+     sends him is to stay where he is, down, watching that enemy; his sightings go up as reports. Out of sight
+     or under heavy fire, the observer post ends and his squad's task brings him back. */
+  var FO_SIGHT_S = 5,
+    FO_STRESS = 0.6,
+    FO_MAX_S = 120;
+  function observerTask(rt, from, to, data) {
+    var fo = rt._fo && rt._fo[to];
+    if (!fo) return data;
+    var bt = rt.bestTrack(to);
+    if (
+      fo.from !== from ||
+      !rt.i.alive[to] ||
+      rt.t - fo.at > FO_MAX_S ||
+      rt.f.stress[to] >= FO_STRESS ||
+      !bt ||
+      bt.src !== 0 ||
+      rt.t - bt.seen > FO_SIGHT_S
+    ) {
+      rt._fo[to] = null;
+      return data;
+    }
+    return {
+      x: rt.f.x[to],
+      z: rt.f.z[to],
+      here: 1,
+      dx: data.dx,
+      dz: data.dz,
+      r: 4,
+      posture: 'defend',
+      roleCode: TASK.support,
+      lookX: bt.x,
+      lookZ: bt.z,
+      rallyX: data.rallyX,
+      rallyZ: data.rallyZ
+    };
+  }
   function sendTask(rt, from, to, data) {
+    if (rt.flags && rt.flags.scoutHold) data = observerTask(rt, from, to, data);
     if (!rt._taskKeys) {
       rt._taskKeys = [];
       rt._taskAt = [];

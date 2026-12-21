@@ -546,6 +546,7 @@
       // the ground he has: cover behind him is the last resort.
       pressing = rc === TASK.bound || rc === TASK.advance || rc === TASK.support ? 0.5 : 0;
     if (pressing && c.hp < 50) pressing = 0.15; // badly hurt: get out first
+    var fallback = null; // trenchAhead: a trench place behind him, taken only if nothing else is found
     for (var k = 0; k < SEEK_RADII.length && !spot; k++) {
       rt.stats.coverQueries++;
       var res = rt.adapter.cover
@@ -553,8 +554,15 @@
         : null;
       recordCoverWork(rt, res);
       withoutEnemyHouses(c, res);
-      if (res && res.spots.length) spot = res.spots[0];
+      if (res && res.spots.length) {
+        if (rt.flags.trenchAhead) {
+          for (var q = 0; q < res.spots.length && !spot; q++)
+            if (!trenchBehind(c, res.spots[q])) spot = res.spots[q];
+          if (!spot && !fallback) fallback = res.spots[0];
+        } else spot = res.spots[0];
+      }
     }
+    if (!spot && fallback) spot = fallback;
     cache[i] = { t: c.t, x: c.x, z: c.z, spot: spot };
     c._seek = spot;
     return spot;
@@ -588,7 +596,42 @@
     if (rc !== TASK.withdraw && rc !== TASK.clear && undoesGround(c, spot)) return true;
     if (rc !== TASK.bound && rc !== TASK.advance && rc !== TASK.support) return false;
     var d = orderDir(c.task);
-    return (spot.x - c.x) * d.x + (spot.z - c.z) * d.z < -3;
+    if ((spot.x - c.x) * d.x + (spot.z - c.z) * d.z < -3) return true;
+    return wayBehind(c, spot);
+  }
+  /* wayBack: at a far threat, a spot more than 3 m back along the way he is actually going: toward the
+     next point of his planned path, or straight to his task's place when he has none. Only for a man down
+     in a trench, where getting down where he is is real cover: in the open it left men lying exposed, and
+     under the fire that followed they broke and crawled back to the cover they had passed (defense seed 42:
+     breaks 122 -> 226). */
+  function wayBehind(c, spot) {
+    var rt = c.rt;
+    if (!rt.flags.wayBack || !remoteThreat(c) || !c.task) return false;
+    if (!rt.adapter.inTrench || !rt.adapter.inTrench(rt.ext[c.i])) return false;
+    return alongWay(c, spot) < -3;
+  }
+  /* How far a spot is ahead of him (negative: behind) along the way he is actually going: toward the next point
+     of his planned path, or straight to his task's place. 0 when he has nowhere to go. */
+  function alongWay(c, spot) {
+    var rt = c.rt,
+      w = rt.adapter.wayAhead ? rt.adapter.wayAhead(rt.ext[c.i]) : null;
+    if (!w || dist(c.x, c.z, w.x, w.z) < 2) w = c.task ? { x: c.task.x, z: c.task.z } : null;
+    var wl = w ? dist(c.x, c.z, w.x, w.z) : 0;
+    if (wl < 2) return 0;
+    return ((spot.x - c.x) * (w.x - c.x) + (spot.z - c.z) * (w.z - c.z)) / wl;
+  }
+  /* trenchAhead: on the attack at a far threat and not under fire, a man out of a trench does not run back into
+     one behind him for cover: a place in a trench more than 3 m back along his way is passed over for cover
+     ahead or beside him. Only when the search finds nothing else does he take it. (Fresh men just out of a
+     trench dashed back into it at first contact, then had to climb out again: defense seed 7.) */
+  function trenchBehind(c, sp) {
+    var rt = c.rt;
+    if (!rt.flags.trenchAhead || sp.type !== 'trench' || c.underFire || !c.task || !remoteThreat(c))
+      return false;
+    var rc = c.task.roleCode;
+    if (rc !== TASK.bound && rc !== TASK.advance && rc !== TASK.support) return false;
+    if (rt.adapter.inTrench && rt.adapter.inTrench(rt.ext[c.i])) return false;
+    return alongWay(c, sp) < -3;
   }
   /* trackBack: where he has been. Each think keeps his position once a
      second for 8 s (rt.trail). A spot undoes his ground when he has made

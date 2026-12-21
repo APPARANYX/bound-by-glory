@@ -944,6 +944,7 @@
 
     /* opts.near: rank by how quickly he can get there (distance dominates)
        instead of by firing position quality. Used to get out of the open. */
+    var TRENCH_STEP = 2.5; // m between trench cover places (trenchSpots)
     function coverInfo(body, tx, tz, radius, dx, dz, opts) {
       var nearMode = !!(opts && opts.near);
       var spots = [];
@@ -1079,7 +1080,19 @@
           }
           continue;
         }
-        if (f.type === 'trench') {
+        if (f.type === 'trench' && opts && opts.trenchSpots && f === fHere) {
+          /* trenchSpots: a place every TRENCH_STEP m along the trench, near him only. Four
+             fixed places on a long trench were 25 m apart: a squad that dropped into it under
+             fire ran 25 m along it, then back again on its way out. */
+          var tlen = Math.hypot(f.x2 - f.x, f.z2 - f.z) || 1,
+            tat = ((body.x - f.x) * (f.x2 - f.x) + (body.z - f.z) * (f.z2 - f.z)) / tlen,
+            ta = Math.max(0, Math.ceil((tat - radius) / TRENCH_STEP)),
+            tb = Math.min(Math.floor(tlen / TRENCH_STEP), Math.floor((tat + radius) / TRENCH_STEP));
+          for (var tk = ta; tk <= tb; tk++) {
+            var tf = (tk * TRENCH_STEP) / tlen;
+            addSpot(f.x + (f.x2 - f.x) * tf, f.z + (f.z2 - f.z) * tf, 'crouch', 'trench', 0.35);
+          }
+        } else if (f.type === 'trench') {
           for (var t = 0.15; t <= 0.86; t += 0.23) {
             addSpot(f.x + (f.x2 - f.x) * t, f.z + (f.z2 - f.z) * t, 'crouch', 'trench', 0.35);
           }

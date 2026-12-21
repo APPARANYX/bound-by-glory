@@ -92,6 +92,12 @@
          that the enemy can destroy (see reinforceStep). Off here by default, so
          headless judges and audits are unchanged; on in the Lab (?respawn=0 off). */
         RESPAWN = !!opts.respawn,
+        /* trenchSpots (Ivan 2026-12-21, Kit #905 7863400740: 5 of 6 stuck men in the trench battle
+         were fresh arrivals): cover in a trench every 2.5 m along it, near him, not at four fixed
+         places on it. A fresh squad dropping into a long trench at first contact ran ~25 m along it
+         to those places, then back the way it came to leave it. Off here by default, so headless
+         judges and audits are unchanged; on in the Lab (?trenchSpots=0 off). */
+        TRENCH_SPOTS = !!opts.trenchSpots,
         /* medicKit:false: a medic is as fast and as tough as a rifleman. On:
          no rifle and ammunition to carry, he is 6% faster, and 115 hp. */
         MEDIC_KIT = CARE && opts.medicKit !== false,
@@ -357,6 +363,31 @@
       /* trackBackAside:false: trackBack sees only cover nearer his place of 4-8 s ago. On: also cover more than
          3 m back along his own track that turns him back the way he came (soldier tactics undoesGround). */
       rt.flags.trackBackAside = opts.trackBackAside !== false;
+      /* wayBack (Ivan 2026-12-21, #1082 census): on the attack, at a far threat and not under fire, dropNotBack
+         also judges "behind him" along the way he is actually going (the next point of his planned path), not
+         only his task's straight line. A trench's way out can run opposite to the line to the goal: men took
+         cover 8-18 m along it, then walked back past where they started to leave it. Off here by default;
+         on in the Lab (?wayBack=0 off). */
+      rt.flags.wayBack = !!opts.wayBack;
+      /* stayHere (Ivan 2026-12-21, #1082 census, meeting-7 us-s2-m0): a squad searching for fire it heard
+         tells the men not on the search to stay where they are. Sent by runner, the order arrived 12 s late
+         carrying the place each man stood when it was sent, and pulled men back 15 m from where they had since
+         gone. On: it is the place he is at when it reaches him. Off here by default; on in the Lab
+         (?stayHere=0 off). */
+      rt.flags.stayHere = !!opts.stayHere;
+      /* scoutSearch (Ivan 2026-12-21, #1082 7911572823): a squad holding a building that searches for fire
+         it heard sends only its scout out of the building; the other man of the search pair stays at his post.
+         He left his window and was called straight back when the enemy came in sight. Off here by default;
+         on in the Lab (?scoutSearch=0 off). */
+      rt.flags.scoutSearch = !!opts.scoutSearch;
+      /* scoutHold (Ivan 2026-12-21): when a squad's search meets the enemy, a searcher who sees him himself stays
+         out as a forward observer, down where he is, while he keeps the enemy in sight and is not under heavy
+         fire; then his squad's task brings him back. Before, the end of the search walked him straight back.
+         trenchAhead (Ivan 2026-12-21): on the attack at a far threat, a man out of a trench takes cover ahead or
+         beside him rather than a trench place behind him (fresh men dashed back into the trench they had just
+         left). Both off here by default; on in the Lab (?scoutHold=0, ?trenchAhead=0 off). */
+      rt.flags.scoutHold = !!opts.scoutHold;
+      rt.flags.trenchAhead = !!opts.trenchAhead;
       rt.flags.downedMedicSight = DOWNED_SIGHT; // read-only, for the Lab and checks
       /* settleSafe:false: a man lying down shuffles clear of a wall (settleProne)
        even into a live friendly grenade's 13 m. On: not into it. */
@@ -776,6 +807,7 @@
       function coverInfo(extId, tx, tz, radius, dx, dz, opts) {
         var b = bodies[extId];
         if (!b) return { sheltered: false, spots: [] };
+        if (TRENCH_SPOTS) opts = Object.assign({ trenchSpots: true }, opts);
         return terrain.coverInfo(b, tx, tz, radius, dx, dz, opts);
       }
       function norm(x, z) {
@@ -811,6 +843,19 @@
       };
       /* A committed spot is lost only to someone else's claim or a man standing
        on it, not to a squadmate jogging past. */
+      // wayBack: the next point of his planned path, or null when he walks straight or has none.
+      rt.adapter.wayAhead = function (id) {
+        var b = bodies[id],
+          nv = b && b.nav;
+        if (!nv || !nv.pts.length) return null;
+        var p = nv.pts[Math.min(nv.i, nv.pts.length - 1)];
+        return { x: p.x, z: p.z };
+      };
+      // wayBack: is he down in a trench (where getting down is real cover)?
+      rt.adapter.inTrench = function (id) {
+        var b = bodies[id];
+        return !!b && b.trenchAxis != null;
+      };
       rt.adapter.spotTaken = function (id, x, z) {
         return claimedBy(x, z, id, true);
       };
