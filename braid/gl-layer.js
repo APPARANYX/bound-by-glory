@@ -27,6 +27,7 @@
        make a WebGL context; Canvas2D where it cannot (glProbe), or when Pixi fails to start (fail()).
        ?webgl=0 forces Canvas2D for comparison; ?webgl=1 forces Pixi, as before. */
     glFlag = /[?&]webgl=(0|1|on|off|true|false)(&|$)/i.exec(search),
+    GL_LOST = !/[?&]glLost=(0|false|off)(&|$)/i.test(search),
     ON = glFlag ? !/^(0|off|false)$/i.test(glFlag[1]) : glProbe(),
     // ?webglKtx=0: the baked sheets as plain WebP textures (to weigh KTX2 alone).
     KTX = !/[?&]webglKtx=(0|off|false)(&|$)/i.test(search),
@@ -1711,6 +1712,16 @@
           st.pointerEvents = 'none';
           st.background = '#0e1511';
           host.parentNode.insertBefore(glCanvas, host);
+          /* glLost (review of #1042, 2026-12-20): a phone can take the WebGL context away (the page
+             backgrounded, memory pressure). fail() only ran at startup, so the lab went on drawing into a dead
+             context: a blank map, no fallback. Now a lost context turns the renderer off for this page, and
+             draw() (lab.js) draws the next frame with Canvas2D as ?webgl=0 does. A reload gets Pixi again.
+             ?glLost=0: as before (Pixi may restore the context itself). */
+          if (GL_LOST)
+            glCanvas.addEventListener('webglcontextlost', function (ev) {
+              if (ev && ev.preventDefault) ev.preventDefault();
+              fail(new Error('webgl context lost'));
+            });
           if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
           host.style.background = 'transparent';
           rootC = new P.Container();

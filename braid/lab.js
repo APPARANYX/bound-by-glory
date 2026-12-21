@@ -5054,11 +5054,11 @@
     });
   }
 
-  /* frameGuard (reviewer on #1073 after Ivan's phone freeze): whatever a frame throws, the next frame is still
-     asked for, and the error is logged once, so one drawing bug cannot stop the Lab for good.
-     ?frameGuard=0: a throw ends the loop, as before. */
+  /* frameGuard (reviewer on #1073 after Ivan's phone freeze; #1075's logging): whatever a frame throws, the next
+     frame is still asked for, and the error is logged (the first, then every 120th), so one drawing bug cannot
+     stop the Lab for good. ?frameGuard=0: a throw ends the loop, as before. */
   var FRAME_GUARD = !/[?&]frameGuard=(0|false|off)(&|$)/i.test(location.search),
-    frameErr = false;
+    frameErrors = 0;
   function frame(now) {
     if (!FRAME_GUARD) {
       frameBody(now);
@@ -5068,9 +5068,8 @@
     try {
       frameBody(now);
     } catch (err) {
-      if (!frameErr && typeof console !== 'undefined')
-        console.error('frameGuard: frame threw, carrying on', err);
-      frameErr = true;
+      if (frameErrors++ % 120 === 0 && typeof console !== 'undefined')
+        console.error('frame failed (' + frameErrors + '), the loop goes on:', err);
     } finally {
       requestAnimationFrame(frame);
     }
