@@ -329,6 +329,20 @@
        break of SIGHT_LOST s or less still keeps the old sighting (no wait). */
       var SIGHT_FLOOR = SIGHT_REACT && opts.sightFloor !== false;
       rt.flags.sightFloor = SIGHT_FLOOR;
+      /* reacquire (Ivan 2026-12-21, pop-up census #905 7860017831 suggestion 2): a man out of his sight for
+       REACQ_S s or more is made out again when he comes back (sightDelay for a man seen before, at least
+       SIGHT_FLOOR_S with sightFloor), not only after SIGHT_LOST s; a shorter break still keeps the sighting.
+       Off here by default, so headless judges and audits are unchanged; on in the Lab (?reacquire=0 off).
+       Only with sightReact. */
+      var REACQUIRE = SIGHT_REACT && !!opts.reacquire;
+      rt.flags.reacquire = REACQUIRE;
+      /* popSettle (Ivan 2026-12-21, census suggestion 3): a man new in his sight, or back in it after any
+       break, is not where his rifle last pointed (he rose from prone, came round a corner), so once he is
+       made out his rifle settles on him POP_SETTLE_S s before an aimed round, even with no swing of the
+       body (aimSettle). Off here by default; on in the Lab (?popSettle=0 off). Only with sightReact; not
+       the player's own trigger. */
+      var POP_SETTLE = SIGHT_REACT && !!opts.popSettle;
+      rt.flags.popSettle = POP_SETTLE;
       /* aimSettle:false: a man fires the tick his body comes within ~11
        degrees of his aim, however far he swung to get there. On (Ivan
        2026-12-14): a swing of the rifle onto a new aim takes AIM_SETTLE s a
@@ -2183,25 +2197,37 @@
         SIGHT_REACT_S = 0.7 * SIGHT_SCALE, // s: the main game's rifleman recognition (engagement.js REACT), scaled
         SIGHT_PREWARNED = 0.55, // engagement.js PREWARNED_REACT
         SIGHT_LOST = 1, // s out of his sight that makes the next sighting a fresh one
-        SIGHT_FLOOR_S = 0.3; // s: sightFloor, the least wait to make out a man seen before
+        SIGHT_FLOOR_S = 0.3, // s: sightFloor, the least wait to make out a man seen before
+        REACQ_S = 0.3, // s: reacquire, a break in sight that makes him make the man out again
+        POP_SETTLE_S = 0.1; // s: popSettle, his rifle settling on a man new or back in his sight
       var sightDown = []; // downedMedicSight: per soldier, his sight record of enemies lying down
       function sighting(b) {
         var s = rt.sight[b.idx];
-        if (!s) s = rt.sight[b.idx] = { from: new Map(), last: new Map(), known: new Set() };
+        if (!s) s = rt.sight[b.idx] = { from: new Map(), last: new Map(), known: new Set(), back: new Map() };
         noteSeen(s, b.visible);
         if (b.visibleDown) {
           var sd = sightDown[b.idx];
-          if (!sd) sd = sightDown[b.idx] = { from: new Map(), last: new Map(), known: new Set() };
+          if (!sd)
+            sd = sightDown[b.idx] = { from: new Map(), last: new Map(), known: new Set(), back: new Map() };
           noteSeen(sd, b.visibleDown);
         }
       }
       function noteSeen(s, seen) {
         seen.forEach(function (v) {
           var last = s.last.get(v);
-          if (last == null || last < time - SIGHT_LOST - 1e-9) {
+          if (
+            last == null ||
+            last < time - SIGHT_LOST - 1e-9 ||
+            // reacquire: a break of REACQ_S s or more also makes him make the man out again.
+            (REACQUIRE && last < time - REACQ_S - 1e-9)
+          ) {
             if (last != null) s.known.add(v);
             s.from.set(v, time);
           }
+          /* popSettle: when the man came into his sight this time (new, or back after two ticks or more out of
+             it). A one-tick flicker (at a foliage or smoke edge) does not restart the settle, so it cannot hold
+             fire off him for as long as the flicker lasts (#1079 review). */
+          if (POP_SETTLE && (last == null || last < time - 2 * dt - 1e-9)) s.back.set(v, time);
           s.last.set(v, time);
         });
       }
@@ -2386,6 +2412,20 @@
             time - rt.sight[b.idx].from.get(target.idx) < sightDelay(b, target.idx) - 1e-9
           )
             return;
+          /* popSettle: then his rifle settles on him, POP_SETTLE_S s from when he is made out (or from when
+             he came back, after a break too short to make him out again). */
+          if (POP_SETTLE && !target.downed) {
+            var popRec = rt.sight[b.idx],
+              popBack = popRec.back.get(target.idx);
+            if (
+              popBack != null &&
+              time <
+                Math.max(popBack, popRec.from.get(target.idx) + sightDelay(b, target.idx)) +
+                  POP_SETTLE_S -
+                  1e-9
+            )
+              return;
+          }
           /* downedMedicSight: the same for a man lying down: he makes him out before he aims, whoever he is (the
              role is what making him out tells him, so the wait cannot depend on it). A protected medic he has
              made out is then spared, above. */
