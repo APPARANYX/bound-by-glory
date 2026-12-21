@@ -707,7 +707,18 @@
         var kids = livingChildren(rt, c.i);
         for (var k = 0; k < kids.length; k++) {
           var th = rt.bestTrack(kids[k]);
-          if (th && th.src === 0 && th.conf > 0.5) return false;
+          if (th && th.src === 0 && th.conf > 0.5) {
+            /* scoutHold: the search met the enemy. A searcher out who sees him himself stays out as a forward
+               observer (core observerTask), not walked back to his post. */
+            var out = going && rt.flags.scoutHold && rt._patrol && rt._patrol[c.i];
+            if (out)
+              for (var q = 0; q < out.length; q++) {
+                var tq = rt.i.alive[out[q]] ? rt.bestTrack(out[q]) : null;
+                if (tq && tq.src === 0 && tq.conf > 0.5)
+                  (rt._fo || (rt._fo = []))[out[q]] = { from: c.i, at: c.t };
+              }
+            return false;
+          }
         }
         return true;
       },
@@ -755,6 +766,7 @@
           var j0 = kids[k2];
           if (patrol.indexOf(j0) < 0 && I.role[j0] !== 3 && I.role[j0] !== 1) patrol.push(j0);
         }
+        if (rt.flags.scoutHold) (rt._patrol || (rt._patrol = []))[c.i] = patrol;
         var arrived =
           patrol.length &&
           patrol.every(function (j) {

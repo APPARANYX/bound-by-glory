@@ -380,6 +380,14 @@
          He left his window and was called straight back when the enemy came in sight. Off here by default;
          on in the Lab (?scoutSearch=0 off). */
       rt.flags.scoutSearch = !!opts.scoutSearch;
+      /* scoutHold (Ivan 2026-12-21): when a squad's search meets the enemy, a searcher who sees him himself stays
+         out as a forward observer, down where he is, while he keeps the enemy in sight and is not under heavy
+         fire; then his squad's task brings him back. Before, the end of the search walked him straight back.
+         trenchAhead (Ivan 2026-12-21): on the attack at a far threat, a man out of a trench takes cover ahead or
+         beside him rather than a trench place behind him (fresh men dashed back into the trench they had just
+         left). Both off here by default; on in the Lab (?scoutHold=0, ?trenchAhead=0 off). */
+      rt.flags.scoutHold = !!opts.scoutHold;
+      rt.flags.trenchAhead = !!opts.trenchAhead;
       rt.flags.downedMedicSight = DOWNED_SIGHT; // read-only, for the Lab and checks
       /* settleSafe:false: a man lying down shuffles clear of a wall (settleProne)
        even into a live friendly grenade's 13 m. On: not into it. */
