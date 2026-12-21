@@ -1342,7 +1342,10 @@
     if (!map.scenery) return;
     prepare();
     if (map.scenery.city || map.scenery.urban) prepareBlocks();
-    if (map.scenery.urban || map.scenery.port || map.scenery.city) prepareGardens();
+    if (map.scenery.urban || map.scenery.port || map.scenery.city) {
+      prepareGardens();
+      prepareSigns();
+    }
     if (map.scenery.urban) {
       preparePort();
       prepareCars();
@@ -1609,6 +1612,38 @@
     g.restore();
     return true;
   }
+  // Single painted fascia per name, row-major. Keep lettering upright on both
+  // sides of the street. Only the canvas valance reverses with the frontage.
+  const signNames = [
+    'CAFÉ',
+    'ÉPICERIE',
+    'PHARMACIE',
+    'BOULANGERIE',
+    'TABAC',
+    'LIBRAIRIE',
+    'FLEURISTE',
+    'MAIRIE',
+    'BANQUE',
+    'HÔTEL',
+    'CAFÉ DU MARCHÉ',
+    'HÔTEL DU NORD',
+    'BOUCHERIE',
+    'MERCERIE',
+    'POSTES',
+    'LE PETIT JOURNAL',
+    'CAFÉ DU PORT'
+  ];
+  let signs, signRequest;
+  function prepareSigns() {
+    if (!cityArt || signRequest) return;
+    signRequest = new Image();
+    signRequest.onload = () => {
+      if (signRequest.naturalWidth !== 1024 || signRequest.naturalHeight !== 792) return;
+      signs = winter ? seasonalProps(signRequest, false) : signRequest;
+      materialRevision++;
+    };
+    signRequest.src = 'sprites/terrain/normandy-signs.webp?v=1';
+  }
   function frontage(g, b, w, h) {
     if (!b.shop || w < 24) return;
     const s = w / (b.hw + 0.45);
@@ -1617,10 +1652,27 @@
     const ink = ['#123e36', '#6a2b22', '#263952', '#5a4325'][b.shopColor];
     g.save();
     g.translate(0, edge);
-    g.fillStyle = '#241e18';
-    g.fillRect(-half, -1.08 * s, 2 * half, 2.19 * s);
-    g.fillStyle = ink;
-    g.fillRect(-half + 0.09 * s, -s, 2 * half - 0.18 * s, 2 * s);
+    const frame = signs ? signNames.indexOf(b.shop) : -1;
+    if (frame >= 0) {
+      g.fillStyle = '#140e09a8';
+      g.fillRect(-half + 0.05 * s, (-0.73 - 0.245 * b.shopSide) * s, 2 * half, 1.62 * s);
+      g.drawImage(
+        signs,
+        (frame % 2) * 512 + 2,
+        Math.floor(frame / 2) * 88 + 2,
+        508,
+        84,
+        -half,
+        (-0.81 - 0.245 * b.shopSide) * s,
+        2 * half,
+        1.62 * s
+      );
+    } else {
+      g.fillStyle = '#241e18';
+      g.fillRect(-half, -1.08 * s, 2 * half, 2.19 * s);
+      g.fillStyle = ink;
+      g.fillRect(-half + 0.09 * s, -s, 2 * half - 0.18 * s, 2 * s);
+    }
     if (details) {
       g.save();
       g.scale(1, b.shopSide);
@@ -1632,11 +1684,13 @@
         g.fillStyle = i % 2 ? '#e2d4a9' : ink;
         g.fillRect(-half + (i * half) / 8, b.shopSide > 0 ? 0.61 * s : -s, half / 8, 0.39 * s);
       }
-    g.fillStyle = '#fff0bb';
-    g.font = 'bold ' + Math.max(6, s * 0.97) + 'px Georgia, serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(b.shop, 0, -0.15 * s * b.shopSide, half * 1.86);
+    if (frame < 0) {
+      g.fillStyle = '#fff0bb';
+      g.font = 'bold ' + Math.max(6, s * 0.97) + 'px Georgia, serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(b.shop, 0, -0.15 * s * b.shopSide, half * 1.86);
+    }
     g.restore();
   }
   function panes(g, xy, view, map, time) {
