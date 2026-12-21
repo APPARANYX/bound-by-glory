@@ -7,8 +7,10 @@ const landscape = require('./landscapes.js');
 const Terrain = require('./terrain.js');
 const read = name => fs.readFileSync(require.resolve('./' + name + '.js'), 'utf8');
 async function run() {
+  const damage = process.env.DAMAGE_SAMPLE;
   const images = {};
   for (const asset of [
+    ...(damage ? ['normandy-damage'] : []),
     'normandy-woodland',
     'normandy-gardens',
     'normandy-cars',
@@ -46,9 +48,10 @@ async function run() {
   const regions = process.env.REGION_SAMPLE;
   const season = process.env.CHECK_SEASON;
   if (season) assert.ok(['winter', 'spring', 'summer', 'autumn'].includes(season));
-  const w = season ? 480 : city || woods ? 640 : 1120,
-    h = season ? 336 : city || woods ? 448 : 768;
-  const sheet = createCanvas(w * 2, h * (season ? 2 : city ? 6 : 3));
+  const w = season ? 480 : damage || city || woods ? 640 : 1120,
+    h = season ? 336 : damage || city || woods ? 448 : 768;
+  const cols = damage ? 3 : 2;
+  const sheet = createCanvas(w * cols, h * (season ? 2 : city ? 6 : 3));
   const lab = read('lab');
   let i = 0;
   const port = process.env.PORT_SAMPLE,
@@ -67,7 +70,10 @@ async function run() {
     [394.49, 320.55, 48, 'light=noon'],
     [380.55, 383.21, 46, 'light=noon']
   ].flatMap(([x, z, s, q]) => [0, 1].map(on => ['metropolitan', x, z, s, q + '&cityArt=' + on]));
-  for (const [kind, x, z, scale, settings] of chimney
+  const damageViews = [21, 10, 5].flatMap(s =>
+    Array.from({ length: 3 }, () => ['metropolitan', 138, 274, s, 'light=noon&destruction=1'])
+  );
+  const samples = chimney
     ? [
         ['station', 70, 233, 34, 'light=dawn'],
         ['station', 70, 233, 34, 'light=sunset'],
@@ -212,7 +218,8 @@ async function run() {
                                     ['station', 247, 249, 26, 'light=sunset'],
                                     ['crossing', 268, 270, 31, 'season=autumn&light=sunset'],
                                     ['station', 198, 276, 29, 'light=noon']
-                                  ]) {
+                                  ];
+  for (const [kind, x, z, scale, settings] of damage ? damageViews : samples) {
     const canvas = createCanvas(w, h),
       ctx = canvas.getContext('2d');
     const xy = (a, b) => [w / 2 + (a - x) * scale, h / 2 + (z - b) * scale];
@@ -254,7 +261,19 @@ async function run() {
     const floor = woods && i % 2 === 1 ? env.BraidWoodland(climate) : null;
     const dressing = env.BraidStreetLife(climate);
     const map = landscape(kind),
-      terrain = Terrain.create(map);
+      terrain = Terrain.create({ ...map, destruction: !!damage });
+    if (damage) {
+      const h = map.features.find(f => f.type === 'building' && Math.hypot(f.x - x, f.z - z) < 1);
+      const hits = [
+        [140.64, 268.57],
+        [140.64, 268.57],
+        [134, 276],
+        [134, 276],
+        [138, 274]
+      ];
+      for (const [ax, az] of hits.slice(0, [0, 2, 5][i % 3])) terrain.impact(ax, az, 2.5);
+      assert.equal(!!h.collapsed, i % 3 === 2);
+    }
     const view = { x0: x - w / scale / 2, z1: z + h / scale / 2, w, h, ppm: scale };
     const bounds = { ...view, x1: x + w / scale / 2, z0: z - h / scale / 2 };
     // Limit the roof fixture to nearby buildings, including their overhang.
@@ -291,9 +310,11 @@ async function run() {
       if (floor) floor.paint(ctx, xy, view, terrain, time, trail);
       if (port) trail.paint(ctx, xy, view, time + 6);
       layer('over');
+      if (damage) art.wreckage(ctx, xy, view, terrain.damage, time, false);
       art.breeze(ctx, xy, view, terrain, time);
       if (regions && i === 4) terrain.buildingAt = terrain.buildingAtPoint;
       env.drawBuildingTops({ terrain }, regions && i === 4 ? [{ body: { x, z } }] : [], time, view);
+      if (damage) art.wreckage(ctx, xy, view, terrain.damage, time, true);
       climate.air(ctx, xy, view, map, time);
       climate.atmosphere(ctx, w, h, time, 1);
       climate.panes(ctx, xy, view, terrain, time);
@@ -386,12 +407,16 @@ async function run() {
         assert.equal(alpha(66, 1135), 0);
       }
     }
-    const clock = regions && i === 5 ? 3.1 : 3;
+    const clock = damage && i % 3 === 2 ? 14 : regions && i === 5 ? 3.1 : 3;
     const frame = paint(clock);
     assert.ok(!frame.equals(fallback));
     assert.ok(frame.equals(paint(clock)), 'paused');
-    sheet.getContext('2d').drawImage(canvas, (i % 2) * w, Math.floor(i / 2) * h);
-    if (woods) {
+    sheet.getContext('2d').drawImage(canvas, (i % cols) * w, Math.floor(i / cols) * h);
+    if (damage) {
+      if (i % 3 !== 0) assert.ok(!frame.equals(originalCity));
+      originalCity = frame;
+      console.log('Damage', scale, i % 3, 'paused render passed');
+    } else if (woods) {
       if (!floor) originalCity = frame;
       else {
         assert.ok(floor.ready());
@@ -411,6 +436,7 @@ async function run() {
     await new Promise(resolve => setImmediate(resolve));
   }
   if (
+    damage ||
     woods ||
     city ||
     chimney ||
@@ -428,7 +454,8 @@ async function run() {
     process.env.LANDSCAPE_SAMPLE
   )
     fs.writeFileSync(
-      woods ||
+      damage ||
+        woods ||
         city ||
         chimney ||
         beach ||

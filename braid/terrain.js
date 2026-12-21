@@ -529,7 +529,11 @@
         var f = list[k];
         if (isRect(f)) {
           if (f.type === 'building') {
-            if (rectDist(x, z, f) <= 0 && h < 6) out.house = f;
+            if (!f.collapsed && rectDist(x, z, f) <= 0 && h < 6) {
+              const p = toLocal(f, x, z);
+              if (!f.holes?.some(q => q.level >= 2 && dist(q.x, q.z, p.x, p.z) < q.level * 1.15))
+                out.house = f;
+            }
             continue;
           }
           if (!SOLID_RECT[f.type] || rectDist(x, z, f) > 0) continue;
@@ -1261,6 +1265,163 @@
     }
     // Camera drawing: only the tiles in view, at the view's resolution.
     var tileSet = null;
+    // State belongs to this terrain instance. Never consume battle randomness.
+    const damage = { revision: 0, scars: [], bursts: [] };
+    const sections = new Set(['bwall', 'sill', 'cwall', 'hedgerow', 'wall', 'hedge']);
+    function impact(x, z, time) {
+      if (!opts.destruction || !Number.isFinite(x + z + time)) return;
+      const candidates = region(x, z, 12).slice();
+      const owners = new Set();
+      let changed = false;
+      function dirty(f) {
+        if (tileSet) tileSet.invalidate(f);
+      }
+      for (const f of candidates) {
+        if (f.type === 'building' && rectDist(x, z, f) < 3.6) owners.add(f);
+        if (!sections.has(f.type)) continue;
+        const d = isRect(f) ? rectDist(x, z, f) : Math.max(0, dist(f.x, f.z, x, z) - f.r);
+        if (d > 3.2) continue;
+        const kind = f.type;
+        const wood = kind === 'hedge' || kind === 'hedgerow' || f.bench || f.skin === 26;
+        const fragile = f.bench || kind === 'sill';
+        const step = d < 1.6 ? 2 : 1;
+
+        let at = f;
+        let local = 0;
+        if (isRect(f)) {
+          local = clamp(toLocal(f, x, z).x, -f.hw, f.hw);
+          at = fromLocal(f, local, 0);
+        }
+        // Strikes at opposite ends of a long wall must not combine.
+        const cracks = f.cracks || (f.cracks = []);
+        let crack = cracks.find(p => dist(at.x, at.z, p.x, p.z) < 2.6);
+        if (!crack) {
+          crack = { x: at.x, z: at.z, wear: 0 };
+          cracks.push(crack);
+        }
+        crack.wear += step;
+        const broken = crack.wear >= (fragile ? 2 : 4);
+        const art = kind === 'sill' ? 4 : kind === 'hedge' ? 8 : wood ? 7 : f.parked ? 6 : 3;
+        const scar = {
+          x: at.x,
+          z: at.z,
+          a: f.a || 0,
+          art,
+          time,
+          broken,
+          size: broken ? Math.min(4.4, 2 * (f.hw || f.r) + 0.6) : 1.1
+        };
+        damage.scars.push(scar);
+        if (!broken) continue;
+        dirty(f);
+        changed = true;
+        const house =
+          kind === 'bwall' || kind === 'sill'
+            ? buildingAt(f.x, f.z) ||
+              buildingAt(fromLocal(f, 0, 0.3).x, fromLocal(f, 0, 0.3).z) ||
+              buildingAt(fromLocal(f, 0, -0.3).x, fromLocal(f, 0, -0.3).z)
+            : null;
+        // Preserve both ends of long walls. Keep the old index inert so
+        // existing feature indices and the renderer's seed order stay stable.
+        let lo = -f.hw,
+          hi = f.hw;
+        if (isRect(f) && f.hw > 2.5 && !f.skin && !f.parked) {
+          lo = Math.max(-f.hw, local - 2.1);
+          hi = Math.min(f.hw, local + 2.1);
+          if (lo + f.hw < 0.65) lo = -f.hw;
+          if (f.hw - hi < 0.65) hi = f.hw;
+          for (const [start, end] of [
+            [-f.hw, lo],
+            [hi, f.hw]
+          ]) {
+            if (end <= start) continue;
+            const center = fromLocal(f, (start + end) / 2, 0);
+            features.push({
+              ...f,
+              ...center,
+              hw: (end - start) / 2,
+              cracks: cracks.filter(p => {
+                const u = toLocal(f, p.x, p.z).x;
+                return p !== crack && u >= start && u <= end;
+              })
+            });
+          }
+        }
+        if (house) {
+          owners.add(house);
+          house.breached = true;
+          const center = fromLocal(f, (lo + hi) / 2, 0);
+          const inward = toLocal(f, house.x, house.z).z > 0 ? 1 : -1;
+          const origin = fromLocal(f, (lo + hi) / 2, inward * 2.4);
+          const outside = fromLocal(f, (lo + hi) / 2, -inward * 2.4);
+          house.posts = house.posts.filter(p => kind !== 'sill' || dist(p.fx, p.fz, f.x, f.z) > 0.8);
+          if (hi - lo >= 1.9)
+            house.doors.push({
+              ...center,
+              ix: origin.x,
+              iz: origin.z,
+              ox: outside.x,
+              oz: outside.z,
+              breach: true
+            });
+        }
+        f.type = 'breach';
+        f.hw = f.hw ?? f.r;
+        f.hd = f.hd ?? f.r;
+        f.h = 0;
+      }
+      for (const b of owners) {
+        for (const door of b.doors)
+          if (!door.breach && !door.broken && dist(door.x, door.z, x, z) < 3.6) {
+            door.broken = true;
+            damage.scars.push({ x: door.x, z: door.z, a: b.a, art: 5, size: 2.3, time, broken: true });
+          }
+        if (b.collapsed) continue;
+        const pos = toLocal(b, x, z);
+        if (!b.holes) b.holes = [];
+        const hx = clamp(pos.x, -b.hw, b.hw),
+          hz = clamp(pos.z, -b.hd, b.hd);
+        let hole = b.holes.find(p => dist(hx, hz, p.x, p.z) < 2.8);
+        if (!hole) {
+          hole = { x: hx, z: hz, level: 0 };
+          b.holes.push(hole);
+        }
+        hole.level = Math.min(4, hole.level + 1);
+        b.damageVersion = (b.damageVersion || 0) + 1;
+        if (b.damageVersion >= (b.ruin ? 3 : Math.max(5, Math.ceil((b.hw * b.hd) / 10)))) {
+          b.collapsed = true;
+          damage.scars.push({
+            x: b.x,
+            z: b.z,
+            a: b.a,
+            art: 6,
+            size: Math.min(b.hw, b.hd),
+            time,
+            broken: true
+          });
+        }
+        if (b.breached || b.collapsed) {
+          for (const wall of region(b.x, b.z, Math.hypot(b.hw, b.hd) + 1)) {
+            if ((wall.type === 'bwall' || wall.type === 'sill') && rectDist(wall.x, wall.z, b) < 0.1)
+              wall.openRoom = true;
+          }
+          dirty(b);
+          changed = true;
+        }
+      }
+      if (changed) {
+        bucketCount = -1;
+        dangerN = -1;
+        coverGeometryCount = -1;
+        navBlocked.fill(-1);
+        damage.revision++;
+      }
+      if (owners.size || changed) {
+        damage.bursts.push({ x, z, time });
+        if (damage.bursts.length > 32) damage.bursts.shift();
+      }
+    }
+
     // layer: 'ground' or 'over' (see the art's paintRegion); both if omitted.
     function drawView(ctx, view, layer) {
       if (!tileSet) tileSet = Art.tiles(features, size, roads, opts.scenery);
@@ -1268,6 +1429,8 @@
     }
 
     return {
+      damage: opts.destruction ? damage : null,
+      impact: impact,
       lobBlock: lobBlock,
       buildingAtPoint: function (x, z) {
         return buildingAt(x, z);

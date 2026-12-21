@@ -402,6 +402,7 @@
    one-man foxholes and craters. Every feature has a tactical consequence. */
       rt.mapSize = size;
       var terrain = Terrain.create({
+        destruction: opts.destruction === true,
         size: size,
         watercourse: country && country.watercourse,
         scenery: country && country.scenery,
@@ -686,6 +687,7 @@
         for (var k = 0; k < l.length; k++) {
           var B = l[k],
             R = Math.max(B.hw, B.hd) + 1.5;
+          if (B.breached || B.collapsed) continue;
           // Quick reject: segment bounding box against the building's circle.
           if (Math.max(ax, bx) < B.x - R || Math.min(ax, bx) > B.x + R) continue;
           if (Math.max(az, bz) < B.z - R || Math.min(az, bz) > B.z + R) continue;
@@ -3949,6 +3951,19 @@
             } else if (gDown) downBody(b, { side: g.side }, 'blast');
           } else {
             rt.signal(b.idx, 'suppressed', { x: g.tx, z: g.tz });
+          }
+        }
+        // Resolve the blast against the geometry that existed at detonation.
+        if (terrain.damage) {
+          const before = terrain.damage.revision;
+          terrain.impact(g.tx, g.tz, time);
+          if (before !== terrain.damage.revision) {
+            buildingList = null;
+            for (const man of all)
+              if (dist(man.x, man.z, g.tx, g.tz) < 18) {
+                man.rs = null;
+                man.nav = null;
+              }
           }
         }
       }

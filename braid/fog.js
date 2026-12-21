@@ -36,7 +36,7 @@
   // The houses the world counts for sight: buildings with a door.
   function houses(features) {
     return features.filter(function (f) {
-      return f.type === 'building' && f.doors && f.doors.length;
+      return f.type === 'building' && !f.breached && !f.collapsed && f.doors && f.doors.length;
     });
   }
   // Is (x, z) in B's room, clear of its walls by 0.6 m (where the world's sight rule changes)?
@@ -288,6 +288,7 @@
     ROUND = 16;
   function shadeCasters(features) {
     return features.filter(function (f) {
+      if (f.openRoom && (f.type === 'bwall' || f.type === 'sill')) return true;
       if (NO_SHADE[f.type]) return false;
       if (f.hw != null) return !!SHADE_RECT[f.type];
       return f.r > 0;
