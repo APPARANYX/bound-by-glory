@@ -1703,6 +1703,7 @@
     for (const f of map.features) {
       if (
         f.type !== 'sill' ||
+        f.openRoom ||
         f.x < view.x0 - 3 ||
         f.x > view.x0 + view.w / s + 3 ||
         f.z > view.z1 + 3 ||
@@ -1961,6 +1962,7 @@
       }
     }
     for (const [x, z] of map.scenery.smoke) {
+      if (map.damage && map.buildingAt(x, z)?.collapsed) continue;
       if (!visible(x, z)) continue;
       for (let i = 0; i < 14; i++) {
         const k = (t * 0.15 + i / 14) % 1;

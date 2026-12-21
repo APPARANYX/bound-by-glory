@@ -913,6 +913,7 @@
       reacquire: flags.reacquire,
       popSettle: flags.popSettle
     };
+    made.destruction = /[?&]destruction=1(&|$)/.test(location.search);
     var built = BraidWorld.createBattle(made);
     built.__opts = made; // simWorker: the worker builds the same battle from these
     return built;
@@ -1396,6 +1397,7 @@
     blds.forEach(function (B) {
       // Door lintels: a timber beam across each doorway, in the wall's line.
       (B.doors || []).forEach(function (d) {
+        if (d.broken || d.breach) return;
         var l = rectPath({ x: d.x, z: d.z, hw: 1.7, hd: 0.55, a: B.a || 0 });
         ctx.fillStyle = '#4b3826';
         ctx.fillRect(-l.hw, -l.hd, l.hw * 2, l.hd * 2);
@@ -1404,6 +1406,7 @@
         ctx.strokeRect(-l.hw, -l.hd, l.hw * 2, l.hd * 2);
         ctx.restore();
       });
+      if (B.collapsed) return;
       // Roof: fades while anyone, of either side, is inside.
       var inside = occupied.has(B);
       var want = inside ? (BraidTerrainArt.furnished ? 0.14 : 0.5) : 1,
@@ -1991,6 +1994,8 @@
     hitchMark('marks');
     if (ctx.braidPhase) ctx.braidPhase('over');
     tiles('over');
+    if (b.terrain.damage)
+      BraidTerrainArt.wreckage(ctx, xy, tileView, b.terrain.damage, sceneryTime, false, null);
     if (ctx.braidPhase) ctx.braidPhase('');
     if (traces && !scenery.still) BraidTerrainArt.breeze(ctx, xy, tileView, b.terrain, sceneryTime);
     for (var o = 0; !clean && o < b.objectives.length; o++) {
@@ -2342,6 +2347,8 @@
     else if (fps && HOUSE_SHADOW) drawHouseShadows(b);
     if (ctx.braidPhase) ctx.braidPhase('roofs');
     drawBuildingTops(b, liveList, sceneryTime, tileView);
+    if (b.terrain.damage)
+      BraidTerrainArt.wreckage(ctx, xy, tileView, b.terrain.damage, sceneryTime, true, fps ? fpsSees : null);
     hitchMark('roofs');
     if (ctx.braidPhase) ctx.braidPhase('');
     if (combatArt) combatArt.strikes(ctx, b, xy, tileView, fps ? fpsSees : null, true);
@@ -3269,7 +3276,8 @@
   function drawHouseShadows(b) {
     var Fog = typeof BraidFog !== 'undefined' ? BraidFog : null;
     if (!Fog) return;
-    if (!fogHouses || fogHouses.b !== b) fogHouses = { b: b, list: Fog.houses(b.terrain.features) };
+    if (!fogHouses || fogHouses.b !== b || fogHouses.rev !== b.terrain.damage?.revision)
+      fogHouses = { b: b, rev: b.terrain.damage?.revision, list: Fog.houses(b.terrain.features) };
     var ex = fps.x,
       ez = fps.z,
       far = Math.max(SIGHT, Math.hypot(VW, VH) / fps.ppm) + 40,
@@ -3727,9 +3735,10 @@
   function drawFogShade(b) {
     var Fog = typeof BraidFog !== 'undefined' ? BraidFog : null;
     if (!Fog || !Fog.shade) return;
-    if (!fogHouses || fogHouses.b !== b) fogHouses = { b: b, list: Fog.houses(b.terrain.features) };
-    if (!shadeCasters || shadeCasters.b !== b)
-      shadeCasters = { b: b, list: Fog.shadeCasters(b.terrain.features) };
+    if (!fogHouses || fogHouses.b !== b || fogHouses.rev !== b.terrain.damage?.revision)
+      fogHouses = { b: b, rev: b.terrain.damage?.revision, list: Fog.houses(b.terrain.features) };
+    if (!shadeCasters || shadeCasters.b !== b || shadeCasters.rev !== b.terrain.damage?.revision)
+      shadeCasters = { b: b, rev: b.terrain.damage?.revision, list: Fog.shadeCasters(b.terrain.features) };
     var ex = fps.x,
       ez = fps.z,
       far = Math.max(SIGHT, Math.hypot(VW, VH) / fps.ppm) + 40,
@@ -5560,7 +5569,10 @@
      battle A runs in sim-worker.js; after each tick it posts what the Lab draws from, and this copy of the
      battle (built from the same options, so terrain and roster match) takes it in before the frame is drawn.
      The map view only: no played soldier and no A/B compare (either keeps the old path). Off by default. */
-  var SIM_WORKER = /[?&]simWorker=(1|true|on)(&|$)/i.test(location.search) && typeof Worker === 'function',
+  var SIM_WORKER =
+      !/[?&]destruction=1(&|$)/.test(location.search) &&
+      /[?&]simWorker=(1|true|on)(&|$)/i.test(location.search) &&
+      typeof Worker === 'function',
     SIM_SCRIPTS =
       /\/(braid|tactics|terrain-art|terrain|countryside|weapons|watercourse|landscapes|world)\.js(\?|$)|\/tactics\/[a-z]+\/tactics\.js(\?|$)/,
     // One worker per battle: A, and B while A/B compare runs. { w, b, queue, ready, running, speed, lastAt }

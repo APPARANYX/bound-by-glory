@@ -209,8 +209,169 @@
     return true;
   }
 
+  // Nine independent 240 px cells. Damage only loads on the opt-in Lab path.
+  let fragments;
+  if (
+    typeof Image !== 'undefined' &&
+    typeof location !== 'undefined' &&
+    /[?&]destruction=1(&|$)/.test(location.search)
+  ) {
+    const image = new Image();
+    image.onload = () => {
+      if (image.naturalWidth === 720 && image.naturalHeight === 720)
+        fragments = climate?.options.season === 'winter' ? climate.seasonalProps(image, false) : image;
+    };
+    image.src = 'sprites/terrain/normandy-damage.webp?v=1';
+  }
+  function fragment(g, k, x, y, size) {
+    if (fragments)
+      g.drawImage(
+        fragments,
+        (k % 3) * 240,
+        Math.floor(k / 3) * 240,
+        240,
+        240,
+        x - size / 2,
+        y - size / 2,
+        size,
+        size
+      );
+    else if (atlas) stamp(g, 'rubble', x - size / 2, y - size / 2, size, size);
+  }
+  function wreckage(g, xy, view, state, time, air, visible) {
+    const s = view.ppm;
+    if (air && (climate?.still || s < 3)) return;
+    const list = air ? state.bursts : state.scars;
+    const wet = ['rain', 'storm'].includes(climate?.options.weather);
+    for (const m of list) {
+      const age = time - m.time;
+      if (
+        age < 0 ||
+        m.x < view.x0 - 12 ||
+        m.z > view.z1 + 12 ||
+        m.x > view.x0 + view.w / s + 12 ||
+        m.z < view.z1 - view.h / s - 12
+      )
+        continue;
+      if (air && (age > 9 || (visible && !visible(m.x, m.z, 'crouch')))) continue;
+      const [x, y] = xy(m.x, m.z);
+      g.save();
+      g.translate(x, y);
+      g.scale(s, s);
+      if (!air) {
+        g.rotate(-m.a);
+        g.globalAlpha = wet ? 0.76 : 0.94;
+        fragment(g, m.art, 0, 0, m.size);
+        if (m.broken)
+          for (let j = 0; j < 5; j++) {
+            g.rotate(2.4);
+            fragment(g, m.art, 0.32 * m.size + j * 0.21, 0, 0.3 + 0.1 * j);
+          }
+      } else {
+        const wind = climate?.options.weather === 'storm' ? 1.25 : 0.46;
+        for (let j = 0; j < (climate?.mobile ? 4 : 10); j++) {
+          const a = m.x * 0.6 + m.z + 2.4 * j;
+          const t = Math.min(1, age / (0.6 + 0.055 * j));
+          const dx = Math.cos(a) * t * (1.4 + j * 0.34),
+            dy = Math.sin(a) * t * 2.8;
+          if (t < 1) {
+            g.save();
+            g.translate(dx, dy - 4 * t * (1 - t));
+            g.rotate(a + t * 6);
+            fragment(g, j % 2 ? 0 : 3, 0, 0, 0.52);
+            g.restore();
+          }
+          const radius = 0.8 + age * 0.46;
+          const px = dx * 0.52 + age * wind,
+            py = dy * 0.5 - age * 0.42;
+          const plume = g.createRadialGradient(px, py, 0, px, py, radius);
+          plume.addColorStop(0, age < 1 ? '#b5a58c' : '#5b544b');
+          plume.addColorStop(1, '#645f5600');
+          g.fillStyle = plume;
+          g.globalAlpha = (wet ? 0.13 : 0.26) * (1 - age / 9);
+          g.fillRect(px - radius, py - radius, 2 * radius, 2 * radius);
+          if (!wet && age < 2) {
+            g.globalAlpha = 0.8 * (1 - age / 2);
+            g.fillStyle = '#ffc16e';
+            g.fillRect(px, py - age * (j % 3), 0.045, 0.09);
+          }
+        }
+      }
+      g.restore();
+    }
+  }
+  const damagedRoofs = new WeakMap();
+  function damagedRoof(g, f, hw, hd) {
+    if (f.collapsed) return true;
+    let cached = damagedRoofs.get(f);
+    const materials = climate?.materialRevision();
+    if (
+      !cached ||
+      cached.version !== f.damageVersion ||
+      cached.atlas !== atlas ||
+      cached.village !== village ||
+      cached.regions !== regions ||
+      cached.sheet !== fragments ||
+      cached.materials !== materials
+    ) {
+      const c = document.createElement('canvas');
+      const w = f.hw + 0.45,
+        h = f.hd + 0.45;
+      const scale = Math.min(30, (climate?.mobile ? 128 : 256) / Math.max(w, h));
+      c.width = Math.ceil(2 * w * scale);
+      c.height = Math.ceil(2 * h * scale);
+      const p = c.getContext('2d');
+      p.translate(c.width / 2, c.height / 2);
+      const a = f.a || 0,
+        co = Math.cos(a),
+        si = Math.sin(a);
+      const sun = [co * cast[0] - si * cast[1], si * cast[0] + co * cast[1]];
+      if (
+        !detailedRoof(p, f, c.width / 2, c.height / 2, (ctx, x, y, r, ww, hh, round) =>
+          roofShade(ctx, x, y, r, ww, hh, round, sun)
+        )
+      ) {
+        p.fillStyle = '#64574e';
+        p.fillRect(-c.width / 2, -c.height / 2, c.width, c.height);
+      }
+      p.scale(scale, scale);
+      for (const hole of f.holes) {
+        p.save();
+        p.translate(hole.x, -hole.z);
+        p.rotate(Math.atan2(-hole.z, hole.x));
+        const radius = hole.level * 1.15;
+        const shade = p.createRadialGradient(0, 0, 0, 0, 0, radius * 1.7);
+        shade.addColorStop(0, '#100c09ed');
+        shade.addColorStop(1, '#251a1000');
+        p.fillStyle = shade;
+        p.fillRect(-radius * 2, -radius * 2, radius * 4, radius * 4);
+        if (hole.level >= 2) {
+          p.globalCompositeOperation = 'destination-out';
+          p.beginPath();
+          for (let j = 0; j < 32; j++) {
+            const theta = (j * Math.PI) / 16;
+            const r = radius * (1 + 0.12 * Math.sin(j * 13.45 + f.x));
+            p.lineTo(r * Math.cos(theta), r * Math.sin(theta));
+          }
+          p.closePath();
+          p.fillStyle = '#000';
+          p.fill();
+          p.globalCompositeOperation = 'source-over';
+          fragment(p, 1, -radius, 0, Math.min(3.8, radius * 1.3));
+        }
+        fragment(p, hole.level > 2 ? 2 : 0, -0.58 * radius, 0.79 * radius, 1.6);
+        p.restore();
+      }
+      if (cached && typeof BraidGL !== 'undefined') BraidGL.release(cached.c);
+      cached = { c, atlas, village, regions, version: f.damageVersion, sheet: fragments, materials };
+      damagedRoofs.set(f, cached);
+    }
+    g.drawImage(cached.c, -hw, -hd, 2 * hw, 2 * hd);
+    return true;
+  }
   // Called in the local frame of the existing roof. Inherit its fade.
   function roof(g, f, hw, hd) {
+    if (f.holes) return damagedRoof(g, f, hw, hd);
     // Retain the simple map symbols during loading and with city art disabled.
     if (f.district && hw / (f.hw + 0.45) < 8) {
       if (smallRoof(g, f, hw, hd)) return true;
@@ -1092,6 +1253,7 @@
     // 3.5 m walls), so its shadow has no notches at the windows.
     var SHADOW_LEN = { cwall: 1.6, hedgerow: 2, bwall: 2, sill: 1, building: 3 };
     function shadowLen(f) {
+      if (f.type === 'building' && (f.collapsed || f.breached)) return 0;
       return f.type === 'cwall' && f.kind === 'stone' ? 1.1 : SHADOW_LEN[f.type] || 0;
     }
     function hull(pts) {
@@ -1603,7 +1765,7 @@
     for (const item of roundProps) roundShadow(item);
     for (var m0 = 0; m0 < features.length; m0++) {
       var fs = features[m0];
-      if (fs.hw == null || fs.type === 'floor' || !overlaps(fs)) continue;
+      if (fs.type === 'breach' || fs.hw == null || fs.type === 'floor' || !overlaps(fs)) continue;
       if (atlas && fs.type === 'hedgerow' && fs.hd > 0) {
         reseed(m0 * 7919 + 13);
         drawHedge(fs, true);
@@ -1619,7 +1781,14 @@
     }
     for (var m = 0; m < features.length; m++) {
       var fm = features[m];
-      if (fm.hw == null || fm.type === 'floor' || fm.type === 'building' || !overlaps(fm)) continue;
+      if (
+        fm.type === 'breach' ||
+        fm.hw == null ||
+        fm.type === 'floor' ||
+        fm.type === 'building' ||
+        !overlaps(fm)
+      )
+        continue;
       reseed(m * 7919 + 13);
       drawRect(fm);
     }
@@ -1871,7 +2040,27 @@
         }
       if (nativeTiles) nativeTiles.done();
     }
-    return { draw: draw };
+    // A collapse may change the shadow in the tile next door. Keep distant
+    // tiles, evict the affected views at all cached resolutions.
+    function invalidate(f) {
+      const radius = Math.hypot(f.hw || f.r || 0, f.hd || 0) + 18;
+      cache.forEach((tile, key) => {
+        const [, level, x, z] = key.split(':').map(Number);
+        const span = TILE / level;
+        if (
+          (x + 1) * span < f.x - radius ||
+          x * span > f.x + radius ||
+          (z + 1) * span < f.z - radius ||
+          z * span > f.z + radius
+        )
+          return;
+        if (typeof BraidGL !== 'undefined') BraidGL.release(tile);
+        cache.delete(key);
+      });
+      if (typeof BraidGL !== 'undefined') for (const layer in overviews) BraidGL.release(overviews[layer]);
+      overviews = {};
+    }
+    return { draw, invalidate };
   }
 
   // Move the outer crown over its anchored trunk and shadow.
@@ -1894,6 +2083,7 @@
     g.save();
     for (var i = 0; i < list.length; i++) {
       var f = list[i];
+      if (f.type !== 'hedge') continue;
       if (
         f.x + f.r < view.x0 ||
         f.z - f.r > view.z1 ||
@@ -1941,6 +2131,7 @@
   }
 
   return {
+    wreckage,
     breeze: breeze,
     drawCrops: drawCrops,
     get furnished() {
