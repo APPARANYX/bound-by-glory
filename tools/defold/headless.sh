@@ -1,6 +1,6 @@
 #!/bin/bash
-# Build a local Linux test engine with Defold SDK 1.14.2 and QuickJS 2025-09-13.
-# Usage: bash headless.sh /path/to/defoldsdk /path/to/quickjs /path/to/new-engine
+# Build a local Linux test engine with Defold SDK 1.14.2 from the exported extension.
+# Usage: bash headless.sh /path/to/defoldsdk /path/to/export/braidsim /path/to/new-engine
 set -eu
 sdk=$(realpath "$1")
 q=$(realpath "$2")
@@ -22,7 +22,8 @@ libs=[l for l in libs if l not in ('glfw3','graphics_vulkan','platform_vulkan','
 libs += ['graphics_null','platform_null','hid_null']
 open(sys.argv[2]+'/libs','w').write(' '.join('-l'+l for l in libs))
 PY
-[ -f "$q/libquickjs.a" ] || make -C "$q" libquickjs.a
-g++ -std=c++17 -O2 -I"$q" -I"$sdk/sdk/include" -I"$sdk/ext/include" -I"$sdk/include" -DDM_PLATFORM_LINUX \
-  "$work/main.cpp" "$(dirname "$0")/braid_ext.cpp" -L"$sdk/lib/x86_64-linux" -L"$sdk/ext/lib/x86_64-linux" \
-  -Wl,--gc-sections,--start-group @"$work/libs" "$q/libquickjs.a" -Wl,--end-group -l:libopenal.so.1 -lpthread -lm -ldl -o "$3"
+[ -f "$q/lib/x86_64-linux/libbraidqjs.a" ]
+[ ! -e "$q/src/quickjs.c" ]
+g++ -std=c++17 -O2 -I"$q/src" -I"$sdk/sdk/include" -I"$sdk/ext/include" -I"$sdk/include" -DDM_PLATFORM_LINUX \
+  "$work/main.cpp" "$q/src/braid_ext.cpp" -L"$sdk/lib/x86_64-linux" -L"$sdk/ext/lib/x86_64-linux" \
+  -Wl,--gc-sections,--start-group @"$work/libs" "$q/lib/x86_64-linux/libbraidqjs.a" -Wl,--end-group -l:libopenal.so.1 -lpthread -lm -ldl -o "$3"

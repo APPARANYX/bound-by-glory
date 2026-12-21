@@ -285,7 +285,10 @@ if (require.main === module) {
   if (v.help)
     console.log(`node export.cjs --out NEW_DIR [--scenario meeting] [--seed 7]
   [--pixels 512|1024|2048|4096] [--clips idle,walk,reload|all]
---live exports a playable HTML5 project. Add --quickjs DIR for native Defold.
+--live exports a playable HTML5 project. Add --quickjs DIR for desktop Defold.
+Use the unpacked QuickJS 2025-09-13-2 directory and Zig 0.13.0 on PATH (or set ZIG).
+Builds C archives for both Mac architectures and Linux x64. To reuse known builds,
+place libbraidqjs.a in DIR/lib/{arm64-osx,x86_64-osx,x86_64-linux} for each target.
 Live controls: Tab possess/cycle, M observe, WASD move, mouse aim/fire, G grenade, H help.
 --compact limits textures to 1024 for the headless engine. Default keeps original frames.
 Scenarios: ${[...scenarios().keys()].join(', ')}

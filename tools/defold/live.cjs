@@ -123,34 +123,6 @@ function install(write, tmp, world, q) {
     })
   );
   for (const f of ['state.lua', 'hud.gui', 'hud.gui_script']) write(f, local(f));
-  if (!q) return;
-  if (fs.readFileSync(path.join(q, 'VERSION'), 'utf8').trim() !== '2025-09-13')
-    throw Error('Expected QuickJS 2025-09-13');
-  fs.mkdirSync(path.join(tmp, 'braidsim/src'), { recursive: true });
-  write('braidsim/ext.manifest', 'name: BraidSim\n');
-  write('braidsim/src/braid_ext.cpp', local('braid_ext.cpp'));
-  write('braidsim/LICENSE', fs.readFileSync(path.join(q, 'LICENSE')));
-  for (const f of [
-    'quickjs.c',
-    'quickjs.h',
-    'quickjs-atom.h',
-    'quickjs-opcode.h',
-    'dtoa.c',
-    'dtoa.h',
-    'libregexp.c',
-    'libregexp.h',
-    'libregexp-opcode.h',
-    'libunicode.c',
-    'libunicode.h',
-    'libunicode-table.h',
-    'cutils.c',
-    'cutils.h',
-    'list.h'
-  ]) {
-    const pre = f.endsWith('.c')
-      ? '#ifndef _GNU_SOURCE\n#define _GNU_SOURCE\n#endif\n#define CONFIG_VERSION "2025-09-13"\n'
-      : '';
-    write('braidsim/src/' + f, pre + fs.readFileSync(path.join(q, f), 'utf8'));
-  }
+  if (q) require('./quickjs.cjs').install(write, tmp, q);
 }
 module.exports = { bundle, pack, install, names };
