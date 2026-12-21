@@ -2192,7 +2192,7 @@
         SIGHT_LOST = 1, // s out of his sight that makes the next sighting a fresh one
         SIGHT_FLOOR_S = 0.3, // s: sightFloor, the least wait to make out a man seen before
         REACQ_S = 0.3, // s: reacquire, a break in sight that makes him make the man out again
-        POP_SETTLE_S = 0.2; // s: popSettle, his rifle settling on a man new or back in his sight
+        POP_SETTLE_S = 0.1; // s: popSettle, his rifle settling on a man new or back in his sight
       var sightDown = []; // downedMedicSight: per soldier, his sight record of enemies lying down
       function sighting(b) {
         var s = rt.sight[b.idx];
