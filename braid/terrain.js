@@ -1279,7 +1279,50 @@
     // Camera drawing: only the tiles in view, at the view's resolution.
     var tileSet = null;
     // State belongs to this terrain instance. Never consume battle randomness.
-    const damage = { revision: 0, scars: [], bursts: [] };
+    /* scars: the live ones, drawn each frame until the art bakes them into its cells (settle takes them out).
+       A new scar that matches a live one (same picture, within 0.75 m) merges into it (the later time, the larger
+       size, broken if either was), and past MAX_SCARS the oldest go first, small cracks before broken ground, so
+       the list cannot grow or be walked without bound. */
+    const MAX_SCARS = 120;
+    const damage = {
+      revision: 0,
+      scars: [],
+      bursts: [],
+      merged: 0,
+      dropped: 0,
+      settled: 0
+    };
+    // Not an enumerable field: the damage state compares and serialises as data.
+    Object.defineProperty(damage, 'settle', {
+      value: function (done) {
+        const out = new Set(done);
+        let w = 0;
+        for (let i = 0; i < damage.scars.length; i++)
+          if (!out.has(damage.scars[i])) damage.scars[w++] = damage.scars[i];
+        damage.settled += damage.scars.length - w;
+        damage.scars.length = w;
+      }
+    });
+    function addScar(scar) {
+      const list = damage.scars;
+      for (let i = list.length - 1; i >= 0; i--) {
+        const o = list[i];
+        if (o.art === scar.art && Math.abs(o.x - scar.x) < 0.75 && Math.abs(o.z - scar.z) < 0.75) {
+          o.time = Math.max(o.time, scar.time);
+          o.broken = o.broken || scar.broken;
+          o.size = Math.max(o.size, scar.size);
+          damage.merged++;
+          return;
+        }
+      }
+      list.push(scar);
+      if (list.length > MAX_SCARS) {
+        let at = list.findIndex(o => !o.broken);
+        if (at < 0) at = 0;
+        list.splice(at, 1);
+        damage.dropped++;
+      }
+    }
     const sections = new Set(['bwall', 'sill', 'cwall', 'hedgerow', 'wall', 'hedge']);
     function impact(x, z, time) {
       if (!opts.destruction || !Number.isFinite(x + z + time)) return;
@@ -1324,7 +1367,7 @@
           broken,
           size: broken ? Math.min(4.4, 2 * (f.hw || f.r) + 0.6) : 1.1
         };
-        damage.scars.push(scar);
+        addScar(scar);
         if (!broken) continue;
         dirty(f);
         changed = true;
@@ -1375,7 +1418,10 @@
               iz: origin.z,
               ox: outside.x,
               oz: outside.z,
-              breach: true
+              breach: true,
+              // The opening itself, for sight (world.js throughBreach): half its width along the wall, and the wall's angle.
+              hw: (hi - lo) / 2,
+              wa: f.a || 0
             });
         }
         f.type = 'breach';
@@ -1387,7 +1433,7 @@
         for (const door of b.doors)
           if (!door.breach && !door.broken && dist(door.x, door.z, x, z) < 3.6) {
             door.broken = true;
-            damage.scars.push({ x: door.x, z: door.z, a: b.a, art: 5, size: 2.3, time, broken: true });
+            addScar({ x: door.x, z: door.z, a: b.a, art: 5, size: 2.3, time, broken: true });
           }
         if (b.collapsed) continue;
         const pos = toLocal(b, x, z);
@@ -1403,7 +1449,7 @@
         b.damageVersion = (b.damageVersion || 0) + 1;
         if (b.damageVersion >= (b.ruin ? 3 : Math.max(5, Math.ceil((b.hw * b.hd) / 10)))) {
           b.collapsed = true;
-          damage.scars.push({
+          addScar({
             x: b.x,
             z: b.z,
             a: b.a,
@@ -1437,12 +1483,16 @@
 
     // layer: 'ground' or 'over' (see the art's paintRegion); both if omitted.
     function drawView(ctx, view, layer) {
-      if (!tileSet) tileSet = Art.tiles(features, size, roads, opts.scenery);
+      if (!tileSet) tileSet = Art.tiles(features, size, roads, opts.scenery, { patch: !!opts.destruction });
       tileSet.draw(ctx, view, layer);
     }
 
     return {
       damage: opts.destruction ? damage : null,
+      // Checks only: the camera tiles' cache and invalidation counters (null before the first draw).
+      tileStats: function () {
+        return tileSet && tileSet.stats ? tileSet.stats() : null;
+      },
       impact: impact,
       lobBlock: lobBlock,
       buildingAtPoint: function (x, z) {

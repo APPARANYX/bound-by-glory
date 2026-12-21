@@ -87,6 +87,12 @@
     /* The sheets with KTX2 copies (NAME.ktx2, the phone's NAME.m.ktx2): the men's, the painted shop signs (#1084)
        and the destruction fragments (#1083, loaded only with ?destruction=1). Any other image goes up as a plain
        texture. */
+    TERRAIN_SHEET = /sprites\/terrain\//,
+    KTX_TRIES = 3,
+    KTX_RETRY = (function () {
+      var q = typeof location !== 'undefined' && /[?&]ktxRetry=(\d+)(&|$)/.exec(location.search);
+      return q ? +q[1] : 300; // frames: about 5 s at 60 fps
+    })(),
     SHEET =
       /sprites\/((rifleman|scout|sergeant|gunner|medic)\/(us|ge)\/[\w-]+|terrain\/normandy-(signs|damage))\.webp(\?|$)/;
 
@@ -288,11 +294,21 @@
     if (!KTX) return null;
     var url = src && src.src;
     if (!url || !SHEET.test(url)) return null;
-    var e = ktx[url];
-    if (e) return e;
-    e = ktx[url] = { state: 'loading', tex: null, frames: new Map(), k: 1 };
+    var e = ktx[url],
+      tries = 0;
+    if (e) {
+      /* ktxRetry (#1084 review, risk 5): a terrain sheet (signs, damage) whose KTX2 failed is tried again, at most
+         KTX_TRIES times, with a growing wait (KTX_RETRY frames, then 3x, 9x), under a new query so no cache holds
+         the failure. The WebP draws as it did while it fails; a later success replaces it. The soldier sheets keep
+         their one try. */
+      if (e.state !== 'failed' || !TERRAIN_SHEET.test(url) || e.tries >= KTX_TRIES || epoch < e.retryAt)
+        return e;
+      tries = e.tries;
+    }
+    e = ktx[url] = { state: 'loading', tex: null, frames: new Map(), k: 1, tries: tries };
     stats.ktx2.pending++;
     var kurl = url.replace(/\.webp(\?|$)/, (HALF ? '.m.ktx2' : '.ktx2') + '$1');
+    if (tries) kurl += (kurl.indexOf('?') < 0 ? '?' : '&') + 'r=' + tries;
     e.kurl = kurl;
     e.url = url;
     e.lastUse = epoch;
@@ -311,6 +327,8 @@
       },
       function () {
         e.state = 'failed';
+        e.tries++;
+        e.retryAt = epoch + KTX_RETRY * Math.pow(3, e.tries - 1);
         stats.ktx2.pending--;
         stats.ktx2.failed++;
         // Say which file (the GPU test's report lists these): the WebP is drawn instead, or nothing for a stand-in.

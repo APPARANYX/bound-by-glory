@@ -200,7 +200,8 @@
         roofShade(ctx, x, y, r, width, height, round, sun);
       }
       if (!detailedRoof(context, f, canvas.width / 2, canvas.height / 2, shade)) return false;
-      if (entry && typeof BraidGL !== 'undefined') BraidGL.release(entry.canvas);
+      if (entry) dropCanvas(entry.canvas);
+      else roofStats.live++;
       entry = { canvas, revision };
       smallRoofs.set(f, entry);
     }
@@ -238,9 +239,105 @@
       );
     else if (atlas) stamp(g, 'rubble', x - size / 2, y - size / 2, size, size);
   }
+  /* Settled scars (#1083 review, risk 2). A scar is drawn live for a moment, then baked: painted once into sparse
+     12 m cells of its own (32 px a metre, 16 on a phone; every cell 2 px padded so no seam shows) and taken out of
+     the world's live list (damage.settle), so the live list stays short and a frame draws only the cells in view,
+     however many scars there are. Same art, same 0.94 / 0.76 weight; drawn where the live scars were (after the over
+     layer). Only with the damage sheet loaded: until then, and past SCAR_CELLS cells, a scar stays live (the world
+     merges and caps those). */
+  const SCAR_CELL = 12,
+    SCAR_PAD = 2,
+    SCAR_BAKE_PER_FRAME = 2,
+    scarLayers = new WeakMap();
+  function scarSettings() {
+    const phone = !!climate?.mobile;
+    return { ppm: phone ? 16 : 32, cells: phone ? 96 : 64 };
+  }
+  function scarCell(layer, cx, cz) {
+    const key = cx + ',' + cz;
+    let cell = layer.cells.get(key);
+    if (cell) return cell;
+    if (layer.cells.size >= layer.max) return null;
+    const c = document.createElement('canvas');
+    c.width = c.height = Math.ceil(SCAR_CELL * layer.ppm) + 2 * SCAR_PAD;
+    cell = { c, g: c.getContext('2d'), x0: cx * SCAR_CELL, z1: (cz + 1) * SCAR_CELL };
+    layer.cells.set(key, cell);
+    return cell;
+  }
+  function bakeScars(state, wet) {
+    if (!fragments || !state.settle || !state.scars.length) return;
+    let layer = scarLayers.get(state);
+    if (!layer) {
+      const set = scarSettings();
+      scarLayers.set(state, (layer = { cells: new Map(), ppm: set.ppm, max: set.cells, baked: 0 }));
+    }
+    const take = [];
+    for (let i = 0; i < state.scars.length && take.length < SCAR_BAKE_PER_FRAME; i++) {
+      const m = state.scars[i],
+        reach = 0.85 * m.size + 1.6 + SCAR_PAD / layer.ppm,
+        cells = [];
+      let full = false;
+      for (let cx = Math.floor((m.x - reach) / SCAR_CELL); cx <= Math.floor((m.x + reach) / SCAR_CELL); cx++)
+        for (
+          let cz = Math.floor((m.z - reach) / SCAR_CELL);
+          cz <= Math.floor((m.z + reach) / SCAR_CELL);
+          cz++
+        ) {
+          const cell = scarCell(layer, cx, cz);
+          if (cell) cells.push(cell);
+          else full = true;
+        }
+      if (full) break; // no room for its cells: it, and the rest behind it, stay live
+      for (const cell of cells) {
+        const q = cell.g;
+        q.save();
+        q.translate((m.x - cell.x0) * layer.ppm + SCAR_PAD, (cell.z1 - m.z) * layer.ppm + SCAR_PAD);
+        q.scale(layer.ppm, layer.ppm);
+        paintScar(q, m, wet);
+        q.restore();
+        cell.c.__glv = (cell.c.__glv || 0) + 1; // ?webgl=1: this cell's texture goes up again
+      }
+      take.push(m);
+    }
+    if (take.length) {
+      state.settle(take);
+      layer.baked += take.length;
+    }
+  }
+  function paintScar(g, m, wet) {
+    g.rotate(-m.a);
+    g.globalAlpha = wet ? 0.76 : 0.94;
+    fragment(g, m.art, 0, 0, m.size);
+    if (m.broken)
+      for (let j = 0; j < 5; j++) {
+        g.rotate(2.4);
+        fragment(g, m.art, 0.32 * m.size + j * 0.21, 0, 0.3 + 0.1 * j);
+      }
+  }
+  function drawSettledScars(g, xy, view, state) {
+    const layer = scarLayers.get(state);
+    if (!layer || !layer.cells.size) return;
+    const s = view.ppm,
+      pad = SCAR_PAD / layer.ppm;
+    for (const cell of layer.cells.values()) {
+      if (
+        cell.x0 + SCAR_CELL < view.x0 - 12 ||
+        cell.z1 > view.z1 + SCAR_CELL + 12 ||
+        cell.x0 > view.x0 + view.w / s + 12 ||
+        cell.z1 < view.z1 - view.h / s - 12
+      )
+        continue;
+      const [x, y] = xy(cell.x0 - pad, cell.z1 + pad);
+      g.drawImage(cell.c, x, y, (SCAR_CELL + 2 * pad) * s, (SCAR_CELL + 2 * pad) * s);
+    }
+  }
   function wreckage(g, xy, view, state, time, air, visible) {
     const s = view.ppm;
     if (air && (climate?.still || s < 3)) return;
+    if (!air) {
+      bakeScars(state, ['rain', 'storm'].includes(climate?.options.weather));
+      drawSettledScars(g, xy, view, state);
+    }
     const list = air ? state.bursts : state.scars;
     const wet = ['rain', 'storm'].includes(climate?.options.weather);
     for (const m of list) {
@@ -259,14 +356,7 @@
       g.translate(x, y);
       g.scale(s, s);
       if (!air) {
-        g.rotate(-m.a);
-        g.globalAlpha = wet ? 0.76 : 0.94;
-        fragment(g, m.art, 0, 0, m.size);
-        if (m.broken)
-          for (let j = 0; j < 5; j++) {
-            g.rotate(2.4);
-            fragment(g, m.art, 0.32 * m.size + j * 0.21, 0, 0.3 + 0.1 * j);
-          }
+        paintScar(g, m, wet);
       } else {
         const wind = climate?.options.weather === 'storm' ? 1.25 : 0.46;
         for (let j = 0; j < (climate?.mobile ? 4 : 10); j++) {
@@ -301,8 +391,36 @@
     }
   }
   const damagedRoofs = new WeakMap();
+  /* Roof pictures (#1083 review, risk 4): a roof's canvas, and under ?webgl=1 its texture, is let go as soon as the
+     roof is gone (the building collapsed) or replaced (a hit, a new revision, a battle's end: release). The canvas is
+     emptied too, so no bitmap is held and nothing stale can be drawn from it. roofStats.live counts what is held. */
+  const roofStats = { live: 0, released: 0 };
+  function dropCanvas(c) {
+    if (!c) return;
+    if (typeof BraidGL !== 'undefined' && BraidGL.release) BraidGL.release(c);
+    c.width = c.height = 0;
+  }
+  function releaseRoof(f) {
+    const d = damagedRoofs.get(f);
+    if (d) {
+      dropCanvas(d.c);
+      damagedRoofs.delete(f);
+      roofStats.live--;
+      roofStats.released++;
+    }
+    const small = smallRoofs.get(f);
+    if (small) {
+      dropCanvas(small.canvas);
+      smallRoofs.delete(f);
+      roofStats.live--;
+      roofStats.released++;
+    }
+  }
   function damagedRoof(g, f, hw, hd) {
-    if (f.collapsed) return true;
+    if (f.collapsed) {
+      releaseRoof(f); // nothing of the roof is left to draw
+      return true;
+    }
     let cached = damagedRoofs.get(f);
     const materials = climate?.materialRevision();
     if (
@@ -362,7 +480,17 @@
         fragment(p, hole.level > 2 ? 2 : 0, -0.58 * radius, 0.79 * radius, 1.6);
         p.restore();
       }
-      if (cached && typeof BraidGL !== 'undefined') BraidGL.release(cached.c);
+      if (cached) dropCanvas(cached.c);
+      else {
+        roofStats.live++;
+        const small = smallRoofs.get(f); // the damaged picture replaces the intact thumbnail
+        if (small) {
+          dropCanvas(small.canvas);
+          smallRoofs.delete(f);
+          roofStats.live--;
+          roofStats.released++;
+        }
+      }
       cached = { c, atlas, village, regions, version: f.damageVersion, sheet: fragments, materials };
       damagedRoofs.set(f, cached);
     }
@@ -1844,8 +1972,16 @@
      zoom and only what is on screen is ever painted. A low-resolution
      picture of the whole map sits underneath while new tiles paint (at most
      two per frame, so panning never stalls). */
-  function tiles(features, size, roads, scenery) {
+  function tiles(features, size, roads, scenery, topt) {
     var TILE = 512,
+      // A damage run (opt-in) patches the overview where it was hit, so its pixels stay on the CPU.
+      patchable = !!(topt && topt.patch),
+      DAMAGE_BLEED = 18, // m: a collapsed roof's shadow, and the next tile's edge, reach this far past it
+      CELL = 32, // m: the grain of damage invalidation
+      PATCH_MS = 3, // ms of overview repainting a draw may spend (one cell at least, four at most)
+      dirty = new Map(),
+      evictRects = [], // the squares whose cached tiles go at the next draw
+      stats = { evicted: 0, patches: 0, overviewBuilds: 0, invalidations: 0 },
       // Tiles of both layers together: 112, or 64 on a touch screen (Ivan 2026-12-20, #1077); ?tileKeep=N.
       MAX = (function () {
         var q = typeof location !== 'undefined' && /[?&]tileKeep=(\d+)(&|$)/.exec(location.search);
@@ -1868,7 +2004,8 @@
     function getOverview(layer) {
       if (overviews[layer]) return overviews[layer];
       var overview = (overviews[layer] = document.createElement('canvas'));
-      overview.__glStatic = true; // ?webgl=1: emptied once on the GPU (gl-layer.js)
+      stats.overviewBuilds++;
+      if (!patchable) overview.__glStatic = true; // ?webgl=1: emptied once on the GPU (gl-layer.js)
       overview.width = overview.height = Math.ceil(size * overviewScale);
       paintRegion(
         overview.getContext('2d'),
@@ -1945,6 +2082,7 @@
         paintedSurface = climate && climate.surfaceReady();
         paintedWheat = wheat;
       }
+      if (dirty.size || evictRects.length) flush();
       if (!layer) {
         draw(ctx, view, 'ground');
         draw(ctx, view, 'over');
@@ -2040,27 +2178,117 @@
         }
       if (nativeTiles) nativeTiles.done();
     }
-    // A collapse may change the shadow in the tile next door. Keep distant
-    // tiles, evict the affected views at all cached resolutions.
+    /* Damage (#1083 review, risk 1). A hit never throws the map away. invalidate marks the 32 m cells of the map that
+       the damaged thing can have changed (its footprint and DAMAGE_BLEED round it): a set, so any number of hits in a
+       frame is at most the map's 256 cells and repeats cost nothing. The next draw lets go of the cached tiles that
+       touch the newly marked cells, at every resolution (cheap: they repaint at two a frame, as when panning), and
+       repaints marked cells of each whole-map overview in place, a few ms of them a draw (clipped, the same painter: 64 px
+       square at the overview's 2 px a metre), so a burst of impacts is a trickle of tiny paints, never a full-map repaint, and the
+       stale picture shows under a tile only until its cell's turn. */
     function invalidate(f) {
-      const radius = Math.hypot(f.hw || f.r || 0, f.hd || 0) + 18;
-      cache.forEach((tile, key) => {
-        const [, level, x, z] = key.split(':').map(Number);
-        const span = TILE / level;
-        if (
-          (x + 1) * span < f.x - radius ||
-          x * span > f.x + radius ||
-          (z + 1) * span < f.z - radius ||
-          z * span > f.z + radius
+      var r = Math.hypot(f.hw || f.r || 0, f.hd || 0) + DAMAGE_BLEED,
+        n = Math.ceil(size / CELL) - 1;
+      stats.invalidations++;
+      var q = { x0: f.x - r, x1: f.x + r, z0: f.z - r, z1: f.z + r },
+        merged = false;
+      for (var i = 0; i < evictRects.length && !merged; i++) {
+        var p = evictRects[i];
+        if (q.x0 <= p.x1 && q.x1 >= p.x0 && q.z0 <= p.z1 && q.z1 >= p.z0) {
+          p.x0 = Math.min(p.x0, q.x0);
+          p.x1 = Math.max(p.x1, q.x1);
+          p.z0 = Math.min(p.z0, q.z0);
+          p.z1 = Math.max(p.z1, q.z1);
+          merged = true;
+        }
+      }
+      if (!merged) evictRects.push(q);
+      for (
+        var cx = Math.max(0, Math.floor((f.x - r) / CELL));
+        cx <= Math.min(n, Math.floor((f.x + r) / CELL));
+        cx++
+      )
+        for (
+          var cz = Math.max(0, Math.floor((f.z - r) / CELL));
+          cz <= Math.min(n, Math.floor((f.z + r) / CELL));
+          cz++
         )
-          return;
-        if (typeof BraidGL !== 'undefined') BraidGL.release(tile);
-        cache.delete(key);
-      });
-      if (typeof BraidGL !== 'undefined') for (const layer in overviews) BraidGL.release(overviews[layer]);
-      overviews = {};
+          if (!dirty.has(cx + ',' + cz)) dirty.set(cx + ',' + cz, { cx: cx, cz: cz });
     }
-    return { draw, invalidate };
+    function flush() {
+      if (evictRects.length) {
+        var rects = evictRects;
+        evictRects = [];
+        cache.forEach(function (tile, key) {
+          var parts = key.split(':').map(Number),
+            span = TILE / parts[1],
+            x = parts[2],
+            z = parts[3];
+          for (var k = 0; k < rects.length; k++) {
+            var c = rects[k];
+            if ((x + 1) * span < c.x0 || x * span > c.x1 || (z + 1) * span < c.z0 || z * span > c.z1)
+              continue;
+            if (typeof BraidGL !== 'undefined') BraidGL.release(tile);
+            cache.delete(key);
+            stats.evicted++;
+            return;
+          }
+        });
+      }
+      var t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      for (var n = 0; n < 4 && dirty.size; n++) {
+        var first = dirty.entries().next().value;
+        dirty.delete(first[0]);
+        var cell = first[1],
+          rect = {
+            x0: cell.cx * CELL,
+            x1: (cell.cx + 1) * CELL,
+            z0: cell.cz * CELL,
+            z1: (cell.cz + 1) * CELL
+          };
+        for (var layer in overviews) patchOverview(layer, rect);
+        if ((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0 > PATCH_MS) break;
+      }
+    }
+    function patchOverview(layer, r) {
+      var ov = overviews[layer],
+        s = overviewScale;
+      if (!ov) return;
+      var px0 = Math.max(0, Math.floor(r.x0 * s)),
+        px1 = Math.min(ov.width, Math.ceil(r.x1 * s)),
+        py0 = Math.max(0, Math.floor((size - r.z1) * s)),
+        py1 = Math.min(ov.height, Math.ceil((size - r.z0) * s));
+      if (px1 <= px0 || py1 <= py0) return;
+      var g = ov.getContext('2d');
+      g.save();
+      g.beginPath();
+      g.rect(px0, py0, px1 - px0, py1 - py0);
+      g.clip();
+      g.clearRect(px0, py0, px1 - px0, py1 - py0);
+      paintRegion(
+        g,
+        function (x, z) {
+          return [x * s, (size - z) * s];
+        },
+        s,
+        { x0: r.x0, x1: r.x1, z0: r.z0, z1: r.z1 },
+        features,
+        roads,
+        ov.width,
+        ov.height,
+        layer,
+        scenery
+      );
+      g.restore();
+      ov.__glv = (ov.__glv || 0) + 1; // ?webgl=1: only this picture goes up again
+      stats.patches++;
+    }
+    return {
+      draw,
+      invalidate,
+      stats: function () {
+        return Object.assign({ cached: cache.size, pending: dirty.size }, stats);
+      }
+    };
   }
 
   // Move the outer crown over its anchored trunk and shadow.
@@ -2141,6 +2369,25 @@
     masonry: masonry,
     painter: painter,
     tiles: tiles,
-    paintRegion: paintRegion
+    paintRegion: paintRegion,
+    // A battle's end: its roofs' and scars' canvases and textures go.
+    release: function (terrain) {
+      if (!terrain) return;
+      for (const f of terrain.features || []) if (f.type === 'building') releaseRoof(f);
+      const layer = terrain.damage && scarLayers.get(terrain.damage);
+      if (layer) {
+        for (const cell of layer.cells.values()) dropCanvas(cell.c);
+        layer.cells.clear();
+        scarLayers.delete(terrain.damage);
+      }
+    },
+    stats: function (terrain) {
+      const layer = terrain && terrain.damage && scarLayers.get(terrain.damage);
+      return {
+        roofs: Object.assign({}, roofStats),
+        scarCells: layer ? layer.cells.size : 0,
+        scarsBaked: layer ? layer.baked : 0
+      };
+    }
   };
 });

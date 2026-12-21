@@ -927,7 +927,11 @@
       cam.mul = mapCam.mul;
       mapCam = null;
     }
+    var previous = state.a;
     state.a = makeBattle('A');
+    // The old battle's roof pictures and baked scars (canvases, and textures under ?webgl=1) go with it.
+    if (previous && previous !== state.a && previous.terrain && typeof BraidTerrainArt !== 'undefined')
+      BraidTerrainArt.release(previous.terrain);
     if (MAP !== (state.a.size || 500)) {
       MAP = state.a.size || 500;
       cam.x = cam.z = MAP / 2;

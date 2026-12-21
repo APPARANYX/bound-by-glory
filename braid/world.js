@@ -719,12 +719,39 @@
        it or right at its wall (1.5 m), would have to go in one opening and
        out another, across a dark room. That is not a sight line or a shot.
        A man shoots out of a window or doorway by being at it. */
+      /* destruction (#1083 review, risk 3): a wall breach opens the room only where the wall is gone. A breached
+       building keeps the room rule above for every line except one that crosses a breach opening (the span
+       terrain.js recorded on the door: its centre, half width hw and wall angle wa), so a line through the
+       intact walls and windows still has to meet the room rule, and a collapsed building (no room left) is the
+       one that is skipped whole. */
+      function throughBreach(B, ax, az, bx, bz) {
+        if (!B.doors) return false;
+        for (var k = 0; k < B.doors.length; k++) {
+          var d = B.doors[k];
+          if (!d.breach || !(d.hw > 0)) continue;
+          var ux = Math.cos(d.wa || 0),
+            uz = Math.sin(d.wa || 0),
+            hw = d.hw + 0.15,
+            cx = d.x - ux * hw,
+            cz = d.z - uz * hw,
+            ex = 2 * ux * hw,
+            ez = 2 * uz * hw,
+            dx = bx - ax,
+            dz = bz - az,
+            den = dx * ez - dz * ex;
+          if (Math.abs(den) < 1e-9) continue; // parallel to the opening
+          var t = ((cx - ax) * ez - (cz - az) * ex) / den,
+            u = ((cx - ax) * dz - (cz - az) * dx) / den;
+          if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return true;
+        }
+        return false;
+      }
       function throughHouse(ax, az, bx, bz) {
         var l = buildings();
         for (var k = 0; k < l.length; k++) {
           var B = l[k],
             R = Math.max(B.hw, B.hd) + 1.5;
-          if (B.breached || B.collapsed) continue;
+          if (B.collapsed) continue;
           // Quick reject: segment bounding box against the building's circle.
           if (Math.max(ax, bx) < B.x - R || Math.min(ax, bx) > B.x + R) continue;
           if (Math.max(az, bz) < B.z - R || Math.min(az, bz) > B.z + R) continue;
@@ -749,6 +776,7 @@
             pIn = Math.abs(p.x) <= ihw && Math.abs(p.z) <= ihd,
             qIn = Math.abs(q.x) <= ihw && Math.abs(q.z) <= ihd;
           if (pIn || qIn) {
+            if (B.breached && throughBreach(B, ax, az, bx, bz)) continue;
             /* WINDOW_POSTS: a man in the room sees out only from right at a
              window or door, at its post. */
             if (WINDOW_POSTS && ((pIn && !postedOut(B, p, q)) || (qIn && !postedOut(B, q, p)))) return true;
@@ -776,7 +804,10 @@
             else t1 = Math.min(t1, r);
             if (t0 > t1) ok = false;
           });
-          if (ok) return true;
+          if (ok) {
+            if (B.breached && throughBreach(B, ax, az, bx, bz)) continue;
+            return true;
+          }
         }
         return false;
       }
