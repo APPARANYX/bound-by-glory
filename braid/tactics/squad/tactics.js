@@ -7,11 +7,7 @@
       require('../fire/tactics.js')
     );
   else
-    root.BraidTacticsSquad = factory(
-      root.BraidTacticsCore,
-      root.BraidTacticsSoldier,
-      root.BraidTacticsFire
-    );
+    root.BraidTacticsSquad = factory(root.BraidTacticsCore, root.BraidTacticsSoldier, root.BraidTacticsFire);
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (Core, Soldier, Fire) {
   'use strict';
 
