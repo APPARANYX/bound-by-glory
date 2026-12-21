@@ -1633,16 +1633,40 @@
     'LE PETIT JOURNAL',
     'CAFÉ DU PORT'
   ];
-  let signs, signRequest;
+  /* Sign sheet (#1084 review, risk 5). A load that errors, or arrives the wrong size, is not final: the failed
+     request is dropped (so prepareSigns can ask again) and the next ask waits out a backoff of 2 s, 8 s, 30 s, then
+     60 s, so a missing file is tried about once a minute at most, never in a burst. Each try asks for the same WebP
+     under a new query so no cache holds the failure; the old painter draws meanwhile, and a later success paints
+     the signs at once (materialRevision). The ?webgl=1 KTX2 copy has its own bounded retry (gl-layer.js), and the
+     WebP is what draws while it fails. */
+  const SIGN_BACKOFF_MS = [2000, 8000, 30000, 60000];
+  let signs,
+    signRequest,
+    signTries = 0,
+    signFailedAt = 0,
+    signNow = () => Date.now();
   function prepareSigns() {
-    if (!cityArt || signRequest) return;
-    signRequest = new Image();
-    signRequest.onload = () => {
-      if (signRequest.naturalWidth !== 1024 || signRequest.naturalHeight !== 792) return;
-      signs = winter ? seasonalProps(signRequest, false) : signRequest;
+    if (!cityArt || signs || signRequest) return;
+    if (
+      signTries &&
+      signNow() - signFailedAt < SIGN_BACKOFF_MS[Math.min(signTries, SIGN_BACKOFF_MS.length) - 1]
+    )
+      return;
+    const request = (signRequest = new Image());
+    const fail = () => {
+      if (signRequest !== request) return;
+      signRequest = null;
+      signTries++;
+      signFailedAt = signNow();
+    };
+    request.onload = () => {
+      if (request.naturalWidth !== 1024 || request.naturalHeight !== 792) return fail();
+      signTries = 0;
+      signs = winter ? seasonalProps(request, false) : request;
       materialRevision++;
     };
-    signRequest.src = 'sprites/terrain/normandy-signs.webp?v=1';
+    request.onerror = fail;
+    request.src = 'sprites/terrain/normandy-signs.webp?v=1' + (signTries ? '&r=' + signTries : '');
   }
   function frontage(g, b, w, h) {
     if (!b.shop || w < 24) return;
@@ -2231,6 +2255,9 @@
     harborLights,
     portReady: () => portSheet,
     townReady: () => town,
+    // Checks only: the sign sheet's retry state, and its clock.
+    signState: () => ({ loaded: !!signs, tries: signTries, waiting: !!signRequest }),
+    signClock: fn => (signNow = fn),
     harvest: !winter && !spring,
     surfaceReady: () => textures[winter ? 2 : 3]
   };

@@ -449,6 +449,8 @@ async function run() {
       continue;
     }
     const clock = damage && i % 3 === 2 ? 14 : regions && i === 5 ? 3.1 : 3;
+    // Settle first: a scar draws live for a frame or two, then from its baked cell (terrain-art.js bakeScars).
+    if (damage) for (let k = 0; k < 8 && terrain.damage.scars.length; k++) paint(clock);
     const frame = paint(clock);
     assert.ok(!frame.equals(fallback));
     assert.ok(frame.equals(paint(clock)), 'paused');
