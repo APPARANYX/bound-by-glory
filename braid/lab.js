@@ -718,6 +718,8 @@
         downedMedicSight: !/[?&]downedMedicSight=(0|false|off)(&|$)/i.test(location.search),
         // ?ballistics=0: the played man's round flies a flat 200 m, as before (world.js ballistics).
         ballistics: !/[?&]ballistics=(0|false|off)(&|$)/i.test(location.search),
+        // ?trueFlight=0: the played man's raised round stops at 2.5x his level range and hits at his target's middle.
+        trueFlight: TRUE_FLIGHT,
         // ?burstStop=0 (or the token no-burst-stop): a burst keeps firing at the man it put down.
         burstStop: !/[?&]burstStop=(0|false|off)(&|$)/i.test(location.search),
         // ?breakReach=0 (or the token no-break-reach): a man on break crawls round a wall to cover behind it.
@@ -835,6 +837,7 @@
       medicRange: flags.medicRange,
       downedMedicSight: flags.downedMedicSight,
       ballistics: flags.ballistics,
+      trueFlight: flags.trueFlight,
       medicRoute: flags.medicRoute,
       cornerWait: flags.cornerWait,
       pressOn: flags.pressOn,
@@ -2413,6 +2416,12 @@
      unbroken stroke at sub-pixel positions with a 1.2 px floor, so a long tracer stays whole. Where it lands
      on the screen, a puff of earth (ground) or a chip (wall). The world's hit is unchanged; the drawn one
      lags it by the flight. ?tracerFly=0: the old one-tick tracer. */
+  /* trueFlight (Ivan 2026-12-21; world.js trueFlight): the played man's round flies its real distance at
+     every elevation and hits only where its real height reaches a man; the dial shows that reach, and his
+     tracer grows with the round's height above the ground (TRUE_TRACER_MAX x at most, log scale, so a lob
+     reads as rising and falling). ?trueFlight=0: the 2.5x cap and the middle-of-the-man hit, as before. */
+  var TRUE_FLIGHT = !/[?&]trueFlight=(0|false|off)(&|$)/i.test(location.search),
+    TRUE_TRACER_MAX = 3.5;
   var TRACER_FLY = !/[?&]tracerFly=(0|false|off)(&|$)/i.test(location.search),
     /* Phone check follow-up (Ivan 2026-12-18, #905 7859432157), presentation only, each with its off flag.
        tracerStep: every shot is taken for a tracer right after the world step that fired it, so a frame that
@@ -2546,7 +2555,9 @@
       t0: now,
       T: Math.max(0.1, Math.min(0.45, 0.06 + px / 2400)),
       side: fx.side,
-      land: u[1] > 0.999 ? land : null
+      land: u[1] > 0.999 ? land : null,
+      arc: fx.arc || null, // trueFlight: the round's height along its way, for its width
+      lenM: Math.hypot(ex - fx.x, ez - fx.z)
     });
     if (flying.length > 240) flying.shift();
   }
@@ -2590,6 +2601,10 @@
         ty = hy - ((c[1] - a[1]) / len) * tail,
         w = (TRACER_FINE ? 1.4 : Math.max(1.2, Math.min(2.2, scale * 0.06))) * Math.max(0.6, zf),
         warm = t.side === 0 ? '255,214,140' : '255,180,120';
+      if (t.arc && typeof BraidWeapons !== 'undefined') {
+        var hM = BraidWeapons.roundHeight(t.arc.model, t.arc.st, t.arc.elev, t.arc.bore, f * t.lenM);
+        w *= Math.min(TRUE_TRACER_MAX, 1 + 0.8 * Math.log1p(Math.max(0, hM) / 10));
+      }
       if (TRACER_FINE && Math.hypot(hx - tx, hy - ty) < 3) continue; // not yet a stroke: no round-cap blob
       var g = ctx.createLinearGradient(tx, ty, hx, hy);
       g.addColorStop(0, 'rgba(' + warm + ',0)');
@@ -2651,8 +2666,10 @@
         (m.weapon && m.weapon.model) ||
         BraidWeapons.model(m.side, m.role),
       st = m.stance === 'prone' ? 'prone' : m.stance === 'crouch' ? 'crouch' : 'stand',
-      reachM = BraidWeapons.groundHit(model, st, e),
-      maxM = BraidWeapons.groundHit(model, st, Math.PI / 4),
+      reachM = TRUE_FLIGHT ? BraidWeapons.reach(model, st, e) : BraidWeapons.groundHit(model, st, e),
+      maxM = TRUE_FLIGHT
+        ? BraidWeapons.reach(model, st, (32 * Math.PI) / 180)
+        : BraidWeapons.groundHit(model, st, Math.PI / 4),
       label = (m.sidearm && m.sidearm.w && m.sidearm.w.label) || (m.weapon && m.weapon.label) || 'rifle',
       cx = VW / 2,
       cy = VH * 0.42,

@@ -318,7 +318,9 @@
      and stance, k is solved (bisection) so a level round from the table's bore lands at the table's
      distance; that same k then flies every other elevation and bore (a trench, a raised angle). So the
      level table values are exact and a raised round loses range to drag instead of carrying on a drop
-     parabola. MUZZLE is the muzzle speed (m/s), the one input the table doesn't hold: typical figures for
+     parabola. One k per weapon (Ivan 2026-12-21, Kit #905 7899587201): solved from the standing row only,
+     so a bullet's drag doesn't change with stance; crouched and prone differ by bore height alone, and the
+     table's crouch and prone cells still come back within a few metres. MUZZLE is the muzzle speed (m/s), the one input the table doesn't hold: typical figures for
      each arm, not from Ivan. Unknown model: the Garand's. */
   var MUZZLE = {
       'm1-garand': 853,
@@ -338,9 +340,10 @@
     dragK = {},
     flights = {},
     flightN = 0;
-  /* The G1 drag shape (Cd by Mach; the standard G1 curve as recalled, clamped past Mach 2): drag climbs
+  /* The G1 drag shape (Cd by Mach; McCoy's published G1 table, Kit-checked on #905 7899587201, clamped past
+     Mach 2.5, which covers the fastest muzzle here, the Garand's ~2.5): drag climbs
      through the sound barrier, so a fast round sheds speed quickly early and a slow one keeps what it has.
-     Only the shape is fixed; k scales it per weapon and stance. A constant k (no Mach shape) was tried first:
+     Only the shape is fixed; k scales it per weapon. A constant k (no Mach shape) was tried first:
      it leaves a raised Garand carrying past 1,000 m at 1 deg. */
   var SOUND = 340,
     G1 = [
@@ -357,10 +360,12 @@
       [1.4, 0.6625],
       [1.6, 0.6474],
       [1.8, 0.621],
-      [2.0, 0.5934]
+      [2.0, 0.5934],
+      [2.2, 0.569],
+      [2.5, 0.54]
     ];
   function cdAt(m) {
-    if (m >= 2) return G1[G1.length - 1][1];
+    if (m >= G1[G1.length - 1][0]) return G1[G1.length - 1][1];
     for (var i = 1; i < G1.length; i++)
       if (m <= G1[i][0]) {
         var a = G1[i - 1],
@@ -405,14 +410,14 @@
     }
     return { range: x, xs: xs, ys: ys };
   }
-  // The drag k that lands a level round from the table's bore at the table's distance.
-  function dragFor(model, stance) {
+  /* The weapon's drag k: the one that lands a level round from the standing bore at the table's standing
+     distance. stance is ignored (kept for callers): one bullet, one drag. */
+  function dragFor(model) {
     var m = rowOf(model),
-      si = STANCE_I[stance] == null ? 0 : STANCE_I[stance],
-      key = m + '|' + si;
+      key = m;
     if (dragK[key] != null) return dragK[key];
-    var D0 = GROUND[m][si],
-      B0 = GROUND_BORE[stance] || GROUND_BORE.stand,
+    var D0 = GROUND[m][0],
+      B0 = GROUND_BORE.stand,
       v0 = MUZZLE[m],
       lo = 0,
       hi = 0.5;
@@ -444,6 +449,11 @@
   function groundHit(model, stance, elev, bore) {
     return Math.min(flightOf(model, stance, elev, bore).range, 2.5 * GROUND[rowOf(model)][0]);
   }
+  /* trueFlight (Ivan 2026-12-21): where the round really meets the ground, no cap. The world ends it at the
+     map edge instead (world.js trueFlight). */
+  function reach(model, stance, elev, bore) {
+    return flightOf(model, stance, elev, bore).range;
+  }
   // The round's height above the ground t m out (same flight).
   function roundHeight(model, stance, elev, bore, t) {
     var f = flightOf(model, stance, elev, bore),
@@ -467,6 +477,7 @@
     MUZZLE: MUZZLE,
     dragFor: dragFor,
     groundHit: groundHit,
+    reach: reach,
     roundHeight: roundHeight,
     STATS: STATS,
     EFFECTIVE: EFFECTIVE,

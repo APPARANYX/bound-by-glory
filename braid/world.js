@@ -126,6 +126,13 @@
          table) from his bore height, at the elevation he set (rt.playerElev, the wheel, +-45 deg), and stops
          where it meets the ground. Only the played man's round: the AI's fire is unchanged. */
         BALLISTICS = opts.ballistics !== false,
+        /* trueFlight (Ivan 2026-12-21, #1080 follow-up; Lab ?trueFlight=0 off, createBattle off by default):
+           with ballistics on, the played man's round flies its real distance at every elevation (Weapons.reach,
+           no 2.5x cap) and ends at the map edge if it gets there first; and it strikes a man only where its real
+           height (Weapons.roundHeight, + his spread) is between his feet and his top, instead of at his middle
+           whatever the range. Walls and houses are tested only while it is below TRUE_SKY m. */
+        TRUE_FLIGHT = BALLISTICS && opts.trueFlight === true,
+        TRUE_SKY = 12,
         /* downedMedicSight:false (Lab ?downedMedicSight=0): a man lying down was never in anyone's sight record,
          so a medic first seen lying wounded could not be made out, and the finish-off scan fired at him (#1056,
          Village seed 5 at 520.4 s). On: an enemy lying down that a soldier can see, by the same sight rule as a
@@ -2777,13 +2784,30 @@
               )
             : 0,
           st0 = b.stance === 'prone' ? 'prone' : b.stance === 'crouch' ? 'crouch' : 'stand',
-          reachM = BALLISTICS ? Weapons.groundHit(model, st0, elev, bore) : PLAYER_RANGE,
+          reachM = !BALLISTICS
+            ? PLAYER_RANGE
+            : TRUE_FLIGHT
+              ? Weapons.reach(model, st0, elev, bore)
+              : Weapons.groundHit(model, st0, elev, bore),
           grounded = BALLISTICS;
+        if (TRUE_FLIGHT) {
+          // The map edge: the round leaves the battle there (not a landing, so no puff).
+          var S = rt.mapSize || 1e9,
+            edge = Math.min(
+              ux > 1e-9 ? (S - b.x) / ux : ux < -1e-9 ? -b.x / ux : Infinity,
+              uz > 1e-9 ? (S - b.z) / uz : uz < -1e-9 ? -b.z / uz : Infinity
+            );
+          if (edge < reachM) {
+            reachM = Math.max(0, edge);
+            grounded = false;
+          }
+        }
         if (BALLISTICS) stop = reachM;
         // Where the line at his rifle's height meets a wall, a hedge or a building.
         /* ... or where it would cross a room and leave it (throughHouse: the
          world's rule for every sight line and shot; smoke does not stop it). */
-        for (var r = 1; r <= (BALLISTICS ? reachM : PLAYER_RANGE); r += 1)
+        for (var r = 1; r <= (BALLISTICS ? reachM : PLAYER_RANGE); r += 1) {
+          if (TRUE_FLIGHT && Weapons.roundHeight(model, st0, elev, bore, r) > TRUE_SKY) continue;
           if (
             !terrain.los(
               b.x,
@@ -2799,6 +2823,7 @@
             grounded = false; // a wall, hedge or house took it
             break;
           }
+        }
         var on = [],
           all = bodyList(null, true);
         for (var k = 0; k < all.length; k++) {
@@ -2822,7 +2847,9 @@
           var st = m.downed ? 'prone' : m.stance,
             top = FIGURE_TOP[st] || 1.75,
             // the round's height as it reaches him (aimed at his middle), raised or lowered by his elevation
-            h = top / 2 + rise * c.t + (elev ? c.t * Math.tan(elev) : 0);
+            h = TRUE_FLIGHT
+              ? Weapons.roundHeight(model, st0, elev, bore, c.t) + rise * c.t
+              : top / 2 + rise * c.t + (elev ? c.t * Math.tan(elev) : 0);
           if (h < 0 || h > top) continue; // over or under him
           var mask = terrain.maskAt
             ? terrain.maskAt(b.x, b.z, m.x, m.z, eye, terrain.eye(m.x, m.z, st), 2.5)
@@ -2859,6 +2886,8 @@
           sfx.player = true;
           sfx.hit = !!hitMan;
           sfx.ground = !hitMan && grounded && end >= stop - 1e-6;
+          // trueFlight: what the Lab needs to draw the round's height along its way (tracer size).
+          if (TRUE_FLIGHT) sfx.arc = { model: model, st: st0, elev: elev, bore: bore };
         }
         // Rounds cracking past: an enemy within 3 m of its path is pinned.
         for (var q = 0; q < on.length; q++) {
