@@ -289,6 +289,9 @@ check('3 sight: a breached building blocks everywhere but through its breach', (
 });
 
 // ---- 4 roofs
+// A clock the checks move by hand: every call is its own 16 ms window unless the check holds it still.
+let clock = 0;
+Art.roofClock(() => (clock += 20));
 check('4 roofs: a roof canvas is released when replaced, collapsed, or its battle ends', () => {
   const released = [];
   global.BraidGL = { release: c => released.push(c) };
@@ -395,6 +398,93 @@ function signs() {
   assert.equal(signReqs().length, 3, 'no more requests once loaded');
   return '3 requests over 2 failures, then drawn';
 }
+
+// ---- 6 roof budget
+check(
+  '6 roof budget: a burst repaints a few roofs a frame, the queue drains to the unbudgeted pictures',
+  () => {
+    const mk = i => ({
+      type: 'building',
+      x: 60 + i * 30,
+      z: 60,
+      hw: 7,
+      hd: 5,
+      a: 0.2 * i,
+      holes: [{ x: 1, z: 1, level: 2 }],
+      damageVersion: 1
+    });
+    const draw = (roofs, g) =>
+      roofs.forEach(f => {
+        g.save();
+        g.translate(f.x, 50);
+        g.rotate(f.a);
+        Art.roof(g, f, f.hw, f.hd);
+        g.restore();
+      });
+    // The reference: every roof painted at once.
+    const ref = createCanvas(400, 100),
+      refRoofs = Array.from({ length: 8 }, (_, i) => mk(i));
+    let t = 0;
+    Art.roofClock(() => (t += 20)); // each call its own window: unbudgeted in effect
+    draw(refRoofs.slice(0, 6), ref.getContext('2d'));
+    draw(refRoofs.slice(6), createCanvas(400, 100).getContext('2d'));
+    const refPixels = pixels(ref);
+    Art.release({ features: refRoofs });
+    assert.equal(Art.stats().roofs.live, 0);
+    // The burst: 8 roofs in one window (the clock held still).
+    const g = createCanvas(400, 100);
+    const roofs = Array.from({ length: 8 }, (_, i) => mk(i));
+    Art.roofClock(() => 1e9);
+    const first = Art.stats().roofs;
+    draw(roofs, g.getContext('2d'));
+    const one = Art.stats().roofs;
+    assert.equal(one.built - first.built, 2, 'two roofs painted in the burst frame');
+    assert.equal(one.deferred - first.deferred, 6, 'six wait');
+    // One roof collapses and one is hit again while they wait: neither is painted for its old state.
+    roofs[7].collapsed = true;
+    roofs[6].damageVersion = 2;
+    let frames = 1;
+    for (; frames < 10; frames++) {
+      Art.roofClock(() => 1e9 + frames * 20); // a new window: two more
+      draw(roofs, g.getContext('2d'));
+      if (Art.stats().roofs.built - first.built >= 7) break;
+    }
+    const done = Art.stats().roofs;
+    assert.ok(frames <= 4, 'drained in ' + frames + ' frames');
+    assert.equal(done.built - first.built, 7, 'seven pictures for eight roofs: the collapsed one never');
+    // Nothing more to paint, and the picture is the unbudgeted one for the roofs that were not hit again.
+    Art.roofClock(() => 2e9);
+    const before = Art.stats().roofs.built;
+    draw(roofs, g.getContext('2d'));
+    assert.equal(Art.stats().roofs.built, before, 'the queue is empty');
+    assert.equal(Art.stats().roofs.live, 7);
+    const final = createCanvas(400, 100),
+      finalRoofs = roofs.map(r => ({ ...r }));
+    finalRoofs[7].collapsed = true;
+    let t2 = 3e9;
+    Art.roofClock(() => (t2 += 20));
+    draw(finalRoofs.slice(0, 6), final.getContext('2d'));
+    const a = pixels(final),
+      b = refPixels;
+    let off = 0;
+    const w = 400;
+    // roofs 0-5 are the ones neither collapsed nor hit again: the same pixels as the unbudgeted reference
+    for (let y = 0; y < 100; y++)
+      for (let x = 0; x < w; x++)
+        for (let c = 0; c < 4; c++) if (a[(y * w + x) * 4 + c] !== b[(y * w + x) * 4 + c]) off++;
+    assert.equal(off, 0, 'the drained pictures equal the unbudgeted ones');
+    Art.release({ features: roofs.concat(finalRoofs) });
+    assert.equal(Art.stats().roofs.live, 0);
+    return (
+      '2 painted in the burst frame, 6 deferred, drained in ' +
+      frames +
+      ' frames, ' +
+      done.built -
+      first.built +
+      ' pictures'
+    );
+  }
+);
 
 (async () => {
   const text = await scars().then(

@@ -394,7 +394,25 @@
   /* Roof pictures (#1083 review, risk 4): a roof's canvas, and under ?webgl=1 its texture, is let go as soon as the
      roof is gone (the building collapsed) or replaced (a hit, a new revision, a battle's end: release). The canvas is
      emptied too, so no bitmap is held and nothing stale can be drawn from it. roofStats.live counts what is held. */
-  const roofStats = { live: 0, released: 0 };
+  const roofStats = { live: 0, released: 0, built: 0, deferred: 0 };
+  /* Roof budget (#1085): a burst damages many roofs in one tick, and each damaged picture is a canvas painted from
+     the atlas. Repainting them all on the first frame was the last ~200 ms hitch, so a window of ROOF_WINDOW_MS lets
+     ROOF_BUILDS of them be painted; a roof that has to wait draws its last picture (or, never painted yet, the
+     intact roof) and asks again next frame, as the Lab draws every roof every frame. So the queue is the roofs
+     themselves: it drains by itself, a roof that collapses or is hit again meanwhile is painted once for its
+     final state or not at all, and the end picture is the unbudgeted one. */
+  const ROOF_BUILDS = 2,
+    ROOF_WINDOW_MS = 16;
+  let roofNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
+    roofWindow = { at: -1e9, n: 0 };
+  function roofTurn() {
+    const t = roofNow();
+    if (t - roofWindow.at > ROOF_WINDOW_MS) {
+      roofWindow.at = t;
+      roofWindow.n = 0;
+    }
+    return roofWindow.n++ < ROOF_BUILDS;
+  }
   function dropCanvas(c) {
     if (!c) return;
     if (typeof BraidGL !== 'undefined' && BraidGL.release) BraidGL.release(c);
@@ -432,6 +450,13 @@
       cached.sheet !== fragments ||
       cached.materials !== materials
     ) {
+      if (!roofTurn()) {
+        roofStats.deferred++;
+        if (!cached) return false; // not yet painted: the caller draws the intact roof for now
+        g.drawImage(cached.c, -hw, -hd, 2 * hw, 2 * hd); // its last picture, until its turn
+        return true;
+      }
+      roofStats.built++;
       const c = document.createElement('canvas');
       const w = f.hw + 0.45,
         h = f.hd + 0.45;
@@ -499,7 +524,7 @@
   }
   // Called in the local frame of the existing roof. Inherit its fade.
   function roof(g, f, hw, hd) {
-    if (f.holes) return damagedRoof(g, f, hw, hd);
+    if (f.holes && damagedRoof(g, f, hw, hd)) return true;
     // Retain the simple map symbols during loading and with city art disabled.
     if (f.district && hw / (f.hw + 0.45) < 8) {
       if (smallRoof(g, f, hw, hd)) return true;
@@ -2380,6 +2405,11 @@
         layer.cells.clear();
         scarLayers.delete(terrain.damage);
       }
+    },
+    // Checks only: the roof budget's clock.
+    roofClock: function (fn) {
+      roofNow = fn;
+      roofWindow = { at: -1e9, n: 0 };
     },
     stats: function (terrain) {
       const layer = terrain && terrain.damage && scarLayers.get(terrain.damage);
