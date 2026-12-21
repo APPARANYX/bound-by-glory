@@ -650,7 +650,13 @@
           saved: { us: 0, ge: 0 },
           returned: { us: 0, ge: 0 },
           treated: 0,
+          /* drags: every time a man takes hold of a casualty to drag him (AI or the player; a haul that loses its
+             grip and takes it again counts again). dragPlans (summary): AI haul plans, a shelter chosen
+             (rt.metrics.dragStarts). Two measures, not one count disagreeing. */
           drags: 0,
+          // The played medic's pistol (medicProtect): rounds fired while protected, and how many cost him it.
+          medicRounds: 0,
+          medicForfeits: 0,
           patched: 0, // men on their feet dressed by a medic, with the boost (PATCH_UP)
           selfAid: 0, // medics who dressed their own wound, with the boost
           screens: 0, // smoke grenades thrown by medics to screen a man down (MEDIC_SMOKE)
@@ -2981,6 +2987,7 @@
          enemy's own perception, b.visible, the set his aimed fire uses), he is a combatant from now on: his
          protection is gone for the rest of the battle. A shot at no enemy, or one no enemy sees, changes nothing. */
       function medicShot(b, on, hitMan, end) {
+        stats.care.medicRounds++;
         var aimed = !!(hitMan && hitMan.side !== b.side);
         if (!aimed)
           for (var n = 0; n < on.length; n++) {
@@ -3000,7 +3007,7 @@
           b.forfeitAt = time;
           b.forfeitSeenBy = w.id;
           b.lastMedicShot.seenBy = w.id;
-          stats.care.medicForfeits = (stats.care.medicForfeits || 0) + 1;
+          stats.care.medicForfeits++;
           return;
         }
       }
@@ -4422,9 +4429,10 @@
           time: +time.toFixed(1),
           ended: ended,
           winner: winner,
-          alive: { us: us, ge: ge, total: perSide * 2 },
+          // total: men on their feet now (us + ge); start: the starting strength, before reinforcements.
+          alive: { us: us, ge: ge, total: us + ge, start: perSide * 2 },
           down: { us: downedNow(0), ge: downedNow(1) },
-          care: stats.care,
+          care: Object.assign({}, stats.care, { dragPlans: rt.metrics.dragStarts || 0 }),
           estimate: {
             displacements: rt.metrics.displacements,
             replans: rt.metrics.estimateReplans,
