@@ -1560,6 +1560,73 @@
     return false;
   }
 
+  /* iconSpread: push overlapping icon boxes apart, half each, along the axis that frees them soonest.
+     Box: the 54 x 32 frame plus its dot above (about 44 units tall), scaled to SQUAD_ICON_PX, 4 px apart. */
+  function spreadIcons(pts) {
+    var W = SQUAD_ICON_PX + 4,
+      H = (SQUAD_ICON_PX * 44) / 54 + 4;
+    for (var pass = 0; pass < 12; pass++) {
+      var moved = false;
+      for (var i = 0; i < pts.length; i++)
+        for (var j = i + 1; j < pts.length; j++) {
+          var A = pts[i].p,
+            B = pts[j].p,
+            dx = B[0] - A[0],
+            dy = B[1] - A[1],
+            ox = W - Math.abs(dx),
+            oy = H - Math.abs(dy);
+          if (ox <= 0 || oy <= 0) continue;
+          moved = true;
+          if (ox < oy) {
+            var sx = (dx > 0 || (dx === 0 && j > i) ? 1 : -1) * (ox * 0.5 + 0.25);
+            A[0] -= sx;
+            B[0] += sx;
+          } else {
+            var sy = (dy > 0 || (dy === 0 && j > i) ? 1 : -1) * (oy * 0.5 + 0.25);
+            A[1] -= sy;
+            B[1] += sy;
+          }
+        }
+      if (!moved) break;
+    }
+  }
+  // squadIcons: one tactical symbol per squad with men still fighting, at their centre.
+  function drawSquadIcons(b) {
+    var a = Math.max(0, Math.min(1, (SQUAD_ICON_FADE - scale) / (SQUAD_ICON_FADE - SQUAD_ICON_FULL)));
+    if (a <= 0) return;
+    var sq = Object.create(null),
+      keys = [];
+    for (var k = 0; k < b.order.length; k++) {
+      var m = b.bodies[b.order[k]];
+      if (!m.alive || m.downed) continue;
+      var e = sq[m.squad];
+      if (!e) {
+        e = sq[m.squad] = { x: 0, z: 0, n: 0, side: m.side, id: m.squadSymbol || 'infantry' };
+        keys.push(m.squad);
+      }
+      e.x += m.x;
+      e.z += m.z;
+      e.n++;
+    }
+    var pts = [];
+    for (var q = 0; q < keys.length; q++) {
+      var s = sq[keys[q]];
+      pts.push({ s: s, p: xy(s.x / s.n, s.z / s.n) });
+    }
+    if (ICON_SPREAD) spreadIcons(pts);
+    for (var r = 0; r < pts.length; r++) {
+      var pp = pts[r].p;
+      if (
+        pp[0] < -SQUAD_ICON_PX ||
+        pp[0] > VW + SQUAD_ICON_PX ||
+        pp[1] < -SQUAD_ICON_PX ||
+        pp[1] > VH + SQUAD_ICON_PX
+      )
+        continue;
+      BraidSquadSymbols.draw(ctx, pts[r].s.id, pp[0], pp[1], SQUAD_ICON_PX, pts[r].s.side, a);
+    }
+  }
+
   function drawFrame(b) {
     var clean = document.documentElement.classList.contains('clean-screen');
     var view = playerCamera(b);
@@ -2019,6 +2086,7 @@
     if (scenery && b.terrain.scenery && b.terrain.scenery.port)
       scenery.harborLights(ctx, xy, tileView, b.terrain, sceneryTime);
     if (scenery) scenery.finish(ctx, VW, VH, sceneryTime, RATIO);
+    if (SQUAD_ICONS && !fps && !clean) drawSquadIcons(b);
     if (fps && DUG_IN) drawDugIn(b);
     if (fps) {
       if (CONE_BLUR) drawBlindSoft();
@@ -2121,6 +2189,19 @@
        close-up pixel size (streak at least 6 px, width at least 0.6 of its own). ?tracerZoom=0: fixed sizes. */
     TRACER_ZOOM = !/[?&]tracerZoom=(0|false|off)(&|$)/i.test(location.search),
     TRACER_TRUE_PPM = 11 / 2.6,
+    /* squadIcons (Ivan 2026-12-19): zoomed out in the map view (the general's view), each squad is drawn as
+       the main game's tactical symbol (squad-symbols.js, from battle/modules/40), about 30 px wide, at its
+       fighting men's centre. It fades in from SQUAD_ICON_FADE px/m to full at SQUAD_ICON_FULL.
+       ?squadIcons=0: no icons. */
+    SQUAD_ICONS =
+      typeof BraidSquadSymbols !== 'undefined' && !/[?&]squadIcons=(0|false|off)(&|$)/i.test(location.search),
+    SQUAD_ICON_PX = 30,
+    /* iconSpread (Ivan 2026-12-19): squad icons that would overlap (squads bunched at an objective) are nudged
+       apart on screen until each frame and its echelon dot stand clear, a few passes, nearest way out.
+       ?iconSpread=0: each icon exactly at its squad's centre, piling up where squads bunch. */
+    ICON_SPREAD = !/[?&]iconSpread=(0|false|off)(&|$)/i.test(location.search),
+    SQUAD_ICON_FADE = 3,
+    SQUAD_ICON_FULL = 2,
     flying = [],
     puffs = [],
     tracerSeen = typeof WeakSet === 'function' ? new WeakSet() : null,
