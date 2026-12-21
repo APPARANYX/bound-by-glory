@@ -110,7 +110,9 @@
     H = 0,
     active = false;
 
-  var timing = { n: 0, draw: 0, frame: 0, render: 0, snap: 0, worstFrame: 0, lastAt: 0 },
+  var timing = { n: 0, draw: 0, frame: 0, render: 0, snap: 0, worstFrame: 0, lastAt: 0, gpuLast: 0 },
+    GPU_SYNC = /[?&]hitchLog=(1|true|on)(&|$)/i.test(search),
+    syncPx = new Uint8Array(4),
     stats = {
       ready: false,
       failed: null,
@@ -1811,6 +1813,14 @@
     if (painters) painters.end();
     if (FXAA) fxaaRender();
     else app.renderer.render(rootC);
+    /* hitchLog (lab.js ?hitchLog=1): read one pixel back so the CPU waits for the GPU to finish this frame;
+       the render call plus that wait is the frame's GPU time (Safari has no GPU timer). It costs a stall, so
+       only with the log on. */
+    if (GPU_SYNC) {
+      var gl = app.renderer.gl;
+      if (gl) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, syncPx);
+      timing.gpuLast = performance.now() - t0;
+    }
     timing.render += performance.now() - t0;
     // Release sampler references before the snapshot pool or a resized layer frees its target.
     for (var wq = 0; wq < warps; wq++) warpQuads[wq].shader.resources.uTexture = WHITE.source;
@@ -2167,9 +2177,32 @@
     },
     time: time,
     stats: report,
+    /* preloadBar (lab.js): load a KTX2 stand-in's sheet and put it on the GPU now, not at its first draw; then
+       done(ok, bytes on the GPU). Waits for Pixi and for the load. */
+    warm: function (im, done) {
+      (function wait() {
+        if (failed || !ON) return done(false, 0);
+        if (!P || !app || !stats.ready) return void setTimeout(wait, 50);
+        var e = ktxEntry(im);
+        if (!e || e.state === 'failed') return done(false, 0);
+        if (e.state !== 'ready') return void setTimeout(wait, 30);
+        var s = e.tex.source,
+          bpp = /bc1|etc2-rgb8|bc4|eac-r11/.test(s.format) ? 0.5 : /rgba8|bgra8/.test(s.format) ? 4 : 1;
+        try {
+          if (app.renderer.texture && app.renderer.texture.initSource) app.renderer.texture.initSource(s);
+        } catch (err) {
+          return done(false, 0);
+        }
+        done(
+          true,
+          Math.round(s.pixelWidth * s.pixelHeight * bpp * (s.mipLevelCount > 1 ? 4 / 3 : 1)),
+          s.format
+        );
+      })();
+    },
     // hitchLog (lab.js): running totals, cheap enough to read every frame: canvas uploads, KTX2 sheets loaded.
     counts: function () {
-      return [stats.plain.uploads, stats.ktx2.loaded];
+      return [stats.plain.uploads, stats.ktx2.loaded, timing.gpuLast];
     }
   };
 });

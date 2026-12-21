@@ -108,10 +108,12 @@
       })
       .then(function (a) {
         bk.a = a;
+        bk.done = true;
         if (bk === BOOKS.rifleman) atlas = a;
         if (a) preload(bk);
       })
       .catch(function () {
+        bk.done = true;
         bk.a = null; // no atlas: the procedural figure stays
       });
   }
@@ -659,6 +661,56 @@
     return true;
   }
   function preload(bk) {
+    var core = coreNames();
+    FACTION.forEach(function (f) {
+      core.forEach(function (n) {
+        sheet(bk, f, n);
+      });
+    });
+  }
+  /* preloadBar (Ivan 2026-12-20): the sheets lab.js loads, and uploads to the GPU, before a battle runs, one
+     per file, most likely first. o.want: men per 'book/side' in this battle (only those are listed, each side's
+     roles taking turns by how many men they have); o.core adds the core poses, o.all every clip. Null while a
+     book still loads. */
+  function warmList(o) {
+    o = o || {};
+    var out = [],
+      seen = Object.create(null),
+      core = coreNames(),
+      buckets = [];
+    for (var k in BOOKS) if (BOOKS[k].loading && !BOOKS[k].done) return null;
+    for (k in BOOKS) {
+      var bk = BOOKS[k];
+      if (!bk.a) continue;
+      FACTION.forEach(function (f) {
+        var F = bk.a.factions[f],
+          w = o.want ? o.want[bk.name + '/' + f] || 0 : 1;
+        if (!F || !w) return;
+        var list = [];
+        Object.keys(F.clips).forEach(function (n) {
+          var death = n.indexOf('death-') === 0;
+          if (!o.all && !death && !(o.core && core.indexOf(n) >= 0)) return;
+          sheet(bk, f, n);
+          var im = images[bk.name + '/' + f + '/' + n];
+          if (im) list.push(im);
+        });
+        if (list.length) buckets.push({ w: w, list: list, i: 0 });
+      });
+    }
+    for (;;) {
+      var best = null;
+      buckets.forEach(function (b) {
+        if (b.i < b.list.length && (!best || b.i / b.w < best.i / best.w)) best = b;
+      });
+      if (!best) break;
+      var im = best.list[best.i++];
+      if (seen[im.src]) continue;
+      seen[im.src] = true;
+      out.push(im);
+    }
+    return out;
+  }
+  function coreNames() {
     // The poses every man reaches in the first seconds: on the screen before he needs them.
     var core = [
       'idle',
@@ -686,11 +738,7 @@
     ];
     // proneRoll enabled (mobile.js): the two rolls too, so the first press never waits for its sheet.
     if (!/[?&]proneRoll=(0|off|false)(&|$)/i.test(search)) core.push('prone-roll-left', 'prone-roll-right');
-    FACTION.forEach(function (f) {
-      core.forEach(function (n) {
-        sheet(bk, f, n);
-      });
-    });
+    return core;
   }
 
   /* The dead: a death clip played once from his death, then its last frame. Deaths whose clip carries him
@@ -803,6 +851,7 @@
       return atlas ? resolve(FACTION[body.side], choose(body, now)).name : null;
     },
     load: load,
+    warmList: warmList,
     figure: figure,
     drawCorpse: drawCorpse,
     ready: function () {
