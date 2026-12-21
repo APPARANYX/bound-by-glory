@@ -1076,7 +1076,7 @@
           }
           continue;
         }
-        if (f.type === 'trench' && opts && opts.trenchSpots) {
+        if (f.type === 'trench' && opts && opts.trenchSpots && f === fHere) {
           /* trenchSpots: a place every TRENCH_STEP m along the trench, near him only. Four
              fixed places on a long trench were 25 m apart: a squad that dropped into it under
              fire ran 25 m along it, then back again on its way out. */
