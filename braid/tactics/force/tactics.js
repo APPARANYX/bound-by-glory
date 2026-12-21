@@ -369,7 +369,8 @@
       focus: same ? old.focus : null,
       progress: same ? old.progress : null, // the main effort's ground toward its objective {t, d}
       history: old ? old.history : [],
-      rev: old ? old.rev : 0 // re-briefs so far (the history keeps the last 24)
+      rev: old ? old.rev : 0, // re-briefs so far (the history keeps the last 24)
+      lastKid: old ? old.lastKid : -1 // respawn: the newest squad of the force the plan has counted
     };
     /* The reserve's named trigger. Attacking: the main effort on its first
        objective (the reserve goes on with it), or down to 60% (it is
@@ -529,6 +530,19 @@
       mine = sideOf(rt, force),
       broken = planBroken(rt, force, P);
     if (broken) P = commitPlan(rt, force, broken);
+    /* respawn (#905 7862220739): fresh squads under the force (spawned after the
+       plan last counted its squads) re-commit the plan around them. Without
+       respawns the force's squads never grow, and this only counts them once. */
+    var kidsAll = rt.children[force],
+      newest = kidsAll.length ? kidsAll[kidsAll.length - 1] : -1;
+    if (P.lastKid < 0) P.lastKid = newest;
+    else if (newest > P.lastKid) {
+      var fresh = [];
+      for (var nk = 0; nk < kidsAll.length; nk++)
+        if (kidsAll[nk] > P.lastKid) fresh.push(rt.ext[kidsAll[nk]]);
+      P.lastKid = newest;
+      P = commitPlan(rt, force, 'reinforced by ' + fresh.join(', '));
+    }
     /* Its objective taken (believed ours): the next step. The main-effort
        squad nearest it stays to hold it, if the main effort has another. */
     var guard = 0;

@@ -727,7 +727,9 @@
         // ?sightFloor=0 (or the token no-sight-floor): a man seen before is made out in ~0.1 s, as before.
         sightFloor: !/[?&]sightFloor=(0|false|off)(&|$)/i.test(location.search),
         // ?aimSettle=0 (or the token no-aim-settle): a man fires the tick he swings onto his aim.
-        aimSettle: !/[?&]aimSettle=(0|false|off)(&|$)/i.test(location.search)
+        aimSettle: !/[?&]aimSettle=(0|false|off)(&|$)/i.test(location.search),
+        // ?respawn=0 (or the token no-respawn): no reinforcements or forward posts; a side out of men loses.
+        respawn: !/[?&]respawn=(0|false|off)(&|$)/i.test(location.search)
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -797,6 +799,7 @@
       else if (v === 'no-sight-react') flags.sightReact = false;
       else if (v === 'no-sight-floor') flags.sightFloor = false;
       else if (v === 'no-aim-settle') flags.aimSettle = false;
+      else if (v === 'no-respawn') flags.respawn = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     var made = {
@@ -872,7 +875,8 @@
       breakReach: flags.breakReach,
       sightReact: flags.sightReact,
       sightFloor: flags.sightFloor,
-      aimSettle: flags.aimSettle
+      aimSettle: flags.aimSettle,
+      respawn: flags.respawn
     };
     var built = BraidWorld.createBattle(made);
     built.__opts = made; // simWorker: the worker builds the same battle from these
@@ -1991,6 +1995,42 @@
       var ro = b.rt.objective(ob.id);
       if (ro && ro.garrison >= 0 && b.rt.i.alive[ro.garrison])
         text('held ' + b.rt.ext[ro.garrison], ob.x, ob.z, oc, '9px monospace');
+    }
+    /* respawn (#905 7862220739), map view: forward posts (a filled square in the
+       side's colour once built, hollow with its progress while building) and each
+       side's pool of men at its HQ. */
+    if (b.reinforce && !fps) {
+      for (var pk = 0; pk < b.reinforce.posts.length; pk++) {
+        var po = b.reinforce.posts[pk];
+        if (po.state === 'destroyed') continue;
+        var pc = po.side === 0 ? '#73afff' : '#ff7869',
+          pp = xy(po.x, po.z);
+        ctx.strokeStyle = ctx.fillStyle = pc;
+        ctx.lineWidth = 2;
+        if (po.state === 'built') ctx.fillRect(pp[0] - 4, pp[1] - 4, 8, 8);
+        else ctx.strokeRect(pp[0] - 4, pp[1] - 4, 8, 8);
+        text(
+          po.state === 'built' ? po.id : po.id + ' ' + Math.min(99, Math.round(po.progress * 5)) + '%',
+          po.x,
+          po.z,
+          pc,
+          '9px monospace'
+        );
+      }
+      for (var ps = 0; ps < b.reinforce.sides.length; ps++) {
+        var hqI = b.rt.idOf((ps === 0 ? 'us' : 'ge') + '-hq'),
+          rs = b.reinforce.sides[ps];
+        if (hqI < 0) continue;
+        text(
+          'pool ' +
+            rs.pool +
+            (rs.due != null ? ', squad in ' + Math.max(0, Math.ceil(rs.due - b.time)) + ' s' : ''),
+          b.rt.f.x[hqI],
+          b.rt.f.z[hqI],
+          ps === 0 ? '#73afff' : '#ff7869',
+          '9px monospace'
+        );
+      }
     }
 
     var showOrders = !clean && el('showOrders').checked && !fps;
