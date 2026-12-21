@@ -34,13 +34,68 @@ game_binding = /controls.input_bindingc
       'S',
       'SPACE',
       ...(live
-        ? ['A', 'D', 'M', 'G', 'H', 'T', 'F', 'V', 'R', 'P', 'C', 'Z', 'X', 'TAB', 'LSHIFT', 'Q', 'E', 'B']
+        ? [
+            'A',
+            'D',
+            'M',
+            'G',
+            'H',
+            'F',
+            'V',
+            'R',
+            'P',
+            'C',
+            'Z',
+            'TAB',
+            'LSHIFT',
+            'Q',
+            'E',
+            'B',
+            'ENTER',
+            'ESC'
+          ].concat(['LBRACKET', 'RBRACKET'])
         : [])
     ]
       .map(k => `key_trigger { input: KEY_${k} action: "${k}" }`)
       .join('\n') +
       (live
-        ? '\ntouch_trigger { input: TOUCH_MULTI action: "touch" }\nmouse_trigger { input: MOUSE_BUTTON_1 action: "shoot" }\nmouse_trigger { input: MOUSE_BUTTON_2 action: "steady" }\n'
+        ? '\ntouch_trigger { input: TOUCH_MULTI action: "touch" }\n' +
+          [
+            ['MOUSE_BUTTON_1', 'shoot'],
+            ['MOUSE_BUTTON_2', 'steady'],
+            ['MOUSE_WHEEL_UP', 'wheel_up'],
+            ['MOUSE_WHEEL_DOWN', 'wheel_down']
+          ]
+            .map(([k, a]) => `mouse_trigger { input: ${k} action: "${a}" }\n`)
+            .join('') +
+          // The Xbox pad as mobile.js reads it (padInput).
+          [
+            ['LSTICK_LEFT', 'ls_left'],
+            ['LSTICK_RIGHT', 'ls_right'],
+            ['LSTICK_UP', 'ls_up'],
+            ['LSTICK_DOWN', 'ls_down'],
+            ['RSTICK_LEFT', 'rs_left'],
+            ['RSTICK_RIGHT', 'rs_right'],
+            ['RSTICK_UP', 'rs_up'],
+            ['RSTICK_DOWN', 'rs_down'],
+            ['LTRIGGER', 'pad_lt'],
+            ['RTRIGGER', 'pad_rt'],
+            ['LSHOULDER', 'pad_lb'],
+            ['RSHOULDER', 'pad_rb'],
+            ['LSTICK_CLICK', 'pad_l3'],
+            ['RPAD_DOWN', 'pad_a'],
+            ['RPAD_RIGHT', 'pad_b'],
+            ['RPAD_LEFT', 'pad_x'],
+            ['RPAD_UP', 'pad_y'],
+            ['LPAD_UP', 'pad_dup'],
+            ['LPAD_DOWN', 'pad_ddown'],
+            ['LPAD_LEFT', 'pad_dleft'],
+            ['LPAD_RIGHT', 'pad_dright'],
+            ['START', 'pad_start'],
+            ['BACK', 'pad_back']
+          ]
+            .map(([k, a]) => `gamepad_trigger { input: GAMEPAD_${k} action: "${a}" }\n`)
+            .join('')
         : '')
   );
   write('view.script', fs.readFileSync(path.join(__dirname, live ? 'live.script' : 'view.script')));

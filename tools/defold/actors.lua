@@ -108,7 +108,7 @@ function M.draw(views, alpha)
     local n = #views - 1
     local i = math.min(n - 1, math.floor(alpha * n))
     local t = alpha * n - i
-    local list, next_list = views[i + 1], views[i + 2]
+    local list, next_list = views[i + 1].m, views[i + 2].m
     local at = {}
     for _, e in ipairs(next_list) do at[e[1]] = e end
     local U = s.ppm

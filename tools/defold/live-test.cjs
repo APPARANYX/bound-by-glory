@@ -27,46 +27,46 @@ for (const book of roleBooks) {
 const script = bundle(opts, { sheets, atlases });
 const tick = vm.runInNewContext(script);
 const men = source.bodyList();
-const aim = Math.atan2(19, 14),
-  range = Math.hypot(19, 14);
+// The source side runs the same player controls (player.js, BraidRunGesture) on the source battle.
+const ctx = { BraidRunGesture: require('../../braid/run-gesture.js'), Math };
+vm.runInNewContext(require('node:fs').readFileSync(require.resolve('./player.js'), 'utf8'), ctx);
+const sourcePlayer = ctx.createPlayer(source);
+// Played: take the first man, turn toward the enemy, ready a grenade and throw it, fire, crouch, walk, exit.
+function controlsAt(i) {
+  const pl = { now: i * 100 };
+  if (i === 0) Object.assign(pl, { next: true, id: men[0].id });
+  if (i === 2) pl.grenade = true;
+  if (i >= 1 && i <= 4) pl.turn = 0.12;
+  if (i === 4) pl.firing = true;
+  if (i >= 8 && i <= 14) pl.firing = true;
+  if (i === 20) pl.crouch = true;
+  if (i >= 22 && i <= 40) pl.mz = 1;
+  if (i === 65) pl.exit = true;
+  return pl;
+}
 const controls = [],
   snapshots = [];
-let breach = false;
+let thrown = false;
 const drawn = new Set();
 for (let i = 0; i < 120; i++) {
-  const input = {
-    next: i === 0,
-    map: i === 65,
-    aim,
-    range,
-    throw: i === 2,
-    stance: 0,
-    views: i % 10 ? 0 : 2
-  };
+  const input = { pl: controlsAt(i), views: i % 10 ? 0 : 2 };
   controls.push(input);
-  if (input.next) source.rt.possess(men[0].idx);
-  if (input.map) source.rt.release();
-  if (source.rt.player >= 0)
-    source.rt.playerInput({
-      aim,
-      stance: 0,
-      fire: 0,
-      throwAt: input.throw
-        ? { x: men[0].x + range * Math.sin(aim), z: men[0].z + range * Math.cos(aim) }
-        : null
-    });
+  sourcePlayer.step(JSON.parse(JSON.stringify(input.pl)), source.dt);
   source.step();
   const f = JSON.parse(tick(JSON.stringify(input)));
   snapshots.push(f);
   assert.equal(f.time, source.time);
   assert.equal(f.shots, source.stats.shots);
   assert.equal(f.revision, source.terrain.damage.revision);
-  if (f.scars?.some(m => m[4])) breach = true;
+  if (f.thrown) thrown = true;
+  if (i === 0) assert.equal(f.player, 1);
+  if (i === 70) assert.equal(f.player, 0);
   // The draw lists: every man drawn has a baked sheet and a frame inside it (atlas.js picks both).
   if (input.views) {
     assert.equal(f.views.length, 3);
-    for (const list of f.views)
-      for (const e of list) {
+    for (const v of f.views) {
+      if (i < 65) assert.ok(v.c && v.c.length === 4, 'camera on the played man');
+      for (const e of v.m) {
         const sh = sheets[e[4] - 1];
         assert.ok(sh, 'no sheet for man ' + e[0] + ' tick ' + i);
         assert.ok(Number.isInteger(e[5]) && e[5] >= 0 && e[5] < sh.clip.frames, 'frame out of range');
@@ -74,22 +74,29 @@ for (let i = 0; i < 120; i++) {
         assert.ok(sh.file.startsWith(['us', 'ge'][men[e[0] - 1].side] + '/'));
         drawn.add(sh.file.split('/')[1].replace('.webp', ''));
       }
+    }
     delete f.views;
-  }
-  if (i === 0) {
-    assert.equal(f.fog.bits.length, 576);
-    assert.ok(f.men.some(m => m === false));
   }
   for (const [j, m] of f.men.entries()) {
     const u = men[j];
     if (!m) {
-      assert.ok(u.side && f.player);
+      // Hidden only while played: an enemy he does not see, or a friend beyond 45 m he does not see.
+      const me = men[f.player - 1];
+      assert.ok(
+        f.player && (u.side !== me.side || Math.hypot(u.x - me.x, u.z - me.z) >= 45),
+        'hidden ' + u.id
+      );
       continue;
     }
     assert.deepEqual([m[0], m[1], m[2], m[3], m[9], m[10]], [u.x, u.z, u.heading, u.stance, u.hp, u.ammo]);
   }
 }
-assert.ok(source.terrain.damage.revision && breach && source.covers.some(f => f.type === 'breach'));
+assert.ok(thrown, 'the played man threw his grenade');
+assert.ok(
+  snapshots.slice(1, 60).some(f => f.men.some(m => m === false)),
+  'fog hid an enemy'
+);
+assert.ok(source.stats.grenadesThrown > 0, 'a grenade thrown');
 assert.ok(source.stats.shots > 0 && source.stats.explosions > 0);
 assert.ok(drawn.size >= 4 && drawn.has('aim'), 'clips drawn: ' + [...drawn]);
 console.log('Draw lists: every man on a baked sheet, clips', [...drawn].sort().join(' '));

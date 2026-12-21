@@ -53,29 +53,21 @@ end
 
 local function world(self,f)
     local scale=s.ppm*s.zoom
+    local cr,sr=math.cos(s.camrot or 0),math.sin(s.camrot or 0)
+    local ax,ay=s.anchor and s.anchor.x or 512,s.anchor and s.anchor.y or 512
+    -- World metres to the screen: the view's turn (camrot), zoom and anchor (live.script draw).
     local function pos(x,z)
-        return 512+(x*s.ppm-s.cx)*s.zoom,512+(z*s.ppm-s.cy)*s.zoom
+        local dx,dy=(x*s.ppm-s.cx)*s.zoom,(z*s.ppm-s.cy)*s.zoom
+        return ax+dx*cr-dy*sr,ay+dx*sr+dy*cr
     end
     local function inside(x,y)
         return x>-64 and x<1088 and y>-64 and y<1088
-    end
-    local fog=f.fog
-    gui.set_enabled(self.fog,fog~=nil)
-    if fog then
-        if fog.bits~=self.mask then
-            local rgba=fog.bits:gsub(".",{["0"]=string.char(0,0,0,0),["1"]=string.char(6,12,17,145)})
-            gui.set_texture_data("sight",24,24,"rgba",rgba)
-            self.mask=fog.bits
-        end
-        local x,y=pos(fog.x,fog.z)
-        gui.set_position(self.fog,v(x,y,0))
-        gui.set_size(self.fog,v(fog.span*scale,fog.span*scale,0))
     end
     for _,m in ipairs(s.scars) do
         local x,y=pos(m[1],m[2])
         if inside(x,y) then
             local w=m[4]*scale
-            box(self,x,y,w,w*.45,m[5] and color(.35,.31,.24,.94) or color(.1,.08,.05,.43),m[3])
+            box(self,x,y,w,w*.45,m[5] and color(.35,.31,.24,.94) or color(.1,.08,.05,.43),m[3]+(s.camrot or 0))
             for i=-2,2 do
                 box(self,x+i*w*.16,y+math.sin(i*4)*w*.14,w*.14,w*.09,ink,i)
             end
@@ -83,7 +75,7 @@ local function world(self,f)
     end
     for _,b in ipairs(s.ruins) do
         local x,y=pos(b[1],b[2])
-        if inside(x,y) then box(self,x,y,b[4]*2*scale,b[5]*2*scale,color(.24,.20,.16,.55),b[3]) end
+        if inside(x,y) then box(self,x,y,b[4]*2*scale,b[5]*2*scale,color(.24,.20,.16,.55),b[3]+(s.camrot or 0)) end
     end
     for _,o in ipairs(f.objectives) do
         local x,y=pos(o[2],o[3])
@@ -127,9 +119,10 @@ local function world(self,f)
     end
 end
 
-local tips={"FIELD CONTROLS","TAB    Take over / cycle US troops","M      Return to observer   |   Arrows pan",
-"WASD   Move   |   Shift sprint   |   X stand","C      Crouch   |   Z prone   |   G grenade",
-"Mouse  Aim   |   Left fire   |   Right steady","F      Treat   |   T drag nearby casualty","V      Weather   |   Space reset zoom"}
+local tips={"CONTROLS (as the Lab)","P / Tab   Play a soldier, then the next   |   V / M   Back to the camera",
+"WASD   Walk   |   Hold Shift run   |   Tap then hold Shift sprint","Mouse   Turn (click to take it, Esc gives it back)",
+"Left   Fire   |   Right   Steady   |   Wheel   Bullet elevation","G  Grenade (mouse up / down: range)   |   C crouch   |   Z prone",
+"F  Dress / drag   |   Q / E  Roll (prone)   |   [ ]  View reach","Esc  Pause   |   Arrows pan, Q / E zoom (camera)   |   Xbox pad as the Lab"}
 function update(self,dt)
     if not s.frame then return end
     self.used=0
@@ -146,11 +139,6 @@ function update(self,dt)
             box(self,x,y,snow and 3 or 1,snow and 3 or 14,color(.85,.91,1,.56),.24)
         end
     end
-    if f.player>0 and s.mouse then
-        local x,y=s.mouse.x,s.mouse.y
-        for _,d in ipairs({-10,10}) do box(self,x+d,y,7,2,pale); box(self,x,y+d,2,7,pale) end
-        box(self,512,493,14,3,amber)
-    end
     box(self,512,970,996,88,ink)
     box(self,512,34,996,40,ink)
     box(self,18,970,4,88,amber)
@@ -160,22 +148,23 @@ function update(self,dt)
     local status=string.format("OBSERVER     SEED %d     SHOTS %d     BLASTS %d",s.seed,f.shots,f.explosions)
     if h then status=string.format("%s    %s   AMMO %d   FRAG %d   HP %d   STAMINA %d%%   %s",h.id,h.weapon,h.ammo,h.grenades,h.hp,h.stamina,h.stance:upper()) end
     gui.set_text(self.status,status)
-    gui.set_text(self.controls,"TAB  Possess    M  Map    Q/E  Zoom    P  Pause    V  Weather    H  Controls")
+    local toast=s.toast and socket.gettime()<s.toast_until and s.toast or nil
+    gui.set_text(self.controls,toast or (f.player>0 and "WASD  Move    Shift  Run    Mouse  Turn / fire    G  Grenade    V  Camera    H  Controls"
+        or "P  Play a soldier    Arrows  Pan    Q / E  Zoom    Esc  Pause    H  Controls"))
+    for _,n in ipairs(self.touch) do gui.set_text(n,"") end
     if s.mobile then
-        local labels={f.ended and "RETRY" or "NEXT","MAP","POSE","FRAG","ZOOM -","ZOOM +","SKY",s.paused and "PLAY" or "PAUSE"}
-        for i,n in ipairs(self.touch) do
-            gui.set_text(n,labels[i])
-            box(self,128*i-2,980,2,56,green)
+        -- The touch player (mobile.js): Play, or in play Exit, the move stick and Run.
+        if f.player==0 then
+            box(self,954,35,130,46,ink); gui.set_text(self.touch[1],"PLAY"); gui.set_position(self.touch[1],v(912,35,0))
+        else
+            box(self,60,989,96,40,ink); gui.set_text(self.touch[1],"EXIT"); gui.set_position(self.touch[1],v(26,989,0))
+            box(self,84,84,132,132,color(.08,.1,.08,.55),.785)
+            box(self,84+s.touch.mx*41,84+s.touch.mz*41,50,50,color(.96,.9,.68,.55),.785)
+            box(self,956,76,92,92,s.touch.run and color(.96,.9,.68,.35) or color(.08,.1,.08,.55),.785)
+            gui.set_text(self.touch[2],"RUN"); gui.set_position(self.touch[2],v(934,76,0))
         end
-        gui.set_text(self.title,"")
-        gui.set_text(self.status,status)
-        gui.set_text(self.controls,"Lower left  Move / sprint       Right  Aim and fire       NEXT  Take control")
-        box(self,173,188,154,3,pale)
-        box(self,173,188,3,154,pale)
-    else
-        for _,n in ipairs(self.touch) do gui.set_text(n,"") end
     end
-    local notice=f.ended and ("RESULT  "..f.winner:upper().."     R  RESTART") or s.paused and "PAUSED     P  RESUME" or ""
+    local notice=f.ended and ("RESULT  "..f.winner:upper().."     R  RESTART") or s.paused and "PAUSED     ESC  RESUME" or ""
     if notice~="" and not s.help then box(self,512,520,530,66,ink) end
     gui.set_text(self.center,s.help and "" or notice)
     if s.help then box(self,512,497,570,351,ink) end

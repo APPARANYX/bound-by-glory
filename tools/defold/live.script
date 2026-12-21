@@ -1,8 +1,18 @@
+-- The live BRAID battle in Defold. The bundle (data/battle.js: the Lab's world, tactics, atlas.js and the
+-- player controls ported from mobile.js) owns everything that happens and what is drawn; this script feeds
+-- it input, keeps the clock and puts its draw lists on the screen with the Lab's cameras.
 local s = require "state"
 local actors = require "actors"
-local origin = vmath.vector3(512,512,0)
 local VIEWS = 6 -- render moments the bundle prepares per tick (one a frame at 60 Hz)
-local function clamp(x,a,b) return math.min(b,math.max(a,x)) end
+local TICK = 0.1
+-- lab.js playerCamera: he stands 80% of the way down the view, facing up; the view reaches `ahead` metres.
+local FPS_ANCHOR = 0.8
+local ADS_SCALE = {rifle = .72, lmg = .74, carbine = .8, smg = .88, pistol = .94}
+local LB_AHEAD, LT_BASE_M = 35, 90
+-- mobile.js: rad of turn per pixel of mouse, m of grenade range per pixel.
+local LOOK_X, RANGE_Y = 0.0022, 0.06
+local SIZE = 1024
+local function clamp(x, a, b) return math.min(b, math.max(a, x)) end
 
 -- Native: the QuickJS worker runs a tick while the game draws the last one (submit now, collect at the next
 -- tick). HTML5: the browser's own JS runs it at once.
@@ -19,180 +29,256 @@ local function collect(self, block)
     return raw and json.decode(raw)
 end
 
+local function clear_input(self)
+    self.edges, self.turn, self.range, self.wheel, self.run_events = {}, 0, 0, 0, {}
+end
+
 local function reset(self)
     local js = assert(sys.load_resource("/data/battle.js"))
     if braid_sim then braid_sim.start(js)
     elseif html5 then html5.run("window.__braid = " .. js .. ";void 0")
     else error("Use the native BraidSim extension or build for HTML5") end
-    self.acc, self.stance, self.elev, self.queued = 0,0,0,{}
-    s.paused, s.zoom, s.cx, s.cy, s.camrot = false,1,512,512,0
-    submit(self,{peek=true})
+    self.acc = 0
+    clear_input(self)
+    s.paused, s.zoom, s.cx, s.cy, s.camrot = false, 1, 512, 512, 0
+    submit(self, {peek = true})
     s.frame = collect(self, true)
-    self.prev = s.frame
     s.scars, s.ruins = s.frame.scars or {}, s.frame.ruins or {}
+    s.toast, s.toast_until = nil, 0
     self.inflight = false
 end
 
+local function now_ms() return socket.gettime() * 1000 end
+
 function init(self)
-    self.keys = {}
-    self.pointers = {}
-    s.mobile = sys.get_sys_info().system_name=="Android" or sys.get_sys_info().system_name=="iPhone OS"
-    self.mouse = vmath.vector3(512,650,0)
+    self.keys, self.pad, self.pointers = {}, {}, {}
+    s.mobile = sys.get_sys_info().system_name == "Android" or sys.get_sys_info().system_name == "iPhone OS"
+    s.touch = {mx = 0, mz = 0}
     msg.post(".", "acquire_input_focus")
+    msg.post("@render:", "use_fixed_fit_projection", {near = -1, far = 1})
     local w = json.decode(sys.load_resource("/data/world.json"))
-    s.scenario, s.seed, s.ppm = w.scenario, w.seed, 1024/w.size
+    s.scenario, s.seed, s.ppm = w.scenario, w.seed, SIZE / w.size
     s.roster = w.soldiers
     actors.init(go.get_id(), msg.url("#men"), msg.url("#flashes"), s.mobile)
     reset(self)
-    self.smoke = sys.get_config_string("braid.smoke","0")=="1"
-    -- braid.play=1 takes over the first US soldier at the start (screenshot and test runs).
-    if sys.get_config_string("braid.play","0")=="1" then self.queued.next=true; s.zoom=12 end
+    self.smoke = sys.get_config_string("braid.smoke", "0") == "1"
+    -- braid.play=1 takes over a US soldier at the start (screenshot and test runs).
+    if sys.get_config_string("braid.play", "0") == "1" then self.edges.next = true end
     self.steps = 0
-    print("BRAID LIVE",w.scenario,w.seed,#s.roster,#w.features)
+    self.initial = s.frame.men[1][1] -- before play: nobody is hidden
+    print("BRAID LIVE", w.scenario, w.seed, #s.roster, #w.features)
 end
 
-local function touch(self,touches)
-    s.mobile=true
-    for _,t in ipairs(touches) do
+local function mouse_lock(on)
+    if window and window.set_mouse_lock then pcall(window.set_mouse_lock, on) end
+    s.locked = on
+end
+
+-- The touch player (mobile.js touchControls): Play, Exit, the move stick and Run. Screen layout in GUI px.
+local STICK = vmath.vector3(84, 84, 0)
+local function touch(self, touches)
+    s.mobile = true
+    for _, t in ipairs(touches) do
+        local role = self.pointers[t.id]
         if t.pressed then
-            if t.y>920 then
-                local slot=math.floor(t.x/128)+1
-                if slot==1 then
-                    if s.frame.ended then reset(self)
-                    else self.queued.next=true; s.zoom=12; self.stance=0 end
-                elseif slot==2 then self.queued.map=true; s.zoom=1
-                elseif slot==3 then self.stance=(self.stance+1)%3
-                elseif slot==4 then self.queued.throw=true
-                elseif slot==5 then s.zoom=math.max(1,s.zoom/1.6)
-                elseif slot==6 then s.zoom=math.min(48,s.zoom*1.6)
-                elseif slot==7 then s.weather=(s.weather+1)%3
-                else s.paused=not s.paused end
-            elseif t.x<460 and t.y<460 then
-                self.pointers[t.id]="move"
-                self.start=vmath.vector3(t.x,t.y,0)
-            else
-                self.pointers[t.id]="aim"
-                self.queued.fire=true
-            end
+            if s.frame.player == 0 and t.x > SIZE - 140 and t.y < 70 then self.edges.next = true
+            elseif s.frame.player > 0 and t.x < 120 and t.y > SIZE - 70 then self.edges.exit = true
+            elseif s.frame.player > 0 and vmath.length(vmath.vector3(t.x, t.y, 0) - STICK) < 80 then role = "stick"
+            elseif s.frame.player > 0 and vmath.length(vmath.vector3(t.x, t.y, 0) - vmath.vector3(SIZE - 68, 76, 0)) < 56 then
+                role = "run"
+                table.insert(self.run_events, {now_ms(), 1})
+                s.touch.run = true
+            elseif s.frame.player == 0 then role = "pan"; self.pan = vmath.vector3(t.x, t.y, 0) end
+            self.pointers[t.id] = role
         end
-        local role=self.pointers[t.id]
-        if role=="move" then
-            local d=vmath.vector3(t.x,t.y,0)-self.start
-            self.stick=not t.released and vmath.length(d)>9 and d or nil
-        elseif role=="aim" then
-            self.mouse.x,self.mouse.y=t.x,t.y
-            self.shooting=not t.released
+        if role == "stick" then
+            local d = (vmath.vector3(t.x, t.y, 0) - STICK) / 66
+            local l = vmath.length(d)
+            if l > 1 then d = d / l end
+            s.touch.mx = math.abs(d.x) < .12 and 0 or d.x
+            s.touch.mz = math.abs(d.y) < .12 and 0 or d.y
+            if t.released then s.touch.mx, s.touch.mz = 0, 0 end
+        elseif role == "pan" and self.pan and not t.pressed then
+            s.cx = s.cx - (t.x - self.pan.x) / s.zoom
+            s.cy = s.cy - (t.y - self.pan.y) / s.zoom
+            self.pan = vmath.vector3(t.x, t.y, 0)
         end
-        if t.released then self.pointers[t.id]=nil end
+        if t.released then
+            if role == "run" then table.insert(self.run_events, {now_ms(), 0}); s.touch.run = false end
+            self.pointers[t.id] = nil
+        end
     end
 end
+
+local PRESS = {
+    V = "exit", M = "exit", P = "next", TAB = "next", SPACE = "skip", ENTER = "skip", Z = "prone",
+    C = "crouch", Q = "rollLeft", E = "rollRight", B = "selector", G = "grenade", F = "care",
+    -- the pad (mobile.js padInput)
+    pad_back = "exit", pad_start = "next", pad_b = "crouch", pad_dleft = "rollLeft",
+    pad_dright = "rollRight", pad_y = "selector", pad_rb = "grenade", pad_x = "care"
+}
+local NAMES = {}
+for k in pairs(PRESS) do NAMES[hash(k)] = k end
+for _, k in ipairs({"W", "A", "S", "D", "LSHIFT", "shoot", "steady", "UP", "DOWN", "LEFT", "RIGHT", "H", "R", "ESC",
+    "wheel_up", "wheel_down", "pad_a", "LBRACKET", "RBRACKET", "pad_l3", "pad_lt", "pad_rt", "pad_lb", "pad_dup", "pad_ddown",
+    "ls_left", "ls_right", "ls_up", "ls_down", "rs_left", "rs_right", "rs_up", "rs_down", "touch"}) do NAMES[hash(k)] = k end
+local ANALOG = {ls_left = 1, ls_right = 1, ls_up = 1, ls_down = 1, rs_left = 1, rs_right = 1, rs_up = 1, rs_down = 1,
+    pad_lt = 1, pad_rt = 1}
 
 function on_input(self, id, a)
-    if id==hash("touch") then touch(self,a.touch); return true end
-    if s.mobile and (not id or id==hash("shoot") or id==hash("steady")) then return end
-    if a.x and (not id or id==hash("shoot") or id==hash("steady")) then
-        self.mouse.x,self.mouse.y = a.x,a.y
+    if not id then
+        -- Mouse movement: the locked mouse turns him and sets the grenade's range.
+        if s.locked and s.frame.player > 0 then
+            self.turn = self.turn + (a.screen_dx or a.dx or 0)
+            self.range = self.range + (a.screen_dy or a.dy or 0) * RANGE_Y
+        end
+        return
     end
-    if not id then return end
-    self.keys[id] = not a.released
-    if not a.pressed then return end
-    if id==hash("TAB") then self.queued.next=true; self.stance=0; s.zoom=12
-    elseif id==hash("M") then self.queued.map=true; s.zoom=1
-    elseif id==hash("SPACE") then s.zoom=s.frame.player>0 and 12 or 1
-    elseif id==hash("C") then self.stance=1
-    elseif id==hash("Z") then self.stance=2
-    elseif id==hash("X") then self.stance=0
-    elseif id==hash("G") then self.queued.throw=true
-    elseif id==hash("shoot") then self.queued.fire=true
-    elseif id==hash("V") then s.weather=(s.weather+1)%3
-    elseif id==hash("P") then s.paused=not s.paused
-    elseif id==hash("B") then s.mobile=not s.mobile; self.shooting=false; self.stick=nil
-    elseif id==hash("H") then s.help=not s.help
-    elseif id==hash("R") and s.frame.ended then reset(self) end
+    local name = NAMES[id]
+    if not name then return end
+    if name == "touch" then touch(self, a.touch); return true end
+    if ANALOG[name] then self.pad[name] = a.value or 0; self.pad.used = true; return end
+    if name:sub(1, 4) == "pad_" then self.pad.used = true end
+    if a.pressed then
+        self.keys[name] = true
+        if PRESS[name] then self.edges[PRESS[name]] = true end
+        -- A: prone, and the next man at once when his is down (mobile.js padInput: skip = prone = A).
+        if name == "pad_a" then self.edges.skip, self.edges.prone = true, true end
+        if name == "LSHIFT" or name == "pad_l3" then table.insert(self.run_events, {now_ms(), 1}) end
+        if (name == "shoot" or name == "steady") and s.frame.player > 0 and not s.locked then mouse_lock(true) end
+        if name == "wheel_up" then self.wheel = self.wheel + 1 elseif name == "wheel_down" then self.wheel = self.wheel - 1 end
+        if name == "pad_dup" then self.wheel = self.wheel + 1 elseif name == "pad_ddown" then self.wheel = self.wheel - 1 end
+        if name == "H" then s.help = not s.help end
+        if name == "ESC" then
+            if s.locked then mouse_lock(false) else s.paused = not s.paused end
+        end
+        if name == "R" and s.frame.ended then reset(self) end
+    elseif a.released then
+        self.keys[name] = nil
+        if name == "LSHIFT" or name == "pad_l3" then table.insert(self.run_events, {now_ms(), 0}) end
+    end
 end
 
-local function held(self,k) return self.keys[hash(k)] or false end
-local function axis(self,a,b) return (held(self,a) and 1 or 0)-(held(self,b) and 1 or 0) end
+local function held(self, k) return self.keys[k] and 1 or 0 end
+local function stick(v) -- mobile.js shaped(): a 0.16 dead zone
+    local a = math.abs(v)
+    return a <= .16 and 0 or (v > 0 and 1 or -1) * (a - .16) / (1 - .16)
+end
+
+-- One input frame for player.js (mobile.js deskInput + padInput + touchInput, merged).
+local function player_frame(self)
+    local p, k, e = self.pad, self.keys, self.edges
+    local f = {
+        exit = e.exit, next = e.next, skip = e.skip or false, prone = e.prone or false,
+        crouch = e.crouch, rollLeft = e.rollLeft, rollRight = e.rollRight, selector = e.selector,
+        grenade = e.grenade, care = e.care, reach = self.wheel,
+        viewReach = (k.RBRACKET and 1 or 0) - (k.LBRACKET and 1 or 0),
+        aimIn = k.pad_lb or false,
+        firing = k.shoot or (p.pad_rt or 0) > .35,
+        mx = clamp(held(self, "D") - held(self, "A") + stick((p.ls_right or 0) - (p.ls_left or 0)) + s.touch.mx, -1, 1),
+        mz = clamp(held(self, "W") - held(self, "S") + stick((p.ls_up or 0) - (p.ls_down or 0)) + s.touch.mz, -1, 1),
+        turnRate = clamp(stick((p.rs_right or 0) - (p.rs_left or 0)), -1, 1),
+        turn = self.turn * LOOK_X,
+        rx = stick((p.rs_right or 0) - (p.rs_left or 0)),
+        rz = stick((p.rs_up or 0) - (p.rs_down or 0)),
+        range = self.range,
+        run = self.run_events,
+        now = now_ms(),
+        pad = p.used or false
+    }
+    f.aiming = k.steady or (p.pad_lt or 0) > .35 or f.aimIn
+    return f
+end
+
 local function tick(self)
-    local k=self.queued
-    self.queued={}
-    k.dx,k.dz=axis(self,"D","A"),axis(self,"W","S")
-    local delta=self.mouse-origin
-    k.aim=math.atan2(delta.x,delta.y)
-    k.range=vmath.length(delta)/(s.ppm*s.zoom)
-    k.stance,k.sprint,k.steady=self.stance,held(self,"LSHIFT"),held(self,"steady")
-    k.fire,k.aid,k.drag=k.fire or held(self,"shoot"),held(self,"F"),held(self,"T")
-    if s.mobile then
-        k.fire=k.fire or self.shooting
-        if self.stick then
-            k.dx,k.dz=self.stick.x,self.stick.y
-            k.sprint=vmath.length(self.stick)>110
-        end
-    end
-    k.elev=self.elev
-    k.zoom=s.zoom
-    self.steps=self.steps+1
+    self.steps = self.steps + 1
+    local f = player_frame(self)
     if self.smoke then
-        local n=self.steps
-        k={next=n==1,dx=1,aim=0,fire=n<12,throw=n==14,range=18,stance=n>18 and 1 or 0,map=n==26}
-        if n==5 then s.weather=1; s.mobile=true elseif n==20 then s.weather=2; s.mobile=false; s.help=true end
+        local n = self.steps
+        f = {now = n * 100, next = n == 1, mz = n > 30 and n < 50 and 1 or 0, turn = n < 6 and .1 or 0,
+            firing = n > 3 and n < 12, grenade = n == 13, crouch = n == 20, exit = n == 26}
+        if n == 14 then f.firing = true end
     end
-    submit(self,k)
-    self.inflight=true
+    clear_input(self)
+    submit(self, {pl = f})
+    self.inflight = true
 end
 
 -- The next tick's result: shown from now, interpolating from the last one.
 local function advance(self)
+    self.inflight = false
     local f = collect(self, true)
-    self.inflight=false
-    self.prev=s.frame
-    s.frame=f
-    if s.frame.scars then s.scars,s.ruins=s.frame.scars,s.frame.ruins end
-    if self.smoke and self.steps==70 then
-        assert(s.frame.explosions>0 and s.frame.shots>0 and s.frame.men[1][1]~=self.initial and s.frame.player==0)
-        print("BRAID PASS",s.frame.time,s.frame.shots,s.frame.thrown,s.frame.explosions,s.frame.men[1][1])
+    s.frame = f
+    if f.scars then s.scars, s.ruins = f.scars, f.ruins end
+    if f.toast then s.toast, s.toast_until = f.toast.text, socket.gettime() + f.toast.ms / 1000 end
+    if f.player == 0 and s.locked then mouse_lock(false) end
+    if self.smoke and self.steps == 70 then
+        assert(f.explosions > 0 and f.shots > 0 and f.men[1][1] ~= self.initial and f.player == 0)
+        print("BRAID PASS", f.time, f.shots, f.thrown, f.explosions, f.men[1][1])
         sys.exit(0)
-    elseif self.smoke and self.steps==1 then self.initial=s.frame.men[1][1] end
+    end
 end
 
--- The played man's position at this render moment (the camera follows him), or nil.
-local function played(alpha)
-    local p=s.frame.player
-    if p==0 then return end
-    local from,to
-    for _,e in ipairs(s.frame.views[1]) do if e[1]==p then from=e end end
-    for _,e in ipairs(s.frame.views[#s.frame.views]) do if e[1]==p then to=e end end
-    if from and to then return from[3]+(to[3]-from[3])*alpha, from[4]+(to[4]-from[4])*alpha end
+-- This render moment's camera (lab.js playerCamera): bucket i of the tick's views, interpolated.
+local function camera(alpha)
+    local views = s.frame.views
+    local n = #views - 1
+    local i = math.min(n - 1, math.floor(alpha * n))
+    local t = alpha * n - i
+    local a, b = views[i + 1].c, views[i + 2].c
+    if not (a and b) then return nil end
+    local da = math.atan2(math.sin(b[3] - a[3]), math.cos(b[3] - a[3]))
+    local dh = math.atan2(math.sin(b[4] - a[4]), math.cos(b[4] - a[4]))
+    return a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + da * t, a[4] + dh * t
 end
 
 local function draw(self, alpha)
-    local px,pz=played(alpha)
-    if px then s.cx,s.cy=px*s.ppm,pz*s.ppm end
+    local px, pz, face, heading = camera(alpha)
+    local anchor
+    if px then
+        -- The player view: his drawn facing up the screen, the world turning; `ahead` metres above him.
+        local pv = s.frame.pv or {ahead = 75}
+        local steady = pv.close and LB_AHEAD or pv.long and math.floor(LT_BASE_M / (ADS_SCALE[pv.kind] or .8) + .5) or 0
+        local ahead = steady > 0 and steady or pv.ahead
+        s.view_ppm = SIZE * FPS_ANCHOR / ahead
+        s.zoom = s.view_ppm / s.ppm
+        s.camrot = face
+        s.heading = heading
+        s.cx, s.cy = px * s.ppm, pz * s.ppm
+        anchor = vmath.vector3(SIZE / 2, SIZE * (1 - FPS_ANCHOR), 0)
+        s.fps = true
+    else
+        if s.fps then s.zoom, s.camrot = 1, 0 end
+        s.fps = false
+        s.camrot = 0
+        anchor = vmath.vector3(SIZE / 2, SIZE / 2, 0)
+    end
+    s.anchor = anchor
     actors.draw(s.frame.views, alpha)
-    go.set_scale(vmath.vector3(s.zoom,s.zoom,1))
+    go.set_scale(vmath.vector3(s.zoom, s.zoom, 1))
     go.set_rotation(vmath.quat_rotation_z(s.camrot))
-    local c=vmath.rotate(vmath.quat_rotation_z(s.camrot), vmath.vector3(s.cx-512,s.cy-512,0))
-    go.set_position(origin-c*s.zoom)
+    local c = vmath.rotate(vmath.quat_rotation_z(s.camrot), vmath.vector3(s.cx - 512, s.cy - 512, 0))
+    go.set_position(anchor - c * s.zoom)
 end
 
-function update(self,dt)
-    dt=math.min(dt,0.25)
-    if self.smoke then dt=0.1 end
+function update(self, dt)
+    dt = math.min(dt, .25)
+    if self.smoke then dt = TICK end
     if not s.paused and not s.frame.ended then
-        self.acc=self.acc+dt
+        self.acc = self.acc + dt
         if not self.inflight then tick(self) end
-        while self.acc>=0.1 and not s.frame.ended do
+        while self.acc >= TICK and not s.frame.ended do
             advance(self)
-            self.acc=self.acc-0.1
+            self.acc = self.acc - TICK
             if not s.frame.ended then tick(self) end
         end
     end
-    s.zoom=clamp(s.zoom*math.exp(axis(self,"E","Q")*dt*2),1,48)
-    if s.frame.player==0 then
-        local edge=512/s.zoom
-        s.cx=clamp(s.cx+axis(self,"RIGHT","LEFT")*dt*540/s.zoom,edge,1024-edge)
-        s.cy=clamp(s.cy+axis(self,"UP","DOWN")*dt*540/s.zoom,edge,1024-edge)
+    if not s.fps then
+        -- The map camera: arrows pan, Q / E zoom (the Lab's keys), clamped to the map.
+        s.zoom = clamp(s.zoom * math.exp((held(self, "E") - held(self, "Q")) * dt * 2), 1, 48)
+        local edge = 512 / s.zoom
+        s.cx = clamp(s.cx + (held(self, "RIGHT") - held(self, "LEFT")) * dt * 540 / s.zoom, edge, SIZE - edge)
+        s.cy = clamp(s.cy + (held(self, "UP") - held(self, "DOWN")) * dt * 540 / s.zoom, edge, SIZE - edge)
     end
-    s.mouse=self.mouse
-    draw(self,(s.paused or s.frame.ended) and 1 or self.acc/0.1)
+    draw(self, (s.paused or s.frame.ended) and 1 or self.acc / TICK)
 end

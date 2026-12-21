@@ -4,6 +4,7 @@ const local = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
 function bundle(opts, { sheets, atlases } = {}) {
   const order = [
     'braid',
+    'run-gesture',
     'tactics/core/tactics',
     'tactics/fire/tactics',
     'tactics/soldier/tactics',
@@ -28,7 +29,7 @@ function bundle(opts, { sheets, atlases } = {}) {
     // ready (the game loads the PNG itself when the frame first shows).
     'function Image(){this.complete=true;this.naturalWidth=1;}\n' +
     order.map(f => local('../../braid/' + f + '.js')).join('\n;\n') +
-    '\n;const BraidWorld=globalThis.BraidWorld,BraidPresentation=globalThis.BraidPresentation,BraidAtlas=globalThis.BraidAtlas;\n' +
+    '\n;const BraidWorld=globalThis.BraidWorld,BraidPresentation=globalThis.BraidPresentation,BraidAtlas=globalThis.BraidAtlas,BraidRunGesture=globalThis.BraidRunGesture;\n' +
     (sheets
       ? 'const SHEETS=' +
         JSON.stringify(sheets.map(e => e.book + '/' + e.file)) +
@@ -38,6 +39,7 @@ function bundle(opts, { sheets, atlases } = {}) {
           .join('\n') +
         '\n'
       : 'const SHEETS=null;\n') +
+    local('player.js') +
     local('battle.js') +
     '\nreturn startBattle(' +
     JSON.stringify(opts) +

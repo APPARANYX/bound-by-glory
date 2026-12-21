@@ -1,155 +1,80 @@
 // Called inside the generated game. No timers, DOM or Node dependencies.
+/* One battle and its played man (player.js, the Lab's mobile.js controls). Each tick takes one input frame,
+   steps the world and returns what the game shows: the HUD's numbers, the effects, and the draw lists for the
+   render moments up to the next tick (views). While he is played the screen shows what he believes, by the
+   Lab's rules (lab.js fpsKnows, fpsSees, fpsEffect, seenOnce). */
 function startBattle(options) {
   const b = BraidWorld.createBattle(options);
   const units = b.bodyList(),
-    rt = b.rt;
-  let last = -1,
-    controlled = false,
-    revision = -1,
+    rt = b.rt,
+    ctl = createPlayer(b);
+  let revision = -1,
     blasts = -1;
-  const valid = u => u && u.alive && !u.downed;
-  const current = () => units[last];
-  function takeNext() {
-    for (let n = 1; n <= units.length; n++) {
-      const index = (last + n) % units.length,
-        u = units[index];
-      if (u.side === 0 && valid(u) && rt.possess(u.idx)) {
-        last = index;
-        controlled = true;
-        return;
-      }
-    }
-    controlled = false;
+  const indexOf = new Map(units.map((u, i) => [u, i + 1]));
+
+  // lab.js player view constants (perception's numbers).
+  const FOCUS_COS = Math.cos((80 * Math.PI) / 180), // playerCone: his cone is 160 degrees
+    NEAR_ALL = 12,
+    SIGHT = 112,
+    FRIEND_HEARD = 45,
+    NEAR_MISS = 3; // world.js crack-past distance (lab.js tracerUnseen)
+  // The man the player view is on: played, alive and on his feet (lab.js playerCamera), or null.
+  function viewer() {
+    if (rt.player < 0) return null;
+    const m = b.bodies[rt.ext[rt.player]];
+    return m && m.alive && !m.downed ? m : null;
   }
-  function command(input) {
-    if (input.map) {
-      rt.release();
-      controlled = false;
+  function sees(m, x, z, stance) {
+    const d = Math.hypot(x - m.x, z - m.z);
+    if (d < 0.5) return true;
+    if (d > SIGHT * (stance === 'prone' ? 0.5 : stance === 'crouch' ? 0.75 : 1)) return false;
+    if (d > NEAR_ALL) {
+      const dot = ((x - m.x) * Math.sin(m.heading || 0) + (z - m.z) * Math.cos(m.heading || 0)) / d;
+      if (dot < FOCUS_COS) return false;
     }
-    if (input.next || (controlled && !valid(current()))) takeNext();
-    if (!controlled) return;
-    const m = current();
-    const dx = input.dx || 0,
-      dz = input.dz || 0,
-      length = Math.hypot(dx, dz);
-    const aim = input.aim ?? m.heading;
-    const mode = input.stance === 2 ? 'crawl' : input.sprint ? 'dash' : input.steady ? 'slow' : 'walk';
-    const move = length ? { x: m.x + (dx * 4) / length, z: m.z + (dz * 4) / length, mode } : null;
-    let casualty = -1,
-      nearest = 3;
-    if (input.aid || input.drag)
-      for (const u of units) {
-        const d = Math.hypot(m.x - u.x, m.z - u.z);
-        if (u.side === m.side && u.downed && u.alive && d < nearest) {
-          nearest = d;
-          casualty = u.idx;
-        }
-      }
-    const range = Math.max(5, Math.min(39, input.range || 20));
-    const throwAt = input.throw ? { x: m.x + range * Math.sin(aim), z: m.z + range * Math.cos(aim) } : null;
-    rt.playerInput({
-      move,
-      aim,
-      stance: input.stance || 0,
-      steady: !!input.steady,
-      fast: !!input.sprint,
-      fire: input.fire ? 3 : 0,
-      elev: input.elev || 0,
-      throwAt,
-      treat: input.aid ? casualty : -1,
-      drag: input.drag ? casualty : -1
-    });
+    return b.los(m.x, m.z, x, z, m.stance, stance || 'stand');
   }
-  // Sample the world sight query on a grid for a shaded ground overlay.
-  // Actual contacts use the observation sets, never this approximation.
-  let fog,
-    fogAge = 0;
-  function shade(p, zoom) {
-    const span = (b.size / Math.max(1, zoom || 12)) * 1.2;
-    if (!fog || fog.id !== p.idx || Math.abs(fog.span / span - 1) > 0.12 || ++fogAge >= 3) {
-      const cells = [];
-      for (let j = 0; j < 24; j++)
-        for (let i = 0; i < 24; i++) {
-          const x = p.x + ((i - 11.5) * span) / 24,
-            z = p.z + ((j - 11.5) * span) / 24;
-          cells.push(b.los(p.x, p.z, x, z, p.stance, 'stand') ? '0' : '1');
-        }
-      fog = { id: p.idx, x: p.x, z: p.z, span, bits: cells.join('') };
-      fogAge = 0;
-    }
-    return fog;
+  // seenOnce: a dead man he has seen once stays seen (the dead lie still).
+  let seenOnce = null;
+  function seenOnceSees(m, o) {
+    if (!seenOnce || seenOnce.who !== m.id) seenOnce = { who: m.id, at: new Map() };
+    const v = seenOnce.at.get(o);
+    if (v === true) return true;
+    if (v === b.time) return false;
+    const yes = sees(m, o.x, o.z, 'prone');
+    seenOnce.at.set(o, yes ? true : b.time);
+    return yes;
   }
-  function frame(input) {
-    const p = controlled ? current() : null,
-      seen = new Set();
-    if (p) {
-      const u = p;
-      for (const id of u.visible) seen.add(id);
-      if (u.visibleDown) for (const id of u.visibleDown) seen.add(id);
-    }
-    const visible = u => !p || !u.side || seen.has(u.idx);
-    const damage = b.terrain.damage;
-    const effects = [];
-    for (const e of b.effects) {
-      if (e.kind === 'shot' && visible(b.bodies[e.from])) effects.push([1, e.x, e.z, e.tx, e.tz]);
-      if (e.kind === 'explosion') effects.push([2, e.x, e.z, e.life, e.r]);
-    }
-    for (const g of b.grenades) effects.push([3, g.x, g.z, g.h]);
-    for (const s of b.smokes) effects.push([4, s.x, s.z, s.r, s.life]);
-    const data = {
-      time: b.time,
-      ended: b.ended,
-      winner: b.winner || '',
-      player: p ? last + 1 : 0,
-      living: [b.fightingList(0).length, b.fightingList(1).length],
-      shots: b.stats.shots,
-      thrown: b.stats.grenadesThrown,
-      explosions: b.stats.explosions,
-      revision: damage.revision,
-      effects,
-      objectives: b.objectives.map(o => [o.id, o.x, o.z, o.owner]),
-      men: units.map(u =>
-        visible(u)
-          ? [
-              u.x,
-              u.z,
-              u.heading,
-              u.stance,
-              u.moving ? u.gait || 'walk' : '',
-              u.travel || 0,
-              u.alive ? (u.downed ? 1 : 2) : 0,
-              u.reload > 0,
-              u.flash > 0,
-              u.hp,
-              u.ammo
-            ]
-          : false
-      )
-    };
-    if (revision !== damage.revision || blasts !== b.stats.explosions) {
-      blasts = b.stats.explosions;
-      revision = damage.revision;
-      data.scars = damage.scars.map(s => [s.x, s.z, s.a, s.size, s.broken]);
-      data.ruins = b.covers
-        .filter(f => f.type === 'building' && f.collapsed)
-        .map(f => [f.x, f.z, f.a || 0, f.hw, f.hd]);
-    }
-    if (p) {
-      data.fog = shade(p, input.zoom);
-      const weapon = p.weapon || p.sidearm;
-      data.hud = {
-        id: p.id,
-        weapon: weapon ? weapon.label : 'Medic',
-        ammo: p.ammo || 0,
-        hp: p.hp,
-        grenades: rt.f.grenades[p.idx],
-        stamina: Math.round(100 * p.stamina),
-        stance: p.stance
-      };
-    }
-    return data;
+  function knowsQuiet(m, o) {
+    return Math.hypot(o.x - m.x, o.z - m.z) < FRIEND_HEARD || sees(m, o.x, o.z, o.stance);
   }
-  /* What the Lab would draw this render frame: every man in the Lab's draw order, at his pose between the
+  function knows(m, o) {
+    if (o === m) return true;
+    if (!o.alive) return seenOnceSees(m, o);
+    if (o.downed) return sees(m, o.x, o.z, 'prone');
+    if (o.side !== m.side) return !!(m.visible && m.visible.has(o.idx));
+    return knowsQuiet(m, o);
+  }
+  function roundNear(fx, m) {
+    const dx = fx.tx - fx.x,
+      dz = fx.tz - fx.z,
+      L = dx * dx + dz * dz;
+    if (!L) return false;
+    const t = Math.max(0, Math.min(1, ((m.x - fx.x) * dx + (m.z - fx.z) * dz) / L));
+    return Math.hypot(fx.x + dx * t - m.x, fx.z + dz * t - m.z) < NEAR_MISS;
+  }
+  function seesEffect(m, fx) {
+    if (fx.kind === 'shot') {
+      const sh = b.bodies[fx.from];
+      if (!sh) return false;
+      if (sh === m || (sh.side === m.side ? knowsQuiet(m, sh) : m.visible.has(sh.idx))) return true;
+      return sh.side !== m.side && roundNear(fx, m);
+    }
+    if (fx.kind === 'hit' || fx.kind === 'dust') return sees(m, fx.x, fx.z, fx.stance || 'crouch');
+    return true;
+  }
+
+  /* What the Lab would draw this render moment: every man in the Lab's draw order, at his pose between the
      last two ticks (BraidPresentation), with the sheet and frame atlas.js picks for him (or his corpse). The
      game draws exactly these; it chooses no clip or frame itself. Entry: [index (1-based), kind (0 dead, 1 down
      or dragged, 2 on his feet), x, z, sheet (1-based in SHEETS, 0 none), frame (0-based), facing, mul, root x,
@@ -178,7 +103,7 @@ function startBattle(options) {
   }
   /* The Lab draws a man down (or dragged) with its procedural figure, which has no baked sheet: here he lies
      as his own baked prone idle, still, at the size and facing atlas.js gives a prone man. */
-  function lyingFrame(u, ps) {
+  function lyingFrame(ps) {
     return BraidAtlas.frame(
       Object.assign({}, ps, {
         downed: false,
@@ -195,44 +120,127 @@ function startBattle(options) {
       0
     );
   }
-  function view(alpha) {
-    const p = controlled ? current() : null,
-      seen = new Set();
-    if (p) {
-      for (const id of p.visible) seen.add(id);
-      if (p.visibleDown) for (const id of p.visibleDown) seen.add(id);
-    }
+  /* One render moment: the draw list (m) and, while he is played, the camera on him (c: x, z, his drawn
+     facing, which points up the screen, and his heading, where his focus cone points). */
+  function view(alpha, known) {
     const out = [];
     for (const i of b.order) {
       const u = b.bodies[i];
-      if (p && u.side && !seen.has(u.idx)) continue;
-      const n = units.indexOf(u) + 1;
+      if (known && !known.has(u)) continue;
+      const n = indexOf.get(u);
       if (!u.alive) draw([n, 0, u.x, u.z], BraidAtlas.corpse(u, b.time), true, out);
       else {
         const ps = BraidPresentation.pose(u, alpha),
           lying = u.downed || u.dragging,
-          fr = lying ? lyingFrame(u, ps) : BraidAtlas.frame(ps, b.time);
+          fr = lying ? lyingFrame(ps) : BraidAtlas.frame(ps, b.time);
         if (fr && !(ps.flash > 0)) fr.muzzle = null;
         draw([n, lying ? 1 : 2, ps.x, ps.z], fr, false, out);
       }
     }
-    return out;
-  }
-  return tick;
-  function tick(json) {
-    const input = JSON.parse(json);
-    if (!input.peek && !b.ended) {
-      command(input);
-      b.step();
-      if (controlled && !valid(current())) takeNext();
+    const m = viewer();
+    let c = null;
+    if (m) {
+      const ps = BraidPresentation.pose(m, alpha);
+      c = [ps.x, ps.z, !m.moving && ps.aimHeading != null ? ps.aimHeading : ps.heading || 0, ps.heading || 0];
     }
-    const data = frame(input);
-    // input.views = n: the draw lists for n + 1 render moments between the last tick and this one (alpha 0,
-    // 1/n, ... 1), computed here so a native worker thread does it with the tick.
+    return { m: out, c };
+  }
+
+  function frame(input) {
+    const m = viewer(),
+      played = rt.player >= 0 ? b.bodies[rt.ext[rt.player]] : null;
+    let known = null;
+    if (m) {
+      known = new Set();
+      for (const i of b.order) if (knows(m, b.bodies[i])) known.add(b.bodies[i]);
+    }
+    const damage = b.terrain.damage;
+    const effects = [];
+    for (const e of b.effects) {
+      if (m && !seesEffect(m, e)) continue;
+      if (e.kind === 'shot') effects.push([1, e.x, e.z, e.tx, e.tz]);
+      if (e.kind === 'explosion') effects.push([2, e.x, e.z, e.life, e.r]);
+    }
+    for (const g of b.grenades) effects.push([3, g.x, g.z, g.h]);
+    for (const s of b.smokes) effects.push([4, s.x, s.z, s.r, s.life]);
+    const data = {
+      time: b.time,
+      ended: b.ended,
+      winner: b.winner || '',
+      player: played ? indexOf.get(played) : 0,
+      living: [b.fightingList(0).length, b.fightingList(1).length],
+      shots: b.stats.shots,
+      thrown: b.stats.grenadesThrown,
+      explosions: b.stats.explosions,
+      revision: damage.revision,
+      effects,
+      objectives: b.objectives.map(o => [o.id, o.x, o.z, o.owner]),
+      men: units.map(u =>
+        !known || known.has(u)
+          ? [
+              u.x,
+              u.z,
+              u.heading,
+              u.stance,
+              u.moving ? u.gait || 'walk' : '',
+              u.travel || 0,
+              u.alive ? (u.downed ? 1 : 2) : 0,
+              u.reload > 0,
+              u.flash > 0,
+              u.hp,
+              u.ammo
+            ]
+          : false
+      )
+    };
+    if (revision !== damage.revision || blasts !== b.stats.explosions) {
+      blasts = b.stats.explosions;
+      revision = damage.revision;
+      data.scars = damage.scars.map(s => [s.x, s.z, s.a, s.size, s.broken]);
+      data.ruins = b.covers
+        .filter(f => f.type === 'building' && f.collapsed)
+        .map(f => [f.x, f.z, f.a || 0, f.hw, f.hd]);
+    }
+    if (played) {
+      const weapon = played.weapon || played.sidearm,
+        pv = ctl.view(),
+        st = ctl.state();
+      data.hud = {
+        id: played.id,
+        weapon: weapon ? weapon.label : 'Medic',
+        ammo: played.ammo || 0,
+        hp: played.hp,
+        grenades: rt.f.grenades[played.idx],
+        stamina: Math.round(100 * played.stamina),
+        stance: played.stance,
+        down: !played.alive ? 'dead' : played.downed ? 'down' : '',
+        ready: st && st.grenade ? 1 : 0,
+        elev: st && st.elev ? st.elev : 0
+      };
+      // The player view: how far it reaches and the steady looks (lab.js playerCamera), the grenade's mark.
+      if (pv)
+        data.pv = {
+          ahead: pv.ahead,
+          long: !!pv.long,
+          close: !!pv.close,
+          grenade: pv.grenade,
+          kind: weapon && !played.sidearm ? weapon.kind : played.sidearm ? 'pistol' : 'rifle'
+        };
+    }
+    const t = ctl.toast();
+    if (t) data.toast = t;
     if (input.views > 0) {
       data.views = [];
-      for (let k = 0; k <= input.views; k++) data.views.push(view(k / input.views));
+      for (let k = 0; k <= input.views; k++) data.views.push(view(k / input.views, known));
     }
-    return JSON.stringify(data);
+    return data;
   }
+  return function tick(json) {
+    const input = JSON.parse(json);
+    if (!input.peek && !b.ended) {
+      if (input.pl) ctl.step(input.pl, b.dt);
+      b.step();
+    }
+    return JSON.stringify(frame(input));
+  };
 }
