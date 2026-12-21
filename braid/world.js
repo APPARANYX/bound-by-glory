@@ -841,6 +841,11 @@
         var p = nv.pts[Math.min(nv.i, nv.pts.length - 1)];
         return { x: p.x, z: p.z };
       };
+      // wayBack: is he down in a trench (where getting down is real cover)?
+      rt.adapter.inTrench = function (id) {
+        var b = bodies[id];
+        return !!b && b.trenchAxis != null;
+      };
       rt.adapter.spotTaken = function (id, x, z) {
         return claimedBy(x, z, id, true);
       };

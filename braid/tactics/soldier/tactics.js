@@ -592,10 +592,14 @@
     return wayBehind(c, spot);
   }
   /* wayBack: at a far threat, a spot more than 3 m back along the way he is actually going: toward the
-     next point of his planned path, or straight to his task's place when he has none. */
+     next point of his planned path, or straight to his task's place when he has none. Only for a man down
+     in a trench, where getting down where he is is real cover: in the open it left men lying exposed, and
+     under the fire that followed they broke and crawled back to the cover they had passed (defense seed 42:
+     breaks 122 -> 226). */
   function wayBehind(c, spot) {
     var rt = c.rt;
     if (!rt.flags.wayBack || !remoteThreat(c) || !c.task) return false;
+    if (!rt.adapter.inTrench || !rt.adapter.inTrench(rt.ext[c.i])) return false;
     var w = rt.adapter.wayAhead ? rt.adapter.wayAhead(rt.ext[c.i]) : null;
     if (!w || dist(c.x, c.z, w.x, w.z) < 2) w = { x: c.task.x, z: c.task.z };
     var wl = dist(c.x, c.z, w.x, w.z);
