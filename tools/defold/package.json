@@ -1,0 +1,16 @@
+{
+  "dependencies": {
+    "@napi-rs/canvas": "1.2.1",
+    "typescript": "6.0.2",
+    "typescript-to-lua": "1.37.6"
+  },
+  "name": "braid-defold",
+  "private": true,
+  "scripts": {
+    "test": "node test.cjs",
+    "convert": "node export.cjs"
+  },
+  "devDependencies": {
+    "fengari": "0.1.5"
+  }
+}
