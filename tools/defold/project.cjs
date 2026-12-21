@@ -7,7 +7,7 @@ module.exports = function project(write, world, selected, live) {
     `[project]
 title = BRAID - ${world.scenario} (${world.seed})
 custom_resources = /data
-
+${live ? 'bundle_resources = /bundle\n' : ''}
 [bootstrap]
 main_collection = /main.collectionc
 ${live ? 'render = /fx/braid.renderc\n' : ''}
@@ -223,6 +223,8 @@ function liveScene(write, world) {
       'components { id: "hud" component: "/hud.gui" }\n' +
       `embedded_components { id: "men" type: "factory" data: ${quote('prototype: "/man.go"\n')} }\n` +
       `embedded_components { id: "flashes" type: "factory" data: ${quote('prototype: "/flash.go"\n')} }\n` +
+      // The painted ground's tiles (ground.lua): one sprite each, with its own texture.
+      `embedded_components { id: "tiles" type: "factory" data: ${quote('prototype: "/man.go"\n')} }\n` +
       // The fog shade's triangles (filled each frame by view.script) and the screen pass's quad.
       ['fogv', 'fogp', 'fogt', 'post']
         .map(

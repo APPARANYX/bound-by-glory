@@ -25,7 +25,7 @@ for (const book of roleBooks) {
       sheets.push({ book, file: c.file, clip: c });
 }
 const script = bundle(opts, { sheets, atlases });
-const tick = vm.runInNewContext(script);
+const tick = vm.runInNewContext(script)('{}');
 const men = source.bodyList();
 // The source side runs the same player controls (player.js, BraidRunGesture) on the source battle.
 const ctx = { BraidRunGesture: require('../../braid/run-gesture.js'), Math };
@@ -119,9 +119,9 @@ console.log(
 );
 if (process.env.QJS) {
   const stdin =
-    'const tick=' +
+    'const tick=(' +
     script +
-    '; for(const input of ' +
+    ')("{}"); for(const input of ' +
     JSON.stringify(controls) +
     ') print(tick(JSON.stringify(input)))';
   const fs = require('node:fs'),

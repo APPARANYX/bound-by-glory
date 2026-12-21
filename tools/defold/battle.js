@@ -11,6 +11,14 @@ function startBattle(options) {
   let revision = -1,
     blasts = -1;
   const indexOf = new Map(units.map((u, i) => [u, i + 1]));
+  /* The battle's impacts on the ground, in order, for the game to pass to the painter's own copy of the
+     battle (paint below): terrain.impact is deterministic, so replaying them gives the same ruins. */
+  const impacts = [],
+    impact = b.terrain.impact;
+  b.terrain.impact = function (x, z, time) {
+    impacts.push([x, z, time]);
+    return impact.apply(this, arguments);
+  };
 
   // lab.js player view constants (perception's numbers).
   const FOCUS_COS = Math.cos((80 * Math.PI) / 180), // playerCone: his cone is 160 degrees
@@ -275,6 +283,7 @@ function startBattle(options) {
           : false
       )
     };
+    if (impacts.length) data.impacts = impacts.splice(0);
     if (revision !== damage.revision || blasts !== b.stats.explosions) {
       blasts = b.stats.explosions;
       revision = damage.revision;
@@ -322,12 +331,64 @@ function startBattle(options) {
     }
     return data;
   }
-  return function tick(json) {
+  /* The ground, painted by the Lab's own painter (terrain-art.js tiles(): its overview and paintTile),
+     for the game's tile cache. q: {layer: 'ground' or 'over', and either overview: px a metre, or L (px a
+     metre, a power of two), tx, tz (the 512 px tile's column and row from the map's lower left)}; or
+     impacts: the battle's impacts since the last (frame.impacts), replayed first. Natively the pixels go to
+     braid_ext (canvas_ext.cpp) and this returns their size ({w, h}); in the browser, a PNG data URL.
+     Returns '' while the Normandy sheets are still loading, and '{}' for impacts alone. */
+  const TILE = 512;
+  function paint(json) {
+    const q = JSON.parse(json),
+      Art = globalThis.BraidTerrainArt,
+      T = b.terrain,
+      size = T.size;
+    if (q.impacts) for (const i of q.impacts) T.impact(i[0], i[1], i[2]);
+    if (!q.overview && !q.L) return '{}';
+    if (!Art || !Art.furnished || !__host.ready()) return '';
+    const c = document.createElement('canvas');
+    let xy, L, region;
+    if (q.overview) {
+      L = q.overview;
+      c.width = c.height = Math.ceil(size * L);
+      xy = (x, z) => [x * L, (size - z) * L];
+      region = { x0: 0, x1: size, z0: 0, z1: size };
+    } else {
+      L = q.L;
+      const span = TILE / L,
+        ox = q.tx * span,
+        top = (q.tz + 1) * span;
+      c.width = c.height = TILE;
+      xy = (x, z) => [(x - ox) * L, (top - z) * L];
+      region = { x0: ox, x1: ox + span, z0: top - span, z1: top };
+    }
+    Art.paintRegion(
+      c.getContext('2d'),
+      xy,
+      L,
+      region,
+      T.features,
+      T.roads,
+      c.width,
+      c.height,
+      q.layer,
+      T.scenery
+    );
+    if (typeof __cv !== 'undefined') {
+      __cv.output(c.__id);
+      c.release();
+      return JSON.stringify({ w: c.width, h: c.height });
+    }
+    return c.toDataURL('image/png');
+  }
+  function tick(json) {
     const input = JSON.parse(json);
     if (!input.peek && !b.ended) {
       if (input.pl) ctl.step(input.pl, b.dt);
       b.step();
     }
     return JSON.stringify(frame(input));
-  };
+  }
+  tick.paint = paint;
+  return tick;
 }

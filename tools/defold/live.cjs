@@ -26,9 +26,12 @@ function bundle(opts, { sheets, atlases } = {}) {
   // Give the UMD modules a private global instead of writing into the host page.
   return (
     '(function(globalThis,module){\n' +
-    // atlas.js asks for an Image per sheet and draws only once it is complete: here every sheet counts as
-    // ready (the game loads the PNG itself when the frame first shows).
-    'function Image(){this.complete=true;this.naturalWidth=1;}\n' +
+    // The Lab's painters (terrain-art.js) paint the ground in the game: natively on canvas.js (braid_ext's
+    // Canvas 2D), in the browser on its own canvas. Its Normandy art is on, as in the Lab and the export.
+    'const location={search:"?terrainArt=normandy"};\n' +
+    local('canvas.js') +
+    '\nconst __host=typeof __cv!=="undefined"?createCanvasHost(__cv):webCanvasHost();\n' +
+    'const document=__host.document,Image=__host.Image;\n' +
     order.map(f => local('../../braid/' + f + '.js')).join('\n;\n') +
     '\n;const BraidWorld=globalThis.BraidWorld,BraidPresentation=globalThis.BraidPresentation,BraidAtlas=globalThis.BraidAtlas,BraidRunGesture=globalThis.BraidRunGesture,BraidFog=globalThis.BraidFog;\n' +
     (sheets
@@ -42,9 +45,10 @@ function bundle(opts, { sheets, atlases } = {}) {
       : 'const SHEETS=null;\n') +
     local('player.js') +
     local('battle.js') +
-    '\nreturn startBattle(' +
+    // A factory: the game starts each battle with its options (JSON) over the exported ones.
+    '\nreturn function(json){return startBattle(Object.assign(' +
     JSON.stringify(opts) +
-    ');\n})({},undefined)'
+    ',JSON.parse(json||"{}")));};\n})({},undefined)'
   );
 }
 
@@ -152,7 +156,7 @@ function install(write, tmp, world, q, packed) {
       packed
     )
   );
-  for (const f of ['state.lua', 'actors.lua', 'hud.gui', 'hud.gui_script']) write(f, local(f));
+  for (const f of ['state.lua', 'actors.lua', 'ground.lua', 'hud.gui', 'hud.gui_script']) write(f, local(f));
   // The muzzle flash (atlas.js flash: a #ffe6a1 spike 0.14 m wide at the muzzle, 0.42 m long), tip up.
   const flash = createCanvas(8, 32),
     g = flash.getContext('2d');

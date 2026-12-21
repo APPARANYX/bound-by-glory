@@ -25,5 +25,5 @@ PY
 [ -f "$q/lib/x86_64-linux/libbraidqjs.a" ]
 [ ! -e "$q/src/quickjs.c" ]
 g++ -std=c++17 -O2 -I"$q/src" -I"$sdk/sdk/include" -I"$sdk/ext/include" -I"$sdk/include" -DDM_PLATFORM_LINUX \
-  "$work/main.cpp" "$q/src/braid_ext.cpp" -L"$sdk/lib/x86_64-linux" -L"$sdk/ext/lib/x86_64-linux" \
+  "$work/main.cpp" "$q/src/braid_ext.cpp" "$q/src/canvas_ext.cpp" -L"$sdk/lib/x86_64-linux" -L"$sdk/ext/lib/x86_64-linux" \
   -Wl,--gc-sections,--start-group @"$work/libs" "$q/lib/x86_64-linux/libbraidqjs.a" -Wl,--end-group -l:libopenal.so.1 -lpthread -lm -ldl -o "$3"

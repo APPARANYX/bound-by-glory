@@ -54,6 +54,11 @@ function install(write, tmp, source) {
   fs.mkdirSync(path.join(tmp, 'braidsim/src'), { recursive: true });
   write('braidsim/ext.manifest', 'name: BraidSim\n');
   write('braidsim/src/braid_ext.cpp', fs.readFileSync(path.join(__dirname, 'braid_ext.cpp')));
+  // The painter's Canvas 2D: canvas_ext.cpp over canvas_ity (ISC, vendored with BRAID's sRGB and
+  // sampling changes marked in it).
+  write('braidsim/src/canvas_ext.cpp', fs.readFileSync(path.join(__dirname, 'canvas_ext.cpp')));
+  write('braidsim/src/canvas_ext.h', fs.readFileSync(path.join(__dirname, 'canvas_ext.h')));
+  write('braidsim/src/canvas_ity.hpp', fs.readFileSync(path.join(__dirname, 'vendor', 'canvas_ity.hpp')));
   write('braidsim/src/quickjs.h', read('quickjs.h'));
   write('braidsim/LICENSE', read('LICENSE'));
   for (const [platform, target] of Object.entries(targets)) {

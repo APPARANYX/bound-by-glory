@@ -38,11 +38,13 @@ function scenarios() {
 async function paint(battle, pixels) {
   // Run the same painter with local Canvas and Image adapters. Await all six
   // sheets before painting to avoid baking browser loading placeholders.
-  const pending = [];
+  const pending = [],
+    files = [];
   class LocalImage extends Image {
     set src(url) {
       const file = url.split('?')[0];
       if (!/^sprites\/terrain\/[\w-]+\.webp$/.test(file)) throw Error(url);
+      files.push(file);
       const ready = this.onload;
       pending.push(
         new Promise((resolve, reject) => {
@@ -83,7 +85,25 @@ async function paint(battle, pixels) {
     undefined,
     battle.terrain.scenery
   );
-  return image.toBuffer('image/png');
+  return { png: image.toBuffer('image/png'), files };
+}
+
+/* The pictures the painter loads (terrain-art.js's Normandy sheets), as PNGs the game decodes and hands to
+   its Canvas 2D (live mode paints the ground in the game, as the Lab does). Returns their names. */
+async function terrainSheets(write, files) {
+  const names = [];
+  for (const file of files) {
+    const name = path.basename(file, '.webp'),
+      image = await loadImage(fs.readFileSync(path.join(root, file))),
+      canvas = createCanvas(image.width, image.height);
+    canvas.getContext('2d').drawImage(image, 0, 0);
+    write('data/terrain/' + name + '.png', canvas.toBuffer('image/png'));
+    // The HTML5 build paints with the browser's canvas, which loads the sheets themselves from the page.
+    write('bundle/web/' + file, fs.readFileSync(path.join(root, file)));
+    canvas.width = canvas.height = 1;
+    names.push(name);
+  }
+  return names;
 }
 
 function catalogue() {
@@ -248,8 +268,11 @@ async function convert({
     write('weapons.lua', compile());
     write('data/world.json', JSON.stringify(world));
     write('data/weapons.json', JSON.stringify(weapons));
-    write('terrain.png', await paint(battle, pixels));
+    const painted = await paint(battle, pixels);
+    write('terrain.png', painted.png);
     if (live) {
+      world.terrainSheets = await terrainSheets(write, painted.files);
+      write('data/world.json', JSON.stringify(world));
       const runtime = require('./live.cjs');
       const packed = await runtime.pack(write, world, all, spriteScale);
       runtime.install(write, tmp, world, quickjs, packed);
