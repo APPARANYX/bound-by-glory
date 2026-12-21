@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
-const { bundle } = require('./live.cjs');
+const { bundle, roleBooks } = require('./live.cjs');
 const { createBattle } = require('../../braid/world.js');
 const opts = {
   scenario: 'trench',
@@ -15,7 +15,16 @@ const opts = {
   trueFlight: true
 };
 const source = createBattle(opts);
-const script = bundle(opts);
+// Every baked clip, as the exporter lists them, so the draw lists can be checked against the atlases.
+const atlases = {},
+  sheets = [];
+for (const book of roleBooks) {
+  atlases[book] = require('../../braid/sprites/' + book + '/atlas.json');
+  for (const side of ['us', 'ge'])
+    for (const c of Object.values(atlases[book].factions[side].clips))
+      sheets.push({ book, file: c.file, clip: c });
+}
+const script = bundle(opts, { sheets, atlases });
 const tick = vm.runInNewContext(script);
 const men = source.bodyList();
 const aim = Math.atan2(19, 14),
@@ -23,8 +32,17 @@ const aim = Math.atan2(19, 14),
 const controls = [],
   snapshots = [];
 let breach = false;
+const drawn = new Set();
 for (let i = 0; i < 120; i++) {
-  const input = { next: i === 0, map: i === 65, aim, range, throw: i === 2, stance: 0 };
+  const input = {
+    next: i === 0,
+    map: i === 65,
+    aim,
+    range,
+    throw: i === 2,
+    stance: 0,
+    views: i % 10 ? 0 : 2
+  };
   controls.push(input);
   if (input.next) source.rt.possess(men[0].idx);
   if (input.map) source.rt.release();
@@ -43,10 +61,24 @@ for (let i = 0; i < 120; i++) {
   assert.equal(f.time, source.time);
   assert.equal(f.shots, source.stats.shots);
   assert.equal(f.revision, source.terrain.damage.revision);
-  if (f.scars?.some((m) => m[4])) breach = true;
+  if (f.scars?.some(m => m[4])) breach = true;
+  // The draw lists: every man drawn has a baked sheet and a frame inside it (atlas.js picks both).
+  if (input.views) {
+    assert.equal(f.views.length, 3);
+    for (const list of f.views)
+      for (const e of list) {
+        const sh = sheets[e[4] - 1];
+        assert.ok(sh, 'no sheet for man ' + e[0] + ' tick ' + i);
+        assert.ok(Number.isInteger(e[5]) && e[5] >= 0 && e[5] < sh.clip.frames, 'frame out of range');
+        assert.equal(sh.book, roleBooks[men[e[0] - 1].role]);
+        assert.ok(sh.file.startsWith(['us', 'ge'][men[e[0] - 1].side] + '/'));
+        drawn.add(sh.file.split('/')[1].replace('.webp', ''));
+      }
+    delete f.views;
+  }
   if (i === 0) {
     assert.equal(f.fog.bits.length, 576);
-    assert.ok(f.men.some((m) => m === false));
+    assert.ok(f.men.some(m => m === false));
   }
   for (const [j, m] of f.men.entries()) {
     const u = men[j];
@@ -57,8 +89,10 @@ for (let i = 0; i < 120; i++) {
     assert.deepEqual([m[0], m[1], m[2], m[3], m[9], m[10]], [u.x, u.z, u.heading, u.stance, u.hp, u.ammo]);
   }
 }
-assert.ok(source.terrain.damage.revision && breach && source.covers.some((f) => f.type === 'breach'));
+assert.ok(source.terrain.damage.revision && breach && source.covers.some(f => f.type === 'breach'));
 assert.ok(source.stats.shots > 0 && source.stats.explosions > 0);
+assert.ok(drawn.size >= 4 && drawn.has('aim'), 'clips drawn: ' + [...drawn]);
+console.log('Draw lists: every man on a baked sheet, clips', [...drawn].sort().join(' '));
 console.log(
   'Source vs exported JS: 120 matching ticks,',
   source.stats.shots,
@@ -90,7 +124,7 @@ if (process.env.QJS) {
   const actual = run.stdout
     .trim()
     .split('\n')
-    .map((x) => JSON.parse(x));
+    .map(x => JSON.parse(x));
   assert.equal(actual.length, 120);
   let error = 0;
   for (const [i, f] of actual.entries()) {

@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const local = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
-function bundle(opts) {
+const local = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
+function bundle(opts, { sheets, atlases } = {}) {
   const order = [
     'braid',
     'tactics/core/tactics',
@@ -17,13 +17,27 @@ function bundle(opts) {
     'weapons',
     'watercourse',
     'landscapes',
-    'world'
+    'world',
+    'presentation',
+    'atlas'
   ];
   // Give the UMD modules a private global instead of writing into the host page.
   return (
     '(function(globalThis,module){\n' +
-    order.map((f) => local('../../braid/' + f + '.js')).join('\n;\n') +
-    '\n;const BraidWorld=globalThis.BraidWorld;\n' +
+    // atlas.js asks for an Image per sheet and draws only once it is complete: here every sheet counts as
+    // ready (the game loads the PNG itself when the frame first shows).
+    'function Image(){this.complete=true;this.naturalWidth=1;}\n' +
+    order.map(f => local('../../braid/' + f + '.js')).join('\n;\n') +
+    '\n;const BraidWorld=globalThis.BraidWorld,BraidPresentation=globalThis.BraidPresentation,BraidAtlas=globalThis.BraidAtlas;\n' +
+    (sheets
+      ? 'const SHEETS=' +
+        JSON.stringify(sheets.map(e => e.book + '/' + e.file)) +
+        ';\n' +
+        Object.entries(atlases)
+          .map(([book, a]) => 'BraidAtlas.adopt(' + JSON.stringify(book) + ',' + JSON.stringify(a) + ');')
+          .join('\n') +
+        '\n'
+      : 'const SHEETS=null;\n') +
     local('battle.js') +
     '\nreturn startBattle(' +
     JSON.stringify(opts) +
@@ -32,97 +46,121 @@ function bundle(opts) {
 }
 
 const { createCanvas, loadImage } = require('@napi-rs/canvas');
-const names = [
-  'idle',
-  'walk',
-  'run',
-  'crouch-idle',
-  'crouch-walk',
-  'prone-idle',
-  'prone-crawl',
-  'fire',
-  'reload',
-  'death-back'
-];
-// One texture per role/side. 16x16 cells hold 240 frames, no per-frame loads.
-// Fit every pose to the same physical window, including the larger death sheets.
-async function pack(write, world, all) {
-  const frames = {},
-    actors = [];
-  for (const role of world.roles)
-    for (const side of world.sides) {
-      const id = role + '_' + side + '_idle',
-        file = 'sprites/' + id;
-      const canvas = createCanvas(1024, 1024),
-        ctx = canvas.getContext('2d');
-      const animations = [];
-      const clips = (frames[id] = {});
-      let offset = 0;
-      for (const name of names) {
-        const e = all.find((x) => x.role === role && x.side === side && x.name === name);
-        if (!e || offset + e.clip.frames > 256) throw Error('Unsupported live atlas ' + id + ' ' + name);
-        const c = e.clip;
-        const sheet = await loadImage(
-          fs.readFileSync(path.join(__dirname, '../../braid/sprites', role, c.file))
-        );
-        const start = offset + 1;
+const roleBooks = ['rifleman', 'gunner', 'scout', 'sergeant', 'medic']; // world role ids 0..4
+
+/* Every clip of every baked role, as the Lab's atlas.js draws them (it picks the clip and frame in the
+   bundle). Each sheet is cropped to the square its frames reach about their centre (the pivot the Lab
+   rotates on), scaled by `scale` (0.5: the Lab's own half-size .m sheets) and written as a PNG the game
+   loads when a man first needs it, as the Lab loads its sheets. */
+async function pack(write, world, all, scale = 0.5) {
+  const sheets = [],
+    atlases = {};
+  for (const book of roleBooks) {
+    const dir = path.join(__dirname, '../../braid/sprites', book);
+    const atlas = JSON.parse(fs.readFileSync(path.join(dir, 'atlas.json'), 'utf8'));
+    if (atlas.schema !== 'braid-sprite-atlas/1' || atlas.role !== book)
+      throw Error('Unsupported atlas ' + book);
+    atlases[book] = atlas;
+    for (const side of ['us', 'ge'])
+      for (const [name, c] of Object.entries(atlas.factions[side].clips)) {
+        if (!/^(us|ge)\/[\w-]+\.webp$/.test(c.file) || c.frames !== c.rects.length)
+          throw Error('Bad clip ' + c.file);
+        const image = await loadImage(fs.readFileSync(path.join(dir, c.file)));
+        const P = c.framePx,
+          canvas = createCanvas(image.width, image.height),
+          g = canvas.getContext('2d');
+        g.drawImage(image, 0, 0);
+        const data = g.getImageData(0, 0, image.width, image.height).data;
+        let reach = 0;
         for (const [x, y, w, h] of c.rects) {
-          const n = (64 * w) / 384,
-            pad = (64 - n) / 2;
-          if (x + w > sheet.width || y + h > sheet.height || w > 384) throw Error(c.file);
-          ctx.drawImage(
-            sheet,
-            x,
-            y,
-            w,
-            h,
-            (offset % 16) * 64 + pad,
-            Math.floor(offset / 16) * 64 + pad,
-            n,
-            n
-          );
-          offset++;
+          if (w !== P || h !== P || x + w > image.width || y + h > image.height)
+            throw Error('Bad frame ' + c.file);
+          let i0 = P,
+            i1 = -1,
+            j0 = P,
+            j1 = -1;
+          for (let j = 0; j < P; j++) {
+            const row = ((y + j) * image.width + x) * 4 + 3;
+            for (let i = 0; i < P; i++)
+              if (data[row + i * 4] > 4) {
+                if (i < i0) i0 = i;
+                if (i > i1) i1 = i;
+                if (j < j0) j0 = j;
+                j1 = j;
+              }
+          }
+          if (i1 >= 0)
+            reach = Math.max(reach, P / 2 - i0 - 0.5, i1 + 0.5 - P / 2, P / 2 - j0 - 0.5, j1 + 0.5 - P / 2);
         }
-        clips[name] = { duration: c.duration, stride: c.strideM, frames: c.frames, start };
-        animations.push(`animations { id: "${name}" start_tile: ${start} end_tile: ${offset}
- playback: PLAYBACK_${c.loop ? 'LOOP' : 'ONCE'}_FORWARD fps: ${e.fps} }`);
-        actors.push({ ...e, exportPxPerMetre: e.pxPerMetre / 6, resource: '/' + file + '.sprite' });
+        // Source px kept round the centre (even, a 2 px margin, never past the frame) and the cell they fill.
+        const crop = Math.min(P, 2 * Math.ceil(reach) + 4),
+          cell = Math.max(2, 2 * Math.ceil((crop * scale) / 2)),
+          cols = Math.ceil(Math.sqrt(c.frames)),
+          rows = Math.ceil(c.frames / cols);
+        const out = createCanvas(cols * cell, rows * cell),
+          o = out.getContext('2d');
+        o.imageSmoothingQuality = 'high';
+        c.rects.forEach(([x, y], k) =>
+          o.drawImage(
+            image,
+            x + (P - crop) / 2,
+            y + (P - crop) / 2,
+            crop,
+            crop,
+            (k % cols) * cell,
+            Math.floor(k / cols) * cell,
+            cell,
+            cell
+          )
+        );
+        const png = 'sheets/' + book + '/' + c.file.replace(/\.webp$/, '.png');
+        write('data/' + png, out.toBuffer('image/png'));
+        // texel: source px per texel; the Lab's own frame is P source px across.
+        sheets.push({
+          book,
+          file: c.file,
+          png: '/data/' + png,
+          frames: c.frames,
+          cell,
+          cols,
+          texel: crop / cell,
+          px: atlas.pxPerMetre,
+          name,
+          side
+        });
+        canvas.width = canvas.height = out.width = out.height = 1;
       }
-      write(file + '.png', canvas.toBuffer('image/png'));
-      write(
-        file + '.tilesource',
-        `image: "/${file}.png"
-tile_width: 64
-tile_height: 64
-tile_margin: 0
-tile_spacing: 0
-${animations.join('\n')}
-`
-      );
-      write(
-        file + '.sprite',
-        `default_animation: "idle"
-material: "/builtins/materials/sprite.material"
-textures { sampler: "texture_sampler" texture: "/${file}.tilesource" }
-`
-      );
-    }
-  write('data/poses.json', JSON.stringify(frames));
-  return actors;
+  }
+  write('data/sheets.json', JSON.stringify(sheets.map(({ name, side, ...rest }) => rest)));
+  return { sheets, atlases };
 }
 
-function install(write, tmp, world, q) {
+function install(write, tmp, world, q, packed) {
   write(
     'data/battle.js',
-    bundle({
-      ...world.force,
-      scenario: world.scenario,
-      seed: world.seed,
-      destruction: true,
-      trueFlight: true
-    })
+    bundle(
+      {
+        ...world.force,
+        scenario: world.scenario,
+        seed: world.seed,
+        destruction: true,
+        trueFlight: true
+      },
+      packed
+    )
   );
-  for (const f of ['state.lua', 'hud.gui', 'hud.gui_script']) write(f, local(f));
+  for (const f of ['state.lua', 'actors.lua', 'hud.gui', 'hud.gui_script']) write(f, local(f));
+  // The muzzle flash (atlas.js flash: a #ffe6a1 spike 0.14 m wide at the muzzle, 0.42 m long), tip up.
+  const flash = createCanvas(8, 32),
+    g = flash.getContext('2d');
+  g.fillStyle = '#ffe6a1';
+  g.beginPath();
+  g.moveTo(0, 32);
+  g.lineTo(4, 0);
+  g.lineTo(8, 32);
+  g.fill();
+  write('flash.png', flash.toBuffer('image/png'));
+  write('blank.png', createCanvas(2, 2).toBuffer('image/png'));
   if (q) require('./quickjs.cjs').install(write, tmp, q);
 }
-module.exports = { bundle, pack, install, names };
+module.exports = { bundle, pack, install, roleBooks };

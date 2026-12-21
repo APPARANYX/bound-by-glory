@@ -1,10 +1,22 @@
 local s = require "state"
+local actors = require "actors"
 local origin = vmath.vector3(512,512,0)
+local VIEWS = 6 -- render moments the bundle prepares per tick (one a frame at 60 Hz)
 local function clamp(x,a,b) return math.min(b,math.max(a,x)) end
-local function run(self, request)
+
+-- Native: the QuickJS worker runs a tick while the game draws the last one (submit now, collect at the next
+-- tick). HTML5: the browser's own JS runs it at once.
+local function submit(self, request)
+    request.views = VIEWS
     local raw = json.encode(request)
-    if braid_sim then return json.decode(braid_sim.tick(raw)) end
-    return json.decode(html5.run("window.__braid(" .. json.encode(raw) .. ")"))
+    if braid_sim then braid_sim.submit(raw)
+    else self.ready = html5.run("window.__braid(" .. json.encode(raw) .. ")") end
+end
+local function collect(self, block)
+    local raw
+    if braid_sim then raw = block and braid_sim.wait() or braid_sim.poll()
+    else raw, self.ready = self.ready, nil end
+    return raw and json.decode(raw)
 end
 
 local function reset(self)
@@ -13,11 +25,12 @@ local function reset(self)
     elseif html5 then html5.run("window.__braid = " .. js .. ";void 0")
     else error("Use the native BraidSim extension or build for HTML5") end
     self.acc, self.stance, self.elev, self.queued = 0,0,0,{}
-    s.paused, s.zoom, s.cx, s.cy = false,1,512,512
-    s.frame = run(self,{peek=true})
+    s.paused, s.zoom, s.cx, s.cy, s.camrot = false,1,512,512,0
+    submit(self,{peek=true})
+    s.frame = collect(self, true)
     self.prev = s.frame
     s.scars, s.ruins = s.frame.scars or {}, s.frame.ruins or {}
-    for _,a in ipairs(self.actors) do a.pose=nil end
+    self.inflight = false
 end
 
 function init(self)
@@ -27,19 +40,15 @@ function init(self)
     self.mouse = vmath.vector3(512,650,0)
     msg.post(".", "acquire_input_focus")
     local w = json.decode(sys.load_resource("/data/world.json"))
-    local poses = json.decode(sys.load_resource("/data/poses.json"))
     s.scenario, s.seed, s.ppm = w.scenario, w.seed, 1024/w.size
-    self.actors = {}
-    for i,m in ipairs(w.soldiers) do
-        local name = w.roles[m.role+1] .. "_" .. w.sides[m.side+1] .. "_idle"
-        local id = "/man"..(i-1)
-        self.actors[i] = {id=hash(id), url=msg.url(id.."#body"), clips=poses[name]}
-    end
     s.roster = w.soldiers
+    actors.init(go.get_id(), msg.url("#men"), msg.url("#flashes"), s.mobile)
     reset(self)
     self.smoke = sys.get_config_string("braid.smoke","0")=="1"
+    -- braid.play=1 takes over the first US soldier at the start (screenshot and test runs).
+    if sys.get_config_string("braid.play","0")=="1" then self.queued.next=true; s.zoom=12 end
     self.steps = 0
-    print("BRAID LIVE",w.scenario,w.seed,#self.actors,#w.features)
+    print("BRAID LIVE",w.scenario,w.seed,#s.roster,#w.features)
 end
 
 local function touch(self,touches)
@@ -128,8 +137,16 @@ local function tick(self)
         k={next=n==1,dx=1,aim=0,fire=n<12,throw=n==14,range=18,stance=n>18 and 1 or 0,map=n==26}
         if n==5 then s.weather=1; s.mobile=true elseif n==20 then s.weather=2; s.mobile=false; s.help=true end
     end
+    submit(self,k)
+    self.inflight=true
+end
+
+-- The next tick's result: shown from now, interpolating from the last one.
+local function advance(self)
+    local f = collect(self, true)
+    self.inflight=false
     self.prev=s.frame
-    s.frame=run(self,k)
+    s.frame=f
     if s.frame.scars then s.scars,s.ruins=s.frame.scars,s.frame.ruins end
     if self.smoke and self.steps==70 then
         assert(s.frame.explosions>0 and s.frame.shots>0 and s.frame.men[1][1]~=self.initial and s.frame.player==0)
@@ -138,47 +155,24 @@ local function tick(self)
     elseif self.smoke and self.steps==1 then self.initial=s.frame.men[1][1] end
 end
 
-local function pose(m)
-    if m[7]==0 then return "death-back" end
-    if m[7]==1 then return "prone-idle" end
-    local moving=m[5]~=""
-    if m[4]=="prone" then return moving and "prone-crawl" or "prone-idle" end
-    if m[4]=="crouch" then return moving and "crouch-walk" or "crouch-idle" end
-    if m[8] then return "reload" end
-    if m[9] then return "fire" end
-    if moving then return (m[5]=="run" or m[5]=="sprint") and "run" or "walk" end
-    return "idle"
+-- The played man's position at this render moment (the camera follows him), or nil.
+local function played(alpha)
+    local p=s.frame.player
+    if p==0 then return end
+    local from,to
+    for _,e in ipairs(s.frame.views[1]) do if e[1]==p then from=e end end
+    for _,e in ipairs(s.frame.views[#s.frame.views]) do if e[1]==p then to=e end end
+    if from and to then return from[3]+(to[3]-from[3])*alpha, from[4]+(to[4]-from[4])*alpha end
 end
 
 local function draw(self, alpha)
-    local p=s.frame.player
-    for i,a in ipairs(self.actors) do
-        local m=s.frame.men[i]
-        if m then
-            if a.hidden then msg.post(a.url,"enable"); a.hidden=false end
-            local prev=self.prev.men[i] or m
-            local function mix(k) return prev[k]+(m[k]-prev[k])*alpha end
-            local x,y=mix(1)*s.ppm,mix(2)*s.ppm
-            local da=m[3]-prev[3]
-            go.set_position(vmath.vector3(x-512,y-512,m[7]==0 and 0.04 or 0.1),a.id)
-            go.set_rotation(vmath.quat_rotation_z(-prev[3]-math.atan2(math.sin(da),math.cos(da))*alpha),a.id)
-            if i==p then s.cx,s.cy=x,y end
-            local name=pose(m)
-            local clip=a.clips[name]
-            if name~=a.pose then
-                a.pose=name
-                local speed=clip.stride>0 and 0 or clip.frames/(math.floor(clip.frames/clip.duration+0.5)*clip.duration)
-                sprite.play_flipbook(a.url,hash(name),nil,{playback_rate=speed})
-            end
-            if clip.stride>0 then go.set(a.url,"cursor",(mix(6)/clip.stride)%1) end
-            if a.paused~=s.paused then
-                if s.paused then go.set(a.url,"playback_rate",0) elseif a.paused then a.pose=nil end
-                a.paused=s.paused
-            end
-        elseif not a.hidden then msg.post(a.url,"disable"); a.hidden=true end
-    end
+    local px,pz=played(alpha)
+    if px then s.cx,s.cy=px*s.ppm,pz*s.ppm end
+    actors.draw(s.frame.views, alpha)
     go.set_scale(vmath.vector3(s.zoom,s.zoom,1))
-    go.set_position(origin-vmath.vector3(s.cx-512,s.cy-512,0)*s.zoom)
+    go.set_rotation(vmath.quat_rotation_z(s.camrot))
+    local c=vmath.rotate(vmath.quat_rotation_z(s.camrot), vmath.vector3(s.cx-512,s.cy-512,0))
+    go.set_position(origin-c*s.zoom)
 end
 
 function update(self,dt)
@@ -186,9 +180,11 @@ function update(self,dt)
     if self.smoke then dt=0.1 end
     if not s.paused and not s.frame.ended then
         self.acc=self.acc+dt
+        if not self.inflight then tick(self) end
         while self.acc>=0.1 and not s.frame.ended do
-            tick(self)
+            advance(self)
             self.acc=self.acc-0.1
+            if not s.frame.ended then tick(self) end
         end
     end
     s.zoom=clamp(s.zoom*math.exp(axis(self,"E","Q")*dt*2),1,48)

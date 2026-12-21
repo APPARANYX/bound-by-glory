@@ -149,13 +149,90 @@ function startBattle(options) {
     }
     return data;
   }
-  return function tick(json) {
+  /* What the Lab would draw this render frame: every man in the Lab's draw order, at his pose between the
+     last two ticks (BraidPresentation), with the sheet and frame atlas.js picks for him (or his corpse). The
+     game draws exactly these; it chooses no clip or frame itself. Entry: [index (1-based), kind (0 dead, 1 down
+     or dragged, 2 on his feet), x, z, sheet (1-based in SHEETS, 0 none), frame (0-based), facing, mul, root x,
+     root y (sheet px), shadow stance (0 stand, 1 crouch, 2 prone; a corpse: the stance he fell from), corpse
+     settle 0-1 (-1 living), muzzle x, muzzle y (sheet px, only while his muzzle flashes)]. */
+  const sheetIndex = new Map((SHEETS || []).map((k, i) => [k, i + 1])),
+    STANCE = { stand: 0, crouch: 1, prone: 2 };
+  function draw(entry, fr, corpse, out) {
+    if (!fr) return out.push(entry.concat([0, 0, 0, 1, 0, 0, 0, -1, null, null]));
+    const root = fr.root || [0, 0],
+      mz = fr.muzzle;
+    out.push(
+      entry.concat([
+        sheetIndex.get(fr.book + '/' + fr.file) || 0,
+        fr.k,
+        fr.facing,
+        fr.mul,
+        root[0],
+        root[1],
+        STANCE[corpse ? fr.was : fr.stance] || 0,
+        corpse ? fr.p : -1,
+        mz ? mz[0] : null,
+        mz ? mz[1] : null
+      ])
+    );
+  }
+  /* The Lab draws a man down (or dragged) with its procedural figure, which has no baked sheet: here he lies
+     as his own baked prone idle, still, at the size and facing atlas.js gives a prone man. */
+  function lyingFrame(u, ps) {
+    return BraidAtlas.frame(
+      Object.assign({}, ps, {
+        downed: false,
+        dragging: false,
+        stance: 'prone',
+        stanceFrom: null,
+        moving: false,
+        reload: 0,
+        flash: 0,
+        treatingAt: null,
+        rollAt: null,
+        climb: null
+      }),
+      0
+    );
+  }
+  function view(alpha) {
+    const p = controlled ? current() : null,
+      seen = new Set();
+    if (p) {
+      for (const id of p.visible) seen.add(id);
+      if (p.visibleDown) for (const id of p.visibleDown) seen.add(id);
+    }
+    const out = [];
+    for (const i of b.order) {
+      const u = b.bodies[i];
+      if (p && u.side && !seen.has(u.idx)) continue;
+      const n = units.indexOf(u) + 1;
+      if (!u.alive) draw([n, 0, u.x, u.z], BraidAtlas.corpse(u, b.time), true, out);
+      else {
+        const ps = BraidPresentation.pose(u, alpha),
+          lying = u.downed || u.dragging,
+          fr = lying ? lyingFrame(u, ps) : BraidAtlas.frame(ps, b.time);
+        if (fr && !(ps.flash > 0)) fr.muzzle = null;
+        draw([n, lying ? 1 : 2, ps.x, ps.z], fr, false, out);
+      }
+    }
+    return out;
+  }
+  return tick;
+  function tick(json) {
     const input = JSON.parse(json);
     if (!input.peek && !b.ended) {
       command(input);
       b.step();
       if (controlled && !valid(current())) takeNext();
     }
-    return JSON.stringify(frame(input));
-  };
+    const data = frame(input);
+    // input.views = n: the draw lists for n + 1 render moments between the last tick and this one (alpha 0,
+    // 1/n, ... 1), computed here so a native worker thread does it with the tick.
+    if (input.views > 0) {
+      data.views = [];
+      for (let k = 0; k <= input.views; k++) data.views.push(view(k / input.views));
+    }
+    return JSON.stringify(data);
+  }
 }

@@ -11,7 +11,7 @@ const weapons = require('../../braid/weapons.js');
 const root = path.resolve(__dirname, '../../braid');
 const roles = ['rifleman', 'gunner', 'scout', 'sergeant', 'medic'];
 const sides = ['us', 'ge'];
-const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
 // Read Lab's scenario table without executing the UI or duplicating force sizes.
 function scenarios() {
@@ -106,7 +106,7 @@ function catalogue() {
           !(c.framePx > 0)
         )
           throw Error('Bad clip ' + id);
-        const cols = 1 + Math.max(...c.rects.map((r) => r[0])) / c.framePx;
+        const cols = 1 + Math.max(...c.rects.map(r => r[0])) / c.framePx;
         if (
           c.rects.some(
             ([x, y, w, h], i) =>
@@ -136,8 +136,8 @@ async function sheet(entry, write, compact) {
   const original = c.framePx,
     base = 'sprites/' + id;
   if (
-    image.width !== Math.max(...c.rects.map((r) => r[0])) + original ||
-    image.height !== Math.max(...c.rects.map((r) => r[1])) + original
+    image.width !== Math.max(...c.rects.map(r => r[0])) + original ||
+    image.height !== Math.max(...c.rects.map(r => r[1])) + original
   )
     throw Error('Sheet dimensions disagree with atlas: ' + file);
   // Scale by a power of two to keep frame boundaries integral. The
@@ -188,7 +188,8 @@ async function convert({
   clips = 'idle',
   live = false,
   quickjs,
-  compact = false
+  compact = false,
+  spriteScale = 0.5
 }) {
   const force = scenarios().get(scenario);
   if (!force || !Number.isInteger(seed) || seed !== (seed | 0) || ![512, 1024, 2048, 4096].includes(pixels))
@@ -198,11 +199,11 @@ async function convert({
   const all = catalogue();
   const wanted = new Set(['idle', ...clips.split(',')]);
   if (clips !== 'all')
-    for (const name of wanted)
-      if (!all.some((e) => e.name === name)) throw Error('Unknown animation ' + name);
+    for (const name of wanted) if (!all.some(e => e.name === name)) throw Error('Unknown animation ' + name);
   if (quickjs && !live) throw Error('Use --quickjs with --live');
-  if (live && clips !== 'idle') throw Error('Live mode uses its own ten-clip set');
-  let selected = all.filter((e) => clips === 'all' || wanted.has(e.name));
+  if (live && clips !== 'idle') throw Error('Live mode exports every clip (the Lab picks them in the game)');
+  if (![0.25, 0.5, 1].includes(spriteScale)) throw Error('--sprite-scale is 0.25, 0.5 or 1');
+  let selected = all.filter(e => clips === 'all' || wanted.has(e.name));
   const battle = createBattle({ ...force, scenario, seed, destruction: live, trueFlight: live });
   const soldiers = battle
     .bodyList()
@@ -238,7 +239,10 @@ async function convert({
   const parent = path.dirname(path.resolve(out));
   fs.mkdirSync(parent, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(parent, '.braid-'));
-  const write = (file, data) => fs.writeFileSync(path.join(tmp, file), data);
+  const write = (file, data) => {
+    fs.mkdirSync(path.dirname(path.join(tmp, file)), { recursive: true });
+    fs.writeFileSync(path.join(tmp, file), data);
+  };
   try {
     for (const dir of ['sprites', 'data']) fs.mkdirSync(path.join(tmp, dir));
     write('weapons.lua', compile());
@@ -247,10 +251,13 @@ async function convert({
     write('terrain.png', await paint(battle, pixels));
     if (live) {
       const runtime = require('./live.cjs');
-      runtime.install(write, tmp, world, quickjs);
-      selected = await runtime.pack(write, world, all);
-    } else for (const e of selected) await sheet(e, write, compact);
-    write('data/clips.json', JSON.stringify(selected));
+      const packed = await runtime.pack(write, world, all, spriteScale);
+      runtime.install(write, tmp, world, quickjs, packed);
+      selected = packed.sheets;
+    } else {
+      for (const e of selected) await sheet(e, write, compact);
+      write('data/clips.json', JSON.stringify(selected));
+    }
     require('./project.cjs')(write, world, selected, live);
     fs.renameSync(tmp, out);
     return {
@@ -259,7 +266,7 @@ async function convert({
       soldiers: soldiers.length,
       features: world.features.length,
       animations: selected.length,
-      frames: selected.reduce((n, e) => n + e.clip.frames, 0),
+      frames: selected.reduce((n, e) => n + (e.clip ? e.clip.frames : e.frames), 0),
       out
     };
   } catch (e) {
@@ -279,6 +286,7 @@ if (require.main === module) {
       live: { type: 'boolean' },
       quickjs: { type: 'string' },
       compact: { type: 'boolean' },
+      'sprite-scale': { type: 'string' },
       help: { type: 'boolean' }
     }
   });
@@ -297,9 +305,14 @@ Open game.project in Defold. Arrow keys pan, W/S zoom, Space resets.
 The scene shows the initial formation. Extra clips are editor resources.
 To check the converted code, run npm test. Set LUA to a LuaJIT executable for native checks.`);
   else
-    convert({ ...v, seed: Number(v.seed ?? 7), pixels: Number(v.pixels ?? 1024) })
+    convert({
+      ...v,
+      seed: Number(v.seed ?? 7),
+      pixels: Number(v.pixels ?? 1024),
+      spriteScale: Number(v['sprite-scale'] ?? 0.5)
+    })
       .then(console.log)
-      .catch((e) => {
+      .catch(e => {
         console.error(e);
         process.exitCode = 1;
       });

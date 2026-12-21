@@ -15,7 +15,11 @@ main_collection = /main.collectionc
 width = 1024
 height = 1024
 
-${live ? '[script]\nshared_state = 1\n\n' : ''}[input]
+${
+  live
+    ? '[script]\nshared_state = 1\n\n[sprite]\nmax_count = 4096\n\n[collection]\nmax_instances = 8192\n\n[resource]\nmax_resources = 8192\n\n'
+    : ''
+}[input]
 game_binding = /controls.input_bindingc
 `
   );
@@ -33,18 +37,14 @@ game_binding = /controls.input_bindingc
         ? ['A', 'D', 'M', 'G', 'H', 'T', 'F', 'V', 'R', 'P', 'C', 'Z', 'X', 'TAB', 'LSHIFT', 'Q', 'E', 'B']
         : [])
     ]
-      .map((k) => `key_trigger { input: KEY_${k} action: "${k}" }`)
+      .map(k => `key_trigger { input: KEY_${k} action: "${k}" }`)
       .join('\n') +
       (live
         ? '\ntouch_trigger { input: TOUCH_MULTI action: "touch" }\nmouse_trigger { input: MOUSE_BUTTON_1 action: "shoot" }\nmouse_trigger { input: MOUSE_BUTTON_2 action: "steady" }\n'
         : '')
   );
   write('view.script', fs.readFileSync(path.join(__dirname, live ? 'live.script' : 'view.script')));
-  write(
-    'view.go',
-    'components { id: "view" component: "/view.script" }\n' +
-      (live ? 'components { id: "hud" component: "/hud.gui" }\n' : '')
-  );
+  if (!live) write('view.go', 'components { id: "view" component: "/view.script" }\n');
   write('terrain.atlas', 'images { image: "/terrain.png" }\n');
   write(
     'terrain.sprite',
@@ -53,7 +53,8 @@ material: "/builtins/materials/sprite.material"
 textures { sampler: "texture_sampler" texture: "/terrain.atlas" }
 `
   );
-  const idle = new Map(selected.filter((e) => e.name === 'idle').map((e) => [e.id, e]));
+  if (live) return liveScene(write, world);
+  const idle = new Map(selected.filter(e => e.name === 'idle').map(e => [e.id, e]));
   for (const e of idle.values())
     write('sprites/' + e.id + '.go', `components { id: "body" component: "${e.resource}" }\n`);
   write('terrain.go', 'components { id: "ground" component: "/terrain.sprite" }\n');
@@ -97,3 +98,50 @@ ${instances.join('\n')}
 `
   );
 };
+
+/* Live: the men are made at run time (a factory sprite each for body and shadow), their sheets loaded as the
+   Lab picks them, so the scene holds only the map, the view and the HUD. */
+function liveScene(write, world) {
+  const quote = text => JSON.stringify(text);
+  const sprite = atlas =>
+    `embedded_components { id: "sprite" type: "sprite" data: ${quote(
+      `default_animation: "f"\nmaterial: "/builtins/materials/sprite.material"\ntextures { sampler: "texture_sampler" texture: "${atlas}" }\n`
+    )} }\n`;
+  write(
+    'blank.atlas',
+    'images { image: "/blank.png" }\nanimations { id: "f" images { image: "/blank.png" } }\n'
+  );
+  write(
+    'flash.atlas',
+    'images { image: "/flash.png" }\nanimations { id: "f" images { image: "/flash.png" } }\n'
+  );
+  write('man.go', sprite('/blank.atlas'));
+  write('flash.go', sprite('/flash.atlas'));
+  write(
+    'view.go',
+    'components { id: "view" component: "/view.script" }\n' +
+      'components { id: "hud" component: "/hud.gui" }\n' +
+      `embedded_components { id: "men" type: "factory" data: ${quote('prototype: "/man.go"\n')} }\n` +
+      `embedded_components { id: "flashes" type: "factory" data: ${quote('prototype: "/flash.go"\n')} }\n`
+  );
+  write('terrain.go', 'components { id: "ground" component: "/terrain.sprite" }\n');
+  const scale = 1024 / world.pixels;
+  write(
+    'main.collection',
+    `name: "main"
+scale_along_z: 0
+instances {
+  id: "view" prototype: "/view.go"
+  position { x: 512 y: 512 z: 0 }
+  rotation { x: 0 y: 0 z: 0 w: 1 }
+  children: "map"
+}
+instances {
+  id: "map" prototype: "/terrain.go"
+  position { x: 0 y: 0 z: 0 }
+  rotation { x: 0 y: 0 z: 0 w: 1 }
+  scale3 { x: ${scale} y: ${scale} z: 1 }
+}
+`
+  );
+}
