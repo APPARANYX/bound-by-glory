@@ -126,8 +126,13 @@
      squads stay readable on the whole map. The floor is fixed on screen, so
      zooming in never makes a man smaller and never inflates him past his
      true size against walls and buildings. */
+  /* trueSize (Ivan 2026-12-19): no 11 px floor, a man is his true 2.6 m at every zoom (fully zoomed out is the
+     general's view; the Lab draws no squad icons yet); 1 px only so nothing draws at zero size. ?trueSize=0: the 11 px floor. */
+  var TRUE_SIZE = !/[?&]trueSize=(0|false|off)(&|$)/i.test(
+    (typeof location !== 'undefined' && location.search) || ''
+  );
   var TRENCH_SCALE = 0.9, // a man in a trench is drawn 10% smaller (25% read as too small)
-    FLOOR_PX = 11;
+    FLOOR_PX = TRUE_SIZE ? 1 : 11;
   function setZoom() {} // kept for callers of the old zoom-scaled floor
   function figureSize(scale) {
     return Math.max(FLOOR_PX, 2.6 * scale);
