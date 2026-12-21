@@ -1629,12 +1629,20 @@
 
   function draw(b) {
     ctx = labCtx;
-    if (!GL || !GL.begin()) return drawFrame(b);
+    if (HITCH_LOG) hitchPh = { at: performance.now() };
+    if (!GL || !GL.begin()) {
+      drawFrame(b);
+      hitchMark('rest');
+      return;
+    }
+    hitchMark('begin');
     ctx = GL.ctx();
     try {
       drawFrame(b);
+      hitchMark('rest');
     } finally {
       GL.end();
+      hitchMark('submit');
       ctx = labCtx;
     }
   }
@@ -1787,6 +1795,19 @@
     }
   }
 
+  /* Ground tiles on a phone (Ivan 2026-12-20, #1077, his options 2 and 3): painted at most at 2 device px per
+     screen px (a 3x screen's ground is a little softer close up, and needs up to 3/4 fewer tile pixels), and the
+     tilted player view fits 30 tiles a layer, half the cache (terrain-art keeps 64 on a touch screen, 112
+     otherwise). ?tileDpr=N and ?tileKeep=N set them. */
+  var TILE_TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
+    TILE_DPR = (function () {
+      var q = /[?&]tileDpr=([\d.]+)(&|$)/.exec(location.search);
+      return q ? Math.max(0.5, +q[1]) : TILE_TOUCH ? 2 : Infinity;
+    })(),
+    TILE_LAYER_MAX = (function () {
+      var q = /[?&]tileKeep=(\d+)(&|$)/.exec(location.search);
+      return q ? Math.max(8, Math.floor(+q[1] / 2) - 2) : TILE_TOUCH ? 30 : 56;
+    })();
   function drawFrame(b) {
     var clean = document.documentElement.classList.contains('clean-screen');
     var view = playerCamera(b);
@@ -1794,6 +1815,7 @@
     fps = view;
     if (PLAYER_HUD) updateHud(b);
     var mem = fogMemo(b);
+    hitchMark('setup');
     if (!fps && mapCam) {
       // The player view is over: the map camera gets its zoom back, centred where he was.
       cam.mul = mapCam.mul;
@@ -1845,7 +1867,7 @@
         ppm: cam.ppm,
         w: VW,
         h: VH,
-        dpr: RATIO
+        dpr: Math.min(RATIO, TILE_DPR)
       },
       tileShift = null;
     if (fps) {
@@ -1879,7 +1901,7 @@
       }
       var tw = Math.ceil(bx1 - bx0) + 4,
         th = Math.ceil(by1 - by0) + 4,
-        tdpr = RATIO,
+        tdpr = Math.min(RATIO, TILE_DPR),
         // The budget is counted for the square about him at any heading, so it never flips as he turns (or bobs:
         // the true anchor, without camera-bob's few px).
         tax = fps.ax - bob.x,
@@ -1891,7 +1913,7 @@
           n = Math.ceil(side / (512 / L)) + 1;
         return n * n;
       }
-      while (tdpr > 0.25 && tilesFor(tdpr) > 56) tdpr /= 2;
+      while (tdpr > 0.25 && tilesFor(tdpr) > TILE_LAYER_MAX) tdpr /= 2;
       tileView = {
         x0: cam.x + (bx0 - 2) / cam.ppm,
         z1: cam.z - (by0 - 2) / cam.ppm,
@@ -1912,6 +1934,7 @@
     var sceneryTime = b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator));
     if (ctx.braidPhase) ctx.braidPhase('ground');
     tiles('ground');
+    hitchMark('ground');
     if (ctx.braidPhase) ctx.braidPhase('scenery');
     if (scenery) {
       if (b.terrain.watercourse) scenery.course(ctx, xy, tileView, b.terrain, sceneryTime);
@@ -1923,8 +1946,10 @@
     if (woodland) woodland.paint(ctx, xy, tileView, b.terrain, sceneryTime, traces);
     if (traces) traces.paint(ctx, xy, tileView, sceneryTime);
     if (combatArt) combatArt.strikes(ctx, b, xy, tileView, fps ? fpsSees : null, false);
+    hitchMark('scenery');
     drawMarks(b);
     drawPools(b);
+    hitchMark('marks');
     if (ctx.braidPhase) ctx.braidPhase('over');
     tiles('over');
     if (ctx.braidPhase) ctx.braidPhase('');
@@ -2004,6 +2029,7 @@
       }
     }
 
+    hitchMark('over');
     var blasts = null;
     for (var e = 0; e < b.effects.length; e++) {
       var fx = b.effects[e];
@@ -2134,6 +2160,7 @@
     }
 
     if (!SMOKE_OVER) drawSmokes(b);
+    hitchMark('effects');
 
     var selected = clean ? null : state.selected;
     var selectedIdx = selected ? b.rt.idOf(selected) : -1;
@@ -2166,6 +2193,7 @@
       }
     }
     if (mem) recallStale(b, mem, memList);
+    hitchMark('lists');
     tileView.cropArea = (VW * VH) / (scale * scale);
     BraidTerrainArt.drawCrops(
       ctx,
@@ -2177,6 +2205,7 @@
     );
     if (ctx.braidPhase) ctx.braidPhase('shadows');
     drawShadows(b, deadList, liveList);
+    hitchMark('crops+shadows');
     if (ctx.braidPhase) ctx.braidPhase('fallen');
     // fogMemory: the dead and the men down he remembers, where he saw them, dimmed.
     for (var mr = 0; mr < memList.length; mr++) {
@@ -2198,6 +2227,7 @@
         b.time,
         'body'
       );
+    hitchMark('dead');
     for (var n = 0; n < liveList.length; n++) {
       var body = liveList[n].body,
         pose = liveList[n].pose;
@@ -2232,10 +2262,12 @@
       for (var mn = 0; mn < liveList.length; mn++) drawManMarks(b, liveList[mn], clean);
     }
     if (ctx.braidPhase) ctx.braidPhase('');
+    hitchMark('live');
     if (fps && FOG_SHADE) drawFogShade(b);
     else if (fps && HOUSE_SHADOW) drawHouseShadows(b);
     if (ctx.braidPhase) ctx.braidPhase('roofs');
     drawBuildingTops(b, liveList, sceneryTime, tileView);
+    hitchMark('roofs');
     if (ctx.braidPhase) ctx.braidPhase('');
     if (combatArt) combatArt.strikes(ctx, b, xy, tileView, fps ? fpsSees : null, true);
     if (!scenery || (scenery.options.light !== 'night' && scenery.options.weather === 'clear'))
@@ -4520,6 +4552,7 @@
       .join(' · ');
   }
 
+  var PANEL_IDLE = !/[?&]panelIdle=(0|false|off)(&|$)/i.test(location.search);
   function updatePanel(force) {
     var now = performance.now();
     if (!force && now - state.lastPanel < 200) return;
@@ -4541,6 +4574,16 @@
       ' · t=' +
       s.time.toFixed(1) +
       (s.ended ? ' · ' + s.winner.toUpperCase() : '');
+    /* panelIdle (Ivan's iPhone, #1077): on a phone with the Panels drawer shut, the panels' HTML is not rebuilt
+       five times a second. The shut drawer is still laid out, so each rebuild cost style and layout after the
+       frame (hitchLog's `out`). It catches up within 200 ms of opening. ?panelIdle=0 rebuilds always. */
+    if (
+      !force &&
+      PANEL_IDLE &&
+      document.documentElement.classList.contains('mobile') &&
+      !document.documentElement.classList.contains('open-right')
+    )
+      return;
     el('battle').innerHTML =
       row('time', s.time.toFixed(1) + ' / ' + (b.duration || 1200) + ' s') +
       row('US alive', '<span class="us">' + s.alive.us + '</span>') +
@@ -5058,8 +5101,15 @@
      frame is still asked for, and the error is logged (the first, then every 120th), so one drawing bug cannot
      stop the Lab for good. ?frameGuard=0: a throw ends the loop, as before. */
   var FRAME_GUARD = !/[?&]frameGuard=(0|false|off)(&|$)/i.test(location.search),
-    frameErrors = 0;
+    frameErrors = 0,
+    skipping = false, // skipTo: no frame is drawn while the sim runs ahead (Kit's full lag test, 7894434837)
+    skipBeat = 0; // worker skip: when its last progress note came; 3 s of silence (a dead worker) brings frames back
   function frame(now) {
+    if (skipping && (!skipBeat || now - skipBeat < 3000)) {
+      requestAnimationFrame(frame);
+      return;
+    }
+    skipping = false;
     if (!FRAME_GUARD) {
       frameBody(now);
       requestAnimationFrame(frame);
@@ -5084,6 +5134,55 @@
     hitch = HITCH_LOG
       ? { list: [], last: 0, prev: null, dead: 0, ktxAt: -9, n: 0, box: null, shownAt: 0 }
       : null;
+  /* hitchLog phases (hitchMark): a frame's draw time split by what it was drawing (setup, ground, scenery, marks, over,
+     effects, lists, crops+shadows, dead, live, roofs, rest; under Pixi also begin and submit, the render call
+     whose GPU wait is the gpu figure). A slow frame notes its two longest. */
+  var hitchPh = null;
+  function hitchMark(name) {
+    if (!hitchPh) return;
+    var t = performance.now();
+    hitchPh[name] = (hitchPh[name] || 0) + t - hitchPh.at;
+    hitchPh.at = t;
+  }
+  function hitchTop() {
+    var a = [];
+    for (var k in hitchPh) if (k !== 'at' && hitchPh[k] >= 1) a.push([k, hitchPh[k]]);
+    a.sort(function (p, q) {
+      return q[1] - p[1];
+    });
+    return a
+      .slice(0, 2)
+      .map(function (e) {
+        return e[0] + ' ' + e[1].toFixed(0);
+      })
+      .join(', ');
+  }
+  /* hitchLog memory line (Ivan's phone, #1077: a long battle ended in a white page): what the GPU layer holds,
+     so a phone run shows whether it grows. Sheets are KTX2 death and pose sheets; canvases are ground tiles and
+     other plain textures; ramps are gradient textures kept (out of their cap). */
+  function hitchMem() {
+    if (typeof BraidGL === 'undefined' || !BraidGL.stats) return '';
+    var g = BraidGL.stats(false);
+    if (!g || !g.ktx2) return '';
+    return (
+      '\nmem: sheets ' +
+      g.ktx2.MB +
+      ' MB (page copies freed ' +
+      (g.ktx2.pageCopiesFreed || 0) +
+      ', let go ' +
+      (g.ktx2.evicted || 0) +
+      ' of budget ' +
+      (g.ktx2.budgetMB || 0) +
+      ' MB) · canvases ' +
+      g.plain.MB +
+      ' MB (' +
+      g.plain.live +
+      ') · ramps ' +
+      g.gradientsKept +
+      '/' +
+      g.gradientsKeep
+    );
+  }
   function deadCount(b) {
     var n = 0;
     for (var id in b.bodies) if (!b.bodies[id].alive) n++;
@@ -5113,10 +5212,13 @@
           tiles: bakeTileUps - p.tiles,
           sim: +simMs.toFixed(1),
           gpu: +(c[2] || 0).toFixed(1),
-          draw: +drawMs.toFixed(1)
+          draw: +drawMs.toFixed(1),
+          top: hitchPh ? hitchTop() : '',
+          out: Math.max(0, Math.round(gap - simMs - drawMs)) // time between frames spent outside sim and draw
         });
       if (hitch.list.length > 400) hitch.list.shift();
     }
+    hitchPh = null;
     hitch.last = now;
     hitch.dead = d;
     hitch.prev = { c: c, baked: bakeCount, tiles: bakeTileUps };
@@ -5190,6 +5292,7 @@
         k.none +
         ' · any upload ' +
         k.uploads +
+        hitchMem() +
         L.slice(-3)
           .map(function (h) {
             return (
@@ -5211,7 +5314,10 @@
               ' sim' +
               h.sim +
               ' draw' +
-              h.draw
+              h.draw +
+              (h.top ? ' (' + h.top + ')' : '') +
+              ' out' +
+              h.out
             );
           })
           .join('');
@@ -5382,6 +5488,7 @@
         b.metrics = me.metrics0;
       }
       for (var key in me.desc) Object.defineProperty(b, key, me.desc[key]);
+      b.__clock = null;
     }
     sims[slot] = null;
   }
@@ -5410,7 +5517,7 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=7');
+      w = new Worker('sim-worker.js?v=8');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();
@@ -5437,7 +5544,16 @@
       if (sims[slot] !== me) return;
       if (m.type === 'ready') me.ready = true;
       else if (m.type === 'snap') me.queue.push(m);
-      else if (m.type === 'error') {
+      else if (m.type === 'skipping') {
+        me.skipAt = m.time;
+        skipBeat = performance.now();
+      } else if (m.type === 'skipped' && me.skipDone) {
+        skipping = false;
+        skipBeat = 0;
+        var sd = me.skipDone;
+        me.skipDone = null;
+        sd(m);
+      } else if (m.type === 'error') {
         simFail(m.message);
       }
     };
@@ -5507,12 +5623,19 @@
     Object.assign(b.stats, m.stats);
     for (k = 0; k < m.objectives.length && k < b.objectives.length; k++)
       Object.assign(b.objectives[k], m.objectives[k]);
-    var t = m.time,
-      ended = m.ended,
-      winner = m.winner;
-    Object.defineProperty(b, 'time', { get: () => t, configurable: true });
-    Object.defineProperty(b, 'ended', { get: () => ended, configurable: true });
-    Object.defineProperty(b, 'winner', { get: () => winner, configurable: true });
+    /* The clock: its getters are put on this copy once, and each tick only changes what they read. Defining
+       them anew every tick changed the battle object's shape ten times a second, which costs every function
+       that reads it (Ivan's iPhone, #1077: page-side sim 11-15 ms on slow frames). */
+    var c = b.__clock;
+    if (!c) {
+      c = b.__clock = { t: 0, ended: false, winner: null };
+      Object.defineProperty(b, 'time', { get: () => c.t, configurable: true });
+      Object.defineProperty(b, 'ended', { get: () => c.ended, configurable: true });
+      Object.defineProperty(b, 'winner', { get: () => c.winner, configurable: true });
+    }
+    c.t = m.time;
+    c.ended = m.ended;
+    c.winner = m.winner;
   }
   // The worker's battle A, this frame: run/pause and speed go to it, its ticks come back and are taken in.
   function simFrame(now) {
@@ -5889,9 +6012,55 @@
     });
     return men.length ? b.bodies[men[Math.floor(Math.random() * men.length)]] : null;
   }
+  /* skipTo (lagTest, Ivan 2026-12-20): battle A run to battle time `to` as fast as it goes, nothing drawn, the
+     Lab paused meanwhile; resolves with { from, time, ms } (battle seconds per real second = the sim's own
+     load). In the worker it runs there; on the page in 200 ms chunks with no frame drawn between them (drawing a
+     paused battle between 40 ms chunks made a headless 60->600 s skip take over 25 minutes), so the page keeps
+     answering. */
+  function skipTo(to) {
+    var b = state.a;
+    if (!b) return Promise.resolve(null);
+    if (state.running) controls.toggleRun();
+    var me = sims.A && sims.A.b === b ? sims.A : null;
+    if (me) {
+      return new Promise(function (done) {
+        (function go() {
+          if (!me.ready) return void setTimeout(go, 100);
+          me.skipDone = done;
+          skipping = true; // the page draws nothing meanwhile, so the worker has the CPU (Kit 7894911452)
+          skipBeat = performance.now();
+          me.w.postMessage({ cmd: 'skip', to: to });
+        })();
+      });
+    }
+    return new Promise(function (done) {
+      var t0 = performance.now(),
+        from = b.time;
+      skipping = true;
+      skipBeat = 0;
+      (function chunk() {
+        var end = performance.now() + 200;
+        try {
+          while (!b.ended && b.time < to && performance.now() < end) b.step();
+        } catch (err) {
+          skipping = false; // a step that throws ends the skip, so frames come back and the test row shows short
+          if (typeof console !== 'undefined') console.error('skipTo: step failed', err);
+          return void done({ from: from, time: b.time, ms: performance.now() - t0 });
+        }
+        if (!b.ended && b.time < to) return void setTimeout(chunk, 0);
+        skipping = false;
+        done({ from: from, time: b.time, ms: performance.now() - t0 });
+      })();
+    });
+  }
   window.braidLab = {
     battle: function () {
       return battle();
+    },
+    skipTo: skipTo,
+    // lagTest: true while the preload bar holds the battle clock (no tick is taken in meanwhile).
+    loading: function () {
+      return !!(preload && !preload.finished);
     },
     sound: sound,
     listener: listener,

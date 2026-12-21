@@ -215,7 +215,67 @@
   var plain = typeof Map === 'function' ? new Map() : null, // canvas/image -> entry
     ktx = Object.create(null), // sheet url -> entry
     WHITE = null,
-    toFree = []; // static canvases drawn this frame: emptied once uploaded
+    toFree = [], // static canvases drawn this frame: emptied once uploaded
+    /* ktxFree (Ivan's phone, #1077: a long battle ended in a white page with ~260 MB of sheets): Pixi keeps each
+       KTX2 sheet's compressed data in page memory after the upload, so every sheet cost twice. Once a sheet is
+       on the GPU its page copy is let go (Pixi's texture GC is off here, so it is never uploaded again).
+       ?ktxKeep=1 keeps the copies. */
+    KTX_FREE = typeof location === 'undefined' || !/[?&]ktxKeep=(1|true|on)(&|$)/i.test(location.search),
+    ktxToFree = [];
+  /* ktxBudget (Kit on #1078: a long battle loaded 394 sheets, ~930 MB on desktop, and lost the WebGL context;
+     Ivan's phone reached ~260 MB): the sheets on the GPU are kept under a budget, 128 MB on a touch screen and
+     512 MB otherwise (?ktxBudget=N in MB). Every second, while over it, the sheet drawn longest ago (and not in
+     the last 5 s) is let go; drawn again, it loads again (the man shows his held or procedural frame meanwhile). */
+  var KTX_BUDGET = (function () {
+      var q = typeof location !== 'undefined' && /[?&]ktxBudget=(\d+)(&|$)/.exec(location.search);
+      if (q) return Math.max(16, +q[1]) * 1048576;
+      var touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+      return (touch ? 128 : 512) * 1048576;
+    })(),
+    ktxTrimAt = 0;
+  function ktxTrim() {
+    if (stats.ktx2.bytes <= KTX_BUDGET || epoch - ktxTrimAt < 60) return;
+    ktxTrimAt = epoch;
+    var list = [];
+    for (var u in ktx) {
+      var e = ktx[u];
+      if (e.state === 'ready' && e.bytes && epoch - e.lastUse > 300) list.push(e);
+    }
+    list.sort(function (a, b) {
+      return a.lastUse - b.lastUse;
+    });
+    for (var i = 0; i < list.length && stats.ktx2.bytes > KTX_BUDGET; i++) {
+      var g = list[i];
+      delete ktx[g.url];
+      stats.ktx2.bytes -= g.bytes;
+      stats.ktx2.loaded--;
+      stats.ktx2.evicted = (stats.ktx2.evicted || 0) + 1;
+      g.state = 'gone';
+      g.frames.forEach(function (t) {
+        t.destroy(false);
+      });
+      g.frames.clear();
+      try {
+        P.Assets.unload(g.kurl);
+      } catch (err) {
+        miss('ktx unload');
+      }
+    }
+  }
+  function ktxDropCpu(e) {
+    if (!KTX_FREE || !e || e.cpuFreed || !e.tex || !app) return;
+    var s = e.tex.source;
+    try {
+      if (app.renderer.texture && app.renderer.texture.initSource) app.renderer.texture.initSource(s); // on the GPU first
+    } catch (err) {
+      return;
+    }
+    e.cpuFreed = true;
+    if (s && s.resource && s.resource.length) {
+      s.resource = [];
+      stats.ktx2.cpuFreed = (stats.ktx2.cpuFreed || 0) + 1;
+    }
+  }
 
   function sizeOf(src) {
     return [src.naturalWidth || src.width || 0, src.naturalHeight || src.height || 0];
@@ -229,17 +289,20 @@
     e = ktx[url] = { state: 'loading', tex: null, frames: new Map(), k: 1 };
     stats.ktx2.pending++;
     var kurl = url.replace(/\.webp(\?|$)/, (HALF ? '.m.ktx2' : '.ktx2') + '$1');
+    e.kurl = kurl;
+    e.url = url;
+    e.lastUse = epoch;
     P.Assets.load(kurl).then(
       function (t) {
+        if (ktx[url] !== e) return; // let go while it loaded (ktxBudget)
         e.tex = t;
         e.state = 'ready';
         stats.ktx2.pending--;
         stats.ktx2.loaded++;
         var s = t.source,
           bpp = /bc1|etc2-rgb8|bc4|eac-r11/.test(s.format) ? 0.5 : /rgba8|bgra8/.test(s.format) ? 4 : 1;
-        stats.ktx2.bytes += Math.round(
-          s.pixelWidth * s.pixelHeight * bpp * (s.mipLevelCount > 1 ? 4 / 3 : 1)
-        );
+        e.bytes = Math.round(s.pixelWidth * s.pixelHeight * bpp * (s.mipLevelCount > 1 ? 4 / 3 : 1));
+        stats.ktx2.bytes += e.bytes;
         stats.ktx2.format = s.format;
       },
       function () {
@@ -263,6 +326,11 @@
           var full = sizeOf(src);
           k.full = full;
           k.k = full[0] ? k.tex.source.width / full[0] : 1;
+        }
+        k.lastUse = epoch; // ktxBudget: least recently drawn sheets go first
+        if (KTX_FREE && !k.cpuFreed && !k.freeQueued) {
+          k.freeQueued = true;
+          ktxToFree.push(k);
         }
         return k;
       }
@@ -1132,7 +1200,7 @@
       // Its own transform over the shared ramp texture (a FillGradient still, so Pixi clamps it at the edge).
       inst = Object.create(base);
       inst.transform = m;
-      return { fill: inst, alpha: a };
+      return { fill: inst, alpha: a * gradScale };
     }
     if (v instanceof Pattern) {
       var en = entryFor(v.src);
@@ -1156,16 +1224,43 @@
   /* Gradient ramps, cached by their stops and shape. A new FillGradient paints a canvas (256 x 256 for a radial
      one) and uploads it: made for every gradient every frame, as at first, that was a texture upload per
      gradient per frame (a man's trodden gap in the wheat is one). Now each look is made once, and every use
-     places the same texture with its own transform. */
+     places the same texture with its own transform.
+     gradAlpha (lag census, 2026-12-20): a look that fades (smoke as it builds and thins, a glow dying) changed
+     its stops' alpha every frame, so it was a new 256 x 256 ramp painted and uploaded every frame, and the cache
+     filled with them. The stops' highest alpha is taken out into the fill's alpha: the ramp is made once at full
+     strength and the fade is the fill's alpha (the same pixels: a ramp is linear in its stops' alpha).
+     ?gradAlpha=0 keys on the stops as they are, as before. */
   var GRAD_SIZE = 256,
-    gradCache = typeof Map === 'function' ? new Map() : null;
+    GRAD_ALPHA =
+      typeof location === 'undefined' || !/[?&]gradAlpha=(0|false|off)(&|$)/i.test(location.search),
+    gradScale = 1,
+    gradCache = typeof Map === 'function' ? new Map() : null,
+    /* gradKeep (Ivan's phone, #1077: a long battle ended in a white "A problem occurred" page): a radial ramp is
+       a 256 x 256 canvas and its texture, about 0.5 MB, so 512 of them could hold ~256 MB. A touch screen keeps
+       the 96 most recently used (~48 MB at most); ?gradKeep=N sets it. */
+    GRAD_KEEP = (function () {
+      var q = typeof location !== 'undefined' && /[?&]gradKeep=(\d+)(&|$)/.exec(location.search);
+      if (q) return Math.max(8, +q[1]);
+      var touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+      return touch ? 96 : 512;
+    })();
   function gradientBase(v, kind, ix, iy, ir) {
     var key = kind,
-      list = [];
+      list = [],
+      top = 0;
     for (var i = 0; i < v.stops.length; i++) {
       var st = v.stops[i],
         c = color(st.color) || [0, 1];
       list.push({ offset: st.offset, c: c });
+      if (c[1] > top) top = c[1];
+    }
+    gradScale = 1;
+    if (GRAD_ALPHA && top > 0) {
+      /* The stops' alpha in steps of 1/64 (a ramp has 256 levels): smoke writes each stop's alpha rounded to 3
+         decimals, so the ratio between its stops shifts a little every frame and would still make a new ramp. */
+      if (top < 1) gradScale = top;
+      for (var k = 0; k < list.length; k++)
+        list[k].c = [list[k].c[0], Math.round((list[k].c[1] / gradScale) * 64) / 64];
     }
     list.sort(function (p, q) {
       return p.offset - q.offset;
@@ -1224,7 +1319,7 @@
     return g;
   }
   function trimGradients() {
-    if (gradCache.size > 512) {
+    if (gradCache.size > GRAD_KEEP) {
       var old = gradCache.keys().next().value,
         og = gradCache.get(old);
       gradCache.delete(old);
@@ -1847,6 +1942,9 @@
       }
     }
     toFree.length = 0;
+    for (var kf = 0; kf < ktxToFree.length; kf++) ktxDropCpu(ktxToFree[kf]);
+    ktxToFree.length = 0;
+    ktxTrim();
     trim('sprite');
     trim('graphics');
     trim('text');
@@ -2110,6 +2208,8 @@
         snapshotsTotal: stats.snapshots,
         layerRenders: stats.layerRenders,
         gradientsMade: stats.gradients,
+        gradientsKept: gradCache ? gradCache.size : 0,
+        gradientsKeep: GRAD_KEEP,
         snapshotTextures: stats.snapshotTextures,
         fx: FX,
         objects: stats.objects,
@@ -2118,7 +2218,10 @@
           failed: stats.ktx2.failed,
           pending: stats.ktx2.pending,
           format: stats.ktx2.format,
-          MB: +(stats.ktx2.bytes / 1048576).toFixed(1)
+          MB: +(stats.ktx2.bytes / 1048576).toFixed(1),
+          pageCopiesFreed: stats.ktx2.cpuFreed || 0,
+          evicted: stats.ktx2.evicted || 0,
+          budgetMB: Math.round(KTX_BUDGET / 1048576)
         },
         plain: {
           live: stats.plain.live,
@@ -2204,6 +2307,7 @@
         } catch (err) {
           return done(false, 0);
         }
+        ktxDropCpu(e);
         done(
           true,
           Math.round(s.pixelWidth * s.pixelHeight * bpp * (s.mipLevelCount > 1 ? 4 / 3 : 1)),
