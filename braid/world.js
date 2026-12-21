@@ -92,6 +92,12 @@
          that the enemy can destroy (see reinforceStep). Off here by default, so
          headless judges and audits are unchanged; on in the Lab (?respawn=0 off). */
         RESPAWN = !!opts.respawn,
+        /* trenchSpots (Ivan 2026-12-21, Kit #905 7863400740: 5 of 6 stuck men in the trench battle
+         were fresh arrivals): cover in a trench every 2.5 m along it, near him, not at four fixed
+         places on it. A fresh squad dropping into a long trench at first contact ran ~25 m along it
+         to those places, then back the way it came to leave it. Off here by default, so headless
+         judges and audits are unchanged; on in the Lab (?trenchSpots=0 off). */
+        TRENCH_SPOTS = !!opts.trenchSpots,
         /* medicKit:false: a medic is as fast and as tough as a rifleman. On:
          no rifle and ammunition to carry, he is 6% faster, and 115 hp. */
         MEDIC_KIT = CARE && opts.medicKit !== false,
@@ -760,6 +766,7 @@
       function coverInfo(extId, tx, tz, radius, dx, dz, opts) {
         var b = bodies[extId];
         if (!b) return { sheltered: false, spots: [] };
+        if (TRENCH_SPOTS) opts = Object.assign({ trenchSpots: true }, opts);
         return terrain.coverInfo(b, tx, tz, radius, dx, dz, opts);
       }
       function norm(x, z) {

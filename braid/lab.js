@@ -731,7 +731,9 @@
         // ?aimSettle=0 (or the token no-aim-settle): a man fires the tick he swings onto his aim.
         aimSettle: !/[?&]aimSettle=(0|false|off)(&|$)/i.test(location.search),
         // ?respawn=0 (or the token no-respawn): no reinforcements or forward posts; a side out of men loses.
-        respawn: !/[?&]respawn=(0|false|off)(&|$)/i.test(location.search)
+        respawn: !/[?&]respawn=(0|false|off)(&|$)/i.test(location.search),
+        // ?trenchSpots=0 (or the token no-trench-spots): trench cover only at four fixed places along it.
+        trenchSpots: !/[?&]trenchSpots=(0|false|off)(&|$)/i.test(location.search)
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -802,6 +804,7 @@
       else if (v === 'no-sight-floor') flags.sightFloor = false;
       else if (v === 'no-aim-settle') flags.aimSettle = false;
       else if (v === 'no-respawn') flags.respawn = false;
+      else if (v === 'no-trench-spots') flags.trenchSpots = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     var made = {
@@ -879,7 +882,8 @@
       sightReact: flags.sightReact,
       sightFloor: flags.sightFloor,
       aimSettle: flags.aimSettle,
-      respawn: flags.respawn
+      respawn: flags.respawn,
+      trenchSpots: flags.trenchSpots
     };
     var built = BraidWorld.createBattle(made);
     built.__opts = made; // simWorker: the worker builds the same battle from these
