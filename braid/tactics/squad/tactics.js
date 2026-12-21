@@ -7,11 +7,7 @@
       require('../fire/tactics.js')
     );
   else
-    root.BraidTacticsSquad = factory(
-      root.BraidTacticsCore,
-      root.BraidTacticsSoldier,
-      root.BraidTacticsFire
-    );
+    root.BraidTacticsSquad = factory(root.BraidTacticsCore, root.BraidTacticsSoldier, root.BraidTacticsFire);
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (Core, Soldier, Fire) {
   'use strict';
 
@@ -711,7 +707,18 @@
         var kids = livingChildren(rt, c.i);
         for (var k = 0; k < kids.length; k++) {
           var th = rt.bestTrack(kids[k]);
-          if (th && th.src === 0 && th.conf > 0.5) return false;
+          if (th && th.src === 0 && th.conf > 0.5) {
+            /* scoutHold: the search met the enemy. A searcher out who sees him himself stays out as a forward
+               observer (core observerTask), not walked back to his post. */
+            var out = going && rt.flags.scoutHold && rt._patrol && rt._patrol[c.i];
+            if (out)
+              for (var q = 0; q < out.length; q++) {
+                var tq = rt.i.alive[out[q]] ? rt.bestTrack(out[q]) : null;
+                if (tq && tq.src === 0 && tq.conf > 0.5)
+                  (rt._fo || (rt._fo = []))[out[q]] = { from: c.i, at: c.t };
+              }
+            return false;
+          }
         }
         return true;
       },
@@ -745,13 +752,21 @@
           // The pair goes to a point short of where it was heard, then looks.
           px = tx - (ddx / dl) * Math.min(20, dl * 0.3),
           pz = tz - (ddz / dl) * Math.min(20, dl * 0.3),
-          patrol = [];
+          patrol = [],
+          /* scoutSearch: a squad holding a building sends only its scout out; the men at the windows stay
+             at them. The second man left his post and was called straight back when the enemy came in sight. */
+          B0 =
+            rt.flags.scoutSearch && rt.adapter.buildingNear
+              ? rt.adapter.buildingNear(c.order.x, c.order.z, 20)
+              : null,
+          held0 = B0 && rt._clearDoor && rt._clearDoor[c.i] && rt._clearDoor[c.i].bld === B0.id;
         for (var k = 0; k < kids.length && patrol.length < 1; k++)
           if (I.role[kids[k]] === 2) patrol.push(kids[k]);
-        for (var k2 = 0; k2 < kids.length && patrol.length < 2; k2++) {
+        for (var k2 = 0; k2 < kids.length && patrol.length < (held0 ? 0 : 2); k2++) {
           var j0 = kids[k2];
           if (patrol.indexOf(j0) < 0 && I.role[j0] !== 3 && I.role[j0] !== 1) patrol.push(j0);
         }
+        if (rt.flags.scoutHold) (rt._patrol || (rt._patrol = []))[c.i] = patrol;
         var arrived =
           patrol.length &&
           patrol.every(function (j) {
@@ -778,6 +793,8 @@
             r: isP ? 8 : 6,
             posture: 'assault',
             roleCode: isP ? TASK.scout : TASK.support,
+            // stayHere: "stay where you are" means where he is when it reaches him, not where he was when sent.
+            here: !isP && rt.flags.stayHere ? 1 : 0,
             lookX: tx,
             lookZ: tz,
             rallyX: f.safeX[c.i],
