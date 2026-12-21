@@ -729,7 +729,11 @@
         // ?aimSettle=0 (or the token no-aim-settle): a man fires the tick he swings onto his aim.
         aimSettle: !/[?&]aimSettle=(0|false|off)(&|$)/i.test(location.search),
         // ?respawn=0 (or the token no-respawn): no reinforcements or forward posts; a side out of men loses.
-        respawn: !/[?&]respawn=(0|false|off)(&|$)/i.test(location.search)
+        respawn: !/[?&]respawn=(0|false|off)(&|$)/i.test(location.search),
+        // ?reacquire=0 (or the token no-reacquire): a break in sight under 1 s keeps the sighting (no wait).
+        reacquire: !/[?&]reacquire=(0|false|off)(&|$)/i.test(location.search),
+        // ?popSettle=0 (or the token no-pop-settle): a man fires the tick he makes out a man who pops up.
+        popSettle: !/[?&]popSettle=(0|false|off)(&|$)/i.test(location.search)
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -800,6 +804,8 @@
       else if (v === 'no-sight-floor') flags.sightFloor = false;
       else if (v === 'no-aim-settle') flags.aimSettle = false;
       else if (v === 'no-respawn') flags.respawn = false;
+      else if (v === 'no-reacquire') flags.reacquire = false;
+      else if (v === 'no-pop-settle') flags.popSettle = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
     }
     var made = {
@@ -876,7 +882,9 @@
       sightReact: flags.sightReact,
       sightFloor: flags.sightFloor,
       aimSettle: flags.aimSettle,
-      respawn: flags.respawn
+      respawn: flags.respawn,
+      reacquire: flags.reacquire,
+      popSettle: flags.popSettle
     };
     var built = BraidWorld.createBattle(made);
     built.__opts = made; // simWorker: the worker builds the same battle from these
