@@ -375,6 +375,11 @@
          gone. On: it is the place he is at when it reaches him. Off here by default; on in the Lab
          (?stayHere=0 off). */
       rt.flags.stayHere = !!opts.stayHere;
+      /* scoutSearch (Ivan 2026-12-21, #1082 7911572823): a squad holding a building that searches for fire
+         it heard sends only its scout out of the building; the other man of the search pair stays at his post.
+         He left his window and was called straight back when the enemy came in sight. Off here by default;
+         on in the Lab (?scoutSearch=0 off). */
+      rt.flags.scoutSearch = !!opts.scoutSearch;
       rt.flags.downedMedicSight = DOWNED_SIGHT; // read-only, for the Lab and checks
       /* settleSafe:false: a man lying down shuffles clear of a wall (settleProne)
        even into a live friendly grenade's 13 m. On: not into it. */

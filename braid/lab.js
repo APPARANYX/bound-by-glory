@@ -738,6 +738,8 @@
         wayBack: !/[?&]wayBack=(0|false|off)(&|$)/i.test(location.search),
         // ?stayHere=0 (or the token no-stay-here): "stay where you are" is the place he was when it was sent.
         stayHere: !/[?&]stayHere=(0|false|off)(&|$)/i.test(location.search),
+        // ?scoutSearch=0 (or the token no-scout-search): a squad in a building sends its scout and one more man.
+        scoutSearch: !/[?&]scoutSearch=(0|false|off)(&|$)/i.test(location.search),
         // ?reacquire=0 (or the token no-reacquire): a break in sight under 1 s keeps the sighting (no wait).
         reacquire: !/[?&]reacquire=(0|false|off)(&|$)/i.test(location.search),
         // ?popSettle=0 (or the token no-pop-settle): a man fires the tick he makes out a man who pops up.
@@ -815,6 +817,7 @@
       else if (v === 'no-trench-spots') flags.trenchSpots = false;
       else if (v === 'no-way-back') flags.wayBack = false;
       else if (v === 'no-stay-here') flags.stayHere = false;
+      else if (v === 'no-scout-search') flags.scoutSearch = false;
       else if (v === 'no-reacquire') flags.reacquire = false;
       else if (v === 'no-pop-settle') flags.popSettle = false;
       else if (v === 'instant-comms') config = { radioDelay: 0.1, voiceBase: 0.02, voicePerMetre: 0 };
@@ -898,6 +901,7 @@
       trenchSpots: flags.trenchSpots,
       wayBack: flags.wayBack,
       stayHere: flags.stayHere,
+      scoutSearch: flags.scoutSearch,
       reacquire: flags.reacquire,
       popSettle: flags.popSettle
     };

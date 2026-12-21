@@ -741,10 +741,17 @@
           // The pair goes to a point short of where it was heard, then looks.
           px = tx - (ddx / dl) * Math.min(20, dl * 0.3),
           pz = tz - (ddz / dl) * Math.min(20, dl * 0.3),
-          patrol = [];
+          patrol = [],
+          /* scoutSearch: a squad holding a building sends only its scout out; the men at the windows stay
+             at them. The second man left his post and was called straight back when the enemy came in sight. */
+          B0 =
+            rt.flags.scoutSearch && rt.adapter.buildingNear
+              ? rt.adapter.buildingNear(c.order.x, c.order.z, 20)
+              : null,
+          held0 = B0 && rt._clearDoor && rt._clearDoor[c.i] && rt._clearDoor[c.i].bld === B0.id;
         for (var k = 0; k < kids.length && patrol.length < 1; k++)
           if (I.role[kids[k]] === 2) patrol.push(kids[k]);
-        for (var k2 = 0; k2 < kids.length && patrol.length < 2; k2++) {
+        for (var k2 = 0; k2 < kids.length && patrol.length < (held0 ? 0 : 2); k2++) {
           var j0 = kids[k2];
           if (patrol.indexOf(j0) < 0 && I.role[j0] !== 3 && I.role[j0] !== 1) patrol.push(j0);
         }
