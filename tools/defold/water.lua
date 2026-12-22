@@ -2,6 +2,8 @@
 -- (fx/water.fp) under the ground's tiles, which are painted with a hole where it is; and over them the foam
 -- that runs up the sand, the rain rings on roads and quays, and the mooring ropes. Its materials are the
 -- painter's (battle.js q.water). ?waterMove=0: the ground as painted, its water still.
+-- And the battle menu's river or sea north of a map without water (climate.js shore; fx/shore.fp;
+-- ?shoreStrip=0: none).
 local s = require "state"
 local ground = require "ground"
 local M = {}
@@ -16,9 +18,12 @@ local STREAMS = {
     {name = hash("part"), type = buffer.VALUE_TYPE_FLOAT32, count = 4}
 }
 local WATER, FOAM, RING, ROPE = 0, 1, 2, 3 -- part.x (fx/water.vp, fx/water.fp)
-local under, over
+local SHORE = 160 -- metres of it past the map's edges: further than anyone sees
+local under, over, north
+local strips
 local textures = {} -- a material's texture (painted into again for each battle)
 local jobs -- the mips still to come: {k, size, level, asked}
+local kinds -- this battle's materials, in its shader's order
 local setup, on, still, shown, since
 local PATIENCE = 30 -- seconds for the materials to come; then the painted water, still
 
@@ -95,10 +100,19 @@ local function build()
         end
     end
     upload(over, v)
+    v = {}
+    local e = setup.shore
+    if e then
+        local function corner(x, z) vert(v, x, z, x, z, 0, 0, WATER, 0, 0, 0) end
+        local x0, x1, z0, z1 = -SHORE, e.size + SHORE, e.size, e.size + SHORE
+        corner(x0, z0) corner(x1, z0) corner(x1, z1) corner(x0, z0) corner(x1, z1) corner(x0, z1)
+    end
+    upload(north, v)
 end
 
-function M.init(under_url, over_url)
-    under, over = under_url, over_url
+function M.init(under_url, over_url, north_url)
+    under, over, north = under_url, over_url, north_url
+    strips = s.flag("shoreStrip", true)
     on = s.flag("waterMove", true)
     ground.water = M.arrived
 end
@@ -111,11 +125,14 @@ function M.reset(water, climate)
     end
     setup, jobs = nil, nil
     if not on or not water then return end
+    if not strips then water.shore = nil end
+    if not (water.north or water.shore or #water.rings > 0 or #water.ropes > 0) then return end
     still = climate and climate.still
     setup, jobs, since = water, {}, socket.gettime()
     ground.cut = true
-    if not setup.north then return end
-    for i, k in ipairs(KINDS) do jobs[i] = {k = k} end
+    local e = setup.shore
+    kinds = setup.north and KINDS or e and {0, 9, e.river and 10 or 11, 1, e.winter and 2 or 4} or {}
+    for i, k in ipairs(kinds) do jobs[i] = {k = k} end
 end
 
 function M.give_up()
@@ -168,8 +185,8 @@ function M.frame(time, px)
             end
         end
         if #jobs > 0 then return end
-        for _, url in ipairs({under, over}) do
-            for i, k in ipairs(KINDS) do
+        for _, url in ipairs(setup.shore and {north} or {under, over}) do
+            for i, k in ipairs(kinds) do
                 if textures[k] then go.set(url, "texture" .. (i - 1), textures[k]) end
             end
         end
@@ -182,6 +199,12 @@ function M.frame(time, px)
     local water = vmath.vector4(t, px, setup.rain and 1 or 0, s.mobile and 1 or 0)
     local sea = vmath.vector4(setup.sea and 1 or 0, setup.deep or 0, 0, 0)
     local piers = vmath.vector4(p[1] and p[1][1] or -99, p[2] and p[2][1] or -99, p[1] and p[1][2] or 0, 0)
+    local e = setup.shore
+    if e then
+        go.set(north, "u_move", move)
+        go.set(north, "u_water", water)
+        go.set(north, "u_shore", vmath.vector4(e.river and 1 or 0, e.winter and 1 or 0, e.size, 0))
+    end
     for _, url in ipairs({under, over}) do
         go.set(url, "u_move", move)
         go.set(url, "u_water", water)

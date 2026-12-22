@@ -228,6 +228,9 @@ function fx(write, quote) {
       'vertex_constants { name: "u_breeze" type: CONSTANT_TYPE_USER value { x: 0.0 y: 1.0 z: 0.0 w: 0.0 } }\n' +
       'vertex_constants { name: "u_press" type: CONSTANT_TYPE_USER value { x: 0.0 y: 0.0 z: -1.0 w: 0.0 } }\n'
   );
+  // A material of the water's, repeated.
+  const repeated = name =>
+    `samplers { name: "${name}" wrap_u: WRAP_MODE_REPEAT wrap_v: WRAP_MODE_REPEAT filter_min: FILTER_MODE_MIN_LINEAR_MIPMAP_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n`;
   /* The moving water (water.lua): under the ground's tiles, which leave a hole for it, and over them (the foam
      that runs up the sand, rain rings, mooring ropes). climate.js's four water materials, repeated. */
   write(
@@ -236,12 +239,16 @@ function fx(write, quote) {
       'vertex_constants { name: "view_proj" type: CONSTANT_TYPE_VIEWPROJ }\nvertex_constants { name: "world" type: CONSTANT_TYPE_WORLD }\n' +
       'vertex_constants { name: "u_move" type: CONSTANT_TYPE_USER value { x: 0.0 y: 1.0 z: 0.0 w: 0.0 } }\n' +
       ['u_water', 'u_sea', 'u_piers'].map(user).join('') +
-      ['water0', 'water9', 'water10', 'water11']
-        .map(
-          name =>
-            `samplers { name: "${name}" wrap_u: WRAP_MODE_REPEAT wrap_v: WRAP_MODE_REPEAT filter_min: FILTER_MODE_MIN_LINEAR_MIPMAP_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n`
-        )
-        .join('')
+      ['water0', 'water9', 'water10', 'water11'].map(repeated).join('')
+  );
+  // The menu's river or sea north of the map (climate.js shore; water.lua), on the same vertices.
+  write(
+    'fx/fxshore.material',
+    'name: "fxshore"\ntags: "tile"\nvertex_program: "/fx/water.vp"\nfragment_program: "/fx/shore.fp"\nvertex_space: VERTEX_SPACE_LOCAL\n' +
+      'vertex_constants { name: "view_proj" type: CONSTANT_TYPE_VIEWPROJ }\nvertex_constants { name: "world" type: CONSTANT_TYPE_WORLD }\n' +
+      'vertex_constants { name: "u_move" type: CONSTANT_TYPE_USER value { x: 0.0 y: 1.0 z: 0.0 w: 0.0 } }\n' +
+      ['u_water', 'u_shore'].map(user).join('') +
+      ['shore0', 'shore9', 'shoreBed', 'shoreSand', 'shoreVerge'].map(repeated).join('')
   );
   write('fx/fxroof.material', fxMaterial('fxroof', 'roof', 'fx.fp'));
   write('fx/fxadd.material', fxMaterial('fxadd', 'fxadd', 'fx.fp'));
@@ -264,7 +271,7 @@ function fx(write, quote) {
           ? ['sway', 'leaf'].map(name => ({ name, type: 'float32', count: 4, data: new Array(12).fill(0) }))
           : []),
         // The moving water: each vertex's place (x, z, the banks north and south, metres) and what it is.
-        ...(id === 'fxo' || id === 'fxr'
+        ...(id === 'fxo' || id === 'fxr' || id === 'fxh'
           ? ['place', 'part'].map(name => ({ name, type: 'float32', count: 4, data: new Array(12).fill(0) }))
           : [])
       ])
@@ -290,6 +297,7 @@ function fx(write, quote) {
    shadows .07, the dead .08, the living .1 to .13, flashes .15; tops .2 and .25, roofs .3). */
 const FX_MESHES = [
   ['fxo', 'fxwater', 0.005], // the moving water, through the hole the ground's tiles leave (water.lua)
+  ['fxh', 'fxshore', 0.034], // the menu's river or sea north of the map, over its tiles' overhang (water.lua)
   ['fxr', 'fxwater', 0.036], // over them: foam on the sand, rain rings, mooring ropes (water.lua)
   ['fxv', 'fxbreeze', 0.039], // the woodland floor's plants (fx.lua keptWoods, swayed by fx/breeze.vp)
   ['fxu', 'fxtile', 0.04], // under the 'over' layer: strikes, marks, pools
