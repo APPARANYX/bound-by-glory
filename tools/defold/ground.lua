@@ -41,12 +41,14 @@ local function px_per_metre_overview() return math.min(2, 2048 / size) end
 -- Diagnostics for the browser's broken ground (Ivan 2026-12-22), each off by default in effect:
 -- ?tileRelease=0 never frees a dropped sprite's texture (a GPU texture reused too early would show as
 -- another tile's picture); ?tileKeep=N keeps N tiles; ?overviewUnder=0 hides the overview while tiles
--- show; ?tileTint=1 tints each tile by its level (L 1 red .. 64 violet) and the overview grey.
+-- show; ?tileTint=1 tints each tile by its level (L 1 red .. 64 violet) and the overview grey; ?tileLog=1
+-- logs each tile made and dropped, and every 120 updates the level, view and wanted tiles still missing.
 local DIAG = {}
 local TINTS = {[1] = {1, .5, .5}, [2] = {1, .75, .4}, [4] = {1, 1, .4}, [8] = {.5, 1, .5}, [16] = {.5, 1, 1},
     [32] = {.55, .65, 1}, [64] = {.9, .5, 1}}
 
 local function drop(t)
+    if DIAG.log and t.L then print(("BRAID tile - %s:%s:%s:%s"):format(t.layer, t.L, t.tx, t.tz)) end
     if t.id then go.delete(t.id) end
     if DIAG.keep_textures then return end
     if t.atlas or t.tex then doomed[#doomed + 1] = {t.atlas, t.tex, 3} end
@@ -74,6 +76,7 @@ function M.init(view_root, tile_factory, top_factory, is_mobile)
     DIAG.keep = tonumber(st.option("tileKeep") or "")
     DIAG.hide_overview = not st.flag("overviewUnder", true)
     DIAG.tint = st.option("tileTint") == "1"
+    DIAG.log = st.option("tileLog") == "1"
 end
 
 local function tint(t, rgb)
@@ -227,6 +230,10 @@ local function arrived(header, pixels)
     local t = make_sprite(pixels, w, hh, q.tx * span, q.tz * span, span, span, Z[q.layer], TOP[q.layer])
     t.layer, t.L, t.tx, t.tz, t.used, t.rev = q.layer, q.L, q.tx, q.tz, stamp, rev
     tint(t, TINTS[q.L])
+    if DIAG.log then
+        print(("BRAID tile + %s %dx%d rev %d at x %g..%g z %g..%g"):format(k, w, hh, rev, q.tx * span,
+            (q.tx + 1) * span, q.tz * span, (q.tz + 1) * span))
+    end
     if tiles[k] then drop(tiles[k]) end
     tiles[k] = t
     M.painted = M.painted + 1
@@ -476,6 +483,18 @@ function M.update(quad, dev)
                     end
                 end
             end
+        end
+        if DIAG.log and stamp % 120 == 0 then
+            local missing, stuck = {}, 0
+            for k in pairs(wanted) do
+                if not tiles[k] then
+                    missing[#missing + 1] = k .. (asked[k] and "(asked)" or "")
+                    if asked[k] then stuck = stuck + 1 end
+                end
+            end
+            print(("BRAID tiles L %g dev %.2f view x %.0f..%.0f z %.0f..%.0f cached %d, missing %d (%d asked): %s"):format(
+                L, dev, minx, maxx, minz, maxz, (function() local c = 0 for _ in pairs(tiles) do c = c + 1 end return c end)(),
+                #missing, stuck, table.concat(missing, " ", 1, math.min(#missing, 12))))
         end
         -- The nearest first (the eye is near the middle of what he sees ahead).
         table.sort(need, function(a, b) return a.d < b.d end)
