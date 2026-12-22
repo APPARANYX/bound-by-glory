@@ -836,6 +836,14 @@ function startBattle(options) {
       const id = ++blobCount;
       out.blob = id;
       c.toBlob(b => blobsMade.push([id, b ? URL.createObjectURL(b) : '']), 'image/png');
+    } else if (c.convertToBlob) {
+      // In a worker of the page's (page-paint.js): the PNG itself, for the page to make its URL.
+      const id = ++blobCount;
+      out.blob = id;
+      c.convertToBlob({ type: 'image/png' }).then(
+        b => tick.made(id, b),
+        () => tick.made(id, null)
+      );
     } else out.url = c.toDataURL('image/png');
     return JSON.stringify(out);
   }

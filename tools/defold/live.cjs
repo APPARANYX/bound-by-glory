@@ -53,7 +53,7 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
     ';\n' +
     // The painter paints on a Canvas 2D (natively canvas.js's, in the browser its own: options.__paint, a
     // second battle of its own there); the battle runs on fx.js's art host (its sprites as names).
-    '\nconst __host=typeof __cv!=="undefined"?createCanvasHost(__cv):options.__paint?webCanvasHost():artCanvasHost(ART_SIZES);\n' +
+    '\nconst __host=typeof __cv!=="undefined"?createCanvasHost(__cv):options.__paint?webCanvasHost(options.__base):artCanvasHost(ART_SIZES);\n' +
     'const document=__host.document,Image=__host.Image;\n' +
     // terrain-art.js looks for climate.js as a global name (typeof BraidClimate), as in the Lab's page.
     order

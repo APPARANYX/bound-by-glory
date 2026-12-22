@@ -360,6 +360,7 @@ async function convert({
       write('data/fx.png', await runtime.fxAtlas());
       write('data/sun.png', daylightTile());
       write('data/page-sound.js', fs.readFileSync(path.join(__dirname, 'page-sound.js')));
+      write('data/page-paint.js', fs.readFileSync(path.join(__dirname, 'page-paint.js')));
       selected = packed.sheets;
     } else {
       for (const e of selected) await sheet(e, write, compact);

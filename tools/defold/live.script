@@ -151,8 +151,16 @@ local function reset(self, options)
         -- The battle on fx.js's art host; the painter on the page's canvas, a battle of its own (as natively).
         local paint_opts = json.decode(opts)
         paint_opts.__paint = true
-        html5.run("window.__braid_factory = " .. js .. ";window.__paint = window.__braid_factory(" ..
-            json.encode(json.encode(paint_opts)) .. ");void 0")
+        html5.run("window.__braid_factory = " .. js .. ";void 0")
+        -- In a Web Worker of its own (page-paint.js), so the page never waits for the ground to be painted;
+        -- ?paintWorker=0 (or ?webBlob=0, whose data URLs a worker cannot make) paints on the page, as before.
+        local painter = ground.blob and s.flag("paintWorker", true) and sys.load_resource("/data/page-paint.js")
+        local where = painter and html5.run(("(%s)(%s)"):format(painter:gsub("[;%s]+$", ""),
+            json.encode(json.encode(paint_opts))))
+        if where ~= "worker" then
+            html5.run("window.__paint = window.__braid_factory(" .. json.encode(json.encode(paint_opts)) .. ");void 0")
+        end
+        print("BRAID ground painter: " .. (where == "worker" and "worker" or "page"))
         if WEB_WORKER then start_web(opts)
         else html5.run("window.__braid = window.__braid_factory(" .. json.encode(opts) .. ");void 0") end
     else error("Use the native BraidSim extension or build for HTML5") end

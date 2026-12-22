@@ -3,9 +3,11 @@
 -- over it, when the view is sharper than that, 512 px tiles at the power of two px a metre nearest the
 -- screen's, kept in an LRU cache (112 tiles, 64 on a phone; both layers count). Two layers each: 'ground'
 -- then 'over' (walls, hedges, trees), both under the men, as the Lab draws them. Natively the painter is
--- braid_ext's second worker (tiles arrive while the battle runs); in the browser, its own canvas.
+-- braid_ext's second worker (tiles arrive while the battle runs); in the browser, a Web Worker's canvas
+-- (page-paint.js), or the page's own (?paintWorker=0).
 -- Impacts are passed on to the painter's copy of the battle, and the tiles round them painted again.
 -- M.give(names): set by the game; gives the painter the Normandy sheets it asks for (natively).
+local perf = require "perf"
 local M = {rev = 0}
 
 local TILE = 512
@@ -31,6 +33,7 @@ local pending_impacts, painted_frames
 -- The browser's PNGs on their way as blob: URLs (battle.js q.blob): id -> {q, rev, gen}; gen: the battle's.
 local blob_wait, battle_gen, fetch_blobs = {}, 0
 local counter = 0
+local asks = 0 -- tiles asked for so far: each request's number (q.n), kept in asked
 -- Textures and atlases of deleted sprites, released some frames later: released at once, while the
 -- sprite's deletion still waits for the frame's end, its texture could go to the GPU's next new one.
 local doomed = {}
@@ -119,11 +122,13 @@ local function ask(q)
     local raw = json.encode(q)
     if braid_sim then braid_sim.paint(raw)
     else
-        -- The browser paints at once, on the painter's own battle (live.script), and gives a PNG data URL
-        -- (battle.js paint).
+        -- The browser's painter, on its own battle (live.script): in its worker, {blob = id} at once and the
+        -- picture later (fetch_blobs); on the page it paints here and now (battle.js paint).
         -- The PNG as a blob: URL when it can (fetch_blobs below); ?webBlob=0 or a failed fetch: a data URL.
         if M.blob then q.blob = true; raw = json.encode(q) end
+        local t0 = perf.now()
         local out = html5.run("window.__paint.paint(" .. json.encode(raw) .. ")")
+        perf.add("paint", t0)
         M.browser_done = M.browser_done or {}
         table.insert(M.browser_done, {q = q, out = out})
     end
@@ -182,7 +187,9 @@ local function arrived(header, pixels)
     local function forget()
         if roof then
             if roof_asked[roof] == q.L then roof_asked[roof] = nil end
-        elseif q.L then asked[key(q.layer, q.L, q.tx, q.tz)] = nil
+        elseif q.L then
+            local k = key(q.layer, q.L, q.tx, q.tz)
+            if asked[k] == q.n then asked[k] = nil end
         elseif q.overview then overview.dirty = true end
     end
     -- A sprite sheet for the effects' scenery (fx.lua): to its owner, or asked again later.
@@ -252,7 +259,7 @@ local function arrived(header, pixels)
         return
     end
     local k = key(q.layer, q.L, q.tx, q.tz)
-    if not asked[k] then return end -- dropped meanwhile (an impact, a new battle)
+    if asked[k] ~= q.n then return end -- dropped meanwhile (an impact, a new battle), or asked again since
     asked[k] = nil
     local span = TILE / q.L
     local t = make_sprite(pixels, w, hh, q.tx * span, q.tz * span, span, span, Z[q.layer], TOP[q.layer])
@@ -448,18 +455,24 @@ end
 
 -- The browser's painted PNG (its bytes) into the tile, roof or sheet asked for.
 local function browser_png(q, rev, raw)
+    local t0 = perf.now()
     local img = raw and image.load_buffer(raw, {premultiply_alpha = true, flip_vertically = true})
     if img then arrived(json.encode({q = q, size = {w = img.width, h = img.height, rev = rev}}), img.buffer)
     else arrived(json.encode({q = q})) end -- asked again
+    if raw then perf.add("picture", t0) end
 end
--- The blob: URLs made since (battle.js blobs), fetched as the page's own; each freed once fetched.
+-- The blob: URLs made since (battle.js blobs), fetched as the page's own; each freed once fetched. From the
+-- painter's worker (page-paint.js) also its art's revision, and why there is no picture yet (its sheets are
+-- still loading).
 fetch_blobs = function()
     local made = json.decode(html5.run("window.__paint.blobs()"))
     for _, m in ipairs(made) do
         local id, url = m[1], m[2]
         local w = blob_wait[id]
         blob_wait[id] = nil
-        if w and url == "" then browser_png(w.q, w.rev, nil)
+        if w and m[3] then w.rev = m[3] end
+        if w and m[4] then arrived(json.encode({wait = m[4], q = w.q}))
+        elseif w and url == "" then browser_png(w.q, w.rev, nil)
         elseif w then
             w.gen = battle_gen
             http.request(url, "GET", function(_, _, res)
@@ -471,6 +484,7 @@ fetch_blobs = function()
                     -- This browser does not fetch blob: URLs: data URLs from now on, and this one asked again.
                     print("BRAID blob fetch failed (" .. tostring(res.status) .. "): data URLs instead")
                     M.blob = false
+                    html5.run("window.__paint.back && window.__paint.back('blob fetch');void 0")
                     browser_png(w.q, w.rev, nil)
                 end
             end)
@@ -509,7 +523,7 @@ function M.update(quad, dev)
         overview.queue = {}
         for i, layer in ipairs(LAYERS) do overview.queue[i] = layer end
     end
-    -- Its layers one an update in the browser (each painted on the page's thread), all at once natively.
+    -- Its layers one an update in the browser (each may be painted on the page's thread), all at once natively.
     while overview.queue and #overview.queue > 0 do
         ask({overview = overview.scale, px = overview.px, cut = M.cut, layer = table.remove(overview.queue, 1), gen = overview.gen})
         if html5 then break end
@@ -580,9 +594,10 @@ function M.update(quad, dev)
         for _ in pairs(asked) do flying = flying + 1 end
         for _, q in ipairs(need) do
             if flying >= INFLIGHT then break end
-            asked[q.k] = true
+            asks = asks + 1
+            asked[q.k] = asks
             flying = flying + 1
-            ask({layer = q.layer, L = L, tx = q.tx, tz = q.tz, cut = M.cut})
+            ask({layer = q.layer, L = L, tx = q.tx, tz = q.tz, cut = M.cut, n = asks})
         end
     end
     -- The overview's tops only while the view's own are not all there (tops tiles are mostly clear: both
