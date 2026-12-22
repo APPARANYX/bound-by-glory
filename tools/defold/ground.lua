@@ -144,8 +144,14 @@ local function make_sprite(pixels, w, h, x0, z0, span_x, span_z, z, top)
         animations = {{id = "f", width = w, height = h, frame_start = 1, frame_end = 2, fps = 0,
             playback = go.PLAYBACK_NONE}}
     })
-    local id = factory.create(top and top_url or factory_url, vmath.vector3(0, 0, z))
+    -- factory.create takes the factory's own object's world rotation (and scale) when none is given: that is
+    -- the view's root, turned with his heading, so a tile made mid-turn kept that turn on top of the root's.
+    -- Tiles made at different headings then sat at different angles (the browser's split roads and ground,
+    -- seen as soon as new tiles came, as after a zoom change). Given and set unturned here.
+    local id = factory.create(top and top_url or factory_url, vmath.vector3(0, 0, z), vmath.quat(), nil,
+        vmath.vector3(1, 1, 1))
     go.set_parent(id, root, false)
+    go.set_rotation(vmath.quat(), id)
     local url = msg.url(nil, id, "sprite")
     go.set(url, "image", atlas)
     sprite.play_flipbook(url, "f")
