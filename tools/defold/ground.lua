@@ -38,8 +38,17 @@ local make_roof, roofs_update, meets
 
 local function px_per_metre_overview() return math.min(2, 2048 / size) end
 
+-- Diagnostics for the browser's broken ground (Ivan 2026-12-22), each off by default in effect:
+-- ?tileRelease=0 never frees a dropped sprite's texture (a GPU texture reused too early would show as
+-- another tile's picture); ?tileKeep=N keeps N tiles; ?overviewUnder=0 hides the overview while tiles
+-- show; ?tileTint=1 tints each tile by its level (L 1 red .. 64 violet) and the overview grey.
+local DIAG = {}
+local TINTS = {[1] = {1, .5, .5}, [2] = {1, .75, .4}, [4] = {1, 1, .4}, [8] = {.5, 1, .5}, [16] = {.5, 1, 1},
+    [32] = {.55, .65, 1}, [64] = {.9, .5, 1}}
+
 local function drop(t)
     if t.id then go.delete(t.id) end
+    if DIAG.keep_textures then return end
     if t.atlas or t.tex then doomed[#doomed + 1] = {t.atlas, t.tex, 3} end
 end
 
@@ -59,7 +68,16 @@ end
 
 function M.init(view_root, tile_factory, top_factory, is_mobile)
     root, factory_url, top_url, mobile = view_root, tile_factory, top_factory, is_mobile
-    M.blob = html5 ~= nil and require("state").flag("webBlob", true)
+    local st = require("state")
+    M.blob = html5 ~= nil and st.flag("webBlob", true)
+    DIAG.keep_textures = not st.flag("tileRelease", true)
+    DIAG.keep = tonumber(st.option("tileKeep") or "")
+    DIAG.hide_overview = not st.flag("overviewUnder", true)
+    DIAG.tint = st.option("tileTint") == "1"
+end
+
+local function tint(t, rgb)
+    if DIAG.tint and rgb then go.set(msg.url(nil, t.id, "sprite"), "tint", vmath.vector4(rgb[1], rgb[2], rgb[3], 1)) end
 end
 
 -- A new battle: the map's size (m), the view's units a metre; everything painted before goes.
@@ -194,6 +212,8 @@ local function arrived(header, pixels)
         local old = overview[q.layer]
         overview[q.layer] = make_sprite(pixels, w, hh, 0, size - hh / q.overview, w / q.overview, hh / q.overview,
             Z["o" .. q.layer], TOP["o" .. q.layer])
+        tint(overview[q.layer], {.6, .6, .6})
+        print(("BRAID overview %s %dx%d at %s px/m, map %s m"):format(q.layer, w, hh, tostring(q.overview), tostring(size)))
         if old then drop(old) end
         if overview.ground and overview.over and not M.ready then
             M.ready = true -- the export's baked map can go
@@ -206,6 +226,7 @@ local function arrived(header, pixels)
     local span = TILE / q.L
     local t = make_sprite(pixels, w, hh, q.tx * span, q.tz * span, span, span, Z[q.layer], TOP[q.layer])
     t.layer, t.L, t.tx, t.tz, t.used, t.rev = q.layer, q.L, q.tx, q.tz, stamp, rev
+    tint(t, TINTS[q.L])
     if tiles[k] then drop(tiles[k]) end
     tiles[k] = t
     M.painted = M.painted + 1
@@ -473,6 +494,16 @@ function M.update(quad, dev)
         msg.post(msg.url(nil, overview.tops.id, "sprite"), tops_missing and "enable" or "disable")
         overview.tops.shown = tops_missing
     end
+    if DIAG.hide_overview then
+        local show = tops_missing
+        for _, layer in ipairs({"ground", "over"}) do
+            local o = overview[layer]
+            if o and o.shown ~= show then
+                msg.post(msg.url(nil, o.id, "sprite"), show and "enable" or "disable")
+                o.shown = show
+            end
+        end
+    end
     roofs_update(quad, dev)
     -- Only this level's tiles in view show (the Lab draws those only); the rest wait in the cache.
     local count, list = 0, {}
@@ -485,7 +516,7 @@ function M.update(quad, dev)
             t.shown = show
         end
     end
-    local max = mobile and 64 or 112
+    local max = DIAG.keep or (mobile and 64 or 112)
     if count > max then
         table.sort(list, function(a, b) return a.used < b.used end)
         for i = 1, count - max do
