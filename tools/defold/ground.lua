@@ -48,7 +48,7 @@ local TINTS = {[1] = {1, .5, .5}, [2] = {1, .75, .4}, [4] = {1, 1, .4}, [8] = {.
     [32] = {.55, .65, 1}, [64] = {.9, .5, 1}}
 
 local function drop(t)
-    if DIAG.log and t.L then print(("BRAID tile - %s:%s:%s:%s"):format(t.layer, t.L, t.tx, t.tz)) end
+    if DIAG.log and t.layer then print(("BRAID tile - %s:%s:%s:%s"):format(t.layer, t.L, t.tx, t.tz)) end
     if t.id then go.delete(t.id) end
     if DIAG.keep_textures then return end
     if t.atlas or t.tex then doomed[#doomed + 1] = {t.atlas, t.tex, 3} end
