@@ -95,6 +95,9 @@ jobs:
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/bob.jar" \
             "https://github.com/defold/defold/releases/download/$DEFOLD_VERSION/bob.jar"
           cd "$RUNNER_TEMP/braid"
+          # The page's version line (Defold shows title and version under the game): this commit.
+          sed -i "/^\[project\]/a version = ${SHA:0:7}" game.project
+          grep -q "^version = ${SHA:0:7}" game.project
           # Release to play (engine logging off), then debug (its console logs, for checks) under debug/.
           for variant in release debug; do
             rm -rf "$RUNNER_TEMP/bundle"
