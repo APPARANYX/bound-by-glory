@@ -14,7 +14,7 @@ local M = {on = false, text = "", lines = {"", ""}}
 
 local sums, peaks, counts = {}, {}, {}
 local frames, start, last_print = 0, nil, 0
-local frame_max = 0
+local frame_max, last_frame = 0, nil
 
 function M.init(on)
     M.on = on
@@ -49,12 +49,14 @@ local function per_tick(name)
     return (sums[name] or 0) / math.max(1, counts[name] or 0)
 end
 
--- The end of a frame (its dt in seconds): every second the text is made again.
-function M.frame(dt)
+-- The end of a frame: every second the text is made again. The longest frame by the clock, not the engine's dt,
+-- which it caps (33 ms), so that a longer hitch never showed.
+function M.frame()
     if not M.on then return end
     frames = frames + 1
-    frame_max = math.max(frame_max, dt * 1000)
     local now = socket.gettime()
+    frame_max = math.max(frame_max, (now - (last_frame or now)) * 1000)
+    last_frame = now
     local span = now - start
     if span < 1 then return end
     local ticks = counts.decode or 0

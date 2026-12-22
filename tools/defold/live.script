@@ -707,7 +707,7 @@ end
 
 function update(self, dt)
     local t_frame = perf.now()
-    perf.frame(dt)
+    perf.frame()
     dt = math.min(dt, .25)
     if self.smoke then dt = TICK end
     actors.ahead()
