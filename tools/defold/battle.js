@@ -632,11 +632,12 @@ function startBattle(options) {
       size = T.size;
     blobWanted = !!q.blob;
     if (q.impacts) for (const i of q.impacts) T.impact(i[0], i[1], i[2]);
-    if (!q.overview && !q.L && q.roof == null && !q.art) return '{}';
+    if (!q.overview && !q.L && q.roof == null && !q.art && !q.water) return '{}';
     if (__host.poll) __host.poll();
     const climate = globalThis.BraidClimate,
       wait = () => JSON.stringify({ need: __host.needs ? __host.needs() : [] });
     if (q.art) return artSheet(q.art, wait);
+    if (q.water) return waterMaterial(q.water, wait);
     if (!Art || !Art.furnished || !__host.ready()) return wait();
     const c = document.createElement('canvas');
     let xy, L, region;
@@ -682,6 +683,9 @@ function startBattle(options) {
        tile, still (its rain rings and moving boats at time 0). */
     if (q.layer === 'ground' && climate) {
       const view = { x0: region.x0, z1: region.z1, ppm: L, w: c.width, h: c.height, dpr: 1 };
+      // The game's own moving water shows through a hole (water.lua): in the overview half a metre wider, for
+      // its coarse edge not to show beside a tile's.
+      if (q.cut) view.cut = q.overview ? 1.5 : 1;
       if (T.watercourse) climate.course(g, xy, view, T, 0);
       climate.district(g, xy, view, T, 0);
     }
@@ -709,6 +713,105 @@ function startBattle(options) {
     c.height = Math.max(1, Math.round(img.naturalHeight * k));
     c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
     return finish(c);
+  }
+  /* One of climate.js's water materials (a.k its number) with its mips, for the moving water's textures
+     (water.lua): 512 px at the left, and beside it 256 over 128 over 64 and so on, each halved from the last. */
+  function waterMaterial(a, wait) {
+    const image = BraidClimate.waterTexture(a.k);
+    if (!image || !__host.ready()) return wait();
+    const c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 512;
+    const g = c.getContext('2d');
+    let from = image;
+    for (let size = 512; size >= 1; size /= 2) {
+      const mip = document.createElement('canvas');
+      mip.width = mip.height = size;
+      mip.getContext('2d').drawImage(from, 0, 0, size, size);
+      if (from !== image && from.release) from.release();
+      g.drawImage(mip, size === 512 ? 0 : 512, size === 512 ? 0 : 512 - 2 * size);
+      from = mip;
+    }
+    if (from.release) from.release();
+    return finish(c);
+  }
+  /* What moves on the ground (water.lua), in metres: the water's banks a quarter metre apart (x from 0), its
+     piers, the rain rings [x, z, radius, turn, phase, rate] and the mooring ropes' posts. */
+  const RINGS_PPM = 10; // close enough that climate.js draws every ring
+  function movingWater() {
+    const T = b.terrain,
+      climate = globalThis.BraidClimate,
+      w = T.watercourse;
+    if (!climate || !climate.enabled) return null;
+    const r3 = v => Math.round(v * 1000) / 1000,
+      raining = ['rain', 'storm'].includes(climate.options.weather) && !climate.still,
+      out = { rings: [], ropes: [], rain: raining };
+    if (w) {
+      const north = [],
+        south = [];
+      for (let x = 0; x <= T.size; x += 0.25) {
+        north.push(r3(w.north(x)));
+        south.push(w.sea ? -1 : r3(w.south(x)));
+      }
+      Object.assign(out, {
+        sea: w.sea,
+        deep: w.deepEdge,
+        north,
+        south,
+        piers: w.piers.map(p => [p.x, p.hw])
+      });
+    }
+    if (T.scenery && T.scenery.posts) out.ropes = T.scenery.posts;
+    if (T.scenery && raining) {
+      const view = {
+          x0: 0,
+          z1: T.size,
+          w: T.size * RINGS_PPM,
+          h: T.size * RINGS_PPM,
+          ppm: RINGS_PPM,
+          dpr: 1
+        },
+        at = t => climate.moving(turning(), view, T, t);
+      const first = at(0),
+        later = at(0.1);
+      out.rings = first.map((r, i) => [...r.map(r3), r3(((later[i][4] - r[4] + 1) % 1) * 10)]);
+    }
+    return w || out.rings.length || out.ropes.length ? out : null;
+  }
+  // A canvas that draws nothing but keeps the transform, for the places of what climate.js would draw.
+  function turning() {
+    let m = [1, 0, 0, 1, 0, 0];
+    const kept = [],
+      by = (a, b2, c, d, e, f) =>
+        (m = [
+          m[0] * a + m[2] * b2,
+          m[1] * a + m[3] * b2,
+          m[0] * c + m[2] * d,
+          m[1] * c + m[3] * d,
+          m[0] * e + m[2] * f + m[4],
+          m[1] * e + m[3] * f + m[5]
+        ]);
+    const own = {
+      painters: undefined,
+      save: () => kept.push(m),
+      restore: () => (m = kept.pop() || m),
+      translate: (x, y) => by(1, 0, 0, 1, x, y),
+      scale: (x, y) => by(x, 0, 0, y, 0, 0),
+      rotate: a => by(Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), 0, 0),
+      transform: by,
+      // x, z (north), radius, turn (as the map's: anticlockwise), phase.
+      place: (x, y, radius, phase) => {
+        const k = Math.hypot(m[0], m[1]) / RINGS_PPM;
+        return [
+          (m[0] * x + m[2] * y + m[4]) / RINGS_PPM,
+          -(m[1] * x + m[3] * y + m[5]) / RINGS_PPM,
+          radius * k,
+          -Math.atan2(m[1], m[0]) - 0.12,
+          phase
+        ];
+      }
+    };
+    return new Proxy(own, { get: (t, k) => (k in t ? t[k] : NOTHING), set: () => true });
   }
   // The painted canvas to the game, or wait for a picture first asked for while painting (the Lab loads
   // some only when one is drawn): painted again then.
@@ -858,6 +961,8 @@ function startBattle(options) {
           typeof BraidClimate !== 'undefined' && BraidClimate && BraidClimate.enabled
             ? Object.assign({ still: !!BraidClimate.still }, BraidClimate.options)
             : null,
+        // What moves on the ground (water.lua).
+        water: movingWater(),
         // lab.js's warps (drawSpotted, drawBlastWarp): the game's screen pass draws them (views' w).
         warp: {
           max: MEM.WARP_MAX,

@@ -5,6 +5,7 @@ local s = require "state"
 local actors = require "actors"
 local ground = require "ground"
 local fxl = require "fx"
+local water = require "water"
 local snd = require "listen" -- (not "sound": the engine's own module has that name)
 local perf = require "perf"
 -- Render moments the bundle prepares per tick (one a frame at 60 Hz); ?views=2 or 4 (braid.views): fewer,
@@ -169,6 +170,7 @@ started = function(self, frame)
     s.roster = {}
     for i, side in ipairs(setup.sides) do s.roster[i] = {side = side} end
     ground.reset(setup.size, s.ppm)
+    water.reset(setup.water, setup.climate)
     ground.frame(s.frame)
     -- The export's baked map shows its own battle until the painted one comes; any other, nothing.
     s.ground_shown = not (setup.scenario == s.exported.scenario and setup.seed == s.exported.seed)
@@ -226,6 +228,7 @@ function init(self)
     end
     fxl.init(meshes, tex, sun_tex)
     ground.art = fxl.art_arrived
+    water.init(msg.url("fxo#mesh"), msg.url("fxr#mesh"))
     -- The Lab's sound (listen.lua), streamed from the site; O turns it off and on (braid.sound=0: off).
     snd.init(msg.url("#sounds"))
     s.sound_on = s.flag("sound", true) and sys.get_config_string("braid.smoke", "0") ~= "1"
@@ -442,8 +445,10 @@ local function tick(self)
         -- One man every run (the Lab's Play picks one at random): braid.man, or the meeting's us-s0-m1.
         f = {now = n * 100, next = n == 1, id = n == 1 and (self.play_id or "us-s0-m1") or nil,
             mz = n > 30 and n < 50 and 1 or 0, turn = n < 6 and .1 or 0,
-            firing = n > 3 and n < 12, grenade = n == 13, crouch = n == 20, exit = n == 26}
+            firing = n > 3 and n < 12, grenade = n == 13, crouch = n == 20}
         if n == 14 then f.firing = true end
+        -- He is let go once a tile of his view is painted: the painter works in real time, this battle doesn't.
+        if n >= 26 and not self.let_go and ground.painted > 0 then f.exit, self.let_go = true, n end
     end
     -- The turn this tick gives him (player.js: the mouse exactly, the stick at its rate over the tick).
     self.look.inflight = ((f.turn or 0) + (f.turnRate or 0) * LOOK_RATE * TICK) * (f.aiming and ADS_SENSITIVITY or 1)
@@ -473,7 +478,8 @@ local function advance(self)
     ground.frame(f)
     if f.toast then s.toast, s.toast_until = f.toast.text, socket.gettime() + f.toast.ms / 1000 end
     if f.player == 0 and s.locked then mouse_lock(false) end
-    if self.smoke and self.steps == 70 then
+    if self.smoke and self.steps >= 70 and (self.let_go and self.steps > self.let_go + 10 and ground.ready
+        or self.steps == 600) then
         -- The battle ran (shots, a grenade's explosion, men moved, he was let go) and the painter painted
         -- the map and tiles of the player view.
         local ok = f.explosions > 0 and f.shots > 0 and f.men[1][1] ~= self.initial and f.player == 0
@@ -669,6 +675,7 @@ local function draw(self, alpha)
         local lx, ly = (px - ox) / fz - anchor.x, (py - oy) / fz - anchor.y
         return {(s.cx + (co * lx + si * ly) / s.zoom) / s.ppm, (s.cy + (-si * lx + co * ly) / s.zoom) / s.ppm}
     end
+    water.frame(s.frame.time + alpha * TICK, s.ppm * s.zoom * fz)
     ground.update({world_at(0, 0), world_at(ww, 0), world_at(ww, wh), world_at(0, wh)}, s.ppm * s.zoom * fz)
     perf.add("ground", t0)
     -- lab.js listener(): the screen's centre, raised by 12% of the view's width (listen.lua).

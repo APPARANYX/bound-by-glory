@@ -227,6 +227,21 @@ function fx(write, quote) {
       'vertex_constants { name: "u_breeze" type: CONSTANT_TYPE_USER value { x: 0.0 y: 1.0 z: 0.0 w: 0.0 } }\n' +
       'vertex_constants { name: "u_press" type: CONSTANT_TYPE_USER value { x: 0.0 y: 0.0 z: -1.0 w: 0.0 } }\n'
   );
+  /* The moving water (water.lua): under the ground's tiles, which leave a hole for it, and over them (the foam
+     that runs up the sand, rain rings, mooring ropes). climate.js's four water materials, repeated. */
+  write(
+    'fx/fxwater.material',
+    'name: "fxwater"\ntags: "tile"\nvertex_program: "/fx/water.vp"\nfragment_program: "/fx/water.fp"\nvertex_space: VERTEX_SPACE_LOCAL\n' +
+      'vertex_constants { name: "view_proj" type: CONSTANT_TYPE_VIEWPROJ }\nvertex_constants { name: "world" type: CONSTANT_TYPE_WORLD }\n' +
+      'vertex_constants { name: "u_move" type: CONSTANT_TYPE_USER value { x: 0.0 y: 1.0 z: 0.0 w: 0.0 } }\n' +
+      ['u_water', 'u_sea', 'u_piers'].map(user).join('') +
+      ['water0', 'water9', 'water10', 'water11']
+        .map(
+          name =>
+            `samplers { name: "${name}" wrap_u: WRAP_MODE_REPEAT wrap_v: WRAP_MODE_REPEAT filter_min: FILTER_MODE_MIN_LINEAR_MIPMAP_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n`
+        )
+        .join('')
+  );
   write('fx/fxroof.material', fxMaterial('fxroof', 'roof', 'fx.fp'));
   write('fx/fxadd.material', fxMaterial('fxadd', 'fxadd', 'fx.fp'));
   /* The sky (lab.js after the tops, in its order; the render's sky passes, over the fog shade and under the
@@ -246,6 +261,10 @@ function fx(write, quote) {
         // The crowns' mesh: each vertex's crown (x, z, radius m, wind) and part (cluster, leaf, point, kind).
         ...(id === 'fxb' || id === 'fxv'
           ? ['sway', 'leaf'].map(name => ({ name, type: 'float32', count: 4, data: new Array(12).fill(0) }))
+          : []),
+        // The moving water: each vertex's place (x, z, the banks north and south, metres) and what it is.
+        ...(id === 'fxo' || id === 'fxr'
+          ? ['place', 'part'].map(name => ({ name, type: 'float32', count: 4, data: new Array(12).fill(0) }))
           : [])
       ])
     );
@@ -269,6 +288,8 @@ function fx(write, quote) {
    tiles and the men (ground.lua Z: ground overview .01, tiles .03, over overview .045, tiles .05; actors.lua:
    shadows .07, the dead .08, the living .1 to .13, flashes .15; tops .2 and .25, roofs .3). */
 const FX_MESHES = [
+  ['fxo', 'fxwater', 0.005], // the moving water, through the hole the ground's tiles leave (water.lua)
+  ['fxr', 'fxwater', 0.036], // over them: foam on the sand, rain rings, mooring ropes (water.lua)
   ['fxv', 'fxbreeze', 0.039], // the woodland floor's plants (fx.lua keptWoods, swayed by fx/breeze.vp)
   ['fxu', 'fxtile', 0.04], // under the 'over' layer: strikes, marks, pools
   ['fxe', 'fxtile', 0.06], // over it, under the men's shadows: scars, objectives, effects, grenades

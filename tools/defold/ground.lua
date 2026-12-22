@@ -111,6 +111,7 @@ function M.reset(map_size, units_per_metre)
     blob_wait, battle_gen = {}, battle_gen + 1
     overview = {scale = px_per_metre_overview(), px = overview_px(), dirty = true}
     M.ready = false
+    M.cut = nil -- the ground painted with a hole for the moving water (water.lua reset, keep_water)
     M.painted = 0 -- tiles painted this battle (checks)
 end
 
@@ -191,6 +192,13 @@ local function arrived(header, pixels)
         if M.art then M.art(q.art, not h.error and not h.wait and pixels or nil, h.size) end
         return
     end
+    -- A water material (water.lua): the same.
+    if q.water then
+        if h.error then print("BRAID water failed: " .. tostring(h.error)) end
+        if type(h.wait) == "table" and h.wait.need and M.give then M.give(h.wait.need) end
+        if M.water then M.water(q.water, not h.error and not h.wait and pixels or nil, h.error) end
+        return
+    end
     if h.error then
         print("BRAID paint failed: " .. tostring(h.error))
         if q.overview then overview.asked = false end
@@ -198,6 +206,7 @@ local function arrived(header, pixels)
         return
     end
     if not (q.L or q.overview) then return end -- impacts only
+    if q.layer == "ground" and q.L and q.cut ~= M.cut then return forget() end -- asked before keep_water
     if q.overview then overview.asked = false end
     local rev = h.size and h.size.rev or 0
     if h.wait or not pixels or rev < M.rev then
@@ -260,6 +269,23 @@ end
 
 -- A sprite sheet (fx.lua's art: name, grade, args) from the painter; M.art(art, pixels, size) when done.
 function M.ask_art(a) ask({art = a}) end
+-- A water material (water.lua); M.water(water, pixels, error) when done.
+function M.ask_water(w) ask({water = w}) end
+
+-- The moving water isn't coming after all (water.lua): the ground is painted again with its own.
+function M.keep_water()
+    M.cut = nil
+    for k, t in pairs(tiles) do
+        if t.layer == "ground" then drop(t, "water"); tiles[k] = nil end
+    end
+    for k in pairs(asked) do asked[k] = nil end
+    if overview.ground and not overview.ground.shown then
+        msg.post(msg.url(nil, overview.ground.id, "sprite"), "enable")
+        overview.ground.shown = true
+    end
+    overview.dirty = true
+    overview.gen = (overview.gen or 0) + 1
+end
 
 -- The battle's impacts (frame.impacts): to the painter, and the tiles round them painted again.
 function M.impacts(list)
@@ -485,13 +511,14 @@ function M.update(quad, dev)
     end
     -- Its layers one an update in the browser (each painted on the page's thread), all at once natively.
     while overview.queue and #overview.queue > 0 do
-        ask({overview = overview.scale, px = overview.px, layer = table.remove(overview.queue, 1), gen = overview.gen})
+        ask({overview = overview.scale, px = overview.px, cut = M.cut, layer = table.remove(overview.queue, 1), gen = overview.gen})
         if html5 then break end
     end
     -- lab.js tiles(): the level nearest the screen's px a metre; none while the overview is sharp enough.
     local L = 2 ^ math.floor(math.log(math.max(.25, math.min(64, dev))) / math.log(2) + .5)
     local wanted = {}
     local tops_missing = not (dev > overview.scale * 1.2 and quad)
+    local ground_missing = tops_missing
     if dev > overview.scale * 1.2 and quad then
         local span = TILE / L
         local n = math.ceil(size / span)
@@ -511,7 +538,8 @@ function M.update(quad, dev)
                         wanted[k] = true
                         local t = tiles[k]
                         if t then t.used = stamp
-                        elseif layer == "tops" then tops_missing = true end
+                        elseif layer == "tops" then tops_missing = true
+                        elseif layer == "ground" then ground_missing = true end
                         if not t and not asked[k] then
                             local dx, dz = (tx + .5) * span - cx, (tz + .5) * span - cz
                             table.insert(need, {k = k, layer = layer, tx = tx, tz = tz, d = dx * dx + dz * dz})
@@ -554,7 +582,7 @@ function M.update(quad, dev)
             if flying >= INFLIGHT then break end
             asked[q.k] = true
             flying = flying + 1
-            ask({layer = q.layer, L = L, tx = q.tx, tz = q.tz})
+            ask({layer = q.layer, L = L, tx = q.tx, tz = q.tz, cut = M.cut})
         end
     end
     -- The overview's tops only while the view's own are not all there (tops tiles are mostly clear: both
@@ -562,6 +590,12 @@ function M.update(quad, dev)
     if overview.tops and overview.tops.shown ~= tops_missing then
         msg.post(msg.url(nil, overview.tops.id, "sprite"), tops_missing and "enable" or "disable")
         overview.tops.shown = tops_missing
+    end
+    -- So the ground's over moving water: its coarse boats and piers would show round the tiles' own, through the
+    -- hole left for the water.
+    if M.cut and overview.ground and overview.ground.shown ~= ground_missing then
+        msg.post(msg.url(nil, overview.ground.id, "sprite"), ground_missing and "enable" or "disable")
+        overview.ground.shown = ground_missing
     end
     if DIAG.hide_overview then
         local show = tops_missing

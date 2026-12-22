@@ -324,6 +324,7 @@ function install(write, tmp, world, q, packed) {
     'actors.lua',
     'ground.lua',
     'fx.lua',
+    'water.lua',
     'listen.lua',
     'perf.lua',
     'hud.gui',
