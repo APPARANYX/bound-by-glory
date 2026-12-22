@@ -831,11 +831,13 @@ function startBattle(options) {
     g.strokeRect(-hw, -hd, hw * 2, hd * 2);
   }
   function tick(json) {
-    const input = JSON.parse(json);
+    const input = JSON.parse(json),
+      t0 = input.perf ? Date.now() : 0;
     if (!input.peek && !b.ended) {
       if (input.pl) ctl.step(input.pl, b.dt);
       b.step();
     }
+    const t1 = input.perf ? Date.now() : 0;
     const data = frame(input);
     // The first look at a new battle: what the game needs to know about it (its map's size, who is who).
     if (input.peek)
@@ -860,7 +862,12 @@ function startBattle(options) {
           band: MEM.BLAST_BAND
         }
       };
-    return JSON.stringify(data);
+    if (!input.perf) return JSON.stringify(data);
+    /* ?perf=1 (perf.lua): this tick's own ms in its runtime: the step, its frame and views, and their text
+       (measured on the text without them, then added at its end). */
+    const t2 = Date.now(),
+      text = JSON.stringify(data);
+    return text.slice(0, -1) + ',"ms":[' + (t1 - t0) + ',' + (t2 - t1) + ',' + (Date.now() - t2) + ']}';
   }
   tick.paint = paint;
   tick.blobs = blobs;

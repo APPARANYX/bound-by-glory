@@ -1,5 +1,6 @@
 local s=require "state"
 local fx=require "fx"
+local perf=require "perf"
 local v=vmath.vector3
 local color=vmath.vector4
 local ink=color(.042,.060,.056,.93)
@@ -82,7 +83,8 @@ function init(self)
     self.hud_font=gui.get_font_resource("hud")
     -- Map view labels (lab.js: forward posts and each side's pool at its HQ, 9 px monospace).
     self.marks={}
-    for i=1,24 do self.marks[i]=textnode(0,0,.62,pale) end
+    for i=1,24 do self.marks[i]=textnode(0,0,.62,pale) end    -- ?perf=1 (perf.lua): two lines of timings at the top, over everything.
+    self.perf={textnode(12,1012,.62,amber),textnode(12,996,.62,amber)}
 end
 
 local function world(self,f)
@@ -415,5 +417,9 @@ function update(self,dt)
     -- The menu takes the input while it is open (on top of the battle's own).
     if s.menu and not self.focus then msg.post(".","acquire_input_focus"); self.focus=true
     elseif not s.menu and self.focus then msg.post(".","release_input_focus"); self.focus=false end
+    if perf.on then
+        box(self,512,1004,1016,34,ink)
+        for i,n in ipairs(self.perf) do gui.set_text(n,perf.lines[i]) end
+    end
     for i=self.used+1,#self.pool do gui.set_enabled(self.pool[i],false) end
 end

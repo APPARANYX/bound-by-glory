@@ -6,8 +6,16 @@ local actors = require "actors"
 local ground = require "ground"
 local fxl = require "fx"
 local snd = require "listen" -- (not "sound": the engine's own module has that name)
-local VIEWS = 6 -- render moments the bundle prepares per tick (one a frame at 60 Hz)
+local perf = require "perf"
+-- Render moments the bundle prepares per tick (one a frame at 60 Hz); ?views=2 or 4 (braid.views): fewer,
+-- to measure what they cost (an even number: the fog shade is the middle and last moments').
+local VIEWS = 6
 local TICK = 0.1
+-- ?quickLook=0 (braid.quickLook=0): the player view turns with the mouse and the right stick only once the
+-- battle has (a tick or two later), as before. On, the view turns at once by the turn the battle has been
+-- given but not yet shown (lab.js PLAYER_ADS_SENSITIVITY while steadying), at most player.js TURN_LEAD.
+local QUICK_LOOK
+local LOOK_RATE, ADS_SENSITIVITY, TURN_LEAD = 2.2, 0.18, 0.5
 -- lab.js playerCamera: he stands 80% of the way down the view, facing up; the view reaches `ahead` metres.
 local FPS_ANCHOR = 0.8
 local ADS_SCALE = {rifle = .72, lmg = .74, carbine = .8, smg = .88, pistol = .94}
@@ -23,6 +31,8 @@ local function clamp(x, a, b) return math.min(b, math.max(a, x)) end
 local WEB_WORKER -- set in init
 local function submit(self, request)
     request.views = VIEWS
+    request.perf = perf.on or nil
+    self.sent_at = perf.now()
     local raw = json.encode(request)
     if braid_sim then braid_sim.submit(raw)
     elseif WEB_WORKER then html5.run("window.__braidW.postMessage({r:" .. json.encode(raw) .. "});void 0")
@@ -33,17 +43,34 @@ local function arrived(self)
     if braid_sim or self.ready then return true end
     local out = html5.run("window.__braidTake()")
     if out:sub(1, 6) == "ERROR:" then error("BRAID worker: " .. out:sub(7)) end
-    if out ~= "" then self.ready = out end
+    if out ~= "" then
+        self.ready = out
+        perf.add("turn", self.sent_at)
+    end
     return self.ready ~= nil
 end
 local function collect(self, block)
     local raw
+    local t0 = perf.now()
     if braid_sim then raw = block and braid_sim.wait() or braid_sim.poll()
     else
         arrived(self)
         raw, self.ready = self.ready, nil
     end
-    return raw and json.decode(raw)
+    if not raw then return nil end
+    perf.add("wait", t0)
+    local t1 = perf.now()
+    local f = json.decode(raw)
+    if perf.on then
+        perf.add("decode", t1)
+        perf.add("kb", nil, #raw / 1024)
+        if f.ms then
+            perf.add("sim", nil, f.ms[1])
+            perf.add("views", nil, f.ms[2])
+            perf.add("json", nil, f.ms[3])
+        end
+    end
+    return f
 end
 -- The page's worker: the bundle's factory (as the page defined it) in a Worker of its own, on this battle's
 -- options; its ticks come back in order, one in flight at a time (tick and advance below).
@@ -66,6 +93,7 @@ end
 
 local function clear_input(self)
     self.edges, self.turn, self.range, self.wheel, self.run_events = {}, 0, 0, 0, {}
+    self.stick_turn = 0
 end
 
 -- The painter's pictures (terrain-art.js's and climate.js's Normandy sheets): natively, each when it first
@@ -114,6 +142,7 @@ local function reset(self, options)
     self.acc = 0
     self.ready = nil
     clear_input(self)
+    if self.look then self.look.inflight, self.look.shown = 0, 0 end
     s.paused, s.zoom, s.cx, s.cy, s.camrot = false, 1, 512, 512, 0
     submit(self, {peek = true})
     -- In the browser's worker the first look comes back a frame or more later (update waits for it).
@@ -150,6 +179,13 @@ local function now_ms() return socket.gettime() * 1000 end
 
 function init(self)
     WEB_WORKER = s.flag("webWorker", true)
+    QUICK_LOOK = s.flag("quickLook", true)
+    perf.init(s.flag("perf", false))
+    local views = tonumber(s.option("views"))
+    if views == 2 or views == 4 then VIEWS = views end
+    -- The turn given to the battle and not yet drawn (quickLook): radians in the tick on its way, and in
+    -- the tick being drawn (shown over it as it is drawn).
+    self.look = {inflight = 0, shown = 0}
     s.fx_on = s.flag("fx", true)
     self.keys, self.pad, self.pointers = {}, {}, {}
     s.mobile = sys.get_sys_info().system_name == "Android" or sys.get_sys_info().system_name == "iPhone OS"
@@ -323,6 +359,12 @@ local function stick(v) -- mobile.js shaped(): a 0.16 dead zone
     return a <= .16 and 0 or (v > 0 and 1 or -1) * (a - .16) / (1 - .16)
 end
 
+-- Steadying (player.js: the mouse and stick turn him at PLAYER_ADS_SENSITIVITY then).
+local function steadying(self)
+    local p, k = self.pad, self.keys
+    return k.steady or (p.pad_lt or 0) > .35 or k.pad_lb or false
+end
+
 -- One input frame for player.js (mobile.js deskInput + padInput + touchInput, merged).
 local function player_frame(self)
     local p, k, e = self.pad, self.keys, self.edges
@@ -388,6 +430,8 @@ local function tick(self)
             firing = n > 3 and n < 12, grenade = n == 13, crouch = n == 20, exit = n == 26}
         if n == 14 then f.firing = true end
     end
+    -- The turn this tick gives him (player.js: the mouse exactly, the stick at its rate over the tick).
+    self.look.inflight = ((f.turn or 0) + (f.turnRate or 0) * LOOK_RATE * TICK) * (f.aiming and ADS_SENSITIVITY or 1)
     clear_input(self)
     -- In the player view the bundle also shapes the fog shade, out to the screen's far corner from his eye.
     local L = s.listener or {}
@@ -399,6 +443,7 @@ end
 -- The next tick's result: shown from now, interpolating from the last one.
 local function advance(self)
     self.inflight = false
+    self.look.shown, self.look.inflight = self.look.inflight, 0
     local f = collect(self, true)
     s.fog_before = s.frame.views and s.frame.views[#s.frame.views].f or nil
     s.frame = f
@@ -565,6 +610,13 @@ local function draw(self, alpha)
         local ahead = steady > 0 and steady or pv.ahead
         s.view_ppm = SIZE * FPS_ANCHOR / ahead
         s.zoom = s.view_ppm / s.ppm
+        if QUICK_LOOK and self.look and s.frame.player > 0 then
+            -- Not yet drawn: the turn still to come in, the tick on its way, and what is left of the one drawn.
+            local sens = steadying(self) and ADS_SENSITIVITY or 1
+            local pending = (self.turn * LOOK_X + self.stick_turn) * sens
+            local lead = pending + self.look.inflight + (1 - alpha) * self.look.shown
+            face = face + clamp(lead, -TURN_LEAD, TURN_LEAD)
+        end
         s.camrot = face
         s.heading = heading
         s.cx, s.cy = px * s.ppm, pz * s.ppm
@@ -577,15 +629,22 @@ local function draw(self, alpha)
         anchor = vmath.vector3(SIZE / 2, SIZE / 2, 0)
     end
     s.anchor = anchor
+    local t0 = perf.now()
     actors.draw(s.frame.views, alpha)
+    perf.add("men", t0)
     go.set_scale(vmath.vector3(s.zoom, s.zoom, 1))
     go.set_rotation(vmath.quat_rotation_z(s.camrot))
     local c = vmath.rotate(vmath.quat_rotation_z(s.camrot), vmath.vector3(s.cx - 512, s.cy - 512, 0))
     go.set_position(anchor - c * s.zoom)
     -- The tracers in flight and the marks over the men, at the battle time drawn (lab.js sceneryTime).
+    t0 = perf.now()
     fxl.frame(s.frame.time + alpha * TICK)
     fxl.sky(s.frame.time + alpha * TICK)
+    perf.add("fx", t0)
+    t0 = perf.now()
     send_fx(alpha, anchor)
+    perf.add("fog", t0)
+    t0 = perf.now()
     -- The ground's tiles for what the screen shows (its corners in world metres), at its px a metre.
     local ww, wh, fz, ox, oy = window_fit()
     local co, si = math.cos(s.camrot), math.sin(s.camrot)
@@ -594,6 +653,7 @@ local function draw(self, alpha)
         return {(s.cx + (co * lx + si * ly) / s.zoom) / s.ppm, (s.cy + (-si * lx + co * ly) / s.zoom) / s.ppm}
     end
     ground.update({world_at(0, 0), world_at(ww, 0), world_at(ww, wh), world_at(0, wh)}, s.ppm * s.zoom * fz)
+    perf.add("ground", t0)
     -- lab.js listener(): the screen's centre, raised by 12% of the view's width (listen.lua).
     local c = world_at(ww / 2, wh / 2)
     s.listener = {x = c[1], z = c[2], alt = ww / (s.ppm * s.zoom * fz) * .12}
@@ -604,6 +664,8 @@ local function draw(self, alpha)
 end
 
 function update(self, dt)
+    local t_frame = perf.now()
+    perf.frame(dt)
     dt = math.min(dt, .25)
     if self.smoke then dt = TICK end
     if s.menu and s.menu.go then
@@ -619,6 +681,11 @@ function update(self, dt)
     if self.menu_at_start then self.menu_at_start = false; open_menu(self) end
     if not s.paused and not s.menu and not s.frame.ended then
         self.acc = self.acc + dt
+        -- quickLook: the right stick's turn over this frame, until the next tick takes it.
+        if s.frame.player > 0 then
+            local p = self.pad
+            self.stick_turn = self.stick_turn + clamp(stick((p.rs_right or 0) - (p.rs_left or 0)), -1, 1) * LOOK_RATE * dt
+        end
         if not self.inflight then tick(self) end
         -- In the browser the next tick may still be in the worker: the battle waits for it (at most a tick
         -- behind), the frame does not.
@@ -627,6 +694,7 @@ function update(self, dt)
             self.acc = self.acc - TICK
             if not s.frame.ended then tick(self) end
         end
+        if self.acc >= TICK and not s.frame.ended then perf.count("late") end
         self.acc = math.min(self.acc, TICK)
     end
     if not s.fps then
@@ -637,4 +705,5 @@ function update(self, dt)
         s.cy = clamp(s.cy + (held(self, "UP") - held(self, "DOWN")) * dt * 540 / s.zoom, edge, SIZE - edge)
     end
     draw(self, (s.paused or s.menu or s.frame.ended) and 1 or self.acc / TICK)
+    perf.add("lua", t_frame)
 end

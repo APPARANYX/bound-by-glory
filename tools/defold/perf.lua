@@ -1,0 +1,73 @@
+-- ?perf=1 (braid.perf=1): where a frame's time goes, so the game's lag can be measured on real hardware.
+-- Over each second: the frame rate and the longest frame; the Lua time of the frame's parts (decoding the
+-- tick, the men, the effects, the fog shade, the ground); the battle's own time in its runtime (sim: the
+-- step, views: the draw lists and effects, json: their text, as battle.js measures them) and its text's size;
+-- how long a tick takes from asking to having it (turn), how long the frame stood waiting for one (wait), and
+-- the mesh uploads (made and skipped). Shown over the game (hud.gui_script) and printed every 2 s as
+-- "BRAID PERF ..." for the console. Off, every call here is a no-op.
+local M = {on = false, text = "", lines = {"", ""}}
+
+local sums, peaks, counts = {}, {}, {}
+local frames, start, last_print = 0, nil, 0
+local frame_max = 0
+
+function M.init(on)
+    M.on = on
+    sums, peaks, counts, frames, frame_max = {}, {}, {}, 0, 0
+    start = socket.gettime()
+end
+
+-- A clock in ms (0 when off, so timing costs nothing).
+function M.now()
+    return M.on and socket.gettime() * 1000 or 0
+end
+
+-- Time since t0 (M.now) to part `name`, or ms given directly with t0 = nil.
+function M.add(name, t0, ms)
+    if not M.on then return end
+    ms = ms or (socket.gettime() * 1000 - t0)
+    sums[name] = (sums[name] or 0) + ms
+    counts[name] = (counts[name] or 0) + 1
+    if ms > (peaks[name] or 0) then peaks[name] = ms end
+end
+
+-- One more of `name` (an upload made, one skipped, a late tick).
+function M.count(name, n)
+    if not M.on then return end
+    counts[name] = (counts[name] or 0) + (n or 1)
+end
+
+local function per_frame(name)
+    return (sums[name] or 0) / math.max(1, frames)
+end
+local function per_tick(name)
+    return (sums[name] or 0) / math.max(1, counts[name] or 0)
+end
+
+-- The end of a frame (its dt in seconds): every second the text is made again.
+function M.frame(dt)
+    if not M.on then return end
+    frames = frames + 1
+    frame_max = math.max(frame_max, dt * 1000)
+    local now = socket.gettime()
+    local span = now - start
+    if span < 1 then return end
+    local ticks = counts.decode or 0
+    M.lines = {
+        string.format("FPS %.0f  max %.0f ms | lua/frame %.1f ms: decode %.1f men %.1f fx %.1f fog %.1f ground %.1f",
+            frames / span, frame_max, per_frame("lua"), per_frame("decode"), per_frame("men"), per_frame("fx"),
+            per_frame("fog"), per_frame("ground")),
+        string.format("tick x%d: sim %.1f views %.1f json %.1f ms %.0f KB turn %.0f wait %.1f late %d | up %d skip %d",
+            ticks, per_tick("sim"), per_tick("views"), per_tick("json"), per_tick("kb"), per_tick("turn"),
+            per_tick("wait"), counts.late or 0, counts.upload or 0, counts.skip or 0)
+    }
+    M.text = M.lines[1] .. " | " .. M.lines[2]
+    if now - last_print >= 2 then
+        last_print = now
+        print("BRAID PERF " .. M.text)
+    end
+    sums, peaks, counts, frames, frame_max = {}, {}, {}, 0, 0
+    start = now
+end
+
+return M

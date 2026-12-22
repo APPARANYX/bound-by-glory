@@ -325,6 +325,7 @@ function install(write, tmp, world, q, packed) {
     'ground.lua',
     'fx.lua',
     'listen.lua',
+    'perf.lua',
     'hud.gui',
     'hud.gui_script'
   ])

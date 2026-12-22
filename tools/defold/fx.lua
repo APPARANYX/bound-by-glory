@@ -8,6 +8,8 @@
 local s = require "state"
 local actors = require "actors"
 local ground = require "ground"
+local perf = require "perf"
+local REUSE -- set in init
 
 local M = {}
 
@@ -32,6 +34,7 @@ local flying, puffs = {}, {}
 local marks, labels = {}, {}
 
 function M.init(urls, atlas_texture, sun_texture)
+    REUSE = s.flag("fxReuse", true)
     meshes = urls
     local blank = buffer.create(ART * ART, {{name = hash("rgba"), type = buffer.VALUE_TYPE_UINT8, count = 4}})
     local bytes = buffer.get_stream(blank, "rgba")
@@ -50,16 +53,38 @@ function M.reset()
 end
 
 -- A mesh's vertices from a flat list (x, y local px; u, v; r, g, b, a), at least one empty triangle.
+-- Each mesh keeps its buffer (grown when a list outgrows it, the rest of it empty triangles) and an empty
+-- list after an empty one is not uploaded again; ?fxReuse=0 (braid.fxReuse=0): a new buffer every upload.
+local kept = {} -- url -> {buf, cap: vertices, n: vertices last written}
 local function upload(url, v)
     local n = math.floor(#v / 8)
-    local buf = buffer.create(math.max(3, n), STREAMS)
+    local k = REUSE and kept[url]
+    if k and n == 0 and k.n == 0 then
+        perf.count("skip")
+        return
+    end
+    local buf, from
+    if k and n <= k.cap then
+        buf, from = k.buf, n
+    else
+        local cap = math.max(3, n)
+        if REUSE and k then cap = math.max(cap, math.floor(k.cap * 1.5)) end
+        buf, from = buffer.create(cap, STREAMS), n
+        if REUSE then
+            k = {buf = buf, cap = cap, n = cap} -- a new buffer's memory is not cleared: all of it is written
+            kept[url] = k
+        else
+            k = {n = cap}
+        end
+    end
     local pos = buffer.get_stream(buf, "position")
     local tc = buffer.get_stream(buf, "texcoord0")
     local col = buffer.get_stream(buf, "rgba")
-    if n == 0 then
-        for i = 1, 9 do pos[i] = 0 end
-        for i = 1, 6 do tc[i] = 0 end
-        for i = 1, 12 do col[i] = 0 end
+    -- What the last upload wrote past this list: empty triangles (no area, nothing drawn).
+    for i = from, math.max(from, k.n, n == 0 and 3 or 0) - 1 do
+        pos[i * 3 + 1], pos[i * 3 + 2], pos[i * 3 + 3] = 0, 0, 0
+        tc[i * 2 + 1], tc[i * 2 + 2] = 0, 0
+        col[i * 4 + 1], col[i * 4 + 2], col[i * 4 + 3], col[i * 4 + 4] = 0, 0, 0, 0
     end
     for i = 0, n - 1 do
         local o = i * 8
@@ -67,7 +92,9 @@ local function upload(url, v)
         tc[i * 2 + 1], tc[i * 2 + 2] = v[o + 3], v[o + 4]
         col[i * 4 + 1], col[i * 4 + 2], col[i * 4 + 3], col[i * 4 + 4] = v[o + 5], v[o + 6], v[o + 7], v[o + 8]
     end
+    k.n = n
     resource.set_buffer(go.get(url, "vertices"), buf)
+    perf.count("upload")
 end
 
 local function push(v, x, y, u, w, r, g, b, a)
