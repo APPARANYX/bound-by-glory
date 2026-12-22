@@ -38,6 +38,7 @@ function M.init(urls, atlas_texture, sun_texture)
     REUSE = s.flag("fxReuse", true)
     meshes = urls
     ART_SLOT_FIX = require("state").flag("artSlotFix", true)
+    KEPT_MS = tonumber(s.option("keptMs")) or 6
     local blank = buffer.create(ART * ART, {{name = hash("rgba"), type = buffer.VALUE_TYPE_UINT8, count = 4}})
     local bytes = buffer.get_stream(blank, "rgba")
     for i = 1, ART * ART * 4 do bytes[i] = 0 end
@@ -378,6 +379,8 @@ end
 -- The crowns' mesh (fxb) from each crown's buffer (made once, while its sheets are all there), in the order
 -- fx.js first drew them; crowns still waiting for a sheet keep it wanting making.
 local KEPT_BUDGET = 400
+-- And at most KEPT_MS of making them a tick (?keptMs=N; 0: the count alone, as before).
+local KEPT_MS = 6
 local function kept_mesh(set, make, url)
     local U = s.ppm
     local ids = {}
@@ -386,10 +389,12 @@ local function kept_mesh(set, make, url)
     -- At most KEPT_BUDGET new buffers a tick (a forest's thousands of plants come in over a few ticks
     -- instead of one long frame); the rest wait for the next.
     local total, waiting, made = 0, false, 0
+    local t0 = socket.gettime() * 1000
+    local stop = KEPT_MS > 0 and t0 + KEPT_MS or math.huge
     for _, id in ipairs(ids) do
         local c = set[id]
         if not c.buf then
-            if made < KEPT_BUDGET then
+            if made < KEPT_BUDGET and (made == 0 or socket.gettime() * 1000 < stop) then
                 made = made + 1
                 c.buf, c.n = make(c, U)
                 if not c.buf and c.n == nil then waiting = true end
@@ -399,6 +404,8 @@ local function kept_mesh(set, make, url)
         end
         total = total + (c.n or 0)
     end
+    local t1 = socket.gettime() * 1000
+    perf.add("kept_make", nil, t1 - t0)
     local all = buffer.create(math.max(3, total), BREEZE_STREAMS)
     if total == 0 then
         -- One empty triangle (a new buffer's memory is not cleared: every stream is written).
@@ -418,6 +425,7 @@ local function kept_mesh(set, make, url)
         end
     end
     resource.set_buffer(go.get(url, "vertices"), all)
+    perf.add("kept_join", t1)
     perf.count("upload")
     return waiting
 end
