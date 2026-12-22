@@ -259,7 +259,7 @@ function fx(write, quote) {
         { name: 'texcoord0', type: 'float32', count: 2, data: new Array(6).fill(0) },
         { name: 'rgba', type: 'float32', count: 4, data: new Array(12).fill(0) },
         // The crowns' mesh: each vertex's crown (x, z, radius m, wind) and part (cluster, leaf, point, kind).
-        ...(id === 'fxb' || id === 'fxv'
+        ...(id === 'fxb' || id === 'fxv' || id === 'fxn'
           ? ['sway', 'leaf'].map(name => ({ name, type: 'float32', count: 4, data: new Array(12).fill(0) }))
           : []),
         // The moving water: each vertex's place (x, z, the banks north and south, metres) and what it is.
@@ -292,6 +292,8 @@ const FX_MESHES = [
   ['fxr', 'fxwater', 0.036], // over them: foam on the sand, rain rings, mooring ropes (water.lua)
   ['fxv', 'fxbreeze', 0.039], // the woodland floor's plants (fx.lua keptWoods, swayed by fx/breeze.vp)
   ['fxu', 'fxtile', 0.04], // under the 'over' layer: strikes, marks, pools
+  ['fxn', 'fxbreeze', 0.041], // the footprints, among them (fx.lua traces, faded by fx/breeze.vp)
+  ['fxg', 'fxtile', 0.042], // what the 'u' layer draws after the footprints
   ['fxe', 'fxtile', 0.06], // over it, under the men's shadows: scars, objectives, effects, grenades
   ['fxb', 'fxbreeze', 0.061], // the crowns swaying in the wind (fx.lua, swayed by fx/breeze.vp)
   ['fxf', 'fxtile', 0.062], // what the 'e' layer draws after the crowns (objectives, effects, grenades)

@@ -1305,6 +1305,7 @@ function createFx(b, look, climate) {
       climate.panes(g, xy, view, b.terrain, b.time);
       if (b.terrain.scenery && b.terrain.scenery.port) climate.harborLights(g, xy, view, b.terrain, b.time);
     }
+    const same = view.keepSame ? sameLayers(g.lists) : null;
     return {
       u: g.lists.u,
       e: g.lists.e,
@@ -1313,6 +1314,7 @@ function createFx(b, look, climate) {
       a: g.lists.a,
       x: g.lists.x,
       y: g.lists.y,
+      ...same,
       tr: tracers,
       ob: labels,
       mm: marks,
@@ -1320,6 +1322,23 @@ function createFx(b, look, climate) {
       fc: crownsOut || undefined,
       fw: woodsOut || undefined
     };
+  }
+  /* The layers that hold exactly what they held last tick (battle.js view.keepSame; ?fxSame=0 off): the
+     objectives' rings alone fill one in most ticks. The game keeps their meshes, so they are not sent again:
+     {sm: {layer: 1}, and each of those layers left out}; null when every layer changed. */
+  let lastLists = null;
+  const equal = (p, q) =>
+    p === q ||
+    (Array.isArray(p) && Array.isArray(q) && p.length === q.length && p.every((v, i) => equal(v, q[i])));
+  function sameLayers(lists) {
+    const out = { sm: {} };
+    for (const k of ['u', 'e', 's', 'w', 'a', 'x', 'y'])
+      if (lastLists && equal(lists[k], lastLists[k])) {
+        out.sm[k] = 1;
+        out[k] = undefined;
+      }
+    lastLists = lists;
+    return Object.keys(out.sm).length ? out : null;
   }
   // The Lab's tile view for combat-art strikes: the screen's box in metres (x0 left, z1 top), its px.
   /* breeze moves the crowns the 'over' tiles were painted with (terrain-art.js picks each tree's as it paints
@@ -1377,7 +1396,10 @@ function createFx(b, look, climate) {
         one.metre = scale;
         traces.paintMark(one, xy, view, m);
         const recs = one.lists.u;
-        id = one.lists.a.length || recs.some(r => r[0] !== 0 && r[0] !== 4) ? -1 : ++keptId;
+        // Every footprint has round parts (discs, [1]); the game keeps those too with keepTraces 2 (?fxFade=0:
+        // 1, footprints with discs drawn every tick as before, grass marks kept).
+        const keeps = r => r[0] === 0 || r[0] === 4 || (r[0] === 1 && cam.keepTraces === 2);
+        id = one.lists.a.length || !recs.every(keeps) ? -1 : ++keptId;
         kept.set(m, id);
         if (id > 0) out.n.push([id, m.stamp, m.life, m.type === 'grass' ? 1 : 0, recs]);
       }

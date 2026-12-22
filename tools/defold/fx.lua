@@ -39,6 +39,8 @@ function M.init(urls, atlas_texture, sun_texture)
     meshes = urls
     ART_SLOT_FIX = require("state").flag("artSlotFix", true)
     KEPT_MS = tonumber(s.option("keptMs")) or 6
+    FADE = s.flag("fxFade", true)
+    APPEND = s.flag("fxAppend", true)
     local blank = buffer.create(ART * ART, {{name = hash("rgba"), type = buffer.VALUE_TYPE_UINT8, count = 4}})
     local bytes = buffer.get_stream(blank, "rgba")
     for i = 1, ART * ART * 4 do bytes[i] = 0 end
@@ -51,8 +53,14 @@ function M.init(urls, atlas_texture, sun_texture)
     end
 end
 
--- The footprints kept here (fx.js keptTraces): id -> {stamp, life, fade, records}.
-local traces = {}
+-- The footprints kept here (fx.js keptTraces): id -> {stamp, life, fade, records, buf, n}; their own mesh
+-- (fxn), faded by fx/breeze.vp (FADE; ?fxFade=0: drawn into the ground layer again every tick).
+local traces, traces_dirty = {}, false
+local FADE = true
+-- Kept meshes grown in place (?fxAppend=0: joined again from every part at each change).
+local APPEND = true
+-- Each layer as last made: {list, px a metre, round: has curves, waiting: wants a sheet still coming}.
+local last = {}
 -- The crowns kept here (fx.js keptCrowns): id -> {x, z, r, leaves, wind, light, dark, records, buf, n};
 -- crowns_dirty: their mesh (fxb) wants making again.
 local crowns, crowns_dirty = {}, false
@@ -71,7 +79,7 @@ local BREEZE_STREAMS = {
 
 function M.reset()
     flying, puffs, marks, labels = {}, {}, {}, {}
-    traces = {}
+    traces, traces_dirty, last = {}, true, {}
     crowns, crowns_dirty = {}, true
     woods, woods_dirty, bends = {}, true, {}
 end
@@ -282,7 +290,8 @@ end
 
 -- One crown's vertices into its own buffer: its picture at rest (records kind 0, 3, 4: kind 0 leaf), then
 -- its leaf clusters (six leaves each, a fan of LEAF_POINTS); nil while a picture's sheet is still coming.
--- A kept picture's records (kind 0, 3, 4) into v as flat vertices; false while a sheet it uses is coming.
+local KEPT_PX = 60
+-- A kept picture's records (kind 0, 1, 3, 4) into v as flat vertices; false while a sheet it uses is coming.
 local function kept_records(v, recs, U)
     for _, rec in ipairs(recs) do
         local kind = rec[1]
@@ -301,6 +310,9 @@ local function kept_records(v, recs, U)
             for i = 2, #rec, 8 do push(v, rec[i] * U - 512, rec[i + 1] * U - 512, rec[i + 2], rec[i + 3], rec[i + 4], rec[i + 5], rec[i + 6], rec[i + 7]) end
         elseif kind == 4 then
             for i = 2, #rec, 6 do push(v, rec[i] * U - 512, rec[i + 1] * U - 512, WU, WV, rec[i + 2], rec[i + 3], rec[i + 4], rec[i + 5]) end
+        elseif kind == 1 then
+            -- Round enough for the nearest view, as it is kept through every zoom.
+            disc(v, rec, U, math.max(KEPT_PX, U * s.zoom))
         end
     end
     return true
@@ -376,12 +388,26 @@ local function crown_buffer(c, U)
     return buf, n
 end
 
--- The crowns' mesh (fxb) from each crown's buffer (made once, while its sheets are all there), in the order
--- fx.js first drew them; crowns still waiting for a sheet keep it wanting making.
+-- One footprint (fx.js keptTraces) into its own buffer, each vertex tagged with its age's numbers (kind 3).
+local function trace_buffer(c, U)
+    local v = {}
+    if not kept_records(v, c[4], U) then return nil end
+    local n = #v / 8
+    if n == 0 then return nil, 0 end
+    local buf, put = breeze_buffer(n)
+    for i = 0, n - 1 do
+        local o = i * 8
+        put(i, v[o + 1], v[o + 2], v[o + 3], v[o + 4], v[o + 5], v[o + 6], v[o + 7], v[o + 8], c[1], c[2], c[3], 0, 0, 0, 0, 3)
+    end
+    return buf, n
+end
+
+-- A kept mesh (crowns fxb, plants fxv, footprints fxn) from each part's buffer (made once, while its sheets
+-- are all there), in the order fx.js first drew them; parts still waiting for a sheet keep it wanting making.
 local KEPT_BUDGET = 400
 -- And at most KEPT_MS of making them a tick (?keptMs=N; 0: the count alone, as before).
 local KEPT_MS = 6
-local function kept_mesh(set, make, url)
+local function joined_mesh(set, make, url)
     local U = s.ppm
     local ids = {}
     for id in pairs(set) do ids[#ids + 1] = id end
@@ -429,6 +455,109 @@ local function kept_mesh(set, make, url)
     perf.count("upload")
     return waiting
 end
+-- Empty triangles, to copy over what a kept mesh no longer holds (a new buffer's memory is not cleared).
+local ZEROS = 1536
+local zeros
+local function clear(buf, from, n)
+    if not zeros then
+        zeros = buffer.create(ZEROS, BREEZE_STREAMS)
+        for _, st in ipairs(BREEZE_STREAMS) do
+            local values = buffer.get_stream(zeros, st.name)
+            for i = 1, ZEROS * st.count do values[i] = 0 end
+        end
+    end
+    while n > 0 do
+        local k = math.min(n, ZEROS)
+        buffer.copy_buffer(buf, from, zeros, 0, k)
+        from, n = from + k, n - k
+    end
+end
+
+-- joined_mesh with one buffer a mesh, grown in place: new parts are added after the others and parts gone are
+-- emptied where they are, so a step in a forest costs its new plants, not every plant. Ids only grow, so
+-- adding at the end keeps the drawing order; a part that comes late (its sheet was still loading), a full
+-- buffer, or one more than half empty joins it all again, with half as much room to grow.
+local grown = {} -- url -> {buf, cap, used, dead, last: highest id in it, at: id -> {from, n, buf}}
+local function kept_mesh(set, make, url)
+    if not APPEND then return joined_mesh(set, make, url) end
+    local U = s.ppm
+    local t0 = socket.gettime() * 1000
+    local stop = KEPT_MS > 0 and t0 + KEPT_MS or math.huge
+    local g = grown[url]
+    if not g then
+        g = {cap = 0, used = 0, dead = 0, last = 0, at = {}}
+        grown[url] = g
+    end
+    local fresh = {}
+    for id, c in pairs(set) do
+        local p = g.at[id]
+        if not (p and p.buf == c.buf) and (c.buf or c.n ~= 0) then fresh[#fresh + 1] = id end
+    end
+    table.sort(fresh)
+    local waiting, made, more, late = false, 0, 0, false
+    local add = {}
+    for _, id in ipairs(fresh) do
+        local c = set[id]
+        if not c.buf then
+            if made < KEPT_BUDGET and (made == 0 or socket.gettime() * 1000 < stop) then
+                made = made + 1
+                c.buf, c.n = make(c, U)
+                if not c.buf and c.n == nil then waiting = true end
+            else
+                waiting = true
+            end
+        end
+        if c.buf then
+            add[#add + 1] = id
+            more = more + c.n
+            if id <= g.last then late = true end
+        end
+    end
+    local gone = {}
+    for id, p in pairs(g.at) do
+        local c = set[id]
+        if not c or c.buf ~= p.buf then
+            gone[#gone + 1] = id
+            g.dead = g.dead + p.n
+        end
+    end
+    local t1 = socket.gettime() * 1000
+    perf.add("kept_make", nil, t1 - t0)
+    if #add == 0 and #gone == 0 then return waiting end
+    if late or g.used + more > g.cap or g.dead * 2 > g.used then
+        local ids, total = {}, 0
+        for id, c in pairs(set) do
+            if c.buf then
+                ids[#ids + 1] = id
+                total = total + c.n
+            end
+        end
+        table.sort(ids)
+        g.cap = math.max(3, math.ceil(total * 1.5))
+        g.buf = buffer.create(g.cap, BREEZE_STREAMS)
+        g.used, g.dead, g.last, g.at = 0, 0, 0, {}
+        add = ids
+        clear(g.buf, total, g.cap - total)
+    else
+        for _, id in ipairs(gone) do
+            clear(g.buf, g.at[id].from, g.at[id].n)
+            g.at[id] = nil
+        end
+    end
+    for _, id in ipairs(add) do
+        local c = set[id]
+        buffer.copy_buffer(g.buf, g.used, c.buf, 0, c.n)
+        g.at[id] = {from = g.used, n = c.n, buf = c.buf}
+        g.used, g.last = g.used + c.n, id
+    end
+    resource.set_buffer(go.get(url, "vertices"), g.buf)
+    perf.add("kept_join", t1)
+    perf.count("upload")
+    return waiting
+end
+local function traces_mesh()
+    traces_dirty = kept_mesh(traces, trace_buffer, meshes.n)
+end
 local function crowns_mesh()
     crowns_dirty = kept_mesh(crowns, crown_buffer, meshes.b)
 end
@@ -436,8 +565,10 @@ local function woods_mesh()
     woods_dirty = kept_mesh(woods, plant_buffer, meshes.v)
 end
 
+-- A layer's vertices; and whether it has curves (made for this zoom), and whether it wants a sheet still coming.
 local function layer(list, U, px, now)
     local v = {}
+    local round, waiting = false, false
     for _, rec in ipairs(list or {}) do
         local kind = rec[1]
         if kind == 5 then
@@ -445,6 +576,7 @@ local function layer(list, U, px, now)
         elseif kind == 3 then
             -- A sprite sheet's part: its uv (0-1 over the sheet, v up) into its slot, u past 2.
             local slot = art_slot(rec[2])
+            if not slot then waiting = true end
             if slot then
                 local ku, kv = slot.w / ART, slot.h / ART
                 local ou, ov = 2 + slot.x / ART, slot.y / ART
@@ -462,20 +594,36 @@ local function layer(list, U, px, now)
                 push(v, rec[i] * U - 512, rec[i + 1] * U - 512, WU, WV, rec[i + 2], rec[i + 3], rec[i + 4], rec[i + 5])
             end
         elseif kind == 1 then
+            round = true
             disc(v, rec, U, px)
         elseif kind == 2 then
+            round = true
             annulus(v, rec[2] * U - 512, rec[3] * U - 512, rec[4] * U, rec[5] * U, px / U, rec[6], rec[7], rec[8], rec[9])
         end
     end
-    return v
+    return v, round, waiting
+end
+
+-- A layer cut in two at its first record of this kind (fx.js's marker for kept parts), which is left out.
+local function cut(list, kind)
+    for i, rec in ipairs(list) do
+        if rec[1] == kind then
+            local before, after = {}, {}
+            for j = 1, i - 1 do before[j] = list[j] end
+            for j = i + 1, #list do after[j - i] = list[j] end
+            return before, after
+        end
+    end
+    return list, {}
 end
 
 -- A new tick's effects (f.fx): the layers into their meshes; new flights join those in the air.
 function M.tick(fx)
     if not meshes then return end
     if not fx then
-        for _, k in ipairs({"u", "e", "f", "s", "w", "a", "x", "y"}) do upload(meshes[k], {}) end
-        marks, labels, traces = {}, {}, {}
+        for _, k in ipairs({"u", "g", "e", "f", "s", "w", "a", "x", "y"}) do upload(meshes[k], {}) end
+        marks, labels, traces, last = {}, {}, {}, {}
+        traces_mesh()
         crowns, crowns_dirty = {}, false
         crowns_mesh()
         woods, woods_dirty, bends = {}, false, {}
@@ -500,27 +648,36 @@ function M.tick(fx)
         crowns_dirty = true
     end
     if crowns_dirty then crowns_mesh() end
-    -- The 'e' layer: what it draws before the crowns (fx.js [6]) and after them (fxf, over the crowns).
-    local before, after = fx.e or {}, {}
-    for i, rec in ipairs(before) do
-        if rec[1] == 6 then
-            before, after = {unpack(before, 1, i - 1)}, {unpack(before, i + 1)}
-            break
-        end
-    end
-    fx.e, fx.f = before, after
     local ft = fx.ft
     if ft then
         if ft.reset then traces = {} end
         for _, id in ipairs(ft.g or {}) do traces[id] = nil end
         for _, n in ipairs(ft.n or {}) do traces[n[1]] = {n[2], n[3], n[4], n[5]} end
+        traces_dirty = true
     end
+    if FADE and traces_dirty then traces_mesh() end
+    -- The 'e' layer: what it draws before the crowns (fx.js [6]) and after them (fxf, over the crowns); the 'u'
+    -- layer the same about the footprints ([5]; fxg after them). Layers that did not change (fx.sm) are not here.
+    local same = fx.sm or {}
+    same.f, same.g = same.e, same.u
+    if fx.e then fx.e, fx.f = cut(fx.e, 6) end
+    if fx.u and FADE then fx.u, fx.g = cut(fx.u, 5) end
     local U = s.ppm
     local px = U * s.zoom -- screen px a metre
     local now = s.frame and s.frame.time or 0
-    for _, k in ipairs({"u", "e", "f", "s", "w", "a", "x", "y"}) do
+    for _, k in ipairs({"u", "g", "e", "f", "s", "w", "a", "x", "y"}) do
         local t0 = perf.now()
-        upload(meshes[k], layer(fx[k], U, px, now))
+        local was = same[k] and last[k]
+        -- Unchanged: made again only for a new zoom (its curves), a sheet that was missing, or footprints
+        -- faded here (?fxFade=0).
+        if not was or was.waiting or (was.round and was.px ~= px) or (k == "u" and not FADE) then
+            local list = was and was.list or fx[k] or {}
+            local v, round, waiting = layer(list, U, px, now)
+            upload(meshes[k], v)
+            last[k] = {list = list, px = px, round = round, waiting = waiting}
+        else
+            perf.count("skip")
+        end
         perf.add("fx_" .. k, t0)
     end
     for _, t in ipairs(fx.tr or {}) do
@@ -586,6 +743,7 @@ function M.frame(now)
     local sway = vmath.vector4(now, s.ppm, 0, 0)
     go.set(meshes.b, "u_breeze", sway)
     go.set(meshes.v, "u_breeze", sway)
+    go.set(meshes.n, "u_breeze", sway)
     -- The woodland's bends this tick (woodland.js pressure: cell x, z and weight), the rest empty.
     if bends_ok then
         bends_ok = pcall(function()

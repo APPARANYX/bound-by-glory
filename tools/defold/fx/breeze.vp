@@ -10,6 +10,8 @@
 // Kind 2: the woodland floor's plants (fx.lua keptWoods), as woodland.js drawPlant moves them: sway (x, z,
 // turn, sway's reach), leaf (part: 0 litter, 1 plant, 2 glow; plant: bends and sways; breeze on; 2). Each
 // plant bends by the strongest of u_press (cell x, cell z, bend) in its metre cell (woodland.js pressure).
+// Kind 3: a footprint or grass mark (fx.lua traces), faded by its age as field-traces.js does: sway (stamp,
+// life, fade: 0 1 - k^2, 1 1 - k).
 in highp vec4 position;
 in mediump vec2 texcoord0;
 in mediump vec4 rgba;
@@ -34,7 +36,13 @@ void main()
     highp float gust = u_breeze.x * 2.2 - sway.x * 0.41 - sway.y * 0.17;
     highp vec2 off;
     mediump vec4 color = rgba;
-    if (leaf.w > 1.5)
+    if (leaf.w > 2.5)
+    {
+        highp float k = clamp((u_breeze.x - sway.x) / sway.y, 0.0, 1.0);
+        off = vec2(0.0);
+        color.a *= sway.z > 0.5 ? 1.0 - k : 1.0 - k * k;
+    }
+    else if (leaf.w > 1.5)
     {
         highp vec2 cell = floor(sway.xy);
         highp float bend = 0.0;

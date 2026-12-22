@@ -6,10 +6,12 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { bundle, roleBooks } = require('./live.cjs');
 const exported = require('./export.cjs');
+const scenario = process.env.SCENARIO || 'meeting',
+  man = process.env.MAN || 'us-s0-m1';
 const opts = {
   ...exported.labOptions(),
-  ...exported.scenarios().get('meeting'),
-  scenario: 'meeting',
+  ...exported.scenarios().get(scenario),
+  scenario,
   seed: 7,
   destruction: true,
   trueFlight: true
@@ -29,8 +31,19 @@ const WHITE = [1384 / 1744, 1 - 512 / 1744];
 // fx.lua: the ground layer's triangles, each [x, z, u, v, r, g, b, a] x 3, with the kept marks at [5].
 let kept = new Map();
 function triangles(list, now) {
-  const verts = [];
+  const verts = [],
+    discs = [];
   const add = (rec, f) => {
+    // A disc (a footprint's round parts): its place and shape, and each stop's colour, the alpha faded.
+    if (rec[0] === 1) {
+      const stops = [];
+      for (let i = 6; i < rec.length; i += 5) stops.push(rec.slice(i, i + 5));
+      discs.push({
+        key: 'disc ' + JSON.stringify([rec.slice(1, 6), stops.map(q => q.slice(0, 4))]),
+        a: stops.map(q => q[4] * f)
+      });
+      return;
+    }
     const step = rec[0] === 4 ? 6 : 8;
     for (let i = 1; i < rec.length; i += step)
       verts.push(
@@ -40,7 +53,7 @@ function triangles(list, now) {
       );
   };
   for (const rec of list) {
-    if (rec[0] === 0 || rec[0] === 4) add(rec, 1);
+    if (rec[0] === 0 || rec[0] === 4 || rec[0] === 1) add(rec, 1);
     else if (rec[0] === 5)
       for (const id of [...kept.keys()].sort((a, b) => a - b)) {
         const t = kept.get(id),
@@ -62,16 +75,18 @@ function triangles(list, now) {
       .join(';');
   return tris
     .map(t => ({ key: key(t), a: t.map(v => v[7]) }))
+    .concat(discs)
     .sort((x, y) => (x.key < y.key ? -1 : x.key > y.key ? 1 : 0));
 }
 let cam = [0, 0, 0],
   plainKB = 0,
   keptKB = 0,
   sent = 0,
-  compared = 0;
+  compared = 0,
+  round = 0;
 for (let i = 0; i < 80; i++) {
   const pl = { now: i * 100, mz: i > 3 ? 1 : 0, turn: i % 9 === 0 ? 0.04 : 0 };
-  if (i === 0) Object.assign(pl, { next: true, id: 'us-s0-m1' });
+  if (i === 0) Object.assign(pl, { next: true, id: man });
   const view = {
     cx: cam[0],
     cz: cam[1],
@@ -86,7 +101,7 @@ for (let i = 0; i < 80; i++) {
     reach: 90
   };
   const a = plain(JSON.stringify({ pl, views: 2, fog: 110, view: { ...view, pack: true } })),
-    b = keep(JSON.stringify({ pl, views: 2, fog: 110, view: { ...view, pack: true, keepTraces: true } }));
+    b = keep(JSON.stringify({ pl, views: 2, fog: 110, view: { ...view, pack: true, keepTraces: 2 } }));
   const fa = JSON.parse(a),
     fb = JSON.parse(b);
   plainKB += JSON.stringify(fa.fx.u).length / 1024;
@@ -108,19 +123,15 @@ for (let i = 0; i < 80; i++) {
     t.a.forEach((x, q) => assert.ok(Math.abs(x - tb[j].a[q]) < 1.5e-3, 'alpha tick ' + i));
   });
   compared += ta.length;
+  round += ta.filter(t => t.key.startsWith('disc')).length;
+  // Every footprint is kept: no disc is left to send each tick (water rings aside, none here).
+  if (scenario === 'ardennes') assert.ok(!fb.fx.u.some(q => q[0] === 1), 'a footprint sent again, tick ' + i);
   const c = fa.views[fa.views.length - 1].c;
   if (c) cam = [c[0], c[1], c[2]];
 }
 assert.ok(sent >= 10, 'only ' + sent + ' footprints kept');
 assert.ok(keptKB < plainKB * 0.5, 'kept ' + keptKB + ' KB vs ' + plainKB);
 console.log(
-  'fx traces: 80 ticks,',
-  compared,
-  'triangles match;',
-  sent,
-  'footprints sent once; ground layer text',
-  plainKB.toFixed(0),
-  '->',
-  keptKB.toFixed(0),
-  'KB'
+  `fx traces: ${scenario}, 80 ticks, ${compared} pieces match, ${round} of them discs; ${sent} footprints sent once;`,
+  `ground layer text ${plainKB.toFixed(0)} -> ${keptKB.toFixed(0)} KB`
 );
