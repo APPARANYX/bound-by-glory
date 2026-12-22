@@ -147,6 +147,8 @@ function update(self)
         cb.u_dug, cb.u_dug2 = fx.dug, fx.dug2
     end
     cb.u_film = fx.film or vmath.vector4(0, 0, 0, 1)
+    cb.u_warps = fx.warps or vmath.vector4()
+    if fx.warp then cb.u_warp = fx.warp end
     local top = self.scene
     if fx.on then
         quarter(self, self.scene)

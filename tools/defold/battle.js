@@ -12,13 +12,23 @@ function startBattle(options) {
     blasts = -1,
     lastInside = null;
   const indexOf = new Map(units.map((u, i) => [u, i + 1]));
+  /* lab.js fogMemory (live.cjs labMemory: the Lab's own functions): the played man's memory this tick (mem,
+     null in the map view) and what he remembers but cannot see now (memList: the dead and the men down where
+     he saw them lie, and the old pictures where one was dragged from, the last `stale` of them). */
+  const memory = createMemory((m, x, z, st) => sees(m, x, z, st)),
+    MEM = memory.numbers;
+  let mem = null,
+    memList = [],
+    stale = 0;
   // The Lab's battle effects (fx.js), by the player view's rules below.
   const fxArt = createFx(
     b,
     {
       viewer: () => viewer(),
       sees: (m, x, z, st) => sees(m, x, z, st),
-      seesEffect: (m, e) => seesEffect(m, e)
+      seesEffect: (m, e) => seesEffect(m, e),
+      memo: () => mem,
+      memory: MEM
     },
     typeof BraidClimate !== 'undefined' ? BraidClimate : null
   );
@@ -98,11 +108,14 @@ function startBattle(options) {
      game draws exactly these; it chooses no clip or frame itself. Entry: [index (1-based), kind (0 dead, 1 down
      or dragged, 2 on his feet), x, z, sheet (1-based in SHEETS, 0 none), frame (0-based), facing, mul, root x,
      root y (sheet px), shadow stance (0 stand, 1 crouch, 2 prone; a corpse: the stance he fell from), corpse
-     settle 0-1 (-1 living), muzzle x, muzzle y (sheet px, only while his muzzle flashes)]. */
+     settle 0-1 (-1 living), muzzle x, muzzle y (sheet px, only while his muzzle flashes), alpha (fogMemory:
+     dimmed or still being made out), his shadow's share of that (0: none)]. */
   const sheetIndex = new Map((SHEETS || []).map((k, i) => [k, i + 1])),
     STANCE = { stand: 0, crouch: 1, prone: 2 };
-  function draw(entry, fr, corpse, out) {
-    if (!fr) return out.push(entry.concat([0, 0, 0, 1, 0, 0, 0, -1, null, null]));
+  const GHOST_KEY = 100000,
+    STALE_KEY = 200000;
+  function draw(entry, fr, corpse, out, alpha = 1, shadow = 1) {
+    if (!fr) return out.push(entry.concat([0, 0, 0, 1, 0, 0, 0, -1, null, null, alpha, shadow]));
     const root = fr.root || [0, 0],
       mz = fr.muzzle;
     out.push(
@@ -116,7 +129,9 @@ function startBattle(options) {
         STANCE[corpse ? fr.was : fr.stance] || 0,
         corpse ? fr.p : -1,
         mz ? mz[0] : null,
-        mz ? mz[1] : null
+        mz ? mz[1] : null,
+        alpha,
+        shadow
       ])
     );
   }
@@ -224,7 +239,21 @@ function startBattle(options) {
   /* One render moment: the draw list (m) and, while he is played, the camera on him (c: x, z, his drawn
      facing, which points up the screen, and his heading, where his focus cone points). */
   function view(alpha, known, withFog) {
-    const out = [];
+    const out = [],
+      warps = [];
+    if (mem) {
+      // Battle time as drawn, between ticks: the spotting flutter runs on it (lab.js drawFrame).
+      const tr = b.time + alpha * b.dt;
+      mem.dtr = mem.tr == null ? 0 : Math.max(0, Math.min(0.25, tr - mem.tr));
+      mem.tr = tr;
+      // fogMemory: the dead and the men down he remembers, where he saw them, dimmed, with no shadow (under
+      // the dead in view). Their numbers: his own, or past STALE_KEY for an old picture left behind.
+      memList.forEach((r, k) => {
+        const n = k >= memList.length - stale ? STALE_KEY + k : indexOf.get(b.bodies[r.id]);
+        if (!r.alive) draw([n, 0, r.x, r.z], BraidAtlas.corpse(r, r.seenT), true, out, MEM.MEM_ALPHA, 0);
+        else draw([n, 1, r.x, r.z], lyingFrame(r), false, out, MEM.MEM_ALPHA, 0);
+      });
+    }
     for (const i of b.order) {
       const u = b.bodies[i];
       if (known && !known.has(u)) continue;
@@ -236,16 +265,68 @@ function startBattle(options) {
         const lying = u.downed || u.dragging,
           fr = lying ? lyingFrame(ps) : BraidAtlas.frame(ps, b.time);
         if (fr && !(ps.flash > 0)) fr.muzzle = null;
-        draw([n, lying ? 1 : 2, ps.x, ps.z], fr, false, out);
+        // fogMemory: an enemy he is still making out: the warp, and the man firming up in it (his shadow
+        // casts as much as shows).
+        const made = memory.madeOut(mem, u);
+        if (made < 1) {
+          const fl = memory.flutter(mem, u.id, ps.x, ps.z, memory.spottingHz(mem, u.id)),
+            at = mem.flutterAt[u.id] || ps;
+          if ((1 - made) * fl >= 0.02) warps.push([0, at.x, at.z, (1 - made) * fl, mem.tr]);
+        }
+        if (made > 0) draw([n, lying ? 1 : 2, ps.x, ps.z], fr, false, out, made, made);
       }
     }
     const m = viewer();
+    if (m && mem) beliefWarps(m, out, warps);
+    blastWarps(alpha, m, warps);
     let c = null;
     if (m) {
       const ps = BraidPresentation.pose(m, alpha);
       c = [ps.x, ps.z, !m.moving && ps.aimHeading != null ? ps.aimHeading : ps.heading || 0, ps.heading || 0];
     }
-    return { m: out, c, f: m && withFog ? fogShade(m, c[0], c[1], withFog) : null };
+    return { m: out, c, f: m && withFog ? fogShade(m, c[0], c[1], withFog) : null, w: warps };
+  }
+  /* lab.js drawBeliefWarps (fogMemory, beliefWarp): each enemy he believes in but does not see now, as the
+     warp where his belief puts him, fading over BELIEF_LIFE; one he saw and lost also as a dim "last seen"
+     figure, which fades over GHOST_LIFE as the warp takes over. Warps: the plainest first; the game draws the
+     first WARP_MAX on its screen. A ghost's number is past GHOST_KEY. */
+  function beliefWarps(m, out, warps) {
+    const list = rt.beliefs(m.idx),
+      mine = [];
+    for (const t of list) {
+      const id = rt.ext[t.sub];
+      if (t.source === 'seen' && t.age < 0.5 && m.visible.has(t.sub)) continue;
+      if (mem.inSight[id] === mem.frame) continue; // drawn as a man this tick
+      const life = Math.max(0, 1 - t.age / MEM.BELIEF_LIFE);
+      if (!(life > 0)) continue;
+      const kind = t.source === 'seen' ? 'seen' : 'other',
+        ghost = kind === 'seen' ? mem.last[id] : null,
+        g = ghost ? Math.max(0, 1 - t.age / MEM.GHOST_LIFE) : 0;
+      if (g > 0) {
+        const at = Object.assign({}, ghost, { x: t.x, z: t.z }),
+          fr = BraidAtlas.frame(at, ghost.seenT);
+        if (fr) fr.muzzle = null;
+        draw([GHOST_KEY + indexOf.get(b.bodies[id]), 2, t.x, t.z], fr, false, out, MEM.GHOST_ALPHA * g, 0);
+      }
+      const fl = memory.flutter(mem, id, t.x, t.z, MEM.BELIEF_HZ[kind] * (0.4 + 0.6 * life)),
+        w = MEM.BELIEF_W[kind] * life * (1 - g),
+        at = mem.flutterAt[id];
+      if (w * fl >= 0.02) mine.push([0, at.x, at.z, w * fl, mem.tr, 1]);
+    }
+    mine.sort((p, q) => q[3] - p[3]);
+    for (const w of mine) warps.push(w);
+  }
+  /* lab.js drawBlastWarp (blastWarp): a grenade burst's shock ring over its first BLAST_T, for the game's
+     screen pass: [1, x, z, its bend, how far through (0-1), the burst radius (m)]. */
+  function blastWarps(alpha, m, warps) {
+    for (const e of b.effects) {
+      if (e.kind !== 'explosion' || (m && !seesEffect(m, e))) continue;
+      const age = (e.max || 0.7) - e.life + alpha * b.dt;
+      if (age < 0 || age > MEM.BLAST_T) continue;
+      const p = age / MEM.BLAST_T,
+        amp = MEM.BLAST_BEND * (1 - p) * (1 - p);
+      if (amp >= 0.005) warps.push([1, e.x, e.z, amp, p, e.r || 4]);
+    }
   }
 
   /* lab.js updateHud (playerHud, #1040): the one line along the bottom, only what the played man knows. Each
@@ -360,6 +441,20 @@ function startBattle(options) {
     if (m) {
       known = new Set();
       for (const i of b.order) if (knows(m, b.bodies[i])) known.add(b.bodies[i]);
+    }
+    // lab.js drawFrame's men loop: what he knows goes into his memory, what he does not is recalled.
+    mem = memory.tick(b, m);
+    memList = [];
+    stale = 0;
+    if (mem) {
+      for (const i of b.order) {
+        const who = b.bodies[i];
+        if (!known.has(who)) memory.recall(b, mem, who, memList);
+        else memory.remember(b, mem, who);
+      }
+      const recalled = memList.length;
+      memory.recallStale(b, mem, memList);
+      stale = memList.length - recalled;
     }
     const damage = b.terrain.damage;
     const effects = [];
@@ -719,7 +814,15 @@ function startBattle(options) {
         climate:
           typeof BraidClimate !== 'undefined' && BraidClimate && BraidClimate.enabled
             ? Object.assign({ still: !!BraidClimate.still }, BraidClimate.options)
-            : null
+            : null,
+        // lab.js's warps (drawSpotted, drawBlastWarp): the game's screen pass draws them (views' w).
+        warp: {
+          max: MEM.WARP_MAX,
+          rings: MEM.SPOT_RINGS,
+          bulge: MEM.SPOT_BULGE,
+          ripple: MEM.SPOT_RIPPLE,
+          band: MEM.BLAST_BAND
+        }
       };
     return JSON.stringify(data);
   }

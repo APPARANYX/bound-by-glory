@@ -21,7 +21,35 @@ uniform fs_uniforms
     highp vec4 u_dug;   // his hole: kind (0 none, 1 round, 2 trench), x, z, radius or half width (m)
     highp vec4 u_dug2;  // the trench's other end x, z, the feather (m)
     highp vec4 u_film;  // climate.js film: 0 off, 1 period, 2 grain; the grain's shift (css px); px a css px
+    highp vec4 u_warps; // lab.js's warps: how many; the flutter's rings, bulge and ripple (SPOT_*)
+    highp vec4 u_warp[24]; // each: centre (window px), radius, kind (0 flutter, 1 shock ring); its numbers
 };
+
+/* lab.js drawSpotted and drawBlastWarp (gl-layer.js warpFragment): within a warp's circle the screen is seen
+   as through a lens, each ring from the rim in magnified by m and (a flutter) shifted. The first warp over a
+   pixel moves where it reads the screen. */
+highp vec2 warped(highp vec2 px)
+{
+    for (int i = 0; i < 12; i++) {
+        if (float(i) >= u_warps.x) break;
+        highp vec4 c = u_warp[2 * i], p = u_warp[2 * i + 1];
+        highp vec2 d = (px - c.xy) / c.z;
+        highp float r = length(d);
+        if (r >= 1.0) continue;
+        highp float a = p.x, m;
+        highp vec2 shift = vec2(0.0);
+        if (c.w > 0.5) {
+            highp float q = (r - p.y) / p.z;
+            m = 1.0 + a * exp(-q * q);
+        } else {
+            highp float k = (1.0 - r) * u_warps.y, t = p.y;
+            m = 1.0 + a * (u_warps.z * (1.0 - r * r) + u_warps.w * sin(t * 26.0 + k * 1.1));
+            shift = a * 0.06 * vec2(sin(t * 19.0 + k * 0.7), -cos(t * 23.0 + k * 1.3));
+        }
+        return c.xy + c.z * (d - shift) / m;
+    }
+    return px;
+}
 
 const mediump vec2 DISC[12] = vec2[](vec2(-0.326, -0.406), vec2(-0.840, -0.074), vec2(-0.696, 0.457),
     vec2(-0.203, 0.621), vec2(0.962, -0.195), vec2(0.473, -0.480), vec2(0.519, 0.767), vec2(0.185, -0.893),
@@ -81,8 +109,9 @@ mediump vec3 film(mediump vec3 c)
 
 void main()
 {
-    mediump vec3 c = film(texture(scene, var_uv).rgb);
     highp vec2 px = var_uv * u_view.xy;
+    highp vec2 uv = u_warps.x > 0.5 ? warped(px) / u_view.xy : var_uv;
+    mediump vec3 c = film(texture(scene, uv).rgb);
     if (u_film.x > 1.5) {
         // Its grain: a 192 css px tile of grey noise, shifted 16 times a second, at 5.3%.
         highp vec2 css = vec2(px.x, u_view.y - px.y) / u_film.w + u_film.yz;
@@ -95,8 +124,8 @@ void main()
     }
     highp vec2 w = vec2(dot(u_w2a.xy, px) + u_w2b.x, dot(u_w2a.zw, px) + u_w2b.y);
     highp float ppm = u_eye.z;
-    mediump vec3 heavy = film(blur(small, var_uv, 3.0 * ppm).rgb);
-    mediump vec3 light = film(blur(small, var_uv, max(4.0, 0.25 * u_eye.w)).rgb);
+    mediump vec3 heavy = film(blur(small, uv, 3.0 * ppm).rgb);
+    mediump vec3 light = film(blur(small, uv, max(4.0, 0.25 * u_eye.w)).rgb);
 
     // dugIn: everything outside his hole blurred and half black, the hole's edge feathered.
     if (u_dug.x > 0.5) {

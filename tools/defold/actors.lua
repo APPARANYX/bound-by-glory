@@ -143,7 +143,9 @@ function M.draw(views, alpha)
             local x, y = mx * U - 512 + ox, mz * U - 512 + oy
             local scale = sh.texel * f
             local z = e[2] == 0 and .08 or .1 + math.min(order, 300) * 1e-4 -- ground.lua Z: the dead, the living in order
-            place(a.body, c, e[6], x, y, z, -facing, scale, live_tint)
+            -- fogMemory (battle.js): a remembered man dimmed, an enemy still being made out fading in.
+            local fade = e[15] or 1
+            place(a.body, c, e[6], x, y, z, -facing, scale, fade < 1 and vmath.vector4(1, 1, 1, fade) or live_tint)
             show(a.body, true)
             -- His own frame, near black, offset toward the sun on the screen (right and down).
             local st = SH[e[11]] or SH[0]
@@ -155,9 +157,9 @@ function M.draw(views, alpha)
             end
             local d = off * mul * U
             local sx, sy = rotate(.8 * d, -d, -s.camrot)
-            INK.w = alpha_sh
+            INK.w = alpha_sh * fade * (e[16] or 1)
             place(a.shadow, c, e[6], x + sx, y + sy, .07, -facing, scale, vmath.vector4(INK))
-            show(a.shadow, true)
+            show(a.shadow, INK.w > 0)
             if e[13] then -- the muzzle flash at the baked muzzle (atlas.js flash)
                 used_flash = used_flash + 1
                 local fl = flashes[used_flash]

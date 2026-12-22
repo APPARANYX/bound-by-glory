@@ -75,8 +75,77 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
         '\n'
       : 'const SHEETS=null;\n') +
     local('player.js') +
+    labMemory() +
     local('battle.js') +
     '\nreturn startBattle(options);\n})'
+  );
+}
+
+/* lab.js fogMemory (#905 punch list 1): what the played man remembers of what he has seen (the dead and the
+   men down where he saw them, how far he has made out each enemy, how he last saw one he lost) and the
+   flutters of "something moved there", by the Lab's own functions and numbers, read from lab.js. Its page
+   is stubbed: fps (the played man), fpsSees (his sight, from battle.js) and xy (metres stay metres). */
+const MEMORY_FUNCTIONS = [
+  'fogMemo',
+  'remember',
+  'leaveStale',
+  'recallStale',
+  'recall',
+  'madeOut',
+  'spottingHz',
+  'flutter'
+];
+const MEMORY_NUMBERS = [
+  'MEM_ALPHA',
+  'IDENT_HOLD',
+  'MEM_RECHECK',
+  'FIRE_SHOWS',
+  'MEM_MARKS',
+  'STALE_MOVE',
+  'FLUTTER_MIN',
+  'FLUTTER_SEEN',
+  'FLUTTER_MADE',
+  'FLUTTER_PEAK',
+  'BELIEF_LIFE',
+  'GHOST_LIFE',
+  'GHOST_ALPHA',
+  'BELIEF_HZ',
+  'BELIEF_W',
+  'WARP_MAX',
+  'SPOT_RINGS',
+  'SPOT_BULGE',
+  'SPOT_RIPPLE',
+  'BLAST_T',
+  'BLAST_BEND',
+  'BLAST_BAND'
+];
+function labMemory() {
+  const ts = require('typescript');
+  const text = fs.readFileSync(path.join(__dirname, '../../braid/lab.js'), 'utf8');
+  const file = ts.createSourceFile('lab.js', text, ts.ScriptTarget.Latest, true);
+  const fns = {},
+    nums = {};
+  (function visit(n) {
+    if (ts.isFunctionDeclaration(n) && n.name && MEMORY_FUNCTIONS.includes(n.name.text))
+      fns[n.name.text] = n.getText(file);
+    if (ts.isVariableDeclaration(n) && MEMORY_NUMBERS.includes(n.name.getText(file)) && n.initializer)
+      nums[n.name.getText(file)] = n.initializer.getText(file);
+    ts.forEachChild(n, visit);
+  })(file);
+  const missing = [...MEMORY_FUNCTIONS.filter(k => !fns[k]), ...MEMORY_NUMBERS.filter(k => !nums[k])];
+  if (missing.length) throw Error('lab.js fogMemory changed: ' + missing.join(', ') + ' not found');
+  return (
+    '\nfunction createMemory(sees){\n' +
+    'var fps=null,memo=null,FOG_MEMORY=true,xy=function(x,z){return [x,z];};\n' +
+    'function fpsSees(x,z,stance){return sees(fps.m,x,z,stance);}\n' +
+    MEMORY_NUMBERS.map(k => 'var ' + k + '=' + nums[k] + ';\n').join('') +
+    MEMORY_FUNCTIONS.map(k => fns[k] + '\n').join('') +
+    'return {numbers:{' +
+    MEMORY_NUMBERS.join(',') +
+    '},\n' +
+    // The played man this tick (null: the map view), and his memory (lab.js fogMemo; null without him).
+    'tick:function(b,m){fps=m?{m:m,b:b}:null;return fogMemo(b);},\n' +
+    'remember:remember,recall:recall,recallStale:recallStale,madeOut:madeOut,spottingHz:spottingHz,flutter:flutter};\n}\n'
   );
 }
 

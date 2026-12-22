@@ -82,7 +82,7 @@ local function reset(self, options)
     s.frame = collect(self, true)
     local setup = s.frame.setup
     s.scenario, s.seed, s.ppm = setup.scenario, setup.seed, SIZE / setup.size
-    s.size, s.climate = setup.size, setup.climate
+    s.size, s.climate, s.warp = setup.size, setup.climate, setup.warp
     s.roster = {}
     for i, side in ipairs(setup.sides) do s.roster[i] = {side = side} end
     ground.reset(setup.size, s.ppm)
@@ -408,12 +408,58 @@ local function fog_at(alpha)
     return views[#views].f
 end
 
+-- lab.js's warps this render moment (battle.js views' w: drawSpotted's "something moved there", drawBlastWarp's
+-- shock ring), for the screen pass (fx/composite.fp) in window px, at most WARPS: two vectors each, (centre x,
+-- y, radius, kind) and (strength, time, 0, 0) for a flutter or (bend, front, band, 0) for a ring (the last two
+-- over the radius). The belief warps on the screen: the first WARP_MAX (lab.js drawBeliefWarps).
+local WARPS = 12
+local function warps_at(alpha, anchor)
+    local views, w = s.frame.views, s.warp
+    if not views or not w then return 0, nil end
+    local list = views[math.floor(alpha * (#views - 1) + .5) + 1].w
+    if not list or #list == 0 then return 0, nil end
+    local ww, wh, fz, ox, oy = window_fit()
+    local ppm = s.ppm * s.zoom * fz
+    local co, si = math.cos(s.camrot), math.sin(s.camrot)
+    local out, n, beliefs = {}, 0, 0
+    for _, e in ipairs(list) do
+        if n >= WARPS then break end
+        local P, Q = e[2] * s.ppm - s.cx, e[3] * s.ppm - s.cy
+        local cx = ox + fz * (s.zoom * (co * P - si * Q) + anchor.x)
+        local cy = oy + fz * (s.zoom * (si * P + co * Q) + anchor.y)
+        local R, B
+        if e[1] == 1 then
+            local rb = math.max(4 * fz, e[6] * ppm)
+            local front, band = rb * (.33 + 1.27 * e[5]), rb * w.band
+            R = front + band * 2
+            B = vmath.vector4(e[4], front / R, band / R, 0)
+        else
+            R = math.max(14 * fz, 2.2 * ppm)
+            B = vmath.vector4(e[4], e[5], 0, 0)
+        end
+        local on = cx > -R and cx < ww + R and cy > -R and cy < wh + R
+        if on and e[6] == 1 and e[1] == 0 then
+            beliefs = beliefs + 1
+            on = beliefs <= w.max
+        end
+        if on and R >= 4 then
+            out[2 * n + 1] = vmath.vector4(cx, cy, R, e[1])
+            out[2 * n + 2] = B
+            n = n + 1
+        end
+    end
+    for k = 2 * n + 1, 2 * WARPS do out[k] = vmath.vector4() end
+    return n, out
+end
+
 -- lab.js's player view looks for the render script (fx/shade.fp, fx/composite.fp), in window pixels; in both
--- views climate.js's film (fx.lua).
+-- views climate.js's film (fx.lua) and the warps.
 local function send_fx(alpha, anchor)
     local film = fxl.film(s.frame.time + alpha * TICK)
+    local nw, warp = warps_at(alpha, anchor)
+    local spot = s.warp and vmath.vector4(nw, s.warp.rings, s.warp.bulge, s.warp.ripple) or vmath.vector4()
     if not s.fps then
-        msg.post("@render:", "braid_fx", {on = false, film = film})
+        msg.post("@render:", "braid_fx", {on = false, film = film, warps = spot, warp = warp})
         return
     end
     local fog = fog_at(alpha)
@@ -444,7 +490,9 @@ local function send_fx(alpha, anchor)
         w2b = vmath.vector4(bx, bz, fog and 1 or 0, feather * 1.55 * fz),
         dug = d and vmath.vector4(d[1], d[2], d[3], d[4]) or vmath.vector4(),
         dug2 = d and vmath.vector4(d[5] or 0, d[6] or 0, feather / vp, 0) or vmath.vector4(0, 0, 1, 0),
-        film = film
+        film = film,
+        warps = spot,
+        warp = warp
     })
 end
 

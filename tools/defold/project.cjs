@@ -185,8 +185,9 @@ function fx(write, quote) {
     quadMaterial(
       'post',
       'composite.fp',
-      ['u_view', 'u_eye', 'u_cone', 'u_w2a', 'u_w2b', 'u_dug', 'u_dug2', 'u_film'].map(user).join('') +
-        ['scene', 'small'].map(sampler).join('')
+      ['u_view', 'u_eye', 'u_cone', 'u_w2a', 'u_w2b', 'u_dug', 'u_dug2', 'u_film', 'u_warps', 'u_warp']
+        .map(user)
+        .join('') + ['scene', 'small'].map(sampler).join('')
     )
   );
   write(

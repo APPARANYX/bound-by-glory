@@ -726,6 +726,8 @@ function createFx(b, look, climate) {
     return Math.hypot(x - cam.cx, z - cam.cz) > cam.reach + (40 + rm * scale) / scale;
   }
   const fpsSees = (x, z, st) => look.sees(fps, x, z, st);
+  // lab.js fogMemory's numbers (battle.js: the Lab's own).
+  const { MEM_ALPHA, MEM_RECHECK, MEM_MARKS } = look.memory;
   // lab.js seenOnceSees: the still things he has seen stay seen; he looks once a tick otherwise.
   let seenOnce = null;
   function seenOnceSees(o, x, z, stance) {
@@ -803,17 +805,51 @@ function createFx(b, look, climate) {
     }
     g.restore();
   }
-  // lab.js drawMarks (markCull; seenOnce in his view). fogMemory's remembered marks are not drawn here.
+  /* lab.js drawMarks (markCull; seenOnce in his view). fogMemory (look.memo: battle.js's, the Lab's own): the
+     marks he has seen stay as he last saw them, dimmed while he cannot see them, also after the world has
+     dropped them, until he looks at the spot again and they are not there. */
   function drawMarks() {
-    const marks = b.marks || [];
+    const marks = b.marks || [],
+      mem = fps ? look.memo() : null;
     g.globalAlpha = 1;
     for (const m of marks) {
+      const e = mem ? mem.marks.get(m) : null;
+      if (e) e.live = mem.frame;
       if (m.kind === 'drip' && b.time - m.t >= 90) continue;
       if (offView(m.x, m.z, Math.max(m.r || 0, 3 * (m.s || 1)))) continue;
       const mst = m.kind === 'scorch' ? 'crouch' : 'prone';
       if (fps && !seenOnceSees(m, m.x, m.z, mst)) continue;
+      if (mem) {
+        const s = e || {};
+        if (!e) mem.marks.set(m, s);
+        s.seenT = b.time;
+        s.live = s.inSight = mem.frame;
+      }
       drawMark(m, b.time - m.t);
     }
+    if (!mem) return;
+    g.globalAlpha = MEM_ALPHA;
+    mem.marks.forEach((e, m) => {
+      if (e.inSight === mem.frame) return;
+      const gone = e.live !== mem.frame;
+      if (gone && !e.dropped) {
+        e.dropped = true;
+        mem.dropped.push(m);
+      }
+      // Off his screen: not drawn, and not looked at again until it is on it.
+      if (offView(m.x, m.z, m.r || 1)) return;
+      if (gone && !(e.checkAt > b.time)) {
+        e.checkAt = b.time + MEM_RECHECK;
+        if (fpsSees(m.x, m.z, m.kind === 'scorch' ? 'crouch' : 'prone')) {
+          mem.marks.delete(m); // he looks, and it is gone
+          return;
+        }
+      }
+      drawMark(m, e.seenT - m.t);
+    });
+    // Bounded as the world's marks are: past MEM_MARKS dropped ones, the oldest are forgotten.
+    while (mem.dropped.length > MEM_MARKS) mem.marks.delete(mem.dropped.shift());
+    g.globalAlpha = 1;
   }
   function drawPool(dn, now) {
     const pp = xy(dn.x, dn.z),
@@ -833,6 +869,17 @@ function createFx(b, look, climate) {
       if (fps && !fpsSees(dn.x, dn.z, 'prone')) continue;
       drawPool(dn, b.time);
     }
+    // fogMemory: the pool under a man he saw lie, as it was when he last saw it, dimmed; and under the old
+    // pictures left where a man was dragged from, as it was then.
+    const mem = fps ? look.memo() : null;
+    if (!mem) return;
+    g.globalAlpha = MEM_ALPHA;
+    for (const id in mem.bodies) {
+      const r = mem.bodies[id];
+      if (!r.inSight && r.downed && r.alive) drawPool(r, r.seenT);
+    }
+    for (const r of mem.stale) if (r.downed && r.alive) drawPool(r, r.seenT);
+    g.globalAlpha = 1;
   }
   // terrain-art.js wreckage, paintScar and fragment, on the atlas's damage sheet.
   function fragment(k, x, y, size) {
