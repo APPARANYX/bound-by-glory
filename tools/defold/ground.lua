@@ -28,6 +28,8 @@ local size, ppm -- the map's metres and the view's units a metre (live.script s.
 local tiles, order, asked, queue_n, stamp
 local overview -- {scale, ground = tile, over = tile, dirty}
 local pending_impacts, painted_frames
+-- The browser's PNGs on their way as blob: URLs (battle.js q.blob): id -> {q, rev, gen}; gen: the battle's.
+local blob_wait, battle_gen, fetch_blobs = {}, 0
 local counter = 0
 -- Textures and atlases of deleted sprites, released some frames later: released at once, while the
 -- sprite's deletion still waits for the frame's end, its texture could go to the GPU's next new one.
@@ -57,6 +59,7 @@ end
 
 function M.init(view_root, tile_factory, top_factory, is_mobile)
     root, factory_url, top_url, mobile = view_root, tile_factory, top_factory, is_mobile
+    M.blob = html5 ~= nil and require("state").flag("webBlob", true)
 end
 
 -- A new battle: the map's size (m), the view's units a metre; everything painted before goes.
@@ -71,6 +74,7 @@ function M.reset(map_size, units_per_metre)
     tiles, order, asked, queue_n, stamp = {}, {}, {}, 0, 0
     pending_impacts, painted_frames = {}, 0
     M.browser_done, M.rev = nil, 0
+    blob_wait, battle_gen = {}, battle_gen + 1
     overview = {scale = px_per_metre_overview(), dirty = true}
     M.ready = false
     M.painted = 0 -- tiles painted this battle (checks)
@@ -82,6 +86,8 @@ local function ask(q)
     else
         -- The browser paints at once, on the painter's own battle (live.script), and gives a PNG data URL
         -- (battle.js paint).
+        -- The PNG as a blob: URL when it can (fetch_blobs below); ?webBlob=0 or a failed fetch: a data URL.
+        if M.blob then q.blob = true; raw = json.encode(q) end
         local out = html5.run("window.__paint.paint(" .. json.encode(raw) .. ")")
         M.browser_done = M.browser_done or {}
         table.insert(M.browser_done, {q = q, out = out})
@@ -350,6 +356,38 @@ local function base64(s)
     return table.concat(out)
 end
 
+-- The browser's painted PNG (its bytes) into the tile, roof or sheet asked for.
+local function browser_png(q, rev, raw)
+    local img = raw and image.load_buffer(raw, {premultiply_alpha = true, flip_vertically = true})
+    if img then arrived(json.encode({q = q, size = {w = img.width, h = img.height, rev = rev}}), img.buffer)
+    else arrived(json.encode({q = q})) end -- asked again
+end
+-- The blob: URLs made since (battle.js blobs), fetched as the page's own; each freed once fetched.
+fetch_blobs = function()
+    local made = json.decode(html5.run("window.__paint.blobs()"))
+    for _, m in ipairs(made) do
+        local id, url = m[1], m[2]
+        local w = blob_wait[id]
+        blob_wait[id] = nil
+        if w and url == "" then browser_png(w.q, w.rev, nil)
+        elseif w then
+            w.gen = battle_gen
+            http.request(url, "GET", function(_, _, res)
+                html5.run("URL.revokeObjectURL(" .. json.encode(url) .. ")")
+                if w.gen ~= battle_gen then return end -- a new battle since
+                if (res.status == 200 or res.status == 0) and res.response and #res.response > 0 then
+                    browser_png(w.q, w.rev, res.response)
+                else
+                    -- This browser does not fetch blob: URLs: data URLs from now on, and this one asked again.
+                    print("BRAID blob fetch failed (" .. tostring(res.status) .. "): data URLs instead")
+                    M.blob = false
+                    browser_png(w.q, w.rev, nil)
+                end
+            end)
+        end
+    end
+end
+
 function M.update(quad, dev)
     release_doomed()
     if not tiles then return end
@@ -361,28 +399,30 @@ function M.update(quad, dev)
             if not header then break end
             arrived(header, pixels)
         end
-    elseif M.browser_done then
-        local list = M.browser_done
+    elseif html5 then
+        local list = M.browser_done or {}
         M.browser_done = nil
         for _, d in ipairs(list) do
             local r = json.decode(d.out ~= "" and d.out or "{}")
             if r.need then arrived(json.encode({wait = r, q = d.q}))
+            elseif r.blob then blob_wait[r.blob] = {q = d.q, rev = r.rev}
             elseif not r.url then arrived(json.encode({q = d.q}))
-            else
-                local raw = base64(r.url:match(",(.*)$") or "")
-                local img = image.load_buffer(raw, {premultiply_alpha = true, flip_vertically = true})
-                if img then
-                    arrived(json.encode({q = d.q, size = {w = img.width, h = img.height, rev = r.rev}}), img.buffer)
-                end
-            end
+            else browser_png(d.q, r.rev, base64(r.url:match(",(.*)$") or "")) end
         end
+        if next(blob_wait) then fetch_blobs() end
     end
     -- The overview: at the start (again while its art loads), and after impacts at most every few seconds.
     local now = socket.gettime()
     if overview.dirty and not overview.asked and (not overview.after_impact or now >= (overview.last or 0) + 4) then
         overview.dirty, overview.asked, overview.last, overview.after_impact = false, true, now, false
         overview.gen = overview.gen or 0
-        for _, layer in ipairs(LAYERS) do ask({overview = overview.scale, layer = layer, gen = overview.gen}) end
+        overview.queue = {}
+        for i, layer in ipairs(LAYERS) do overview.queue[i] = layer end
+    end
+    -- Its layers one an update in the browser (each painted on the page's thread), all at once natively.
+    while overview.queue and #overview.queue > 0 do
+        ask({overview = overview.scale, layer = table.remove(overview.queue, 1), gen = overview.gen})
+        if html5 then break end
     end
     -- lab.js tiles(): the level nearest the screen's px a metre; none while the overview is sharp enough.
     local L = 2 ^ math.floor(math.log(math.max(.25, math.min(64, dev))) / math.log(2) + .5)

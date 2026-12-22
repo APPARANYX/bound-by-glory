@@ -616,11 +616,21 @@ function startBattle(options) {
      painted when its art is all there, as the Lab's tiles are once they settle; and {} for impacts alone.
      rev: climate.js's material revision; the Lab paints its tiles again when it moves, and so does the game. */
   const TILE = 512;
+  /* In the browser, q.blob: the PNG made off the page's thread (canvas.toBlob) and handed over as a blob:
+     URL the game fetches (ground.lua), rather than a data URL decoded in Lua; {blob: id} now, and blobs()
+     gives the [id, url]s made since (url '' when the browser could not). */
+  let blobWanted = false,
+    blobCount = 0;
+  const blobsMade = [];
+  function blobs() {
+    return JSON.stringify(blobsMade.splice(0));
+  }
   function paint(json) {
     const q = JSON.parse(json),
       Art = globalThis.BraidTerrainArt,
       T = b.terrain,
       size = T.size;
+    blobWanted = !!q.blob;
     if (q.impacts) for (const i of q.impacts) T.impact(i[0], i[1], i[2]);
     if (!q.overview && !q.L && q.roof == null && !q.art) return '{}';
     if (__host.poll) __host.poll();
@@ -707,6 +717,10 @@ function startBattle(options) {
     if (typeof __cv !== 'undefined') {
       __cv.output(c.__id);
       c.release();
+    } else if (blobWanted && c.toBlob) {
+      const id = ++blobCount;
+      out.blob = id;
+      c.toBlob(b => blobsMade.push([id, b ? URL.createObjectURL(b) : '']), 'image/png');
     } else out.url = c.toDataURL('image/png');
     return JSON.stringify(out);
   }
@@ -849,5 +863,6 @@ function startBattle(options) {
     return JSON.stringify(data);
   }
   tick.paint = paint;
+  tick.blobs = blobs;
   return tick;
 }

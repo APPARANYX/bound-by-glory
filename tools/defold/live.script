@@ -18,18 +18,50 @@ local SIZE = 1024
 local function clamp(x, a, b) return math.min(b, math.max(a, x)) end
 
 -- Native: the QuickJS worker runs a tick while the game draws the last one (submit now, collect at the next
--- tick). HTML5: the browser's own JS runs it at once.
+-- tick). HTML5: a Web Worker of the page runs the same bundle (start_web), so the page's frame never waits on
+-- the battle; ?webWorker=0 (braid.webWorker=0) runs it on the page at once instead, as before.
+local WEB_WORKER -- set in init
 local function submit(self, request)
     request.views = VIEWS
     local raw = json.encode(request)
     if braid_sim then braid_sim.submit(raw)
+    elseif WEB_WORKER then html5.run("window.__braidW.postMessage({r:" .. json.encode(raw) .. "});void 0")
     else self.ready = html5.run("window.__braid(" .. json.encode(raw) .. ")") end
+end
+-- Whether the tick asked for is back (natively collect waits for it instead).
+local function arrived(self)
+    if braid_sim or self.ready then return true end
+    local out = html5.run("window.__braidTake()")
+    if out:sub(1, 6) == "ERROR:" then error("BRAID worker: " .. out:sub(7)) end
+    if out ~= "" then self.ready = out end
+    return self.ready ~= nil
 end
 local function collect(self, block)
     local raw
     if braid_sim then raw = block and braid_sim.wait() or braid_sim.poll()
-    else raw, self.ready = self.ready, nil end
+    else
+        arrived(self)
+        raw, self.ready = self.ready, nil
+    end
     return raw and json.decode(raw)
+end
+-- The page's worker: the bundle's factory (as the page defined it) in a Worker of its own, on this battle's
+-- options; its ticks come back in order, one in flight at a time (tick and advance below).
+local function start_web(opts)
+    html5.run([[(function(o){
+  if (window.__braidW) window.__braidW.terminate();
+  window.__braidOut = []; window.__braidErr = null;
+  const code = 'const __f=(' + window.__braid_factory.toString() + ');let t;onmessage=e=>{const d=e.data;' +
+    'if(d.o!==undefined)t=__f(d.o);else postMessage(t(d.r));};';
+  const url = URL.createObjectURL(new Blob([code], {type: 'text/javascript'}));
+  const w = new Worker(url);
+  URL.revokeObjectURL(url);
+  w.onmessage = e => window.__braidOut.push(e.data);
+  w.onerror = e => { window.__braidErr = (e.message || 'error') + ' ' + (e.filename || '') + ':' + (e.lineno || 0); };
+  w.postMessage({o: o});
+  window.__braidW = w;
+  window.__braidTake = () => window.__braidErr ? 'ERROR:' + window.__braidErr : (window.__braidOut.shift() || '');
+})(]] .. json.encode(opts) .. ");void 0")
 end
 
 local function clear_input(self)
@@ -55,6 +87,7 @@ local function give_sheets(names)
     end
 end
 
+local started
 -- A new battle (the Lab's Restart, or its scenario and seed): options over the exported ones (scenario,
 -- seed and the scenario's forces, as lab.js SCENARIOS gives them).
 local function reset(self, options)
@@ -73,14 +106,25 @@ local function reset(self, options)
         -- The battle on fx.js's art host; the painter on the page's canvas, a battle of its own (as natively).
         local paint_opts = json.decode(opts)
         paint_opts.__paint = true
-        html5.run("window.__braid_factory = " .. js .. ";window.__braid = window.__braid_factory(" .. json.encode(opts) ..
-            ");window.__paint = window.__braid_factory(" .. json.encode(json.encode(paint_opts)) .. ");void 0")
+        html5.run("window.__braid_factory = " .. js .. ";window.__paint = window.__braid_factory(" ..
+            json.encode(json.encode(paint_opts)) .. ");void 0")
+        if WEB_WORKER then start_web(opts)
+        else html5.run("window.__braid = window.__braid_factory(" .. json.encode(opts) .. ");void 0") end
     else error("Use the native BraidSim extension or build for HTML5") end
     self.acc = 0
+    self.ready = nil
     clear_input(self)
     s.paused, s.zoom, s.cx, s.cy, s.camrot = false, 1, 512, 512, 0
     submit(self, {peek = true})
-    s.frame = collect(self, true)
+    -- In the browser's worker the first look comes back a frame or more later (update waits for it).
+    self.starting = true
+    if braid_sim or not WEB_WORKER then started(self, collect(self, true)) end
+end
+
+-- The new battle's first look (its setup): the game's state for it.
+started = function(self, frame)
+    self.starting = false
+    s.frame = frame
     local setup = s.frame.setup
     s.scenario, s.seed, s.ppm = setup.scenario, setup.seed, SIZE / setup.size
     s.size, s.climate, s.warp = setup.size, setup.climate, setup.warp
@@ -98,11 +142,14 @@ local function reset(self, options)
     fxl.reset()
     fxl.tick(nil)
     self.inflight = false
+    if self.initial == nil then self.initial = s.frame.men[1][1] end -- before play: nobody is hidden
+    print("BRAID LIVE", s.scenario, s.seed, #s.roster)
 end
 
 local function now_ms() return socket.gettime() * 1000 end
 
 function init(self)
+    WEB_WORKER = s.flag("webWorker", true)
     self.keys, self.pad, self.pointers = {}, {}, {}
     s.mobile = sys.get_sys_info().system_name == "Android" or sys.get_sys_info().system_name == "iPhone OS"
     s.touch = {mx = 0, mz = 0}
@@ -158,8 +205,6 @@ function init(self)
     -- braid.menu=1: the battle menu open at the start (screenshots).
     self.menu_at_start = sys.get_config_string("braid.menu", "0") == "1"
     self.steps = 0
-    self.initial = s.frame.men[1][1] -- before play: nobody is hidden
-    print("BRAID LIVE", s.scenario, s.seed, #s.roster)
 end
 
 local function mouse_lock(on)
@@ -232,7 +277,7 @@ local ANALOG = {ls_left = 1, ls_right = 1, ls_up = 1, ls_down = 1, rs_left = 1, 
     pad_lt = 1, pad_rt = 1}
 
 function on_input(self, id, a)
-    if s.menu then return end
+    if s.menu or not s.frame then return end
     if not id then
         -- Mouse movement: the locked mouse turns him and sets the grenade's range.
         if s.locked and s.frame.player > 0 then
@@ -559,20 +604,28 @@ end
 function update(self, dt)
     dt = math.min(dt, .25)
     if self.smoke then dt = TICK end
-    if self.menu_at_start then self.menu_at_start = false; open_menu(self) end
     if s.menu and s.menu.go then
         local options = s.menu.go
         s.menu = nil
         reset(self, options)
     end
+    -- A battle starting in the browser's worker: nothing to draw until its first look is back.
+    if self.starting then
+        if not arrived(self) then return end
+        started(self, collect(self))
+    end
+    if self.menu_at_start then self.menu_at_start = false; open_menu(self) end
     if not s.paused and not s.menu and not s.frame.ended then
         self.acc = self.acc + dt
         if not self.inflight then tick(self) end
-        while self.acc >= TICK and not s.frame.ended do
+        -- In the browser the next tick may still be in the worker: the battle waits for it (at most a tick
+        -- behind), the frame does not.
+        while self.acc >= TICK and not s.frame.ended and arrived(self) do
             advance(self)
             self.acc = self.acc - TICK
             if not s.frame.ended then tick(self) end
         end
+        self.acc = math.min(self.acc, TICK)
     end
     if not s.fps then
         -- The map camera: arrows pan, Q / E zoom (the Lab's keys), clamped to the map.

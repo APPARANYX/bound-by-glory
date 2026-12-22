@@ -1,7 +1,8 @@
 name: Braid Defold web build
 
 # Builds the Defold HTML5 game from tools/defold and publishes it to its own folder on the site:
-#   https://test.ivandpopov.com/<BATTLE_WEB_ROOT>/defold/<branch-slug>/
+#   https://test.ivandpopov.com/<BATTLE_WEB_ROOT>/defold/<branch-slug>/        release build (to play)
+#   https://test.ivandpopov.com/<BATTLE_WEB_ROOT>/defold/<branch-slug>/debug/  debug build (its console logs)
 # Nothing outside defold/<branch-slug>/ is written: no production page, preview or asset changes.
 # Served from the site itself, the game can stream the Lab's battle sounds (Assets/audio/), which a
 # build on another origin cannot (the site sends no CORS headers). The Opus decoder in
@@ -27,12 +28,6 @@ on:
         description: Folder name under defold/ (defaults to the branch name; required for a commit)
         required: false
         default: ''
-      variant:
-        description: Defold build variant
-        required: false
-        type: choice
-        options: [debug, release]
-        default: debug
 
 permissions:
   contents: read
@@ -49,7 +44,6 @@ jobs:
     env:
       WEB_ROOT: ${{ vars.BATTLE_WEB_ROOT || 'bound-by-glory' }}
       DEFOLD_VERSION: 1.14.2
-      VARIANT: ${{ inputs.variant || 'debug' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -91,7 +85,7 @@ jobs:
           # One export plays every scenario: the game's battle menu (N) picks the rest.
           node export.cjs --live --scenario meeting --seed 7 --out "$RUNNER_TEMP/braid"
 
-      - name: Build the HTML5 bundle
+      - name: Build the HTML5 bundles
         shell: bash
         env:
           REF: ${{ inputs.ref || github.ref_name }}
@@ -101,18 +95,21 @@ jobs:
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/bob.jar" \
             "https://github.com/defold/defold/releases/download/$DEFOLD_VERSION/bob.jar"
           cd "$RUNNER_TEMP/braid"
-          java -jar "$RUNNER_TEMP/bob.jar" --platform wasm-web --architectures wasm-web \
-            --variant "$VARIANT" build bundle -bo "$RUNNER_TEMP/bundle"
-          site="$(find "$RUNNER_TEMP/bundle" -mindepth 1 -maxdepth 1 -type d | head -1)"
-          test -s "$site/index.html"
-          ls "$site"/*.wasm >/dev/null
-          mv "$site" "$RUNNER_TEMP/site"
-          # Apache serves .wasm as a download without this; the engine wants application/wasm.
-          printf 'AddType application/wasm .wasm\n' > "$RUNNER_TEMP/site/.htaccess"
-          printf '{"ref":"%s","sha":"%s","variant":"%s","builtAt":"%s"}\n' \
-            "$REF" "$SHA" "$VARIANT" \
-            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$RUNNER_TEMP/site/build.json"
-          du -sh "$RUNNER_TEMP/site"
+          # Release to play (engine logging off), then debug (its console logs, for checks) under debug/.
+          for variant in release debug; do
+            rm -rf "$RUNNER_TEMP/bundle"
+            java -jar "$RUNNER_TEMP/bob.jar" --platform wasm-web --architectures wasm-web \
+              --variant "$variant" build bundle -bo "$RUNNER_TEMP/bundle"
+            out="$(find "$RUNNER_TEMP/bundle" -mindepth 1 -maxdepth 1 -type d | head -1)"
+            test -s "$out/index.html"
+            ls "$out"/*.wasm >/dev/null
+            # Apache serves .wasm as a download without this; the engine wants application/wasm.
+            printf 'AddType application/wasm .wasm\n' > "$out/.htaccess"
+            printf '{"ref":"%s","sha":"%s","variant":"%s","builtAt":"%s"}\n' \
+              "$REF" "$SHA" "$variant" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$out/build.json"
+            if [[ $variant == release ]]; then mv "$out" "$RUNNER_TEMP/site"; else mv "$out" "$RUNNER_TEMP/site/debug"; fi
+          done
+          du -sh "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/debug"
 
       - name: Upload to defold/<slug>/
         shell: bash
@@ -138,7 +135,11 @@ jobs:
           mkdir -f -p defold/$SLUG
           cd defold/$SLUG
           lcd $RUNNER_TEMP/site
-          mirror -R --delete --parallel=6 --verbose=1 --exclude '^build\.json\$' --exclude '^\.htaccess\$' . .
+          mirror -R --delete --parallel=6 --verbose=1 --exclude '^build\.json\$' --exclude '^\.htaccess\$' --exclude '^debug/' . .
+          mkdir -f -p debug
+          mirror -R --delete --parallel=6 --verbose=1 --exclude '^build\.json\$' --exclude '^\.htaccess\$' debug debug
+          put debug/.htaccess -o debug/.htaccess
+          put debug/build.json -o debug/build.json
           put .htaccess
           put build.json
           bye
@@ -151,14 +152,20 @@ jobs:
           SHA: ${{ steps.id.outputs.sha }}
         run: |
           set -euo pipefail
-          url="https://test.ivandpopov.com/${WEB_ROOT}/defold/$SLUG/"
-          for i in 1 2 3 4 5; do
-            if curl -fsSL "${url}build.json?t=$(date +%s)" | grep -q "$SHA"; then break; fi
-            [[ $i == 5 ]] && { echo "::error::$url is not serving $SHA"; exit 1; }
-            sleep 10
+          base="https://test.ivandpopov.com/${WEB_ROOT}/defold/$SLUG/"
+          for url in "$base" "${base}debug/"; do
+            for i in 1 2 3 4 5; do
+              if curl -fsSL "${url}build.json?t=$(date +%s)" | grep -q "$SHA"; then break; fi
+              [[ $i == 5 ]] && { echo "::error::$url is not serving $SHA"; exit 1; }
+              sleep 10
+            done
+            curl -fsSL "$url" | grep -qi '<canvas'
+            wasm="$(cd "$RUNNER_TEMP/site" && ls *.wasm | head -1)"
+            type="$(curl -fsSI "$url$wasm" | tr -d '\r' | awk -F': ' 'tolower($1)=="content-type"{print $2}')"
+            echo "$url$wasm is served as: $type"
+            [[ "$type" == application/wasm* ]] || echo "::warning::$url$wasm is not served as application/wasm"
           done
-          curl -fsSL "$url" | grep -qi '<canvas'
-          wasm="$(cd "$RUNNER_TEMP/site" && ls *.wasm | head -1)"
-          type="$(curl -fsSI "$url$wasm" | tr -d '\r' | awk -F': ' 'tolower($1)=="content-type"{print $2}')"
-          echo "$wasm is served as: $type"
-          echo "Braid Defold game ($VARIANT, ${SHA:0:7}): $url" | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            echo "Braid Defold game (${SHA:0:7}): $base"
+            echo "Debug build (console logs): ${base}debug/"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
