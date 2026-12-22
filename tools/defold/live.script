@@ -234,7 +234,7 @@ function init(self)
     end
     fxl.init(meshes, tex, sun_tex)
     ground.art = fxl.art_arrived
-    water.init(msg.url("fxo#mesh"), msg.url("fxr#mesh"))
+    water.init(msg.url("fxo#mesh"), msg.url("fxr#mesh"), msg.url("fxh#mesh"))
     -- The Lab's sound (listen.lua), streamed from the site; O turns it off and on (braid.sound=0: off).
     snd.init(msg.url("#sounds"))
     s.sound_on = s.flag("sound", true) and sys.get_config_string("braid.smoke", "0") ~= "1"

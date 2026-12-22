@@ -761,6 +761,13 @@ function startBattle(options) {
         piers: w.piers.map(p => [p.x, p.hw])
       });
     }
+    // The menu's water, on a map without its own (climate.js shore): north of it.
+    else if (climate.options.water !== 'inland')
+      out.shore = {
+        river: climate.options.water === 'river',
+        winter: climate.options.season === 'winter',
+        size: T.size
+      };
     if (T.scenery && T.scenery.posts) out.ropes = T.scenery.posts;
     if (T.scenery && raining) {
       const view = {
@@ -776,7 +783,7 @@ function startBattle(options) {
         later = at(0.1);
       out.rings = first.map((r, i) => [...r.map(r3), r3(((later[i][4] - r[4] + 1) % 1) * 10)]);
     }
-    return w || out.rings.length || out.ropes.length ? out : null;
+    return w || out.shore || out.rings.length || out.ropes.length ? out : null;
   }
   // A canvas that draws nothing but keeps the transform, for the places of what climate.js would draw.
   function turning() {

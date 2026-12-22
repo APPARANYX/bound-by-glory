@@ -2266,7 +2266,7 @@
     atmosphere,
     district,
     moving,
-    // A water material (0 water, 9 waves, 10 river bed, 11 foam), once its sheet is in.
+    // A water material (0 water, 1 sand, 2 snow, 4 grass, 9 waves, 10 river bed, 11 foam), once its sheet is in.
     waterTexture: k => {
       loadSeasons();
       prepareRoute(false, false);
