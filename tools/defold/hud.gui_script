@@ -57,6 +57,21 @@ function init(self)
     for i=1,MENU_ROWS do self.rows[i]=textnode(232,0,1,pale) end
     self.menu_text={}
     for i=1,6 do self.menu_text[i]=textnode(0,0,1.15,amber) end
+    -- The one line (lab.js playerHud): a part a text node, and the dots between them.
+    self.line={}
+    self.dots={}
+    for i=1,7 do
+        local n=textnode(0,0,1,pale)
+        gui.set_font(n,"hud")
+        self.line[i]=n
+        if i<7 then
+            local d=textnode(0,0,1,color(.94,.78,.43,.45))
+            gui.set_font(d,"hud")
+            gui.set_text(d,"·")
+            self.dots[i]=d
+        end
+    end
+    self.hud_font=gui.get_font_resource("hud")
     -- Map view labels (lab.js: forward posts and each side's pool at its HQ, 9 px monospace).
     self.marks={}
     for i=1,12 do self.marks[i]=textnode(0,0,.62,pale) end
@@ -242,6 +257,83 @@ function on_input(self,id,a)
     return true
 end
 
+-- lab.html .player-hud: #f0c86e on rgba(10,15,12,.6); dim and warn colours; 'on' is underlined.
+local HUD_INK=color(10/255,15/255,12/255,.6)
+local HUD_TEXT=color(240/255,200/255,110/255,1)
+local HUD_DIM=color(240/255,200/255,110/255,.55)
+local HUD_WARN=color(1,154/255,122/255,1)
+local HUD_PX=21 -- the line's text height at full size (the Lab's clamp(9px, 2.4vw, 12px) on its map)
+local HUD_MIN, HUD_TIGHT = 13, 11.5 -- full words shrink to here, the compact forms to here, never below
+local HUD_FONT=28 -- fonts/hud.font size
+local function hudline(self,f)
+    local parts=f.line or {}
+    local n=#self.line
+    -- The width the line may use: the screen, or between the touch stick and Run while he is played.
+    local room=(s.mobile and f.player>0) and 680 or 1000
+    local function lay(short,px,skip)
+        local w,ws=0,{}
+        local gap=px*.45*2+px*.6
+        local shown=0
+        for i=1,n do
+            local p=parts[i]
+            local text=p and ((short and p[4]~="" and p[4]) or p[2]) or ""
+            if skip==i then text="" end
+            gui.set_text(self.line[i],text)
+            gui.set_scale(self.line[i],v(px/HUD_FONT,px/HUD_FONT,1))
+            ws[i]=text~="" and resource.get_text_metrics(self.hud_font,text).width*px/HUD_FONT or 0
+            if text~="" then
+                if shown>0 then w=w+gap end
+                shown=shown+1
+                w=w+ws[i]
+            end
+        end
+        return w,ws,gap
+    end
+    local px,short,skip=HUD_PX,false,nil
+    local w,ws,gap=lay(false,px)
+    while w>room and px>HUD_MIN do px=math.max(HUD_MIN,px-1); w,ws,gap=lay(false,px) end
+    if w>room then
+        short=true
+        px=HUD_PX
+        w,ws,gap=lay(true,px)
+        while w>room and px>HUD_TIGHT do px=math.max(HUD_TIGHT,px-1); w,ws,gap=lay(true,px) end
+        -- Still too long: the stance goes (his body shows it), unless it is a warning.
+        if w>room and parts[3] and not string.find(parts[3][3],"warn") then w,ws,gap=lay(true,px,3) end
+    end
+    local y=s.mobile and f.player>0 and 18 or 20
+    local h=px*1.3
+    box(self,512,y,w+px*.6*2,h+2,HUD_INK)
+    local x=512-w/2
+    local shown=0
+    for _,d in ipairs(self.dots) do gui.set_text(d,"") end
+    for i=1,n do
+        local p=parts[i]
+        local node=self.line[i]
+        if ws[i]>0 then
+            if shown>0 then
+                -- the dot before this part (lab.html: a '·' between shown parts, .45em each side)
+                local d=self.dots[shown]
+                gui.set_text(d,"·")
+                gui.set_scale(d,v(px/HUD_FONT,px/HUD_FONT,1))
+                gui.set_position(d,v(x+px*.45,y,0))
+                x=x+gap
+            end
+            shown=shown+1
+            local cls=p[3]
+            local c=string.find(cls,"warn") and HUD_WARN or HUD_TEXT
+            if string.find(cls,"dim") then c=color(c.x,c.y,c.z,HUD_DIM.w) end
+            gui.set_color(node,c)
+            gui.set_position(node,v(x,y,0))
+            if string.find(cls,"on") and not string.find(cls,"dim") then box(self,x+ws[i]/2,y-px*.62,ws[i],math.max(1,px/12),c) end
+            x=x+ws[i]
+        end
+    end
+end
+local function hideline(self)
+    for _,n in ipairs(self.line) do gui.set_text(n,"") end
+    for _,n in ipairs(self.dots) do gui.set_text(n,"") end
+end
+
 local tips={"CONTROLS (as the Lab)","P / Tab   Play a soldier, then the next   |   V / M   Back to the camera",
 "WASD   Walk   |   Hold Shift run   |   Tap then hold Shift sprint","Mouse   Turn (click to take it, Esc gives it back)",
 "Left   Fire   |   Right   Steady   |   Wheel   Bullet elevation","G  Grenade (mouse up / down: range)   |   C crouch   |   Z prone",
@@ -262,21 +354,22 @@ function update(self,dt)
             box(self,x,y,snow and 3 or 1,snow and 3 or 14,color(.85,.91,1,.56),.24)
         end
     end
-    if not s.menu then
+    -- In his view only the Lab's one line (Ivan, #1040: nothing else over the camera); on the map the
+    -- battle's title band too (lab.html's header: scenario, seed, each side's men) and the keys.
+    local played=f.player>0
+    if not s.menu and not played then
         box(self,512,970,996,88,ink)
-        box(self,512,34,996,40,ink)
         box(self,18,970,4,88,amber)
     end
-    local time=string.format("%02d:%02d",math.floor(f.time/60),math.floor(f.time%60))
-    gui.set_text(self.title,string.format("BRAID    /    %s    %s      US %d     GE %d",s.scenario:upper(),time,f.living[1],f.living[2]))
-    local h=f.hud
-    local status=string.format("OBSERVER     SEED %d     SHOTS %d     BLASTS %d",s.seed,f.shots,f.explosions)
-    if h then status=string.format("%s    %s   AMMO %d   FRAG %d   HP %d   STAMINA %d%%   %s",h.id,h.weapon,h.ammo,h.grenades,h.hp,h.stamina,h.stance:upper()) end
-    gui.set_text(self.status,status)
-    if s.menu then gui.set_text(self.title,""); gui.set_text(self.status,"") end
+    gui.set_text(self.title,(s.menu or played) and "" or
+        string.format("BRAID    /    %s    SEED %d      US %d     GE %d",s.scenario:upper(),s.seed,f.living[1],f.living[2]))
+    gui.set_text(self.status,(s.menu or played) and "" or
+        string.format("SHOTS %d     BLASTS %d          P  Play    Arrows  Pan    Q / E  Zoom    N  New battle    H  Keys",f.shots,f.explosions))
+    if s.menu then hideline(self) else hudline(self,f) end
     local toast=s.toast and socket.gettime()<s.toast_until and s.toast or nil
-    gui.set_text(self.controls,s.menu and "" or toast or (f.player>0 and "WASD  Move    Shift  Run    Mouse  Turn / fire    G  Grenade    V  Camera    H  Controls"
-        or "P  Play a soldier    Arrows  Pan    Q / E  Zoom    N  New battle    Esc  Pause    H  Controls"))
+    gui.set_position(self.controls,v(30,58,0))
+    if toast and not s.menu then box(self,512,58,996,30,ink) end
+    gui.set_text(self.controls,(not s.menu and toast) or "")
     for _,n in ipairs(self.touch) do gui.set_text(n,"") end
     if s.mobile and not s.menu then
         -- The touch player (mobile.js): Play, or in play Exit, the move stick and Run.

@@ -162,6 +162,13 @@ function install(write, tmp, world, q, packed) {
     bundle({ ...world.labOptions, ...world.force, scenario: world.scenario, seed: world.seed }, packed)
   );
   for (const f of ['state.lua', 'actors.lua', 'ground.lua', 'hud.gui', 'hud.gui_script']) write(f, local(f));
+  // The HUD's one line (lab.js playerHud: 600 weight ui-monospace, with ♥ and ◉), as a distance field font.
+  write('fonts/hud.ttf', fs.readFileSync(path.join(__dirname, 'vendor', 'DejaVuSansMono-Bold.ttf')));
+  write(
+    'fonts/hud.font',
+    'font: "/fonts/hud.ttf"\nmaterial: "/builtins/fonts/font-df.material"\nsize: 28\n' +
+      'output_format: TYPE_DISTANCE_FIELD\nextra_characters: "\u2665\u25c9\u00b7"\n'
+  );
   // The muzzle flash (atlas.js flash: a #ffe6a1 spike 0.14 m wide at the muzzle, 0.42 m long), tip up.
   const flash = createCanvas(8, 32),
     g = flash.getContext('2d');

@@ -237,6 +237,96 @@ function startBattle(options) {
     return { m: out, c, f: m && withFog ? fogShade(m, c[0], c[1], withFog) : null };
   }
 
+  /* lab.js updateHud (playerHud, #1040): the one line along the bottom, only what the played man knows. Each
+     part is [full text, its class ('on', 'dim', 'warn', 'warn on', 'warn dim' or ''), compact form]; the game
+     lays it out as hudFitLine does (full words, then the compact forms, then without the stance). */
+  const HUD_ARM = {
+    'M1 Garand': 'Garand',
+    'Thompson M1A1': 'Thompson',
+    'Browning M1919A6': 'M1919',
+    'M1 Carbine': 'Carbine',
+    'Karabiner 98k': 'Kar98k',
+    'Walther P38': 'P38',
+    'M1-pattern rifle': 'rifle',
+    'submachine gun': 'SMG',
+    'light machine gun': 'LMG'
+  };
+  const armOf = m => (m.sidearm ? m.sidearm.w : m.weapon),
+    ammoOf = m => (m.sidearm ? m.sidearm.ammo : m.ammo),
+    armed = m => m.role !== 4 || !!m.sidearm,
+    magOf = m => {
+      const w = armOf(m);
+      return (w && w.magazine) || 8;
+    },
+    hudArm = w => {
+      const label = w && w.label ? String(w.label) : 'rifle';
+      return HUD_ARM[label] || label;
+    };
+  function hudClock(t) {
+    t = Math.max(0, Math.floor(t));
+    return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2);
+  }
+  function hudLine(played, fps) {
+    const part = (text, cls, short) => [text, cls || '', text ? short || text : ''],
+      out = {};
+    out.time = part(hudClock(b.time) + (b.ended ? ' ended' : ''));
+    if (!played) {
+      out.fog = part('map view', 'dim');
+      return out;
+    }
+    const v = ctl.view(),
+      nades = rt.f.grenades ? rt.f.grenades[played.idx] || 0 : 0,
+      readied = !!(v && v.grenade);
+    if (armed(played)) {
+      const w = armOf(played),
+        empty = played.reload > 0 || ammoOf(played) === 0;
+      out.weapon = part(
+        hudArm(w) + ' ' + (played.reload > 0 ? 'reload' : ammoOf(played) + '/' + magOf(played)),
+        readied ? 'dim' : empty ? 'warn on' : 'on'
+      );
+    } else out.weapon = part('unarmed', readied ? 'dim' : 'on');
+    out.grenade = part(
+      played.role === 4 && !nades ? '' : 'gren ' + nades,
+      readied ? 'on' : 'dim',
+      'G' + nades
+    );
+    const stance = !played.alive
+      ? 'dead'
+      : played.downed
+        ? 'down'
+        : played.stance === 'prone'
+          ? 'prone'
+          : played.stance === 'crouch'
+            ? 'crouch'
+            : 'stand';
+    out.stance = part(
+      stance,
+      played.alive && !played.downed ? '' : 'warn',
+      { stand: 'st', crouch: 'cr', prone: 'pr' }[stance] || stance
+    );
+    const hp = played.alive ? Math.max(0, Math.round((100 * played.hp) / (played.maxHp || 100))) : 0,
+      breath = played.stamina == null ? 1 : played.stamina,
+      alert = played.alive && !played.downed;
+    out.breath = part(
+      !alert ? '' : breath <= 0.02 ? 'blown' : 'breath ' + Math.round(100 * breath),
+      breath <= 0.02 ? 'warn' : breath < 0.35 ? 'warn dim' : '',
+      breath <= 0.02 ? 'blown' : 'B' + Math.round(100 * breath)
+    );
+    const bleeding = played.alive && (played.bleedMinor || 0) + (played.bleedMajor || 0) > 0;
+    out.health = part(
+      '♥ ' + hp + (bleeding ? ' bleeding' : ''),
+      hp < 40 || bleeding ? 'warn' : '',
+      '♥' + hp + (bleeding ? '!' : '')
+    );
+    if (fps) {
+      const contacts = rt.beliefs(played.idx).length;
+      out.fog = part(contacts + ' seen', '', '◉' + contacts);
+    } else out.fog = part('map view', 'dim');
+    return out;
+  }
+  // lab.html's order: weapon, grenade, stance, breath, health, fog, time.
+  const HUD_KEYS = ['weapon', 'grenade', 'stance', 'breath', 'health', 'fog', 'time'];
+
   /* Reinforcements (world.js respawn, on in the Lab) add men during the battle: each newcomer gets the next
      number, and the frame tells the game their sides (joined) so its roster grows with them. */
   function joined() {
@@ -342,6 +432,10 @@ function startBattle(options) {
       // Each roof: 0 gone (collapsed), 1 whole, 2 open to the sky (the Lab's 52%); and its damage, which
       // the painter's copy has too once the impacts reach it (the game paints the roof again).
       data.roofs = houses.map(f => [f.collapsed ? 0 : f.exposed ? 2 : 1, f.damageVersion || 0]);
+    }
+    {
+      const parts = hudLine(played, !!m);
+      data.line = HUD_KEYS.map(k => parts[k] || ['', '', '']).map((p, i) => [HUD_KEYS[i], ...p]);
     }
     if (played) {
       const weapon = played.weapon || played.sidearm,
