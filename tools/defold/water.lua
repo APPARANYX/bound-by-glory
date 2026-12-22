@@ -137,9 +137,12 @@ function M.arrived(a, pixels, failed)
                 textures[j.k] = resource.create_texture("/braid/water" .. j.k .. ".texturec", info)
             end
             info.num_mip_maps = nil
+            -- copy_buffer wants the streams named alike: image.load_buffer's (the browser's PNG) is "data",
+            -- braid_ext's "rgba".
+            local stream = pcall(buffer.get_stream, pixels, "data") and hash("data") or hash("rgba")
             local size, level = TOP, 0
             while size >= 1 do
-                local mip = buffer.create(size * size, {{name = hash("rgba"), type = buffer.VALUE_TYPE_UINT8, count = 4}})
+                local mip = buffer.create(size * size, {{name = stream, type = buffer.VALUE_TYPE_UINT8, count = 4}})
                 -- 512 at the left; a smaller one (size px) at 512 across and size up.
                 local from = size == TOP and 0 or size * 2 * TOP + TOP
                 for r = 0, size - 1 do buffer.copy_buffer(mip, r * size, pixels, from + r * 2 * TOP, size) end
