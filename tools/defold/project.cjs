@@ -17,7 +17,9 @@ height = 1024
 
 ${
   live
-    ? '[script]\nshared_state = 1\n\n[sprite]\nmax_count = 4096\n\n[collection]\nmax_instances = 8192\n\n[resource]\nmax_resources = 8192\n\n'
+    ? '[script]\nshared_state = 1\n\n[sprite]\nmax_count = 4096\n\n[collection]\nmax_instances = 8192\n\n[resource]\nmax_resources = 8192\n\n' +
+      '[sound]\nmax_sound_data = 1024\nmax_sound_buffers = 64\nmax_sound_sources = 64\nmax_sound_instances = 256\nmax_component_count = 64\n\n' +
+      '[native_extension]\napp_manifest = /braid.appmanifest\n\n'
     : ''
 }[input]
 game_binding = /controls.input_bindingc
@@ -53,7 +55,8 @@ game_binding = /controls.input_bindingc
             'E',
             'B',
             'ENTER',
-            'ESC'
+            'ESC',
+            'O'
           ].concat(['LBRACKET', 'RBRACKET'])
         : [])
     ]
@@ -280,6 +283,51 @@ function liveScene(write, world) {
     'images { image: "/flash.png" }\nanimations { id: "f" images { image: "/flash.png" } }\n'
   );
   write('man.go', sprite('/blank.atlas'));
+  // A voice (listen.lua sets each clip it plays, streamed from the site): its own sound, a moment of silence.
+  const silence = Buffer.alloc(44 + 2);
+  silence.write('RIFF', 0);
+  silence.writeUInt32LE(36 + 2, 4);
+  silence.write('WAVEfmt ', 8);
+  silence.writeUInt32LE(16, 16);
+  silence.writeUInt16LE(1, 20); // PCM
+  silence.writeUInt16LE(1, 22); // mono
+  silence.writeUInt32LE(48000, 24);
+  silence.writeUInt32LE(96000, 28);
+  silence.writeUInt16LE(2, 32);
+  silence.writeUInt16LE(16, 34);
+  silence.write('data', 36);
+  silence.writeUInt32LE(2, 40);
+  write('silence.wav', silence);
+  write(
+    'sound.go',
+    `embedded_components { id: "sound" type: "sound" data: ${quote('sound: "/silence.wav"\ngroup: "master"\n')} }\n`
+  );
+  /* Ogg Opus (the site's clips are Opus twins of its MP3s) is an optional decoder: every platform's engine
+     links it. */
+  write(
+    'braid.appmanifest',
+    'platforms:\n' +
+      [
+        'x86_64-linux',
+        'arm64-linux',
+        'x86_64-osx',
+        'arm64-osx',
+        'x86_64-win32',
+        'x86-win32',
+        'js-web',
+        'wasm-web',
+        'wasm_pthread-web',
+        'armv7-android',
+        'arm64-android',
+        'arm64-ios',
+        'x86_64-ios'
+      ]
+        .map(
+          p =>
+            `  ${p}:\n    context:\n      symbols: [AudioDecoderOpus, ResourceTypeOpus]\n      libs: [decoder_opus, opus]\n`
+        )
+        .join('')
+  );
   write('flash.go', sprite('/flash.atlas'));
   write('roof.go', sprite('/blank.atlas', '/fx/roof.material'));
   write(
@@ -290,6 +338,8 @@ function liveScene(write, world) {
       `embedded_components { id: "flashes" type: "factory" data: ${quote('prototype: "/flash.go"\n')} }\n` +
       // The painted ground's tiles (ground.lua): one sprite each, with its own texture.
       `embedded_components { id: "tiles" type: "factory" data: ${quote('prototype: "/man.go"\n')} }\n` +
+      // The battle's sound (listen.lua): a voice each, up to audio.js's 48 at once.
+      `embedded_components { id: "sounds" type: "factory" data: ${quote('prototype: "/sound.go"\n')} }\n` +
       // ... and the tops over the men (the 'tops' layer and the roofs).
       `embedded_components { id: "tops" type: "factory" data: ${quote('prototype: "/roof.go"\n')} }\n` +
       // The fog shade's triangles (filled each frame by view.script) and the screen pass's quad.

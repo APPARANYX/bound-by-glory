@@ -5,6 +5,7 @@ local s = require "state"
 local actors = require "actors"
 local ground = require "ground"
 local fxl = require "fx"
+local snd = require "listen" -- (not "sound": the engine's own module has that name)
 local VIEWS = 6 -- render moments the bundle prepares per tick (one a frame at 60 Hz)
 local TICK = 0.1
 -- lab.js playerCamera: he stands 80% of the way down the view, facing up; the view reaches `ahead` metres.
@@ -93,6 +94,7 @@ local function reset(self, options)
     s.scars, s.ruins = s.frame.scars or {}, s.frame.ruins or {}
     s.toast, s.toast_until = nil, 0
     s.fog_before = nil
+    snd.reset()
     fxl.reset()
     fxl.tick(nil)
     self.inflight = false
@@ -127,6 +129,9 @@ function init(self)
     end
     fxl.init(meshes, tex, sun_tex)
     ground.art = fxl.art_arrived
+    -- The Lab's sound (listen.lua), streamed from the site; O turns it off and on (braid.sound=0: off).
+    snd.init(msg.url("#sounds"))
+    s.sound_on = sys.get_config_string("braid.sound", "1") ~= "0" and sys.get_config_string("braid.smoke", "0") ~= "1"
     -- braid.scenario / braid.seed: another of the Lab's battles at the start (checks and screenshots).
     local start = {}
     local want, seed = sys.get_config_string("braid.scenario", ""), sys.get_config_int("braid.seed", w.seed)
@@ -221,7 +226,7 @@ local PRESS = {
 local NAMES = {}
 for k in pairs(PRESS) do NAMES[hash(k)] = k end
 for _, k in ipairs({"W", "A", "S", "D", "LSHIFT", "shoot", "steady", "UP", "DOWN", "LEFT", "RIGHT", "H", "R", "N", "ESC",
-    "wheel_up", "wheel_down", "pad_a", "LBRACKET", "RBRACKET", "pad_l3", "pad_lt", "pad_rt", "pad_lb", "pad_dup", "pad_ddown",
+    "wheel_up", "wheel_down", "O", "pad_a", "LBRACKET", "RBRACKET", "pad_l3", "pad_lt", "pad_rt", "pad_lb", "pad_dup", "pad_ddown",
     "ls_left", "ls_right", "ls_up", "ls_down", "rs_left", "rs_right", "rs_up", "rs_down", "touch"}) do NAMES[hash(k)] = k end
 local ANALOG = {ls_left = 1, ls_right = 1, ls_up = 1, ls_down = 1, rs_left = 1, rs_right = 1, rs_up = 1, rs_down = 1,
     pad_lt = 1, pad_rt = 1}
@@ -251,6 +256,10 @@ function on_input(self, id, a)
         if name == "wheel_up" then self.wheel = self.wheel + 1 elseif name == "wheel_down" then self.wheel = self.wheel - 1 end
         if name == "pad_dup" then self.wheel = self.wheel + 1 elseif name == "pad_ddown" then self.wheel = self.wheel - 1 end
         if name == "H" then s.help = not s.help end
+        if name == "O" then
+            s.sound_on = not s.sound_on
+            s.toast, s.toast_until = s.sound_on and "Sound on" or "Sound off", socket.gettime() + 1.5
+        end
         if name == "ESC" then
             if s.locked then mouse_lock(false) else s.paused = not s.paused end
         end
@@ -335,7 +344,9 @@ local function tick(self)
     end
     clear_input(self)
     -- In the player view the bundle also shapes the fog shade, out to the screen's far corner from his eye.
-    submit(self, {pl = f, fog = s.fps and fog_reach() or 0, view = fx_view()})
+    local L = s.listener or {}
+    submit(self, {pl = f, fog = s.fps and fog_reach() or 0, view = fx_view(),
+        sound = snd.input(s.sound_on, L.x or 0, L.z or 0, L.alt or 100)})
     self.inflight = true
 end
 
@@ -346,6 +357,7 @@ local function advance(self)
     s.fog_before = s.frame.views and s.frame.views[#s.frame.views].f or nil
     s.frame = f
     fxl.tick(f.fx)
+    snd.output(f.sound)
     -- Reinforcements: the newcomers' sides, numbered on from the roster (battle.js joined).
     for _, side in ipairs(f.joined or {}) do s.roster[#s.roster + 1] = {side = side} end
     if f.scars then s.scars, s.ruins = f.scars, f.ruins end
@@ -535,6 +547,9 @@ local function draw(self, alpha)
         return {(s.cx + (co * lx + si * ly) / s.zoom) / s.ppm, (s.cy + (-si * lx + co * ly) / s.zoom) / s.ppm}
     end
     ground.update({world_at(0, 0), world_at(ww, 0), world_at(ww, wh), world_at(0, wh)}, s.ppm * s.zoom * fz)
+    -- lab.js listener(): the screen's centre, raised by 12% of the view's width (listen.lua).
+    local c = world_at(ww / 2, wh / 2)
+    s.listener = {x = c[1], z = c[2], alt = ww / (s.ppm * s.zoom * fz) * .12}
     if ground.ready and not s.ground_shown then
         s.ground_shown = true
         msg.post("map#ground", "disable") -- the export's baked map, shown until the painted one came

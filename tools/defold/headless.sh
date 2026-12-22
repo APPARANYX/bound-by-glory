@@ -12,14 +12,14 @@ import json,sys,re
 y=open(sys.argv[1]).read()
 def names(s,k):
     return json.loads(re.search(k+r':\s*(\[[^\]]+\])',s).group(1))
-symbols=names(y,'symbols')+['LuaDebugger','ProfilerRemotery','GraphicsAdapterNull','BraidSim']
+symbols=names(y,'symbols')+['LuaDebugger','ProfilerRemotery','GraphicsAdapterNull','AudioDecoderOpus','ResourceTypeOpus','BraidSim']
 with open(sys.argv[2]+'/main.cpp','w') as out:
     for sym in symbols: print('extern "C" void '+sym+'();',file=out)
     print('extern "C" void dmExportedSymbols(){' + ''.join(s+'();' for s in symbols)+'}',file=out)
     print('extern int engine_main(int,char**); int main(int n,char** v){return engine_main(n,v);}',file=out)
 libs=names(y.split('\n  linux:')[1],'engineLibs')
 libs=[l for l in libs if l not in ('glfw3','graphics_vulkan','platform_vulkan','hid')]
-libs += ['graphics_null','platform_null','hid_null']
+libs += ['graphics_null','platform_null','hid_null','decoder_opus','opus']
 open(sys.argv[2]+'/libs','w').write(' '.join('-l'+l for l in libs))
 PY
 [ -f "$q/lib/x86_64-linux/libbraidqjs.a" ]

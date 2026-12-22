@@ -11,9 +11,8 @@
 // impacts, replayed in order (terrain.impact is deterministic), inside the paint requests.
 #define DLIB_LOG_DOMAIN "BraidSim"
 // The browser build runs the bundle in the page's own JS (live.script, html5.run): nothing here for it.
-#include <dmsdk/sdk.h>
-#if !defined(DM_PLATFORM_HTML5)
 #include <dmsdk/extension/extension.hpp>
+#if !defined(DM_PLATFORM_HTML5)
 #include <dmsdk/dlib/thread.h>
 #include <dmsdk/dlib/mutex.h>
 #include <dmsdk/dlib/condition_variable.h>
@@ -444,7 +443,6 @@ ExtensionResult Register(HExtension ext) {
 DM_DECLARE_EXTENSION(BraidSim, Register, 0);
 
 #else
-#include <dmsdk/extension/extension.hpp>
 // The engine still links the extension by name: one that does nothing.
 static ExtensionResult RegisterNothing(HExtension) { return EXTENSION_RESULT_OK; }
 DM_DECLARE_EXTENSION(BraidSim, RegisterNothing, 0);

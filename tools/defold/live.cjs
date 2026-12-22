@@ -77,6 +77,11 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
           .join('\n') +
         '\n'
       : 'const SHEETS=null;\n') +
+    // The Lab's sound (audio.js) on a Web Audio of the game's (sound.js), with its own fetch for the clips.
+    local('sound.js') +
+    '\nconst __sound=createSoundHost();\n(function(window,fetch,performance){\n' +
+    local('../../braid/audio.js') +
+    '\n})(__sound.window,__sound.fetch,undefined);\n' +
     local('player.js') +
     labMemory() +
     local('battle.js') +
@@ -314,7 +319,15 @@ function install(write, tmp, world, q, packed) {
       world.terrainSheets
     )
   );
-  for (const f of ['state.lua', 'actors.lua', 'ground.lua', 'fx.lua', 'hud.gui', 'hud.gui_script'])
+  for (const f of [
+    'state.lua',
+    'actors.lua',
+    'ground.lua',
+    'fx.lua',
+    'listen.lua',
+    'hud.gui',
+    'hud.gui_script'
+  ])
     write(f, local(f));
   // The HUD's one line (lab.js playerHud: 600 weight ui-monospace, with ♥ and ◉), as a distance field font.
   write('fonts/hud.ttf', fs.readFileSync(path.join(__dirname, 'vendor', 'DejaVuSansMono-Bold.ttf')));
