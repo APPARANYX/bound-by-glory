@@ -326,6 +326,23 @@ function M.frame(f)
     end
 end
 
+-- How much of a point (metres) the roofs over it hide, 0 to 1: the HUD's map labels (hud.gui_script) go
+-- under the roofs, as in the Lab, which draws its roofs after them.
+function M.roof_cover(x, z)
+    local most = 0
+    for k, r in pairs(roofs or {}) do
+        local hs = houses[k]
+        if hs and r.shown then
+            local dx, dz = x - hs[1], z - hs[2]
+            local c, n = math.cos(hs[3]), math.sin(hs[3])
+            if math.abs(dx * c + dz * n) <= hs[4] and math.abs(dz * c - dx * n) <= hs[5] then
+                most = math.max(most, r.tint or 1)
+            end
+        end
+    end
+    return most
+end
+
 -- lab.js drawBuildingTops' roofs: each house's in view, painted at the view's level (at most ROOF_PX
 -- across), fading to 14% while anyone is inside (the Lab's 0.85 a 60th of a second), 52% if open.
 roofs_update = function(quad, dev)

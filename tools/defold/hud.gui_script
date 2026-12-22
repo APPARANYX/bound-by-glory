@@ -1,5 +1,6 @@
 local s=require "state"
 local fx=require "fx"
+local ground=require "ground"
 local perf=require "perf"
 local v=vmath.vector3
 local color=vmath.vector4
@@ -45,6 +46,7 @@ local function textnode(x,y,scale,c)
 end
 
 function init(self)
+    self.labels_under=s.flag("labelsUnder",true)
     self.pool={}
     self.fog=gui.new_box_node(v(),v(1,1,0))
     assert(gui.new_texture("sight",24,24,"rgba",string.rep(string.char(0),2304)))
@@ -111,10 +113,16 @@ local function world(self,f)
         gui.set_position(n,v(x+7,y,0))
         gui.set_color(n,c)
     end
+    -- A label's colour under the roofs (ground.lua): gone below a closed one, showing through as it fades.
+    -- ?labelsUnder=0: over them, as before.
+    local function under(c,x,z)
+        if not self.labels_under then return c end
+        return color(c.x,c.y,c.z,c.w*(1-ground.roof_cover(x,z)))
+    end
     for _,p in ipairs(f.posts or {}) do
         local x,y=pos(p[2],p[3])
         if inside(x,y) then
-            local c=p[4]==0 and blue or red
+            local c=under(p[4]==0 and blue or red,p[2],p[3])
             if p[5] then box(self,x,y,8,8,c)
             else
                 box(self,x,y-4,8,2,c) box(self,x,y+4,8,2,c) box(self,x-4,y,2,8,c) box(self,x+4,y,2,8,c)
@@ -125,14 +133,14 @@ local function world(self,f)
     for _,q in ipairs(f.pools or {}) do
         local x,y=pos(q[1],q[2])
         if inside(x,y) then
-            note("pool "..q[4]..(q[5]>=0 and (", squad in "..q[5].." s") or ""),x,y,q[3]==0 and blue or red)
+            note("pool "..q[4]..(q[5]>=0 and (", squad in "..q[5].." s") or ""),x,y,under(q[3]==0 and blue or red,q[1],q[2]))
         end
     end
     -- lab.js: each objective's id (bold 13 px) beside its ring (fx.lua draws the ring), and who holds it.
     for _,o in ipairs(fx.labels()) do
         local x,y=pos(o[2],o[3])
         if inside(x,y) then
-            local c=hex(o[4])
+            local c=under(hex(o[4]),o[2],o[3])
             if mark<#self.marks then
                 mark=mark+1
                 local n=self.marks[mark]
