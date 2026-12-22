@@ -165,7 +165,9 @@ function fx(write, quote) {
   write(
     'fx/braid.render',
     'script: "/fx/braid.render_script"\n' +
-      ['down', 'fill'].map(m => `materials { name: "${m}" material: "/fx/${m}.material" }\n`).join('')
+      ['down', 'fill', 'shade']
+        .map(m => `materials { name: "${m}" material: "/fx/${m}.material" }\n`)
+        .join('')
   );
   const sampler = name =>
     `samplers { name: "${name}" wrap_u: WRAP_MODE_CLAMP_TO_EDGE wrap_v: WRAP_MODE_CLAMP_TO_EDGE filter_min: FILTER_MODE_MIN_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n`;
@@ -183,7 +185,16 @@ function fx(write, quote) {
     quadMaterial(
       'post',
       'composite.fp',
-      ['u_view', 'u_eye', 'u_cone', 'u_w2a', 'u_w2b', 'u_dug', 'u_dug2'].map(user).join('') +
+      ['u_view', 'u_eye', 'u_cone', 'u_w2a', 'u_w2b', 'u_dug', 'u_dug2', 'u_film'].map(user).join('') +
+        ['scene', 'small'].map(sampler).join('')
+    )
+  );
+  write(
+    'fx/shade.material',
+    quadMaterial(
+      'shade',
+      'shade.fp',
+      ['u_view', 'u_eye', 'u_w2a', 'u_w2b'].map(user).join('') +
         ['scene', 'small', 'mask'].map(sampler).join('')
     )
   );
@@ -194,12 +205,19 @@ function fx(write, quote) {
   );
   /* The battle's effects (fx.lua): among the tiles and men (tag tile), over the tops (roof, premultiplied as
      that pass blends) and added light (fxadd, the canvas's 'lighter'). */
-  const fxMaterial = (name, tag, fp) =>
+  const fxMaterial = (name, tag, fp, wrap = 'CLAMP_TO_EDGE') =>
     `name: "${name}"\ntags: "${tag}"\nvertex_program: "/fx/fx.vp"\nfragment_program: "/fx/${fp}"\nvertex_space: VERTEX_SPACE_WORLD\nvertex_constants { name: "view_proj" type: CONSTANT_TYPE_VIEWPROJ }\n` +
-    `samplers { name: "atlas" wrap_u: WRAP_MODE_CLAMP_TO_EDGE wrap_v: WRAP_MODE_CLAMP_TO_EDGE filter_min: FILTER_MODE_MIN_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n`;
+    `samplers { name: "atlas" wrap_u: WRAP_MODE_${wrap} wrap_v: WRAP_MODE_${wrap} filter_min: FILTER_MODE_MIN_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n`;
   write('fx/fxtile.material', fxMaterial('fxtile', 'tile', 'fx.fp'));
   write('fx/fxroof.material', fxMaterial('fxroof', 'roof', 'fx.fp'));
   write('fx/fxadd.material', fxMaterial('fxadd', 'fxadd', 'fx.fp'));
+  /* The sky (lab.js after the tops, in its order; the render's sky passes, over the fog shade and under the
+     focus cone): daylight's light map repeated over the map, the air, the screen's atmosphere (window px),
+     the lights over it. */
+  write('fx/fxsun.material', fxMaterial('fxsun', 'sky', 'fx.fp', 'REPEAT'));
+  write('fx/fxsky.material', fxMaterial('fxsky', 'sky', 'fx.fp'));
+  write('fx/fxscreen.material', fxMaterial('fxscreen', 'screen', 'fx.fp'));
+  write('fx/fxsky2.material', fxMaterial('fxsky2', 'sky2', 'fx.fp'));
   for (const [id] of FX_MESHES) {
     write(
       `fx/${id}.buffer`,
@@ -236,7 +254,11 @@ const FX_MESHES = [
   ['fxm', 'fxtile', 0.17], // the marks over the men (per frame)
   ['fxw', 'fxroof', 0.35], // over the tops: wall strikes, flying debris
   ['fxa', 'fxadd', 0], // added light, each tick
-  ['fxt', 'fxadd', 0] // the tracers (per frame)
+  ['fxt', 'fxadd', 0], // the tracers (per frame)
+  ['fxd', 'fxsun', 0.1], // daylight's cloud shadows (per frame)
+  ['fxx', 'fxsky', 0.2], // birds, chimney smoke, the fountain, pollen (climate.js air)
+  ['fxk', 'fxscreen', 0, true], // the atmosphere, in window px (per frame; not under the view)
+  ['fxy', 'fxsky2', 0] // lit window panes, harbour lights
 ];
 
 function liveScene(write, world) {
@@ -295,7 +317,9 @@ instances {
   position { x: 512 y: 512 z: 0 }
   rotation { x: 0 y: 0 z: 0 w: 1 }
   children: "map"
-${FX_MESHES.map(([id]) => `  children: "${id}"`).join('\n')}
+${FX_MESHES.filter(m => !m[3])
+  .map(([id]) => `  children: "${id}"`)
+  .join('\n')}
 }
 ${FX_MESHES.map(
   ([id, , z]) => `instances {

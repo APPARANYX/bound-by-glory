@@ -63,7 +63,9 @@ local function reset(self, options)
     -- climate.js's detail: the Lab's phone detail on a phone, as its 'auto' gives it there.
     local opts = {}
     for k, v in pairs(options) do opts[k] = v end
+    -- The scenery chosen in the battle menu (climate.js's season, light, weather, water, film, life).
     opts.scenery = {detail = s.mobile and "mobile" or "full"}
+    for k, v in pairs(options.scenery or {}) do opts.scenery[k] = v end
     opts = json.encode(opts)
     if braid_sim then braid_sim.start(js, opts)
     elseif html5 then html5.run("window.__braid = (" .. js .. ")(" .. json.encode(opts) .. ");void 0")
@@ -75,6 +77,7 @@ local function reset(self, options)
     s.frame = collect(self, true)
     local setup = s.frame.setup
     s.scenario, s.seed, s.ppm = setup.scenario, setup.seed, SIZE / setup.size
+    s.size, s.climate = setup.size, setup.climate
     s.roster = {}
     for i, side in ipairs(setup.sides) do s.roster[i] = {side = side} end
     ground.reset(setup.size, s.ppm)
@@ -101,6 +104,7 @@ function init(self)
     local w = json.decode(sys.load_resource("/data/world.json"))
     s.exported = {scenario = w.scenario, seed = w.seed}
     s.scenarios = w.scenarios
+    s.climate_choices = w.climate
     actors.init(go.get_id(), msg.url("#men"), msg.url("#flashes"), s.mobile)
     ground.init(go.get_id(), msg.url("#tiles"), msg.url("#tops"), s.mobile)
     if braid_sim then ground.give = give_sheets end
@@ -108,9 +112,15 @@ function init(self)
     local atlas = image.load_buffer(sys.load_resource("/data/fx.png"), {premultiply_alpha = false, flip_vertically = true})
     local tex = resource.create_texture("/braid/fx_atlas.texturec", {type = graphics.TEXTURE_TYPE_2D,
         width = atlas.width, height = atlas.height, format = graphics.TEXTURE_FORMAT_RGBA}, atlas.buffer)
+    -- lab.js daylight's light map (export.cjs daylightTile), repeated over the map.
+    local sun = image.load_buffer(sys.load_resource("/data/sun.png"), {premultiply_alpha = false, flip_vertically = true})
+    local sun_tex = resource.create_texture("/braid/sun.texturec", {type = graphics.TEXTURE_TYPE_2D,
+        width = sun.width, height = sun.height, format = graphics.TEXTURE_FORMAT_RGBA}, sun.buffer)
     local meshes = {}
-    for _, k in ipairs({"u", "e", "p", "s", "m", "w", "a", "t"}) do meshes[k] = msg.url("fx" .. k .. "#mesh") end
-    fxl.init(meshes, tex)
+    for _, k in ipairs({"u", "e", "p", "s", "m", "w", "a", "t", "d", "x", "k", "y"}) do
+        meshes[k] = msg.url("fx" .. k .. "#mesh")
+    end
+    fxl.init(meshes, tex, sun_tex)
     -- braid.scenario / braid.seed: another of the Lab's battles at the start (checks and screenshots).
     local start = {}
     local want, seed = sys.get_config_string("braid.scenario", ""), sys.get_config_int("braid.seed", w.seed)
@@ -121,6 +131,12 @@ function init(self)
         end
     end
     if start.scenario or seed ~= w.seed then start.seed = seed end
+    -- braid.scenery=light=night,weather=rain: climate.js's choices at the start (checks and screenshots).
+    for k, v in sys.get_config_string("braid.scenery", ""):gmatch("(%w+)=(%w+)") do
+        start.scenery = start.scenery or {}
+        start.scenery[k] = v
+    end
+    if start.scenery and not start.seed then start.seed = seed end
     reset(self, start)
     self.smoke = sys.get_config_string("braid.smoke", "0") == "1"
     -- braid.play=1 takes over a US soldier at the start (screenshot and test runs).
@@ -145,7 +161,9 @@ local function open_menu(self)
     if s.locked then mouse_lock(false) end
     local i = 1
     for k, sc in ipairs(s.scenarios or {}) do if sc.id == s.scenario then i = k end end
-    s.menu, s.help = {i = i, seed = s.seed, at = socket.gettime()}, false
+    local scenery = {}
+    for k, v in pairs(s.options and s.options.scenery or {}) do scenery[k] = v end
+    s.menu, s.help = {i = i, seed = s.seed, at = socket.gettime(), scenery = scenery}, false
     clear_input(self)
     self.keys = {}
 end
@@ -384,11 +402,12 @@ local function fog_at(alpha)
     return views[#views].f
 end
 
--- lab.js's player view looks for the render script (fx/composite.fp), in window pixels.
-local OFF = {on = false}
+-- lab.js's player view looks for the render script (fx/shade.fp, fx/composite.fp), in window pixels; in both
+-- views climate.js's film (fx.lua).
 local function send_fx(alpha, anchor)
+    local film = fxl.film(s.frame.time + alpha * TICK)
     if not s.fps then
-        msg.post("@render:", "braid_fx", OFF)
+        msg.post("@render:", "braid_fx", {on = false, film = film})
         return
     end
     local fog = fog_at(alpha)
@@ -418,7 +437,8 @@ local function send_fx(alpha, anchor)
         w2a = vmath.vector4(k * co, k * si, -k * si, k * co),
         w2b = vmath.vector4(bx, bz, fog and 1 or 0, feather * 1.55 * fz),
         dug = d and vmath.vector4(d[1], d[2], d[3], d[4]) or vmath.vector4(),
-        dug2 = d and vmath.vector4(d[5] or 0, d[6] or 0, feather / vp, 0) or vmath.vector4(0, 0, 1, 0)
+        dug2 = d and vmath.vector4(d[5] or 0, d[6] or 0, feather / vp, 0) or vmath.vector4(0, 0, 1, 0),
+        film = film
     })
 end
 
@@ -451,6 +471,7 @@ local function draw(self, alpha)
     go.set_position(anchor - c * s.zoom)
     -- The tracers in flight and the marks over the men, at the battle time drawn (lab.js sceneryTime).
     fxl.frame(s.frame.time + alpha * TICK)
+    fxl.sky(s.frame.time + alpha * TICK)
     send_fx(alpha, anchor)
     -- The ground's tiles for what the screen shows (its corners in world metres), at its px a metre.
     local ww, wh, fz, ox, oy = window_fit()

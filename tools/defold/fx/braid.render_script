@@ -1,7 +1,9 @@
--- The live BRAID battle's render: the world (fixed-fit to 1024 x 1024 like the default render), then, in the
--- player view, lab.js's looks over it as one screen pass (fx/composite.fp): the fog shade from a mask the
--- shade's triangles fill by winding (the Lab's nonzero fill, in the stencil), the hole he is down in and the
--- blurred, greying ground outside his focus cone. Then the HUD. view.script sends "braid_fx" every frame.
+-- The live BRAID battle's render, in lab.js drawFrame's order: the world (fixed-fit to 1024 x 1024 like the
+-- default render) and its tops; in the player view the fog shade over it (fx/shade.fp, from a mask the shade's
+-- triangles fill by winding: the Lab's nonzero fill, in the stencil); the sky (daylight, the air, the
+-- atmosphere in window px, the lights over it); then one screen pass (fx/composite.fp): climate.js's film,
+-- the hole he is down in and the blurred, greying world outside his focus cone. Then the HUD. view.script
+-- sends "braid_fx" every frame.
 local SIZE = 1024
 
 local function target(name, w, h, stencil)
@@ -28,6 +30,9 @@ function init(self)
     self.fogp = render.predicate({"fogp"})
     self.fogt = render.predicate({"fogt"})
     self.quad = render.predicate({"post"})
+    self.sky = render.predicate({"sky"})
+    self.screen = render.predicate({"screen"})
+    self.sky2 = render.predicate({"sky2"})
     self.cb = render.constant_buffer()
     self.fill = render.constant_buffer()
     self.fx = {on = false}
@@ -43,10 +48,12 @@ local function sizes(self)
     local qw, qh = math.max(1, math.ceil(w / 4)), math.max(1, math.ceil(h / 4))
     if not self.scene then
         self.scene = target("scene", w, h)
+        self.shaded = target("shaded", w, h)
         self.small = target("small", qw, qh)
         self.mask = target("mask", qw, qh, true)
     else
         render.set_render_target_size(self.scene, w, h)
+        render.set_render_target_size(self.shaded, w, h)
         render.set_render_target_size(self.small, qw, qh)
         render.set_render_target_size(self.mask, qw, qh)
     end
@@ -87,6 +94,17 @@ local function fill_counted(self, value)
     render.disable_state(graphics.STATE_STENCIL_TEST)
 end
 
+-- A quarter-size copy of a target (lab.js sceneLow), into self.small.
+local function quarter(self, from)
+    render.set_render_target(self.small)
+    render.set_viewport(0, 0, math.ceil(self.w / 4), math.ceil(self.h / 4))
+    render.enable_texture("scene", from, graphics.BUFFER_TYPE_COLOR0_BIT)
+    render.enable_material("down")
+    render.draw(self.quad)
+    render.disable_material()
+    render.disable_texture("scene")
+end
+
 function update(self)
     sizes(self)
     local w, h = self.w, self.h
@@ -122,15 +140,16 @@ function update(self)
     render.disable_state(graphics.STATE_BLEND)
 
     local fx = self.fx
+    local cb = self.cb
+    cb.u_view = vmath.vector4(w, h, socket.gettime() % 3600, fx.on and 1 or 0)
     if fx.on then
-        -- The quarter-size scene for the blurs.
-        render.set_render_target(self.small)
-        render.set_viewport(0, 0, math.ceil(w / 4), math.ceil(h / 4))
-        render.enable_texture("scene", self.scene, graphics.BUFFER_TYPE_COLOR0_BIT)
-        render.enable_material("down")
-        render.draw(self.quad)
-        render.disable_material()
-        render.disable_texture("scene")
+        cb.u_eye, cb.u_cone, cb.u_w2a, cb.u_w2b = fx.eye, fx.cone, fx.w2a, fx.w2b
+        cb.u_dug, cb.u_dug2 = fx.dug, fx.dug2
+    end
+    cb.u_film = fx.film or vmath.vector4(0, 0, 0, 1)
+    local top = self.scene
+    if fx.on then
+        quarter(self, self.scene)
 
         -- The fog shade's mask (lab.js drawFogShade): in a room all is dark but what he sees (v); the
         -- shadows and shades less the rooms he sees into (p), by winding; the short shades fade (t).
@@ -152,25 +171,51 @@ function update(self)
         render.set_blend_func(graphics.BLEND_FACTOR_ONE, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
         render.draw(self.fogt)
         render.disable_state(graphics.STATE_BLEND)
+
+        -- The world with the fog shade over it (its tops left out).
+        render.set_render_target(self.shaded)
+        render.set_viewport(0, 0, w, h)
+        render.enable_texture("scene", self.scene, graphics.BUFFER_TYPE_COLOR0_BIT)
+        render.enable_texture("small", self.small, graphics.BUFFER_TYPE_COLOR0_BIT)
+        render.enable_texture("mask", self.mask, graphics.BUFFER_TYPE_COLOR0_BIT)
+        render.enable_material("shade")
+        render.draw(self.quad, {constants = cb})
+        render.disable_material()
+        render.disable_texture("scene")
+        render.disable_texture("small")
+        render.disable_texture("mask")
+        top = self.shaded
     end
 
-    -- On screen: the world, with the player view's looks.
+    -- The sky, over it all (fx.lua): daylight and the air, the atmosphere (window px, y down), the lights.
+    render.set_render_target(top)
+    render.set_viewport(0, 0, w, h)
+    render.set_color_mask(true, true, true, false)
+    render.enable_state(graphics.STATE_BLEND)
+    render.set_blend_func(graphics.BLEND_FACTOR_ONE, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+    render.set_view(identity)
+    render.set_projection(proj)
+    render.draw(self.sky, world)
+    local px = vmath.matrix4_orthographic(0, w, h, 0, -1, 1)
+    render.set_projection(px)
+    render.draw(self.screen, {frustum = px})
+    render.set_projection(proj)
+    render.draw(self.sky2, world)
+    render.disable_state(graphics.STATE_BLEND)
+    render.set_color_mask(true, true, true, true)
+
+    -- The blurs' quarter-size copy of all that, for the cone.
+    if fx.on then quarter(self, top) end
+
+    -- On screen: the film, the hole he is down in and the focus cone.
     render.set_render_target(render.RENDER_TARGET_DEFAULT)
     render.set_viewport(0, 0, w, h)
     render.clear(self.clear)
-    local cb = self.cb
-    cb.u_view = vmath.vector4(w, h, socket.gettime() % 3600, fx.on and 1 or 0)
-    if fx.on then
-        cb.u_eye, cb.u_cone, cb.u_w2a, cb.u_w2b = fx.eye, fx.cone, fx.w2a, fx.w2b
-        cb.u_dug, cb.u_dug2 = fx.dug, fx.dug2
-    end
-    render.enable_texture("scene", self.scene, graphics.BUFFER_TYPE_COLOR0_BIT)
+    render.enable_texture("scene", top, graphics.BUFFER_TYPE_COLOR0_BIT)
     render.enable_texture("small", self.small, graphics.BUFFER_TYPE_COLOR0_BIT)
-    render.enable_texture("mask", self.mask, graphics.BUFFER_TYPE_COLOR0_BIT)
     render.draw(self.quad, {constants = cb})
     render.disable_texture("scene")
     render.disable_texture("small")
-    render.disable_texture("mask")
 
     -- The HUD (the default render's GUI pass).
     render.set_view(identity)

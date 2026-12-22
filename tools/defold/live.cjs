@@ -13,6 +13,7 @@ function bundle(opts, { sheets, atlases } = {}) {
     'tactics/post/tactics',
     'tactics',
     'climate',
+    'field-traces',
     'terrain-art',
     'terrain',
     'countryside',
@@ -50,7 +51,7 @@ function bundle(opts, { sheets, atlases } = {}) {
           (f === 'climate' ? '\n;const BraidClimate=globalThis.BraidClimate;' : '')
       )
       .join('\n;\n') +
-    '\n;const BraidWorld=globalThis.BraidWorld,BraidPresentation=globalThis.BraidPresentation,BraidAtlas=globalThis.BraidAtlas,BraidRunGesture=globalThis.BraidRunGesture,BraidFog=globalThis.BraidFog,BraidWeapons=globalThis.BraidWeapons;\n' +
+    '\n;const BraidWorld=globalThis.BraidWorld,BraidPresentation=globalThis.BraidPresentation,BraidAtlas=globalThis.BraidAtlas,BraidRunGesture=globalThis.BraidRunGesture,BraidFog=globalThis.BraidFog,BraidWeapons=globalThis.BraidWeapons,BraidFieldTraces=globalThis.BraidFieldTraces;\n' +
     // The battle's effects (fx.js) on the Lab's combat art, whose decal sheet is the fx atlas's (there at once).
     local('fx.js') +
     '\n;(function(Image){\n' +
@@ -163,8 +164,9 @@ async function pack(write, world, all, scale = 0.5) {
 
 /* The fx atlas (fx.js FX_ATLAS, 1744 square): combat-art.js's decals (1024 square) top left, terrain-art.js's
    damage fragments (720 square) under them and beside those the same regraded for winter by climate.js's own
-   seasonalProps (as terrain-art.js does in the Ardennes), and a white block (x 1024 on, y 0-1023) for flat
-   colour. */
+   seasonalProps (as terrain-art.js does in the Ardennes), climate.js's hazes (its atmosphere's own, for mist
+   and for its other weathers: 320 x 160 each, top right) and a white block (the rest of x 1024 on, y 0-1023)
+   for flat colour. */
 async function fxAtlas() {
   const vm = require('node:vm');
   const root = path.join(__dirname, '../../braid');
@@ -178,6 +180,17 @@ async function fxAtlas() {
     URLSearchParams
   };
   vm.runInNewContext(fs.readFileSync(path.join(root, 'climate.js'), 'utf8'), context);
+  // climate.js atmosphere's haze, as it hands it to the Lab's GPU painters (its 9th argument).
+  const haze = weather => {
+    const c = { document: context.document, location: { search: '?terrainArt=normandy&weather=' + weather } };
+    c.URLSearchParams = URLSearchParams;
+    vm.runInNewContext(fs.readFileSync(path.join(root, 'climate.js'), 'utf8'), c);
+    let fog = null;
+    const painters = { atmosphere: (...a) => (fog = a[8]), weather() {} };
+    c.BraidClimate.atmosphere({ painters }, 320, 160, 0, 1);
+    if (!fog || fog.width !== 320 || fog.height !== 160) throw Error('Unexpected climate.js haze');
+    return fog;
+  };
   const atlas = createCanvas(1744, 1744),
     g = atlas.getContext('2d');
   g.drawImage(decals, 0, 0);
@@ -185,6 +198,9 @@ async function fxAtlas() {
   g.drawImage(context.BraidClimate.seasonalProps(damage, false), 720, 1024);
   g.fillStyle = '#fff';
   g.fillRect(1024, 0, 720, 1024);
+  g.clearRect(1024, 0, 320, 320);
+  g.drawImage(haze('mist'), 1024, 0);
+  g.drawImage(haze('storm'), 1024, 160);
   return atlas.toBuffer('image/png');
 }
 

@@ -14,10 +14,18 @@
    launchTracer makes here. */
 
 /* The fx atlas (live.cjs fxAtlas): the combat decals (1024 square) at the top, the damage fragments (720
-   square) under them, the same fragments regraded for winter beside those, and a white block for flat colour.
-   The game loads it bottom-up (flip_vertically), so v counts up from the image's last row. */
-const FX_ATLAS = { w: 1024 + 720, h: 1024 + 720, decals: [0, 0], damage: [0, 1024], winter: [720, 1024] };
-FX_ATLAS.white = [1024 + 360, 512]; // the white block: x 1024-1743, y 0-1023
+   square) under them, the same fragments regraded for winter beside those, climate.js's two hazes (320 x 160:
+   its mist's, its other weathers') and a white block for flat colour. The game loads it bottom-up
+   (flip_vertically), so v counts up from the image's last row. */
+const FX_ATLAS = {
+  w: 1024 + 720,
+  h: 1024 + 720,
+  decals: [0, 0],
+  damage: [0, 1024],
+  winter: [720, 1024],
+  haze: { mist: [1024, 0], other: [1024, 160] }
+};
+FX_ATLAS.white = [1024 + 360, 512]; // the white block: x 1024-1743, y 320-1023 and x 1344 on above
 
 function fxColor(css) {
   if (typeof css !== 'string') return [0, 0, 0, 1];
@@ -42,7 +50,7 @@ function fxColor(css) {
    paths of lines, arcs, ellipses and rects (convex, as these are), fills and strokes in a colour or a linear
    or radial gradient, fillRect / strokeRect, and drawImage from the atlas's sheets. */
 function createRecorder() {
-  const lists = { u: [], e: [], s: [], w: [], a: [] };
+  const lists = { u: [], e: [], s: [], w: [], a: [], x: [], y: [] };
   let layer = 'u',
     st = { m: [1, 0, 0, 1, 0, 0], alpha: 1, op: 'source-over', fill: '#000', stroke: '#000', lw: 1 };
   const stack = [];
@@ -127,6 +135,7 @@ function createRecorder() {
         for (const p of [poly[0], poly[i], poly[i + 1]]) vert(list, p, WHITE, c);
       return;
     }
+    if (style.type === 'linear') return linearPoly(poly, style, list);
     let cx = 0,
       cy = 0;
     for (const p of poly) {
@@ -168,6 +177,47 @@ function createRecorder() {
         else for (const v of [a0, a1, b1, a0, b1, b0]) vert(list, v, WHITE, paintAt(style, v));
         f0 = f;
       }
+    }
+  }
+  /* A convex polygon in a linear gradient, exactly: cut into bands at the stops (between two the colour is
+     linear in the plane, as the triangles' own), each filled as a fan. */
+  function linearPoly(poly, style, list) {
+    const m = st.m,
+      det = m[0] * m[3] - m[1] * m[2] || 1,
+      dx = style.x1 - style.x0,
+      dy = style.y1 - style.y0,
+      L = dx * dx + dy * dy || 1;
+    // The gradient's t at a screen point, through the user space it is in (affine, so linear in the plane).
+    const tAt = q => {
+      const px = q[0] - m[4],
+        py = q[1] - m[5],
+        x = (m[3] * px - m[2] * py) / det,
+        y = (-m[1] * px + m[0] * py) / det;
+      return ((x - style.x0) * dx + (y - style.y0) * dy) / L;
+    };
+    const cuts = [-Infinity, ...style.stops.map(s => s[0]), Infinity];
+    const clip = (pts, keep) => {
+      const res = [];
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i],
+          b = pts[(i + 1) % pts.length],
+          ka = keep(a),
+          kb = keep(b);
+        if (ka >= 0) res.push(a);
+        if (ka >= 0 !== kb >= 0) {
+          const f = ka / (ka - kb);
+          res.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+        }
+      }
+      return res;
+    };
+    for (let i = 0; i + 1 < cuts.length; i++) {
+      let band = poly;
+      if (cuts[i] > -Infinity) band = clip(band, q => tAt(q) - cuts[i]);
+      if (cuts[i + 1] < Infinity && band.length) band = clip(band, q => cuts[i + 1] - tAt(q));
+      if (band.length < 3) continue;
+      for (let k = 1; k + 1 < band.length; k++)
+        for (const q of [band[0], band[k], band[k + 1]]) vert(list, q, WHITE, paintAt(style, q));
     }
   }
   function strokePoly(poly, closed, style) {
@@ -372,6 +422,24 @@ function createRecorder() {
     closePath() {
       if (cur) cur.closed = true;
     },
+    quadraticCurveTo(qx, qy, x, y) {
+      if (!cur) g.moveTo(qx, qy);
+      cur.ell = null;
+      // The control and end points in user space; the start is the last point, back from the screen.
+      const m = st.m,
+        det = m[0] * m[3] - m[1] * m[2] || 1,
+        last = cur.pts[cur.pts.length - 1],
+        lx = last[0] - m[4],
+        ly = last[1] - m[5],
+        sx = (m[3] * lx - m[2] * ly) / det,
+        sy = (-m[1] * lx + m[0] * ly) / det,
+        n = Math.max(4, Math.min(24, Math.ceil((Math.hypot(x - sx, y - sy) * unitScale()) / 3)));
+      for (let i = 1; i <= n; i++) {
+        const t = i / n,
+          u = 1 - t;
+        cur.pts.push(T(u * u * sx + 2 * u * t * qx + t * t * x, u * u * sy + 2 * u * t * qy + t * t * y));
+      }
+    },
     arc(x, y, r, a0, a1, ccw) {
       g.ellipse(x, y, r, r, 0, a0, a1, ccw);
     },
@@ -465,6 +533,11 @@ function createFx(b, look, climate) {
   const winter = !!(climate && climate.options && climate.options.season === 'winter');
   const wet = !!(climate && climate.options && ['rain', 'storm'].includes(climate.options.weather));
   const storm = !!(climate && climate.options && climate.options.weather === 'storm');
+  // lab.js's scenery helpers (Normandy art, as the game always paints): footprints, startled birds.
+  const traces =
+    climate && climate.enabled && typeof BraidFieldTraces === 'function'
+      ? BraidFieldTraces(climate.options, climate.still)
+      : null;
   // terrain-art.js's damage fragments (normandy-damage.webp, 720 square; regraded in winter).
   const fragments = new (fxImage(winter ? FX_ATLAS.winter : FX_ATLAS.damage, 720))();
   const NEAR_MISS = 3,
@@ -960,6 +1033,11 @@ function createFx(b, look, climate) {
       tracers = [],
       marks = [];
     g.layer = 'u';
+    // lab.js drawFrame's scenery stage: the trails (sampled for the man he plays, or everyone on the map).
+    if (traces) {
+      traces.sample(b, fps || null);
+      traces.paint(g, xy, labView(), b.time);
+    }
     if (combatArt) combatArt.strikes(g, b, xy, labView(), fps ? fpsSees : null, false);
     drawMarks();
     drawPools();
@@ -973,12 +1051,26 @@ function createFx(b, look, climate) {
     if (b.terrain.damage) wreckage(b.terrain.damage, b.time, true, fps ? fpsSees : null);
     if (combatArt) combatArt.strikes(g, b, xy, labView(), fps ? fpsSees : null, true);
     manMarks(number, known, marks);
+    /* The sky over it all (lab.js after the tops; daylight's cloud shadows and the screen's atmosphere and
+       finish are the game's own passes): birds and climate.js's air (x), then its lit panes and harbour
+       lights (y), over the atmosphere. */
+    if (climate && climate.enabled) {
+      const view = labView();
+      g.layer = 'x';
+      if (traces) traces.birds(g, xy, view, b.time);
+      climate.air(g, xy, view, b.terrain, b.time);
+      g.layer = 'y';
+      climate.panes(g, xy, view, b.terrain, b.time);
+      if (b.terrain.scenery && b.terrain.scenery.port) climate.harborLights(g, xy, view, b.terrain, b.time);
+    }
     return {
       u: g.lists.u,
       e: g.lists.e,
       s: g.lists.s,
       w: g.lists.w,
       a: g.lists.a,
+      x: g.lists.x,
+      y: g.lists.y,
       tr: tracers,
       ob: labels,
       mm: marks

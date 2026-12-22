@@ -690,7 +690,12 @@ function startBattle(options) {
         size: b.size,
         sides: units.map(u => u.side),
         // Each house (lab.js drawBuildingTops' roofs): centre, turn and the roof's half sizes, metres.
-        houses: houses.map(f => [f.x, f.z, f.a || 0, f.hw + 0.45, f.hd + 0.45])
+        houses: houses.map(f => [f.x, f.z, f.a || 0, f.hw + 0.45, f.hd + 0.45]),
+        // climate.js's choices for this battle (the sky's passes in the game: fx.lua, the render's finish).
+        climate:
+          typeof BraidClimate !== 'undefined' && BraidClimate && BraidClimate.enabled
+            ? Object.assign({ still: !!BraidClimate.still }, BraidClimate.options)
+            : null
       };
     return JSON.stringify(data);
   }

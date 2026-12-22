@@ -1,15 +1,15 @@
 #version 140
 
-/* The player view's looks, over the drawn world (lab.js, in its order): the fog shade (drawFogShade with
-   shadeLook, shadeFog, mistAlpha, mistBlur, cloudEdge), the hole he is down in (drawDugIn) and the focus
-   cone (drawBlindSoft: blur only, greyer further out, his own 2.5 m lit). In window pixels. */
+/* The screen as lab.js ends its frame, over the world, its fog shade (shade.fp) and the sky: climate.js
+   finish (its film: a soft-light warmth, a cool veil and in 'grain' a moving grain), the hole he is down in
+   (drawDugIn) and the focus cone (drawBlindSoft: blur only, greyer further out, his own 2.5 m lit). In
+   window pixels. The map view: the finish only. */
 in mediump vec2 var_uv;
 
 out vec4 out_fragColor;
 
-uniform mediump sampler2D scene; // the world as drawn
+uniform mediump sampler2D scene; // all of it as drawn
 uniform mediump sampler2D small; // the same at a quarter size, for the blurs
-uniform mediump sampler2D mask;  // the fog shade, sharp, at a quarter size
 
 uniform fs_uniforms
 {
@@ -20,6 +20,7 @@ uniform fs_uniforms
     highp vec4 u_w2b;   // b.x, b.y, 1 with the fog shade, its feather (px)
     highp vec4 u_dug;   // his hole: kind (0 none, 1 round, 2 trench), x, z, radius or half width (m)
     highp vec4 u_dug2;  // the trench's other end x, z, the feather (m)
+    highp vec4 u_film;  // climate.js film: 0 off, 1 period, 2 grain; the grain's shift (css px); px a css px
 };
 
 const mediump vec2 DISC[12] = vec2[](vec2(-0.326, -0.406), vec2(-0.840, -0.074), vec2(-0.696, 0.457),
@@ -62,50 +63,40 @@ highp float layer(highp vec2 w, highp float tile, highp vec2 drift)
 
 mediump float luma(mediump vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
-// The fog shade over colour c (sharp or lightly blurred): sm its mask here, heavy the scene blurred ~3 m.
-mediump vec3 shade(mediump vec3 c, mediump float sm, mediump vec3 heavy, highp vec2 w)
+// The canvas's 'soft-light' (W3C compositing) of colour s over b.
+mediump vec3 softLight(mediump vec3 b, mediump vec3 s)
 {
-    if (sm <= 0.0) return c;
-    highp float d1 = layer(w, 96.0, vec2(0.9, 0.35)), d2 = layer(w, 41.0, vec2(1.6, -0.25));
-    // shadeLook: grey, 90% black; the mist painted over it (its two layers' alphas, lab.js FOG_LAYERS).
-    mediump vec3 dark = vec3(luma(heavy)) * 0.1;
-    mediump float m1 = 0.3 * d1, m2 = 0.16 * d2;
-    dark = mix(dark, vec3(0.659, 0.675, 0.690), m1);
-    dark = mix(dark, vec3(0.659, 0.675, 0.690), m2);
-    // mistAlpha: see-through by half in the gaps, near solid in the banks; 90% overall (MIST_OPACITY).
-    mediump float g = 0.5 / 0.46;
-    mediump float a = 0.9 * (1.0 - 0.5 * (1.0 - m1 * g) * (1.0 - m2 * g));
-    // mistBlur: under the gaps the ground is blurred but keeps its colour.
-    return mix(c, mix(heavy, dark, a), sm);
+    mediump vec3 d = mix(sqrt(b), ((16.0 * b - 12.0) * b + 4.0) * b, step(b, vec3(0.25)));
+    mediump vec3 lo = b - (1.0 - 2.0 * s) * b * (1.0 - b);
+    mediump vec3 hi = b + (2.0 * s - 1.0) * (d - b);
+    return mix(hi, lo, step(s, vec3(0.5)));
+}
+// climate.js finish: #c6aa77 soft-light at 31%, then #344c51 at 7.5% (and the grain, in main).
+mediump vec3 film(mediump vec3 c)
+{
+    if (u_film.x < 0.5) return c;
+    c = mix(c, softLight(c, vec3(0.776, 0.667, 0.467)), 0.31);
+    return mix(c, vec3(0.204, 0.298, 0.318), 0.075);
 }
 
 void main()
 {
-    mediump vec4 base = texture(scene, var_uv);
+    mediump vec3 c = film(texture(scene, var_uv).rgb);
+    highp vec2 px = var_uv * u_view.xy;
+    if (u_film.x > 1.5) {
+        // Its grain: a 192 css px tile of grey noise, shifted 16 times a second, at 5.3%.
+        highp vec2 css = vec2(px.x, u_view.y - px.y) / u_film.w + u_film.yz;
+        highp vec2 cell = mod(floor(css), 192.0);
+        c = mix(c, vec3(hash(cell + 0.5)), 0.053);
+    }
     if (u_view.w < 0.5) {
-        out_fragColor = vec4(base.rgb, 1.0); // its alpha is the tops' cover, not the screen's
+        out_fragColor = vec4(c, 1.0);
         return;
     }
-    highp vec2 px = var_uv * u_view.xy;
     highp vec2 w = vec2(dot(u_w2a.xy, px) + u_w2b.x, dot(u_w2a.zw, px) + u_w2b.y);
     highp float ppm = u_eye.z;
-    mediump vec3 heavy = blur(small, var_uv, 3.0 * ppm).rgb;
-    mediump vec4 light4 = blur(small, var_uv, max(4.0, 0.25 * u_eye.w));
-    mediump vec3 light = light4.rgb;
-    mediump vec3 c = base.rgb;
-
-    // The fog shade: the sharp mask feathered, with a broken, drifting fringe outside it (cloudEdge).
-    mediump float sm = 0.0;
-    if (u_w2b.z > 0.5) {
-        highp float fr = u_w2b.w;
-        sm = blur(mask, var_uv, fr).r;
-        mediump float wide = blur(mask, var_uv, fr * 2.3).r;
-        highp float e = layer(w, 32.0, vec2(0.9, 0.35)) + 0.52 * layer(w, 15.0, vec2(1.6, -0.25));
-        sm = max(sm, smoothstep(0.0, 1.0, wide * min(1.0, e)));
-        // The tops (the scene's alpha: roofs, walls) lie over the shade, as lab.js draws them after it.
-        c = mix(shade(c, sm, heavy, w), c, base.a);
-        light = mix(shade(light, sm, heavy, w), light, light4.a);
-    }
+    mediump vec3 heavy = film(blur(small, var_uv, 3.0 * ppm).rgb);
+    mediump vec3 light = film(blur(small, var_uv, max(4.0, 0.25 * u_eye.w)).rgb);
 
     // dugIn: everything outside his hole blurred and half black, the hole's edge feathered.
     if (u_dug.x > 0.5) {

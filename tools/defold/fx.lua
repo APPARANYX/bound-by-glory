@@ -1,9 +1,10 @@
 -- The Lab's battle effects (battle.js data.fx, drawn by fx.js with lab.js's own code) in the game's meshes.
 -- Each tick: the layers fx.js recorded (triangles, discs and rings, metres) into their meshes, each at its
 -- place among the tiles and the men (project.cjs: fxu under the 'over' tiles, fxe over them, fxs over the
--- men, fxw over the tops, fxa added light). Each frame: the tracers in flight and the earth they throw up
--- (lab.js drawTracers, from fx.js launchTracer's flights) and the marks over the men (drawManMarks), at the
--- men's places as they are drawn.
+-- men, fxw over the tops, fxa added light; fxx and fxy the sky's air and lights). Each frame: the tracers in
+-- flight and the earth they throw up (lab.js drawTracers, from fx.js launchTracer's flights), the marks over
+-- the men (drawManMarks), at the men's places as they are drawn, and the sky's moving parts: lab.js
+-- drawDaylight's cloud shadows and climate.js's atmosphere and film, which move every frame in the Lab.
 local s = require "state"
 local actors = require "actors"
 
@@ -22,10 +23,10 @@ local meshes, texture = {}, nil
 local flying, puffs = {}, {}
 local marks, labels = {}, {}
 
-function M.init(urls, atlas_texture)
+function M.init(urls, atlas_texture, sun_texture)
     meshes = urls
     texture = atlas_texture
-    for _, url in pairs(meshes) do go.set(url, "texture0", texture) end
+    for k, url in pairs(meshes) do go.set(url, "texture0", k == "d" and sun_texture or texture) end
 end
 
 function M.reset()
@@ -159,13 +160,13 @@ end
 function M.tick(fx)
     if not meshes then return end
     if not fx then
-        for _, k in ipairs({"u", "e", "s", "w", "a"}) do upload(meshes[k], {}) end
+        for _, k in ipairs({"u", "e", "s", "w", "a", "x", "y"}) do upload(meshes[k], {}) end
         marks, labels = {}, {}
         return
     end
     local U = s.ppm
     local px = U * s.zoom -- screen px a metre
-    for _, k in ipairs({"u", "e", "s", "w", "a"}) do upload(meshes[k], layer(fx[k], U, px)) end
+    for _, k in ipairs({"u", "e", "s", "w", "a", "x", "y"}) do upload(meshes[k], layer(fx[k], U, px)) end
     for _, t in ipairs(fx.tr or {}) do
         flying[#flying + 1] = {x0 = t[1], z0 = t[2], x1 = t[3], z1 = t[4], u0 = t[5], u1 = t[6], T = t[7],
             side = t[8], land = t[9], arc = type(t[10]) == "table" and t[10] or nil}
@@ -316,6 +317,199 @@ function M.frame(now)
         end
     end
     upload(meshes.m, mm)
+end
+
+-- climate.js random: its seeded scatter, the same numbers as the Lab's.
+local function random(i)
+    local n = math.sin(i * 78.233 + 4.35) * 43758.5453
+    return n - math.floor(n)
+end
+
+local function css(c)
+    local h = c:gsub("#", "")
+    local function n(k) return tonumber(h:sub(k, k + 1), 16) / 255 end
+    return {n(1), n(3), n(5), #h >= 8 and n(7) or 1}
+end
+
+-- A convex polygon cut by the line where f(p) = 0, keeping f >= 0.
+local function clip(poly, f)
+    local out = {}
+    for i = 1, #poly do
+        local a, b = poly[i], poly[i % #poly + 1]
+        local fa, fb = f(a), f(b)
+        if fa >= 0 then out[#out + 1] = a end
+        if (fa >= 0) ~= (fb >= 0) then
+            local k = fa / (fa - fb)
+            out[#out + 1] = {a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k}
+        end
+    end
+    return out
+end
+
+-- A rect (screen px) in a linear gradient from (x0, y0) to (x1, y1) (stops: {offset, colour}), exactly: cut into
+-- bands at the stops, where the colour is linear in the plane as the triangles' own. r: window px a css px.
+local function linear_rect(v, w, h, x0, y0, x1, y1, stops, alpha, r)
+    local dx, dy = x1 - x0, y1 - y0
+    local L = dx * dx + dy * dy
+    local function t(p) return ((p[1] - x0) * dx + (p[2] - y0) * dy) / L end
+    local function at(p)
+        local q = t(p)
+        if q <= stops[1][1] then return stops[1][2] end
+        for i = 2, #stops do
+            local a, b = stops[i - 1], stops[i]
+            if q <= b[1] then
+                local k = (q - a[1]) / math.max(1e-9, b[1] - a[1])
+                local c = {}
+                for j = 1, 4 do c[j] = a[2][j] + (b[2][j] - a[2][j]) * k end
+                return c
+            end
+        end
+        return stops[#stops][2]
+    end
+    local cuts = {-math.huge}
+    for _, st in ipairs(stops) do cuts[#cuts + 1] = st[1] end
+    cuts[#cuts + 1] = math.huge
+    for i = 1, #cuts - 1 do
+        local band = {{0, 0}, {w, 0}, {w, h}, {0, h}}
+        if cuts[i] > -math.huge then band = clip(band, function(p) return t(p) - cuts[i] end) end
+        if cuts[i + 1] < math.huge and #band > 0 then band = clip(band, function(p) return cuts[i + 1] - t(p) end) end
+        for k = 2, #band - 1 do
+            for _, p in ipairs({band[1], band[k], band[k + 1]}) do
+                local c = at(p)
+                push(v, p[1] * r, p[2] * r, WU, WV, c[1], c[2], c[3], c[4] * alpha)
+            end
+        end
+    end
+end
+
+-- A quad (screen px, corners clockwise) in one colour, or with the atlas's picture (u0, v0 top left, u1, v1).
+local function quad(v, x, y, w, h, c, uv)
+    local u0, v0, u1, v1 = WU, WV, WU, WV
+    if uv then u0, v0, u1, v1 = uv[1], uv[2], uv[3], uv[4] end
+    push(v, x, y, u0, v0, c[1], c[2], c[3], c[4])
+    push(v, x + w, y, u1, v0, c[1], c[2], c[3], c[4])
+    push(v, x + w, y + h, u1, v1, c[1], c[2], c[3], c[4])
+    push(v, x, y, u0, v0, c[1], c[2], c[3], c[4])
+    push(v, x + w, y + h, u1, v1, c[1], c[2], c[3], c[4])
+    push(v, x, y + h, u0, v1, c[1], c[2], c[3], c[4])
+end
+
+-- climate.js atmosphere's colours (its Canvas 2D path, the Lab's default).
+local TINT = {rain = "#243d5452", storm = "#0d213888", overcast = "#58647844", mist = "#d6d8c720", snow = "#becbda40"}
+local GRADES = {
+    dawn = {"#ffd09569", "#db897428", "#35456d53"},
+    sunset = {"#ffb54dae", "#d970403e", "#441e4b7d"},
+    dusk = {"#e8978966", "#4f497f65", "#11284299"},
+    night = {"#5178a685", "#132e54ae", "#05112ec4"}
+}
+-- fx.js FX_ATLAS.haze: climate.js's hazes, 320 x 160 at x 1024; the mist's at the top, the others' under it.
+local function haze_uv(mist)
+    -- Half a texel in from its edges, so the filter never reaches its neighbours (a seam where two meet).
+    local y = mist and 0 or 160
+    return {1024.5 / ATLAS, 1 - (y + .5) / ATLAS, 1343.5 / ATLAS, 1 - (y + 159.5) / ATLAS}
+end
+
+local function ratio()
+    return window.get_display_scale and window.get_display_scale() or 1
+end
+
+-- Each frame, the sky's moving parts at battle time `now` (lab.js sceneryTime).
+function M.sky(now)
+    if not meshes then return end
+    local c = s.climate
+    local t = c and (c.still and 0 or now) or 0
+    -- lab.js drawDaylight: its light map, 416 m a repeat, drifting 1.65 m/s east and 0.62 m/s north; under a
+    -- clear sky by day only.
+    local d = {}
+    if c and c.light ~= "night" and c.weather == "clear" and s.size then
+        local U, size = s.ppm, s.size
+        local ou, ov = (now * 1.65) % 416 / 416, (now * .62) % 416 / 416
+        local function corner(x, z)
+            -- The map's top-left is the pattern's origin; the picture's rows run down the map (loaded bottom-up).
+            return x * U - 512, z * U - 512, x / 416 - ou, 1 - ((size - z) / 416 + ov)
+        end
+        local ax, ay, au, av = corner(0, 0)
+        local bx, by, bu, bv = corner(size, 0)
+        local cx, cy, cu, cv = corner(size, size)
+        local ex, ey, eu, ev = corner(0, size)
+        push(d, ax, ay, au, av, 1, 1, 1, 1)
+        push(d, bx, by, bu, bv, 1, 1, 1, 1)
+        push(d, cx, cy, cu, cv, 1, 1, 1, 1)
+        push(d, ax, ay, au, av, 1, 1, 1, 1)
+        push(d, cx, cy, cu, cv, 1, 1, 1, 1)
+        push(d, ex, ey, eu, ev, 1, 1, 1, 1)
+    end
+    upload(meshes.d, d)
+    -- climate.js atmosphere, in css px (window px over the display's scale), y down.
+    local k = {}
+    if c and not (c.light == "noon" and c.weather == "clear") then
+        local W, H = window.get_size()
+        local r = ratio()
+        local w, h = W / r, H / r
+        local weather, light = c.weather, c.light
+        local wet = weather == "rain" or weather == "storm"
+        if weather ~= "clear" and TINT[weather] then quad(k, 0, 0, W, H, css(TINT[weather])) end
+        -- One soft pulse, tied to scene time so a paused storm stays still.
+        if weather == "storm" and not c.still then
+            local phase = now % 17 - 3
+            if phase >= 0 and phase < 1.1 then
+                local a = .39 * math.min(1, phase / .09) * (1 - phase / 1.1) ^ 2
+                local c0, c1 = css("#ebf5ff"), css("#779fec")
+                local fx_, R, n = .27 * w, w + h, 16
+                local function col(x, y)
+                    local q = math.min(1, math.sqrt((x - fx_) ^ 2 + y * y) / R)
+                    return {c0[1] + (c1[1] - c0[1]) * q, c0[2] + (c1[2] - c0[2]) * q, c0[3] + (c1[3] - c0[3]) * q, a}
+                end
+                for i = 0, n - 1 do
+                    for j = 0, n - 1 do
+                        local x0, y0, x1, y1 = w * i / n, h * j / n, w * (i + 1) / n, h * (j + 1) / n
+                        for _, p in ipairs({{x0, y0}, {x1, y0}, {x1, y1}, {x0, y0}, {x1, y1}, {x0, y1}}) do
+                            local cc = col(p[1], p[2])
+                            push(k, p[1] * r, p[2] * r, WU, WV, cc[1], cc[2], cc[3], cc[4])
+                        end
+                    end
+                end
+            end
+        end
+        local grade = GRADES[light]
+        if grade then
+            linear_rect(k, w, h, 0, 0, w * .82, h, {{0, css(grade[1])}, {.5, css(grade[2])}, {1, css(grade[3])}}, 1, r)
+        end
+        if weather == "mist" or weather == "storm" or weather == "snow" or light == "dawn" then
+            local offset = math.floor((t * .018) % 1 * w)
+            local uv = haze_uv(weather == "mist")
+            quad(k, (offset - w) * r, 0, W, H, {1, 1, 1, 1}, uv)
+            quad(k, offset * r, 0, W, H, {1, 1, 1, 1}, uv)
+        end
+        if wet or weather == "snow" then
+            local gust = weather == "storm"
+            local count = math.min(c.detail == "mobile" and 245 or 950, math.floor(w * h / (gust and 950 or 1800)))
+            local base = css(wet and "#dfedff50" or "#ffffffca")
+            for p = 0, 2 do
+                local drift = (gust and 390 or wet and 150 or 21) * (1 + p * .3)
+                local lw = (wet and .7 + p * .21 or 1 + p * .75) * r
+                -- Under a window px wide the canvas covers part of each px: a px wide, as faint.
+                local col = {base[1], base[2], base[3], base[4] * math.min(1, lw)}
+                lw = math.max(1, lw)
+                local sx, sy = wet and (gust and 9 or 4) or 1, wet and 11 + p * 4 or 1.5
+                for i = p, count - 1, 3 do
+                    local x = (random(i) * w + t * drift + (wet and 0 or 14 * (1 + math.sin(t + i)))) % (w + 28) - 14
+                    local y = (random(i + 1117) * h + t * (wet and 580 or 31) * (1 + p * .42)) % (h + 28) - 14
+                    stroke(k, x * r, y * r, (x + sx) * r, (y + sy) * r, lw, col, col)
+                end
+            end
+        end
+    end
+    upload(meshes.k, k)
+end
+
+-- climate.js finish's film for the render's last pass: its kind (0 off, 1 period, 2 grain), the grain's shift
+-- (css px; a new one 16 times a second) and the window px a css px.
+function M.film(now)
+    local c = s.climate
+    local kind = c and (c.film == "period" and 1 or c.film == "grain" and 2 or 0) or 0
+    local phase = c and not c.still and math.floor(now * 16) or 0
+    return vmath.vector4(kind, math.floor(random(phase) * 192), math.floor(random(phase + 61) * 192), ratio())
 end
 
 return M

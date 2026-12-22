@@ -45,7 +45,6 @@ end
 
 function init(self)
     self.pool={}
-    self.rain=0
     self.fog=gui.new_box_node(v(),v(1,1,0))
     assert(gui.new_texture("sight",24,24,"rgba",string.rep(string.char(0),2304)))
     gui.set_texture(self.fog,"sight")
@@ -63,6 +62,9 @@ function init(self)
     for i=1,MENU_ROWS do self.rows[i]=textnode(232,0,1,pale) end
     self.menu_text={}
     for i=1,6 do self.menu_text[i]=textnode(0,0,1.15,amber) end
+    -- ... and the scenery (lab.html's climate panel): a name and a value a choice.
+    self.scn_text={}
+    for i=1,12 do self.scn_text[i]=textnode(0,0,i%2==1 and .8 or 1,pale) end
     -- The one line (lab.js playerHud): a part a text node, and the dots between them.
     self.line={}
     self.dots={}
@@ -159,23 +161,46 @@ local function label(n,text,x,y,c)
 end
 
 -- The battle menu, drawn over everything; hits: the boxes a tap or click picks (gui.pick_node).
+-- climate.js's choices in lab.html's order (detail is the device's own).
+local SCENERY={"season","light","weather","water","film","life"}
+
+-- A choice's value in the menu: the one picked, else what climate.js takes (the Ardennes is winter).
+local function scenery_value(m,k)
+    if m.scenery[k] then return m.scenery[k] end
+    local sc=(s.scenarios or {})[m.i]
+    if k=="season" and sc and sc.id=="ardennes" then return "winter" end
+    local values=(s.climate_choices or {})[k]
+    return values and values[1] or ""
+end
+
+-- The next of a choice's values (on from the one shown).
+local function cycle(m,k,step)
+    local values=(s.climate_choices or {})[k]
+    if not values then return end
+    local now=scenery_value(m,k)
+    local at=1
+    for i,x in ipairs(values) do if x==now then at=i end end
+    m.scenery[k]=values[(at-1+(step or 1))%#values+1]
+end
+
 local function menu(self)
     local m=s.menu
     local list=s.scenarios or {}
     for _,n in ipairs(self.rows) do gui.set_text(n,"") end
     for _,n in ipairs(self.menu_text) do gui.set_text(n,"") end
+    for _,n in ipairs(self.scn_text) do gui.set_text(n,"") end
     self.hits={}
     if not m then return end
     -- Two columns of rows big enough to tap on a phone.
     local per=math.ceil(#list/2)
-    local top=512+(per*ROW)/2+50
-    box(self,512,512,1000,per*ROW+250,ink)
+    local top=512+(per*ROW)/2+50+ROW/2
+    box(self,512,512,1000,per*ROW+250+ROW*1.4,ink)
     label(self.menu_text[1],"NEW BATTLE",30,top+60,amber)
     for i,sc in ipairs(list) do
         if i>MENU_ROWS then break end
         local col,r=math.floor((i-1)/per),(i-1)%per+1
         local x,y=30+col*494,top-r*ROW
-        local n=box(self,x+236,y,476,ROW-6,i==m.i and color(.99,.735,.31,.28) or color(1,1,1,.05))
+        local n=box(self,x+236,y,476,ROW-6,i==m.i and color(.99,.735,.31,m.f and .14 or .28) or color(1,1,1,.05))
         table.insert(self.hits,{n=n,row=i})
         label(self.rows[i],sc.label,x+10,y,i==m.i and amber or pale)
     end
@@ -189,12 +214,27 @@ local function menu(self)
     table.insert(self.hits,{n=box(self,660,y,190,ROW-6,color(.99,.735,.31,.35)),start=true})
     table.insert(self.hits,{n=box(self,880,y,190,ROW-6,color(1,1,1,.1)),close=true})
     label(self.menu_text[6],"START  ENTER        CLOSE  ESC",586,y,pale)
+    -- The scenery: a box a choice; a tap (or Space on the one picked) moves it on.
+    y=y-ROW*1.2
+    for i,k in ipairs(SCENERY) do
+        local x=30+(i-1)*162
+        local on=m.f==i
+        local n=box(self,x+76,y,152,ROW*1.05,on and color(.99,.735,.31,.28) or color(1,1,1,.07))
+        table.insert(self.hits,{n=n,choice=k})
+        label(self.scn_text[i*2-1],k:upper(),x+8,y+14,pale)
+        label(self.scn_text[i*2],scenery_value(m,k),x+8,y-12,on and amber or pale)
+    end
 end
 
 local function start(m)
     local sc=s.scenarios[m.i]
     local o={scenario=sc.id,seed=m.seed}
     for k,x in pairs(sc.force) do o[k]=x end
+    -- The scenery picked (only those: climate.js takes its own for the rest, as the Ardennes' winter).
+    if next(m.scenery) then
+        o.scenery={}
+        for k,x in pairs(m.scenery) do o.scenery[k]=x end
+    end
     m.go=o
 end
 
@@ -213,7 +253,10 @@ function on_input(self,id,a)
         if not (t and t.pressed) then return true end
         for _,h in ipairs(self.hits or {}) do
             if gui.pick_node(h.n,t.x,t.y) then
-                if h.row then
+                if h.choice then
+                    cycle(m,h.choice)
+                elseif h.row then
+                    m.f=nil
                     if h.row==m.i then start(m) else m.i=h.row end -- a second tap on it starts it
                 elseif h.seed then m.seed=m.seed+h.seed
                 elseif h.start then start(m)
@@ -225,7 +268,18 @@ function on_input(self,id,a)
     end
     -- The key that opened it reaches the menu too once it takes the input: not as a press of its own.
     if not a.pressed or socket.gettime()-(m.at or 0)<.3 then return true end
+    -- The scenery row (under the scenarios): left and right pick a choice, Space or A moves it on.
+    if m.f then
+        if k=="UP" or k=="W" or k=="pad_dup" then m.f=nil
+        elseif k=="LEFT" or k=="A" or k=="pad_dleft" then m.f=(m.f-2)%#SCENERY+1
+        elseif k=="RIGHT" or k=="D" or k=="pad_dright" then m.f=m.f%#SCENERY+1
+        elseif k=="SPACE" or k=="pad_a" then cycle(m,SCENERY[m.f])
+        elseif k=="ENTER" or k=="pad_start" then start(m)
+        elseif k=="ESC" or k=="N" or k=="pad_b" then s.menu=nil end
+        return true
+    end
     if k=="UP" or k=="W" or k=="pad_dup" then m.i=(m.i-2)%n+1
+    elseif (k=="DOWN" or k=="S" or k=="pad_ddown") and m.i==n then m.f=1
     elseif k=="DOWN" or k=="S" or k=="pad_ddown" then m.i=m.i%n+1
     elseif k=="LEFT" or k=="A" or k=="pad_dleft" then m.seed=m.seed-1
     elseif k=="RIGHT" or k=="D" or k=="pad_dright" then m.seed=m.seed+1
@@ -321,17 +375,6 @@ function update(self,dt)
     self.used=0
     local f=s.frame
     world(self,f)
-    if s.weather>0 then
-        local snow=s.weather==2
-        if not s.paused then self.rain=self.rain+dt end
-        box(self,512,512,1024,1024,snow and color(.8,.86,.95,.16) or color(.08,.17,.3,.18))
-        for j=1,105 do
-            local t=self.rain
-            local x=(j*317.1+t*(snow and 24 or 175)+13*math.sin(t+j))%1024
-            local y=(j*541.9-t*(snow and 58 or 710)*(1+j%7*.055))%1024
-            box(self,x,y,snow and 3 or 1,snow and 3 or 14,color(.85,.91,1,.56),.24)
-        end
-    end
     -- In his view only the Lab's one line (Ivan, #1040: nothing else over the camera); on the map the
     -- battle's title band too (lab.html's header: scenario, seed, each side's men) and the keys.
     local played=f.player>0
