@@ -710,6 +710,7 @@ function update(self, dt)
     perf.frame(dt)
     dt = math.min(dt, .25)
     if self.smoke then dt = TICK end
+    actors.ahead()
     if s.menu and s.menu.go then
         local options = s.menu.go
         s.menu = nil

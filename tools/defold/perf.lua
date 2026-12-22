@@ -7,6 +7,7 @@
 -- (kept: making new ones' buffers + joining them into one mesh) and the three costliest effect layers (layers); and the mesh uploads (made and skipped).
 -- The ground (ground.lua, in the browser): paint, the page's time asking for a picture (with ?paintWorker=0
 -- painting it too), and picture, decoding one and giving it to the GPU: how many, ms each and the worst.
+-- sheet: the soldiers' sheets loaded (actors.lua), the same.
 -- Shown over the game (hud.gui_script) and printed every 2 s as "BRAID PERF ..." for the console. Off,
 -- every call here is a no-op.
 local M = {on = false, text = "", lines = {"", ""}}
@@ -58,10 +59,11 @@ function M.frame(dt)
     if span < 1 then return end
     local ticks = counts.decode or 0
     M.lines = {
-        string.format("FPS %.0f  max %.0f ms | lua/frame %.1f ms: decode %.1f men %.1f fx %.1f fog %.1f ground %.1f | paint x%d %.1f worst %.0f picture x%d %.1f worst %.0f",
+        string.format("FPS %.0f  max %.0f ms | lua/frame %.1f ms: decode %.1f men %.1f fx %.1f fog %.1f ground %.1f | paint x%d %.1f worst %.0f picture x%d %.1f worst %.0f sheet x%d %.1f worst %.0f",
             frames / span, frame_max, per_frame("lua"), per_frame("decode"), per_frame("men"), per_frame("fx"),
             per_frame("fog"), per_frame("ground"), counts.paint or 0, per_tick("paint"), peaks.paint or 0,
-            counts.picture or 0, per_tick("picture"), peaks.picture or 0),
+            counts.picture or 0, per_tick("picture"), peaks.picture or 0,
+            counts.sheet or 0, per_tick("sheet"), peaks.sheet or 0),
         string.format("tick x%d: sim %.1f views %.1f json %.1f ms %.0f KB mesh %.1f (kept %.1f + %.1f) turn %.0f wait %.1f late %d | up %d skip %d",
             ticks, per_tick("sim"), per_tick("views"), per_tick("json"), per_tick("kb"), per_tick("mesh"),
             (sums.kept_make or 0) / math.max(1, ticks), (sums.kept_join or 0) / math.max(1, ticks), per_tick("turn"),

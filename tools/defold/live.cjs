@@ -265,6 +265,10 @@ async function pack(write, world, all, scale = 0.5) {
       }
   }
   write('data/sheets.json', JSON.stringify(sheets.map(({ name, side, ...rest }) => rest)));
+  // The likely ones, soonest needed first (sheets-ahead.cjs), by their number in sheets.json.
+  const at = new Map(sheets.map((e, i) => [e.book + '/' + e.file, i + 1]));
+  const ahead = JSON.parse(local('sheets-ahead.json')).map(k => at.get(k));
+  write('data/ahead.json', JSON.stringify(ahead.filter(Boolean)));
   return { sheets, atlases };
 }
 
