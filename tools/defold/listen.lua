@@ -1,8 +1,10 @@
 -- The Lab's battle sound in the game. audio.js (in the bundle, on sound.js's host) decides every clip: what,
 -- how loud, where in the stereo field, how fast and when. This plays them. The clips stream from the site
 -- the Lab plays them from (its manifest.json, each clip's Ogg Opus twin of the .mp3 it names), as the Lab
--- does: none are in the repo or the build. Web Audio's per-clip low-pass and the master limiter have no
--- Defold counterpart, so they are left out.
+-- does: none are in the repo or the build. Defold's mixer has neither Web Audio's per-clip low-pass nor its
+-- limiter: in a browser the clips play on the page's own Web Audio, which has both (page-sound.js;
+-- ?soundFilter=0, ?soundLimit=0); a native build plays them without.
+local s = require "state"
 local M = {}
 
 -- The site's clips (lab.js's audio.js defaultBase: the deployed site's Assets/audio/).
@@ -18,7 +20,17 @@ local voices, free = {}, {}
 local factory_url
 local made = 0
 
-function M.init(url) factory_url = url end
+local page = false -- the page's Web Audio plays (page-sound.js)
+
+function M.init(url)
+    factory_url = url
+    local filter, limit = s.flag("soundFilter", true), s.flag("soundLimit", true)
+    if html5 and (filter or limit) then
+        local player = sys.load_resource("/data/page-sound.js")
+        page = player ~= nil and html5.run(("(%s)(%s,%s)"):format(player:gsub("[;%s]+$", ""), tostring(filter),
+            tostring(limit))) == "ready"
+    end
+end
 
 local function ask_manifest()
     manifest_state = "asking"
@@ -32,7 +44,24 @@ local function ask_manifest()
     end)
 end
 
+-- What the page's player fetched and finished since.
+local function page_events()
+    local e = json.decode(html5.run("window.__braidSound.events()"))
+    for _, l in ipairs(e.loaded) do
+        clips[l[1]] = l[2] and "page" or "bad"
+        loaded[#loaded + 1] = l
+        fetching = fetching - 1
+    end
+    for _, id in ipairs(e.ended) do ended[#ended + 1] = id end
+end
+
 local function pump()
+    while page and fetching < FETCHING and #queue > 0 do
+        local name = table.remove(queue, 1)
+        fetching = fetching + 1
+        html5.run(("window.__braidSound.load(%s,%s);void 0"):format(json.encode(name),
+            json.encode(M.BASE .. name:gsub("^audio/", ""))))
+    end
     while fetching < FETCHING and #queue > 0 do
         local name = table.remove(queue, 1)
         fetching = fetching + 1
@@ -68,6 +97,10 @@ end
 
 -- What audio.js started this tick: [id, clip, gain, pan, rate, delay s, low-pass Hz].
 local function play(list)
+    if page then
+        if list and #list > 0 then html5.run("window.__braidSound.play(" .. json.encode(list) .. ");void 0") end
+        return
+    end
     for _, p in ipairs(list or {}) do
         local c = clips[p[2]]
         local v = type(c) == "table" and voice()
@@ -87,6 +120,7 @@ end
 -- The bundle's input this tick (battle.js hear): the listener, the clock, and what came in since.
 function M.input(on, x, z, alt)
     if on and manifest_state == nil then ask_manifest() end
+    if page and manifest_given then page_events() end
     local i = {on = on, at = socket.gettime(), x = x, z = z, alt = alt}
     if manifest_json and not manifest_given then
         i.manifest = manifest_json
@@ -119,6 +153,7 @@ end
 function M.reset()
     manifest_given = false
     loaded, ended = {}, {}
+    if page then html5.run("window.__braidSound.stop();void 0") end
     for _, v in ipairs(voices) do sound.stop(v.url) end
 end
 

@@ -359,6 +359,7 @@ async function convert({
       runtime.install(write, tmp, world, quickjs, packed);
       write('data/fx.png', await runtime.fxAtlas());
       write('data/sun.png', daylightTile());
+      write('data/page-sound.js', fs.readFileSync(path.join(__dirname, 'page-sound.js')));
       selected = packed.sheets;
     } else {
       for (const e of selected) await sheet(e, write, compact);
