@@ -80,8 +80,9 @@ local function ask(q)
     local raw = json.encode(q)
     if braid_sim then braid_sim.paint(raw)
     else
-        -- The browser paints at once and gives a PNG data URL (battle.js paint).
-        local out = html5.run("window.__braid.paint(" .. json.encode(raw) .. ")")
+        -- The browser paints at once, on the painter's own battle (live.script), and gives a PNG data URL
+        -- (battle.js paint).
+        local out = html5.run("window.__paint.paint(" .. json.encode(raw) .. ")")
         M.browser_done = M.browser_done or {}
         table.insert(M.browser_done, {q = q, out = out})
     end
@@ -136,6 +137,13 @@ local function arrived(header, pixels)
             if roof_asked[roof] == q.L then roof_asked[roof] = nil end
         elseif q.L then asked[key(q.layer, q.L, q.tx, q.tz)] = nil
         elseif q.overview then overview.dirty = true end
+    end
+    -- A sprite sheet for the effects' scenery (fx.lua): to its owner, or asked again later.
+    if q.art then
+        if h.error then print("BRAID art failed: " .. tostring(h.error)) end
+        if type(h.wait) == "table" and h.wait.need and M.give then M.give(h.wait.need) end
+        if M.art then M.art(q.art, not h.error and not h.wait and pixels or nil, h.size) end
+        return
     end
     if h.error then
         print("BRAID paint failed: " .. tostring(h.error))
@@ -196,6 +204,9 @@ local function arrived(header, pixels)
     tiles[k] = t
     M.painted = M.painted + 1
 end
+
+-- A sprite sheet (fx.lua's art: name, grade, args) from the painter; M.art(art, pixels, size) when done.
+function M.ask_art(a) ask({art = a}) end
 
 -- The battle's impacts (frame.impacts): to the painter, and the tiles round them painted again.
 function M.impacts(list)

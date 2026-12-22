@@ -7,6 +7,7 @@
 -- drawDaylight's cloud shadows and climate.js's atmosphere and film, which move every frame in the Lab.
 local s = require "state"
 local actors = require "actors"
+local ground = require "ground"
 
 local M = {}
 
@@ -20,13 +21,28 @@ local ATLAS = 1744
 local WU, WV = 1384 / ATLAS, 1 - 512 / ATLAS
 
 local meshes, texture = {}, nil
+-- The Lab's sprite sheets the scenery draws (fx.js record 3; key: name, or name|grade|args), each made by the
+-- painter at ART_SLOT px and kept in a slot of one shared texture (ART px square, ART_SLOTS a side), which the
+-- effects' meshes take as their second: a vertex's u past 2 reads it (fx/fx.fp).
+local ART, ART_SLOTS = 2048, 3
+local ART_SLOT = math.floor(ART / ART_SLOTS)
+local art, art_used = {}, 0
+local art_texture
 local flying, puffs = {}, {}
 local marks, labels = {}, {}
 
 function M.init(urls, atlas_texture, sun_texture)
     meshes = urls
+    local blank = buffer.create(ART * ART, {{name = hash("rgba"), type = buffer.VALUE_TYPE_UINT8, count = 4}})
+    local bytes = buffer.get_stream(blank, "rgba")
+    for i = 1, ART * ART * 4 do bytes[i] = 0 end
+    art_texture = resource.create_texture("/braid/fx_art.texturec", {type = graphics.TEXTURE_TYPE_2D, width = ART,
+        height = ART, format = graphics.TEXTURE_FORMAT_RGBA}, blank)
     texture = atlas_texture
-    for k, url in pairs(meshes) do go.set(url, "texture0", k == "d" and sun_texture or texture) end
+    for k, url in pairs(meshes) do
+        go.set(url, "texture0", k == "d" and sun_texture or texture)
+        if k ~= "d" then go.set(url, "texture1", art_texture) end
+    end
 end
 
 function M.reset()
@@ -139,11 +155,53 @@ local function annulus(v, cx, cy, r, w, px_per_unit, r_, g, b, a, a0, sweep)
     end
 end
 
+-- A sprite sheet's slot in the shared texture, asked of the painter (ground.lua) the first time it is wanted;
+-- nil until it is there.
+local function art_slot(key)
+    local a = art[key]
+    if a then return a.ready and a or nil end
+    if art_used >= ART_SLOTS * ART_SLOTS then return nil end -- full: not drawn (printed once)
+    local name, grade, bits = key:match("^([^|]+)|([^|]+)|(%d*)$")
+    local args = {}
+    if bits then for b in bits:gmatch("%d") do args[#args + 1] = b == "1" end end
+    art_used = art_used + 1
+    local i = art_used - 1
+    art[key] = {x = (i % ART_SLOTS) * ART_SLOT, y = math.floor(i / ART_SLOTS) * ART_SLOT}
+    if art_used == ART_SLOTS * ART_SLOTS then print("BRAID art: all slots used") end
+    ground.ask_art({name = name or key, grade = grade, args = args, key = key, size = ART_SLOT})
+    return nil
+end
+
+-- The painter's sheet (premultiplied, rows from the bottom, at most ART_SLOT a side) into its slot; none yet:
+-- asked again when next wanted.
+function M.art_arrived(a, pixels, size)
+    local slot = a and art[a.key]
+    if not slot then return end
+    if not pixels or not size then
+        art[a.key] = nil
+        art_used = art_used - 1 -- its slot is the next one asked
+        return
+    end
+    resource.set_texture(art_texture, {type = graphics.TEXTURE_TYPE_2D, width = size.w, height = size.h,
+        format = graphics.TEXTURE_FORMAT_RGBA, x = slot.x, y = slot.y}, pixels)
+    slot.w, slot.h, slot.ready = size.w, size.h, true
+end
+
 local function layer(list, U, px)
     local v = {}
     for _, rec in ipairs(list or {}) do
         local kind = rec[1]
-        if kind == 0 then
+        if kind == 3 then
+            -- A sprite sheet's part: its uv (0-1 over the sheet, v up) into its slot, u past 2.
+            local slot = art_slot(rec[2])
+            if slot then
+                local ku, kv = slot.w / ART, slot.h / ART
+                local ou, ov = 2 + slot.x / ART, slot.y / ART
+                for i = 3, #rec, 8 do
+                    push(v, rec[i] * U - 512, rec[i + 1] * U - 512, ou + rec[i + 2] * ku, ov + rec[i + 3] * kv, rec[i + 4], rec[i + 5], rec[i + 6], rec[i + 7])
+                end
+            end
+        elseif kind == 0 then
             for i = 2, #rec, 8 do
                 push(v, rec[i] * U - 512, rec[i + 1] * U - 512, rec[i + 2], rec[i + 3], rec[i + 4], rec[i + 5], rec[i + 6], rec[i + 7])
             end

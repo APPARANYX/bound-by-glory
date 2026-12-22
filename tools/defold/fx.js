@@ -48,8 +48,11 @@ function fxColor(css) {
 
 /* A canvas that records. Supports what the effects use: the transform stack, globalAlpha and 'lighter',
    paths of lines, arcs, ellipses and rects (convex, as these are), fills and strokes in a colour or a linear
-   or radial gradient, fillRect / strokeRect, and drawImage from the atlas's sheets. */
-function createRecorder() {
+   or radial gradient, fillRect / strokeRect, and drawImage from the atlas's sheets, the Lab's sprite sheets
+   (artCanvasHost: [3, key, then the vertices as in 0], key the sheet and its grade) and pictures (canvases
+   the Lab's modules made: their own records, placed). fine: a picture's own recorder (only triangles, its
+   images in a grid of them, so that a later 'destination-in' gradient can mask them vertex by vertex). */
+function createRecorder(fine) {
   const lists = { u: [], e: [], s: [], w: [], a: [], x: [], y: [] };
   let layer = 'u',
     st = { m: [1, 0, 0, 1, 0, 0], alpha: 1, op: 'source-over', fill: '#000', stroke: '#000', lw: 1 };
@@ -65,10 +68,13 @@ function createRecorder() {
   // Screen point to the game's vertex: metres (x, z), the atlas's white block, a colour.
   let S = 1;
   const r3 = v => Math.round(v * 1000) / 1000;
-  // Consecutive triangles go into one record: [0, then x, z, u, v, r, g, b, a a vertex].
-  function vert(list, p, uv, c) {
+  // Consecutive triangles go into one record: [0, then x, z, u, v, r, g, b, a a vertex]; on a sprite sheet,
+  // [3, its key, then the same].
+  function vert(list, p, uv, c, key) {
     let rec = list[list.length - 1];
-    if (!rec || rec[0] !== 0) list.push((rec = [0]));
+    if (key) {
+      if (!rec || rec[0] !== 3 || rec[1] !== key) list.push((rec = [3, key]));
+    } else if (!rec || rec[0] !== 0) list.push((rec = [0]));
     rec.push(
       Math.round((p[0] / S) * 100) / 100,
       Math.round((-p[1] / S) * 100) / 100,
@@ -324,6 +330,58 @@ function createRecorder() {
     if (Math.abs(Math.abs(sweep) - 2 * Math.PI) < 1e-9) pts.pop();
     return pts;
   }
+  // A sprite sheet's part (its pixels rows bottom-up in the game: v up from its last row), in a grid of
+  // triangles in a picture.
+  function artImage(img, sx, sy, sw, sh, dx, dy, dw, dh) {
+    const W = img.width,
+      H = img.height,
+      key = img.__art.key,
+      list = out(),
+      c = [1, 1, 1, 1],
+      n = fine ? 8 : 1,
+      r5 = v => Math.round(v * 1e5) / 1e5;
+    const at = (i, j) => [
+      T(dx + (dw * i) / n, dy + (dh * j) / n),
+      [r5((sx + (sw * i) / n) / W), r5(1 - (sy + (sh * j) / n) / H)]
+    ];
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const a = at(i, j),
+          b = at(i + 1, j),
+          d = at(i + 1, j + 1),
+          e = at(i, j + 1);
+        for (const [p, uv] of [a, b, d, a, d, e]) vert(list, p, uv, c, key);
+      }
+  }
+  // A picture's mask: every vertex so far keeps the gradient's (or colour's) alpha there.
+  function mask(style) {
+    for (const k of Object.keys(lists))
+      for (const rec of lists[k]) {
+        if (rec[0] !== 0 && rec[0] !== 3) continue;
+        for (let i = rec[0] === 3 ? 2 : 1; i < rec.length; i += 8) {
+          const p = [rec[i] * S, -rec[i + 1] * S];
+          rec[i + 7] = r3(rec[i + 7] * paintAt(style, p)[3] * st.alpha);
+        }
+      }
+  }
+  /* A picture placed: its part (sx, sy, sw, sh, its px) over the rect (dx, dy, dw, dh), its records' triangles
+     carried over in this canvas's transform and alpha. */
+  function placePicture(pic, sx, sy, sw, sh, dx, dy, dw, dh) {
+    const rec = pic.__picture,
+      kx = dw / (sw || 1),
+      ky = dh / (sh || 1);
+    for (const k of Object.keys(rec.lists))
+      for (const r of rec.lists[k]) {
+        if (r[0] !== 0 && r[0] !== 3) continue;
+        const key = r[0] === 3 ? r[1] : null,
+          list = lists[k === 'a' || st.op === 'lighter' ? 'a' : layer];
+        for (let i = key ? 2 : 1; i < r.length; i += 8) {
+          // Its records are in its px with y down as (x, -y).
+          const p = T(dx + (r[i] - sx) * kx, dy + (-r[i + 1] - sy) * ky);
+          vert(list, p, [r[i + 2], r[i + 3]], [r[i + 4], r[i + 5], r[i + 6], r[i + 7]], key);
+        }
+      }
+  }
   const g = {
     lists,
     get layer() {
@@ -464,21 +522,34 @@ function createRecorder() {
       g.closePath();
     },
     fill() {
-      for (const p of subs) if (!(p.ell && disc(p.ell, st.fill))) fillPoly(p.pts, st.fill);
+      for (const p of subs) if (!(p.ell && !fine && disc(p.ell, st.fill))) fillPoly(p.pts, st.fill);
     },
     stroke() {
-      for (const p of subs) if (!(p.ell && ring(p.ell, st.stroke))) strokePoly(p.pts, p.closed, st.stroke);
+      for (const p of subs)
+        if (!(p.ell && !fine && ring(p.ell, st.stroke))) strokePoly(p.pts, p.closed, st.stroke);
     },
     fillRect(x, y, w, h) {
-      fillPoly([T(x, y), T(x + w, y), T(x + w, y + h), T(x, y + h)], st.fill);
+      const poly = [T(x, y), T(x + w, y), T(x + w, y + h), T(x, y + h)];
+      // 'destination-in' (a picture's mask): what is there already keeps the fill's alpha, vertex by vertex.
+      if (fine && st.op === 'destination-in') return mask(st.fill);
+      fillPoly(poly, st.fill);
     },
+    clearRect() {},
+    createPattern() {
+      return null;
+    },
+    getImageData(x, y, w, h) {
+      return { width: w, height: h, data: new Uint8ClampedArray(Math.max(0, w * h * 4)) };
+    },
+    putImageData() {},
     strokeRect(x, y, w, h) {
       strokePoly([T(x, y), T(x + w, y), T(x + w, y + h), T(x, y + h)], true, st.stroke);
     },
     fillText() {},
-    // A picture from one of the atlas's sheets (image.__sheet: its place in the atlas).
+    // A picture from one of the atlas's sheets (image.__sheet: its place in the atlas), a sprite sheet
+    // (image.__art) or a picture (image.__picture).
     drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh) {
-      if (!img || !img.__sheet) return;
+      if (!img || !(img.__sheet || img.__art || img.__picture)) return;
       if (dx === undefined) {
         dx = sx;
         dy = sy;
@@ -488,6 +559,8 @@ function createRecorder() {
         sw = img.width;
         sh = img.height;
       }
+      if (img.__picture) return placePicture(img, sx, sy, sw, sh, dx, dy, dw, dh);
+      if (img.__art) return artImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
       const o = img.__sheet,
         U = x => (o[0] + x) / FX_ATLAS.w,
         V = y => 1 - (o[1] + y) / FX_ATLAS.h,
@@ -502,6 +575,81 @@ function createRecorder() {
   };
   return g;
 }
+
+/* Where the battle runs (natively: no canvas; the browser: a page of its own), the Lab's modules draw their
+   sprites onto fx.js's recorder: their sheets (sprites/terrain, sizes from the export) are there at once as
+   names, graded copies (climate.js seasonalProps and foliage, patched in live.cjs to call artGraded) as names
+   and grades the painter makes (battle.js paint q.art), and their canvases as pictures (recorders). */
+function artCanvasHost(sizes) {
+  class ArtImage {
+    constructor() {
+      this.width = this.height = this.naturalWidth = this.naturalHeight = 0;
+      this.complete = false;
+      this.onload = this.onerror = null;
+      this.__art = null;
+    }
+    set src(url) {
+      this._src = String(url);
+      const m = /sprites\/terrain\/([\w-]+)\.webp/.exec(this._src),
+        size = m && sizes[m[1]];
+      if (!m) {
+        // Any other picture (atlas.js's men): loaded, as far as the bundle cares; the game draws it.
+        this.width = this.height = this.naturalWidth = this.naturalHeight = 1;
+        this.complete = true;
+        Promise.resolve().then(() => this.onload && this.onload());
+        return;
+      }
+      if (!size) {
+        if (this.onerror) this.onerror();
+        return;
+      }
+      this.width = this.naturalWidth = size[0];
+      this.height = this.naturalHeight = size[1];
+      this.complete = true;
+      this.__art = { name: m[1], key: m[1] };
+      if (this.onload) this.onload();
+    }
+    get src() {
+      return this._src;
+    }
+  }
+  function canvas() {
+    const c = {
+      width: 1,
+      height: 1,
+      __picture: null,
+      getContext() {
+        if (!c.__picture) {
+          c.__picture = createRecorder(true);
+          c.__picture.metre = 1;
+        }
+        return c.__picture;
+      }
+    };
+    return c;
+  }
+  return { document: { createElement: canvas }, Image: ArtImage, ready: () => true };
+}
+// A graded copy of a sprite sheet (climate.js seasonalProps or foliage with its arguments), by name.
+function artGraded(image, grade, args) {
+  const art = image.__art,
+    key = art.name + '|' + grade + '|' + args.map(a => (a ? 1 : 0)).join('');
+  return {
+    width: image.width,
+    height: image.height,
+    naturalWidth: image.width,
+    naturalHeight: image.height,
+    complete: true,
+    __art: { name: art.name, grade, args: args.map(a => !!a), key }
+  };
+}
+
+// A canvas that draws nothing (any call, any property): for the Lab's code run only for what it picks.
+const NOTHING = new Proxy(function () {}, {
+  get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : NOTHING),
+  apply: () => NOTHING,
+  set: () => true
+});
 
 // An Image the Lab's modules load: one of the atlas's sheets, there at once.
 function fxImage(sheet, size) {
@@ -538,6 +686,27 @@ function createFx(b, look, climate) {
     climate && climate.enabled && typeof BraidFieldTraces === 'function'
       ? BraidFieldTraces(climate.options, climate.still)
       : null;
+  // ... and its sprite scenery (lab.js woodland, streetLife), on the art host's sheets.
+  const woodland =
+    climate && climate.enabled && typeof BraidWoodland === 'function' ? BraidWoodland(climate) : null;
+  const streetLife =
+    climate && climate.enabled && climate.options.life === 'on' && typeof BraidStreetLife === 'function'
+      ? BraidStreetLife(climate)
+      : null;
+  /* climate.js loads its town sheets (gardens, signs, port) as lab.js first draws a district; here that draw
+     is the painter's, so the same call once on a canvas that draws nothing, for street life's benches. */
+  if (climate && climate.enabled && b.terrain.scenery)
+    try {
+      climate.district(
+        NOTHING,
+        (x, z) => [x, -z],
+        { x0: 0, z1: 0, w: 1, h: 1, ppm: 1, dpr: 1 },
+        b.terrain,
+        0
+      );
+    } catch (e) {
+      // Only its loads matter.
+    }
   // terrain-art.js's damage fragments (normandy-damage.webp, 720 square; regraded in winter).
   const fragments = new (fxImage(winter ? FX_ATLAS.winter : FX_ATLAS.damage, 720))();
   const NEAR_MISS = 3,
@@ -1033,16 +1202,23 @@ function createFx(b, look, climate) {
       tracers = [],
       marks = [];
     g.layer = 'u';
-    // lab.js drawFrame's scenery stage: the trails (sampled for the man he plays, or everyone on the map).
-    if (traces) {
-      traces.sample(b, fps || null);
-      traces.paint(g, xy, labView(), b.time);
-    }
+    // lab.js drawFrame's scenery stage: street life; the trails (sampled for the man he plays, or everyone
+    // on the map), the woodland floor they bend.
+    if (streetLife) streetLife.paint(g, xy, labView(), b.terrain, b.time);
+    if (traces) traces.sample(b, fps || null);
+    if (woodland) woodland.paint(g, xy, labView(), b.terrain, b.time, traces);
+    if (traces) traces.paint(g, xy, labView(), b.time);
     if (combatArt) combatArt.strikes(g, b, xy, labView(), fps ? fpsSees : null, false);
     drawMarks();
     drawPools();
     g.layer = 'e';
     if (b.terrain.damage) wreckage(b.terrain.damage, b.time, false, null);
+    // The crowns moving in the wind over the 'over' layer (terrain-art.js breeze).
+    const Art = globalThis.BraidTerrainArt;
+    if (traces && climate && !climate.still && Art && Art.breeze) {
+      knowCrowns(Art);
+      Art.breeze(g, xy, labView(), b.terrain, b.time);
+    }
     objectives(labels);
     effects(tracers);
     g.layer = 's';
@@ -1077,6 +1253,32 @@ function createFx(b, look, climate) {
     };
   }
   // The Lab's tile view for combat-art strikes: the screen's box in metres (x0 left, z1 top), its px.
+  /* breeze moves the crowns the 'over' tiles were painted with (terrain-art.js picks each tree's as it paints
+     it); the painter paints those, so here its 'over' pass runs once over the whole map on a canvas that
+     draws nothing, for the same picks. */
+  let crownsKnown = false;
+  function knowCrowns(Art) {
+    if (crownsKnown) return;
+    crownsKnown = true;
+    const T = b.terrain;
+    try {
+      const all = { x0: 0, x1: T.size, z0: 0, z1: T.size };
+      Art.paintRegion(
+        nothing,
+        (x, z) => [x, T.size - z],
+        1,
+        all,
+        T.features,
+        T.roads,
+        T.size,
+        T.size,
+        'over',
+        T.scenery
+      );
+    } catch (e) {
+      // Only the picks matter: a drawing step that wants a real canvas ends the pass early.
+    }
+  }
   function labView() {
     const r = cam.reach;
     return { x0: cam.cx - r, z1: cam.cz + r, w: 2 * r * scale, h: 2 * r * scale, ppm: scale };

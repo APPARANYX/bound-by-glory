@@ -207,14 +207,17 @@ function fx(write, quote) {
      that pass blends) and added light (fxadd, the canvas's 'lighter'). */
   const fxMaterial = (name, tag, fp, wrap = 'CLAMP_TO_EDGE') =>
     `name: "${name}"\ntags: "${tag}"\nvertex_program: "/fx/fx.vp"\nfragment_program: "/fx/${fp}"\nvertex_space: VERTEX_SPACE_WORLD\nvertex_constants { name: "view_proj" type: CONSTANT_TYPE_VIEWPROJ }\n` +
-    `samplers { name: "atlas" wrap_u: WRAP_MODE_${wrap} wrap_v: WRAP_MODE_${wrap} filter_min: FILTER_MODE_MIN_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n`;
+    `samplers { name: "atlas" wrap_u: WRAP_MODE_${wrap} wrap_v: WRAP_MODE_${wrap} filter_min: FILTER_MODE_MIN_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n` +
+    (fp === 'fx.fp'
+      ? 'samplers { name: "art" wrap_u: WRAP_MODE_CLAMP_TO_EDGE wrap_v: WRAP_MODE_CLAMP_TO_EDGE filter_min: FILTER_MODE_MIN_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n'
+      : '');
   write('fx/fxtile.material', fxMaterial('fxtile', 'tile', 'fx.fp'));
   write('fx/fxroof.material', fxMaterial('fxroof', 'roof', 'fx.fp'));
   write('fx/fxadd.material', fxMaterial('fxadd', 'fxadd', 'fx.fp'));
   /* The sky (lab.js after the tops, in its order; the render's sky passes, over the fog shade and under the
      focus cone): daylight's light map repeated over the map, the air, the screen's atmosphere (window px),
      the lights over it. */
-  write('fx/fxsun.material', fxMaterial('fxsun', 'sky', 'fx.fp', 'REPEAT'));
+  write('fx/fxsun.material', fxMaterial('fxsun', 'sky', 'sun.fp', 'REPEAT'));
   write('fx/fxsky.material', fxMaterial('fxsky', 'sky', 'fx.fp'));
   write('fx/fxscreen.material', fxMaterial('fxscreen', 'screen', 'fx.fp'));
   write('fx/fxsky2.material', fxMaterial('fxsky2', 'sky2', 'fx.fp'));

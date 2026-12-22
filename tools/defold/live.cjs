@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const local = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
-function bundle(opts, { sheets, atlases } = {}) {
+function bundle(opts, { sheets, atlases } = {}, sizes) {
   const order = [
     'braid',
     'run-gesture',
@@ -14,6 +14,8 @@ function bundle(opts, { sheets, atlases } = {}) {
     'tactics',
     'climate',
     'field-traces',
+    'woodland',
+    'street-life',
     'terrain-art',
     'terrain',
     'countryside',
@@ -41,19 +43,25 @@ function bundle(opts, { sheets, atlases } = {}) {
     // climate.js reads that query; QuickJS has no URLSearchParams, so a reader of its own there.
     'const URLSearchParams=(typeof self!=="undefined"&&self.URLSearchParams)||class{constructor(q){this.m=new Map(String(q).replace(/^\\?/,"").split("&").filter(Boolean).map(p=>p.split("=").map(decodeURIComponent)))}get(k){return this.m.has(k)?this.m.get(k):null}has(k){return this.m.has(k)}};\n' +
     local('canvas.js') +
-    '\nconst __host=typeof __cv!=="undefined"?createCanvasHost(__cv):webCanvasHost();\n' +
+    // fx.js (the effects' recorder) first: where the battle runs, the Lab's modules draw onto it.
+    local('fx.js') +
+    '\nconst ART_SIZES=' +
+    JSON.stringify(sizes || {}) +
+    ';\n' +
+    // The painter paints on a Canvas 2D (natively canvas.js's, in the browser its own: options.__paint, a
+    // second battle of its own there); the battle runs on fx.js's art host (its sprites as names).
+    '\nconst __host=typeof __cv!=="undefined"?createCanvasHost(__cv):options.__paint?webCanvasHost():artCanvasHost(ART_SIZES);\n' +
     'const document=__host.document,Image=__host.Image;\n' +
     // terrain-art.js looks for climate.js as a global name (typeof BraidClimate), as in the Lab's page.
     order
       .map(
         f =>
-          local('../../braid/' + f + '.js') +
+          (f === 'climate' ? artGrades(local('../../braid/climate.js')) : local('../../braid/' + f + '.js')) +
           (f === 'climate' ? '\n;const BraidClimate=globalThis.BraidClimate;' : '')
       )
       .join('\n;\n') +
-    '\n;const BraidWorld=globalThis.BraidWorld,BraidPresentation=globalThis.BraidPresentation,BraidAtlas=globalThis.BraidAtlas,BraidRunGesture=globalThis.BraidRunGesture,BraidFog=globalThis.BraidFog,BraidWeapons=globalThis.BraidWeapons,BraidFieldTraces=globalThis.BraidFieldTraces;\n' +
+    '\n;const BraidWorld=globalThis.BraidWorld,BraidPresentation=globalThis.BraidPresentation,BraidAtlas=globalThis.BraidAtlas,BraidRunGesture=globalThis.BraidRunGesture,BraidFog=globalThis.BraidFog,BraidWeapons=globalThis.BraidWeapons,BraidFieldTraces=globalThis.BraidFieldTraces,BraidWoodland=globalThis.BraidWoodland,BraidStreetLife=globalThis.BraidStreetLife;\n' +
     // The battle's effects (fx.js) on the Lab's combat art, whose decal sheet is the fx atlas's (there at once).
-    local('fx.js') +
     '\n;(function(Image){\n' +
     local('../../braid/combat-art.js') +
     '\n})(fxImage(FX_ATLAS.decals,1024));\nconst BraidCombatArt=globalThis.BraidCombatArt;\n' +
@@ -70,6 +78,27 @@ function bundle(opts, { sheets, atlases } = {}) {
     local('battle.js') +
     '\nreturn startBattle(options);\n})'
   );
+}
+
+/* climate.js's graded sheets (seasonalProps, foliage), where the battle runs on fx.js's art host: a name and
+   its grade (fx.js artGraded), which the painter makes with the same functions (battle.js paint q.art). Each
+   hook goes after the function's own early returns, so what it hands back unchanged stays the sheet. */
+function artGrades(text) {
+  const hooks = [
+    [
+      "  function seasonalProps(image, marine) {\n    if (season === 'summer') return image;\n",
+      "    if (image && image.__art) return artGraded(image, 'seasonal', [marine]);\n"
+    ],
+    [
+      "    if (!tree && !roof && water !== 'inland') textures[4] = image;\n    if (season === 'summer') return image;\n",
+      "    if (image && image.__art) return artGraded(image, 'foliage', [tree, roof]);\n"
+    ]
+  ];
+  for (const [at, hook] of hooks) {
+    if (text.split(at).length !== 2) throw Error('climate.js changed: no single place for the art hook');
+    text = text.replace(at, at + hook);
+  }
+  return text;
 }
 
 const { createCanvas, loadImage } = require('@napi-rs/canvas');
@@ -207,7 +236,11 @@ async function fxAtlas() {
 function install(write, tmp, world, q, packed) {
   write(
     'data/battle.js',
-    bundle({ ...world.labOptions, ...world.force, scenario: world.scenario, seed: world.seed }, packed)
+    bundle(
+      { ...world.labOptions, ...world.force, scenario: world.scenario, seed: world.seed },
+      packed,
+      world.terrainSheets
+    )
   );
   for (const f of ['state.lua', 'actors.lua', 'ground.lua', 'fx.lua', 'hud.gui', 'hud.gui_script'])
     write(f, local(f));

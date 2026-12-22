@@ -505,10 +505,11 @@ function startBattle(options) {
       T = b.terrain,
       size = T.size;
     if (q.impacts) for (const i of q.impacts) T.impact(i[0], i[1], i[2]);
-    if (!q.overview && !q.L && q.roof == null) return '{}';
+    if (!q.overview && !q.L && q.roof == null && !q.art) return '{}';
     if (__host.poll) __host.poll();
     const climate = globalThis.BraidClimate,
       wait = () => JSON.stringify({ need: __host.needs ? __host.needs() : [] });
+    if (q.art) return artSheet(q.art, wait);
     if (!Art || !Art.furnished || !__host.ready()) return wait();
     const c = document.createElement('canvas');
     let xy, L, region;
@@ -552,6 +553,29 @@ function startBattle(options) {
       if (T.watercourse) climate.course(g, xy, view, T, 0);
       climate.district(g, xy, view, T, 0);
     }
+    return finish(c);
+  }
+  /* A sprite sheet the battle's scenery draws (fx.js artCanvasHost: its name, and a grade by climate.js's own
+     seasonalProps or foliage), whole, for the game's texture of it. */
+  const artSources = new Map();
+  function artSheet(a, wait) {
+    let img = artSources.get(a.name);
+    if (!img) {
+      img = new Image();
+      img.src = 'sprites/terrain/' + a.name + '.webp?v=1';
+      artSources.set(a.name, img);
+    }
+    if (!img.complete || !__host.ready()) return wait();
+    const climate = globalThis.BraidClimate;
+    let src = img;
+    if (climate && a.grade === 'seasonal') src = climate.seasonalProps(img, a.args[0]);
+    else if (climate && a.grade === 'foliage') src = climate.foliage(img, a.args[0], a.args[1]);
+    // At most a.size a side (fx.lua's slot in its shared texture), its shape kept.
+    const k = Math.min(1, (a.size || Infinity) / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.naturalWidth * k));
+    c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
     return finish(c);
   }
   // The painted canvas to the game, or wait for a picture first asked for while painting (the Lab loads

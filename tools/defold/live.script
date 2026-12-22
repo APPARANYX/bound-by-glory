@@ -68,7 +68,12 @@ local function reset(self, options)
     for k, v in pairs(options.scenery or {}) do opts.scenery[k] = v end
     opts = json.encode(opts)
     if braid_sim then braid_sim.start(js, opts)
-    elseif html5 then html5.run("window.__braid = (" .. js .. ")(" .. json.encode(opts) .. ");void 0")
+    elseif html5 then
+        -- The battle on fx.js's art host; the painter on the page's canvas, a battle of its own (as natively).
+        local paint_opts = json.decode(opts)
+        paint_opts.__paint = true
+        html5.run("window.__braid_factory = " .. js .. ";window.__braid = window.__braid_factory(" .. json.encode(opts) ..
+            ");window.__paint = window.__braid_factory(" .. json.encode(json.encode(paint_opts)) .. ");void 0")
     else error("Use the native BraidSim extension or build for HTML5") end
     self.acc = 0
     clear_input(self)
@@ -108,12 +113,12 @@ function init(self)
     actors.init(go.get_id(), msg.url("#men"), msg.url("#flashes"), s.mobile)
     ground.init(go.get_id(), msg.url("#tiles"), msg.url("#tops"), s.mobile)
     if braid_sim then ground.give = give_sheets end
-    -- The battle's effects (fx.lua) on the fx atlas (live.cjs fxAtlas), in straight alpha.
-    local atlas = image.load_buffer(sys.load_resource("/data/fx.png"), {premultiply_alpha = false, flip_vertically = true})
+    -- The battle's effects (fx.lua) on the fx atlas (live.cjs fxAtlas), premultiplied (fx/fx.fp).
+    local atlas = image.load_buffer(sys.load_resource("/data/fx.png"), {premultiply_alpha = true, flip_vertically = true})
     local tex = resource.create_texture("/braid/fx_atlas.texturec", {type = graphics.TEXTURE_TYPE_2D,
         width = atlas.width, height = atlas.height, format = graphics.TEXTURE_FORMAT_RGBA}, atlas.buffer)
     -- lab.js daylight's light map (export.cjs daylightTile), repeated over the map.
-    local sun = image.load_buffer(sys.load_resource("/data/sun.png"), {premultiply_alpha = false, flip_vertically = true})
+    local sun = image.load_buffer(sys.load_resource("/data/sun.png"), {premultiply_alpha = true, flip_vertically = true})
     local sun_tex = resource.create_texture("/braid/sun.texturec", {type = graphics.TEXTURE_TYPE_2D,
         width = sun.width, height = sun.height, format = graphics.TEXTURE_FORMAT_RGBA}, sun.buffer)
     local meshes = {}
@@ -121,6 +126,7 @@ function init(self)
         meshes[k] = msg.url("fx" .. k .. "#mesh")
     end
     fxl.init(meshes, tex, sun_tex)
+    ground.art = fxl.art_arrived
     -- braid.scenario / braid.seed: another of the Lab's battles at the start (checks and screenshots).
     local start = {}
     local want, seed = sys.get_config_string("braid.scenario", ""), sys.get_config_int("braid.seed", w.seed)

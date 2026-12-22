@@ -162,12 +162,12 @@ async function paint(battle, pixels) {
    names. */
 async function terrainSheets(write) {
   const files = new Set();
-  for (const source of ['terrain-art.js', 'climate.js']) {
+  for (const source of ['terrain-art.js', 'climate.js', 'woodland.js', 'street-life.js']) {
     const text = read(source);
     for (const m of text.matchAll(/'sprites\/terrain\/([\w-]+)\.webp/g)) files.add(m[1]);
     for (const m of text.matchAll(/loadSheet\('([\w-]+)'/g)) files.add('normandy-' + m[1]);
   }
-  const names = [];
+  const names = {};
   for (const name of [...files].sort()) {
     const file = 'sprites/terrain/' + name + '.webp';
     if (!fs.existsSync(path.join(root, file))) throw Error('Missing terrain sheet ' + file);
@@ -177,7 +177,7 @@ async function terrainSheets(write) {
     write('data/terrain/' + name + '.png', canvas.toBuffer('image/png'));
     write('bundle/web/' + file, fs.readFileSync(path.join(root, file)));
     canvas.width = canvas.height = 1;
-    names.push(name);
+    names[name] = [image.width, image.height];
   }
   return names;
 }
