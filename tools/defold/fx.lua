@@ -518,7 +518,11 @@ function M.tick(fx)
     local U = s.ppm
     local px = U * s.zoom -- screen px a metre
     local now = s.frame and s.frame.time or 0
-    for _, k in ipairs({"u", "e", "f", "s", "w", "a", "x", "y"}) do upload(meshes[k], layer(fx[k], U, px, now)) end
+    for _, k in ipairs({"u", "e", "f", "s", "w", "a", "x", "y"}) do
+        local t0 = perf.now()
+        upload(meshes[k], layer(fx[k], U, px, now))
+        perf.add("fx_" .. k, t0)
+    end
     for _, t in ipairs(fx.tr or {}) do
         flying[#flying + 1] = {x0 = t[1], z0 = t[2], x1 = t[3], z1 = t[4], u0 = t[5], u1 = t[6], T = t[7],
             side = t[8], land = t[9], arc = type(t[10]) == "table" and t[10] or nil}

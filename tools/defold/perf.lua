@@ -4,7 +4,7 @@
 -- (sim: the step, views: the draw lists and effects, json: their text, as battle.js measures them), its
 -- text's size, the effects' meshes made from it (mesh), how long a tick takes from asking to having it
 -- (turn) and how long the frame stood waiting for one (wait), the kept crowns' and plants' share of mesh
--- (kept: making new ones' buffers + joining them into one mesh); and the mesh uploads (made and skipped).
+-- (kept: making new ones' buffers + joining them into one mesh) and the three costliest effect layers (layers); and the mesh uploads (made and skipped).
 -- Shown over the game (hud.gui_script) and printed every 2 s as "BRAID PERF ..." for the console. Off,
 -- every call here is a no-op.
 local M = {on = false, text = "", lines = {"", ""}}
@@ -64,6 +64,15 @@ function M.frame(dt)
             (sums.kept_make or 0) / math.max(1, ticks), (sums.kept_join or 0) / math.max(1, ticks), per_tick("turn"),
             per_tick("wait"), counts.late or 0, counts.upload or 0, counts.skip or 0)
     }
+    -- The three effect layers that took longest per tick (fx.lua: making a layer's vertices + its upload).
+    local top = {}
+    for name, ms in pairs(sums) do
+        if name:sub(1, 3) == "fx_" then top[#top + 1] = {name:sub(4), ms / math.max(1, ticks)} end
+    end
+    table.sort(top, function(a, b) return a[2] > b[2] end)
+    local parts = {}
+    for i = 1, math.min(3, #top) do parts[i] = string.format("%s %.1f", top[i][1], top[i][2]) end
+    if #parts > 0 then M.lines[2] = M.lines[2] .. " | layers " .. table.concat(parts, " ") end
     M.text = M.lines[1] .. " | " .. M.lines[2]
     if now - last_print >= 2 then
         last_print = now
