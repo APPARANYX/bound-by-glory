@@ -389,7 +389,7 @@ function createCanvasHost(cv) {
       return { width: w, height: h, data: new Uint8ClampedArray(buf || new ArrayBuffer(w * h * 4)) };
     }
     createImageData(w, h) {
-      if (typeof w === 'object') ((h = w.height), (w = w.width));
+      if (typeof w === 'object') (h = w.height), (w = w.width);
       return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
     }
     // Writes the pixels as they are (no transform, alpha or compositing), as the browser does.
