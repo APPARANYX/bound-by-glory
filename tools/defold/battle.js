@@ -237,7 +237,22 @@ function startBattle(options) {
     return { m: out, c, f: m && withFog ? fogShade(m, c[0], c[1], withFog) : null };
   }
 
+  /* Reinforcements (world.js respawn, on in the Lab) add men during the battle: each newcomer gets the next
+     number, and the frame tells the game their sides (joined) so its roster grows with them. */
+  function joined() {
+    const sides = [];
+    for (const i of b.order) {
+      const u = b.bodies[i];
+      if (indexOf.has(u)) continue;
+      units.push(u);
+      indexOf.set(u, units.length);
+      sides.push(u.side);
+    }
+    return sides;
+  }
+
   function frame(input) {
+    const fresh = joined();
     const m = viewer(),
       played = rt.player >= 0 ? b.bodies[rt.ext[rt.player]] : null;
     let known = null;
@@ -284,6 +299,26 @@ function startBattle(options) {
           : false
       )
     };
+    if (fresh.length) data.joined = fresh;
+    /* lab.js map view (not his): forward posts (id, x, z, side, built, progress %) and each side's pool of
+       men at its HQ (x, z, side, pool, seconds to the next squad or -1). */
+    if (b.reinforce && !m) {
+      data.posts = b.reinforce.posts
+        .filter(p => p.state !== 'destroyed')
+        .map(p => [p.id, p.x, p.z, p.side, p.state === 'built', Math.min(99, Math.round(p.progress * 5))]);
+      data.pools = [];
+      b.reinforce.sides.forEach((r, side) => {
+        const hq = rt.idOf((side === 0 ? 'us' : 'ge') + '-hq');
+        if (hq >= 0)
+          data.pools.push([
+            rt.f.x[hq],
+            rt.f.z[hq],
+            side,
+            r.pool,
+            r.due != null ? Math.max(0, Math.ceil(r.due - b.time)) : -1
+          ]);
+      });
+    }
     if (impacts.length) data.impacts = impacts.splice(0);
     // lab.js drawBuildingTops: a roof fades while anyone drawn (in his view, whom he knows) is inside.
     const inside = new Set();

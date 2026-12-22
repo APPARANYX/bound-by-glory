@@ -5,7 +5,9 @@ const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
 const { bundle, roleBooks } = require('./live.cjs');
 const { createBattle } = require('../../braid/world.js');
+// The game's battle: the Lab's options (lab.js makeBattle) with destruction on, as export.cjs installs it.
 const opts = {
+  ...require('./export.cjs').labOptions(),
   scenario: 'trench',
   seed: 7,
   squads: 2,

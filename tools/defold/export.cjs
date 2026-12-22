@@ -13,6 +13,34 @@ const roles = ['rifleman', 'gunner', 'scout', 'sergeant', 'medic'];
 const sides = ['us', 'ge'];
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
+/* The battle options the Lab's page builds for battle A (lab.js makeBattle, with no query and the balanced
+   doctrine): every behaviour flag the Lab turns on, so the game plays the Lab's battle, not world.js's
+   headless defaults. Read from lab.js itself and run with its page stubbed, so it never drifts. */
+function labOptions() {
+  const text = read('lab.js');
+  const file = ts.createSourceFile('lab.js', text, ts.ScriptTarget.Latest, true);
+  let fn = null;
+  (function visit(n) {
+    if (ts.isFunctionDeclaration(n) && n.name && n.name.text === 'makeBattle') fn = n.getText(file);
+    else if (!fn) ts.forEachChild(n, visit);
+  })(file);
+  if (!fn) throw Error('lab.js makeBattle not found');
+  let made = null;
+  const page = {
+    location: { search: '' },
+    PLAYER_CONE: true,
+    TRUE_FLIGHT: true,
+    DOCTRINES: { balanced: { doctrine: null } },
+    el: id => ({ value: id === 'doctrine' ? 'balanced' : '', checked: false }),
+    scenario: () => ({ squads: 0, enemySquads: 0, perSquad: 0 }),
+    seed: () => 0,
+    BraidWorld: { createBattle: m => (made = m) && {} }
+  };
+  vm.runInNewContext(fn + '\nmakeBattle("A");', page);
+  const { seed, scenario, squads, enemySquads, perSquad, ...rest } = made;
+  return JSON.parse(JSON.stringify(rest));
+}
+
 // Read Lab's scenario table without executing the UI or duplicating force sizes.
 function scenarios() {
   const file = ts.createSourceFile('lab.js', read('lab.js'), ts.ScriptTarget.Latest, true);
@@ -234,7 +262,9 @@ async function convert({
   if (live && clips !== 'idle') throw Error('Live mode exports every clip (the Lab picks them in the game)');
   if (![0.25, 0.5, 1].includes(spriteScale)) throw Error('--sprite-scale is 0.25, 0.5 or 1');
   let selected = all.filter(e => clips === 'all' || wanted.has(e.name));
-  const battle = createBattle({ ...force, scenario, seed, destruction: live, trueFlight: live });
+  // Live: the Lab's own battle options, with destruction on (the game paints ruins; ?destruction=1 in the Lab).
+  const lab = live ? { ...labOptions(), destruction: true, trueFlight: true } : {};
+  const battle = createBattle({ ...lab, ...force, scenario, seed, destruction: live, trueFlight: live });
   const soldiers = battle
     .bodyList()
     .map(({ id, side, role, x, z, heading, stance, hp, ammo, squad, weapon, sidearm, traits }) => ({
@@ -266,7 +296,8 @@ async function convert({
     features: battle.covers,
     roads: battle.terrain.roads,
     // The Lab's scenario list (lab.js SCENARIOS, its order): the game's menu starts any of them.
-    scenarios: [...scenarios()].map(([id, f]) => ({ id, label: f.label, force: f }))
+    scenarios: [...scenarios()].map(([id, f]) => ({ id, label: f.label, force: f })),
+    labOptions: lab
   };
   const parent = path.dirname(path.resolve(out));
   fs.mkdirSync(parent, { recursive: true });
@@ -351,4 +382,9 @@ To check the converted code, run npm test. Set LUA to a LuaJIT executable for na
         process.exitCode = 1;
       });
 }
-module.exports = { convert, catalogue, scenarios };
+module.exports = {
+  labOptions,
+  convert,
+  catalogue,
+  scenarios
+};

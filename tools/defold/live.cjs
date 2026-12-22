@@ -159,16 +159,7 @@ async function pack(write, world, all, scale = 0.5) {
 function install(write, tmp, world, q, packed) {
   write(
     'data/battle.js',
-    bundle(
-      {
-        ...world.force,
-        scenario: world.scenario,
-        seed: world.seed,
-        destruction: true,
-        trueFlight: true
-      },
-      packed
-    )
+    bundle({ ...world.labOptions, ...world.force, scenario: world.scenario, seed: world.seed }, packed)
   );
   for (const f of ['state.lua', 'actors.lua', 'ground.lua', 'hud.gui', 'hud.gui_script']) write(f, local(f));
   // The muzzle flash (atlas.js flash: a #ffe6a1 spike 0.14 m wide at the muzzle, 0.42 m long), tip up.

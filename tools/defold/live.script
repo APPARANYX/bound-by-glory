@@ -295,6 +295,8 @@ local function advance(self)
     local f = collect(self, true)
     s.fog_before = s.frame.views and s.frame.views[#s.frame.views].f or nil
     s.frame = f
+    -- Reinforcements: the newcomers' sides, numbered on from the roster (battle.js joined).
+    for _, side in ipairs(f.joined or {}) do s.roster[#s.roster + 1] = {side = side} end
     if f.scars then s.scars, s.ruins = f.scars, f.ruins end
     ground.impacts(f.impacts)
     ground.frame(f)

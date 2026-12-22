@@ -57,6 +57,9 @@ function init(self)
     for i=1,MENU_ROWS do self.rows[i]=textnode(232,0,1,pale) end
     self.menu_text={}
     for i=1,6 do self.menu_text[i]=textnode(0,0,1.15,amber) end
+    -- Map view labels (lab.js: forward posts and each side's pool at its HQ, 9 px monospace).
+    self.marks={}
+    for i=1,12 do self.marks[i]=textnode(0,0,.62,pale) end
 end
 
 local function world(self,f)
@@ -92,6 +95,35 @@ local function world(self,f)
             box(self,x,y,10,10,o[4]=="us" and blue or o[4]=="ge" and red or amber,.785)
         end
     end
+    -- Reinforcements (lab.js, map view only): a post is a filled square in its side's colour once built,
+    -- hollow with its progress while building; each side's pool and the next squad's wait at its HQ.
+    local mark=0
+    local function note(text,x,y,c)
+        if mark>=#self.marks then return end
+        mark=mark+1
+        local n=self.marks[mark]
+        gui.set_text(n,text)
+        gui.set_position(n,v(x+7,y,0))
+        gui.set_color(n,c)
+    end
+    for _,p in ipairs(f.posts or {}) do
+        local x,y=pos(p[2],p[3])
+        if inside(x,y) then
+            local c=p[4]==0 and blue or red
+            if p[5] then box(self,x,y,8,8,c)
+            else
+                box(self,x,y-4,8,2,c) box(self,x,y+4,8,2,c) box(self,x-4,y,2,8,c) box(self,x+4,y,2,8,c)
+            end
+            note(p[5] and p[1] or p[1].." "..p[6].."%",x,y,c)
+        end
+    end
+    for _,q in ipairs(f.pools or {}) do
+        local x,y=pos(q[1],q[2])
+        if inside(x,y) then
+            note("pool "..q[4]..(q[5]>=0 and (", squad in "..q[5].." s") or ""),x,y,q[3]==0 and blue or red)
+        end
+    end
+    for i=mark+1,#self.marks do gui.set_text(self.marks[i],"") end
     for i,m in ipairs(f.men) do
         if m and m[7]~=0 then
             local x,y=pos(m[1],m[2])
