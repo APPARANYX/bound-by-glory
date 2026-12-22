@@ -224,7 +224,8 @@ function fx(write, quote) {
       .replace('/fx/fx.vp', '/fx/breeze.vp')
       .replace('VERTEX_SPACE_WORLD', 'VERTEX_SPACE_LOCAL') +
       'vertex_constants { name: "world" type: CONSTANT_TYPE_WORLD }\n' +
-      'vertex_constants { name: "u_breeze" type: CONSTANT_TYPE_USER value { x: 0.0 y: 1.0 z: 0.0 w: 0.0 } }\n'
+      'vertex_constants { name: "u_breeze" type: CONSTANT_TYPE_USER value { x: 0.0 y: 1.0 z: 0.0 w: 0.0 } }\n' +
+      'vertex_constants { name: "u_press" type: CONSTANT_TYPE_USER value { x: 0.0 y: 0.0 z: -1.0 w: 0.0 } }\n'
   );
   write('fx/fxroof.material', fxMaterial('fxroof', 'roof', 'fx.fp'));
   write('fx/fxadd.material', fxMaterial('fxadd', 'fxadd', 'fx.fp'));
@@ -243,7 +244,7 @@ function fx(write, quote) {
         { name: 'texcoord0', type: 'float32', count: 2, data: new Array(6).fill(0) },
         { name: 'rgba', type: 'float32', count: 4, data: new Array(12).fill(0) },
         // The crowns' mesh: each vertex's crown (x, z, radius m, wind) and part (cluster, leaf, point, kind).
-        ...(id === 'fxb'
+        ...(id === 'fxb' || id === 'fxv'
           ? ['sway', 'leaf'].map(name => ({ name, type: 'float32', count: 4, data: new Array(12).fill(0) }))
           : [])
       ])
@@ -268,6 +269,7 @@ function fx(write, quote) {
    tiles and the men (ground.lua Z: ground overview .01, tiles .03, over overview .045, tiles .05; actors.lua:
    shadows .07, the dead .08, the living .1 to .13, flashes .15; tops .2 and .25, roofs .3). */
 const FX_MESHES = [
+  ['fxv', 'fxbreeze', 0.039], // the woodland floor's plants (fx.lua keptWoods, swayed by fx/breeze.vp)
   ['fxu', 'fxtile', 0.04], // under the 'over' layer: strikes, marks, pools
   ['fxe', 'fxtile', 0.06], // over it, under the men's shadows: scars, objectives, effects, grenades
   ['fxb', 'fxbreeze', 0.061], // the crowns swaying in the wind (fx.lua, swayed by fx/breeze.vp)

@@ -1259,7 +1259,7 @@ function createFx(b, look, climate) {
     scale = view.s;
     fps = look.viewer();
     g = createRecorder(false, !!view.pack);
-    keptOut = crownsOut = null;
+    keptOut = crownsOut = woodsOut = null;
     g.metre = scale;
     const labels = [],
       tracers = [],
@@ -1269,7 +1269,8 @@ function createFx(b, look, climate) {
     // on the map), the woodland floor they bend.
     if (streetLife) streetLife.paint(g, xy, labView(), b.terrain, b.time);
     if (traces) traces.sample(b, fps || null);
-    if (woodland) woodland.paint(g, xy, labView(), b.terrain, b.time, traces);
+    if (woodland && cam.keepWoods && woodland.plantRest) keptWoods();
+    else if (woodland) woodland.paint(g, xy, labView(), b.terrain, b.time, traces);
     if (traces && view.keepTraces) keptTraces();
     else if (traces) traces.paint(g, xy, labView(), b.time);
     if (combatArt) combatArt.strikes(g, b, xy, labView(), fps ? fpsSees : null, false);
@@ -1316,7 +1317,8 @@ function createFx(b, look, climate) {
       ob: labels,
       mm: marks,
       ft: keptOut || undefined,
-      fc: crownsOut || undefined
+      fc: crownsOut || undefined,
+      fw: woodsOut || undefined
     };
   }
   // The Lab's tile view for combat-art strikes: the screen's box in metres (x0 left, z1 top), its px.
@@ -1431,6 +1433,57 @@ function createFx(b, look, climate) {
       }
     g.lists.e.push([6]);
     crownsOut = out.n.length || out.g.length ? out : null;
+  }
+  /* The woodland floor's plants the game keeps (battle.js view.keepWoods; ?fxWoods=0 off): woodland.js draws
+     every plant in view every tick as it sways and bends under footsteps, megabytes a tick in a forest. Here
+     each plant goes to the game once, its litter, plant and glow at rest (plantRest), and the game's shader
+     (fx/breeze.vp) sways and bends it as woodland.js does, from the bends sent each tick they change.
+     fw: {n: [[id, x, z, turn, plant, sway, breeze on, [litter, plant, glow records]]...], g: [gone],
+     b: [[cell x, cell z, bend]...] (the strongest BENDS)}. The game draws them under the rest of the ground
+     layer (fxv). */
+  const woods = new Map(),
+    BENDS = 16;
+  let woodId = 0,
+    woodsOut = null,
+    bendsSent = '[]';
+  function keptWoods() {
+    const view = labView(),
+      live = new Set(),
+      out = { n: [], g: [] };
+    woodland.paint(g, xy, view, b.terrain, b.time, traces, p => {
+      live.add(p);
+      if (!woods.has(p)) {
+        const parts = [0, 1, 2].map(part => {
+          const one = createRecorder(false, !!cam.pack);
+          one.metre = scale;
+          woodland.plantRest(one, xy, view, p, part);
+          return one.lists.u;
+        });
+        const sw = woodland.plantSway(p),
+          id = ++woodId;
+        woods.set(p, id);
+        out.n.push([id, p.x, p.z, p.a, sw.plant ? 1 : 0, sw.amp, sw.still ? 0 : 1, parts]);
+      }
+      return false;
+    });
+    for (const [p, id] of woods)
+      if (!live.has(p)) {
+        woods.delete(p);
+        out.g.push(id);
+      }
+    const bends = [...woodland.pressure()]
+      .sort((p, q) => q[1] - p[1])
+      .slice(0, BENDS)
+      .map(([key, w]) => {
+        const cz = key % 65536;
+        return [(key - cz) / 65536, cz, Math.round(w * 1000) / 1000];
+      });
+    const text = JSON.stringify(bends);
+    if (text !== bendsSent) {
+      out.b = bends;
+      bendsSent = text;
+    }
+    woodsOut = out.n.length || out.g.length || out.b ? out : null;
   }
   function labView() {
     const r = cam.reach;

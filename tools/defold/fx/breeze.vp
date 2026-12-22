@@ -7,6 +7,9 @@
 // every tick. sway: the crown (x, z, radius in metres, wind); leaf: (cluster k, leaf j, point i of the
 // leaf's fan with -1 its centre, kind: 0 picture, 1 leaf). position: the mesh's own units (map px from the
 // middle), its picture's vertex at rest or the crown's centre.
+// Kind 2: the woodland floor's plants (fx.lua keptWoods), as woodland.js drawPlant moves them: sway (x, z,
+// turn, sway's reach), leaf (part: 0 litter, 1 plant, 2 glow; plant: bends and sways; breeze on; 2). Each
+// plant bends by the strongest of u_press (cell x, cell z, bend) in its metre cell (woodland.js pressure).
 in highp vec4 position;
 in mediump vec2 texcoord0;
 in mediump vec4 rgba;
@@ -21,6 +24,7 @@ uniform vs_uniforms
     highp mat4 view_proj;
     highp mat4 world;
     highp vec4 u_breeze;
+    highp vec4 u_press[16]; // fx.lua BENDS
 };
 
 const highp float LEAF_POINTS = 8.0; // fx.lua LEAF_POINTS
@@ -30,7 +34,32 @@ void main()
     highp float gust = u_breeze.x * 2.2 - sway.x * 0.41 - sway.y * 0.17;
     highp vec2 off;
     mediump vec4 color = rgba;
-    if (leaf.w < 0.5)
+    if (leaf.w > 1.5)
+    {
+        highp vec2 cell = floor(sway.xy);
+        highp float bend = 0.0;
+        if (leaf.y > 0.5)
+            for (int i = 0; i < 16; i++)
+                if (u_press[i].x == cell.x && u_press[i].y == cell.y)
+                    bend = max(bend, u_press[i].z);
+        highp float breeze = leaf.z * sin(gust);
+        off = vec2(0.0);
+        if (leaf.x > 0.5)
+        {
+            // From the plant's centre (metres, y down) into its own turned frame, then as drawPlant: turned by
+            // breeze and bend, squashed by the bend, the glow carried by the breeze.
+            highp vec2 o = vec2(position.x - (sway.x * u_breeze.y - 512.0), (sway.y * u_breeze.y - 512.0) - position.y) / u_breeze.y;
+            highp float ca = cos(sway.z), sa = sin(sway.z);
+            highp vec2 l = vec2(ca * o.x + sa * o.y, -sa * o.x + ca * o.y);
+            if (leaf.x > 1.5) l.x += breeze * 0.09;
+            l *= vec2(1.0 + 0.12 * bend, 1.0 - 0.57 * bend);
+            highp float t = sway.z + (leaf.y > 0.5 ? breeze * sway.w + bend * 0.32 : 0.0);
+            highp float ct = cos(t), st = sin(t);
+            off = vec2(ct * l.x - st * l.y, st * l.x + ct * l.y) - o;
+            color.a *= leaf.x > 1.5 ? (0.72 + breeze * 0.18) / 0.72 : 1.0 - bend * 0.45;
+        }
+    }
+    else if (leaf.w < 0.5)
     {
         highp float shift = min(0.18, sway.z * 0.05) * sway.w * sin(gust);
         off = vec2(shift, shift * 0.32 + 0.025 * cos(1.9 * gust));

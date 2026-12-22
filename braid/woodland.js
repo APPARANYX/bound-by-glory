@@ -95,7 +95,37 @@
       const key = Math.floor(x) * 65536 + Math.floor(z);
       pressure.set(key, Math.max(weight, pressure.get(key) || 0));
     };
-    function paint(g, xy, view, map, time, traces) {
+    // One plant at its place (metres, y down, under the caller's transform); part: only its litter (0), its
+    // plant (1) or its glow (2), for the game (plantRest), else all three.
+    function drawPlant(g, p, k, plant, w, h, bend, breeze, part) {
+      const { x, z, a, phase, soil } = p;
+      g.save();
+      g.translate(x, -z);
+      g.rotate(a);
+      const size = 3.1 + phase * 2.8;
+      g.globalAlpha = winter ? 0.21 : 0.67;
+      if (part == null || part === 0) g.drawImage(litter[soil], -size / 2, -size * 0.34, size, size * 0.68);
+      if (plant) g.rotate(breeze * (weather === 'storm' ? 0.13 : 0.055) + bend * 0.32);
+      g.globalAlpha = (winter && plant ? 0.41 : 0.96) * (1 - bend * 0.45);
+      g.scale(1 + 0.12 * bend, 1 - 0.57 * bend);
+      if (part == null || part === 1) g.drawImage(sheet, ...frames[k], -w / 2, -h / 2, w, h);
+      if (glow && phase < 0.42 && !winter && (part == null || part === 2)) {
+        g.globalAlpha = 0.72 + breeze * 0.18;
+        g.drawImage(glow, -1.4 + breeze * 0.09, -0.66, 2.3, 1.26);
+      }
+      g.restore();
+    }
+    // A plant's drawn kind, whether it bends and sways, and its size.
+    function look(p) {
+      let k = p.kind;
+      const plant = k < 3;
+      if (plant && (winter || (season === 'autumn' && p.phase < 0.74))) k = 2;
+      const w = p.width * (plant && season === 'spring' ? 0.82 : 1);
+      return { k, plant, w, h: (w * frames[k][3]) / frames[k][2] };
+    }
+    /* pick (the game's fx.js, optional): a plant is drawn only if pick(p) is true; the game keeps the others
+       (plantRest once, swayed and bent by its shader). */
+    function paint(g, xy, view, map, time, traces, pick) {
       const s = view.ppm;
       if (!sheet || s < (mobile ? 10 : 5) || map.scenery?.urban || map.scenery?.region === 'desert') return;
       if (!layouts.has(map)) layouts.set(map, plan(map));
@@ -119,15 +149,12 @@
           const group = groups.get(i * 65536 + j);
           if (!group) continue;
           for (const p of group) {
-            const { x, z, a, phase, soil, width } = p;
-            if (x < left || x > right || z < bottom || z > top || (mobile && phase > 0.58)) continue;
-            let k = p.kind;
-            const plant = k < 3;
-            if (plant && (winter || (season === 'autumn' && phase < 0.74))) k = 2;
+            const { x, z } = p;
+            if (x < left || x > right || z < bottom || z > top || (mobile && p.phase > 0.58)) continue;
+            if (pick && !pick(p)) continue;
+            const { k, plant, w, h } = look(p);
             const bend = plant ? pressure.get(Math.floor(x) * 65536 + Math.floor(z)) || 0 : 0;
             const breeze = climate.still ? 0 : Math.sin(time * 2.2 - x * 0.41 - z * 0.17);
-            const w = width * (plant && season === 'spring' ? 0.82 : 1);
-            const h = (w * frames[k][3]) / frames[k][2];
             if (grove) {
               grove.plant(
                 p,
@@ -141,27 +168,28 @@
               );
               continue;
             }
-            g.save();
-            g.translate(x, -z);
-            g.rotate(a);
-            const size = 3.1 + phase * 2.8;
-            g.globalAlpha = winter ? 0.21 : 0.67;
-            g.drawImage(litter[soil], -size / 2, -size * 0.34, size, size * 0.68);
-            if (plant) g.rotate(breeze * (weather === 'storm' ? 0.13 : 0.055) + bend * 0.32);
-            g.globalAlpha = (winter && plant ? 0.41 : 0.96) * (1 - bend * 0.45);
-            g.scale(1 + 0.12 * bend, 1 - 0.57 * bend);
-            g.drawImage(sheet, ...frames[k], -w / 2, -h / 2, w, h);
-            if (glow && phase < 0.42 && !winter) {
-              g.globalAlpha = 0.72 + breeze * 0.18;
-              g.drawImage(glow, -1.4 + breeze * 0.09, -0.66, 2.3, 1.26);
-            }
-            g.restore();
+            drawPlant(g, p, k, plant, w, h, bend, breeze, null);
           }
         }
       }
       if (grove) grove.done();
       else g.restore();
     }
-    return { paint, ready: () => !!sheet };
+    // One plant's part at rest (no breeze, no bend), for the game to keep; and the sway's numbers for it.
+    function plantRest(g, xy, view, p, part) {
+      if (!sheet) return;
+      const [ox, oy] = xy(0, 0);
+      const { k, plant, w, h } = look(p);
+      g.save();
+      g.translate(ox, oy);
+      g.scale(view.ppm, view.ppm);
+      drawPlant(g, p, k, plant, w, h, 0, 0, part);
+      g.restore();
+    }
+    function plantSway(p) {
+      return { plant: look(p).plant, amp: weather === 'storm' ? 0.13 : 0.055, still: !!climate.still };
+    }
+    // The bends this tick (paint fills them): cell (floor x * 65536 + floor z) -> 0-1.
+    return { paint, plantRest, plantSway, pressure: () => pressure, ready: () => !!sheet };
   };
 })(globalThis);

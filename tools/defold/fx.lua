@@ -53,6 +53,10 @@ local traces = {}
 -- The crowns kept here (fx.js keptCrowns): id -> {x, z, r, leaves, wind, light, dark, records, buf, n};
 -- crowns_dirty: their mesh (fxb) wants making again.
 local crowns, crowns_dirty = {}, false
+-- The woodland floor's plants kept here (fx.js keptWoods), and the bends this tick (fx/breeze.vp u_press).
+local woods, woods_dirty, bends = {}, false, {}
+local BENDS = 16 -- fx/breeze.vp u_press
+local bends_ok = true
 local LEAF_POINTS = 8 -- each leaf a fan of 8 (fx/breeze.vp LEAF_POINTS)
 local BREEZE_STREAMS = {
     {name = hash("position"), type = buffer.VALUE_TYPE_FLOAT32, count = 3},
@@ -66,6 +70,7 @@ function M.reset()
     flying, puffs, marks, labels = {}, {}, {}, {}
     traces = {}
     crowns, crowns_dirty = {}, true
+    woods, woods_dirty, bends = {}, true, {}
 end
 
 -- A mesh's vertices from a flat list (x, y local px; u, v; r, g, b, a), at least one empty triangle.
@@ -260,14 +265,14 @@ end
 
 -- One crown's vertices into its own buffer: its picture at rest (records kind 0, 3, 4: kind 0 leaf), then
 -- its leaf clusters (six leaves each, a fan of LEAF_POINTS); nil while a picture's sheet is still coming.
-local function crown_buffer(c, U)
-    local v, sprite = {}, {}
-    for _, rec in ipairs(c[8]) do
+-- A kept picture's records (kind 0, 3, 4) into v as flat vertices; false while a sheet it uses is coming.
+local function kept_records(v, recs, U)
+    for _, rec in ipairs(recs) do
         local kind = rec[1]
         if kind == 3 then
             local slot = art_slot(rec[2])
             -- Asked for and not here yet: wait for it; no slot left for it: drawn without it, as layer does.
-            if not slot and art[rec[2]] then return nil end
+            if not slot and art[rec[2]] then return false end
             if slot then
                 local ku, kv = slot.w / ART, slot.h / ART
                 local ou, ov = 2 + slot.x / ART, slot.y / ART
@@ -281,20 +286,58 @@ local function crown_buffer(c, U)
             for i = 2, #rec, 6 do push(v, rec[i] * U - 512, rec[i + 1] * U - 512, WU, WV, rec[i + 2], rec[i + 3], rec[i + 4], rec[i + 5]) end
         end
     end
+    return true
+end
+
+-- A buffer of the breeze shader's streams for n vertices, and a writer for vertex i (0-based).
+local function breeze_buffer(n)
+    local buf = buffer.create(n, BREEZE_STREAMS)
+    local pos, tc, col = buffer.get_stream(buf, "position"), buffer.get_stream(buf, "texcoord0"), buffer.get_stream(buf, "rgba")
+    local sw, lf = buffer.get_stream(buf, "sway"), buffer.get_stream(buf, "leaf")
+    return buf, function(i, px, py, u, w, cr, cg, cb, ca, s1, s2, s3, s4, l1, l2, l3, l4)
+        pos[i * 3 + 1], pos[i * 3 + 2], pos[i * 3 + 3] = px, py, 0
+        tc[i * 2 + 1], tc[i * 2 + 2] = u, w
+        col[i * 4 + 1], col[i * 4 + 2], col[i * 4 + 3], col[i * 4 + 4] = cr, cg, cb, ca
+        sw[i * 4 + 1], sw[i * 4 + 2], sw[i * 4 + 3], sw[i * 4 + 4] = s1, s2, s3, s4
+        lf[i * 4 + 1], lf[i * 4 + 2], lf[i * 4 + 3], lf[i * 4 + 4] = l1, l2, l3, l4
+    end
+end
+
+-- One woodland plant (fx.js keptWoods: {x, z, a, plant, amp, still, [litter, plant, glow records]}) into its
+-- own buffer, each vertex tagged with its part for fx/breeze.vp (kind 2).
+local function plant_buffer(c, U)
+    local parts, n = {}, 0
+    for part = 1, 3 do
+        local v = {}
+        if not kept_records(v, c[7][part], U) then return nil end
+        parts[part] = v
+        n = n + #v / 8
+    end
+    if n == 0 then return nil, 0 end
+    local buf, put = breeze_buffer(n)
+    local i = 0
+    for part = 1, 3 do
+        local v = parts[part]
+        for o = 0, #v - 1, 8 do
+            put(i, v[o + 1], v[o + 2], v[o + 3], v[o + 4], v[o + 5], v[o + 6], v[o + 7], v[o + 8],
+                c[1], c[2], c[3], c[5], part - 1, c[4], c[6], 2)
+            i = i + 1
+        end
+    end
+    return buf, n
+end
+
+local function crown_buffer(c, U)
+    local v = {}
+    if not kept_records(v, c[8], U) then return nil end
     local pictures = #v / 8
     local leaves = c[4] * 6 * LEAF_POINTS * 3
     local n = pictures + leaves
     if n == 0 then return nil, 0 end
-    local buf = buffer.create(n, BREEZE_STREAMS)
-    local pos, tc, col = buffer.get_stream(buf, "position"), buffer.get_stream(buf, "texcoord0"), buffer.get_stream(buf, "rgba")
-    local sw, lf = buffer.get_stream(buf, "sway"), buffer.get_stream(buf, "leaf")
+    local buf, write = breeze_buffer(n)
     local x, z, r, wind = c[1], c[2], c[3], c[5]
     local function put(i, px, py, u, w, cr, cg, cb, ca, k, j, p, kind)
-        pos[i * 3 + 1], pos[i * 3 + 2], pos[i * 3 + 3] = px, py, 0
-        tc[i * 2 + 1], tc[i * 2 + 2] = u, w
-        col[i * 4 + 1], col[i * 4 + 2], col[i * 4 + 3], col[i * 4 + 4] = cr, cg, cb, ca
-        sw[i * 4 + 1], sw[i * 4 + 2], sw[i * 4 + 3], sw[i * 4 + 4] = x, z, r, wind
-        lf[i * 4 + 1], lf[i * 4 + 2], lf[i * 4 + 3], lf[i * 4 + 4] = k, j, p, kind
+        write(i, px, py, u, w, cr, cg, cb, ca, x, z, r, wind, k, j, p, kind)
     end
     for i = 0, pictures - 1 do
         local o = i * 8
@@ -318,28 +361,39 @@ end
 
 -- The crowns' mesh (fxb) from each crown's buffer (made once, while its sheets are all there), in the order
 -- fx.js first drew them; crowns still waiting for a sheet keep it wanting making.
-local function crowns_mesh(U)
+local KEPT_BUDGET = 400
+local function kept_mesh(set, make, url)
+    local U = s.ppm
     local ids = {}
-    for id in pairs(crowns) do ids[#ids + 1] = id end
+    for id in pairs(set) do ids[#ids + 1] = id end
     table.sort(ids)
-    local total, waiting = 0, false
+    -- At most KEPT_BUDGET new buffers a tick (a forest's thousands of plants come in over a few ticks
+    -- instead of one long frame); the rest wait for the next.
+    local total, waiting, made = 0, false, 0
     for _, id in ipairs(ids) do
-        local c = crowns[id]
+        local c = set[id]
         if not c.buf then
-            c.buf, c.n = crown_buffer(c, U)
-            if not c.buf and c.n == nil then waiting = true end
+            if made < KEPT_BUDGET then
+                made = made + 1
+                c.buf, c.n = make(c, U)
+                if not c.buf and c.n == nil then waiting = true end
+            else
+                waiting = true
+            end
         end
         total = total + (c.n or 0)
     end
-    crowns_dirty = waiting
     local all = buffer.create(math.max(3, total), BREEZE_STREAMS)
     if total == 0 then
-        local pos = buffer.get_stream(all, "position")
-        for i = 1, 9 do pos[i] = 0 end
+        -- One empty triangle (a new buffer's memory is not cleared: every stream is written).
+        for _, st in ipairs(BREEZE_STREAMS) do
+            local values = buffer.get_stream(all, st.name)
+            for i = 1, 3 * st.count do values[i] = 0 end
+        end
     else
         local at = 0
         for _, id in ipairs(ids) do
-            local c = crowns[id]
+            local c = set[id]
             if c.buf then
                 for _, st in ipairs(BREEZE_STREAMS) do
                     buffer.copy_stream(all, st.name, at * st.count, c.buf, st.name, 0, c.n * st.count)
@@ -348,8 +402,15 @@ local function crowns_mesh(U)
             end
         end
     end
-    resource.set_buffer(go.get(meshes.b, "vertices"), all)
+    resource.set_buffer(go.get(url, "vertices"), all)
     perf.count("upload")
+    return waiting
+end
+local function crowns_mesh()
+    crowns_dirty = kept_mesh(crowns, crown_buffer, meshes.b)
+end
+local function woods_mesh()
+    woods_dirty = kept_mesh(woods, plant_buffer, meshes.v)
 end
 
 local function layer(list, U, px, now)
@@ -393,9 +454,19 @@ function M.tick(fx)
         for _, k in ipairs({"u", "e", "f", "s", "w", "a", "x", "y"}) do upload(meshes[k], {}) end
         marks, labels, traces = {}, {}, {}
         crowns, crowns_dirty = {}, false
-        crowns_mesh(s.ppm)
+        crowns_mesh()
+        woods, woods_dirty, bends = {}, false, {}
+        woods_mesh()
         return
     end
+    local fw = fx.fw
+    if fw then
+        for _, id in ipairs(fw.g or {}) do woods[id] = nil end
+        for _, n in ipairs(fw.n or {}) do woods[n[1]] = {n[2], n[3], n[4], n[5], n[6], n[7], n[8]} end
+        if fw.b then bends = fw.b end
+        if #(fw.n or {}) > 0 or #(fw.g or {}) > 0 then woods_dirty = true end
+    end
+    if woods_dirty then woods_mesh() end
     local fc = fx.fc
     if fc then
         if fc.reset then crowns = {} end
@@ -405,7 +476,7 @@ function M.tick(fx)
         end
         crowns_dirty = true
     end
-    if crowns_dirty then crowns_mesh(s.ppm) end
+    if crowns_dirty then crowns_mesh() end
     -- The 'e' layer: what it draws before the crowns (fx.js [6]) and after them (fxf, over the crowns).
     local before, after = fx.e or {}, {}
     for i, rec in ipairs(before) do
@@ -485,7 +556,19 @@ local TRACER_TRUE_PPM = 11 / 2.6
 function M.frame(now)
     if not meshes then return end
     -- The crowns sway at the battle time drawn (fx/breeze.vp).
-    go.set(meshes.b, "u_breeze", vmath.vector4(now, s.ppm, 0, 0))
+    local sway = vmath.vector4(now, s.ppm, 0, 0)
+    go.set(meshes.b, "u_breeze", sway)
+    go.set(meshes.v, "u_breeze", sway)
+    -- The woodland's bends this tick (woodland.js pressure: cell x, z and weight), the rest empty.
+    if bends_ok then
+        bends_ok = pcall(function()
+            for i = 1, BENDS do
+                local b = bends[i]
+                go.set(meshes.v, "u_press", b and vmath.vector4(b[1], b[2], b[3], 0) or vmath.vector4(0, 0, -1, 0), {index = i})
+            end
+        end)
+        if not bends_ok then print("BRAID woodland bends: u_press could not be set; plants sway without bending") end
+    end
     local U = s.ppm
     local zoom = s.zoom
     local scale = U * zoom -- screen px a metre
