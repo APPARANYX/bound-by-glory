@@ -318,6 +318,7 @@ async function convert({
       const runtime = require('./live.cjs');
       const packed = await runtime.pack(write, world, all, spriteScale);
       runtime.install(write, tmp, world, quickjs, packed);
+      write('data/fx.png', await runtime.fxAtlas());
       selected = packed.sheets;
     } else {
       for (const e of selected) await sheet(e, write, compact);

@@ -50,7 +50,12 @@ function bundle(opts, { sheets, atlases } = {}) {
           (f === 'climate' ? '\n;const BraidClimate=globalThis.BraidClimate;' : '')
       )
       .join('\n;\n') +
-    '\n;const BraidWorld=globalThis.BraidWorld,BraidPresentation=globalThis.BraidPresentation,BraidAtlas=globalThis.BraidAtlas,BraidRunGesture=globalThis.BraidRunGesture,BraidFog=globalThis.BraidFog;\n' +
+    '\n;const BraidWorld=globalThis.BraidWorld,BraidPresentation=globalThis.BraidPresentation,BraidAtlas=globalThis.BraidAtlas,BraidRunGesture=globalThis.BraidRunGesture,BraidFog=globalThis.BraidFog,BraidWeapons=globalThis.BraidWeapons;\n' +
+    // The battle's effects (fx.js) on the Lab's combat art, whose decal sheet is the fx atlas's (there at once).
+    local('fx.js') +
+    '\n;(function(Image){\n' +
+    local('../../braid/combat-art.js') +
+    '\n})(fxImage(FX_ATLAS.decals,1024));\nconst BraidCombatArt=globalThis.BraidCombatArt;\n' +
     (sheets
       ? 'const SHEETS=' +
         JSON.stringify(sheets.map(e => e.book + '/' + e.file)) +
@@ -156,12 +161,40 @@ async function pack(write, world, all, scale = 0.5) {
   return { sheets, atlases };
 }
 
+/* The fx atlas (fx.js FX_ATLAS, 1744 square): combat-art.js's decals (1024 square) top left, terrain-art.js's
+   damage fragments (720 square) under them and beside those the same regraded for winter by climate.js's own
+   seasonalProps (as terrain-art.js does in the Ardennes), and a white block (x 1024 on, y 0-1023) for flat
+   colour. */
+async function fxAtlas() {
+  const vm = require('node:vm');
+  const root = path.join(__dirname, '../../braid');
+  const decals = await loadImage(fs.readFileSync(path.join(root, 'sprites/terrain/combat-decals.webp')));
+  const damage = await loadImage(fs.readFileSync(path.join(root, 'sprites/terrain/normandy-damage.webp')));
+  if (decals.width !== 1024 || damage.width !== 720) throw Error('Unexpected combat or damage sheet size');
+  const context = {
+    Image: class {},
+    document: { createElement: () => createCanvas(1, 1) },
+    location: { search: '?terrainArt=normandy&season=winter' },
+    URLSearchParams
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'climate.js'), 'utf8'), context);
+  const atlas = createCanvas(1744, 1744),
+    g = atlas.getContext('2d');
+  g.drawImage(decals, 0, 0);
+  g.drawImage(damage, 0, 1024);
+  g.drawImage(context.BraidClimate.seasonalProps(damage, false), 720, 1024);
+  g.fillStyle = '#fff';
+  g.fillRect(1024, 0, 720, 1024);
+  return atlas.toBuffer('image/png');
+}
+
 function install(write, tmp, world, q, packed) {
   write(
     'data/battle.js',
     bundle({ ...world.labOptions, ...world.force, scenario: world.scenario, seed: world.seed }, packed)
   );
-  for (const f of ['state.lua', 'actors.lua', 'ground.lua', 'hud.gui', 'hud.gui_script']) write(f, local(f));
+  for (const f of ['state.lua', 'actors.lua', 'ground.lua', 'fx.lua', 'hud.gui', 'hud.gui_script'])
+    write(f, local(f));
   // The HUD's one line (lab.js playerHud: 600 weight ui-monospace, with ♥ and ◉), as a distance field font.
   write('fonts/hud.ttf', fs.readFileSync(path.join(__dirname, 'vendor', 'DejaVuSansMono-Bold.ttf')));
   write(
@@ -182,4 +215,10 @@ function install(write, tmp, world, q, packed) {
   write('blank.png', createCanvas(2, 2).toBuffer('image/png'));
   if (q) require('./quickjs.cjs').install(write, tmp, q);
 }
-module.exports = { bundle, pack, install, roleBooks };
+module.exports = {
+  fxAtlas,
+  bundle,
+  pack,
+  install,
+  roleBooks
+};

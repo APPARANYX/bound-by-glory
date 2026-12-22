@@ -21,6 +21,7 @@ end
 function init(self)
     self.tile = render.predicate({"tile"})
     self.roof = render.predicate({"roof"})
+    self.fxadd = render.predicate({"fxadd"})
     self.gui = render.predicate({"gui"})
     self.text = render.predicate({"debug_text"})
     self.fogv = render.predicate({"fogv"})
@@ -103,10 +104,15 @@ function update(self)
     render.clear(self.clear_scene)
     render.set_view(identity)
     render.set_projection(proj)
+    -- Premultiplied, as the sprites' own blend mode (alpha) sets it for each of them; the effects' meshes,
+    -- which set none, are drawn the same way (fx/fx.fp).
     render.enable_state(graphics.STATE_BLEND)
-    render.set_blend_func(graphics.BLEND_FACTOR_SRC_ALPHA, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+    render.set_blend_func(graphics.BLEND_FACTOR_ONE, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
     render.set_color_mask(true, true, true, false)
     render.draw(self.tile, world)
+    -- Added light (fx.lua: the tracers, the canvas's 'lighter'), over the tiles and the men, in colour only.
+    render.set_blend_func(graphics.BLEND_FACTOR_ONE, graphics.BLEND_FACTOR_ONE)
+    render.draw(self.fxadd, world)
     -- The tops (lab.js drawBuildingTops: walls, sills, lintels and roofs, after the fog shade): their
     -- cover goes into the scene's alpha, where the composite leaves the shade off. Premultiplied, as the
     -- sprite material gives them.

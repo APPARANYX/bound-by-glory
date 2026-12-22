@@ -192,6 +192,24 @@ function fx(write, quote) {
     'fx/roof.material',
     'name: "roof"\ntags: "roof"\nvertex_program: "/builtins/materials/sprite.vp"\nfragment_program: "/builtins/materials/sprite.fp"\nvertex_space: VERTEX_SPACE_WORLD\nvertex_constants { name: "view_proj" type: CONSTANT_TYPE_VIEWPROJ }\nfragment_constants { name: "tint" type: CONSTANT_TYPE_USER value { x: 1.0 y: 1.0 z: 1.0 w: 1.0 } }\nsamplers { name: "texture_sampler" wrap_u: WRAP_MODE_CLAMP_TO_EDGE wrap_v: WRAP_MODE_CLAMP_TO_EDGE filter_min: FILTER_MODE_MIN_DEFAULT filter_mag: FILTER_MODE_MAG_DEFAULT max_anisotropy: 1.0 }\n'
   );
+  /* The battle's effects (fx.lua): among the tiles and men (tag tile), over the tops (roof, premultiplied as
+     that pass blends) and added light (fxadd, the canvas's 'lighter'). */
+  const fxMaterial = (name, tag, fp) =>
+    `name: "${name}"\ntags: "${tag}"\nvertex_program: "/fx/fx.vp"\nfragment_program: "/fx/${fp}"\nvertex_space: VERTEX_SPACE_WORLD\nvertex_constants { name: "view_proj" type: CONSTANT_TYPE_VIEWPROJ }\n` +
+    `samplers { name: "atlas" wrap_u: WRAP_MODE_CLAMP_TO_EDGE wrap_v: WRAP_MODE_CLAMP_TO_EDGE filter_min: FILTER_MODE_MIN_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n`;
+  write('fx/fxtile.material', fxMaterial('fxtile', 'tile', 'fx.fp'));
+  write('fx/fxroof.material', fxMaterial('fxroof', 'roof', 'fx.fp'));
+  write('fx/fxadd.material', fxMaterial('fxadd', 'fxadd', 'fx.fp'));
+  for (const [id] of FX_MESHES) {
+    write(
+      `fx/${id}.buffer`,
+      JSON.stringify([
+        { name: 'position', type: 'float32', count: 3, data: new Array(9).fill(0) },
+        { name: 'texcoord0', type: 'float32', count: 2, data: new Array(6).fill(0) },
+        { name: 'rgba', type: 'float32', count: 4, data: new Array(12).fill(0) }
+      ])
+    );
+  }
   write('fx/down.material', quadMaterial('down', 'down.fp', sampler('scene')));
   write('fx/fill.material', quadMaterial('fill', 'fill.fp', user('fill')));
   const buffer = (pos, uv) =>
@@ -206,6 +224,20 @@ function fx(write, quote) {
     buffer([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0], [0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1])
   );
 }
+
+/* The effects' meshes (fx.lua): each its own object under the view, at the depth that puts it among the
+   tiles and the men (ground.lua Z: ground overview .01, tiles .03, over overview .045, tiles .05; actors.lua:
+   shadows .07, the dead .08, the living .1 to .13, flashes .15; tops .2 and .25, roofs .3). */
+const FX_MESHES = [
+  ['fxu', 'fxtile', 0.04], // under the 'over' layer: strikes, marks, pools
+  ['fxe', 'fxtile', 0.06], // over it, under the men's shadows: scars, objectives, effects, grenades
+  ['fxp', 'fxtile', 0.065], // the earth a landing tracer throws up (per frame)
+  ['fxs', 'fxtile', 0.16], // smoke over the men
+  ['fxm', 'fxtile', 0.17], // the marks over the men (per frame)
+  ['fxw', 'fxroof', 0.35], // over the tops: wall strikes, flying debris
+  ['fxa', 'fxadd', 0], // added light, each tick
+  ['fxt', 'fxadd', 0] // the tracers (per frame)
+];
 
 function liveScene(write, world) {
   const quote = text => JSON.stringify(text);
@@ -245,6 +277,13 @@ function liveScene(write, world) {
         .join('')
   );
   write('terrain.go', 'components { id: "ground" component: "/terrain.sprite" }\n');
+  for (const [id, material] of FX_MESHES)
+    write(
+      `fx/${id}.go`,
+      `embedded_components { id: "mesh" type: "mesh" data: ${quote(
+        `material: "/fx/${material}.material"\nvertices: "/fx/${id}.buffer"\nprimitive_type: PRIMITIVE_TRIANGLES\nposition_stream: "position"\nnormal_stream: ""\n`
+      )} }\n`
+    );
   fx(write, quote);
   const scale = 1024 / world.pixels;
   write(
@@ -256,7 +295,15 @@ instances {
   position { x: 512 y: 512 z: 0 }
   rotation { x: 0 y: 0 z: 0 w: 1 }
   children: "map"
+${FX_MESHES.map(([id]) => `  children: "${id}"`).join('\n')}
 }
+${FX_MESHES.map(
+  ([id, , z]) => `instances {
+  id: "${id}" prototype: "/fx/${id}.go"
+  position { x: 0 y: 0 z: ${z} }
+  rotation { x: 0 y: 0 z: 0 w: 1 }
+}`
+).join('\n')}
 instances {
   id: "map" prototype: "/terrain.go"
   position { x: 0 y: 0 z: 0 }

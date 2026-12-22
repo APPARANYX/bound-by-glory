@@ -103,6 +103,8 @@ local function rotate(x, y, a)
 end
 
 -- views: the bundle's draw lists for this tick (alpha 0 .. 1 in equal steps); alpha: render time between ticks.
+M.where = {}
+
 function M.draw(views, alpha)
     frame_no = frame_no + 1
     local n = #views - 1
@@ -131,12 +133,16 @@ function M.draw(views, alpha)
             local sh = sheets[id]
             local to = at[man] or e
             local mx, mz = e[3] + (to[3] - e[3]) * t, e[4] + (to[4] - e[4]) * t
+            -- Where he is drawn now (metres), for the marks over him (fx.lua).
+            local w = M.where[man]
+            if not w then w = {}; M.where[man] = w end
+            w.x, w.z, w.frame = mx, mz, frame_no
             local facing, mul = e[7], e[8]
             local f = U / sh.px * mul -- world units per sheet px
             local ox, oy = rotate(-e[9] * f, e[10] * f, -facing)
             local x, y = mx * U - 512 + ox, mz * U - 512 + oy
             local scale = sh.texel * f
-            local z = e[2] == 0 and .03 or .05 + order * 1e-5
+            local z = e[2] == 0 and .08 or .1 + math.min(order, 300) * 1e-4 -- ground.lua Z: the dead, the living in order
             place(a.body, c, e[6], x, y, z, -facing, scale, live_tint)
             show(a.body, true)
             -- His own frame, near black, offset toward the sun on the screen (right and down).
@@ -150,7 +156,7 @@ function M.draw(views, alpha)
             local d = off * mul * U
             local sx, sy = rotate(.8 * d, -d, -s.camrot)
             INK.w = alpha_sh
-            place(a.shadow, c, e[6], x + sx, y + sy, .02, -facing, scale, vmath.vector4(INK))
+            place(a.shadow, c, e[6], x + sx, y + sy, .07, -facing, scale, vmath.vector4(INK))
             show(a.shadow, true)
             if e[13] then -- the muzzle flash at the baked muzzle (atlas.js flash)
                 used_flash = used_flash + 1
@@ -162,7 +168,7 @@ function M.draw(views, alpha)
                 local fx, fy = rotate((e[13] - e[9]) * f, -(e[14] - e[10]) * f, -facing)
                 local u = U
                 local hx, hy = rotate(0, .21 * u, -facing)
-                go.set_position(vmath.vector3(mx * U - 512 + fx + hx, mz * U - 512 + fy + hy, .09), fl.id)
+                go.set_position(vmath.vector3(mx * U - 512 + fx + hx, mz * U - 512 + fy + hy, .15), fl.id)
                 go.set_rotation(vmath.quat_rotation_z(-facing), fl.id)
                 go.set_scale(vmath.vector3(.14 * u / 8, .42 * u / 32, 1), fl.id)
                 show(fl, true)

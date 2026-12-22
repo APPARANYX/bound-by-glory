@@ -4,6 +4,7 @@
 local s = require "state"
 local actors = require "actors"
 local ground = require "ground"
+local fxl = require "fx"
 local VIEWS = 6 -- render moments the bundle prepares per tick (one a frame at 60 Hz)
 local TICK = 0.1
 -- lab.js playerCamera: he stands 80% of the way down the view, facing up; the view reaches `ahead` metres.
@@ -84,6 +85,8 @@ local function reset(self, options)
     s.scars, s.ruins = s.frame.scars or {}, s.frame.ruins or {}
     s.toast, s.toast_until = nil, 0
     s.fog_before = nil
+    fxl.reset()
+    fxl.tick(nil)
     self.inflight = false
 end
 
@@ -101,6 +104,13 @@ function init(self)
     actors.init(go.get_id(), msg.url("#men"), msg.url("#flashes"), s.mobile)
     ground.init(go.get_id(), msg.url("#tiles"), msg.url("#tops"), s.mobile)
     if braid_sim then ground.give = give_sheets end
+    -- The battle's effects (fx.lua) on the fx atlas (live.cjs fxAtlas), in straight alpha.
+    local atlas = image.load_buffer(sys.load_resource("/data/fx.png"), {premultiply_alpha = false, flip_vertically = true})
+    local tex = resource.create_texture("/braid/fx_atlas.texturec", {type = graphics.TEXTURE_TYPE_2D,
+        width = atlas.width, height = atlas.height, format = graphics.TEXTURE_FORMAT_RGBA}, atlas.buffer)
+    local meshes = {}
+    for _, k in ipairs({"u", "e", "p", "s", "m", "w", "a", "t"}) do meshes[k] = msg.url("fx" .. k .. "#mesh") end
+    fxl.init(meshes, tex)
     -- braid.scenario / braid.seed: another of the Lab's battles at the start (checks and screenshots).
     local start = {}
     local want, seed = sys.get_config_string("braid.scenario", ""), sys.get_config_int("braid.seed", w.seed)
@@ -272,6 +282,22 @@ local function fog_reach()
     return math.sqrt(hw * hw + up * up) / (s.view_ppm or SIZE * FPS_ANCHOR / 75) + 5
 end
 
+-- The view for the battle's effects (fx.js frame): its centre in metres, px a metre, turn, anchor and the
+-- screen's rect (virtual px, y up), and the metres from the anchor to the farthest corner.
+local function fx_view()
+    if not s.anchor then return nil end
+    local ww, wh, fz, ox, oy = window_fit()
+    local x0, y0, x1, y1 = -ox / fz, -oy / fz, (ww - ox) / fz, (wh - oy) / fz
+    local a = s.anchor
+    local px = s.ppm * s.zoom
+    local far = 0
+    for _, c in ipairs({{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}) do
+        far = math.max(far, math.sqrt((c[1] - a.x) ^ 2 + (c[2] - a.y) ^ 2))
+    end
+    return {cx = s.cx / s.ppm, cz = s.cy / s.ppm, s = px, rot = s.camrot or 0, ax = a.x, ay = a.y,
+        x0 = x0, y0 = y0, x1 = x1, y1 = y1, reach = far / px}
+end
+
 local function tick(self)
     self.steps = self.steps + 1
     local f = player_frame(self)
@@ -285,7 +311,7 @@ local function tick(self)
     end
     clear_input(self)
     -- In the player view the bundle also shapes the fog shade, out to the screen's far corner from his eye.
-    submit(self, {pl = f, fog = s.fps and fog_reach() or 0})
+    submit(self, {pl = f, fog = s.fps and fog_reach() or 0, view = fx_view()})
     self.inflight = true
 end
 
@@ -295,6 +321,7 @@ local function advance(self)
     local f = collect(self, true)
     s.fog_before = s.frame.views and s.frame.views[#s.frame.views].f or nil
     s.frame = f
+    fxl.tick(f.fx)
     -- Reinforcements: the newcomers' sides, numbered on from the roster (battle.js joined).
     for _, side in ipairs(f.joined or {}) do s.roster[#s.roster + 1] = {side = side} end
     if f.scars then s.scars, s.ruins = f.scars, f.ruins end
@@ -422,6 +449,8 @@ local function draw(self, alpha)
     go.set_rotation(vmath.quat_rotation_z(s.camrot))
     local c = vmath.rotate(vmath.quat_rotation_z(s.camrot), vmath.vector3(s.cx - 512, s.cy - 512, 0))
     go.set_position(anchor - c * s.zoom)
+    -- The tracers in flight and the marks over the men, at the battle time drawn (lab.js sceneryTime).
+    fxl.frame(s.frame.time + alpha * TICK)
     send_fx(alpha, anchor)
     -- The ground's tiles for what the screen shows (its corners in world metres), at its px a metre.
     local ww, wh, fz, ox, oy = window_fit()

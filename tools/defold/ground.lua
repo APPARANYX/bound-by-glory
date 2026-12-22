@@ -11,7 +11,10 @@ local M = {rev = 0}
 local TILE = 512
 local INFLIGHT = 2 -- tiles asked for and not back yet
 local BLEED = 48 -- m round an impact whose tiles go (lab.js DAMAGE_BLEED 18 m past the hit thing's own size)
-local Z = {ground = 0.001, over = 0.003, oground = 0.0002, oover = 0.0004, tops = 0.2, otops = 0.1}
+-- Depths in the tile pass, bottom up: each layer's overview under its tiles, as lab.js tiles() draws them;
+-- between them the effects (fx.lua, project.cjs FX_MESHES) and the men (actors.lua: shadows .07, the dead
+-- .08, the living .1 to .13, flashes .15); then the tops, the roofs (ROOF_Z) and what flies over them.
+local Z = {oground = 0.01, ground = 0.03, oover = 0.045, over = 0.05, otops = 0.2, tops = 0.25}
 -- Drawn over the men and the fog shade (the render's "roof" pass, as lab.js drawBuildingTops comes after
 -- both): the 'tops' layer and the roofs.
 local TOP = {tops = true, otops = true}
@@ -26,14 +29,30 @@ local tiles, order, asked, queue_n, stamp
 local overview -- {scale, ground = tile, over = tile, dirty}
 local pending_impacts, painted_frames
 local counter = 0
+-- Textures and atlases of deleted sprites, released some frames later: released at once, while the
+-- sprite's deletion still waits for the frame's end, its texture could go to the GPU's next new one.
+local doomed = {}
 local make_roof, roofs_update, meets
 
 local function px_per_metre_overview() return math.min(2, 2048 / size) end
 
 local function drop(t)
     if t.id then go.delete(t.id) end
-    if t.atlas then resource.release(t.atlas) end
-    if t.tex then resource.release(t.tex) end
+    if t.atlas or t.tex then doomed[#doomed + 1] = {t.atlas, t.tex, 3} end
+end
+
+local function release_doomed()
+    local i = 1
+    while doomed[i] do
+        local d = doomed[i]
+        d[3] = d[3] - 1
+        if d[3] > 0 then i = i + 1
+        else
+            if d[1] then resource.release(d[1]) end
+            if d[2] then resource.release(d[2]) end
+            table.remove(doomed, i)
+        end
+    end
 end
 
 function M.init(view_root, tile_factory, top_factory, is_mobile)
@@ -294,6 +313,7 @@ end
 
 -- Each frame: what the screen shows (quad: its four corners in world metres; dev: window px a metre).
 function M.update(quad, dev)
+    release_doomed()
     if not tiles then return end
     stamp = stamp + 1
     -- Finished work first.

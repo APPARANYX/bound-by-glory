@@ -12,6 +12,16 @@ function startBattle(options) {
     blasts = -1,
     lastInside = null;
   const indexOf = new Map(units.map((u, i) => [u, i + 1]));
+  // The Lab's battle effects (fx.js), by the player view's rules below.
+  const fxArt = createFx(
+    b,
+    {
+      viewer: () => viewer(),
+      sees: (m, x, z, st) => sees(m, x, z, st),
+      seesEffect: (m, e) => seesEffect(m, e)
+    },
+    typeof BraidClimate !== 'undefined' ? BraidClimate : null
+  );
   /* The battle's impacts on the ground, in order, for the game to pass to the painter's own copy of the
      battle (paint below): terrain.impact is deterministic, so replaying them gives the same ruins. */
   const impacts = [],
@@ -221,8 +231,9 @@ function startBattle(options) {
       const n = indexOf.get(u);
       if (!u.alive) draw([n, 0, u.x, u.z], BraidAtlas.corpse(u, b.time), true, out);
       else {
-        const ps = BraidPresentation.pose(u, alpha),
-          lying = u.downed || u.dragging,
+        const ps = BraidPresentation.pose(u, alpha);
+        fxArt.holeLook(u, ps); // lab.js holeLook: low in a foxhole or crater, climbing in or out
+        const lying = u.downed || u.dragging,
           fr = lying ? lyingFrame(ps) : BraidAtlas.frame(ps, b.time);
         if (fr && !(ps.flash > 0)) fr.muzzle = null;
         draw([n, lying ? 1 : 2, ps.x, ps.z], fr, false, out);
@@ -390,6 +401,8 @@ function startBattle(options) {
       )
     };
     if (fresh.length) data.joined = fresh;
+    // The effects for the game's view (input.view: its centre, scale, turn and screen), as the Lab draws them.
+    if (input && input.view) data.fx = fxArt.frame(input.view, known, u => indexOf.get(u));
     /* lab.js map view (not his): forward posts (id, x, z, side, built, progress %) and each side's pool of
        men at its HQ (x, z, side, pool, seconds to the next squad or -1). */
     if (b.reinforce && !m) {

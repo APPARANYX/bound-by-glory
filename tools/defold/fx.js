@@ -1,0 +1,993 @@
+// Called inside the generated game, after battle.js's helpers exist. No timers, DOM or Node dependencies.
+/* The Lab's battle effects (lab.js drawFrame: marks, pools, scars, objectives, effects, tracers, grenades,
+   smokes, strikes, debris), drawn by the Lab's own code onto a recording canvas that turns every fill, stroke
+   and picture into triangles for the game's meshes. The Lab draws them in its map frame (xy: east right,
+   north up the screen, `scale` px a metre); here that frame's origin is the map's (0, 0), so a point's metres
+   are (X / scale, -Y / scale). The game draws each layer at its place among the tiles and the men:
+     u  under the 'over' tiles: ground strikes, marks, blood pools and drag trails
+     e  over them, under the men: scars, objectives' rings, effects, grenades
+     s  over the men: smokes (smokeOver)
+     w  over the tops (the render's roof pass): wall strikes, flying debris
+     a  added light (the canvas's 'lighter'): none of the above today, kept for the Lab's combat-art tracer
+   A layer is a list of records: triangles (with the fx atlas's u, v), discs and rings (see vert, disc, ring),
+   in metres and colours 0-1. Tracers fly per frame in the game (lab.js drawTracers), from the descriptors
+   launchTracer makes here. */
+
+/* The fx atlas (live.cjs fxAtlas): the combat decals (1024 square) at the top, the damage fragments (720
+   square) under them, the same fragments regraded for winter beside those, and a white block for flat colour.
+   The game loads it bottom-up (flip_vertically), so v counts up from the image's last row. */
+const FX_ATLAS = { w: 1024 + 720, h: 1024 + 720, decals: [0, 0], damage: [0, 1024], winter: [720, 1024] };
+FX_ATLAS.white = [1024 + 360, 512]; // the white block: x 1024-1743, y 0-1023
+
+function fxColor(css) {
+  if (typeof css !== 'string') return [0, 0, 0, 1];
+  css = css.trim();
+  if (css[0] === '#') {
+    let h = css.slice(1);
+    if (h.length === 3 || h.length === 4)
+      h = h
+        .split('')
+        .map(c => c + c)
+        .join('');
+    const n = k => parseInt(h.slice(k, k + 2), 16) / 255;
+    return [n(0), n(2), n(4), h.length >= 8 ? n(6) : 1];
+  }
+  const m = /rgba?\(([^)]*)\)/.exec(css);
+  if (!m) return [0, 0, 0, 1];
+  const p = m[1].split(',').map(Number);
+  return [p[0] / 255, p[1] / 255, p[2] / 255, p.length > 3 ? p[3] : 1];
+}
+
+/* A canvas that records. Supports what the effects use: the transform stack, globalAlpha and 'lighter',
+   paths of lines, arcs, ellipses and rects (convex, as these are), fills and strokes in a colour or a linear
+   or radial gradient, fillRect / strokeRect, and drawImage from the atlas's sheets. */
+function createRecorder() {
+  const lists = { u: [], e: [], s: [], w: [], a: [] };
+  let layer = 'u',
+    st = { m: [1, 0, 0, 1, 0, 0], alpha: 1, op: 'source-over', fill: '#000', stroke: '#000', lw: 1 };
+  const stack = [];
+  let subs = [],
+    cur = null;
+  const out = () => lists[st.op === 'lighter' ? 'a' : layer];
+  const T = (x, y) => {
+    const m = st.m;
+    return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+  };
+  const unitScale = () => Math.sqrt(Math.abs(st.m[0] * st.m[3] - st.m[1] * st.m[2])) || 1;
+  // Screen point to the game's vertex: metres (x, z), the atlas's white block, a colour.
+  let S = 1;
+  const r3 = v => Math.round(v * 1000) / 1000;
+  // Consecutive triangles go into one record: [0, then x, z, u, v, r, g, b, a a vertex].
+  function vert(list, p, uv, c) {
+    let rec = list[list.length - 1];
+    if (!rec || rec[0] !== 0) list.push((rec = [0]));
+    rec.push(
+      Math.round((p[0] / S) * 100) / 100,
+      Math.round((-p[1] / S) * 100) / 100,
+      uv[0],
+      uv[1],
+      r3(c[0]),
+      r3(c[1]),
+      r3(c[2]),
+      r3(c[3] * st.alpha)
+    );
+  }
+  const WHITE = [FX_ATLAS.white[0] / FX_ATLAS.w, 1 - FX_ATLAS.white[1] / FX_ATLAS.h];
+  // A gradient: its colour at a screen point (its coordinates are in the user space it is filled in).
+  function paintAt(style, p) {
+    if (!style || typeof style === 'string') return style ? style.__c || fxColor(style) : [0, 0, 0, 1];
+    const g = style,
+      m = st.m,
+      det = m[0] * m[3] - m[1] * m[2] || 1,
+      px = p[0] - m[4],
+      py = p[1] - m[5],
+      x = (m[3] * px - m[2] * py) / det,
+      y = (-m[1] * px + m[0] * py) / det;
+    let t;
+    if (g.type === 'linear') {
+      const dx = g.x1 - g.x0,
+        dy = g.y1 - g.y0,
+        L = dx * dx + dy * dy || 1;
+      t = ((x - g.x0) * dx + (y - g.y0) * dy) / L;
+    } else {
+      // Concentric, as every radial gradient here is (the outer centre is the inner's).
+      const d = Math.hypot(x - g.x1, y - g.y1);
+      t = (d - g.r0) / (g.r1 - g.r0 || 1);
+    }
+    const s = g.stops;
+    if (!s.length) return [0, 0, 0, 0];
+    if (t <= s[0][0]) return s[0][1];
+    for (let i = 1; i < s.length; i++)
+      if (t <= s[i][0]) {
+        const a = s[i - 1],
+          b = s[i],
+          k = (t - a[0]) / (b[0] - a[0] || 1);
+        return a[1].map((v, j) => v + (b[1][j] - v) * k);
+      }
+    return s[s.length - 1][1];
+  }
+  function gradient(type, a) {
+    const g =
+      type === 'linear'
+        ? { type, x0: a[0], y0: a[1], x1: a[2], y1: a[3], stops: [] }
+        : { type, x0: a[0], y0: a[1], r0: a[2], x1: a[3], y1: a[4], r1: a[5], stops: [] };
+    g.addColorStop = (o, c) => {
+      g.stops.push([o, fxColor(c)]);
+      g.stops.sort((p, q) => p[0] - q[0]);
+    };
+    return g;
+  }
+  // A convex polygon (screen points) filled: a fan, in rings where a gradient needs its stops kept.
+  function fillPoly(poly, style) {
+    if (poly.length < 3) return;
+    const list = out();
+    if (typeof style === 'string' || !style) {
+      const c = paintAt(style, poly[0]);
+      for (let i = 1; i + 1 < poly.length; i++)
+        for (const p of [poly[0], poly[i], poly[i + 1]]) vert(list, p, WHITE, c);
+      return;
+    }
+    let cx = 0,
+      cy = 0;
+    for (const p of poly) {
+      cx += p[0];
+      cy += p[1];
+    }
+    cx /= poly.length;
+    cy /= poly.length;
+    // Ring fractions: the stops' distances for a radial gradient about this centre, else quarters.
+    let rings = [0.25, 0.5, 0.75];
+    if (style.type === 'radial') {
+      const c = T(style.x1, style.y1),
+        R = Math.max(...poly.map(p => Math.hypot(p[0] - cx, p[1] - cy))) || 1,
+        k = unitScale();
+      if (Math.hypot(c[0] - cx, c[1] - cy) < 0.05 * R) {
+        cx = c[0];
+        cy = c[1];
+        rings = style.stops
+          .map(s => ((style.r0 + s[0] * (style.r1 - style.r0)) * k) / R)
+          .concat([(style.r0 * k) / R]);
+      }
+    }
+    rings = [...new Set(rings.filter(f => f > 0.001 && f < 0.999).map(f => Math.round(f * 1e4) / 1e4))].sort(
+      (p, q) => p - q
+    );
+    rings.push(1);
+    const at = (p, f) => [cx + (p[0] - cx) * f, cy + (p[1] - cy) * f];
+    const centre = [cx, cy];
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i],
+        q = poly[(i + 1) % poly.length];
+      let f0 = 0;
+      for (const f of rings) {
+        const a0 = at(p, f0),
+          b0 = at(q, f0),
+          a1 = at(p, f),
+          b1 = at(q, f);
+        if (f0 === 0) for (const v of [centre, a1, b1]) vert(list, v, WHITE, paintAt(style, v));
+        else for (const v of [a0, a1, b1, a0, b1, b0]) vert(list, v, WHITE, paintAt(style, v));
+        f0 = f;
+      }
+    }
+  }
+  function strokePoly(poly, closed, style) {
+    const list = out(),
+      hw = (st.lw * unitScale()) / 2,
+      n = poly.length;
+    for (let i = 0; i + 1 < n + (closed ? 1 : 0); i++) {
+      const p = poly[i],
+        q = poly[(i + 1) % n],
+        dx = q[0] - p[0],
+        dy = q[1] - p[1],
+        L = Math.hypot(dx, dy);
+      if (L < 1e-6) continue;
+      // A small overlap at the joins, so a curve's segments leave no gaps.
+      const ux = dx / L,
+        uy = dy / L,
+        ex = ux * Math.min(hw, L) * 0.5,
+        ey = uy * Math.min(hw, L) * 0.5,
+        nx = -uy * hw,
+        ny = ux * hw;
+      const a = [p[0] - ex + nx, p[1] - ey + ny],
+        b = [p[0] - ex - nx, p[1] - ey - ny],
+        c = [q[0] + ex - nx, q[1] + ey - ny],
+        d = [q[0] + ex + nx, q[1] + ey + ny];
+      for (const v of [a, b, c, a, c, d]) vert(list, v, WHITE, paintAt(style, v));
+    }
+  }
+  /* [1, x, z, rx, ry, turn, then radius, r, g, b, a a stop]: an ellipse filled in a colour, or in a radial
+     gradient about its centre (stops at their radii, metres; past the last, its colour). */
+  function disc(e, style) {
+    const m = e.m,
+      k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1,
+      c = [m[0] * e.x + m[2] * e.y + m[4], m[1] * e.x + m[3] * e.y + m[5]],
+      R = Math.max(e.rx, e.ry) * k;
+    const stops = [];
+    const r2 = v => Math.round(v * 1000) / 1000;
+    if (!style || typeof style === 'string') {
+      const col = paintAt(style, c);
+      stops.push(0, r3(col[0]), r3(col[1]), r3(col[2]), r3(col[3] * st.alpha));
+    } else if (style.type === 'radial' && e.rx === e.ry) {
+      const gc = T(style.x1, style.y1),
+        gk = unitScale();
+      if (Math.hypot(gc[0] - c[0], gc[1] - c[1]) > 0.05 * R + 0.01) return false;
+      for (const [o, col] of style.stops)
+        stops.push(
+          r2(((style.r0 + o * (style.r1 - style.r0)) * gk) / S),
+          r3(col[0]),
+          r3(col[1]),
+          r3(col[2]),
+          r3(col[3] * st.alpha)
+        );
+    } else return false;
+    out().push(
+      [
+        1,
+        Math.round((c[0] / S) * 100) / 100,
+        Math.round((-c[1] / S) * 100) / 100,
+        r2((e.rx * k) / S),
+        r2((e.ry * k) / S),
+        r2(-(Math.atan2(m[1], m[0]) + e.rot))
+      ].concat(stops)
+    );
+    return true;
+  }
+  // [2, x, z, radius, width, r, g, b, a]: a circle stroked in a colour (metres).
+  function ring(e, style) {
+    if (e.rx !== e.ry || (style && typeof style !== 'string')) return false;
+    const m = e.m,
+      k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1,
+      c = [m[0] * e.x + m[2] * e.y + m[4], m[1] * e.x + m[3] * e.y + m[5]],
+      col = paintAt(style, c),
+      r2 = v => Math.round(v * 1000) / 1000;
+    out().push([
+      2,
+      Math.round((c[0] / S) * 100) / 100,
+      Math.round((-c[1] / S) * 100) / 100,
+      r2((e.rx * k) / S),
+      r2((st.lw * k) / S),
+      r3(col[0]),
+      r3(col[1]),
+      r3(col[2]),
+      r3(col[3] * st.alpha)
+    ]);
+    return true;
+  }
+  function arcPoints(x, y, rx, ry, rot, a0, a1, ccw) {
+    let sweep = a1 - a0;
+    if (ccw) {
+      if (sweep > 0) sweep = (sweep % (2 * Math.PI)) - 2 * Math.PI;
+      if (sweep === 0 && a1 !== a0) sweep = -2 * Math.PI;
+    } else if (sweep < 0) sweep = (sweep % (2 * Math.PI)) + 2 * Math.PI;
+    sweep = Math.max(-2 * Math.PI, Math.min(2 * Math.PI, sweep));
+    const rs = Math.max(rx, ry) * unitScale(),
+      n = Math.max(6, Math.min(72, Math.ceil((Math.abs(sweep) * Math.sqrt(Math.max(1, rs))) / 0.5)));
+    const cr = Math.cos(rot),
+      sr = Math.sin(rot),
+      pts = [];
+    for (let i = 0; i <= n; i++) {
+      const a = a0 + (sweep * i) / n,
+        ex = Math.cos(a) * rx,
+        ey = Math.sin(a) * ry;
+      pts.push(T(x + ex * cr - ey * sr, y + ex * sr + ey * cr));
+    }
+    if (Math.abs(Math.abs(sweep) - 2 * Math.PI) < 1e-9) pts.pop();
+    return pts;
+  }
+  const g = {
+    lists,
+    get layer() {
+      return layer;
+    },
+    set layer(v) {
+      layer = v;
+    },
+    set metre(v) {
+      S = v;
+    },
+    get globalAlpha() {
+      return st.alpha;
+    },
+    set globalAlpha(v) {
+      st.alpha = v;
+    },
+    get globalCompositeOperation() {
+      return st.op;
+    },
+    set globalCompositeOperation(v) {
+      st.op = v;
+    },
+    get fillStyle() {
+      return st.fill;
+    },
+    set fillStyle(v) {
+      st.fill = v;
+    },
+    get strokeStyle() {
+      return st.stroke;
+    },
+    set strokeStyle(v) {
+      st.stroke = v;
+    },
+    get lineWidth() {
+      return st.lw;
+    },
+    set lineWidth(v) {
+      st.lw = v;
+    },
+    lineCap: 'butt',
+    font: '',
+    imageSmoothingEnabled: true,
+    setLineDash() {},
+    save() {
+      stack.push(Object.assign({}, st, { m: st.m.slice() }));
+    },
+    restore() {
+      if (stack.length) st = stack.pop();
+    },
+    setTransform(a, b, c, d, e, f) {
+      st.m = [a, b, c, d, e, f];
+    },
+    transform(a, b, c, d, e, f) {
+      const m = st.m;
+      st.m = [
+        m[0] * a + m[2] * b,
+        m[1] * a + m[3] * b,
+        m[0] * c + m[2] * d,
+        m[1] * c + m[3] * d,
+        m[0] * e + m[2] * f + m[4],
+        m[1] * e + m[3] * f + m[5]
+      ];
+    },
+    translate(x, y) {
+      g.transform(1, 0, 0, 1, x, y);
+    },
+    rotate(a) {
+      const c = Math.cos(a),
+        s = Math.sin(a);
+      g.transform(c, s, -s, c, 0, 0);
+    },
+    scale(x, y) {
+      g.transform(x, 0, 0, y, 0, 0);
+    },
+    createLinearGradient(...a) {
+      return gradient('linear', a);
+    },
+    createRadialGradient(...a) {
+      return gradient('radial', a);
+    },
+    beginPath() {
+      subs = [];
+      cur = null;
+    },
+    moveTo(x, y) {
+      cur = { pts: [T(x, y)], closed: false, ell: null };
+      subs.push(cur);
+    },
+    lineTo(x, y) {
+      if (!cur) return g.moveTo(x, y);
+      cur.ell = null;
+      cur.pts.push(T(x, y));
+    },
+    closePath() {
+      if (cur) cur.closed = true;
+    },
+    arc(x, y, r, a0, a1, ccw) {
+      g.ellipse(x, y, r, r, 0, a0, a1, ccw);
+    },
+    ellipse(x, y, rx, ry, rot, a0, a1, ccw) {
+      const pts = arcPoints(x, y, rx, ry, rot, a0, a1, ccw);
+      if (!cur) {
+        cur = { pts: [], closed: false };
+        subs.push(cur);
+      }
+      // A whole ellipse alone in its subpath: the game draws it as a disc or a ring (fewer numbers).
+      cur.ell =
+        !cur.pts.length && Math.abs(Math.abs(a1 - a0) - 2 * Math.PI) < 1e-6
+          ? { x, y, rx, ry, rot, m: st.m.slice() }
+          : null;
+      cur.pts.push(...pts);
+    },
+    rect(x, y, w, h) {
+      g.moveTo(x, y);
+      g.lineTo(x + w, y);
+      g.lineTo(x + w, y + h);
+      g.lineTo(x, y + h);
+      g.closePath();
+    },
+    fill() {
+      for (const p of subs) if (!(p.ell && disc(p.ell, st.fill))) fillPoly(p.pts, st.fill);
+    },
+    stroke() {
+      for (const p of subs) if (!(p.ell && ring(p.ell, st.stroke))) strokePoly(p.pts, p.closed, st.stroke);
+    },
+    fillRect(x, y, w, h) {
+      fillPoly([T(x, y), T(x + w, y), T(x + w, y + h), T(x, y + h)], st.fill);
+    },
+    strokeRect(x, y, w, h) {
+      strokePoly([T(x, y), T(x + w, y), T(x + w, y + h), T(x, y + h)], true, st.stroke);
+    },
+    fillText() {},
+    // A picture from one of the atlas's sheets (image.__sheet: its place in the atlas).
+    drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh) {
+      if (!img || !img.__sheet) return;
+      if (dx === undefined) {
+        dx = sx;
+        dy = sy;
+        dw = sw === undefined ? img.width : sw;
+        dh = sh === undefined ? img.height : sh;
+        sx = sy = 0;
+        sw = img.width;
+        sh = img.height;
+      }
+      const o = img.__sheet,
+        U = x => (o[0] + x) / FX_ATLAS.w,
+        V = y => 1 - (o[1] + y) / FX_ATLAS.h,
+        list = out(),
+        c = [1, 1, 1, 1],
+        a = [T(dx, dy), [U(sx), V(sy)]],
+        b = [T(dx + dw, dy), [U(sx + sw), V(sy)]],
+        d = [T(dx + dw, dy + dh), [U(sx + sw), V(sy + sh)]],
+        e = [T(dx, dy + dh), [U(sx), V(sy + sh)]];
+      for (const [p, uv] of [a, b, d, a, d, e]) vert(list, p, [r3(uv[0]), r3(uv[1])], c);
+    }
+  };
+  return g;
+}
+
+// An Image the Lab's modules load: one of the atlas's sheets, there at once.
+function fxImage(sheet, size) {
+  return class {
+    constructor() {
+      this.naturalWidth = this.naturalHeight = this.width = this.height = size;
+      this.__sheet = sheet;
+      this.onload = null;
+    }
+    set src(v) {
+      this._src = v;
+      if (this.onload) this.onload();
+    }
+    get src() {
+      return this._src;
+    }
+  };
+}
+
+/* The effects of one battle. look: the player view's rules from battle.js (viewer, sees, seesEffect). Each
+   tick, frame(cam) draws what the Lab draws for the battle's state now. cam: the view centre (cx, cz,
+   metres), px a metre (s), the metres from the centre to the screen's far corner (reach), and for the
+   tracers' screen (lab.js toScreen) the anchor (ax, ay), turn (rot) and the screen's rect (x0, y0, x1, y1),
+   all in the game's px with y up. */
+function createFx(b, look, climate) {
+  const rt = b.rt;
+  const combatArt =
+    typeof BraidCombatArt === 'function' ? BraidCombatArt(new URLSearchParams(''), false, false) : null;
+  const winter = !!(climate && climate.options && climate.options.season === 'winter');
+  const wet = !!(climate && climate.options && ['rain', 'storm'].includes(climate.options.weather));
+  const storm = !!(climate && climate.options && climate.options.weather === 'storm');
+  // terrain-art.js's damage fragments (normandy-damage.webp, 720 square; regraded in winter).
+  const fragments = new (fxImage(winter ? FX_ATLAS.winter : FX_ATLAS.damage, 720))();
+  const NEAR_MISS = 3,
+    HOLE_DUST = 0.6,
+    TRUE_TRACER_MAX = 3.5,
+    TRACER_TRUE_PPM = 11 / 2.6;
+  let g, scale, cam, fps;
+  const xy = (x, z) => [x * scale, -z * scale];
+  function toScreen(x, z) {
+    const dx = (x - cam.cx) * scale,
+      dz = (z - cam.cz) * scale,
+      c = Math.cos(cam.rot || 0),
+      s = Math.sin(cam.rot || 0);
+    return [cam.ax + dx * c - dz * s, cam.ay + dx * s + dz * c];
+  }
+  function offView(x, z, rm) {
+    return Math.hypot(x - cam.cx, z - cam.cz) > cam.reach + (40 + rm * scale) / scale;
+  }
+  const fpsSees = (x, z, st) => look.sees(fps, x, z, st);
+  // lab.js seenOnceSees: the still things he has seen stay seen; he looks once a tick otherwise.
+  let seenOnce = null;
+  function seenOnceSees(o, x, z, stance) {
+    if (!seenOnce || seenOnce.who !== fps.id) seenOnce = { who: fps.id, at: new WeakMap() };
+    const v = seenOnce.at.get(o);
+    if (v === true) return true;
+    if (v === b.time) return false;
+    const yes = fpsSees(x, z, stance);
+    seenOnce.at.set(o, yes ? true : b.time);
+    return yes;
+  }
+  function fpsNoticed(gr) {
+    if (gr.kind === 'smoke') return false;
+    const own = gr.side === fps.side,
+      d = Math.hypot(gr.tx - fps.x, gr.tz - fps.z);
+    if (gr.t < (own ? 0.3 : gr.flight + 0.35) || d >= 16) return false;
+    return own || d <= 7 || b.los(fps.x, fps.z, gr.tx, gr.tz, fps.stance, 'prone');
+  }
+
+  // lab.js drawMark: blood spatter, drips and a grenade's scorch.
+  function drawMark(m, age) {
+    const p = xy(m.x, m.z);
+    if (m.kind === 'scorch') {
+      const r = Math.max(4, m.r * scale),
+        gr = g.createRadialGradient(p[0], p[1], 0, p[0], p[1], r);
+      gr.addColorStop(0, 'rgba(18,16,12,.7)');
+      gr.addColorStop(0.6, 'rgba(30,26,18,.45)');
+      gr.addColorStop(1, 'rgba(40,34,22,0)');
+      g.fillStyle = gr;
+      g.beginPath();
+      g.arc(p[0], p[1], r, 0, Math.PI * 2);
+      g.fill();
+      return;
+    }
+    if (combatArt && combatArt.mark(g, m, p, scale, age)) return;
+    const fresh = Math.max(0, 1 - age / 60);
+    g.fillStyle = 'rgba(' + Math.round(70 + 50 * fresh) + ',' + Math.round(9 + 6 * fresh) + ',10,.8)';
+    if (m.kind === 'drip') {
+      const dripFade = 1 - age / 90;
+      if (dripFade <= 0) return;
+      g.fillStyle =
+        'rgba(' +
+        Math.round(70 + 50 * fresh) +
+        ',' +
+        Math.round(9 + 6 * fresh) +
+        ',10,' +
+        (0.8 * dripFade).toFixed(3) +
+        ')';
+      g.beginPath();
+      g.arc(p[0], p[1], Math.max(0.8, (0.08 + 0.08 * m.s) * scale), 0, Math.PI * 2);
+      g.fill();
+      return;
+    }
+    const ang = m.ang || 0,
+      sx = Math.sin(ang),
+      sy = -Math.cos(ang),
+      len = Math.max(2.5, 0.45 * m.s * scale);
+    g.save();
+    g.translate(p[0], p[1]);
+    g.rotate(Math.atan2(sy, sx));
+    g.beginPath();
+    g.ellipse(0, 0, len, len * 0.38, 0, 0, Math.PI * 2);
+    g.fill();
+    for (let d = 0; d < 5; d++) {
+      const h = (m.h * (d + 3) * 7.13) % 1;
+      g.beginPath();
+      g.arc(
+        len * (1 + h * 1.4),
+        (h - 0.5) * len * 1.3,
+        Math.max(0.7, len * (0.14 + 0.1 * ((h * 5) % 1))),
+        0,
+        Math.PI * 2
+      );
+      g.fill();
+    }
+    g.restore();
+  }
+  // lab.js drawMarks (markCull; seenOnce in his view). fogMemory's remembered marks are not drawn here.
+  function drawMarks() {
+    const marks = b.marks || [];
+    g.globalAlpha = 1;
+    for (const m of marks) {
+      if (m.kind === 'drip' && b.time - m.t >= 90) continue;
+      if (offView(m.x, m.z, Math.max(m.r || 0, 3 * (m.s || 1)))) continue;
+      const mst = m.kind === 'scorch' ? 'crouch' : 'prone';
+      if (fps && !seenOnceSees(m, m.x, m.z, mst)) continue;
+      drawMark(m, b.time - m.t);
+    }
+  }
+  function drawPool(dn, now) {
+    const pp = xy(dn.x, dn.z),
+      poolAge = Math.min(1, ((dn.stabilized ? dn.downedAt + 20 : now) - dn.downedAt) / 60),
+      pr = Math.max(2.5, (0.4 + 0.8 * Math.max(0, poolAge)) * scale);
+    if (combatArt && combatArt.pool(g, pp, pr, dn)) return;
+    g.fillStyle = 'rgba(96,10,10,.72)';
+    g.beginPath();
+    g.ellipse(pp[0] + pr * 0.2, pp[1] + pr * 0.3, pr, pr * 0.75, 0.4, 0, Math.PI * 2);
+    g.fill();
+  }
+  function drawPools() {
+    const all = b.bodyList(null, true);
+    if (combatArt) combatArt.drag(g, b, all, xy, scale, fps, fps ? fpsSees : null);
+    for (const dn of all) {
+      if (!dn.downed) continue;
+      if (fps && !fpsSees(dn.x, dn.z, 'prone')) continue;
+      drawPool(dn, b.time);
+    }
+  }
+  // terrain-art.js wreckage, paintScar and fragment, on the atlas's damage sheet.
+  function fragment(k, x, y, size) {
+    g.drawImage(
+      fragments,
+      (k % 3) * 240,
+      Math.floor(k / 3) * 240,
+      240,
+      240,
+      x - size / 2,
+      y - size / 2,
+      size,
+      size
+    );
+  }
+  function paintScar(m) {
+    g.rotate(-m.a);
+    g.globalAlpha = wet ? 0.76 : 0.94;
+    fragment(m.art, 0, 0, m.size);
+    if (m.broken)
+      for (let j = 0; j < 5; j++) {
+        g.rotate(2.4);
+        fragment(m.art, 0.32 * m.size + j * 0.21, 0, 0.3 + 0.1 * j);
+      }
+  }
+  function wreckage(state, time, air, visible) {
+    const s = scale;
+    if (air && s < 3) return;
+    const list = air ? state.bursts : state.scars;
+    for (const m of list || []) {
+      const age = time - m.time;
+      if (age < 0 || offView(m.x, m.z, 12)) continue;
+      if (air && (age > 9 || (visible && !visible(m.x, m.z, 'crouch')))) continue;
+      const [x, y] = xy(m.x, m.z);
+      g.save();
+      g.translate(x, y);
+      g.scale(s, s);
+      if (!air) paintScar(m);
+      else {
+        const wind = storm ? 1.25 : 0.46;
+        for (let j = 0; j < 10; j++) {
+          const a = m.x * 0.6 + m.z + 2.4 * j;
+          const t = Math.min(1, age / (0.6 + 0.055 * j));
+          const dx = Math.cos(a) * t * (1.4 + j * 0.34),
+            dy = Math.sin(a) * t * 2.8;
+          if (t < 1) {
+            g.save();
+            g.translate(dx, dy - 4 * t * (1 - t));
+            g.rotate(a + t * 6);
+            g.globalAlpha = 1;
+            fragment(j % 2 ? 0 : 3, 0, 0, 0.52);
+            g.restore();
+          }
+          const radius = 0.8 + age * 0.46;
+          const px = dx * 0.52 + age * wind,
+            py = dy * 0.5 - age * 0.42;
+          const plume = g.createRadialGradient(px, py, 0, px, py, radius);
+          plume.addColorStop(0, age < 1 ? '#b5a58c' : '#5b544b');
+          plume.addColorStop(1, '#645f5600');
+          g.fillStyle = plume;
+          g.globalAlpha = (wet ? 0.13 : 0.26) * (1 - age / 9);
+          // A fillRect with a radial gradient that ends clear: the disc it lights.
+          g.beginPath();
+          g.arc(px, py, radius, 0, Math.PI * 2);
+          g.fill();
+          if (!wet && age < 2) {
+            g.globalAlpha = 0.8 * (1 - age / 2);
+            g.fillStyle = '#ffc16e';
+            g.fillRect(px, py - age * (j % 3), 0.045, 0.09);
+          }
+        }
+      }
+      g.restore();
+    }
+  }
+  // lab.js: each objective's ring, in his view the owner his chain of command last heard of.
+  function objectives(labels) {
+    for (const ob of b.objectives) {
+      let owner = ob.owner;
+      if (fps) {
+        owner = null;
+        for (let oi = fps.idx, hops = 0; oi >= 0 && hops < 4; oi = rt.i.parent[oi], hops++) {
+          const obl = rt.objBelief[oi] && rt.objBelief[oi][ob.id];
+          if (obl) {
+            owner = obl.owner;
+            break;
+          }
+        }
+      }
+      const oc = owner === 'us' ? '#73afff' : owner === 'ge' ? '#ff7869' : '#8a8f88';
+      const p = xy(ob.x, ob.z);
+      g.strokeStyle = oc;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(p[0], p[1], ob.r * scale, 0, Math.PI * 2);
+      g.stroke();
+      let held = '';
+      if (!fps) {
+        const ro = rt.objective(ob.id);
+        if (ro && ro.garrison >= 0 && rt.i.alive[ro.garrison]) held = 'held ' + rt.ext[ro.garrison];
+      }
+      labels.push([ob.id, Math.round(ob.x * 100) / 100, Math.round(ob.z * 100) / 100, oc, held]);
+    }
+  }
+  /* lab.js launchTracer (tracerFly): each round once, as a flight for the game to draw (drawTracers):
+     from, to (metres), the part of it on the screen (u0, u1), its time (T), side, where it lands (0 on the
+     screen's edge, 1 ground, 2 wall, 3 a man) and, for the played man's round (trueFlight), its height
+     factor at 11 points along the way. */
+  const seen = new WeakSet();
+  function clipFrac(a, c) {
+    const x0 = cam.x0 - 24,
+      y0 = cam.y0 - 24,
+      x1 = cam.x1 + 24,
+      y1 = cam.y1 + 24,
+      dx = c[0] - a[0],
+      dy = c[1] - a[1],
+      P = [-dx, dx, -dy, dy],
+      Q = [a[0] - x0, x1 - a[0], a[1] - y0, y1 - a[1]];
+    let u0 = 0,
+      u1 = 1;
+    for (let k = 0; k < 4; k++) {
+      if (P[k] === 0) {
+        if (Q[k] < 0) return null;
+        continue;
+      }
+      const r = Q[k] / P[k];
+      if (P[k] < 0) u0 = Math.max(u0, r);
+      else u1 = Math.min(u1, r);
+      if (u0 > u1) return null;
+    }
+    return [u0, u1];
+  }
+  function launchTracer(fx, out) {
+    if (seen.has(fx)) return;
+    seen.add(fx);
+    let ex = fx.tx,
+      ez = fx.tz,
+      land = fx.player ? (fx.hit ? 'hit' : fx.ground ? 'ground' : 'wall') : fx.hit ? 'hit' : null;
+    if (!fx.player && !fx.hit && typeof BraidWeapons !== 'undefined') {
+      const d = Math.hypot(fx.tx - fx.x, fx.tz - fx.z) || 1,
+        ux = (fx.tx - fx.x) / d,
+        uz = (fx.tz - fx.z) / d,
+        D = BraidWeapons.groundHit(fx.model, fx.stance || 'stand', 0),
+        st = fx.stance || 'stand';
+      land = 'ground';
+      if (D > d + 1) {
+        const n = Math.min(16, Math.ceil((D - d) / 12));
+        let reach = D;
+        for (let q = 1; q <= n; q++) {
+          const r = d + ((D - d) * q) / n;
+          if (!b.los(fx.x, fx.z, fx.x + ux * r, fx.z + uz * r, st, 'prone')) {
+            reach = d + ((D - d) * (q - 1)) / n;
+            land = 'wall';
+            break;
+          }
+        }
+        ex = fx.x + ux * reach;
+        ez = fx.z + uz * reach;
+      }
+    }
+    const a = toScreen(fx.x, fx.z),
+      c = toScreen(ex, ez),
+      u = clipFrac(a, c);
+    if (!u) return;
+    const px = Math.hypot(c[0] - a[0], c[1] - a[1]) * (u[1] - u[0]),
+      lenM = Math.hypot(ex - fx.x, ez - fx.z);
+    let arc = null;
+    if (fx.arc && typeof BraidWeapons !== 'undefined') {
+      arc = [];
+      for (let k = 0; k <= 10; k++) {
+        const hM = BraidWeapons.roundHeight(
+          fx.arc.model,
+          fx.arc.st,
+          fx.arc.elev,
+          fx.arc.bore,
+          (k / 10) * lenM
+        );
+        arc.push(
+          Math.round(Math.min(TRUE_TRACER_MAX, 1 + 0.8 * Math.log1p(Math.max(0, hM) / 10)) * 1000) / 1000
+        );
+      }
+    }
+    const r2 = v => Math.round(v * 100) / 100;
+    out.push([
+      r2(fx.x),
+      r2(fx.z),
+      r2(ex),
+      r2(ez),
+      Math.round(u[0] * 1e4) / 1e4,
+      Math.round(u[1] * 1e4) / 1e4,
+      Math.round(Math.max(0.1, Math.min(0.45, 0.06 + px / 2400)) * 1000) / 1000,
+      fx.side,
+      u[1] > 0.999 ? { ground: 1, wall: 2, hit: 3 }[land] || 0 : 0,
+      arc
+    ]);
+  }
+  // lab.js holeLook: stepping into or out of a foxhole or crater (his figure low in it, and dust off its lip).
+  let holes = null;
+  function holeLook(who, ps) {
+    if (!holes) holes = { in: Object.create(null), climb: Object.create(null), dust: [], t: -1 };
+    if (who.inTrench || !b.terrain.featureAt) return;
+    const f = b.terrain.featureAt(who.x, who.z),
+      inH = !!(f && (f.type === 'foxhole' || f.type === 'crater')),
+      was = holes.in[who.id];
+    if (was != null && was !== inH) {
+      holes.climb[who.id] = { dir: inH ? 'in' : 'out', from: b.time, until: b.time + (inH ? 0.6 : 1.0) };
+      holes.dust.push({ x: who.x, z: who.z, t: b.time });
+    }
+    holes.in[who.id] = inH;
+    if (inH) ps.inTrench = true;
+    const c = holes.climb[who.id];
+    if (c && b.time < c.until) ps.climb = c;
+  }
+  function effects(tracers) {
+    for (const fx of b.effects) {
+      if (fps && !look.seesEffect(fps, fx)) continue;
+      if (fx.kind === 'shot') launchTracer(fx, tracers);
+      else if (fx.kind === 'smokePuff') {
+        const ep = xy(fx.x, fx.z);
+        g.fillStyle = 'rgba(220,220,210,' + (0.35 * (fx.life / fx.max)).toFixed(3) + ')';
+        g.beginPath();
+        g.arc(ep[0], ep[1], 10 * scale, 0, Math.PI * 2);
+        g.fill();
+      } else if (fx.kind === 'explosion') {
+        const ep = xy(fx.x, fx.z),
+          progress = 1 - fx.life / (fx.max || 0.7);
+        g.fillStyle = 'rgba(255,150,60,' + (0.45 * (1 - progress)).toFixed(3) + ')';
+        g.beginPath();
+        g.arc(ep[0], ep[1], fx.r * scale * (0.35 + progress * 0.65), 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = 'rgba(60,50,40,' + (0.6 * (1 - progress)).toFixed(3) + ')';
+        g.lineWidth = 2;
+        g.beginPath();
+        g.arc(ep[0], ep[1], fx.r * scale * (0.5 + progress * 0.7), 0, Math.PI * 2);
+        g.stroke();
+      } else if (fx.kind === 'dust') {
+        const dp0 = xy(fx.x, fx.z),
+          dpr = 1 - fx.life / (fx.max || 0.6);
+        g.fillStyle = 'rgba(150,128,90,' + (0.45 * (1 - dpr)).toFixed(3) + ')';
+        g.beginPath();
+        g.arc(dp0[0], dp0[1], Math.max(3, (0.6 + dpr * 1.2) * scale), 0, Math.PI * 2);
+        g.fill();
+      } else if (fx.kind === 'hit') {
+        if (combatArt && combatArt.hit(g, fx, xy(fx.x, fx.z), scale)) continue;
+        const ep = xy(fx.x, fx.z),
+          pr = 1 - fx.life / (fx.max || 0.3),
+          ang = fx.ang || 0,
+          sx = Math.sin(ang),
+          sy = -Math.cos(ang),
+          reach = Math.max(6, 1.2 * scale) * (0.4 + pr),
+          big = fx.part === 'head' || fx.part === 'torso';
+        g.fillStyle = 'rgba(150,18,18,' + (0.75 * (1 - pr)).toFixed(3) + ')';
+        for (let dp = 0; dp < (big ? 7 : 4); dp++) {
+          const spread = ((dp * 0.618) % 1) - 0.5,
+            along = reach * (0.35 + ((dp * 0.37) % 0.65)),
+            px = ep[0] + sx * along - sy * spread * reach * 0.6,
+            py = ep[1] + sy * along + sx * spread * reach * 0.6;
+          g.beginPath();
+          g.arc(px, py, Math.max(1, (big ? 0.16 : 0.11) * scale), 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+    }
+    if (holes) {
+      holes.dust = holes.dust.filter(d => b.time - d.t < HOLE_DUST);
+      for (const du of holes.dust) {
+        const hp = xy(du.x, du.z),
+          hpr = (b.time - du.t) / HOLE_DUST;
+        g.fillStyle = 'rgba(150,128,90,' + (0.45 * (1 - hpr)).toFixed(3) + ')';
+        g.beginPath();
+        g.arc(hp[0], hp[1], Math.max(3, (0.6 + hpr * 1.2) * scale), 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+    for (const gr of b.grenades) {
+      if (fps && gr.from !== fps.id && !fpsSees(gr.x, gr.z, 'prone') && !fpsNoticed(gr)) continue;
+      const gp = xy(gr.x, gr.z),
+        gh = gr.h || 0,
+        isSmoke = gr.kind === 'smoke';
+      if (gr.landed && !isSmoke) {
+        const left = Math.max(0, gr.fuse - gr.t),
+          pulse = 0.5 + 0.5 * Math.sin(gr.t * (8 + (4.5 - left) * 4));
+        g.strokeStyle = 'rgba(235,70,40,' + (0.35 + pulse * 0.5).toFixed(2) + ')';
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.arc(gp[0], gp[1], Math.max(5, (3 + left * 1.6) * scale * 0.5), 0, Math.PI * 2);
+        g.stroke();
+      }
+      const lift = gh * scale * 0.55,
+        grr = Math.max(2.2, 0.35 * scale) * (1 + gh * 0.04);
+      g.fillStyle = 'rgba(0,0,0,' + Math.max(0.12, 0.38 - gh * 0.03).toFixed(2) + ')';
+      g.beginPath();
+      g.ellipse(gp[0] + gh * 0.4 * scale * 0.3, gp[1], grr * 1.1, grr * 0.7, 0, 0, Math.PI * 2);
+      g.fill();
+      if (isSmoke) {
+        g.fillStyle = '#9aa096';
+        g.fillRect(gp[0] - grr * 0.7, gp[1] - lift - grr, grr * 1.4, grr * 2);
+        g.fillStyle = '#e4e6de';
+        g.fillRect(gp[0] - grr * 0.7, gp[1] - lift - grr * 0.2, grr * 1.4, grr * 0.4);
+        if (gr.landed) {
+          const hiss = (gr.t * 7) % 1;
+          g.fillStyle = 'rgba(230,232,224,' + (0.5 * (1 - hiss)).toFixed(2) + ')';
+          g.beginPath();
+          g.arc(gp[0] + hiss * grr * 3, gp[1] - hiss * grr * 4, grr * (1 + hiss * 2), 0, Math.PI * 2);
+          g.fill();
+        }
+      } else {
+        g.fillStyle = '#332f26';
+        g.beginPath();
+        g.arc(gp[0], gp[1] - lift, grr, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  }
+  // lab.js drawSmokes (smokeOver: over the men).
+  function drawSmokes() {
+    for (let si = 0; si < b.smokes.length; si++) {
+      const sm = b.smokes[si],
+        sp = xy(sm.x, sm.z),
+        build = Math.min(1, (sm.age || 99) / 6.5),
+        fade = Math.min(1, sm.life / 8),
+        alpha = 0.62 * Math.min(1, 0.35 + build) * fade,
+        R = sm.r * scale;
+      for (let pf = 0; pf < 7; pf++) {
+        const ang = pf * 2.39996 + si,
+          rr = pf === 0 ? 0 : R * (0.35 + 0.08 * (pf % 3)),
+          px = sp[0] + Math.cos(ang + (sm.age || 0) * 0.05) * rr,
+          py = sp[1] + Math.sin(ang + (sm.age || 0) * 0.05) * rr,
+          pr = R * (pf === 0 ? 0.75 : 0.55);
+        const grd = g.createRadialGradient(px, py, pr * 0.1, px, py, Math.max(1, pr));
+        grd.addColorStop(0, 'rgba(214,217,208,' + alpha.toFixed(3) + ')');
+        grd.addColorStop(0.7, 'rgba(196,200,190,' + (alpha * 0.7).toFixed(3) + ')');
+        grd.addColorStop(1, 'rgba(190,195,185,0)');
+        g.fillStyle = grd;
+        g.beginPath();
+        g.arc(px, py, Math.max(1, pr), 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  }
+  /* lab.js drawManMarks, for the game to draw at each man's place as he moves: [man number, treat progress
+     (-1 none), dressed, blink on, health fraction (-1 none)]. */
+  function manMarks(number, known, out) {
+    for (const i of b.order) {
+      const body = b.bodies[i];
+      if (!body.alive || (known && !known.has(body))) continue;
+      const hpBar = body.hp < 70 && !(fps && body.side !== fps.side);
+      if (!body.downed && !hpBar) continue;
+      out.push([
+        number(body),
+        body.downed && !body.stabilized && body.treatT > 0
+          ? Math.round(Math.min(1, body.treatT / 8) * 1000) / 1000
+          : -1,
+        body.downed && body.stabilized ? 1 : 0,
+        body.downed && !body.stabilized && Math.floor(b.time * 2) % 2 === 0 ? 1 : 0,
+        hpBar ? Math.round(Math.max(0, body.hp / (body.maxHp || 100)) * 1000) / 1000 : -1
+      ]);
+    }
+  }
+  function frame(view, known, number) {
+    cam = view;
+    scale = view.s;
+    fps = look.viewer();
+    g = createRecorder();
+    g.metre = scale;
+    const labels = [],
+      tracers = [],
+      marks = [];
+    g.layer = 'u';
+    if (combatArt) combatArt.strikes(g, b, xy, labView(), fps ? fpsSees : null, false);
+    drawMarks();
+    drawPools();
+    g.layer = 'e';
+    if (b.terrain.damage) wreckage(b.terrain.damage, b.time, false, null);
+    objectives(labels);
+    effects(tracers);
+    g.layer = 's';
+    drawSmokes();
+    g.layer = 'w';
+    if (b.terrain.damage) wreckage(b.terrain.damage, b.time, true, fps ? fpsSees : null);
+    if (combatArt) combatArt.strikes(g, b, xy, labView(), fps ? fpsSees : null, true);
+    manMarks(number, known, marks);
+    return {
+      u: g.lists.u,
+      e: g.lists.e,
+      s: g.lists.s,
+      w: g.lists.w,
+      a: g.lists.a,
+      tr: tracers,
+      ob: labels,
+      mm: marks
+    };
+  }
+  // The Lab's tile view for combat-art strikes: the screen's box in metres (x0 left, z1 top), its px.
+  function labView() {
+    const r = cam.reach;
+    return { x0: cam.cx - r, z1: cam.cz + r, w: 2 * r * scale, h: 2 * r * scale, ppm: scale };
+  }
+  return { frame, holeLook };
+}
