@@ -66,7 +66,8 @@ function M.sheet(id)
 end
 
 local function sprite_go(url)
-    local id = factory.create(url)
+    -- Unturned and unscaled (factory.create would take the view root's turn and zoom); placed each frame.
+    local id = factory.create(url, nil, vmath.quat(), nil, vmath.vector3(1, 1, 1))
     go.set_parent(id, root, false)
     return {id = id, url = msg.url(nil, id, "sprite"), shown = true}
 end
