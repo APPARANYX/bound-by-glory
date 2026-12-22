@@ -30,12 +30,14 @@ local ART, ART_SLOTS = 2048, 3
 local ART_SLOT = math.floor(ART / ART_SLOTS)
 local art, art_used = {}, 0
 local art_texture
+local ART_SLOT_FIX = true
 local flying, puffs = {}, {}
 local marks, labels = {}, {}
 
 function M.init(urls, atlas_texture, sun_texture)
     REUSE = s.flag("fxReuse", true)
     meshes = urls
+    ART_SLOT_FIX = require("state").flag("artSlotFix", true)
     local blank = buffer.create(ART * ART, {{name = hash("rgba"), type = buffer.VALUE_TYPE_UINT8, count = 4}})
     local bytes = buffer.get_stream(blank, "rgba")
     for i = 1, ART * ART * 4 do bytes[i] = 0 end
@@ -207,16 +209,24 @@ end
 -- nil until it is there.
 local function art_slot(key)
     local a = art[key]
-    if a then return a.ready and a or nil end
+    if a then
+        -- Its picture did not come (the painter was still loading the sheet): asked again, into its own slot.
+        if a.failed then
+            a.failed = false
+            ground.ask_art(a.ask)
+        end
+        return a.ready and a or nil
+    end
     if art_used >= ART_SLOTS * ART_SLOTS then return nil end -- full: not drawn (printed once)
     local name, grade, bits = key:match("^([^|]+)|([^|]+)|(%d*)$")
     local args = {}
     if bits then for b in bits:gmatch("%d") do args[#args + 1] = b == "1" end end
     art_used = art_used + 1
     local i = art_used - 1
-    art[key] = {x = (i % ART_SLOTS) * ART_SLOT, y = math.floor(i / ART_SLOTS) * ART_SLOT}
+    local ask = {name = name or key, grade = grade, args = args, key = key, size = ART_SLOT}
+    art[key] = {x = (i % ART_SLOTS) * ART_SLOT, y = math.floor(i / ART_SLOTS) * ART_SLOT, ask = ask}
     if art_used == ART_SLOTS * ART_SLOTS then print("BRAID art: all slots used") end
-    ground.ask_art({name = name or key, grade = grade, args = args, key = key, size = ART_SLOT})
+    ground.ask_art(ask)
     return nil
 end
 
@@ -226,8 +236,14 @@ function M.art_arrived(a, pixels, size)
     local slot = a and art[a.key]
     if not slot then return end
     if not pixels or not size then
-        art[a.key] = nil
-        art_used = art_used - 1 -- its slot is the next one asked
+        -- Asked again when next wanted, into the same slot. (Freeing it here gave its index back by counting
+        -- down, which handed a later sheet's slot to the next sheet asked: two sheets in one slot drew one
+        -- in the other's place. ?artSlotFix=0: the old way.)
+        if ART_SLOT_FIX then slot.failed = true
+        else
+            art[a.key] = nil
+            art_used = art_used - 1
+        end
         return
     end
     resource.set_texture(art_texture, {type = graphics.TEXTURE_TYPE_2D, width = size.w, height = size.h,

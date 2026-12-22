@@ -41,12 +41,15 @@ local function px_per_metre_overview() return math.min(2, 2048 / size) end
 -- Diagnostics for the browser's broken ground (Ivan 2026-12-22), each off by default in effect:
 -- ?tileRelease=0 never frees a dropped sprite's texture (a GPU texture reused too early would show as
 -- another tile's picture); ?tileKeep=N keeps N tiles; ?overviewUnder=0 hides the overview while tiles
--- show; ?tileTint=1 tints each tile by its level (L 1 red .. 64 violet) and the overview grey.
+-- show; ?tileTint=1 tints each tile by its level (L 1 red .. 64 violet) and the overview grey; ?tileLog=1
+-- logs each tile made and dropped (and why), and every 120 updates the level, view, wanted tiles still missing
+-- and any wanted tile hidden or out of place (?tileLog=all: every wanted tile).
 local DIAG = {}
 local TINTS = {[1] = {1, .5, .5}, [2] = {1, .75, .4}, [4] = {1, 1, .4}, [8] = {.5, 1, .5}, [16] = {.5, 1, 1},
     [32] = {.55, .65, 1}, [64] = {.9, .5, 1}}
 
-local function drop(t)
+local function drop(t, why)
+    if DIAG.log and t.layer then print(("BRAID tile - %s:%s:%s:%s %s"):format(t.layer, t.L, t.tx, t.tz, why or "")) end
     if t.id then go.delete(t.id) end
     if DIAG.keep_textures then return end
     if t.atlas or t.tex then doomed[#doomed + 1] = {t.atlas, t.tex, 3} end
@@ -74,6 +77,7 @@ function M.init(view_root, tile_factory, top_factory, is_mobile)
     DIAG.keep = tonumber(st.option("tileKeep") or "")
     DIAG.hide_overview = not st.flag("overviewUnder", true)
     DIAG.tint = st.option("tileTint") == "1"
+    DIAG.log = (st.option("tileLog") == "1" and true) or (st.option("tileLog") == "all" and "all") or false
 end
 
 local function tint(t, rgb)
@@ -189,7 +193,7 @@ local function arrived(header, pixels)
         -- climate.js's materials moved on (a sheet loaded): as the Lab, everything painted before goes.
         M.rev = rev
         for k, t in pairs(tiles) do
-            if t.rev < rev then drop(t); tiles[k] = nil end
+            if t.rev < rev then drop(t, "rev"); tiles[k] = nil end
         end
         for _, r in pairs(roofs) do r.ver = -1 end -- painted again as it shows
         overview.dirty = true
@@ -227,7 +231,11 @@ local function arrived(header, pixels)
     local t = make_sprite(pixels, w, hh, q.tx * span, q.tz * span, span, span, Z[q.layer], TOP[q.layer])
     t.layer, t.L, t.tx, t.tz, t.used, t.rev = q.layer, q.L, q.tx, q.tz, stamp, rev
     tint(t, TINTS[q.L])
-    if tiles[k] then drop(tiles[k]) end
+    if DIAG.log then
+        print(("BRAID tile + %s %dx%d rev %d at x %g..%g z %g..%g"):format(k, w, hh, rev, q.tx * span,
+            (q.tx + 1) * span, q.tz * span, (q.tz + 1) * span))
+    end
+    if tiles[k] then drop(tiles[k], "replaced") end
     tiles[k] = t
     M.painted = M.painted + 1
 end
@@ -244,7 +252,7 @@ function M.impacts(list)
             local span = TILE / t.L
             local cx, cz = (t.tx + .5) * span, (t.tz + .5) * span
             if math.abs(cx - i[1]) < span / 2 + BLEED and math.abs(cz - i[2]) < span / 2 + BLEED then
-                drop(t)
+                drop(t, "impact")
                 tiles[k] = nil
             end
         end
@@ -477,6 +485,32 @@ function M.update(quad, dev)
                 end
             end
         end
+        if DIAG.log and stamp % 120 == 0 then
+            local missing, stuck = {}, 0
+            for k in pairs(wanted) do
+                if not tiles[k] then
+                    missing[#missing + 1] = k .. (asked[k] and "(asked)" or "")
+                    if asked[k] then stuck = stuck + 1 end
+                end
+            end
+            print(("BRAID tiles L %g dev %.2f view x %.0f..%.0f z %.0f..%.0f cached %d, missing %d (%d asked): %s"):format(
+                L, dev, minx, maxx, minz, maxz, (function() local c = 0 for _ in pairs(tiles) do c = c + 1 end return c end)(),
+                #missing, stuck, table.concat(missing, " ", 1, math.min(#missing, 12))))
+            -- Each wanted tile there: shown?, where its game object is against where it should be.
+            for k in pairs(wanted) do
+                local t = tiles[k]
+                if t then
+                    local s = TILE / t.L
+                    local p, sc = go.get_position(t.id), go.get_scale(t.id)
+                    local ex, ez = (t.tx * s + s / 2) * ppm - 512, (t.tz * s + s / 2) * ppm - 512
+                    local off = math.abs(p.x - ex) + math.abs(p.y - ez) > .5
+                    if DIAG.log == "all" or off or not t.shown then
+                        print(("BRAID tile ? %s shown %s at %.1f,%.1f (want %.1f,%.1f) scale %.3f"):format(k,
+                            tostring(t.shown), p.x, p.y, ex, ez, sc.x))
+                    end
+                end
+            end
+        end
         -- The nearest first (the eye is near the middle of what he sees ahead).
         table.sort(need, function(a, b) return a.d < b.d end)
         local flying = 0
@@ -522,7 +556,7 @@ function M.update(quad, dev)
         for i = 1, count - max do
             local t = list[i]
             tiles[key(t.layer, t.L, t.tx, t.tz)] = nil
-            drop(t)
+            drop(t, "lru")
         end
     end
 end
