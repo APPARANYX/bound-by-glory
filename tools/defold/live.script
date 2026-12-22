@@ -150,6 +150,7 @@ local function now_ms() return socket.gettime() * 1000 end
 
 function init(self)
     WEB_WORKER = s.flag("webWorker", true)
+    s.fx_on = s.flag("fx", true)
     self.keys, self.pad, self.pointers = {}, {}, {}
     s.mobile = sys.get_sys_info().system_name == "Android" or sys.get_sys_info().system_name == "iPhone OS"
     s.touch = {mx = 0, mz = 0}
@@ -178,10 +179,10 @@ function init(self)
     ground.art = fxl.art_arrived
     -- The Lab's sound (listen.lua), streamed from the site; O turns it off and on (braid.sound=0: off).
     snd.init(msg.url("#sounds"))
-    s.sound_on = sys.get_config_string("braid.sound", "1") ~= "0" and sys.get_config_string("braid.smoke", "0") ~= "1"
-    -- braid.scenario / braid.seed: another of the Lab's battles at the start (checks and screenshots).
+    s.sound_on = s.flag("sound", true) and sys.get_config_string("braid.smoke", "0") ~= "1"
+    -- braid.scenario / braid.seed (in a browser ?scenario= &seed=): another of the Lab's battles at the start.
     local start = {}
-    local want, seed = sys.get_config_string("braid.scenario", ""), sys.get_config_int("braid.seed", w.seed)
+    local want, seed = s.option("scenario"), tonumber(s.option("seed")) or w.seed
     for _, sc in ipairs(w.scenarios or {}) do
         if sc.id == want then
             for k, v in pairs(sc.force) do start[k] = v end
@@ -190,20 +191,20 @@ function init(self)
     end
     if start.scenario or seed ~= w.seed then start.seed = seed end
     -- braid.scenery=light=night,weather=rain: climate.js's choices at the start (checks and screenshots).
-    for k, v in sys.get_config_string("braid.scenery", ""):gmatch("(%w+)=(%w+)") do
+    for k, v in s.option("scenery"):gmatch("(%w+)=(%w+)") do
         start.scenery = start.scenery or {}
         start.scenery[k] = v
     end
     if start.scenery and not start.seed then start.seed = seed end
     reset(self, start)
     self.smoke = sys.get_config_string("braid.smoke", "0") == "1"
-    -- braid.play=1 takes over a US soldier at the start (screenshot and test runs).
-    if sys.get_config_string("braid.play", "0") == "1" then self.edges.next = true end
-    -- braid.man=ID: that soldier instead of a random one (checks and screenshots that must repeat).
-    local man = sys.get_config_string("braid.man", "")
+    -- braid.play=1 (?play=1) takes over a US soldier at the start (screenshot and test runs).
+    if s.flag("play", false) then self.edges.next = true end
+    -- braid.man=ID (?man=ID): that soldier instead of a random one (checks and screenshots that must repeat).
+    local man = s.option("man")
     if man ~= "" then self.edges.next, self.play_id = true, man end
     -- braid.menu=1: the battle menu open at the start (screenshots).
-    self.menu_at_start = sys.get_config_string("braid.menu", "0") == "1"
+    self.menu_at_start = s.flag("menu", false)
     self.steps = 0
 end
 
@@ -515,7 +516,8 @@ local function send_fx(alpha, anchor)
     local film = fxl.film(s.frame.time + alpha * TICK)
     local nw, warp = warps_at(alpha, anchor)
     local spot = s.warp and vmath.vector4(nw, s.warp.rings, s.warp.bulge, s.warp.ripple) or vmath.vector4()
-    if not s.fps then
+    -- ?fx=0 (braid.fx=0): the player view without its screen passes (the fog shade, the cone, the warps).
+    if not s.fps or not s.fx_on then
         msg.post("@render:", "braid_fx", {on = false, film = film, warps = spot, warp = warp})
         return
     end
