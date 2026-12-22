@@ -232,6 +232,11 @@ local function layer(list, U, px)
             for i = 2, #rec, 8 do
                 push(v, rec[i] * U - 512, rec[i + 1] * U - 512, rec[i + 2], rec[i + 3], rec[i + 4], rec[i + 5], rec[i + 6], rec[i + 7])
             end
+        elseif kind == 4 then
+            -- fx.js pack: flat colour on the white block (x, z, r, g, b, a a vertex).
+            for i = 2, #rec, 6 do
+                push(v, rec[i] * U - 512, rec[i + 1] * U - 512, WU, WV, rec[i + 2], rec[i + 3], rec[i + 4], rec[i + 5])
+            end
         elseif kind == 1 then
             disc(v, rec, U, px)
         elseif kind == 2 then

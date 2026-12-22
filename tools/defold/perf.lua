@@ -1,10 +1,11 @@
 -- ?perf=1 (braid.perf=1): where a frame's time goes, so the game's lag can be measured on real hardware.
 -- Over each second: the frame rate and the longest frame; the Lua time of the frame's parts (decoding the
--- tick, the men, the effects, the fog shade, the ground); the battle's own time in its runtime (sim: the
--- step, views: the draw lists and effects, json: their text, as battle.js measures them) and its text's size;
--- how long a tick takes from asking to having it (turn), how long the frame stood waiting for one (wait), and
--- the mesh uploads (made and skipped). Shown over the game (hud.gui_script) and printed every 2 s as
--- "BRAID PERF ..." for the console. Off, every call here is a no-op.
+-- tick, the men, the effects, the fog shade, the ground); per tick the battle's own time in its runtime
+-- (sim: the step, views: the draw lists and effects, json: their text, as battle.js measures them), its
+-- text's size, the effects' meshes made from it (mesh), how long a tick takes from asking to having it
+-- (turn) and how long the frame stood waiting for one (wait); and the mesh uploads (made and skipped).
+-- Shown over the game (hud.gui_script) and printed every 2 s as "BRAID PERF ..." for the console. Off,
+-- every call here is a no-op.
 local M = {on = false, text = "", lines = {"", ""}}
 
 local sums, peaks, counts = {}, {}, {}
@@ -57,8 +58,8 @@ function M.frame(dt)
         string.format("FPS %.0f  max %.0f ms | lua/frame %.1f ms: decode %.1f men %.1f fx %.1f fog %.1f ground %.1f",
             frames / span, frame_max, per_frame("lua"), per_frame("decode"), per_frame("men"), per_frame("fx"),
             per_frame("fog"), per_frame("ground")),
-        string.format("tick x%d: sim %.1f views %.1f json %.1f ms %.0f KB turn %.0f wait %.1f late %d | up %d skip %d",
-            ticks, per_tick("sim"), per_tick("views"), per_tick("json"), per_tick("kb"), per_tick("turn"),
+        string.format("tick x%d: sim %.1f views %.1f json %.1f ms %.0f KB mesh %.1f turn %.0f wait %.1f late %d | up %d skip %d",
+            ticks, per_tick("sim"), per_tick("views"), per_tick("json"), per_tick("kb"), per_tick("mesh"), per_tick("turn"),
             per_tick("wait"), counts.late or 0, counts.upload or 0, counts.skip or 0)
     }
     M.text = M.lines[1] .. " | " .. M.lines[2]

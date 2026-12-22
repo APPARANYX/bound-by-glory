@@ -52,7 +52,7 @@ function fxColor(css) {
    (artCanvasHost: [3, key, then the vertices as in 0], key the sheet and its grade) and pictures (canvases
    the Lab's modules made: their own records, placed). fine: a picture's own recorder (only triangles, its
    images in a grid of them, so that a later 'destination-in' gradient can mask them vertex by vertex). */
-function createRecorder(fine) {
+function createRecorder(fine, pack) {
   const lists = { u: [], e: [], s: [], w: [], a: [], x: [], y: [] };
   let layer = 'u',
     st = { m: [1, 0, 0, 1, 0, 0], alpha: 1, op: 'source-over', fill: '#000', stroke: '#000', lw: 1 };
@@ -69,9 +69,24 @@ function createRecorder(fine) {
   let S = 1;
   const r3 = v => Math.round(v * 1000) / 1000;
   // Consecutive triangles go into one record: [0, then x, z, u, v, r, g, b, a a vertex]; on a sprite sheet,
-  // [3, its key, then the same].
+  // [3, its key, then the same]. pack (the game's frame, battle.js view.pack): flat colour on the white block
+  // as [4, then x, z, r, g, b, a a vertex], the white block's u, v left to the game (fx.lua), and other u, v
+  // to 1/100000 (under a 50th of an fx atlas px), so the tick's text is shorter.
   function vert(list, p, uv, c, key) {
     let rec = list[list.length - 1];
+    if (pack && !key && uv[0] === WHITE[0] && uv[1] === WHITE[1]) {
+      if (!rec || rec[0] !== 4) list.push((rec = [4]));
+      rec.push(
+        Math.round((p[0] / S) * 100) / 100,
+        Math.round((-p[1] / S) * 100) / 100,
+        r3(c[0]),
+        r3(c[1]),
+        r3(c[2]),
+        r3(c[3] * st.alpha)
+      );
+      return;
+    }
+    if (pack) uv = [Math.round(uv[0] * 1e5) / 1e5, Math.round(uv[1] * 1e5) / 1e5];
     if (key) {
       if (!rec || rec[0] !== 3 || rec[1] !== key) list.push((rec = [3, key]));
     } else if (!rec || rec[0] !== 0) list.push((rec = [0]));
@@ -1243,7 +1258,7 @@ function createFx(b, look, climate) {
     cam = view;
     scale = view.s;
     fps = look.viewer();
-    g = createRecorder();
+    g = createRecorder(false, !!view.pack);
     g.metre = scale;
     const labels = [],
       tracers = [],
