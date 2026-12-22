@@ -41,6 +41,7 @@ graphics = setmetatable({}, {__index = function(_, k) return k end})
 window = {get_size = function() return 1280, 800 end}
 resource = {create_texture = function() return "tex" end, set_texture = function() end}
 SHOWN = {}
+ARRIVE = {} -- sheets asked for, there by the next tick
 go = {set = function() end, get = function(url) return url end}
 buffer = {VALUE_TYPE_FLOAT32 = 1, VALUE_TYPE_UINT8 = 2}
 -- A new buffer's memory is not cleared: it holds junk until written.
@@ -80,7 +81,7 @@ package.preload.state = function()
     return M
 end
 package.preload.actors = function() return {where = {}} end
-package.preload.ground = function() return {ask_art = function() end} end
+package.preload.ground = function() return {ask_art = function(ask) ARRIVE[#ARRIVE + 1] = ask end} end
 package.preload.perf = function()
     local M = {}
     function M.now() return 0 end
@@ -101,6 +102,8 @@ if not READY then
     fxl.reset()
     fxl.tick(nil)
 end
+for _, ask in ipairs(ARRIVE) do fxl.art_arrived(ask, {}, {w = 682, h = 682}) end
+ARRIVE = {}
 s.zoom, s.frame = ZOOM, {time = NOW}
 fxl.tick(FX)
 -- Every drawn triangle of these meshes as text: the footprints' at the alpha fx/breeze.vp gives them now.
@@ -255,7 +258,30 @@ let seed = 5,
   id = 0;
 const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const square = (x, z) => [4, x, z, 1, 0, 0, 1, x + 1, z, 1, 0, 0, 1, x, z + 1, 1, 0, 0, 1];
+// fx.js litterQuad: a plant's litter as its four corners on a sheet.
+const litter = (x, z) => [
+  7,
+  'wood|a|0',
+  x,
+  z,
+  0,
+  1,
+  x + 1,
+  z,
+  0.5,
+  1,
+  x + 1,
+  z - 1,
+  0.5,
+  0.5,
+  x,
+  z - 1,
+  0,
+  0.5,
+  0.67
+];
 let live = [],
+  quads = 0,
   parts = 0,
   loads = 0;
 for (let i = 0; i < 80; i++) {
@@ -265,7 +291,7 @@ for (let i = 0; i < 80; i++) {
     for (let k = random() * 12; k > 0; k--) {
       const x = Math.round(random() * 300),
         z = Math.round(random() * 300);
-      fw.n.push([++id, x, z, 0, 1, 0.1, 1, [[square(x, z)], [square(x + 2, z), square(x, z + 2)], []]]);
+      fw.n.push([++id, x, z, 0, 1, 0.1, 1, [[litter(x, z)], [square(x + 2, z), square(x, z + 2)], []]]);
       live.push(id);
     }
     // Now and then most of them go at once, as when he turns away from a wood.
@@ -282,9 +308,12 @@ for (let i = 0; i < 80; i++) {
   const a = joined(fx, i / 10, 1, 1),
     b = grownIn(fx, i / 10, 1, 1);
   match(a.tris, b.tris, 'kept parts, step ' + i);
+  // A litter quad's corners carry breeze.fp's feather (-1 to 1) in leaf, and its sheet's slot in u (past 2).
+  quads += b.tris.filter(t => /^v,[-\d.]+ [-\d.]+ 2\.\d+ .*,[-\d.]+ -1\.000,/.test(t)).length;
   parts += a.tris.length;
   loads = b.uploads;
 }
+assert.ok(quads > 500, 'litter quads missing: ' + quads);
 assert.ok(parts > 1000, 'too few kept parts: ' + parts);
 console.log(
   `fx mesh: ${TICKS} ${scenario} ticks, ${seen} triangles the same (${most} at most), uploads ${ua} -> ${ub};`,

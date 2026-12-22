@@ -10,6 +10,7 @@
 // Kind 2: the woodland floor's plants (fx.lua keptWoods), as woodland.js drawPlant moves them: sway (x, z,
 // turn, sway's reach), leaf (part: 0 litter, 1 plant, 2 glow; plant: bends and sways; breeze on; 2). Each
 // plant bends by the strongest of u_press (cell x, cell z, bend) in its metre cell (woodland.js pressure).
+// Its litter as one quad: part -1, with (plant, breeze on) the corner (-1 to 1) for fx/breeze.fp's feather.
 // Kind 3: a footprint or grass mark (fx.lua traces), faded by its age as field-traces.js does: sway (stamp,
 // life, fade: 0 1 - k^2, 1 1 - k).
 in highp vec4 position;
@@ -20,6 +21,7 @@ in highp vec4 leaf;
 
 out mediump vec2 var_uv;
 out mediump vec4 var_color;
+out mediump vec2 var_feather; // from the middle (0) to the edge (1) of a feathered picture; 0 elsewhere
 
 uniform vs_uniforms
 {
@@ -36,6 +38,7 @@ void main()
     highp float gust = u_breeze.x * 2.2 - sway.x * 0.41 - sway.y * 0.17;
     highp vec2 off;
     mediump vec4 color = rgba;
+    var_feather = leaf.w > 1.5 && leaf.w < 2.5 && leaf.x < -0.5 ? leaf.yz : vec2(0.0);
     if (leaf.w > 2.5)
     {
         highp float k = clamp((u_breeze.x - sway.x) / sway.y, 0.0, 1.0);
@@ -46,7 +49,7 @@ void main()
     {
         highp vec2 cell = floor(sway.xy);
         highp float bend = 0.0;
-        if (leaf.y > 0.5)
+        if (leaf.x > 0.5 && leaf.y > 0.5)
             for (int i = 0; i < 16; i++)
                 if (u_press[i].x == cell.x && u_press[i].y == cell.y)
                     bend = max(bend, u_press[i].z);

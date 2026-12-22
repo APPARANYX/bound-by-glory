@@ -1479,7 +1479,7 @@ function createFx(b, look, climate) {
           const one = createRecorder(false, !!cam.pack);
           one.metre = scale;
           woodland.plantRest(one, xy, view, p, part);
-          return one.lists.u;
+          return part === 0 && cam.keepWoods === 2 ? litterQuad(one.lists.u) : one.lists.u;
         });
         const sw = woodland.plantSway(p),
           id = ++woodId;
@@ -1506,6 +1506,18 @@ function createFx(b, look, climate) {
       bendsSent = text;
     }
     woodsOut = out.n.length || out.g.length || out.b ? out : null;
+  }
+  /* A plant's litter is a picture feathered to its edge (woodland.js feather), which the recorder draws as a
+     grid of 8 by 8 cells to carry the fade: 384 of a plant's 390 vertices, megabytes a tick as he zooms out
+     over a forest. Sent as its four corners instead, [7, sheet, x, z, u, v a corner in turn, alpha], and
+     feathered in fx/breeze.fp (keepWoods 2; ?fxLitter=0: 1, the grid). Any other shape goes as it is. */
+  function litterQuad(recs) {
+    const r = recs[0],
+      N = 8;
+    if (recs.length !== 1 || r[0] !== 3 || r.length !== 2 + N * N * 6 * 8) return recs;
+    const at = (cell, v) => 2 + (cell * 6 + v) * 8,
+      corners = [at(0, 0), at(N - 1, 1), at(N * N - 1, 2), at(N * (N - 1), 5)];
+    return [[7, r[1], ...corners.flatMap(i => r.slice(i, i + 4)), r[at((N / 2) * N + N / 2, 0) + 7]]];
   }
   function labView() {
     const r = cam.reach;

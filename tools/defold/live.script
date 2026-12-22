@@ -25,6 +25,9 @@ local FX_TRACES
 local FX_BREEZE
 -- ?fxWoods=0 (braid.fxWoods=0): the woodland floor redrawn and sent every tick, as before (fx.js keptWoods).
 local FX_WOODS
+-- ?fxLitter=0 (braid.fxLitter=0): the woodland's litter as a grid of triangles, not a quad feathered by
+-- fx/breeze.fp.
+local FX_LITTER
 -- ?fxFade=0 (braid.fxFade=0): footprints rebuilt every tick to fade them, not faded by fx/breeze.vp.
 local FX_FADE
 -- ?fxSame=0 (braid.fxSame=0): effect layers that did not change are sent and made again every tick.
@@ -199,6 +202,7 @@ function init(self)
     FX_TRACES = s.flag("fxTraces", true)
     FX_BREEZE = s.flag("fxBreeze", true)
     FX_WOODS = s.flag("fxWoods", true)
+    FX_LITTER = s.flag("fxLitter", true)
     FX_FADE = s.flag("fxFade", true)
     FX_SAME = s.flag("fxSame", true)
     perf.init(s.flag("perf", false))
@@ -440,7 +444,7 @@ local function fx_view()
     return {cx = s.cx / s.ppm, cz = s.cy / s.ppm, s = px, rot = s.camrot or 0, ax = a.x, ay = a.y,
         x0 = x0, y0 = y0, x1 = x1, y1 = y1, reach = far / px, pack = FX_PACK or nil,
         keepTraces = FX_TRACES and (FX_FADE and 2 or 1) or nil, keepCrowns = FX_BREEZE or nil,
-        keepWoods = FX_WOODS or nil, keepSame = FX_SAME or nil}
+        keepWoods = FX_WOODS and (FX_LITTER and 2 or 1) or nil, keepSame = FX_SAME or nil}
 end
 
 local function tick(self)

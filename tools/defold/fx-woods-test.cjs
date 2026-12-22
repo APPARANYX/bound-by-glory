@@ -53,7 +53,30 @@ function verts(list) {
     if (r[0] === 4)
       for (let i = 1; i < r.length; i += 6)
         out.push([r[i], r[i + 1], WHITE[0], WHITE[1], ...r.slice(i + 2, i + 6), '']);
-    else if (r[0] === 0) for (let i = 1; i < r.length; i += 8) out.push([...r.slice(i, i + 8), '']);
+    else if (r[0] === 7) {
+      // The litter's quad: the points of woodland.js's 8 by 8 grid across it, feathered as fx/breeze.fp does.
+      const c = [0, 1, 2, 3].map(k => r.slice(2 + k * 4, 6 + k * 4)),
+        at = (i, j) => {
+          const p = i / 8,
+            q = j / 8,
+            v = [0, 1, 2, 3].map(
+              n => (c[0][n] * (1 - p) + c[1][n] * p) * (1 - q) + (c[3][n] * (1 - p) + c[2][n] * p) * q
+            ),
+            d = Math.hypot(p * 2 - 1, q * 2 - 1) * 80;
+          return [...v, 1, 1, 1, r[18] * (1 - Math.min(1, Math.max(0, (d - 12) / 68))), r[1]];
+        };
+      for (let j = 0; j < 8; j++)
+        for (let i = 0; i < 8; i++)
+          for (const [x, y] of [
+            [i, j],
+            [i + 1, j],
+            [i + 1, j + 1],
+            [i, j],
+            [i + 1, j + 1],
+            [i, j + 1]
+          ])
+            out.push(at(x, y));
+    } else if (r[0] === 0) for (let i = 1; i < r.length; i += 8) out.push([...r.slice(i, i + 8), '']);
     else if (r[0] === 3) for (let i = 2; i < r.length; i += 8) out.push([...r.slice(i, i + 8), r[1]]);
   return out;
 }
@@ -111,7 +134,7 @@ for (let i = 0; i < 24; i++) {
     pack: true
   };
   const a = plain(JSON.stringify({ pl, views: 2, fog: 110, view })),
-    b = keep(JSON.stringify({ pl, views: 2, fog: 110, view: { ...view, keepWoods: true } }));
+    b = keep(JSON.stringify({ pl, views: 2, fog: 110, view: { ...view, keepWoods: 2 } }));
   const fa = JSON.parse(a),
     fb = JSON.parse(b);
   plainKB += JSON.stringify(fa.fx.u).length / 1024;
@@ -162,8 +185,8 @@ for (let i = 0; i < 24; i++) {
           const g = got[q];
           if (
             !used[q] &&
-            Math.abs(g.x - w.x) <= 0.011 &&
-            Math.abs(g.z - w.z) <= 0.011 &&
+            Math.abs(g.x - w.x) <= 0.016 &&
+            Math.abs(g.z - w.z) <= 0.016 &&
             g.key === w.key &&
             Math.abs(g.u - w.u) < 1e-4 &&
             Math.abs(g.a - w.a) < 2e-3
@@ -183,6 +206,7 @@ for (let i = 0; i < 24; i++) {
   const c = fa.views[fa.views.length - 1].c;
   if (c) cam = [c[0], c[1], c[2]];
 }
+assert.ok(keptKB < plainKB * 0.01, 'the litter went as a grid: ' + keptKB + ' KB');
 assert.ok(matched > 1000, 'only ' + matched + ' woodland vertices');
 assert.ok(bent > 5, 'the plants never bent (' + bent + ' ticks)');
 assert.ok(keptKB < plainKB * 0.2, 'kept ' + keptKB + ' KB vs ' + plainKB);

@@ -334,11 +334,25 @@ end
 
 -- One woodland plant (fx.js keptWoods: {x, z, a, plant, amp, still, [litter, plant, glow records]}) into its
 -- own buffer, each vertex tagged with its part for fx/breeze.vp (kind 2).
+local QUAD, CORNER = {1, 2, 3, 1, 3, 4}, {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}
 local function plant_buffer(c, U)
     local parts, n = {}, 0
+    -- The litter as one quad (fx.js litterQuad: [7, sheet, x, z, u, v a corner, alpha]), feathered by breeze.fp.
+    local quad = c[7][1][1]
+    quad = quad and quad[1] == 7 and quad or nil
     for part = 1, 3 do
         local v = {}
-        if not kept_records(v, c[7][part], U) then return nil end
+        if part == 1 and quad then
+            local slot = art_slot(quad[2])
+            if not slot and art[quad[2]] then return nil end
+            if slot then
+                for _, k in ipairs(QUAD) do
+                    local o = 2 + (k - 1) * 4
+                    push(v, quad[o + 1] * U - 512, quad[o + 2] * U - 512, 2 + (slot.x + quad[o + 3] * slot.w) / ART,
+                        (slot.y + quad[o + 4] * slot.h) / ART, 1, 1, 1, quad[19])
+                end
+            end
+        elseif not kept_records(v, c[7][part], U) then return nil end
         parts[part] = v
         n = n + #v / 8
     end
@@ -348,8 +362,13 @@ local function plant_buffer(c, U)
     for part = 1, 3 do
         local v = parts[part]
         for o = 0, #v - 1, 8 do
+            local l1, l2, l3 = part - 1, c[4], c[6]
+            if part == 1 and quad then
+                local k = QUAD[o / 8 + 1]
+                l1, l2, l3 = -1, CORNER[k][1], CORNER[k][2]
+            end
             put(i, v[o + 1], v[o + 2], v[o + 3], v[o + 4], v[o + 5], v[o + 6], v[o + 7], v[o + 8],
-                c[1], c[2], c[3], c[5], part - 1, c[4], c[6], 2)
+                c[1], c[2], c[3], c[5], l1, l2, l3, 2)
             i = i + 1
         end
     end

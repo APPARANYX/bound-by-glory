@@ -222,6 +222,7 @@ function fx(write, quote) {
     'fx/fxbreeze.material',
     fxMaterial('fxbreeze', 'tile', 'fx.fp')
       .replace('/fx/fx.vp', '/fx/breeze.vp')
+      .replace('/fx/fx.fp', '/fx/breeze.fp')
       .replace('VERTEX_SPACE_WORLD', 'VERTEX_SPACE_LOCAL') +
       'vertex_constants { name: "world" type: CONSTANT_TYPE_WORLD }\n' +
       'vertex_constants { name: "u_breeze" type: CONSTANT_TYPE_USER value { x: 0.0 y: 1.0 z: 0.0 w: 0.0 } }\n' +
