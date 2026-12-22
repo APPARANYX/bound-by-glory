@@ -11,8 +11,7 @@ name: Braid Defold web build
 on:
   push:
     branches:
-      - claude/project-thread-ic86lh
-      - experiment/braid-defold-converter
+      - claude/project-thread-mhfjwe
       - experiment/braid-solid-world
     paths:
       - braid/**
