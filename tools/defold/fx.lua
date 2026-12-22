@@ -395,9 +395,8 @@ local function kept_mesh(set, make, url)
         for _, id in ipairs(ids) do
             local c = set[id]
             if c.buf then
-                for _, st in ipairs(BREEZE_STREAMS) do
-                    buffer.copy_stream(all, st.name, at * st.count, c.buf, st.name, 0, c.n * st.count)
-                end
+                -- Whole vertices, every stream at once (both buffers share BREEZE_STREAMS).
+                buffer.copy_buffer(all, at, c.buf, 0, c.n)
                 at = at + c.n
             end
         end
