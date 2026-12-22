@@ -1259,7 +1259,7 @@ function createFx(b, look, climate) {
     scale = view.s;
     fps = look.viewer();
     g = createRecorder(false, !!view.pack);
-    keptOut = null;
+    keptOut = crownsOut = null;
     g.metre = scale;
     const labels = [],
       tracers = [],
@@ -1281,7 +1281,8 @@ function createFx(b, look, climate) {
     const Art = globalThis.BraidTerrainArt;
     if (traces && climate && !climate.still && Art && Art.breeze) {
       knowCrowns(Art);
-      Art.breeze(g, xy, labView(), b.terrain, b.time);
+      if (cam.keepCrowns && Art.crownRest) keptCrowns(Art);
+      else Art.breeze(g, xy, labView(), b.terrain, b.time);
     }
     objectives(labels);
     effects(tracers);
@@ -1314,7 +1315,8 @@ function createFx(b, look, climate) {
       tr: tracers,
       ob: labels,
       mm: marks,
-      ft: keptOut || undefined
+      ft: keptOut || undefined,
+      fc: crownsOut || undefined
     };
   }
   // The Lab's tile view for combat-art strikes: the screen's box in metres (x0 left, z1 top), its px.
@@ -1386,6 +1388,49 @@ function createFx(b, look, climate) {
       }
     g.lists.u.push([5]);
     keptOut = out.n.length || out.g.length || out.reset ? out : null;
+  }
+  /* The crowns the game keeps and sways (battle.js view.keepCrowns; ?fxBreeze=0 off): terrain-art.js breeze
+     redraws every crown in view every tick as it moves in the wind, the most of a tick's text. Here each crown
+     goes to the game once: its picture at rest (crownRest) and its sway's numbers (crownSway), and the game's
+     shader (fx/breeze.vp) moves it every frame as breeze does; a [6] record in the 'e' layer marks its place
+     there. fc: {n: [[id, x, z, radius, leaf clusters, wind, light rgb, dark rgb, records]...], g: [gone]}. */
+  const crowns = new Map();
+  let crownId = 0,
+    crownsOut = null;
+  function keptCrowns(Art) {
+    const view = labView(),
+      live = new Set(),
+      out = { n: [], g: [] };
+    Art.breeze(g, xy, view, b.terrain, b.time, f => {
+      live.add(f);
+      if (!crowns.has(f)) {
+        const one = createRecorder(false, !!cam.pack);
+        one.metre = scale;
+        Art.crownRest(one, xy, view, f);
+        const sw = Art.crownSway(f),
+          id = ++crownId;
+        crowns.set(f, id);
+        out.n.push([
+          id,
+          f.x,
+          f.z,
+          f.r,
+          sw.leaves,
+          sw.wind,
+          fxColor(sw.light).slice(0, 3),
+          fxColor(sw.dark).slice(0, 3),
+          one.lists.u
+        ]);
+      }
+      return false;
+    });
+    for (const [f, id] of crowns)
+      if (!live.has(f)) {
+        crowns.delete(f);
+        out.g.push(id);
+      }
+    g.lists.e.push([6]);
+    crownsOut = out.n.length || out.g.length ? out : null;
   }
   function labView() {
     const r = cam.reach;

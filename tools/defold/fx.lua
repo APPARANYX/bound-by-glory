@@ -50,10 +50,22 @@ end
 
 -- The footprints kept here (fx.js keptTraces): id -> {stamp, life, fade, records}.
 local traces = {}
+-- The crowns kept here (fx.js keptCrowns): id -> {x, z, r, leaves, wind, light, dark, records, buf, n};
+-- crowns_dirty: their mesh (fxb) wants making again.
+local crowns, crowns_dirty = {}, false
+local LEAF_POINTS = 8 -- each leaf a fan of 8 (fx/breeze.vp LEAF_POINTS)
+local BREEZE_STREAMS = {
+    {name = hash("position"), type = buffer.VALUE_TYPE_FLOAT32, count = 3},
+    {name = hash("texcoord0"), type = buffer.VALUE_TYPE_FLOAT32, count = 2},
+    {name = hash("rgba"), type = buffer.VALUE_TYPE_FLOAT32, count = 4},
+    {name = hash("sway"), type = buffer.VALUE_TYPE_FLOAT32, count = 4},
+    {name = hash("leaf"), type = buffer.VALUE_TYPE_FLOAT32, count = 4}
+}
 
 function M.reset()
     flying, puffs, marks, labels = {}, {}, {}, {}
     traces = {}
+    crowns, crowns_dirty = {}, true
 end
 
 -- A mesh's vertices from a flat list (x, y local px; u, v; r, g, b, a), at least one empty triangle.
@@ -246,6 +258,100 @@ local function kept_traces(v, U, now)
     end
 end
 
+-- One crown's vertices into its own buffer: its picture at rest (records kind 0, 3, 4: kind 0 leaf), then
+-- its leaf clusters (six leaves each, a fan of LEAF_POINTS); nil while a picture's sheet is still coming.
+local function crown_buffer(c, U)
+    local v, sprite = {}, {}
+    for _, rec in ipairs(c[8]) do
+        local kind = rec[1]
+        if kind == 3 then
+            local slot = art_slot(rec[2])
+            -- Asked for and not here yet: wait for it; no slot left for it: drawn without it, as layer does.
+            if not slot and art[rec[2]] then return nil end
+            if slot then
+                local ku, kv = slot.w / ART, slot.h / ART
+                local ou, ov = 2 + slot.x / ART, slot.y / ART
+                for i = 3, #rec, 8 do
+                    push(v, rec[i] * U - 512, rec[i + 1] * U - 512, ou + rec[i + 2] * ku, ov + rec[i + 3] * kv, rec[i + 4], rec[i + 5], rec[i + 6], rec[i + 7])
+                end
+            end
+        elseif kind == 0 then
+            for i = 2, #rec, 8 do push(v, rec[i] * U - 512, rec[i + 1] * U - 512, rec[i + 2], rec[i + 3], rec[i + 4], rec[i + 5], rec[i + 6], rec[i + 7]) end
+        elseif kind == 4 then
+            for i = 2, #rec, 6 do push(v, rec[i] * U - 512, rec[i + 1] * U - 512, WU, WV, rec[i + 2], rec[i + 3], rec[i + 4], rec[i + 5]) end
+        end
+    end
+    local pictures = #v / 8
+    local leaves = c[4] * 6 * LEAF_POINTS * 3
+    local n = pictures + leaves
+    if n == 0 then return nil, 0 end
+    local buf = buffer.create(n, BREEZE_STREAMS)
+    local pos, tc, col = buffer.get_stream(buf, "position"), buffer.get_stream(buf, "texcoord0"), buffer.get_stream(buf, "rgba")
+    local sw, lf = buffer.get_stream(buf, "sway"), buffer.get_stream(buf, "leaf")
+    local x, z, r, wind = c[1], c[2], c[3], c[5]
+    local function put(i, px, py, u, w, cr, cg, cb, ca, k, j, p, kind)
+        pos[i * 3 + 1], pos[i * 3 + 2], pos[i * 3 + 3] = px, py, 0
+        tc[i * 2 + 1], tc[i * 2 + 2] = u, w
+        col[i * 4 + 1], col[i * 4 + 2], col[i * 4 + 3], col[i * 4 + 4] = cr, cg, cb, ca
+        sw[i * 4 + 1], sw[i * 4 + 2], sw[i * 4 + 3], sw[i * 4 + 4] = x, z, r, wind
+        lf[i * 4 + 1], lf[i * 4 + 2], lf[i * 4 + 3], lf[i * 4 + 4] = k, j, p, kind
+    end
+    for i = 0, pictures - 1 do
+        local o = i * 8
+        put(i, v[o + 1], v[o + 2], v[o + 3], v[o + 4], v[o + 5], v[o + 6], v[o + 7], v[o + 8], 0, 0, 0, 0)
+    end
+    local cx, cz = x * U - 512, z * U - 512
+    local i = pictures
+    for k = 0, c[4] - 1 do
+        local rgb = k % 3 == 0 and c[7] or c[6]
+        for j = 0, 5 do
+            for p = 0, LEAF_POINTS - 1 do
+                put(i, cx, cz, WU, WV, rgb[1], rgb[2], rgb[3], 1, k, j, -1, 1)
+                put(i + 1, cx, cz, WU, WV, rgb[1], rgb[2], rgb[3], 1, k, j, p, 1)
+                put(i + 2, cx, cz, WU, WV, rgb[1], rgb[2], rgb[3], 1, k, j, p + 1, 1)
+                i = i + 3
+            end
+        end
+    end
+    return buf, n
+end
+
+-- The crowns' mesh (fxb) from each crown's buffer (made once, while its sheets are all there), in the order
+-- fx.js first drew them; crowns still waiting for a sheet keep it wanting making.
+local function crowns_mesh(U)
+    local ids = {}
+    for id in pairs(crowns) do ids[#ids + 1] = id end
+    table.sort(ids)
+    local total, waiting = 0, false
+    for _, id in ipairs(ids) do
+        local c = crowns[id]
+        if not c.buf then
+            c.buf, c.n = crown_buffer(c, U)
+            if not c.buf and c.n == nil then waiting = true end
+        end
+        total = total + (c.n or 0)
+    end
+    crowns_dirty = waiting
+    local all = buffer.create(math.max(3, total), BREEZE_STREAMS)
+    if total == 0 then
+        local pos = buffer.get_stream(all, "position")
+        for i = 1, 9 do pos[i] = 0 end
+    else
+        local at = 0
+        for _, id in ipairs(ids) do
+            local c = crowns[id]
+            if c.buf then
+                for _, st in ipairs(BREEZE_STREAMS) do
+                    buffer.copy_stream(all, st.name, at * st.count, c.buf, st.name, 0, c.n * st.count)
+                end
+                at = at + c.n
+            end
+        end
+    end
+    resource.set_buffer(go.get(meshes.b, "vertices"), all)
+    perf.count("upload")
+end
+
 local function layer(list, U, px, now)
     local v = {}
     for _, rec in ipairs(list or {}) do
@@ -284,10 +390,31 @@ end
 function M.tick(fx)
     if not meshes then return end
     if not fx then
-        for _, k in ipairs({"u", "e", "s", "w", "a", "x", "y"}) do upload(meshes[k], {}) end
+        for _, k in ipairs({"u", "e", "f", "s", "w", "a", "x", "y"}) do upload(meshes[k], {}) end
         marks, labels, traces = {}, {}, {}
+        crowns, crowns_dirty = {}, false
+        crowns_mesh(s.ppm)
         return
     end
+    local fc = fx.fc
+    if fc then
+        if fc.reset then crowns = {} end
+        for _, id in ipairs(fc.g or {}) do crowns[id] = nil end
+        for _, n in ipairs(fc.n or {}) do
+            crowns[n[1]] = {n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9]}
+        end
+        crowns_dirty = true
+    end
+    if crowns_dirty then crowns_mesh(s.ppm) end
+    -- The 'e' layer: what it draws before the crowns (fx.js [6]) and after them (fxf, over the crowns).
+    local before, after = fx.e or {}, {}
+    for i, rec in ipairs(before) do
+        if rec[1] == 6 then
+            before, after = {unpack(before, 1, i - 1)}, {unpack(before, i + 1)}
+            break
+        end
+    end
+    fx.e, fx.f = before, after
     local ft = fx.ft
     if ft then
         if ft.reset then traces = {} end
@@ -297,7 +424,7 @@ function M.tick(fx)
     local U = s.ppm
     local px = U * s.zoom -- screen px a metre
     local now = s.frame and s.frame.time or 0
-    for _, k in ipairs({"u", "e", "s", "w", "a", "x", "y"}) do upload(meshes[k], layer(fx[k], U, px, now)) end
+    for _, k in ipairs({"u", "e", "f", "s", "w", "a", "x", "y"}) do upload(meshes[k], layer(fx[k], U, px, now)) end
     for _, t in ipairs(fx.tr or {}) do
         flying[#flying + 1] = {x0 = t[1], z0 = t[2], x1 = t[3], z1 = t[4], u0 = t[5], u1 = t[6], T = t[7],
             side = t[8], land = t[9], arc = type(t[10]) == "table" and t[10] or nil}
@@ -357,6 +484,8 @@ end
 local TRACER_TRUE_PPM = 11 / 2.6
 function M.frame(now)
     if not meshes then return end
+    -- The crowns sway at the battle time drawn (fx/breeze.vp).
+    go.set(meshes.b, "u_breeze", vmath.vector4(now, s.ppm, 0, 0))
     local U = s.ppm
     local zoom = s.zoom
     local scale = U * zoom -- screen px a metre

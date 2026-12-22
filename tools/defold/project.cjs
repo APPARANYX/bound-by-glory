@@ -216,6 +216,16 @@ function fx(write, quote) {
       ? 'samplers { name: "art" wrap_u: WRAP_MODE_CLAMP_TO_EDGE wrap_v: WRAP_MODE_CLAMP_TO_EDGE filter_min: FILTER_MODE_MIN_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n'
       : '');
   write('fx/fxtile.material', fxMaterial('fxtile', 'tile', 'fx.fp'));
+  /* The swaying crowns (fx.lua keptCrowns): in the mesh's own space, moved by fx/breeze.vp at the battle
+     time drawn (u_breeze: time, map px a metre). */
+  write(
+    'fx/fxbreeze.material',
+    fxMaterial('fxbreeze', 'tile', 'fx.fp')
+      .replace('/fx/fx.vp', '/fx/breeze.vp')
+      .replace('VERTEX_SPACE_WORLD', 'VERTEX_SPACE_LOCAL') +
+      'vertex_constants { name: "world" type: CONSTANT_TYPE_WORLD }\n' +
+      'vertex_constants { name: "u_breeze" type: CONSTANT_TYPE_USER value { x: 0.0 y: 1.0 z: 0.0 w: 0.0 } }\n'
+  );
   write('fx/fxroof.material', fxMaterial('fxroof', 'roof', 'fx.fp'));
   write('fx/fxadd.material', fxMaterial('fxadd', 'fxadd', 'fx.fp'));
   /* The sky (lab.js after the tops, in its order; the render's sky passes, over the fog shade and under the
@@ -231,7 +241,11 @@ function fx(write, quote) {
       JSON.stringify([
         { name: 'position', type: 'float32', count: 3, data: new Array(9).fill(0) },
         { name: 'texcoord0', type: 'float32', count: 2, data: new Array(6).fill(0) },
-        { name: 'rgba', type: 'float32', count: 4, data: new Array(12).fill(0) }
+        { name: 'rgba', type: 'float32', count: 4, data: new Array(12).fill(0) },
+        // The crowns' mesh: each vertex's crown (x, z, radius m, wind) and part (cluster, leaf, point, kind).
+        ...(id === 'fxb'
+          ? ['sway', 'leaf'].map(name => ({ name, type: 'float32', count: 4, data: new Array(12).fill(0) }))
+          : [])
       ])
     );
   }
@@ -256,6 +270,8 @@ function fx(write, quote) {
 const FX_MESHES = [
   ['fxu', 'fxtile', 0.04], // under the 'over' layer: strikes, marks, pools
   ['fxe', 'fxtile', 0.06], // over it, under the men's shadows: scars, objectives, effects, grenades
+  ['fxb', 'fxbreeze', 0.061], // the crowns swaying in the wind (fx.lua, swayed by fx/breeze.vp)
+  ['fxf', 'fxtile', 0.062], // what the 'e' layer draws after the crowns (objectives, effects, grenades)
   ['fxp', 'fxtile', 0.065], // the earth a landing tracer throws up (per frame)
   ['fxs', 'fxtile', 0.16], // smoke over the men
   ['fxm', 'fxtile', 0.17], // the marks over the men (per frame)
