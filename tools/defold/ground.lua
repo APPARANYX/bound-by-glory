@@ -323,6 +323,33 @@ roofs_update = function(quad, dev)
 end
 
 -- Each frame: what the screen shows (quad: its four corners in world metres; dev: window px a metre).
+-- The painter's PNG data URL to bytes (the HTML5 build has no crypt module).
+local B64 = {}
+for i = 1, 64 do B64[("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"):byte(i)] = i - 1 end
+local function base64(s)
+    local out, chunk, n = {}, {}, 0
+    local char = string.char
+    local i, len = 1, #s
+    while i + 3 <= len do
+        local a, b, c, d = s:byte(i, i + 3)
+        local v = B64[a] * 262144 + B64[b] * 4096 + (B64[c] or 0) * 64 + (B64[d] or 0)
+        local x, y, z = math.floor(v / 65536), math.floor(v / 256) % 256, v % 256
+        n = n + 1
+        if d == 61 then -- '=' padding
+            chunk[n] = c == 61 and char(x) or char(x, y)
+        else
+            chunk[n] = char(x, y, z)
+        end
+        if n == 4096 then
+            out[#out + 1] = table.concat(chunk)
+            chunk, n = {}, 0
+        end
+        i = i + 4
+    end
+    out[#out + 1] = table.concat(chunk, "", 1, n)
+    return table.concat(out)
+end
+
 function M.update(quad, dev)
     release_doomed()
     if not tiles then return end
@@ -342,7 +369,7 @@ function M.update(quad, dev)
             if r.need then arrived(json.encode({wait = r, q = d.q}))
             elseif not r.url then arrived(json.encode({q = d.q}))
             else
-                local raw = crypt.decode_base64(r.url:match(",(.*)$") or "")
+                local raw = base64(r.url:match(",(.*)$") or "")
                 local img = image.load_buffer(raw, {premultiply_alpha = true, flip_vertically = true})
                 if img then
                     arrived(json.encode({q = d.q, size = {w = img.width, h = img.height, rev = r.rev}}), img.buffer)

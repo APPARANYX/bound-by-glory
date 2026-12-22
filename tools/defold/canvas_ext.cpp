@@ -2,7 +2,6 @@
 // functions (the global __cv) into the browser's canvas API so the Lab's own painters (terrain-art.js)
 // paint the ground in the game. Images are registered from Lua (decoded PNGs) before the bundle runs.
 // Everything here runs on the thread that owns the JS context.
-#include <dmsdk/sdk.h>
 #if !defined(DM_PLATFORM_HTML5)  // the browser build paints on the page's canvas
 #define CANVAS_ITY_IMPLEMENTATION
 #include "canvas_ity.hpp"
