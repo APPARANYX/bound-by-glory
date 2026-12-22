@@ -3,4 +3,4 @@ material: "/builtins/materials/gui.material"
 fonts { name: "default" font: "/builtins/fonts/default.font" }
 fonts { name: "hud" font: "/fonts/hud.font" }
 adjust_reference: ADJUST_REFERENCE_PARENT
-max_nodes: 768
+max_nodes: 1024

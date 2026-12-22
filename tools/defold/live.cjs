@@ -25,6 +25,7 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
     'world',
     'presentation',
     'fog',
+    'squad-symbols',
     'atlas'
   ];
   /* A factory: the game starts each battle with its options (JSON) over the exported ones. The modules run
@@ -63,7 +64,7 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
           (f === 'climate' ? '\n;const BraidClimate=globalThis.BraidClimate;' : '')
       )
       .join('\n;\n') +
-    '\n;const BraidWorld=globalThis.BraidWorld,BraidPresentation=globalThis.BraidPresentation,BraidAtlas=globalThis.BraidAtlas,BraidRunGesture=globalThis.BraidRunGesture,BraidFog=globalThis.BraidFog,BraidWeapons=globalThis.BraidWeapons,BraidFieldTraces=globalThis.BraidFieldTraces,BraidWoodland=globalThis.BraidWoodland,BraidStreetLife=globalThis.BraidStreetLife;\n' +
+    '\n;const BraidWorld=globalThis.BraidWorld,BraidPresentation=globalThis.BraidPresentation,BraidAtlas=globalThis.BraidAtlas,BraidRunGesture=globalThis.BraidRunGesture,BraidFog=globalThis.BraidFog,BraidWeapons=globalThis.BraidWeapons,BraidFieldTraces=globalThis.BraidFieldTraces,BraidWoodland=globalThis.BraidWoodland,BraidStreetLife=globalThis.BraidStreetLife,BraidSquadSymbols=globalThis.BraidSquadSymbols;\n' +
     // The battle's effects (fx.js) on the Lab's combat art, whose decal sheet is the fx atlas's (there at once).
     '\n;(function(Image){\n' +
     local('../../braid/combat-art.js') +
@@ -84,6 +85,7 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
     '\n})(__sound.window,__sound.fetch,undefined);\n' +
     local('player.js') +
     labMemory() +
+    labFeel() +
     local('battle.js') +
     '\nreturn startBattle(options);\n})'
   );
@@ -127,21 +129,47 @@ const MEMORY_NUMBERS = [
   'BLAST_BEND',
   'BLAST_BAND'
 ];
-function labMemory() {
+// These functions and numbers of lab.js's, as its own text; what: the Lab's feature, for the error.
+function labCode(functions, numbers, what) {
   const ts = require('typescript');
   const text = fs.readFileSync(path.join(__dirname, '../../braid/lab.js'), 'utf8');
   const file = ts.createSourceFile('lab.js', text, ts.ScriptTarget.Latest, true);
   const fns = {},
     nums = {};
   (function visit(n) {
-    if (ts.isFunctionDeclaration(n) && n.name && MEMORY_FUNCTIONS.includes(n.name.text))
+    if (ts.isFunctionDeclaration(n) && n.name && functions.includes(n.name.text))
       fns[n.name.text] = n.getText(file);
-    if (ts.isVariableDeclaration(n) && MEMORY_NUMBERS.includes(n.name.getText(file)) && n.initializer)
+    if (ts.isVariableDeclaration(n) && numbers.includes(n.name.getText(file)) && n.initializer)
       nums[n.name.getText(file)] = n.initializer.getText(file);
     ts.forEachChild(n, visit);
   })(file);
-  const missing = [...MEMORY_FUNCTIONS.filter(k => !fns[k]), ...MEMORY_NUMBERS.filter(k => !nums[k])];
-  if (missing.length) throw Error('lab.js fogMemory changed: ' + missing.join(', ') + ' not found');
+  const missing = [...functions.filter(k => !fns[k]), ...numbers.filter(k => !nums[k])];
+  if (missing.length) throw Error('lab.js ' + what + ' changed: ' + missing.join(', ') + ' not found');
+  return { fns, nums };
+}
+/* lab.js hitFeel: feelScan, the Lab's own reading of each step's rounds (one cracking past the played man, one
+   that struck him and from where). take() gives what it found since: {k: [[shake, grey] a kick...], m: [[dx, dz]
+   toward a shooter who hit him...]}, null for nothing. A newly played man starts afresh: his old wounds are no
+   new hit. */
+function labFeel() {
+  const { fns, nums } = labCode(['feelScan', 'roundNear'], ['NEAR_MISS'], 'hitFeel');
+  return (
+    '\nfunction createFeel(){\n' +
+    'var PLAYER_CAM=true,NEAR_MISS=' +
+    nums.NEAR_MISS +
+    ',state={a:null},performance={now:function(){return 0;}},who=-1,kicks=[],\n' +
+    'feel={b:null,seen:new WeakSet(),hitAt:null,marks:[]};\n' +
+    'function feelKick(shake,grey){kicks.push([shake,grey]);}\n' +
+    fns.roundNear +
+    '\n' +
+    fns.feelScan +
+    '\nreturn {scan:function(b){state.a=b;if(b.rt.player!==who){who=b.rt.player;feel.b=null;}feelScan(b);},\n' +
+    'take:function(){var m=feel.marks.map(function(k){return [k.dx,k.dz];}),k=kicks;feel.marks=[];kicks=[];\n' +
+    'return k.length||m.length?{k:k,m:m}:null;}};\n}\n'
+  );
+}
+function labMemory() {
+  const { fns, nums } = labCode(MEMORY_FUNCTIONS, MEMORY_NUMBERS, 'fogMemory');
   return (
     '\nfunction createMemory(sees){\n' +
     'var fps=null,memo=null,FOG_MEMORY=true,xy=function(x,z){return [x,z];};\n' +
@@ -340,7 +368,7 @@ function install(write, tmp, world, q, packed) {
   write(
     'fonts/hud.font',
     'font: "/fonts/hud.ttf"\nmaterial: "/builtins/fonts/font-df.material"\nsize: 28\n' +
-      'output_format: TYPE_DISTANCE_FIELD\nextra_characters: "\u2665\u25c9\u00b7"\n'
+      'output_format: TYPE_DISTANCE_FIELD\nextra_characters: "\u2665\u25c9\u00b7\u00b0"\n'
   );
   // The muzzle flash (atlas.js flash: a #ffe6a1 spike 0.14 m wide at the muzzle, 0.42 m long), tip up.
   const flash = createCanvas(8, 32),
@@ -356,6 +384,7 @@ function install(write, tmp, world, q, packed) {
   if (q) require('./quickjs.cjs').install(write, tmp, q);
 }
 module.exports = {
+  labCode,
   fxAtlas,
   bundle,
   pack,

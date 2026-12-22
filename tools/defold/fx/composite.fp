@@ -23,6 +23,9 @@ uniform fs_uniforms
     highp vec4 u_film;  // climate.js film: 0 off, 1 period, 2 grain; the grain's shift (css px); px a css px
     highp vec4 u_warps; // lab.js's warps: how many; the flutter's rings, bulge and ripple (SPOT_*)
     highp vec4 u_warp[24]; // each: centre (window px), radius, kind (0 flutter, 1 shock ring); its numbers
+    highp vec4 u_feel;  // lab.js drawFeel: the shake (window px), its scale (0: no shake), the grey (0-1)
+    highp vec4 u_hits[8]; // its red marks: centre (window px), radius, alpha (0: none)
+    highp vec4 u_medic; // lab.js drawMedicRange: the orange edge's alpha (0: none), its depth (window px)
 };
 
 /* lab.js drawSpotted and drawBlastWarp (gl-layer.js warpFragment): within a warp's circle the screen is seen
@@ -107,10 +110,37 @@ mediump vec3 film(mediump vec3 c)
     return mix(c, vec3(0.204, 0.298, 0.318), 0.075);
 }
 
+/* lab.js drawFeel and drawMedicRange, over all his view: the colour drains, each hit's red glow on the edge
+   toward its shooter, and the ten orange bands in from the edges of a medic too far from his side. */
+mediump vec3 felt(mediump vec3 c, highp vec2 px)
+{
+    c = mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))), u_feel.w);
+    for (int i = 0; i < 8; i++) {
+        highp vec4 h = u_hits[i];
+        if (h.w <= 0.0) continue;
+        highp float t = length(px - h.xy) / h.z;
+        if (t >= 1.0) continue;
+        mediump vec4 near = vec4(0.784, 0.063, 0.063, 1.0), mid = vec4(0.667, 0.039, 0.039, 0.45);
+        mediump vec4 g = t < 0.45 ? mix(near, mid, t / 0.45) : mix(mid, vec4(0.588, 0.0, 0.0, 0.0), (t - 0.45) / 0.55);
+        c = mix(c, g.rgb, g.a * h.w);
+    }
+    if (u_medic.x > 0.0) {
+        highp vec2 e = min(px, u_view.xy - px);
+        highp float n = floor(max(min(e.x, e.y), 0.0) / u_medic.y * 10.0);
+        if (n < 10.0) {
+            highp float t = 1.0 - n / 10.0;
+            c = mix(c, vec3(1.0, 0.502, 0.063), u_medic.x * t * t);
+        }
+    }
+    return c;
+}
+
 void main()
 {
     highp vec2 px = var_uv * u_view.xy;
-    highp vec2 uv = u_warps.x > 0.5 ? warped(px) / u_view.xy : var_uv;
+    // The shake moves and swells the whole view about its middle.
+    if (u_feel.z > 0.0) px = (px - 0.5 * u_view.xy - u_feel.xy) / u_feel.z + 0.5 * u_view.xy;
+    highp vec2 uv = (u_warps.x > 0.5 ? warped(px) : px) / u_view.xy;
     mediump vec3 c = film(texture(scene, uv).rgb);
     if (u_film.x > 1.5) {
         // Its grain: a 192 css px tile of grey noise, shifted 16 times a second, at 5.3%.
@@ -154,5 +184,5 @@ void main()
     mediump float soft = smoothstep(0.0, 2.0 * fr, d + edge);
     mediump float grey = smoothstep(0.0, 6.0 * fr, d);
     light = mix(light, vec3(luma(light)), grey);
-    out_fragColor = vec4(mix(c, light, soft), 1.0);
+    out_fragColor = vec4(felt(mix(c, light, soft), px), 1.0);
 }

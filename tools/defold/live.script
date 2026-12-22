@@ -32,6 +32,21 @@ local FX_LITTER
 local FX_FADE
 -- ?fxSame=0 (braid.fxSame=0): effect layers that did not change are sent and made again every tick.
 local FX_SAME
+-- ?fogEach=0 (braid.fogEach=0): the fog shade moves with him twice a tick (every 50 ms), not every moment.
+local FOG_EACH
+-- ?beamTurn=0 (braid.beamTurn=0): the lighthouse's beam turned once a tick, not every frame.
+local BEAM_TURN
+-- lab.js hitFeel (?hitFeel=0 off): a round cracking past him shakes and greys his view, a hit on him harder, with
+-- a red mark on the view's edge toward the shooter for MARK_LIFE s. In real time, as the Lab.
+local HIT_FEEL
+local MARK_LIFE = 1.2
+-- lab.js drawMedicRange (?medicEdge=0 off): the played medic's orange edge from RANGE_WARN m off his nearest man,
+-- pulsing faster toward RANGE_LIMIT; solid once he is out of range.
+local MEDIC_EDGE
+local RANGE_WARN, RANGE_LIMIT = 40, 50
+-- ?grenadeRing=0: no ring where his readied grenade would land; ?squadIcons=0: no squad symbols zoomed out;
+-- ?downBlank=0: the map shows between his man going down and the next (it shows every man, enemies included).
+local GRENADE_RING, SQUAD_ICONS, DOWN_BLANK
 local LOOK_RATE, ADS_SENSITIVITY, TURN_LEAD = 2.2, 0.18, 0.5
 -- lab.js playerCamera: he stands 80% of the way down the view, facing up; the view reaches `ahead` metres.
 local FPS_ANCHOR = 0.8
@@ -175,6 +190,45 @@ local function reset(self, options)
     if braid_sim or not WEB_WORKER then started(self, collect(self, true)) end
 end
 
+-- What a tick's frame brings for the view's own drawing: the fog shade of each moment (battle.js sends 1 for one
+-- like the moment before), the rounds that shook or hit him, his elevation dial and the squads' symbols.
+local function take_frame(self, f)
+    local fog = s.fog_before
+    for _, v in ipairs(f.views or {}) do
+        if v.f == 1 then v.f = fog end
+        fog = v.f or fog
+    end
+    if f.feel and HIT_FEEL then
+        local feel, now = self.feel, socket.gettime()
+        local dt = math.max(0, now - feel.at)
+        feel.at = now
+        feel.shake, feel.grey = feel.shake * math.exp(-dt / .09), feel.grey * math.exp(-dt / .22)
+        for _, k in ipairs(f.feel.k) do
+            feel.shake, feel.grey = math.min(1, feel.shake + k[1]), math.min(1, feel.grey + k[2])
+        end
+        for _, m in ipairs(f.feel.m) do
+            table.insert(feel.marks, {m[1], m[2], now})
+            if #feel.marks > 8 then table.remove(feel.marks, 1) end
+        end
+    end
+    if f.dial then
+        s.dial = {deg = f.dial[1], reach = f.dial[2], max = f.dial[3], label = f.dial[4],
+            at = f.dial[5] == 1 and socket.gettime() or s.dial and s.dial.at or 0}
+    end
+    for _, y in ipairs(f.symbols or {}) do s.symbols[y[1]] = y[2] end
+    -- Each squad's centre, from where it was a tick ago.
+    local was = self.squads and self.squads.by or {}
+    local by, list = {}, {}
+    for i, q in ipairs(f.squads or {}) do
+        local w = was[q[1]]
+        local e = {key = q[2] .. "|" .. q[3], x = q[4], z = q[5], x0 = w and w.x or q[4], z0 = w and w.z or q[5]}
+        by[q[1]], list[i] = e, e
+    end
+    self.squads = f.squads and {by = by, list = list} or nil
+    -- His man is down and the next is not yet his (lab.js drawFrame): nothing he could see is shown.
+    s.lost = DOWN_BLANK and f.lost == 1
+end
+
 -- The new battle's first look (its setup): the game's state for it.
 started = function(self, frame)
     self.starting = false
@@ -192,7 +246,11 @@ started = function(self, frame)
     msg.post("map#ground", s.ground_shown and "disable" or "enable")
     s.scars, s.ruins = s.frame.scars or {}, s.frame.ruins or {}
     s.toast, s.toast_until = nil, 0
-    s.fog_before = nil
+    s.fog_before, s.fog_shown = nil, nil
+    self.feel = {shake = 0, grey = 0, at = 0, marks = {}}
+    self.medic = {phase = 0, at = 0}
+    s.symbols, self.squads, s.dial, s.lost = {}, nil, nil, false
+    take_frame(self, frame)
     snd.reset()
     fxl.reset()
     fxl.tick(nil)
@@ -213,6 +271,13 @@ function init(self)
     FX_LITTER = s.flag("fxLitter", true)
     FX_FADE = s.flag("fxFade", true)
     FX_SAME = s.flag("fxSame", true)
+    FOG_EACH, BEAM_TURN = s.flag("fogEach", true), s.flag("beamTurn", true)
+    HIT_FEEL, MEDIC_EDGE = s.flag("hitFeel", true), s.flag("medicEdge", true)
+    GRENADE_RING, SQUAD_ICONS = s.flag("grenadeRing", true), s.flag("squadIcons", true)
+    DOWN_BLANK = s.flag("downBlank", true)
+    -- The aim guides (his ring, aim line, compass and view reach): off until T or ?guides=1, for a clear view.
+    s.guides = s.flag("guides", false)
+    s.dial_on = s.flag("elevDial", true)
     perf.init(s.flag("perf", false))
     local views = tonumber(s.option("views"))
     if views == 2 or views == 4 then VIEWS = views end
@@ -241,7 +306,7 @@ function init(self)
     local sun_tex = resource.create_texture("/braid/sun.texturec", {type = graphics.TEXTURE_TYPE_2D,
         width = sun.width, height = sun.height, format = graphics.TEXTURE_FORMAT_RGBA}, sun.buffer)
     local meshes = {}
-    for _, k in ipairs({"v", "u", "n", "g", "e", "b", "f", "p", "s", "m", "w", "a", "t", "d", "x", "k", "y"}) do
+    for _, k in ipairs({"v", "u", "n", "g", "e", "b", "f", "p", "s", "m", "w", "a", "t", "d", "x", "k", "y", "l", "q"}) do
         meshes[k] = msg.url("fx" .. k .. "#mesh")
     end
     fxl.init(meshes, tex, sun_tex)
@@ -341,7 +406,7 @@ local PRESS = {
 }
 local NAMES = {}
 for k in pairs(PRESS) do NAMES[hash(k)] = k end
-for _, k in ipairs({"W", "A", "S", "D", "LSHIFT", "shoot", "steady", "UP", "DOWN", "LEFT", "RIGHT", "H", "R", "N", "ESC",
+for _, k in ipairs({"W", "A", "S", "D", "LSHIFT", "shoot", "steady", "UP", "DOWN", "LEFT", "RIGHT", "H", "R", "N", "T", "ESC",
     "wheel_up", "wheel_down", "O", "pad_a", "LBRACKET", "RBRACKET", "pad_l3", "pad_lt", "pad_rt", "pad_lb", "pad_dup", "pad_ddown",
     "ls_left", "ls_right", "ls_up", "ls_down", "rs_left", "rs_right", "rs_up", "rs_down", "touch"}) do NAMES[hash(k)] = k end
 local ANALOG = {ls_left = 1, ls_right = 1, ls_up = 1, ls_down = 1, rs_left = 1, rs_right = 1, rs_up = 1, rs_down = 1,
@@ -375,6 +440,10 @@ function on_input(self, id, a)
         if name == "O" then
             s.sound_on = not s.sound_on
             s.toast, s.toast_until = s.sound_on and "Sound on" or "Sound off", socket.gettime() + 1.5
+        end
+        if name == "T" then
+            s.guides = not s.guides
+            s.toast, s.toast_until = s.guides and "Aim guides on" or "Aim guides off", socket.gettime() + 1.5
         end
         if name == "ESC" then
             if s.locked then mouse_lock(false) else s.paused = not s.paused end
@@ -431,6 +500,10 @@ local function window_fit()
     local fz = math.min(w, h) / SIZE
     return w, h, fz, (w - SIZE * fz) / 2, (h - SIZE * fz) / 2
 end
+-- Window px a css px (the Lab's sizes are in css px).
+local function css_px()
+    return window.get_display_scale and window.get_display_scale() or 1
+end
 local function fog_reach()
     local w, h, fz = window_fit()
     local hw, up = w / fz / 2, SIZE / 2 + h / fz / 2 - SIZE * (1 - FPS_ANCHOR)
@@ -452,7 +525,8 @@ local function fx_view()
     return {cx = s.cx / s.ppm, cz = s.cy / s.ppm, s = px, rot = s.camrot or 0, ax = a.x, ay = a.y,
         x0 = x0, y0 = y0, x1 = x1, y1 = y1, reach = far / px, pack = FX_PACK or nil,
         keepTraces = FX_TRACES and (FX_FADE and 2 or 1) or nil, keepCrowns = FX_BREEZE or nil,
-        keepWoods = FX_WOODS and (FX_LITTER and 2 or 1) or nil, keepSame = FX_SAME or nil}
+        keepWoods = FX_WOODS and (FX_LITTER and 2 or 1) or nil, keepSame = FX_SAME or nil,
+        turnBeam = BEAM_TURN or nil}
 end
 
 local function tick(self)
@@ -473,7 +547,7 @@ local function tick(self)
     clear_input(self)
     -- In the player view the bundle also shapes the fog shade, out to the screen's far corner from his eye.
     local L = s.listener or {}
-    submit(self, {pl = f, fog = s.fps and fog_reach() or 0, view = fx_view(),
+    submit(self, {pl = f, fog = s.fps and fog_reach() or 0, fogEach = FOG_EACH or nil, view = fx_view(),
         sound = snd.input(s.sound_on, L.x or 0, L.z or 0, L.alt or 100)})
     self.inflight = true
 end
@@ -484,6 +558,8 @@ local function advance(self)
     self.look.shown, self.look.inflight = self.look.inflight, 0
     local f = collect(self, true)
     s.fog_before = s.frame.views and s.frame.views[#s.frame.views].f or nil
+    s.dist_before = s.frame.pv and s.frame.pv.dist
+    take_frame(self, f)
     s.frame = f
     local t0 = perf.now()
     fxl.tick(f.fx)
@@ -547,6 +623,10 @@ end
 -- The fog shade nearest this render moment: the last tick's end, this tick's middle or its end.
 local function fog_at(alpha)
     local views = s.frame.views
+    if FOG_EACH then
+        local k = math.floor(alpha * (#views - 1) + .5)
+        return k > 0 and views[k + 1].f or s.fog_before or views[1].f
+    end
     if alpha < .25 then return s.fog_before end
     if alpha < .75 then return views[math.floor(#views / 2) + 1].f end
     return views[#views].f
@@ -596,15 +676,63 @@ local function warps_at(alpha, anchor)
     return n, out
 end
 
+-- lab.js drawFeel for the screen pass, now: the shake (window px and scale), the grey, and each hit's red mark on
+-- the view's edge toward its shooter as he faces now, in one of 8 directions: {x, y, radius (window px), alpha}.
+local HITS = 8
+local EDGE = {[0] = {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}}
+local function feel_at(self)
+    local feel, now = self.feel, socket.gettime()
+    local dt = math.max(0, now - feel.at)
+    feel.at = now
+    feel.shake, feel.grey = feel.shake * math.exp(-dt / .09), feel.grey * math.exp(-dt / .22)
+    local hits, n = {}, 0
+    if s.fps then
+        local w, h = window.get_size()
+        local co, si = math.cos(s.camrot), math.sin(s.camrot)
+        local live = {}
+        for _, m in ipairs(feel.marks) do
+            local age = now - m[3]
+            if age <= MARK_LIFE then
+                live[#live + 1] = m
+                local e = EDGE[math.floor(math.atan2(m[1] * si + m[2] * co, m[1] * co - m[2] * si) / (math.pi / 4) + .5) % 8]
+                n = n + 1
+                hits[n] = vmath.vector4((e[1] + 1) * w / 2, (e[2] + 1) * h / 2, .42 * math.min(w, h), .75 * (1 - age / MARK_LIFE))
+            end
+        end
+        feel.marks = live
+    else
+        feel.marks = {}
+    end
+    for i = n + 1, HITS do hits[i] = vmath.vector4() end
+    local sh = feel.shake > .02 and feel.shake or 0
+    local px = 9 * sh * css_px()
+    return vmath.vector4((math.random() * 2 - 1) * px, (math.random() * 2 - 1) * px, 1 + .025 * sh,
+        feel.grey > .02 and feel.grey or 0), hits
+end
+-- lab.js drawMedicRange, now: the orange edge's strength (0 none) and how deep it reaches (window px).
+local function medic_at(self)
+    local m = MEDIC_EDGE and s.fps and s.frame.pv and s.frame.pv.medic
+    if not m then return vmath.vector4() end
+    local out, k = m[2] == 1, clamp((m[1] - RANGE_WARN) / (RANGE_LIMIT - RANGE_WARN), 0, 1)
+    local now, p = socket.gettime(), self.medic
+    local dt = clamp(now - p.at, 0, .1)
+    p.at = now
+    if not out and k <= 0 then return vmath.vector4() end
+    p.phase = p.phase + dt * 2 * math.pi * (.8 + 2.4 * k)
+    local w, h = window.get_size()
+    return vmath.vector4(out and .55 or (.12 + .38 * k) * (.55 + .45 * math.sin(p.phase)), .2 * math.min(w, h), 0, 0)
+end
+
 -- lab.js's player view looks for the render script (fx/shade.fp, fx/composite.fp), in window pixels; in both
 -- views climate.js's film (fx.lua) and the warps.
-local function send_fx(alpha, anchor)
+local function send_fx(self, alpha, anchor)
+    local feel, hits = feel_at(self)
     local film = fxl.film(s.frame.time + alpha * TICK)
     local nw, warp = warps_at(alpha, anchor)
     local spot = s.warp and vmath.vector4(nw, s.warp.rings, s.warp.bulge, s.warp.ripple) or vmath.vector4()
     -- ?fx=0 (braid.fx=0): the player view without its screen passes (the fog shade, the cone, the warps).
     if not s.fps or not s.fx_on then
-        msg.post("@render:", "braid_fx", {on = false, film = film, warps = spot, warp = warp})
+        msg.post("@render:", "braid_fx", {on = false, film = film, warps = spot, warp = warp, lost = s.lost})
         return
     end
     local fog = fog_at(alpha)
@@ -637,13 +765,17 @@ local function send_fx(alpha, anchor)
         dug2 = d and vmath.vector4(d[5] or 0, d[6] or 0, feather / vp, 0) or vmath.vector4(0, 0, 1, 0),
         film = film,
         warps = spot,
-        warp = warp
+        warp = warp,
+        feel = feel,
+        hits = hits,
+        medic = medic_at(self)
     })
 end
 
 local function draw(self, alpha)
     local px, pz, face, heading = camera(alpha)
     local anchor
+    local guides
     if px then
         -- The player view: his drawn facing up the screen, the world turning; `ahead` metres above him.
         local pv = s.frame.pv or {ahead = 75}
@@ -651,6 +783,8 @@ local function draw(self, alpha)
         local ahead = steady > 0 and steady or pv.ahead
         s.view_ppm = SIZE * FPS_ANCHOR / ahead
         s.zoom = s.view_ppm / s.ppm
+        s.view_text = "view " .. ahead .. " m" .. (pv.long and " · steady" or "")
+        local body = face -- where his body, and so his weapon, points
         if QUICK_LOOK and self.look and s.frame.player > 0 then
             -- Not yet drawn: the turn still to come in, the tick on its way, and what is left of the one drawn.
             local sens = steadying(self) and ADS_SENSITIVITY or 1
@@ -658,6 +792,10 @@ local function draw(self, alpha)
             local lead = pending + self.look.inflight + (1 - alpha) * self.look.shown
             face = face + clamp(lead, -TURN_LEAD, TURN_LEAD)
         end
+        local dist = GRENADE_RING and pv.dist
+        if dist and s.dist_before then dist = s.dist_before + (dist - s.dist_before) * alpha end
+        guides = {x = px, z = pz, bore = body, look = QUICK_LOOK and face or pv.aim or face, dist = dist,
+            ring = GRENADE_RING, guides = s.guides, armed = pv.armed, long = pv.long}
         s.camrot = face
         s.heading = heading
         s.cx, s.cy = px * s.ppm, pz * s.ppm
@@ -681,9 +819,18 @@ local function draw(self, alpha)
     t0 = perf.now()
     fxl.frame(s.frame.time + alpha * TICK)
     fxl.sky(s.frame.time + alpha * TICK)
+    local squads
+    if not guides and SQUAD_ICONS and self.squads then
+        squads = {}
+        for i, q in ipairs(self.squads.list) do
+            squads[i] = {key = q.key, x = q.x0 + (q.x - q.x0) * alpha, z = q.z0 + (q.z - q.z0) * alpha}
+        end
+    end
+    local _, _, fit = window_fit()
+    fxl.over(s.frame.time + alpha * TICK, guides, squads, s.symbols, css_px() / fit / s.zoom)
     perf.add("fx", t0)
     t0 = perf.now()
-    send_fx(alpha, anchor)
+    send_fx(self, alpha, anchor)
     perf.add("fog", t0)
     t0 = perf.now()
     -- The ground's tiles for what the screen shows (its corners in world metres), at its px a metre.

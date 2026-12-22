@@ -83,6 +83,12 @@ function init(self)
         end
     end
     self.hud_font=gui.get_font_resource("hud")
+    -- lab.js drawElevDial's and the compass's words (HUD font).
+    self.dial_text={}
+    for i=1,14 do
+        self.dial_text[i]=textnode(0,0,1,pale)
+        gui.set_font(self.dial_text[i],"hud")
+    end
     -- Map view labels (lab.js: forward posts and each side's pool at its HQ, 9 px monospace).
     self.marks={}
     for i=1,24 do self.marks[i]=textnode(0,0,.62,pale) end    -- ?perf=1 (perf.lua): two lines of timings at the top, over everything.
@@ -162,6 +168,92 @@ local function world(self,f)
             end
         end
     end
+end
+
+-- A straight line from (ax,ay) to (bx,by), w wide.
+local function line(self,ax,ay,bx,by,w,c)
+    local dx,dy=bx-ax,by-ay
+    box(self,(ax+bx)/2,(ay+by)/2,math.sqrt(dx*dx+dy*dy),w,c,math.atan2(dy,dx))
+end
+
+-- lab.js drawElevDial (?elevDial=0 off): for 1.6 s after the wheel or D-pad sets his round's elevation, a degree
+-- arc each side (amber needle, 0 level) and a range ladder between them, a bar where the round lands. And with
+-- the aim guides on (T): lab.js drawPlayerHud's compass and how far the view reaches. In the Lab's css px (u: HUD
+-- units a css px), on the whole window (its size W x H in HUD units, about 512, 512).
+local function dial_and_compass(self,f)
+    for _,n in ipairs(self.dial_text) do gui.set_text(n,"") end
+    if s.menu or not s.fps then return end
+    local ww,wh=window.get_size()
+    local fit=math.min(ww,wh)/1024
+    local u=(window.get_display_scale and window.get_display_scale() or 1)/fit
+    local W,H=ww/fit,wh/fit
+    local right,top=512+W/2,512+H/2
+    local used=0
+    local function amber_at(a) return color(240/255,200/255,110/255,a) end
+    -- align: 0 from x on, .5 about it, 1 up to it.
+    local function word(t,x,y,px,c,align)
+        used=used+1
+        local n=self.dial_text[used]
+        if not n then return end
+        local k=px*u/28 -- fonts/hud.font size
+        gui.set_text(n,t)
+        gui.set_scale(n,v(k,k,1))
+        local wide=align>0 and resource.get_text_metrics(self.hud_font,t).width*k or 0
+        gui.set_position(n,v(x-wide*align,y,0))
+        gui.set_color(n,c)
+    end
+    if s.guides then
+        word(s.view_text or "",right-14*u,top-68*u,10,amber_at(.85),1)
+        local cx,cy=right-34*u,top-34*u
+        for i=0,23 do
+            local a,b=i*math.pi/12,(i+1)*math.pi/12
+            line(self,cx+math.cos(a)*18*u,cy+math.sin(a)*18*u,cx+math.cos(b)*18*u,cy+math.sin(b)*18*u,u,amber_at(.6))
+        end
+        -- North on the turned map (camrot turns the view anticlockwise).
+        local nx,ny=-math.sin(s.camrot or 0),math.cos(s.camrot or 0)
+        line(self,cx,cy,cx+nx*15*u,cy+ny*15*u,2*u,color(1,120/255,105/255,.95))
+        word("N",cx+nx*26*u,cy+ny*26*u,10,amber_at(.9),.5)
+    end
+    local d=s.dial_on and s.dial
+    local age=d and socket.gettime()-d.at or 9
+    if age>1.6 then return end
+    local a=age<1.1 and 1 or 1-(age-1.1)/.5
+    local cx,cy,R=512,top-.42*H,46*u
+    for side=-1,1,2 do
+        local ox=cx+side*70*u
+        local function on(deg,out)
+            local t=math.rad(deg)
+            return ox+side*(math.cos(t)*R*.4+out*u),cy+math.sin(t)*R
+        end
+        for deg=-45,42,3 do
+            local x0,y0=on(deg,0)
+            local x1,y1=on(deg+3,0)
+            line(self,x0,y0,x1,y1,u,amber_at(.55*a))
+        end
+        for t=-45,45,15 do
+            local x0,y0=on(t,0)
+            local x1,y1=on(t,t~=0 and 5 or 9)
+            line(self,x0,y0,x1,y1,u,amber_at(.55*a))
+            if side<0 and t%45==0 then word((t>0 and "+" or "")..t,x0-8*u,y0,9,amber_at(.7*a),1) end
+        end
+        local x1,y1=on(d.deg,6)
+        line(self,ox-side*6*u,cy,x1,y1,2*u,amber_at(.95*a))
+    end
+    local function rung(m) return cy-R+2*R*math.sqrt(math.max(0,m)/d.max) end
+    line(self,cx,cy-R,cx,cy+R,u,amber_at(.5*a))
+    -- A machine gun's ladder runs past 2 km: a number only where it clears the last one (the Lab's overlap).
+    local last=-math.huge
+    for _,m in ipairs({50,100,200,300,400,600,800}) do
+        if m>d.max then break end
+        line(self,cx-4*u,rung(m),cx+4*u,rung(m),u,amber_at(.5*a))
+        if rung(m)-last>=10*u then
+            last=rung(m)
+            word(tostring(m),cx+7*u,last,9,amber_at(.7*a),0)
+        end
+    end
+    line(self,cx-12*u,rung(d.reach),cx+12*u,rung(d.reach),2*u,amber_at(.95*a))
+    word(string.format(d.deg%1~=0 and "%s · %s%.2f° · %d m" or "%s · %s%.0f° · %d m",d.label,d.deg>0 and "+" or "",
+        d.deg,math.floor(d.reach+.5)),cx,cy-R-15*u,10,amber_at(.95*a),.5)
 end
 
 local function label(n,text,x,y,c)
@@ -379,15 +471,18 @@ end
 local tips={"CONTROLS (as the Lab)","P / Tab   Play a soldier, then the next   |   V / M   Back to the camera",
 "WASD   Walk   |   Hold Shift run   |   Tap then hold Shift sprint","Mouse   Turn (click to take it, Esc gives it back)",
 "Left   Fire   |   Right   Steady   |   Wheel   Bullet elevation","G  Grenade (mouse up / down: range)   |   C crouch   |   Z prone",
-"F  Dress / drag   |   Q / E  Roll (prone)   |   [ ]  View reach","Esc  Pause   |   N  New battle   |   O  Sound   |   Arrows pan, Q / E zoom   |   Xbox pad as the Lab"}
+"F  Dress / drag   |   Q / E  Roll (prone)   |   [ ]  View reach   |   T  Aim guides","Esc  Pause   |   N  New battle   |   O  Sound   |   Arrows pan, Q / E zoom   |   Xbox pad as the Lab"}
 function update(self,dt)
     if not s.frame then return end
     self.used=0
     local f=s.frame
-    world(self,f)
+    if s.lost then
+        for _,n in ipairs(self.marks) do gui.set_text(n,"") end
+    else world(self,f) end
+    dial_and_compass(self,f)
     -- In his view only the Lab's one line (Ivan, #1040: nothing else over the camera); on the map the
     -- battle's title band too (lab.html's header: scenario, seed, each side's men) and the keys.
-    local played=f.player>0
+    local played=f.player>0 or s.lost
     if not s.menu and not played then
         box(self,512,970,996,88,ink)
         box(self,18,970,4,88,amber)
@@ -415,7 +510,7 @@ function update(self,dt)
             gui.set_text(self.touch[2],"RUN"); gui.set_position(self.touch[2],v(934,76,0))
         end
     end
-    local notice=f.ended and ("RESULT  "..f.winner:upper().."     R  RESTART") or s.paused and "PAUSED     ESC  RESUME" or ""
+    local notice=f.ended and ("RESULT  "..f.winner:upper().."     R  RESTART") or s.paused and "PAUSED     ESC  RESUME" or s.lost and "YOUR MAN IS DOWN" or ""
     if notice~="" and not s.help then box(self,512,520,530,66,ink) end
     if s.menu then notice="" end
     gui.set_text(self.center,s.help and "" or notice)

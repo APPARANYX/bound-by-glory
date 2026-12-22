@@ -145,7 +145,9 @@ function update(self)
     if fx.on then
         cb.u_eye, cb.u_cone, cb.u_w2a, cb.u_w2b = fx.eye, fx.cone, fx.w2a, fx.w2b
         cb.u_dug, cb.u_dug2 = fx.dug, fx.dug2
+        cb.u_hits, cb.u_medic = fx.hits, fx.medic
     end
+    cb.u_feel = fx.on and fx.feel or vmath.vector4()
     cb.u_film = fx.film or vmath.vector4(0, 0, 0, 1)
     cb.u_warps = fx.warps or vmath.vector4()
     if fx.warp then cb.u_warp = fx.warp end
@@ -215,7 +217,8 @@ function update(self)
     render.clear(self.clear)
     render.enable_texture("scene", top, graphics.BUFFER_TYPE_COLOR0_BIT)
     render.enable_texture("small", self.small, graphics.BUFFER_TYPE_COLOR0_BIT)
-    render.draw(self.quad, {constants = cb})
+    -- (His man is down and the next is not yet his: nothing but the HUD, view.script s.lost.)
+    if not fx.lost then render.draw(self.quad, {constants = cb}) end
     render.disable_texture("scene")
     render.disable_texture("small")
 

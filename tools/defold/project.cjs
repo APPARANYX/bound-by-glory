@@ -56,7 +56,8 @@ game_binding = /controls.input_bindingc
             'B',
             'ENTER',
             'ESC',
-            'O'
+            'O',
+            'T'
           ].concat(['LBRACKET', 'RBRACKET'])
         : [])
     ]
@@ -188,7 +189,21 @@ function fx(write, quote) {
     quadMaterial(
       'post',
       'composite.fp',
-      ['u_view', 'u_eye', 'u_cone', 'u_w2a', 'u_w2b', 'u_dug', 'u_dug2', 'u_film', 'u_warps', 'u_warp']
+      [
+        'u_view',
+        'u_eye',
+        'u_cone',
+        'u_w2a',
+        'u_w2b',
+        'u_dug',
+        'u_dug2',
+        'u_film',
+        'u_warps',
+        'u_warp',
+        'u_feel',
+        'u_hits',
+        'u_medic'
+      ]
         .map(user)
         .join('') + ['scene', 'small'].map(sampler).join('')
     )
@@ -315,7 +330,9 @@ const FX_MESHES = [
   ['fxd', 'fxsun', 0.1], // daylight's cloud shadows (per frame)
   ['fxx', 'fxsky', 0.2], // birds, chimney smoke, the fountain, pollen (climate.js air)
   ['fxk', 'fxscreen', 0, true], // the atmosphere, in window px (per frame; not under the view)
-  ['fxy', 'fxsky2', 0] // lit window panes, harbour lights
+  ['fxl', 'fxsky2', -0.01], // the lighthouse's beam, turned every frame (fx.lua)
+  ['fxy', 'fxsky2', 0], // lit window panes, harbour lights
+  ['fxq', 'fxsky2', 0.01] // where his grenade would land, the aim guides, the squads' symbols (per frame)
 ];
 
 function liveScene(write, world) {

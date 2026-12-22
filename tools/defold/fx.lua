@@ -32,6 +32,8 @@ local art, art_used = {}, 0
 local art_texture
 local ART_SLOT_FIX = true
 local flying, puffs = {}, {}
+-- The lighthouse's beam (fx.js harborBeam): {its triangles at rest, x, z, turn a second, turn at time 0}.
+local beam
 local marks, labels = {}, {}
 
 function M.init(urls, atlas_texture, sun_texture)
@@ -82,6 +84,7 @@ function M.reset()
     traces, traces_dirty, last = {}, true, {}
     crowns, crowns_dirty = {}, true
     woods, woods_dirty, bends = {}, true, {}
+    beam = nil
 end
 
 -- A mesh's vertices from a flat list (x, y local px; u, v; r, g, b, a), at least one empty triangle.
@@ -706,6 +709,7 @@ function M.tick(fx)
     end
     marks = fx.mm or {}
     labels = fx.ob or {}
+    beam = fx.hb or beam
 end
 
 function M.labels() return labels end
@@ -864,6 +868,125 @@ function M.frame(now)
         end
     end
     upload(meshes.m, mm)
+end
+
+local function dashes(v, ax, ay, bx, by, w, c, on, off)
+    local dx, dy = bx - ax, by - ay
+    local L = math.sqrt(dx * dx + dy * dy)
+    if L < 1e-6 then return end
+    local ux, uy = dx / L, dy / L
+    local at = 0
+    while at < L do
+        local to = math.min(L, at + on)
+        stroke(v, ax + ux * at, ay + uy * at, ax + ux * to, ay + uy * to, w, c, c)
+        at = to + off
+    end
+end
+
+-- lab.js drawPlayer over his view: where his readied grenade would land and the way to it (?grenadeRing=0 off),
+-- and with the aim guides on (T, ?guides=1) his gold ring, the line his rounds go down and a fainter one where
+-- he is turning to. g: {x, z, bore: where his body faces, look: where he turns to, dist: metres of the throw or
+-- nil, ring, guides, armed, long: steadying}; css: local units a css px.
+local function rgb(r, g, b, a) return {r / 255, g / 255, b / 255, a} end
+local GOLD = {ring = rgb(240, 200, 110, .9), bore = rgb(240, 200, 110, .5), steady = rgb(240, 200, 110, .8),
+    turn = rgb(240, 200, 110, .35), way = rgb(255, 170, 90, .55), land = rgb(255, 170, 90, .9)}
+local function player_guides(v, g, css)
+    local U = s.ppm
+    local function at(a, d) return (g.x + math.sin(a) * d) * U - 512, (g.z + math.cos(a) * d) * U - 512 end
+    local px, py = at(0, 0)
+    local mx, my = at(g.bore, 1.2)
+    if g.guides then
+        annulus(v, px, py, 2.2 * U, 1.5 * css, 1 / css, GOLD.ring[1], GOLD.ring[2], GOLD.ring[3], GOLD.ring[4])
+        if g.armed then
+            local bx, by = at(g.bore, g.long and 120 or 30)
+            local c = g.long and GOLD.steady or GOLD.bore
+            stroke(v, mx, my, bx, by, css, c, c)
+        end
+        local turn = g.look - g.bore
+        if math.abs(math.atan2(math.sin(turn), math.cos(turn))) > .03 then
+            local ax, ay = at(g.look, 1.2)
+            local bx, by = at(g.look, 12)
+            dashes(v, ax, ay, bx, by, css, GOLD.turn, 2 * css, 3 * css)
+        end
+    end
+    if g.dist and g.ring then
+        local lx, ly = at(g.look, g.dist)
+        dashes(v, mx, my, lx, ly, css, GOLD.way, 2 * css, 4 * css)
+        annulus(v, lx, ly, 2 * U, 1.5 * css, 1 / css, GOLD.land[1], GOLD.land[2], GOLD.land[3], GOLD.land[4])
+    end
+end
+
+-- lab.js drawSquadIcons and spreadIcons (map view, zoomed out): each squad's symbol (fx.js squadSymbol) at its
+-- men's centre, nudged clear of the others, fading in from 3 css px a metre to full at 2.
+local ICON_PX, ICON_FADE, ICON_FULL = 30, 3, 2
+local function spread(pts)
+    local W, H = ICON_PX + 4, ICON_PX * 44 / 54 + 4
+    for _ = 1, 12 do
+        local moved = false
+        for i = 1, #pts do
+            for j = i + 1, #pts do
+                local a, b = pts[i], pts[j]
+                local dx, dy = b.x - a.x, b.y - a.y
+                local ox, oy = W - math.abs(dx), H - math.abs(dy)
+                if ox > 0 and oy > 0 then
+                    moved = true
+                    if ox < oy then
+                        local p = (dx >= 0 and 1 or -1) * (ox * .5 + .25)
+                        a.x, b.x = a.x - p, b.x + p
+                    else
+                        local p = (dy >= 0 and 1 or -1) * (oy * .5 + .25)
+                        a.y, b.y = a.y - p, b.y + p
+                    end
+                end
+            end
+        end
+        if not moved then return end
+    end
+end
+M.spread = spread
+local function squad_icons(v, squads, symbols, css)
+    local U = s.ppm
+    local a = math.max(0, math.min(1, (ICON_FADE - U / css) / (ICON_FADE - ICON_FULL)))
+    if a <= 0 then return end
+    local pts = {}
+    -- In css px, y down as the Lab's screen (which way two level with each other part).
+    for i, q in ipairs(squads) do pts[i] = {x = q.x * U / css, y = -q.z * U / css, key = q.key} end
+    spread(pts)
+    for _, p in ipairs(pts) do
+        local ox, oy = p.x * css - 512, -p.y * css - 512
+        for _, rec in ipairs(symbols[p.key] or {}) do
+            if rec[1] == 0 then
+                for i = 2, #rec, 8 do
+                    push(v, ox + rec[i] * css, oy + rec[i + 1] * css, rec[i + 2], rec[i + 3], rec[i + 4], rec[i + 5], rec[i + 6], rec[i + 7] * a)
+                end
+            end
+        end
+    end
+end
+
+-- Each frame, over the sky: the player's guides or the squads' symbols, and the lighthouse's beam turned to
+-- battle time `now` (climate.js harborLights). css: css px to the view's local units.
+function M.over(now, guides, squads, symbols, css)
+    if not meshes then return end
+    local v = {}
+    if guides then player_guides(v, guides, css)
+    elseif squads then squad_icons(v, squads, symbols, css) end
+    upload(meshes.q, v)
+    local l = {}
+    if beam and s.ppm * s.zoom >= 1 then
+        -- climate.js turns it clockwise (its y down); here y is up.
+        local U, t = s.ppm, -(beam[4] * now + beam[5])
+        local co, si = math.cos(t), math.sin(t)
+        local bx, bz = beam[2], beam[3]
+        for _, rec in ipairs(beam[1]) do
+            for i = 2, #rec, 8 do
+                local x, z = rec[i] - bx, rec[i + 1] - bz
+                push(l, (bx + x * co - z * si) * U - 512, (bz + x * si + z * co) * U - 512,
+                    rec[i + 2], rec[i + 3], rec[i + 4], rec[i + 5], rec[i + 6], rec[i + 7])
+            end
+        end
+    end
+    upload(meshes.l, l)
 end
 
 -- climate.js random: its seeded scatter, the same numbers as the Lab's.
