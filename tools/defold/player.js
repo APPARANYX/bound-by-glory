@@ -1,0 +1,443 @@
+/* The played man's controls in the Defold client: braid/mobile.js stepPlayer (desktop keys and mouse, and the
+   Xbox pad) ported for one input frame a tick, with the Lab's player calls (lab.js controls.possess, next,
+   release, casualtyNear, playerInput, viewAhead) on this battle. The world executes his intent exactly as in
+   the Lab (Runtime.playerInput); BraidRunGesture is the Lab's own module. Read mobile.js for the reasons
+   behind each rule: this keeps its rules and numbers, and drops only what has no meaning here (DOM, rumble,
+   drawers, the map camera's zoom). Input (one frame, Lua builds it): edges exit, next, skip, prone, crouch,
+   rollLeft, rollRight, selector, grenade, care; reach (wheel or D-pad steps); aiming, aimIn, firing; mx, mz
+   (-1..1); turnRate (stick, -1..1); turn (radians from the mouse); rx, rz (right stick); range (metres from
+   the mouse); run: [[ms, 1 press | 0 release], ...] in order; now (ms, the game's clock); pad (a pad is in use). */
+function createPlayer(b) {
+  const PLAYER_GAIT = true,
+    PRONE_ROLL = true,
+    ELEV_WHEEL = true,
+    PAD_ELEV = true,
+    STEADY_SWAP = true,
+    RISE_RATE = 1.5,
+    RISE = { crouch: 1.1 / 1.5 / RISE_RATE, prone: (1.8 / 1.35 + 1.1 / 1.5) / RISE_RATE },
+    ROLL = {
+      right: {
+        dur: 1,
+        lat: [
+          0.01, 0.02, 0.04, 0.09, 0.17, 0.26, 0.35, 0.42, 0.48, 0.52, 0.57, 0.62, 0.68, 0.74, 0.82, 0.89,
+          0.96, 1.01, 1.03, 1.03, 1.03, 1.02, 1.02, 1.02
+        ]
+      },
+      left: {
+        dur: 1,
+        lat: [
+          0.01, 0.06, 0.14, 0.23, 0.31, 0.38, 0.45, 0.5, 0.55, 0.61, 0.7, 0.82, 0.93, 1.0, 1.04, 1.09, 1.14,
+          1.17, 1.17, 1.16, 1.14, 1.12, 1.11, 1.12
+        ]
+      }
+    },
+    PLAYER_LOOK_RATE = 2.2,
+    PLAYER_ADS_SENSITIVITY = 0.18,
+    DEG = 180 / Math.PI,
+    PLAYER_MOVE_AHEAD = 6,
+    TURN_LEAD = 0.5,
+    // lab.js: the player view's reach ahead (view75) and the steady views
+    FPS_AHEAD = [40, 60, 75, 90, 130, 180],
+    DESK_HINT =
+      'WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn · left fire · right steady · wheel bullet elevation · G grenade · C crouch · Z prone · F dress / drag · Q / E roll (prone) · P next · V exit',
+    PAD_HINT =
+      'Xbox: LS forward / strafe · hold L3 run · tap then hold L3 sprint · RS turn · LT steady out · LB steady in · RT fire · RB grenade (RS up / down: range) · A prone · B crouch · X dress / drag · D-pad up / down bullet elevation · Menu next · View exit · D-pad left / right roll (prone)';
+  const rt = b.rt;
+  let pl = null,
+    ahead = 2,
+    toast = null,
+    view = null;
+  function say(text, ms) {
+    toast = { text, ms };
+  }
+  function wrap(a) {
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    return a;
+  }
+
+  // ---- lab.js controls (player mode) on this battle ----
+  function randomMan(side, not) {
+    const men = b.order.filter(id => {
+      const m = b.bodies[id];
+      return m.alive && !m.downed && m.side === side && id !== not;
+    });
+    return men.length ? b.bodies[men[Math.floor(Math.random() * men.length)]] : null;
+  }
+  function possess(id) {
+    if (b.ended) return null;
+    let man = id ? b.bodies[id] : null;
+    if (!man || !man.alive || man.downed) man = randomMan(0, null);
+    if (!man || !rt.possess(man.idx)) return null;
+    return man.id;
+  }
+  function player() {
+    if (rt.player < 0) return null;
+    const id = rt.ext[rt.player];
+    return b.bodies[id] ? { id, idx: rt.player, body: b.bodies[id] } : null;
+  }
+  function next(side) {
+    const cur = player();
+    const man = randomMan(cur ? cur.body.side : side || 0, cur ? cur.id : null);
+    return man ? possess(man.id) : null;
+  }
+  function release() {
+    view = null;
+    if (rt.player < 0) return false;
+    rt.release();
+    return true;
+  }
+  function casualtyNear() {
+    const P = player();
+    if (!P) return null;
+    const m = P.body,
+      medic = m.role === 4;
+    let best = null,
+      bu = Infinity;
+    b.order.forEach(id => {
+      const o = b.bodies[id];
+      if (!o.alive || o === m || o.side !== m.side) return;
+      const d = Math.hypot(o.x - m.x, o.z - m.z);
+      if (d > 1.6) return;
+      const hurt = o.bleedMinor + o.bleedMajor > 0 || o.hp < (o.maxHp || 100) * 0.8;
+      if (o.downed ? o.stabilized : !medic || !hurt) return;
+      const u = (o.downed ? 0 : 10) + d;
+      if (u < bu) {
+        bu = u;
+        best = o;
+      }
+    });
+    if (!best && medic && (m.bleedMinor + m.bleedMajor > 0 || m.hp < (m.maxHp || 100) * 0.8)) best = m;
+    return best ? { idx: best.idx, id: best.id, treat: medic } : null;
+  }
+
+  // ---- mobile.js player state ----
+  function freshPlayer(side) {
+    return {
+      side,
+      stance: 0,
+      aim: null,
+      ads: false,
+      grenade: false,
+      grenadeDist: 20,
+      fireHeld: false,
+      spent: false,
+      care: false,
+      lostAt: null,
+      gesture: PLAYER_GAIT ? BraidRunGesture.create() : null
+    };
+  }
+  function endRoll(m) {
+    if (pl) pl.roll = null;
+    if (m) m.rollAt = m.rollDur = m.rollSide = m.rollHeading = undefined;
+  }
+  function endRise(m) {
+    if (pl) pl.rise = null;
+    if (m) m.riseAt = m.riseDur = undefined;
+  }
+  function letGo() {
+    if (pl && pl.body) {
+      endRise(pl.body);
+      endRoll(pl.body);
+      pl.body = null;
+    }
+  }
+  function start(pad, id) {
+    const got = possess(id);
+    if (!got) {
+      say('Nobody to play here (the battle is over)', 1600);
+      return false;
+    }
+    const P = player();
+    pl = freshPlayer(P ? P.body.side : 0);
+    say(got + ' · ' + (pad ? PAD_HINT : DESK_HINT), 4200);
+    return true;
+  }
+  function stop(why) {
+    letGo();
+    release();
+    pl = null;
+    say(why || 'Camera · P or Menu to play a soldier again', 1600);
+  }
+
+  function blank() {
+    return {
+      exit: false,
+      next: false,
+      skip: false,
+      prone: false,
+      crouch: false,
+      rollLeft: false,
+      rollRight: false,
+      selector: false,
+      grenade: false,
+      care: false,
+      reach: 0,
+      viewReach: 0,
+      aiming: false,
+      aimIn: false,
+      firing: false,
+      mx: 0,
+      mz: 0,
+      turnRate: 0,
+      turn: 0,
+      rx: 0,
+      rz: 0,
+      range: 0,
+      run: [],
+      now: 0,
+      pad: false,
+      id: null
+    };
+  }
+  function step(input, dt) {
+    const inp = Object.assign(blank(), input);
+    toast = null;
+    const now = inp.now;
+    if (!pl) {
+      if (inp.next) start(inp.pad, inp.id);
+      return;
+    }
+    // The Run gesture's own press and release edges, on the game clock.
+    // (Lua's JSON writes an empty list as {}.)
+    if (pl.gesture && Array.isArray(inp.run))
+      for (const [t, down] of inp.run) down ? pl.gesture.press(t) : pl.gesture.release(t);
+    if (inp.cancelRun && pl.gesture) pl.gesture.cancel();
+    const P = player();
+    if (inp.exit) return stop('Camera · he is himself again');
+    if (inp.next) {
+      const nx = next(pl.side);
+      if (nx) {
+        letGo();
+        pl = freshPlayer(pl.side);
+        say(nx + ' · yours', 1200);
+      } else say('Nobody else on his feet', 1200);
+      return;
+    }
+    if (!P) {
+      if (pl.lostAt == null) {
+        pl.lostAt = now;
+        say('Your man is down · another soldier in 3 s · A or Space now', 2600);
+      }
+      if (inp.skip || now - pl.lostAt > 3000) {
+        const side = pl.side,
+          got = next(side);
+        if (got) {
+          letGo();
+          pl = freshPlayer(side);
+          say(got + ' · yours', 1400);
+        } else stop('Nobody left on his feet · camera');
+      }
+      return;
+    }
+    const m = P.body;
+    const aiming = inp.aiming,
+      aimIn = aiming && !!inp.aimIn;
+    let firing = inp.firing,
+      run = false,
+      gait = run ? 'sprint' : 'run';
+    if (pl.gesture) gait = pl.gesture.gait(m.stamina, aiming);
+    const mode = pl.gesture ? pl.gesture.state() : null;
+    let freshSprint = mode === 'sprint' && pl.modeWas !== 'sprint';
+    pl.modeWas = mode;
+    pl.body = m;
+
+    const bt = b.time;
+    if (pl.roll && (m.stance !== 'prone' || bt < pl.roll.at || bt >= pl.roll.at + pl.roll.dur)) endRoll(m);
+    if (
+      !pl.roll &&
+      PRONE_ROLL &&
+      inp.rollLeft !== inp.rollRight &&
+      pl.stance === 2 &&
+      m.stance === 'prone' &&
+      !pl.rise &&
+      (m.stanceAt == null || bt - m.stanceAt >= 0.65)
+    ) {
+      const side = inp.rollRight ? 'right' : 'left',
+        h = m.heading || 0;
+      pl.roll = {
+        at: bt,
+        dur: ROLL[side].dur,
+        lat: ROLL[side].lat,
+        ux: Math.cos(h) * (side === 'right' ? 1 : -1),
+        uz: -Math.sin(h) * (side === 'right' ? 1 : -1),
+        x0: m.x,
+        z0: m.z,
+        h
+      };
+      m.rollAt = bt;
+      m.rollDur = pl.roll.dur;
+      m.rollSide = side;
+      m.rollHeading = h;
+    }
+    const rolling = !!pl.roll;
+    if (rolling) {
+      inp.prone = inp.crouch = inp.grenade = false;
+      freshSprint = false;
+      firing = false;
+    }
+    if (inp.prone) pl.stance = pl.stance === 2 ? 0 : 2;
+    if (inp.crouch) pl.stance = pl.stance === 1 ? 0 : 1;
+    if (pl.rise && (pl.stance !== 0 || bt < pl.rise.at)) endRise(m);
+    if (!pl.rise && PLAYER_GAIT && freshSprint && gait === 'sprint' && pl.stance !== 0) {
+      const riseDur = RISE[pl.stance === 2 ? 'prone' : 'crouch'];
+      pl.rise = { at: bt, dur: riseDur };
+      m.riseAt = bt;
+      m.riseDur = riseDur;
+      pl.stance = 0;
+    }
+    let rising = false;
+    if (pl.rise) {
+      rising =
+        m.stance !== 'stand' || m.stanceAt == null || bt < Math.max(m.stanceAt, pl.rise.at) + pl.rise.dur;
+      if (!rising) endRise(m);
+      else gait = 'walk';
+    }
+    if (inp.selector) say('No fire selector on this weapon', 900);
+    if (inp.grenade) {
+      if (pl.grenade) pl.grenade = false;
+      else if (rt.f.grenades[P.idx] > 0) {
+        pl.grenade = true;
+        pl.fireHeld = firing;
+        say(
+          'Grenade ready · RS up / down or the mouse sets the range · RT / click throws · RB / G puts it back',
+          1800
+        );
+      } else say('No grenades left', 900);
+    }
+    if (inp.care) {
+      pl.care = !pl.care;
+      if (pl.care && !casualtyNear()) {
+        pl.care = false;
+        say('Nobody beside him to help', 900);
+      }
+    }
+    pl.ads = aiming;
+    // elevWheel: the wheel (and the pad's D-pad, padElev) sets the bullet's elevation in the player view.
+    if (ELEV_WHEEL && inp.reach && (!inp.pad || PAD_ELEV)) {
+      const e0 = (pl.elev || 0) * DEG,
+        stp =
+          Math.abs(e0) < 3 - 1e-9 || (Math.abs(e0) <= 3 + 1e-9 && inp.reach > 0 !== e0 > 0)
+            ? 0.25
+            : Math.abs(e0) < 10 - 1e-9 || (Math.abs(e0) <= 10 + 1e-9 && inp.reach > 0 !== e0 > 0)
+              ? 1
+              : 5;
+      pl.elev = Math.max(-45, Math.min(45, Math.round((e0 + (inp.reach > 0 ? stp : -stp)) * 4) / 4)) / DEG;
+      say('Elevation ' + (pl.elev * DEG).toFixed(2) + '°', 700);
+    }
+    if (inp.viewReach) {
+      ahead = Math.max(0, Math.min(FPS_AHEAD.length - 1, ahead + inp.viewReach));
+      say('View ' + FPS_AHEAD[ahead] + ' m ahead', 900);
+    }
+    // Turning: the stick at 2.2 rad/s, the mouse exactly; 18% while steadying; his turn leads his body by 0.5 rad.
+    const sens = aiming ? PLAYER_ADS_SENSITIVITY : 1;
+    if (pl.yaw == null) pl.yaw = m.heading || 0;
+    pl.owed = (pl.owed || 0) + inp.turn * sens;
+    pl.yaw += inp.turnRate * PLAYER_LOOK_RATE * dt * sens + pl.owed;
+    pl.owed = 0;
+    const lead = wrap(pl.yaw - (m.heading || 0));
+    if (lead > TURN_LEAD) {
+      if (inp.turn || pl.paying) pl.owed = lead - TURN_LEAD;
+      pl.yaw = (m.heading || 0) + TURN_LEAD;
+    } else if (lead < -TURN_LEAD) {
+      if (inp.turn || pl.paying) pl.owed = lead + TURN_LEAD;
+      pl.yaw = (m.heading || 0) - TURN_LEAD;
+    }
+    pl.paying = Math.abs(pl.owed) > 1e-9;
+    pl.yaw = wrap(pl.yaw);
+
+    // Where he goes, 6 m ahead, relative to his facing (forward, back, strafe).
+    const mx = inp.mx,
+      mz = inp.mz,
+      ml = Math.sqrt(mx * mx + mz * mz);
+    let move = null;
+    if (ml > 0.05 && !rising) {
+      const k = PLAYER_MOVE_AHEAD / Math.max(ml, 1e-6),
+        fy = pl.yaw,
+        wx = Math.sin(fy) * mz + Math.cos(fy) * mx,
+        wz = Math.cos(fy) * mz - Math.sin(fy) * mx;
+      move = {
+        x: m.x + wx * k,
+        z: m.z + wz * k,
+        mode: pl.stance === 2 ? 'crawl' : gait === 'sprint' ? 'dash' : gait === 'run' ? 'walk' : 'slow'
+      };
+    }
+    pl.aim = pl.yaw;
+    if (pl.grenade) pl.grenadeDist = Math.max(5, Math.min(40, pl.grenadeDist + inp.rz * 18 * dt + inp.range));
+    let aim = pl.aim;
+    let rollTo = null;
+    if (rolling) {
+      const R = pl.roll,
+        lat = t => {
+          const f = (Math.max(0, Math.min(R.dur, t)) / R.dur) * R.lat.length - 1;
+          if (f < 0) return R.lat[0] * (f + 1);
+          const i = Math.min(R.lat.length - 2, Math.floor(f));
+          return R.lat[i] + (R.lat[i + 1] - R.lat[i]) * Math.min(1, f - i);
+        },
+        to = lat(bt - R.at + 0.1);
+      rollTo = { x: R.x0 + R.ux * to, z: R.z0 + R.uz * to, ux: R.ux, uz: R.uz };
+      aim = R.h;
+      move = { x: m.x + R.ux * PLAYER_MOVE_AHEAD, z: m.z + R.uz * PLAYER_MOVE_AHEAD, mode: 'crawl' };
+    }
+    const fast =
+      PLAYER_GAIT &&
+      !!move &&
+      !rolling &&
+      pl.stance === 2 &&
+      !rising &&
+      (gait === 'run' || gait === 'sprint');
+    const evenCrawl = PLAYER_GAIT && !!move && !rolling && pl.stance === 2;
+    const p = {
+      move,
+      aim,
+      stance: pl.stance,
+      fire: 0,
+      treat: -1,
+      drag: -1,
+      fast,
+      roll: rollTo,
+      evenCrawl
+    };
+    view = { aim, long: aiming, close: aimIn, grenade: null, ahead: FPS_AHEAD[ahead] };
+    if (pl.grenade) {
+      const gh = aim != null ? aim : m.heading || 0;
+      view.grenade = { x: m.x + Math.sin(gh) * pl.grenadeDist, z: m.z + Math.cos(gh) * pl.grenadeDist };
+      if (firing && !pl.fireHeld) {
+        p.throwAt = view.grenade;
+        pl.grenade = false;
+        pl.spent = true;
+        pl.thrown = { n: rt.f.grenades[P.idx], at: now };
+      }
+    }
+    pl.fireHeld = firing;
+    if (!firing) pl.spent = false;
+    if (pl.thrown && rt.f.grenades[P.idx] < pl.thrown.n) pl.thrown = null;
+    else if (pl.thrown && now - pl.thrown.at > 1700) {
+      pl.thrown = null;
+      say('Not thrown: a wall beside him, or 5-40 m only · RB / G to try again', 1600);
+    }
+    p.steady = aiming;
+    if (firing && !pl.grenade && !pl.spent) {
+      if (m.role === 4 && !m.sidearm) {
+        if (!pl.toldUnarmed) say('A medic carries no rifle', 900);
+        pl.toldUnarmed = true;
+      } else p.fire = 3;
+    }
+    if (pl.care) {
+      const cas = casualtyNear();
+      if (!cas) pl.care = false;
+      else if (cas.treat) p.treat = cas.idx;
+      else p.drag = cas.idx;
+    }
+    if (ELEV_WHEEL) p.elev = pl.elev || 0;
+    rt.playerInput(p);
+  }
+  return {
+    step,
+    playing: () => !!pl,
+    view: () => (pl && rt.player >= 0 ? view : null),
+    toast: () => toast,
+    state: () => pl,
+    stop
+  };
+}

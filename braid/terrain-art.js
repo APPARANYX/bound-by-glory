@@ -2319,8 +2319,37 @@
   // Move the outer crown over its anchored trunk and shadow.
   var copses = new WeakMap(),
     species = new WeakMap();
-  function breeze(g, xy, view, terrain, time) {
-    if (!atlas || !climate || view.ppm < (climate.mobile ? 11 : 6)) return;
+  /* The sway's numbers for one crown (the game's breeze shader mirrors the motion: tools/defold/fx/breeze.vp):
+     its leaf clusters (none on a regional crown), the wind and the clusters' colours. */
+  function crownSway(f) {
+    var winter = climate.options.season === 'winter',
+      fall = climate.options.season === 'autumn';
+    return {
+      leaves: f.regional != null && regions ? 0 : climate.mobile ? 4 : 17,
+      wind: climate.options.weather === 'storm' ? 1.8 : 1,
+      dark: '#112310',
+      light: winter ? '#ffffff' : fall ? '#fbc471' : '#d0d67e'
+    };
+  }
+  // The crown's picture (its regional or species sprite, or prop 23) moved by (shift, lift) px.
+  function crownPicture(g, f, p, s, shift, lift) {
+    var span = f.r * 1.09 * s;
+    g.globalAlpha = 0.84;
+    if (f.regional != null && regions) {
+      g.save();
+      g.translate(p[0] + shift, p[1] + lift);
+      g.rotate(f.x * 3.41 + f.z);
+      regional(g, f.regional, -f.r * s, -f.r * s, 2 * f.r * s, 2 * f.r * s);
+      g.restore();
+      return;
+    }
+    if (f.skin === 23)
+      climate.prop(g, 23, p[0] - f.r * s + shift, p[1] - f.r * s + lift, 2 * f.r * s, 2 * f.r * s);
+    else if (species.has(f))
+      stamp(g, species.get(f), p[0] - span + shift, p[1] - span + lift, span * 2, span * 2);
+  }
+  // The crowns in view (hedges), as breeze culls them.
+  function crownsInView(view, terrain, visit) {
     var list = copses.get(terrain.features);
     if (!list || list.count !== terrain.features.length) {
       list = terrain.features.filter(function (f) {
@@ -2329,11 +2358,7 @@
       list.count = terrain.features.length;
       copses.set(terrain.features, list);
     }
-    var wind = climate.options.weather === 'storm' ? 1.8 : 1;
-    var winter = climate.options.season === 'winter';
-    var fall = climate.options.season === 'autumn';
     var s = view.ppm;
-    g.save();
     for (var i = 0; i < list.length; i++) {
       var f = list[i];
       if (f.type !== 'hedge') continue;
@@ -2344,32 +2369,32 @@
         f.z + f.r < view.z1 - view.h / s
       )
         continue;
+      visit(f);
+    }
+  }
+  /* pick (the game's fx.js, optional): a crown is drawn only if pick(f) is true; the game sways the others
+     itself (crownRest once, then its shader). */
+  function breeze(g, xy, view, terrain, time, pick) {
+    if (!atlas || !climate || view.ppm < (climate.mobile ? 11 : 6)) return;
+    var s = view.ppm;
+    g.save();
+    crownsInView(view, terrain, function (f) {
+      if (pick && !pick(f)) return;
+      var sw = crownSway(f),
+        wind = sw.wind;
       var p = xy(f.x, f.z);
       var gust = time * 2.2 - f.x * 0.41 - f.z * 0.17;
-      var span = f.r * 1.09 * s;
       var shift = s * Math.min(0.18, f.r * 0.05) * wind * Math.sin(gust);
       var lift = shift * 0.32 + 0.025 * s * Math.cos(1.9 * gust);
-      g.globalAlpha = 0.84;
-      if (f.regional != null && regions) {
-        g.save();
-        g.translate(p[0] + shift, p[1] + lift);
-        g.rotate(f.x * 3.41 + f.z);
-        regional(g, f.regional, -f.r * s, -f.r * s, 2 * f.r * s, 2 * f.r * s);
-        g.restore();
-        continue;
-      }
-      if (f.skin === 23)
-        climate.prop(g, 23, p[0] - f.r * s + shift, p[1] - f.r * s + lift, 2 * f.r * s, 2 * f.r * s);
-      else if (species.has(f))
-        stamp(g, species.get(f), p[0] - span + shift, p[1] - span + lift, span * 2, span * 2);
-      for (var k = 0; k < (climate.mobile ? 4 : 17); k++) {
+      crownPicture(g, f, p, s, shift, lift);
+      for (var k = 0; k < sw.leaves; k++) {
         var a = k * 2.4 + f.x,
           r = (0.27 + 0.046 * (k % 10)) * f.r;
         var tilt = Math.sin(gust + 0.49 * r + Math.sin(a)) * wind;
         var x = p[0] + s * (Math.cos(a) * r + tilt * 0.13);
         var y = p[1] + s * (Math.sin(a) * r + tilt * 0.045);
         g.globalAlpha = 0.095 + 0.036 * tilt;
-        g.fillStyle = k % 3 === 0 ? '#112310' : winter ? '#ffffff' : fall ? '#fbc471' : '#d0d67e';
+        g.fillStyle = k % 3 === 0 ? sw.dark : sw.light;
         g.beginPath();
         for (var j = 0; j < 6; j++) {
           var lx = x + s * Math.cos(3.8 * j) * 0.17;
@@ -2379,13 +2404,22 @@
         }
         g.fill();
       }
-    }
+    });
+    g.restore();
+  }
+  // One crown's picture at rest (no shift, no lift, no leaves), for the game to keep and sway.
+  function crownRest(g, xy, view, f) {
+    if (!atlas || !climate) return;
+    g.save();
+    crownPicture(g, f, xy(f.x, f.z), view.ppm, 0, 0);
     g.restore();
   }
 
   return {
     wreckage,
     breeze: breeze,
+    crownRest: crownRest,
+    crownSway: crownSway,
     drawCrops: drawCrops,
     get furnished() {
       return !!regions;

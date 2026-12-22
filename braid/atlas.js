@@ -855,6 +855,53 @@
     clipFor: function (body, now) {
       return atlas ? resolve(FACTION[body.side], choose(body, now)).name : null;
     },
+    /* Read-only, for the Defold client (tools/defold, #1087), which draws the frames itself: what figure() and
+       drawCorpse() would draw now, without drawing. book/file name the sheet, k its frame, facing and mul as
+       blit() takes them, root the frame's root offset in sheet px (null when drawn on the hips), px the sheet's
+       px per metre, stance the shadow's stance. Null where they would leave him to the procedural figure. */
+    frame: function (body, now) {
+      if (!ON || !usable(body) || body.downed || body.dragging) return null;
+      var fr = frameFor(body, now);
+      if (!fr) return null;
+      var c = fr.s.clip;
+      return {
+        book: bookOf(body).name,
+        file: c.file,
+        k: fr.k,
+        facing: fr.facing,
+        mul: fr.mul,
+        px: fr.s.px,
+        root: !fr.s.hips && c.root ? c.root[fr.k] || null : null,
+        muzzle: c.muzzle ? c.muzzle[fr.k] || null : null,
+        stance: fr.stance
+      };
+    },
+    corpse: function (body, now) {
+      var fr = ON && corpseFrame(body, now);
+      if (!fr) return null;
+      var c = fr.s.clip;
+      return {
+        book: bookOf(body).name,
+        file: c.file,
+        k: fr.k,
+        facing: fr.facing,
+        mul: fr.mul,
+        px: fr.s.px,
+        root: c.root ? c.root[fr.k] || null : null,
+        was: fr.was,
+        p: fr.p
+      };
+    },
+    /* The Defold client has no fetch: it hands over each role's atlas.json (all of them before the first frame). */
+    adopt: function (name, a) {
+      var bk = BOOKS[name];
+      if (!bk) return;
+      bk.a = a;
+      bk.done = true;
+      bk.loading = false;
+      if (bk === BOOKS.rifleman) atlas = a;
+    },
+    coreNames: coreNames,
     load: load,
     warmList: warmList,
     figure: figure,

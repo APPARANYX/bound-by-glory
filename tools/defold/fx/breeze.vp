@@ -1,0 +1,99 @@
+#version 140
+
+// The crowns swaying in the wind (fx.lua keptCrowns), as lab.js draws them with terrain-art.js breeze: each
+// crown's picture moved by its shift and lift, and its leaf clusters (six small ellipses each) turned by
+// their tilt, at the battle time drawn (u_breeze.x). The motion mirrors terrain-art.js breeze exactly (its
+// numbers in metres, the canvas's y down); the game keeps the crowns in this mesh instead of redrawing them
+// every tick. sway: the crown (x, z, radius in metres, wind); leaf: (cluster k, leaf j, point i of the
+// leaf's fan with -1 its centre, kind: 0 picture, 1 leaf). position: the mesh's own units (map px from the
+// middle), its picture's vertex at rest or the crown's centre.
+// Kind 2: the woodland floor's plants (fx.lua keptWoods), as woodland.js drawPlant moves them: sway (x, z,
+// turn, sway's reach), leaf (part: 0 litter, 1 plant, 2 glow; plant: bends and sways; breeze on; 2). Each
+// plant bends by the strongest of u_press (cell x, cell z, bend) in its metre cell (woodland.js pressure).
+// Its litter as one quad: part -1, with (plant, breeze on) the corner (-1 to 1) for fx/breeze.fp's feather.
+// Kind 3: a footprint or grass mark (fx.lua traces), faded by its age as field-traces.js does: sway (stamp,
+// life, fade: 0 1 - k^2, 1 1 - k).
+in highp vec4 position;
+in mediump vec2 texcoord0;
+in mediump vec4 rgba;
+in highp vec4 sway;
+in highp vec4 leaf;
+
+out mediump vec2 var_uv;
+out mediump vec4 var_color;
+out mediump vec2 var_feather; // from the middle (0) to the edge (1) of a feathered picture; 0 elsewhere
+
+uniform vs_uniforms
+{
+    highp mat4 view_proj;
+    highp mat4 world;
+    highp vec4 u_breeze;
+    highp vec4 u_press[16]; // fx.lua BENDS
+};
+
+const highp float LEAF_POINTS = 8.0; // fx.lua LEAF_POINTS
+
+void main()
+{
+    highp float gust = u_breeze.x * 2.2 - sway.x * 0.41 - sway.y * 0.17;
+    highp vec2 off;
+    mediump vec4 color = rgba;
+    var_feather = leaf.w > 1.5 && leaf.w < 2.5 && leaf.x < -0.5 ? leaf.yz : vec2(0.0);
+    if (leaf.w > 2.5)
+    {
+        highp float k = clamp((u_breeze.x - sway.x) / sway.y, 0.0, 1.0);
+        off = vec2(0.0);
+        color.a *= sway.z > 0.5 ? 1.0 - k : 1.0 - k * k;
+    }
+    else if (leaf.w > 1.5)
+    {
+        highp vec2 cell = floor(sway.xy);
+        highp float bend = 0.0;
+        if (leaf.x > 0.5 && leaf.y > 0.5)
+            for (int i = 0; i < 16; i++)
+                if (u_press[i].x == cell.x && u_press[i].y == cell.y)
+                    bend = max(bend, u_press[i].z);
+        highp float breeze = leaf.z * sin(gust);
+        off = vec2(0.0);
+        if (leaf.x > 0.5)
+        {
+            // From the plant's centre (metres, y down) into its own turned frame, then as drawPlant: turned by
+            // breeze and bend, squashed by the bend, the glow carried by the breeze.
+            highp vec2 o = vec2(position.x - (sway.x * u_breeze.y - 512.0), (sway.y * u_breeze.y - 512.0) - position.y) / u_breeze.y;
+            highp float ca = cos(sway.z), sa = sin(sway.z);
+            highp vec2 l = vec2(ca * o.x + sa * o.y, -sa * o.x + ca * o.y);
+            if (leaf.x > 1.5) l.x += breeze * 0.09;
+            l *= vec2(1.0 + 0.12 * bend, 1.0 - 0.57 * bend);
+            highp float t = sway.z + (leaf.y > 0.5 ? breeze * sway.w + bend * 0.32 : 0.0);
+            highp float ct = cos(t), st = sin(t);
+            off = vec2(ct * l.x - st * l.y, st * l.x + ct * l.y) - o;
+            color.a *= leaf.x > 1.5 ? (0.72 + breeze * 0.18) / 0.72 : 1.0 - bend * 0.45;
+        }
+    }
+    else if (leaf.w < 0.5)
+    {
+        highp float shift = min(0.18, sway.z * 0.05) * sway.w * sin(gust);
+        off = vec2(shift, shift * 0.32 + 0.025 * cos(1.9 * gust));
+    }
+    else
+    {
+        highp float a = leaf.x * 2.4 + sway.x;
+        highp float r = (0.27 + 0.046 * mod(leaf.x, 10.0)) * sway.z;
+        highp float tilt = sin(gust + 0.49 * r + sin(a)) * sway.w;
+        off = vec2(cos(a) * r + tilt * 0.13, sin(a) * r + tilt * 0.045) +
+            0.17 * vec2(cos(3.8 * leaf.y), sin(3.8 * leaf.y));
+        if (leaf.z >= 0.0)
+        {
+            highp float th = 6.28318531 * leaf.z / LEAF_POINTS;
+            highp vec2 e = vec2(cos(th) * 0.13, sin(th) * 0.055);
+            highp float ph = a + 0.6 * tilt;
+            off += vec2(e.x * cos(ph) - e.y * sin(ph), e.x * sin(ph) + e.y * cos(ph));
+        }
+        color.a = 0.095 + 0.036 * tilt;
+    }
+    // Metres with y down to the mesh's units (map px a metre, y up).
+    highp vec4 p = vec4(position.xy + u_breeze.y * vec2(off.x, -off.y), position.z, 1.0);
+    gl_Position = view_proj * world * p;
+    var_uv = texcoord0;
+    var_color = color;
+}

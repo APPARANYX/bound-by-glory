@@ -1,0 +1,1000 @@
+// Called inside the generated game. No timers, DOM or Node dependencies.
+/* One battle and its played man (player.js, the Lab's mobile.js controls). Each tick takes one input frame,
+   steps the world and returns what the game shows: the HUD's numbers, the effects, and the draw lists for the
+   render moments up to the next tick (views). While he is played the screen shows what he believes, by the
+   Lab's rules (lab.js fpsKnows, fpsSees, fpsEffect, seenOnce). */
+function startBattle(options) {
+  const b = BraidWorld.createBattle(options);
+  const units = b.bodyList(),
+    rt = b.rt,
+    ctl = createPlayer(b);
+  let revision = -1,
+    blasts = -1,
+    lastInside = null;
+  const indexOf = new Map(units.map((u, i) => [u, i + 1]));
+  /* lab.js fogMemory (live.cjs labMemory: the Lab's own functions): the played man's memory this tick (mem,
+     null in the map view) and what he remembers but cannot see now (memList: the dead and the men down where
+     he saw them lie, and the old pictures where one was dragged from, the last `stale` of them). */
+  const memory = createMemory((m, x, z, st) => sees(m, x, z, st)),
+    MEM = memory.numbers;
+  let mem = null,
+    memList = [],
+    stale = 0;
+  // The Lab's battle effects (fx.js), by the player view's rules below.
+  const fxArt = createFx(
+    b,
+    {
+      viewer: () => viewer(),
+      sees: (m, x, z, st) => sees(m, x, z, st),
+      seesEffect: (m, e) => seesEffect(m, e),
+      memo: () => mem,
+      memory: MEM
+    },
+    typeof BraidClimate !== 'undefined' ? BraidClimate : null
+  );
+  /* The battle's impacts on the ground, in order, for the game to pass to the painter's own copy of the
+     battle (paint below): terrain.impact is deterministic, so replaying them gives the same ruins. */
+  const impacts = [],
+    impact = b.terrain.impact;
+  b.terrain.impact = function (x, z, time) {
+    impacts.push([x, z, time]);
+    return impact.apply(this, arguments);
+  };
+
+  // lab.js player view constants (perception's numbers).
+  const FOCUS_COS = Math.cos((80 * Math.PI) / 180), // playerCone: his cone is 160 degrees
+    NEAR_ALL = 12,
+    SIGHT = 112,
+    FRIEND_HEARD = 45,
+    NEAR_MISS = 3; // world.js crack-past distance (lab.js tracerUnseen)
+  // The man the player view is on: played, alive and on his feet (lab.js playerCamera), or null.
+  function viewer() {
+    if (rt.player < 0) return null;
+    const m = b.bodies[rt.ext[rt.player]];
+    return m && m.alive && !m.downed ? m : null;
+  }
+  function sees(m, x, z, stance) {
+    const d = Math.hypot(x - m.x, z - m.z);
+    if (d < 0.5) return true;
+    if (d > SIGHT * (stance === 'prone' ? 0.5 : stance === 'crouch' ? 0.75 : 1)) return false;
+    if (d > NEAR_ALL) {
+      const dot = ((x - m.x) * Math.sin(m.heading || 0) + (z - m.z) * Math.cos(m.heading || 0)) / d;
+      if (dot < FOCUS_COS) return false;
+    }
+    return b.los(m.x, m.z, x, z, m.stance, stance || 'stand');
+  }
+  // seenOnce: a dead man he has seen once stays seen (the dead lie still).
+  let seenOnce = null;
+  function seenOnceSees(m, o) {
+    if (!seenOnce || seenOnce.who !== m.id) seenOnce = { who: m.id, at: new Map() };
+    const v = seenOnce.at.get(o);
+    if (v === true) return true;
+    if (v === b.time) return false;
+    const yes = sees(m, o.x, o.z, 'prone');
+    seenOnce.at.set(o, yes ? true : b.time);
+    return yes;
+  }
+  function knowsQuiet(m, o) {
+    return Math.hypot(o.x - m.x, o.z - m.z) < FRIEND_HEARD || sees(m, o.x, o.z, o.stance);
+  }
+  function knows(m, o) {
+    if (o === m) return true;
+    if (!o.alive) return seenOnceSees(m, o);
+    if (o.downed) return sees(m, o.x, o.z, 'prone');
+    if (o.side !== m.side) return !!(m.visible && m.visible.has(o.idx));
+    return knowsQuiet(m, o);
+  }
+  function roundNear(fx, m) {
+    const dx = fx.tx - fx.x,
+      dz = fx.tz - fx.z,
+      L = dx * dx + dz * dz;
+    if (!L) return false;
+    const t = Math.max(0, Math.min(1, ((m.x - fx.x) * dx + (m.z - fx.z) * dz) / L));
+    return Math.hypot(fx.x + dx * t - m.x, fx.z + dz * t - m.z) < NEAR_MISS;
+  }
+  function seesEffect(m, fx) {
+    if (fx.kind === 'shot') {
+      const sh = b.bodies[fx.from];
+      if (!sh) return false;
+      if (sh === m || (sh.side === m.side ? knowsQuiet(m, sh) : m.visible.has(sh.idx))) return true;
+      return sh.side !== m.side && roundNear(fx, m);
+    }
+    if (fx.kind === 'hit' || fx.kind === 'dust') return sees(m, fx.x, fx.z, fx.stance || 'crouch');
+    return true;
+  }
+
+  /* What the Lab would draw this render moment: every man in the Lab's draw order, at his pose between the
+     last two ticks (BraidPresentation), with the sheet and frame atlas.js picks for him (or his corpse). The
+     game draws exactly these; it chooses no clip or frame itself. Entry: [index (1-based), kind (0 dead, 1 down
+     or dragged, 2 on his feet), x, z, sheet (1-based in SHEETS, 0 none), frame (0-based), facing, mul, root x,
+     root y (sheet px), shadow stance (0 stand, 1 crouch, 2 prone; a corpse: the stance he fell from), corpse
+     settle 0-1 (-1 living), muzzle x, muzzle y (sheet px, only while his muzzle flashes), alpha (fogMemory:
+     dimmed or still being made out), his shadow's share of that (0: none)]. */
+  const sheetIndex = new Map((SHEETS || []).map((k, i) => [k, i + 1])),
+    STANCE = { stand: 0, crouch: 1, prone: 2 };
+  const GHOST_KEY = 100000,
+    STALE_KEY = 200000;
+  function draw(entry, fr, corpse, out, alpha = 1, shadow = 1) {
+    if (!fr) return out.push(entry.concat([0, 0, 0, 1, 0, 0, 0, -1, null, null, alpha, shadow]));
+    const root = fr.root || [0, 0],
+      mz = fr.muzzle;
+    out.push(
+      entry.concat([
+        sheetIndex.get(fr.book + '/' + fr.file) || 0,
+        fr.k,
+        fr.facing,
+        fr.mul,
+        root[0],
+        root[1],
+        STANCE[corpse ? fr.was : fr.stance] || 0,
+        corpse ? fr.p : -1,
+        mz ? mz[0] : null,
+        mz ? mz[1] : null,
+        alpha,
+        shadow
+      ])
+    );
+  }
+  /* The Lab draws a man down (or dragged) with its procedural figure, which has no baked sheet: here he lies
+     as his own baked prone idle, still, at the size and facing atlas.js gives a prone man. */
+  function lyingFrame(ps) {
+    return BraidAtlas.frame(
+      Object.assign({}, ps, {
+        downed: false,
+        dragging: false,
+        stance: 'prone',
+        stanceFrom: null,
+        moving: false,
+        reload: 0,
+        flash: 0,
+        treatingAt: null,
+        rollAt: null,
+        climb: null
+      }),
+      0
+    );
+  }
+  /* The fog shade and the hole he is dug into, for the player view with his eye at (ex, ez) (lab.js
+     drawFogShade, dugInHole; fog.js owns the shapes). As triangle fans in metres, for the game to fill by
+     winding (the Lab's nonzero fill): v, inside a room, what he sees of it and out of it (all else is dark);
+     p, the houses' shadows less the parts of rooms he sees into (wound the other way) and the objects' shades;
+     t, the short shades that fade along their length ([x, z, along] a corner); d, his hole. */
+  const FOG_STEP = 0.4; // metres between roomSeen's samples (the Lab's 1.5 px; finer than the feather)
+  let fogLists = null;
+  const r2 = v => Math.round(v * 100) / 100;
+  function fan(poly, out) {
+    for (let i = 1; i + 1 < poly.length; i++)
+      out.push(
+        r2(poly[0][0]),
+        r2(poly[0][1]),
+        r2(poly[i][0]),
+        r2(poly[i][1]),
+        r2(poly[i + 1][0]),
+        r2(poly[i + 1][1])
+      );
+  }
+  function signedArea(poly) {
+    let a = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i],
+        q = poly[(i + 1) % poly.length];
+      a += p[0] * q[1] - q[0] * p[1];
+    }
+    return a / 2;
+  }
+  function fogShade(m, ex, ez, reach) {
+    // lab.js: out past the screen's far corner (reach, metres, from the game) by 40 m.
+    const FOG_FAR = reach + 40;
+    const rev = b.terrain.damage ? b.terrain.damage.revision : 0;
+    if (!fogLists || fogLists.rev !== rev)
+      fogLists = {
+        rev,
+        houses: BraidFog.houses(b.terrain.features),
+        casters: BraidFog.shadeCasters(b.terrain.features)
+      };
+    const p = [],
+      t = [];
+    let v = null;
+    for (const B of fogLists.houses) {
+      if (Math.hypot(B.x - ex, B.z - ez) > reach + Math.hypot(B.hw, B.hd)) continue;
+      if (BraidFog.inRoom(B, ex, ez)) {
+        v = [];
+        // One way round, so overlapping parts of what he sees add up (their union).
+        for (const q of BraidFog.roomView(B, ex, ez, FOG_FAR, true) || [])
+          fan(signedArea(q) < 0 ? q.slice().reverse() : q, v);
+      } else {
+        for (const q of BraidFog.shadow(B, ex, ez, FOG_FAR)) fan(q, p);
+        for (const q of BraidFog.roomSeen(B, ex, ez, true, FOG_STEP)) fan(q, p);
+      }
+    }
+    const eye = b.terrain.eye ? b.terrain.eye(ex, ez, m.stance) : null;
+    for (const f of fogLists.casters) {
+      if (Math.hypot(f.x - ex, f.z - ez) > reach + (f.hw != null ? Math.hypot(f.hw, f.hd) : f.r)) continue;
+      const sh = BraidFog.shade(f, ex, ez, FOG_FAR, eye);
+      if (!sh) continue;
+      if (!sh.tail) {
+        fan(sh, p);
+        continue;
+      }
+      // Along the tail, 0 at the midline's middle to 1 at the far end (lab.js shadeTail's gradient).
+      const [a, z] = sh.tail,
+        dx = z[0] - a[0],
+        dz = z[1] - a[1],
+        L2 = dx * dx + dz * dz || 1;
+      const along = q => [q[0], q[1], ((q[0] - a[0]) * dx + (q[1] - a[1]) * dz) / L2];
+      for (let i = 1; i + 1 < sh.length; i++)
+        for (const q of [sh[0], sh[i], sh[i + 1]]) {
+          const g = along(q);
+          t.push(r2(g[0]), r2(g[1]), Math.round(g[2] * 1000) / 1000);
+        }
+    }
+    // lab.js dugInHole: lying in a foxhole or crater, or down in a trench, he sees out of it only blurred.
+    let d = null;
+    const h = b.terrain.featureAt ? b.terrain.featureAt(m.x, m.z) : null;
+    if (h && (h.type === 'foxhole' || h.type === 'crater') && m.stance === 'prone') d = [1, h.x, h.z, h.r];
+    if (h && h.type === 'trench' && (m.stance === 'prone' || m.stance === 'crouch'))
+      d = [2, h.x, h.z, h.w, h.x2, h.z2];
+    return { v, p, t, d };
+  }
+  /* One render moment: the draw list (m) and, while he is played, the camera on him (c: x, z, his drawn
+     facing, which points up the screen, and his heading, where his focus cone points). */
+  function view(alpha, known, withFog) {
+    const out = [],
+      warps = [];
+    if (mem) {
+      // Battle time as drawn, between ticks: the spotting flutter runs on it (lab.js drawFrame).
+      const tr = b.time + alpha * b.dt;
+      mem.dtr = mem.tr == null ? 0 : Math.max(0, Math.min(0.25, tr - mem.tr));
+      mem.tr = tr;
+      // fogMemory: the dead and the men down he remembers, where he saw them, dimmed, with no shadow (under
+      // the dead in view). Their numbers: his own, or past STALE_KEY for an old picture left behind.
+      memList.forEach((r, k) => {
+        const n = k >= memList.length - stale ? STALE_KEY + k : indexOf.get(b.bodies[r.id]);
+        if (!r.alive) draw([n, 0, r.x, r.z], BraidAtlas.corpse(r, r.seenT), true, out, MEM.MEM_ALPHA, 0);
+        else draw([n, 1, r.x, r.z], lyingFrame(r), false, out, MEM.MEM_ALPHA, 0);
+      });
+    }
+    for (const i of b.order) {
+      const u = b.bodies[i];
+      if (known && !known.has(u)) continue;
+      const n = indexOf.get(u);
+      if (!u.alive) draw([n, 0, u.x, u.z], BraidAtlas.corpse(u, b.time), true, out);
+      else {
+        const ps = BraidPresentation.pose(u, alpha);
+        fxArt.holeLook(u, ps); // lab.js holeLook: low in a foxhole or crater, climbing in or out
+        const lying = u.downed || u.dragging,
+          fr = lying ? lyingFrame(ps) : BraidAtlas.frame(ps, b.time);
+        if (fr && !(ps.flash > 0)) fr.muzzle = null;
+        // fogMemory: an enemy he is still making out: the warp, and the man firming up in it (his shadow
+        // casts as much as shows).
+        const made = memory.madeOut(mem, u);
+        if (made < 1) {
+          const fl = memory.flutter(mem, u.id, ps.x, ps.z, memory.spottingHz(mem, u.id)),
+            at = mem.flutterAt[u.id] || ps;
+          if ((1 - made) * fl >= 0.02) warps.push([0, at.x, at.z, (1 - made) * fl, mem.tr]);
+        }
+        if (made > 0) draw([n, lying ? 1 : 2, ps.x, ps.z], fr, false, out, made, made);
+      }
+    }
+    const m = viewer();
+    if (m && mem) beliefWarps(m, out, warps);
+    blastWarps(alpha, m, warps);
+    let c = null;
+    if (m) {
+      const ps = BraidPresentation.pose(m, alpha);
+      c = [ps.x, ps.z, !m.moving && ps.aimHeading != null ? ps.aimHeading : ps.heading || 0, ps.heading || 0];
+    }
+    return { m: out, c, f: m && withFog ? fogShade(m, c[0], c[1], withFog) : null, w: warps };
+  }
+  /* lab.js drawBeliefWarps (fogMemory, beliefWarp): each enemy he believes in but does not see now, as the
+     warp where his belief puts him, fading over BELIEF_LIFE; one he saw and lost also as a dim "last seen"
+     figure, which fades over GHOST_LIFE as the warp takes over. Warps: the plainest first; the game draws the
+     first WARP_MAX on its screen. A ghost's number is past GHOST_KEY. */
+  function beliefWarps(m, out, warps) {
+    const list = rt.beliefs(m.idx),
+      mine = [];
+    for (const t of list) {
+      const id = rt.ext[t.sub];
+      if (t.source === 'seen' && t.age < 0.5 && m.visible.has(t.sub)) continue;
+      if (mem.inSight[id] === mem.frame) continue; // drawn as a man this tick
+      const life = Math.max(0, 1 - t.age / MEM.BELIEF_LIFE);
+      if (!(life > 0)) continue;
+      const kind = t.source === 'seen' ? 'seen' : 'other',
+        ghost = kind === 'seen' ? mem.last[id] : null,
+        g = ghost ? Math.max(0, 1 - t.age / MEM.GHOST_LIFE) : 0;
+      if (g > 0) {
+        const at = Object.assign({}, ghost, { x: t.x, z: t.z }),
+          fr = BraidAtlas.frame(at, ghost.seenT);
+        if (fr) fr.muzzle = null;
+        draw([GHOST_KEY + indexOf.get(b.bodies[id]), 2, t.x, t.z], fr, false, out, MEM.GHOST_ALPHA * g, 0);
+      }
+      const fl = memory.flutter(mem, id, t.x, t.z, MEM.BELIEF_HZ[kind] * (0.4 + 0.6 * life)),
+        w = MEM.BELIEF_W[kind] * life * (1 - g),
+        at = mem.flutterAt[id];
+      if (w * fl >= 0.02) mine.push([0, at.x, at.z, w * fl, mem.tr, 1]);
+    }
+    mine.sort((p, q) => q[3] - p[3]);
+    for (const w of mine) warps.push(w);
+  }
+  /* lab.js drawBlastWarp (blastWarp): a grenade burst's shock ring over its first BLAST_T, for the game's
+     screen pass: [1, x, z, its bend, how far through (0-1), the burst radius (m)]. */
+  function blastWarps(alpha, m, warps) {
+    for (const e of b.effects) {
+      if (e.kind !== 'explosion' || (m && !seesEffect(m, e))) continue;
+      const age = (e.max || 0.7) - e.life + alpha * b.dt;
+      if (age < 0 || age > MEM.BLAST_T) continue;
+      const p = age / MEM.BLAST_T,
+        amp = MEM.BLAST_BEND * (1 - p) * (1 - p);
+      if (amp >= 0.005) warps.push([1, e.x, e.z, amp, p, e.r || 4]);
+    }
+  }
+
+  /* lab.js updateHud (playerHud, #1040): the one line along the bottom, only what the played man knows. Each
+     part is [full text, its class ('on', 'dim', 'warn', 'warn on', 'warn dim' or ''), compact form]; the game
+     lays it out as hudFitLine does (full words, then the compact forms, then without the stance). */
+  const HUD_ARM = {
+    'M1 Garand': 'Garand',
+    'Thompson M1A1': 'Thompson',
+    'Browning M1919A6': 'M1919',
+    'M1 Carbine': 'Carbine',
+    'Karabiner 98k': 'Kar98k',
+    'Walther P38': 'P38',
+    'M1-pattern rifle': 'rifle',
+    'submachine gun': 'SMG',
+    'light machine gun': 'LMG'
+  };
+  const armOf = m => (m.sidearm ? m.sidearm.w : m.weapon),
+    ammoOf = m => (m.sidearm ? m.sidearm.ammo : m.ammo),
+    armed = m => m.role !== 4 || !!m.sidearm,
+    magOf = m => {
+      const w = armOf(m);
+      return (w && w.magazine) || 8;
+    },
+    hudArm = w => {
+      const label = w && w.label ? String(w.label) : 'rifle';
+      return HUD_ARM[label] || label;
+    };
+  function hudClock(t) {
+    t = Math.max(0, Math.floor(t));
+    return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2);
+  }
+  function hudLine(played, fps) {
+    const part = (text, cls, short) => [text, cls || '', text ? short || text : ''],
+      out = {};
+    out.time = part(hudClock(b.time) + (b.ended ? ' ended' : ''));
+    if (!played) {
+      out.fog = part('map view', 'dim');
+      return out;
+    }
+    const v = ctl.view(),
+      nades = rt.f.grenades ? rt.f.grenades[played.idx] || 0 : 0,
+      readied = !!(v && v.grenade);
+    if (armed(played)) {
+      const w = armOf(played),
+        empty = played.reload > 0 || ammoOf(played) === 0;
+      out.weapon = part(
+        hudArm(w) + ' ' + (played.reload > 0 ? 'reload' : ammoOf(played) + '/' + magOf(played)),
+        readied ? 'dim' : empty ? 'warn on' : 'on'
+      );
+    } else out.weapon = part('unarmed', readied ? 'dim' : 'on');
+    out.grenade = part(
+      played.role === 4 && !nades ? '' : 'gren ' + nades,
+      readied ? 'on' : 'dim',
+      'G' + nades
+    );
+    const stance = !played.alive
+      ? 'dead'
+      : played.downed
+        ? 'down'
+        : played.stance === 'prone'
+          ? 'prone'
+          : played.stance === 'crouch'
+            ? 'crouch'
+            : 'stand';
+    out.stance = part(
+      stance,
+      played.alive && !played.downed ? '' : 'warn',
+      { stand: 'st', crouch: 'cr', prone: 'pr' }[stance] || stance
+    );
+    const hp = played.alive ? Math.max(0, Math.round((100 * played.hp) / (played.maxHp || 100))) : 0,
+      breath = played.stamina == null ? 1 : played.stamina,
+      alert = played.alive && !played.downed;
+    out.breath = part(
+      !alert ? '' : breath <= 0.02 ? 'blown' : 'breath ' + Math.round(100 * breath),
+      breath <= 0.02 ? 'warn' : breath < 0.35 ? 'warn dim' : '',
+      breath <= 0.02 ? 'blown' : 'B' + Math.round(100 * breath)
+    );
+    const bleeding = played.alive && (played.bleedMinor || 0) + (played.bleedMajor || 0) > 0;
+    out.health = part(
+      '♥ ' + hp + (bleeding ? ' bleeding' : ''),
+      hp < 40 || bleeding ? 'warn' : '',
+      '♥' + hp + (bleeding ? '!' : '')
+    );
+    if (fps) {
+      const contacts = rt.beliefs(played.idx).length;
+      out.fog = part(contacts + ' seen', '', '◉' + contacts);
+    } else out.fog = part('map view', 'dim');
+    return out;
+  }
+  // lab.html's order: weapon, grenade, stance, breath, health, fog, time.
+  const HUD_KEYS = ['weapon', 'grenade', 'stance', 'breath', 'health', 'fog', 'time'];
+
+  /* Reinforcements (world.js respawn, on in the Lab) add men during the battle: each newcomer gets the next
+     number, and the frame tells the game their sides (joined) so its roster grows with them. */
+  function joined() {
+    const sides = [];
+    for (const i of b.order) {
+      const u = b.bodies[i];
+      if (indexOf.has(u)) continue;
+      units.push(u);
+      indexOf.set(u, units.length);
+      sides.push(u.side);
+    }
+    return sides;
+  }
+
+  /* lab.js's sound: audio.js hears the battle from the listener (lab.js listener(): the screen's centre,
+     raised by 12% of the view's width) at the Lab's speed 1, while sound is on. */
+  const soundHost = typeof __sound !== 'undefined' ? __sound : null,
+    audio =
+      soundHost && globalThis.BraidAudio ? globalThis.BraidAudio.create({ base: soundHost.base }) : null;
+  let audioOn = null;
+  function hear(s) {
+    if (!audio) return null;
+    soundHost.input(s.at, s.manifest ? JSON.parse(s.manifest) : null, s.loaded, s.ended);
+    const on = !!s.on && soundHost.hasManifest();
+    if (on !== audioOn) {
+      audioOn = on;
+      audio.setEnabled(on);
+    }
+    if (on) audio.update(b, { x: s.x, z: s.z, alt: s.alt }, 1);
+    const out = soundHost.drain();
+    out.status = audio.status();
+    return out;
+  }
+
+  function frame(input) {
+    const fresh = joined();
+    const m = viewer(),
+      played = rt.player >= 0 ? b.bodies[rt.ext[rt.player]] : null;
+    let known = null;
+    if (m) {
+      known = new Set();
+      for (const i of b.order) if (knows(m, b.bodies[i])) known.add(b.bodies[i]);
+    }
+    // lab.js drawFrame's men loop: what he knows goes into his memory, what he does not is recalled.
+    mem = memory.tick(b, m);
+    memList = [];
+    stale = 0;
+    if (mem) {
+      for (const i of b.order) {
+        const who = b.bodies[i];
+        if (!known.has(who)) memory.recall(b, mem, who, memList);
+        else memory.remember(b, mem, who);
+      }
+      const recalled = memList.length;
+      memory.recallStale(b, mem, memList);
+      stale = memList.length - recalled;
+    }
+    const damage = b.terrain.damage;
+    const effects = [];
+    for (const e of b.effects) {
+      if (m && !seesEffect(m, e)) continue;
+      if (e.kind === 'shot') effects.push([1, e.x, e.z, e.tx, e.tz]);
+      if (e.kind === 'explosion') effects.push([2, e.x, e.z, e.life, e.r]);
+    }
+    for (const g of b.grenades) effects.push([3, g.x, g.z, g.h]);
+    for (const s of b.smokes) effects.push([4, s.x, s.z, s.r, s.life]);
+    const data = {
+      time: b.time,
+      ended: b.ended,
+      winner: b.winner || '',
+      player: played ? indexOf.get(played) : 0,
+      living: [b.fightingList(0).length, b.fightingList(1).length],
+      shots: b.stats.shots,
+      thrown: b.stats.grenadesThrown,
+      explosions: b.stats.explosions,
+      revision: damage.revision,
+      effects,
+      objectives: b.objectives.map(o => [o.id, o.x, o.z, o.owner]),
+      men: units.map(u =>
+        !known || known.has(u)
+          ? [
+              u.x,
+              u.z,
+              u.heading,
+              u.stance,
+              u.moving ? u.gait || 'walk' : '',
+              u.travel || 0,
+              u.alive ? (u.downed ? 1 : 2) : 0,
+              u.reload > 0,
+              u.flash > 0,
+              u.hp,
+              u.ammo
+            ]
+          : false
+      )
+    };
+    if (fresh.length) data.joined = fresh;
+    // The effects for the game's view (input.view: its centre, scale, turn and screen), as the Lab draws them.
+    if (input && input.view) data.fx = fxArt.frame(input.view, known, u => indexOf.get(u));
+    /* lab.js map view (not his): forward posts (id, x, z, side, built, progress %) and each side's pool of
+       men at its HQ (x, z, side, pool, seconds to the next squad or -1). */
+    if (b.reinforce && !m) {
+      data.posts = b.reinforce.posts
+        .filter(p => p.state !== 'destroyed')
+        .map(p => [p.id, p.x, p.z, p.side, p.state === 'built', Math.min(99, Math.round(p.progress * 5))]);
+      data.pools = [];
+      b.reinforce.sides.forEach((r, side) => {
+        const hq = rt.idOf((side === 0 ? 'us' : 'ge') + '-hq');
+        if (hq >= 0)
+          data.pools.push([
+            rt.f.x[hq],
+            rt.f.z[hq],
+            side,
+            r.pool,
+            r.due != null ? Math.max(0, Math.ceil(r.due - b.time)) : -1
+          ]);
+      });
+    }
+    if (impacts.length) data.impacts = impacts.splice(0);
+    // lab.js drawBuildingTops: a roof fades while anyone drawn (in his view, whom he knows) is inside.
+    const inside = new Set();
+    for (const u of units)
+      if (u.alive && (!known || known.has(u))) {
+        const k = houseIndex.get(b.terrain.buildingAt(u.x, u.z));
+        if (k != null) inside.add(k);
+      }
+    const insideKey = [...inside].sort((x, y) => x - y).join(',');
+    if (insideKey !== lastInside) {
+      lastInside = insideKey;
+      data.inside = insideKey ? insideKey.split(',').map(Number) : [];
+    }
+    if (revision !== damage.revision || blasts !== b.stats.explosions) {
+      blasts = b.stats.explosions;
+      revision = damage.revision;
+      data.scars = damage.scars.map(s => [s.x, s.z, s.a, s.size, s.broken]);
+      data.ruins = b.covers
+        .filter(f => f.type === 'building' && f.collapsed)
+        .map(f => [f.x, f.z, f.a || 0, f.hw, f.hd]);
+      // Each roof: 0 gone (collapsed), 1 whole, 2 open to the sky (the Lab's 52%); and its damage, which
+      // the painter's copy has too once the impacts reach it (the game paints the roof again).
+      data.roofs = houses.map(f => [f.collapsed ? 0 : f.exposed ? 2 : 1, f.damageVersion || 0]);
+    }
+    {
+      const parts = hudLine(played, !!m);
+      data.line = HUD_KEYS.map(k => parts[k] || ['', '', '']).map((p, i) => [HUD_KEYS[i], ...p]);
+    }
+    if (played) {
+      const weapon = played.weapon || played.sidearm,
+        pv = ctl.view(),
+        st = ctl.state();
+      data.hud = {
+        id: played.id,
+        weapon: weapon ? weapon.label : 'Medic',
+        ammo: played.ammo || 0,
+        hp: played.hp,
+        grenades: rt.f.grenades[played.idx],
+        stamina: Math.round(100 * played.stamina),
+        stance: played.stance,
+        down: !played.alive ? 'dead' : played.downed ? 'down' : '',
+        ready: st && st.grenade ? 1 : 0,
+        elev: st && st.elev ? st.elev : 0
+      };
+      // The player view: how far it reaches and the steady looks (lab.js playerCamera), the grenade's mark.
+      if (pv)
+        data.pv = {
+          ahead: pv.ahead,
+          long: !!pv.long,
+          close: !!pv.close,
+          grenade: pv.grenade,
+          kind: weapon && !played.sidearm ? weapon.kind : played.sidearm ? 'pistol' : 'rifle'
+        };
+    }
+    const t = ctl.toast();
+    if (t) data.toast = t;
+    // The Lab's sound (audio.js on sound.js's host): input.sound {at, on, manifest, loaded, ended, x, z, alt}.
+    if (input.sound) data.sound = hear(input.sound);
+    if (input.views > 0) {
+      data.views = [];
+      // The fog shade (input.fog: how far the screen reaches from his eye, metres) at the middle and last
+      // moments; the game draws the nearer one (lab.js draws it from his eye every frame).
+      for (let k = 0; k <= input.views; k++)
+        data.views.push(
+          view(k / input.views, known, (k === input.views || 2 * k === input.views) && input.fog)
+        );
+    }
+    return data;
+  }
+  /* The ground, painted by the Lab's own painter (terrain-art.js tiles(): its overview and paintTile),
+     for the game's tile cache. q: {layer: 'ground' or 'over', and either overview: px a metre, or L (px a
+     metre, a power of two), tx, tz (the 512 px tile's column and row from the map's lower left)}; or
+     impacts: the battle's impacts since the last (frame.impacts), replayed first. Natively the pixels go to
+     braid_ext (canvas_ext.cpp) and this returns their size and the art's revision ({w, h, rev}); in the
+     browser, the same with the PNG as a data URL (url). Returns {need: [sheet names]} while the Normandy
+     sheets it uses are still loading (natively the game gives them: braid_sim.image), so a tile is only
+     painted when its art is all there, as the Lab's tiles are once they settle; and {} for impacts alone.
+     rev: climate.js's material revision; the Lab paints its tiles again when it moves, and so does the game. */
+  const TILE = 512;
+  /* In the browser, q.blob: the PNG made off the page's thread (canvas.toBlob) and handed over as a blob:
+     URL the game fetches (ground.lua), rather than a data URL decoded in Lua; {blob: id} now, and blobs()
+     gives the [id, url]s made since (url '' when the browser could not). */
+  let blobWanted = false,
+    blobCount = 0;
+  const blobsMade = [];
+  function blobs() {
+    return JSON.stringify(blobsMade.splice(0));
+  }
+  function paint(json) {
+    const q = JSON.parse(json),
+      Art = globalThis.BraidTerrainArt,
+      T = b.terrain,
+      size = T.size;
+    blobWanted = !!q.blob;
+    if (q.impacts) for (const i of q.impacts) T.impact(i[0], i[1], i[2]);
+    if (!q.overview && !q.L && q.roof == null && !q.art && !q.water) return '{}';
+    if (__host.poll) __host.poll();
+    const climate = globalThis.BraidClimate,
+      wait = () => JSON.stringify({ need: __host.needs ? __host.needs() : [] });
+    if (q.art) return artSheet(q.art, wait);
+    if (q.water) return waterMaterial(q.water, wait);
+    if (!Art || !Art.furnished || !__host.ready()) return wait();
+    const c = document.createElement('canvas');
+    let xy, L, region;
+    if (q.roof != null) {
+      // One house's roof, in its own frame (the game turns and places it), q.L px a metre.
+      const B = houses[q.roof],
+        hw = (B.hw + 0.45) * q.L,
+        hd = (B.hd + 0.45) * q.L;
+      const cw = Math.max(1, Math.ceil(2 * hw)),
+        ch = Math.max(1, Math.ceil(2 * hd)),
+        pot = n => 2 ** Math.ceil(Math.log2(n));
+      // q.pot: a power of two a side, the roof stretched to it (the game places it by its house's size).
+      c.width = q.pot ? pot(cw) : cw;
+      c.height = q.pot ? pot(ch) : ch;
+      const g = c.getContext('2d');
+      g.translate(c.width / 2, c.height / 2);
+      if (q.pot) g.scale(c.width / cw, c.height / ch);
+      if (!Art.roof(g, B, hw, hd)) plainRoof(g, B, hw, hd, q.L);
+      return finish(c);
+    }
+    if (q.overview) {
+      L = q.overview;
+      c.width = c.height = q.px || Math.ceil(size * L); // q.px: a power of two (ground.lua)
+      xy = (x, z) => [x * L, (size - z) * L];
+      region = { x0: 0, x1: size, z0: 0, z1: size };
+    } else {
+      L = q.L;
+      const span = TILE / L,
+        ox = q.tx * span,
+        top = (q.tz + 1) * span;
+      c.width = c.height = TILE;
+      xy = (x, z) => [(x - ox) * L, (top - z) * L];
+      region = { x0: ox, x1: ox + span, z0: top - span, z1: top };
+    }
+    const g = c.getContext('2d');
+    if (q.layer === 'tops') {
+      tops(g, xy, L, region);
+      return finish(c);
+    }
+    Art.paintRegion(g, xy, L, region, T.features, T.roads, c.width, c.height, q.layer, T.scenery);
+    /* lab.js draws its scenery (climate.js: a watercourse's banks, bridges and quays, a town's streets and
+       harbour) over the ground tiles and under the 'over' ones, each frame; here it goes into the ground
+       tile, still (its rain rings and moving boats at time 0). */
+    if (q.layer === 'ground' && climate) {
+      const view = { x0: region.x0, z1: region.z1, ppm: L, w: c.width, h: c.height, dpr: 1 };
+      // The game's own moving water shows through a hole (water.lua): in the overview half a metre wider, for
+      // its coarse edge not to show beside a tile's.
+      if (q.cut) view.cut = q.overview ? 1.5 : 1;
+      if (T.watercourse) climate.course(g, xy, view, T, 0);
+      climate.district(g, xy, view, T, 0);
+    }
+    return finish(c);
+  }
+  /* A sprite sheet the battle's scenery draws (fx.js artCanvasHost: its name, and a grade by climate.js's own
+     seasonalProps or foliage), whole, for the game's texture of it. */
+  const artSources = new Map();
+  function artSheet(a, wait) {
+    let img = artSources.get(a.name);
+    if (!img) {
+      img = new Image();
+      img.src = 'sprites/terrain/' + a.name + '.webp?v=1';
+      artSources.set(a.name, img);
+    }
+    if (!img.complete || !__host.ready()) return wait();
+    const climate = globalThis.BraidClimate;
+    let src = img;
+    if (climate && a.grade === 'seasonal') src = climate.seasonalProps(img, a.args[0]);
+    else if (climate && a.grade === 'foliage') src = climate.foliage(img, a.args[0], a.args[1]);
+    // At most a.size a side (fx.lua's slot in its shared texture), its shape kept.
+    const k = Math.min(1, (a.size || Infinity) / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.naturalWidth * k));
+    c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    return finish(c);
+  }
+  /* One of climate.js's water materials (a.k its number) with its mips, for the moving water's textures
+     (water.lua): 512 px at the left, and beside it 256 over 128 over 64 and so on, each halved from the last. */
+  function waterMaterial(a, wait) {
+    const image = BraidClimate.waterTexture(a.k);
+    if (!image || !__host.ready()) return wait();
+    const c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 512;
+    const g = c.getContext('2d');
+    let from = image;
+    for (let size = 512; size >= 1; size /= 2) {
+      const mip = document.createElement('canvas');
+      mip.width = mip.height = size;
+      mip.getContext('2d').drawImage(from, 0, 0, size, size);
+      if (from !== image && from.release) from.release();
+      g.drawImage(mip, size === 512 ? 0 : 512, size === 512 ? 0 : 512 - 2 * size);
+      from = mip;
+    }
+    if (from.release) from.release();
+    return finish(c);
+  }
+  /* What moves on the ground (water.lua), in metres: the water's banks a quarter metre apart (x from 0), its
+     piers, the rain rings [x, z, radius, turn, phase, rate] and the mooring ropes' posts. */
+  const RINGS_PPM = 10; // close enough that climate.js draws every ring
+  function movingWater() {
+    const T = b.terrain,
+      climate = globalThis.BraidClimate,
+      w = T.watercourse;
+    if (!climate || !climate.enabled) return null;
+    const r3 = v => Math.round(v * 1000) / 1000,
+      raining = ['rain', 'storm'].includes(climate.options.weather) && !climate.still,
+      out = { rings: [], ropes: [], rain: raining };
+    if (w) {
+      const north = [],
+        south = [];
+      for (let x = 0; x <= T.size; x += 0.25) {
+        north.push(r3(w.north(x)));
+        south.push(w.sea ? -1 : r3(w.south(x)));
+      }
+      Object.assign(out, {
+        sea: w.sea,
+        deep: w.deepEdge,
+        north,
+        south,
+        piers: w.piers.map(p => [p.x, p.hw])
+      });
+    }
+    // The menu's water, on a map without its own (climate.js shore): north of it.
+    else if (climate.options.water !== 'inland')
+      out.shore = {
+        river: climate.options.water === 'river',
+        winter: climate.options.season === 'winter',
+        size: T.size
+      };
+    if (T.scenery && T.scenery.posts) out.ropes = T.scenery.posts;
+    if (T.scenery && raining) {
+      const view = {
+          x0: 0,
+          z1: T.size,
+          w: T.size * RINGS_PPM,
+          h: T.size * RINGS_PPM,
+          ppm: RINGS_PPM,
+          dpr: 1
+        },
+        at = t => climate.moving(turning(), view, T, t);
+      const first = at(0),
+        later = at(0.1);
+      out.rings = first.map((r, i) => [...r.map(r3), r3(((later[i][4] - r[4] + 1) % 1) * 10)]);
+    }
+    return w || out.shore || out.rings.length || out.ropes.length ? out : null;
+  }
+  // A canvas that draws nothing but keeps the transform, for the places of what climate.js would draw.
+  function turning() {
+    let m = [1, 0, 0, 1, 0, 0];
+    const kept = [],
+      by = (a, b2, c, d, e, f) =>
+        (m = [
+          m[0] * a + m[2] * b2,
+          m[1] * a + m[3] * b2,
+          m[0] * c + m[2] * d,
+          m[1] * c + m[3] * d,
+          m[0] * e + m[2] * f + m[4],
+          m[1] * e + m[3] * f + m[5]
+        ]);
+    const own = {
+      painters: undefined,
+      save: () => kept.push(m),
+      restore: () => (m = kept.pop() || m),
+      translate: (x, y) => by(1, 0, 0, 1, x, y),
+      scale: (x, y) => by(x, 0, 0, y, 0, 0),
+      rotate: a => by(Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), 0, 0),
+      transform: by,
+      // x, z (north), radius, turn (as the map's: anticlockwise), phase.
+      place: (x, y, radius, phase) => {
+        const k = Math.hypot(m[0], m[1]) / RINGS_PPM;
+        return [
+          (m[0] * x + m[2] * y + m[4]) / RINGS_PPM,
+          -(m[1] * x + m[3] * y + m[5]) / RINGS_PPM,
+          radius * k,
+          -Math.atan2(m[1], m[0]) - 0.12,
+          phase
+        ];
+      }
+    };
+    return new Proxy(own, { get: (t, k) => (k in t ? t[k] : NOTHING), set: () => true });
+  }
+  // The painted canvas to the game, or wait for a picture first asked for while painting (the Lab loads
+  // some only when one is drawn): painted again then.
+  function finish(c) {
+    const climate = globalThis.BraidClimate;
+    if (!__host.ready()) {
+      if (c.release) c.release();
+      return JSON.stringify({ need: __host.needs ? __host.needs() : [] });
+    }
+    const out = { w: c.width, h: c.height, rev: (climate && climate.materialRevision()) || 0 };
+    if (typeof __cv !== 'undefined') {
+      __cv.output(c.__id);
+      c.release();
+    } else if (blobWanted && c.toBlob) {
+      const id = ++blobCount;
+      out.blob = id;
+      c.toBlob(b => blobsMade.push([id, b ? URL.createObjectURL(b) : '']), 'image/png');
+    } else if (c.convertToBlob) {
+      // In a worker of the page's (page-paint.js): the PNG itself, for the page to make its URL.
+      const id = ++blobCount;
+      out.blob = id;
+      c.convertToBlob({ type: 'image/png' }).then(
+        b => tick.made(id, b),
+        () => tick.made(id, null)
+      );
+    } else out.url = c.toDataURL('image/png');
+    return JSON.stringify(out);
+  }
+
+  /* lab.js drawBuildingTops, drawn over the men and the fog shade: the parts that stay put (garden and
+     ruin walls' masonry, window sills, door lintels) as the game's 'tops' tiles, each roof on its own (the
+     game fades one while anyone is inside, as the Lab does). Ported from lab.js (rectPath, its fallbacks)
+     onto the tile's canvas: xy and L for the Lab's xy and scale. */
+  const houses = b.terrain.features.filter(f => f.type === 'building'),
+    houseIndex = new Map(houses.map((f, i) => [f, i]));
+  function tops(g, xy, L, region) {
+    const urban = b.terrain.scenery && b.terrain.scenery.urban,
+      Art = globalThis.BraidTerrainArt;
+    function rectPath(f, grow) {
+      const p = xy(f.x, f.z);
+      g.save();
+      g.translate(p[0], p[1]);
+      g.rotate(-(f.a || 0));
+      return { hw: (f.hw + (grow || 0)) * L, hd: (f.hd + (grow || 0)) * L };
+    }
+    const blds = [];
+    for (const f of b.terrain.features) {
+      if (L < 8 && urban && f.type !== 'building') continue;
+      if (f.hw != null) {
+        const reach = f.hw + f.hd + 2;
+        if (
+          f.x + reach < region.x0 ||
+          f.x - reach > region.x1 ||
+          f.z - reach > region.z1 ||
+          f.z + reach < region.z0
+        )
+          continue;
+      }
+      if (f.type === 'bwall') {
+        const r = rectPath(f);
+        if (Art.masonry(g, f, r.hw, r.hd)) {
+          g.restore();
+          continue;
+        }
+        g.fillStyle = '#6b5547';
+        g.fillRect(-r.hw, -r.hd, r.hw * 2, r.hd * 2);
+        g.fillStyle = '#b39f8a';
+        g.fillRect(-r.hw, -r.hd, r.hw * 2, r.hd * 0.8);
+        g.strokeStyle = '#2b2018';
+        g.lineWidth = 1.5;
+        g.strokeRect(-r.hw, -r.hd, r.hw * 2, r.hd * 2);
+        g.restore();
+      } else if (f.type === 'sill') {
+        const r = rectPath(f);
+        g.fillStyle = '#8f8572';
+        g.fillRect(-r.hw, -r.hd, r.hw * 2, r.hd * 2);
+        g.fillStyle = 'rgba(150,180,195,.8)';
+        g.fillRect(-r.hw + 1.5, -Math.max(0.6, r.hd * 0.22), r.hw * 2 - 3, Math.max(1.2, r.hd * 0.44));
+        g.strokeStyle = '#3b2c20';
+        g.lineWidth = 1.2;
+        g.strokeRect(-r.hw, -r.hd, r.hw * 2, r.hd * 2);
+        g.restore();
+      } else if (f.type === 'building') blds.push(f);
+    }
+    for (const B of blds)
+      for (const d of B.doors || []) {
+        if (d.broken || d.breach) continue;
+        const l = rectPath({ x: d.x, z: d.z, hw: 1.7, hd: 0.55, a: B.a || 0 });
+        g.fillStyle = '#4b3826';
+        g.fillRect(-l.hw, -l.hd, l.hw * 2, l.hd * 2);
+        g.strokeStyle = '#21160d';
+        g.lineWidth = 1;
+        g.strokeRect(-l.hw, -l.hd, l.hw * 2, l.hd * 2);
+        g.restore();
+      }
+  }
+  // lab.js drawBuildingTops' roof when terrain-art has none for it: two pitches, tile courses, a ridge.
+  function plainRoof(g, B, hw, hd, scale) {
+    const shed = B.hw * B.hd < 50;
+    g.fillStyle = shed ? '#5d5c55' : '#7b4433';
+    g.fillRect(-hw, -hd, hw * 2, hd * 2);
+    const along = hw >= hd;
+    g.fillStyle = shed ? 'rgba(255,255,255,.07)' : 'rgba(255,220,190,.08)';
+    if (along) g.fillRect(-hw, -hd, hw * 2, hd);
+    else g.fillRect(-hw, -hd, hw, hd * 2);
+    g.strokeStyle = shed ? 'rgba(30,30,28,.45)' : 'rgba(60,25,18,.5)';
+    g.lineWidth = 1;
+    const step = Math.max(2.5, 0.8 * scale);
+    g.beginPath();
+    if (along)
+      for (let y = -hd + step; y < hd; y += step) {
+        g.moveTo(-hw, y);
+        g.lineTo(hw, y);
+      }
+    else
+      for (let x = -hw + step; x < hw; x += step) {
+        g.moveTo(x, -hd);
+        g.lineTo(x, hd);
+      }
+    g.stroke();
+    g.strokeStyle = shed ? '#3a3a35' : '#4a2419';
+    g.lineWidth = Math.max(1.5, 0.25 * scale);
+    g.beginPath();
+    if (along) {
+      g.moveTo(-hw, 0);
+      g.lineTo(hw, 0);
+    } else {
+      g.moveTo(0, -hd);
+      g.lineTo(0, hd);
+    }
+    g.stroke();
+    g.lineWidth = 1.5;
+    g.strokeRect(-hw, -hd, hw * 2, hd * 2);
+  }
+  function tick(json) {
+    const input = JSON.parse(json),
+      t0 = input.perf ? Date.now() : 0;
+    if (!input.peek && !b.ended) {
+      if (input.pl) ctl.step(input.pl, b.dt);
+      b.step();
+    }
+    const t1 = input.perf ? Date.now() : 0;
+    const data = frame(input);
+    // The first look at a new battle: what the game needs to know about it (its map's size, who is who).
+    if (input.peek)
+      data.setup = {
+        scenario: options.scenario,
+        seed: options.seed,
+        size: b.size,
+        sides: units.map(u => u.side),
+        // Each house (lab.js drawBuildingTops' roofs): centre, turn and the roof's half sizes, metres.
+        houses: houses.map(f => [f.x, f.z, f.a || 0, f.hw + 0.45, f.hd + 0.45]),
+        // climate.js's choices for this battle (the sky's passes in the game: fx.lua, the render's finish).
+        climate:
+          typeof BraidClimate !== 'undefined' && BraidClimate && BraidClimate.enabled
+            ? Object.assign({ still: !!BraidClimate.still }, BraidClimate.options)
+            : null,
+        // What moves on the ground (water.lua).
+        water: movingWater(),
+        // lab.js's warps (drawSpotted, drawBlastWarp): the game's screen pass draws them (views' w).
+        warp: {
+          max: MEM.WARP_MAX,
+          rings: MEM.SPOT_RINGS,
+          bulge: MEM.SPOT_BULGE,
+          ripple: MEM.SPOT_RIPPLE,
+          band: MEM.BLAST_BAND
+        }
+      };
+    if (!input.perf) return JSON.stringify(data);
+    /* ?perf=1 (perf.lua): this tick's own ms in its runtime: the step, its frame and views, and their text
+       (measured on the text without them, then added at its end). */
+    const t2 = Date.now(),
+      text = JSON.stringify(data);
+    return text.slice(0, -1) + ',"ms":[' + (t1 - t0) + ',' + (t2 - t1) + ',' + (Date.now() - t2) + ']}';
+  }
+  tick.paint = paint;
+  tick.blobs = blobs;
+  return tick;
+}

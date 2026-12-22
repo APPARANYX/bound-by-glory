@@ -1,0 +1,162 @@
+// Offline, single-seed equivalence. Exercise actual grenade geometry, AI
+// control, commands, shot accounting, release and fog in the exported code.
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const { spawnSync } = require('node:child_process');
+const { bundle, roleBooks } = require('./live.cjs');
+const { createBattle } = require('../../braid/world.js');
+// The game's battle: the Lab's options (lab.js makeBattle) with destruction on, as export.cjs installs it.
+const opts = {
+  ...require('./export.cjs').labOptions(),
+  scenario: 'trench',
+  seed: 7,
+  squads: 2,
+  enemySquads: 2,
+  perSquad: 8,
+  destruction: true,
+  trueFlight: true
+};
+const source = createBattle(opts);
+// Every baked clip, as the exporter lists them, so the draw lists can be checked against the atlases.
+const atlases = {},
+  sheets = [];
+for (const book of roleBooks) {
+  atlases[book] = require('../../braid/sprites/' + book + '/atlas.json');
+  for (const side of ['us', 'ge'])
+    for (const c of Object.values(atlases[book].factions[side].clips))
+      sheets.push({ book, file: c.file, clip: c });
+}
+const script = bundle(opts, { sheets, atlases });
+const tick = vm.runInNewContext(script)('{}');
+const men = source.bodyList();
+// The source side runs the same player controls (player.js, BraidRunGesture) on the source battle.
+const ctx = { BraidRunGesture: require('../../braid/run-gesture.js'), Math };
+vm.runInNewContext(require('node:fs').readFileSync(require.resolve('./player.js'), 'utf8'), ctx);
+const sourcePlayer = ctx.createPlayer(source);
+// Played: take the first man, turn toward the enemy, ready a grenade and throw it, fire, crouch, walk, exit.
+function controlsAt(i) {
+  const pl = { now: i * 100 };
+  if (i === 0) Object.assign(pl, { next: true, id: men[0].id });
+  if (i === 2) pl.grenade = true;
+  if (i >= 1 && i <= 4) pl.turn = 0.12;
+  if (i === 4) pl.firing = true;
+  if (i >= 8 && i <= 14) pl.firing = true;
+  if (i === 20) pl.crouch = true;
+  if (i >= 22 && i <= 40) pl.mz = 1;
+  if (i === 65) pl.exit = true;
+  return pl;
+}
+const controls = [],
+  snapshots = [];
+let thrown = false;
+const drawn = new Set();
+let fogTriangles = 0;
+for (let i = 0; i < 120; i++) {
+  const input = { pl: controlsAt(i), views: i % 10 ? 0 : 2, fog: i % 10 ? 0 : 120 };
+  controls.push(input);
+  sourcePlayer.step(JSON.parse(JSON.stringify(input.pl)), source.dt);
+  source.step();
+  const f = JSON.parse(tick(JSON.stringify(input)));
+  snapshots.push(f);
+  assert.equal(f.time, source.time);
+  assert.equal(f.shots, source.stats.shots);
+  assert.equal(f.revision, source.terrain.damage.revision);
+  if (f.thrown) thrown = true;
+  if (i === 0) assert.equal(f.player, 1);
+  if (i === 70) assert.equal(f.player, 0);
+  // The draw lists: every man drawn has a baked sheet and a frame inside it (atlas.js picks both).
+  if (input.views) {
+    assert.equal(f.views.length, 3);
+    for (const [k, v] of f.views.entries()) {
+      if (i < 65) assert.ok(v.c && v.c.length === 4, 'camera on the played man');
+      // The fog shade at the middle and last moments while he is played: fans of finite metres.
+      if (i < 65 && k > 0) {
+        assert.ok(v.f && v.f.p.length % 6 === 0 && v.f.t.length % 9 === 0, 'fog shade tick ' + i);
+        assert.ok([...v.f.p, ...v.f.t].every(Number.isFinite));
+        fogTriangles += v.f.p.length / 6 + v.f.t.length / 9;
+      } else assert.equal(v.f, null);
+      for (const e of v.m) {
+        const sh = sheets[e[4] - 1];
+        assert.ok(sh, 'no sheet for man ' + e[0] + ' tick ' + i);
+        assert.ok(Number.isInteger(e[5]) && e[5] >= 0 && e[5] < sh.clip.frames, 'frame out of range');
+        assert.equal(sh.book, roleBooks[men[e[0] - 1].role]);
+        assert.ok(sh.file.startsWith(['us', 'ge'][men[e[0] - 1].side] + '/'));
+        drawn.add(sh.file.split('/')[1].replace('.webp', ''));
+      }
+    }
+    delete f.views;
+  }
+  for (const [j, m] of f.men.entries()) {
+    const u = men[j];
+    if (!m) {
+      // Hidden only while played: an enemy he does not see, or a friend beyond 45 m he does not see.
+      const me = men[f.player - 1];
+      assert.ok(
+        f.player && (u.side !== me.side || Math.hypot(u.x - me.x, u.z - me.z) >= 45),
+        'hidden ' + u.id
+      );
+      continue;
+    }
+    assert.deepEqual([m[0], m[1], m[2], m[3], m[9], m[10]], [u.x, u.z, u.heading, u.stance, u.hp, u.ammo]);
+  }
+}
+assert.ok(thrown, 'the played man threw his grenade');
+assert.ok(
+  snapshots.slice(1, 60).some(f => f.men.some(m => m === false)),
+  'fog hid an enemy'
+);
+assert.ok(source.stats.grenadesThrown > 0, 'a grenade thrown');
+assert.ok(source.stats.shots > 0 && source.stats.explosions > 0);
+assert.ok(drawn.size >= 4 && drawn.has('aim'), 'clips drawn: ' + [...drawn]);
+assert.ok(fogTriangles > 0, 'the fog shade has shapes');
+console.log('Fog shade:', fogTriangles, 'triangles over the played ticks');
+console.log('Draw lists: every man on a baked sheet, clips', [...drawn].sort().join(' '));
+console.log(
+  'Source vs exported JS: 120 matching ticks,',
+  source.stats.shots,
+  'AI shots,',
+  source.stats.explosions,
+  'explosions, revision',
+  source.terrain.damage.revision
+);
+if (process.env.QJS) {
+  const stdin =
+    'const tick=(' +
+    script +
+    ')("{}"); for(const input of ' +
+    JSON.stringify(controls) +
+    ') print(tick(JSON.stringify(input)))';
+  const fs = require('node:fs'),
+    path = require('node:path');
+  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'braid-js-'));
+  let run;
+  try {
+    const file = path.join(tmp, 'trace.js');
+    fs.writeFileSync(file, stdin);
+    run = spawnSync(process.env.QJS, [file], { encoding: 'utf8', maxBuffer: 4e6 });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  if (run.error) throw run.error;
+  assert.equal(run.status, 0, run.stderr);
+  const actual = run.stdout
+    .trim()
+    .split('\n')
+    .map(x => JSON.parse(x));
+  assert.equal(actual.length, 120);
+  let error = 0;
+  for (const [i, f] of actual.entries()) {
+    const ref = snapshots[i];
+    for (const key of ['time', 'player', 'shots', 'explosions', 'revision', 'thrown'])
+      assert.equal(f[key], ref[key], key + ' tick ' + i);
+    for (const [j, m] of f.men.entries()) {
+      const expected = ref.men[j];
+      assert.equal(!!m, !!expected);
+      if (!m) continue;
+      for (const k of [0, 1, 2, 9, 10]) error = Math.max(error, Math.abs(m[k] - expected[k]));
+      assert.equal(m[3], expected[3]);
+    }
+  }
+  assert.ok(error < 1e-6, 'max error ' + error);
+  console.log('QuickJS vs exported JS: 120 ticks, max error', error);
+}

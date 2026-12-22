@@ -1,0 +1,752 @@
+-- The live BRAID battle in Defold. The bundle (data/battle.js: the Lab's world, tactics, atlas.js and the
+-- player controls ported from mobile.js) owns everything that happens and what is drawn; this script feeds
+-- it input, keeps the clock and puts its draw lists on the screen with the Lab's cameras.
+local s = require "state"
+local actors = require "actors"
+local ground = require "ground"
+local fxl = require "fx"
+local water = require "water"
+local snd = require "listen" -- (not "sound": the engine's own module has that name)
+local perf = require "perf"
+-- Render moments the bundle prepares per tick (one a frame at 60 Hz); ?views=2 or 4 (braid.views): fewer,
+-- to measure what they cost (an even number: the fog shade is the middle and last moments').
+local VIEWS = 6
+local TICK = 0.1
+-- ?quickLook=0 (braid.quickLook=0): the player view turns with the mouse and the right stick only once the
+-- battle has (a tick or two later), as before. On, the view turns at once by the turn the battle has been
+-- given but not yet shown (lab.js PLAYER_ADS_SENSITIVITY while steadying), at most player.js TURN_LEAD.
+local QUICK_LOOK
+-- ?fxPack=0 (braid.fxPack=0): the effects' flat colour with its u, v in every vertex, as before (fx.js pack).
+local FX_PACK
+-- ?fxTraces=0 (braid.fxTraces=0): the footprints drawn and sent every tick, as before (fx.js keptTraces).
+local FX_TRACES
+-- ?fxBreeze=0 (braid.fxBreeze=0): the crowns redrawn and sent every tick as they sway, as before (fx.js
+-- keptCrowns, fx/breeze.vp).
+local FX_BREEZE
+-- ?fxWoods=0 (braid.fxWoods=0): the woodland floor redrawn and sent every tick, as before (fx.js keptWoods).
+local FX_WOODS
+-- ?fxLitter=0 (braid.fxLitter=0): the woodland's litter as a grid of triangles, not a quad feathered by
+-- fx/breeze.fp.
+local FX_LITTER
+-- ?fxFade=0 (braid.fxFade=0): footprints rebuilt every tick to fade them, not faded by fx/breeze.vp.
+local FX_FADE
+-- ?fxSame=0 (braid.fxSame=0): effect layers that did not change are sent and made again every tick.
+local FX_SAME
+local LOOK_RATE, ADS_SENSITIVITY, TURN_LEAD = 2.2, 0.18, 0.5
+-- lab.js playerCamera: he stands 80% of the way down the view, facing up; the view reaches `ahead` metres.
+local FPS_ANCHOR = 0.8
+local ADS_SCALE = {rifle = .72, lmg = .74, carbine = .8, smg = .88, pistol = .94}
+local LB_AHEAD, LT_BASE_M = 35, 90
+-- mobile.js: rad of turn per pixel of mouse, m of grenade range per pixel.
+local LOOK_X, RANGE_Y = 0.0022, 0.06
+local SIZE = 1024
+local function clamp(x, a, b) return math.min(b, math.max(a, x)) end
+
+-- Native: the QuickJS worker runs a tick while the game draws the last one (submit now, collect at the next
+-- tick). HTML5: a Web Worker of the page runs the same bundle (start_web), so the page's frame never waits on
+-- the battle; ?webWorker=0 (braid.webWorker=0) runs it on the page at once instead, as before.
+local WEB_WORKER -- set in init
+local function submit(self, request)
+    request.views = VIEWS
+    request.perf = perf.on or nil
+    self.sent_at = perf.now()
+    local raw = json.encode(request)
+    if braid_sim then braid_sim.submit(raw)
+    elseif WEB_WORKER then html5.run("window.__braidW.postMessage({r:" .. json.encode(raw) .. "});void 0")
+    else self.ready = html5.run("window.__braid(" .. json.encode(raw) .. ")") end
+end
+-- Whether the tick asked for is back (natively collect waits for it instead).
+local function arrived(self)
+    if braid_sim or self.ready then return true end
+    local out = html5.run("window.__braidTake()")
+    if out:sub(1, 6) == "ERROR:" then error("BRAID worker: " .. out:sub(7)) end
+    if out ~= "" then
+        self.ready = out
+        perf.add("turn", self.sent_at)
+    end
+    return self.ready ~= nil
+end
+local function collect(self, block)
+    local raw
+    local t0 = perf.now()
+    if braid_sim then raw = block and braid_sim.wait() or braid_sim.poll()
+    else
+        arrived(self)
+        raw, self.ready = self.ready, nil
+    end
+    if not raw then return nil end
+    perf.add("wait", t0)
+    local t1 = perf.now()
+    local f = json.decode(raw)
+    if perf.on then
+        perf.add("decode", t1)
+        perf.add("kb", nil, #raw / 1024)
+        if f.ms then
+            perf.add("sim", nil, f.ms[1])
+            perf.add("views", nil, f.ms[2])
+            perf.add("json", nil, f.ms[3])
+        end
+    end
+    return f
+end
+-- The page's worker: the bundle's factory (as the page defined it) in a Worker of its own, on this battle's
+-- options; its ticks come back in order, one in flight at a time (tick and advance below).
+local function start_web(opts)
+    html5.run([[(function(o){
+  if (window.__braidW) window.__braidW.terminate();
+  window.__braidOut = []; window.__braidErr = null;
+  const code = 'const __f=(' + window.__braid_factory.toString() + ');let t;onmessage=e=>{const d=e.data;' +
+    'if(d.o!==undefined)t=__f(d.o);else postMessage(t(d.r));};';
+  const url = URL.createObjectURL(new Blob([code], {type: 'text/javascript'}));
+  const w = new Worker(url);
+  URL.revokeObjectURL(url);
+  w.onmessage = e => window.__braidOut.push(e.data);
+  w.onerror = e => { window.__braidErr = (e.message || 'error') + ' ' + (e.filename || '') + ':' + (e.lineno || 0); };
+  w.postMessage({o: o});
+  window.__braidW = w;
+  window.__braidTake = () => window.__braidErr ? 'ERROR:' + window.__braidErr : (window.__braidOut.shift() || '');
+})(]] .. json.encode(opts) .. ");void 0")
+end
+
+local function clear_input(self)
+    self.edges, self.turn, self.range, self.wheel, self.run_events = {}, 0, 0, 0, {}
+    self.stick_turn = 0
+end
+
+-- The painter's pictures (terrain-art.js's and climate.js's Normandy sheets): natively, each when it first
+-- asks for it (as the Lab's page loads them), and kept for later battles.
+local function give_sheets(names)
+    s.sheets_given = s.sheets_given or {}
+    for _, name in ipairs(names) do
+        if not s.sheets_given[name] then
+            s.sheets_given[name] = true
+            -- The PNG's bytes: braid_ext decodes them on the painter's thread (no stall here).
+            local raw = sys.load_resource("/data/terrain/" .. name .. ".png")
+            if raw then braid_sim.image(name, raw)
+            else
+                -- Not exported: an empty picture, so the painter goes on without it.
+                print("BRAID no terrain sheet " .. name)
+                braid_sim.image(name, 1, 1, string.char(0, 0, 0, 0))
+            end
+        end
+    end
+end
+
+local started
+-- A new battle (the Lab's Restart, or its scenario and seed): options over the exported ones (scenario,
+-- seed and the scenario's forces, as lab.js SCENARIOS gives them).
+local function reset(self, options)
+    options = options or s.options or {}
+    s.options = options
+    local js = assert(sys.load_resource("/data/battle.js"))
+    -- climate.js's detail: the Lab's phone detail on a phone, as its 'auto' gives it there.
+    local opts = {}
+    for k, v in pairs(options) do opts[k] = v end
+    -- The scenery chosen in the battle menu (climate.js's season, light, weather, water, film, life).
+    opts.scenery = {detail = s.mobile and "mobile" or "full"}
+    for k, v in pairs(options.scenery or {}) do opts.scenery[k] = v end
+    opts = json.encode(opts)
+    if braid_sim then braid_sim.start(js, opts)
+    elseif html5 then
+        -- The battle on fx.js's art host; the painter on the page's canvas, a battle of its own (as natively).
+        local paint_opts = json.decode(opts)
+        paint_opts.__paint = true
+        html5.run("window.__braid_factory = " .. js .. ";void 0")
+        -- In a Web Worker of its own (page-paint.js), so the page never waits for the ground to be painted;
+        -- ?paintWorker=0 (or ?webBlob=0, whose data URLs a worker cannot make) paints on the page, as before.
+        local painter = ground.blob and s.flag("paintWorker", true) and sys.load_resource("/data/page-paint.js")
+        local where = painter and html5.run(("(%s)(%s)"):format(painter:gsub("[;%s]+$", ""),
+            json.encode(json.encode(paint_opts))))
+        if where ~= "worker" then
+            html5.run("window.__paint = window.__braid_factory(" .. json.encode(json.encode(paint_opts)) .. ");void 0")
+        end
+        print("BRAID ground painter: " .. (where == "worker" and "worker" or "page"))
+        if WEB_WORKER then start_web(opts)
+        else html5.run("window.__braid = window.__braid_factory(" .. json.encode(opts) .. ");void 0") end
+    else error("Use the native BraidSim extension or build for HTML5") end
+    self.acc = 0
+    self.ready = nil
+    clear_input(self)
+    if self.look then self.look.inflight, self.look.shown = 0, 0 end
+    s.paused, s.zoom, s.cx, s.cy, s.camrot = false, 1, 512, 512, 0
+    submit(self, {peek = true})
+    -- In the browser's worker the first look comes back a frame or more later (update waits for it).
+    self.starting = true
+    if braid_sim or not WEB_WORKER then started(self, collect(self, true)) end
+end
+
+-- The new battle's first look (its setup): the game's state for it.
+started = function(self, frame)
+    self.starting = false
+    s.frame = frame
+    local setup = s.frame.setup
+    s.scenario, s.seed, s.ppm = setup.scenario, setup.seed, SIZE / setup.size
+    s.size, s.climate, s.warp = setup.size, setup.climate, setup.warp
+    s.roster = {}
+    for i, side in ipairs(setup.sides) do s.roster[i] = {side = side} end
+    ground.reset(setup.size, s.ppm)
+    water.reset(setup.water, setup.climate)
+    ground.frame(s.frame)
+    -- The export's baked map shows its own battle until the painted one comes; any other, nothing.
+    s.ground_shown = not (setup.scenario == s.exported.scenario and setup.seed == s.exported.seed)
+    msg.post("map#ground", s.ground_shown and "disable" or "enable")
+    s.scars, s.ruins = s.frame.scars or {}, s.frame.ruins or {}
+    s.toast, s.toast_until = nil, 0
+    s.fog_before = nil
+    snd.reset()
+    fxl.reset()
+    fxl.tick(nil)
+    self.inflight = false
+    if self.initial == nil then self.initial = s.frame.men[1][1] end -- before play: nobody is hidden
+    print("BRAID LIVE", s.scenario, s.seed, #s.roster)
+end
+
+local function now_ms() return socket.gettime() * 1000 end
+
+function init(self)
+    WEB_WORKER = s.flag("webWorker", true)
+    QUICK_LOOK = s.flag("quickLook", true)
+    FX_PACK = s.flag("fxPack", true)
+    FX_TRACES = s.flag("fxTraces", true)
+    FX_BREEZE = s.flag("fxBreeze", true)
+    FX_WOODS = s.flag("fxWoods", true)
+    FX_LITTER = s.flag("fxLitter", true)
+    FX_FADE = s.flag("fxFade", true)
+    FX_SAME = s.flag("fxSame", true)
+    perf.init(s.flag("perf", false))
+    local views = tonumber(s.option("views"))
+    if views == 2 or views == 4 then VIEWS = views end
+    -- The turn given to the battle and not yet drawn (quickLook): radians in the tick on its way, and in
+    -- the tick being drawn (shown over it as it is drawn).
+    self.look = {inflight = 0, shown = 0}
+    s.fx_on = s.flag("fx", true)
+    self.keys, self.pad, self.pointers = {}, {}, {}
+    s.mobile = sys.get_sys_info().system_name == "Android" or sys.get_sys_info().system_name == "iPhone OS"
+    s.touch = {mx = 0, mz = 0}
+    msg.post(".", "acquire_input_focus")
+    msg.post("@render:", "use_fixed_fit_projection", {near = -1, far = 1})
+    local w = json.decode(sys.load_resource("/data/world.json"))
+    s.exported = {scenario = w.scenario, seed = w.seed}
+    s.scenarios = w.scenarios
+    s.climate_choices = w.climate
+    actors.init(go.get_id(), msg.url("#men"), msg.url("#flashes"), s.mobile)
+    ground.init(go.get_id(), msg.url("#tiles"), msg.url("#tops"), s.mobile)
+    if braid_sim then ground.give = give_sheets end
+    -- The battle's effects (fx.lua) on the fx atlas (live.cjs fxAtlas), premultiplied (fx/fx.fp).
+    local atlas = image.load_buffer(sys.load_resource("/data/fx.png"), {premultiply_alpha = true, flip_vertically = true})
+    local tex = resource.create_texture("/braid/fx_atlas.texturec", {type = graphics.TEXTURE_TYPE_2D,
+        width = atlas.width, height = atlas.height, format = graphics.TEXTURE_FORMAT_RGBA}, atlas.buffer)
+    -- lab.js daylight's light map (export.cjs daylightTile), repeated over the map.
+    local sun = image.load_buffer(sys.load_resource("/data/sun.png"), {premultiply_alpha = true, flip_vertically = true})
+    local sun_tex = resource.create_texture("/braid/sun.texturec", {type = graphics.TEXTURE_TYPE_2D,
+        width = sun.width, height = sun.height, format = graphics.TEXTURE_FORMAT_RGBA}, sun.buffer)
+    local meshes = {}
+    for _, k in ipairs({"v", "u", "n", "g", "e", "b", "f", "p", "s", "m", "w", "a", "t", "d", "x", "k", "y"}) do
+        meshes[k] = msg.url("fx" .. k .. "#mesh")
+    end
+    fxl.init(meshes, tex, sun_tex)
+    ground.art = fxl.art_arrived
+    water.init(msg.url("fxo#mesh"), msg.url("fxr#mesh"), msg.url("fxh#mesh"))
+    -- The Lab's sound (listen.lua), streamed from the site; O turns it off and on (braid.sound=0: off).
+    snd.init(msg.url("#sounds"))
+    s.sound_on = s.flag("sound", true) and sys.get_config_string("braid.smoke", "0") ~= "1"
+    -- braid.scenario / braid.seed (in a browser ?scenario= &seed=): another of the Lab's battles at the start.
+    local start = {}
+    local want, seed = s.option("scenario"), tonumber(s.option("seed")) or w.seed
+    for _, sc in ipairs(w.scenarios or {}) do
+        if sc.id == want then
+            for k, v in pairs(sc.force) do start[k] = v end
+            start.scenario = sc.id
+        end
+    end
+    if start.scenario or seed ~= w.seed then start.seed = seed end
+    -- braid.scenery=light=night,weather=rain: climate.js's choices at the start (checks and screenshots).
+    for k, v in s.option("scenery"):gmatch("(%w+)=(%w+)") do
+        start.scenery = start.scenery or {}
+        start.scenery[k] = v
+    end
+    if start.scenery and not start.seed then start.seed = seed end
+    reset(self, start)
+    self.smoke = sys.get_config_string("braid.smoke", "0") == "1"
+    -- braid.play=1 (?play=1) takes over a US soldier at the start (screenshot and test runs).
+    if s.flag("play", false) then self.edges.next = true end
+    -- braid.man=ID (?man=ID): that soldier instead of a random one (checks and screenshots that must repeat).
+    local man = s.option("man")
+    if man ~= "" then self.edges.next, self.play_id = true, man end
+    -- braid.menu=1: the battle menu open at the start (screenshots).
+    self.menu_at_start = s.flag("menu", false)
+    self.steps = 0
+end
+
+local function mouse_lock(on)
+    if window and window.set_mouse_lock then pcall(window.set_mouse_lock, on) end
+    s.locked = on
+end
+
+-- The battle menu (the Lab's scenario select and seed): hud.gui_script shows it and takes its input.
+local function open_menu(self)
+    if s.locked then mouse_lock(false) end
+    local i = 1
+    for k, sc in ipairs(s.scenarios or {}) do if sc.id == s.scenario then i = k end end
+    local scenery = {}
+    for k, v in pairs(s.options and s.options.scenery or {}) do scenery[k] = v end
+    s.menu, s.help = {i = i, seed = s.seed, at = socket.gettime(), scenery = scenery}, false
+    clear_input(self)
+    self.keys = {}
+end
+
+-- The touch player (mobile.js touchControls): Play, Exit, the move stick and Run. Screen layout in GUI px.
+local STICK = vmath.vector3(84, 84, 0)
+local function touch(self, touches)
+    s.mobile = true
+    for _, t in ipairs(touches) do
+        local role = self.pointers[t.id]
+        if t.pressed then
+            if s.frame.player == 0 and t.x > SIZE - 140 and t.y < 70 then self.edges.next = true
+            elseif s.frame.player == 0 and t.x > SIZE - 170 and t.y > SIZE - 70 then open_menu(self); return
+            elseif s.frame.player > 0 and t.x < 120 and t.y > SIZE - 70 then self.edges.exit = true
+            elseif s.frame.player > 0 and vmath.length(vmath.vector3(t.x, t.y, 0) - STICK) < 80 then role = "stick"
+            elseif s.frame.player > 0 and vmath.length(vmath.vector3(t.x, t.y, 0) - vmath.vector3(SIZE - 68, 76, 0)) < 56 then
+                role = "run"
+                table.insert(self.run_events, {now_ms(), 1})
+                s.touch.run = true
+            elseif s.frame.player == 0 then role = "pan"; self.pan = vmath.vector3(t.x, t.y, 0) end
+            self.pointers[t.id] = role
+        end
+        if role == "stick" then
+            local d = (vmath.vector3(t.x, t.y, 0) - STICK) / 66
+            local l = vmath.length(d)
+            if l > 1 then d = d / l end
+            s.touch.mx = math.abs(d.x) < .12 and 0 or d.x
+            s.touch.mz = math.abs(d.y) < .12 and 0 or d.y
+            if t.released then s.touch.mx, s.touch.mz = 0, 0 end
+        elseif role == "pan" and self.pan and not t.pressed then
+            s.cx = s.cx - (t.x - self.pan.x) / s.zoom
+            s.cy = s.cy - (t.y - self.pan.y) / s.zoom
+            self.pan = vmath.vector3(t.x, t.y, 0)
+        end
+        if t.released then
+            if role == "run" then table.insert(self.run_events, {now_ms(), 0}); s.touch.run = false end
+            self.pointers[t.id] = nil
+        end
+    end
+end
+
+local PRESS = {
+    V = "exit", M = "exit", P = "next", TAB = "next", SPACE = "skip", ENTER = "skip", Z = "prone",
+    C = "crouch", Q = "rollLeft", E = "rollRight", B = "selector", G = "grenade", F = "care",
+    -- the pad (mobile.js padInput)
+    pad_back = "exit", pad_start = "next", pad_b = "crouch", pad_dleft = "rollLeft",
+    pad_dright = "rollRight", pad_y = "selector", pad_rb = "grenade", pad_x = "care"
+}
+local NAMES = {}
+for k in pairs(PRESS) do NAMES[hash(k)] = k end
+for _, k in ipairs({"W", "A", "S", "D", "LSHIFT", "shoot", "steady", "UP", "DOWN", "LEFT", "RIGHT", "H", "R", "N", "ESC",
+    "wheel_up", "wheel_down", "O", "pad_a", "LBRACKET", "RBRACKET", "pad_l3", "pad_lt", "pad_rt", "pad_lb", "pad_dup", "pad_ddown",
+    "ls_left", "ls_right", "ls_up", "ls_down", "rs_left", "rs_right", "rs_up", "rs_down", "touch"}) do NAMES[hash(k)] = k end
+local ANALOG = {ls_left = 1, ls_right = 1, ls_up = 1, ls_down = 1, rs_left = 1, rs_right = 1, rs_up = 1, rs_down = 1,
+    pad_lt = 1, pad_rt = 1}
+
+function on_input(self, id, a)
+    if s.menu or not s.frame then return end
+    if not id then
+        -- Mouse movement: the locked mouse turns him and sets the grenade's range.
+        if s.locked and s.frame.player > 0 then
+            self.turn = self.turn + (a.screen_dx or a.dx or 0)
+            self.range = self.range + (a.screen_dy or a.dy or 0) * RANGE_Y
+        end
+        return
+    end
+    local name = NAMES[id]
+    if not name then return end
+    if name == "touch" then touch(self, a.touch); return true end
+    if ANALOG[name] then self.pad[name] = a.value or 0; self.pad.used = true; return end
+    if name:sub(1, 4) == "pad_" then self.pad.used = true end
+    if a.pressed then
+        self.keys[name] = true
+        if PRESS[name] then self.edges[PRESS[name]] = true end
+        -- A: prone, and the next man at once when his is down (mobile.js padInput: skip = prone = A).
+        if name == "pad_a" then self.edges.skip, self.edges.prone = true, true end
+        if name == "LSHIFT" or name == "pad_l3" then table.insert(self.run_events, {now_ms(), 1}) end
+        if (name == "shoot" or name == "steady") and s.frame.player > 0 and not s.locked then mouse_lock(true) end
+        if name == "wheel_up" then self.wheel = self.wheel + 1 elseif name == "wheel_down" then self.wheel = self.wheel - 1 end
+        if name == "pad_dup" then self.wheel = self.wheel + 1 elseif name == "pad_ddown" then self.wheel = self.wheel - 1 end
+        if name == "H" then s.help = not s.help end
+        if name == "O" then
+            s.sound_on = not s.sound_on
+            s.toast, s.toast_until = s.sound_on and "Sound on" or "Sound off", socket.gettime() + 1.5
+        end
+        if name == "ESC" then
+            if s.locked then mouse_lock(false) else s.paused = not s.paused end
+        end
+        if name == "R" and s.frame.ended then reset(self) end
+        if name == "N" or (name == "pad_y" and s.frame.player == 0) then open_menu(self) end
+    elseif a.released then
+        self.keys[name] = nil
+        if name == "LSHIFT" or name == "pad_l3" then table.insert(self.run_events, {now_ms(), 0}) end
+    end
+end
+
+local function held(self, k) return self.keys[k] and 1 or 0 end
+local function stick(v) -- mobile.js shaped(): a 0.16 dead zone
+    local a = math.abs(v)
+    return a <= .16 and 0 or (v > 0 and 1 or -1) * (a - .16) / (1 - .16)
+end
+
+-- Steadying (player.js: the mouse and stick turn him at PLAYER_ADS_SENSITIVITY then).
+local function steadying(self)
+    local p, k = self.pad, self.keys
+    return k.steady or (p.pad_lt or 0) > .35 or k.pad_lb or false
+end
+
+-- One input frame for player.js (mobile.js deskInput + padInput + touchInput, merged).
+local function player_frame(self)
+    local p, k, e = self.pad, self.keys, self.edges
+    local f = {
+        exit = e.exit, next = e.next, skip = e.skip or false, prone = e.prone or false,
+        crouch = e.crouch, rollLeft = e.rollLeft, rollRight = e.rollRight, selector = e.selector,
+        grenade = e.grenade, care = e.care, reach = self.wheel,
+        viewReach = (k.RBRACKET and 1 or 0) - (k.LBRACKET and 1 or 0),
+        aimIn = k.pad_lb or false,
+        firing = k.shoot or (p.pad_rt or 0) > .35,
+        mx = clamp(held(self, "D") - held(self, "A") + stick((p.ls_right or 0) - (p.ls_left or 0)) + s.touch.mx, -1, 1),
+        mz = clamp(held(self, "W") - held(self, "S") + stick((p.ls_up or 0) - (p.ls_down or 0)) + s.touch.mz, -1, 1),
+        turnRate = clamp(stick((p.rs_right or 0) - (p.rs_left or 0)), -1, 1),
+        turn = self.turn * LOOK_X,
+        rx = stick((p.rs_right or 0) - (p.rs_left or 0)),
+        rz = stick((p.rs_up or 0) - (p.rs_down or 0)),
+        range = self.range,
+        run = self.run_events,
+        now = now_ms(),
+        pad = p.used or false,
+        id = e.next and self.play_id or nil
+    }
+    f.aiming = k.steady or (p.pad_lt or 0) > .35 or f.aimIn
+    return f
+end
+
+-- The window in logical px (the fixed-fit projection shows all of 1024 x 1024 and more along the long side).
+local function window_fit()
+    local w, h = window.get_size()
+    local fz = math.min(w, h) / SIZE
+    return w, h, fz, (w - SIZE * fz) / 2, (h - SIZE * fz) / 2
+end
+local function fog_reach()
+    local w, h, fz = window_fit()
+    local hw, up = w / fz / 2, SIZE / 2 + h / fz / 2 - SIZE * (1 - FPS_ANCHOR)
+    return math.sqrt(hw * hw + up * up) / (s.view_ppm or SIZE * FPS_ANCHOR / 75) + 5
+end
+
+-- The view for the battle's effects (fx.js frame): its centre in metres, px a metre, turn, anchor and the
+-- screen's rect (virtual px, y up), and the metres from the anchor to the farthest corner.
+local function fx_view()
+    if not s.anchor then return nil end
+    local ww, wh, fz, ox, oy = window_fit()
+    local x0, y0, x1, y1 = -ox / fz, -oy / fz, (ww - ox) / fz, (wh - oy) / fz
+    local a = s.anchor
+    local px = s.ppm * s.zoom
+    local far = 0
+    for _, c in ipairs({{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}) do
+        far = math.max(far, math.sqrt((c[1] - a.x) ^ 2 + (c[2] - a.y) ^ 2))
+    end
+    return {cx = s.cx / s.ppm, cz = s.cy / s.ppm, s = px, rot = s.camrot or 0, ax = a.x, ay = a.y,
+        x0 = x0, y0 = y0, x1 = x1, y1 = y1, reach = far / px, pack = FX_PACK or nil,
+        keepTraces = FX_TRACES and (FX_FADE and 2 or 1) or nil, keepCrowns = FX_BREEZE or nil,
+        keepWoods = FX_WOODS and (FX_LITTER and 2 or 1) or nil, keepSame = FX_SAME or nil}
+end
+
+local function tick(self)
+    self.steps = self.steps + 1
+    local f = player_frame(self)
+    if self.smoke then
+        local n = self.steps
+        -- One man every run (the Lab's Play picks one at random): braid.man, or the meeting's us-s0-m1.
+        f = {now = n * 100, next = n == 1, id = n == 1 and (self.play_id or "us-s0-m1") or nil,
+            mz = n > 30 and n < 50 and 1 or 0, turn = n < 6 and .1 or 0,
+            firing = n > 3 and n < 12, grenade = n == 13, crouch = n == 20}
+        if n == 14 then f.firing = true end
+        -- He is let go once a tile of his view is painted: the painter works in real time, this battle doesn't.
+        if n >= 26 and not self.let_go and ground.painted > 0 then f.exit, self.let_go = true, n end
+    end
+    -- The turn this tick gives him (player.js: the mouse exactly, the stick at its rate over the tick).
+    self.look.inflight = ((f.turn or 0) + (f.turnRate or 0) * LOOK_RATE * TICK) * (f.aiming and ADS_SENSITIVITY or 1)
+    clear_input(self)
+    -- In the player view the bundle also shapes the fog shade, out to the screen's far corner from his eye.
+    local L = s.listener or {}
+    submit(self, {pl = f, fog = s.fps and fog_reach() or 0, view = fx_view(),
+        sound = snd.input(s.sound_on, L.x or 0, L.z or 0, L.alt or 100)})
+    self.inflight = true
+end
+
+-- The next tick's result: shown from now, interpolating from the last one.
+local function advance(self)
+    self.inflight = false
+    self.look.shown, self.look.inflight = self.look.inflight, 0
+    local f = collect(self, true)
+    s.fog_before = s.frame.views and s.frame.views[#s.frame.views].f or nil
+    s.frame = f
+    local t0 = perf.now()
+    fxl.tick(f.fx)
+    perf.add("mesh", t0)
+    snd.output(f.sound)
+    -- Reinforcements: the newcomers' sides, numbered on from the roster (battle.js joined).
+    for _, side in ipairs(f.joined or {}) do s.roster[#s.roster + 1] = {side = side} end
+    if f.scars then s.scars, s.ruins = f.scars, f.ruins end
+    ground.impacts(f.impacts)
+    ground.frame(f)
+    if f.toast then s.toast, s.toast_until = f.toast.text, socket.gettime() + f.toast.ms / 1000 end
+    if f.player == 0 and s.locked then mouse_lock(false) end
+    if self.smoke and self.steps >= 70 and (self.let_go and self.steps > self.let_go + 10 and ground.ready
+        or self.steps == 600) then
+        -- The battle ran (shots, a grenade's explosion, men moved, he was let go) and the painter painted
+        -- the map and tiles of the player view.
+        local ok = f.explosions > 0 and f.shots > 0 and f.men[1][1] ~= self.initial and f.player == 0
+            and ground.ready and ground.painted > 0
+        print(ok and "BRAID PASS" or "BRAID FAIL", f.time, f.shots, f.thrown, f.explosions, f.men[1][1],
+            tostring(ground.ready), ground.painted)
+        sys.exit(ok and 0 or 1)
+    end
+end
+
+-- This render moment's camera (lab.js playerCamera): bucket i of the tick's views, interpolated.
+local function camera(alpha)
+    local views = s.frame.views
+    local n = #views - 1
+    local i = math.min(n - 1, math.floor(alpha * n))
+    local t = alpha * n - i
+    local a, b = views[i + 1].c, views[i + 2].c
+    if not (a and b) then return nil end
+    local da = math.atan2(math.sin(b[3] - a[3]), math.cos(b[3] - a[3]))
+    local dh = math.atan2(math.sin(b[4] - a[4]), math.cos(b[4] - a[4]))
+    return a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + da * t, a[4] + dh * t
+end
+
+-- The fog shade's triangles (battle.js fogShade, metres) into the view's meshes, in the view's own units.
+local STREAMS = {
+    {name = hash("position"), type = buffer.VALUE_TYPE_FLOAT32, count = 3},
+    {name = hash("texcoord0"), type = buffer.VALUE_TYPE_FLOAT32, count = 2}
+}
+local function fill_mesh(id, list, stride)
+    list = list or {}
+    local n = math.floor(#list / stride)
+    local buf = buffer.create(math.max(3, n), STREAMS)
+    local pos, tc = buffer.get_stream(buf, "position"), buffer.get_stream(buf, "texcoord0")
+    for i = 1, 9 do pos[i] = 0 end -- an empty list: one triangle with no area
+    local U = s.ppm
+    for i = 0, n - 1 do
+        local o = i * stride
+        pos[i * 3 + 1] = list[o + 1] * U - 512
+        pos[i * 3 + 2] = list[o + 2] * U - 512
+        pos[i * 3 + 3] = 0 -- a new buffer's memory is not cleared: z outside -1..1 clips the triangle
+        tc[i * 2 + 1] = stride == 3 and list[o + 3] or 0
+        tc[i * 2 + 2] = 0
+    end
+    resource.set_buffer(go.get("#" .. id, "vertices"), buf)
+end
+
+-- The fog shade nearest this render moment: the last tick's end, this tick's middle or its end.
+local function fog_at(alpha)
+    local views = s.frame.views
+    if alpha < .25 then return s.fog_before end
+    if alpha < .75 then return views[math.floor(#views / 2) + 1].f end
+    return views[#views].f
+end
+
+-- lab.js's warps this render moment (battle.js views' w: drawSpotted's "something moved there", drawBlastWarp's
+-- shock ring), for the screen pass (fx/composite.fp) in window px, at most WARPS: two vectors each, (centre x,
+-- y, radius, kind) and (strength, time, 0, 0) for a flutter or (bend, front, band, 0) for a ring (the last two
+-- over the radius). The belief warps on the screen: the first WARP_MAX (lab.js drawBeliefWarps).
+local WARPS = 12
+local function warps_at(alpha, anchor)
+    local views, w = s.frame.views, s.warp
+    if not views or not w then return 0, nil end
+    local list = views[math.floor(alpha * (#views - 1) + .5) + 1].w
+    if not list or #list == 0 then return 0, nil end
+    local ww, wh, fz, ox, oy = window_fit()
+    local ppm = s.ppm * s.zoom * fz
+    local co, si = math.cos(s.camrot), math.sin(s.camrot)
+    local out, n, beliefs = {}, 0, 0
+    for _, e in ipairs(list) do
+        if n >= WARPS then break end
+        local P, Q = e[2] * s.ppm - s.cx, e[3] * s.ppm - s.cy
+        local cx = ox + fz * (s.zoom * (co * P - si * Q) + anchor.x)
+        local cy = oy + fz * (s.zoom * (si * P + co * Q) + anchor.y)
+        local R, B
+        if e[1] == 1 then
+            local rb = math.max(4 * fz, e[6] * ppm)
+            local front, band = rb * (.33 + 1.27 * e[5]), rb * w.band
+            R = front + band * 2
+            B = vmath.vector4(e[4], front / R, band / R, 0)
+        else
+            R = math.max(14 * fz, 2.2 * ppm)
+            B = vmath.vector4(e[4], e[5], 0, 0)
+        end
+        local on = cx > -R and cx < ww + R and cy > -R and cy < wh + R
+        if on and e[6] == 1 and e[1] == 0 then
+            beliefs = beliefs + 1
+            on = beliefs <= w.max
+        end
+        if on and R >= 4 then
+            out[2 * n + 1] = vmath.vector4(cx, cy, R, e[1])
+            out[2 * n + 2] = B
+            n = n + 1
+        end
+    end
+    for k = 2 * n + 1, 2 * WARPS do out[k] = vmath.vector4() end
+    return n, out
+end
+
+-- lab.js's player view looks for the render script (fx/shade.fp, fx/composite.fp), in window pixels; in both
+-- views climate.js's film (fx.lua) and the warps.
+local function send_fx(alpha, anchor)
+    local film = fxl.film(s.frame.time + alpha * TICK)
+    local nw, warp = warps_at(alpha, anchor)
+    local spot = s.warp and vmath.vector4(nw, s.warp.rings, s.warp.bulge, s.warp.ripple) or vmath.vector4()
+    -- ?fx=0 (braid.fx=0): the player view without its screen passes (the fog shade, the cone, the warps).
+    if not s.fps or not s.fx_on then
+        msg.post("@render:", "braid_fx", {on = false, film = film, warps = spot, warp = warp})
+        return
+    end
+    local fog = fog_at(alpha)
+    if fog ~= s.fog_shown then
+        s.fog_shown = fog
+        fill_mesh("fogv", fog and fog.v, 2)
+        fill_mesh("fogp", fog and fog.p, 2)
+        fill_mesh("fogt", fog and fog.t, 3)
+    end
+    local _, _, fz, ox, oy = window_fit()
+    local vp = s.view_ppm
+    local ppm = vp * fz
+    local eye = vmath.vector3(ox, oy, 0) + anchor * fz
+    -- Window px to world metres: undo the fit, the anchor, the turn and the zoom (view's transform).
+    local co, si = math.cos(s.camrot), math.sin(s.camrot)
+    local k = 1 / ppm
+    local qx, qy = -ox / fz - anchor.x, -oy / fz - anchor.y
+    local bx = (s.cx + (co * qx + si * qy) / s.zoom) / s.ppm
+    local bz = (s.cy + (-si * qx + co * qy) / s.zoom) / s.ppm
+    local d = fog and fog.d
+    local feather = clamp(1.2 * vp, 6, 18) -- lab.js featherPx
+    msg.post("@render:", "braid_fx", {
+        on = true,
+        inside = fog and fog.v and #fog.v > 0 or false,
+        eye = vmath.vector4(eye.x, eye.y, ppm, clamp(4 * vp, 18, 56) * fz),
+        cone = vmath.vector4(math.cos(math.rad(80)), math.sin(math.rad(80)), 112 * ppm, 2.5 * ppm),
+        w2a = vmath.vector4(k * co, k * si, -k * si, k * co),
+        w2b = vmath.vector4(bx, bz, fog and 1 or 0, feather * 1.55 * fz),
+        dug = d and vmath.vector4(d[1], d[2], d[3], d[4]) or vmath.vector4(),
+        dug2 = d and vmath.vector4(d[5] or 0, d[6] or 0, feather / vp, 0) or vmath.vector4(0, 0, 1, 0),
+        film = film,
+        warps = spot,
+        warp = warp
+    })
+end
+
+local function draw(self, alpha)
+    local px, pz, face, heading = camera(alpha)
+    local anchor
+    if px then
+        -- The player view: his drawn facing up the screen, the world turning; `ahead` metres above him.
+        local pv = s.frame.pv or {ahead = 75}
+        local steady = pv.close and LB_AHEAD or pv.long and math.floor(LT_BASE_M / (ADS_SCALE[pv.kind] or .8) + .5) or 0
+        local ahead = steady > 0 and steady or pv.ahead
+        s.view_ppm = SIZE * FPS_ANCHOR / ahead
+        s.zoom = s.view_ppm / s.ppm
+        if QUICK_LOOK and self.look and s.frame.player > 0 then
+            -- Not yet drawn: the turn still to come in, the tick on its way, and what is left of the one drawn.
+            local sens = steadying(self) and ADS_SENSITIVITY or 1
+            local pending = (self.turn * LOOK_X + self.stick_turn) * sens
+            local lead = pending + self.look.inflight + (1 - alpha) * self.look.shown
+            face = face + clamp(lead, -TURN_LEAD, TURN_LEAD)
+        end
+        s.camrot = face
+        s.heading = heading
+        s.cx, s.cy = px * s.ppm, pz * s.ppm
+        anchor = vmath.vector3(SIZE / 2, SIZE * (1 - FPS_ANCHOR), 0)
+        s.fps = true
+    else
+        if s.fps then s.zoom, s.camrot = 1, 0 end
+        s.fps = false
+        s.camrot = 0
+        anchor = vmath.vector3(SIZE / 2, SIZE / 2, 0)
+    end
+    s.anchor = anchor
+    local t0 = perf.now()
+    actors.draw(s.frame.views, alpha)
+    perf.add("men", t0)
+    go.set_scale(vmath.vector3(s.zoom, s.zoom, 1))
+    go.set_rotation(vmath.quat_rotation_z(s.camrot))
+    local c = vmath.rotate(vmath.quat_rotation_z(s.camrot), vmath.vector3(s.cx - 512, s.cy - 512, 0))
+    go.set_position(anchor - c * s.zoom)
+    -- The tracers in flight and the marks over the men, at the battle time drawn (lab.js sceneryTime).
+    t0 = perf.now()
+    fxl.frame(s.frame.time + alpha * TICK)
+    fxl.sky(s.frame.time + alpha * TICK)
+    perf.add("fx", t0)
+    t0 = perf.now()
+    send_fx(alpha, anchor)
+    perf.add("fog", t0)
+    t0 = perf.now()
+    -- The ground's tiles for what the screen shows (its corners in world metres), at its px a metre.
+    local ww, wh, fz, ox, oy = window_fit()
+    local co, si = math.cos(s.camrot), math.sin(s.camrot)
+    local function world_at(px, py)
+        local lx, ly = (px - ox) / fz - anchor.x, (py - oy) / fz - anchor.y
+        return {(s.cx + (co * lx + si * ly) / s.zoom) / s.ppm, (s.cy + (-si * lx + co * ly) / s.zoom) / s.ppm}
+    end
+    water.frame(s.frame.time + alpha * TICK, s.ppm * s.zoom * fz)
+    ground.update({world_at(0, 0), world_at(ww, 0), world_at(ww, wh), world_at(0, wh)}, s.ppm * s.zoom * fz)
+    perf.add("ground", t0)
+    -- lab.js listener(): the screen's centre, raised by 12% of the view's width (listen.lua).
+    local c = world_at(ww / 2, wh / 2)
+    s.listener = {x = c[1], z = c[2], alt = ww / (s.ppm * s.zoom * fz) * .12}
+    if ground.ready and not s.ground_shown then
+        s.ground_shown = true
+        msg.post("map#ground", "disable") -- the export's baked map, shown until the painted one came
+    end
+end
+
+function update(self, dt)
+    local t_frame = perf.now()
+    perf.frame()
+    dt = math.min(dt, .25)
+    if self.smoke then dt = TICK end
+    actors.ahead()
+    if s.menu and s.menu.go then
+        local options = s.menu.go
+        s.menu = nil
+        reset(self, options)
+    end
+    -- A battle starting in the browser's worker: nothing to draw until its first look is back.
+    if self.starting then
+        if not arrived(self) then return end
+        started(self, collect(self))
+    end
+    if self.menu_at_start then self.menu_at_start = false; open_menu(self) end
+    if not s.paused and not s.menu and not s.frame.ended then
+        self.acc = self.acc + dt
+        -- quickLook: the right stick's turn over this frame, until the next tick takes it.
+        if s.frame.player > 0 then
+            local p = self.pad
+            self.stick_turn = self.stick_turn + clamp(stick((p.rs_right or 0) - (p.rs_left or 0)), -1, 1) * LOOK_RATE * dt
+        end
+        if not self.inflight then tick(self) end
+        -- In the browser the next tick may still be in the worker: the battle waits for it (at most a tick
+        -- behind), the frame does not.
+        while self.acc >= TICK and not s.frame.ended and arrived(self) do
+            advance(self)
+            self.acc = self.acc - TICK
+            if not s.frame.ended then tick(self) end
+        end
+        if self.acc >= TICK and not s.frame.ended then perf.count("late") end
+        self.acc = math.min(self.acc, TICK)
+    end
+    if not s.fps then
+        -- The map camera: arrows pan, Q / E zoom (the Lab's keys), clamped to the map.
+        s.zoom = clamp(s.zoom * math.exp((held(self, "E") - held(self, "Q")) * dt * 2), 1, 48)
+        local edge = 512 / s.zoom
+        s.cx = clamp(s.cx + (held(self, "RIGHT") - held(self, "LEFT")) * dt * 540 / s.zoom, edge, SIZE - edge)
+        s.cy = clamp(s.cy + (held(self, "UP") - held(self, "DOWN")) * dt * 540 / s.zoom, edge, SIZE - edge)
+    end
+    draw(self, (s.paused or s.menu or s.frame.ended) and 1 or self.acc / TICK)
+    perf.add("lua", t_frame)
+end

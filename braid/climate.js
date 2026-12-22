@@ -551,47 +551,60 @@
         gravel
       );
     }
-    strip(lo, hi, sea ? '#1e5264' : '#334d42');
-    strip(
-      lo,
-      hi,
-      pattern(g, 0, [sea ? 0 : t * 0.61, sea ? -t * 0.58 : 0], sea ? 18 : 9, -0.12, '#215560'),
-      sea ? 0.89 : 0.34
-    );
-    strip(lo, hi, pattern(g, 0, [t * 0.25, -t * 0.09], 14, 0.35, '#25504e'), 0.21);
-    current(g, strip, lo, hi, sea, t, s);
-    if (sea) {
-      strip(lo, () => c.deepEdge, '#071d30', 0.64);
-      for (let j = 1; j <= 6; j++) strip(x => hi(x) - 2 * j, hi, '#91cab0', 0.085);
-      if (textures[11] && s >= (mobile ? 6 : 3)) {
-        // Crests travel shoreward and fade before recycling offshore.
-        const count = mobile ? 2 : 3;
-        for (let j = 0; j < count; j++) {
-          const phase = (t * 0.12 + j / count) % 1;
-          const crest = x => {
-            const distance = (1 - phase) * (9 + sin(x * 0.41 + t));
-            return hi(x) - distance + 0.55 * sin(x * 0.64 + t) + 0.42 * fringe(x);
-          };
-          wash(g, strip, crest, -1, t, s, sin(PI * phase) ** 2);
+    if (view.cut) {
+      g.save();
+      g.globalCompositeOperation = 'destination-out';
+      const more = view.cut > 1 ? view.cut - 1 : 0;
+      strip(
+        x => lo(x) - more,
+        x => hi(x) + more,
+        '#000'
+      );
+      g.restore();
+    } else flow();
+    function flow() {
+      strip(lo, hi, sea ? '#1e5264' : '#334d42');
+      strip(
+        lo,
+        hi,
+        pattern(g, 0, [sea ? 0 : t * 0.61, sea ? -t * 0.58 : 0], sea ? 18 : 9, -0.12, '#215560'),
+        sea ? 0.89 : 0.34
+      );
+      strip(lo, hi, pattern(g, 0, [t * 0.25, -t * 0.09], 14, 0.35, '#25504e'), 0.21);
+      current(g, strip, lo, hi, sea, t, s);
+      if (sea) {
+        strip(lo, () => c.deepEdge, '#071d30', 0.64);
+        for (let j = 1; j <= 6; j++) strip(x => hi(x) - 2 * j, hi, '#91cab0', 0.085);
+        if (textures[11] && s >= (mobile ? 6 : 3)) {
+          // Crests travel shoreward and fade before recycling offshore.
+          const count = mobile ? 2 : 3;
+          for (let j = 0; j < count; j++) {
+            const phase = (t * 0.12 + j / count) % 1;
+            const crest = x => {
+              const distance = (1 - phase) * (9 + sin(x * 0.41 + t));
+              return hi(x) - distance + 0.55 * sin(x * 0.64 + t) + 0.42 * fringe(x);
+            };
+            wash(g, strip, crest, -1, t, s, sin(PI * phase) ** 2);
+          }
+          const swash = x => hi(x) + 0.66 * sin(t * 1.53 + x * 0.42) + 0.24 * fringe(x);
+          wash(g, strip, swash, -1, t, s);
+          strip(x => swash(x) - 0.25 - 0.22 * sin(x * 3 + t), swash, '#f0fff9', 0.48);
+        } else {
+          for (let j = 0; j < 3; j++) {
+            const crest = x => hi(x) - j * 3.1 + 0.66 * sin(t * 1.53 + x * 0.42 + j) + 0.15 * fringe(x);
+            strip(x => crest(x) - 0.42 - 0.24 * sin(x * 3 + t), crest, '#f0fff9', 0.85 - j * 0.24);
+          }
         }
-        const swash = x => hi(x) + 0.66 * sin(t * 1.53 + x * 0.42) + 0.24 * fringe(x);
-        wash(g, strip, swash, -1, t, s);
-        strip(x => swash(x) - 0.25 - 0.22 * sin(x * 3 + t), swash, '#f0fff9', 0.48);
       } else {
-        for (let j = 0; j < 3; j++) {
-          const crest = x => hi(x) - j * 3.1 + 0.66 * sin(t * 1.53 + x * 0.42 + j) + 0.15 * fringe(x);
-          strip(x => crest(x) - 0.42 - 0.24 * sin(x * 3 + t), crest, '#f0fff9', 0.85 - j * 0.24);
+        if (textures[10] && s >= 4) {
+          for (const d of [0.32, 0.8, 1.5]) {
+            strip(lo, x => lo(x) + d * (1 + 0.32 * fringe(x)), '#102820', 0.17);
+            strip(x => hi(x) - d * (1 - 0.3 * fringe(x)), hi, '#13241c', 0.18);
+          }
+        } else {
+          strip(lo, x => lo(x) + 0.9, '#102820', 0.47);
+          strip(x => hi(x) - 1, hi, '#13241c', 0.5);
         }
-      }
-    } else {
-      if (textures[10] && s >= 4) {
-        for (const d of [0.32, 0.8, 1.5]) {
-          strip(lo, x => lo(x) + d * (1 + 0.32 * fringe(x)), '#102820', 0.17);
-          strip(x => hi(x) - d * (1 - 0.3 * fringe(x)), hi, '#13241c', 0.18);
-        }
-      } else {
-        strip(lo, x => lo(x) + 0.9, '#102820', 0.47);
-        strip(x => hi(x) - 1, hi, '#13241c', 0.5);
       }
     }
     if (s >= 2) {
@@ -610,7 +623,7 @@
       g.globalAlpha = 0.89;
       g.fill();
       g.fillStyle = '#efffff';
-      for (let i = Math.floor(left * 18); i < right * 18; i++) {
+      for (let i = Math.floor(left * 18); !view.cut && i < right * 18; i++) {
         const x = i / 18,
           v = random(i),
           u = random(i + 61);
@@ -621,7 +634,7 @@
         g.fillRect(x, -y, 0.06 + u * (sea ? 0.15 : 0.39), 0.03 + v * 0.05);
       }
     }
-    if (wet && !reduced && s >= 8) {
+    if (wet && !reduced && s >= 8 && !view.cut) {
       for (let j = Math.floor(left * 3); j <= right * 3; j++) {
         const x = j / 3,
           z = hi(x) - 1 - random(j) * (sea ? 36 : 7);
@@ -909,7 +922,23 @@
     pat.setTransform({ a: 0.012, d: 0.012, b: 0, c: 0, e: 0, f: 0 });
     return pat;
   }
+  /* The Defold client (tools/defold) moves the water, rain rings and mooring ropes itself, over ground painted
+     once: a view with cut leaves them out (the water a hole its own moving water shows through), and moving()
+     lists the rings a map has. The Lab passes neither. */
+  let cutting = false,
+    gathering = null;
+  function moving(g, view, map, time) {
+    gathering = [];
+    try {
+      district(g, (x, z) => [x * view.ppm, -z * view.ppm], view, map, time);
+      return gathering;
+    } finally {
+      gathering = null;
+    }
+  }
   function rainRing(g, x, y, radius, phase) {
+    if (gathering) return void gathering.push(g.place(x, y, radius, phase));
+    if (cutting) return;
     g.save();
     g.globalAlpha = 0.66 * (1 - phase);
     g.strokeStyle = '#d9e7ea';
@@ -1340,6 +1369,7 @@
   }
   function district(g, xy, view, map, time = 0) {
     if (!map.scenery) return;
+    cutting = !!view.cut;
     prepare();
     if (map.scenery.city || map.scenery.urban) prepareBlocks();
     if (map.scenery.urban || map.scenery.port || map.scenery.city) {
@@ -1842,7 +1872,7 @@
     g.lineWidth = 0.053;
     g.strokeStyle = '#29241c';
     const posts = map.scenery.posts;
-    for (let i = 1; i < posts.length; i++) {
+    for (let i = 1; !cutting && i < posts.length; i++) {
       const x = posts[i - 1],
         end = posts[i];
       for (const off of [-0.3, 0.3]) {
@@ -2235,6 +2265,13 @@
     course,
     atmosphere,
     district,
+    moving,
+    // A water material (0 water, 1 sand, 2 snow, 4 grass, 9 waves, 10 river bed, 11 foam), once its sheet is in.
+    waterTexture: k => {
+      loadSeasons();
+      prepareRoute(false, false);
+      return textures[k];
+    },
     prop,
     air,
     prepare,
