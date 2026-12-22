@@ -142,7 +142,51 @@
     g.ellipse(0, 0, size, size * 0.91, 0, 0, 2 * Math.PI);
     g.stroke();
   }
-  function paint(g, xy, view, time) {
+  // One mark at k (0-1 of its life) in metres (the caller's frame: origin translated, scale s).
+  function drawMark(g, m, k, s) {
+    const fade = 1 - k * k;
+    g.save();
+    g.translate(m.x, -m.z);
+    g.rotate(m.angle);
+    if (m.type === 'water') {
+      ring(g, 0.15 + k * 1.14, 0.68 * (1 - k));
+      ring(g, 0.08 + k * 0.82, 0.47 * (1 - k));
+      if (k < 0.32) {
+        g.fillStyle = '#edfffb';
+        g.globalAlpha = 0.9 * (1 - k / 0.32);
+        for (let j = 0; j < 9; j++) {
+          const r = (0.14 + k) * (1 + (j % 3) * 0.32);
+          g.fillRect(Math.cos(j * 2.4) * r, Math.sin(j * 2.4) * r, 0.04, 0.056);
+        }
+      }
+    } else if (m.type === 'grass') {
+      g.globalAlpha = 0.28 * (1 - k);
+      for (let j = 0; j < 13; j++) {
+        g.fillStyle = j % 3 ? '#1e2d19' : '#c2ac63';
+        g.fillRect(Math.sin(5 * j) * 0.22, -0.28 + 0.18 * Math.cos(j), 0.046, 0.35);
+      }
+    } else {
+      const ice = m.type === 'snow';
+      for (let pass = 0; pass < 2; pass++) {
+        g.globalAlpha = (pass ? 0.64 : 0.45) * fade;
+        g.fillStyle = pass ? (ice ? '#415573' : '#382b20') : ice ? '#ffffff' : '#e3c698';
+        g.beginPath();
+        g.ellipse(0, -0.069, 0.078, 0.112, 0, 0, 2 * Math.PI);
+        g.fill();
+        g.fillRect(-0.061, 0.061, 0.122, 0.105);
+        if (!pass) g.translate(-0.019, -0.028);
+      }
+      if (s >= 23) {
+        g.globalAlpha = 0.39 * fade;
+        g.fillStyle = ice ? '#d5e3ed' : '#b9a37d';
+        for (let j = 0; j < 4; j++) g.fillRect(-0.056, -0.14 + j * 0.045, 0.112, 0.014);
+      }
+    }
+    g.restore();
+  }
+  /* pick (the game's fx.js, optional): each mark the Lab would draw now is drawn only if pick(m) is true
+     (the game keeps the others itself, drawn once by paintMark and faded as their age gives). */
+  function paint(g, xy, view, time, pick) {
     if (view.ppm < 5) return;
     const s = view.ppm,
       x1 = view.x0 + view.w / s,
@@ -156,47 +200,18 @@
       const age = time - m.stamp;
       if (age < 0 || age >= m.life || m.x < view.x0 - 2 || m.x > x1 + 2 || m.z < z0 - 2 || m.z > view.z1 + 2)
         continue;
-      const k = age / m.life,
-        fade = 1 - k * k;
-      g.save();
-      g.translate(m.x, -m.z);
-      g.rotate(m.angle);
-      if (m.type === 'water') {
-        ring(g, 0.15 + k * 1.14, 0.68 * (1 - k));
-        ring(g, 0.08 + k * 0.82, 0.47 * (1 - k));
-        if (k < 0.32) {
-          g.fillStyle = '#edfffb';
-          g.globalAlpha = 0.9 * (1 - k / 0.32);
-          for (let j = 0; j < 9; j++) {
-            const r = (0.14 + k) * (1 + (j % 3) * 0.32);
-            g.fillRect(Math.cos(j * 2.4) * r, Math.sin(j * 2.4) * r, 0.04, 0.056);
-          }
-        }
-      } else if (m.type === 'grass') {
-        g.globalAlpha = 0.28 * (1 - k);
-        for (let j = 0; j < 13; j++) {
-          g.fillStyle = j % 3 ? '#1e2d19' : '#c2ac63';
-          g.fillRect(Math.sin(5 * j) * 0.22, -0.28 + 0.18 * Math.cos(j), 0.046, 0.35);
-        }
-      } else {
-        const ice = m.type === 'snow';
-        for (let pass = 0; pass < 2; pass++) {
-          g.globalAlpha = (pass ? 0.64 : 0.45) * fade;
-          g.fillStyle = pass ? (ice ? '#415573' : '#382b20') : ice ? '#ffffff' : '#e3c698';
-          g.beginPath();
-          g.ellipse(0, -0.069, 0.078, 0.112, 0, 0, 2 * Math.PI);
-          g.fill();
-          g.fillRect(-0.061, 0.061, 0.122, 0.105);
-          if (!pass) g.translate(-0.019, -0.028);
-        }
-        if (s >= 23) {
-          g.globalAlpha = 0.39 * fade;
-          g.fillStyle = ice ? '#d5e3ed' : '#b9a37d';
-          for (let j = 0; j < 4; j++) g.fillRect(-0.056, -0.14 + j * 0.045, 0.112, 0.014);
-        }
-      }
-      g.restore();
+      if (pick && !pick(m)) continue;
+      drawMark(g, m, age / m.life, s);
     }
+    g.restore();
+  }
+  // One mark as new (k 0, full strength), for the game to keep: footprints and grass only change by fading.
+  function paintMark(g, xy, view, m) {
+    const origin = xy(0, 0);
+    g.save();
+    g.translate(origin[0], origin[1]);
+    g.scale(view.ppm, view.ppm);
+    drawMark(g, m, 0, view.ppm);
     g.restore();
   }
   // Only expose the observer's existing trail. Parallel walkers can have
@@ -208,5 +223,5 @@
       if (age >= 0 && age < 4 && m.type !== 'water' && m.type !== 'sand') visit(m.x, m.z, 1 - age / 4);
     }
   }
-  return { sample, paint, birds, recentSteps };
+  return { sample, paint, paintMark, birds, recentSteps };
 });

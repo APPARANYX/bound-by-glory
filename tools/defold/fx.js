@@ -1259,6 +1259,7 @@ function createFx(b, look, climate) {
     scale = view.s;
     fps = look.viewer();
     g = createRecorder(false, !!view.pack);
+    keptOut = null;
     g.metre = scale;
     const labels = [],
       tracers = [],
@@ -1269,7 +1270,8 @@ function createFx(b, look, climate) {
     if (streetLife) streetLife.paint(g, xy, labView(), b.terrain, b.time);
     if (traces) traces.sample(b, fps || null);
     if (woodland) woodland.paint(g, xy, labView(), b.terrain, b.time, traces);
-    if (traces) traces.paint(g, xy, labView(), b.time);
+    if (traces && view.keepTraces) keptTraces();
+    else if (traces) traces.paint(g, xy, labView(), b.time);
     if (combatArt) combatArt.strikes(g, b, xy, labView(), fps ? fpsSees : null, false);
     drawMarks();
     drawPools();
@@ -1311,7 +1313,8 @@ function createFx(b, look, climate) {
       y: g.lists.y,
       tr: tracers,
       ob: labels,
-      mm: marks
+      mm: marks,
+      ft: keptOut || undefined
     };
   }
   // The Lab's tile view for combat-art strikes: the screen's box in metres (x0 left, z1 top), its px.
@@ -1340,6 +1343,49 @@ function createFx(b, look, climate) {
     } catch (e) {
       // Only the picks matter: a drawing step that wants a real canvas ends the pass early.
     }
+  }
+  /* The footprints the game keeps (battle.js view.keepTraces; ?fxTraces=0 off): a footprint or grass mark
+     changes only by fading (field-traces.js), so each goes to the game once, drawn new (paintMark), and the
+     game fades it by its age (fx.lua) for as long as the Lab draws it; water rings, which grow, are drawn
+     every tick as before. Here a [5] record in the ground layer marks their place among its drawings, and
+     frame's ft: {n: [[id, stamp, life, fade (0: 1 - k², 1: 1 - k), records]...], g: [ids gone], reset}. */
+  const kept = new Map();
+  let keptId = 0,
+    keptFine = null,
+    keptOut = null;
+  function keptTraces() {
+    const view = labView(),
+      fine = view.ppm >= 23,
+      live = new Set(),
+      out = { n: [], g: [] };
+    // field-traces.js draws the finer footprints from 23 px a metre: kept ones are drawn again past it.
+    if (fine !== keptFine) {
+      if (keptFine !== null) out.reset = true;
+      kept.clear();
+      keptFine = fine;
+    }
+    traces.paint(g, xy, view, b.time, m => {
+      if (m.type === 'water') return true;
+      live.add(m);
+      let id = kept.get(m);
+      if (id === undefined) {
+        const one = createRecorder(false, !!cam.pack);
+        one.metre = scale;
+        traces.paintMark(one, xy, view, m);
+        const recs = one.lists.u;
+        id = one.lists.a.length || recs.some(r => r[0] !== 0 && r[0] !== 4) ? -1 : ++keptId;
+        kept.set(m, id);
+        if (id > 0) out.n.push([id, m.stamp, m.life, m.type === 'grass' ? 1 : 0, recs]);
+      }
+      return id < 0;
+    });
+    for (const [m, id] of kept)
+      if (!live.has(m)) {
+        kept.delete(m);
+        if (id > 0) out.g.push(id);
+      }
+    g.lists.u.push([5]);
+    keptOut = out.n.length || out.g.length || out.reset ? out : null;
   }
   function labView() {
     const r = cam.reach;

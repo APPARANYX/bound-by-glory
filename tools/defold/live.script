@@ -17,6 +17,8 @@ local TICK = 0.1
 local QUICK_LOOK
 -- ?fxPack=0 (braid.fxPack=0): the effects' flat colour with its u, v in every vertex, as before (fx.js pack).
 local FX_PACK
+-- ?fxTraces=0 (braid.fxTraces=0): the footprints drawn and sent every tick, as before (fx.js keptTraces).
+local FX_TRACES
 local LOOK_RATE, ADS_SENSITIVITY, TURN_LEAD = 2.2, 0.18, 0.5
 -- lab.js playerCamera: he stands 80% of the way down the view, facing up; the view reaches `ahead` metres.
 local FPS_ANCHOR = 0.8
@@ -183,6 +185,7 @@ function init(self)
     WEB_WORKER = s.flag("webWorker", true)
     QUICK_LOOK = s.flag("quickLook", true)
     FX_PACK = s.flag("fxPack", true)
+    FX_TRACES = s.flag("fxTraces", true)
     perf.init(s.flag("perf", false))
     local views = tonumber(s.option("views"))
     if views == 2 or views == 4 then VIEWS = views end
@@ -419,7 +422,8 @@ local function fx_view()
         far = math.max(far, math.sqrt((c[1] - a.x) ^ 2 + (c[2] - a.y) ^ 2))
     end
     return {cx = s.cx / s.ppm, cz = s.cy / s.ppm, s = px, rot = s.camrot or 0, ax = a.x, ay = a.y,
-        x0 = x0, y0 = y0, x1 = x1, y1 = y1, reach = far / px, pack = FX_PACK or nil}
+        x0 = x0, y0 = y0, x1 = x1, y1 = y1, reach = far / px, pack = FX_PACK or nil,
+        keepTraces = FX_TRACES or nil}
 end
 
 local function tick(self)

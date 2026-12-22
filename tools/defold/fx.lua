@@ -48,8 +48,12 @@ function M.init(urls, atlas_texture, sun_texture)
     end
 end
 
+-- The footprints kept here (fx.js keptTraces): id -> {stamp, life, fade, records}.
+local traces = {}
+
 function M.reset()
     flying, puffs, marks, labels = {}, {}, {}, {}
+    traces = {}
 end
 
 -- A mesh's vertices from a flat list (x, y local px; u, v; r, g, b, a), at least one empty triangle.
@@ -214,11 +218,41 @@ function M.art_arrived(a, pixels, size)
     slot.w, slot.h, slot.ready = size.w, size.h, true
 end
 
-local function layer(list, U, px)
+-- The kept footprints at battle time `now` into v: each mark's triangles (records kind 0 and 4), their
+-- alpha times its fade at its age (field-traces.js: 1 - k² for a footprint, 1 - k for grass), those past
+-- their life left out (fx.js also sends them as gone).
+local function kept_traces(v, U, now)
+    local ids = {}
+    for id in pairs(traces) do ids[#ids + 1] = id end
+    table.sort(ids) -- in the order fx.js first drew them
+    for _, id in ipairs(ids) do
+        local t = traces[id]
+        local k = (now - t[1]) / t[2]
+        if k >= 1 then traces[id] = nil
+        elseif k >= 0 then
+            local f = t[3] == 1 and 1 - k or 1 - k * k
+            for _, rec in ipairs(t[4]) do
+                if rec[1] == 0 then
+                    for i = 2, #rec, 8 do
+                        push(v, rec[i] * U - 512, rec[i + 1] * U - 512, rec[i + 2], rec[i + 3], rec[i + 4], rec[i + 5], rec[i + 6], rec[i + 7] * f)
+                    end
+                else
+                    for i = 2, #rec, 6 do
+                        push(v, rec[i] * U - 512, rec[i + 1] * U - 512, WU, WV, rec[i + 2], rec[i + 3], rec[i + 4], rec[i + 5] * f)
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function layer(list, U, px, now)
     local v = {}
     for _, rec in ipairs(list or {}) do
         local kind = rec[1]
-        if kind == 3 then
+        if kind == 5 then
+            kept_traces(v, U, now)
+        elseif kind == 3 then
             -- A sprite sheet's part: its uv (0-1 over the sheet, v up) into its slot, u past 2.
             local slot = art_slot(rec[2])
             if slot then
@@ -251,12 +285,19 @@ function M.tick(fx)
     if not meshes then return end
     if not fx then
         for _, k in ipairs({"u", "e", "s", "w", "a", "x", "y"}) do upload(meshes[k], {}) end
-        marks, labels = {}, {}
+        marks, labels, traces = {}, {}, {}
         return
+    end
+    local ft = fx.ft
+    if ft then
+        if ft.reset then traces = {} end
+        for _, id in ipairs(ft.g or {}) do traces[id] = nil end
+        for _, n in ipairs(ft.n or {}) do traces[n[1]] = {n[2], n[3], n[4], n[5]} end
     end
     local U = s.ppm
     local px = U * s.zoom -- screen px a metre
-    for _, k in ipairs({"u", "e", "s", "w", "a", "x", "y"}) do upload(meshes[k], layer(fx[k], U, px)) end
+    local now = s.frame and s.frame.time or 0
+    for _, k in ipairs({"u", "e", "s", "w", "a", "x", "y"}) do upload(meshes[k], layer(fx[k], U, px, now)) end
     for _, t in ipairs(fx.tr or {}) do
         flying[#flying + 1] = {x0 = t[1], z0 = t[2], x1 = t[3], z1 = t[4], u0 = t[5], u1 = t[6], T = t[7],
             side = t[8], land = t[9], arc = type(t[10]) == "table" and t[10] or nil}
