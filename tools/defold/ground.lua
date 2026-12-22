@@ -36,7 +36,18 @@ local counter = 0
 local doomed = {}
 local make_roof, roofs_update, meets
 
-local function px_per_metre_overview() return math.min(2, 2048 / size) end
+-- The overview's side in px: a power of two (?potTextures=0: the old size * 2 px, at most 2048), as a
+-- WebGL texture of another size may not draw where the sprite says (the browser's ground came apart where
+-- the overview showed under the tiles).
+local POT = true
+local function overview_px()
+    if not POT then return nil end
+    return math.min(2048, 2 ^ math.floor(math.log(math.min(2, 2048 / size) * size) / math.log(2) + .5))
+end
+local function px_per_metre_overview()
+    local px = overview_px()
+    return px and px / size or math.min(2, 2048 / size)
+end
 
 -- Diagnostics for the browser's broken ground (Ivan 2026-12-22), each off by default in effect:
 -- ?tileRelease=0 never frees a dropped sprite's texture (a GPU texture reused too early would show as
@@ -72,6 +83,7 @@ end
 function M.init(view_root, tile_factory, top_factory, is_mobile)
     root, factory_url, top_url, mobile = view_root, tile_factory, top_factory, is_mobile
     local st = require("state")
+    POT = st.flag("potTextures", true)
     M.blob = html5 ~= nil and st.flag("webBlob", true)
     DIAG.keep_textures = not st.flag("tileRelease", true)
     DIAG.keep = tonumber(st.option("tileKeep") or "")
@@ -97,7 +109,7 @@ function M.reset(map_size, units_per_metre)
     pending_impacts, painted_frames = {}, 0
     M.browser_done, M.rev = nil, 0
     blob_wait, battle_gen = {}, battle_gen + 1
-    overview = {scale = px_per_metre_overview(), dirty = true}
+    overview = {scale = px_per_metre_overview(), px = overview_px(), dirty = true}
     M.ready = false
     M.painted = 0 -- tiles painted this battle (checks)
 end
@@ -336,7 +348,7 @@ roofs_update = function(quad, dev)
                 if (not r or r.L ~= level or r.ver ~= st[2]) and not roof_asked[k] and flying < ROOF_INFLIGHT then
                     roof_asked[k] = level
                     flying = flying + 1
-                    ask({roof = k - 1, L = level, ver = st[2]})
+                    ask({roof = k - 1, L = level, ver = st[2], pot = POT or nil})
                 end
             end
             if r then
@@ -450,7 +462,7 @@ function M.update(quad, dev)
     end
     -- Its layers one an update in the browser (each painted on the page's thread), all at once natively.
     while overview.queue and #overview.queue > 0 do
-        ask({overview = overview.scale, layer = table.remove(overview.queue, 1), gen = overview.gen})
+        ask({overview = overview.scale, px = overview.px, layer = table.remove(overview.queue, 1), gen = overview.gen})
         if html5 then break end
     end
     -- lab.js tiles(): the level nearest the screen's px a metre; none while the overview is sharp enough.
