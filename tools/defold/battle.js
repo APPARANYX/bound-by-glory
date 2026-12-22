@@ -645,16 +645,21 @@ function startBattle(options) {
       const B = houses[q.roof],
         hw = (B.hw + 0.45) * q.L,
         hd = (B.hd + 0.45) * q.L;
-      c.width = Math.max(1, Math.ceil(2 * hw));
-      c.height = Math.max(1, Math.ceil(2 * hd));
+      const cw = Math.max(1, Math.ceil(2 * hw)),
+        ch = Math.max(1, Math.ceil(2 * hd)),
+        pot = n => 2 ** Math.ceil(Math.log2(n));
+      // q.pot: a power of two a side, the roof stretched to it (the game places it by its house's size).
+      c.width = q.pot ? pot(cw) : cw;
+      c.height = q.pot ? pot(ch) : ch;
       const g = c.getContext('2d');
       g.translate(c.width / 2, c.height / 2);
+      if (q.pot) g.scale(c.width / cw, c.height / ch);
       if (!Art.roof(g, B, hw, hd)) plainRoof(g, B, hw, hd, q.L);
       return finish(c);
     }
     if (q.overview) {
       L = q.overview;
-      c.width = c.height = Math.ceil(size * L);
+      c.width = c.height = q.px || Math.ceil(size * L); // q.px: a power of two (ground.lua)
       xy = (x, z) => [x * L, (size - z) * L];
       region = { x0: 0, x1: size, z0: 0, z1: size };
     } else {
