@@ -129,6 +129,8 @@ Decision code (`braid.js` + `tactics.js`) is about 2.4k lines including comments
 
 `node braid/measure.js [other-checkout]` reports stacking, direction reversals and stuck men per scenario, for before/after comparison.
 
+`node braid/claim-index-check.cjs [scenario,... [seed,... [seconds]]]` plays each battle with and without `claimIndex` in step and fails on the first tick they differ.
+
 ## Adapter contract
 
 The runtime has no engine globals and no imports. To put it in a real battle, implement one adapter:

@@ -582,6 +582,7 @@
        spot committed earlier in the same tick, so two men could pick it.)
        `skipMoving` leaves out men who are passing through. */
       function claimedBy(x, z, exceptId, skipMoving) {
+        if (claimOpen) return claimedFast(x, z, exceptId, skipMoving);
         var f = rt.f;
         for (var k = 0; k < order.length; k++) {
           var b = bodies[order[k]];
@@ -603,6 +604,67 @@
       }
       function isClaimed(x, z, exceptId) {
         return claimedBy(x, z, exceptId, false);
+      }
+      /* claimIndex (Ivan 2026-12-22, outside profile of #1089 32811dc: in a fight the roster scan above was
+       about half the time of every cover search, ~12,000 men read a tick in Meeting). While the runtime
+       thinks (rt.step) no man moves, falls or gets up: the world changes bodies only in perception, execute
+       and the other steps around it. So for that span the men's positions are copied once into flat arrays
+       and every claim question reads those, with the cover spots still read live from the runtime (they
+       change while men think). The answer is the same as claimedBy's for every question, and a battle plays
+       out the same (braid/claim-index-check.cjs). claimIndex:false: the roster scan for every question. */
+      var CLAIM_INDEX = opts.claimIndex !== false,
+        claimOpen = false, // inside rt.step: the copy may be used
+        claimN = -1, // men in the copy; -1: not taken yet this step
+        claimIdx = new Int32Array(0),
+        claimX = new Float64Array(0),
+        claimZ = new Float64Array(0),
+        claimMoving = new Uint8Array(0),
+        claimIds = [];
+      function claimSnapshot() {
+        var n = order.length;
+        if (claimIdx.length < n) {
+          var cap = Math.max(64, n * 2);
+          claimIdx = new Int32Array(cap);
+          claimX = new Float64Array(cap);
+          claimZ = new Float64Array(cap);
+          claimMoving = new Uint8Array(cap);
+        }
+        var m = 0;
+        for (var k = 0; k < n; k++) {
+          var b = bodies[order[k]];
+          if (!b.alive || b.downed) continue;
+          claimIdx[m] = b.idx;
+          claimX[m] = b.x;
+          claimZ[m] = b.z;
+          claimMoving[m] = b.moving ? 1 : 0;
+          claimIds[m] = b.id;
+          m++;
+        }
+        claimIds.length = m;
+        claimN = m;
+      }
+      function claimedFast(x, z, exceptId, skipMoving) {
+        if (claimN < 0) claimSnapshot();
+        var f = rt.f,
+          setAt = f.coverSetAt,
+          cx = f.coverX,
+          cz = f.coverZ;
+        for (var k = 0; k < claimN; k++) {
+          if (claimIds[k] === exceptId) continue;
+          var dx, dz;
+          if (!(skipMoving && claimMoving[k])) {
+            dx = claimX[k] - x;
+            dz = claimZ[k] - z;
+            if (dx * dx + dz * dz < CLAIM_R2) return true;
+          }
+          var i = claimIdx[k];
+          if (setAt[i] > 0 && time - setAt[i] < 10) {
+            dx = cx[i] - x;
+            dz = cz[i] - z;
+            if (dx * dx + dz * dz < CLAIM_R2) return true;
+          }
+        }
+        return false;
       }
 
       var objectives = country
@@ -4413,7 +4475,13 @@
         time = +(time + dt).toFixed(6);
         perception();
         if (MEDIC_RANGE) medicRanges();
-        rt.step(time);
+        claimOpen = CLAIM_INDEX;
+        claimN = -1;
+        try {
+          rt.step(time);
+        } finally {
+          claimOpen = false;
+        }
         execute(dt);
         sampleTactical();
         updateObjectives(dt);
