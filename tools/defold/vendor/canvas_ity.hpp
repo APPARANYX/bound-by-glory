@@ -170,7 +170,10 @@ struct paint_brush { enum types { color, linear, radial, pattern } type;
                      std::shared_ptr< pattern_data const > image;
                      xy start, end; float start_radius, end_radius;
                      int width, height; repetition_style repetition;
-                     bool clamp; };
+                     bool clamp;
+                     // BRAID (tools/defold): user space to the pattern's own
+                     // (the inverse of CanvasPattern.setTransform's matrix).
+                     affine_matrix space; };
 struct font_face { std::vector< unsigned char > data;
                    int cmap, glyf, head, hhea, hmtx, loca, maxp, os_2;
                    float scale; };
@@ -851,6 +854,17 @@ public:
     ///      state first before clipping then restore the state to reset it.
     ///
     void clip();
+
+    // Braid patch: the even-odd rule for the next fill or clip (the browser's fill('evenodd')), as the
+    // run sums' distance from the nearest even number; the game's canvas.js sets and clears it.
+    bool even_odd = false;
+    // Braid patch: the next draw_image samples without the halvings (a canvas
+    // drawn, as the browsers draw one).
+    bool flat_draw = false;
+
+    // Braid patch: CanvasPattern.setTransform for the current pattern brush.
+    void set_pattern_transform( brush_type type, float a, float b, float c,
+                                float d, float e, float f );
 
     /// @brief  Tests whether a point is in or on the current path.
     ///
@@ -2343,7 +2357,13 @@ rgba canvas::paint_pixel(
     {
         if ( !brush.image )
             return rgba( 0.0f, 0.0f, 0.0f, 0.0f );
-        point = inverse * point;
+        affine_matrix const &s = brush.space;
+        affine_matrix const to_pattern = {
+            s.a * inverse.a + s.c * inverse.b, s.b * inverse.a + s.d * inverse.b,
+            s.a * inverse.c + s.c * inverse.d, s.b * inverse.c + s.d * inverse.d,
+            s.a * inverse.e + s.c * inverse.f + s.e,
+            s.b * inverse.e + s.d * inverse.f + s.f };
+        point = to_pattern * point;
         pattern_data const &data = *brush.image;
         float width = static_cast< float >( data.width );
         float height = static_cast< float >( data.height );
@@ -2356,10 +2376,15 @@ rgba canvas::paint_pixel(
         // matches the minification (the browsers' own sampling), not the
         // footprint-wide bicubic, which took hundreds of taps a pixel when
         // a big picture was drawn small.
-        float scale = std::max( fabsf( inverse.a ) + fabsf( inverse.c ),
-                                fabsf( inverse.b ) + fabsf( inverse.d ) );
+        // The minification along the picture's own axes (a turned picture
+        // is no smaller for being turned).
+        float scale = std::max( hypotf( to_pattern.a, to_pattern.b ),
+                                hypotf( to_pattern.c, to_pattern.d ) );
+        // A repeating pattern (createPattern), or a canvas drawn (flat_draw),
+        // is sampled from its own pixels only, as the browsers' Skia does at
+        // imageSmoothingQuality 'low'; a picture drawn, from the halvings.
         int level = 0;
-        while ( scale >= 2.0f && level < 14 )
+        while ( brush.clamp && !flat_draw && scale >= 2.5f && level < 14 )
         {
             scale *= 0.5f;
             ++level;
@@ -2464,6 +2489,15 @@ rgba canvas::paint_pixel(
 // outside the area of the alpha image when the compositing settings require
 // clearing; that will be done on the subsequent main rendering pass.
 //
+// Braid patch: a run sum's coverage under the non-zero or even-odd rule.
+static inline float cover( float sum, bool even_odd )
+{
+    if ( !even_odd )
+        return std::min( fabsf( sum ), 1.0f );
+    float f = fmodf( fabsf( sum ), 2.0f );
+    return f > 1.0f ? 2.0f - f : f;
+}
+
 void canvas::render_shadow(
     paint_brush const &brush )
 {
@@ -2506,7 +2540,7 @@ void canvas::render_shadow(
         for ( size_t index = 0; index < runs.size(); ++index )
         {
             pixel_run next = runs[ index ];
-            float coverage = std::min( fabsf( sum ), 1.0f );
+            float coverage = cover( sum, even_odd );
             int to = next.y == y ? next.x : x + 1;
             if ( coverage >= threshold )
                 for ( ; x < to; ++x )
@@ -2639,7 +2673,7 @@ void canvas::render_main(
         bool which = ( path_index < runs.size() &&
                        runs[ path_index ] < mask[ clip_index ] );
         pixel_run next = which ? runs[ path_index ] : mask[ clip_index ];
-        float coverage = std::min( fabsf( path_sum ), 1.0f );
+        float coverage = cover( path_sum, even_odd );
         float visibility = std::min( fabsf( clip_sum ), 1.0f );
         int to = next.y == y ? next.x : x + 1;
         static float const threshold = 1.0f / 8160.0f;
@@ -2948,6 +2982,26 @@ void canvas::set_pattern(
     brush.height = image->height;
     brush.repetition = repetition;
     brush.clamp = false;
+    affine_matrix const identity = { 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f };
+    brush.space = identity;
+}
+
+void canvas::set_pattern_transform(
+    brush_type type,
+    float a,
+    float b,
+    float c,
+    float d,
+    float e,
+    float f )
+{
+    paint_brush &brush = type == fill_style ? fill_brush : stroke_brush;
+    float determinant = a * d - b * c;
+    float scaling = determinant != 0.0f ? 1.0f / determinant : 0.0f;
+    affine_matrix space = {
+        scaling * d, scaling * -b, scaling * -c, scaling * a,
+        scaling * ( c * f - d * e ), scaling * ( b * e - a * f ) };
+    brush.space = space;
 }
 
 void canvas::set_pattern(
@@ -3180,7 +3234,7 @@ void canvas::clip()
             sum_1 += runs[ index_1++ ].delta;
         else
             sum_2 += runs[ index_2++ ].delta;
-        float visibility = ( std::min( fabsf( sum_1 ), 1.0f ) *
+        float visibility = ( cover( sum_1, even_odd ) *
                              std::min( fabsf( sum_2 ), 1.0f ) );
         if ( visibility == last )
             continue;
@@ -3439,6 +3493,8 @@ void canvas::draw_image(
     image_brush.height = image->height;
     image_brush.repetition = repeat;
     image_brush.clamp = true;
+    affine_matrix const identity = { 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f };
+    image_brush.space = identity;
     int width = image->width, height = image->height;
     lines.points.clear();
     lines.subpaths.clear();

@@ -23,6 +23,12 @@ extern "C" {
 }
 #include "quickjs.h"
 #include "canvas_ext.h"
+// PNG only, its functions private to this file (the engine has its own image code).
+#define STB_IMAGE_STATIC
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#define STBI_NO_STDIO
+#include "stb_image.h"
 #include <string.h>
 #include <stdlib.h>
 #include <deque>
@@ -139,6 +145,28 @@ struct Painted {
     std::string header, pixels;
 };
 std::deque<std::string> paintQueue;
+// Sheets the game gave while the painter runs: it takes them before its next job (it owns the canvases).
+struct Given {
+    std::string name;
+    int w, h;
+    std::vector<unsigned char> rgba;  // or, w == 0, PNG bytes to decode first
+};
+// Decodes a PNG given as bytes, then hands the sheet to the canvas (on the thread that owns it).
+void Install(Given& g) {
+    if (g.w == 0) {
+        int w, h, n;
+        unsigned char* px = stbi_load_from_memory(g.rgba.data(), (int)g.rgba.size(), &w, &h, &n, 4);
+        if (!px) {
+            unsigned char none[4] = {0, 0, 0, 0};
+            BraidCanvasImage(g.name.c_str(), 1, 1, none);  // the painter goes on without it
+            return;
+        }
+        BraidCanvasImage(g.name.c_str(), w, h, px);
+        stbi_image_free(px);
+    } else
+        BraidCanvasImage(g.name.c_str(), g.w, g.h, g.rgba.data());
+}
+std::deque<Given> given;
 std::deque<Painted> paintDone;
 bool painting;  // a paint job in progress
 
@@ -186,7 +214,10 @@ void PaintWork(void*) {
         std::string in = paintQueue.front();
         paintQueue.pop_front();
         painting = true;
+        std::deque<Given> sheets;
+        sheets.swap(given);
         dmMutex::Unlock(lock);
+        for (size_t i = 0; i < sheets.size(); i++) Install(sheets[i]);
         Painted p;
         std::string out;
         if (!Run(painter, in, out)) {
@@ -198,8 +229,8 @@ void PaintWork(void*) {
             JS_FreeCString(painter.context, q);
             JS_FreeValue(painter.context, quoted);
             JS_FreeValue(painter.context, msg);
-        } else if (out.empty())
-            p.header = "{\"wait\":true,\"q\":" + in + "}";  // its pictures not loaded yet: ask again
+        } else if (out.find("\"need\"") != std::string::npos)
+            p.header = "{\"wait\":" + out + ",\"q\":" + in + "}";  // its pictures not all there: ask again
         else if (out.find("\"w\"") == std::string::npos)
             p.header = "{\"q\":" + in + "}";  // impacts only: nothing painted
         else {
@@ -226,6 +257,8 @@ void StopWorkers() {
     pending = busy = done = failed = painting = false;
     paintQueue.clear();
     paintDone.clear();
+    for (size_t i = 0; i < given.size(); i++) Install(given[i]);  // given, not taken yet: for the next battle
+    given.clear();
 }
 
 void CloseBattle() {
@@ -341,26 +374,42 @@ int PaintedTile(lua_State* L) {
     return 2;
 }
 
-// braid_sim.image(name, width, height, pixels): a picture for the painter (terrain-art.js's sheets),
-// rows from the top, RGBA or RGB, not premultiplied. Before start; kept for later battles.
+// braid_sim.image(name, png): a picture for the painter (terrain-art.js's sheets) as PNG bytes, decoded on
+// the painter's thread; or braid_sim.image(name, width, height, pixels): already decoded, rows from the top,
+// RGBA or RGB, not premultiplied. Any time; kept for later battles.
 int Image(lua_State* L) {
     const char* name = luaL_checkstring(L, 1);
-    int w = luaL_checkint(L, 2), h = luaL_checkint(L, 3);
+    Given g;
+    g.name = name;
     size_t length;
-    const unsigned char* px = (const unsigned char*)luaL_checklstring(L, 4, &length);
-    if (running) return luaL_error(L, "braid_sim.image before start");
-    if (w <= 0 || h <= 0) return luaL_error(L, "Bad image size");
-    size_t n = (size_t)w * h;
-    if (length == n * 4) BraidCanvasImage(name, w, h, px);
-    else if (length == n * 3) {
-        std::vector<unsigned char> rgba(n * 4);
-        for (size_t i = 0; i < n; i++) {
-            memcpy(&rgba[i * 4], px + i * 3, 3);
-            rgba[i * 4 + 3] = 255;
-        }
-        BraidCanvasImage(name, w, h, rgba.data());
-    } else
-        return luaL_error(L, "Bad image data");
+    if (lua_gettop(L) == 2) {
+        const unsigned char* png = (const unsigned char*)luaL_checklstring(L, 2, &length);
+        g.w = g.h = 0;
+        g.rgba.assign(png, png + length);
+    } else {
+        int w = luaL_checkint(L, 2), h = luaL_checkint(L, 3);
+        const unsigned char* px = (const unsigned char*)luaL_checklstring(L, 4, &length);
+        if (w <= 0 || h <= 0) return luaL_error(L, "Bad image size");
+        size_t n = (size_t)w * h;
+        g.w = w, g.h = h;
+        if (length == n * 4)
+            g.rgba.assign(px, px + length);
+        else if (length == n * 3) {
+            g.rgba.resize(n * 4);
+            for (size_t i = 0; i < n; i++) {
+                memcpy(&g.rgba[i * 4], px + i * 3, 3);
+                g.rgba[i * 4 + 3] = 255;
+            }
+        } else
+            return luaL_error(L, "Bad image data");
+    }
+    if (!running) {
+        Install(g);
+        return 0;
+    }
+    dmMutex::Lock(lock);
+    given.push_back(g);
+    dmMutex::Unlock(lock);
     return 0;
 }
 

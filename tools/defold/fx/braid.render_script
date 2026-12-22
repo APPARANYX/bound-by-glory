@@ -20,6 +20,7 @@ end
 
 function init(self)
     self.tile = render.predicate({"tile"})
+    self.roof = render.predicate({"roof"})
     self.gui = render.predicate({"gui"})
     self.text = render.predicate({"debug_text"})
     self.fogv = render.predicate({"fogv"})
@@ -30,6 +31,8 @@ function init(self)
     self.fill = render.constant_buffer()
     self.fx = {on = false}
     self.clear = {[graphics.BUFFER_TYPE_COLOR0_BIT] = vmath.vector4(0.07, 0.08, 0.06, 1)}
+    -- The scene's alpha is how much of each pixel the tops cover (none to start).
+    self.clear_scene = {[graphics.BUFFER_TYPE_COLOR0_BIT] = vmath.vector4(0.07, 0.08, 0.06, 0)}
 end
 
 local function sizes(self)
@@ -97,12 +100,19 @@ function update(self)
     -- The world.
     render.set_render_target(self.scene)
     render.set_viewport(0, 0, w, h)
-    render.clear(self.clear)
+    render.clear(self.clear_scene)
     render.set_view(identity)
     render.set_projection(proj)
     render.enable_state(graphics.STATE_BLEND)
     render.set_blend_func(graphics.BLEND_FACTOR_SRC_ALPHA, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+    render.set_color_mask(true, true, true, false)
     render.draw(self.tile, world)
+    -- The tops (lab.js drawBuildingTops: walls, sills, lintels and roofs, after the fog shade): their
+    -- cover goes into the scene's alpha, where the composite leaves the shade off. Premultiplied, as the
+    -- sprite material gives them.
+    render.set_color_mask(true, true, true, true)
+    render.set_blend_func(graphics.BLEND_FACTOR_ONE, graphics.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+    render.draw(self.roof, world)
     render.disable_state(graphics.STATE_BLEND)
 
     local fx = self.fx

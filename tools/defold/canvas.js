@@ -337,46 +337,26 @@ function createCanvasHost(cv) {
         if (a.length === 4) cv.linear(id, type, a[0], a[1], a[2], a[3], style.stops);
         else cv.radial(id, type, a[0], a[1], a[2], a[3], a[4], a[5], style.stops);
       } else if (style instanceof Pattern) {
-        cv.pattern(id, type, surface(style.source), style.rep);
-        if (style.matrix) {
-          const m = multiply(this.m, style.matrix);
-          cv.setTransform(id, m[0], m[1], m[2], m[3], m[4], m[5]);
-          return true;
-        }
+        // Its own matrix maps the picture into the space of the fill or stroke (canvas_ity's pattern space).
+        const m = style.matrix;
+        if (m) cv.pattern(id, type, surface(style.source), style.rep, m[0], m[1], m[2], m[3], m[4], m[5]);
+        else cv.pattern(id, type, surface(style.source), style.rep);
       } else cv.color(id, type, 0, 0, 0, 1);
-      return false;
     }
-    after(moved) {
-      if (moved) {
-        const m = this.m;
-        cv.setTransform(this.id, m[0], m[1], m[2], m[3], m[4], m[5]);
-      }
-    }
-    fill() {
-      const moved = this.brush(0, this.st.fillStyle);
-      cv.fill(this.id);
-      this.after(moved);
+    // The fill rule as the browser takes it ('nonzero' or 'evenodd'); no Path2D in the painters.
+    fill(rule) {
+      this.brush(0, this.st.fillStyle);
+      cv.fill(this.id, rule === 'evenodd');
     }
     stroke() {
-      const moved = this.brush(1, this.st.strokeStyle);
+      this.brush(1, this.st.strokeStyle);
       cv.stroke(this.id);
-      this.after(moved);
     }
-    clip() {
-      cv.clip(this.id);
+    clip(rule) {
+      cv.clip(this.id, rule === 'evenodd');
     }
-    // A rectangle in the transform; with a pattern matrix, as a path (the rect's own points stay put).
     fillRect(x, y, w, h) {
-      const s = this.st.fillStyle;
-      if (s instanceof Pattern && s.matrix) {
-        cv.save(this.id);
-        cv.begin(this.id);
-        cv.rect(this.id, x, y, w, h);
-        this.fill();
-        cv.restore(this.id);
-        return;
-      }
-      this.brush(0, s);
+      this.brush(0, this.st.fillStyle);
       cv.fillRect(this.id, x, y, w, h);
     }
     strokeRect(x, y, w, h) {
@@ -407,6 +387,14 @@ function createCanvasHost(cv) {
     getImageData(x, y, w, h) {
       const buf = cv.getData(this.id, x, y, w, h);
       return { width: w, height: h, data: new Uint8ClampedArray(buf || new ArrayBuffer(w * h * 4)) };
+    }
+    createImageData(w, h) {
+      if (typeof w === 'object') (h = w.height), (w = w.width);
+      return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+    }
+    // Writes the pixels as they are (no transform, alpha or compositing), as the browser does.
+    putImageData(image, x, y) {
+      cv.putData(this.id, image.data.buffer, image.width, image.height, x, y);
     }
     // Text is not drawn by the native painters (the game draws its own HUD).
     fillText() {}
@@ -467,6 +455,9 @@ function createCanvasHost(cv) {
     }
   }
 
+  /* A terrain picture (sprites/terrain/<name>.webp) is the game's decoded sheet of that name (braid_ext's
+     braid_sim.image). One not given yet waits, as a picture loading in the browser does: the painter asks
+     the game for it (needs()) and poll() lets it load once it is there. */
   class HostImage {
     constructor() {
       this.__id = 0;
@@ -479,41 +470,59 @@ function createCanvasHost(cv) {
       return this.__src;
     }
     set src(url) {
-      this.__src = url;
-      const name = String(url)
+      this.__src = url = String(url);
+      if (!/^sprites\/terrain\//.test(url)) {
+        // Any other picture (atlas.js's men): loaded, as far as the bundle cares; the game draws it.
+        this.width = this.height = this.naturalWidth = this.naturalHeight = 1;
+        this.complete = true;
+        Promise.resolve().then(() => this.onload && this.onload());
+        return;
+      }
+      this.__name = url
         .split('?')[0]
         .split('/')
         .pop()
         .replace(/\.\w+$/, '');
-      const found = /^sprites\/terrain\//.test(url) ? cv.image(name) : null;
-      if (found) {
-        this.__id = found[0];
-        this.width = this.naturalWidth = found[1];
-        this.height = this.naturalHeight = found[2];
-      } else {
-        // Any other picture (atlas.js's men): loaded, as far as the bundle cares; the game draws it.
-        this.width = this.height = this.naturalWidth = this.naturalHeight = 1;
-      }
+      loading++;
+      if (!this.__take()) waiting.push(this);
+    }
+    // Takes the game's sheet if it is there; onload as the browser does, after the script that set src.
+    __take(now) {
+      const found = cv.image(this.__name);
+      if (!found) return false;
+      this.__id = found[0];
+      this.width = this.naturalWidth = found[1];
+      this.height = this.naturalHeight = found[2];
       this.complete = true;
-      if (found) loading++;
-      // As the browser: onload after the script that set src has run (a job, run by braid_ext).
-      Promise.resolve().then(() => {
-        if (found) loading--;
-        if (found && this.onload) this.onload();
-        else if (!found && /^sprites\/terrain\//.test(url) && this.onerror) this.onerror();
-        else if (!found && this.onload) this.onload();
-      });
+      const done = () => {
+        loading--;
+        if (this.onload) this.onload();
+      };
+      if (now) done();
+      else Promise.resolve().then(done);
+      return true;
     }
   }
 
   let loading = 0; // terrain pictures whose onload has not run yet
+  let waiting = []; // ... of which the game has not given the sheet yet
   const document = {
     createElement(tag) {
       if (String(tag).toLowerCase() === 'canvas') return new Canvas();
       return { style: {}, appendChild() {}, setAttribute() {} };
     }
   };
-  return { Image: HostImage, document, Canvas, ready: () => loading === 0 };
+  return {
+    Image: HostImage,
+    document,
+    Canvas,
+    ready: () => loading === 0,
+    needs: () => [...new Set(waiting.map(i => i.__name))],
+    // Before a paint (not inside a script that set src): the sheets given since load now.
+    poll() {
+      waiting = waiting.filter(i => !i.__take(true));
+    }
+  };
 }
 
 /* In the browser (HTML5): its own document and canvas. Terrain pictures load from the page's

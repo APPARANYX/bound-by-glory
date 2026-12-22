@@ -194,6 +194,9 @@ JSValue Pattern(ARGS) {
     if (!src || src->cv == c) return JS_UNDEFINED;
     c->set_pattern(Brush(ctx, argv[1]), Part(src, 0, 0, src->w, src->h),
                    (canvas_ity::repetition_style)(int)Num(ctx, argv[3]));
+    // Its own matrix (CanvasPattern.setTransform), if any: [type, id, rep, a, b, c, d, e, f].
+    if (argc >= 10)
+        c->set_pattern_transform(Brush(ctx, argv[1]), N(4), N(5), N(6), N(7), N(8), N(9));
     return JS_UNDEFINED;
 }
 JSValue Begin(ARGS) {
@@ -233,7 +236,9 @@ JSValue Rect(ARGS) {
     return JS_UNDEFINED;
 }
 JSValue Fill(ARGS) {
-    CV c->fill();
+    CV c->even_odd = argc > 1 && JS_ToBool(ctx, argv[1]);
+    c->fill();
+    c->even_odd = false;
     return JS_UNDEFINED;
 }
 JSValue Stroke(ARGS) {
@@ -241,7 +246,9 @@ JSValue Stroke(ARGS) {
     return JS_UNDEFINED;
 }
 JSValue Clip(ARGS) {
-    CV c->clip();
+    CV c->even_odd = argc > 1 && JS_ToBool(ctx, argv[1]);
+    c->clip();
+    c->even_odd = false;
     return JS_UNDEFINED;
 }
 JSValue FillRect(ARGS) {
@@ -285,7 +292,9 @@ JSValue Draw(ARGS) {
     // Whole pixels: widen the destination by the part of a pixel the rounding added on each side.
     dx -= (x0 - ix) * kx, dy -= (y0 - iy) * ky;
     dw += (ix + iw - x1 + x0 - ix) * kx, dh += (iy + ih - y1 + y0 - iy) * ky;
+    c->flat_draw = src->cv != 0;  // a canvas: sampled as the browsers do, from its own pixels only
     c->draw_image(Part(src, ix, iy, iw, ih), (float)dx, (float)dy, (float)dw, (float)dh);
+    c->flat_draw = false;
     return JS_UNDEFINED;
 }
 JSValue GetData(ARGS) {
@@ -297,6 +306,17 @@ JSValue GetData(ARGS) {
     std::vector<unsigned char> out((size_t)w * h * 4);
     s->cv->get_image_data(out.data(), w, h, w * 4, x, y);
     return JS_NewArrayBufferCopy(ctx, out.data(), out.size());
+}
+JSValue PutData(ARGS) {
+    canvas* c = Cv(ctx, argv[0]);
+    if (!c) return JS_UNDEFINED;
+    size_t length;
+    uint8_t* data = JS_GetArrayBuffer(ctx, &length, argv[1]);
+    int w = (int)Num(ctx, argv[2]), h = (int)Num(ctx, argv[3]), x = (int)Num(ctx, argv[4]),
+        y = (int)Num(ctx, argv[5]);
+    if (!data || w <= 0 || h <= 0 || length < (size_t)w * h * 4) return JS_UNDEFINED;
+    c->put_image_data(data, w, h, w * 4, x, y);
+    return JS_UNDEFINED;
 }
 // The finished tile, for braid_ext to hand to the game.
 JSValue Output(ARGS) {
@@ -315,17 +335,18 @@ const JSCFunctionListEntry api[] = {
     JS_CFUNC_DEF("lineWidth", 2, LineWidth), JS_CFUNC_DEF("lineCap", 2, LineCap),
     JS_CFUNC_DEF("lineJoin", 2, LineJoin),   JS_CFUNC_DEF("miter", 2, Miter),
     JS_CFUNC_DEF("color", 6, Color),         JS_CFUNC_DEF("linear", 7, Linear),
-    JS_CFUNC_DEF("radial", 9, Radial),       JS_CFUNC_DEF("pattern", 4, Pattern),
+    JS_CFUNC_DEF("radial", 9, Radial),       JS_CFUNC_DEF("pattern", 10, Pattern),
     JS_CFUNC_DEF("begin", 1, Begin),         JS_CFUNC_DEF("moveTo", 3, MoveTo),
     JS_CFUNC_DEF("lineTo", 3, LineTo),       JS_CFUNC_DEF("close", 1, Close),
     JS_CFUNC_DEF("arc", 7, Arc),             JS_CFUNC_DEF("arcTo", 6, ArcTo),
     JS_CFUNC_DEF("bezier", 7, Bezier),       JS_CFUNC_DEF("quad", 5, Quad),
-    JS_CFUNC_DEF("rect", 5, Rect),           JS_CFUNC_DEF("fill", 1, Fill),
-    JS_CFUNC_DEF("stroke", 1, Stroke),       JS_CFUNC_DEF("clip", 1, Clip),
+    JS_CFUNC_DEF("rect", 5, Rect),           JS_CFUNC_DEF("fill", 2, Fill),
+    JS_CFUNC_DEF("stroke", 1, Stroke),       JS_CFUNC_DEF("clip", 2, Clip),
     JS_CFUNC_DEF("fillRect", 5, FillRect),   JS_CFUNC_DEF("strokeRect", 5, StrokeRect),
     JS_CFUNC_DEF("clearRect", 5, ClearRect), JS_CFUNC_DEF("save", 1, Save),
     JS_CFUNC_DEF("restore", 1, Restore),     JS_CFUNC_DEF("draw", 10, Draw),
     JS_CFUNC_DEF("getData", 5, GetData),     JS_CFUNC_DEF("output", 1, Output),
+    JS_CFUNC_DEF("putData", 6, PutData),
 };
 }  // namespace
 

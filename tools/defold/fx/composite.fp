@@ -83,14 +83,15 @@ void main()
 {
     mediump vec4 base = texture(scene, var_uv);
     if (u_view.w < 0.5) {
-        out_fragColor = base;
+        out_fragColor = vec4(base.rgb, 1.0); // its alpha is the tops' cover, not the screen's
         return;
     }
     highp vec2 px = var_uv * u_view.xy;
     highp vec2 w = vec2(dot(u_w2a.xy, px) + u_w2b.x, dot(u_w2a.zw, px) + u_w2b.y);
     highp float ppm = u_eye.z;
     mediump vec3 heavy = blur(small, var_uv, 3.0 * ppm).rgb;
-    mediump vec3 light = blur(small, var_uv, max(4.0, 0.25 * u_eye.w)).rgb;
+    mediump vec4 light4 = blur(small, var_uv, max(4.0, 0.25 * u_eye.w));
+    mediump vec3 light = light4.rgb;
     mediump vec3 c = base.rgb;
 
     // The fog shade: the sharp mask feathered, with a broken, drifting fringe outside it (cloudEdge).
@@ -101,8 +102,9 @@ void main()
         mediump float wide = blur(mask, var_uv, fr * 2.3).r;
         highp float e = layer(w, 32.0, vec2(0.9, 0.35)) + 0.52 * layer(w, 15.0, vec2(1.6, -0.25));
         sm = max(sm, smoothstep(0.0, 1.0, wide * min(1.0, e)));
-        c = shade(c, sm, heavy, w);
-        light = shade(light, sm, heavy, w);
+        // The tops (the scene's alpha: roofs, walls) lie over the shade, as lab.js draws them after it.
+        c = mix(shade(c, sm, heavy, w), c, base.a);
+        light = mix(shade(light, sm, heavy, w), light, light4.a);
     }
 
     // dugIn: everything outside his hole blurred and half black, the hole's edge feathered.

@@ -7,6 +7,8 @@ local amber=color(.99,.735,.31,1)
 local blue=color(.49,.84,.94,1)
 local red=color(1,.46,.32,1)
 local green=color(.65,.85,.55,1)
+local MENU_ROWS=24
+local ROW=62
 
 local function box(self,x,y,w,h,c,a)
     if self.used>=670 then return end
@@ -23,6 +25,7 @@ local function box(self,x,y,w,h,c,a)
     gui.set_size(n,v(w,h,0))
     gui.set_color(n,c)
     gui.set_rotation(n,vmath.quat_rotation_z(a or 0))
+    return n
 end
 
 local function textnode(x,y,scale,c)
@@ -49,6 +52,11 @@ function init(self)
     for i=1,8 do self.touch[i]=textnode((i-1)*128+18,978,1.25,amber) end
     self.tips={}
     for i=1,8 do self.tips[i]=textnode(260,670-i*39,1.14,i==1 and amber or pale) end
+    -- The battle menu (lab.html's scenario select and seed): a row a scenario, the seed, Start and Close.
+    self.rows={}
+    for i=1,MENU_ROWS do self.rows[i]=textnode(232,0,1,pale) end
+    self.menu_text={}
+    for i=1,6 do self.menu_text[i]=textnode(0,0,1.15,amber) end
 end
 
 local function world(self,f)
@@ -119,10 +127,93 @@ local function world(self,f)
     end
 end
 
+local function label(n,text,x,y,c)
+    gui.set_text(n,text)
+    gui.set_position(n,v(x,y,0))
+    if c then gui.set_color(n,c) end
+end
+
+-- The battle menu, drawn over everything; hits: the boxes a tap or click picks (gui.pick_node).
+local function menu(self)
+    local m=s.menu
+    local list=s.scenarios or {}
+    for _,n in ipairs(self.rows) do gui.set_text(n,"") end
+    for _,n in ipairs(self.menu_text) do gui.set_text(n,"") end
+    self.hits={}
+    if not m then return end
+    -- Two columns of rows big enough to tap on a phone.
+    local per=math.ceil(#list/2)
+    local top=512+(per*ROW)/2+50
+    box(self,512,512,1000,per*ROW+250,ink)
+    label(self.menu_text[1],"NEW BATTLE",30,top+60,amber)
+    for i,sc in ipairs(list) do
+        if i>MENU_ROWS then break end
+        local col,r=math.floor((i-1)/per),(i-1)%per+1
+        local x,y=30+col*494,top-r*ROW
+        local n=box(self,x+236,y,476,ROW-6,i==m.i and color(.99,.735,.31,.28) or color(1,1,1,.05))
+        table.insert(self.hits,{n=n,row=i})
+        label(self.rows[i],sc.label,x+10,y,i==m.i and amber or pale)
+    end
+    local y=top-(per+1)*ROW-10
+    label(self.menu_text[2],"SEED",40,y,pale)
+    table.insert(self.hits,{n=box(self,190,y,80,ROW-6,color(1,1,1,.1)),seed=-1})
+    label(self.menu_text[3],"-",184,y,amber)
+    label(self.menu_text[4],tostring(m.seed),262,y,amber)
+    table.insert(self.hits,{n=box(self,400,y,80,ROW-6,color(1,1,1,.1)),seed=1})
+    label(self.menu_text[5],"+",392,y,amber)
+    table.insert(self.hits,{n=box(self,660,y,190,ROW-6,color(.99,.735,.31,.35)),start=true})
+    table.insert(self.hits,{n=box(self,880,y,190,ROW-6,color(1,1,1,.1)),close=true})
+    label(self.menu_text[6],"START  ENTER        CLOSE  ESC",586,y,pale)
+end
+
+local function start(m)
+    local sc=s.scenarios[m.i]
+    local o={scenario=sc.id,seed=m.seed}
+    for k,x in pairs(sc.force) do o[k]=x end
+    m.go=o
+end
+
+local KEY={}
+for _,k in ipairs({"UP","DOWN","W","S","LEFT","RIGHT","A","D","ENTER","SPACE","ESC","N","R","pad_dup","pad_ddown",
+    "pad_dleft","pad_dright","pad_a","pad_b","pad_start","shoot","touch"}) do KEY[hash(k)]=k end
+
+function on_input(self,id,a)
+    local m=s.menu
+    if not m or m.go then return false end
+    local k=KEY[id]
+    if not k then return true end
+    local n=#(s.scenarios or {})
+    if k=="touch" or k=="shoot" then
+        local t=k=="touch" and a.touch and a.touch[1] or a
+        if not (t and t.pressed) then return true end
+        for _,h in ipairs(self.hits or {}) do
+            if gui.pick_node(h.n,t.x,t.y) then
+                if h.row then
+                    if h.row==m.i then start(m) else m.i=h.row end -- a second tap on it starts it
+                elseif h.seed then m.seed=m.seed+h.seed
+                elseif h.start then start(m)
+                elseif h.close then s.menu=nil end
+                return true
+            end
+        end
+        return true
+    end
+    -- The key that opened it reaches the menu too once it takes the input: not as a press of its own.
+    if not a.pressed or socket.gettime()-(m.at or 0)<.3 then return true end
+    if k=="UP" or k=="W" or k=="pad_dup" then m.i=(m.i-2)%n+1
+    elseif k=="DOWN" or k=="S" or k=="pad_ddown" then m.i=m.i%n+1
+    elseif k=="LEFT" or k=="A" or k=="pad_dleft" then m.seed=m.seed-1
+    elseif k=="RIGHT" or k=="D" or k=="pad_dright" then m.seed=m.seed+1
+    elseif k=="R" then m.seed=math.random(1,99999)
+    elseif k=="ENTER" or k=="SPACE" or k=="pad_a" or k=="pad_start" then start(m)
+    elseif k=="ESC" or k=="N" or k=="pad_b" then s.menu=nil end
+    return true
+end
+
 local tips={"CONTROLS (as the Lab)","P / Tab   Play a soldier, then the next   |   V / M   Back to the camera",
 "WASD   Walk   |   Hold Shift run   |   Tap then hold Shift sprint","Mouse   Turn (click to take it, Esc gives it back)",
 "Left   Fire   |   Right   Steady   |   Wheel   Bullet elevation","G  Grenade (mouse up / down: range)   |   C crouch   |   Z prone",
-"F  Dress / drag   |   Q / E  Roll (prone)   |   [ ]  View reach","Esc  Pause   |   Arrows pan, Q / E zoom (camera)   |   Xbox pad as the Lab"}
+"F  Dress / drag   |   Q / E  Roll (prone)   |   [ ]  View reach","Esc  Pause   |   N  New battle   |   Arrows pan, Q / E zoom   |   Xbox pad as the Lab"}
 function update(self,dt)
     if not s.frame then return end
     self.used=0
@@ -139,23 +230,27 @@ function update(self,dt)
             box(self,x,y,snow and 3 or 1,snow and 3 or 14,color(.85,.91,1,.56),.24)
         end
     end
-    box(self,512,970,996,88,ink)
-    box(self,512,34,996,40,ink)
-    box(self,18,970,4,88,amber)
+    if not s.menu then
+        box(self,512,970,996,88,ink)
+        box(self,512,34,996,40,ink)
+        box(self,18,970,4,88,amber)
+    end
     local time=string.format("%02d:%02d",math.floor(f.time/60),math.floor(f.time%60))
     gui.set_text(self.title,string.format("BRAID    /    %s    %s      US %d     GE %d",s.scenario:upper(),time,f.living[1],f.living[2]))
     local h=f.hud
     local status=string.format("OBSERVER     SEED %d     SHOTS %d     BLASTS %d",s.seed,f.shots,f.explosions)
     if h then status=string.format("%s    %s   AMMO %d   FRAG %d   HP %d   STAMINA %d%%   %s",h.id,h.weapon,h.ammo,h.grenades,h.hp,h.stamina,h.stance:upper()) end
     gui.set_text(self.status,status)
+    if s.menu then gui.set_text(self.title,""); gui.set_text(self.status,"") end
     local toast=s.toast and socket.gettime()<s.toast_until and s.toast or nil
-    gui.set_text(self.controls,toast or (f.player>0 and "WASD  Move    Shift  Run    Mouse  Turn / fire    G  Grenade    V  Camera    H  Controls"
-        or "P  Play a soldier    Arrows  Pan    Q / E  Zoom    Esc  Pause    H  Controls"))
+    gui.set_text(self.controls,s.menu and "" or toast or (f.player>0 and "WASD  Move    Shift  Run    Mouse  Turn / fire    G  Grenade    V  Camera    H  Controls"
+        or "P  Play a soldier    Arrows  Pan    Q / E  Zoom    N  New battle    Esc  Pause    H  Controls"))
     for _,n in ipairs(self.touch) do gui.set_text(n,"") end
-    if s.mobile then
+    if s.mobile and not s.menu then
         -- The touch player (mobile.js): Play, or in play Exit, the move stick and Run.
         if f.player==0 then
             box(self,954,35,130,46,ink); gui.set_text(self.touch[1],"PLAY"); gui.set_position(self.touch[1],v(912,35,0))
+            box(self,940,989,160,40,color(.99,.735,.31,.3)); gui.set_text(self.touch[3],"BATTLE"); gui.set_position(self.touch[3],v(884,989,0))
         else
             box(self,60,989,96,40,ink); gui.set_text(self.touch[1],"EXIT"); gui.set_position(self.touch[1],v(26,989,0))
             box(self,84,84,132,132,color(.08,.1,.08,.55),.785)
@@ -166,8 +261,13 @@ function update(self,dt)
     end
     local notice=f.ended and ("RESULT  "..f.winner:upper().."     R  RESTART") or s.paused and "PAUSED     ESC  RESUME" or ""
     if notice~="" and not s.help then box(self,512,520,530,66,ink) end
+    if s.menu then notice="" end
     gui.set_text(self.center,s.help and "" or notice)
     if s.help then box(self,512,497,570,351,ink) end
     for i,n in ipairs(self.tips) do gui.set_text(n,s.help and tips[i] or "") end
+    menu(self)
+    -- The menu takes the input while it is open (on top of the battle's own).
+    if s.menu and not self.focus then msg.post(".","acquire_input_focus"); self.focus=true
+    elseif not s.menu and self.focus then msg.post(".","release_input_focus"); self.focus=false end
     for i=self.used+1,#self.pool do gui.set_enabled(self.pool[i],false) end
 end

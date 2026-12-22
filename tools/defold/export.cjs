@@ -27,6 +27,9 @@ function scenarios() {
         }
         if (Object.keys(opts).length !== 3 || !Object.values(opts).every(Number.isInteger))
           throw Error('Unexpected Lab scenario ' + item.name.text);
+        const label = item.initializer.properties.find(p => p.name.text === 'label');
+        // Not part of the battle's options: the game's scenario menu shows it.
+        Object.defineProperty(opts, 'label', { value: label ? label.initializer.text : item.name.text });
         found.set(item.name.text, opts);
       }
     } else ts.forEachChild(n, visit);
@@ -38,13 +41,11 @@ function scenarios() {
 async function paint(battle, pixels) {
   // Run the same painter with local Canvas and Image adapters. Await all six
   // sheets before painting to avoid baking browser loading placeholders.
-  const pending = [],
-    files = [];
+  const pending = [];
   class LocalImage extends Image {
     set src(url) {
       const file = url.split('?')[0];
       if (!/^sprites\/terrain\/[\w-]+\.webp$/.test(file)) throw Error(url);
-      files.push(file);
       const ready = this.onload;
       pending.push(
         new Promise((resolve, reject) => {
@@ -85,20 +86,29 @@ async function paint(battle, pixels) {
     undefined,
     battle.terrain.scenery
   );
-  return { png: image.toBuffer('image/png'), files };
+  return image.toBuffer('image/png');
 }
 
-/* The pictures the painter loads (terrain-art.js's Normandy sheets), as PNGs the game decodes and hands to
-   its Canvas 2D (live mode paints the ground in the game, as the Lab does). Returns their names. */
-async function terrainSheets(write, files) {
+/* The pictures the game's painter can load (terrain-art.js's and climate.js's Normandy sheets: any
+   scenario, season or weather may want any of them), as PNGs the game decodes and hands to its Canvas 2D
+   when the painter first asks for one (live mode paints the ground in the game, as the Lab does), and as
+   the Lab's own files for the HTML5 build, whose browser canvas loads them from the page. Returns their
+   names. */
+async function terrainSheets(write) {
+  const files = new Set();
+  for (const source of ['terrain-art.js', 'climate.js']) {
+    const text = read(source);
+    for (const m of text.matchAll(/'sprites\/terrain\/([\w-]+)\.webp/g)) files.add(m[1]);
+    for (const m of text.matchAll(/loadSheet\('([\w-]+)'/g)) files.add('normandy-' + m[1]);
+  }
   const names = [];
-  for (const file of files) {
-    const name = path.basename(file, '.webp'),
-      image = await loadImage(fs.readFileSync(path.join(root, file))),
+  for (const name of [...files].sort()) {
+    const file = 'sprites/terrain/' + name + '.webp';
+    if (!fs.existsSync(path.join(root, file))) throw Error('Missing terrain sheet ' + file);
+    const image = await loadImage(fs.readFileSync(path.join(root, file))),
       canvas = createCanvas(image.width, image.height);
     canvas.getContext('2d').drawImage(image, 0, 0);
     write('data/terrain/' + name + '.png', canvas.toBuffer('image/png'));
-    // The HTML5 build paints with the browser's canvas, which loads the sheets themselves from the page.
     write('bundle/web/' + file, fs.readFileSync(path.join(root, file)));
     canvas.width = canvas.height = 1;
     names.push(name);
@@ -254,7 +264,9 @@ async function convert({
     soldiers,
     objectives: battle.objectives,
     features: battle.covers,
-    roads: battle.terrain.roads
+    roads: battle.terrain.roads,
+    // The Lab's scenario list (lab.js SCENARIOS, its order): the game's menu starts any of them.
+    scenarios: [...scenarios()].map(([id, f]) => ({ id, label: f.label, force: f }))
   };
   const parent = path.dirname(path.resolve(out));
   fs.mkdirSync(parent, { recursive: true });
@@ -268,10 +280,9 @@ async function convert({
     write('weapons.lua', compile());
     write('data/world.json', JSON.stringify(world));
     write('data/weapons.json', JSON.stringify(weapons));
-    const painted = await paint(battle, pixels);
-    write('terrain.png', painted.png);
+    write('terrain.png', await paint(battle, pixels));
     if (live) {
-      world.terrainSheets = await terrainSheets(write, painted.files);
+      world.terrainSheets = await terrainSheets(write);
       write('data/world.json', JSON.stringify(world));
       const runtime = require('./live.cjs');
       const packed = await runtime.pack(write, world, all, spriteScale);

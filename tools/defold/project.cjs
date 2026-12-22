@@ -47,6 +47,7 @@ game_binding = /controls.input_bindingc
             'C',
             'Z',
             'TAB',
+            'N',
             'LSHIFT',
             'Q',
             'E',
@@ -186,6 +187,11 @@ function fx(write, quote) {
         ['scene', 'small', 'mask'].map(sampler).join('')
     )
   );
+  // The builtin sprite material in the "roof" pass (lab.js drawBuildingTops: over the men and the fog shade).
+  write(
+    'fx/roof.material',
+    'name: "roof"\ntags: "roof"\nvertex_program: "/builtins/materials/sprite.vp"\nfragment_program: "/builtins/materials/sprite.fp"\nvertex_space: VERTEX_SPACE_WORLD\nvertex_constants { name: "view_proj" type: CONSTANT_TYPE_VIEWPROJ }\nfragment_constants { name: "tint" type: CONSTANT_TYPE_USER value { x: 1.0 y: 1.0 z: 1.0 w: 1.0 } }\nsamplers { name: "texture_sampler" wrap_u: WRAP_MODE_CLAMP_TO_EDGE wrap_v: WRAP_MODE_CLAMP_TO_EDGE filter_min: FILTER_MODE_MIN_DEFAULT filter_mag: FILTER_MODE_MAG_DEFAULT max_anisotropy: 1.0 }\n'
+  );
   write('fx/down.material', quadMaterial('down', 'down.fp', sampler('scene')));
   write('fx/fill.material', quadMaterial('fill', 'fill.fp', user('fill')));
   const buffer = (pos, uv) =>
@@ -203,9 +209,9 @@ function fx(write, quote) {
 
 function liveScene(write, world) {
   const quote = text => JSON.stringify(text);
-  const sprite = atlas =>
+  const sprite = (atlas, material = '/builtins/materials/sprite.material') =>
     `embedded_components { id: "sprite" type: "sprite" data: ${quote(
-      `default_animation: "f"\nmaterial: "/builtins/materials/sprite.material"\ntextures { sampler: "texture_sampler" texture: "${atlas}" }\n`
+      `default_animation: "f"\nmaterial: "${material}"\ntextures { sampler: "texture_sampler" texture: "${atlas}" }\n`
     )} }\n`;
   write(
     'blank.atlas',
@@ -217,6 +223,7 @@ function liveScene(write, world) {
   );
   write('man.go', sprite('/blank.atlas'));
   write('flash.go', sprite('/flash.atlas'));
+  write('roof.go', sprite('/blank.atlas', '/fx/roof.material'));
   write(
     'view.go',
     'components { id: "view" component: "/view.script" }\n' +
@@ -225,6 +232,8 @@ function liveScene(write, world) {
       `embedded_components { id: "flashes" type: "factory" data: ${quote('prototype: "/flash.go"\n')} }\n` +
       // The painted ground's tiles (ground.lua): one sprite each, with its own texture.
       `embedded_components { id: "tiles" type: "factory" data: ${quote('prototype: "/man.go"\n')} }\n` +
+      // ... and the tops over the men (the 'tops' layer and the roofs).
+      `embedded_components { id: "tops" type: "factory" data: ${quote('prototype: "/roof.go"\n')} }\n` +
       // The fog shade's triangles (filled each frame by view.script) and the screen pass's quad.
       ['fogv', 'fogp', 'fogt', 'post']
         .map(

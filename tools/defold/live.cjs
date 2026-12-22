@@ -12,6 +12,7 @@ function bundle(opts, { sheets, atlases } = {}) {
     'tactics/force/tactics',
     'tactics/post/tactics',
     'tactics',
+    'climate',
     'terrain-art',
     'terrain',
     'countryside',
@@ -23,16 +24,32 @@ function bundle(opts, { sheets, atlases } = {}) {
     'fog',
     'atlas'
   ];
-  // Give the UMD modules a private global instead of writing into the host page.
+  /* A factory: the game starts each battle with its options (JSON) over the exported ones. The modules run
+     inside it, once a battle, because climate.js reads its scenery (season, light, weather, water) from the
+     page's query when it loads, as in the Lab: the battle's own query is built from its options. The UMD
+     modules get a private global instead of writing into the host page. */
   return (
-    '(function(globalThis,module){\n' +
+    '(function(json){\n' +
+    'const options=Object.assign(' +
+    JSON.stringify(opts) +
+    ',JSON.parse(json||"{}"));\n' +
+    'const globalThis={},module=undefined;\n' +
     // The Lab's painters (terrain-art.js) paint the ground in the game: natively on canvas.js (braid_ext's
     // Canvas 2D), in the browser on its own canvas. Its Normandy art is on, as in the Lab and the export.
-    'const location={search:"?terrainArt=normandy"};\n' +
+    'const location={search:"?"+Object.entries(Object.assign({terrainArt:"normandy",scenario:options.scenario},options.scenery||{})).map(([k,v])=>k+"="+encodeURIComponent(v)).join("&")};\n' +
+    // climate.js reads that query; QuickJS has no URLSearchParams, so a reader of its own there.
+    'const URLSearchParams=(typeof self!=="undefined"&&self.URLSearchParams)||class{constructor(q){this.m=new Map(String(q).replace(/^\\?/,"").split("&").filter(Boolean).map(p=>p.split("=").map(decodeURIComponent)))}get(k){return this.m.has(k)?this.m.get(k):null}has(k){return this.m.has(k)}};\n' +
     local('canvas.js') +
     '\nconst __host=typeof __cv!=="undefined"?createCanvasHost(__cv):webCanvasHost();\n' +
     'const document=__host.document,Image=__host.Image;\n' +
-    order.map(f => local('../../braid/' + f + '.js')).join('\n;\n') +
+    // terrain-art.js looks for climate.js as a global name (typeof BraidClimate), as in the Lab's page.
+    order
+      .map(
+        f =>
+          local('../../braid/' + f + '.js') +
+          (f === 'climate' ? '\n;const BraidClimate=globalThis.BraidClimate;' : '')
+      )
+      .join('\n;\n') +
     '\n;const BraidWorld=globalThis.BraidWorld,BraidPresentation=globalThis.BraidPresentation,BraidAtlas=globalThis.BraidAtlas,BraidRunGesture=globalThis.BraidRunGesture,BraidFog=globalThis.BraidFog;\n' +
     (sheets
       ? 'const SHEETS=' +
@@ -45,10 +62,7 @@ function bundle(opts, { sheets, atlases } = {}) {
       : 'const SHEETS=null;\n') +
     local('player.js') +
     local('battle.js') +
-    // A factory: the game starts each battle with its options (JSON) over the exported ones.
-    '\nreturn function(json){return startBattle(Object.assign(' +
-    JSON.stringify(opts) +
-    ',JSON.parse(json||"{}")));};\n})({},undefined)'
+    '\nreturn startBattle(options);\n})'
   );
 }
 

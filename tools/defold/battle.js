@@ -9,7 +9,8 @@ function startBattle(options) {
     rt = b.rt,
     ctl = createPlayer(b);
   let revision = -1,
-    blasts = -1;
+    blasts = -1,
+    lastInside = null;
   const indexOf = new Map(units.map((u, i) => [u, i + 1]));
   /* The battle's impacts on the ground, in order, for the game to pass to the painter's own copy of the
      battle (paint below): terrain.impact is deterministic, so replaying them gives the same ruins. */
@@ -284,6 +285,18 @@ function startBattle(options) {
       )
     };
     if (impacts.length) data.impacts = impacts.splice(0);
+    // lab.js drawBuildingTops: a roof fades while anyone drawn (in his view, whom he knows) is inside.
+    const inside = new Set();
+    for (const u of units)
+      if (u.alive && (!known || known.has(u))) {
+        const k = houseIndex.get(b.terrain.buildingAt(u.x, u.z));
+        if (k != null) inside.add(k);
+      }
+    const insideKey = [...inside].sort((x, y) => x - y).join(',');
+    if (insideKey !== lastInside) {
+      lastInside = insideKey;
+      data.inside = insideKey ? insideKey.split(',').map(Number) : [];
+    }
     if (revision !== damage.revision || blasts !== b.stats.explosions) {
       blasts = b.stats.explosions;
       revision = damage.revision;
@@ -291,6 +304,9 @@ function startBattle(options) {
       data.ruins = b.covers
         .filter(f => f.type === 'building' && f.collapsed)
         .map(f => [f.x, f.z, f.a || 0, f.hw, f.hd]);
+      // Each roof: 0 gone (collapsed), 1 whole, 2 open to the sky (the Lab's 52%); and its damage, which
+      // the painter's copy has too once the impacts reach it (the game paints the roof again).
+      data.roofs = houses.map(f => [f.collapsed ? 0 : f.exposed ? 2 : 1, f.damageVersion || 0]);
     }
     if (played) {
       const weapon = played.weapon || played.sidearm,
@@ -335,8 +351,11 @@ function startBattle(options) {
      for the game's tile cache. q: {layer: 'ground' or 'over', and either overview: px a metre, or L (px a
      metre, a power of two), tx, tz (the 512 px tile's column and row from the map's lower left)}; or
      impacts: the battle's impacts since the last (frame.impacts), replayed first. Natively the pixels go to
-     braid_ext (canvas_ext.cpp) and this returns their size ({w, h}); in the browser, a PNG data URL.
-     Returns '' while the Normandy sheets are still loading, and '{}' for impacts alone. */
+     braid_ext (canvas_ext.cpp) and this returns their size and the art's revision ({w, h, rev}); in the
+     browser, the same with the PNG as a data URL (url). Returns {need: [sheet names]} while the Normandy
+     sheets it uses are still loading (natively the game gives them: braid_sim.image), so a tile is only
+     painted when its art is all there, as the Lab's tiles are once they settle; and {} for impacts alone.
+     rev: climate.js's material revision; the Lab paints its tiles again when it moves, and so does the game. */
   const TILE = 512;
   function paint(json) {
     const q = JSON.parse(json),
@@ -344,10 +363,25 @@ function startBattle(options) {
       T = b.terrain,
       size = T.size;
     if (q.impacts) for (const i of q.impacts) T.impact(i[0], i[1], i[2]);
-    if (!q.overview && !q.L) return '{}';
-    if (!Art || !Art.furnished || !__host.ready()) return '';
+    if (!q.overview && !q.L && q.roof == null) return '{}';
+    if (__host.poll) __host.poll();
+    const climate = globalThis.BraidClimate,
+      wait = () => JSON.stringify({ need: __host.needs ? __host.needs() : [] });
+    if (!Art || !Art.furnished || !__host.ready()) return wait();
     const c = document.createElement('canvas');
     let xy, L, region;
+    if (q.roof != null) {
+      // One house's roof, in its own frame (the game turns and places it), q.L px a metre.
+      const B = houses[q.roof],
+        hw = (B.hw + 0.45) * q.L,
+        hd = (B.hd + 0.45) * q.L;
+      c.width = Math.max(1, Math.ceil(2 * hw));
+      c.height = Math.max(1, Math.ceil(2 * hd));
+      const g = c.getContext('2d');
+      g.translate(c.width / 2, c.height / 2);
+      if (!Art.roof(g, B, hw, hd)) plainRoof(g, B, hw, hd, q.L);
+      return finish(c);
+    }
     if (q.overview) {
       L = q.overview;
       c.width = c.height = Math.ceil(size * L);
@@ -362,24 +396,142 @@ function startBattle(options) {
       xy = (x, z) => [(x - ox) * L, (top - z) * L];
       region = { x0: ox, x1: ox + span, z0: top - span, z1: top };
     }
-    Art.paintRegion(
-      c.getContext('2d'),
-      xy,
-      L,
-      region,
-      T.features,
-      T.roads,
-      c.width,
-      c.height,
-      q.layer,
-      T.scenery
-    );
+    const g = c.getContext('2d');
+    if (q.layer === 'tops') {
+      tops(g, xy, L, region);
+      return finish(c);
+    }
+    Art.paintRegion(g, xy, L, region, T.features, T.roads, c.width, c.height, q.layer, T.scenery);
+    /* lab.js draws its scenery (climate.js: a watercourse's banks, bridges and quays, a town's streets and
+       harbour) over the ground tiles and under the 'over' ones, each frame; here it goes into the ground
+       tile, still (its rain rings and moving boats at time 0). */
+    if (q.layer === 'ground' && climate) {
+      const view = { x0: region.x0, z1: region.z1, ppm: L, w: c.width, h: c.height, dpr: 1 };
+      if (T.watercourse) climate.course(g, xy, view, T, 0);
+      climate.district(g, xy, view, T, 0);
+    }
+    return finish(c);
+  }
+  // The painted canvas to the game, or wait for a picture first asked for while painting (the Lab loads
+  // some only when one is drawn): painted again then.
+  function finish(c) {
+    const climate = globalThis.BraidClimate;
+    if (!__host.ready()) {
+      if (c.release) c.release();
+      return JSON.stringify({ need: __host.needs ? __host.needs() : [] });
+    }
+    const out = { w: c.width, h: c.height, rev: (climate && climate.materialRevision()) || 0 };
     if (typeof __cv !== 'undefined') {
       __cv.output(c.__id);
       c.release();
-      return JSON.stringify({ w: c.width, h: c.height });
+    } else out.url = c.toDataURL('image/png');
+    return JSON.stringify(out);
+  }
+
+  /* lab.js drawBuildingTops, drawn over the men and the fog shade: the parts that stay put (garden and
+     ruin walls' masonry, window sills, door lintels) as the game's 'tops' tiles, each roof on its own (the
+     game fades one while anyone is inside, as the Lab does). Ported from lab.js (rectPath, its fallbacks)
+     onto the tile's canvas: xy and L for the Lab's xy and scale. */
+  const houses = b.terrain.features.filter(f => f.type === 'building'),
+    houseIndex = new Map(houses.map((f, i) => [f, i]));
+  function tops(g, xy, L, region) {
+    const urban = b.terrain.scenery && b.terrain.scenery.urban,
+      Art = globalThis.BraidTerrainArt;
+    function rectPath(f, grow) {
+      const p = xy(f.x, f.z);
+      g.save();
+      g.translate(p[0], p[1]);
+      g.rotate(-(f.a || 0));
+      return { hw: (f.hw + (grow || 0)) * L, hd: (f.hd + (grow || 0)) * L };
     }
-    return c.toDataURL('image/png');
+    const blds = [];
+    for (const f of b.terrain.features) {
+      if (L < 8 && urban && f.type !== 'building') continue;
+      if (f.hw != null) {
+        const reach = f.hw + f.hd + 2;
+        if (
+          f.x + reach < region.x0 ||
+          f.x - reach > region.x1 ||
+          f.z - reach > region.z1 ||
+          f.z + reach < region.z0
+        )
+          continue;
+      }
+      if (f.type === 'bwall') {
+        const r = rectPath(f);
+        if (Art.masonry(g, f, r.hw, r.hd)) {
+          g.restore();
+          continue;
+        }
+        g.fillStyle = '#6b5547';
+        g.fillRect(-r.hw, -r.hd, r.hw * 2, r.hd * 2);
+        g.fillStyle = '#b39f8a';
+        g.fillRect(-r.hw, -r.hd, r.hw * 2, r.hd * 0.8);
+        g.strokeStyle = '#2b2018';
+        g.lineWidth = 1.5;
+        g.strokeRect(-r.hw, -r.hd, r.hw * 2, r.hd * 2);
+        g.restore();
+      } else if (f.type === 'sill') {
+        const r = rectPath(f);
+        g.fillStyle = '#8f8572';
+        g.fillRect(-r.hw, -r.hd, r.hw * 2, r.hd * 2);
+        g.fillStyle = 'rgba(150,180,195,.8)';
+        g.fillRect(-r.hw + 1.5, -Math.max(0.6, r.hd * 0.22), r.hw * 2 - 3, Math.max(1.2, r.hd * 0.44));
+        g.strokeStyle = '#3b2c20';
+        g.lineWidth = 1.2;
+        g.strokeRect(-r.hw, -r.hd, r.hw * 2, r.hd * 2);
+        g.restore();
+      } else if (f.type === 'building') blds.push(f);
+    }
+    for (const B of blds)
+      for (const d of B.doors || []) {
+        if (d.broken || d.breach) continue;
+        const l = rectPath({ x: d.x, z: d.z, hw: 1.7, hd: 0.55, a: B.a || 0 });
+        g.fillStyle = '#4b3826';
+        g.fillRect(-l.hw, -l.hd, l.hw * 2, l.hd * 2);
+        g.strokeStyle = '#21160d';
+        g.lineWidth = 1;
+        g.strokeRect(-l.hw, -l.hd, l.hw * 2, l.hd * 2);
+        g.restore();
+      }
+  }
+  // lab.js drawBuildingTops' roof when terrain-art has none for it: two pitches, tile courses, a ridge.
+  function plainRoof(g, B, hw, hd, scale) {
+    const shed = B.hw * B.hd < 50;
+    g.fillStyle = shed ? '#5d5c55' : '#7b4433';
+    g.fillRect(-hw, -hd, hw * 2, hd * 2);
+    const along = hw >= hd;
+    g.fillStyle = shed ? 'rgba(255,255,255,.07)' : 'rgba(255,220,190,.08)';
+    if (along) g.fillRect(-hw, -hd, hw * 2, hd);
+    else g.fillRect(-hw, -hd, hw, hd * 2);
+    g.strokeStyle = shed ? 'rgba(30,30,28,.45)' : 'rgba(60,25,18,.5)';
+    g.lineWidth = 1;
+    const step = Math.max(2.5, 0.8 * scale);
+    g.beginPath();
+    if (along)
+      for (let y = -hd + step; y < hd; y += step) {
+        g.moveTo(-hw, y);
+        g.lineTo(hw, y);
+      }
+    else
+      for (let x = -hw + step; x < hw; x += step) {
+        g.moveTo(x, -hd);
+        g.lineTo(x, hd);
+      }
+    g.stroke();
+    g.strokeStyle = shed ? '#3a3a35' : '#4a2419';
+    g.lineWidth = Math.max(1.5, 0.25 * scale);
+    g.beginPath();
+    if (along) {
+      g.moveTo(-hw, 0);
+      g.lineTo(hw, 0);
+    } else {
+      g.moveTo(0, -hd);
+      g.lineTo(0, hd);
+    }
+    g.stroke();
+    g.lineWidth = 1.5;
+    g.strokeRect(-hw, -hd, hw * 2, hd * 2);
   }
   function tick(json) {
     const input = JSON.parse(json);
@@ -387,7 +539,18 @@ function startBattle(options) {
       if (input.pl) ctl.step(input.pl, b.dt);
       b.step();
     }
-    return JSON.stringify(frame(input));
+    const data = frame(input);
+    // The first look at a new battle: what the game needs to know about it (its map's size, who is who).
+    if (input.peek)
+      data.setup = {
+        scenario: options.scenario,
+        seed: options.seed,
+        size: b.size,
+        sides: units.map(u => u.side),
+        // Each house (lab.js drawBuildingTops' roofs): centre, turn and the roof's half sizes, metres.
+        houses: houses.map(f => [f.x, f.z, f.a || 0, f.hw + 0.45, f.hd + 0.45])
+      };
+    return JSON.stringify(data);
   }
   tick.paint = paint;
   return tick;

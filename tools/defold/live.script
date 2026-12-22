@@ -34,33 +34,56 @@ local function clear_input(self)
     self.edges, self.turn, self.range, self.wheel, self.run_events = {}, 0, 0, 0, {}
 end
 
--- The painter's pictures (terrain-art.js's Normandy sheets), once: decoded here, painted with natively.
-local function terrain_sheets(names)
-    if not braid_sim or s.sheets_given then return end
-    for _, name in ipairs(names or {}) do
-        local img = image.load(assert(sys.load_resource("/data/terrain/" .. name .. ".png")), {premultiply_alpha = false})
-        if img then braid_sim.image(name, img.width, img.height, img.buffer) end
+-- The painter's pictures (terrain-art.js's and climate.js's Normandy sheets): natively, each when it first
+-- asks for it (as the Lab's page loads them), and kept for later battles.
+local function give_sheets(names)
+    s.sheets_given = s.sheets_given or {}
+    for _, name in ipairs(names) do
+        if not s.sheets_given[name] then
+            s.sheets_given[name] = true
+            -- The PNG's bytes: braid_ext decodes them on the painter's thread (no stall here).
+            local raw = sys.load_resource("/data/terrain/" .. name .. ".png")
+            if raw then braid_sim.image(name, raw)
+            else
+                -- Not exported: an empty picture, so the painter goes on without it.
+                print("BRAID no terrain sheet " .. name)
+                braid_sim.image(name, 1, 1, string.char(0, 0, 0, 0))
+            end
+        end
     end
-    s.sheets_given = true
 end
 
--- A new battle: options (scenario, seed, forces) over the exported ones.
+-- A new battle (the Lab's Restart, or its scenario and seed): options over the exported ones (scenario,
+-- seed and the scenario's forces, as lab.js SCENARIOS gives them).
 local function reset(self, options)
+    options = options or s.options or {}
+    s.options = options
     local js = assert(sys.load_resource("/data/battle.js"))
-    local opts = json.encode(options or {})
+    -- climate.js's detail: the Lab's phone detail on a phone, as its 'auto' gives it there.
+    local opts = {}
+    for k, v in pairs(options) do opts[k] = v end
+    opts.scenery = {detail = s.mobile and "mobile" or "full"}
+    opts = json.encode(opts)
     if braid_sim then braid_sim.start(js, opts)
     elseif html5 then html5.run("window.__braid = (" .. js .. ")(" .. json.encode(opts) .. ");void 0")
     else error("Use the native BraidSim extension or build for HTML5") end
-    ground.reset(SIZE / s.ppm, s.ppm)
-    s.ground_shown = false
-    msg.post("map#ground", "enable")
     self.acc = 0
     clear_input(self)
     s.paused, s.zoom, s.cx, s.cy, s.camrot = false, 1, 512, 512, 0
     submit(self, {peek = true})
     s.frame = collect(self, true)
+    local setup = s.frame.setup
+    s.scenario, s.seed, s.ppm = setup.scenario, setup.seed, SIZE / setup.size
+    s.roster = {}
+    for i, side in ipairs(setup.sides) do s.roster[i] = {side = side} end
+    ground.reset(setup.size, s.ppm)
+    ground.frame(s.frame)
+    -- The export's baked map shows its own battle until the painted one comes; any other, nothing.
+    s.ground_shown = not (setup.scenario == s.exported.scenario and setup.seed == s.exported.seed)
+    msg.post("map#ground", s.ground_shown and "disable" or "enable")
     s.scars, s.ruins = s.frame.scars or {}, s.frame.ruins or {}
     s.toast, s.toast_until = nil, 0
+    s.fog_before = nil
     self.inflight = false
 end
 
@@ -73,26 +96,48 @@ function init(self)
     msg.post(".", "acquire_input_focus")
     msg.post("@render:", "use_fixed_fit_projection", {near = -1, far = 1})
     local w = json.decode(sys.load_resource("/data/world.json"))
-    s.scenario, s.seed, s.ppm = w.scenario, w.seed, SIZE / w.size
-    s.roster = w.soldiers
+    s.exported = {scenario = w.scenario, seed = w.seed}
+    s.scenarios = w.scenarios
     actors.init(go.get_id(), msg.url("#men"), msg.url("#flashes"), s.mobile)
-    ground.init(go.get_id(), msg.url("#tiles"), s.mobile)
-    terrain_sheets(w.terrainSheets)
-    reset(self)
+    ground.init(go.get_id(), msg.url("#tiles"), msg.url("#tops"), s.mobile)
+    if braid_sim then ground.give = give_sheets end
+    -- braid.scenario / braid.seed: another of the Lab's battles at the start (checks and screenshots).
+    local start = {}
+    local want, seed = sys.get_config_string("braid.scenario", ""), sys.get_config_int("braid.seed", w.seed)
+    for _, sc in ipairs(w.scenarios or {}) do
+        if sc.id == want then
+            for k, v in pairs(sc.force) do start[k] = v end
+            start.scenario = sc.id
+        end
+    end
+    if start.scenario or seed ~= w.seed then start.seed = seed end
+    reset(self, start)
     self.smoke = sys.get_config_string("braid.smoke", "0") == "1"
     -- braid.play=1 takes over a US soldier at the start (screenshot and test runs).
     if sys.get_config_string("braid.play", "0") == "1" then self.edges.next = true end
     -- braid.man=ID: that soldier instead of a random one (checks and screenshots that must repeat).
     local man = sys.get_config_string("braid.man", "")
     if man ~= "" then self.edges.next, self.play_id = true, man end
+    -- braid.menu=1: the battle menu open at the start (screenshots).
+    self.menu_at_start = sys.get_config_string("braid.menu", "0") == "1"
     self.steps = 0
     self.initial = s.frame.men[1][1] -- before play: nobody is hidden
-    print("BRAID LIVE", w.scenario, w.seed, #s.roster, #w.features)
+    print("BRAID LIVE", s.scenario, s.seed, #s.roster)
 end
 
 local function mouse_lock(on)
     if window and window.set_mouse_lock then pcall(window.set_mouse_lock, on) end
     s.locked = on
+end
+
+-- The battle menu (the Lab's scenario select and seed): hud.gui_script shows it and takes its input.
+local function open_menu(self)
+    if s.locked then mouse_lock(false) end
+    local i = 1
+    for k, sc in ipairs(s.scenarios or {}) do if sc.id == s.scenario then i = k end end
+    s.menu, s.help = {i = i, seed = s.seed, at = socket.gettime()}, false
+    clear_input(self)
+    self.keys = {}
 end
 
 -- The touch player (mobile.js touchControls): Play, Exit, the move stick and Run. Screen layout in GUI px.
@@ -103,6 +148,7 @@ local function touch(self, touches)
         local role = self.pointers[t.id]
         if t.pressed then
             if s.frame.player == 0 and t.x > SIZE - 140 and t.y < 70 then self.edges.next = true
+            elseif s.frame.player == 0 and t.x > SIZE - 170 and t.y > SIZE - 70 then open_menu(self); return
             elseif s.frame.player > 0 and t.x < 120 and t.y > SIZE - 70 then self.edges.exit = true
             elseif s.frame.player > 0 and vmath.length(vmath.vector3(t.x, t.y, 0) - STICK) < 80 then role = "stick"
             elseif s.frame.player > 0 and vmath.length(vmath.vector3(t.x, t.y, 0) - vmath.vector3(SIZE - 68, 76, 0)) < 56 then
@@ -140,13 +186,14 @@ local PRESS = {
 }
 local NAMES = {}
 for k in pairs(PRESS) do NAMES[hash(k)] = k end
-for _, k in ipairs({"W", "A", "S", "D", "LSHIFT", "shoot", "steady", "UP", "DOWN", "LEFT", "RIGHT", "H", "R", "ESC",
+for _, k in ipairs({"W", "A", "S", "D", "LSHIFT", "shoot", "steady", "UP", "DOWN", "LEFT", "RIGHT", "H", "R", "N", "ESC",
     "wheel_up", "wheel_down", "pad_a", "LBRACKET", "RBRACKET", "pad_l3", "pad_lt", "pad_rt", "pad_lb", "pad_dup", "pad_ddown",
     "ls_left", "ls_right", "ls_up", "ls_down", "rs_left", "rs_right", "rs_up", "rs_down", "touch"}) do NAMES[hash(k)] = k end
 local ANALOG = {ls_left = 1, ls_right = 1, ls_up = 1, ls_down = 1, rs_left = 1, rs_right = 1, rs_up = 1, rs_down = 1,
     pad_lt = 1, pad_rt = 1}
 
 function on_input(self, id, a)
+    if s.menu then return end
     if not id then
         -- Mouse movement: the locked mouse turns him and sets the grenade's range.
         if s.locked and s.frame.player > 0 then
@@ -174,6 +221,7 @@ function on_input(self, id, a)
             if s.locked then mouse_lock(false) else s.paused = not s.paused end
         end
         if name == "R" and s.frame.ended then reset(self) end
+        if name == "N" or (name == "pad_y" and s.frame.player == 0) then open_menu(self) end
     elseif a.released then
         self.keys[name] = nil
         if name == "LSHIFT" or name == "pad_l3" then table.insert(self.run_events, {now_ms(), 0}) end
@@ -229,7 +277,9 @@ local function tick(self)
     local f = player_frame(self)
     if self.smoke then
         local n = self.steps
-        f = {now = n * 100, next = n == 1, mz = n > 30 and n < 50 and 1 or 0, turn = n < 6 and .1 or 0,
+        -- One man every run (the Lab's Play picks one at random): braid.man, or the meeting's us-s0-m1.
+        f = {now = n * 100, next = n == 1, id = n == 1 and (self.play_id or "us-s0-m1") or nil,
+            mz = n > 30 and n < 50 and 1 or 0, turn = n < 6 and .1 or 0,
             firing = n > 3 and n < 12, grenade = n == 13, crouch = n == 20, exit = n == 26}
         if n == 14 then f.firing = true end
     end
@@ -247,6 +297,7 @@ local function advance(self)
     s.frame = f
     if f.scars then s.scars, s.ruins = f.scars, f.ruins end
     ground.impacts(f.impacts)
+    ground.frame(f)
     if f.toast then s.toast, s.toast_until = f.toast.text, socket.gettime() + f.toast.ms / 1000 end
     if f.player == 0 and s.locked then mouse_lock(false) end
     if self.smoke and self.steps == 70 then
@@ -387,7 +438,13 @@ end
 function update(self, dt)
     dt = math.min(dt, .25)
     if self.smoke then dt = TICK end
-    if not s.paused and not s.frame.ended then
+    if self.menu_at_start then self.menu_at_start = false; open_menu(self) end
+    if s.menu and s.menu.go then
+        local options = s.menu.go
+        s.menu = nil
+        reset(self, options)
+    end
+    if not s.paused and not s.menu and not s.frame.ended then
         self.acc = self.acc + dt
         if not self.inflight then tick(self) end
         while self.acc >= TICK and not s.frame.ended do
@@ -403,5 +460,5 @@ function update(self, dt)
         s.cx = clamp(s.cx + (held(self, "RIGHT") - held(self, "LEFT")) * dt * 540 / s.zoom, edge, SIZE - edge)
         s.cy = clamp(s.cy + (held(self, "UP") - held(self, "DOWN")) * dt * 540 / s.zoom, edge, SIZE - edge)
     end
-    draw(self, (s.paused or s.frame.ended) and 1 or self.acc / TICK)
+    draw(self, (s.paused or s.menu or s.frame.ended) and 1 or self.acc / TICK)
 end

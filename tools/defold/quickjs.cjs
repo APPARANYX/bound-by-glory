@@ -59,6 +59,8 @@ function install(write, tmp, source) {
   write('braidsim/src/canvas_ext.cpp', fs.readFileSync(path.join(__dirname, 'canvas_ext.cpp')));
   write('braidsim/src/canvas_ext.h', fs.readFileSync(path.join(__dirname, 'canvas_ext.h')));
   write('braidsim/src/canvas_ity.hpp', fs.readFileSync(path.join(__dirname, 'vendor', 'canvas_ity.hpp')));
+  // The terrain sheets come as PNG bytes and are decoded on the painter's thread (stb_image, public domain).
+  write('braidsim/src/stb_image.h', fs.readFileSync(path.join(__dirname, 'vendor', 'stb_image.h')));
   write('braidsim/src/quickjs.h', read('quickjs.h'));
   write('braidsim/LICENSE', read('LICENSE'));
   for (const [platform, target] of Object.entries(targets)) {
