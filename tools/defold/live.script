@@ -192,6 +192,8 @@ local function reset(self, options)
     -- The scenery chosen in the battle menu (climate.js's season, light, weather, water, film, life).
     opts.scenery = {detail = s.mobile and "mobile" or "full"}
     for k, v in pairs(options.scenery or {}) do opts.scenery[k] = v end
+    -- ?medicSteps=0: atlas.js, which reads the same address, draws the medic's old steps (old-* sheets).
+    if not s.flag("medicSteps", true) then opts.scenery.medicSteps = "0" end
     opts = json.encode(opts)
     if braid_sim then braid_sim.start(js, opts)
     elseif html5 then

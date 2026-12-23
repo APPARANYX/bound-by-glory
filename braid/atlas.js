@@ -56,6 +56,10 @@
        are rebaked as one 3D pose: the rifle strafe's legs with the aimed pistol upper body (tools/sprite-baker
        library.js blends, battle/fbx-strafe-blend.js). ?pistolStrafe=0: the old sheets (pistol-strafe-*). */
     PISTOL_STRAFE = !/[?&]pistolStrafe=(0|false|off)(&|$)/i.test(search),
+    /* medicSteps (Ivan 2026-12-23): his diagonals and everything crouched, rebaked the same way (rifle legs, pistol
+       upper body). The diagonals were curved arc takes whose legs stepped the wrong way; crouched he was twisted
+       behind a rifle he does not carry, his head 40 cm aside. ?medicSteps=0: the old sheets (old-*). */
+    MEDIC_STEPS = !/[?&]medicSteps=(0|false|off)(&|$)/i.test(search),
     /* corpseHold (Ivan 2026-12-17, Braid nit 3): a death sheet loads the first time it is needed, and until it
        has, the dead man was drawn as the procedural figure (a flash of the old look at most deaths). Now he
        keeps the last baked frame he showed for up to HOLD_S while it loads. ?corpseHold=0: as before. */
@@ -77,7 +81,7 @@
       scout: { name: 'scout', base: 'sprites/scout/', rev: 1, a: null, loading: false },
       sergeant: { name: 'sergeant', base: 'sprites/sergeant/', rev: 1, a: null, loading: false },
       gunner: { name: 'gunner', base: 'sprites/gunner/', rev: 1, a: null, loading: false },
-      medic: { name: 'medic', base: 'sprites/medic/', rev: 4, a: null, loading: false }
+      medic: { name: 'medic', base: 'sprites/medic/', rev: 5, a: null, loading: false }
     },
     atlas = null, // the rifleman's atlas (ready(), the gates)
     images = Object.create(null),
@@ -480,13 +484,15 @@
      old pistol strafes (pistolStrafe off; the old run strafe was the walk one, the battle's pistol families share
      the take). */
   var DIAG = /^((?:aim-)?walk|run)-(fwd|back)-(left|right)$/,
-    STRAFE = /^(?:(aim-)?walk|run)-(left|right)$/;
+    STRAFE = /^(?:(aim-)?walk|run)-(left|right)$/,
+    STEPS = /^(?:(?:aim-)?walk|run)-(?:fwd|back)-|^crouch-(?:walk|aim-walk|run)(?:-|$)/;
   function medicDiag(body, r) {
     if (body.role !== MEDIC) return r;
     var d = DIAG.exec(r.name);
     if (d && !MEDIC_DIAG) return { name: d[1] + (d[2] === 'back' ? '-back' : ''), ch: r.ch };
     var st = !PISTOL_STRAFE && STRAFE.exec(r.name);
     if (st) return { name: 'pistol-strafe-' + (st[1] || '') + 'walk-' + st[2], ch: r.ch };
+    if (!MEDIC_STEPS && STEPS.test(r.name)) return { name: 'old-' + r.name, ch: r.ch };
     if (MEDIC_KNEEL && (r.name === 'stand-to-crouch' || r.name === 'crouch-to-stand'))
       return { name: 'pistol-' + r.name, ch: r.ch };
     return r;
