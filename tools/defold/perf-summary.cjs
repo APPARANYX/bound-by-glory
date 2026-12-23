@@ -13,15 +13,19 @@
 // as well. Lines may carry a timestamp or a console prefix before "BRAID PERF"; any text is accepted.
 //
 // perf.lua prints rounded figures (FPS to a whole number, the slow-frame counts, ms to one decimal), and no
-// per-frame distribution, so this reports the run's frame rate by window and its slow-frame counts, not a
-// 1% low. The window's own length and the battle seconds it ran are not printed either.
+// per-frame distribution of a run, only each window's p99 and longest frame. The window's length and the battle
+// seconds it advanced are on each line, so the run's battle speed (battle seconds over wall seconds) is derived.
 const fs = require('node:fs');
 
 // name: [pattern, unit]. Each pattern's first group is the figure.
 const FIELDS = {
   fps: [/FPS (\d+)/, ''],
+  p99: [/ p99 (\d+) max/, 'ms'],
   maxMs: [/ max (\d+) ms/, 'ms'],
-  lua: [/lua\/frame ([\d.]+) ms/, 'ms'],
+  windowS: [/window ([\d.]+) s battle/, 's'],
+  battleS: [/ battle ([\d.]+) s \|/, 's'],
+  lua: [/lua\/frame ([\d.]+) lua\/tick/, 'ms'],
+  luaTick: [/lua\/tick ([\d.]+) ms:/, 'ms/tick'],
   decode: [/ decode ([\d.]+) men/, 'ms'],
   men: [/ men ([\d.]+) fx/, 'ms'],
   fx: [/ fx ([\d.]+) fog/, 'ms'],
@@ -49,7 +53,17 @@ const FIELDS = {
   dropped: [/ dropped (\d+)/, 'sum ms'],
   capped: [/ capped (\d+)/, 'sum ms'],
   ask: [/ ask ([\d.]+)/, 'ms'],
-  pickup: [/ pickup ([\d.]+)/, 'ms']
+  pickup: [/ pickup ([\d.]+)/, 'ms'],
+  // Present only when the build measures the tick's sections (perf.lua prints them when it has them).
+  kbActors: [/sections KB\/tick actors ([\d.]+)/, 'KB/tick', true],
+  kbFog: [/sections KB\/tick actors [\d.]+ fog ([\d.]+)/, 'KB/tick', true],
+  kbFx: [/sections KB\/tick actors [\d.]+ fog [\d.]+ fx ([\d.]+)/, 'KB/tick', true],
+  kbMen: [/sections KB\/tick actors [\d.]+ fog [\d.]+ fx [\d.]+ men ([\d.]+)/, 'KB/tick', true],
+  kbOther: [/ other ([\d.]+) \| make/, 'KB/tick', true],
+  makeCore: [/make ms\/tick core ([\d.]+)/, 'ms/tick', true],
+  makeViews: [/make ms\/tick core [\d.]+ views ([\d.]+)/, 'ms/tick', true],
+  makeFog: [/make ms\/tick core [\d.]+ views [\d.]+ fog ([\d.]+)/, 'ms/tick', true],
+  makeFx: [/make ms\/tick core [\d.]+ views [\d.]+ fog [\d.]+ fx ([\d.]+)/, 'ms/tick', true]
 };
 const SUMS = new Set(['late', 'uploads', 'skipped', 'dropped', 'capped']);
 
@@ -70,15 +84,25 @@ function parse(text, { skip = 0 } = {}) {
   const lines = text.split(/\r?\n/);
   const perf = lines.filter(l => l.includes('BRAID PERF ')).slice(skip);
   const out = { windows: perf.length, fields: {}, missing: [], slow: [] };
-  for (const [name, [re]] of Object.entries(FIELDS)) {
+  for (const [name, [re, , optional]] of Object.entries(FIELDS)) {
     const values = perf.map(l => {
       const m = l.match(re);
       return m ? Number(m[1]) : NaN;
     });
     const got = values.filter(Number.isFinite).length;
-    if (perf.length && !got) out.missing.push(name);
+    if (perf.length && !got && !optional) out.missing.push(name);
     out.fields[name] = stats(values);
   }
+  // Battle speed: battle seconds the windows advanced over the seconds they lasted (windows with both figures).
+  let wall = 0,
+    battle = 0;
+  for (const l of perf) {
+    const m = l.match(/window ([\d.]+) s battle ([\d.]+) s/);
+    if (!m) continue;
+    wall += Number(m[1]);
+    battle += Number(m[2]);
+  }
+  out.battleSpeed = wall ? { wallSeconds: wall, battleSeconds: battle, speed: battle / wall } : null;
   // "BRAID SLOW 67 ms = lua 40 (mesh 30 decode 8) rest 27": the frames over 33 ms and what they were made of.
   for (const l of lines) {
     const m = l.match(/BRAID SLOW (\d+) ms = lua (\d+) \(([^)]*)\) rest (\d+)/);
@@ -114,7 +138,15 @@ function markdown(r) {
     );
   }
   const s = r.slowSummary;
-  const out = [`${r.windows} PERF windows, ${s.frames} BRAID SLOW frames (over 33 ms).`, '', ...rows];
+  const sp = r.battleSpeed;
+  const out = [
+    `${r.windows} PERF windows, ${s.frames} BRAID SLOW frames (over 33 ms).` +
+      (sp
+        ? ` Battle speed ${sp.speed.toFixed(3)}x (${f(sp.battleSeconds)} battle s over ${f(sp.wallSeconds)} s).`
+        : ''),
+    '',
+    ...rows
+  ];
   if (s.frames)
     out.push(
       '',

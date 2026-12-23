@@ -18,6 +18,8 @@ const read = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
 // 1. ---------------------------------------------------------------------------------------------------------
 const DEFAULT_OFF = ['menu', 'perf', 'play'];
 const DEFAULT_ON = [
+  'actorCache',
+  'adapterClean',
   'artSlotFix',
   'beamTurn',
   'clockFix',
@@ -157,9 +159,8 @@ console.log('perf guards: 7 moments (VIEWS = 6, ticks of 0.1 s), clock', JSON.st
 
 // 4. ---------------------------------------------------------------------------------------------------------
 // perf.lua printing a run: 150 frames at 60 Hz over two and a half seconds, a tick every sixth frame, one
-// slow frame; the figures it was fed come back out of the parsed line. The slow frame and its clock figures
-// are in the first window: perf.lua prints every second window (see the report: the others' sums are lost
-// to the console), so a run's console holds the sums of about half its seconds.
+// slow frame; the figures it was fed come back out of the parsed line. perf.lua prints every window (it
+// printed every second one, and the others' sums were lost, until #1099), and the guard checks that.
 const lines = run(`
   local t = 1000
   socket = {gettime = function() return t end}
@@ -168,17 +169,19 @@ const lines = run(`
   print = function(s) out[#out + 1] = s end
   local perf = (function() ${read('perf.lua')} end)()
   perf.init(true)
-  perf.frame()
+  perf.frame(0)
   for i = 1, 150 do
     t = t + (i == 20 and 0.067 or 1 / 60)
-    perf.add("lua", nil, 3.5); perf.add("decode", nil, 0.5); perf.add("men", nil, 1); perf.add("fx", nil, 1.5)
+    perf.add("lua", nil, 3.5); perf.add("men", nil, 1); perf.add("fx", nil, 1.5)
     if i % 6 == 0 then
-      perf.add("sim", nil, 20); perf.add("views", nil, 10); perf.add("json", nil, 0.5); perf.add("kb", nil, 42)
+      perf.add("decode", nil, 3); perf.add("sim", nil, 20); perf.add("views", nil, 10); perf.add("json", nil, 0.5); perf.add("kb", nil, 42)
       perf.add("mesh", nil, 2); perf.add("turn", nil, 120); perf.add("wait", nil, 0); perf.add("ask", nil, 0.1)
       perf.add("pickup", nil, 3); perf.add("owed", nil, 100); perf.add("fx_traces", nil, 1.2)
+      perf.add("byte_actors", nil, 6); perf.add("byte_fog", nil, 30); perf.add("byte_fx", nil, 4); perf.add("byte_men", nil, 2)
+      perf.add("byte_other", nil, 1); perf.add("make_core", nil, 2); perf.add("make_views", nil, 7); perf.add("make_fog", nil, 5); perf.add("make_fx", nil, 3)
     end
     if i == 25 then perf.add("capped", nil, 40); perf.add("dropped", nil, 25); perf.count("late") end
-    perf.frame()
+    perf.frame(i / 60)
   end
   return table.concat(out, "\\n")`);
 const printed = lines.split('\n').filter(l => l.startsWith('BRAID PERF '));
@@ -200,6 +203,16 @@ assert.equal(one.late, 1);
 assert.equal(one.capped, 40);
 assert.equal(one.dropped, 25);
 assert.equal(one.kb, 42);
+assert.ok(one.p99 > 30 && one.p99 <= 70, 'p99 ' + one.p99);
+assert.ok(Math.abs(one.luaTick - 3.5 * 6) < 1.5, 'lua per decoded tick ' + one.luaTick);
+assert.ok(
+  one.kbFog === 30 && one.kbActors === 6 && one.kbFx === 4 && one.kbMen === 2 && one.kbOther === 1,
+  JSON.stringify(one)
+);
+assert.ok(one.makeCore === 2 && one.makeViews === 7 && one.makeFog === 5 && one.makeFx === 3);
+// Every window prints (sums are not discarded between console lines), and the battle speed is battle over wall.
+assert.ok(printed.length >= 2, 'a line for every window, not every second one: ' + printed.length);
+assert.ok(r.battleSpeed && Math.abs(r.battleSpeed.speed - 1) < 0.1, JSON.stringify(r.battleSpeed));
 console.log(
   'perf guards: the ?perf=1 line round-trips through perf-summary.cjs (' +
     Object.keys(FIELDS).length +

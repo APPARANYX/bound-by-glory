@@ -110,15 +110,16 @@ for (const spec of SCENARIOS) {
   );
 
   // 2. Observer only.
-  const battle = texts => without(texts, 'views', 'fx', 'ms');
+  const battle = texts => without(texts, 'views', 'fx', 'ms', 'sec');
   sameAll(battle(base), battle(go(() => ({ views: 0, fog: 0 }))), scenario + ' views 0, no effects');
   sameAll(battle(base), battle(go(() => ({ views: 2, fog: 0, view: FX_VIEW }))), scenario + ' views 2');
   sameAll(battle(base), battle(go(() => ({ views: 4, fog: 0, view: FX_VIEW }))), scenario + ' views 4');
   sameAll(
-    without(base, 'ms'),
+    without(base, 'ms', 'sec'),
     without(
       go(() => ({ ...full, perf: 1 })),
-      'ms'
+      'ms',
+      'sec'
     ),
     scenario + ' perf on'
   );
