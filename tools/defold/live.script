@@ -318,8 +318,9 @@ function init(self)
     CLOSE_VIEW = s.flag("closeView", true)
     VIEW_MENU = s.flag("viewMenu", true)
     s.first_aa()
-    -- The aim guides (his ring, aim line, compass and view reach): off until T or ?guides=1, for a clear view.
-    s.guides = s.flag("guides", false)
+    -- The aim guides (his ring, aim line, compass and view reach): on, as the Lab always draws them (Ivan
+    -- 2026-12-23: "not seeing the player circle and aim bar"). T hides them; ?guides=0 starts with them off.
+    s.guides = s.flag("guides", true)
     s.dial_on = s.flag("elevDial", true)
     perf.init(s.flag("perf", false))
     local views = tonumber(s.option("views"))
