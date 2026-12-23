@@ -3,7 +3,7 @@
 /* The fog shade over the drawn world (lab.js drawFogShade with shadeLook, shadeFog, mistAlpha, mistBlur,
    cloudEdge), the first of the player view's two screen passes: the sky is drawn over its result (as lab.js
    draws daylight, the air and the atmosphere after it), then composite.fp. In window pixels. */
-in mediump vec2 var_uv;
+in highp vec2 var_uv;
 
 out vec4 out_fragColor;
 
@@ -19,13 +19,13 @@ uniform fs_uniforms
     highp vec4 u_w2b;   // b.x, b.y, 1 with the fog shade, its feather (px)
 };
 
-const mediump vec2 DISC[12] = vec2[](vec2(-0.326, -0.406), vec2(-0.840, -0.074), vec2(-0.696, 0.457),
+const highp vec2 DISC[12] = vec2[](vec2(-0.326, -0.406), vec2(-0.840, -0.074), vec2(-0.696, 0.457),
     vec2(-0.203, 0.621), vec2(0.962, -0.195), vec2(0.473, -0.480), vec2(0.519, 0.767), vec2(0.185, -0.893),
     vec2(0.507, 0.064), vec2(0.896, 0.412), vec2(-0.322, -0.933), vec2(-0.792, -0.598));
 
-mediump vec4 blur(mediump sampler2D t, mediump vec2 uv, highp float r)
+mediump vec4 blur(mediump sampler2D t, highp vec2 uv, highp float r)
 {
-    mediump vec2 s = r / u_view.xy;
+    highp vec2 s = r / u_view.xy;
     mediump vec4 c = texture(t, uv);
     for (int i = 0; i < 12; i++) c += texture(t, uv + DISC[i] * s);
     return c / 13.0;

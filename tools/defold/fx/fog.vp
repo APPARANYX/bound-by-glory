@@ -2,9 +2,9 @@
 
 // The fog shade's triangles, in world space (the view's transform applied by the engine).
 in highp vec4 position;
-in mediump vec2 texcoord0;
+in highp vec2 texcoord0;
 
-out mediump vec2 var_t;
+out highp vec2 var_t;
 
 uniform vs_uniforms
 {

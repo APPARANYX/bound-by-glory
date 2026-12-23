@@ -14,7 +14,7 @@ ${live ? 'render = /fx/braid.renderc\n' : ''}
 [display]
 width = 1024
 height = 1024
-
+${live ? '\n[html5]\nhtmlfile = /page.html\nscale_mode = stretch\nshow_made_with_defold = 0\nshow_fullscreen_button = 0\n' : ''}
 ${
   live
     ? '[script]\nshared_state = 1\n\n[sprite]\nmax_count = 4096\n\n[collection]\nmax_instances = 8192\n\n[resource]\nmax_resources = 8192\n\n' +
@@ -103,6 +103,7 @@ game_binding = /controls.input_bindingc
             .join('')
         : '')
   );
+  if (live) write('page.html', fs.readFileSync(path.join(__dirname, 'web-page.html')));
   write('view.script', fs.readFileSync(path.join(__dirname, live ? 'live.script' : 'view.script')));
   if (!live) write('view.go', 'components { id: "view" component: "/view.script" }\n');
   write('terrain.atlas', 'images { image: "/terrain.png" }\n');
@@ -169,7 +170,7 @@ function fx(write, quote) {
   write(
     'fx/braid.render',
     'script: "/fx/braid.render_script"\n' +
-      ['down', 'fill', 'shade']
+      ['down', 'fill', 'shade', 'smaa_edge', 'smaa_weight', 'smaa_blend']
         .map(m => `materials { name: "${m}" material: "/fx/${m}.material" }\n`)
         .join('')
   );
@@ -202,7 +203,8 @@ function fx(write, quote) {
         'u_warp',
         'u_feel',
         'u_hits',
-        'u_medic'
+        'u_medic',
+        'u_aa'
       ]
         .map(user)
         .join('') + ['scene', 'small'].map(sampler).join('')
@@ -217,6 +219,27 @@ function fx(write, quote) {
         ['scene', 'small', 'mask'].map(sampler).join('')
     )
   );
+  // SMAA (vendor/smaa): its three passes, and its two lookup tables (live.script loads them).
+  write('fx/smaa_edge.material', quadMaterial('smaa_edge', 'smaa_edge.fp', user('u_px') + sampler('scene')));
+  write(
+    'fx/smaa_weight.material',
+    quadMaterial(
+      'smaa_weight',
+      'smaa_weight.fp',
+      user('u_px') +
+        sampler('edges') +
+        sampler('area') +
+        sampler('search')
+          .replace('MODE_MIN_LINEAR', 'MODE_MIN_NEAREST')
+          .replace('MODE_MAG_LINEAR', 'MODE_MAG_NEAREST')
+    )
+  );
+  write(
+    'fx/smaa_blend.material',
+    quadMaterial('smaa_blend', 'smaa_blend.fp', user('u_px') + sampler('scene') + sampler('weights'))
+  );
+  for (const table of ['area', 'search'])
+    write(`data/smaa-${table}.png`, fs.readFileSync(path.join(__dirname, 'vendor', 'smaa', table + '.png')));
   // The builtin sprite material in the "roof" pass (lab.js drawBuildingTops: over the men and the fog shade).
   write(
     'fx/roof.material',

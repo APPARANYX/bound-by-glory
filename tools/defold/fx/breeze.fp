@@ -4,9 +4,9 @@
 // then fading out to the edge). The texture's texel (premultiplied: the fx atlas, or past u 2 the painter's sprite sheets in their shared
 // texture, fx.lua) times the colour, premultiplied: the tiles and men's pass, the tops' pass, the sky and the
 // added light all blend premultiplied colour.
-in mediump vec2 var_uv;
+in highp vec2 var_uv;
 in mediump vec4 var_color;
-in mediump vec2 var_feather;
+in highp vec2 var_feather;
 
 out vec4 out_fragColor;
 

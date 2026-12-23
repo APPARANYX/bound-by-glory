@@ -36,6 +36,23 @@ local function box(self,x,y,w,h,c,a)
     return n
 end
 
+-- A filled circle (the stick, its knob and Run), under the text; hidden again unless asked for next frame.
+local function disc(self,x,y,r,c)
+    local i=self.discs_used+1
+    self.discs_used=i
+    local n=self.discs[i]
+    if not n then
+        n=gui.new_pie_node(v(),v(1,1,0))
+        gui.set_perimeter_vertices(n,48)
+        self.discs[i]=n
+        gui.move_below(n,self.title)
+    end
+    gui.set_enabled(n,true)
+    gui.set_position(n,v(x,y,0))
+    gui.set_size(n,v(r*2,r*2,0))
+    gui.set_color(n,c)
+end
+
 local function textnode(x,y,scale,c)
     local n=gui.new_text_node(v(x,y,0),"")
     gui.set_font(n,"default")
@@ -48,6 +65,8 @@ end
 function init(self)
     self.labels_under=s.flag("labelsUnder",true)
     self.pool={}
+    self.discs,self.discs_used={},0
+    self.font=gui.get_font_resource("default")
     self.fog=gui.new_box_node(v(),v(1,1,0))
     assert(gui.new_texture("sight",24,24,"rgba",string.rep(string.char(0),2304)))
     gui.set_texture(self.fog,"sight")
@@ -64,10 +83,10 @@ function init(self)
     self.rows={}
     for i=1,MENU_ROWS do self.rows[i]=textnode(232,0,1,pale) end
     self.menu_text={}
-    for i=1,6 do self.menu_text[i]=textnode(0,0,1.15,amber) end
+    for i=1,7 do self.menu_text[i]=textnode(0,0,1.15,amber) end
     -- ... and the scenery (lab.html's climate panel): a name and a value a choice.
     self.scn_text={}
-    for i=1,12 do self.scn_text[i]=textnode(0,0,i%2==1 and .8 or 1,pale) end
+    for i=1,16 do self.scn_text[i]=textnode(0,0,i%2==1 and .8 or 1,pale) end
     -- The one line (lab.js playerHud): a part a text node, and the dots between them.
     self.line={}
     self.dots={}
@@ -91,8 +110,9 @@ function init(self)
     end
     -- Map view labels (lab.js: forward posts and each side's pool at its HQ, 9 px monospace).
     self.marks={}
-    for i=1,24 do self.marks[i]=textnode(0,0,.62,pale) end    -- ?perf=1 (perf.lua): two lines of timings at the top, over everything.
-    self.perf={textnode(12,1012,.62,amber),textnode(12,996,.62,amber)}
+    for i=1,24 do self.marks[i]=textnode(0,0,.62,pale) end
+    -- ?perf=1 (perf.lua): two lines of timings at the top, over everything.
+    self.perf,self.perf_y={textnode(12,1012,.62,amber),textnode(12,996,.62,amber)},{1012,996}
 end
 
 local function world(self,f)
@@ -104,8 +124,11 @@ local function world(self,f)
         local dx,dy=(x*s.ppm-s.cx)*s.zoom,(z*s.ppm-s.cy)*s.zoom
         return ax+dx*cr-dy*sr,ay+dx*sr+dy*cr
     end
+    local a=s.screen()
+    local k=a.ui
+    local mx,my=a.full and a.w/2+64 or 576,a.full and a.h/2+64 or 576
     local function inside(x,y)
-        return x>-64 and x<1088 and y>-64 and y<1088
+        return math.abs(x-512)<mx and math.abs(y-512)<my
     end
     -- Reinforcements (lab.js, map view only): a post is a filled square in its side's colour once built,
     -- hollow with its progress while building; each side's pool and the next squad's wait at its HQ.
@@ -115,8 +138,8 @@ local function world(self,f)
         mark=mark+1
         local n=self.marks[mark]
         gui.set_text(n,text)
-        gui.set_scale(n,v(.62,.62,1))
-        gui.set_position(n,v(x+7,y,0))
+        gui.set_scale(n,v(.62*k,.62*k,1))
+        gui.set_position(n,v(x+7*k,y,0))
         gui.set_color(n,c)
     end
     -- A label's colour under the roofs (ground.lua): gone below a closed one, showing through as it fades.
@@ -151,11 +174,11 @@ local function world(self,f)
                 mark=mark+1
                 local n=self.marks[mark]
                 gui.set_text(n,o[1])
-                gui.set_scale(n,v(.9,.9,1))
-                gui.set_position(n,v(x-4,y-4,0))
+                gui.set_scale(n,v(.9*k,.9*k,1))
+                gui.set_position(n,v(x-4*k,y-4*k,0))
                 gui.set_color(n,c)
             end
-            if o[5]~="" then note(o[5],x-2,y+5,c) end
+            if o[5]~="" then note(o[5],x-2*k,y+5*k,c) end
         end
     end
     for i=mark+1,#self.marks do gui.set_text(self.marks[i],"") end
@@ -164,7 +187,7 @@ local function world(self,f)
         for i,m in ipairs(f.men) do
             if m and m[7]==2 then
                 local x,y=pos(m[1],m[2])
-                if inside(x,y) then box(self,x,y,5,5,s.roster[i].side==0 and blue or red,.785) end
+                if inside(x,y) then box(self,x,y,5*k,5*k,s.roster[i].side==0 and blue or red,.785) end
             end
         end
     end
@@ -183,11 +206,11 @@ end
 local function dial_and_compass(self,f)
     for _,n in ipairs(self.dial_text) do gui.set_text(n,"") end
     if s.menu or not s.fps then return end
-    local ww,wh=window.get_size()
-    local fit=math.min(ww,wh)/1024
-    local u=(window.get_display_scale and window.get_display_scale() or 1)/fit
-    local W,H=ww/fit,wh/fit
-    local right,top=512+W/2,512+H/2
+    local a=s.screen()
+    local u=1/a.css
+    local H=a.h
+    local right,top=512+a.w/2,512+a.h/2
+    if a.full then right,top=a.R,a.T end
     local used=0
     local function amber_at(a) return color(240/255,200/255,110/255,a) end
     -- align: 0 from x on, .5 about it, 1 up to it.
@@ -218,7 +241,7 @@ local function dial_and_compass(self,f)
     local age=d and socket.gettime()-d.at or 9
     if age>1.6 then return end
     local a=age<1.1 and 1 or 1-(age-1.1)/.5
-    local cx,cy,R=512,top-.42*H,46*u
+    local cx,cy,R=512,512+.08*H,46*u
     for side=-1,1,2 do
         local ox=cx+side*70*u
         local function on(deg,out)
@@ -256,18 +279,35 @@ local function dial_and_compass(self,f)
         d.deg,math.floor(d.reach+.5)),cx,cy-R-15*u,10,amber_at(.95*a),.5)
 end
 
-local function label(n,text,x,y,c)
+-- k: the text's scale, if it is to change.
+local function label(n,text,x,y,c,k)
     gui.set_text(n,text)
     gui.set_position(n,v(x,y,0))
     if c then gui.set_color(n,c) end
+    if k then gui.set_scale(n,v(k,k,1)) end
 end
+-- A text's width in GUI units at scale k; and set about x.
+local function wide(self,text,k) return resource.get_text_metrics(self.font,text).width*k end
+local function middle(self,n,text,x,y,c,k) label(n,text,x-wide(self,text,k)/2,y,c,k) end
 
 -- The battle menu, drawn over everything; hits: the boxes a tap or click picks (gui.pick_node).
 -- climate.js's choices in lab.html's order (detail is the device's own).
 local SCENERY={"season","light","weather","water","film","life"}
+-- After them, the picture's own: antialiasing (state.lua) and, in a browser, how many pixels are drawn
+-- (web-page.html braidSharp). These change at once and stay for later battles.
+local SHARP={"auto","full","low"}
+local PICKS={}
+for i,k in ipairs(SCENERY) do PICKS[i]=k end
+PICKS[#PICKS+1]="smoothing"
+if html5 then PICKS[#PICKS+1]="sharpness" end
 
 -- A choice's value in the menu: the one picked, else what climate.js takes (the Ardennes is winter).
 local function scenery_value(m,k)
+    if k=="smoothing" then return s.aa end
+    if k=="sharpness" then
+        m.sharp=m.sharp or html5.run("window.braidSharp ? braidSharp() : 'auto'")
+        return m.sharp
+    end
     if m.scenery[k] then return m.scenery[k] end
     local sc=(s.scenarios or {})[m.i]
     if k=="season" and sc and sc.id=="ardennes" then return "winter" end
@@ -276,7 +316,17 @@ local function scenery_value(m,k)
 end
 
 -- The next of a choice's values (on from the one shown).
+local function after(list,x)
+    for i,v in ipairs(list) do if v==x then return list[i%#list+1] end end
+    return list[1]
+end
 local function cycle(m,k,step)
+    if k=="smoothing" then s.set_aa(after(s.AA,s.aa)) return end
+    if k=="sharpness" then
+        m.sharp=after(SHARP,scenery_value(m,k))
+        html5.run("window.braidSharp && braidSharp('"..m.sharp.."')")
+        return
+    end
     local values=(s.climate_choices or {})[k]
     if not values then return end
     local now=scenery_value(m,k)
@@ -293,38 +343,71 @@ local function menu(self)
     for _,n in ipairs(self.scn_text) do gui.set_text(n,"") end
     self.hits={}
     if not m then return end
-    -- Two columns of rows big enough to tap on a phone.
-    local per=math.ceil(#list/2)
-    local top=512+(per*ROW)/2+50+ROW/2
-    box(self,512,512,1000,per*ROW+250+ROW*1.4,ink)
-    label(self.menu_text[1],"NEW BATTLE",30,top+60,amber)
+    --[[ Laid out in its own units and scaled to the window: two columns of rows on a desktop; on a phone as many
+         columns as leave the text largest, with the seed and the scenery on two lines each where one is too
+         narrow. ]]
+    local a=s.screen()
+    local room_w,room_h=a.full and a.R-a.L-16 or 1024,a.full and a.T-a.B-16 or 1024
+    local longest=0
+    for _,sc in ipairs(list) do longest=math.max(longest,wide(self,sc.label,1)) end
+    if a.ui>1 then longest=math.min(longest,215) end -- a longer name is drawn smaller
+    local best
+    for cols=1,3 do
+        if cols==2 or a.ui>1 then
+            local cw=a.ui>1 and math.max(longest+44,cols==1 and 500 or 250) or 494
+            local per=math.ceil(#list/cols)
+            local w=cols*cw
+            local one=w>=970 -- the seed and the scenery each on one line
+            local h=per*ROW+(one and 206 or 354)
+            local k=math.min(room_w/(w+12),room_h/h,a.ui>1 and a.ui*1.15 or 1)
+            if not best or k>best.k*1.02 then best={cols=cols,cw=cw,per=per,w=w,h=h,k=k,one=one} end
+        end
+    end
+    local b=best
+    local k,per=b.k,b.per
+    local midx,midy=(a.L+a.R)/2,(a.T+a.B)/2
+    if not a.full then midx,midy=512,512 end
+    -- A place in those units: x from the left edge, y down from the top.
+    local function X(x) return midx+(x-b.w/2)*k end
+    local function Y(y) return midy+(b.h/2-y)*k end
+    local function tile(x,y,w,h,c,hit)
+        local n=box(self,X(x+w/2),Y(y),w*k,h*k,c)
+        if hit then hit.n=n table.insert(self.hits,hit) end
+    end
+    box(self,midx,midy,(b.w+12)*k,b.h*k,ink)
+    label(self.menu_text[1],"NEW BATTLE",X(10),Y(28),amber,1.15*k)
     for i,sc in ipairs(list) do
         if i>MENU_ROWS then break end
-        local col,r=math.floor((i-1)/per),(i-1)%per+1
-        local x,y=30+col*494,top-r*ROW
-        local n=box(self,x+236,y,476,ROW-6,i==m.i and color(.99,.735,.31,m.f and .14 or .28) or color(1,1,1,.05))
-        table.insert(self.hits,{n=n,row=i})
-        label(self.rows[i],sc.label,x+10,y,i==m.i and amber or pale)
+        local col,row=math.floor((i-1)/per),(i-1)%per
+        local x,y=col*b.cw,50+(row+.5)*ROW
+        tile(x+6,y,b.cw-12,ROW-6,i==m.i and color(.99,.735,.31,m.f and .14 or .28) or color(1,1,1,.05),{row=i})
+        label(self.rows[i],sc.label,X(x+16),Y(y),i==m.i and amber or pale,
+            math.min(1,(b.cw-28)/wide(self,sc.label,1))*k)
     end
-    local y=top-(per+1)*ROW-10
-    label(self.menu_text[2],"SEED",40,y,pale)
-    table.insert(self.hits,{n=box(self,190,y,80,ROW-6,color(1,1,1,.1)),seed=-1})
-    label(self.menu_text[3],"-",184,y,amber)
-    label(self.menu_text[4],tostring(m.seed),262,y,amber)
-    table.insert(self.hits,{n=box(self,400,y,80,ROW-6,color(1,1,1,.1)),seed=1})
-    label(self.menu_text[5],"+",392,y,amber)
-    table.insert(self.hits,{n=box(self,660,y,190,ROW-6,color(.99,.735,.31,.35)),start=true})
-    table.insert(self.hits,{n=box(self,880,y,190,ROW-6,color(1,1,1,.1)),close=true})
-    label(self.menu_text[6],"START  ENTER        CLOSE  ESC",586,y,pale)
-    -- The scenery: a box a choice; a tap (or Space on the one picked) moves it on.
-    y=y-ROW*1.2
-    for i,k in ipairs(SCENERY) do
-        local x=30+(i-1)*162
+    local y=50+per*ROW+36
+    local gold,grey=color(.99,.735,.31,.35),color(1,1,1,.1)
+    label(self.menu_text[2],"SEED",X(16),Y(y),pale,1.15*k)
+    tile(90,y,80,ROW-6,grey,{seed=-1})
+    middle(self,self.menu_text[3],"-",X(130),Y(y),amber,1.15*k)
+    middle(self,self.menu_text[4],tostring(m.seed),X(230),Y(y),amber,1.15*k)
+    tile(290,y,80,ROW-6,grey,{seed=1})
+    middle(self,self.menu_text[5],"+",X(330),Y(y),amber,1.15*k)
+    local sx,half=b.w*.42,b.w*.29
+    if not b.one then y,sx,half=y+ROW+4,0,b.w/2 end
+    tile(sx+6,y,half-12,ROW-6,gold,{start=true})
+    tile(sx+half+6,y,half-12,ROW-6,grey,{close=true})
+    middle(self,self.menu_text[6],s.mobile and "START" or "START  ENTER",X(sx+half/2),Y(y),pale,1.15*k)
+    middle(self,self.menu_text[7],s.mobile and "CLOSE" or "CLOSE  ESC",X(sx+half*1.5),Y(y),pale,1.15*k)
+    -- The scenery and the picture: a box a choice; a tap (or Space on the one picked) moves it on.
+    y=y+ROW+14
+    local across=b.one and #PICKS or math.ceil(#PICKS/2)
+    local cell=b.w/across
+    for i,name in ipairs(PICKS) do
+        local x,yy=((i-1)%across)*cell,y+math.floor((i-1)/across)*(ROW+10)
         local on=m.f==i
-        local n=box(self,x+76,y,152,ROW*1.05,on and color(.99,.735,.31,.28) or color(1,1,1,.07))
-        table.insert(self.hits,{n=n,choice=k})
-        label(self.scn_text[i*2-1],k:upper(),x+8,y+14,pale)
-        label(self.scn_text[i*2],scenery_value(m,k),x+8,y-12,on and amber or pale)
+        tile(x+5,yy,cell-10,ROW*1.05,on and color(.99,.735,.31,.28) or color(1,1,1,.07),{choice=name})
+        label(self.scn_text[i*2-1],name:upper(),X(x+12),Y(yy-14),pale,.8*k)
+        label(self.scn_text[i*2],scenery_value(m,name),X(x+12),Y(yy+12),on and amber or pale,k)
     end
 end
 
@@ -373,9 +456,9 @@ function on_input(self,id,a)
     -- The scenery row (under the scenarios): left and right pick a choice, Space or A moves it on.
     if m.f then
         if k=="UP" or k=="W" or k=="pad_dup" then m.f=nil
-        elseif k=="LEFT" or k=="A" or k=="pad_dleft" then m.f=(m.f-2)%#SCENERY+1
-        elseif k=="RIGHT" or k=="D" or k=="pad_dright" then m.f=m.f%#SCENERY+1
-        elseif k=="SPACE" or k=="pad_a" then cycle(m,SCENERY[m.f])
+        elseif k=="LEFT" or k=="A" or k=="pad_dleft" then m.f=(m.f-2)%#PICKS+1
+        elseif k=="RIGHT" or k=="D" or k=="pad_dright" then m.f=m.f%#PICKS+1
+        elseif k=="SPACE" or k=="pad_a" then cycle(m,PICKS[m.f])
         elseif k=="ENTER" or k=="pad_start" then start(m)
         elseif k=="ESC" or k=="N" or k=="pad_b" then s.menu=nil end
         return true
@@ -403,7 +486,16 @@ local function hudline(self,f)
     local parts=f.line or {}
     local n=#self.line
     -- The width the line may use: the screen, or between the touch stick and Run while he is played.
+    local a=s.screen()
     local room=(s.mobile and f.player>0) and 680 or 1000
+    -- On the whole window: 12 to 16 css px, under the stick and Run, all its width.
+    local top,least,tight,bottom=HUD_PX,HUD_MIN,HUD_TIGHT,s.mobile and f.player>0 and 18 or 20
+    local cx=512
+    if a.full then
+        top=math.max(12,math.min(16,HUD_PX*a.css))*a.u
+        least,tight=math.min(top,10*a.u),math.min(top,9*a.u)
+        room,bottom,cx=a.R-a.L-28*a.u,a.B+math.max(20,13*a.u),(a.L+a.R)/2
+    end
     local function lay(short,px,skip)
         local w,ws=0,{}
         local gap=px*.45*2+px*.6
@@ -423,21 +515,21 @@ local function hudline(self,f)
         end
         return w,ws,gap
     end
-    local px,short,skip=HUD_PX,false,nil
+    local px,short,skip=top,false,nil
     local w,ws,gap=lay(false,px)
-    while w>room and px>HUD_MIN do px=math.max(HUD_MIN,px-1); w,ws,gap=lay(false,px) end
+    while w>room and px>least do px=math.max(least,px-1); w,ws,gap=lay(false,px) end
     if w>room then
         short=true
-        px=HUD_PX
+        px=top
         w,ws,gap=lay(true,px)
-        while w>room and px>HUD_TIGHT do px=math.max(HUD_TIGHT,px-1); w,ws,gap=lay(true,px) end
+        while w>room and px>tight do px=math.max(tight,px-1); w,ws,gap=lay(true,px) end
         -- Still too long: the stance goes (his body shows it), unless it is a warning.
         if w>room and parts[3] and not string.find(parts[3][3],"warn") then w,ws,gap=lay(true,px,3) end
     end
-    local y=s.mobile and f.player>0 and 18 or 20
+    local y=bottom
     local h=px*1.3
-    box(self,512,y,w+px*.6*2,h+2,HUD_INK)
-    local x=512-w/2
+    box(self,cx,y,w+px*.6*2,h+2,HUD_INK)
+    local x=cx-w/2
     local shown=0
     for _,d in ipairs(self.dots) do gui.set_text(d,"") end
     for i=1,n do
@@ -474,7 +566,7 @@ local tips={"CONTROLS (as the Lab)","P / Tab   Play a soldier, then the next   |
 "F  Dress / drag   |   Q / E  Roll (prone)   |   [ ]  View reach   |   T  Aim guides","Esc  Pause   |   N  New battle   |   O  Sound   |   Arrows pan, Q / E zoom   |   Xbox pad as the Lab"}
 function update(self,dt)
     if not s.frame then return end
-    self.used=0
+    self.used,self.discs_used=0,0
     local f=s.frame
     if s.lost then
         for _,n in ipairs(self.marks) do gui.set_text(n,"") end
@@ -483,37 +575,59 @@ function update(self,dt)
     -- In his view only the Lab's one line (Ivan, #1040: nothing else over the camera); on the map the
     -- battle's title band too (lab.html's header: scenario, seed, each side's men) and the keys.
     local played=f.player>0 or s.lost
+    local a=s.screen()
+    local k=a.ui
     if not s.menu and not played then
-        box(self,512,970,996,88,ink)
-        box(self,18,970,4,88,amber)
+        -- Across the top (on a phone taller, its keys left out).
+        local bw=math.min(996,a.full and a.R-a.L-20 or 996)
+        local bh,left=88*k,(a.full and (a.L+a.R)/2 or 512)-bw/2
+        local top=a.T-10
+        box(self,left+bw/2,top-bh/2,bw,bh,ink)
+        box(self,left+4,top-bh/2,4,bh,amber)
+        gui.set_position(self.title,v(left+16*k,top-30*k,0))
+        gui.set_position(self.status,v(left+16*k,top-64*k,0))
+        local fits=(bw-32*k)/wide(self,gui.get_text(self.title).."  ",1)
+        gui.set_scale(self.title,v(math.min(1.38*k,fits),math.min(1.38*k,fits),1))
+        gui.set_scale(self.status,v(1.08*k,1.08*k,1))
     end
     gui.set_text(self.title,(s.menu or played) and "" or
         string.format("BRAID    /    %s    SEED %d      US %d     GE %d",s.scenario:upper(),s.seed,f.living[1],f.living[2]))
     gui.set_text(self.status,(s.menu or played) and "" or
-        string.format("SHOTS %d     BLASTS %d          P  Play    Arrows  Pan    Q / E  Zoom    N  New battle    H  Keys",f.shots,f.explosions))
+        s.mobile and string.format("SHOTS %d     BLASTS %d",f.shots,f.explosions) or string.format("SHOTS %d     BLASTS %d          P  Play    Arrows  Pan    Q / E  Zoom    N  New battle    H  Keys",f.shots,f.explosions))
     if s.menu then hideline(self) else hudline(self,f) end
     local toast=s.toast and socket.gettime()<s.toast_until and s.toast or nil
-    gui.set_position(self.controls,v(30,58,0))
-    if toast and not s.menu then box(self,512,58,996,30,ink) end
-    gui.set_text(self.controls,(not s.menu and toast) or "")
+    -- Over the HUD line; on a phone under the top edge, clear of the stick.
+    local mx,ty=a.full and (a.L+a.R)/2 or 512,a.full and (s.mobile and a.T-(played and 76*a.u or 88*k+40) or a.B+60) or 58
+    local said=(not s.menu and toast) or ""
+    if said~="" then
+        local tk=math.min(1.03*k,((a.full and a.R-a.L or 996)-40)/wide(self,said,1))
+        box(self,mx,ty,a.full and wide(self,said,tk)+28*k or 996,30*k,ink)
+        if a.full then middle(self,self.controls,said,mx,ty,pale,tk) else label(self.controls,said,30,ty,pale,tk) end
+    else gui.set_text(self.controls,"") end
     for _,n in ipairs(self.touch) do gui.set_text(n,"") end
     if s.mobile and not s.menu then
-        -- The touch player (mobile.js): Play, or in play Exit, the move stick and Run.
+        -- The touch player (mobile.js): Play, or in play Exit, the move stick and Run (state.lua touch_spots).
+        local at=s.touch_spots()
+        local function button(q,n,text,c,round)
+            if round then disc(self,q[1],q[2],q[3],c) else box(self,q[1],q[2],q[3]*2,q[4]*2,c) end
+            if n then middle(self,n,text,q[1],q[2],amber,1.25*a.u*(a.full and .85 or 1)) end
+        end
+        local dark=color(.08,.1,.08,.55)
         if f.player==0 then
-            box(self,954,35,130,46,ink); gui.set_text(self.touch[1],"PLAY"); gui.set_position(self.touch[1],v(912,35,0))
-            box(self,940,989,160,40,color(.99,.735,.31,.3)); gui.set_text(self.touch[3],"BATTLE"); gui.set_position(self.touch[3],v(884,989,0))
+            button(at.play,self.touch[1],"PLAY",ink)
+            button(at.battle,self.touch[3],"BATTLE",color(.99,.735,.31,.3))
         else
-            box(self,60,989,96,40,ink); gui.set_text(self.touch[1],"EXIT"); gui.set_position(self.touch[1],v(26,989,0))
-            box(self,84,84,132,132,color(.08,.1,.08,.55),.785)
-            box(self,84+s.touch.mx*41,84+s.touch.mz*41,50,50,color(.96,.9,.68,.55),.785)
-            box(self,956,76,92,92,s.touch.run and color(.96,.9,.68,.35) or color(.08,.1,.08,.55),.785)
-            gui.set_text(self.touch[2],"RUN"); gui.set_position(self.touch[2],v(934,76,0))
+            button(at.exit,self.touch[1],"EXIT",ink)
+            local q=at.stick
+            button(q,nil,nil,dark,true)
+            disc(self,q[1]+s.touch.mx*q[3]*.62,q[2]+s.touch.mz*q[3]*.62,q[3]*.38,color(.96,.9,.68,.55))
+            button(at.run,self.touch[2],"RUN",s.touch.run and color(.96,.9,.68,.35) or dark,true)
         end
     end
     local notice=f.ended and ("RESULT  "..f.winner:upper().."     R  RESTART") or s.paused and "PAUSED     ESC  RESUME" or s.lost and "YOUR MAN IS DOWN" or ""
-    if notice~="" and not s.help then box(self,512,520,530,66,ink) end
+    if notice~="" and not s.help and not s.menu then box(self,512,520,530*k,66*k,ink) end
     if s.menu then notice="" end
-    gui.set_text(self.center,s.help and "" or notice)
+    middle(self,self.center,s.help and "" or notice,512,520,amber,1.45*k)
     if s.help then box(self,512,497,570,351,ink) end
     for i,n in ipairs(self.tips) do gui.set_text(n,s.help and tips[i] or "") end
     menu(self)
@@ -521,8 +635,15 @@ function update(self,dt)
     if s.menu and not self.focus then msg.post(".","acquire_input_focus"); self.focus=true
     elseif not s.menu and self.focus then msg.post(".","release_input_focus"); self.focus=false end
     if perf.on then
-        box(self,512,1004,1016,34,ink)
-        for i,n in ipairs(self.perf) do gui.set_text(n,perf.lines[i]) end
+        local top=a.full and a.T or 1024
+        box(self,512,top-20,1016,34,ink)
+        for i,n in ipairs(self.perf) do
+            gui.set_text(n,perf.lines[i])
+            local p=gui.get_position(n)
+            p.y=top-1024+self.perf_y[i]
+            gui.set_position(n,p)
+        end
     end
     for i=self.used+1,#self.pool do gui.set_enabled(self.pool[i],false) end
+    for i=self.discs_used+1,#self.discs do gui.set_enabled(self.discs[i],false) end
 end

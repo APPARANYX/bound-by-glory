@@ -50,6 +50,8 @@ local GRENADE_RING, SQUAD_ICONS, DOWN_BLANK
 -- ?earsOnHim=0: in the player view the battle is heard from the screen's centre (some 25 m ahead of him: rounds
 -- passing there crack, and some passing him do not), not from where he stands as in the Lab.
 local EARS_ON_HIM
+-- ?closeView=0: a phone's player view starts 75 m ahead, as a desktop's, not 40 m upright and 25 m on its side.
+local CLOSE_VIEW
 local LOOK_RATE, ADS_SENSITIVITY, TURN_LEAD = 2.2, 0.18, 0.5
 -- lab.js playerCamera: he stands 80% of the way down the view, facing up; the view reaches `ahead` metres.
 local FPS_ANCHOR = 0.8
@@ -128,7 +130,7 @@ end
 
 local function clear_input(self)
     self.edges, self.turn, self.range, self.wheel, self.run_events = {}, 0, 0, 0, {}
-    self.stick_turn = 0
+    self.stick_turn, self.reach_steps = 0, 0
 end
 
 -- The painter's pictures (terrain-art.js's and climate.js's Normandy sheets): natively, each when it first
@@ -148,6 +150,21 @@ local function give_sheets(names)
             end
         end
     end
+end
+
+-- The map view's first zoom: all of it; in an upright phone's window as tall as the window (the sides' lines are
+-- its top and bottom), to be dragged sideways.
+local function map_zoom()
+    local a = s.screen()
+    return a.full and s.mobile and math.max(1, a.h / 1024) or 1
+end
+-- ... and there its middle: over the men, across the map (update keeps it on the map).
+local function men_x()
+    local sum, n = 0, 0
+    for _, m in ipairs(s.frame and s.frame.men or {}) do
+        if m then sum, n = sum + m[1], n + 1 end
+    end
+    return n > 0 and map_zoom() > 1 and sum / n * s.ppm or 512
 end
 
 local started
@@ -186,7 +203,8 @@ local function reset(self, options)
     self.ready = nil
     clear_input(self)
     if self.look then self.look.inflight, self.look.shown = 0, 0 end
-    s.paused, s.zoom, s.cx, s.cy, s.camrot = false, 1, 512, 512, 0
+    self.fitted = true -- until he zooms, the map view keeps fitting the window as it turns
+    s.paused, s.zoom, s.cx, s.cy, s.camrot = false, map_zoom(), 512, 512, 0
     submit(self, {peek = true})
     -- In the browser's worker the first look comes back a frame or more later (update waits for it).
     self.starting = true
@@ -250,6 +268,7 @@ started = function(self, frame)
     s.scars, s.ruins = s.frame.scars or {}, s.frame.ruins or {}
     s.toast, s.toast_until = nil, 0
     s.fog_before, s.fog_shown = nil, nil
+    s.cx = men_x()
     self.feel = {shake = 0, grey = 0, at = 0, marks = {}}
     self.medic = {phase = 0, at = 0}
     s.symbols, self.squads, s.dial, s.lost = {}, nil, nil, false
@@ -279,6 +298,8 @@ function init(self)
     GRENADE_RING, SQUAD_ICONS = s.flag("grenadeRing", true), s.flag("squadIcons", true)
     DOWN_BLANK = s.flag("downBlank", true)
     EARS_ON_HIM = s.flag("earsOnHim", true)
+    CLOSE_VIEW = s.flag("closeView", true)
+    s.first_aa()
     -- The aim guides (his ring, aim line, compass and view reach): off until T or ?guides=1, for a clear view.
     s.guides = s.flag("guides", false)
     s.dial_on = s.flag("elevDial", true)
@@ -289,8 +310,9 @@ function init(self)
     -- the tick being drawn (shown over it as it is drawn).
     self.look = {inflight = 0, shown = 0}
     s.fx_on = s.flag("fx", true)
-    self.keys, self.pad, self.pointers = {}, {}, {}
+    self.keys, self.pad, self.pointers, self.fingers, self.reach_steps = {}, {}, {}, {}, 0
     s.mobile = sys.get_sys_info().system_name == "Android" or sys.get_sys_info().system_name == "iPhone OS"
+        or s.option("mobile") == "1"
     s.touch = {mx = 0, mz = 0}
     msg.post(".", "acquire_input_focus")
     msg.post("@render:", "use_fixed_fit_projection", {near = -1, far = 1})
@@ -364,39 +386,83 @@ local function open_menu(self)
     self.keys = {}
 end
 
--- The touch player (mobile.js touchControls): Play, Exit, the move stick and Run. Screen layout in GUI px.
-local STICK = vmath.vector3(84, 84, 0)
+-- The touch player (mobile.js touchControls): Play, Exit, the move stick and Run, where state.lua's
+-- touch_spots puts them. Two fingers elsewhere pinch: the map's zoom, or in his view its reach a step at a time.
+local PINCH_STEP = 1.3
+local function on_spot(q, x, y)
+    return math.abs(x - q[1]) < q[3] * 1.2 and math.abs(y - q[2]) < q[4] * 1.2
+end
+local function pinch(self)
+    local a, b
+    for _, f in pairs(self.fingers) do
+        if not a then a = f elseif not b then b = f else return nil end
+    end
+    if not b then return nil end
+    return math.max(1, math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2))
+end
 local function touch(self, touches)
     s.mobile = true
+    local ww, wh = window.get_size()
+    local fz = math.min(ww, wh) / SIZE
+    local spots, played = s.touch_spots(), s.frame.player > 0
     for _, t in ipairs(touches) do
+        -- GUI units: a touch's own x and y are stretched to the window's shape.
+        local x, y = t.x, t.y
+        if t.screen_x then x, y = (t.screen_x - ww / 2) / fz + SIZE / 2, (t.screen_y - wh / 2) / fz + SIZE / 2 end
         local role = self.pointers[t.id]
         if t.pressed then
-            if s.frame.player == 0 and t.x > SIZE - 140 and t.y < 70 then self.edges.next = true
-            elseif s.frame.player == 0 and t.x > SIZE - 170 and t.y > SIZE - 70 then open_menu(self); return
-            elseif s.frame.player > 0 and t.x < 120 and t.y > SIZE - 70 then self.edges.exit = true
-            elseif s.frame.player > 0 and vmath.length(vmath.vector3(t.x, t.y, 0) - STICK) < 80 then role = "stick"
-            elseif s.frame.player > 0 and vmath.length(vmath.vector3(t.x, t.y, 0) - vmath.vector3(SIZE - 68, 76, 0)) < 56 then
+            if not played and on_spot(spots.play, x, y) then self.edges.next, role = true, "button"
+            elseif not played and on_spot(spots.battle, x, y) then
+                self.pointers, self.fingers, self.pinched = {}, {}, nil
+                open_menu(self)
+                return
+            elseif played and on_spot(spots.exit, x, y) then self.edges.exit, role = true, "button"
+            elseif played and on_spot(spots.stick, x, y) then role = "stick"
+            elseif played and on_spot(spots.run, x, y) then
                 role = "run"
                 table.insert(self.run_events, {now_ms(), 1})
                 s.touch.run = true
-            elseif s.frame.player == 0 then role = "pan"; self.pan = vmath.vector3(t.x, t.y, 0) end
+            else
+                role = "view"
+                self.fingers[t.id] = {x = x, y = y}
+                self.pinched = pinch(self)
+            end
             self.pointers[t.id] = role
         end
         if role == "stick" then
-            local d = (vmath.vector3(t.x, t.y, 0) - STICK) / 66
+            local q = spots.stick
+            local d = vmath.vector3((x - q[1]) / q[3], (y - q[2]) / q[4], 0)
             local l = vmath.length(d)
             if l > 1 then d = d / l end
             s.touch.mx = math.abs(d.x) < .12 and 0 or d.x
             s.touch.mz = math.abs(d.y) < .12 and 0 or d.y
             if t.released then s.touch.mx, s.touch.mz = 0, 0 end
-        elseif role == "pan" and self.pan and not t.pressed then
-            s.cx = s.cx - (t.x - self.pan.x) / s.zoom
-            s.cy = s.cy - (t.y - self.pan.y) / s.zoom
-            self.pan = vmath.vector3(t.x, t.y, 0)
+        elseif role == "view" and self.fingers[t.id] and not t.pressed then
+            local f = self.fingers[t.id]
+            local dx, dy = x - f.x, y - f.y
+            f.x, f.y = x, y
+            local now = pinch(self)
+            if now and self.pinched then
+                local k = now / self.pinched
+                if not played then
+                    self.fitted, s.zoom = false, clamp(s.zoom * k, 1, 48)
+                    self.pinched = now
+                elseif k > PINCH_STEP or k < 1 / PINCH_STEP then
+                    self.reach_steps = self.reach_steps + (k > 1 and -1 or 1)
+                    self.pinched = now
+                end
+            end
+            if not played then
+                -- (Each of two fingers moves the map half as far.)
+                local share = now and .5 or 1
+                s.cx = s.cx - dx * share / s.zoom
+                s.cy = s.cy - dy * share / s.zoom
+            end
         end
         if t.released then
             if role == "run" then table.insert(self.run_events, {now_ms(), 0}); s.touch.run = false end
-            self.pointers[t.id] = nil
+            self.pointers[t.id], self.fingers[t.id] = nil, nil
+            self.pinched = pinch(self)
         end
     end
 end
@@ -479,7 +545,8 @@ local function player_frame(self)
         exit = e.exit, next = e.next, skip = e.skip or false, prone = e.prone or false,
         crouch = e.crouch, rollLeft = e.rollLeft, rollRight = e.rollRight, selector = e.selector,
         grenade = e.grenade, care = e.care, reach = self.wheel,
-        viewReach = (k.RBRACKET and 1 or 0) - (k.LBRACKET and 1 or 0),
+        viewReach = clamp((k.RBRACKET and 1 or 0) - (k.LBRACKET and 1 or 0) + self.reach_steps, -1, 1),
+        startAhead = CLOSE_VIEW and s.mobile and (s.screen().w > s.screen().h and 25 or 40) or nil,
         aimIn = k.pad_lb or false,
         firing = k.shoot or (p.pad_rt or 0) > .35,
         mx = clamp(held(self, "D") - held(self, "A") + stick((p.ls_right or 0) - (p.ls_left or 0)) + s.touch.mx, -1, 1),
@@ -505,13 +572,18 @@ local function window_fit()
     return w, h, fz, (w - SIZE * fz) / 2, (h - SIZE * fz) / 2
 end
 -- Window px a css px (the Lab's sizes are in css px).
-local function css_px()
-    return window.get_display_scale and window.get_display_scale() or 1
+local css_px = s.css_px
+-- lab.js playerCamera: he stands FPS_ANCHOR of the way down the window (the Lab's VH), in GUI units.
+-- ?fullWindow=0: down its middle square.
+local function view_height()
+    local a = s.screen()
+    return a.full and a.h or SIZE
 end
 local function fog_reach()
     local w, h, fz = window_fit()
-    local hw, up = w / fz / 2, SIZE / 2 + h / fz / 2 - SIZE * (1 - FPS_ANCHOR)
-    return math.sqrt(hw * hw + up * up) / (s.view_ppm or SIZE * FPS_ANCHOR / 75) + 5
+    local vh = view_height()
+    local hw, up = w / fz / 2, h / fz / 2 + vh * (FPS_ANCHOR - .5)
+    return math.sqrt(hw * hw + up * up) / (s.view_ppm or vh * FPS_ANCHOR / 75) + 5
 end
 
 -- The view for the battle's effects (fx.js frame): its centre in metres, px a metre, turn, anchor and the
@@ -787,7 +859,7 @@ local function draw(self, alpha)
         local pv = s.frame.pv or {ahead = 75}
         local steady = pv.close and LB_AHEAD or pv.long and math.floor(LT_BASE_M / (ADS_SCALE[pv.kind] or .8) + .5) or 0
         local ahead = steady > 0 and steady or pv.ahead
-        s.view_ppm = SIZE * FPS_ANCHOR / ahead
+        s.view_ppm = view_height() * FPS_ANCHOR / ahead
         s.zoom = s.view_ppm / s.ppm
         s.view_text = "view " .. ahead .. " m" .. (pv.long and " · steady" or "")
         local body = face -- where his body, and so his weapon, points
@@ -805,10 +877,10 @@ local function draw(self, alpha)
         s.camrot = face
         s.heading = heading
         s.cx, s.cy = px * s.ppm, pz * s.ppm
-        anchor = vmath.vector3(SIZE / 2, SIZE * (1 - FPS_ANCHOR), 0)
+        anchor = vmath.vector3(SIZE / 2, SIZE / 2 - view_height() * (FPS_ANCHOR - .5), 0)
         s.fps = true
     else
-        if s.fps then s.zoom, s.camrot = 1, 0 end
+        if s.fps then self.fitted, s.zoom, s.cx, s.cy, s.camrot = true, map_zoom(), men_x(), 512, 0 end
         s.fps = false
         s.camrot = 0
         anchor = vmath.vector3(SIZE / 2, SIZE / 2, 0)
@@ -895,10 +967,14 @@ function update(self, dt)
     end
     if not s.fps then
         -- The map camera: arrows pan, Q / E zoom (the Lab's keys), clamped to the map.
+        if self.fitted and s.zoom ~= map_zoom() then s.zoom, s.cx = map_zoom(), men_x() end
+        if held(self, "E") ~= held(self, "Q") then self.fitted = false end
         s.zoom = clamp(s.zoom * math.exp((held(self, "E") - held(self, "Q")) * dt * 2), 1, 48)
-        local edge = 512 / s.zoom
-        s.cx = clamp(s.cx + (held(self, "RIGHT") - held(self, "LEFT")) * dt * 540 / s.zoom, edge, SIZE - edge)
-        s.cy = clamp(s.cy + (held(self, "UP") - held(self, "DOWN")) * dt * 540 / s.zoom, edge, SIZE - edge)
+        local a = s.screen()
+        local ex = a.full and math.min(512, a.w / 2 / s.zoom) or 512 / s.zoom
+        local ey = a.full and math.min(512, a.h / 2 / s.zoom) or 512 / s.zoom
+        s.cx = clamp(s.cx + (held(self, "RIGHT") - held(self, "LEFT")) * dt * 540 / s.zoom, ex, SIZE - ex)
+        s.cy = clamp(s.cy + (held(self, "UP") - held(self, "DOWN")) * dt * 540 / s.zoom, ey, SIZE - ey)
     end
     draw(self, (s.paused or s.menu or s.frame.ended) and 1 or self.acc / TICK)
     perf.add("lua", t_frame)

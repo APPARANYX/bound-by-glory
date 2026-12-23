@@ -2,7 +2,7 @@
 
 // The fog shade into its mask. Fans counted by winding write only the stencil; the short shades (lab.js
 // shadeTail) write their fade: full to a third of the way along, then out to nothing at the far end.
-in mediump vec2 var_t;
+in highp vec2 var_t;
 
 out vec4 out_fragColor;
 
