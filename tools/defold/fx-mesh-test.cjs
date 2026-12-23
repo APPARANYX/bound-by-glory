@@ -96,7 +96,7 @@ local fxl = FXL
 if not READY then
     READY = true
     local urls = {}
-    for _, k in ipairs({"v","u","n","g","e","b","f","p","s","m","w","a","t","d","x","k","y"}) do urls[k] = k end
+    for _, k in ipairs({"v","u","n","g","e","b","f","p","s","m","w","a","t","d","x","k","y","l","q"}) do urls[k] = k end
     fxl.init(urls, "atlas", "sun")
     s.ppm = PPM
     fxl.reset()
@@ -236,7 +236,7 @@ for (let i = 0; i < TICKS; i++) {
   const fa = JSON.parse(plain(ask({ keepTraces: 1 }))),
     fb = JSON.parse(fast(ask({ keepTraces: 2, keepSame: true })));
   // The woodland and crowns are part 2's, and slow here.
-  for (const f of [fa, fb]) (delete f.fx.fw, delete f.fx.fc);
+  for (const f of [fa, fb]) delete f.fx.fw, delete f.fx.fc;
   const zoom = i > 40 ? 2 : 1,
     ppm = 1024 / 400,
     a = before(fa.fx, fa.time, zoom, ppm),

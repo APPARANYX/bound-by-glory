@@ -2,9 +2,9 @@
 
 // A screen-filling quad: its vertices are already in clip space.
 in highp vec4 position;
-in mediump vec2 texcoord0;
+in highp vec2 texcoord0;
 
-out mediump vec2 var_uv;
+out highp vec2 var_uv;
 
 void main()
 {

@@ -20,6 +20,14 @@ function startBattle(options) {
   let mem = null,
     memList = [],
     stale = 0;
+  /* lab.js hitFeel (live.cjs labFeel: the Lab's own feelScan): what each step's rounds did to the played man,
+     for the game to shake, grey and mark his view (view.script, fx/composite.fp). */
+  const feel = createFeel();
+  // lab.js drawElevDial: the elevation last shown, and when it changed (battle time).
+  let dialElev = 0,
+    dialAt = -1e9;
+  // lab.js drawSquadIcons: the symbols the game has been given (fx.js squadSymbol).
+  const symbolsSent = new Set();
   // The Lab's battle effects (fx.js), by the player view's rules below.
   const fxArt = createFx(
     b,
@@ -160,7 +168,8 @@ function startBattle(options) {
      p, the houses' shadows less the parts of rooms he sees into (wound the other way) and the objects' shades;
      t, the short shades that fade along their length ([x, z, along] a corner); d, his hole. */
   const FOG_STEP = 0.4; // metres between roomSeen's samples (the Lab's 1.5 px; finer than the feather)
-  let fogLists = null;
+  let fogLists = null,
+    fogKey = null; // where he was, and out of what, for the fog shade last sent (view)
   const r2 = v => Math.round(v * 100) / 100;
   function fan(poly, out) {
     for (let i = 1; i + 1 < poly.length; i++)
@@ -238,7 +247,7 @@ function startBattle(options) {
   }
   /* One render moment: the draw list (m) and, while he is played, the camera on him (c: x, z, his drawn
      facing, which points up the screen, and his heading, where his focus cone points). */
-  function view(alpha, known, withFog) {
+  function view(alpha, known, withFog, keepFog, mid) {
     const out = [],
       warps = [];
     if (mem) {
@@ -284,7 +293,17 @@ function startBattle(options) {
       const ps = BraidPresentation.pose(m, alpha);
       c = [ps.x, ps.z, !m.moving && ps.aimHeading != null ? ps.aimHeading : ps.heading || 0, ps.heading || 0];
     }
-    return { m: out, c, f: m && withFog ? fogShade(m, c[0], c[1], withFog) : null, w: warps };
+    let f = null;
+    if (m && withFog) {
+      /* The shade changes only with his place, stance, what stands and how far the screen reaches. The same as
+         the one before it, it is sent as 1 and the game keeps the one it has; with two a tick (fogEach off), the
+         last the same as the middle one is sent as 'mid'. The eye is never rounded. */
+      if (mid && mid.f && c[0] === mid.c[0] && c[1] === mid.c[1]) return { m: out, c, f: 'mid', w: warps };
+      const key = [c[0], c[1], m.stance, withFog, b.terrain.damage ? b.terrain.damage.revision : 0].join();
+      f = keepFog && key === fogKey ? 1 : fogShade(m, c[0], c[1], withFog);
+      fogKey = key;
+    }
+    return { m: out, c, f, w: warps };
   }
   /* lab.js drawBeliefWarps (fogMemory, beliefWarp): each enemy he believes in but does not see now, as the
      warp where his belief puts him, fading over BELIEF_LIFE; one he saw and lost also as a dim "last seen"
@@ -419,6 +438,46 @@ function startBattle(options) {
   // lab.html's order: weapon, grenade, stance, breath, health, fog, time.
   const HUD_KEYS = ['weapon', 'grenade', 'stance', 'breath', 'health', 'fog', 'time'];
 
+  /* lab.js drawElevDial (elevDial): for 1.6 s after the wheel sets his round's elevation, its degrees, where
+     the round meets the ground, the ladder's far end (metres) and his weapon; 1 last on the tick it changed. */
+  function elevDial(m) {
+    const e = rt.playerElev || 0,
+      changed = Math.abs(e - dialElev) > 1e-9,
+      W = typeof BraidWeapons !== 'undefined' ? BraidWeapons : null;
+    if (changed) {
+      dialElev = e;
+      dialAt = b.time;
+    }
+    if (!W || b.time - dialAt > 1.65) return null;
+    const w = armOf(m),
+      model = (w && w.model) || W.model(m.side, m.role),
+      st = m.stance === 'prone' ? 'prone' : m.stance === 'crouch' ? 'crouch' : 'stand',
+      trueFlight = !!options.trueFlight,
+      reach = a => (trueFlight ? W.reach(model, st, a) : W.groundHit(model, st, a));
+    return [
+      Math.max(-45, Math.min(45, (e * 180) / Math.PI)),
+      Math.round(reach(e) * 10) / 10,
+      Math.round(reach(trueFlight ? (32 * Math.PI) / 180 : Math.PI / 4) * 10) / 10,
+      (w && w.label) || 'rifle',
+      changed ? 1 : 0
+    ];
+  }
+  /* lab.js drawSquadIcons (squadIcons, map view): each squad with men still fighting, [squad, symbol, side, x,
+     z] at their centre. */
+  function squadIcons() {
+    const squads = new Map();
+    for (const i of b.order) {
+      const m = b.bodies[i];
+      if (!m.alive || m.downed) continue;
+      let e = squads.get(m.squad);
+      if (!e) squads.set(m.squad, (e = { x: 0, z: 0, n: 0, side: m.side, id: m.squadSymbol || 'infantry' }));
+      e.x += m.x;
+      e.z += m.z;
+      e.n++;
+    }
+    return [...squads].map(([k, e]) => [String(k), e.id, e.side, r2(e.x / e.n), r2(e.z / e.n)]);
+  }
+
   /* Reinforcements (world.js respawn, on in the Lab) add men during the battle: each newcomer gets the next
      number, and the frame tells the game their sides (joined) so its roster grows with them. */
   function joined() {
@@ -434,12 +493,13 @@ function startBattle(options) {
   }
 
   /* lab.js's sound: audio.js hears the battle from the listener (lab.js listener(): the screen's centre,
-     raised by 12% of the view's width) at the Lab's speed 1, while sound is on. */
+     raised by 12% of the view's width) at the Lab's speed 1, while sound is on. In the player view its centre is
+     the man himself (clampCam), so rounds passing him crack: s.onHim. */
   const soundHost = typeof __sound !== 'undefined' ? __sound : null,
     audio =
       soundHost && globalThis.BraidAudio ? globalThis.BraidAudio.create({ base: soundHost.base }) : null;
   let audioOn = null;
-  function hear(s) {
+  function hear(s, m) {
     if (!audio) return null;
     soundHost.input(s.at, s.manifest ? JSON.parse(s.manifest) : null, s.loaded, s.ended);
     const on = !!s.on && soundHost.hasManifest();
@@ -447,7 +507,7 @@ function startBattle(options) {
       audioOn = on;
       audio.setEnabled(on);
     }
-    if (on) audio.update(b, { x: s.x, z: s.z, alt: s.alt }, 1);
+    if (on) audio.update(b, { x: m ? m.x : s.x, z: m ? m.z : s.z, alt: s.alt }, 1);
     const out = soundHost.drain();
     out.status = audio.status();
     return out;
@@ -537,6 +597,18 @@ function startBattle(options) {
           ]);
       });
     }
+    // lab.js squadIcons, and each new symbol's drawing once.
+    if (!m) {
+      data.squads = squadIcons();
+      for (const [, id, side] of data.squads) {
+        const key = id + '|' + side;
+        if (symbolsSent.has(key)) continue;
+        symbolsSent.add(key);
+        (data.symbols || (data.symbols = [])).push([key, squadSymbol(id, side)]);
+      }
+    }
+    // lab.js drawFrame: his man is down and the next is not yet his, so nothing is shown (it would be the truth).
+    if (!m && ctl.playing() && !b.ended) data.lost = 1;
     if (impacts.length) data.impacts = impacts.splice(0);
     // lab.js drawBuildingTops: a roof fades while anyone drawn (in his view, whom he knows) is inside.
     const inside = new Set();
@@ -588,20 +660,40 @@ function startBattle(options) {
           long: !!pv.long,
           close: !!pv.close,
           grenade: pv.grenade,
+          // Where he turns to and how far he would throw (lab.js drawPlayer), whether he carries a weapon, and
+          // the played medic's range edge (drawMedicRange): metres to his nearest man, 1 out of range.
+          aim: pv.aim,
+          dist: st && st.grenade ? st.grenadeDist : null,
+          armed: armed(played),
+          medic: m && m.protectedMedic && m.allyDist != null ? [r2(m.allyDist), m.medicOut ? 1 : 0] : null,
           kind: weapon && !played.sidearm ? weapon.kind : played.sidearm ? 'pistol' : 'rifle'
         };
     }
+    if (m) {
+      const dial = elevDial(m);
+      if (dial) data.dial = dial;
+    }
+    const hits = feel.take();
+    if (m && hits) data.feel = hits;
     const t = ctl.toast();
     if (t) data.toast = t;
     // The Lab's sound (audio.js on sound.js's host): input.sound {at, on, manifest, loaded, ended, x, z, alt}.
-    if (input.sound) data.sound = hear(input.sound);
+    if (input.sound) data.sound = hear(input.sound, input.sound.onHim ? m : null);
     if (input.views > 0) {
       data.views = [];
-      // The fog shade (input.fog: how far the screen reaches from his eye, metres) at the middle and last
-      // moments; the game draws the nearer one (lab.js draws it from his eye every frame).
+      /* The fog shade (input.fog: how far the screen reaches from his eye, metres) at every moment
+         (input.fogEach: lab.js draws it from his eye every frame), each only when it changed; else at the
+         middle and last ones. The game draws the nearest. */
+      if (!m || !input.fog) fogKey = null;
       for (let k = 0; k <= input.views; k++)
         data.views.push(
-          view(k / input.views, known, (k === input.views || 2 * k === input.views) && input.fog)
+          view(
+            k / input.views,
+            known,
+            (input.fogEach || k === input.views || 2 * k === input.views) && input.fog,
+            input.fogEach && input.fogReuse !== false,
+            !input.fogEach && input.fogReuse && k === input.views && data.views[input.views / 2]
+          )
         );
     }
     return data;
@@ -959,6 +1051,7 @@ function startBattle(options) {
     if (!input.peek && !b.ended) {
       if (input.pl) ctl.step(input.pl, b.dt);
       b.step();
+      feel.scan(b);
     }
     const t1 = input.perf ? Date.now() : 0;
     const data = frame(input);

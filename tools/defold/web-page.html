@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- The game's page (game.project html5.htmlfile; Defold's own engine_template.html, less its footer and frame):
+     the game fills the window, phone or desktop, upright or on its side, under an iPhone's notch and home bar
+     too (the HUD keeps clear of them: braidSafe, state.lua).
+     ?fullWindow=0: the 1024 px square of before. ?pixels=N: N canvas px a css px (menu: SHARPNESS). -->
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+	<meta name="apple-mobile-web-app-capable" content="yes">
+	<meta name="mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+	<meta name="theme-color" content="#121410">
+	<link rel="preload" as="fetch" crossorigin href="{{DEFOLD_ARCHIVE_LOCATION_PREFIX}}/archive_files.json{{DEFOLD_ARCHIVE_LOCATION_SUFFIX}}">
+	<link rel="preload" as="fetch" crossorigin href="{{exe-name}}_wasm.js">
+	<link rel="preload" as="fetch" crossorigin href="{{exe-name}}.wasm">
+	<title>{{project.title}} {{project.version}}</title>
+	<style>
+		html, body {
+			margin: 0;
+			height: 100%;
+			overflow: hidden;
+			overscroll-behavior: none;
+			background: #121410;
+			color: #f5e6ad;
+			font: 16px sans-serif;
+		}
+		#app-container {
+			position: fixed;
+			inset: 0;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			overflow: hidden;
+		}
+		#canvas-container { position: relative; width: 100%; height: 100%; }
+		#canvas { display: block; width: 100%; height: 100%; outline: none; border: 0; touch-action: none; }
+		body, div, canvas {
+			-webkit-tap-highlight-color: transparent;
+			-webkit-touch-callout: none;
+			-webkit-user-select: none;
+			user-select: none;
+		}
+		.canvas-app-progress {
+			position: absolute;
+			left: 20%;
+			right: 20%;
+			top: 50%;
+			height: 6px;
+			background: #2c332a;
+		}
+		.canvas-app-progress-bar { height: 6px; background: #f0c86e; transform-origin: left; transition: transform .5s; }
+		.note { display: none; position: absolute; z-index: 1; margin: 3em; }
+		#safe {
+			position: fixed;
+			visibility: hidden;
+			pointer-events: none;
+			padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+		}
+	</style>
+</head>
+<body>
+	<div id="app-container">
+		<div id="running-from-file-warning" class="note">Open this game from a web server, not as a file.</div>
+		<div id="webgl-not-supported" class="note">This browser does not support WebGL.</div>
+		<div id="canvas-container">
+			<canvas id="canvas" tabindex="1" width="{{display.width}}" height="{{display.height}}"></canvas>
+		</div>
+	</div>
+	<div id="safe"></div>
+	<script src="dmloader.js"></script>
+	<script>
+		(function () {
+			var full = !/[?&]fullWindow=0(&|$)/.test(location.search);
+			var canvas = document.getElementById('canvas');
+			var box = document.getElementById('canvas-container');
+			var asked = (/[?&]pixels=([\d.]+)/.exec(location.search) || [])[1];
+			// The pixels a frame may have when nobody chose: a sharp phone picture, no more than a big desktop's work.
+			var BUDGET = 1.5e6;
+			var KEY = 'braidDefoldSharp';
+			var sharp = 'auto';
+			try { sharp = localStorage.getItem(KEY) || 'auto'; } catch (e) {}
+
+			function ratio() {
+				var dpr = window.devicePixelRatio || 1;
+				if (+asked > 0) return Math.min(4, +asked);
+				if (!full || sharp === 'low') return 1;
+				if (sharp === 'full') return dpr;
+				var css = Math.max(1, innerWidth * innerHeight);
+				return Math.max(1, Math.min(dpr, Math.sqrt(BUDGET / css)));
+			}
+			// The engine asks this too (window.get_display_scale).
+			Module.getPixelRatio = ratio;
+
+			function resize() {
+				if (!full) {
+					var side = Math.min(1024, innerWidth, innerHeight);
+					box.style.width = box.style.height = side + 'px';
+				}
+				// The box as laid out: iOS Safari's bars come and go without innerHeight saying the same.
+				var r = box.getBoundingClientRect(), k = ratio();
+				if (r.width < 1 || r.height < 1) return;
+				// (In the browser's own full screen the engine sizes the canvas from the window itself.)
+				var w = Math.max(1, Math.floor(r.width * k)), h = Math.max(1, Math.floor(r.height * k));
+				if (canvas.width !== w) canvas.width = w;
+				if (canvas.height !== h) canvas.height = h;
+			}
+			CUSTOM_PARAMETERS.resize_window_callback = resize;
+			// Turning an iPhone reports its new size late, and Safari's bars move with no window resize.
+			addEventListener('orientationchange', function () { setTimeout(resize, 100); setTimeout(resize, 500); });
+			if (window.visualViewport) visualViewport.addEventListener('resize', resize);
+			if (window.ResizeObserver) new ResizeObserver(resize).observe(box);
+			// No page zoom or scroll from two fingers: they are the game's.
+			['gesturestart', 'gesturechange'].forEach(function (e) {
+				document.addEventListener(e, function (ev) { ev.preventDefault(); }, { passive: false });
+			});
+			document.addEventListener('touchmove', function (ev) { ev.preventDefault(); }, { passive: false });
+
+			// state.lua: the notch, home bar and rounded corners, in css px: top, right, bottom, left.
+			window.braidSafe = function () {
+				var s = getComputedStyle(document.getElementById('safe'));
+				return [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map(parseFloat).join(',');
+			};
+			// The battle menu's SHARPNESS: 'auto' (BUDGET), 'full' (every pixel of the screen), 'low' (one a css px).
+			window.braidSharp = function (v) {
+				if (v) {
+					sharp = v;
+					asked = 0;
+					try { localStorage.setItem(KEY, v); } catch (e) {}
+					resize();
+				}
+				return sharp;
+			};
+			if (location.protocol === 'file:') document.getElementById('running-from-file-warning').style.display = 'block';
+			else EngineLoader.load('canvas', '{{exe-name}}');
+		})();
+	</script>
+</body>
+</html>

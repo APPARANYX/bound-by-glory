@@ -16,6 +16,9 @@ local TICK = 0.1
 -- battle has (a tick or two later), as before. On, the view turns at once by the turn the battle has been
 -- given but not yet shown (lab.js PLAYER_ADS_SENSITIVITY while steadying), at most player.js TURN_LEAD.
 local QUICK_LOOK
+-- ?fogReuse=0 (braid.fogReuse=0): every moment's fog shade is worked out and sent, the same as the one before or
+-- not. ?fogWisps=0 (braid.fogWisps=0): the Lab's fog look, not the drifting wisps (fx/shade.fp).
+local FOG_REUSE, FOG_WISPS
 -- ?fxPack=0 (braid.fxPack=0): the effects' flat colour with its u, v in every vertex, as before (fx.js pack).
 local FX_PACK
 -- ?fxTraces=0 (braid.fxTraces=0): the footprints drawn and sent every tick, as before (fx.js keptTraces).
@@ -32,6 +35,26 @@ local FX_LITTER
 local FX_FADE
 -- ?fxSame=0 (braid.fxSame=0): effect layers that did not change are sent and made again every tick.
 local FX_SAME
+-- ?fogEach=0 (braid.fogEach=0): the fog shade moves with him twice a tick (every 50 ms), not every moment.
+local FOG_EACH
+-- ?beamTurn=0 (braid.beamTurn=0): the lighthouse's beam turned once a tick, not every frame.
+local BEAM_TURN
+-- lab.js hitFeel (?hitFeel=0 off): a round cracking past him shakes and greys his view, a hit on him harder, with
+-- a red mark on the view's edge toward the shooter for MARK_LIFE s. In real time, as the Lab.
+local HIT_FEEL
+local MARK_LIFE = 1.2
+-- lab.js drawMedicRange (?medicEdge=0 off): the played medic's orange edge from RANGE_WARN m off his nearest man,
+-- pulsing faster toward RANGE_LIMIT; solid once he is out of range.
+local MEDIC_EDGE
+local RANGE_WARN, RANGE_LIMIT = 40, 50
+-- ?grenadeRing=0: no ring where his readied grenade would land; ?squadIcons=0: no squad symbols zoomed out;
+-- ?downBlank=0: the map shows between his man going down and the next (it shows every man, enemies included).
+local GRENADE_RING, SQUAD_ICONS, DOWN_BLANK
+-- ?earsOnHim=0: in the player view the battle is heard from the screen's centre (some 25 m ahead of him: rounds
+-- passing there crack, and some passing him do not), not from where he stands as in the Lab.
+local EARS_ON_HIM
+-- ?closeView=0: a phone's player view starts 75 m ahead, as a desktop's, not 40 m upright and 25 m on its side.
+local CLOSE_VIEW
 local LOOK_RATE, ADS_SENSITIVITY, TURN_LEAD = 2.2, 0.18, 0.5
 -- lab.js playerCamera: he stands 80% of the way down the view, facing up; the view reaches `ahead` metres.
 local FPS_ANCHOR = 0.8
@@ -48,6 +71,7 @@ local function clamp(x, a, b) return math.min(b, math.max(a, x)) end
 local WEB_WORKER -- set in init
 local function submit(self, request)
     request.views = VIEWS
+    request.fogReuse = FOG_REUSE
     request.perf = perf.on or nil
     self.sent_at = perf.now()
     local raw = json.encode(request)
@@ -78,6 +102,11 @@ local function collect(self, block)
     perf.add("wait", t0)
     local t1 = perf.now()
     local f = json.decode(raw)
+    -- Resolve before presentation. Identical table identity also skips the second mesh upload.
+    local views = f.views
+    if views and #views > 0 and views[#views].f == "mid" then
+        views[#views].f = views[math.floor(#views / 2) + 1].f
+    end
     if perf.on then
         perf.add("decode", t1)
         perf.add("kb", nil, #raw / 1024)
@@ -110,7 +139,7 @@ end
 
 local function clear_input(self)
     self.edges, self.turn, self.range, self.wheel, self.run_events = {}, 0, 0, 0, {}
-    self.stick_turn = 0
+    self.stick_turn, self.reach_steps = 0, 0
 end
 
 -- The painter's pictures (terrain-art.js's and climate.js's Normandy sheets): natively, each when it first
@@ -130,6 +159,21 @@ local function give_sheets(names)
             end
         end
     end
+end
+
+-- The map view's first zoom: all of it; in an upright phone's window as tall as the window (the sides' lines are
+-- its top and bottom), to be dragged sideways.
+local function map_zoom()
+    local a = s.screen()
+    return a.full and s.mobile and math.max(1, a.h / 1024) or 1
+end
+-- ... and there its middle: over the men, across the map (update keeps it on the map).
+local function men_x()
+    local sum, n = 0, 0
+    for _, m in ipairs(s.frame and s.frame.men or {}) do
+        if m then sum, n = sum + m[1], n + 1 end
+    end
+    return n > 0 and map_zoom() > 1 and sum / n * s.ppm or 512
 end
 
 local started
@@ -168,11 +212,51 @@ local function reset(self, options)
     self.ready = nil
     clear_input(self)
     if self.look then self.look.inflight, self.look.shown = 0, 0 end
-    s.paused, s.zoom, s.cx, s.cy, s.camrot = false, 1, 512, 512, 0
+    self.fitted = true -- until he zooms, the map view keeps fitting the window as it turns
+    s.paused, s.zoom, s.cx, s.cy, s.camrot = false, map_zoom(), 512, 512, 0
     submit(self, {peek = true})
     -- In the browser's worker the first look comes back a frame or more later (update waits for it).
     self.starting = true
     if braid_sim or not WEB_WORKER then started(self, collect(self, true)) end
+end
+
+-- What a tick's frame brings for the view's own drawing: the fog shade of each moment (battle.js sends 1 for one
+-- like the moment before), the rounds that shook or hit him, his elevation dial and the squads' symbols.
+local function take_frame(self, f)
+    local fog = s.fog_before
+    for _, v in ipairs(f.views or {}) do
+        if v.f == 1 then v.f = fog end
+        fog = v.f or fog
+    end
+    if f.feel and HIT_FEEL then
+        local feel, now = self.feel, socket.gettime()
+        local dt = math.max(0, now - feel.at)
+        feel.at = now
+        feel.shake, feel.grey = feel.shake * math.exp(-dt / .09), feel.grey * math.exp(-dt / .22)
+        for _, k in ipairs(f.feel.k) do
+            feel.shake, feel.grey = math.min(1, feel.shake + k[1]), math.min(1, feel.grey + k[2])
+        end
+        for _, m in ipairs(f.feel.m) do
+            table.insert(feel.marks, {m[1], m[2], now})
+            if #feel.marks > 8 then table.remove(feel.marks, 1) end
+        end
+    end
+    if f.dial then
+        s.dial = {deg = f.dial[1], reach = f.dial[2], max = f.dial[3], label = f.dial[4],
+            at = f.dial[5] == 1 and socket.gettime() or s.dial and s.dial.at or 0}
+    end
+    for _, y in ipairs(f.symbols or {}) do s.symbols[y[1]] = y[2] end
+    -- Each squad's centre, from where it was a tick ago.
+    local was = self.squads and self.squads.by or {}
+    local by, list = {}, {}
+    for i, q in ipairs(f.squads or {}) do
+        local w = was[q[1]]
+        local e = {key = q[2] .. "|" .. q[3], x = q[4], z = q[5], x0 = w and w.x or q[4], z0 = w and w.z or q[5]}
+        by[q[1]], list[i] = e, e
+    end
+    self.squads = f.squads and {by = by, list = list} or nil
+    -- His man is down and the next is not yet his (lab.js drawFrame): nothing he could see is shown.
+    s.lost = DOWN_BLANK and f.lost == 1
 end
 
 -- The new battle's first look (its setup): the game's state for it.
@@ -192,7 +276,12 @@ started = function(self, frame)
     msg.post("map#ground", s.ground_shown and "disable" or "enable")
     s.scars, s.ruins = s.frame.scars or {}, s.frame.ruins or {}
     s.toast, s.toast_until = nil, 0
-    s.fog_before = nil
+    s.fog_before, s.fog_shown = nil, nil
+    s.cx = men_x()
+    self.feel = {shake = 0, grey = 0, at = 0, marks = {}}
+    self.medic = {phase = 0, at = 0}
+    s.symbols, self.squads, s.dial, s.lost = {}, nil, nil, false
+    take_frame(self, frame)
     snd.reset()
     fxl.reset()
     fxl.tick(nil)
@@ -206,6 +295,8 @@ local function now_ms() return socket.gettime() * 1000 end
 function init(self)
     WEB_WORKER = s.flag("webWorker", true)
     QUICK_LOOK = s.flag("quickLook", true)
+    FOG_REUSE = s.flag("fogReuse", true)
+    FOG_WISPS = s.flag("fogWisps", true)
     FX_PACK = s.flag("fxPack", true)
     FX_TRACES = s.flag("fxTraces", true)
     FX_BREEZE = s.flag("fxBreeze", true)
@@ -213,6 +304,16 @@ function init(self)
     FX_LITTER = s.flag("fxLitter", true)
     FX_FADE = s.flag("fxFade", true)
     FX_SAME = s.flag("fxSame", true)
+    FOG_EACH, BEAM_TURN = s.flag("fogEach", true), s.flag("beamTurn", true)
+    HIT_FEEL, MEDIC_EDGE = s.flag("hitFeel", true), s.flag("medicEdge", true)
+    GRENADE_RING, SQUAD_ICONS = s.flag("grenadeRing", true), s.flag("squadIcons", true)
+    DOWN_BLANK = s.flag("downBlank", true)
+    EARS_ON_HIM = s.flag("earsOnHim", true)
+    CLOSE_VIEW = s.flag("closeView", true)
+    s.first_aa()
+    -- The aim guides (his ring, aim line, compass and view reach): off until T or ?guides=1, for a clear view.
+    s.guides = s.flag("guides", false)
+    s.dial_on = s.flag("elevDial", true)
     perf.init(s.flag("perf", false))
     local views = tonumber(s.option("views"))
     if views == 2 or views == 4 then VIEWS = views end
@@ -220,8 +321,9 @@ function init(self)
     -- the tick being drawn (shown over it as it is drawn).
     self.look = {inflight = 0, shown = 0}
     s.fx_on = s.flag("fx", true)
-    self.keys, self.pad, self.pointers = {}, {}, {}
+    self.keys, self.pad, self.pointers, self.fingers, self.reach_steps = {}, {}, {}, {}, 0
     s.mobile = sys.get_sys_info().system_name == "Android" or sys.get_sys_info().system_name == "iPhone OS"
+        or s.option("mobile") == "1"
     s.touch = {mx = 0, mz = 0}
     msg.post(".", "acquire_input_focus")
     msg.post("@render:", "use_fixed_fit_projection", {near = -1, far = 1})
@@ -241,7 +343,7 @@ function init(self)
     local sun_tex = resource.create_texture("/braid/sun.texturec", {type = graphics.TEXTURE_TYPE_2D,
         width = sun.width, height = sun.height, format = graphics.TEXTURE_FORMAT_RGBA}, sun.buffer)
     local meshes = {}
-    for _, k in ipairs({"v", "u", "n", "g", "e", "b", "f", "p", "s", "m", "w", "a", "t", "d", "x", "k", "y"}) do
+    for _, k in ipairs({"v", "u", "n", "g", "e", "b", "f", "p", "s", "m", "w", "a", "t", "d", "x", "k", "y", "l", "q"}) do
         meshes[k] = msg.url("fx" .. k .. "#mesh")
     end
     fxl.init(meshes, tex, sun_tex)
@@ -295,41 +397,110 @@ local function open_menu(self)
     self.keys = {}
 end
 
--- The touch player (mobile.js touchControls): Play, Exit, the move stick and Run. Screen layout in GUI px.
-local STICK = vmath.vector3(84, 84, 0)
+-- The touch player (mobile.js touchControls): Play, Exit, the move stick and Run, where state.lua's
+-- touch_spots puts them. Two fingers elsewhere pinch: the map's zoom, or in his view its reach a step at a time.
+local PINCH_STEP = 1.3
+local function on_spot(q, x, y)
+    return math.abs(x - q[1]) < q[3] * 1.2 and math.abs(y - q[2]) < q[4] * 1.2
+end
+local function pinch(self)
+    local a, b
+    for _, f in pairs(self.fingers) do
+        if not a then a = f elseif not b then b = f else return nil end
+    end
+    if not b then return nil end
+    return math.max(1, math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2))
+end
 local function touch(self, touches)
     s.mobile = true
+    local ww, wh = window.get_size()
+    local fz = math.min(ww, wh) / SIZE
+    local spots, played, shown = s.touch_spots(), s.frame.player > 0, s.touch_shown()
     for _, t in ipairs(touches) do
+        -- GUI units: a touch's own x and y are stretched to the window's shape.
+        local x, y = t.x, t.y
+        if t.screen_x then x, y = (t.screen_x - ww / 2) / fz + SIZE / 2, (t.screen_y - wh / 2) / fz + SIZE / 2 end
         local role = self.pointers[t.id]
         if t.pressed then
-            if s.frame.player == 0 and t.x > SIZE - 140 and t.y < 70 then self.edges.next = true
-            elseif s.frame.player == 0 and t.x > SIZE - 170 and t.y > SIZE - 70 then open_menu(self); return
-            elseif s.frame.player > 0 and t.x < 120 and t.y > SIZE - 70 then self.edges.exit = true
-            elseif s.frame.player > 0 and vmath.length(vmath.vector3(t.x, t.y, 0) - STICK) < 80 then role = "stick"
-            elseif s.frame.player > 0 and vmath.length(vmath.vector3(t.x, t.y, 0) - vmath.vector3(SIZE - 68, 76, 0)) < 56 then
+            if shown and not played and on_spot(spots.play, x, y) then self.edges.next, role = true, "button"
+            elseif shown and not played and on_spot(spots.battle, x, y) then
+                self.pointers, self.fingers, self.pinched = {}, {}, nil
+                open_menu(self)
+                return
+            elseif shown and played and on_spot(spots.exit, x, y) then self.edges.exit, role = true, "button"
+            elseif shown and played and on_spot(spots.stick, x, y) then role = "stick"
+            elseif shown and played and on_spot(spots.run, x, y) then
                 role = "run"
                 table.insert(self.run_events, {now_ms(), 1})
                 s.touch.run = true
-            elseif s.frame.player == 0 then role = "pan"; self.pan = vmath.vector3(t.x, t.y, 0) end
+            else
+                role = "view"
+                self.fingers[t.id] = {x = x, y = y}
+                self.pinched = pinch(self)
+            end
             self.pointers[t.id] = role
         end
         if role == "stick" then
-            local d = (vmath.vector3(t.x, t.y, 0) - STICK) / 66
+            local q = spots.stick
+            local d = vmath.vector3((x - q[1]) / q[3], (y - q[2]) / q[4], 0)
             local l = vmath.length(d)
             if l > 1 then d = d / l end
             s.touch.mx = math.abs(d.x) < .12 and 0 or d.x
             s.touch.mz = math.abs(d.y) < .12 and 0 or d.y
             if t.released then s.touch.mx, s.touch.mz = 0, 0 end
-        elseif role == "pan" and self.pan and not t.pressed then
-            s.cx = s.cx - (t.x - self.pan.x) / s.zoom
-            s.cy = s.cy - (t.y - self.pan.y) / s.zoom
-            self.pan = vmath.vector3(t.x, t.y, 0)
+        elseif role == "view" and self.fingers[t.id] and not t.pressed then
+            local f = self.fingers[t.id]
+            local dx, dy = x - f.x, y - f.y
+            f.x, f.y = x, y
+            local now = pinch(self)
+            if now and self.pinched then
+                local k = now / self.pinched
+                if not played then
+                    self.fitted, s.zoom = false, clamp(s.zoom * k, 1, 48)
+                    self.pinched = now
+                elseif k > PINCH_STEP or k < 1 / PINCH_STEP then
+                    self.reach_steps = self.reach_steps + (k > 1 and -1 or 1)
+                    self.pinched = now
+                end
+            end
+            if not played then
+                -- (Each of two fingers moves the map half as far.)
+                local share = now and .5 or 1
+                s.cx = s.cx - dx * share / s.zoom
+                s.cy = s.cy - dy * share / s.zoom
+            end
         end
         if t.released then
             if role == "run" then table.insert(self.run_events, {now_ms(), 0}); s.touch.run = false end
-            self.pointers[t.id] = nil
+            self.pointers[t.id], self.fingers[t.id] = nil, nil
+            self.pinched = pinch(self)
         end
     end
+end
+
+-- A controller connected or gone (mobile.js gamepadconnected, gamepaddisconnected, showTouch).
+local function pad_change(self, a, connected)
+    local shown = s.touch_shown()
+    s.pad(a.gamepad, connected, a.gamepad_unknown)
+    local text = connected and (a.gamepad_unknown and "This controller's buttons are not known"
+        or "Controller: Menu plays, Y battles") or "Controller disconnected"
+    if shown and not s.touch_shown() then
+        -- The thumbs on the stick and Run count no more.
+        self.pointers, self.fingers, self.pinched = {}, {}, nil
+        s.touch = {mx = 0, mz = 0}
+        self.edges.cancelRun = true
+    end
+    if not connected then
+        -- Its last sticks and buttons would stand (walking on, firing).
+        self.pad = {}
+        for k in pairs(self.keys) do if k:sub(1, 4) == "pad_" then self.keys[k] = nil end end
+        self.edges.cancelRun = true
+        if s.mobile and s.frame and s.frame.player > 0 then
+            self.edges.exit = true
+            text = "Controller disconnected, he is himself again"
+        end
+    end
+    s.toast, s.toast_until = text, socket.gettime() + 3
 end
 
 local PRESS = {
@@ -341,13 +512,15 @@ local PRESS = {
 }
 local NAMES = {}
 for k in pairs(PRESS) do NAMES[hash(k)] = k end
-for _, k in ipairs({"W", "A", "S", "D", "LSHIFT", "shoot", "steady", "UP", "DOWN", "LEFT", "RIGHT", "H", "R", "N", "ESC",
+for _, k in ipairs({"W", "A", "S", "D", "LSHIFT", "shoot", "steady", "UP", "DOWN", "LEFT", "RIGHT", "H", "R", "N", "T", "ESC",
     "wheel_up", "wheel_down", "O", "pad_a", "LBRACKET", "RBRACKET", "pad_l3", "pad_lt", "pad_rt", "pad_lb", "pad_dup", "pad_ddown",
     "ls_left", "ls_right", "ls_up", "ls_down", "rs_left", "rs_right", "rs_up", "rs_down", "touch"}) do NAMES[hash(k)] = k end
 local ANALOG = {ls_left = 1, ls_right = 1, ls_up = 1, ls_down = 1, rs_left = 1, rs_right = 1, rs_up = 1, rs_down = 1,
     pad_lt = 1, pad_rt = 1}
 
+local PAD_ON, PAD_OFF = hash("gamepad_connected"), hash("gamepad_disconnected")
 function on_input(self, id, a)
+    if id == PAD_ON or id == PAD_OFF then pad_change(self, a, id == PAD_ON) return end
     if s.menu or not s.frame then return end
     if not id then
         -- Mouse movement: the locked mouse turns him and sets the grenade's range.
@@ -375,6 +548,10 @@ function on_input(self, id, a)
         if name == "O" then
             s.sound_on = not s.sound_on
             s.toast, s.toast_until = s.sound_on and "Sound on" or "Sound off", socket.gettime() + 1.5
+        end
+        if name == "T" then
+            s.guides = not s.guides
+            s.toast, s.toast_until = s.guides and "Aim guides on" or "Aim guides off", socket.gettime() + 1.5
         end
         if name == "ESC" then
             if s.locked then mouse_lock(false) else s.paused = not s.paused end
@@ -406,7 +583,8 @@ local function player_frame(self)
         exit = e.exit, next = e.next, skip = e.skip or false, prone = e.prone or false,
         crouch = e.crouch, rollLeft = e.rollLeft, rollRight = e.rollRight, selector = e.selector,
         grenade = e.grenade, care = e.care, reach = self.wheel,
-        viewReach = (k.RBRACKET and 1 or 0) - (k.LBRACKET and 1 or 0),
+        viewReach = clamp((k.RBRACKET and 1 or 0) - (k.LBRACKET and 1 or 0) + self.reach_steps, -1, 1),
+        startAhead = CLOSE_VIEW and s.mobile and (s.screen().w > s.screen().h and 25 or 40) or nil,
         aimIn = k.pad_lb or false,
         firing = k.shoot or (p.pad_rt or 0) > .35,
         mx = clamp(held(self, "D") - held(self, "A") + stick((p.ls_right or 0) - (p.ls_left or 0)) + s.touch.mx, -1, 1),
@@ -417,6 +595,7 @@ local function player_frame(self)
         rz = stick((p.rs_up or 0) - (p.rs_down or 0)),
         range = self.range,
         run = self.run_events,
+        cancelRun = e.cancelRun,
         now = now_ms(),
         pad = p.used or false,
         id = e.next and self.play_id or nil
@@ -431,10 +610,19 @@ local function window_fit()
     local fz = math.min(w, h) / SIZE
     return w, h, fz, (w - SIZE * fz) / 2, (h - SIZE * fz) / 2
 end
+-- Window px a css px (the Lab's sizes are in css px).
+local css_px = s.css_px
+-- lab.js playerCamera: he stands FPS_ANCHOR of the way down the window (the Lab's VH), in GUI units.
+-- ?fullWindow=0: down its middle square.
+local function view_height()
+    local a = s.screen()
+    return a.full and a.h or SIZE
+end
 local function fog_reach()
     local w, h, fz = window_fit()
-    local hw, up = w / fz / 2, SIZE / 2 + h / fz / 2 - SIZE * (1 - FPS_ANCHOR)
-    return math.sqrt(hw * hw + up * up) / (s.view_ppm or SIZE * FPS_ANCHOR / 75) + 5
+    local vh = view_height()
+    local hw, up = w / fz / 2, h / fz / 2 + vh * (FPS_ANCHOR - .5)
+    return math.sqrt(hw * hw + up * up) / (s.view_ppm or vh * FPS_ANCHOR / 75) + 5
 end
 
 -- The view for the battle's effects (fx.js frame): its centre in metres, px a metre, turn, anchor and the
@@ -452,7 +640,8 @@ local function fx_view()
     return {cx = s.cx / s.ppm, cz = s.cy / s.ppm, s = px, rot = s.camrot or 0, ax = a.x, ay = a.y,
         x0 = x0, y0 = y0, x1 = x1, y1 = y1, reach = far / px, pack = FX_PACK or nil,
         keepTraces = FX_TRACES and (FX_FADE and 2 or 1) or nil, keepCrowns = FX_BREEZE or nil,
-        keepWoods = FX_WOODS and (FX_LITTER and 2 or 1) or nil, keepSame = FX_SAME or nil}
+        keepWoods = FX_WOODS and (FX_LITTER and 2 or 1) or nil, keepSame = FX_SAME or nil,
+        turnBeam = BEAM_TURN or nil}
 end
 
 local function tick(self)
@@ -473,8 +662,10 @@ local function tick(self)
     clear_input(self)
     -- In the player view the bundle also shapes the fog shade, out to the screen's far corner from his eye.
     local L = s.listener or {}
-    submit(self, {pl = f, fog = s.fps and fog_reach() or 0, view = fx_view(),
-        sound = snd.input(s.sound_on, L.x or 0, L.z or 0, L.alt or 100)})
+    local ears = snd.input(s.sound_on, L.x or 0, L.z or 0, L.alt or 100)
+    ears.onHim = EARS_ON_HIM or nil
+    submit(self, {pl = f, fog = s.fps and fog_reach() or 0, fogEach = FOG_EACH or nil, view = fx_view(),
+        sound = ears})
     self.inflight = true
 end
 
@@ -484,6 +675,8 @@ local function advance(self)
     self.look.shown, self.look.inflight = self.look.inflight, 0
     local f = collect(self, true)
     s.fog_before = s.frame.views and s.frame.views[#s.frame.views].f or nil
+    s.dist_before = s.frame.pv and s.frame.pv.dist
+    take_frame(self, f)
     s.frame = f
     local t0 = perf.now()
     fxl.tick(f.fx)
@@ -547,6 +740,10 @@ end
 -- The fog shade nearest this render moment: the last tick's end, this tick's middle or its end.
 local function fog_at(alpha)
     local views = s.frame.views
+    if FOG_EACH then
+        local k = math.floor(alpha * (#views - 1) + .5)
+        return k > 0 and views[k + 1].f or s.fog_before or views[1].f
+    end
     if alpha < .25 then return s.fog_before end
     if alpha < .75 then return views[math.floor(#views / 2) + 1].f end
     return views[#views].f
@@ -596,15 +793,63 @@ local function warps_at(alpha, anchor)
     return n, out
 end
 
+-- lab.js drawFeel for the screen pass, now: the shake (window px and scale), the grey, and each hit's red mark on
+-- the view's edge toward its shooter as he faces now, in one of 8 directions: {x, y, radius (window px), alpha}.
+local HITS = 8
+local EDGE = {[0] = {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}}
+local function feel_at(self)
+    local feel, now = self.feel, socket.gettime()
+    local dt = math.max(0, now - feel.at)
+    feel.at = now
+    feel.shake, feel.grey = feel.shake * math.exp(-dt / .09), feel.grey * math.exp(-dt / .22)
+    local hits, n = {}, 0
+    if s.fps then
+        local w, h = window.get_size()
+        local co, si = math.cos(s.camrot), math.sin(s.camrot)
+        local live = {}
+        for _, m in ipairs(feel.marks) do
+            local age = now - m[3]
+            if age <= MARK_LIFE then
+                live[#live + 1] = m
+                local e = EDGE[math.floor(math.atan2(m[1] * si + m[2] * co, m[1] * co - m[2] * si) / (math.pi / 4) + .5) % 8]
+                n = n + 1
+                hits[n] = vmath.vector4((e[1] + 1) * w / 2, (e[2] + 1) * h / 2, .42 * math.min(w, h), .75 * (1 - age / MARK_LIFE))
+            end
+        end
+        feel.marks = live
+    else
+        feel.marks = {}
+    end
+    for i = n + 1, HITS do hits[i] = vmath.vector4() end
+    local sh = feel.shake > .02 and feel.shake or 0
+    local px = 9 * sh * css_px()
+    return vmath.vector4((math.random() * 2 - 1) * px, (math.random() * 2 - 1) * px, 1 + .025 * sh,
+        feel.grey > .02 and feel.grey or 0), hits
+end
+-- lab.js drawMedicRange, now: the orange edge's strength (0 none) and how deep it reaches (window px).
+local function medic_at(self)
+    local m = MEDIC_EDGE and s.fps and s.frame.pv and s.frame.pv.medic
+    if not m then return vmath.vector4() end
+    local out, k = m[2] == 1, clamp((m[1] - RANGE_WARN) / (RANGE_LIMIT - RANGE_WARN), 0, 1)
+    local now, p = socket.gettime(), self.medic
+    local dt = clamp(now - p.at, 0, .1)
+    p.at = now
+    if not out and k <= 0 then return vmath.vector4() end
+    p.phase = p.phase + dt * 2 * math.pi * (.8 + 2.4 * k)
+    local w, h = window.get_size()
+    return vmath.vector4(out and .55 or (.12 + .38 * k) * (.55 + .45 * math.sin(p.phase)), .2 * math.min(w, h), 0, 0)
+end
+
 -- lab.js's player view looks for the render script (fx/shade.fp, fx/composite.fp), in window pixels; in both
 -- views climate.js's film (fx.lua) and the warps.
-local function send_fx(alpha, anchor)
+local function send_fx(self, alpha, anchor)
+    local feel, hits = feel_at(self)
     local film = fxl.film(s.frame.time + alpha * TICK)
     local nw, warp = warps_at(alpha, anchor)
     local spot = s.warp and vmath.vector4(nw, s.warp.rings, s.warp.bulge, s.warp.ripple) or vmath.vector4()
     -- ?fx=0 (braid.fx=0): the player view without its screen passes (the fog shade, the cone, the warps).
     if not s.fps or not s.fx_on then
-        msg.post("@render:", "braid_fx", {on = false, film = film, warps = spot, warp = warp})
+        msg.post("@render:", "braid_fx", {on = false, film = film, warps = spot, warp = warp, lost = s.lost})
         return
     end
     local fog = fog_at(alpha)
@@ -632,25 +877,31 @@ local function send_fx(alpha, anchor)
         eye = vmath.vector4(eye.x, eye.y, ppm, clamp(4 * vp, 18, 56) * fz),
         cone = vmath.vector4(math.cos(math.rad(80)), math.sin(math.rad(80)), 112 * ppm, 2.5 * ppm),
         w2a = vmath.vector4(k * co, k * si, -k * si, k * co),
-        w2b = vmath.vector4(bx, bz, fog and 1 or 0, feather * 1.55 * fz),
+        w2b = vmath.vector4(bx, bz, fog and (FOG_WISPS and 2 or 1) or 0, feather * 1.55 * fz),
         dug = d and vmath.vector4(d[1], d[2], d[3], d[4]) or vmath.vector4(),
         dug2 = d and vmath.vector4(d[5] or 0, d[6] or 0, feather / vp, 0) or vmath.vector4(0, 0, 1, 0),
         film = film,
         warps = spot,
-        warp = warp
+        warp = warp,
+        feel = feel,
+        hits = hits,
+        medic = medic_at(self)
     })
 end
 
 local function draw(self, alpha)
     local px, pz, face, heading = camera(alpha)
     local anchor
+    local guides
     if px then
         -- The player view: his drawn facing up the screen, the world turning; `ahead` metres above him.
         local pv = s.frame.pv or {ahead = 75}
         local steady = pv.close and LB_AHEAD or pv.long and math.floor(LT_BASE_M / (ADS_SCALE[pv.kind] or .8) + .5) or 0
         local ahead = steady > 0 and steady or pv.ahead
-        s.view_ppm = SIZE * FPS_ANCHOR / ahead
+        s.view_ppm = view_height() * FPS_ANCHOR / ahead
         s.zoom = s.view_ppm / s.ppm
+        s.view_text = "view " .. ahead .. " m" .. (pv.long and " · steady" or "")
+        local body = face -- where his body, and so his weapon, points
         if QUICK_LOOK and self.look and s.frame.player > 0 then
             -- Not yet drawn: the turn still to come in, the tick on its way, and what is left of the one drawn.
             local sens = steadying(self) and ADS_SENSITIVITY or 1
@@ -658,13 +909,17 @@ local function draw(self, alpha)
             local lead = pending + self.look.inflight + (1 - alpha) * self.look.shown
             face = face + clamp(lead, -TURN_LEAD, TURN_LEAD)
         end
+        local dist = GRENADE_RING and pv.dist
+        if dist and s.dist_before then dist = s.dist_before + (dist - s.dist_before) * alpha end
+        guides = {x = px, z = pz, bore = body, look = QUICK_LOOK and face or pv.aim or face, dist = dist,
+            ring = GRENADE_RING, guides = s.guides, armed = pv.armed, long = pv.long}
         s.camrot = face
         s.heading = heading
         s.cx, s.cy = px * s.ppm, pz * s.ppm
-        anchor = vmath.vector3(SIZE / 2, SIZE * (1 - FPS_ANCHOR), 0)
+        anchor = vmath.vector3(SIZE / 2, SIZE / 2 - view_height() * (FPS_ANCHOR - .5), 0)
         s.fps = true
     else
-        if s.fps then s.zoom, s.camrot = 1, 0 end
+        if s.fps then self.fitted, s.zoom, s.cx, s.cy, s.camrot = true, map_zoom(), men_x(), 512, 0 end
         s.fps = false
         s.camrot = 0
         anchor = vmath.vector3(SIZE / 2, SIZE / 2, 0)
@@ -681,9 +936,18 @@ local function draw(self, alpha)
     t0 = perf.now()
     fxl.frame(s.frame.time + alpha * TICK)
     fxl.sky(s.frame.time + alpha * TICK)
+    local squads
+    if not guides and SQUAD_ICONS and self.squads then
+        squads = {}
+        for i, q in ipairs(self.squads.list) do
+            squads[i] = {key = q.key, x = q.x0 + (q.x - q.x0) * alpha, z = q.z0 + (q.z - q.z0) * alpha}
+        end
+    end
+    local _, _, fit = window_fit()
+    fxl.over(s.frame.time + alpha * TICK, guides, squads, s.symbols, css_px() / fit / s.zoom)
     perf.add("fx", t0)
     t0 = perf.now()
-    send_fx(alpha, anchor)
+    send_fx(self, alpha, anchor)
     perf.add("fog", t0)
     t0 = perf.now()
     -- The ground's tiles for what the screen shows (its corners in world metres), at its px a metre.
@@ -742,10 +1006,14 @@ function update(self, dt)
     end
     if not s.fps then
         -- The map camera: arrows pan, Q / E zoom (the Lab's keys), clamped to the map.
+        if self.fitted and s.zoom ~= map_zoom() then s.zoom, s.cx = map_zoom(), men_x() end
+        if held(self, "E") ~= held(self, "Q") then self.fitted = false end
         s.zoom = clamp(s.zoom * math.exp((held(self, "E") - held(self, "Q")) * dt * 2), 1, 48)
-        local edge = 512 / s.zoom
-        s.cx = clamp(s.cx + (held(self, "RIGHT") - held(self, "LEFT")) * dt * 540 / s.zoom, edge, SIZE - edge)
-        s.cy = clamp(s.cy + (held(self, "UP") - held(self, "DOWN")) * dt * 540 / s.zoom, edge, SIZE - edge)
+        local a = s.screen()
+        local ex = a.full and math.min(512, a.w / 2 / s.zoom) or 512 / s.zoom
+        local ey = a.full and math.min(512, a.h / 2 / s.zoom) or 512 / s.zoom
+        s.cx = clamp(s.cx + (held(self, "RIGHT") - held(self, "LEFT")) * dt * 540 / s.zoom, ex, SIZE - ex)
+        s.cy = clamp(s.cy + (held(self, "UP") - held(self, "DOWN")) * dt * 540 / s.zoom, ey, SIZE - ey)
     end
     draw(self, (s.paused or s.menu or s.frame.ended) and 1 or self.acc / TICK)
     perf.add("lua", t_frame)

@@ -1886,7 +1886,43 @@
     prop(g, 28, 257 + map.scenery.dx, -101, 14, 3.1);
   }
 
-  function harborLights(g, xy, view, map, time) {
+  // The lighthouse's turning beam alone, at `turn` radians (harborLights turns it with time: beamTurn).
+  const beamTurn = t => 0.46 * t + 0.5;
+  function beamLight(g, turn) {
+    g.save();
+    g.translate(238, -48);
+    g.rotate(turn);
+    const beam = g.createLinearGradient(0, 0, 56, 0);
+    beam.addColorStop(0, '#fffddde0');
+    beam.addColorStop(1, '#ffe9b900');
+    g.fillStyle = beam;
+    for (let j = 0; j < 12; j++) {
+      const spread = 1.9 + j * 0.72;
+      g.globalAlpha = 0.067 - j * 0.0046;
+      g.beginPath();
+      g.moveTo(0, -0.38);
+      g.lineTo(56, -spread);
+      g.lineTo(56, spread);
+      g.lineTo(0, 0.38);
+      g.fill();
+    }
+    g.restore();
+  }
+  /* The beam for a client that turns it itself (tools/defold): drawn at rest (turn 0), and where it turns
+     about and how: { x, z, rate, from } in metres and radians; null where there is none. */
+  function harborBeam(g, xy, view, map) {
+    if (!(map.scenery && map.scenery.port) || (light !== 'night' && light !== 'dusk')) return null;
+    const [ox, oy] = xy(0, 0);
+    g.save();
+    g.translate(ox, oy);
+    g.scale(view.ppm, view.ppm);
+    g.translate(map.scenery.dx, 0);
+    beamLight(g, 0);
+    g.restore();
+    return { x: map.scenery.dx + 238, z: 48, rate: reduced ? 0 : 0.46, from: 0.5 };
+  }
+  // noBeam: without the lighthouse's beam (harborBeam's client draws it).
+  function harborLights(g, xy, view, map, time, noBeam) {
     if (view.ppm < 1) return;
     const [ox, oy] = xy(0, 0),
       t = reduced ? 0 : time;
@@ -1927,24 +1963,7 @@
         g.fillStyle = '#ffdf86';
         g.fillRect(x - 0.6, -z, 1.2, 0.29);
       }
-      g.save();
-      g.translate(238, -48);
-      g.rotate(0.46 * t + 0.5);
-      const beam = g.createLinearGradient(0, 0, 56, 0);
-      beam.addColorStop(0, '#fffddde0');
-      beam.addColorStop(1, '#ffe9b900');
-      g.fillStyle = beam;
-      for (let j = 0; j < 12; j++) {
-        const spread = 1.9 + j * 0.72;
-        g.globalAlpha = 0.067 - j * 0.0046;
-        g.beginPath();
-        g.moveTo(0, -0.38);
-        g.lineTo(56, -spread);
-        g.lineTo(56, spread);
-        g.lineTo(0, 0.38);
-        g.fill();
-      }
-      g.restore();
+      if (!noBeam) beamLight(g, beamTurn(t));
       glow(238, -48, 5, 0.88);
     }
     // Gulls trace staggered ellipses over the tide line. No flight path reads unit positions.
@@ -2290,6 +2309,7 @@
     frontage,
     blocksReady: () => blocks,
     harborLights,
+    harborBeam,
     portReady: () => portSheet,
     townReady: () => town,
     // Checks only: the sign sheet's retry state, and its clock.

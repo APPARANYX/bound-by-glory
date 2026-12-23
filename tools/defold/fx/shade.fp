@@ -3,7 +3,7 @@
 /* The fog shade over the drawn world (lab.js drawFogShade with shadeLook, shadeFog, mistAlpha, mistBlur,
    cloudEdge), the first of the player view's two screen passes: the sky is drawn over its result (as lab.js
    draws daylight, the air and the atmosphere after it), then composite.fp. In window pixels. */
-in mediump vec2 var_uv;
+in highp vec2 var_uv;
 
 out vec4 out_fragColor;
 
@@ -16,16 +16,16 @@ uniform fs_uniforms
     highp vec4 u_view;  // window width, height, seconds, 1 in the player view
     highp vec4 u_eye;   // his place (window px), px a metre, the cone's feather (px)
     highp vec4 u_w2a;   // window px to world metres: x = a.x px + a.y py + b.x, z = a.z px + a.w py + b.y
-    highp vec4 u_w2b;   // b.x, b.y, 1 with the fog shade, its feather (px)
+    highp vec4 u_w2b;   // b.x, b.y, 0 off, 1 original, 2 wisps, its feather (px)
 };
 
-const mediump vec2 DISC[12] = vec2[](vec2(-0.326, -0.406), vec2(-0.840, -0.074), vec2(-0.696, 0.457),
+const highp vec2 DISC[12] = vec2[](vec2(-0.326, -0.406), vec2(-0.840, -0.074), vec2(-0.696, 0.457),
     vec2(-0.203, 0.621), vec2(0.962, -0.195), vec2(0.473, -0.480), vec2(0.519, 0.767), vec2(0.185, -0.893),
     vec2(0.507, 0.064), vec2(0.896, 0.412), vec2(-0.322, -0.933), vec2(-0.792, -0.598));
 
-mediump vec4 blur(mediump sampler2D t, mediump vec2 uv, highp float r)
+mediump vec4 blur(mediump sampler2D t, highp vec2 uv, highp float r)
 {
-    mediump vec2 s = r / u_view.xy;
+    highp vec2 s = r / u_view.xy;
     mediump vec4 c = texture(t, uv);
     for (int i = 0; i < 12; i++) c += texture(t, uv + DISC[i] * s);
     return c / 13.0;
@@ -76,11 +76,51 @@ mediump vec3 shade(mediump vec3 c, mediump float sm, mediump vec3 heavy, highp v
     return mix(c, mix(heavy, dark, a), sm);
 }
 
+// Two concentric, staggered six-point rings share the center sample. Keep the
+// original scene blur, so lighter mist never restores detail behind cover.
+mediump vec3 wisps(mediump vec4 base, highp vec2 w)
+{
+    if (base.a >= 1.0) return base.rgb;
+    highp vec2 stepUV = u_w2b.w / u_view.xy;
+    highp vec2 dir = vec2(0.97, 0.243);
+    highp mat2 turn = mat2(0.5, 0.8660254, -0.8660254, 0.5);
+    highp mat2 offsetRing = mat2(0.8660254, 0.5, -0.5, 0.8660254);
+    mediump float center = texture(mask, var_uv).r;
+    mediump float inner = center * 2.0;
+    mediump float outer = 0.0;
+    for (int i = 0; i < 6; i++) {
+        inner += texture(mask, var_uv + stepUV * dir * 0.66).r;
+        outer += texture(mask, var_uv + stepUV * (offsetRing * dir) * 1.65).r;
+        dir = turn * dir;
+    }
+    inner *= 0.125;
+    outer = (outer + inner * 4.0) * 0.1;
+    if (outer <= 0.0) return base.rgb;
+
+    // Bend thin, wind-aligned ribbons around slow banks in world metres.
+    // Limit their reach to the feather, leaving dense interiors fully blurred.
+    highp float bank = layer(w, 76.0, vec2(0.9, 0.35));
+    highp vec2 flow = w - vec2(1.32, 0.34) * u_view.z;
+    highp vec2 ribbon = vec2(dot(flow, vec2(0.12, 0.03)), dot(flow, vec2(-0.11, 0.46)));
+    highp float vapor = cloud(ribbon + vec2(0.64, 1.6) * (bank - 0.5));
+    highp float thread = 1.0 - smoothstep(0.035, 0.31, abs(vapor - 0.52));
+    mediump float fringe = smoothstep(0.0, 0.52, outer) * (1.0 - inner);
+    mediump float cover = inner + fringe * (0.08 + 0.24 * vapor + 0.33 * thread);
+    mediump vec3 heavy = blur(small, var_uv, 3.0 * u_eye.z).rgb;
+    mediump vec3 silver = vec3(0.68, 0.71, 0.74);
+    mediump vec3 mist = mix(vec3(luma(heavy) * 0.24), silver, 0.08 + 0.22 * bank + 0.09 * vapor);
+    mediump vec3 shaded = mix(heavy, mist, 0.44 + 0.18 * bank + 0.08 * vapor);
+    return mix(base.rgb, shaded, cover * (1.0 - base.a));
+}
+
 void main()
 {
     mediump vec4 base = texture(scene, var_uv);
     mediump vec3 c = base.rgb;
-    if (u_w2b.z > 0.5) {
+    if (u_w2b.z > 1.5) {
+        highp vec2 px = var_uv * u_view.xy;
+        c = wisps(base, vec2(dot(u_w2a.xy, px), dot(u_w2a.zw, px)) + u_w2b.xy);
+    } else if (u_w2b.z > 0.5) {
         highp vec2 px = var_uv * u_view.xy;
         highp vec2 w = vec2(dot(u_w2a.xy, px) + u_w2b.x, dot(u_w2a.zw, px) + u_w2b.y);
         mediump vec3 heavy = blur(small, var_uv, 3.0 * u_eye.z).rgb;

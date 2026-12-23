@@ -4,7 +4,7 @@
    finish (its film: a soft-light warmth, a cool veil and in 'grain' a moving grain), the hole he is down in
    (drawDugIn) and the focus cone (drawBlindSoft: blur only, greyer further out, his own 2.5 m lit). In
    window pixels. The map view: the finish only. */
-in mediump vec2 var_uv;
+in highp vec2 var_uv;
 
 out vec4 out_fragColor;
 
@@ -23,6 +23,10 @@ uniform fs_uniforms
     highp vec4 u_film;  // climate.js film: 0 off, 1 period, 2 grain; the grain's shift (css px); px a css px
     highp vec4 u_warps; // lab.js's warps: how many; the flutter's rings, bulge and ripple (SPOT_*)
     highp vec4 u_warp[24]; // each: centre (window px), radius, kind (0 flutter, 1 shock ring); its numbers
+    highp vec4 u_feel;  // lab.js drawFeel: the shake (window px), its scale (0: no shake), the grey (0-1)
+    highp vec4 u_hits[8]; // its red marks: centre (window px), radius, alpha (0: none)
+    highp vec4 u_medic; // lab.js drawMedicRange: the orange edge's alpha (0: none), its depth (window px)
+    highp vec4 u_aa;    // 1 with FXAA; a window px in uv
 };
 
 /* lab.js drawSpotted and drawBlastWarp (gl-layer.js warpFragment): within a warp's circle the screen is seen
@@ -51,13 +55,13 @@ highp vec2 warped(highp vec2 px)
     return px;
 }
 
-const mediump vec2 DISC[12] = vec2[](vec2(-0.326, -0.406), vec2(-0.840, -0.074), vec2(-0.696, 0.457),
+const highp vec2 DISC[12] = vec2[](vec2(-0.326, -0.406), vec2(-0.840, -0.074), vec2(-0.696, 0.457),
     vec2(-0.203, 0.621), vec2(0.962, -0.195), vec2(0.473, -0.480), vec2(0.519, 0.767), vec2(0.185, -0.893),
     vec2(0.507, 0.064), vec2(0.896, 0.412), vec2(-0.322, -0.933), vec2(-0.792, -0.598));
 
-mediump vec4 blur(mediump sampler2D t, mediump vec2 uv, highp float r)
+mediump vec4 blur(mediump sampler2D t, highp vec2 uv, highp float r)
 {
-    mediump vec2 s = r / u_view.xy;
+    highp vec2 s = r / u_view.xy;
     mediump vec4 c = texture(t, uv);
     for (int i = 0; i < 12; i++) c += texture(t, uv + DISC[i] * s);
     return c / 13.0;
@@ -107,11 +111,59 @@ mediump vec3 film(mediump vec3 c)
     return mix(c, vec3(0.204, 0.298, 0.318), 0.075);
 }
 
+/* lab.js drawFeel and drawMedicRange, over all his view: the colour drains, each hit's red glow on the edge
+   toward its shooter, and the ten orange bands in from the edges of a medic too far from his side. */
+mediump vec3 felt(mediump vec3 c, highp vec2 px)
+{
+    c = mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))), u_feel.w);
+    for (int i = 0; i < 8; i++) {
+        highp vec4 h = u_hits[i];
+        if (h.w <= 0.0) continue;
+        highp float t = length(px - h.xy) / h.z;
+        if (t >= 1.0) continue;
+        mediump vec4 near = vec4(0.784, 0.063, 0.063, 1.0), mid = vec4(0.667, 0.039, 0.039, 0.45);
+        mediump vec4 g = t < 0.45 ? mix(near, mid, t / 0.45) : mix(mid, vec4(0.588, 0.0, 0.0, 0.0), (t - 0.45) / 0.55);
+        c = mix(c, g.rgb, g.a * h.w);
+    }
+    if (u_medic.x > 0.0) {
+        highp vec2 e = min(px, u_view.xy - px);
+        highp float n = floor(max(min(e.x, e.y), 0.0) / u_medic.y * 10.0);
+        if (n < 10.0) {
+            highp float t = 1.0 - n / 10.0;
+            c = mix(c, vec3(1.0, 0.502, 0.063), u_medic.x * t * t);
+        }
+    }
+    return c;
+}
+
+/* The scene through the Lab's FXAA (gl-layer.js fxaaFragment, the console version of Lottes' FXAA): edges by
+   luminance around the pixel, blended along them. */
+mediump vec3 smoothed(highp vec2 uv)
+{
+    mediump vec3 m = texture(scene, uv).rgb;
+    if (u_aa.x < 0.5) return m;
+    highp vec2 p = u_aa.yz;
+    highp float nw = luma(texture(scene, uv + vec2(-1.0, 1.0) * p).rgb), ne = luma(texture(scene, uv + p).rgb);
+    highp float sw = luma(texture(scene, uv - p).rgb), se = luma(texture(scene, uv + vec2(1.0, -1.0) * p).rgb);
+    highp float lm = luma(m);
+    highp float lo = min(lm, min(min(nw, ne), min(sw, se))), hi = max(lm, max(max(nw, ne), max(sw, se)));
+    if (hi - lo < max(0.0312, hi * 0.125)) return m;
+    highp vec2 dir = vec2((sw + se) - (nw + ne), (ne + se) - (nw + sw)); // (uv runs up, in the Lab down)
+    highp float reduce = max((nw + ne + sw + se) * 0.03125, 1.0 / 128.0);
+    dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + reduce), vec2(-8.0), vec2(8.0)) * p;
+    mediump vec3 a = 0.5 * (texture(scene, uv - dir / 6.0).rgb + texture(scene, uv + dir / 6.0).rgb);
+    mediump vec3 b = 0.5 * a + 0.25 * (texture(scene, uv - 0.5 * dir).rgb + texture(scene, uv + 0.5 * dir).rgb);
+    highp float lb = luma(b);
+    return lb < lo || lb > hi ? a : b;
+}
+
 void main()
 {
     highp vec2 px = var_uv * u_view.xy;
-    highp vec2 uv = u_warps.x > 0.5 ? warped(px) / u_view.xy : var_uv;
-    mediump vec3 c = film(texture(scene, uv).rgb);
+    // The shake moves and swells the whole view about its middle.
+    if (u_feel.z > 0.0) px = (px - 0.5 * u_view.xy - u_feel.xy) / u_feel.z + 0.5 * u_view.xy;
+    highp vec2 uv = (u_warps.x > 0.5 ? warped(px) : px) / u_view.xy;
+    mediump vec3 c = film(smoothed(uv));
     if (u_film.x > 1.5) {
         // Its grain: a 192 css px tile of grey noise, shifted 16 times a second, at 5.3%.
         highp vec2 css = vec2(px.x, u_view.y - px.y) / u_film.w + u_film.yz;
@@ -154,5 +206,5 @@ void main()
     mediump float soft = smoothstep(0.0, 2.0 * fr, d + edge);
     mediump float grey = smoothstep(0.0, 6.0 * fr, d);
     light = mix(light, vec3(luma(light)), grey);
-    out_fragColor = vec4(mix(c, light, soft), 1.0);
+    out_fragColor = vec4(felt(mix(c, light, soft), px), 1.0);
 }

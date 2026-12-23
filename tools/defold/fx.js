@@ -591,6 +591,17 @@ function createRecorder(fine, pack) {
   return g;
 }
 
+/* A squad's tactical symbol (lab.js squadIcons, squad-symbols.js) as triangles, x and y in the Lab's screen px
+   about its middle with y up, at SQUAD_ICON_PX wide. */
+const SQUAD_ICON_PX = 30;
+function squadSymbol(id, side) {
+  const one = createRecorder(true);
+  one.metre = 1;
+  one.layer = 'u';
+  globalThis.BraidSquadSymbols.draw(one, id, 0, 0, SQUAD_ICON_PX, side, 1);
+  return one.lists.u;
+}
+
 /* Where the battle runs (natively: no canvas; the browser: a page of its own), the Lab's modules draw their
    sprites onto fx.js's recorder: their sheets (sprites/terrain, sizes from the export) are there at once as
    names, graded copies (climate.js seasonalProps and foliage, patched in live.cjs to call artGraded) as names
@@ -1259,7 +1270,7 @@ function createFx(b, look, climate) {
     scale = view.s;
     fps = look.viewer();
     g = createRecorder(false, !!view.pack);
-    keptOut = crownsOut = woodsOut = null;
+    keptOut = crownsOut = woodsOut = beamOut = null;
     g.metre = scale;
     const labels = [],
       tracers = [],
@@ -1303,7 +1314,10 @@ function createFx(b, look, climate) {
       climate.air(g, xy, view, b.terrain, b.time);
       g.layer = 'y';
       climate.panes(g, xy, view, b.terrain, b.time);
-      if (b.terrain.scenery && b.terrain.scenery.port) climate.harborLights(g, xy, view, b.terrain, b.time);
+      if (b.terrain.scenery && b.terrain.scenery.port) {
+        climate.harborLights(g, xy, view, b.terrain, b.time, !!cam.turnBeam);
+        if (cam.turnBeam && !beamSent) beamOut = harborBeam(view);
+      }
     }
     const same = view.keepSame ? sameLayers(g.lists) : null;
     return {
@@ -1320,8 +1334,21 @@ function createFx(b, look, climate) {
       mm: marks,
       ft: keptOut || undefined,
       fc: crownsOut || undefined,
-      fw: woodsOut || undefined
+      fw: woodsOut || undefined,
+      hb: beamOut || undefined
     };
+  }
+  /* The lighthouse's beam (battle.js view.turnBeam; ?beamTurn=0 off), once: its triangles at rest and how it
+     turns, [records, x, z, radians a second, radians at time 0], for the game to turn every frame. */
+  let beamSent = false,
+    beamOut = null;
+  function harborBeam(view) {
+    beamSent = true;
+    const one = createRecorder(true);
+    one.metre = scale;
+    one.layer = 'u';
+    const turn = climate.harborBeam(one, xy, view, b.terrain);
+    return turn && [one.lists.u, turn.x, turn.z, turn.rate, turn.from];
   }
   /* The layers that hold exactly what they held last tick (battle.js view.keepSame; ?fxSame=0 off): the
      objectives' rings alone fill one in most ticks. The game keeps their meshes, so they are not sent again:

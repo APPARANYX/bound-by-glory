@@ -6,8 +6,9 @@
 -- sends "braid_fx" every frame.
 local SIZE = 1024
 
-local function target(name, w, h, stencil)
+local function target(name, w, h, stencil, samples)
     local params = {
+        sample_count = samples or 1,
         [graphics.BUFFER_TYPE_COLOR0_BIT] = {
             format = graphics.TEXTURE_FORMAT_RGBA, width = w, height = h,
             min_filter = graphics.TEXTURE_FILTER_LINEAR, mag_filter = graphics.TEXTURE_FILTER_LINEAR,
@@ -36,6 +37,7 @@ function init(self)
     self.cb = render.constant_buffer()
     self.fill = render.constant_buffer()
     self.fx = {on = false}
+    self.aa, self.aa_cb = "off", render.constant_buffer()
     self.clear = {[graphics.BUFFER_TYPE_COLOR0_BIT] = vmath.vector4(0.07, 0.08, 0.06, 1)}
     -- The scene's alpha is how much of each pixel the tops cover (none to start).
     self.clear_scene = {[graphics.BUFFER_TYPE_COLOR0_BIT] = vmath.vector4(0.07, 0.08, 0.06, 0)}
@@ -43,12 +45,33 @@ end
 
 local function sizes(self)
     local w, h = render.get_window_width(), render.get_window_height()
+    -- MSAA: the world, and the marks over its fog shade, are drawn into targets of 4 samples a pixel (made anew
+    -- when the choice changes).
+    local samples = self.aa == "msaa" and 4 or 1
+    if self.scene and samples ~= self.samples then
+        render.delete_render_target(self.scene)
+        render.delete_render_target(self.shaded)
+        self.scene = target("scene", self.w, self.h, false, samples)
+        self.shaded = target("shaded", self.w, self.h, false, samples)
+    end
+    self.samples = samples
+    if self.aa == "smaa" and not self.edges then
+        self.edges, self.weights = target("edges", self.w or w, self.h or h), target("weights", self.w or w, self.h or h)
+    elseif self.aa ~= "smaa" and self.edges then
+        render.delete_render_target(self.edges)
+        render.delete_render_target(self.weights)
+        self.edges, self.weights = nil, nil
+    end
     if w == self.w and h == self.h then return end
     self.w, self.h = w, h
+    if self.edges then
+        render.set_render_target_size(self.edges, w, h)
+        render.set_render_target_size(self.weights, w, h)
+    end
     local qw, qh = math.max(1, math.ceil(w / 4)), math.max(1, math.ceil(h / 4))
     if not self.scene then
-        self.scene = target("scene", w, h)
-        self.shaded = target("shaded", w, h)
+        self.scene = target("scene", w, h, false, samples)
+        self.shaded = target("shaded", w, h, false, samples)
         self.small = target("small", qw, qh)
         self.mask = target("mask", qw, qh, true)
     else
@@ -105,6 +128,27 @@ local function quarter(self, from)
     render.disable_texture("scene")
 end
 
+-- SMAA (vendor/smaa): the edges, their weights, then the blend into `to`.
+local function smaa(self, from, to)
+    local cb, bit = self.aa_cb, graphics.BUFFER_TYPE_COLOR0_BIT
+    cb.u_px = vmath.vector4(1 / self.w, 1 / self.h, 0, 0)
+    render.set_viewport(0, 0, self.w, self.h)
+    local function pass(target, material, textures)
+        render.set_render_target(target)
+        if target ~= to then render.clear({[bit] = vmath.vector4()}) end
+        for name, t in pairs(textures) do
+            if t[2] then render.enable_texture(name, t[1], bit) else render.enable_texture(name, t[1]) end
+        end
+        render.enable_material(material)
+        render.draw(self.quad, {constants = cb})
+        render.disable_material()
+        for name in pairs(textures) do render.disable_texture(name) end
+    end
+    pass(self.edges, "smaa_edge", {scene = {from, true}})
+    pass(self.weights, "smaa_weight", {edges = {self.edges, true}, area = {self.area}, search = {self.search}})
+    pass(to, "smaa_blend", {scene = {from, true}, weights = {self.weights, true}})
+end
+
 function update(self)
     sizes(self)
     local w, h = self.w, self.h
@@ -145,7 +189,9 @@ function update(self)
     if fx.on then
         cb.u_eye, cb.u_cone, cb.u_w2a, cb.u_w2b = fx.eye, fx.cone, fx.w2a, fx.w2b
         cb.u_dug, cb.u_dug2 = fx.dug, fx.dug2
+        cb.u_hits, cb.u_medic = fx.hits, fx.medic
     end
+    cb.u_feel = fx.on and fx.feel or vmath.vector4()
     cb.u_film = fx.film or vmath.vector4(0, 0, 0, 1)
     cb.u_warps = fx.warps or vmath.vector4()
     if fx.warp then cb.u_warp = fx.warp end
@@ -206,6 +252,13 @@ function update(self)
     render.disable_state(graphics.STATE_BLEND)
     render.set_color_mask(true, true, true, true)
 
+    if self.edges and self.area then
+        local to = top == self.scene and self.shaded or self.scene
+        smaa(self, top, to)
+        top = to
+    end
+    cb.u_aa = vmath.vector4(self.aa == "fxaa" and 1 or 0, 1 / w, 1 / h, 0)
+
     -- The blurs' quarter-size copy of all that, for the cone.
     if fx.on then quarter(self, top) end
 
@@ -215,7 +268,8 @@ function update(self)
     render.clear(self.clear)
     render.enable_texture("scene", top, graphics.BUFFER_TYPE_COLOR0_BIT)
     render.enable_texture("small", self.small, graphics.BUFFER_TYPE_COLOR0_BIT)
-    render.draw(self.quad, {constants = cb})
+    -- (His man is down and the next is not yet his: nothing but the HUD, view.script s.lost.)
+    if not fx.lost then render.draw(self.quad, {constants = cb}) end
     render.disable_texture("scene")
     render.disable_texture("small")
 
@@ -233,4 +287,8 @@ end
 
 function on_message(self, message_id, message)
     if message_id == hash("braid_fx") then self.fx = message end
+    if message_id == hash("braid_aa") then
+        self.aa = message.mode
+        self.area, self.search = message.area or self.area, message.search or self.search
+    end
 end

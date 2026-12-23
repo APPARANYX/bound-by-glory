@@ -2,7 +2,7 @@
 
 // Daylight's light map (premultiplied, repeated: its uv drifts past 1) times the colour, premultiplied: fx.fp
 // without the sprite sheets.
-in mediump vec2 var_uv;
+in highp vec2 var_uv;
 in mediump vec4 var_color;
 
 out vec4 out_fragColor;

@@ -38,13 +38,15 @@ function createPlayer(b) {
     TURN_LEAD = 0.5,
     // lab.js: the player view's reach ahead (view75) and the steady views
     FPS_AHEAD = [40, 60, 75, 90, 130, 180],
+    PHONE_AHEAD = [25].concat(FPS_AHEAD), // a phone's: one nearer
     DESK_HINT =
       'WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn · left fire · right steady · wheel bullet elevation · G grenade · C crouch · Z prone · F dress / drag · Q / E roll (prone) · P next · V exit',
     PAD_HINT =
       'Xbox: LS forward / strafe · hold L3 run · tap then hold L3 sprint · RS turn · LT steady out · LB steady in · RT fire · RB grenade (RS up / down: range) · A prone · B crouch · X dress / drag · D-pad up / down bullet elevation · Menu next · View exit · D-pad left / right roll (prone)';
   const rt = b.rt;
   let pl = null,
-    ahead = 2,
+    ahead = 75, // metres
+    aheadSet = false, // he has chosen his view's reach; until then inp.startAhead (a phone's) may
     toast = null,
     view = null;
   function say(text, ms) {
@@ -325,9 +327,13 @@ function createPlayer(b) {
       pl.elev = Math.max(-45, Math.min(45, Math.round((e0 + (inp.reach > 0 ? stp : -stp)) * 4) / 4)) / DEG;
       say('Elevation ' + (pl.elev * DEG).toFixed(2) + '°', 700);
     }
+    if (!aheadSet) ahead = inp.startAhead || 75;
     if (inp.viewReach) {
-      ahead = Math.max(0, Math.min(FPS_AHEAD.length - 1, ahead + inp.viewReach));
-      say('View ' + FPS_AHEAD[ahead] + ' m ahead', 900);
+      aheadSet = true;
+      const steps = inp.startAhead ? PHONE_AHEAD : FPS_AHEAD,
+        at = Math.max(0, steps.indexOf(ahead));
+      ahead = steps[Math.max(0, Math.min(steps.length - 1, at + inp.viewReach))];
+      say('View ' + ahead + ' m ahead', 900);
     }
     // Turning: the stick at 2.2 rad/s, the mouse exactly; 18% while steadying; his turn leads his body by 0.5 rad.
     const sens = aiming ? PLAYER_ADS_SENSITIVITY : 1;
@@ -398,7 +404,7 @@ function createPlayer(b) {
       roll: rollTo,
       evenCrawl
     };
-    view = { aim, long: aiming, close: aimIn, grenade: null, ahead: FPS_AHEAD[ahead] };
+    view = { aim, long: aiming, close: aimIn, grenade: null, ahead };
     if (pl.grenade) {
       const gh = aim != null ? aim : m.heading || 0;
       view.grenade = { x: m.x + Math.sin(gh) * pl.grenadeDist, z: m.z + Math.cos(gh) * pl.grenadeDist };
