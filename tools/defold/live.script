@@ -404,21 +404,21 @@ local function touch(self, touches)
     s.mobile = true
     local ww, wh = window.get_size()
     local fz = math.min(ww, wh) / SIZE
-    local spots, played = s.touch_spots(), s.frame.player > 0
+    local spots, played, shown = s.touch_spots(), s.frame.player > 0, s.touch_shown()
     for _, t in ipairs(touches) do
         -- GUI units: a touch's own x and y are stretched to the window's shape.
         local x, y = t.x, t.y
         if t.screen_x then x, y = (t.screen_x - ww / 2) / fz + SIZE / 2, (t.screen_y - wh / 2) / fz + SIZE / 2 end
         local role = self.pointers[t.id]
         if t.pressed then
-            if not played and on_spot(spots.play, x, y) then self.edges.next, role = true, "button"
-            elseif not played and on_spot(spots.battle, x, y) then
+            if shown and not played and on_spot(spots.play, x, y) then self.edges.next, role = true, "button"
+            elseif shown and not played and on_spot(spots.battle, x, y) then
                 self.pointers, self.fingers, self.pinched = {}, {}, nil
                 open_menu(self)
                 return
-            elseif played and on_spot(spots.exit, x, y) then self.edges.exit, role = true, "button"
-            elseif played and on_spot(spots.stick, x, y) then role = "stick"
-            elseif played and on_spot(spots.run, x, y) then
+            elseif shown and played and on_spot(spots.exit, x, y) then self.edges.exit, role = true, "button"
+            elseif shown and played and on_spot(spots.stick, x, y) then role = "stick"
+            elseif shown and played and on_spot(spots.run, x, y) then
                 role = "run"
                 table.insert(self.run_events, {now_ms(), 1})
                 s.touch.run = true
@@ -467,6 +467,31 @@ local function touch(self, touches)
     end
 end
 
+-- A controller connected or gone (mobile.js gamepadconnected, gamepaddisconnected, showTouch).
+local function pad_change(self, a, connected)
+    local shown = s.touch_shown()
+    s.pad(a.gamepad, connected, a.gamepad_unknown)
+    local text = connected and (a.gamepad_unknown and "This controller's buttons are not known"
+        or "Controller: Menu plays, Y battles") or "Controller disconnected"
+    if shown and not s.touch_shown() then
+        -- The thumbs on the stick and Run count no more.
+        self.pointers, self.fingers, self.pinched = {}, {}, nil
+        s.touch = {mx = 0, mz = 0}
+        self.edges.cancelRun = true
+    end
+    if not connected then
+        -- Its last sticks and buttons would stand (walking on, firing).
+        self.pad = {}
+        for k in pairs(self.keys) do if k:sub(1, 4) == "pad_" then self.keys[k] = nil end end
+        self.edges.cancelRun = true
+        if s.mobile and s.frame and s.frame.player > 0 then
+            self.edges.exit = true
+            text = "Controller disconnected, he is himself again"
+        end
+    end
+    s.toast, s.toast_until = text, socket.gettime() + 3
+end
+
 local PRESS = {
     V = "exit", M = "exit", P = "next", TAB = "next", SPACE = "skip", ENTER = "skip", Z = "prone",
     C = "crouch", Q = "rollLeft", E = "rollRight", B = "selector", G = "grenade", F = "care",
@@ -482,7 +507,9 @@ for _, k in ipairs({"W", "A", "S", "D", "LSHIFT", "shoot", "steady", "UP", "DOWN
 local ANALOG = {ls_left = 1, ls_right = 1, ls_up = 1, ls_down = 1, rs_left = 1, rs_right = 1, rs_up = 1, rs_down = 1,
     pad_lt = 1, pad_rt = 1}
 
+local PAD_ON, PAD_OFF = hash("gamepad_connected"), hash("gamepad_disconnected")
 function on_input(self, id, a)
+    if id == PAD_ON or id == PAD_OFF then pad_change(self, a, id == PAD_ON) return end
     if s.menu or not s.frame then return end
     if not id then
         -- Mouse movement: the locked mouse turns him and sets the grenade's range.
@@ -557,6 +584,7 @@ local function player_frame(self)
         rz = stick((p.rs_up or 0) - (p.rs_down or 0)),
         range = self.range,
         run = self.run_events,
+        cancelRun = e.cancelRun,
         now = now_ms(),
         pad = p.used or false,
         id = e.next and self.play_id or nil

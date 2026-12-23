@@ -427,11 +427,13 @@ local KEY={}
 for _,k in ipairs({"UP","DOWN","W","S","LEFT","RIGHT","A","D","ENTER","SPACE","ESC","N","R","pad_dup","pad_ddown",
     "pad_dleft","pad_dright","pad_a","pad_b","pad_start","shoot","touch"}) do KEY[hash(k)]=k end
 
+local PAD_ON,PAD_OFF=hash("gamepad_connected"),hash("gamepad_disconnected")
 function on_input(self,id,a)
     local m=s.menu
     if not m or m.go then return false end
     local k=KEY[id]
-    if not k then return true end
+    -- (A controller coming or going is live.script's to know, the menu open or not.)
+    if not k then return id~=PAD_ON and id~=PAD_OFF end
     local n=#(s.scenarios or {})
     if k=="touch" or k=="shoot" then
         local t=k=="touch" and a.touch and a.touch[1] or a
@@ -605,7 +607,7 @@ function update(self,dt)
         if a.full then middle(self,self.controls,said,mx,ty,pale,tk) else label(self.controls,said,30,ty,pale,tk) end
     else gui.set_text(self.controls,"") end
     for _,n in ipairs(self.touch) do gui.set_text(n,"") end
-    if s.mobile and not s.menu then
+    if s.touch_shown() and not s.menu then
         -- The touch player (mobile.js): Play, or in play Exit, the move stick and Run (state.lua touch_spots).
         local at=s.touch_spots()
         local function button(q,n,text,c,round)

@@ -9,7 +9,7 @@ const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require('fengari');
 const { bundle } = require('./live.cjs');
 const exported = require('./export.cjs');
 
-function layout(w, h, ratio, safe, options = {}) {
+function layout(w, h, ratio, safe, options = {}, more = '') {
   const L = lauxlib.luaL_newstate();
   lualib.luaL_openlibs(L);
   const flags = Object.entries({ pixels: ratio, safe, ...options })
@@ -24,6 +24,7 @@ function layout(w, h, ratio, safe, options = {}) {
     local a, out = s.screen(), {}
     for _, k in ipairs({"L", "R", "B", "T", "w", "h", "css", "ui"}) do out[#out + 1] = '"' .. k .. '":' .. a[k] end
     for k, q in pairs(s.touch_spots()) do out[#out + 1] = '"' .. k .. '":[' .. table.concat(q, ",") .. ']' end
+    ${more}
     return "{" .. table.concat(out, ",") .. "}"`;
   if (lauxlib.luaL_dostring(L, to_luastring(text))) throw new Error(to_jsstring(lua.lua_tostring(L, -1)));
   return JSON.parse(to_jsstring(lua.lua_tostring(L, -1)));
@@ -65,6 +66,29 @@ const old = layout(800, 800, 1, '0,0,0,0', { fullWindow: 0 });
 assert.deepEqual([old.L, old.R, old.B, old.T, old.ui], [0, 1024, 0, 1024, 1]);
 assert.deepEqual(old.stick, [84, 84, 66, 66]);
 console.log('Layout:', shapes.map(s => s[0]).join(', '), 'and the old square');
+
+// A controller hides them while connected, unless its buttons are unknown or ?padHidesTouch=0.
+const shown = (steps, options) =>
+  layout(
+    780,
+    1688,
+    2,
+    '0,0,0,0',
+    options,
+    `s.mobile = true; ${steps}; out[#out + 1] = '"shown":' .. tostring(s.touch_shown())`
+  ).shown;
+assert.equal(shown(''), true);
+assert.equal(shown('s.pad(0, true, false)'), false);
+assert.equal(shown('s.pad(0, true, true)'), true, 'unknown buttons');
+assert.equal(
+  shown('s.pad(0, true, false); s.pad(1, true, false); s.pad(0, false)'),
+  false,
+  'one of two left'
+);
+assert.equal(shown('s.pad(0, true, false); s.pad(0, false)'), true, 'gone again');
+assert.equal(shown('s.pad(0, true, false)', { padHidesTouch: 0 }), true);
+assert.equal(shown('s.mobile = false'), false, 'a desktop');
+console.log('Touch controls: hidden while a known controller is connected');
 
 // 2. web-page.html's own script: the canvas fills its box, at no more pixels than its budget, unless asked.
 function page(w, h, dpr, search = '') {

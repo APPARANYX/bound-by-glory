@@ -73,6 +73,17 @@ function M.touch_spots()
         run = {a.R - 68 * u, a.B + 92 * u, 46 * u, 46 * u}}
 end
 
+-- A controller hides the touch buttons and stick while it is connected (mobile.js showTouch; ?padHidesTouch=0:
+-- both show). Not one whose buttons the engine does not know: a phone is never left with no way to play.
+local pads, pad_hides = {}
+function M.pad(index, connected, unknown)
+    pads[index or 0] = connected and not unknown or nil
+end
+function M.touch_shown()
+    if pad_hides == nil then pad_hides = M.flag("padHidesTouch", true) end
+    return M.mobile and (next(pads) == nil or not pad_hides) or false
+end
+
 -- Antialiasing (?aa=): fxaa, the Lab's one pass over the finished picture (gl-layer.js); msaa, 4 samples in the
 -- render target the world is drawn into (edges of what is drawn, not those inside its pictures); smaa, three
 -- passes that find and rebuild each edge (vendor/smaa); off. Picked in

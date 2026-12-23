@@ -97,7 +97,9 @@ game_binding = /controls.input_bindingc
             ['LPAD_LEFT', 'pad_dleft'],
             ['LPAD_RIGHT', 'pad_dright'],
             ['START', 'pad_start'],
-            ['BACK', 'pad_back']
+            ['BACK', 'pad_back'],
+            ['CONNECTED', 'gamepad_connected'],
+            ['DISCONNECTED', 'gamepad_disconnected']
           ]
             .map(([k, a]) => `gamepad_trigger { input: GAMEPAD_${k} action: "${a}" }\n`)
             .join('')
