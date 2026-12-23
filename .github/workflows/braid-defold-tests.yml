@@ -1,0 +1,79 @@
+name: Braid Defold tests
+
+# The offline tests of the BRAID Lab (braid/*-check.cjs) and of the Defold game (tools/defold, npm test and the
+# perf guards), which no other workflow runs. Node only: no Defold engine, no browser, no GPU, no secrets, no
+# deploy. Runs on a pull request that touches braid/ or tools/defold/, and on demand.
+# The perf guards (moments, fidelity manifest, PERF-line schema) are what a performance change has to keep
+# green: a switch or default that moves, a render moment that goes, a battle that stops being deterministic.
+
+on:
+  pull_request:
+    paths:
+      - braid/**
+      - tools/defold/**
+      - .github/workflows/braid-defold-tests.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: braid-defold-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lab-checks:
+    name: Lab checks (braid/*-check.cjs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the canvas the checks draw on
+        working-directory: tools/defold
+        run: npm ci --no-audit --no-fund
+      - name: Run every check
+        shell: bash
+        env:
+          NODE_PATH: ${{ github.workspace }}/tools/defold/node_modules
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/checks"
+          export LOGS="$RUNNER_TEMP/checks"
+          ls braid/*-check.cjs | xargs -P 4 -I{} bash -c '
+            f={}; log="$LOGS/$(basename "$f").log"
+            if node "$f" > "$log" 2>&1; then echo "ok   $f"; else echo "FAIL $f"; sed "s/^/    /" "$log" | tail -40; exit 1; fi'
+
+  defold-perf-guards:
+    name: Defold perf guards
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        working-directory: tools/defold
+        run: npm ci --no-audit --no-fund
+      - name: Guards (render moments, determinism, fidelity manifest, PERF line)
+        working-directory: tools/defold
+        run: npm run test:perf-guards --if-present
+
+  defold-suite:
+    name: Defold suite (npm test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        working-directory: tools/defold
+        run: npm ci --no-audit --no-fund
+      - name: npm test (canvas-test.cjs skips itself without a QuickJS tree)
+        working-directory: tools/defold
+        run: npm test
