@@ -357,6 +357,7 @@ function install(write, tmp, world, q, packed) {
     'ground.lua',
     'fx.lua',
     'water.lua',
+    'crops.lua',
     'listen.lua',
     'perf.lua',
     'hud.gui',

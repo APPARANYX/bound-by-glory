@@ -6,6 +6,7 @@ local actors = require "actors"
 local ground = require "ground"
 local fxl = require "fx"
 local water = require "water"
+local crops = require "crops"
 local snd = require "listen" -- (not "sound": the engine's own module has that name)
 local perf = require "perf"
 -- Render moments the bundle prepares per tick (one a frame at 60 Hz); ?views=2 or 4 (braid.views): fewer,
@@ -270,6 +271,7 @@ started = function(self, frame)
     for i, side in ipairs(setup.sides) do s.roster[i] = {side = side} end
     ground.reset(setup.size, s.ppm)
     water.reset(setup.water, setup.climate)
+    crops.reset(setup.size, setup.crops)
     ground.frame(s.frame)
     -- The export's baked map shows its own battle until the painted one comes; any other, nothing.
     s.ground_shown = not (setup.scenario == s.exported.scenario and setup.seed == s.exported.seed)
@@ -349,6 +351,9 @@ function init(self)
     fxl.init(meshes, tex, sun_tex)
     ground.art = fxl.art_arrived
     water.init(msg.url("fxo#mesh"), msg.url("fxr#mesh"), msg.url("fxh#mesh"))
+    local stalks = {}
+    for i = 1, 6 do stalks[i] = msg.url("fxc" .. i .. "#mesh") end
+    crops.init(stalks, msg.url("fxcg#mesh"), msg.url("fxcd#mesh"))
     -- The Lab's sound (listen.lua), streamed from the site; O turns it off and on (braid.sound=0: off).
     snd.init(msg.url("#sounds"))
     s.sound_on = s.flag("sound", true) and sys.get_config_string("braid.smoke", "0") ~= "1"
@@ -962,6 +967,12 @@ local function draw(self, alpha)
     perf.add("ground", t0)
     -- lab.js listener(): the screen's centre, raised by 12% of the view's width (listen.lua).
     local c = world_at(ww / 2, wh / 2)
+    t0 = perf.now()
+    local dev, views = s.ppm * s.zoom * fz, s.frame.views
+    local shown = views and views[math.floor(alpha * (#views - 1) + .5) + 1]
+    crops.frame(s.frame.time + alpha * TICK, {x = c[1], z = c[2], w = ww / dev, h = wh / dev, co = co, si = si},
+        dev / css_px(), dev, shown and shown.m, s.frame.revision)
+    perf.add("crops", t0)
     s.listener = {x = c[1], z = c[2], alt = ww / (s.ppm * s.zoom * fz) * .12}
     if ground.ready and not s.ground_shown then
         s.ground_shown = true

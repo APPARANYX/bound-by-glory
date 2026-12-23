@@ -290,6 +290,19 @@ function fx(write, quote) {
       ['u_water', 'u_shore'].map(user).join('') +
       ['shore0', 'shore9', 'shoreBed', 'shoreSand', 'shoreVerge'].map(repeated).join('')
   );
+  // The moving wheat, tall grass and chaff (crops.lua), where the painter's picture of them says they grow.
+  write(
+    'fx/fxcrop.material',
+    'name: "fxcrop"\ntags: "tile"\nvertex_program: "/fx/crop.vp"\nfragment_program: "/fx/crop.fp"\nvertex_space: VERTEX_SPACE_LOCAL\n' +
+      'vertex_constants { name: "view_proj" type: CONSTANT_TYPE_VIEWPROJ }\nvertex_constants { name: "world" type: CONSTANT_TYPE_WORLD }\n' +
+      ['u_crop', 'u_px', 'u_chunk', 'u_men']
+        .map(name => user(name).replace('fragment_constants', 'vertex_constants'))
+        .join('') +
+      user('u_dots') +
+      sampler('crops')
+        .replace('MODE_MIN_LINEAR', 'MODE_MIN_NEAREST')
+        .replace('MODE_MAG_LINEAR', 'MODE_MAG_NEAREST')
+  );
   write('fx/fxroof.material', fxMaterial('fxroof', 'roof', 'fx.fp'));
   write('fx/fxadd.material', fxMaterial('fxadd', 'fxadd', 'fx.fp'));
   /* The sky (lab.js after the tops, in its order; the render's sky passes, over the fog shade and under the
@@ -299,7 +312,11 @@ function fx(write, quote) {
   write('fx/fxsky.material', fxMaterial('fxsky', 'sky', 'fx.fp'));
   write('fx/fxscreen.material', fxMaterial('fxscreen', 'screen', 'fx.fp'));
   write('fx/fxsky2.material', fxMaterial('fxsky2', 'sky2', 'fx.fp'));
-  for (const [id] of FX_MESHES) {
+  for (const [id, material] of FX_MESHES) {
+    if (material === 'fxcrop') {
+      write(`fx/${id}.buffer`, cropBuffer(id));
+      continue;
+    }
     write(
       `fx/${id}.buffer`,
       JSON.stringify([
@@ -346,6 +363,10 @@ const FX_MESHES = [
   ['fxe', 'fxtile', 0.06], // over it, under the men's shadows: scars, objectives, effects, grenades
   ['fxb', 'fxbreeze', 0.061], // the crowns swaying in the wind (fx.lua, swayed by fx/breeze.vp)
   ['fxf', 'fxtile', 0.062], // what the 'e' layer draws after the crowns (objectives, effects, grenades)
+  // the moving wheat and grass, over the ground and under the men's shadows (crops.lua): gaps, chaff, stalks
+  ['fxcg', 'fxcrop', 0.0651],
+  ['fxcd', 'fxcrop', 0.0652],
+  ...[1, 2, 3, 4, 5, 6].map(k => ['fxc' + k, 'fxcrop', 0.0653]),
   ['fxp', 'fxtile', 0.065], // the earth a landing tracer throws up (per frame)
   ['fxs', 'fxtile', 0.16], // smoke over the men
   ['fxm', 'fxtile', 0.17], // the marks over the men (per frame)
@@ -359,6 +380,26 @@ const FX_MESHES = [
   ['fxy', 'fxsky2', 0], // lit window panes, harbour lights
   ['fxq', 'fxsky2', 0.01] // where his grenade would land, the aim guides, the squads' symbols (per frame)
 ];
+
+/* The crops' meshes never change (fx/crop.vp): each vertex says which stalk, gap or bit of chaff it is of, and
+   which corner. Its position only gives the mesh the map's size, for the engine not to cull it. */
+function cropBuffer(id) {
+  const position = [],
+    part = [];
+  const quad = (n, k, kind) => {
+    for (const corner of [0, 1, 2, 0, 2, 3]) {
+      position.push(corner === 1 || corner === 2 ? 512 : -512, corner > 1 ? 512 : -512, 0);
+      part.push(n, corner, k, kind);
+    }
+  };
+  if (id === 'fxcg') for (let n = 0; n < 24; n++) quad(n, 0, 1);
+  else if (id === 'fxcd') for (let n = 0; n < 2048; n++) quad(n >> 1, 0, 2 + (n & 1));
+  else for (let k = 0; k < 16; k++) for (let n = 0; n < 256; n++) quad(n, k, 0);
+  return JSON.stringify([
+    { name: 'position', type: 'float32', count: 3, data: position },
+    { name: 'part', type: 'float32', count: 4, data: part }
+  ]);
+}
 
 function liveScene(write, world) {
   const quote = text => JSON.stringify(text);

@@ -1000,6 +1000,28 @@
     });
     g.restore();
   }
+  /* Where drawCrops grows its stalks, for the game's own (tools/defold crops.lua): one px a metre on g, z up
+     from the canvas's foot (px high). Red: grain; green: the tall grass round it; nothing elsewhere. */
+  function cropMask(g, terrain, px) {
+    if (!atlas || !wheat || terrain.scenery) return;
+    var T = terrain;
+    fields(T.features, T.roads || [], 0, 0, T.size - 1, T.size - 1, function (f) {
+      var blocked = exclusions(f, T.features, T.roads || []);
+      for (var v = 1; v < 129 && f.z + v < T.size; v++)
+        for (var u = 1, from = 1, was = 0; u <= 129; u++) {
+          var kind = 0;
+          if (u < 129 && f.x + u < T.size && !blocked[v * 130 + u])
+            kind = u >= f.left && u < f.right && v >= f.bottom && v < f.top ? 2 : 1;
+          if (kind === was) continue;
+          if (was) {
+            g.fillStyle = was === 2 ? '#ff0000' : '#00ff00';
+            g.fillRect(f.x + from, px - 1 - (f.z + v), u - from, 1);
+          }
+          from = u;
+          was = kind;
+        }
+    });
+  }
   function bounds(f) {
     if (f.type === 'trench')
       return {
@@ -2421,6 +2443,7 @@
     crownRest: crownRest,
     crownSway: crownSway,
     drawCrops: drawCrops,
+    cropMask: cropMask,
     get furnished() {
       return !!regions;
     },
