@@ -406,7 +406,8 @@ local function open_menu(self)
     for k, v in pairs(s.options and s.options.scenery or {}) do scenery[k] = v end
     s.menu, s.help = {i = i, seed = s.seed, at = socket.gettime(), scenery = scenery}, false
     clear_input(self)
-    self.keys = {}
+    -- A stick or trigger held now is let go unseen, in the menu.
+    self.keys, self.pad = {}, {used = self.pad.used}
 end
 
 -- The browser also reports a finger as the left mouse button: while one is down, and just after, that button is
@@ -540,7 +541,7 @@ local ANALOG = {ls_left = 1, ls_right = 1, ls_up = 1, ls_down = 1, rs_left = 1, 
 local PAD_ON, PAD_OFF = hash("gamepad_connected"), hash("gamepad_disconnected")
 function on_input(self, id, a)
     if id == PAD_ON or id == PAD_OFF then pad_change(self, a, id == PAD_ON) return end
-    if s.menu or not s.frame then return end
+    if s.menu or s.menu_shut or not s.frame then return end
     if not id then
         -- Mouse movement: the locked mouse turns him and sets the grenade's range.
         if s.locked and s.frame.player > 0 then
@@ -1003,6 +1004,7 @@ function update(self, dt)
     local t_frame = perf.now()
     perf.frame()
     dt = math.min(dt, .25)
+    s.menu_shut = nil -- (input comes before update: the press that closed the menu is past)
     if self.take_mouse then
         self.take_mouse = nil
         if not fingers_down(self) and not s.menu and s.frame and s.frame.player > 0 then mouse_lock(true) end
