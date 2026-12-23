@@ -247,7 +247,7 @@ function startBattle(options) {
   }
   /* One render moment: the draw list (m) and, while he is played, the camera on him (c: x, z, his drawn
      facing, which points up the screen, and his heading, where his focus cone points). */
-  function view(alpha, known, withFog, keepFog) {
+  function view(alpha, known, withFog, keepFog, mid) {
     const out = [],
       warps = [];
     if (mem) {
@@ -295,8 +295,10 @@ function startBattle(options) {
     }
     let f = null;
     if (m && withFog) {
-      /* The shade changes only with his place, stance, what stands and how far the screen reaches: the same as
-         the one before it, it is sent as 1 and the game keeps the one it has. */
+      /* The shade changes only with his place, stance, what stands and how far the screen reaches. The same as
+         the one before it, it is sent as 1 and the game keeps the one it has; with two a tick (fogEach off), the
+         last the same as the middle one is sent as 'mid'. The eye is never rounded. */
+      if (mid && mid.f && c[0] === mid.c[0] && c[1] === mid.c[1]) return { m: out, c, f: 'mid', w: warps };
       const key = [c[0], c[1], m.stance, withFog, b.terrain.damage ? b.terrain.damage.revision : 0].join();
       f = keepFog && key === fogKey ? 1 : fogShade(m, c[0], c[1], withFog);
       fogKey = key;
@@ -689,7 +691,8 @@ function startBattle(options) {
             k / input.views,
             known,
             (input.fogEach || k === input.views || 2 * k === input.views) && input.fog,
-            !!input.fogEach
+            input.fogEach && input.fogReuse !== false,
+            !input.fogEach && input.fogReuse && k === input.views && data.views[input.views / 2]
           )
         );
     }

@@ -16,6 +16,9 @@ local TICK = 0.1
 -- battle has (a tick or two later), as before. On, the view turns at once by the turn the battle has been
 -- given but not yet shown (lab.js PLAYER_ADS_SENSITIVITY while steadying), at most player.js TURN_LEAD.
 local QUICK_LOOK
+-- ?fogReuse=0 (braid.fogReuse=0): every moment's fog shade is worked out and sent, the same as the one before or
+-- not. ?fogWisps=0 (braid.fogWisps=0): the Lab's fog look, not the drifting wisps (fx/shade.fp).
+local FOG_REUSE, FOG_WISPS
 -- ?fxPack=0 (braid.fxPack=0): the effects' flat colour with its u, v in every vertex, as before (fx.js pack).
 local FX_PACK
 -- ?fxTraces=0 (braid.fxTraces=0): the footprints drawn and sent every tick, as before (fx.js keptTraces).
@@ -68,6 +71,7 @@ local function clamp(x, a, b) return math.min(b, math.max(a, x)) end
 local WEB_WORKER -- set in init
 local function submit(self, request)
     request.views = VIEWS
+    request.fogReuse = FOG_REUSE
     request.perf = perf.on or nil
     self.sent_at = perf.now()
     local raw = json.encode(request)
@@ -98,6 +102,11 @@ local function collect(self, block)
     perf.add("wait", t0)
     local t1 = perf.now()
     local f = json.decode(raw)
+    -- Resolve before presentation. Identical table identity also skips the second mesh upload.
+    local views = f.views
+    if views and #views > 0 and views[#views].f == "mid" then
+        views[#views].f = views[math.floor(#views / 2) + 1].f
+    end
     if perf.on then
         perf.add("decode", t1)
         perf.add("kb", nil, #raw / 1024)
@@ -286,6 +295,8 @@ local function now_ms() return socket.gettime() * 1000 end
 function init(self)
     WEB_WORKER = s.flag("webWorker", true)
     QUICK_LOOK = s.flag("quickLook", true)
+    FOG_REUSE = s.flag("fogReuse", true)
+    FOG_WISPS = s.flag("fogWisps", true)
     FX_PACK = s.flag("fxPack", true)
     FX_TRACES = s.flag("fxTraces", true)
     FX_BREEZE = s.flag("fxBreeze", true)
@@ -866,7 +877,7 @@ local function send_fx(self, alpha, anchor)
         eye = vmath.vector4(eye.x, eye.y, ppm, clamp(4 * vp, 18, 56) * fz),
         cone = vmath.vector4(math.cos(math.rad(80)), math.sin(math.rad(80)), 112 * ppm, 2.5 * ppm),
         w2a = vmath.vector4(k * co, k * si, -k * si, k * co),
-        w2b = vmath.vector4(bx, bz, fog and 1 or 0, feather * 1.55 * fz),
+        w2b = vmath.vector4(bx, bz, fog and (FOG_WISPS and 2 or 1) or 0, feather * 1.55 * fz),
         dug = d and vmath.vector4(d[1], d[2], d[3], d[4]) or vmath.vector4(),
         dug2 = d and vmath.vector4(d[5] or 0, d[6] or 0, feather / vp, 0) or vmath.vector4(0, 0, 1, 0),
         film = film,
