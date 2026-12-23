@@ -9,6 +9,10 @@ local M = {}
 
 -- The site's clips (lab.js's audio.js defaultBase: the deployed site's Assets/audio/).
 M.BASE = "https://test.ivandpopov.com/bound-by-glory/Assets/audio/"
+-- The soldier foley's clips (audio.js footsteps and foley; sound.js names them local/<clip>) until the site has
+-- them: beside the game's own page in the site's builds of it (braid-defold-web.yml, foley-audio/); a native build
+-- takes them from the main build's folder (braid.foleyAudio=URL: from elsewhere, for checks).
+M.LOCAL = "https://test.ivandpopov.com/bound-by-glory/defold/experiment-braid-solid-world/foley-audio/"
 local POOL, FETCHING = 48, 8 -- audio.js MAX_ACTIVE; clips downloaded at once
 
 local manifest_state = nil -- nil, "asking", "ready" or "failed"
@@ -21,9 +25,20 @@ local factory_url
 local made = 0
 
 local page = false -- the page's Web Audio plays (page-sound.js)
+local foley = true -- ?foley=0 (braid.foley=0): no footsteps, cloth or gear (audio.js)
+
+local function address(name)
+    local rel = name:gsub("^audio/", "")
+    local here = rel:match("^local/(.+)")
+    return here and M.LOCAL .. here or M.BASE .. rel
+end
 
 function M.init(url)
     factory_url = url
+    foley = s.flag("foley", true)
+    local there = s.option("foleyAudio")
+    if html5 then M.LOCAL = html5.run("new URL('foley-audio/', location.href).href")
+    elseif there ~= "" then M.LOCAL = there end
     local filter, limit = s.flag("soundFilter", true), s.flag("soundLimit", true)
     if html5 and (filter or limit) then
         local player = sys.load_resource("/data/page-sound.js")
@@ -60,13 +75,13 @@ local function pump()
         local name = table.remove(queue, 1)
         fetching = fetching + 1
         html5.run(("window.__braidSound.load(%s,%s);void 0"):format(json.encode(name),
-            json.encode(M.BASE .. name:gsub("^audio/", ""))))
+            json.encode(address(name))))
     end
     while fetching < FETCHING and #queue > 0 do
         local name = table.remove(queue, 1)
         fetching = fetching + 1
         -- audio.js names the .mp3; the site keeps an Ogg Opus twin of every clip (manifest opusTwins).
-        local url = M.BASE .. name:gsub("^audio/", ""):gsub("%.mp3$", ".ogg")
+        local url = address(name):gsub("%.mp3$", ".ogg")
         http.request(url, "GET", function(_, _, r)
             fetching = fetching - 1
             local ok = false
@@ -121,7 +136,7 @@ end
 function M.input(on, x, z, alt)
     if on and manifest_state == nil then ask_manifest() end
     if page and manifest_given then page_events() end
-    local i = {on = on, at = socket.gettime(), x = x, z = z, alt = alt}
+    local i = {on = on, at = socket.gettime(), x = x, z = z, alt = alt, foley = foley}
     if manifest_json and not manifest_given then
         i.manifest = manifest_json
         manifest_given = true

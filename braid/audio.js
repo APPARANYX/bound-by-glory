@@ -9,6 +9,10 @@
  *              6 s per man, 2.5 s per squad, at most 4 at once
  *   combat fx  flyby 10 m, impacts 40 m, ricochet 60 m, flesh 40 m, pain 60 m
  *   foley 30 m, grenade explosion 800 m, weapon tails 1500 m
+ *   soldiers   footsteps by the ground under each man, a stride per 0.75 m
+ *              walking to 1.4 m sprinting; cloth at a change of stance; gear
+ *              rattle and buckles now and then, more the faster he goes
+ *              (all foley, 30 m; ?foley=0 off)
  *   delay      distance / 343 m/s; air absorption as a distance low-pass
  *   mix        weapon 1.8, voice 1.65, foley 1.25, combat 1.3 (00a-audio-mix)
  *
@@ -63,6 +67,58 @@
     return Math.max(0, 1 - (rolloff * (Math.min(d, max) - ref)) / (max - ref));
   }
 
+  // Ground -> the footsteps category's key (+ 'Walk' or 'Run'). The first three are recorded sets.
+  var STEP_KEY = {
+    grass: 'pastureGrass',
+    cobbles: 'cobbledStreet',
+    rubble: 'rubble',
+    dirt: 'dirt',
+    mud: 'mud',
+    water: 'water',
+    wood: 'wood',
+    metal: 'metal',
+    sand: 'sand',
+    snow: 'snow'
+  };
+  var PAVED = { 'urban-village': 1, 'urban-town': 1, metropolitan: 1, station: 1, port: 1 };
+  var HOLE = { trench: 1, foxhole: 1, crater: 1 };
+  /* What a man's boots are on, read from the terrain (never changed): water, a bridge's deck, a house's
+     floor, a hole, a road or the field, and the weather the menu chose (climate.js: snow lies everywhere
+     outdoors; rain turns dirt to mud). A bridge's deck is the art climate.js draws on it: planks, stone
+     or a steel girder deck (its deck(): index + rotation). */
+  function groundAt(T, x, z) {
+    var c = typeof globalThis !== 'undefined' ? globalThis.BraidClimate : null,
+      o = c && c.enabled && c.options ? c.options : {},
+      snow = o.weather === 'snow' || o.season === 'winter',
+      wet = o.weather === 'rain' || o.weather === 'storm',
+      w = T.watercourse,
+      s = w ? w.surface(x, z) : 'land';
+    if (s === 'deep' || s === 'surf' || s === 'ford') return 'water';
+    if (s === 'deck') {
+      if (w.sea || !c || !c.enabled) return 'wood';
+      var rot = w.bridges.length ? Math.abs(Math.round(w.bridges[0].x)) % 3 : 0;
+      for (var k = 0; k < w.bridges.length; k++) {
+        var b = w.bridges[k];
+        if (Math.abs(x - b.x) <= b.hw && Math.abs(z - b.z) <= b.hd)
+          return ['wood', 'cobbles', 'metal'][(k + rot) % 3];
+      }
+      return 'wood';
+    }
+    var f = T.featureAt(x, z),
+      sc = T.scenery || {},
+      region = sc.region || sc.kind || '',
+      // Towns, the station and the port lay setts on their streets; the country's lanes are earth.
+      paved = !!(sc.urban || sc.city || sc.port || PAVED[region]);
+    if (f && f.type === 'floor') return 'wood';
+    if (snow) return 'snow';
+    if (s === 'sand') return wet ? 'dirt' : 'sand';
+    if (f && HOLE[f.type]) return wet || region === 'polders' ? 'mud' : 'dirt';
+    if (T.onRoad(x, z)) return paved ? 'cobbles' : region === 'desert' ? 'sand' : wet ? 'mud' : 'dirt';
+    if (region === 'desert') return 'sand';
+    if (region === 'polders') return 'mud';
+    if (region === 'ardennes') return 'dirt';
+    return 'grass';
+  }
   function create(opts) {
     opts = opts || {};
     var base = opts.base || defaultBase(),
@@ -82,7 +138,13 @@
       squadVoiceAt = [],
       voicesNow = 0,
       lastVoice = 0,
-      counters = { played: 0, dropped: 0, missing: 0 };
+      lastWatch = 0,
+      counters = { played: 0, dropped: 0, missing: 0, foley: 0 },
+      // Soldier foley (footsteps, cloth, gear): opts.foley, else ?foley=0 turns it off.
+      foleyOn =
+        opts.foley != null
+          ? !!opts.foley
+          : !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('foley') === '0');
 
     function loadManifest() {
       if (manifest || manifestErr) return Promise.resolve(manifest);
@@ -144,13 +206,15 @@
           list(w, 'fire').concat(list(w, 'fireDistant'), list(w, 'fireTail')).forEach(load);
         });
       });
-      ['flyby', 'ricochet', 'impacts', 'flesh', 'pain', 'grenades'].forEach(function (k) {
-        var c = cat(k);
-        if (c)
-          Object.keys(c).forEach(function (key) {
-            c[key].forEach(load);
-          });
-      });
+      ['flyby', 'ricochet', 'impacts', 'flesh', 'pain', 'grenades']
+        .concat(foleyOn ? ['footsteps', 'foley'] : [])
+        .forEach(function (k) {
+          var c = cat(k);
+          if (c)
+            Object.keys(c).forEach(function (key) {
+              c[key].forEach(load);
+            });
+        });
     }
     function pick(files, n) {
       if (!files || !files.length) return null;
@@ -221,7 +285,10 @@
         gf = Math.sin((t * Math.PI) / 2);
       var delay = e.delay ? e.delay / (speed > 0 ? speed : 1) : 0;
       if (gn > 0.01)
-        play(pick(list(w, 'fire'), n), base * gn * linear(d, NEAR.max, NEAR.rolloff), e, L, { d: d, delay: delay });
+        play(pick(list(w, 'fire'), n), base * gn * linear(d, NEAR.max, NEAR.rolloff), e, L, {
+          d: d,
+          delay: delay
+        });
       if (gf > 0.01)
         play(pick(list(w, 'fireDistant'), n + 1), base * gf * linear(d, FAR.max, FAR.rolloff), e, L, {
           d: d,
@@ -373,7 +440,10 @@
     };
     function watchSoldiers(battle, L, speed) {
       var rt = battle.rt,
-        now = performanceNow();
+        now = performanceNow(),
+        // The wall time since the last look (s), over which this look's footsteps are spread; foley plays.
+        wall = lastWatch ? Math.max(0, Math.min(0.3, (now - lastWatch) / 1000)) : 0,
+        budget = { n: 8 };
       for (var k = 0; k < battle.order.length; k++) {
         var body = battle.bodies[battle.order[k]],
           i = body.idx,
@@ -435,6 +505,114 @@
         w.act = act;
         w.contact = contact;
         w.stance = body.stance;
+        if (foleyOn) bodyFoley(battle, body, w, L, i, wall, budget);
+      }
+      lastWatch = now;
+    }
+
+    /* ---- soldier foley ---- */
+    // A step's clip: the ground's run or walk takes, else its walk takes played a touch quicker, else dirt,
+    // else grass (whatever the manifest has).
+    function stepClip(ground, run, n) {
+      var tries = [ground, 'dirt', 'grass'];
+      for (var t = 0; t < tries.length; t++) {
+        var key = STEP_KEY[tries[t]];
+        if (run && list('footsteps', key + 'Run').length) return [pick(list('footsteps', key + 'Run'), n), 1];
+        if (list('footsteps', key + 'Walk').length)
+          return [pick(list('footsteps', key + 'Walk'), n), run ? 1.08 : 1];
+      }
+      return null;
+    }
+    /* One man's foley since the last look: his strides (distance walked, so a step falls where the foot
+       would), spread over the time since then so they keep their beat; his cloth when his stance changed;
+       and, on a step, gear rattle and buckles at random, more often the faster he moves. Nothing when he
+       is out of earshot (30 m), and never more than budget.n plays a look, leaving room for the guns. */
+    function bodyFoley(battle, body, w, L, i, wall, budget) {
+      var x = body.x,
+        z = body.z,
+        t = battle.time;
+      if (w.ft == null || t < w.ft || t - w.ft > 2) {
+        w.fx = x;
+        w.fz = z;
+        w.ft = t;
+        w.fStance = body.stance;
+        w.stride = 0;
+        return;
+      }
+      var dt = t - w.ft,
+        moved = Math.hypot(x - w.fx, z - w.fz),
+        was = w.fStance;
+      w.fx = x;
+      w.fz = z;
+      w.ft = t;
+      w.fStance = body.stance;
+      if (dt <= 0) return;
+      var d = distTo(L, x, z),
+        near = d < 30 && active < MAX_ACTIVE - 12,
+        lin = linear(d, 30, 1),
+        g = 0.5 * MIX.foley * lin,
+        n0 = i * 131 + Math.floor(t * 10);
+      if (was && was !== body.stance && near && budget.n > 0) {
+        var key =
+          body.stance === 'prone'
+            ? 'proneDrop'
+            : body.stance === 'crouch' && was === 'stand'
+              ? 'stanceDown'
+              : 'stanceUp';
+        if (play(pick(list('foley', key), n0), g * (key === 'proneDrop' ? 1 : 0.8), body, L, { d: d })) {
+          budget.n--;
+          counters.foley++;
+        }
+      }
+      if (moved < 0.02 || moved > 8) return;
+      var v = moved / dt,
+        prone = body.stance === 'prone',
+        run = v >= 2,
+        len = prone ? 1.2 : v < 2 ? 0.75 : v < 3.6 ? 1.05 : 1.4,
+        s0 = w.stride || 0;
+      w.stride = s0 + moved;
+      if (!near) {
+        w.stride %= len;
+        return;
+      }
+      var ground = null;
+      for (var k = 1; w.stride >= len && k <= 3; k++) {
+        w.stride -= len;
+        if (budget.n <= 0) continue;
+        var at = (len * k - s0) / moved,
+          delay = Math.max(0, Math.min(0.3, at * wall)),
+          n = n0 + k * 17 + (w.steps = (w.steps || 0) + 1);
+        if (prone) {
+          if (play(pick(list('foley', 'crawl'), n), g * 0.7, body, L, { d: d, delay: delay })) budget.n--;
+          continue;
+        }
+        if (!ground) ground = groundAt(battle.terrain, x, z);
+        var clip = stepClip(ground, run, n),
+          pace = v < 2 ? 0.8 : v < 3.6 ? 1 : 1.15;
+        if (
+          clip &&
+          play(clip[0], g * pace * (body.stance === 'crouch' ? 0.65 : 1), body, L, {
+            d: d,
+            delay: delay,
+            rate: clip[1] * (0.95 + 0.1 * hash(n * 1.3))
+          })
+        ) {
+          budget.n--;
+          counters.foley++;
+        }
+        // Gear: the faster he goes, the more it rattles; buckles only at a run, and not every stride.
+        var gear = v < 2 ? 0.06 : v < 3.6 ? 0.18 : 0.35;
+        if (budget.n > 0 && hash(n * 2.1) < gear && t - (w.gearAt || -9) > 0.7) {
+          w.gearAt = t;
+          if (play(pick(list('foley', 'gearRattle'), n + 3), g * 0.6, body, L, { d: d, delay: delay + 0.04 }))
+            budget.n--;
+        }
+        var buckle = !run ? 0 : v < 3.6 ? 0.12 : 0.25;
+        if (budget.n > 0 && hash(n * 3.7) < buckle && t - (w.buckleAt || -9) > 1.1) {
+          w.buckleAt = t;
+          if (play(pick(list('foley', 'buckle'), n + 5), g * 0.5, body, L, { d: d, delay: delay + 0.09 }))
+            budget.n--;
+        }
       }
     }
     function performanceNow() {
@@ -526,6 +704,9 @@
           return false;
         });
     }
+    function setFoley(on) {
+      foleyOn = !!on;
+    }
     function setVolume(v) {
       volume = v;
       if (master && enabled) master.gain.value = v;
@@ -544,6 +725,7 @@
     return {
       setEnabled: setEnabled,
       setVolume: setVolume,
+      setFoley: setFoley,
       update: update,
       status: status,
       contextState: contextState,
@@ -552,5 +734,5 @@
     };
   }
 
-  return { create: create, WEAPON: WEAPON };
+  return { create: create, WEAPON: WEAPON, groundAt: groundAt };
 });

@@ -4,7 +4,11 @@
    asked of the game, which streams it from the site as the Lab does (listen.lua). Nothing is copied into the
    repo or the build. The host hands audio.js a window with this AudioContext and a fetch for its manifest
    and clips; the battle (battle.js) passes the listener each tick and gets back what to play. */
-function createSoundHost() {
+/* local: manifest categories ({category: {key: [clip]}}) the site's manifest may not have yet: the soldier foley
+   (live.cjs takes them from Assets/audio/manifest.json), whose clips the game's web build carries beside its page
+   until the site has them. A key the site's manifest has is the site's; the others are named local/<clip> for
+   the game to fetch from there (listen.lua). */
+function createSoundHost(local) {
   let manifest = null,
     clock = 0, // seconds: the game's wall clock (Web Audio's currentTime)
     nextId = 1;
@@ -83,7 +87,15 @@ function createSoundHost() {
     // the plays that have ended (ids).
     input(at, m, loaded, ended) {
       if (at != null) clock = at;
-      if (m && !manifest) manifest = m;
+      if (m && !manifest) {
+        manifest = m;
+        const cats = (m.categories = m.categories || {});
+        for (const [name, keys] of Object.entries(local || {})) {
+          const into = (cats[name] = cats[name] || {});
+          for (const [key, clips] of Object.entries(keys))
+            if (!into[key] || !into[key].length) into[key] = clips.map(c => 'local/' + c);
+        }
+      }
       for (const [url, ok] of loaded || []) {
         const list = waiting.get(url) || [];
         waiting.delete(url);
