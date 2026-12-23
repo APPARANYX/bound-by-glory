@@ -1361,13 +1361,20 @@ function createFx(b, look, climate) {
     const S = T.scenery,
       F = T.features;
     if (!split || split.scenery !== S || split.features !== F || split.n !== F.length) {
-      const over = o => Object.create(T, Object.fromEntries(Object.entries(o).map(([k, value]) => [k, { value }])));
+      const over = o =>
+        Object.create(T, Object.fromEntries(Object.entries(o).map(([k, value]) => [k, { value }])));
       split = {
         scenery: S,
         features: F,
         n: F.length,
-        before: over({ scenery: Object.assign({}, S, { smoke: [] }), features: F.filter(f => f.type !== 'hedge') }),
-        after: over({ scenery: Object.assign({}, S, { smoke: [], region: null, urban: false, city: false }), features: F })
+        before: over({
+          scenery: Object.assign({}, S, { smoke: [] }),
+          features: F.filter(f => f.type !== 'hedge')
+        }),
+        after: over({
+          scenery: Object.assign({}, S, { smoke: [], region: null, urban: false, city: false }),
+          features: F
+        })
       };
     }
     return split;
