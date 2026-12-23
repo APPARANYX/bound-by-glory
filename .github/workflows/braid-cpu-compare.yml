@@ -2,6 +2,7 @@ name: Braid CPU compare (Lab vs Defold)
 
 # Builds the Defold web game from this commit, serves it beside the Lab and times both on the same runner.
 # Publishes nothing: the report is in the run summary and the artifact.
+# Metropolitan is the heaviest map either client draws, matching tools/perf-compare/compare.py.
 
 on:
   push:
@@ -33,7 +34,7 @@ jobs:
       - name: Build the Defold web game
         run: |
           set -euo pipefail
-          (cd tools/defold && npm ci --no-audit --no-fund && node export.cjs --live --scenario meeting --seed 7 --out "$RUNNER_TEMP/braid")
+          (cd tools/defold && npm ci --no-audit --no-fund && node export.cjs --live --scenario metropolitan --seed 7 --out "$RUNNER_TEMP/braid")
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/bob.jar" "https://github.com/defold/defold/releases/download/$DEFOLD_VERSION/bob.jar"
           cd "$RUNNER_TEMP/braid"
           java -jar "$RUNNER_TEMP/bob.jar" --platform wasm-web --architectures wasm-web --variant release build bundle -bo "$RUNNER_TEMP/bundle"
@@ -46,8 +47,8 @@ jobs:
           python3 -m http.server 8002 --bind 127.0.0.1 --directory "$RUNNER_TEMP/site" >/dev/null 2>&1 &
           sleep 2
           NODE_PATH="$RUNNER_TEMP/pw/node_modules" node tools/perf-compare/compare.cjs \
-            "http://127.0.0.1:8001/braid/lab.html?scenario=meeting&seed=7" \
-            "http://127.0.0.1:8002/index.html?scenario=meeting&seed=7&perf=1" \
+            "http://127.0.0.1:8001/braid/lab.html?scenario=metropolitan&seed=7" \
+            "http://127.0.0.1:8002/index.html?scenario=metropolitan&seed=7&perf=1" \
             "$RUNNER_TEMP/report"
       - name: Report
         if: always()
