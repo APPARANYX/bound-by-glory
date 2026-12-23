@@ -13,8 +13,12 @@ permissions:
 
 jobs:
   compare:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     env:
       DEFOLD_VERSION: 1.14.2
     steps:
@@ -51,5 +55,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cpu-compare
+          name: cpu-compare-${{ matrix.os }}
           path: ${{ runner.temp }}/report
