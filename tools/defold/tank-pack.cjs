@@ -92,6 +92,51 @@ function part(tank, parts, { rect, pivot }) {
   return { barrel: [x, y, w, cut + LAP], turret: [x, y + cut, w, h - cut] };
 }
 
+// Bake the blast once at export. No particles or canvas work in the frame loop.
+// The flash is rooted at the bottom centre. The two clouds are centred.
+function cannonArt() {
+  const size = 160, image = createCanvas(size * 3, size), g = image.getContext('2d');
+  let seed = 1105;
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  function puff(x, y, r, rgb, alpha) {
+    const glow = g.createRadialGradient(x, y, 0, x, y, r);
+    glow.addColorStop(0, 'rgba(' + rgb + ',' + alpha + ')');
+    glow.addColorStop(1, 'rgba(' + rgb + ',0)');
+    g.fillStyle = glow;
+    g.fillRect(x - r, y - r, 2 * r, 2 * r);
+  }
+  puff(80, 105, 72, '255,127,25', .72);
+  for (let i = 0; i < 240; i++) {
+    const side = i % 3 === 0, sign = random() < .5 ? -1 : 1;
+    const d = random(), spread = (random() - .5) * (10 + 43 * Math.sin(d * Math.PI));
+    const x = 80 + (side ? sign * d * 64 : spread);
+    const y = side ? 137 - 20 * d + spread * .43 : 151 - 132 * d;
+    puff(x, y, 5 + random() * 10, '255,96,12', .8 - d * .45);
+  }
+  for (let i = 0; i < 70; i++) {
+    const d = i / 70;
+    puff(80 + (random() - .5) * 12, 154 - d * 105, 7 + 12 * Math.sin(d * Math.PI),
+      d < .7 ? '255,255,212' : '255,216,81', 1 - d);
+  }
+  for (let col = 1; col <= 2; col++) {
+    for (let i = 0; i < 420; i++) {
+      const a = random() * Math.PI * 2, r = Math.sqrt(random()) * (44 + 9 * Math.sin(5 * a));
+      const x = col * size + 80 + r * Math.cos(a), y = 80 + r * Math.sin(a);
+      const light = random() > .48;
+      puff(x, y, 3 + 22 * random(), col === 1 ? (light ? '234,229,211' : '117,117,110')
+        : (light ? '224,192,145' : '131,97,61'), .24);
+    }
+  }
+  // Clods ride the outer edge of the dust.
+  g.fillStyle = 'rgba(70,44,23,.85)';
+  for (let i = 0; i < 105; i++) {
+    const a = random() * Math.PI * 2, r = 32 + 43 * random();
+    g.fillRect(400 + r * Math.cos(a), 80 + r * Math.sin(a), 1 + random() * 3, 1 + random() * 2);
+  }
+  return Object.fromEntries(['fireball', 'smoke', 'dirt'].map((name, i) =>
+    [name, { image, rects: [[size * i, 0, size, size]] }]));
+}
+
 async function pack(write, scale = 0.5) {
   const json = f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')),
     picture = f => loadImage(fs.readFileSync(path.join(dir, f + '.webp')));
@@ -102,7 +147,7 @@ async function pack(write, scale = 0.5) {
     H = commander.hatchCell,
     P = commander.pool.cell;
   const [hatches, pool] = await Promise.all([picture('hatches'), picture('pool')]);
-  const sheets = {};
+  const sheets = {}, fx = cannonArt();
   for (const [from, side] of Object.entries(SIDES)) {
     const [parts, tracks, crew] = await Promise.all([
       picture(side),
@@ -110,7 +155,7 @@ async function pack(write, scale = 0.5) {
       picture(side + '-crew')
     ]);
     // Each animation: its picture and its frames' rects in it.
-    const anims = {};
+    const anims = { ...fx };
     const grid = (image, cell, row, count) => ({
       image,
       rects: Array.from({ length: count }, (_, i) => [i * cell, row * cell, cell, cell])

@@ -62,7 +62,7 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
     const cells = Object.values(sheet.frames).flat();
     const tanks = data.tanks.filter(t => t.side === side);
     const roofs = tanks.filter(t => t.roof).length;
-    assert.equal(cells.length, tanks.length * (16 + 3 + 6) + roofs + 8 + 8 + 6 + 8 + 4 + 6 + 8 + 16);
+    assert.equal(cells.length, tanks.length * (16 + 3 + 6) + roofs + 8 + 8 + 6 + 8 + 4 + 6 + 8 + 16 + 3);
     for (const [i, [x, y, w, h]] of cells.entries()) {
       assert.ok(x >= 2 && y >= 2 && x + w + 2 <= sheet.width && y + h + 2 <= sheet.height, 'in the picture');
       for (const [a, b, c, d] of cells.slice(i + 1))
@@ -83,6 +83,39 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
     }
     assert.ok(!solid(sheet.frames.emerge[0]) && !solid(sheet.frames.duck[5]), 'he is gone at both ends');
   }
+
+  run(env + `
+    local e, st = {}, {x=2, z=3, heading=0, turret=0, cannon=9}
+    assert(not tanks.shot(e, st, 0))
+    st.cannon = 10
+    local shot = tanks.shot(e, st, .05)
+    assert(shot.age == 0)
+    local function fx()
+      local effects = {}
+      for _, q in ipairs(tanks.layout(DATA.tanks[1], st, 0, -st.turret, {hatch=0, yaw=0}, false, shot)) do
+        if q.alpha then
+          assert(q.alpha > 0 and q.alpha <= 1)
+          effects[q.part] = q
+        end
+      end
+      return effects
+    end
+    assert(fx().blast and not fx().smoke)
+    tanks.shot(e, st, .07)
+    local a = fx()
+    assert(a.left_dust.x < 0 and a.right_dust.x > 0)
+    assert(a.blast and a.smoke and a.port.x < a.starboard.x)
+    st.x, st.z, st.turret = 7, 10, 2
+    local b = fx()
+    assert(math.abs(a.smoke.x - b.smoke.x - 5) < .0001 and math.abs(a.port.y - b.port.y - 7) < .0001)
+    tanks.shot(e, st, .2)
+    assert(not fx().blast and fx().smoke)
+    assert(not tanks.shot(e, st, 1))
+    st.cannon = 11
+    assert(tanks.shot(e, st, .1))
+    st.wreck = true
+    assert(not tanks.shot(e, st, .01))
+  `);
 
   // 2. The places: Lua's layout against the packs' pixels put through 2D canvas transforms (y down, clockwise).
   const mat = {
@@ -108,9 +141,9 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
         run(
           env +
             `local out = {}
-          for _, p in ipairs(tanks.layout(tanks.spec("${t.name}"), {left = 0, right = 0}, ${-hull}, ${-turret},
+          for _, p in ipairs(tanks.layout(tanks.spec("${t.name}"), {left = 0, right = 0, x = 0, z = 0}, ${-hull}, ${-turret},
             {hatch = 5, clip = "recoil", frame = 1, yaw = ${-yaw}, roof = ${-roof}, hold = 1, recoil = 5 / 160, flash = true, pool = 15},
-            ${!!t.roof}, 0)) do
+            ${!!t.roof}, {age=0, x=0, z=0, hull=0, turret=${-turret}})) do
             out[#out + 1] = string.format('"%s":[%.9f,%.9f,%.9f,%.9f]', p.part, p.x, p.y, p.w, p.h)
           end
           return "{" .. table.concat(out, ",") .. "}"`
@@ -140,7 +173,9 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
       at('crew', mat.turn(hatch, yaw), [80, 80], 160, 160, m.crewWidth / 160);
       at('pool', mat.turn(hatch, yaw), [96, 96], 192, 192, (m.crewWidth * 1.65) / 192);
       // The main gun's flash at the end of the barrel, which every turret's picture has at its top.
-      near(Math.hypot(...got.blast.slice(0, 2)) * t.metre, Math.hypot(...t.muzzle), t.name + ' barrel', 1e-5);
+      const mainTip = mat.move(T, t.muzzle[0], -t.muzzle[1] - got.blast[3] * t.metre / 2);
+      near(got.blast[0] * t.metre, mainTip[4], t.name + ' barrel x', 1e-5);
+      near(-got.blast[1] * t.metre, mainTip[5], t.name + ' barrel y', 1e-5);
       assert.ok(Math.abs(t.muzzle[0]) < 12 && t.muzzle[1] === q.turret.pivot[1], t.name + ' barrel is ahead');
       assert.equal('roof' in got, !!m.roof);
       if (!m.roof) continue;
@@ -314,9 +349,9 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
           `local all = {}
         for _, fired in ipairs({-1, 0, .05, .3, .7}) do
           local out = {}
-          for _, p in ipairs(tanks.layout(tanks.spec("${t.name}"), {left = 0, right = 0}, .4, 1.1,
+          for _, p in ipairs(tanks.layout(tanks.spec("${t.name}"), {left = 0, right = 0, x=0, z=0}, .4, 1.1,
             {hatch = 5, clip = "scan", frame = 0, yaw = 0, roof = 0, hold = 0, recoil = 0}, false,
-            fired >= 0 and fired or nil)) do
+            fired >= 0 and {age=fired, x=0, z=0, hull=0, turret=1.1} or nil)) do
             out[#out + 1] = string.format('"%s":[%.9f,%.9f]', p.part, p.x, p.y)
           end
           all[#all + 1] = "{" .. table.concat(out, ",") .. "}"
@@ -355,7 +390,7 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
         `local sound = require "tank_sound"
       range.start(tanks.names(), {100, 100}, 0)
       local crews, count, on = {}, {}, {}
-      local quiet, stood = 0, {}
+      local quiet, stood, clanks, previous = 0, {}, 0, -1
       for i = 1, 2 * 48 * 30 do
         local now = i / 30
         local list = range.states(now, tanks.spec)
@@ -370,6 +405,11 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
           {x = 100, z = 100, alt = 5, rot = 0})
         for _, p in ipairs(plays or {}) do
           assert(p[2] > 0 and p[2] < 4 and math.abs(p[3]) <= .85 and p[4] > .5 and p[4] < 2 and p[5] >= 0 and p[6] >= 900)
+          assert(not p[1]:find("squeal"))
+          if p[1]:find("tread%-roll") then
+            assert(p[7] == 7.61 and now - previous >= .65 and p[2] <= .21)
+            clanks, previous = clanks + 1, now
+          end
           count[p[1]] = (count[p[1]] or 0) + 1
         end
         if loops then
@@ -386,7 +426,7 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
           end
         end
       end
-      assert(quiet > 0)
+      assert(quiet > 0 and clanks > 0)
       local out = {}
       for k, n in pairs(count) do out[#out + 1] = '"' .. k .. '":' .. n end
       for k in pairs(on) do out[#out + 1] = '"' .. k .. '":-1' end
@@ -405,7 +445,7 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
   about('tank-shell-burst', 6 * 2 * 3);
   about('tank-destroyed', 6 * 2);
   about('tank-hatch-open', 6 * 2 * 3);
-  assert.ok(total('tank-tread-squeal') > 20);
+  assert.equal(total('tank-tread-squeal'), 0);
   assert.ok(
     Object.values(heard.heard).filter(v => v === -1).length === 5,
     'both engines, idle and moving; tracks'

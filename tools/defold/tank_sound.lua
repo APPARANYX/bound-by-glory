@@ -1,5 +1,5 @@
 -- What the tanks sound like, from the same states tanks.lua draws: engines and tracks that run on (loops), and the
--- squeal of a turn, hatches, guns, shells and a tank blowing up (once each). The clips are ElevenLabs' (Assets/audio/
+-- clank of a turn, hatches, guns, shells and a tank blowing up (once each). The clips are ElevenLabs' (Assets/audio/
 -- combat-sfx-manifest.json, group vehicles), in the site's build of this game, never in the repo; the roof guns are
 -- the squads' own M1919 and MG 42. listen.lua plays them; the levels, delays and dulling follow audio.js.
 local M = {}
@@ -26,7 +26,7 @@ end
 -- Measured on the mastered takes: the near silence some begin with (s), skipped so that a gun is heard with its flash
 -- and a lid as it moves; and how much louder the quiet takes are played, so that the takes of one thing match
 -- (a native build stops at gain 1).
-local LEAD = {[SQUEAL[1]] = .2, [OPEN[1]] = .02, [OPEN[2]] = .09, [CANNON.medium[2]] = .3}
+local LEAD = {[OPEN[1]] = .02, [OPEN[2]] = .09, [CANNON.medium[2]] = .3}
 local LOUD = {[CANNON.light[1]] = 2.8, [CANNON.heavy[2]] = 2, [STRIKE[1]] = 1.8, [STRIKE[2]] = 2.8, [STRIKE[3]] = 1.1}
 
 -- Every clip above.
@@ -42,14 +42,14 @@ end
 local STEP = .1 -- s between two looks at the tanks
 local PITCH = {light = 1.14, medium = 1, heavy = .87} -- a big engine turns slower
 local FULL = .7 -- m/s at which an engine is heard working and the tracks at their loudest
-local TURNING = .25 -- m/s between the tracks: a turn that squeals
+local TURNING = .25 -- m/s between the tracks: a turn under load
 -- level, and the metres it carries (audio.js linear)
-local LEVEL = {engine = {.42, 260}, roll = {.34, 160}, squeal = {.4, 160}, hatch = {.6, 40}, cannon = {1.3, 1500},
+local LEVEL = {engine = {.42, 260}, roll = {.34, 160}, clank = {.21, 95}, hatch = {.6, 40}, cannon = {1.3, 1500},
     strike = {1, 300}, burst = {1.1, 1000}, death = {1.4, 1500}, roof = {.32, 145}}
 
-local was, last, turn_n
+local was, last, next_clank
 
-function M.reset() was, last, turn_n = {}, nil, 0 end
+function M.reset() was, last, next_clank = {}, nil, 0 end
 M.reset()
 
 -- list: the tanks' states; phase(id): its commander's (tank_crew.lua); spec(kind): tanks.json's; ear: x, z, alt
@@ -58,7 +58,7 @@ M.reset()
 function M.step(list, now, phase, spec, ear)
     if last and now >= last and now - last < STEP then return nil end
     local dt = last and now - last or 0
-    if dt < 0 or dt > 2 then was, dt = {}, 0 end -- another battle, or long silent: nothing is made up for
+    if dt < 0 or dt > 2 then was, dt, next_clank = {}, 0, 0 end -- another battle, or long silent: nothing is made up for
     last = now
     local plays, loops, seen = {}, {}, {}
     local co, si = math.cos(ear.rot or 0), math.sin(ear.rot or 0)
@@ -69,11 +69,11 @@ function M.step(list, now, phase, spec, ear)
         local pan = math.max(-.85, math.min(.85, (dx * co - dz * si) / math.max(25, ear.alt * 1.4)))
         return q[1] * math.max(0, 1 - math.max(0, d - 1) / (q[2] - 1)), pan, math.max(900, 20000 * math.exp(-d / 420)), d
     end
-    local function once(kind, takes_, n, x, z, rate)
+    local function once(kind, takes_, n, x, z, rate, skip)
         local gain, pan, low, d = at(kind, x, z)
         if gain > .002 then
             local clip = takes_[n % #takes_ + 1]
-            plays[#plays + 1] = {clip, gain * (LOUD[clip] or 1), pan, rate or 1, math.min(3, d / 343), low, LEAD[clip] or 0}
+            plays[#plays + 1] = {clip, gain * (LOUD[clip] or 1), pan, rate or 1, math.min(3, d / 343), low, skip or LEAD[clip] or 0}
         end
     end
     for i, st in ipairs(list) do
@@ -85,11 +85,16 @@ function M.step(list, now, phase, spec, ear)
             local vl, vr = (st.left - e.left) / dt, (st.right - e.right) / dt
             e.speed = math.max(math.abs(vl), math.abs(vr))
             local turning = math.abs(vl - vr) > TURNING and not st.wreck
-            if turning and now >= (e.squeal or 0) then
-                turn_n = turn_n + 1
-                once("squeal", SQUEAL, turn_n, st.x, st.z, .92 + .16 * ((turn_n * .618) % 1))
-                e.squeal = now + 2.6 + 2 * ((turn_n * .382) % 1)
+            -- The three long squeals sound like bowed strings. Use the last two
+            -- link strikes of the eight-second tread recording on turn entry.
+            if turning and not e.turning and now >= next_clank and now >= (e.ready or 0) then
+                local gain = at("clank", st.x, st.z)
+                if gain > .002 then
+                    once("clank", {ROLL}, 0, st.x, st.z, .86, 7.61)
+                    e.ready, next_clank = now + 2.6, now + .65
+                end
             end
+            e.turning = turning
             if p ~= e.phase and not st.wreck then
                 if p == "opening" then once("hatch", OPEN, i, st.x, st.z)
                 elseif p == "closed" then once("hatch", CLOSE, i, st.x, st.z) end
@@ -113,8 +118,11 @@ function M.step(list, now, phase, spec, ear)
             end
             -- Equal power between standing and working; no two engines quite alike.
             local pitch = PITCH[t.class] * (1 + .015 * (i % 3 - 1))
-            runs("idle", ENGINE[t.side][1], "engine", math.cos(work * math.pi / 2), pitch)
-            runs("move", ENGINE[t.side][2], "engine", math.sin(work * math.pi / 2), pitch * (.94 + .1 * work))
+            -- Keep the low rumble under the German drive whine even at full load.
+            local german = t.side == "ge"
+            local blend = work * (german and .34 or 1) * math.pi / 2
+            runs("idle", ENGINE[t.side][1], "engine", math.cos(blend), pitch * (german and (1 + .18 * work) or 1))
+            runs("move", ENGINE[t.side][2], "engine", math.sin(blend) * (german and .46 or 1), pitch * (.94 + .1 * work))
             runs("roll", ROLL, "roll", work, .85 + .25 * work)
         end
     end

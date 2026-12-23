@@ -21,8 +21,8 @@ local last -- the battle time last drawn
 
 -- Over the living men (actors.lua: to .13), under their muzzle flashes (.15) and the tops.
 local Z0, Z_ROOM, Z_MOST = .131, .016, .0016
-local ORDER = {left = 1, right = 1, hull = 2, barrel = 2.5, turret = 3, hatch = 4, pool = 5, crew = 6, roof = 7, flash = 8, blast = 9}
-local BLAST, BLAST_M = .07, {light = .9, medium = 1.5, heavy = 2.1} -- a main gun's flash: s, and metres long
+local ORDER = {left = 1, right = 1, hull = 2, barrel = 2.5, turret = 3, hatch = 4, pool = 5, crew = 6, roof = 7, flash = 8, blast = 9, smoke = 8.5, port = .4, starboard = .5, left_dust = .6, right_dust = .7}
+local BLAST_M = {light = .9, medium = 1.5, heavy = 2.1} -- a main gun's flash scale in metres
 -- Its recoil: metres the barrel runs back into the turret, and metres the shot rocks the tank back on its tracks;
 -- s to get there, and s until each is home again.
 local RECOIL, ROCK = {light = .2, medium = .35, heavy = .5}, {light = .02, medium = .05, heavy = .08}
@@ -64,17 +64,69 @@ function M.init(view_root, sprite_factory, flash_factory)
     root, factory_url, flash_url = view_root, sprite_factory, flash_factory
 end
 
+-- Capture the firing transform once. The dust must stay behind when the tank moves.
+function M.shot(e, state, dt)
+    local n = state.cannon or 0
+    if state.wreck or dt > 2 or (e.cannon and n < e.cannon) then
+        e.shot = nil
+    elseif e.cannon and n > e.cannon then
+        e.shot = {age = 0, x = state.x, z = state.z, hull = -state.heading, turret = -state.turret}
+    elseif e.shot then
+        e.shot.age = e.shot.age + dt
+        if e.shot.age >= 1.25 then e.shot = nil end
+    end
+    e.cannon = n
+    return e.shot
+end
+
+local function discharge(out, t, state, shot)
+    local age, angle, scale = shot.age, shot.turret, BLAST_M[t.class]
+    local function cloud(part, anim, across, forward, w, h, alpha, spin)
+        local x, y = rotate(t.muzzle[1] / t.metre + across, t.muzzle[2] / t.metre + forward, angle)
+        out[#out + 1] = {part = part, anim = anim, frame = 0, x = shot.x - state.x + x,
+            y = shot.z - state.z + y, angle = angle + spin, w = w, h = h, alpha = alpha}
+    end
+    if age < .115 then
+        local length = scale * (1.25 + 3 * age)
+        cloud("blast", "fireball", 0, length / 2, length, length, 1 - (age / .115)^2, 0)
+    end
+    if age >= .025 then
+        local size = scale * (1 + 2 * math.sqrt(age))
+        cloud("smoke", "smoke", .32 * age, scale * (.48 + .96 * age), size, 1.18 * size,
+            .76 * (1 - age / 1.25)^2, age * .5)
+    end
+    -- The hull rocks on its suspension. Brief, lower puffs rise beside the tracks.
+    if age >= .05 and age < .6 then
+        local p = (age - .05) / .55
+        for _, side in ipairs({"left", "right"}) do
+            local track = t[side]
+            local x, y = rotate(track.at[1] / t.metre * (1.12 + .4 * p), track.at[2] / t.metre, shot.hull)
+            out[#out + 1] = {part = side .. "_dust", anim = "dirt", frame = 0, x = shot.x - state.x + x,
+                y = shot.z - state.z + y, angle = shot.hull, w = scale * (.8 + p),
+                h = t.hull.size[2] / t.metre * (.7 + .35 * p), alpha = .48 * (1 - p)^2}
+        end
+    end
+    if age >= .045 and age < .95 then
+        local p = math.sqrt((age - .045) / .905)
+        local size = scale * (1.15 + 2.1 * p)
+        for side = -1, 1, 2 do
+            cloud(side < 0 and "port" or "starboard", "dirt", side * scale * (.65 + 1.55 * p),
+                -.65 * p, size, .76 * size, .84 * (1 - age / .95)^2, side * (.35 + p))
+        end
+    end
+end
+
 -- Where a tank's pictures go: {part, anim, frame, x, y (metres from its ring's centre, y north), angle
--- (anticlockwise), w, h (metres)}, from the bottom up. hull, turret: anticlockwise headings; pose: tank_crew's; fired: s
--- since its main gun last did, or nil.
-function M.layout(t, state, hull, turret, pose, roofed, fired)
+-- (anticlockwise), w, h (metres)}, from the bottom up. hull, turret: anticlockwise headings; pose: tank_crew's; blast: captured shot or nil.
+function M.layout(t, state, hull, turret, pose, roofed, blast)
+    local fired = blast and blast.age
     local out = {}
     local m = 1 / t.metre
     -- All but the tracks and the flash rocks back from the shot, away from where the gun points.
     local rock = back(fired, HOME.rock) * ROCK[t.class] * t.metre
     local rx, ry = rotate(0, -rock, turret)
     local function put(part, anim, frame, x, y, angle, w, h)
-        if part ~= "left" and part ~= "right" and part ~= "blast" then x, y = x + rx, y + ry end
+        if part ~= "left" and part ~= "right" then x, y = x + rx, y + ry end
         out[#out + 1] = {part = part, anim = anim, frame = frame, x = x * m, y = y * m, angle = angle, w = w * m, h = h * m}
     end
     -- About a point (px, py) turned to `angle`: a picture whose centre lies `centre` from it.
@@ -112,10 +164,7 @@ function M.layout(t, state, hull, turret, pose, roofed, fired)
             put("flash", nil, 0, gx + fx, gy + fy, angle, 0, 0)
         end
     end
-    if fired and fired < BLAST then
-        local x, y = rotate(t.muzzle[1], t.muzzle[2], turret)
-        put("blast", nil, 0, x, y, turret, 0, 0)
-    end
+    if blast then discharge(out, t, state, blast) end
     return out
 end
 
@@ -169,7 +218,7 @@ local function place(a, atlas, q, x, y, z)
     if q.anim then
         local f = atlas.frames[q.anim][q.frame + 1]
         go.set_scale(vmath.vector3(q.w * s.ppm / f[3], q.h * s.ppm / f[4], 1), a.id)
-    else -- the men's muzzle flash (actors.lua: 8 x 32 px, its foot at the muzzle), a main gun's larger
+    else -- the men's muzzle flash (actors.lua: 8 x 32 px, its foot at the muzzle)
         go.set_scale(vmath.vector3(q.long / 3 * s.ppm / 8, q.long * s.ppm / 32, 1), a.id)
     end
 end
@@ -190,7 +239,7 @@ function M.crew(id) return shown[id] and shown[id].crew end
 
 local WHITE, CHAR = vmath and vmath.vector4(1, 1, 1, 1), vmath and vmath.vector4(.36, .33, .31, 1)
 local INK = vmath and vmath.vector4(8 / 255, 13 / 255, 8 / 255, .4)
-local SHADOW = {left = true, right = true, hull = true, barrel = true, turret = true}
+local SHADOW = {left = true, right = true, hull = true, turret = true, barrel = true}
 
 -- list: the tanks' states at battle time `now` (s). Time run back (another battle, a replay's jump) starts every
 -- commander anew.
@@ -217,12 +266,7 @@ function M.draw(list, now)
             local roofed = M.has_roof(t, state) and not state.wreck
             -- Burnt out: whoever was in it is gone, and his state with him.
             if state.wreck then e.crew = crew.new(data) end
-            if e.cannon and (state.cannon or 0) > e.cannon and not state.wreck then e.fired = 0
-            elseif e.fired then
-                e.fired = e.fired + dt
-                if state.wreck or e.fired >= HOME.recoil then e.fired = nil end
-            end
-            e.cannon = state.cannon or 0
+            M.shot(e, state, dt)
             -- BRAID's headings are clockwise, Defold's angles anticlockwise: turned round here, once.
             local hull, turret = -state.heading, -state.turret
             local w = {}
@@ -234,19 +278,21 @@ function M.draw(list, now)
             local d = .42 * s.ppm
             local sx, sy = rotate(.8 * d, -d, -s.camrot)
             local used = {}
-            for _, q in ipairs(M.layout(t, state, hull, turret, crew.pose(e.crew), roofed, e.fired)) do
+            for _, q in ipairs(M.layout(t, state, hull, turret, crew.pose(e.crew), roofed, e.shot)) do
                 local x, y = x0 + q.x * s.ppm, y0 + q.y * s.ppm
                 local a = e.sprites[q.part] or sprite_go(q.anim and factory_url or flash_url)
                 e.sprites[q.part], used[q.part] = a, true
                 if not q.anim then
-                    q.long = q.part == "blast" and BLAST_M[t.class] or .42
+                    q.long = .42
                     local ux, uy = rotate(0, q.long / 2 * s.ppm, q.angle)
                     x, y = x + ux, y + uy
                 end
                 place(a, atlas, q, x, y, Z0 + (i - 1) * room + ORDER[q.part] * room / 10)
                 show(a, true)
                 local tint = state.wreck and CHAR or WHITE
-                if q.anim and (a.tint or WHITE) ~= tint then
+                if q.alpha then
+                    go.set(a.url, "tint", vmath.vector4(1, 1, 1, q.alpha))
+                elseif q.anim and (a.tint or WHITE) ~= tint then
                     go.set(a.url, "tint", tint)
                     a.tint = tint
                 end
