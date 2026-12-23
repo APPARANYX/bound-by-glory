@@ -186,4 +186,4 @@ function game(flags, want) {
   };
 }
 
-module.exports = { game };
+module.exports = { game, HOST };

@@ -52,6 +52,9 @@ local FX_SAME
 local FOG_EACH
 -- ?beamTurn=0 (braid.beamTurn=0): the lighthouse's beam turned once a tick, not every frame.
 local BEAM_TURN
+-- ?airGpu=0 (braid.airGpu=0): the chimneys' smoke drawn into the effects' 'x' layer every tick and sent, as before;
+-- on, fx/smoke.vp draws it from the battle time every frame (fx.js chimneys, fx.lua smoke_mesh).
+local AIR_GPU = true
 -- lab.js hitFeel (?hitFeel=0 off): a round cracking past him shakes and greys his view, a hit on him harder, with
 -- a red mark on the view's edge toward the shooter for MARK_LIFE s. In real time, as the Lab.
 local HIT_FEEL
@@ -356,6 +359,7 @@ function init(self)
     FX_FADE = s.flag("fxFade", true)
     FX_SAME = s.flag("fxSame", true)
     FOG_EACH, BEAM_TURN = s.flag("fogEach", true), s.flag("beamTurn", true)
+    AIR_GPU = s.flag("airGpu", true)
     HIT_FEEL, MEDIC_EDGE = s.flag("hitFeel", true), s.flag("medicEdge", true)
     GRENADE_RING, SQUAD_ICONS = s.flag("grenadeRing", true), s.flag("squadIcons", true)
     DOWN_BLANK = s.flag("downBlank", true)
@@ -403,7 +407,7 @@ function init(self)
     local sun_tex = resource.create_texture("/braid/sun.texturec", {type = graphics.TEXTURE_TYPE_2D,
         width = sun.width, height = sun.height, format = graphics.TEXTURE_FORMAT_RGBA}, sun.buffer)
     local meshes = {}
-    for _, k in ipairs({"v", "u", "n", "g", "e", "b", "f", "p", "s", "m", "w", "a", "t", "d", "x", "k", "y", "l", "q"}) do
+    for _, k in ipairs({"v", "u", "n", "g", "e", "b", "f", "p", "s", "m", "w", "a", "t", "d", "x", "z", "k", "y", "l", "q"}) do
         meshes[k] = msg.url("fx" .. k .. "#mesh")
     end
     fxl.init(meshes, tex, sun_tex)
@@ -717,7 +721,7 @@ local function fx_view()
         x0 = x0, y0 = y0, x1 = x1, y1 = y1, reach = far / px, pack = FX_PACK or nil,
         keepTraces = FX_TRACES and (FX_FADE and 2 or 1) or nil, keepCrowns = FX_BREEZE or nil,
         keepWoods = FX_WOODS and (FX_LITTER and 2 or 1) or nil, keepSame = FX_SAME or nil,
-        turnBeam = BEAM_TURN or nil}
+        turnBeam = BEAM_TURN or nil, airGpu = AIR_GPU or nil}
 end
 
 local function tick(self)

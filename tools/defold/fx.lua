@@ -57,8 +57,10 @@ function M.init(urls, atlas_texture, sun_texture)
         height = ART, format = graphics.TEXTURE_FORMAT_RGBA}, blank)
     texture = atlas_texture
     for k, url in pairs(meshes) do
-        go.set(url, "texture0", k == "d" and sun_texture or texture)
-        if k ~= "d" then go.set(url, "texture1", art_texture) end
+        if k ~= "z" then -- (the chimneys' smoke draws no texture)
+            go.set(url, "texture0", k == "d" and sun_texture or texture)
+            if k ~= "d" then go.set(url, "texture1", art_texture) end
+        end
     end
 end
 
@@ -787,10 +789,53 @@ local function cut(list, kind)
     return list, {}
 end
 
+-- climate.js air's chimney smoke, drawn by fx/smoke.vp from the battle time every frame (fx.js chimneys: [x, z,
+-- ember] a chimney, sent when the list changes; ?airGpu=0: in the 'x' layer, never sent). Each chimney's 14 puffs in
+-- the Lab's order: a quad its radial gradient fills, then the puff's ember where air lights them.
+local SMOKE_STREAMS = {
+    {name = hash("position"), type = buffer.VALUE_TYPE_FLOAT32, count = 3},
+    {name = hash("smoke"), type = buffer.VALUE_TYPE_FLOAT32, count = 4},
+    {name = hash("corner"), type = buffer.VALUE_TYPE_FLOAT32, count = 2}
+}
+local CLOUD = {{-1, -1}, {1, -1}, {1, 1}, {-1, -1}, {1, 1}, {-1, 1}}
+local SPARK = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}}
+local PUFFS = 14
+local smoke_on = false -- any chimney to draw
+local function smoke_mesh(list)
+    local n = 0
+    for _, c in ipairs(list) do n = n + PUFFS * (c[3] == 1 and 12 or 6) end
+    local buf = buffer.create(math.max(3, n), SMOKE_STREAMS)
+    local pos, sm, co = buffer.get_stream(buf, "position"), buffer.get_stream(buf, "smoke"), buffer.get_stream(buf, "corner")
+    for i = 1, 9 do pos[i] = 0 end -- none: one triangle with no area (a new buffer's memory is not cleared)
+    for i = 1, 12 do sm[i] = 0 end
+    for i = 1, 6 do co[i] = 0 end
+    local U, v = s.ppm, 0
+    local function quad(c, i, part, corners)
+        for _, q in ipairs(corners) do
+            -- Its place only bounds the mesh, for the engine's culling: all of a puff's flight, 2 m before it to 10 m on.
+            pos[v * 3 + 1], pos[v * 3 + 2], pos[v * 3 + 3] = (c[1] + 4 + 6 * q[1]) * U - 512, (c[2] + 4 + 6 * q[2]) * U - 512, 0
+            sm[v * 4 + 1], sm[v * 4 + 2], sm[v * 4 + 3], sm[v * 4 + 4] = c[1], c[2], i, part
+            co[v * 2 + 1], co[v * 2 + 2] = q[1], q[2]
+            v = v + 1
+        end
+    end
+    for _, c in ipairs(list) do
+        for i = 0, PUFFS - 1 do
+            quad(c, i, 0, CLOUD)
+            if c[3] == 1 then quad(c, i, 1, SPARK) end
+        end
+    end
+    resource.set_buffer(go.get(meshes.z, "vertices"), buf)
+    smoke_on = n > 0
+    perf.count("upload")
+end
+M.smoke_mesh = smoke_mesh -- (checks)
+
 -- A new tick's effects (f.fx): the layers into their meshes; new flights join those in the air.
 function M.tick(fx)
     if not meshes then return end
     if not fx then
+        if meshes.z then smoke_mesh({}) end
         for _, k in ipairs({"u", "g", "e", "f", "s", "w", "a", "x", "y"}) do
             if GLIDE[k] then glide_upload(k, {}, {}) else upload(meshes[k], {}) end
         end
@@ -802,6 +847,7 @@ function M.tick(fx)
         woods_mesh()
         return
     end
+    if fx.zc and meshes.z then smoke_mesh(fx.zc) end
     local fw = fx.fw
     if fw then
         for _, id in ipairs(fw.g or {}) do woods[id] = nil end
@@ -924,6 +970,13 @@ function M.frame(now, alpha)
     if not meshes then return end
     for k in pairs(GLIDE) do
         go.set(meshes[k], "u_glide", vmath.vector4(glide_on and gliding[k] and alpha or 1, 0, 0, 0))
+    end
+    -- The chimneys' smoke at the battle time drawn (fx/smoke.vp), as climate.js air: still with the scenery, and
+    -- none zoomed out past 2 view units a metre (on a phone's detail 5).
+    if meshes.z then
+        local c = s.climate
+        local on = smoke_on and c and s.ppm * s.zoom >= (c.detail == "mobile" and 5 or 2)
+        go.set(meshes.z, "u_smoke", vmath.vector4(c and c.still and 0 or now, s.ppm, on and 1 or 0, 0))
     end
     -- The crowns sway at the battle time drawn (fx/breeze.vp).
     local sway = vmath.vector4(now, s.ppm, 0, 0)

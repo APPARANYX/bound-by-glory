@@ -1311,7 +1311,7 @@ function createFx(b, look, climate) {
       const view = labView();
       g.layer = 'x';
       if (traces) traces.birds(g, xy, view, b.time);
-      climate.air(g, xy, view, b.terrain, b.time);
+      climate.air(g, xy, view, cam.airGpu ? withoutChimneys(b.terrain) : b.terrain, b.time);
       g.layer = 'y';
       climate.panes(g, xy, view, b.terrain, b.time);
       if (b.terrain.scenery && b.terrain.scenery.port) {
@@ -1335,8 +1335,33 @@ function createFx(b, look, climate) {
       ft: keptOut || undefined,
       fc: crownsOut || undefined,
       fw: woodsOut || undefined,
-      hb: beamOut || undefined
+      hb: beamOut || undefined,
+      zc: cam.airGpu && climate && climate.enabled ? chimneys() : undefined
     };
+  }
+  /* The chimneys' smoke the game draws itself (view.airGpu; fx/smoke.vp from the battle time every frame, as the Lab
+     draws it; ?airGpu=0: in the 'x' layer here, as before). climate.js air runs here on the map without its
+     chimneys, and the game gets them once, [x, z, ember] each (ember 1 where air puts a spark in its puffs), and
+     again whenever the list changes (a chimney's building fell: air leaves it out). */
+  let chimneysSent = null,
+    noChimneys = null;
+  function withoutChimneys(T) {
+    if (!noChimneys || noChimneys.of !== T.scenery)
+      noChimneys = {
+        of: T.scenery,
+        map: Object.create(T, { scenery: { value: Object.assign({}, T.scenery, { smoke: [] }) } })
+      };
+    return noChimneys.map;
+  }
+  function chimneys() {
+    const T = b.terrain,
+      list = ((T.scenery && T.scenery.smoke) || [])
+        .filter(([x, z]) => !(T.damage && T.buildingAt(x, z)?.collapsed))
+        .map(([x, z]) => [x, z, !wet && !winter && x !== 192 && x > 100 && x !== 297 ? 1 : 0]);
+    const text = JSON.stringify(list);
+    if (text === chimneysSent) return undefined;
+    chimneysSent = text;
+    return list;
   }
   /* The lighthouse's beam (battle.js view.turnBeam; ?beamTurn=0 off), once: its triangles at rest and how it
      turns, [records, x, z, radians a second, radians at time 0], for the game to turn every frame. */

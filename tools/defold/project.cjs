@@ -318,11 +318,29 @@ function fx(write, quote) {
      the lights over it. */
   write('fx/fxsun.material', fxMaterial('fxsun', 'sky', 'sun.fp', 'REPEAT'));
   write('fx/fxsky.material', glide(fxMaterial('fxsky', 'sky', 'fx.fp')));
+  // The chimneys' smoke (fx.lua smoke_mesh): in the sky pass after the air, in the mesh's own space.
+  write(
+    'fx/fxsmoke.material',
+    'name: "fxsmoke"\ntags: "sky"\nvertex_program: "/fx/smoke.vp"\nfragment_program: "/fx/smoke.fp"\nvertex_space: VERTEX_SPACE_LOCAL\n' +
+      'vertex_constants { name: "view_proj" type: CONSTANT_TYPE_VIEWPROJ }\nvertex_constants { name: "world" type: CONSTANT_TYPE_WORLD }\n' +
+      'vertex_constants { name: "u_smoke" type: CONSTANT_TYPE_USER value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 } }\n'
+  );
   write('fx/fxscreen.material', fxMaterial('fxscreen', 'screen', 'fx.fp'));
   write('fx/fxsky2.material', fxMaterial('fxsky2', 'sky2', 'fx.fp'));
   for (const [id, material] of FX_MESHES) {
     if (material === 'fxcrop') {
       write(`fx/${id}.buffer`, cropBuffer(id));
+      continue;
+    }
+    if (material === 'fxsmoke') {
+      write(
+        `fx/${id}.buffer`,
+        JSON.stringify([
+          { name: 'position', type: 'float32', count: 3, data: new Array(9).fill(0) },
+          { name: 'smoke', type: 'float32', count: 4, data: new Array(12).fill(0) },
+          { name: 'corner', type: 'float32', count: 2, data: new Array(6).fill(0) }
+        ])
+      );
       continue;
     }
     write(
@@ -387,6 +405,7 @@ const FX_MESHES = [
   ['fxt', 'fxadd', 0], // the tracers (per frame)
   ['fxd', 'fxsun', 0.1], // daylight's cloud shadows (per frame)
   ['fxx', 'fxsky', 0.2], // birds, chimney smoke, the fountain, pollen (climate.js air)
+  ['fxz', 'fxsmoke', 0.205], // the chimneys' smoke, from the battle time every frame (fx/smoke.vp; ?airGpu=0: in fxx)
   ['fxk', 'fxscreen', 0, true], // the atmosphere, in window px (per frame; not under the view)
   ['fxl', 'fxsky2', -0.01], // the lighthouse's beam, turned every frame (fx.lua)
   ['fxy', 'fxsky2', 0], // lit window panes, harbour lights
