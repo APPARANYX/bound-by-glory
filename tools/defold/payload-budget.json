@@ -1,0 +1,67 @@
+{
+  "_": "KB a tick of the Defold tick text, by part (payload-budget-test.cjs). Ceilings: the measured mean plus 2%.",
+  "ticks": 200,
+  "maps": {
+    "metropolitan": {
+      "totalKB": 626.12,
+      "maxKB": 961.1,
+      "parts": {
+        "views.men": 5.84,
+        "views.fog": 435.53,
+        "views.warps": 0.02,
+        "views.camera": 0.41,
+        "fx.x": 182.15,
+        "fx.sm": 0.05,
+        "fx.ob": 0.1,
+        "living": 0.02,
+        "effects": 0.02,
+        "objectives": 0.14,
+        "men": 1.08,
+        "line": 0.23,
+        "hud": 0.14,
+        "pv": 0.13
+      }
+    },
+    "meeting": {
+      "totalKB": 13.81,
+      "maxKB": 17.6,
+      "parts": {
+        "views.men": 9.84,
+        "views.fog": 0.89,
+        "views.warps": 0.02,
+        "views.camera": 0.41,
+        "fx.sm": 0.05,
+        "fx.ob": 0.09,
+        "living": 0.02,
+        "effects": 0.02,
+        "objectives": 0.08,
+        "men": 1.62,
+        "line": 0.23,
+        "hud": 0.14,
+        "pv": 0.13
+      }
+    },
+    "trench@250": {
+      "totalKB": 35.34,
+      "maxKB": 58.4,
+      "parts": {
+        "views.men": 3.45,
+        "views.fog": 25.85,
+        "views.warps": 0.26,
+        "views.camera": 0.54,
+        "fx.e": 0.24,
+        "fx.sm": 0.04,
+        "fx.ob": 0.09,
+        "fx.mm": 0.02,
+        "living": 0.02,
+        "effects": 0.49,
+        "objectives": 0.08,
+        "men": 0.77,
+        "line": 0.23,
+        "hud": 0.14,
+        "pv": 0.14,
+        "fx.s": 2.69
+      }
+    }
+  }
+}
