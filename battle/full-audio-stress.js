@@ -23,8 +23,6 @@
     'ambience/wind-01.mp3',
     'vehicles/tank-cannon-01.mp3',
     'vehicles/tank-cannon-02.mp3',
-    'vehicles/tank-destroyed-01.mp3',
-    'vehicles/tank-destroyed-02.mp3',
     'vehicles/tank-impact-01.mp3',
     'vehicles/tank-impact-02.mp3'
   ];
