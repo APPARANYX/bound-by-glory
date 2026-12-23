@@ -52,6 +52,10 @@ local FX_SAME
 local FOG_EACH
 -- ?beamTurn=0 (braid.beamTurn=0): the lighthouse's beam turned once a tick, not every frame.
 local BEAM_TURN
+-- ?coneSkip=0 (braid.coneSkip=0): the player view's screen pass works out both blurs and the cone's banks for every
+-- pixel, as before; on, only where they count (fx/composite.fp cone: the same picture). ?coneSkip=check: both, and
+-- red wherever the two would differ on the screen.
+local CONE_SKIP = 1
 -- lab.js hitFeel (?hitFeel=0 off): a round cracking past him shakes and greys his view, a hit on him harder, with
 -- a red mark on the view's edge toward the shooter for MARK_LIFE s. In real time, as the Lab.
 local HIT_FEEL
@@ -356,6 +360,7 @@ function init(self)
     FX_FADE = s.flag("fxFade", true)
     FX_SAME = s.flag("fxSame", true)
     FOG_EACH, BEAM_TURN = s.flag("fogEach", true), s.flag("beamTurn", true)
+    CONE_SKIP = s.option("coneSkip") == "check" and 2 or s.flag("coneSkip", true) and 1 or 0
     HIT_FEEL, MEDIC_EDGE = s.flag("hitFeel", true), s.flag("medicEdge", true)
     GRENADE_RING, SQUAD_ICONS = s.flag("grenadeRing", true), s.flag("squadIcons", true)
     DOWN_BLANK = s.flag("downBlank", true)
@@ -932,7 +937,7 @@ local function send_fx(self, alpha, anchor)
     local spot = s.warp and vmath.vector4(nw, s.warp.rings, s.warp.bulge, s.warp.ripple) or vmath.vector4()
     -- ?fx=0 (braid.fx=0): the player view without its screen passes (the fog shade, the cone, the warps).
     if not s.fps or not s.fx_on then
-        msg.post("@render:", "braid_fx", {on = false, film = film, warps = spot, warp = warp, lost = s.lost})
+        msg.post("@render:", "braid_fx", {on = false, film = film, warps = spot, warp = warp, lost = s.lost, cone_skip = CONE_SKIP})
         return
     end
     local fog = fog_at(alpha)
@@ -968,7 +973,8 @@ local function send_fx(self, alpha, anchor)
         warp = warp,
         feel = feel,
         hits = hits,
-        medic = medic_at(self)
+        medic = medic_at(self),
+        cone_skip = CONE_SKIP
     })
 end
 
