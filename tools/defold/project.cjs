@@ -303,13 +303,18 @@ function fx(write, quote) {
         .replace('MODE_MIN_LINEAR', 'MODE_MIN_NEAREST')
         .replace('MODE_MAG_LINEAR', 'MODE_MAG_NEAREST')
   );
-  write('fx/fxroof.material', fxMaterial('fxroof', 'roof', 'fx.fp'));
+  // What glides between two ticks (fx.lua GLIDE), in the mesh's own space: over the tops, and in the sky.
+  const glide = text =>
+    text.replace('/fx/fx.vp', '/fx/glide.vp').replace('VERTEX_SPACE_WORLD', 'VERTEX_SPACE_LOCAL') +
+    'vertex_constants { name: "world" type: CONSTANT_TYPE_WORLD }\n' +
+    'vertex_constants { name: "u_glide" type: CONSTANT_TYPE_USER value { x: 1.0 y: 0.0 z: 0.0 w: 0.0 } }\n';
+  write('fx/fxroof.material', glide(fxMaterial('fxroof', 'roof', 'fx.fp')));
   write('fx/fxadd.material', fxMaterial('fxadd', 'fxadd', 'fx.fp'));
   /* The sky (lab.js after the tops, in its order; the render's sky passes, over the fog shade and under the
      focus cone): daylight's light map repeated over the map, the air, the screen's atmosphere (window px),
      the lights over it. */
   write('fx/fxsun.material', fxMaterial('fxsun', 'sky', 'sun.fp', 'REPEAT'));
-  write('fx/fxsky.material', fxMaterial('fxsky', 'sky', 'fx.fp'));
+  write('fx/fxsky.material', glide(fxMaterial('fxsky', 'sky', 'fx.fp')));
   write('fx/fxscreen.material', fxMaterial('fxscreen', 'screen', 'fx.fp'));
   write('fx/fxsky2.material', fxMaterial('fxsky2', 'sky2', 'fx.fp'));
   for (const [id, material] of FX_MESHES) {
@@ -326,6 +331,10 @@ function fx(write, quote) {
         // The crowns' mesh: each vertex's crown (x, z, radius m, wind) and part (cluster, leaf, point, kind).
         ...(id === 'fxb' || id === 'fxv' || id === 'fxn'
           ? ['sway', 'leaf'].map(name => ({ name, type: 'float32', count: 4, data: new Array(12).fill(0) }))
+          : []),
+        // What glides between ticks: each vertex's place and alpha a tick ago (fx.lua GLIDE).
+        ...(id === 'fxx' || id === 'fxw'
+          ? [{ name: 'from', type: 'float32', count: 3, data: new Array(9).fill(0) }]
           : []),
         // The moving water: each vertex's place (x, z, the banks north and south, metres) and what it is.
         ...(id === 'fxo' || id === 'fxr' || id === 'fxh'

@@ -56,6 +56,7 @@ local GRENADE_RING, SQUAD_ICONS, DOWN_BLANK
 local EARS_ON_HIM
 -- ?closeView=0: a phone's player view starts 75 m ahead, as a desktop's, not 40 m upright and 25 m on its side.
 local CLOSE_VIEW
+local VIEW_MENU = true -- the pad's View opens the battle menu on the map (?viewMenu=0)
 local LOOK_RATE, ADS_SENSITIVITY, TURN_LEAD = 2.2, 0.18, 0.5
 -- lab.js playerCamera: he stands 80% of the way down the view, facing up; the view reaches `ahead` metres.
 local FPS_ANCHOR = 0.8
@@ -312,6 +313,7 @@ function init(self)
     DOWN_BLANK = s.flag("downBlank", true)
     EARS_ON_HIM = s.flag("earsOnHim", true)
     CLOSE_VIEW = s.flag("closeView", true)
+    VIEW_MENU = s.flag("viewMenu", true)
     s.first_aa()
     -- The aim guides (his ring, aim line, compass and view reach): off until T or ?guides=1, for a clear view.
     s.guides = s.flag("guides", false)
@@ -488,7 +490,7 @@ local function pad_change(self, a, connected)
     local shown = s.touch_shown()
     s.pad(a.gamepad, connected, a.gamepad_unknown)
     local text = connected and (a.gamepad_unknown and "This controller's buttons are not known"
-        or "Controller: Menu plays, Y battles") or "Controller disconnected"
+        or (VIEW_MENU and "Controller: Menu plays, View or Y: battles" or "Controller: Menu plays, Y battles")) or "Controller disconnected"
     if shown and not s.touch_shown() then
         -- The thumbs on the stick and Run count no more.
         self.pointers, self.fingers, self.pinched = {}, {}, nil
@@ -562,7 +564,10 @@ function on_input(self, id, a)
             if s.locked then mouse_lock(false) else s.paused = not s.paused end
         end
         if name == "R" and s.frame.ended then reset(self) end
-        if name == "N" or (name == "pad_y" and s.frame.player == 0) then open_menu(self) end
+        -- On the map Y and View (Select; in his view it leaves him) open it; ?viewMenu=0: Y alone.
+        if name == "N" or ((name == "pad_y" or (name == "pad_back" and VIEW_MENU)) and s.frame.player == 0) then
+            open_menu(self)
+        end
     elseif a.released then
         self.keys[name] = nil
         if name == "LSHIFT" or name == "pad_l3" then table.insert(self.run_events, {now_ms(), 0}) end
@@ -939,7 +944,7 @@ local function draw(self, alpha)
     go.set_position(anchor - c * s.zoom)
     -- The tracers in flight and the marks over the men, at the battle time drawn (lab.js sceneryTime).
     t0 = perf.now()
-    fxl.frame(s.frame.time + alpha * TICK)
+    fxl.frame(s.frame.time + alpha * TICK, alpha)
     fxl.sky(s.frame.time + alpha * TICK)
     local squads
     if not guides and SQUAD_ICONS and self.squads then
