@@ -21,10 +21,10 @@ function run(text) {
 // live.script: the engine caps dt (0.5 s now; 1/30 s before, which clock.credit stands in for), the frame
 // credits it, advances ticks while owed and ready, then settles what stays owed.
 function battle({ fix, seconds = 60, frame = 0.0108, hitch = 0.0668, hitches = 0, worker = 0.03 }) {
-  return Number(
+  return JSON.parse(
     run(`
     local clock = (function() ${read('clock.lua')} end)()
-    local fix, t, acc, battle, asked, steps_max, dropped = ${fix}, 0, 0, 0, 0, 0, 0
+    local fix, t, acc, battle, asked, steps_max, dropped, capped = ${fix}, 0, 0, 0, 0, 0, 0, 0
     -- A cycle of about a second: the hitches, then smooth frames for the rest of it.
     local hitches = ${hitches}
     local cycle = hitches >= 1 and hitches + math.floor((1 - hitches * ${hitch}) / ${frame}) or 0
@@ -34,8 +34,8 @@ function battle({ fix, seconds = 60, frame = 0.0108, hitch = 0.0668, hitches = 0
       n = n + 1
       local dt = (cycle > 0 and n % cycle < hitches) and ${hitch} or ${frame}
       t = t + dt
-      local engine_dt = math.min(dt, 0.5)
-      engine_dt = math.min(engine_dt, fix and clock.FRAME_CAP or clock.OLD_CAP)
+      local engine_dt, lost = clock.cap(math.min(dt, 0.5), fix, dt)
+      capped = capped + lost
       acc = clock.credit(acc, engine_dt, fix)
       local steps = 0
       while clock.may_step(acc, steps, fix) and t >= asked + ${worker} do
@@ -49,30 +49,48 @@ function battle({ fix, seconds = 60, frame = 0.0108, hitch = 0.0668, hitches = 0
       acc, d = clock.settle(acc, fix)
       dropped = dropped + d
     end
-    return tostring(battle / t)`)
+    -- Every real second is accounted for: run, still owed, dropped past the backlog or lost to a cap.
+    assert(math.abs(battle + acc + dropped + capped - t) < 1e-6, "time unaccounted for")
+    return string.format('{"speed":%.6f,"capped":%.6f,"dropped":%.6f,"t":%.6f}', battle / t, capped, dropped, t)`)
   );
 }
+const speedOf = o => battle(o).speed;
 
 // 1. Smooth frames: real time either way.
 for (const fix of [true, false]) {
-  const speed = battle({ fix });
+  const speed = speedOf({ fix });
   assert.ok(Math.abs(speed - 1) < 0.01, `smooth frames, clockFix=${fix}: speed ${speed}`);
 }
 
 // 2. The audit's case: nine 66.8 ms hitches a second. Before, ~0.7x (the engine kept 33.3 ms of each).
-const before = battle({ fix: false, hitches: 9 });
-const after = battle({ fix: true, hitches: 9 });
+const before = speedOf({ fix: false, hitches: 9 });
+const after = speedOf({ fix: true, hitches: 9 });
 assert.ok(before > 0.66 && before < 0.74, `clockFix=0 with hitches keeps losing time as before: ${before}`);
 assert.ok(Math.abs(after - 1) < 0.01, `clockFix with hitches keeps real time: ${after}`);
 
 // 3. One 120 ms hitch a second (longer than a tick) is caught up too; a 2 s stall is not (FRAME_CAP).
-assert.ok(Math.abs(battle({ fix: true, hitches: 1, hitch: 0.12 }) - 1) < 0.01, 'long hitch caught up');
-assert.ok(battle({ fix: true, hitches: 0.2, hitch: 2 }) < 0.75, 'a stall past FRAME_CAP is not caught up');
+assert.ok(Math.abs(speedOf({ fix: true, hitches: 1, hitch: 0.12 }) - 1) < 0.01, 'long hitch caught up');
+assert.ok(speedOf({ fix: true, hitches: 0.2, hitch: 2 }) < 0.75, 'a stall past FRAME_CAP is not caught up');
+
+// 3b. Audit review (Astra): a 400 ms frame is credited 250 ms and the 150 ms lost shows as capped, not as
+// zero; a 0.9 s frame (cut to 0.5 s by the engine before Lua sees it) shows all 650 ms by the clock.
+const caps = JSON.parse(
+  run(`
+  local clock = (function() ${read('clock.lua')} end)()
+  local a, la = clock.cap(0.4, true, 0.4)
+  local b, lb = clock.cap(0.5, true, 0.9)
+  local c, lc = clock.cap(0.4, false)
+  return string.format('[%.4f,%.4f,%.4f,%.4f,%.4f,%.4f]', a, la, b, lb, c, lc)`)
+);
+assert.deepEqual(caps, [0.25, 0.15, 0.25, 0.65, 0.0333, 0.3667]);
+const hitch400 = battle({ fix: true, hitches: 1, hitch: 0.4 });
+assert.ok(hitch400.capped > 0.14 * 50 && hitch400.dropped === 0, `400 ms hitches: capped ${hitch400.capped}`);
+assert.ok(hitch400.speed < 0.9, `400 ms hitches lose time past the frame cap: ${hitch400.speed}`);
 
 // 4. A worker slower than real time (a tick takes 150 ms): the battle runs at its pace, owed time stays
 // bounded (no debt paid back in a burst later), and the fix still never runs slower than before.
-const slowFix = battle({ fix: true, worker: 0.15 });
-const slowOld = battle({ fix: false, worker: 0.15 });
+const slowFix = speedOf({ fix: true, worker: 0.15 });
+const slowOld = speedOf({ fix: false, worker: 0.15 });
 assert.ok(slowFix >= slowOld - 0.01 && slowFix < 0.75, `slow worker: fix ${slowFix}, before ${slowOld}`);
 
 // 5. A late tick (the worker answers in 140 ms now and then) costs nothing with the fix: its time is owed and
@@ -99,6 +117,11 @@ assert.match(project, /\[engine\]\\nmax_time_step = 0\.5/);
 const live = read('live.script');
 assert.match(live, /CLOCK_FIX, TICK_EARLY = s\.flag\("clockFix", true\), s\.flag\("tickEarly", true\)/);
 assert.match(live, /self\.acc = clock\.credit\(self\.acc, dt, CLOCK_FIX\)/);
+assert.match(live, /dt, lost = clock\.cap\(math\.min\(dt, \.5\), CLOCK_FIX, real\)/);
+assert.match(live, /perf\.add\("capped", nil, lost \* 1000\)/);
+// turn ends at the worker's answer reaching the page in every arm (not only with clockFix), pickup apart.
+assert.match(live, /local got = perf\.on and tonumber/);
+assert.match(live, /perf\.add\("pickup"/);
 assert.match(live, /clock\.may_step\(self\.acc, steps, CLOCK_FIX\)/);
 assert.match(live, /clock\.settle\(self\.acc, CLOCK_FIX\)/);
 assert.doesNotMatch(live, /self\.acc = math\.min\(self\.acc, TICK\)/);

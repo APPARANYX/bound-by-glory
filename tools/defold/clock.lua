@@ -19,6 +19,13 @@ M.BACKLOG = 0.5
 M.STEPS = 3
 M.OLD_CAP = 1 / 30
 
+-- A frame's dt as the battle may take it, and the seconds of it lost to the cap. Given the frame's real
+-- length by the clock (?perf=1), the loss includes what the engine's own max_time_step cut before Lua saw it.
+function M.cap(dt, fix, real)
+    local capped = math.min(dt, fix and M.FRAME_CAP or M.OLD_CAP)
+    return capped, math.max(0, (real or dt) - capped)
+end
+
 -- The time owed after a frame of dt seconds.
 function M.credit(acc, dt, fix)
     return acc + math.min(dt, fix and M.FRAME_CAP or M.OLD_CAP)

@@ -12,7 +12,9 @@
 -- rest: the engine, rendering, garbage collection and waiting for the display), each printed as "BRAID SLOW"
 -- when over 33 ms, so a hitch can be traced to its cause rather than to a second's average. gc: Lua's heap
 -- growth a second (MB) and how often it shrank (a collection ran). The clock (clock.lua): time owed to the
--- battle (owed, ms at a frame's end) and dropped past its backlog; ask: asking for the next tick.
+-- battle (owed, ms at a frame's end), dropped past its backlog and capped (real frame time over the frame cap,
+-- engine's and Lua's, while the battle runs), each ms a second; ask: asking for the next tick; pickup: from the
+-- worker's answer reaching the page to Lua taking it (turn ends at that arrival in every arm).
 -- Shown over the game (hud.gui_script) and printed every 2 s as "BRAID PERF ..." for the console. Off,
 -- every call here is a no-op.
 local M = {on = false, text = "", lines = {"", ""}}
@@ -47,7 +49,7 @@ function M.add(name, t0, ms)
 end
 
 -- A frame's parts as text, costliest first ("lua" itself and the per tick figures that are not time left out).
-local NOT_TIME = {lua = true, kept_make = true, kept_join = true, kb = true, sim = true, views = true, json = true, owed = true, dropped = true, turn = true}
+local NOT_TIME = {lua = true, kept_make = true, kept_join = true, kb = true, sim = true, views = true, json = true, owed = true, dropped = true, capped = true, turn = true, pickup = true}
 local function parts_text(parts, total)
     local list = {}
     for name, ms in pairs(parts) do
@@ -111,8 +113,8 @@ function M.frame()
     }
     M.lines[1] = M.lines[1] .. string.format(" | slow >17 x%d >33 x%d worst %s | gc %.1f MB/s x%d",
         over17, over33, worst and parts_text(worst.parts, worst.ms) or "-", grown / 1024 / span, shrank)
-    M.lines[2] = M.lines[2] .. string.format(" | owed %.0f dropped %.0f ask %.1f",
-        (peaks.owed or 0), (sums.dropped or 0), per_tick("ask"))
+    M.lines[2] = M.lines[2] .. string.format(" | owed %.0f dropped %.0f capped %.0f ask %.1f pickup %.1f",
+        (peaks.owed or 0), (sums.dropped or 0), (sums.capped or 0), per_tick("ask"), per_tick("pickup"))
     -- The three effect layers that took longest per tick (fx.lua: making a layer's vertices + its upload).
     local top = {}
     for name, ms in pairs(sums) do

@@ -106,9 +106,12 @@ local function arrived(self)
     if out ~= "" then
         self.ready = out
         -- turn: from asking to the worker's answer reaching the page (its arrival time, not when this frame
-        -- happened to look for it); clockFix=0 timed it to this look, as before.
-        local got = CLOCK_FIX and perf.on and tonumber(html5.run("window.__braidGot||0")) or 0
-        if got > 0 then perf.add("turn", nil, math.max(0, got - self.sent_at))
+        -- happened to look for it)
+        -- (in every arm, ?clockFix=0 too); pickup: from that arrival to this look.
+        local got = perf.on and tonumber(html5.run("window.__braidGot||0")) or 0
+        if got > 0 then
+            perf.add("turn", nil, math.max(0, got - self.sent_at))
+            perf.add("pickup", nil, math.max(0, perf.now() - got))
         else perf.add("turn", self.sent_at) end
     end
     return self.ready ~= nil
@@ -1039,7 +1042,12 @@ end
 function update(self, dt)
     local t_frame = perf.now()
     perf.frame()
-    dt = math.min(dt, CLOCK_FIX and clock.FRAME_CAP or clock.OLD_CAP) -- (clockFix=0: the engine's old 1/30 s cap)
+    -- capped (?perf=1): real frame time the battle was not credited, by the clock (so past the engine's own cap
+    -- too), counted only while the battle runs (not paused, in the menu, starting or ended).
+    local real = perf.on and self.last_update and (t_frame - self.last_update) / 1000 or nil
+    self.last_update = perf.on and t_frame or nil
+    local lost
+    dt, lost = clock.cap(math.min(dt, .5), CLOCK_FIX, real) -- (clockFix=0: the engine's old 1/30 s cap)
     s.menu_shut = nil -- (input comes before update: the press that closed the menu is past)
     if self.take_mouse then
         self.take_mouse = nil
@@ -1060,6 +1068,7 @@ function update(self, dt)
     if self.menu_at_start then self.menu_at_start = false; open_menu(self) end
     if not s.paused and not s.menu and not s.frame.ended then
         self.acc = clock.credit(self.acc, dt, CLOCK_FIX)
+        perf.add("capped", nil, lost * 1000)
         -- quickLook: the right stick's turn over this frame, until the next tick takes it.
         if s.frame.player > 0 then
             local p = self.pad
