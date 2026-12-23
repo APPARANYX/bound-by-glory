@@ -3,8 +3,8 @@
 //   1. a lossless retained-array delta, decoded and checked against every one of the seven moments;
 //   2. a source-retained protocol estimate: fog casters and smoke emitters once, then eye/time/damage deltas.
 // Usage (after `npm ci` in tools/defold):
-//   node scripts/probes/braid-defold-retained-protocol.cjs [ticks] [scenario ...]
-//   START=250 node scripts/probes/braid-defold-retained-protocol.cjs 80 trench
+//   node tools/defold/retained-protocol-probe.cjs [ticks] [scenario ...]
+//   START=250 node tools/defold/retained-protocol-probe.cjs 80 trench
 // Defaults: 80 ticks, metropolitan and meeting. Node VM time is deliberately not reported.
 const assert = require('node:assert/strict');
 const path = require('node:path');
