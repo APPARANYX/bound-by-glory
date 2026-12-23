@@ -11,6 +11,7 @@ local M = {}
 local sheets, cache, bytes, budget, frame_no = nil, {}, 0, 0, 0
 local pool, flashes, used_flash = {}, {}, 0
 local root, factory_url, flash_url
+local cache_transforms = true
 local ahead, ahead_at = nil, 1 -- the likely sheets (sheets-ahead.cjs), the next to load
 local LATE_MS = 8
 local AHEAD_SHARE = .75 -- of the budget: the rest stays for what the battle asks for itself
@@ -22,6 +23,7 @@ local INK = vmath.vector4(8 / 255, 13 / 255, 8 / 255, 1)
 function M.init(view_root, man_factory, flash_factory, mobile)
     sheets = json.decode(sys.load_resource("/data/sheets.json"))
     root, factory_url, flash_url = view_root, man_factory, flash_factory
+    cache_transforms = s.flag("actorCache", true)
     budget = (mobile and 160 or 400) * 1024 * 1024
     local list = s.flag("sheetAhead", true) and sys.load_resource("/data/ahead.json")
     ahead, ahead_at = list and json.decode(list) or nil, 1
@@ -107,6 +109,36 @@ local function show(a, on)
     end
 end
 
+-- Avoid allocating vmath values and crossing into the engine for properties that did not change. The parent
+-- carries camera pan/zoom/turn, so stationary local transforms really do stay unchanged. ?actorCache=0 restores
+-- the unconditional transform setters for an exact hardware attribution arm.
+local function transform(a, x, y, z, angle, sx, sy)
+    if not cache_transforms or not a.position or a.x ~= x or a.y ~= y or a.z ~= z then
+        go.set_position(vmath.vector3(x, y, z), a.id)
+        a.position, a.x, a.y, a.z = true, x, y, z
+    end
+    if not cache_transforms or not a.rotation or a.angle ~= angle then
+        go.set_rotation(vmath.quat_rotation_z(angle), a.id)
+        a.rotation, a.angle = true, angle
+    end
+    if not cache_transforms or not a.scale or a.sx ~= sx or a.sy ~= sy then
+        go.set_scale(vmath.vector3(sx, sy, 1), a.id)
+        a.scale, a.sx, a.sy = true, sx, sy
+    end
+end
+
+local function set_tint(a, tint)
+    if not cache_transforms then
+        if a.tint ~= tint then
+            go.set(a.url, "tint", tint)
+            a.tint = tint
+        end
+    elseif not a.has_tint or a.tx ~= tint.x or a.ty ~= tint.y or a.tz ~= tint.z or a.tw ~= tint.w then
+        go.set(a.url, "tint", tint)
+        a.has_tint, a.tx, a.ty, a.tz, a.tw = true, tint.x, tint.y, tint.z, tint.w
+    end
+end
+
 -- Put frame k of a sheet on a sprite, scaled so `scale` world units cover one texel.
 local function place(a, c, k, x, y, z, angle, scale, tint)
     if a.atlas ~= c.atlas then
@@ -117,13 +149,8 @@ local function place(a, c, k, x, y, z, angle, scale, tint)
         sprite.play_flipbook(a.url, "f", nil, {offset = (k + .5) / c.frames, playback_rate = 0})
         a.k = k
     end
-    go.set_position(vmath.vector3(x, y, z), a.id)
-    go.set_rotation(vmath.quat_rotation_z(angle), a.id)
-    go.set_scale(vmath.vector3(scale, scale, 1), a.id)
-    if a.tint ~= tint then
-        go.set(a.url, "tint", tint)
-        a.tint = tint
-    end
+    transform(a, x, y, z, angle, scale, scale)
+    set_tint(a, tint)
 end
 
 local function rotate(x, y, a)
@@ -204,9 +231,8 @@ function M.draw(views, alpha)
                 local fx, fy = rotate((look[13] - look[9]) * f, -(look[14] - look[10]) * f, -facing)
                 local u = U
                 local hx, hy = rotate(0, .21 * u, -facing)
-                go.set_position(vmath.vector3(mx * U - 512 + fx + hx, mz * U - 512 + fy + hy, .15), fl.id)
-                go.set_rotation(vmath.quat_rotation_z(-facing), fl.id)
-                go.set_scale(vmath.vector3(.14 * u / 8, .42 * u / 32, 1), fl.id)
+                transform(fl, mx * U - 512 + fx + hx, mz * U - 512 + fy + hy, .15, -facing, .14 * u / 8,
+                    .42 * u / 32)
                 show(fl, true)
             end
         end

@@ -22,6 +22,9 @@ local CLOCK_FIX
 -- were done, as before. On, it is asked for as soon as the last one is decoded, so the worker runs it while
 -- this one's meshes and tiles are made.
 local TICK_EARLY
+-- ?adapterClean=0 (braid.adapterClean=0): request the old full adapter packet. On, packet v2 omits duplicate
+-- top-level effects/objectives/hud, sends the consumed men fields only, and reuses JS render-pose scratch objects.
+local ADAPTER_CLEAN
 -- ?quickLook=0 (braid.quickLook=0): the player view turns with the mouse and the right stick only once the
 -- battle has (a tick or two later), as before. On, the view turns at once by the turn the battle has been
 -- given but not yet shown (lab.js PLAYER_ADS_SENSITIVITY while steadying), at most player.js TURN_LEAD.
@@ -88,6 +91,7 @@ local WEB_WORKER -- set in init
 local function submit(self, request)
     request.views = VIEWS
     request.fogReuse = FOG_REUSE
+    request.packet = ADAPTER_CLEAN and 2 or nil
     request.perf = perf.on or nil
     self.sent_at = perf.now()
     local raw = json.encode(request)
@@ -140,11 +144,24 @@ local function collect(self, block)
     end
     if perf.on then
         perf.add("decode", t1)
-        perf.add("kb", nil, #raw / 1024)
+        local kb = #raw / 1024
+        if f.sec and f.sec[1] then
+            local bytes = 0
+            for _, n in ipairs(f.sec[1]) do bytes = bytes + n end
+            kb = bytes / 1024 -- the measured packet, before its own ms/sec diagnostics were appended
+        end
+        perf.add("kb", nil, kb)
         if f.ms then
             perf.add("sim", nil, f.ms[1])
             perf.add("views", nil, f.ms[2])
             perf.add("json", nil, f.ms[3])
+        end
+        if f.sec then
+            local bytes, made = f.sec[1] or {}, f.sec[2] or {}
+            local names = {"actors", "fog", "fx", "men", "other"}
+            for i, name in ipairs(names) do perf.add("byte_" .. name, nil, (bytes[i] or 0) / 1024) end
+            names = {"core", "views", "fog", "fx", "profile"}
+            for i, name in ipairs(names) do perf.add(name == "profile" and name or "make_" .. name, nil, made[i] or 0) end
         end
     end
     return f
@@ -351,6 +368,8 @@ function init(self)
     CLOSE_VIEW = s.flag("closeView", true)
     VIEW_MENU = s.flag("viewMenu", true)
     CLOCK_FIX, TICK_EARLY = s.flag("clockFix", true), s.flag("tickEarly", true)
+    ADAPTER_CLEAN = s.flag("adapterClean", true)
+    s.compact_men = ADAPTER_CLEAN
     s.first_aa()
     -- The aim guides (his ring, aim line, compass and view reach): on, as the Lab always draws them (Ivan
     -- 2026-12-23: "not seeing the player circle and aim bar"). T hides them; ?guides=0 starts with them off.
@@ -1047,7 +1066,7 @@ end
 
 function update(self, dt)
     local t_frame = perf.now()
-    perf.frame()
+    perf.frame(s.frame and s.frame.time)
     -- capped (?perf=1): real frame time the battle was not credited, by the clock (so past the engine's own cap
     -- too), counted only while the battle runs (not paused, in the menu, starting or ended).
     local real = perf.on and self.last_update and (t_frame - self.last_update) / 1000 or nil
