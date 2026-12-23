@@ -41,6 +41,7 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
      package.preload["state"] = function() return {ppm = 2, camrot = 0} end
      package.preload["tank_crew"] = function(...) ${read('tank_crew.lua')} end
      package.preload["tank_range"] = function(...) ${read('tank_range.lua')} end
+     package.preload["tank_sound"] = function(...) ${read('tank_sound.lua')} end
      package.preload["tanks"] = function(...) ${read('tanks.lua')} end
      local crew, range, tanks = require "tank_crew", require "tank_range", require "tanks"
      tanks.load(DATA)
@@ -109,7 +110,7 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
             `local out = {}
           for _, p in ipairs(tanks.layout(tanks.spec("${t.name}"), {left = 0, right = 0}, ${-hull}, ${-turret},
             {hatch = 5, clip = "recoil", frame = 1, yaw = ${-yaw}, roof = ${-roof}, hold = 1, recoil = 5 / 160, flash = true, pool = 15},
-            ${!!t.roof})) do
+            ${!!t.roof}, true)) do
             out[#out + 1] = string.format('"%s":[%.9f,%.9f,%.9f,%.9f]', p.part, p.x, p.y, p.w, p.h)
           end
           return "{" .. table.concat(out, ",") .. "}"`
@@ -133,6 +134,9 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
       at('hatch', hatch, [96, 96], 192, 192, m.hatchWidth / 192);
       at('crew', mat.turn(hatch, yaw), [80, 80], 160, 160, m.crewWidth / 160);
       at('pool', mat.turn(hatch, yaw), [96, 96], 192, 192, (m.crewWidth * 1.65) / 192);
+      // The main gun's flash at the end of the barrel, which every turret's picture has at its top.
+      near(Math.hypot(...got.blast.slice(0, 2)) * t.metre, Math.hypot(...t.muzzle), t.name + ' barrel', 1e-5);
+      assert.ok(Math.abs(t.muzzle[0]) < 12 && t.muzzle[1] === q.turret.pivot[1], t.name + ' barrel is ahead');
       assert.equal('roof' in got, !!m.roof);
       if (!m.roof) continue;
       const r = m.roof,
@@ -265,7 +269,7 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
       local seen, reverse, against = {}, 0, 0
       local crews = {}
       local before
-      for i = 1, 3 * 44 * 20 do
+      for i = 1, 3 * 48 * 20 do
         local list = range.states(i / 20, tanks.spec)
         for k, st in ipairs(list) do
           local c = crews[k] or crew.new(DATA)
@@ -296,9 +300,80 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
       assert.ok(range.includes(t.name + '/' + p), `${t.name} never comes to ${p}`);
   assert.ok(!range.includes('Panzer II Luchs/gun'));
 
-  // 7. Only pictures: no tank module can reach the battle (what the client sends it is made in live.script's tick,
+  // 7. The sounds: over two of the range's runs each tank's hatch, guns, shells and end are heard once each time,
+  // engines and tracks run on while it stands and stop when it is destroyed, and every clip has been declared.
+  const heard = JSON.parse(
+    run(
+      env +
+        `local sound = require "tank_sound"
+      range.start(tanks.names(), {100, 100}, 0)
+      local crews, count, on = {}, {}, {}
+      local quiet = 0
+      for i = 1, 2 * 48 * 30 do
+        local now = i / 30
+        local list = range.states(now, tanks.spec)
+        for _, st in ipairs(list) do
+          local c = crews[st.id]
+          if not c or st.wreck then c = crew.new(DATA); crews[st.id] = c end
+          local w = want(st.crew)
+          w.look, w.aim, w.turret, w.roof = -st.crew.look, -st.crew.aim, -st.turret, tanks.has_roof(tanks.spec(st.kind), st)
+          if not st.wreck then crew.step(c, 1 / 30, w) end
+        end
+        local plays, loops = sound.step(list, now, function(id) return crews[id].phase end, tanks.spec,
+          {x = 100, z = 100, alt = 5, rot = 0})
+        for _, p in ipairs(plays or {}) do
+          assert(p[2] > 0 and p[2] < 1.5 and math.abs(p[3]) <= .85 and p[4] > .5 and p[4] < 2 and p[5] >= 0 and p[6] >= 900)
+          count[p[1]] = (count[p[1]] or 0) + 1
+        end
+        if loops then
+          local keys = {}
+          for _, l in ipairs(loops) do assert(not keys[l[1]], "a loop twice"); keys[l[1]] = true; on[l[2]] = true end
+          for _, st in ipairs(list) do
+            if st.wreck then
+              quiet = quiet + 1
+              assert(not (keys[st.id .. "idle"] or keys[st.id .. "move"] or keys[st.id .. "roll"]), "a wreck runs")
+            else assert(keys[st.id .. "idle"] or keys[st.id .. "move"], "no engine") end
+          end
+        end
+      end
+      assert(quiet > 0)
+      local out = {}
+      for k, n in pairs(count) do out[#out + 1] = '"' .. k .. '":' .. n end
+      for k in pairs(on) do out[#out + 1] = '"' .. k .. '":-1' end
+      local all = {}
+      for _, k in ipairs(sound.clips()) do all[#all + 1] = '"' .. k .. '"' end
+      return '{"all":[' .. table.concat(all, ",") .. '],"heard":{' .. table.concat(out, ",") .. "}}"`
+    )
+  );
+  const total = name =>
+    Object.entries(heard.heard).reduce((n, [k, v]) => n + (k.startsWith('tank/' + name) ? v : 0), 0);
+  // Tanks i = 1 to 6 are 1.3 s apart, so of two runs' events the last tanks' last ones may fall past the end.
+  const about = (name, n) =>
+    assert.ok(total(name) <= n && total(name) >= n - 6, `${name} heard ${total(name)} times, not ${n}`);
+  about('tank-cannon', 6 * 2 * 3);
+  about('tank-hit', 6 * 2 * 2);
+  about('tank-shell-burst', 6 * 2 * 3);
+  about('tank-destroyed', 6 * 2);
+  about('tank-hatch-open', 6 * 2 * 3);
+  assert.ok(total('tank-tread-squeal') > 20);
+  assert.ok(
+    Object.values(heard.heard).filter(v => v === -1).length === 5,
+    'both engines, idle and moving; tracks'
+  );
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(__dirname, '../../Assets/audio/combat-sfx-manifest.json'), 'utf8')
+  );
+  const declared = Object.values(manifest.groups.vehicles).flatMap(c => c.files);
+  assert.deepEqual(
+    heard.all.filter(k => k.startsWith('tank/')).sort(),
+    declared.map(f => f.replace('vehicles/', 'tank/')).sort(),
+    'the clips played are the clips declared'
+  );
+  console.log(`Tanks: ${declared.length} clips, each event heard once, engines stop with the tank`);
+
+  // 8. Only pictures and sounds: no tank module can reach the battle (what the client sends it is made in live.script's tick,
   // which knows nothing of them), and BRAID's modules know nothing of tanks.
-  for (const f of ['tanks.lua', 'tank_crew.lua', 'tank_range.lua'])
+  for (const f of ['tanks.lua', 'tank_crew.lua', 'tank_range.lua', 'tank_sound.lua'])
     assert.doesNotMatch(read(f), /braid_sim|html5|submit|math\.random/, f);
   const live = read('live.script'),
     tick = live.slice(

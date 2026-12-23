@@ -145,6 +145,19 @@ async function pack(write, scale = 0.5) {
       g.drawImage(c.image, ...c.r, c.x, c.y, c.w, c.h);
       frames[c.name][c.i] = [c.x, c.y, c.w, c.h];
     }
+    // Each main gun's muzzle: the middle of the barrel's top rows, from the turret's ring.
+    for (const t of tanks.filter(t => t.side === side)) {
+      const { rect, pivot } = armor[t.name].parts.turret,
+        c = createCanvas(rect[2], 8),
+        q = c.getContext('2d');
+      q.drawImage(parts, rect[0], rect[1], rect[2], 8, 0, 0, rect[2], 8);
+      const xs = [];
+      q.getImageData(0, 0, rect[2], 8).data.forEach((v, i) => {
+        if (i % 4 === 3 && v > 128) xs.push(((i - 3) / 4) % rect[2]);
+      });
+      if (!xs.length) throw Error(t.name + ': no barrel at the top of its turret');
+      t.muzzle = [xs.reduce((a, b) => a + b + 0.5, 0) / xs.length - pivot[0], pivot[1]];
+    }
     write(`data/tanks-${side}.png`, out.toBuffer('image/png'));
     sheets[side] = { png: `/data/tanks-${side}.png`, width: WIDTH, height, frames };
   }

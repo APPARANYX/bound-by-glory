@@ -5,6 +5,7 @@ local s = require "state"
 local actors = require "actors"
 local tanks = require "tanks"
 local range = require "tank_range"
+local tank_sound = require "tank_sound"
 local ground = require "ground"
 local fxl = require "fx"
 local water = require "water"
@@ -217,6 +218,8 @@ local function set_tanks(self, view)
     if view == "off" or not spot then
         tanks.reset()
         range.stop()
+        if s.tanks_heard then snd.tanks({}, {}) end
+        s.tanks_heard = false
         return
     end
     if not range.on then range.start(tanks.names(), spot, s.frame.time) end
@@ -423,7 +426,7 @@ function init(self)
     for i = 1, 6 do stalks[i] = msg.url("fxc" .. i .. "#mesh") end
     crops.init(stalks, msg.url("fxcg#mesh"), msg.url("fxcd#mesh"))
     -- The Lab's sound (listen.lua), streamed from the site; O turns it off and on (braid.sound=0: off).
-    snd.init(msg.url("#sounds"))
+    snd.init(msg.url("#sounds"), msg.url("#loops"))
     s.sound_on = s.flag("sound", true) and sys.get_config_string("braid.smoke", "0") ~= "1"
     -- braid.scenario / braid.seed (in a browser ?scenario= &seed=): another of the Lab's battles at the start.
     local start = {}
@@ -1045,6 +1048,25 @@ local function draw(self, alpha)
     if states then
         t0 = perf.now()
         tanks.draw(states, now)
+        -- Heard from where the battle is (tick): him in the player view, else the screen's centre.
+        local L = s.listener
+        if s.sound_on and L then
+            if not s.tanks_heard then
+                snd.want(tank_sound.clips())
+                tank_sound.reset()
+                s.tanks_heard = true
+            end
+            local him = px and EARS_ON_HIM
+            local plays, loops = tank_sound.step(states, now, function(id) return tanks.crew(id).phase end, tanks.spec,
+                {x = him and px or L.x, z = him and pz or L.z, alt = him and 1.7 or L.alt, rot = s.camrot})
+            -- (Paused, or in the menu, the battle's clock stands: silence.)
+            local still = s.paused or s.menu or s.frame.ended
+            if plays then snd.tanks(plays, still and {} or loops) elseif still and not s.tanks_still then snd.tanks({}, {}) end
+            s.tanks_still = still
+        elseif s.tanks_heard then
+            snd.tanks({}, {})
+            s.tanks_heard = false
+        end
         perf.add("tanks", t0)
     end
     go.set_scale(vmath.vector3(s.zoom, s.zoom, 1))

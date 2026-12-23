@@ -61,7 +61,7 @@ game_binding = /controls.input_bindingc
             'ESC',
             'O',
             'T'
-          ].concat(['LBRACKET', 'RBRACKET'], [...'0123456789'])
+          ].concat(['LBRACKET', 'RBRACKET'], [...'0123456789JKL'])
         : [])
     ]
       .map(k => `key_trigger { input: KEY_${k} action: "${k}" }`)
@@ -473,6 +473,11 @@ function liveScene(write, world) {
         )
         .join('')
   );
+  // The same, looping: a tank's engine and tracks (tank_sound.lua).
+  write(
+    'loop.go',
+    `embedded_components { id: "sound" type: "sound" data: ${quote('sound: "/silence.wav"\nlooping: 1\ngroup: "master"\n')} }\n`
+  );
   write('flash.go', sprite('/flash.atlas'));
   write('roof.go', sprite('/blank.atlas', '/fx/roof.material'));
   write(
@@ -485,6 +490,7 @@ function liveScene(write, world) {
       `embedded_components { id: "tiles" type: "factory" data: ${quote('prototype: "/man.go"\n')} }\n` +
       // The battle's sound (listen.lua): a voice each, up to audio.js's 48 at once.
       `embedded_components { id: "sounds" type: "factory" data: ${quote('prototype: "/sound.go"\n')} }\n` +
+      `embedded_components { id: "loops" type: "factory" data: ${quote('prototype: "/loop.go"\n')} }\n` +
       // ... and the tops over the men (the 'tops' layer and the roofs).
       `embedded_components { id: "tops" type: "factory" data: ${quote('prototype: "/roof.go"\n')} }\n` +
       // The fog shade's triangles (filled each frame by view.script) and the screen pass's quad.

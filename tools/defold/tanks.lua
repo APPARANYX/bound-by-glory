@@ -5,7 +5,8 @@
 -- A tank's state, each frame (headings as BRAID's: radians clockwise from north):
 --   id, kind (tanks.json's name: "Tiger I"), x, z (metres, its turret ring's centre), heading, turret (its heading
 --   in the world), left, right (metres each track has run, forward positive), roof (true / false: with or without
---   its roof gun; nil: as commander.json has it), crew (tank_crew.lua's want, with look and aim as headings)
+--   its roof gun; nil: as commander.json has it), crew (tank_crew.lua's want, with look and aim as headings),
+--   cannon (rounds its main gun has fired so far: a count), wreck (true: burnt out, nobody in it)
 -- A tank left out of the list is gone, and its commander's state with it.
 local s = require "state"
 local crew = require "tank_crew"
@@ -19,7 +20,8 @@ local last -- the battle time last drawn
 
 -- Over the living men (actors.lua: to .13), under their muzzle flashes (.15) and the tops.
 local Z0, Z_ROOM, Z_MOST = .131, .016, .0016
-local ORDER = {left = 1, right = 1, hull = 2, turret = 3, hatch = 4, pool = 5, crew = 6, roof = 7, flash = 8}
+local ORDER = {left = 1, right = 1, hull = 2, turret = 3, hatch = 4, pool = 5, crew = 6, roof = 7, flash = 8, blast = 9}
+local BLAST, BLAST_M = .07, {light = .9, medium = 1.5, heavy = 2.1} -- a main gun's flash: s, and metres long
 local SHADOW_Z = .071 -- with the men's shadows
 local PARK = 7 -- source px the parked gun's grip stands off the hatch's rim
 
@@ -52,7 +54,7 @@ end
 
 -- Where a tank's pictures go: {part, anim, frame, x, y (metres from its ring's centre, y north), angle
 -- (anticlockwise), w, h (metres)}, from the bottom up. hull, turret: anticlockwise headings; pose: tank_crew's.
-function M.layout(t, state, hull, turret, pose, roofed)
+function M.layout(t, state, hull, turret, pose, roofed, blast)
     local out = {}
     local m = 1 / t.metre
     local function put(part, anim, frame, x, y, angle, w, h)
@@ -89,6 +91,10 @@ function M.layout(t, state, hull, turret, pose, roofed)
             local fx, fy = rotate(r.muzzle[1], r.muzzle[2], angle)
             put("flash", nil, 0, gx + fx, gy + fy, angle, 0, 0)
         end
+    end
+    if blast then
+        local x, y = rotate(t.muzzle[1], t.muzzle[2], turret)
+        put("blast", nil, 0, x, y, turret, 0, 0)
     end
     return out
 end
@@ -143,8 +149,8 @@ local function place(a, atlas, q, x, y, z)
     if q.anim then
         local f = atlas.frames[q.anim][q.frame + 1]
         go.set_scale(vmath.vector3(q.w * s.ppm / f[3], q.h * s.ppm / f[4], 1), a.id)
-    else -- the men's muzzle flash (actors.lua: 8 x 32 px, its foot at the muzzle)
-        go.set_scale(vmath.vector3(.14 * s.ppm / 8, .42 * s.ppm / 32, 1), a.id)
+    else -- the men's muzzle flash (actors.lua: 8 x 32 px, its foot at the muzzle), a main gun's larger
+        go.set_scale(vmath.vector3(q.long / 3 * s.ppm / 8, q.long * s.ppm / 32, 1), a.id)
     end
 end
 
@@ -162,6 +168,7 @@ end
 -- What a commander's state is now (checks).
 function M.crew(id) return shown[id] and shown[id].crew end
 
+local WHITE, CHAR = vmath and vmath.vector4(1, 1, 1, 1), vmath and vmath.vector4(.2, .18, .17, 1)
 local INK = vmath and vmath.vector4(8 / 255, 13 / 255, 8 / 255, .4)
 local SHADOW = {left = true, right = true, hull = true, turret = true}
 
@@ -187,28 +194,42 @@ function M.draw(list, now)
                 shown[state.id] = e
             end
             local atlas = atlas_of(t.side)
-            local roofed = M.has_roof(t, state)
+            local roofed = M.has_roof(t, state) and not state.wreck
+            -- Burnt out: whoever was in it is gone, and his state with him.
+            if state.wreck then e.crew = crew.new(data) end
+            if e.cannon and (state.cannon or 0) > e.cannon and not state.wreck then e.blast = 0
+            elseif e.blast then
+                e.blast = e.blast + dt
+                if e.blast >= BLAST then e.blast = nil end
+            end
+            e.cannon = state.cannon or 0
             -- BRAID's headings are clockwise, Defold's angles anticlockwise: turned round here, once.
             local hull, turret = -state.heading, -state.turret
             local w = {}
             for k, v in pairs(state.crew) do w[k] = v end
             w.look, w.aim, w.turret, w.roof = -(w.look or state.turret), -(w.aim or state.turret), turret, roofed
-            crew.step(e.crew, dt, w)
+            if not state.wreck then crew.step(e.crew, dt, w) end
             local x0, y0 = state.x * s.ppm - 512, state.z * s.ppm - 512
             -- Toward the low sun on the screen, as the men's (actors.lua SH).
             local d = .42 * s.ppm
             local sx, sy = rotate(.8 * d, -d, -s.camrot)
             local used = {}
-            for _, q in ipairs(M.layout(t, state, hull, turret, crew.pose(e.crew), roofed)) do
+            for _, q in ipairs(M.layout(t, state, hull, turret, crew.pose(e.crew), roofed, e.blast)) do
                 local x, y = x0 + q.x * s.ppm, y0 + q.y * s.ppm
-                local a = e.sprites[q.part] or sprite_go(q.part == "flash" and flash_url or factory_url)
+                local a = e.sprites[q.part] or sprite_go(q.anim and factory_url or flash_url)
                 e.sprites[q.part], used[q.part] = a, true
-                if q.part == "flash" then
-                    local ux, uy = rotate(0, .21 * s.ppm, q.angle)
+                if not q.anim then
+                    q.long = q.part == "blast" and BLAST_M[t.class] or .42
+                    local ux, uy = rotate(0, q.long / 2 * s.ppm, q.angle)
                     x, y = x + ux, y + uy
                 end
-                place(a, atlas, q, x, y, Z0 + (i - 1) * room + ORDER[q.part] * room / 9)
+                place(a, atlas, q, x, y, Z0 + (i - 1) * room + ORDER[q.part] * room / 10)
                 show(a, true)
+                local tint = state.wreck and CHAR or WHITE
+                if q.anim and (a.tint or WHITE) ~= tint then
+                    go.set(a.url, "tint", tint)
+                    a.tint = tint
+                end
                 if SHADOW[q.part] then
                     local name = q.part .. " shadow"
                     local b = e.sprites[name]

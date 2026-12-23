@@ -3,15 +3,19 @@
 -- They are pictures: nobody in the battle sees, hits or walks round them, and nothing here is told to it.
 --
 -- By itself (each tank a little after the last): buttoned up, up and scanning, binoculars, the roof gun with
--- bursts, take cover from it, a rise broken off, up again, binoculars, hit there, and a new commander; the roof
--- guns as each tank has them, then on all, then on none. The keys (KEYS) take over; 0 gives it back.
+-- bursts, take cover from it, a rise broken off, up again, binoculars, hit there; the tank blows up, and stands anew
+-- with a new commander; the roof guns as each tank has them, then on all, then on none. Its main gun fires at open
+-- ground, and shells strike its armor (tank_sound.lua). The keys (KEYS) take over; 0 gives it back.
 local M = {on = false}
 
 M.KEYS = {["1"] = "exposed", ["2"] = "observe", ["3"] = "gun", ["4"] = "fire", ["5"] = "down", ["6"] = "crew",
-    ["7"] = "roofs", ["8"] = "drive", ["9"] = "close", ["0"] = "auto"}
-M.HELP = "TANKS  1 up/cover  2 binoculars  3 roof gun  4 fire  5 hit  6 replace  7 guns  8 drive  9 closer  0 auto"
+    ["7"] = "roofs", ["8"] = "drive", ["9"] = "close", ["0"] = "auto",
+    ["J"] = "strike", ["K"] = "cannon", ["L"] = "wreck"}
+M.HELP = "TANKS  1 up/cover  2 binoculars  3 roof gun  4 fire  5 hit  6 replace  7 guns  8 drive  9 closer  0 auto  J strike  K cannon  L destroy"
 local ROOFS = {"own", "on", "off"}
-local PERIOD, STAGGER = 44, 1.3
+local PERIOD, STAGGER = 48, 1.3
+local CANNON, STRIKES, DEATH = {6.5, 12, 31}, {10.5, 34}, 42 -- s into its run
+local FLIGHT, RANGE = .12, 60 -- its shell: s, metres to where it bursts
 local RATE = 8 -- rounds a second
 local ACROSS, DOWN = 9, 13 -- metres between them
 
@@ -20,6 +24,7 @@ function M.start(names, spot, now)
     M.t0, M.last = now, now
     M.auto, M.drive, M.roofs, M.exposed, M.role, M.down, M.crew = true, true, 1, false, "scan", false, 1
     M.firing, M.shots = false, {}
+    M.cannon, M.strikes, M.wreck, M.shells = 0, 0, false, {}
     M.names, M.spot = names, spot
     M.driven = 0
 end
@@ -48,7 +53,7 @@ function M.key(name, pressed)
         if not pressed then return nil end
     elseif not pressed then return nil end
     if k == "auto" then
-        M.auto, M.drive, M.t0, M.crew = true, true, M.last, M.crew + 1000
+        M.auto, M.drive, M.t0, M.crew, M.wreck = true, true, M.last, M.crew + 1000, false
         return "Tanks: by themselves"
     end
     if k == "drive" then
@@ -71,8 +76,14 @@ function M.key(name, pressed)
         M.down = true
         return "Commanders hit"
     elseif k == "crew" then
-        M.crew, M.down, M.exposed, M.role = M.crew + 1, false, false, "scan"
+        M.crew, M.down, M.exposed, M.role, M.wreck = M.crew + 1, false, false, "scan", false
         return "New commanders"
+    elseif k == "cannon" then M.cannon = M.cannon + 1
+    elseif k == "strike" then M.strikes = M.strikes + 1
+    elseif k == "wreck" then
+        M.wreck = not M.wreck
+        if not M.wreck then M.crew, M.down, M.exposed = M.crew + 1, false, false end
+        return M.wreck and "Tanks destroyed" or "Tanks stand again"
     end
 end
 
@@ -101,6 +112,12 @@ function M.path(d, g)
     return math.sin(heading) * run, math.cos(heading) * run, heading, run + heading * g, run - heading * g
 end
 
+local function passed(times, c)
+    local n = 0
+    for _, t in ipairs(times) do if c >= t then n = n + 1 end end
+    return n
+end
+
 -- The tanks' states at battle time `now`.
 function M.states(now, spec)
     local dt = math.max(0, now - M.last)
@@ -124,10 +141,26 @@ function M.states(now, spec)
         local turret = -.9 * heading + .5 * math.sin(M.driven * .4 + i)
         local fires = role == "gun" and firing and not down
         M.shots[i] = (M.shots[i] or 0) + (fires and dt * RATE or 0)
+        -- What it has fired and been struck by so far, and whether it is burnt out.
+        local cannon, strikes, wreck = M.cannon, M.strikes, M.wreck
+        if M.auto then
+            local c = math.max(0, run) % PERIOD
+            cannon, strikes = lap * #CANNON + passed(CANNON, c), lap * #STRIKES + passed(STRIKES, c)
+            wreck = c >= DEATH
+        end
+        local shell = M.shells[i] or {n = 0, fired = cannon}
+        M.shells[i] = shell
+        if cannon > shell.fired and not wreck then
+            shell.due, shell.x, shell.z = now + FLIGHT, M.spot[1] + col * ACROSS + math.sin(turret) * RANGE,
+                M.spot[2] + row * DOWN + math.cos(turret) * RANGE
+        end
+        shell.fired = cannon
+        if shell.due and now >= shell.due then shell.n, shell.due = shell.n + 1, nil end
         local roof
         if ROOFS[roofs] ~= "own" then roof = ROOFS[roofs] == "on" end
         out[i] = {id = "range" .. i, kind = name, x = M.spot[1] + col * ACROSS + x, z = M.spot[2] + row * DOWN + z,
             heading = heading, turret = turret, left = left, right = right, roof = roof,
+            cannon = cannon, strikes = strikes, wreck = wreck, burst = {n = shell.n, x = shell.x, z = shell.z},
             crew = {crew = id, exposed = exposed or false, role = role, down = down or false, bleeding = down or false,
                 look = .9 * math.sin(now * .35 + i * 2), aim = .7 * math.sin(now * .5 + i), shots = math.floor(M.shots[i])}}
     end

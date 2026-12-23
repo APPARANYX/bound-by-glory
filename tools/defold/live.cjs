@@ -357,6 +357,7 @@ function install(write, tmp, world, q, packed) {
     'tanks.lua',
     'tank_crew.lua',
     'tank_range.lua',
+    'tank_sound.lua',
     'ground.lua',
     'fx.lua',
     'water.lua',

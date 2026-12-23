@@ -9,6 +9,9 @@ local M = {}
 
 -- The site's clips (lab.js's audio.js defaultBase: the deployed site's Assets/audio/).
 M.BASE = "https://test.ivandpopov.com/bound-by-glory/Assets/audio/"
+-- The tanks' clips (tank_sound.lua): beside the game's own page in the site's builds of it (braid-defold-web.yml);
+-- a native build takes them from the site (braid.tankAudio=URL: from elsewhere, for checks).
+M.TANKS = "https://test.ivandpopov.com/bound-by-glory/defold/experiment-braid-solid-world/tank-audio/"
 local POOL, FETCHING = 48, 8 -- audio.js MAX_ACTIVE; clips downloaded at once
 
 local manifest_state = nil -- nil, "asking", "ready" or "failed"
@@ -17,13 +20,22 @@ local clips = {} -- "audio/<path>.mp3" -> {res = sound resource} | "asking" | "b
 local queue, fetching = {}, 0
 local loaded, ended = {}, {}
 local voices, free = {}, {}
-local factory_url
+local factory_url, loop_url
+local looping, tank_id = {}, 0 -- the tanks' loops by key (natively); their one-shots count down from 0
 local made = 0
 
 local page = false -- the page's Web Audio plays (page-sound.js)
 
-function M.init(url)
-    factory_url = url
+local function address(name)
+    local tank = name:match("^tank/(.+)")
+    return tank and M.TANKS .. tank or M.BASE .. name:gsub("^audio/", "")
+end
+
+function M.init(url, loops)
+    factory_url, loop_url = url, loops
+    local tanks = s.option("tankAudio")
+    if tanks ~= "" and not html5 then M.TANKS = tanks
+    elseif html5 then M.TANKS = html5.run("new URL('tank-audio/', location.href).href") end
     local filter, limit = s.flag("soundFilter", true), s.flag("soundLimit", true)
     if html5 and (filter or limit) then
         local player = sys.load_resource("/data/page-sound.js")
@@ -60,13 +72,13 @@ local function pump()
         local name = table.remove(queue, 1)
         fetching = fetching + 1
         html5.run(("window.__braidSound.load(%s,%s);void 0"):format(json.encode(name),
-            json.encode(M.BASE .. name:gsub("^audio/", ""))))
+            json.encode(address(name))))
     end
     while fetching < FETCHING and #queue > 0 do
         local name = table.remove(queue, 1)
         fetching = fetching + 1
         -- audio.js names the .mp3; the site keeps an Ogg Opus twin of every clip (manifest opusTwins).
-        local url = M.BASE .. name:gsub("^audio/", ""):gsub("%.mp3$", ".ogg")
+        local url = address(name):gsub("%.mp3$", ".ogg")
         http.request(url, "GET", function(_, _, r)
             fetching = fetching - 1
             local ok = false
@@ -146,6 +158,55 @@ function M.output(out)
     pump()
     play(out.play)
     M.status = out.status
+end
+
+-- The tanks (tank_sound.lua): clips to have ready; then what starts now and what runs on, every time it is asked.
+function M.want(names)
+    for _, name in ipairs(names) do
+        if clips[name] == nil then
+            clips[name] = "asking"
+            queue[#queue + 1] = name
+        end
+    end
+    pump()
+end
+function M.tanks(plays, loops)
+    if page then page_events() end
+    for _, p in ipairs(plays) do
+        -- Ids of their own: audio.js, told that one ended, knows none below 0.
+        tank_id = tank_id - 1
+        table.insert(p, 1, tank_id)
+    end
+    play(plays)
+    if page then
+        html5.run("window.__braidSound.loops(" .. (#loops > 0 and json.encode(loops) or "[]") .. ");void 0")
+        return
+    end
+    local on = {}
+    for _, l in ipairs(loops) do
+        local key, c = l[1], clips[l[2]]
+        if type(c) == "table" then
+            on[key] = true
+            local v = looping[key]
+            if not v then
+                local id = factory.create(loop_url)
+                v = {id = id, url = msg.url(nil, id, "sound")}
+                looping[key] = v
+                go.set(v.url, "sound", c.res)
+                sound.play(v.url)
+            end
+            go.set(v.url, "gain", math.min(1, l[3]))
+            go.set(v.url, "pan", l[4])
+            go.set(v.url, "speed", l[5])
+        end
+    end
+    for key, v in pairs(looping) do
+        if not on[key] then
+            sound.stop(v.url)
+            go.delete(v.id)
+            looping[key] = nil
+        end
+    end
 end
 
 -- A new battle: the manifest goes to its bundle again (the clips stay fetched, and are handed over as it
