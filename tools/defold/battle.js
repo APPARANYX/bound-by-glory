@@ -10,7 +10,10 @@ function startBattle(options) {
     ctl = createPlayer(b);
   let revision = -1,
     blasts = -1,
-    lastInside = null;
+    lastInside = null,
+    profileSections = null,
+    lastSections = null,
+    cleanPacket = false;
   const indexOf = new Map(units.map((u, i) => [u, i + 1]));
   /* lab.js fogMemory (live.cjs labMemory: the Lab's own functions): the played man's memory this tick (mem,
      null in the map view) and what he remembers but cannot see now (memList: the dead and the men down where
@@ -60,6 +63,9 @@ function startBattle(options) {
     if (rt.player < 0) return null;
     const m = b.bodies[rt.ext[rt.player]];
     return m && m.alive && !m.downed ? m : null;
+  }
+  function stateOf(u) {
+    return u.alive ? (u.downed ? 1 : 2) : 0;
   }
   function sees(m, x, z, stance) {
     const d = Math.hypot(x - m.x, z - m.z);
@@ -122,6 +128,23 @@ function startBattle(options) {
     STANCE = { stand: 0, crouch: 1, prone: 2 };
   const GHOST_KEY = 100000,
     STALE_KEY = 200000;
+  /* Packet v2 reuses full render-pose objects without changing their fields. The public presentation helper keeps
+     its fresh-copy default for the Lab; only this negotiated adapter path supplies scratch objects. */
+  const poseScratch = new Map(),
+    lyingScratch = new Map();
+  function renderPose(body, alpha) {
+    if (!cleanPacket) return BraidPresentation.pose(body, alpha);
+    let out = poseScratch.get(body);
+    if (!out) poseScratch.set(body, (out = {}));
+    return BraidPresentation.pose(body, alpha, out, alpha === 0);
+  }
+  function copyScratch(source, key, clean) {
+    let out = lyingScratch.get(key);
+    if (!out) lyingScratch.set(key, (out = {}));
+    if (clean)
+      for (const name in out) if (!Object.prototype.hasOwnProperty.call(source, name)) delete out[name];
+    return Object.assign(out, source);
+  }
   function draw(entry, fr, corpse, out, alpha = 1, shadow = 1) {
     if (!fr) return out.push(entry.concat([0, 0, 0, 1, 0, 0, 0, -1, null, null, alpha, shadow]));
     const root = fr.root || [0, 0],
@@ -145,9 +168,10 @@ function startBattle(options) {
   }
   /* The Lab draws a man down (or dragged) with its procedural figure, which has no baked sheet: here he lies
      as his own baked prone idle, still, at the size and facing atlas.js gives a prone man. */
-  function lyingFrame(ps) {
+  function lyingFrame(ps, key, alpha) {
+    const at = cleanPacket ? copyScratch(ps, key, alpha === 0) : Object.assign({}, ps);
     return BraidAtlas.frame(
-      Object.assign({}, ps, {
+      Object.assign(at, {
         downed: false,
         dragging: false,
         stance: 'prone',
@@ -192,6 +216,7 @@ function startBattle(options) {
     return a / 2;
   }
   function fogShade(m, ex, ez, reach) {
+    const profileAt = profileSections ? Date.now() : 0;
     // lab.js: out past the screen's far corner (reach, metres, from the game) by 40 m.
     const FOG_FAR = reach + 40;
     const rev = b.terrain.damage ? b.terrain.damage.revision : 0;
@@ -243,7 +268,9 @@ function startBattle(options) {
     if (h && (h.type === 'foxhole' || h.type === 'crater') && m.stance === 'prone') d = [1, h.x, h.z, h.r];
     if (h && h.type === 'trench' && (m.stance === 'prone' || m.stance === 'crouch'))
       d = [2, h.x, h.z, h.w, h.x2, h.z2];
-    return { v, p, t, d };
+    const out = { v, p, t, d };
+    if (profileSections) profileSections.fog += Date.now() - profileAt;
+    return out;
   }
   /* One render moment: the draw list (m) and, while he is played, the camera on him (c: x, z, his drawn
      facing, which points up the screen, and his heading, where his focus cone points). */
@@ -260,7 +287,7 @@ function startBattle(options) {
       memList.forEach((r, k) => {
         const n = k >= memList.length - stale ? STALE_KEY + k : indexOf.get(b.bodies[r.id]);
         if (!r.alive) draw([n, 0, r.x, r.z], BraidAtlas.corpse(r, r.seenT), true, out, MEM.MEM_ALPHA, 0);
-        else draw([n, 1, r.x, r.z], lyingFrame(r), false, out, MEM.MEM_ALPHA, 0);
+        else draw([n, 1, r.x, r.z], lyingFrame(r, r, alpha), false, out, MEM.MEM_ALPHA, 0);
       });
     }
     for (const i of b.order) {
@@ -269,10 +296,10 @@ function startBattle(options) {
       const n = indexOf.get(u);
       if (!u.alive) draw([n, 0, u.x, u.z], BraidAtlas.corpse(u, b.time), true, out);
       else {
-        const ps = BraidPresentation.pose(u, alpha);
+        const ps = renderPose(u, alpha);
         fxArt.holeLook(u, ps); // lab.js holeLook: low in a foxhole or crater, climbing in or out
         const lying = u.downed || u.dragging,
-          fr = lying ? lyingFrame(ps) : BraidAtlas.frame(ps, b.time);
+          fr = lying ? lyingFrame(ps, u, alpha) : BraidAtlas.frame(ps, b.time);
         if (fr && !(ps.flash > 0)) fr.muzzle = null;
         // fogMemory: an enemy he is still making out: the warp, and the man firming up in it (his shadow
         // casts as much as shows).
@@ -290,7 +317,7 @@ function startBattle(options) {
     blastWarps(alpha, m, warps);
     let c = null;
     if (m) {
-      const ps = BraidPresentation.pose(m, alpha);
+      const ps = renderPose(m, alpha);
       c = [ps.x, ps.z, !m.moving && ps.aimHeading != null ? ps.aimHeading : ps.heading || 0, ps.heading || 0];
     }
     let f = null;
@@ -514,6 +541,10 @@ function startBattle(options) {
   }
 
   function frame(input) {
+    cleanPacket = input.packet === 2;
+    const measured = input.perf ? { core: 0, views: 0, fog: 0, fx: 0 } : null,
+      frameAt = measured ? Date.now() : 0;
+    profileSections = measured;
     const fresh = joined();
     const m = viewer(),
       played = rt.player >= 0 ? b.bodies[rt.ext[rt.player]] : null;
@@ -537,14 +568,17 @@ function startBattle(options) {
       stale = memList.length - recalled;
     }
     const damage = b.terrain.damage;
-    const effects = [];
-    for (const e of b.effects) {
-      if (m && !seesEffect(m, e)) continue;
-      if (e.kind === 'shot') effects.push([1, e.x, e.z, e.tx, e.tz]);
-      if (e.kind === 'explosion') effects.push([2, e.x, e.z, e.life, e.r]);
+    let effects = null;
+    if (!cleanPacket) {
+      effects = [];
+      for (const e of b.effects) {
+        if (m && !seesEffect(m, e)) continue;
+        if (e.kind === 'shot') effects.push([1, e.x, e.z, e.tx, e.tz]);
+        if (e.kind === 'explosion') effects.push([2, e.x, e.z, e.life, e.r]);
+      }
+      for (const g of b.grenades) effects.push([3, g.x, g.z, g.h]);
+      for (const s of b.smokes) effects.push([4, s.x, s.z, s.r, s.life]);
     }
-    for (const g of b.grenades) effects.push([3, g.x, g.z, g.h]);
-    for (const s of b.smokes) effects.push([4, s.x, s.z, s.r, s.life]);
     const data = {
       time: b.time,
       ended: b.ended,
@@ -555,29 +589,39 @@ function startBattle(options) {
       thrown: b.stats.grenadesThrown,
       explosions: b.stats.explosions,
       revision: damage.revision,
-      effects,
-      objectives: b.objectives.map(o => [o.id, o.x, o.z, o.owner]),
       men: units.map(u =>
         !known || known.has(u)
-          ? [
-              u.x,
-              u.z,
-              u.heading,
-              u.stance,
-              u.moving ? u.gait || 'walk' : '',
-              u.travel || 0,
-              u.alive ? (u.downed ? 1 : 2) : 0,
-              u.reload > 0,
-              u.flash > 0,
-              u.hp,
-              u.ammo
-            ]
+          ? cleanPacket
+            ? [u.x, u.z, stateOf(u)]
+            : [
+                u.x,
+                u.z,
+                u.heading,
+                u.stance,
+                u.moving ? u.gait || 'walk' : '',
+                u.travel || 0,
+                stateOf(u),
+                u.reload > 0,
+                u.flash > 0,
+                u.hp,
+                u.ammo
+              ]
           : false
       )
     };
+    // Packet v1 remains available to probes and other consumers. The game explicitly negotiates v2 because it
+    // renders these semantics through fx/line/pv and never reads these duplicate top-level records.
+    if (!cleanPacket) {
+      data.effects = effects;
+      data.objectives = b.objectives.map(o => [o.id, o.x, o.z, o.owner]);
+    }
     if (fresh.length) data.joined = fresh;
     // The effects for the game's view (input.view: its centre, scale, turn and screen), as the Lab draws them.
-    if (input && input.view) data.fx = fxArt.frame(input.view, known, u => indexOf.get(u));
+    if (input && input.view) {
+      const at = measured ? Date.now() : 0;
+      data.fx = fxArt.frame(input.view, known, u => indexOf.get(u));
+      if (measured) measured.fx += Date.now() - at;
+    }
     /* lab.js map view (not his): forward posts (id, x, z, side, built, progress %) and each side's pool of
        men at its HQ (x, z, side, pool, seconds to the next squad or -1). */
     if (b.reinforce && !m) {
@@ -641,18 +685,19 @@ function startBattle(options) {
       const weapon = played.weapon || played.sidearm,
         pv = ctl.view(),
         st = ctl.state();
-      data.hud = {
-        id: played.id,
-        weapon: weapon ? weapon.label : 'Medic',
-        ammo: played.ammo || 0,
-        hp: played.hp,
-        grenades: rt.f.grenades[played.idx],
-        stamina: Math.round(100 * played.stamina),
-        stance: played.stance,
-        down: !played.alive ? 'dead' : played.downed ? 'down' : '',
-        ready: st && st.grenade ? 1 : 0,
-        elev: st && st.elev ? st.elev : 0
-      };
+      if (!cleanPacket)
+        data.hud = {
+          id: played.id,
+          weapon: weapon ? weapon.label : 'Medic',
+          ammo: played.ammo || 0,
+          hp: played.hp,
+          grenades: rt.f.grenades[played.idx],
+          stamina: Math.round(100 * played.stamina),
+          stance: played.stance,
+          down: !played.alive ? 'dead' : played.downed ? 'down' : '',
+          ready: st && st.grenade ? 1 : 0,
+          elev: st && st.elev ? st.elev : 0
+        };
       // The player view: how far it reaches and the steady looks (lab.js playerCamera), the grenade's mark.
       if (pv)
         data.pv = {
@@ -680,6 +725,8 @@ function startBattle(options) {
     // The Lab's sound (audio.js on sound.js's host): input.sound {at, on, manifest, loaded, ended, x, z, alt}.
     if (input.sound) data.sound = hear(input.sound, input.sound.onHim ? m : null);
     if (input.views > 0) {
+      const viewsAt = measured ? Date.now() : 0,
+        fogBefore = measured ? measured.fog : 0;
       data.views = [];
       /* The fog shade (input.fog: how far the screen reaches from his eye, metres) at every moment
          (input.fogEach: lab.js draws it from his eye every frame), each only when it changed; else at the
@@ -695,7 +742,13 @@ function startBattle(options) {
             !input.fogEach && input.fogReuse && k === input.views && data.views[input.views / 2]
           )
         );
+      if (measured) measured.views += Date.now() - viewsAt - (measured.fog - fogBefore);
     }
+    if (measured) {
+      measured.core = Math.max(0, Date.now() - frameAt - measured.views - measured.fog - measured.fx);
+      lastSections = measured;
+    } else lastSections = null;
+    profileSections = null;
     return data;
   }
   /* The ground, painted by the Lab's own painter (terrain-art.js tiles(): its overview and paintTile),
@@ -1076,6 +1129,69 @@ function startBattle(options) {
     g.lineWidth = 1.5;
     g.strokeRect(-hw, -hd, hw * 2, hd * 2);
   }
+  function utf8Bytes(text) {
+    let bytes = 0;
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i);
+      if (c < 0x80) bytes++;
+      else if (c < 0x800) bytes += 2;
+      else if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length) {
+        bytes += 4;
+        i++;
+      } else bytes += 3;
+    }
+    return bytes;
+  }
+  function serializeObject(value, field) {
+    const parts = [];
+    for (const key of Object.keys(value)) {
+      const encoded = JSON.stringify(value[key]);
+      if (encoded === undefined) continue;
+      if (field) field(key, encoded);
+      parts.push(JSON.stringify(key) + ':' + encoded);
+    }
+    return '{' + parts.join(',') + '}';
+  }
+  /* Serialize once while retaining the already encoded strings for the four large sections. This avoids a second
+     stringify of a 400+ KB metropolitan packet merely to attribute it. The byte scan below is timed separately. */
+  function profiledJson(data) {
+    const fields = [],
+      actors = [],
+      fog = [];
+    let fx = null,
+      men = null;
+    for (const key of Object.keys(data)) {
+      let encoded;
+      if (key === 'views')
+        encoded =
+          '[' +
+          data.views
+            .map(v =>
+              serializeObject(v, (name, text) => {
+                if (name === 'm') actors.push(text);
+                if (name === 'f') fog.push(text);
+              })
+            )
+            .join(',') +
+          ']';
+      else encoded = JSON.stringify(data[key]);
+      if (encoded === undefined) continue;
+      if (key === 'fx') fx = encoded;
+      if (key === 'men') men = encoded;
+      fields.push(JSON.stringify(key) + ':' + encoded);
+    }
+    return { text: '{' + fields.join(',') + '}', actors, fog, fx, men };
+  }
+  function sectionBytes(encoded) {
+    const sum = list => list.reduce((n, text) => n + utf8Bytes(text), 0),
+      actors = sum(encoded.actors),
+      fog = sum(encoded.fog),
+      fx = encoded.fx ? utf8Bytes(encoded.fx) : 0,
+      men = encoded.men ? utf8Bytes(encoded.men) : 0,
+      total = utf8Bytes(encoded.text),
+      other = Math.max(0, total - actors - fog - fx - men);
+    return [actors, fog, fx, men, other];
+  }
   function tick(json) {
     const input = JSON.parse(json),
       t0 = input.perf ? Date.now() : 0;
@@ -1115,11 +1231,27 @@ function startBattle(options) {
         }
       };
     if (!input.perf) return JSON.stringify(data);
-    /* ?perf=1 (perf.lua): this tick's own ms in its runtime: the step, its frame and views, and their text
-       (measured on the text without them, then added at its end). */
+    /* ?perf=1 (perf.lua): this tick's own ms in its runtime and exact packet value bytes. `ms` remains step,
+       frame/views and full JSON; `sec` is [bytes: actors, fog, fx, men, other], then generation ms for core,
+       non-fog views, fog and fx, plus the section profiler's own ms. The text measured excludes these fields. */
     const t2 = Date.now(),
-      text = JSON.stringify(data);
-    return text.slice(0, -1) + ',"ms":[' + (t1 - t0) + ',' + (t2 - t1) + ',' + (Date.now() - t2) + ']}';
+      encoded = profiledJson(data),
+      text = encoded.text,
+      t3 = Date.now(),
+      profileAt = Date.now(),
+      bytes = sectionBytes(encoded),
+      profileMs = Date.now() - profileAt,
+      made = lastSections || { core: 0, views: 0, fog: 0, fx: 0 };
+    return (
+      text.slice(0, -1) +
+      ',"ms":[' +
+      [t1 - t0, t2 - t1, t3 - t2].join(',') +
+      '],"sec":[' +
+      JSON.stringify(bytes) +
+      ',' +
+      JSON.stringify([made.core, made.views, made.fog, made.fx, profileMs]) +
+      ']}'
+    );
   }
   tick.paint = paint;
   tick.blobs = blobs;
