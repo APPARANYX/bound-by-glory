@@ -119,7 +119,18 @@ function frames(spec, ticks, request = {}) {
       turn: i % 11 === 0 ? 0.3 : 0
     };
     const f = JSON.parse(
-      tick(JSON.stringify({ pl, views: 6, fogReuse: true, fog: 110, fogEach: true, view: VIEW, ...request }))
+      tick(
+        JSON.stringify({
+          pl,
+          views: 6,
+          fogReuse: true,
+          fog: 110,
+          fogEach: true,
+          packet: 2,
+          view: VIEW,
+          ...request
+        })
+      )
     );
     f.fogs = M.resolve(f.views, before);
     before = f.fogs.last;
