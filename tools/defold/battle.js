@@ -238,7 +238,7 @@ function startBattle(options) {
   }
   /* One render moment: the draw list (m) and, while he is played, the camera on him (c: x, z, his drawn
      facing, which points up the screen, and his heading, where his focus cone points). */
-  function view(alpha, known, withFog) {
+  function view(alpha, known, withFog, mid) {
     const out = [],
       warps = [];
     if (mem) {
@@ -284,6 +284,10 @@ function startBattle(options) {
       const ps = BraidPresentation.pose(m, alpha);
       c = [ps.x, ps.z, !m.moving && ps.aimHeading != null ? ps.aimHeading : ps.heading || 0, ps.heading || 0];
     }
+    // Same frame, same viewer, stance, reach and terrain. Only the interpolated eye can differ.
+    // Never round the eye or carry a mask across ticks (doors, craters and stance can change).
+    if (m && withFog && mid && mid.f && c[0] === mid.c[0] && c[1] === mid.c[1])
+      return { m: out, c, f: 'mid', w: warps };
     return { m: out, c, f: m && withFog ? fogShade(m, c[0], c[1], withFog) : null, w: warps };
   }
   /* lab.js drawBeliefWarps (fogMemory, beliefWarp): each enemy he believes in but does not see now, as the
@@ -601,7 +605,12 @@ function startBattle(options) {
       // moments; the game draws the nearer one (lab.js draws it from his eye every frame).
       for (let k = 0; k <= input.views; k++)
         data.views.push(
-          view(k / input.views, known, (k === input.views || 2 * k === input.views) && input.fog)
+          view(
+            k / input.views,
+            known,
+            (k === input.views || 2 * k === input.views) && input.fog,
+            input.fogReuse && k === input.views && data.views[input.views / 2]
+          )
         );
     }
     return data;
