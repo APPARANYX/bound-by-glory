@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lab vs Defold phone test</title>
+<style>
+  body { margin: 0; background: #14170f; color: #e8e4d0; font: 16px/1.4 system-ui, sans-serif; text-align: center; }
+  #stage { width: 100vw; height: 100vw; max-width: 70vh; max-height: 70vh; margin: 0 auto; }
+  iframe { width: 100%; height: 100%; border: 0; pointer-events: none; }
+  button { font: inherit; font-weight: 600; padding: 14px 28px; margin: 12px; border: 0; border-radius: 8px; background: #d9a441; color: #14170f; }
+  pre { text-align: left; white-space: pre-wrap; padding: 0 16px; font-size: 13px; }
+</style>
+</head>
+<body>
+<h3>Lab vs Defold</h3>
+<p id="status">Takes a few minutes. Plug in, hold the phone upright, and leave this page open.</p>
+<button id="start">Start test</button>
+<button id="copy" hidden>Copy results</button>
+<div id="stage"></div>
+<pre id="out"></pre>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var FROM = Number(q.get('from') || 10), TO = Number(q.get('to') || 40); // battle seconds
+  var BASE = '/bound-by-glory', B = 'experiment-braid-solid-world', QUERY = '?scenario=meeting&seed=7';
+  var URLS = {
+    Lab: BASE + '/preview/' + B + '/braid/lab.html' + QUERY,
+    Defold: BASE + '/defold/' + B + '/index.html' + QUERY
+  };
+  var $ = function (id) { return document.getElementById(id); };
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+
+  // Counts the 0.1 s battle ticks the Defold page takes from its worker.
+  function hookTicks(w) {
+    var take = w.__braidTake, n = { ticks: 0 };
+    function wrap(f) {
+      return f && function () {
+        var out = f();
+        if (out && out.indexOf('ERROR:') !== 0) n.ticks++;
+        return out;
+      };
+    }
+    take = wrap(take);
+    Object.defineProperty(w, '__braidTake', { configurable: true, get: function () { return take; }, set: function (f) { take = wrap(f); } });
+    return n;
+  }
+
+  async function until(clock, t, name) {
+    var end = Date.now() + 8 * 60 * 1000;
+    while (clock() < t) {
+      if (Date.now() > end) throw new Error(name + ' never reached battle second ' + t + ' (stuck at ' + clock().toFixed(1) + ')');
+      $('status').textContent = name + ': battle second ' + Math.floor(clock()) + ' of ' + TO;
+      await sleep(250);
+    }
+    return clock();
+  }
+
+  async function measure(name) {
+    var frame = document.createElement('iframe');
+    $('stage').replaceChildren(frame);
+    await new Promise(function (r) { frame.onload = r; frame.src = URLS[name]; });
+    var w = frame.contentWindow, d = w.document, errors = 0, clock;
+    w.addEventListener('error', function () { errors++; });
+    if (name === 'Lab') {
+      var css = d.createElement('style');
+      css.textContent = '.map-viewport{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-height:none!important;margin:0!important;border:0!important;z-index:99999!important}' +
+        '.map-viewport canvas{width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important}';
+      d.head.appendChild(css);
+      w.dispatchEvent(new Event('resize'));
+      var give = Date.now() + 120000;
+      while (!(w.braidLab && d.getElementById('run'))) {
+        if (Date.now() > give) throw new Error('The Lab did not load');
+        await sleep(250);
+      }
+      d.getElementById('run').click();
+      clock = function () { return w.braidLab.battle().time; };
+    } else {
+      var n = hookTicks(w);
+      clock = function () { return n.ticks / 10; };
+    }
+    var from = await until(clock, FROM, name);
+    var gaps = [], last = 0, on = true;
+    (function step(t) {
+      if (!on) return;
+      if (last) gaps.push(t - last);
+      if (t) last = t;
+      w.requestAnimationFrame(step);
+    })(0);
+    var t0 = performance.now();
+    var to = await until(clock, TO, name);
+    var wall = (performance.now() - t0) / 1000;
+    on = false;
+    gaps.sort(function (a, b) { return a - b; });
+    var canvases = Array.prototype.map.call(d.querySelectorAll('canvas'), function (c) { return [c.width, c.height]; })
+      .sort(function (a, b) { return b[0] * b[1] - a[0] * a[1]; });
+    return {
+      fps: gaps.length / wall,
+      typical: gaps[Math.floor(gaps.length / 2)],
+      slow: gaps[Math.floor(gaps.length * 0.99)],
+      pace: (to - from) / wall,
+      size: canvases.length ? canvases[0].join('x') : '?',
+      errors: errors
+    };
+  }
+
+  $('start').onclick = async function () {
+    $('start').hidden = true;
+    var lock = null;
+    try { lock = await navigator.wakeLock.request('screen'); } catch (e) {}
+    var out = $('out');
+    out.textContent = 'Lab vs Defold, battle ' + FROM + '-' + TO + ' s\n' + navigator.userAgent + '\n';
+    try {
+      // Lab, Defold, then the reverse, so a warm phone does not count against one side only.
+      var order = ['Lab', 'Defold', 'Defold', 'Lab'];
+      for (var i = 0; i < order.length; i++) {
+        var r = await measure(order[i]);
+        out.textContent += '\n' + order[i] + ' (run ' + (i + 1) + ' of 4)\n' +
+          '  frames per second   ' + r.fps.toFixed(1) + '\n' +
+          '  typical frame, ms   ' + r.typical.toFixed(1) + '\n' +
+          '  slowest 1%, ms      ' + r.slow.toFixed(1) + '\n' +
+          '  battle speed        ' + r.pace.toFixed(2) + ' (1.00 = real time)\n' +
+          '  drawing size        ' + r.size + '\n' +
+          '  page errors         ' + r.errors + '\n';
+      }
+      $('status').textContent = 'Done.';
+    } catch (e) {
+      $('status').textContent = 'Stopped: ' + e.message;
+      out.textContent += '\nStopped: ' + e.message + '\n';
+    }
+    $('stage').replaceChildren();
+    $('copy').hidden = false;
+    if (lock) lock.release();
+  };
+  $('copy').onclick = function () {
+    navigator.clipboard.writeText($('out').textContent).then(function () { $('copy').textContent = 'Copied'; });
+  };
+})();
+</script>
+</body>
+</html>
