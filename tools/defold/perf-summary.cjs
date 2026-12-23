@@ -63,7 +63,12 @@ const FIELDS = {
   makeCore: [/make ms\/tick core ([\d.]+)/, 'ms/tick', true],
   makeViews: [/make ms\/tick core [\d.]+ views ([\d.]+)/, 'ms/tick', true],
   makeFog: [/make ms\/tick core [\d.]+ views [\d.]+ fog ([\d.]+)/, 'ms/tick', true],
-  makeFx: [/make ms\/tick core [\d.]+ views [\d.]+ fog [\d.]+ fx ([\d.]+)/, 'ms/tick', true]
+  makeFx: [/make ms\/tick core [\d.]+ views [\d.]+ fog [\d.]+ fx ([\d.]+)/, 'ms/tick', true],
+  makeProfile: [
+    /make ms\/tick core [\d.]+ views [\d.]+ fog [\d.]+ fx [\d.]+ profile ([\d.]+)/,
+    'ms/tick',
+    true
+  ]
 };
 const SUMS = new Set(['late', 'uploads', 'skipped', 'dropped', 'capped']);
 

@@ -180,7 +180,7 @@ const lines = run(`
       perf.add("mesh", nil, 2); perf.add("turn", nil, 120); perf.add("wait", nil, 0); perf.add("ask", nil, 0.1)
       perf.add("pickup", nil, 3); perf.add("owed", nil, 100); perf.add("fx_traces", nil, 1.2)
       perf.add("byte_actors", nil, 6); perf.add("byte_fog", nil, 30); perf.add("byte_fx", nil, 4); perf.add("byte_men", nil, 2)
-      perf.add("byte_other", nil, 1); perf.add("make_core", nil, 2); perf.add("make_views", nil, 7); perf.add("make_fog", nil, 5); perf.add("make_fx", nil, 3)
+      perf.add("byte_other", nil, 1); perf.add("make_core", nil, 2); perf.add("make_views", nil, 7); perf.add("make_fog", nil, 5); perf.add("make_fx", nil, 3); perf.add("profile", nil, 1.5)
     end
     if i == 25 then perf.add("capped", nil, 40); perf.add("dropped", nil, 25); perf.count("late") end
     perf.frame(i / 60)
@@ -212,6 +212,7 @@ assert.ok(
   JSON.stringify(one)
 );
 assert.ok(one.makeCore === 2 && one.makeViews === 7 && one.makeFog === 5 && one.makeFx === 3);
+assert.equal(one.makeProfile, 1.5, "the section profiler's own time (profile) round-trips");
 // Every window prints (sums are not discarded between console lines), and the battle speed is battle over wall.
 assert.ok(printed.length >= 2, 'a line for every window, not every second one: ' + printed.length);
 assert.ok(r.battleSpeed && Math.abs(r.battleSpeed.speed - 1) < 0.1, JSON.stringify(r.battleSpeed));
@@ -220,3 +221,40 @@ console.log(
     Object.keys(FIELDS).length +
     ' figures)'
 );
+
+// Every number on the line is read by perf-summary.cjs or named below as deliberately not read. A figure added to
+// perf.lua, or one renamed so a pattern stops matching, leaves a number nothing accounts for and fails here
+// (this is how `profile` went unguarded: it was printed, and neither read nor asserted).
+{
+  const line = printed[0];
+  const seen = new Array(line.length).fill(false);
+  const mark = (a, b) => {
+    for (let i = a; i < b; i++) seen[i] = true;
+  };
+  for (const [name, [re]] of Object.entries(FIELDS)) {
+    const m = new RegExp(re.source, 'd').exec(line);
+    if (m) mark(...m.indices[1]);
+    else if (!FIELDS[name][2]) assert.fail(name + ' not on the line');
+  }
+  // Not read, on purpose: per-tick means and counts of the ground and sheet loads (their worst is read), the kept
+  // meshes' split, the slow frame's own parts (BRAID SLOW lines carry them), and the three costliest layers.
+  const UNREAD = [
+    /paint x\d+ [\d.]+ (?=worst)/,
+    /picture x\d+ [\d.]+ (?=worst)/,
+    /sheet x\d+ [\d.]+ (?=worst)/,
+    /\(kept [\d.]+ \+ [\d.]+\)/,
+    /worst \d+ ms = lua \d+ \([^)]*\) rest \d+/,
+    /layers [^|]*/
+  ];
+  for (const re of UNREAD) {
+    const m = new RegExp(re.source, 'd').exec(line);
+    if (m) mark(m.indices[0][0], m.indices[0][1]);
+  }
+  const loose = [...line.matchAll(/(?<![\w.>])\d+(?:\.\d+)?/g)].filter(m => !seen[m.index]);
+  assert.deepEqual(
+    loose.map(m => line.slice(Math.max(0, m.index - 24), m.index + m[0].length)),
+    [],
+    'numbers on the PERF line that perf-summary.cjs does not read (add a FIELDS entry and assert it, or list it as unread)'
+  );
+  console.log('perf guards: every number on the PERF line is read by perf-summary.cjs or named as unread');
+}
