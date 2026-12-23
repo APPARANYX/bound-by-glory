@@ -13,7 +13,9 @@ except ImportError:
 
 SITE = "https://test.ivandpopov.com/bound-by-glory"
 BRANCH = "experiment-braid-solid-world"
-QUERY = "?scenario=meeting&seed=7"
+# Metropolitan is the heaviest map either client draws (253 buildings, ~4,700 terrain
+# features at seed 7, against meeting's open field), so it is the default battle.
+QUERY = "?scenario=metropolitan&seed=7"
 URLS = {
     "lab": f"{SITE}/preview/{BRANCH}/braid/lab.html{QUERY}",
     "defold": f"{SITE}/defold/{BRANCH}/index.html{QUERY}",
