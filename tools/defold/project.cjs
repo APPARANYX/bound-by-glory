@@ -17,7 +17,10 @@ height = 1024
 ${live ? '\n[html5]\nhtmlfile = /page.html\nscale_mode = stretch\nshow_made_with_defold = 0\nshow_fullscreen_button = 0\n' : ''}
 ${
   live
-    ? '[script]\nshared_state = 1\n\n[sprite]\nmax_count = 4096\n\n[collection]\nmax_instances = 8192\n\n[resource]\nmax_resources = 8192\n\n' +
+    ? // The engine credits a frame its real time up to 0.5 s (Defold's default 1/30 s dropped the rest of every
+      // longer frame); live.script's battle clock caps it lower itself (clock.lua, ?clockFix=0 for the old cap).
+      '[engine]\nmax_time_step = 0.5\n\n' +
+      '[script]\nshared_state = 1\n\n[sprite]\nmax_count = 4096\n\n[collection]\nmax_instances = 8192\n\n[resource]\nmax_resources = 8192\n\n' +
       '[sound]\nmax_sound_data = 1024\nmax_sound_buffers = 64\nmax_sound_sources = 64\nmax_sound_instances = 256\nmax_component_count = 64\n\n' +
       '[native_extension]\napp_manifest = /braid.appmanifest\n\n'
     : ''

@@ -9,10 +9,19 @@ local water = require "water"
 local crops = require "crops"
 local snd = require "listen" -- (not "sound": the engine's own module has that name)
 local perf = require "perf"
+local clock = require "clock"
 -- Render moments the bundle prepares per tick (one a frame at 60 Hz); ?views=2 or 4 (braid.views): fewer,
 -- to measure what they cost (an even number: the fog shade is the middle and last moments').
 local VIEWS = 6
-local TICK = 0.1
+local TICK = clock.TICK
+-- ?clockFix=0 (braid.clockFix=0): the battle clock as before (clock.lua): a frame credited at most 1/30 s and
+-- all but one tick of the time owed dropped, which slowed the battle whenever frames got expensive. On, the
+-- native worker is also polled rather than waited for, as the page's Web Worker already was.
+local CLOCK_FIX
+-- ?tickEarly=0 (braid.tickEarly=0): the next tick asked for once the last one's effects, sound and ground
+-- were done, as before. On, it is asked for as soon as the last one is decoded, so the worker runs it while
+-- this one's meshes and tiles are made.
+local TICK_EARLY
 -- ?quickLook=0 (braid.quickLook=0): the player view turns with the mouse and the right stick only once the
 -- battle has (a tick or two later), as before. On, the view turns at once by the turn the battle has been
 -- given but not yet shown (lab.js PLAYER_ADS_SENSITIVITY while steadying), at most player.js TURN_LEAD.
@@ -84,19 +93,34 @@ local function submit(self, request)
 end
 -- Whether the tick asked for is back (natively collect waits for it instead).
 local function arrived(self)
-    if braid_sim or self.ready then return true end
+    if self.ready then return true end
+    if braid_sim then
+        -- clockFix: natively the frame looks for the tick instead of waiting for it (smoke runs still wait).
+        if not CLOCK_FIX or self.smoke then return true end
+        self.ready = braid_sim.poll()
+        if self.ready then perf.add("turn", self.sent_at) end
+        return self.ready ~= nil
+    end
     local out = html5.run("window.__braidTake()")
     if out:sub(1, 6) == "ERROR:" then error("BRAID worker: " .. out:sub(7)) end
     if out ~= "" then
         self.ready = out
-        perf.add("turn", self.sent_at)
+        -- turn: from asking to the worker's answer reaching the page (its arrival time, not when this frame
+        -- happened to look for it)
+        -- (in every arm, ?clockFix=0 too); pickup: from that arrival to this look.
+        local got = perf.on and tonumber(html5.run("window.__braidGot||0")) or 0
+        if got > 0 then
+            perf.add("turn", nil, math.max(0, got - self.sent_at))
+            perf.add("pickup", nil, math.max(0, perf.now() - got))
+        else perf.add("turn", self.sent_at) end
     end
     return self.ready ~= nil
 end
 local function collect(self, block)
     local raw
     local t0 = perf.now()
-    if braid_sim then raw = block and braid_sim.wait() or braid_sim.poll()
+    if braid_sim and self.ready then raw, self.ready = self.ready, nil
+    elseif braid_sim then raw = block and braid_sim.wait() or braid_sim.poll()
     else
         arrived(self)
         raw, self.ready = self.ready, nil
@@ -126,17 +150,21 @@ end
 local function start_web(opts)
     html5.run([[(function(o){
   if (window.__braidW) window.__braidW.terminate();
-  window.__braidOut = []; window.__braidErr = null;
+  window.__braidOut = []; window.__braidAt = []; window.__braidErr = null; window.__braidGot = 0;
   const code = 'const __f=(' + window.__braid_factory.toString() + ');let t;onmessage=e=>{const d=e.data;' +
     'if(d.o!==undefined)t=__f(d.o);else postMessage(t(d.r));};';
   const url = URL.createObjectURL(new Blob([code], {type: 'text/javascript'}));
   const w = new Worker(url);
   URL.revokeObjectURL(url);
-  w.onmessage = e => window.__braidOut.push(e.data);
+  w.onmessage = e => { window.__braidOut.push(e.data); window.__braidAt.push(Date.now()); };
   w.onerror = e => { window.__braidErr = (e.message || 'error') + ' ' + (e.filename || '') + ':' + (e.lineno || 0); };
   w.postMessage({o: o});
   window.__braidW = w;
-  window.__braidTake = () => window.__braidErr ? 'ERROR:' + window.__braidErr : (window.__braidOut.shift() || '');
+  window.__braidTake = () => {
+    if (window.__braidErr) return 'ERROR:' + window.__braidErr;
+    window.__braidGot = window.__braidAt.shift() || 0;
+    return window.__braidOut.shift() || '';
+  };
 })(]] .. json.encode(opts) .. ");void 0")
 end
 
@@ -317,6 +345,7 @@ function init(self)
     EARS_ON_HIM = s.flag("earsOnHim", true)
     CLOSE_VIEW = s.flag("closeView", true)
     VIEW_MENU = s.flag("viewMenu", true)
+    CLOCK_FIX, TICK_EARLY = s.flag("clockFix", true), s.flag("tickEarly", true)
     s.first_aa()
     -- The aim guides (his ring, aim line, compass and view reach): on, as the Lab always draws them (Ivan
     -- 2026-12-23: "not seeing the player circle and aim bar"). T hides them; ?guides=0 starts with them off.
@@ -702,6 +731,13 @@ local function advance(self)
     self.inflight = false
     self.look.shown, self.look.inflight = self.look.inflight, 0
     local f = collect(self, true)
+    local t_tick = perf.now()
+    if TICK_EARLY and not f.ended then
+        -- tickEarly: the worker starts the next tick now, while this one's meshes, sound and tiles are made.
+        tick(self)
+        self.asked_early = true
+    end
+    perf.add("ask", t_tick)
     s.fog_before = s.frame.views and s.frame.views[#s.frame.views].f or nil
     s.dist_before = s.frame.pv and s.frame.pv.dist
     take_frame(self, f)
@@ -1006,7 +1042,12 @@ end
 function update(self, dt)
     local t_frame = perf.now()
     perf.frame()
-    dt = math.min(dt, .25)
+    -- capped (?perf=1): real frame time the battle was not credited, by the clock (so past the engine's own cap
+    -- too), counted only while the battle runs (not paused, in the menu, starting or ended).
+    local real = perf.on and self.last_update and (t_frame - self.last_update) / 1000 or nil
+    self.last_update = perf.on and t_frame or nil
+    local lost
+    dt, lost = clock.cap(math.min(dt, .5), CLOCK_FIX, real) -- (clockFix=0: the engine's old 1/30 s cap)
     s.menu_shut = nil -- (input comes before update: the press that closed the menu is past)
     if self.take_mouse then
         self.take_mouse = nil
@@ -1026,7 +1067,8 @@ function update(self, dt)
     end
     if self.menu_at_start then self.menu_at_start = false; open_menu(self) end
     if not s.paused and not s.menu and not s.frame.ended then
-        self.acc = self.acc + dt
+        self.acc = clock.credit(self.acc, dt, CLOCK_FIX)
+        perf.add("capped", nil, lost * 1000)
         -- quickLook: the right stick's turn over this frame, until the next tick takes it.
         if s.frame.player > 0 then
             local p = self.pad
@@ -1035,13 +1077,19 @@ function update(self, dt)
         if not self.inflight then tick(self) end
         -- In the browser the next tick may still be in the worker: the battle waits for it (at most a tick
         -- behind), the frame does not.
-        while self.acc >= TICK and not s.frame.ended and arrived(self) do
+        local steps = 0
+        while clock.may_step(self.acc, steps, CLOCK_FIX) and not s.frame.ended and arrived(self) do
+            self.asked_early = false
             advance(self)
             self.acc = self.acc - TICK
-            if not s.frame.ended then tick(self) end
+            steps = steps + 1
+            if not s.frame.ended and not self.asked_early then tick(self) end
         end
         if self.acc >= TICK and not s.frame.ended then perf.count("late") end
-        self.acc = math.min(self.acc, TICK)
+        local dropped
+        self.acc, dropped = clock.settle(self.acc, CLOCK_FIX)
+        if dropped > 0 then perf.add("dropped", nil, dropped * 1000) end
+        perf.add("owed", nil, self.acc * 1000)
     end
     if not s.fps then
         -- The map camera: arrows pan, Q / E zoom (the Lab's keys), clamped to the map.
@@ -1054,6 +1102,6 @@ function update(self, dt)
         s.cx = clamp(s.cx + (held(self, "RIGHT") - held(self, "LEFT")) * dt * 540 / s.zoom, ex, SIZE - ex)
         s.cy = clamp(s.cy + (held(self, "UP") - held(self, "DOWN")) * dt * 540 / s.zoom, ey, SIZE - ey)
     end
-    draw(self, (s.paused or s.menu or s.frame.ended) and 1 or self.acc / TICK)
+    draw(self, (s.paused or s.menu or s.frame.ended) and 1 or clock.alpha(self.acc))
     perf.add("lua", t_frame)
 end

@@ -360,6 +360,7 @@ function install(write, tmp, world, q, packed) {
     'crops.lua',
     'listen.lua',
     'perf.lua',
+    'clock.lua',
     'hud.gui',
     'hud.gui_script'
   ])
