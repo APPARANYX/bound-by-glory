@@ -185,7 +185,8 @@ local function world(self,f)
     -- Zoomed out, a dot over each man (the wounded's marks and the effects are fx.lua's, as the Lab draws them).
     if s.zoom<4 then
         for i,m in ipairs(f.men) do
-            if m and m[7]==2 then
+            local state = m and (s.compact_men and m[3] or m[7])
+            if m and state == 2 then
                 local x,y=pos(m[1],m[2])
                 if inside(x,y) then box(self,x,y,5*k,5*k,s.roster[i].side==0 and blue or red,.785) end
             end

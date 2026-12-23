@@ -1,35 +1,26 @@
 -- ?perf=1 (braid.perf=1): where a frame's time goes, so the game's lag can be measured on real hardware.
--- Over each second: the frame rate and the longest frame; the Lua time of the frame's parts (decoding the
--- tick, the men, the effects, the fog shade, the ground); per tick the battle's own time in its runtime
--- (sim: the step, views: the draw lists and effects, json: their text, as battle.js measures them), its
--- text's size, the effects' meshes made from it (mesh), how long a tick takes from asking to having it
--- (turn) and how long the frame stood waiting for one (wait), the kept crowns' and plants' share of mesh
--- (kept: making new ones' buffers + joining them into one mesh) and the three costliest effect layers (layers); and the mesh uploads (made and skipped).
--- The ground (ground.lua, in the browser): paint, the page's time asking for a picture (with ?paintWorker=0
--- painting it too), and picture, decoding one and giving it to the GPU: how many, ms each and the worst.
--- sheet: the soldiers' sheets loaded (actors.lua), the same.
--- slow: the frames over 17 and 33 ms, and the slowest frame's own parts (Lua's share of it by part, and the
--- rest: the engine, rendering, garbage collection and waiting for the display), each printed as "BRAID SLOW"
--- when over 33 ms, so a hitch can be traced to its cause rather than to a second's average. gc: Lua's heap
--- growth a second (MB) and how often it shrank (a collection ran). The clock (clock.lua): time owed to the
--- battle (owed, ms at a frame's end), dropped past its backlog and capped (real frame time over the frame cap,
--- engine's and Lua's, while the battle runs), each ms a second; ask: asking for the next tick; pickup: from the
--- worker's answer reaching the page to Lua taking it (turn ends at that arrival in every arm).
--- Shown over the game (hud.gui_script) and printed every 2 s as "BRAID PERF ..." for the console. Off,
--- every call here is a no-op.
+-- Every window (about one second): its wall and battle seconds, frame rate, p99 and longest frame; Lua per frame
+-- and per decoded tick, split into decoding, men, effects, fog and ground. Per tick: the battle runtime's step,
+-- views and JSON time; packet bytes by actors, fog, effects, men and the rest; the corresponding JS generation
+-- time; effect meshes, worker turnaround and waiting. Kept meshes and the three costliest effect layers follow.
+-- Ground painting/picture upload and sheet loading report count, mean and worst. Slow frames name their own Lua
+-- parts versus engine/render/GC/vsync rest. The clock reports owed, dropped and capped time. GC reports heap growth
+-- and collections. Off, every call here is a no-op.
 local M = {on = false, text = "", lines = {"", ""}}
 
 local sums, peaks, counts = {}, {}, {}
-local frames, start, last_print = 0, nil, 0
-local frame_max, last_frame = 0, nil
--- This frame's parts (since the last M.frame), and the slowest frame of the second with its parts.
+local frames, start = 0, nil
+local frame_max, frame_times, last_frame = 0, {}, nil
+-- This frame's parts (since the last M.frame), and the slowest frame of the window with its parts.
 local cur, worst, over17, over33 = {}, nil, 0, 0
 local heap, grown, shrank = nil, 0, 0
+local battle_start, battle_last = nil, nil
 
 function M.init(on)
     M.on = on
-    sums, peaks, counts, frames, frame_max = {}, {}, {}, 0, 0
+    sums, peaks, counts, frames, frame_max, frame_times = {}, {}, {}, 0, 0, {}
     cur, worst, over17, over33, heap, grown, shrank = {}, nil, 0, 0, nil, 0, 0
+    battle_start, battle_last, last_frame = nil, nil, nil
     start = socket.gettime()
 end
 
@@ -48,8 +39,11 @@ function M.add(name, t0, ms)
     cur[name] = (cur[name] or 0) + ms
 end
 
--- A frame's parts as text, costliest first ("lua" itself and the per tick figures that are not time left out).
-local NOT_TIME = {lua = true, kept_make = true, kept_join = true, kb = true, sim = true, views = true, json = true, owed = true, dropped = true, capped = true, turn = true, pickup = true}
+-- A frame's parts as text, costliest first (excluding totals and per-tick worker figures).
+local NOT_TIME = {lua = true, kept_make = true, kept_join = true, kb = true, sim = true, views = true, json = true,
+    owed = true, dropped = true, capped = true, turn = true, pickup = true, byte_actors = true, byte_fog = true,
+    byte_fx = true, byte_men = true, byte_other = true, make_core = true, make_views = true, make_fog = true,
+    make_fx = true, profile = true}
 local function parts_text(parts, total)
     local list = {}
     for name, ms in pairs(parts) do
@@ -75,16 +69,33 @@ end
 local function per_tick(name)
     return (sums[name] or 0) / math.max(1, counts[name] or 0)
 end
+local function per_decoded(name, ticks)
+    return ticks > 0 and (sums[name] or 0) / ticks or 0
+end
+local function percentile(list, p)
+    if #list == 0 then return 0 end
+    table.sort(list)
+    local rank = 1 + (#list - 1) * p
+    local lo, hi = math.floor(rank), math.ceil(rank)
+    if lo == hi then return list[lo] end
+    return list[lo] + (list[hi] - list[lo]) * (rank - lo)
+end
 
--- The end of a frame: every second the text is made again. The longest frame by the clock, not the engine's dt,
--- which it caps (33 ms), so that a longer hitch never showed.
-function M.frame()
+-- The end of the preceding frame. battle is the authoritative battle time currently shown; passing it here keeps
+-- each printed window's battle advance aligned with the frame timings in that same window.
+function M.frame(battle)
     if not M.on then return end
+    if type(battle) == "number" then
+        if battle_last and battle < battle_last then battle_start = battle end -- a restarted battle
+        battle_start = battle_start or battle
+        battle_last = battle
+    end
     frames = frames + 1
     local now = socket.gettime()
-    local this_ms = (now - (last_frame or now)) * 1000
-    frame_max = math.max(frame_max, this_ms)
+    local this_ms = last_frame and (now - last_frame) * 1000 or 0
     last_frame = now
+    frame_max = math.max(frame_max, this_ms)
+    if this_ms > 0 then frame_times[#frame_times + 1] = this_ms end
     if this_ms > 1000 / 60 then over17 = over17 + 1 end
     if this_ms > 1000 / 30 then
         over33 = over33 + 1
@@ -100,16 +111,19 @@ function M.frame()
     local span = now - start
     if span < 1 then return end
     local ticks = counts.decode or 0
+    local battle_span = battle_start and battle_last and math.max(0, battle_last - battle_start) or 0
+    local p99 = percentile(frame_times, .99)
     M.lines = {
-        string.format("FPS %.0f  max %.0f ms | lua/frame %.1f ms: decode %.1f men %.1f fx %.1f fog %.1f ground %.1f | paint x%d %.1f worst %.0f picture x%d %.1f worst %.0f sheet x%d %.1f worst %.0f",
-            frames / span, frame_max, per_frame("lua"), per_frame("decode"), per_frame("men"), per_frame("fx"),
-            per_frame("fog"), per_frame("ground"), counts.paint or 0, per_tick("paint"), peaks.paint or 0,
-            counts.picture or 0, per_tick("picture"), peaks.picture or 0,
+        string.format("FPS %.0f p99 %.0f max %.0f ms | lua/frame %.1f lua/tick %.1f ms: decode %.1f men %.1f fx %.1f fog %.1f ground %.1f | paint x%d %.1f worst %.0f picture x%d %.1f worst %.0f sheet x%d %.1f worst %.0f",
+            frames / span, p99, frame_max, per_frame("lua"), per_decoded("lua", ticks), per_frame("decode"),
+            per_frame("men"), per_frame("fx"), per_frame("fog"), per_frame("ground"), counts.paint or 0,
+            per_tick("paint"), peaks.paint or 0, counts.picture or 0, per_tick("picture"), peaks.picture or 0,
             counts.sheet or 0, per_tick("sheet"), peaks.sheet or 0),
-        string.format("tick x%d: sim %.1f views %.1f json %.1f ms %.0f KB mesh %.1f (kept %.1f + %.1f) turn %.0f wait %.1f late %d | up %d skip %d",
-            ticks, per_tick("sim"), per_tick("views"), per_tick("json"), per_tick("kb"), per_tick("mesh"),
-            (sums.kept_make or 0) / math.max(1, ticks), (sums.kept_join or 0) / math.max(1, ticks), per_tick("turn"),
-            per_tick("wait"), counts.late or 0, counts.upload or 0, counts.skip or 0)
+        string.format("window %.2f s battle %.2f s | tick x%d: sim %.1f views %.1f json %.1f ms %.0f KB mesh %.1f (kept %.1f + %.1f) turn %.0f wait %.1f late %d | up %d skip %d",
+            span, battle_span, ticks, per_tick("sim"), per_tick("views"), per_tick("json"), per_tick("kb"),
+            per_tick("mesh"), (sums.kept_make or 0) / math.max(1, ticks),
+            (sums.kept_join or 0) / math.max(1, ticks), per_tick("turn"), per_tick("wait"), counts.late or 0,
+            counts.upload or 0, counts.skip or 0)
     }
     M.lines[1] = M.lines[1] .. string.format(" | slow >17 x%d >33 x%d worst %s | gc %.1f MB/s x%d",
         over17, over33, worst and parts_text(worst.parts, worst.ms) or "-", grown / 1024 / span, shrank)
@@ -124,13 +138,18 @@ function M.frame()
     local parts = {}
     for i = 1, math.min(3, #top) do parts[i] = string.format("%s %.1f", top[i][1], top[i][2]) end
     if #parts > 0 then M.lines[2] = M.lines[2] .. " | layers " .. table.concat(parts, " ") end
-    M.text = M.lines[1] .. " | " .. M.lines[2]
-    if now - last_print >= 2 then
-        last_print = now
-        print("BRAID PERF " .. M.text)
+    local sections = ""
+    if (counts.byte_actors or 0) > 0 then
+        sections = string.format(" | sections KB/tick actors %.1f fog %.1f fx %.1f men %.1f other %.1f | make ms/tick core %.1f views %.1f fog %.1f fx %.1f profile %.1f",
+            per_tick("byte_actors"), per_tick("byte_fog"), per_tick("byte_fx"), per_tick("byte_men"),
+            per_tick("byte_other"), per_tick("make_core"), per_tick("make_views"), per_tick("make_fog"),
+            per_tick("make_fx"), per_tick("profile"))
     end
-    sums, peaks, counts, frames, frame_max = {}, {}, {}, 0, 0
+    M.text = M.lines[1] .. " | " .. M.lines[2] .. sections
+    print("BRAID PERF " .. M.text) -- every window: sums are never discarded between console lines
+    sums, peaks, counts, frames, frame_max, frame_times = {}, {}, {}, 0, 0, {}
     worst, over17, over33, grown, shrank = nil, 0, 0, 0, 0
+    battle_start = battle_last
     start = now
 end
 
