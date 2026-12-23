@@ -3,14 +3,14 @@
 A tank and its commander, drawn from a list of states, and a test range that makes those states up. **BRAID's
 battle has no tanks**: nobody in it sees, hits or walks round these, and nothing here is told to it.
 
-| File | What it does |
-| --- | --- |
-| `braid/sprites/tanks/` | The commander pack (v2) as WebP, with its measures (`armor.json`, `commander.json`) |
-| `tank-pack.cjs` | Packs a side's art into one texture and measures it into `data/tanks.json` |
-| `tank_crew.lua` | The commander's phases, from what is wanted of him now; no callbacks, so any change may interrupt |
-| `tanks.lua` | Draws the list. **The state a tank needs is listed at its top** |
-| `tank_sound.lua` | Sounds from the same states; clips are the manifest's group `vehicles` ([audio](../../docs/agents/audio.md)) |
-| `tank_range.lua` | The range: `?tanks=1`, `?tanks=Tiger` (any tank's name), or TANKS in the battle menu. Off by default |
+| File                   | What it does                                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `braid/sprites/tanks/` | The commander pack (v2) as WebP, with its measures (`armor.json`, `commander.json`)                          |
+| `tank-pack.cjs`        | Packs a side's art into one texture and measures it into `data/tanks.json`                                   |
+| `tank_crew.lua`        | The commander's phases, from what is wanted of him now; no callbacks, so any change may interrupt            |
+| `tanks.lua`            | Draws the list. **The state a tank needs is listed at its top**                                              |
+| `tank_sound.lua`       | Sounds from the same states; clips are the manifest's group `vehicles` ([audio](../../docs/agents/audio.md)) |
+| `tank_range.lua`       | The range: `?tanks=1`, `?tanks=Tiger` (any tank's name), or TANKS in the battle menu. Off by default         |
 
 Test: `node tanks-test.cjs`.
 
