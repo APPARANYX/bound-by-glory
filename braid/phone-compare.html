@@ -23,7 +23,7 @@
 (function () {
   var q = new URLSearchParams(location.search);
   var FROM = Number(q.get('from') || 10), TO = Number(q.get('to') || 40); // battle seconds
-  var BASE = '/bound-by-glory', B = 'experiment-braid-solid-world', QUERY = '?scenario=meeting&seed=7';
+  var BASE = '/bound-by-glory', B = 'experiment-braid-solid-world', QUERY = '?scenario=metropolitan&seed=7'; // the heaviest map, as compare.py uses
   var URLS = {
     Lab: BASE + '/preview/' + B + '/braid/lab.html' + QUERY,
     Defold: BASE + '/defold/' + B + '/index.html' + QUERY
