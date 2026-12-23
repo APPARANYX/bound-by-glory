@@ -1,0 +1,207 @@
+// Guards for performance work on the Defold game (opt-in: npm run test:perf-guards). Static, no engine:
+//
+//  1. Fidelity manifest: every ?flag the game reads (state.lua flag(name, default)) and the default it has. A
+//     performance change may add a switch or move a default only by editing the list below in the same diff,
+//     where the review sees it. A win from a default turned off (fx, fog, wisps, water, guides, views...) is
+//     a feature removed, not a speed-up. The flags that default OFF are named too.
+//  2. The render moments' wiring: seven (VIEWS = 6) unless ?views=2 or 4 asks for a measurement.
+//  3. The clock's constants and game.project's engine and display settings that the numbers depend on.
+//  4. The ?perf=1 line: the figures a run is compared on are printed under the names perf-summary.cjs
+//     reads, so a change to the line cannot silently break the comparison.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require('fengari');
+const { parse, FIELDS } = require('./perf-summary.cjs');
+const read = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
+
+// 1. ---------------------------------------------------------------------------------------------------------
+const DEFAULT_OFF = ['menu', 'perf', 'play'];
+const DEFAULT_ON = [
+  'artSlotFix',
+  'beamTurn',
+  'clockFix',
+  'closeView',
+  'cropMove',
+  'downBlank',
+  'earsOnHim',
+  'elevDial',
+  'fieldDust',
+  'fogEach',
+  'fogReuse',
+  'fogWisps',
+  'fullWindow',
+  'fx',
+  'fxAppend',
+  'fxBreeze',
+  'fxFade',
+  'fxGlide',
+  'fxLitter',
+  'fxPack',
+  'fxReuse',
+  'fxSame',
+  'fxTraces',
+  'fxWoods',
+  'grenadeRing',
+  'guides',
+  'hitFeel',
+  'labelsUnder',
+  'medicEdge',
+  'medicSteps',
+  'overviewUnder',
+  'padHidesTouch',
+  'paintWorker',
+  'phoneStart',
+  'potTextures',
+  'quickLook',
+  'sheetAhead',
+  'shoreStrip',
+  'sound',
+  'soundFilter',
+  'soundLimit',
+  'squadIcons',
+  'tickEarly',
+  'tileRelease',
+  'touchGuard',
+  'viewMenu',
+  'waterMove',
+  'webBlob',
+  'webWorker'
+];
+// The names read as text or numbers (state.lua option()), not on/off.
+const OPTIONS = [
+  'aa',
+  'keptMs',
+  'man',
+  'mobile',
+  'pixels',
+  'safe',
+  'scenario',
+  'scenery',
+  'seed',
+  'tileKeep',
+  'tileLog',
+  'tileTint',
+  'views'
+];
+const sources = fs.readdirSync(__dirname).filter(f => /\.(lua|script|gui_script)$/.test(f));
+const found = new Map();
+for (const f of sources)
+  for (const m of read(f).matchAll(/flag\(\s*"([A-Za-z0-9]+)"\s*,\s*(true|false)\s*\)/g)) {
+    const seen = found.get(m[1]);
+    assert.ok(!seen || seen.value === m[2], `${m[1]} is read with two defaults (${f})`);
+    found.set(m[1], { value: m[2], file: f });
+  }
+const off = [...found]
+  .filter(([, v]) => v.value === 'false')
+  .map(([k]) => k)
+  .sort();
+const on = [...found]
+  .filter(([, v]) => v.value === 'true')
+  .map(([k]) => k)
+  .sort();
+const hint =
+  ' - a switch or default moved. If that is intended, say so in the PR and edit perf-guard-test.cjs; a default turned off is a feature removed.';
+assert.deepEqual(off, DEFAULT_OFF, 'default-off flags' + hint);
+assert.deepEqual(on, [...DEFAULT_ON].sort(), 'default-on flags' + hint);
+const options = [
+  ...new Set(sources.flatMap(f => [...read(f).matchAll(/option\("([A-Za-z0-9]+)"\)/g)].map(m => m[1])))
+].sort();
+assert.deepEqual(options, [...OPTIONS].sort(), 'text and number options' + hint);
+console.log(
+  'perf guards: ' +
+    on.length +
+    ' switches default on, ' +
+    off.length +
+    ' off (' +
+    off.join(', ') +
+    '), ' +
+    options.length +
+    ' options'
+);
+
+// 2. ---------------------------------------------------------------------------------------------------------
+const live = read('live.script');
+assert.match(live, /^local VIEWS = 6$/m, 'seven render moments: VIEWS = 6');
+assert.match(
+  live,
+  /if views == 2 or views == 4 then VIEWS = views end/,
+  '?views only takes the two measurement values'
+);
+assert.match(live, /request\.views = VIEWS/, 'every tick asks for VIEWS');
+const battle = read('battle.js');
+assert.match(battle, /for \(let k = 0; k <= input\.views; k\+\+\)/, 'the bundle makes views + 1 moments');
+assert.match(battle, /k \/ input\.views/, 'moments spaced evenly through the tick');
+// The page sizes the draw: the picture is the game's, not scaled down here.
+assert.match(read('project.cjs'), /\[display\]\nwidth = 1024\nheight = 1024/);
+
+// 3. ---------------------------------------------------------------------------------------------------------
+function run(text) {
+  const L = lauxlib.luaL_newstate();
+  lualib.luaL_openlibs(L);
+  if (lauxlib.luaL_dostring(L, to_luastring(text))) throw new Error(to_jsstring(lua.lua_tostring(L, -1)));
+  return to_jsstring(lua.lua_tostring(L, -1));
+}
+const clock = JSON.parse(
+  run(`
+  local c = (function() ${read('clock.lua')} end)()
+  return string.format('{"tick":%.4f,"cap":%.4f,"backlog":%.4f,"steps":%d,"old":%.6f}', c.TICK, c.FRAME_CAP, c.BACKLOG, c.STEPS, c.OLD_CAP)`)
+);
+assert.deepEqual(
+  clock,
+  { tick: 0.1, cap: 0.25, backlog: 0.5, steps: 3, old: 0.033333 },
+  'the battle clock constants'
+);
+assert.match(read('project.cjs'), /max_time_step = 0\.5/);
+console.log('perf guards: 7 moments (VIEWS = 6, ticks of 0.1 s), clock', JSON.stringify(clock));
+
+// 4. ---------------------------------------------------------------------------------------------------------
+// perf.lua printing a run: 150 frames at 60 Hz over two and a half seconds, a tick every sixth frame, one
+// slow frame; the figures it was fed come back out of the parsed line. The slow frame and its clock figures
+// are in the first window: perf.lua prints every second window (see the report: the others' sums are lost
+// to the console), so a run's console holds the sums of about half its seconds.
+const lines = run(`
+  local t = 1000
+  socket = {gettime = function() return t end}
+  collectgarbage = function() return 100 end
+  local out = {}
+  print = function(s) out[#out + 1] = s end
+  local perf = (function() ${read('perf.lua')} end)()
+  perf.init(true)
+  perf.frame()
+  for i = 1, 150 do
+    t = t + (i == 20 and 0.067 or 1 / 60)
+    perf.add("lua", nil, 3.5); perf.add("decode", nil, 0.5); perf.add("men", nil, 1); perf.add("fx", nil, 1.5)
+    if i % 6 == 0 then
+      perf.add("sim", nil, 20); perf.add("views", nil, 10); perf.add("json", nil, 0.5); perf.add("kb", nil, 42)
+      perf.add("mesh", nil, 2); perf.add("turn", nil, 120); perf.add("wait", nil, 0); perf.add("ask", nil, 0.1)
+      perf.add("pickup", nil, 3); perf.add("owed", nil, 100); perf.add("fx_traces", nil, 1.2)
+    end
+    if i == 25 then perf.add("capped", nil, 40); perf.add("dropped", nil, 25); perf.count("late") end
+    perf.frame()
+  end
+  return table.concat(out, "\\n")`);
+const printed = lines.split('\n').filter(l => l.startsWith('BRAID PERF '));
+assert.ok(printed.length >= 1, 'a BRAID PERF line a window');
+const r = parse(lines);
+assert.deepEqual(r.missing, [], 'every figure perf-summary.cjs reads is on the line: ' + printed[0]);
+assert.equal(Object.keys(FIELDS).length, Object.keys(r.fields).length);
+const one = Object.fromEntries(Object.entries(r.fields).map(([k, v]) => [k, v && v.max]));
+assert.ok(one.fps >= 55 && one.fps <= 62, 'fps ' + one.fps);
+assert.ok(
+  Math.abs(one.lua - 3.5) < 0.11 && Math.abs(one.sim - 20) < 0.11 && Math.abs(one.views - 10) < 0.11,
+  JSON.stringify(one)
+);
+assert.equal(one.over33, 1, 'the 67 ms frame counted over 33 ms');
+assert.ok(one.over17 >= 1);
+assert.equal(r.slowSummary.frames, 1, 'one BRAID SLOW line');
+assert.ok(r.slowSummary.ms.max >= 66 && r.slowSummary.ms.max <= 68);
+assert.equal(one.late, 1);
+assert.equal(one.capped, 40);
+assert.equal(one.dropped, 25);
+assert.equal(one.kb, 42);
+console.log(
+  'perf guards: the ?perf=1 line round-trips through perf-summary.cjs (' +
+    Object.keys(FIELDS).length +
+    ' figures)'
+);
