@@ -22,8 +22,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Skipped for docs, housekeeping and CI-config-only PRs, as every PR workflow (risk-route.yml).
+  route:
+    uses: ./.github/workflows/risk-route.yml
+
   lab-checks:
     name: Lab checks (braid/*-check.cjs)
+    needs: route
+    if: needs.route.outputs.battle_checks == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -48,6 +54,8 @@ jobs:
 
   defold-perf-guards:
     name: Defold perf guards
+    needs: route
+    if: needs.route.outputs.battle_checks == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -64,6 +72,8 @@ jobs:
 
   defold-suite:
     name: Defold suite (npm test)
+    needs: route
+    if: needs.route.outputs.battle_checks == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -76,4 +86,7 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: npm test (canvas-test.cjs skips itself without a QuickJS tree)
         working-directory: tools/defold
+        env:
+          # fx-mesh-test.cjs ran out of the default heap on the runner.
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npm test
