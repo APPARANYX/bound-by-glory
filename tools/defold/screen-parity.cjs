@@ -20,6 +20,7 @@
 //   node screen-parity.cjs capture --build <dir> --out a.png [--query "scenario=metropolitan&play=1"] [...]
 //   node screen-parity.cjs ab --build <dir> --a "" --b "fogWisps=0" --out <dir> [--max-over8 0] [...]
 //   node screen-parity.cjs repeat --build <dir> --query "..." --out <dir>     the arm against itself: must be 0
+//   node screen-parity.cjs suite --build <dir> --arm coneSkip=0 --arm fogBuffers=0 --out <dir> [--sizes desktop,phone]
 //   node screen-parity.cjs diff a.png b.png [--out diff.png] [--max-over8 N] [--max-differing N]
 //
 // Options: --frames 240 (battle frames: 0:03), --total 420, --size 640x400, --scenario (default
@@ -153,12 +154,22 @@ const ARGS = [
 ];
 async function capture(o) {
   const { chromium } = require('playwright');
-  const [W, H] = (o.size || '640x400').split('x').map(Number);
+  // A phone is a touch device at 390 x 844 CSS px: the game picks its phone layout, controls and closer view
+  // from that (matchMedia pointer: coarse), as on the iPhone. --dpr 2 gives its density (about 5 times the pixels).
+  const phone = o.size === 'phone';
+  const [W, H] = (phone ? '390x844' : !o.size || o.size === 'desktop' ? '640x400' : o.size)
+    .split('x')
+    .map(Number);
   const { server, port } = await serve(path.resolve(o.build));
   const browser = await chromium.launch({ args: ARGS });
   const log = [];
   try {
-    const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+    const context = await browser.newContext({
+      viewport: { width: W, height: H },
+      deviceScaleFactor: Number(o.dpr || 1),
+      ...(phone ? { isMobile: true, hasTouch: true } : {})
+    });
+    const page = await context.newPage();
     let started = false;
     page.on('console', m => {
       const t = m.text();
@@ -260,13 +271,107 @@ async function fetchBuild(base, dir) {
   console.log('fetched', n, 'files to', dir);
 }
 
+// The standard set for a slice: each map at each size, the default build against each named arm. The default
+// arm is captured once a map and size, and (with --repeat) twice, the second as the harness's own check.
+//   node screen-parity.cjs suite --build <dir> --arm coneSkip=0 [--arm fogBuffers=0] --out <dir>
+//        [--sizes desktop,phone] [--maps metropolitan,trench] [--repeat] [--max-over8 N] [--max-differing N]
+//        [--canary fx=0,fogWisps=0 | none] [--need-fog]
+// Canaries (on by default) are switches that must change the picture, so a PASS is known to be able to fail:
+// fx=0 must always differ; fogWisps=0 differs where fog is in view, and --need-fog makes a cell without it fail.
+// Desktop is 640 x 400, phone 390 x 844 as a touch device; both keep apart (--sizes phone) because phone runs cost
+// about four times as much. Maps: metropolitan 240 frames (battle 0:03, the heaviest fog) and trench 1,560 (battle
+// 0:26: the first fire, a blast). About 1.5 and 2.5 minutes an arm on desktop. Exit 1 if any arm fails.
+const MAPS = {
+  metropolitan: { scenario: 'metropolitan', frames: 240, total: 420 },
+  trench: { scenario: 'trench', frames: 1560, total: 1700 }
+};
+async function suite(o, base) {
+  const arms = [].concat(o.arm || o.arms || []).flatMap(a => String(a).split(','));
+  if (!arms.length) throw new Error('suite needs at least one --arm flag=0');
+  const canaries = o.canary === 'none' ? [] : (o.canary ? String(o.canary) : 'fx=0,fogWisps=0').split(',');
+  const needFog = !!o['need-fog'];
+  const sizes = (o.sizes || 'desktop').split(',');
+  const maps = (o.maps || 'metropolitan,trench').split(',');
+  const dir = path.resolve(o.out || 'screen-parity-suite');
+  const rows = [];
+  let failed = false;
+  for (const size of sizes)
+    for (const map of maps) {
+      const m = MAPS[map];
+      if (!m) throw new Error('unknown map ' + map + ' (' + Object.keys(MAPS).join(', ') + ')');
+      const cell = { ...base, ...m, size, query: o.query };
+      const tag = `${map}-${size}`;
+      const ref = await capture({ ...cell, out: path.join(dir, tag, 'default.png') });
+      if (ref.errors.length) console.log(tag, 'script errors:', ref.errors.slice(0, 2).join(' | '));
+      if (o.repeat) {
+        const again = await capture({ ...cell, out: path.join(dir, tag, 'default-again.png') });
+        const r = await diff(ref.out, again.out);
+        const bad = !r.sameSize || r.differing > 0;
+        failed ||= bad;
+        rows.push([tag, '(default again)', bad ? 'FAIL' : 'PASS', r.differing, r.over8, r.max]);
+      }
+      // Canaries: switches that DO change the picture. A cell whose canary shows nothing cannot show a change from
+      // the slice either, so a PASS there proves nothing: fx=0 (the screen passes: shade, cone, warps) must differ,
+      // and fogWisps=0 differs only where fog is in view (--need-fog makes a blind cell a failure).
+      for (const canary of canaries) {
+        const b = await capture({
+          ...cell,
+          query: [o.query, canary].filter(Boolean).join('&'),
+          out: path.join(dir, tag, canary.replace(/\W+/g, '-') + '.png')
+        });
+        const r = await diff(ref.out, b.out, path.join(dir, tag, canary.replace(/\W+/g, '-') + '-diff.png'));
+        const sees = r.sameSize && r.over8 >= 50;
+        const must = canary === 'fx=0' || (needFog && canary === 'fogWisps=0');
+        failed ||= !sees && must;
+        rows.push([
+          tag,
+          canary + ' (canary)',
+          sees ? 'sees it' : must ? 'BLIND' : 'blind (no fog in view)',
+          r.differing,
+          r.over8,
+          r.max
+        ]);
+        console.log(
+          tag,
+          canary,
+          'canary',
+          sees ? 'sees it' : must ? 'BLIND: a PASS here proves nothing' : 'blind to fog here',
+          `(${r.over8} pixels by over 8)`
+        );
+      }
+      for (const arm of arms) {
+        const b = await capture({
+          ...cell,
+          query: [o.query, arm].filter(Boolean).join('&'),
+          out: path.join(dir, tag, arm.replace(/\W+/g, '-') + '.png')
+        });
+        const r = await diff(ref.out, b.out, path.join(dir, tag, arm.replace(/\W+/g, '-') + '-diff.png'));
+        const v = verdict(r, o);
+        failed ||= !v.startsWith('PASS');
+        rows.push([tag, arm, v.split(':')[0], r.differing, r.over8, r.max]);
+        console.log(tag, arm, v);
+      }
+    }
+  const table = [
+    '| map-size | arm | verdict | pixels differ | by over 8 | largest |',
+    '| --- | --- | --- | ---: | ---: | ---: |',
+    ...rows.map(r => '| ' + r.join(' | ') + ' |')
+  ].join('\n');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'summary.md'), table + '\n');
+  console.log('\n' + table);
+  process.exit(failed ? 1 : 0);
+}
+
 // ---- the command line --------------------------------------------------------------------------------------
 function parseArgs(argv) {
   const o = { _: [] };
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith('--'))
-      o[argv[i].slice(2)] = argv[i + 1] != null && !argv[i + 1].startsWith('--') ? argv[++i] : true;
-    else o._.push(argv[i]);
+    if (argv[i].startsWith('--')) {
+      const k = argv[i].slice(2),
+        v = argv[i + 1] != null && !argv[i + 1].startsWith('--') ? argv[++i] : true;
+      o[k] = k === 'arm' && o[k] ? [].concat(o[k], v) : v; // --arm may repeat
+    } else o._.push(argv[i]);
   }
   return o;
 }
@@ -304,6 +409,7 @@ async function main() {
     console.log(JSON.stringify(await capture({ ...base, out: o.out, query: o.query })));
     return;
   }
+  if (cmd === 'suite') return suite(o, base);
   if (cmd === 'ab' || cmd === 'repeat') {
     const join = (...q) => q.filter(Boolean).join('&');
     const A = join(o.query, cmd === 'ab' ? o.a : ''),
@@ -334,7 +440,7 @@ async function main() {
     fs
       .readFileSync(__filename, 'utf8')
       .split('\n')
-      .slice(15, 24)
+      .filter(l => l.startsWith('//   node screen-parity.cjs'))
       .join('\n')
       .replace(/^\/\/ ?/gm, '')
   );
