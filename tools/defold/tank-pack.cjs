@@ -95,9 +95,11 @@ function part(tank, parts, { rect, pivot }) {
 // Bake the blast once at export. No particles or canvas work in the frame loop.
 // The flash is rooted at the bottom centre. The two clouds are centred.
 function cannonArt() {
-  const size = 160, image = createCanvas(size * 3, size), g = image.getContext('2d');
+  const size = 160,
+    image = createCanvas(size * 3, size),
+    g = image.getContext('2d');
   let seed = 1105;
-  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   function puff(x, y, r, rgb, alpha) {
     const glow = g.createRadialGradient(x, y, 0, x, y, r);
     glow.addColorStop(0, 'rgba(' + rgb + ',' + alpha + ')');
@@ -105,36 +107,52 @@ function cannonArt() {
     g.fillStyle = glow;
     g.fillRect(x - r, y - r, 2 * r, 2 * r);
   }
-  puff(80, 105, 72, '255,127,25', .72);
+  puff(80, 105, 72, '255,127,25', 0.72);
   for (let i = 0; i < 240; i++) {
-    const side = i % 3 === 0, sign = random() < .5 ? -1 : 1;
-    const d = random(), spread = (random() - .5) * (10 + 43 * Math.sin(d * Math.PI));
+    const side = i % 3 === 0,
+      sign = random() < 0.5 ? -1 : 1;
+    const d = random(),
+      spread = (random() - 0.5) * (10 + 43 * Math.sin(d * Math.PI));
     const x = 80 + (side ? sign * d * 64 : spread);
-    const y = side ? 137 - 20 * d + spread * .43 : 151 - 132 * d;
-    puff(x, y, 5 + random() * 10, '255,96,12', .8 - d * .45);
+    const y = side ? 137 - 20 * d + spread * 0.43 : 151 - 132 * d;
+    puff(x, y, 5 + random() * 10, '255,96,12', 0.8 - d * 0.45);
   }
   for (let i = 0; i < 70; i++) {
     const d = i / 70;
-    puff(80 + (random() - .5) * 12, 154 - d * 105, 7 + 12 * Math.sin(d * Math.PI),
-      d < .7 ? '255,255,212' : '255,216,81', 1 - d);
+    puff(
+      80 + (random() - 0.5) * 12,
+      154 - d * 105,
+      7 + 12 * Math.sin(d * Math.PI),
+      d < 0.7 ? '255,255,212' : '255,216,81',
+      1 - d
+    );
   }
   for (let col = 1; col <= 2; col++) {
     for (let i = 0; i < 420; i++) {
-      const a = random() * Math.PI * 2, r = Math.sqrt(random()) * (44 + 9 * Math.sin(5 * a));
-      const x = col * size + 80 + r * Math.cos(a), y = 80 + r * Math.sin(a);
-      const light = random() > .48;
-      puff(x, y, 3 + 22 * random(), col === 1 ? (light ? '234,229,211' : '117,117,110')
-        : (light ? '224,192,145' : '131,97,61'), .24);
+      const a = random() * Math.PI * 2,
+        r = Math.sqrt(random()) * (44 + 9 * Math.sin(5 * a));
+      const x = col * size + 80 + r * Math.cos(a),
+        y = 80 + r * Math.sin(a);
+      const light = random() > 0.48;
+      puff(
+        x,
+        y,
+        3 + 22 * random(),
+        col === 1 ? (light ? '234,229,211' : '117,117,110') : light ? '224,192,145' : '131,97,61',
+        0.24
+      );
     }
   }
   // Clods ride the outer edge of the dust.
   g.fillStyle = 'rgba(70,44,23,.85)';
   for (let i = 0; i < 105; i++) {
-    const a = random() * Math.PI * 2, r = 32 + 43 * random();
+    const a = random() * Math.PI * 2,
+      r = 32 + 43 * random();
     g.fillRect(400 + r * Math.cos(a), 80 + r * Math.sin(a), 1 + random() * 3, 1 + random() * 2);
   }
-  return Object.fromEntries(['fireball', 'smoke', 'dirt'].map((name, i) =>
-    [name, { image, rects: [[size * i, 0, size, size]] }]));
+  return Object.fromEntries(
+    ['fireball', 'smoke', 'dirt'].map((name, i) => [name, { image, rects: [[size * i, 0, size, size]] }])
+  );
 }
 
 async function pack(write, scale = 0.5) {
@@ -147,7 +165,8 @@ async function pack(write, scale = 0.5) {
     H = commander.hatchCell,
     P = commander.pool.cell;
   const [hatches, pool] = await Promise.all([picture('hatches'), picture('pool')]);
-  const sheets = {}, fx = cannonArt();
+  const sheets = {},
+    fx = cannonArt();
   for (const [from, side] of Object.entries(SIDES)) {
     const [parts, tracks, crew] = await Promise.all([
       picture(side),
@@ -223,7 +242,17 @@ async function pack(write, scale = 0.5) {
   const { delay, fps, count } = commander.pool;
   const clips = {};
   for (const [name, c] of Object.entries(commander.clips)) clips[name] = { count: c.count, fps: c.fps };
+  const folder = path.join(dir, '../destruction');
+  const destruction = JSON.parse(fs.readFileSync(path.join(folder, 'destruction.json'), 'utf8'));
+  const master = await loadImage(fs.readFileSync(path.join(folder, 'destruction.webp')));
+  const half = createCanvas(1024, 1024);
+  half.getContext('2d').drawImage(master, 0, 0, 1024, 1024);
+  write('data/destruction.png', half.toBuffer('image/png'));
+  destruction.width = destruction.height = 1024;
+  for (const frames of Object.values(destruction.frames))
+    for (const rect of frames) for (let i = 0; i < 4; i++) rect[i] /= 2;
   const data = {
+    destruction,
     sheets,
     tanks,
     clips,

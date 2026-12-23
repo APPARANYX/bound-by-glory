@@ -11,6 +11,7 @@
 -- A tank left out of the list is gone, and its commander's state with it.
 local s = require "state"
 local crew = require "tank_crew"
+local destruction = require "destruction"
 local M = {}
 
 local data, by_name = nil, {}
@@ -171,7 +172,7 @@ end
 local function atlas_of(side)
     local a = atlases[side]
     if a then return a end
-    local sheet = data.sheets[side]
+    local sheet = side == "destruction" and data.destruction or data.sheets[side]
     local img = image.load_buffer(sys.load_resource(sheet.png), {premultiply_alpha = true, flip_vertically = true})
     local path = "/braid/tanks-" .. side
     local tex = resource.create_texture(path .. ".texturec", {type = graphics.TEXTURE_TYPE_2D, width = img.width,
@@ -278,7 +279,10 @@ function M.draw(list, now)
             local d = .42 * s.ppm
             local sx, sy = rotate(.8 * d, -d, -s.camrot)
             local used = {}
-            for _, q in ipairs(M.layout(t, state, hull, turret, crew.pose(e.crew), roofed, e.shot)) do
+            destruction.step(e, state, now)
+            local parts = state.wreck and {} or M.layout(t, state, hull, turret, crew.pose(e.crew), roofed, e.shot)
+            destruction.draw(parts, e, state, t, data.destruction.mounts[t.name], now)
+            for _, q in ipairs(parts) do
                 local x, y = x0 + q.x * s.ppm, y0 + q.y * s.ppm
                 local a = e.sprites[q.part] or sprite_go(q.anim and factory_url or flash_url)
                 e.sprites[q.part], used[q.part] = a, true
@@ -287,7 +291,8 @@ function M.draw(list, now)
                     local ux, uy = rotate(0, q.long / 2 * s.ppm, q.angle)
                     x, y = x + ux, y + uy
                 end
-                place(a, atlas, q, x, y, Z0 + (i - 1) * room + ORDER[q.part] * room / 10)
+                local sheet = q.destruction and atlas_of("destruction") or atlas
+                place(a, sheet, q, x, y, Z0 + (i - 1) * room + (q.layer or ORDER[q.part]) * room / 10)
                 show(a, true)
                 local tint = state.wreck and CHAR or WHITE
                 if q.alpha then

@@ -339,6 +339,25 @@ async function fxAtlas() {
   g.clearRect(1024, 0, 320, 320);
   g.drawImage(haze('mist'), 1024, 0);
   g.drawImage(haze('storm'), 1024, 160);
+  const bursts = await loadImage(fs.readFileSync(path.join(root, 'sprites/destruction/destruction.webp')));
+  // Four 144 px frag cells in the unused gap below the haze, away from the white sample.
+  g.clearRect(1024, 720, 576, 144);
+  g.drawImage(bursts, 0, 256, 1024, 256, 1024, 720, 576, 144);
+  // Bottom-right strip beyond both damage charts. Cells 30..47 include shrapnel and aftermath.
+  for (let i = 0; i < 18; i++) {
+    const k = 30 + i;
+    g.drawImage(
+      bursts,
+      (k % 8) * 256,
+      Math.floor(k / 8) * 256,
+      256,
+      256,
+      1448 + (i % 3) * 96,
+      1032 + Math.floor(i / 3) * 96,
+      96,
+      96
+    );
+  }
   return atlas.toBuffer('image/png');
 }
 
@@ -355,6 +374,7 @@ function install(write, tmp, world, q, packed) {
     'state.lua',
     'actors.lua',
     'tanks.lua',
+    'destruction.lua',
     'tank_crew.lua',
     'tank_range.lua',
     'tank_sound.lua',

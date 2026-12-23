@@ -49,6 +49,9 @@ local FX_WOODS
 local FX_LITTER
 -- ?fxFade=0 (braid.fxFade=0): footprints rebuilt every tick to fade them, not faded by fx/breeze.vp.
 local FX_FADE
+-- ?grenadeArt=0 (braid.grenadeArt=0): grenades burst in lab.js's flat rings, as before. On, in the destruction
+-- kit's frames (fx.js explosion). Only the picture: the shock, scorch, sound and wounds are the same.
+local GRENADE_ART
 -- ?fxSame=0 (braid.fxSame=0): effect layers that did not change are sent and made again every tick.
 local FX_SAME
 -- ?fogEach=0 (braid.fogEach=0): the fog shade moves with him twice a tick (every 50 ms), not every moment.
@@ -385,6 +388,7 @@ function init(self)
     FX_WOODS = s.flag("fxWoods", true)
     FX_LITTER = s.flag("fxLitter", true)
     FX_FADE = s.flag("fxFade", true)
+    GRENADE_ART = s.flag("grenadeArt", true)
     FX_SAME = s.flag("fxSame", true)
     FOG_EACH, BEAM_TURN = s.flag("fogEach", true), s.flag("beamTurn", true)
     CONE_SKIP = s.option("coneSkip") == "check" and 2 or s.flag("coneSkip", true) and 1 or 0
@@ -768,7 +772,7 @@ local function fx_view()
         x0 = x0, y0 = y0, x1 = x1, y1 = y1, reach = far / px, pack = FX_PACK or nil,
         keepTraces = FX_TRACES and (FX_FADE and 2 or 1) or nil, keepCrowns = FX_BREEZE or nil,
         keepWoods = FX_WOODS and (FX_LITTER and 2 or 1) or nil, keepSame = FX_SAME or nil,
-        turnBeam = BEAM_TURN or nil}
+        turnBeam = BEAM_TURN or nil, grenadeArt = GRENADE_ART or nil}
 end
 
 local function tick(self)

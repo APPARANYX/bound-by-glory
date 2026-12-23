@@ -42,6 +42,7 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
      package.preload["tank_crew"] = function(...) ${read('tank_crew.lua')} end
      package.preload["tank_range"] = function(...) ${read('tank_range.lua')} end
      package.preload["tank_sound"] = function(...) ${read('tank_sound.lua')} end
+     package.preload["destruction"] = function(...) ${read('destruction.lua')} end
      package.preload["tanks"] = function(...) ${read('tanks.lua')} end
      local crew, range, tanks = require "tank_crew", require "tank_range", require "tanks"
      tanks.load(DATA)
@@ -56,6 +57,58 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
        return crew.pose(c)
      end
   ` + '\n';
+
+  // The battle menu has a name and a value node for each of its choices, however many (a browser has one more).
+  const hud = read('hud.gui_script');
+  assert.ok(hud.includes('for i=1,2*#PICKS do self.scn_text[i]'), 'the menu makes a node pair a choice');
+  assert.ok(
+    hud.lastIndexOf('PICKS[#PICKS+1]=') < hud.indexOf('function init(self)'),
+    'all known before init'
+  );
+
+  // Destruction sprites use one separate sheet. Their transforms must outlive the shooter pose.
+  const sheet = data.destruction;
+  const pixels = await loadImage(files['data/destruction.png']);
+  assert.equal(pixels.width, 1024);
+  assert.equal(Object.values(sheet.frames).flat().length, 60);
+  run(
+    env +
+      `
+    local fx = require "destruction"
+    for _,t in ipairs(DATA.tanks) do
+      for _,mode in ipairs({"cold","burn","cookoff"}) do
+        local e,st={}, {x=0,z=0,heading=.2,turret=.4,loss=mode,burst={n=0}}
+        fx.step(e,st,0)
+        st.wreck=true
+        fx.step(e,st,1)
+        local function view(now)
+          local list,parts={},{}
+          fx.draw(list,e,st,t,DATA.destruction.mounts[t.name],now)
+          for _,v in ipairs(list) do
+            assert(DATA.destruction.frames[v.anim][v.frame+1] and not parts[v.part])
+            assert(v.alpha>0 and v.alpha<=1 and v.w>0)
+            parts[v.part]=v
+          end
+          return parts
+        end
+        local middle,last=view(1.5),view(31)
+        assert(middle.d_body and middle.d_turret and last.d_body and not last.d_fire1)
+        assert((middle.d_fire1~=nil)==(mode~="cold"))
+        assert((math.abs(last.d_turret.x)>2)==(mode=="cookoff"))
+        st.wreck=false
+        fx.step(e,st,32)
+        assert(not next(view(32)))
+        for i,kind in ipairs({"he","ap","smoke"}) do
+          st.burst={n=i,x=10,z=2,ammo=kind,heading=.2}
+          fx.step(e,st,33+i)
+          assert(next(view(33+i+.1)))
+        end
+        assert(view(37).d_hit31 and not next(view(50)))
+      end
+    end
+  `
+  );
+  console.log('Destruction: 60 cells, six vehicles, three loss states, three impact types and cleanup');
 
   // 1. The pictures: every frame of both packs is there once, whole, in a cell no other touches.
   for (const [side, sheet] of Object.entries(data.sheets)) {
@@ -84,7 +137,9 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
     assert.ok(!solid(sheet.frames.emerge[0]) && !solid(sheet.frames.duck[5]), 'he is gone at both ends');
   }
 
-  run(env + `
+  run(
+    env +
+      `
     local e, st = {}, {x=2, z=3, heading=0, turret=0, cannon=9}
     assert(not tanks.shot(e, st, 0))
     st.cannon = 10
@@ -115,7 +170,8 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
     assert(tanks.shot(e, st, .1))
     st.wreck = true
     assert(not tanks.shot(e, st, .01))
-  `);
+  `
+  );
 
   // 2. The places: Lua's layout against the packs' pixels put through 2D canvas transforms (y down, clockwise).
   const mat = {
@@ -173,7 +229,7 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
       at('crew', mat.turn(hatch, yaw), [80, 80], 160, 160, m.crewWidth / 160);
       at('pool', mat.turn(hatch, yaw), [96, 96], 192, 192, (m.crewWidth * 1.65) / 192);
       // The main gun's flash at the end of the barrel, which every turret's picture has at its top.
-      const mainTip = mat.move(T, t.muzzle[0], -t.muzzle[1] - got.blast[3] * t.metre / 2);
+      const mainTip = mat.move(T, t.muzzle[0], -t.muzzle[1] - (got.blast[3] * t.metre) / 2);
       near(got.blast[0] * t.metre, mainTip[4], t.name + ' barrel x', 1e-5);
       near(-got.blast[1] * t.metre, mainTip[5], t.name + ' barrel y', 1e-5);
       assert.ok(Math.abs(t.muzzle[0]) < 12 && t.muzzle[1] === q.turret.pivot[1], t.name + ' barrel is ahead');
@@ -441,8 +497,8 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
   const about = (name, n) =>
     assert.ok(total(name) <= n && total(name) >= n - 6, `${name} heard ${total(name)} times, not ${n}`);
   about('tank-cannon', 6 * 2 * 3);
-  about('tank-hit', 6 * 2 * 2);
-  about('tank-shell-burst', 6 * 2 * 3);
+  about('tank-hit', 6 * 2 * 3); // two strikes, and its own solid shot
+  about('tank-shell-burst', 6 * 2); // of its three rounds the high explosive
   about('tank-destroyed', 6 * 2);
   about('tank-hatch-open', 6 * 2 * 3);
   assert.equal(total('tank-tread-squeal'), 0);

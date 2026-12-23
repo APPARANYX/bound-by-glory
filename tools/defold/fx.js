@@ -734,6 +734,29 @@ function createFx(b, look, climate) {
       // Only its loads matter.
     }
   // terrain-art.js's damage fragments (normandy-damage.webp, 720 square; regraded in winter).
+  // The destruction kit's debris and grenade bursts (live.cjs fxAtlas).
+  const debrisArt = new (fxImage([1448, 1032], 576))();
+  const debrisKeys = [
+    'scrap',
+    'shards',
+    'brick',
+    'timber',
+    'concrete',
+    'sandbags',
+    'stump',
+    'felled',
+    'hedge',
+    'fence',
+    'kit_us',
+    'kit_ge',
+    'track_us',
+    'track_ge',
+    'spatter',
+    'tread',
+    'cloth_us',
+    'cloth_ge'
+  ];
+  const fragArt = new (fxImage([1024, 720], 576))();
   const fragments = new (fxImage(winter ? FX_ATLAS.winter : FX_ATLAS.damage, 720))();
   const NEAR_MISS = 3,
     HOLE_DUST = 0.6,
@@ -1129,6 +1152,36 @@ function createFx(b, look, climate) {
         g.beginPath();
         g.arc(ep[0], ep[1], 10 * scale, 0, Math.PI * 2);
         g.fill();
+      } else if (fx.kind === 'aftermath') {
+        const i = debrisKeys.indexOf(fx.art);
+        if (i < 0 || ((fx.art === 'spatter' || fx.art === 'tread') && fx.blood !== true)) continue;
+        const ep = xy(fx.x, fx.z),
+          size = scale * fx.size;
+        g.save();
+        g.translate(ep[0], ep[1]);
+        g.rotate(fx.heading || 0);
+        g.globalAlpha = Math.min(1, fx.life * 2);
+        g.drawImage(
+          debrisArt,
+          (i % 3) * 96,
+          Math.floor(i / 3) * 96,
+          96,
+          96,
+          -size / 2,
+          -size / 2,
+          size,
+          size
+        );
+        g.restore();
+      } else if (fx.kind === 'explosion' && fx.r === 11 && cam.grenadeArt) {
+        const ep = xy(fx.x, fx.z);
+        const p = Math.max(0, Math.min(1, 1 - fx.life / (fx.max || 0.7)));
+        const frame = p < 0.09 ? 0 : p < 0.27 ? 1 : p < 0.55 ? 2 : 3;
+        const size = (2.2 + 4.5 * Math.sqrt(p)) * scale;
+        g.save();
+        g.globalAlpha = Math.min(1, 2 * (1 - p));
+        g.drawImage(fragArt, frame * 144, 0, 144, 144, ep[0] - size / 2, ep[1] - size / 2, size, size);
+        g.restore();
       } else if (fx.kind === 'explosion') {
         const ep = xy(fx.x, fx.z),
           progress = 1 - fx.life / (fx.max || 0.7);

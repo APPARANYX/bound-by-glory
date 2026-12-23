@@ -101,7 +101,11 @@ function M.step(list, now, phase, spec, ear)
             end
             if (st.cannon or 0) > e.cannon and not st.wreck then once("cannon", CANNON[t.class], st.cannon, st.x, st.z) end
             if (st.strikes or 0) > e.strikes then once("strike", STRIKE, st.strikes + i, st.x, st.z) end
-            if burst.n > e.bursts then once("burst", BURST, burst.n + i, burst.x, burst.z) end
+            -- What it fired goes off: high explosive booms, solid shot cracks on what it meets, smoke only pops open.
+            if burst.n > e.bursts and burst.ammo ~= "smoke" then
+                if burst.ammo == "ap" then once("strike", STRIKE, burst.n + i, burst.x, burst.z)
+                else once("burst", BURST, burst.n + i, burst.x, burst.z) end
+            end
             if st.wreck and not e.wreck then once("death", DEATH, i, st.x, st.z) end
             if p == "gun" and st.crew.shots > e.shots then once("roof", ROOF[t.side], st.crew.shots, st.x, st.z) end
         end

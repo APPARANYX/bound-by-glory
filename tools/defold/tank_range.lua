@@ -15,7 +15,8 @@ M.HELP = "TANKS  1 up/cover  2 binoculars  3 roof gun  4 fire  5 hit  6 replace 
 local ROOFS = {"own", "on", "off"}
 local PERIOD, STAGGER = 48, 1.3
 local CANNON, STRIKES, DEATH = {6.5, 12, 31}, {10.5, 34}, 42 -- s into its run
-local FLIGHT, RANGE = .12, 60 -- its shell: s, metres to where it bursts
+local FLIGHT, RANGE = .12, 16 -- its shell: s, metres to where it bursts
+local AMMO = {"he","ap","smoke"}
 local RATE = 8 -- rounds a second
 local ACROSS, DOWN = 9, 13 -- metres between them
 
@@ -153,16 +154,23 @@ function M.states(now, spec)
         local shell = M.shells[i] or {n = 0, fired = cannon}
         M.shells[i] = shell
         if cannon > shell.fired and not wreck then
-            shell.due, shell.x, shell.z = now + FLIGHT, M.spot[1] + col * ACROSS + math.sin(turret) * RANGE,
-                M.spot[2] + row * DOWN + math.cos(turret) * RANGE
+            shell.due = now + FLIGHT
+            shell.pending = {x=M.spot[1] + col * ACROSS + x + math.sin(turret) * RANGE,
+                z=M.spot[2] + row * DOWN + z + math.cos(turret) * RANGE,
+                ammo=AMMO[(cannon-1)%3+1], heading=turret}
         end
         shell.fired = cannon
-        if shell.due and now >= shell.due then shell.n, shell.due = shell.n + 1, nil end
+        if shell.due and now >= shell.due then
+            shell.n, shell.due, shell.last = shell.n + 1, nil, shell.pending
+        end
+        local hit = shell.last or {}
         local roof
         if ROOFS[roofs] ~= "own" then roof = ROOFS[roofs] == "on" end
         out[i] = {id = "range" .. i, kind = name, x = M.spot[1] + col * ACROSS + x, z = M.spot[2] + row * DOWN + z,
             heading = heading, turret = turret, left = left, right = right, roof = roof,
-            cannon = cannon, strikes = strikes, wreck = wreck, burst = {n = shell.n, x = shell.x, z = shell.z},
+            cannon = cannon, strikes = strikes, wreck = wreck, loss = i%3==1 and "cookoff" or i%3==2 and "burn" or "cold",
+            throwSide = i%2==0 and 1 or -1,
+            burst = {n=shell.n, x=hit.x, z=hit.z, ammo=hit.ammo, heading=hit.heading},
             crew = {crew = id, exposed = exposed or false, role = role, down = down or false, bleeding = down or false,
                 look = .9 * math.sin(now * .35 + i * 2), aim = .7 * math.sin(now * .5 + i), shots = math.floor(M.shots[i])}}
     end

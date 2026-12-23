@@ -27,4 +27,6 @@ Today `tank_range.lua` invents all of these:
 - the main gun's rounds, strikes on armor, shell bursts, and the tank's destruction
 - fog: whether the player may see the tank
 
-The pack has no wreck art: a destroyed tank is the same picture, darkened.
+`destruction.lua` draws what shells do (high explosive, solid shot, smoke) and the three ways a tank is lost (cold,
+burning, or cooked off with its turret thrown), from `braid/sprites/destruction/`. `?grenadeArt=0` keeps the old
+picture of a grenade's burst.
