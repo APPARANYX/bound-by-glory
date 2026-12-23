@@ -67,7 +67,8 @@ async function measure(browser, name, url, run) {
   if (name === 'lab') {
     await page.addStyleTag({ content: LAB_CSS });
     await page.evaluate(() => window.dispatchEvent(new Event('resize')));
-    await page.click('#run', { timeout: 60000, force: true }).catch(() => page.evaluate(() => document.getElementById('run').click()));
+    // Clicked in the page: the full-size map covers the button, so a mouse click would land on the map.
+    await page.evaluate(() => document.getElementById('run').click());
   }
   const renderer = await page.evaluate(() => {
     const gl = document.createElement('canvas').getContext('webgl');
