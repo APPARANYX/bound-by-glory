@@ -2,7 +2,8 @@
 -- x, z a corner (stride 2) or x, z, along (stride 3), into the view's units (U a metre, centred on 512).
 -- Each mesh keeps its buffer, grown by half again when a shade outgrows it; what the last shade wrote past this
 -- one becomes triangles with no area. Only x, y (and along) are written for a shade: z and the rest of texcoord0
--- stay 0 as the buffer was made. An empty shade after an empty one is not sent again.
+-- stay 0 as the buffer was made. An empty shade after an empty one is not sent again. A new battle starts them again
+-- (M.reset).
 -- ?fogBuffers=0 (braid.fogBuffers=0): a new buffer for every shade, every value written, as before.
 local M = {}
 
@@ -36,6 +37,10 @@ local function made(cap)
     for i = 1, cap * 2 do tc[i] = 0 end
     return {buf = buf, pos = pos, tc = tc, cap = cap, n = 0}
 end
+
+-- A new battle: each mesh's buffer starts again at that battle's own shades' size (a metropolitan's grown buffers
+-- were otherwise kept, and copied into the meshes, for every later battle: Sol's review of #1103).
+function M.reset() kept = {} end
 
 -- The shade `list` into mesh `id`, whose vertices are the resource `target`.
 function M.fill(id, target, list, stride, U, reuse)

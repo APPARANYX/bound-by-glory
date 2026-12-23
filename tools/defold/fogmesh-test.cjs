@@ -1,7 +1,8 @@
 // ?fogBuffers (fogmesh.lua, S4a of the perf loop): the fog shade's meshes keep their buffers. Run in Fengari on
 // the bundle's own fog shades (metropolitan, the heaviest, and meeting), every moment that brings a new one, as
 // live.script's send_fx fills fogv, fogp and fogt: the triangles each mesh then draws are exactly the old way's
-// (?fogBuffers=0), and the buffers made and values written for it, before and after, are printed.
+// (?fogBuffers=0), and the buffers made and values written for it, before and after, are printed. One game plays
+// metropolitan then meeting: after the new battle's reset, meeting's buffers are meeting-sized.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -20,7 +21,7 @@ assert.match(read('live.cjs'), /'fogmesh\.lua',/);
 // Defold's buffer calls, counted: buffers made, values written, and what each mesh shows (its triangles with area).
 const HOST = `
 hash = function(k) return k end
-MADE, MADE_BYTES, WRITES = 0, 0, 0
+MADE, MADE_BYTES, WRITES, BIGGEST = 0, 0, 0, 0
 buffer = {VALUE_TYPE_FLOAT32 = 1}
 function buffer.create(n, streams)
     assert(n >= 1 and n == math.floor(n), "buffer.create: count " .. tostring(n))
@@ -56,6 +57,7 @@ function resource.set_buffer(target, b)
     end
     table.sort(out)
     SHOWN[target] = table.concat(out, ";")
+    BIGGEST = math.max(BIGGEST, b.n) -- the most corners copied into a mesh since the last look
 end
 `;
 function host(reuse) {
@@ -94,7 +96,15 @@ function host(reuse) {
     },
     made: () => num('MADE'),
     bytes: () => num('MADE_BYTES'),
-    writes: () => num('WRITES')
+    writes: () => num('WRITES'),
+    // A new battle (live.script started: fogmesh.reset).
+    reset: () => run('FOGMESH.reset()'),
+    // The most corners copied into one mesh since the last call.
+    biggest: () => {
+      const n = num('BIGGEST');
+      run('BIGGEST = 0');
+      return n;
+    }
   };
 }
 
@@ -128,28 +138,48 @@ const cases = [
   ['metropolitan', 'us-s2-m1', 12],
   ['meeting', 'us-s0-m1', 12]
 ];
+// One game, as live.script runs them: metropolitan, then a new battle on meeting (fogmesh.reset in started). Also a
+// game that never resets, to show what the reset is for: its meeting would copy metropolitan-sized buffers.
+const before = host(false),
+  after = host(true),
+  stale = host(true);
+const U = 1024 / 500; // s.ppm: both maps are 500 m
+let was = { made: 0, bytes: 0, writes: 0, oldMade: 0, oldBytes: 0, oldWrites: 0 };
 for (const [scenario, man, ticks] of cases) {
   const list = shades(scenario, man, ticks);
   // Then he leaves the view (no shade), and comes back: the meshes empty, and fill again.
   list.push(null, null, list[list.length - 1], list[0]);
-  const U = 1024 / 500; // s.ppm: both maps are 500 m
-  const before = host(false),
-    after = host(true);
-  let tris = 0;
+  after.reset();
+  after.biggest();
+  stale.biggest();
+  let tris = 0,
+    corners = 3;
   list.forEach((f, i) => {
     const a = before.fill(f, U),
       b = after.fill(f, U);
+    stale.fill(f, U);
     assert.equal(b, a, `${scenario} moment ${i}: the meshes show other triangles`);
     tris += a ? a.split(/[;|]/).filter(Boolean).length : 0;
+    for (const [k, st] of [['v', 2], ['p', 2], ['t', 3]]) corners = Math.max(corners, f && f[k] ? f[k].length / st : 0);
   });
-  const n = list.length;
+  const n = list.length,
+    now = { made: after.made(), bytes: after.bytes(), writes: after.writes(), oldMade: before.made(), oldBytes: before.bytes(), oldWrites: before.writes() },
+    last = was,
+    d = k => now[k] - last[k];
+  was = now;
+  const big = after.biggest(),
+    staleBig = stale.biggest();
   console.log(
     `${scenario} (${man}): ${n} shades filled, ${Math.round(tris / n)} triangles each; same triangles drawn. ` +
-      `Buffers made ${before.made()} -> ${after.made()}, values written ${(before.writes() / n / 1000).toFixed(1)}k -> ` +
-      `${(after.writes() / n / 1000).toFixed(1)}k a shade (-${(100 - (100 * after.writes()) / before.writes()).toFixed(0)}%), ` +
-      `new buffer memory ${(before.bytes() / n / 1024).toFixed(1)} KB -> ${(after.bytes() / n / 1024).toFixed(1)} KB a shade`
+      `Buffers made ${d('oldMade')} -> ${d('made')}, values written ${(d('oldWrites') / n / 1000).toFixed(1)}k -> ` +
+      `${(d('writes') / n / 1000).toFixed(1)}k a shade (-${(100 - (100 * d('writes')) / d('oldWrites')).toFixed(0)}%), ` +
+      `new buffer memory ${(d('oldBytes') / n / 1024).toFixed(1)} KB -> ${(d('bytes') / n / 1024).toFixed(1)} KB a shade; ` +
+      `the most corners copied into a mesh ${big} (its largest shade ${corners}; never reset: ${staleBig})`
   );
-  assert.ok(after.made() <= 3 * 6, 'the kept buffers grow a few times, not once a shade');
-  assert.ok(after.writes() < before.writes());
+  assert.ok(d('made') <= 3 * 6, 'the kept buffers grow a few times, not once a shade');
+  assert.ok(d('writes') < d('oldWrites'));
+  // After the reset a battle's buffers are its own shades' size (grown by half again at most), not the last map's.
+  assert.ok(big <= Math.ceil(corners * 1.5) + 3, `${scenario}: buffers of ${big} corners for shades of ${corners}`);
+  if (scenario === 'meeting') assert.ok(staleBig > 10 * big, 'without the reset meeting would copy metropolitan-sized buffers');
 }
 console.log('fogmesh-test: ok');

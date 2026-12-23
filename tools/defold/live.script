@@ -331,6 +331,7 @@ started = function(self, frame)
     s.scars, s.ruins = s.frame.scars or {}, s.frame.ruins or {}
     s.toast, s.toast_until = nil, 0
     s.fog_before, s.fog_shown = nil, nil
+    fogmesh.reset() -- (its buffers at this battle's shades' size)
     s.cx = men_x()
     self.feel = {shake = 0, grey = 0, at = 0, marks = {}}
     self.medic = {phase = 0, at = 0}
