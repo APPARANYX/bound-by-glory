@@ -17,6 +17,7 @@
 //   fx      + the effects layers for the game's view (as live.script's fx_view asks)
 // ms/battle-s is the total over the battle seconds it ran. The "Lab step" row is world.js's step alone, on its
 // own world, in the same process: the Lab's simulation cost (the Lab's drawing is browser-only, not here).
+// The tick asks for the packet the game asks for (live.script: request.packet = 2).
 // A battle needs a tick in under 100 ms to run at real time by itself; "over 100" counts the ticks that don't.
 //
 // Repeatability: each repeat is a fresh process, one run at a time. They must agree on what the battle was (the
@@ -103,7 +104,7 @@ function child() {
       kb = [];
     let battle = 0;
     for (let i = 0; i < TICKS; i++) {
-      const text = tick(JSON.stringify({ pl: { now: (START + i) * 100 }, perf: 1, ...pass.req }));
+      const text = tick(JSON.stringify({ pl: { now: (START + i) * 100 }, perf: 1, packet: 2, ...pass.req }));
       const f = JSON.parse(text);
       ms.sim.push(f.ms[0]);
       ms.views.push(f.ms[1]);

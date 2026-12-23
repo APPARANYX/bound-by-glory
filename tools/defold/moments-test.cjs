@@ -12,6 +12,8 @@
 //  3. Seven moments: views = 6 gives seven draw lists. The last is the tick's own end state, the first the
 //     end of the tick before, the ones between steps from one to the other. Fewer views (?views=2, 4) are a
 //     measurement lever, not a saving: their moments equal the same moments of the seven.
+//     Every request carries packet: 2, as the game's (live.script), and the packet 2 frame is checked against
+//     packet 1: the same draw lists, effects and counters, and each man's x, z and state.
 //  4. Played, the fog shade is at the middle and last moments, and at every moment with fogEach.
 //
 // MOMENT_DIGEST=path writes a digest of each scenario's frames (sha-256 of the draw lists, of the rest of
@@ -77,7 +79,7 @@ function play(script, request, ticks = TICKS, skip = 0) {
   for (let i = 0; i < skip; i++) tick(JSON.stringify({ pl: { now: i * 100 }, views: 0 }));
   const out = [];
   for (let i = 0; i < ticks; i++)
-    out.push(tick(JSON.stringify({ pl: { now: (skip + i) * 100 }, ...request(i) })));
+    out.push(tick(JSON.stringify({ pl: { now: (skip + i) * 100 }, packet: 2, ...request(i) })));
   return out;
 }
 // The same frames without what only drawing asks for.
@@ -123,6 +125,22 @@ for (const spec of SCENARIOS) {
     ),
     scenario + ' perf on'
   );
+  // The packet the game asks for (live.script: request.packet = 2) is the legacy one less its duplicate records:
+  // what it keeps must be the same bytes. Draw lists, effects, the battle's counters and the men's x, z and state.
+  {
+    const v1 = go(() => ({ ...full, packet: 1 }));
+    const same = texts => without(texts, 'ms', 'sec', 'men', 'effects', 'objectives', 'hud');
+    sameAll(same(base), same(v1), scenario + ' packet 2 against packet 1');
+    for (const [i, t] of base.entries()) {
+      const a = JSON.parse(t).men,
+        b = JSON.parse(v1[i]).men;
+      assert.equal(a.length, b.length);
+      for (const [j, row] of a.entries()) {
+        if (!row) assert.equal(b[j], false, scenario + ' hidden man ' + j);
+        else assert.deepEqual(row, [b[j][0], b[j][1], b[j][6]], scenario + ' man ' + j + ' tick ' + i);
+      }
+    }
+  }
   const turned = go(i => ({
     ...full,
     view: { ...FX_VIEW, rot: i * 0.05, s: 2 + (i % 5), reach: 80 }
@@ -235,7 +253,7 @@ for (const spec of SCENARIOS) {
     const tick = vm.runInNewContext(script)('{}');
     const out = [];
     for (let i = 0; i < 12; i++)
-      out.push(JSON.parse(tick(JSON.stringify({ ...played(extra, i), views: 6, fog: 120 }))));
+      out.push(JSON.parse(tick(JSON.stringify({ ...played(extra, i), views: 6, fog: 120, packet: 2 }))));
     return out;
   };
   let mid = 0,
