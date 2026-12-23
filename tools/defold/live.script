@@ -56,6 +56,7 @@ local GRENADE_RING, SQUAD_ICONS, DOWN_BLANK
 local EARS_ON_HIM
 -- ?closeView=0: a phone's player view starts 75 m ahead, as a desktop's, not 40 m upright and 25 m on its side.
 local CLOSE_VIEW
+local TOUCH_FIRES = false -- ?touchGuard=0: a finger is the left mouse button too (fingers_down)
 local VIEW_MENU = true -- the pad's View opens the battle menu on the map (?viewMenu=0)
 local LOOK_RATE, ADS_SENSITIVITY, TURN_LEAD = 2.2, 0.18, 0.5
 -- lab.js playerCamera: he stands 80% of the way down the view, facing up; the view reaches `ahead` metres.
@@ -328,6 +329,10 @@ function init(self)
     self.keys, self.pad, self.pointers, self.fingers, self.reach_steps = {}, {}, {}, {}, 0
     s.mobile = sys.get_sys_info().system_name == "Android" or sys.get_sys_info().system_name == "iPhone OS"
         or s.option("mobile") == "1"
+        -- A phone's browser: its main pointer is a finger. Until 12-23 only the first touch told (?phoneStart=0).
+        or (html5 and s.flag("phoneStart", true)
+            and html5.run("matchMedia('(pointer: coarse)').matches ? 1 : 0") == "1") or false
+    TOUCH_FIRES = not s.flag("touchGuard", true)
     s.touch = {mx = 0, mz = 0}
     msg.post(".", "acquire_input_focus")
     msg.post("@render:", "use_fixed_fit_projection", {near = -1, far = 1})
@@ -404,6 +409,12 @@ local function open_menu(self)
     self.keys = {}
 end
 
+-- The browser also reports a finger as the left mouse button: while one is down, and just after, that button is
+-- neither his trigger nor a click that takes the mouse (?touchGuard=0: it is, as before 12-23).
+local function fingers_down(self)
+    return not TOUCH_FIRES and (next(self.pointers) ~= nil or socket.gettime() - (self.touched_at or -1) < .3)
+end
+
 -- The touch player (mobile.js touchControls): Play, Exit, the move stick and Run, where state.lua's
 -- touch_spots puts them. Two fingers elsewhere pinch: the map's zoom, or in his view its reach a step at a time.
 local PINCH_STEP = 1.3
@@ -420,6 +431,7 @@ local function pinch(self)
 end
 local function touch(self, touches)
     s.mobile = true
+    self.touched_at = socket.gettime()
     local ww, wh = window.get_size()
     local fz = math.min(ww, wh) / SIZE
     local spots, played, shown = s.touch_spots(), s.frame.player > 0, s.touch_shown()
@@ -548,7 +560,9 @@ function on_input(self, id, a)
         -- A: prone, and the next man at once when his is down (mobile.js padInput: skip = prone = A).
         if name == "pad_a" then self.edges.skip, self.edges.prone = true, true end
         if name == "LSHIFT" or name == "pad_l3" then table.insert(self.run_events, {now_ms(), 1}) end
-        if (name == "shoot" or name == "steady") and s.frame.player > 0 and not s.locked then mouse_lock(true) end
+        if (name == "shoot" or name == "steady") and s.frame.player > 0 and not s.locked then
+            self.take_mouse = true -- in update, once this frame's touches are known too
+        end
         if name == "wheel_up" then self.wheel = self.wheel + 1 elseif name == "wheel_down" then self.wheel = self.wheel - 1 end
         if name == "pad_dup" then self.wheel = self.wheel + 1 elseif name == "pad_ddown" then self.wheel = self.wheel - 1 end
         if name == "H" then s.help = not s.help end
@@ -596,7 +610,7 @@ local function player_frame(self)
         viewReach = clamp((k.RBRACKET and 1 or 0) - (k.LBRACKET and 1 or 0) + self.reach_steps, -1, 1),
         startAhead = CLOSE_VIEW and s.mobile and (s.screen().w > s.screen().h and 25 or 40) or nil,
         aimIn = k.pad_lb or false,
-        firing = k.shoot or (p.pad_rt or 0) > .35,
+        firing = (k.shoot and not fingers_down(self)) or (p.pad_rt or 0) > .35,
         mx = clamp(held(self, "D") - held(self, "A") + stick((p.ls_right or 0) - (p.ls_left or 0)) + s.touch.mx, -1, 1),
         mz = clamp(held(self, "W") - held(self, "S") + stick((p.ls_up or 0) - (p.ls_down or 0)) + s.touch.mz, -1, 1),
         turnRate = clamp(stick((p.rs_right or 0) - (p.rs_left or 0)), -1, 1),
@@ -989,6 +1003,10 @@ function update(self, dt)
     local t_frame = perf.now()
     perf.frame()
     dt = math.min(dt, .25)
+    if self.take_mouse then
+        self.take_mouse = nil
+        if not fingers_down(self) and not s.menu and s.frame and s.frame.player > 0 then mouse_lock(true) end
+    end
     if self.smoke then dt = TICK end
     actors.ahead()
     if s.menu and s.menu.go then
