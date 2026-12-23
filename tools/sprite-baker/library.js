@@ -274,6 +274,28 @@
     MEDIC_KEYS[f[0] + '-right'] = 'pistolStrafe' + f[1] + 'R';
     MEDIC_KEYS[f[0] + '-left'] = 'pistolStrafe' + f[1] + 'L';
   });
+  /* His diagonals and everything crouched, the same way (Ivan 2026-12-23: his strafes still looked funny). The
+     diagonals were the library's pistol arcs, which curve: his trunk swung through each step. Crouched he played
+     the rifleman's clips, twisted side-on behind a rifle he does not carry, and his head jumped 40 cm aside as he
+     set off from the pistol kneel; the crouched run's diagonals were copies of its straight sheet, so they take
+     the crouched walk's diagonal legs. Legs: the rifle families by sector; upper: the pistol stand or kneel. */
+  [1, 3, 5, 7].forEach(function (d) {
+    [
+      ['walk', 'Walk', 'walk'],
+      ['aim-walk', 'Walk', 'walk'],
+      ['run', 'Run', 'run']
+    ].forEach(function (f) {
+      BLENDS['pistolStep' + f[1] + d] = { legs: f[2] + d, upper: 'pistolIdle' };
+      MEDIC_KEYS[f[0] + '-' + SECTOR[d]] = 'pistolStep' + f[1] + d;
+    });
+  });
+  for (var low = 0; low < 8; low++) {
+    BLENDS['pistolLowWalk' + low] = { legs: 'crouch' + low, upper: 'pistolKneel' };
+    BLENDS['pistolLowRun' + low] = { legs: (low % 2 ? 'crouch' : 'crouchRun') + low, upper: 'pistolKneel' };
+    var way = low === 0 ? '' : low === 4 ? '-back' : '-' + SECTOR[low];
+    MEDIC_KEYS['crouch-walk' + way] = MEDIC_KEYS['crouch-aim-walk' + way] = 'pistolLowWalk' + low;
+    MEDIC_KEYS['crouch-run' + way] = 'pistolLowRun' + low;
+  }
   MEDIC_KEYS['stand-to-crouch'] = 'pistolKneelDown';
   MEDIC_KEYS['crouch-to-stand'] = 'pistolKneelUp';
   MEDIC_KEYS.sprint = 'pistolRun0'; // no pistol sprint in the library: his run, faster
