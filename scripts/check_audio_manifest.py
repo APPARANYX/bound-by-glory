@@ -67,7 +67,7 @@ def main():
             for cid, clip in clips.items():
                 if len(clip['prompt']) > 450:  # ElevenLabs Sound Effects rejects longer text
                     errors.append(f'combat-sfx-manifest.json {group}.{cid} prompt is {len(clip["prompt"])} characters, over 450')
-        for path in sorted(declared - runtime):
+        for path in sorted(declared - referenced):
             errors.append(f'combat-sfx-manifest.json declares {path}, but manifest.json does not play it')
         for path in sorted(runtime - declared):
             errors.append(f'manifest.json plays {path}, which combat-sfx-manifest.json does not declare')
