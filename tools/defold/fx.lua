@@ -1047,7 +1047,7 @@ local function dashes(v, ax, ay, bx, by, w, c, on, off)
 end
 
 -- lab.js drawPlayer over his view: where his readied grenade would land and the way to it (?grenadeRing=0 off),
--- and with the aim guides on (T, ?guides=1) his gold ring, the line his rounds go down and a fainter one where
+-- and with the aim guides on (default; T or ?guides=0 hides them) his gold ring, the line his rounds go down and a fainter one where
 -- he is turning to. g: {x, z, bore: where his body faces, look: where he turns to, dist: metres of the throw or
 -- nil, ring, guides, armed, long: steadying}; css: local units a css px.
 local function rgb(r, g, b, a) return {r / 255, g / 255, b / 255, a} end
