@@ -26,7 +26,7 @@ function M.start(names, spot, now)
     M.firing, M.shots = false, {}
     M.cannon, M.strikes, M.wreck, M.shells = 0, 0, false, {}
     M.names, M.spot = names, spot
-    M.driven = 0
+    M.driven = {}
 end
 function M.stop() M.on = false end
 
@@ -122,7 +122,6 @@ end
 function M.states(now, spec)
     local dt = math.max(0, now - M.last)
     M.last = now
-    if M.drive then M.driven = M.driven + dt end
     local out = {}
     for i, name in ipairs(M.names) do
         local t = spec(name)
@@ -135,12 +134,6 @@ function M.states(now, spec)
             id = M.crew + lap
             roofs = (M.roofs - 1 + lap) % #ROOFS + 1
         end
-        local g = math.abs(t.left.at[1]) / t.metre
-        local x, z, heading, left, right = M.path(M.driven + i, g)
-        -- The turret swings against the hull; he looks about, and the gun follows a target, on their own.
-        local turret = -.9 * heading + .5 * math.sin(M.driven * .4 + i)
-        local fires = role == "gun" and firing and not down
-        M.shots[i] = (M.shots[i] or 0) + (fires and dt * RATE or 0)
         -- What it has fired and been struck by so far, and whether it is burnt out.
         local cannon, strikes, wreck = M.cannon, M.strikes, M.wreck
         if M.auto then
@@ -148,6 +141,15 @@ function M.states(now, spec)
             cannon, strikes = lap * #CANNON + passed(CANNON, c), lap * #STRIKES + passed(STRIKES, c)
             wreck = c >= DEATH
         end
+        local g = math.abs(t.left.at[1]) / t.metre
+        -- (A wreck stays as it stopped, and goes on from there once it stands anew.)
+        local driven = (M.driven[i] or 0) + ((M.drive and not wreck) and dt or 0)
+        M.driven[i] = driven
+        local x, z, heading, left, right = M.path(driven + i, g)
+        -- The turret swings against the hull; he looks about, and the gun follows a target, on their own.
+        local turret = -.9 * heading + .5 * math.sin(driven * .4 + i)
+        local fires = role == "gun" and firing and not down
+        M.shots[i] = (M.shots[i] or 0) + (fires and dt * RATE or 0)
         local shell = M.shells[i] or {n = 0, fired = cannon}
         M.shells[i] = shell
         if cannon > shell.fired and not wreck then

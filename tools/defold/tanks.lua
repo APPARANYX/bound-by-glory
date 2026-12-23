@@ -168,7 +168,7 @@ end
 -- What a commander's state is now (checks).
 function M.crew(id) return shown[id] and shown[id].crew end
 
-local WHITE, CHAR = vmath and vmath.vector4(1, 1, 1, 1), vmath and vmath.vector4(.2, .18, .17, 1)
+local WHITE, CHAR = vmath and vmath.vector4(1, 1, 1, 1), vmath and vmath.vector4(.36, .33, .31, 1)
 local INK = vmath and vmath.vector4(8 / 255, 13 / 255, 8 / 255, .4)
 local SHADOW = {left = true, right = true, hull = true, turret = true}
 

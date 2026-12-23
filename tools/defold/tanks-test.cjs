@@ -308,7 +308,7 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
         `local sound = require "tank_sound"
       range.start(tanks.names(), {100, 100}, 0)
       local crews, count, on = {}, {}, {}
-      local quiet = 0
+      local quiet, stood = 0, {}
       for i = 1, 2 * 48 * 30 do
         local now = i / 30
         local list = range.states(now, tanks.spec)
@@ -331,8 +331,11 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
           for _, st in ipairs(list) do
             if st.wreck then
               quiet = quiet + 1
+              local w = stood[st.id] or st
+              assert(w.x == st.x and w.z == st.z and w.heading == st.heading and w.turret == st.turret, "a wreck moves")
+              stood[st.id] = st
               assert(not (keys[st.id .. "idle"] or keys[st.id .. "move"] or keys[st.id .. "roll"]), "a wreck runs")
-            else assert(keys[st.id .. "idle"] or keys[st.id .. "move"], "no engine") end
+            else stood[st.id] = nil; assert(keys[st.id .. "idle"] or keys[st.id .. "move"], "no engine") end
           end
         end
       end

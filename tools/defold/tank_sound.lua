@@ -23,6 +23,11 @@ for i = 1, 3 do
     ROOF.ge[i] = ("audio/weapons/mg42/fire-%02d.mp3"):format(i)
 end
 
+-- Some of the takes begin with near silence (s, from the workflow's onset report): it is skipped, so a gun is heard
+-- with its flash and a lid as it moves.
+local LEAD = {[SQUEAL[1]] = .25, [SQUEAL[2]] = .13, [SQUEAL[3]] = .14, [OPEN[1]] = .06, [OPEN[2]] = .19,
+    [CANNON.medium[2]] = .3, [CANNON.heavy[1]] = .06}
+
 -- Every clip above.
 function M.clips()
     local out = {ENGINE.us[1], ENGINE.us[2], ENGINE.ge[1], ENGINE.ge[2], ROLL}
@@ -47,7 +52,7 @@ function M.reset() was, last, turn_n = {}, nil, 0 end
 M.reset()
 
 -- list: the tanks' states; phase(id): its commander's (tank_crew.lua); spec(kind): tanks.json's; ear: x, z, alt
--- (metres) and rot (the view's turn). What to start now ({clip, gain, pan, rate, delay, low-pass}) and what runs on
+-- (metres) and rot (the view's turn). What to start now ({clip, gain, pan, rate, delay, low-pass, s skipped}) and what runs on
 -- ({key, clip, gain, pan, rate, low-pass}); nil between two looks.
 function M.step(list, now, phase, spec, ear)
     if last and now >= last and now - last < STEP then return nil end
@@ -66,7 +71,8 @@ function M.step(list, now, phase, spec, ear)
     local function once(kind, takes_, n, x, z, rate)
         local gain, pan, low, d = at(kind, x, z)
         if gain > .002 then
-            plays[#plays + 1] = {takes_[n % #takes_ + 1], gain, pan, rate or 1, math.min(3, d / 343), low}
+            local clip = takes_[n % #takes_ + 1]
+            plays[#plays + 1] = {clip, gain, pan, rate or 1, math.min(3, d / 343), low, LEAD[clip] or 0}
         end
     end
     for i, st in ipairs(list) do

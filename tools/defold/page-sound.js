@@ -74,7 +74,7 @@
     },
     // [id, clip, gain, pan, rate, delay s, low-pass Hz]; one that can't sound now ends at once.
     play(list) {
-      for (const [id, name, gain, pan, rate, delay, lowpass] of list) {
+      for (const [id, name, gain, pan, rate, delay, lowpass, skip = 0] of list) {
         const buffer = clips.get(name);
         if (!buffer || ac.state !== 'running') {
           ended.push(id);
@@ -105,7 +105,7 @@
           for (const n of chain) if (n !== out) n.disconnect();
           if (playing.delete(id)) ended.push(id);
         };
-        s.start(ac.currentTime + delay);
+        s.start(ac.currentTime + delay, skip);
       }
     },
     // What runs on now: [key, clip, gain, pan, rate, low-pass Hz]; a loop no longer listed fades and stops.
