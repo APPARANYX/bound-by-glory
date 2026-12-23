@@ -119,6 +119,34 @@ console.log(
   'explosions, revision',
   source.terrain.damage.revision
 );
+// Same tick only: decode the compact form just as live.script does, then compare every field.
+{
+  const full = vm.runInNewContext(script)('{}');
+  const compact = vm.runInNewContext(script)('{}');
+  let reused = 0;
+  let moving = 0;
+  let saved = 0;
+  for (let i = 0; i < 24; i++) {
+    const pl = { now: i * 100, mx: i >= 6 && i < 20 ? 1 : 0, mz: 0, exit: i === 22 };
+    if (i === 0) Object.assign(pl, controlsAt(0));
+    const req = { pl, views: [2, 4, 6][i % 3], fog: 120 };
+    const a = full(JSON.stringify(req));
+    const b = compact(JSON.stringify({ ...req, fogReuse: true }));
+    const frame = JSON.parse(b);
+    const mid = frame.views[req.views / 2];
+    const last = frame.views[req.views];
+    if (last.f === 'mid') {
+      assert.ok(mid.f && mid.c[0] === last.c[0] && mid.c[1] === last.c[1]);
+      last.f = mid.f;
+      reused++;
+      saved += a.length - b.length;
+    } else if (last.f) moving++;
+    assert.deepEqual(frame, JSON.parse(a));
+  }
+  assert.ok(reused && moving && saved > 0);
+  console.log('Fog reuse:', reused, 'pairs;', moving, 'distinct;', saved, 'characters saved');
+}
+
 if (process.env.QJS) {
   const stdin =
     'const tick=(' +
