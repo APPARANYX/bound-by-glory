@@ -812,7 +812,8 @@ local function smoke_mesh(list)
     local U, v = s.ppm, 0
     local function quad(c, i, part, corners)
         for _, q in ipairs(corners) do
-            -- Its place only bounds the mesh, for the engine's culling: all of a puff's flight, 2 m before it to 10 m on.
+            -- (Its place is not drawn by: fx/smoke.vp works each corner out. It spans the puff's flight, 2 m before
+            -- it to 10 m on, should a mesh's bounds ever be read from it.)
             pos[v * 3 + 1], pos[v * 3 + 2], pos[v * 3 + 3] = (c[1] + 4 + 6 * q[1]) * U - 512, (c[2] + 4 + 6 * q[2]) * U - 512, 0
             sm[v * 4 + 1], sm[v * 4 + 2], sm[v * 4 + 3], sm[v * 4 + 4] = c[1], c[2], i, part
             co[v * 2 + 1], co[v * 2 + 2] = q[1], q[2]
