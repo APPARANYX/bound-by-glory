@@ -322,7 +322,7 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
         local plays, loops = sound.step(list, now, function(id) return crews[id].phase end, tanks.spec,
           {x = 100, z = 100, alt = 5, rot = 0})
         for _, p in ipairs(plays or {}) do
-          assert(p[2] > 0 and p[2] < 1.5 and math.abs(p[3]) <= .85 and p[4] > .5 and p[4] < 2 and p[5] >= 0 and p[6] >= 900)
+          assert(p[2] > 0 and p[2] < 4 and math.abs(p[3]) <= .85 and p[4] > .5 and p[4] < 2 and p[5] >= 0 and p[6] >= 900)
           count[p[1]] = (count[p[1]] or 0) + 1
         end
         if loops then

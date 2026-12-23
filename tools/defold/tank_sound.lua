@@ -23,10 +23,11 @@ for i = 1, 3 do
     ROOF.ge[i] = ("audio/weapons/mg42/fire-%02d.mp3"):format(i)
 end
 
--- Some of the takes begin with near silence (s, from the workflow's onset report): it is skipped, so a gun is heard
--- with its flash and a lid as it moves.
-local LEAD = {[SQUEAL[1]] = .25, [SQUEAL[2]] = .13, [SQUEAL[3]] = .14, [OPEN[1]] = .06, [OPEN[2]] = .19,
-    [CANNON.medium[2]] = .3, [CANNON.heavy[1]] = .06}
+-- Measured on the mastered takes: the near silence some begin with (s), skipped so that a gun is heard with its flash
+-- and a lid as it moves; and how much louder the quiet takes are played, so that the takes of one thing match
+-- (a native build stops at gain 1).
+local LEAD = {[SQUEAL[1]] = .2, [OPEN[1]] = .02, [OPEN[2]] = .09, [CANNON.medium[2]] = .3}
+local LOUD = {[CANNON.light[1]] = 2.8, [CANNON.heavy[2]] = 2, [STRIKE[1]] = 1.8, [STRIKE[2]] = 2.8, [STRIKE[3]] = 1.1}
 
 -- Every clip above.
 function M.clips()
@@ -72,7 +73,7 @@ function M.step(list, now, phase, spec, ear)
         local gain, pan, low, d = at(kind, x, z)
         if gain > .002 then
             local clip = takes_[n % #takes_ + 1]
-            plays[#plays + 1] = {clip, gain, pan, rate or 1, math.min(3, d / 343), low, LEAD[clip] or 0}
+            plays[#plays + 1] = {clip, gain * (LOUD[clip] or 1), pan, rate or 1, math.min(3, d / 343), low, LEAD[clip] or 0}
         end
     end
     for i, st in ipairs(list) do
