@@ -166,6 +166,54 @@
         "footsteps/009-rubble/run-04.mp3",
         "footsteps/009-rubble/run-05.mp3",
         "footsteps/009-rubble/run-06.mp3"
+      ],
+      "dirtWalk": [
+        "footsteps/dirt/walk-01.mp3",
+        "footsteps/dirt/walk-02.mp3",
+        "footsteps/dirt/walk-03.mp3"
+      ],
+      "dirtRun": [
+        "footsteps/dirt/run-01.mp3",
+        "footsteps/dirt/run-02.mp3"
+      ],
+      "mudWalk": [
+        "footsteps/mud/walk-01.mp3",
+        "footsteps/mud/walk-02.mp3"
+      ],
+      "mudRun": [
+        "footsteps/mud/run-01.mp3"
+      ],
+      "waterWalk": [
+        "footsteps/water/walk-01.mp3",
+        "footsteps/water/walk-02.mp3"
+      ],
+      "waterRun": [
+        "footsteps/water/run-01.mp3",
+        "footsteps/water/run-02.mp3"
+      ],
+      "woodWalk": [
+        "footsteps/wood/walk-01.mp3",
+        "footsteps/wood/walk-02.mp3",
+        "footsteps/wood/walk-03.mp3"
+      ],
+      "woodRun": [
+        "footsteps/wood/run-01.mp3",
+        "footsteps/wood/run-02.mp3"
+      ],
+      "metalWalk": [
+        "footsteps/metal/walk-01.mp3",
+        "footsteps/metal/walk-02.mp3"
+      ],
+      "metalRun": [
+        "footsteps/metal/run-01.mp3"
+      ],
+      "sandWalk": [
+        "footsteps/sand/walk-01.mp3",
+        "footsteps/sand/walk-02.mp3"
+      ],
+      "snowWalk": [
+        "footsteps/snow/walk-01.mp3",
+        "footsteps/snow/walk-02.mp3"
       ]
     },
     "flyby": {
@@ -1719,6 +1767,32 @@
       "stoppageClick": [
         "weapons/foley/tt33-stoppageClick-01.mp3",
         "weapons/foley/tt33-stoppageClick-02.mp3"
+      ]
+    },
+    "foley": {
+      "stanceDown": [
+        "foley/stance-down-01.mp3",
+        "foley/stance-down-02.mp3"
+      ],
+      "stanceUp": [
+        "foley/stance-up-01.mp3"
+      ],
+      "proneDrop": [
+        "foley/prone-drop-01.mp3",
+        "foley/prone-drop-02.mp3"
+      ],
+      "crawl": [
+        "foley/crawl-01.mp3",
+        "foley/crawl-02.mp3"
+      ],
+      "gearRattle": [
+        "foley/gear-rattle-01.mp3",
+        "foley/gear-rattle-02.mp3",
+        "foley/gear-rattle-03.mp3"
+      ],
+      "buckle": [
+        "foley/buckle-01.mp3",
+        "foley/buckle-02.mp3"
       ]
     }
   },

@@ -65,6 +65,9 @@ AUDIO_ASSET_GLOBS = [("Assets/audio", "*.mp3"), ("Assets/audio/weapons", "*.mp3"
                      ("Assets/audio/footsteps/001-pasture-grass", "*.mp3"),
                      ("Assets/audio/footsteps/004-cobbled-street", "*.mp3"),
                      ("Assets/audio/footsteps/009-rubble", "*.mp3")]
+# Generated footsteps and soldier foley (combat-sfx-manifest.json groups steps and foley).
+AUDIO_ASSET_GLOBS += [("Assets/audio/footsteps/" + s, "*.mp3") for s in ("dirt", "mud", "water", "wood", "metal", "sand", "snow")]
+AUDIO_ASSET_GLOBS += [("Assets/audio/foley", "*.mp3")]
 # Combat sound effects (combat-sfx-manifest.json), one flat folder per group.
 AUDIO_ASSET_GLOBS += [("Assets/audio/combat/"+g, "*.mp3") for g in ("flyby", "ricochet", "impacts", "flesh", "pain")]
 # Grenade arming foley and bursts (combat-sfx-manifest.json group grenades).
