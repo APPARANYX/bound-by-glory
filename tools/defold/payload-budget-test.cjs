@@ -15,15 +15,18 @@
 //
 // A part over its budget fails. A part more than TIGHTEN (15%) under it passes and says to tighten it: run the
 // update in the same PR, so the win is written down and cannot be given back unseen. A part the budget does not
-// name fails (a new field in the tick is a decision). Not measured: sound (input.sound, which only the
-// game's audio asks for) and the cost of making the text; tick-bench.cjs times that.
+// name fails (a new field in the tick is a decision), and so does a part it names that the tick no longer sends
+// (STALE: the update run removes it). The tick is the game's: request.packet = 2, as live.script asks. Not
+// measured: sound (input.sound, which only the game's audio asks for) and the cost of making the text;
+// tick-bench.cjs times that.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { bundle, roleBooks } = require('./live.cjs');
 
-const MARGIN = 1.02,
+const PART_FLOOR = 0.05, // KB a tick: a part under 50 bytes is in the total and nowhere else
+  MARGIN = 1.02,
   TIGHTEN = 0.85,
   TICKS = Number(process.env.TICKS || 200);
 const BUDGET_FILE = path.join(__dirname, 'payload-budget.json');
@@ -87,7 +90,9 @@ function measure(spec) {
       turn: i % 17 === 0 ? 0.3 : 0,
       firing: i % 30 < 4
     };
-    const raw = tick(JSON.stringify({ pl, views: 6, fogReuse: true, fog: 110, fogEach: true, view: VIEW }));
+    const raw = tick(
+      JSON.stringify({ pl, views: 6, fogReuse: true, fog: 110, fogEach: true, packet: 2, view: VIEW })
+    );
     const f = JSON.parse(raw);
     if (i === 0) continue; // the first answer carries the map's setup
     if (f.player > 0) played++;
@@ -106,7 +111,7 @@ function measure(spec) {
   assert.ok(played > n / 2, spec + ': the played man was not played (' + played + ' of ' + n + ' ticks)');
   const kb = v => Math.round((v / n / 1024) * 100) / 100;
   const parts = {};
-  for (const [k, v] of Object.entries(sum)) if (v / n / 1024 >= 0.005) parts[k] = kb(v);
+  for (const [k, v] of Object.entries(sum)) if (v / n / 1024 >= PART_FLOOR) parts[k] = kb(v);
   return { ticks: n, totalKB: kb(total), maxKB: Math.round((max / 1024) * 10) / 10, parts };
 }
 
@@ -166,6 +171,15 @@ for (const [spec, r] of Object.entries(results)) {
   check('total', r.totalKB, b.totalKB);
   check('max tick', r.maxKB, b.maxKB);
   for (const [k, v] of Object.entries(r.parts)) check(k, v, b.parts[k]);
+  // A part the budget names and the tick no longer sends: the budget describes a packet that is gone. A win, but
+  // a stale entry would hide the next regression of that part, so it fails until the update run removes it.
+  for (const k of Object.keys(b.parts))
+    if (!(k in r.parts)) {
+      failures.push(
+        `${spec} ${k}: STALE, the budget names it (${b.parts[k]} KB) and the tick no longer sends it`
+      );
+      rows.push(`| ${spec} | ${k} | - | ${b.parts[k]} | STALE |`);
+    }
 }
 console.log(rows.join('\n'));
 for (const [spec, r] of Object.entries(results))
