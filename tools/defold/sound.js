@@ -39,7 +39,7 @@ function createSoundHost(local) {
     createStereoPanner: () => node({ kind: 'pan', pan: param(0) }),
     createBufferSource() {
       const s = node({ kind: 'source', buffer: null, playbackRate: param(1), onended: null });
-      s.start = when => {
+      s.start = (when, offset) => {
         // Down the chain audio.js built: low-pass, gain, pan, then the master (whose gain is the volume).
         const one = {
           id: nextId++,
@@ -57,6 +57,8 @@ function createSoundHost(local) {
         if (!one.url) return;
         sources.set(one.id, s);
         played.push([one.id, one.url, one.gain, one.pan, one.rate, one.delay, one.lowpass || 0]);
+        // A clip started past its first offset seconds (audio.js: a take's lead-in): 8th.
+        if (offset > 0) played[played.length - 1].push(offset);
       };
       return s;
     },

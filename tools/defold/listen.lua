@@ -110,7 +110,8 @@ local function voice()
     return v
 end
 
--- What audio.js started this tick: [id, clip, gain, pan, rate, delay s, low-pass Hz].
+-- What audio.js started this tick: [id, clip, gain, pan, rate, delay s, low-pass Hz] and, for a take with a lead-in,
+-- the seconds skipped.
 local function play(list)
     if page then
         if list and #list > 0 then html5.run("window.__braidSound.play(" .. json.encode(list) .. ");void 0") end
@@ -122,7 +123,8 @@ local function play(list)
         if v then
             go.set(v.url, "sound", c.res)
             local done = p[1]
-            sound.play(v.url, {delay = p[6], gain = math.min(1, p[3]), pan = p[4], speed = p[5]}, function()
+            sound.play(v.url, {delay = p[6], gain = math.min(1, p[3]), pan = p[4], speed = p[5],
+                start_time = p[8] or 0}, function()
                 free[#free + 1] = v
                 ended[#ended + 1] = done
             end)

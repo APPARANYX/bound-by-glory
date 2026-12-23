@@ -260,7 +260,7 @@
         active--;
         if (o.voice) voicesNow--;
       };
-      s.start(ac.currentTime + (o.delay || 0) + Math.min(0.3, d / 343) * (o.noDelay ? 0 : 1));
+      s.start(ac.currentTime + (o.delay || 0) + Math.min(0.3, d / 343) * (o.noDelay ? 0 : 1), o.skip || 0);
       counters.played++;
       return true;
     }
@@ -527,6 +527,22 @@
        would), spread over the time since then so they keep their beat; his cloth when his stance changed;
        and, on a step, gear rattle and buckles at random, more often the faster he moves. Nothing when he
        is out of earshot (30 m), and never more than budget.n plays a look, leaving room for the guns. */
+    /* Measured on the mastered takes (first takes, never re-rolled): the near silence one starts with (s), skipped so
+       the step lands with the foot; and how much louder a quiet take plays, to match its set. */
+    var TRIM = {
+      'footsteps/dirt/walk-03.mp3': [0.22, 1],
+      'footsteps/metal/walk-02.mp3': [0, 2]
+    };
+    function fplay(path, g, src, L, o) {
+      var t = path && TRIM[path];
+      if (t) {
+        o.skip = t[0];
+        g *= t[1];
+      }
+      if (!play(path, g, src, L, o)) return false;
+      counters.foley++;
+      return true;
+    }
     function bodyFoley(battle, body, w, L, i, wall, budget) {
       var x = body.x,
         z = body.z,
@@ -559,9 +575,8 @@
             : body.stance === 'crouch' && was === 'stand'
               ? 'stanceDown'
               : 'stanceUp';
-        if (play(pick(list('foley', key), n0), g * (key === 'proneDrop' ? 1 : 0.8), body, L, { d: d })) {
+        if (fplay(pick(list('foley', key), n0), g * (key === 'proneDrop' ? 1 : 0.8), body, L, { d: d })) {
           budget.n--;
-          counters.foley++;
         }
       }
       if (moved < 0.02 || moved > 8) return;
@@ -583,7 +598,7 @@
           delay = Math.max(0, Math.min(0.3, at * wall)),
           n = n0 + k * 17 + (w.steps = (w.steps || 0) + 1);
         if (prone) {
-          if (play(pick(list('foley', 'crawl'), n), g * 0.7, body, L, { d: d, delay: delay })) budget.n--;
+          if (fplay(pick(list('foley', 'crawl'), n), g * 0.7, body, L, { d: d, delay: delay })) budget.n--;
           continue;
         }
         if (!ground) ground = groundAt(battle.terrain, x, z);
@@ -591,26 +606,27 @@
           pace = v < 2 ? 0.8 : v < 3.6 ? 1 : 1.15;
         if (
           clip &&
-          play(clip[0], g * pace * (body.stance === 'crouch' ? 0.65 : 1), body, L, {
+          fplay(clip[0], g * pace * (body.stance === 'crouch' ? 0.65 : 1), body, L, {
             d: d,
             delay: delay,
             rate: clip[1] * (0.95 + 0.1 * hash(n * 1.3))
           })
         ) {
           budget.n--;
-          counters.foley++;
         }
         // Gear: the faster he goes, the more it rattles; buckles only at a run, and not every stride.
         var gear = v < 2 ? 0.06 : v < 3.6 ? 0.18 : 0.35;
         if (budget.n > 0 && hash(n * 2.1) < gear && t - (w.gearAt || -9) > 0.7) {
           w.gearAt = t;
-          if (play(pick(list('foley', 'gearRattle'), n + 3), g * 0.6, body, L, { d: d, delay: delay + 0.04 }))
+          if (
+            fplay(pick(list('foley', 'gearRattle'), n + 3), g * 0.6, body, L, { d: d, delay: delay + 0.04 })
+          )
             budget.n--;
         }
         var buckle = !run ? 0 : v < 3.6 ? 0.12 : 0.25;
         if (budget.n > 0 && hash(n * 3.7) < buckle && t - (w.buckleAt || -9) > 1.1) {
           w.buckleAt = t;
-          if (play(pick(list('foley', 'buckle'), n + 5), g * 0.5, body, L, { d: d, delay: delay + 0.09 }))
+          if (fplay(pick(list('foley', 'buckle'), n + 5), g * 0.5, body, L, { d: d, delay: delay + 0.09 }))
             budget.n--;
         }
       }
