@@ -1,0 +1,239 @@
+-- The tanks: each one's tracks, hull and turret, its commander's hatch, his blood, himself and his roof gun
+-- (tank-pack.cjs's pictures and measures), put where a list of states says. Only drawing: nothing here is read
+-- by the battle.
+--
+-- A tank's state, each frame (headings as BRAID's: radians clockwise from north):
+--   id, kind (tanks.json's name: "Tiger I"), x, z (metres, its turret ring's centre), heading, turret (its heading
+--   in the world), left, right (metres each track has run, forward positive), roof (true / false: with or without
+--   its roof gun; nil: as commander.json has it), crew (tank_crew.lua's want, with look and aim as headings)
+-- A tank left out of the list is gone, and its commander's state with it.
+local s = require "state"
+local crew = require "tank_crew"
+local M = {}
+
+local data, by_name = nil, {}
+local root, factory_url, flash_url
+local atlases = {} -- a side's texture, once a tank of it is drawn
+local shown = {} -- id -> its commander and its sprites
+local last -- the battle time last drawn
+
+-- Over the living men (actors.lua: to .13), under their muzzle flashes (.15) and the tops.
+local Z0, Z_ROOM, Z_MOST = .131, .016, .0016
+local ORDER = {left = 1, right = 1, hull = 2, turret = 3, hatch = 4, pool = 5, crew = 6, roof = 7, flash = 8}
+local SHADOW_Z = .071 -- with the men's shadows
+local PARK = 7 -- source px the parked gun's grip stands off the hatch's rim
+
+local function rotate(x, y, a)
+    local c, si = math.cos(a), math.sin(a)
+    return x * c - y * si, x * si + y * c
+end
+
+function M.load(raw)
+    data = raw
+    for _, t in ipairs(data.tanks) do by_name[t.name] = t end
+    return data
+end
+function M.names()
+    local out = {}
+    for i, t in ipairs(data.tanks) do out[i] = t.name end
+    return out
+end
+function M.spec(name) return by_name[name] end
+function M.has_roof(t, state)
+    if not t.roof then return false end
+    if state.roof == nil then return t.roof.on end
+    return state.roof
+end
+
+function M.init(view_root, sprite_factory, flash_factory)
+    M.load(json.decode(sys.load_resource("/data/tanks.json")))
+    root, factory_url, flash_url = view_root, sprite_factory, flash_factory
+end
+
+-- Where a tank's pictures go: {part, anim, frame, x, y (metres from its ring's centre, y north), angle
+-- (anticlockwise), w, h (metres)}, from the bottom up. hull, turret: anticlockwise headings; pose: tank_crew's.
+function M.layout(t, state, hull, turret, pose, roofed)
+    local out = {}
+    local m = 1 / t.metre
+    local function put(part, anim, frame, x, y, angle, w, h)
+        out[#out + 1] = {part = part, anim = anim, frame = frame, x = x * m, y = y * m, angle = angle, w = w * m, h = h * m}
+    end
+    -- About a point (px, py) turned to `angle`: a picture whose centre lies `centre` from it.
+    local function about(part, anim, frame, px, py, centre, size, angle)
+        local x, y = rotate(centre[1], centre[2], angle)
+        put(part, anim, frame, px + x, py + y, angle, size[1], size[2])
+    end
+    for _, side in ipairs({"left", "right"}) do
+        local q = t[side]
+        local x, y = rotate(q.at[1], q.at[2], hull)
+        local turns = (state[side] or 0) * t.metre / t.pitch
+        about(side, t.name .. " " .. side, math.min(7, math.floor((turns % 1) * 8)), x, y, q.centre, q.size, hull)
+    end
+    about("hull", t.name .. " hull", 0, 0, 0, t.hull.centre, t.hull.size, hull)
+    about("turret", t.name .. " turret", 0, 0, 0, t.turret.centre, t.turret.size, turret)
+    local hx, hy = rotate(t.hatch[1], t.hatch[2], turret)
+    if pose.hatch > 0 then put("hatch", t.name .. " hatch", pose.hatch, hx, hy, turret, t.lid, t.lid) end
+    local facing = turret + pose.yaw
+    if pose.pool and M.gore then put("pool", "pool", pose.pool, hx, hy, facing, t.pool, t.pool) end
+    if pose.clip then put("crew", pose.clip, pose.frame, hx, hy, facing, t.crew, t.crew) end
+    if roofed then
+        local r = t.roof
+        local angle = turret + pose.roof
+        -- Parked, the grip stands clear of the opening; held, it is in his hands, which its recoil throws back.
+        local parked = t.radius + PARK
+        local reach = parked + (r.hand[2] - parked) * pose.hold - pose.recoil * t.crew
+        local gx, gy = rotate(r.hand[1], reach, angle)
+        gx, gy = hx + gx, hy + gy
+        about("roof", t.name .. " roof", 0, gx, gy, r.centre, r.size, angle)
+        if pose.flash then
+            local fx, fy = rotate(r.muzzle[1], r.muzzle[2], angle)
+            put("flash", nil, 0, gx + fx, gy + fy, angle, 0, 0)
+        end
+    end
+    return out
+end
+
+local function atlas_of(side)
+    local a = atlases[side]
+    if a then return a end
+    local sheet = data.sheets[side]
+    local img = image.load_buffer(sys.load_resource(sheet.png), {premultiply_alpha = true, flip_vertically = true})
+    local path = "/braid/tanks-" .. side
+    local tex = resource.create_texture(path .. ".texturec", {type = graphics.TEXTURE_TYPE_2D, width = img.width,
+        height = img.height, format = graphics.TEXTURE_FORMAT_RGBA}, img.buffer)
+    local geometries, animations = {}, {}
+    for name, frames in pairs(sheet.frames) do
+        local from = #geometries + 1
+        for _, f in ipairs(frames) do
+            local x, y, w, h = f[1], f[2], f[3], f[4]
+            geometries[#geometries + 1] = {vertices = {0, h, 0, 0, w, 0, w, h},
+                uvs = {x, y, x, y + h, x + w, y + h, x + w, y}, indices = {0, 1, 2, 0, 2, 3},
+                width = w, height = h, pivot_x = .5, pivot_y = .5}
+        end
+        animations[#animations + 1] = {id = name, width = frames[1][3], height = frames[1][4], frame_start = from,
+            frame_end = #geometries + 1, fps = 0, playback = go.PLAYBACK_NONE}
+    end
+    a = {image = resource.create_atlas(path .. ".texturesetc", {texture = tex, geometries = geometries,
+        animations = animations}), frames = sheet.frames, bytes = img.width * img.height * 4}
+    atlases[side] = a
+    return a
+end
+
+local function sprite_go(url)
+    -- Unturned and unscaled (factory.create would take the view root's turn and zoom), as actors.lua's.
+    local id = factory.create(url, nil, vmath.quat(), nil, vmath.vector3(1, 1, 1))
+    go.set_parent(id, root, false)
+    return {id = id, url = msg.url(nil, id, "sprite"), on = true}
+end
+local function show(a, on)
+    if a.on ~= on then
+        msg.post(a.url, on and "enable" or "disable")
+        a.on = on
+    end
+end
+
+local function place(a, atlas, q, x, y, z)
+    if q.anim and (a.anim ~= q.anim or a.frame ~= q.frame) then
+        if not a.anim then go.set(a.url, "image", atlas.image) end
+        sprite.play_flipbook(a.url, q.anim, nil, {offset = (q.frame + .5) / #atlas.frames[q.anim], playback_rate = 0})
+        a.anim, a.frame = q.anim, q.frame
+    end
+    go.set_position(vmath.vector3(x, y, z), a.id)
+    go.set_rotation(vmath.quat_rotation_z(q.angle), a.id)
+    if q.anim then
+        local f = atlas.frames[q.anim][q.frame + 1]
+        go.set_scale(vmath.vector3(q.w * s.ppm / f[3], q.h * s.ppm / f[4], 1), a.id)
+    else -- the men's muzzle flash (actors.lua: 8 x 32 px, its foot at the muzzle)
+        go.set_scale(vmath.vector3(.14 * s.ppm / 8, .42 * s.ppm / 32, 1), a.id)
+    end
+end
+
+local function drop(id)
+    for _, a in pairs(shown[id].sprites) do go.delete(a.id) end
+    shown[id] = nil
+end
+
+-- Nothing of any tank is kept (a new battle, the tanks turned off).
+function M.reset()
+    for id in pairs(shown) do drop(id) end
+    last = nil
+end
+
+-- What a commander's state is now (checks).
+function M.crew(id) return shown[id] and shown[id].crew end
+
+local INK = vmath and vmath.vector4(8 / 255, 13 / 255, 8 / 255, .4)
+local SHADOW = {left = true, right = true, hull = true, turret = true}
+
+-- list: the tanks' states at battle time `now` (s). Time run back (another battle, a replay's jump) starts every
+-- commander anew.
+function M.draw(list, now)
+    if last and now < last then M.reset() end
+    local dt = last and now - last or 0
+    last = now
+    local seen = {}
+    local room = math.min(Z_MOST, Z_ROOM / math.max(1, #list))
+    for i, state in ipairs(list) do
+        local t = by_name[state.kind]
+        if not t then
+            if not M.unknown then print("TANKS: no pictures for " .. tostring(state.kind)) end
+            M.unknown = true
+        else
+            seen[state.id] = true
+            local e = shown[state.id]
+            if e and e.kind ~= state.kind then drop(state.id); e = nil end
+            if not e then
+                e = {kind = state.kind, crew = crew.new(data), sprites = {}}
+                shown[state.id] = e
+            end
+            local atlas = atlas_of(t.side)
+            local roofed = M.has_roof(t, state)
+            -- BRAID's headings are clockwise, Defold's angles anticlockwise: turned round here, once.
+            local hull, turret = -state.heading, -state.turret
+            local w = {}
+            for k, v in pairs(state.crew) do w[k] = v end
+            w.look, w.aim, w.turret, w.roof = -(w.look or state.turret), -(w.aim or state.turret), turret, roofed
+            crew.step(e.crew, dt, w)
+            local x0, y0 = state.x * s.ppm - 512, state.z * s.ppm - 512
+            -- Toward the low sun on the screen, as the men's (actors.lua SH).
+            local d = .42 * s.ppm
+            local sx, sy = rotate(.8 * d, -d, -s.camrot)
+            local used = {}
+            for _, q in ipairs(M.layout(t, state, hull, turret, crew.pose(e.crew), roofed)) do
+                local x, y = x0 + q.x * s.ppm, y0 + q.y * s.ppm
+                local a = e.sprites[q.part] or sprite_go(q.part == "flash" and flash_url or factory_url)
+                e.sprites[q.part], used[q.part] = a, true
+                if q.part == "flash" then
+                    local ux, uy = rotate(0, .21 * s.ppm, q.angle)
+                    x, y = x + ux, y + uy
+                end
+                place(a, atlas, q, x, y, Z0 + (i - 1) * room + ORDER[q.part] * room / 9)
+                show(a, true)
+                if SHADOW[q.part] then
+                    local name = q.part .. " shadow"
+                    local b = e.sprites[name]
+                    if not b then
+                        b = sprite_go(factory_url)
+                        go.set(b.url, "tint", INK)
+                        e.sprites[name] = b
+                    end
+                    used[name] = true
+                    place(b, atlas, q, x + sx, y + sy, SHADOW_Z)
+                    show(b, true)
+                end
+            end
+            for name, a in pairs(e.sprites) do if not used[name] then show(a, false) end end
+        end
+    end
+    for id in pairs(shown) do if not seen[id] then drop(id) end end
+end
+
+-- The tanks' textures and their bytes.
+function M.stats()
+    local n, bytes = 0, 0
+    for _, a in pairs(atlases) do n, bytes = n + 1, bytes + a.bytes end
+    return n, bytes
+end
+
+M.gore = true
+return M

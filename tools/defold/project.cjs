@@ -61,7 +61,7 @@ game_binding = /controls.input_bindingc
             'ESC',
             'O',
             'T'
-          ].concat(['LBRACKET', 'RBRACKET'])
+          ].concat(['LBRACKET', 'RBRACKET'], [...'0123456789'])
         : [])
     ]
       .map(k => `key_trigger { input: KEY_${k} action: "${k}" }`)

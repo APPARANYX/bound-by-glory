@@ -354,6 +354,9 @@ function install(write, tmp, world, q, packed) {
   for (const f of [
     'state.lua',
     'actors.lua',
+    'tanks.lua',
+    'tank_crew.lua',
+    'tank_range.lua',
     'ground.lua',
     'fx.lua',
     'water.lua',

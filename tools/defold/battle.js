@@ -833,6 +833,31 @@ function startBattle(options) {
     if (from.release) from.release();
     return finish(c);
   }
+  /* Where the tank range stands: the open ground (not dug either) nearest the map's middle, 36 m by 30 m. Read from the map alone. */
+  function tankRange() {
+    const T = b.terrain,
+      w = T.watercourse,
+      mid = T.size / 2;
+    const open = (x, z) => {
+      for (let i = -18; i <= 18; i += 3)
+        for (let j = -15; j <= 15; j += 3) {
+          if (!T.free(x + i, z + j, 1.5) || T.featureAt(x + i, z + j)) return false;
+          if (w && z + j < w.north(x + i) + 1 && (w.sea || z + j > w.south(x + i) - 1)) return false;
+        }
+      return true;
+    };
+    let best = null,
+      near = Infinity;
+    for (let x = 22; x <= T.size - 22; x += 4)
+      for (let z = 20; z <= T.size - 20; z += 4) {
+        const d = (x - mid) ** 2 + (z - mid) ** 2;
+        if (d < near && open(x, z)) {
+          best = [x, z];
+          near = d;
+        }
+      }
+    return best || [mid, mid];
+  }
   /* What moves on the ground (water.lua), in metres: the water's banks a quarter metre apart (x from 0), its
      piers, the rain rings [x, z, radius, turn, phase, rate] and the mooring ropes' posts. */
   const RINGS_PPM = 10; // close enough that climate.js draws every ring
@@ -1077,6 +1102,8 @@ function startBattle(options) {
             : null,
         // What moves on the ground (water.lua).
         water: movingWater(),
+        // Open ground for the tank range (tank_range.lua).
+        range: tankRange(),
         crops: !b.terrain.scenery, // drawCrops keeps off the authored maps (crops.lua)
         // lab.js's warps (drawSpotted, drawBlastWarp): the game's screen pass draws them (views' w).
         warp: {

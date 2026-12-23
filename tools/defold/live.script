@@ -3,6 +3,8 @@
 -- it input, keeps the clock and puts its draw lists on the screen with the Lab's cameras.
 local s = require "state"
 local actors = require "actors"
+local tanks = require "tanks"
+local range = require "tank_range"
 local ground = require "ground"
 local fxl = require "fx"
 local water = require "water"
@@ -207,6 +209,24 @@ local function men_x()
     return n > 0 and map_zoom() > 1 and sum / n * s.ppm or 512
 end
 
+-- The tank range (tank_range.lua): "off" unless ?tanks= or the battle menu's TANKS turns it on; the map view goes to
+-- it, and stays on one tank if one is picked. Off, no tank picture is loaded and nothing of it runs.
+local function set_tanks(self, view)
+    s.tanks_view = view
+    local spot = self.range_spot
+    if view == "off" or not spot then
+        tanks.reset()
+        range.stop()
+        return
+    end
+    if not range.on then range.start(tanks.names(), spot, s.frame.time) end
+    if s.frame.player == 0 then
+        self.fitted, s.zoom = false, math.min(48, s.size / (view == "range" and 38 or 10))
+        s.cx, s.cy = spot[1] * s.ppm, spot[2] * s.ppm
+    end
+    s.toast, s.toast_until = s.mobile and "Tanks: " .. view or range.HELP, socket.gettime() + 8
+end
+
 local started
 -- A new battle (the Lab's Restart, or its scenario and seed): options over the exported ones (scenario,
 -- seed and the scenario's forces, as lab.js SCENARIOS gives them).
@@ -321,6 +341,10 @@ started = function(self, frame)
     fxl.tick(nil)
     self.inflight = false
     if self.initial == nil then self.initial = s.frame.men[1][1] end -- before play: nobody is hidden
+    self.range_spot = setup.range
+    tanks.reset()
+    range.stop()
+    set_tanks(self, s.tanks_view)
     print("BRAID LIVE", s.scenario, s.seed, #s.roster)
 end
 
@@ -373,6 +397,11 @@ function init(self)
     s.scenarios = w.scenarios
     s.climate_choices = w.climate
     actors.init(go.get_id(), msg.url("#men"), msg.url("#flashes"), s.mobile)
+    tanks.init(go.get_id(), msg.url("#men"), msg.url("#flashes"))
+    -- climate.js's and combat-art.js's ?gore=0: no blood.
+    tanks.gore = s.flag("gore", true)
+    s.tanks_views, s.tanks_view = range.views(tanks.names()), range.view(tanks.names(), s.option("tanks"))
+    s.set_tanks = function(view) set_tanks(self, view) end
     ground.init(go.get_id(), msg.url("#tiles"), msg.url("#tops"), s.mobile)
     if braid_sim then ground.give = give_sheets end
     -- The battle's effects (fx.lua) on the fx atlas (live.cjs fxAtlas), premultiplied (fx/fx.fp).
@@ -567,6 +596,7 @@ for k in pairs(PRESS) do NAMES[hash(k)] = k end
 for _, k in ipairs({"W", "A", "S", "D", "LSHIFT", "shoot", "steady", "UP", "DOWN", "LEFT", "RIGHT", "H", "R", "N", "T", "ESC",
     "wheel_up", "wheel_down", "O", "pad_a", "LBRACKET", "RBRACKET", "pad_l3", "pad_lt", "pad_rt", "pad_lb", "pad_dup", "pad_ddown",
     "ls_left", "ls_right", "ls_up", "ls_down", "rs_left", "rs_right", "rs_up", "rs_down", "touch"}) do NAMES[hash(k)] = k end
+for k in pairs(range.KEYS) do NAMES[hash(k)] = k end
 local ANALOG = {ls_left = 1, ls_right = 1, ls_up = 1, ls_down = 1, rs_left = 1, rs_right = 1, rs_up = 1, rs_down = 1,
     pad_lt = 1, pad_rt = 1}
 
@@ -585,6 +615,19 @@ function on_input(self, id, a)
     local name = NAMES[id]
     if not name then return end
     if name == "touch" then touch(self, a.touch); return true end
+    if range.KEYS[name] then
+        local said
+        if not range.on then return end
+        if range.KEYS[name] ~= "close" then said = (a.pressed or a.released) and range.key(name, a.pressed)
+        elseif a.pressed then
+            local at = 1
+            for i, v in ipairs(s.tanks_views) do if v == s.tanks_view then at = i end end
+            set_tanks(self, s.tanks_views[at < #s.tanks_views and at + 1 or 2])
+            said = "Tanks: " .. s.tanks_view
+        end
+        if said then s.toast, s.toast_until = said, socket.gettime() + 2 end
+        return
+    end
     if ANALOG[name] then self.pad[name] = a.value or 0; self.pad.used = true; return end
     if name:sub(1, 4) == "pad_" then self.pad.used = true end
     if a.pressed then
@@ -955,6 +998,8 @@ end
 
 local function draw(self, alpha)
     local px, pz, face, heading = camera(alpha)
+    local now = s.frame.time + alpha * TICK
+    local states = range.on and range.states(now, tanks.spec) or nil
     local anchor
     local guides
     if px then
@@ -983,6 +1028,11 @@ local function draw(self, alpha)
         anchor = vmath.vector3(SIZE / 2, SIZE / 2 - view_height() * (FPS_ANCHOR - .5), 0)
         s.fps = true
     else
+        if range.on and s.tanks_view ~= "range" then
+            for _, t in ipairs(states) do
+                if t.kind == s.tanks_view then s.cx, s.cy = t.x * s.ppm, t.z * s.ppm end
+            end
+        end
         if s.fps then self.fitted, s.zoom, s.cx, s.cy, s.camrot = true, map_zoom(), men_x(), 512, 0 end
         s.fps = false
         s.camrot = 0
@@ -992,6 +1042,11 @@ local function draw(self, alpha)
     local t0 = perf.now()
     actors.draw(s.frame.views, alpha)
     perf.add("men", t0)
+    if states then
+        t0 = perf.now()
+        tanks.draw(states, now)
+        perf.add("tanks", t0)
+    end
     go.set_scale(vmath.vector3(s.zoom, s.zoom, 1))
     go.set_rotation(vmath.quat_rotation_z(s.camrot))
     local c = vmath.rotate(vmath.quat_rotation_z(s.camrot), vmath.vector3(s.cx - 512, s.cy - 512, 0))

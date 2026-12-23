@@ -299,11 +299,13 @@ local SHARP={"auto","full","low"}
 local PICKS={}
 for i,k in ipairs(SCENERY) do PICKS[i]=k end
 PICKS[#PICKS+1]="smoothing"
+PICKS[#PICKS+1]="tanks" -- the tank range (tank_range.lua)
 if html5 then PICKS[#PICKS+1]="sharpness" end
 
 -- A choice's value in the menu: the one picked, else what climate.js takes (the Ardennes is winter).
 local function scenery_value(m,k)
     if k=="smoothing" then return s.aa end
+    if k=="tanks" then return s.tanks_view end
     if k=="sharpness" then
         m.sharp=m.sharp or html5.run("window.braidSharp ? braidSharp() : 'auto'")
         return m.sharp
@@ -322,6 +324,7 @@ local function after(list,x)
 end
 local function cycle(m,k,step)
     if k=="smoothing" then s.set_aa(after(s.AA,s.aa)) return end
+    if k=="tanks" then s.set_tanks(after(s.tanks_views,s.tanks_view)) return end
     if k=="sharpness" then
         m.sharp=after(SHARP,scenery_value(m,k))
         html5.run("window.braidSharp && braidSharp('"..m.sharp.."')")

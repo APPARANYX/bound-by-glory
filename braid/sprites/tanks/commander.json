@@ -1,0 +1,240 @@
+{
+  "pool": {
+    "sheet": "pool.png",
+    "cell": 192,
+    "columns": 8,
+    "count": 16,
+    "fps": 8,
+    "delay": 0.32,
+    "widthInCrewUnits": 1.65,
+    "hold": true
+  },
+  "crewCell": 160,
+  "hatchCell": 192,
+  "pivot": [
+    0.5,
+    0.5
+  ],
+  "clips": {
+    "emerge": {
+      "row": 0,
+      "count": 8,
+      "fps": 12,
+      "loop": false,
+      "end": "hold"
+    },
+    "scan": {
+      "row": 1,
+      "count": 8,
+      "fps": 4,
+      "loop": true,
+      "end": "hold"
+    },
+    "binoculars": {
+      "row": 2,
+      "count": 6,
+      "fps": 9,
+      "loop": false,
+      "end": "hold"
+    },
+    "operate": {
+      "row": 3,
+      "count": 8,
+      "fps": 10,
+      "loop": false,
+      "end": "hold"
+    },
+    "recoil": {
+      "row": 4,
+      "count": 4,
+      "fps": 24,
+      "loop": false,
+      "end": "hold"
+    },
+    "duck": {
+      "row": 5,
+      "count": 6,
+      "fps": 18,
+      "loop": false,
+      "end": "hidden"
+    },
+    "slump": {
+      "row": 6,
+      "count": 8,
+      "fps": 12,
+      "loop": false,
+      "end": "hold"
+    }
+  },
+  "open": {
+    "frames": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "fps": 12
+  },
+  "close": {
+    "frames": [
+      5,
+      4,
+      3,
+      2,
+      1,
+      0
+    ],
+    "fps": 12
+  },
+  "mounts": {
+    "M5A1 Stuart": {
+      "side": "US",
+      "hatchRow": 0,
+      "center": [
+        146,
+        218
+      ],
+      "radius": 26,
+      "crewWidth": 60,
+      "hatchWidth": 124.8,
+      "roof": {
+        "grip": [
+          25,
+          103
+        ],
+        "hand": [
+          0,
+          -20
+        ],
+        "scale": 0.81,
+        "muzzle": [
+          25,
+          1
+        ],
+        "defaultOn": true
+      }
+    },
+    "M4A3 Sherman": {
+      "side": "US",
+      "hatchRow": 1,
+      "center": [
+        161,
+        246
+      ],
+      "radius": 27,
+      "crewWidth": 63,
+      "hatchWidth": 129.6,
+      "roof": {
+        "grip": [
+          36,
+          127
+        ],
+        "hand": [
+          0,
+          -21
+        ],
+        "scale": 0.81,
+        "muzzle": [
+          36,
+          1
+        ],
+        "defaultOn": true
+      }
+    },
+    "M4A3E2 Jumbo": {
+      "side": "US",
+      "hatchRow": 2,
+      "center": [
+        210,
+        284
+      ],
+      "radius": 29,
+      "crewWidth": 67,
+      "hatchWidth": 139.2,
+      "roof": {
+        "grip": [
+          36,
+          127
+        ],
+        "hand": [
+          0,
+          -23
+        ],
+        "scale": 0.81,
+        "muzzle": [
+          36,
+          1
+        ],
+        "defaultOn": true
+      }
+    },
+    "Panzer II Luchs": {
+      "side": "DE",
+      "hatchRow": 3,
+      "center": [
+        124,
+        182
+      ],
+      "radius": 21,
+      "crewWidth": 49,
+      "hatchWidth": 100.8,
+      "roof": null
+    },
+    "Panzer IV H": {
+      "side": "DE",
+      "hatchRow": 4,
+      "center": [
+        87,
+        316
+      ],
+      "radius": 20,
+      "crewWidth": 46,
+      "hatchWidth": 96,
+      "roof": {
+        "grip": [
+          10,
+          97
+        ],
+        "hand": [
+          0,
+          -16
+        ],
+        "scale": 0.81,
+        "muzzle": [
+          10,
+          1
+        ],
+        "defaultOn": false
+      }
+    },
+    "Tiger I": {
+      "side": "DE",
+      "hatchRow": 5,
+      "center": [
+        88,
+        334
+      ],
+      "radius": 25,
+      "crewWidth": 58,
+      "hatchWidth": 120,
+      "roof": {
+        "grip": [
+          10,
+          97
+        ],
+        "hand": [
+          0,
+          -20
+        ],
+        "scale": 0.81,
+        "muzzle": [
+          10,
+          1
+        ],
+        "defaultOn": false
+      }
+    }
+  }
+}
