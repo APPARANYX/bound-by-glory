@@ -1,0 +1,131 @@
+// The battle clock (clock.lua, run in Fengari, in the loop live.script's update runs it in): with frames
+// that hitch, a battle must keep real time; ?clockFix=0 must lose time exactly as before (the engine's 1/30 s
+// cap and the one-tick clamp). Also: the export raises engine.max_time_step, live.script keeps the clock only
+// through clock.lua and asks for the next tick early unless ?tickEarly=0, and ?perf=1 names a slow frame's
+// parts (perf.lua).
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require('fengari');
+const read = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
+
+function run(text) {
+  const L = lauxlib.luaL_newstate();
+  lualib.luaL_openlibs(L);
+  if (lauxlib.luaL_dostring(L, to_luastring(text))) throw new Error(to_jsstring(lua.lua_tostring(L, -1)));
+  return to_jsstring(lua.lua_tostring(L, -1));
+}
+
+// Battle seconds after `seconds` of real time. Frames take `frame` s, with a `hitch` s frame `hitches` times
+// a second. The worker answers a tick `worker` s after it is asked (asked when the last one advances). As
+// live.script: the engine caps dt (0.5 s now; 1/30 s before, which clock.credit stands in for), the frame
+// credits it, advances ticks while owed and ready, then settles what stays owed.
+function battle({ fix, seconds = 60, frame = 0.0108, hitch = 0.0668, hitches = 0, worker = 0.03 }) {
+  return Number(
+    run(`
+    local clock = (function() ${read('clock.lua')} end)()
+    local fix, t, acc, battle, asked, steps_max, dropped = ${fix}, 0, 0, 0, 0, 0, 0
+    -- A cycle of about a second: the hitches, then smooth frames for the rest of it.
+    local hitches = ${hitches}
+    local cycle = hitches >= 1 and hitches + math.floor((1 - hitches * ${hitch}) / ${frame}) or 0
+    if hitches > 0 and hitches < 1 then cycle = math.floor((1 / hitches - ${hitch}) / ${frame}) + 1; hitches = 1 end
+    local n = 0
+    while t < ${seconds} do
+      n = n + 1
+      local dt = (cycle > 0 and n % cycle < hitches) and ${hitch} or ${frame}
+      t = t + dt
+      local engine_dt = math.min(dt, 0.5)
+      engine_dt = math.min(engine_dt, fix and clock.FRAME_CAP or clock.OLD_CAP)
+      acc = clock.credit(acc, engine_dt, fix)
+      local steps = 0
+      while clock.may_step(acc, steps, fix) and t >= asked + ${worker} do
+        battle = battle + clock.TICK
+        acc = acc - clock.TICK
+        steps = steps + 1
+        asked = t
+      end
+      if steps > steps_max then steps_max = steps end
+      local d
+      acc, d = clock.settle(acc, fix)
+      dropped = dropped + d
+    end
+    return tostring(battle / t)`)
+  );
+}
+
+// 1. Smooth frames: real time either way.
+for (const fix of [true, false]) {
+  const speed = battle({ fix });
+  assert.ok(Math.abs(speed - 1) < 0.01, `smooth frames, clockFix=${fix}: speed ${speed}`);
+}
+
+// 2. The audit's case: nine 66.8 ms hitches a second. Before, ~0.7x (the engine kept 33.3 ms of each).
+const before = battle({ fix: false, hitches: 9 });
+const after = battle({ fix: true, hitches: 9 });
+assert.ok(before > 0.66 && before < 0.74, `clockFix=0 with hitches keeps losing time as before: ${before}`);
+assert.ok(Math.abs(after - 1) < 0.01, `clockFix with hitches keeps real time: ${after}`);
+
+// 3. One 120 ms hitch a second (longer than a tick) is caught up too; a 2 s stall is not (FRAME_CAP).
+assert.ok(Math.abs(battle({ fix: true, hitches: 1, hitch: 0.12 }) - 1) < 0.01, 'long hitch caught up');
+assert.ok(battle({ fix: true, hitches: 0.2, hitch: 2 }) < 0.75, 'a stall past FRAME_CAP is not caught up');
+
+// 4. A worker slower than real time (a tick takes 150 ms): the battle runs at its pace, owed time stays
+// bounded (no debt paid back in a burst later), and the fix still never runs slower than before.
+const slowFix = battle({ fix: true, worker: 0.15 });
+const slowOld = battle({ fix: false, worker: 0.15 });
+assert.ok(slowFix >= slowOld - 0.01 && slowFix < 0.75, `slow worker: fix ${slowFix}, before ${slowOld}`);
+
+// 5. A late tick (the worker answers in 140 ms now and then) costs nothing with the fix: its time is owed and
+// paid back once it arrives.
+const lateFix = Number(
+  run(`
+  local clock = (function() ${read('clock.lua')} end)()
+  local acc = 0
+  acc = clock.credit(acc, 0.016, true)
+  for i = 1, 8 do acc = clock.credit(acc, 0.016, true) end -- 144 ms, tick not back yet
+  local a1 = clock.settle(acc, true)
+  local a0 = clock.settle(acc, false)
+  return tostring(a1 - a0)`)
+);
+assert.ok(
+  Math.abs(lateFix - 0.044) < 0.001,
+  `late tick: the fix keeps the 44 ms the old clamp dropped (${lateFix})`
+);
+
+// 6. The wiring: game.project raises max_time_step; live.script's clock goes only through clock.lua, under
+// its flags; the bundle installs clock.lua.
+const project = read('project.cjs');
+assert.match(project, /\[engine\]\\nmax_time_step = 0\.5/);
+const live = read('live.script');
+assert.match(live, /CLOCK_FIX, TICK_EARLY = s\.flag\("clockFix", true\), s\.flag\("tickEarly", true\)/);
+assert.match(live, /self\.acc = clock\.credit\(self\.acc, dt, CLOCK_FIX\)/);
+assert.match(live, /clock\.may_step\(self\.acc, steps, CLOCK_FIX\)/);
+assert.match(live, /clock\.settle\(self\.acc, CLOCK_FIX\)/);
+assert.doesNotMatch(live, /self\.acc = math\.min\(self\.acc, TICK\)/);
+assert.match(live, /if TICK_EARLY and not f\.ended then/);
+assert.match(read('live.cjs'), /'clock\.lua'/);
+
+// 7. ?perf=1: a 67 ms frame is printed with its parts, costliest first, and the rest outside Lua.
+const printed = run(`
+  local clock_ms = 0
+  socket = {gettime = function() return clock_ms / 1000 end}
+  collectgarbage = function() return 100 end -- (Fengari has no collector to ask)
+  local out = {}
+  print = function(t) out[#out + 1] = t end
+  local perf = (function() ${read('perf.lua')} end)()
+  perf.init(true)
+  perf.frame()
+  perf.add("mesh", nil, 30); perf.add("decode", nil, 8); perf.add("fx_u", nil, 25); perf.add("lua", nil, 40)
+  clock_ms = 67
+  perf.frame()
+  return table.concat(out, "\\n")`);
+assert.match(printed, /^BRAID SLOW 67 ms = lua 40 \(mesh 30 decode 8\) rest 27$/m, printed);
+
+console.log(
+  'clock test passed: before',
+  before.toFixed(3),
+  'after',
+  after.toFixed(3),
+  'slow worker',
+  slowFix.toFixed(3)
+);
