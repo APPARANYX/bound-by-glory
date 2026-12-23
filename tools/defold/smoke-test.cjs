@@ -170,16 +170,16 @@ for (const [scenario, man] of [['metropolitan', 'us-s4-m1'], ['meeting', 'us-s0-
 // smoke, then the hedges' sun rays, glints and pollen. With ?airGpu the game draws 'x' (air's part before the smoke,
 // after the birds), the smoke (fxz) and 'j' (its part after) in that order; so 'x' then 'j' must be ?airGpu=0's 'x'
 // with only the smoke and its embers left out, in the same order. At sunset (the rays and glints), clear (pollen),
-// the view over the whole map (every hedge and chimney).
+// the view over the whole map (every hedge and chimney); and on a map with no scenery, where air draws nothing at all.
 {
   const order = require('./project.cjs').FX_MESHES || null;
   const src = read('project.cjs');
   const zOf = id => +new RegExp(`\\['${id}', '[a-z]+', ([0-9.]+)\\]`).exec(src)[1];
   assert.ok(zOf('fxx') < zOf('fxz') && zOf('fxz') < zOf('fxj'), "the sky pass draws 'x', then the smoke, then 'j'");
   void order;
-  const run = airGpu => {
-    const opts = { ...require('./export.cjs').labOptions(), scenario: 'metropolitan', seed: 7, destruction: true, trueFlight: true,
-      scenery: { light: 'sunset' } };
+  const run = (airGpu, scenario, light) => {
+    const opts = { ...require('./export.cjs').labOptions(), scenario, seed: 7, destruction: true, trueFlight: true,
+      scenery: { light } };
     const tick = vm.runInNewContext(bundle(opts, { sheets, atlases }))('{}');
     const out = [];
     for (let i = 0; i < 5; i++) {
@@ -211,30 +211,35 @@ for (const [scenario, man] of [['metropolitan', 'us-s4-m1'], ['meeting', 'us-s0-
     }
     return true;
   };
-  const old = run(false),
-    now = run(true);
-  let kept = 0,
-    left = 0,
-    after = 0;
-  old.forEach((fx, i) => {
-    const a = steps(fx.x),
-      b = steps(now[i].x).concat(steps(now[i].j));
-    after += steps(now[i].j).length;
-    let at = 0;
-    for (const step of a) {
-      if (at < b.length && step === b[at]) {
-        at++;
-        kept++;
-      } else {
-        assert.ok(smokeOrEmber(step), `tick ${i}: ?airGpu=0's 'x' has a step 'x' then 'j' do not, and it is not smoke`);
-        left++;
+  // Metropolitan (scenery, chimneys, tall hedges) at sunset; the countryside (no scenery: air draws nothing, though
+  // it has 31 tall hedges) at sunset and noon, where 'x' then 'j' must be ?airGpu=0's 'x' exactly.
+  for (const [scenario, light] of [['metropolitan', 'sunset'], ['countryside', 'sunset'], ['countryside', 'noon']]) {
+    const old = run(false, scenario, light),
+      now = run(true, scenario, light);
+    let kept = 0,
+      left = 0,
+      after = 0;
+    old.forEach((fx, i) => {
+      const a = steps(fx.x),
+        b = steps(now[i].x).concat(steps(now[i].j));
+      after += steps(now[i].j).length;
+      let at = 0;
+      for (const step of a) {
+        if (at < b.length && step === b[at]) {
+          at++;
+          kept++;
+        } else {
+          assert.ok(smokeOrEmber(step), `${scenario} tick ${i}: ?airGpu=0's 'x' has a step 'x' then 'j' do not, and it is not smoke`);
+          left++;
+        }
       }
-    }
-    assert.equal(at, b.length, `tick ${i}: 'x' then 'j' have steps ?airGpu=0's 'x' does not`);
-    assert.ok(!(fx.j && fx.j.length), "?airGpu=0 draws nothing in 'j'");
-  });
-  assert.ok(after > 0 && left > 0, 'the check saw hedges after the smoke and smoke to leave out');
-  console.log(`smoke: the Lab's order at sunset: ${kept} steps of air the same and in order ('j': ${after}), ${left} of smoke and embers left to the GPU`);
+      assert.equal(at, b.length, `${scenario} ${light} tick ${i}: 'x' then 'j' have steps ?airGpu=0's 'x' does not`);
+      assert.ok(!(fx.j && fx.j.length), "?airGpu=0 draws nothing in 'j'");
+    });
+    if (scenario === 'metropolitan') assert.ok(after > 0 && left > 0, 'the check saw hedges after the smoke and smoke to leave out');
+    else assert.ok(left === 0 && after === 0, `${scenario} ${light}: no scenery, so no smoke and nothing of air in 'j'`);
+    console.log(`smoke: the Lab's order on ${scenario} at ${light}: ${kept} steps the same and in order ('j': ${after}), ${left} of smoke and embers left to the GPU`);
+  }
 }
 
 // (3) fx.lua: the smoke's mesh from the list, and its time and showing each frame.

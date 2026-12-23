@@ -1317,8 +1317,10 @@ function createFx(b, look, climate) {
            pollen) in 'j', which the game draws over the smoke. */
         const parts = airParts(b.terrain);
         climate.air(g, xy, view, parts.before, b.time);
-        g.layer = 'j';
-        climate.air(g, xy, view, parts.after, b.time);
+        if (parts.after) {
+          g.layer = 'j';
+          climate.air(g, xy, view, parts.after, b.time);
+        }
       } else climate.air(g, xy, view, b.terrain, b.time);
       g.layer = 'y';
       climate.panes(g, xy, view, b.terrain, b.time);
@@ -1360,6 +1362,9 @@ function createFx(b, look, climate) {
   function airParts(T) {
     const S = T.scenery,
       F = T.features;
+    // A map with no scenery (the countryside's, the meeting's): air draws nothing on it, and nor does this (Sol's
+    // review of #1104: a scenery made up here would have drawn its hedges' rays and pollen).
+    if (!S) return { before: T, after: null };
     if (!split || split.scenery !== S || split.features !== F || split.n !== F.length) {
       const over = o =>
         Object.create(T, Object.fromEntries(Object.entries(o).map(([k, value]) => [k, { value }])));
