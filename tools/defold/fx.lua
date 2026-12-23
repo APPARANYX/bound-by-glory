@@ -36,12 +36,19 @@ local flying, puffs = {}, {}
 local beam
 local marks, labels = {}, {}
 
+-- The off switches init reads: declared before it (after it, it would set globals nobody reads).
+local FADE = true -- footprints faded by fx/breeze.vp
+local APPEND = true -- kept meshes grown in place (?fxAppend=0: joined again from every part at each change)
+local KEPT_MS = 6
+local glide_on = true -- what the Lab moves every frame glides between ticks (GLIDE)
+
 function M.init(urls, atlas_texture, sun_texture)
     REUSE = s.flag("fxReuse", true)
     meshes = urls
     ART_SLOT_FIX = require("state").flag("artSlotFix", true)
     KEPT_MS = tonumber(s.option("keptMs")) or 6
     FADE = s.flag("fxFade", true)
+    glide_on = s.flag("fxGlide", true)
     APPEND = s.flag("fxAppend", true)
     local blank = buffer.create(ART * ART, {{name = hash("rgba"), type = buffer.VALUE_TYPE_UINT8, count = 4}})
     local bytes = buffer.get_stream(blank, "rgba")
@@ -58,9 +65,6 @@ end
 -- The footprints kept here (fx.js keptTraces): id -> {stamp, life, fade, records, buf, n}; their own mesh
 -- (fxn), faded by fx/breeze.vp (FADE; ?fxFade=0: drawn into the ground layer again every tick).
 local traces, traces_dirty = {}, false
-local FADE = true
--- Kept meshes grown in place (?fxAppend=0: joined again from every part at each change).
-local APPEND = true
 -- Each layer as last made: {list, px a metre, round: has curves, waiting: wants a sheet still coming}.
 local last = {}
 -- The crowns kept here (fx.js keptCrowns): id -> {x, z, r, leaves, wind, light, dark, records, buf, n};
@@ -144,7 +148,8 @@ local function segments(rpx)
 end
 
 -- fx.js disc: an ellipse (rx, ry, turn) in rings at its stops' radii, the colour between them as the canvas's.
-local function disc(v, rec, U, px)
+-- corners: how many round it (otherwise as many as its size on the screen wants).
+local function disc(v, rec, U, px, corners)
     local cx, cz, rx, ry, rot = rec[2] * U - 512, rec[3] * U - 512, rec[4], rec[5], rec[6]
     local R = math.max(rx, ry)
     if R <= 0 then return end
@@ -166,7 +171,7 @@ local function disc(v, rec, U, px)
         if st[1] > R * .002 and st[1] < R * .998 then radii[#radii + 1] = st[1] end
     end
     radii[#radii + 1] = R
-    local n = segments(R * px)
+    local n = corners or segments(R * px)
     local co, si = math.cos(rot), math.sin(rot)
     local function point(k, f)
         local a = 2 * math.pi * k / n
@@ -201,9 +206,9 @@ local function disc(v, rec, U, px)
 end
 
 -- An annulus: a circle of radius r (local px) stroked w wide, from angle a0 through sweep.
-local function annulus(v, cx, cy, r, w, px_per_unit, r_, g, b, a, a0, sweep)
+local function annulus(v, cx, cy, r, w, px_per_unit, r_, g, b, a, a0, sweep, corners)
     a0, sweep = a0 or 0, sweep or 2 * math.pi
-    local n = math.max(4, math.ceil(segments(r * px_per_unit) * math.abs(sweep) / (2 * math.pi)))
+    local n = corners or math.max(4, math.ceil(segments(r * px_per_unit) * math.abs(sweep) / (2 * math.pi)))
     local ri, ro = math.max(0, r - w / 2), r + w / 2
     for k = 0, n - 1 do
         local t1, t2 = a0 + sweep * k / n, a0 + sweep * (k + 1) / n
@@ -428,7 +433,6 @@ end
 -- are all there), in the order fx.js first drew them; parts still waiting for a sheet keep it wanting making.
 local KEPT_BUDGET = 400
 -- And at most KEPT_MS of making them a tick (?keptMs=N; 0: the count alone, as before).
-local KEPT_MS = 6
 local function joined_mesh(set, make, url)
     local U = s.ppm
     local ids = {}
@@ -588,8 +592,9 @@ local function woods_mesh()
 end
 
 -- A layer's vertices; and whether it has curves (made for this zoom), and whether it wants a sheet still coming.
-local function layer(list, U, px, now)
-    local v = {}
+-- into: a list to add them to.
+local function layer(list, U, px, now, into)
+    local v = into or {}
     local round, waiting = false, false
     for _, rec in ipairs(list or {}) do
         local kind = rec[1]
@@ -626,6 +631,149 @@ local function layer(list, U, px, now)
     return v, round, waiting
 end
 
+-- The layers the Lab moves every frame but the battle redraws once a tick: birds, chimney smoke and pollen (x),
+-- flying debris and its dust (w). Each vertex also carries where it was a tick ago (stream "from": x, y, alpha) and
+-- fx/glide.vp moves it between the two. ?fxGlide=0: they step once a tick, as before.
+local GLIDE = {x = true, w = true}
+local GLIDE_FAR = 1.5 -- metres a tick: farther is a new puff or speck begun again, not one moving
+local glide_kept, glide_was, gliding = {}, {}, {}
+local GLIDE_STREAMS = {
+    {name = hash("position"), type = buffer.VALUE_TYPE_FLOAT32, count = 3},
+    {name = hash("texcoord0"), type = buffer.VALUE_TYPE_FLOAT32, count = 2},
+    {name = hash("rgba"), type = buffer.VALUE_TYPE_FLOAT32, count = 4},
+    {name = hash("from"), type = buffer.VALUE_TYPE_FLOAT32, count = 3}
+}
+-- Which of m things last tick each of n now was: {index then, or false}. Both are drawn in the same order, so it is
+-- the same place in the list, moved along where some went (a landed fragment) or came: found again where most of the
+-- next few fit. near(i, j): i now can be j then.
+local function glide_match(n, m, near)
+    local out, off = {}, 0
+    local function fits(i, by)
+        local good, of = 0, math.min(6, n - i + 1)
+        for k = i, i + of - 1 do
+            if k + by >= 1 and k + by <= m and near(k, k + by) then good = good + 1 end
+        end
+        return good * 3 >= of * 2
+    end
+    for i = 1, n do
+        local j = i + off
+        if not (j >= 1 and j <= m and near(i, j)) and n ~= m and not fits(i, off) then
+            for step = 1, 60 do
+                local by = fits(i, off + step) and off + step or fits(i, off - step) and off - step
+                if by then
+                    off, j = by, i + by
+                    break
+                end
+            end
+        end
+        out[i] = j >= 1 and j <= m and near(i, j) and j
+    end
+    return out
+end
+M.glide_match = glide_match -- (checks)
+
+-- A layer's vertices now, and the same vertices a tick ago (themselves where there was none): triangle by triangle,
+-- and curves record by record, last tick's made with as many corners as now.
+local function glide_layer(k, list, U, px, now)
+    local flat, round, order, waiting = {}, {}, {}, false
+    local run = {} -- records without curves, one after another
+    local function flush()
+        if #run == 0 then return end
+        local at = #flat
+        local _, _, wait = layer(run, U, px, now, flat)
+        waiting = waiting or wait
+        order[#order + 1] = {flat = at, n = #flat - at}
+        run = {}
+    end
+    for _, rec in ipairs(list) do
+        if rec[1] == 1 or rec[1] == 2 then
+            flush()
+            round[#round + 1] = rec
+            order[#order + 1] = rec
+        else run[#run + 1] = rec end
+    end
+    flush()
+    local was = glide_was[k]
+    if not was or was.U ~= U then was = {flat = {}, round = {}} end
+    glide_was[k] = {flat = flat, round = round, U = U}
+    local far = GLIDE_FAR * U
+    local tri = glide_match(#flat / 24, #was.flat / 24, function(i, j)
+        -- Two of its corners are enough: the same picture there, and near.
+        local a, b, f, w = (i - 1) * 24, (j - 1) * 24, flat, was.flat
+        local x, y, x2, y2 = f[a + 1] - w[b + 1], f[a + 2] - w[b + 2], f[a + 9] - w[b + 9], f[a + 10] - w[b + 10]
+        return x < far and -x < far and y < far and -y < far and x2 < far and -x2 < far and y2 < far and -y2 < far
+            and f[a + 3] == w[b + 3] and f[a + 4] == w[b + 4] and f[a + 11] == w[b + 11] and f[a + 12] == w[b + 12]
+    end)
+    local mate = glide_match(#round, #was.round, function(i, j)
+        local a, b = round[i], was.round[j]
+        if a[1] ~= b[1] or #a ~= #b then return false end
+        for c = 2, 5 do
+            if math.abs(a[c] - b[c]) > GLIDE_FAR then return false end
+        end
+        return true
+    end)
+    local v, from, at = {}, {}, 0
+    local function shape(into, rec, n)
+        if rec[1] == 1 then disc(into, rec, U, px, n)
+        else annulus(into, rec[2] * U - 512, rec[3] * U - 512, rec[4] * U, rec[5] * U, px / U, rec[6], rec[7], rec[8], rec[9], nil, nil, n) end
+    end
+    for _, o in ipairs(order) do
+        if o.flat then
+            local n, old = #v, was.flat
+            for i = 0, o.n - 24, 24 do
+                local a = o.flat + i
+                local j = tri[a / 24 + 1]
+                local src, b = j and old or flat, j and (j - 1) * 24 or a
+                for c = 1, 24 do
+                    v[n + i + c] = flat[a + c]
+                    from[n + i + c] = src[b + c]
+                end
+            end
+        else
+            at = at + 1
+            local start, old = #v, mate[at] and was.round[mate[at]] or o
+            local n = segments((o[1] == 1 and math.max(o[4], o[5]) or o[4]) * px)
+            shape(v, o, n)
+            shape(from, old, n)
+            if #from ~= #v then -- other stops than it had: it starts where it is
+                for i = #from, start + 1, -1 do from[i] = nil end
+                for i = start + 1, #v do from[i] = v[i] end
+            end
+        end
+    end
+    return v, from, #round > 0, waiting
+end
+local function glide_upload(k, v, from)
+    local n = math.floor(#v / 8)
+    local b = glide_kept[k]
+    if b and n == 0 and b.n == 0 then
+        perf.count("skip")
+        return
+    end
+    if not b or n > b.cap then
+        local cap = math.max(3, math.floor(n * 1.5))
+        b = {cap = cap, n = cap, buf = buffer.create(cap, GLIDE_STREAMS)} -- junk until written: all of it is
+        glide_kept[k] = b
+    end
+    local pos, tc = buffer.get_stream(b.buf, "position"), buffer.get_stream(b.buf, "texcoord0")
+    local col, old = buffer.get_stream(b.buf, "rgba"), buffer.get_stream(b.buf, "from")
+    for i = 0, n - 1 do
+        local o = i * 8
+        pos[i * 3 + 1], pos[i * 3 + 2], pos[i * 3 + 3] = v[o + 1], v[o + 2], 0
+        tc[i * 2 + 1], tc[i * 2 + 2] = v[o + 3], v[o + 4]
+        for c = 1, 4 do col[i * 4 + c] = v[o + 4 + c] end
+        old[i * 3 + 1], old[i * 3 + 2], old[i * 3 + 3] = from[o + 1], from[o + 2], from[o + 8]
+    end
+    for i = n, b.n - 1 do -- what the last one wrote past this: empty triangles
+        for c = 1, 3 do pos[i * 3 + c], old[i * 3 + c] = 0, 0 end
+        tc[i * 2 + 1], tc[i * 2 + 2] = 0, 0
+        for c = 1, 4 do col[i * 4 + c] = 0 end
+    end
+    b.n = n
+    perf.count("upload")
+    resource.set_buffer(go.get(meshes[k], "vertices"), b.buf)
+end
+
 -- A layer cut in two at its first record of this kind (fx.js's marker for kept parts), which is left out.
 local function cut(list, kind)
     for i, rec in ipairs(list) do
@@ -643,8 +791,10 @@ end
 function M.tick(fx)
     if not meshes then return end
     if not fx then
-        for _, k in ipairs({"u", "g", "e", "f", "s", "w", "a", "x", "y"}) do upload(meshes[k], {}) end
-        marks, labels, traces, last = {}, {}, {}, {}
+        for _, k in ipairs({"u", "g", "e", "f", "s", "w", "a", "x", "y"}) do
+            if GLIDE[k] then glide_upload(k, {}, {}) else upload(meshes[k], {}) end
+        end
+        marks, labels, traces, last, glide_was = {}, {}, {}, {}, {}
         traces_mesh()
         crowns, crowns_dirty = {}, false
         crowns_mesh()
@@ -694,10 +844,19 @@ function M.tick(fx)
         -- faded here (?fxFade=0).
         if not was or was.waiting or (was.round and was.px ~= px) or (k == "u" and not FADE) then
             local list = was and was.list or fx[k] or {}
-            local v, round, waiting = layer(list, U, px, now)
-            upload(meshes[k], v)
+            local v, round, waiting, from
+            if glide_on and GLIDE[k] then
+                v, from, round, waiting = glide_layer(k, list, U, px, now)
+                glide_upload(k, v, from)
+                gliding[k] = not was -- the same list made again: it is where it was
+            else
+                v, round, waiting = layer(list, U, px, now)
+                -- Their meshes have the stream either way (the engine takes no buffer without it).
+                if GLIDE[k] then glide_upload(k, v, v) else upload(meshes[k], v) end
+            end
             last[k] = {list = list, px = px, round = round, waiting = waiting}
         else
+            gliding[k] = false
             perf.count("skip")
         end
         perf.add("fx_" .. k, t0)
@@ -760,8 +919,12 @@ end
 
 -- lab.js drawTracers (tracerFine, tracerZoom, trueFlight) at battle time now, and the puffs where they land.
 local TRACER_TRUE_PPM = 11 / 2.6
-function M.frame(now)
+-- alpha: how far this frame is from the last tick to this one.
+function M.frame(now, alpha)
     if not meshes then return end
+    for k in pairs(GLIDE) do
+        go.set(meshes[k], "u_glide", vmath.vector4(glide_on and gliding[k] and alpha or 1, 0, 0, 0))
+    end
     -- The crowns sway at the battle time drawn (fx/breeze.vp).
     local sway = vmath.vector4(now, s.ppm, 0, 0)
     go.set(meshes.b, "u_breeze", sway)

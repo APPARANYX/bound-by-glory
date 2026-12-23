@@ -724,7 +724,7 @@ function startBattle(options) {
       size = T.size;
     blobWanted = !!q.blob;
     if (q.impacts) for (const i of q.impacts) T.impact(i[0], i[1], i[2]);
-    if (!q.overview && !q.L && q.roof == null && !q.art && !q.water) return '{}';
+    if (!q.overview && !q.L && q.roof == null && !q.art && !q.water && !q.crops) return '{}';
     if (__host.poll) __host.poll();
     const climate = globalThis.BraidClimate,
       wait = () => JSON.stringify({ need: __host.needs ? __host.needs() : [] });
@@ -732,6 +732,12 @@ function startBattle(options) {
     if (q.water) return waterMaterial(q.water, wait);
     if (!Art || !Art.furnished || !__host.ready()) return wait();
     const c = document.createElement('canvas');
+    if (q.crops) {
+      // Where the moving stalks grow (crops.lua), a px a metre.
+      c.width = c.height = q.crops.px;
+      Art.cropMask(c.getContext('2d'), T, q.crops.px);
+      return finish(c);
+    }
     let xy, L, region;
     if (q.roof != null) {
       // One house's roof, in its own frame (the game turns and places it), q.L px a metre.
@@ -1071,6 +1077,7 @@ function startBattle(options) {
             : null,
         // What moves on the ground (water.lua).
         water: movingWater(),
+        crops: !b.terrain.scenery, // drawCrops keeps off the authored maps (crops.lua)
         // lab.js's warps (drawSpotted, drawBlastWarp): the game's screen pass draws them (views' w).
         warp: {
           max: MEM.WARP_MAX,

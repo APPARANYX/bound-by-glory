@@ -6,6 +6,7 @@ local actors = require "actors"
 local ground = require "ground"
 local fxl = require "fx"
 local water = require "water"
+local crops = require "crops"
 local snd = require "listen" -- (not "sound": the engine's own module has that name)
 local perf = require "perf"
 -- Render moments the bundle prepares per tick (one a frame at 60 Hz); ?views=2 or 4 (braid.views): fewer,
@@ -55,6 +56,8 @@ local GRENADE_RING, SQUAD_ICONS, DOWN_BLANK
 local EARS_ON_HIM
 -- ?closeView=0: a phone's player view starts 75 m ahead, as a desktop's, not 40 m upright and 25 m on its side.
 local CLOSE_VIEW
+local TOUCH_FIRES = false -- ?touchGuard=0: a finger is the left mouse button too (fingers_down)
+local VIEW_MENU = true -- the pad's View opens the battle menu on the map (?viewMenu=0)
 local LOOK_RATE, ADS_SENSITIVITY, TURN_LEAD = 2.2, 0.18, 0.5
 -- lab.js playerCamera: he stands 80% of the way down the view, facing up; the view reaches `ahead` metres.
 local FPS_ANCHOR = 0.8
@@ -270,6 +273,7 @@ started = function(self, frame)
     for i, side in ipairs(setup.sides) do s.roster[i] = {side = side} end
     ground.reset(setup.size, s.ppm)
     water.reset(setup.water, setup.climate)
+    crops.reset(setup.size, setup.crops)
     ground.frame(s.frame)
     -- The export's baked map shows its own battle until the painted one comes; any other, nothing.
     s.ground_shown = not (setup.scenario == s.exported.scenario and setup.seed == s.exported.seed)
@@ -310,6 +314,7 @@ function init(self)
     DOWN_BLANK = s.flag("downBlank", true)
     EARS_ON_HIM = s.flag("earsOnHim", true)
     CLOSE_VIEW = s.flag("closeView", true)
+    VIEW_MENU = s.flag("viewMenu", true)
     s.first_aa()
     -- The aim guides (his ring, aim line, compass and view reach): off until T or ?guides=1, for a clear view.
     s.guides = s.flag("guides", false)
@@ -324,6 +329,10 @@ function init(self)
     self.keys, self.pad, self.pointers, self.fingers, self.reach_steps = {}, {}, {}, {}, 0
     s.mobile = sys.get_sys_info().system_name == "Android" or sys.get_sys_info().system_name == "iPhone OS"
         or s.option("mobile") == "1"
+        -- A phone's browser: its main pointer is a finger. Until 12-23 only the first touch told (?phoneStart=0).
+        or (html5 and s.flag("phoneStart", true)
+            and html5.run("matchMedia('(pointer: coarse)').matches ? 1 : 0") == "1") or false
+    TOUCH_FIRES = not s.flag("touchGuard", true)
     s.touch = {mx = 0, mz = 0}
     msg.post(".", "acquire_input_focus")
     msg.post("@render:", "use_fixed_fit_projection", {near = -1, far = 1})
@@ -349,6 +358,9 @@ function init(self)
     fxl.init(meshes, tex, sun_tex)
     ground.art = fxl.art_arrived
     water.init(msg.url("fxo#mesh"), msg.url("fxr#mesh"), msg.url("fxh#mesh"))
+    local stalks = {}
+    for i = 1, 6 do stalks[i] = msg.url("fxc" .. i .. "#mesh") end
+    crops.init(stalks, msg.url("fxcg#mesh"), msg.url("fxcd#mesh"))
     -- The Lab's sound (listen.lua), streamed from the site; O turns it off and on (braid.sound=0: off).
     snd.init(msg.url("#sounds"))
     s.sound_on = s.flag("sound", true) and sys.get_config_string("braid.smoke", "0") ~= "1"
@@ -394,7 +406,14 @@ local function open_menu(self)
     for k, v in pairs(s.options and s.options.scenery or {}) do scenery[k] = v end
     s.menu, s.help = {i = i, seed = s.seed, at = socket.gettime(), scenery = scenery}, false
     clear_input(self)
-    self.keys = {}
+    -- A stick or trigger held now is let go unseen, in the menu.
+    self.keys, self.pad = {}, {used = self.pad.used}
+end
+
+-- The browser also reports a finger as the left mouse button: while one is down, and just after, that button is
+-- neither his trigger nor a click that takes the mouse (?touchGuard=0: it is, as before 12-23).
+local function fingers_down(self)
+    return not TOUCH_FIRES and (next(self.pointers) ~= nil or socket.gettime() - (self.touched_at or -1) < .3)
 end
 
 -- The touch player (mobile.js touchControls): Play, Exit, the move stick and Run, where state.lua's
@@ -413,6 +432,7 @@ local function pinch(self)
 end
 local function touch(self, touches)
     s.mobile = true
+    self.touched_at = socket.gettime()
     local ww, wh = window.get_size()
     local fz = math.min(ww, wh) / SIZE
     local spots, played, shown = s.touch_spots(), s.frame.player > 0, s.touch_shown()
@@ -483,7 +503,7 @@ local function pad_change(self, a, connected)
     local shown = s.touch_shown()
     s.pad(a.gamepad, connected, a.gamepad_unknown)
     local text = connected and (a.gamepad_unknown and "This controller's buttons are not known"
-        or "Controller: Menu plays, Y battles") or "Controller disconnected"
+        or (VIEW_MENU and "Controller: Menu plays, View or Y: battles" or "Controller: Menu plays, Y battles")) or "Controller disconnected"
     if shown and not s.touch_shown() then
         -- The thumbs on the stick and Run count no more.
         self.pointers, self.fingers, self.pinched = {}, {}, nil
@@ -521,7 +541,7 @@ local ANALOG = {ls_left = 1, ls_right = 1, ls_up = 1, ls_down = 1, rs_left = 1, 
 local PAD_ON, PAD_OFF = hash("gamepad_connected"), hash("gamepad_disconnected")
 function on_input(self, id, a)
     if id == PAD_ON or id == PAD_OFF then pad_change(self, a, id == PAD_ON) return end
-    if s.menu or not s.frame then return end
+    if s.menu or s.menu_shut or not s.frame then return end
     if not id then
         -- Mouse movement: the locked mouse turns him and sets the grenade's range.
         if s.locked and s.frame.player > 0 then
@@ -541,7 +561,9 @@ function on_input(self, id, a)
         -- A: prone, and the next man at once when his is down (mobile.js padInput: skip = prone = A).
         if name == "pad_a" then self.edges.skip, self.edges.prone = true, true end
         if name == "LSHIFT" or name == "pad_l3" then table.insert(self.run_events, {now_ms(), 1}) end
-        if (name == "shoot" or name == "steady") and s.frame.player > 0 and not s.locked then mouse_lock(true) end
+        if (name == "shoot" or name == "steady") and s.frame.player > 0 and not s.locked then
+            self.take_mouse = true -- in update, once this frame's touches are known too
+        end
         if name == "wheel_up" then self.wheel = self.wheel + 1 elseif name == "wheel_down" then self.wheel = self.wheel - 1 end
         if name == "pad_dup" then self.wheel = self.wheel + 1 elseif name == "pad_ddown" then self.wheel = self.wheel - 1 end
         if name == "H" then s.help = not s.help end
@@ -557,7 +579,10 @@ function on_input(self, id, a)
             if s.locked then mouse_lock(false) else s.paused = not s.paused end
         end
         if name == "R" and s.frame.ended then reset(self) end
-        if name == "N" or (name == "pad_y" and s.frame.player == 0) then open_menu(self) end
+        -- On the map Y and View (Select; in his view it leaves him) open it; ?viewMenu=0: Y alone.
+        if name == "N" or ((name == "pad_y" or (name == "pad_back" and VIEW_MENU)) and s.frame.player == 0) then
+            open_menu(self)
+        end
     elseif a.released then
         self.keys[name] = nil
         if name == "LSHIFT" or name == "pad_l3" then table.insert(self.run_events, {now_ms(), 0}) end
@@ -586,7 +611,7 @@ local function player_frame(self)
         viewReach = clamp((k.RBRACKET and 1 or 0) - (k.LBRACKET and 1 or 0) + self.reach_steps, -1, 1),
         startAhead = CLOSE_VIEW and s.mobile and (s.screen().w > s.screen().h and 25 or 40) or nil,
         aimIn = k.pad_lb or false,
-        firing = k.shoot or (p.pad_rt or 0) > .35,
+        firing = (k.shoot and not fingers_down(self)) or (p.pad_rt or 0) > .35,
         mx = clamp(held(self, "D") - held(self, "A") + stick((p.ls_right or 0) - (p.ls_left or 0)) + s.touch.mx, -1, 1),
         mz = clamp(held(self, "W") - held(self, "S") + stick((p.ls_up or 0) - (p.ls_down or 0)) + s.touch.mz, -1, 1),
         turnRate = clamp(stick((p.rs_right or 0) - (p.rs_left or 0)), -1, 1),
@@ -934,7 +959,7 @@ local function draw(self, alpha)
     go.set_position(anchor - c * s.zoom)
     -- The tracers in flight and the marks over the men, at the battle time drawn (lab.js sceneryTime).
     t0 = perf.now()
-    fxl.frame(s.frame.time + alpha * TICK)
+    fxl.frame(s.frame.time + alpha * TICK, alpha)
     fxl.sky(s.frame.time + alpha * TICK)
     local squads
     if not guides and SQUAD_ICONS and self.squads then
@@ -962,6 +987,12 @@ local function draw(self, alpha)
     perf.add("ground", t0)
     -- lab.js listener(): the screen's centre, raised by 12% of the view's width (listen.lua).
     local c = world_at(ww / 2, wh / 2)
+    t0 = perf.now()
+    local dev, views = s.ppm * s.zoom * fz, s.frame.views
+    local shown = views and views[math.floor(alpha * (#views - 1) + .5) + 1]
+    crops.frame(s.frame.time + alpha * TICK, {x = c[1], z = c[2], w = ww / dev, h = wh / dev, co = co, si = si},
+        dev / css_px(), dev, shown and shown.m, s.frame.revision)
+    perf.add("crops", t0)
     s.listener = {x = c[1], z = c[2], alt = ww / (s.ppm * s.zoom * fz) * .12}
     if ground.ready and not s.ground_shown then
         s.ground_shown = true
@@ -973,6 +1004,11 @@ function update(self, dt)
     local t_frame = perf.now()
     perf.frame()
     dt = math.min(dt, .25)
+    s.menu_shut = nil -- (input comes before update: the press that closed the menu is past)
+    if self.take_mouse then
+        self.take_mouse = nil
+        if not fingers_down(self) and not s.menu and s.frame and s.frame.player > 0 then mouse_lock(true) end
+    end
     if self.smoke then dt = TICK end
     actors.ahead()
     if s.menu and s.menu.go then

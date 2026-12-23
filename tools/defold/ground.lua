@@ -199,6 +199,13 @@ local function arrived(header, pixels)
         if M.art then M.art(q.art, not h.error and not h.wait and pixels or nil, h.size) end
         return
     end
+    -- Where the wheat and tall grass grow (crops.lua): the same.
+    if q.crops then
+        if h.error then print("BRAID crops failed: " .. tostring(h.error)) end
+        if type(h.wait) == "table" and h.wait.need and M.give then M.give(h.wait.need) end
+        if M.crops then M.crops(q.crops, not h.error and not h.wait and pixels or nil, h.error) end
+        return
+    end
     -- A water material (water.lua): the same.
     if q.water then
         if h.error then print("BRAID water failed: " .. tostring(h.error)) end
@@ -276,6 +283,8 @@ end
 
 -- A sprite sheet (fx.lua's art: name, grade, args) from the painter; M.art(art, pixels, size) when done.
 function M.ask_art(a) ask({art = a}) end
+-- The map of the crops (crops.lua); M.crops(crops, pixels, error) when done.
+function M.ask_crops(c) ask({crops = c}) end
 -- A water material (water.lua); M.water(water, pixels, error) when done.
 function M.ask_water(w) ask({water = w}) end
 
