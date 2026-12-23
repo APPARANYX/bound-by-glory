@@ -247,12 +247,10 @@ async function fetchBuild(base, dir) {
   for (const m of html.matchAll(/(?:href|src)="([^":?]+\.(?:js|wasm|json))"/g)) names.add(m[1]);
   const list = JSON.parse((await get('archive/archive_files.json')).toString());
   for (const c of list.content) for (const p of c.pieces) names.add('archive/' + p.name);
-  // The terrain art the page asks for beside itself (sprites/terrain/<name>.webp).
-  const art =
-    fs.readFileSync(path.join(__dirname, '../../braid/terrain-art.js'), 'utf8') +
-    fs.readFileSync(path.join(__dirname, 'battle.js'), 'utf8');
-  const sheets = new Set(['terrain-normandy', ...[...art.matchAll(/normandy-[a-z]+/g)].map(m => m[0])]);
-  for (const s of sheets) names.add('sprites/terrain/' + s + '.webp');
+  // The terrain art the page asks for beside itself (sprites/terrain/<name>.webp): every sheet in the repo's folder.
+  const art = path.join(__dirname, '../../braid/sprites/terrain');
+  if (fs.existsSync(art))
+    for (const f of fs.readdirSync(art)) if (f.endsWith('.webp')) names.add('sprites/terrain/' + f);
   let n = 0;
   const queue = [...names];
   await Promise.all(
