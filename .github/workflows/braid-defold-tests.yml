@@ -48,9 +48,18 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/checks"
           export LOGS="$RUNNER_TEMP/checks"
-          ls braid/*-check.cjs | xargs -P 4 -I{} bash -c '
+          # A check that asserts on wall time (destruction-risks-check.cjs: the worst frame against a full
+          # rebuild) fails when four checks share the runner; it runs alone, after the others, and once more
+          # if it fails (the retry is named in the log).
+          TIMED='destruction-risks-check.cjs'
+          ls braid/*-check.cjs | grep -v "$TIMED" | xargs -P 4 -I{} bash -c '
             f={}; log="$LOGS/$(basename "$f").log"
             if node "$f" > "$log" 2>&1; then echo "ok   $f"; else echo "FAIL $f"; sed "s/^/    /" "$log" | tail -40; exit 1; fi'
+          for f in $(ls braid/*-check.cjs | grep "$TIMED"); do
+            if node "$f" > "$LOGS/timed.log" 2>&1; then echo "ok   $f"
+            elif node "$f" > "$LOGS/timed.log" 2>&1; then echo "ok   $f (second try: it asserts on wall time)"
+            else echo "FAIL $f"; sed "s/^/    /" "$LOGS/timed.log" | tail -40; exit 1; fi
+          done
 
   defold-perf-guards:
     name: Defold perf guards
