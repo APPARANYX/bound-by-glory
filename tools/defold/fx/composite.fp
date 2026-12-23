@@ -26,7 +26,7 @@ uniform fs_uniforms
     highp vec4 u_feel;  // lab.js drawFeel: the shake (window px), its scale (0: no shake), the grey (0-1)
     highp vec4 u_hits[8]; // its red marks: centre (window px), radius, alpha (0: none)
     highp vec4 u_medic; // lab.js drawMedicRange: the orange edge's alpha (0: none), its depth (window px)
-    highp vec4 u_aa;    // 1 with FXAA; a window px in uv
+    highp vec4 u_aa;    // 1 with FXAA; a window px in uv; the cone's skip (?coneSkip: 0 off, 1 on, 2 check)
 };
 
 /* lab.js drawSpotted and drawBlastWarp (gl-layer.js warpFragment): within a warp's circle the screen is seen
@@ -157,6 +157,72 @@ mediump vec3 smoothed(highp vec2 uv)
     return lb < lo || lb > hi ? a : b;
 }
 
+/* The player view over c (the world, its film and grain): the hole he is down in (drawDugIn) and the focus
+   cone (drawBlindSoft). skip: the blurs and the cone's banks are worked out only where they count. The
+   heavy blur counts only in his hole; the light one only where the cone is not clear (soft > 0, as
+   mix(c, light, 0) is c); the banks only where they could move the soft edge: they add 0 to `reach` to d, so
+   at d <= -reach the pixel is clear and past 2 fr (with a margin for the division) fully soft either way. */
+mediump vec4 blurLod(mediump sampler2D t, highp vec2 uv, highp float r)
+{
+    // As blur, read at level 0 (the same texels: the targets have no mipmaps), as a branch may not have the
+    // neighbours' derivatives a plain texture() reads its level by.
+    highp vec2 s = r / u_view.xy;
+    mediump vec4 c = textureLod(t, uv, 0.0);
+    for (int i = 0; i < 12; i++) c += textureLod(t, uv + DISC[i] * s, 0.0);
+    return c / 13.0;
+}
+mediump vec3 cone(mediump vec3 c, highp vec2 px, highp vec2 uv, bool skip)
+{
+    highp vec2 w = vec2(dot(u_w2a.xy, px) + u_w2b.x, dot(u_w2a.zw, px) + u_w2b.y);
+    highp float ppm = u_eye.z;
+    bool dug = u_dug.x > 0.5;
+
+    // The focus cone, pointing up the screen from his place, out to his sight; his own place stays clear.
+    highp vec2 v = px - u_eye.xy;
+    highp float r = length(v);
+    highp float cosT = r > 0.0 ? v.y / r : 1.0;
+    highp float th = acos(clamp(cosT, -1.0, 1.0)), h = acos(u_cone.x);
+    highp float dc = th <= h ? -r * sin(h - th) : (th - h < 1.5707963 ? r * sin(th - h) : r);
+    highp float d = min(max(dc, r - u_cone.z), r - u_cone.w);
+    highp float fr = u_eye.w;
+    // cloudEdge on the cone: the same banks push its soft edge in and out a little.
+    highp float reach = min(fr, 2.0 * ppm);
+    mediump float soft;
+    if (skip && d <= -reach) soft = 0.0;
+    else if (skip && d >= 2.002 * fr) soft = 1.0;
+    else {
+        highp float edge = layer(w, 32.0, vec2(0.9, 0.35)) * reach;
+        soft = smoothstep(0.0, 2.0 * fr, d + edge);
+    }
+
+    mediump vec3 heavy = vec3(0.0), light = vec3(0.0);
+    if (!skip) {
+        heavy = film(blur(small, uv, 3.0 * ppm).rgb);
+        light = film(blur(small, uv, max(4.0, 0.25 * u_eye.w)).rgb);
+    } else {
+        if (dug) heavy = film(blurLod(small, uv, 3.0 * ppm).rgb);
+        if (soft > 0.0) light = film(blurLod(small, uv, max(4.0, 0.25 * u_eye.w)).rgb);
+    }
+
+    // dugIn: everything outside his hole blurred and half black, the hole's edge feathered.
+    if (dug) {
+        highp float dd;
+        if (u_dug.x < 1.5) dd = length(w - u_dug.yz) - u_dug.w;
+        else {
+            highp vec2 ab = u_dug2.xy - u_dug.yz;
+            highp float t = clamp(dot(w - u_dug.yz, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+            dd = length(w - u_dug.yz - ab * t) - u_dug.w;
+        }
+        mediump float md = smoothstep(-u_dug2.z, u_dug2.z, dd);
+        c = mix(c, heavy * 0.5, md);
+        light = mix(light, heavy * 0.5, md);
+    }
+
+    mediump float grey = smoothstep(0.0, 6.0 * fr, d);
+    light = mix(light, vec3(luma(light)), grey);
+    return mix(c, light, soft);
+}
+
 void main()
 {
     highp vec2 px = var_uv * u_view.xy;
@@ -174,37 +240,14 @@ void main()
         out_fragColor = vec4(c, 1.0);
         return;
     }
-    highp vec2 w = vec2(dot(u_w2a.xy, px) + u_w2b.x, dot(u_w2a.zw, px) + u_w2b.y);
-    highp float ppm = u_eye.z;
-    mediump vec3 heavy = film(blur(small, uv, 3.0 * ppm).rgb);
-    mediump vec3 light = film(blur(small, uv, max(4.0, 0.25 * u_eye.w)).rgb);
-
-    // dugIn: everything outside his hole blurred and half black, the hole's edge feathered.
-    if (u_dug.x > 0.5) {
-        highp float dd;
-        if (u_dug.x < 1.5) dd = length(w - u_dug.yz) - u_dug.w;
-        else {
-            highp vec2 ab = u_dug2.xy - u_dug.yz;
-            highp float t = clamp(dot(w - u_dug.yz, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
-            dd = length(w - u_dug.yz - ab * t) - u_dug.w;
-        }
-        mediump float md = smoothstep(-u_dug2.z, u_dug2.z, dd);
-        c = mix(c, heavy * 0.5, md);
-        light = mix(light, heavy * 0.5, md);
+    // ?coneSkip (live.script, u_aa.w): 0 the old order, every blur and the cone's banks worked out for every
+    // pixel; 1 (the default) those whose share of the pixel is nothing left out; 2 check: both, and red where
+    // the two would put different 8-bit colours on the screen (none, if the skip is lossless).
+    if (u_aa.w < 0.5) out_fragColor = vec4(felt(cone(c, px, uv, false), px), 1.0);
+    else if (u_aa.w < 1.5) out_fragColor = vec4(felt(cone(c, px, uv, true), px), 1.0);
+    else {
+        mediump vec3 a = felt(cone(c, px, uv, false), px), b = felt(cone(c, px, uv, true), px);
+        bool same = all(equal(floor(clamp(a, 0.0, 1.0) * 255.0 + 0.5), floor(clamp(b, 0.0, 1.0) * 255.0 + 0.5)));
+        out_fragColor = same ? vec4(a * 0.35, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
     }
-
-    // The focus cone, pointing up the screen from his place, out to his sight; his own place stays clear.
-    highp vec2 v = px - u_eye.xy;
-    highp float r = length(v);
-    highp float cosT = r > 0.0 ? v.y / r : 1.0;
-    highp float th = acos(clamp(cosT, -1.0, 1.0)), h = acos(u_cone.x);
-    highp float dc = th <= h ? -r * sin(h - th) : (th - h < 1.5707963 ? r * sin(th - h) : r);
-    highp float d = min(max(dc, r - u_cone.z), r - u_cone.w);
-    highp float fr = u_eye.w;
-    // cloudEdge on the cone: the same banks push its soft edge in and out a little.
-    highp float edge = layer(w, 32.0, vec2(0.9, 0.35)) * min(fr, 2.0 * ppm);
-    mediump float soft = smoothstep(0.0, 2.0 * fr, d + edge);
-    mediump float grey = smoothstep(0.0, 6.0 * fr, d);
-    light = mix(light, vec3(luma(light)), grey);
-    out_fragColor = vec4(felt(mix(c, light, soft), px), 1.0);
 }
