@@ -62,7 +62,7 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
     const cells = Object.values(sheet.frames).flat();
     const tanks = data.tanks.filter(t => t.side === side);
     const roofs = tanks.filter(t => t.roof).length;
-    assert.equal(cells.length, tanks.length * (16 + 2 + 6) + roofs + 8 + 8 + 6 + 8 + 4 + 6 + 8 + 16);
+    assert.equal(cells.length, tanks.length * (16 + 3 + 6) + roofs + 8 + 8 + 6 + 8 + 4 + 6 + 8 + 16);
     for (const [i, [x, y, w, h]] of cells.entries()) {
       assert.ok(x >= 2 && y >= 2 && x + w + 2 <= sheet.width && y + h + 2 <= sheet.height, 'in the picture');
       for (const [a, b, c, d] of cells.slice(i + 1))
@@ -110,7 +110,7 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
             `local out = {}
           for _, p in ipairs(tanks.layout(tanks.spec("${t.name}"), {left = 0, right = 0}, ${-hull}, ${-turret},
             {hatch = 5, clip = "recoil", frame = 1, yaw = ${-yaw}, roof = ${-roof}, hold = 1, recoil = 5 / 160, flash = true, pool = 15},
-            ${!!t.roof}, true)) do
+            ${!!t.roof}, 0)) do
             out[#out + 1] = string.format('"%s":[%.9f,%.9f,%.9f,%.9f]', p.part, p.x, p.y, p.w, p.h)
           end
           return "{" .. table.concat(out, ",") .. "}"`
@@ -129,7 +129,12 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
       for (const p of ['left', 'right'])
         at(p, mat.move(H, ...q[p].offset), q[p].pivot, ...q[p].frames[0].slice(2));
       at('hull', H, q.hull.pivot, ...q.hull.rect.slice(2));
-      at('turret', T, q.turret.pivot, ...q.turret.rect.slice(2));
+      // Parted at the mantlet: the turret from the row where the barrel ends, less what lies under it.
+      const [w, h] = q.turret.rect.slice(2),
+        cut = h - t.turret.size[1];
+      at('barrel', T, q.turret.pivot, w, t.barrel.size[1]);
+      at('turret', mat.move(T, 0, cut), q.turret.pivot, w, h - cut);
+      assert.ok(cut % 2 === 0 && t.barrel.size[1] === cut + 4 && cut < q.turret.pivot[1], t.name + ' parted');
       const hatch = mat.move(T, m.center[0] - q.turret.pivot[0], m.center[1] - q.turret.pivot[1]);
       at('hatch', hatch, [96, 96], 192, 192, m.hatchWidth / 192);
       at('crew', mat.turn(hatch, yaw), [80, 80], 160, 160, m.crewWidth / 160);
@@ -299,6 +304,48 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
     for (const p of [...phases, ...(t.roof ? ['operate', 'gun'] : [])])
       assert.ok(range.includes(t.name + '/' + p), `${t.name} never comes to ${p}`);
   assert.ok(!range.includes('Panzer II Luchs/gun'));
+
+  // The main gun's recoil: the barrel straight back into the turret and home, the tank rocked back with it, its
+  // tracks where they were; most at .05 s, all home by .7 s, whatever way the turret points.
+  for (const t of data.tanks) {
+    const at = JSON.parse(
+      run(
+        env +
+          `local all = {}
+        for _, fired in ipairs({-1, 0, .05, .3, .7}) do
+          local out = {}
+          for _, p in ipairs(tanks.layout(tanks.spec("${t.name}"), {left = 0, right = 0}, .4, 1.1,
+            {hatch = 5, clip = "scan", frame = 0, yaw = 0, roof = 0, hold = 0, recoil = 0}, false,
+            fired >= 0 and fired or nil)) do
+            out[#out + 1] = string.format('"%s":[%.9f,%.9f]', p.part, p.x, p.y)
+          end
+          all[#all + 1] = "{" .. table.concat(out, ",") .. "}"
+        end
+        return "[" .. table.concat(all, ",") .. "]"`
+      )
+    );
+    const [rest, shot, most, later, home] = at;
+    // How far a part has gone back along the gun's line, and aside from it.
+    const gone = (f, p) => {
+      const [x, y] = [f[p][0] - rest[p][0], f[p][1] - rest[p][1]];
+      near(x * Math.cos(1.1) + y * Math.sin(1.1), 0, `${t.name} ${p} aside`);
+      return x * Math.sin(1.1) - y * Math.cos(1.1);
+    };
+    const size = { light: [0.2, 0.02], medium: [0.35, 0.05], heavy: [0.5, 0.08] }[t.class];
+    for (const p of ['hull', 'turret', 'hatch', 'crew']) near(gone(most, p), size[1], `${t.name} ${p} rocks`);
+    near(gone(most, 'barrel'), size[0] + size[1], t.name + ' barrel recoils');
+    const mid = gone(later, 'barrel');
+    assert.ok(mid > 0 && mid < size[0] + size[1], t.name + ' barrel on its way home');
+    for (const p of ['left', 'right']) near(gone(most, p), 0, t.name + ' tracks stay');
+    for (const p of Object.keys(rest)) {
+      near(gone(shot, p), 0, `${t.name} ${p} at the shot`);
+      near(gone(home, p), 0, `${t.name} ${p} home`);
+    }
+    assert.ok('blast' in shot && 'blast' in most && !('blast' in rest) && !('blast' in later), 'the flash');
+    // The barrel's end never leaves the turret's cover, nor its muzzle.
+    assert.ok(size[0] * t.metre < t.barrel.size[1] - 40, t.name + ' muzzle stays out');
+  }
+  console.log('Tanks: the main gun recoils and comes home on all six');
 
   // 7. The sounds: over two of the range's runs each tank's hatch, guns, shells and end are heard once each time,
   // engines and tracks run on while it stands and stop when it is destroyed, and every clip has been declared.

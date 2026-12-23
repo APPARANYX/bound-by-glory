@@ -21,14 +21,25 @@ local last -- the battle time last drawn
 
 -- Over the living men (actors.lua: to .13), under their muzzle flashes (.15) and the tops.
 local Z0, Z_ROOM, Z_MOST = .131, .016, .0016
-local ORDER = {left = 1, right = 1, hull = 2, turret = 3, hatch = 4, pool = 5, crew = 6, roof = 7, flash = 8, blast = 9}
+local ORDER = {left = 1, right = 1, hull = 2, barrel = 2.5, turret = 3, hatch = 4, pool = 5, crew = 6, roof = 7, flash = 8, blast = 9}
 local BLAST, BLAST_M = .07, {light = .9, medium = 1.5, heavy = 2.1} -- a main gun's flash: s, and metres long
+-- Its recoil: metres the barrel runs back into the turret, and metres the shot rocks the tank back on its tracks;
+-- s to get there, and s until each is home again.
+local RECOIL, ROCK = {light = .2, medium = .35, heavy = .5}, {light = .02, medium = .05, heavy = .08}
+local OUT, HOME = .05, {recoil = .7, rock = .45}
 local SHADOW_Z = .071 -- with the men's shadows
 local PARK = 7 -- source px the parked gun's grip stands off the hatch's rim
 
 local function rotate(x, y, a)
     local c, si = math.cos(a), math.sin(a)
     return x * c - y * si, x * si + y * c
+end
+
+-- How far back (0 to 1) something thrown back by a shot is, t seconds after it.
+local function back(t, home)
+    if not t or t >= home then return 0 end
+    if t < OUT then return math.sin(t / OUT * math.pi / 2) end
+    return .5 + .5 * math.cos((t - OUT) / (home - OUT) * math.pi)
 end
 
 function M.load(raw)
@@ -54,11 +65,16 @@ function M.init(view_root, sprite_factory, flash_factory)
 end
 
 -- Where a tank's pictures go: {part, anim, frame, x, y (metres from its ring's centre, y north), angle
--- (anticlockwise), w, h (metres)}, from the bottom up. hull, turret: anticlockwise headings; pose: tank_crew's.
-function M.layout(t, state, hull, turret, pose, roofed, blast)
+-- (anticlockwise), w, h (metres)}, from the bottom up. hull, turret: anticlockwise headings; pose: tank_crew's; fired: s
+-- since its main gun last did, or nil.
+function M.layout(t, state, hull, turret, pose, roofed, fired)
     local out = {}
     local m = 1 / t.metre
+    -- All but the tracks and the flash rocks back from the shot, away from where the gun points.
+    local rock = back(fired, HOME.rock) * ROCK[t.class] * t.metre
+    local rx, ry = rotate(0, -rock, turret)
     local function put(part, anim, frame, x, y, angle, w, h)
+        if part ~= "left" and part ~= "right" and part ~= "blast" then x, y = x + rx, y + ry end
         out[#out + 1] = {part = part, anim = anim, frame = frame, x = x * m, y = y * m, angle = angle, w = w * m, h = h * m}
     end
     -- About a point (px, py) turned to `angle`: a picture whose centre lies `centre` from it.
@@ -73,6 +89,9 @@ function M.layout(t, state, hull, turret, pose, roofed, blast)
         about(side, t.name .. " " .. side, math.min(7, math.floor((turns % 1) * 8)), x, y, q.centre, q.size, hull)
     end
     about("hull", t.name .. " hull", 0, 0, 0, t.hull.centre, t.hull.size, hull)
+    -- The barrel slides back under the turret's front.
+    local bx, by = rotate(0, -back(fired, HOME.recoil) * RECOIL[t.class] * t.metre, turret)
+    about("barrel", t.name .. " barrel", 0, bx, by, t.barrel.centre, t.barrel.size, turret)
     about("turret", t.name .. " turret", 0, 0, 0, t.turret.centre, t.turret.size, turret)
     local hx, hy = rotate(t.hatch[1], t.hatch[2], turret)
     if pose.hatch > 0 then put("hatch", t.name .. " hatch", pose.hatch, hx, hy, turret, t.lid, t.lid) end
@@ -93,7 +112,7 @@ function M.layout(t, state, hull, turret, pose, roofed, blast)
             put("flash", nil, 0, gx + fx, gy + fy, angle, 0, 0)
         end
     end
-    if blast then
+    if fired and fired < BLAST then
         local x, y = rotate(t.muzzle[1], t.muzzle[2], turret)
         put("blast", nil, 0, x, y, turret, 0, 0)
     end
@@ -171,7 +190,7 @@ function M.crew(id) return shown[id] and shown[id].crew end
 
 local WHITE, CHAR = vmath and vmath.vector4(1, 1, 1, 1), vmath and vmath.vector4(.36, .33, .31, 1)
 local INK = vmath and vmath.vector4(8 / 255, 13 / 255, 8 / 255, .4)
-local SHADOW = {left = true, right = true, hull = true, turret = true}
+local SHADOW = {left = true, right = true, hull = true, barrel = true, turret = true}
 
 -- list: the tanks' states at battle time `now` (s). Time run back (another battle, a replay's jump) starts every
 -- commander anew.
@@ -198,10 +217,10 @@ function M.draw(list, now)
             local roofed = M.has_roof(t, state) and not state.wreck
             -- Burnt out: whoever was in it is gone, and his state with him.
             if state.wreck then e.crew = crew.new(data) end
-            if e.cannon and (state.cannon or 0) > e.cannon and not state.wreck then e.blast = 0
-            elseif e.blast then
-                e.blast = e.blast + dt
-                if e.blast >= BLAST then e.blast = nil end
+            if e.cannon and (state.cannon or 0) > e.cannon and not state.wreck then e.fired = 0
+            elseif e.fired then
+                e.fired = e.fired + dt
+                if state.wreck or e.fired >= HOME.recoil then e.fired = nil end
             end
             e.cannon = state.cannon or 0
             -- BRAID's headings are clockwise, Defold's angles anticlockwise: turned round here, once.
@@ -215,7 +234,7 @@ function M.draw(list, now)
             local d = .42 * s.ppm
             local sx, sy = rotate(.8 * d, -d, -s.camrot)
             local used = {}
-            for _, q in ipairs(M.layout(t, state, hull, turret, crew.pose(e.crew), roofed, e.blast)) do
+            for _, q in ipairs(M.layout(t, state, hull, turret, crew.pose(e.crew), roofed, e.fired)) do
                 local x, y = x0 + q.x * s.ppm, y0 + q.y * s.ppm
                 local a = e.sprites[q.part] or sprite_go(q.anim and factory_url or flash_url)
                 e.sprites[q.part], used[q.part] = a, true

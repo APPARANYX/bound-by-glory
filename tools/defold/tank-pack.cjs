@@ -19,15 +19,17 @@ const LENGTH = {
   'Tiger I': 6.32
 };
 const WIDTH = 1024, // a side's picture
+  LAP = 4, // source px of the barrel under the turret's front, so no line shows where they were parted
   GAP = 2; // clear px round a cell, for the texture's filtering
+
+// From a picture's pivot to its centre.
+const off = ([, , w, h], [px, py], k = 1) => [(w / 2 - px) * k, (py - h / 2) * k];
 
 // The packs' own numbers, y down, to the game's.
 function measure(armor, commander) {
   const names = Object.keys(commander.mounts);
   if (names.join() !== Object.keys(armor).join() || names.join() !== Object.keys(LENGTH).join())
     throw Error('armor.json and commander.json do not name the same tanks');
-  // From a picture's pivot to its centre.
-  const off = ([, , w, h], [px, py], k = 1) => [(w / 2 - px) * k, (py - h / 2) * k];
   return names.map(name => {
     const { parts, pitch, class: size } = armor[name],
       m = commander.mounts[name],
@@ -47,7 +49,6 @@ function measure(armor, commander) {
       left: track(parts.left),
       right: track(parts.right),
       hull: { centre: off(hull, parts.hull.pivot), size: hull.slice(2) },
-      turret: { centre: off(parts.turret.rect, parts.turret.pivot), size: parts.turret.rect.slice(2) },
       hatch: [m.center[0] - parts.turret.pivot[0], parts.turret.pivot[1] - m.center[1]],
       radius: m.radius,
       crew: m.crewWidth,
@@ -68,6 +69,27 @@ function measure(armor, commander) {
     }
     return tank;
   });
+}
+
+/* The main gun, to recoil: the turret's picture parted (tank.barrel, tank.turret, and their rects) at the first row
+   three times as broad as the barrel is, its mantlet. And its muzzle: the middle of the barrel's top rows. */
+function part(tank, parts, { rect, pivot }) {
+  const [x, y, w, h] = rect,
+    g = createCanvas(w, h).getContext('2d');
+  g.drawImage(parts, x, y, w, h, 0, 0, w, h);
+  const { data } = g.getImageData(0, 0, w, h);
+  const row = r => Array.from({ length: w }, (_, i) => i).filter(i => data[(r * w + i) * 4 + 3] > 128);
+  const top = [0, 1, 2, 3, 4, 5, 6, 7].flatMap(row);
+  if (!top.length) throw Error(tank.name + ': no barrel at the top of its turret');
+  const broad = row(48).length;
+  let cut = 48;
+  while (cut < pivot[1] && row(cut).length < 3 * broad) cut++;
+  if (cut >= pivot[1]) throw Error(tank.name + ': no mantlet between its muzzle and its ring');
+  cut += cut % 2; // a whole px at half scale
+  tank.muzzle = [top.reduce((a, b) => a + b + 0.5, 0) / top.length - pivot[0], pivot[1]];
+  tank.barrel = { centre: off([0, 0, w, cut + LAP], pivot), size: [w, cut + LAP] };
+  tank.turret = { centre: off([0, 0, w, h - cut], [pivot[0], pivot[1] - cut]), size: [w, h - cut] };
+  return { barrel: [x, y, w, cut + LAP], turret: [x, y + cut, w, h - cut] };
 }
 
 async function pack(write, scale = 0.5) {
@@ -98,7 +120,12 @@ async function pack(write, scale = 0.5) {
       const q = armor[name].parts;
       for (const p of ['left', 'right']) anims[name + ' ' + p] = { image: tracks, rects: q[p].frames };
       anims[name + ' hull'] = { image: parts, rects: [q.hull.rect] };
-      anims[name + ' turret'] = { image: parts, rects: [q.turret.rect] };
+      const cut = part(
+        tanks.find(t => t.name === name),
+        parts,
+        q.turret
+      );
+      for (const p of ['barrel', 'turret']) anims[name + ' ' + p] = { image: parts, rects: [cut[p]] };
       if (m.roof) anims[name + ' roof'] = { image: parts, rects: [q.roof.rect] };
       anims[name + ' hatch'] = grid(hatches, H, m.hatchRow, commander.open.frames.length);
     }
@@ -144,19 +171,6 @@ async function pack(write, scale = 0.5) {
     for (const c of cells) {
       g.drawImage(c.image, ...c.r, c.x, c.y, c.w, c.h);
       frames[c.name][c.i] = [c.x, c.y, c.w, c.h];
-    }
-    // Each main gun's muzzle: the middle of the barrel's top rows, from the turret's ring.
-    for (const t of tanks.filter(t => t.side === side)) {
-      const { rect, pivot } = armor[t.name].parts.turret,
-        c = createCanvas(rect[2], 8),
-        q = c.getContext('2d');
-      q.drawImage(parts, rect[0], rect[1], rect[2], 8, 0, 0, rect[2], 8);
-      const xs = [];
-      q.getImageData(0, 0, rect[2], 8).data.forEach((v, i) => {
-        if (i % 4 === 3 && v > 128) xs.push(((i - 3) / 4) % rect[2]);
-      });
-      if (!xs.length) throw Error(t.name + ': no barrel at the top of its turret');
-      t.muzzle = [xs.reduce((a, b) => a + b + 0.5, 0) / xs.length - pivot[0], pivot[1]];
     }
     write(`data/tanks-${side}.png`, out.toBuffer('image/png'));
     sheets[side] = { png: `/data/tanks-${side}.png`, width: WIDTH, height, frames };
