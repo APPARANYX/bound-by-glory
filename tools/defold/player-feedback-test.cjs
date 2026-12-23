@@ -261,3 +261,45 @@ const start = (scenario, more) => {
   }
   console.log('Lighthouse beam:', checked, 'vertices where the Lab draws them');
 }
+
+// 5. Heard from where he stands (lab.js clampCam and listener): every near miss cracks past him.
+(async () => {
+  const f = start('open-cover');
+  const manifest = fs.readFileSync(path.join(__dirname, '../../Assets/audio/manifest.json'), 'utf8');
+  let loaded = [],
+    ended = [],
+    near = 0;
+  for (let i = 0; i < 480; i++) {
+    const r = f({
+      pl: { now: i * 100, next: i === 0, id: 'us-s0-m3', mz: 1 },
+      // The game's listener is the screen's centre: far off here, so only his own place can crack.
+      sound: {
+        at: i / 10,
+        on: true,
+        manifest: i ? undefined : manifest,
+        loaded,
+        ended,
+        onHim: true,
+        x: -900,
+        z: -900,
+        alt: 12
+      }
+    });
+    // audio.js loads its clips through promises.
+    for (let k = 0; k < 6; k++) await new Promise(done => setImmediate(done));
+    const { need = [], play = [] } = r.sound;
+    loaded = need.map(url => [url, true]);
+    ended = play.map(p => p[0]);
+    if (!r.feel || r.feel.k.every(k => k[0] > 0.5)) continue;
+    near++;
+    assert.ok(
+      play.some(p => p[1].includes('/flyby/')),
+      'a near miss with no crack, tick ' + i
+    );
+  }
+  assert.ok(near >= 5, 'near misses to hear: ' + near);
+  console.log('Heard from him:', near, 'near misses, each with its crack');
+})().catch(e => {
+  console.error(e);
+  process.exit(1);
+});

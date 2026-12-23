@@ -47,6 +47,9 @@ local RANGE_WARN, RANGE_LIMIT = 40, 50
 -- ?grenadeRing=0: no ring where his readied grenade would land; ?squadIcons=0: no squad symbols zoomed out;
 -- ?downBlank=0: the map shows between his man going down and the next (it shows every man, enemies included).
 local GRENADE_RING, SQUAD_ICONS, DOWN_BLANK
+-- ?earsOnHim=0: in the player view the battle is heard from the screen's centre (some 25 m ahead of him: rounds
+-- passing there crack, and some passing him do not), not from where he stands as in the Lab.
+local EARS_ON_HIM
 local LOOK_RATE, ADS_SENSITIVITY, TURN_LEAD = 2.2, 0.18, 0.5
 -- lab.js playerCamera: he stands 80% of the way down the view, facing up; the view reaches `ahead` metres.
 local FPS_ANCHOR = 0.8
@@ -275,6 +278,7 @@ function init(self)
     HIT_FEEL, MEDIC_EDGE = s.flag("hitFeel", true), s.flag("medicEdge", true)
     GRENADE_RING, SQUAD_ICONS = s.flag("grenadeRing", true), s.flag("squadIcons", true)
     DOWN_BLANK = s.flag("downBlank", true)
+    EARS_ON_HIM = s.flag("earsOnHim", true)
     -- The aim guides (his ring, aim line, compass and view reach): off until T or ?guides=1, for a clear view.
     s.guides = s.flag("guides", false)
     s.dial_on = s.flag("elevDial", true)
@@ -547,8 +551,10 @@ local function tick(self)
     clear_input(self)
     -- In the player view the bundle also shapes the fog shade, out to the screen's far corner from his eye.
     local L = s.listener or {}
+    local ears = snd.input(s.sound_on, L.x or 0, L.z or 0, L.alt or 100)
+    ears.onHim = EARS_ON_HIM or nil
     submit(self, {pl = f, fog = s.fps and fog_reach() or 0, fogEach = FOG_EACH or nil, view = fx_view(),
-        sound = snd.input(s.sound_on, L.x or 0, L.z or 0, L.alt or 100)})
+        sound = ears})
     self.inflight = true
 end
 

@@ -491,12 +491,13 @@ function startBattle(options) {
   }
 
   /* lab.js's sound: audio.js hears the battle from the listener (lab.js listener(): the screen's centre,
-     raised by 12% of the view's width) at the Lab's speed 1, while sound is on. */
+     raised by 12% of the view's width) at the Lab's speed 1, while sound is on. In the player view its centre is
+     the man himself (clampCam), so rounds passing him crack: s.onHim. */
   const soundHost = typeof __sound !== 'undefined' ? __sound : null,
     audio =
       soundHost && globalThis.BraidAudio ? globalThis.BraidAudio.create({ base: soundHost.base }) : null;
   let audioOn = null;
-  function hear(s) {
+  function hear(s, m) {
     if (!audio) return null;
     soundHost.input(s.at, s.manifest ? JSON.parse(s.manifest) : null, s.loaded, s.ended);
     const on = !!s.on && soundHost.hasManifest();
@@ -504,7 +505,7 @@ function startBattle(options) {
       audioOn = on;
       audio.setEnabled(on);
     }
-    if (on) audio.update(b, { x: s.x, z: s.z, alt: s.alt }, 1);
+    if (on) audio.update(b, { x: m ? m.x : s.x, z: m ? m.z : s.z, alt: s.alt }, 1);
     const out = soundHost.drain();
     out.status = audio.status();
     return out;
@@ -675,7 +676,7 @@ function startBattle(options) {
     const t = ctl.toast();
     if (t) data.toast = t;
     // The Lab's sound (audio.js on sound.js's host): input.sound {at, on, manifest, loaded, ended, x, z, alt}.
-    if (input.sound) data.sound = hear(input.sound);
+    if (input.sound) data.sound = hear(input.sound, input.sound.onHim ? m : null);
     if (input.views > 0) {
       data.views = [];
       /* The fog shade (input.fog: how far the screen reaches from his eye, metres) at every moment
