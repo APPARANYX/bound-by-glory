@@ -354,7 +354,7 @@ function fx(write, quote) {
           ? ['sway', 'leaf'].map(name => ({ name, type: 'float32', count: 4, data: new Array(12).fill(0) }))
           : []),
         // What glides between ticks: each vertex's place and alpha a tick ago (fx.lua GLIDE).
-        ...(id === 'fxx' || id === 'fxw'
+        ...(id === 'fxx' || id === 'fxw' || id === 'fxj'
           ? [{ name: 'from', type: 'float32', count: 3, data: new Array(9).fill(0) }]
           : []),
         // The moving water: each vertex's place (x, z, the banks north and south, metres) and what it is.
@@ -406,6 +406,7 @@ const FX_MESHES = [
   ['fxd', 'fxsun', 0.1], // daylight's cloud shadows (per frame)
   ['fxx', 'fxsky', 0.2], // birds, chimney smoke, the fountain, pollen (climate.js air)
   ['fxz', 'fxsmoke', 0.205], // the chimneys' smoke, from the battle time every frame (fx/smoke.vp; ?airGpu=0: in fxx)
+  ['fxj', 'fxsky', 0.21], // what climate.js air draws over that smoke: the hedges' sun rays, glints, pollen (?airGpu)
   ['fxk', 'fxscreen', 0, true], // the atmosphere, in window px (per frame; not under the view)
   ['fxl', 'fxsky2', -0.01], // the lighthouse's beam, turned every frame (fx.lua)
   ['fxy', 'fxsky2', 0], // lit window panes, harbour lights

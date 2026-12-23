@@ -634,9 +634,10 @@ local function layer(list, U, px, now, into)
 end
 
 -- The layers the Lab moves every frame but the battle redraws once a tick: birds, chimney smoke and pollen (x),
--- flying debris and its dust (w). Each vertex also carries where it was a tick ago (stream "from": x, y, alpha) and
+-- flying debris and its dust (w), and what climate.js air draws after the chimneys' smoke the GPU draws (j: the
+-- hedges' sun rays, glints and pollen, ?airGpu). Each vertex also carries where it was a tick ago (stream "from": x, y, alpha) and
 -- fx/glide.vp moves it between the two. ?fxGlide=0: they step once a tick, as before.
-local GLIDE = {x = true, w = true}
+local GLIDE = {x = true, w = true, j = true}
 local GLIDE_FAR = 1.5 -- metres a tick: farther is a new puff or speck begun again, not one moving
 local glide_kept, glide_was, gliding = {}, {}, {}
 local GLIDE_STREAMS = {
@@ -837,7 +838,7 @@ function M.tick(fx)
     if not meshes then return end
     if not fx then
         if meshes.z then smoke_mesh({}) end
-        for _, k in ipairs({"u", "g", "e", "f", "s", "w", "a", "x", "y"}) do
+        for _, k in ipairs({"u", "g", "e", "f", "s", "w", "a", "x", "j", "y"}) do
             if GLIDE[k] then glide_upload(k, {}, {}) else upload(meshes[k], {}) end
         end
         marks, labels, traces, last, glide_was = {}, {}, {}, {}, {}
@@ -884,7 +885,7 @@ function M.tick(fx)
     local U = s.ppm
     local px = U * s.zoom -- screen px a metre
     local now = s.frame and s.frame.time or 0
-    for _, k in ipairs({"u", "g", "e", "f", "s", "w", "a", "x", "y"}) do
+    for _, k in ipairs({"u", "g", "e", "f", "s", "w", "a", "x", "j", "y"}) do
         local t0 = perf.now()
         local was = same[k] and last[k]
         -- Unchanged: made again only for a new zoom (its curves), a sheet that was missing, or footprints

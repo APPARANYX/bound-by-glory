@@ -2,8 +2,9 @@
 // drawn into the effects' 'x' layer every tick and sent. Checks: (1) fx/smoke.vp's puffs and embers, written out
 // here in JS as the shader works them out, are the ones the Lab's own climate.js air draws (every chimney of
 // metropolitan, every puff, at many battle times, with and without embers); (2) the bundle sends the chimneys
-// once and no smoke in 'x' (?airGpu=0: as before), and the tick's text before and after; (3) fx.lua (Fengari) makes
-// the smoke's mesh from that list and sets its time and whether it shows, as air does.
+// once and no smoke in 'x' (?airGpu=0: as before), and the tick's text before and after; (2b) the rest of air keeps
+// the Lab's order round the smoke ('x' before it, 'j' after); (3) fx.lua (Fengari) makes the smoke's mesh from that
+// list, again when it changes and empty for a new battle, and sets its time and whether it shows, as air does.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -136,7 +137,7 @@ for (const [scenario, man] of [['metropolitan', 'us-s4-m1'], ['meeting', 'us-s0-
   // (the first tick's text left out of the averages: the chimneys, the woods and the crowns all go then)
   const kb = (list, k) => {
     const rest = list.filter(t => !t.first);
-    return rest.reduce((a, t) => a + (k ? JSON.stringify(t.f.fx[k] || []).length / 1024 : t.kb), 0) / rest.length;
+    return rest.reduce((a, t) => a + (k ? k.split('+').reduce((b, q) => b + JSON.stringify(t.f.fx[q] || []).length / 1024, 0) : t.kb), 0) / rest.length;
   };
   const sent = after.filter(t => t.f.fx.zc);
   assert.ok(before.every(t => !t.f.fx.zc), '?airGpu=0 sends no chimneys');
@@ -159,10 +160,81 @@ for (const [scenario, man] of [['metropolitan', 'us-s4-m1'], ['meeting', 'us-s0-
     return (Date.now() - t) / (list.length - 2);
   };
   console.log(
-    `${scenario} (${man}): ${zc.length} chimneys sent once; 'x' ${kb(before, 'x').toFixed(1)} -> ${kb(after, 'x').toFixed(1)} KB a tick, ` +
+    `${scenario} (${man}): ${zc.length} chimneys sent once; air ('x' and 'j') ${kb(before, 'x+j').toFixed(1)} -> ${kb(after, 'x+j').toFixed(1)} KB a tick, ` +
       `the tick ${kb(before).toFixed(1)} -> ${kb(after).toFixed(1)} KB` +
       (process.env.SMOKE_LUA === '1' ? `; fx.lua ${lua(before).toFixed(1)} -> ${lua(after).toFixed(1)} ms a tick in Fengari` : '')
   );
+}
+
+// (2b) The Lab's order round the smoke (Sol's review of #1104): air draws dust and the fountain, then the chimneys'
+// smoke, then the hedges' sun rays, glints and pollen. With ?airGpu the game draws 'x' (air's part before the smoke,
+// after the birds), the smoke (fxz) and 'j' (its part after) in that order; so 'x' then 'j' must be ?airGpu=0's 'x'
+// with only the smoke and its embers left out, in the same order. At sunset (the rays and glints), clear (pollen),
+// the view over the whole map (every hedge and chimney).
+{
+  const order = require('./project.cjs').FX_MESHES || null;
+  const src = read('project.cjs');
+  const zOf = id => +new RegExp(`\\['${id}', '[a-z]+', ([0-9.]+)\\]`).exec(src)[1];
+  assert.ok(zOf('fxx') < zOf('fxz') && zOf('fxz') < zOf('fxj'), "the sky pass draws 'x', then the smoke, then 'j'");
+  void order;
+  const run = airGpu => {
+    const opts = { ...require('./export.cjs').labOptions(), scenario: 'metropolitan', seed: 7, destruction: true, trueFlight: true,
+      scenery: { light: 'sunset' } };
+    const tick = vm.runInNewContext(bundle(opts, { sheets, atlases }))('{}');
+    const out = [];
+    for (let i = 0; i < 5; i++) {
+      const view = { cx: 250, cz: 250, s: 10.92, rot: 0, ax: 512, ay: 204.8, x0: -307.2, y0: 0, x1: 1331.2, y1: 1024, reach: 300,
+        pack: true, keepTraces: 2, keepCrowns: true, keepWoods: 2, keepSame: false, turnBeam: true, airGpu: airGpu || undefined };
+      out.push(JSON.parse(tick(JSON.stringify({ pl: { now: i * 100 }, views: 2, view }))).fx);
+    }
+    return out;
+  };
+  // A layer as its drawing steps in order: each packed or textured triangle, each curve or sheet record whole.
+  const steps = list => {
+    const out = [];
+    for (const r of list || []) {
+      const per = r[0] === 4 ? 6 : r[0] === 0 ? 8 : 0;
+      if (!per) out.push(JSON.stringify(r));
+      else for (let i = 1; i + 3 * per <= r.length; i += 3 * per) out.push(JSON.stringify([r[0], ...r.slice(i, i + 3 * per)]));
+    }
+    return out;
+  };
+  const smokeOrEmber = step => {
+    const t = JSON.parse(step);
+    if (t[0] !== 4) return false;
+    for (let v = 1; v < t.length; v += 6) {
+      const [R, G, B] = [t[v + 2], t[v + 3], t[v + 4]];
+      const ember = Math.abs(R - 1) < 0.002 && Math.abs(G - 0.675) < 0.002 && Math.abs(B - 0.267) < 0.002;
+      const k = (R - 0.086) / (0.153 - 0.086);
+      const cloud = k > -0.02 && k < 1.02 && Math.abs(G - (0.106 + k * 0.051)) < 0.003 && Math.abs(B - (0.098 + k * 0.027)) < 0.003;
+      if (!ember && !cloud) return false;
+    }
+    return true;
+  };
+  const old = run(false),
+    now = run(true);
+  let kept = 0,
+    left = 0,
+    after = 0;
+  old.forEach((fx, i) => {
+    const a = steps(fx.x),
+      b = steps(now[i].x).concat(steps(now[i].j));
+    after += steps(now[i].j).length;
+    let at = 0;
+    for (const step of a) {
+      if (at < b.length && step === b[at]) {
+        at++;
+        kept++;
+      } else {
+        assert.ok(smokeOrEmber(step), `tick ${i}: ?airGpu=0's 'x' has a step 'x' then 'j' do not, and it is not smoke`);
+        left++;
+      }
+    }
+    assert.equal(at, b.length, `tick ${i}: 'x' then 'j' have steps ?airGpu=0's 'x' does not`);
+    assert.ok(!(fx.j && fx.j.length), "?airGpu=0 draws nothing in 'j'");
+  });
+  assert.ok(after > 0 && left > 0, 'the check saw hedges after the smoke and smoke to leave out');
+  console.log(`smoke: the Lab's order at sunset: ${kept} steps of air the same and in order ('j': ${after}), ${left} of smoke and embers left to the GPU`);
 }
 
 // (3) fx.lua: the smoke's mesh from the list, and its time and showing each frame.
@@ -179,7 +251,7 @@ run(`FXL = (function() ${read('fx.lua')} end)()`);
 const got = run(`
 local s = require "state"
 local urls = {}
-for _, k in ipairs({"v","u","n","g","e","b","f","p","s","m","w","a","t","d","x","z","k","y","l","q"}) do urls[k] = k end
+for _, k in ipairs({"v","u","n","g","e","b","f","p","s","m","w","a","t","d","x","z","j","k","y","l","q"}) do urls[k] = k end
 FXL.init(urls, "atlas", "sun")
 assert(SET["ztexture0"] == nil, "the smoke draws no texture")
 s.ppm, s.zoom, s.frame = 1024 / 500, 5, {time = 0}
@@ -198,14 +270,31 @@ local off = SET["zu_smoke"]
 s.zoom, s.climate.still = 5, true
 FXL.frame(12.5, 0)
 local still = SET["zu_smoke"]
+-- A chimney's building falls: the list comes again without it; then none are left.
+FXL.tick({zc = {{100.5, 200, 1}}})
+local fewer = SHOWN.z.n
+FXL.tick({zc = {}})
+local none = SHOWN.z.n
+s.climate.still = false
+FXL.frame(12.5, 0)
+local noneOn = SET["zu_smoke"].z
+-- Lit again, then a new battle (live.script started: fx reset, tick(nil)): empty, and off.
+FXL.tick({zc = {{100.5, 200, 1}, {192, 40, 0}}})
+FXL.reset()
+FXL.tick(nil)
+local after = SHOWN.z.n
+FXL.frame(12.5, 0)
+local afterOn = SET["zu_smoke"].z
 return table.concat({empty, n, sm[1], sm[2], sm[3], sm[4], co[1], co[2], sm[6 * 4 + 4], sm[12 * 4 + 3],
-    on.x, on.y, on.z, off.z, still.x, still.z}, " ")
+    on.x, on.y, on.z, off.z, still.x, still.z, fewer, none, noneOn, after, afterOn}, " ")
 `).split(' ').map(Number);
-const [empty, n, sx, sz, si, part, cx, cy, ember, nextPuff, onT, onU, onZ, offZ, stillT, stillZ] = got;
+const [empty, n, sx, sz, si, part, cx, cy, ember, nextPuff, onT, onU, onZ, offZ, stillT, stillZ, fewer, none, noneOn, afterReset, afterOn] = got;
 assert.equal(empty, 3, 'no chimneys: one triangle with no area');
 assert.equal(n, 14 * 12 + 14 * 6, 'a lit chimney 14 puffs and embers, an unlit one 14 puffs');
 assert.deepEqual([sx, sz, si, part, cx, cy], [100.5, 200, 0, 0, -1, -1]);
 assert.equal(ember, 1, 'the ember follows its puff');
 assert.equal(nextPuff, 1, 'then the next puff');
 assert.deepEqual([onT, onU, onZ, offZ, stillT, stillZ], [12.5, 1024 / 500, 1, 0, 0, 1]);
+assert.deepEqual([fewer, none, noneOn], [14 * 12, 3, 0], 'a fallen chimney leaves the mesh; none left: empty and off');
+assert.deepEqual([afterReset, afterOn], [3, 0], 'a new battle: empty and off until its chimneys come');
 console.log('smoke-test: ok');
