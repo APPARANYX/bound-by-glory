@@ -6,7 +6,8 @@
 --   id, kind (tanks.json's name: "Tiger I"), x, z (metres, its turret ring's centre), heading, turret (its heading
 --   in the world), left, right (metres each track has run, forward positive), roof (true / false: with or without
 --   its roof gun; nil: as commander.json has it), crew (tank_crew.lua's want, with look and aim as headings),
---   cannon (rounds its main gun has fired so far: a count), wreck (true: burnt out, nobody in it)
+--   cannon (rounds its main gun has fired so far: a count), wreck (true: burnt out, nobody in it);
+--   tank_sound.lua also reads strikes (rounds that hit it so far) and burst ({n, x, z}: its shells burst so far, the last where)
 -- A tank left out of the list is gone, and its commander's state with it.
 local s = require "state"
 local crew = require "tank_crew"
