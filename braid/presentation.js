@@ -7,10 +7,20 @@
   function angle(a, b, t) {
     return a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
   }
-  function pose(body, alpha) {
+  /* `out` is an optional adapter-owned scratch object. The Lab omits it and keeps the original fresh-copy
+     contract. A scratch user passes `clean` on the first sample of a tick, removing body fields that disappeared;
+     the fixed pose fields and the only consumer-added fields are reset on every sample. */
+  function pose(body, alpha, out, clean) {
     var p = body.previous || body;
     var t = Math.max(0, Math.min(1, alpha));
-    var out = Object.assign({}, body);
+    if (out) {
+      if (clean) for (var key in out) if (!Object.prototype.hasOwnProperty.call(body, key)) delete out[key];
+      // holeLook is the only pose consumer that adds fields. Clear them between samples; Object.assign restores
+      // either one when it belongs to the authoritative body itself.
+      delete out.inTrench;
+      delete out.climb;
+      Object.assign(out, body);
+    } else out = Object.assign({}, body);
     out.x = p.x + (body.x - p.x) * t;
     out.z = p.z + (body.z - p.z) * t;
     out.heading = angle(p.heading, body.heading, t);

@@ -144,6 +144,37 @@ const printed = run(`
   return table.concat(out, "\\n")`);
 assert.match(printed, /^BRAID SLOW 67 ms = lua 40 \(mesh 30 decode 8\) rest 27$/m, printed);
 
+// 8. Every completed window reaches the console, with its span/battle advance, p99, Lua per decoded tick and
+// packet section attribution. The former two-second print throttle discarded every other window's sums.
+const windows = run(`
+  local clock_ms = 0
+  socket = {gettime = function() return clock_ms / 1000 end}
+  collectgarbage = function() return 100 end
+  local out = {}
+  print = function(t) out[#out + 1] = t end
+  local perf = (function() ${read('perf.lua')} end)()
+  local function tick_metrics(lua_ms)
+    perf.add("decode", nil, 1); perf.add("lua", nil, lua_ms)
+    perf.add("byte_actors", nil, 6); perf.add("byte_fog", nil, 200); perf.add("byte_fx", nil, 170)
+    perf.add("byte_men", nil, 1); perf.add("byte_other", nil, 2)
+    perf.add("make_core", nil, 1); perf.add("make_views", nil, 2); perf.add("make_fog", nil, 3)
+    perf.add("make_fx", nil, 4); perf.add("profile", nil, .5)
+  end
+  perf.init(true); perf.frame(0); tick_metrics(10)
+  clock_ms = 500; perf.frame(.4); tick_metrics(20)
+  clock_ms = 1000; perf.frame(.9); tick_metrics(10)
+  clock_ms = 1500; perf.frame(1.4); tick_metrics(20)
+  clock_ms = 2000; perf.frame(1.9)
+  return table.concat(out, "\\n")`);
+const perfLines = windows.split('\n').filter(line => line.startsWith('BRAID PERF '));
+assert.equal(perfLines.length, 2, windows);
+assert.match(perfLines[0], /p99 500 max 500 ms/);
+assert.match(perfLines[0], /lua\/tick 15\.0 ms/);
+assert.match(perfLines[0], /window 1\.00 s battle 0\.90 s/);
+assert.match(perfLines[0], /sections KB\/tick actors 6\.0 fog 200\.0 fx 170\.0 men 1\.0 other 2\.0/);
+assert.match(perfLines[0], /make ms\/tick core 1\.0 views 2\.0 fog 3\.0 fx 4\.0 profile 0\.5/);
+assert.match(perfLines[1], /window 1\.00 s battle 1\.00 s/);
+
 console.log(
   'clock test passed: before',
   before.toFixed(3),
