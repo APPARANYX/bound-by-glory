@@ -27,6 +27,16 @@ Tests: `node tanks-test.cjs` (drawing), `node tank-battle-test.cjs` (records), `
   a battle is tick for tick what it was.
 - A tank goes for the nearest objective its side does not hold, waits for its infantry, and hunts a tank it has heard.
   High explosive at groups and men behind cover, solid shot at tanks, the machine gun at the rest; medics are spared.
+- Tanks and infantry work together, each part with a switch (`armor.js` `SCREEN`, `TOWN`, `SWARM`, `ANGLE`):
+  - In the open up to five men who are sent the same way walk behind a tank's hull (`?tankScreen=0`, `opts.tankScreen:
+false`; the soldier's own action `with-tank`), and it keeps to their pace. They leave it when it stops to fight, when
+    it has seen an enemy tank, or when the enemy they know of is not in front of it. It prefers the objective they are
+    sent to. Between houses they go first and it waits, 25 s at most, until two are ahead of it.
+  - Three or more enemy soldiers it knows of within 45 m, and more than it has friends within 25 m, and it backs up to
+    40 m along the way it came, front and guns to them, then waits 20 s for its infantry (`?tankFallback=0`).
+  - Come to an objective among houses it takes, within 36 m, the place with the longest view toward the enemy and the
+    least else open to it, not the angle another tank of its side holds, and stays there with its front that way for
+    at least 15 s (`?tankAngles=0`).
 - A shell stops at the first thing in its way. High explosive uses the grenades' own burst, against the cover that
   stood when it went off, and then breaks it: the next shell goes through the gap. Solid shot breaks only where it hits.
 - An enemy tank the played man saw and lost stays where he last saw it, dim, and fades over 15 s, as his men's last seen

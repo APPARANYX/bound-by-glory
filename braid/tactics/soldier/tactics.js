@@ -2265,6 +2265,55 @@
           rt.rifleGrenadeIntents[i] = { x: t.x, z: t.z };
         } else rt.move(i, t.goX, t.goZ, 'dash');
       }
+    },
+    {
+      /* A tank of his going where he is sent (the world's adapter.tankScreenFor, only in a battle with tanks): he walks
+         up behind its hull, and leaves it when the enemy he knows of is not in front of it, or when it stops to fight.
+         Backing toward him, it has him out of its way whatever he is about. */
+      id: 'with-tank',
+      min: 0.4,
+      when: function (c) {
+        var A = c.rt.adapter,
+          tk = c.task,
+          rc = tk && tk.roleCode;
+        c._screen = null;
+        if (!A.tankScreenFor || c.stress >= 0.8) return false;
+        var goes =
+          c.role !== ROLE.medic &&
+          !c.wounded &&
+          (rc === TASK.advance || rc === TASK.bound || rc === TASK.support) &&
+          !(A.houseAt && A.houseAt(c.x, c.z));
+        c._screen = A.tankScreenFor(
+          c.rt.ext[c.i],
+          goes ? tk.x : null,
+          goes ? tk.z : null,
+          c.contact ? c.threat : null
+        );
+        return !!c._screen;
+      },
+      score: function (c) {
+        return c._screen.aside ? 1.4 : 1.18;
+      },
+      why: function (c) {
+        return c._screen.aside ? 'out-of-its-way' : 'behind-it';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          i = c.i,
+          p = c._screen,
+          far = dist(c.x, c.z, p.x, p.z);
+        rt.i.desiredStance[i] = 0;
+        if (p.aside) rt.move(i, p.x, p.z, 'dash');
+        else if (far > 6) moveTo(c, p.x, p.z, far > 14 && c.contact ? 'dash' : 'walk');
+        else if (p.v > 0.3)
+          rt.move(i, p.x + 3 * Math.sin(p.heading), p.z + 3 * Math.cos(p.heading), 'walk'); // on with it
+        else if (far > 1.2) rt.move(i, p.x, p.z, 'walk');
+        else {
+          rt.i.desiredStance[i] = 1;
+          rt.hold(i);
+          rt.face(i, p.x + 20 * Math.sin(p.heading), p.z + 20 * Math.cos(p.heading));
+        }
+      }
     }
   ];
 

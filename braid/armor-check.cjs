@@ -506,6 +506,128 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
 }
 
 {
+  // Tanks and infantry together (Ivan 2026-12-24). In the open: men sent the way a tank goes walk behind it, apart, at
+  // its pace, and not when the enemy is off to its side; one that backs wants them out of its way.
+  const b = field(null, { perSquad: 10 }),
+    [us, ge] = b.armor.tanks,
+    men = of(b, 0);
+  b.armor.place(ge, 480, 480, PI);
+  b.armor.place(us, OPEN[0], OPEN[1], 0);
+  us.goal = { id: 'x', x: OPEN[0], z: 300 };
+  us.way = [[OPEN[0], 300]];
+  us.arrived = us.town = false;
+  men.forEach((m, i) => put(b, m, OPEN[0] - 9 + 2 * i, OPEN[1] - 14, 'stand'));
+  const ask = (m, foe) => b.rt.adapter.tankScreenFor(m.id, OPEN[0], 300, foe),
+    got = men.map(m => ask(m)).filter(Boolean);
+  assert.equal(got.length, 5, 'so many and no more');
+  for (const [i, p] of got.entries()) {
+    assert.ok(p.z < us.z - us.spec.half[0] - 2 && Math.abs(p.x - us.x) < us.spec.half[1], 'behind the hull');
+    for (const q of got.slice(0, i)) assert.ok(Math.hypot(p.x - q.x, p.z - q.z) > 2.5, 'apart');
+  }
+  assert.ok(ask(men[0], { x: OPEN[0], z: 200 }), 'the enemy ahead: the hull is between');
+  assert.equal(ask(men[0], { x: OPEN[0] + 100, z: OPEN[1] - 5 }), null, 'the enemy on the flank: it is not');
+  assert.equal(b.rt.adapter.tankScreenFor(men[0].id, OPEN[0], 5), null, 'sent the other way');
+  us.backUntil = Infinity;
+  put(b, men[0], us.x + 0.5, us.z - 9);
+  const p = b.rt.adapter.tankScreenFor(men[0].id, null, null);
+  assert.ok(p.aside && Math.abs(p.x - us.x) > us.spec.half[1] + 1, 'out of its way');
+  assert.equal(field(null, { tankScreen: false }).rt.adapter.tankScreenFor, undefined);
+  // In a battle they do it by themselves, and with the flag off nobody does.
+  const walk = more => {
+    const c = World.createBattle({ seed: 7, armor: 1, scenario: 'meeting', ...more });
+    let n = 0;
+    for (let i = 0; i < 400; i++) {
+      c.step();
+      n += c.bodyList(null, true).filter(m => c.rt.actionName[m.idx] === 'with-tank').length;
+    }
+    return n / 400;
+  };
+  assert.ok(walk({}) > 2);
+  assert.equal(walk({ tankScreen: false }), 0);
+  console.log(
+    'With a tank: five behind its hull, apart, only with the enemy ahead; clear of it backing; off flag'
+  );
+}
+
+{
+  // Men close about it and none of its own: it backs the way it came, front to them. Not with its own men by it, nor
+  // with the flag off.
+  const run = (more, guards) => {
+    const b = field({ us: [], ge: ['Panzer IV H'] }, more),
+      k = b.armor.tanks[0];
+    b.armor.place(k, OPEN[0], OPEN[1] + 40, PI);
+    k.trail = [
+      [OPEN[0], 160],
+      [OPEN[0], 140],
+      [OPEN[0], 120],
+      [OPEN[0], 108]
+    ];
+    k.goal = { id: 'x', x: k.x, z: k.z };
+    k.arrived = true;
+    k.gun = false;
+    k.mgNext = Infinity;
+    of(b, 0)
+      .slice(0, 4)
+      .forEach((m, i) => put(b, m, OPEN[0] - 6 + 4 * i, OPEN[1] + 15, 'stand'));
+    if (guards)
+      of(b, 1)
+        .slice(0, 5)
+        .forEach((m, i) => put(b, m, OPEN[0] - 10 + 5 * i, OPEN[1] + 52, 'stand'));
+    ticks(b, 150);
+    return { b, k, back: b.armor.stats.tactics.fellBack };
+  };
+  const one = run({});
+  assert.equal(one.back, 1);
+  assert.ok(one.k.z > OPEN[1] + 50, 'back: ' + one.k.z);
+  assert.ok(Math.cos(one.k.heading - PI) > 0.9, 'its front to them');
+  assert.ok(one.k.standBy > one.b.armor.now - 15, 'and it waits');
+  assert.equal(run({}, true).back, 0, 'its own are by it');
+  const off = run({ tankFallback: false });
+  assert.ok(off.back === 0 && off.k.z === OPEN[1] + 40);
+  console.log('Too many men about it: it backs off, front to them, unless its own are there; off flag');
+}
+
+{
+  // Among houses it takes a place with a long view toward the enemy and turns its front there; with the flag off it
+  // stays where it stopped. And between houses it lets the men go first.
+  const run = more => {
+    const b = World.createBattle({
+        seed: 4,
+        armor: 1,
+        scenario: 'urban-village',
+        mapType: 'urban-village',
+        ...more
+      }),
+      k = b.armor.tanks[0],
+      o = b.objectives[1];
+    b.bodyList(null, true).forEach((m, i) => put(b, m, 6 + i * 2, m.side ? 494 : 6));
+    b.armor.place(b.armor.tanks[1], 480, 480, PI);
+    still(b.armor.tanks[1]);
+    let spot = null;
+    for (let r = 0; r < 40 && !spot; r += 3)
+      for (let j = 0; j < 12 && !spot; j++) {
+        const x = o.x + r * Math.sin(j / 2),
+          z = o.z + r * Math.cos(j / 2);
+        if (b.terrain.free(x, z, 3.5)) spot = [x, z];
+      }
+    b.armor.place(k, spot[0], spot[1], 0);
+    k.goal = { id: o.id, x: o.x, z: o.z };
+    k.arrived = true;
+    k.huntAt = Infinity;
+    ticks(b, 500);
+    return { b, k };
+  };
+  const { b, k } = run({}),
+    H = b.terrain.features.filter(f => f.type === 'building').length;
+  assert.ok(H > 10, 'a town');
+  assert.ok(k.post, 'an angle taken');
+  near(Math.cos(k.heading - k.post.a), 1, 0.02, 'its front down it');
+  near(Math.hypot(k.x - k.post.x, k.z - k.post.z), 0, 3.5, 'at its place');
+  assert.equal(run({ tankAngles: false }).k.post, null);
+  console.log('Among houses: a long view held, front to it; off flag');
+}
+
+{
   // Whole battles, men and tanks: the same seed gives the same battle, tick for tick; nothing hears from whoever
   // watches; no man ends a tick inside a hull; and what happened is told in order, once.
   const hash = (b, read) => {

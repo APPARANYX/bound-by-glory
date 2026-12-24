@@ -185,6 +185,18 @@
       { name: 'Gr. G. Pzgr.', pen: 70 }
     ],
     RG = { FROM: 18, TO: 92, SEEK: 125, WALK: 40, V: 50, G: 9.81, BLAST: [80, 0.8, 6] },
+    /* Tanks and infantry together (Ivan 2026-12-24). In the open a tank leads and men walk behind its hull, two files of
+       them well apart, for one shell took a squad that bunched there, at a pace they keep: JOIN: m he comes over from;
+       FILES: men at most. A tank drawing another's fire is no cover: they leave it. It fights standing for FIGHT_S and they
+       spread out and fight too. Between houses they go first and it covers them. */
+    SCREEN = { JOIN: 40, KEEP: 55, FILES: 5, PACE: 2.2, FIGHT_S: 3, SAME_WAY: 75 },
+    TOWN = { AHEAD: 12, NEAR: 26, HOUSES: 2, MEN: 2 },
+    /* Men it knows of within NEAR m, MEN of them and more than the friends within GUARD m: it backs off along the way
+       it came, up to FAR m, and waits STAND_S for its own to come up. */
+    SWARM = { NEAR: 45, MEN: 3, GUARD: 25, FAR: 40, S: 16, STAND_S: 20 },
+    /* Between houses it holds a long view toward the enemy with as little else open to it as may be. RAYS directions,
+       tried at LOOKS m; a place within REACH m. */
+    ANGLE = { RAYS: 16, LOOKS: [20, 40, 65, 90, 115], REACH: 36, HOLD_S: 15 },
     EVENTS = 64, // the newest outcomes kept for the presentation
     DEBRIS = 40;
   // What solid shot loses in passing through, mm. Not here: it stops.
@@ -304,7 +316,8 @@
         commanders: 0,
         lost: { us: 0, ge: 0 },
         satchels: { thrown: 0, on: 0, lost: 0 },
-        rifleGrenades: { fired: 0, hit: 0, through: 0, lost: 0 }
+        rifleGrenades: { fired: 0, hit: 0, through: 0, lost: 0 },
+        tactics: { screened: 0, fellBack: 0, angles: 0, townWait: 0 } // man-seconds, times, times, s
       };
     let round = 0,
       serial = 0,
@@ -655,7 +668,8 @@
         k.huntAt = time + HUNT_AFTER;
         return;
       }
-      if (time < k.huntAt) return;
+      // One that holds an angle lets the other come to it, for longer.
+      if (time < k.huntAt + (k.post ? 25 : 0)) return;
       k.huntAt = time + HUNT_AFTER;
       let foe = null,
         d = HEARD;
@@ -684,6 +698,7 @@
         if (plan(k, p.x, p.z, 3)) {
           k.hunt = { until: time + HUNT_S };
           k.goal = { id: 'hunt', x: p.x, z: p.z, near: 3 };
+          k.post = k.search = null;
           k.arrived = false;
           return;
         }
@@ -691,14 +706,16 @@
 
     // ---- orders: the nearest ground its side does not hold, then what it holds
     function order(k) {
-      if (k.hunt) return;
+      if (k.hunt || (k.post && k.arrived && time < k.post.until)) return;
       let best = null,
         cost = Infinity;
       for (const o of w.objectives) {
         const mine = o.owner === w.sideName(k.side),
           c =
             hypot(o.x - k.x, o.z - k.z) / (o.priority || 1) +
-            (mine ? 400 : 0) +
+            (mine ? 400 : 0) -
+            // Where men near it are sent: they go together.
+            (w.screen && w.sent(k.side, k.x, k.z, 90, o) ? 60 : 0) +
             (k.shut[o.id] > time ? 900 : 0);
         if (c < cost) {
           cost = c;
@@ -707,8 +724,211 @@
       }
       if (!best || (k.goal && k.goal.id === best.id)) return;
       k.goal = { id: best.id, x: best.x, z: best.z };
-      k.way = null;
+      k.way = k.post = k.search = null;
       k.arrived = false;
+    }
+
+    // ---- with the infantry
+    let houses = null;
+    function built(x, z, r) {
+      if (!houses) houses = T.features.filter(f => f.type === 'building');
+      let n = 0;
+      for (const f of houses) if (hypot(f.x - x, f.z - z) < r) n++;
+      return n >= TOWN.HOUSES;
+    }
+    // Between houses, or about to be: a little way on toward the next point of its way.
+    function inTown(k) {
+      const p = k.way && k.way[0],
+        a = p ? Math.atan2(p[0] - k.x, p[1] - k.z) : k.heading;
+      return built(k.x + TOWN.AHEAD * Math.sin(a), k.z + TOWN.AHEAD * Math.cos(a), TOWN.NEAR);
+    }
+    const backing = k => !k.wreck && k.tracks && (!!k.falling || k.backUntil > time);
+    const leads = k =>
+      !k.wreck &&
+      k.tracks &&
+      k.way &&
+      !k.arrived &&
+      !k.hunt &&
+      !k.town &&
+      !backing(k) &&
+      time >= k.standBy &&
+      k.foughtFor < SCREEN.FIGHT_S &&
+      ![...k.known.values()].some(e => e.tank);
+    // The place of the n-th man behind it, left and right by turns.
+    const file = (k, n) => at(k, n % 2 ? 1.2 : -1.2, -k.spec.aft - k.spec.half[0] - 2.2 - 2.8 * n, k.heading);
+    /* Where man m, sent to (tx, tz), walks behind a tank of his: {x, z: the place, heading: its, v: its speed, gap: m he
+       is short of it}, or null: also when the enemy he knows of (foe: {x, z}) is not in front of it. A tank backing his way wants him aside instead: {aside: true, x, z}. */
+    function screenFor(m, tx, tz, foe) {
+      let best = null,
+        bd = Infinity;
+      for (const k of tanks) {
+        if (k.side !== m.side) continue;
+        const d = hypot(m.x - k.x, m.z - k.z);
+        if (d < 22 && backing(k)) {
+          const c = middle(k, k.x, k.z, k.heading),
+            f = (m.x - c[0]) * Math.sin(k.heading) + (m.z - c[1]) * Math.cos(k.heading),
+            r = (m.x - c[0]) * Math.cos(k.heading) - (m.z - c[1]) * Math.sin(k.heading),
+            W = k.spec.half[1];
+          if (f < 0 && Math.abs(r) < W + 1.2) {
+            const p = at(k, (r < 0 ? -1 : 1) * (W + 3), f - k.spec.aft, k.heading);
+            return { aside: true, x: p[0], z: p[1] };
+          }
+        }
+        const mine = k.screen.get(m.id);
+        if (tx == null || !leads(k) || d > (mine ? SCREEN.KEEP : SCREEN.JOIN)) continue;
+        if (!mine && k.screen.size >= SCREEN.FILES) continue;
+        // It goes where he is sent.
+        const gx = k.goal.x - k.x,
+          gz = k.goal.z - k.z,
+          hx = tx - m.x,
+          hz = tz - m.z,
+          far = hypot(hx, hz);
+        if (hypot(k.goal.x - tx, k.goal.z - tz) > SCREEN.SAME_WAY || far < 12) continue;
+        if (gx * hx + gz * hz < 0.5 * far * hypot(gx, gz)) continue;
+        if (foe) {
+          const p = file(k, 2),
+            ex = foe.x - p[0],
+            ez = foe.z - p[1];
+          if (ex * (k.x - p[0]) + ez * (k.z - p[1]) < 0.6 * hypot(ex, ez) * hypot(k.x - p[0], k.z - p[1]))
+            continue;
+        }
+        if (d - (mine ? 25 : 0) < bd) {
+          bd = d - (mine ? 25 : 0);
+          best = k;
+        }
+      }
+      if (!best) return null;
+      let e = best.screen.get(m.id);
+      if (!e) {
+        const taken = [...best.screen.values()].map(o => o.n);
+        let n = 0;
+        while (taken.includes(n)) n++;
+        best.screen.set(m.id, (e = { n, m }));
+      }
+      e.t = time;
+      const p = file(best, e.n),
+        s = Math.sin(best.heading),
+        c = Math.cos(best.heading);
+      return {
+        x: p[0],
+        z: p[1],
+        heading: best.heading,
+        v: Math.max(0, best.v),
+        gap: (p[0] - m.x) * s + (p[1] - m.z) * c
+      };
+    }
+    // How fast it may drive on for the men behind it.
+    function pace(k) {
+      let late = 0;
+      for (const [id, e] of k.screen) {
+        if (time - e.t > 1.6 || !e.m.alive || e.m.downed) k.screen.delete(id);
+        else {
+          const p = file(k, e.n);
+          if (hypot(p[0] - e.m.x, p[1] - e.m.z) > 9) late++;
+        }
+      }
+      if (!k.screen.size) return k.spec.speed;
+      stats.tactics.screened += k.screen.size * w.dt;
+      return late > 1 && late * 2 >= k.screen.size ? 0.8 : SCREEN.PACE;
+    }
+    // Too many men about it and too few of its own: back the way it came, its gun and its front to them.
+    function swarm(k, men) {
+      if (k.falling) {
+        const f = k.falling;
+        let close = false;
+        for (const e of k.known.values())
+          if (e.man && time - e.t < 3 && hypot(e.x - k.x, e.z - k.z) < SWARM.NEAR + 8) close = true;
+        if (time < f.until && close && f.run < SWARM.FAR && k.tracks) return;
+        k.falling = null;
+        k.standBy = time + SWARM.STAND_S;
+        k.way = null;
+        k.arrived = false;
+        return;
+      }
+      if (!k.tracks || k.backUntil > time) return;
+      let near = 0,
+        guards = 0;
+      for (const e of k.known.values())
+        if (e.man && !e.man.downed && time - e.t < 2.5 && hypot(e.x - k.x, e.z - k.z) < SWARM.NEAR) near++;
+      for (const m of men)
+        if (m.side === k.side && !m.downed && hypot(m.x - k.x, m.z - k.z) < SWARM.GUARD) guards++;
+      if (k.standBy > time && guards >= SWARM.MEN) k.standBy = time; // they are up
+      if (near < SWARM.MEN || near <= guards) return;
+      k.falling = { until: time + SWARM.S, run: 0, stuck: 0 };
+      k.hunt = null;
+      stats.tactics.fellBack++;
+      emit({ kind: 'back', x: k.x, z: k.z, heading: k.heading, tank: k.id });
+    }
+
+    // ---- an angle down a street
+    // How far a crew shut in sees from (x, z) along a, m: the farthest of LOOKS with nothing in the way.
+    function view(k, x, z, a) {
+      let far = 0;
+      for (const d of ANGLE.LOOKS) {
+        const px = x + d * Math.sin(a),
+          pz = z + d * Math.cos(a);
+        if (px < 0 || pz < 0 || px > w.size || pz > w.size) break;
+        if (w.throughHouse(x, z, px, pz) || !without(k, () => T.los(x, z, px, pz, EYE_SHUT, 1.4))) break;
+        far = d;
+      }
+      return far;
+    }
+    function rate(k, x, z) {
+      const line = w.start(1 - k.side),
+        axis = Math.atan2(line.x - x, line.z - z),
+        rays = [];
+      for (let j = 0; j < ANGLE.RAYS; j++) {
+        const a = wrap(axis + (j * TAU) / ANGLE.RAYS);
+        rays.push({ a, off: Math.abs(wrap(a - axis)), far: view(k, x, z, a) });
+      }
+      let best = null;
+      for (const r of rays) {
+        if (r.off > 1.25) continue;
+        let q = r.far * Math.cos(0.6 * r.off);
+        if ([20, 40].every(d => T.onRoad(x + d * Math.sin(r.a), z + d * Math.cos(r.a)))) q += 25;
+        // Not the street another already watches: from two sides their fire crosses.
+        for (const o of tanks)
+          if (o !== k && o.side === k.side && !o.wreck && o.post && Math.abs(wrap(o.post.a - r.a)) < 0.5)
+            if (hypot(o.x - x, o.z - z) < 70) q -= 40;
+        if (!best || q > best.q) best = { q, a: r.a };
+      }
+      for (const r of rays) if (r.far >= 40 && Math.abs(wrap(r.a - best.a)) > 0.45) best.q -= 9;
+      best.q -= 0.6 * hypot(x - k.x, z - k.z);
+      return Object.assign(best, { x, z });
+    }
+    // Where it has come to, one place tried a tick; then it goes to the best and stays.
+    function angle(k) {
+      if (!k.arrived || k.hunt || k.post || k.falling || !k.goal || !k.tracks) return;
+      if (!k.search) {
+        if (!built(k.x, k.z, 45)) return;
+        const c = [Math.floor(k.x / CELL), Math.floor(k.z / CELL)],
+          list = [];
+        for (let j = -12; j <= 12; j += 3)
+          for (let i = -12; i <= 12; i += 3) {
+            const x = (c[0] + i + 0.5) * CELL,
+              z = (c[1] + j + 0.5) * CELL;
+            if (hypot(x - k.x, z - k.z) > ANGLE.REACH || hypot(x - k.goal.x, z - k.goal.z) > 55) continue;
+            if ((i || j) && open(c[0] + i, c[1] + j)) list.push([x, z]);
+          }
+        k.search = { list, here: rate(k, k.x, k.z), best: null };
+        return;
+      }
+      const q = k.search,
+        p = q.list.pop();
+      if (p) {
+        const r = rate(k, p[0], p[1]);
+        if (!q.best || r.q > q.best.q) q.best = r;
+        return;
+      }
+      k.search = null;
+      const go = q.best && q.best.q > q.here.q + 12 && plan(k, q.best.x, q.best.z, 2.5) ? q.best : null,
+        to = go || q.here;
+      k.post = { x: to.x, z: to.z, a: to.a, until: time + ANGLE.HOLD_S + (go ? 20 : 0) };
+      stats.tactics.angles++;
+      if (go) {
+        k.goal = { id: k.goal.id, x: go.x, z: go.z, near: 2.5 };
+        k.arrived = false;
+      }
     }
     function plan(k, x, z, near, avoid) {
       k.way = route(k, x, z, near, avoid);
@@ -731,10 +951,19 @@
         (!k.hunt || k.aimAt.e.tank) &&
         k.rounds[k.aimAt.ammo] > 0 &&
         k.gun;
+      k.foughtFor = fights ? k.foughtFor + dt : Math.max(0, k.foughtFor - 2 * dt);
       if (!k.tracks) want = 0;
-      else if (k.backUntil > time) {
+      else if (k.falling) {
+        // Backward over its own tracks, as far as it remembers them, then straight back.
+        const t = k.trail;
+        while (t.length && hypot(t[t.length - 1][0] - k.x, t[t.length - 1][1] - k.z) < 3) t.pop();
+        const p = t[t.length - 1],
+          off = p ? wrap(Math.atan2(p[0] - k.x, p[1] - k.z) + PI - k.heading) : 0;
+        turn = clamp(off / dt, -spec.turn, spec.turn);
+        want = Math.abs(off) > 0.8 ? 0 : -0.6 * spec.speed * (1 - 0.6 * Math.abs(off));
+      } else if (k.backUntil > time) {
         want = -0.45 * spec.speed;
-      } else if (!fights && !k.arrived && k.goal) {
+      } else if (!fights && !k.arrived && k.goal && time >= k.standBy) {
         if (
           !k.way &&
           time - (k.plannedAt || -9) > 3 &&
@@ -764,6 +993,8 @@
             -0.5 * spec.turn,
             0.5 * spec.turn
           );
+        else if (k.post && k.arrived)
+          turn = clamp(wrap(k.post.a - k.heading) / dt, -0.5 * spec.turn, 0.5 * spec.turn);
         if (Math.abs(turn * dt) < 0.02) turn = 0;
       }
       const hold = want && friendAhead(k, men, Math.sign(want));
@@ -796,15 +1027,23 @@
         k.v = 0;
         k.stuck = (k.stuck || 0) + 1;
         if (was) k.backUntil = 0;
-        else if (k.stuck > 5) {
+        else if (k.stuck > 5 && !k.falling) {
           k.stuck = 0;
           k.backUntil = time + 1.5;
           k.avoid = [at(k, 0, k.spec.half[0] + 1, k.heading)];
           k.way = null;
         }
+        if (k.falling && ++k.falling.stuck > 8) k.falling.until = 0;
         return;
       }
       if (Math.abs(k.v) > 0.5) k.stuck = 0;
+      if (k.falling) k.falling.run += Math.abs(k.v) * dt;
+      else if (w.fallback && k.v > 0) {
+        const t = k.trail,
+          e = t[t.length - 1];
+        if (!e || hypot(e[0] - k.x, e[1] - k.z) > 4) t.push([k.x, k.z]);
+        if (t.length > 14) t.shift();
+      }
     }
     function pose(k, x, z, h, run, turned) {
       k.x = x;
@@ -844,6 +1083,33 @@
     }
     // Infantry it goes with: too far ahead of every friend on his feet, it slows and waits, for a while.
     function support(k, men) {
+      const most = w.screen ? pace(k) : k.spec.speed;
+      /* Between houses the men go first: it waits, its gun over them, until some are ahead of it. */
+      if (w.screen && k.town && !k.hunt) {
+        let ahead = 0,
+          by = 0;
+        for (const m of men) {
+          if (m.side !== k.side || m.downed) continue;
+          const dx = m.x - k.x,
+            dz = m.z - k.z,
+            f = dx * Math.sin(k.heading) + dz * Math.cos(k.heading),
+            r = Math.abs(dx * Math.cos(k.heading) - dz * Math.sin(k.heading));
+          if (f > 3 && f < 60 && r < 30) ahead++;
+          if (hypot(dx, dz) < 70) by++;
+        }
+        if (by >= TOWN.MEN) {
+          if (ahead >= TOWN.MEN) {
+            k.waited = Math.max(0, (k.waited || 0) - w.dt);
+            return Math.min(most, SCREEN.PACE);
+          }
+          k.waited = (k.waited || 0) + w.dt;
+          if (k.waited < WAIT_S) {
+            stats.tactics.townWait += w.dt;
+            return 0;
+          }
+          return Math.min(most, SCREEN.PACE);
+        }
+      }
       let near = Infinity,
         any = false;
       for (const m of men)
@@ -853,10 +1119,10 @@
         }
       if (!any || near < AHEAD) {
         k.waited = Math.max(0, (k.waited || 0) - w.dt);
-        return k.spec.speed;
+        return most;
       }
       k.waited = (k.waited || 0) + w.dt;
-      return k.waited < WAIT_S ? 0 : k.spec.speed;
+      return k.waited < WAIT_S ? 0 : most;
     }
     // The first friend in the next few metres of its way, forward or back.
     function friendAhead(k, men, way) {
@@ -905,7 +1171,9 @@
       // The turret: at what it fights, or slowly about the way it goes.
       const to = k.aimAt
         ? Math.atan2(k.aimAt.e.x - k.x, k.aimAt.e.z - k.z)
-        : wrap(k.heading + 0.45 * Math.sin(time * 0.22 + k.n));
+        : k.post && k.arrived
+          ? wrap(k.post.a + 0.2 * Math.sin(time * 0.22 + k.n))
+          : wrap(k.heading + 0.45 * Math.sin(time * 0.22 + k.n));
       const off = wrap(to - k.turret),
         rate = k.spec.traverse * (k.aimAt ? 1 : 0.4) * dt;
       k.turret = wrap(k.turret + clamp(off, -rate, rate));
@@ -1447,8 +1715,11 @@
           look(k, men);
           choose(k, men);
           hunt(k);
+          if (w.fallback) swarm(k, men);
+          if (w.screen) k.town = inTown(k);
           if ((tick + k.n) % 30 === 0 || !k.goal) order(k);
         }
+        if (w.angles) angle(k);
         // Between looks, what it aims at is where it was seen; a man or tank gone since is dropped.
         if (k.aimAt && (k.aimAt.e.tank ? k.aimAt.e.tank.wreck : !k.aimAt.e.man.alive)) k.aimAt = null;
         drive(k, men, w.dt);
@@ -1713,6 +1984,14 @@
             hunt: null,
             ranged: 0,
             huntAt: 0,
+            screen: new Map(), // the men behind it: id to {n: his place, m, t}
+            town: false,
+            foughtFor: 0,
+            falling: null,
+            standBy: 0,
+            trail: [],
+            post: null, // {x, z, a: the way it watches, until}
+            search: null,
             under: new Set(),
             crew: {
               crew: 1,
@@ -1796,6 +2075,7 @@
       place,
       send,
       satchel,
+      screenFor,
       rifle: { foeFor: rifleFoe, lead, fire: rifle }
     };
   }

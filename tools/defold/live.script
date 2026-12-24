@@ -295,6 +295,11 @@ local function reset(self, options)
     if not s.flag("satchel", true) then opts.satchel = false end
     -- ?rifleGrenades=0: nor rifle grenades (the M9A1 and the Schiessbecher).
     if not s.flag("rifleGrenades", true) then opts.rifleGrenades = false end
+    -- Tanks and infantry together: ?tankScreen=0 (men walk behind a tank, and go first between houses), ?tankFallback=0
+    -- (it backs away from men close about it), ?tankAngles=0 (it holds an angle down a street).
+    if not s.flag("tankScreen", true) then opts.tankScreen = false end
+    if not s.flag("tankFallback", true) then opts.tankFallback = false end
+    if not s.flag("tankAngles", true) then opts.tankAngles = false end
     opts = json.encode(opts)
     if braid_sim then braid_sim.start(js, opts)
     elseif html5 then

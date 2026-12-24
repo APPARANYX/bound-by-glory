@@ -18,6 +18,10 @@ const options = more => ({
   seed: 16,
   destruction: true,
   trueFlight: true,
+  // What is read back is tried here, not the tactics (braid/armor-check.cjs): without them these seeds fight soon.
+  tankScreen: false,
+  tankFallback: false,
+  tankAngles: false,
   ...more
 });
 const start = more => {

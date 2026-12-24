@@ -1660,6 +1660,22 @@
               men: function () {
                 return bodyList(null, true);
               },
+              // How tanks and infantry work together: each has its own switch (armor.js SCREEN, SWARM, ANGLE).
+              screen: opts.tankScreen !== false,
+              fallback: opts.tankFallback !== false,
+              angles: opts.tankAngles !== false,
+              // Is a man of that side within r m of (x, z) sent to that objective?
+              sent: function (side, x, z, r, o) {
+                return bodyList(side, true).some(function (m) {
+                  var tk = rt.tasks[m.idx];
+                  return (
+                    !!tk &&
+                    !m.downed &&
+                    dist(m.x, m.z, x, z) < r &&
+                    dist(tk.x, tk.z, o.x, o.z) < (o.r || 32) + 15
+                  );
+                });
+              },
               canStep: function (m, x, z) {
                 return shoveOk(m, x, z);
               },
@@ -1691,6 +1707,15 @@
               mgRound: tankRound
             })
           : null;
+      // Where a man on his way to (x, z) walks behind a tank, or must get out of its way (armor.js screenFor).
+      if (armor && opts.tankScreen !== false)
+        rt.adapter.tankScreenFor = function (id, x, z, foe) {
+          var b = bodies[id],
+            p = b && !b.downed && !b.toss && !b.lob ? armor.screenFor(b, x, z, foe) : null;
+          /* He keeps the tank's pace: faster while he is short of his place, slower ahead of it. */
+          if (b) b.tankPace = p && !p.aside ? clamp(p.v + 0.6 * p.gap, 0.6, 2.8) : 0;
+          return p;
+        };
       var TANK_MG = { model: 'tank-mg', damage: Weapons ? Weapons.RIFLE_DAMAGE : 1 };
       /* One round of a tank's machine gun at a man, from (x, z): the chance, cut by his posture, his moving and what
          stands in front of him, and the wound, are a rifle round's (fireRound). True if it struck him. */
@@ -2489,6 +2514,8 @@
                 : it.mode === 'slow'
                   ? PLAYER_WALK
                   : 2.8) * (b.speedMul || 1);
+        if (b.tankPace && it.mode === 'walk' && rt.actionName[b.idx] === 'with-tank')
+          speed = Math.min(speed, b.tankPace);
         if (it.stance === 'crouch') speed *= 0.74;
         if (it.stance === 'prone') speed *= 0.42;
         speed *= terrain.moveCost(b.x, b.z);
