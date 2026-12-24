@@ -37,6 +37,8 @@
      page's global (lab.html and index.html load it first). */
     var Weapons =
       typeof module === 'object' && module.exports ? require('./weapons.js') : globalThis.BraidWeapons;
+    // Tanks (opts.armor); a page that does not load armor.js has none.
+    var Armor = typeof module === 'object' && module.exports ? require('./armor.js') : globalThis.BraidArmor;
     var R = Braid.ROLE || {};
     var ROLE = Tactics.ROLE;
     var clamp = Braid.clamp;
@@ -1637,6 +1639,88 @@
       order.forEach(function (id) {
         settleBody(bodies[id]);
       });
+      /* Tanks (Ivan 2026-12-23: "do the rounds exist, can the tanks damage anything?"). opts.armor: how many a side
+         (1 to 3), or their names; none by default, and then the battle is as it was. armor.js owns them; what they
+         do to men goes through the rules here. */
+      var armor =
+        opts.armor && Armor
+          ? Armor.create({
+              option: opts.armor,
+              seed: seed,
+              size: size,
+              dt: dt,
+              terrain: terrain,
+              objectives: objectives,
+              sideName: sideName,
+              smokeBlocks: smokeBlocks,
+              throughHouse: throughHouse,
+              start: function (side) {
+                return startLine[side];
+              },
+              men: function () {
+                return bodyList(null, true);
+              },
+              canStep: function (m, x, z) {
+                return shoveOk(m, x, z);
+              },
+              noise: function (x, z, side, range) {
+                rt.noise(x, z, side, range, true);
+              },
+              // A man who makes out a tank near him keeps down from it, as from fire (imprecisely placed).
+              threat: function (m, x, z) {
+                rt.signal(m.idx, 'suppressed', { x: x, z: z });
+              },
+              burst: function (x, z, side, what) {
+                stats.explosions++;
+                rt.noise(x, z, side, 220, true);
+                if (reinforce) blastPosts(x, z);
+                return burstMen(x, z, side, what, bodyList(null, true));
+              },
+              smoke: smokeAt,
+              scorch: function (x, z, r) {
+                mark({ kind: 'scorch', x: x, z: z, r: r });
+              },
+              ground: function (x, z) {
+                groundChanged(x, z, bodyList(null, true));
+              },
+              kill: function (m, tank, how) {
+                bloodAt(m.x, m.z, tank.heading, 1.4);
+                sound({ kind: 'flesh', x: m.x, z: m.z, side: m.side, from: m.idx, pain: null });
+                kill(m, { side: tank.side, x: tank.x, z: tank.z, weapon: { model: 'tank-' + how } }, how);
+              },
+              mgRound: tankRound
+            })
+          : null;
+      var TANK_MG = { model: 'tank-mg', damage: Weapons ? Weapons.RIFLE_DAMAGE : 1 };
+      /* One round of a tank's machine gun at a man, from (x, z): the chance, cut by his posture, his moving and what
+         stands in front of him, and the wound, are a rifle round's (fireRound). True if it struck him. */
+      function tankRound(tank, m, x, z, chance, loud) {
+        var arm = { id: tank.id, idx: -1, side: tank.side, x: x, z: z, weapon: TANK_MG, stance: 'stand' },
+          d = dist(x, z, m.x, m.z);
+        stats.shots++;
+        weaponStat(arm).shots++;
+        if (loud) rt.noise(tank.x, tank.z, tank.side, 145, true);
+        lastShot = { kind: 'shot', x: x, z: z, tx: m.x, tz: m.z, side: tank.side, from: tank.id, life: 0.09 };
+        lastShot.model = tank.side === 0 ? 'm1919a6' : 'mg42'; // whose tracers and reach it has
+        lastShot.stance = 'stand';
+        effects.push(lastShot);
+        var mask = terrain.maskAt(x, z, m.x, m.z, 2.3, terrain.eye(m.x, m.z, m.stance), 2.5),
+          top = m.stance === 'prone' ? 0.5 : m.stance === 'crouch' ? 1.2 : 1.75,
+          shows = mask > 0 ? clamp((top - mask) / top, 0.15, 1) : 1,
+          hole = terrain.featureAt(m.x, m.z),
+          dug = !!(hole && (hole.type === 'trench' || (hole.type === 'foxhole' && m.stance === 'prone')));
+        if (dug) chance *= m.stance === 'stand' && d > 5 ? 0.35 : 0;
+        chance *= (m.stance === 'prone' ? 0.45 : m.stance === 'crouch' ? 0.7 : 1) * (m.moving ? 0.76 : 1);
+        if (rng.next() < chance * Math.min(1, shows * 1.25)) {
+          noteHit(arm, d);
+          strike(arm, m, dug ? { part: 'head', damage: 100 } : armed(arm, woundFor(m, shows)));
+          return true;
+        }
+        rt.signal(m.idx, 'suppressed', { x: x, z: z });
+        weaponStat(arm).suppressed++;
+        sound({ kind: 'impact', x: m.x, z: m.z, sx: x, sz: z, surface: surfaceAt(m.x, m.z), from: -1 });
+        return false;
+      }
       // The generals commit their plans (intention): the pre-mission brief reads them.
       if (rt.flags.intention && Tactics.prepare) Tactics.prepare(rt);
 
@@ -2970,6 +3054,12 @@
             break;
           }
         }
+        // A tank's hull stops it (whole m above; here where it struck).
+        var plate = armor ? armor.round(b.x, b.z, ux, uz, stop) : null;
+        if (plate != null) {
+          stop = plate;
+          grounded = false;
+        }
         var on = [],
           all = bodyList(null, true);
         for (var k = 0; k < all.length; k++) {
@@ -4046,38 +4136,39 @@
        13 m. Lying flat only helps once he is clear of the core: the
        fragments fly up and out and pass over him (half beyond 5 m). A wall
        between takes most of it (terrain.blastProtection). */
-      function burstDamage(b, gx, gz) {
-        var d = dist(b.x, b.z, gx, gz);
-        if (d > 14) return 0;
+      var GRENADE = { damage: 140, core: 2, reach: 13 };
+      // what: GRENADE, or a tank's shell (armor.js) with figures of its own.
+      function burstDamage(b, gx, gz, what) {
+        var w = what || GRENADE,
+          d = dist(b.x, b.z, gx, gz);
+        if (d > w.reach + 1) return 0;
         var protection = terrain.blastProtection(b.x, b.z, gx, gz),
-          core = d <= 2 ? 1 : Math.pow(clamp(1 - (d - 2) / 11, 0, 1), 1.5),
-          flat = clamp((d - 2) / 3, 0, 1),
+          core = d <= w.core ? 1 : Math.pow(clamp(1 - (d - w.core) / (w.reach - w.core), 0, 1), 1.5),
+          flat = clamp((d - w.core) / 3, 0, 1),
           posture = b.stance === 'prone' ? 1 - 0.5 * flat : b.stance === 'crouch' ? 1 - 0.15 * flat : 1;
-        return 140 * core * protection * posture;
+        return w.damage * core * protection * posture;
       }
-      function explodeGrenade(g) {
-        stats.explosions++;
-        effects.push({ kind: 'explosion', x: g.tx, z: g.tz, life: 0.7, max: 0.7, r: 11 });
-        mark({ kind: 'scorch', x: g.tx, z: g.tz, r: 1.6 + hash01(g.tx * 3.1 + g.tz) * 0.8 });
-        sound({ kind: 'explosion', x: g.tx, z: g.tz, side: g.side });
-        rt.noise(g.tx, g.tz, g.side, 190, true);
-        if (reinforce) blastPosts(g.tx, g.tz);
-        var all = bodyList(null, true);
+      /* A burst at (x, z) on every man in reach, behind the cover that stands now: wounds, deaths, fear. side: who
+         set it off, for the kill. Returns whom it hurt and the enemies it killed: a grenade and a shell keep
+         their own counts. */
+      function burstMen(x, z, side, what, all) {
+        var out = { hits: 0, kills: 0 };
         for (var k = 0; k < all.length; k++) {
           var b = all[k];
-          var d = dist(b.x, b.z, g.tx, g.tz);
-          if (d > 14) continue;
-          var damage = burstDamage(b, g.tx, g.tz);
+          if (!b.alive) continue;
+          var d = dist(b.x, b.z, x, z);
+          if (d > what.reach + 1) continue;
+          var damage = burstDamage(b, x, z, what);
           if (damage >= 1) {
             b.hp -= damage;
             if (!CARE && b.hp <= INCAPACITATED) b.hp = 0;
             b.hitFlash = 0.2;
             b.hitAt = time;
-            stats.grenadeHits++;
-            rt.signal(b.idx, damage > 18 ? 'hit' : 'suppressed', { x: g.tx, z: g.tz });
-            bloodAt(b.x, b.z, Math.atan2(b.x - g.tx, b.z - g.tz), damage > 40 ? 1.4 : 0.8);
+            out.hits++;
+            rt.signal(b.idx, damage > 18 ? 'hit' : 'suppressed', { x: x, z: z });
+            bloodAt(b.x, b.z, Math.atan2(b.x - x, b.z - z), damage > 40 ? 1.4 : 0.8);
             var gDown = CARE && b.hp > 0 && b.hp <= INCAPACITATED && !b.downed;
-            if (b.hp > 0) woundBleed(b, 'blast', damage, g.side);
+            if (b.hp > 0) woundBleed(b, 'blast', damage, side);
             if (damage > 12)
               sound({
                 kind: 'flesh',
@@ -4088,31 +4179,47 @@
                 pain: b.hp <= 0 || gDown ? 'down' : 'wounded'
               });
             if (b.hp <= 0) {
-              kill(b, { side: g.side, x: g.tx, z: g.tz });
-              if (b.side !== g.side) {
-                stats.grenadeKills++;
-                rt.metrics.grenadeKills++;
-              }
-            } else if (gDown) downBody(b, { side: g.side }, 'blast');
+              kill(b, { side: side, x: x, z: z });
+              if (b.side !== side) out.kills++;
+            } else if (gDown) downBody(b, { side: side }, 'blast');
           } else {
-            rt.signal(b.idx, 'suppressed', { x: g.tx, z: g.tz });
+            rt.signal(b.idx, 'suppressed', { x: x, z: z });
           }
         }
+        return out;
+      }
+      // The ground near (x, z) has changed: ways planned through it are made again.
+      function groundChanged(x, z, all) {
+        buildingList = null;
+        for (const man of all)
+          if (dist(man.x, man.z, x, z) < 18) {
+            man.rs = null;
+            man.nav = null;
+          }
+      }
+      function explodeGrenade(g) {
+        stats.explosions++;
+        effects.push({ kind: 'explosion', x: g.tx, z: g.tz, life: 0.7, max: 0.7, r: 11 });
+        mark({ kind: 'scorch', x: g.tx, z: g.tz, r: 1.6 + hash01(g.tx * 3.1 + g.tz) * 0.8 });
+        sound({ kind: 'explosion', x: g.tx, z: g.tz, side: g.side });
+        rt.noise(g.tx, g.tz, g.side, 190, true);
+        if (reinforce) blastPosts(g.tx, g.tz);
+        var all = bodyList(null, true),
+          hurt = burstMen(g.tx, g.tz, g.side, GRENADE, all);
+        stats.grenadeHits += hurt.hits;
+        stats.grenadeKills += hurt.kills;
+        rt.metrics.grenadeKills += hurt.kills;
         // Resolve the blast against the geometry that existed at detonation.
         if (terrain.damage) {
           const before = terrain.damage.revision;
           terrain.impact(g.tx, g.tz, time);
-          if (before !== terrain.damage.revision) {
-            buildingList = null;
-            for (const man of all)
-              if (dist(man.x, man.z, g.tx, g.tz) < 18) {
-                man.rs = null;
-                man.nav = null;
-              }
-          }
+          if (before !== terrain.damage.revision) groundChanged(g.tx, g.tz, all);
         }
       }
 
+      function smokeAt(x, z) {
+        smokes.push({ x: x, z: z, r: 0.8, rMax: 8, age: 0, life: 32, max: 32 });
+      }
       function updateGrenades(dt) {
         for (var k = grenades.length - 1; k >= 0; k--) {
           var g = grenades[k];
@@ -4142,7 +4249,7 @@
              over about 6 s to 8 m across, drifts downwind and thins out
              over half a minute. The canister keeps hissing in the middle. */
             g.popped = true;
-            smokes.push({ x: g.tx, z: g.tz, r: 0.8, rMax: 8, age: 0, life: 32, max: 32 });
+            smokeAt(g.tx, g.tz);
             if (g.request && bodies[g.from]) {
               var landed = dist(g.tx, g.tz, g.requestedX, g.requestedZ) < 10;
               reportSmokeResult(
@@ -4357,6 +4464,7 @@
           }
         }
         separate();
+        if (armor) armor.part(bodyList(null, true), 4.2 * dt); // out of the way of a tank
         /* Nobody covers more than a sprint's worth of ground in a tick, even
          when separation shoves a running man: the excess waits a tick. */
         var maxStep = 4.7 * dt;
@@ -4398,6 +4506,7 @@
           }
         }
         updateGrenades(dt);
+        if (armor) armor.step(time);
       }
 
       function sampleHistory() {
@@ -4547,6 +4656,7 @@
           grenadeKills: stats.grenadeKills,
           smokes: stats.smokes,
           explosions: stats.explosions,
+          armor: armor ? armor.stats : undefined,
           accuracy: stats.shots ? +((stats.hits / stats.shots) * 100).toFixed(1) : 0,
           captures: stats.captures,
           objectives: objectives.map(function (o) {
@@ -4603,6 +4713,7 @@
         marks: marks,
         sounds: sounds,
         stats: stats,
+        armor: armor,
         dt: dt,
         size: size,
         duration: duration,

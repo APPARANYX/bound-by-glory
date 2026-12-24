@@ -1142,7 +1142,45 @@ function createFx(b, look, climate) {
     const c = holes.climb[who.id];
     if (c && b.time < c.until) ps.climb = c;
   }
+  /* What tanks did to men and ground (braid/armor.js), from its outcomes: for a man struck by a shell or run over,
+     his torn cloth and scattered kit where he fell, and the ground's stain only with cam.gore (the viewer's choice,
+     asked each frame); for good, the stumps, trunks and rubble. The body itself is the battle's, as any other. */
+  const OUTCOME_S = 20;
+  function outcomes() {
+    if (!b.armor) return;
+    for (const q of b.armor.debris) aftermath(q.art, q.x, q.z, q.heading, q.size, 1);
+    for (const e of b.armor.events) {
+      const age = b.time - e.t;
+      if ((e.kind !== 'direct' && e.kind !== 'runover') || age > OUTCOME_S) continue;
+      if (fps && !look.sees(fps, e.x, e.z, 'prone')) continue;
+      const track = e.kind === 'runover',
+        fade = Math.min(1, (OUTCOME_S - age) * 2);
+      if (cam.gore) aftermath(track ? 'tread' : 'spatter', e.x, e.z, e.heading, track ? 2.2 : 1.7, fade);
+      aftermath((track ? 'track_' : 'cloth_') + e.side, e.x, e.z, e.heading, 1.7, fade);
+      aftermath(
+        'kit_' + e.side,
+        e.x + 0.79 * Math.cos(e.heading),
+        e.z - 0.79 * Math.sin(e.heading),
+        e.heading,
+        0.85,
+        fade
+      );
+    }
+  }
+  function aftermath(art, x, z, heading, metres, alpha) {
+    const i = debrisKeys.indexOf(art);
+    if (i < 0) return;
+    const ep = xy(x, z),
+      size = scale * metres;
+    g.save();
+    g.translate(ep[0], ep[1]);
+    g.rotate(heading || 0);
+    g.globalAlpha = alpha;
+    g.drawImage(debrisArt, (i % 3) * 96, Math.floor(i / 3) * 96, 96, 96, -size / 2, -size / 2, size, size);
+    g.restore();
+  }
   function effects(tracers) {
+    outcomes();
     for (const fx of b.effects) {
       if (fps && !look.seesEffect(fps, fx)) continue;
       if (fx.kind === 'shot') launchTracer(fx, tracers);
@@ -1152,27 +1190,6 @@ function createFx(b, look, climate) {
         g.beginPath();
         g.arc(ep[0], ep[1], 10 * scale, 0, Math.PI * 2);
         g.fill();
-      } else if (fx.kind === 'aftermath') {
-        const i = debrisKeys.indexOf(fx.art);
-        if (i < 0 || ((fx.art === 'spatter' || fx.art === 'tread') && fx.blood !== true)) continue;
-        const ep = xy(fx.x, fx.z),
-          size = scale * fx.size;
-        g.save();
-        g.translate(ep[0], ep[1]);
-        g.rotate(fx.heading || 0);
-        g.globalAlpha = Math.min(1, fx.life * 2);
-        g.drawImage(
-          debrisArt,
-          (i % 3) * 96,
-          Math.floor(i / 3) * 96,
-          96,
-          96,
-          -size / 2,
-          -size / 2,
-          size,
-          size
-        );
-        g.restore();
       } else if (fx.kind === 'explosion' && fx.r === 11 && cam.grenadeArt) {
         const ep = xy(fx.x, fx.z);
         const p = Math.max(0, Math.min(1, 1 - fx.life / (fx.max || 0.7)));

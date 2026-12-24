@@ -1,0 +1,377 @@
+// Run with node braid/armor-check.cjs: the battle's tanks (armor.js, opts.armor) through the world's own rules.
+const assert = require('node:assert/strict');
+const World = require('./world.js');
+const Armor = require('./armor.js');
+const PI = Math.PI;
+const near = (a, b, by, what) => assert.ok(Math.abs(a - b) <= by, `${what}: ${a}, not ${b}`);
+
+// A quiet field: one squad a side far off, its men taken out of the way of what is being tried.
+function field(armor, more) {
+  const b = World.createBattle({
+    seed: 5,
+    squads: 1,
+    enemySquads: 1,
+    perSquad: 6,
+    destruction: true,
+    armor: { us: ['M4A3 Sherman'], ge: ['Panzer IV H'] },
+    ...more,
+    ...(armor && { armor })
+  });
+  const men = b.bodyList(null, true);
+  men.forEach((m, i) => put(b, m, 20 + i * 4, m.side ? 480 : 20));
+  return b;
+}
+function put(b, m, x, z, stance) {
+  m.x = x;
+  m.z = z;
+  m.previous = null;
+  if (stance) m.stance = stance;
+  b.rt.f.x[m.idx] = x;
+  b.rt.f.z[m.idx] = z;
+}
+const of = (b, side) => b.bodyList(side, true);
+// Only the tanks' tick, so that nobody walks off: the men's is in the seeded battles below.
+function ticks(b, n, each) {
+  for (let i = 0; i < n; i++) {
+    b.armor.step((b.armor.now = (b.armor.now || 0) + 0.1));
+    if (each) each(i);
+  }
+}
+// A tank that only stands there.
+function still(k) {
+  k.tracks = k.gun = false;
+  k.goal = { id: 'none', x: k.x, z: k.z };
+  k.arrived = true;
+  k.mgNext = Infinity;
+  k.traverse = 0;
+}
+const shellsOf = b => b.armor.events.filter(e => e.kind === 'shell');
+const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
+
+{
+  // Off: nothing of it is there. On: every kind can stand on the map, once each, on clear ground.
+  const off = field(null, { armor: undefined });
+  assert.equal(off.armor, null);
+  assert.equal(off.terrain.solids.length, 0);
+  assert.equal(off.summary().armor, undefined);
+  const all = World.createBattle({ seed: 5, armor: 3 });
+  assert.equal(all.armor.tanks.length, 6);
+  assert.deepEqual(all.armor.tanks.map(k => k.kind).sort(), Object.keys(Armor.KINDS).sort());
+  for (const k of all.armor.tanks) {
+    const [L, W] = k.spec.half;
+    for (const m of all.bodyList(null, true)) assert.ok(Math.hypot(m.x - k.x, m.z - k.z) > 4, 'on a man');
+    assert.ok(L > W && !all.terrain.free(k.x, k.z, 0), 'solid to a man');
+  }
+  assert.throws(() => field({ us: ['Tiger I'] }), /no us tank/);
+  console.log('Tanks: none unless asked for; six kinds, each solid, clear of men');
+}
+
+{
+  // High explosive: a man in the open is hurt, one with a wall between is spared most of it, and what the burst
+  // breaks shields nobody the next time.
+  const b = field(),
+    [us, ge] = b.armor.tanks,
+    T = b.terrain;
+  still(us);
+  still(ge);
+  b.armor.place(ge, 300, 460, PI);
+  const wall = T.features.find(f => f.type === 'cwall' && f.hw > 6 && !(f.a % PI)),
+    z = wall.z,
+    x = wall.x;
+  b.armor.place(us, x, z - 60, 0);
+  const [behind, open] = of(b, 1);
+  behind.maxHp = behind.hp = open.maxHp = open.hp = 1000; // to read what one burst takes
+  put(b, behind, x + 0.5, z + 2.2, 'crouch');
+  put(b, open, x + 4, z - 3.2, 'crouch');
+  assert.ok(!b.los(x, z - 20, x, z + 20, 'crouch', 'crouch'));
+  b.armor.send(us, 'he', 0, 75);
+  ticks(b, 3);
+  const [e] = shellsOf(b);
+  assert.equal(e.on, 'solid');
+  near(e.z, z - wall.hd, 0.02, 'it goes off on the near face');
+  const spared = 1000 - behind.hp,
+    took = 1000 - open.hp;
+  assert.ok(took > 45 && spared < 0.75 * took, `behind the wall ${spared}, in the open ${took}`);
+  assert.equal(b.stats.grenadeHits, 0, 'a shell is not a grenade');
+  assert.equal(b.armor.stats.burstHits, 2);
+  // Through the new breach: sight, a man's step, and the next shell.
+  assert.ok(b.los(x, z - 20, x, z + 20, 'crouch', 'crouch'), 'seen through');
+  assert.ok(!T.segmentBlocked(x, z - 4, x, z + 4, 0.3), 'walked through');
+  const revision = T.damage.revision;
+  b.armor.send(us, 'he', 0, 75);
+  ticks(b, 3);
+  const next = shellsOf(b)[1];
+  assert.equal(next.on, 'ground');
+  near(next.z, z + 15, 0.02, 'it lands where it was sent');
+  assert.equal(T.damage.revision, revision, 'open ground breaks nothing');
+  assert.equal(b.armor.shells.length, 0, 'a spent shell is gone');
+  console.log('Shells: burst against the cover that stood, then break it; the next goes through the breach');
+}
+
+{
+  // Solid shot: no blast; it wears only the wall it strikes, goes through what is thin, and stops on what is not.
+  const b = field(),
+    [us, ge] = b.armor.tanks,
+    T = b.terrain;
+  still(us);
+  still(ge);
+  b.armor.place(ge, 300, 460, PI);
+  const wall = T.features.find(f => f.type === 'cwall' && f.hw > 6 && !(f.a % PI));
+  b.armor.place(us, wall.x, wall.z - 50, 0);
+  const by = of(b, 1)[0];
+  put(b, by, wall.x + 1.2, wall.z - 2, 'stand');
+  const houses = JSON.stringify(
+    T.features.filter(f => f.type === 'building').map(f => [f.damageVersion, f.holes])
+  );
+  b.armor.send(us, 'ap', 0, 30);
+  ticks(b, 10);
+  const [e, on] = shellsOf(b);
+  assert.deepEqual([e.on, e.result, e.solid], ['solid', 'through', 'cwall']);
+  assert.ok(
+    on && on.id.split('/')[0] === e.id.split('/')[0] && on.id !== e.id,
+    'each contact has its own id'
+  );
+  assert.equal(by.hp, by.maxHp, 'no blast beside it');
+  assert.ok(T.features.includes(wall) && wall.type === 'cwall', 'one round leaves it standing');
+  b.armor.send(us, 'ap', 0, 30);
+  ticks(b, 10);
+  assert.equal(wall.type, 'breach', 'the second brings that stretch down');
+  assert.equal(
+    JSON.stringify(T.features.filter(f => f.type === 'building').map(f => [f.damageVersion, f.holes])),
+    houses,
+    'and no roof near'
+  );
+  console.log('Solid shot: local, no blast, through a wall with a contact of its own on each thing it meets');
+}
+
+{
+  // Armor: the front stops what the side does not; along the plate it glances off. Every kind can be lost each way.
+  const b = field({ us: ['M4A3 Sherman'], ge: ['Tiger I'] }),
+    [us, ge] = b.armor.tanks;
+  still(us);
+  still(ge);
+  const [x, z] = OPEN;
+  const shoot = (facing, off = 0) => {
+    b.armor.place(us, x, z + off, PI / 2);
+    b.armor.place(ge, x + 50, z, facing);
+    ge.wreck = false;
+    ge.holed = 0;
+    const n = b.armor.events.length;
+    b.armor.send(us, 'ap', PI / 2, 50);
+    ticks(b, 3);
+    return b.armor.events.slice(n).find(e => e.kind === 'shell' && e.on === 'armor');
+  };
+  assert.equal(shoot(-PI / 2).result, 'stop', 'a Tiger from the front');
+  assert.equal(ge.holed, 0);
+  assert.equal(ge.strikes, 1);
+  const glances = [-3, -2.5, -2, -1.5, 1.5, 2, 2.5, 3].map(o => shoot(-PI / 2 + 1.3, o)).filter(Boolean);
+  assert.ok(
+    glances.some(e => e.result === 'ricochet'),
+    'along its front plate it glances off'
+  );
+  ge.spec = { ...ge.spec, armor: [104, 30, 30] };
+  const e = shoot(0);
+  assert.equal(e.result, 'through');
+  assert.equal(ge.holed, 1);
+  // The shooter's own hull, and a man under the shell's path, are not in its way.
+  assert.equal(us.strikes, 0);
+  ge.spec = { ...ge.spec, armor: [104, 8, 8] };
+  const n = b.armor.events.length;
+  shoot(0);
+  assert.ok(
+    b.armor.events.slice(n).filter(q => q.kind === 'shell').length > 1,
+    'thin sides: in one and out of the other, and on'
+  );
+  const lost = new Set();
+  for (let seed = 1; seed < 40 && lost.size < 3; seed++) {
+    const c = field(null, { seed }),
+      [a, k] = c.armor.tanks;
+    still(a);
+    still(k);
+    c.armor.place(a, x, z, PI / 2);
+    c.armor.place(k, x + 50, z, 0);
+    for (let i = 0; i < 6 && !k.wreck; i++) {
+      c.armor.send(a, 'ap', PI / 2, 50);
+      ticks(c, 2);
+    }
+    if (!k.wreck) continue;
+    lost.add(k.loss);
+    const was = [k.x, k.z, k.heading, k.turret, k.destroyedAt, JSON.stringify(k.land)];
+    assert.equal(c.armor.events.filter(q => q.kind === 'lost').length, 1);
+    assert.equal(c.armor.stats.lost.ge, 1);
+    c.armor.send(a, 'ap', PI / 2, 50);
+    ticks(c, 20);
+    assert.deepEqual(
+      [k.x, k.z, k.heading, k.turret, k.destroyedAt, JSON.stringify(k.land)],
+      was,
+      'a wreck stays'
+    );
+    assert.equal(c.armor.events.filter(q => q.kind === 'lost').length, 1, 'and is lost once');
+    assert.ok(!c.terrain.free(k.x, k.z, 0) && !c.terrain.los(k.x, k.z - 9, k.x, k.z + 9, 1.65, 1.65));
+    if (k.loss === 'cookoff')
+      assert.ok(c.terrain.free(k.land.x, k.land.z, 1.2), 'its turret lies on open ground');
+    else assert.equal(k.land, null, 'only a cook-off throws the turret');
+  }
+  assert.equal(lost.size, 3, [...lost].join());
+  console.log(
+    'Armor: stops, glances, goes in, out of the far side; cold, burning and cooked-off wrecks stay put'
+  );
+}
+
+{
+  // Smoke: the battle's own cloud. It harms and breaks nothing, and shuts off a crew's sight and a man's alike,
+  // until it has gone.
+  const b = field({ us: ['M4A3 Sherman'], ge: ['Panzer IV H'] }),
+    [us, ge] = b.armor.tanks,
+    [x, z] = OPEN;
+  still(us);
+  still(ge);
+  b.armor.place(us, x, z, PI / 2);
+  b.armor.place(ge, x + 70, z, -PI / 2);
+  const [m] = of(b, 1);
+  put(b, m, x + 66, z + 3, 'stand');
+  assert.ok(b.armor.shows(m, us), 'he sees it');
+  ticks(b, 5);
+  assert.ok(us.known.has(ge.id) && us.known.has(m.id), 'it sees them');
+  const hp = of(b, null).map(q => q.hp),
+    rev = b.terrain.damage.revision;
+  b.armor.send(us, 'smoke', PI / 2, 35);
+  ticks(b, 1);
+  assert.equal(b.smokes.length, 1);
+  b.smokes[0].r = 8; // grown
+  assert.deepEqual(
+    of(b, null).map(q => q.hp),
+    hp
+  );
+  assert.equal(b.terrain.damage.revision, rev);
+  assert.ok(!b.armor.shows(m, us) && !b.los(m.x, m.z, x + 6, z, 'stand', 'stand'), 'neither sees through it');
+  const last = us.known.get(ge.id).t;
+  ticks(b, 20);
+  assert.equal(us.known.get(ge.id).t, last, 'the crew only remembers');
+  b.smokes.length = 0;
+  ticks(b, 5);
+  assert.ok(us.known.get(ge.id).t > last && b.armor.shows(m, us), 'and sees again once it has gone');
+  console.log('Smoke: no harm, no damage; crews and men blinded alike, and seeing again after');
+}
+
+{
+  // The tracks. One man each time, lying where he is told, and the tank driven over or past him.
+  const v = (prev, next) => ({ prev, next, offset: 1.53, halfWidth: 0.48, halfLength: 2.75 }),
+    man = (x, z, px, pz) => ({ x, z, r: 0.12, prev: { x: px ?? x, z: pz ?? z } }),
+    p = (z, heading, x) => ({ x: x || 0, z, heading: heading || 0 });
+  assert.equal(Armor.sweptTracks(v(p(0), p(0.4)), man(1.5, 3)).side, 1, 'under the right track');
+  assert.equal(Armor.sweptTracks(v(p(0), p(0.4)), man(-1.5, 3)).side, -1);
+  assert.equal(Armor.sweptTracks(v(p(0), p(0.4)), man(0, 1)), null, 'between them');
+  assert.equal(Armor.sweptTracks(v(p(0), p(0.4)), man(2.4, 1)), null, 'beside them');
+  assert.ok(Armor.sweptTracks(v(p(-20), p(20)), man(1.5, 0)), 'however fast, not stepped over');
+  assert.ok(Armor.sweptTracks(v(p(0), p(0)), man(1.5, 0, 6, 0)), 'or he runs under');
+  assert.ok(Armor.sweptTracks(v(p(0), p(0, 0.6)), man(2.4, 1.4)), 'a turn on the spot sweeps out');
+  assert.equal(
+    Armor.sweptTracks(v(p(0, PI - 0.05), p(0, -PI + 0.05)), man(4, 0)),
+    null,
+    'the short way round'
+  );
+
+  const run = (dx, more) => {
+    const b = field(),
+      [us, ge] = b.armor.tanks,
+      [x, z] = OPEN;
+    still(ge);
+    b.armor.place(ge, 300, 460, PI);
+    b.armor.place(us, x, z, PI / 2);
+    us.gun = false;
+    us.mgNext = Infinity;
+    us.goal = { id: 'x', x: x + 60, z, near: 2 };
+    us.way = [[x + 60, z]];
+    us.hunt = { until: Infinity }; // his own way, not the objectives’
+    of(b, 0).forEach((m, i) => put(b, m, x - 12, z + 10 + i * 3));
+    const m = of(b, 1)[0];
+    put(b, m, x + 25, z + dx, 'prone');
+    if (more) more(b, us, m);
+    ticks(b, 160);
+    return [b, us, m];
+  };
+  let [b, k, m] = run(1.5);
+  assert.ok(k.x > OPEN[0] + 32, 'it drove over: ' + k.x);
+  assert.ok(!m.alive && m.downedBy === 'track');
+  assert.equal(b.stats.kills.us, 1, 'credited once');
+  assert.equal(b.armor.events.filter(e => e.kind === 'runover').length, 1);
+  assert.equal(b.stats.weapons['tank-track'].kills, 1);
+  assert.ok(b.bodies[m.id], 'his body is the battle’s, as any other');
+  [, k, m] = run(0);
+  assert.ok(k.x > OPEN[0] + 32 && m.alive, 'lying between the tracks he lives');
+  [, k, m] = run(1.5, (c, t, q) => (q.side = 0));
+  assert.ok(k.x < OPEN[0] + 24 || m.alive, 'a friend is not driven over');
+  assert.ok(m.alive);
+  // Clear of a wreck's tracks, whoever lies there.
+  [, k, m] = run(1.5, (c, t) => (t.wreck = true));
+  assert.ok(m.alive && k.x === OPEN[0]);
+  console.log('Tracks: swept both ways, the gap spared, once a man, friends waited for');
+}
+
+{
+  // The commander: hit in his hatch he is down, and another takes his place, a new crew number.
+  const b = field(),
+    [us, ge] = b.armor.tanks,
+    [x, z] = OPEN;
+  still(us);
+  still(ge);
+  b.armor.place(ge, 300, 460, PI);
+  b.armor.place(us, x, z, 0);
+  us.crew.exposed = true;
+  const hx = x + us.spec.hatch[0];
+  near(
+    b.armor.round(hx, z + 30, 0, -1, 100),
+    30 - (us.spec.half[0] - us.spec.aft),
+    0.01,
+    'a rifle round stops on the hull'
+  );
+  assert.ok(us.crew.down && b.armor.stats.commanders === 1);
+  assert.equal(b.armor.round(x + 5, z + 30, 0, -1, 100), null, 'past it, it flies on');
+  ticks(b, 60);
+  assert.ok(us.crew.down);
+  ticks(b, 80);
+  assert.ok(!us.crew.down && us.crew.crew === 2);
+  console.log('Commander: hit in the hatch, replaced; rifle rounds stop on the hull');
+}
+
+{
+  // Whole battles, men and tanks: the same seed gives the same battle, tick for tick; nothing hears from whoever
+  // watches; no man ends a tick inside a hull; and what happened is told in order, once.
+  const hash = (b, read) => {
+    const h = require('node:crypto').createHash('sha1');
+    let last = 0;
+    for (let i = 0; i < 900 && b.step(); i++) {
+      const men = b.bodyList(null, true);
+      for (const e of b.armor.events) if (e.n > last) assert.equal(e.n, ++last, 'events in order');
+      for (const k of b.armor.tanks) {
+        assert.ok([k.x, k.z, k.heading, k.turret, k.v].every(Number.isFinite));
+        const [L, W] = k.spec.half,
+          cx = k.x - k.spec.aft * Math.sin(k.heading),
+          cz = k.z - k.spec.aft * Math.cos(k.heading);
+        for (const m of men) {
+          const f = (m.x - cx) * Math.sin(k.heading) + (m.z - cz) * Math.cos(k.heading),
+            r = (m.x - cx) * Math.cos(k.heading) - (m.z - cz) * Math.sin(k.heading);
+          if (!m.downed && m.stance !== 'prone' && Math.abs(f) < L - 0.7 && Math.abs(r) < W - 0.7) inside++;
+        }
+        if (read) men.slice(0, 5).forEach(m => b.armor.shows(m, k));
+      }
+      h.update(
+        JSON.stringify([
+          men.map(m => [m.x, m.z, m.hp]),
+          b.armor.tanks.map(k => [k.x, k.z, k.heading, k.loss])
+        ])
+      );
+    }
+    return h.digest('hex');
+  };
+  let inside = 0;
+  const make = seed =>
+    World.createBattle({ seed, squads: 3, enemySquads: 3, armor: 2, destruction: true, scenario: 'meeting' });
+  const one = make(3),
+    two = make(3);
+  assert.equal(hash(one, false), hash(two, true));
+  assert.ok(one.armor.stats.shells.he + one.armor.stats.shells.ap > 0, 'they fire');
+  assert.equal(inside, 0, 'men inside hulls');
+  console.log('Battles: repeatable, ' + JSON.stringify(one.armor.stats));
+}

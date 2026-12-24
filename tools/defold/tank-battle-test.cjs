@@ -1,0 +1,202 @@
+// The battle's own tanks on their way to the game (opts.armor, braid/armor.js; its rules are armor-check.cjs's):
+// nothing sent without them; battle.js's records read back by tank_battle.lua (run in Fengari) as the tanks stood;
+// each round's end told once, however the frames fall; only what he may see shown to him; blood only if he wants it.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require('fengari');
+const { bundle } = require('./live.cjs');
+const exported = require('./export.cjs');
+const { createBattle } = require('../../braid/world.js');
+
+// A battle that has both a tank lost and a man hit outright by its 40th second.
+const options = more => ({
+  ...exported.labOptions(),
+  ...exported.scenarios().get('crossing'),
+  scenario: 'crossing',
+  seed: 16,
+  destruction: true,
+  trueFlight: true,
+  ...more
+});
+const start = more => {
+  const tick = vm.runInNewContext(bundle(options(more)))('{}');
+  return input => JSON.parse(tick(JSON.stringify(input || {})));
+};
+const literal = v =>
+  Array.isArray(v) ? '{' + v.map(literal).join(',') + '}' : v === null ? 'nil' : JSON.stringify(v);
+
+const L = lauxlib.luaL_newstate();
+lualib.luaL_openlibs(L);
+function run(text) {
+  if (lauxlib.luaL_dostring(L, to_luastring(text))) throw new Error(to_jsstring(lua.lua_tostring(L, -1)));
+  const out = lua.lua_tostring(L, -1);
+  return out ? to_jsstring(out) : '';
+}
+run(`math.atan2 = math.atan2 or math.atan
+  B = (function() ${fs.readFileSync(path.join(__dirname, 'tank_battle.lua'), 'utf8')} end)()
+  function show(list) -- each: id, kind, place, headings, tracks, counts, crew
+    local out = {}
+    for _, k in ipairs(list) do
+      out[#out + 1] = table.concat({k.id, k.kind, k.x, k.z, k.heading, k.turret, k.left, k.right, k.cannon, k.strikes,
+        tostring(k.wreck), k.loss, k.mg, k.crew.crew, tostring(k.crew.exposed), k.crew.role, tostring(k.crew.down),
+        k.crew.look, k.crew.aim, k.crew.shots}, "|")
+    end
+    return table.concat(out, "\\n")
+  end`);
+const take = a => run(`B.take(${a ? `{t = ${literal(a.t)}, e = ${literal(a.e || [])}}` : 'nil'})`);
+
+// 1. Without tanks there is nothing of them in a frame.
+{
+  const tick = start();
+  for (let i = 0; i < 20; i++) assert.ok(!('armor' in tick()), 'no tanks, no word of them');
+  take(null);
+  assert.equal(run('return tostring(B.on) .. #select(2, B.states(1)) .. #select(2, B.hits())'), 'false00');
+}
+
+// 2. The whole field, beside the same battle in the world itself: the tanks as they stand, every round's end once.
+let blood = 0;
+{
+  const world = createBattle(options({ armor: 3 })),
+    clean = start({ armor: 3 }),
+    gory = start({ armor: 3 }),
+    told = [];
+  const done = [];
+  for (let i = 0; i < 420; i++) {
+    world.step();
+    const fell = world.armor.events.find(
+        e => (e.kind === 'direct' || e.kind === 'runover') && e.t > world.time - 0.05
+      ),
+      view = {
+        cx: fell ? fell.x : 0,
+        cz: fell ? fell.z : 0,
+        s: 13.6,
+        rot: 0,
+        ax: 512,
+        ay: 512,
+        x0: 0,
+        y0: 0,
+        x1: 1024,
+        y1: 1024,
+        reach: 90
+      };
+    const f = clean(fell && { view }),
+      g = gory(fell && { view: { ...view, gore: true } });
+    if (fell) {
+      assert.notDeepEqual(f.fx, g.fx, 'the ground is stained only for who asks');
+      assert.ok(JSON.stringify(f.fx).length < JSON.stringify(g.fx).length);
+      blood++;
+    }
+    assert.deepEqual(f.armor, g.armor, 'and nothing else hears of it');
+    take(f.armor);
+    done.push(...world.armor.events.filter(e => e.kind === 'shell' && !done.some(q => q.n === e.n)));
+    // Read at the frame rate's mercy: now every tick, now one in seven.
+    if (i % 100 < 50 || i % 7 === 0)
+      told.push(
+        ...run(`local out = {} for _, h in ipairs((select(2, B.hits()))) do
+          out[#out + 1] = h.n .. "|" .. h.kind .. "|" .. h.on end return table.concat(out, "\\n")`)
+          .split('\n')
+          .filter(Boolean)
+      );
+    if (i % 20) continue;
+    const lines = run('return show((select(2, B.states(1))))').split('\n');
+    assert.equal(lines.length, 6);
+    world.armor.tanks.forEach((k, j) => {
+      const q = lines[j].split('|'),
+        c = k.crew,
+        same = (a, b, what) =>
+          assert.ok(Math.abs(Math.sin((a - b) / 2)) < 2e-3, `${k.id} ${what}: ${a}, not ${b}`);
+      assert.deepEqual([q[0], q[1]], [k.id, k.kind]);
+      assert.ok(Math.abs(q[2] - k.x) < 2e-3 && Math.abs(q[3] - k.z) < 2e-3, 'where it stands');
+      same(q[4], k.heading, 'heading');
+      same(q[5], k.turret, 'turret');
+      assert.ok(Math.abs(q[6] - k.left) < 2e-3 && Math.abs(q[7] - k.right) < 2e-3, 'its tracks');
+      assert.deepEqual([+q[8], +q[9], q[10], q[11]], [k.cannon, k.strikes, String(!!k.wreck), k.loss || '']);
+      assert.deepEqual(
+        [+q[12], +q[13], q[14], q[15], q[16]],
+        [k.mg, c.crew, String(!!c.exposed), c.role, String(!!c.down)]
+      );
+      same(q[17], c.look, 'look');
+      same(q[18], c.aim, 'aim');
+      assert.equal(+q[19], c.shots);
+    });
+  }
+  told.push(
+    ...run(`local out = {} for _, h in ipairs((select(2, B.hits()))) do
+      out[#out + 1] = h.n .. "|" .. h.kind .. "|" .. h.on end return table.concat(out, "\\n")`)
+      .split('\n')
+      .filter(Boolean)
+  );
+  assert.ok(done.length > 4, 'they fight');
+  assert.ok(
+    world.armor.tanks.some(k => k.wreck),
+    'and one is lost'
+  );
+  assert.deepEqual(
+    told,
+    done.map(e => `${e.n}|${e.ammo}|${e.on}`),
+    'each round’s end once, in order'
+  );
+  assert.ok(blood > 0, 'somebody was hit outright');
+}
+
+// 3. Halfway between two ticks, the short way round; a new battle has none of the last one's.
+{
+  const rec = (x, heading, turret, look) => [
+    't',
+    'Tiger I',
+    x,
+    10,
+    heading,
+    turret,
+    0,
+    0,
+    0,
+    0,
+    0,
+    '',
+    0,
+    1,
+    0,
+    0,
+    1,
+    1,
+    'scan',
+    0,
+    look,
+    0,
+    0,
+    0,
+    1
+  ];
+  run('B.reset()');
+  take({ t: [rec(0, 3.1, 0, -3)] });
+  take({ t: [rec(2, -3.1, 1, 3)] });
+  const [x, h, t, l] = run(`local k = B.states(.5)[1]
+    return table.concat({k.x, math.abs(math.sin(k.heading)), k.turret, math.abs(math.sin(k.crew.look))}, "|")`)
+    .split('|')
+    .map(Number);
+  assert.ok(Math.abs(x - 1) < 1e-9 && h < 1e-6 && Math.abs(t - 0.5) < 1e-9 && l < 1e-6, [x, h, t, l].join());
+  assert.equal(
+    run('B.reset() return tostring(B.on) .. #select(2, B.states(1)) .. #select(2, B.hits())'),
+    'false00'
+  );
+}
+
+// 4. Seen by one man: his own side's tank near him, not an enemy's across the field; a hidden one is still sent, to
+// be heard, and is not among those drawn.
+{
+  const tick = start({ armor: 3 });
+  let f;
+  for (let i = 0; i < 30; i++)
+    f = tick({ pl: { now: i * 100, ...(i === 0 && { next: true, id: 'us-s2-m1' }) }, fog: 95 });
+  const seen = side => f.armor.t.filter(r => r[0].startsWith(side)).map(r => r[24]);
+  assert.ok(seen('us').includes(1), 'the one beside him');
+  assert.deepEqual(seen('ge'), [0, 0, 0], 'not across the field');
+  run('B.reset()');
+  take(f.armor);
+  assert.equal(run('local a, b = B.states(1) return #b'), '6');
+  assert.equal(run('local a, b = B.states(1) return #a'), String(f.armor.t.filter(r => r[24]).length));
+}
+console.log(`Battle tanks: records match the world, rounds told once, fog and gore kept (${blood} direct)`);

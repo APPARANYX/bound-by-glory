@@ -48,7 +48,7 @@ function startBattle(options) {
   const impacts = [],
     impact = b.terrain.impact;
   b.terrain.impact = function (x, z, time) {
-    impacts.push([x, z, time]);
+    impacts.push(arguments[3] ? [x, z, time, arguments[3]] : [x, z, time]);
     return impact.apply(this, arguments);
   };
 
@@ -106,10 +106,82 @@ function startBattle(options) {
     const t = Math.max(0, Math.min(1, ((m.x - fx.x) * dx + (m.z - fx.z) * dz) / L));
     return Math.hypot(fx.x + dx * t - m.x, fx.z + dz * t - m.z) < NEAR_MISS;
   }
+  /* The battle's tanks (braid/armor.js; none unless options.armor). His own side's within earshot he knows of;
+     another he sees over the same ground as a man, from farther, being larger. A wreck he has seen stays. */
+  const TANK_SIGHT = 135;
+  let wrecksSeen = null;
+  function knowsTank(m, k) {
+    if (!wrecksSeen || wrecksSeen.who !== m.id) wrecksSeen = { who: m.id, at: new Set() };
+    if (wrecksSeen.at.has(k)) return true;
+    const dx = k.x - m.x,
+      dz = k.z - m.z,
+      d = Math.hypot(dx, dz);
+    if (k.side === m.side && d < FRIEND_HEARD) return true;
+    if (d > TANK_SIGHT) return false;
+    if (d > NEAR_ALL && (dx * Math.sin(m.heading || 0) + dz * Math.cos(m.heading || 0)) / d < FOCUS_COS)
+      return false;
+    if (!b.armor.shows(m, k)) return false;
+    if (k.wreck) wrecksSeen.at.add(k);
+    return true;
+  }
+  /* What the game draws and plays of them: each tank as it stands (tank_battle.lua's order; the last field 0 if he
+     only hears it), what their rounds did since the last tick (each once, with whether he sees where). */
+  let armorTold = 0;
+  function armorFrame(m) {
+    const r3 = v => Math.round(v * 1000) / 1000,
+      A = b.armor,
+      out = {
+        t: A.tanks.map(k => [
+          k.id,
+          k.kind,
+          r3(k.x),
+          r3(k.z),
+          r3(k.heading),
+          r3(k.turret),
+          r3(k.left),
+          r3(k.right),
+          k.cannon,
+          k.strikes,
+          k.wreck ? 1 : 0,
+          k.loss || '',
+          k.destroyedAt || 0,
+          k.throwSide,
+          k.land ? r3(k.land.x) : 0,
+          k.land ? r3(k.land.z) : 0,
+          k.crew.crew,
+          k.crew.exposed ? 1 : 0,
+          k.crew.role,
+          k.crew.down ? 1 : 0,
+          r3(k.crew.look),
+          r3(k.crew.aim),
+          k.crew.shots,
+          k.mg,
+          !m || knowsTank(m, k) ? 1 : 0
+        ])
+      },
+      fresh = A.events.filter(e => e.n > armorTold && e.kind === 'shell');
+    if (A.events.length) armorTold = A.events[A.events.length - 1].n;
+    if (fresh.length)
+      out.e = fresh.map(e => [
+        e.n,
+        e.t,
+        r3(e.x),
+        r3(e.z),
+        e.ammo,
+        r3(e.heading),
+        e.on,
+        !m || Math.hypot(e.x - m.x, e.z - m.z) < NEAR_ALL || sees(m, e.x, e.z, 'stand') ? 1 : 0,
+        r3(e.reach / 15)
+      ]);
+    return out;
+  }
   function seesEffect(m, fx) {
     if (fx.kind === 'shot') {
       const sh = b.bodies[fx.from];
-      if (!sh) return false;
+      if (!sh) {
+        const k = b.armor && b.armor.tanks.find(t => t.id === fx.from);
+        return !!k && (knowsTank(m, k) || (k.side !== m.side && roundNear(fx, m)));
+      }
       if (sh === m || (sh.side === m.side ? knowsQuiet(m, sh) : m.visible.has(sh.idx))) return true;
       return sh.side !== m.side && roundNear(fx, m);
     }
@@ -616,6 +688,7 @@ function startBattle(options) {
       data.objectives = b.objectives.map(o => [o.id, o.x, o.z, o.owner]);
     }
     if (fresh.length) data.joined = fresh;
+    if (b.armor) data.armor = armorFrame(m);
     // The effects for the game's view (input.view: its centre, scale, turn and screen), as the Lab draws them.
     if (input && input.view) {
       const at = measured ? Date.now() : 0;
@@ -776,7 +849,7 @@ function startBattle(options) {
       T = b.terrain,
       size = T.size;
     blobWanted = !!q.blob;
-    if (q.impacts) for (const i of q.impacts) T.impact(i[0], i[1], i[2]);
+    if (q.impacts) for (const i of q.impacts) T.impact(i[0], i[1], i[2], i[3]);
     if (!q.overview && !q.L && q.roof == null && !q.art && !q.water && !q.crops) return '{}';
     if (__host.poll) __host.poll();
     const climate = globalThis.BraidClimate,

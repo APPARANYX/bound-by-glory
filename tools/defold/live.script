@@ -6,6 +6,7 @@ local actors = require "actors"
 local tanks = require "tanks"
 local range = require "tank_range"
 local tank_sound = require "tank_sound"
+local armor = require "tank_battle"
 local ground = require "ground"
 local fxl = require "fx"
 local water = require "water"
@@ -234,7 +235,7 @@ local function men_x()
     return n > 0 and map_zoom() > 1 and sum / n * s.ppm or 512
 end
 
--- The tank range (tank_range.lua): "off" unless ?tanks= or the battle menu's TANKS turns it on; the map view goes to
+-- The tank range (tank_range.lua): "off" unless ?tanks= or the battle menu's RANGE turns it on; the map view goes to
 -- it, and stays on one tank if one is picked. Off, no tank picture is loaded and nothing of it runs.
 local function set_tanks(self, view)
     s.tanks_view = view
@@ -269,6 +270,8 @@ local function reset(self, options)
     for k, v in pairs(options.scenery or {}) do opts.scenery[k] = v end
     -- ?medicSteps=0: atlas.js, which reads the same address, draws the medic's old steps (old-* sheets).
     if not s.flag("medicSteps", true) then opts.scenery.medicSteps = "0" end
+    -- Tanks in the battle (?armor=1 to 3 a side, or the battle menu's TANKS): none unless asked for.
+    opts.armor = s.armor > 0 and s.armor or nil
     opts = json.encode(opts)
     if braid_sim then braid_sim.start(js, opts)
     elseif html5 then
@@ -371,6 +374,8 @@ started = function(self, frame)
     self.range_spot = setup.range
     tanks.reset()
     range.stop()
+    armor.reset()
+    armor.take(frame.armor)
     set_tanks(self, s.tanks_view)
     print("BRAID LIVE", s.scenario, s.seed, #s.roster)
 end
@@ -431,6 +436,7 @@ function init(self)
     tanks.init(go.get_id(), msg.url("#men"), msg.url("#flashes"))
     -- climate.js's and combat-art.js's ?gore=0: no blood.
     tanks.gore = s.flag("gore", true)
+    s.armor = clamp(math.floor(tonumber(s.option("armor")) or 0), 0, 3)
     s.tanks_views, s.tanks_view = range.views(tanks.names()), range.view(tanks.names(), s.option("tanks"))
     s.set_tanks = function(view) set_tanks(self, view) end
     ground.init(go.get_id(), msg.url("#tiles"), msg.url("#tops"), s.mobile)
@@ -772,7 +778,7 @@ local function fx_view()
         x0 = x0, y0 = y0, x1 = x1, y1 = y1, reach = far / px, pack = FX_PACK or nil,
         keepTraces = FX_TRACES and (FX_FADE and 2 or 1) or nil, keepCrowns = FX_BREEZE or nil,
         keepWoods = FX_WOODS and (FX_LITTER and 2 or 1) or nil, keepSame = FX_SAME or nil,
-        turnBeam = BEAM_TURN or nil, grenadeArt = GRENADE_ART or nil}
+        turnBeam = BEAM_TURN or nil, grenadeArt = GRENADE_ART or nil, gore = tanks.gore or nil}
 end
 
 local function tick(self)
@@ -816,6 +822,7 @@ local function advance(self)
     s.dist_before = s.frame.pv and s.frame.pv.dist
     take_frame(self, f)
     s.frame = f
+    armor.take(f.armor)
     local t0 = perf.now()
     fxl.tick(f.fx)
     perf.add("mesh", t0)
@@ -1031,7 +1038,13 @@ end
 local function draw(self, alpha)
     local px, pz, face, heading = camera(alpha)
     local now = s.frame.time + alpha * TICK
+    -- The tanks: the range's, made up, or the battle's own (those he sees, and all of them for the ear).
     local states = range.on and range.states(now, tanks.spec) or nil
+    local heard, bursts, booms = states, nil, nil
+    if armor.on then
+        bursts, booms = armor.hits() -- (taken at the range too: not all at once on leaving it)
+        if states then bursts, booms = nil, nil else states, heard = armor.states(alpha) end
+    end
     local anchor
     local guides
     if px then
@@ -1076,7 +1089,7 @@ local function draw(self, alpha)
     perf.add("men", t0)
     if states then
         t0 = perf.now()
-        tanks.draw(states, now)
+        tanks.draw(states, now, bursts)
         -- Heard from where the battle is (tick): him in the player view, else the screen's centre.
         local L = s.listener
         if s.sound_on and L then
@@ -1086,8 +1099,8 @@ local function draw(self, alpha)
                 s.tanks_heard = true
             end
             local him = px and EARS_ON_HIM
-            local plays, loops = tank_sound.step(states, now, function(id) return tanks.crew(id).phase end, tanks.spec,
-                {x = him and px or L.x, z = him and pz or L.z, alt = him and 1.7 or L.alt, rot = s.camrot})
+            local plays, loops = tank_sound.step(heard, now, function(id) return (tanks.crew(id) or {}).phase or "closed" end, tanks.spec,
+                {x = him and px or L.x, z = him and pz or L.z, alt = him and 1.7 or L.alt, rot = s.camrot}, booms)
             -- (Paused, or in the menu, the battle's clock stands: silence.)
             local still = s.paused or s.menu or s.frame.ended
             if plays then snd.tanks(plays, still and {} or loops) elseif still and not s.tanks_still then snd.tanks({}, {}) end

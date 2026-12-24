@@ -1,6 +1,6 @@
--- The tank range (?tanks=1, or TANKS in the battle menu): BRAID's battle has no tanks, so this stands the six of
--- them on open ground and gives them the states a simulation would (tanks.lua), to see and check what is drawn.
--- They are pictures: nobody in the battle sees, hits or walks round them, and nothing here is told to it.
+-- The tank range (?tanks=1, or RANGE in the battle menu): the six tanks on open ground, given made-up states
+-- (tanks.lua), to see and check what is drawn. The battle's own tanks are another thing (tank_battle.lua, ?armor=1).
+-- These are pictures: nobody in the battle sees, hits or walks round them, and nothing here is told to it.
 --
 -- By itself (each tank a little after the last): buttoned up, up and scanning, binoculars, the roof gun with
 -- bursts, take cover from it, a rise broken off, up again, binoculars, hit there; the tank blows up, and stands anew

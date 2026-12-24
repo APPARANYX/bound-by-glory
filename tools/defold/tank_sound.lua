@@ -47,15 +47,17 @@ local TURNING = .25 -- m/s between the tracks: a turn under load
 local LEVEL = {engine = {.42, 260}, roll = {.34, 160}, clank = {.21, 95}, hatch = {.6, 40}, cannon = {1.3, 1500},
     strike = {1, 300}, burst = {1.1, 1000}, death = {1.4, 1500}, roof = {.32, 145}}
 
-local was, last, next_clank
+local was, last, next_clank, waiting
 
-function M.reset() was, last, next_clank = {}, nil, 0 end
+function M.reset() was, last, next_clank, waiting = {}, nil, 0, {} end
 M.reset()
 
 -- list: the tanks' states; phase(id): its commander's (tank_crew.lua); spec(kind): tanks.json's; ear: x, z, alt
 -- (metres) and rot (the view's turn). What to start now ({clip, gain, pan, rate, delay, low-pass, s skipped}) and what runs on
 -- ({key, clip, gain, pan, rate, low-pass}); nil between two looks.
-function M.step(list, now, phase, spec, ear)
+-- hits: the battle's shells gone off since the last call (tank_battle.lua): {x, z, kind, on, n}.
+function M.step(list, now, phase, spec, ear, hits)
+    for _, h in ipairs(hits or {}) do waiting[#waiting + 1] = h end
     if last and now >= last and now - last < STEP then return nil end
     local dt = last and now - last or 0
     if dt < 0 or dt > 2 then was, dt, next_clank = {}, 0, 0 end -- another battle, or long silent: nothing is made up for
@@ -100,18 +102,21 @@ function M.step(list, now, phase, spec, ear)
                 elseif p == "closed" then once("hatch", CLOSE, i, st.x, st.z) end
             end
             if (st.cannon or 0) > e.cannon and not st.wreck then once("cannon", CANNON[t.class], st.cannon, st.x, st.z) end
-            if (st.strikes or 0) > e.strikes then once("strike", STRIKE, st.strikes + i, st.x, st.z) end
+            if (st.strikes or 0) > e.strikes and not st.mg then once("strike", STRIKE, st.strikes + i, st.x, st.z) end
             -- What it fired goes off: high explosive booms, solid shot cracks on what it meets, smoke only pops open.
             if burst.n > e.bursts and burst.ammo ~= "smoke" then
                 if burst.ammo == "ap" then once("strike", STRIKE, burst.n + i, burst.x, burst.z)
                 else once("burst", BURST, burst.n + i, burst.x, burst.z) end
             end
             if st.wreck and not e.wreck then once("death", DEATH, i, st.x, st.z) end
-            if p == "gun" and st.crew.shots > e.shots then once("roof", ROOF[t.side], st.crew.shots, st.x, st.z) end
+            -- (In the battle every machine gun round counts, the gun beside the main one's too: st.mg.)
+            if st.mg then
+                if st.mg > e.mg then once("roof", ROOF[t.side], st.mg, st.x, st.z) end
+            elseif p == "gun" and st.crew.shots > e.shots then once("roof", ROOF[t.side], st.crew.shots, st.x, st.z) end
         end
         e = e or {speed = 0}
         e.left, e.right, e.phase, e.cannon, e.strikes = st.left, st.right, p, st.cannon or 0, st.strikes or 0
-        e.bursts, e.wreck, e.shots = burst.n, st.wreck, st.crew.shots or 0
+        e.bursts, e.wreck, e.shots, e.mg = burst.n, st.wreck, st.crew.shots or 0, st.mg or 0
         was[st.id] = e
         if not st.wreck then
             local work = math.min(1, e.speed / FULL)
@@ -130,6 +135,12 @@ function M.step(list, now, phase, spec, ear)
             runs("roll", ROLL, "roll", work, .85 + .25 * work)
         end
     end
+    -- Solid shot rings on armor and cracks on a wall; into the earth it only thuds, unheard among the rest.
+    for _, h in ipairs(waiting) do
+        if h.kind == "he" then once("burst", BURST, h.n, h.x, h.z)
+        elseif h.kind == "ap" and (h.on == "armor" or h.on == "solid") then once("strike", STRIKE, h.n, h.x, h.z) end
+    end
+    waiting = {}
     for id in pairs(was) do if not seen[id] then was[id] = nil end end
     return plays, loops
 end

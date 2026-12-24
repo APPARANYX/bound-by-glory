@@ -20,6 +20,32 @@ local function burst(out, key, anim, age, x, y, a, size, life)
     end
     put(out,key,anim,f,x,y,a,width,math.min(1,1.95*(1-t)),9.6)
 end
+-- The battle's shells (tank_battle.lua): where each went off, kept apart from who fired it, the newest ROUNDS of them.
+-- pool: {hits = {}, slot}; e: {at, x, z, kind, a, on}. Smoke is the battle's own cloud (fx.js), not drawn here.
+local ROUNDS = 16
+function M.add(pool, e)
+    pool.slot = (pool.slot or 0) % ROUNDS + 1
+    pool.hits[pool.slot] = e
+end
+function M.rounds(out, pool, now)
+    for i = 1, ROUNDS do
+        local hit = pool.hits[i]
+        if hit then
+            local age, id = now - hit.at, "hit" .. i
+            if age >= 12 or age < -1 then pool.hits[i] = nil
+            elseif hit.kind == "ap" then
+                -- Sparks off steel, brick and stone; from the ground, earth.
+                if hit.on == "ground" or hit.on == "man" then burst(out, id, "frag", age, hit.x, hit.z, hit.a, 1.6, .4)
+                else burst(out, id, "ap", age, hit.x, hit.z, hit.a, 3.2, .36) end
+            else
+                burst(out, id, "he", age, hit.x, hit.z, hit.a, 7 * (hit.size or 1), .86)
+                if hit.on == "ground" or hit.on == "man" then
+                    put(out, id .. "hole", "crater", 0, hit.x, hit.z, hit.a, 3 * (hit.size or 1), math.min(.96, 12 - age), .2)
+                end
+            end
+        end
+    end
+end
 -- Keep several slow smoke rounds per shooter. Never replay old counts on initial observation.
 function M.step(e, st, now)
     local b=st.burst
@@ -34,7 +60,7 @@ function M.step(e, st, now)
     if not st.wreck then e.dead=nil
     elseif not e.dead then
         e.dead={at=st.destroyedAt or (e.alive and now or now-60),x=st.x,z=st.z,
-            hull=-st.heading,gun=-st.turret,mode=st.loss or "burn",side=st.throwSide or 1}
+            hull=-st.heading,gun=-st.turret,mode=st.loss or "burn",side=st.throwSide or 1,land=st.land}
     end
     e.alive=not st.wreck
 end
@@ -75,8 +101,11 @@ function M.draw(out,e,st,t,m,now)
     local u=toss and math.min(1,age/1.12) or 0
     local h=4*u*(1-u)
     local a=d.gun+d.side*u*5.3
-    local tx=x+d.side*length*.93*u
-    local ty=y+length*.43*u
+    -- Where the battle put it down, if it says.
+    local lx,ly=d.side*length*.93,length*.43
+    if d.land then lx,ly=d.land.x-d.x,d.land.z-d.z end
+    local tx=x+lx*u
+    local ty=y+ly*u
     local span=length*m.turret.span*(t.turret.size[2]+t.barrel.size[2]-4)/t.hull.size[2]
     if toss then
         put(out,"shade","scorch",0,tx,ty,a,span*(.78+.25*h),.64-.32*h,2.5)

@@ -52,7 +52,7 @@
   /* Oriented rectangles: concrete walls, hedgerows, building walls, window
      sills and floors. (x, z) is the centre, hw/hd the half length/thickness
      along/across the axis at angle `a`. */
-  var SOLID_RECT = { cwall: 1, hedgerow: 1, bwall: 1, sill: 1 };
+  var SOLID_RECT = { cwall: 1, hedgerow: 1, bwall: 1, sill: 1, hull: 1, log: 1 };
   function isRect(f) {
     return f.hw != null;
   }
@@ -322,9 +322,31 @@
     function cellOf(v) {
       return Math.max(0, Math.min(GRID - 1, Math.floor(v / CELL)));
     }
+    /* Solids that are not part of the ground: tank hulls (armor.js), moving or wrecked, and felled trunks. Every
+       query below sees them beside the features; the art, which paints features, does not. {type: 'hull', hw along
+       the length, hd, a, h, off: left out of the queries for now}. Empty unless the battle has tanks. */
+    var solids = [];
+    function withSolids(list, x0, z0, x1, z1) {
+      var out = null;
+      for (var k = 0; k < solids.length; k++) {
+        var f = solids[k],
+          r = f.reach;
+        if (f.off || f.x + r < x0 || f.x - r > x1 || f.z + r < z0 || f.z - r > z1) continue;
+        if (!out) out = list.slice();
+        out.push(f);
+      }
+      return out || list;
+    }
+    // Men's planned ways read a grid that is classified once: what stands on it has come or gone here.
+    function resettle(x, z, r) {
+      for (var cz = Math.max(0, Math.floor(z - r)); cz <= Math.min(NAV - 1, Math.ceil(z + r)); cz++)
+        for (var cx = Math.max(0, Math.floor(x - r)); cx <= Math.min(NAV - 1, Math.ceil(x + r)); cx++)
+          navBlocked[cz * NAV + cx] = -1;
+    }
     function near(x, z) {
       if (bucketCount !== features.length) buildBuckets();
-      return buckets[cellOf(z) * GRID + cellOf(x)];
+      var list = buckets[cellOf(z) * GRID + cellOf(x)];
+      return solids.length ? withSolids(list, x - 4, z - 4, x + 4, z + 4) : list;
     }
     /* Unique features within r of a point (cell range, deduplicated). */
     function region(x, z, r) {
@@ -340,7 +362,7 @@
               out.push(bk[i]);
             }
         }
-      return out;
+      return solids.length ? withSolids(out, x - r, z - r, x + r, z + r) : out;
     }
     /* Unique features near a segment: a sample every 5 m, so any point on the
        line is within 2.5 m of a sample and the 4 m skin catches the rest. */
@@ -359,7 +381,15 @@
             out.push(bk[i]);
           }
       }
-      return out;
+      return solids.length
+        ? withSolids(
+            out,
+            Math.min(ax, bx) - 4,
+            Math.min(az, bz) - 4,
+            Math.max(ax, bx) + 4,
+            Math.max(az, bz) + 4
+          )
+        : out;
     }
 
     var buildingCache = null,
@@ -589,6 +619,47 @@
         if (segmentHitsCircle(ax, az, bx, bz, f.x, f.z, f.r + pad).hit) return true;
       }
       return false;
+    }
+
+    /* The first thing a shell strikes flying from A (height ha) to B (hb): {t along the way, f the feature, x, z},
+       or null. Tank hulls are left to their own armor (armor.js); past holds what it has already gone through. */
+    function firstHit(ax, az, ha, bx, bz, hb, past) {
+      var list = along(ax, az, bx, bz),
+        best = null;
+      for (var k = 0; k < list.length; k++) {
+        var f = list[k],
+          t0,
+          t1;
+        if (f.type === 'hull' || (past && past.indexOf(f) >= 0)) continue;
+        if (isRect(f)) {
+          if (!SOLID_RECT[f.type]) continue;
+          t0 = segRect(ax, az, bx, bz, f, 0);
+          if (t0 < 0) continue;
+          t1 = 1 - Math.max(0, segRect(bx, bz, ax, az, f, 0));
+        } else {
+          if (f.type === 'trench' || f.type === 'foxhole' || f.type === 'crater') continue;
+          var dx = bx - ax,
+            dz = bz - az,
+            A = dx * dx + dz * dz || 1e-9,
+            r = f.r * (f.type === 'hedge' ? 0.82 : 0.9),
+            B = (ax - f.x) * dx + (az - f.z) * dz,
+            D = B * B - A * ((ax - f.x) * (ax - f.x) + (az - f.z) * (az - f.z) - r * r);
+          if (D <= 0) continue;
+          t0 = Math.max(0, (-B - Math.sqrt(D)) / A);
+          t1 = Math.min(1, (-B + Math.sqrt(D)) / A);
+          if (t0 > t1) continue;
+        }
+        // Over it at the near face, it may still drop onto its top.
+        var h0 = ha + (hb - ha) * t0,
+          h1 = ha + (hb - ha) * t1;
+        if (h0 >= f.h) {
+          if (h1 >= f.h) continue;
+          t0 = (f.h - ha) / (hb - ha);
+        }
+        if (!best || t0 < best.t - 1e-9 || (t0 < best.t + 1e-9 && f._bi < best.f._bi))
+          best = { t: t0, f: f, x: ax + (bx - ax) * t0, z: az + (bz - az) * t0 };
+      }
+      return best;
     }
 
     /* Grid A* on 1 m cells, used only when a wall blocks the straight walk.
@@ -896,7 +967,8 @@
         coverGeometryCache = [];
         coverGeometryCount = features.length;
       }
-      var cached = coverGeometryCache[f._bi];
+      var solid = f._bi == null, // a hull moves: worked out each time
+        cached = solid ? null : coverGeometryCache[f._bi];
       if (cached) return cached;
       if (!isRect(f) || !SOLID_RECT[f.type]) return null;
       var step = f.type === 'hedgerow' ? 3.2 : 2.6,
@@ -938,7 +1010,7 @@
         house: house,
         bonus: f.type === 'sill' ? 0.3 : f.type === 'cwall' ? 0.28 : f.type === 'bwall' ? 0.24 : 0.12
       };
-      coverGeometryCache[f._bi] = cached;
+      if (!solid) coverGeometryCache[f._bi] = cached;
       return cached;
     }
 
@@ -1032,6 +1104,11 @@
         var f = __lc[k];
         if (isRect(f)) {
           if (!SOLID_RECT[f.type] || rectDist(body.x, body.z, f) > radius + 2) continue;
+          // Behind a tank that faces the threat (or shows it its tail): across its end, not beside it.
+          if (f.end) {
+            var te = toLocal(f, tx, tz);
+            if (Math.abs(te.x) * f.hd > Math.abs(te.z) * f.hw) f = f.end;
+          }
           var tl = toLocal(f, tx, tz),
             geometry = coverGeometry(f),
             /* windowPosts off: a house wall is cover from the room side
@@ -1324,23 +1401,27 @@
       }
     }
     const sections = new Set(['bwall', 'sill', 'cwall', 'hedgerow', 'wall', 'hedge']);
-    function impact(x, z, time) {
+    /* mode (armor.js's shells; none: a grenade's burst): 'shell', high explosive that breaks what it strikes in one
+       round and wears what stands beside it; 'ap', solid shot, which wears only the place it struck and leaves
+       roofs, doors and rooms alone unless the wall itself gives. */
+    function impact(x, z, time, mode) {
       if (!opts.destruction || !Number.isFinite(x + z + time)) return;
       const candidates = region(x, z, 12).slice();
-      const owners = new Set();
+      const owners = new Set(),
+        gone = []; // what this impact broke, as it stood
       let changed = false;
       function dirty(f) {
         if (tileSet) tileSet.invalidate(f);
       }
       for (const f of candidates) {
-        if (f.type === 'building' && rectDist(x, z, f) < 3.6) owners.add(f);
+        if (f.type === 'building' && mode !== 'ap' && rectDist(x, z, f) < 3.6) owners.add(f);
         if (!sections.has(f.type)) continue;
         const d = isRect(f) ? rectDist(x, z, f) : Math.max(0, dist(f.x, f.z, x, z) - f.r);
-        if (d > 3.2) continue;
+        if (d > (mode === 'ap' ? 0.3 : 3.2)) continue;
         const kind = f.type;
         const wood = kind === 'hedge' || kind === 'hedgerow' || f.bench || f.skin === 26;
         const fragile = f.bench || kind === 'sill';
-        const step = d < 1.6 ? 2 : 1;
+        const step = mode === 'shell' ? (d < 1.6 ? 4 : 2) : d < 1.6 ? 2 : 1;
 
         let at = f;
         let local = 0;
@@ -1369,6 +1450,7 @@
         };
         addScar(scar);
         if (!broken) continue;
+        gone.push({ type: kind, x: at.x, z: at.z, a: f.a || 0, r: f.r, h: f.h, skin: f.skin });
         dirty(f);
         changed = true;
         const house =
@@ -1436,16 +1518,18 @@
             addScar({ x: door.x, z: door.z, a: b.a, art: 5, size: 2.3, time, broken: true });
           }
         if (b.collapsed) continue;
-        const pos = toLocal(b, x, z);
-        if (!b.holes) b.holes = [];
-        const hx = clamp(pos.x, -b.hw, b.hw),
-          hz = clamp(pos.z, -b.hd, b.hd);
-        let hole = b.holes.find(p => dist(hx, hz, p.x, p.z) < 2.8);
-        if (!hole) {
-          hole = { x: hx, z: hz, level: 0 };
-          b.holes.push(hole);
+        if (mode !== 'ap') {
+          const pos = toLocal(b, x, z);
+          if (!b.holes) b.holes = [];
+          const hx = clamp(pos.x, -b.hw, b.hw),
+            hz = clamp(pos.z, -b.hd, b.hd);
+          let hole = b.holes.find(p => dist(hx, hz, p.x, p.z) < 2.8);
+          if (!hole) {
+            hole = { x: hx, z: hz, level: 0 };
+            b.holes.push(hole);
+          }
+          hole.level = Math.min(4, hole.level + (mode === 'shell' ? 2 : 1));
         }
-        hole.level = Math.min(4, hole.level + 1);
         b.damageVersion = (b.damageVersion || 0) + 1;
         if (b.damageVersion >= (b.ruin ? 3 : Math.max(5, Math.ceil((b.hw * b.hd) / 10)))) {
           b.collapsed = true;
@@ -1479,6 +1563,7 @@
         damage.bursts.push({ x, z, time });
         if (damage.bursts.length > 32) damage.bursts.shift();
       }
+      return gone;
     }
 
     // layer: 'ground' or 'over' (see the art's paintRegion); both if omitted.
@@ -1505,6 +1590,9 @@
       roads: roads,
       onRoad: onRoad,
       features: features,
+      solids: solids,
+      resettle: resettle,
+      firstHit: firstHit,
       featureAt: featureAt,
       buildingAt: buildingAt,
       postAt: postAt,

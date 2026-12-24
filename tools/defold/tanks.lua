@@ -19,9 +19,11 @@ local root, factory_url, flash_url
 local atlases = {} -- a side's texture, once a tank of it is drawn
 local shown = {} -- id -> its commander and its sprites
 local last -- the battle time last drawn
+local pool, pooled = {hits = {}}, {} -- the battle's shells gone off (destruction.lua), and their sprites
 
 -- Over the living men (actors.lua: to .13), under their muzzle flashes (.15) and the tops.
 local Z0, Z_ROOM, Z_MOST = .131, .016, .0016
+local Z_HOLE, Z_BURST = .0705, .1475 -- a shell's hole under the men, its burst over the tanks
 local ORDER = {left = 1, right = 1, hull = 2, barrel = 2.5, turret = 3, hatch = 4, pool = 5, crew = 6, roof = 7, flash = 8, blast = 9, smoke = 8.5, port = .4, starboard = .5, left_dust = .6, right_dust = .7}
 local BLAST_M = {light = .9, medium = 1.5, heavy = 2.1} -- a main gun's flash scale in metres
 -- Its recoil: metres the barrel runs back into the turret, and metres the shot rocks the tank back on its tracks;
@@ -232,6 +234,8 @@ end
 -- Nothing of any tank is kept (a new battle, the tanks turned off).
 function M.reset()
     for id in pairs(shown) do drop(id) end
+    for _, a in pairs(pooled) do go.delete(a.id) end
+    pool, pooled = {hits = {}}, {}
     last = nil
 end
 
@@ -244,7 +248,8 @@ local SHADOW = {left = true, right = true, hull = true, turret = true, barrel = 
 
 -- list: the tanks' states at battle time `now` (s). Time run back (another battle, a replay's jump) starts every
 -- commander anew.
-function M.draw(list, now)
+-- hits: the battle's shells that went off since the last call (tank_battle.lua), drawn whoever fired them.
+function M.draw(list, now, hits)
     if last and now < last then M.reset() end
     local dt = last and now - last or 0
     last = now
@@ -318,6 +323,17 @@ function M.draw(list, now)
         end
     end
     for id in pairs(shown) do if not seen[id] then drop(id) end end
+    for _, e in ipairs(hits or {}) do destruction.add(pool, e) end
+    local parts, used = {}, {}
+    destruction.rounds(parts, pool, now)
+    for _, q in ipairs(parts) do
+        local a = pooled[q.part] or sprite_go(factory_url)
+        pooled[q.part], used[q.part] = a, true
+        place(a, atlas_of("destruction"), q, q.x * s.ppm - 512, q.y * s.ppm - 512, q.layer < 1 and Z_HOLE or Z_BURST)
+        go.set(a.url, "tint", vmath.vector4(1, 1, 1, q.alpha))
+        show(a, true)
+    end
+    for part, a in pairs(pooled) do if not used[part] then show(a, false) end end
 end
 
 -- The tanks' textures and their bytes.
