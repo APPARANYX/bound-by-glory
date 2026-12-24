@@ -68,12 +68,41 @@
         "pv": 0.13
       }
     },
-    "desert": {
-      "totalKB": 66.84,
-      "maxKB": 67.7,
+    "desert^phone": {
+      "totalKB": 58.53,
+      "maxKB": 61.4,
       "parts": {
         "views.men": 5.69,
         "views.camera": 0.41,
+        "fx.x": 48.87,
+        "fx.j": 2.04,
+        "fx.ob": 0.09,
+        "men": 0.54,
+        "line": 0.23,
+        "pv": 0.13,
+        "fx.ft": 0.08,
+        "fx.w": 0.1
+      }
+    },
+    "desert~rain": {
+      "totalKB": 7.45,
+      "maxKB": 8.2,
+      "parts": {
+        "views.men": 5.69,
+        "views.camera": 0.41,
+        "fx.ob": 0.09,
+        "men": 0.54,
+        "line": 0.23,
+        "pv": 0.13
+      }
+    },
+    "desert": {
+      "totalKB": 239.93,
+      "maxKB": 241.1,
+      "parts": {
+        "views.men": 5.69,
+        "views.camera": 0.41,
+        "fx.x": 173.1,
         "fx.j": 59.39,
         "fx.ob": 0.09,
         "men": 0.54,
