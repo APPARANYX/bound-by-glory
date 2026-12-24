@@ -24,26 +24,7 @@
     'vehicles/tank-cannon-01.mp3',
     'vehicles/tank-cannon-02.mp3',
     'vehicles/tank-impact-01.mp3',
-    'vehicles/tank-impact-02.mp3',
-    'footsteps/mud/walk-01.mp3',
-    'footsteps/mud/walk-02.mp3',
-    'footsteps/mud/run-01.mp3',
-    'footsteps/sand/walk-01.mp3',
-    'footsteps/sand/walk-02.mp3',
-    'footsteps/snow/walk-01.mp3',
-    'footsteps/snow/walk-02.mp3',
-    'foley/stance-down-01.mp3',
-    'foley/stance-down-02.mp3',
-    'foley/stance-up-01.mp3',
-    'foley/prone-drop-01.mp3',
-    'foley/prone-drop-02.mp3',
-    'foley/crawl-01.mp3',
-    'foley/crawl-02.mp3',
-    'foley/gear-rattle-01.mp3',
-    'foley/gear-rattle-02.mp3',
-    'foley/gear-rattle-03.mp3',
-    'foley/buckle-01.mp3',
-    'foley/buckle-02.mp3'
+    'vehicles/tank-impact-02.mp3'
   ];
   function create(opts) {
     var scene = opts.scene,
