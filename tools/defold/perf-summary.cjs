@@ -129,6 +129,13 @@ function parse(text, { skip = 0 } = {}) {
   return out;
 }
 
+// Why a run cannot be judged, or null: too few windows, or a figure no window carried.
+function blind(r, minWindows = 5) {
+  if (r.windows < minWindows) return `${r.windows} PERF windows, ${minWindows} needed`;
+  if (r.missing.length) return `not found on any PERF line: ${r.missing.join(', ')}`;
+  return null;
+}
+
 function markdown(r) {
   const f = x => (x == null ? '-' : Number.isInteger(x) ? String(x) : x.toFixed(1));
   const rows = [
@@ -162,7 +169,7 @@ function markdown(r) {
   return out.join('\n');
 }
 
-module.exports = { parse, markdown, FIELDS };
+module.exports = { parse, markdown, blind, FIELDS };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
