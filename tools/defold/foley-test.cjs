@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { createBattle } = require('../../braid/world.js');
-const { groundAt, foleyLevel } = require('../../braid/audio.js');
+const { groundAt, foleyLevel, foleyTrim } = require('../../braid/audio.js');
 const read = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
@@ -49,6 +49,14 @@ assert.ok(
 );
 assert.ok(dB(10) < -15 && dB(10) > -16.5, 'a man 10 m off: ' + dB(10).toFixed(1) + ' dB');
 assert.ok(foleyLevel(30) === 0 && foleyLevel(26) > 0, 'faded out at 30 m');
+
+// The game build's own clips are named local/<clip> (sound.js) until the site's manifest has them. The
+// mastered takes' lead-in and gain must still be found for that name, or a step lands late and quiet.
+assert.deepEqual(foleyTrim('footsteps/dirt/walk-03.mp3'), [0.22, 1]);
+assert.deepEqual(foleyTrim('local/footsteps/dirt/walk-03.mp3'), [0.22, 1]);
+assert.deepEqual(foleyTrim('local/footsteps/metal/walk-02.mp3'), [0, 2]);
+assert.deepEqual(foleyTrim('local/footsteps/mud/walk-02.mp3'), [0.4, 1]);
+assert.equal(foleyTrim('local/footsteps/sand/walk-01.mp3'), null);
 
 // A Web Audio that notes each start (clip, when, gain).
 function webAudio() {

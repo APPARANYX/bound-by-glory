@@ -132,6 +132,17 @@
     var d = Math.hypot(h, EAR);
     return OWN * Math.min(1, EAR / d) * Math.max(0, Math.min(1, (FOLEY_REACH - h) / 5));
   }
+  /* Measured on the mastered takes (first takes, never re-rolled): the near silence one starts with (s), skipped so
+     the step lands with the foot; and how much louder a quiet take plays, to match its set. A game build's own
+     manifest may name the same clip with a local/ prefix (sound.js: where the site's manifest has none). */
+  var TRIM = {
+    'footsteps/dirt/walk-03.mp3': [0.22, 1],
+    'footsteps/metal/walk-02.mp3': [0, 2],
+    'footsteps/mud/walk-02.mp3': [0.4, 1]
+  };
+  function foleyTrim(path) {
+    return (path && (TRIM[path] || TRIM[path.replace(/^local\//, '')])) || null;
+  }
   function create(opts) {
     opts = opts || {};
     var base = opts.base || defaultBase(),
@@ -545,15 +556,8 @@
        would), spread over the time since then so they keep their beat; his cloth when his stance changed;
        and, on a step, gear rattle and buckles at random, more often the faster he moves. Nothing when he
        is out of earshot (30 m), and never more than budget.n plays a look, leaving room for the guns. */
-    /* Measured on the mastered takes (first takes, never re-rolled): the near silence one starts with (s), skipped so
-       the step lands with the foot; and how much louder a quiet take plays, to match its set. */
-    var TRIM = {
-      'footsteps/dirt/walk-03.mp3': [0.22, 1],
-      'footsteps/metal/walk-02.mp3': [0, 2],
-      'footsteps/mud/walk-02.mp3': [0.4, 1]
-    };
     function fplay(path, g, src, L, o) {
-      var t = path && TRIM[path];
+      var t = foleyTrim(path);
       if (t) {
         o.skip = t[0];
         g *= t[1];
@@ -770,5 +774,5 @@
     };
   }
 
-  return { create: create, WEAPON: WEAPON, groundAt: groundAt, foleyLevel: foleyLevel };
+  return { create: create, WEAPON: WEAPON, groundAt: groundAt, foleyLevel: foleyLevel, foleyTrim: foleyTrim };
 });
