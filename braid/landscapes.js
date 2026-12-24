@@ -497,7 +497,83 @@
      earth bank with a hedge on it, 3.4 m through. A tank's way out of a field is its one gate or the lane up the
      middle, sunk between two banks. A man has more: gaps he can squeeze through, and slots cut down to the bank to
      fire over. The north half is the south half turned round, so neither side has the better ground. */
-  function bocage(seed) {
+  /* The lane's pieces (terrain-art.js lanes: normandy-lanes.webp, LANE_M of the map a side, the lane running up the
+     picture). road: how far right of the middle of the picture the road comes in and goes out. banks: each side's
+     bank as [forward, right, half thickness] from the road there, forward from the piece's middle. mouth: a gate
+     into the field on its left. */
+  const LANE_M = 19.486, // from one piece to the next
+    LANE_LAP = 512 / 480, // and its picture so much longer, to fade into the next
+    LANE_BENDS = [
+      [-9.75, -6.0, 3.8, 1.7, 1.7],
+      [-4.87, -5.5, 3.6, 1.6, 1.7],
+      [0, -7.9, 2.8, 0.9, 1.7],
+      [4.87, -7.6, 3.1, 1.2, 1.7],
+      [9.75, -6.4, 4.8, 1.7, 1.7]
+    ];
+  function lanePieces(random, range, MID, from) {
+    const S = 512 / (LANE_M * LANE_LAP),
+      kinds = [];
+    // Each field along it has a gate on it; by the bank between two fields the lane runs straight.
+    for (let half = 0; half < 2; half++) {
+      const set = ['left', 'right', random() < 0.65 ? 'bend' : 'straight'];
+      for (let i = 2; i > 0; i--) {
+        const j = Math.floor(random() * (i + 1));
+        [set[i], set[j]] = [set[j], set[i]];
+      }
+      kinds.push(...set);
+      if (!half) kinds.push('straight');
+    }
+    return kinds.map((kind, i) => {
+      const z = from + (i + 0.5) * LANE_M,
+        gate = kind === 'left' || kind === 'right',
+        // The picture's turn, clockwise quarters: a gate's has its road across, its mouth down.
+        turn = gate ? (kind === 'left' ? 1 : 3) : random() < 0.5 ? 2 : 0,
+        road = gate ? 90 : kind === 'bend' ? 7.5 : 0.5,
+        side = kind === 'right' ? -1 : 1,
+        flip = turn === 2 ? -1 : 1,
+        banks = [];
+      const run = (z0, x0, z1, x1, hd) =>
+        banks.push({ x0: MID + x0, z0: z + z0, x1: MID + x1, z1: z + z1, hd, cut: false });
+      if (gate) {
+        run(-LANE_M / 2, side * 5.2, LANE_M / 2, side * 5.2, 1.3);
+        for (const e of [-1, 1]) run(e * 4.4, -side * 5.6, (e * LANE_M) / 2, -side * 5.6, 1.7);
+      } else if (kind === 'bend') {
+        for (let k = 1; k < LANE_BENDS.length; k++) {
+          const a = LANE_BENDS[k - 1],
+            b = LANE_BENDS[k];
+          for (const [c, h] of [
+            [1, 3],
+            [2, 4]
+          ])
+            run(flip * a[0], flip * a[c], flip * b[0], flip * b[c], Math.min(a[h], b[h]));
+        }
+      } else
+        for (const e of [-1, 1]) {
+          // Now and then men can get through it, or fire over it.
+          const way = random(),
+            u = range(-3, 3),
+            half = LANE_M / 2;
+          if (way < 0.35) {
+            run(-half, e * 6.1, u - 1.5, e * 6.1, 1.7);
+            run(u + 1.5, e * 6.1, half, e * 6.1, 1.7);
+          } else if (way < 0.7) {
+            run(-half, e * 6.1, u - 1.2, e * 6.1, 1.7);
+            run(u - 1.2, e * 6.1, u + 1.2, e * 6.1, 0);
+            run(u + 1.2, e * 6.1, half, e * 6.1, 1.7);
+          } else run(-half, e * 6.1, half, e * 6.1, 1.7);
+        }
+      return {
+        art: gate ? 'gate' : kind,
+        x: MID + ((kind === 'right' ? 1 : -1) * flip * road) / S,
+        z,
+        turn,
+        size: LANE_M * LANE_LAP,
+        gate: gate ? side : 0,
+        banks
+      };
+    });
+  }
+  function bocage(seed, { sunkenLanes = true } = {}) {
     let state = (seed ^ 0x3c6ef35f) >>> 0;
     const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296,
       range = (a, b) => a + (b - a) * random();
@@ -509,13 +585,19 @@
       HD = 1.7,
       features = [];
     // Each thing and its twin across the middle of the map.
-    function put(f) {
-      features.push(f, { ...f, x: SIZE - f.x, z: SIZE - f.z });
+    // lane: the number of the lane's piece it is drawn from (lanes), its twin's the next.
+    function put(f, lane = null) {
+      const twin = { ...f, x: SIZE - f.x, z: SIZE - f.z };
+      if (lane != null) {
+        f.lane = lane;
+        twin.lane = lane + 1;
+      }
+      features.push(f, twin);
     }
     // A bank from u0 to u1 along x (or, `up`, along z) at v, with gates at the places given.
-    function bank(up, v, u0, u1, gates) {
+    function bank(up, v, u0, u1, gates, dry) {
       const piece = (a, b, low) => {
-        if (b - a < 0.6) return;
+        if (dry || b - a < 0.6) return;
         const u = (a + b) / 2;
         put({
           type: 'hedgerow',
@@ -567,8 +649,34 @@
       const z0 = rows[r] + HD,
         z1 = rows[r + 1] - HD;
       for (const x of xs) bank(true, x, z0, z1, random() < 0.5 ? [range(z0 + 12, z1 - 12)] : []);
-      for (const x of [MID - LANE - HD, MID + LANE + HD]) bank(true, x, z0, z1, [range(z0 + 14, z1 - 14)]);
+      for (const x of [MID - LANE - HD, MID + LANE + HD])
+        bank(true, x, z0, z1, [range(z0 + 14, z1 - 14)], sunkenLanes);
     });
+    // The lane itself, cut out by its pictures, and its twin.
+    const lanes = [];
+    if (sunkenLanes)
+      for (const { banks, ...p } of lanePieces(random, range, MID, rows[0] - HD)) {
+        const k = lanes.length;
+        lanes.push(p, { ...p, x: SIZE - p.x, z: SIZE - p.z, turn: (p.turn + 2) % 4 });
+        for (const b of banks) {
+          const dx = b.x1 - b.x0,
+            dz = b.z1 - b.z0,
+            low = !b.hd;
+          put(
+            {
+              type: 'hedgerow',
+              x: (b.x0 + b.x1) / 2,
+              z: (b.z0 + b.z1) / 2,
+              hw: Math.hypot(dx, dz) / 2,
+              hd: low ? 1.1 : b.hd,
+              a: Math.atan2(Math.abs(dz), Math.sign(dz) * dx),
+              h: low ? 1.1 : 2.2,
+              bank: true
+            },
+            low ? null : k
+          );
+        }
+      }
     // The fields the objectives stand in, open to the road along the middle.
     for (const x of [62, 186]) {
       bank(true, x, rows[2] + HD, MID - 5, []);
@@ -627,7 +735,8 @@
             [MID, 0],
             [MID, SIZE]
           ],
-          w: 5
+          w: 5,
+          lanes: lanes.length ? lanes : undefined
         },
         {
           pts: [
@@ -637,12 +746,23 @@
           w: 5
         }
       ],
+      // Machine guns in the far corners of the fields the objectives stand in, each side's under its own bank.
+      nests: [71, 177, 323, 429].flatMap(x => {
+        const z = SIZE - rows[2] - HD - 7.5,
+          mid = x < MID ? 124 : 376,
+          a = Math.atan2(mid - x, rows[2] + 14 - z);
+        return [
+          { x, z, a, side: 1 },
+          { x: SIZE - x, z: SIZE - z, a: a > 0 ? a - Math.PI : a + Math.PI, side: 0 }
+        ];
+      }),
       spawn: { usZ: 54, geZ: 446, hqUsZ: 24, hqGeZ: 476, spacing: 100 },
       objectives: [120, 250, 380].map((x, i) => ({ id: 'ABC'[i], x, z: MID, r: 30 }))
     };
   }
-  return function landscape(kind, seed = 7) {
-    if (kind === 'bocage') return bocage(seed);
+  // options: sunkenLanes (bocage; false: the lane between two straight banks, as it was).
+  return function landscape(kind, seed = 7, options) {
+    if (kind === 'bocage') return bocage(seed, options);
     if (kind === 'urban-village') return settlement(kind, seed, 3, 3);
     if (kind === 'urban-town') return settlement(kind, seed, 5, 4);
     if (kind === 'metropolitan') return settlement(kind, seed, 6, 5);

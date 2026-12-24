@@ -25,6 +25,10 @@ const WIDTH = 1024, // a side's picture
 // From a picture's pivot to its centre.
 const off = ([, , w, h], [px, py], k = 1) => [(w / 2 - px) * k, (py - h / 2) * k];
 
+/* The hedgerow kit (bocage.webp, bocage.json): a machine gun's nest and the gun itself, each side's, and the steel
+   prongs on the American tanks' noses, all 80 px a metre. */
+const kitPart = ({ rect, pivot }) => ({ centre: off(rect, pivot), size: rect.slice(2) });
+
 // The packs' own numbers, y down, to the game's.
 function measure(armor, commander) {
   const names = Object.keys(commander.mounts);
@@ -164,7 +168,18 @@ async function pack(write, scale = 0.5) {
     C = commander.crewCell,
     H = commander.hatchCell,
     P = commander.pool.cell;
-  const [hatches, pool] = await Promise.all([picture('hatches'), picture('pool')]);
+  const [hatches, pool, kit] = await Promise.all([picture('hatches'), picture('pool'), picture('bocage')]);
+  const bocage = json('bocage.json'),
+    nests = {};
+  for (const side of Object.values(SIDES))
+    nests[side] = { nest: kitPart(bocage.nest[side]), gun: kitPart(bocage.gun[side]) };
+  for (const [name, p] of Object.entries(bocage.prongs)) {
+    const { centre, size } = kitPart(p);
+    tanks.find(t => t.name === name).prongs = {
+      centre: [centre[0] + p.offset[0], centre[1] - p.offset[1]],
+      size
+    };
+  }
   const sheets = {},
     fx = cannonArt();
   for (const [from, side] of Object.entries(SIDES)) {
@@ -175,6 +190,7 @@ async function pack(write, scale = 0.5) {
     ]);
     // Each animation: its picture and its frames' rects in it.
     const anims = { ...fx };
+    for (const p of ['nest', 'gun']) anims[p] = { image: kit, rects: [bocage[p][side].rect] };
     const grid = (image, cell, row, count) => ({
       image,
       rects: Array.from({ length: count }, (_, i) => [i * cell, row * cell, cell, cell])
@@ -190,6 +206,7 @@ async function pack(write, scale = 0.5) {
         q.turret
       );
       for (const p of ['barrel', 'turret']) anims[name + ' ' + p] = { image: parts, rects: [cut[p]] };
+      if (bocage.prongs[name]) anims[name + ' prongs'] = { image: kit, rects: [bocage.prongs[name].rect] };
       if (m.roof) anims[name + ' roof'] = { image: parts, rects: [q.roof.rect] };
       anims[name + ' hatch'] = grid(hatches, H, m.hatchRow, commander.open.frames.length);
     }
@@ -254,6 +271,7 @@ async function pack(write, scale = 0.5) {
   const data = {
     destruction,
     sheets,
+    nests,
     tanks,
     clips,
     hatch: { count: commander.open.frames.length, fps: commander.open.fps },

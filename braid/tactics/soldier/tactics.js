@@ -2324,6 +2324,42 @@
           rt.face(i, p.x + 20 * Math.sin(p.heading), p.z + 20 * Math.cos(p.heading));
         }
       }
+    },
+    {
+      /* A machine gun in a nest near the ground his squad is sent to, that covers it or the enemy he knows of, with a
+         place free (the world's adapter.gunFor, nests.js; only in a battle with tanks): he goes and takes it, and stays
+         by it while it is of use there. What he fires at is tactics/post's. */
+      id: 'man-gun',
+      min: 2,
+      when: function (c) {
+        var A = c.rt.adapter,
+          tk = c.task;
+        c._gun =
+          A.gunFor &&
+          tk &&
+          c.role !== ROLE.medic &&
+          !c.wounded &&
+          // Behind the bags with it he bears more than he would in the open.
+          c.stress < (c.rt.actionName[c.i] === 'man-gun' ? 0.95 : 0.8)
+            ? A.gunFor(c.rt.ext[c.i], tk.x, tk.z, c.contact ? c.threat : null)
+            : null;
+        return !!c._gun;
+      },
+      score: function (c) {
+        return c._gun.seated ? 1.24 : c.contact ? 1.16 : 1;
+      },
+      why: function (c) {
+        return c._gun.seated ? c._gun.role : 'go-to-' + c._gun.role;
+      },
+      run: function (c) {
+        var rt = c.rt,
+          i = c.i,
+          g = c._gun;
+        rt.i.desiredStance[i] = g.seated ? 1 : 0;
+        if (g.seated) rt.hold(i);
+        else if (dist(c.x, c.z, g.x, g.z) > 0.8) moveTo(c, g.x, g.z, c.contact ? 'dash' : 'walk');
+        else rt.hold(i);
+      }
     }
   ];
 

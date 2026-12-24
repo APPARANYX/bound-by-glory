@@ -1,0 +1,74 @@
+{
+  "status": "PROVISIONAL. Thresholds are Kit's pre-stated predictions for fix option 1 (#905 8047236654), converted to rules. Sol's acceptance criteria replace or confirm them when they land; where they differ, say so on #905 and do not pick one silently.",
+  "rules": [
+    {
+      "name": "the census can see the generals: no sample without a brief",
+      "metric": "blind",
+      "max": 0,
+      "why": "intention off has no plan, so every stall rule would pass on nothing"
+    },
+    {
+      "name": "coverage: at least half the baseline's axis windows are still measured",
+      "metric": "windows",
+      "minRatio": 0.5,
+      "why": "a run that ends early or loses its orders measures nothing"
+    },
+    {
+      "name": "main-effort long stalls: 5 or fewer (respawn off, baseline 11)",
+      "metric": "mainLongStalls",
+      "respawn": "off",
+      "max": 5,
+      "why": "Kit's prediction: from 11 to 5 or fewer"
+    },
+    {
+      "name": "main-effort long stalls: 5 or fewer (respawn on, baseline 14)",
+      "metric": "mainLongStalls",
+      "respawn": "on",
+      "max": 5,
+      "why": "Kit's prediction: from 14 to 5 or fewer"
+    },
+    {
+      "name": "men lost in long stalls drop by about a third",
+      "metric": "lostInLong",
+      "maxRatio": 0.67,
+      "why": "Kit's prediction: about a third fewer"
+    },
+    {
+      "name": "objective changes rise",
+      "metric": "focusChanges",
+      "minRatio": 1.0001,
+      "why": "Kit's prediction: objective changes rise"
+    },
+    {
+      "name": "reinforcing a stalled main effort: 5 or fewer (respawn on, baseline 14)",
+      "metric": "reinforceFailure",
+      "respawn": "on",
+      "max": 5,
+      "why": "Kit's prediction for fix option 3 (reinforce success, not failure)"
+    },
+    {
+      "name": "no dithering: A to B to A inside 90 s stays within 2 of the baseline",
+      "metric": "flipFlops",
+      "maxAdd": 2,
+      "why": "Kit's stated risk for option 1: dithering between A and B"
+    },
+    {
+      "name": "objectives still get taken: captures within 10% of the baseline",
+      "metric": "captures",
+      "minRatio": 0.9,
+      "why": "no-harm bar; the census' own outcome measure"
+    },
+    {
+      "name": "shift-weight does not fall: squads taken off a stalled main effort for another assault",
+      "metric": "shifts",
+      "minRatio": 1,
+      "why": "direction only; Sol's numeric bar pending"
+    },
+    {
+      "name": "reinforcing a gaining axis does not fall",
+      "metric": "gainingReinforced",
+      "minRatio": 1,
+      "why": "direction only; Sol's numeric bar pending"
+    }
+  ]
+}

@@ -10,6 +10,7 @@ const { pack } = require('./tank-pack.cjs');
 const read = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
 const art = path.join(__dirname, '../../braid/sprites/tanks');
 const armor = JSON.parse(fs.readFileSync(path.join(art, 'armor.json'), 'utf8'));
+const bocage = JSON.parse(fs.readFileSync(path.join(art, 'bocage.json'), 'utf8'));
 const commander = JSON.parse(fs.readFileSync(path.join(art, 'commander.json'), 'utf8'));
 
 const literal = v =>
@@ -115,7 +116,22 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
     const cells = Object.values(sheet.frames).flat();
     const tanks = data.tanks.filter(t => t.side === side);
     const roofs = tanks.filter(t => t.roof).length;
-    assert.equal(cells.length, tanks.length * (16 + 3 + 6) + roofs + 8 + 8 + 6 + 8 + 4 + 6 + 8 + 16 + 3);
+    assert.equal(
+      cells.length,
+      tanks.length * (16 + 3 + 6) +
+        roofs +
+        8 +
+        8 +
+        6 +
+        8 +
+        4 +
+        6 +
+        8 +
+        16 +
+        3 +
+        2 +
+        tanks.filter(t => t.prongs).length
+    );
     for (const [i, [x, y, w, h]] of cells.entries()) {
       assert.ok(x >= 2 && y >= 2 && x + w + 2 <= sheet.width && y + h + 2 <= sheet.height, 'in the picture');
       for (const [a, b, c, d] of cells.slice(i + 1))
@@ -218,6 +234,11 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
       for (const p of ['left', 'right'])
         at(p, mat.move(H, ...q[p].offset), q[p].pivot, ...q[p].frames[0].slice(2));
       at('hull', H, q.hull.pivot, ...q.hull.rect.slice(2));
+      assert.equal('prongs' in got, t.side === 'us', 'prongs on the American tanks');
+      if (t.prongs) {
+        const p = bocage.prongs[t.name];
+        at('prongs', mat.move(H, ...p.offset), p.pivot, ...p.rect.slice(2));
+      }
       // Parted at the mantlet: the turret from the row where the barrel ends, less what lies under it.
       const [w, h] = q.turret.rect.slice(2),
         cut = h - t.turret.size[1];

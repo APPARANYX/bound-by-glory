@@ -39,6 +39,8 @@
       typeof module === 'object' && module.exports ? require('./weapons.js') : globalThis.BraidWeapons;
     // Tanks (opts.armor); a page that does not load armor.js has none.
     var Armor = typeof module === 'object' && module.exports ? require('./armor.js') : globalThis.BraidArmor;
+    // The guns on tripods in their nests, in a battle with tanks (opts.nests false: none); likewise.
+    var Nests = typeof module === 'object' && module.exports ? require('./nests.js') : globalThis.BraidNests;
     var R = Braid.ROLE || {};
     var ROLE = Tactics.ROLE;
     var clamp = Braid.clamp;
@@ -60,7 +62,7 @@
         scenario === 'countryside' && Countryside
           ? Countryside.generate(seed, opts.size || 1200, { fewWindows: FEW_WINDOWS })
           : Landscapes
-            ? Landscapes(scenario, seed)
+            ? Landscapes(scenario, seed, { sunkenLanes: opts.sunkenLanes !== false })
             : null;
       var size = country ? country.size : 500;
       var dt = 0.1;
@@ -441,6 +443,8 @@
       /* Battlefield geometry: tall hedges, low walls, enterable trenches,
    one-man foxholes and craters. Every feature has a tactical consequence. */
       rt.mapSize = size;
+      var nestPlaces =
+        opts.armor && Nests && opts.nests !== false && country && country.nests ? country.nests : [];
       var terrain = Terrain.create({
         destruction: opts.destruction === true,
         size: size,
@@ -448,7 +452,19 @@
         scenery: country && country.scenery,
         roads: country ? country.roads : [],
         features: country
-          ? country.features
+          ? nestPlaces.length
+            ? country.features
+                // No tree or shell hole where one stands.
+                .filter(function (f) {
+                  return !(
+                    f.r &&
+                    nestPlaces.some(function (n) {
+                      return dist(f.x, f.z, n.x, n.z) < f.r + 5;
+                    })
+                  );
+                })
+                .concat(Nests.features(nestPlaces))
+            : country.features
           : [
               { type: 'hedge', x: 60, z: 250, r: 7, h: 2.2 },
               { type: 'hedge', x: 440, z: 250, r: 7, h: 2.2 },
@@ -1650,6 +1666,9 @@
          (1 to 3), or their names; none by default, and then the battle is as it was. armor.js owns them; what they
          do to men goes through the rules here. */
       var CHARGES = opts.satchel !== false && opts.charges !== false; // a satchel charge may be set down (below)
+      /* tossLive:false: a man downed in the middle of a satchel throw or set finishes it the moment he gets up, with
+         no wind-up. Otherwise the charge was already primed: it falls at his feet and goes off when it would have. */
+      var TOSS_LIVE = opts.tossLive !== false;
       var armor =
         opts.armor && Armor
           ? Armor.create({
@@ -1703,6 +1722,7 @@
                 stats.explosions++;
                 rt.noise(x, z, side, 220, true);
                 if (reinforce) blastPosts(x, z);
+                if (nests) nests.blast(x, z, 1.6);
                 return burstMen(x, z, side, what, bodyList(null, true));
               },
               smoke: smokeAt,
@@ -1721,6 +1741,43 @@
               mgSweep: tankSweep
             })
           : null;
+      /* Machine guns in sandbagged nests (nests.js; opts.nests false: none), for whoever comes by. The soldier's own
+         action (tactics/soldier 'man-gun') goes to one; his rounds from it are his fire like any other (fireBody). */
+      var atGun = function (b) {
+        return b.idx === rt.player ? !!b.wantsGun : rt.actionName[b.idx] === 'man-gun';
+      };
+      var nests = nestPlaces.length
+        ? Nests.create({
+            places: nestPlaces,
+            // On a tripod it holds a tighter group than on a bipod.
+            weapon: function (side) {
+              var g = Weapons.issue(side, ROLE.gunner);
+              g.combatSigmaAt100 *= 0.6;
+              if (side === 0) g.label = 'Browning M1919A4';
+              return g;
+            },
+            time: function () {
+              return time;
+            },
+            body: function (id) {
+              return bodies[id];
+            },
+            acting: atGun,
+            medic: ROLE.medic,
+            going: function (id) {
+              var b = bodies[id];
+              return !!b && b.alive && !b.downed && atGun(b);
+            }
+          })
+        : null;
+      if (nests)
+        rt.adapter.gunFor = function (id, x, z, foe) {
+          var b = bodies[id];
+          return (b.gunAsk =
+            b.downed || b.toss || b.lob || b.role === ROLE.medic
+              ? null
+              : nests.gunFor(b, { x: x, z: z }, foe));
+        };
       // Where a man on his way to (x, z) walks behind a tank, or must get out of its way (armor.js screenFor).
       if (armor && (opts.tankScreen !== false || opts.hedgerows !== false))
         rt.adapter.tankScreenFor = function (id, x, z, foe) {
@@ -1885,10 +1942,26 @@
         toss.gone = true;
         b.satchels--;
         // prettier-ignore
-        grenades.push({ kind: 'satchel', placed: true, fuse: PLACE_FUSE, side: b.side, from: b.id, x: x, z: z,
+        grenades.push({ kind: 'satchel', placed: true, a: b.heading, fuse: PLACE_FUSE, side: b.side, from: b.id, x: x, z: z,
           sx: x, sz: z, ix: x, iz: z, tx: x, tz: z, H: 0, s1: 1, h: 0, bounced: false, flightA: 0.05, flight: 0.05, t: 0 });
         armor.stats.satchels.placed = (armor.stats.satchels.placed || 0) + 1;
         armor.satchel.sapped(x, z, false);
+      }
+      /* Downed before it left his hand (Ivan 2026-12-24): it was primed, so it falls where he lies, live, and goes off
+         when it would have had he finished (the rest of the wind-up, then its own fuse). A set charge stays a set one. */
+      function dropLive(b, toss) {
+        b.toss = null;
+        if (toss.gone) return;
+        var left = Math.max(0, (toss.place ? PLACE_S : BAG_WINDUP) - (time - toss.at)),
+          x = b.x,
+          z = b.z;
+        b.satchels--;
+        // prettier-ignore
+        grenades.push({ kind: 'satchel', placed: !!toss.place, dropped: true, fuse: left + (toss.place ? PLACE_FUSE : BAG_FUSE),
+          side: b.side, from: b.id, x: x, z: z, sx: x, sz: z, ix: x, iz: z, tx: x, tz: z, H: 0, s1: 1, h: 0,
+          bounced: false, flightA: 0.05, flight: 0.05, t: 0 });
+        armor.stats.satchels.dropped = (armor.stats.satchels.dropped || 0) + 1;
+        if (toss.place) armor.satchel.sapped(x, z, false);
       }
       function letGo(b, toss) {
         var at = toss;
@@ -1944,6 +2017,7 @@
         mark({ kind: 'scorch', x: g.tx, z: g.tz, r: 2.6 });
         rt.noise(g.tx, g.tz, g.side, 240, true);
         if (reinforce) blastPosts(g.tx, g.tz);
+        if (nests) nests.blast(g.tx, g.tz, 4);
         var all = bodyList(null, true),
           hurt = burstMen(g.tx, g.tz, g.side, BAG, all);
         armor.stats.burstHits += hurt.hits;
@@ -3133,7 +3207,7 @@
          from his weapon is worth at this range (its combat group, the
          round of the burst, a gunner flat and still on his bipod). */
         var base = b.weapon
-          ? 0.29 * Weapons.hitScale(b.weapon, d, b.burstRound, b.stance === 'prone' && !b.moving)
+          ? 0.29 * Weapons.hitScale(b.weapon, d, b.burstRound, (b.stance === 'prone' || !!b.gun) && !b.moving)
           : b.role === ROLE.gunner
             ? 0.32
             : 0.29;
@@ -3264,7 +3338,7 @@
           tx: tx,
           tz: tz,
           side: b.side,
-          role: b.role,
+          role: b.gun ? ROLE.gunner : b.role,
           from: b.idx
         };
         if (audioDelay) fireSound.delay = audioDelay;
@@ -3274,7 +3348,15 @@
           b.burstLeft = 0;
           b.burstDue = 0;
           b.burstRound = 0;
-          sound({ kind: 'reload', x: b.x, z: b.z, side: b.side, role: b.role, from: b.idx, dur: b.reload });
+          sound({
+            kind: 'reload',
+            x: b.x,
+            z: b.z,
+            side: b.side,
+            role: b.gun ? ROLE.gunner : b.role,
+            from: b.idx,
+            dur: b.reload
+          });
         }
       }
       // A round strikes a man: the wound, and what follows from it.
@@ -4677,6 +4759,7 @@
             var a = all[i];
             for (var j = i + 1; j < all.length; j++) {
               var c = all[j];
+              if (a.gun && c.gun) continue; // two men at one gun
               var dx = a.x - c.x;
               if (dx > SPREAD || dx < -SPREAD) continue;
               var dz = a.z - c.z,
@@ -4758,6 +4841,7 @@
           effects[e].life -= dt;
           if (effects[e].life <= 0) effects.splice(e, 1);
         }
+        if (nests) nests.step();
         var all = bodyList(null, false);
         if ((Math.round(time / dt) & 1) === 1) all.reverse();
         /* Everyone's starting point first: a man dragged by another moves in
@@ -4784,6 +4868,7 @@
           if (!b.alive) continue;
           if (b.downed) {
             if (b.lob) b.lob = null;
+            if (b.toss && TOSS_LIVE) dropLive(b, b.toss);
             careDowned(b, dt);
             continue;
           }
@@ -4806,6 +4891,17 @@
             if (it.rifleGrenade || b.lob) lobbing(b, it, it.rifleGrenade);
             if (it.rifleGrenade && b.idx !== rt.player) rt.rifleGrenadeIntents[b.idx] = null;
           }
+          if (nests && (b.gun || atGun(b)))
+            nests.before(
+              b,
+              it,
+              !atGun(b) || b.toss || b.lob
+                ? null
+                : b.idx === rt.player
+                  ? b.wantsGun
+                  : b.gunAsk && { id: b.gunAsk.id, role: b.gunAsk.role },
+              dt
+            );
           // Who he is going to help: his move may come right up to that man.
           var careIdx = it.treat >= 0 ? it.treat : it.drag >= 0 ? it.drag : -1;
           b.careFor = careIdx >= 0 ? rt.ext[careIdx] : null;
@@ -4832,6 +4928,7 @@
           moveBody(b, goal, dt);
           if (!b.moving) trenchEdge(b); // men placed or standing in a trench know it too
           settleProne(b);
+          if (b.gun) nests.settle(b, dt);
           var stepLen = Math.hypot(b.x - b.previous.x, b.z - b.previous.z);
           b.travel = (b.travel || 0) + stepLen;
           breathe(b, it, stepLen / dt, dt);
@@ -4853,6 +4950,7 @@
           b.steady = b.idx === rt.player ? !!it.steady : null;
           dripBlood(b);
           fireBody(b, it, dt);
+          if (b.gun) nests.after(b, dt);
           if (it.throw) throwGrenade(b, it);
           if (it.smoke) throwSmoke(b, it);
           b.moved = { x: b.x, z: b.z }; // where his own movement left him
@@ -5112,6 +5210,7 @@
         sounds: sounds,
         stats: stats,
         charges: CHARGES,
+        nests: nests, // the guns in their nests (nests.js), or null
         armor: armor,
         dt: dt,
         size: size,
