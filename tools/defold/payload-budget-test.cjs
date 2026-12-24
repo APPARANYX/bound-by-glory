@@ -34,7 +34,8 @@ const BUDGET_FILE = path.join(__dirname, 'payload-budget.json');
 // The two climates are the effects' layer j at its two sizes (hedge pollen alone at noon; with the sun's rays and
 // glints at sunset and dawn), so a change to either is held to its own budget.
 const MAPS = (
-  process.env.MAPS || 'metropolitan,meeting,trench@250,metropolitan~sunset,metropolitan~autumn'
+  process.env.MAPS ||
+  'metropolitan,meeting,trench@250,metropolitan~sunset,metropolitan~autumn,desert,desert^phone,desert~rain'
 ).split(',');
 // live.script's fx_view for a 1440 x 900 window in the player view, 75 m ahead.
 const VIEW = {
@@ -69,7 +70,9 @@ for (const book of roleBooks) {
 }
 const len = v => (v === undefined ? 0 : JSON.stringify(v).length);
 
-// name, name@startTick, name~climate or both (metropolitan~sunset, trench@250~autumn): a climate's own scenery.
+// name, name@startTick, name~climate, name^phone, or together (metropolitan~sunset, trench@250~autumn, desert^phone):
+// a climate's own scenery, a phone's view. `desert` is the North Africa map: its dust (the effects' layer x) is the heaviest
+// single layer of any map, and is a function of the view; `desert~rain` is its control (dust is not drawn wet).
 const CLIMATES = {
   sunset: { light: 'sunset', weather: 'clear' },
   dawn: { light: 'dawn', weather: 'clear' },
@@ -77,8 +80,14 @@ const CLIMATES = {
   rain: { weather: 'rain' },
   winter: { season: 'winter' }
 };
+// ^phone: the view a phone has, 390x844 and 45 m, following the man (the desktop cells keep the 1440x900 / 75 m view
+// over the town). The desert's dust is a function of the window, so its size is a function of the view.
+const PHONE = (cx, cz) => ({ ...VIEW, cx, cz, ax: 195, ay: 600, x0: 0, y0: 0, x1: 390, y1: 844, reach: 45 });
 function measure(spec) {
-  const [head, climate] = spec.split('~');
+  const [spec1, view] = spec.split('^');
+  assert.ok(!view || view === 'phone', 'unknown view ' + view + ' (phone)');
+  const phone = view === 'phone';
+  const [head, climate] = spec1.split('~');
   const [scenario, at] = head.split('@');
   assert.ok(
     !climate || CLIMATES[climate],
@@ -104,6 +113,7 @@ function measure(spec) {
   let max = 0,
     total = 0,
     played = 0;
+  let cam = [VIEW.cx, VIEW.cz];
   for (let i = 0; i < TICKS; i++) {
     const pl = {
       now: (start + i) * 100,
@@ -117,14 +127,15 @@ function measure(spec) {
         pl,
         views: 6,
         fogReuse: true,
-        fog: 110,
+        fog: phone ? 55 : 110,
         fogEach: true,
         fogGpu: true,
         packet: 2,
-        view: VIEW
+        view: phone ? PHONE(cam[0], cam[1]) : VIEW
       })
     );
     const f = JSON.parse(raw);
+    if (phone && f.player > 0 && f.men[f.player - 1]) cam = [f.men[f.player - 1][0], f.men[f.player - 1][1]];
     if (i === 0) continue; // the first answer carries the map's setup
     if (f.player > 0) played++;
     max = Math.max(max, raw.length);
