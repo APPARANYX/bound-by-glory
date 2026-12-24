@@ -31,6 +31,8 @@ const DEFAULT_ON = [
   'elevDial',
   'fieldDust',
   'fogEach',
+  // #1109 (S4b): the fog shade worked out on the GPU; ?fogGpu=0 the battle's triangles as before.
+  'fogGpu',
   'fogReuse',
   'fogWisps',
   'fullWindow',
