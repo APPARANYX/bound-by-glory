@@ -300,6 +300,9 @@ local function reset(self, options)
     if not s.flag("tankScreen", true) then opts.tankScreen = false end
     if not s.flag("tankFallback", true) then opts.tankFallback = false end
     if not s.flag("tankAngles", true) then opts.tankAngles = false end
+    -- ?roofGun=0: the roof gun as it was; ?hedgerows=0: no drill at a hedgerow, and no prongs.
+    if not s.flag("roofGun", true) then opts.roofGun = false end
+    if not s.flag("hedgerows", true) then opts.hedgerows = false end
     opts = json.encode(opts)
     if braid_sim then braid_sim.start(js, opts)
     elseif html5 then

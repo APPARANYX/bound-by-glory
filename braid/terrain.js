@@ -582,12 +582,14 @@
       }
       return out;
     }
-    function free(x, z, margin) {
+    // skip: a type left out of the question (armor.js: ground a tank could have but for a hedgerow).
+    function free(x, z, margin, skip) {
       if (watercourse && watercourse.sea && z < watercourse.deepEdge + (margin || 0)) return false;
       if (x < 2 || z < 2 || x > size - 2 || z > size - 2) return false;
       var list = near(x, z);
       for (var k = 0; k < list.length; k++) {
         var f = list[k];
+        if (skip && f.type === skip) continue;
         if (isRect(f)) {
           // Inside the solid is never free; around it, the clearance margin.
           // (rectDist is 0 throughout the interior, so `< 0` let a zero
@@ -857,6 +859,15 @@
         if (f.type === 'cwall' || f.type === 'hedgerow') {
           [-1, 1].forEach(function (e) {
             var p = fromLocal(f, e * (f.hw + 1.8), 0);
+            /* Along a bank, only its openings, and one place for each: with one at both ends of every piece a man
+               went from looking round the one to looking round the other, and never through. */
+            if (f.bank) {
+              var end = fromLocal(f, e * (f.hw + 0.3), 0);
+              if (near(end.x, end.z).some(o => o !== f && o.bank && rectDist(end.x, end.z, o) < 0.1)) return;
+              if (out.some(o => o.bank && dist(o.x, o.z, p.x, p.z) < 5.5)) return;
+              out.push({ id: out.length, x: p.x, z: p.z, bank: true });
+              return;
+            }
             out.push({ id: out.length, x: p.x, z: p.z });
           });
         } else if (f.type === 'building') {
@@ -1403,7 +1414,9 @@
     const sections = new Set(['bwall', 'sill', 'cwall', 'hedgerow', 'wall', 'hedge']);
     /* mode (armor.js's shells; none: a grenade's burst): 'shell', high explosive that breaks what it strikes in one
        round and wears what stands beside it; 'ap', solid shot, which wears only the place it struck and leaves
-       roofs, doors and rooms alone unless the wall itself gives. */
+       roofs, doors and rooms alone unless the wall itself gives; 'ram', a tank with prongs through a hedgerow:
+       RAM_HALF m of it to each side, at once. A hedgerow on a bank (f.bank) stands four times what another does. */
+    const RAM_HALF = 2.9;
     function impact(x, z, time, mode) {
       if (!opts.destruction || !Number.isFinite(x + z + time)) return;
       const candidates = region(x, z, 12).slice();
@@ -1417,11 +1430,12 @@
         if (f.type === 'building' && mode !== 'ap' && rectDist(x, z, f) < 3.6) owners.add(f);
         if (!sections.has(f.type)) continue;
         const d = isRect(f) ? rectDist(x, z, f) : Math.max(0, dist(f.x, f.z, x, z) - f.r);
-        if (d > (mode === 'ap' ? 0.3 : 3.2)) continue;
+        if (mode === 'ram' && f.type !== 'hedgerow') continue;
+        if (d > (mode === 'ap' ? 0.3 : mode === 'ram' ? RAM_HALF : 3.2)) continue;
         const kind = f.type;
         const wood = kind === 'hedge' || kind === 'hedgerow' || f.bench || f.skin === 26;
         const fragile = f.bench || kind === 'sill';
-        const step = mode === 'shell' ? (d < 1.6 ? 4 : 2) : d < 1.6 ? 2 : 1;
+        const step = mode === 'ram' ? 99 : mode === 'shell' ? (d < 1.6 ? 4 : 2) : d < 1.6 ? 2 : 1;
 
         let at = f;
         let local = 0;
@@ -1437,7 +1451,7 @@
           cracks.push(crack);
         }
         crack.wear += step;
-        const broken = crack.wear >= (fragile ? 2 : 4);
+        const broken = crack.wear >= (fragile ? 2 : f.bank ? 16 : 4);
         const art = kind === 'sill' ? 4 : kind === 'hedge' ? 8 : wood ? 7 : f.parked ? 6 : 3;
         const scar = {
           x: at.x,
@@ -1464,8 +1478,10 @@
         let lo = -f.hw,
           hi = f.hw;
         if (isRect(f) && f.hw > 2.5 && !f.skin && !f.parked) {
-          lo = Math.max(-f.hw, local - 2.1);
-          hi = Math.min(f.hw, local + 2.1);
+          const mid = mode === 'ram' ? toLocal(f, x, z).x : local,
+            half = mode === 'ram' ? RAM_HALF : 2.1;
+          lo = Math.max(-f.hw, mid - half);
+          hi = Math.min(f.hw, mid + half);
           if (lo + f.hw < 0.65) lo = -f.hw;
           if (f.hw - hi < 0.65) hi = f.hw;
           for (const [start, end] of [
@@ -1594,6 +1610,7 @@
       resettle: resettle,
       firstHit: firstHit,
       featureAt: featureAt,
+      region: region,
       buildingAt: buildingAt,
       postAt: postAt,
       windowCover: windowCover,

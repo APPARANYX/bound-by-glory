@@ -22,6 +22,8 @@ const options = more => ({
   tankScreen: false,
   tankFallback: false,
   tankAngles: false,
+  roofGun: false,
+  hedgerows: false,
   ...more
 });
 const start = more => {

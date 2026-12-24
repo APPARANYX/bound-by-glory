@@ -140,6 +140,14 @@
         f.fireZ[c.i] = c.threat.z;
       }
     }
+    // Marching fire: over the field behind a tank's fire (soldier 'with-tank'), at the far bank if he sees nobody.
+    var marching = name === 'with-tank' && !!c._screen && !!c._screen.go;
+    if (marching && !I.fire[c.i] && c.ammo > 0) {
+      var known = !!c.threat && !spared(c, c.threat.sub) && c.threat.conf > 0.3 && c.threat.d < 115;
+      I.fire[c.i] = 2;
+      f.fireX[c.i] = known ? c.threat.x : c._screen.fx;
+      f.fireZ[c.i] = known ? c.threat.z : c._screen.fz;
+    }
     /* Nobody on his feet to shoot at, and an enemy lying wounded within
        25 m in front of him (finishOff): he finishes him. The fighters come
        first. */
@@ -297,6 +305,7 @@
     // He turns to the man he is shooting at, else to the threat he believes in.
     else if (breakSighting && !sprinting) rt.face(c.i, breakSighting.x, breakSighting.z);
     else if (c.aimAt && I.fire[c.i] === 1 && !sprinting) rt.face(c.i, c.aimAt.x, c.aimAt.z);
+    else if (marching && I.fire[c.i] === 2) rt.face(c.i, f.fireX[c.i], f.fireZ[c.i]);
     // At a window or door post with no threat to watch: he looks out of it,
     // not through the wall at his sector.
     else if (atPost && !c.threat) rt.face(c.i, c.x + atPost.nx * 20, c.z + atPost.nz * 20);

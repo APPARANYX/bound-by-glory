@@ -2269,7 +2269,8 @@
     {
       /* A tank of his going where he is sent (the world's adapter.tankScreenFor, only in a battle with tanks): he walks
          up behind its hull, and leaves it when the enemy he knows of is not in front of it, or when it stops to fight.
-         Backing toward him, it has him out of its way whatever he is about. */
+         Backing toward him, it has him out of its way whatever he is about. At a hedgerow (line) it is his place in the line along the near bank, and then (go) over the
+         field to the far one at a walk, firing as he goes (tactics/post). */
       id: 'with-tank',
       min: 0.4,
       when: function (c) {
@@ -2292,10 +2293,17 @@
         return !!c._screen;
       },
       score: function (c) {
-        return c._screen.aside ? 1.4 : 1.18;
+        // In the open between two hedgerows there is nothing to stop for.
+        return c._screen.aside ? 1.4 : c._screen.go ? 1.32 : 1.18;
       },
       why: function (c) {
-        return c._screen.aside ? 'out-of-its-way' : 'behind-it';
+        return c._screen.aside
+          ? 'out-of-its-way'
+          : c._screen.go
+            ? 'across'
+            : c._screen.line
+              ? 'line-up'
+              : 'behind-it';
       },
       run: function (c) {
         var rt = c.rt,
@@ -2304,6 +2312,7 @@
           far = dist(c.x, c.z, p.x, p.z);
         rt.i.desiredStance[i] = 0;
         if (p.aside) rt.move(i, p.x, p.z, 'dash');
+        else if (p.go) moveTo(c, p.x, p.z, 'walk');
         else if (far > 6) moveTo(c, p.x, p.z, far > 14 && c.contact ? 'dash' : 'walk');
         else if (p.v > 0.3)
           rt.move(i, p.x + 3 * Math.sin(p.heading), p.z + 3 * Math.cos(p.heading), 'walk'); // on with it

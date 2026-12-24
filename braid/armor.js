@@ -35,6 +35,7 @@
       muzzle: 2.69,
       hatch: [0.66, -0.3],
       roof: true,
+      prongs: true,
       armor: [44, 29, 25],
       pen: [60, 0.02],
       he: [95, 1.2, 8],
@@ -54,6 +55,7 @@
       muzzle: 3.64,
       hatch: [0.73, 0],
       roof: true,
+      prongs: true,
       armor: [92, 38, 38],
       pen: [90, 0.025],
       he: [150, 2.4, 15],
@@ -74,6 +76,7 @@
       muzzle: 3.9,
       hatch: [0.83, -0.16],
       roof: true,
+      prongs: true,
       armor: [140, 76, 38],
       pen: [116, 0.03],
       he: [150, 2.4, 15],
@@ -197,6 +200,33 @@
     /* Between houses it holds a long view toward the enemy with as little else open to it as may be. RAYS directions,
        tried at LOOKS m; a place within REACH m. */
     ANGLE = { RAYS: 16, LOOKS: [20, 40, 65, 90, 115], REACH: 36, HOLD_S: 15 },
+    /* The commander's gun on the roof (Ivan 2026-12-24: it turns on its own, not with the turret). TURN: rad/s on its
+       ring; TAKE: s from reaching for it to the first round; KEEP: s he stays at it, looking for the next, after
+       the last man he saw; SHUT: m, an enemy on foot nearer than this and he closes his hatch (35 without the gun). */
+    ROOF = { TURN: 3, TAKE: 0.8, KEEP: 30, SHUT: 20 },
+    /* Hedgerows (Ivan's notes of 2026-12-21; the drill is the 29th Division's of July 1944, Doubler, "Busting the
+       Bocage"). Where its way crosses a hedgerow into a field ACROSS[0] to ACROSS[1] m wide, within NEAR m of ground it
+       is to take, a tank stops with its gun through the brush, puts smoke in the far corners and rakes the far
+       bank; men form LINE m apart along the near bank and walk over, firing; when MEN of them are across, or
+       after CROSS_S, it follows: through the bank itself if it has prongs, else by the gate.
+       RAM: what going through a bank costs its way, a cell of 3 m, and TIGHT what a gate or a lane does: both are watched.
+       FORM_S: s it waits for men to form up; REACH: m a man comes over from. */
+    HEDGE = {
+      ACROSS: [32, 100],
+      NEAR: 135,
+      SHORT: 0.35,
+      RUN_UP: 5,
+      LINE: 5.5,
+      MEN: 3,
+      MOST: 8,
+      REACH: 45,
+      FORM_S: 22,
+      CROSS_S: 50,
+      PACE: 2.1,
+      RAM: 8,
+      TIGHT: 7,
+      SWEEP: 0.55
+    },
     EVENTS = 64, // the newest outcomes kept for the presentation
     DEBRIS = 40;
   // What solid shot loses in passing through, mm. Not here: it stops.
@@ -317,7 +347,8 @@
         lost: { us: 0, ge: 0 },
         satchels: { thrown: 0, on: 0, lost: 0 },
         rifleGrenades: { fired: 0, hit: 0, through: 0, lost: 0 },
-        tactics: { screened: 0, fellBack: 0, angles: 0, townWait: 0 } // man-seconds, times, times, s
+        tactics: { screened: 0, fellBack: 0, angles: 0, townWait: 0 }, // man-seconds, times, times, s
+        hedges: { drills: 0, rammed: 0, smoke: 0, crossed: 0, raked: 0 }
       };
     let round = 0,
       serial = 0,
@@ -401,10 +432,23 @@
         const x = (cx + 0.5) * CELL,
           z = (cz + 0.5) * CELL;
         for (const f of T.solids) if (f.type === 'hull') (f.was = f.off), (f.off = true);
-        grid[i] = T.free(x, z, CLEAR) && !wet(x, z) ? 1 : 2;
+        // 3: ground it could have but for a hedgerow.
+        grid[i] = wet(x, z)
+          ? 2
+          : T.free(x, z, CLEAR)
+            ? 1
+            : w.hedges && T.free(x, z, CLEAR, 'hedgerow')
+              ? 3
+              : 2;
         for (const f of T.solids) if (f.type === 'hull') f.off = f.was;
       }
       return grid[i] === 1;
+    }
+    const banked = (cx, cz) => !open(cx, cz) && grid[cz * N + cx] === 3;
+    // Between two hedgerows close by: a gate, or a lane.
+    function tight(cx, cz) {
+      const shut = (dx, dz) => [1, 2].some(q => banked(cx + q * dx, cz + q * dz));
+      return (shut(1, 0) && shut(-1, 0)) || (shut(0, 1) && shut(0, -1));
     }
     /* A way from (ax, az) to within `near` m of (bx, bz), as points, or null. Round the other tanks and wrecks as
        they stand, and round `avoid` (points). */
@@ -416,8 +460,9 @@
       }
       const stand = tanks.filter(o => o !== k).map(o => [o.x, o.z, 5.5]),
         shun = stand.concat((avoid || []).map(p => [p[0], p[1], 3.6]));
-      const shut = (cx, cz) => {
-        if (!open(cx, cz)) return true;
+      const ram = w.hedges && k.spec.prongs && !!T.damage;
+      const shut = (cx, cz, through) => {
+        if (!open(cx, cz) && !(through && banked(cx, cz))) return true;
         const x = (cx + 0.5) * CELL,
           z = (cz + 0.5) * CELL;
         for (const p of shun) if (hypot(p[0] - x, p[1] - z) < p[2]) return true;
@@ -452,11 +497,19 @@
         }
         for (let dz = -1; dz <= 1; dz++)
           for (let dx = -1; dx <= 1; dx++) {
-            if ((!dx && !dz) || shut(cx + dx, cz + dz)) continue;
+            // Through a bank it goes square on.
+            if ((!dx && !dz) || shut(cx + dx, cz + dz, ram && !(dx && dz))) continue;
             if (dx && dz && (shut(cx + dx, cz) || shut(cx, cz + dz))) continue;
             const j = (cz + dz) * N + cx + dx,
               road = T.onRoad((cx + dx + 0.5) * CELL, (cz + dz + 0.5) * CELL) ? 0.8 : 1,
-              g = cost[i] + hypot(dx, dz) * CELL * road;
+              risk = !w.hedges
+                ? 0
+                : !open(cx + dx, cz + dz)
+                  ? HEDGE.RAM
+                  : tight(cx + dx, cz + dz)
+                    ? HEDGE.TIGHT
+                    : 0,
+              g = cost[i] + hypot(dx, dz) * CELL * road + risk;
             if (g < cost[j] - 1e-9) {
               cost[j] = g;
               from[j] = i;
@@ -561,6 +614,8 @@
           at(k, 0, k.spec.half[0] * 0.8 - k.spec.aft, k.heading),
           at(k, 0, -k.spec.half[0] * 0.8 - k.spec.aft, k.heading)
         ];
+      // Its gun through a hedge: the far face of it.
+      if (k.nose) ends.push(k.nose);
       return without(k, () =>
         ends.some(
           p =>
@@ -638,6 +693,9 @@
       const was = k.aimAt && k.aimAt.e.key;
       k.aimAt = foe || crowd || seen.find(p => p.now) || seen[0] || null;
       if (k.aimAt && !k.aimAt.ammo) k.aimAt.ammo = null; // turned toward, not worth a shell
+      // Its smoke for the corners goes before anything but a tank.
+      const lay = !foe && k.drill && k.drill.lay && k.drill.lay[0];
+      if (lay) k.aimAt = lay;
       if (!k.aimAt || k.aimAt.e.key !== was) {
         k.ranged = 0;
         if (foe) k.reload = Math.max(k.reload, rng.range(1.2, 2.6)); // the gun is laid on it
@@ -663,7 +721,7 @@
         k.huntAt = time + HUNT_AFTER;
         if (!k.aimAt?.e.tank) k.goal = null;
       }
-      if (k.hunt || !k.tracks || !k.gun || k.rounds.ap <= 0) return;
+      if (k.hunt || k.drill || !k.tracks || !k.gun || k.rounds.ap <= 0) return;
       if (!k.arrived || k.aimAt?.e.tank) {
         k.huntAt = time + HUNT_AFTER;
         return;
@@ -706,7 +764,7 @@
 
     // ---- orders: the nearest ground its side does not hold, then what it holds
     function order(k) {
-      if (k.hunt || (k.post && k.arrived && time < k.post.until)) return;
+      if (k.hunt || k.drill || (k.post && k.arrived && time < k.post.until)) return;
       let best = null,
         cost = Infinity;
       for (const o of w.objectives) {
@@ -764,7 +822,7 @@
       for (const k of tanks) {
         if (k.side !== m.side) continue;
         const d = hypot(m.x - k.x, m.z - k.z);
-        if (d < 22 && backing(k)) {
+        if (w.screen && d < 22 && backing(k)) {
           const c = middle(k, k.x, k.z, k.heading),
             f = (m.x - c[0]) * Math.sin(k.heading) + (m.z - c[1]) * Math.cos(k.heading),
             r = (m.x - c[0]) * Math.cos(k.heading) - (m.z - c[1]) * Math.sin(k.heading),
@@ -775,7 +833,11 @@
           }
         }
         const mine = k.screen.get(m.id);
-        if (tx == null || !leads(k) || d > (mine ? SCREEN.KEEP : SCREEN.JOIN)) continue;
+        if (tx != null && k.drill) {
+          const p = inLine(k, m, tx, tz);
+          if (p) return p;
+        }
+        if (!w.screen || tx == null || !leads(k) || d > (mine ? SCREEN.KEEP : SCREEN.JOIN)) continue;
         if (!mine && k.screen.size >= SCREEN.FILES) continue;
         // It goes where he is sent.
         const gx = k.goal.x - k.x,
@@ -854,10 +916,352 @@
         if (m.side === k.side && !m.downed && hypot(m.x - k.x, m.z - k.z) < SWARM.GUARD) guards++;
       if (k.standBy > time && guards >= SWARM.MEN) k.standBy = time; // they are up
       if (near < SWARM.MEN || near <= guards) return;
+      leave(k);
       k.falling = { until: time + SWARM.S, run: 0, stuck: 0 };
       k.hunt = null;
       stats.tactics.fellBack++;
       emit({ kind: 'back', x: k.x, z: k.z, heading: k.heading, tank: k.id });
+    }
+
+    // ---- hedgerows (HEDGE has the drill)
+    const local = (f, x, z) => {
+        const c = Math.cos(f.a || 0),
+          s = Math.sin(f.a || 0);
+        return [(x - f.x) * c + (z - f.z) * s, (z - f.z) * c - (x - f.x) * s];
+      },
+      hedgerows = (x, z, r) => T.region(x, z, r).filter(f => f.type === 'hedgerow');
+    /* The next hedgerow its way goes through within 26 m: {x, z: where, on the bank's middle line, nx, nz: square across it, the
+       way it goes, hd, ram: through the bank, not a gate}, or null. */
+    function crossing(k) {
+      let x = k.x,
+        z = k.z,
+        run = 0;
+      for (const p of k.way || []) {
+        const d = hypot(p[0] - x, p[1] - z) || 1,
+          ux = (p[0] - x) / d,
+          uz = (p[1] - z) / d;
+        for (let q = 0; q < d; q++, run++) {
+          if (run > 26) return null;
+          const qx = x + ux * q,
+            qz = z + uz * q;
+          let best = null;
+          for (const f of hedgerows(qx, qz, 7)) {
+            const [u, v] = local(f, qx, qz),
+              gap = Math.abs(u) - f.hw,
+              side = uz * Math.cos(f.a) - ux * Math.sin(f.a);
+            if (Math.abs(v) > 0.8 || gap > 5.5 || Math.abs(side) < 0.5) continue;
+            if (!best || gap < best.gap) best = { f, u, gap, side: Math.sign(side) };
+          }
+          if (!best) continue;
+          const { f, u, gap, side } = best,
+            c = Math.cos(f.a),
+            s = Math.sin(f.a),
+            at = {
+              x: f.x + u * c,
+              z: f.z + u * s,
+              nx: -s * side,
+              nz: c * side,
+              hd: 1.7,
+              ram: !!k.spec.prongs && gap < 2.1,
+              f
+            };
+          // The one it has just dealt with, wherever along it.
+          const o = k.passed;
+          if (
+            o &&
+            time - o.t < 40 &&
+            Math.abs((o.x - at.x) * at.nx + (o.z - at.z) * at.nz) < 4 &&
+            Math.abs((o.x - at.x) * at.nz - (o.z - at.z) * at.nx) < 50
+          )
+            continue;
+          return at;
+        }
+        x = p[0];
+        z = p[1];
+      }
+      return null;
+    }
+    // The field past a hedgerow at c: how far over the next one is, its corners, and places for men in line; or null.
+    function field(c) {
+      const { nx, nz } = c,
+        tx = nz,
+        tz = -nx, // to the right of the way across
+        cast = (x, z, dx, dz, far) => {
+          const h = T.firstHit(x, z, 1.6, x + dx * far, z + dz * far, 1.6);
+          return h && { d: h.t * far, hedge: h.f.type === 'hedgerow' };
+        },
+        sx = c.x + nx * (c.hd + 1),
+        sz = c.z + nz * (c.hd + 1);
+      let far = Infinity;
+      for (const q of [0, -9, 9]) {
+        const h = cast(sx + tx * q, sz + tz * q, nx, nz, HEDGE.ACROSS[1]);
+        // (Off to a side it may be in the field's own side bank already.)
+        if (h && h.hedge && (!q || h.d > 10)) far = Math.min(far, h.d);
+      }
+      if (far === Infinity || far < HEDGE.ACROSS[0]) return null;
+      far += c.hd + 1; // from the near bank's middle to the far one's face
+      const side = q => {
+        const h = cast(c.x + nx * (far - 4), c.z + nz * (far - 4), tx * q, tz * q, 48);
+        return q * Math.max(4, (h ? h.d : 48) - 4);
+      };
+      const ends = [side(-1), side(1)],
+        spots = [];
+      for (let j = 0; j < 9; j++)
+        for (const q of [-1, 1]) {
+          const u = q * (6 + HEDGE.LINE * j);
+          if (spots.length >= HEDGE.MOST || u < ends[0] || u > ends[1]) continue;
+          const at = v => [c.x + tx * u + nx * v, c.z + tz * u + nz * v],
+            from = at(-c.hd - 1.6),
+            to = at(far - 1.8);
+          if (T.free(from[0], from[1], 0.8) && T.free(to[0], to[1], 0.8)) spots.push({ from, to });
+        }
+      return { far, ends, spots, tx, tz };
+    }
+    /* A hedgerow ahead: line up on it, and if the field past it is worth it, the whole drill; one with prongs that has
+       nothing to fear goes straight through. */
+    function hedges(k, men) {
+      const s = k.drill;
+      if (!s) {
+        if (!k.way || k.arrived || k.falling || k.backUntil > time || !k.tracks) return;
+        const c = crossing(k);
+        if (!c) return;
+        const o = w.objectives.find(q => q.id === k.goal.id),
+          hot =
+            (o && o.owner !== w.sideName(k.side) && hypot(o.x - c.x, o.z - c.z) < HEDGE.NEAR) ||
+            k.known.size > 0,
+          across = hot && k.gun ? field(c) : null,
+          f = across && over(k, men, c, across) < HEDGE.MEN ? across : null; // nor one his own have crossed
+        if (!f && !c.ram) return;
+        const p = { x: c.x, z: c.z };
+        if (!c.ram) {
+          // It fires from beside the gate, over the bank.
+          const u = clamp(local(c.f, c.x, c.z)[0], 4.8 - c.f.hw, c.f.hw - 4.8);
+          if (c.f.hw < 3) return;
+          p.x = c.f.x + u * Math.cos(c.f.a);
+          p.z = c.f.z + u * Math.sin(c.f.a);
+        }
+        const a = Math.atan2(c.nx, c.nz),
+          reach = k.spec.half[0] - k.spec.aft + c.hd,
+          back = q => [p.x - c.nx * (reach + q), p.z - c.nz * (reach + q)];
+        if (![HEDGE.SHORT, HEDGE.RUN_UP].every(q => fits(k, ...back(q), a))) return;
+        k.drill = {
+          state: 'near',
+          since: time,
+          c,
+          p,
+          a,
+          reach,
+          start: back(HEDGE.RUN_UP),
+          field: f,
+          lay: null,
+          line: new Map()
+        };
+        if (f) stats.hedges.drills++;
+        return;
+      }
+      if (!k.tracks && s.state !== 'fire' && s.state !== 'cross') return leave(k);
+      const past = time - s.since,
+        to = state => {
+          s.state = state;
+          s.since = time;
+        };
+      for (const [id, e] of s.line) if (time - e.t > 2.5 || !e.m.alive || e.m.downed) s.line.delete(id);
+      if (s.state === 'near' && past > 40) {
+        k.passed = { x: s.c.x, z: s.c.z, t: time };
+        leave(k);
+      } else if (s.state === 'fire') {
+        const ready = [...s.line.values()].filter(e => hypot(e.m.x - e.at[0], e.m.z - e.at[1]) < 7).length;
+        if ((!s.lay.length || past > 20) && (ready >= HEDGE.MEN || past > HEDGE.FORM_S)) {
+          s.lay = null;
+          to('cross');
+        }
+      } else if (s.state === 'cross') {
+        // The smoke thins before they are all over.
+        if (past > 14 && !s.again && k.rounds.smoke >= 4) {
+          s.again = true;
+          s.lay = corners(s);
+        }
+        // One goes while the other fires.
+        const other = tanks.some(
+          o =>
+            o !== k &&
+            o.side === k.side &&
+            o.drill &&
+            (o.drill.state === 'back' || o.drill.state === 'ram') &&
+            hypot(o.x - k.x, o.z - k.z) < 70
+        );
+        if (
+          (over(k, men, s.c, s.field) >= HEDGE.MEN || past > HEDGE.CROSS_S || (!s.line.size && past > 12)) &&
+          !other &&
+          k.tracks
+        ) {
+          k.nose = null;
+          to('back');
+        }
+      } else if (s.state === 'ram' && past > 25) leave(k);
+    }
+    // How many of its side are at the far bank of field f past c, or beyond it.
+    function over(k, men, c, f) {
+      let n = 0;
+      for (const m of men) {
+        if (m.side !== k.side || m.downed) continue;
+        const on = (m.x - c.x) * c.nx + (m.z - c.z) * c.nz,
+          r = (m.x - c.x) * f.tx + (m.z - c.z) * f.tz;
+        if (on > f.far - 6 && on < f.far + 40 && Math.abs(r) < 60) n++;
+      }
+      return n;
+    }
+    // What it lays its gun on first: a smoke round short of each far corner.
+    function corners(s) {
+      const { far, ends, tx, tz } = s.field,
+        { x, z, nx, nz } = s.c;
+      return ends.map((u, j) => ({
+        lay: true,
+        e: { key: 'corner' + j, x: x + nx * (far - 5) + tx * u, z: z + nz * (far - 5) + tz * u },
+        d: far,
+        now: true,
+        ammo: 'smoke',
+        h: 0
+      }));
+    }
+    // Done with it, or called away.
+    function leave(k) {
+      if (!k.drill) return;
+      k.drill = k.nose = null;
+      k.way = null;
+      k.plannedAt = -9;
+    }
+    // Driving, at a hedgerow: [speed, turn] wanted.
+    function atHedge(k, men, dt) {
+      const s = k.drill,
+        spec = k.spec,
+        { nx, nz } = s.c,
+        // How far short of the bank's face its bow is, and how far to the right of its line.
+        short = (s.p.x - k.x) * nx + (s.p.z - k.z) * nz - s.reach,
+        right = (k.x - s.p.x) * nz - (k.z - s.p.z) * nx,
+        steer = a => clamp(wrap(a - k.heading) / dt, -spec.turn, spec.turn),
+        on = steer(s.a - clamp(right * 0.25, -0.25, 0.25)), // back onto its line as it goes
+        next = state => {
+          s.state = state;
+          s.since = time;
+        };
+      if (s.state === 'near') {
+        const dx = s.start[0] - k.x,
+          dz = s.start[1] - k.z,
+          d = hypot(dx, dz);
+        if (!s.lined && d > 1.3 && !(Math.abs(right) < 0.5 && short < HEDGE.RUN_UP + 1)) {
+          const a = Math.atan2(dx, dz),
+            off = Math.abs(wrap(a - k.heading));
+          return [off > 0.5 ? 0 : Math.min(spec.speed * clamp(d / 6, 0.25, 1), support(k, men)), steer(a)];
+        }
+        s.lined = true;
+        if (Math.abs(wrap(s.a - k.heading)) > 0.3) return [0, steer(s.a)];
+        if (!s.field) {
+          next('ram');
+          return [0, 0];
+        }
+        if (short > HEDGE.SHORT + 0.1) return [clamp(short - HEDGE.SHORT, 0.3, 1.2), on];
+        next('fire');
+        s.lay = k.rounds.smoke >= 4 ? corners(s) : [];
+        const out = s.c.hd + 0.5;
+        k.nose = {
+          0: s.p.x + nx * out,
+          1: s.p.z + nz * out,
+          brush: hedgerows(s.p.x, s.p.z, 9).filter(f => {
+            const [u, v] = local(f, s.p.x, s.p.z);
+            return Math.abs(v) < 2 && Math.abs(u) < f.hw + 7;
+          })
+        };
+        return [0, 0];
+      }
+      if (s.state === 'back') {
+        if (short < HEDGE.RUN_UP - 0.4 && time - s.since < 9) return [-0.4 * spec.speed, on * -0.3];
+        if (s.c.ram) {
+          next('ram');
+          return [0, 0];
+        }
+        k.passed = { x: s.c.x, z: s.c.z, t: time };
+        leave(k);
+        return [0, 0];
+      }
+      if (s.state === 'ram') {
+        if (short < 0.5 && !s.broke) {
+          s.broke = true;
+          spoil(s.p.x, s.p.z, k.heading, 'ram', 0);
+          stats.hedges.rammed++;
+          emit({ kind: 'ram', x: s.p.x, z: s.p.z, heading: k.heading, tank: k.id });
+          w.noise(k.x, k.z, k.side, 150);
+        }
+        if (short < -2 * s.c.hd - 2 * spec.half[0] - 0.5) {
+          k.passed = { x: s.c.x, z: s.c.z, t: time };
+          leave(k);
+          return [k.v, 0];
+        }
+        return [s.broke ? 1.6 : 0.7 * spec.speed, on];
+      }
+      return [0, 0];
+    }
+    // The place along the far bank its machine guns are on, or null: while men cross.
+    function raking(k) {
+      const s = k.drill;
+      if (!s || s.state !== 'cross' || !k.gun) return null;
+      const { far, ends, tx, tz } = s.field,
+        u = (ends[0] + ends[1]) / 2 + ((ends[1] - ends[0]) / 2) * Math.sin((time - s.since) * HEDGE.SWEEP);
+      return { x: s.c.x + s.c.nx * (far - 0.5) + tx * u, z: s.c.z + s.c.nz * (far - 0.5) + tz * u };
+    }
+    /* Man m, sent to (tx, tz), in the line across the field: {line: true, go: over it now, x, z: his place on the near
+       bank or the far one, heading, v, gap, fx, fz: what he fires at as he walks}; or null. */
+    function inLine(k, m, tx, tz) {
+      const s = k.drill;
+      if (!s.field || s.state === 'near') return null;
+      let e = s.line.get(m.id);
+      const { nx, nz } = s.c,
+        f = (m.x - s.c.x) * nx + (m.z - s.c.z) * nz;
+      if (!e) {
+        if (
+          s.state === 'back' ||
+          s.state === 'ram' ||
+          m.role === w.gunner ||
+          hypot(m.x - k.x, m.z - k.z) > HEDGE.REACH ||
+          f > 0
+        )
+          return null;
+        if ((tx - m.x) * nx + (tz - m.z) * nz < 12) return null;
+        const taken = [...s.line.values()].map(o => o.n);
+        let best = -1,
+          bd = Infinity;
+        s.field.spots.forEach((p, n) => {
+          const d = hypot(p.from[0] - m.x, p.from[1] - m.z);
+          if (!taken.includes(n) && d < bd) {
+            bd = d;
+            best = n;
+          }
+        });
+        if (best < 0) return null;
+        s.line.set(m.id, (e = { n: best, m, over: false }));
+      }
+      e.t = time;
+      const go = s.state !== 'fire',
+        spot = s.field.spots[e.n],
+        far = spot.to;
+      e.at = go ? far : spot.from;
+      if (e.over) return null;
+      if (go && hypot(m.x - far[0], m.z - far[1]) < 4) {
+        e.over = true; // there: he fights for himself again
+        stats.hedges.crossed++;
+        return null;
+      }
+      return {
+        line: true,
+        go,
+        x: e.at[0],
+        z: e.at[1],
+        heading: s.a,
+        v: go ? HEDGE.PACE : 0,
+        gap: go ? 0 : 5,
+        fx: far[0] + nx * 3,
+        fz: far[1] + nz * 3
+      };
     }
 
     // ---- an angle down a street
@@ -898,7 +1302,7 @@
     }
     // Where it has come to, one place tried a tick; then it goes to the best and stays.
     function angle(k) {
-      if (!k.arrived || k.hunt || k.post || k.falling || !k.goal || !k.tracks) return;
+      if (!k.arrived || k.hunt || k.post || k.drill || k.falling || !k.goal || !k.tracks) return;
       if (!k.search) {
         if (!built(k.x, k.z, 45)) return;
         const c = [Math.floor(k.x / CELL), Math.floor(k.z / CELL)],
@@ -963,6 +1367,8 @@
         want = Math.abs(off) > 0.8 ? 0 : -0.6 * spec.speed * (1 - 0.6 * Math.abs(off));
       } else if (k.backUntil > time) {
         want = -0.45 * spec.speed;
+      } else if (k.drill && !(fights && k.aimAt.e.tank)) {
+        [want, turn] = atHedge(k, men, dt);
       } else if (!fights && !k.arrived && k.goal && time >= k.standBy) {
         if (
           !k.way &&
@@ -1152,7 +1558,8 @@
         c.upAt = time + 6;
       }
       const foe = k.aimAt && k.aimAt.now ? k.aimAt : null,
-        shut = time - k.firedOnAt < 7 || (foe && (foe.e.tank || foe.d < 35));
+        free = w.roofGun && k.spec.roof, // his gun turns on its own
+        shut = time - k.firedOnAt < 7 || (foe && (foe.e.tank || foe.d < (free ? ROOF.SHUT : 35)));
       if (!c.down) {
         if (shut) {
           c.exposed = false;
@@ -1160,7 +1567,7 @@
         } else if (time >= c.upAt) c.exposed = true;
         // At men out where no rifle has yet found him, he takes the roof gun himself.
         c.role =
-          c.exposed && k.spec.roof && k.mgAt
+          c.exposed && k.spec.roof && (k.mgAt || (free && time < c.keep))
             ? 'gun'
             : c.exposed && k.v < 0.2 && !k.aimAt
               ? 'observe'
@@ -1168,6 +1575,7 @@
         if (k.aimAt) c.look = Math.atan2(k.aimAt.e.x - k.x, k.aimAt.e.z - k.z);
         else c.look = wrap(k.heading + 0.9 * Math.sin(time * 0.35 + k.n * 2));
       }
+      if (free) roofGun(k, dt);
       // The turret: at what it fights, or slowly about the way it goes.
       const to = k.aimAt
         ? Math.atan2(k.aimAt.e.x - k.x, k.aimAt.e.z - k.z)
@@ -1177,9 +1585,32 @@
       const off = wrap(to - k.turret),
         rate = k.spec.traverse * (k.aimAt ? 1 : 0.4) * dt;
       k.turret = wrap(k.turret + clamp(off, -rate, rate));
+      if (free && c.manned == null) c.aim = wrap(k.turret + c.rest);
       k.reload = Math.max(0, k.reload - dt);
       if (k.gun && !k.reload && k.aimAt && k.aimAt.now) fire(k, men);
       gunner(k, men, dt);
+    }
+    /* The roof gun's own heading, crew.aim: he swings it where he will, however the turret and the hull turn under
+       it: onto the man he fires at, along a hedge he rakes, else round about where he last saw one. Let go
+       of, it lies on the turret as he left it (rest). */
+    function roofGun(k, dt) {
+      const c = k.crew,
+        at = k.mgAt || raking(k);
+      c.free = true;
+      if (at) {
+        c.keep = time + ROOF.KEEP;
+        c.on = Math.atan2(at.x - k.x, at.z - k.z);
+      }
+      if (c.role !== 'gun' || !c.exposed || c.down) {
+        if (c.manned != null) c.rest = wrap(c.aim - k.turret);
+        c.manned = null;
+        return;
+      }
+      if (c.manned == null) c.manned = time;
+      const to = at ? c.on : wrap((c.on || 0) + 0.7 * Math.sin((time - c.manned) * 0.9)),
+        most = ROOF.TURN * dt;
+      c.aim = wrap(c.aim + clamp(wrap(to - c.aim), -most, most));
+      c.look = c.aim;
     }
     function gauss() {
       return rng.next() + rng.next() + rng.next() + rng.next() - 2;
@@ -1219,7 +1650,11 @@
       k.cannon++;
       k.reload = spec.reload * rng.range(0.92, 1.15);
       stats.shells[ammo]++;
-      if (ammo === 'smoke') {
+      if (a.lay) {
+        k.drill.lay.shift();
+        k.aimAt = null;
+        stats.hedges.smoke++;
+      } else if (ammo === 'smoke') {
         k.screened = true;
         k.backUntil = time + 5;
       }
@@ -1242,21 +1677,26 @@
         flown: k.spec.muzzle,
         pen: k.spec.pen[0],
         contact: 0,
-        past: []
+        past: (k.nose && k.nose.brush.slice()) || [] // its muzzle is through the hedge it stands at
       });
     }
     // The machine gun: the commander's on the roof while he stands at it, else the one beside the main gun.
     function gunner(k, men, dt) {
-      const m = k.mgAt,
-        roof = k.crew.role === 'gun' && k.crew.exposed && !k.crew.down;
+      const roof = k.crew.role === 'gun' && k.crew.exposed && !k.crew.down,
+        free = roof && w.roofGun;
+      // Nobody to see: along the far bank, while his own cross.
+      const sweep = k.mgAt ? null : raking(k),
+        m = k.mgAt || sweep;
       k.crew.firing = false;
-      if (!m || !m.alive || m.downed) {
+      if (!m || (!sweep && (!m.alive || m.downed))) {
         k.burst = 0;
         return;
       }
       const a = Math.atan2(m.x - k.x, m.z - k.z),
         d = hypot(m.x - k.x, m.z - k.z);
-      if (roof) k.crew.aim = a;
+      if (free) {
+        if (time - k.crew.manned < ROOF.TAKE || Math.abs(wrap(a - k.crew.aim)) > 0.06) return;
+      } else if (roof) k.crew.aim = a;
       else if (Math.abs(wrap(a - k.turret)) > 0.06) return;
       if (time < k.mgNext) return;
       if (!k.burst) {
@@ -1268,16 +1708,17 @@
         k.mgNext = time + MG.rest * rng.range(0.7, 1.4);
         return;
       }
-      if (!clear(k, m.x, m.z, T.eye(m.x, m.z, m.stance))) return;
+      if (!sweep && !clear(k, m.x, m.z, T.eye(m.x, m.z, m.stance))) return;
       for (const f of men) {
         if (f.side !== k.side || f.downed) continue;
         const q = (f.x - k.x) * Math.sin(a) + (f.z - k.z) * Math.cos(a),
           r = Math.abs((f.x - k.x) * Math.cos(a) - (f.z - k.z) * Math.sin(a));
-        if (q > 0 && q < d - 1 && r < 0.6) return;
+        if (q > 0 && q < d - 1 && r < (sweep ? 1.5 : 0.6)) return;
+        if (sweep && hypot(f.x - m.x, f.z - m.z) < 12) return; // they are nearly there
       }
       k.crew.firing = true;
       k.due += MG.rate * dt;
-      while (k.due >= 1 && m.alive && !m.downed) {
+      while (k.due >= 1 && (sweep || (m.alive && !m.downed))) {
         k.due--;
         stats.mgRounds++;
         k.mg++;
@@ -1285,7 +1726,12 @@
         const p = roof
           ? at(k, k.spec.hatch[0], k.spec.hatch[1] + 1, k.turret)
           : at(k, 0.4, k.spec.half[1], k.turret);
-        if (w.mgRound(k, m, p[0], p[1], MG.chance * clamp(1.15 - d / 160, 0.35, 1), k.mgNoise !== time)) {
+        if (sweep) {
+          stats.hedges.raked++;
+          w.mgSweep(k, m.x, m.z, p[0], p[1], k.mgNoise !== time);
+        } else if (
+          w.mgRound(k, m, p[0], p[1], MG.chance * clamp(1.15 - d / 160, 0.35, 1), k.mgNoise !== time)
+        ) {
           stats.mgHits++;
           if (!m.alive) stats.kills.mg++;
         }
@@ -1719,9 +2165,11 @@
           if (w.screen) k.town = inTown(k);
           if ((tick + k.n) % 30 === 0 || !k.goal) order(k);
         }
+        if (w.hedges) hedges(k, men);
         if (w.angles) angle(k);
         // Between looks, what it aims at is where it was seen; a man or tank gone since is dropped.
-        if (k.aimAt && (k.aimAt.e.tank ? k.aimAt.e.tank.wreck : !k.aimAt.e.man.alive)) k.aimAt = null;
+        if (k.aimAt && !k.aimAt.lay && (k.aimAt.e.tank ? k.aimAt.e.tank.wreck : !k.aimAt.e.man.alive))
+          k.aimAt = null;
         drive(k, men, w.dt);
         crush(k, men);
       }
@@ -1992,6 +2440,9 @@
             trail: [],
             post: null, // {x, z, a: the way it watches, until}
             search: null,
+            drill: null, // at a hedgerow (hedges)
+            nose: null, // its gun through one: {0, 1: the far face before it, brush: the pieces it is through}
+            passed: null,
             under: new Set(),
             crew: {
               crew: 1,
@@ -2000,9 +2451,14 @@
               role: 'scan',
               down: false,
               look: 0,
-              aim: 0,
+              aim: w.roofGun && line.north ? PI : 0,
               shots: 0,
-              firing: false
+              firing: false,
+              // The roof gun: when he took it, how it lies on the turret, where he last had someone, until when he stays.
+              manned: null,
+              rest: 0,
+              on: line.north ? PI : 0,
+              keep: 0
             }
           };
         const [hl, hw] = spec.half,

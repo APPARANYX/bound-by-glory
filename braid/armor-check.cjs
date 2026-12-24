@@ -531,7 +531,7 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
   put(b, men[0], us.x + 0.5, us.z - 9);
   const p = b.rt.adapter.tankScreenFor(men[0].id, null, null);
   assert.ok(p.aside && Math.abs(p.x - us.x) > us.spec.half[1] + 1, 'out of its way');
-  assert.equal(field(null, { tankScreen: false }).rt.adapter.tankScreenFor, undefined);
+  assert.equal(field(null, { tankScreen: false, hedgerows: false }).rt.adapter.tankScreenFor, undefined);
   // In a battle they do it by themselves, and with the flag off nobody does.
   const walk = more => {
     const c = World.createBattle({ seed: 7, armor: 1, scenario: 'meeting', ...more });
@@ -625,6 +625,148 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
   near(Math.hypot(k.x - k.post.x, k.z - k.post.z), 0, 3.5, 'at its place');
   assert.equal(run({ tankAngles: false }).k.post, null);
   console.log('Among houses: a long view held, front to it; off flag');
+}
+
+{
+  // The roof gun (Ivan 2026-12-24: it does not wait for the turret): onto a man off to the side while the turret has
+  // hardly begun, steady on him with the hull and turret turning under it, and he stays at it between men.
+  const b = field({ us: ['M4A3 Sherman'], ge: [] }, { hedgerows: false }),
+    k = b.armor.tanks[0],
+    m = of(b, 1)[0];
+  b.armor.place(k, OPEN[0], OPEN[1], 0);
+  k.crew.aim = 0;
+  k.goal = { id: 'none', x: k.x, z: k.z };
+  k.arrived = true;
+  k.gun = false;
+  put(b, m, OPEN[0] + 60, OPEN[1], 'stand');
+  m.hp = 1e6;
+  let first = null;
+  ticks(b, 30, i => {
+    if (first == null && k.crew.shots) first = { i, aim: k.crew.aim, turret: k.turret };
+  });
+  assert.ok(first && first.i < 20, 'it fires within 2 s');
+  near(first.aim, PI / 2, 0.07, 'on him');
+  assert.ok(first.turret < 0.9, 'the turret still far off him: ' + first.turret);
+  // Turned under him, it stays on the man.
+  ticks(b, 20, () => {
+    k.heading += 0.05;
+    k.turret += 0.05;
+  });
+  near(k.crew.aim, PI / 2, 0.07, 'still on him');
+  put(b, m, 480, 480);
+  const seen = new Set();
+  ticks(b, 150, i => {
+    if (i > 90) seen.add(k.crew.role), seen.add(Math.round(k.crew.aim * 5));
+  });
+  assert.ok(seen.has('gun') && seen.size > 3, 'and he stays at it, looking about');
+  // Off: as it was.
+  const c = field({ us: ['M4A3 Sherman'], ge: [] }, { roofGun: false, hedgerows: false });
+  ticks(c, 20);
+  assert.equal(c.armor.tanks[0].crew.free, undefined);
+  console.log('Roof gun: on a man while the turret turns, steady over a turning hull, kept manned; off flag');
+}
+
+{
+  // Bocage: every field shut to a tank but for its gates and the lane, the same for both sides, and men can get
+  // everywhere.
+  const Landscapes = require('./landscapes.js'),
+    map = Landscapes('bocage', 3),
+    banks = map.features.filter(f => f.type === 'hedgerow');
+  assert.deepEqual(map, Landscapes('bocage', 3), 'by its seed');
+  assert.ok(banks.length > 150 && banks.every(f => f.bank));
+  for (const f of banks)
+    assert.ok(
+      banks.some(g => Math.hypot(g.x - 500 + f.x, g.z - 500 + f.z) < 1e-6 && Math.abs(g.hw - f.hw) < 1e-6),
+      'its twin across the middle'
+    );
+  // The drill (his notes of 2026-12-21), a tank with prongs and its men before a field: gun through the near hedge,
+  // smoke in both far corners, the men over in line firing, then through the bank after them.
+  const run = more => {
+    const b = World.createBattle({
+        seed: 3,
+        scenario: 'bocage',
+        squads: 1,
+        enemySquads: 1,
+        perSquad: 10,
+        destruction: true,
+        armor: { us: ['M4A3 Sherman'], ge: ['Panzer IV H'] },
+        ...more
+      }),
+      k = b.armor.tanks[0],
+      bank = map.features.find(
+        f => f.type === 'hedgerow' && !f.a && f.hw > 5 && f.z > 130 && f.z < 160 && f.x > 290 && f.x < 330
+      ),
+      x = bank.x;
+    b.armor.place(b.armor.tanks[1], 480, 480, PI);
+    still(b.armor.tanks[1]);
+    of(b, 1).forEach((m, i) => put(b, m, 480 - 3 * i, 490));
+    b.armor.place(k, x, bank.z - 22, 0);
+    k.goal = { id: 'B', x, z: 250 };
+    k.way = [
+      [x, bank.z + 9],
+      [x, 250]
+    ];
+    k.arrived = false;
+    of(b, 0).forEach((m, i) => put(b, m, x - 14 + 3 * i, bank.z - 26, 'stand'));
+    return { b, k, x, z: bank.z };
+  };
+  const { b, k, x, z } = run({}),
+    states = [],
+    line = new Map();
+  let nose = null,
+    fired = 0,
+    held = true;
+  for (let i = 0; i < 1300 && !(states.includes('ram') && !k.drill); i++) {
+    b.step();
+    const s = k.drill;
+    if (s && states[states.length - 1] !== s.state) states.push(s.state);
+    if (s && s.state === 'fire') nose = k.z + k.spec.half[0] - k.spec.aft;
+    // His task, given each tick: over there.
+    for (const m of of(b, 0)) {
+      const p = b.rt.adapter.tankScreenFor(m.id, x, 250);
+      if (!p || !p.line) continue;
+      if (p.go) line.set(m.id, p.x);
+      if (p.go && b.rt.actionName[m.idx] === 'with-tank' && m.moving && b.rt.i.fire[m.idx]) fired++;
+      if (!p.go && p.z > z) held = false;
+    }
+  }
+  assert.deepEqual(states, ['near', 'fire', 'cross', 'back', 'ram']);
+  near(nose, z - 1.7, 0.6, 'its bow at the bank');
+  assert.ok(held, 'nobody over before the smoke');
+  assert.ok(
+    b.armor.stats.hedges.smoke >= 2 && b.armor.stats.hedges.raked > 50,
+    'smoke, and the far bank raked'
+  );
+  const xs = [...line.values()].sort((p, q) => p - q);
+  assert.ok(xs.length >= 4 && xs.every((v, i) => !i || v - xs[i - 1] > 5), 'in a line, well apart');
+  assert.ok(fired > 100, 'firing as they walk: ' + fired);
+  assert.ok(k.z - k.spec.half[0] > z, 'through it');
+  const at = b.armor.events.find(e => e.kind === 'ram');
+  near(at.x, x, 2, 'where it went');
+  b.armor.place(k, x, z + 25, 0);
+  assert.ok(b.terrain.free(at.x, at.z, 2.6), 'a gap that the next tank fits');
+  assert.equal(b.armor.stats.hedges.rammed, 1);
+  // One shell does not open a bank, and with the flag off there is no drill.
+  const c = run({ hedgerows: false }),
+    wall = c.b.terrain.features.find(f => f.type === 'hedgerow' && f.hw > 5 && f.z < 100);
+  c.b.terrain.impact(wall.x, wall.z, 1, 'shell');
+  assert.ok(!c.b.terrain.free(wall.x, wall.z, 0), 'the bank stands');
+  for (let i = 0; i < 300; i++) c.b.step();
+  assert.ok(!c.k.drill && c.b.armor.stats.hedges.drills === 0 && c.k.z < z);
+  // With no prongs they do the same and go round by the gates.
+  const d = World.createBattle({
+    seed: 2,
+    scenario: 'bocage',
+    squads: 3,
+    enemySquads: 3,
+    destruction: true,
+    armor: { us: [], ge: ['Panzer IV H', 'Panzer II Luchs'] }
+  });
+  for (let i = 0; i < 1600; i++) d.step();
+  assert.ok(d.armor.stats.hedges.drills > 0, 'drills without prongs');
+  assert.equal(d.armor.stats.hedges.rammed, 0);
+  assert.ok(Math.min(...d.armor.tanks.map(q => q.z)) < 350, 'and they get through');
+  console.log('Hedgerows: ' + states.join(', ') + '; ' + xs.length + ' men across in line; off flag');
 }
 
 {

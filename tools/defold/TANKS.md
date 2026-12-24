@@ -37,6 +37,21 @@ false`; the soldier's own action `with-tank`), and it keeps to their pace. They 
   - Come to an objective among houses it takes, within 36 m, the place with the longest view toward the enemy and the
     least else open to it, not the angle another tank of its side holds, and stays there with its front that way for
     at least 15 s (`?tankAngles=0`).
+- The commander's machine gun on an American tank's roof turns on its own ring (`?roofGun=0`, `opts.roofGun: false`: as it
+  was; `armor.js` `ROOF`), at 3 rad/s, wherever the turret points and however it turns under it. He stays at it for 30 s
+  after the last man he saw, sweeping about, and closes his hatch for a tank, for fire on his own, or a man within 20 m.
+- Hedgerows (`?hedgerows=0`, `opts.hedgerows: false`; `armor.js` `HEDGE`, from the owner's notes of 2026-12-21 and the
+  29th Division's drill of July 1944). Where a tank's way crosses one into a field 32 to 100 m wide, near ground it is
+  to take or with an enemy about, it stops with its gun through the brush, fires smoke at both far corners and, as the
+  men start over, rakes the far bank with its machine gun. Up to eight men, sent the same way, form up 5.5 m apart along
+  the near bank and walk over at 2.1 m/s, firing from the hip (`with-tank`, reasons `line-up` and `across`;
+  `tactics/post` `marching`). When three are at the far bank, or after 50 s, it follows; two tanks take turns. An American
+  tank goes through the bank with its prongs, and leaves a gap 5.8 m wide; a German one goes round by the gate. A
+  gate or a lane costs a tank's way extra: it is where it is waited for. The prongs are not drawn.
+- The map for it is `bocage` (`landscapes.js`, any number of tanks): fields about 95 m by 70 with one gate each, a lane between
+  two banks, and for men gaps 3 m wide and slots cut down to 1.1 m. Its banks (`bank: true`) take four shells where a
+  hedge elsewhere takes one. Left to other slices: engineers' charges against a bank, mortar smoke, and machine guns
+  placed in a field's corners by the defender.
 - A shell stops at the first thing in its way. High explosive uses the grenades' own burst, against the cover that
   stood when it went off, and then breaks it: the next shell goes through the gap. Solid shot breaks only where it hits.
 - An enemy tank the played man saw and lost stays where he last saw it, dim, and fades over 15 s, as his men's last seen

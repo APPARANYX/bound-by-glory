@@ -1664,6 +1664,10 @@
               screen: opts.tankScreen !== false,
               fallback: opts.tankFallback !== false,
               angles: opts.tankAngles !== false,
+              // The roof gun on its own ring, and the drill at a hedgerow (armor.js ROOF, HEDGE).
+              roofGun: opts.roofGun !== false,
+              hedges: opts.hedgerows !== false,
+              gunner: ROLE.gunner,
               // Is a man of that side within r m of (x, z) sent to that objective?
               sent: function (side, x, z, r, o) {
                 return bodyList(side, true).some(function (m) {
@@ -1704,11 +1708,12 @@
                 sound({ kind: 'flesh', x: m.x, z: m.z, side: m.side, from: m.idx, pain: null });
                 kill(m, { side: tank.side, x: tank.x, z: tank.z, weapon: { model: 'tank-' + how } }, how);
               },
-              mgRound: tankRound
+              mgRound: tankRound,
+              mgSweep: tankSweep
             })
           : null;
       // Where a man on his way to (x, z) walks behind a tank, or must get out of its way (armor.js screenFor).
-      if (armor && opts.tankScreen !== false)
+      if (armor && (opts.tankScreen !== false || opts.hedgerows !== false))
         rt.adapter.tankScreenFor = function (id, x, z, foe) {
           var b = bodies[id],
             p = b && !b.downed && !b.toss && !b.lob ? armor.screenFor(b, x, z, foe) : null;
@@ -1717,6 +1722,20 @@
           return p;
         };
       var TANK_MG = { model: 'tank-mg', damage: Weapons ? Weapons.RIFLE_DAMAGE : 1 };
+      // One round of it along a hedge, at nobody he sees: from (x, z) to (tx, tz). It keeps heads down there.
+      function tankSweep(tank, tx, tz, x, z, loud) {
+        stats.shots++;
+        if (loud) rt.noise(tank.x, tank.z, tank.side, 145, true);
+        lastShot = { kind: 'shot', x: x, z: z, tx: tx, tz: tz, side: tank.side, from: tank.id, life: 0.09 };
+        lastShot.model = tank.side === 0 ? 'm1919a6' : 'mg42';
+        lastShot.stance = 'stand';
+        effects.push(lastShot);
+        if (!loud) return;
+        bodyList(1 - tank.side, true).forEach(function (m) {
+          if (dist(m.x, m.z, tx, tz) < 7) rt.signal(m.idx, 'suppressed', { x: x, z: z });
+        });
+        sound({ kind: 'impact', x: tx, z: tz, sx: x, sz: z, surface: surfaceAt(tx, tz), from: -1 });
+      }
       /* One round of a tank's machine gun at a man, from (x, z): the chance, cut by his posture, his moving and what
          stands in front of him, and the wound, are a rifle round's (fireRound). True if it struck him. */
       function tankRound(tank, m, x, z, chance, loud) {

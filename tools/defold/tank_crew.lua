@@ -137,15 +137,20 @@ function M.step(c, dt, want)
     end
     -- Which way he and the gun face, on the turret. Under the lid he is already turned to where he will look.
     local p, most = c.phase, TURN * dt
-    local look, aim = wrap(want.look - want.turret), wrap(want.aim - want.turret)
+    local turret = want.turret
+    local look, aim = wrap(want.look - turret), wrap(want.aim - turret)
     if p == "closed" or p == "opening" or p == "closing" then c.yaw = look
-    elseif p == "gun" then
-        c.roof = toward(c.roof, aim, most)
+    elseif p == "gun" or p == "operate" then
+        -- The gun turns on its own ring, in his hands from the start: where it points in the world is his choice, and the
+        -- turret turning under it does not carry it along.
+        c.roof = toward(wrap(c.roof - wrap(turret - (c.turret or turret))), aim, most)
         c.yaw = c.roof
-    elseif p == "operate" or p == "release" then c.yaw = c.roof
+    elseif p == "release" then c.yaw = c.roof
     elseif p == "rise" or p == "scan" or p == "raise" or p == "lower" then
-        c.yaw = toward(c.yaw, want.role == "gun" and want.roof and c.roof or look, most)
+        local to_gun = want.role == "gun" and want.roof
+        c.yaw = toward(c.yaw, to_gun and c.roof or look, to_gun and 2 * most or most)
     end -- (ducking and slumped he keeps his heading on the turret)
+    c.turret = turret
     -- A confirmed round kicks him; one fired while he is not on the gun is not his.
     if c.shot_at then c.shot_at = c.shot_at + dt end
     local shots = want.shots or 0
