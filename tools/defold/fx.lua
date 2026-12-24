@@ -1087,7 +1087,8 @@ function M.frame(now, alpha, rounds)
         end
     end
     flying = keep
-    for _, r in ipairs(rounds or {}) do shell(add, r, now, U, k, scale) end
+    -- (A tracer glows; a rifle grenade is a thing in the light of day.)
+    for _, r in ipairs(rounds or {}) do shell(r.ammo == "heat" and earth or add, r, now, U, k, scale) end
     local keepP = {}
     for _, pf in ipairs(puffs) do
         local q = (now - pf.t0) / .4
