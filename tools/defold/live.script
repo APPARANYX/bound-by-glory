@@ -761,6 +761,8 @@ end
 
 -- The next tick's result: shown from now, interpolating from the last one.
 local function advance(self)
+    perf.alloc_tick()
+    local t_adv = perf.now()
     self.inflight = false
     self.look.shown, self.look.inflight = self.look.inflight, 0
     local f = collect(self, true)
@@ -784,6 +786,7 @@ local function advance(self)
     if f.scars then s.scars, s.ruins = f.scars, f.ruins end
     ground.impacts(f.impacts)
     ground.frame(f)
+    perf.add("a_tick", t_adv)
     if f.toast then s.toast, s.toast_until = f.toast.text, socket.gettime() + f.toast.ms / 1000 end
     if f.player == 0 and s.locked then mouse_lock(false) end
     if self.smoke and self.steps >= 70 and (self.let_go and self.steps > self.let_go + 10 and ground.ready
@@ -971,6 +974,7 @@ local function send_fx(self, alpha, anchor)
 end
 
 local function draw(self, alpha)
+    local t_draw = perf.now()
     local px, pz, face, heading = camera(alpha)
     local anchor
     local guides
@@ -1009,14 +1013,21 @@ local function draw(self, alpha)
     local t0 = perf.now()
     actors.draw(s.frame.views, alpha)
     perf.add("men", t0)
+    t0 = perf.now()
     go.set_scale(vmath.vector3(s.zoom, s.zoom, 1))
     go.set_rotation(vmath.quat_rotation_z(s.camrot))
     local c = vmath.rotate(vmath.quat_rotation_z(s.camrot), vmath.vector3(s.cx - 512, s.cy - 512, 0))
     go.set_position(anchor - c * s.zoom)
+    perf.add("a_view", t0)
     -- The tracers in flight and the marks over the men, at the battle time drawn (lab.js sceneryTime).
     t0 = perf.now()
+    local tq = perf.now()
     fxl.frame(s.frame.time + alpha * TICK, alpha)
+    perf.add("a_fxframe", tq)
+    tq = perf.now()
     fxl.sky(s.frame.time + alpha * TICK)
+    perf.add("a_sky", tq)
+    tq = perf.now()
     local squads
     if not guides and SQUAD_ICONS and self.squads then
         squads = {}
@@ -1025,7 +1036,10 @@ local function draw(self, alpha)
         end
     end
     local _, _, fit = window_fit()
+    perf.add("a_squads", tq)
+    tq = perf.now()
     fxl.over(s.frame.time + alpha * TICK, guides, squads, s.symbols, css_px() / fit / s.zoom)
+    perf.add("a_over", tq)
     perf.add("fx", t0)
     t0 = perf.now()
     send_fx(self, alpha, anchor)
@@ -1050,6 +1064,7 @@ local function draw(self, alpha)
         dev / css_px(), dev, shown and shown.m, s.frame.revision)
     perf.add("crops", t0)
     s.listener = {x = c[1], z = c[2], alt = ww / (s.ppm * s.zoom * fz) * .12}
+    perf.add("a_draw", t_draw)
     if ground.ready and not s.ground_shown then
         s.ground_shown = true
         msg.post("map#ground", "disable") -- the export's baked map, shown until the painted one came

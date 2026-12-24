@@ -16,8 +16,14 @@ local cur, worst, over17, over33 = {}, nil, 0, 0
 local heap, grown, shrank = nil, 0, 0
 local battle_start, battle_last = nil, nil
 
+-- PROBE ONLY (kiro/braid-defold-alloc-probe, not for merge): ?perf=1&allocProbe=1 stops Lua's collector and
+-- counts, by the same sections perf times, the KB of Lua heap each allocates; every 120 frames "BRAID ALLOC ...".
+local ALLOC, kat, akb, afr, last_k, aticks = false, {}, {}, 0, nil, 0
+function M.alloc_tick() if ALLOC then aticks = aticks + 1 end end
 function M.init(on)
     M.on = on
+    ALLOC = on and require("state").option("allocProbe") == "1"
+    if ALLOC then collectgarbage("stop") end
     sums, peaks, counts, frames, frame_max, frame_times = {}, {}, {}, 0, 0, {}
     cur, worst, over17, over33, heap, grown, shrank = {}, nil, 0, 0, nil, 0, 0
     battle_start, battle_last, last_frame = nil, nil, nil
@@ -26,12 +32,18 @@ end
 
 -- A clock in ms (0 when off, so timing costs nothing).
 function M.now()
+    if ALLOC then
+        local t = socket.gettime() * 1000
+        kat[t] = collectgarbage("count")
+        return t
+    end
     return M.on and socket.gettime() * 1000 or 0
 end
 
 -- Time since t0 (M.now) to part `name`, or ms given directly with t0 = nil.
 function M.add(name, t0, ms)
     if not M.on then return end
+    if ALLOC and t0 and kat[t0] then akb[name] = (akb[name] or 0) + collectgarbage("count") - kat[t0] end
     ms = ms or (socket.gettime() * 1000 - t0)
     sums[name] = (sums[name] or 0) + ms
     counts[name] = (counts[name] or 0) + 1
@@ -85,6 +97,24 @@ end
 -- each printed window's battle advance aligned with the frame timings in that same window.
 function M.frame(battle)
     if not M.on then return end
+    if ALLOC then
+        local k = collectgarbage("count")
+        if last_k then akb.frame = (akb.frame or 0) + (k - last_k) end
+        afr = afr + 1
+        kat = {}
+        if afr % 120 == 0 then
+            local list = {}
+            for name, kb in pairs(akb) do list[#list + 1] = {name, kb} end
+            table.sort(list, function(a, b) return a[2] > b[2] end)
+            local out = {}
+            for _, e in ipairs(list) do out[#out + 1] = string.format("%s %.1f", e[1], e[2] / 120) end
+            print(string.format("BRAID ALLOC frames %d ticks %d KB/frame: %s", afr, aticks, table.concat(out, " ")))
+            akb, aticks = {}, 0
+            collectgarbage("collect")
+            collectgarbage("stop")
+        end
+        last_k = collectgarbage("count")
+    end
     if type(battle) == "number" then
         if battle_last and battle < battle_last then battle_start = battle end -- a restarted battle
         battle_start = battle_start or battle
