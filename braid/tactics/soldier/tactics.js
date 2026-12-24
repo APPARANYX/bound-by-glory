@@ -2209,7 +2209,8 @@
     },
     {
       /* A tank near, and he has a satchel charge (the world's adapter.satchelFor, only in a battle with tanks): he
-         runs for its side or rear, as near as he can throw the bag from, and throws it. His nerve (break, panic,
+         runs for its side or rear, as near as he can throw the bag from, and throws it. Or (place) one of his own waits
+         at a hedgerow for a hole: he sets the charge at its foot. His nerve (break, panic,
          pinned) and a grenade still take him off it. Last in the table, so that no other action's number moved. */
       id: 'satchel',
       min: 0.5,
@@ -2222,7 +2223,7 @@
         return 1.25;
       },
       why: function (c) {
-        return c._tank.throwNow ? 'throw' : 'close-in';
+        return c._tank.place ? 'charge' : c._tank.throwNow ? 'throw' : 'close-in';
       },
       run: function (c) {
         var rt = c.rt,
@@ -2232,7 +2233,7 @@
         if (t.throwNow) {
           rt.hold(i);
           rt.face(i, t.x, t.z);
-          rt.satchelIntents[i] = { x: t.x, z: t.z };
+          rt.satchelIntents[i] = { x: t.x, z: t.z, place: !!t.place };
         } else rt.move(i, t.goX, t.goZ, 'dash');
       }
     },

@@ -1721,7 +1721,8 @@
       f.throwX[i] = pt.x;
       f.throwZ[i] = pt.z;
     }
-    if (p.satchelAt) this.satchelIntents[i] = { x: p.satchelAt.x, z: p.satchelAt.z };
+    if (p.satchelAt)
+      this.satchelIntents[i] = { x: p.satchelAt.x, z: p.satchelAt.z, place: !!p.satchelAt.place };
     this.rifleGrenadeIntents[i] = p.rifleGrenadeAt
       ? { x: p.rifleGrenadeAt.x, z: p.rifleGrenadeAt.z, fire: !!p.rifleGrenadeAt.fire }
       : null;

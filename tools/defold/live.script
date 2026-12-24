@@ -293,6 +293,8 @@ local function reset(self, options)
     opts.armor = s.armor > 0 and s.armor or nil
     -- ?satchel=0: the infantry carry no satchel charges against them.
     if not s.flag("satchel", true) then opts.satchel = false end
+    -- ?charges=0: satchel charges are only thrown, never set down, and nobody blows a hedgerow for a tank.
+    if not s.flag("charges", true) then opts.charges = false end
     -- ?rifleGrenades=0: nor rifle grenades (the M9A1 and the Schiessbecher).
     if not s.flag("rifleGrenades", true) then opts.rifleGrenades = false end
     -- Tanks and infantry together: ?tankScreen=0 (men walk behind a tank, and go first between houses), ?tankFallback=0
@@ -715,6 +717,7 @@ function on_input(self, id, a)
         -- A: prone, and the next man at once when his is down (mobile.js padInput: skip = prone = A).
         if name == "pad_a" then self.edges.skip, self.edges.prone = true, true end
         if name == "LSHIFT" or name == "pad_l3" then table.insert(self.run_events, {now_ms(), 1}) end
+        if name == "steady" then self.edges.swap = true end -- throws or sets down a readied satchel (player.js)
         if (name == "shoot" or name == "steady") and s.frame.player > 0 and not s.locked then
             self.take_mouse = true -- in update, once this frame's touches are known too
         end
@@ -760,7 +763,7 @@ local function player_frame(self)
     local p, k, e = self.pad, self.keys, self.edges
     local f = {
         exit = e.exit, next = e.next, skip = e.skip or false, prone = e.prone or false,
-        crouch = e.crouch, rollLeft = e.rollLeft, rollRight = e.rollRight, selector = e.selector,
+        crouch = e.crouch, rollLeft = e.rollLeft, rollRight = e.rollRight, selector = e.selector, swap = e.swap,
         grenade = e.grenade, care = e.care, reach = self.wheel,
         viewReach = clamp((k.RBRACKET and 1 or 0) - (k.LBRACKET and 1 or 0) + self.reach_steps, -1, 1),
         startAhead = CLOSE_VIEW and s.mobile and (s.screen().w > s.screen().h and 25 or 40) or nil,

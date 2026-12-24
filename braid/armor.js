@@ -22,7 +22,7 @@
 
   /* half: half length and width of the hull; aft: how far its middle lies behind the turret ring (x, z); track:
      [the tracks' middles from the centre line, half a track's width, half its length]; muzzle and hatch: from the
-     turret ring, [right, forward]. armor: mm, [front, side, rear] of the hull. pen: mm of solid shot at the muzzle,
+     turret ring, [right, forward]; reach: from the hatch to the roof gun's muzzle. armor: mm, [front, side, rear] of the hull. pen: mm of solid shot at the muzzle,
      and lost each metre. he: [damage at the core, radius of the core, reach, m], or null for a gun whose shells are
      too small to burst with effect. speed m/s, turn and traverse rad/s, reload s, rounds [he, ap, smoke]. */
   const KINDS = {
@@ -35,6 +35,7 @@
       muzzle: 2.69,
       hatch: [0.66, -0.3],
       roof: true,
+      reach: 1.4,
       prongs: true,
       armor: [44, 29, 25],
       pen: [60, 0.02],
@@ -55,6 +56,7 @@
       muzzle: 3.64,
       hatch: [0.73, 0],
       roof: true,
+      reach: 1.84,
       prongs: true,
       armor: [92, 38, 38],
       pen: [90, 0.025],
@@ -76,6 +78,7 @@
       muzzle: 3.9,
       hatch: [0.83, -0.16],
       roof: true,
+      reach: 1.77,
       prongs: true,
       armor: [140, 76, 38],
       pen: [116, 0.03],
@@ -210,6 +213,7 @@
        bank; men form LINE m apart along the near bank and walk over, firing; when MEN of them are across, or
        after CROSS_S, it follows: through the bank itself if it has prongs, else by the gate.
        RAM: what going through a bank costs its way, a cell of 3 m, and TIGHT what a gate or a lane does: both are watched.
+       SAP_S: s one without prongs waits, backed off, for a man with a satchel charge to blow it a way through.
        FORM_S: s it waits for men to form up; REACH: m a man comes over from. */
     HEDGE = {
       ACROSS: [32, 100],
@@ -222,6 +226,7 @@
       REACH: 45,
       FORM_S: 22,
       CROSS_S: 50,
+      SAP_S: 25,
       PACE: 2.1,
       RAM: 8,
       TIGHT: 7,
@@ -348,7 +353,7 @@
         satchels: { thrown: 0, on: 0, lost: 0 },
         rifleGrenades: { fired: 0, hit: 0, through: 0, lost: 0 },
         tactics: { screened: 0, fellBack: 0, angles: 0, townWait: 0 }, // man-seconds, times, times, s
-        hedges: { drills: 0, rammed: 0, smoke: 0, crossed: 0, raked: 0 }
+        hedges: { drills: 0, rammed: 0, blown: 0, smoke: 0, crossed: 0, raked: 0 }
       };
     let round = 0,
       serial = 0,
@@ -832,6 +837,9 @@
             return { aside: true, x: p[0], z: p[1] };
           }
         }
+        // The man who is to blow it a way through has that to do.
+        if (k.drill && k.drill.sapper && k.drill.sapper.id === m.id && time - k.drill.sapper.t < 2)
+          return null;
         const mine = k.screen.get(m.id);
         if (tx != null && k.drill) {
           const p = inLine(k, m, tx, tz);
@@ -1054,6 +1062,7 @@
           start: back(HEDGE.RUN_UP),
           field: f,
           lay: null,
+          keep: null,
           line: new Map()
         };
         if (f) stats.hedges.drills++;
@@ -1180,6 +1189,16 @@
           next('ram');
           return [0, 0];
         }
+        if (w.charges && !k.spec.prongs && men.some(m => sapper(k, m))) {
+          next('sap');
+          return [0, 0];
+        }
+        k.passed = { x: s.c.x, z: s.c.z, t: time };
+        leave(k);
+        return [0, 0];
+      }
+      if (s.state === 'sap' && time - s.since > HEDGE.SAP_S && !s.lit) {
+        // Nobody came: the gate after all.
         k.passed = { x: s.c.x, z: s.c.z, t: time };
         leave(k);
         return [0, 0];
@@ -1201,6 +1220,49 @@
       }
       return [0, 0];
     }
+    /* Engineers' work (`w.charges`), for a tank that has backed off a hedgerow and has no prongs: a man of its side
+       with a satchel charge sets it at the foot of the bank where the tank stood, and it drives through the hole. */
+    const sapper = (k, m) =>
+      m.side === k.side &&
+      m.alive &&
+      !m.downed &&
+      m.satchels > 0 &&
+      hypot(m.x - k.x, m.z - k.z) < HEDGE.REACH;
+    /* Man m's part in that: {x, z: where the charge goes, goX, goZ: where he sets it from}, or null. One man a hole, the
+       nearest; anyone once SAP_S is a third gone. */
+    function sapFor(m) {
+      for (const k of tanks) {
+        const s = k.drill;
+        if (!s || s.state !== 'sap' || s.lit || k.wreck || !sapper(k, m)) continue;
+        if (s.sapper && s.sapper.id !== m.id && time - s.sapper.t < 2) continue;
+        const from = q => hypot(q.x - s.p.x, q.z - s.p.z);
+        if (
+          !(s.sapper && s.sapper.id === m.id) &&
+          time - s.since < HEDGE.SAP_S / 3 &&
+          w.men().some(q => q !== m && sapper(k, q) && from(q) < from(m) - 3)
+        )
+          continue;
+        s.sapper = { id: m.id, t: time };
+        const foot = q => [s.p.x - s.c.nx * (s.c.hd + q), s.p.z - s.c.nz * (s.c.hd + q)],
+          [x, z] = foot(0.4),
+          [goX, goZ] = foot(1.3);
+        return { x, z, goX, goZ };
+      }
+      return null;
+    }
+    // A placed charge at (x, z), lit or gone off: the tank that waits for it knows.
+    function sapped(x, z, off) {
+      for (const k of tanks) {
+        const s = k.drill;
+        if (!s || s.state !== 'sap' || hypot(x - s.p.x, z - s.p.z) > 3) continue;
+        s.lit = true;
+        if (!off) continue;
+        stats.hedges.blown++;
+        s.state = 'ram';
+        s.since = time;
+        s.broke = true;
+      }
+    }
     // The place along the far bank its machine guns are on, or null: while men cross.
     function raking(k) {
       const s = k.drill;
@@ -1217,6 +1279,29 @@
       let e = s.line.get(m.id);
       const { nx, nz } = s.c,
         f = (m.x - s.c.x) * nx + (m.z - s.c.z) * nz;
+      // No prongs: one with a charge stays by the tank, to blow it a way through when they are over (sapFor).
+      if (w.charges && !k.spec.prongs && m.satchels > 0 && !e && f < 0 && s.state !== 'ram') {
+        if (!s.keep || !s.keep.alive || s.keep.downed || !s.keep.satchels) {
+          if (hypot(m.x - k.x, m.z - k.z) < HEDGE.REACH) s.keep = m;
+        }
+        if (s.keep === m) {
+          const side = Math.sign((m.x - s.p.x) * nz - (m.z - s.p.z) * nx) || 1,
+            q = s.c.hd + 1.6,
+            x = s.p.x - nx * q + nz * side * 6,
+            z = s.p.z - nz * q - nx * side * 6;
+          return {
+            line: true,
+            go: false,
+            x,
+            z,
+            heading: s.a,
+            v: 0,
+            gap: 5,
+            fx: x + nx * 40,
+            fz: z + nz * 40
+          };
+        }
+      }
       if (!e) {
         if (
           s.state === 'back' ||
@@ -1724,8 +1809,13 @@
         k.mg++;
         if (roof) k.crew.shots++;
         const p = roof
-          ? at(k, k.spec.hatch[0], k.spec.hatch[1] + 1, k.turret)
+          ? at(k, k.spec.hatch[0], k.spec.hatch[1] + (free ? 0 : 1), k.turret)
           : at(k, 0.4, k.spec.half[1], k.turret);
+        if (free) {
+          // From its own muzzle, whichever way the turret points.
+          p[0] += k.spec.reach * Math.sin(k.crew.aim);
+          p[1] += k.spec.reach * Math.cos(k.crew.aim);
+        }
         if (sweep) {
           stats.hedges.raked++;
           w.mgSweep(k, m.x, m.z, p[0], p[1], k.mgNoise !== time);
@@ -2516,7 +2606,7 @@
       launch(k, ammo, m, heading, (end - BORE) / Math.max(1, range - k.spec.muzzle));
     }
 
-    const satchel = { foeFor, standFor, deck, on, past, charge };
+    const satchel = { foeFor, standFor, deck, on, past, charge, sapFor, sapped };
     return {
       tanks,
       shells,

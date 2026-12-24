@@ -330,7 +330,7 @@ let blood = 0;
   for (let i = 0; i < 5; i++) send();
   assert.match(count(send({ grenade: true })), /satchel 1\b/);
   const ready = send({ grenade: true });
-  assert.match(count(ready), /SATCHEL 1\b/);
+  assert.match(count(ready), /SATCHEL 1 THROW/);
   assert.equal(ready.pv.dist, 9);
   const before = (ready.fx.s || []).length;
   send({ firing: true });
@@ -342,6 +342,26 @@ let blood = 0;
   }
   assert.ok(thrown >= 10 && thrown <= 15, 'after the wind-up: ' + thrown);
   assert.ok(f.fx.s.length > before, 'the bag is drawn');
+  // The right mouse button or Y changes between throwing it and setting it down; ?charges=0: neither does.
+  for (const [more, key, dist, word] of [
+    [{}, 'swap', 1.1, /SATCHEL 1 PLACE/],
+    [{}, 'selector', 1.1, /SATCHEL 1 PLACE/],
+    [{ charges: false }, 'swap', 9, /SATCHEL 1(?! \w)/]
+  ]) {
+    const set = play({ armor: 3, ...more });
+    for (let i = 0; i < 5; i++) set();
+    set({ grenade: true });
+    set({ grenade: true });
+    let g = set({ [key]: true });
+    assert.equal(g.pv.dist, dist);
+    assert.match(count(g), word);
+    if (key !== 'swap' || more.charges === false) continue;
+    set({ firing: true });
+    for (let i = 0; i < 25 && /satchel/i.test(count(g)); i++) g = set();
+    assert.ok(!/satchel/i.test(count(g)), 'set down');
+    g = set({ grenade: true });
+    assert.ok(!/PLACE/.test(count(g)));
+  }
   const bare = play();
   for (let i = 0; i < 5; i++) bare();
   for (let i = 0; i < 3; i++) assert.ok(!/satchel|rifle/i.test(count(bare({ grenade: true }))));

@@ -46,12 +46,14 @@ false`; the soldier's own action `with-tank`), and it keeps to their pace. They 
   men start over, rakes the far bank with its machine gun. Up to eight men, sent the same way, form up 5.5 m apart along
   the near bank and walk over at 2.1 m/s, firing from the hip (`with-tank`, reasons `line-up` and `across`;
   `tactics/post` `marching`). When three are at the far bank, or after 50 s, it follows; two tanks take turns. An American
-  tank goes through the bank with its prongs, and leaves a gap 5.8 m wide; a German one goes round by the gate. A
+  tank goes through the bank with its prongs, and leaves a gap 5.8 m wide. A German one backs off, and a rifleman who
+  has stayed by it with his satchel charge sets that at the foot of the bank, gets clear, and it drives through the hole
+  (`?charges=0`, `opts.charges: false`: none of it); with no such man, or after 25 s, it goes round by the gate. A
   gate or a lane costs a tank's way extra: it is where it is waited for. The prongs are not drawn.
 - The map for it is `bocage` (`landscapes.js`, any number of tanks): fields about 95 m by 70 with one gate each, a lane between
   two banks, and for men gaps 3 m wide and slots cut down to 1.1 m. Its banks (`bank: true`) take four shells where a
-  hedge elsewhere takes one. Left to other slices: engineers' charges against a bank, mortar smoke, and machine guns
-  placed in a field's corners by the defender.
+  hedge elsewhere takes one. Left to other slices: mortar smoke, and machine guns placed in a field's corners by the
+  defender.
 - A shell stops at the first thing in its way. High explosive uses the grenades' own burst, against the cover that
   stood when it went off, and then breaks it: the next shell goes through the gap. Solid shot breaks only where it hits.
 - An enemy tank the played man saw and lost stays where he last saw it, dim, and fades over 15 s, as his men's last seen
@@ -67,7 +69,8 @@ false`; the soldier's own action `with-tank`), and it keeps to their pace. They 
   an enemy tank he can see (70 m if its turret is turned away) runs to about 9 m, off its nose and gun where he can, and
   throws; five seconds later it goes off. On the deck it destroys any tank but one heavy in four, which is halted;
   against the side it breaks a track and may destroy it. Fear, a grenade or a friend by the tank stops him. The played
-  man has one too (not a medic): G, G again, then fire. The rules are `armor.js` (`satchel`), `world.js` (`SATCHEL`) and
+  man has one too (not a medic): G, G again, then fire; the right mouse button or Y changes between throwing it and
+  setting it down before him (2 s on his knees, a 7 s fuse; it opens a hedgerow's bank or a wall; `?charges=0`). The rules are `armor.js` (`satchel`), `world.js` (`SATCHEL`) and
   the soldier's own action `satchel`; the pictures are the rifleman's `satchel-*` sheets.
 - Rifle grenades (`?rifleGrenades=0`, `opts.rifleGrenades: false`: nobody): three American riflemen a squad at most have
   an M7 launcher and three M9A1s each, one German a Schiessbecher and five armor-piercing ones. A man who sees, within

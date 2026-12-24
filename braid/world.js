@@ -1642,6 +1642,7 @@
       /* Tanks (Ivan 2026-12-23: "do the rounds exist, can the tanks damage anything?"). opts.armor: how many a side
          (1 to 3), or their names; none by default, and then the battle is as it was. armor.js owns them; what they
          do to men goes through the rules here. */
+      var CHARGES = opts.satchel !== false && opts.charges !== false; // a satchel charge may be set down (below)
       var armor =
         opts.armor && Armor
           ? Armor.create({
@@ -1667,6 +1668,7 @@
               // The roof gun on its own ring, and the drill at a hedgerow (armor.js ROOF, HEDGE).
               roofGun: opts.roofGun !== false,
               hedges: opts.hedgerows !== false,
+              charges: CHARGES,
               gunner: ROLE.gunner,
               // Is a man of that side within r m of (x, z) sent to that objective?
               sent: function (side, x, z, r, o) {
@@ -1773,7 +1775,12 @@
         BAG_FUSE = 5, // s from his hand
         BAG_THROW = 13, // m, the farthest
         BAG_WINDUP = 1.3, // s from starting the throw to letting go (his pictures': braid/atlas.js)
-        BAG_AFTER = 0.3; // s more before he may run
+        BAG_AFTER = 0.3, // s more before he may run
+        /* A charge set down instead of thrown (Ivan 2026-12-24; opts.charges false: thrown only): PLACE_S on his knees
+           to set it, within PLACE_M, and PLACE_FUSE to get clear. */
+        PLACE_S = 2,
+        PLACE_M = 1.6,
+        PLACE_FUSE = 7;
       function issueSatchels(list) {
         var had = {};
         list.forEach(function (b) {
@@ -1788,7 +1795,7 @@
           var b = bodies[id];
           if (!b || !b.satchels || b.toss || b.downed || time < (b.satchelWait || 0)) return null;
           var k = armor.satchel.foeFor(b);
-          if (!k) return null;
+          if (!k) return CHARGES ? sapJob(b) : null;
           // One man at a time for a tank, and none while a charge is on its way or lying by it.
           for (var j = 0; j < grenades.length; j++)
             if (grenades[j].kind === 'satchel' && dist(grenades[j].x, grenades[j].z, k.x, k.z) < 10)
@@ -1809,12 +1816,25 @@
           return { x: aim.x, z: aim.z, goX: go.x, goZ: go.z, throwNow: clear };
         };
       }
+      // No tank to go for: a hedgerow one of his own waits at, for a hole (armor.js sapFor).
+      function sapJob(b) {
+        var s = armor.satchel.sapFor(b);
+        if (!s) return null;
+        s.place = true;
+        s.throwNow = dist(b.x, b.z, s.x, s.z) < PLACE_M;
+        return s;
+      }
       /* He starts the throw: he stands or kneels to it, and lets go BAG_WINDUP later (tossing). Not with a friend
          lying or standing where it will go off, unless the player says so. */
       function startToss(b, at) {
         if (!SATCHEL || !b.satchels || b.toss) return;
         var d = dist(b.x, b.z, at.x, at.z),
           direct = b.idx === rt.player;
+        if (at.place) {
+          if (CHARGES && d <= PLACE_M)
+            b.toss = { at: time, low: true, x: at.x, z: at.z, direct: direct, gone: false, place: true };
+          return;
+        }
         if (d < 3 || d > BAG_THROW + 2) return;
         if (!direct) {
           var near = bodyList(b.side, true);
@@ -1828,10 +1848,11 @@
       }
       // Each tick of it: his body belongs to the throw. it: his intent this tick.
       function tossing(b, it) {
-        var toss = b.toss;
-        if (!toss.gone && time - toss.at >= BAG_WINDUP - 1e-6) letGo(b, toss);
+        var toss = b.toss,
+          windup = toss.place ? PLACE_S : BAG_WINDUP;
+        if (!toss.gone && time - toss.at >= windup - 1e-6) (toss.place ? setDown : letGo)(b, toss);
         if (!b.toss) return;
-        if (toss.gone && time - toss.at >= BAG_WINDUP + BAG_AFTER) {
+        if (toss.gone && time - toss.at >= windup + BAG_AFTER) {
           b.toss = null;
           return;
         }
@@ -1841,6 +1862,26 @@
         it.roll = null;
         it.stance = toss.low ? 'crouch' : 'stand';
         it.aim = Math.atan2(toss.x - b.x, toss.z - b.z);
+      }
+      // He sets it down before him, against whatever stands there, and pulls the igniter.
+      function setDown(b, toss) {
+        var d = dist(b.x, b.z, toss.x, toss.z) || 1,
+          x = b.x,
+          z = b.z;
+        for (var q = 0.1; q <= d; q += 0.1) {
+          var nx = b.x + ((toss.x - b.x) * q) / d,
+            nz = b.z + ((toss.z - b.z) * q) / d;
+          if (!free(nx, nz, 0.1)) break;
+          x = nx;
+          z = nz;
+        }
+        toss.gone = true;
+        b.satchels--;
+        // prettier-ignore
+        grenades.push({ kind: 'satchel', placed: true, fuse: PLACE_FUSE, side: b.side, from: b.id, x: x, z: z,
+          sx: x, sz: z, ix: x, iz: z, tx: x, tz: z, H: 0, s1: 1, h: 0, bounced: false, flightA: 0.05, flight: 0.05, t: 0 });
+        armor.stats.satchels.placed = (armor.stats.satchels.placed || 0) + 1;
+        armor.satchel.sapped(x, z, false);
       }
       function letGo(b, toss) {
         var at = toss;
@@ -1902,9 +1943,12 @@
         armor.satchel.charge(g.tx, g.tz, g.side, g.on || null);
         if (terrain.damage) {
           var before = terrain.damage.revision;
+          // Set against a hedgerow's bank it blows a hole a tank can use.
+          if (g.placed) terrain.impact(g.tx, g.tz, time, 'ram');
           terrain.impact(g.tx, g.tz, time, 'shell');
           if (before !== terrain.damage.revision) groundChanged(g.tx, g.tz, all);
         }
+        if (g.placed) armor.satchel.sapped(g.tx, g.tz, true);
       }
       /* Rifle grenades (Ivan 2026-12-24), in a battle with tanks (opts.rifleGrenades false: none): the American M9A1 off
          the M7, which his riflemen carry (three launchers to a squad of twelve), and the German Schiessbecher, one a
@@ -5060,6 +5104,7 @@
         marks: marks,
         sounds: sounds,
         stats: stats,
+        charges: CHARGES,
         armor: armor,
         dt: dt,
         size: size,

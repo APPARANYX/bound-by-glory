@@ -23,6 +23,7 @@ const DEFAULT_ON = [
   'airGpu',
   'artSlotFix',
   'beamTurn',
+  'charges',
   'clockFix',
   'closeView',
   'coneSkip',

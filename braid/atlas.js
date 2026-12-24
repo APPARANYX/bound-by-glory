@@ -247,7 +247,10 @@
     if (body.toss && now != null && bookOf(body) === BOOKS.rifleman)
       return {
         name: body.toss.low ? 'satchel-crouch-throw' : 'satchel-throw',
-        p: Math.min(0.9999, ((now - body.toss.at) / 1.3) * (body.toss.low ? 12 / 24 : 17 / 24))
+        // Setting it down: the bag off his shoulder and in his hands, no swing.
+        p: body.toss.place
+          ? Math.min(0.3, ((now - body.toss.at) / 2) * 0.3)
+          : Math.min(0.9999, ((now - body.toss.at) / 1.3) * (body.toss.low ? 12 / 24 : 17 / 24))
       };
     /* A rifle grenade (world.js lobbing: body.lob): he works the bolt on its blank, then it is on his muzzle while he
        aims, and he fires it. Walking with it on (the played man) he has his ordinary walk. */
