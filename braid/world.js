@@ -1950,7 +1950,7 @@
           z = b.z;
         b.satchels--;
         // prettier-ignore
-        grenades.push({ kind: 'satchel', placed: !!toss.place, dropped: true, fuse: left + (toss.place ? PLACE_FUSE : BAG_FUSE),
+        grenades.push({ kind: 'satchel', placed: !!toss.place, dropped: true, a: b.heading, fuse: left + (toss.place ? PLACE_FUSE : BAG_FUSE),
           side: b.side, from: b.id, x: x, z: z, sx: x, sz: z, ix: x, iz: z, tx: x, tz: z, H: 0, s1: 1, h: 0,
           bounced: false, flightA: 0.05, flight: 0.05, t: 0 });
         armor.stats.satchels.dropped = (armor.stats.satchels.dropped || 0) + 1;
