@@ -45,6 +45,8 @@ const DEFAULT_ON = [
   'fxSame',
   'fxTraces',
   'fxWoods',
+  'gore',
+  'grenadeArt',
   'grenadeRing',
   'guides',
   'hitFeel',
@@ -74,6 +76,7 @@ const DEFAULT_ON = [
 // The names read as text or numbers (state.lua option()), not on/off.
 const OPTIONS = [
   'aa',
+  'armor',
   'coneSkip',
   'keptMs',
   'man',
@@ -83,6 +86,8 @@ const OPTIONS = [
   'scenario',
   'scenery',
   'seed',
+  'tankAudio',
+  'tanks',
   'tileKeep',
   'tileLog',
   'tileTint',
