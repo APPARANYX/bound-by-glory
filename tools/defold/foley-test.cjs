@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { createBattle } = require('../../braid/world.js');
-const { groundAt } = require('../../braid/audio.js');
+const { groundAt, foleyLevel } = require('../../braid/audio.js');
 const read = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
@@ -39,6 +39,16 @@ const winter = grounds('urban-town', { weather: 'snow' });
 has(winter, 'snow', 'wood');
 assert.ok(!winter.includes('grass') && !winter.includes('cobbles'), 'snow lies outdoors: ' + winter);
 has(grounds('ardennes', { weather: 'rain' }), 'mud');
+
+// Loudness by distance: the inverse-distance law at a man's ear height, whatever the camera's height (Ivan
+// 2026-12-24: a man 10 m off must not sound on top of you). -6 dB a doubling; gone by 30 m.
+const dB = h => 20 * Math.log10(foleyLevel(h) / foleyLevel(0));
+assert.ok(
+  Math.abs(dB(1.7 * Math.sqrt(3)) + 6) < 0.2,
+  '-6 dB at twice the ear distance: ' + dB(1.7 * Math.sqrt(3))
+);
+assert.ok(dB(10) < -15 && dB(10) > -16.5, 'a man 10 m off: ' + dB(10).toFixed(1) + ' dB');
+assert.ok(foleyLevel(30) === 0 && foleyLevel(26) > 0, 'faded out at 30 m');
 
 // A Web Audio that notes each start (clip, when, gain).
 function webAudio() {

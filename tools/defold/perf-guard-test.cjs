@@ -81,6 +81,7 @@ const OPTIONS = [
   'aa',
   'coneSkip',
   'foleyAudio', // #1108: where a native build fetches the foley clips (checks only)
+  'foleyFalloff', // #1108: =linear restores the first foley falloff
   'keptMs',
   'man',
   'mobile',

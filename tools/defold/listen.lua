@@ -26,6 +26,7 @@ local made = 0
 
 local page = false -- the page's Web Audio plays (page-sound.js)
 local foley = true -- ?foley=0 (braid.foley=0): no footsteps, cloth or gear (audio.js)
+local falloff = "" -- ?foleyFalloff=linear: the first foley falloff (audio.js foleyLevel)
 
 local function address(name)
     local rel = name:gsub("^audio/", "")
@@ -36,6 +37,7 @@ end
 function M.init(url)
     factory_url = url
     foley = s.flag("foley", true)
+    falloff = s.option("foleyFalloff")
     local there = s.option("foleyAudio")
     if html5 then M.LOCAL = html5.run("new URL('foley-audio/', location.href).href")
     elseif there ~= "" then M.LOCAL = there end
@@ -138,7 +140,7 @@ end
 function M.input(on, x, z, alt)
     if on and manifest_state == nil then ask_manifest() end
     if page and manifest_given then page_events() end
-    local i = {on = on, at = socket.gettime(), x = x, z = z, alt = alt, foley = foley}
+    local i = {on = on, at = socket.gettime(), x = x, z = z, alt = alt, foley = foley, foleyFalloff = falloff}
     if manifest_json and not manifest_given then
         i.manifest = manifest_json
         manifest_given = true

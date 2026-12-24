@@ -119,6 +119,19 @@
     if (region === 'ardennes') return 'dirt';
     return 'grass';
   }
+  /* How loud a man's foley is at h metres (across the ground) from the listener, heard at a man's ear height:
+     the inverse-distance law, -6 dB each time the distance doubles (1.7 m 0 dB, 3.4 m -6, 6.8 m -12, 10 m
+     -15, 20 m -21), faded out over the last 5 m before 30 m so a step never pops in. The camera's height is not
+     the ear: with it (the old linear 30 m ramp from the camera, ?foleyFalloff=linear) a man 10 m off sounded
+     barely quieter than the played man. Only in a view near the ground (FOLEY_ALT): the map view hears none. */
+  var EAR = 1.7,
+    FOLEY_REACH = 30,
+    FOLEY_ALT = 20,
+    OWN = 0.75; // the played man's own steps sit where the ramp had them (0.72 at a desktop's 9 m view height)
+  function foleyLevel(h) {
+    var d = Math.hypot(h, EAR);
+    return OWN * Math.min(1, EAR / d) * Math.max(0, Math.min(1, (FOLEY_REACH - h) / 5));
+  }
   function create(opts) {
     opts = opts || {};
     var base = opts.base || defaultBase(),
@@ -144,7 +157,12 @@
       foleyOn =
         opts.foley != null
           ? !!opts.foley
-          : !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('foley') === '0');
+          : !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('foley') === '0'),
+      // ?foleyFalloff=linear: the first falloff (a linear 30 m ramp from the camera) instead of foleyLevel.
+      linearFalloff =
+        (opts.foleyFalloff ||
+          (typeof location !== 'undefined' && new URLSearchParams(location.search).get('foleyFalloff'))) ===
+        'linear';
 
     function loadManifest() {
       if (manifest || manifestErr) return Promise.resolve(manifest);
@@ -564,10 +582,10 @@
       w.ft = t;
       w.fStance = body.stance;
       if (dt <= 0) return;
-      var d = distTo(L, x, z),
-        near = d < 30 && active < MAX_ACTIVE - 12,
-        lin = linear(d, 30, 1),
-        g = 0.5 * MIX.foley * lin,
+      var h = horiz(L, x, z),
+        d = linearFalloff ? distTo(L, x, z) : Math.hypot(h, EAR),
+        near = (linearFalloff ? d < 30 : h < FOLEY_REACH && L.alt <= FOLEY_ALT) && active < MAX_ACTIVE - 12,
+        g = 0.5 * MIX.foley * (linearFalloff ? linear(d, 30, 1) : foleyLevel(h)),
         n0 = i * 131 + Math.floor(t * 10);
       if (was && was !== body.stance && near && budget.n > 0) {
         var key =
@@ -620,14 +638,14 @@
         if (budget.n > 0 && hash(n * 2.1) < gear && t - (w.gearAt || -9) > 0.7) {
           w.gearAt = t;
           if (
-            fplay(pick(list('foley', 'gearRattle'), n + 3), g * 0.6, body, L, { d: d, delay: delay + 0.04 })
+            fplay(pick(list('foley', 'gearRattle'), n + 3), g * 0.4, body, L, { d: d, delay: delay + 0.04 })
           )
             budget.n--;
         }
         var buckle = !run ? 0 : v < 3.6 ? 0.12 : 0.25;
         if (budget.n > 0 && hash(n * 3.7) < buckle && t - (w.buckleAt || -9) > 1.1) {
           w.buckleAt = t;
-          if (fplay(pick(list('foley', 'buckle'), n + 5), g * 0.5, body, L, { d: d, delay: delay + 0.09 }))
+          if (fplay(pick(list('foley', 'buckle'), n + 5), g * 0.3, body, L, { d: d, delay: delay + 0.09 }))
             budget.n--;
         }
       }
@@ -721,8 +739,9 @@
           return false;
         });
     }
-    function setFoley(on) {
+    function setFoley(on, falloff) {
       foleyOn = !!on;
+      if (falloff != null) linearFalloff = falloff === 'linear';
     }
     function setVolume(v) {
       volume = v;
@@ -751,5 +770,5 @@
     };
   }
 
-  return { create: create, WEAPON: WEAPON, groundAt: groundAt };
+  return { create: create, WEAPON: WEAPON, groundAt: groundAt, foleyLevel: foleyLevel };
 });
