@@ -262,3 +262,39 @@ console.log(
   );
   console.log('perf guards: every number on the PERF line is read by perf-summary.cjs or named as unread');
 }
+
+// The tools tick the bundle with the request the game sends. When the game asks for something new (packet 2 in
+// #1099, airGpu in #1104) and a tool does not, the tool measures a path the game no longer takes: the payload
+// budget and the moment checks passed on the legacy packet and on the old smoke. So: every key of live.script's
+// fx_view and of its tick request must be named in each tool that builds one.
+{
+  const live = read('live.script');
+  const view = live.match(/local function fx_view\(\)[\s\S]*?return \{([\s\S]*?)\}\nend/);
+  assert.ok(view, 'fx_view not found in live.script');
+  const viewKeys = [...view[1].matchAll(/(\w+) = /g)].map(m => m[1]);
+  assert.ok(viewKeys.includes('airGpu') && viewKeys.includes('reach'), 'fx_view keys read: ' + viewKeys);
+  const submit = live.match(/local function submit\(self, request\)([\s\S]*?)self\.sent_at/)[1];
+  const requestKeys = [...submit.matchAll(/request\.(\w+) =/g)].map(m => m[1]).filter(k => k !== 'perf');
+  const submitted = [...live.matchAll(/submit\(self, \{([^}]*)\}/g)].flatMap(m =>
+    [...m[1].matchAll(/(\w+) = /g)].map(x => x[1])
+  );
+  const tools = ['payload-budget-test.cjs', 'moments-test.cjs', 'fog-mask-test.cjs', 'tick-bench.cjs'];
+  for (const tool of tools) {
+    const text = read(tool);
+    for (const k of viewKeys)
+      assert.match(
+        text,
+        new RegExp('\\b' + k + '\\b\\s*:'),
+        `${tool} does not ask for view.${k} as live.script's fx_view does`
+      );
+    for (const k of [...requestKeys, 'fogEach', 'fog', 'view'])
+      assert.match(
+        text,
+        new RegExp('\\b' + k + '\\b'),
+        `${tool} does not send ${k} as live.script's tick request does`
+      );
+  }
+  console.log(
+    `perf guards: the tools' view (${viewKeys.length} keys) and request (${requestKeys.length + 3} keys) match live.script's`
+  );
+}

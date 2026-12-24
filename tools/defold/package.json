@@ -11,7 +11,8 @@
     "convert": "node export.cjs",
     "test:perf-guards": "node perf-guard-test.cjs && node moments-test.cjs && node payload-budget-test.cjs && node fog-mask-test.cjs",
     "bench:tick": "node tick-bench.cjs",
-    "parity:screen": "node screen-parity.cjs"
+    "parity:screen": "node screen-parity.cjs",
+    "perf:phone": "node phone-perf.cjs"
   },
   "devDependencies": {
     "fengari": "0.1.5"
