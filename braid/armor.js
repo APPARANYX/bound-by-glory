@@ -275,6 +275,9 @@
       rng = new Braid.Rng((w.seed ^ 0x7a3c91d5) >>> 0),
       tanks = [],
       shells = [],
+      /* What each shell flew in the last tick, a straight piece at a time: from (x, z) to (tx, tz), between u and v
+         of the way through the tick. For its tracer; the simulation never reads this. */
+      paths = [],
       events = [],
       debris = [],
       stats = {
@@ -1014,7 +1017,8 @@
     /* One tick of a shell's flight: whatever it meets first on this stretch, nearest first; a tie goes to the
        ground, then armor, then a man, then the lower number. Solid shot may go on with what force it has left. */
     function fly(s, men, dt) {
-      let left = SHELL_V * dt;
+      const whole = SHELL_V * dt;
+      let left = whole;
       while (left > 1e-6) {
         const ux = Math.sin(s.heading),
           uz = Math.cos(s.heading);
@@ -1050,13 +1054,18 @@
           )
             take({ t, rank: 2, on: 'man', m });
         }
-        const run = hit ? go * hit.t : go;
+        const run = hit ? go * hit.t : go,
+          path = { from: s.from.id, side: s.side, ammo: s.ammo, x: s.x, z: s.z, u: 1 - left / whole };
         s.x += ux * run;
         s.z += uz * run;
         s.h += s.fall * run;
         s.flown += run;
         s.pen -= s.from.spec.pen[1] * run;
         left -= run;
+        s.u = path.v = 1 - left / whole;
+        path.tx = s.x;
+        path.tz = s.z;
+        paths.push(path);
         if (!hit) {
           if (s.flown >= SHELL_FAR - 1e-6 || s.x < 0 || s.z < 0 || s.x > w.size || s.z > w.size) return false;
           continue;
@@ -1076,6 +1085,7 @@
         heading: s.heading,
         on: hit.on,
         from: s.from.id,
+        u: s.u, // how far through the tick
         reach: s.from.spec.he[2]
       };
       if (s.ammo === 'smoke') {
@@ -1402,6 +1412,7 @@
           k.stood = [k.x, k.z];
         }
       }
+      paths.length = 0;
       for (let i = 0; i < shells.length; ) {
         if (fly(shells[i], men, w.dt)) i++;
         else shells.splice(i, 1);
@@ -1634,7 +1645,21 @@
     }
 
     const satchel = { foeFor, standFor, deck, on, past, charge };
-    return { tanks, shells, events, debris, stats, step, part, shows, round: round_, place, send, satchel };
+    return {
+      tanks,
+      shells,
+      paths,
+      events,
+      debris,
+      stats,
+      step,
+      part,
+      shows,
+      round: round_,
+      place,
+      send,
+      satchel
+    };
   }
 
   return { create, KINDS, ORDER, roster, sweptTracks, strikeBox, SHOWN_S };

@@ -1,0 +1,188 @@
+#version 140
+
+/* The fog shade worked out from his eye every frame (?fogGpu; fogpu.lua builds the meshes once a damage revision
+   from battle.js fogGeometry): fog.js's shapes, each vertex one corner of one of them, in metres, then into the
+   mesh's own space (the view's units: U a metre, 512 the map's middle). What fog.js pushes out to the far arc,
+   this pushes out along the same lines to a point a million units off (homogeneous, w = 1e-6), wound the same
+   way. A shape that does not apply from this eye has every corner off the screen.
+   kind (geo2.z) and slot (geo2.w), by mesh:
+   fogp (counted by winding): 0 a house's room edge (slot: edge * 8 + corner), fog.js shadow; 1 the whole room
+     seen from within the house's footprint, and 2 the part of it seen through one face's span (slot: face * 16
+     + span * 8 + corner), fog.js roomSeen, wound against the shadows (fx/fogshadow.fp keeps what is seen);
+     5 a caster's shade (fog.js shade, out to the far arc).
+   fogt (faded along): 6 a caster's shortened shade, of what he sees over (fog.js shadeReach and the tail).
+   fogv (in a room, what he sees: counted by winding): 3 the house out to its walls' outer face; 4 the wedge out
+     through a face he is posted at (slot: face * 8 + corner), fog.js roomView. */
+in highp vec4 position; // (the mesh's required stream; not drawn by)
+in highp vec4 geo;      // x, z (m), turn (rad), half width (a round caster: its radius)
+in highp vec4 geo2;     // half depth (a round caster: -1), the house's wall (a caster: its height, -1 none), kind, slot
+
+out highp vec2 var_q;   // kind 2: where in the house (its own x, z)
+out highp vec4 var_a;   // kind 2: the span's depths from the face (lo, hi), his distance past it D, his place along it
+out highp vec4 var_b;   // kind 2: the face's inner face X, its half length, and its frame (ax, az)
+out highp float var_kind;
+out highp float var_along; // kind 6: along the shade, 0 at the midline's middle to 1 at the far end
+
+uniform vs_uniforms
+{
+    highp mat4 view_proj;
+    highp mat4 world;
+    highp vec4 u_eye; // his eye x, z (m), its height (m), fog.js far (m)
+    highp vec4 u_fog; // 1 to draw (0: ?fogGpu=0 or not in his view), U, 0, 0
+};
+
+const highp float INSET = 0.6, POST_REACH = 1.2, POST_SPAN = 1.6, SHADE_LOW = 0.5, W_FAR = 1e-6;
+
+highp vec2 turned(highp vec2 v, highp float a)
+{
+    highp float c = cos(a), s = sin(a);
+    return vec2(v.x * c - v.y * s, v.x * s + v.y * c);
+}
+highp vec4 near(highp vec2 m)
+{
+    return vec4(m * u_fog.y - 512.0, 0.0, 1.0);
+}
+// Along the line from the eye through m, a million units off.
+highp vec4 far(highp vec2 e, highp vec2 m)
+{
+    highp vec2 d = m - e;
+    highp float l = length(d);
+    d = l > 1e-9 ? d / l : vec2(0.0);
+    return vec4((e * u_fog.y - 512.0) * W_FAR + d, 0.0, W_FAR);
+}
+// fog.js extrude as a quad: corner c of (a, b, b far), (a, b far, a far), wound so its area is positive.
+highp vec4 wedge(highp vec2 a, highp vec2 b, highp vec2 e, int c)
+{
+    highp vec2 ab = b - a, ae = e - a;
+    if (ab.x * ae.y - ab.y * ae.x > 0.0) {
+        highp vec2 t = a;
+        a = b;
+        b = t;
+    }
+    if (c == 0 || c == 3) return near(a);
+    if (c == 1) return near(b);
+    if (c == 2 || c == 4) return far(e, b);
+    return far(e, a);
+}
+// Corner c of the rectangle of half sizes h about the house, as two triangles, wound positive (or not).
+highp vec2 rectCorner(highp vec2 h, int c, bool positive)
+{
+    // (-,-) (+,-) (+,+) | (-,-) (+,+) (-,+); the other way round: (-,-) (-,+) (+,+) | (-,-) (+,+) (+,-)
+    highp vec2 q = c == 0 || c == 3 ? vec2(-1.0, -1.0) : c == 2 || c == 4 ? vec2(1.0, 1.0)
+        : (c == 1) == positive ? vec2(1.0, -1.0) : vec2(-1.0, 1.0);
+    return q * h;
+}
+
+void main()
+{
+    highp vec2 e = u_eye.xy;
+    highp vec2 B = geo.xy;
+    highp float A = geo.z;
+    int kind = int(geo2.z + 0.5), slot = int(geo2.w + 0.5);
+    highp vec4 at = vec4(0.0); // stays 0 where this shape does not apply: then off the screen
+    var_q = vec2(0.0);
+    var_a = vec4(0.0);
+    var_b = vec4(0.0);
+    var_along = 0.0;
+    var_kind = float(kind);
+    if (kind <= 4) {
+        highp float hw = geo.w, hd = geo2.x, T = geo2.y;
+        highp vec2 p = turned(e - B, -A); // his eye in the house's frame (fog.js local)
+        bool inRoom = abs(p.x) <= hw - INSET && abs(p.y) <= hd - INSET;
+        bool inFoot = abs(p.x) <= hw + T && abs(p.y) <= hd + T;
+        highp float ihw = hw - INSET, ihd = hd - INSET;
+        if (kind == 0 && !inRoom) {
+            int k = slot / 8;
+            highp vec2 c0 = k == 0 ? vec2(-ihw, -ihd) : k == 1 ? vec2(ihw, -ihd) : k == 2 ? vec2(ihw, ihd) : vec2(-ihw, ihd);
+            highp vec2 c1 = k == 0 ? vec2(ihw, -ihd) : k == 1 ? vec2(ihw, ihd) : k == 2 ? vec2(-ihw, ihd) : vec2(-ihw, -ihd);
+            at = wedge(B + turned(c0, A), B + turned(c1, A), e, slot - k * 8);
+        } else if (kind == 1 && !inRoom && inFoot) {
+            at = near(B + turned(rectCorner(vec2(ihw, ihd), slot, false), A));
+        } else if (kind == 2 && !inRoom && !inFoot) {
+            int f = slot / 16, s = (slot / 8) - f * 2, c = slot - (slot / 8) * 8;
+            highp float ax = f == 0 ? 1.0 : f == 1 ? -1.0 : 0.0, az = f == 2 ? 1.0 : f == 3 ? -1.0 : 0.0;
+            highp float half1 = f < 2 ? hw : hd, half2 = f < 2 ? hd : hw;
+            highp float fX = half1 - T, fZ = half2 - T, ihX = half1 - INSET;
+            highp float PX = ax * p.x + az * p.y, PZ = -az * p.x + ax * p.y, D = PX - fX;
+            highp float lo = fX - ihX, hi = min(POST_REACH, fX + ihX), far0 = 2.0 * fX - POST_REACH;
+            bool one = far0 <= hi; // the near and far spans meet: one, through the room
+            if (one) hi = fX + ihX;
+            if (D > 1e-9 && (s == 0 || !one)) {
+                if (s == 1) {
+                    lo = far0;
+                    hi = fX + ihX;
+                }
+                highp vec2 l = rectCorner(vec2(ihw, ihd), c, false);
+                at = near(B + turned(l, A));
+                var_q = l;
+                var_a = vec4(lo, hi, D, PZ);
+                var_b = vec4(fX, fZ, ax, az);
+            }
+        } else if (kind == 3 && inRoom) {
+            at = near(B + turned(rectCorner(vec2(hw + T, hd + T), slot, true), A));
+        } else if (kind == 4 && inRoom) {
+            int f = slot / 8;
+            highp float fx = hw - T, fz = hd - T, n = f < 2 ? fx - abs(p.x) : fz - abs(p.y);
+            highp vec2 a, b;
+            if (f == 0) { a = vec2(fx, max(-fz, p.y - POST_SPAN)); b = vec2(fx, min(fz, p.y + POST_SPAN)); }
+            else if (f == 1) { a = vec2(-fx, max(-fz, p.y - POST_SPAN)); b = vec2(-fx, min(fz, p.y + POST_SPAN)); }
+            else if (f == 2) { a = vec2(max(-fx, p.x - POST_SPAN), fz); b = vec2(min(fx, p.x + POST_SPAN), fz); }
+            else { a = vec2(max(-fx, p.x - POST_SPAN), -fz); b = vec2(min(fx, p.x + POST_SPAN), -fz); }
+            if (n <= POST_REACH) at = wedge(B + turned(a, A), B + turned(b, A), e, slot - f * 8);
+        }
+    } else {
+        // A shade caster (fog.js shade): none from inside its outline.
+        bool round = geo2.x < 0.0;
+        highp float h = geo2.y, eh = u_eye.z;
+        highp vec2 l = turned(e - B, -A);
+        bool inside;
+        if (round) {
+            // fog.js outline: 16 corners at radius R; inside where nearer than its side in that direction.
+            highp float R = geo.w, ang = atan(l.y, l.x), k = floor(ang / (3.14159265 / 8.0));
+            highp float side = R * cos(3.14159265 / 16.0) / cos(ang - (k + 0.5) * (3.14159265 / 8.0));
+            inside = length(l) < side;
+        } else inside = abs(l.x) < geo.w && abs(l.y) < geo2.x;
+        // fog.js midline: a rectangle's centre line along its length; a round one's diameter across his line.
+        highp vec2 m0, m1;
+        if (round) {
+            highp vec2 dd = B - e;
+            highp float dl = length(dd);
+            dl = dl > 0.0 ? dl : 1.0;
+            highp vec2 q = vec2(-dd.y, dd.x) / dl * geo.w;
+            m0 = B - q;
+            m1 = B + q;
+        } else if (geo.w >= geo2.x) {
+            m0 = B + turned(vec2(-geo.w, 0.0), A);
+            m1 = B + turned(vec2(geo.w, 0.0), A);
+        } else {
+            m0 = B + turned(vec2(0.0, -geo2.x), A);
+            m1 = B + turned(vec2(0.0, geo2.x), A);
+        }
+        // fog.js shadeReach: over a caster lower than his eye, the shade ends k times out along each line.
+        bool low = h > 0.0 && eh > h + 1e-6;
+        int c = slot;
+        if (!inside && kind == 5 && !low) at = wedge(m0, m1, e, c);
+        else if (!inside && kind == 6 && low) {
+            highp float k = max(1.0, (eh - SHADE_LOW) / (eh - h)), F = u_eye.w;
+            highp vec2 o1 = e + (m1 - e) * min(k, F / max(length(m1 - e), 1e-9));
+            highp vec2 o0 = e + (m0 - e) * min(k, F / max(length(m0 - e), 1e-9));
+            highp vec2 q0 = m0, q1 = m1, q2 = o1, q3 = o0;
+            // (wound positive, as fog.js; the fade does not care)
+            highp float s2 = (q0.x * q1.y - q1.x * q0.y) + (q1.x * q2.y - q2.x * q1.y) + (q2.x * q3.y - q3.x * q2.y)
+                + (q3.x * q0.y - q0.x * q3.y);
+            if (s2 < 0.0) {
+                q0 = o0;
+                q1 = o1;
+                q2 = m1;
+                q3 = m0;
+            }
+            highp vec2 v = c == 0 || c == 3 ? q0 : c == 1 ? q1 : c == 2 || c == 4 ? q2 : q3;
+            highp vec2 ta = (m0 + m1) * 0.5, tz = e + (ta - e) * min(k, F / max(length(ta - e), 1e-9));
+            highp vec2 tl = tz - ta;
+            var_along = dot(v - ta, tl) / max(dot(tl, tl), 1e-12);
+            at = near(v);
+        }
+    }
+    // (Every corner of a shape that does not apply, or with the shade off, at one point off the screen.)
+    gl_Position = u_fog.x > 0.5 && at.w > 0.0 ? view_proj * (world * at) : vec4(2.0, 2.0, 2.0, 1.0);
+}

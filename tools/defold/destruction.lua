@@ -33,6 +33,7 @@ function M.rounds(out, pool, now)
         if hit then
             local age, id = now - hit.at, "hit" .. i
             if age >= 12 or age < -1 then pool.hits[i] = nil
+            elseif age < 0 then -- its shell is still on the way, this tick
             elseif hit.kind == "ap" then
                 -- Sparks off steel, brick and stone; from the ground, earth.
                 if hit.on == "ground" or hit.on == "man" then burst(out, id, "frag", age, hit.x, hit.z, hit.a, 1.6, .4)

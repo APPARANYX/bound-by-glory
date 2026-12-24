@@ -3,15 +3,22 @@
 -- here: a tank he does not see is only heard, and one the battle no longer lists is gone.
 local M = {on = false}
 local before, now_, hits = {}, nil, {}
+local rounds, blasts = {}, {}
+local TICK = .1
+local BLAST_R = 8 -- metres: how wide a 75 mm shell's shock ring starts from (a grenade's is 4 or 5)
+M.GLOW = .28 -- s a tracer's track glows on after the shell
 -- battle.js armorFrame's order.
 local KEYS = {"id", "kind", "x", "z", "heading", "turret", "left", "right", "cannon", "strikes", "wreck", "loss",
     "destroyedAt", "throwSide", "land_x", "land_z", "crew", "exposed", "role", "down", "look", "aim", "shots", "mg", "seen"}
 
-function M.reset() M.on, before, now_, hits = false, {}, nil, {} end
+function M.reset()
+    M.on, before, now_, hits = false, {}, nil, {}
+    rounds, blasts = {}, {}
+end
 M.reset()
 
--- A tick's records (frame.armor), or nil: a battle without tanks.
-function M.take(armor)
+-- A tick's records (frame.armor), or nil: a battle without tanks. time: the battle's, at that tick.
+function M.take(armor, time)
     M.on = armor ~= nil
     if not armor then return end
     before = now_ or {}
@@ -21,10 +28,20 @@ function M.take(armor)
         for i, key in ipairs(KEYS) do k[key] = r[i] end
         now_[#now_ + 1] = k
         now_[k.id] = k
+        -- One that blows up with its ammunition: a shock ring of its own.
+        local was = before[k.id]
+        if k.loss == "cookoff" and was and was.wreck == 0 and k.seen == 1 then
+            blasts[#blasts + 1] = {at = time or 0, x = k.x, z = k.z, r = 1.5 * BLAST_R}
+        end
+    end
+    for _, p in ipairs(armor.s or {}) do
+        rounds[#rounds + 1] = {x0 = p[1], z0 = p[2], x1 = p[3], z1 = p[4], t0 = (time or 0) + p[5] * TICK,
+            t1 = (time or 0) + p[6] * TICK, side = p[7], ammo = p[8]}
     end
     for _, e in ipairs(armor.e or {}) do
         hits[#hits + 1] = {n = e[1], at = e[2], x = e[3], z = e[4], kind = e[5], a = math.pi / 2 - e[6], on = e[7],
             seen = e[8] == 1, size = e[9]}
+        if e[8] == 1 and e[5] == "he" then blasts[#blasts + 1] = {at = e[2], x = e[3], z = e[4], r = BLAST_R * e[9]} end
     end
 end
 
@@ -34,6 +51,40 @@ function M.hits()
     for _, h in ipairs(all) do if h.seen then seen[#seen + 1] = h end end
     hits = {}
     return seen, all
+end
+
+-- What of a list is not over yet, `life` s after its time under `key`.
+local function live(list, key, now, life)
+    local out = {}
+    for _, e in ipairs(list) do if now < e[key] + life then out[#out + 1] = e end end
+    return out
+end
+-- The shells' tracks to draw now (fx.lua): {x0, z0, x1, z1, t0, t1, side, ammo}, M.GLOW s after them too.
+function M.rounds(now)
+    rounds = live(rounds, "t1", now, M.GLOW)
+    return rounds
+end
+-- The shock rings running now, `life` s each: {at, x, z, r (m)}.
+function M.blasts(now, life)
+    blasts = live(blasts, "at", now, life)
+    return blasts
+end
+
+-- How much the ground shakes at (x, z), 0 to 1: every tank on the move within REACH metres, the nearer, faster and
+-- heavier the more, whether he sees it or not.
+local REACH, FULL = 100, 2.5 -- m; m/s from which one shakes it fully
+local HEFT = {["M5A1 Stuart"] = .6, ["Panzer II Luchs"] = .6, ["M4A3 Sherman"] = .85, ["Panzer IV H"] = .85}
+function M.tremor(x, z)
+    local sum = 0
+    for _, k in ipairs(now_ or {}) do
+        local p = before[k.id]
+        if p and k.wreck == 0 then
+            local d = math.sqrt((k.x - x) ^ 2 + (k.z - z) ^ 2)
+            local v = (math.abs(k.left - p.left) + math.abs(k.right - p.right)) / 2 / TICK
+            if d < REACH then sum = sum + ((1 - d / REACH) * math.min(1, v / FULL) * (HEFT[k.kind] or 1)) ^ 2 end
+        end
+    end
+    return math.min(1, math.sqrt(sum))
 end
 
 local function mix(a, b, t) return a + (b - a) * t end

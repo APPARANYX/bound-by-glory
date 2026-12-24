@@ -29,6 +29,10 @@ Tests: `node tanks-test.cjs` (drawing), `node tank-battle-test.cjs` (records), `
   High explosive at groups and men behind cover, solid shot at tanks, the machine gun at the rest; medics are spared.
 - A shell stops at the first thing in its way. High explosive uses the grenades' own burst, against the cover that
   stood when it went off, and then breaks it: the next shell goes through the gap. Solid shot breaks only where it hits.
+- Every shell is drawn as a wide tracer along the way it really flew each tick (`armor.paths`), and its burst starts as it
+  arrives; high explosive, satchels and a tank blowing up bend the picture as a grenade does, but wider. Within 100 m of
+  a tank on the move the played man's view trembles, in proportion to how near, fast and heavy it is, seen or not
+  (`tank_battle.lua` `rounds`, `blasts`, `tremor`). Off: `?shellTracers=0`, `?shellWarp=0`, `?tankShake=0`.
 - A tank is lost cold, burning, or with its ammunition; the wreck stays, blocks and gives cover.
 - Two riflemen of a squad carry a satchel charge each (`?satchel=0`, `opts.satchel: false`: nobody). One within 45 m of
   an enemy tank he can see (70 m if its turret is turned away) runs to about 9 m, off its nose and gun where he can, and

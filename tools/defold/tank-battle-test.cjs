@@ -200,6 +200,83 @@ let blood = 0;
   assert.equal(run('local a, b = B.states(1) return #a'), String(f.armor.t.filter(r => r[24]).length));
 }
 
+// 4b. For their tracers, every shell's way through each tick, end to end, at the time it was there; the shock ring of a
+// burst starts as its shell arrives; and the ground shakes under a man by how near, fast and heavy a tank passes.
+{
+  const world = createBattle(options({ armor: 3 })),
+    tick = start({ armor: 3 }),
+    ends = [];
+  run('B.reset()');
+  let pieces = 0,
+    bursts = 0;
+  for (let i = 0; i < 480; i++) {
+    world.step();
+    const f = tick(),
+      s = f.armor.s || [];
+    assert.equal(s.length, world.armor.paths.length, 'on the map all are seen');
+    for (const p of s) {
+      const len = Math.hypot(p[2] - p[0], p[3] - p[1]);
+      assert.ok(p[4] >= 0 && p[4] <= p[5] && p[5] <= 1 + 1e-9);
+      assert.ok(Math.abs(len - (p[5] - p[4]) * 62) < 0.2, 'at a shell’s speed');
+      pieces++;
+    }
+    for (const e of f.armor.e || []) {
+      const p = s.find(q => Math.hypot(q[2] - e[2], q[3] - e[3]) < 0.01);
+      if (p) ends.push(Math.abs(e[1] - (world.armor.events.find(q => q.n === e[0]).t + p[5] * 0.1)));
+      if (e[4] === 'he') bursts++;
+    }
+    run(`B.take({t = {}, s = ${literal(s)}, e = ${literal(f.armor.e || [])}}, ${f.time})`);
+    assert.equal(run(`return tostring(#B.rounds(${f.time}) >= ${s.length})`), 'true');
+    assert.equal(run(`return tostring(#B.rounds(${f.time + 1}))`), '0', 'and gone in a moment');
+  }
+  assert.ok(
+    pieces > 6 && bursts > 0 && ends.length > 3 && Math.max(...ends) < 2e-3,
+    'they burst on arrival'
+  );
+
+  const pass = (kind, d, v, wreck) => {
+    const at = left =>
+      literal([
+        't',
+        kind,
+        d,
+        0,
+        0,
+        0,
+        left,
+        left,
+        0,
+        0,
+        wreck ? 1 : 0,
+        '',
+        0,
+        1,
+        0,
+        0,
+        1,
+        1,
+        'scan',
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]);
+    run(`B.reset() B.take({t = {${at(0)}}}, 0) B.take({t = {${at(v * 0.1)}}}, .1)`);
+    return +run('return tostring(B.tremor(0, 0))');
+  };
+  const near = [100, 75, 50, 25, 5].map(d => pass('Tiger I', d, 3));
+  assert.equal(near[0], 0);
+  near.slice(1).forEach((q, i) => assert.ok(Math.abs(q - [0.25, 0.5, 0.75, 0.95][i]) < 1e-9, String(near)));
+  assert.equal(pass('Tiger I', 20, 0), 0, 'standing, nothing');
+  assert.equal(pass('Tiger I', 20, 3, true), 0);
+  assert.ok(
+    pass('M5A1 Stuart', 20, 3) < pass('Tiger I', 20, 3) && pass('Tiger I', 20, 1) < pass('Tiger I', 20, 3)
+  );
+  run('B.reset()');
+}
+
 // 5. His satchel charge (world.js): G for a grenade, G again for the charge, fire throws it, in his own pictures; the
 // bag is drawn over the tanks ('s') from his hand on. Without tanks there is none to ready.
 {

@@ -7,7 +7,8 @@
 // What a tick carries is deterministic, so a budget is exact and its margin small (MARGIN, 2%). Maps: the
 // heaviest (metropolitan), the light one (meeting) and a window with fire and a blast (trench from tick 250,
 // where metropolitan seed 7 has none for its first 150 battle seconds). The game's own request: a played man
-// walking, turning and firing, fogEach, seven moments, the effects view of a 1440 x 900 player view at 75 m.
+// walking, turning and firing, fogEach, fogGpu (#1109: the shade worked out on the GPU), airGpu (#1104), seven moments, the effects
+// view of a 1440 x 900 player view at 75 m.
 //
 //   node payload-budget-test.cjs                   check against payload-budget.json
 //   PAYLOAD_BUDGET_UPDATE=1 node payload-budget-test.cjs   rewrite the budget from this run (+ MARGIN)
@@ -30,7 +31,11 @@ const PART_FLOOR = 0.05, // KB a tick: a part under 50 bytes is in the total and
   TIGHTEN = 0.85,
   TICKS = Number(process.env.TICKS || 200);
 const BUDGET_FILE = path.join(__dirname, 'payload-budget.json');
-const MAPS = (process.env.MAPS || 'metropolitan,meeting,trench@250').split(',');
+// The two climates are the effects' layer j at its two sizes (hedge pollen alone at noon; with the sun's rays and
+// glints at sunset and dawn), so a change to either is held to its own budget.
+const MAPS = (
+  process.env.MAPS || 'metropolitan,meeting,trench@250,metropolitan~sunset,metropolitan~autumn'
+).split(',');
 // live.script's fx_view for a 1440 x 900 window in the player view, 75 m ahead.
 const VIEW = {
   cx: 250,
@@ -49,7 +54,10 @@ const VIEW = {
   keepCrowns: true,
   keepWoods: 2,
   keepSame: true,
-  turnBeam: true
+  turnBeam: true,
+  grenadeArt: true,
+  gore: true,
+  airGpu: true // #1104: the game asks for its chimneys' smoke on the GPU (live.script fx_view)
 };
 const atlases = {},
   sheets = [];
@@ -61,10 +69,24 @@ for (const book of roleBooks) {
 }
 const len = v => (v === undefined ? 0 : JSON.stringify(v).length);
 
+// name, name@startTick, name~climate or both (metropolitan~sunset, trench@250~autumn): a climate's own scenery.
+const CLIMATES = {
+  sunset: { light: 'sunset', weather: 'clear' },
+  dawn: { light: 'dawn', weather: 'clear' },
+  autumn: { season: 'autumn' },
+  rain: { weather: 'rain' },
+  winter: { season: 'winter' }
+};
 function measure(spec) {
-  const [scenario, at] = spec.split('@');
+  const [head, climate] = spec.split('~');
+  const [scenario, at] = head.split('@');
+  assert.ok(
+    !climate || CLIMATES[climate],
+    'unknown climate ' + climate + ' (' + Object.keys(CLIMATES).join(', ') + ')'
+  );
   const start = Number(at || 0);
   const opts = {
+    ...(climate ? { scenery: CLIMATES[climate] } : {}),
     ...require('./export.cjs').labOptions(),
     scenario,
     seed: 7,
@@ -91,7 +113,16 @@ function measure(spec) {
       firing: i % 30 < 4
     };
     const raw = tick(
-      JSON.stringify({ pl, views: 6, fogReuse: true, fog: 110, fogEach: true, packet: 2, view: VIEW })
+      JSON.stringify({
+        pl,
+        views: 6,
+        fogReuse: true,
+        fog: 110,
+        fogEach: true,
+        fogGpu: true,
+        packet: 2,
+        view: VIEW
+      })
     );
     const f = JSON.parse(raw);
     if (i === 0) continue; // the first answer carries the map's setup

@@ -15,6 +15,7 @@ local snd = require "listen" -- (not "sound": the engine's own module has that n
 local perf = require "perf"
 local clock = require "clock"
 local fogmesh = require "fogmesh"
+local fogpu = require "fogpu"
 -- Render moments the bundle prepares per tick (one a frame at 60 Hz); ?views=2 or 4 (braid.views): fewer,
 -- to measure what they cost (an even number: the fog shade is the middle and last moments').
 local VIEWS = 6
@@ -54,6 +55,9 @@ local FX_FADE
 -- ?grenadeArt=0 (braid.grenadeArt=0): grenades burst in lab.js's flat rings, as before. On, in the destruction
 -- kit's frames (fx.js explosion). Only the picture: the shock, scorch, sound and wounds are the same.
 local GRENADE_ART
+-- The battle's tanks (?armor): ?shellTracers=0: their shells fly unseen; ?shellWarp=0: no shock ring where one bursts;
+-- ?tankShake=0: the played man's view does not tremble as one drives near.
+local SHELL_TRACERS, SHELL_WARP, TANK_SHAKE
 -- ?fxSame=0 (braid.fxSame=0): effect layers that did not change are sent and made again every tick.
 local FX_SAME
 -- ?fogEach=0 (braid.fogEach=0): the fog shade moves with him twice a tick (every 50 ms), not every moment.
@@ -65,6 +69,9 @@ local BEAM_TURN
 local AIR_GPU = true
 -- ?fogBuffers=0 (braid.fogBuffers=0): every fog shade into a buffer made for it, as before (fogmesh.lua).
 local FOG_BUFFERS = true
+-- ?fogGpu=0 (braid.fogGpu=0): the fog shade's triangles from the battle every moment, as before; on, the battle sends
+-- the houses and casters once a damage revision and the GPU works the shade out from his eye every frame (fogpu.lua).
+local FOG_GPU = true
 -- ?coneSkip=0 (braid.coneSkip=0): the player view's screen pass works out both blurs and the cone's banks for every
 -- pixel, as before; on, only where they count (fx/composite.fp cone: the same picture). ?coneSkip=check: both, and
 -- red wherever the two would differ on the screen.
@@ -376,6 +383,7 @@ started = function(self, frame)
     s.toast, s.toast_until = nil, 0
     s.fog_before, s.fog_shown = nil, nil
     fogmesh.reset() -- (its buffers at this battle's shades' size)
+    fogpu.build(nil, s.ppm)
     s.cx = men_x()
     self.feel = {shake = 0, grey = 0, at = 0, marks = {}}
     self.medic = {phase = 0, at = 0}
@@ -390,7 +398,7 @@ started = function(self, frame)
     tanks.reset()
     range.stop()
     armor.reset()
-    armor.take(frame.armor)
+    armor.take(frame.armor, frame.time)
     set_tanks(self, s.tanks_view)
     print("BRAID LIVE", s.scenario, s.seed, #s.roster)
 end
@@ -412,7 +420,12 @@ function init(self)
     FX_SAME = s.flag("fxSame", true)
     FOG_EACH, BEAM_TURN = s.flag("fogEach", true), s.flag("beamTurn", true)
     AIR_GPU = s.flag("airGpu", true)
+    SHELL_TRACERS, SHELL_WARP = s.flag("shellTracers", true), s.flag("shellWarp", true)
+    TANK_SHAKE = s.flag("tankShake", true)
     FOG_BUFFERS = s.flag("fogBuffers", true)
+    FOG_GPU = s.flag("fogGpu", true)
+    fogpu.init({p = msg.url("#fogpg"), t = msg.url("#fogtg"), v = msg.url("#fogvg")})
+    fogpu.frame(0, 0, nil, 0, 1, false)
     CONE_SKIP = s.option("coneSkip") == "check" and 2 or s.flag("coneSkip", true) and 1 or 0
     HIT_FEEL, MEDIC_EDGE = s.flag("hitFeel", true), s.flag("medicEdge", true)
     GRENADE_RING, SQUAD_ICONS = s.flag("grenadeRing", true), s.flag("squadIcons", true)
@@ -820,7 +833,7 @@ local function tick(self)
     local L = s.listener or {}
     local ears = snd.input(s.sound_on, L.x or 0, L.z or 0, L.alt or 100)
     ears.onHim = EARS_ON_HIM or nil
-    submit(self, {pl = f, fog = s.fps and fog_reach() or 0, fogEach = FOG_EACH or nil, view = fx_view(),
+    submit(self, {pl = f, fog = s.fps and fog_reach() or 0, fogEach = FOG_EACH or nil, fogGpu = FOG_GPU or nil, view = fx_view(),
         sound = ears})
     self.inflight = true
 end
@@ -841,7 +854,8 @@ local function advance(self)
     s.dist_before = s.frame.pv and s.frame.pv.dist
     take_frame(self, f)
     s.frame = f
-    armor.take(f.armor)
+    armor.take(f.armor, f.time)
+    if f.fogGeo then fogpu.build(f.fogGeo, s.ppm) end
     local t0 = perf.now()
     fxl.tick(f.fx)
     perf.add("mesh", t0)
@@ -903,9 +917,20 @@ end
 local WARPS = 12
 local function warps_at(alpha, anchor)
     local views, w = s.frame.views, s.warp
-    if not views or not w then return 0, nil end
-    local list = views[math.floor(alpha * (#views - 1) + .5) + 1].w
-    if not list or #list == 0 then return 0, nil end
+    if not w then return 0, nil end
+    local list = views and views[math.floor(alpha * (#views - 1) + .5) + 1].w or {}
+    -- The tanks' shells going off, as a grenade does but wider (tank_battle.lua): first, so none is left out.
+    if SHELL_WARP and armor.on and not range.on and w.last then
+        local now, all = s.frame.time + alpha * TICK, {}
+        for _, e in ipairs(armor.blasts(now, w.last)) do
+            local p = (now - e.at) / w.last
+            local bend = w.bend * (1 - p) ^ 2
+            if p >= 0 and bend >= .005 then all[#all + 1] = {1, e.x, e.z, bend, p, e.r} end
+        end
+        for _, e in ipairs(list) do all[#all + 1] = e end
+        list = all
+    end
+    if #list == 0 then return 0, nil end
     local ww, wh, fz, ox, oy = window_fit()
     local ppm = s.ppm * s.zoom * fz
     local co, si = math.cos(s.camrot), math.sin(s.camrot)
@@ -944,6 +969,19 @@ end
 -- the view's edge toward its shooter as he faces now, in one of 8 directions: {x, y, radius (window px), alpha}.
 local HITS = 8
 local EDGE = {[0] = {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}}
+-- The ground under him shaking as a tank drives near (tank_battle.lua tremor): window px, and the swell that keeps the
+-- view's edges covered. A steady low tremble, not a hit's jolt: RUMBLE css px beside a heavy tank, none from 100 m.
+local RUMBLE = 2.2
+local function rumble_at(self, now, dt)
+    local want = TANK_SHAKE and s.fps and armor.on and not (range.on or s.paused or s.menu or s.frame.ended)
+        and armor.tremor(s.eye_x, s.eye_z) or 0
+    self.rumble = (self.rumble or 0) + (want - (self.rumble or 0)) * (1 - math.exp(-dt / .25))
+    if self.rumble < .01 then return 0, 0, 0 end
+    local px, t = RUMBLE * self.rumble * css_px(), now % 1000 * 2 * math.pi
+    local w, h = window.get_size()
+    return px * (.6 * math.sin(t * 7.3) + .4 * math.sin(t * 11.9 + 1)), px * (.6 * math.sin(t * 8.7 + 2) + .4 * math.sin(t * 13.1)),
+        2 * px / math.min(w, h)
+end
 local function feel_at(self)
     local feel, now = self.feel, socket.gettime()
     local dt = math.max(0, now - feel.at)
@@ -970,7 +1008,8 @@ local function feel_at(self)
     for i = n + 1, HITS do hits[i] = vmath.vector4() end
     local sh = feel.shake > .02 and feel.shake or 0
     local px = 9 * sh * css_px()
-    return vmath.vector4((math.random() * 2 - 1) * px, (math.random() * 2 - 1) * px, 1 + .025 * sh,
+    local gx, gy, swell = rumble_at(self, now, dt)
+    return vmath.vector4((math.random() * 2 - 1) * px + gx, (math.random() * 2 - 1) * px + gy, 1 + .025 * sh + swell,
         feel.grey > .02 and feel.grey or 0), hits
 end
 -- lab.js drawMedicRange, now: the orange edge's strength (0 none) and how deep it reaches (window px).
@@ -1000,11 +1039,17 @@ local function send_fx(self, alpha, anchor)
         return
     end
     local fog = fog_at(alpha)
-    if fog ~= s.fog_shown then
-        s.fog_shown = fog
-        fill_mesh("fogv", fog and fog.v, 2)
-        fill_mesh("fogp", fog and fog.p, 2)
-        fill_mesh("fogt", fog and fog.t, 3)
+    if fog ~= s.fog_shown and not (FOG_GPU and s.fog_shown == false) then
+        -- (?fogGpu: the moment carries no triangles; the meshes are emptied once)
+        s.fog_shown = FOG_GPU and false or fog
+        fill_mesh("fogv", not FOG_GPU and fog and fog.v or nil, 2)
+        fill_mesh("fogp", not FOG_GPU and fog and fog.p or nil, 2)
+        fill_mesh("fogt", not FOG_GPU and fog and fog.t or nil, 3)
+    end
+    local inside = fog and fog.v and #fog.v > 0 or false
+    if FOG_GPU then
+        -- His eye this frame (the camera between the moments), its height this moment, fog.js far.
+        inside = fogpu.frame(s.eye_x, s.eye_z, fog and fog.e, fog_reach() + 40, s.ppm, fog ~= nil)
     end
     local _, _, fz, ox, oy = window_fit()
     local vp = s.view_ppm
@@ -1020,7 +1065,7 @@ local function send_fx(self, alpha, anchor)
     local feather = clamp(1.2 * vp, 6, 18) -- lab.js featherPx
     msg.post("@render:", "braid_fx", {
         on = true,
-        inside = fog and fog.v and #fog.v > 0 or false,
+        inside = inside,
         eye = vmath.vector4(eye.x, eye.y, ppm, clamp(4 * vp, 18, 56) * fz),
         cone = vmath.vector4(math.cos(math.rad(80)), math.sin(math.rad(80)), 112 * ppm, 2.5 * ppm),
         w2a = vmath.vector4(k * co, k * si, -k * si, k * co),
@@ -1074,6 +1119,7 @@ local function draw(self, alpha)
         s.cx, s.cy = px * s.ppm, pz * s.ppm
         anchor = vmath.vector3(SIZE / 2, SIZE / 2 - view_height() * (FPS_ANCHOR - .5), 0)
         s.fps = true
+        s.eye_x, s.eye_z = px, pz
     else
         if range.on and s.tanks_view ~= "range" then
             for _, t in ipairs(states) do
@@ -1119,7 +1165,7 @@ local function draw(self, alpha)
     go.set_position(anchor - c * s.zoom)
     -- The tracers in flight and the marks over the men, at the battle time drawn (lab.js sceneryTime).
     t0 = perf.now()
-    fxl.frame(s.frame.time + alpha * TICK, alpha)
+    fxl.frame(now, alpha, SHELL_TRACERS and not range.on and armor.on and armor.rounds(now) or nil)
     fxl.sky(s.frame.time + alpha * TICK)
     local squads
     if not guides and SQUAD_ICONS and self.squads then

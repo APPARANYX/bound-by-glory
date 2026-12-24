@@ -183,6 +183,23 @@ function fx(write, quote) {
     `samplers { name: "${name}" wrap_u: WRAP_MODE_CLAMP_TO_EDGE wrap_v: WRAP_MODE_CLAMP_TO_EDGE filter_min: FILTER_MODE_MIN_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n`;
   const user = name =>
     `fragment_constants { name: "${name}" type: CONSTANT_TYPE_USER value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 } }\n`;
+  // ?fogGpu (fogpu.lua): the same passes' shapes worked out from his eye on the GPU (fx/fogshadow.vp).
+  for (const [id, tag] of [['fogpg', 'fogp'], ['fogtg', 'fogt'], ['fogvg', 'fogv']]) {
+    write(
+      `fx/${id}.material`,
+      `name: "${id}"\ntags: "${tag}"\nvertex_program: "/fx/fogshadow.vp"\nfragment_program: "/fx/fogshadow.fp"\nvertex_space: VERTEX_SPACE_LOCAL\n` +
+        'vertex_constants { name: "view_proj" type: CONSTANT_TYPE_VIEWPROJ }\nvertex_constants { name: "world" type: CONSTANT_TYPE_WORLD }\n' +
+        ['u_eye', 'u_fog'].map(name => `vertex_constants { name: "${name}" type: CONSTANT_TYPE_USER value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 } }\n`).join('')
+    );
+    write(
+      `fx/${id}.buffer`,
+      JSON.stringify([
+        { name: 'position', type: 'float32', count: 3, data: new Array(9).fill(0) },
+        { name: 'geo', type: 'float32', count: 4, data: new Array(12).fill(0) },
+        { name: 'geo2', type: 'float32', count: 4, data: [0, 0, 7, 0, 0, 0, 7, 0, 0, 0, 7, 0] }
+      ])
+    );
+  }
   for (const id of ['fogv', 'fogp', 'fogt'])
     write(
       `fx/${id}.material`,
@@ -514,7 +531,7 @@ function liveScene(write, world) {
       // ... and the tops over the men (the 'tops' layer and the roofs).
       `embedded_components { id: "tops" type: "factory" data: ${quote('prototype: "/roof.go"\n')} }\n` +
       // The fog shade's triangles (filled each frame by view.script) and the screen pass's quad.
-      ['fogv', 'fogp', 'fogt', 'post']
+      ['fogv', 'fogp', 'fogt', 'fogvg', 'fogpg', 'fogtg', 'post']
         .map(
           id =>
             `embedded_components { id: "${id}" type: "mesh" data: ${quote(

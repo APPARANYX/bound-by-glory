@@ -3,13 +3,12 @@
   "ticks": 200,
   "maps": {
     "metropolitan": {
-      "totalKB": 625.29,
-      "maxKB": 960.2,
+      "totalKB": 29.9,
+      "maxKB": 30.5,
       "parts": {
         "views.men": 5.84,
-        "views.fog": 435.53,
         "views.camera": 0.41,
-        "fx.x": 182.15,
+        "fx.j": 22.28,
         "fx.ob": 0.1,
         "men": 0.55,
         "line": 0.23,
@@ -17,11 +16,10 @@
       }
     },
     "meeting": {
-      "totalKB": 12.66,
-      "maxKB": 16.2,
+      "totalKB": 11.8,
+      "maxKB": 14.7,
       "parts": {
         "views.men": 9.84,
-        "views.fog": 0.89,
         "views.camera": 0.41,
         "fx.ob": 0.09,
         "men": 0.72,
@@ -30,19 +28,44 @@
       }
     },
     "trench@250": {
-      "totalKB": 34.28,
-      "maxKB": 57.6,
+      "totalKB": 8.44,
+      "maxKB": 12.7,
       "parts": {
         "views.men": 3.45,
-        "views.fog": 25.85,
         "views.warps": 0.26,
         "views.camera": 0.54,
-        "fx.e": 0.24,
+        "fx.e": 0.27,
         "fx.ob": 0.09,
         "men": 0.45,
         "line": 0.23,
         "pv": 0.14,
         "fx.s": 2.69
+      }
+    },
+    "metropolitan~sunset": {
+      "totalKB": 50.41,
+      "maxKB": 51,
+      "parts": {
+        "views.men": 5.84,
+        "views.camera": 0.41,
+        "fx.j": 42.79,
+        "fx.ob": 0.1,
+        "men": 0.55,
+        "line": 0.23,
+        "pv": 0.13
+      }
+    },
+    "metropolitan~autumn": {
+      "totalKB": 29.31,
+      "maxKB": 29.9,
+      "parts": {
+        "views.men": 5.84,
+        "views.camera": 0.41,
+        "fx.j": 21.68,
+        "fx.ob": 0.1,
+        "men": 0.55,
+        "line": 0.23,
+        "pv": 0.13
       }
     }
   }

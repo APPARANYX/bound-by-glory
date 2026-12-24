@@ -55,13 +55,17 @@ const FX_VIEW = {
   keepCrowns: true,
   keepWoods: 2,
   keepSame: true,
-  turnBeam: true
+  turnBeam: true,
+  // live.script fx_view: the chimneys' smoke is drawn by the game from the battle time (#1104). AIR_GPU=0 for ?airGpu=0.
+  airGpu: process.env.AIR_GPU === '0' ? undefined : true,
+  grenadeArt: true,
+  gore: true
 };
 const PASSES = [
   { name: 'sim', req: { views: 0 } },
   { name: 'frame', req: { views: 0 } },
-  { name: 'views', req: { views: 6, fog: 0 } },
-  { name: 'fx', req: { views: 6, fog: 0, view: FX_VIEW } }
+  { name: 'views', req: { views: 6, fog: 0, fogReuse: true, fogEach: true, fogGpu: true } },
+  { name: 'fx', req: { views: 6, fog: 0, fogReuse: true, fogEach: true, fogGpu: true, view: FX_VIEW } }
 ];
 const q = (a, p) => {
   const s = [...a].sort((x, y) => x - y);
@@ -94,7 +98,8 @@ function child() {
   }
   const script = bundle(opts, { sheets, atlases });
   const result = { passes: {} };
-  let digest = [];
+  const digest = [],
+    frameDigest = [];
   for (const pass of PASSES) {
     // The same realm, as the game's worker: vm.runInNewContext (live-test.cjs) reads every global through the
     // context's interceptor and ran this world's step about 7 times slower than world.js's own.
@@ -111,7 +116,12 @@ function child() {
       ms.json.push(f.ms[2]);
       kb.push(text.length / 1024);
       battle = f.time;
-      if (pass.name === 'fx') digest.push(text.replace(/,"ms":\[[^\]]*\]\}$/, '}'));
+      if (pass.name === 'fx') {
+        // ms and sec are this run's own timings. The battle digest leaves out what is only drawn (views, effects):
+        // two arms of a flag that changes the drawing must still agree on it.
+        digest.push(JSON.stringify({ ...f, ms: 0, sec: 0, views: 0, fx: 0 }));
+        frameDigest.push(JSON.stringify({ ...f, ms: 0, sec: 0 }));
+      }
       if (pass.name === 'sim' && i === TICKS - 1) result.shots = f.shots;
     }
     const keep = a => a.slice(WARM);
@@ -132,6 +142,7 @@ function child() {
     };
   }
   result.digest = sha(digest.join('\n'));
+  result.frameDigest = sha(frameDigest.join('\n'));
   // The Lab's step alone.
   const src = createBattle(opts);
   for (let i = 0; i < START; i++) src.step();
@@ -193,6 +204,8 @@ function parent(jsonOut) {
     loadAfter: os.loadavg()[0],
     deterministic: digests.size === 1,
     digest: runs[0].digest,
+    frameDigest: runs[0].frameDigest,
+    frameDeterministic: new Set(runs.map(r => r.frameDigest)).size === 1,
     labStepMsPerBattleSecond: spread(r => r.labStep.msPerBattleSecond),
     passes: Object.fromEntries(
       PASSES.map(p => [
@@ -258,7 +271,10 @@ function compare(a, b) {
       : 'WARNING: different scenario, seed or length'
   );
   console.log(
-    `battle digest ${A.digest} -> ${B.digest}: ${A.digest === B.digest ? 'same battle' : 'THE BATTLE CHANGED (determinism)'}`
+    `battle digest ${A.digest} -> ${B.digest}: ${A.digest === B.digest ? 'same battle' : 'THE BATTLE CHANGED (determinism)'}` +
+      (A.frameDigest && A.frameDigest !== B.frameDigest
+        ? '; what is drawn (draw lists, effects) differs'
+        : '')
   );
   const rows = [['figure', 'before', 'after', 'change', 'noise (larger spread)', 'verdict']];
   const row = (name, x, y) => {
