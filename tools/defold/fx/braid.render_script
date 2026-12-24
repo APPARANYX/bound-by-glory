@@ -149,7 +149,7 @@ local function smaa(self, from, to)
     pass(to, "smaa_blend", {scene = {from, true}, weights = {self.weights, true}})
 end
 
-function update(self)
+local function render_update(self)
     sizes(self)
     local w, h = self.w, self.h
     local proj = world_proj(w, h)
@@ -284,6 +284,14 @@ function update(self)
     render.draw(self.text)
     render.disable_state(graphics.STATE_STENCIL_TEST)
     render.disable_state(graphics.STATE_BLEND)
+end
+
+-- PROBE ONLY: the render script's own allocation (perf.lua allocProbe).
+local probe_perf = require "perf"
+function update(self)
+    local t = probe_perf.now()
+    render_update(self)
+    probe_perf.add("a_render", t)
 end
 
 function on_message(self, message_id, message)

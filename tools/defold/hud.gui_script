@@ -572,7 +572,7 @@ local tips={"CONTROLS (as the Lab)","P / Tab   Play a soldier, then the next   |
 "WASD   Walk   |   Hold Shift run   |   Tap then hold Shift sprint","Mouse   Turn (click to take it, Esc gives it back)",
 "Left   Fire   |   Right   Steady   |   Wheel   Bullet elevation","G  Grenade (mouse up / down: range)   |   C crouch   |   Z prone",
 "F  Dress / drag   |   Q / E  Roll (prone)   |   [ ]  View reach   |   T  Aim guides","Esc  Pause   |   N  New battle   |   O  Sound   |   Arrows pan, Q / E zoom   |   Xbox pad as the Lab"}
-function update(self,dt)
+local function update_hud(self,dt)
     if not s.frame then return end
     self.used,self.discs_used=0,0
     local f=s.frame
@@ -654,4 +654,11 @@ function update(self,dt)
     end
     for i=self.used+1,#self.pool do gui.set_enabled(self.pool[i],false) end
     for i=self.discs_used+1,#self.discs do gui.set_enabled(self.discs[i],false) end
+end
+
+-- PROBE ONLY: the HUD's own allocation (perf.lua allocProbe).
+function update(self,dt)
+    local t=perf.now()
+    update_hud(self,dt)
+    perf.add("a_hud",t)
 end
