@@ -10,6 +10,7 @@ local crops = require "crops"
 local snd = require "listen" -- (not "sound": the engine's own module has that name)
 local perf = require "perf"
 local clock = require "clock"
+local fogmesh = require "fogmesh"
 -- Render moments the bundle prepares per tick (one a frame at 60 Hz); ?views=2 or 4 (braid.views): fewer,
 -- to measure what they cost (an even number: the fog shade is the middle and last moments').
 local VIEWS = 6
@@ -52,6 +53,8 @@ local FX_SAME
 local FOG_EACH
 -- ?beamTurn=0 (braid.beamTurn=0): the lighthouse's beam turned once a tick, not every frame.
 local BEAM_TURN
+-- ?fogBuffers=0 (braid.fogBuffers=0): every fog shade into a buffer made for it, as before (fogmesh.lua).
+local FOG_BUFFERS = true
 -- ?coneSkip=0 (braid.coneSkip=0): the player view's screen pass works out both blurs and the cone's banks for every
 -- pixel, as before; on, only where they count (fx/composite.fp cone: the same picture). ?coneSkip=check: both, and
 -- red wherever the two would differ on the screen.
@@ -332,6 +335,7 @@ started = function(self, frame)
     s.scars, s.ruins = s.frame.scars or {}, s.frame.ruins or {}
     s.toast, s.toast_until = nil, 0
     s.fog_before, s.fog_shown = nil, nil
+    fogmesh.reset() -- (its buffers at this battle's shades' size)
     s.cx = men_x()
     self.feel = {shake = 0, grey = 0, at = 0, marks = {}}
     self.medic = {phase = 0, at = 0}
@@ -360,6 +364,7 @@ function init(self)
     FX_FADE = s.flag("fxFade", true)
     FX_SAME = s.flag("fxSame", true)
     FOG_EACH, BEAM_TURN = s.flag("fogEach", true), s.flag("beamTurn", true)
+    FOG_BUFFERS = s.flag("fogBuffers", true)
     CONE_SKIP = s.option("coneSkip") == "check" and 2 or s.flag("coneSkip", true) and 1 or 0
     HIT_FEEL, MEDIC_EDGE = s.flag("hitFeel", true), s.flag("medicEdge", true)
     GRENADE_RING, SQUAD_ICONS = s.flag("grenadeRing", true), s.flag("squadIcons", true)
@@ -802,27 +807,10 @@ local function camera(alpha)
     return a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + da * t, a[4] + dh * t
 end
 
--- The fog shade's triangles (battle.js fogShade, metres) into the view's meshes, in the view's own units.
-local STREAMS = {
-    {name = hash("position"), type = buffer.VALUE_TYPE_FLOAT32, count = 3},
-    {name = hash("texcoord0"), type = buffer.VALUE_TYPE_FLOAT32, count = 2}
-}
+-- The fog shade's triangles (battle.js fogShade, metres) into the view's meshes, in the view's own units
+-- (fogmesh.lua: each mesh keeps its buffer; ?fogBuffers=0 a new one every time, as before).
 local function fill_mesh(id, list, stride)
-    list = list or {}
-    local n = math.floor(#list / stride)
-    local buf = buffer.create(math.max(3, n), STREAMS)
-    local pos, tc = buffer.get_stream(buf, "position"), buffer.get_stream(buf, "texcoord0")
-    for i = 1, 9 do pos[i] = 0 end -- an empty list: one triangle with no area
-    local U = s.ppm
-    for i = 0, n - 1 do
-        local o = i * stride
-        pos[i * 3 + 1] = list[o + 1] * U - 512
-        pos[i * 3 + 2] = list[o + 2] * U - 512
-        pos[i * 3 + 3] = 0 -- a new buffer's memory is not cleared: z outside -1..1 clips the triangle
-        tc[i * 2 + 1] = stride == 3 and list[o + 3] or 0
-        tc[i * 2 + 2] = 0
-    end
-    resource.set_buffer(go.get("#" .. id, "vertices"), buf)
+    fogmesh.fill(id, go.get("#" .. id, "vertices"), list, stride, s.ppm, FOG_BUFFERS)
 end
 
 -- The fog shade nearest this render moment: the last tick's end, this tick's middle or its end.
