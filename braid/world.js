@@ -1643,6 +1643,8 @@
          (1 to 3), or their names; none by default, and then the battle is as it was. armor.js owns them; what they
          do to men goes through the rules here. */
       var CHARGES = opts.satchel !== false && opts.charges !== false; // a satchel charge may be set down (below)
+      // tossDrop:false: a man downed in the middle of a satchel throw or set keeps it going when he gets up.
+      var TOSS_DROP = opts.tossDrop !== false;
       var armor =
         opts.armor && Armor
           ? Armor.create({
@@ -4777,6 +4779,7 @@
           if (!b.alive) continue;
           if (b.downed) {
             if (b.lob) b.lob = null;
+            if (TOSS_DROP) b.toss = null;
             careDowned(b, dt);
             continue;
           }

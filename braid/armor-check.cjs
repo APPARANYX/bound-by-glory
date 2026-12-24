@@ -441,7 +441,7 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
     b.step();
     b.rt.playerInput({ stance: 0, aim: PI / 2, satchelAt: { x: him.x + 1.1, z: him.z, place: true } });
     let n = 0;
-    while (n < 40 && !b.grenades.length) b.step(), n++;
+    while (n < 40 && !b.grenades.length) (b.step(), n++);
     if (!charges) {
       assert.ok(!b.grenades.length && him.satchels === 1, 'only thrown, then');
       continue;
@@ -453,6 +453,19 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
     for (n = 0; n < 90 && b.grenades.includes(g); n++) b.step();
     near(n * b.dt, 7, 0.3, 'its fuse');
     assert.ok(ge.wreck || !ge.tracks);
+  }
+  // Downed in mid-wind-up, he drops it and keeps the charge; nothing goes off when he gets up (?tossDrop=0: it does).
+  for (const tossDrop of [true, false]) {
+    ({ b, man, bags } = set({ tossDrop }));
+    for (let i = 0; i < 100 && !(man.toss && !man.toss.gone); i++) b.step();
+    assert.ok(man.toss && !man.toss.gone && man.satchels === 1, 'winding up');
+    man.downed = man.stabilized = true;
+    man.stance = 'prone';
+    for (let i = 0; i < 30; i++) b.step();
+    man.downed = man.stabilized = false;
+    b.step();
+    assert.equal(man.satchels, tossDrop ? 1 : 0, 'charges on getting up');
+    assert.equal(bags().filter(g => g.from === man.id).length, tossDrop ? 0 : 1, 'his bags on getting up');
   }
   console.log('Satchels: run in, throw, ride the deck, five seconds; off flag; deck, side and player');
 }
@@ -691,7 +704,7 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
   put(b, m, 480, 480);
   const seen = new Set();
   ticks(b, 150, i => {
-    if (i > 90) seen.add(k.crew.role), seen.add(Math.round(k.crew.aim * 5));
+    if (i > 90) (seen.add(k.crew.role), seen.add(Math.round(k.crew.aim * 5)));
   });
   assert.ok(seen.has('gun') && seen.size > 3, 'and he stays at it, looking about');
   // Off: as it was.
