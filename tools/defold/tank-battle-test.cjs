@@ -229,10 +229,7 @@ let blood = 0;
     assert.equal(run(`return tostring(#B.rounds(${f.time}) >= ${s.length})`), 'true');
     assert.equal(run(`return tostring(#B.rounds(${f.time + 1}))`), '0', 'and gone in a moment');
   }
-  assert.ok(
-    pieces > 6 && bursts > 0 && ends.length > 3 && Math.max(...ends) < 2e-3,
-    'they burst on arrival'
-  );
+  assert.ok(pieces > 6 && bursts > 0 && ends.length > 3 && Math.max(...ends) < 2e-3, 'they burst on arrival');
 
   const pass = (kind, d, v, wreck) => {
     const at = left =>
