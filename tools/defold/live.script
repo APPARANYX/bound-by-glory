@@ -7,6 +7,7 @@ local tanks = require "tanks"
 local range = require "tank_range"
 local tank_sound = require "tank_sound"
 local armor = require "tank_battle"
+local nests = require "nests"
 local ground = require "ground"
 local fxl = require "fx"
 local water = require "water"
@@ -308,6 +309,9 @@ local function reset(self, options)
     -- ?roofGun=0: the roof gun as it was; ?hedgerows=0: no drill at a hedgerow, and no prongs.
     if not s.flag("roofGun", true) then opts.roofGun = false end
     if not s.flag("hedgerows", true) then opts.hedgerows = false end
+    -- ?nests=0: no machine guns in sandbagged nests; ?sunkenLanes=0: the hedgerow map's lane as it was, level.
+    if not s.flag("nests", true) then opts.nests = false end
+    if not s.flag("sunkenLanes", true) then opts.sunkenLanes = false end
     opts = json.encode(opts)
     if braid_sim then braid_sim.start(js, opts)
     elseif html5 then
@@ -411,6 +415,7 @@ started = function(self, frame)
     if self.initial == nil then self.initial = s.frame.men[1][1] end -- before play: nobody is hidden
     self.range_spot = setup.range
     tanks.reset()
+    nests.reset()
     range.stop()
     armor.reset()
     armor.take(frame.armor, frame.time)
@@ -482,6 +487,7 @@ function init(self)
     tanks.init(go.get_id(), msg.url("#men"), msg.url("#flashes"))
     -- climate.js's and combat-art.js's ?gore=0: no blood.
     tanks.gore = s.flag("gore", true)
+    tanks.prongs = s.flag("prongs", true) and s.flag("hedgerows", true) -- ?prongs=0: not drawn
     armor.ghosts = s.flag("tankGhosts", true)
     s.armor = clamp(math.floor(tonumber(s.option("armor")) or 0), 0, 3)
     s.tanks_views, s.tanks_view = range.views(tanks.names()), range.view(tanks.names(), s.option("tanks"))
@@ -1153,6 +1159,7 @@ local function draw(self, alpha)
     local t0 = perf.now()
     actors.draw(s.frame.views, alpha)
     perf.add("men", t0)
+    nests.draw(armor.on and not range.on and armor.nests(alpha) or nil)
     if states then
         t0 = perf.now()
         tanks.draw(states, now, bursts)

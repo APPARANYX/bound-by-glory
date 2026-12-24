@@ -5,6 +5,7 @@ local M = {on = false}
 local before, now_, hits = {}, nil, {}
 local rounds, blasts = {}, {}
 local ghosts = {}
+local nests, nests_before -- the machine guns' nests (nests.lua), this tick's and the last's
 M.ghosts = true -- ?tankGhosts=0: an enemy tank he loses sight of is simply gone
 local TICK = .1
 local BLAST_R = 8 -- metres: how wide a 75 mm shell's shock ring starts from (a grenade's is 4 or 5)
@@ -16,12 +17,14 @@ local KEYS = {"id", "kind", "x", "z", "heading", "turret", "left", "right", "can
 function M.reset()
     M.on, before, now_, hits = false, {}, nil, {}
     rounds, blasts, ghosts = {}, {}, {}
+    nests, nests_before = nil, nil
 end
 M.reset()
 
 -- A tick's records (frame.armor), or nil: a battle without tanks. time: the battle's, at that tick.
 function M.take(armor, time)
     M.on = armor ~= nil
+    nests_before, nests = nests, armor and armor.n
     if not armor then return end
     ghosts = {}
     for _, g in ipairs(M.ghosts and armor.g or {}) do
@@ -123,6 +126,17 @@ function M.states(alpha)
     -- Where he last saw those he has lost: to draw only.
     for _, g in ipairs(ghosts) do seen[#seen + 1] = g end
     return seen, all
+end
+
+-- The nests, alpha of the way through the tick, or nil.
+function M.nests(alpha)
+    if not nests then return nil end
+    local out = {}
+    for i, n in ipairs(nests) do
+        local p = nests_before and nests_before[i] or n
+        out[i] = {id = n[1], x = n[2], z = n[3], a = n[4], side = n[5], heading = turn(p[6], n[6], alpha), wreck = n[7] == 1}
+    end
+    return out
 end
 
 return M

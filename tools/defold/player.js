@@ -40,9 +40,9 @@ function createPlayer(b) {
     FPS_AHEAD = [40, 60, 75, 90, 130, 180],
     PHONE_AHEAD = [25].concat(FPS_AHEAD), // a phone's: one nearer
     DESK_HINT =
-      'WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn · left fire · right steady · wheel bullet elevation · G grenade, then satchel · C crouch · Z prone · F dress / drag · Q / E roll (prone) · P next · V exit',
+      'WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn · left fire · right steady · wheel bullet elevation · G grenade, then satchel · C crouch · Z prone · F dress / drag / man a gun · Q / E roll (prone) · P next · V exit',
     PAD_HINT =
-      'Xbox: LS forward / strafe · hold L3 run · tap then hold L3 sprint · RS turn · LT steady out · LB steady in · RT fire · RB grenade, then satchel (RS up / down: range) · A prone · B crouch · X dress / drag · D-pad up / down bullet elevation · Menu next · View exit · D-pad left / right roll (prone)';
+      'Xbox: LS forward / strafe · hold L3 run · tap then hold L3 sprint · RS turn · LT steady out · LB steady in · RT fire · RB grenade, then satchel (RS up / down: range) · A prone · B crouch · X dress / drag / man a gun · D-pad up / down bullet elevation · Menu next · View exit · D-pad left / right roll (prone)';
   const rt = b.rt;
   let pl = null,
     ahead = 75, // metres
@@ -71,6 +71,7 @@ function createPlayer(b) {
     let man = id ? b.bodies[id] : null;
     if (!man || !man.alive || man.downed) man = randomMan(0, null);
     if (!man || !rt.possess(man.idx)) return null;
+    man.wantsGun = man.gun ? { id: man.gun.id, role: man.gun.role } : null; // at a machine gun, he stays at it
     return man.id;
   }
   function player() {
@@ -86,6 +87,7 @@ function createPlayer(b) {
   function release() {
     view = null;
     if (rt.player < 0) return false;
+    b.bodies[rt.ext[rt.player]].wantsGun = null;
     rt.release();
     return true;
   }
@@ -348,6 +350,33 @@ function createPlayer(b) {
         );
       } else if (!was) say('No grenades left', 900);
     }
+    /* The machine guns in their nests (braid/nests.js): F / X takes one, or the place beside its gunner; again, or a
+       step away, and he leaves it. Beside a gunner who goes, he takes the gun over. A man to help comes first. */
+    const nest = b.nests ? b.nests.near(m) : null;
+    if (m.wantsGun) {
+      if (inp.care || Math.hypot(inp.mx, inp.mz) > 0.4) {
+        m.wantsGun = null;
+        say('Left the gun', 900);
+        inp.care = false;
+      } else if (!nest || nest.id !== m.wantsGun.id) m.wantsGun = null;
+      else m.wantsGun = nest;
+    } else if (nest && !casualtyNear()) {
+      if (inp.care) {
+        m.wantsGun = nest;
+        pl.stance = 1;
+        pl.grenade = pl.bag = pl.lob = false;
+        say(
+          nest.role === 'gunner'
+            ? 'Machine gun · yours · F / X or walk to leave it'
+            : 'Loading for him · F / X or walk to leave',
+          2600
+        );
+        inp.care = false;
+      } else if (pl.nestTold !== nest.id) {
+        pl.nestTold = nest.id;
+        say(nest.role === 'gunner' ? 'F / X: man the machine gun' : 'F / X: load for the gunner', 2200);
+      }
+    } else if (!nest) pl.nestTold = null;
     if (inp.care) {
       pl.care = !pl.care;
       if (pl.care && !casualtyNear()) {
