@@ -104,59 +104,68 @@ const ARMS = [
 ];
 const results = [];
 
-if (flag('phone')) {
-  const phone = (cx, cz) => ({
-    ...VIEW,
-    cx,
-    cz,
-    ax: 195,
-    ay: 600,
-    x0: 0,
-    y0: 0,
-    x1: 390,
-    y1: 844,
-    reach: 45
-  });
-  for (const [label, scenery] of ARMS.slice(0, 2)) {
-    const tick = make(scenery);
-    const out = [];
-    for (let i = 0; i <= 900; i++) {
-      const f = JSON.parse(
+// A phone-size view (390x844, 45 m reach) centred on (cx, cz). NOT keepSame: a peek is not the next tick, and with
+// keepSame the bundle sends a layer equal to the one it last made as a marker (fx.sm.j = 1, fx.j undefined), which
+// this script would read as an empty layer: two men seeing the same hedges would count the second as seeing none.
+// (Sol's review of #1113: the first version of --phone kept it and undercounted.)
+function phoneView(cx, cz) {
+  const v = { ...VIEW, cx, cz, ax: 195, ay: 600, x0: 0, y0: 0, x1: 390, y1: 844, reach: 45 };
+  delete v.keepSame;
+  return v;
+}
+// What fx.j is in a phone-size view centred on each living man at those battle ticks: [{battleSeconds, men: [{x, z,
+// kb, vertices}]}]. The battle is stepped with the game's own view and peeked (nothing stepped) at each man.
+function phoneCensus(scenery, ticks = [300, 600, 900]) {
+  const tick = make(scenery);
+  const out = [];
+  const last = Math.max(...ticks);
+  for (let i = 0; i <= last; i++) {
+    const f = JSON.parse(
+      tick(
+        JSON.stringify({
+          pl: { now: i * 100, ...(i === 0 ? { next: true, id: 'us-s0-m1' } : {}) },
+          ...REQUEST,
+          views: 0,
+          view: VIEW
+        })
+      )
+    );
+    if (!ticks.includes(i)) continue;
+    const men = [];
+    for (const m of f.men) {
+      if (!m) continue;
+      const g = JSON.parse(
         tick(
           JSON.stringify({
-            pl: { now: i * 100, ...(i === 0 ? { next: true, id: 'us-s0-m1' } : {}) },
+            pl: { now: i * 100 },
+            peek: true,
             ...REQUEST,
             views: 0,
-            view: VIEW
+            view: phoneView(m[0], m[1])
           })
         )
       );
-      if (i !== 300 && i !== 600 && i !== 900) continue;
-      const res = [];
-      for (const m of f.men) {
-        if (!m) continue;
-        // peek: the frame as it stands, nothing stepped, for a view centred on this man
-        const g = JSON.parse(
-          tick(
-            JSON.stringify({
-              pl: { now: i * 100 },
-              peek: true,
-              ...REQUEST,
-              views: 0,
-              view: phone(m[0], m[1])
-            })
-          )
-        );
-        res.push(kb(JSON.stringify((g.fx && g.fx.j) || []).length));
-      }
-      res.sort((a, b) => b - a);
-      out.push({
-        battleSeconds: i / 10,
+      const j = (g.fx && g.fx.j) || [];
+      men.push({ x: m[0], z: m[1], kb: kb(JSON.stringify(j).length), vertices: vertices(j) });
+    }
+    out.push({ battleSeconds: i / 10, men });
+  }
+  return out;
+}
+
+if (require.main !== module) {
+  module.exports = { VIEW, REQUEST, make, phoneView, phoneCensus, vertices, kb };
+} else if (flag('phone')) {
+  for (const [label, scenery] of ARMS.slice(0, 2)) {
+    const out = phoneCensus(scenery).map(({ battleSeconds, men }) => {
+      const res = men.map(m => m.kb).sort((x, y) => y - x);
+      return {
+        battleSeconds,
         men: res.length,
         maxKB: res[0] || 0,
         menWithAny: res.filter(x => x > 0.1).length
-      });
-    }
+      };
+    });
     results.push({ label, phone: out });
     console.log(
       `${label.padEnd(24)} phone-size view fx.j: ` +

@@ -417,3 +417,55 @@ console.log(
     `pollen: 23 hedges do not change over 100 ticks of battle; descriptor ${cm} bytes at a centimetre (${full} full), mesh 1,518 vertices`
   );
 }
+
+// ---- 6. the phone census counts what is in view (Sol's note on #1113) ------------------------------------------------
+// fxj-census.cjs --phone peeks at the bundle once a man. With keepSame the bundle sends a layer equal to the one it last
+// made as a marker (fx.j undefined), which reads as an empty layer, so a man who sees the hedges the one before him saw
+// counted none. The count here is checked against the hedges themselves, not against another reading of the bundle.
+{
+  const C = require('./fxj-census.cjs');
+  // (the Lab's window: x0 = cx - reach, z1 = cz + reach, a square of 2 reach: x in [cx - r, cx + r], z in [cz - r, cz + r])
+  const win = (m, f) =>
+    f.x >= m.x - 45 - P.MARGIN &&
+    f.x <= m.x + 45 + P.MARGIN &&
+    f.z <= m.z + 45 + P.MARGIN &&
+    f.z >= m.z - 45 - P.MARGIN;
+  const census = C.phoneCensus(null, [300, 600]);
+  let men = 0,
+    withAny = 0;
+  for (const { battleSeconds, men: list } of census)
+    for (const m of list) {
+      const inView = hedges.filter(f => win(m, f)).length;
+      assert.equal(
+        m.vertices,
+        inView * P.MOTES * 6,
+        `battle ${battleSeconds} s, man at ${m.x.toFixed(1)}, ${m.z.toFixed(1)}: ${inView} hedges in view`
+      );
+      assert.equal(m.kb > 0.1, inView > 0, `battle ${battleSeconds} s: has-any follows the hedges in view`);
+      men++;
+      if (inView) withAny++;
+    }
+  assert.ok(
+    withAny >= 2 && withAny < men,
+    `the cells have men with and without hedges in view (${withAny} of ${men})`
+  );
+  // The mistake itself, so the guard cannot pass for the wrong reason: two peeks at one view, with keepSame, the second is
+  // a marker; with the census's view it is the whole layer again.
+  const tick = C.make(null);
+  tick(JSON.stringify({ pl: { now: 0, next: true, id: 'us-s0-m1' }, ...C.REQUEST, views: 0, view: C.VIEW }));
+  const at = hedges[0];
+  const peek = view =>
+    JSON.parse(tick(JSON.stringify({ pl: { now: 0 }, peek: true, ...C.REQUEST, views: 0, view }))).fx;
+  const kept = { ...C.phoneView(at.x, at.z), keepSame: true };
+  const first = peek(kept),
+    second = peek(kept);
+  assert.ok(first.j && first.j.length, "the first peek has the hedge's layer");
+  assert.equal(second.j, undefined, 'with keepSame the second, identical peek is a marker, not a layer');
+  assert.equal(second.sm && second.sm.j, 1);
+  const fixed = [peek(C.phoneView(at.x, at.z)), peek(C.phoneView(at.x, at.z))];
+  assert.deepEqual(fixed[0].j, fixed[1].j, 'the census view gives the layer every time');
+  assert.ok(fixed[1].j.length > 0);
+  console.log(
+    `pollen: the phone census counts hedges in view exactly (${men} man-views, ${withAny} with pollen in view); keepSame would have read an identical second peek as empty`
+  );
+}
