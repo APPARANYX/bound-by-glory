@@ -28,6 +28,13 @@ function buffer.create(n, streams)
     for _, st in ipairs(streams) do
         local values = {}
         if st.type == 1 then for i = 1, n * st.count do values[i] = 7777 end end
+        -- A byte stream (fx.lua init's blank art texture, 2048 x 2048 x 4): its zeros are not kept. A table of all
+        -- 16.7 million of them took a gigabyte or more of the test's heap a game, and fx-glide-test makes three
+        -- (it ran out of CI's 4 GB heap on #1104's 4f3d1ee). What is read back of it is what was written; unwritten, 0.
+        if st.type == 2 then
+            setmetatable(values, {__newindex = function(t, k, v) if v ~= 0 then rawset(t, k, v) end end,
+                __index = function() return 0 end})
+        end
         b.streams[st.name] = values
         b.order[#b.order + 1] = {st.name, st.count}
     end
@@ -73,7 +80,7 @@ local fxl = FXL
 if not READY then
     READY = true
     local urls = {}
-    for _, k in ipairs({"v","u","n","g","e","b","f","p","s","m","w","a","t","d","x","k","y","l","q"}) do urls[k] = k end
+    for _, k in ipairs({"v","u","n","g","e","b","f","p","s","m","w","a","t","d","x","j","k","y","l","q"}) do urls[k] = k end
     fxl.init(urls, "atlas", "sun")
     s.ppm = PPM
     fxl.reset()
@@ -186,4 +193,4 @@ function game(flags, want) {
   };
 }
 
-module.exports = { game };
+module.exports = { game, HOST };

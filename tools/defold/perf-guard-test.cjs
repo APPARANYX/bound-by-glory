@@ -1,0 +1,307 @@
+// Guards for performance work on the Defold game (opt-in: npm run test:perf-guards). Static, no engine:
+//
+//  1. Fidelity manifest: every ?flag the game reads (state.lua flag(name, default)) and the default it has. A
+//     performance change may add a switch or move a default only by editing the list below in the same diff,
+//     where the review sees it. A win from a default turned off (fx, fog, wisps, water, guides, views...) is
+//     a feature removed, not a speed-up. The flags that default OFF are named too.
+//  2. The render moments' wiring: seven (VIEWS = 6) unless ?views=2 or 4 asks for a measurement.
+//  3. The clock's constants and game.project's engine and display settings that the numbers depend on.
+//  4. The ?perf=1 line: the figures a run is compared on are printed under the names perf-summary.cjs
+//     reads, so a change to the line cannot silently break the comparison.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require('fengari');
+const { parse, FIELDS } = require('./perf-summary.cjs');
+const read = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
+
+// 1. ---------------------------------------------------------------------------------------------------------
+const DEFAULT_OFF = ['menu', 'perf', 'play'];
+const DEFAULT_ON = [
+  'actorCache',
+  'adapterClean',
+  'airGpu',
+  'artSlotFix',
+  'beamTurn',
+  'clockFix',
+  'closeView',
+  'coneSkip',
+  'cropMove',
+  'downBlank',
+  'earsOnHim',
+  'elevDial',
+  'fieldDust',
+  'fogBuffers',
+  'fogEach',
+  // #1109 (S4b): the fog shade worked out on the GPU; ?fogGpu=0 the battle's triangles as before.
+  'fogGpu',
+  'fogReuse',
+  'fogWisps',
+  'fullWindow',
+  'fx',
+  'fxAppend',
+  'fxBreeze',
+  'fxFade',
+  'fxGlide',
+  'fxLitter',
+  'fxPack',
+  'fxReuse',
+  'fxSame',
+  'fxTraces',
+  'fxWoods',
+  'grenadeRing',
+  'guides',
+  'hitFeel',
+  'labelsUnder',
+  'medicEdge',
+  'medicSteps',
+  'overviewUnder',
+  'padHidesTouch',
+  'paintWorker',
+  'phoneStart',
+  'potTextures',
+  'quickLook',
+  'sheetAhead',
+  'shoreStrip',
+  'sound',
+  'soundFilter',
+  'soundLimit',
+  'squadIcons',
+  'tickEarly',
+  'tileRelease',
+  'touchGuard',
+  'viewMenu',
+  'waterMove',
+  'webBlob',
+  'webWorker'
+];
+// The names read as text or numbers (state.lua option()), not on/off.
+const OPTIONS = [
+  'aa',
+  'coneSkip',
+  'keptMs',
+  'man',
+  'mobile',
+  'pixels',
+  'safe',
+  'scenario',
+  'scenery',
+  'seed',
+  'tileKeep',
+  'tileLog',
+  'tileTint',
+  'views'
+];
+const sources = fs.readdirSync(__dirname).filter(f => /\.(lua|script|gui_script)$/.test(f));
+const found = new Map();
+for (const f of sources)
+  for (const m of read(f).matchAll(/flag\(\s*"([A-Za-z0-9]+)"\s*,\s*(true|false)\s*\)/g)) {
+    const seen = found.get(m[1]);
+    assert.ok(!seen || seen.value === m[2], `${m[1]} is read with two defaults (${f})`);
+    found.set(m[1], { value: m[2], file: f });
+  }
+const off = [...found]
+  .filter(([, v]) => v.value === 'false')
+  .map(([k]) => k)
+  .sort();
+const on = [...found]
+  .filter(([, v]) => v.value === 'true')
+  .map(([k]) => k)
+  .sort();
+const hint =
+  ' - a switch or default moved. If that is intended, say so in the PR and edit perf-guard-test.cjs; a default turned off is a feature removed.';
+assert.deepEqual(off, DEFAULT_OFF, 'default-off flags' + hint);
+assert.deepEqual(on, [...DEFAULT_ON].sort(), 'default-on flags' + hint);
+const options = [
+  ...new Set(sources.flatMap(f => [...read(f).matchAll(/option\("([A-Za-z0-9]+)"\)/g)].map(m => m[1])))
+].sort();
+assert.deepEqual(options, [...OPTIONS].sort(), 'text and number options' + hint);
+console.log(
+  'perf guards: ' +
+    on.length +
+    ' switches default on, ' +
+    off.length +
+    ' off (' +
+    off.join(', ') +
+    '), ' +
+    options.length +
+    ' options'
+);
+
+// 2. ---------------------------------------------------------------------------------------------------------
+const live = read('live.script');
+assert.match(live, /^local VIEWS = 6$/m, 'seven render moments: VIEWS = 6');
+assert.match(
+  live,
+  /if views == 2 or views == 4 then VIEWS = views end/,
+  '?views only takes the two measurement values'
+);
+assert.match(live, /request\.views = VIEWS/, 'every tick asks for VIEWS');
+const battle = read('battle.js');
+assert.match(battle, /for \(let k = 0; k <= input\.views; k\+\+\)/, 'the bundle makes views + 1 moments');
+assert.match(battle, /k \/ input\.views/, 'moments spaced evenly through the tick');
+// The page sizes the draw: the picture is the game's, not scaled down here.
+assert.match(read('project.cjs'), /\[display\]\nwidth = 1024\nheight = 1024/);
+
+// 3. ---------------------------------------------------------------------------------------------------------
+function run(text) {
+  const L = lauxlib.luaL_newstate();
+  lualib.luaL_openlibs(L);
+  if (lauxlib.luaL_dostring(L, to_luastring(text))) throw new Error(to_jsstring(lua.lua_tostring(L, -1)));
+  return to_jsstring(lua.lua_tostring(L, -1));
+}
+const clock = JSON.parse(
+  run(`
+  local c = (function() ${read('clock.lua')} end)()
+  return string.format('{"tick":%.4f,"cap":%.4f,"backlog":%.4f,"steps":%d,"old":%.6f}', c.TICK, c.FRAME_CAP, c.BACKLOG, c.STEPS, c.OLD_CAP)`)
+);
+assert.deepEqual(
+  clock,
+  { tick: 0.1, cap: 0.25, backlog: 0.5, steps: 3, old: 0.033333 },
+  'the battle clock constants'
+);
+assert.match(read('project.cjs'), /max_time_step = 0\.5/);
+console.log('perf guards: 7 moments (VIEWS = 6, ticks of 0.1 s), clock', JSON.stringify(clock));
+
+// 4. ---------------------------------------------------------------------------------------------------------
+// perf.lua printing a run: 150 frames at 60 Hz over two and a half seconds, a tick every sixth frame, one
+// slow frame; the figures it was fed come back out of the parsed line. perf.lua prints every window (it
+// printed every second one, and the others' sums were lost, until #1099), and the guard checks that.
+const lines = run(`
+  local t = 1000
+  socket = {gettime = function() return t end}
+  collectgarbage = function() return 100 end
+  local out = {}
+  print = function(s) out[#out + 1] = s end
+  local perf = (function() ${read('perf.lua')} end)()
+  perf.init(true)
+  perf.frame(0)
+  for i = 1, 150 do
+    t = t + (i == 20 and 0.067 or 1 / 60)
+    perf.add("lua", nil, 3.5); perf.add("men", nil, 1); perf.add("fx", nil, 1.5)
+    if i % 6 == 0 then
+      perf.add("decode", nil, 3); perf.add("sim", nil, 20); perf.add("views", nil, 10); perf.add("json", nil, 0.5); perf.add("kb", nil, 42)
+      perf.add("mesh", nil, 2); perf.add("turn", nil, 120); perf.add("wait", nil, 0); perf.add("ask", nil, 0.1)
+      perf.add("pickup", nil, 3); perf.add("owed", nil, 100); perf.add("fx_traces", nil, 1.2)
+      perf.add("byte_actors", nil, 6); perf.add("byte_fog", nil, 30); perf.add("byte_fx", nil, 4); perf.add("byte_men", nil, 2)
+      perf.add("byte_other", nil, 1); perf.add("make_core", nil, 2); perf.add("make_views", nil, 7); perf.add("make_fog", nil, 5); perf.add("make_fx", nil, 3); perf.add("profile", nil, 1.5)
+    end
+    if i == 25 then perf.add("capped", nil, 40); perf.add("dropped", nil, 25); perf.count("late") end
+    perf.frame(i / 60)
+  end
+  return table.concat(out, "\\n")`);
+const printed = lines.split('\n').filter(l => l.startsWith('BRAID PERF '));
+assert.ok(printed.length >= 1, 'a BRAID PERF line a window');
+const r = parse(lines);
+assert.deepEqual(r.missing, [], 'every figure perf-summary.cjs reads is on the line: ' + printed[0]);
+assert.equal(Object.keys(FIELDS).length, Object.keys(r.fields).length);
+const one = Object.fromEntries(Object.entries(r.fields).map(([k, v]) => [k, v && v.max]));
+assert.ok(one.fps >= 55 && one.fps <= 62, 'fps ' + one.fps);
+assert.ok(
+  Math.abs(one.lua - 3.5) < 0.11 && Math.abs(one.sim - 20) < 0.11 && Math.abs(one.views - 10) < 0.11,
+  JSON.stringify(one)
+);
+assert.equal(one.over33, 1, 'the 67 ms frame counted over 33 ms');
+assert.ok(one.over17 >= 1);
+assert.equal(r.slowSummary.frames, 1, 'one BRAID SLOW line');
+assert.ok(r.slowSummary.ms.max >= 66 && r.slowSummary.ms.max <= 68);
+assert.equal(one.late, 1);
+assert.equal(one.capped, 40);
+assert.equal(one.dropped, 25);
+assert.equal(one.kb, 42);
+assert.ok(one.p99 > 30 && one.p99 <= 70, 'p99 ' + one.p99);
+assert.ok(Math.abs(one.luaTick - 3.5 * 6) < 1.5, 'lua per decoded tick ' + one.luaTick);
+assert.ok(
+  one.kbFog === 30 && one.kbActors === 6 && one.kbFx === 4 && one.kbMen === 2 && one.kbOther === 1,
+  JSON.stringify(one)
+);
+assert.ok(one.makeCore === 2 && one.makeViews === 7 && one.makeFog === 5 && one.makeFx === 3);
+assert.equal(one.makeProfile, 1.5, "the section profiler's own time (profile) round-trips");
+// Every window prints (sums are not discarded between console lines), and the battle speed is battle over wall.
+assert.ok(printed.length >= 2, 'a line for every window, not every second one: ' + printed.length);
+assert.ok(r.battleSpeed && Math.abs(r.battleSpeed.speed - 1) < 0.1, JSON.stringify(r.battleSpeed));
+console.log(
+  'perf guards: the ?perf=1 line round-trips through perf-summary.cjs (' +
+    Object.keys(FIELDS).length +
+    ' figures)'
+);
+
+// Every number on the line is read by perf-summary.cjs or named below as deliberately not read. A figure added to
+// perf.lua, or one renamed so a pattern stops matching, leaves a number nothing accounts for and fails here
+// (this is how `profile` went unguarded: it was printed, and neither read nor asserted).
+{
+  const line = printed[0];
+  const seen = new Array(line.length).fill(false);
+  const mark = (a, b) => {
+    for (let i = a; i < b; i++) seen[i] = true;
+  };
+  for (const [name, [re]] of Object.entries(FIELDS)) {
+    const m = new RegExp(re.source, 'd').exec(line);
+    if (m) mark(...m.indices[1]);
+    else if (!FIELDS[name][2]) assert.fail(name + ' not on the line');
+  }
+  // Not read, on purpose: per-tick means and counts of the ground and sheet loads (their worst is read), the kept
+  // meshes' split, the slow frame's own parts (BRAID SLOW lines carry them), and the three costliest layers.
+  const UNREAD = [
+    /paint x\d+ [\d.]+ (?=worst)/,
+    /picture x\d+ [\d.]+ (?=worst)/,
+    /sheet x\d+ [\d.]+ (?=worst)/,
+    /\(kept [\d.]+ \+ [\d.]+\)/,
+    /worst \d+ ms = lua \d+ \([^)]*\) rest \d+/,
+    /layers [^|]*/
+  ];
+  for (const re of UNREAD) {
+    const m = new RegExp(re.source, 'd').exec(line);
+    if (m) mark(m.indices[0][0], m.indices[0][1]);
+  }
+  const loose = [...line.matchAll(/(?<![\w.>])\d+(?:\.\d+)?/g)].filter(m => !seen[m.index]);
+  assert.deepEqual(
+    loose.map(m => line.slice(Math.max(0, m.index - 24), m.index + m[0].length)),
+    [],
+    'numbers on the PERF line that perf-summary.cjs does not read (add a FIELDS entry and assert it, or list it as unread)'
+  );
+  console.log('perf guards: every number on the PERF line is read by perf-summary.cjs or named as unread');
+}
+
+// The tools tick the bundle with the request the game sends. When the game asks for something new (packet 2 in
+// #1099, airGpu in #1104) and a tool does not, the tool measures a path the game no longer takes: the payload
+// budget and the moment checks passed on the legacy packet and on the old smoke. So: every key of live.script's
+// fx_view and of its tick request must be named in each tool that builds one.
+{
+  const live = read('live.script');
+  const view = live.match(/local function fx_view\(\)[\s\S]*?return \{([\s\S]*?)\}\nend/);
+  assert.ok(view, 'fx_view not found in live.script');
+  const viewKeys = [...view[1].matchAll(/(\w+) = /g)].map(m => m[1]);
+  assert.ok(viewKeys.includes('airGpu') && viewKeys.includes('reach'), 'fx_view keys read: ' + viewKeys);
+  const submit = live.match(/local function submit\(self, request\)([\s\S]*?)self\.sent_at/)[1];
+  const requestKeys = [...submit.matchAll(/request\.(\w+) =/g)].map(m => m[1]).filter(k => k !== 'perf');
+  const submitted = [...live.matchAll(/submit\(self, \{([^}]*)\}/g)].flatMap(m =>
+    [...m[1].matchAll(/(\w+) = /g)].map(x => x[1])
+  );
+  const tools = [
+    'payload-budget-test.cjs',
+    'moments-test.cjs',
+    'fog-mask-test.cjs',
+    'tick-bench.cjs',
+    'pollen-spec-test.cjs',
+    'fxj-census.cjs'
+  ];
+  for (const tool of tools) {
+    const text = read(tool);
+    for (const k of viewKeys)
+      assert.match(
+        text,
+        new RegExp('\\b' + k + '\\b\\s*:'),
+        `${tool} does not ask for view.${k} as live.script's fx_view does`
+      );
+    for (const k of [...requestKeys, 'fogEach', 'fog', 'view'])
+      assert.match(
+        text,
+        new RegExp('\\b' + k + '\\b'),
+        `${tool} does not send ${k} as live.script's tick request does`
+      );
+  }
+  console.log(
+    `perf guards: the tools' view (${viewKeys.length} keys) and request (${requestKeys.length + 3} keys) match live.script's`
+  );
+}

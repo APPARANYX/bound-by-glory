@@ -183,6 +183,23 @@ function fx(write, quote) {
     `samplers { name: "${name}" wrap_u: WRAP_MODE_CLAMP_TO_EDGE wrap_v: WRAP_MODE_CLAMP_TO_EDGE filter_min: FILTER_MODE_MIN_LINEAR filter_mag: FILTER_MODE_MAG_LINEAR max_anisotropy: 1.0 }\n`;
   const user = name =>
     `fragment_constants { name: "${name}" type: CONSTANT_TYPE_USER value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 } }\n`;
+  // ?fogGpu (fogpu.lua): the same passes' shapes worked out from his eye on the GPU (fx/fogshadow.vp).
+  for (const [id, tag] of [['fogpg', 'fogp'], ['fogtg', 'fogt'], ['fogvg', 'fogv']]) {
+    write(
+      `fx/${id}.material`,
+      `name: "${id}"\ntags: "${tag}"\nvertex_program: "/fx/fogshadow.vp"\nfragment_program: "/fx/fogshadow.fp"\nvertex_space: VERTEX_SPACE_LOCAL\n` +
+        'vertex_constants { name: "view_proj" type: CONSTANT_TYPE_VIEWPROJ }\nvertex_constants { name: "world" type: CONSTANT_TYPE_WORLD }\n' +
+        ['u_eye', 'u_fog'].map(name => `vertex_constants { name: "${name}" type: CONSTANT_TYPE_USER value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 } }\n`).join('')
+    );
+    write(
+      `fx/${id}.buffer`,
+      JSON.stringify([
+        { name: 'position', type: 'float32', count: 3, data: new Array(9).fill(0) },
+        { name: 'geo', type: 'float32', count: 4, data: new Array(12).fill(0) },
+        { name: 'geo2', type: 'float32', count: 4, data: [0, 0, 7, 0, 0, 0, 7, 0, 0, 0, 7, 0] }
+      ])
+    );
+  }
   for (const id of ['fogv', 'fogp', 'fogt'])
     write(
       `fx/${id}.material`,
@@ -318,11 +335,29 @@ function fx(write, quote) {
      the lights over it. */
   write('fx/fxsun.material', fxMaterial('fxsun', 'sky', 'sun.fp', 'REPEAT'));
   write('fx/fxsky.material', glide(fxMaterial('fxsky', 'sky', 'fx.fp')));
+  // The chimneys' smoke (fx.lua smoke_mesh): in the sky pass after the air, in the mesh's own space.
+  write(
+    'fx/fxsmoke.material',
+    'name: "fxsmoke"\ntags: "sky"\nvertex_program: "/fx/smoke.vp"\nfragment_program: "/fx/smoke.fp"\nvertex_space: VERTEX_SPACE_LOCAL\n' +
+      'vertex_constants { name: "view_proj" type: CONSTANT_TYPE_VIEWPROJ }\nvertex_constants { name: "world" type: CONSTANT_TYPE_WORLD }\n' +
+      'vertex_constants { name: "u_smoke" type: CONSTANT_TYPE_USER value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 } }\n'
+  );
   write('fx/fxscreen.material', fxMaterial('fxscreen', 'screen', 'fx.fp'));
   write('fx/fxsky2.material', fxMaterial('fxsky2', 'sky2', 'fx.fp'));
   for (const [id, material] of FX_MESHES) {
     if (material === 'fxcrop') {
       write(`fx/${id}.buffer`, cropBuffer(id));
+      continue;
+    }
+    if (material === 'fxsmoke') {
+      write(
+        `fx/${id}.buffer`,
+        JSON.stringify([
+          { name: 'position', type: 'float32', count: 3, data: new Array(9).fill(0) },
+          { name: 'smoke', type: 'float32', count: 4, data: new Array(12).fill(0) },
+          { name: 'corner', type: 'float32', count: 2, data: new Array(6).fill(0) }
+        ])
+      );
       continue;
     }
     write(
@@ -336,7 +371,7 @@ function fx(write, quote) {
           ? ['sway', 'leaf'].map(name => ({ name, type: 'float32', count: 4, data: new Array(12).fill(0) }))
           : []),
         // What glides between ticks: each vertex's place and alpha a tick ago (fx.lua GLIDE).
-        ...(id === 'fxx' || id === 'fxw'
+        ...(id === 'fxx' || id === 'fxw' || id === 'fxj'
           ? [{ name: 'from', type: 'float32', count: 3, data: new Array(9).fill(0) }]
           : []),
         // The moving water: each vertex's place (x, z, the banks north and south, metres) and what it is.
@@ -387,6 +422,8 @@ const FX_MESHES = [
   ['fxt', 'fxadd', 0], // the tracers (per frame)
   ['fxd', 'fxsun', 0.1], // daylight's cloud shadows (per frame)
   ['fxx', 'fxsky', 0.2], // birds, chimney smoke, the fountain, pollen (climate.js air)
+  ['fxz', 'fxsmoke', 0.205], // the chimneys' smoke, from the battle time every frame (fx/smoke.vp; ?airGpu=0: in fxx)
+  ['fxj', 'fxsky', 0.21], // what climate.js air draws over that smoke: the hedges' sun rays, glints, pollen (?airGpu)
   ['fxk', 'fxscreen', 0, true], // the atmosphere, in window px (per frame; not under the view)
   ['fxl', 'fxsky2', -0.01], // the lighthouse's beam, turned every frame (fx.lua)
   ['fxy', 'fxsky2', 0], // lit window panes, harbour lights
@@ -488,7 +525,7 @@ function liveScene(write, world) {
       // ... and the tops over the men (the 'tops' layer and the roofs).
       `embedded_components { id: "tops" type: "factory" data: ${quote('prototype: "/roof.go"\n')} }\n` +
       // The fog shade's triangles (filled each frame by view.script) and the screen pass's quad.
-      ['fogv', 'fogp', 'fogt', 'post']
+      ['fogv', 'fogp', 'fogt', 'fogvg', 'fogpg', 'fogtg', 'post']
         .map(
           id =>
             `embedded_components { id: "${id}" type: "mesh" data: ${quote(
