@@ -62,8 +62,8 @@ const FX_VIEW = {
 const PASSES = [
   { name: 'sim', req: { views: 0 } },
   { name: 'frame', req: { views: 0 } },
-  { name: 'views', req: { views: 6, fog: 0 } },
-  { name: 'fx', req: { views: 6, fog: 0, view: FX_VIEW } }
+  { name: 'views', req: { views: 6, fog: 0, fogReuse: true, fogEach: true } },
+  { name: 'fx', req: { views: 6, fog: 0, fogReuse: true, fogEach: true, view: FX_VIEW } }
 ];
 const q = (a, p) => {
   const s = [...a].sort((x, y) => x - y);
