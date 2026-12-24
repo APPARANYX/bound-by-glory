@@ -640,15 +640,6 @@
     }
     return true;
   }
-  // A concrete yard wall: the garden sheet's stone coping, whole lengths of it between its end posts.
-  function coping(g, hw, hd) {
-    if (!climate || !climate.garden || hw <= 0 || hd <= 0) return false;
-    var count = Math.max(1, Math.round(hw / (hd * 5.87))),
-      width = (2 * hw) / count;
-    for (var i = 0; i < count; i++)
-      if (!climate.garden(g, 'coping', -hw + i * width, -hd, width, 2 * hd)) return false;
-    return true;
-  }
   // A window: the wall's limestone, glazed down the middle with the detail sheet's leaded panes.
   function glazed(g, f, hw, hd) {
     if (!village || hw <= 0 || hd <= 0) return false;
@@ -1687,7 +1678,7 @@
         });
       } else if (f.type === 'cwall') {
         rectFrame(f, 1.6, function (hw, hd) {
-          if (paintedWalls && (coping(g, hw, hd) || masonry(g, f, hw, hd))) return;
+          if (paintedWalls && masonry(g, f, hw, hd)) return;
           g.fillStyle = '#7d7e76';
           g.fillRect(-hw, -hd, hw * 2, hd * 2);
           g.fillStyle = '#cfd0c6';
