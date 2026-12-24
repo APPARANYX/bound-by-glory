@@ -114,8 +114,9 @@ jobs:
           done
           du -sh "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/debug"
 
-      # The tanks' sounds (tools/defold/tank_sound.lua; ElevenLabs, never in this public repo): the clips the
-      # combat-sfx manifest's group vehicles names, from the private audio commit pinned here, beside the page.
+      # The soldier foley (braid/audio.js footsteps and foley; ElevenLabs, never in this public repo) until the site's
+      # Assets/audio/ has it: the clips manifest.json's categories footsteps and foley name, from the private audio
+      # commit pinned here, beside the page (foley-audio/, read by listen.lua). A clip not generated yet is silent.
       - name: Pinned private audio commit
         id: audio
         shell: bash
@@ -128,9 +129,31 @@ jobs:
           ref: ${{ steps.audio.outputs.commit }}
           ssh-key: ${{ secrets.PRIVATE_AUDIO_READ_KEY }}
           path: .runtime/private-audio
-          sparse-checkout: vehicles
+          sparse-checkout: |
+            footsteps
+            foley
+            vehicles
           persist-credentials: false
 
+      - name: Add the soldier foley
+        shell: bash
+        run: |
+          set -euo pipefail
+          for to in "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/debug"; do
+            python3 -c 'import json; m=json.load(open("Assets/audio/manifest.json"))["categories"]; [print(f) for c in ("footsteps","foley") for l in m.get(c,{}).values() for f in l]' |
+              while read -r f; do
+                for clip in "$f" "${f%.mp3}.ogg"; do
+                  if [[ -f ".runtime/private-audio/$clip" ]]; then
+                    mkdir -p "$to/foley-audio/$(dirname "$clip")"
+                    cp ".runtime/private-audio/$clip" "$to/foley-audio/$clip"
+                  else echo "::warning::$clip is not in the private audio yet: silent"; fi
+                done
+              done
+          done
+          find "$RUNNER_TEMP/site/foley-audio" -type f 2>/dev/null | wc -l
+
+      # The tanks' sounds (tools/defold/tank_sound.lua; ElevenLabs, never in this public repo): the clips the
+      # combat-sfx manifest's group vehicles names, from the same private audio commit (tank-audio/).
       - name: Add the tanks' sounds
         shell: bash
         run: |

@@ -81,7 +81,9 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
       : 'const SHEETS=null;\n') +
     // The Lab's sound (audio.js) on a Web Audio of the game's (sound.js), with its own fetch for the clips.
     local('sound.js') +
-    '\nconst __sound=createSoundHost();\n(function(window,fetch,performance){\n' +
+    '\nconst __sound=createSoundHost(' +
+    JSON.stringify(localAudio()) +
+    ');\n(function(window,fetch,performance){\n' +
     local('../../braid/audio.js') +
     '\n})(__sound.window,__sound.fetch,undefined);\n' +
     local('player.js') +
@@ -90,6 +92,13 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
     local('battle.js') +
     '\nreturn startBattle(options);\n})'
   );
+}
+
+/* The soldier foley's manifest categories (braid/audio.js footsteps and foley; Assets/audio/manifest.json), for
+   sound.js to add where the site's manifest has none yet. */
+function localAudio() {
+  const m = JSON.parse(fs.readFileSync(path.join(__dirname, '../../Assets/audio/manifest.json'), 'utf8'));
+  return { footsteps: m.categories.footsteps || {}, foley: m.categories.foley || {} };
 }
 
 /* lab.js fogMemory (#905 punch list 1): what the played man remembers of what he has seen (the dead and the

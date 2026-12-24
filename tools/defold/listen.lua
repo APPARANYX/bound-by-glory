@@ -12,6 +12,10 @@ M.BASE = "https://test.ivandpopov.com/bound-by-glory/Assets/audio/"
 -- The tanks' clips (tank_sound.lua): beside the game's own page in the site's builds of it (braid-defold-web.yml);
 -- a native build takes them from the site (braid.tankAudio=URL: from elsewhere, for checks).
 M.TANKS = "https://test.ivandpopov.com/bound-by-glory/defold/experiment-braid-solid-world/tank-audio/"
+-- The soldier foley's clips (audio.js footsteps and foley; sound.js names them local/<clip>) until the site has
+-- them: beside the game's own page in the site's builds of it (braid-defold-web.yml, foley-audio/); a native build
+-- takes them from the main build's folder (braid.foleyAudio=URL: from elsewhere, for checks).
+M.LOCAL = "https://test.ivandpopov.com/bound-by-glory/defold/experiment-braid-solid-world/foley-audio/"
 local POOL, FETCHING = 48, 8 -- audio.js MAX_ACTIVE; clips downloaded at once
 
 local manifest_state = nil -- nil, "asking", "ready" or "failed"
@@ -25,17 +29,29 @@ local looping, tank_id = {}, 0 -- the tanks' loops by key (natively); their one-
 local made = 0
 
 local page = false -- the page's Web Audio plays (page-sound.js)
+local foley = true -- ?foley=0 (braid.foley=0): no footsteps, cloth or gear (audio.js)
+local falloff = "" -- ?foleyFalloff=linear: the first foley falloff (audio.js foleyLevel)
 
 local function address(name)
     local tank = name:match("^tank/(.+)")
-    return tank and M.TANKS .. tank or M.BASE .. name:gsub("^audio/", "")
+    if tank then return M.TANKS .. tank end
+    local rel = name:gsub("^audio/", "")
+    local here = rel:match("^local/(.+)")
+    return here and M.LOCAL .. here or M.BASE .. rel
 end
 
 function M.init(url, loops)
     factory_url, loop_url = url, loops
-    local tanks = s.option("tankAudio")
-    if tanks ~= "" and not html5 then M.TANKS = tanks
-    elseif html5 then M.TANKS = html5.run("new URL('tank-audio/', location.href).href") end
+    foley = s.flag("foley", true)
+    falloff = s.option("foleyFalloff")
+    local tanks, there = s.option("tankAudio"), s.option("foleyAudio")
+    if html5 then
+        M.TANKS = html5.run("new URL('tank-audio/', location.href).href")
+        M.LOCAL = html5.run("new URL('foley-audio/', location.href).href")
+    else
+        if tanks ~= "" then M.TANKS = tanks end
+        if there ~= "" then M.LOCAL = there end
+    end
     local filter, limit = s.flag("soundFilter", true), s.flag("soundLimit", true)
     if html5 and (filter or limit) then
         local player = sys.load_resource("/data/page-sound.js")
@@ -107,8 +123,8 @@ local function voice()
     return v
 end
 
--- What audio.js started this tick: [id, clip, gain, pan, rate, delay s, low-pass Hz], and s to skip
--- of a tank's.
+-- What audio.js started this tick: [id, clip, gain, pan, rate, delay s, low-pass Hz] and, for a take with a lead-in,
+-- the seconds skipped.
 local function play(list)
     if page then
         if list and #list > 0 then html5.run("window.__braidSound.play(" .. json.encode(list) .. ");void 0") end
@@ -135,7 +151,7 @@ end
 function M.input(on, x, z, alt)
     if on and manifest_state == nil then ask_manifest() end
     if page and manifest_given then page_events() end
-    local i = {on = on, at = socket.gettime(), x = x, z = z, alt = alt}
+    local i = {on = on, at = socket.gettime(), x = x, z = z, alt = alt, foley = foley, foleyFalloff = falloff}
     if manifest_json and not manifest_given then
         i.manifest = manifest_json
         manifest_given = true

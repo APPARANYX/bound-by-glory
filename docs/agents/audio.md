@@ -116,6 +116,12 @@ plays them (`?grenadeAudio=0` off; see its harness row): arming when the throw i
 burst where it lands; foley carries 30 m, the burst 800 m.
 The group `vehicles` (25 clips, `Assets/audio/vehicles/`, 2026-12-23, first takes) is the BRAID Defold game's tanks' (the range, and `?armor=1`): played by `tools/defold/tank_sound.lua`, never by
 the web battle. `braid-defold-web.yml` copies them from the pinned private audio beside the game's page (`tank-audio/`).
+The groups `steps` (24 footsteps: dirt, mud, water, wood, metal, sand and snow, walk and run; `Assets/audio/footsteps/<ground>/`) and
+`foley` (12: stance changes, going prone, crawling, gear rattle, buckles; `Assets/audio/foley/`), 2026-12-23, first takes, are soldier
+foley played by `braid/audio.js` (the BRAID Lab and its Defold game; `?foley=0` off): the ground under each man (`groundAt`), a step per
+stride, cloth at a change of stance, gear now and then, all within 30 m. Until the site's manifest has them, `braid-defold-web.yml`
+copies them from the pinned private audio beside the game's page (`foley-audio/`). Their onset check fails by design (a footstep has a
+heel and a toe, a splash many onsets).
 
 **Audio tracker: CI and the deploy skip audio work when no audio changed.** `scripts/audio_tracker.py` lists the audio inputs
 (`Assets/audio/`, the audio scripts and recipes, `ci.yml`, the production deploy). CI's audio job asks it first (`diff` against the

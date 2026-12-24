@@ -19,7 +19,7 @@ ROOT = 'Assets/audio'
 PLACEHOLDERS = os.path.join(ROOT, '.manifest-placeholders.txt')
 # Directories whose clips are wired up through the manifest. voices/ is validated by
 # scripts/validate_voice_manifest.py instead, which understands the callout event map.
-MANAGED = ('weapons', 'vehicles', 'ambience', 'grenades', 'aircraft', 'footsteps', 'combat')
+MANAGED = ('weapons', 'vehicles', 'ambience', 'grenades', 'aircraft', 'footsteps', 'foley', 'combat')
 # The combat sounds and grenade sounds are declared (with their generation prompts) in
 # combat-sfx-manifest.json; the runtime manifest must carry exactly the same files.
 COMBAT = os.path.join(ROOT, 'combat-sfx-manifest.json')
