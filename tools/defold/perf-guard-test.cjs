@@ -306,6 +306,20 @@ console.log(
         `${tool} does not send ${k} as live.script's tick request does`
       );
   }
+  // These take the game's view and request from fxj-census.cjs (checked above) rather than writing their own.
+  for (const tool of ['fxx-census.cjs', 'dust-spec-test.cjs']) {
+    const text = read(tool);
+    assert.match(
+      text,
+      /require\('\.\/fxj-census\.cjs'\)/,
+      `${tool} does not take its view and request from fxj-census.cjs`
+    );
+    assert.doesNotMatch(
+      text,
+      /\bkeepTraces\b|\bkeepWoods\b/,
+      `${tool} writes its own view; take it from fxj-census.cjs`
+    );
+  }
   console.log(
     `perf guards: the tools' view (${viewKeys.length} keys) and request (${requestKeys.length + 3} keys) match live.script's`
   );

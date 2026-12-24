@@ -83,8 +83,13 @@ const base = {
   destruction: true,
   trueFlight: true
 };
-const make = scenery =>
-  vm.runInThisContext(bundle({ ...base, ...(scenery ? { scenery } : {}) }, { sheets, atlases }))('{}');
+const make = (scenery, scenario) =>
+  vm.runInThisContext(
+    bundle(
+      { ...base, ...(scenario ? { scenario } : {}), ...(scenery ? { scenery } : {}) },
+      { sheets, atlases }
+    )
+  )('{}');
 const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
 const kb = n => n / 1024;
 const vertices = j =>
