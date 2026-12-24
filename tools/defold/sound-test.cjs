@@ -13,6 +13,16 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 function webAudio() {
   const plays = [],
     live = [];
+  let stops = 0;
+  // A clip's decoded form: enough for the page's loop maker (sample rate, channels, samples), and a name.
+  const audioBuffer = (url, length = 48000, sampleRate = 48000) => ({
+    url,
+    length,
+    sampleRate,
+    numberOfChannels: 1,
+    duration: length / sampleRate,
+    getChannelData: () => new Float32Array(length)
+  });
   class AudioContext {
     constructor() {
       Object.assign(this, { state: 'suspended', currentTime: 0, destination: { kind: 'out' } });
@@ -20,13 +30,14 @@ function webAudio() {
     }
     node(kind, values = {}) {
       const n = { kind, to: null, connect: to => (n.to = to), disconnect: () => (n.to = null) };
-      for (const k of Object.keys(values)) n[k] = { value: values[k] };
+      for (const k of Object.keys(values)) n[k] = { value: values[k], setTargetAtTime(v) { this.value = v; } };
       return n;
     }
     createGain = () => this.node('gain', { gain: 1 });
     createBiquadFilter = () => this.node('filter', { frequency: 350 });
     createStereoPanner = () => this.node('pan', { pan: 0 });
     createDynamicsCompressor = () => this.node('limiter', { threshold: -24, ratio: 12 });
+    createBuffer = (channels, length, sampleRate) => audioBuffer('made', length, sampleRate);
     createBufferSource() {
       const s = this.node('source', { playbackRate: 1 });
       s.start = at => {
@@ -42,11 +53,13 @@ function webAudio() {
         plays.push(one);
         live.push({ s, until: at + 1.5 });
       };
-      s.stop = () => {};
+      s.stop = () => {
+        stops++;
+      };
       return s;
     }
     decodeAudioData(data, done) {
-      done({ url: data.url });
+      done(audioBuffer(data.url));
     }
     resume() {
       this.state = 'running';
@@ -56,6 +69,7 @@ function webAudio() {
   return {
     AudioContext,
     plays,
+    stops: () => stops,
     // audio.js times the guns' tails by the wall clock: the battle's here.
     Date: { now: () => 1e6 + 1000 * AudioContext.last.currentTime },
     advance(t) {
@@ -143,6 +157,28 @@ async function game(filter, limit) {
   return web.plays;
 }
 
+// A tank's engine/tracks run on loops; a new battle's stop must silence those too (page-sound.js stop).
+async function loopsStop() {
+  const web = webAudio(),
+    keys = {},
+    window = { AudioContext: web.AudioContext, addEventListener: (k, f) => (keys[k] = f) };
+  const start = vm.runInNewContext(read('page-sound.js').trim().replace(/;$/, ''), {
+    window,
+    fetch: fetched
+  });
+  assert.equal(start(true, true), 'ready');
+  keys.pointerdown(); // Web Audio unlocked, as a tap
+  const page = window.__braidSound;
+  page.load('tank/engine-idle-us-01.mp3', 'tank-audio/tank-engine-idle-us-01.mp3');
+  for (let i = 0; i < 5; i++) await settle();
+  const beforePlays = web.plays.length;
+  page.loops([['engine', 'tank/engine-idle-us-01.mp3', 1, 0, 1, 24000]]);
+  assert.ok(web.plays.length > beforePlays, 'the loop is running');
+  const before = web.stops();
+  page.stop();
+  assert.ok(web.stops() > before, 'stop silences the loop');
+}
+
 (async () => {
   const want = await lab(),
     [got, open, bare] = await Promise.all([game(true, true), game(false, true), game(true, false)]);
@@ -158,6 +194,7 @@ async function game(filter, limit) {
   assert.ok(got.every(p => p.type === 'lowpass' && p.limit[0] === -10 && p.limit[1] === 6));
   assert.ok(open.length && open.every(p => p.lowpass === undefined && p.limit));
   assert.ok(bare.length && bare.every(p => p.lowpass && !p.limit && p.end === 'out'));
+  await loopsStop();
   console.log(
     `sound: ${same} of the Lab's ${want.length} plays the same in the game's page (${got.length}); low-pass ${Math.round(Math.min(...low))} to ${Math.round(Math.max(...low))} Hz`
   );

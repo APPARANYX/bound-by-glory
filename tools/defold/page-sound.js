@@ -155,6 +155,13 @@
       playing.clear();
       ended = [];
       for (const s of all) s.stop();
+      // The tanks' loops are running too: a new battle must not leave the last one's engines on.
+      for (const l of running.values()) {
+        l.s.onended = null;
+        l.s.stop();
+        for (const n of [l.s, l.lp, l.g, l.p]) if (n) n.disconnect();
+      }
+      running.clear();
     }
   };
   return 'ready';
