@@ -57,7 +57,8 @@ const VIEW = {
   turnBeam: true,
   grenadeArt: true,
   gore: true,
-  airGpu: true
+  airGpu: true,
+  dustGpu: true
 };
 for (const k of viewKeys) if (!(k in VIEW)) VIEW[k] = true;
 for (const k of off) delete VIEW[k];

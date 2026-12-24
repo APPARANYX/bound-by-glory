@@ -67,6 +67,9 @@ local BEAM_TURN
 -- ?airGpu=0 (braid.airGpu=0): the chimneys' smoke drawn into the effects' 'x' layer every tick and sent, as before;
 -- on, fx/smoke.vp draws it from the battle time every frame (fx.js chimneys, fx.lua smoke_mesh).
 local AIR_GPU = true
+-- ?dustGpu=0 (braid.dustGpu=0): the desert's dust in the battle's 'x' layer every tick, as before; on, the battle
+-- sends the cells climate.js air draws when they change and fx/dust.vp draws them from the battle time (fx.lua).
+local DUST_GPU = true
 -- ?fogBuffers=0 (braid.fogBuffers=0): every fog shade into a buffer made for it, as before (fogmesh.lua).
 local FOG_BUFFERS = true
 -- ?fogGpu=0 (braid.fogGpu=0): the fog shade's triangles from the battle every moment, as before; on, the battle sends
@@ -434,6 +437,7 @@ function init(self)
     AIR_GPU = s.flag("airGpu", true)
     SHELL_TRACERS, SHELL_WARP = s.flag("shellTracers", true), s.flag("shellWarp", true)
     TANK_SHAKE = s.flag("tankShake", true)
+    DUST_GPU = s.flag("dustGpu", true)
     FOG_BUFFERS = s.flag("fogBuffers", true)
     FOG_GPU = s.flag("fogGpu", true)
     fogpu.init({p = msg.url("#fogpg"), t = msg.url("#fogtg"), v = msg.url("#fogvg")})
@@ -494,7 +498,7 @@ function init(self)
     local sun_tex = resource.create_texture("/braid/sun.texturec", {type = graphics.TEXTURE_TYPE_2D,
         width = sun.width, height = sun.height, format = graphics.TEXTURE_FORMAT_RGBA}, sun.buffer)
     local meshes = {}
-    for _, k in ipairs({"v", "u", "n", "g", "e", "b", "f", "p", "s", "m", "w", "a", "t", "d", "x", "z", "j", "k", "y", "l", "q"}) do
+    for _, k in ipairs({"v", "u", "n", "g", "e", "b", "f", "p", "s", "m", "w", "a", "t", "d", "x", "i", "z", "j", "k", "y", "l", "q"}) do
         meshes[k] = msg.url("fx" .. k .. "#mesh")
     end
     fxl.init(meshes, tex, sun_tex)
@@ -824,7 +828,7 @@ local function fx_view()
         keepTraces = FX_TRACES and (FX_FADE and 2 or 1) or nil, keepCrowns = FX_BREEZE or nil,
         keepWoods = FX_WOODS and (FX_LITTER and 2 or 1) or nil, keepSame = FX_SAME or nil,
         turnBeam = BEAM_TURN or nil, airGpu = AIR_GPU or nil, grenadeArt = GRENADE_ART or nil,
-        gore = tanks.gore or nil}
+        gore = tanks.gore or nil, dustGpu = DUST_GPU or nil}
 end
 
 local function tick(self)
