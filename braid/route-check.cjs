@@ -7,19 +7,12 @@ const make = require('./landscapes.js');
 
 async function run() {
   const images = {};
-  for (const name of [
-    'details',
-    'crossings',
-    'tide',
-    'spans',
-    'seasons',
-    'freight',
-    'town',
-    'port',
-    'gardens',
-    'setts',
-    'blocks'
-  ]) {
+  // Every Normandy sheet the art asks for by name (a new one, as the weathered signs' in #1084, must not make
+  // the stub's Image fail on a sheet it was not told about).
+  for (const name of fs
+    .readdirSync(require('node:path').dirname(require.resolve('./sprites/terrain/normandy-details.webp')))
+    .map(f => (f.match(/^normandy-(\w+)\.webp$/) || [])[1])
+    .filter(Boolean)) {
     images[name] = await loadImage(require.resolve('./sprites/terrain/normandy-' + name + '.webp'));
   }
   function setup(query, reduced, missingSpans = false) {
