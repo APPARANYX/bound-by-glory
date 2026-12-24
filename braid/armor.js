@@ -1082,6 +1082,7 @@
         const ready = [...s.line.values()].filter(e => hypot(e.m.x - e.at[0], e.m.z - e.at[1]) < 7).length;
         if ((!s.lay.length || past > 20) && (ready >= HEDGE.MEN || past > HEDGE.FORM_S)) {
           s.lay = null;
+          clearLay(k);
           to('cross');
         }
       } else if (s.state === 'cross') {
@@ -1089,6 +1090,7 @@
         if (past > 14 && !s.again && k.rounds.smoke >= 4) {
           s.again = true;
           s.lay = corners(s);
+          clearLay(k);
         }
         // One goes while the other fires.
         const other = tanks.some(
@@ -1134,11 +1136,15 @@
       }));
     }
     // Done with it, or called away.
+    function clearLay(k) {
+      if (k.aimAt && k.aimAt.lay) k.aimAt = null;
+    }
     function leave(k) {
       if (!k.drill) return;
       k.drill = k.nose = null;
       k.way = null;
       k.plannedAt = -9;
+      clearLay(k);
     }
     // Driving, at a hedgerow: [speed, turn] wanted.
     function atHedge(k, men, dt) {
@@ -1172,6 +1178,7 @@
         if (short > HEDGE.SHORT + 0.1) return [clamp(short - HEDGE.SHORT, 0.3, 1.2), on];
         next('fire');
         s.lay = k.rounds.smoke >= 4 ? corners(s) : [];
+        clearLay(k);
         const out = s.c.hd + 0.5;
         k.nose = {
           0: s.p.x + nx * out,
@@ -1702,6 +1709,13 @@
     }
     function fire(k, men) {
       const a = k.aimAt;
+      if (!a) return;
+      // A lay belongs to the drill and the corner list it was chosen from: once the drill leaves or its corners
+      // change, that aim is stale (it used to fire at nothing, and a null drill or corner list crashed here).
+      if (a.lay && (!k.drill || !k.drill.lay || k.drill.lay[0] !== a)) {
+        k.aimAt = null;
+        return;
+      }
       let ammo = a.ammo,
         x = a.e.x,
         z = a.e.z;
