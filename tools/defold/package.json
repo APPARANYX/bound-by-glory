@@ -9,10 +9,11 @@
   "scripts": {
     "test": "node test.cjs && node live-test.cjs && node adapter-test.cjs && node clock-test.cjs && node cone-skip-test.cjs && node fogmesh-test.cjs && node smoke-test.cjs && node fx-pack-test.cjs && node fx-traces-test.cjs && SCENARIO=ardennes MAN=us-s1-m4 node fx-traces-test.cjs && node fx-mesh-test.cjs && node fx-glide-test.cjs && node fx-breeze-test.cjs && SCENARIO=ardennes MAN=us-s1-m4 node fx-breeze-test.cjs && node fx-woods-test.cjs && node paint-worker-test.cjs && SCENARIO=ardennes node paint-worker-test.cjs && node sheets-ahead-test.cjs && node player-feedback-test.cjs && node viewport-test.cjs && node crops-test.cjs && node sound-test.cjs && node canvas-test.cjs",
     "convert": "node export.cjs",
-    "test:perf-guards": "node perf-guard-test.cjs && node moments-test.cjs && node payload-budget-test.cjs && node fog-mask-test.cjs",
+    "test:perf-guards": "node perf-guard-test.cjs && node moments-test.cjs && node payload-budget-test.cjs && node fog-mask-test.cjs && node pollen-spec-test.cjs",
     "bench:tick": "node tick-bench.cjs",
     "parity:screen": "node screen-parity.cjs",
-    "perf:phone": "node phone-perf.cjs"
+    "perf:phone": "node phone-perf.cjs",
+    "census:fxj": "node fxj-census.cjs"
   },
   "devDependencies": {
     "fengari": "0.1.5"

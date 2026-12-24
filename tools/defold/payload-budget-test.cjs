@@ -30,7 +30,11 @@ const PART_FLOOR = 0.05, // KB a tick: a part under 50 bytes is in the total and
   TIGHTEN = 0.85,
   TICKS = Number(process.env.TICKS || 200);
 const BUDGET_FILE = path.join(__dirname, 'payload-budget.json');
-const MAPS = (process.env.MAPS || 'metropolitan,meeting,trench@250').split(',');
+// The two climates are the effects' layer j at its two sizes (hedge pollen alone at noon; with the sun's rays and
+// glints at sunset and dawn), so a change to either is held to its own budget.
+const MAPS = (
+  process.env.MAPS || 'metropolitan,meeting,trench@250,metropolitan~sunset,metropolitan~autumn'
+).split(',');
 // live.script's fx_view for a 1440 x 900 window in the player view, 75 m ahead.
 const VIEW = {
   cx: 250,
@@ -62,10 +66,24 @@ for (const book of roleBooks) {
 }
 const len = v => (v === undefined ? 0 : JSON.stringify(v).length);
 
+// name, name@startTick, name~climate or both (metropolitan~sunset, trench@250~autumn): a climate's own scenery.
+const CLIMATES = {
+  sunset: { light: 'sunset', weather: 'clear' },
+  dawn: { light: 'dawn', weather: 'clear' },
+  autumn: { season: 'autumn' },
+  rain: { weather: 'rain' },
+  winter: { season: 'winter' }
+};
 function measure(spec) {
-  const [scenario, at] = spec.split('@');
+  const [head, climate] = spec.split('~');
+  const [scenario, at] = head.split('@');
+  assert.ok(
+    !climate || CLIMATES[climate],
+    'unknown climate ' + climate + ' (' + Object.keys(CLIMATES).join(', ') + ')'
+  );
   const start = Number(at || 0);
   const opts = {
+    ...(climate ? { scenery: CLIMATES[climate] } : {}),
     ...require('./export.cjs').labOptions(),
     scenario,
     seed: 7,
