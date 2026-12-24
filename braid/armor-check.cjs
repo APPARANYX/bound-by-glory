@@ -874,7 +874,10 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
 // A tank that leaves its hedgerow drill must not keep a lay on one of its corners: bocage seed 36 used to crash
 // (k.drill or k.drill.lay was gone, and serve fired the stale aim), and seed 14 does the same with nests.
 {
-  for (const [seed, ticks] of [[36, 1600], [14, 2500]]) {
+  for (const [seed, ticks] of [
+    [36, 1600],
+    [14, 2500]
+  ]) {
     const b = World.createBattle({ scenario: 'bocage', seed, armor: 2, destruction: true, trueFlight: true });
     for (let i = 0; i < ticks && b.step(); i++) {}
     assert.ok(b.time > 100, `bocage ${seed}: the battle runs on past the drill`);
