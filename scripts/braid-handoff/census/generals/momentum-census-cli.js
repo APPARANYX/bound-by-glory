@@ -222,6 +222,14 @@ function main(M) {
       });
     });
   });
+  if (!jobs.length) {
+    console.error('no battles selected: check --only, --respawn and --arm');
+    process.exit(2);
+  }
+  if (!(nproc > 0)) {
+    console.error('--jobs must be a positive number');
+    process.exit(2);
+  }
   console.error(jobs.length + ' battles, ' + nproc + ' at a time');
   runJobs(jobs, nproc).then(function (results) {
     var doc = { seconds: seconds, tool: 'momentum-census', arms: {} };
@@ -271,6 +279,14 @@ function compare(M, A) {
     names = Object.keys(b.arms).filter(function (n) {
       return !A['arm-b'] || n === A['arm-b'];
     });
+  if (!ba) {
+    console.error('no baseline arm named ' + (A['arm-a'] || 'baseline'));
+    process.exit(2);
+  }
+  if (!names.length) {
+    console.error('no arm to compare: check --arm-b');
+    process.exit(2);
+  }
   var failed = 0;
   if (A.identical) {
     // Flag off must be the baseline's battle, byte for byte (the off-flag rule): the sampled trace's hash, case by case.

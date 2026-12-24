@@ -12,6 +12,7 @@
 'use strict';
 var assert = require('assert');
 var path = require('path');
+var cp = require('child_process');
 var M = require(
   path.join(__dirname, '..', 'scripts', 'braid-handoff', 'census', 'generals', 'momentum-census.js')
 );
@@ -553,6 +554,23 @@ test('the observer changes nothing, and a second run records the same trace (mee
   assert.ok(Object.keys(seen.roster).length >= 80);
   var R = M.analyse(seen);
   assert.ok(R.windows >= 2, 'the real trace has axis windows');
+});
+
+test('the command line fails instead of passing with nothing to do', function () {
+  var cli = path.join(__dirname, '..', 'scripts', 'braid-handoff', 'census', 'generals', 'momentum-census.js'),
+    baseline = path.join(__dirname, '..', 'scripts', 'braid-handoff', 'census', 'generals', 'momentum-baseline.json');
+  function run(args) {
+    return cp.spawnSync(process.execPath, [cli].concat(args), { encoding: 'utf8', timeout: 20000 });
+  }
+  var empty = run(['--only', 'no-such-case']);
+  assert.notEqual(empty.status, 0, 'an unknown --only selects no battles');
+  assert.ok(/no battles/.test(empty.stderr), 'and says why');
+  var zero = run(['--jobs', '0', '--only', 'meeting-3']);
+  assert.notEqual(zero.status, 0, '--jobs 0 runs no battles');
+  assert.ok(/positive/.test(zero.stderr), 'and says why');
+  var missing = run(['--compare', baseline, baseline, '--arm-b', 'no-such-arm']);
+  assert.notEqual(missing.status, 0, 'an unknown --arm-b compares no arm');
+  assert.ok(/no arm/.test(missing.stderr), 'and says why');
 });
 
 var failed = 0;
