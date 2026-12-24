@@ -638,14 +638,14 @@
         if (budget.n > 0 && hash(n * 2.1) < gear && t - (w.gearAt || -9) > 0.7) {
           w.gearAt = t;
           if (
-            fplay(pick(list('foley', 'gearRattle'), n + 3), g * 0.4, body, L, { d: d, delay: delay + 0.04 })
+            fplay(pick(list('foley', 'gearRattle'), n + 3), g * 0.2, body, L, { d: d, delay: delay + 0.04 })
           )
             budget.n--;
         }
         var buckle = !run ? 0 : v < 3.6 ? 0.12 : 0.25;
         if (budget.n > 0 && hash(n * 3.7) < buckle && t - (w.buckleAt || -9) > 1.1) {
           w.buckleAt = t;
-          if (fplay(pick(list('foley', 'buckle'), n + 5), g * 0.3, body, L, { d: d, delay: delay + 0.09 }))
+          if (fplay(pick(list('foley', 'buckle'), n + 5), g * 0.15, body, L, { d: d, delay: delay + 0.09 }))
             budget.n--;
         }
       }
