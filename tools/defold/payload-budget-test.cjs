@@ -7,7 +7,7 @@
 // What a tick carries is deterministic, so a budget is exact and its margin small (MARGIN, 2%). Maps: the
 // heaviest (metropolitan), the light one (meeting) and a window with fire and a blast (trench from tick 250,
 // where metropolitan seed 7 has none for its first 150 battle seconds). The game's own request: a played man
-// walking, turning and firing, fogEach, fogGpu (#1109: the shade worked out on the GPU), seven moments, the effects
+// walking, turning and firing, fogEach, fogGpu (#1109: the shade worked out on the GPU), airGpu (#1104), seven moments, the effects
 // view of a 1440 x 900 player view at 75 m.
 //
 //   node payload-budget-test.cjs                   check against payload-budget.json
@@ -50,7 +50,8 @@ const VIEW = {
   keepCrowns: true,
   keepWoods: 2,
   keepSame: true,
-  turnBeam: true
+  turnBeam: true,
+  airGpu: true // #1104: the game asks for its chimneys' smoke on the GPU (live.script fx_view)
 };
 const atlases = {},
   sheets = [];

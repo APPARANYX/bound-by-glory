@@ -3,12 +3,12 @@
   "ticks": 200,
   "maps": {
     "metropolitan": {
-      "totalKB": 189.77,
-      "maxKB": 190.5,
+      "totalKB": 29.9,
+      "maxKB": 30.5,
       "parts": {
         "views.men": 5.84,
         "views.camera": 0.41,
-        "fx.x": 182.15,
+        "fx.j": 22.28,
         "fx.ob": 0.1,
         "men": 0.55,
         "line": 0.23,
@@ -16,7 +16,7 @@
       }
     },
     "meeting": {
-      "totalKB": 11.79,
+      "totalKB": 11.8,
       "maxKB": 14.7,
       "parts": {
         "views.men": 9.84,
