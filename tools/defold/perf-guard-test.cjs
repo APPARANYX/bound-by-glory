@@ -84,6 +84,8 @@ const DEFAULT_ON = [
 const OPTIONS = [
   'aa',
   'coneSkip',
+  // #1116: ?dustLag=1, diagnostics only (off by default): the GPU dust a tick behind, for paused parity with ?dustGpu=0.
+  'dustLag',
   'foleyAudio', // #1108: where a native build fetches the foley clips (checks only)
   'foleyFalloff', // #1108: =linear restores the first foley falloff
   'keptMs',
