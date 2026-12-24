@@ -278,6 +278,8 @@ local function reset(self, options)
     if not s.flag("medicSteps", true) then opts.scenery.medicSteps = "0" end
     -- Tanks in the battle (?armor=1 to 3 a side, or the battle menu's TANKS): none unless asked for.
     opts.armor = s.armor > 0 and s.armor or nil
+    -- ?satchel=0: the infantry carry no satchel charges against them.
+    if not s.flag("satchel", true) then opts.satchel = false end
     opts = json.encode(opts)
     if braid_sim then braid_sim.start(js, opts)
     elseif html5 then

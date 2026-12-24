@@ -59,6 +59,7 @@ const DEFAULT_ON = [
   'phoneStart',
   'potTextures',
   'quickLook',
+  'satchel',
   'sheetAhead',
   'shoreStrip',
   'sound',

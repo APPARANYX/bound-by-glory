@@ -265,6 +265,64 @@
             });
             window.__kit = { topY: +topY.toFixed(3), headY: +hd.y.toFixed(3), picked: !!(pick && pick.hit) };
           }
+          /* The satchel charge (library.js satchel): a canvas bag, on his left hip, or in his right hand with his rifle
+             slung across his back. Returns the bag, for the frame loop to take from him when he lets go. */
+          function addSatchel(soldier, weapon, how) {
+            var B = BABYLON,
+              bone = function (n) {
+                var nd = S.boneNode(soldier, n);
+                if (!nd) throw new Error('satchel: no bone ' + n);
+                nd.computeWorldMatrix(true);
+                return nd;
+              },
+              box = function (id, w, h, d, colour) {
+                var b = B.MeshBuilder.CreateBox('satchel-' + id, { width: w, height: h, depth: d }, scene),
+                  m = new B.StandardMaterial('satchel-' + id, scene);
+                m.diffuseColor = new B.Color3(colour[0], colour[1], colour[2]);
+                m.specularColor = new B.Color3(0.05, 0.05, 0.05);
+                b.material = m;
+                return b;
+              };
+            soldier.root.computeWorldMatrix(true);
+            var cloth = FACTION === 'ge' ? [0.2, 0.21, 0.17] : [0.33, 0.28, 0.17],
+              dark = cloth.map(function (v) {
+                return v * 0.55;
+              }),
+              bag = box('bag', 0.16, 0.3, 0.38, cloth);
+            [-0.09, 0.09].forEach(function (z, k) {
+              var strap = box('strap' + k, 0.17, 0.31, 0.035, dark);
+              strap.parent = bag;
+              strap.position.z = z;
+            });
+            if (how.hip) {
+              var hips = bone('hips'),
+                hp = hips.getAbsolutePosition();
+              bag.position.set(hp.x - 0.27, hp.y - 0.06, hp.z - 0.04);
+              bag.setParent(hips);
+              return bag;
+            }
+            var hand = bone('righthand'),
+              hd = hand.getAbsolutePosition();
+            bag.position.set(hd.x, hd.y - 0.16, hd.z);
+            bag.setParent(hand);
+            if (weapon && weapon.mesh) {
+              var spine = bone('spine2'),
+                sp = spine.getAbsolutePosition(),
+                sling = new B.TransformNode('sling', scene);
+              weapon.mesh.computeWorldMatrix(true);
+              var bb = weapon.mesh.getHierarchyBoundingVectors(),
+                mid = bb.min.add(bb.max).scale(0.5);
+              // His rifle turned about its own middle: muzzle up over his left shoulder, flat on his back.
+              sling.position.copyFrom(mid);
+              weapon.mesh.setParent(sling);
+              sling.rotationQuaternion = B.Quaternion.RotationAxis(B.Axis.Z, 0.7).multiply(
+                B.Quaternion.RotationAxis(B.Axis.X, -Math.PI / 2)
+              );
+              sling.position.set(sp.x, sp.y - 0.05, sp.z - 0.24);
+              sling.setParent(spine);
+            }
+            return bag;
+          }
           // His role's model and loadout (library.js roles; the rifleman by default).
           var ROLE = q.get('role') || 'rifleman',
             roleSpec = LIB.roles[ROLE];
@@ -276,6 +334,7 @@
           // roleSpec.keys: the clip this role plays for this library clip (the medic's pistol poses).
           var KEY = (roleSpec.keys && roleSpec.keys[name]) || spec.key;
           if (roleSpec.kit === 'medic' && !q.get('noKit')) addMedicKit(soldier, weapon);
+          var satchel = spec.satchel ? addSatchel(soldier, weapon, spec.satchel) : null;
           // holster (library.js: his care poses): both hands are busy, so his sidearm is holstered, not drawn.
           if (spec.holster && weapon && weapon.mesh) weapon.mesh.setEnabled(false);
           var modelFile = soldier._fbx.lib.file,
@@ -395,6 +454,7 @@
               /* The clip itself on his lower layer at this frame's phase, nothing blended over it. */
               setDirect(k);
             } else step();
+            if (satchel && spec.satchel.release) satchel.setEnabled((k + 1) / N <= spec.satchel.release);
             var p = root.position,
               ox = follow ? Math.round(hipsAt[k][0] * 100) / 100 : 0,
               oz = follow ? Math.round(hipsAt[k][1] * 100) / 100 : 0;

@@ -336,6 +336,105 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
 }
 
 {
+  // Satchel charges: a rifleman near an enemy tank goes for it, throws, the bag rides on the deck and finishes it.
+  const set = (more, to) => {
+    const b = field(null, more),
+      [us, ge] = b.armor.tanks,
+      [x, z] = OPEN;
+    still(us);
+    still(ge);
+    b.armor.place(us, 300, 460, PI);
+    b.armor.place(ge, x, z, PI / 2);
+    const men = of(b, 0),
+      man = men.find(m => m.satchels) || men.find(m => m.role === 0);
+    put(b, man, x - (to || 28), z, 'stand');
+    return { b, us, ge, man, bags: () => b.grenades.filter(g => g.kind === 'satchel') };
+  };
+  let { b, ge, man, bags } = set();
+  const had = b.rt.f.grenades[man.idx];
+  assert.deepEqual([...new Set(b.bodyList(null, true).map(m => m.satchels || 0))].sort(), [0, 1]);
+  for (const side of [0, 1]) assert.equal(of(b, side).filter(m => m.satchels).length, 2, 'two a squad');
+  let thrown = null,
+    wind = 0,
+    ran = false;
+  for (let i = 0; i < 250 && !ge.wreck; i++) {
+    b.step();
+    ran = ran || man.satchelRun;
+    if (man.toss && !man.toss.gone) wind++;
+    const [g] = bags();
+    if (g && !thrown) thrown = { at: b.time, stood: Math.hypot(man.x - ge.x, man.z - ge.z), g };
+    if (g && g.on) {
+      assert.equal(g.on, ge);
+      ge.x += 0.1; // it drives on: the bag goes with it
+      const was = g.x;
+      b.armor.place(ge, ge.x, ge.z, ge.heading);
+      b.step();
+      if (bags().length) near(g.x - was, 0.1, 1e-6, 'it rides along');
+    }
+  }
+  assert.ok(ran && thrown, 'he ran in and threw it');
+  assert.ok(thrown.stood < 15, 'from close by: ' + thrown.stood);
+  near(wind, 13, 1, 'the wind-up, ticks');
+  assert.equal(man.satchels, 0);
+  assert.ok(ge.wreck && thrown.g.on === ge, 'on its deck it burns');
+  near(b.time - thrown.at, 5, 0.25, 'the fuse');
+  assert.deepEqual(b.armor.stats.satchels, { thrown: 1, on: 1, lost: 1 });
+  assert.ok(man.alive && Math.hypot(man.x - thrown.g.tx, man.z - thrown.g.tz) > 8, 'he got away from it');
+  assert.equal(b.rt.f.grenades[man.idx], had, 'not one of his grenades');
+
+  // ?satchel=0: nobody carries one or goes. The same with none left.
+  ({ b, ge, man } = set({ satchel: false }));
+  assert.ok(!b.bodyList(null, true).some(m => m.satchels) && !b.rt.adapter.satchelFor);
+  ({ b, ge, man } = set());
+  assert.ok(b.rt.adapter.satchelFor(man.id));
+  man.satchels = 0;
+  assert.equal(b.rt.adapter.satchelFor(man.id), null);
+  // Not for a tank of his own, a wreck, or one that another is already seeing to.
+  ({ b, ge, man } = set());
+  ge.wreck = true;
+  assert.equal(b.rt.adapter.satchelFor(man.id), null);
+  ge.wreck = false;
+  b.grenades.push({ kind: 'satchel', x: ge.x, z: ge.z });
+  assert.equal(b.rt.adapter.satchelFor(man.id), null);
+
+  // What one does, by where it lies: on the deck, against the side, and well away.
+  const blow = (kind, gap, on) => {
+    const n = { lost: 0, tracks: 0 };
+    for (let seed = 1; seed <= 40; seed++) {
+      const c = field({ us: ['M4A3 Sherman'], ge: [kind] }, { seed }),
+        k = c.armor.tanks[1];
+      still(k);
+      k.tracks = true;
+      c.armor.place(k, OPEN[0], OPEN[1], 0);
+      c.armor.satchel.charge(OPEN[0] + k.spec.half[1] + gap, OPEN[1], 0, on ? k : null);
+      if (k.wreck) n.lost++;
+      else if (!k.tracks) n.tracks++;
+    }
+    return n;
+  };
+  assert.deepEqual(blow('Panzer IV H', 0, true), { lost: 40, tracks: 0 });
+  const tiger = blow('Tiger I', 0, true),
+    side = blow('Panzer IV H', 0.8);
+  assert.ok(tiger.lost > 22 && tiger.tracks > 2 && tiger.lost + tiger.tracks === 40, JSON.stringify(tiger));
+  assert.ok(side.lost > 4 && side.lost < 22 && side.lost + side.tracks === 40, JSON.stringify(side));
+  assert.deepEqual(blow('Panzer IV H', 2), { lost: 0, tracks: 40 });
+  assert.deepEqual(blow('Panzer IV H', 4), { lost: 0, tracks: 0 });
+
+  // The played man: one to try whoever he is, where he points it; a friend beside it does not stop him.
+  ({ b, ge, man, bags } = set({}, 12));
+  const nco = of(b, 0).find(m => !m.satchels && m.role !== 4);
+  put(b, nco, OPEN[0] - 12, OPEN[1] + 3, 'stand');
+  put(b, man, 20, 20);
+  b.rt.possess(nco.idx);
+  b.step();
+  assert.equal(nco.satchels, 1);
+  b.rt.playerInput({ stance: 0, aim: PI / 2, satchelAt: { x: OPEN[0], z: OPEN[1] } });
+  for (let i = 0; i < 20 && !bags().length; i++) b.step();
+  assert.ok(bags().length === 1 && nco.satchels === 0, 'thrown on his word');
+  console.log('Satchels: run in, throw, ride the deck, five seconds; off flag; deck, side and player');
+}
+
+{
   // Whole battles, men and tanks: the same seed gives the same battle, tick for tick; nothing hears from whoever
   // watches; no man ends a tick inside a hull; and what happened is told in order, once.
   const hash = (b, read) => {

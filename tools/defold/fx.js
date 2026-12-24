@@ -1251,6 +1251,7 @@ function createFx(b, look, climate) {
       }
     }
     for (const gr of b.grenades) {
+      if (gr.kind === 'satchel') continue; // drawSatchels
       if (fps && gr.from !== fps.id && !fpsSees(gr.x, gr.z, 'prone') && !fpsNoticed(gr)) continue;
       const gp = xy(gr.x, gr.z),
         gh = gr.h || 0,
@@ -1286,6 +1287,63 @@ function createFx(b, look, climate) {
         g.fillStyle = '#332f26';
         g.beginPath();
         g.arc(gp[0], gp[1] - lift, grr, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  }
+  /* The satchel charges (world.js), over men and tanks, as one may lie on a tank's deck: the bag tumbling through
+     the air, then lying with its fuse smoking, ringed red as a grenade is. */
+  function drawSatchels() {
+    for (const gr of b.grenades) {
+      if (gr.kind !== 'satchel') continue;
+      if (fps && gr.from !== fps.id && !fpsSees(gr.x, gr.z, 'prone') && !fpsNoticed(gr)) continue;
+      const p = xy(gr.x, gr.z),
+        lift = (gr.landed ? 0 : gr.h || 0) * scale * 0.55,
+        half = Math.max(3, 0.4 * scale),
+        turn = Math.min(gr.t, gr.flight) * 5 + (gr.on ? gr.on.heading - gr.lie[2] : 0),
+        box = (x, y, l, w, from, to) => {
+          const c = Math.cos(turn),
+            s = Math.sin(turn);
+          g.beginPath();
+          [
+            [from * l, -w],
+            [to * l, -w],
+            [to * l, w],
+            [from * l, w]
+          ].forEach(([u, v], i) => g[i ? 'lineTo' : 'moveTo'](x + u * c - v * s, y + u * s + v * c));
+          g.closePath();
+          g.fill();
+        };
+      if (gr.landed) {
+        const left = Math.max(0, gr.fuse - gr.t);
+        g.strokeStyle =
+          'rgba(235,70,40,' + (0.6 + 0.35 * Math.sin(gr.t * (8 + (5 - left) * 4))).toFixed(2) + ')';
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.arc(p[0], p[1], Math.max(7, (1 + left * 0.5) * scale), 0, Math.PI * 2);
+        g.stroke();
+      }
+      g.fillStyle = 'rgba(0,0,0,0.35)';
+      box(p[0] + lift * 0.3 + half * 0.2, p[1] + half * 0.2, half, half * 0.72, -1, 1);
+      // A dark edge, so that it stands out on camouflage and grass alike.
+      g.fillStyle = '#17150f';
+      box(p[0], p[1] - lift, half * 1.18, half * 0.9, -1, 1);
+      g.fillStyle = gr.side === 0 ? '#b8a067' : '#9aa088';
+      box(p[0], p[1] - lift, half, half * 0.72, -1, 1);
+      g.fillStyle = gr.side === 0 ? '#3f3520' : '#2c3024';
+      box(p[0], p[1] - lift, half, half * 0.72, -0.55, -0.35);
+      box(p[0], p[1] - lift, half, half * 0.72, 0.35, 0.55);
+      for (let k = 0; k < 3; k++) {
+        const puff = (gr.t * 1.6 + k / 3) % 1;
+        g.fillStyle = 'rgba(225,225,215,' + (0.8 * (1 - puff)).toFixed(2) + ')';
+        g.beginPath();
+        g.arc(
+          p[0] + puff * half * 2.2,
+          p[1] - lift - half - puff * half * 2,
+          half * (0.2 + puff * 0.5),
+          0,
+          Math.PI * 2
+        );
         g.fill();
       }
     }
@@ -1369,6 +1427,7 @@ function createFx(b, look, climate) {
     objectives(labels);
     effects(tracers);
     g.layer = 's';
+    drawSatchels();
     drawSmokes();
     g.layer = 'w';
     if (b.terrain.damage) wreckage(b.terrain.damage, b.time, true, fps ? fpsSees : null);

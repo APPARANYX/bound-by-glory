@@ -40,9 +40,9 @@ function createPlayer(b) {
     FPS_AHEAD = [40, 60, 75, 90, 130, 180],
     PHONE_AHEAD = [25].concat(FPS_AHEAD), // a phone's: one nearer
     DESK_HINT =
-      'WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn · left fire · right steady · wheel bullet elevation · G grenade · C crouch · Z prone · F dress / drag · Q / E roll (prone) · P next · V exit',
+      'WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn · left fire · right steady · wheel bullet elevation · G grenade, then satchel · C crouch · Z prone · F dress / drag · Q / E roll (prone) · P next · V exit',
     PAD_HINT =
-      'Xbox: LS forward / strafe · hold L3 run · tap then hold L3 sprint · RS turn · LT steady out · LB steady in · RT fire · RB grenade (RS up / down: range) · A prone · B crouch · X dress / drag · D-pad up / down bullet elevation · Menu next · View exit · D-pad left / right roll (prone)';
+      'Xbox: LS forward / strafe · hold L3 run · tap then hold L3 sprint · RS turn · LT steady out · LB steady in · RT fire · RB grenade, then satchel (RS up / down: range) · A prone · B crouch · X dress / drag · D-pad up / down bullet elevation · Menu next · View exit · D-pad left / right roll (prone)';
   const rt = b.rt;
   let pl = null,
     ahead = 75, // metres
@@ -122,6 +122,9 @@ function createPlayer(b) {
       ads: false,
       grenade: false,
       grenadeDist: 20,
+      // The grenade readied is his satchel charge, and how far he would throw that.
+      bag: false,
+      bagDist: 9,
       fireHeld: false,
       spent: false,
       care: false,
@@ -297,7 +300,15 @@ function createPlayer(b) {
     }
     if (inp.selector) say('No fire selector on this weapon', 900);
     if (inp.grenade) {
-      if (pl.grenade) pl.grenade = false;
+      // A satchel charge, if he has one (a battle with tanks), comes after the grenade: G again, and again to put away.
+      if ((pl.grenade ? !pl.bag : !(rt.f.grenades[P.idx] > 0)) && m.satchels > 0) {
+        pl.grenade = pl.bag = true;
+        pl.fireHeld = firing;
+        say(
+          'Satchel charge ready · get within 14 m of a tank · RT / click throws · 5 second fuse · then run',
+          2600
+        );
+      } else if (pl.grenade) pl.grenade = pl.bag = false;
       else if (rt.f.grenades[P.idx] > 0) {
         pl.grenade = true;
         pl.fireHeld = firing;
@@ -369,7 +380,10 @@ function createPlayer(b) {
       };
     }
     pl.aim = pl.yaw;
-    if (pl.grenade) pl.grenadeDist = Math.max(5, Math.min(40, pl.grenadeDist + inp.rz * 18 * dt + inp.range));
+    if (pl.grenade && pl.bag)
+      pl.bagDist = Math.max(4, Math.min(14, pl.bagDist + inp.rz * 8 * dt + inp.range * 0.5));
+    else if (pl.grenade)
+      pl.grenadeDist = Math.max(5, Math.min(40, pl.grenadeDist + inp.rz * 18 * dt + inp.range));
     let aim = pl.aim;
     let rollTo = null;
     if (rolling) {
@@ -407,8 +421,13 @@ function createPlayer(b) {
     view = { aim, long: aiming, close: aimIn, grenade: null, ahead };
     if (pl.grenade) {
       const gh = aim != null ? aim : m.heading || 0;
-      view.grenade = { x: m.x + Math.sin(gh) * pl.grenadeDist, z: m.z + Math.cos(gh) * pl.grenadeDist };
-      if (firing && !pl.fireHeld) {
+      const far = pl.bag ? pl.bagDist : pl.grenadeDist;
+      view.grenade = { x: m.x + Math.sin(gh) * far, z: m.z + Math.cos(gh) * far };
+      if (firing && !pl.fireHeld && pl.bag) {
+        p.satchelAt = view.grenade;
+        pl.grenade = pl.bag = false;
+        pl.spent = true;
+      } else if (firing && !pl.fireHeld) {
         p.throwAt = view.grenade;
         pl.grenade = false;
         pl.spent = true;

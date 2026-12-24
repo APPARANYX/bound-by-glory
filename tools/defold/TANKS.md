@@ -30,8 +30,13 @@ Tests: `node tanks-test.cjs` (drawing), `node tank-battle-test.cjs` (records), `
 - A shell stops at the first thing in its way. High explosive uses the grenades' own burst, against the cover that
   stood when it went off, and then breaks it: the next shell goes through the gap. Solid shot breaks only where it hits.
 - A tank is lost cold, burning, or with its ammunition; the wreck stays, blocks and gives cover.
-- **Not there yet:** infantry have nothing that hurts a tank (rifle rounds only hit an exposed commander); the player
-  cannot order or drive one; a tank out of sight leaves no remembered ghost; the browser Lab has none. Armor, guns and
+- Two riflemen of a squad carry a satchel charge each (`?satchel=0`, `opts.satchel: false`: nobody). One within 45 m of
+  an enemy tank he can see (70 m if its turret is turned away) runs to about 9 m, off its nose and gun where he can, and
+  throws; five seconds later it goes off. On the deck it destroys any tank but one heavy in four, which is halted;
+  against the side it breaks a track and may destroy it. Fear, a grenade or a friend by the tank stops him. The played
+  man has one too (not a medic): G, G again, then fire. The rules are `armor.js` (`satchel`), `world.js` (`SATCHEL`) and
+  the soldier's own action `satchel`; the pictures are the rifleman's `satchel-*` sheets.
+- **Not there yet:** no bazooka or Panzerfaust, and rifle rounds only hit an exposed commander; the player cannot order or drive one; a tank out of sight leaves no remembered ghost; the browser Lab has none. Armor, guns and
   speeds are rounded from the real ones and not tuned.
 
 `destruction.lua` draws what shells do (high explosive, solid shot, smoke) and the three ways a tank is lost (cold,

@@ -578,7 +578,7 @@ end
 
 local tips={"CONTROLS (as the Lab)","P / Tab   Play a soldier, then the next   |   V / M   Back to the camera",
 "WASD   Walk   |   Hold Shift run   |   Tap then hold Shift sprint","Mouse   Turn (click to take it, Esc gives it back)",
-"Left   Fire   |   Right   Steady   |   Wheel   Bullet elevation","G  Grenade (mouse up / down: range)   |   C crouch   |   Z prone",
+"Left   Fire   |   Right   Steady   |   Wheel   Bullet elevation","G  Grenade, again: satchel charge (mouse up / down: range)   |   C crouch   |   Z prone",
 "F  Dress / drag   |   Q / E  Roll (prone)   |   [ ]  View reach   |   T  Aim guides","Esc  Pause   |   N  New battle   |   O  Sound   |   Arrows pan, Q / E zoom   |   Xbox pad as the Lab"}
 function update(self,dt)
     if not s.frame then return end

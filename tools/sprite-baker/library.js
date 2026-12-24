@@ -81,6 +81,33 @@
     throw: { key: 'throw', stance: 'stand', path: 'direct', mode: 'once' },
     'crouch-throw': { key: 'throwCrouch', stance: 'crouch', path: 'direct', mode: 'once' },
     'prone-throw': { key: 'throwProne', stance: 'prone', path: 'direct', mode: 'once' },
+    /* The satchel charge (Ivan 2026-12-23, the tanks): the grenade throws with a bag in his right hand until
+       release (the share of the clip gone when it leaves him) and his rifle slung on his back; and the sprint with the
+       bag at his side. The rifleman's alone (satchel: bake.html addSatchel). */
+    'satchel-throw': {
+      key: 'throw',
+      stance: 'stand',
+      path: 'direct',
+      mode: 'once',
+      only: ['rifleman'],
+      satchel: { release: 17 / 24 }
+    },
+    'satchel-crouch-throw': {
+      key: 'throwCrouch',
+      stance: 'crouch',
+      path: 'direct',
+      mode: 'once',
+      only: ['rifleman'],
+      satchel: { release: 12 / 24 }
+    },
+    'satchel-sprint': {
+      key: 'sprint0',
+      stance: 'stand',
+      path: 'direct',
+      mode: 'distance',
+      only: ['rifleman'],
+      satchel: { hip: true }
+    },
     hit: { key: 'hit', stance: 'stand', path: 'direct', mode: 'once' },
     'crouch-hit': { key: 'hitCrouch', stance: 'crouch', path: 'direct', mode: 'once' },
     'prone-hit': { key: 'hitProne', stance: 'prone', path: 'direct', mode: 'once' },

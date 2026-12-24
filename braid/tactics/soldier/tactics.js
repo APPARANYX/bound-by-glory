@@ -2206,6 +2206,35 @@
         if (c.task && c.task.roleCode === TASK.regroup) moveTo(c, c.task.x, c.task.z, 'walk');
         else moveTo(c, c.parentX, c.parentZ, 'walk');
       }
+    },
+    {
+      /* A tank near, and he has a satchel charge (the world's adapter.satchelFor, only in a battle with tanks): he
+         runs for its side or rear, as near as he can throw the bag from, and throws it. His nerve (break, panic,
+         pinned) and a grenade still take him off it. Last in the table, so that no other action's number moved. */
+      id: 'satchel',
+      min: 0.5,
+      when: function (c) {
+        var A = c.rt.adapter;
+        c._tank = A.satchelFor && c.stress < 0.8 && !c.rt.i.winded[c.i] ? A.satchelFor(c.rt.ext[c.i]) : null;
+        return !!c._tank;
+      },
+      score: function () {
+        return 1.25;
+      },
+      why: function (c) {
+        return c._tank.throwNow ? 'throw' : 'close-in';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          i = c.i,
+          t = c._tank;
+        rt.i.desiredStance[i] = 0;
+        if (t.throwNow) {
+          rt.hold(i);
+          rt.face(i, t.x, t.z);
+          rt.satchelIntents[i] = { x: t.x, z: t.z };
+        } else rt.move(i, t.goX, t.goZ, 'dash');
+      }
     }
   ];
 
@@ -2216,7 +2245,17 @@
      below them, and their own hold does not run out while they are
      eligible (MOVE_KEEP_TIER). A new task role from his squad ends any
      lease at once (7667759279). */
-  var MOVE_TIER = { grenade: 0, break: 1, panic: 1, fallback: 1, treat: 2, drag: 2, cover: 3, clear: 3 };
+  var MOVE_TIER = {
+    grenade: 0,
+    break: 1,
+    panic: 1,
+    fallback: 1,
+    treat: 2,
+    drag: 2,
+    satchel: 2,
+    cover: 3,
+    clear: 3
+  };
   var MOVE_KEEP_TIER = 1;
   for (var t = 0; t < soldier.length; t++)
     if (MOVE_TIER[soldier[t].id] != null) soldier[t].tier = MOVE_TIER[soldier[t].id];

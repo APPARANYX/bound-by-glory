@@ -199,4 +199,39 @@ let blood = 0;
   assert.equal(run('local a, b = B.states(1) return #b'), '6');
   assert.equal(run('local a, b = B.states(1) return #a'), String(f.armor.t.filter(r => r[24]).length));
 }
+
+// 5. His satchel charge (world.js): G for a grenade, G again for the charge, fire throws it, in his own pictures; the
+// bag is drawn over the tanks ('s') from his hand on. Without tanks there is none to ready.
+{
+  const play = more => {
+    const tick = start(more);
+    let n = 0;
+    return pl =>
+      tick({
+        pl: { now: ++n * 100, ...(n === 1 && { next: true, id: 'us-s2-m5' }), ...pl },
+        view: { cx: 0, cz: 0, s: 13.6, rot: 0, w: 1024, h: 1024 },
+        clean: false
+      });
+  };
+  const send = play({ armor: 3 }),
+    count = f => f.line.find(r => r[0] === 'grenade')[1];
+  for (let i = 0; i < 5; i++) send();
+  assert.match(count(send({ grenade: true })), /satchel 1$/);
+  const ready = send({ grenade: true });
+  assert.match(count(ready), /SATCHEL 1$/);
+  assert.equal(ready.pv.dist, 9);
+  const before = (ready.fx.s || []).length;
+  send({ firing: true });
+  let f,
+    thrown = 0;
+  for (let i = 0; i < 20 && !thrown; i++) {
+    f = send();
+    if (!/satchel/i.test(count(f))) thrown = i;
+  }
+  assert.ok(thrown >= 10 && thrown <= 15, 'after the wind-up: ' + thrown);
+  assert.ok(f.fx.s.length > before, 'the bag is drawn');
+  const bare = play();
+  for (let i = 0; i < 5; i++) bare();
+  for (let i = 0; i < 3; i++) assert.ok(!/satchel/i.test(count(bare({ grenade: true }))));
+}
 console.log(`Battle tanks: records match the world, rounds told once, fog and gore kept (${blood} direct)`);

@@ -1721,6 +1721,147 @@
         sound({ kind: 'impact', x: m.x, z: m.z, sx: x, sz: z, surface: surfaceAt(m.x, m.z), from: -1 });
         return false;
       }
+      /* Satchel charges (Ivan 2026-12-23), in a battle with tanks (opts.satchel false: none): two riflemen of a squad
+         carry one each. The soldier's own action (tactics/soldier 'satchel') goes for the tank; here is which tank
+         and from where (rt.adapter.satchelFor), the throw, and the burst. */
+      var SATCHEL = armor && opts.satchel !== false,
+        BAG = { damage: 200, core: 3, reach: 15 }, // to men, as GRENADE's figures
+        BAG_FUSE = 5, // s from his hand
+        BAG_THROW = 13, // m, the farthest
+        BAG_WINDUP = 1.3, // s from starting the throw to letting go (his pictures': braid/atlas.js)
+        BAG_AFTER = 0.3; // s more before he may run
+      function issueSatchels(list) {
+        var had = {};
+        list.forEach(function (b) {
+          if (b.role !== ROLE.rifleman || (had[b.squad] || 0) >= 2) return;
+          had[b.squad] = (had[b.squad] || 0) + 1;
+          b.satchels = 1;
+        });
+      }
+      if (SATCHEL) {
+        issueSatchels(bodyList(null, true));
+        rt.adapter.satchelFor = function (id) {
+          var b = bodies[id];
+          if (!b || !b.satchels || b.toss || b.downed || time < (b.satchelWait || 0)) return null;
+          var k = armor.satchel.foeFor(b);
+          if (!k) return null;
+          // One man at a time for a tank, and none while a charge is on its way or lying by it.
+          for (var j = 0; j < grenades.length; j++)
+            if (grenades[j].kind === 'satchel' && dist(grenades[j].x, grenades[j].z, k.x, k.z) < 10)
+              return null;
+          for (var o in bodies) {
+            var c = bodies[o];
+            if (c === b || c.side !== b.side || !c.alive || c.downed || c.satchelOn !== k.id) continue;
+            if (c.toss || rt.actionName[c.idx] === 'satchel') return null;
+          }
+          var last = b.satchelOn === k.id ? b.satchelGo : null,
+            aim = armor.satchel.deck(k, 0),
+            d = dist(b.x, b.z, aim.x, aim.z),
+            clear = d > 4 && d < BAG_THROW - 2 && !throughHouse(b.x, b.z, k.x, k.z),
+            go = clear ? { x: b.x, z: b.z } : armor.satchel.standFor(k, b, last);
+          if (!go) return null;
+          b.satchelOn = k.id;
+          b.satchelGo = go;
+          return { x: aim.x, z: aim.z, goX: go.x, goZ: go.z, throwNow: clear };
+        };
+      }
+      /* He starts the throw: he stands or kneels to it, and lets go BAG_WINDUP later (tossing). Not with a friend
+         lying or standing where it will go off, unless the player says so. */
+      function startToss(b, at) {
+        if (!SATCHEL || !b.satchels || b.toss) return;
+        var d = dist(b.x, b.z, at.x, at.z),
+          direct = b.idx === rt.player;
+        if (d < 3 || d > BAG_THROW + 2) return;
+        if (!direct) {
+          var near = bodyList(b.side, true);
+          for (var k = 0; k < near.length; k++)
+            if (near[k] !== b && dist(near[k].x, near[k].z, at.x, at.z) < 7) {
+              b.satchelWait = time + 1.5;
+              return;
+            }
+        }
+        b.toss = { at: time, low: b.stance !== 'stand', x: at.x, z: at.z, direct: direct, gone: false };
+      }
+      // Each tick of it: his body belongs to the throw. it: his intent this tick.
+      function tossing(b, it) {
+        var toss = b.toss;
+        if (!toss.gone && time - toss.at >= BAG_WINDUP - 1e-6) letGo(b, toss);
+        if (!b.toss) return;
+        if (toss.gone && time - toss.at >= BAG_WINDUP + BAG_AFTER) {
+          b.toss = null;
+          return;
+        }
+        it.move = false;
+        it.fire = it.throw = it.smoke = 0;
+        it.treat = it.drag = -1;
+        it.roll = null;
+        it.stance = toss.low ? 'crouch' : 'stand';
+        it.aim = Math.atan2(toss.x - b.x, toss.z - b.z);
+      }
+      function letGo(b, toss) {
+        var at = toss;
+        if (!toss.direct) {
+          var k = armor.tanks.find(function (t) {
+            return t.id === b.satchelOn;
+          });
+          at = k && armor.satchel.deck(k, 1.2);
+          // It has driven off meanwhile: he keeps the bag.
+          if (!at || k.wreck || dist(b.x, b.z, at.x, at.z) > BAG_THROW + 2) {
+            b.toss = null;
+            return;
+          }
+        }
+        toss.gone = true;
+        b.satchels--;
+        var d = dist(b.x, b.z, at.x, at.z),
+          spread = 0.3 + d * 0.05,
+          tx = clamp(at.x + rng.range(-spread, spread), 2, size - 2),
+          tz = clamp(at.z + rng.range(-spread, spread), 2, size - 2),
+          over = armor.satchel.on(tx, tz);
+        // A tank's own hull is no wall to a bag thrown on top of it.
+        var g = armor.satchel.past(over, function () {
+          return launch({ kind: 'satchel', fuse: BAG_FUSE, side: b.side, from: b.id }, b, tx, tz, 20);
+        });
+        grenades.push(g);
+        armor.stats.satchels.thrown++;
+        effects.push({ kind: 'throw', x: b.x, z: b.z, life: 0.2 });
+        sound({ kind: 'throw', x: b.x, z: b.z, side: b.side, from: b.idx });
+      }
+      // Landed: on a tank's deck it lies there and rides along with it.
+      function ride(g) {
+        if (g.on === undefined) {
+          g.on = armor.satchel.on(g.tx, g.tz);
+          if (g.on) {
+            armor.stats.satchels.on++;
+            var s = Math.sin(g.on.heading),
+              c = Math.cos(g.on.heading),
+              dx = g.tx - g.on.x,
+              dz = g.tz - g.on.z;
+            g.lie = [dx * c - dz * s, dx * s + dz * c, g.on.heading];
+          }
+        }
+        if (!g.on) return;
+        var sn = Math.sin(g.on.heading),
+          cs = Math.cos(g.on.heading);
+        g.x = g.tx = g.on.x + g.lie[0] * cs + g.lie[1] * sn;
+        g.z = g.tz = g.on.z - g.lie[0] * sn + g.lie[1] * cs;
+        g.h = 1.8;
+      }
+      function explodeSatchel(g) {
+        stats.explosions++;
+        mark({ kind: 'scorch', x: g.tx, z: g.tz, r: 2.6 });
+        rt.noise(g.tx, g.tz, g.side, 240, true);
+        if (reinforce) blastPosts(g.tx, g.tz);
+        var all = bodyList(null, true),
+          hurt = burstMen(g.tx, g.tz, g.side, BAG, all);
+        armor.stats.burstHits += hurt.hits;
+        armor.satchel.charge(g.tx, g.tz, g.side, g.on || null);
+        if (terrain.damage) {
+          var before = terrain.damage.revision;
+          terrain.impact(g.tx, g.tz, time, 'shell');
+          if (before !== terrain.damage.revision) groundChanged(g.tx, g.tz, all);
+        }
+      }
       // The generals commit their plans (intention): the pre-mission brief reads them.
       if (rt.flags.intention && Tactics.prepare) Tactics.prepare(rt);
 
@@ -3805,6 +3946,12 @@
         rt.spawn({ id: sqId, kind: K.SQUAD, side: side, role: 0, parent: tag + '-hq', x: x, z: z });
         var first = order.length;
         spawnMen(side, sqId, x, z, line.north, 100 + S.next);
+        if (SATCHEL)
+          issueSatchels(
+            order.slice(first).map(function (id) {
+              return bodies[id];
+            })
+          );
         for (var k = first; k < order.length; k++) {
           var b = bodies[order[k]],
             at = freeNear(b.x, b.z);
@@ -4244,6 +4391,7 @@
             g.h = 0;
           }
           g.landed = g.t >= g.flight;
+          if (g.kind === 'satchel' && g.landed) ride(g);
           if (g.kind === 'smoke' && g.landed && !g.popped) {
             /* A smoke grenade starts to burn as it lands: the cloud builds
              over about 6 s to 8 m across, drifts downwind and thins out
@@ -4264,7 +4412,8 @@
             effects.push({ kind: 'smokePuff', x: g.tx, z: g.tz, life: 1.2, max: 1.2 });
           }
           if (g.kind === 'smoke' ? g.t >= g.flight + 12 : g.t >= g.fuse) {
-            if (g.kind !== 'smoke') explodeGrenade(g);
+            if (g.kind === 'satchel') explodeSatchel(g);
+            else if (g.kind !== 'smoke') explodeGrenade(g);
             grenades.splice(k, 1);
           }
         }
@@ -4408,6 +4557,17 @@
             continue;
           }
           var it = rt.intent(b.idx);
+          if (SATCHEL) {
+            // Whoever is played has a charge to try, the medic aside.
+            if (b.idx === rt.player && b.satchels === undefined && b.role !== ROLE.medic) b.satchels = 1;
+            if (it.satchel) {
+              rt.satchelIntents[b.idx] = null;
+              startToss(b, it.satchel);
+            }
+            if (b.toss) tossing(b, it);
+            // For his pictures (atlas.js): he runs with it slung at his hip.
+            b.satchelRun = b.satchels > 0 && rt.actionName[b.idx] === 'satchel';
+          }
           // Who he is going to help: his move may come right up to that man.
           var careIdx = it.treat >= 0 ? it.treat : it.drag >= 0 ? it.drag : -1;
           b.careFor = careIdx >= 0 ? rt.ext[careIdx] : null;

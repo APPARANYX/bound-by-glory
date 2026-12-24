@@ -486,7 +486,8 @@ function startBattle(options) {
     }
     const v = ctl.view(),
       nades = rt.f.grenades ? rt.f.grenades[played.idx] || 0 : 0,
-      readied = !!(v && v.grenade);
+      readied = !!(v && v.grenade),
+      bagged = readied && !!(ctl.state() && ctl.state().bag);
     if (armed(played)) {
       const w = armOf(played),
         empty = played.reload > 0 || ammoOf(played) === 0;
@@ -497,9 +498,17 @@ function startBattle(options) {
     } else out.weapon = part('unarmed', readied ? 'dim' : 'on');
     out.grenade = part(
       played.role === 4 && !nades ? '' : 'gren ' + nades,
-      readied ? 'on' : 'dim',
+      readied && !bagged ? 'on' : 'dim',
       'G' + nades
     );
+    if (played.satchels > 0) {
+      const [text, cls, short] = out.grenade;
+      out.grenade = part(
+        (text ? text + ' · ' : '') + (bagged ? 'SATCHEL ' : 'satchel ') + played.satchels,
+        bagged ? 'on' : cls,
+        (short ? short + ' ' : '') + 'S' + played.satchels
+      );
+    }
     const stance = !played.alive
       ? 'dead'
       : played.downed
@@ -781,7 +790,7 @@ function startBattle(options) {
           // Where he turns to and how far he would throw (lab.js drawPlayer), whether he carries a weapon, and
           // the played medic's range edge (drawMedicRange): metres to his nearest man, 1 out of range.
           aim: pv.aim,
-          dist: st && st.grenade ? st.grenadeDist : null,
+          dist: st && st.grenade ? (st.bag ? st.bagDist : st.grenadeDist) : null,
           armed: armed(played),
           medic: m && m.protectedMedic && m.allyDist != null ? [r2(m.allyDist), m.medicOut ? 1 : 0] : null,
           kind: weapon && !played.sidearm ? weapon.kind : played.sidearm ? 'pistol' : 'rifle'

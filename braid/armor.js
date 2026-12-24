@@ -168,6 +168,12 @@
     HUNT_S = 70,
     NEW_CREW_S = 12,
     SHOWN_S = 20, // s the marks of an outcome last (kit)
+    // A satchel charge (Ivan 2026-12-23): m a man goes for a tank from, and with its turret turned from him; m from
+    // its middle he throws from; and how big it goes off, for the presentation (a 75 mm shell is 15).
+    BAG_NEAR = 45,
+    BAG_FAR = 70,
+    BAG_FROM = 9,
+    BAG_REACH = 20,
     EVENTS = 64, // the newest outcomes kept for the presentation
     DEBRIS = 40;
   // What solid shot loses in passing through, mm. Not here: it stops.
@@ -282,7 +288,8 @@
         stopped: 0,
         penetrations: 0,
         commanders: 0,
-        lost: { us: 0, ge: 0 }
+        lost: { us: 0, ge: 0 },
+        satchels: { thrown: 0, on: 0, lost: 0 }
       };
     let round = 0,
       serial = 0,
@@ -1418,6 +1425,103 @@
       return best.t;
     }
 
+    // ---- satchel charges (world.js throws them): which tank a man goes for, from where, and what one does to it
+    /* The nearest enemy tank he can see and might get to: within 45 m, or 70 if its turret is turned from him. */
+    function foeFor(m) {
+      let best = null,
+        bd = BAG_FAR;
+      for (const k of tanks) {
+        if (k.wreck || k.side === m.side) continue;
+        const d = hypot(m.x - k.x, m.z - k.z);
+        if (d >= bd) continue;
+        if (d > BAG_NEAR && Math.abs(wrap(Math.atan2(m.x - k.x, m.z - k.z) - k.turret)) < 1) continue;
+        if (!shows(m, k)) continue;
+        bd = d;
+        best = k;
+      }
+      return best;
+    }
+    // Metres from (x, z) to its hull, 0 on it.
+    function gapTo(k, x, z) {
+      const c = middle(k, k.x, k.z, k.heading),
+        s = Math.sin(k.heading),
+        o = Math.cos(k.heading),
+        f = (x - c[0]) * s + (z - c[1]) * o,
+        r = (x - c[0]) * o - (z - c[1]) * s;
+      return hypot(Math.max(0, Math.abs(f) - k.spec.half[0]), Math.max(0, Math.abs(r) - k.spec.half[1]));
+    }
+    /* Where he throws from: on open ground round it with a clear throw, the nearest, but rather not before its nose or
+       its gun. `last`: where he was going, kept while it is about as good. Null: nowhere. */
+    function standFor(k, m, last) {
+      const c = middle(k, k.x, k.z, k.heading);
+      let best = null,
+        cost = Infinity;
+      for (let j = 0; j < 16; j++) {
+        const a = (j * PI) / 8,
+          x = c[0] + Math.sin(a) * BAG_FROM,
+          z = c[1] + Math.cos(a) * BAG_FROM;
+        if (!T.free(x, z, 0.5) || w.throughHouse(x, z, k.x, k.z)) continue;
+        if (!without(k, () => T.los(x, z, k.x, k.z, 1.6, HEIGHT))) continue;
+        let q = hypot(m.x - x, m.z - z);
+        if (Math.abs(wrap(a - k.heading)) < 0.9) q += 12;
+        if (Math.abs(wrap(a - k.turret)) < 0.7) q += 10;
+        if (last && hypot(last.x - x, last.z - z) < 4) q -= 3;
+        if (q < cost) {
+          cost = q;
+          best = { x, z };
+        }
+      }
+      return best;
+    }
+    // The tank under (x, z), a wreck too, or null; and what `ask` answers with that one's hull out of the way.
+    const on = (x, z) => tanks.find(k => gapTo(k, x, z) === 0) || null,
+      past = (k, ask) => (k ? without(k, ask) : ask());
+    // Its engine deck, `ahead` seconds from now.
+    function deck(k, ahead) {
+      const p = at(k, 0, -k.spec.half[0] * 0.35 - k.spec.aft, k.heading),
+        run = k.v * (ahead || 0);
+      return { x: p[0] + Math.sin(k.heading) * run, z: p[1] + Math.cos(k.heading) * run };
+    }
+    /* A charge goes off at (x, z), lying on `bearer` (a tank) or on the ground. On the deck it finishes any tank but, one
+       time in four, a heavy one, which is holed and halted; against the side it takes a track off and may do more. */
+    function charge(x, z, side, bearer) {
+      emit({
+        kind: 'shell',
+        x,
+        z,
+        ammo: 'he',
+        heading: bearer ? bearer.heading : 0,
+        on: bearer ? 'armor' : 'ground',
+        reach: BAG_REACH
+      });
+      for (const k of tanks) {
+        if (k.wreck) continue;
+        const gap = k === bearer ? 0 : gapTo(k, x, z),
+          roll = rng.next();
+        if (gap >= 3) continue;
+        const kill =
+          k === bearer
+            ? k.spec.cls === 'heavy'
+              ? 0.75
+              : 1
+            : gap < 1.2
+              ? k.spec.cls === 'light'
+                ? 0.6
+                : 0.3
+              : 0;
+        k.firedOnAt = time;
+        k.strikes++;
+        if (roll < kill) {
+          if (k.side !== side) stats.satchels.lost++;
+          lose(k, k.heading);
+        } else {
+          k.tracks = false;
+          if (k === bearer) k.holed++;
+          k.shaken = time + 12;
+        }
+      }
+    }
+
     // ---- to begin with: on open ground behind its own start line
     roster(w.option).forEach((names, side) =>
       names.forEach((name, j) => {
@@ -1529,7 +1633,8 @@
       launch(k, ammo, m, heading, (end - BORE) / Math.max(1, range - k.spec.muzzle));
     }
 
-    return { tanks, shells, events, debris, stats, step, part, shows, round: round_, place, send };
+    const satchel = { foeFor, standFor, deck, on, past, charge };
+    return { tanks, shells, events, debris, stats, step, part, shows, round: round_, place, send, satchel };
   }
 
   return { create, KINDS, ORDER, roster, sweptTracks, strikeBox, SHOWN_S };
