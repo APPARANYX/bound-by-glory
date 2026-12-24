@@ -93,7 +93,8 @@ const VIEW = {
   turnBeam: true,
   grenadeArt: true,
   gore: true,
-  airGpu: true // live.script fx_view: the chimneys' smoke is drawn by the game from the battle time (#1104)
+  airGpu: true, // live.script fx_view: the chimneys' smoke is drawn by the game from the battle time (#1104)
+  dustGpu: true // and the desert's dust (fx/dust.vp)
 };
 
 // Frames of a played man walking, for a request (keys merged over the game's own).

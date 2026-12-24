@@ -856,6 +856,7 @@
       if (dangerN === features.length) return dangerCache;
       var out = [];
       features.forEach(function (f) {
+        if (f.kind === 'nest') return; // a gun's sandbags
         if (f.type === 'cwall' || f.type === 'hedgerow') {
           [-1, 1].forEach(function (e) {
             var p = fromLocal(f, e * (f.hw + 1.8), 0);

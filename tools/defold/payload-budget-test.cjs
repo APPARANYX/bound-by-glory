@@ -58,7 +58,8 @@ const VIEW = {
   turnBeam: true,
   grenadeArt: true,
   gore: true,
-  airGpu: true // #1104: the game asks for its chimneys' smoke on the GPU (live.script fx_view)
+  airGpu: true, // #1104: the game asks for its chimneys' smoke on the GPU (live.script fx_view)
+  dustGpu: true // and the desert's dust (fx/dust.vp)
 };
 const atlases = {},
   sheets = [];

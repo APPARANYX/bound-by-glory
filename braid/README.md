@@ -131,7 +131,7 @@ Decision code (`braid.js` + `tactics.js`) is about 2.4k lines including comments
 
 `node braid/claim-index-check.cjs [scenario,... [seed,... [seconds]]]` plays each battle with and without `claimIndex` in step and fails on the first tick they differ.
 
-`node braid/armor-check.cjs` tries the rules of the battle's tanks (`armor.js`, `createBattle({ armor: 1 })`, none by default): shells and the breaches they make, armor, smoke, tracks, the commander, the infantry's satchel charges and rifle grenades, and that the same seed gives the same battle.
+`node braid/armor-check.cjs` tries the rules of the battle's tanks (`armor.js`, `createBattle({ armor: 1 })`, none by default): shells and the breaches they make, armor, smoke, tracks, the commander, the infantry's satchel charges and rifle grenades, and that the same seed gives the same battle. `node braid/nests-check.cjs` tries the machine guns in their nests (`nests.js`, on the hedgerow map with tanks): who mans one, hand-over, capture, ammunition and damage.
 
 ## Adapter contract
 

@@ -51,7 +51,10 @@ run(`math.atan2 = math.atan2 or math.atan
     end
     return table.concat(out, "\\n")
   end`);
-const take = a => run(`B.take(${a ? `{t = ${literal(a.t)}, e = ${literal(a.e || [])}}` : 'nil'})`);
+const take = a =>
+  run(
+    `B.take(${a ? `{t = ${literal(a.t)}, e = ${literal(a.e || [])}, n = ${literal(a.n || null)}}` : 'nil'})`
+  );
 
 // 1. Without tanks there is nothing of them in a frame.
 {
@@ -390,5 +393,54 @@ let blood = 0;
   const not = play({ armor: 3, rifleGrenades: false });
   for (let i = 0; i < 5; i++) not();
   for (let i = 0; i < 4; i++) assert.ok(!/rifle/i.test(count(not({ grenade: true }))));
+}
+
+// 7. The machine guns' nests (braid/nests.js): told as they stand, none with ?nests=0; F by one and he has it, a step
+// away and he has his own again.
+{
+  const send = start({ armor: 2, scenario: 'bocage', seed: 2 }),
+    world = createBattle(options({ armor: 2, scenario: 'bocage', seed: 2 }));
+  for (let i = 0; i < 3; i++) {
+    world.step();
+    take(send().armor);
+  }
+  assert.deepEqual(
+    run(`local out = {} for _, n in ipairs(B.nests(1)) do
+      out[#out + 1] = string.format("%s|%.2f|%.2f|%.2f|%d|%.2f|%s", n.id, n.x, n.z, n.a, n.side, n.heading, tostring(n.wreck))
+      end return table.concat(out, "\\n")`).split('\n'),
+    world.nests.guns.map(g =>
+      [g.id, ...[g.x, g.z, g.a].map(v => v.toFixed(2)), g.side, g.heading.toFixed(2), 'false'].join('|')
+    )
+  );
+  assert.equal(start({ armor: 2, scenario: 'bocage', nests: false })().armor.n, undefined);
+  take(null);
+  assert.equal(run('return tostring(B.nests(1))'), 'nil');
+
+  const ctx = { BraidRunGesture: require('../../braid/run-gesture.js'), Math };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'player.js'), 'utf8'), ctx);
+  const controls = ctx.createPlayer(world),
+    m = world.bodies['us-s0-m1'],
+    g = world.nests.guns[7],
+    own = m.weapon;
+  let now = 0;
+  const go = (n, pl) => {
+    for (let i = 0; i < n; i++) {
+      controls.step({ now: (now += 100), ...pl }, world.dt);
+      world.step();
+      pl = pl && { ...pl, next: false, care: false };
+    }
+  };
+  go(1, { next: true, id: m.id });
+  [m.x, m.z] = [g.x - Math.sin(g.a) * 2.4, g.z - Math.cos(g.a) * 2.4];
+  [world.rt.f.x[m.idx], world.rt.f.z[m.idx]] = [m.x, m.z];
+  go(1);
+  assert.match(controls.toast().text, /man the machine gun/);
+  go(20, { care: true });
+  assert.equal(g.men.gunner, m.id);
+  assert.equal(m.weapon.label, 'Browning M1919A4');
+  go(10, { firing: true });
+  assert.ok(g.shots >= 5, 'it fires: ' + g.shots);
+  go(2, { mz: -1 });
+  assert.ok(!m.gun && m.weapon === own && !g.men.gunner, 'and he has left it');
 }
 console.log(`Battle tanks: records match the world, rounds told once, fog and gore kept (${blood} direct)`);

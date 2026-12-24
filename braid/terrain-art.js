@@ -105,6 +105,33 @@
     }
   }
 
+  /* A sunken lane's pieces (landscapes.js bocage: roads[0].lanes), from Astra's kit (2026-12-24): one 1536 by 1024 sheet, for each piece
+     the lane and its cut slopes above, the hedges on its banks below. The lane is ground; a hedge is
+     painted only where its bank stands. Read only by a map that has them. */
+  var LANE = { straight: 0, bend: 1, gate: 2 },
+    laneSheet = null,
+    laneRequest = null;
+  function laneArt() {
+    if (!laneRequest && atlas && typeof Image !== 'undefined') {
+      laneRequest = new Image();
+      laneRequest.onload = function () {
+        if (laneRequest.naturalWidth === 1536)
+          laneSheet = climate ? climate.foliage(laneRequest, false) : laneRequest;
+      };
+      laneRequest.src = 'sprites/terrain/normandy-lanes.webp?v=1';
+    }
+    return laneSheet;
+  }
+  function lanePiece(g, xy, scale, p, hedge) {
+    var c = xy(p.x, p.z),
+      s = p.size * scale;
+    g.save();
+    g.translate(c[0], c[1]);
+    g.rotate((p.turn * Math.PI) / 2);
+    g.drawImage(laneSheet, LANE[p.art] * 512, hedge ? 512 : 0, 512, 512, -s / 2, -s / 2, s, s);
+    g.restore();
+  }
+
   // Source rectangles inset from the gutters of the 1254 px village sheet.
   var villageFrames = {
     clay: [277, 24, 332, 367],
@@ -1283,6 +1310,8 @@
       var b = f._artB || (f._artB = bounds(f));
       return !(b.x1 < region.x0 || b.x0 > region.x1 || b.z1 < region.z0 || b.z0 > region.z1);
     }
+    var lanes = roads[0] && roads[0].lanes;
+    if (lanes) laneArt();
     if (GROUND) paintGround();
     function paintGround() {
       g.fillStyle = '#555d3c';
@@ -1444,6 +1473,13 @@
           oval(pp[0] + jx, pp[1], wpx * 0.18, wpx * 0.1, 'rgba(70,62,45,.35)', rot);
         }
       });
+      if (lanes && laneSheet)
+        for (const p of lanes)
+          if (
+            Math.abs(p.x - (region.x0 + region.x1) / 2) < (region.x1 - region.x0 + p.size) / 2 &&
+            Math.abs(p.z - (region.z0 + region.z1) / 2) < (region.z1 - region.z0 + p.size) / 2
+          )
+            lanePiece(g, xy, scale, p, false);
     }
     /* Oriented rectangles are drawn in their own frame so the picture is
            exactly the collision footprint: concrete, hedgerow, walls, sills. */
@@ -1523,6 +1559,24 @@
       for (var k = 1; k < h.length; k++) g.lineTo(h[k][0], h[k][1]);
       g.closePath();
     }
+    // The rectangle, `along` and `across` metres larger each way.
+    function rectPath(f, along, across) {
+      var q = xy(f.x, f.z),
+        c = Math.cos(f.a || 0),
+        s = Math.sin(f.a || 0),
+        hw = (f.hw + along) * scale,
+        hd = (f.hd + across) * scale;
+      g.beginPath();
+      [
+        [-hw, -hd],
+        [hw, -hd],
+        [hw, hd],
+        [-hw, hd]
+      ].forEach(function (p, i) {
+        g[i ? 'lineTo' : 'moveTo'](q[0] + p[0] * c + p[1] * s, q[1] - p[0] * s + p[1] * c);
+      });
+      g.closePath();
+    }
     function rectFrame(f, shadow, body) {
       var q = xy(f.x, f.z),
         hw = f.hw * scale,
@@ -1534,6 +1588,15 @@
       g.restore();
     }
     function drawHedge(f, shadow) {
+      if (f.lane != null && laneSheet && !shadow) {
+        // Its piece of the lane's own hedge: as long as the bank, and as wide as the picture has it.
+        g.save();
+        rectPath(f, 0.6, 2.6);
+        g.clip();
+        lanePiece(g, xy, scale, roads[0].lanes[f.lane], true);
+        g.restore();
+        return;
+      }
       var center = xy(f.x, f.z),
         count = Math.max(1, Math.ceil(f.hw / (0.72 * f.hd))),
         step = (2 * f.hw) / count,
@@ -1987,7 +2050,8 @@
     for (const item of roundProps) roundShadow(item);
     for (var m0 = 0; m0 < features.length; m0++) {
       var fs = features[m0];
-      if (fs.type === 'breach' || fs.hw == null || fs.type === 'floor' || !overlaps(fs)) continue;
+      if (fs.type === 'breach' || fs.hw == null || fs.type === 'floor' || fs.kind === 'nest' || !overlaps(fs))
+        continue;
       if (atlas && fs.type === 'hedgerow' && fs.hd > 0) {
         reseed(m0 * 7919 + 13);
         drawHedge(fs, true);
@@ -2008,6 +2072,7 @@
         fm.hw == null ||
         fm.type === 'floor' ||
         fm.type === 'building' ||
+        fm.kind === 'nest' || // drawn by the game, with its gun (nests.js)
         !overlaps(fm)
       )
         continue;

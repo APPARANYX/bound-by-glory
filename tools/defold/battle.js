@@ -160,6 +160,19 @@ function startBattle(options) {
   }
   /* What the game draws and plays of them: each tank as it stands (tank_battle.lua's order; the last field 0 if he
      only hears it), what their rounds did since the last tick (each once, with whether he sees where). */
+  /* The machine guns in their nests (braid/nests.js; nests.lua's order): the nest is part of the map, but which way its
+     gun points and whether it is wrecked he knows only as he last saw it. */
+  let nestsKnown = null;
+  function nestsSeen(m) {
+    if (!b.nests) return null;
+    const who = m ? m.id : null;
+    if (!nestsKnown || nestsKnown.who !== who) nestsKnown = { who, at: new Map() };
+    return b.nests.guns.map(g => {
+      if (!m || Math.hypot(g.x - m.x, g.z - m.z) < NEAR_ALL || sees(m, g.x, g.z, 'crouch'))
+        nestsKnown.at.set(g, [r2(g.heading), g.wreck ? 1 : 0]);
+      return [g.id, r2(g.x), r2(g.z), r2(g.a), g.side, ...(nestsKnown.at.get(g) || [r2(g.a), 0])];
+    });
+  }
   let armorTold = 0;
   function armorFrame(m) {
     const r3 = v => Math.round(v * 1000) / 1000,
@@ -193,11 +206,13 @@ function startBattle(options) {
           !m || knowsTank(m, k) ? 1 : 0
         ])
       },
+      guns = nestsSeen(m),
       fresh = A.events.filter(e => e.n > armorTold && e.kind === 'shell');
     if (m) {
       const lost = tankGhosts(m);
       if (lost.length) out.g = lost;
     }
+    if (guns) out.n = guns;
     if (A.events.length) armorTold = A.events[A.events.length - 1].n;
     if (fresh.length)
       out.e = fresh.map(e => [
@@ -552,6 +567,7 @@ function startBattle(options) {
     'M1 Garand': 'Garand',
     'Thompson M1A1': 'Thompson',
     'Browning M1919A6': 'M1919',
+    'Browning M1919A4': 'M1919A4',
     'M1 Carbine': 'Carbine',
     'Karabiner 98k': 'Kar98k',
     'Walther P38': 'P38',

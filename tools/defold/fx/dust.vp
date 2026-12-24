@@ -1,0 +1,36 @@
+#version 140
+
+/* climate.js air's desert dust (fx.lua dust_mesh; ?dustGpu=0: fx.js draws it into the 'x' layer instead), placed from
+   the battle time every frame as the Lab draws it: cell i, j's puff, r1 = random(931 i + j) and r2 = random(931 i + j
+   + 15) (climate.js random, worked out in fx.lua), is u = (r1 + 0.135 t) mod 1 through its drift, its centre at
+   32 i + 24 u, 16 j + 16 r2 + 1.6 u, at 0.26 sin(pi u). It fills what the game drew for air's gradient square before
+   (fx.js fillPoly): a fan from its centre out to a square 5.657 m from it each way (the gradient's 8 m radius at its
+   corners), clear past it (fx/dust.fp). Only the cells air draws for the tick's view (u_cells: lo, hi, jlo, jhi,
+   fx.js dustCells) are drawn. In the mesh's own space (the view's units: U a metre, 512 the map's middle).
+   u_dust: (0.135 t) mod 1, U, 1 to draw (0: none, or zoomed out past the Lab's air), 0. */
+in highp vec4 position; // (not drawn by: the mesh's required stream, about the cell's puff, fx.lua)
+in highp vec4 dust;     // the cell i, j, its r1, r2
+in highp vec2 corner;   // -1 or 1 each way
+
+out highp vec2 var_at;      // where in the fan: the square's edge at 1
+out mediump float var_alpha;
+
+uniform vs_uniforms
+{
+    highp mat4 view_proj;
+    highp mat4 world;
+    highp vec4 u_dust;
+    highp vec4 u_cells;
+};
+
+void main()
+{
+    highp float u = fract(dust.z + u_dust.x);
+    highp vec2 c = vec2(dust.x * 32.0 + 24.0 * u, dust.y * 16.0 + dust.w * 16.0 + 1.6 * u);
+    highp vec2 m = c + corner * 5.6568;
+    var_at = corner;
+    var_alpha = 0.26 * sin(3.14159265 * u);
+    bool shown = u_dust.z > 0.5 && dust.x > u_cells.x - 0.5 && dust.x < u_cells.y + 0.5 &&
+        dust.y > u_cells.z - 0.5 && dust.y < u_cells.w + 0.5;
+    gl_Position = shown ? view_proj * (world * vec4(m * u_dust.y - 512.0, 0.0, 1.0)) : vec4(2.0, 2.0, 2.0, 1.0);
+}

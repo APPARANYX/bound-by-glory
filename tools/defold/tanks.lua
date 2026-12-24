@@ -24,7 +24,7 @@ local pool, pooled = {hits = {}}, {} -- the battle's shells gone off (destructio
 -- Over the living men (actors.lua: to .13), under their muzzle flashes (.15) and the tops.
 local Z0, Z_ROOM, Z_MOST = .131, .016, .0016
 local Z_HOLE, Z_BURST = .0705, .1475 -- a shell's hole under the men, its burst over the tanks
-local ORDER = {left = 1, right = 1, hull = 2, barrel = 2.5, turret = 3, hatch = 4, pool = 5, crew = 6, roof = 7, flash = 8, blast = 9, smoke = 8.5, port = .4, starboard = .5, left_dust = .6, right_dust = .7}
+local ORDER = {prongs = .9, left = 1, right = 1, hull = 2, barrel = 2.5, turret = 3, hatch = 4, pool = 5, crew = 6, roof = 7, flash = 8, blast = 9, smoke = 8.5, port = .4, starboard = .5, left_dust = .6, right_dust = .7}
 local BLAST_M = {light = .9, medium = 1.5, heavy = 2.1} -- a main gun's flash scale in metres
 -- Its recoil: metres the barrel runs back into the turret, and metres the shot rocks the tank back on its tracks;
 -- s to get there, and s until each is home again.
@@ -143,6 +143,7 @@ function M.layout(t, state, hull, turret, pose, roofed, blast)
         local turns = (state[side] or 0) * t.metre / t.pitch
         about(side, t.name .. " " .. side, math.min(7, math.floor((turns % 1) * 8)), x, y, q.centre, q.size, hull)
     end
+    if t.prongs and M.prongs then about("prongs", t.name .. " prongs", 0, 0, 0, t.prongs.centre, t.prongs.size, hull) end
     about("hull", t.name .. " hull", 0, 0, 0, t.hull.centre, t.hull.size, hull)
     -- The barrel slides back under the turret's front.
     local bx, by = rotate(0, -back(fired, HOME.recoil) * RECOIL[t.class] * t.metre, turret)
@@ -169,6 +170,17 @@ function M.layout(t, state, hull, turret, pose, roofed, blast)
     end
     if blast then discharge(out, t, state, blast) end
     return out
+end
+
+-- Its prongs once it is lost: torn off by the blast, they lie before its bow, a step off and askew.
+local function shed(out, t, state, now)
+    if not (t.prongs and M.prongs) then return end
+    local u = math.min(1, math.max(0, now - (state.destroyedAt or now)) / .45)
+    u = u * (2 - u)
+    local hull, side = -state.heading, state.throwSide or 1
+    local x, y = rotate(t.prongs.centre[1] - side * 45 * u, t.prongs.centre[2] + 60 * u, hull)
+    out[#out + 1] = {part = "prongs", anim = t.name .. " prongs", frame = 0, x = x / t.metre, y = y / t.metre,
+        angle = hull + side * .55 * u, w = t.prongs.size[1] / t.metre, h = t.prongs.size[2] / t.metre}
 end
 
 local function atlas_of(side)
@@ -239,12 +251,14 @@ function M.reset()
     last = nil
 end
 
+function M.factory() return factory_url end
+
 -- What a commander's state is now (checks).
 function M.crew(id) return shown[id] and shown[id].crew end
 
 local WHITE, CHAR = vmath and vmath.vector4(1, 1, 1, 1), vmath and vmath.vector4(.36, .33, .31, 1)
 local INK = vmath and vmath.vector4(8 / 255, 13 / 255, 8 / 255, .4)
-local SHADOW = {left = true, right = true, hull = true, turret = true, barrel = true}
+local SHADOW = {prongs = true, left = true, right = true, hull = true, turret = true, barrel = true}
 
 -- list: the tanks' states at battle time `now` (s). Time run back (another battle, a replay's jump) starts every
 -- commander anew.
@@ -286,6 +300,7 @@ function M.draw(list, now, hits)
             local used = {}
             destruction.step(e, state, now)
             local parts = state.wreck and {} or M.layout(t, state, hull, turret, crew.pose(e.crew), roofed, e.shot)
+            if state.wreck then shed(parts, t, state, now) end
             destruction.draw(parts, e, state, t, data.destruction.mounts[t.name], now)
             for _, q in ipairs(parts) do
                 local x, y = x0 + q.x * s.ppm, y0 + q.y * s.ppm
@@ -343,5 +358,10 @@ function M.stats()
     return n, bytes
 end
 
+-- What nests.lua draws with.
+M.kit = {atlas_of = atlas_of, sprite_go = sprite_go, show = show, place = place, CHAR = CHAR, INK = INK,
+    nests = function() return data.nests end}
+
 M.gore = true
+M.prongs = true -- ?prongs=0
 return M

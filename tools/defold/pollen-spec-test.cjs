@@ -210,7 +210,8 @@ const VIEW = {
   turnBeam: true,
   grenadeArt: true,
   gore: true,
-  airGpu: true
+  airGpu: true,
+  dustGpu: true
 };
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
 function bundleJ(scenery, season) {

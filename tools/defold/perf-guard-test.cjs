@@ -29,6 +29,8 @@ const DEFAULT_ON = [
   'coneSkip',
   'cropMove',
   'downBlank',
+  // The desert's dust drawn by the game from the battle time (fx/dust.vp); ?dustGpu=0 in the 'x' layer as before.
+  'dustGpu',
   'earsOnHim',
   'elevDial',
   'fieldDust',
@@ -60,11 +62,13 @@ const DEFAULT_ON = [
   'labelsUnder',
   'medicEdge',
   'medicSteps',
+  'nests',
   'overviewUnder',
   'padHidesTouch',
   'paintWorker',
   'phoneStart',
   'potTextures',
+  'prongs',
   'quickLook',
   'rifleGrenades',
   'roofGun',
@@ -77,6 +81,7 @@ const DEFAULT_ON = [
   'soundFilter',
   'soundLimit',
   'squadIcons',
+  'sunkenLanes',
   'tankAngles',
   'tankFallback',
   'tankGhosts',
@@ -98,6 +103,8 @@ const OPTIONS = [
   'aa',
   'armor',
   'coneSkip',
+  // #1116: ?dustLag=1, diagnostics only (off by default): the GPU dust a tick behind, for paused parity with ?dustGpu=0.
+  'dustLag',
   'foleyAudio', // #1108: where a native build fetches the foley clips (checks only)
   'foleyFalloff', // #1108: =linear restores the first foley falloff
   'keptMs',
@@ -307,7 +314,8 @@ console.log(
     'fog-mask-test.cjs',
     'tick-bench.cjs',
     'pollen-spec-test.cjs',
-    'fxj-census.cjs'
+    'fxj-census.cjs',
+    'dust-census.cjs'
   ];
   for (const tool of tools) {
     const text = read(tool);
