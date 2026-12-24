@@ -272,6 +272,36 @@ function startBattle(options) {
     if (profileSections) profileSections.fog += Date.now() - profileAt;
     return out;
   }
+  /* ?fogGpu (input.fogGpu; ?fogGpu=0: fogShade's triangles every moment, as before): the game works the shade out
+     itself from his eye every frame (fogpu.lua, fx/fogshadow.vp) on the geometry sent once a damage revision
+     (fogGeometry). A moment then carries only what that geometry does not: his eye's height over it (fog.js
+     shade, for the shades of what he sees over) and the hole he is down in (lab.js dugInHole). */
+  let fogGpu = false,
+    fogGeoRev = null;
+  function fogLight(m, ex, ez) {
+    const eye = b.terrain.eye ? b.terrain.eye(ex, ez, m.stance) : null;
+    let d = null;
+    const h = b.terrain.featureAt ? b.terrain.featureAt(m.x, m.z) : null;
+    if (h && (h.type === 'foxhole' || h.type === 'crater') && m.stance === 'prone') d = [1, h.x, h.z, h.r];
+    if (h && h.type === 'trench' && (m.stance === 'prone' || m.stance === 'crouch'))
+      d = [2, h.x, h.z, h.w, h.x2, h.z2];
+    return { g: 1, e: eye, d };
+  }
+  /* The houses the world counts for sight (fog.js houses: x, z, turn, half width, half depth, wall) and the shade
+     casters (fog.js shadeCasters: 0 a rectangle, x, z, turn, half width, half depth, height or -1; 1 a round one,
+     x, z, 0, its radius as fog.js outline makes it, -1, height or -1), as they stand at this damage revision. */
+  function fogGeometry(rev) {
+    const T = b.terrain;
+    return {
+      rev,
+      h: BraidFog.houses(T.features).map(B => [B.x, B.z, B.a || 0, B.hw, B.hd, B.t || 0.55]),
+      c: BraidFog.shadeCasters(T.features).map(f =>
+        f.hw != null
+          ? [0, f.x, f.z, f.a || 0, f.hw, f.hd, f.h > 0 ? f.h : -1]
+          : [1, f.x, f.z, 0, f.r * (f.type === 'hedge' ? 0.82 : 0.9), -1, f.h > 0 ? f.h : -1]
+      )
+    };
+  }
   /* One render moment: the draw list (m) and, while he is played, the camera on him (c: x, z, his drawn
      facing, which points up the screen, and his heading, where his focus cone points). */
   function view(alpha, known, withFog, keepFog, mid) {
@@ -326,6 +356,13 @@ function startBattle(options) {
          the one before it, it is sent as 1 and the game keeps the one it has; with two a tick (fogEach off), the
          last the same as the middle one is sent as 'mid'. The eye is never rounded. */
       if (mid && mid.f && c[0] === mid.c[0] && c[1] === mid.c[1]) return { m: out, c, f: 'mid', w: warps };
+      if (fogGpu) {
+        const light = fogLight(m, c[0], c[1]),
+          key = JSON.stringify(light);
+        f = keepFog && key === fogKey ? 1 : light;
+        fogKey = key;
+        return { m: out, c, f, w: warps };
+      }
       const key = [c[0], c[1], m.stance, withFog, b.terrain.damage ? b.terrain.damage.revision : 0].join();
       f = keepFog && key === fogKey ? 1 : fogShade(m, c[0], c[1], withFog);
       fogKey = key;
@@ -732,6 +769,16 @@ function startBattle(options) {
          (input.fogEach: lab.js draws it from his eye every frame), each only when it changed; else at the
          middle and last ones. The game draws the nearest. */
       if (!m || !input.fog) fogKey = null;
+      if (!!input.fogGpu !== fogGpu) {
+        fogGpu = !!input.fogGpu;
+        fogKey = null;
+        fogGeoRev = null;
+      }
+      const rev = b.terrain.damage ? b.terrain.damage.revision : 0;
+      if (fogGpu && m && input.fog && rev !== fogGeoRev) {
+        data.fogGeo = fogGeometry(rev);
+        fogGeoRev = rev;
+      }
       for (let k = 0; k <= input.views; k++)
         data.views.push(
           view(

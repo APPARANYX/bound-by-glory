@@ -127,6 +127,7 @@ function frames(spec, ticks, request = {}) {
           fogReuse: true,
           fog: 110,
           fogEach: true,
+          fogGpu: false, // the masks are the reference for the GPU shade (#1109): the battle's triangles
           packet: 2,
           view: VIEW,
           ...request
