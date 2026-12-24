@@ -531,7 +531,8 @@
        the step lands with the foot; and how much louder a quiet take plays, to match its set. */
     var TRIM = {
       'footsteps/dirt/walk-03.mp3': [0.22, 1],
-      'footsteps/metal/walk-02.mp3': [0, 2]
+      'footsteps/metal/walk-02.mp3': [0, 2],
+      'footsteps/mud/walk-02.mp3': [0.4, 1]
     };
     function fplay(path, g, src, L, o) {
       var t = path && TRIM[path];
