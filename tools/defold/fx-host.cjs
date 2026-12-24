@@ -73,7 +73,7 @@ local fxl = FXL
 if not READY then
     READY = true
     local urls = {}
-    for _, k in ipairs({"v","u","n","g","e","b","f","p","s","m","w","a","t","d","x","k","y","l","q"}) do urls[k] = k end
+    for _, k in ipairs({"v","u","n","g","e","b","f","p","s","m","w","a","t","d","x","j","k","y","l","q"}) do urls[k] = k end
     fxl.init(urls, "atlas", "sun")
     s.ppm = PPM
     fxl.reset()
@@ -186,4 +186,4 @@ function game(flags, want) {
   };
 }
 
-module.exports = { game };
+module.exports = { game, HOST };
