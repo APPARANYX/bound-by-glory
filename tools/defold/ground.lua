@@ -62,6 +62,14 @@ local DIAG = {}
 local TINTS = {[1] = {1, .5, .5}, [2] = {1, .75, .4}, [4] = {1, 1, .4}, [8] = {.5, 1, .5}, [16] = {.5, 1, 1},
     [32] = {.55, .65, 1}, [64] = {.9, .5, 1}}
 
+-- Tiles never blur (Ivan 2026-12-24, "tiles randomly blur"): a tile was dropped the moment an impact
+-- near it (48 m round every hit), a sheet loading or a zoom step made it old, and the whole-map overview
+-- (2 px a metre) showed in its place until the painter's new one came. Now (?tileStale=0: dropped as
+-- before) an old tile stays up until its new picture replaces it, and (?tileFallback=0: none) while a
+-- tile of the view's level is not there yet, the cached tiles of other levels over that ground show under
+-- where it will be.
+local STALE, FALLBACK = true, true
+
 local function drop(t, why)
     if DIAG.log and t.layer then print(("BRAID tile - %s:%s:%s:%s %s"):format(t.layer, t.L, t.tx, t.tz, why or "")) end
     if t.id then go.delete(t.id) end
@@ -93,7 +101,10 @@ function M.init(view_root, tile_factory, top_factory, is_mobile)
     DIAG.hide_overview = not st.flag("overviewUnder", true)
     DIAG.tint = st.option("tileTint") == "1"
     DIAG.log = (st.option("tileLog") == "1" and true) or (st.option("tileLog") == "all" and "all") or false
+    STALE = st.flag("tileStale", true)
+    FALLBACK = st.flag("tileFallback", true)
 end
+
 
 local function tint(t, rgb)
     if DIAG.tint and rgb then go.set(msg.url(nil, t.id, "sprite"), "tint", vmath.vector4(rgb[1], rgb[2], rgb[3], 1)) end
@@ -234,7 +245,9 @@ local function arrived(header, pixels)
         -- climate.js's materials moved on (a sheet loaded): as the Lab, everything painted before goes.
         M.rev = rev
         for k, t in pairs(tiles) do
-            if t.rev < rev then drop(t, "rev"); tiles[k] = nil end
+            if t.rev < rev then
+                if STALE then t.stale = true else drop(t, "rev"); tiles[k] = nil end
+            end
         end
         for _, r in pairs(roofs) do r.ver = -1 end -- painted again as it shows
         overview.dirty = true
@@ -312,8 +325,11 @@ function M.impacts(list)
             local span = TILE / t.L
             local cx, cz = (t.tx + .5) * span, (t.tz + .5) * span
             if math.abs(cx - i[1]) < span / 2 + BLEED and math.abs(cz - i[2]) < span / 2 + BLEED then
-                drop(t, "impact")
-                tiles[k] = nil
+                if STALE then t.stale = true -- shown until its new picture comes
+                else
+                    drop(t, "impact")
+                    tiles[k] = nil
+                end
             end
         end
     end
@@ -501,6 +517,32 @@ fetch_blobs = function()
     end
 end
 
+-- Does cached tile t (of another level) cover ground of a missing wanted tile of its layer (holes)? A
+-- coarser tile over clear layers ('over', 'tops') only where none of the view's own tiles of that layer
+-- shows yet, or what they hold (shadows, walls) would show twice.
+local function stands_in(t, holes, wanted)
+    if not t.layer or not t.L then return false end
+    local s = TILE / t.L
+    local x0, z0 = t.tx * s, t.tz * s
+    local hit = false
+    for _, h in ipairs(holes) do
+        if h[1] == t.layer and x0 < h[2] + h[4] and h[2] < x0 + s and z0 < h[3] + h[4] and h[3] < z0 + s then
+            hit = true
+            break
+        end
+    end
+    if not hit or t.layer == "ground" then return hit end
+    for k in pairs(wanted) do
+        local o = tiles[k]
+        if o and o.layer == t.layer then
+            local os = TILE / o.L
+            local ox, oz = o.tx * os, o.tz * os
+            if x0 < ox + os and ox < x0 + s and z0 < oz + os and oz < z0 + s then return false end
+        end
+    end
+    return true
+end
+
 function M.update(quad, dev)
     release_doomed()
     if not tiles then return end
@@ -540,6 +582,7 @@ function M.update(quad, dev)
     -- lab.js tiles(): the level nearest the screen's px a metre; none while the overview is sharp enough.
     local L = 2 ^ math.floor(math.log(math.max(.25, math.min(64, dev))) / math.log(2) + .5)
     local wanted = {}
+    local holes = {} -- wanted tiles not there yet: {layer, x0, z0, span}
     local tops_missing = not (dev > overview.scale * 1.2 and quad)
     local ground_missing = tops_missing
     if dev > overview.scale * 1.2 and quad then
@@ -563,10 +606,12 @@ function M.update(quad, dev)
                         if t then t.used = stamp
                         elseif layer == "tops" then tops_missing = true
                         elseif layer == "ground" then ground_missing = true end
-                        if not t and not asked[k] then
+                        if (not t or t.stale) and not asked[k] then
                             local dx, dz = (tx + .5) * span - cx, (tz + .5) * span - cz
-                            table.insert(need, {k = k, layer = layer, tx = tx, tz = tz, d = dx * dx + dz * dz})
+                            table.insert(need, {k = k, layer = layer, tx = tx, tz = tz, d = dx * dx + dz * dz,
+                                old = t and true or false})
                         end
+                        if not t then holes[#holes + 1] = {layer, tx * span, tz * span, span} end
                     end
                 end
             end
@@ -598,7 +643,11 @@ function M.update(quad, dev)
             end
         end
         -- The nearest first (the eye is near the middle of what he sees ahead).
-        table.sort(need, function(a, b) return a.d < b.d end)
+        -- Missing tiles before old ones still showing.
+        table.sort(need, function(a, b)
+            if a.old ~= b.old then return not a.old end
+            return a.d < b.d
+        end)
         local flying = 0
         for _ in pairs(asked) do flying = flying + 1 end
         for _, q in ipairs(need) do
@@ -632,12 +681,24 @@ function M.update(quad, dev)
         end
     end
     roofs_update(quad, dev)
-    -- Only this level's tiles in view show (the Lab draws those only); the rest wait in the cache.
+    -- Only this level's tiles in view show (the Lab draws those only); the rest wait in the cache, except
+    -- those standing in for one not there yet (FALLBACK).
     local count, list = 0, {}
     for k, t in pairs(tiles) do
         count = count + 1
         table.insert(list, t)
         local show = wanted[k] or false
+        local z = Z[t.layer]
+        if not show and FALLBACK and #holes > 0 and stands_in(t, holes, wanted) then
+            show = true
+            t.used = stamp
+            -- Under the view's own level, the finer of two stand-ins on top.
+            z = Z[t.layer] - .0035 + .0005 * (math.log(t.L) / math.log(2))
+        end
+        if t.z ~= z then
+            go.set(t.id, "position.z", z)
+            t.z = z
+        end
         if t.shown ~= show then
             msg.post(msg.url(nil, t.id, "sprite"), show and "enable" or "disable")
             t.shown = show
