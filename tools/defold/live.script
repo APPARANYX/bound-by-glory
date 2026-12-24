@@ -295,8 +295,8 @@ local function reset(self, options)
     if not s.flag("satchel", true) then opts.satchel = false end
     -- ?charges=0: satchel charges are only thrown, never set down, and nobody blows a hedgerow for a tank.
     if not s.flag("charges", true) then opts.charges = false end
-    -- ?tossDrop=0: a man downed in mid-throw finishes it the moment he gets up.
-    if not s.flag("tossDrop", true) then opts.tossDrop = false end
+    -- ?tossLive=0: a man downed in mid-throw finishes it the moment he gets up (else the primed charge falls live).
+    if not s.flag("tossLive", true) then opts.tossLive = false end
     -- ?rifleGrenades=0: nor rifle grenades (the M9A1 and the Schiessbecher).
     if not s.flag("rifleGrenades", true) then opts.rifleGrenades = false end
     -- Tanks and infantry together: ?tankScreen=0 (men walk behind a tank, and go first between houses), ?tankFallback=0

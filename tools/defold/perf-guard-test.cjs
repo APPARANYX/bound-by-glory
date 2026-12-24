@@ -34,7 +34,6 @@ const DEFAULT_ON = [
   'fieldDust',
   'fogBuffers',
   'fogEach',
-  'tossDrop',
   // #1109 (S4b): the fog shade worked out on the GPU; ?fogGpu=0 the battle's triangles as before.
   'fogGpu',
   'fogReuse',
@@ -87,6 +86,7 @@ const DEFAULT_ON = [
   'tileFallback', // #1114: cached tiles of another level stand in while the view's level is painted
   'tileRelease',
   'tileStale', // #1114: an old tile stays up until its new picture replaces it
+  'tossLive',
   'touchGuard',
   'viewMenu',
   'waterMove',
