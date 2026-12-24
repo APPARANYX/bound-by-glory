@@ -41,6 +41,32 @@
         "pv": 0.14,
         "fx.s": 2.69
       }
+    },
+    "metropolitan~sunset": {
+      "totalKB": 50.41,
+      "maxKB": 51,
+      "parts": {
+        "views.men": 5.84,
+        "views.camera": 0.41,
+        "fx.j": 42.79,
+        "fx.ob": 0.1,
+        "men": 0.55,
+        "line": 0.23,
+        "pv": 0.13
+      }
+    },
+    "metropolitan~autumn": {
+      "totalKB": 29.31,
+      "maxKB": 29.9,
+      "parts": {
+        "views.men": 5.84,
+        "views.camera": 0.41,
+        "fx.j": 21.68,
+        "fx.ob": 0.1,
+        "men": 0.55,
+        "line": 0.23,
+        "pv": 0.13
+      }
     }
   }
 }

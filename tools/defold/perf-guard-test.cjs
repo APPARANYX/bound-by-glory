@@ -278,7 +278,14 @@ console.log(
   const submitted = [...live.matchAll(/submit\(self, \{([^}]*)\}/g)].flatMap(m =>
     [...m[1].matchAll(/(\w+) = /g)].map(x => x[1])
   );
-  const tools = ['payload-budget-test.cjs', 'moments-test.cjs', 'fog-mask-test.cjs', 'tick-bench.cjs'];
+  const tools = [
+    'payload-budget-test.cjs',
+    'moments-test.cjs',
+    'fog-mask-test.cjs',
+    'tick-bench.cjs',
+    'pollen-spec-test.cjs',
+    'fxj-census.cjs'
+  ];
   for (const tool of tools) {
     const text = read(tool);
     for (const k of viewKeys)

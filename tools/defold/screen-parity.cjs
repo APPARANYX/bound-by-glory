@@ -23,7 +23,8 @@
 //   node screen-parity.cjs suite --build <dir> --arm coneSkip=0 --arm fogBuffers=0 --out <dir> [--sizes desktop,phone]
 //   node screen-parity.cjs diff a.png b.png [--out diff.png] [--max-over8 N] [--max-differing N]
 //
-// Options: --frames 240 (battle frames: 0:03), --total 420, --size 640x400, --scenario (default
+// --man none: the map view, nobody played. --keys "KeyE:120,ArrowLeft:30": keys held for that many frames each, in order, from
+// the first (a zoomed map cell: E zooms in, the arrows pan). Options: --frames 240 (battle frames: 0:03), --total 420, --size 640x400, --scenario (default
 // metropolitan), --man (default us-s0-m1), --seed, --query (extra query, both arms), --a / --b (the arms' own query).
 //
 // `ab` and `repeat` exit 1 when more than --max-over8 pixels (default 0) differ by over 8 of 255 in any
@@ -182,7 +183,7 @@ async function capture(o) {
     const query = [
       'scenario=' + (o.scenario || 'metropolitan'),
       o.seed != null ? 'seed=' + o.seed : '',
-      'man=' + (o.man || 'us-s0-m1'),
+      o.man === 'none' ? '' : 'man=' + (o.man || 'us-s0-m1'), // --man none: the map view, nobody played
       'webWorker=0',
       'paintWorker=0',
       'sound=0',
@@ -207,7 +208,31 @@ async function capture(o) {
     // capture, so the frames after the pause make the total up to --total.
     const total = o.total ?? 420,
       frames = o.frames ?? 240;
-    for (let i = 0; i < frames; i++) await step(i < 200 ? 30 : 5);
+    // --keys "KeyE:120,ArrowLeft:30": each key held for that many frames, one after another from frame 0 (the map view
+    // zooms on Q and E and pans on the arrows, as its on-screen help says; --man none for it). Part of the frame count, so the run stays deterministic.
+    const held = String(o.keys || '')
+      .split(',')
+      .filter(Boolean)
+      .map(k => k.split(':'))
+      .map(([key, n]) => ({ key, n: Number(n || 30) }));
+    let hold = null,
+      queue = [...held],
+      left = 0;
+    for (let i = 0; i < frames; i++) {
+      if (hold && left === 0) {
+        await page.keyboard.up(hold);
+        hold = null;
+      }
+      if (!hold && queue.length) {
+        const next = queue.shift();
+        hold = next.key;
+        left = next.n;
+        await page.keyboard.down(hold);
+      }
+      if (left > 0) left--;
+      await step(i < 200 ? 30 : 5);
+    }
+    if (hold) await page.keyboard.up(hold);
     await page.keyboard.press('Escape'); // paused: drawn at the end of the last tick
     while (steps < total) await step(40);
     if (steps > total)
@@ -390,6 +415,7 @@ async function main() {
   const base = {
     build: o.build,
     man: o.man,
+    keys: o.keys,
     size: o.size,
     scenario: o.scenario,
     seed: o.seed,
