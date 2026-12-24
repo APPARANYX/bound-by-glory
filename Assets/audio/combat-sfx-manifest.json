@@ -2,7 +2,7 @@
   "version": 1,
   "base": "Assets/audio/",
   "format": "mono MP3 48 kHz 128 kbps, mastered by scripts/normalize_audio.sh (combat/* targets)",
-  "purpose": "Combat presentation sounds that are not a weapon's own report: rounds passing the camera, ricochets, surface impacts, rounds striking a man, the man's pain, and grenades being armed and bursting. Generated with ElevenLabs Sound Effects by scripts/generate_combat_sfx.py (.github/workflows/combat-sfx-generate.yml on a branch); played by battle/modules/15-combat-audio.js through Assets/audio/manifest.json categories flyby, ricochet, impacts, flesh and pain, and by battle/modules/24a-grenade-audio.js through category grenades. Presentation only: no clip changes the battle.",
+  "purpose": "Combat presentation sounds that are not a weapon's own report: rounds passing the camera, ricochets, surface impacts, rounds striking a man, the man's pain, grenades being armed and bursting, soldiers' footsteps by surface (group steps) and body foley (group foley: stance changes, crawling, gear rattle, buckles), and tanks (group vehicles: engines, tracks, hatches, guns, hits, shell bursts, a tank blowing up). Generated with ElevenLabs Sound Effects by scripts/generate_combat_sfx.py (.github/workflows/combat-sfx-generate.yml on a branch); played by battle/modules/15-combat-audio.js through Assets/audio/manifest.json categories flyby, ricochet, impacts, flesh and pain, and by battle/modules/24a-grenade-audio.js through category grenades; the tanks by the Defold game (tools/defold/tank_sound.lua); steps and foley by braid/audio.js (the BRAID Lab and its Defold game) through categories footsteps and foley. Presentation only: no clip changes the battle.",
   "rules": {
     "oneSoundPerInstance": "A round plays at most one flyby clip, and its end point at most one impact or ricochet; a body it strikes one flesh hit; a man hit at most one pain clip. The runtime caps concurrent voices per group so a burst is a run of distinct sounds, never a wall of noise.",
     "singleShot": "A clip marked singleShot holds exactly one event (one onset): one crack, one hit, one ricochet.",
@@ -240,9 +240,401 @@
         ],
         "prompt": "Photorealistic field-recorded sound effect, no music, no voices unless stated, no electronic or gamey tones, no gunshot report. Close-up handling foley, outdoors: a WW2 German Stielhandgranate 24 stick grenade armed: a metal cap unscrewed from the wooden handle in two quick gritty turns, a sharp tug on the pull cord, a scratchy friction-igniter rasp and a faint fizz. Quiet, mechanical. No explosion, no voices."
       }
+    },
+    "vehicles": {
+      "tankEngineIdleUS": {
+        "variations": 1,
+        "maxDurationS": 8,
+        "role": "engine",
+        "singleShot": false,
+        "trigger": "engine loop, crossfaded by speed; heavier tanks play it slower",
+        "files": [
+          "vehicles/tank-engine-idle-us-01.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, outdoors, no music, no voices, no electronic or gamey tones. A WW2 American Sherman tank's big petrol aero engine idling, heard from ten metres: a steady, throaty, slightly uneven low rumble with exhaust burble. Constant level, stationary, no revving, no tracks.",
+        "loop": true
+      },
+      "tankEngineMoveUS": {
+        "variations": 1,
+        "maxDurationS": 8,
+        "role": "engine",
+        "singleShot": false,
+        "trigger": "engine loop, crossfaded by speed; heavier tanks play it slower",
+        "files": [
+          "vehicles/tank-engine-move-us-01.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, outdoors, no music, no voices, no electronic or gamey tones. A WW2 American Sherman tank's big petrol aero engine under load at steady medium revs, heard from ten metres: a loud, deep, rough roar with strong exhaust. Constant level and pitch, no gear change, no tracks.",
+        "loop": true
+      },
+      "tankEngineIdleGE": {
+        "variations": 1,
+        "maxDurationS": 8,
+        "role": "engine",
+        "singleShot": false,
+        "trigger": "engine loop, crossfaded by speed; heavier tanks play it slower",
+        "files": [
+          "vehicles/tank-engine-idle-ge-01.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, outdoors, no music, no voices, no electronic or gamey tones. A WW2 German panzer's Maybach V12 petrol engine idling, heard from ten metres: a smooth, deep, growling rumble with a faint mechanical whine. Constant level, stationary, no revving, no tracks.",
+        "loop": true
+      },
+      "tankEngineMoveGE": {
+        "variations": 1,
+        "maxDurationS": 8,
+        "role": "engine",
+        "singleShot": false,
+        "trigger": "engine loop, crossfaded by speed; heavier tanks play it slower",
+        "files": [
+          "vehicles/tank-engine-move-ge-01.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, outdoors, no music, no voices, no electronic or gamey tones. A WW2 German panzer's Maybach V12 petrol engine under load at steady high revs, heard from ten metres: a powerful growling roar with a transmission whine over it. Constant level and pitch, no gear change, no tracks.",
+        "loop": true
+      },
+      "tankTreadRoll": {
+        "variations": 1,
+        "maxDurationS": 8,
+        "role": "tracks",
+        "singleShot": false,
+        "trigger": "while either track runs; rate and level by its speed",
+        "files": [
+          "vehicles/tank-tread-roll-01.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, outdoors, no music, no voices, no electronic or gamey tones. Steel tank tracks rolling at a steady slow speed over hard ground, close: rhythmic heavy metallic clatter and clanking of track links over sprockets and road wheels. No engine, constant speed and level.",
+        "loop": true
+      },
+      "tankTreadSqueal": {
+        "variations": 3,
+        "maxDurationS": 2.5,
+        "role": "tracks",
+        "singleShot": true,
+        "trigger": "now and then while moving, more in a turn",
+        "files": [
+          "vehicles/tank-tread-squeal-01.mp3",
+          "vehicles/tank-tread-squeal-02.mp3",
+          "vehicles/tank-tread-squeal-03.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, outdoors, no music, no voices, no electronic or gamey tones. Dry steel tank tracks squealing under strain as a tank turns: one long, harsh, high metallic squeal and screech with a little link clatter. No engine, then silence."
+      },
+      "tankHatchOpen": {
+        "variations": 2,
+        "maxDurationS": 1.2,
+        "role": "foley",
+        "singleShot": true,
+        "trigger": "the commander's hatch opens",
+        "files": [
+          "vehicles/tank-hatch-open-01.mp3",
+          "vehicles/tank-hatch-open-02.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, outdoors, no music, no voices, no electronic or gamey tones. A heavy steel tank hatch being opened: a latch clacks, thick hinges creak briefly, and the lid falls back against the turret with a solid metal clank. One hatch, once, close, dry."
+      },
+      "tankHatchClose": {
+        "variations": 2,
+        "maxDurationS": 1,
+        "role": "foley",
+        "singleShot": true,
+        "trigger": "the commander's hatch closes",
+        "files": [
+          "vehicles/tank-hatch-close-01.mp3",
+          "vehicles/tank-hatch-close-02.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, outdoors, no music, no voices, no electronic or gamey tones. A heavy steel tank hatch slammed shut: one deep, solid metal clang with a short ring inside the turret, then the latch locking. One hatch, once, close, dry."
+      },
+      "tankHit": {
+        "variations": 3,
+        "maxDurationS": 1.8,
+        "role": "impact",
+        "singleShot": true,
+        "trigger": "a shell strikes armor",
+        "files": [
+          "vehicles/tank-hit-01.mp3",
+          "vehicles/tank-hit-02.mp3",
+          "vehicles/tank-hit-03.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, outdoors, no music, no voices, no electronic or gamey tones. An anti-tank shell striking thick tank armor plate: one violent, deep metallic slam and ringing clang, with a shower of steel fragments. One hit only, no cannon report, no explosion."
+      },
+      "tankCannonLight": {
+        "variations": 1,
+        "maxDurationS": 2.5,
+        "role": "cannon",
+        "singleShot": true,
+        "trigger": "a 20 or 37 mm gun fires (Stuart, Luchs)",
+        "files": [
+          "vehicles/tank-cannon-light-01.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, outdoors, no music, no voices, no electronic or gamey tones. A WW2 37 mm light tank gun firing once, heard from twenty metres: one very sharp, hard, high-velocity crack-bang with a short echo off fields. One shot only."
+      },
+      "tankCannonMedium": {
+        "variations": 2,
+        "maxDurationS": 3,
+        "role": "cannon",
+        "singleShot": true,
+        "trigger": "a 75 mm gun fires (Sherman, Jumbo, Panzer IV)",
+        "files": [
+          "vehicles/tank-cannon-medium-01.mp3",
+          "vehicles/tank-cannon-medium-02.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, outdoors, no music, no voices, no electronic or gamey tones. A WW2 Sherman tank's 75 mm main gun firing once, heard from twenty metres: one massive, concussive boom with a hard crack at the front, deep pressure thump and rolling echo across fields. One shot only."
+      },
+      "tankCannonHeavy": {
+        "variations": 2,
+        "maxDurationS": 3.5,
+        "role": "cannon",
+        "singleShot": true,
+        "trigger": "an 88 mm gun fires (Tiger I)",
+        "files": [
+          "vehicles/tank-cannon-heavy-01.mp3",
+          "vehicles/tank-cannon-heavy-02.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, outdoors, no music, no voices, no electronic or gamey tones. A WW2 Tiger tank's 88 mm high-velocity gun firing once, heard from twenty metres: one tremendous, ripping crack and enormous deep blast, then a long rolling echo across fields. One shot only."
+      },
+      "tankShellBurst": {
+        "variations": 3,
+        "maxDurationS": 3,
+        "role": "explosion",
+        "singleShot": true,
+        "trigger": "a tank's high-explosive round bursts",
+        "files": [
+          "vehicles/tank-shell-burst-01.mp3",
+          "vehicles/tank-shell-burst-02.mp3",
+          "vehicles/tank-shell-burst-03.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, outdoors, no music, no voices, no electronic or gamey tones. A single 75 mm high-explosive tank shell bursting on open ground thirty metres away: one heavy, sudden, crunching blast with a deep thump, earth and stones raining down, and a short echo. One explosion only."
+      },
+      "tankDeath": {
+        "variations": 2,
+        "maxDurationS": 5,
+        "role": "explosion",
+        "singleShot": true,
+        "trigger": "a tank is destroyed",
+        "files": [
+          "vehicles/tank-destroyed-01.mp3",
+          "vehicles/tank-destroyed-02.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, outdoors, no music, no voices, no electronic or gamey tones. A tank's ammunition exploding inside it: one enormous, deep, booming detonation bursting through steel, a roaring rush of flame, then torn metal and heavy debris crashing down. One explosion, close."
+      }
+    },
+    "steps": {
+      "dirtWalk": {
+        "variations": 3,
+        "maxDurationS": 1.0,
+        "role": "footstep",
+        "singleShot": true,
+        "trigger": "a moving man's foot strikes dirt (walk: under 2 m/s walk, above run), within 30 m of the listener",
+        "files": [
+          "footsteps/dirt/walk-01.mp3",
+          "footsteps/dirt/walk-02.mp3",
+          "footsteps/dirt/walk-03.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, no music, no voices, no electronic or gamey tones. Close-up foley heard from two metres: one WW2 soldier's leather combat boot stepping onto dry packed earth at a walk, outdoors: a soft gritty heel-to-toe crunch with a little loose soil. Exactly one footstep, then silence; no other footsteps, no gear."
+      },
+      "dirtRun": {
+        "variations": 2,
+        "maxDurationS": 1.0,
+        "role": "footstep",
+        "singleShot": true,
+        "trigger": "a moving man's foot strikes dirt (run: under 2 m/s walk, above run), within 30 m of the listener",
+        "files": [
+          "footsteps/dirt/run-01.mp3",
+          "footsteps/dirt/run-02.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, no music, no voices, no electronic or gamey tones. Close-up foley heard from two metres: one WW2 soldier's leather combat boot landing hard on dry packed earth at a run, outdoors: a firm thud with a gritty scuff and kicked-up soil. Exactly one footstep, then silence; no other footsteps, no gear."
+      },
+      "mudWalk": {
+        "variations": 2,
+        "maxDurationS": 1.2,
+        "role": "footstep",
+        "singleShot": true,
+        "trigger": "a moving man's foot strikes mud (walk: under 2 m/s walk, above run), within 30 m of the listener",
+        "files": [
+          "footsteps/mud/walk-01.mp3",
+          "footsteps/mud/walk-02.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, no music, no voices, no electronic or gamey tones. Close-up foley heard from two metres: one WW2 soldier's leather combat boot squelching into deep wet sticky mud at a walk, outdoors: a wet slap and a sucking pull as the boot lifts out. Exactly one footstep, then silence; no other footsteps, no gear."
+      },
+      "mudRun": {
+        "variations": 1,
+        "maxDurationS": 1.2,
+        "role": "footstep",
+        "singleShot": true,
+        "trigger": "a moving man's foot strikes mud (run: under 2 m/s walk, above run), within 30 m of the listener",
+        "files": [
+          "footsteps/mud/run-01.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, no music, no voices, no electronic or gamey tones. Close-up foley heard from two metres: one WW2 soldier's leather combat boot slamming into deep wet mud at a run, outdoors: a heavy wet splat with spatter and a quick sucking release. Exactly one footstep, then silence; no other footsteps, no gear."
+      },
+      "waterWalk": {
+        "variations": 2,
+        "maxDurationS": 1.5,
+        "role": "footstep",
+        "singleShot": true,
+        "trigger": "a moving man's foot strikes water (walk: under 2 m/s walk, above run), within 30 m of the listener",
+        "files": [
+          "footsteps/water/walk-01.mp3",
+          "footsteps/water/walk-02.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, no music, no voices, no electronic or gamey tones. Close-up foley heard from two metres: one WW2 soldier wading a single stride through shin-deep river water, outdoors: a leg pushing through the water, a slosh and a gentle splash, drips falling back. Exactly one footstep, then silence; no other footsteps, no gear."
+      },
+      "waterRun": {
+        "variations": 2,
+        "maxDurationS": 1.5,
+        "role": "footstep",
+        "singleShot": true,
+        "trigger": "a moving man's foot strikes water (run: under 2 m/s walk, above run), within 30 m of the listener",
+        "files": [
+          "footsteps/water/run-01.mp3",
+          "footsteps/water/run-02.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, no music, no voices, no electronic or gamey tones. Close-up foley heard from two metres: one WW2 soldier running a single stride through shin-deep river water, outdoors: a big splashing plunge of one leg, water thrown up and slapping down. Exactly one footstep, then silence; no other footsteps, no gear."
+      },
+      "woodWalk": {
+        "variations": 3,
+        "maxDurationS": 1.0,
+        "role": "footstep",
+        "singleShot": true,
+        "trigger": "a moving man's foot strikes wood (walk: under 2 m/s walk, above run), within 30 m of the listener",
+        "files": [
+          "footsteps/wood/walk-01.mp3",
+          "footsteps/wood/walk-02.mp3",
+          "footsteps/wood/walk-03.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, no music, no voices, no electronic or gamey tones. Close-up foley heard from two metres: one WW2 soldier's leather combat boot stepping on old wooden floorboards indoors at a walk: a hollow wooden knock with a faint creak, small room. Exactly one footstep, then silence; no other footsteps, no gear."
+      },
+      "woodRun": {
+        "variations": 2,
+        "maxDurationS": 1.0,
+        "role": "footstep",
+        "singleShot": true,
+        "trigger": "a moving man's foot strikes wood (run: under 2 m/s walk, above run), within 30 m of the listener",
+        "files": [
+          "footsteps/wood/run-01.mp3",
+          "footsteps/wood/run-02.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, no music, no voices, no electronic or gamey tones. Close-up foley heard from two metres: one WW2 soldier's leather combat boot landing hard on old wooden planks at a run, a timber bridge outdoors: a loud hollow thump with a rattle of loose boards. Exactly one footstep, then silence; no other footsteps, no gear."
+      },
+      "metalWalk": {
+        "variations": 2,
+        "maxDurationS": 1.0,
+        "role": "footstep",
+        "singleShot": true,
+        "trigger": "a moving man's foot strikes metal (walk: under 2 m/s walk, above run), within 30 m of the listener",
+        "files": [
+          "footsteps/metal/walk-01.mp3",
+          "footsteps/metal/walk-02.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, no music, no voices, no electronic or gamey tones. Close-up foley heard from two metres: one WW2 soldier's leather combat boot stepping on a riveted steel girder bridge plate at a walk, outdoors: a hollow metallic clank with a short ring. Exactly one footstep, then silence; no other footsteps, no gear."
+      },
+      "metalRun": {
+        "variations": 1,
+        "maxDurationS": 1.0,
+        "role": "footstep",
+        "singleShot": true,
+        "trigger": "a moving man's foot strikes metal (run: under 2 m/s walk, above run), within 30 m of the listener",
+        "files": [
+          "footsteps/metal/run-01.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, no music, no voices, no electronic or gamey tones. Close-up foley heard from two metres: one WW2 soldier's leather combat boot landing hard on a riveted steel bridge plate at a run, outdoors: a loud resonant metallic bang with a ringing tail. Exactly one footstep, then silence; no other footsteps, no gear."
+      },
+      "sandWalk": {
+        "variations": 2,
+        "maxDurationS": 1.0,
+        "role": "footstep",
+        "singleShot": true,
+        "trigger": "a moving man's foot strikes sand (walk: under 2 m/s walk, above run), within 30 m of the listener",
+        "files": [
+          "footsteps/sand/walk-01.mp3",
+          "footsteps/sand/walk-02.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, no music, no voices, no electronic or gamey tones. Close-up foley heard from two metres: one WW2 soldier's leather combat boot stepping into dry loose sand at a walk, outdoors in the desert: a soft muffled crunch and sand sliding. Exactly one footstep, then silence; no other footsteps, no gear."
+      },
+      "snowWalk": {
+        "variations": 2,
+        "maxDurationS": 1.0,
+        "role": "footstep",
+        "singleShot": true,
+        "trigger": "a moving man's foot strikes snow (walk: under 2 m/s walk, above run), within 30 m of the listener",
+        "files": [
+          "footsteps/snow/walk-01.mp3",
+          "footsteps/snow/walk-02.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, no music, no voices, no electronic or gamey tones. Close-up foley heard from two metres: one WW2 soldier's leather combat boot stepping into fresh packed snow at a walk, outdoors in winter: a crisp squeaky crunch. Exactly one footstep, then silence; no other footsteps, no gear."
+      }
+    },
+    "foley": {
+      "stanceDown": {
+        "variations": 2,
+        "maxDurationS": 1.2,
+        "role": "foley",
+        "singleShot": true,
+        "trigger": "stand to crouch, within 30 m of the listener",
+        "files": [
+          "foley/stance-down-01.mp3",
+          "foley/stance-down-02.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, no music, no voices, no electronic or gamey tones. Close-up foley heard from two metres: a WW2 infantryman in a wool uniform and canvas webbing dropping quickly from standing to a crouch, outdoors: wool fabric rustle, webbing and ammunition pouches shifting, one knee pressing into the ground. One movement only; no footsteps, no voices."
+      },
+      "stanceUp": {
+        "variations": 1,
+        "maxDurationS": 1.2,
+        "role": "foley",
+        "singleShot": true,
+        "trigger": "crouch or prone to standing or crouch, within 30 m of the listener",
+        "files": [
+          "foley/stance-up-01.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, no music, no voices, no electronic or gamey tones. Close-up foley heard from two metres: a WW2 infantryman in a wool uniform and canvas webbing rising quickly from a crouch to standing, outdoors: wool fabric rustle, rifle sling and canteen shifting. One movement only; no footsteps, no voices."
+      },
+      "proneDrop": {
+        "variations": 2,
+        "maxDurationS": 1.5,
+        "role": "foley",
+        "singleShot": true,
+        "trigger": "down to prone, within 30 m of the listener",
+        "files": [
+          "foley/prone-drop-01.mp3",
+          "foley/prone-drop-02.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, no music, no voices, no electronic or gamey tones. Close-up foley heard from two metres: a WW2 infantryman throwing himself flat onto the ground, outdoors: a heavy body thud on earth, rifle and webbing knocking, wool fabric rustle. One movement only; no footsteps, no voices."
+      },
+      "crawl": {
+        "variations": 2,
+        "maxDurationS": 1.5,
+        "role": "foley",
+        "singleShot": false,
+        "trigger": "each crawl stroke of a prone man moving, within 30 m of the listener",
+        "files": [
+          "foley/crawl-01.mp3",
+          "foley/crawl-02.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, no music, no voices, no electronic or gamey tones. Close-up foley heard from two metres: a WW2 infantryman crawling a short way on his belly across dirt, outdoors: elbows and knees dragging, wool fabric scraping on soil, gear shifting softly. No footsteps, no voices."
+      },
+      "gearRattle": {
+        "variations": 3,
+        "maxDurationS": 1.0,
+        "role": "foley",
+        "singleShot": true,
+        "trigger": "now and then on a step, more often the faster he moves, within 30 m of the listener",
+        "files": [
+          "foley/gear-rattle-01.mp3",
+          "foley/gear-rattle-02.mp3",
+          "foley/gear-rattle-03.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, no music, no voices, no electronic or gamey tones. Close-up foley heard from two metres: a WW2 soldier's field gear jostling once as he jogs, outdoors: a metal canteen knocking in its cup, entrenching tool and ammunition pouches bumping, sling swivels jingling. One short burst; no footsteps, no voices. One movement only; no footsteps, no voices."
+      },
+      "buckle": {
+        "variations": 2,
+        "maxDurationS": 0.8,
+        "role": "foley",
+        "singleShot": true,
+        "trigger": "now and then on a running or sprinting step, within 30 m of the listener",
+        "files": [
+          "foley/buckle-01.mp3",
+          "foley/buckle-02.mp3"
+        ],
+        "prompt": "Photorealistic field-recorded sound effect, no music, no voices, no electronic or gamey tones. Close-up foley heard from two metres: small steel buckles and rifle sling swivels on a moving WW2 soldier's webbing clinking together: two or three light metallic clinks. No footsteps, no voices."
+      }
     }
   },
   "totals": {
-    "clips": 70
+    "clips": 131
   }
 }

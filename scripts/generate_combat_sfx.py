@@ -85,7 +85,7 @@ def main():
         if args.dry_run:
             continue
         try:
-            audio = sfx.generate(c["prompt"], c["maxDurationS"], prompt_influence=0.7)
+            audio = sfx.generate(c["prompt"], c["maxDurationS"], prompt_influence=0.7, loop=c.get("loop", False))
             os.makedirs(os.path.dirname(out_path), exist_ok=True)
             with open(out_path, "wb") as fh:
                 fh.write(audio)

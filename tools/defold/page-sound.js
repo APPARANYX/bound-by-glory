@@ -49,7 +49,7 @@
     },
     // [id, clip, gain, pan, rate, delay s, low-pass Hz]; one that can't sound now ends at once.
     play(list) {
-      for (const [id, name, gain, pan, rate, delay, lowpass] of list) {
+      for (const [id, name, gain, pan, rate, delay, lowpass, skip] of list) {
         const buffer = clips.get(name);
         if (!buffer || ac.state !== 'running') {
           ended.push(id);
@@ -80,7 +80,7 @@
           for (const n of chain) if (n !== out) n.disconnect();
           if (playing.delete(id)) ended.push(id);
         };
-        s.start(ac.currentTime + delay);
+        s.start(ac.currentTime + delay, skip || 0);
       }
     },
     // The clips fetched (or not) and the plays ended since last asked.

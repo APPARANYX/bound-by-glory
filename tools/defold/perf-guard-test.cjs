@@ -37,6 +37,7 @@ const DEFAULT_ON = [
   'fogGpu',
   'fogReuse',
   'fogWisps',
+  'foley', // #1108 soldier foley (footsteps, cloth, gear): ?foley=0 off
   'fullWindow',
   'fx',
   'fxAppend',
@@ -81,6 +82,8 @@ const DEFAULT_ON = [
 const OPTIONS = [
   'aa',
   'coneSkip',
+  'foleyAudio', // #1108: where a native build fetches the foley clips (checks only)
+  'foleyFalloff', // #1108: =linear restores the first foley falloff
   'keptMs',
   'man',
   'mobile',
