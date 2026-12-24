@@ -242,7 +242,13 @@ local function set_tanks(self, view)
     local spot = self.range_spot
     if view == "off" or not spot then
         tanks.reset()
-        range.stop()
+        if range.on then
+            range.stop()
+            s.toast = nil
+            if s.frame.player == 0 then -- the whole map again
+                self.fitted, s.zoom, s.cx, s.cy = true, map_zoom(), 512, 512
+            end
+        end
         if s.tanks_heard then snd.tanks({}, {}) end
         s.tanks_heard = false
         return
@@ -438,7 +444,8 @@ function init(self)
     tanks.gore = s.flag("gore", true)
     s.armor = clamp(math.floor(tonumber(s.option("armor")) or 0), 0, 3)
     s.tanks_views, s.tanks_view = range.views(tanks.names()), range.view(tanks.names(), s.option("tanks"))
-    s.set_tanks = function(view) set_tanks(self, view) end
+    -- (Called from the menu's own script, where go.* is not to be had: done in the next update.)
+    s.set_tanks = function(view) s.tanks_view, self.range_due = view, true end
     ground.init(go.get_id(), msg.url("#tiles"), msg.url("#tops"), s.mobile)
     if braid_sim then ground.give = give_sheets end
     -- The battle's effects (fx.lua) on the fx atlas (live.cjs fxAtlas), premultiplied (fx/fx.fp).
@@ -1178,6 +1185,10 @@ function update(self, dt)
         local options = s.menu.go
         s.menu = nil
         reset(self, options)
+    end
+    if self.range_due and s.frame and not self.starting then
+        self.range_due = nil
+        set_tanks(self, s.tanks_view)
     end
     -- A battle starting in the browser's worker: nothing to draw until its first look is back.
     if self.starting then
