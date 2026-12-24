@@ -454,6 +454,56 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
     near(n * b.dt, 7, 0.3, 'its fuse');
     assert.ok(ge.wreck || !ge.tracks);
   }
+  /* Downed in mid-wind-up: it was primed, so it falls at his feet and goes off when it would have (the rest of the
+     wind-up and its five seconds) while he is still down; nothing more when he gets up. ?tossLive=0: he lies there
+     holding it, and throws it the tick he gets up. */
+  for (const tossLive of [true, false]) {
+    ({ b, man, bags } = set({ tossLive }));
+    for (let i = 0; i < 100 && !(man.toss && !man.toss.gone); i++) b.step();
+    assert.ok(man.toss && !man.toss.gone && man.satchels === 1, 'winding up');
+    const due = man.toss.at + 1.3 + 5;
+    man.downed = man.stabilized = true;
+    man.stance = 'prone';
+    b.step();
+    const his = () => bags().filter(g => g.from === man.id);
+    assert.equal(man.satchels, tossLive ? 0 : 1, 'the charge as he goes down');
+    assert.equal(his().length, tossLive ? 1 : 0, 'his bags as he goes down');
+    if (tossLive) {
+      const [g] = his();
+      assert.ok(
+        g.dropped && !g.placed && Math.hypot(g.x - man.x, g.z - man.z) < 0.1 && !man.toss,
+        'at his feet'
+      );
+      let n = 0;
+      while (n < 200 && b.grenades.includes(g)) b.step(), n++;
+      near(b.time, due, 0.15, 'on its time');
+    } else for (let i = 0; i < 30; i++) b.step();
+    assert.equal(his().length, 0, 'nothing while he is down');
+    man.downed = man.stabilized = false;
+    if (!man.alive) continue;
+    b.step();
+    assert.equal(man.satchels, 0, 'none left on getting up');
+    assert.equal(his().length, tossLive ? 0 : 1, 'his bags on getting up');
+  }
+  // The same for one he was setting down: it lies where he is, set, on the rest of his two seconds and its seven.
+  {
+    let him;
+    ({ b, ge } = set({}, 12));
+    him = of(b, 0).find(m => !m.satchels && m.role !== 4);
+    put(b, him, ge.x - ge.spec.half[1] - 1.4, ge.z);
+    b.rt.possess(him.idx);
+    b.step();
+    b.rt.playerInput({ stance: 0, aim: PI / 2, satchelAt: { x: him.x + 1.1, z: him.z, place: true } });
+    for (let i = 0; i < 10; i++) b.step();
+    assert.ok(him.toss && him.toss.place && !him.toss.gone, 'setting it');
+    const due = him.toss.at + 2 + 7;
+    him.downed = him.stabilized = true;
+    b.step();
+    const [g] = b.grenades;
+    assert.ok(g && g.placed && g.dropped && him.satchels === 0 && !him.toss, 'set where he lies');
+    while (b.grenades.includes(g)) b.step();
+    near(b.time, due, 0.15, 'on its time');
+  }
   console.log('Satchels: run in, throw, ride the deck, five seconds; off flag; deck, side and player');
 }
 

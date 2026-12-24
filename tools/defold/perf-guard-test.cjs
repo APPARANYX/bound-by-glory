@@ -91,6 +91,7 @@ const DEFAULT_ON = [
   'tileFallback', // #1114: cached tiles of another level stand in while the view's level is painted
   'tileRelease',
   'tileStale', // #1114: an old tile stays up until its new picture replaces it
+  'tossLive',
   'touchGuard',
   'viewMenu',
   'waterMove',

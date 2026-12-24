@@ -1659,6 +1659,9 @@
          (1 to 3), or their names; none by default, and then the battle is as it was. armor.js owns them; what they
          do to men goes through the rules here. */
       var CHARGES = opts.satchel !== false && opts.charges !== false; // a satchel charge may be set down (below)
+      /* tossLive:false: a man downed in the middle of a satchel throw or set finishes it the moment he gets up, with
+         no wind-up. Otherwise the charge was already primed: it falls at his feet and goes off when it would have. */
+      var TOSS_LIVE = opts.tossLive !== false;
       var armor =
         opts.armor && Armor
           ? Armor.create({
@@ -1936,6 +1939,22 @@
           sx: x, sz: z, ix: x, iz: z, tx: x, tz: z, H: 0, s1: 1, h: 0, bounced: false, flightA: 0.05, flight: 0.05, t: 0 });
         armor.stats.satchels.placed = (armor.stats.satchels.placed || 0) + 1;
         armor.satchel.sapped(x, z, false);
+      }
+      /* Downed before it left his hand (Ivan 2026-12-24): it was primed, so it falls where he lies, live, and goes off
+         when it would have had he finished (the rest of the wind-up, then its own fuse). A set charge stays a set one. */
+      function dropLive(b, toss) {
+        b.toss = null;
+        if (toss.gone) return;
+        var left = Math.max(0, (toss.place ? PLACE_S : BAG_WINDUP) - (time - toss.at)),
+          x = b.x,
+          z = b.z;
+        b.satchels--;
+        // prettier-ignore
+        grenades.push({ kind: 'satchel', placed: !!toss.place, dropped: true, fuse: left + (toss.place ? PLACE_FUSE : BAG_FUSE),
+          side: b.side, from: b.id, x: x, z: z, sx: x, sz: z, ix: x, iz: z, tx: x, tz: z, H: 0, s1: 1, h: 0,
+          bounced: false, flightA: 0.05, flight: 0.05, t: 0 });
+        armor.stats.satchels.dropped = (armor.stats.satchels.dropped || 0) + 1;
+        if (toss.place) armor.satchel.sapped(x, z, false);
       }
       function letGo(b, toss) {
         var at = toss;
@@ -4842,6 +4861,7 @@
           if (!b.alive) continue;
           if (b.downed) {
             if (b.lob) b.lob = null;
+            if (b.toss && TOSS_LIVE) dropLive(b, b.toss);
             careDowned(b, dt);
             continue;
           }
