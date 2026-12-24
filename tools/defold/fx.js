@@ -53,7 +53,7 @@ function fxColor(css) {
    the Lab's modules made: their own records, placed). fine: a picture's own recorder (only triangles, its
    images in a grid of them, so that a later 'destination-in' gradient can mask them vertex by vertex). */
 function createRecorder(fine, pack) {
-  const lists = { u: [], e: [], s: [], w: [], a: [], x: [], y: [] };
+  const lists = { u: [], e: [], s: [], w: [], a: [], x: [], j: [], y: [] };
   let layer = 'u',
     st = { m: [1, 0, 0, 1, 0, 0], alpha: 1, op: 'source-over', fill: '#000', stroke: '#000', lw: 1 };
   const stack = [];
@@ -1440,7 +1440,17 @@ function createFx(b, look, climate) {
       const view = labView();
       g.layer = 'x';
       if (traces) traces.birds(g, xy, view, b.time);
-      climate.air(g, xy, view, b.terrain, b.time);
+      if (cam.airGpu) {
+        /* air in the Lab's order round the chimneys' smoke the game draws (fxz): what air draws before the smoke
+           (dust, the fountain) here in 'x', after the birds; what after it (the hedges' sun rays, glints and
+           pollen) in 'j', which the game draws over the smoke. */
+        const parts = airParts(b.terrain);
+        climate.air(g, xy, view, parts.before, b.time);
+        if (parts.after) {
+          g.layer = 'j';
+          climate.air(g, xy, view, parts.after, b.time);
+        }
+      } else climate.air(g, xy, view, b.terrain, b.time);
       g.layer = 'y';
       climate.panes(g, xy, view, b.terrain, b.time);
       if (b.terrain.scenery && b.terrain.scenery.port) {
@@ -1456,6 +1466,7 @@ function createFx(b, look, climate) {
       w: g.lists.w,
       a: g.lists.a,
       x: g.lists.x,
+      j: g.lists.j,
       y: g.lists.y,
       ...same,
       tr: tracers,
@@ -1464,8 +1475,53 @@ function createFx(b, look, climate) {
       ft: keptOut || undefined,
       fc: crownsOut || undefined,
       fw: woodsOut || undefined,
-      hb: beamOut || undefined
+      hb: beamOut || undefined,
+      zc: cam.airGpu && climate && climate.enabled ? chimneys() : undefined
     };
+  }
+  /* The chimneys' smoke the game draws itself (view.airGpu; fx/smoke.vp from the battle time every frame, as the Lab
+     draws it; ?airGpu=0: in the 'x' layer here, as before). climate.js air runs here on the map without its
+     chimneys (airParts), and the game gets them once, [x, z, ember] each (ember 1 where air puts a spark in its
+     puffs), and again whenever the list changes (a chimney's building fell: air leaves it out). */
+  let chimneysSent = null,
+    split = null;
+  /* The map air draws from, without its chimneys, in two: before (no hedges: air's last part is theirs) and after
+     (no desert dust and no fountain: its parts before the smoke). air keeps no state between calls (its moving
+     parts are its time's), so the two draw what it draws in one, in its order. */
+  function airParts(T) {
+    const S = T.scenery,
+      F = T.features;
+    // A map with no scenery (the countryside's, the meeting's): air draws nothing on it, and nor does this (Sol's
+    // review of #1104: a scenery made up here would have drawn its hedges' rays and pollen).
+    if (!S) return { before: T, after: null };
+    if (!split || split.scenery !== S || split.features !== F || split.n !== F.length) {
+      const over = o =>
+        Object.create(T, Object.fromEntries(Object.entries(o).map(([k, value]) => [k, { value }])));
+      split = {
+        scenery: S,
+        features: F,
+        n: F.length,
+        before: over({
+          scenery: Object.assign({}, S, { smoke: [] }),
+          features: F.filter(f => f.type !== 'hedge')
+        }),
+        after: over({
+          scenery: Object.assign({}, S, { smoke: [], region: null, urban: false, city: false }),
+          features: F
+        })
+      };
+    }
+    return split;
+  }
+  function chimneys() {
+    const T = b.terrain,
+      list = ((T.scenery && T.scenery.smoke) || [])
+        .filter(([x, z]) => !(T.damage && T.buildingAt(x, z)?.collapsed))
+        .map(([x, z]) => [x, z, !wet && !winter && x !== 192 && x > 100 && x !== 297 ? 1 : 0]);
+    const text = JSON.stringify(list);
+    if (text === chimneysSent) return undefined;
+    chimneysSent = text;
+    return list;
   }
   /* The lighthouse's beam (battle.js view.turnBeam; ?beamTurn=0 off), once: its triangles at rest and how it
      turns, [records, x, z, radians a second, radians at time 0], for the game to turn every frame. */
@@ -1488,7 +1544,7 @@ function createFx(b, look, climate) {
     (Array.isArray(p) && Array.isArray(q) && p.length === q.length && p.every((v, i) => equal(v, q[i])));
   function sameLayers(lists) {
     const out = { sm: {} };
-    for (const k of ['u', 'e', 's', 'w', 'a', 'x', 'y'])
+    for (const k of ['u', 'e', 's', 'w', 'a', 'x', 'j', 'y'])
       if (lastLists && equal(lists[k], lastLists[k])) {
         out.sm[k] = 1;
         out[k] = undefined;

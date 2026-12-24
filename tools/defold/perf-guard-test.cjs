@@ -20,6 +20,7 @@ const DEFAULT_OFF = ['menu', 'perf', 'play'];
 const DEFAULT_ON = [
   'actorCache',
   'adapterClean',
+  'airGpu',
   'artSlotFix',
   'beamTurn',
   'clockFix',
@@ -30,6 +31,7 @@ const DEFAULT_ON = [
   'earsOnHim',
   'elevDial',
   'fieldDust',
+  'fogBuffers',
   'fogEach',
   'fogReuse',
   'fogWisps',

@@ -387,6 +387,7 @@ function install(write, tmp, world, q, packed) {
     'listen.lua',
     'perf.lua',
     'clock.lua',
+    'fogmesh.lua',
     'hud.gui',
     'hud.gui_script'
   ])
