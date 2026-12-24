@@ -69,7 +69,8 @@ const FX_VIEW = {
   keepCrowns: true,
   keepWoods: 2,
   keepSame: true,
-  turnBeam: true
+  turnBeam: true,
+  airGpu: true // live.script fx_view: the chimneys' smoke is drawn by the game from the battle time (#1104)
 };
 const sha = text => crypto.createHash('sha256').update(text).digest('hex').slice(0, 16);
 
@@ -141,6 +142,13 @@ for (const spec of SCENARIOS) {
       }
     }
   }
+  // The smoke on the graphics card (view.airGpu, as the game asks) changes what is drawn the effects' way, never the
+  // battle or the men's draw lists: the same text with it off, bar the effects (smoke leaves 'x', the rest is 'j').
+  sameAll(
+    battle(base),
+    battle(go(() => ({ ...full, view: { ...FX_VIEW, airGpu: undefined } }))),
+    scenario + ' airGpu off'
+  );
   const turned = go(i => ({
     ...full,
     view: { ...FX_VIEW, rot: i * 0.05, s: 2 + (i % 5), reach: 80 }

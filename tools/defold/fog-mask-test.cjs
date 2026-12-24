@@ -90,7 +90,8 @@ const VIEW = {
   keepCrowns: true,
   keepWoods: 2,
   keepSame: true,
-  turnBeam: true
+  turnBeam: true,
+  airGpu: true // live.script fx_view: the chimneys' smoke is drawn by the game from the battle time (#1104)
 };
 
 // Frames of a played man walking, for a request (keys merged over the game's own).
