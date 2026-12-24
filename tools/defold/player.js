@@ -4,7 +4,7 @@
    the Lab (Runtime.playerInput); BraidRunGesture is the Lab's own module. Read mobile.js for the reasons
    behind each rule: this keeps its rules and numbers, and drops only what has no meaning here (DOM, rumble,
    drawers, the map camera's zoom). Input (one frame, Lua builds it): edges exit, next, skip, prone, crouch,
-   rollLeft, rollRight, selector, grenade, care; reach (wheel or D-pad steps); aiming, aimIn, firing; mx, mz
+   rollLeft, rollRight, selector, swap (right mouse), grenade, care; reach (wheel or D-pad steps); aiming, aimIn, firing; mx, mz
    (-1..1); turnRate (stick, -1..1); turn (radians from the mouse); rx, rz (right stick); range (metres from
    the mouse); run: [[ms, 1 press | 0 release], ...] in order; now (ms, the game's clock); pad (a pad is in use). */
 function createPlayer(b) {
@@ -40,9 +40,9 @@ function createPlayer(b) {
     FPS_AHEAD = [40, 60, 75, 90, 130, 180],
     PHONE_AHEAD = [25].concat(FPS_AHEAD), // a phone's: one nearer
     DESK_HINT =
-      'WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn · left fire · right steady · wheel bullet elevation · G grenade · C crouch · Z prone · F dress / drag · Q / E roll (prone) · P next · V exit',
+      'WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn · left fire · right steady · wheel bullet elevation · G grenade, then satchel · C crouch · Z prone · F dress / drag · Q / E roll (prone) · P next · V exit',
     PAD_HINT =
-      'Xbox: LS forward / strafe · hold L3 run · tap then hold L3 sprint · RS turn · LT steady out · LB steady in · RT fire · RB grenade (RS up / down: range) · A prone · B crouch · X dress / drag · D-pad up / down bullet elevation · Menu next · View exit · D-pad left / right roll (prone)';
+      'Xbox: LS forward / strafe · hold L3 run · tap then hold L3 sprint · RS turn · LT steady out · LB steady in · RT fire · RB grenade, then satchel (RS up / down: range) · A prone · B crouch · X dress / drag · D-pad up / down bullet elevation · Menu next · View exit · D-pad left / right roll (prone)';
   const rt = b.rt;
   let pl = null,
     ahead = 75, // metres
@@ -122,6 +122,15 @@ function createPlayer(b) {
       ads: false,
       grenade: false,
       grenadeDist: 20,
+      // The grenade readied is his satchel charge, and how far he would throw that.
+      bag: false,
+      bagDist: 9,
+      // He sets it down before him instead of throwing it.
+      place: false,
+      // Or it is his rifle grenade: how far he aims it, and whether he has pulled the trigger (it goes once fitted).
+      lob: false,
+      lobDist: 60,
+      lobFire: false,
       fireHeld: false,
       spent: false,
       care: false,
@@ -172,6 +181,7 @@ function createPlayer(b) {
       rollLeft: false,
       rollRight: false,
       selector: false,
+      swap: false,
       grenade: false,
       care: false,
       reach: 0,
@@ -233,7 +243,19 @@ function createPlayer(b) {
       return;
     }
     const m = P.body;
-    const aiming = inp.aiming,
+    // With the charge in hand the right mouse button and Y change between throwing it and setting it down.
+    const bagUp = pl.grenade && pl.bag && b.charges;
+    if (bagUp && (inp.swap || inp.selector)) {
+      pl.place = !pl.place;
+      say(
+        pl.place
+          ? 'Set it down · click / RT · 7 second fuse · then run'
+          : 'Throw it · click / RT · 5 second fuse · then run',
+        2200
+      );
+      inp.selector = false;
+    }
+    const aiming = inp.aiming && !(bagUp && !inp.pad),
       aimIn = aiming && !!inp.aimIn;
     let firing = inp.firing,
       run = false,
@@ -297,15 +319,34 @@ function createPlayer(b) {
     }
     if (inp.selector) say('No fire selector on this weapon', 900);
     if (inp.grenade) {
-      if (pl.grenade) pl.grenade = false;
-      else if (rt.f.grenades[P.idx] > 0) {
+      // In a battle with tanks a satchel charge and a rifle grenade, if he has them, come after the grenade: G again
+      // for the next he has, and again after the last to put it away.
+      const has = [rt.f.grenades[P.idx] > 0, m.satchels > 0, m.rifleGrenades > 0],
+        next = has.indexOf(true, pl.grenade ? (pl.lob ? 3 : pl.bag ? 2 : 1) : 0),
+        was = pl.grenade;
+      pl.grenade = pl.bag = pl.lob = pl.lobFire = false;
+      if (next === 2) {
+        pl.grenade = pl.lob = true;
+        pl.fireHeld = firing;
+        say('Rifle grenade · 2.5 s to fit · mouse or RS up / down: range · click / RT fires', 3200);
+      } else if (next === 1) {
+        pl.grenade = pl.bag = true;
+        pl.place = false;
+        pl.fireHeld = firing;
+        say(
+          'Satchel charge · RT / click throws, 14 m at most' +
+            (b.charges ? ' · Y / right click: set it down instead' : '') +
+            ' · then run',
+          3200
+        );
+      } else if (next === 0) {
         pl.grenade = true;
         pl.fireHeld = firing;
         say(
           'Grenade ready · RS up / down or the mouse sets the range · RT / click throws · RB / G puts it back',
           1800
         );
-      } else say('No grenades left', 900);
+      } else if (!was) say('No grenades left', 900);
     }
     if (inp.care) {
       pl.care = !pl.care;
@@ -369,7 +410,12 @@ function createPlayer(b) {
       };
     }
     pl.aim = pl.yaw;
-    if (pl.grenade) pl.grenadeDist = Math.max(5, Math.min(40, pl.grenadeDist + inp.rz * 18 * dt + inp.range));
+    if (pl.grenade && pl.lob)
+      pl.lobDist = Math.max(15, Math.min(200, pl.lobDist + inp.rz * 45 * dt + inp.range * 4));
+    else if (pl.grenade && pl.bag)
+      pl.bagDist = Math.max(4, Math.min(14, pl.bagDist + inp.rz * 8 * dt + inp.range * 0.5));
+    else if (pl.grenade)
+      pl.grenadeDist = Math.max(5, Math.min(40, pl.grenadeDist + inp.rz * 18 * dt + inp.range));
     let aim = pl.aim;
     let rollTo = null;
     if (rolling) {
@@ -407,8 +453,20 @@ function createPlayer(b) {
     view = { aim, long: aiming, close: aimIn, grenade: null, ahead };
     if (pl.grenade) {
       const gh = aim != null ? aim : m.heading || 0;
-      view.grenade = { x: m.x + Math.sin(gh) * pl.grenadeDist, z: m.z + Math.cos(gh) * pl.grenadeDist };
-      if (firing && !pl.fireHeld) {
+      const far = pl.lob ? pl.lobDist : pl.bag ? (pl.place ? 1.1 : pl.bagDist) : pl.grenadeDist;
+      view.grenade = { x: m.x + Math.sin(gh) * far, z: m.z + Math.cos(gh) * far };
+      if (pl.lob) {
+        // On his muzzle for as long as it is readied (world.js lobbing); the trigger is remembered while he fits it.
+        if (firing && !pl.fireHeld) pl.lobFire = true;
+        if (m.lob && m.lob.fired != null) {
+          pl.grenade = pl.lob = pl.lobFire = false;
+          pl.spent = true;
+        } else p.rifleGrenadeAt = { x: view.grenade.x, z: view.grenade.z, fire: pl.lobFire };
+      } else if (firing && !pl.fireHeld && pl.bag) {
+        p.satchelAt = { x: view.grenade.x, z: view.grenade.z, place: pl.place };
+        pl.grenade = pl.bag = false;
+        pl.spent = true;
+      } else if (firing && !pl.fireHeld) {
         p.throwAt = view.grenade;
         pl.grenade = false;
         pl.spent = true;

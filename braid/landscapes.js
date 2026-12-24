@@ -493,7 +493,156 @@
         .map(([x, z], i) => ({ id: 'ABC'[i], x, z, r: 19 }))
     };
   }
+  /* Bocage (Ivan's hedgerow notes, 2026-12-21, #905): small Norman fields, about 95 m by 70, each shut in by an
+     earth bank with a hedge on it, 3.4 m through. A tank's way out of a field is its one gate or the lane up the
+     middle, sunk between two banks. A man has more: gaps he can squeeze through, and slots cut down to the bank to
+     fire over. The north half is the south half turned round, so neither side has the better ground. */
+  function bocage(seed) {
+    let state = (seed ^ 0x3c6ef35f) >>> 0;
+    const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296,
+      range = (a, b) => a + (b - a) * random();
+    random();
+    const SIZE = 500,
+      MID = SIZE / 2,
+      LANE = 5.5, // half the lane between its banks
+      GATE = 3.8, // half a field gate
+      HD = 1.7,
+      features = [];
+    // Each thing and its twin across the middle of the map.
+    function put(f) {
+      features.push(f, { ...f, x: SIZE - f.x, z: SIZE - f.z });
+    }
+    // A bank from u0 to u1 along x (or, `up`, along z) at v, with gates at the places given.
+    function bank(up, v, u0, u1, gates) {
+      const piece = (a, b, low) => {
+        if (b - a < 0.6) return;
+        const u = (a + b) / 2;
+        put({
+          type: 'hedgerow',
+          x: up ? v : u,
+          z: up ? u : v,
+          hw: (b - a) / 2,
+          hd: low ? 1.1 : HD,
+          a: up ? Math.PI / 2 : 0,
+          h: low ? 1.1 : 2.2,
+          bank: true
+        });
+      };
+      const stops = [...gates].sort((p, q) => p - q);
+      let u = u0;
+      for (const end of [...stops.map(g => g - GATE), u1]) {
+        let slot = random() < 0.5;
+        while (end - u > 17) {
+          const long = range(8, 12);
+          piece(u, u + long, false);
+          u += long;
+          if (slot) piece(u, u + 2.4, true);
+          u += slot ? 2.4 : 3;
+          slot = !slot;
+        }
+        piece(u, end, false);
+        u = end + 2 * GATE;
+      }
+    }
+    const rows = [82, 146 + range(-4, 4), 215],
+      cross = [
+        [60, 152].map(x => x + range(-8, 8)).concat([348, 440].map(x => x + range(-8, 8))),
+        [104, 396].map(x => x + range(-10, 10))
+      ];
+    rows.forEach((z, r) => {
+      // One gate a field, by one of its corners.
+      const ends = [4, ...cross[Math.min(r, 1)].filter(x => x < MID), MID - LANE],
+        far = [MID + LANE, ...cross[Math.min(r, 1)].filter(x => x > MID), SIZE - 4];
+      for (const line of [ends, far]) {
+        const gates = [];
+        for (let i = 1; i < line.length; i++) {
+          const a = line[i - 1],
+            b = line[i];
+          if (b - a > 40) gates.push(random() < 0.5 ? a + range(11, 18) : b - range(11, 18));
+        }
+        bank(false, z, line[0], line[line.length - 1], gates);
+      }
+    });
+    cross.forEach((xs, r) => {
+      const z0 = rows[r] + HD,
+        z1 = rows[r + 1] - HD;
+      for (const x of xs) bank(true, x, z0, z1, random() < 0.5 ? [range(z0 + 12, z1 - 12)] : []);
+      for (const x of [MID - LANE - HD, MID + LANE + HD]) bank(true, x, z0, z1, [range(z0 + 14, z1 - 14)]);
+    });
+    // The fields the objectives stand in, open to the road along the middle.
+    for (const x of [62, 186]) {
+      bank(true, x, rows[2] + HD, MID - 5, []);
+      bank(true, x, MID + 5, SIZE - rows[2] - HD, []);
+    }
+    const house = (x, z, w, d, a) => {
+      for (const q of [0, 1])
+        features.push(
+          ...Terrain.building({
+            x: q ? SIZE - x : x,
+            z: q ? SIZE - z : z,
+            w,
+            d,
+            a: a + q * Math.PI,
+            doors: ['front', 'back'],
+            windows: { front: 2, back: 1, ends: 0 }
+          })
+        );
+    };
+    house(108, 239, 15, 10, Math.PI);
+    house(228, 263, 13, 10, 0);
+    for (const [x, z, hw, a] of [
+      [131, 240, 6, Math.PI / 2],
+      [118, 259, 8, 0],
+      [92, 262, 6, 0.1],
+      [146, 262, 5, -0.1],
+      [262, 262, 6, 0],
+      [215, 240, 5, Math.PI / 2]
+    ])
+      put({ type: 'cwall', x, z, hw, hd: 0.4, a, h: 1.15, kind: 'stone' });
+    // Orchard trees and shell holes, clear of the banks and the roads.
+    const clear = (x, z, r) =>
+      Math.abs(x - MID) > r + 11 &&
+      Math.abs(z - MID) > r + 5 &&
+      features.every(f => {
+        const c = Math.cos(f.a || 0),
+          s = Math.sin(f.a || 0),
+          u = Math.abs((x - f.x) * c + (z - f.z) * s) - (f.hw || f.r || 0),
+          v = Math.abs((z - f.z) * c - (x - f.x) * s) - (f.hd || f.r || 0);
+        return Math.hypot(Math.max(0, u), Math.max(0, v)) > r + 6;
+      });
+    for (let i = 0; i < 26; i++) {
+      const x = range(20, SIZE - 20),
+        z = range(90, MID),
+        tree = i % 3 === 0,
+        r = tree ? 2.8 : range(2.2, 3);
+      if (!clear(x, z, r)) continue;
+      put(tree ? { type: 'hedge', x, z, r, h: 5 } : { type: 'crater', x, z, r, depth: 0.7 });
+    }
+    return {
+      size: SIZE,
+      features,
+      roads: [
+        {
+          pts: [
+            [MID, 0],
+            [MID, SIZE]
+          ],
+          w: 5
+        },
+        {
+          pts: [
+            [0, MID],
+            [SIZE, MID]
+          ],
+          w: 5
+        }
+      ],
+      spawn: { usZ: 54, geZ: 446, hqUsZ: 24, hqGeZ: 476, spacing: 100 },
+      objectives: [120, 250, 380].map((x, i) => ({ id: 'ABC'[i], x, z: MID, r: 30 }))
+    };
+  }
   return function landscape(kind, seed = 7) {
+    if (kind === 'bocage') return bocage(seed);
     if (kind === 'urban-village') return settlement(kind, seed, 3, 3);
     if (kind === 'urban-town') return settlement(kind, seed, 5, 4);
     if (kind === 'metropolitan') return settlement(kind, seed, 6, 5);

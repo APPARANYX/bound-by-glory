@@ -57,7 +57,9 @@ const FX_VIEW = {
   keepSame: true,
   turnBeam: true,
   // live.script fx_view: the chimneys' smoke is drawn by the game from the battle time (#1104). AIR_GPU=0 for ?airGpu=0.
-  airGpu: process.env.AIR_GPU === '0' ? undefined : true
+  airGpu: process.env.AIR_GPU === '0' ? undefined : true,
+  grenadeArt: true,
+  gore: true
 };
 const PASSES = [
   { name: 'sim', req: { views: 0 } },

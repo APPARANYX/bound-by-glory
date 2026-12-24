@@ -132,6 +132,7 @@ jobs:
           sparse-checkout: |
             footsteps
             foley
+            vehicles
           persist-credentials: false
 
       - name: Add the soldier foley
@@ -150,6 +151,24 @@ jobs:
               done
           done
           find "$RUNNER_TEMP/site/foley-audio" -type f 2>/dev/null | wc -l
+
+      # The tanks' sounds (tools/defold/tank_sound.lua; ElevenLabs, never in this public repo): the clips the
+      # combat-sfx manifest's group vehicles names, from the same private audio commit (tank-audio/).
+      - name: Add the tanks' sounds
+        shell: bash
+        run: |
+          set -euo pipefail
+          for to in "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/debug"; do
+            mkdir -p "$to/tank-audio"
+            python3 -c 'import json; [print(f) for c in json.load(open("Assets/audio/combat-sfx-manifest.json"))["groups"]["vehicles"].values() for f in c["files"]]' |
+              while read -r f; do
+                for clip in "$f" "${f%.mp3}.ogg"; do
+                  if [[ -f ".runtime/private-audio/$clip" ]]; then cp ".runtime/private-audio/$clip" "$to/tank-audio/"
+                  else echo "::warning::$clip is not in the private audio yet: silent"; fi
+                done
+              done
+          done
+          ls "$RUNNER_TEMP/site/tank-audio" | wc -l
 
       - name: Upload to defold/<slug>/
         shell: bash

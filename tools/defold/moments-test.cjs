@@ -70,6 +70,8 @@ const FX_VIEW = {
   keepWoods: 2,
   keepSame: true,
   turnBeam: true,
+  grenadeArt: true,
+  gore: true,
   airGpu: true // live.script fx_view: the chimneys' smoke is drawn by the game from the battle time (#1104)
 };
 const sha = text => crypto.createHash('sha256').update(text).digest('hex').slice(0, 16);

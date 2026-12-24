@@ -9,6 +9,9 @@ local M = {}
 
 -- The site's clips (lab.js's audio.js defaultBase: the deployed site's Assets/audio/).
 M.BASE = "https://test.ivandpopov.com/bound-by-glory/Assets/audio/"
+-- The tanks' clips (tank_sound.lua): beside the game's own page in the site's builds of it (braid-defold-web.yml);
+-- a native build takes them from the site (braid.tankAudio=URL: from elsewhere, for checks).
+M.TANKS = "https://test.ivandpopov.com/bound-by-glory/defold/experiment-braid-solid-world/tank-audio/"
 -- The soldier foley's clips (audio.js footsteps and foley; sound.js names them local/<clip>) until the site has
 -- them: beside the game's own page in the site's builds of it (braid-defold-web.yml, foley-audio/); a native build
 -- takes them from the main build's folder (braid.foleyAudio=URL: from elsewhere, for checks).
@@ -21,7 +24,8 @@ local clips = {} -- "audio/<path>.mp3" -> {res = sound resource} | "asking" | "b
 local queue, fetching = {}, 0
 local loaded, ended = {}, {}
 local voices, free = {}, {}
-local factory_url
+local factory_url, loop_url
+local looping, tank_id = {}, 0 -- the tanks' loops by key (natively); their one-shots count down from 0
 local made = 0
 
 local page = false -- the page's Web Audio plays (page-sound.js)
@@ -29,18 +33,25 @@ local foley = true -- ?foley=0 (braid.foley=0): no footsteps, cloth or gear (aud
 local falloff = "" -- ?foleyFalloff=linear: the first foley falloff (audio.js foleyLevel)
 
 local function address(name)
+    local tank = name:match("^tank/(.+)")
+    if tank then return M.TANKS .. tank end
     local rel = name:gsub("^audio/", "")
     local here = rel:match("^local/(.+)")
     return here and M.LOCAL .. here or M.BASE .. rel
 end
 
-function M.init(url)
-    factory_url = url
+function M.init(url, loops)
+    factory_url, loop_url = url, loops
     foley = s.flag("foley", true)
     falloff = s.option("foleyFalloff")
-    local there = s.option("foleyAudio")
-    if html5 then M.LOCAL = html5.run("new URL('foley-audio/', location.href).href")
-    elseif there ~= "" then M.LOCAL = there end
+    local tanks, there = s.option("tankAudio"), s.option("foleyAudio")
+    if html5 then
+        M.TANKS = html5.run("new URL('tank-audio/', location.href).href")
+        M.LOCAL = html5.run("new URL('foley-audio/', location.href).href")
+    else
+        if tanks ~= "" then M.TANKS = tanks end
+        if there ~= "" then M.LOCAL = there end
+    end
     local filter, limit = s.flag("soundFilter", true), s.flag("soundLimit", true)
     if html5 and (filter or limit) then
         local player = sys.load_resource("/data/page-sound.js")
@@ -165,6 +176,55 @@ function M.output(out)
     pump()
     play(out.play)
     M.status = out.status
+end
+
+-- The tanks (tank_sound.lua): clips to have ready; then what starts now and what runs on, every time it is asked.
+function M.want(names)
+    for _, name in ipairs(names) do
+        if clips[name] == nil then
+            clips[name] = "asking"
+            queue[#queue + 1] = name
+        end
+    end
+    pump()
+end
+function M.tanks(plays, loops)
+    if page then page_events() end
+    for _, p in ipairs(plays) do
+        -- Ids of their own: audio.js, told that one ended, knows none below 0.
+        tank_id = tank_id - 1
+        table.insert(p, 1, tank_id)
+    end
+    play(plays)
+    if page then
+        html5.run("window.__braidSound.loops(" .. (#loops > 0 and json.encode(loops) or "[]") .. ");void 0")
+        return
+    end
+    local on = {}
+    for _, l in ipairs(loops) do
+        local key, c = l[1], clips[l[2]]
+        if type(c) == "table" then
+            on[key] = true
+            local v = looping[key]
+            if not v then
+                local id = factory.create(loop_url)
+                v = {id = id, url = msg.url(nil, id, "sound")}
+                looping[key] = v
+                go.set(v.url, "sound", c.res)
+                sound.play(v.url)
+            end
+            go.set(v.url, "gain", math.min(1, l[3]))
+            go.set(v.url, "pan", l[4])
+            go.set(v.url, "speed", l[5])
+        end
+    end
+    for key, v in pairs(looping) do
+        if not on[key] then
+            sound.stop(v.url)
+            go.delete(v.id)
+            looping[key] = nil
+        end
+    end
 end
 
 -- A new battle: the manifest goes to its bundle again (the clips stay fetched, and are handed over as it
