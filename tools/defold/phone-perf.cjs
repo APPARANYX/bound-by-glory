@@ -15,12 +15,13 @@
 // and the range, and a difference smaller than the ranges say nothing.
 //
 // Options: --seconds 60 (per run, after the game starts), --skip 5 (leading PERF windows left out: load and warm-up),
-// --repeats 3, --size phone|desktop, --dpr 1, --man us-s0-m1 (or none: the map view, nobody played), --walk 1 (hold W from 5 s in), --zoom 0 (E presses, map view), --query "extra=1".
+// --repeats 3, --size phone|desktop, --dpr 1, --man us-s0-m1 (or none: the map view, nobody played), --walk 1 (hold W from 5 s in), --zoom 0 (E presses, map view), --query "extra=1",
+// --min-windows 5 (a run with fewer, or with a figure on no line, fails the tool).
 // Needs playwright (npm i --no-save playwright@1.66.1 && npx playwright install chromium).
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
-const { parse } = require('./perf-summary.cjs');
+const { parse, blind } = require('./perf-summary.cjs');
 
 const MIME = {
   '.html': 'text/html',
@@ -186,6 +187,8 @@ async function main() {
       const res = await run(o, arm, tag);
       const s = parse(res.lines.join('\n'), { skip });
       runs[arm].push({ ...res, summary: s });
+      const why = blind(s, Number(o['min-windows'] ?? 5));
+      if (why) res.errors.push('blind run ' + tag + ': ' + why);
       console.error(
         `${tag}: ${((Date.now() - t) / 1000).toFixed(0)} s, ${s.windows} windows, ${s.slowSummary.frames} slow frames, ${res.errors.length} script errors`
       );
@@ -228,7 +231,9 @@ async function main() {
   );
   out.push(
     '',
-    errs.length ? `Script errors: ${errs.length} (first: ${errs[0]})` : 'No script or page errors in any run.'
+    errs.length
+      ? `Errors and blind runs: ${errs.length} (first: ${errs[0]})`
+      : 'No script or page errors, and no blind runs.'
   );
   const slow = Object.entries(runs).map(
     ([arm, rs]) =>

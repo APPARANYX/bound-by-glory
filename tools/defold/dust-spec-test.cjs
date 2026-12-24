@@ -196,7 +196,7 @@ for (const book of roleBooks) {
         JSON.stringify({
           pl: { now: i * 100, ...(i === 0 ? { next: true, id: 'us-s0-m1' } : {}) },
           ...C.REQUEST,
-          view: V
+          view: { ...V, dustGpu: undefined } // ?dustGpu=0: the dust in fx.x, as the packet sent it before the GPU drew it
         })
       )
     );

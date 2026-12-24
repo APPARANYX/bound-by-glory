@@ -69,12 +69,11 @@
       }
     },
     "desert^phone": {
-      "totalKB": 58.53,
-      "maxKB": 61.4,
+      "totalKB": 9.66,
+      "maxKB": 11.8,
       "parts": {
         "views.men": 5.69,
         "views.camera": 0.41,
-        "fx.x": 48.87,
         "fx.j": 2.04,
         "fx.ob": 0.09,
         "men": 0.54,
@@ -97,12 +96,11 @@
       }
     },
     "desert": {
-      "totalKB": 239.93,
-      "maxKB": 241.1,
+      "totalKB": 66.84,
+      "maxKB": 67.7,
       "parts": {
         "views.men": 5.69,
         "views.camera": 0.41,
-        "fx.x": 173.1,
         "fx.j": 59.39,
         "fx.ob": 0.09,
         "men": 0.54,

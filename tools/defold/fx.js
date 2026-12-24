@@ -1443,6 +1443,7 @@ function createFx(b, look, climate) {
     /* The sky over it all (lab.js after the tops; daylight's cloud shadows and the screen's atmosphere and
        finish are the game's own passes): birds and climate.js's air (x), then its lit panes and harbour
        lights (y), over the atmosphere. */
+    let dustOut;
     if (climate && climate.enabled) {
       const view = labView();
       g.layer = 'x';
@@ -1450,9 +1451,14 @@ function createFx(b, look, climate) {
       if (cam.airGpu) {
         /* air in the Lab's order round the chimneys' smoke the game draws (fxz): what air draws before the smoke
            (dust, the fountain) here in 'x', after the birds; what after it (the hedges' sun rays, glints and
-           pollen) in 'j', which the game draws over the smoke. */
-        const parts = airParts(b.terrain);
+           pollen) in 'j', which the game draws over the smoke. With view.dustGpu the game draws the desert's
+           dust too (fxi, over 'x' and under the smoke), where it is the last of that part (no fountain after it);
+           on other maps nothing changes. */
+        const S = b.terrain.scenery;
+        const gpuDust = !!(cam.dustGpu && S && S.region === 'desert' && !S.urban && !S.city);
+        const parts = airParts(b.terrain, gpuDust);
         climate.air(g, xy, view, parts.before, b.time);
+        if (gpuDust) dustOut = dustCells(view);
         if (parts.after) {
           g.layer = 'j';
           climate.air(g, xy, view, parts.after, b.time);
@@ -1483,7 +1489,8 @@ function createFx(b, look, climate) {
       fc: crownsOut || undefined,
       fw: woodsOut || undefined,
       hb: beamOut || undefined,
-      zc: cam.airGpu && climate && climate.enabled ? chimneys() : undefined
+      zc: cam.airGpu && climate && climate.enabled ? chimneys() : undefined,
+      dd: dustOut
     };
   }
   /* The chimneys' smoke the game draws itself (view.airGpu; fx/smoke.vp from the battle time every frame, as the Lab
@@ -1494,22 +1501,30 @@ function createFx(b, look, climate) {
     split = null;
   /* The map air draws from, without its chimneys, in two: before (no hedges: air's last part is theirs) and after
      (no desert dust and no fountain: its parts before the smoke). air keeps no state between calls (its moving
-     parts are its time's), so the two draw what it draws in one, in its order. */
-  function airParts(T) {
+     parts are its time's), so the two draw what it draws in one, in its order. noDust (view.dustGpu): before
+     without the desert's dust too (its region, which air reads for nothing else), the game's to draw. */
+  function airParts(T, noDust) {
     const S = T.scenery,
       F = T.features;
     // A map with no scenery (the countryside's, the meeting's): air draws nothing on it, and nor does this (Sol's
     // review of #1104: a scenery made up here would have drawn its hedges' rays and pollen).
     if (!S) return { before: T, after: null };
-    if (!split || split.scenery !== S || split.features !== F || split.n !== F.length) {
+    if (
+      !split ||
+      split.scenery !== S ||
+      split.features !== F ||
+      split.n !== F.length ||
+      split.noDust !== noDust
+    ) {
       const over = o =>
         Object.create(T, Object.fromEntries(Object.entries(o).map(([k, value]) => [k, { value }])));
       split = {
         scenery: S,
         features: F,
         n: F.length,
+        noDust,
         before: over({
-          scenery: Object.assign({}, S, { smoke: [] }),
+          scenery: Object.assign({}, S, { smoke: [] }, noDust ? { region: null } : {}),
           features: F.filter(f => f.type !== 'hedge')
         }),
         after: over({
@@ -1529,6 +1544,36 @@ function createFx(b, look, climate) {
     if (text === chimneysSent) return undefined;
     chimneysSent = text;
     return list;
+  }
+  /* The desert's dust the game draws itself (view.dustGpu; fx/dust.vp from the battle time every frame, as climate.js
+     air draws it; ?dustGpu=0: in the 'x' layer here, as before): the cells air draws for this view, [lo, hi, jlo,
+     jhi] (its own loop's bounds: cell i, j is one puff), or 0 where it draws none (not the desert, reduced motion,
+     rain or a storm, winter or snow, or under 2 view units a metre, 5 at the phone's detail), when they change. */
+  let dustSent = null;
+  function dustCells(view) {
+    const S = b.terrain.scenery,
+      s = view.ppm,
+      weather = climate.options && climate.options.weather;
+    const on =
+      S &&
+      S.region === 'desert' &&
+      !climate.still &&
+      !wet &&
+      !winter &&
+      weather !== 'snow' &&
+      s >= (climate.mobile ? 5 : 2);
+    const cells = on
+      ? [
+          Math.floor((view.x0 - 25) / 32),
+          Math.ceil((view.x0 + view.w / s) / 32),
+          Math.floor((view.z1 - view.h / s) / 16) - 1,
+          Math.floor(view.z1 / 16)
+        ]
+      : 0;
+    const text = JSON.stringify(cells);
+    if (text === dustSent) return undefined;
+    dustSent = text;
+    return cells;
   }
   /* The lighthouse's beam (battle.js view.turnBeam; ?beamTurn=0 off), once: its triangles at rest and how it
      turns, [records, x, z, radians a second, radians at time 0], for the game to turn every frame. */
