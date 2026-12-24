@@ -342,6 +342,14 @@ function fx(write, quote) {
       'vertex_constants { name: "view_proj" type: CONSTANT_TYPE_VIEWPROJ }\nvertex_constants { name: "world" type: CONSTANT_TYPE_WORLD }\n' +
       'vertex_constants { name: "u_smoke" type: CONSTANT_TYPE_USER value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 } }\n'
   );
+  // The desert's dust (fx.lua dust_mesh): in the sky pass after the air's 'x', under the smoke, in the mesh's own space.
+  write(
+    'fx/fxdust.material',
+    'name: "fxdust"\ntags: "sky"\nvertex_program: "/fx/dust.vp"\nfragment_program: "/fx/dust.fp"\nvertex_space: VERTEX_SPACE_LOCAL\n' +
+      'vertex_constants { name: "view_proj" type: CONSTANT_TYPE_VIEWPROJ }\nvertex_constants { name: "world" type: CONSTANT_TYPE_WORLD }\n' +
+      'vertex_constants { name: "u_dust" type: CONSTANT_TYPE_USER value { x: 0.0 y: 0.0 z: 0.0 w: 0.0 } }\n' +
+      'vertex_constants { name: "u_cells" type: CONSTANT_TYPE_USER value { x: 0.0 y: -1.0 z: 0.0 w: -1.0 } }\n'
+  );
   write('fx/fxscreen.material', fxMaterial('fxscreen', 'screen', 'fx.fp'));
   write('fx/fxsky2.material', fxMaterial('fxsky2', 'sky2', 'fx.fp'));
   for (const [id, material] of FX_MESHES) {
@@ -349,12 +357,12 @@ function fx(write, quote) {
       write(`fx/${id}.buffer`, cropBuffer(id));
       continue;
     }
-    if (material === 'fxsmoke') {
+    if (material === 'fxsmoke' || material === 'fxdust') {
       write(
         `fx/${id}.buffer`,
         JSON.stringify([
           { name: 'position', type: 'float32', count: 3, data: new Array(9).fill(0) },
-          { name: 'smoke', type: 'float32', count: 4, data: new Array(12).fill(0) },
+          { name: material === 'fxdust' ? 'dust' : 'smoke', type: 'float32', count: 4, data: new Array(12).fill(0) },
           { name: 'corner', type: 'float32', count: 2, data: new Array(6).fill(0) }
         ])
       );
@@ -422,6 +430,7 @@ const FX_MESHES = [
   ['fxt', 'fxadd', 0], // the tracers (per frame)
   ['fxd', 'fxsun', 0.1], // daylight's cloud shadows (per frame)
   ['fxx', 'fxsky', 0.2], // birds, chimney smoke, the fountain, pollen (climate.js air)
+  ['fxi', 'fxdust', 0.202], // the desert's dust, from the battle time every frame (fx/dust.vp; ?dustGpu=0: in fxx)
   ['fxz', 'fxsmoke', 0.205], // the chimneys' smoke, from the battle time every frame (fx/smoke.vp; ?airGpu=0: in fxx)
   ['fxj', 'fxsky', 0.21], // what climate.js air draws over that smoke: the hedges' sun rays, glints, pollen (?airGpu)
   ['fxk', 'fxscreen', 0, true], // the atmosphere, in window px (per frame; not under the view)

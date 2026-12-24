@@ -55,7 +55,8 @@ const VIEW = {
   keepWoods: 2,
   keepSame: true,
   turnBeam: true,
-  airGpu: true
+  airGpu: true,
+  dustGpu: true
 };
 for (const k of viewKeys) if (!(k in VIEW)) VIEW[k] = true;
 for (const k of off) delete VIEW[k];

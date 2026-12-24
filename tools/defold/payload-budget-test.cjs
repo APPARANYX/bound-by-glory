@@ -33,8 +33,9 @@ const PART_FLOOR = 0.05, // KB a tick: a part under 50 bytes is in the total and
 const BUDGET_FILE = path.join(__dirname, 'payload-budget.json');
 // The two climates are the effects' layer j at its two sizes (hedge pollen alone at noon; with the sun's rays and
 // glints at sunset and dawn), so a change to either is held to its own budget.
+// The desert: its dust drawn by the game (fx/dust.vp; ?dustGpu=0 sent in 'x', about 170 KB a tick), its hedges' 'j'.
 const MAPS = (
-  process.env.MAPS || 'metropolitan,meeting,trench@250,metropolitan~sunset,metropolitan~autumn'
+  process.env.MAPS || 'metropolitan,meeting,trench@250,metropolitan~sunset,metropolitan~autumn,desert'
 ).split(',');
 // live.script's fx_view for a 1440 x 900 window in the player view, 75 m ahead.
 const VIEW = {
@@ -55,7 +56,8 @@ const VIEW = {
   keepWoods: 2,
   keepSame: true,
   turnBeam: true,
-  airGpu: true // #1104: the game asks for its chimneys' smoke on the GPU (live.script fx_view)
+  airGpu: true, // #1104: the game asks for its chimneys' smoke on the GPU (live.script fx_view)
+  dustGpu: true // and the desert's dust (fx/dust.vp)
 };
 const atlases = {},
   sheets = [];

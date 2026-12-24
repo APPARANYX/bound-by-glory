@@ -70,7 +70,8 @@ const FX_VIEW = {
   keepWoods: 2,
   keepSame: true,
   turnBeam: true,
-  airGpu: true // live.script fx_view: the chimneys' smoke is drawn by the game from the battle time (#1104)
+  airGpu: true, // live.script fx_view: the chimneys' smoke is drawn by the game from the battle time (#1104)
+  dustGpu: true // and the desert's dust (fx/dust.vp)
 };
 const sha = text => crypto.createHash('sha256').update(text).digest('hex').slice(0, 16);
 

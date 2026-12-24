@@ -57,7 +57,7 @@ function M.init(urls, atlas_texture, sun_texture)
         height = ART, format = graphics.TEXTURE_FORMAT_RGBA}, blank)
     texture = atlas_texture
     for k, url in pairs(meshes) do
-        if k ~= "z" then -- (the chimneys' smoke draws no texture)
+        if k ~= "z" and k ~= "i" then -- (the chimneys' smoke and the desert's dust draw no texture)
             go.set(url, "texture0", k == "d" and sun_texture or texture)
             if k ~= "d" then go.set(url, "texture1", art_texture) end
         end
@@ -833,11 +833,77 @@ local function smoke_mesh(list)
 end
 M.smoke_mesh = smoke_mesh -- (checks)
 
+-- climate.js air's desert dust, drawn by fx/dust.vp from the battle time every frame (fx.js dustCells: the cells air
+-- draws for the tick's view, {lo, hi, jlo, jhi}, or 0 for none, sent when they change; ?dustGpu=0: in the 'x' layer,
+-- never sent). Cell i, j is one puff: a quad 5.657 m each way from its centre, with climate.js random(931 i + j)
+-- and random(931 i + j + 15) worked out here (in doubles: a shader's sin of thousands of radians is not air's). The
+-- mesh holds every cell seen this battle (with the map and 192 m round it at first) and grows only when a view
+-- needs a cell it does not hold; fx/dust.vp draws those of the tick's view, as air does.
+local DUST_STREAMS = {
+    {name = hash("position"), type = buffer.VALUE_TYPE_FLOAT32, count = 3},
+    {name = hash("dust"), type = buffer.VALUE_TYPE_FLOAT32, count = 4},
+    {name = hash("corner"), type = buffer.VALUE_TYPE_FLOAT32, count = 2}
+}
+local DUST_QUAD = {{-1, -1}, {1, -1}, {1, 1}, {-1, -1}, {1, 1}, {-1, 1}}
+local DUST_ROUND = 192 -- metres round the map the first mesh holds
+local dust_built, dust_cells = nil, nil -- the mesh's cells; the tick's (nil: none drawn)
+local function dust_random(n) -- climate.js random
+    local v = math.sin(n * 78.233 + 4.35) * 43758.5453
+    return v - math.floor(v)
+end
+-- The mesh of cells c ({lo, hi, jlo, jhi}; nil: none).
+local function dust_mesh(c)
+    local n = c and (c[2] - c[1] + 1) * (c[4] - c[3] + 1) * 6 or 0
+    local buf = buffer.create(math.max(3, n), DUST_STREAMS)
+    local pos, du, co = buffer.get_stream(buf, "position"), buffer.get_stream(buf, "dust"), buffer.get_stream(buf, "corner")
+    for i = 1, 9 do pos[i] = 0 end -- none: one triangle with no area (a new buffer's memory is not cleared)
+    for i = 1, 12 do du[i] = 0 end
+    for i = 1, 6 do co[i] = 0 end
+    local U, v = s.ppm, 0
+    if c then
+        for i = c[1], c[2] do
+            for j = c[3], c[4] do
+                local k = i * 931 + j
+                local r1, r2 = dust_random(k), dust_random(k + 15)
+                for _, q in ipairs(DUST_QUAD) do
+                    -- (Not drawn by: fx/dust.vp works each corner out. It spans the cell's puff.)
+                    pos[v * 3 + 1], pos[v * 3 + 2], pos[v * 3 + 3] = (i * 32 + 12 + 18 * q[1]) * U - 512, (j * 16 + 9 + 15 * q[2]) * U - 512, 0
+                    du[v * 4 + 1], du[v * 4 + 2], du[v * 4 + 3], du[v * 4 + 4] = i, j, r1, r2
+                    co[v * 2 + 1], co[v * 2 + 2] = q[1], q[2]
+                    v = v + 1
+                end
+            end
+        end
+    end
+    resource.set_buffer(go.get(meshes.i, "vertices"), buf)
+    dust_built = c
+    perf.count("upload")
+end
+-- A tick's cells (fx.dd).
+local function dust_take(dd)
+    if type(dd) ~= "table" then
+        dust_cells = nil
+        return
+    end
+    local b = dust_built
+    if not (b and dd[1] >= b[1] and dd[2] <= b[2] and dd[3] >= b[3] and dd[4] <= b[4]) then
+        local size = s.size or 500
+        local round = {math.floor(-(DUST_ROUND + 25) / 32), math.ceil((size + DUST_ROUND) / 32),
+            math.floor(-DUST_ROUND / 16) - 1, math.floor((size + DUST_ROUND) / 16)}
+        b = b or round
+        dust_mesh({math.min(b[1], round[1], dd[1]), math.max(b[2], round[2], dd[2]),
+            math.min(b[3], round[3], dd[3]), math.max(b[4], round[4], dd[4])})
+    end
+    dust_cells = {dd[1], dd[2], dd[3], dd[4]}
+end
+M.dust_take = dust_take -- (checks)
+
 -- A new tick's effects (f.fx): the layers into their meshes; new flights join those in the air.
 function M.tick(fx)
     if not meshes then return end
     if not fx then
         if meshes.z then smoke_mesh({}) end
+        if meshes.i then dust_cells = nil; dust_mesh(nil) end
         for _, k in ipairs({"u", "g", "e", "f", "s", "w", "a", "x", "j", "y"}) do
             if GLIDE[k] then glide_upload(k, {}, {}) else upload(meshes[k], {}) end
         end
@@ -850,6 +916,7 @@ function M.tick(fx)
         return
     end
     if fx.zc and meshes.z then smoke_mesh(fx.zc) end
+    if fx.dd ~= nil and meshes.i then dust_take(fx.dd) end
     local fw = fx.fw
     if fw then
         for _, id in ipairs(fw.g or {}) do woods[id] = nil end
@@ -979,6 +1046,13 @@ function M.frame(now, alpha)
         local c = s.climate
         local on = smoke_on and c and s.ppm * s.zoom >= (c.detail == "mobile" and 5 or 2)
         go.set(meshes.z, "u_smoke", vmath.vector4(c and c.still and 0 or now, s.ppm, on and 1 or 0, 0))
+    end
+    -- The desert's dust at the battle time drawn (fx/dust.vp): the tick's cells, none zoomed out past air's 2 (5).
+    if meshes.i then
+        local c, d = s.climate, dust_cells
+        local on = d and c and s.ppm * s.zoom >= (c.detail == "mobile" and 5 or 2)
+        go.set(meshes.i, "u_dust", vmath.vector4(now * .135 % 1, s.ppm, on and 1 or 0, 0))
+        if d then go.set(meshes.i, "u_cells", vmath.vector4(d[1], d[2], d[3], d[4])) end
     end
     -- The crowns sway at the battle time drawn (fx/breeze.vp).
     local sway = vmath.vector4(now, s.ppm, 0, 0)

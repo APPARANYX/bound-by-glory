@@ -28,6 +28,8 @@ const DEFAULT_ON = [
   'coneSkip',
   'cropMove',
   'downBlank',
+  // The desert's dust drawn by the game from the battle time (fx/dust.vp); ?dustGpu=0 in the 'x' layer as before.
+  'dustGpu',
   'earsOnHim',
   'elevDial',
   'fieldDust',
@@ -289,7 +291,8 @@ console.log(
     'fog-mask-test.cjs',
     'tick-bench.cjs',
     'pollen-spec-test.cjs',
-    'fxj-census.cjs'
+    'fxj-census.cjs',
+    'dust-census.cjs'
   ];
   for (const tool of tools) {
     const text = read(tool);
