@@ -3,13 +3,13 @@
   "ticks": 200,
   "maps": {
     "metropolitan": {
-      "totalKB": 625.29,
-      "maxKB": 960.2,
+      "totalKB": 465.42,
+      "maxKB": 800.5,
       "parts": {
         "views.men": 5.84,
         "views.fog": 435.53,
         "views.camera": 0.41,
-        "fx.x": 182.15,
+        "fx.j": 22.28,
         "fx.ob": 0.1,
         "men": 0.55,
         "line": 0.23,
@@ -30,7 +30,7 @@
       }
     },
     "trench@250": {
-      "totalKB": 34.28,
+      "totalKB": 34.29,
       "maxKB": 57.6,
       "parts": {
         "views.men": 3.45,
