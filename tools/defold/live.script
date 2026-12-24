@@ -11,6 +11,7 @@ local snd = require "listen" -- (not "sound": the engine's own module has that n
 local perf = require "perf"
 local clock = require "clock"
 local fogmesh = require "fogmesh"
+local fogpu = require "fogpu"
 -- Render moments the bundle prepares per tick (one a frame at 60 Hz); ?views=2 or 4 (braid.views): fewer,
 -- to measure what they cost (an even number: the fog shade is the middle and last moments').
 local VIEWS = 6
@@ -58,6 +59,9 @@ local BEAM_TURN
 local AIR_GPU = true
 -- ?fogBuffers=0 (braid.fogBuffers=0): every fog shade into a buffer made for it, as before (fogmesh.lua).
 local FOG_BUFFERS = true
+-- ?fogGpu=0 (braid.fogGpu=0): the fog shade's triangles from the battle every moment, as before; on, the battle sends
+-- the houses and casters once a damage revision and the GPU works the shade out from his eye every frame (fogpu.lua).
+local FOG_GPU = true
 -- ?coneSkip=0 (braid.coneSkip=0): the player view's screen pass works out both blurs and the cone's banks for every
 -- pixel, as before; on, only where they count (fx/composite.fp cone: the same picture). ?coneSkip=check: both, and
 -- red wherever the two would differ on the screen.
@@ -339,6 +343,7 @@ started = function(self, frame)
     s.toast, s.toast_until = nil, 0
     s.fog_before, s.fog_shown = nil, nil
     fogmesh.reset() -- (its buffers at this battle's shades' size)
+    fogpu.build(nil, s.ppm)
     s.cx = men_x()
     self.feel = {shake = 0, grey = 0, at = 0, marks = {}}
     self.medic = {phase = 0, at = 0}
@@ -369,6 +374,9 @@ function init(self)
     FOG_EACH, BEAM_TURN = s.flag("fogEach", true), s.flag("beamTurn", true)
     AIR_GPU = s.flag("airGpu", true)
     FOG_BUFFERS = s.flag("fogBuffers", true)
+    FOG_GPU = s.flag("fogGpu", true)
+    fogpu.init({p = msg.url("#fogpg"), t = msg.url("#fogtg"), v = msg.url("#fogvg")})
+    fogpu.frame(0, 0, nil, 0, 1, false)
     CONE_SKIP = s.option("coneSkip") == "check" and 2 or s.flag("coneSkip", true) and 1 or 0
     HIT_FEEL, MEDIC_EDGE = s.flag("hitFeel", true), s.flag("medicEdge", true)
     GRENADE_RING, SQUAD_ICONS = s.flag("grenadeRing", true), s.flag("squadIcons", true)
@@ -754,7 +762,7 @@ local function tick(self)
     local L = s.listener or {}
     local ears = snd.input(s.sound_on, L.x or 0, L.z or 0, L.alt or 100)
     ears.onHim = EARS_ON_HIM or nil
-    submit(self, {pl = f, fog = s.fps and fog_reach() or 0, fogEach = FOG_EACH or nil, view = fx_view(),
+    submit(self, {pl = f, fog = s.fps and fog_reach() or 0, fogEach = FOG_EACH or nil, fogGpu = FOG_GPU or nil, view = fx_view(),
         sound = ears})
     self.inflight = true
 end
@@ -775,6 +783,7 @@ local function advance(self)
     s.dist_before = s.frame.pv and s.frame.pv.dist
     take_frame(self, f)
     s.frame = f
+    if f.fogGeo then fogpu.build(f.fogGeo, s.ppm) end
     local t0 = perf.now()
     fxl.tick(f.fx)
     perf.add("mesh", t0)
@@ -933,11 +942,17 @@ local function send_fx(self, alpha, anchor)
         return
     end
     local fog = fog_at(alpha)
-    if fog ~= s.fog_shown then
-        s.fog_shown = fog
-        fill_mesh("fogv", fog and fog.v, 2)
-        fill_mesh("fogp", fog and fog.p, 2)
-        fill_mesh("fogt", fog and fog.t, 3)
+    if fog ~= s.fog_shown and not (FOG_GPU and s.fog_shown == false) then
+        -- (?fogGpu: the moment carries no triangles; the meshes are emptied once)
+        s.fog_shown = FOG_GPU and false or fog
+        fill_mesh("fogv", not FOG_GPU and fog and fog.v or nil, 2)
+        fill_mesh("fogp", not FOG_GPU and fog and fog.p or nil, 2)
+        fill_mesh("fogt", not FOG_GPU and fog and fog.t or nil, 3)
+    end
+    local inside = fog and fog.v and #fog.v > 0 or false
+    if FOG_GPU then
+        -- His eye this frame (the camera between the moments), its height this moment, fog.js far.
+        inside = fogpu.frame(s.eye_x, s.eye_z, fog and fog.e, fog_reach() + 40, s.ppm, fog ~= nil)
     end
     local _, _, fz, ox, oy = window_fit()
     local vp = s.view_ppm
@@ -953,7 +968,7 @@ local function send_fx(self, alpha, anchor)
     local feather = clamp(1.2 * vp, 6, 18) -- lab.js featherPx
     msg.post("@render:", "braid_fx", {
         on = true,
-        inside = fog and fog.v and #fog.v > 0 or false,
+        inside = inside,
         eye = vmath.vector4(eye.x, eye.y, ppm, clamp(4 * vp, 18, 56) * fz),
         cone = vmath.vector4(math.cos(math.rad(80)), math.sin(math.rad(80)), 112 * ppm, 2.5 * ppm),
         w2a = vmath.vector4(k * co, k * si, -k * si, k * co),
@@ -999,6 +1014,7 @@ local function draw(self, alpha)
         s.cx, s.cy = px * s.ppm, pz * s.ppm
         anchor = vmath.vector3(SIZE / 2, SIZE / 2 - view_height() * (FPS_ANCHOR - .5), 0)
         s.fps = true
+        s.eye_x, s.eye_z = px, pz
     else
         if s.fps then self.fitted, s.zoom, s.cx, s.cy, s.camrot = true, map_zoom(), men_x(), 512, 0 end
         s.fps = false

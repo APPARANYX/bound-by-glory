@@ -3,11 +3,10 @@
   "ticks": 200,
   "maps": {
     "metropolitan": {
-      "totalKB": 465.42,
-      "maxKB": 800.5,
+      "totalKB": 29.9,
+      "maxKB": 30.5,
       "parts": {
         "views.men": 5.84,
-        "views.fog": 435.53,
         "views.camera": 0.41,
         "fx.j": 22.28,
         "fx.ob": 0.1,
@@ -17,11 +16,10 @@
       }
     },
     "meeting": {
-      "totalKB": 12.66,
-      "maxKB": 16.2,
+      "totalKB": 11.8,
+      "maxKB": 14.7,
       "parts": {
         "views.men": 9.84,
-        "views.fog": 0.89,
         "views.camera": 0.41,
         "fx.ob": 0.09,
         "men": 0.72,
@@ -30,11 +28,10 @@
       }
     },
     "trench@250": {
-      "totalKB": 34.29,
-      "maxKB": 57.6,
+      "totalKB": 8.44,
+      "maxKB": 12.7,
       "parts": {
         "views.men": 3.45,
-        "views.fog": 25.85,
         "views.warps": 0.26,
         "views.camera": 0.54,
         "fx.e": 0.24,

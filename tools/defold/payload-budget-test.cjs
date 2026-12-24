@@ -7,7 +7,8 @@
 // What a tick carries is deterministic, so a budget is exact and its margin small (MARGIN, 2%). Maps: the
 // heaviest (metropolitan), the light one (meeting) and a window with fire and a blast (trench from tick 250,
 // where metropolitan seed 7 has none for its first 150 battle seconds). The game's own request: a played man
-// walking, turning and firing, fogEach, seven moments, the effects view of a 1440 x 900 player view at 75 m.
+// walking, turning and firing, fogEach, fogGpu (#1109: the shade worked out on the GPU), airGpu (#1104), seven moments, the effects
+// view of a 1440 x 900 player view at 75 m.
 //
 //   node payload-budget-test.cjs                   check against payload-budget.json
 //   PAYLOAD_BUDGET_UPDATE=1 node payload-budget-test.cjs   rewrite the budget from this run (+ MARGIN)
@@ -50,7 +51,7 @@ const VIEW = {
   keepWoods: 2,
   keepSame: true,
   turnBeam: true,
-  airGpu: true // live.script fx_view: the chimneys' smoke is drawn by the game from the battle time (#1104)
+  airGpu: true // #1104: the game asks for its chimneys' smoke on the GPU (live.script fx_view)
 };
 const atlases = {},
   sheets = [];
@@ -92,7 +93,7 @@ function measure(spec) {
       firing: i % 30 < 4
     };
     const raw = tick(
-      JSON.stringify({ pl, views: 6, fogReuse: true, fog: 110, fogEach: true, packet: 2, view: VIEW })
+      JSON.stringify({ pl, views: 6, fogReuse: true, fog: 110, fogEach: true, fogGpu: true, packet: 2, view: VIEW })
     );
     const f = JSON.parse(raw);
     if (i === 0) continue; // the first answer carries the map's setup

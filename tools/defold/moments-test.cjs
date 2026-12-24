@@ -101,7 +101,7 @@ for (const spec of SCENARIOS) {
   const skip = Number(at || 0);
   const script = bundle(options(scenario), { sheets, atlases });
   const go = request => play(script, request, TICKS, skip);
-  const full = { views: 6, fog: 0, fogReuse: true, fogEach: true, view: FX_VIEW }; // as live.script asks
+  const full = { views: 6, fog: 0, fogReuse: true, fogEach: true, fogGpu: true, view: FX_VIEW }; // as live.script asks
   const base = go(() => full);
   const frames = base.map(t => JSON.parse(t));
 
