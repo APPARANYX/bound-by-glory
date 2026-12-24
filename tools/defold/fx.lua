@@ -42,6 +42,7 @@ local APPEND = true -- kept meshes grown in place (?fxAppend=0: joined again fro
 local KEPT_MS = 6
 local glide_on = true -- what the Lab moves every frame glides between ticks (GLIDE)
 
+local DUST_LAG = false -- ?dustLag=1 (diagnostics only: M.init, M.frame)
 function M.init(urls, atlas_texture, sun_texture)
     REUSE = s.flag("fxReuse", true)
     meshes = urls
@@ -49,6 +50,10 @@ function M.init(urls, atlas_texture, sun_texture)
     KEPT_MS = tonumber(s.option("keptMs")) or 6
     FADE = s.flag("fxFade", true)
     glide_on = s.flag("fxGlide", true)
+    -- ?dustLag=1 (diagnostics only, off by default; #1116): the desert's dust a tick behind the battle time drawn, where
+    -- the glided 'x' layer's dust was (fx/glide.vp: last tick's vertices to this tick's), for screen parity with
+    -- ?dustGpu=0 paused; never for play.
+    DUST_LAG = s.option("dustLag") == "1"
     APPEND = s.flag("fxAppend", true)
     local blank = buffer.create(ART * ART, {{name = hash("rgba"), type = buffer.VALUE_TYPE_UINT8, count = 4}})
     local bytes = buffer.get_stream(blank, "rgba")
@@ -847,6 +852,7 @@ local DUST_STREAMS = {
 local DUST_QUAD = {{-1, -1}, {1, -1}, {1, 1}, {-1, -1}, {1, 1}, {-1, 1}}
 local DUST_ROUND = 192 -- metres round the map the first mesh holds
 local dust_built, dust_cells = nil, nil -- the mesh's cells; the tick's (nil: none drawn)
+local DUST_TICK = .1 -- the battle's tick, s (live.script TICK)
 local function dust_random(n) -- climate.js random
     local v = math.sin(n * 78.233 + 4.35) * 43758.5453
     return v - math.floor(v)
@@ -1051,7 +1057,8 @@ function M.frame(now, alpha)
     if meshes.i then
         local c, d = s.climate, dust_cells
         local on = d and c and s.ppm * s.zoom >= (c.detail == "mobile" and 5 or 2)
-        go.set(meshes.i, "u_dust", vmath.vector4(now * .135 % 1, s.ppm, on and 1 or 0, 0))
+        local t = DUST_LAG and math.max(0, now - DUST_TICK) or now
+        go.set(meshes.i, "u_dust", vmath.vector4(t * .135 % 1, s.ppm, on and 1 or 0, 0))
         if d then go.set(meshes.i, "u_cells", vmath.vector4(d[1], d[2], d[3], d[4])) end
     end
     -- The crowns sway at the battle time drawn (fx/breeze.vp).

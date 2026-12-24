@@ -323,9 +323,9 @@ console.log(
   lua_run(`FLAGS = {keptMs = "0"}\n${HOST}`);
   lua_run(`FXL = (function() ${read('fx.lua')} end)()
 local s = require "state"
-local urls = {}
-for _, k in ipairs({"v","u","n","g","e","b","f","p","s","m","w","a","t","d","x","i","z","j","k","y","l","q"}) do urls[k] = k end
-FXL.init(urls, "atlas", "sun")
+URLS = {}
+for _, k in ipairs({"v","u","n","g","e","b","f","p","s","m","w","a","t","d","x","i","z","j","k","y","l","q"}) do URLS[k] = k end
+FXL.init(URLS, "atlas", "sun")
 s.ppm, s.zoom, s.size, s.climate = 1024 / 500, 3, 500, {detail = "full"}
 FXL.reset()
 FXL.tick(nil)
@@ -374,6 +374,13 @@ end`);
   assert.equal(lua_run(`return FRAME(${t}, 2.5)`).split(' ')[2], '1', "5 at the phone's detail: drawn");
   lua_run('require("state").climate = {detail = "full"}');
   // None: hidden, the mesh kept; a new battle: the mesh emptied.
+  // ?dustLag=1 (diagnostics only): a tick behind, where the glided 'x' layer's dust was.
+  lua_run('FLAGS.dustLag = "1"; FXL.init(URLS, "atlas", "sun")');
+  u = lua_run(`return FRAME(${t}, 3)`).split(' ').map(Number);
+  assert.ok(near(u[0], ((t - 0.1) * 0.135) % 1, 1e-12), '?dustLag=1: a tick behind');
+  lua_run('FLAGS.dustLag = nil; FXL.init(URLS, "atlas", "sun")');
+  u = lua_run(`return FRAME(${t}, 3)`).split(' ').map(Number);
+  assert.ok(near(u[0], (t * 0.135) % 1, 1e-12), 'off again: the battle time drawn');
   lua_run('FXL.tick({dd = 0})');
   assert.equal(lua_run(`return FRAME(${t}, 3)`).split(' ')[2], '0', 'fx.dd 0: none drawn');
   lua_run('FXL.tick(nil)');
