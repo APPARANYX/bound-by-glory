@@ -4,6 +4,8 @@
 local M = {on = false}
 local before, now_, hits = {}, nil, {}
 local rounds, blasts = {}, {}
+local ghosts = {}
+M.ghosts = true -- ?tankGhosts=0: an enemy tank he loses sight of is simply gone
 local TICK = .1
 local BLAST_R = 8 -- metres: how wide a 75 mm shell's shock ring starts from (a grenade's is 4 or 5)
 M.GLOW = .28 -- s a tracer's track glows on after the shell
@@ -13,7 +15,7 @@ local KEYS = {"id", "kind", "x", "z", "heading", "turret", "left", "right", "can
 
 function M.reset()
     M.on, before, now_, hits = false, {}, nil, {}
-    rounds, blasts = {}, {}
+    rounds, blasts, ghosts = {}, {}, {}
 end
 M.reset()
 
@@ -21,6 +23,12 @@ M.reset()
 function M.take(armor, time)
     M.on = armor ~= nil
     if not armor then return end
+    ghosts = {}
+    for _, g in ipairs(M.ghosts and armor.g or {}) do
+        ghosts[#ghosts + 1] = {id = g[1] .. " last seen", kind = g[2], x = g[3], z = g[4], heading = g[5], turret = g[6],
+            ghost = g[7], left = 0, right = 0, cannon = 0, strikes = 0, wreck = false,
+            crew = {crew = 1, exposed = false, role = "scan", look = g[6], aim = g[6], shots = 0}}
+    end
     before = now_ or {}
     now_ = {}
     for _, r in ipairs(armor.t) do
@@ -112,6 +120,8 @@ function M.states(alpha)
         all[i] = st
         if k.seen == 1 then seen[#seen + 1] = st end
     end
+    -- Where he last saw those he has lost: to draw only.
+    for _, g in ipairs(ghosts) do seen[#seen + 1] = g end
     return seen, all
 end
 

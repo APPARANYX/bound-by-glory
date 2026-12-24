@@ -29,6 +29,10 @@ Tests: `node tanks-test.cjs` (drawing), `node tank-battle-test.cjs` (records), `
   High explosive at groups and men behind cover, solid shot at tanks, the machine gun at the rest; medics are spared.
 - A shell stops at the first thing in its way. High explosive uses the grenades' own burst, against the cover that
   stood when it went off, and then breaks it: the next shell goes through the gap. Solid shot breaks only where it hits.
+- An enemy tank the played man saw and lost stays where he last saw it, dim, and fades over 15 s, as his men's last seen
+  figures do; it goes at once if he sees it again, or sees the place empty (`battle.js` `tankGhosts`; `?tankGhosts=0`).
+- With as many a side as each other the losses come out about even (106 American, 93 German in 60 battles of 4 minutes,
+  2 or 3 a side). Two things keep it so: the sides start as mirror images, and the Jumbo has the 76 mm gun.
 - Every shell is drawn as a wide tracer along the way it really flew each tick (`armor.paths`), and its burst starts as it
   arrives; high explosive, satchels and a tank blowing up bend the picture as a grenade does, but wider. Within 100 m of
   a tank on the move the played man's view trembles, in proportion to how near, fast and heavy it is, seen or not
@@ -49,7 +53,7 @@ Tests: `node tanks-test.cjs` (drawing), `node tank-battle-test.cjs` (records), `
   always. The German figure, the numbers carried and the odds are estimates. The played rifleman: G until RIFLE GREN,
   then fire. The rules are `armor.js` (`rifle`, `shaped`), `world.js` (`RIFLE_GRENADES`) and the soldier's own action
   `rifle-grenade`; the pictures are the rifleman's `rifle-grenade-*` sheets; `fx.lua` draws it in the air.
-- **Not there yet:** no bazooka or Panzerfaust, and rifle rounds only hit an exposed commander; the player cannot order or drive one; a tank out of sight leaves no remembered ghost; the browser Lab has none. Armor, guns and
+- **Not there yet:** no bazooka or Panzerfaust, and rifle rounds only hit an exposed commander; the player cannot order or drive one; the browser Lab has none. Armor, guns and
   speeds are rounded from the real ones and not tuned.
 
 `destruction.lua` draws what shells do (high explosive, solid shot, smoke) and the three ways a tank is lost (cold,

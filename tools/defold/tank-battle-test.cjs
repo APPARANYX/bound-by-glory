@@ -10,7 +10,7 @@ const { bundle } = require('./live.cjs');
 const exported = require('./export.cjs');
 const { createBattle } = require('../../braid/world.js');
 
-// A battle that has both a tank lost and a man hit outright by its 40th second.
+// (Seed 4 has both a tank lost and a man hit outright by its 48th second.)
 const options = more => ({
   ...exported.labOptions(),
   ...exported.scenarios().get('crossing'),
@@ -58,12 +58,12 @@ const take = a => run(`B.take(${a ? `{t = ${literal(a.t)}, e = ${literal(a.e || 
 // 2. The whole field, beside the same battle in the world itself: the tanks as they stand, every round's end once.
 let blood = 0;
 {
-  const world = createBattle(options({ armor: 3 })),
-    clean = start({ armor: 3 }),
-    gory = start({ armor: 3 }),
+  const world = createBattle(options({ armor: 3, seed: 4 })),
+    clean = start({ armor: 3, seed: 4 }),
+    gory = start({ armor: 3, seed: 4 }),
     told = [];
   const done = [];
-  for (let i = 0; i < 420; i++) {
+  for (let i = 0; i < 480; i++) {
     world.step();
     const fell = world.armor.events.find(
         e => (e.kind === 'direct' || e.kind === 'runover') && e.t > world.time - 0.05
@@ -198,6 +198,38 @@ let blood = 0;
   take(f.armor);
   assert.equal(run('local a, b = B.states(1) return #b'), '6');
   assert.equal(run('local a, b = B.states(1) return #a'), String(f.armor.t.filter(r => r[24]).length));
+}
+
+// 4a. An enemy tank he saw and lost: where and as he last saw it, dim and fading, drawn but not heard; nothing of it
+// on the map view, nor with ?tankGhosts=0. (He walks up the field; whoever he meets there.)
+{
+  const tick = start({ armor: 3 }),
+    last = {};
+  let dim = null,
+    met = 0;
+  for (let i = 0; i < 900 && met < 12; i++) {
+    const f = tick({
+      pl: { now: i * 100, mz: 1, ...(i === 0 && { next: true, id: 'us-s1-m4' }) },
+      fog: 95
+    });
+    for (const g of f.armor.g || []) {
+      const was = last[g[0]];
+      assert.ok(was && g[0].startsWith('ge') && f.armor.t.find(r => r[0] === g[0])[24] === 0);
+      [1, 2, 3, 4, 5].forEach(j => assert.ok(Math.abs(g[j] - was[j]) < 0.006 || g[j] === was[j]));
+      if (dim) assert.ok(g[6] <= dim, 'fading');
+      dim = g[6];
+      met++;
+      const ask = (on, what) => {
+        run(`B.reset() B.ghosts = ${on} B.take({t = ${literal(f.armor.t)}, g = ${literal(f.armor.g)}})`);
+        return +run(`local a, b = B.states(1) return tostring(#${what})`);
+      };
+      assert.equal(ask(true, 'a'), ask(false, 'a') + f.armor.g.length);
+      assert.equal(ask(true, 'b'), 6);
+    }
+    for (const r of f.armor.t) if (r[24]) last[r[0]] = r;
+  }
+  assert.ok(met >= 12 && dim > 0 && dim <= 0.45, 'one is lost sight of: ' + met);
+  run('B.reset() B.ghosts = true');
 }
 
 // 4b. For their tracers, every shell's way through each tick, end to end, at the time it was there; the shock ring of a

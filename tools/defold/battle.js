@@ -113,16 +113,50 @@ function startBattle(options) {
   function knowsTank(m, k) {
     if (!wrecksSeen || wrecksSeen.who !== m.id) wrecksSeen = { who: m.id, at: new Set() };
     if (wrecksSeen.at.has(k)) return true;
+    if (k.side === m.side && Math.hypot(k.x - m.x, k.z - m.z) < FRIEND_HEARD) return true;
+    if (!seesTank(m, k)) return false;
+    if (k.wreck) wrecksSeen.at.add(k);
+    return true;
+  }
+  // Would he see it where it stands (or, a copy of it put elsewhere, there)?
+  function seesTank(m, k) {
     const dx = k.x - m.x,
       dz = k.z - m.z,
       d = Math.hypot(dx, dz);
-    if (k.side === m.side && d < FRIEND_HEARD) return true;
     if (d > TANK_SIGHT) return false;
     if (d > NEAR_ALL && (dx * Math.sin(m.heading || 0) + dz * Math.cos(m.heading || 0)) / d < FOCUS_COS)
       return false;
-    if (!b.armor.shows(m, k)) return false;
-    if (k.wreck) wrecksSeen.at.add(k);
-    return true;
+    return b.armor.shows(m, k);
+  }
+  /* The enemy tanks he saw and has lost (as beliefWarps does men): each where and as he last saw it, dim, fading
+     over GHOST_LIFE; gone at once when he sees it again, or sees that it is no longer there. */
+  let tanksLost = null;
+  function tankGhosts(m) {
+    if (!tanksLost || tanksLost.who !== m.id) tanksLost = { who: m.id, last: new Map() };
+    const last = tanksLost.last,
+      out = [];
+    for (const k of b.armor.tanks) {
+      if (k.side === m.side) continue;
+      if (knowsTank(m, k)) {
+        last.set(k, { x: k.x, z: k.z, heading: k.heading, turret: k.turret, t: b.time });
+        continue;
+      }
+      const at = last.get(k);
+      if (!at) continue;
+      const left = 1 - (b.time - at.t) / MEM.GHOST_LIFE;
+      if (left <= 0 || seesTank(m, Object.assign(Object.create(k), at))) last.delete(k);
+      else
+        out.push([
+          k.id,
+          k.kind,
+          r2(at.x),
+          r2(at.z),
+          r2(at.heading),
+          r2(at.turret),
+          r2(MEM.GHOST_ALPHA * left)
+        ]);
+    }
+    return out;
   }
   /* What the game draws and plays of them: each tank as it stands (tank_battle.lua's order; the last field 0 if he
      only hears it), what their rounds did since the last tick (each once, with whether he sees where). */
@@ -160,6 +194,10 @@ function startBattle(options) {
         ])
       },
       fresh = A.events.filter(e => e.n > armorTold && e.kind === 'shell');
+    if (m) {
+      const lost = tankGhosts(m);
+      if (lost.length) out.g = lost;
+    }
     if (A.events.length) armorTold = A.events[A.events.length - 1].n;
     if (fresh.length)
       out.e = fresh.map(e => [
@@ -174,7 +212,8 @@ function startBattle(options) {
         r3(e.reach / 15)
       ]);
     /* The shells in flight, for their tracers: from, to (metres) and when in this tick (0 to 1), the side and the
-       round, and a rifle grenade's height at each. He sees one from a tank he knows of, one that passes close, or one that goes where he looks. */
+       round, and a rifle grenade's height at each. He sees one from a tank he knows of, one that passes close, or one that goes where he
+       looks. */
     const flown = A.paths.filter(
       p =>
         !m ||

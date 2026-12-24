@@ -64,6 +64,7 @@
       rounds: [48, 34, 8],
       terrain: 'shell'
     },
+    // With the 76 mm gun some were given in the field: with the 75 the side's heavy could not answer a Tiger.
     'M4A3E2 Jumbo': {
       side: 'us',
       cls: 'heavy',
@@ -74,7 +75,7 @@
       hatch: [0.83, -0.16],
       roof: true,
       armor: [140, 76, 38],
-      pen: [90, 0.025],
+      pen: [116, 0.03],
       he: [150, 2.4, 15],
       speed: 3.2,
       turn: 0.4,
@@ -1741,7 +1742,8 @@
         };
         const back = line.north ? 1 : -1,
           men = w.men(),
-          home = line.x + (j - (names.length - 1) / 2) * 60 + (side ? -45 : 45); // not nose to nose
+          // Not nose to nose, and each side the other's mirror image: medium toward medium, heavy across from heavy.
+          home = line.x + (side ? -1 : 1) * ((j - (names.length - 1) / 2) * 60 + 45);
         search: for (let r = 0; r < 60; r++)
           for (const sx of [1, -1])
             for (const dz of [6, 0, -8, 14]) {

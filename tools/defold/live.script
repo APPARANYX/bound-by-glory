@@ -468,6 +468,7 @@ function init(self)
     tanks.init(go.get_id(), msg.url("#men"), msg.url("#flashes"))
     -- climate.js's and combat-art.js's ?gore=0: no blood.
     tanks.gore = s.flag("gore", true)
+    armor.ghosts = s.flag("tankGhosts", true)
     s.armor = clamp(math.floor(tonumber(s.option("armor")) or 0), 0, 3)
     s.tanks_views, s.tanks_view = range.views(tanks.names()), range.view(tanks.names(), s.option("tanks"))
     -- (Called from the menu's own script, where go.* is not to be had: done in the next update.)

@@ -300,13 +300,13 @@ function M.draw(list, now, hits)
                 place(a, sheet, q, x, y, Z0 + (i - 1) * room + (q.layer or ORDER[q.part]) * room / 10)
                 show(a, true)
                 local tint = state.wreck and CHAR or WHITE
-                if q.alpha then
-                    go.set(a.url, "tint", vmath.vector4(1, 1, 1, q.alpha))
+                if q.alpha or state.ghost then -- (ghost: where an enemy was last seen, tank_battle.lua)
+                    go.set(a.url, "tint", vmath.vector4(1, 1, 1, (q.alpha or 1) * (state.ghost or 1)))
                 elseif q.anim and (a.tint or WHITE) ~= tint then
                     go.set(a.url, "tint", tint)
                     a.tint = tint
                 end
-                if SHADOW[q.part] then
+                if SHADOW[q.part] and not state.ghost then
                     local name = q.part .. " shadow"
                     local b = e.sprites[name]
                     if not b then

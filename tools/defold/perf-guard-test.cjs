@@ -73,6 +73,7 @@ const DEFAULT_ON = [
   'soundFilter',
   'soundLimit',
   'squadIcons',
+  'tankGhosts',
   'tankShake',
   'tickEarly',
   'tileRelease',
