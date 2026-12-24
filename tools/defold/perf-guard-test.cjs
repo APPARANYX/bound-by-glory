@@ -30,6 +30,7 @@ const DEFAULT_ON = [
   'earsOnHim',
   'elevDial',
   'fieldDust',
+  'fogBuffers',
   'fogEach',
   'fogReuse',
   'fogWisps',
