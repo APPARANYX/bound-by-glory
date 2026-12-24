@@ -28,6 +28,10 @@
   };
   var climate = typeof BraidClimate !== 'undefined' ? BraidClimate : null;
   var debris = typeof location !== 'undefined' && !/[?&]debris=0(&|$)/.test(location.search);
+  /* Painted walls (Ivan 2026-12-24, "still seeing procedural walls on the meeting map"): with the art
+     loaded, the plain concrete yard walls, the windows and the standing stone piles come from the painted
+     sheets too, not flat fills. ?paintedWalls=0: the old drawing. */
+  var paintedWalls = typeof location === 'undefined' || !/[?&]paintedWalls=0(&|$)/.test(location.search);
   var regions = null;
   var regionalFrames = [
     [0, 0, 400, 403],
@@ -115,6 +119,15 @@
   function material(g, key, x, y, w, h) {
     var a = villageFrames[key];
     g.drawImage(village, a[0], a[1], a[2], a[3], x, y, w, h);
+  }
+  // A strip material on a piece shorter than the strip's own shape: a stretch of it cut to the piece's
+  // shape (the whole strip squeezed into a short wall stood its stones on end). seed picks the stretch.
+  function stretch(g, key, x, y, w, h, seed) {
+    var a = villageFrames[key],
+      cut = Math.min(a[2], (a[3] * w) / h);
+    if (!paintedWalls || cut >= a[2] - 1) return material(g, key, x, y, w, h);
+    var from = (Math.abs(Math.floor(seed * 7.31)) % 1000) / 1000;
+    g.drawImage(village, a[0] + from * (a[2] - cut), a[1], cut, a[3], x, y, w, h);
   }
   // Use clean strips of the existing roof materials. All raised details are
   // drawn in plan at one scale on both axes, even on long, narrow buildings.
@@ -615,7 +628,8 @@
       width = (2 * hw) / count;
     g.fillStyle = '#645b48';
     g.fillRect(-hw, -hd, 2 * hw, 2 * hd);
-    for (var i = 0; i < count; i++) material(g, 'limestone', -hw + i * width, -hd, width, 2 * hd);
+    for (var i = 0; i < count; i++)
+      stretch(g, 'limestone', -hw + i * width, -hd, width, 2 * hd, f.x * 3 + f.z + i);
     // Timber rails sit on the lowest field walls only. Never span a gap.
     if (f.type === 'cwall' && f.h <= 1.1) {
       var size = Math.min(hd * 1.85, hw),
@@ -624,6 +638,21 @@
       for (var j = 0; j <= n; j++)
         material(g, 'post', -hw + (j * (2 * hw - size)) / n, -size / 2, size, size);
     }
+    return true;
+  }
+  // A window: the wall's limestone, glazed down the middle with the detail sheet's leaded panes.
+  function glazed(g, f, hw, hd) {
+    if (!village || hw <= 0 || hd <= 0) return false;
+    stretch(g, 'limestone', -hw, -hd, 2 * hw, 2 * hd, f.x * 3 + f.z);
+    var inset = Math.min(hw * 0.12, hd * 0.6);
+    if (
+      climate &&
+      climate.detail &&
+      climate.detail(g, 'glass', -hw + inset, -hd * 0.32, 2 * (hw - inset), hd * 0.64)
+    )
+      return true;
+    g.fillStyle = '#5f7686';
+    g.fillRect(-hw + inset, -hd * 0.18, 2 * (hw - inset), hd * 0.36);
     return true;
   }
   // Halve once per level and reuse across tiles. At overview scale a single
@@ -1649,6 +1678,7 @@
         });
       } else if (f.type === 'cwall') {
         rectFrame(f, 1.6, function (hw, hd) {
+          if (paintedWalls && masonry(g, f, hw, hd)) return;
           g.fillStyle = '#7d7e76';
           g.fillRect(-hw, -hd, hw * 2, hd * 2);
           g.fillStyle = '#cfd0c6';
@@ -1707,6 +1737,7 @@
         });
       } else if (f.type === 'sill') {
         rectFrame(f, 1, function (hw, hd) {
+          if (paintedWalls && glazed(g, f, hw, hd)) return;
           g.fillStyle = '#a99f8a';
           g.fillRect(-hw, -hd, hw * 2, hd * 2);
           g.strokeStyle = '#6f8ea3';
@@ -1774,10 +1805,26 @@
         stamp(g, crown, p[0] - reach, p[1] - reach, reach * 2, reach * 2);
         continue;
       }
-      if (atlas && (f.type === 'crater' || f.type === 'foxhole' || (f.type === 'wall' && (f.h || 1) < 1))) {
+      if (
+        atlas &&
+        (f.type === 'crater' ||
+          f.type === 'foxhole' ||
+          (f.type === 'wall' && ((f.h || 1) < 1 || paintedWalls)))
+      ) {
         if (debris && f.type === 'wall' && scale >= 4) scatter(p, r);
         var isPit = f.type === 'foxhole',
           radius = f.type === 'wall' ? r * 1.1 : r * 1.36;
+        // A standing pile (1 m and more) casts its shadow as the procedural one did.
+        if (f.type === 'wall' && (f.h || 1) >= 1) {
+          var fall = Math.min(2, f.h) * scale;
+          foliageShadow(
+            g,
+            'rubble',
+            p[0] - radius + cast[0] * fall,
+            p[1] - radius + cast[1] * fall,
+            radius * 2
+          );
+        }
         stamp(
           g,
           isPit ? 'pit' : f.type === 'wall' ? 'rubble' : 'crater',
