@@ -471,6 +471,7 @@
       boundOnFire: true,
       wallGrenade: true,
       intention: true,
+      axisLedger: false, // off by default (world opts.axisLedger)
       downedClear: true,
       arrivedHold: true,
       dropNotBack: true,

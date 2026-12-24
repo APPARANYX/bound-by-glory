@@ -31,6 +31,8 @@
          estimate) is not resumed for 150 s: it goes in somewhere else. */
       var rep = rt.reports[force] && rt.reports[force][rt.ext[squad]];
       if (rep && rep.culminated && rep.culminated.obj === o.id && rt.t - rep.culminated.t < 150) s -= 0.9;
+      // axisLedger: nor an axis the general's ledger calls culminated (cost without progress).
+      if (rt.flags.axisLedger && axisCulminated(rt, force, o.id)) s -= 0.9;
       if (assigned && assigned[o.id]) s -= 0.45 * assigned[o.id];
       if (o.garrison === squad && owner === sideName) s += 0.55;
       else if (o.garrison >= 0 && rt.i.alive[o.garrison] && owner === sideName) {
@@ -206,6 +208,138 @@
       }
     return false;
   }
+  /* ---- the axis ledger (axisLedger, #905 8048023265; off: none of this runs) ----
+     The general's account of each axis (an objective his squads assault),
+     from his beliefs only: the objective he sent each squad to and the
+     sitreps it sends him (where it is, its strength). Per squad, over the
+     last AXIS_WINDOW s it has been on that axis: the men it has (strength
+     x the squad's size), the men it lost, the ground it gained toward the
+     objective and the share of its reports in contact. An axis is judged
+     on its squads with nearly a full window there (new arrivals are not
+     judged yet), on fresh reports. Cost without progress marks it
+     culminated for AXIS_HOLD s: under 15 m gained and 1.5 men lost or
+     more, or under 5 m while in contact three reports in four. Within
+     AXIS_NEAR m of the objective and still gaining it never is. A
+     culminated axis is no option: not for the main effort (the plan
+     breaks), its refill, fresh squads, the supporting allocation or the
+     reserve. Momentum (men lost a metre gained) and the ground gained
+     weigh in the plans (scorePlan), and the reserve goes in only to
+     exploit a gain or to plug a collapse (reserveTrigger). */
+  var AXIS_WINDOW = 90, // s of sitreps an axis is judged on
+    AXIS_FULL = 75, // s of them a squad needs on an axis to be judged there
+    AXIS_HOLD = 150, // s a culminated axis is no option
+    AXIS_DWELL = 60, // s after the ledger broke a plan before it can again
+    AXIS_NEAR = 40; // m: an axis this near its objective and gaining is never culminated
+  function ledgerOf(rt, force) {
+    if (!rt.ledgers) rt.ledgers = [];
+    if (!rt.ledgers[force])
+      rt.ledgers[force] = {
+        sq: Object.create(null),
+        culm: Object.create(null),
+        last: Object.create(null),
+        brokeAt: -1e9
+      };
+    return rt.ledgers[force];
+  }
+  function axisCulminated(rt, force, id) {
+    var L = rt.ledgers && rt.ledgers[force],
+      c = L && id != null ? L.culm[id] : null;
+    return !!(c && rt.t - c.t < AXIS_HOLD);
+  }
+  // The axis as the ledger has it now, or null: nobody judged on it.
+  function axisStats(rt, force, o) {
+    var L = ledgerOf(rt, force),
+      men = 0,
+      cost = 0,
+      gain = 0,
+      inC = 0,
+      judged = 0,
+      age = 0,
+      near = Infinity;
+    for (var key in L.sq) {
+      var list = L.sq[key],
+        last = list.length ? list[list.length - 1] : null;
+      if (!last || last.obj !== o.id || rt.t - last.t > 15) continue;
+      var first = last,
+        n = 0,
+        c = 0;
+      for (var k = list.length - 1; k >= 0 && list[k].obj === o.id && rt.t - list[k].t <= AXIS_WINDOW; k--) {
+        first = list[k];
+        n++;
+        if (list[k].contact) c++;
+      }
+      near = Math.min(near, dist(last.x, last.z, o.x, o.z));
+      if (last.t - first.t < AXIS_FULL) continue;
+      judged++;
+      men += last.men;
+      cost += Math.max(0, first.men - last.men);
+      gain += (dist(first.x, first.z, o.x, o.z) - dist(last.x, last.z, o.x, o.z)) * Math.max(0.5, last.men);
+      inC += c / n;
+      age = Math.max(age, rt.t - last.t);
+    }
+    if (!judged) return null;
+    var ground = gain / Math.max(0.5 * judged, men);
+    return {
+      squads: judged,
+      men: +men.toFixed(1),
+      cost: +cost.toFixed(1),
+      ground: +ground.toFixed(1),
+      contact: +(inC / judged).toFixed(2),
+      age: +age.toFixed(1),
+      near: +near.toFixed(0),
+      momentum: +(cost / Math.max(1, ground)).toFixed(2)
+    };
+  }
+  // Each cycle: the sitreps into the ledger, then each axis assaulted judged.
+  function ledgerUpdate(rt, force, P) {
+    var L = ledgerOf(rt, force),
+      reps = rt.reports[force] || {},
+      kids = livingChildren(rt, force),
+      mine = sideOf(rt, force);
+    for (var k = 0; k < kids.length; k++) {
+      var j = kids[k],
+        key = rt.ext[j],
+        r = reps[key];
+      if (!r) continue;
+      var list = L.sq[key] || (L.sq[key] = []),
+        prev = list.length ? list[list.length - 1] : null;
+      if (prev && prev.t >= r.t) continue;
+      list.push({
+        t: r.t,
+        men: (r.strength || 0) * (rt.children[j] ? rt.children[j].length : 0),
+        x: r.x,
+        z: r.z,
+        contact: !!r.contact,
+        obj: P.sent[j] != null ? P.sent[j] : null
+      });
+      while (list.length && rt.t - list[0].t > AXIS_WINDOW) list.shift();
+    }
+    L.last = Object.create(null);
+    var objs = objectiveList(rt);
+    for (var q = 0; q < objs.length; q++) {
+      var o = objs[q];
+      if (ownerOf(rt, force, o.id) === mine) continue;
+      var st = axisStats(rt, force, o);
+      if (!st) continue;
+      L.last[o.id] = st;
+      var stuck = st.ground < 15 && (st.cost >= 1.5 || (st.ground < 5 && st.contact >= 0.75));
+      if (
+        !axisCulminated(rt, force, o.id) &&
+        st.age <= 15 &&
+        st.contact >= 0.5 &&
+        stuck &&
+        !(st.near <= AXIS_NEAR && st.ground >= 5)
+      ) {
+        L.culm[o.id] = { t: rt.t, cost: st.cost, ground: st.ground, contact: st.contact, men: st.men };
+        rt.trace(
+          force,
+          'axis',
+          'culminated at ' + o.id + ': ' + st.cost + ' men for ' + st.ground + ' m in ' + AXIS_WINDOW + ' s',
+          st.momentum
+        );
+      }
+    }
+  }
   function planOptions(rt, force) {
     var mine = sideOf(rt, force),
       objs = objectiveList(rt),
@@ -270,15 +404,24 @@
         value = o.priority * 0.6,
         travel = dist(cx, cz, o.x, o.z) / 250,
         threat = threatW * believedThreat(rt, force, o),
-        culm = culminatedAt(rt, force, o.id) ? 0.9 : 0;
-      s += w * (value - travel - threat - culm);
-      terms.push({
+        culm =
+          culminatedAt(rt, force, o.id) || (rt.flags.axisLedger && axisCulminated(rt, force, o.id)) ? 0.9 : 0,
+        // axisLedger: where the force is fighting now, the ground it gains less 10 m a man it loses.
+        st =
+          rt.flags.axisLedger && q === 0 && rt.ledgers && rt.ledgers[force]
+            ? rt.ledgers[force].last[o.id]
+            : null,
+        mom = st ? 0.3 * Math.max(-1.5, Math.min(1, (st.ground - 10 * st.cost) / 30)) : 0;
+      s += w * (value - travel - threat - culm + mom);
+      var term = {
         obj: o.id,
         value: +(w * value).toFixed(2),
         travel: -(w * travel).toFixed(2),
         threat: -(w * threat).toFixed(2),
         culminated: -(w * culm).toFixed(2)
-      });
+      };
+      if (st) term.momentum = +(w * mom).toFixed(2);
+      terms.push(term);
       cx = o.x;
       cz = o.z;
       w *= 0.6;
@@ -332,6 +475,22 @@
     for (var k = 0; k < kids.length; k++) if (reserveOut || kids[k] !== reserve) avail.push(kids[k]);
     var options = planOptions(rt, force),
       scored = [];
+    /* axisLedger: a plan whose first step is an axis culminated is no
+       option; with one ruled out, holding what is held (going defensive)
+       is one, if it was not already. */
+    if (rt.flags.axisLedger) {
+      var open = [],
+        hasHold = false,
+        ruledOut = 0;
+      for (var o2 = 0; o2 < options.length; o2++) {
+        if (!options[o2].steps.length) hasHold = true;
+        if (!options[o2].steps.length || !axisCulminated(rt, force, options[o2].steps[0]))
+          open.push(options[o2]);
+        else ruledOut++;
+      }
+      if (ruledOut && !hasHold) open.push({ id: 'hold', steps: [] });
+      options = open;
+    }
     for (var q = 0; q < options.length; q++) {
       var opt = options[q],
         r = scorePlan(rt, force, opt, avail),
@@ -420,6 +579,12 @@
         if (r && r.culminated && r.culminated.obj === S && r.culminated.t > P.committedAt)
           return 'main effort culminated at ' + S;
       }
+      if (rt.flags.axisLedger) {
+        var L = ledgerOf(rt, force),
+          cm = L.culm[S];
+        if (cm && cm.t > P.committedAt && axisCulminated(rt, force, S) && rt.t - L.brokeAt >= AXIS_DWELL)
+          return 'axis culminated at ' + S;
+      }
       if (held && P.effort.length && effortStrength(rt, force, P) < 0.4) return 'main effort spent at ' + S;
       if (held && believedThreat(rt, force, o) - P.threatAt >= 1.0) return 'stronger than believed at ' + S;
       return null;
@@ -449,6 +614,7 @@
       if (effortFit(rt, force, P, P.effort[k])) keep.push(P.effort[k]);
     P.effort = keep;
     if (!P.focus) return;
+    if (rt.flags.axisLedger && axisCulminated(rt, force, P.focus)) return; // no more men into a culminated axis
     var fo = rt.objectives.get(P.focus),
       kids = livingChildren(rt, force),
       free = [];
@@ -470,13 +636,19 @@
   function releaseReserve(rt, force, P, why) {
     P.reserveOut = true;
     P.reserveWhy = { t: +rt.t.toFixed(1), why: why };
-    if (P.reserve >= 0 && rt.i.alive[P.reserve] && P.effort.indexOf(P.reserve) < 0) P.effort.push(P.reserve);
+    var plug = /^plug: enemy at (.+)$/.exec(why);
+    // axisLedger: a plug defends the objective it plugs; anything else joins the main effort.
+    if (plug && P.reserve >= 0 && rt.i.alive[P.reserve]) P.garrison[P.reserve] = plug[1];
+    else if (P.reserve >= 0 && rt.i.alive[P.reserve] && P.effort.indexOf(P.reserve) < 0)
+      P.effort.push(P.reserve);
     logPlan(P, { t: +rt.t.toFixed(1), why: 'reserve in: ' + why, id: P.id, score: P.score, kept: true });
     rt.trace(force, 'reserve', why);
   }
   function reserveTrigger(rt, force, P) {
     if (P.reserveOut || P.reserve < 0 || !rt.i.alive[P.reserve]) return null;
-    if (rt.t >= RESERVE_BACKSTOP) return 'at 4 min';
+    var axis = !!rt.flags.axisLedger;
+    // axisLedger: only the named triggers (exploit, plug); no backstop.
+    if (!axis && rt.t >= RESERVE_BACKSTOP) return 'at 4 min';
     if (P.trigger === 'now') return 'counterattack: ' + P.why;
     var reps = rt.reports[force] || {};
     if (P.trigger === 'onFirst') {
@@ -492,6 +664,21 @@
         sum += dist(r.x, r.z, S.x, S.z);
         n++;
         if (r.contact) fighting = true;
+      }
+      if (axis) {
+        /* Exploit: the main effort gaining 20 m or more over the ledger's
+           window for under a man lost, in contact half of it (pushing
+           through, not the approach march). Plug: the enemy at an objective
+           held while the force attacks elsewhere. "Below 60%" and "held
+           up" would reinforce a failure: not with the ledger. */
+        var st = ledgerOf(rt, force).last[S.id];
+        if (st && st.ground >= 20 && st.cost < 1 && st.contact >= 0.5)
+          return 'exploit: main effort gaining at ' + S.id;
+        var heldNow = heldBy(rt, force);
+        for (var hq = 0; hq < heldNow.length; hq++)
+          if (believedThreat(rt, force, rt.objectives.get(heldNow[hq])) >= 1.0)
+            return 'plug: enemy at ' + heldNow[hq];
+        return null;
       }
       if (P.effort.length && effortStrength(rt, force, P) < 0.6) return 'main effort below 60%';
       /* Held up: in contact, and 60 s of that contact without 15 m of
@@ -527,9 +714,23 @@
       force = c.i;
     if (!rt.plans) rt.plans = [];
     var P = rt.plans[force] || commitPlan(rt, force, 'first plan'),
-      mine = sideOf(rt, force),
-      broken = planBroken(rt, force, P);
-    if (broken) P = commitPlan(rt, force, broken);
+      mine = sideOf(rt, force);
+    if (rt.flags.axisLedger) ledgerUpdate(rt, force, P);
+    var broken = planBroken(rt, force, P);
+    if (broken) {
+      var was = P.focus;
+      P = commitPlan(rt, force, broken);
+      if (rt.flags.axisLedger) {
+        if (/^axis culminated/.test(broken)) ledgerOf(rt, force).brokeAt = rt.t;
+        if (P.focus !== was)
+          rt.trace(
+            force,
+            'axis',
+            'weight from ' + was + ' to ' + (P.focus || 'defence') + ': ' + broken,
+            P.score
+          );
+      }
+    }
     /* respawn (#905 7862220739): fresh squads under the force (spawned after the
        plan last counted its squads) re-commit the plan around them. Without
        respawns the force's squads never grow, and this only counts them once. */
@@ -671,8 +872,19 @@
       orders: orders,
       considered: P.considered,
       history: P.history.slice(),
-      rev: P.rev
+      rev: P.rev,
+      // axisLedger: each axis as the ledger has it (the objectives assaulted), and those culminated.
+      axes: rt.flags.axisLedger && rt.ledgers && rt.ledgers[force] ? axesBrief(rt, force) : undefined
     };
+  }
+  function axesBrief(rt, force) {
+    var L = rt.ledgers[force],
+      out = {};
+    for (var id in L.last) out[id] = Object.assign({ culminated: axisCulminated(rt, force, id) }, L.last[id]);
+    for (var cid in L.culm)
+      if (!out[cid] && axisCulminated(rt, force, cid))
+        out[cid] = { culminated: true, at: +L.culm[cid].t.toFixed(1) };
+    return out;
   }
 
   var force = [
