@@ -818,6 +818,8 @@
     gardenRequest.src = 'sprites/terrain/normandy-gardens.webp?v=1';
   }
   function garden(g, name, x, y, w, h) {
+    // Any map may ask (terrain-art.js's concrete walls): the sheet loads on first use.
+    prepareGardens();
     if (!gardens) return false;
     g.drawImage(gardens, ...gardenCuts[name], x, y, w, h);
     return true;
