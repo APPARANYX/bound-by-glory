@@ -174,7 +174,7 @@ function startBattle(options) {
         r3(e.reach / 15)
       ]);
     /* The shells in flight, for their tracers: from, to (metres) and when in this tick (0 to 1), the side and the
-       round. He sees one from a tank he knows of, one that passes close, or one that goes where he looks. */
+       round, and a rifle grenade's height at each. He sees one from a tank he knows of, one that passes close, or one that goes where he looks. */
     const flown = A.paths.filter(
       p =>
         !m ||
@@ -183,7 +183,18 @@ function startBattle(options) {
         sees(m, (p.x + p.tx) / 2, (p.z + p.tz) / 2, 'stand')
     );
     if (flown.length)
-      out.s = flown.map(p => [r3(p.x), r3(p.z), r3(p.tx), r3(p.tz), r3(p.u), r3(p.v), p.side, p.ammo]);
+      out.s = flown.map(p => [
+        r3(p.x),
+        r3(p.z),
+        r3(p.tx),
+        r3(p.tz),
+        r3(p.u),
+        r3(p.v),
+        p.side,
+        p.ammo,
+        r3(p.h || 0),
+        r3(p.th || 0)
+      ]);
     return out;
   }
   function seesEffect(m, fx) {
@@ -535,7 +546,8 @@ function startBattle(options) {
     const v = ctl.view(),
       nades = rt.f.grenades ? rt.f.grenades[played.idx] || 0 : 0,
       readied = !!(v && v.grenade),
-      bagged = readied && !!(ctl.state() && ctl.state().bag);
+      bagged = readied && !!(ctl.state() && ctl.state().bag),
+      lobbed = readied && !!(ctl.state() && ctl.state().lob);
     if (armed(played)) {
       const w = armOf(played),
         empty = played.reload > 0 || ammoOf(played) === 0;
@@ -546,7 +558,7 @@ function startBattle(options) {
     } else out.weapon = part('unarmed', readied ? 'dim' : 'on');
     out.grenade = part(
       played.role === 4 && !nades ? '' : 'gren ' + nades,
-      readied && !bagged ? 'on' : 'dim',
+      readied && !bagged && !lobbed ? 'on' : 'dim',
       'G' + nades
     );
     if (played.satchels > 0) {
@@ -555,6 +567,14 @@ function startBattle(options) {
         (text ? text + ' · ' : '') + (bagged ? 'SATCHEL ' : 'satchel ') + played.satchels,
         bagged ? 'on' : cls,
         (short ? short + ' ' : '') + 'S' + played.satchels
+      );
+    }
+    if (played.rifleGrenades > 0) {
+      const [text, cls, short] = out.grenade;
+      out.grenade = part(
+        (text ? text + ' · ' : '') + (lobbed ? 'RIFLE GREN ' : 'rifle gren ') + played.rifleGrenades,
+        lobbed ? 'on' : cls,
+        (short ? short + ' ' : '') + 'R' + played.rifleGrenades
       );
     }
     const stance = !played.alive
@@ -838,7 +858,7 @@ function startBattle(options) {
           // Where he turns to and how far he would throw (lab.js drawPlayer), whether he carries a weapon, and
           // the played medic's range edge (drawMedicRange): metres to his nearest man, 1 out of range.
           aim: pv.aim,
-          dist: st && st.grenade ? (st.bag ? st.bagDist : st.grenadeDist) : null,
+          dist: st && st.grenade ? (st.lob ? st.lobDist : st.bag ? st.bagDist : st.grenadeDist) : null,
           armed: armed(played),
           medic: m && m.protectedMedic && m.allyDist != null ? [r2(m.allyDist), m.medicOut ? 1 : 0] : null,
           kind: weapon && !played.sidearm ? weapon.kind : played.sidearm ? 'pistol' : 'rifle'

@@ -125,6 +125,10 @@ function createPlayer(b) {
       // The grenade readied is his satchel charge, and how far he would throw that.
       bag: false,
       bagDist: 9,
+      // Or it is his rifle grenade: how far he aims it, and whether he has pulled the trigger (it goes once fitted).
+      lob: false,
+      lobDist: 60,
+      lobFire: false,
       fireHeld: false,
       spent: false,
       care: false,
@@ -300,23 +304,31 @@ function createPlayer(b) {
     }
     if (inp.selector) say('No fire selector on this weapon', 900);
     if (inp.grenade) {
-      // A satchel charge, if he has one (a battle with tanks), comes after the grenade: G again, and again to put away.
-      if ((pl.grenade ? !pl.bag : !(rt.f.grenades[P.idx] > 0)) && m.satchels > 0) {
+      // In a battle with tanks a satchel charge and a rifle grenade, if he has them, come after the grenade: G again
+      // for the next he has, and again after the last to put it away.
+      const has = [rt.f.grenades[P.idx] > 0, m.satchels > 0, m.rifleGrenades > 0],
+        next = has.indexOf(true, pl.grenade ? (pl.lob ? 3 : pl.bag ? 2 : 1) : 0),
+        was = pl.grenade;
+      pl.grenade = pl.bag = pl.lob = pl.lobFire = false;
+      if (next === 2) {
+        pl.grenade = pl.lob = true;
+        pl.fireHeld = firing;
+        say('Rifle grenade · 2.5 s to fit · mouse or RS up / down: range · click / RT fires', 3200);
+      } else if (next === 1) {
         pl.grenade = pl.bag = true;
         pl.fireHeld = firing;
         say(
           'Satchel charge ready · get within 14 m of a tank · RT / click throws · 5 second fuse · then run',
           2600
         );
-      } else if (pl.grenade) pl.grenade = pl.bag = false;
-      else if (rt.f.grenades[P.idx] > 0) {
+      } else if (next === 0) {
         pl.grenade = true;
         pl.fireHeld = firing;
         say(
           'Grenade ready · RS up / down or the mouse sets the range · RT / click throws · RB / G puts it back',
           1800
         );
-      } else say('No grenades left', 900);
+      } else if (!was) say('No grenades left', 900);
     }
     if (inp.care) {
       pl.care = !pl.care;
@@ -380,7 +392,9 @@ function createPlayer(b) {
       };
     }
     pl.aim = pl.yaw;
-    if (pl.grenade && pl.bag)
+    if (pl.grenade && pl.lob)
+      pl.lobDist = Math.max(15, Math.min(200, pl.lobDist + inp.rz * 45 * dt + inp.range * 4));
+    else if (pl.grenade && pl.bag)
       pl.bagDist = Math.max(4, Math.min(14, pl.bagDist + inp.rz * 8 * dt + inp.range * 0.5));
     else if (pl.grenade)
       pl.grenadeDist = Math.max(5, Math.min(40, pl.grenadeDist + inp.rz * 18 * dt + inp.range));
@@ -421,9 +435,16 @@ function createPlayer(b) {
     view = { aim, long: aiming, close: aimIn, grenade: null, ahead };
     if (pl.grenade) {
       const gh = aim != null ? aim : m.heading || 0;
-      const far = pl.bag ? pl.bagDist : pl.grenadeDist;
+      const far = pl.lob ? pl.lobDist : pl.bag ? pl.bagDist : pl.grenadeDist;
       view.grenade = { x: m.x + Math.sin(gh) * far, z: m.z + Math.cos(gh) * far };
-      if (firing && !pl.fireHeld && pl.bag) {
+      if (pl.lob) {
+        // On his muzzle for as long as it is readied (world.js lobbing); the trigger is remembered while he fits it.
+        if (firing && !pl.fireHeld) pl.lobFire = true;
+        if (m.lob && m.lob.fired != null) {
+          pl.grenade = pl.lob = pl.lobFire = false;
+          pl.spent = true;
+        } else p.rifleGrenadeAt = { x: view.grenade.x, z: view.grenade.z, fire: pl.lobFire };
+      } else if (firing && !pl.fireHeld && pl.bag) {
         p.satchelAt = view.grenade;
         pl.grenade = pl.bag = false;
         pl.spent = true;

@@ -323,6 +323,45 @@
             }
             return bag;
           }
+          /* The rifle grenade launcher on his muzzle (library.js rifleGrenade): the American M7's thin spigot, or the
+             German Schiessbecher, a cup; on: with its grenade, the finned M9A1 or the big Panzergranate standing out
+             of the cup. Half as wide again as life, or from above nobody would make it out. */
+          function addRifleGrenade(weapon, on) {
+            var B = BABYLON,
+              m = weapon.muzzleLocal,
+              part = function (id, from, to, d0, d1, colour) {
+                var c = B.MeshBuilder.CreateCylinder(
+                    'rifle-grenade-' + id,
+                    { height: to - from, diameterBottom: d0 * 1.5, diameterTop: d1 * 1.5, tessellation: 12 },
+                    scene
+                  ),
+                  mat = new B.StandardMaterial('rifle-grenade-' + id, scene);
+                mat.diffuseColor = new B.Color3(colour[0], colour[1], colour[2]);
+                mat.specularColor = new B.Color3(0.1, 0.1, 0.1);
+                c.material = mat;
+                c.parent = weapon.mesh;
+                c.rotation.x = Math.PI / 2; // its axis along the bore
+                c.position.set(m[0], m[1], m[2] + (from + to) / 2);
+              },
+              steel = [0.16, 0.16, 0.17],
+              olive = [0.34, 0.33, 0.17],
+              grey = [0.33, 0.35, 0.31];
+            if (FACTION === 'us') {
+              part('spigot', -0.06, 0.12, 0.022, 0.022, steel);
+              if (!on) return;
+              part('fins', 0.02, 0.08, 0.055, 0.055, olive);
+              part('tail', 0.08, 0.17, 0.024, 0.024, olive);
+              part('body', 0.17, 0.25, 0.04, 0.057, olive);
+              part('band', 0.25, 0.27, 0.058, 0.058, [0.75, 0.62, 0.15]);
+              part('nose', 0.27, 0.34, 0.057, 0.02, olive);
+            } else {
+              part('cup', -0.08, 0.17, 0.042, 0.042, steel);
+              if (!on) return;
+              part('stem', 0.17, 0.21, 0.03, 0.03, grey);
+              part('body', 0.21, 0.29, 0.046, 0.046, grey);
+              part('nose', 0.29, 0.34, 0.046, 0.016, steel);
+            }
+          }
           // His role's model and loadout (library.js roles; the rifleman by default).
           var ROLE = q.get('role') || 'rifleman',
             roleSpec = LIB.roles[ROLE];
@@ -334,6 +373,7 @@
           // roleSpec.keys: the clip this role plays for this library clip (the medic's pistol poses).
           var KEY = (roleSpec.keys && roleSpec.keys[name]) || spec.key;
           if (roleSpec.kit === 'medic' && !q.get('noKit')) addMedicKit(soldier, weapon);
+          if (spec.rifleGrenade) addRifleGrenade(weapon, spec.rifleGrenade.on);
           var satchel = spec.satchel ? addSatchel(soldier, weapon, spec.satchel) : null;
           // holster (library.js: his care poses): both hands are busy, so his sidearm is holstered, not drawn.
           if (spec.holster && weapon && weapon.mesh) weapon.mesh.setEnabled(false);

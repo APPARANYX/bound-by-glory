@@ -171,6 +171,7 @@
     this.smokeResults = new Array(cap); // delivered result, not world truth
     this.smokeIntents = new Array(cap); // request associated with a soldier's current intent
     this.satchelIntents = new Array(cap); // {x, z}: his satchel charge there, until the world has taken it
+    this.rifleGrenadeIntents = new Array(cap); // {x, z, fire}: his rifle grenade there (the player's: while he has it on)
     this.avoidPts = new Array(cap); // soldier -> enemy points his move keeps out of sight of (Runtime.avoid)
     // sightReact (world): per man, when each enemy he sees came into his sight { from, last, known }.
     this.sight = new Array(cap);
@@ -1658,6 +1659,7 @@
     this.avoidPts[i] = null;
     this.smokeIntents[i] = null;
     this.satchelIntents[i] = null;
+    this.rifleGrenadeIntents[i] = null;
     return true;
   };
   Runtime.prototype.release = function () {
@@ -1667,6 +1669,7 @@
     this.playerThrow = null;
     if (i < 0 || !I.alive[i]) return false;
     this.satchelIntents[i] = null;
+    this.rifleGrenadeIntents[i] = null;
     // He is himself again: everything he was doing for the player stops, and he decides at once.
     I.move[i] = 0;
     I.fire[i] = 0;
@@ -1719,6 +1722,9 @@
       f.throwZ[i] = pt.z;
     }
     if (p.satchelAt) this.satchelIntents[i] = { x: p.satchelAt.x, z: p.satchelAt.z };
+    this.rifleGrenadeIntents[i] = p.rifleGrenadeAt
+      ? { x: p.rifleGrenadeAt.x, z: p.rifleGrenadeAt.z, fire: !!p.rifleGrenadeAt.fire }
+      : null;
     I.smoke[i] = 0;
     I.treat[i] = p.treat >= 0 ? p.treat : -1;
     I.drag[i] = p.drag >= 0 ? p.drag : -1;
@@ -1754,6 +1760,7 @@
       out.smoke = 0;
       out.smokeRequest = null;
       out.satchel = null;
+      out.rifleGrenade = null;
       out.treat = -1;
       out.drag = -1;
       out.avoid = null;
@@ -1783,6 +1790,7 @@
     out.smokeZ = this.f.smokeZ[i];
     out.smokes = this.f.smokes[i];
     out.satchel = this.satchelIntents[i] || null;
+    out.rifleGrenade = this.rifleGrenadeIntents[i] || null;
     out.stress = this.f.stress[i];
     out.treat = I.treat[i];
     out.drag = I.drag[i];

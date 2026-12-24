@@ -290,9 +290,9 @@ let blood = 0;
   const send = play({ armor: 3 }),
     count = f => f.line.find(r => r[0] === 'grenade')[1];
   for (let i = 0; i < 5; i++) send();
-  assert.match(count(send({ grenade: true })), /satchel 1$/);
+  assert.match(count(send({ grenade: true })), /satchel 1\b/);
   const ready = send({ grenade: true });
-  assert.match(count(ready), /SATCHEL 1$/);
+  assert.match(count(ready), /SATCHEL 1\b/);
   assert.equal(ready.pv.dist, 9);
   const before = (ready.fx.s || []).length;
   send({ firing: true });
@@ -306,6 +306,31 @@ let blood = 0;
   assert.ok(f.fx.s.length > before, 'the bag is drawn');
   const bare = play();
   for (let i = 0; i < 5; i++) bare();
-  for (let i = 0; i < 3; i++) assert.ok(!/satchel/i.test(count(bare({ grenade: true }))));
+  for (let i = 0; i < 3; i++) assert.ok(!/satchel|rifle/i.test(count(bare({ grenade: true }))));
+
+  // 6. His rifle grenade: once more on G; the trigger is remembered while he fits it; it flies with its height told.
+  const go = play({ armor: 3 });
+  for (let i = 0; i < 5; i++) go();
+  go({ grenade: true });
+  go({ grenade: true });
+  let g = go({ grenade: true });
+  const left = +/RIFLE GREN (\d)$/.exec(count(g))[1];
+  assert.equal(g.pv.dist, 60);
+  go({ firing: true });
+  const path = [];
+  let at = 0;
+  for (let i = 1; i < 60; i++) {
+    g = go();
+    if (!at && !/RIFLE/.test(count(g))) at = i;
+    for (const s of g.armor.s || []) if (s[7] === 'heat') path.push(s);
+  }
+  assert.ok(at >= 22 && at <= 28, 'fitted first: ' + at);
+  assert.equal(+(/rifle gren (\d)$/.exec(count(g)) || [0, 0])[1], left - 1);
+  assert.ok(path.length >= 8 && path.every(s => s.length === 10), 'over a second in the air: ' + path.length);
+  assert.ok(Math.max(...path.map(s => s[9])) > 2.5 && path[path.length - 1][9] < 1.5, 'up and down again');
+  // Put away again it is not fired, and with ?rifleGrenades=0 there is none.
+  const not = play({ armor: 3, rifleGrenades: false });
+  for (let i = 0; i < 5; i++) not();
+  for (let i = 0; i < 4; i++) assert.ok(!/rifle/i.test(count(not({ grenade: true }))));
 }
 console.log(`Battle tanks: records match the world, rounds told once, fog and gore kept (${blood} direct)`);

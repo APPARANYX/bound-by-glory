@@ -2235,6 +2235,36 @@
           rt.satchelIntents[i] = { x: t.x, z: t.z };
         } else rt.move(i, t.goX, t.goZ, 'dash');
       }
+    },
+    {
+      /* A tank he can hole with a rifle grenade (the world's adapter.rifleGrenadeFor, only in a battle with tanks): he
+         goes where its side or rear is open to him, kneels if he can, and fires. Ready to fire he does it before he
+         would run at it with a satchel charge; with ground to cover, the charge comes first. Once he has
+         begun, only his nerve or a grenade takes him off it. */
+      id: 'rifle-grenade',
+      min: 0.5,
+      when: function (c) {
+        var A = c.rt.adapter;
+        c._shot = A.rifleGrenadeFor && c.stress < 0.8 ? A.rifleGrenadeFor(c.rt.ext[c.i]) : null;
+        return !!c._shot;
+      },
+      score: function (c) {
+        return c._shot.begun ? 1.6 : c._shot.fireNow ? 1.3 : 1.2;
+      },
+      why: function (c) {
+        return c._shot.fireNow ? 'fire' : 'side-on';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          i = c.i,
+          t = c._shot;
+        rt.i.desiredStance[i] = t.low ? 1 : 0;
+        if (t.fireNow) {
+          rt.hold(i);
+          rt.face(i, t.x, t.z);
+          rt.rifleGrenadeIntents[i] = { x: t.x, z: t.z };
+        } else rt.move(i, t.goX, t.goZ, 'dash');
+      }
     }
   ];
 
@@ -2253,6 +2283,7 @@
     treat: 2,
     drag: 2,
     satchel: 2,
+    'rifle-grenade': 2,
     cover: 3,
     clear: 3
   };

@@ -293,6 +293,8 @@ local function reset(self, options)
     opts.armor = s.armor > 0 and s.armor or nil
     -- ?satchel=0: the infantry carry no satchel charges against them.
     if not s.flag("satchel", true) then opts.satchel = false end
+    -- ?rifleGrenades=0: nor rifle grenades (the M9A1 and the Schiessbecher).
+    if not s.flag("rifleGrenades", true) then opts.rifleGrenades = false end
     opts = json.encode(opts)
     if braid_sim then braid_sim.start(js, opts)
     elseif html5 then
@@ -1165,7 +1167,7 @@ local function draw(self, alpha)
     go.set_position(anchor - c * s.zoom)
     -- The tracers in flight and the marks over the men, at the battle time drawn (lab.js sceneryTime).
     t0 = perf.now()
-    fxl.frame(now, alpha, SHELL_TRACERS and not range.on and armor.on and armor.rounds(now) or nil)
+    fxl.frame(now, alpha, not range.on and armor.on and armor.rounds(now, not SHELL_TRACERS) or nil)
     fxl.sky(s.frame.time + alpha * TICK)
     local squads
     if not guides and SQUAD_ICONS and self.squads then

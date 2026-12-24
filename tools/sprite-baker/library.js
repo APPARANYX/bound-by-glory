@@ -108,6 +108,46 @@
       only: ['rifleman'],
       satchel: { hip: true }
     },
+    /* The rifle grenade (Ivan 2026-12-24, the tanks): aiming with it on the muzzle, and firing it (gone from the first
+       frame, its launcher still there). The rifleman's alone (rifleGrenade: bake.html addRifleGrenade). */
+    'rifle-grenade-aim': {
+      key: 'aim',
+      stance: 'stand',
+      path: 'state',
+      aim: true,
+      mode: 'loop',
+      only: ['rifleman'],
+      rifleGrenade: { on: true }
+    },
+    'rifle-grenade-fire': {
+      key: 'fire',
+      stance: 'stand',
+      path: 'state',
+      aim: true,
+      fire: true,
+      mode: 'once',
+      only: ['rifleman'],
+      rifleGrenade: { on: false }
+    },
+    'rifle-grenade-crouch-aim': {
+      key: 'crouchAim',
+      stance: 'crouch',
+      path: 'state',
+      aim: true,
+      mode: 'loop',
+      only: ['rifleman'],
+      rifleGrenade: { on: true }
+    },
+    'rifle-grenade-crouch-fire': {
+      key: 'fireCrouch',
+      stance: 'crouch',
+      path: 'state',
+      aim: true,
+      fire: true,
+      mode: 'once',
+      only: ['rifleman'],
+      rifleGrenade: { on: false }
+    },
     hit: { key: 'hit', stance: 'stand', path: 'direct', mode: 'once' },
     'crouch-hit': { key: 'hitCrouch', stance: 'crouch', path: 'direct', mode: 'once' },
     'prone-hit': { key: 'hitProne', stance: 'prone', path: 'direct', mode: 'once' },

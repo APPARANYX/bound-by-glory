@@ -174,6 +174,16 @@
     BAG_FAR = 70,
     BAG_FROM = 9,
     BAG_REACH = 20,
+    /* Rifle grenades (Ivan 2026-12-24): the American M9A1 off the M7 launcher, and the German big armor-piercing one
+       off the Schiessbecher. pen: mm of armor its shaped charge goes through, however far it flew. The M9A1's is "over
+       2 inches"; the German's an estimate for its 46 mm head. FROM and TO: m a man fires from (100 yards was its
+       effective range); SEEK: m he looks for a tank, WALK: m he goes for a better place; V: m/s, which at 45 degrees
+       carries it the 250 m both launchers were sighted for. BLAST: to men, as a gun's `he`. */
+    RIFLE_GRENADE = [
+      { name: 'M9A1', pen: 60 },
+      { name: 'Gr. G. Pzgr.', pen: 70 }
+    ],
+    RG = { FROM: 18, TO: 92, SEEK: 125, WALK: 40, V: 50, G: 9.81, BLAST: [80, 0.8, 6] },
     EVENTS = 64, // the newest outcomes kept for the presentation
     DEBRIS = 40;
   // What solid shot loses in passing through, mm. Not here: it stops.
@@ -292,7 +302,8 @@
         penetrations: 0,
         commanders: 0,
         lost: { us: 0, ge: 0 },
-        satchels: { thrown: 0, on: 0, lost: 0 }
+        satchels: { thrown: 0, on: 0, lost: 0 },
+        rifleGrenades: { fired: 0, hit: 0, through: 0, lost: 0 }
       };
     let round = 0,
       serial = 0,
@@ -1017,7 +1028,12 @@
     /* One tick of a shell's flight: whatever it meets first on this stretch, nearest first; a tie goes to the
        ground, then armor, then a man, then the lower number. Solid shot may go on with what force it has left. */
     function fly(s, men, dt) {
-      const whole = SHELL_V * dt;
+      // A rifle grenade is slow and drops: this tick's stretch, straight, at the slope it has halfway through it.
+      if (s.arc) {
+        s.fall = (s.arc.up - (RG.G * dt) / 2) / s.arc.v;
+        s.arc.up -= RG.G * dt;
+      }
+      const whole = (s.arc ? s.arc.v : SHELL_V) * dt;
       let left = whole;
       while (left > 1e-6) {
         const ux = Math.sin(s.heading),
@@ -1056,6 +1072,7 @@
         }
         const run = hit ? go * hit.t : go,
           path = { from: s.from.id, side: s.side, ammo: s.ammo, x: s.x, z: s.z, u: 1 - left / whole };
+        if (s.arc) path.h = s.h;
         s.x += ux * run;
         s.z += uz * run;
         s.h += s.fall * run;
@@ -1065,6 +1082,7 @@
         s.u = path.v = 1 - left / whole;
         path.tx = s.x;
         path.tz = s.z;
+        if (s.arc) path.th = s.h;
         paths.push(path);
         if (!hit) {
           if (s.flown >= SHELL_FAR - 1e-6 || s.x < 0 || s.z < 0 || s.x > w.size || s.z > w.size) return false;
@@ -1102,6 +1120,7 @@
         emit(e);
         return false;
       }
+      if (s.ammo === 'heat') return shaped(s, hit, e, men);
       if (hit.on === 'ground') {
         e.result = 'stop';
         emit(e);
@@ -1126,6 +1145,40 @@
         return s.pen > 0;
       }
       return pierce(s, hit, e);
+    }
+    /* A rifle grenade meets something: its shaped charge goes off there, a small burst to the men about. On armor square
+       enough to set it off (else it skids away, a dud) it goes through or not by the plate and the angle alone. A
+       hole that small does less inside than a shell's: the first seldom finishes a tank, a second does. */
+    function shaped(s, hit, e, men) {
+      const k = hit.on === 'armor' ? hit.k : null;
+      if (k && hit.q.cos < 0.3) {
+        e.ammo = 'ap';
+        e.tank = k.id;
+        e.result = 'ricochet';
+        emit(e);
+        return false;
+      }
+      if (hit.on === 'man') direct(s, hit.m);
+      burst(s.side, s.x, s.z, RG.BLAST, men);
+      spoil(s.x, s.z, s.heading, 'grenade', RG.BLAST[2]);
+      e.ammo = 'he'; // to see and hear: a small burst
+      if (k) {
+        const through = s.pen * rng.range(0.92, 1.08) > k.spec.armor[hit.q.face] / hit.q.cos;
+        k.strikes++;
+        stats.armorHits++;
+        stats.rifleGrenades.hit++;
+        k.firedOnAt = time;
+        e.tank = k.id;
+        e.result = through ? 'through' : 'stop';
+        if (through && !k.wreck) {
+          stats.penetrations++;
+          stats.rifleGrenades.through++;
+          hurt(k, s.heading, 0.3);
+          if (k.wreck) stats.rifleGrenades.lost++;
+        } else if (!through) stats.stopped++;
+      }
+      emit(e);
+      return false;
     }
     // Solid shot on armor: glances off, stops, or goes in, and out of the far side if it has the force.
     function pierce(s, hit, e) {
@@ -1183,10 +1236,11 @@
       if (k.wreck) return;
       if (s.from.spec.cls !== 'light' && rng.next() < 0.15) k.tracks = false;
     }
-    function hurt(k, heading) {
+    // dead: the chance that a first hole finishes it.
+    function hurt(k, heading, dead = 0.5) {
       k.holed++;
       const roll = rng.next();
-      if (k.holed > 1 || roll < 0.5) lose(k, heading);
+      if (k.holed > 1 || roll < dead) lose(k, heading);
       else if (roll < 0.7) k.tracks = false;
       else if (roll < 0.85) k.gun = false;
       else commanderHit(k);
@@ -1533,6 +1587,87 @@
       }
     }
 
+    // ---- rifle grenades (world.js fires them): which tank, from where, and the shot
+    // Would one from (x, z) go through the side of the tank it meets there?
+    function holes(k, side, x, z) {
+      const c = middle(k, k.x, k.z, k.heading),
+        q = strikeBox(x, z, c[0], c[1], box(k));
+      return !!q && q.cos > 0.45 && RIFLE_GRENADE[side].pen * 0.95 > k.spec.armor[q.face] / q.cos;
+    }
+    /* The nearest enemy tank he sees that one of his could go through from some side, and what he does about it:
+       {k, x, z, go}: go null, he fires from where he is; else he goes there first, the nearest open place with the
+       tank in range, a plate he can hole and a clear line, rather not where its gun points. `last`: where he was
+       going, kept while it is about as good. Null: no such tank, or no such place near. */
+    function rifleFoe(m, last) {
+      const pen = RIFLE_GRENADE[m.side].pen * 0.95;
+      const list = tanks
+        .filter(k => !k.wreck && k.side !== m.side && Math.min(...k.spec.armor) < pen)
+        .map(k => ({ k, d: hypot(m.x - k.x, m.z - k.z) }))
+        .filter(o => o.d < RG.SEEK)
+        .sort((p, q) => p.d - q.d);
+      for (const { k, d } of list) {
+        if (!shows(m, k)) continue;
+        if (d >= RG.FROM && d <= RG.TO && holes(k, m.side, m.x, m.z)) return { k, x: k.x, z: k.z, go: null };
+        let best = null,
+          cost = RG.WALK;
+        for (const r of [30, 48, 66, 84])
+          for (let j = 0; j < 16; j++) {
+            const a = (j * PI) / 8,
+              x = k.x + Math.sin(a) * r,
+              z = k.z + Math.cos(a) * r;
+            let q = hypot(m.x - x, m.z - z);
+            if (Math.abs(wrap(a - k.turret)) < 0.5) q += 12;
+            if (last && hypot(last.x - x, last.z - z) < 6) q -= 4;
+            if (q >= cost || !holes(k, m.side, x, z) || !T.free(x, z, 0.5)) continue;
+            if (w.throughHouse(x, z, k.x, k.z) || !without(k, () => T.los(x, z, k.x, k.z, 1.2, HEIGHT - 0.4)))
+              continue;
+            cost = q;
+            best = { x, z };
+          }
+        if (best) return { k, x: k.x, z: k.z, go: best };
+      }
+      return null;
+    }
+    // Where a grenade let go now from (x, z) would meet it, driving on as it does.
+    function lead(k, x, z) {
+      const c = middle(k, k.x, k.z, k.heading),
+        run = (k.v * hypot(c[0] - x, c[1] - z)) / RG.V;
+      return { x: c[0] + Math.sin(k.heading) * run, z: c[1] + Math.cos(k.heading) * run };
+    }
+    /* m fires one at `at`, to come down there `up` metres over the ground (a tank's side), as true as his nerves
+       allow (shake: 0 to 1). Past its reach it flies as far as it can. */
+    function rifle(m, at, up, shake) {
+      const d = Math.max(4, hypot(at.x - m.x, at.z - m.z) - 0.8),
+        h = m.stance === 'crouch' ? 1.05 : 1.5,
+        from = [m.x + (0.8 * (at.x - m.x)) / (d + 0.8), m.z + (0.8 * (at.z - m.z)) / (d + 0.8)],
+        loose = 1 + 1.5 * shake,
+        dir = Math.atan2(at.x - m.x, at.z - m.z) + gauss() * 0.014 * loose,
+        reach = d * (1 + gauss() * 0.03 * loose),
+        // The flatter of the two ways up to it: tan(angle), from the drop over the reach.
+        c = (RG.G * reach) / (RG.V * RG.V),
+        s2 = 1 - c * (c - (2 * (h - up)) / reach),
+        slope = s2 > 0 ? (1 - Math.sqrt(s2)) / c : 1,
+        flat = 1 / hypot(1, slope);
+      launch(
+        {
+          id: m.id,
+          side: m.side,
+          x: m.x,
+          z: m.z,
+          spec: { pen: [RIFLE_GRENADE[m.side].pen, 0], he: RG.BLAST, muzzle: 0.8 }
+        },
+        'heat',
+        from,
+        dir,
+        slope
+      );
+      const s = shells[shells.length - 1];
+      s.h = h;
+      s.arc = { v: RG.V * flat, up: RG.V * flat * slope };
+      stats.rifleGrenades.fired++;
+      return s;
+    }
+
     // ---- to begin with: on open ground behind its own start line
     roster(w.option).forEach((names, side) =>
       names.forEach((name, j) => {
@@ -1658,9 +1793,10 @@
       round: round_,
       place,
       send,
-      satchel
+      satchel,
+      rifle: { foeFor: rifleFoe, lead, fire: rifle }
     };
   }
 
-  return { create, KINDS, ORDER, roster, sweptTracks, strikeBox, SHOWN_S };
+  return { create, KINDS, ORDER, RIFLE_GRENADE, roster, sweptTracks, strikeBox, SHOWN_S };
 });

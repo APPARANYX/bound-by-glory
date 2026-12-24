@@ -338,7 +338,7 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
 {
   // Satchel charges: a rifleman near an enemy tank goes for it, throws, the bag rides on the deck and finishes it.
   const set = (more, to) => {
-    const b = field(null, more),
+    const b = field(null, { rifleGrenades: false, ...more }),
       [us, ge] = b.armor.tanks,
       [x, z] = OPEN;
     still(us);
@@ -432,6 +432,77 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
   for (let i = 0; i < 20 && !bags().length; i++) b.step();
   assert.ok(bags().length === 1 && nco.satchels === 0, 'thrown on his word');
   console.log('Satchels: run in, throw, ride the deck, five seconds; off flag; deck, side and player');
+}
+
+{
+  // Rifle grenades (Ivan 2026-12-24): who has them, a man's own shot at a tank's side, what one goes through, and the
+  // flag.
+  const set = (more, to, heading) => {
+    const b = field({ us: [], ge: ['Panzer IV H'] }, { perSquad: 10, ...more }),
+      ge = b.armor.tanks[0];
+    still(ge);
+    b.armor.place(ge, OPEN[0], OPEN[1], heading || 0);
+    const man = of(b, 0).find(m => (more.rifleGrenades === false ? m.role === 0 : m.rifleGrenades));
+    put(b, man, OPEN[0] + to, OPEN[1], 'stand');
+    man.heading = man.aimHeading = -PI / 2;
+    return { b, ge, man };
+  };
+  let { b, ge, man } = set({}, 45);
+  assert.deepEqual(
+    [0, 1].map(side =>
+      of(b, side)
+        .map(m => m.rifleGrenades)
+        .filter(Boolean)
+    ),
+    [[3, 3, 3], [5]]
+  );
+  const shot = b.rt.adapter.rifleGrenadeFor(man.id);
+  assert.ok(shot && shot.fireNow, 'its side is open to him');
+  // Nose on it is no use to him: he goes round.
+  b.armor.place(ge, OPEN[0], OPEN[1], PI / 2);
+  const round = b.rt.adapter.rifleGrenadeFor(man.id);
+  assert.ok(!round || !round.fireNow);
+  ({ b, ge, man } = set({ satchel: false }, 45));
+  for (const m of of(b, 0)) if (m !== man) m.rifleGrenades = 0;
+  let began = null,
+    left = null;
+  for (let i = 0; i < 150 && left == null; i++) {
+    b.step();
+    if (man.lob && began == null) began = b.time;
+    if (b.armor.stats.rifleGrenades.fired) left = b.time;
+  }
+  assert.ok(left != null && man.rifleGrenades === 2, 'he fires on his own');
+  near(left - began, 3.6, 0.5, 'fitting it and laying it');
+
+  // The flight: it takes its time and comes down on what it was aimed at.
+  const from = { id: 'x', x: OPEN[0] + 60, z: OPEN[1], stance: 'stand' };
+  const fly = (kind, face, seeds) => {
+    const n = { hit: 0, through: 0, lost: 0 };
+    for (let seed = 1; seed <= seeds; seed++) {
+      const f = field({ us: [], ge: [], [Armor.KINDS[kind].side]: [kind] }, { seed }),
+        t = f.armor.tanks[0],
+        side = Armor.KINDS[kind].side === 'us' ? 1 : 0;
+      still(t);
+      f.armor.place(t, OPEN[0], OPEN[1], face);
+      f.armor.rifle.fire({ ...from, side }, { x: OPEN[0], z: OPEN[1] }, 1.2, 0);
+      for (let i = 1; i < 30 && f.armor.shells.length; i++) f.armor.step(i * 0.1);
+      const S = f.armor.stats.rifleGrenades;
+      for (const key in n) n[key] += S[key];
+    }
+    return n;
+  };
+  const side = fly('Panzer IV H', 0, 40);
+  assert.ok(side.hit >= 34 && side.through === side.hit, 'its side: ' + JSON.stringify(side));
+  assert.ok(side.lost > 4 && side.lost < 22, 'the first hole seldom finishes it: ' + side.lost);
+  assert.equal(fly('Panzer IV H', PI / 2, 20).through, 0, 'not its front');
+  assert.equal(fly('Tiger I', 0, 20).through, 0, 'nor a Tiger');
+  const sherman = fly('M4A3 Sherman', 0, 20);
+  assert.ok(sherman.hit > 15 && sherman.through === sherman.hit, 'a Sherman from the side');
+
+  // ?rifleGrenades=0.
+  ({ b, man } = set({ rifleGrenades: false }, 45));
+  assert.ok(!b.rt.adapter.rifleGrenadeFor && !b.bodyList(null, true).some(m => m.rifleGrenades));
+  console.log('Rifle grenades: carriers, his own shot at the side, the flight, armor by side, off flag');
 }
 
 {

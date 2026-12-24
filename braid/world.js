@@ -1862,6 +1862,140 @@
           if (before !== terrain.damage.revision) groundChanged(g.tx, g.tz, all);
         }
       }
+      /* Rifle grenades (Ivan 2026-12-24), in a battle with tanks (opts.rifleGrenades false: none): the American M9A1 off
+         the M7, which his riflemen carry (three launchers to a squad of twelve), and the German Schiessbecher, one a
+         squad. The soldier's own action (tactics/soldier 'rifle-grenade') goes for the tank; armor.js `rifle` says
+         which, from where, and flies it; here is who has them, the fitting, the aiming and the shot. b.lob: {at (when
+         he began), x, z, k (the tank), low, direct (the player's), fired (when), slow (s it takes to fit)}. */
+      var RIFLE_GRENADES = armor && opts.rifleGrenades !== false,
+        LOB = {
+          EACH: [3, 5], // grenades a man, by side
+          MEN: [3, 1], // of a squad at most, by side
+          FIT: 2.5, // s from starting to a grenade on the muzzle and a blank in the breech
+          AIM: 1.1, // s more to lay it (his)
+          HOLD: 4, // s he keeps it laid for a clear shot before he gives it up
+          AFTER: 0.7, // s he stays in his aim after it
+          UP: 1.2 // m over the ground where he aims on a tank
+        };
+      // The last riflemen of a squad first: the first two have the satchel charges.
+      function issueRifleGrenades(list) {
+        var had = {};
+        for (var j = list.length - 1; j >= 0; j--) {
+          var b = list[j];
+          if (b.role !== ROLE.rifleman || (had[b.squad] || 0) >= LOB.MEN[b.side]) continue;
+          had[b.squad] = (had[b.squad] || 0) + 1;
+          b.rifleGrenades = LOB.EACH[b.side];
+        }
+      }
+      if (RIFLE_GRENADES) {
+        issueRifleGrenades(bodyList(null, true));
+        rt.adapter.rifleGrenadeFor = function (id) {
+          var b = bodies[id];
+          if (!b || b.downed || b.toss) return null;
+          // At it already: he sees it through.
+          if (b.lob) return { x: b.lob.x, z: b.lob.z, low: b.lob.low, fireNow: true, begun: true };
+          if (!b.rifleGrenades || time < (b.lobWait || 0)) return null;
+          var f = armor.rifle.foeFor(b, b.lobGo);
+          b.lobGo = f && f.go;
+          if (!f) return null;
+          b.lobOn = f.k;
+          return {
+            x: f.x,
+            z: f.z,
+            goX: f.go && f.go.x,
+            goZ: f.go && f.go.z,
+            low: !f.go && terrain.los(b.x, b.z, f.x, f.z, 1.05, 2),
+            fireNow: !f.go
+          };
+        };
+      }
+      // He begins (or, the player's man, keeps on): want: {x, z, fire}.
+      function lobbing(b, it, want) {
+        var direct = b.idx === rt.player,
+          lob = b.lob;
+        if (lob && lob.fired == null) {
+          // He is called to something else, or the player puts it away: he takes it off again.
+          if (direct !== lob.direct || (direct ? !want : it.action !== 'rifle-grenade')) lob = b.lob = null;
+        }
+        if (!lob) {
+          if (!want || !b.rifleGrenades || b.toss || b.reload > 0) return;
+          lob = b.lob = {
+            at: time,
+            x: want.x,
+            z: want.z,
+            k: direct ? null : b.lobOn,
+            low: it.stance !== 'stand',
+            direct: direct,
+            fired: null
+          };
+        }
+        if (lob.fired != null) {
+          if (time - lob.fired >= LOB.AFTER) {
+            b.lob = null;
+            return;
+          }
+        } else if (direct) {
+          lob.x = want.x;
+          lob.z = want.z;
+          lob.low = it.stance !== 'stand';
+          if (want.fire && time - lob.at >= LOB.FIT) letFly(b, lob, 0);
+        } else {
+          var lead = lob.k.wreck ? null : armor.rifle.lead(lob.k, b.x, b.z);
+          if (!lead || time - lob.at > LOB.FIT + LOB.AIM + LOB.HOLD) {
+            b.lob = null;
+            b.lobWait = time + 2;
+            return;
+          }
+          lob.x = lead.x;
+          lob.z = lead.z;
+          if (time - lob.at >= LOB.FIT + LOB.AIM && laid(b, lob)) letFly(b, lob, LOB.UP);
+          // Kneeling he has lost it behind something: he stands up to it.
+          else if (lob.low && time - lob.at > LOB.FIT && !armor.shows(b, lob.k)) lob.low = false;
+        }
+        // The player's man may walk with it on; anyone else stands or kneels to it.
+        it.fire = it.throw = it.smoke = 0;
+        if (direct && lob.fired == null && it.stance !== 'prone') return;
+        it.move = false;
+        it.treat = it.drag = -1;
+        it.roll = null;
+        it.stance = lob.low ? 'crouch' : 'stand';
+        it.aim = Math.atan2(lob.x - b.x, lob.z - b.z);
+      }
+      // Turned to it, it still in his sight and reach, and none of his own in the way or beside it.
+      function laid(b, lob) {
+        var d = dist(b.x, b.z, lob.x, lob.z),
+          a = Math.atan2(lob.x - b.x, lob.z - b.z);
+        if (Math.abs(angleDiff(b.aimHeading, a)) > 0.12 || !armor.shows(b, lob.k)) return false;
+        var near = bodyList(b.side, true);
+        for (var j = 0; j < near.length; j++) {
+          var m = near[j];
+          if (m === b) continue;
+          if (dist(m.x, m.z, lob.x, lob.z) < 5) return false;
+          var on = (m.x - b.x) * Math.sin(a) + (m.z - b.z) * Math.cos(a),
+            off = Math.abs((m.x - b.x) * Math.cos(a) - (m.z - b.z) * Math.sin(a));
+          // (Halfway it is well over a man's head.)
+          if (on > 0 && on < d && (on < 12 || d - on < 12) && off < 0.6 + on * 0.02) return false;
+        }
+        return true;
+      }
+      function letFly(b, lob, up) {
+        lob.fired = time;
+        b.rifleGrenades--;
+        b.flash = 0.08;
+        armor.rifle.fire(b, lob, up, lob.direct ? 0 : clamp(rt.f.stress[b.idx], 0, 1));
+        rt.f.lastFiredAt[b.idx] = time;
+        rt.noise(b.x, b.z, b.side, 145, true);
+        sound({
+          kind: 'fire',
+          x: b.x,
+          z: b.z,
+          tx: lob.x,
+          tz: lob.z,
+          side: b.side,
+          role: b.role,
+          from: b.idx
+        });
+      }
       // The generals commit their plans (intention): the pre-mission brief reads them.
       if (rt.flags.intention && Tactics.prepare) Tactics.prepare(rt);
 
@@ -3946,12 +4080,11 @@
         rt.spawn({ id: sqId, kind: K.SQUAD, side: side, role: 0, parent: tag + '-hq', x: x, z: z });
         var first = order.length;
         spawnMen(side, sqId, x, z, line.north, 100 + S.next);
-        if (SATCHEL)
-          issueSatchels(
-            order.slice(first).map(function (id) {
-              return bodies[id];
-            })
-          );
+        var fresh = order.slice(first).map(function (id) {
+          return bodies[id];
+        });
+        if (SATCHEL) issueSatchels(fresh);
+        if (RIFLE_GRENADES) issueRifleGrenades(fresh);
         for (var k = first; k < order.length; k++) {
           var b = bodies[order[k]],
             at = freeNear(b.x, b.z);
@@ -4553,6 +4686,7 @@
           var b = all[k];
           if (!b.alive) continue;
           if (b.downed) {
+            if (b.lob) b.lob = null;
             careDowned(b, dt);
             continue;
           }
@@ -4567,6 +4701,13 @@
             if (b.toss) tossing(b, it);
             // For his pictures (atlas.js): he runs with it slung at his hip.
             b.satchelRun = b.satchels > 0 && rt.actionName[b.idx] === 'satchel';
+          }
+          if (RIFLE_GRENADES) {
+            // Any rifleman who is played has one to try (the other roles carry no rifle, or have no picture of it).
+            if (b.idx === rt.player && b.rifleGrenades === undefined && b.role === ROLE.rifleman)
+              b.rifleGrenades = 1;
+            if (it.rifleGrenade || b.lob) lobbing(b, it, it.rifleGrenade);
+            if (it.rifleGrenade && b.idx !== rt.player) rt.rifleGrenadeIntents[b.idx] = null;
           }
           // Who he is going to help: his move may come right up to that man.
           var careIdx = it.treat >= 0 ? it.treat : it.drag >= 0 ? it.drag : -1;

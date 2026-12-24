@@ -969,8 +969,31 @@ end
 -- itself is gone in a few frames). Solid shot burns brightest; a smoke shell shows little.
 local SHELL_GLOW = .28 -- tank_battle.lua M.GLOW
 local HEAT = {ap = 1, he = .75, smoke = .3}
+-- A rifle grenade has none: the grenade itself, nose first, over its shadow, and the thin smoke it leaves.
+local function rifle_grenade(v, r, now, U, k, scale)
+    local p = math.min(1, (now - r.t0) / math.max(1e-3, r.t1 - r.t0))
+    local ax, ay = r.x0 * U - 512, r.z0 * U - 512
+    local dx, dy = (r.x1 - r.x0) * U, (r.z1 - r.z0) * U
+    local len = math.sqrt(dx * dx + dy * dy)
+    if len <= 0 then return end
+    local ux, uy = dx / len, dy / len
+    local hx, hy = ax + dx * p, ay + dy * p
+    local w = math.max(2.2, .07 * scale) * k
+    local fade = math.max(0, 1 - math.max(0, now - r.t1) / SHELL_GLOW)
+    stroke(v, ax, ay, hx, hy, w * .8, {.85, .85, .8, .16 * fade}, {.85, .85, .8, .34 * fade})
+    if p >= 1 then return end
+    local l = w * 3.2
+    local up = ((r.h0 or 0) + ((r.h1 or 0) - (r.h0 or 0)) * p) * .3 * U
+    stroke(v, hx - ux * l + up, hy - uy * l + up, hx + up, hy + up, w, {0, 0, 0, .3}, {0, 0, 0, .3})
+    stroke(v, hx - ux * l * 1.15, hy - uy * l * 1.15, hx + ux * w * .5, hy + uy * w * .5, w * 1.5,
+        {.08, .08, .06, 1}, {.08, .08, .06, 1})
+    local c = r.side == 0 and {.56, .55, .26, 1} or {.55, .58, .52, 1}
+    stroke(v, hx - ux * l, hy - uy * l, hx, hy, w * .8, c, c)
+    if r.side == 0 then stroke(v, hx - ux * w * .9, hy - uy * w * .9, hx - ux * w * .3, hy - uy * w * .3, w, {.9, .75, .2, 1}, {.9, .75, .2, 1}) end
+end
 local function shell(v, r, now, U, k, scale)
     if now < r.t0 then return end
+    if r.ammo == "heat" then return rifle_grenade(v, r, now, U, k, scale) end
     local T = math.max(1e-3, r.t1 - r.t0)
     local p = math.min(1, (now - r.t0) / T)
     local ax, ay = r.x0 * U - 512, r.z0 * U - 512

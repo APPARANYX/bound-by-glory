@@ -36,7 +36,8 @@ function M.take(armor, time)
     end
     for _, p in ipairs(armor.s or {}) do
         rounds[#rounds + 1] = {x0 = p[1], z0 = p[2], x1 = p[3], z1 = p[4], t0 = (time or 0) + p[5] * TICK,
-            t1 = (time or 0) + p[6] * TICK, side = p[7], ammo = p[8]}
+            t1 = (time or 0) + p[6] * TICK, side = p[7], ammo = p[8],
+            h0 = p[9], h1 = p[10]}
     end
     for _, e in ipairs(armor.e or {}) do
         hits[#hits + 1] = {n = e[1], at = e[2], x = e[3], z = e[4], kind = e[5], a = math.pi / 2 - e[6], on = e[7],
@@ -59,10 +60,15 @@ local function live(list, key, now, life)
     for _, e in ipairs(list) do if now < e[key] + life then out[#out + 1] = e end end
     return out
 end
--- The shells' tracks to draw now (fx.lua): {x0, z0, x1, z1, t0, t1, side, ammo}, M.GLOW s after them too.
-function M.rounds(now)
+-- The shells' tracks to draw now (fx.lua): {x0, z0, x1, z1, t0, t1, side, ammo, h0, h1 (a rifle
+-- grenade's height)}, M.GLOW s after them too.
+-- bare: without tracers (?shellTracers=0), the rifle grenades alone.
+function M.rounds(now, bare)
     rounds = live(rounds, "t1", now, M.GLOW)
-    return rounds
+    if not bare then return rounds end
+    local out = {}
+    for _, r in ipairs(rounds) do if r.ammo == "heat" then out[#out + 1] = r end end
+    return out
 end
 -- The shock rings running now, `life` s each: {at, x, z, r (m)}.
 function M.blasts(now, life)

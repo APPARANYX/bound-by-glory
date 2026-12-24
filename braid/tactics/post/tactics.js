@@ -334,6 +334,7 @@
       name !== 'fallback' &&
       name !== 'grenade' &&
       name !== 'satchel' &&
+      name !== 'rifle-grenade' &&
       f.grenades[c.i] > 0 &&
       c.t >= f.throwAt[c.i] &&
       (I.parent[c.i] < 0 || c.t - f.squadGrenadeAt[I.parent[c.i]] >= 7) &&

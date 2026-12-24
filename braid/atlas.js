@@ -77,7 +77,7 @@
      and the atlas once loaded. The rifleman's book is the one every other role borrows under ?spriteAtlas=all. */
   var GL = typeof BraidGL !== 'undefined' && BraidGL.ON ? BraidGL : null; // ?webgl=1 (gl-layer.js, loaded first)
   var BOOKS = {
-      rifleman: { name: 'rifleman', base: 'sprites/rifleman/', rev: 5, a: null, loading: false },
+      rifleman: { name: 'rifleman', base: 'sprites/rifleman/', rev: 6, a: null, loading: false },
       scout: { name: 'scout', base: 'sprites/scout/', rev: 1, a: null, loading: false },
       sergeant: { name: 'sergeant', base: 'sprites/sergeant/', rev: 1, a: null, loading: false },
       gunner: { name: 'gunner', base: 'sprites/gunner/', rev: 1, a: null, loading: false },
@@ -249,6 +249,15 @@
         name: body.toss.low ? 'satchel-crouch-throw' : 'satchel-throw',
         p: Math.min(0.9999, ((now - body.toss.at) / 1.3) * (body.toss.low ? 12 / 24 : 17 / 24))
       };
+    /* A rifle grenade (world.js lobbing: body.lob): he works the bolt on its blank, then it is on his muzzle while he
+       aims, and he fires it. Walking with it on (the played man) he has his ordinary walk. */
+    if (body.lob && !body.moving && stance !== 'prone' && now != null && bookOf(body) === BOOKS.rifleman) {
+      var lob = body.lob,
+        shot = lob.fired != null ? now - lob.fired : -1;
+      if (shot >= 0) return { name: 'rifle-grenade-' + pre + 'fire', p: Math.min(0.9999, shot / 0.5) };
+      if (now - lob.at < 1.6) return { name: pre + 'reload', p: Math.min(0.9999, (now - lob.at) / 1.6) };
+      return { name: 'rifle-grenade-' + pre + 'aim', t: now };
+    }
     /* The played man rolling prone (mobile.js proneRoll enabled: rollAt / rollDur / rollSide / rollHeading): the roll
        played by time from its start, facing the way he faced. The world carries his body along the roll, so
        the frame is drawn on his hips (hips: true), not on the clip's start point. */

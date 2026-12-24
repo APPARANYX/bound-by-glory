@@ -63,6 +63,7 @@ const DEFAULT_ON = [
   'phoneStart',
   'potTextures',
   'quickLook',
+  'rifleGrenades',
   'satchel',
   'sheetAhead',
   'shellTracers',

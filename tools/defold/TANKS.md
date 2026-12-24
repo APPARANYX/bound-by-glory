@@ -40,6 +40,15 @@ Tests: `node tanks-test.cjs` (drawing), `node tank-battle-test.cjs` (records), `
   against the side it breaks a track and may destroy it. Fear, a grenade or a friend by the tank stops him. The played
   man has one too (not a medic): G, G again, then fire. The rules are `armor.js` (`satchel`), `world.js` (`SATCHEL`) and
   the soldier's own action `satchel`; the pictures are the rifleman's `satchel-*` sheets.
+- Rifle grenades (`?rifleGrenades=0`, `opts.rifleGrenades: false`: nobody): three American riflemen a squad at most have
+  an M7 launcher and three M9A1s each, one German a Schiessbecher and five armor-piercing ones. A man who sees, within
+  125 m, a tank his grenade can go through from some side goes up to 40 m for a place 18 to 92 m from it with that side
+  open to him, kneels, fits the grenade (2.5 s), lays it and fires. It flies at 50 m/s in an arc, really drops, and hits
+  what is in its way. Its shaped charge goes through 60 mm (US) or 70 mm (German) at any range, against the plate it
+  meets and the angle: so not a Tiger, nor the front of a medium. A first hole finishes a tank three times in ten, a second one
+  always. The German figure, the numbers carried and the odds are estimates. The played rifleman: G until RIFLE GREN,
+  then fire. The rules are `armor.js` (`rifle`, `shaped`), `world.js` (`RIFLE_GRENADES`) and the soldier's own action
+  `rifle-grenade`; the pictures are the rifleman's `rifle-grenade-*` sheets; `fx.lua` draws it in the air.
 - **Not there yet:** no bazooka or Panzerfaust, and rifle rounds only hit an exposed commander; the player cannot order or drive one; a tank out of sight leaves no remembered ghost; the browser Lab has none. Armor, guns and
   speeds are rounded from the real ones and not tuned.
 
