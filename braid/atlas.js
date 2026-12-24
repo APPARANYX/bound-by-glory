@@ -77,7 +77,7 @@
      and the atlas once loaded. The rifleman's book is the one every other role borrows under ?spriteAtlas=all. */
   var GL = typeof BraidGL !== 'undefined' && BraidGL.ON ? BraidGL : null; // ?webgl=1 (gl-layer.js, loaded first)
   var BOOKS = {
-      rifleman: { name: 'rifleman', base: 'sprites/rifleman/', rev: 6, a: null, loading: false },
+      rifleman: { name: 'rifleman', base: 'sprites/rifleman/', rev: 7, a: null, loading: false },
       scout: { name: 'scout', base: 'sprites/scout/', rev: 1, a: null, loading: false },
       sergeant: { name: 'sergeant', base: 'sprites/sergeant/', rev: 1, a: null, loading: false },
       gunner: { name: 'gunner', base: 'sprites/gunner/', rev: 1, a: null, loading: false },
@@ -242,15 +242,17 @@
     }
     var stance = body.stance || 'stand',
       pre = stance === 'stand' ? '' : stance + '-';
+    // Setting one down before him, on his knees: the world lays it there as the clip ends.
+    if (body.toss && body.toss.place && now != null && bookOf(body) === BOOKS.rifleman)
+      return body.toss.gone
+        ? { name: 'crouch-idle', t: now }
+        : { name: 'satchel-place', p: Math.min(0.9999, (now - body.toss.at) / 2) };
     /* Throwing a satchel charge (world.js tossing: body.toss): one throw from start to end, let go in the pictures
        when the world lets go (17/24 through standing, 12/24 crouched). Only the rifleman's book has it. */
     if (body.toss && now != null && bookOf(body) === BOOKS.rifleman)
       return {
         name: body.toss.low ? 'satchel-crouch-throw' : 'satchel-throw',
-        // Setting it down: the bag off his shoulder and in his hands, no swing.
-        p: body.toss.place
-          ? Math.min(0.3, ((now - body.toss.at) / 2) * 0.3)
-          : Math.min(0.9999, ((now - body.toss.at) / 1.3) * (body.toss.low ? 12 / 24 : 17 / 24))
+        p: Math.min(0.9999, ((now - body.toss.at) / 1.3) * (body.toss.low ? 12 / 24 : 17 / 24))
       };
     /* A rifle grenade (world.js lobbing: body.lob): he works the bolt on its blank, then it is on his muzzle while he
        aims, and he fires it. Walking with it on (the played man) he has his ordinary walk. */
@@ -519,8 +521,40 @@
       return { name: 'pistol-' + r.name, ch: r.ch };
     return r;
   }
+  /* A man at a machine gun in its nest (nests.js: body.gun): his side's gunner or assistant, whatever his own role, as
+     big as the nest and the gun are drawn so that his hands are on it. Null until he has got down to it, or while the
+     sheet loads. */
+  var GUN_SIZE = 1.14,
+    GUN_DOWN = 0.35; // s
+  function gunFrame(body, now) {
+    var g = body.gun;
+    if (!g || now == null || now - g.at < GUN_DOWN || !atlas) return null;
+    var name =
+        g.role === 'gunner'
+          ? now - g.firedAt < 0.35
+            ? 'gun-fire'
+            : 'gun-hold'
+          : g.feeding
+            ? 'gun-feed'
+            : 'gun-wait',
+      s = sheet(BOOKS.rifleman, FACTION[body.side], name);
+    return (
+      s && {
+        s: s,
+        book: BOOKS.rifleman,
+        k: frameOf(s.clip, now),
+        facing: body.heading || 0,
+        mul: GUN_SIZE,
+        size: GUN_SIZE,
+        stance: 'prone',
+        at: now
+      }
+    );
+  }
   /* What a living man shows now: a ready sheet and frame, or null (leave him to the procedural figure). */
   function frameFor(body, now) {
+    var manned = gunFrame(body, now);
+    if (manned) return (last[body.id] = manned);
     var fac = FACTION[body.side],
       cl = climbOf(body, now),
       b = cl
@@ -551,6 +585,7 @@
       if (ch.hips) s.hips = true;
       var out = {
         s: s,
+        book: bk,
         k: pick(s.clip, r.ch),
         facing: facing,
         mul: base * size,
@@ -566,12 +601,14 @@
     stats.pending++;
     var st = b.stance || 'stand',
       idle = sheet(bk, fac, st === 'stand' ? 'idle' : st + '-idle');
-    if (idle) return { s: idle, k: 0, facing: facing, mul: base * sizeOf(st), stance: st, held: true };
+    if (idle)
+      return { s: idle, book: bk, k: 0, facing: facing, mul: base * sizeOf(st), stance: st, held: true };
     var l = last[body.id];
     // The held frame keeps its stance size, but takes his build, trench and climb scale as they are now.
     if (l)
       return {
         s: l.s,
+        book: l.book,
         k: l.k,
         facing: facing,
         mul: base * l.size,
@@ -825,6 +862,7 @@
         return null;
       return {
         s: l.s,
+        book: l.book,
         k: l.k,
         facing: body.heading || 0,
         mul: l.mul,
@@ -836,6 +874,7 @@
     var p = Math.max(0, Math.min(1, age / (s.clip.duration || 1)));
     return {
       s: s,
+      book: bk,
       k: frameOf(s.clip, age),
       facing: body.heading || 0,
       mul: (body.build || 1) * (body.inTrench ? 0.9 : 1) * sizeOf('prone'),
@@ -893,7 +932,7 @@
       if (!fr) return null;
       var c = fr.s.clip;
       return {
-        book: bookOf(body).name,
+        book: fr.book.name,
         file: c.file,
         k: fr.k,
         facing: fr.facing,
@@ -909,7 +948,7 @@
       if (!fr) return null;
       var c = fr.s.clip;
       return {
-        book: bookOf(body).name,
+        book: fr.book.name,
         file: c.file,
         k: fr.k,
         facing: fr.facing,

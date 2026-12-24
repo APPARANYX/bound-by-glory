@@ -1299,8 +1299,9 @@ function createFx(b, look, climate) {
       if (fps && gr.from !== fps.id && !fpsSees(gr.x, gr.z, 'prone') && !fpsNoticed(gr)) continue;
       const p = xy(gr.x, gr.z),
         lift = (gr.landed ? 0 : gr.h || 0) * scale * 0.55,
-        half = Math.max(3, 0.4 * scale),
-        turn = Math.min(gr.t, gr.flight) * 5 + (gr.on ? gr.on.heading - gr.lie[2] : 0),
+        // (one set down: as big as in his hands, atlas.js 'satchel-place')
+        half = Math.max(3, (gr.placed ? 0.28 : 0.4) * scale),
+        turn = (gr.placed ? gr.a : Math.min(gr.t, gr.flight) * 5) + (gr.on ? gr.on.heading - gr.lie[2] : 0),
         box = (x, y, l, w, from, to) => {
           const c = Math.cos(turn),
             s = Math.sin(turn);
@@ -1325,14 +1326,20 @@ function createFx(b, look, climate) {
       }
       g.fillStyle = 'rgba(0,0,0,0.35)';
       box(p[0] + lift * 0.3 + half * 0.2, p[1] + half * 0.2, half, half * 0.72, -1, 1);
-      // A dark edge, so that it stands out on camouflage and grass alike.
+      // A dark edge, so that it stands out on camouflage and grass alike. One set down is the bag of his picture.
+      const rim = gr.placed ? 1.08 : 1.18,
+        [cloth, strap] = gr.placed
+          ? ['#d3b788', '#827650']
+          : gr.side === 0
+            ? ['#b8a067', '#3f3520']
+            : ['#9aa088', '#2c3024'];
       g.fillStyle = '#17150f';
-      box(p[0], p[1] - lift, half * 1.18, half * 0.9, -1, 1);
-      g.fillStyle = gr.side === 0 ? '#b8a067' : '#9aa088';
+      box(p[0], p[1] - lift, half * rim, half * (rim - 0.28), -1, 1);
+      g.fillStyle = cloth;
       box(p[0], p[1] - lift, half, half * 0.72, -1, 1);
-      g.fillStyle = gr.side === 0 ? '#3f3520' : '#2c3024';
-      box(p[0], p[1] - lift, half, half * 0.72, -0.55, -0.35);
-      box(p[0], p[1] - lift, half, half * 0.72, 0.35, 0.55);
+      g.fillStyle = strap;
+      box(p[0], p[1] - lift, half, half * 0.72, -0.55, gr.placed ? -0.43 : -0.35);
+      box(p[0], p[1] - lift, half, half * 0.72, gr.placed ? 0.43 : 0.35, 0.55);
       for (let k = 0; k < 3; k++) {
         const puff = (gr.t * 1.6 + k / 3) % 1;
         g.fillStyle = 'rgba(225,225,215,' + (0.8 * (1 - puff)).toFixed(2) + ')';

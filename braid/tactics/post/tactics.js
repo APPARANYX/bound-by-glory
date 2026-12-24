@@ -25,10 +25,10 @@
 
   /* ---- post: weapon + posture channels, reports, isolation ---- */
 
-  /* The nearest enemy he sees right now (a sighting from this look), for
+  /* (gun: only where the gun he is at can be laid, soldier 'man-gun'.) The nearest enemy he sees right now (a sighting from this look), for
      aimed fire when his main threat is something else: a heard position, a
      told one, an older sighting. Null if he sees nobody. */
-  function freshSighting(c) {
+  function freshSighting(c, gun) {
     var rt = c.rt,
       base = c.i * 8,
       best = null;
@@ -36,6 +36,7 @@
       var j = base + k;
       if (rt.tr.sub[j] < 0 || rt.tr.src[j] !== 0 || c.t - rt.tr.seen[j] >= 0.35) continue;
       if (spared(c, rt.tr.sub[j])) continue;
+      if (gun && !gun.covers(rt.tr.x[j], rt.tr.z[j])) continue;
       var d = dist(c.x, c.z, rt.tr.x[j], rt.tr.z[j]);
       if (!best || d < best.d)
         best = { sub: rt.tr.sub[j], x: rt.tr.x[j], z: rt.tr.z[j], d: d, src: 0, seen: rt.tr.seen[j] };
@@ -140,6 +141,32 @@
         f.fireZ[c.i] = c.threat.z;
       }
     }
+    /* At a gun in its nest (soldier 'man-gun'): its gunner fires where it can be laid, at a man he sees there, else
+       at where he believes one to be; the man beside him feeds it. */
+    var gun = name === 'man-gun' && c._gun && c._gun.seated ? c._gun : null;
+    if (gun) {
+      var th = c.threat,
+        mark = gun.role === 'gunner' && c.ammo > 0 ? freshSighting(c, gun) : null;
+      I.fire[c.i] = 0;
+      I.target[c.i] = -1;
+      c.aimAt = null;
+      if (mark) {
+        I.fire[c.i] = 1;
+        I.target[c.i] = mark.sub;
+        c.aimAt = mark;
+      } else if (
+        gun.role === 'gunner' &&
+        c.ammo > 0 &&
+        th &&
+        !spared(c, th.sub) &&
+        th.conf > 0.35 &&
+        gun.covers(th.x, th.z)
+      ) {
+        I.fire[c.i] = 2;
+        f.fireX[c.i] = th.x;
+        f.fireZ[c.i] = th.z;
+      }
+    }
     // Marching fire: over the field behind a tank's fire (soldier 'with-tank'), at the far bank if he sees nobody.
     var marching = name === 'with-tank' && !!c._screen && !!c._screen.go;
     if (marching && !I.fire[c.i] && c.ammo > 0) {
@@ -154,6 +181,7 @@
     var downE = rt.flags.finishOff && rt.downEnemy ? rt.downEnemy[c.i] : null;
     if (
       downE &&
+      !gun &&
       !spared(c, downE.sub) &&
       I.fire[c.i] !== 1 &&
       c.ammo > 0 &&
@@ -186,7 +214,9 @@
     // Moving again, out of the bound, or flat under fire: the wait is over.
     if (rushWait >= 0 && (name !== 'bound' || I.move[c.i] || c.underFire || rushWait >= 2))
       rt.rushWait[c.i] = rushWait = -1;
-    if (I.move[c.i]) next = I.moveMode[c.i] === 0 ? 2 : want >= 0 ? Math.min(want, 1) : c.contact ? 1 : 0;
+    if (gun) next = 1;
+    else if (I.move[c.i])
+      next = I.moveMode[c.i] === 0 ? 2 : want >= 0 ? Math.min(want, 1) : c.contact ? 1 : 0;
     else if (rushWait >= 0) next = 1;
     else if (behindWall) {
       /* Fire and duck behind a wall: up at the lowest posture that sees over
@@ -301,7 +331,12 @@
     ) {
       I.fire[c.i] = 0;
       rt.face(c.i, rt.winSide[c.i].cover.lookX, rt.winSide[c.i].cover.lookZ);
-    }
+    } else if (gun)
+      rt.face(
+        c.i,
+        c.aimAt ? c.aimAt.x : I.fire[c.i] === 2 ? f.fireX[c.i] : c.x + 20 * Math.sin(gun.heading),
+        c.aimAt ? c.aimAt.z : I.fire[c.i] === 2 ? f.fireZ[c.i] : c.z + 20 * Math.cos(gun.heading)
+      );
     // He turns to the man he is shooting at, else to the threat he believes in.
     else if (breakSighting && !sprinting) rt.face(c.i, breakSighting.x, breakSighting.z);
     else if (c.aimAt && I.fire[c.i] === 1 && !sprinting) rt.face(c.i, c.aimAt.x, c.aimAt.z);
@@ -331,6 +366,8 @@
       }
     }
 
+    // Behind a nest's sandbags, with its gun: steadier than in the open, under fire too.
+    if (gun) f.stress[c.i] = clamp(f.stress[c.i] - 0.03, 0, 1);
     if (coverNow && coverNow.sheltered && !c.underFire) f.stress[c.i] = clamp(f.stress[c.i] - 0.018, 0, 1);
     if (c.friends >= 2 && !c.underFire) f.stress[c.i] = clamp(f.stress[c.i] - 0.006, 0, 1);
 
@@ -338,6 +375,7 @@
     if (!clearFrag) I.throw[c.i] = 0;
     if (
       !clearFrag &&
+      !gun &&
       name !== 'break' &&
       name !== 'panic' &&
       name !== 'fallback' &&
@@ -441,6 +479,7 @@
       name !== 'break' &&
       name !== 'panic' &&
       name !== 'fallback' &&
+      !gun &&
       f.smokes[c.i] > 0 &&
       c.t >= f.smokeAt[c.i] &&
       c.contact &&

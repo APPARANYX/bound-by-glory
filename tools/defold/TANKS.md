@@ -10,6 +10,8 @@ Two things share the same pictures and sounds:
 | File                   | What it does                                                                                                 |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `braid/armor.js`       | The battle's tanks: driving, sight, targets, shells, armor, loss, tracks, crew. The only place that decides  |
+| `braid/nests.js`       | The machine guns in their nests: who mans one, its ammunition and damage                                     |
+| `nests.lua`            | Draws the nests and their guns; the men at them are ordinary men (`atlas.js` `gunFrame`)                     |
 | `battle.js`            | Sends each tick's records (`armorFrame`), with whether the played man may see each tank                      |
 | `tank_battle.lua`      | Reads the records back as states between two ticks; each round's end told once                               |
 | `braid/sprites/tanks/` | The commander pack (v2) as WebP, with its measures (`armor.json`, `commander.json`)                          |
@@ -19,7 +21,8 @@ Two things share the same pictures and sounds:
 | `tank_sound.lua`       | Sounds from the same states; clips are the manifest's group `vehicles` ([audio](../../docs/agents/audio.md)) |
 | `tank_range.lua`       | The range                                                                                                    |
 
-Tests: `node tanks-test.cjs` (drawing), `node tank-battle-test.cjs` (records), `node ../../braid/armor-check.cjs` (rules).
+Tests: `node tanks-test.cjs` (drawing), `node tank-battle-test.cjs` (records), `node ../../braid/armor-check.cjs` and
+`node ../../braid/nests-check.cjs` (rules).
 
 ## The battle's rules, and what they leave out
 
@@ -49,11 +52,21 @@ false`; the soldier's own action `with-tank`), and it keeps to their pace. They 
   tank goes through the bank with its prongs, and leaves a gap 5.8 m wide. A German one backs off, and a rifleman who
   has stayed by it with his satchel charge sets that at the foot of the bank, gets clear, and it drives through the hole
   (`?charges=0`, `opts.charges: false`: none of it); with no such man, or after 25 s, it goes round by the gate. A
-  gate or a lane costs a tank's way extra: it is where it is waited for. The prongs are not drawn.
+  gate or a lane costs a tank's way extra: it is where it is waited for. The prongs lie under the hull in
+  `tanks.lua`'s layout and are torn off when the tank is lost (`?prongs=0`: not drawn).
 - The map for it is `bocage` (`landscapes.js`, any number of tanks): fields about 95 m by 70 with one gate each, a lane between
   two banks, and for men gaps 3 m wide and slots cut down to 1.1 m. Its banks (`bank: true`) take four shells where a
-  hedge elsewhere takes one. Left to other slices: mortar smoke, and machine guns placed in a field's corners by the
-  defender.
+  hedge elsewhere takes one. Its lane is laid from pictures of a sunken one, 19.5 m each: straight, bend and T
+  (`?sunkenLanes=0`, `opts.sunkenLanes: false`: the level lane before it); the banks' solids follow the pictures. Left to
+  other slices: mortar smoke.
+- On that map, with tanks, eight machine guns on tripods stand in sandbagged nests by the corners of the fields to be
+  taken, four of each side's make (`?nests=0`, `opts.nests: false`: none). A gun belongs to nobody: any man but a medic
+  may take the gunner's place or the assistant's (the soldier's own action `man-gun`), from 60 m, if it bears on the
+  enemy he knows of or on the ground he is sent to. He keeps his role and his own arms, and has them back when he
+  leaves. One man can fire it; an assistant shortens a reload to 60% and takes the gun over if the gunner goes. The gun
+  swings 35 degrees to each side, has 1,000 rounds, and keeps its ammunition and its damage; a shell or a satchel by it
+  wrecks it. The played man: F or X behind one, again or a step away to leave it. How often men use them, and to what
+  effect, is not tuned.
 - A shell stops at the first thing in its way. High explosive uses the grenades' own burst, against the cover that
   stood when it went off, and then breaks it: the next shell goes through the gap. Solid shot breaks only where it hits.
 - An enemy tank the played man saw and lost stays where he last saw it, dim, and fades over 15 s, as his men's last seen
@@ -71,7 +84,7 @@ false`; the soldier's own action `with-tank`), and it keeps to their pace. They 
   against the side it breaks a track and may destroy it. Fear, a grenade or a friend by the tank stops him. The played
   man has one too (not a medic): G, G again, then fire; the right mouse button or Y changes between throwing it and
   setting it down before him (2 s on his knees, a 7 s fuse; it opens a hedgerow's bank or a wall; `?charges=0`). The rules are `armor.js` (`satchel`), `world.js` (`SATCHEL`) and
-  the soldier's own action `satchel`; the pictures are the rifleman's `satchel-*` sheets.
+  the soldier's own action `satchel`; the pictures are the rifleman's `satchel-*` sheets (`satchel-place` for setting it down).
 - Rifle grenades (`?rifleGrenades=0`, `opts.rifleGrenades: false`: nobody): three American riflemen a squad at most have
   an M7 launcher and three M9A1s each, one German a Schiessbecher and five armor-piercing ones. A man who sees, within
   125 m, a tank his grenade can go through from some side goes up to 40 m for a place 18 to 92 m from it with that side
