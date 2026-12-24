@@ -20,6 +20,7 @@ const DEFAULT_OFF = ['menu', 'perf', 'play'];
 const DEFAULT_ON = [
   'actorCache',
   'adapterClean',
+  'airGpu',
   'artSlotFix',
   'beamTurn',
   'clockFix',
@@ -30,6 +31,7 @@ const DEFAULT_ON = [
   'earsOnHim',
   'elevDial',
   'fieldDust',
+  'fogBuffers',
   'fogEach',
   // #1109 (S4b): the fog shade worked out on the GPU; ?fogGpu=0 the battle's triangles as before.
   'fogGpu',
