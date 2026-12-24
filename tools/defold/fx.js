@@ -734,6 +734,29 @@ function createFx(b, look, climate) {
       // Only its loads matter.
     }
   // terrain-art.js's damage fragments (normandy-damage.webp, 720 square; regraded in winter).
+  // The destruction kit's debris and grenade bursts (live.cjs fxAtlas).
+  const debrisArt = new (fxImage([1448, 1032], 576))();
+  const debrisKeys = [
+    'scrap',
+    'shards',
+    'brick',
+    'timber',
+    'concrete',
+    'sandbags',
+    'stump',
+    'felled',
+    'hedge',
+    'fence',
+    'kit_us',
+    'kit_ge',
+    'track_us',
+    'track_ge',
+    'spatter',
+    'tread',
+    'cloth_us',
+    'cloth_ge'
+  ];
+  const fragArt = new (fxImage([1024, 720], 576))();
   const fragments = new (fxImage(winter ? FX_ATLAS.winter : FX_ATLAS.damage, 720))();
   const NEAR_MISS = 3,
     HOLE_DUST = 0.6,
@@ -1119,7 +1142,45 @@ function createFx(b, look, climate) {
     const c = holes.climb[who.id];
     if (c && b.time < c.until) ps.climb = c;
   }
+  /* What tanks did to men and ground (braid/armor.js), from its outcomes: for a man struck by a shell or run over,
+     his torn cloth and scattered kit where he fell, and the ground's stain only with cam.gore (the viewer's choice,
+     asked each frame); for good, the stumps, trunks and rubble. The body itself is the battle's, as any other. */
+  const OUTCOME_S = 20;
+  function outcomes() {
+    if (!b.armor) return;
+    for (const q of b.armor.debris) aftermath(q.art, q.x, q.z, q.heading, q.size, 1);
+    for (const e of b.armor.events) {
+      const age = b.time - e.t;
+      if ((e.kind !== 'direct' && e.kind !== 'runover') || age > OUTCOME_S) continue;
+      if (fps && !look.sees(fps, e.x, e.z, 'prone')) continue;
+      const track = e.kind === 'runover',
+        fade = Math.min(1, (OUTCOME_S - age) * 2);
+      if (cam.gore) aftermath(track ? 'tread' : 'spatter', e.x, e.z, e.heading, track ? 2.2 : 1.7, fade);
+      aftermath((track ? 'track_' : 'cloth_') + e.side, e.x, e.z, e.heading, 1.7, fade);
+      aftermath(
+        'kit_' + e.side,
+        e.x + 0.79 * Math.cos(e.heading),
+        e.z - 0.79 * Math.sin(e.heading),
+        e.heading,
+        0.85,
+        fade
+      );
+    }
+  }
+  function aftermath(art, x, z, heading, metres, alpha) {
+    const i = debrisKeys.indexOf(art);
+    if (i < 0) return;
+    const ep = xy(x, z),
+      size = scale * metres;
+    g.save();
+    g.translate(ep[0], ep[1]);
+    g.rotate(heading || 0);
+    g.globalAlpha = alpha;
+    g.drawImage(debrisArt, (i % 3) * 96, Math.floor(i / 3) * 96, 96, 96, -size / 2, -size / 2, size, size);
+    g.restore();
+  }
   function effects(tracers) {
+    outcomes();
     for (const fx of b.effects) {
       if (fps && !look.seesEffect(fps, fx)) continue;
       if (fx.kind === 'shot') launchTracer(fx, tracers);
@@ -1129,6 +1190,15 @@ function createFx(b, look, climate) {
         g.beginPath();
         g.arc(ep[0], ep[1], 10 * scale, 0, Math.PI * 2);
         g.fill();
+      } else if (fx.kind === 'explosion' && fx.r === 11 && cam.grenadeArt) {
+        const ep = xy(fx.x, fx.z);
+        const p = Math.max(0, Math.min(1, 1 - fx.life / (fx.max || 0.7)));
+        const frame = p < 0.09 ? 0 : p < 0.27 ? 1 : p < 0.55 ? 2 : 3;
+        const size = (2.2 + 4.5 * Math.sqrt(p)) * scale;
+        g.save();
+        g.globalAlpha = Math.min(1, 2 * (1 - p));
+        g.drawImage(fragArt, frame * 144, 0, 144, 144, ep[0] - size / 2, ep[1] - size / 2, size, size);
+        g.restore();
       } else if (fx.kind === 'explosion') {
         const ep = xy(fx.x, fx.z),
           progress = 1 - fx.life / (fx.max || 0.7);
@@ -1181,6 +1251,7 @@ function createFx(b, look, climate) {
       }
     }
     for (const gr of b.grenades) {
+      if (gr.kind === 'satchel') continue; // drawSatchels
       if (fps && gr.from !== fps.id && !fpsSees(gr.x, gr.z, 'prone') && !fpsNoticed(gr)) continue;
       const gp = xy(gr.x, gr.z),
         gh = gr.h || 0,
@@ -1216,6 +1287,63 @@ function createFx(b, look, climate) {
         g.fillStyle = '#332f26';
         g.beginPath();
         g.arc(gp[0], gp[1] - lift, grr, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  }
+  /* The satchel charges (world.js), over men and tanks, as one may lie on a tank's deck: the bag tumbling through
+     the air, then lying with its fuse smoking, ringed red as a grenade is. */
+  function drawSatchels() {
+    for (const gr of b.grenades) {
+      if (gr.kind !== 'satchel') continue;
+      if (fps && gr.from !== fps.id && !fpsSees(gr.x, gr.z, 'prone') && !fpsNoticed(gr)) continue;
+      const p = xy(gr.x, gr.z),
+        lift = (gr.landed ? 0 : gr.h || 0) * scale * 0.55,
+        half = Math.max(3, 0.4 * scale),
+        turn = Math.min(gr.t, gr.flight) * 5 + (gr.on ? gr.on.heading - gr.lie[2] : 0),
+        box = (x, y, l, w, from, to) => {
+          const c = Math.cos(turn),
+            s = Math.sin(turn);
+          g.beginPath();
+          [
+            [from * l, -w],
+            [to * l, -w],
+            [to * l, w],
+            [from * l, w]
+          ].forEach(([u, v], i) => g[i ? 'lineTo' : 'moveTo'](x + u * c - v * s, y + u * s + v * c));
+          g.closePath();
+          g.fill();
+        };
+      if (gr.landed) {
+        const left = Math.max(0, gr.fuse - gr.t);
+        g.strokeStyle =
+          'rgba(235,70,40,' + (0.6 + 0.35 * Math.sin(gr.t * (8 + (5 - left) * 4))).toFixed(2) + ')';
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.arc(p[0], p[1], Math.max(7, (1 + left * 0.5) * scale), 0, Math.PI * 2);
+        g.stroke();
+      }
+      g.fillStyle = 'rgba(0,0,0,0.35)';
+      box(p[0] + lift * 0.3 + half * 0.2, p[1] + half * 0.2, half, half * 0.72, -1, 1);
+      // A dark edge, so that it stands out on camouflage and grass alike.
+      g.fillStyle = '#17150f';
+      box(p[0], p[1] - lift, half * 1.18, half * 0.9, -1, 1);
+      g.fillStyle = gr.side === 0 ? '#b8a067' : '#9aa088';
+      box(p[0], p[1] - lift, half, half * 0.72, -1, 1);
+      g.fillStyle = gr.side === 0 ? '#3f3520' : '#2c3024';
+      box(p[0], p[1] - lift, half, half * 0.72, -0.55, -0.35);
+      box(p[0], p[1] - lift, half, half * 0.72, 0.35, 0.55);
+      for (let k = 0; k < 3; k++) {
+        const puff = (gr.t * 1.6 + k / 3) % 1;
+        g.fillStyle = 'rgba(225,225,215,' + (0.8 * (1 - puff)).toFixed(2) + ')';
+        g.beginPath();
+        g.arc(
+          p[0] + puff * half * 2.2,
+          p[1] - lift - half - puff * half * 2,
+          half * (0.2 + puff * 0.5),
+          0,
+          Math.PI * 2
+        );
         g.fill();
       }
     }
@@ -1299,6 +1427,7 @@ function createFx(b, look, climate) {
     objectives(labels);
     effects(tracers);
     g.layer = 's';
+    drawSatchels();
     drawSmokes();
     g.layer = 'w';
     if (b.terrain.damage) wreckage(b.terrain.damage, b.time, true, fps ? fpsSees : null);

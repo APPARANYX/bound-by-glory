@@ -49,6 +49,8 @@ const VIEW = {
   keepWoods: 2,
   keepSame: true,
   turnBeam: true,
+  grenadeArt: true,
+  gore: true,
   airGpu: true,
   dustGpu: true // the game's own (live.script fx_view); the ?dustGpu=0 battles here leave it out
 };

@@ -37,6 +37,8 @@
      page's global (lab.html and index.html load it first). */
     var Weapons =
       typeof module === 'object' && module.exports ? require('./weapons.js') : globalThis.BraidWeapons;
+    // Tanks (opts.armor); a page that does not load armor.js has none.
+    var Armor = typeof module === 'object' && module.exports ? require('./armor.js') : globalThis.BraidArmor;
     var R = Braid.ROLE || {};
     var ROLE = Tactics.ROLE;
     var clamp = Braid.clamp;
@@ -1637,6 +1639,451 @@
       order.forEach(function (id) {
         settleBody(bodies[id]);
       });
+      /* Tanks (Ivan 2026-12-23: "do the rounds exist, can the tanks damage anything?"). opts.armor: how many a side
+         (1 to 3), or their names; none by default, and then the battle is as it was. armor.js owns them; what they
+         do to men goes through the rules here. */
+      var CHARGES = opts.satchel !== false && opts.charges !== false; // a satchel charge may be set down (below)
+      var armor =
+        opts.armor && Armor
+          ? Armor.create({
+              option: opts.armor,
+              seed: seed,
+              size: size,
+              dt: dt,
+              terrain: terrain,
+              objectives: objectives,
+              sideName: sideName,
+              smokeBlocks: smokeBlocks,
+              throughHouse: throughHouse,
+              start: function (side) {
+                return startLine[side];
+              },
+              men: function () {
+                return bodyList(null, true);
+              },
+              // How tanks and infantry work together: each has its own switch (armor.js SCREEN, SWARM, ANGLE).
+              screen: opts.tankScreen !== false,
+              fallback: opts.tankFallback !== false,
+              angles: opts.tankAngles !== false,
+              // The roof gun on its own ring, and the drill at a hedgerow (armor.js ROOF, HEDGE).
+              roofGun: opts.roofGun !== false,
+              hedges: opts.hedgerows !== false,
+              charges: CHARGES,
+              gunner: ROLE.gunner,
+              // Is a man of that side within r m of (x, z) sent to that objective?
+              sent: function (side, x, z, r, o) {
+                return bodyList(side, true).some(function (m) {
+                  var tk = rt.tasks[m.idx];
+                  return (
+                    !!tk &&
+                    !m.downed &&
+                    dist(m.x, m.z, x, z) < r &&
+                    dist(tk.x, tk.z, o.x, o.z) < (o.r || 32) + 15
+                  );
+                });
+              },
+              canStep: function (m, x, z) {
+                return shoveOk(m, x, z);
+              },
+              noise: function (x, z, side, range) {
+                rt.noise(x, z, side, range, true);
+              },
+              // A man who makes out a tank near him keeps down from it, as from fire (imprecisely placed).
+              threat: function (m, x, z) {
+                rt.signal(m.idx, 'suppressed', { x: x, z: z });
+              },
+              burst: function (x, z, side, what) {
+                stats.explosions++;
+                rt.noise(x, z, side, 220, true);
+                if (reinforce) blastPosts(x, z);
+                return burstMen(x, z, side, what, bodyList(null, true));
+              },
+              smoke: smokeAt,
+              scorch: function (x, z, r) {
+                mark({ kind: 'scorch', x: x, z: z, r: r });
+              },
+              ground: function (x, z) {
+                groundChanged(x, z, bodyList(null, true));
+              },
+              kill: function (m, tank, how) {
+                bloodAt(m.x, m.z, tank.heading, 1.4);
+                sound({ kind: 'flesh', x: m.x, z: m.z, side: m.side, from: m.idx, pain: null });
+                kill(m, { side: tank.side, x: tank.x, z: tank.z, weapon: { model: 'tank-' + how } }, how);
+              },
+              mgRound: tankRound,
+              mgSweep: tankSweep
+            })
+          : null;
+      // Where a man on his way to (x, z) walks behind a tank, or must get out of its way (armor.js screenFor).
+      if (armor && (opts.tankScreen !== false || opts.hedgerows !== false))
+        rt.adapter.tankScreenFor = function (id, x, z, foe) {
+          var b = bodies[id],
+            p = b && !b.downed && !b.toss && !b.lob ? armor.screenFor(b, x, z, foe) : null;
+          /* He keeps the tank's pace: faster while he is short of his place, slower ahead of it. */
+          if (b) b.tankPace = p && !p.aside ? clamp(p.v + 0.6 * p.gap, 0.6, 2.8) : 0;
+          return p;
+        };
+      var TANK_MG = { model: 'tank-mg', damage: Weapons ? Weapons.RIFLE_DAMAGE : 1 };
+      // One round of it along a hedge, at nobody he sees: from (x, z) to (tx, tz). It keeps heads down there.
+      function tankSweep(tank, tx, tz, x, z, loud) {
+        stats.shots++;
+        if (loud) rt.noise(tank.x, tank.z, tank.side, 145, true);
+        lastShot = { kind: 'shot', x: x, z: z, tx: tx, tz: tz, side: tank.side, from: tank.id, life: 0.09 };
+        lastShot.model = tank.side === 0 ? 'm1919a6' : 'mg42';
+        lastShot.stance = 'stand';
+        effects.push(lastShot);
+        if (!loud) return;
+        bodyList(1 - tank.side, true).forEach(function (m) {
+          if (dist(m.x, m.z, tx, tz) < 7) rt.signal(m.idx, 'suppressed', { x: x, z: z });
+        });
+        sound({ kind: 'impact', x: tx, z: tz, sx: x, sz: z, surface: surfaceAt(tx, tz), from: -1 });
+      }
+      /* One round of a tank's machine gun at a man, from (x, z): the chance, cut by his posture, his moving and what
+         stands in front of him, and the wound, are a rifle round's (fireRound). True if it struck him. */
+      function tankRound(tank, m, x, z, chance, loud) {
+        var arm = { id: tank.id, idx: -1, side: tank.side, x: x, z: z, weapon: TANK_MG, stance: 'stand' },
+          d = dist(x, z, m.x, m.z);
+        stats.shots++;
+        weaponStat(arm).shots++;
+        if (loud) rt.noise(tank.x, tank.z, tank.side, 145, true);
+        lastShot = { kind: 'shot', x: x, z: z, tx: m.x, tz: m.z, side: tank.side, from: tank.id, life: 0.09 };
+        lastShot.model = tank.side === 0 ? 'm1919a6' : 'mg42'; // whose tracers and reach it has
+        lastShot.stance = 'stand';
+        effects.push(lastShot);
+        var mask = terrain.maskAt(x, z, m.x, m.z, 2.3, terrain.eye(m.x, m.z, m.stance), 2.5),
+          top = m.stance === 'prone' ? 0.5 : m.stance === 'crouch' ? 1.2 : 1.75,
+          shows = mask > 0 ? clamp((top - mask) / top, 0.15, 1) : 1,
+          hole = terrain.featureAt(m.x, m.z),
+          dug = !!(hole && (hole.type === 'trench' || (hole.type === 'foxhole' && m.stance === 'prone')));
+        if (dug) chance *= m.stance === 'stand' && d > 5 ? 0.35 : 0;
+        chance *= (m.stance === 'prone' ? 0.45 : m.stance === 'crouch' ? 0.7 : 1) * (m.moving ? 0.76 : 1);
+        if (rng.next() < chance * Math.min(1, shows * 1.25)) {
+          noteHit(arm, d);
+          strike(arm, m, dug ? { part: 'head', damage: 100 } : armed(arm, woundFor(m, shows)));
+          return true;
+        }
+        rt.signal(m.idx, 'suppressed', { x: x, z: z });
+        weaponStat(arm).suppressed++;
+        sound({ kind: 'impact', x: m.x, z: m.z, sx: x, sz: z, surface: surfaceAt(m.x, m.z), from: -1 });
+        return false;
+      }
+      /* Satchel charges (Ivan 2026-12-23), in a battle with tanks (opts.satchel false: none): two riflemen of a squad
+         carry one each. The soldier's own action (tactics/soldier 'satchel') goes for the tank; here is which tank
+         and from where (rt.adapter.satchelFor), the throw, and the burst. */
+      var SATCHEL = armor && opts.satchel !== false,
+        BAG = { damage: 200, core: 3, reach: 15 }, // to men, as GRENADE's figures
+        BAG_FUSE = 5, // s from his hand
+        BAG_THROW = 13, // m, the farthest
+        BAG_WINDUP = 1.3, // s from starting the throw to letting go (his pictures': braid/atlas.js)
+        BAG_AFTER = 0.3, // s more before he may run
+        /* A charge set down instead of thrown (Ivan 2026-12-24; opts.charges false: thrown only): PLACE_S on his knees
+           to set it, within PLACE_M, and PLACE_FUSE to get clear. */
+        PLACE_S = 2,
+        PLACE_M = 1.6,
+        PLACE_FUSE = 7;
+      function issueSatchels(list) {
+        var had = {};
+        list.forEach(function (b) {
+          if (b.role !== ROLE.rifleman || (had[b.squad] || 0) >= 2) return;
+          had[b.squad] = (had[b.squad] || 0) + 1;
+          b.satchels = 1;
+        });
+      }
+      if (SATCHEL) {
+        issueSatchels(bodyList(null, true));
+        rt.adapter.satchelFor = function (id) {
+          var b = bodies[id];
+          if (!b || !b.satchels || b.toss || b.downed || time < (b.satchelWait || 0)) return null;
+          var k = armor.satchel.foeFor(b);
+          if (!k) return CHARGES ? sapJob(b) : null;
+          // One man at a time for a tank, and none while a charge is on its way or lying by it.
+          for (var j = 0; j < grenades.length; j++)
+            if (grenades[j].kind === 'satchel' && dist(grenades[j].x, grenades[j].z, k.x, k.z) < 10)
+              return null;
+          for (var o in bodies) {
+            var c = bodies[o];
+            if (c === b || c.side !== b.side || !c.alive || c.downed || c.satchelOn !== k.id) continue;
+            if (c.toss || rt.actionName[c.idx] === 'satchel') return null;
+          }
+          var last = b.satchelOn === k.id ? b.satchelGo : null,
+            aim = armor.satchel.deck(k, 0),
+            d = dist(b.x, b.z, aim.x, aim.z),
+            clear = d > 4 && d < BAG_THROW - 2 && !throughHouse(b.x, b.z, k.x, k.z),
+            go = clear ? { x: b.x, z: b.z } : armor.satchel.standFor(k, b, last);
+          if (!go) return null;
+          b.satchelOn = k.id;
+          b.satchelGo = go;
+          return { x: aim.x, z: aim.z, goX: go.x, goZ: go.z, throwNow: clear };
+        };
+      }
+      // No tank to go for: a hedgerow one of his own waits at, for a hole (armor.js sapFor).
+      function sapJob(b) {
+        var s = armor.satchel.sapFor(b);
+        if (!s) return null;
+        s.place = true;
+        s.throwNow = dist(b.x, b.z, s.x, s.z) < PLACE_M;
+        return s;
+      }
+      /* He starts the throw: he stands or kneels to it, and lets go BAG_WINDUP later (tossing). Not with a friend
+         lying or standing where it will go off, unless the player says so. */
+      function startToss(b, at) {
+        if (!SATCHEL || !b.satchels || b.toss) return;
+        var d = dist(b.x, b.z, at.x, at.z),
+          direct = b.idx === rt.player;
+        if (at.place) {
+          if (CHARGES && d <= PLACE_M)
+            b.toss = { at: time, low: true, x: at.x, z: at.z, direct: direct, gone: false, place: true };
+          return;
+        }
+        if (d < 3 || d > BAG_THROW + 2) return;
+        if (!direct) {
+          var near = bodyList(b.side, true);
+          for (var k = 0; k < near.length; k++)
+            if (near[k] !== b && dist(near[k].x, near[k].z, at.x, at.z) < 7) {
+              b.satchelWait = time + 1.5;
+              return;
+            }
+        }
+        b.toss = { at: time, low: b.stance !== 'stand', x: at.x, z: at.z, direct: direct, gone: false };
+      }
+      // Each tick of it: his body belongs to the throw. it: his intent this tick.
+      function tossing(b, it) {
+        var toss = b.toss,
+          windup = toss.place ? PLACE_S : BAG_WINDUP;
+        if (!toss.gone && time - toss.at >= windup - 1e-6) (toss.place ? setDown : letGo)(b, toss);
+        if (!b.toss) return;
+        if (toss.gone && time - toss.at >= windup + BAG_AFTER) {
+          b.toss = null;
+          return;
+        }
+        it.move = false;
+        it.fire = it.throw = it.smoke = 0;
+        it.treat = it.drag = -1;
+        it.roll = null;
+        it.stance = toss.low ? 'crouch' : 'stand';
+        it.aim = Math.atan2(toss.x - b.x, toss.z - b.z);
+      }
+      // He sets it down before him, against whatever stands there, and pulls the igniter.
+      function setDown(b, toss) {
+        var d = dist(b.x, b.z, toss.x, toss.z) || 1,
+          x = b.x,
+          z = b.z;
+        for (var q = 0.1; q <= d; q += 0.1) {
+          var nx = b.x + ((toss.x - b.x) * q) / d,
+            nz = b.z + ((toss.z - b.z) * q) / d;
+          if (!free(nx, nz, 0.1)) break;
+          x = nx;
+          z = nz;
+        }
+        toss.gone = true;
+        b.satchels--;
+        // prettier-ignore
+        grenades.push({ kind: 'satchel', placed: true, fuse: PLACE_FUSE, side: b.side, from: b.id, x: x, z: z,
+          sx: x, sz: z, ix: x, iz: z, tx: x, tz: z, H: 0, s1: 1, h: 0, bounced: false, flightA: 0.05, flight: 0.05, t: 0 });
+        armor.stats.satchels.placed = (armor.stats.satchels.placed || 0) + 1;
+        armor.satchel.sapped(x, z, false);
+      }
+      function letGo(b, toss) {
+        var at = toss;
+        if (!toss.direct) {
+          var k = armor.tanks.find(function (t) {
+            return t.id === b.satchelOn;
+          });
+          at = k && armor.satchel.deck(k, 1.2);
+          // It has driven off meanwhile: he keeps the bag.
+          if (!at || k.wreck || dist(b.x, b.z, at.x, at.z) > BAG_THROW + 2) {
+            b.toss = null;
+            return;
+          }
+        }
+        toss.gone = true;
+        b.satchels--;
+        var d = dist(b.x, b.z, at.x, at.z),
+          spread = 0.3 + d * 0.05,
+          tx = clamp(at.x + rng.range(-spread, spread), 2, size - 2),
+          tz = clamp(at.z + rng.range(-spread, spread), 2, size - 2),
+          over = armor.satchel.on(tx, tz);
+        // A tank's own hull is no wall to a bag thrown on top of it.
+        var g = armor.satchel.past(over, function () {
+          return launch({ kind: 'satchel', fuse: BAG_FUSE, side: b.side, from: b.id }, b, tx, tz, 20);
+        });
+        grenades.push(g);
+        armor.stats.satchels.thrown++;
+        effects.push({ kind: 'throw', x: b.x, z: b.z, life: 0.2 });
+        sound({ kind: 'throw', x: b.x, z: b.z, side: b.side, from: b.idx });
+      }
+      // Landed: on a tank's deck it lies there and rides along with it.
+      function ride(g) {
+        if (g.on === undefined) {
+          g.on = armor.satchel.on(g.tx, g.tz);
+          if (g.on) {
+            armor.stats.satchels.on++;
+            var s = Math.sin(g.on.heading),
+              c = Math.cos(g.on.heading),
+              dx = g.tx - g.on.x,
+              dz = g.tz - g.on.z;
+            g.lie = [dx * c - dz * s, dx * s + dz * c, g.on.heading];
+          }
+        }
+        if (!g.on) return;
+        var sn = Math.sin(g.on.heading),
+          cs = Math.cos(g.on.heading);
+        g.x = g.tx = g.on.x + g.lie[0] * cs + g.lie[1] * sn;
+        g.z = g.tz = g.on.z - g.lie[0] * sn + g.lie[1] * cs;
+        g.h = 1.8;
+      }
+      function explodeSatchel(g) {
+        stats.explosions++;
+        mark({ kind: 'scorch', x: g.tx, z: g.tz, r: 2.6 });
+        rt.noise(g.tx, g.tz, g.side, 240, true);
+        if (reinforce) blastPosts(g.tx, g.tz);
+        var all = bodyList(null, true),
+          hurt = burstMen(g.tx, g.tz, g.side, BAG, all);
+        armor.stats.burstHits += hurt.hits;
+        armor.satchel.charge(g.tx, g.tz, g.side, g.on || null);
+        if (terrain.damage) {
+          var before = terrain.damage.revision;
+          // Set against a hedgerow's bank it blows a hole a tank can use.
+          if (g.placed) terrain.impact(g.tx, g.tz, time, 'ram');
+          terrain.impact(g.tx, g.tz, time, 'shell');
+          if (before !== terrain.damage.revision) groundChanged(g.tx, g.tz, all);
+        }
+        if (g.placed) armor.satchel.sapped(g.tx, g.tz, true);
+      }
+      /* Rifle grenades (Ivan 2026-12-24), in a battle with tanks (opts.rifleGrenades false: none): the American M9A1 off
+         the M7, which his riflemen carry (three launchers to a squad of twelve), and the German Schiessbecher, one a
+         squad. The soldier's own action (tactics/soldier 'rifle-grenade') goes for the tank; armor.js `rifle` says
+         which, from where, and flies it; here is who has them, the fitting, the aiming and the shot. b.lob: {at (when
+         he began), x, z, k (the tank), low, direct (the player's), fired (when), slow (s it takes to fit)}. */
+      var RIFLE_GRENADES = armor && opts.rifleGrenades !== false,
+        LOB = {
+          EACH: [3, 5], // grenades a man, by side
+          MEN: [3, 1], // of a squad at most, by side
+          FIT: 2.5, // s from starting to a grenade on the muzzle and a blank in the breech
+          AIM: 1.1, // s more to lay it (his)
+          HOLD: 4, // s he keeps it laid for a clear shot before he gives it up
+          AFTER: 0.7, // s he stays in his aim after it
+          UP: 1.2 // m over the ground where he aims on a tank
+        };
+      // The last riflemen of a squad first: the first two have the satchel charges.
+      function issueRifleGrenades(list) {
+        var had = {};
+        for (var j = list.length - 1; j >= 0; j--) {
+          var b = list[j];
+          if (b.role !== ROLE.rifleman || (had[b.squad] || 0) >= LOB.MEN[b.side]) continue;
+          had[b.squad] = (had[b.squad] || 0) + 1;
+          b.rifleGrenades = LOB.EACH[b.side];
+        }
+      }
+      if (RIFLE_GRENADES) {
+        issueRifleGrenades(bodyList(null, true));
+        rt.adapter.rifleGrenadeFor = function (id) {
+          var b = bodies[id];
+          if (!b || b.downed || b.toss) return null;
+          // At it already: he sees it through.
+          if (b.lob) return { x: b.lob.x, z: b.lob.z, low: b.lob.low, fireNow: true, begun: true };
+          if (!b.rifleGrenades || time < (b.lobWait || 0)) return null;
+          var f = armor.rifle.foeFor(b, b.lobGo);
+          b.lobGo = f && f.go;
+          if (!f) return null;
+          b.lobOn = f.k;
+          return {
+            x: f.x,
+            z: f.z,
+            goX: f.go && f.go.x,
+            goZ: f.go && f.go.z,
+            low: !f.go && terrain.los(b.x, b.z, f.x, f.z, 1.05, 2),
+            fireNow: !f.go
+          };
+        };
+      }
+      // He begins (or, the player's man, keeps on): want: {x, z, fire}.
+      function lobbing(b, it, want) {
+        var direct = b.idx === rt.player,
+          lob = b.lob;
+        if (lob && lob.fired == null) {
+          // He is called to something else, or the player puts it away: he takes it off again.
+          if (direct !== lob.direct || (direct ? !want : it.action !== 'rifle-grenade')) lob = b.lob = null;
+        }
+        if (!lob) {
+          if (!want || !b.rifleGrenades || b.toss || b.reload > 0) return;
+          lob = b.lob = {
+            at: time,
+            x: want.x,
+            z: want.z,
+            k: direct ? null : b.lobOn,
+            low: it.stance !== 'stand',
+            direct: direct,
+            fired: null
+          };
+        }
+        if (lob.fired != null) {
+          if (time - lob.fired >= LOB.AFTER) {
+            b.lob = null;
+            return;
+          }
+        } else if (direct) {
+          lob.x = want.x;
+          lob.z = want.z;
+          lob.low = it.stance !== 'stand';
+          if (want.fire && time - lob.at >= LOB.FIT) letFly(b, lob, 0);
+        } else {
+          var lead = lob.k.wreck ? null : armor.rifle.lead(lob.k, b.x, b.z);
+          if (!lead || time - lob.at > LOB.FIT + LOB.AIM + LOB.HOLD) {
+            b.lob = null;
+            b.lobWait = time + 2;
+            return;
+          }
+          lob.x = lead.x;
+          lob.z = lead.z;
+          if (time - lob.at >= LOB.FIT + LOB.AIM && laid(b, lob)) letFly(b, lob, LOB.UP);
+          // Kneeling he has lost it behind something: he stands up to it.
+          else if (lob.low && time - lob.at > LOB.FIT && !armor.shows(b, lob.k)) lob.low = false;
+        }
+        // The player's man may walk with it on; anyone else stands or kneels to it.
+        it.fire = it.throw = it.smoke = 0;
+        if (direct && lob.fired == null && it.stance !== 'prone') return;
+        it.move = false;
+        it.treat = it.drag = -1;
+        it.roll = null;
+        it.stance = lob.low ? 'crouch' : 'stand';
+        it.aim = Math.atan2(lob.x - b.x, lob.z - b.z);
+      }
+      // Turned to it, it still in his sight and reach, and none of his own in the way or beside it.
+      function laid(b, lob) {
+        var d = dist(b.x, b.z, lob.x, lob.z),
+          a = Math.atan2(lob.x - b.x, lob.z - b.z);
+        if (Math.abs(angleDiff(b.aimHeading, a)) > 0.12 || !armor.shows(b, lob.k)) return false;
+        var near = bodyList(b.side, true);
+        for (var j = 0; j < near.length; j++) {
+          var m = near[j];
+          if (m === b) continue;
+          if (dist(m.x, m.z, lob.x, lob.z) < 5) return false;
+          var on = (m.x - b.x) * Math.sin(a) + (m.z - b.z) * Math.cos(a),
+            off = Math.abs((m.x - b.x) * Math.cos(a) - (m.z - b.z) * Math.sin(a));
+          // (Halfway it is well over a man's head.)
+          if (on > 0 && on < d && (on < 12 || d - on < 12) && off < 0.6 + on * 0.02) return false;
+        }
+        return true;
+      }
+      function letFly(b, lob, up) {
+        lob.fired = time;
+        b.rifleGrenades--;
+        b.flash = 0.08;
+        armor.rifle.fire(b, lob, up, lob.direct ? 0 : clamp(rt.f.stress[b.idx], 0, 1));
+        rt.f.lastFiredAt[b.idx] = time;
+        rt.noise(b.x, b.z, b.side, 145, true);
+        sound({
+          kind: 'fire',
+          x: b.x,
+          z: b.z,
+          tx: lob.x,
+          tz: lob.z,
+          side: b.side,
+          role: b.role,
+          from: b.idx
+        });
+      }
       // The generals commit their plans (intention): the pre-mission brief reads them.
       if (rt.flags.intention && Tactics.prepare) Tactics.prepare(rt);
 
@@ -2130,6 +2577,8 @@
                 : it.mode === 'slow'
                   ? PLAYER_WALK
                   : 2.8) * (b.speedMul || 1);
+        if (b.tankPace && it.mode === 'walk' && rt.actionName[b.idx] === 'with-tank')
+          speed = Math.min(speed, b.tankPace);
         if (it.stance === 'crouch') speed *= 0.74;
         if (it.stance === 'prone') speed *= 0.42;
         speed *= terrain.moveCost(b.x, b.z);
@@ -2970,6 +3419,12 @@
             break;
           }
         }
+        // A tank's hull stops it (whole m above; here where it struck).
+        var plate = armor ? armor.round(b.x, b.z, ux, uz, stop) : null;
+        if (plate != null) {
+          stop = plate;
+          grounded = false;
+        }
         var on = [],
           all = bodyList(null, true);
         for (var k = 0; k < all.length; k++) {
@@ -3715,6 +4170,11 @@
         rt.spawn({ id: sqId, kind: K.SQUAD, side: side, role: 0, parent: tag + '-hq', x: x, z: z });
         var first = order.length;
         spawnMen(side, sqId, x, z, line.north, 100 + S.next);
+        var fresh = order.slice(first).map(function (id) {
+          return bodies[id];
+        });
+        if (SATCHEL) issueSatchels(fresh);
+        if (RIFLE_GRENADES) issueRifleGrenades(fresh);
         for (var k = first; k < order.length; k++) {
           var b = bodies[order[k]],
             at = freeNear(b.x, b.z);
@@ -4046,38 +4506,39 @@
        13 m. Lying flat only helps once he is clear of the core: the
        fragments fly up and out and pass over him (half beyond 5 m). A wall
        between takes most of it (terrain.blastProtection). */
-      function burstDamage(b, gx, gz) {
-        var d = dist(b.x, b.z, gx, gz);
-        if (d > 14) return 0;
+      var GRENADE = { damage: 140, core: 2, reach: 13 };
+      // what: GRENADE, or a tank's shell (armor.js) with figures of its own.
+      function burstDamage(b, gx, gz, what) {
+        var w = what || GRENADE,
+          d = dist(b.x, b.z, gx, gz);
+        if (d > w.reach + 1) return 0;
         var protection = terrain.blastProtection(b.x, b.z, gx, gz),
-          core = d <= 2 ? 1 : Math.pow(clamp(1 - (d - 2) / 11, 0, 1), 1.5),
-          flat = clamp((d - 2) / 3, 0, 1),
+          core = d <= w.core ? 1 : Math.pow(clamp(1 - (d - w.core) / (w.reach - w.core), 0, 1), 1.5),
+          flat = clamp((d - w.core) / 3, 0, 1),
           posture = b.stance === 'prone' ? 1 - 0.5 * flat : b.stance === 'crouch' ? 1 - 0.15 * flat : 1;
-        return 140 * core * protection * posture;
+        return w.damage * core * protection * posture;
       }
-      function explodeGrenade(g) {
-        stats.explosions++;
-        effects.push({ kind: 'explosion', x: g.tx, z: g.tz, life: 0.7, max: 0.7, r: 11 });
-        mark({ kind: 'scorch', x: g.tx, z: g.tz, r: 1.6 + hash01(g.tx * 3.1 + g.tz) * 0.8 });
-        sound({ kind: 'explosion', x: g.tx, z: g.tz, side: g.side });
-        rt.noise(g.tx, g.tz, g.side, 190, true);
-        if (reinforce) blastPosts(g.tx, g.tz);
-        var all = bodyList(null, true);
+      /* A burst at (x, z) on every man in reach, behind the cover that stands now: wounds, deaths, fear. side: who
+         set it off, for the kill. Returns whom it hurt and the enemies it killed: a grenade and a shell keep
+         their own counts. */
+      function burstMen(x, z, side, what, all) {
+        var out = { hits: 0, kills: 0 };
         for (var k = 0; k < all.length; k++) {
           var b = all[k];
-          var d = dist(b.x, b.z, g.tx, g.tz);
-          if (d > 14) continue;
-          var damage = burstDamage(b, g.tx, g.tz);
+          if (!b.alive) continue;
+          var d = dist(b.x, b.z, x, z);
+          if (d > what.reach + 1) continue;
+          var damage = burstDamage(b, x, z, what);
           if (damage >= 1) {
             b.hp -= damage;
             if (!CARE && b.hp <= INCAPACITATED) b.hp = 0;
             b.hitFlash = 0.2;
             b.hitAt = time;
-            stats.grenadeHits++;
-            rt.signal(b.idx, damage > 18 ? 'hit' : 'suppressed', { x: g.tx, z: g.tz });
-            bloodAt(b.x, b.z, Math.atan2(b.x - g.tx, b.z - g.tz), damage > 40 ? 1.4 : 0.8);
+            out.hits++;
+            rt.signal(b.idx, damage > 18 ? 'hit' : 'suppressed', { x: x, z: z });
+            bloodAt(b.x, b.z, Math.atan2(b.x - x, b.z - z), damage > 40 ? 1.4 : 0.8);
             var gDown = CARE && b.hp > 0 && b.hp <= INCAPACITATED && !b.downed;
-            if (b.hp > 0) woundBleed(b, 'blast', damage, g.side);
+            if (b.hp > 0) woundBleed(b, 'blast', damage, side);
             if (damage > 12)
               sound({
                 kind: 'flesh',
@@ -4088,31 +4549,47 @@
                 pain: b.hp <= 0 || gDown ? 'down' : 'wounded'
               });
             if (b.hp <= 0) {
-              kill(b, { side: g.side, x: g.tx, z: g.tz });
-              if (b.side !== g.side) {
-                stats.grenadeKills++;
-                rt.metrics.grenadeKills++;
-              }
-            } else if (gDown) downBody(b, { side: g.side }, 'blast');
+              kill(b, { side: side, x: x, z: z });
+              if (b.side !== side) out.kills++;
+            } else if (gDown) downBody(b, { side: side }, 'blast');
           } else {
-            rt.signal(b.idx, 'suppressed', { x: g.tx, z: g.tz });
+            rt.signal(b.idx, 'suppressed', { x: x, z: z });
           }
         }
+        return out;
+      }
+      // The ground near (x, z) has changed: ways planned through it are made again.
+      function groundChanged(x, z, all) {
+        buildingList = null;
+        for (const man of all)
+          if (dist(man.x, man.z, x, z) < 18) {
+            man.rs = null;
+            man.nav = null;
+          }
+      }
+      function explodeGrenade(g) {
+        stats.explosions++;
+        effects.push({ kind: 'explosion', x: g.tx, z: g.tz, life: 0.7, max: 0.7, r: 11 });
+        mark({ kind: 'scorch', x: g.tx, z: g.tz, r: 1.6 + hash01(g.tx * 3.1 + g.tz) * 0.8 });
+        sound({ kind: 'explosion', x: g.tx, z: g.tz, side: g.side });
+        rt.noise(g.tx, g.tz, g.side, 190, true);
+        if (reinforce) blastPosts(g.tx, g.tz);
+        var all = bodyList(null, true),
+          hurt = burstMen(g.tx, g.tz, g.side, GRENADE, all);
+        stats.grenadeHits += hurt.hits;
+        stats.grenadeKills += hurt.kills;
+        rt.metrics.grenadeKills += hurt.kills;
         // Resolve the blast against the geometry that existed at detonation.
         if (terrain.damage) {
           const before = terrain.damage.revision;
           terrain.impact(g.tx, g.tz, time);
-          if (before !== terrain.damage.revision) {
-            buildingList = null;
-            for (const man of all)
-              if (dist(man.x, man.z, g.tx, g.tz) < 18) {
-                man.rs = null;
-                man.nav = null;
-              }
-          }
+          if (before !== terrain.damage.revision) groundChanged(g.tx, g.tz, all);
         }
       }
 
+      function smokeAt(x, z) {
+        smokes.push({ x: x, z: z, r: 0.8, rMax: 8, age: 0, life: 32, max: 32 });
+      }
       function updateGrenades(dt) {
         for (var k = grenades.length - 1; k >= 0; k--) {
           var g = grenades[k];
@@ -4137,12 +4614,13 @@
             g.h = 0;
           }
           g.landed = g.t >= g.flight;
+          if (g.kind === 'satchel' && g.landed) ride(g);
           if (g.kind === 'smoke' && g.landed && !g.popped) {
             /* A smoke grenade starts to burn as it lands: the cloud builds
              over about 6 s to 8 m across, drifts downwind and thins out
              over half a minute. The canister keeps hissing in the middle. */
             g.popped = true;
-            smokes.push({ x: g.tx, z: g.tz, r: 0.8, rMax: 8, age: 0, life: 32, max: 32 });
+            smokeAt(g.tx, g.tz);
             if (g.request && bodies[g.from]) {
               var landed = dist(g.tx, g.tz, g.requestedX, g.requestedZ) < 10;
               reportSmokeResult(
@@ -4157,7 +4635,8 @@
             effects.push({ kind: 'smokePuff', x: g.tx, z: g.tz, life: 1.2, max: 1.2 });
           }
           if (g.kind === 'smoke' ? g.t >= g.flight + 12 : g.t >= g.fuse) {
-            if (g.kind !== 'smoke') explodeGrenade(g);
+            if (g.kind === 'satchel') explodeSatchel(g);
+            else if (g.kind !== 'smoke') explodeGrenade(g);
             grenades.splice(k, 1);
           }
         }
@@ -4297,10 +4776,29 @@
           var b = all[k];
           if (!b.alive) continue;
           if (b.downed) {
+            if (b.lob) b.lob = null;
             careDowned(b, dt);
             continue;
           }
           var it = rt.intent(b.idx);
+          if (SATCHEL) {
+            // Whoever is played has a charge to try, the medic aside.
+            if (b.idx === rt.player && b.satchels === undefined && b.role !== ROLE.medic) b.satchels = 1;
+            if (it.satchel) {
+              rt.satchelIntents[b.idx] = null;
+              startToss(b, it.satchel);
+            }
+            if (b.toss) tossing(b, it);
+            // For his pictures (atlas.js): he runs with it slung at his hip.
+            b.satchelRun = b.satchels > 0 && rt.actionName[b.idx] === 'satchel';
+          }
+          if (RIFLE_GRENADES) {
+            // Any rifleman who is played has one to try (the other roles carry no rifle, or have no picture of it).
+            if (b.idx === rt.player && b.rifleGrenades === undefined && b.role === ROLE.rifleman)
+              b.rifleGrenades = 1;
+            if (it.rifleGrenade || b.lob) lobbing(b, it, it.rifleGrenade);
+            if (it.rifleGrenade && b.idx !== rt.player) rt.rifleGrenadeIntents[b.idx] = null;
+          }
           // Who he is going to help: his move may come right up to that man.
           var careIdx = it.treat >= 0 ? it.treat : it.drag >= 0 ? it.drag : -1;
           b.careFor = careIdx >= 0 ? rt.ext[careIdx] : null;
@@ -4357,6 +4855,7 @@
           }
         }
         separate();
+        if (armor) armor.part(bodyList(null, true), 4.2 * dt); // out of the way of a tank
         /* Nobody covers more than a sprint's worth of ground in a tick, even
          when separation shoves a running man: the excess waits a tick. */
         var maxStep = 4.7 * dt;
@@ -4398,6 +4897,7 @@
           }
         }
         updateGrenades(dt);
+        if (armor) armor.step(time);
       }
 
       function sampleHistory() {
@@ -4547,6 +5047,7 @@
           grenadeKills: stats.grenadeKills,
           smokes: stats.smokes,
           explosions: stats.explosions,
+          armor: armor ? armor.stats : undefined,
           accuracy: stats.shots ? +((stats.hits / stats.shots) * 100).toFixed(1) : 0,
           captures: stats.captures,
           objectives: objectives.map(function (o) {
@@ -4603,6 +5104,8 @@
         marks: marks,
         sounds: sounds,
         stats: stats,
+        charges: CHARGES,
+        armor: armor,
         dt: dt,
         size: size,
         duration: duration,

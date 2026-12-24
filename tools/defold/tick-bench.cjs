@@ -58,6 +58,8 @@ const FX_VIEW = {
   turnBeam: true,
   // live.script fx_view: the chimneys' smoke is drawn by the game from the battle time (#1104). AIR_GPU=0 for ?airGpu=0.
   airGpu: process.env.AIR_GPU === '0' ? undefined : true,
+  grenadeArt: true,
+  gore: true,
   // and the desert's dust (fx/dust.vp). DUST_GPU=0 for ?dustGpu=0.
   dustGpu: process.env.DUST_GPU === '0' ? undefined : true
 };

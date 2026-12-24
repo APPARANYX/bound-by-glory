@@ -29,7 +29,32 @@
     window.addEventListener(kind, unlock, { capture: true, passive: true });
 
   const clips = new Map(), // name -> its AudioBuffer
-    playing = new Map(); // id -> its source
+    playing = new Map(), // id -> its source
+    seamless = new Map(), // name -> its AudioBuffer made to loop
+    running = new Map(); // key -> a loop's nodes
+  /* A clip that repeats without a gap: an MP3 decodes with some silence at both ends in some browsers, so 60 ms
+     come off each, and the last quarter second fades into the first. */
+  function loopOf(name) {
+    if (seamless.has(name)) return seamless.get(name);
+    const from = clips.get(name);
+    if (!from) return null;
+    const cut = Math.round(0.06 * from.sampleRate),
+      fade = Math.round(0.25 * from.sampleRate),
+      length = from.length - 2 * cut - fade;
+    if (length < 2 * fade) return null;
+    const to = ac.createBuffer(from.numberOfChannels, length, from.sampleRate);
+    for (let c = 0; c < from.numberOfChannels; c++) {
+      const a = from.getChannelData(c),
+        b = to.getChannelData(c);
+      for (let i = 0; i < length; i++) b[i] = a[cut + i];
+      for (let i = 0; i < fade; i++) {
+        const t = ((i / fade) * Math.PI) / 2;
+        b[i] = b[i] * Math.sin(t) + a[cut + length + i] * Math.cos(t);
+      }
+    }
+    seamless.set(name, to);
+    return to;
+  }
   let loaded = [],
     ended = [];
   window.__braidSound = {
@@ -49,7 +74,7 @@
     },
     // [id, clip, gain, pan, rate, delay s, low-pass Hz]; one that can't sound now ends at once.
     play(list) {
-      for (const [id, name, gain, pan, rate, delay, lowpass, skip] of list) {
+      for (const [id, name, gain, pan, rate, delay, lowpass, skip = 0] of list) {
         const buffer = clips.get(name);
         if (!buffer || ac.state !== 'running') {
           ended.push(id);
@@ -80,8 +105,42 @@
           for (const n of chain) if (n !== out) n.disconnect();
           if (playing.delete(id)) ended.push(id);
         };
-        s.start(ac.currentTime + delay, skip || 0);
+        s.start(ac.currentTime + delay, skip);
       }
+    },
+    // What runs on now: [key, clip, gain, pan, rate, low-pass Hz]; a loop no longer listed fades and stops.
+    loops(list) {
+      if (ac.state !== 'running') return;
+      const on = new Set(),
+        now = ac.currentTime;
+      for (const [key, name, gain, pan, rate, lowpass] of list) {
+        const buffer = loopOf(name);
+        if (!buffer) continue;
+        on.add(key);
+        let l = running.get(key);
+        if (!l) {
+          l = { s: ac.createBufferSource(), lp: ac.createBiquadFilter(), g: ac.createGain() };
+          l.s.buffer = buffer;
+          l.s.loop = true;
+          l.lp.type = 'lowpass';
+          l.g.gain.value = 0;
+          l.p = ac.createStereoPanner ? ac.createStereoPanner() : null;
+          [l.s, l.lp, l.g, l.p, out].filter(Boolean).reduce((from, to) => (from.connect(to), to));
+          l.s.start(now, Math.random() * buffer.duration);
+          running.set(key, l);
+        }
+        l.g.gain.setTargetAtTime(gain, now, 0.12);
+        l.s.playbackRate.setTargetAtTime(rate, now, 0.2);
+        l.lp.frequency.value = filter ? lowpass : 24000;
+        if (l.p) l.p.pan.setTargetAtTime(pan, now, 0.12);
+      }
+      for (const [key, l] of running)
+        if (!on.has(key)) {
+          running.delete(key);
+          l.g.gain.setTargetAtTime(0, now, 0.08);
+          l.s.onended = () => [l.s, l.lp, l.g, l.p].forEach(n => n && n.disconnect());
+          l.s.stop(now + 0.5);
+        }
     },
     // The clips fetched (or not) and the plays ended since last asked.
     events() {

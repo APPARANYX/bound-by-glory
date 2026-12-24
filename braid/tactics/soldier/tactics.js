@@ -2206,6 +2206,124 @@
         if (c.task && c.task.roleCode === TASK.regroup) moveTo(c, c.task.x, c.task.z, 'walk');
         else moveTo(c, c.parentX, c.parentZ, 'walk');
       }
+    },
+    {
+      /* A tank near, and he has a satchel charge (the world's adapter.satchelFor, only in a battle with tanks): he
+         runs for its side or rear, as near as he can throw the bag from, and throws it. Or (place) one of his own waits
+         at a hedgerow for a hole: he sets the charge at its foot. His nerve (break, panic,
+         pinned) and a grenade still take him off it. Last in the table, so that no other action's number moved. */
+      id: 'satchel',
+      min: 0.5,
+      when: function (c) {
+        var A = c.rt.adapter;
+        c._tank = A.satchelFor && c.stress < 0.8 && !c.rt.i.winded[c.i] ? A.satchelFor(c.rt.ext[c.i]) : null;
+        return !!c._tank;
+      },
+      score: function () {
+        return 1.25;
+      },
+      why: function (c) {
+        return c._tank.place ? 'charge' : c._tank.throwNow ? 'throw' : 'close-in';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          i = c.i,
+          t = c._tank;
+        rt.i.desiredStance[i] = 0;
+        if (t.throwNow) {
+          rt.hold(i);
+          rt.face(i, t.x, t.z);
+          rt.satchelIntents[i] = { x: t.x, z: t.z, place: !!t.place };
+        } else rt.move(i, t.goX, t.goZ, 'dash');
+      }
+    },
+    {
+      /* A tank he can hole with a rifle grenade (the world's adapter.rifleGrenadeFor, only in a battle with tanks): he
+         goes where its side or rear is open to him, kneels if he can, and fires. Ready to fire he does it before he
+         would run at it with a satchel charge; with ground to cover, the charge comes first. Once he has
+         begun, only his nerve or a grenade takes him off it. */
+      id: 'rifle-grenade',
+      min: 0.5,
+      when: function (c) {
+        var A = c.rt.adapter;
+        c._shot = A.rifleGrenadeFor && c.stress < 0.8 ? A.rifleGrenadeFor(c.rt.ext[c.i]) : null;
+        return !!c._shot;
+      },
+      score: function (c) {
+        return c._shot.begun ? 1.6 : c._shot.fireNow ? 1.3 : 1.2;
+      },
+      why: function (c) {
+        return c._shot.fireNow ? 'fire' : 'side-on';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          i = c.i,
+          t = c._shot;
+        rt.i.desiredStance[i] = t.low ? 1 : 0;
+        if (t.fireNow) {
+          rt.hold(i);
+          rt.face(i, t.x, t.z);
+          rt.rifleGrenadeIntents[i] = { x: t.x, z: t.z };
+        } else rt.move(i, t.goX, t.goZ, 'dash');
+      }
+    },
+    {
+      /* A tank of his going where he is sent (the world's adapter.tankScreenFor, only in a battle with tanks): he walks
+         up behind its hull, and leaves it when the enemy he knows of is not in front of it, or when it stops to fight.
+         Backing toward him, it has him out of its way whatever he is about. At a hedgerow (line) it is his place in the line along the near bank, and then (go) over the
+         field to the far one at a walk, firing as he goes (tactics/post). */
+      id: 'with-tank',
+      min: 0.4,
+      when: function (c) {
+        var A = c.rt.adapter,
+          tk = c.task,
+          rc = tk && tk.roleCode;
+        c._screen = null;
+        if (!A.tankScreenFor || c.stress >= 0.8) return false;
+        var goes =
+          c.role !== ROLE.medic &&
+          !c.wounded &&
+          (rc === TASK.advance || rc === TASK.bound || rc === TASK.support) &&
+          !(A.houseAt && A.houseAt(c.x, c.z));
+        c._screen = A.tankScreenFor(
+          c.rt.ext[c.i],
+          goes ? tk.x : null,
+          goes ? tk.z : null,
+          c.contact ? c.threat : null
+        );
+        return !!c._screen;
+      },
+      score: function (c) {
+        // In the open between two hedgerows there is nothing to stop for.
+        return c._screen.aside ? 1.4 : c._screen.go ? 1.32 : 1.18;
+      },
+      why: function (c) {
+        return c._screen.aside
+          ? 'out-of-its-way'
+          : c._screen.go
+            ? 'across'
+            : c._screen.line
+              ? 'line-up'
+              : 'behind-it';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          i = c.i,
+          p = c._screen,
+          far = dist(c.x, c.z, p.x, p.z);
+        rt.i.desiredStance[i] = 0;
+        if (p.aside) rt.move(i, p.x, p.z, 'dash');
+        else if (p.go) moveTo(c, p.x, p.z, 'walk');
+        else if (far > 6) moveTo(c, p.x, p.z, far > 14 && c.contact ? 'dash' : 'walk');
+        else if (p.v > 0.3)
+          rt.move(i, p.x + 3 * Math.sin(p.heading), p.z + 3 * Math.cos(p.heading), 'walk'); // on with it
+        else if (far > 1.2) rt.move(i, p.x, p.z, 'walk');
+        else {
+          rt.i.desiredStance[i] = 1;
+          rt.hold(i);
+          rt.face(i, p.x + 20 * Math.sin(p.heading), p.z + 20 * Math.cos(p.heading));
+        }
+      }
     }
   ];
 
@@ -2216,7 +2334,18 @@
      below them, and their own hold does not run out while they are
      eligible (MOVE_KEEP_TIER). A new task role from his squad ends any
      lease at once (7667759279). */
-  var MOVE_TIER = { grenade: 0, break: 1, panic: 1, fallback: 1, treat: 2, drag: 2, cover: 3, clear: 3 };
+  var MOVE_TIER = {
+    grenade: 0,
+    break: 1,
+    panic: 1,
+    fallback: 1,
+    treat: 2,
+    drag: 2,
+    satchel: 2,
+    'rifle-grenade': 2,
+    cover: 3,
+    clear: 3
+  };
   var MOVE_KEEP_TIER = 1;
   for (var t = 0; t < soldier.length; t++)
     if (MOVE_TIER[soldier[t].id] != null) soldier[t].tier = MOVE_TIER[soldier[t].id];

@@ -62,6 +62,19 @@ local function textnode(x,y,scale,c)
     return n
 end
 
+-- climate.js's choices in lab.html's order (detail is the device's own).
+local SCENERY={"season","light","weather","water","film","life"}
+-- After them, the picture's own: antialiasing (state.lua) and, in a browser, how many pixels are drawn
+-- (web-page.html braidSharp). These change at once and stay for later battles.
+local SHARP={"auto","full","low"}
+local PICKS={}
+for i,k in ipairs(SCENERY) do PICKS[i]=k end
+PICKS[#PICKS+1]="smoothing"
+PICKS[#PICKS+1]="tanks" -- in the next battle, a side (live.script reset; braid/armor.js)
+PICKS[#PICKS+1]="range" -- the tank range (tank_range.lua)
+local ARMOR={[0]="off","1 a side","2 a side","3 a side"}
+if html5 then PICKS[#PICKS+1]="sharpness" end
+
 function init(self)
     self.labels_under=s.flag("labelsUnder",true)
     self.pool={}
@@ -86,7 +99,7 @@ function init(self)
     for i=1,7 do self.menu_text[i]=textnode(0,0,1.15,amber) end
     -- ... and the scenery (lab.html's climate panel): a name and a value a choice.
     self.scn_text={}
-    for i=1,16 do self.scn_text[i]=textnode(0,0,i%2==1 and .8 or 1,pale) end
+    for i=1,2*#PICKS do self.scn_text[i]=textnode(0,0,i%2==1 and .8 or 1,pale) end
     -- The one line (lab.js playerHud): a part a text node, and the dots between them.
     self.line={}
     self.dots={}
@@ -292,19 +305,12 @@ local function wide(self,text,k) return resource.get_text_metrics(self.font,text
 local function middle(self,n,text,x,y,c,k) label(n,text,x-wide(self,text,k)/2,y,c,k) end
 
 -- The battle menu, drawn over everything; hits: the boxes a tap or click picks (gui.pick_node).
--- climate.js's choices in lab.html's order (detail is the device's own).
-local SCENERY={"season","light","weather","water","film","life"}
--- After them, the picture's own: antialiasing (state.lua) and, in a browser, how many pixels are drawn
--- (web-page.html braidSharp). These change at once and stay for later battles.
-local SHARP={"auto","full","low"}
-local PICKS={}
-for i,k in ipairs(SCENERY) do PICKS[i]=k end
-PICKS[#PICKS+1]="smoothing"
-if html5 then PICKS[#PICKS+1]="sharpness" end
 
 -- A choice's value in the menu: the one picked, else what climate.js takes (the Ardennes is winter).
 local function scenery_value(m,k)
     if k=="smoothing" then return s.aa end
+    if k=="tanks" then return ARMOR[s.armor] end
+    if k=="range" then return s.tanks_view end
     if k=="sharpness" then
         m.sharp=m.sharp or html5.run("window.braidSharp ? braidSharp() : 'auto'")
         return m.sharp
@@ -323,6 +329,8 @@ local function after(list,x)
 end
 local function cycle(m,k,step)
     if k=="smoothing" then s.set_aa(after(s.AA,s.aa)) return end
+    if k=="tanks" then s.armor=(s.armor+(step or 1))%4 return end
+    if k=="range" then s.set_tanks(after(s.tanks_views,s.tanks_view)) return end
     if k=="sharpness" then
         m.sharp=after(SHARP,scenery_value(m,k))
         html5.run("window.braidSharp && braidSharp('"..m.sharp.."')")
@@ -570,7 +578,7 @@ end
 
 local tips={"CONTROLS (as the Lab)","P / Tab   Play a soldier, then the next   |   V / M   Back to the camera",
 "WASD   Walk   |   Hold Shift run   |   Tap then hold Shift sprint","Mouse   Turn (click to take it, Esc gives it back)",
-"Left   Fire   |   Right   Steady   |   Wheel   Bullet elevation","G  Grenade (mouse up / down: range)   |   C crouch   |   Z prone",
+"Left   Fire   |   Right   Steady   |   Wheel   Bullet elevation","G  Grenade, again: satchel (right: throw or set down), rifle grenade (mouse up / down: range)   |   C crouch   |   Z prone",
 "F  Dress / drag   |   Q / E  Roll (prone)   |   [ ]  View reach   |   T  Aim guides","Esc  Pause   |   N  New battle   |   O  Sound   |   Arrows pan, Q / E zoom   |   Xbox pad as the Lab"}
 function update(self,dt)
     if not s.frame then return end

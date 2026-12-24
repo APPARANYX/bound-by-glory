@@ -114,6 +114,8 @@ grenade audio: `pin` (US Mk 2 pin pulled), `igniter` (German M24 cap unscrewed a
 flying off on release), all foley at -26 dBFS, and `explosion` (-14 dBFS, one for both kinds). `battle/modules/24a-grenade-audio.js`
 plays them (`?grenadeAudio=0` off; see its harness row): arming when the throw is committed, the spoon at release, the
 burst where it lands; foley carries 30 m, the burst 800 m.
+The group `vehicles` (25 clips, `Assets/audio/vehicles/`, 2026-12-23, first takes) is the BRAID Defold game's tanks' (the range, and `?armor=1`): played by `tools/defold/tank_sound.lua`, never by
+the web battle. `braid-defold-web.yml` copies them from the pinned private audio beside the game's page (`tank-audio/`).
 The groups `steps` (24 footsteps: dirt, mud, water, wood, metal, sand and snow, walk and run; `Assets/audio/footsteps/<ground>/`) and
 `foley` (12: stance changes, going prone, crawling, gear rattle, buckles; `Assets/audio/foley/`), 2026-12-23, first takes, are soldier
 foley played by `braid/audio.js` (the BRAID Lab and its Defold game; `?foley=0` off): the ground under each man (`groundAt`), a step per

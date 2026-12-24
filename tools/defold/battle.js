@@ -48,7 +48,7 @@ function startBattle(options) {
   const impacts = [],
     impact = b.terrain.impact;
   b.terrain.impact = function (x, z, time) {
-    impacts.push([x, z, time]);
+    impacts.push(arguments[3] ? [x, z, time, arguments[3]] : [x, z, time]);
     return impact.apply(this, arguments);
   };
 
@@ -106,10 +106,143 @@ function startBattle(options) {
     const t = Math.max(0, Math.min(1, ((m.x - fx.x) * dx + (m.z - fx.z) * dz) / L));
     return Math.hypot(fx.x + dx * t - m.x, fx.z + dz * t - m.z) < NEAR_MISS;
   }
+  /* The battle's tanks (braid/armor.js; none unless options.armor). His own side's within earshot he knows of;
+     another he sees over the same ground as a man, from farther, being larger. A wreck he has seen stays. */
+  const TANK_SIGHT = 135;
+  let wrecksSeen = null;
+  function knowsTank(m, k) {
+    if (!wrecksSeen || wrecksSeen.who !== m.id) wrecksSeen = { who: m.id, at: new Set() };
+    if (wrecksSeen.at.has(k)) return true;
+    if (k.side === m.side && Math.hypot(k.x - m.x, k.z - m.z) < FRIEND_HEARD) return true;
+    if (!seesTank(m, k)) return false;
+    if (k.wreck) wrecksSeen.at.add(k);
+    return true;
+  }
+  // Would he see it where it stands (or, a copy of it put elsewhere, there)?
+  function seesTank(m, k) {
+    const dx = k.x - m.x,
+      dz = k.z - m.z,
+      d = Math.hypot(dx, dz);
+    if (d > TANK_SIGHT) return false;
+    if (d > NEAR_ALL && (dx * Math.sin(m.heading || 0) + dz * Math.cos(m.heading || 0)) / d < FOCUS_COS)
+      return false;
+    return b.armor.shows(m, k);
+  }
+  /* The enemy tanks he saw and has lost (as beliefWarps does men): each where and as he last saw it, dim, fading
+     over GHOST_LIFE; gone at once when he sees it again, or sees that it is no longer there. */
+  let tanksLost = null;
+  function tankGhosts(m) {
+    if (!tanksLost || tanksLost.who !== m.id) tanksLost = { who: m.id, last: new Map() };
+    const last = tanksLost.last,
+      out = [];
+    for (const k of b.armor.tanks) {
+      if (k.side === m.side) continue;
+      if (knowsTank(m, k)) {
+        last.set(k, { x: k.x, z: k.z, heading: k.heading, turret: k.turret, t: b.time });
+        continue;
+      }
+      const at = last.get(k);
+      if (!at) continue;
+      const left = 1 - (b.time - at.t) / MEM.GHOST_LIFE;
+      if (left <= 0 || seesTank(m, Object.assign(Object.create(k), at))) last.delete(k);
+      else
+        out.push([
+          k.id,
+          k.kind,
+          r2(at.x),
+          r2(at.z),
+          r2(at.heading),
+          r2(at.turret),
+          r2(MEM.GHOST_ALPHA * left)
+        ]);
+    }
+    return out;
+  }
+  /* What the game draws and plays of them: each tank as it stands (tank_battle.lua's order; the last field 0 if he
+     only hears it), what their rounds did since the last tick (each once, with whether he sees where). */
+  let armorTold = 0;
+  function armorFrame(m) {
+    const r3 = v => Math.round(v * 1000) / 1000,
+      A = b.armor,
+      out = {
+        t: A.tanks.map(k => [
+          k.id,
+          k.kind,
+          r3(k.x),
+          r3(k.z),
+          r3(k.heading),
+          r3(k.turret),
+          r3(k.left),
+          r3(k.right),
+          k.cannon,
+          k.strikes,
+          k.wreck ? 1 : 0,
+          k.loss || '',
+          k.destroyedAt || 0,
+          k.throwSide,
+          k.land ? r3(k.land.x) : 0,
+          k.land ? r3(k.land.z) : 0,
+          k.crew.crew,
+          k.crew.exposed ? 1 : 0,
+          k.crew.role,
+          k.crew.down ? 1 : 0,
+          r3(k.crew.look),
+          r3(k.crew.aim),
+          k.crew.shots,
+          k.mg,
+          !m || knowsTank(m, k) ? 1 : 0
+        ])
+      },
+      fresh = A.events.filter(e => e.n > armorTold && e.kind === 'shell');
+    if (m) {
+      const lost = tankGhosts(m);
+      if (lost.length) out.g = lost;
+    }
+    if (A.events.length) armorTold = A.events[A.events.length - 1].n;
+    if (fresh.length)
+      out.e = fresh.map(e => [
+        e.n,
+        r3(e.t + (e.u || 0) * b.dt), // when its shell gets there
+        r3(e.x),
+        r3(e.z),
+        e.ammo,
+        r3(e.heading),
+        e.on,
+        !m || Math.hypot(e.x - m.x, e.z - m.z) < NEAR_ALL || sees(m, e.x, e.z, 'stand') ? 1 : 0,
+        r3(e.reach / 15)
+      ]);
+    /* The shells in flight, for their tracers: from, to (metres) and when in this tick (0 to 1), the side and the
+       round, and a rifle grenade's height at each. He sees one from a tank he knows of, one that passes close, or one that goes where he
+       looks. */
+    const flown = A.paths.filter(
+      p =>
+        !m ||
+        seesEffect(m, { kind: 'shot', ...p }) ||
+        sees(m, p.tx, p.tz, 'stand') ||
+        sees(m, (p.x + p.tx) / 2, (p.z + p.tz) / 2, 'stand')
+    );
+    if (flown.length)
+      out.s = flown.map(p => [
+        r3(p.x),
+        r3(p.z),
+        r3(p.tx),
+        r3(p.tz),
+        r3(p.u),
+        r3(p.v),
+        p.side,
+        p.ammo,
+        r3(p.h || 0),
+        r3(p.th || 0)
+      ]);
+    return out;
+  }
   function seesEffect(m, fx) {
     if (fx.kind === 'shot') {
       const sh = b.bodies[fx.from];
-      if (!sh) return false;
+      if (!sh) {
+        const k = b.armor && b.armor.tanks.find(t => t.id === fx.from);
+        return !!k && (knowsTank(m, k) || (k.side !== m.side && roundNear(fx, m)));
+      }
       if (sh === m || (sh.side === m.side ? knowsQuiet(m, sh) : m.visible.has(sh.idx))) return true;
       return sh.side !== m.side && roundNear(fx, m);
     }
@@ -451,7 +584,9 @@ function startBattle(options) {
     }
     const v = ctl.view(),
       nades = rt.f.grenades ? rt.f.grenades[played.idx] || 0 : 0,
-      readied = !!(v && v.grenade);
+      readied = !!(v && v.grenade),
+      bagged = readied && !!(ctl.state() && ctl.state().bag),
+      lobbed = readied && !!(ctl.state() && ctl.state().lob);
     if (armed(played)) {
       const w = armOf(played),
         empty = played.reload > 0 || ammoOf(played) === 0;
@@ -462,9 +597,28 @@ function startBattle(options) {
     } else out.weapon = part('unarmed', readied ? 'dim' : 'on');
     out.grenade = part(
       played.role === 4 && !nades ? '' : 'gren ' + nades,
-      readied ? 'on' : 'dim',
+      readied && !bagged && !lobbed ? 'on' : 'dim',
       'G' + nades
     );
+    if (played.satchels > 0) {
+      const [text, cls, short] = out.grenade;
+      out.grenade = part(
+        (text ? text + ' · ' : '') +
+          (bagged ? 'SATCHEL ' : 'satchel ') +
+          played.satchels +
+          (bagged && b.charges ? (ctl.state().place ? ' PLACE' : ' THROW') : ''),
+        bagged ? 'on' : cls,
+        (short ? short + ' ' : '') + 'S' + played.satchels
+      );
+    }
+    if (played.rifleGrenades > 0) {
+      const [text, cls, short] = out.grenade;
+      out.grenade = part(
+        (text ? text + ' · ' : '') + (lobbed ? 'RIFLE GREN ' : 'rifle gren ') + played.rifleGrenades,
+        lobbed ? 'on' : cls,
+        (short ? short + ' ' : '') + 'R' + played.rifleGrenades
+      );
+    }
     const stance = !played.alive
       ? 'dead'
       : played.downed
@@ -654,6 +808,7 @@ function startBattle(options) {
       data.objectives = b.objectives.map(o => [o.id, o.x, o.z, o.owner]);
     }
     if (fresh.length) data.joined = fresh;
+    if (b.armor) data.armor = armorFrame(m);
     // The effects for the game's view (input.view: its centre, scale, turn and screen), as the Lab draws them.
     if (input && input.view) {
       const at = measured ? Date.now() : 0;
@@ -746,7 +901,16 @@ function startBattle(options) {
           // Where he turns to and how far he would throw (lab.js drawPlayer), whether he carries a weapon, and
           // the played medic's range edge (drawMedicRange): metres to his nearest man, 1 out of range.
           aim: pv.aim,
-          dist: st && st.grenade ? st.grenadeDist : null,
+          dist:
+            st && st.grenade
+              ? st.lob
+                ? st.lobDist
+                : st.bag
+                  ? st.place
+                    ? 1.1
+                    : st.bagDist
+                  : st.grenadeDist
+              : null,
           armed: armed(played),
           medic: m && m.protectedMedic && m.allyDist != null ? [r2(m.allyDist), m.medicOut ? 1 : 0] : null,
           kind: weapon && !played.sidearm ? weapon.kind : played.sidearm ? 'pistol' : 'rifle'
@@ -824,7 +988,7 @@ function startBattle(options) {
       T = b.terrain,
       size = T.size;
     blobWanted = !!q.blob;
-    if (q.impacts) for (const i of q.impacts) T.impact(i[0], i[1], i[2]);
+    if (q.impacts) for (const i of q.impacts) T.impact(i[0], i[1], i[2], i[3]);
     if (!q.overview && !q.L && q.roof == null && !q.art && !q.water && !q.crops) return '{}';
     if (__host.poll) __host.poll();
     const climate = globalThis.BraidClimate,
@@ -933,6 +1097,31 @@ function startBattle(options) {
     }
     if (from.release) from.release();
     return finish(c);
+  }
+  /* Where the tank range stands: the open ground (not dug either) nearest the map's middle, 36 m by 30 m. Read from the map alone. */
+  function tankRange() {
+    const T = b.terrain,
+      w = T.watercourse,
+      mid = T.size / 2;
+    const open = (x, z) => {
+      for (let i = -18; i <= 18; i += 3)
+        for (let j = -15; j <= 15; j += 3) {
+          if (!T.free(x + i, z + j, 1.5) || T.featureAt(x + i, z + j)) return false;
+          if (w && z + j < w.north(x + i) + 1 && (w.sea || z + j > w.south(x + i) - 1)) return false;
+        }
+      return true;
+    };
+    let best = null,
+      near = Infinity;
+    for (let x = 22; x <= T.size - 22; x += 4)
+      for (let z = 20; z <= T.size - 20; z += 4) {
+        const d = (x - mid) ** 2 + (z - mid) ** 2;
+        if (d < near && open(x, z)) {
+          best = [x, z];
+          near = d;
+        }
+      }
+    return best || [mid, mid];
   }
   /* What moves on the ground (water.lua), in metres: the water's banks a quarter metre apart (x from 0), its
      piers, the rain rings [x, z, radius, turn, phase, rate] and the mooring ropes' posts. */
@@ -1241,6 +1430,8 @@ function startBattle(options) {
             : null,
         // What moves on the ground (water.lua).
         water: movingWater(),
+        // Open ground for the tank range (tank_range.lua).
+        range: tankRange(),
         crops: !b.terrain.scenery, // drawCrops keeps off the authored maps (crops.lua)
         // lab.js's warps (drawSpotted, drawBlastWarp): the game's screen pass draws them (views' w).
         warp: {
@@ -1248,7 +1439,9 @@ function startBattle(options) {
           rings: MEM.SPOT_RINGS,
           bulge: MEM.SPOT_BULGE,
           ripple: MEM.SPOT_RIPPLE,
-          band: MEM.BLAST_BAND
+          band: MEM.BLAST_BAND,
+          last: MEM.BLAST_T,
+          bend: MEM.BLAST_BEND
         }
       };
     if (!input.perf) return JSON.stringify(data);

@@ -208,6 +208,8 @@ const VIEW = {
   keepWoods: 2,
   keepSame: true,
   turnBeam: true,
+  grenadeArt: true,
+  gore: true,
   airGpu: true,
   dustGpu: true
 };

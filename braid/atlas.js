@@ -77,7 +77,7 @@
      and the atlas once loaded. The rifleman's book is the one every other role borrows under ?spriteAtlas=all. */
   var GL = typeof BraidGL !== 'undefined' && BraidGL.ON ? BraidGL : null; // ?webgl=1 (gl-layer.js, loaded first)
   var BOOKS = {
-      rifleman: { name: 'rifleman', base: 'sprites/rifleman/', rev: 4, a: null, loading: false },
+      rifleman: { name: 'rifleman', base: 'sprites/rifleman/', rev: 6, a: null, loading: false },
       scout: { name: 'scout', base: 'sprites/scout/', rev: 1, a: null, loading: false },
       sergeant: { name: 'sergeant', base: 'sprites/sergeant/', rev: 1, a: null, loading: false },
       gunner: { name: 'gunner', base: 'sprites/gunner/', rev: 1, a: null, loading: false },
@@ -242,6 +242,25 @@
     }
     var stance = body.stance || 'stand',
       pre = stance === 'stand' ? '' : stance + '-';
+    /* Throwing a satchel charge (world.js tossing: body.toss): one throw from start to end, let go in the pictures
+       when the world lets go (17/24 through standing, 12/24 crouched). Only the rifleman's book has it. */
+    if (body.toss && now != null && bookOf(body) === BOOKS.rifleman)
+      return {
+        name: body.toss.low ? 'satchel-crouch-throw' : 'satchel-throw',
+        // Setting it down: the bag off his shoulder and in his hands, no swing.
+        p: body.toss.place
+          ? Math.min(0.3, ((now - body.toss.at) / 2) * 0.3)
+          : Math.min(0.9999, ((now - body.toss.at) / 1.3) * (body.toss.low ? 12 / 24 : 17 / 24))
+      };
+    /* A rifle grenade (world.js lobbing: body.lob): he works the bolt on its blank, then it is on his muzzle while he
+       aims, and he fires it. Walking with it on (the played man) he has his ordinary walk. */
+    if (body.lob && !body.moving && stance !== 'prone' && now != null && bookOf(body) === BOOKS.rifleman) {
+      var lob = body.lob,
+        shot = lob.fired != null ? now - lob.fired : -1;
+      if (shot >= 0) return { name: 'rifle-grenade-' + pre + 'fire', p: Math.min(0.9999, shot / 0.5) };
+      if (now - lob.at < 1.6) return { name: pre + 'reload', p: Math.min(0.9999, (now - lob.at) / 1.6) };
+      return { name: 'rifle-grenade-' + pre + 'aim', t: now };
+    }
     /* The played man rolling prone (mobile.js proneRoll enabled: rollAt / rollDur / rollSide / rollHeading): the roll
        played by time from its start, facing the way he faced. The world carries his body along the roll, so
        the frame is drawn on his hips (hips: true), not on the clip's start point. */
@@ -339,6 +358,9 @@
       var face = null;
       if (stance === 'prone' && v > 0.05 && sec !== 0 && sec !== 4)
         face = sec === 3 || sec === 5 ? Math.atan2(-body.vx, -body.vz) : Math.atan2(body.vx, body.vz);
+      // Running at a tank with his charge (world.js satchelFor: he has one and is on his way).
+      if (name === 'sprint' && body.satchels > 0 && body.satchelRun && bookOf(body) === BOOKS.rifleman)
+        name = 'satchel-sprint';
       return { name: name, travel: body.travel || 0, face: face };
     }
     if (body.reload > 0) return { name: pre + 'reload', reload: body.reload };

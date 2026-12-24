@@ -91,6 +91,13 @@
       perSquad: 8,
       note: 'A 1.2 km map generated from the seed: bocage fields, dirt roads, three villages on the road (A, B at the crossroads, C), copses and shell holes. 40 vs 40 start 700 m apart. Big enough that distance matters for sight and sound: turn sound on and zoom to listen from where you look.'
     },
+    bocage: {
+      label: 'Bocage',
+      squads: 4,
+      enemySquads: 4,
+      perSquad: 8,
+      note: 'Small Norman fields shut in by hedge banks, one gate each, and a sunken lane up the middle. Men have gaps and firing slots; tanks do not. Best with tanks. Change the seed to move the gates.'
+    },
     meeting: {
       label: 'Meeting engagement',
       squads: 5,
