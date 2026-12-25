@@ -1258,6 +1258,87 @@ function logistics(trace) {
   };
 }
 
+/* G1 displacements (Sol 8064168462, option 3): the main effort leaving one attacked axis for another assault. Between two samples of one
+   side the main-effort squads' assault objective changes from A to B, with no consolidation (no focus) between. Not counted: a
+   consolidation, a support mission, a defence moving among held objectives, a later G2 mission, and (a reading of mine, on record)
+   a move on after A was taken, which completes an axis and leaves nothing. Each displacement must be traced (a ledger 'weight from A to B'
+   within 10 s before to 5 s after the change), fresh (every squad taking the new assault has a report at most 30 s old and no contact,
+   measured by the census; reachable and decisive are the force's own legality test, which it cannot re-measure from outside) and must pay: the
+   men ordered to B, those on their feet at both ends, get 15 m or more nearer within 150 s, or the side takes B. One that does not
+   by the end of the battle is unproductive. Unproductive = untraced, stale or noResult (a displacement can be more than one). */
+function displacements(trace) {
+  var out = { all: 0, productive: 0, unproductive: 0, untraced: 0, stale: 0, noResult: 0 };
+  // the ledger's own 'weight from A to B' traces, for reading how many shifts the row looked at (most go to a defence or a consolidation)
+  out.weightEvents = (trace.events || []).filter(
+    e => e.action === 'axis' && /^weight from \w+ to \w+/.test(e.why || '')
+  ).length;
+  [0, 1].forEach(function (side) {
+    var mine = side === 0 ? 'us' : 'ge',
+      prev = null;
+    trace.samples.forEach(function (smp, k) {
+      var ord = ordersAt(smp, side),
+        g = (smp.gens || []).filter(x => x && x.side === side)[0],
+        cur = g && g.focus ? mainObjective(ord) : null;
+      if (!cur) return void (prev = null); // a consolidation, or no main effort assaulting: the chain is broken
+      var from = prev;
+      prev = cur;
+      if (!from || from === cur || smp.owners[from] === mine) return; // no change, or the axis was taken: an advance
+      out.all++;
+      var reasons = [];
+      var t0 = trace.samples[k - 1].t;
+      var traced = (trace.events || []).some(
+        e =>
+          e.side === side &&
+          e.action === 'axis' &&
+          new RegExp('^weight from ' + from + ' to ' + cur + '\\b').test(e.why || '') &&
+          e.t >= t0 - 10 - 1e-6 &&
+          e.t <= smp.t + 5 + 1e-6
+      );
+      if (!traced) reasons.push('untraced');
+      var f = fAt(smp, side);
+      var taking = Object.keys(ord).filter(
+        sq => ord[sq].role === 'main effort' && ord[sq].posture === 'assault' && ord[sq].obj === cur
+      );
+      var fresh = true;
+      taking.forEach(function (sq) {
+        var r = f && f.reps[sq];
+        // every squad taking the new assault needs a usable report: at most 30 s old and not in contact
+        if (!r || !(r[0] <= 30) || r[5]) fresh = false;
+      });
+      if (!fresh) reasons.push('stale');
+      var dest = objOf(trace, cur),
+        ids = Object.keys(smp.men).filter(
+          id => ord[trace.roster[id][0]] && ord[trace.roster[id][0]].obj === cur && smp.men[id][2] === 2
+        );
+      var paid = false;
+      for (
+        var q = k + 1;
+        q < trace.samples.length && trace.samples[q].t <= smp.t + 150 + 1e-6 && !paid;
+        q++
+      ) {
+        var sq = trace.samples[q],
+          n = 0,
+          gain = 0;
+        ids.forEach(function (id) {
+          if (sq.men[id] && sq.men[id][2] === 2) {
+            n++;
+            gain +=
+              dist(smp.men[id][0], smp.men[id][1], dest.x, dest.z) -
+              dist(sq.men[id][0], sq.men[id][1], dest.x, dest.z);
+          }
+        });
+        if ((n && gain / n >= 15) || (sq.owners[cur] === mine && smp.owners[cur] !== mine)) paid = true;
+      }
+      if (!paid) reasons.push('noResult'); // including a late one that the battle's end cut short
+      if (reasons.length) {
+        out.unproductive++;
+        reasons.forEach(r => out[r]++);
+      } else out.productive++;
+    });
+  });
+  return out;
+}
+
 /* Where the weight went (a ledger shift 'weight from X to Y'): did the destination pay? One result per shift, not per squad or window.
    Productive: the men ordered to Y in the first sample that saw the order, those on their feet at both ends, got 15 m or more
    nearer to it within 150 s, or the side took Y in that time. A shift with less than 150 s left is not observable. */
@@ -1350,6 +1431,7 @@ function analyse(trace) {
     conc: concentration(trace, wins),
     timing: timing(trace, base.longs),
     shifts: shifts(trace),
+    displace: displacements(trace),
     preserve: preserve(trace, wins),
     distress: distress(trace),
     posture: posture(trace),
@@ -1381,6 +1463,7 @@ function aggregate(results) {
       'conc',
       'timing',
       'shifts',
+      'displace',
       'preserve',
       'distress',
       'posture',
@@ -2245,6 +2328,7 @@ module.exports = {
   isAttacking,
   sliceOf,
   shifts,
+  displacements,
   resetLeaks,
   leaksOf,
   know,
