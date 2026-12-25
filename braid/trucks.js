@@ -172,7 +172,10 @@
 
     // ---- its way: a grid of its own (it needs 3.4 m where a man needs 1), roads preferred
     const N = Math.ceil(w.size / CELL),
-      grid = new Int8Array(N * N);
+      grid = new Int8Array(N * N),
+      edges = new Uint8Array(N * N),
+      occupied = new Uint8Array(N * N),
+      diagonal = hypot(1, 1) * CELL;
     let gridAt = -1;
     function open(cx, cz) {
       if (cx < 1 || cz < 1 || cx >= N - 1 || cz >= N - 1) return false;
@@ -180,18 +183,29 @@
       if (!grid[i]) {
         const x = (cx + 0.5) * CELL,
           z = (cz + 0.5) * CELL;
-        for (const f of T.solids) if (f.type === 'hull') (f.was = f.off), (f.off = true);
-        grid[i] = !wet(x, z) && T.free(x, z, CLEAR) ? 1 : 2;
-        for (const f of T.solids) if (f.type === 'hull') f.off = f.was;
+        // Vehicles are handled per route below. Do not toggle every hull for every grid query.
+        grid[i] = !wet(x, z) && T.free(x, z, CLEAR, 'hull') ? 1 : 2;
       }
       return grid[i] === 1;
     }
     // Beside something solid: it keeps to the middle of a gap or a lane, where a long body can turn.
     function edge(cx, cz) {
+      const i = cz * N + cx;
+      if (edges[i]) return (edges[i] - 1) * 2.5;
       let n = 0;
       for (let dz = -1; dz <= 1; dz++)
         for (let dx = -1; dx <= 1; dx++) if ((dx || dz) && !open(cx + dx, cz + dz)) n++;
+      edges[i] = n + 1; // zero means unmeasured, including after terrain damage
       return n * 2.5;
+    }
+    function exclude(o, radius) {
+      const x0 = Math.max(1, Math.floor((o.x - radius) / CELL)),
+        x1 = Math.min(N - 2, Math.floor((o.x + radius) / CELL)),
+        z0 = Math.max(1, Math.floor((o.z - radius) / CELL)),
+        z1 = Math.min(N - 2, Math.floor((o.z + radius) / CELL));
+      for (let z = z0; z <= z1; z++)
+        for (let x = x0; x <= x1; x++)
+          if (hypot(o.x - (x + 0.5) * CELL, o.z - (z + 0.5) * CELL) < radius) occupied[z * N + x] = 1;
     }
     /* A way from where k stands to within `near` m of (bx, bz), as points, or null; round the tanks and the other
        trucks as they stand. */
@@ -199,19 +213,15 @@
       const rev = T.damage ? T.damage.revision : 0;
       if (rev !== gridAt) {
         grid.fill(0);
+        edges.fill(0);
         gridAt = rev;
       }
-      const shun = trucks
-        .filter(o => o !== k && (o.wreck || !o.v))
-        .map(o => [o.x, o.z, 4.5])
-        .concat(w.tanks().map(t => [t.x, t.z, 6]));
-      const shut = (cx, cz) => {
-        if (!open(cx, cz)) return true;
-        const x = (cx + 0.5) * CELL,
-          z = (cz + 0.5) * CELL;
-        for (const p of shun) if (hypot(p[0] - x, p[1] - z) < p[2]) return true;
-        return false;
-      };
+      // Rebuild the small exclusion discs for this search. A stopped truck can move again
+      // without a terrain revision. Keep the strict radius test at cell centres, even on a diagonal.
+      occupied.fill(0);
+      for (const o of trucks) if (o !== k && (o.wreck || !o.v)) exclude(o, 4.5);
+      for (const t of w.tanks()) exclude(t, 6);
+      const shut = (cx, cz) => !open(cx, cz) || occupied[cz * N + cx];
       let s = null;
       const sx = Math.floor(k.x / CELL),
         sz = Math.floor(k.z / CELL);
@@ -248,11 +258,11 @@
         }
         for (let dz = -1; dz <= 1; dz++)
           for (let dx = -1; dx <= 1; dx++) {
-            if ((!dx && !dz) || shut(cx + dx, cz + dz)) continue;
+            const j = (cz + dz) * N + cx + dx;
+            if (done[j] || shut(cx + dx, cz + dz)) continue;
             if (dx && dz && (shut(cx + dx, cz) || shut(cx, cz + dz))) continue;
-            const j = (cz + dz) * N + cx + dx,
-              road = T.onRoad((cx + dx + 0.5) * CELL, (cz + dz + 0.5) * CELL) ? 0.55 : 1,
-              g = cost[i] + hypot(dx, dz) * CELL * road + edge(cx + dx, cz + dz);
+            const road = T.onRoad((cx + dx + 0.5) * CELL, (cz + dz + 0.5) * CELL) ? 0.55 : 1,
+              g = cost[i] + (dx && dz ? diagonal : CELL) * road + edge(cx + dx, cz + dz);
             if (g < cost[j] - 1e-9) {
               cost[j] = g;
               from[j] = i;
