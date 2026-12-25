@@ -26,8 +26,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Risk routing (scripts/classify_ci_risk.py): every PR workflow obeys the route;
+  # manual runs, CI_RISK_ROUTING=off and label ci-full run it all.
+  route:
+    uses: ./.github/workflows/risk-route.yml
   exact-identity:
     name: Generals exact identity (32 battles)
+    needs: route
+    if: needs.route.outputs.battle_checks == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -69,6 +75,8 @@ jobs:
 
   lab-arms:
     name: Generals Lab arms (meeting/defense, switches off/on)
+    needs: route
+    if: needs.route.outputs.battle_checks == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:

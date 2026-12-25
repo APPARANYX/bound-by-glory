@@ -4608,9 +4608,19 @@
       return;
     }
     var cls = br.side,
-      groups = { 'main effort': [], supporting: [], garrison: [], reserve: [] };
+      groups = {
+        'main effort': [],
+        supporting: [],
+        garrison: [],
+        observe: [],
+        'pull back': [],
+        'defend in place': [],
+        reserve: []
+      };
     br.orders.forEach(function (o) {
-      groups[o.role].push(
+      // A role the brief does not know yet still gets its own group: a new
+      // generals mission must never take the frame down.
+      (groups[o.role] || (groups[o.role] = [])).push(
         o.squad + (o.objective && o.role !== 'main effort' ? ' (' + o.objective + ')' : '')
       );
     });
@@ -4635,6 +4645,15 @@
         : '') +
       (groups.garrison.length
         ? '<p><b>Holding taken ground:</b> ' + groups.garrison.join(', ') + '.</p>'
+        : '') +
+      (groups.observe.length
+        ? '<p><b>Observing:</b> ' + groups.observe.join(', ') + ', watching and reporting.</p>'
+        : '') +
+      (groups['pull back'].length
+        ? '<p><b>Pulling back:</b> ' + groups['pull back'].join(', ') + ', bound by bound under cover.</p>'
+        : '') +
+      (groups['defend in place'].length
+        ? '<p><b>Defending in place:</b> ' + groups['defend in place'].join(', ') + '.</p>'
         : '') +
       '<p><b>Reserve:</b> ' +
       (!br.reserve
