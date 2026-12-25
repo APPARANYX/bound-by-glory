@@ -956,25 +956,45 @@
     }
     return false;
   }
-  /* The contacts in his squads' reports for a route test, one per report (none merged): every report sent in
-     the last EVIDENCE_AGE s or received in the last EVIDENCE_AGE + 5 s. A blocking test, so the wider set: what
-     the census reads as fresh (by receipt, on samples 5 s apart) is in it. */
+  /* The contacts for a route test, none merged: every contact in a report his squads sent in the last
+     EVIDENCE_AGE + 10 s (the ledger's history keeps each one, not only a squad's last), and in every report
+     received in the last EVIDENCE_AGE + 5 s. A blocking test takes the wider set, so that whatever the census
+     reads as fresh on its samples 5 s apart, by receipt, is in it. */
   function routeContacts(rt, force) {
     var reps = rt.reports[force] || {},
+      hist = ledgerOf(rt, force).hist,
       out = [];
     for (var key in reps) {
       var r = reps[key];
-      if (!r || !r.contact) continue;
-      if (fresh(rt, r) || rt.t - r.t <= EVIDENCE_AGE + 5) out.push({ x: r.contact.x, z: r.contact.z });
+      if (r && r.contact && (fresh(rt, r) || rt.t - r.t <= EVIDENCE_AGE + 5))
+        out.push({ x: r.contact.x, z: r.contact.z });
     }
+    for (var sq in hist)
+      for (var k = hist[sq].length - 1; k >= 0 && rt.t - hist[sq][k].t <= EVIDENCE_AGE + 10; k--)
+        if (hist[sq][k].cx != null) out.push({ x: hist[sq][k].cx, z: hist[sq][k].cz });
     return out;
+  }
+  /* Whether every contact the squad reported in the last 7 s (the one the census may hold for it at its sample
+     before now) lies more than 90 degrees off the way to the HQ. */
+  function awayFromContacts(rt, force, j, x, z, hx, hz) {
+    var h = ledgerOf(rt, force).hist[rt.ext[j]] || [],
+      toS = Math.atan2(hz - z, hx - x);
+    for (var k = h.length - 1; k >= 0 && rt.t - h[k].t <= 7; k--) {
+      if (h[k].cx == null) continue;
+      var a = Math.abs(toS - Math.atan2(h[k].cz - z, h[k].cx - x));
+      if (a > Math.PI) a = 2 * Math.PI - a;
+      if (a <= Math.PI / 2) return false;
+    }
+    return true;
   }
   /* A safer area he knows the way to, or why not: PULL_M m back toward his HQ (the HQ, if nearer), away from
      the squad's contact, the way past its first 30 m clear of every contact his squads report by WAY_CLEAR
-     m, and the area by AREA_CLEAR m. And the census's route out (#905 8053488148; row 15 of Sol 8068574905):
-     the whole line to the HQ, past its first 30 m, passes no reported contact within WAY_CLEAR m. Known
-     terrain routes are G3's: the way is a straight line. */
-  function saferArea(rt, force, d, cs) {
+     m, and the area by AREA_CLEAR m. And the census's route out (#905 8053488148; row 15 of Sol 8068574905),
+     on the wider evidence a blocking test takes (routeContacts, awayFromContacts): the way to the HQ more than
+     90 degrees off every contact the squad reported in the last 7 s, and the whole line to the HQ, past its
+     first 30 m, passing no reported contact within WAY_CLEAR m. Known terrain routes are G3's: the way is a
+     straight line. */
+  function saferArea(rt, force, d, cs, j) {
     var vx = rt.f.safeX[force] - d.x,
       vz = rt.f.safeZ[force] - d.z,
       len = Math.sqrt(vx * vx + vz * vz);
@@ -982,6 +1002,8 @@
     var ang = Math.abs(Math.atan2(vz, vx) - Math.atan2(d.cz - d.z, d.cx - d.x));
     if (ang > Math.PI) ang = 2 * Math.PI - ang;
     if (ang <= Math.PI / 2) return { ok: false, why: 'the way back leads toward its contact' };
+    if (j != null && !awayFromContacts(rt, force, j, d.x, d.z, rt.f.safeX[force], rt.f.safeZ[force]))
+      return { ok: false, why: 'the way back leads toward a contact it reported' };
     var back = Math.min(PULL_M, len),
       ax = d.x + (vx / len) * back,
       az = d.z + (vz / len) * back;
@@ -1106,7 +1128,7 @@
       // defending it would be the same order renamed.
       assaulting = !!(ord && ord.posture === 'assault' && ord.objectiveId);
     if (pull) {
-      var sa = saferArea(rt, force, d, cs);
+      var sa = saferArea(rt, force, d, cs, j);
       // A pull-back beats observing when preservation does: the squad overrun, surrounded or losing men.
       if (sa.ok && (hard || d.losing))
         return {
