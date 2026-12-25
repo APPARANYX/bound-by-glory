@@ -210,7 +210,6 @@ function g1Rules(base, arm, ctx) {
         'capturesBySupport'
       ].every(k => okNum(c[k])) &&
       c.supportIllegal &&
-      typeof c.supportIllegal === 'object' &&
       P_REASONS.every(r => okNum(c.supportIllegal[r]));
     var bad = haveSupport
       ? P_REASONS.filter(r => c.supportIllegal[r]).map(r => r + ' ' + c.supportIllegal[r])

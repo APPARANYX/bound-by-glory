@@ -942,6 +942,100 @@ test('g1.support: zero illegal missions passes, and zero missions passes; any il
     )
   );
 });
+test('g1.support: missing or non-number support metrics are PENDING, not a pass (#1140 fail-closed rule)', function () {
+  var at = patch =>
+    status(
+      rules(
+        BASE(),
+        CAND(a => patch(a.conc))
+      ),
+      'g1.support'
+    );
+  assert.equal(
+    at(c => delete c.supportIllegal),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.supportIllegal = null)),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.supportIllegal.culminated = null)),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => delete c.supportIllegal.focus),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.supportMissions = undefined)),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.supportSamples = NaN)),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.capturesSeen = '3')),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.capturesBySupport = -1)),
+    'PENDING'
+  );
+  assert.equal(
+    at(() => {}),
+    'PASS',
+    'and the complete measure still passes'
+  );
+});
+test('g1.support: missing or non-number support metrics are PENDING, not a pass (#1140 fail-closed rule)', function () {
+  var at = patch =>
+    status(
+      rules(
+        BASE(),
+        CAND(a => patch(a.conc))
+      ),
+      'g1.support'
+    );
+  assert.equal(
+    at(c => delete c.supportIllegal),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.supportIllegal = null)),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.supportIllegal.culminated = null)),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => delete c.supportIllegal.focus),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.supportMissions = undefined)),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.supportSamples = NaN)),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.capturesSeen = '3')),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.capturesBySupport = -1)),
+    'PENDING'
+  );
+  assert.equal(
+    at(() => {}),
+    'PASS',
+    'and the complete measure still passes'
+  );
+});
 test('g1.unnamed still fails on any off-focus assault that is not a legal mission', function () {
   assert.equal(
     status(

@@ -179,6 +179,10 @@ var MUTANTS = [
     'beside the main effort at (\\w+).*$/'
   ],
   ['gate', 'an illegal support mission passes', 'illegal === 0 ? PASS : FAIL,', 'PASS,'],
+  ['gate', 'missing support counts pass', '].every(k => okNum(c[k])) &&', '].every(k => true) &&'],
+  ['gate', 'a missing support breakdown passes', '      c.supportIllegal &&\n', '      true &&\n'],
+  ['gate', 'a missing reason count passes', 'P_REASONS.every(r => okNum(c.supportIllegal[r]))', 'true'],
+  ['gate', 'a candidate with no support measure is judged', 'if (!haveSupport)\n', 'if (false)\n'],
   [
     'gate',
     'an unattacked run has a support verdict',
