@@ -271,14 +271,19 @@
     RESUME_THREAT = 0.5, // the enemy met at a culminated axis down this much since (to none, if less), to reopen it
     RESUME_POWER = 1.25, // or the reported power of his force up this much (x)
     HIST_S = 70, // s of each squad's reports the ledger keeps, whatever it was doing
-    WINDOW_LAG = 3, // s after a 30 s window ends before its reports are in
-    WINDOW_EDGE = 5; // s before a 30 s window ends: too late to judge it whole
+    WINDOW_LAG = 5, // s after a 30 s window ends before its reports are in (sent every 2 s, by radio)
+    WINDOW_EDGE = 11, // s before a 30 s window ends: a mission opened later is judged on that window, not whole yet
+    EDGE_S = 3, // s: the farthest a report may be from a window's edge to stand for the squad there
+    CLEAR_GAIN = 18, // m a window must gain to be clearly going (the census's 15, and a margin)
+    CLEAR_SLOW = 8, // m it must gain with no man lost (the census's 5, and a margin)
+    SHARE_MARGIN = 0.05; // over EFFORT_SHARE, for the main effort's share of the power when a mission opens
   function ledgerOf(rt, force) {
     if (!rt.ledgers) rt.ledgers = [];
     if (!rt.ledgers[force])
       rt.ledgers[force] = {
         sq: Object.create(null),
         hist: Object.create(null), // squad -> its reports of the last HIST_S s, whatever it was doing (for windows)
+        verdict: Object.create(null), // objective -> { t1, bad }: its last whole 30 s window judged, however old
         culm: Object.create(null),
         last: Object.create(null),
         brokeAt: -1e9
@@ -439,6 +444,15 @@
       });
       while (list.length && rt.t - list[0].t > AXIS_WINDOW) list.shift();
     }
+    // Each axis's last whole 30 s window aligned to 0, 30, 60 s, its reports in: stuck (stalled or bleeding) or not.
+    var a1 = Math.floor((rt.t - WINDOW_LAG) / 30) * 30;
+    if (a1 >= 30)
+      for (var v = 0, vo = objectiveList(rt); v < vo.length; v++) {
+        var was = L.verdict[vo[v].id];
+        if (was && was.t1 >= a1) continue;
+        var jw = axisWindow(rt, force, vo[v].id, a1 - 30, a1);
+        if (jw.n) L.verdict[vo[v].id] = { t1: a1, bad: jw.bad };
+      }
     L.last = Object.create(null);
     var objs = objectiveList(rt);
     for (var q = 0; q < objs.length; q++) {
@@ -1396,11 +1410,24 @@
        its squads in contact on fresh reports, and not 15 m gained over the ledger's window): concentrate
        first. One under way is ended only by the rules above. */
     if (starting && effortInContact(rt, force, P) && !(st && st.ground >= 15)) return false;
+    /* Nor while the axis was last judged stuck, however long ago (a renewed attack after a consolidation):
+       it is presumed stuck until a newer whole window shows otherwise. Unknown is never taken as going well. */
+    var vd = rt.ledgers && rt.ledgers[force] ? rt.ledgers[force].verdict[P.focus] : null;
+    if (starting && vd && vd.bad) return false;
+    /* And the last whole window, the one a mission opened now is judged on, must be clearly going, not just
+       short of stuck: CLEAR_GAIN m gained, or CLEAR_SLOW m with no man lost. Near the line his reports can
+       be wrong either way, and a doubtful axis is not one to open a second attack beside. */
+    if (starting) {
+      var aw = Math.floor((rt.t - WINDOW_LAG) / 30) * 30,
+        lw = aw >= 30 ? axisWindow(rt, force, P.focus, aw - 30, aw) : null;
+      if (lw && lw.n && !(lw.gain >= CLEAR_GAIN || (lw.gain >= CLEAR_SLOW && lw.lost < 1))) return false;
+    }
     /* Nor in the last WINDOW_EDGE s of a window aligned to 0, 30, 60 s or the first WINDOW_LAG s after one:
        the window that judges a mission opened then has not ended, or its last reports are not in. */
     var into = rt.t - Math.floor(rt.t / 30) * 30;
     if (starting && (into < WINDOW_LAG || into > 30 - WINDOW_EDGE)) return false;
-    return effortPower(rt, force, P).share >= EFFORT_SHARE - 1e-9;
+    // A mission opens with SHARE_MARGIN to spare over EFFORT_SHARE: his reports of his own power lag too.
+    return effortPower(rt, force, P).share >= EFFORT_SHARE + (starting ? SHARE_MARGIN : 0) - 1e-9;
   }
   function effortInContact(rt, force, P) {
     var reps = rt.reports[force] || {},
@@ -1423,36 +1450,65 @@
     return effortWindow(rt, force, P, rt.t - 30, rt.t) || effortWindow(rt, force, P, a1 - 30, a1);
   }
   function effortWindow(rt, force, P, t0, t1) {
+    return !!P.focus && axisWindow(rt, force, P.focus, t0, t1).bad;
+  }
+  /* An axis's window as the census judges it, from the ledger's reports: { n, gain, lost, bad } over the
+     squads assaulting it when the window began, each squad's place and men estimated at the window's two
+     edges from the reports either side (no further than EDGE_S off), wherever it went in between. */
+  function axisWindow(rt, force, id, t0, t1) {
     var L = rt.ledgers && rt.ledgers[force],
-      o = P.focus ? rt.objectives.get(P.focus) : null;
-    if (!L || !o) return false;
+      o = id != null ? rt.objectives.get(id) : null,
+      none = { n: 0, gain: 0, lost: 0, bad: false };
+    if (!L || !o) return none;
     var lost = 0,
       gain = 0,
+      wsum = 0,
       n = 0,
       contact = false;
-    // The squads assaulting the focus when the window began, judged at both ends wherever they went (the census's).
     for (var key in L.hist) {
       var h = L.hist[key],
-        first = null,
-        last = null;
-      for (var q = 0; q < h.length; q++) {
-        var e = h[q];
-        if (e.t < t0 - 2.5 || e.t > t1 + 2.5) continue;
-        if (!first) {
-          if (e.obj !== P.focus || e.posture !== 'assault' || e.t > t0 + 5) break;
-          first = e;
-        }
-        last = e;
-      }
-      if (!first || last.t - first.t < 20) continue;
+        a = atEdge(h, t0),
+        b = atEdge(h, t1);
+      if (!a || !b || a.obj !== id || a.posture !== 'assault') continue;
       n++;
-      lost += Math.max(0, first.men - last.men);
-      gain += dist(first.x, first.z, o.x, o.z) - dist(last.x, last.z, o.x, o.z);
-      if (last.contact) contact = true;
+      lost += Math.max(0, a.men - b.after.men);
+      // weighted by its men, as the census averages its men's gains
+      var w = Math.max(0.5, b.after.men);
+      gain += w * (dist(a.x, a.z, o.x, o.z) - dist(b.x, b.z, o.x, o.z));
+      wsum += w;
+      for (var q = 0; q < h.length; q++)
+        if (h[q].t >= t0 - EDGE_S && h[q].t <= t1 + EDGE_S && h[q].contact) contact = true;
     }
-    if (!n) return false;
-    gain /= n;
-    return (gain < 5 && lost < 2 && contact) || (lost >= 2 && gain < 15);
+    if (!n) return none;
+    gain /= wsum;
+    return {
+      n: n,
+      gain: gain,
+      lost: lost,
+      bad: (gain < 5 && lost < 2 && contact) || (lost >= 2 && gain < 15)
+    };
+  }
+  /* A squad's estimated report at time t: its place interpolated between the reports either side, its
+     report before t, and (after) the first report after t, which counts a man lost by t. Null when the
+     nearest report on a side is more than EDGE_S off. */
+  function atEdge(h, t) {
+    var before = null,
+      after = null;
+    for (var k = 0; k < h.length; k++) {
+      if (h[k].t <= t) before = h[k];
+      else if (!after) after = h[k];
+    }
+    if (!before || t - before.t > EDGE_S) return null;
+    if (!after || after.t - t > EDGE_S) after = before;
+    var u = after.t > before.t ? (t - before.t) / (after.t - before.t) : 0;
+    return {
+      x: before.x + u * (after.x - before.x),
+      z: before.z + u * (after.z - before.z),
+      men: before.men,
+      obj: before.obj,
+      posture: before.posture,
+      after: after
+    };
   }
   function effortPower(rt, force, P) {
     var reps = rt.reports[force] || {},
