@@ -1,0 +1,2057 @@
+#!/usr/bin/env node
+/* Generals census guards, one set per principle of The Art of War as Ivan framed it (#905 8053585893), measured on headless
+ * battles and judged arm against baseline. Observer only (principles-census-check.cjs proves a battle with the observers equals
+ * one without). Builds on momentum-census.js (windows, long stalls, responses) and adds what each principle needs.
+ *
+ *   P1 know enemy and yourself   report age of every squad the general holds; decisions made on stale reports; the force tactics
+ *                                reads nothing but beliefs and its own unit list (a static ratchet on its source)
+ *   P2 avoid strength            a main-effort commit against the objective with at least twice the enemy men (truth) of a
+ *                                comparable alternative
+ *   P3 concentration             one main effort; the squads on the biggest axis; piecemeal squads fed into a bad axis; reinforce
+ *                                per allocation decision (Sol's R/A); reliefs sent into a stalled or culminated axis (needs relief events)
+ *   P4 speed and timing          time from a long stall's start to the general marking it culminated; reserve releases by
+ *                                reason (legal: exploit, plug); reversals without a trace; ledger breaks inside the dwell
+ *   P5 preserve the army         Sol's E, D, L; men lost per capture; distress episodes (pinned, overrun, surrounded), what the general
+ *                                does, and what happens to the squad in the next 90 s (Opus's census, reproduced independently)
+ *   P6 terrain                   sheltered share of men in contact; whether the plan scorer has a cover term
+ *   P7 morale and stress         squads at stress 0.8 or more: does the general act, and does a decision cite stress
+ *   P8 logistics and respawn     reinforcement arrivals, their time to a first assault order and to contact, the pool left
+ *   P9 deception, P10 strongpoints   no slice yet: PENDING, with what will be measured
+ *
+ * A rule is PASS, FAIL or PENDING. PENDING is a missing denominator, a missing trace or a slice not in the arm: never a pass.
+ * Thresholds are in principles-gate.json (PROVISIONAL until Sol's architecture plan fixes them). Hard rules fail the run. */
+'use strict';
+var fs = require('fs');
+var path = require('path');
+var M = require('./momentum-census.js');
+
+var SAMPLE = M.SAMPLE;
+var dist = (ax, az, bx, bz) => Math.sqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz));
+
+/* ---------- the observer ---------- */
+
+/* What the generals' tactics may read of the runtime: beliefs (reports, objective beliefs, orders, plans, ledgers, flags) and
+   his own unit list. A new read of anything else is a read of the truth. */
+var ALLOWED_RT = {
+  t: 1,
+  ext: 1,
+  trace: 1,
+  reports: 1,
+  orders: 1,
+  objectives: 1,
+  objBelief: 1,
+  plans: 1,
+  ledgers: 1,
+  flags: 1,
+  children: 1,
+  doctrine: 1, // the force's standing doctrine: configuration, not what he has seen
+  n: 1 // how many units there are
+};
+var ALLOWED_F = { x: 1, z: 1, safeX: 1, safeZ: 1 }; // his own squads' places (a fallback when no sitrep) and his HQ
+var ALLOWED_I = { alive: 1, kind: 1, parent: 1, role: 1, side: 1 }; // his own list of units
+
+/* The source of the force tactics of a checkout, scanned for what it reads of the runtime. */
+function staticScan(root, source) {
+  var text =
+    source != null
+      ? source
+      : fs.readFileSync(path.join(root, 'braid', 'tactics', 'force', 'tactics.js'), 'utf8');
+  var code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, ''); // no comments
+  var bad = [],
+    reads = {};
+  var note = (key, ok) => {
+    reads[key] = (reads[key] || 0) + 1;
+    if (!ok && bad.indexOf(key) < 0) bad.push(key);
+  };
+  // 'var f = rt.f' and 'I = rt.i': the aliases are scanned as rt.f and rt.i themselves.
+  var alias = {},
+    am,
+    are = /\b(\w+)\s*=\s*rt\.(f|i)\s*[,;]/g;
+  while ((am = are.exec(code))) alias[am[1]] = am[2];
+  var re = /\brt\.(f|i)\.(\w+)|\brt\.(f|i)\b(?!\.)|\brt\.(\w+)/g,
+    m;
+  while ((m = re.exec(code))) {
+    if (m[1]) note('rt.' + m[1] + '.' + m[2], (m[1] === 'f' ? ALLOWED_F : ALLOWED_I)[m[2]]);
+    else if (m[3]) {
+      if (
+        !new RegExp('=\\s*rt\\.' + m[3] + '\\s*[,;]').test(
+          code.slice(Math.max(0, m.index - 40), m.index + m[0].length + 2)
+        )
+      )
+        note('rt.' + m[3] + ' (passed on)', false);
+    } else note('rt.' + m[4], ALLOWED_RT[m[4]]);
+  }
+  Object.keys(alias).forEach(function (name) {
+    var fre = new RegExp('\\b' + name + '\\.(\\w+)', 'g'),
+      fm;
+    while ((fm = fre.exec(code)))
+      note('rt.' + alias[name] + '.' + fm[1], (alias[name] === 'f' ? ALLOWED_F : ALLOWED_I)[fm[1]]);
+  });
+  // The only thing it may load is the core of the tactics: no path to the world or the terrain.
+  var rq = /\brequire\(\s*['"]([^'"]+)['"]/g,
+    rm;
+  while ((rm = rq.exec(code)))
+    if (rm[1] !== '../core/tactics.js' && bad.indexOf('require ' + rm[1]) < 0) bad.push('require ' + rm[1]);
+  // Anything of the battle itself: bodies, the terrain, the world's own state.
+  ['bodies', 'terrain', 'battle', 'World', 'b.bodies'].forEach(function (w) {
+    if (new RegExp('(?<!rt\\.)\\b' + w.replace('.', '\\.') + '\\b').test(code) && bad.indexOf(w) < 0)
+      bad.push(w);
+  });
+  return { reads: reads, violations: bad };
+}
+
+/* Soldier actions that are an attack: a man closing on the enemy (not covering, holding, falling back, treating or dragging). */
+var isAttacking = act => act === 'advance' || act === 'bound' || act === 'clear';
+
+/* The observers handed to M.record: they only read. */
+function observer(root) {
+  var events = [];
+  return {
+    root: root,
+    prepare: function (b, trace) {
+      var rt = b.rt;
+      trace.events = events;
+      trace.termKeys = [];
+      var orig = rt.trace;
+      rt.trace = function (i, action) {
+        var r = orig.apply(this, arguments);
+        if (rt.i.kind[i] === 2 && action !== 'idle') {
+          var reps = rt.reports[i] || {},
+            ages = {};
+          for (var k in reps) if (reps[k]) ages[k] = +(rt.t - reps[k].t).toFixed(1);
+          events.push({
+            t: +rt.t.toFixed(1),
+            side: rt.i.side[i],
+            action: action,
+            why: arguments[2] || null,
+            ages: ages
+          });
+        }
+        return r;
+      };
+    },
+    sample: function (b, smp) {
+      var rt = b.rt,
+        f = [];
+      for (var i = 0; i < rt.n; i++) {
+        if (rt.i.kind[i] !== 2) continue;
+        var reps = rt.reports[i] || {},
+          out = {},
+          act = {};
+        for (var k in reps) {
+          var r = reps[k];
+          if (!r) continue;
+          out[k] = [
+            +(rt.t - r.t).toFixed(1),
+            +(r.strength || 0).toFixed(2),
+            +(r.stress || 0).toFixed(2),
+            +r.x.toFixed(1),
+            +r.z.toFixed(1),
+            r.contact
+              ? [+r.contact.x.toFixed(1), +r.contact.z.toFixed(1), +(r.contact.conf || 0).toFixed(2)]
+              : null,
+            r.objective || null,
+            r.culminated ? [r.culminated.obj, +r.culminated.t.toFixed(1)] : null
+          ];
+        }
+        for (var j = 0; j < rt.n; j++)
+          if (rt.i.kind[j] === 1 && rt.i.side[j] === rt.i.side[i]) act[rt.ext[j]] = rt.actionName[j];
+        var br = b.tactics.brief ? b.tactics.brief(rt, i) : null;
+        if (br && br.considered)
+          br.considered.forEach(function (o) {
+            (o.terms || []).forEach(function (t) {
+              Object.keys(t).forEach(function (key) {
+                if (b.__terms == null) b.__terms = {};
+                b.__terms[key] = 1;
+              });
+            });
+          });
+        f.push({
+          side: rt.i.side[i],
+          reps: out,
+          act: act,
+          safe: [rt.f.safeX[i], rt.f.safeZ[i]],
+          axes: br && br.axes ? JSON.parse(JSON.stringify(br.axes)) : null,
+          reserveOut: br ? br.reserveOut : null,
+          reserveWhy: br && br.reserveWhy ? br.reserveWhy.why : null
+        });
+      }
+      // What each squad's men are doing (soldier actions, cover, rounds left), for the defensive-posture guard.
+      var posture = {};
+      b.order.forEach(function (id) {
+        var m = b.bodies[id];
+        if (!m.alive || m.downed) return;
+        var q = posture[m.squad] || (posture[m.squad] = [0, 0, 0, 0]); // men up, attacking, sheltered, ammo
+        var act = rt.actionName[m.idx],
+          cs = rt.coverState && rt.coverState[m.idx];
+        q[0]++;
+        if (isAttacking(act)) q[1]++;
+        if (cs && cs.sheltered && rt.t - cs.t < 2) q[2]++;
+        q[3] += m.ammo || 0;
+      });
+      var truth = {};
+      b.objectives.forEach(function (o) {
+        var n = [0, 0];
+        b.order.forEach(function (id) {
+          var m = b.bodies[id];
+          if (m.alive && !m.downed && dist(m.x, m.z, o.x, o.z) <= o.r + 40) n[m.side]++;
+        });
+        truth[o.id] = n;
+      });
+      smp.px = { f: f, truth: truth, posture: posture };
+    },
+    finish: function (b, trace) {
+      trace.termKeys = Object.keys(b.__terms || {});
+      var s = b.summary(),
+        m = b.metrics();
+      trace.rates = m.rates;
+      trace.reinforce = s.reinforce
+        ? { log: s.reinforce.log.filter(e => e.squad), pool: s.reinforce.pool }
+        : null;
+    }
+  };
+}
+
+function record(opts, seconds, root) {
+  return M.record(opts, seconds, null, observer(root));
+}
+
+/* ---------- reading a trace ---------- */
+
+var ordersAt = (smp, side) => {
+  var out = {};
+  (smp.gens || []).forEach(function (g) {
+    if (g && g.side === side)
+      g.orders.forEach(function (o) {
+        out[o[0]] = { role: o[1], obj: o[2], posture: o[3] };
+      });
+  });
+  return out;
+};
+var fAt = (smp, side) => ((smp.px && smp.px.f) || []).filter(x => x.side === side)[0] || null;
+var objOf = (trace, id) => trace.objectives.filter(o => o.id === id)[0];
+function sampleIndex(trace, t) {
+  var k = -1;
+  for (var i = 0; i < trace.samples.length && trace.samples[i].t <= t + 1e-6; i++) k = i;
+  return k;
+}
+var squadMenUp = (smp, trace, sq) =>
+  Object.keys(smp.men).filter(id => trace.roster[id] && trace.roster[id][0] === sq && smp.men[id][2] === 2)
+    .length;
+var squadContact = (smp, trace, sq) =>
+  Object.keys(smp.men).some(
+    id => trace.roster[id] && trace.roster[id][0] === sq && smp.men[id][2] === 2 && smp.men[id][3]
+  );
+
+/* ---------- P1: know ---------- */
+
+var AGE_EDGES = [5, 10, 15, 30]; // buckets: <=5, <=10, <=15, <=30, over 30
+function know(trace) {
+  var h = [0, 0, 0, 0, 0],
+    none = 0;
+  trace.samples.forEach(function (smp) {
+    [0, 1].forEach(function (side) {
+      var f = fAt(smp, side);
+      if (!f) return;
+      var ord = ordersAt(smp, side);
+      Object.keys(ord).forEach(function (sq) {
+        var r = f.reps[sq];
+        if (!r) {
+          none++;
+          return;
+        }
+        var b = AGE_EDGES.findIndex(e => r[0] <= e);
+        h[b < 0 ? 4 : b]++;
+      });
+    });
+  });
+  // Decisions: an event that names an axis (or the whole force) and the report ages of the squads it rests on.
+  var decisions = 0,
+    blind = 0;
+  (trace.events || []).forEach(function (ev) {
+    var named = decisionAxis(ev);
+    if (named === false) return;
+    decisions++;
+    var k = sampleIndex(trace, ev.t),
+      ord = k >= 0 ? ordersAt(trace.samples[k], ev.side) : {};
+    var on = /^squad:/.test(named || '')
+      ? [named.slice(6)].filter(sq => ev.ages[sq] != null)
+      : Object.keys(ev.ages).filter(sq => !named || (ord[sq] && ord[sq].obj === named));
+    var pool = on.length ? on : /^squad:/.test(named || '') ? [] : Object.keys(ev.ages);
+    var freshest = pool.length
+      ? Math.min.apply(
+          null,
+          pool.map(sq => ev.ages[sq])
+        )
+      : Infinity;
+    if (freshest > 30) blind++;
+  });
+  // Assignment epochs: an axis the ledger says it judged squads on (its 'squads') cannot have more squads judged than have been
+  // ordered there for most of its 50 s window (a squad sent there a moment ago was judged on reports of its last mission).
+  var epochChecks = 0,
+    earlyJudged = 0;
+  trace.samples.forEach(function (smp, k) {
+    [0, 1].forEach(function (side) {
+      var f = fAt(smp, side);
+      if (!f || !f.axes) return;
+      var ord = ordersAt(smp, side);
+      Object.keys(f.axes).forEach(function (obj) {
+        var a = f.axes[obj];
+        if (!a || !a.squads) return;
+        // judged squads: each was ordered to this axis, without a break, from 45 s to 15 s before now (the ledger counts a squad
+        // until 15 s after its last report, so one that left or died a moment ago is still judged; one sent 20 s ago is not
+        // yet a squad of this axis). The orders are those of every sample in that span, the squad's own (living or not).
+        var seen = {};
+        for (var q = k; q >= 0 && smp.t - trace.samples[q].t <= 45 + 1e-6; q--) {
+          var back = smp.t - trace.samples[q].t,
+            oq = ordersAt(trace.samples[q], side);
+          if (back < 15 - 1e-6) continue;
+          Object.keys(oq).forEach(sq => {
+            if (oq[sq].obj === obj) seen[sq] = (seen[sq] || 0) + 1;
+          });
+          if (back > 15 - 1e-6) seen.__n = (seen.__n || 0) + 1;
+        }
+        var spans = seen.__n || 0;
+        var steady =
+          smp.t < 45 ? 0 : Object.keys(seen).filter(sq => sq !== '__n' && seen[sq] === spans).length;
+        epochChecks++;
+        if (a.squads > steady) earlyJudged++;
+      });
+    });
+  });
+  return {
+    ageHist: h,
+    ageNone: none,
+    decisions: decisions,
+    blindDecisions: blind,
+    epochChecks: epochChecks,
+    earlyJudged: earlyJudged
+  };
+}
+/* The axis a decision event cites ('' for a whole-force decision), or false when the event is no decision of the ledger's kind. */
+function decisionAxis(ev) {
+  var m;
+  if (ev.action === 'axis' && (m = /^culminated at (\w+)/.exec(ev.why || ''))) return m[1];
+  if (ev.action === 'axis' && (m = /^weight from \w+ to (\w+)/.exec(ev.why || ''))) return m[1];
+  if (ev.action === 'distress' && (m = /^(?:pull back|relief of|hold) ([\w-]+)/.exec(ev.why || '')))
+    return 'squad:' + m[1];
+  if (ev.action === 'reserve' && (m = /^plug: relief of ([\w-]+)/.exec(ev.why || ''))) return 'squad:' + m[1];
+  if (
+    ev.action === 'reserve' &&
+    (m = /(?:exploit: main effort gaining at|plug: enemy at|enemy at) (\w+)/.exec(ev.why || ''))
+  )
+    return m[1];
+  return false;
+}
+
+/* ---------- P2: avoid strength ---------- */
+
+function strength(trace) {
+  var commits = 0,
+    attacksStrength = 0;
+  [0, 1].forEach(function (side) {
+    var prev = null;
+    trace.samples.forEach(function (smp, k) {
+      var g = (smp.gens || []).filter(x => x && x.side === side)[0];
+      if (!g || !g.focus) return;
+      var changed = prev !== g.focus;
+      prev = g.focus;
+      if (!changed || !smp.px) return;
+      var mine = side === 0 ? 'us' : 'ge';
+      var ord = ordersAt(smp, side);
+      var main = Object.keys(ord).filter(sq => ord[sq].role === 'main effort');
+      var ms = main
+        .map(sq =>
+          Object.keys(smp.men)
+            .filter(id => trace.roster[id][0] === sq && smp.men[id][2] === 2)
+            .map(id => smp.men[id])
+        )
+        .reduce((a, b) => a.concat(b), []);
+      if (!ms.length) return;
+      var cx = ms.reduce((a, m) => a + m[0], 0) / ms.length,
+        cz = ms.reduce((a, m) => a + m[1], 0) / ms.length;
+      var chosen = objOf(trace, g.focus);
+      if (!chosen || smp.owners[g.focus] === mine) return;
+      var enemy = id => smp.px.truth[id][side === 0 ? 1 : 0];
+      var dChosen = dist(cx, cz, chosen.x, chosen.z);
+      var alts = trace.objectives.filter(
+        o => o.id !== g.focus && smp.owners[o.id] !== mine && dist(cx, cz, o.x, o.z) <= 1.5 * dChosen
+      );
+      if (!alts.length) return;
+      commits++;
+      var weakest = Math.min.apply(
+        null,
+        alts.map(o => enemy(o.id))
+      );
+      if (enemy(g.focus) >= 2 * weakest && enemy(g.focus) - weakest >= 4) attacksStrength++;
+    });
+  });
+  return { commits: commits, attacksStrength: attacksStrength };
+}
+
+/* ---------- P3: concentration ---------- */
+
+var squadMen = (smp, trace, sq) =>
+  Object.keys(smp.men)
+    .filter(id => trace.roster[id] && trace.roster[id][0] === sq && smp.men[id][2] === 2)
+    .map(id => smp.men[id]);
+var cent = ms => [ms.reduce((a, m) => a + m[0], 0) / ms.length, ms.reduce((a, m) => a + m[1], 0) / ms.length];
+
+function newOrders(trace, side) {
+  // [t, squad, obj, role, posture, wasOrderedBefore] for each squad whose order changed from one sample to the next.
+  var out = [];
+  for (var k = 1; k < trace.samples.length; k++) {
+    var a = ordersAt(trace.samples[k - 1], side),
+      b = ordersAt(trace.samples[k], side);
+    Object.keys(b).forEach(function (sq) {
+      var x = a[sq],
+        y = b[sq];
+      if (!x || x.obj !== y.obj || x.posture !== y.posture || x.role !== y.role)
+        out.push({
+          t: trace.samples[k].t,
+          sq: sq,
+          obj: y.obj,
+          role: y.role,
+          posture: y.posture,
+          before: x || null
+        });
+    });
+  }
+  return out;
+}
+
+function concentration(trace, wins) {
+  var mainSplit = 0,
+    mainSamples = 0,
+    concN = 0,
+    concSum = 0;
+  trace.samples.forEach(function (smp) {
+    [0, 1].forEach(function (side) {
+      var ord = ordersAt(smp, side);
+      var main = {},
+        axis = {},
+        assaulting = 0;
+      Object.keys(ord).forEach(function (sq) {
+        var o = ord[sq];
+        if (o.posture !== 'assault' || !o.obj) return;
+        assaulting++;
+        axis[o.obj] = (axis[o.obj] || 0) + 1;
+        if (o.role === 'main effort') main[o.obj] = 1;
+      });
+      if (Object.keys(main).length) {
+        mainSamples++;
+        if (Object.keys(main).length > 1) mainSplit++;
+      }
+      if (assaulting) {
+        concN++;
+        concSum += Math.max.apply(null, Object.values(axis)) / assaulting;
+      }
+    });
+  });
+  // The state of an axis at a time: the last window that ended by then.
+  var badAt = (side, obj, t) => {
+    var w = wins.filter(x => x.side === side && x.obj === obj && x.t0 + 30 <= t + 1e-6);
+    w = w[w.length - 1];
+    return !!w && (w.status === 'stalled' || w.status === 'bleeding') && t - (w.t0 + 30) < 30 + 1e-6;
+  };
+  var culmEvents = {};
+  (trace.events || []).forEach(function (ev) {
+    var m = ev.action === 'axis' && /^culminated at (\w+)/.exec(ev.why || '');
+    if (m) (culmEvents[ev.side + ':' + m[1]] = culmEvents[ev.side + ':' + m[1]] || []).push(ev.t);
+  });
+  var badAdds = 0,
+    trickle = 0,
+    alloc = 0,
+    reinforce = 0;
+  [0, 1].forEach(function (side) {
+    var lastAdd = {};
+    var smp0 = trace.samples[0];
+    newOrders(trace, side).forEach(function (n) {
+      if (n.posture !== 'assault' || !n.obj) return;
+      // an addition to an axis that was bad before it: stalled or bleeding in the window that just ended, or marked culminated by the
+      // ledger (a trace) before the sample that saw the order, still held (150 s)
+      var bad =
+        badAt(side, n.obj, n.t) ||
+        (culmEvents[side + ':' + n.obj] || []).some(
+          te => te <= n.t - SAMPLE + 1e-6 && n.t - SAMPLE - te < 150
+        );
+      if (bad) {
+        badAdds++;
+        if (lastAdd[n.obj] != null && n.t - lastAdd[n.obj] <= 90) trickle++;
+        lastAdd[n.obj] = n.t;
+      }
+    });
+    // Sol's R/A: the allocation decisions made while the main effort was bad (the 30 s after a bad main-effort window), and
+    // those that add a squad to that same effort. Each order change counts once.
+    var mains = wins.filter(
+      w => w.side === side && w.main && (w.status === 'stalled' || w.status === 'bleeding')
+    );
+    var changes = newOrders(trace, side);
+    changes.forEach(function (n) {
+      var w = mains.filter(x => x.t0 + 30 < n.t + 1e-6 && n.t <= x.t0 + 60 + 1e-6)[0];
+      if (!w || (n.before && n.before.role === 'reserve')) return; // a reserve released is audited apart (Sol)
+      alloc++;
+      if (n.posture === 'assault' && n.obj === w.obj && (!n.before || n.before.obj !== w.obj)) reinforce++;
+    });
+  });
+  // Distress answers (distressRelief; #1131's trace): 'pull back D: kind, a route out', 'hold D in place: ...',
+  // 'relief of D by H: kind, C 1.8, arrive 40 s, collapse 47 s[, stalled axis]'.
+  var pullBacks = 0,
+    holds = 0,
+    reliefs = 0,
+    reliefBad = 0,
+    reliefArrived = 0,
+    arriveClaimed = [],
+    arriveActual = [];
+  (trace.events || []).forEach(function (ev) {
+    if (ev.action !== 'distress') return;
+    var why = ev.why || '',
+      m;
+    if (/^pull back /.test(why)) pullBacks++;
+    else if (/^hold \S+ in place/.test(why)) holds++;
+    else if (
+      (m =
+        /^relief of ([\w-]+) by ([\w-]+): [^,]+, C ([0-9.]+), arrive (\d+) s, collapse (\d+) s(, stalled axis)?/.exec(
+          why
+        ))
+    ) {
+      reliefs++;
+      var k = sampleIndex(trace, ev.t),
+        smp = trace.samples[Math.max(0, k)],
+        ord = ordersAt(smp, ev.side),
+        axes = (fAt(smp, ev.side) || {}).axes || {},
+        obj = ord[m[1]] && ord[m[1]].obj;
+      var bad = !!m[6] || !!(obj && axes[obj] && axes[obj].culminated);
+      if (bad && +m[3] < 2.0) reliefBad++;
+      // arrived: the relieving squad's men within 40 m of the distressed squad's, before it was destroyed (one man or none up)
+      var arrived = false,
+        arrivedAt = null;
+      for (var q = k; q < trace.samples.length && !arrived; q++) {
+        var sq = trace.samples[q];
+        var D = squadMen(sq, trace, m[1]),
+          H = squadMen(sq, trace, m[2]);
+        if (D.length <= 1) break;
+        if (H.length && dist(cent(D)[0], cent(D)[1], cent(H)[0], cent(H)[1]) <= 40) {
+          arrived = true;
+          arrivedAt = sq.t - ev.t;
+        }
+      }
+      if (arrived) {
+        reliefArrived++;
+        arriveClaimed.push(+m[4]);
+        arriveActual.push(+arrivedAt.toFixed(1));
+      }
+    }
+  });
+  return {
+    mainSplit: mainSplit,
+    mainSamples: mainSamples,
+    concN: concN,
+    concSum: +concSum.toFixed(3),
+    badAdds: badAdds,
+    trickle: trickle,
+    alloc: alloc,
+    reinforce: reinforce,
+    pullBacks: pullBacks,
+    holds: holds,
+    reliefs: reliefs,
+    reliefArrived: reliefArrived,
+    arriveClaimed: arriveClaimed,
+    arriveActual: arriveActual,
+    reliefIntoBad: reliefBad
+  };
+}
+
+/* ---------- P4: speed and timing ---------- */
+
+var LEGAL_RELEASE = /^(exploit: main effort gaining at \w+|plug: enemy at \w+)/;
+function timing(trace, longs) {
+  // First time the general marked each axis culminated: the ledger's trace, or a squad's own report.
+  var marks = {};
+  (trace.events || []).forEach(function (ev) {
+    var m = ev.action === 'axis' && /^culminated at (\w+)/.exec(ev.why || '');
+    if (m) (marks[ev.side + ':' + m[1]] = marks[ev.side + ':' + m[1]] || []).push(ev.t);
+  });
+  trace.samples.forEach(function (smp) {
+    [0, 1].forEach(function (side) {
+      var f = fAt(smp, side);
+      if (f)
+        Object.keys(f.reps).forEach(function (sq) {
+          var c = f.reps[sq][7];
+          if (c) (marks[side + ':' + c[0]] = marks[side + ':' + c[0]] || []).push(c[1]);
+        });
+    });
+  });
+  var lat = [],
+    unmarked = 0;
+  longs.forEach(function (l) {
+    var side = +l.axis.split(':')[0],
+      obj = l.axis.split(':')[1];
+    var ts = (marks[side + ':' + obj] || [])
+      .filter(t => t >= l.t0 - 1e-6 && t <= l.t0 + 30 * l.windows + 60)
+      .sort((a, b) => a - b);
+    if (ts.length) lat.push(+(ts[0] - l.t0).toFixed(1));
+    else unmarked++;
+  });
+  var rel = {
+    n: 0,
+    legal: 0,
+    illegal: 0,
+    unnamedPlug: 0,
+    backstop: 0,
+    heldUp: 0,
+    below60: 0,
+    counter: 0,
+    other: 0
+  };
+  (trace.events || []).forEach(function (ev) {
+    if (ev.action !== 'reserve') return;
+    rel.n++;
+    var why = ev.why || '';
+    if (LEGAL_RELEASE.test(why)) rel.legal++;
+    else {
+      rel.illegal++;
+      if (/^enemy at \w+$/.test(why)) rel.unnamedPlug++;
+      else if (/^at 4 min/.test(why)) rel.backstop++;
+      else if (/held up/.test(why)) rel.heldUp++;
+      else if (/below 60%/.test(why)) rel.below60++;
+      else if (/^counterattack/.test(why)) rel.counter++;
+      else rel.other++;
+    }
+  });
+  // Reversals A -> B -> A of the main effort inside 90 s, and whether the trace explains the second move.
+  var reversals = 0,
+    untraced = 0,
+    dwell = 0;
+  [0, 1].forEach(function (side) {
+    var seq = [];
+    trace.samples.forEach(function (smp) {
+      var g = (smp.gens || []).filter(x => x && x.side === side)[0];
+      if (g && g.focus && (!seq.length || seq[seq.length - 1].f !== g.focus))
+        seq.push({ t: smp.t, f: g.focus });
+    });
+    for (var i = 2; i < seq.length; i++)
+      if (seq[i].f === seq[i - 2].f && seq[i].t - seq[i - 2].t <= 90) {
+        reversals++;
+        var near = (trace.events || []).filter(
+          e =>
+            e.side === side &&
+            (e.action === 'plan' || e.action === 'axis') &&
+            e.t >= seq[i].t - SAMPLE - 1e-6 &&
+            e.t <= seq[i].t + 1e-6
+        );
+        if (!near.length) untraced++;
+      }
+    // two ledger breaks (weight from ..) inside the dwell
+    var shifts = (trace.events || []).filter(
+      e =>
+        e.side === side && e.action === 'axis' && /^weight from \w+ to \w+: axis culminated/.test(e.why || '')
+    );
+    for (var s = 1; s < shifts.length; s++) if (shifts[s].t - shifts[s - 1].t < 60) dwell++;
+  });
+  return {
+    stallsLong: longs.length,
+    latencies: lat,
+    unmarked: unmarked,
+    release: rel,
+    reversals: reversals,
+    untracedReversals: untraced,
+    dwellBreaks: dwell
+  };
+}
+
+/* ---------- P5: preserve ---------- */
+
+function preserve(trace, wins) {
+  // Sol's E, D and L (8052741767): episodes of one side's assault on one objective (a run of consecutive windows).
+  var byAxis = {};
+  wins.forEach(w => (byAxis[w.side + ':' + w.obj] = byAxis[w.side + ':' + w.obj] || []).push(w));
+  var episodes = 0,
+    badWin = 0,
+    allWin = 0,
+    longEp = 0,
+    lostLong = 0,
+    manMin = 0,
+    longMin = 0;
+  Object.keys(byAxis).forEach(function (k) {
+    var run = [],
+      bad = w => w.status === 'stalled' || w.status === 'bleeding',
+      prev = null;
+    var flush = function () {
+      if (run.length >= M.LONG_WINDOWS) {
+        longEp++;
+        longMin += run.length * 0.5;
+        run.forEach(function (w) {
+          lostLong += w.lost;
+          manMin += (w.men * 30) / 60;
+        });
+      }
+      run = [];
+    };
+    byAxis[k].forEach(function (w) {
+      if (!prev || prev.t0 + 30 !== w.t0) episodes++;
+      allWin++;
+      if (bad(w)) {
+        badWin++;
+        run.push(w);
+      } else flush();
+      prev = w;
+    });
+    flush();
+  });
+  return {
+    episodes: episodes,
+    longEpisodes: longEp,
+    axisWindows: allWin,
+    badWindows: badWin,
+    lostLong: lostLong,
+    manMinLong: +manMin.toFixed(1),
+    longMin: longMin,
+    battleMin: (2 * (trace.end ? trace.end.time : trace.seconds)) / 60
+  };
+}
+
+/* Opus's distress census (#905 8053488148), reproduced from its text. A squad is in distress when its general's beliefs show it in
+   contact and it is pinned, overrun or surrounded; it has a route out when the line to the force's safe point leads away from its
+   contact and, past its first 30 m, passes no reported contact within 40 m. */
+var STEP30 = 30 / SAMPLE;
+function distressEpisodes(trace) {
+  var eps = [];
+  [0, 1].forEach(function (side) {
+    var open = {};
+    trace.samples.forEach(function (smp, k) {
+      var f = fAt(smp, side);
+      if (!f) return;
+      var ord = ordersAt(smp, side);
+      var fresh = Object.keys(f.reps).filter(sq => f.reps[sq][0] <= 30);
+      var contacts = fresh.map(sq => f.reps[sq][5]).filter(Boolean);
+      var past = k >= STEP30 ? fAt(trace.samples[k - STEP30], side) : null;
+      fresh.forEach(function (sq) {
+        var r = f.reps[sq],
+          c = r[5];
+        if (!c || r[0] > 20) return;
+        var o0 = past && past.reps[sq],
+          o = ord[sq];
+        var type = null;
+        var ob = o && o.obj ? objOf(trace, o.obj) : null;
+        var moved = o0 ? dist(r[3], r[4], o0[3], o0[4]) : null;
+        var pinned = !!(
+          o &&
+          o.posture === 'assault' &&
+          ob &&
+          dist(r[3], r[4], ob.x, ob.z) > ob.r + 10 &&
+          moved != null &&
+          moved < 5 &&
+          r[2] >= 0.4
+        );
+        var overrun = dist(r[3], r[4], c[0], c[1]) <= 30 && r[1] <= 0.6 && o0 && o0[1] - r[1] >= 0.15;
+        // contacts its side reported within 60 m, merged inside 15 m, and the arc they span
+        var near = [];
+        contacts.forEach(function (q) {
+          if (dist(q[0], q[1], r[3], r[4]) > 60) return;
+          if (!near.some(p => dist(p[0], p[1], q[0], q[1]) < 15)) near.push(q);
+        });
+        var surrounded = false;
+        if (near.length >= 3) {
+          var b = near.map(q => Math.atan2(q[1] - r[4], q[0] - r[3])).sort((x, y) => x - y);
+          var gap = 0;
+          for (var i = 0; i < b.length; i++)
+            gap = Math.max(gap, i === b.length - 1 ? b[0] + 2 * Math.PI - b[i] : b[i + 1] - b[i]);
+          surrounded = ((2 * Math.PI - gap) * 180) / Math.PI >= 210;
+        }
+        type = overrun ? 'overrun' : surrounded ? 'surrounded' : pinned ? 'pinned' : null;
+        var key = sq;
+        if (!type) return;
+        var ep = open[key];
+        if (ep && smp.t - ep.last <= 60) {
+          ep.last = smp.t;
+          return;
+        }
+        // route out
+        var sx = f.safe[0],
+          sz = f.safe[1];
+        var toS = Math.atan2(sz - r[4], sx - r[3]),
+          toC = Math.atan2(c[1] - r[4], c[0] - r[3]);
+        var ang = Math.abs(((toS - toC + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+        var away = (ang * 180) / Math.PI > 90;
+        var clear = true,
+          len = dist(r[3], r[4], sx, sz);
+        for (var d = 30; d < len && clear; d += 5) {
+          var px = r[3] + ((sx - r[3]) * d) / len,
+            pz = r[4] + ((sz - r[4]) * d) / len;
+          if (contacts.some(q => dist(q[0], q[1], px, pz) < 40)) clear = false;
+        }
+        ep = {
+          side: side,
+          sq: sq,
+          t0: smp.t,
+          last: smp.t,
+          type: type,
+          route: away && clear,
+          k: k,
+          c: c,
+          pos: [r[3], r[4]]
+        };
+        open[key] = ep;
+        eps.push(ep);
+      });
+    });
+  });
+  return eps;
+}
+
+function distress(trace) {
+  var eps = distressEpisodes(trace);
+  var out = {
+    episodes: 0,
+    nothing: 0,
+    reinforced: 0,
+    relieved: 0,
+    withdraw: 0,
+    lost90: 0,
+    seen90: 0,
+    by: {}
+  };
+  var tally = (k, o) =>
+    (out.by[k] = out.by[k] || {
+      n: 0,
+      nothing: 0,
+      destroyed: 0,
+      halved: 0,
+      contact: 0,
+      recovered: 0,
+      lost: 0,
+      seen: 0
+    });
+  eps.forEach(function (ep) {
+    var smp = trace.samples[ep.k],
+      after = trace.samples[ep.k + STEP30],
+      end = trace.samples[ep.k + 90 / SAMPLE];
+    var cell = tally(ep.type + (ep.route ? ', route out' : ', no route'));
+    out.episodes++;
+    cell.n++;
+    // the general's answer in the next 30 s
+    var resp = 'nothing';
+    if (after) {
+      var b = ordersAt(smp, ep.side),
+        a = ordersAt(after, ep.side),
+        mine = b[ep.sq],
+        now = a[ep.sq];
+      var toC = Math.atan2(ep.c[1] - ep.pos[1], ep.c[0] - ep.pos[0]);
+      var movedAway = false;
+      if (mine && now && (now.obj !== mine.obj || now.posture !== mine.posture || now.role !== mine.role)) {
+        var tgt = now.obj ? objOf(trace, now.obj) : null,
+          fa = fAt(after, ep.side);
+        var tx = tgt ? tgt.x : fa ? fa.safe[0] : ep.pos[0],
+          tz = tgt ? tgt.z : fa ? fa.safe[1] : ep.pos[1];
+        var ang = Math.abs(
+          ((Math.atan2(tz - ep.pos[1], tx - ep.pos[0]) - toC + 3 * Math.PI) % (2 * Math.PI)) - Math.PI
+        );
+        movedAway = (ang * 180) / Math.PI > 90;
+      }
+      var added =
+        mine && mine.obj
+          ? Object.keys(a).some(
+              s =>
+                s !== ep.sq &&
+                a[s].obj === mine.obj &&
+                a[s].posture === 'assault' &&
+                !(b[s] && b[s].obj === mine.obj)
+            )
+          : false;
+      var wd = trace.samples.slice(ep.k + 1, ep.k + STEP30 + 1).some(s => {
+        var fx = fAt(s, ep.side);
+        return fx && (fx.act[ep.sq] === 'withdraw' || fx.act[ep.sq] === 'disengage');
+      });
+      resp = movedAway ? 'relieved' : added ? 'reinforced' : wd ? 'withdraw' : 'nothing';
+    }
+    if (resp === 'nothing') {
+      out.nothing++;
+      cell.nothing++;
+    } else out[resp]++;
+    // what happens to it
+    if (end) {
+      var n0 = squadMenUp(smp, trace, ep.sq),
+        n1 = squadMenUp(end, trace, ep.sq);
+      var inC = squadContact(end, trace, ep.sq);
+      out.seen90++;
+      cell.seen++;
+      var lost = Math.max(0, n0 - n1);
+      out.lost90 += lost;
+      cell.lost += lost;
+      if (n1 <= 1) cell.destroyed++;
+      else if (n1 <= n0 / 2) cell.halved++;
+      else if (inC) cell.contact++;
+      else cell.recovered++;
+    }
+  });
+  return out;
+}
+
+/* Ivan's distress doctrine (8055789521): a distressed squad goes defensive: avoids the enemy, moves between cover, observes rather
+   than engages, preserves itself while reporting. Seen on the squad, in the 60 s after its distress begins (not on what the general
+   ordered): the share of its man-time attacking, the share sheltered, rounds fired a man-minute, whether it closed on its contact,
+   and whether it kept reporting (its report no older than 15 s). */
+function posture(trace) {
+  var n = 0,
+    manT = 0,
+    atk = 0,
+    sheltered = 0,
+    rounds = 0,
+    manMin = 0,
+    closed = 0,
+    reportable = 0,
+    reportOk = 0,
+    closeSum = 0;
+  distressEpisodes(trace).forEach(function (ep) {
+    var k0 = ep.k,
+      k1 = Math.min(trace.samples.length - 1, ep.k + 60 / SAMPLE);
+    if (k1 - k0 < 60 / SAMPLE) return; // the battle ended inside the 60 s: not observable
+    n++;
+    var ammo0 = null,
+      ammo1 = null;
+    for (var q = k0; q <= k1; q++) {
+      var smp = trace.samples[q],
+        p = smp.px && smp.px.posture && smp.px.posture[ep.sq];
+      var f = fAt(smp, ep.side);
+      if (p) {
+        manT += p[0];
+        atk += p[1];
+        sheltered += p[2];
+        if (ammo0 == null) ammo0 = p[3];
+        ammo1 = p[3];
+        manMin += (p[0] * SAMPLE) / 60;
+      }
+      if (f) {
+        reportable++;
+        if (f.reps[ep.sq] && f.reps[ep.sq][0] <= 15) reportOk++;
+      }
+    }
+    if (ammo0 != null) rounds += Math.max(0, ammo0 - ammo1);
+    // closing on its contact: its men's centre against the contact point reported when the distress began
+    var a = trace.samples[k0],
+      z = trace.samples[k1];
+    var A0 = squadMen(a, trace, ep.sq),
+      Z0 = squadMen(z, trace, ep.sq);
+    if (A0.length && Z0.length) {
+      var d0 = dist(cent(A0)[0], cent(A0)[1], ep.c[0], ep.c[1]),
+        d1 = dist(cent(Z0)[0], cent(Z0)[1], ep.c[0], ep.c[1]);
+      closeSum += d1 - d0;
+      if (d1 < d0 - 5) closed++;
+    }
+  });
+  return {
+    episodes: n,
+    manSamples: manT,
+    attackSamples: atk,
+    shelteredSamples: sheltered,
+    rounds: rounds,
+    manMin: +manMin.toFixed(2),
+    closed: closed,
+    closeMetres: +closeSum.toFixed(1),
+    reportSamples: reportable,
+    reportFresh: reportOk
+  };
+}
+
+/* How fast men really get anywhere on foot, and how often the general changes a squad's order (Ivan: soldiers keep their autonomy,
+   orders are intent). Speed: each squad's centre over 30 s while it moved 5 m or more, in 0.2 m/s buckets (the last is 3 m/s and
+   over). Churn: changes of objective, posture or role a squad gets, per squad-battle. */
+var SPEED_BINS = 16;
+function mobility(trace) {
+  var h = new Array(SPEED_BINS).fill(0);
+  var squads = {};
+  Object.keys(trace.roster).forEach(id => (squads[trace.roster[id][0]] = trace.roster[id][1]));
+  trace.samples.forEach(function (smp, k) {
+    if (k < STEP30) return;
+    var prev = trace.samples[k - STEP30];
+    Object.keys(squads).forEach(function (sq) {
+      var a = squadMen(prev, trace, sq),
+        b = squadMen(smp, trace, sq);
+      if (!a.length || !b.length) return;
+      var d = dist(cent(a)[0], cent(a)[1], cent(b)[0], cent(b)[1]);
+      if (d < 5) return;
+      h[Math.min(SPEED_BINS - 1, Math.floor(d / 30 / 0.2))]++;
+    });
+  });
+  var changes = 0;
+  [0, 1].forEach(side => (changes += newOrders(trace, side).filter(n => n.before).length)); // a change, not a first order
+  return { speedHist: h, orderChanges: changes, squadBattles: Object.keys(squads).length };
+}
+var speedMedian = h => {
+  var n = h.reduce((a, b) => a + b, 0),
+    c = 0;
+  if (!n) return null;
+  for (var i = 0; i < h.length; i++) {
+    c += h[i];
+    if (c >= n / 2) return +((i + 0.5) * 0.2).toFixed(2);
+  }
+  return null;
+};
+
+/* ---------- P6 .. P8 ---------- */
+
+function terrain(trace) {
+  return {
+    sheltered: trace.rates ? trace.rates.shelteredInContact : null,
+    coverTerm: (trace.termKeys || []).some(k => /cover|terrain|conceal/i.test(k)) ? 1 : 0
+  };
+}
+
+function morale(trace) {
+  var eps = 0,
+    acted = 0,
+    cited = (trace.events || []).filter(e => /stress|morale|panic|cohesion/i.test(e.why || '')).length;
+  [0, 1].forEach(function (side) {
+    var last = {};
+    trace.samples.forEach(function (smp, k) {
+      var f = fAt(smp, side);
+      if (!f) return;
+      Object.keys(f.reps).forEach(function (sq) {
+        var r = f.reps[sq];
+        if (r[0] > 20 || r[2] < 0.8) return;
+        if (last[sq] != null && smp.t - last[sq] <= 60) {
+          last[sq] = smp.t;
+          return;
+        }
+        last[sq] = smp.t;
+        eps++;
+        var after = trace.samples[k + STEP30];
+        if (!after) {
+          eps--;
+          return;
+        }
+        var b = ordersAt(smp, side)[sq],
+          a = ordersAt(after, side)[sq];
+        if (b && a && (b.obj !== a.obj || b.posture !== a.posture || b.role !== a.role)) acted++;
+      });
+    });
+  });
+  return { highStressEpisodes: eps, highStressActed: acted, stressCited: cited };
+}
+
+function logistics(trace) {
+  var arrivals = [],
+    t0 = {};
+  ((trace.reinforce && trace.reinforce.log) || []).forEach(e => (t0[e.squad] = e.t));
+  Object.keys(t0).forEach(function (sq) {
+    var first = null,
+      contact = null;
+    trace.samples.forEach(function (smp) {
+      if (smp.t < t0[sq]) return;
+      [0, 1].forEach(function (side) {
+        var o = ordersAt(smp, side)[sq];
+        if (o && o.posture === 'assault' && first == null) first = smp.t - t0[sq];
+      });
+      if (contact == null && squadContact(smp, trace, sq)) contact = smp.t - t0[sq];
+    });
+    arrivals.push([first, contact]);
+  });
+  var pool = trace.reinforce ? trace.reinforce.pool : null;
+  return {
+    arrivals: arrivals.length,
+    toAssault: arrivals.map(a => a[0]).filter(x => x != null),
+    toContact: arrivals.map(a => a[1]).filter(x => x != null),
+    unassigned: arrivals.filter(a => a[0] == null).length,
+    poolEnd: pool ? pool.us + pool.ge : null
+  };
+}
+
+/* Where the weight went (a ledger shift 'weight from X to Y'): did the destination pay? One result per shift, not per squad or window.
+   Productive: the men ordered to Y in the first sample that saw the order, those on their feet at both ends, got 15 m or more
+   nearer to it within 150 s, or the side took Y in that time. A shift with less than 150 s left is not observable. */
+function shifts(trace) {
+  var out = { shifts: 0, toDefence: 0, observable: 0, productive: 0 };
+  var last = trace.samples[trace.samples.length - 1].t;
+  (trace.events || []).forEach(function (ev) {
+    var m = ev.action === 'axis' && /^weight from \w+ to (\w+):/.exec(ev.why || '');
+    if (!m) return;
+    out.shifts++;
+    var dest = objOf(trace, m[1]);
+    if (!dest) return void out.toDefence++;
+    if (ev.t + 150 > last + 1e-6) return;
+    out.observable++;
+    var k0 = sampleIndex(trace, ev.t) + 1,
+      s0 = trace.samples[k0];
+    if (!s0) return;
+    var ord = ordersAt(s0, ev.side),
+      mine = ev.side === 0 ? 'us' : 'ge';
+    var ids = Object.keys(s0.men).filter(
+      id => ord[trace.roster[id][0]] && ord[trace.roster[id][0]].obj === m[1] && s0.men[id][2] === 2
+    );
+    var best = 0,
+      taken = false;
+    for (var q = k0 + 1; q < trace.samples.length && trace.samples[q].t <= ev.t + 150 + 1e-6; q++) {
+      var sq = trace.samples[q],
+        n = 0,
+        g = 0;
+      ids.forEach(function (id) {
+        if (sq.men[id] && sq.men[id][2] === 2) {
+          n++;
+          g +=
+            dist(s0.men[id][0], s0.men[id][1], dest.x, dest.z) -
+            dist(sq.men[id][0], sq.men[id][1], dest.x, dest.z);
+        }
+      });
+      if (n) best = Math.max(best, g / n);
+      if (sq.owners[m[1]] === mine && s0.owners[m[1]] !== mine) taken = true;
+    }
+    if (best >= 15 || taken) out.productive++;
+  });
+  return out;
+}
+
+/* The runtime keeps the force's plans and ledgers on itself, made when first needed. After reset(seed) none of what the force
+   tactics keeps there may survive (a restart would carry the last battle's ledger into the next). Played 150 s, then reset: a key
+   the force tactics reads or writes that was not on a fresh runtime must be empty; other keys that survive are listed apart. */
+function resetLeaks(root, opts) {
+  var World = require(
+    path.join(root || path.resolve(__dirname, '..', '..', '..', '..'), 'braid', 'world.js')
+  );
+  var o = Object.assign({ seed: 42, duration: 200, scenario: 'countryside', respawn: true }, opts || {});
+  var fresh = Object.keys(World.createBattle(o).rt);
+  var b = World.createBattle(o);
+  while (!b.ended && b.time < 150) b.step();
+  var rt = b.rt;
+  var src = fs.readFileSync(
+    path.join(
+      root || path.resolve(__dirname, '..', '..', '..', '..'),
+      'braid',
+      'tactics',
+      'force',
+      'tactics.js'
+    ),
+    'utf8'
+  );
+  rt.reset(o.seed);
+  return leaksOf(rt, fresh, src);
+}
+/* Keys of a runtime after reset that a fresh one did not have and that are not empty: the ones the force tactics reads are leaks. */
+function leaksOf(rt, freshKeys, src) {
+  var empty = v => v == null || (typeof v === 'object' && Object.keys(v).every(k => empty(v[k])));
+  var leaks = [],
+    other = [];
+  Object.keys(rt)
+    .filter(k => freshKeys.indexOf(k) < 0 && !empty(rt[k]))
+    .forEach(k => (new RegExp('\\brt\\.' + k + '\\b').test(src) ? leaks : other).push(k));
+  return { leaks: leaks, other: other };
+}
+
+/* ---------- one battle, all principles ---------- */
+
+function analyse(trace) {
+  var base = M.analyse(trace),
+    wins = M.windows(trace);
+  return {
+    momentum: base,
+    know: know(trace),
+    strength: strength(trace),
+    conc: concentration(trace, wins),
+    timing: timing(trace, base.longs),
+    shifts: shifts(trace),
+    preserve: preserve(trace, wins),
+    distress: distress(trace),
+    posture: posture(trace),
+    mobility: mobility(trace),
+    terrain: terrain(trace),
+    morale: morale(trace),
+    logistics: logistics(trace),
+    end: trace.end
+  };
+}
+
+var sumObj = (a, b) => {
+  Object.keys(b).forEach(function (k) {
+    if (typeof b[k] === 'number') a[k] = (a[k] || 0) + b[k];
+    else if (k === 'ageHist' || k === 'speedHist')
+      a[k] = b[k].map((v, i) => (a[k] ? a[k][i] : 0) + v); // a histogram adds bucket by bucket
+    else if (Array.isArray(b[k])) a[k] = (a[k] || []).concat(b[k]);
+    else if (b[k] && typeof b[k] === 'object') a[k] = sumObj(a[k] || {}, b[k]);
+  });
+  return a;
+};
+
+function aggregate(results) {
+  var A = {};
+  results.forEach(function (r) {
+    [
+      'know',
+      'strength',
+      'conc',
+      'timing',
+      'shifts',
+      'preserve',
+      'distress',
+      'posture',
+      'mobility',
+      'morale',
+      'logistics'
+    ].forEach(function (k) {
+      A[k] = sumObj(A[k] || {}, r[k]);
+    });
+    A.terrain = A.terrain || { sheltered: [], coverTerm: 0 };
+    if (r.terrain.sheltered != null) A.terrain.sheltered.push(r.terrain.sheltered);
+    A.terrain.coverTerm = Math.max(A.terrain.coverTerm, r.terrain.coverTerm);
+  });
+  A.momentum = M.aggregate(results.map(r => r.momentum));
+  A.battles = results.length;
+  return A;
+}
+
+/* ---------- rules: arm against baseline ---------- */
+
+var PASS = 'PASS',
+  FAIL = 'FAIL',
+  PENDING = 'PENDING';
+var median = a => (a.length ? a.slice().sort((x, y) => x - y)[Math.floor((a.length - 1) / 2)] : null);
+var share = (n, d) => (d ? n / d : null);
+var ageP95 = h => {
+  var n = h.reduce((a, b) => a + b, 0),
+    c = 0;
+  if (!n) return null;
+  for (var i = 0; i < h.length; i++) {
+    c += h[i];
+    if (c >= 0.95 * n) return i < AGE_EDGES.length ? AGE_EDGES[i] : 999;
+  }
+  return 999;
+};
+var mean = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+
+/* ctx: { opts: the arm's createBattle options, scan: its staticScan, params: principles-gate.json's params }.
+   Each rule: { id, principle, name, cls: 'hard'|'advisory', status, detail }. */
+function rules(base, arm, ctx) {
+  var P = ctx.params,
+    R = [];
+  var add = (principle, id, name, cls, status, detail) =>
+    R.push({ principle: principle, id: id, name: name, cls: cls, status: status, detail: detail });
+  var le = (principle, id, name, cls, a, limit, unit, den) => {
+    if (a == null || (den != null && !den))
+      return add(principle, id, name, cls, PENDING, 'no denominator (' + (unit || '') + ')');
+    add(
+      principle,
+      id,
+      name,
+      cls,
+      a <= limit + 1e-9 ? PASS : FAIL,
+      a.toFixed ? +a.toFixed(3) + ' needs <= ' + +limit.toFixed(3) : a + ' needs <= ' + limit
+    );
+  };
+  var flagOn = k => !!(ctx.opts && ctx.opts[k]);
+  var cov = arm.momentum.windows >= P.coverage * base.momentum.windows && arm.momentum.blind === 0;
+
+  // P1
+  add(
+    'P1',
+    'know.coverage',
+    'the census sees the generals: no sample without a brief, windows at least ' + P.coverage + ' x baseline',
+    'hard',
+    cov ? PASS : FAIL,
+    'blind ' + arm.momentum.blind + ', windows ' + arm.momentum.windows + ' of ' + base.momentum.windows
+  );
+  add(
+    'P1',
+    'know.beliefsOnly',
+    'the force tactics reads only beliefs and its own unit list (static)',
+    'hard',
+    ctx.scan.violations.length ? FAIL : PASS,
+    ctx.scan.violations.length
+      ? 'reads ' + ctx.scan.violations.join(', ')
+      : 'rt reads: ' + Object.keys(ctx.scan.reads).length + ' kinds, all allowed'
+  );
+  le(
+    'P1',
+    'know.reportAge',
+    'p95 report age no worse than baseline + ' + P.ageSlack + ' s',
+    'advisory',
+    ageP95(arm.know.ageHist),
+    (ageP95(base.know.ageHist) || 0) + P.ageSlack,
+    's',
+    arm.know.ageHist.reduce((a, b) => a + b, 0)
+  );
+  le(
+    'P1',
+    'know.blind',
+    'decisions made with no fresh report (freshest over 30 s): none',
+    'hard',
+    arm.know.blindDecisions,
+    0,
+    'decisions',
+    arm.know.decisions
+  );
+
+  // P1, the substrate: assignment epochs and reset
+  if (!arm.know.epochChecks)
+    add(
+      'P1',
+      'know.epoch',
+      'no axis judged on more squads than have been on it for most of the window (assignment epochs)',
+      'hard',
+      PENDING,
+      'no ledger axes to check (slice axisLedger not in this arm)'
+    );
+  else
+    le(
+      'P1',
+      'know.epoch',
+      'no axis judged on more squads than have been on it for most of the window (assignment epochs)',
+      'hard',
+      arm.know.earlyJudged,
+      0,
+      'axis samples',
+      arm.know.epochChecks
+    );
+  if (!ctx.reset)
+    add(
+      'P1',
+      'reset.leaks',
+      'after reset(seed), nothing the force tactics keeps on the runtime survives',
+      'hard',
+      PENDING,
+      'not measured (run with --reset-check)'
+    );
+  else
+    add(
+      'P1',
+      'reset.leaks',
+      'after reset(seed), nothing the force tactics keeps on the runtime survives',
+      'hard',
+      ctx.reset.leaks.length ? FAIL : PASS,
+      ctx.reset.leaks.length
+        ? 'survive reset: rt.' + ctx.reset.leaks.join(', rt.')
+        : 'clean' +
+            (ctx.reset.other.length
+              ? ' (soldier-level caches that survive, not the generals: ' + ctx.reset.other.join(', ') + ')'
+              : '')
+    );
+
+  // P2
+  var rs = share(arm.strength.attacksStrength, arm.strength.commits),
+    rb = share(base.strength.attacksStrength, base.strength.commits);
+  if (rs == null || arm.strength.commits < P.minCommits)
+    add(
+      'P2',
+      'strength.attack',
+      'main-effort commits against twice the enemy of a comparable alternative: not above baseline',
+      'hard',
+      PENDING,
+      'commits ' + arm.strength.commits + ' (needs ' + P.minCommits + ')'
+    );
+  else
+    add(
+      'P2',
+      'strength.attack',
+      'main-effort commits against twice the enemy of a comparable alternative: not above baseline',
+      'hard',
+      rs <= (rb || 0) + P.strengthSlack ? PASS : FAIL,
+      arm.strength.attacksStrength +
+        '/' +
+        arm.strength.commits +
+        ' vs baseline ' +
+        base.strength.attacksStrength +
+        '/' +
+        base.strength.commits
+    );
+
+  // P3
+  le(
+    'P3',
+    'conc.oneMain',
+    'one main effort: samples with the main effort on two objectives',
+    'hard',
+    arm.conc.mainSplit,
+    0,
+    'samples',
+    arm.conc.mainSamples
+  );
+  le(
+    'P3',
+    'conc.trickle',
+    'squads fed one by one into a bad axis within 90 s: not above baseline',
+    'hard',
+    arm.conc.trickle,
+    base.conc.trickle,
+    'axes',
+    1
+  );
+  var ra = share(arm.conc.reinforce, arm.conc.alloc),
+    rbb = share(base.conc.reinforce, base.conc.alloc);
+  if (arm.conc.alloc < P.minAlloc || base.conc.alloc < P.minAlloc)
+    add(
+      'P3',
+      'conc.RA',
+      "Sol's R/A (reinforcing a bad main effort per allocation decision)",
+      'hard',
+      PENDING,
+      'allocation decisions ' +
+        arm.conc.alloc +
+        ' / baseline ' +
+        base.conc.alloc +
+        ' (needs ' +
+        P.minAlloc +
+        ')'
+    );
+  else {
+    var lim = ctx.respawn === 'on' ? P.raOn * rbb : rbb;
+    add(
+      'P3',
+      'conc.RA',
+      "Sol's R/A: arm rate <= " + (ctx.respawn === 'on' ? P.raOn + ' x ' : '') + 'baseline rate',
+      'hard',
+      ra <= lim + 1e-9 ? PASS : FAIL,
+      arm.conc.reinforce +
+        '/' +
+        arm.conc.alloc +
+        ' = ' +
+        ra.toFixed(3) +
+        ' vs baseline ' +
+        base.conc.reinforce +
+        '/' +
+        base.conc.alloc +
+        ' = ' +
+        rbb.toFixed(3)
+    );
+  }
+  if (!flagOn('distressRelief'))
+    add(
+      'P3',
+      'conc.relief',
+      'reliefs sent into a stalled or culminated axis with C < 2.0: none',
+      'hard',
+      PENDING,
+      'slice distressRelief not in this arm'
+    );
+  else if (!arm.conc.reliefs)
+    add(
+      'P3',
+      'conc.relief',
+      'reliefs sent into a stalled or culminated axis with C < 2.0: none',
+      'hard',
+      PENDING,
+      'flag on but no "relief" trace with C= and stalled=/culminated= (the contract)'
+    );
+  else
+    le(
+      'P3',
+      'conc.relief',
+      'reliefs sent into a stalled or culminated axis with C < 2.0: none',
+      'hard',
+      arm.conc.reliefIntoBad,
+      0,
+      'reliefs',
+      arm.conc.reliefs
+    );
+
+  // P3, G2: reliefs that arrive, the pull-backs and holds the general makes
+  if (!flagOn('distressRelief'))
+    add(
+      'P3',
+      'conc.reliefArrive',
+      'reliefs sent arrive (within 40 m of the squad, before it is destroyed): >= ' +
+        Math.round(P.reliefArrive * 100) +
+        '%',
+      'hard',
+      PENDING,
+      'slice distressRelief not in this arm'
+    );
+  else if (!arm.conc.reliefs)
+    add(
+      'P3',
+      'conc.reliefArrive',
+      'reliefs sent arrive (within 40 m of the squad, before it is destroyed): >= ' +
+        Math.round(P.reliefArrive * 100) +
+        '%',
+      'hard',
+      PENDING,
+      'no relief sent in this set (pull-backs ' +
+        arm.conc.pullBacks +
+        ', holds ' +
+        arm.conc.holds +
+        '): no denominator, so not a pass'
+    );
+  else
+    add(
+      'P3',
+      'conc.reliefArrive',
+      'reliefs sent arrive (within 40 m of the squad, before it is destroyed): >= ' +
+        Math.round(P.reliefArrive * 100) +
+        '%',
+      'hard',
+      arm.conc.reliefArrived >= P.reliefArrive * arm.conc.reliefs - 1e-9 ? PASS : FAIL,
+      arm.conc.reliefArrived + ' of ' + arm.conc.reliefs + ' arrived'
+    );
+
+  // P4
+  var lm = share(arm.timing.latencies.filter(x => x <= P.latencyS).length, arm.timing.stallsLong),
+    lb = share(base.timing.latencies.filter(x => x <= P.latencyS).length, base.timing.stallsLong);
+  if (!arm.timing.stallsLong)
+    add(
+      'P4',
+      'time.latency',
+      'long stalls the general marks culminated within ' +
+        P.latencyS +
+        ' s of their start: not below baseline',
+      'hard',
+      PENDING,
+      'no long stalls'
+    );
+  else
+    add(
+      'P4',
+      'time.latency',
+      'long stalls the general marks culminated within ' +
+        P.latencyS +
+        ' s of their start: not below baseline',
+      'hard',
+      lm >= (lb || 0) - 1e-9 ? PASS : FAIL,
+      (lm * 100).toFixed(0) +
+        '% (' +
+        arm.timing.latencies.filter(x => x <= P.latencyS).length +
+        '/' +
+        arm.timing.stallsLong +
+        '), median ' +
+        median(arm.timing.latencies) +
+        ' s; baseline ' +
+        (lb == null ? 'n/a' : (lb * 100).toFixed(0) + '%') +
+        ', median ' +
+        median(base.timing.latencies) +
+        ' s'
+    );
+  var rel = arm.timing.release;
+  if (!flagOn('axisLedger'))
+    add(
+      'P4',
+      'time.release',
+      'reserve releases: illegal 0/N (legal: exploit, plug)',
+      'hard',
+      PENDING,
+      'slice axisLedger not in this arm (' + rel.illegal + '/' + rel.n + ' illegal as it stands)'
+    );
+  else
+    add(
+      'P4',
+      'time.release',
+      'reserve releases: illegal 0/N (legal: exploit, plug)',
+      'hard',
+      rel.illegal === 0 ? PASS : FAIL,
+      rel.illegal +
+        '/' +
+        rel.n +
+        ' illegal (backstop ' +
+        rel.backstop +
+        ', held up ' +
+        rel.heldUp +
+        ', below 60% ' +
+        rel.below60 +
+        ', unnamed plug "enemy at X" ' +
+        rel.unnamedPlug +
+        ', counterattack ' +
+        rel.counter +
+        ', other ' +
+        rel.other +
+        ')'
+    );
+  le(
+    'P4',
+    'time.untraced',
+    'reversals A to B to A inside 90 s without a trace: none',
+    'hard',
+    arm.timing.untracedReversals,
+    0,
+    'reversals',
+    1
+  );
+  le(
+    'P4',
+    'time.dwell',
+    'ledger breaks inside the 60 s dwell: none',
+    'hard',
+    arm.timing.dwellBreaks,
+    0,
+    'breaks',
+    1
+  );
+  le(
+    'P4',
+    'time.flips',
+    'A to B to A inside 90 s: baseline + ' + P.flipAdd,
+    'hard',
+    arm.timing.reversals,
+    base.timing.reversals + P.flipAdd,
+    'flips',
+    1
+  );
+
+  // P5: Sol's E, D, L against the baseline (hard: E <= 1.2, D <= 1.1, L <= 1.0)
+  var E = share(arm.preserve.longEpisodes, arm.preserve.episodes),
+    Eb = share(base.preserve.longEpisodes, base.preserve.episodes),
+    D = share(arm.preserve.badWindows, arm.preserve.axisWindows),
+    Db = share(base.preserve.badWindows, base.preserve.axisWindows),
+    L = share(arm.preserve.lostLong * 100, arm.preserve.manMinLong),
+    Lb = share(base.preserve.lostLong * 100, base.preserve.manMinLong);
+  [
+    ['E', E, Eb, P.E],
+    ['D', D, Db, P.D],
+    ['L', L, Lb, P.L]
+  ].forEach(function (x) {
+    if (x[1] == null || !x[2])
+      add(
+        'P5',
+        'preserve.' + x[0],
+        'Sol ' + x[0] + ': candidate / baseline <= ' + x[3],
+        'hard',
+        PENDING,
+        'no denominator (baseline ' + x[2] + ')'
+      );
+    else
+      add(
+        'P5',
+        'preserve.' + x[0],
+        'Sol ' + x[0] + ': candidate / baseline <= ' + x[3],
+        'hard',
+        x[1] / x[2] <= x[3] + 1e-9 ? PASS : FAIL,
+        x[1].toFixed(3) + ' / ' + x[2].toFixed(3) + ' = ' + (x[1] / x[2]).toFixed(2)
+      );
+  });
+  le(
+    'P5',
+    'preserve.captures',
+    'objectives captured >= ' + P.captures + ' x baseline',
+    'hard',
+    -arm.momentum.captures,
+    -Math.ceil(P.captures * base.momentum.captures - 1e-9),
+    'captures',
+    base.momentum.captures
+  );
+  // Opus's relief bars (8053625191), when the arm is the relief slice
+  var d = arm.distress,
+    db = base.distress;
+  var rr = key => (d.by[key] ? d.by[key].destroyed : 0);
+  if (!flagOn('distressRelief')) {
+    [
+      'rule 2: distress episodes with no answer <= ' + Math.round(P.reliefNothing * 100) + '%',
+      'rule 3: overrun with no route, destroyed <= 1/2 baseline',
+      'rule 4: overrun with a route, destroyed <= ' + P.reliefOverrunRoute,
+      'rule 5: men lost in the 90 s after distress <= ' + P.reliefLost + ' x baseline'
+    ].forEach((n, i) =>
+      add(
+        'P5',
+        'relief.' + (i + 2),
+        'relief ' + n,
+        'hard',
+        PENDING,
+        'slice distressRelief not in this arm; as it stands: ' +
+          d.episodes +
+          ' episodes, nothing ' +
+          d.nothing +
+          ', lost ' +
+          d.lost90
+      )
+    );
+  } else {
+    le(
+      'P5',
+      'relief.2',
+      'relief rule 2: distress episodes with no answer <= ' + Math.round(P.reliefNothing * 100) + '%',
+      'hard',
+      share(d.nothing, d.episodes),
+      P.reliefNothing,
+      'episodes',
+      d.episodes
+    );
+    le(
+      'P5',
+      'relief.3',
+      'relief rule 3: overrun with no route, destroyed <= 1/2 baseline',
+      'hard',
+      rr('overrun, no route'),
+      Math.floor((db.by['overrun, no route'] ? db.by['overrun, no route'].destroyed : 0) / 2),
+      'episodes',
+      db.episodes
+    );
+    le(
+      'P5',
+      'relief.4',
+      'relief rule 4: overrun with a route, destroyed <= ' + P.reliefOverrunRoute,
+      'hard',
+      rr('overrun, route out'),
+      P.reliefOverrunRoute,
+      'episodes',
+      d.episodes
+    );
+    le(
+      'P5',
+      'relief.5',
+      'relief rule 5: men lost in the 90 s after distress <= ' + P.reliefLost + ' x baseline',
+      'hard',
+      d.lost90,
+      Math.floor(P.reliefLost * db.lost90),
+      'men',
+      db.episodes
+    );
+  }
+
+  // P5, the cost of time: all-axis long-stall minutes (Sol's T) and what a shift gains
+  var T = share(arm.preserve.longMin, arm.preserve.battleMin),
+    Tb = share(base.preserve.longMin, base.preserve.battleMin);
+  if (T == null || !Tb)
+    add(
+      'P5',
+      'preserve.T',
+      'Sol T: all-axis long-stall minutes per battle-minute, arm / baseline <= ' + P.T,
+      'hard',
+      PENDING,
+      'no baseline long-stall minutes'
+    );
+  else
+    add(
+      'P5',
+      'preserve.T',
+      'Sol T: all-axis long-stall minutes per battle-minute, arm / baseline <= ' + P.T,
+      'hard',
+      T / Tb <= P.T + 1e-9 ? PASS : FAIL,
+      T.toFixed(4) + ' / ' + Tb.toFixed(4) + ' = ' + (T / Tb).toFixed(2)
+    );
+  var sh0 = arm.shifts;
+  if (sh0.observable < P.minShifts)
+    add(
+      'P2',
+      'prod.shift',
+      'shifts that gain 15 m or take the objective within 150 s: >= ' +
+        Math.round(P.shiftProductive * 100) +
+        '% (one per shift)',
+      'hard',
+      PENDING,
+      sh0.observable +
+        ' observable shifts of ' +
+        sh0.shifts +
+        ' (needs ' +
+        P.minShifts +
+        '; the sparse rule pools respawn off and on); productive ' +
+        sh0.productive
+    );
+  else
+    add(
+      'P2',
+      'prod.shift',
+      'shifts that gain 15 m or take the objective within 150 s: >= ' +
+        Math.round(P.shiftProductive * 100) +
+        '% (one per shift)',
+      'hard',
+      sh0.productive >= P.shiftProductive * sh0.observable - 1e-9 ? PASS : FAIL,
+      sh0.productive +
+        ' of ' +
+        sh0.observable +
+        ' observable shifts (' +
+        sh0.shifts +
+        ' in all, ' +
+        sh0.toDefence +
+        ' to defence)'
+    );
+
+  // G2, Ivan's distress doctrine (8055789521): the squad goes defensive, observes, keeps reporting; men on foot are slow
+  var pa = arm.posture,
+    pb = base.posture;
+  var postureRule = (id, name, cls, f) => {
+    if (pa.episodes < P.minEpisodes || pb.episodes < P.minEpisodes)
+      return add(
+        'P5',
+        id,
+        name,
+        cls,
+        PENDING,
+        'distress episodes with 60 s to watch: ' +
+          pa.episodes +
+          ' (baseline ' +
+          pb.episodes +
+          '), needs ' +
+          P.minEpisodes
+      );
+    var r = f();
+    add('P5', id, name, cls, r[0] ? PASS : FAIL, r[1]);
+  };
+  var f2 = x => (x == null ? 'n/a' : x.toFixed(3));
+  postureRule(
+    'posture.report',
+    'a squad in distress keeps reporting: report at most 15 s old in >= ' +
+      Math.round(P.reportFresh * 100) +
+      '% of samples',
+    'hard',
+    function () {
+      var v = share(pa.reportFresh, pa.reportSamples);
+      return [
+        v != null && v >= P.reportFresh,
+        pa.reportFresh +
+          '/' +
+          pa.reportSamples +
+          ' = ' +
+          f2(v) +
+          ' (baseline ' +
+          f2(share(pb.reportFresh, pb.reportSamples)) +
+          ')'
+      ];
+    }
+  );
+  postureRule(
+    'posture.attack',
+    'share of its men attacking (advance, bound, clear) in the 60 s after distress: not above baseline + ' +
+      P.postureSlack,
+    'advisory',
+    function () {
+      var v = share(pa.attackSamples, pa.manSamples),
+        b = share(pb.attackSamples, pb.manSamples);
+      return [v <= b + P.postureSlack + 1e-9, f2(v) + ' vs baseline ' + f2(b)];
+    }
+  );
+  postureRule(
+    'posture.shelter',
+    'share of its men sheltered: not below baseline - ' + P.shelterSlack,
+    'advisory',
+    function () {
+      var v = share(pa.shelteredSamples, pa.manSamples),
+        b = share(pb.shelteredSamples, pb.manSamples);
+      return [v >= b - P.shelterSlack - 1e-9, f2(v) + ' vs baseline ' + f2(b)];
+    }
+  );
+  postureRule(
+    'posture.close',
+    'squads that close 5 m or more on their contact in 60 s: not above baseline',
+    'advisory',
+    function () {
+      var v = share(pa.closed, pa.episodes),
+        b = share(pb.closed, pb.episodes);
+      return [
+        v <= b + 1e-9,
+        pa.closed +
+          '/' +
+          pa.episodes +
+          ' vs baseline ' +
+          pb.closed +
+          '/' +
+          pb.episodes +
+          ', mean change ' +
+          f2(pa.closeMetres / pa.episodes) +
+          ' m'
+      ];
+    }
+  );
+  postureRule(
+    'posture.fire',
+    'rounds fired per man-minute (observe, do not engage; soldiers keep self-defence): not above baseline',
+    'advisory',
+    function () {
+      var v = share(pa.rounds, pa.manMin),
+        b = share(pb.rounds, pb.manMin);
+      return [v <= b + 1e-9, f2(v) + ' vs baseline ' + f2(b)];
+    }
+  );
+  var ratios = arm.conc.arriveClaimed
+    .map((c, i) => (c > 0 ? arm.conc.arriveActual[i] / c : null))
+    .filter(x => x != null);
+  var foot = speedMedian(arm.mobility.speedHist);
+  if (!ratios.length)
+    add(
+      'P5',
+      'mobility.claim',
+      'a relief arrives in the time it claimed: median actual / claimed <= ' + P.arriveRatio,
+      'hard',
+      PENDING,
+      'no relief arrived in this set; men really move at a median ' + foot + ' m/s on foot'
+    );
+  else
+    add(
+      'P5',
+      'mobility.claim',
+      'a relief arrives in the time it claimed: median actual / claimed <= ' + P.arriveRatio,
+      'hard',
+      median(ratios) <= P.arriveRatio + 1e-9 ? PASS : FAIL,
+      'median ' +
+        f2(median(ratios)) +
+        ' over ' +
+        ratios.length +
+        ' reliefs; men really move at a median ' +
+        foot +
+        ' m/s on foot'
+    );
+  var ch = share(arm.mobility.orderChanges, arm.mobility.squadBattles),
+    chb = share(base.mobility.orderChanges, base.mobility.squadBattles);
+  if (ch == null || chb == null)
+    add(
+      'P1',
+      'autonomy.churn',
+      'order changes per squad per battle: not above baseline + ' +
+        P.churnAdd +
+        ' (a rise is for Ivan to call)',
+      'advisory',
+      PENDING,
+      'no squads'
+    );
+  else
+    add(
+      'P1',
+      'autonomy.churn',
+      'order changes per squad per battle: not above baseline + ' +
+        P.churnAdd +
+        ' (a rise is for Ivan to call)',
+      'advisory',
+      ch <= chb + P.churnAdd + 1e-9 ? PASS : FAIL,
+      f2(ch) + ' vs baseline ' + f2(chb)
+    );
+
+  // P6
+  var sh = mean(arm.terrain.sheltered),
+    sb = mean(base.terrain.sheltered);
+  if (sh == null || sb == null)
+    add(
+      'P6',
+      'terrain.sheltered',
+      'sheltered share of men in contact: not below baseline - ' + P.shelterSlack,
+      'advisory',
+      PENDING,
+      'no rates'
+    );
+  else
+    add(
+      'P6',
+      'terrain.sheltered',
+      'sheltered share of men in contact: not below baseline - ' + P.shelterSlack,
+      'advisory',
+      sh >= sb - P.shelterSlack ? PASS : FAIL,
+      sh.toFixed(3) + ' vs baseline ' + sb.toFixed(3)
+    );
+  add(
+    'P6',
+    'terrain.term',
+    'the plan scorer has a cover/terrain term',
+    'advisory',
+    arm.terrain.coverTerm ? PASS : PENDING,
+    arm.terrain.coverTerm ? 'term present' : 'no such term in the scorer (slice not landed)'
+  );
+
+  // P7
+  var mo = arm.morale;
+  add(
+    'P7',
+    'morale.cited',
+    'a decision cites stress or morale',
+    'advisory',
+    mo.stressCited ? PASS : PENDING,
+    mo.stressCited +
+      ' decisions cite it; at stress >= 0.8 the general acts on ' +
+      mo.highStressActed +
+      '/' +
+      mo.highStressEpisodes +
+      ' squads in 30 s (baseline ' +
+      base.morale.highStressActed +
+      '/' +
+      base.morale.highStressEpisodes +
+      ')'
+  );
+
+  // P8
+  var lg = arm.logistics,
+    lgb = base.logistics;
+  if (!lg.arrivals)
+    add(
+      'P8',
+      'logistics.assign',
+      'every fresh squad gets an assault order',
+      'advisory',
+      PENDING,
+      'no arrivals (respawn off or none paid)'
+    );
+  else
+    add(
+      'P8',
+      'logistics.assign',
+      'every fresh squad gets an assault order: unassigned not above baseline',
+      'advisory',
+      lg.unassigned <= lgb.unassigned ? PASS : FAIL,
+      lg.unassigned +
+        '/' +
+        lg.arrivals +
+        ' unassigned (baseline ' +
+        lgb.unassigned +
+        '/' +
+        lgb.arrivals +
+        '), median to first assault order ' +
+        median(lg.toAssault) +
+        ' s, to contact ' +
+        median(lg.toContact) +
+        ' s, pool left ' +
+        lg.poolEnd
+    );
+
+  // P9, P10
+  add(
+    'P9',
+    'feint.todo',
+    'a fixing attack pins the enemy while the main effort shifts',
+    'advisory',
+    PENDING,
+    'no slice; will measure enemy men moved off the shifted axis while the fixing squads hold'
+  );
+  add(
+    'P10',
+    'siege.todo',
+    'strongpoints are bypassed or contained unless decisive',
+    'advisory',
+    PENDING,
+    'no slice; will measure the share of assault effort on a strongpoint objective that was not the focus'
+  );
+  R.forEach(function (r) {
+    r.slice = sliceOf(r.id);
+  });
+  return R;
+}
+
+/* The slice a rule belongs to (Sol's sequence, 8053780244): G1 knowledge and tempo substrate first, then G2 relief, then the rest. */
+function sliceOf(id) {
+  if (/^(relief\.|conc\.relief|posture\.|mobility\.)/.test(id)) return 'G2';
+  if (/^autonomy\./.test(id)) return 'G1';
+  if (/^(know\.|reset\.|time\.|preserve\.)/.test(id)) return 'G1';
+  if (/^terrain\./.test(id)) return 'G3';
+  if (/^(strength\.|conc\.|prod\.)/.test(id)) return 'G4';
+  if (/^siege\./.test(id)) return 'G5';
+  if (/^morale\./.test(id)) return 'G6';
+  if (/^logistics\./.test(id)) return 'G7';
+  if (/^feint\./.test(id)) return 'G8';
+  return 'G0';
+}
+
+module.exports = {
+  observer,
+  record,
+  analyse,
+  aggregate,
+  rules,
+  staticScan,
+  isAttacking,
+  sliceOf,
+  shifts,
+  resetLeaks,
+  leaksOf,
+  know,
+  strength,
+  concentration,
+  timing,
+  preserve,
+  distress,
+  posture,
+  mobility,
+  speedMedian,
+  terrain,
+  morale,
+  logistics,
+  ALLOWED_RT,
+  ALLOWED_F,
+  ALLOWED_I,
+  PASS,
+  FAIL,
+  PENDING,
+  median,
+  ageP95,
+  LEGAL_RELEASE,
+  AGE_EDGES
+};
+
+if (require.main === module) require('./principles-census-cli.js').main(module.exports);
