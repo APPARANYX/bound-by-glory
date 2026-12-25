@@ -391,6 +391,7 @@ function install(write, tmp, world, q, packed) {
     'tank_range.lua',
     'tank_battle.lua',
     'nests.lua',
+    'trucks.lua',
     'tank_sound.lua',
     'ground.lua',
     'fx.lua',
