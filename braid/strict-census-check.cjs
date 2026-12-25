@@ -183,6 +183,22 @@ scn(
   /baseline battles were not run/,
   0
 );
+var partialRespawn = write('m-partial-respawn', momentumDoc({ respawns: ['off'] }));
+scn(
+  'identical: a baseline respawn setting the arm did not run is not silently skipped',
+  'momentum',
+  ['--identical', fBase, partialRespawn],
+  2,
+  /baseline battles were not run/,
+  0
+);
+scn(
+  'identical: --subset allows a respawn setting to be left out',
+  'momentum',
+  ['--identical', fBase, partialRespawn, '--subset'],
+  0,
+  /baseline battles not run/
+);
 scn(
   'identical: --subset says comparing part of the set is the intent',
   'momentum',
@@ -192,19 +208,44 @@ scn(
 );
 // momentum --compare
 var armDoc = file => write(file, withArms(base, momentumDoc({ gate: emptyGateHash })));
+var compareBase = (file, opts) => write(file, momentumDoc(Object.assign({ gate: emptyGateHash }, opts)));
 scn(
-  'compare: a healthy arm against the baseline under the gate it was made for is judged',
+  'compare: a healthy arm against the baseline under the gate both were made for is judged',
   'momentum',
-  ['--compare', fBase, armDoc('m-arm'), '--gate', EMPTY_GATE, '--arm-b', 'flagged'],
+  ['--compare', compareBase('m-base-healthy'), armDoc('m-arm'), '--gate', EMPTY_GATE, '--arm-b', 'flagged'],
   0,
   /respawn off/
+);
+scn(
+  'compare: a baseline file made for another gate is refused',
+  'momentum',
+  ['--compare', fBase, armDoc('m-arm-basegate'), '--gate', EMPTY_GATE, '--arm-b', 'flagged'],
+  2,
+  /GATE CHANGED AFTER THE RUN/,
+  0
+);
+scn(
+  'compare: a baseline file with no gate recorded is refused',
+  'momentum',
+  [
+    '--compare',
+    write('m-nogate-base', momentumDoc({ gate: false })),
+    armDoc('m-arm-nogate-base'),
+    '--gate',
+    EMPTY_GATE,
+    '--arm-b',
+    'flagged'
+  ],
+  2,
+  /none recorded/,
+  0
 );
 scn(
   'compare: no respawn setting in common is nothing compared',
   'momentum',
   [
     '--compare',
-    write('m-b-off', momentumDoc({ respawns: ['off'] })),
+    compareBase('m-b-off', { respawns: ['off'] }),
     write('m-a-on', withArms(base, momentumDoc({ respawns: ['on'], gate: emptyGateHash }))),
     '--gate',
     EMPTY_GATE,
@@ -220,7 +261,7 @@ scn(
   'momentum',
   [
     '--compare',
-    write('m-blindb', momentumDoc({ blind: 7 })),
+    compareBase('m-blindb', { blind: 7 }),
     armDoc('m-arm2'),
     '--gate',
     EMPTY_GATE,
@@ -236,7 +277,7 @@ scn(
   'momentum',
   [
     '--compare',
-    fBase,
+    compareBase('m-base-blinda'),
     write('m-blinda', withArms(base, momentumDoc({ blind: 7, gate: emptyGateHash }))),
     '--gate',
     EMPTY_GATE,
@@ -252,7 +293,7 @@ scn(
   'momentum',
   [
     '--compare',
-    fBase,
+    compareBase('m-base-nowin'),
     write('m-nowin', withArms(base, momentumDoc({ windows: 0, gate: emptyGateHash }))),
     '--gate',
     EMPTY_GATE,
@@ -268,7 +309,7 @@ scn(
   'momentum',
   [
     '--compare',
-    fBase,
+    compareBase('m-base-gate'),
     write('m-gate', withArms(base, momentumDoc({ gate: 'deadbeef0000' }))),
     '--gate',
     EMPTY_GATE,
@@ -284,7 +325,7 @@ scn(
   'momentum',
   [
     '--compare',
-    fBase,
+    compareBase('m-base-nogate'),
     write('m-nogate', withArms(base, momentumDoc({ gate: false }))),
     '--gate',
     EMPTY_GATE,
@@ -300,7 +341,7 @@ scn(
   'momentum',
   [
     '--compare',
-    fBase,
+    compareBase('m-base-allow'),
     write('m-allow', withArms(base, momentumDoc({ gate: 'deadbeef0000' }))),
     '--gate',
     EMPTY_GATE,
@@ -316,7 +357,7 @@ scn(
   'momentum',
   [
     '--compare',
-    fBase,
+    compareBase('m-base-strict'),
     write('m-allow2', withArms(base, momentumDoc({ gate: 'deadbeef0000' }))),
     '--gate',
     EMPTY_GATE,
@@ -507,12 +548,28 @@ scn(
   /--seconds must be a positive number/
 );
 scn(
+  'options: --seconds with no value',
+  'principles',
+  ['--seconds', '--only', 'village-7-3v3'],
+  2,
+  /needs a value/,
+  0
+);
+scn(
   'options: --seed-offset that is not a whole number',
   'principles',
   ['--seed-offset', '1.5'].concat(QUICK),
   2,
   /--seed-offset/,
   null
+);
+scn(
+  'options: --seed-offset with no value',
+  'principles',
+  ['--seed-offset'].concat(QUICK),
+  2,
+  /needs a value/,
+  0
 );
 scn(
   'options: two arms with one name would merge their battles',
