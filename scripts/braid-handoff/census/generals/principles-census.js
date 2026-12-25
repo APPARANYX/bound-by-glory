@@ -389,6 +389,9 @@ function strength(trace) {
   return { commits: commits, attacksStrength: attacksStrength };
 }
 
+/* G1: the share of the movable reported combat power the main effort must hold (g1-gate.json mainShare must say the same). */
+var MAIN_SHARE = 0.6;
+
 /* ---------- P3: concentration ---------- */
 
 var squadMen = (smp, trace, sq) =>
@@ -425,6 +428,42 @@ function concentration(trace, wins) {
     mainSamples = 0,
     concN = 0,
     concSum = 0;
+  // G1 (Sol 8056982906 section 2): when a side attacks, its one main effort holds at least 60% of the reported combat power of
+  // its movable squads (not the reserve, not a garrison; a report at most 30 s old; power = strength x men), and every other
+  // assault is a named role. 'supporting' is the role of an assault nobody has named.
+  var size = {};
+  Object.keys(trace.roster).forEach(id => (size[trace.roster[id][0]] = (size[trace.roster[id][0]] || 0) + 1));
+  var attackSamples = 0,
+    shareOk = 0,
+    unnamedSecondary = 0;
+  var NAMED = { 'main effort': 1, garrison: 1, reserve: 1, relief: 1, contain: 1, fix: 1, 'pull back': 1 };
+  trace.samples.forEach(function (smp) {
+    [0, 1].forEach(function (side) {
+      var ord = ordersAt(smp, side),
+        f = fAt(smp, side);
+      var mainObj = null,
+        mainPower = 0,
+        movable = 0;
+      Object.keys(ord).forEach(function (sq) {
+        var o = ord[sq];
+        if (o.role === 'main effort' && o.posture === 'assault' && o.obj) mainObj = mainObj || o.obj;
+      });
+      if (mainObj) {
+        attackSamples++;
+        Object.keys(ord).forEach(function (sq) {
+          var o = ord[sq],
+            r = f && f.reps[sq];
+          if (o.role === 'reserve' || o.role === 'garrison' || !r || r[0] > 30) return;
+          var power = r[1] * (size[sq] || 0);
+          movable += power;
+          if (o.role === 'main effort') mainPower += power;
+          else if (o.posture === 'assault' && o.obj && o.obj !== mainObj && !NAMED[o.role])
+            unnamedSecondary++;
+        });
+        if (movable > 0 && mainPower >= MAIN_SHARE * movable - 1e-9) shareOk++;
+      }
+    });
+  });
   trace.samples.forEach(function (smp) {
     [0, 1].forEach(function (side) {
       var ord = ordersAt(smp, side);
@@ -460,6 +499,7 @@ function concentration(trace, wins) {
     if (m) (culmEvents[ev.side + ':' + m[1]] = culmEvents[ev.side + ':' + m[1]] || []).push(ev.t);
   });
   var badAdds = 0,
+    culmAdds = 0,
     trickle = 0,
     alloc = 0,
     reinforce = 0;
@@ -475,6 +515,12 @@ function concentration(trace, wins) {
         (culmEvents[side + ':' + n.obj] || []).some(
           te => te <= n.t - SAMPLE + 1e-6 && n.t - SAMPLE - te < 150
         );
+      if (
+        (culmEvents[side + ':' + n.obj] || []).some(
+          te => te <= n.t - SAMPLE + 1e-6 && n.t - SAMPLE - te < 150
+        )
+      )
+        culmAdds++; // an addition to an axis the ledger marked culminated, still held (150 s)
       if (bad) {
         badAdds++;
         if (lastAdd[n.obj] != null && n.t - lastAdd[n.obj] <= 90) trickle++;
@@ -549,6 +595,10 @@ function concentration(trace, wins) {
     concN: concN,
     concSum: +concSum.toFixed(3),
     badAdds: badAdds,
+    culmAdds: culmAdds,
+    attackSamples: attackSamples,
+    shareOk: shareOk,
+    unnamedSecondary: unnamedSecondary,
     trickle: trickle,
     alloc: alloc,
     reinforce: reinforce,
@@ -593,6 +643,9 @@ function timing(trace, longs) {
     if (ts.length) lat.push(+(ts[0] - l.t0).toFixed(1));
     else unmarked++;
   });
+  var culmMarks = (trace.events || []).filter(
+    e => e.action === 'axis' && /^culminated at \w+/.test(e.why || '')
+  ).length;
   var rel = {
     n: 0,
     legal: 0,
@@ -650,6 +703,7 @@ function timing(trace, longs) {
     for (var s = 1; s < shifts.length; s++) if (shifts[s].t - shifts[s - 1].t < 60) dwell++;
   });
   return {
+    culmMarks: culmMarks,
     stallsLong: longs.length,
     latencies: lat,
     unmarked: unmarked,
@@ -2032,6 +2086,7 @@ function sliceOf(id) {
 }
 
 module.exports = {
+  MAIN_SHARE,
   observer,
   record,
   analyse,

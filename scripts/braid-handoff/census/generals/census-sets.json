@@ -1,0 +1,145 @@
+{
+  "note": "Frozen held-out sets (census-guard.js frozenSet). Editing a battle here, or a case in momentum-census.js, makes every judgement on the set refuse.",
+  "sets": {
+    "g1": {
+      "seedOffset": 2,
+      "note": "Untouched held-out set for G1 (Sol 8056982906 section 2): the census setups at seed + 2. Judged once per head.",
+      "hash": "0fc1b68a2963",
+      "battles": [
+        {
+          "name": "countryside-1",
+          "scenario": "countryside",
+          "seed": 3,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "countryside-7",
+          "scenario": "countryside",
+          "seed": 9,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "countryside-11",
+          "scenario": "countryside",
+          "seed": 13,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "countryside-42",
+          "scenario": "countryside",
+          "seed": 44,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "meeting-3",
+          "scenario": "meeting",
+          "seed": 5,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "meeting-7",
+          "scenario": "meeting",
+          "seed": 9,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "defense-7-5v5",
+          "scenario": "defense",
+          "seed": 9,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "village-7-3v3",
+          "scenario": "village",
+          "seed": 9,
+          "squads": 3,
+          "enemySquads": 3
+        },
+        {
+          "name": "strongpoint-7-3v3",
+          "scenario": "strongpoint",
+          "seed": 9,
+          "squads": 3,
+          "enemySquads": 3
+        }
+      ]
+    },
+    "g1-reserve": {
+      "seedOffset": 3,
+      "note": "Kept unused: for a head that failed on g1 and was fixed, so it is not judged again on seeds it was tuned against.",
+      "hash": "1446a37cea81",
+      "battles": [
+        {
+          "name": "countryside-1",
+          "scenario": "countryside",
+          "seed": 4,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "countryside-7",
+          "scenario": "countryside",
+          "seed": 10,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "countryside-11",
+          "scenario": "countryside",
+          "seed": 14,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "countryside-42",
+          "scenario": "countryside",
+          "seed": 45,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "meeting-3",
+          "scenario": "meeting",
+          "seed": 6,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "meeting-7",
+          "scenario": "meeting",
+          "seed": 10,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "defense-7-5v5",
+          "scenario": "defense",
+          "seed": 10,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "village-7-3v3",
+          "scenario": "village",
+          "seed": 10,
+          "squads": 3,
+          "enemySquads": 3
+        },
+        {
+          "name": "strongpoint-7-3v3",
+          "scenario": "strongpoint",
+          "seed": 10,
+          "squads": 3,
+          "enemySquads": 3
+        }
+      ]
+    }
+  }
+}

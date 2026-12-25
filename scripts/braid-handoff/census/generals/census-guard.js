@@ -80,7 +80,142 @@ function checkMeasured(agg, label) {
     refuse(label + ' is blind: ' + m.blind + ' samples where a general had no brief (intention off?)');
 }
 
+/* ---- frozen held-out sets (census-sets.json) ----
+   A set is the census's setups at a seed offset, frozen with a hash of its battles. It is judged once per head: a run on it must be
+   the whole set (no --only, respawn off and on, 600 s, the reset check) and must name the head it judges; the result records the set
+   hash, the sets file hash and the head. A judgement refuses a result from another set or another sets file, or one that is not a
+   frozen run. There is no dry-run flag: a dry run on the real seeds would spend them. The check uses a test sets file
+   (CENSUS_SETS), whose results the real judgement refuses. If the census's own cases change, the frozen battles no longer match
+   and every judgement refuses. */
+var HEAD = /^[0-9a-f]{7,40}$/;
+var setsFile = () => process.env.CENSUS_SETS || path.join(__dirname, 'census-sets.json');
+var fileHash = () => crypto.createHash('sha1').update(fs.readFileSync(setsFile())).digest('hex').slice(0, 12);
+
+function battlesOf(M, offset, names) {
+  var known = { scenario: 1, seed: 1, squads: 1, enemySquads: 1 };
+  return M.CASES.filter(c => !names || names.indexOf(c[0]) >= 0).map(c => {
+    var b = {
+      name: c[0],
+      scenario: c[1].scenario,
+      seed: c[1].seed + offset,
+      squads: c[1].squads,
+      enemySquads: c[1].enemySquads
+    };
+    // A case is more than these four fields: any other option (config, duration, trucks, ...) changes the battle too.
+    // Keep it out of the frozen name/seed fields but in the hash, so an edited case cannot pass as the frozen one.
+    var extra = {};
+    Object.keys(c[1])
+      .sort()
+      .forEach(k => {
+        if (!known[k]) extra[k] = c[1][k];
+      });
+    if (Object.keys(extra).length) b.extra = extra;
+    return b;
+  });
+}
+var setHash = battles => crypto.createHash('sha1').update(JSON.stringify(battles)).digest('hex').slice(0, 12);
+
+/* The frozen set called name: its offset, cases and hash, verified against the cases the census would play now. */
+function frozenSet(name, M) {
+  var file = JSON.parse(fs.readFileSync(setsFile(), 'utf8'));
+  var def = file.sets[name];
+  if (!def)
+    refuse(
+      'no frozen set called "' + name + '" in the sets file (' + Object.keys(file.sets).join(', ') + ')'
+    );
+  var battles = battlesOf(M, def.seedOffset, def.cases);
+  if (setHash(battles) !== def.hash || JSON.stringify(battles) !== JSON.stringify(def.battles))
+    refuse(
+      'frozen set "' +
+        name +
+        '" no longer matches the census cases (hash ' +
+        setHash(battles) +
+        ', frozen ' +
+        def.hash +
+        '): the set was edited or the cases changed'
+    );
+  return { name: name, offset: def.seedOffset, hash: def.hash, cases: def.cases || null, file: fileHash() };
+}
+
+/* The arm options that are the frozen battle's own setup, not a candidate's behaviour. The worker applies arm options after the case,
+   so any of these in --arm would silently replace the frozen seed, scenario, size, respawn setting or length. */
+var FROZEN_ARM_OPTS = { scenario: 1, seed: 1, squads: 1, enemySquads: 1, respawn: 1, duration: 1 };
+function checkFrozenArm(opts, label) {
+  Object.keys(FROZEN_ARM_OPTS).forEach(function (k) {
+    if (opts && opts[k] !== undefined) refuse(label + ' sets ' + k + ' in --arm; a frozen battle fixes it');
+  });
+}
+
+/* The options of a run on a frozen set (null when the run is not on one). armOpts: the parsed --arm options, so none of them can
+   replace the frozen battle's setup. */
+function validateFrozen(A, M, armOpts) {
+  if (A.frozen === undefined) return null;
+  var f = frozenSet(A.frozen, M);
+  if (A.only) refuse('--only on a frozen set: the whole set is judged or none of it');
+  if (A.respawn !== undefined && A.respawn !== 'off,on')
+    refuse('--respawn on a frozen set: both settings are judged');
+  if (A['seed-offset'] !== undefined && +A['seed-offset'] !== f.offset)
+    refuse('--seed-offset ' + A['seed-offset'] + " is not the frozen set's " + f.offset);
+  if (!HEAD.test(String(A.head || ''))) refuse('a frozen set is judged for a head: pass --head <sha>');
+  (armOpts || []).forEach(function (opts, i) {
+    checkFrozenArm(opts, 'a frozen run arm ' + (i + 1));
+  });
+  f.head = String(A.head);
+  return f;
+}
+
+/* A result file may be judged as a gate run only if it is a whole frozen set, for a head, from this sets file, and the same set as its baseline. */
+function checkFrozenResult(doc, M, label, want) {
+  var f = doc.frozen;
+  if (!f) refuse(label + ' is not a run on a frozen set (no "frozen" record): not a gate run');
+  if (!f.head) refuse(label + ' records no head');
+  if (!HEAD.test(String(f.head))) refuse(label + ' records an invalid head: ' + f.head);
+  var now = frozenSet(f.name, M);
+  if (now.hash !== f.hash)
+    refuse(label + ' was made on set ' + f.name + ' ' + f.hash + ', which is now ' + now.hash);
+  if (f.file !== now.file)
+    refuse(label + ' was made against another sets file (' + f.file + ', now ' + now.file + ')');
+  if (want && (f.name !== want.name || f.hash !== want.hash))
+    refuse(label + ' is on set ' + f.name + ' ' + f.hash + ', not ' + want.name + ' ' + want.hash);
+  if (f.offset !== now.offset)
+    refuse(label + ' records seed offset ' + f.offset + ', the set is ' + now.offset);
+  if (doc.seedOffset !== now.offset)
+    refuse(label + ' was run at seed offset ' + doc.seedOffset + ', not ' + now.offset);
+  if (doc.seconds !== 600) refuse(label + ' was not run at 600 s (seconds ' + doc.seconds + ')');
+  var expected = battlesOf(M, now.offset, now.cases)
+    .map(b => b.name)
+    .sort();
+  Object.keys(doc.arms || {}).forEach(function (n) {
+    var arm = doc.arms[n] || {};
+    checkFrozenArm(arm.opts, label + ' arm ' + n);
+    ['off', 'on'].forEach(function (r) {
+      var rd = arm.respawn && arm.respawn[r];
+      if (!rd) refuse(label + ' arm ' + n + ' has no respawn ' + r + ' battles: the frozen set has both');
+      var got = Object.keys(rd.cases || {}).sort();
+      if (got.length !== expected.length || got.some((k, i) => k !== expected[i]))
+        refuse(
+          label +
+            ' arm ' +
+            n +
+            ' respawn ' +
+            r +
+            ' is not the whole frozen set: ' +
+            got.join(',') +
+            ' (needs ' +
+            expected.join(',') +
+            ')'
+        );
+    });
+  });
+  return f;
+}
+
 module.exports = {
+  battlesOf: battlesOf,
+  setHash: setHash,
+  frozenSet: frozenSet,
+  validateFrozen: validateFrozen,
+  checkFrozenResult: checkFrozenResult,
   refuse: refuse,
   gateHash: gateHash,
   validateRun: validateRun,
