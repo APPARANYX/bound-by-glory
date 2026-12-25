@@ -734,7 +734,11 @@
         return 1.2;
       },
       why: function (c) {
-        return c.order.mission === 'pullBackObserve' ? 'pull-back-observe' : 'defend-observe';
+        return c.order.mission === 'pullBackObserve'
+          ? 'pull-back-observe'
+          : c.order.mission === 'defendInPlace'
+            ? 'defend-in-place'
+            : 'defend-observe';
       },
       run: function (c) {
         var rt = c.rt,

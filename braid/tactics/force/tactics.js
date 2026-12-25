@@ -803,8 +803,9 @@
                        way past its first 30 m and the area itself clear of every contact his squads report,
                        and the census's route out: the whole line to the HQ clear of them past 30 m.
        defendInPlace   (G2b) when it is overrun or surrounded, assaulting, and he knows no safer area: a
-                       changed order, posture defend where it is, until the expiry, replacing the assault.
-                       A squad holding or defending already is given none (the same order renamed).
+                       changed order, posture defend where it is, until the expiry, replacing the assault; the
+                       squad holds there, in cover (squad tactics: observe). A squad holding or defending already
+                       is given none (the same order renamed).
      The trace of each mission ends ', until <N> s (ends at <T> s)': N the seconds it is protected (#1152).
      No helper, reserve or motorized relief (G2c). Two squads in distress on one axis culminate it, which
      hands the decision back to the arbiter (the ledger). A squad on a mission is not in the main effort,
@@ -1333,7 +1334,9 @@
       dx: d.x,
       dz: d.z,
       posture: 'defend',
-      observe: m.course === 'defendInPlace' ? 0 : 1,
+      /* Every course, defend-in-place too, is carried out by the squad's observe action: in its area it holds,
+         in cover facing the enemy, and does not clear, bound or go out to look (Sol 8073000832, row 12). */
+      observe: 1,
       mission: m.course,
       expiresAt: m.until,
       lookX: m.lookX,
