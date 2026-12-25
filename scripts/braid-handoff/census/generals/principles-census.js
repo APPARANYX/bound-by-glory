@@ -1237,7 +1237,13 @@ function rules(base, arm, ctx) {
     );
   };
   var flagOn = k => !!(ctx.opts && ctx.opts[k]);
-  var cov = arm.momentum.windows >= P.coverage * base.momentum.windows && arm.momentum.blind === 0;
+  // Coverage is judged against a baseline that measured something and saw the generals: a baseline with no windows or any blind
+  // sample leaves every ratio against it empty (0 >= 0.5 x 0 would pass).
+  var cov =
+    base.momentum.windows > 0 &&
+    base.momentum.blind === 0 &&
+    arm.momentum.windows >= P.coverage * base.momentum.windows &&
+    arm.momentum.blind === 0;
 
   // P1
   add(
@@ -1246,7 +1252,14 @@ function rules(base, arm, ctx) {
     'the census sees the generals: no sample without a brief, windows at least ' + P.coverage + ' x baseline',
     'hard',
     cov ? PASS : FAIL,
-    'blind ' + arm.momentum.blind + ', windows ' + arm.momentum.windows + ' of ' + base.momentum.windows
+    'blind ' +
+      arm.momentum.blind +
+      ' (baseline ' +
+      base.momentum.blind +
+      '), windows ' +
+      arm.momentum.windows +
+      ' of ' +
+      base.momentum.windows
   );
   add(
     'P1',

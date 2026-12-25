@@ -111,6 +111,7 @@ function runJobs(jobs, nproc) {
 }
 
 var crypto = require('crypto');
+var G = require('./census-guard.js');
 var GATE = path.join(__dirname, 'principles-gate.json');
 /* The gate is predeclared: every result file carries the hash of the gate it will be judged by, and a report against another
    gate refuses (exit 2) unless it says so loudly. */
@@ -123,21 +124,9 @@ function report(P, A) {
   var baseName = A.base || 'baseline';
   var gateFile = A.gate || GATE;
   var params = JSON.parse(fs.readFileSync(gateFile)).params;
-  var gh = gateHash(gateFile);
-  [docB, docA].forEach(function (d) {
-    if (d.gate !== gh) {
-      console.log(
-        'GATE CHANGED AFTER THE RUN: the results were made for gate ' +
-          (d.gate || 'none recorded') +
-          ', this report uses ' +
-          gh +
-          (A['allow-gate-change']
-            ? ' (allowed by --allow-gate-change; say so wherever this is quoted)'
-            : '. Refusing: re-run, or pass --allow-gate-change.')
-      );
-      if (!A['allow-gate-change']) process.exit(2);
-    }
-  });
+  var gh = G.checkGate(docB, gateFile, A, 'baseline file');
+  G.checkGate(docA, gateFile, A, 'arm file');
+  if (!docB.arms[baseName]) G.refuse('no baseline arm named "' + baseName + '" in the baseline file');
   console.log('gate ' + gh);
   var names = Object.keys(docA.arms).filter(n => !A['arm-b'] || n === A['arm-b']);
   var failed = 0,
@@ -148,7 +137,14 @@ function report(P, A) {
     ['off', 'on'].forEach(function (r) {
       var base = docB.arms[baseName] && docB.arms[baseName].respawn[r],
         arm = docA.arms[n].respawn[r];
-      if (!base || !arm) return;
+      if (!base || !arm) {
+        // an arm without a respawn setting the baseline has is a hole in the evidence: under --strict it is not a skip
+        if (A.strict && docB.arms[baseName].respawn[r] && !arm)
+          G.refuse('--strict: arm ' + n + ' has no respawn ' + r + ' battles, the baseline does');
+        return;
+      }
+      G.checkMeasured(base.aggregate, 'the baseline (respawn ' + r + ')');
+      G.checkMeasured(arm.aggregate, 'arm ' + n + ' (respawn ' + r + ')');
       compared++;
       var rs = P.rules(base.aggregate, arm.aggregate, {
         opts: docA.arms[n].opts,
@@ -231,11 +227,12 @@ function main(P) {
   var A = args(process.argv.slice(2));
   if (A.worker) return worker(P, M, JSON.parse(A.worker));
   if (A.report.length) return report(P, A);
-  var seconds = +(A.seconds || 600),
-    nproc = +(A.jobs || 4),
-    off = +(A['seed-offset'] || 0);
+  var nproc = +(A.jobs || 4);
   var arms = A.arm.length ? A.arm : ['baseline:'];
-  var respawns = (A.respawn || 'off,on').split(',');
+  var V = G.validateRun(A, arms, 'off,on');
+  var seconds = V.seconds,
+    off = V.off,
+    respawns = V.respawns;
   var cases = M.CASES.filter(c => !A.only || A.only.split(',').indexOf(c[0]) >= 0);
   if (!cases.length) throw new Error('no battle matches --only ' + A.only);
   if (!(nproc > 0) || !isFinite(nproc) || Math.floor(nproc) !== nproc) {
