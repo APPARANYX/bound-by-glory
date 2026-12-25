@@ -800,9 +800,12 @@
                        or if the way back is not clear of known contacts).
        pullBackObserve (G2b) when it is overrun, surrounded or losing men, and he knows a safer area and a
                        clear way to it (saferArea): PULL_M m back toward his HQ, away from its contact, the
-                       way past its first 30 m and the area itself clear of every contact his squads report.
-       defendInPlace   (G2b) when it is overrun or surrounded and he knows no safer area: a changed order,
-                       posture defend where it is, until the expiry.
+                       way past its first 30 m and the area itself clear of every contact his squads report,
+                       and the census's route out: the whole line to the HQ clear of them past 30 m.
+       defendInPlace   (G2b) when it is overrun or surrounded, assaulting, and he knows no safer area: a
+                       changed order, posture defend where it is, until the expiry, replacing the assault.
+                       A squad holding or defending already is given none (the same order renamed).
+     The trace of each mission ends ', until <N> s (ends at <T> s)': N the seconds it is protected (#1152).
      No helper, reserve or motorized relief (G2c). Two squads in distress on one axis culminate it, which
      hands the decision back to the arbiter (the ledger). A squad on a mission is not in the main effort,
      not a support squad and not one of the squads a consolidation would move (axisChoice); when its
@@ -953,9 +956,24 @@
     }
     return false;
   }
+  /* The contacts in his squads' reports for a route test, one per report (none merged): every report sent in
+     the last EVIDENCE_AGE s or received in the last EVIDENCE_AGE + 5 s. A blocking test, so the wider set: what
+     the census reads as fresh (by receipt, on samples 5 s apart) is in it. */
+  function routeContacts(rt, force) {
+    var reps = rt.reports[force] || {},
+      out = [];
+    for (var key in reps) {
+      var r = reps[key];
+      if (!r || !r.contact) continue;
+      if (fresh(rt, r) || rt.t - r.t <= EVIDENCE_AGE + 5) out.push({ x: r.contact.x, z: r.contact.z });
+    }
+    return out;
+  }
   /* A safer area he knows the way to, or why not: PULL_M m back toward his HQ (the HQ, if nearer), away from
      the squad's contact, the way past its first 30 m clear of every contact his squads report by WAY_CLEAR
-     m, and the area by AREA_CLEAR m. Known terrain routes are G3's: the way is a straight line. */
+     m, and the area by AREA_CLEAR m. And the census's route out (#905 8053488148; row 15 of Sol 8068574905):
+     the whole line to the HQ, past its first 30 m, passes no reported contact within WAY_CLEAR m. Known
+     terrain routes are G3's: the way is a straight line. */
   function saferArea(rt, force, d, cs) {
     var vx = rt.f.safeX[force] - d.x,
       vz = rt.f.safeZ[force] - d.z,
@@ -972,7 +990,14 @@
     for (var c = 0; c < cs.length; c++)
       if (dist(cs[c].x, cs[c].z, ax, az) < AREA_CLEAR)
         return { ok: false, why: 'a known contact by the area' };
-    return { ok: true, x: ax, z: az, why: Math.round(back) + ' m back, the way clear of known contacts' };
+    if (wayBlocked(d.x, d.z, rt.f.safeX[force], rt.f.safeZ[force], routeContacts(rt, force), 30, WAY_CLEAR))
+      return { ok: false, why: 'a known contact by the line to the HQ' };
+    return {
+      ok: true,
+      x: ax,
+      z: az,
+      why: Math.round(back) + ' m back, the way clear of known contacts, and the line to the HQ'
+    };
   }
   /* The eyes duty (Sol 8069779380, option 2). Consolidating, the general may give a defensive-observe mission
      a target: one objective on a plan path, not culminated and not his, whose evidence is what keeps the shift
@@ -1075,7 +1100,11 @@
   // The course for a squad in distress (see the head of this section), or null.
   function distressCourse(rt, force, P, j, d, cs) {
     var pull = !!rt.flags.pullBackObserve,
-      hard = d.kind === 'overrun' || d.kind === 'surrounded';
+      hard = d.kind === 'overrun' || d.kind === 'surrounded',
+      ord = rt.orders[j],
+      // Defend-in-place replaces a failing assault (Sol 8068574905, row 18); to a squad already holding or
+      // defending it would be the same order renamed.
+      assaulting = !!(ord && ord.posture === 'assault' && ord.objectiveId);
     if (pull) {
       var sa = saferArea(rt, force, d, cs);
       // A pull-back beats observing when preservation does: the squad overrun, surrounded or losing men.
@@ -1084,14 +1113,19 @@
           course: 'pullBackObserve',
           x: sa.x,
           z: sa.z,
-          why: 'safer area ' + Math.round(sa.x) + ',' + Math.round(sa.z) + ' (' + sa.why + ')'
+          why: 'to ' + Math.round(sa.x) + ',' + Math.round(sa.z) + ' (safer area ' + sa.why + ')'
         };
-      if (hard || !rt.flags.defendObserve)
+      if ((hard || !rt.flags.defendObserve) && assaulting)
         return {
           course: 'defendInPlace',
           x: d.x,
           z: d.z,
-          why: 'posture defend where it is (no safer area: ' + sa.why + ')'
+          why:
+            'posture defend where it is, replacing its assault on ' +
+            ord.objectiveId +
+            ' (no safer area: ' +
+            sa.why +
+            ')'
         };
     }
     if (!rt.flags.defendObserve) return null;
@@ -1189,6 +1223,8 @@
       P.g2log[j] = rt.t;
       if (c.eyes) (P.eyesGiven || (P.eyesGiven = Object.create(null)))[c.eyes] = P.consolidatedAt;
       if (d.axis) onAxis[d.axis] = (onAxis[d.axis] || 0) + 1;
+      /* The census's contract (#1152, 26ffcb1): ', until <N> s', N the seconds the mission is protected; the
+         battle time it ends follows in brackets. */
       rt.trace(
         force,
         'distress',
@@ -1199,9 +1235,11 @@
           d.kind +
           ', ' +
           c.why +
-          ', protected until ' +
+          ', until ' +
+          (c.until || PROTECT_S) +
+          ' s (ends at ' +
           Math.round(rt.t + (c.until || PROTECT_S)) +
-          ' s'
+          ' s)'
       );
       // Not in the main effort or on a support mission while it is on this one.
       var e = P.effort.indexOf(j);

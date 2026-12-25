@@ -6,9 +6,11 @@
  *   missions     with them on (meeting 3 and countryside 42, 420 s): squads in distress are given missions, and they
  *                end; every mission order is intent only (posture defend, no objective, an area and an expiry); a
  *                squad on a mission is never ordered to assault before it ends; every pull-back names a safer area
- *                with the way clear of known contacts
+ *                with the way clear of known contacts and the line to the HQ (the census's route out)
+ *   trace        every mission trace ends ', until <N> s (ends at <T> s)', N its protection (the census's contract)
+ *   in place     a defend-in-place replaces an assault (countryside 7, 330 s), never an order to hold or defend
  *   squad        a squad told to observe never bounds, advances, clears or sends men out to look while it is (from 3 s
- *                after the order reaches it: its next think)
+ *                after the order reaches it: its next think; a squad waiting for a new leader decides after succession)
  *   brief        a squad on a mission is briefed as observe, pull back or defend in place, posture defend
  *   exits        every end of a consolidation is traced with the report that changed, or says none did
  *   beliefs      the force tactics reads only beliefs and its own unit list (the principles census's static scan)
@@ -90,7 +92,8 @@ function watched(opts, seconds) {
         delete w.obsSince[i];
         continue;
       }
-      if (w.obsSince[i] == null) w.obsSince[i] = rt.t;
+      // A squad waiting for a new leader makes no decision until succession (its tasks run on): its 3 s start then.
+      if (w.obsSince[i] == null || rt.f.leaderlessUntil[i] > 0) w.obsSince[i] = rt.t;
       if (rt.t - w.obsSince[i] > 3 && FORBIDDEN[rt.actionName[i]])
         w.squadActs.push(b.time.toFixed(1) + ' ' + rt.ext[i] + ' ' + rt.actionName[i]);
     }
@@ -154,9 +157,36 @@ test('every pull-back names a safer area with the way clear of known contacts', 
   for (const w of battles())
     for (const r of w.traces.filter(r => r.action === 'distress' && /^pullBackObserve /.test(r.why))) {
       n++;
-      assert.match(r.why, /safer area -?\d+,-?\d+ \(\d+ m back, the way clear of known contacts\)/);
+      assert.match(
+        r.why,
+        /: \w+, to -?\d+,-?\d+ \(safer area \d+ m back, the way clear of known contacts, and the line to the HQ\), /
+      );
     }
   assert.ok(n >= 1, n + ' pull-backs');
+});
+
+test("every mission trace carries the census's ', until <N> s' (N its protection) and when it ends", function () {
+  let n = 0;
+  for (const w of battles())
+    for (const r of w.traces.filter(
+      r => r.action === 'distress' && /^(defendObserve|pullBackObserve|defendInPlace) /.test(r.why)
+    )) {
+      n++;
+      const m = /, until (\d+) s \(ends at (\d+) s\)$/.exec(r.why);
+      assert.ok(m, r.why);
+      assert.ok(+m[1] === 60 || +m[1] === 120, r.why);
+      assert.ok(Math.abs(+m[2] - (r.t + +m[1])) <= 1, r.t + ' ' + r.why);
+    }
+  assert.ok(n >= 2, n + ' missions');
+});
+
+test('a defend-in-place replaces an assault, never a squad already holding or defending', function () {
+  // countryside 7 (5v5), respawn off: ge's squads assaulting B are surrounded with no way back at 305-310 s
+  const w = watched(Object.assign({ scenario: 'countryside', seed: 7, squads: 5, enemySquads: 5 }, G2), 330);
+  const dip = w.traces.filter(r => r.action === 'distress' && /^defendInPlace /.test(r.why));
+  assert.ok(dip.length >= 1, dip.length + ' defend-in-place missions');
+  for (const r of dip)
+    assert.match(r.why, /, posture defend where it is, replacing its assault on \w+ \(no safer area: /);
 });
 
 test('a squad told to observe never bounds, advances, clears or sends men out to look', function () {
