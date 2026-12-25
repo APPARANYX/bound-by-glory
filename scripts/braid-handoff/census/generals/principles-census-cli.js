@@ -238,6 +238,10 @@ function main(P) {
   var respawns = (A.respawn || 'off,on').split(',');
   var cases = M.CASES.filter(c => !A.only || A.only.split(',').indexOf(c[0]) >= 0);
   if (!cases.length) throw new Error('no battle matches --only ' + A.only);
+  if (!(nproc > 0) || !isFinite(nproc) || Math.floor(nproc) !== nproc) {
+    console.error('--jobs must be a positive integer, not ' + A.jobs);
+    process.exit(2);
+  }
   var jobs = [];
   arms.forEach(function (arm) {
     var name = arm.split(':')[0],

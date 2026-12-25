@@ -11,6 +11,7 @@
 var assert = require('assert');
 var path = require('path');
 var fs = require('fs');
+var cp = require('child_process');
 var root = path.join(__dirname, '..');
 var dir = path.join(root, 'scripts', 'braid-handoff', 'census', 'generals');
 var P = require(path.join(dir, 'principles-census.js'));
@@ -1430,6 +1431,18 @@ test("rules: the relief slice is held to Opus's bars (nothing <= 30%, overrun no
   assert.equal(verdict(P.rules(baseline(), bad, CTX({ distressRelief: true })), 'conc.relief'), P.FAIL);
   bad.conc.reliefIntoBad = 0;
   assert.equal(verdict(P.rules(baseline(), bad, CTX({ distressRelief: true })), 'conc.relief'), P.PASS);
+});
+
+// ---------------- command line ----------------
+test('CLI: invalid --jobs counts cannot exit successfully without running a battle', function () {
+  var cli = path.join(dir, 'principles-census-cli.js');
+  ['0', 'nope', '-2'].forEach(function (jobs) {
+    var r = cp.spawnSync(process.execPath, [cli, '--jobs', jobs, '--only', 'meeting-3'], {
+      encoding: 'utf8'
+    });
+    assert.notStrictEqual(r.status, 0, '--jobs ' + jobs + ' must not exit 0');
+    assert.ok(/positive integer/.test(r.stderr), '--jobs ' + jobs + ' explains the refusal: ' + r.stderr);
+  });
 });
 
 // ---------------- on a real battle ----------------
