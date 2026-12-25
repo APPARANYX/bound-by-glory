@@ -1,8 +1,8 @@
 // The generals' axis ledger (axisLedger, #905 8048023265; off by default). Headless battles, as the momentum
 // census ran them (createBattle defaults, 600 s cap):
 // 1. off (the default, or axisLedger:false): no ledger is kept and the brief has no axes;
-// 2. on, meeting seed 3 for 340 s: an axis is called culminated on cost without progress, the plan breaks off it
-//    and, while it is culminated, no main-effort squad is sent back to it;
+// 2. on, meeting seed 3 for 340 s: an axis is called culminated on cost without progress; while it is, no plan
+//    is committed with it as its first step and no main-effort squad is sent to it;
 // 3. on: the reserve goes in only on a named trigger (exploit, plug, the main effort on or taking its objective,
 //    the enemy at an objective held, a counterattack), never "held up", "below 60%" or the 4-min backstop;
 // 4. on: the brief carries each axis as the ledger has it.
@@ -58,13 +58,18 @@ const on = run({ axisLedger: true }, 340, b => {
     for (const o of br.orders)
       if (o.role === 'main effort' && o.objective && br.axes[o.objective] && br.axes[o.objective].culminated)
         violations.push(`${rt.t.toFixed(1)} ${br.side} ${o.squad} main effort on culminated ${o.objective}`);
+    const first = br.steps[0] && br.axes[br.steps[0]];
+    if (first && first.culminated && br.committedAt > first.at)
+      violations.push(
+        `${rt.t.toFixed(1)} ${br.side} plan ${br.plan} committed at ${br.committedAt} on culminated ${br.steps[0]}`
+      );
   }
 });
 const culm = on.events.filter(e => e.action === 'axis' && /^culminated at /.test(e.why));
-const breaks = on.events.filter(e => e.action === 'plan' && /^axis culminated at /.test(e.why));
+const breaks = on.events.filter(e => e.action === 'plan' && /culminated at /.test(e.why));
 assert.ok(culm.length >= 1, 'on: an axis is called culminated by 340 s');
-assert.ok(breaks.length >= 1, 'on: the plan breaks off a culminated axis');
-assert.deepEqual(violations, [], 'on: no main-effort squad sent to a culminated axis');
+assert.ok(breaks.length >= 1, 'on: a plan broken off a culminated attack by 340 s');
+assert.deepEqual(violations, [], 'on: no plan on, and no main-effort squad sent to, a culminated axis');
 const reserve = on.events.filter(e => e.action === 'reserve').map(e => e.why);
 for (const why of reserve)
   assert.ok(

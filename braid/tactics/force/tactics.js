@@ -225,8 +225,8 @@
      reserve. Momentum (men lost a metre gained) and the ground gained
      weigh in the plans (scorePlan), and the reserve goes in only to
      exploit a gain or to plug a collapse (reserveTrigger). */
-  var AXIS_WINDOW = 90, // s of sitreps an axis is judged on
-    AXIS_FULL = 75, // s of them a squad needs on an axis to be judged there
+  var AXIS_WINDOW = 60, // s of sitreps an axis is judged on (90 at first: #1124's census, Ivan 8051265551)
+    AXIS_FULL = 50, // s of them a squad needs on an axis to be judged there (75 at first)
     AXIS_HOLD = 150, // s a culminated axis is no option
     AXIS_DWELL = 60, // s after the ledger broke a plan before it can again
     AXIS_NEAR = 40; // m: an axis this near its objective and gaining is never culminated
@@ -880,7 +880,10 @@
   function axesBrief(rt, force) {
     var L = rt.ledgers[force],
       out = {};
-    for (var id in L.last) out[id] = Object.assign({ culminated: axisCulminated(rt, force, id) }, L.last[id]);
+    for (var id in L.last) {
+      out[id] = Object.assign({ culminated: axisCulminated(rt, force, id) }, L.last[id]);
+      if (out[id].culminated) out[id].at = +L.culm[id].t.toFixed(1);
+    }
     for (var cid in L.culm)
       if (!out[cid] && axisCulminated(rt, force, cid))
         out[cid] = { culminated: true, at: +L.culm[cid].t.toFixed(1) };
