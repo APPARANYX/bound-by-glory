@@ -69,7 +69,10 @@ function count(rows) {
         same(f.support, r.support) &&
         same(f.movers, r.movers) &&
         f.support.every(sheltered) &&
-        f.action === 'pullBackObserve' &&
+        f.mission === 'pull-back-observe' &&
+        f.action === 'observe' &&
+        f.movers.every(m => m.task === 'withdraw') &&
+        f.support.every(m => m.task === 'hold') &&
         f.supported === true
     );
     const end = r.frames.at(-1);
@@ -138,7 +141,13 @@ if (require.main === module) {
   });
   const mover = { ...man(1, 0, 0), destination: { x: 0, z: 5 } };
   const guard = man(2, 4, 0);
-  const frame = (m, g = guard) => ({ action: 'pullBackObserve', movers: [m], support: [g], supported: true });
+  const frame = (m, g = guard) => ({
+    mission: 'pull-back-observe',
+    action: 'observe',
+    movers: [{ ...m, task: 'withdraw' }],
+    support: [{ ...g, task: 'hold' }],
+    supported: true
+  });
   const moving = frame(man(1, 0, 2, true)),
     end = frame(man(1, 0, 5));
   const attempt = (id, available) => {
@@ -183,6 +192,17 @@ if (require.main === module) {
   });
   assert.equal(count([hold]).share, null);
   assert.throws(() => count([ok, ok]));
+  // Do not infer procedure or endpoint cover from a bound-done trace.
+  for (const patch of [
+    ...['advance', 'clear', 'investigate'].map(action => ({ action })),
+    { mission: 'defend-in-place' },
+    { movers: [{ ...moving.movers[0], task: 'hold' }] },
+    { support: [{ ...moving.support[0], task: 'withdraw' }] }
+  ]) {
+    const result = count([{ ...ok, frames: [{ ...moving, ...patch }, end] }]);
+    assert.equal(result.observable, 1);
+    assert.equal(result.compliant, 0);
+  }
   const bad = count([
     { ...ok, id: 'bare', frames: [moving, frame({ ...man(1, 0, 5), x: 1 })] },
     { ...ok, id: 'moving-support', frames: [frame(man(1, 0, 2, true), man(2, 4, 0, true)), end] },
