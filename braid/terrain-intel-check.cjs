@@ -101,3 +101,19 @@ assert.deepEqual(read([guarded]), yes);
 assert.deepEqual(read([{ ...trip, elevation: 999, enemy: true, terrain: [1] }]), yes);
 assert.deepEqual(read([]), unknown);
 console.log('G3 terrain report boundary passed');
+
+// The Lab script loader and Node must see the same read-only capability.
+const lab = {};
+require('node:vm').runInNewContext(
+  require('node:fs').readFileSync(require.resolve('./tactics/force/terrain-intel.js'), 'utf8'),
+  lab
+);
+assert.deepEqual(JSON.parse(JSON.stringify(lab.BraidTerrainIntel.assess(on, 40, scope, [trip]))), yes);
+assert.deepEqual(read(null), unknown);
+for (const mobility of ['foot', 'truck', 'armor']) {
+  const query = { ...scope, mobility };
+  const report = { ...trip, mobility };
+  assert.deepEqual(read([report], 40, query), yes);
+  assert.deepEqual(read([{ ...report, approach: 'east' }], 40, query), unknown);
+  assert.deepEqual(read([{ ...report, enemy: false, terrain: [] }], 40, query), yes);
+}
