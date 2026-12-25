@@ -201,6 +201,15 @@
          default here and in the Lab (?axisLedger=1 or the token axis-ledger on): off, the generals plan as
          before, exactly. */
       rt.flags.axisLedger = !!opts.axisLedger;
+      /* defendObserve (G2a) and pullBackObserve (G2b), with axisLedger (#905 8068574905): a squad of his in
+         distress (pinned, overrun or surrounded, on his fresh reports) is given a defensive mission, intent
+         and area and expiry only: observe from an area set back from its contact (G2a), or pull back to a
+         safer area he knows the way to, or defend in place with a changed order when there is none (G2b).
+         The squad chooses its route, cover and observation point (squad tactics: observe). Off by default
+         here and in the Lab (?defendObserve=1, ?pullBackObserve=1, or the tokens defend-observe and
+         pull-back-observe on): off, nothing of it runs. */
+      rt.flags.defendObserve = !!opts.defendObserve;
+      rt.flags.pullBackObserve = !!opts.pullBackObserve;
       /* downedClear:false: the throw check passes over a friend lying wounded
        (he is not counted among the living). On: none within 13 m of the
        burst. */

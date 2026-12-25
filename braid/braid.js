@@ -474,6 +474,8 @@
       wallGrenade: true,
       intention: true,
       axisLedger: false, // off by default (world opts.axisLedger; G1, #905 8056982906)
+      defendObserve: false, // off by default (world opts.defendObserve; G2a, #905 8068574905)
+      pullBackObserve: false, // off by default (world opts.pullBackObserve; G2b, #905 8068574905)
       downedClear: true,
       arrivedHold: true,
       dropNotBack: true,

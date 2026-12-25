@@ -612,6 +612,49 @@
       }
     },
     {
+      /* observe (G2: the force's defendObserve and pullBackObserve, #905 8068574905): the company has given the
+         squad a distress mission, an area and an expiry: observe from an area set back from the enemy, or pull
+         back to a safer one. The squad does it its own way. Out of the area it goes back to it cover to cover
+         (its men fall back by bounds, as in a withdrawal); in it they take cover facing the enemy and watch.
+         It does not bound, advance, clear or send men out to look. Its men still fire, take cover or break by
+         their own judgment, a squad that is broken still withdraws, and its sitreps go on. */
+      id: 'observe',
+      min: 1.0,
+      when: function (c) {
+        return !!(c.order && c.order.observe);
+      },
+      score: function () {
+        return 1.2;
+      },
+      why: function (c) {
+        return c.order.mission === 'pullBackObserve' ? 'pull-back-observe' : 'defend-observe';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          f = rt.f,
+          o = c.order,
+          r = o.r || 20,
+          inArea = dist(c.x, c.z, o.x, o.z) <= r,
+          d = orderDir(o),
+          kids = livingChildren(rt, c.i);
+        rt.i.boundState[c.i] = 0;
+        for (var k = 0; k < kids.length; k++)
+          sendTask(rt, c.i, kids[k], {
+            x: o.x,
+            z: o.z,
+            dx: d.x,
+            dz: d.z,
+            r: r,
+            posture: 'defend',
+            roleCode: inArea ? TASK.hold : TASK.withdraw,
+            rallyX: inArea ? f.safeX[c.i] : o.x,
+            rallyZ: inArea ? f.safeZ[c.i] : o.z,
+            lookX: o.lookX != null ? o.lookX : null,
+            lookZ: o.lookZ != null ? o.lookZ : null
+          });
+      }
+    },
+    {
       id: 'bound',
       min: 1.0,
       when: function (c) {
@@ -639,6 +682,7 @@
       min: 2.0,
       when: function (c) {
         if (!c.order || c.strength < 0.25 || !c.rt.adapter.buildingNear) return false;
+        if (c.order.observe) return false; // observing (G2): it does not clear
         var B = c.rt.adapter.buildingNear(c.order.x, c.order.z, 20);
         if (!B) return false;
         c._bld = B;
@@ -697,6 +741,7 @@
           f = rt.f,
           going = rt.actionName[c.i] === 'investigate' && c.t - f.investAt[c.i] < 45;
         if (!c.order || c.strength < 0.5) return false;
+        if (c.order.observe) return false; // observing (G2): nobody goes out to look
         if (!going) {
           if (!c.threat || c.threat.src === 0 || c.t - f.investAt[c.i] < 65) return false;
           if (c.order.posture !== 'defend' && !c.inOrder) return false;
