@@ -285,6 +285,9 @@
         hist: Object.create(null), // squad -> its reports of the last HIST_S s, whatever it was doing (for windows)
         verdict: Object.create(null), // objective -> { t1, bad }: its last whole 30 s window judged, however old
         culm: Object.create(null),
+        // axis -> the t of the culm record a consolidation reopened on (Ergo #1151). That record does not
+        // culminate again: its balance flickering back is no new culmination, and a consolidation would churn on it.
+        reopenedRec: Object.create(null),
         last: Object.create(null),
         brokeAt: -1e9
       };
@@ -293,11 +296,13 @@
   /* Culminated by the ledger: for AXIS_HOLD s, and after that until the balance there has changed in the
      general's favour since: the enemy his squads meet there down by RESUME_THREAT (to none, when it was
      less), seen with fresh eyes, or the power of his force up by RESUME_POWER. Time alone does not reopen
-     an axis. */
+     an axis. Once a consolidation has ended on that change, the record stays reopened (reopenedRec). */
   function axisCulminated(rt, force, id) {
     var L = rt.ledgers && rt.ledgers[force],
       c = L && id != null ? L.culm[id] : null;
     if (!c) return false;
+    // A record a consolidation already reopened on stays reopened; only a new ledger culmination culminates again.
+    if (L.reopenedRec && L.reopenedRec[id] === c.t) return false;
     if (rt.t - c.t < AXIS_HOLD) return true;
     return !reopened(rt, force, id, c);
   }
@@ -1614,6 +1619,12 @@
     if (P.consolidate) {
       P.effort = [];
       P.consolidatedAt = going ? old.consolidatedAt : rt.t;
+      // The consolidation was entered on the ledger's own culmination, not only on a squad's report
+      // (culminatedAt). Only such a consolidation ends when the axis reopens: axisCulminated was false at
+      // the start of one entered on a squad's report, and the reopen check would end it at once (Ergo #1151).
+      P.consolidatedCulminated = going
+        ? old.consolidatedCulminated
+        : axisCulminated(rt, force, P.consolidate);
       // G2: what each squad of his reported when it began, against which its end is named (consolidationExit)
       P.consolSnap = going ? old.consolSnap : g2On(rt) ? reportSnap(rt, force) : undefined;
     }
@@ -1688,13 +1699,24 @@
     /* The axis consolidated on has reopened, on G1's own changed-balance rule (axisCulminated, reopened): the
        consolidation ends and the plans are weighed as usual (Sol 8069779380, (a)). No trigger and no threshold
        of its own; traced with the report that reopened it. (Before, a reopened axis never ended a consolidation:
-       legalShift weighs only shifts off an axis still culminated.) */
-    if (rt.flags.axisLedger && P.consolidate && !axisCulminated(rt, force, P.consolidate)) {
+       legalShift weighs only shifts off an axis still culminated.) Ergo's #1151 guards come with it: only a
+       consolidation entered on the ledger's own culmination ends so (one entered on a squad's report of its
+       attack culminating has no ledger record to reopen, and would end at once), not inside AXIS_DWELL s, and
+       the record that reopened stays reopened (reopenedRec): its balance flickering back is no new culmination. */
+    if (
+      rt.flags.axisLedger &&
+      P.consolidate &&
+      P.consolidatedCulminated &&
+      rt.t - P.consolidatedAt >= AXIS_DWELL &&
+      !axisCulminated(rt, force, P.consolidate)
+    ) {
       rt.trace(
         force,
         'axis',
         'consolidation at ' + P.consolidate + ' reopens: ' + reopenEvidence(rt, force, P.consolidate)
       );
+      var cm = ledgerOf(rt, force).culm[P.consolidate];
+      if (cm) ledgerOf(rt, force).reopenedRec[P.consolidate] = cm.t;
       return 'the balance at ' + P.consolidate + ' changed';
     }
     if (rt.flags.axisLedger && P.consolidate && rt.t - P.consolidatedAt >= AXIS_DWELL) {
