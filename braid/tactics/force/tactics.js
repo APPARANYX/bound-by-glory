@@ -1335,12 +1335,14 @@
       return null;
     }
     /* A support mission is legal only while supportLegal holds, weighed every cycle (Sol 8063157550): when
-       it ends the squad consolidates, and starts no new one for AXIS_DWELL s. */
+       it ends the squad consolidates, and starts no new one for AXIS_DWELL s. A change of focus is a new
+       mission too (the trace names the focus it supports). */
     var assault = ownerOf(rt, force, o.id) !== sideOf(rt, force) && o.id !== P.focus;
+    var starting = P.support[j] !== o.id || P.supportOf[j] !== P.focus;
     if (
       assault &&
-      (!supportLegal(rt, force, P, P.support[j] !== o.id) ||
-        (P.support[j] !== o.id && P.supportEnd[j] != null && rt.t - P.supportEnd[j] < AXIS_DWELL))
+      (!supportLegal(rt, force, P, starting) ||
+        (starting && P.supportEnd[j] != null && rt.t - P.supportEnd[j] < AXIS_DWELL))
     ) {
       if (P.support[j]) P.supportEnd[j] = rt.t;
       P.support[j] = null;
@@ -1427,7 +1429,7 @@
       o = P.focus ? rt.objectives.get(P.focus) : null;
     if (!L || !o) return false;
     var lost = 0,
-      gain = 0,
+      gains = [],
       n = 0,
       contact = false;
     // The squads assaulting the focus when the window began, judged at both ends wherever they went (the census's).
@@ -1442,16 +1444,18 @@
           if (e.obj !== P.focus || e.posture !== 'assault' || e.t > t0 + 5) break;
           first = e;
         }
+        if (e.contact) contact = true;
         last = e;
       }
       if (!first || last.t - first.t < 20) continue;
       n++;
       lost += Math.max(0, first.men - last.men);
-      gain += dist(first.x, first.z, o.x, o.z) - dist(last.x, last.z, o.x, o.z);
-      if (last.contact) contact = true;
+      gains.push(dist(first.x, first.z, o.x, o.z) - dist(last.x, last.z, o.x, o.z));
     }
     if (!n) return false;
-    gain /= n;
+    // One squad's ground is not the axis's: a window is bad if any squad of it is stalled (the census's per-man mean can only be
+    // read from the men themselves, so a squad going backwards is never averaged away by another's gain).
+    var gain = Math.min.apply(null, gains);
     return (gain < 5 && lost < 2 && contact) || (lost >= 2 && gain < 15);
   }
   function effortPower(rt, force, P) {
