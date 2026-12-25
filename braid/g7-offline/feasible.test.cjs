@@ -106,6 +106,7 @@ q.rf.through = 7;
 q.rf.pool -= 8;
 reject(q);
 q.arrival = 'R';
+q.axis.gapAt = 130;
 assert.ok(run(q).eligible);
 assert.equal(run(q).lateAssignment, false);
 assert.equal(assess(true,null,{ ...ctx, now:101 },q).lateAssignment, true);
