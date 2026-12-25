@@ -115,7 +115,11 @@ function battlesOf(M, offset, names) {
 }
 var setHash = battles => crypto.createHash('sha1').update(JSON.stringify(battles)).digest('hex').slice(0, 12);
 
-/* The frozen set called name: its offset, cases and hash, verified against the cases the census would play now. */
+var battleKey = b => [b.scenario, b.seed, b.squads, b.enemySquads].join('|');
+
+/* The frozen set called name: its offset, cases and hash, verified against the cases the census would play now. A set made of blocks
+   (Sol 8073001308: the G2 validation is g1-reserve and two new untouched blocks) is judged as one: its hash is the hash of its blocks'
+   hashes, each block is verified as a set, and no two blocks play the same scenario, seed and size. */
 function frozenSet(name, M) {
   var file = JSON.parse(fs.readFileSync(setsFile(), 'utf8'));
   var def = file.sets[name];
@@ -123,6 +127,35 @@ function frozenSet(name, M) {
     refuse(
       'no frozen set called "' + name + '" in the sets file (' + Object.keys(file.sets).join(', ') + ')'
     );
+  if (def.blocks) {
+    var seen = {};
+    var blocks = def.blocks.map(function (b) {
+      var bd = file.sets[b];
+      if (!bd || bd.blockOf !== name || bd.blocks)
+        refuse('the frozen set "' + name + '" lists "' + b + '", which is not a block of it');
+      var f = frozenSet(b, M);
+      battlesOf(M, f.offset, f.cases).forEach(function (x) {
+        if (seen[battleKey(x)])
+          refuse('the blocks of "' + name + '" play the same battle twice (' + battleKey(x) + ')');
+        seen[battleKey(x)] = 1;
+      });
+      return { name: b, offset: f.offset, hash: f.hash, cases: f.cases };
+    });
+    var all = setHash(blocks.map(b => b.hash));
+    if (all !== def.hash)
+      refuse(
+        'frozen set "' + name + '" no longer matches its blocks (hash ' + all + ', frozen ' + def.hash + ')'
+      );
+    return {
+      name: name,
+      offset: null,
+      offsets: blocks.map(b => b.offset),
+      hash: def.hash,
+      cases: null,
+      file: fileHash(),
+      blocks: blocks
+    };
+  }
   var battles = battlesOf(M, def.seedOffset, def.cases);
   if (setHash(battles) !== def.hash || JSON.stringify(battles) !== JSON.stringify(def.battles))
     refuse(
@@ -146,6 +179,28 @@ function checkFrozenArm(opts, label) {
   });
 }
 
+/* The flags and truck setting a cumulative-gate arm name stands for. A run may not be called six-arm just because its names are
+   present: an @t2 arm that ran trucks 0, or a candidate with the G2 flags off, would judge a different battle under the cell's
+   name. Names outside this set (extra arms) are not constrained. */
+var FROZEN_ARM_ROLE = {
+  baseline: {},
+  g1only: { axisLedger: true },
+  cand: { axisLedger: true, defendObserve: true, pullBackObserve: true },
+  flagoff: {}
+};
+function checkFrozenArmRole(opts, name, label) {
+  opts = opts || {};
+  var t2 = /@t2$/.test(name),
+    want = FROZEN_ARM_ROLE[name.replace(/@t2$/, '')];
+  if (t2 ? opts.trucks !== 2 : opts.trucks !== undefined && opts.trucks !== 0)
+    refuse(label + ' must run ' + (t2 ? 'trucks=2' : 'trucks 0') + ', not trucks=' + opts.trucks);
+  if (!want) return;
+  ['axisLedger', 'defendObserve', 'pullBackObserve'].forEach(function (k) {
+    var got = opts[k] === true || opts[k] === 1;
+    if (got !== !!want[k]) refuse(label + ' must run with ' + k + '=' + (want[k] ? 'true' : 'false'));
+  });
+}
+
 /* The options of a run on a frozen set (null when the run is not on one). armOpts: the parsed --arm options, so none of them can
    replace the frozen battle's setup. */
 function validateFrozen(A, M, armOpts, armNames) {
@@ -153,6 +208,20 @@ function validateFrozen(A, M, armOpts, armNames) {
   var f = frozenSet(A.frozen, M);
   var def = JSON.parse(fs.readFileSync(setsFile(), 'utf8')).sets[A.frozen];
   if (def.spent) refuse('the frozen set "' + A.frozen + '" is spent: ' + def.spent);
+  if (def.blockOf)
+    refuse(
+      'the frozen set "' +
+        A.frozen +
+        '" is one block of "' +
+        def.blockOf +
+        '": it is run only as part of it (--frozen ' +
+        def.blockOf +
+        ')'
+    );
+  (def.blocks || []).forEach(function (b) {
+    var bd = JSON.parse(fs.readFileSync(setsFile(), 'utf8')).sets[b];
+    if (bd.spent) refuse('the block "' + b + '" of "' + A.frozen + '" is spent: ' + bd.spent);
+  });
   if (A.only) refuse('--only on a frozen set: the whole set is judged or none of it');
   if (A.respawn !== undefined && A.respawn !== 'off,on')
     refuse('--respawn on a frozen set: both settings are judged');
@@ -178,6 +247,10 @@ function validateFrozen(A, M, armOpts, armNames) {
         '; missing ' +
         need.join(', ')
     );
+  if (def.requireArmRoles && armOpts && armOpts.length === (armNames || []).length)
+    (armNames || []).forEach(function (n, i) {
+      if (FROZEN_ARM_ROLE[n.replace(/@t2$/, '')]) checkFrozenArmRole(armOpts[i], n, 'a frozen run arm ' + n);
+    });
   f.head = String(A.head);
   return f;
 }
@@ -195,14 +268,36 @@ function checkFrozenResult(doc, M, label, want) {
     refuse(label + ' was made against another sets file (' + f.file + ', now ' + now.file + ')');
   if (want && (f.name !== want.name || f.hash !== want.hash))
     refuse(label + ' is on set ' + f.name + ' ' + f.hash + ', not ' + want.name + ' ' + want.hash);
-  if (f.offset !== now.offset)
-    refuse(label + ' records seed offset ' + f.offset + ', the set is ' + now.offset);
-  if (doc.seedOffset !== now.offset)
-    refuse(label + ' was run at seed offset ' + doc.seedOffset + ', not ' + now.offset);
+  if (now.blocks) {
+    if (JSON.stringify(f.blocks) !== JSON.stringify(now.blocks))
+      refuse(label + ' records other blocks than the set "' + now.name + '" has');
+    if (JSON.stringify(doc.seedOffsets) !== JSON.stringify(now.offsets))
+      refuse(
+        label +
+          ' was run at seed offsets ' +
+          JSON.stringify(doc.seedOffsets) +
+          ', not ' +
+          JSON.stringify(now.offsets)
+      );
+  } else {
+    if (f.offset !== now.offset)
+      refuse(label + ' records seed offset ' + f.offset + ', the set is ' + now.offset);
+    if (doc.seedOffset !== now.offset)
+      refuse(label + ' was run at seed offset ' + doc.seedOffset + ', not ' + now.offset);
+  }
   if (doc.seconds !== 600) refuse(label + ' was not run at 600 s (seconds ' + doc.seconds + ')');
-  var expected = battlesOf(M, now.offset, now.cases)
-    .map(b => b.name)
-    .sort();
+  var expected = (
+    now.blocks
+      ? now.blocks.reduce(
+          (a, b) => a.concat(battlesOf(M, b.offset, b.cases).map(x => b.name + ':' + x.name)),
+          []
+        )
+      : battlesOf(M, now.offset, now.cases).map(b => b.name)
+  ).sort();
+  var def = JSON.parse(fs.readFileSync(setsFile(), 'utf8')).sets[f.name];
+  var complete = def && def.requireArms && def.requireArms.every(n => doc.arms && doc.arms[n]);
+  if (def && def.requireArmRoles && complete)
+    def.requireArms.forEach(n => checkFrozenArmRole(doc.arms[n].opts, n, label + ' arm ' + n));
   Object.keys(doc.arms || {}).forEach(function (n) {
     var arm = doc.arms[n] || {};
     checkFrozenArm(arm.opts, label + ' arm ' + n);
@@ -230,8 +325,10 @@ function checkFrozenResult(doc, M, label, want) {
 
 module.exports = {
   battlesOf: battlesOf,
+  battleKey: battleKey,
   setHash: setHash,
   frozenSet: frozenSet,
+  setsFile: setsFile,
   validateFrozen: validateFrozen,
   checkFrozenResult: checkFrozenResult,
   refuse: refuse,

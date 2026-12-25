@@ -123,20 +123,36 @@ function observer(root) {
     prepare: function (b, trace) {
       var rt = b.rt;
       trace.events = events;
+      // The squads' own observe traces (the bounds of a pull-back, G2b): kept apart from the force's, which the other measures read.
+      trace.squadEvents = [];
       trace.termKeys = [];
       var orig = rt.trace;
       rt.trace = function (i, action) {
         var r = orig.apply(this, arguments);
+        if (rt.i.kind[i] === 1 && action === 'observe')
+          trace.squadEvents.push({
+            t: +rt.t.toFixed(1),
+            side: rt.i.side[i],
+            sq: rt.ext[i],
+            why: String(arguments[2] || '')
+          });
         if (rt.i.kind[i] === 2 && action !== 'idle') {
           var reps = rt.reports[i] || {},
-            ages = {};
-          for (var k in reps) if (reps[k]) ages[k] = +(rt.t - reps[k].t).toFixed(1);
+            ages = {},
+            srcAges = {};
+          for (var k in reps)
+            if (reps[k]) {
+              ages[k] = +(rt.t - reps[k].t).toFixed(1);
+              // The age the general's own freshness rules use runs from the report's source time (G0), not its delivery.
+              if (reps[k].src != null) srcAges[k] = +(rt.t - reps[k].src).toFixed(1);
+            }
           events.push({
             t: +rt.t.toFixed(1),
             side: rt.i.side[i],
             action: action,
             why: arguments[2] || null,
-            ages: ages
+            ages: ages,
+            srcAges: srcAges
           });
         }
         return r;
@@ -164,7 +180,8 @@ function observer(root) {
               : null,
             r.objective || null,
             r.culminated ? [r.culminated.obj, +r.culminated.t.toFixed(1)] : null,
-            r.status || null
+            r.status || null,
+            r.src != null ? +r.src.toFixed(1) : null
           ];
         }
         for (var j = 0; j < rt.n; j++)
@@ -192,7 +209,8 @@ function observer(root) {
         });
       }
       // What each squad's men are doing (soldier actions, cover, rounds left), for the defensive-posture guard.
-      var posture = {};
+      var posture = {},
+        teams = {};
       b.order.forEach(function (id) {
         var m = b.bodies[id];
         if (!m.alive || m.downed) return;
@@ -201,8 +219,22 @@ function observer(root) {
           cs = rt.coverState && rt.coverState[m.idx];
         q[0]++;
         if (isAttacking(act)) q[1]++;
-        if (cs && cs.sheltered && rt.t - cs.t < 2) q[2]++;
+        var shelt = !!(cs && cs.sheltered && rt.t - cs.t < 2);
+        if (shelt) q[2]++;
         q[3] += m.ammo || 0;
+        // each team of the squad: men up, men moving, men stopped and sheltered (the squad's own words for a covered bound)
+        var tm = rt.i.team ? rt.i.team[m.idx] : 0;
+        var tq =
+          teams[m.squad] ||
+          (teams[m.squad] = [
+            [0, 0, 0],
+            [0, 0, 0]
+          ]);
+        if (tm === 0 || tm === 1) {
+          tq[tm][0]++;
+          if (rt.i.move && rt.i.move[m.idx]) tq[tm][1]++;
+          else if (shelt) tq[tm][2]++;
+        }
       });
       var truth = {};
       b.objectives.forEach(function (o) {
@@ -213,7 +245,7 @@ function observer(root) {
         });
         truth[o.id] = n;
       });
-      smp.px = { f: f, truth: truth, posture: posture };
+      smp.px = { f: f, truth: truth, posture: posture, teams: teams };
     },
     finish: function (b, trace) {
       trace.termKeys = Object.keys(b.__terms || {});
@@ -983,27 +1015,14 @@ function distressEpisodes(trace) {
           ep.last = smp.t;
           return;
         }
-        // route out
-        var sx = f.safe[0],
-          sz = f.safe[1];
-        var toS = Math.atan2(sz - r[4], sx - r[3]),
-          toC = Math.atan2(c[1] - r[4], c[0] - r[3]);
-        var ang = Math.abs(((toS - toC + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
-        var away = (ang * 180) / Math.PI > 90;
-        var clear = true,
-          len = dist(r[3], r[4], sx, sz);
-        for (var d = 30; d < len && clear; d += 5) {
-          var px = r[3] + ((sx - r[3]) * d) / len,
-            pz = r[4] + ((sz - r[4]) * d) / len;
-          if (contacts.some(q => dist(q[0], q[1], px, pz) < 40)) clear = false;
-        }
+        var routeOk = routeOut(f, r, contacts);
         ep = {
           side: side,
           sq: sq,
           t0: smp.t,
           last: smp.t,
           type: type,
-          route: away && clear,
+          route: routeOk,
           k: k,
           c: c,
           pos: [r[3], r[4]]
@@ -1014,6 +1033,41 @@ function distressEpisodes(trace) {
     });
   });
   return eps;
+}
+
+/* The route-out test, on one report: the line from the squad to its force's safe point leads away from its contact (more than 90 degrees from
+   the line to the contact) and, past its first 30 m, passes no reported contact within 40 m. r: the squad's report (position r[3], r[4],
+   contact r[5]); contacts: the contacts of the side's fresh reports. */
+function routeOut(f, r, contacts) {
+  var c = r[5];
+  var sx = f.safe[0],
+    sz = f.safe[1];
+  var toS = Math.atan2(sz - r[4], sx - r[3]),
+    toC = Math.atan2(c[1] - r[4], c[0] - r[3]);
+  var ang = Math.abs(((toS - toC + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+  var away = (ang * 180) / Math.PI > 90;
+  var clear = true,
+    len = dist(r[3], r[4], sx, sz);
+  for (var d = 30; d < len && clear; d += 5) {
+    var px = r[3] + ((sx - r[3]) * d) / len,
+      pz = r[4] + ((sz - r[4]) * d) / len;
+    if (contacts.some(q => dist(q[0], q[1], px, pz) < 40)) clear = false;
+  }
+  return away && clear;
+}
+
+/* Row 15 (Sol 8072919089): the route-out test for one squad on the latest sample at or before t, whatever the census labelled the squad.
+   null when it cannot be measured: no sample, no report of the squad, or a report without a contact to lead away from. */
+function routeOutAt(trace, side, sq, t) {
+  var k = sampleIndex(trace, t);
+  var f = k >= 0 ? fAt(trace.samples[k], side) : null;
+  var r = f && f.reps[sq];
+  if (!r || !r[5]) return null;
+  var contacts = Object.keys(f.reps)
+    .filter(q => f.reps[q][0] <= 30)
+    .map(q => f.reps[q][5])
+    .filter(Boolean);
+  return routeOut(f, r, contacts);
 }
 
 function distress(trace) {
@@ -1148,6 +1202,9 @@ function posture(trace) {
     reportable = 0,
     reportOk = 0,
     closeSum = 0;
+  // Sol 8073001308: the static comparison does not take in the active withdrawal of a pull-back (squads moving back by bounds);
+  // the squad's observing, before or after it, is compared as ever. The withdrawal is judged by pullback().
+  var wds = withdrawals(trace);
   distressEpisodes(trace).forEach(function (ep) {
     var k0 = ep.k,
       k1 = Math.min(trace.samples.length - 1, ep.k + 60 / SAMPLE);
@@ -1159,7 +1216,10 @@ function posture(trace) {
       var smp = trace.samples[q],
         p = smp.px && smp.px.posture && smp.px.posture[ep.sq];
       var f = fAt(smp, ep.side);
-      if (p) {
+      var moving = wds.some(
+        w => w.side === ep.side && w.sq === ep.sq && smp.t >= w.t0 - 1e-6 && smp.t <= w.t1 + 1e-6
+      );
+      if (p && !moving) {
         manT += p[0];
         atk += p[1];
         sheltered += p[2];
@@ -1261,7 +1321,8 @@ function g2Events(trace) {
       sq: m[2],
       until: u ? +u[1] : null,
       why: ev.why,
-      age: ev.ages ? ev.ages[m[2]] : undefined
+      age: ev.ages ? ev.ages[m[2]] : undefined,
+      srcAge: ev.srcAges ? ev.srcAges[m[2]] : undefined
     });
   });
   Object.defineProperty(trace, '__g2', { value: out, enumerable: false });
@@ -1282,12 +1343,12 @@ function g2(trace) {
     assaultIssued: 0,
     protectedSamples: 0
   };
-  var eps = distressEpisodes(trace);
   var changes = {};
   [0, 1].forEach(side => (changes[side] = newOrders(trace, side)));
   var end = trace.samples[trace.samples.length - 1].t;
   g2Events(trace).forEach(function (m) {
     out.missions++;
+    // The force traces the protected seconds, then the absolute battle time it ends in parentheses.
     var win = m.until == null ? 0 : m.until;
     // row 12: an assault order issued to the squad inside its protected window
     changes[m.side].forEach(function (n) {
@@ -1298,44 +1359,228 @@ function g2(trace) {
     var k = sampleIndex(trace, m.t);
     if (m.kind === 'pullBackObserve') {
       out.pullBacks++;
-      var ep = eps.filter(
-        e => e.side === m.side && e.sq === m.sq && e.t0 - 5 <= m.t && e.last + 60 >= m.t
-      )[0];
-      var why = !ep ? 'unmeasured' : !(m.age != null && m.age <= 15) ? 'stale' : !ep.route ? 'noRoute' : null;
+      // judged at its own decision time (Sol 8072919089): the supporting report at most 15 s old, and the route-out test on the latest
+      // sample at or before the decision, whatever kind of distress the census labelled around it (or none: consolidationHold)
+      var route = routeOutAt(trace, m.side, m.sq, m.t);
+      // the report's age runs from its source time (G0), not its delivery
+      var why =
+        route == null
+          ? 'unmeasured'
+          : !(m.srcAge != null && m.srcAge <= 15)
+            ? 'stale'
+            : !route
+              ? 'noRoute'
+              : null;
       if (why) out.pullBackIllegal[why]++;
       else out.pullBackLegal++;
       return;
     }
-    // defendInPlace: the posture must replace the failing assault and hold to its expiry
+    // defendInPlace: the posture must replace the failing assault and hold to its expiry. The order that replaces it (posture defend, no
+    // objective) is the protected mission, not a reassignment: the protection window starts after that assignment epoch (Sol 8072919089)
     out.inPlace++;
     var before = k >= 0 ? ordersAt(trace.samples[k], m.side)[m.sq] : null;
     var reason = null;
     if (m.until == null) reason = 'incomplete';
     else if (!before || before.posture !== 'assault') reason = 'noAssault';
     else {
-      var replaced = trace.samples.some(
+      var epoch = trace.samples.filter(
         s => s.t > m.t && s.t <= m.t + 10 + 1e-6 && (ordersAt(s, m.side)[m.sq] || {}).posture !== 'assault'
-      );
-      if (!replaced) reason = 'notReplaced';
-      else var reassigned = false; // the first reassignment is judged; what follows it is the same one
-      trace.samples.forEach(function (s) {
-        if (reason || reassigned || s.t <= m.t + 10 + 1e-6 || s.t > m.t + m.until + 1e-6) return;
-        var o = ordersAt(s, m.side)[m.sq];
-        if (!o || (o.posture !== 'assault' && o.obj === before.obj)) return;
-        reassigned = true;
-        var traced = (trace.events || []).some(
-          e =>
-            e.side === m.side &&
-            /^(lost |collapse)/.test((e.why || '').replace(/^.*?: /, '')) &&
-            e.t >= s.t - SAMPLE - 10 - 1e-6 &&
-            e.t <= s.t + 5 + 1e-6
-        );
-        if (!traced) reason = 'reassignedEarly';
-      });
+      )[0];
+      if (!epoch) reason = 'notReplaced';
+      else {
+        // the protected order: what the squad was given at the epoch; none if it had died (nothing then to protect)
+        var held = ordersAt(epoch, m.side)[m.sq];
+        var reassigned = false; // the first reassignment is judged; what follows it is the same one
+        trace.samples.forEach(function (s) {
+          if (!held || reason || reassigned || s.t <= epoch.t + 1e-6 || s.t > m.t + m.until + 1e-6) return;
+          var o = ordersAt(s, m.side)[m.sq];
+          // death, expiry and an identical refresh are not reassignments; an assault, an objective, another role or posture is
+          if (!o || (o.posture === held.posture && o.obj === held.obj && o.role === held.role)) return;
+          reassigned = true;
+          var traced = (trace.events || []).some(
+            e =>
+              e.side === m.side &&
+              /^(lost |collapse)/.test((e.why || '').replace(/^.*?: /, '')) &&
+              e.t >= s.t - SAMPLE - 10 - 1e-6 &&
+              e.t <= s.t + 5 + 1e-6
+          );
+          if (!traced) reason = 'reassignedEarly';
+        });
+      }
     }
     if (reason) out.inPlaceIllegal[reason]++;
     else out.inPlaceLegal++;
   });
+  return out;
+}
+
+/* G2b active withdrawal (Sol 8073001308 sections 1 and 3). The force gives a pull-back as intent, an area and an expiry; the squad
+   carries it out by bounds and traces them (squad 'observe' traces, kept in trace.squadEvents):
+     'bound-back: team-<0|1|all> to cover at <x>,<z> (<n> m back)'                    a bound begins
+     'bound-done: team-<0|1|all> <at its spots|time up|a team lost> after <n> s'      a bound ends
+     'bound-done: team-<n> <in the area|no enemy believed>'                           the squad has arrived
+     'abort-to-observe: no covered next bound'                                       it holds where it is
+   The active withdrawal of a mission runs from the mission to the arrival trace, or to its expiry when there is none; a mission whose
+   squad traced no bound has none (it was in its area, or had no enemy to bound from), and all of it is static observation. */
+var BOUND_GO = /^bound-back: team-(0|1|all)\b/,
+  BOUND_DONE = /^bound-done: team-(0|1|all) (at its spots|time up|a team lost) after \d+ s$/,
+  BOUND_ARRIVE = /^bound-done: team-\d (in the area|no enemy believed)$/,
+  BOUND_ABORT = /^abort-to-observe\b/;
+function withdrawals(trace) {
+  if (trace.__wd) return trace.__wd;
+  var out = [],
+    sev = (trace.squadEvents || []).slice().sort((a, b) => a.t - b.t);
+  var lastT = trace.samples.length ? trace.samples[trace.samples.length - 1].t : 0;
+  g2Events(trace).forEach(function (m) {
+    if (m.kind !== 'pullBackObserve') return;
+    var end = Math.min(lastT, m.t + (m.until == null ? 0 : m.until));
+    var mine = sev.filter(e => e.side === m.side && e.sq === m.sq && e.t >= m.t - 1e-6 && e.t <= end + 1e-6);
+    var legs = [],
+      cur = null,
+      arrive = null,
+      aborts = [];
+    var close = (t, how) => {
+      if (cur) legs.push({ team: cur.team, t0: cur.t0, t1: t, how: how });
+      cur = null;
+    };
+    mine.forEach(function (e) {
+      if (arrive != null) return;
+      var go = BOUND_GO.exec(e.why),
+        done = BOUND_DONE.exec(e.why);
+      if (go) {
+        close(e.t, 'open');
+        cur = { team: go[1], t0: e.t };
+      } else if (done)
+        close(e.t, done[2] === 'at its spots' ? 'spots' : done[2] === 'time up' ? 'timeup' : 'lost');
+      else if (BOUND_ARRIVE.test(e.why)) {
+        close(e.t, 'open');
+        arrive = e.t;
+      } else if (BOUND_ABORT.test(e.why)) aborts.push(e.t);
+    });
+    close(end, 'open');
+    if (!legs.length) return;
+    out.push({
+      side: m.side,
+      sq: m.sq,
+      t0: m.t,
+      t1: arrive != null ? arrive : end,
+      end: end,
+      legs: legs,
+      aborts: aborts
+    });
+  });
+  Object.defineProperty(trace, '__wd', { value: out, enumerable: false });
+  return out;
+}
+
+/* Rows 12 (procedure) of the cumulative gate: what the squads do in their active withdrawals, read from the squads' own traces and the
+   census's samples. Each judged bound: with two teams the one that does not move is stopped and sheltered (its share of its living men,
+   over the bound's samples) and the one that moves ends the bound at cover (its best stopped-and-sheltered share in the 10 s after the end);
+   a bound that ends 'time up' did not get to cover. The gate reads the shares against its constants. Squad actions in the interval
+   that are an attack, the change of the distance to the reported contact, the men's shelter (reported only), and how far a squad that
+   aborted to observe moved before it bounded again or its mission ended. */
+var WITHDRAW_ATTACK = { advance: 1, bound: 1, clear: 1, investigate: 1 };
+function pullback(trace) {
+  var out = {
+    withdrawals: 0,
+    legs: [],
+    actSamples: 0,
+    offenseSamples: 0,
+    manSamples: 0,
+    shelteredSamples: 0,
+    closeN: 0,
+    closeMetres: 0,
+    aborts: 0,
+    abortMoves: []
+  };
+  var at = (t, dir) => {
+    var k = sampleIndex(trace, t);
+    return dir > 0 && k >= 0 && trace.samples[k].t < t - 1e-6 ? k + 1 : k;
+  };
+  var share = (smp, sq, team) => {
+    var q = smp.px && smp.px.teams && smp.px.teams[sq] && smp.px.teams[sq][team];
+    return q && q[0] > 0 ? q[2] / q[0] : null;
+  };
+  withdrawals(trace).forEach(function (w) {
+    out.withdrawals++;
+    var kLo = at(w.t0, 1),
+      kHi = sampleIndex(trace, w.t1);
+    // the squad's actions and its men's shelter in the interval
+    for (var k = kLo; k <= kHi && k >= 0; k++) {
+      var smp = trace.samples[k],
+        f = fAt(smp, w.side),
+        p = smp.px && smp.px.posture && smp.px.posture[w.sq];
+      if (f && f.act && f.act[w.sq] != null) {
+        out.actSamples++;
+        if (WITHDRAW_ATTACK[f.act[w.sq]]) out.offenseSamples++;
+      }
+      if (p) {
+        out.manSamples += p[0];
+        out.shelteredSamples += p[2];
+      }
+    }
+    // the distance to its fresh reported contact, from the start to the arrival (or the expiry)
+    var s0 = trace.samples[Math.max(0, sampleIndex(trace, w.t0))],
+      s1 = trace.samples[kHi];
+    var f0 = s0 && fAt(s0, w.side),
+      c0 = f0 && f0.reps[w.sq] && f0.reps[w.sq][5];
+    var m0 = s0 && squadMen(s0, trace, w.sq),
+      m1 = s1 && squadMen(s1, trace, w.sq);
+    if (c0 && m0.length && m1.length) {
+      out.closeN++;
+      out.closeMetres +=
+        dist(cent(m1)[0], cent(m1)[1], c0[0], c0[1]) - dist(cent(m0)[0], cent(m0)[1], c0[0], c0[1]);
+    }
+    // each bound: the covering team's stopped-and-sheltered share of its men over the bound's samples, and the best such share of the
+    // moving team over the 10 s after the bound ends (a man re-tasked to his hold place is moving for a moment)
+    w.legs.forEach(function (lg) {
+      var rec = { team: lg.team, how: lg.how, cover: null, end: null };
+      var after = [];
+      for (
+        var q = at(lg.t1, 1);
+        q >= 0 && q < trace.samples.length && trace.samples[q].t <= lg.t1 + 10 + 1e-6;
+        q++
+      )
+        after.push(trace.samples[q]);
+      if (lg.team !== 'all') {
+        var up = 0,
+          ok = 0;
+        for (var q2 = at(lg.t0, 1); q2 >= 0 && q2 <= sampleIndex(trace, lg.t1); q2++) {
+          var smp = trace.samples[q2];
+          if (smp.t <= lg.t0 + 1e-6) continue;
+          var tq = smp.px && smp.px.teams && smp.px.teams[w.sq] && smp.px.teams[w.sq][1 - +lg.team];
+          if (tq) {
+            up += tq[0];
+            ok += tq[2];
+          }
+        }
+        rec.cover = up > 0 ? +(ok / up).toFixed(3) : null;
+        after.forEach(function (smp) {
+          var v = share(smp, w.sq, +lg.team);
+          if (v != null) rec.end = rec.end == null ? v : Math.max(rec.end, v);
+        });
+      } else
+        after.forEach(function (smp) {
+          var pa = smp.px && smp.px.posture && smp.px.posture[w.sq];
+          if (pa && pa[0] > 0) rec.end = rec.end == null ? pa[2] / pa[0] : Math.max(rec.end, pa[2] / pa[0]);
+        });
+      if (rec.end != null) rec.end = +rec.end.toFixed(3);
+      out.legs.push(rec);
+    });
+    // a squad that aborted to observe holds where it is: its centre's move to the next bound, the arrival or the expiry
+    w.aborts.forEach(function (ta) {
+      out.aborts++;
+      var next = w.legs.filter(l => l.t0 > ta).map(l => l.t0);
+      var tEnd = Math.min.apply(null, next.concat([w.t1]));
+      var a = trace.samples[sampleIndex(trace, ta)],
+        z = trace.samples[sampleIndex(trace, tEnd)];
+      var A = a && squadMen(a, trace, w.sq),
+        Z = z && squadMen(z, trace, w.sq);
+      if (A && Z && A.length && Z.length)
+        out.abortMoves.push(+dist(cent(A)[0], cent(A)[1], cent(Z)[0], cent(Z)[1]).toFixed(1));
+    });
+  });
+  out.closeMetres = +out.closeMetres.toFixed(1);
   return out;
 }
 
@@ -1363,10 +1608,13 @@ function consolidation(trace) {
       if (was && !c) {
         out.exits++;
         var t0 = trace.samples[k - 1].t;
-        var named = {};
+        var named = {},
+          exitWhy = 'consolidation at ' + was + ' ends:';
         (trace.events || []).forEach(function (e) {
-          if (e.side === side && e.t >= t0 - 10 - 1e-6 && e.t <= smp.t + 5 + 1e-6)
+          if (e.side === side && e.t >= t0 - 10 - 1e-6 && e.t <= smp.t + 5 + 1e-6) {
+            if (String(e.why || '').indexOf(exitWhy) !== 0) return;
             (String(e.why || '').match(/\b(?:us|ge)-[sr]\d+\b/g) || []).forEach(q => (named[q] = 1));
+          }
         });
         var squads = Object.keys(named);
         if (!squads.length) out.unnamed++;
@@ -1376,7 +1624,8 @@ function consolidation(trace) {
           var r = f && f.reps[q],
             r0 = f0 && f0.reps[q];
           if (!r || !r0) return false;
-          if (!(r[0] <= 15) || !(smp.t - r[0] > s0.t)) return false;
+          // r[9] is the report's source time (observer): sent after the consolidation began, at most 15 s old
+          if (!(r[9] != null && r[9] > s0.t && smp.t - r[9] <= 15)) return false;
           var moved = dist(r[3], r[4], r0[3], r0[4]) >= 10;
           var contact =
             !!r[5] !== !!r0[5] || (r[5] && r0[5] && dist(r[5][0], r[5][1], r0[5][0], r0[5][1]) >= 20);
@@ -1643,6 +1892,7 @@ function analyse(trace) {
     distress: distress(trace),
     posture: posture(trace),
     g2: g2(trace),
+    pull: pullback(trace),
     consol: consolidation(trace),
     cas: { n: casualties(trace) },
     mobility: mobility(trace),
@@ -1678,6 +1928,7 @@ function aggregate(results) {
       'distress',
       'posture',
       'g2',
+      'pull',
       'consol',
       'cas',
       'mobility',
@@ -2553,6 +2804,8 @@ module.exports = {
   posture,
   g2,
   g2Events,
+  withdrawals,
+  pullback,
   consolidation,
   casualties,
   mobility,

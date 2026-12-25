@@ -74,7 +74,7 @@
     },
     "g1-reserve": {
       "seedOffset": 3,
-      "note": "The one run of the cumulative G1 + G2a/G2b stack (Sol 8068574905): prior-stack baseline, G1-only and the candidate, trucks 0 and 2, respawn off and on. Not to be run until Kit has gated the exact combined head: pass --gated <that head>.",
+      "note": "Block 1 of 3 of the G2 validation set g2-validation (Sol 8073001308): the census setups at seed + 3, the unused g1-reserve. Not run alone: only as part of g2-validation.",
       "hash": "1446a37cea81",
       "battles": [
         {
@@ -141,8 +141,166 @@
           "enemySquads": 3
         }
       ],
+      "blockOf": "g2-validation"
+    },
+    "g2-block-b": {
+      "seedOffset": 14,
+      "note": "Block 2 of 3 of g2-validation (Sol 8073001308): the census setups at seed + 14. Chosen by a rule fixed before any run: the smallest seed offsets above 3 whose nine battles share no scenario, seed and size with any battle of offsets 0, 1, 2 (spent g1) and 3 (g1-reserve) or with each other. Never run before the G2 validation.",
+      "hash": "452ccc52d1b4",
+      "battles": [
+        {
+          "name": "countryside-1",
+          "scenario": "countryside",
+          "seed": 15,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "countryside-7",
+          "scenario": "countryside",
+          "seed": 21,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "countryside-11",
+          "scenario": "countryside",
+          "seed": 25,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "countryside-42",
+          "scenario": "countryside",
+          "seed": 56,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "meeting-3",
+          "scenario": "meeting",
+          "seed": 17,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "meeting-7",
+          "scenario": "meeting",
+          "seed": 21,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "defense-7-5v5",
+          "scenario": "defense",
+          "seed": 21,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "village-7-3v3",
+          "scenario": "village",
+          "seed": 21,
+          "squads": 3,
+          "enemySquads": 3
+        },
+        {
+          "name": "strongpoint-7-3v3",
+          "scenario": "strongpoint",
+          "seed": 21,
+          "squads": 3,
+          "enemySquads": 3
+        }
+      ],
+      "blockOf": "g2-validation"
+    },
+    "g2-block-c": {
+      "seedOffset": 15,
+      "note": "Block 3 of 3 of g2-validation (Sol 8073001308): the census setups at seed + 15, chosen by the rule of g2-block-b. Never run before the G2 validation.",
+      "hash": "27bee78d29a0",
+      "battles": [
+        {
+          "name": "countryside-1",
+          "scenario": "countryside",
+          "seed": 16,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "countryside-7",
+          "scenario": "countryside",
+          "seed": 22,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "countryside-11",
+          "scenario": "countryside",
+          "seed": 26,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "countryside-42",
+          "scenario": "countryside",
+          "seed": 57,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "meeting-3",
+          "scenario": "meeting",
+          "seed": 18,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "meeting-7",
+          "scenario": "meeting",
+          "seed": 22,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "defense-7-5v5",
+          "scenario": "defense",
+          "seed": 22,
+          "squads": 5,
+          "enemySquads": 5
+        },
+        {
+          "name": "village-7-3v3",
+          "scenario": "village",
+          "seed": 22,
+          "squads": 3,
+          "enemySquads": 3
+        },
+        {
+          "name": "strongpoint-7-3v3",
+          "scenario": "strongpoint",
+          "seed": 22,
+          "squads": 3,
+          "enemySquads": 3
+        }
+      ],
+      "blockOf": "g2-validation"
+    },
+    "g2-validation": {
+      "blocks": ["g1-reserve", "g2-block-b", "g2-block-c"],
+      "note": "The one run of the cumulative G1 + G2a/G2b stack (Sol 8073001308, option b): 27 battles per original cell, the three blocks run once with every arm, each reported separately and judged on the combined raw totals, trucks 0/2 pooled within a respawn setting only for rows 11-14, 16 and 17. Not to be run until Kit has gated the exact combined head and this tooling head: pass --gated <that head>. The flag-off arms are required too: row 7 (flag-off exactness) is PENDING without them, which blocks merge.",
+      "hash": "235a3a29a05d",
       "requireGated": true,
-      "requireArms": ["baseline", "g1only", "cand", "baseline@t2", "g1only@t2", "cand@t2"]
+      "requireArmRoles": true,
+      "requireArms": [
+        "baseline",
+        "g1only",
+        "cand",
+        "flagoff",
+        "baseline@t2",
+        "g1only@t2",
+        "cand@t2",
+        "flagoff@t2"
+      ]
     }
   }
 }

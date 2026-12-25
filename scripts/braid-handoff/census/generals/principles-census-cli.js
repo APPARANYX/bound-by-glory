@@ -264,10 +264,13 @@ function main(P) {
     if (A['no-reset-check']) G.refuse('--no-reset-check on a frozen set: the G1 gate judges reset leaks');
     off = F.offset;
   }
-  var cases = M.CASES.filter(
-    c => (!A.only || A.only.split(',').indexOf(c[0]) >= 0) && (!F || !F.cases || F.cases.indexOf(c[0]) >= 0)
-  );
-  if (!cases.length) throw new Error('no battle matches --only ' + A.only);
+  // the blocks played: a frozen set made of blocks plays each at its own seed offset; any other run is one block
+  var blocks = F && F.blocks ? F.blocks : [{ name: null, offset: off, cases: F ? F.cases : null }];
+  var casesOf = b =>
+    M.CASES.filter(
+      c => (!A.only || A.only.split(',').indexOf(c[0]) >= 0) && (!b.cases || b.cases.indexOf(c[0]) >= 0)
+    );
+  if (!casesOf(blocks[0]).length) throw new Error('no battle matches --only ' + A.only);
   if (!(nproc > 0) || !isFinite(nproc) || Math.floor(nproc) !== nproc) {
     console.error('--jobs must be a positive integer, not ' + A.jobs);
     process.exit(2);
@@ -277,17 +280,20 @@ function main(P) {
     var name = arm.split(':')[0],
       opts = parseOpts(arm.split(':').slice(1).join(':'));
     respawns.forEach(r =>
-      cases.forEach(c =>
-        jobs.push({
-          arm: name,
-          opts: opts,
-          root: A.root[name] || null,
-          respawn: r === 'on',
-          name: c[0],
-          seconds: seconds,
-          seedOffset: off,
-          traces: A.traces
-        })
+      blocks.forEach(b =>
+        casesOf(b).forEach(c =>
+          jobs.push({
+            arm: name,
+            opts: opts,
+            root: A.root[name] || null,
+            respawn: r === 'on',
+            name: c[0],
+            block: b.name,
+            seconds: seconds,
+            seedOffset: b.offset,
+            traces: A.traces
+          })
+        )
       )
     );
   });
@@ -301,7 +307,8 @@ function main(P) {
         g1Gate: F ? G.gateHash(path.join(__dirname, 'g1-gate.json')) : undefined,
         g2Gate: F ? G.gateHash(path.join(__dirname, 'g2-gate.json')) : undefined,
         set: F ? F.name : A.set || (off ? 'heldout' : 'census'),
-        seedOffset: off,
+        seedOffset: F && F.blocks ? undefined : off,
+        seedOffsets: F && F.blocks ? F.offsets : undefined,
         seconds: seconds,
         arms: {}
       };
@@ -315,7 +322,7 @@ function main(P) {
             scan: P.staticScan(j.root || path.resolve(__dirname, '..', '..', '..', '..'))
           });
         var r = a.respawn[j.respawn ? 'on' : 'off'] || (a.respawn[j.respawn ? 'on' : 'off'] = { cases: {} });
-        r.cases[j.name] = results[i];
+        r.cases[(j.block ? j.block + ':' : '') + j.name] = results[i];
       });
       Object.keys(doc.arms).forEach(n =>
         Object.keys(doc.arms[n].respawn).forEach(function (r) {

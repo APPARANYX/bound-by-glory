@@ -24,8 +24,8 @@ var MUTANTS = [
   // the bars (g2-gate.json)
   ['json', 'row 7: losses 1.10 -> 1.30', '"lossRatio": 1.1', '"lossRatio": 1.3'],
   ['json', 'row 7: flips +2 -> +5', '"flipsAdd": 2', '"flipsAdd": 5'],
-  ['json', 'row 8: 0.70 -> 0.90', '"consolidationRatio": 0.7', '"consolidationRatio": 0.9'],
-  ['json', 'row 9: half -> a third', '"stillDivisor": 2', '"stillDivisor": 1.5'],
+  ['json', 'row 8: 1.25 -> 1.60', '"consolidationRatio": 1.25', '"consolidationRatio": 1.6'],
+  ['json', 'row 8: +60 s -> +200 s', '"consolidationAddSeconds": 60', '"consolidationAddSeconds": 200'],
   ['json', 'row 11: 8 episodes -> 4', '"minEpisodes": 8', '"minEpisodes": 4'],
   ['json', 'row 11: 30% -> 50%', '"noChangeMax": 0.3', '"noChangeMax": 0.5'],
   ['json', 'row 12: shelter 50% -> 20%', '"shelterMin": 0.5', '"shelterMin": 0.2'],
@@ -56,26 +56,42 @@ var MUTANTS = [
     'PASS'
   ],
   ['gate', 'row 7: no flag-off arm passes', '!fo || !fo.flagoff || !fo.flagoff.length', 'false'],
-  ['gate', 'row 8: consolidation not held', 'cs / gs <= P.consolidationRatio + 1e-9 ? PASS : FAIL', 'PASS'],
-  ['gate', 'row 8: no G1-only consolidation is a pass', '!(gs > 0) || cs == null', 'false'],
   [
     'gate',
-    'row 9: still not held',
-    'cc2.still <= Math.ceil(gc.still / P.stillDivisor) ? PASS : FAIL',
+    'row 8: consolidation not held',
+    'cs / gs <= P.consolidationRatio + 1e-9 && cs - gs <= P.consolidationAddSeconds + 1e-9 ? PASS : FAIL',
     'PASS'
   ],
+  ['gate', 'row 8: the ratio is not held', 'cs / gs <= P.consolidationRatio + 1e-9 &&', 'true &&'],
   [
     'gate',
-    'row 9: not ceiled',
-    'Math.ceil(gc.still / P.stillDivisor) ? PASS',
-    'Math.floor(gc.still / P.stillDivisor) ? PASS'
+    'row 8: the 60 s allowance is not held',
+    '&& cs - gs <= P.consolidationAddSeconds + 1e-9',
+    '&& true'
+  ],
+  ['gate', 'row 8: G = 0 with C > 0 passes', 'cs === 0 ? PASS : FAIL', 'PASS'],
+  ['gate', 'row 8: no battle-side measured is a pass', 'if (gs == null || cs == null)', 'if (false)'],
+  ['gate', 'row 9: still not held', 'cc2.still <= gc.still ? PASS : FAIL', 'PASS'],
+  ['gate', 'row 9: equal to G1-only fails', 'cc2.still <= gc.still ? PASS', 'cc2.still < gc.still ? PASS'],
+  [
+    'gate',
+    'row 9: more than G1-only passes by one',
+    'cc2.still <= gc.still ? PASS',
+    'cc2.still <= gc.still + 1 ? PASS'
   ],
   [
     'gate',
-    'row 9: no still G1-only battle-side is a pass',
-    '!(okNum(gc.still) && gc.still > 0) || !okNum(cc2.still)',
-    'false'
+    'row 9: no battle-side measured is a pass',
+    '!(okNum(gc.sides) && gc.sides > 0 && okNum(cc2.sides) && cc2.sides > 0) ||',
+    ''
   ],
+  [
+    'gate',
+    'row 9: a candidate not measured is a pass',
+    '!okNum(gc.still) ||\n    !okNum(cc2.still)',
+    '!okNum(gc.still)'
+  ],
+  ['gate', 'row 9: a G1-only not measured is a pass', '    !okNum(gc.still) ||\n', '    false ||\n'],
   ['gate', 'row 10: clock-only exits pass', 'cc2.clockOnly === 0 ? PASS : FAIL', 'PASS'],
   ['gate', 'row 10: no exit is a pass', '!(okNum(cc2.exits) && cc2.exits > 0)', 'false'],
   [
@@ -135,16 +151,15 @@ var MUTANTS = [
   [
     'gate',
     'row 16: route-out destruction not held',
-    'route(d).destroyed <= route(gd).destroyed && route(d).destroyed <= P.routeOutMax ? PASS : FAIL',
+    'route(d).destroyed <= route(gd).destroyed ? PASS : FAIL',
     'PASS'
   ],
   [
     'gate',
-    'row 16: route-out worse than G1-only passes',
-    'route(d).destroyed <= route(gd).destroyed &&',
-    'true &&'
+    'row 16: route-out destruction over 4 in a cell passes',
+    'routeCell.destroyed <= P.routeOutMax ? PASS : FAIL',
+    'PASS'
   ],
-  ['gate', 'row 16: route-out over 4 passes', '&& route(d).destroyed <= P.routeOutMax ? PASS', '? PASS'],
   ['gate', 'row 16: no route-out episode is a pass', '!(route(d).n > 0)', 'false'],
   [
     'gate',
@@ -165,11 +180,337 @@ var MUTANTS = [
     '[].forEach('
   ],
   ['gate', 'a judged cell has its inputs changed', 'var o = Object.assign({}, a);', 'var o = a;'],
+  // pooling (Sol 8071390256)
+  [
+    'gate',
+    'a pool takes the last cell only',
+    "if (typeof b[k] === 'number') a[k] = (a[k] || 0) + b[k];",
+    "if (typeof b[k] === 'number') a[k] = b[k];"
+  ],
+  [
+    'gate',
+    'a pool leaves out the distress of the second cell',
+    'distress: list.reduce((a, x) => addObj(a, x && x.distress), {}),',
+    'distress: addObj({}, list[0] && list[0].distress),'
+  ],
+  [
+    'gate',
+    'a pool leaves out the posture of the second cell',
+    'posture: list.reduce((a, x) => addObj(a, x && x.posture), {}),',
+    'posture: addObj({}, list[0] && list[0].posture),'
+  ],
+  [
+    'gate',
+    'a pool leaves out the mobility of the second cell',
+    'mobility: list.reduce((a, x) => addObj(a, x && x.mobility), {})',
+    'mobility: addObj({}, list[0] && list[0].mobility)'
+  ],
+  [
+    'gate',
+    'a sparse pool is judged on rows 14, 16 and 17',
+    'var poolThin = !(okNum(C.distress.episodes) && C.distress.episodes >= P.minEpisodes);',
+    'var poolThin = false;'
+  ],
+  [
+    'gate',
+    'a sparse pool is judged on rows 14, 16 and 17 with one episode less',
+    'C.distress.episodes >= P.minEpisodes);',
+    'C.distress.episodes >= P.minEpisodes - 1);'
+  ],
+  [
+    'gate',
+    'the pool is judged on trucks 0 only',
+    'cellsOfPool.push([b.aggregate, g.aggregate, c.aggregate]);',
+    'if (!cellsOfPool.length) cellsOfPool.push([b.aggregate, g.aggregate, c.aggregate]);',
+    'full'
+  ],
+  [
+    'gate',
+    'the pool of respawn on includes respawn off',
+    "['off', 'on'].forEach(function (r) {\n    var cellsOfPool = [];",
+    "var cellsOfPool = [];\n  ['off', 'on'].forEach(function (r) {",
+    'full'
+  ],
+  [
+    'gate',
+    'a pooled row that fails is not counted',
+    'table(g2Pool(col(0), col(1), col(2), { params: gate.params }), true);',
+    'table(g2Pool(col(0), col(1), col(2), { params: gate.params }), false);',
+    'full'
+  ],
+  [
+    'gate',
+    'a cell row that fails is not counted',
+    'table(g2Cell(b.aggregate, g.aggregate, c.aggregate, ctx), true);',
+    'table(g2Cell(b.aggregate, g.aggregate, c.aggregate, ctx), false);',
+    'full'
+  ],
+  [
+    'gate',
+    'the pooled rows seen in one cell alone are counted',
+    'table(g2Pool([b.aggregate], [g.aggregate], [c.aggregate], ctx), false);',
+    'table(g2Pool([b.aggregate], [g.aggregate], [c.aggregate], ctx), true);',
+    'full'
+  ],
+  [
+    'gate',
+    'a cell is judged on the pooled row 11 instead of its own invariants only',
+    'return g2Cell(B, G_, C, ctx).concat(g2Pool([B], [G_], [C], ctx));',
+    'return g2Cell(B, G_, C, ctx);'
+  ],
+  // rows 15 and 18 at decision time and from the protected order (Sol 8072919089)
+  [
+    'pc',
+    'a squad with no report is on a route out',
+    'if (!r || !r[5]) return null;',
+    'if (!r) return null; if (!r[5]) return true;'
+  ],
+  [
+    'pc',
+    'the sample after the decision is used',
+    'var k = sampleIndex(trace, t);\n  var f = k >= 0',
+    'var k = sampleIndex(trace, t + 5);\n  var f = k >= 0'
+  ],
+  [
+    'pc',
+    'only the squad own contact can block its way out',
+    '.filter(q => f.reps[q][0] <= 30)\n    .map(q => f.reps[q][5])',
+    '.filter(q => q === sq)\n    .map(q => f.reps[q][5])'
+  ],
+  [
+    'pc',
+    'a contact 40 m off the way out does not block it',
+    'contacts.some(q => dist(q[0], q[1], px, pz) < 40)) clear = false;\n  }\n  return away && clear;',
+    'contacts.some(q => dist(q[0], q[1], px, pz) < 4)) clear = false;\n  }\n  return away && clear;'
+  ],
+  [
+    'pc',
+    'a way out toward the contact is a route out',
+    'var away = (ang * 180) / Math.PI > 90;\n  var clear = true,\n    len = dist(r[3], r[4], sx, sz);',
+    'var away = true;\n  var clear = true,\n    len = dist(r[3], r[4], sx, sz);'
+  ],
+  [
+    'pc',
+    'a decision that names no report age is fresh',
+    '!(m.srcAge != null && m.srcAge <= 15)',
+    '!(m.srcAge == null || m.srcAge <= 15)'
+  ],
+  [
+    'pc',
+    'the protected order is the assault',
+    'var held = ordersAt(epoch, m.side)[m.sq];',
+    'var held = before;'
+  ],
+  ['pc', 'a named objective is not a reassignment', 'o.obj === held.obj &&', 'true &&'],
+  ['pc', 'another role is not a reassignment', 'o.role === held.role)', 'true)'],
+  ['pc', 'another posture is not a reassignment', '(o.posture === held.posture &&', '(true &&'],
+  [
+    'pc',
+    'an identical refresh is a reassignment',
+    '!o || (o.posture === held.posture',
+    '!o || (false && o.posture === held.posture'
+  ],
+  ['pc', 'the protection window starts at the mission', 's.t <= epoch.t + 1e-6 ||', 's.t <= m.t + 1e-6 ||'],
+  [
+    'pc',
+    'the protection window runs past the expiry',
+    's.t > m.t + m.until + 1e-6) return;',
+    's.t > m.t + m.until + 100) return;'
+  ],
+  // the fail-open holes Ergo found in #1152 and #1153 (the comparator, the G1 gate, the arm roles, the trace hashes, the source time)
+  ['gate', 'a changed G1 gate is judged', 'if (doc.g1Gate !== g1gh)', 'if (false)'],
+  [
+    'gate',
+    'a missing flag-off trace hash passes',
+    'fo.flagoff.some((h, i) => !h ||',
+    'false && fo.flagoff.some((h, i) => !h ||'
+  ],
+  [
+    'gate',
+    'a missing G1-only route-out comparator passes',
+    'if (!(route(d).n > 0) || !(route(gd).n > 0))',
+    'if (!(route(d).n > 0))'
+  ],
+  ['guard', 'an @t2 arm may run trucks 0', 't2 ? opts.trucks !== 2 :', 'false ? opts.trucks !== 2 :'],
+  ['guard', 'an arm may have the wrong flags', 'if (got !== !!want[k])', 'if (false)'],
+  [
+    'guard',
+    'the arm roles are not checked in a result',
+    'if (def && def.requireArmRoles && complete)',
+    'if (false)',
+    'full'
+  ],
+  [
+    'guard',
+    'the arm roles are not checked when the run starts',
+    'if (def.requireArmRoles && armOpts && armOpts.length === (armNames || []).length)',
+    'if (false)'
+  ],
+  [
+    'pc',
+    'another force trace in the window is the exit evidence',
+    "if (String(e.why || '').indexOf(exitWhy) !== 0) return;",
+    ''
+  ],
+  [
+    'pc',
+    'the exit trace of another objective is the exit evidence',
+    "exitWhy = 'consolidation at ' + was + ' ends:'",
+    "exitWhy = 'consolidation at '"
+  ],
+  // the withdrawal procedure rows (Sol 8073001308 sections 1 and 3)
+  ['json', 'row 12 bounds: 90% -> 50%', '"legComply": 0.9', '"legComply": 0.5'],
+  ['json', 'row 12 bounds: 60% -> 20%', '"coverFrac": 0.6', '"coverFrac": 0.2'],
+  ['json', 'row 12 abort: 15 m -> 90 m', '"abortMove": 15', '"abortMove": 90'],
+  [
+    'gate',
+    'row 12 bounds not held',
+    'goodLegs.length >= P.legComply * legs.length - 1e-9 ? PASS : FAIL',
+    'PASS'
+  ],
+  ['gate', 'row 12 bounds: too few bounds pass', 'if (legs.length < P.minEpisodes)', 'if (legs.length < 1)'],
+  [
+    'gate',
+    'row 12 bounds: a bound that ended time up complies',
+    "l.how === 'spots' && (l.team === 'all'",
+    "(l.team === 'all'"
+  ],
+  [
+    'gate',
+    'row 12 bounds: the covering team is not judged',
+    "(l.team === 'all' || l.cover >= P.coverFrac - 1e-9) && l.end",
+    'l.end'
+  ],
+  ['gate', 'row 12 bounds: the moving team need not be at cover', '&& l.end >= P.coverFrac - 1e-9', ''],
+  ['gate', 'row 12 bounds: a lost team is judged', "(l.how === 'spots' || l.how === 'timeup') &&", ''],
+  ['gate', 'row 12 closing in the withdrawal passes', 'wp.closeMetres >= 0 ? PASS : FAIL', 'PASS'],
+  [
+    'gate',
+    'row 12 closing: too few withdrawals pass',
+    '!okNum(wp.closeN) || wp.closeN < P.minEpisodes',
+    '!okNum(wp.closeN)'
+  ],
+  ['gate', 'row 12 attack actions pass', 'wd.offenseSamples === 0 ? PASS : FAIL', 'PASS'],
+  ['gate', 'row 12 no withdrawal sampled is a pass', '!okNum(wd.actSamples) || wd.actSamples === 0', 'false'],
+  ['gate', 'row 12 an abort that crossed passes', 'crossed.length === 0 ? PASS : FAIL', 'PASS'],
+  [
+    'gate',
+    'row 12 no abort measured is a pass',
+    '!moves || !okNum(wd.aborts) || wd.aborts === 0 || moves.length === 0',
+    'false'
+  ],
+  [
+    'gate',
+    'a pool leaves out the withdrawals of the second cell',
+    'pull: list.reduce((a, x) => addObj(a, x && x.pull), {})',
+    'pull: addObj({}, list[0] && list[0].pull)'
+  ],
+  ['pc', 'a squad that traced no bound has an active withdrawal', 'if (!legs.length) return;', ''],
+  ['pc', 'a bound after the arrival counts', 'if (arrive != null) return;', ''],
+  ['pc', "another squad's bound counts", 'e.sq === m.sq && e.t >= m.t - 1e-6', 'e.t >= m.t - 1e-6'],
+  ['pc', 'a bound before the mission counts', 'e.t >= m.t - 1e-6 && e.t <= end + 1e-6', 'e.t <= end + 1e-6'],
+  ['pc', 'a bound after the expiry counts', 'e.t >= m.t - 1e-6 && e.t <= end + 1e-6', 'e.t >= m.t - 1e-6'],
+  ['pc', 'a defend-observe mission has a withdrawal', "if (m.kind !== 'pullBackObserve') return;", ''],
+  [
+    'pc',
+    'a bound that ran out of time ended at its spots',
+    "close(e.t, done[2] === 'at its spots' ? 'spots' : done[2] === 'time up' ? 'timeup' : 'lost');",
+    "close(e.t, 'spots');"
+  ],
+  [
+    'pc',
+    'the withdrawal runs to the expiry, not the arrival',
+    't1: arrive != null ? arrive : end,',
+    't1: end,'
+  ],
+  ['pc', 'the static comparison keeps the withdrawal', 'if (p && !moving) {', 'if (p) {'],
+  ['pc', 'investigate is not an attack in a withdrawal', 'clear: 1, investigate: 1 }', 'clear: 1 }'],
+  ['pc', 'advance is not an attack in a withdrawal', '{ advance: 1, bound: 1,', '{ bound: 1,'],
+  ['pc', 'the moving team covers itself', 'smp.px.teams[w.sq][1 - +lg.team]', 'smp.px.teams[w.sq][+lg.team]'],
+  [
+    'pc',
+    'the end of a bound is not given 10 s',
+    'trace.samples[q].t <= lg.t1 + 10 + 1e-6',
+    'trace.samples[q].t <= lg.t1 + 1e-6'
+  ],
+  [
+    'pc',
+    'the worst moving-team share is the end share',
+    'rec.end = rec.end == null ? v : Math.max(rec.end, v)',
+    'rec.end = rec.end == null ? v : Math.min(rec.end, v)'
+  ],
+  [
+    'pc',
+    'moving toward the contact is moving away',
+    'out.closeMetres +=\n        dist(cent(m1)[0], cent(m1)[1], c0[0], c0[1]) - dist(cent(m0)[0], cent(m0)[1], c0[0], c0[1]);',
+    'out.closeMetres +=\n        dist(cent(m0)[0], cent(m0)[1], c0[0], c0[1]) - dist(cent(m1)[0], cent(m1)[1], c0[0], c0[1]);'
+  ],
+  [
+    'pc',
+    'squad observe traces are not kept',
+    "if (rt.i.kind[i] === 1 && action === 'observe')",
+    'if (false)',
+    'full'
+  ],
+  [
+    'pc',
+    'the teams of a squad are not sampled',
+    'smp.px = { f: f, truth: truth, posture: posture, teams: teams };',
+    'smp.px = { f: f, truth: truth, posture: posture };',
+    'full'
+  ],
+  // the validation set of three blocks (Sol 8073001308)
+  ['guard', 'a block is run alone', 'if (def.blockOf)\n    refuse(', 'if (false)\n    refuse('],
+  ['guard', 'a spent block is run', 'if (bd.spent) refuse(', 'if (false) refuse('],
+  ['guard', 'the combined hash is not checked', 'if (all !== def.hash)', 'if (false)'],
+  ['guard', 'a block of another set is a block', 'if (!bd || bd.blockOf !== name || bd.blocks)', 'if (!bd)'],
+  ['guard', 'two blocks may play the same battle', 'if (seen[battleKey(x)])', 'if (false)'],
+  [
+    'guard',
+    'a result need not record its blocks',
+    'if (JSON.stringify(f.blocks) !== JSON.stringify(now.blocks))',
+    'if (false)',
+    'full'
+  ],
+  [
+    'guard',
+    'a result need not record its offsets',
+    'if (JSON.stringify(doc.seedOffsets) !== JSON.stringify(now.offsets))',
+    'if (false)',
+    'full'
+  ],
+  ['sets', 'the flag-off arm is not required', '        "flagoff",\n', ''],
+  ['sets', 'a block replays an inspected seed', '"seedOffset": 14', '"seedOffset": 1'],
+  ['cli', 'only the first block is run', 'blocks.forEach(b =>', '[blocks[0]].forEach(b =>', 'full'],
+  [
+    'cli',
+    'the cases of two blocks collide',
+    "r.cases[(j.block ? j.block + ':' : '') + j.name]",
+    'r.cases[j.name]',
+    'full'
+  ],
+  [
+    'gate',
+    'the blocks are not reported on their own',
+    'f.blocks.forEach(function (bl) {',
+    '[].forEach(function (bl) {',
+    'full'
+  ],
   // the measures (principles-census.js)
-  ['pc', 'a pull-back on a stale report is legal', '!(m.age != null && m.age <= 15)', 'false'],
-  ['pc', 'a pull-back with no route is legal', ": !ep.route ? 'noRoute' : null", ': null'],
-  ['pc', 'a pull-back with no episode is legal', "!ep ? 'unmeasured' :", 'false ? 0 :'],
-  ['pc', 'an in-place defence need not replace the assault', "if (!replaced) reason = 'notReplaced';", ''],
+  ['pc', 'a pull-back on a stale report is legal', '!(m.srcAge != null && m.srcAge <= 15)', 'false'],
+  [
+    'pc',
+    'a pull-back with no route is legal',
+    "            : !route\n              ? 'noRoute'\n              : null;",
+    '            : null;'
+  ],
+  [
+    'pc',
+    'a pull-back that cannot be measured is legal',
+    "      var why =\n        route == null\n          ? 'unmeasured'",
+    "      var why =\n        false\n          ? 'unmeasured'"
+  ],
+  ['pc', 'an in-place defence need not replace the assault', "if (!epoch) reason = 'notReplaced';", ''],
   ['pc', 'an in-place defence may be reassigned early', "if (!traced) reason = 'reassignedEarly';", ''],
   ['pc', 'a fresh loss does not explain a reassignment', '/^(lost |collapse)/.test(', '/^(zzz)/.test('],
   ['pc', 'an in-place defence with no expiry is legal', "if (m.until == null) reason = 'incomplete';", ''],
@@ -209,8 +550,8 @@ var MUTANTS = [
     'if (e.side === side && e.t >= t0 - 10 - 1e-6 && e.t <= smp.t + 5 + 1e-6)',
     'if (e.side === side && e.t >= t0 - 10 - 1e-6 && e.t <= smp.t + 50 + 1e-6)'
   ],
-  ['pc', 'a report 15 s -> 100 s old is fresh at the exit', '!(r[0] <= 15)', '!(r[0] <= 100)'],
-  ['pc', 'a report from before the consolidation counts', '!(smp.t - r[0] > s0.t)', 'false'],
+  ['pc', 'a report 15 s -> 100 s old is fresh at the exit', 'smp.t - r[9] <= 15', 'smp.t - r[9] <= 100'],
+  ['pc', 'a report from before the consolidation counts', 'r[9] > s0.t', 'false'],
   [
     'pc',
     'a move of 10 m is not a change',
@@ -300,7 +641,7 @@ var MUTANTS = [
   [
     'gate',
     'a result of another set is judged',
-    "name: 'g1-reserve',\n    hash: G.frozenSet('g1-reserve', M).hash",
+    'name: VALIDATION,\n    hash: G.frozenSet(VALIDATION, M).hash',
     'name: doc.frozen && doc.frozen.name,\n    hash: doc.frozen && doc.frozen.hash',
     'full'
   ],
@@ -339,10 +680,15 @@ function run(full) {
 function restore() {
   Object.keys(F).forEach(k => fs.writeFileSync(path.join(__dirname, F[k]), original[k]));
 }
-process.on('SIGINT', function () {
-  restore();
-  process.exit(130);
-});
+['SIGINT', 'SIGTERM'].forEach(sig =>
+  process.on(sig, function () {
+    restore();
+    process.exit(130);
+  })
+);
+// MUTANT_SHARD=k/n runs the k-th of n slices of the list (the full list is still checked for its texts), for a run in parts
+var shard = /^(\d+)\/(\d+)$/.exec(process.env.MUTANT_SHARD || '');
+var mine = (m, i) => !shard || i % +shard[2] === +shard[1] - 1;
 
 var missed = [];
 try {
@@ -350,6 +696,9 @@ try {
   MUTANTS.forEach(function (m) {
     if (original[m[0]].indexOf(m[2]) < 0)
       throw new Error('mutant "' + m[1] + '": the text to change is not in ' + F[m[0]] + ': ' + m[2]);
+  });
+  MUTANTS.forEach(function (m, i) {
+    if (!mine(m, i)) return;
     restore();
     var text = m[5] === 'all' ? original[m[0]].split(m[2]).join(m[3]) : original[m[0]].replace(m[2], m[3]);
     fs.writeFileSync(path.join(__dirname, F[m[0]]), text);
@@ -360,9 +709,10 @@ try {
 } finally {
   restore();
 }
+var ran = MUTANTS.filter(mine).length;
 console.log(
   missed.length
-    ? missed.length + ' of ' + MUTANTS.length + ' mutants missed: ' + missed.join('; ')
-    : 'all ' + MUTANTS.length + ' mutants caught'
+    ? missed.length + ' of ' + ran + ' mutants missed: ' + missed.join('; ')
+    : 'all ' + ran + ' mutants caught' + (shard ? ' (slice ' + shard[1] + ' of ' + shard[2] + ')' : '')
 );
 process.exit(missed.length ? 1 : 0);
