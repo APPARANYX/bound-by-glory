@@ -1,10 +1,10 @@
 'use strict';
 /* The cumulative G1 + G2a/G2b gate (Sol 8068574905, option 1; rows 8-9 restated by 8071389398, pooling by 8071390256), rows 1 to 18,
- * predeclared in g2-gate.json and judged on the frozen set g1-reserve. One cell is a truck setting x a respawn setting; its arms are the prior-stack baseline (B), G1-only (G) and the cumulative
+ * predeclared in g2-gate.json and judged on the frozen set g2-validation (g1-reserve and two new blocks: 27 battles per cell). One cell is a truck setting x a respawn setting; its arms are the prior-stack baseline (B), G1-only (G) and the cumulative
  * candidate (C): 'baseline', 'g1only', 'cand' for trucks 0 and the same with '@t2' for trucks 2 (and an optional 'flagoff' / 'flagoff@t2').
  * Strict: a row with no denominator is PENDING and a PENDING fails; blind, empty, wrong-gate or non-frozen results are refused.
  *
- *   node principles-census.js --frozen g1-reserve --head <sha> --gated <sha> --arm baseline: ... --json out.json   (only after Kit's gate)
+ *   node principles-census.js --frozen g2-validation --head <sha> --gated <sha> --arm baseline: ... --json out.json   (only after Kit's gate)
  *   node principles-census.js --g2 out.json
  */
 var fs = require('fs');
@@ -238,7 +238,7 @@ function g2Cell(B, G_, C, ctx) {
     add(
       15,
       'g2.pullBack',
-      'pull-backs with fresh, known-reachable safer-area evidence: 100%',
+      'pull-backs legal at their own decision time (report <= 15 s old, route out on the latest sample): 100%',
       PENDING,
       'no pull-back traced: no denominator'
     );
@@ -246,7 +246,7 @@ function g2Cell(B, G_, C, ctx) {
     add(
       15,
       'g2.pullBack',
-      'pull-backs with fresh, known-reachable safer-area evidence: 100%',
+      'pull-backs legal at their own decision time (report <= 15 s old, route out on the latest sample): 100%',
       g.pullBackLegal === g.pullBacks ? PASS : FAIL,
       g.pullBackLegal +
         ' of ' +
@@ -255,7 +255,7 @@ function g2Cell(B, G_, C, ctx) {
         g.pullBackIllegal.stale +
         ', no route ' +
         g.pullBackIllegal.noRoute +
-        ', unmeasured ' +
+        ', not measurable ' +
         g.pullBackIllegal.unmeasured +
         ')'
     );
@@ -272,7 +272,7 @@ function g2Cell(B, G_, C, ctx) {
     add(
       18,
       'g2.inPlace',
-      'defend-in-place replaces the failing assault, holds to its expiry, no early reassignment',
+      'defend-in-place replaces the failing assault, holds its protected order to expiry, no early reassignment',
       PENDING,
       'no defend-in-place traced: no denominator'
     );
@@ -282,7 +282,7 @@ function g2Cell(B, G_, C, ctx) {
     add(
       18,
       'g2.inPlace',
-      'defend-in-place replaces the failing assault, holds to its expiry, no early reassignment',
+      'defend-in-place replaces the failing assault, holds its protected order to expiry, no early reassignment',
       n === 0 ? PASS : FAIL,
       g.inPlaceLegal +
         ' of ' +
@@ -547,6 +547,8 @@ function g2Rules(B, G_, C, ctx) {
   return g2Cell(B, G_, C, ctx).concat(g2Pool([B], [G_], [C], ctx));
 }
 
+// the frozen set the stack is judged on: three blocks (g1-reserve and two new ones), 27 battles per original cell (Sol 8073001308)
+var VALIDATION = 'g2-validation';
 var TRUCKS = [
   { suffix: '', label: 'trucks 0' },
   { suffix: '@t2', label: 'trucks 2' }
@@ -559,8 +561,8 @@ function report(P, A, M) {
     g1gate = JSON.parse(fs.readFileSync(G1.GATE, 'utf8'));
   var gh = G.gateHash(GATE);
   var f = G.checkFrozenResult(doc, M, 'the result file', {
-    name: 'g1-reserve',
-    hash: G.frozenSet('g1-reserve', M).hash
+    name: VALIDATION,
+    hash: G.frozenSet(VALIDATION, M).hash
   });
   if (doc.g2Gate !== gh)
     G.refuse(
@@ -569,7 +571,7 @@ function report(P, A, M) {
         ', this judgement uses ' +
         gh
     );
-  var sets = JSON.parse(fs.readFileSync(path.join(__dirname, 'census-sets.json'), 'utf8')).sets['g1-reserve'];
+  var sets = JSON.parse(fs.readFileSync(G.setsFile(), 'utf8')).sets[VALIDATION];
   var need = sets.requireArms.filter(n => !doc.arms[n]);
   if (need.length) G.refuse('the result file lacks the arms ' + need.join(', '));
   console.log(
@@ -582,7 +584,9 @@ function report(P, A, M) {
       ' ' +
       f.hash +
       ', head ' +
-      f.head
+      f.head +
+      '\nblocks: ' +
+      f.blocks.map(b => b.name + ' (seed offset ' + b.offset + ', ' + b.hash + ')').join(', ')
   );
   var fail = 0,
     pending = 0,
@@ -610,8 +614,9 @@ function report(P, A, M) {
       ].forEach(x => G.checkMeasured(x[1].aggregate, x[0] + ' (' + T.label + ', respawn ' + r + ')'));
       cells++;
       var fo = arm('flagoff');
-      var hashes = x =>
+      var hashes = (x, block) =>
         Object.keys(x.cases)
+          .filter(k => !block || k.indexOf(block + ':') === 0)
           .sort()
           .map(k => x.cases[k].hash);
       var ctx = {
@@ -641,6 +646,48 @@ function report(P, A, M) {
       // the pooled rows seen in this cell alone: information only, so that pooling cannot hide the direction of a cell
       console.log('\nnot a gate: the pooled rows (11-14, 16, 17) in this cell alone\n');
       table(g2Pool([b.aggregate], [g.aggregate], [c.aggregate], ctx), false);
+      // each block on its own, for the record: the verdict is on the combined raw totals above
+      console.log(
+        '\nnot a gate: each block of this cell on its own (the verdict is on the combined totals)\n'
+      );
+      f.blocks.forEach(function (bl) {
+        var part = x =>
+          P.aggregate(
+            Object.keys(x.cases)
+              .filter(k => k.indexOf(bl.name + ':') === 0)
+              .map(k => x.cases[k])
+          );
+        var pb = part(b),
+          pg = part(g),
+          pc = part(c);
+        var rsb = g2Rules(
+          pb,
+          pg,
+          pc,
+          Object.assign({}, ctx, {
+            flagoff: fo ? { baseline: hashes(b, bl.name), flagoff: hashes(fo, bl.name) } : null
+          })
+        );
+        var names = st => rsb.filter(x => x.status === st).map(x => x.id);
+        console.log(
+          '- ' +
+            bl.name +
+            ' (seed offset ' +
+            bl.offset +
+            ', ' +
+            pc.battles +
+            ' battles an arm; distress episodes: baseline ' +
+            pb.distress.episodes +
+            ', G1-only ' +
+            pg.distress.episodes +
+            ', candidate ' +
+            pc.distress.episodes +
+            '): FAIL ' +
+            (names(FAIL).join(', ') || 'none') +
+            '; PENDING ' +
+            (names(PENDING).join(', ') || 'none')
+        );
+      });
     });
     pools++;
     var col = k => cellsOfPool.map(x => x[k]);

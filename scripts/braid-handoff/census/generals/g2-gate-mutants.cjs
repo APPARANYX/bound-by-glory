@@ -258,11 +258,107 @@ var MUTANTS = [
     'return g2Cell(B, G_, C, ctx).concat(g2Pool([B], [G_], [C], ctx));',
     'return g2Cell(B, G_, C, ctx);'
   ],
+  // rows 15 and 18 at decision time and from the protected order (Sol 8072919089)
+  [
+    'pc',
+    'a squad with no report is on a route out',
+    'if (!r || !r[5]) return null;',
+    'if (!r) return null; if (!r[5]) return true;'
+  ],
+  [
+    'pc',
+    'the sample after the decision is used',
+    'var k = sampleIndex(trace, t);\n  var f = k >= 0',
+    'var k = sampleIndex(trace, t + 5);\n  var f = k >= 0'
+  ],
+  [
+    'pc',
+    'only the squad own contact can block its way out',
+    '.filter(q => f.reps[q][0] <= 30)\n    .map(q => f.reps[q][5])',
+    '.filter(q => q === sq)\n    .map(q => f.reps[q][5])'
+  ],
+  [
+    'pc',
+    'a contact 40 m off the way out does not block it',
+    'contacts.some(q => dist(q[0], q[1], px, pz) < 40)) clear = false;\n  }\n  return away && clear;',
+    'contacts.some(q => dist(q[0], q[1], px, pz) < 4)) clear = false;\n  }\n  return away && clear;'
+  ],
+  [
+    'pc',
+    'a way out toward the contact is a route out',
+    'var away = (ang * 180) / Math.PI > 90;\n  var clear = true,\n    len = dist(r[3], r[4], sx, sz);',
+    'var away = true;\n  var clear = true,\n    len = dist(r[3], r[4], sx, sz);'
+  ],
+  [
+    'pc',
+    'a decision that names no report age is fresh',
+    '!(m.age != null && m.age <= 15)',
+    '!(m.age == null || m.age <= 15)'
+  ],
+  [
+    'pc',
+    'the protected order is the assault',
+    'var held = ordersAt(epoch, m.side)[m.sq];',
+    'var held = before;'
+  ],
+  ['pc', 'a named objective is not a reassignment', 'o.obj === held.obj &&', 'true &&'],
+  ['pc', 'another role is not a reassignment', 'o.role === held.role)', 'true)'],
+  ['pc', 'another posture is not a reassignment', '(o.posture === held.posture &&', '(true &&'],
+  [
+    'pc',
+    'an identical refresh is a reassignment',
+    '!o || (o.posture === held.posture',
+    '!o || (false && o.posture === held.posture'
+  ],
+  ['pc', 'the protection window starts at the mission', 's.t <= epoch.t + 1e-6 ||', 's.t <= m.t + 1e-6 ||'],
+  [
+    'pc',
+    'the protection window runs past the expiry',
+    's.t > m.t + m.until + 1e-6) return;',
+    's.t > m.t + m.until + 100) return;'
+  ],
+  // the validation set of three blocks (Sol 8073001308)
+  ['guard', 'a block is run alone', 'if (def.blockOf)\n    refuse(', 'if (false)\n    refuse('],
+  ['guard', 'a spent block is run', 'if (bd.spent) refuse(', 'if (false) refuse('],
+  ['guard', 'the combined hash is not checked', 'if (all !== def.hash)', 'if (false)'],
+  ['guard', 'a block of another set is a block', 'if (!bd || bd.blockOf !== name || bd.blocks)', 'if (!bd)'],
+  ['guard', 'two blocks may play the same battle', 'if (seen[battleKey(x)])', 'if (false)'],
+  [
+    'guard',
+    'a result need not record its blocks',
+    'if (JSON.stringify(f.blocks) !== JSON.stringify(now.blocks))',
+    'if (false)',
+    'full'
+  ],
+  [
+    'guard',
+    'a result need not record its offsets',
+    'if (JSON.stringify(doc.seedOffsets) !== JSON.stringify(now.offsets))',
+    'if (false)',
+    'full'
+  ],
+  ['sets', 'the flag-off arm is not required', '        "flagoff",\n', ''],
+  ['sets', 'a block replays an inspected seed', '"seedOffset": 14', '"seedOffset": 1'],
+  ['cli', 'only the first block is run', 'blocks.forEach(b =>', '[blocks[0]].forEach(b =>', 'full'],
+  [
+    'cli',
+    'the cases of two blocks collide',
+    "r.cases[(j.block ? j.block + ':' : '') + j.name]",
+    'r.cases[j.name]',
+    'full'
+  ],
+  [
+    'gate',
+    'the blocks are not reported on their own',
+    'f.blocks.forEach(function (bl) {',
+    '[].forEach(function (bl) {',
+    'full'
+  ],
   // the measures (principles-census.js)
   ['pc', 'a pull-back on a stale report is legal', '!(m.age != null && m.age <= 15)', 'false'],
-  ['pc', 'a pull-back with no route is legal', ": !ep.route ? 'noRoute' : null", ': null'],
-  ['pc', 'a pull-back with no episode is legal', "!ep ? 'unmeasured' :", 'false ? 0 :'],
-  ['pc', 'an in-place defence need not replace the assault', "if (!replaced) reason = 'notReplaced';", ''],
+  ['pc', 'a pull-back with no route is legal', ": !route ? 'noRoute' : null", ': null'],
+  ['pc', 'a pull-back that cannot be measured is legal', "route == null ? 'unmeasured' :", 'false ? 0 :'],
+  ['pc', 'an in-place defence need not replace the assault', "if (!epoch) reason = 'notReplaced';", ''],
   ['pc', 'an in-place defence may be reassigned early', "if (!traced) reason = 'reassignedEarly';", ''],
   ['pc', 'a fresh loss does not explain a reassignment', '/^(lost |collapse)/.test(', '/^(zzz)/.test('],
   ['pc', 'an in-place defence with no expiry is legal', "if (m.until == null) reason = 'incomplete';", ''],
@@ -393,7 +489,7 @@ var MUTANTS = [
   [
     'gate',
     'a result of another set is judged',
-    "name: 'g1-reserve',\n    hash: G.frozenSet('g1-reserve', M).hash",
+    'name: VALIDATION,\n    hash: G.frozenSet(VALIDATION, M).hash',
     'name: doc.frozen && doc.frozen.name,\n    hash: doc.frozen && doc.frozen.hash',
     'full'
   ],
@@ -432,10 +528,15 @@ function run(full) {
 function restore() {
   Object.keys(F).forEach(k => fs.writeFileSync(path.join(__dirname, F[k]), original[k]));
 }
-process.on('SIGINT', function () {
-  restore();
-  process.exit(130);
-});
+['SIGINT', 'SIGTERM'].forEach(sig =>
+  process.on(sig, function () {
+    restore();
+    process.exit(130);
+  })
+);
+// MUTANT_SHARD=k/n runs the k-th of n slices of the list (the full list is still checked for its texts), for a run in parts
+var shard = /^(\d+)\/(\d+)$/.exec(process.env.MUTANT_SHARD || '');
+var mine = (m, i) => !shard || i % +shard[2] === +shard[1] - 1;
 
 var missed = [];
 try {
@@ -443,6 +544,9 @@ try {
   MUTANTS.forEach(function (m) {
     if (original[m[0]].indexOf(m[2]) < 0)
       throw new Error('mutant "' + m[1] + '": the text to change is not in ' + F[m[0]] + ': ' + m[2]);
+  });
+  MUTANTS.forEach(function (m, i) {
+    if (!mine(m, i)) return;
     restore();
     var text = m[5] === 'all' ? original[m[0]].split(m[2]).join(m[3]) : original[m[0]].replace(m[2], m[3]);
     fs.writeFileSync(path.join(__dirname, F[m[0]]), text);
@@ -453,9 +557,10 @@ try {
 } finally {
   restore();
 }
+var ran = MUTANTS.filter(mine).length;
 console.log(
   missed.length
-    ? missed.length + ' of ' + MUTANTS.length + ' mutants missed: ' + missed.join('; ')
-    : 'all ' + MUTANTS.length + ' mutants caught'
+    ? missed.length + ' of ' + ran + ' mutants missed: ' + missed.join('; ')
+    : 'all ' + ran + ' mutants caught' + (shard ? ' (slice ' + shard[1] + ' of ' + shard[2] + ')' : '')
 );
 process.exit(missed.length ? 1 : 0);
