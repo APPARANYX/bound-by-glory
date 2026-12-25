@@ -532,6 +532,22 @@ test('row 7: whole-battle losses <= 1.10x, A to B to A <= baseline + 2, flag-off
     ),
     'PENDING'
   );
+  assert.equal(
+    status(
+      cand(() => {}, { flagoff: { baseline: [undefined], flagoff: [undefined] } }),
+      'g2.flagoff'
+    ),
+    'PENDING',
+    'a battle without its trace hash is not a match'
+  );
+  assert.equal(
+    status(
+      cand(() => {}, { flagoff: { baseline: ['a'], flagoff: [undefined] } }),
+      'g2.flagoff'
+    ),
+    'PENDING',
+    'one missing hash is not a match'
+  );
 });
 test('row 8: consolidation seconds per battle-side C/G <= 1.25 and C - G <= 60 s; G = 0 means C = 0', function () {
   var at = (s, gs) =>
@@ -1197,6 +1213,17 @@ test('row 16: route-out overrun destruction no worse than G1-only (pool) and <= 
     'PENDING',
     'no route-out overrun episode'
   );
+  var noCmp = GATE2.g2Pool(
+    [{ distress: { episodes: 8, by: {}, qual: { kinds: {} } } }],
+    [
+      { distress: { episodes: 8, by: { 'overrun, route out': { n: 0, destroyed: 0 } }, qual: { kinds: {} } } }
+    ],
+    [
+      { distress: { episodes: 8, by: { 'overrun, route out': { n: 1, destroyed: 0 } }, qual: { kinds: {} } } }
+    ],
+    { params: PARAMS2 }
+  );
+  assert.equal(status(noCmp, 'g2.routeOut'), 'PENDING', 'G1-only has no route-out episode to compare');
   var nr = n =>
     status(
       cand(c => (c.distress.by['overrun, no route'].destroyed = n)),
@@ -1372,7 +1399,8 @@ var rep = (age, strength, o) => [
   (o && o.contact) || null,
   'B',
   null,
-  (o && o.status) || 'advance'
+  (o && o.status) || 'advance',
+  (o && o.src) != null ? o.src : null
 ];
 function trace(spec) {
   var roster = {};
@@ -1426,7 +1454,14 @@ function trace(spec) {
     }
   };
 }
-var ev = (t, why, ages) => ({ t: t, side: 0, action: 'distress', why: why, ages: ages || { 'us-s0': 3 } });
+var ev = (t, why, ages) => ({
+  t: t,
+  side: 0,
+  action: 'distress',
+  why: why,
+  ages: ages || { 'us-s0': 3 },
+  srcAges: ages || { 'us-s0': 3 }
+});
 test('the traced missions are read by name, kind and expiry, and nothing else counts', function () {
   var tr = trace({
     T: 100,
@@ -1730,7 +1765,7 @@ test('rows 8-10 measure: consolidation seconds, still consolidating at the end, 
         from: 50,
         to: 200,
         T: 300,
-        why: 'resume at B on us-s0 report',
+        why: 'consolidation at A ends: us-s0 report 2 s old shows moved 20 m',
         age: 3,
         move: 20,
         strength: 0.9,
@@ -1746,8 +1781,8 @@ test('rows 8-10 measure: consolidation seconds, still consolidating at the end, 
         reps: t => ({
           'us-s0':
             t < o.from + 5
-              ? rep(3, 0.9, { x: 100, status: 'defend' })
-              : rep(o.age, o.strength, { x: 100 + o.move, status: o.status })
+              ? rep(3, 0.9, { x: 100, status: 'defend', src: t - 3 })
+              : rep(o.age, o.strength, { x: 100 + o.move, status: o.status, src: t - o.age - (o.lag || 0) })
         }),
         events: o.why
           ? [{ t: o.evT != null ? o.evT : o.to - 3, side: 0, action: 'plan', why: o.why, ages: {} }]
@@ -1767,8 +1802,26 @@ test('rows 8-10 measure: consolidation seconds, still consolidating at the end, 
     [1, 1],
     'names no squad'
   );
-  assert.equal(run({ why: 'resume at B on us-s1 report' }).clockOnly, 1, 'names a squad that has no report');
+  assert.equal(
+    run({ why: 'consolidation at A ends: us-s1 report 2 s old shows moved 20 m' }).clockOnly,
+    1,
+    'names a squad that has no report'
+  );
   assert.equal(run({ why: null }).clockOnly, 1, 'no trace at all');
+  // the exit's own trace names the squads: another force trace in the window, naming a squad, is not the exit's evidence
+  assert.equal(
+    run({ why: 'defendObserve us-s0: pinned, until 60 s' }).clockOnly,
+    1,
+    'a mission trace naming the squad is not the consolidation exit trace'
+  );
+  assert.equal(
+    run({ why: 'consolidation at B ends: us-s0 report 2 s old shows moved 20 m' }).clockOnly,
+    1,
+    'another objective'
+  );
+  // the report's age runs from its source time, not its delivery: delivered 3 s ago, sent 15 s and 16 s before the exit
+  assert.equal(run({ lag: 12 }).evidenced, 1, 'sent 15 s before');
+  assert.equal(run({ lag: 13 }).clockOnly, 1, 'delivered fresh but sent 16 s before');
   // the trace window: from 10 s before the last consolidating sample (195 s) to 5 s after the exit (200 s)
   assert.equal(run({ evT: 185 }).evidenced, 1, 'a trace 10 s before the last consolidating sample names it');
   assert.equal(run({ evT: 184 }).clockOnly, 1, 'a trace 11 s before is too early');
@@ -1785,7 +1838,13 @@ test('rows 8-10 measure: consolidation seconds, still consolidating at the end, 
   assert.equal(run({ move: 0, status: 'defend', strength: 0.85 }).clockOnly, 1, '0.05');
   // a report that is older than the consolidation is not post-distress: the exit is at 197 s, a source time 194 s; consolidation from 190 s
   assert.equal(
-    run({ from: 193, to: 200, why: 'resume on us-s0 report', age: 8, move: 20 }).clockOnly,
+    run({
+      from: 193,
+      to: 200,
+      why: 'consolidation at A ends: us-s0 report 2 s old shows moved 20 m',
+      age: 8,
+      move: 20
+    }).clockOnly,
     1,
     'source time 192 s, before the consolidation began at 193 s'
   );
@@ -1799,10 +1858,18 @@ test('rows 8-10 measure: consolidation seconds, still consolidating at the end, 
         reps: t => ({
           'us-s0':
             t < 55
-              ? rep(3, 0.9, { x: 100, status: 'defend', contact: c0 })
-              : rep(3, 0.9, { x: 100, status: 'defend', contact: c1 })
+              ? rep(3, 0.9, { x: 100, status: 'defend', contact: c0, src: t - 3 })
+              : rep(3, 0.9, { x: 100, status: 'defend', contact: c1, src: t - 3 })
         }),
-        events: [{ t: 197, side: 0, action: 'plan', why: 'resume on us-s0 report', ages: {} }]
+        events: [
+          {
+            t: 197,
+            side: 0,
+            action: 'axis',
+            why: 'consolidation at A ends: us-s0 report 2 s old shows moved 20 m',
+            ages: {}
+          }
+        ]
       })
     );
   assert.equal(contactRun(null, [150, 0, 0.7]).evidenced, 1, 'contact appears');
@@ -1816,8 +1883,16 @@ test('rows 8-10 measure: consolidation seconds, still consolidating at the end, 
       T: 300,
       orders: () => [],
       consol: t => (t >= 50 && t < 200 ? 'A' : null),
-      reps: t => (t < 100 ? {} : { 'us-s0': rep(3, 0.9, { x: 500, status: 'advance' }) }),
-      events: [{ t: 197, side: 0, action: 'plan', why: 'resume on us-s0 report', ages: {} }]
+      reps: t => (t < 100 ? {} : { 'us-s0': rep(3, 0.9, { x: 500, status: 'advance', src: t - 3 }) }),
+      events: [
+        {
+          t: 197,
+          side: 0,
+          action: 'axis',
+          why: 'consolidation at A ends: us-s0 report 2 s old shows moved 20 m',
+          ages: {}
+        }
+      ]
     })
   );
   assert.deepEqual([late.exits, late.clockOnly, late.evidenced], [1, 1, 0]);
@@ -1902,6 +1977,16 @@ test('order churn is counted per squad-minute', function () {
 /* ================== the sets and an end to end run ================== */
 var ARMS6 = ['baseline', 'g1only', 'cand', 'baseline@t2', 'g1only@t2', 'cand@t2'];
 var ARMS8 = ['baseline', 'g1only', 'cand', 'flagoff', 'baseline@t2', 'g1only@t2', 'cand@t2', 'flagoff@t2'];
+var ARM_OPTS = {
+  baseline: {},
+  g1only: { axisLedger: true },
+  cand: { axisLedger: true, defendObserve: true, pullBackObserve: true },
+  flagoff: {},
+  'baseline@t2': { trucks: 2 },
+  'g1only@t2': { trucks: 2, axisLedger: true },
+  'cand@t2': { trucks: 2, axisLedger: true, defendObserve: true, pullBackObserve: true },
+  'flagoff@t2': { trucks: 2 }
+};
 var refusal = fn => {
   var exit = process.exit,
     err = console.error,
@@ -1935,7 +2020,13 @@ var withSets = (mutate, fn) => {
   }
 };
 test('g1 is spent, g2-validation is run only for the head Kit gated and with all eight arms, and its blocks never alone', function () {
-  var run = (A, names) => refusal(() => G.validateFrozen(A, M, [], names === undefined ? ARMS8 : names));
+  var run = (A, names, armOpts) => {
+    if (names === undefined) {
+      names = ARMS8;
+      armOpts = ARMS8.map(n => ARM_OPTS[n]);
+    }
+    return refusal(() => G.validateFrozen(A, M, armOpts || [], names));
+  };
   assert.match(run({ frozen: 'g1', head: 'abcdef1', gated: 'abcdef1' }), /"g1" is spent/);
   assert.match(run({ frozen: 'g2-validation', head: 'abcdef1' }), /pass --gated/);
   assert.match(run({ frozen: 'g2-validation', head: 'abcdef1', gated: 'abcdef2' }), /pass --gated/);
@@ -1949,6 +2040,38 @@ test('g1 is spent, g2-validation is run only for the head Kit gated and with all
     'row 7 (flag-off exactness) is PENDING without the flag-off arms, so the run needs them'
   );
   assert.equal(run({ frozen: 'g2-validation', head: 'abcdef1', gated: 'abcdef1' }), null);
+  var gateDoc = { g2Gate: G.gateHash(GATE2.GATE), g1Gate: G.gateHash(path.join(DIR, 'g1-gate.json')) };
+  assert.equal(
+    refusal(() => GATE2.checkGates(gateDoc)),
+    null
+  );
+  assert.match(
+    refusal(() => GATE2.checkGates(Object.assign({}, gateDoc, { g1Gate: 'deadbeef0000' }))),
+    /G1 GATE CHANGED AFTER THE RUN/
+  );
+  assert.match(
+    refusal(() => GATE2.checkGates(Object.assign({}, gateDoc, { g1Gate: undefined }))),
+    /G1 GATE CHANGED AFTER THE RUN/,
+    'no G1 gate recorded'
+  );
+  var wrongTrucks = ARMS8.map(n => Object.assign({}, ARM_OPTS[n]));
+  wrongTrucks[6].trucks = 0;
+  assert.match(
+    run({ frozen: 'g2-validation', head: 'abcdef1', gated: 'abcdef1' }, ARMS8, wrongTrucks),
+    /cand@t2 must run trucks=2/
+  );
+  var wrongFlags = ARMS8.map(n => Object.assign({}, ARM_OPTS[n]));
+  wrongFlags[2].axisLedger = false;
+  assert.match(
+    run({ frozen: 'g2-validation', head: 'abcdef1', gated: 'abcdef1' }, ARMS8, wrongFlags),
+    /cand must run with axisLedger=true/
+  );
+  var flagoffOn = ARMS8.map(n => Object.assign({}, ARM_OPTS[n]));
+  flagoffOn[3].defendObserve = true;
+  assert.match(
+    run({ frozen: 'g2-validation', head: 'abcdef1', gated: 'abcdef1' }, ARMS8, flagoffOn),
+    /flagoff must run with defendObserve=false/
+  );
   ['g1-reserve', 'g2-block-b', 'g2-block-c'].forEach(n =>
     assert.match(
       run({ frozen: n, head: 'abcdef1', gated: 'abcdef1' }),
@@ -1964,6 +2087,11 @@ test('g1 is spent, g2-validation is run only for the head Kit gated and with all
   var file = JSON.parse(fs.readFileSync(path.join(DIR, 'census-sets.json'), 'utf8'));
   assert.deepEqual(file.sets['g2-validation'].requireArms, ARMS8);
   assert.equal(file.sets['g2-validation'].requireGated, true);
+  assert.equal(
+    file.sets['g2-validation'].requireArmRoles,
+    true,
+    'the arm names stand for their flags and trucks'
+  );
   assert.ok(file.sets.g1.spent);
 });
 test('the G2 validation manifest (Sol 8073001308): three blocks of nine, hashed now, none of them a seed already inspected', function () {
@@ -2085,6 +2213,7 @@ test('end to end on a two-block, one-battle-a-block test set with the six arms: 
     blocks: ['g1-reserve', 'g2-block-b'],
     hash: G.setHash([b1.hash, b2.hash]),
     requireGated: true,
+    requireArmRoles: true,
     requireArms: ARMS6
   };
   var other = { seedOffset: 95, cases: ['village-7-3v3'] };
@@ -2097,7 +2226,15 @@ test('end to end on a two-block, one-battle-a-block test set with the six arms: 
   var env = { CENSUS_SETS: sets };
   var out = path.join(tmp, 'frozen.json');
   var arms = [];
-  ARMS6.forEach(n => arms.push('--arm', n + ':' + (/@t2/.test(n) ? 'trucks=2' : '')));
+  ARMS6.forEach(n => {
+    var o = ARM_OPTS[n],
+      parts = [];
+    if (o.trucks) parts.push('trucks=2');
+    ['axisLedger', 'defendObserve', 'pullBackObserve'].forEach(k => {
+      if (o[k]) parts.push(k + '=true');
+    });
+    arms.push('--arm', n + ':' + parts.join(','));
+  });
   assert.match(
     runCli(['--frozen', 'g2-validation', '--head', 'abcdef1', '--arm', 'baseline:'], env).text,
     /pass --gated/
@@ -2169,9 +2306,11 @@ test('end to end on a two-block, one-battle-a-block test set with the six arms: 
   };
   tamper('nogate', d => delete d.g2Gate, /G2 GATE CHANGED AFTER THE RUN/);
   tamper('othergate', d => (d.g2Gate = 'deadbeef0000'), /G2 GATE CHANGED AFTER THE RUN/);
+  tamper('g1gate', d => (d.g1Gate = 'deadbeef0000'), /G1 GATE CHANGED AFTER THE RUN/);
   tamper('unfrozen', d => delete d.frozen, /not a run on a frozen set/);
   tamper('nohead', d => (d.frozen.head = null), /records no head/);
   tamper('arm', d => delete d.arms['cand@t2'], /lacks the arms cand@t2/);
+  tamper('roles', d => (d.arms['cand@t2'].opts.trucks = 0), /cand@t2 must run trucks=2/);
   tamper(
     'block',
     d => delete d.arms.cand.respawn.off.cases['g2-block-b:village-7-3v3'],

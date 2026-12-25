@@ -290,6 +290,7 @@
       "note": "The one run of the cumulative G1 + G2a/G2b stack (Sol 8073001308, option b): 27 battles per original cell, the three blocks run once with every arm, each reported separately and judged on the combined raw totals, trucks 0/2 pooled within a respawn setting only for rows 11-14, 16 and 17. Not to be run until Kit has gated the exact combined head and this tooling head: pass --gated <that head>. The flag-off arms are required too: row 7 (flag-off exactness) is PENDING without them, which blocks merge.",
       "hash": "235a3a29a05d",
       "requireGated": true,
+      "requireArmRoles": true,
       "requireArms": [
         "baseline",
         "g1only",

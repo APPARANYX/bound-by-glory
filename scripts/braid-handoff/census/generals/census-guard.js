@@ -179,6 +179,28 @@ function checkFrozenArm(opts, label) {
   });
 }
 
+/* The flags and truck setting a cumulative-gate arm name stands for. A run may not be called six-arm just because its names are
+   present: an @t2 arm that ran trucks 0, or a candidate with the G2 flags off, would judge a different battle under the cell's
+   name. Names outside this set (extra arms) are not constrained. */
+var FROZEN_ARM_ROLE = {
+  baseline: {},
+  g1only: { axisLedger: true },
+  cand: { axisLedger: true, defendObserve: true, pullBackObserve: true },
+  flagoff: {}
+};
+function checkFrozenArmRole(opts, name, label) {
+  opts = opts || {};
+  var t2 = /@t2$/.test(name),
+    want = FROZEN_ARM_ROLE[name.replace(/@t2$/, '')];
+  if (t2 ? opts.trucks !== 2 : opts.trucks !== undefined && opts.trucks !== 0)
+    refuse(label + ' must run ' + (t2 ? 'trucks=2' : 'trucks 0') + ', not trucks=' + opts.trucks);
+  if (!want) return;
+  ['axisLedger', 'defendObserve', 'pullBackObserve'].forEach(function (k) {
+    var got = opts[k] === true || opts[k] === 1;
+    if (got !== !!want[k]) refuse(label + ' must run with ' + k + '=' + (want[k] ? 'true' : 'false'));
+  });
+}
+
 /* The options of a run on a frozen set (null when the run is not on one). armOpts: the parsed --arm options, so none of them can
    replace the frozen battle's setup. */
 function validateFrozen(A, M, armOpts, armNames) {
@@ -225,6 +247,10 @@ function validateFrozen(A, M, armOpts, armNames) {
         '; missing ' +
         need.join(', ')
     );
+  if (def.requireArmRoles && armOpts && armOpts.length === (armNames || []).length)
+    (armNames || []).forEach(function (n, i) {
+      if (FROZEN_ARM_ROLE[n.replace(/@t2$/, '')]) checkFrozenArmRole(armOpts[i], n, 'a frozen run arm ' + n);
+    });
   f.head = String(A.head);
   return f;
 }
@@ -268,6 +294,10 @@ function checkFrozenResult(doc, M, label, want) {
         )
       : battlesOf(M, now.offset, now.cases).map(b => b.name)
   ).sort();
+  var def = JSON.parse(fs.readFileSync(setsFile(), 'utf8')).sets[f.name];
+  var complete = def && def.requireArms && def.requireArms.every(n => doc.arms && doc.arms[n]);
+  if (def && def.requireArmRoles && complete)
+    def.requireArms.forEach(n => checkFrozenArmRole(doc.arms[n].opts, n, label + ' arm ' + n));
   Object.keys(doc.arms || {}).forEach(function (n) {
     var arm = doc.arms[n] || {};
     checkFrozenArm(arm.opts, label + ' arm ' + n);

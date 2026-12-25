@@ -292,8 +292,8 @@ var MUTANTS = [
   [
     'pc',
     'a decision that names no report age is fresh',
-    '!(m.age != null && m.age <= 15)',
-    '!(m.age == null || m.age <= 15)'
+    '!(m.srcAge != null && m.srcAge <= 15)',
+    '!(m.srcAge == null || m.srcAge <= 15)'
   ],
   [
     'pc',
@@ -316,6 +316,47 @@ var MUTANTS = [
     'the protection window runs past the expiry',
     's.t > m.t + m.until + 1e-6) return;',
     's.t > m.t + m.until + 100) return;'
+  ],
+  // the fail-open holes Ergo found in #1152 and #1153 (the comparator, the G1 gate, the arm roles, the trace hashes, the source time)
+  ['gate', 'a changed G1 gate is judged', 'if (doc.g1Gate !== g1gh)', 'if (false)'],
+  [
+    'gate',
+    'a missing flag-off trace hash passes',
+    'fo.flagoff.some((h, i) => !h ||',
+    'false && fo.flagoff.some((h, i) => !h ||'
+  ],
+  [
+    'gate',
+    'a missing G1-only route-out comparator passes',
+    'if (!(route(d).n > 0) || !(route(gd).n > 0))',
+    'if (!(route(d).n > 0))'
+  ],
+  ['guard', 'an @t2 arm may run trucks 0', 't2 ? opts.trucks !== 2 :', 'false ? opts.trucks !== 2 :'],
+  ['guard', 'an arm may have the wrong flags', 'if (got !== !!want[k])', 'if (false)'],
+  [
+    'guard',
+    'the arm roles are not checked in a result',
+    'if (def && def.requireArmRoles && complete)',
+    'if (false)',
+    'full'
+  ],
+  [
+    'guard',
+    'the arm roles are not checked when the run starts',
+    'if (def.requireArmRoles && armOpts && armOpts.length === (armNames || []).length)',
+    'if (false)'
+  ],
+  [
+    'pc',
+    'another force trace in the window is the exit evidence',
+    "if (String(e.why || '').indexOf(exitWhy) !== 0) return;",
+    ''
+  ],
+  [
+    'pc',
+    'the exit trace of another objective is the exit evidence',
+    "exitWhy = 'consolidation at ' + was + ' ends:'",
+    "exitWhy = 'consolidation at '"
   ],
   // the validation set of three blocks (Sol 8073001308)
   ['guard', 'a block is run alone', 'if (def.blockOf)\n    refuse(', 'if (false)\n    refuse('],
@@ -355,9 +396,19 @@ var MUTANTS = [
     'full'
   ],
   // the measures (principles-census.js)
-  ['pc', 'a pull-back on a stale report is legal', '!(m.age != null && m.age <= 15)', 'false'],
-  ['pc', 'a pull-back with no route is legal', ": !route ? 'noRoute' : null", ': null'],
-  ['pc', 'a pull-back that cannot be measured is legal', "route == null ? 'unmeasured' :", 'false ? 0 :'],
+  ['pc', 'a pull-back on a stale report is legal', '!(m.srcAge != null && m.srcAge <= 15)', 'false'],
+  [
+    'pc',
+    'a pull-back with no route is legal',
+    "            : !route\n              ? 'noRoute'\n              : null;",
+    '            : null;'
+  ],
+  [
+    'pc',
+    'a pull-back that cannot be measured is legal',
+    "      var why =\n        route == null\n          ? 'unmeasured'",
+    "      var why =\n        false\n          ? 'unmeasured'"
+  ],
   ['pc', 'an in-place defence need not replace the assault', "if (!epoch) reason = 'notReplaced';", ''],
   ['pc', 'an in-place defence may be reassigned early', "if (!traced) reason = 'reassignedEarly';", ''],
   ['pc', 'a fresh loss does not explain a reassignment', '/^(lost |collapse)/.test(', '/^(zzz)/.test('],
@@ -398,8 +449,8 @@ var MUTANTS = [
     'if (e.side === side && e.t >= t0 - 10 - 1e-6 && e.t <= smp.t + 5 + 1e-6)',
     'if (e.side === side && e.t >= t0 - 10 - 1e-6 && e.t <= smp.t + 50 + 1e-6)'
   ],
-  ['pc', 'a report 15 s -> 100 s old is fresh at the exit', '!(r[0] <= 15)', '!(r[0] <= 100)'],
-  ['pc', 'a report from before the consolidation counts', '!(smp.t - r[0] > s0.t)', 'false'],
+  ['pc', 'a report 15 s -> 100 s old is fresh at the exit', 'smp.t - r[9] <= 15', 'smp.t - r[9] <= 100'],
+  ['pc', 'a report from before the consolidation counts', 'r[9] > s0.t', 'false'],
   [
     'pc',
     'a move of 10 m is not a change',

@@ -118,6 +118,14 @@ function g2Cell(B, G_, C, ctx) {
       PENDING,
       'no flagoff arm in the run'
     );
+  else if (fo.flagoff.some((h, i) => !h || typeof fo.baseline[i] !== 'string' || !fo.baseline[i]))
+    add(
+      7,
+      'g2.flagoff',
+      'flag-off exactness: every battle of a flag-off arm is the baseline',
+      PENDING,
+      'a flag-off or baseline battle has no trace hash'
+    );
   else {
     var diff = fo.flagoff.filter((h, i) => h !== fo.baseline[i]).length;
     add(
@@ -455,13 +463,13 @@ function g2Pool(Bs, Gs, Cs, ctx) {
 
   var route = x => (x.by['overrun, route out'] ? x.by['overrun, route out'] : { n: 0, destroyed: 0 }),
     nor = x => (x.by['overrun, no route'] ? x.by['overrun, no route'] : { n: 0, destroyed: 0 });
-  if (!(route(d).n > 0))
+  if (!(route(d).n > 0) || !(route(gd).n > 0))
     addD(
       16,
       'g2.routeOut',
       'route-out overrun destruction in the pool no worse than G1-only',
       PENDING,
-      'no route-out overrun episode in the candidate: no denominator'
+      'no route-out overrun episode in the candidate or G1-only: no comparator'
     );
   else
     addD(
@@ -554,16 +562,9 @@ var TRUCKS = [
   { suffix: '@t2', label: 'trucks 2' }
 ];
 
-/* The judgement of a frozen result file: every cell and every respawn pool, strictly. Exit 0 only if every row passes in every cell and pool. */
-function report(P, A, M) {
-  var doc = JSON.parse(fs.readFileSync(A.g2[0]));
-  var gate = JSON.parse(fs.readFileSync(GATE, 'utf8')),
-    g1gate = JSON.parse(fs.readFileSync(G1.GATE, 'utf8'));
+/* Both predeclared gates the result was made for: the G2 gate, and the G1 bars its rows 1-7 restore. */
+function checkGates(doc) {
   var gh = G.gateHash(GATE);
-  var f = G.checkFrozenResult(doc, M, 'the result file', {
-    name: VALIDATION,
-    hash: G.frozenSet(VALIDATION, M).hash
-  });
   if (doc.g2Gate !== gh)
     G.refuse(
       'G2 GATE CHANGED AFTER THE RUN: the results were made for gate ' +
@@ -571,6 +572,27 @@ function report(P, A, M) {
         ', this judgement uses ' +
         gh
     );
+  var g1gh = G.gateHash(G1.GATE);
+  if (doc.g1Gate !== g1gh)
+    G.refuse(
+      'G1 GATE CHANGED AFTER THE RUN: the results were made for G1 gate ' +
+        (doc.g1Gate || 'none recorded') +
+        ', this judgement uses ' +
+        g1gh
+    );
+  return gh;
+}
+
+/* The judgement of a frozen result file: every cell and every respawn pool, strictly. Exit 0 only if every row passes in every cell and pool. */
+function report(P, A, M) {
+  var doc = JSON.parse(fs.readFileSync(A.g2[0]));
+  var gate = JSON.parse(fs.readFileSync(GATE, 'utf8')),
+    g1gate = JSON.parse(fs.readFileSync(G1.GATE, 'utf8'));
+  var gh = checkGates(doc);
+  var f = G.checkFrozenResult(doc, M, 'the result file', {
+    name: VALIDATION,
+    hash: G.frozenSet(VALIDATION, M).hash
+  });
   var sets = JSON.parse(fs.readFileSync(G.setsFile(), 'utf8')).sets[VALIDATION];
   var need = sets.requireArms.filter(n => !doc.arms[n]);
   if (need.length) G.refuse('the result file lacks the arms ' + need.join(', '));
@@ -720,4 +742,11 @@ function report(P, A, M) {
   process.exit(fail || pending ? 1 : 0);
 }
 
-module.exports = { g2Rules: g2Rules, g2Cell: g2Cell, g2Pool: g2Pool, report: report, GATE: GATE };
+module.exports = {
+  g2Rules: g2Rules,
+  g2Cell: g2Cell,
+  g2Pool: g2Pool,
+  report: report,
+  checkGates: checkGates,
+  GATE: GATE
+};
