@@ -538,13 +538,6 @@
     }
     var attack = false;
     for (var a = 0; a < scored.length; a++) if (scored[a].steps.length && scored[a].legal) attack = true;
-    if (!source && hold && attack && !heldThreatened(rt, force)) {
-      /* Holding what he took while nothing held is threatened, and an attack is open: with no secondary
-         assault, holding would leave the rest untaken, so the main effort presses on. */
-      hold.legal = false;
-      hold.whyNot = 'nothing held threatened: the main effort presses on';
-      return { source: null, consolidate: null };
-    }
     if (!source && !ruled) return { source: null, consolidate: null };
     // Not off a culminated axis: holding is an option only when no attack is left (no plan without a main effort).
     if (!source && attack) return { source: null, consolidate: null };
@@ -879,6 +872,8 @@
      attacking holds the ground it last reported (each squad's place kept while it holds). */
   function axisCommit(rt, force, old, P, best) {
     P.consolidate = best.consolidate || null;
+    P.support = old && old.support ? old.support : Object.create(null);
+    P.offAxis = old && old.offAxis ? old.offAxis : Object.create(null);
     var going = old && old.consolidate && old.consolidate === P.consolidate;
     P.holdAt = going && old.holdAt ? old.holdAt : Object.create(null);
     if (P.consolidate && !going && old)
@@ -986,15 +981,15 @@
         pb = groupPos(rt, b);
       return dist(pa.x, pa.z, fo.x, fo.z) - dist(pb.x, pb.z, fo.x, fo.z) || a - b;
     });
-    /* axisLedger, attacking: one main effort of every fit squad he can move (no other assault, so no
-       squad left idle beside it), but none fed into an axis the ledger has stuck (in contact, under 15 m
-       gained over its window): it culminates or gains first. */
     if (axis && P.steps.length) {
       var st = rt.ledgers && rt.ledgers[force] ? rt.ledgers[force].last[P.focus] : null;
       if (st && st.contact >= 0.5 && st.ground < 15) return;
-      want = free.length + P.effort.length;
     }
-    for (var w = 0; P.effort.length < want && w < free.length; w++) P.effort.push(free[w]);
+    var w = 0;
+    for (; P.effort.length < want && w < free.length; w++) P.effort.push(free[w]);
+    if (axis && P.steps.length)
+      for (; w < free.length && effortPower(rt, force, P).share < EFFORT_SHARE - 1e-9; w++)
+        P.effort.push(free[w]);
   }
   function releaseReserve(rt, force, P, why) {
     P.reserveOut = true;
@@ -1217,14 +1212,74 @@
       holdGround(rt, force, P, j);
       return null;
     }
-    /* No unnamed secondary assault (Sol 8061506899, Kit 8061472286): outside the main effort a squad
-       assaults nothing. It defends what is held, or holds its ground when nothing is. */
-    var o = chooseObjective(rt, force, j, current, assigned, true);
+    /* A support squad whose axis culminated consolidates as the main effort does: it holds its ground
+       AXIS_DWELL s at least, then goes on only to what is held or to a legal destination. */
+    var was = P.support[j];
+    if (was && !P.offAxis[j] && culminatedAny(rt, force, was)) P.offAxis[j] = { from: was, at: rt.t };
+    var off = P.offAxis[j],
+      o = chooseObjective(rt, force, j, current, assigned);
+    if (off && o) {
+      var ok =
+        ownerOf(rt, force, o.id) === sideOf(rt, force) ||
+        (o.id !== off.from &&
+          rt.t - off.at >= AXIS_DWELL &&
+          destination(rt, force, o, groupPos(rt, j), off.from, [j]).ok);
+      if (!ok) o = null;
+      else delete P.offAxis[j];
+    }
     if (!o) {
       holdGround(rt, force, P, j);
       return null;
     }
+    var assault = ownerOf(rt, force, o.id) !== sideOf(rt, force) && o.id !== P.focus,
+      going = assault && P.support[j] === o.id && !P.consolidate;
+    if (assault && !going && !supportLegal(rt, force, P)) {
+      o = chooseObjective(rt, force, j, current, assigned, true);
+      if (!o) {
+        holdGround(rt, force, P, j);
+        return null;
+      }
+      assault = false;
+    }
+    if (assault) {
+      if (P.support[j] !== o.id)
+        rt.trace(
+          force,
+          'support',
+          rt.ext[j] +
+            ' to seize ' +
+            o.id +
+            (P.focus ? ' beside the main effort at ' + P.focus : '') +
+            ' (main effort ' +
+            Math.round(effortPower(rt, force, P).share * 100) +
+            '% of the reported power)'
+        );
+      P.support[j] = o.id;
+    } else P.support[j] = null;
     return o;
+  }
+  function supportLegal(rt, force, P) {
+    if (P.consolidate) return false;
+    if (!P.steps.length) return true;
+    var st = rt.ledgers && rt.ledgers[force] ? rt.ledgers[force].last[P.focus] : null;
+    if (st && st.contact >= 0.5 && st.ground < 15) return false;
+    return effortPower(rt, force, P).share >= EFFORT_SHARE - 1e-9;
+  }
+  function effortPower(rt, force, P) {
+    var reps = rt.reports[force] || {},
+      kids = livingChildren(rt, force),
+      all = 0,
+      mine = 0;
+    for (var k = 0; k < kids.length; k++) {
+      var j = kids[k];
+      if ((j === P.reserve && !P.reserveOut) || P.garrison[j] != null) continue;
+      var r = reps[rt.ext[j]],
+        size = rt.children[j] ? rt.children[j].length : 0,
+        p = (r && r.strength != null ? r.strength : 1) * size;
+      all += p;
+      if (P.effort.indexOf(j) >= 0) mine += p;
+    }
+    return { all: all, effort: mine, share: all > 0 ? mine / all : 0 };
   }
   /* The pre-mission brief: the plan as the general holds it, from his
      beliefs only. Null with intention off. */
