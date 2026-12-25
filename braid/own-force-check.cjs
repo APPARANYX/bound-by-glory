@@ -4,7 +4,8 @@
 const assert = require('node:assert/strict');
 const { isDeepStrictEqual } = require('node:util');
 const { createBattle } = require('./world.js');
-const Force = require('./tactics/force/tactics.js');
+const Tactics = require('./tactics.js');
+const { KIND } = require('./braid.js');
 const ledger = process.argv.includes('--ledger');
 function decision(change, reports, options = {}) {
   const { rt } = createBattle({
@@ -13,7 +14,7 @@ function decision(change, reports, options = {}) {
     axisLedger: ledger,
     defendObserve: ledger,
     pullBackObserve: ledger,
-    ...options
+    config: options
   });
   const hq = rt.ext.indexOf('us-hq');
   const [a, b] = rt.children[hq];
@@ -49,14 +50,28 @@ function decision(change, reports, options = {}) {
   if (change === 'reported') rt.reports[hq][rt.ext[a]].x += 400;
   const inputs = JSON.stringify(rt.reports[hq]);
   const orders = [];
-  rt.send = (from, to, kind, data) => {
+  const send = rt.send.bind(rt);
+  const seq = rt.seq;
+  rt.send = (from, to, kind, data, channel) => {
     if (from === hq && kind === 'directive') orders.push({ to, data });
+    send(from, to, kind, data, channel);
   };
-  Force.prepare(rt);
-  Force.table[0].run({ rt, i: hq, t: rt.t });
+  Tactics.prepare(rt);
+  Tactics.tables[KIND.FORCE][0].run({ rt, i: hq, t: rt.t });
   assert.equal(JSON.stringify(rt.reports[hq]), inputs);
   const scores = rt.plans[hq].considered;
   assert.ok(scores.length && orders.length);
+  assert.equal(rt.seq - seq, orders.length);
+  assert.ok(rt._orderKeys);
+  if (options.ownForceReports && !ledger) {
+    const origins = orders.filter(o => o.data.objectiveId);
+    assert.ok(origins.length);
+    for (const { to, data } of origins) {
+      const r = rt.reports[hq]?.[rt.ext[to]];
+      assert.equal(data.fromX, r ? r.x : rt.f.safeX[hq]);
+      assert.equal(data.fromZ, r ? r.z : rt.f.safeZ[hq]);
+    }
+  }
   const book = rt.ledgers?.[hq];
   if (ledger && reports)
     assert.ok(book?.sq?.[rt.ext[a]]?.length && book.hist[rt.ext[a]].length, 'ledger evidence required');
