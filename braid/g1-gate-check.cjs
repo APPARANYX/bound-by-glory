@@ -192,6 +192,17 @@ test('g1.mainLong: C/B <= 0.70 and C <= 7', function () {
   assert.equal(
     status(
       rules(
+        agg(a => (a.momentum.mainLongStalls = 10)),
+        agg(a => (a.momentum.mainLongStalls = null))
+      ),
+      'g1.mainLong'
+    ),
+    'PENDING',
+    'a candidate count that is not a number is no denominator, not zero'
+  );
+  assert.equal(
+    status(
+      rules(
         agg(a => (a.momentum.mainLongStalls = 0)),
         agg(a => (a.momentum.mainLongStalls = 0))
       ),
@@ -215,6 +226,17 @@ test('g1.lostLong: C/B <= 0.80', function () {
   assert.equal(
     status(
       rules(
+        agg(a => (a.momentum.lostInLong = 100)),
+        agg(a => (a.momentum.lostInLong = null))
+      ),
+      'g1.lostLong'
+    ),
+    'PENDING',
+    'a candidate count that is not a number is no denominator, not zero'
+  );
+  assert.equal(
+    status(
+      rules(
         agg(a => (a.momentum.lostInLong = 0)),
         agg()
       ),
@@ -234,6 +256,28 @@ test('g1.time: all-axis long-stall minutes per battle-minute, C/B <= 1.10', func
     );
   assert.equal(at(55), 'PASS', '1.10');
   assert.equal(at(55.5), 'FAIL', '1.11');
+  assert.equal(
+    status(
+      rules(
+        agg(a => (a.preserve.longMin = 50)),
+        agg(a => ((a.preserve.longMin = 50), (a.preserve.battleMin = 0)))
+      ),
+      'g1.time'
+    ),
+    'PENDING',
+    'no candidate battle-minutes is no denominator, not zero time'
+  );
+  assert.equal(
+    status(
+      rules(
+        agg(a => (a.preserve.longMin = 50)),
+        agg(a => ((a.preserve.longMin = null), (a.preserve.battleMin = 180)))
+      ),
+      'g1.time'
+    ),
+    'PENDING',
+    'no candidate long-stall minutes is no denominator, not zero'
+  );
   var bm = status(
     rules(
       agg(a => (a.preserve.longMin = 50)),
@@ -264,6 +308,17 @@ test('g1.captures: C/B >= 0.90', function () {
     );
   assert.equal(at(18), 'PASS');
   assert.equal(at(17), 'FAIL');
+  assert.equal(
+    status(
+      rules(
+        agg(a => (a.momentum.captures = 20)),
+        agg(a => (a.momentum.captures = null))
+      ),
+      'g1.captures'
+    ),
+    'PENDING',
+    'a candidate count that is not a number is no denominator, not zero'
+  );
   assert.equal(
     status(
       rules(
@@ -430,6 +485,18 @@ test('G0 integrity rows: beliefs-only, reset, stale decisions, epochs', function
     'FAIL'
   );
   assert.equal(
+    status(GATE.g1Rules(BASE(), CAND(), ctxOf(CAND(), { scan: { reads: {} } })), 'g1.beliefs'),
+    'PENDING',
+    'no violation list is no scan, not a clean one'
+  );
+  assert.equal(
+    status(
+      GATE.g1Rules(BASE(), CAND(), ctxOf(CAND(), { scan: { violations: {}, reads: {} } })),
+      'g1.beliefs'
+    ),
+    'PENDING'
+  );
+  assert.equal(
     status(
       GATE.g1Rules(BASE(), CAND(), ctxOf(CAND(), { reset: { leaks: ['ledgers'], other: [] } })),
       'g1.reset'
@@ -437,6 +504,15 @@ test('G0 integrity rows: beliefs-only, reset, stale decisions, epochs', function
     'FAIL'
   );
   assert.equal(status(GATE.g1Rules(BASE(), CAND(), ctxOf(CAND(), { reset: null })), 'g1.reset'), 'PENDING');
+  assert.equal(
+    status(GATE.g1Rules(BASE(), CAND(), ctxOf(CAND(), { reset: { other: [] } })), 'g1.reset'),
+    'PENDING',
+    'no leak list is no reset measurement, not a clean one'
+  );
+  assert.equal(
+    status(GATE.g1Rules(BASE(), CAND(), ctxOf(CAND(), { reset: { leaks: {}, other: [] } })), 'g1.reset'),
+    'PENDING'
+  );
   assert.equal(
     status(
       rules(
@@ -657,7 +733,7 @@ test('the real frozen sets match the census cases and are not the sets already u
   assert.equal(file.sets.g1.battles.length, 9);
 });
 test("a frozen run needs the whole set, both respawn settings and a head; the offset is the set's", function () {
-  var run = A => refusal(() => G.validateFrozen(A, M));
+  var run = (A, armOpts) => refusal(() => G.validateFrozen(A, M, armOpts));
   assert.equal(run({}), null);
   assert.equal(run({ frozen: 'g1', head: 'abcdef1' }), null);
   assert.match(run({ frozen: 'nope', head: 'abcdef1' }), /no frozen set called "nope"/);
@@ -667,7 +743,19 @@ test("a frozen run needs the whole set, both respawn settings and a head; the of
   assert.match(run({ frozen: 'g1', head: 'abcdef1', only: 'meeting-3' }), /whole set is judged/);
   assert.match(run({ frozen: 'g1', head: 'abcdef1', respawn: 'on' }), /both settings/);
   assert.match(run({ frozen: 'g1', head: 'abcdef1', 'seed-offset': '1' }), /not the frozen set's 2/);
-  var ok = G.validateFrozen({ frozen: 'g1', head: 'abcdef1', 'seed-offset': '2', respawn: 'off,on' }, M);
+  ['scenario', 'seed', 'squads', 'enemySquads', 'respawn', 'duration'].forEach(k => {
+    var o = {};
+    o[k] = 1;
+    assert.match(
+      run({ frozen: 'g1', head: 'abcdef1' }, [o]),
+      new RegExp(k),
+      'an --arm may not replace the frozen battle ' + k
+    );
+  });
+  assert.equal(run({ frozen: 'g1', head: 'abcdef1' }, [{ axisLedger: true }]), null);
+  var ok = G.validateFrozen({ frozen: 'g1', head: 'abcdef1', 'seed-offset': '2', respawn: 'off,on' }, M, [
+    {}
+  ]);
   assert.deepEqual([ok.name, ok.offset, ok.head], ['g1', 2, 'abcdef1']);
 });
 function withSets(mutate, fn) {
@@ -723,13 +811,70 @@ test('an edited frozen set, or a case that changed, makes every judgement refuse
   } finally {
     M.CASES[0][1].seed = saved;
   }
+  var savedConfig = M.CASES[0][1].config;
+  M.CASES[0][1].config = { radioDelay: 99 };
+  try {
+    assert.match(
+      refusal(() => G.frozenSet('g1', M)),
+      /no longer matches/,
+      'an option outside name/scenario/seed/size changes the battle and the frozen set'
+    );
+  } finally {
+    if (savedConfig === undefined) delete M.CASES[0][1].config;
+    else M.CASES[0][1].config = savedConfig;
+  }
 });
 test('a result file is a gate run only if it is the frozen set, for a head, from this sets file, and the same as its baseline', function () {
-  var good = { frozen: G.validateFrozen({ frozen: 'g1', head: 'abcdef1' }, M) };
+  var good = {
+    frozen: G.validateFrozen({ frozen: 'g1', head: 'abcdef1' }, M),
+    seedOffset: 2,
+    seconds: 600,
+    arms: {}
+  };
   var check = (doc, want) => refusal(() => G.checkFrozenResult(doc, M, 'the file', want));
   assert.equal(check(good), null);
+  var cases = {};
+  G.battlesOf(M, 2).forEach(b => (cases[b.name] = {}));
+  var fullArm = {
+    opts: { axisLedger: true },
+    respawn: { off: { cases: clone(cases) }, on: { cases: clone(cases) } }
+  };
+  assert.equal(check(Object.assign({}, good, { arms: { cand: fullArm } })), null);
+  var partial = clone(fullArm);
+  delete partial.respawn.off.cases[Object.keys(cases)[0]];
+  assert.match(
+    check(Object.assign({}, good, { arms: { cand: partial } })),
+    /whole frozen set/,
+    'a result missing one frozen battle is not the whole set'
+  );
+  var extra = clone(fullArm);
+  extra.respawn.on.cases['spent-case'] = {};
+  assert.match(
+    check(Object.assign({}, good, { arms: { cand: extra } })),
+    /whole frozen set/,
+    'an extra battle is not the frozen set either'
+  );
+  var noOn = clone(fullArm);
+  delete noOn.respawn.on;
+  assert.match(check(Object.assign({}, good, { arms: { cand: noOn } })), /no respawn on battles/);
   assert.match(check({}), /not a run on a frozen set/);
   assert.match(check({ frozen: Object.assign({}, good.frozen, { head: null }) }), /records no head/);
+  assert.match(check({ frozen: Object.assign({}, good.frozen, { head: 'x' }) }), /invalid head/);
+  assert.match(
+    check(Object.assign({}, good, { seedOffset: 1 })),
+    /seed offset/,
+    'the result says the frozen offset, not the one the set defines'
+  );
+  assert.match(check(Object.assign({}, good, { seconds: 20 })), /600/);
+  assert.match(
+    check(Object.assign({}, good, { frozen: Object.assign({}, good.frozen, { offset: 1 }) })),
+    /seed offset/
+  );
+  assert.match(
+    check(Object.assign({}, good, { arms: { cand: { opts: { seed: 1 } } } })),
+    /seed/,
+    'the result records an arm that replaced the frozen battle'
+  );
   assert.match(check({ frozen: Object.assign({}, good.frozen, { hash: 'ffffffffffff' }) }), /which is now/);
   assert.match(
     check({ frozen: Object.assign({}, good.frozen, { file: 'aaaaaaaaaaaa' }) }),
@@ -779,6 +924,12 @@ test('end to end on a one-battle test set: a baseline judged as its own candidat
   assert.equal(doc.seedOffset, 98);
   assert.deepEqual(Object.keys(doc.arms.baseline.respawn).sort(), ['off', 'on']);
   assert.ok(doc.arms.baseline.reset, 'the reset check ran');
+  var wrongSeed = runCli(
+    ['--frozen', 'tfrozen', '--head', 'abcdef1', '--arm', 'baseline:seed=1', '--jobs', '4', '--json', out],
+    env
+  );
+  assert.equal(wrongSeed.code, 2, wrongSeed.text);
+  assert.match(wrongSeed.text, /seed/, 'an --arm may not replace the frozen seed');
   // the same file as baseline and as its own candidate
   var judged = runCli(['--g1', out, '--arm-b', 'baseline', '--base', 'baseline'], env);
   assert.equal(judged.code, 2, 'one file, one arm: nothing to judge against itself\n' + judged.text);
@@ -889,6 +1040,12 @@ test('end to end on a one-battle test set: a baseline judged as its own candidat
     assert.match(r.text, re, name);
   };
   tamper('nohead', d => (d.frozen.head = null), /records no head/);
+  tamper('badhead', d => (d.frozen.head = 'x'), /invalid head/);
+  tamper('offset', d => (d.seedOffset = 1), /seed offset/);
+  tamper('seconds', d => (d.seconds = 20), /600/);
+  tamper('frozen-offset', d => (d.frozen.offset = 1), /seed offset/);
+  tamper('case', d => delete d.arms.cand.respawn.on.cases['village-7-3v3'], /whole frozen set/);
+  tamper('extra-case', d => (d.arms.cand.respawn.on.cases['spent-case'] = {}), /whole frozen set/);
   tamper('unfrozen', d => delete d.frozen, /not a run on a frozen set/);
   tamper('gate', d => (d.g1Gate = 'deadbeef0000'), /G1 GATE CHANGED AFTER THE RUN/);
   tamper('nogate', d => delete d.g1Gate, /none recorded/);

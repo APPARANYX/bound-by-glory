@@ -243,7 +243,10 @@ function main(P) {
     off = V.off,
     respawns = V.respawns;
   // a frozen held-out set: the whole set, for a named head, at the census length, with the reset check
-  var F = G.validateFrozen(A, M);
+  var armOpts = arms.map(function (arm) {
+    return parseOpts(arm.split(':').slice(1).join(':'));
+  });
+  var F = G.validateFrozen(A, M, armOpts);
   if (F) {
     if (A.seconds !== undefined && +A.seconds !== 600) G.refuse('a frozen set is judged at 600 s');
     if (A['no-reset-check']) G.refuse('--no-reset-check on a frozen set: the G1 gate judges reset leaks');

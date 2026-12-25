@@ -32,10 +32,22 @@ var MUTANTS = [
   ['json', 'main-effort share 60% -> 50%', '"mainShare": 0.6', '"mainShare": 0.5'],
   ['json', 'samples with the share 90% -> 80%', '"shareSamples": 0.9', '"shareSamples": 0.8'],
   // the rules (g1-gate.js)
-  ['gate', 'a ratio against nothing passes', 'if (!(b > 0))', 'if (false)'],
+  [
+    'gate',
+    'a ratio against nothing passes',
+    "if (typeof b !== 'number' || !isFinite(b) || b <= 0)",
+    'if (false)'
+  ],
   ['gate', 'the ratio is not held', 'var okR = c / b <= limit + 1e-9,', 'var okR = true,'],
+  [
+    'gate',
+    'a candidate count that is missing passes a ratio',
+    "if (typeof c !== 'number' || !isFinite(c) || c < 0)",
+    'if (false)'
+  ],
   ['gate', 'the count of 7 is not held', 'okM = max == null || c <= max;', 'okM = true;'],
   ['gate', 'time against no time passes', 'if (!(Tb > 0))', 'if (false)'],
+  ['gate', 'no candidate battle-minutes passes the time rule', 'else if (T == null)', 'else if (false)'],
   [
     'gate',
     'a sparse arm is judged on its own',
@@ -43,6 +55,12 @@ var MUTANTS = [
     'own'
   ],
   ['gate', 'a sparse pool is judged', 'pool.observable >= P.minShifts ? pool : null', 'pool'],
+  [
+    'gate',
+    'a candidate capture count that is missing passes',
+    "typeof am.captures !== 'number' || !isFinite(am.captures) || am.captures < 0",
+    'false'
+  ],
   ['gate', 'a split main effort passes', 'c.mainSplit === 0 ? PASS : FAIL', 'PASS'],
   [
     'gate',
@@ -66,9 +84,21 @@ var MUTANTS = [
     'arm.timing.untracedReversals === 0 && arm.timing.dwellBreaks === 0 ? PASS : FAIL',
     'arm.timing.untracedReversals === 0 ? PASS : FAIL'
   ],
-  ['gate', 'a beliefs violation passes', 'ctx.scan.violations.length ? FAIL : PASS,', 'PASS,'],
+  ['gate', 'a beliefs violation passes', 'vio.length ? FAIL : PASS', 'PASS'],
+  [
+    'gate',
+    'a missing static scan passes',
+    'vio ? (vio.length ? FAIL : PASS) : PENDING',
+    'vio ? (vio.length ? FAIL : PASS) : PASS'
+  ],
   ['gate', 'a reset leak passes', 'ctx.reset.leaks.length ? FAIL : PASS,', 'PASS,'],
   ['gate', 'an unmeasured reset passes', 'if (!ctx.reset)', 'if (false)'],
+  [
+    'gate',
+    'a missing reset leak list passes',
+    'else if (!Array.isArray(ctx.reset.leaks))',
+    'else if (false)'
+  ],
   ['gate', 'a blind decision passes', 'arm.know.blindDecisions === 0 ? PASS : FAIL', 'PASS'],
   ['gate', 'no decisions is not pending', 'if (!arm.know.decisions)', 'if (false)'],
   ['gate', 'an early-judged axis passes', 'arm.know.earlyJudged === 0 ? PASS : FAIL', 'PASS'],
@@ -85,12 +115,6 @@ var MUTANTS = [
     "G.checkFrozenResult(docA, M, 'the candidate file')"
   ],
   ['gate', 'a changed G1 gate is judged', 'if (d.g1Gate !== gh)', 'if (false)'],
-  [
-    'gate',
-    'a missing respawn arm is skipped',
-    'if (!baseDoc.respawn[r] || !armDoc.respawn[r])',
-    'if (false)'
-  ],
   ['gate', 'a blind or empty arm is judged', "G.checkMeasured(arm, 'arm '", "void ('arm '"],
   [
     'gate',
@@ -107,6 +131,7 @@ var MUTANTS = [
     'JSON.stringify(battles) !== JSON.stringify(def.battles)',
     'false'
   ],
+  ['guard', 'an extra case option is not frozen', 'if (Object.keys(extra).length) b.extra = extra;', ''],
   ['guard', 'a partial frozen run is accepted', 'if (A.only) refuse(', 'if (false) refuse('],
   [
     'guard',
@@ -116,8 +141,25 @@ var MUTANTS = [
   ],
   ['guard', 'another seed offset is accepted', "+A['seed-offset'] !== f.offset", 'false'],
   ['guard', 'a frozen run needs no head', "if (!HEAD.test(String(A.head || '')))", 'if (false)'],
+  ['guard', 'an arm may replace the frozen battle', 'if (opts && opts[k] !== undefined)', 'if (false)'],
   ['guard', 'a result that is not frozen is judged', 'if (!f) refuse(', 'if (false) refuse('],
   ['guard', 'a result with no head is judged', 'if (!f.head) refuse(', 'if (false) refuse('],
+  ['guard', 'a result with an invalid head is judged', 'if (!HEAD.test(String(f.head)))', 'if (false)'],
+  ['guard', 'a result records another offset', 'if (f.offset !== now.offset)', 'if (false)'],
+  ['guard', 'a result was run at another offset', 'if (doc.seedOffset !== now.offset)', 'if (false)'],
+  ['guard', 'a result was run at another length', 'if (doc.seconds !== 600)', 'if (false)'],
+  [
+    'guard',
+    'a partial frozen result is judged',
+    'if (got.length !== expected.length || got.some((k, i) => k !== expected[i]))',
+    'if (false)'
+  ],
+  [
+    'guard',
+    'a frozen result with a missing respawn is judged',
+    "if (!rd) refuse(label + ' arm ' + n + ' has no respawn ' + r + ' battles: the frozen set has both');",
+    'if (!rd) return;'
+  ],
   ['guard', 'a result of an edited set is judged', 'if (now.hash !== f.hash)', 'if (false)'],
   ['guard', 'a result of another sets file is judged', 'if (f.file !== now.file)', 'if (false)'],
   [
