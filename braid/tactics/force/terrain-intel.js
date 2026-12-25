@@ -15,6 +15,11 @@
   const seconds = n => (Number.isFinite(n) && n >= 0 ? n : null);
 
   function assess(options, now, scope, reports) {
+    return explain(options, now, scope, reports)?.assessment;
+  }
+
+  // Diagnostics are caller-local. Never inspect the payload before delivery.
+  function explain(options, now, scope, reports) {
     if (options?.terrainIntel !== true) return undefined;
     const unknown = {
       access: 'unknown',
@@ -23,63 +28,94 @@
       travelSeconds: null,
       observedAt: null
     };
+    const evidence = [];
+    const result = (reason, assessment = unknown) => ({ assessment, reason, evidence });
     if (
       seconds(now) === null ||
       !fields.every(k => valid(scope?.[k])) ||
       !['foot', 'truck', 'armor'].includes(scope.mobility)
     )
-      return unknown;
+      return result('invalid-scope');
 
-    let closed = -1,
-      open = -1,
-      facts = null,
-      disputed = false;
     const seen = new Map();
+    let conflict = false;
     for (const r of Array.isArray(reports) ? reports : []) {
+      if (seconds(r?.receivedAt) === null || r.receivedAt > now) {
+        evidence.push({ reading: 'undelivered' });
+        continue;
+      }
+      if (!fields.slice(0, 4).every(k => r[k] === scope[k])) continue;
+      if (r.mobility !== scope.mobility) {
+        evidence.push({ reading: 'wrong-class' });
+        continue;
+      }
       if (
-        !r ||
-        !fields.every(k => r[k] === scope[k]) ||
         !valid(r.source) ||
         !valid(r.observation) ||
         seconds(r.observedAt) === null ||
-        !Number.isFinite(r.receivedAt) ||
-        r.observedAt > r.receivedAt ||
-        r.receivedAt > now
-      )
+        r.observedAt > r.receivedAt
+      ) {
+        evidence.push({ reading: 'invalid-source' });
         continue;
+      }
       const blocked = r.kind === 'blocked';
-      if (!blocked && (r.kind !== 'traversed' || r.complete !== true)) continue;
-      const travel = seconds(r.travelSeconds),
-        exposure = seconds(r.exposedSeconds);
-      const summary = blocked
-        ? null
-        : {
-            cover: ['none', 'partial', 'continuous'].includes(r.cover) ? r.cover : null,
-            exposedSeconds: travel !== null && exposure > travel ? null : exposure,
-            travelSeconds: travel
-          };
+      const complete = r.kind === 'traversed' && r.complete === true;
+      const travel = complete ? seconds(r.travelSeconds) : null;
+      const exposure = complete ? seconds(r.exposedSeconds) : null;
+      const facts = {
+        cover: complete && ['none', 'partial', 'continuous'].includes(r.cover) ? r.cover : null,
+        exposedSeconds: travel !== null && exposure > travel ? null : exposure,
+        travelSeconds: travel
+      };
       const key = JSON.stringify([r.source, r.observation]);
-      const value = JSON.stringify([r.observedAt, summary]);
-      if (seen.has(key)) {
-        if (seen.get(key) !== value) return unknown;
-        continue;
+      const reading = blocked ? 'closure' : complete ? 'complete' : 'incomplete';
+      const age = now - r.observedAt;
+      const row = {
+        source: r.source,
+        observation: r.observation,
+        observedAt: r.observedAt,
+        receivedAt: r.receivedAt,
+        age,
+        expiresAt: r.observedAt + AGE,
+        expired: age > AGE,
+        reading,
+        facts
+      };
+      const prior = seen.get(key);
+      if (prior) {
+        if (
+          prior.observedAt !== row.observedAt ||
+          prior.reading !== reading ||
+          JSON.stringify(prior.facts) !== JSON.stringify(facts)
+        )
+          conflict = true;
+        prior.receivedAt = Math.min(row.receivedAt, prior.receivedAt);
+      } else {
+        seen.set(key, row);
+        evidence.push(row);
       }
-      seen.set(key, value);
-      if (blocked) {
-        closed = Math.max(closed, r.observedAt);
-        continue;
-      }
-      if (r.observedAt > open) {
-        open = r.observedAt;
-        facts = summary;
-        disputed = false;
-      } else if (r.observedAt === open && JSON.stringify(facts) !== JSON.stringify(summary)) disputed = true;
     }
-    // A dated complete traversal supersedes an older closure for this class.
-    // Concurrent contradictory evidence cannot certify passage.
-    if (closed > open) return { ...unknown, access: 'blocked', observedAt: closed };
-    if (open <= closed || disputed || now - open > AGE) return unknown;
-    return { ...facts, access: 'reported-passable', observedAt: open };
+    if (conflict) return result('contradiction');
+    let latest = null;
+    let disputed = false;
+    for (const row of seen.values()) {
+      if (row.reading === 'incomplete') continue;
+      if (!latest || row.observedAt > latest.observedAt) {
+        latest = row;
+        disputed = false;
+      } else if (
+        row.observedAt === latest.observedAt &&
+        (row.reading !== latest.reading || JSON.stringify(row.facts) !== JSON.stringify(latest.facts))
+      ) {
+        disputed = true;
+      }
+    }
+    if (!latest) return result('no-proof');
+    if (disputed) return result('contradiction');
+    if (latest.expired) return result('expired');
+    const observedAt = latest.observedAt;
+    if (latest.reading === 'closure') return result('closure', { ...unknown, access: 'blocked', observedAt });
+    return result('complete', { ...latest.facts, access: 'reported-passable', observedAt });
   }
-  return Object.freeze({ assess });
+  return Object.freeze({ assess, explain });
 });
