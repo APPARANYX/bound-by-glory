@@ -63,6 +63,7 @@ const DEFAULT_ON = [
   'medicEdge',
   'medicSteps',
   'nests',
+  'overviewLazy', // after impacts the overview is repainted only while it is what shows
   'overviewUnder',
   'padHidesTouch',
   'paintWorker',
@@ -90,6 +91,8 @@ const DEFAULT_ON = [
   'tankTrucks',
   'tickEarly',
   'tileFallback', // #1114: cached tiles of another level stand in while the view's level is painted
+  'tilePace', // the browser's tile pictures decoded one an update
+  'tileQueue', // at most two tiles with the painter, counted until each comes back
   'tileRelease',
   'tileStale', // #1114: an old tile stays up until its new picture replaces it
   'tossLive',
