@@ -136,6 +136,11 @@ test('one main effort: every assault is the main effort on the focus, a garrison
   }
 });
 
+test('one main effort: a squad outside it never assaults the focus as support', function () {
+  const w = watched({ scenario: 'countryside', seed: 2, squads: 5, enemySquads: 5 }, 5);
+  assert.deepEqual(w.offFocus.slice(0, 5), [], w.offFocus.length + ' off-focus assaults');
+});
+
 test('no squad is ordered into an axis the ledger has culminated; axes culminate and the general consolidates', function () {
   let culminated = 0,
     consolidated = 0;
