@@ -262,7 +262,6 @@
   var AXIS_WINDOW = 60, // s of sitreps an axis is judged on (Ivan 8051265551)
     AXIS_FULL = 50, // s of them a squad needs on an axis to be judged there
     AXIS_HOLD = 150, // s a culminated axis is no option
-    AXIS_MAXHOLD = 300, // s after which it is one again, the balance changed or not (cheaper blood is no excuse for unlimited time)
     AXIS_DWELL = 60, // s after the ledger broke a plan, or the general consolidated, before he can again
     AXIS_NEAR = 40, // m: an axis this near its objective and gaining is never culminated
     EYES_M = 150, // m beyond an objective's radius from which a squad's report is the general's eyes on it
@@ -291,7 +290,6 @@
       c = L && id != null ? L.culm[id] : null;
     if (!c) return false;
     if (rt.t - c.t < AXIS_HOLD) return true;
-    if (rt.t - c.t >= AXIS_MAXHOLD) return false; // time costs too: no consolidation without end
     return !reopened(rt, force, id, c);
   }
   function reopened(rt, force, id, c) {
@@ -543,7 +541,12 @@
             : null,
       holding = [];
     if (old && old.consolidate && old.holdAt) for (var h in old.holdAt) holding.push(+h);
-    var movers = holding.length ? holding : old && old.effort.length ? old.effort : avail,
+    // The axis the main effort is attacking and has not taken, when not consolidating.
+    var attacking =
+        !source && old && old.steps.length && old.focus && ownerOf(rt, force, old.focus) !== sideOf(rt, force)
+          ? old.focus
+          : null,
+      movers = holding.length ? holding : old && old.effort.length ? old.effort : avail,
       from = meanPos(rt, force, movers),
       hold = null,
       ruled = false;
@@ -565,6 +568,18 @@
         e.legal = dd.ok;
         e[dd.ok ? 'dest' : 'whyNot'] = dd.why;
         continue;
+      }
+      /* Not off a culminated axis, but off one he is attacking and has not taken: moving the main effort
+         elsewhere is a shift too, legal only to a destination that passes the same test (no margin: staying
+         on the axis is the alternative, not consolidating). */
+      if (attacking && e.steps[0] !== attacking) {
+        var ds = destination(rt, force, rt.objectives.get(e.steps[0]), from, attacking, movers);
+        if (!ds.ok) {
+          e.legal = false;
+          e.whyNot = ds.why;
+          ruled = true;
+          continue;
+        }
       }
       e.legal = true;
     }
@@ -959,14 +974,9 @@
     /* axisLedger, consolidating: until an attack is legal and beats consolidating by PLAN_MARGIN on fresh
        evidence (the axis consolidated on is one again once its culmination is over), weighed AXIS_DWELL s
        after consolidating at the earliest. The clock alone does not resume the attack. */
-    if (rt.flags.axisLedger && P.consolidate) {
-      var cm = rt.ledgers && rt.ledgers[force] ? rt.ledgers[force].culm[P.consolidate] : null;
-      if (cm && rt.t - cm.t >= AXIS_MAXHOLD)
-        return 'consolidated at ' + P.consolidate + ' ' + AXIS_MAXHOLD + ' s';
-      if (rt.t - P.consolidatedAt >= AXIS_DWELL) {
-        var dest = legalShift(rt, force, P);
-        if (dest) return 'a destination at ' + dest;
-      }
+    if (rt.flags.axisLedger && P.consolidate && rt.t - P.consolidatedAt >= AXIS_DWELL) {
+      var dest = legalShift(rt, force, P);
+      if (dest) return 'a destination at ' + dest;
     }
     // Holding: the enemy now believed more at another objective held (the focus would move).
     if (held && P.focus) {
@@ -1123,7 +1133,11 @@
       P = commitPlan(rt, force, broken);
       if (rt.flags.axisLedger) {
         if (/^axis culminated/.test(broken)) ledgerOf(rt, force).brokeAt = rt.t;
-        if (P.focus !== was)
+        /* The weight of the attack moved (to another axis, or to defence when consolidating); or, holding,
+           the defence moved to another objective held, traced as that and not as a shift of an attack. */
+        if (P.focus !== was && !P.steps.length && !P.consolidate && P.focus)
+          rt.trace(force, 'axis', 'defend ' + P.focus + ' (was ' + (was || 'none') + '): ' + broken, P.score);
+        else if (P.focus !== was)
           rt.trace(
             force,
             'axis',
