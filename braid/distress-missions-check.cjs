@@ -186,6 +186,41 @@ test('every end of a consolidation names the report that changed, or says none d
       );
 });
 
+test('a reopened axis does not churn a consolidation on the same old culmination', function () {
+  // village 7 (5v5): the ledger's culmination at B reopens, and the balance there flickers across the reopen
+  // threshold for the rest of the battle. G2 must not end a consolidation and re-enter it on that old record.
+  const w = watched(Object.assign({ scenario: 'village', seed: 7, squads: 5, enemySquads: 5 }, G2), 800);
+  const open = {};
+  const spans = [];
+  let starts = 0;
+  for (const r of w.traces) {
+    if (r.action !== 'axis') continue;
+    let m = /^consolidate at (\w+)/.exec(r.why || '');
+    if (m) {
+      const k = r.id + ':' + m[1];
+      if (open[k] == null) {
+        open[k] = r.t;
+        starts++;
+      }
+      continue;
+    }
+    m = /^consolidation at (\w+) ends:/.exec(r.why || '');
+    if (m) {
+      const k = r.id + ':' + m[1];
+      if (open[k] != null) {
+        spans.push(r.t - open[k]);
+        delete open[k];
+      }
+    }
+  }
+  assert.ok(starts <= 3, starts + ' consolidations in 800 s: the reopened axis churned');
+  assert.ok(spans.length >= 2, spans.length + ' consolidations ended');
+  assert.ok(
+    spans.every(d => d >= 59),
+    'shortest consolidation ' + Math.min(...spans).toFixed(1) + ' s'
+  );
+});
+
 test('the force tactics reads only beliefs and its own unit list', function () {
   assert.deepEqual(P.staticScan(path.join(__dirname, '..')).violations, []);
 });

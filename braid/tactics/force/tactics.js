@@ -285,6 +285,9 @@
         hist: Object.create(null), // squad -> its reports of the last HIST_S s, whatever it was doing (for windows)
         verdict: Object.create(null), // objective -> { t1, bad }: its last whole 30 s window judged, however old
         culm: Object.create(null),
+        // G2: axis -> the culm record t that reopened. Once reopened, that record does not culminate again:
+        // its balance flickering back is not a new culmination, and a G2 consolidation would churn on it.
+        g2Reopened: Object.create(null),
         last: Object.create(null),
         brokeAt: -1e9
       };
@@ -298,6 +301,8 @@
     var L = rt.ledgers && rt.ledgers[force],
       c = L && id != null ? L.culm[id] : null;
     if (!c) return false;
+    // G2: a record that already reopened stays reopened; only a new ledger culmination culminates again.
+    if (g2On(rt) && L.g2Reopened && L.g2Reopened[id] === c.t) return false;
     if (rt.t - c.t < AXIS_HOLD) return true;
     return !reopened(rt, force, id, c);
   }
@@ -1399,6 +1404,12 @@
     if (P.consolidate) {
       P.effort = [];
       P.consolidatedAt = going ? old.consolidatedAt : rt.t;
+      // G2: the consolidation was entered on the ledger's own culmination, not only on a squad's report
+      // (culminatedAt). Only such a consolidation ends when the axis reopens: axisCulminated was false at
+      // the start of one entered on a squad's report, and the reopen check would end it at once.
+      P.consolidatedCulminated = going
+        ? old.consolidatedCulminated
+        : axisCulminated(rt, force, P.consolidate);
       // G2: what each squad of his reported when it began, against which its end is named (consolidationExit)
       P.consolSnap = going ? old.consolSnap : g2On(rt) ? reportSnap(rt, force) : undefined;
     }
@@ -1473,8 +1484,18 @@
     /* G2: the axis consolidated on has reopened (the balance there changed on fresh reports, axisCulminated):
        the general weighs his plans again. Without this a reopened axis never ended a consolidation, since
        legalShift weighs only shifts off an axis still culminated. */
-    if (g2On(rt) && P.consolidate && !axisCulminated(rt, force, P.consolidate))
+    if (
+      g2On(rt) &&
+      P.consolidate &&
+      P.consolidatedCulminated &&
+      rt.t - P.consolidatedAt >= AXIS_DWELL &&
+      !axisCulminated(rt, force, P.consolidate)
+    ) {
+      // Latch this record: its balance changed in his favour, so it does not culminate again on a flicker.
+      var cm = ledgerOf(rt, force).culm[P.consolidate];
+      if (cm) ledgerOf(rt, force).g2Reopened[P.consolidate] = cm.t;
       return 'the balance at ' + P.consolidate + ' changed';
+    }
     if (rt.flags.axisLedger && P.consolidate && rt.t - P.consolidatedAt >= AXIS_DWELL) {
       var dest = legalShift(rt, force, P);
       if (dest) return 'a destination at ' + dest;
