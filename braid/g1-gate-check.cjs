@@ -87,6 +87,7 @@ function agg(patch) {
   a.preserve.longMin = 50;
   a.preserve.battleMin = 180;
   a.shifts = { shifts: 10, toDefence: 1, observable: 8, productive: 6 };
+  a.displace = { all: 4, productive: 4, unproductive: 0, untraced: 0, stale: 0, noResult: 0 };
   a.conc = Object.assign({}, a.conc, {
     mainSamples: 100,
     attackSamples: 100,
@@ -119,6 +120,7 @@ function agg(patch) {
 var BASE = () =>
   agg(function (a) {
     a.conc.unnamedSecondary = 40;
+    a.displace = { all: 9, productive: 0, unproductive: 9, untraced: 9, stale: 0, noResult: 9 };
     a.timing.release.illegal = 2;
   });
 var CAND = patch =>
@@ -134,8 +136,7 @@ var ctxOf = (arm, o) =>
     {
       params: PARAMS,
       scan: { violations: [], reads: {} },
-      reset: { leaks: [], other: [] },
-      pool: { observable: arm.shifts.observable, productive: arm.shifts.productive }
+      reset: { leaks: [], other: [] }
     },
     o || {}
   );
@@ -331,24 +332,104 @@ test('g1.captures: C/B >= 0.90', function () {
     'PENDING'
   );
 });
-test('g1.shift: 50% of the fully observable shifts, 4 needed in the arm or pooled, else PENDING', function () {
-  var at = (obs, prod, pool) =>
+test('g1.displacement: zero unproductive displacements; 0/0 passes; a missing or non-number metric is PENDING', function () {
+  var at = patch =>
     status(
-      GATE.g1Rules(
+      rules(
         BASE(),
-        agg(a => (a.shifts = { shifts: 9, toDefence: 0, observable: obs, productive: prod })),
-        ctxOf(agg(), { pool: pool || { observable: obs, productive: prod } })
+        CAND(a => patch(a.displace))
       ),
-      'g1.shift'
+      'g1.displacement'
     );
-  assert.equal(at(4, 2), 'PASS', '2 of 4');
-  assert.equal(at(4, 1), 'FAIL');
-  assert.equal(at(5, 2), 'FAIL', '2 of 5 is 40%');
-  assert.equal(at(5, 3), 'PASS');
-  assert.equal(at(3, 3), 'PENDING', 'three observable, no pool: no denominator');
-  assert.equal(at(3, 1, { observable: 8, productive: 4 }), 'PASS', 'pooled over both respawn arms: 4 of 8');
-  assert.equal(at(3, 3, { observable: 8, productive: 3 }), 'FAIL', 'pooled 3 of 8');
-  assert.equal(at(0, 0), 'PENDING');
+  assert.equal(
+    at(() => {}),
+    'PASS',
+    '4 displacements, all productive'
+  );
+  assert.equal(
+    at(d => Object.assign(d, { all: 0, productive: 0 })),
+    'PASS',
+    '0/0 is a pass: a forbidden-event invariant'
+  );
+  assert.equal(
+    at(d => Object.assign(d, { productive: 3, unproductive: 1, noResult: 1 })),
+    'FAIL',
+    '1/4'
+  );
+  ['untraced', 'stale', 'noResult'].forEach(r =>
+    assert.equal(
+      at(d => Object.assign(d, { productive: 3, unproductive: 1, [r]: 1 })),
+      'FAIL',
+      r
+    )
+  );
+  assert.equal(
+    at(d => Object.assign(d, { unproductive: 40 })),
+    'FAIL'
+  );
+  assert.equal(
+    status(
+      rules(
+        BASE(),
+        CAND(a => delete a.displace)
+      ),
+      'g1.displacement'
+    ),
+    'PENDING'
+  );
+  ['all', 'unproductive', 'untraced', 'stale', 'noResult'].forEach(k => {
+    assert.equal(
+      at(d => (d[k] = undefined)),
+      'PENDING',
+      k + ' missing'
+    );
+    assert.equal(
+      at(d => (d[k] = NaN)),
+      'PENDING',
+      k + ' NaN'
+    );
+    assert.equal(
+      at(d => (d[k] = '0')),
+      'PENDING',
+      k + ' a string'
+    );
+    assert.equal(
+      at(d => (d[k] = -1)),
+      'PENDING',
+      k + ' negative'
+    );
+  });
+});
+test('g1.displacement: the detail reports unproductive/all, the reasons and the advisory counterfactual', function () {
+  var rs = rules(
+    BASE(),
+    CAND(a => (a.displace = { all: 3, productive: 2, unproductive: 1, untraced: 0, stale: 1, noResult: 1 }))
+  );
+  var d = rs.filter(r => r.id === 'g1.displacement')[0].detail;
+  assert.match(d, /^1\/3 unproductive \(untraced 0, stale 1, no result 1\)/);
+  assert.match(d, /the prior stack displaced 9 times, this arm 3, so G1 removed 6/);
+  var none = GATE.g1Rules(Object.assign(BASE(), { displace: undefined }), CAND(), ctxOf(CAND()));
+  assert.match(
+    none.filter(r => r.id === 'g1.displacement')[0].detail,
+    /the prior stack displaced n\/a times/,
+    'no prior-stack count is not a failure'
+  );
+  assert.equal(status(none, 'g1.displacement'), 'PASS');
+  var more = rules(
+    BASE(),
+    CAND(a => (a.displace = { all: 12, productive: 12, unproductive: 0, untraced: 0, stale: 0, noResult: 0 }))
+  );
+  assert.match(more.filter(r => r.id === 'g1.displacement')[0].detail, /so G1 removed 0/, 'never negative');
+});
+test('the positive shift rate is not a G1 rule any more: it is deferred to G4 on record', function () {
+  var j = JSON.parse(fs.readFileSync(path.join(DIR, 'g1-gate.json'), 'utf8'));
+  assert.equal(rules(BASE(), CAND()).filter(r => r.id === 'g1.shift').length, 0);
+  assert.match(j.deferred.productiveShiftRate, /G4/);
+  assert.match(j.deferred.productiveShiftRate, /N < 4 PENDING/);
+  assert.equal(PARAMS.minShifts, undefined);
+  assert.equal(PARAMS.shiftProductive, undefined);
+  assert.match(j.status, /8064168462/);
+  assert.match(j.readings.displacement, /unproductive = 0/);
 });
 test('g1.oneMain and g1.power: one main effort, and 60% of the movable power in 90% of attacking samples', function () {
   var r = patch => rules(BASE(), CAND(patch));
@@ -568,7 +649,7 @@ function trace(spec) {
     samples.push({
       t: t,
       owners: spec.owners ? spec.owners(t) : { A: 'neutral', B: 'neutral', C: 'neutral' },
-      men: {},
+      men: spec.men ? spec.men(t) : {},
       gens: [0, 1].map(side => ({
         side: side,
         focus: spec.focus ? spec.focus(t, side) : 'B',
@@ -606,7 +687,7 @@ function trace(spec) {
     end: { time: spec.T, ended: false, winner: null, summary: { culminations: 0, captures: 0 } }
   };
 }
-var rep = (age, strength) => [age, strength, 0, 100, 0, null, 'B', null];
+var rep = (age, strength, contact) => [age, strength, 0, 100, 0, contact ? [100, 0, 1] : null, 'B', null];
 test('power share: the main effort holds at least 60% of the reported power of the movable squads (strength x men), reserve and garrison left out', function () {
   var run = (strengths, o) =>
     P.concentration(
@@ -1101,6 +1182,269 @@ test('the deferral to G4 is on record in the gate file', function () {
   assert.match(j.deferred.fullZeroSecondary, /G4/);
   assert.match(j.readings.support, /traced 'support: <squad> to seize <A> beside the main effort at <B>/);
   assert.match(j.status, /8063139231/);
+});
+
+/* ---- displacements (Sol 8064168462, option 3) ---- */
+// us-s0 (4 men, strength 1) is the main effort: on A until `at`, on B (200 m east of its men's start) from `at`; its men are 100 m
+// from B when it changes and get `gain` m nearer, linearly, over 150 s
+var core = d => {
+  var c = Object.assign({}, d);
+  delete c.weightEvents;
+  return c;
+};
+function disp(o) {
+  o = Object.assign(
+    {
+      T: 400,
+      at: 100,
+      gain: 20,
+      age: 2,
+      traced: 3,
+      owners: null,
+      focus: null,
+      why: 'weight from A to B: the axis culminated',
+      second: null
+    },
+    o
+  );
+  var tr = trace({
+    T: o.T,
+    orders: t =>
+      [['us-s0', 'main effort', t < o.at ? 'A' : 'B', 'assault']].concat(o.second ? o.second(t) : []),
+    reps: () => {
+      if (o.age == null) return {};
+      var r = { 'us-s0': rep(o.age, 1) };
+      if (o.second) r['us-s1'] = rep(o.secondAge == null ? o.age : o.secondAge, 1, o.secondContact);
+      return r;
+    },
+    men: t => {
+      var m = {};
+      for (var k = 0; k < 4; k++)
+        m['us-s0-' + k] = [t < o.at ? 20 : 100 + Math.min(o.gain, ((t - o.at) / 150) * o.gain), 0, 2, 0];
+      return m;
+    },
+    owners: o.owners || undefined,
+    focus: o.focus || undefined,
+    events: o.traced == null ? [] : [{ t: o.at - o.traced, side: 0, action: 'axis', why: o.why, ages: {} }]
+  });
+  return P.displacements(tr);
+}
+test('the weight-from traces are counted next to the displacements, so a 0/0 shows how many shifts there were to look at', function () {
+  assert.equal(disp().weightEvents, 1);
+  assert.equal(disp({ traced: null }).weightEvents, 0);
+  assert.equal(
+    disp({ why: 'weight from B to defence: axis culminated at B' }).weightEvents,
+    1,
+    'a shift to a defence is traced, and not a displacement'
+  );
+  assert.equal(disp({ why: 'culminated at A: 3 men for 4 m in 60 s' }).weightEvents, 0);
+  var rs = rules(
+    BASE(),
+    CAND(
+      a =>
+        (a.displace = {
+          all: 0,
+          productive: 0,
+          unproductive: 0,
+          untraced: 0,
+          stale: 0,
+          noResult: 0,
+          weightEvents: 26
+        })
+    )
+  );
+  assert.match(rs.filter(r => r.id === 'g1.displacement')[0].detail, /\) of 26 weight-from traces/);
+});
+test('a displacement that is traced, fresh and pays is productive', function () {
+  assert.deepEqual(core(disp()), {
+    all: 1,
+    productive: 1,
+    unproductive: 0,
+    untraced: 0,
+    stale: 0,
+    noResult: 0
+  });
+});
+test('a displacement must gain 15 m within 150 s, or take the objective', function () {
+  assert.equal(disp({ gain: 15 }).productive, 1, '15 m at the 150 s');
+  assert.deepEqual([disp({ gain: 14 }).unproductive, disp({ gain: 14 }).noResult], [1, 1], '14 m');
+  assert.equal(disp({ gain: 0 }).noResult, 1);
+  var took = at =>
+    disp({ gain: 0, owners: t => ({ A: 'neutral', B: t >= at ? 'us' : 'neutral', C: 'neutral' }) });
+  assert.equal(took(200).productive, 1, 'B taken 100 s later');
+  assert.equal(took(250).productive, 1, 'B taken at the 150 s');
+  assert.equal(took(260).noResult, 1, 'taken after the 150 s');
+  assert.equal(
+    took(100).noResult,
+    1,
+    'B was already ours when the order came: not a capture of this displacement'
+  );
+  assert.equal(
+    disp({ gain: 0, owners: t => ({ A: 'neutral', B: t >= 200 ? 'ge' : 'neutral', C: 'neutral' }) }).noResult,
+    1,
+    'the enemy took it'
+  );
+});
+test('a late displacement with no result before the battle ends is unproductive; one that has paid already is not', function () {
+  assert.equal(disp({ T: 140, gain: 0 }).noResult, 1, '40 s left and nothing');
+  assert.equal(disp({ T: 140, gain: 0.0001 }).noResult, 1);
+  var quick = disp({ T: 140 });
+  assert.equal(quick.productive, 0, 'linear 20 m over 150 s is only 5 m in 40 s: no result yet');
+  var jump = trace({
+    T: 140,
+    orders: t => [['us-s0', 'main effort', t < 100 ? 'A' : 'B', 'assault']],
+    reps: () => ({ 'us-s0': rep(2, 1) }),
+    men: t => ({ 'us-s0-0': [t < 100 ? 20 : t < 110 ? 100 : 130, 0, 2, 0] }),
+    events: [{ t: 97, side: 0, action: 'axis', why: 'weight from A to B: x', ages: {} }]
+  });
+  assert.deepEqual(
+    core(P.displacements(jump)),
+    { all: 1, productive: 1, unproductive: 0, untraced: 0, stale: 0, noResult: 0 },
+    '30 m by 110 s, before the end'
+  );
+});
+test('a displacement must be traced by the ledger within 10 s before to 5 s after the change', function () {
+  assert.equal(disp({ traced: 3 }).untraced, 0);
+  assert.equal(disp({ traced: -5 }).untraced, 0, '5 s after');
+  assert.equal(disp({ traced: -6 }).untraced, 1, '6 s after is too late');
+  assert.equal(
+    disp({ traced: 12 }).untraced,
+    0,
+    'the change is between two samples: 10 s before the earlier one counts'
+  );
+  assert.equal(disp({ traced: 16 }).untraced, 1);
+  assert.equal(disp({ traced: null }).untraced, 1, 'no trace at all');
+  assert.equal(disp({ why: 'weight from B to A: x' }).untraced, 1, 'another displacement');
+  assert.equal(disp({ why: 'weight from A to C: x' }).untraced, 1);
+  assert.equal(disp({ why: 'weight from A to B2: x' }).untraced, 1, 'another objective');
+  assert.equal(
+    disp({ why: 'culminated at A: 3 men for 4 m in 60 s' }).untraced,
+    1,
+    'a culmination is not the displacement'
+  );
+  var wrongSide = disp({ traced: 3 });
+  assert.equal(wrongSide.untraced, 0);
+});
+test('a displacement must rest on a fresh report: at most 30 s old', function () {
+  assert.equal(disp({ age: 30 }).stale, 0);
+  assert.equal(disp({ age: 31 }).stale, 1);
+  assert.equal(disp({ age: null }).stale, 1, 'no report at all');
+});
+
+test('a displacement needs every mover fresh and out of contact, not just the freshest', function () {
+  var orders = t => [['us-s1', 'main effort', t < 100 ? 'A' : 'B', 'assault']];
+  assert.equal(disp({ second: orders, secondAge: 40 }).stale, 1, 'one mover is 40 s old');
+  assert.equal(disp({ second: orders, secondContact: true }).stale, 1, 'one mover is in contact');
+});
+test('a displacement can be unproductive in more than one way, and is counted once', function () {
+  assert.deepEqual(core(disp({ age: 40, traced: null, gain: 0 })), {
+    all: 1,
+    productive: 0,
+    unproductive: 1,
+    untraced: 1,
+    stale: 1,
+    noResult: 1
+  });
+});
+test('what is not a displacement: a consolidation, a move on after the axis was taken, a support mission, the other side, no change', function () {
+  assert.equal(
+    disp({ focus: t => (t >= 95 && t < 100 ? null : 'B') }).all,
+    0,
+    'a consolidation between A and B breaks the chain'
+  );
+  assert.equal(disp({ focus: t => (t >= 100 ? null : 'A') }).all, 0, 'then no attack at all');
+  assert.equal(
+    disp({ owners: t => ({ A: t >= 50 ? 'us' : 'neutral', B: 'neutral', C: 'neutral' }) }).all,
+    0,
+    'A was taken: a move on, not a displacement'
+  );
+  assert.equal(
+    disp({ owners: t => ({ A: t >= 100 ? 'us' : 'neutral', B: 'neutral', C: 'neutral' }) }).all,
+    0,
+    'taken at the change'
+  );
+  assert.equal(
+    disp({ owners: t => ({ A: 'ge', B: 'neutral', C: 'neutral' }) }).all,
+    1,
+    'A held by the enemy: left, not taken'
+  );
+  assert.equal(
+    disp({ second: t => (t >= 30 && t < 150 ? [['us-s1', 'supporting', 'C', 'assault']] : []), at: 9999 })
+      .all,
+    0,
+    'a support squad starting and ending on C'
+  );
+  var none = P.displacements(
+    trace({ T: 100, orders: () => [['us-s0', 'main effort', 'A', 'assault']], reps: () => ({}) })
+  );
+  assert.equal(none.all, 0);
+});
+test('the other side is watched the same way, and a trace of the other side does not trace this one', function () {
+  var tr = (o, swap) => {
+    o = Object.assign({ T: 400, at: 100 }, o);
+    var t0 = trace({
+      T: o.T,
+      orders: t => [['us-s0', 'main effort', t < o.at ? 'A' : 'B', 'assault']],
+      reps: () => ({ 'us-s0': rep(2, 1) }),
+      men: t => {
+        var m = {};
+        for (var k = 0; k < 4; k++)
+          m['us-s0-' + k] = [t < o.at ? 20 : 100 + Math.min(20, ((t - o.at) / 150) * 20), 0, 2, 0];
+        return m;
+      },
+      owners: () => ({ A: 'neutral', B: 'neutral', C: 'neutral' }),
+      events: [
+        {
+          t: o.at - 3,
+          side: o.eventSide == null ? 0 : o.eventSide,
+          action: 'axis',
+          why: 'weight from A to B: x',
+          ages: {}
+        }
+      ]
+    });
+    if (swap)
+      t0.samples.forEach(function (smp) {
+        smp.gens.forEach(g => (g.side = 1 - g.side));
+        smp.px.f.forEach(f => (f.side = 1 - f.side));
+      });
+    if (swap) t0.events.forEach(e => (e.side = 1 - e.side));
+    return P.displacements(t0);
+  };
+  var mine = tr({}, false),
+    theirs = tr({}, true);
+  assert.deepEqual(core(mine), {
+    all: 1,
+    productive: 1,
+    unproductive: 0,
+    untraced: 0,
+    stale: 0,
+    noResult: 0
+  });
+  assert.deepEqual(core(theirs), core(mine), 'the same displacement by the other side is judged the same');
+  assert.equal(
+    tr({ eventSide: 1 }, false).untraced,
+    1,
+    'a ledger trace of the other side does not trace this displacement'
+  );
+  assert.equal(
+    tr({ eventSide: 1 }, true).untraced,
+    1,
+    "and the other way round (the displacement is the other side's, the trace is the first side's)"
+  );
+});
+test('two displacements in a battle are each judged; both sides are watched', function () {
+  var tr = trace({
+    T: 500,
+    orders: t => [['us-s0', 'main effort', t < 100 ? 'A' : t < 250 ? 'B' : 'C', 'assault']],
+    reps: () => ({ 'us-s0': rep(2, 1) }),
+    men: t => ({ 'us-s0-0': [t < 100 ? 20 : t < 250 ? 100 + Math.min(30, (t - 100) / 5) : 300, 0, 2, 0] }),
+    events: [{ t: 97, side: 0, action: 'axis', why: 'weight from A to B: x', ages: {} }]
+  });
+  var d = P.displacements(tr);
+  assert.equal(d.all, 2);
+  assert.equal(d.productive, 1, 'the first paid; the second (B to C) was untraced');
+  assert.equal(d.untraced, 1);
 });
 
 /* ================== the frozen sets ================== */

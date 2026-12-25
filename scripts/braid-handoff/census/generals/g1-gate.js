@@ -26,8 +26,7 @@ var SUPPORT_ROW =
   'zero illegal named support missions (traced by name, legal only under the stated rules); their counts and the captures they carry are the row';
 var f3 = x => (x == null ? 'n/a' : (+x).toFixed(3));
 
-/* base and arm: the principles aggregates of one respawn arm. ctx: {params, scan, reset, pool: {observable, productive} of both
-   respawn arms of the candidate}. Returns [{id, name, status, detail}]. */
+/* base and arm: the principles aggregates of one respawn arm. ctx: {params, scan, reset}. Returns [{id, name, status, detail}]. */
 function g1Rules(base, arm, ctx) {
   var P = ctx.params,
     R = [];
@@ -121,38 +120,41 @@ function g1Rules(base, arm, ctx) {
       am.captures >= Math.ceil(P.captures * bm.captures - 1e-9) ? PASS : FAIL,
       am.captures + ' / ' + bm.captures + ' = ' + f3(am.captures / bm.captures)
     );
-  // shifts: those with 150 s left to watch; a sparse arm is pooled with the other respawn arm, and a sparse pool is no pass
-  var own = arm.shifts,
-    pool = ctx.pool;
-  var sh = own.observable >= P.minShifts ? own : pool.observable >= P.minShifts ? pool : null;
-  var shName =
-    'shifts that gain 15 m or take the objective within 150 s: >= ' +
-    Math.round(P.shiftProductive * 100) +
-    '% of those fully observable';
-  if (!sh)
+  // displacements (Sol 8064168462, option 3): the main effort leaving one attacked axis for another assault must pay, or not happen. The
+  // positive rate of productive shifts is G4's. 0/0 passes: a forbidden-event invariant, not evidence of any shifting.
+  var okNum = x => typeof x === 'number' && isFinite(x) && x >= 0;
+  var dd = arm.displace,
+    bd = base.displace;
+  var DISPLACE_NAME =
+    'zero unproductive displacements (a main-effort displacement must be traced, fresh, and gain 15 m or take the objective within 150 s)';
+  if (!dd || !['all', 'unproductive', 'untraced', 'stale', 'noResult'].every(k => okNum(dd[k])))
     add(
-      'g1.shift',
-      shName,
+      'g1.displacement',
+      DISPLACE_NAME,
       PENDING,
-      own.observable +
-        ' observable in this arm, ' +
-        pool.observable +
-        ' pooled (needs ' +
-        P.minShifts +
-        '): no denominator'
+      'the candidate has no displacement measure (missing or not a number): no evidence, not a pass'
     );
   else
     add(
-      'g1.shift',
-      shName,
-      sh.productive >= P.shiftProductive * sh.observable - 1e-9 ? PASS : FAIL,
-      sh.productive +
-        ' of ' +
-        sh.observable +
-        (sh === pool ? ' (pooled over both respawn arms)' : '') +
-        ' observable shifts, ' +
-        own.shifts +
-        ' in all'
+      'g1.displacement',
+      DISPLACE_NAME,
+      dd.unproductive === 0 ? PASS : FAIL,
+      dd.unproductive +
+        '/' +
+        dd.all +
+        ' unproductive (untraced ' +
+        dd.untraced +
+        ', stale ' +
+        dd.stale +
+        ', no result ' +
+        dd.noResult +
+        ') of ' +
+        (okNum(dd.weightEvents) ? dd.weightEvents : 'n/a') +
+        ' weight-from traces; advisory counterfactual: the prior stack displaced ' +
+        (bd && okNum(bd.all) ? bd.all : 'n/a') +
+        ' times, this arm ' +
+        dd.all +
+        (bd && okNum(bd.all) ? ', so G1 removed ' + Math.max(0, bd.all - dd.all) : '')
     );
   var c = arm.conc;
   if (!(c.mainSamples > 0) || !(c.attackSamples > 0)) {
@@ -397,11 +399,6 @@ function report(P, A, M) {
           'arm ' + n + ' or the baseline has no respawn ' + r + ' battles: the gate judges each respawn arm'
         );
     });
-    var pool = { observable: 0, productive: 0 };
-    ['off', 'on'].forEach(r => {
-      pool.observable += armDoc.respawn[r].aggregate.shifts.observable;
-      pool.productive += armDoc.respawn[r].aggregate.shifts.productive;
-    });
     ['off', 'on'].forEach(function (r) {
       var base = baseDoc.respawn[r].aggregate,
         arm = armDoc.respawn[r].aggregate;
@@ -411,8 +408,7 @@ function report(P, A, M) {
       var rs = g1Rules(base, arm, {
         params: params,
         scan: armDoc.scan,
-        reset: armDoc.reset || null,
-        pool: pool
+        reset: armDoc.reset || null
       });
       console.log(
         '\n## ' + n + ' against ' + baseName + ', respawn ' + r + ' (' + arm.battles + ' battles)\n'
