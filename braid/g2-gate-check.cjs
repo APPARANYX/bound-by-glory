@@ -523,6 +523,22 @@ test('row 7: whole-battle losses <= 1.10x, A to B to A <= baseline + 2, flag-off
     ),
     'PENDING'
   );
+  assert.equal(
+    status(
+      cand(() => {}, { flagoff: { baseline: [undefined], flagoff: [undefined] } }),
+      'g2.flagoff'
+    ),
+    'PENDING',
+    'a battle without its trace hash is not a match'
+  );
+  assert.equal(
+    status(
+      cand(() => {}, { flagoff: { baseline: ['a'], flagoff: [undefined] } }),
+      'g2.flagoff'
+    ),
+    'PENDING',
+    'one missing hash is not a match'
+  );
 });
 test('row 8: consolidation seconds per battle-side C/G <= 0.70', function () {
   var at = s =>
@@ -1107,7 +1123,8 @@ var rep = (age, strength, o) => [
   (o && o.contact) || null,
   'B',
   null,
-  (o && o.status) || 'advance'
+  (o && o.status) || 'advance',
+  (o && o.src) != null ? o.src : null
 ];
 function trace(spec) {
   var roster = {};
@@ -1161,7 +1178,14 @@ function trace(spec) {
     }
   };
 }
-var ev = (t, why, ages) => ({ t: t, side: 0, action: 'distress', why: why, ages: ages || { 'us-s0': 3 } });
+var ev = (t, why, ages) => ({
+  t: t,
+  side: 0,
+  action: 'distress',
+  why: why,
+  ages: ages || { 'us-s0': 3 },
+  srcAges: ages || { 'us-s0': 3 }
+});
 test('the traced missions are read by name, kind and expiry, and nothing else counts', function () {
   var tr = trace({
     T: 100,
@@ -1208,7 +1232,7 @@ test('row 12 measure: an assault order issued to a protected squad inside its wi
             t >= t0 && who === 'us-s1' ? 'assault' : 'defend'
           ]
         ],
-        events: [ev(50, 'defendObserve us-s0: pinned, until 60 s')]
+        events: [ev(50, 'defendObserve us-s0: pinned, until 110 s')]
       })
     ).assaultIssued;
   assert.equal(run(80, 'us-s0'), 1, 'ordered to assault at 80 s, inside 50 to 110 s');
@@ -1278,7 +1302,7 @@ test('row 18 measure: a defend-in-place replaces the assault within 10 s and hol
       trace({
         T: 200,
         orders: t => [['us-s0', 'supporting', 'B', t >= o.replaceAt && t < o.backAt ? 'defend' : 'assault']],
-        events: [ev(50, why || 'defendInPlace us-s0: pinned, until 60 s')].concat(
+        events: [ev(50, why || 'defendInPlace us-s0: pinned, until 110 s')].concat(
           o.lostAt ? [{ t: o.lostAt, side: 0, action: 'plan', why: 'lost B -> hold', ages: {} }] : []
         )
       })
@@ -1305,7 +1329,7 @@ test('row 18 measure: a defend-in-place replaces the assault within 10 s and hol
     trace({
       T: 200,
       orders: () => [['us-s0', 'supporting', 'B', 'defend']],
-      events: [ev(50, 'defendInPlace us-s0: pinned, until 60 s')]
+      events: [ev(50, 'defendInPlace us-s0: pinned, until 110 s')]
     })
   );
   assert.equal(noAssault.inPlaceIllegal.noAssault, 1, 'it was not assaulting: nothing to replace');
@@ -1317,7 +1341,7 @@ test('rows 8-10 measure: consolidation seconds, still consolidating at the end, 
         from: 50,
         to: 200,
         T: 300,
-        why: 'resume at B on us-s0 report',
+        why: 'consolidation at A ends: us-s0 report 2 s old shows moved 20 m',
         age: 3,
         move: 20,
         strength: 0.9,
@@ -1333,8 +1357,8 @@ test('rows 8-10 measure: consolidation seconds, still consolidating at the end, 
         reps: t => ({
           'us-s0':
             t < o.from + 5
-              ? rep(3, 0.9, { x: 100, status: 'defend' })
-              : rep(o.age, o.strength, { x: 100 + o.move, status: o.status })
+              ? rep(3, 0.9, { x: 100, status: 'defend', src: t - 3 })
+              : rep(o.age, o.strength, { x: 100 + o.move, status: o.status, src: t - o.age })
         }),
         events: o.why
           ? [{ t: o.evT != null ? o.evT : o.to - 3, side: 0, action: 'plan', why: o.why, ages: {} }]
@@ -1354,7 +1378,11 @@ test('rows 8-10 measure: consolidation seconds, still consolidating at the end, 
     [1, 1],
     'names no squad'
   );
-  assert.equal(run({ why: 'resume at B on us-s1 report' }).clockOnly, 1, 'names a squad that has no report');
+  assert.equal(
+    run({ why: 'consolidation at A ends: us-s1 report 2 s old shows moved 20 m' }).clockOnly,
+    1,
+    'names a squad that has no report'
+  );
   assert.equal(run({ why: null }).clockOnly, 1, 'no trace at all');
   // the trace window: from 10 s before the last consolidating sample (195 s) to 5 s after the exit (200 s)
   assert.equal(run({ evT: 185 }).evidenced, 1, 'a trace 10 s before the last consolidating sample names it');
@@ -1372,7 +1400,13 @@ test('rows 8-10 measure: consolidation seconds, still consolidating at the end, 
   assert.equal(run({ move: 0, status: 'defend', strength: 0.85 }).clockOnly, 1, '0.05');
   // a report that is older than the consolidation is not post-distress: the exit is at 197 s, a source time 194 s; consolidation from 190 s
   assert.equal(
-    run({ from: 193, to: 200, why: 'resume on us-s0 report', age: 8, move: 20 }).clockOnly,
+    run({
+      from: 193,
+      to: 200,
+      why: 'consolidation at A ends: us-s0 report 2 s old shows moved 20 m',
+      age: 8,
+      move: 20
+    }).clockOnly,
     1,
     'source time 192 s, before the consolidation began at 193 s'
   );
@@ -1386,10 +1420,18 @@ test('rows 8-10 measure: consolidation seconds, still consolidating at the end, 
         reps: t => ({
           'us-s0':
             t < 55
-              ? rep(3, 0.9, { x: 100, status: 'defend', contact: c0 })
-              : rep(3, 0.9, { x: 100, status: 'defend', contact: c1 })
+              ? rep(3, 0.9, { x: 100, status: 'defend', contact: c0, src: t - 3 })
+              : rep(3, 0.9, { x: 100, status: 'defend', contact: c1, src: t - 3 })
         }),
-        events: [{ t: 197, side: 0, action: 'plan', why: 'resume on us-s0 report', ages: {} }]
+        events: [
+          {
+            t: 197,
+            side: 0,
+            action: 'axis',
+            why: 'consolidation at A ends: us-s0 report 2 s old shows moved 20 m',
+            ages: {}
+          }
+        ]
       })
     );
   assert.equal(contactRun(null, [150, 0, 0.7]).evidenced, 1, 'contact appears');
@@ -1403,8 +1445,16 @@ test('rows 8-10 measure: consolidation seconds, still consolidating at the end, 
       T: 300,
       orders: () => [],
       consol: t => (t >= 50 && t < 200 ? 'A' : null),
-      reps: t => (t < 100 ? {} : { 'us-s0': rep(3, 0.9, { x: 500, status: 'advance' }) }),
-      events: [{ t: 197, side: 0, action: 'plan', why: 'resume on us-s0 report', ages: {} }]
+      reps: t => (t < 100 ? {} : { 'us-s0': rep(3, 0.9, { x: 500, status: 'advance', src: t - 3 }) }),
+      events: [
+        {
+          t: 197,
+          side: 0,
+          action: 'axis',
+          why: 'consolidation at A ends: us-s0 report 2 s old shows moved 20 m',
+          ages: {}
+        }
+      ]
     })
   );
   assert.deepEqual([late.exits, late.clockOnly, late.evidenced], [1, 1, 0]);
@@ -1488,6 +1538,14 @@ test('order churn is counted per squad-minute', function () {
 
 /* ================== the sets and an end to end run ================== */
 var ARMS6 = ['baseline', 'g1only', 'cand', 'baseline@t2', 'g1only@t2', 'cand@t2'];
+var ARM_OPTS = {
+  baseline: {},
+  g1only: { axisLedger: true },
+  cand: { axisLedger: true, defendObserve: true, pullBackObserve: true },
+  'baseline@t2': { trucks: 2 },
+  'g1only@t2': { trucks: 2, axisLedger: true },
+  'cand@t2': { trucks: 2, axisLedger: true, defendObserve: true, pullBackObserve: true }
+};
 test('g1 is spent, g1-reserve is run only for the head Kit gated and with all six arms', function () {
   var refusal = fn => {
     var exit = process.exit,
@@ -1507,7 +1565,13 @@ test('g1 is spent, g1-reserve is run only for the head Kit gated and with all si
     }
     return msg;
   };
-  var run = (A, names) => refusal(() => G.validateFrozen(A, M, [], names === undefined ? ARMS6 : names));
+  var run = (A, names, armOpts) => {
+    if (names === undefined) {
+      names = ARMS6;
+      armOpts = ARMS6.map(n => ARM_OPTS[n]);
+    }
+    return refusal(() => G.validateFrozen(A, M, armOpts || [], names));
+  };
   assert.match(run({ frozen: 'g1', head: 'abcdef1', gated: 'abcdef1' }), /"g1" is spent/);
   assert.match(run({ frozen: 'g1-reserve', head: 'abcdef1' }), /pass --gated/);
   assert.match(run({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef2' }), /pass --gated/);
@@ -1516,6 +1580,33 @@ test('g1 is spent, g1-reserve is run only for the head Kit gated and with all si
     /needs the arms .*missing baseline@t2, g1only@t2, cand@t2/
   );
   assert.equal(run({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' }), null);
+  var gateDoc = { g2Gate: G.gateHash(GATE2.GATE), g1Gate: G.gateHash(path.join(DIR, 'g1-gate.json')) };
+  assert.equal(
+    refusal(() => GATE2.checkGates(gateDoc)),
+    null
+  );
+  assert.match(
+    refusal(() => GATE2.checkGates(Object.assign({}, gateDoc, { g1Gate: 'deadbeef0000' }))),
+    /G1 GATE CHANGED AFTER THE RUN/
+  );
+  var wrongTrucks = ARMS6.map(n => Object.assign({}, ARM_OPTS[n]));
+  wrongTrucks[5].trucks = 0;
+  assert.match(
+    run({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' }, ARMS6, wrongTrucks),
+    /cand@t2 must run trucks=2/
+  );
+  var wrongFlags = ARMS6.map(n => Object.assign({}, ARM_OPTS[n]));
+  wrongFlags[2].axisLedger = false;
+  assert.match(
+    run({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' }, ARMS6, wrongFlags),
+    /cand must run with axisLedger=true/
+  );
+  var wrongBase = ARMS6.map(n => Object.assign({}, ARM_OPTS[n]));
+  wrongBase[0].axisLedger = true;
+  assert.match(
+    run({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' }, ARMS6, wrongBase),
+    /baseline must run with axisLedger=false/
+  );
   var file = JSON.parse(fs.readFileSync(path.join(DIR, 'census-sets.json'), 'utf8'));
   assert.deepEqual(file.sets['g1-reserve'].requireArms, ARMS6);
   assert.ok(file.sets.g1.spent);
@@ -1531,7 +1622,13 @@ function runCli(args, env) {
 test('end to end on a one-battle test set with the six arms: a run of the real code is judged (and cannot pass); the doc is refused when tampered', function () {
   if (process.env.G2_CHECK_NO_BATTLE) return;
   var sets = path.join(tmp, 'test-sets.json');
-  var def = { seedOffset: 97, cases: ['village-7-3v3'], requireGated: true, requireArms: ARMS6 };
+  var def = {
+    seedOffset: 97,
+    cases: ['village-7-3v3'],
+    requireGated: true,
+    requireArmRoles: true,
+    requireArms: ARMS6
+  };
   def.battles = G.battlesOf(M, def.seedOffset, def.cases);
   def.hash = G.setHash(def.battles);
   var other = { seedOffset: 96, cases: ['village-7-3v3'] };
@@ -1541,7 +1638,15 @@ test('end to end on a one-battle test set with the six arms: a run of the real c
   var env = { CENSUS_SETS: sets };
   var out = path.join(tmp, 'frozen.json');
   var arms = [];
-  ARMS6.forEach(n => arms.push('--arm', n + ':' + (/@t2/.test(n) ? 'trucks=2' : '')));
+  ARMS6.forEach(n => {
+    var o = ARM_OPTS[n],
+      parts = [];
+    if (o.trucks) parts.push('trucks=2');
+    ['axisLedger', 'defendObserve', 'pullBackObserve'].forEach(k => {
+      if (o[k]) parts.push(k + '=true');
+    });
+    arms.push('--arm', n + ':' + parts.join(','));
+  });
   assert.match(
     runCli(['--frozen', 'g1-reserve', '--head', 'abcdef1', '--arm', 'baseline:'], env).text,
     /pass --gated/
@@ -1589,6 +1694,7 @@ test('end to end on a one-battle test set with the six arms: a run of the real c
   };
   tamper('nogate', d => delete d.g2Gate, /G2 GATE CHANGED AFTER THE RUN/);
   tamper('othergate', d => (d.g2Gate = 'deadbeef0000'), /G2 GATE CHANGED AFTER THE RUN/);
+  tamper('g1gate', d => (d.g1Gate = 'deadbeef0000'), /G1 GATE CHANGED AFTER THE RUN/);
   tamper('unfrozen', d => delete d.frozen, /not a run on a frozen set/);
   tamper('nohead', d => (d.frozen.head = null), /records no head/);
   tamper('arm', d => delete d.arms['cand@t2'], /lacks the arms cand@t2/);
@@ -1622,6 +1728,19 @@ test('end to end on a one-battle test set with the six arms: a run of the real c
   var ok = runCli(['--g2', okf], env);
   assert.equal(ok.code, 0, ok.text);
   assert.match(ok.text, /G2 GATE \(G1 \+ G2a\/G2b, one verdict\): PASSED over 4 cells \(0 FAIL, 0 PENDING/);
+  var noHash = clone(okDoc);
+  ['baseline', 'flagoff'].forEach(n =>
+    ['off', 'on'].forEach(r =>
+      Object.keys(noHash.arms[n].respawn[r].cases).forEach(
+        k => delete noHash.arms[n].respawn[r].cases[k].hash
+      )
+    )
+  );
+  var noHashFile = path.join(tmp, 'no-hash.json');
+  fs.writeFileSync(noHashFile, JSON.stringify(noHash));
+  var noHashRun = runCli(['--g2', noHashFile], env);
+  assert.equal(noHashRun.code, 1, noHashRun.text);
+  assert.match(noHashRun.text, /a flag-off or baseline battle has no trace hash/);
   okDoc.arms['cand@t2'].respawn.off.aggregate.distress.episodes = 7;
   fs.writeFileSync(okf, JSON.stringify(okDoc));
   var thin = runCli(['--g2', okf], env);
