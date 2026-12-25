@@ -269,7 +269,7 @@
     ROUTE_CLEAR_M = 50, // m beyond a culminated objective's radius: a straight way this near it passes it
     HOLD_R = 25, // m: the area of a squad holding its ground
     RESUME_THREAT = 0.5, // the enemy met at a culminated axis down this much since (to none, if less), to reopen it
-    RESUME_POWER = 1.25; // or the power the general can move up this much (x)
+    RESUME_POWER = 1.25; // or the reported power of his force up this much (x)
   function ledgerOf(rt, force) {
     if (!rt.ledgers) rt.ledgers = [];
     if (!rt.ledgers[force])
