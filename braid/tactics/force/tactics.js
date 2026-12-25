@@ -310,7 +310,12 @@
         x: r.x,
         z: r.z,
         contact: !!r.contact,
-        obj: P.sent[j] != null ? P.sent[j] : null
+        obj: P.sent[j] != null ? P.sent[j] : null,
+        // (distressRelief) its strength, stress and contact as reported
+        str: r.strength || 0,
+        stress: r.stress || 0,
+        cx: r.contact ? r.contact.x : null,
+        cz: r.contact ? r.contact.z : null
       });
       while (list.length && rt.t - list[0].t > AXIS_WINDOW) list.shift();
     }
@@ -339,6 +344,255 @@
         );
       }
     }
+  }
+  /* ---- distress and relief (distressRelief, #905 8053018361; with axisLedger; off: none of this runs) ----
+     A squad in distress, from the general's beliefs (its sitreps in the
+     ledger, and the contacts his squads report): in contact, and pinned
+     (assaulting, short of its objective, under 5 m moved in 30 s, stress
+     0.4 or more), overrun (its contact within 30 m, strength 0.6 or less
+     and down 0.15 in 30 s) or surrounded (contacts within 60 m of it on
+     bearings spanning 210 degrees or more). A route out: the way to the
+     force's safe point leads away from its contact and, past its first 30
+     m, passes no contact within 40 m. Pinned or overrun with a route out:
+     pulled back along it (60 m, or to the safe point) to defend there for
+     RELIEF_HOLD s (Ivan's "relieve"). Otherwise a relieving squad, only one
+     that concentrates and reaches in time (Ivan's Art of War framework,
+     #905 8053585893; the terms predeclared in 8053625191), else the squad
+     holds in place. Never the main effort. Two squads in distress on one
+     axis: the ledger calls it culminated (shifting weight or going
+     defensive follows). Census: #905 8053488148. */
+  var RELIEF_HOLD = 60; // s a relief or a reinforcement holds
+  function distressOf(rt, force, j) {
+    var L = ledgerOf(rt, force),
+      list = L.sq[rt.ext[j]],
+      s = list && list.length ? list[list.length - 1] : null;
+    if (!s || rt.t - s.t > 10 || !s.contact || s.cx == null) return null;
+    var s0 = null;
+    for (var k = list.length - 1; k >= 0 && s.t - list[k].t <= 32; k--) s0 = list[k];
+    if (!s0 || s.t - s0.t < 25) return null;
+    var o = rt.orders[j],
+      ob = o && o.objectiveId ? rt.objectives.get(o.objectiveId) : null;
+    var pinned =
+      !!(o && o.posture === 'assault' && ob) &&
+      dist(s.x, s.z, ob.x, ob.z) > ob.r + 10 &&
+      dist(s.x, s.z, s0.x, s0.z) < 5 &&
+      s.stress >= 0.4;
+    var overrun = dist(s.x, s.z, s.cx, s.cz) <= 30 && s.str <= 0.6 && s0.str - s.str >= 0.15;
+    // The contacts the force's squads reported in the last 30 s.
+    var reps = rt.reports[force] || {},
+      cs = [];
+    for (var key in reps) {
+      var r = reps[key];
+      if (r && r.contact && rt.t - r.t <= 30) cs.push(r.contact);
+    }
+    var near = [];
+    for (var q = 0; q < cs.length; q++)
+      if (dist(cs[q].x, cs[q].z, s.x, s.z) <= 60) near.push(Math.atan2(cs[q].z - s.z, cs[q].x - s.x));
+    var surrounded = false;
+    if (near.length >= 2) {
+      near.sort(function (a, b) {
+        return a - b;
+      });
+      var gap = 0;
+      for (var g = 0; g < near.length; g++)
+        gap = Math.max(gap, (g + 1 < near.length ? near[g + 1] : near[0] + 2 * Math.PI) - near[g]);
+      surrounded = 2 * Math.PI - gap >= (210 * Math.PI) / 180;
+    }
+    if (!pinned && !overrun && !surrounded) return null;
+    var sx = rt.f.safeX[force],
+      sz = rt.f.safeZ[force],
+      vx = sx - s.x,
+      vz = sz - s.z,
+      L2 = vx * vx + vz * vz || 1,
+      len = Math.sqrt(L2),
+      blocked = false;
+    for (var c = 0; c < cs.length; c++) {
+      var u = Math.max(
+        Math.min(1, 30 / len),
+        Math.min(1, ((cs[c].x - s.x) * vx + (cs[c].z - s.z) * vz) / L2)
+      );
+      if (dist(cs[c].x, cs[c].z, s.x + u * vx, s.z + u * vz) < 40) blocked = true;
+    }
+    var ang = Math.abs(Math.atan2(vz, vx) - Math.atan2(s.cz - s.z, s.cx - s.x));
+    if (ang > Math.PI) ang = 2 * Math.PI - ang;
+    var back = Math.min(60, len);
+    // The enemy believed at it: 4 men a distinct contact within 60 m (15 m apart), by its confidence.
+    var seen = [];
+    for (var e = 0; e < cs.length; e++) {
+      if (dist(cs[e].x, cs[e].z, s.x, s.z) > 60) continue;
+      var conf = cs[e].conf > 0 ? cs[e].conf : 0.5,
+        same = -1;
+      for (var w = 0; w < seen.length && same < 0; w++)
+        if (dist(seen[w].x, seen[w].z, cs[e].x, cs[e].z) < 15) same = w;
+      if (same < 0) seen.push({ x: cs[e].x, z: cs[e].z, conf: conf });
+      else if (conf > seen[same].conf) seen[same].conf = conf;
+    }
+    var enemy = 0;
+    for (var e2 = 0; e2 < seen.length; e2++) enemy += 4 * seen[e2].conf;
+    var st = ob ? L.last[ob.id] : null;
+    return {
+      kind: overrun ? 'overrun' : surrounded ? 'surrounded' : 'pinned',
+      route: !blocked && ang > Math.PI / 2,
+      obj: ob ? ob.id : null,
+      x: s.x,
+      z: s.z,
+      bx: s.x + (vx / len) * back,
+      bz: s.z + (vz / len) * back,
+      men: s.men,
+      rate: Math.max(0, (s0.men - s.men) / Math.max(1, s.t - s0.t)), // men a second, over the last 30 s
+      enemy: enemy,
+      stalledAxis: !!(ob && (axisCulminated(rt, force, ob.id) || (st && st.ground < 5))),
+      contacts: cs
+    };
+  }
+  function busy(P, j) {
+    return (P.relief[j] && P.relief[j].until > 0) || (P.helper[j] && P.helper[j].until > 0);
+  }
+  function distressUpdate(rt, force, P) {
+    if (!P.relief) P.relief = Object.create(null);
+    if (!P.helper) P.helper = Object.create(null);
+    for (var r0 in P.relief) if (rt.t >= P.relief[r0].until) delete P.relief[r0];
+    for (var h0 in P.helper)
+      if (rt.t >= P.helper[h0].until || !rt.i.alive[P.helper[h0].to]) delete P.helper[h0];
+    var kids = livingChildren(rt, force),
+      L = ledgerOf(rt, force),
+      onAxis = Object.create(null),
+      cases = [];
+    for (var k = 0; k < kids.length; k++) {
+      var j = kids[k];
+      if (busy(P, j) || (j === P.reserve && !P.reserveOut)) continue;
+      var d = distressOf(rt, force, j);
+      if (!d) continue;
+      cases.push({ j: j, d: d });
+      if (d.obj) onAxis[d.obj] = (onAxis[d.obj] || 0) + 1;
+    }
+    for (var c = 0; c < cases.length; c++) {
+      var jj = cases[c].j,
+        dd = cases[c].d;
+      if ((dd.kind === 'pinned' || dd.kind === 'overrun') && dd.route) {
+        P.relief[jj] = { until: rt.t + RELIEF_HOLD, x: dd.bx, z: dd.bz, kind: dd.kind };
+        var ei = P.effort.indexOf(jj);
+        if (ei >= 0) P.effort.splice(ei, 1);
+        rt.trace(force, 'distress', 'pull back ' + rt.ext[jj] + ': ' + dd.kind + ', a route out');
+        continue;
+      }
+      /* No route out (or surrounded): a relief, only if it concentrates (C = the men of D and H over the
+         enemy believed at D, 1.5 or more; 2.0 on an axis culminated or stalled) and reaches (time to arrive,
+         at 1.2 m/s and half again if its way passes a contact, within the time to collapse and 120 s);
+         the best by (C - 1) - 0.5 exposed - arrive / collapse. None: D holds in place. Never the main effort.
+         Predeclared on #905 8053625191. */
+      var need = dd.stalledAxis ? 2.0 : 1.5,
+        collapse = dd.men / Math.max(dd.rate, 1 / 30),
+        best = -1,
+        bestScore = -Infinity,
+        bestWhy = null,
+        nearest = null,
+        reps2 = rt.reports[force] || {},
+        cand = [];
+      for (var q = 0; q < kids.length; q++) {
+        var h = kids[q];
+        if (h === jj || busy(P, h) || P.effort.indexOf(h) >= 0 || P.garrison[h] != null) continue;
+        if (h === P.reserve && !P.reserveOut) continue;
+        if (
+          cases.some(function (x) {
+            return x.j === h;
+          })
+        )
+          continue;
+        cand.push(h);
+      }
+      var useReserve = false;
+      for (var pass = 0; pass < 2 && best < 0; pass++) {
+        var list2 =
+          pass === 0 ? cand : !P.reserveOut && P.reserve >= 0 && rt.i.alive[P.reserve] ? [P.reserve] : [];
+        for (var q2 = 0; q2 < list2.length; q2++) {
+          var hh = list2[q2],
+            rp = reps2[rt.ext[hh]];
+          if (!rp || rp.strength < 0.5) continue;
+          var menH = rp.strength * (rt.children[hh] ? rt.children[hh].length : 0),
+            C = (dd.men + menH) / Math.max(4, dd.enemy),
+            exposed = false;
+          for (var cc = 0; cc < dd.contacts.length; cc++) {
+            var ux = dd.x - rp.x,
+              uz = dd.z - rp.z,
+              U2 = ux * ux + uz * uz || 1,
+              tt = Math.max(
+                0,
+                Math.min(1, ((dd.contacts[cc].x - rp.x) * ux + (dd.contacts[cc].z - rp.z) * uz) / U2)
+              );
+            if (dist(dd.contacts[cc].x, dd.contacts[cc].z, rp.x + tt * ux, rp.z + tt * uz) < 40)
+              exposed = true;
+          }
+          var arrive = (dist(rp.x, rp.z, dd.x, dd.z) / 1.2) * (exposed ? 1.5 : 1),
+            okC = C >= need,
+            okT = arrive <= collapse && arrive <= 120,
+            sc = C - 1 - (exposed ? 0.5 : 0) - arrive / collapse;
+          if (!nearest || arrive < nearest.arrive) nearest = { C: C, arrive: arrive };
+          if (okC && okT && sc > bestScore) {
+            bestScore = sc;
+            best = hh;
+            useReserve = pass === 1;
+            bestWhy =
+              'C ' +
+              C.toFixed(1) +
+              ', arrive ' +
+              Math.round(arrive) +
+              ' s, collapse ' +
+              Math.round(collapse) +
+              ' s' +
+              (dd.stalledAxis ? ', stalled axis' : '');
+          }
+        }
+      }
+      if (best >= 0) {
+        P.helper[best] = { until: rt.t + RELIEF_HOLD, to: jj, obj: dd.obj, x: dd.x, z: dd.z };
+        if (useReserve) {
+          P.reserveOut = true;
+          P.reserveWhy = { t: +rt.t.toFixed(1), why: 'plug: relief of ' + rt.ext[jj] };
+          logPlan(P, {
+            t: +rt.t.toFixed(1),
+            why: 'reserve in: plug: relief of ' + rt.ext[jj],
+            id: P.id,
+            score: P.score,
+            kept: true
+          });
+          rt.trace(force, 'reserve', 'plug: relief of ' + rt.ext[jj]);
+        }
+        rt.trace(
+          force,
+          'distress',
+          'relief of ' + rt.ext[jj] + ' by ' + rt.ext[best] + ': ' + dd.kind + ', ' + bestWhy
+        );
+      } else {
+        P.relief[jj] = { until: rt.t + RELIEF_HOLD, x: dd.x, z: dd.z, kind: dd.kind, inPlace: true };
+        var ej = P.effort.indexOf(jj);
+        if (ej >= 0) P.effort.splice(ej, 1);
+        rt.trace(
+          force,
+          'distress',
+          'hold ' +
+            rt.ext[jj] +
+            ' in place: ' +
+            dd.kind +
+            ', no relief concentrates and reaches' +
+            (nearest
+              ? ' (nearest: C ' +
+                nearest.C.toFixed(1) +
+                ', arrive ' +
+                Math.round(nearest.arrive) +
+                ' s, collapse ' +
+                Math.round(collapse) +
+                ' s)'
+              : ' (no free squad)')
+        );
+      }
+    }
+    // Two squads in distress on one axis: the ledger calls it culminated.
+    for (var id in onAxis)
+      if (onAxis[id] >= 2 && !axisCulminated(rt, force, id)) {
+        L.culm[id] = { t: rt.t, cost: 0, ground: 0, contact: 1, men: 0, distress: onAxis[id] };
+        rt.trace(force, 'axis', 'culminated at ' + id + ': ' + onAxis[id] + ' squads in distress');
+      }
   }
   function planOptions(rt, force) {
     var mine = sideOf(rt, force),
@@ -520,6 +774,8 @@
       considered: scored,
       effort: same ? old.effort.slice() : [],
       garrison: old ? old.garrison : Object.create(null),
+      relief: old && old.relief ? old.relief : undefined, // distressRelief: squad -> {until, x, z}
+      helper: old && old.helper ? old.helper : undefined, // distressRelief: squad -> {until, to, obj, x, z}
       sent: old ? old.sent : Object.create(null), // squad -> the objective he last ordered it to
       reserve: reserve,
       reserveOut: reserveOut,
@@ -605,6 +861,7 @@
   function effortFit(rt, force, P, j) {
     var r = (rt.reports[force] || {})[rt.ext[j]];
     if (!rt.i.alive[j] || P.garrison[j] != null) return false;
+    if (rt.flags.distressRelief && rt.flags.axisLedger && P.relief && busy(P, j)) return false;
     if (r && r.strength < 0.3) return false;
     return !(r && r.culminated && r.culminated.obj === P.focus && rt.t - r.culminated.t < 150);
   }
@@ -716,6 +973,7 @@
     var P = rt.plans[force] || commitPlan(rt, force, 'first plan'),
       mine = sideOf(rt, force);
     if (rt.flags.axisLedger) ledgerUpdate(rt, force, P);
+    if (rt.flags.axisLedger && rt.flags.distressRelief) distressUpdate(rt, force, P);
     var broken = planBroken(rt, force, P);
     if (broken) {
       var was = P.focus;
@@ -814,6 +1072,43 @@
       }
       if (current && current.objectiveId && assigned[current.objectiveId] > 0)
         assigned[current.objectiveId]--;
+      // distressRelief: a relieved squad pulls back and defends; a helper goes to the squad it reinforces.
+      if (P.relief && P.relief[j] && rt.t < P.relief[j].until) {
+        var rl = P.relief[j];
+        sendOrder(rt, force, j, {
+          objectiveId: null,
+          x: rl.x,
+          z: rl.z,
+          r: 15,
+          posture: 'defend',
+          fromX: rt.f.x[j],
+          fromZ: rt.f.z[j],
+          rallyX: rt.f.safeX[force],
+          rallyZ: rt.f.safeZ[force]
+        });
+        P.sent[j] = null;
+        continue;
+      }
+      if (P.helper && P.helper[j] && rt.t < P.helper[j].until) {
+        var hp = P.helper[j],
+          ho = hp.obj ? rt.objectives.get(hp.obj) : null;
+        if (ho) orderToObjective(rt, force, j, ho);
+        else
+          sendOrder(rt, force, j, {
+            objectiveId: null,
+            x: hp.x,
+            z: hp.z,
+            r: 20,
+            posture: 'defend',
+            fromX: rt.f.x[j],
+            fromZ: rt.f.z[j],
+            rallyX: rt.f.safeX[force],
+            rallyZ: rt.f.safeZ[force]
+          });
+        P.sent[j] = ho ? ho.id : null;
+        if (ho) assigned[ho.id] = (assigned[ho.id] || 0) + 1;
+        continue;
+      }
       var o =
         P.garrison[j] != null
           ? rt.objectives.get(P.garrison[j])
@@ -840,13 +1135,19 @@
       orders.push({
         squad: rt.ext[j],
         role:
-          j === P.reserve && !P.reserveOut
-            ? 'reserve'
-            : P.garrison[j] != null
-              ? 'garrison'
-              : P.effort.indexOf(j) >= 0
-                ? 'main effort'
-                : 'supporting',
+          P.relief && P.relief[j] && rt.t < P.relief[j].until
+            ? P.relief[j].inPlace
+              ? 'holding in place'
+              : 'pulled back'
+            : P.helper && P.helper[j] && rt.t < P.helper[j].until
+              ? 'reinforcing'
+              : j === P.reserve && !P.reserveOut
+                ? 'reserve'
+                : P.garrison[j] != null
+                  ? 'garrison'
+                  : P.effort.indexOf(j) >= 0
+                    ? 'main effort'
+                    : 'supporting',
         objective: sentTo,
         // As he believes it: defend what he holds, assault the rest.
         posture: sentTo ? (ownerOf(rt, force, sentTo) === sideOf(rt, force) ? 'defend' : 'assault') : null
