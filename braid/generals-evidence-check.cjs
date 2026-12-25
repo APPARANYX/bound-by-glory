@@ -367,6 +367,34 @@ test('the held-out runner and the identity tool fail instead of running no battl
   fails('exact-identity.cjs', [], /--base/);
 });
 
+test('the identity tool hashes the first-plan traces createBattle emits before its observer', function () {
+  const dir = path.join(__dirname, '..', 'scripts', 'braid-handoff', 'census', 'generals'),
+    repo = path.join(__dirname, '..'),
+    opts = { scenario: 'countryside', seed: 2, squads: 5, enemySquads: 5 };
+  const initial = createBattle(Object.assign({ duration: 0 }, opts)).rt.traces;
+  const want =
+    initial.length +
+    ' ' +
+    crypto
+      .createHash('sha1')
+      .update(initial.map(r => JSON.stringify(r) + '\n').join(''))
+      .digest('hex')
+      .slice(0, 12);
+  const r = cp.spawnSync(
+    process.execPath,
+    [
+      path.join(dir, 'exact-identity.cjs'),
+      '--worker',
+      JSON.stringify({ root: repo, opts: opts, seconds: 0 })
+    ],
+    { encoding: 'utf8', timeout: 20000 }
+  );
+  assert.equal(r.status, 0, r.stderr);
+  const line = r.stdout.split('\n').find(l => l.startsWith('RESULT '));
+  assert.ok(line, 'the worker reports its digests');
+  assert.equal(JSON.parse(line.slice(7)).traces, want);
+});
+
 let failed = 0;
 for (const [name, fn] of tests) {
   try {

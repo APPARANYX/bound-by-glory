@@ -41,7 +41,9 @@ function worker(job) {
     send = rt.send,
     trace = rt.trace;
   const H = { messages: sha(), traces: sha(), world: sha() };
-  const n = { messages: 0, traces: 0 };
+  const n = { messages: 0, traces: rt.traces.length };
+  // createBattle emits the force's first-plan traces before the caller can wrap this runtime. They are decision traces too.
+  rt.traces.forEach(r => H.traces.update(JSON.stringify(r) + '\n'));
   rt.send = function (from, to, kind, data, channel) {
     const seq = this.seq;
     const out = send.apply(this, arguments);
