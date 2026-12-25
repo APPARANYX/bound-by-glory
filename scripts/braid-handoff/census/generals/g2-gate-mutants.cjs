@@ -174,6 +174,12 @@ var MUTANTS = [
   ['gate', 'row 18: illegal defend-in-place passes', 'n === 0 ? PASS : FAIL', 'PASS'],
   ['gate', 'row 18: none traced is a pass', '!g || !okNum(g.inPlace) || g.inPlace === 0', 'false'],
   [
+    'pc',
+    'row 18: the decision tick is read as the order before it',
+    'var k = sampleIndex(trace, m.t, true);',
+    'var k = sampleIndex(trace, m.t);'
+  ],
+  [
     'gate',
     'rows 1-7 are not the G1 bars',
     'G1.g1Rules(B, C, { params: ctx.g1params, scan: ctx.scan, reset: ctx.reset }).forEach(',

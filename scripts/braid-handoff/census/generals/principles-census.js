@@ -253,10 +253,25 @@ var ordersAt = (smp, side) => {
 };
 var fAt = (smp, side) => ((smp.px && smp.px.f) || []).filter(x => x.side === side)[0] || null;
 var objOf = (trace, id) => trace.objectives.filter(o => o.id === id)[0];
-function sampleIndex(trace, t) {
+function sampleIndex(trace, t, strict) {
   var k = -1;
-  for (var i = 0; i < trace.samples.length && trace.samples[i].t <= t + 1e-6; i++) k = i;
+  for (
+    var i = 0;
+    i < trace.samples.length &&
+    (strict ? trace.samples[i].t < t - 1e-6 : trace.samples[i].t <= t + 1e-6);
+    i++
+  )
+    k = i;
   return k;
+}
+/* The objectives a side's general believes he holds. `brief.held` is recorded by the census from the
+   general's objective beliefs, not the world's owners. Older traces have only the true owners, so keep
+   their reading as a fallback; a trace that carries an explicit `held` list is judged on that list. */
+function believedHeld(smp, side) {
+  var g = (smp.gens || []).filter(x => x && x.side === side)[0];
+  if (g && Array.isArray(g.held)) return g.held;
+  var mine = side === 0 ? 'us' : 'ge';
+  return Object.keys(smp.owners || {}).filter(o => smp.owners[o] === mine);
 }
 var squadMenUp = (smp, trace, sq) =>
   Object.keys(smp.men).filter(id => trace.roster[id] && trace.roster[id][0] === sq && smp.men[id][2] === 2)
@@ -501,9 +516,12 @@ function supportMissions(trace, wins, size) {
       mine = ev.side === 0 ? 'us' : 'ge';
     var reasons = [];
     if (!m) reasons.push('incomplete');
-    var holds = Object.keys(s0.owners).some(
-      o => s0.owners[o] === mine && trace.samples[0].owners[o] !== mine
-    );
+    // The runtime opens this mission on what the HQ believes it holds (its objective reports), not on the
+    // world's true owners. Compare that belief with what it held at the start: a loss the HQ has not heard
+    // about must not turn a legal "holding what we took" mission into notAttacking.
+    var heldNow = believedHeld(s0, ev.side),
+      initialHeld = believedHeld(trace.samples[0], ev.side),
+      holds = heldNow.some(o => initialHeld.indexOf(o) < 0);
     if (!holds) {
       var mainObj = mainObjective(ord);
       if (!mainObj) reasons.push('notAttacking');
@@ -1305,7 +1323,6 @@ function g2(trace) {
         out.assaultIssued++;
     });
     if (m.kind === 'defendObserve') return void out.defendObserve++;
-    var k = sampleIndex(trace, m.t);
     if (m.kind === 'pullBackObserve') {
       out.pullBacks++;
       var ep = eps.filter(
@@ -1322,8 +1339,11 @@ function g2(trace) {
       else out.pullBackLegal++;
       return;
     }
-    // defendInPlace: the posture must replace the failing assault and hold to its expiry
+    // defendInPlace: the posture must replace the failing assault and hold to its expiry. The order before
+    // the decision is the latest sample strictly before its timestamp: a sample on the decision's own tick
+    // is recorded after it and already shows the replacement posture.
     out.inPlace++;
+    var k = sampleIndex(trace, m.t, true);
     var before = k >= 0 ? ordersAt(trace.samples[k], m.side)[m.sq] : null;
     var reason = null;
     if (m.until == null) reason = 'incomplete';

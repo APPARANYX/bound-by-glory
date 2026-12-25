@@ -1574,6 +1574,12 @@ test('row 18 measure: a defend-in-place replaces the assault within 10 s and hol
     );
   };
   assert.equal(run().inPlaceLegal, 1);
+  assert.equal(
+    run({ replaceAt: 50 }).inPlaceLegal,
+    1,
+    'the sample on the decision tick already shows the replacement; the order before it is the assault'
+  );
+  assert.equal(run({ replaceAt: 45 }).inPlaceIllegal.noAssault, 1, 'already defending before the decision');
   assert.equal(run({ replaceAt: 60 }).inPlaceLegal, 1, 'at 10 s');
   assert.equal(run({ replaceAt: 65 }).inPlaceIllegal.notReplaced, 1, 'later than 10 s');
   assert.equal(run({ replaceAt: 9999 }).inPlaceIllegal.notReplaced, 1, 'never');

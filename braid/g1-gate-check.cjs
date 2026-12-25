@@ -650,14 +650,18 @@ function trace(spec) {
       t: t,
       owners: spec.owners ? spec.owners(t) : { A: 'neutral', B: 'neutral', C: 'neutral' },
       men: spec.men ? spec.men(t) : {},
-      gens: [0, 1].map(side => ({
-        side: side,
-        focus: spec.focus ? spec.focus(t, side) : 'B',
-        main: 'B',
-        consolidate: spec.consolidate ? spec.consolidate(t, side) : null,
-        rev: 0,
-        orders: side === 0 ? spec.orders(t) : []
-      })),
+      gens: [0, 1].map(side => {
+        var g = {
+          side: side,
+          focus: spec.focus ? spec.focus(t, side) : 'B',
+          main: 'B',
+          consolidate: spec.consolidate ? spec.consolidate(t, side) : null,
+          rev: 0,
+          orders: side === 0 ? spec.orders(t) : []
+        };
+        if (spec.held) g.held = spec.held(t, side);
+        return g;
+      }),
       px: {
         f: [0, 1].map(side => ({
           side: side,
@@ -819,6 +823,7 @@ function mission(o) {
       focus: null,
       consolidate: null,
       owners: null,
+      held: null,
       marks: []
     },
     o
@@ -833,6 +838,7 @@ function mission(o) {
     focus: o.focus || undefined,
     consolidate: o.consolidate || undefined,
     owners: o.owners || undefined,
+    held: o.held || undefined,
     events: (o.why ? [{ t: o.at, side: 0, action: 'plan', why: o.why, ages: {} }] : []).concat(
       o.marks.map(t => ({
         t: t,
@@ -943,6 +949,33 @@ test('the force holding what it has taken allows a mission when the main effort 
   );
   var culm = mission({ s0role: 'supporting', owners: owners, marks: [0] });
   assert.equal(culm.c.supportIllegal.culminated, 1);
+});
+test('holding is judged on the HQ objective beliefs, not the true owners', function () {
+  // B changes hands after the HQ last heard: the world says the enemy holds it at 15 s, but the HQ still
+  // believes it is ours. The runtime opens the mission on that belief, so the judge must accept it.
+  var heardLate = mission({
+    s0role: 'supporting',
+    owners: t => ({ A: 'neutral', B: t >= 15 ? 'ge' : t >= 5 ? 'us' : 'neutral', C: 'neutral' }),
+    held: (t, side) => (side === 0 && t >= 5 && t < 20 ? ['B'] : [])
+  });
+  assert.equal(heardLate.c.supportLegal, 1, 'a loss not yet reported does not undo what the HQ holds');
+  assert.equal(heardLate.c.supportIllegal.notAttacking, 0);
+  // The opposite divergence: the truth says C was taken, but the HQ's objective beliefs do not. The
+  // runtime would not take its holding branch, so the judge must not take it either.
+  var trueOnly = mission({
+    s0role: 'supporting',
+    owners: t => ({ A: 'neutral', B: 'neutral', C: t >= 5 ? 'us' : 'neutral' }),
+    held: () => []
+  });
+  assert.equal(trueOnly.c.supportIllegal.notAttacking, 1, 'true ownership without the belief is not holding');
+  assert.equal(trueOnly.c.supportLegal, 0);
+  // A belief held from the first sample is not something taken during the battle.
+  var fromStart = mission({
+    s0role: 'supporting',
+    owners: () => ({ A: 'neutral', B: 'neutral', C: 'us' }),
+    held: (t, side) => (side === 0 ? ['C'] : [])
+  });
+  assert.equal(fromStart.c.supportIllegal.notAttacking, 1, 'held from the start is not taken');
 });
 test('a consolidation with a focus still ends a support mission', function () {
   var r = mission({ focus: () => 'B', consolidate: t => (t >= 40 ? 'B' : null) });

@@ -97,18 +97,21 @@ function record(opts, seconds, hook, ext) {
     });
     var gens = forces.map(function (f) {
       var br = b.tactics.brief ? b.tactics.brief(b.rt, f) : null;
-      return br
-        ? {
-            side: br.side === 'us' ? 0 : 1,
-            focus: br.focus,
-            main: br.main,
-            consolidate: br.consolidate || null,
-            rev: br.rev,
-            orders: br.orders.map(function (o) {
-              return [o.squad, o.role, o.objective, o.posture];
-            })
-          }
-        : null;
+      if (!br) return null;
+      var g = {
+        side: br.side === 'us' ? 0 : 1,
+        focus: br.focus,
+        main: br.main,
+        consolidate: br.consolidate || null,
+        rev: br.rev,
+        orders: br.orders.map(function (o) {
+          return [o.squad, o.role, o.objective, o.posture];
+        })
+      };
+      // The objectives the general believes he holds, from the same brief as his orders. Truth is smp.owners;
+      // the two differ while an objective report is still in flight. Only record it when the brief has it.
+      if (Array.isArray(br.held)) g.held = br.held.slice();
+      return g;
     });
     var smp = {
       t: +b.time.toFixed(1),
