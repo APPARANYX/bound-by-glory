@@ -8,7 +8,10 @@
  *
  * An arm is a set of createBattle options; --root points an arm at another checkout (its own braid/ is run and its own force
  * tactics scanned), so a branch needs no merge to be measured. --seed-offset N runs the census's battles with seed + N: 1 is the
- * held-out set (the same nine setups, other seeds). Exit 1 when a hard rule FAILs; --strict also on PENDING. */
+ * held-out set (the same nine setups, other seeds). Exit 1 when a hard rule FAILs; --strict also on PENDING.
+ * Strict mode (census-guard.js): a baseline or arm with no window, no battle or any blind sample, results made for another gate, an
+ * invalid --respawn, --seconds or --seed-offset, two arms of one name, or a --root for no arm exit 2 and judge nothing; --strict also
+ * refuses --allow-gate-change and a respawn setting the baseline has and the arm lacks. */
 var fs = require('fs');
 var path = require('path');
 var cp = require('child_process');
