@@ -31,7 +31,7 @@ var addObj = (a, b) => {
 // an arm that lacks a measure has the empty one: every row that needs it then has no denominator (PENDING), and none throws
 var fill = a => {
   var o = Object.assign({}, a);
-  ['consol', 'g2', 'cas', 'posture', 'mobility', 'timing'].forEach(k => (o[k] = o[k] || {}));
+  ['consol', 'g2', 'cas', 'posture', 'mobility', 'timing', 'pull'].forEach(k => (o[k] = o[k] || {}));
   o.distress = Object.assign({ by: {}, qual: { kinds: {} } }, o.distress);
   o.distress.by = o.distress.by || {};
   o.distress.qual = o.distress.qual || { kinds: {} };
@@ -43,7 +43,8 @@ var poolOf = list =>
   fill({
     distress: list.reduce((a, x) => addObj(a, x && x.distress), {}),
     posture: list.reduce((a, x) => addObj(a, x && x.posture), {}),
-    mobility: list.reduce((a, x) => addObj(a, x && x.mobility), {})
+    mobility: list.reduce((a, x) => addObj(a, x && x.mobility), {}),
+    pull: list.reduce((a, x) => addObj(a, x && x.pull), {})
   });
 
 /* One cell, the rows judged in every original cell. B, G, C: the principles aggregates of the three arms for one respawn setting.
@@ -267,6 +268,42 @@ function g2Cell(B, G_, C, ctx) {
         g.pullBackIllegal.unmeasured +
         ')'
     );
+  // row 12 (the withdrawal procedure, Sol 8073001308 section 3), in each cell: no attack action in an active withdrawal, and a squad that
+  // aborted to observe held where it is
+  var wd = C.pull;
+  var n12a = 'no advance, bound, clear or investigate action by a squad in an active withdrawal';
+  if (!okNum(wd.actSamples) || wd.actSamples === 0)
+    add(12, 'g2.noOffense', n12a, PENDING, 'no active withdrawal sampled: no denominator');
+  else
+    add(
+      12,
+      'g2.noOffense',
+      n12a,
+      wd.offenseSamples === 0 ? PASS : FAIL,
+      wd.offenseSamples + ' of ' + wd.actSamples + ' squad samples in ' + wd.withdrawals + ' withdrawals'
+    );
+  var n12b =
+    'a squad that aborted to observe moved at most ' +
+    P.abortMove +
+    ' m before it bounded again or its mission ended';
+  var moves = Array.isArray(wd.abortMoves) ? wd.abortMoves : null;
+  if (!moves || !okNum(wd.aborts) || wd.aborts === 0 || moves.length === 0)
+    add(12, 'g2.abortHold', n12b, PENDING, 'no abort to observe measured: no denominator');
+  else {
+    var crossed = moves.filter(m => m > P.abortMove);
+    add(
+      12,
+      'g2.abortHold',
+      n12b,
+      crossed.length === 0 ? PASS : FAIL,
+      crossed.length +
+        ' of ' +
+        moves.length +
+        ' aborts moved more (the most: ' +
+        Math.max.apply(null, moves) +
+        ' m)'
+    );
+  }
   // row 16's absolute cap, in every original cell
   var routeCell = d.by['overrun, route out'] ? d.by['overrun, route out'] : { n: 0, destroyed: 0 };
   add(
@@ -546,6 +583,73 @@ function g2Pool(Bs, Gs, Cs, ctx) {
         " expected at G1-only's rates (needs <= " +
         f3(P.g2bLostRatio * expected) +
         ')'
+    );
+
+  // row 12 (the withdrawal procedure), in the pool: the bounds comply in at least legComply of the cases, and the squad does not close
+  var wp = C.pull;
+  var legs = (Array.isArray(wp.legs) ? wp.legs : []).filter(
+    l =>
+      (l.how === 'spots' || l.how === 'timeup') &&
+      (l.team === 'all' || l.cover != null) &&
+      (l.how === 'timeup' || l.end != null)
+  );
+  var goodLegs = legs.filter(
+    l =>
+      l.how === 'spots' && (l.team === 'all' || l.cover >= P.coverFrac - 1e-9) && l.end >= P.coverFrac - 1e-9
+  );
+  var n12c =
+    'bounds that comply (the covering team stopped and sheltered in at least ' +
+    Math.round(P.coverFrac * 100) +
+    '% of its men, the moving team at cover when it ends) in at least ' +
+    Math.round(P.legComply * 100) +
+    '%';
+  var shelt =
+    okNum(wp.manSamples) && wp.manSamples > 0
+      ? ' (men sheltered in active withdrawals, reported only: ' +
+        f3(wp.shelteredSamples / wp.manSamples) +
+        ')'
+      : '';
+  if (legs.length < P.minEpisodes)
+    add(
+      12,
+      'g2.legs',
+      n12c,
+      PENDING,
+      legs.length + ' observable bounds (needs ' + P.minEpisodes + ')' + shelt
+    );
+  else
+    add(
+      12,
+      'g2.legs',
+      n12c,
+      goodLegs.length >= P.legComply * legs.length - 1e-9 ? PASS : FAIL,
+      goodLegs.length +
+        ' of ' +
+        legs.length +
+        ' = ' +
+        f3(goodLegs.length / legs.length) +
+        ' (' +
+        legs.filter(l => l.how === 'timeup').length +
+        ' ended time up)' +
+        shelt
+    );
+  var n12d =
+    'mean change of the distance to the fresh reported contact over an active withdrawal does not close (>= 0)';
+  if (!okNum(wp.closeN) || wp.closeN < P.minEpisodes)
+    add(
+      12,
+      'g2.noClose',
+      n12d,
+      PENDING,
+      (wp.closeN || 0) + ' withdrawals with a contact (needs ' + P.minEpisodes + ')'
+    );
+  else
+    add(
+      12,
+      'g2.noClose',
+      n12d,
+      wp.closeMetres >= 0 ? PASS : FAIL,
+      f3(wp.closeMetres / wp.closeN) + ' m mean change over ' + wp.closeN + ' withdrawals'
     );
   return R;
 }
