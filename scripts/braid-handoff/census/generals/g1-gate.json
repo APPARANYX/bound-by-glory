@@ -1,0 +1,22 @@
+{
+  "status": "PREDECLARED before any candidate run on the frozen set g1 (census-sets.json), and UPDATED before any such run per Kit's ruling 8063139231 (option 2: named support missions legal in G1, bar 7 zero for every other off-focus assault, the full zero-secondary bar moved to G4); the previous definition is #1139's (hash 2063ad925aae), nothing ran on g1 under it. The numbers are Sol's (8056982906 section 2, G1) and Kit's list; the tolerances marked 'readings' are mine, on record in #905. Strict: a rule with no denominator is PENDING and fails; a blind, empty, wrong-gate or non-frozen result is refused. The CLI records this file's hash in every frozen result and the judgement refuses a result made for another hash.",
+  "params": {
+    "mainLongRatio": 0.7,
+    "mainLongMax": 7,
+    "lostLongRatio": 0.8,
+    "timeRatio": 1.1,
+    "captures": 0.9,
+    "shiftProductive": 0.5,
+    "minShifts": 4,
+    "mainShare": 0.6,
+    "shareSamples": 0.9
+  },
+  "readings": {
+    "shareSamples": "Sol: 'exactly one main effort with >=60% of movable non-reserve reported combat power when attacking'. Read as: one main effort in every attacking sample (no tolerance), and the 60% share in at least 90% of them, so the sample where a plan changes is not a failure.",
+    "unnamed": "Kit 8063139231: 'bar 7 stays at zero for every other off-focus assault'. An off-focus assault is a squad assaulting past the main effort's objective in a role other than main effort, garrison, reserve, relief, contain, fix or pull back. It is legal only as a named support mission (see 'support'); otherwise it is an unnamed secondary assault and fails G1. Today's untraced 'supporting' assaults count as unnamed.",
+    "support": "A named support mission is traced 'support: <squad> to seize <A> beside the main effort at <B> (main effort <N>% of the reported power)' and is legal if the census, which measures it itself, finds: the trace complete and B the main effort's objective; the main effort attacking, not stalled or bleeding in the last window, and holding >=60% of the movable reported power at the start, OR the force holding an objective it took; never at a consolidation (no focus) and never into an axis the ledger marked culminated (150 s), at the start or any later sample. The attack conditions are read at the start of the mission, the consolidation and culminated conditions at every sample. Any failure makes the mission illegal and its samples unnamed. Counted as its own row (g1.support): missions, legal, illegal by reason, squad-samples, captures carried. Zero missions passes."
+  },
+  "deferred": {
+    "fullZeroSecondary": "G4: zero off-focus assaults of any kind, once the scorer can pick the weak flank as the focus itself (Kit 8063139231 item 3)"
+  }
+}

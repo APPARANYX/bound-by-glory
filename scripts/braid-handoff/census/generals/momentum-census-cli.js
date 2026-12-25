@@ -4,6 +4,8 @@ var fs = require('fs');
 var path = require('path');
 var crypto = require('crypto');
 var cp = require('child_process');
+var G = require('./census-guard.js');
+var GATE = path.join(__dirname, 'momentum-gate.json');
 
 function parseOpts(text) {
   var o = {};
@@ -198,10 +200,11 @@ function main(M) {
   var A = args(process.argv.slice(2));
   if (A.worker) return worker(M, JSON.parse(A.worker));
   if (A.compare || A.identical) return compare(M, A);
-  var seconds = +(A.seconds || 600),
-    nproc = +(A.jobs || 4);
+  var nproc = +(A.jobs || 4);
   var arms = A.arm.length ? A.arm : ['baseline:'];
-  var respawns = (A.respawn || 'off,on').split(',');
+  var V = G.validateRun(A, arms, 'off,on');
+  var seconds = V.seconds,
+    respawns = V.respawns;
   var cases = M.CASES.filter(function (c) {
     return !A.only || A.only.split(',').indexOf(c[0]) >= 0;
   });
@@ -232,7 +235,7 @@ function main(M) {
   }
   console.error(jobs.length + ' battles, ' + nproc + ' at a time');
   runJobs(jobs, nproc).then(function (results) {
-    var doc = { seconds: seconds, tool: 'momentum-census', arms: {} };
+    var doc = { seconds: seconds, tool: 'momentum-census', gate: G.gateHash(GATE), arms: {} };
     jobs.forEach(function (j, i) {
       var a = doc.arms[j.arm] || (doc.arms[j.arm] = { opts: j.opts, respawn: {} });
       var r = a.respawn[j.respawn ? 'on' : 'off'] || (a.respawn[j.respawn ? 'on' : 'off'] = { cases: {} });
@@ -290,12 +293,28 @@ function compare(M, A) {
   var failed = 0;
   if (A.identical) {
     // Flag off must be the baseline's battle, byte for byte (the off-flag rule): the sampled trace's hash, case by case.
+    // Nothing compared, a battle the baseline lacks, a missing hash or a baseline battle not run is not "identical".
+    var compared = 0,
+      absent = [],
+      noHash = [],
+      notRun = [];
     names.forEach(function (n) {
-      Object.keys(b.arms[n].respawn).forEach(function (r) {
-        var cs = b.arms[n].respawn[r].cases;
+      var armR = b.arms[n].respawn || {};
+      // The baseline's respawn settings, not the arm's: an arm that did not run a whole setting must not escape notRun.
+      Object.keys(ba.respawn || {}).forEach(function (r) {
+        var ac = (armR[r] && armR[r].cases) || {};
+        Object.keys((ba.respawn[r] && ba.respawn[r].cases) || {}).forEach(function (c) {
+          if (!ac[c]) notRun.push(c + ' respawn ' + r);
+        });
+      });
+      Object.keys(armR).forEach(function (r) {
+        var cs = armR[r].cases;
         Object.keys(cs).forEach(function (c) {
           var base = ba.respawn[r] && ba.respawn[r].cases[c];
-          if (!base) return;
+          if (!base) return absent.push(n + ' ' + c + ' respawn ' + r);
+          if (typeof base.hash !== 'string' || !base.hash || typeof cs[c].hash !== 'string' || !cs[c].hash)
+            return noHash.push(n + ' ' + c + ' respawn ' + r);
+          compared++;
           var same = base.hash === cs[c].hash;
           if (!same) failed++;
           console.log(
@@ -304,6 +323,27 @@ function compare(M, A) {
         });
       });
     });
+    if (noHash.length)
+      G.refuse(noHash.length + ' battles have no trace hash on one side: ' + noHash.slice(0, 3).join('; '));
+    if (!compared)
+      G.refuse('nothing compared: the two files share no battle (an empty comparison is not "identical")');
+    if (absent.length)
+      G.refuse(
+        absent.length +
+          ' battles of the arm are not in the baseline, so they were not compared: ' +
+          absent.slice(0, 3).join('; ')
+      );
+    if (notRun.length && !A.subset)
+      G.refuse(
+        notRun.length +
+          ' baseline battles were not run by the arm (pass --subset if comparing part of the set is the intent): ' +
+          notRun.slice(0, 3).join('; ')
+      );
+    console.log(
+      compared +
+        ' battles compared' +
+        (notRun.length ? ', ' + notRun.length + ' baseline battles not run (--subset)' : '')
+    );
     console.log(
       failed
         ? failed + ' battles differ: the off flag does not restore the baseline'
@@ -312,11 +352,19 @@ function compare(M, A) {
     process.exit(failed ? 1 : 0);
   }
   var rules = A.gate ? JSON.parse(fs.readFileSync(A.gate)).rules : null;
+  if (A.gate) {
+    G.checkGate(a, A.gate, A, 'baseline file');
+    G.checkGate(b, A.gate, A, 'arm file');
+  }
+  var judged = 0;
   names.forEach(function (n) {
     ['off', 'on'].forEach(function (r) {
       var x = ba.respawn[r],
         y = b.arms[n].respawn[r];
       if (!x || !y) return;
+      G.checkMeasured(x.aggregate, 'the baseline (respawn ' + r + ')');
+      G.checkMeasured(y.aggregate, 'arm ' + n + ' (respawn ' + r + ')');
+      judged++;
       var cols = {};
       cols['baseline'] = x.aggregate;
       cols[n] = y.aggregate;
@@ -351,6 +399,8 @@ function compare(M, A) {
       }
     });
   });
+  if (!judged)
+    G.refuse('nothing compared: no arm of the arm file shares a respawn setting with the baseline');
   process.exit(failed ? 1 : 0);
 }
 

@@ -389,6 +389,151 @@ function strength(trace) {
   return { commits: commits, attacksStrength: attacksStrength };
 }
 
+/* G1: the squads' sizes, the main effort's objective, and the reported combat power of the movable squads (not the reserve, not a
+   garrison; a report at most 30 s old; power = strength x men). */
+function squadSizes(trace) {
+  var size = {};
+  Object.keys(trace.roster).forEach(id => (size[trace.roster[id][0]] = (size[trace.roster[id][0]] || 0) + 1));
+  return size;
+}
+function mainObjective(ord) {
+  var obj = null;
+  Object.keys(ord).forEach(function (sq) {
+    var o = ord[sq];
+    if (o.role === 'main effort' && o.posture === 'assault' && o.obj) obj = obj || o.obj;
+  });
+  return obj;
+}
+function movablePower(ord, f, size) {
+  var main = 0,
+    movable = 0;
+  Object.keys(ord).forEach(function (sq) {
+    var o = ord[sq],
+      r = f && f.reps[sq];
+    if (o.role === 'reserve' || o.role === 'garrison' || !r || r[0] > 30) return;
+    var power = r[1] * (size[sq] || 0);
+    movable += power;
+    if (o.role === 'main effort') main += power;
+  });
+  return { main: main, movable: movable };
+}
+
+/* G1 named support missions (Kit 8063139231, option 2). A mission is traced by name, 'support: <squad> to seize <A> beside the main
+   effort at <B> (main effort <N>% of the reported power)', and is legal only if the census, which measures all of it itself, finds:
+   the trace complete and B the main effort's objective; the main effort attacking, not stalled or bleeding in the last window and
+   holding at least 60% of the movable reported power at the start, or the force holding an objective it took; never at a
+   consolidation (no focus) and never into an axis the ledger marked culminated (150 s), at the start or any sample after. A mission
+   that fails any is counted as unnamed. Returns the legal squad-samples and the counts. */
+var SUPPORT =
+  /^support: ([\w-]+) to seize (\w+) beside the main effort at (\w+) \(main effort (\d+)% of the reported power\)$/;
+var SUPPORT_REASONS = [
+  'incomplete',
+  'focus',
+  'notAttacking',
+  'stuck',
+  'share',
+  'consolidating',
+  'culminated'
+];
+function supportMissions(trace, wins, size) {
+  var out = {
+    legal: {},
+    missions: 0,
+    legalMissions: 0,
+    unseen: 0,
+    illegal: {},
+    samples: 0,
+    captures: 0,
+    carried: 0
+  };
+  SUPPORT_REASONS.forEach(r => (out.illegal[r] = 0));
+  var culm = {};
+  (trace.events || []).forEach(function (ev) {
+    var m = ev.action === 'axis' && /^culminated at (\w+)/.exec(ev.why || '');
+    if (m) (culm[ev.side + ':' + m[1]] = culm[ev.side + ':' + m[1]] || []).push(ev.t);
+  });
+  var culminated = (side, obj, t) =>
+    (culm[side + ':' + obj] || []).some(te => te <= t - SAMPLE + 1e-6 && t - SAMPLE - te < 150);
+  var active = {}; // side|obj -> sample times a legal mission was on it
+  (trace.events || []).forEach(function (ev) {
+    if (!/^support:/.test(ev.why || '')) return;
+    var m = SUPPORT.exec(ev.why),
+      head = /^support: ([\w-]+)/.exec(ev.why),
+      squad = m ? m[1] : head ? head[1] : null,
+      A = m ? m[2] : (/ seize (\w+)/.exec(ev.why) || [])[1];
+    var k0 = sampleIndex(trace, ev.t) + 1;
+    // the order appears in the first sample after the event (or the one after it)
+    var k = -1;
+    for (var q = k0; q <= k0 + 1 && k < 0 && q < trace.samples.length; q++) {
+      var o0 = squad && ordersAt(trace.samples[q], ev.side)[squad];
+      if (o0 && o0.posture === 'assault' && o0.obj === A) k = q;
+    }
+    if (k < 0) return void out.unseen++;
+    out.missions++;
+    var s0 = trace.samples[k],
+      ord = ordersAt(s0, ev.side),
+      g = (s0.gens || []).filter(x => x && x.side === ev.side)[0],
+      mine = ev.side === 0 ? 'us' : 'ge';
+    var reasons = [];
+    if (!m) reasons.push('incomplete');
+    var holds = Object.keys(s0.owners).some(
+      o => s0.owners[o] === mine && trace.samples[0].owners[o] !== mine
+    );
+    if (!holds) {
+      var mainObj = mainObjective(ord);
+      if (!mainObj) reasons.push('notAttacking');
+      else {
+        if (m && m[3] !== mainObj) reasons.push('focus');
+        var w = wins.filter(x => x.side === ev.side && x.obj === mainObj && x.t0 + 30 <= s0.t + 1e-6).pop();
+        if (w && (w.status === 'stalled' || w.status === 'bleeding')) reasons.push('stuck');
+        var pw = movablePower(ord, fAt(s0, ev.side), size);
+        if (!(pw.movable > 0 && pw.main >= MAIN_SHARE * pw.movable - 1e-9)) reasons.push('share');
+      }
+    }
+    if (reasons.length) {
+      reasons.forEach(r => out.illegal[r]++);
+      return; // every sample of an illegal mission counts as unnamed
+    }
+    out.legalMissions++;
+    // the mission runs while the squad stays on the objective; a consolidation or a culminated axis, at its start or later, ends its
+    // legality (so such a mission has no legal sample and is counted illegal at once)
+    for (var j = k; j < trace.samples.length; j++) {
+      var sj = trace.samples[j],
+        oj = ordersAt(sj, ev.side)[squad],
+        gj = (sj.gens || []).filter(x => x && x.side === ev.side)[0];
+      if (!oj || oj.posture !== 'assault' || oj.obj !== A) break;
+      if (!gj || !gj.focus) {
+        out.illegal.consolidating++;
+        out.legalMissions--;
+        break;
+      }
+      if (culminated(ev.side, A, sj.t)) {
+        out.illegal.culminated++;
+        out.legalMissions--;
+        break;
+      }
+      out.legal[ev.side + '|' + squad + '|' + sj.t] = 1;
+      out.samples++;
+      (active[ev.side + '|' + A] = active[ev.side + '|' + A] || {})[sj.t] = 1;
+    }
+  });
+  // captures: an objective that changes hands to a side between two samples; carried if a legal mission was on it just before
+  for (var i = 1; i < trace.samples.length; i++)
+    Object.keys(trace.samples[i].owners).forEach(function (o) {
+      var before = trace.samples[i - 1].owners[o],
+        after = trace.samples[i].owners[o];
+      if (after === before || (after !== 'us' && after !== 'ge')) return;
+      out.captures++;
+      var side = after === 'us' ? 0 : 1,
+        a = active[side + '|' + o] || {};
+      if (a[trace.samples[i - 1].t] || (i > 1 && a[trace.samples[i - 2].t])) out.carried++;
+    });
+  return out;
+}
+
+/* G1: the share of the movable reported combat power the main effort must hold (g1-gate.json mainShare must say the same). */
+var MAIN_SHARE = 0.6;
+
 /* ---------- P3: concentration ---------- */
 
 var squadMen = (smp, trace, sq) =>
@@ -425,6 +570,36 @@ function concentration(trace, wins) {
     mainSamples = 0,
     concN = 0,
     concSum = 0;
+  // G1 (Sol 8056982906 section 2): when a side attacks, its one main effort holds at least 60% of the reported combat power of
+  // its movable squads, and every other assault is a named role or a legal named support mission (Kit 8063139231). An assault
+  // past the main effort that is neither is unnamed.
+  var size = squadSizes(trace);
+  var sup = supportMissions(trace, wins, size);
+  var attackSamples = 0,
+    shareOk = 0,
+    unnamedSecondary = 0,
+    supportSamples = 0;
+  var NAMED = { 'main effort': 1, garrison: 1, reserve: 1, relief: 1, contain: 1, fix: 1, 'pull back': 1 };
+  trace.samples.forEach(function (smp) {
+    [0, 1].forEach(function (side) {
+      var ord = ordersAt(smp, side),
+        f = fAt(smp, side);
+      var mainObj = mainObjective(ord);
+      if (mainObj) {
+        attackSamples++;
+        var pw = movablePower(ord, f, size);
+        Object.keys(ord).forEach(function (sq) {
+          var o = ord[sq];
+          if (o.role === 'main effort' || o.role === 'reserve' || o.role === 'garrison') return;
+          if (o.posture === 'assault' && o.obj && o.obj !== mainObj && !NAMED[o.role]) {
+            if (sup.legal[side + '|' + sq + '|' + smp.t]) supportSamples++;
+            else unnamedSecondary++;
+          }
+        });
+        if (pw.movable > 0 && pw.main >= MAIN_SHARE * pw.movable - 1e-9) shareOk++;
+      }
+    });
+  });
   trace.samples.forEach(function (smp) {
     [0, 1].forEach(function (side) {
       var ord = ordersAt(smp, side);
@@ -460,6 +635,7 @@ function concentration(trace, wins) {
     if (m) (culmEvents[ev.side + ':' + m[1]] = culmEvents[ev.side + ':' + m[1]] || []).push(ev.t);
   });
   var badAdds = 0,
+    culmAdds = 0,
     trickle = 0,
     alloc = 0,
     reinforce = 0;
@@ -475,6 +651,12 @@ function concentration(trace, wins) {
         (culmEvents[side + ':' + n.obj] || []).some(
           te => te <= n.t - SAMPLE + 1e-6 && n.t - SAMPLE - te < 150
         );
+      if (
+        (culmEvents[side + ':' + n.obj] || []).some(
+          te => te <= n.t - SAMPLE + 1e-6 && n.t - SAMPLE - te < 150
+        )
+      )
+        culmAdds++; // an addition to an axis the ledger marked culminated, still held (150 s)
       if (bad) {
         badAdds++;
         if (lastAdd[n.obj] != null && n.t - lastAdd[n.obj] <= 90) trickle++;
@@ -549,6 +731,17 @@ function concentration(trace, wins) {
     concN: concN,
     concSum: +concSum.toFixed(3),
     badAdds: badAdds,
+    culmAdds: culmAdds,
+    attackSamples: attackSamples,
+    shareOk: shareOk,
+    unnamedSecondary: unnamedSecondary,
+    supportMissions: sup.missions,
+    supportLegal: sup.legalMissions,
+    supportUnseen: sup.unseen,
+    supportIllegal: sup.illegal,
+    supportSamples: supportSamples,
+    capturesSeen: sup.captures,
+    capturesBySupport: sup.carried,
     trickle: trickle,
     alloc: alloc,
     reinforce: reinforce,
@@ -593,6 +786,9 @@ function timing(trace, longs) {
     if (ts.length) lat.push(+(ts[0] - l.t0).toFixed(1));
     else unmarked++;
   });
+  var culmMarks = (trace.events || []).filter(
+    e => e.action === 'axis' && /^culminated at \w+/.test(e.why || '')
+  ).length;
   var rel = {
     n: 0,
     legal: 0,
@@ -650,6 +846,7 @@ function timing(trace, longs) {
     for (var s = 1; s < shifts.length; s++) if (shifts[s].t - shifts[s - 1].t < 60) dwell++;
   });
   return {
+    culmMarks: culmMarks,
     stallsLong: longs.length,
     latencies: lat,
     unmarked: unmarked,
@@ -1237,7 +1434,13 @@ function rules(base, arm, ctx) {
     );
   };
   var flagOn = k => !!(ctx.opts && ctx.opts[k]);
-  var cov = arm.momentum.windows >= P.coverage * base.momentum.windows && arm.momentum.blind === 0;
+  // Coverage is judged against a baseline that measured something and saw the generals: a baseline with no windows or any blind
+  // sample leaves every ratio against it empty (0 >= 0.5 x 0 would pass).
+  var cov =
+    base.momentum.windows > 0 &&
+    base.momentum.blind === 0 &&
+    arm.momentum.windows >= P.coverage * base.momentum.windows &&
+    arm.momentum.blind === 0;
 
   // P1
   add(
@@ -1246,7 +1449,14 @@ function rules(base, arm, ctx) {
     'the census sees the generals: no sample without a brief, windows at least ' + P.coverage + ' x baseline',
     'hard',
     cov ? PASS : FAIL,
-    'blind ' + arm.momentum.blind + ', windows ' + arm.momentum.windows + ' of ' + base.momentum.windows
+    'blind ' +
+      arm.momentum.blind +
+      ' (baseline ' +
+      base.momentum.blind +
+      '), windows ' +
+      arm.momentum.windows +
+      ' of ' +
+      base.momentum.windows
   );
   add(
     'P1',
@@ -2019,6 +2229,9 @@ function sliceOf(id) {
 }
 
 module.exports = {
+  MAIN_SHARE,
+  supportMissions,
+  SUPPORT_REASONS,
   observer,
   record,
   analyse,
