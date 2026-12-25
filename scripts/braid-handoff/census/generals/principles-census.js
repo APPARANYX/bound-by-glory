@@ -129,14 +129,21 @@ function observer(root) {
         var r = orig.apply(this, arguments);
         if (rt.i.kind[i] === 2 && action !== 'idle') {
           var reps = rt.reports[i] || {},
-            ages = {};
-          for (var k in reps) if (reps[k]) ages[k] = +(rt.t - reps[k].t).toFixed(1);
+            ages = {},
+            srcAges = {};
+          for (var k in reps)
+            if (reps[k]) {
+              ages[k] = +(rt.t - reps[k].t).toFixed(1);
+              // The age the general's own freshness rules use runs from the report's source time (G0), not its delivery.
+              if (reps[k].src != null) srcAges[k] = +(rt.t - reps[k].src).toFixed(1);
+            }
           events.push({
             t: +rt.t.toFixed(1),
             side: rt.i.side[i],
             action: action,
             why: arguments[2] || null,
-            ages: ages
+            ages: ages,
+            srcAges: srcAges
           });
         }
         return r;
@@ -164,7 +171,8 @@ function observer(root) {
               : null,
             r.objective || null,
             r.culminated ? [r.culminated.obj, +r.culminated.t.toFixed(1)] : null,
-            r.status || null
+            r.status || null,
+            r.src != null ? +r.src.toFixed(1) : null
           ];
         }
         for (var j = 0; j < rt.n; j++)
@@ -1261,7 +1269,8 @@ function g2Events(trace) {
       sq: m[2],
       until: u ? +u[1] : null,
       why: ev.why,
-      age: ev.ages ? ev.ages[m[2]] : undefined
+      age: ev.ages ? ev.ages[m[2]] : undefined,
+      srcAge: ev.srcAges ? ev.srcAges[m[2]] : undefined
     });
   });
   Object.defineProperty(trace, '__g2', { value: out, enumerable: false });
@@ -1288,6 +1297,7 @@ function g2(trace) {
   var end = trace.samples[trace.samples.length - 1].t;
   g2Events(trace).forEach(function (m) {
     out.missions++;
+    // The force traces the protected seconds, then the absolute battle time it ends in parentheses.
     var win = m.until == null ? 0 : m.until;
     // row 12: an assault order issued to the squad inside its protected window
     changes[m.side].forEach(function (n) {
@@ -1301,7 +1311,13 @@ function g2(trace) {
       var ep = eps.filter(
         e => e.side === m.side && e.sq === m.sq && e.t0 - 5 <= m.t && e.last + 60 >= m.t
       )[0];
-      var why = !ep ? 'unmeasured' : !(m.age != null && m.age <= 15) ? 'stale' : !ep.route ? 'noRoute' : null;
+      var why = !ep
+        ? 'unmeasured'
+        : !(m.srcAge != null && m.srcAge <= 15)
+          ? 'stale'
+          : !ep.route
+            ? 'noRoute'
+            : null;
       if (why) out.pullBackIllegal[why]++;
       else out.pullBackLegal++;
       return;
@@ -1363,10 +1379,13 @@ function consolidation(trace) {
       if (was && !c) {
         out.exits++;
         var t0 = trace.samples[k - 1].t;
-        var named = {};
+        var named = {},
+          exitWhy = 'consolidation at ' + was + ' ends:';
         (trace.events || []).forEach(function (e) {
-          if (e.side === side && e.t >= t0 - 10 - 1e-6 && e.t <= smp.t + 5 + 1e-6)
+          if (e.side === side && e.t >= t0 - 10 - 1e-6 && e.t <= smp.t + 5 + 1e-6) {
+            if (String(e.why || '').indexOf(exitWhy) !== 0) return;
             (String(e.why || '').match(/\b(?:us|ge)-[sr]\d+\b/g) || []).forEach(q => (named[q] = 1));
+          }
         });
         var squads = Object.keys(named);
         if (!squads.length) out.unnamed++;
@@ -1376,7 +1395,8 @@ function consolidation(trace) {
           var r = f && f.reps[q],
             r0 = f0 && f0.reps[q];
           if (!r || !r0) return false;
-          if (!(r[0] <= 15) || !(smp.t - r[0] > s0.t)) return false;
+          // r[9] is the report's source time (observer): sent after the consolidation began, at most 15 s old
+          if (!(r[9] != null && r[9] > s0.t && smp.t - r[9] <= 15)) return false;
           var moved = dist(r[3], r[4], r0[3], r0[4]) >= 10;
           var contact =
             !!r[5] !== !!r0[5] || (r[5] && r0[5] && dist(r[5][0], r[5][1], r0[5][0], r0[5][1]) >= 20);

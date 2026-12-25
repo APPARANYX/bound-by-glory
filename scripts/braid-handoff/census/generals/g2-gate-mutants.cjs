@@ -180,6 +180,21 @@ var MUTANTS = [
     '[].forEach('
   ],
   ['gate', 'a judged cell has its inputs changed', 'var o = Object.assign({}, a);', 'var o = a;'],
+  ['gate', 'a changed G1 gate is judged', 'if (doc.g1Gate !== g1gh)', 'if (false)'],
+  [
+    'gate',
+    'a missing flag-off trace hash passes',
+    'fo.flagoff.some((h, i) => !h ||',
+    'false && fo.flagoff.some((h, i) => !h ||'
+  ],
+  [
+    'gate',
+    'a missing G1-only route-out comparator passes',
+    'if (!(route(d).n > 0) || !(route(gd).n > 0))',
+    'if (!(route(d).n > 0))'
+  ],
+  ['guard', 'an @t2 arm may run trucks 0', 't2 ? opts.trucks !== 2 :', 'false ? opts.trucks !== 2 :'],
+  ['guard', 'an arm may have the wrong flags', 'if (got !== !!want[k])', 'if (false)'],
   // pooling (Sol 8071390256)
   [
     'gate',
@@ -259,9 +274,19 @@ var MUTANTS = [
     'return g2Cell(B, G_, C, ctx);'
   ],
   // the measures (principles-census.js)
-  ['pc', 'a pull-back on a stale report is legal', '!(m.age != null && m.age <= 15)', 'false'],
-  ['pc', 'a pull-back with no route is legal', ": !ep.route ? 'noRoute' : null", ': null'],
-  ['pc', 'a pull-back with no episode is legal', "!ep ? 'unmeasured' :", 'false ? 0 :'],
+  ['pc', 'a pull-back on a stale report is legal', '!(m.srcAge != null && m.srcAge <= 15)', 'false'],
+  [
+    'pc',
+    'a pull-back with no route is legal',
+    "          : !ep.route\n            ? 'noRoute'\n            : null;",
+    '          : null;'
+  ],
+  [
+    'pc',
+    'a pull-back with no episode is legal',
+    "      var why = !ep\n        ? 'unmeasured'\n        : !(m.srcAge != null && m.srcAge <= 15)",
+    "      var why = false\n        ? 'unmeasured'\n        : !(m.srcAge != null && m.srcAge <= 15)"
+  ],
   ['pc', 'an in-place defence need not replace the assault', "if (!replaced) reason = 'notReplaced';", ''],
   ['pc', 'an in-place defence may be reassigned early', "if (!traced) reason = 'reassignedEarly';", ''],
   ['pc', 'a fresh loss does not explain a reassignment', '/^(lost |collapse)/.test(', '/^(zzz)/.test('],
@@ -302,8 +327,8 @@ var MUTANTS = [
     'if (e.side === side && e.t >= t0 - 10 - 1e-6 && e.t <= smp.t + 5 + 1e-6)',
     'if (e.side === side && e.t >= t0 - 10 - 1e-6 && e.t <= smp.t + 50 + 1e-6)'
   ],
-  ['pc', 'a report 15 s -> 100 s old is fresh at the exit', '!(r[0] <= 15)', '!(r[0] <= 100)'],
-  ['pc', 'a report from before the consolidation counts', '!(smp.t - r[0] > s0.t)', 'false'],
+  ['pc', 'a report 15 s -> 100 s old is fresh at the exit', 'smp.t - r[9] <= 15', 'smp.t - r[9] <= 100'],
+  ['pc', 'a report from before the consolidation counts', 'r[9] > s0.t', 'false'],
   [
     'pc',
     'a move of 10 m is not a change',
