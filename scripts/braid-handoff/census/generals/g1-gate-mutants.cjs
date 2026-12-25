@@ -264,10 +264,15 @@ var MUTANTS = [
   [
     'pc',
     'a trace made 10 s before the change is too early',
-    'e.t >= t0 - 10 - 1e-6',
-    'e.t >= t0 - 100 - 1e-6'
+    'e.t >= t0 - 10 - 1e-6 &&\n',
+    'e.t >= t0 - 100 - 1e-6 &&\n'
   ],
-  ['pc', 'a trace 5 s after the change is too late', 'e.t <= smp.t + 5 + 1e-6', 'e.t <= smp.t + 50 + 1e-6'],
+  [
+    'pc',
+    'a trace 5 s after the change is too late',
+    'e.t <= smp.t + 5 + 1e-6\n      );',
+    'e.t <= smp.t + 50 + 1e-6\n      );'
+  ],
   ['pc', 'a displacement counts the other side too', 'e.side === side &&\n          e.action', 'e.action'],
   [
     'pc',

@@ -69,11 +69,12 @@
           "squads": 3,
           "enemySquads": 3
         }
-      ]
+      ],
+      "spent": "Spent: judged on the #1141 head 30158617 (Sol 8068574905). It is never run again; results made on it can still be read."
     },
     "g1-reserve": {
       "seedOffset": 3,
-      "note": "Kept unused: for a head that failed on g1 and was fixed, so it is not judged again on seeds it was tuned against.",
+      "note": "The one run of the cumulative G1 + G2a/G2b stack (Sol 8068574905): prior-stack baseline, G1-only and the candidate, trucks 0 and 2, respawn off and on. Not to be run until Kit has gated the exact combined head: pass --gated <that head>.",
       "hash": "1446a37cea81",
       "battles": [
         {
@@ -139,7 +140,9 @@
           "squads": 3,
           "enemySquads": 3
         }
-      ]
+      ],
+      "requireGated": true,
+      "requireArms": ["baseline", "g1only", "cand", "baseline@t2", "g1only@t2", "cand@t2"]
     }
   }
 }
