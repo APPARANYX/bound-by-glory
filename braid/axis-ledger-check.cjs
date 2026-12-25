@@ -231,6 +231,25 @@ test('trucks: a squad with men on a truck has no axis window', function () {
   assert.ok(b.summary().trucks.lifts >= 1, 'men rode a truck');
 });
 
+test('a support start is judged on the census window, squads and contact, not the ledger approximation', function () {
+  const tr = P.record(
+    {
+      scenario: 'countryside',
+      seed: 1,
+      squads: 5,
+      enemySquads: 5,
+      trucks: 2,
+      respawn: false,
+      axisLedger: true,
+      duration: 470
+    },
+    470
+  );
+  const c = P.analyse(tr).conc;
+  assert.equal(c.supportIllegal.stuck, 0, JSON.stringify(c.supportIllegal));
+  assert.equal(c.supportIllegal.share, 0, JSON.stringify(c.supportIllegal));
+});
+
 test('a sitrep that does not say when it was sent never enters the ledger', function () {
   const w = battles()[0],
     rt = w.b.rt,

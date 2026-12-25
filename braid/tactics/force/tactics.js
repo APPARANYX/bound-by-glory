@@ -1349,12 +1349,14 @@
       return null;
     }
     /* A support mission is legal only while supportLegal holds, weighed every cycle (Sol 8063157550): when
-       it ends the squad consolidates, and starts no new one for AXIS_DWELL s. */
+       it ends the squad consolidates, and starts no new one for AXIS_DWELL s. A change of focus is a new
+       mission too (the trace names the focus it supports). */
     var assault = ownerOf(rt, force, o.id) !== sideOf(rt, force) && o.id !== P.focus;
+    var starting = P.support[j] !== o.id || P.supportOf[j] !== P.focus;
     if (
       assault &&
-      (!supportLegal(rt, force, P, P.support[j] !== o.id) ||
-        (P.support[j] !== o.id && P.supportEnd[j] != null && rt.t - P.supportEnd[j] < AXIS_DWELL))
+      (!supportLegal(rt, force, P, starting) ||
+        (starting && P.supportEnd[j] != null && rt.t - P.supportEnd[j] < AXIS_DWELL))
     ) {
       if (P.support[j]) P.supportEnd[j] = rt.t;
       P.support[j] = null;
@@ -1463,6 +1465,7 @@
     var lost = 0,
       gain = 0,
       wsum = 0,
+      worst = Infinity,
       n = 0,
       contact = false;
     for (var key in L.hist) {
@@ -1472,20 +1475,26 @@
       if (!a || !b || a.obj !== id || a.posture !== 'assault') continue;
       n++;
       lost += Math.max(0, a.men - b.after.men);
-      // weighted by its men, as the census averages its men's gains
-      var w = Math.max(0.5, b.after.men);
-      gain += w * (dist(a.x, a.z, o.x, o.z) - dist(b.x, b.z, o.x, o.z));
+      var g = dist(a.x, a.z, o.x, o.z) - dist(b.x, b.z, o.x, o.z),
+        // weighted by its men, as the census averages its men's gains
+        w = Math.max(0.5, b.after.men);
+      gain += w * g;
       wsum += w;
+      worst = Math.min(worst, g);
       for (var q = 0; q < h.length; q++)
         if (h[q].t >= t0 - EDGE_S && h[q].t <= t1 + EDGE_S && h[q].contact) contact = true;
     }
     if (!n) return none;
     gain /= wsum;
+    /* Bad as the census would call it, on the worst squad's ground (Ergo, #1148): the census's per-man mean
+       can only be read from the men, so one squad going backwards is never averaged away by another's gain.
+       The men-weighted mean is kept for the margin a new mission needs (supportLegal). */
     return {
       n: n,
       gain: gain,
+      worst: worst,
       lost: lost,
-      bad: (gain < 5 && lost < 2 && contact) || (lost >= 2 && gain < 15)
+      bad: (worst < 5 && lost < 2 && contact) || (lost >= 2 && worst < 15)
     };
   }
   /* A squad's estimated report at time t: its place interpolated between the reports either side, its
