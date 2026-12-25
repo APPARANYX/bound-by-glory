@@ -696,6 +696,20 @@
     }
   }
 
+  // Of a squad's men on their feet, the share boarding or riding a truck (trucks.js: the soldier's 'board' and 'ride').
+  function transitShare(rt, sq) {
+    var kids = rt.children[sq],
+      n = 0,
+      on = 0;
+    for (var k = 0; k < kids.length; k++) {
+      if (!rt.i.alive[kids[k]]) continue;
+      n++;
+      var a = rt.actionName[kids[k]];
+      if (a === 'board' || a === 'ride') on++;
+    }
+    return n ? +(on / n).toFixed(2) : 0;
+  }
+
   function postSquad(c) {
     var rt = c.rt,
       f = rt.f,
@@ -728,26 +742,28 @@
           nearest = o.id;
         }
       }
-      rt.send(
-        c.i,
-        p,
-        'sitrep',
-        {
-          x: c.x,
-          z: c.z,
-          strength: c.strength,
-          stress: c.morale,
-          contact: c.threat ? { x: c.threat.x, z: c.threat.z, conf: c.threat.conf } : null,
-          objective: nearest,
-          status: rt.actionName[c.i],
-          culminated: rt.culminated[c.i] || null,
-          // Its own time and assignment, so the general credits the report to what it was doing then.
-          sentAt: c.t,
-          order: rt.orders[c.i] ? rt.orders[c.i].objectiveId || null : null,
-          assignedAt: rt.orders[c.i] ? f.assignedAt[c.i] : null
-        },
-        'radio'
-      );
+      var report = {
+        x: c.x,
+        z: c.z,
+        strength: c.strength,
+        stress: c.morale,
+        contact: c.threat ? { x: c.threat.x, z: c.threat.z, conf: c.threat.conf } : null,
+        objective: nearest,
+        status: rt.actionName[c.i],
+        culminated: rt.culminated[c.i] || null,
+        // Its own time and assignment, so the general credits the report to what it was doing then.
+        sentAt: c.t,
+        order: rt.orders[c.i] ? rt.orders[c.i].objectiveId || null : null,
+        assignedAt: rt.orders[c.i] ? f.assignedAt[c.i] : null
+      };
+      /* axisLedger (G1): the posture of the assignment it reports (an axis is an assault, not a defence), and
+         the share of its men on a truck (boarding or riding), so the general keeps transport out of his axis
+         windows. Only with the ledger on: off, the report is as it was. */
+      if (rt.flags.axisLedger) {
+        report.posture = rt.orders[c.i] ? rt.orders[c.i].posture || null : null;
+        report.transit = transitShare(rt, c.i);
+      }
+      rt.send(c.i, p, 'sitrep', report, 'radio');
       f.sitrepAt[c.i] = c.t;
     }
   }
