@@ -58,9 +58,14 @@ function forceIndexes(rt) {
 }
 
 /* Runs one battle to `seconds` (or its end) and returns its trace. `hook(battle)` runs after every step (the check uses it
-   to prove the observer changes nothing). */
-function record(opts, seconds, hook) {
-  var World = require(path.resolve(__dirname, '..', '..', '..', '..', 'braid', 'world.js'));
+   to prove the observer changes nothing). `ext` is for further observers (principles-census.js), each optional:
+   {root: a checkout whose braid/world.js to run, prepare(battle, trace) after the battle is made, sample(battle, sample)
+   at each sample, finish(battle, trace) at the end}. */
+function record(opts, seconds, hook, ext) {
+  ext = ext || {};
+  var World = require(
+    path.join(ext.root || path.resolve(__dirname, '..', '..', '..', '..'), 'braid', 'world.js')
+  );
   var b = World.createBattle(Object.assign({ duration: seconds }, opts));
   var forces = forceIndexes(b.rt);
   var trace = {
@@ -72,6 +77,7 @@ function record(opts, seconds, hook) {
     roster: {}, // man id -> [squad, side]
     samples: []
   };
+  if (ext.prepare) ext.prepare(b, trace);
   var next = 0;
   function sample() {
     var men = {};
@@ -99,7 +105,7 @@ function record(opts, seconds, hook) {
           }
         : null;
     });
-    trace.samples.push({
+    var smp = {
       t: +b.time.toFixed(1),
       owners: b.objectives.reduce(function (a, o) {
         a[o.id] = o.owner;
@@ -107,7 +113,9 @@ function record(opts, seconds, hook) {
       }, {}),
       men: men,
       gens: gens
-    });
+    };
+    if (ext.sample) ext.sample(b, smp);
+    trace.samples.push(smp);
   }
   while (!b.ended && b.time < seconds) {
     if (b.time >= next) {
@@ -119,6 +127,7 @@ function record(opts, seconds, hook) {
   }
   sample(); // the last state
   trace.end = { time: +b.time.toFixed(1), ended: b.ended, winner: b.winner, summary: digest(b.summary()) };
+  if (ext.finish) ext.finish(b, trace);
   return trace;
 }
 
