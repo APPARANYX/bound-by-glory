@@ -473,7 +473,7 @@
       boundOnFire: true,
       wallGrenade: true,
       intention: true,
-      axisLedger: false, // off by default (world opts.axisLedger; G1, #905 8056982906)
+      axisLedger: true, // on by default (world opts.axisLedger; ?axisLedger=0 rollback; Ivan 2026-12-25)
       downedClear: true,
       arrivedHold: true,
       dropNotBack: true,
