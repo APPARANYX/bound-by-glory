@@ -10,6 +10,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const cp = require('node:child_process');
 const { createBattle } = require(path.join(__dirname, 'world.js'));
 
 function run(opts, until, each) {
@@ -81,4 +82,19 @@ console.log(
     `(${breaks.map(e => `${e.t.toFixed(0)} s ${e.side} ${e.why}`).join('; ')}); reserve in on ${reserve.join(', ') || 'none'}; ` +
     `${briefs} briefs checked`
 );
+// The held-out runner must not pass without running its battles.
+{
+  const runner = path.join(
+    __dirname,
+    '..',
+    'scripts',
+    'braid-handoff',
+    'census',
+    'generals',
+    'momentum-heldout.cjs'
+  );
+  const r = cp.spawnSync(process.execPath, [runner, '--jobs', '0'], { encoding: 'utf8', timeout: 20000 });
+  assert.notEqual(r.status, 0, '--jobs 0 runs no battles');
+  assert.ok(/positive/.test(r.stderr), 'and says why');
+}
 console.log('axis-ledger-check: ok');
