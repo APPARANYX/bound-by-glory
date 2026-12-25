@@ -22,6 +22,9 @@ function validateRun(A, arms, respawnDefault) {
   });
   if (new Set(respawns).size !== respawns.length)
     refuse('--respawn lists a setting twice: ' + respawns.join(','));
+  // A bare --seconds/--seed-offset is true to the argument parser; +true is 1, a one-second run or a held-out set.
+  if (A.seconds === true) refuse('--seconds needs a value');
+  if (A['seed-offset'] === true) refuse('--seed-offset needs a value');
   var seconds = A.seconds === undefined ? 600 : +A.seconds;
   if (!(seconds > 0) || !isFinite(seconds)) refuse('--seconds must be a positive number, not ' + A.seconds);
   var off = A['seed-offset'] === undefined ? 0 : +A['seed-offset'];

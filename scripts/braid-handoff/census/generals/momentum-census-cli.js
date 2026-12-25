@@ -299,8 +299,16 @@ function compare(M, A) {
       noHash = [],
       notRun = [];
     names.forEach(function (n) {
-      Object.keys(b.arms[n].respawn).forEach(function (r) {
-        var cs = b.arms[n].respawn[r].cases;
+      var armR = b.arms[n].respawn || {};
+      // The baseline's respawn settings, not the arm's: an arm that did not run a whole setting must not escape notRun.
+      Object.keys(ba.respawn || {}).forEach(function (r) {
+        var ac = (armR[r] && armR[r].cases) || {};
+        Object.keys((ba.respawn[r] && ba.respawn[r].cases) || {}).forEach(function (c) {
+          if (!ac[c]) notRun.push(c + ' respawn ' + r);
+        });
+      });
+      Object.keys(armR).forEach(function (r) {
+        var cs = armR[r].cases;
         Object.keys(cs).forEach(function (c) {
           var base = ba.respawn[r] && ba.respawn[r].cases[c];
           if (!base) return absent.push(n + ' ' + c + ' respawn ' + r);
@@ -312,9 +320,6 @@ function compare(M, A) {
           console.log(
             (same ? 'same ' : 'DIFF ') + n + ' ' + c + ' respawn ' + r + ' ' + base.hash + ' ' + cs[c].hash
           );
-        });
-        Object.keys((ba.respawn[r] && ba.respawn[r].cases) || {}).forEach(function (c) {
-          if (!cs[c]) notRun.push(c + ' respawn ' + r);
         });
       });
     });
@@ -347,7 +352,10 @@ function compare(M, A) {
     process.exit(failed ? 1 : 0);
   }
   var rules = A.gate ? JSON.parse(fs.readFileSync(A.gate)).rules : null;
-  if (A.gate) G.checkGate(b, A.gate, A, 'arm file');
+  if (A.gate) {
+    G.checkGate(a, A.gate, A, 'baseline file');
+    G.checkGate(b, A.gate, A, 'arm file');
+  }
   var judged = 0;
   names.forEach(function (n) {
     ['off', 'on'].forEach(function (r) {

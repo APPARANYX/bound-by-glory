@@ -20,12 +20,24 @@ Object.keys(F).forEach(k => (original[k] = fs.readFileSync(path.join(__dirname, 
 var MUTANTS = [
   ['guard', 'a misspelt --respawn passes', "if (r !== 'off' && r !== 'on')", 'if (false)'],
   ['guard', 'a respawn listed twice passes', 'if (new Set(respawns).size !== respawns.length)', 'if (false)'],
+  [
+    'guard',
+    '--seconds with no value passes',
+    "if (A.seconds === true) refuse('--seconds needs a value');",
+    ''
+  ],
   ['guard', '--seconds is not checked', 'if (!(seconds > 0) || !isFinite(seconds))', 'if (false)'],
   [
     'guard',
     '--seed-offset is not checked',
     'if (!isFinite(off) || Math.floor(off) !== off || off < 0)',
     'if (false)'
+  ],
+  [
+    'guard',
+    '--seed-offset with no value passes',
+    "if (A['seed-offset'] === true) refuse('--seed-offset needs a value');",
+    ''
   ],
   ['guard', 'two arms with one name pass', 'if (names.indexOf(n) !== i)', 'if (false)'],
   ['guard', '--root for no arm passes', 'if (names.indexOf(n) < 0)', 'if (false)'],
@@ -52,12 +64,19 @@ var MUTANTS = [
   ['mom', 'identical: a baseline battle not run is skipped', 'if (notRun.length && !A.subset)', 'if (false)'],
   [
     'mom',
+    'identical: a whole baseline respawn not run is skipped',
+    'Object.keys(ba.respawn || {}).forEach(function (r) {',
+    'Object.keys(armR).forEach(function (r) {'
+  ],
+  [
+    'mom',
     'identical: --subset is always on',
     'if (notRun.length && !A.subset)',
     'if (notRun.length && A.subset !== undefined)'
   ],
   ['mom', 'identical: a hash needs only to be equal', "typeof base.hash !== 'string' || !base.hash", 'false'],
-  ['mom', 'compare: the gate hash is not checked', "if (A.gate) G.checkGate(b, A.gate, A, 'arm file');", ''],
+  ['mom', 'compare: the baseline gate is not checked', "G.checkGate(a, A.gate, A, 'baseline file');", ''],
+  ['mom', 'compare: the arm gate is not checked', "G.checkGate(b, A.gate, A, 'arm file');", ''],
   [
     'mom',
     'compare: the baseline is not checked for blindness',
