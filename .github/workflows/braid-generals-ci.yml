@@ -1,0 +1,90 @@
+name: BRAID generals identity and Lab arms
+
+# Cumulative generals gate (#905/#1183): flags-off exact identity against the PR base
+# plus the Lab meeting/defense arms with all five switches off and on. No frozen or
+# held-out validation data is read or run here.
+
+on:
+  pull_request:
+    paths:
+      - braid/**
+      - scripts/braid-handoff/census/generals/**
+      - scripts/probes/probe_braid_generals_lab.cjs
+      - .github/workflows/braid-generals-ci.yml
+  workflow_dispatch:
+    inputs:
+      base_sha:
+        description: Base commit for exact identity
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: braid-generals-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  exact-identity:
+    name: Generals exact identity (32 battles)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out candidate head
+        uses: actions/checkout@v4
+        with:
+          path: head
+          filter: blob:none
+      - name: Check out exact-identity base
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || inputs.base_sha }}
+          path: base
+          filter: blob:none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Record candidate and base
+        run: |
+          echo "head=$(git -C head rev-parse HEAD)"
+          echo "base=$(git -C base rev-parse HEAD)"
+      - name: Generals fixture checks
+        working-directory: head
+        run: |
+          set -euo pipefail
+          for check in generals-evidence axis-ledger distress-missions contact-age own-force g2-join; do
+            echo "== braid/${check}-check.cjs"
+            node "braid/${check}-check.cjs"
+          done
+          node braid/own-force-check.cjs --ledger
+      - name: Flags-off exact identity, 32 battles x 600 seconds
+        working-directory: head
+        run: >-
+          node scripts/braid-handoff/census/generals/exact-identity.cjs
+          --base "$GITHUB_WORKSPACE/base"
+          --head "$GITHUB_WORKSPACE/head"
+          --jobs 4
+          --seconds 600
+
+  lab-arms:
+    name: Generals Lab arms (meeting/defense, switches off/on)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax-check the probe
+        run: node --check scripts/probes/probe_braid_generals_lab.cjs
+      - name: Install Playwright Chromium
+        run: |
+          npm install --global playwright@1.56.1
+          playwright install --with-deps chromium
+      - name: Run meeting and defense Lab arms
+        env:
+          BRAID_LAB_ROOT: ${{ github.workspace }}
+        run: NODE_PATH="$(npm root --global)" node scripts/probes/probe_braid_generals_lab.cjs
