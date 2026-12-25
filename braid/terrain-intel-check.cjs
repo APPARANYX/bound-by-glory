@@ -80,7 +80,7 @@ for (const rows of [
   [closure, relay, trip]
 ]) {
   assert.equal(read(rows).access, 'blocked');
-  assert.equal(read(rows, 100).access, 'blocked');
+  assert.equal(read(rows, 100).access, 'unknown');
 }
 const crossing = { ...trip, observation: 'three', observedAt: 12, receivedAt: 14 };
 assert.equal(read([crossing, closure]).access, 'reported-passable');
@@ -117,3 +117,32 @@ for (const mobility of ['foot', 'truck', 'armor']) {
   assert.deepEqual(read([{ ...report, approach: 'east' }], 40, query), unknown);
   assert.deepEqual(read([{ ...report, enemy: false, terrain: [] }], 40, query), yes);
 }
+
+const { explain } = require('./tactics/force/terrain-intel.js');
+const trace = (rows, t = 40) => explain(on, t, scope, rows);
+assert.equal(explain({}, 1, poison, poison), undefined);
+for (const rows of [[trip, relay], [relay, trip]]) {
+  const { evidence } = trace(rows);
+  assert.equal(evidence.length, 1);
+  assert.deepEqual(evidence[0], {
+    source: 's0', observation: 'one', reading: 'complete',
+    observedAt: 10, receivedAt: 12, age: 30, expiresAt: 40, expired: false,
+    facts: { travelSeconds: 24, exposedSeconds: 6, cover: 'partial' }
+  });
+}
+assert.equal(trace([trip, { ...trip, complete: false }]).reason, 'contradiction');
+assert.equal(trace([closure, trip], 41).reason, 'closure');
+assert.equal(trace([closure, trip], 41.01).reason, 'expired');
+assert.equal(trace([relay], 41).evidence[0].expired, true);
+const future = { receivedAt: 55, get side() { throw Error('read before delivery'); } };
+assert.deepEqual(trace([future, { ...trip, mobility: 'armor' }]).evidence,
+  [{ reading: 'undelivered' }, { reading: 'wrong-class' }]);
+assert.equal(trace([{ ...trip, complete: false }]).evidence[0].reading, 'incomplete');
+for (const a of [trip, closure, crossing]) {
+  const [b, c] = [trip, closure, crossing].filter(x => x !== a);
+  for (const rows of [[a, b, c], [a, c, b]]) {
+    assert.equal(trace(rows).reason, 'complete');
+    assert.equal(trace(rows, 43).reason, 'expired');
+  }
+}
+console.log('Evidence contract passed, including six delivery permutations');
