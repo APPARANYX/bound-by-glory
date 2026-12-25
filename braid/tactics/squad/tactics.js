@@ -24,6 +24,65 @@
   var teamOffsetOf = Soldier.teamOffsetOf;
   var teamFiring = Fire.teamFiring;
   var smokeCovers = Fire.smokeCovers;
+  /* A distress mission's way back in contact (G2, the observe action) goes by bounds, each to a known cover spot:
+     OBSERVE_BOUND_GAIN m back at the least, and no farther off than a man looks for cover (the doctrine's
+     coverRadius); a bound ends when most of its men are at their places and stopped, after OBSERVE_BOUND_MIN s
+     at the least, or when its time is up: OBSERVE_BOUND_MAX s, or longer for a long bound, its length at a
+     crouched pace of 1.6 m/s with cover stops, plus 6 s (as for a bound forward). */
+  var OBSERVE_BOUND_GAIN = 5,
+    OBSERVE_BOUND_MIN = 3,
+    OBSERVE_BOUND_MAX = 15;
+  /* The next bound back for a team (`men`): a cover spot that its men's last cover queries found (soldier
+     tactics, coverFor: cover from their enemy, no older than 3 s), or the squad's own query from the man nearest
+     its middle, at least OBSERVE_BOUND_GAIN m nearer (ax, az) than the team is and no more than `len` m off;
+     the one that gains most. Null: no covered next bound. */
+  function boundBack(rt, sq, men, ax, az, threat, len) {
+    var cx = 0,
+      cz = 0,
+      best = null,
+      lead = -1,
+      ld = Infinity;
+    for (var k = 0; k < men.length; k++) {
+      cx += rt.f.x[men[k]] / men.length;
+      cz += rt.f.z[men[k]] / men.length;
+    }
+    var here = dist(cx, cz, ax, az),
+      lists = [];
+    for (var m = 0; m < men.length; m++) {
+      var cs = rt.coverState && rt.coverState[men[m]];
+      if (cs && cs.spots && rt.t - cs.t <= 3) lists.push(cs.spots);
+      var dm = dist(rt.f.x[men[m]], rt.f.z[men[m]], cx, cz);
+      if (dm < ld) {
+        ld = dm;
+        lead = men[m];
+      }
+    }
+    /* And the squad leader's own look for cover on the way back, from the man of the team nearest its middle:
+       cover from its enemy within `len` m, the way back weighed first (the world's cover query). */
+    if (lead >= 0 && threat && rt.adapter && rt.adapter.cover && here > 1) {
+      var res = rt.adapter.cover(rt.ext[lead], threat.x, threat.z, len, (ax - cx) / here, (az - cz) / here);
+      if (res && res.spots) lists.push(res.spots);
+    }
+    for (var l = 0; l < lists.length; l++)
+      for (var q = 0; q < lists[l].length; q++) {
+        var s = lists[l][q],
+          gain = here - dist(s.x, s.z, ax, az);
+        if (gain < OBSERVE_BOUND_GAIN || dist(cx, cz, s.x, s.z) > len) continue;
+        if (!best || gain > best.gain) best = { x: s.x, z: s.z, gain: gain, fromX: cx, fromZ: cz };
+      }
+    return best;
+  }
+  // The men of a team at their places on its bound (within 13 m, as on a bound forward) and stopped there.
+  function atBound(rt, sq, men, d) {
+    var n = 0;
+    for (var k = 0; k < men.length; k++) {
+      var j = men[k],
+        off = teamOffsetOf(rt, j, d);
+      if (!rt.i.move[j] && dist(rt.f.x[j], rt.f.z[j], rt.f.boundX[sq] + off.x, rt.f.boundZ[sq] + off.z) < 13)
+        n++;
+    }
+    return n;
+  }
 
   /* Clearing or holding tasks for a building. only: the men to task (all
      living by default). lookX/lookZ: where the room should watch. */
@@ -614,10 +673,18 @@
     {
       /* observe (G2: the force's defendObserve and pullBackObserve, #905 8068574905): the company has given the
          squad a distress mission, an area and an expiry: observe from an area set back from the enemy, or pull
-         back to a safer one. The squad does it its own way. Out of the area it goes back to it cover to cover
-         (its men fall back by bounds, as in a withdrawal); in it they take cover facing the enemy and watch.
-         It does not bound, advance, clear or send men out to look. Its men still fire, take cover or break by
-         their own judgment, a squad that is broken still withdraws, and its sitreps go on. */
+         back to a safer one. The squad does it its own way. In the area its men take cover facing the enemy
+         and watch. Out of it, and out of contact, they go back to it. Out of it and in contact they go back by
+         bounds (Sol 8073000832, Ivan's "move mostly between cover"): with both teams living, one falls back
+         cover to cover to its places on the bound while the other holds where it is, in cover facing the
+         enemy; the bound ends when most of the movers are at their places and stopped (OBSERVE_BOUND_MIN to
+         OBSERVE_BOUND_MAX s), and the teams change over. With one team left it goes alone, bound by bound.
+         Each bound goes to a cover spot the movers' own cover queries found on the way back (boundBack); with
+         none, the squad does not cross open ground by order: all its men hold where they are and observe
+         (traced 'abort-to-observe'), and it looks again at its next think. It does not bound forward, advance,
+         clear or send men out to look. Its
+         men still fire, take cover or break by their own judgment, a broken squad still withdraws, and its
+         sitreps go on. The bound is the squad's: the force's order stays the mission (intent, area, expiry). */
       id: 'observe',
       min: 1.0,
       when: function (c) {
@@ -636,22 +703,129 @@
           r = o.r || 20,
           inArea = dist(c.x, c.z, o.x, o.z) <= r,
           d = orderDir(o),
-          kids = livingChildren(rt, c.i);
-        rt.i.boundState[c.i] = 0;
-        for (var k = 0; k < kids.length; k++)
-          sendTask(rt, c.i, kids[k], {
-            x: o.x,
-            z: o.z,
+          kids = livingChildren(rt, c.i),
+          I = rt.i,
+          k;
+        I.boundState[c.i] = 0;
+        var task = function (j, role, x, z, rr, rx, rz) {
+          sendTask(rt, c.i, j, {
+            x: x,
+            z: z,
             dx: d.x,
             dz: d.z,
-            r: r,
+            r: rr,
             posture: 'defend',
-            roleCode: inArea ? TASK.hold : TASK.withdraw,
-            rallyX: inArea ? f.safeX[c.i] : o.x,
-            rallyZ: inArea ? f.safeZ[c.i] : o.z,
+            roleCode: role,
+            rallyX: rx,
+            rallyZ: rz,
             lookX: o.lookX != null ? o.lookX : null,
             lookZ: o.lookZ != null ? o.lookZ : null
           });
+        };
+        // Hold where he is (to 5 m, so the task holds still), in cover, facing the enemy.
+        var holdHere = function (j) {
+          task(
+            j,
+            TASK.hold,
+            Math.round(f.x[j] / 5) * 5,
+            Math.round(f.z[j] / 5) * 5,
+            10,
+            f.safeX[c.i],
+            f.safeZ[c.i]
+          );
+        };
+        // A bound (or a spell of holding) from before this spell of the action, or a bound forward, is not this one's.
+        if (f.actionStart[c.i] > f.boundStart[c.i] && I.boundTeam[c.i] !== -1) I.boundTeam[c.i] = -1;
+        if (inArea || !c.contact) {
+          if (I.boundTeam[c.i] === 0 || I.boundTeam[c.i] === 1)
+            rt.trace(
+              c.i,
+              'observe',
+              'bound-done: team-' + I.boundTeam[c.i] + (inArea ? ' in the area' : ' out of contact')
+            );
+          I.boundTeam[c.i] = -1;
+          for (k = 0; k < kids.length; k++)
+            task(
+              kids[k],
+              inArea ? TASK.hold : TASK.withdraw,
+              o.x,
+              o.z,
+              r,
+              inArea ? f.safeX[c.i] : o.x,
+              inArea ? f.safeZ[c.i] : o.z
+            );
+          return;
+        }
+        /* By bounds. I.boundTeam: the team on its bound (0, 1); after one, -2 - the team that went; -1 none
+           yet; -4 holding for want of a covered bound. */
+        var teams = [livingChildren(rt, c.i, 0), livingChildren(rt, c.i, 1)],
+          two = teams[0].length > 0 && teams[1].length > 0,
+          mv = I.boundTeam[c.i];
+        if (mv === 0 || mv === 1) {
+          var went = two ? teams[mv] : kids,
+            el = c.t - f.boundStart[c.i],
+            cap = Math.max(
+              OBSERVE_BOUND_MAX,
+              dist(f.boundFromX[c.i], f.boundFromZ[c.i], f.boundX[c.i], f.boundZ[c.i]) / 1.6 + 6
+            );
+          var there = el >= OBSERVE_BOUND_MIN && atBound(rt, c.i, went, d) >= Math.ceil(went.length * 0.6);
+          if (there || el >= cap) {
+            rt.trace(
+              c.i,
+              'observe',
+              'bound-done: team-' +
+                (two ? mv : 'all') +
+                (there ? ' at its places' : ' time up') +
+                ' after ' +
+                Math.round(el) +
+                ' s'
+            );
+            I.boundTeam[c.i] = mv = -2 - mv;
+          }
+        }
+        if (mv !== 0 && mv !== 1) {
+          var next = !two ? (teams[0].length ? 0 : 1) : mv === -2 ? 1 : 0,
+            nm = two ? teams[next] : kids,
+            bp = boundBack(rt, c.i, nm, o.x, o.z, c.threat, c.doctrine.coverRadius);
+          if (!bp) {
+            if (mv !== -4) {
+              rt.trace(c.i, 'observe', 'abort-to-observe: no covered next bound');
+              f.boundStart[c.i] = c.t; // when this spell of holding began
+            }
+            I.boundTeam[c.i] = -4;
+            for (k = 0; k < kids.length; k++) holdHere(kids[k]);
+            return;
+          }
+          I.boundTeam[c.i] = mv = next;
+          f.boundStart[c.i] = c.t;
+          f.boundX[c.i] = bp.x;
+          f.boundZ[c.i] = bp.z;
+          f.boundFromX[c.i] = bp.fromX;
+          f.boundFromZ[c.i] = bp.fromZ;
+          rt.trace(
+            c.i,
+            'observe',
+            'bound-back: team-' +
+              (two ? next : 'all') +
+              ' to cover at ' +
+              Math.round(bp.x) +
+              ',' +
+              Math.round(bp.z) +
+              ' (' +
+              Math.round(bp.gain) +
+              ' m back)'
+          );
+        }
+        // The movers go back cover to cover to their places on the bound; the others hold, in cover, and cover them.
+        for (k = 0; k < kids.length; k++) {
+          var j = kids[k];
+          if (two && I.team[j] !== mv) {
+            holdHere(j);
+            continue;
+          }
+          var off = teamOffsetOf(rt, j, d);
+          task(j, TASK.withdraw, o.x, o.z, r, f.boundX[c.i] + off.x, f.boundZ[c.i] + off.z);
+        }
       }
     },
     {

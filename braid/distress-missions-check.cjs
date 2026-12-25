@@ -9,6 +9,14 @@
  *                with the way clear of known contacts and the line to the HQ (the census's route out)
  *   trace        every mission trace ends ', until <N> s (ends at <T> s)', N its protection (the census's contract)
  *   in place     a defend-in-place replaces an assault (countryside 7, 330 s), never an order to hold or defend
+ *   bounds       (Sol 8073000832) on its way back in contact a squad bounds: every task it sends gives the moving
+ *                team withdraw and the other hold (hold to all while no covered bound exists); each bound goes to a
+ *                cover spot 5 m back or more, both teams move, and 90% of the bounds that end by their rule end
+ *                with the movers at their places
+ *   abort        (controlled) a squad on a pull-back, in contact, with no cover the world reports on its way back
+ *                holds and observes (no task to cross open ground); given a spot 20 m back, team 0 bounds to it
+ *                and team 1 holds
+ *   intent       while its squad bounds the force orders one area a mission and never orders a soldier
  *   squad        a squad told to observe never bounds, advances, clears or sends men out to look while it is (from 3 s
  *                after the order reaches it: its next think; a squad waiting for a new leader decides after succession)
  *   brief        a squad on a mission is briefed as observe, pull back or defend in place, posture defend
@@ -46,6 +54,7 @@ function watched(opts, seconds) {
   rt.trace = function () {
     const r = trace.apply(this, arguments);
     if (r.kind === 'force') traces.push(r);
+    else if (r.kind === 'squad' && r.action === 'observe') w.bounds.push(r);
     return r;
   };
   const w = {
@@ -56,7 +65,41 @@ function watched(opts, seconds) {
     assaultOnMission: [],
     squadActs: [],
     obsSince: {},
-    briefs: []
+    briefs: [],
+    // the bounded way back (squad tactics, observe): its traces, its tasks that break the roles, the tasks it sent
+    bounds: [],
+    badRoles: [],
+    boundTasks: 0,
+    // the force's mission orders: squad and expiry -> the areas ordered; force orders sent to a soldier
+    missionAreas: {},
+    toSoldier: 0
+  };
+  const send = rt.send;
+  rt.send = function (from, to, kind, data) {
+    if (kind === 'directive' && data) {
+      const fk = rt.i.kind[from],
+        tk = rt.i.kind[to];
+      if (fk === KIND.FORCE && tk === KIND.SOLDIER) w.toSoldier++;
+      if (fk === KIND.FORCE && data.mission) {
+        const key = rt.ext[to] + '@' + data.expiresAt;
+        (w.missionAreas[key] = w.missionAreas[key] || {})[[data.x, data.z, data.r, data.posture].join(',')] =
+          1;
+      }
+      if (fk === KIND.SQUAD && tk === KIND.SOLDIER && rt.actionName[from] === 'observe') {
+        const mv = rt.i.boundTeam[from],
+          kids = rt.children[from].filter(j => rt.i.alive[j]),
+          two = kids.some(j => rt.i.team[j] === 0) && kids.some(j => rt.i.team[j] === 1);
+        if (two && (mv === 0 || mv === 1 || mv === -4)) {
+          w.boundTasks++;
+          const want = mv === -4 ? 0 : rt.i.team[to] === mv ? 4 : 0; // TASK.hold 0, TASK.withdraw 4
+          if (data.roleCode !== want)
+            w.badRoles.push(
+              rt.t.toFixed(1) + ' ' + rt.ext[from] + ' ' + rt.ext[to] + ' role ' + data.roleCode
+            );
+        }
+      }
+    }
+    return send.apply(this, arguments);
   };
   let next = 0;
   while (!b.ended && b.time < seconds) {
@@ -249,6 +292,171 @@ test('a reopened axis does not churn a consolidation on the same old culmination
     spans.every(d => d >= 59),
     'shortest consolidation ' + Math.min(...spans).toFixed(1) + ' s'
   );
+});
+
+/* The bounded way back (Sol 8073000832): squad tactics owns it. Every task a squad on a mission sends while it
+   bounds gives the moving team withdraw and the other team hold, and while it holds for want of a covered bound,
+   hold to all; every bound goes to a cover spot at least 5 m back, both teams move, and of the bounds that end by
+   their own rule at least 90% end with the movers at their places. */
+const BOUND_BACK = /^bound-back: team-(0|1|all) to cover at -?\d+,-?\d+ \((\d+) m back\)$/;
+test('on its way back in contact a squad bounds: one team moves to a covered bound while the other holds', function () {
+  let tasks = 0,
+    starts = 0,
+    there = 0,
+    timeUp = 0;
+  const teams = {};
+  for (const w of battles()) {
+    tasks += w.boundTasks;
+    assert.deepEqual(w.badRoles.slice(0, 3), [], w.badRoles.length + ' tasks against the roles');
+    for (const r of w.bounds) {
+      if (!/^(bound-|abort-)/.test(r.why || '')) continue; // the action's own choice and continue traces
+      const m = BOUND_BACK.exec(r.why);
+      if (/^bound-back/.test(r.why)) {
+        assert.ok(m, r.why);
+        assert.ok(+m[2] >= 5, r.why);
+        starts++;
+        teams[m[1]] = 1;
+      } else if (/ at its places after /.test(r.why)) there++;
+      else if (/ time up after /.test(r.why)) timeUp++;
+      else
+        assert.match(
+          r.why,
+          /^(abort-to-observe: no covered next bound|bound-done: team-\d (in the area|out of contact))$/
+        );
+    }
+  }
+  assert.ok(tasks >= 20 && starts >= 2, tasks + ' bound tasks, ' + starts + ' bounds');
+  assert.ok(teams['0'] && teams['1'], 'both teams moved: ' + Object.keys(teams));
+  assert.ok(
+    there + timeUp >= 2 && there >= 0.9 * (there + timeUp),
+    there + ' at their places, ' + timeUp + ' time up'
+  );
+});
+
+/* Controlled: one squad of meeting 3 on a pull-back, out of its area and in contact, with the cover the world
+   reports for it set by the check: none on the way back, then one spot 20 m back. Its own observe action decides. */
+test('with no covered next bound a squad does not cross open ground: it holds and observes; with one it bounds', function () {
+  const Core = require(path.join(__dirname, 'tactics', 'core', 'tactics.js'));
+  const Squad = require(path.join(__dirname, 'tactics', 'squad', 'tactics.js'));
+  const observe = Squad.table.find(a => a.id === 'observe');
+  const b = createBattle(
+    Object.assign({ scenario: 'meeting', seed: 3, squads: 5, enemySquads: 5, duration: 60 }, G2)
+  );
+  while (!b.ended && b.time < 20) b.step();
+  const rt = b.rt;
+  let sq = -1;
+  for (let i = 0; i < rt.n && sq < 0; i++) {
+    if (rt.i.kind[i] !== KIND.SQUAD || !rt.i.alive[i]) continue;
+    const kids = rt.children[i].filter(j => rt.i.alive[j]);
+    if (kids.filter(j => rt.i.team[j] === 0).length >= 2 && kids.filter(j => rt.i.team[j] === 1).length >= 2)
+      sq = i;
+  }
+  assert.ok(sq >= 0, 'a squad with two teams');
+  const kids = rt.children[sq].filter(j => rt.i.alive[j]);
+  const cx = kids.reduce((a, j) => a + rt.f.x[j], 0) / kids.length,
+    cz = kids.reduce((a, j) => a + rt.f.z[j], 0) / kids.length,
+    hx = rt.f.safeX[rt.i.parent[sq]],
+    hz = rt.f.safeZ[rt.i.parent[sq]],
+    hl = Math.hypot(hx - cx, hz - cz),
+    ux = (hx - cx) / hl,
+    uz = (hz - cz) / hl;
+  // the mission: 80 m back toward the HQ; the enemy 60 m the other way
+  rt.orders[sq] = {
+    objectiveId: null,
+    x: cx + ux * 80,
+    z: cz + uz * 80,
+    r: 20,
+    dx: -ux,
+    dz: -uz,
+    posture: 'defend',
+    observe: 1,
+    mission: 'pullBackObserve',
+    expiresAt: rt.t + 60,
+    lookX: cx - ux * 60,
+    lookZ: cz - uz * 60
+  };
+  const sent = [],
+    traced = [],
+    send = rt.send,
+    trace = rt.trace,
+    cover = rt.adapter.cover;
+  rt.send = function (from, to, kind, data) {
+    if (from === sq && kind === 'directive')
+      sent.push({ to, role: data.roleCode, rx: data.rallyX, rz: data.rallyZ });
+    return send.apply(this, arguments);
+  };
+  rt.trace = function (i, action, why) {
+    if (i === sq && action === 'observe') traced.push(why);
+    return trace.apply(this, arguments);
+  };
+  const decide = spots => {
+    rt.adapter.cover = () => ({ sheltered: false, spots: spots });
+    if (!rt.coverState) rt.coverState = [];
+    for (const j of kids) rt.coverState[j] = { t: rt.t, sheltered: false, spots: [] };
+    for (const j of kids) if (rt._taskKeys) rt._taskKeys[j] = undefined;
+    sent.length = 0;
+    traced.length = 0;
+    const c = Core.context(rt, sq);
+    c.contact = true;
+    c.threat = { x: cx - ux * 60, z: cz - uz * 60, conf: 1, d: 60 };
+    observe.run(c);
+  };
+  try {
+    decide([]);
+    assert.deepEqual(traced, ['abort-to-observe: no covered next bound']);
+    assert.equal(rt.i.boundTeam[sq], -4);
+    assert.equal(sent.length, kids.length, sent.length + ' tasks');
+    assert.ok(
+      sent.every(s => s.role === 0),
+      'a task to cross open ground: ' + JSON.stringify(sent)
+    );
+    // a cover spot 20 m back: team 0 bounds to it, team 1 holds and covers
+    decide([{ x: cx + ux * 20, z: cz + uz * 20 }]);
+    assert.equal(traced.length, 1, traced.join('; '));
+    // the ground it gains: from team 0's middle to the area, less from the spot to the area
+    const t0 = kids.filter(j => rt.i.team[j] === 0),
+      ax = rt.orders[sq].x,
+      az = rt.orders[sq].z,
+      mx = t0.reduce((a, j) => a + rt.f.x[j], 0) / t0.length,
+      mz = t0.reduce((a, j) => a + rt.f.z[j], 0) / t0.length,
+      gain = Math.round(Math.hypot(mx - ax, mz - az) - Math.hypot(cx + ux * 20 - ax, cz + uz * 20 - az));
+    assert.equal(
+      traced[0],
+      'bound-back: team-0 to cover at ' +
+        Math.round(cx + ux * 20) +
+        ',' +
+        Math.round(cz + uz * 20) +
+        ' (' +
+        gain +
+        ' m back)'
+    );
+    assert.equal(rt.i.boundTeam[sq], 0);
+    for (const s of sent) {
+      if (rt.i.team[s.to] === 0) {
+        assert.equal(s.role, 4, 'team 0 withdraws');
+        assert.ok(
+          Math.hypot(s.rx - (cx + ux * 20), s.rz - (cz + uz * 20)) <= 16,
+          'to its place on the bound'
+        );
+      } else assert.equal(s.role, 0, 'team 1 holds');
+    }
+  } finally {
+    rt.send = send;
+    rt.trace = trace;
+    rt.adapter.cover = cover;
+  }
+});
+
+test('while its squad bounds the force orders only the mission: one area a mission, nothing to a soldier', function () {
+  let missions = 0;
+  for (const w of battles()) {
+    assert.equal(w.toSoldier, 0, 'force orders sent to a soldier');
+    for (const [key, areas] of Object.entries(w.missionAreas)) {
+      missions++;
+      assert.equal(Object.keys(areas).length, 1, key + ' ordered to ' + Object.keys(areas).join(' | '));
+    }
+  }
+  assert.ok(missions >= 2, missions + ' missions');
 });
 
 test('the force tactics reads only beliefs and its own unit list', function () {
