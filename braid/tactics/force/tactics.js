@@ -263,7 +263,11 @@
       var first = last,
         n = 0,
         c = 0;
-      for (var k = list.length - 1; k >= 0 && list[k].obj === o.id && rt.t - list[k].t <= AXIS_WINDOW; k--) {
+      for (
+        var k = list.length - 1;
+        k >= 0 && list[k].obj === o.id && list[k].epoch === last.epoch && rt.t - list[k].t <= AXIS_WINDOW;
+        k--
+      ) {
         first = list[k];
         n++;
         if (list[k].contact) c++;
@@ -302,15 +306,21 @@
         r = reps[key];
       if (!r) continue;
       var list = L.sq[key] || (L.sq[key] = []),
-        prev = list.length ? list[list.length - 1] : null;
-      if (prev && prev.t >= r.t) continue;
+        prev = list.length ? list[list.length - 1] : null,
+        // Evidence time: when the squad sent it (the receipt time for an older report without one).
+        src = r.src != null ? r.src : r.t;
+      if (prev && prev.t >= src) continue;
       list.push({
-        t: r.t,
+        t: src,
         men: (r.strength || 0) * (rt.children[j] ? rt.children[j].length : 0),
         x: r.x,
         z: r.z,
         contact: !!r.contact,
-        obj: P.sent[j] != null ? P.sent[j] : null
+        /* The assignment the squad reports it was carrying out when it sent it (its objective, and when that
+           was issued: the epoch), so a delayed report is never credited to a newer axis. A report without
+           one: the general's own last order. */
+        obj: r.src != null ? r.order : P.sent[j] != null ? P.sent[j] : null,
+        epoch: r.assignedAt != null ? r.assignedAt : null
       });
       while (list.length && rt.t - list[0].t > AXIS_WINDOW) list.shift();
     }
@@ -672,7 +682,7 @@
            held while the force attacks elsewhere. "Below 60%" and "held
            up" would reinforce a failure: not with the ledger. */
         var st = ledgerOf(rt, force).last[S.id];
-        if (st && st.ground >= 20 && st.cost < 1 && st.contact >= 0.5)
+        if (st && st.age <= 15 && st.ground >= 20 && st.cost < 1 && st.contact >= 0.5)
           return 'exploit: main effort gaining at ' + S.id;
         var heldNow = heldBy(rt, force);
         for (var hq = 0; hq < heldNow.length; hq++)

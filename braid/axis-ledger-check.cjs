@@ -81,4 +81,47 @@ console.log(
     `(${breaks.map(e => `${e.t.toFixed(0)} s ${e.side} ${e.why}`).join('; ')}); reserve in on ${reserve.join(', ') || 'none'}; ` +
     `${briefs} briefs checked`
 );
+// 5. G1 substrate (Sol, #905 8053780244): every ledger sample is credited to the assignment its squad was carrying
+//    out when it sent the report (its objective and epoch, at the report's own time), never to a newer one; a reset
+//    leaves no ledger; and two runs keep the same ledger.
+{
+  const hist = {}; // squad -> [[t, objectiveId, assignedAt]]
+  let checked = 0;
+  const wrong = [];
+  const g = run({ axisLedger: true }, 300, b => {
+    const rt = b.rt;
+    for (let q = 0; q < rt.n; q++) {
+      if (rt.i.kind[q] !== 1) continue;
+      const o = rt.orders[q],
+        h = hist[rt.ext[q]] || (hist[rt.ext[q]] = []),
+        cur = [rt.t, o ? o.objectiveId || null : null, o ? rt.f.assignedAt[q] : null],
+        last = h[h.length - 1];
+      if (!last || last[1] !== cur[1] || last[2] !== cur[2]) h.push(cur);
+    }
+    if (Math.round(rt.t * 10) % 100 !== 0 || !rt.ledgers) return;
+    for (const L of rt.ledgers)
+      if (L)
+        for (const [sq, list] of Object.entries(L.sq))
+          for (const sm of list) {
+            const h = hist[sq] || [];
+            let at = null;
+            for (const e of h) if (e[0] <= sm.t + 1e-9) at = e;
+            checked++;
+            if (!at || at[1] !== sm.obj || at[2] !== sm.epoch)
+              wrong.push(
+                `${sq} at ${sm.t.toFixed(1)}: ledger ${sm.obj}/${sm.epoch}, assignment ${at && at[1]}/${at && at[2]}`
+              );
+          }
+  });
+  assert.ok(checked > 100, 'samples checked: ' + checked);
+  assert.deepEqual(wrong.slice(0, 5), [], 'every ledger sample credited to the assignment of its own time');
+  const snap = JSON.stringify(g.rt.ledgers);
+  const again = run({ axisLedger: true }, 300);
+  assert.equal(JSON.stringify(again.rt.ledgers), snap, 'two runs keep the same ledger');
+  g.rt.reset(7);
+  assert.equal(g.rt.ledgers, undefined, 'a reset leaves no ledger');
+  console.log(
+    `axis ledger: ${checked} ledger samples each credited to its own report's assignment; repeat run identical; reset clears it`
+  );
+}
 console.log('axis-ledger-check: ok');

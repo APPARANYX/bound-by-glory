@@ -243,6 +243,8 @@
       'lastSeenFriend',
       'lastHeardFriend',
       'lastOrderAt',
+      // A squad: when its current assignment (objective and posture) was issued, the epoch its sitreps report.
+      'assignedAt',
       'lastShotAt',
       // Physical feedback from world execution; squad bounds read this to
       // move only while their designated base of fire is actually firing.
@@ -1090,6 +1092,9 @@
         if (latency > this.metrics.orderLatencyMax) this.metrics.orderLatencyMax = latency;
       }
       if (I.kind[to] === KIND.SQUAD) {
+        var prevOrder = this.orders[to];
+        if (!prevOrder || prevOrder.objectiveId !== d.objectiveId || prevOrder.posture !== d.posture)
+          f.assignedAt[to] = d.issuedAt != null ? d.issuedAt : this.t;
         this.orders[to] = d;
         I.orderPosture[to] = d.posture === 'defend' ? 1 : 0;
         f.lastOrderAt[to] = this.t;
@@ -1160,7 +1165,11 @@
         contact: d.contact || null,
         objective: d.objective || null,
         status: d.status || null,
-        culminated: d.culminated || null
+        culminated: d.culminated || null,
+        // When the squad sent it, and the assignment it was carrying out then (its objective, issued when).
+        src: d.sentAt != null ? d.sentAt : this.t,
+        order: d.order !== undefined ? d.order : null,
+        assignedAt: d.assignedAt != null ? d.assignedAt : null
       };
       this.schedule(to, this.t + 0.1);
     } else if (m.kind === 'objective') {
@@ -1847,6 +1856,7 @@
     for (var i = 0; i < this.n; i++) {
       this.f.thinkAt[i] = Infinity;
       this.orders[i] = null;
+      this.f.assignedAt[i] = 0;
       this.tasks[i] = null;
       this.goalResults[i] = null;
       this.smokePending[i] = null;
@@ -1886,6 +1896,7 @@
     this.playerRoll = null;
     this.playerEvenCrawl = false;
     this.plans = [];
+    this.ledgers = undefined; // the generals' axis ledgers (axisLedger): of the old clock too
     this.rushWait = null;
     this.trail = null;
     // panic: his pinned trail and his spell's spot are of the old clock (a future-dated trail reads unpinned).
