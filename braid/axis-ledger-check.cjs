@@ -15,6 +15,11 @@
  *                with staying on that axis named as the alternative
  *   transit      with trucks (meeting 3, trucks=2): after each force think, a squad whose last report has men on a
  *                truck has an empty window, and such reports exist
+ *   reopen       (synthetic, Sol 8069779380 (a)) a consolidation on the ledger's own culmination, past AXIS_HOLD and
+ *                AXIS_DWELL, holds while the balance is unchanged, ends on the sitrep that changes it (the trace names
+ *                that report), and the record does not culminate again when the balance flickers back; one entered
+ *                on a squad report alone does not end on the reopen rule; G1 alone on village 7 (5v5, 800 s) does
+ *                not churn (Ergo's #1151 regression)
  *   evidence     a sitrep that does not say when it was sent never enters the ledger
  *   beliefs      the force tactics reads only beliefs and its own unit list (the principles census's static scan)
  *   repeat       a second run with the flag on sends the same decisions
@@ -272,6 +277,139 @@ test('a sitrep that does not say when it was sent never enters the ledger', func
   assert.ok(
     after <= before,
     'the ledger took a report with no source time (' + before + ' -> ' + after + ')'
+  );
+});
+
+/* Synthetic (Sol 8069779380, (a)): the general of meeting 3 consolidating at the main objective on the ledger's
+   own culmination there, its record 200 s old (past AXIS_HOLD) and the consolidation 100 s old (past AXIS_DWELL).
+   One squad's sitreps, as sent, move the balance; each is weighed by the force's next think. */
+function consolidating(culminated) {
+  const b = createBattle({
+    scenario: 'meeting',
+    seed: 3,
+    squads: 5,
+    enemySquads: 5,
+    duration: 60,
+    axisLedger: true
+  });
+  while (!b.ended && b.time < 20) b.step();
+  const rt = b.rt,
+    f = forces(rt)[0],
+    P = rt.plans[f],
+    B = rt.objectives.get(P.main),
+    sq = P.effort[0],
+    traces = [],
+    trace = rt.trace;
+  rt.trace = function () {
+    const r = trace.apply(this, arguments);
+    if (r.kind === 'force' && r.id === rt.ext[f] && r.action !== 'idle') traces.push(r.action + ': ' + r.why);
+    return r;
+  };
+  if (culminated)
+    rt.ledgers[f].culm[B.id] = {
+      t: rt.t - 200,
+      cost: 2,
+      ground: 0,
+      contact: 1,
+      men: 2,
+      threat: 1,
+      power: 1e9
+    };
+  P.holdAt = Object.create(null);
+  for (const j of P.effort) P.holdAt[j] = { x: rt.reports[f][rt.ext[j]].x, z: rt.reports[f][rt.ext[j]].z };
+  Object.assign(P, {
+    steps: [],
+    step: 0,
+    effort: [],
+    consolidate: B.id,
+    consolidatedAt: rt.t - 100,
+    consolidatedCulminated: culminated,
+    committedAt: rt.t - 100
+  });
+  // A sitrep from 60 m outside B (within his eyes on it), the enemy at B seen (conf 0.9) or not.
+  const report = seen => {
+    rt.t += 1;
+    rt.deliver({
+      at: rt.t,
+      seq: 0,
+      from: sq,
+      to: f,
+      kind: 'sitrep',
+      data: {
+        x: B.x + B.r + 60,
+        z: B.z,
+        strength: 1,
+        stress: 0,
+        contact: seen ? { x: B.x, z: B.z, conf: 0.9 } : null,
+        objective: B.id,
+        status: 'hold',
+        culminated: null,
+        sentAt: rt.t,
+        order: null,
+        assignedAt: rt.f.assignedAt[sq],
+        posture: 'defend',
+        transit: 0
+      }
+    });
+    traces.length = 0;
+    rt.think(f);
+    return rt.plans[f];
+  };
+  return { b, rt, f, B, sq, traces, report };
+}
+
+test('a consolidation ends when its axis reopens, on the report that reopened it; the clock alone never ends it', function () {
+  const s = consolidating(true);
+  // The enemy still met there (0.9, the record's 1.0 less RESUME_THREAT is 0.5): past both clocks, it holds.
+  let P = s.report(true);
+  assert.equal(P.consolidate, s.B.id, 'a consolidation ended with the balance unchanged: ' + s.traces);
+  assert.ok(!s.traces.some(t => /reopens/.test(t)), s.traces.join('; '));
+  // The same squad reports no enemy there: the axis reopens, the plans are weighed, the report is named.
+  P = s.report(false);
+  assert.equal(P.consolidate, null, 'still consolidating: ' + s.traces.join('; '));
+  assert.ok(
+    s.traces.includes(
+      'axis: consolidation at ' +
+        s.B.id +
+        ' reopens: the enemy met there 0.00 (was 1.00): ' +
+        s.rt.ext[s.sq] +
+        ' report 0 s old, ' +
+        (s.B.r + 60) +
+        ' m from it, no contact'
+    ),
+    s.traces.join('; ')
+  );
+  assert.ok(s.traces.includes('plan: the balance at ' + s.B.id + ' changed -> ' + P.id), s.traces.join('; '));
+  // The balance flickers back: the record that reopened does not culminate again (Ergo #1151).
+  P = s.report(true);
+  const ax = (s.b.tactics.brief(s.rt, s.f).axes || {})[s.B.id];
+  assert.ok(!(ax && ax.culminated), 'the reopened record culminated again: ' + JSON.stringify(ax));
+  assert.equal(P.consolidate, null, s.traces.join('; '));
+});
+
+test('a consolidation entered on a squad report alone, with no ledger record, does not end on the reopen rule', function () {
+  const s = consolidating(false);
+  const P = s.report(false);
+  assert.equal(P.consolidate, s.B.id, s.traces.join('; '));
+  assert.ok(!s.traces.some(t => /reopens/.test(t)), s.traces.join('; '));
+});
+
+test('a reopened axis does not churn a consolidation: G1 alone, village 7 (5v5), 800 s', function () {
+  // Ergo's #1151 regression for G2, here for G1, whose path the reopen is in (Sol 8069779380, (a)).
+  const w = watched({ scenario: 'village', seed: 7, squads: 5, enemySquads: 5 }, 800);
+  const starts = [],
+    spans = [];
+  for (const r of w.traces) {
+    if (r.action !== 'axis') continue;
+    if (/^consolidate at \w+/.test(r.why)) starts.push(r.t);
+    else if (/^consolidation at \w+ reopens: /.test(r.why) && starts.length)
+      spans.push(r.t - starts[starts.length - 1]);
+  }
+  assert.ok(starts.length >= 2 && starts.length <= 3, starts.length + ' consolidations in 800 s: ' + starts);
+  assert.ok(spans.length >= 2, spans.length + ' reopened');
+  assert.ok(
+    spans.every(d => d >= 59),
+    'a consolidation reopened inside AXIS_DWELL: ' + spans.map(d => d.toFixed(1))
   );
 });
 
