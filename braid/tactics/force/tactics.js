@@ -12,6 +12,25 @@
   var orderDir = Core.orderDir;
   var sendOrder = Core.sendOrder;
 
+  /* ---- evidence (G0, #905 8056982906): a report's own time and assignment, and whether it is fresh ----
+     Read-only, and from the report and the clock alone. A sitrep's age runs from its source time, when
+     its squad sent it, not from when it arrived; a report without a source time is of unknown age and
+     never fresh. Its assignment is the objective the squad was carrying out when it sent it and when that
+     was issued (the epoch), so a report that arrives after a new order is credited to the old one. Fresh:
+     no older than EVIDENCE_AGE s, or EVIDENCE_HOT s for exploit, current-axis gain and collapse/plug.
+     Nothing on the legacy path calls these; the generals' slices consume them. */
+  var EVIDENCE_AGE = 30,
+    EVIDENCE_HOT = 15;
+  function reportAge(rt, r) {
+    return r && r.src != null ? rt.t - r.src : Infinity;
+  }
+  function reportAssignment(r) {
+    return r && r.src != null ? { objective: r.order, epoch: r.assignedAt } : null;
+  }
+  function fresh(rt, r, hot) {
+    return reportAge(rt, r) <= (hot ? EVIDENCE_HOT : EVIDENCE_AGE);
+  }
+
   /* ---- force table: allocation, not a global plan ---- */
 
   function chooseObjective(rt, force, squad, current, assigned) {
@@ -692,6 +711,13 @@
   return {
     table: force,
     prepare: prepare,
-    brief: brief
+    brief: brief,
+    evidence: {
+      age: reportAge,
+      assignment: reportAssignment,
+      fresh: fresh,
+      AGE: EVIDENCE_AGE,
+      HOT: EVIDENCE_HOT
+    }
   };
 });

@@ -740,7 +740,11 @@
           contact: c.threat ? { x: c.threat.x, z: c.threat.z, conf: c.threat.conf } : null,
           objective: nearest,
           status: rt.actionName[c.i],
-          culminated: rt.culminated[c.i] || null
+          culminated: rt.culminated[c.i] || null,
+          // Its own time and assignment, so the general credits the report to what it was doing then.
+          sentAt: c.t,
+          order: rt.orders[c.i] ? rt.orders[c.i].objectiveId || null : null,
+          assignedAt: rt.orders[c.i] ? f.assignedAt[c.i] : null
         },
         'radio'
       );
