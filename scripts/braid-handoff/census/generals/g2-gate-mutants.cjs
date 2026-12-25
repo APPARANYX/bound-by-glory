@@ -317,6 +317,127 @@ var MUTANTS = [
     's.t > m.t + m.until + 1e-6) return;',
     's.t > m.t + m.until + 100) return;'
   ],
+  // the fail-open guards of #1156 this line did not test yet (the arm roles of a result, the exit trace)
+  [
+    'guard',
+    'the arm roles are not checked in a result',
+    'if (def && def.requireArmRoles && complete)',
+    'if (false)',
+    'full'
+  ],
+  [
+    'pc',
+    'another force trace in the window is the exit evidence',
+    "if (String(e.why || '').indexOf(exitWhy) !== 0) return;",
+    ''
+  ],
+  [
+    'pc',
+    'the exit trace of another objective is the exit evidence',
+    "exitWhy = 'consolidation at ' + was + ' ends:'",
+    "exitWhy = 'consolidation at '"
+  ],
+  // the withdrawal procedure rows (Sol 8073001308 sections 1 and 3)
+  ['json', 'row 12 bounds: 90% -> 50%', '"legComply": 0.9', '"legComply": 0.5'],
+  ['json', 'row 12 bounds: 60% -> 20%', '"coverFrac": 0.6', '"coverFrac": 0.2'],
+  ['json', 'row 12 abort: 15 m -> 90 m', '"abortMove": 15', '"abortMove": 90'],
+  [
+    'gate',
+    'row 12 bounds not held',
+    'goodLegs.length >= P.legComply * legs.length - 1e-9 ? PASS : FAIL',
+    'PASS'
+  ],
+  ['gate', 'row 12 bounds: too few bounds pass', 'if (legs.length < P.minEpisodes)', 'if (legs.length < 1)'],
+  [
+    'gate',
+    'row 12 bounds: a bound that ended time up complies',
+    "l.how === 'spots' && (l.team === 'all'",
+    "(l.team === 'all'"
+  ],
+  [
+    'gate',
+    'row 12 bounds: the covering team is not judged',
+    "(l.team === 'all' || l.cover >= P.coverFrac - 1e-9) && l.end",
+    'l.end'
+  ],
+  ['gate', 'row 12 bounds: the moving team need not be at cover', '&& l.end >= P.coverFrac - 1e-9', ''],
+  ['gate', 'row 12 bounds: a lost team is judged', "(l.how === 'spots' || l.how === 'timeup') &&", ''],
+  ['gate', 'row 12 closing in the withdrawal passes', 'wp.closeMetres >= 0 ? PASS : FAIL', 'PASS'],
+  [
+    'gate',
+    'row 12 closing: too few withdrawals pass',
+    '!okNum(wp.closeN) || wp.closeN < P.minEpisodes',
+    '!okNum(wp.closeN)'
+  ],
+  ['gate', 'row 12 attack actions pass', 'wd.offenseSamples === 0 ? PASS : FAIL', 'PASS'],
+  ['gate', 'row 12 no withdrawal sampled is a pass', '!okNum(wd.actSamples) || wd.actSamples === 0', 'false'],
+  ['gate', 'row 12 an abort that crossed passes', 'crossed.length === 0 ? PASS : FAIL', 'PASS'],
+  [
+    'gate',
+    'row 12 no abort measured is a pass',
+    '!moves || !okNum(wd.aborts) || wd.aborts === 0 || moves.length === 0',
+    'false'
+  ],
+  [
+    'gate',
+    'a pool leaves out the withdrawals of the second cell',
+    'pull: list.reduce((a, x) => addObj(a, x && x.pull), {})',
+    'pull: addObj({}, list[0] && list[0].pull)'
+  ],
+  ['pc', 'a squad that traced no bound has an active withdrawal', 'if (!legs.length) return;', ''],
+  ['pc', 'a bound after the arrival counts', 'if (arrive != null) return;', ''],
+  ['pc', "another squad's bound counts", 'e.sq === m.sq && e.t >= m.t - 1e-6', 'e.t >= m.t - 1e-6'],
+  ['pc', 'a bound before the mission counts', 'e.t >= m.t - 1e-6 && e.t <= end + 1e-6', 'e.t <= end + 1e-6'],
+  ['pc', 'a bound after the expiry counts', 'e.t >= m.t - 1e-6 && e.t <= end + 1e-6', 'e.t >= m.t - 1e-6'],
+  ['pc', 'a defend-observe mission has a withdrawal', "if (m.kind !== 'pullBackObserve') return;", ''],
+  [
+    'pc',
+    'a bound that ran out of time ended at its spots',
+    "close(e.t, done[2] === 'at its spots' ? 'spots' : done[2] === 'time up' ? 'timeup' : 'lost');",
+    "close(e.t, 'spots');"
+  ],
+  [
+    'pc',
+    'the withdrawal runs to the expiry, not the arrival',
+    't1: arrive != null ? arrive : end,',
+    't1: end,'
+  ],
+  ['pc', 'the static comparison keeps the withdrawal', 'if (p && !moving) {', 'if (p) {'],
+  ['pc', 'investigate is not an attack in a withdrawal', 'clear: 1, investigate: 1 }', 'clear: 1 }'],
+  ['pc', 'advance is not an attack in a withdrawal', '{ advance: 1, bound: 1,', '{ bound: 1,'],
+  ['pc', 'the moving team covers itself', 'smp.px.teams[w.sq][1 - +lg.team]', 'smp.px.teams[w.sq][+lg.team]'],
+  [
+    'pc',
+    'the end of a bound is not given 10 s',
+    'trace.samples[q].t <= lg.t1 + 10 + 1e-6',
+    'trace.samples[q].t <= lg.t1 + 1e-6'
+  ],
+  [
+    'pc',
+    'the worst moving-team share is the end share',
+    'rec.end = rec.end == null ? v : Math.max(rec.end, v)',
+    'rec.end = rec.end == null ? v : Math.min(rec.end, v)'
+  ],
+  [
+    'pc',
+    'moving toward the contact is moving away',
+    'out.closeMetres +=\n        dist(cent(m1)[0], cent(m1)[1], c0[0], c0[1]) - dist(cent(m0)[0], cent(m0)[1], c0[0], c0[1]);',
+    'out.closeMetres +=\n        dist(cent(m0)[0], cent(m0)[1], c0[0], c0[1]) - dist(cent(m1)[0], cent(m1)[1], c0[0], c0[1]);'
+  ],
+  [
+    'pc',
+    'squad observe traces are not kept',
+    "if (rt.i.kind[i] === 1 && action === 'observe')",
+    'if (false)',
+    'full'
+  ],
+  [
+    'pc',
+    'the teams of a squad are not sampled',
+    'smp.px = { f: f, truth: truth, posture: posture, teams: teams };',
+    'smp.px = { f: f, truth: truth, posture: posture };',
+    'full'
+  ],
   // the validation set of three blocks (Sol 8073001308)
   ['guard', 'a block is run alone', 'if (def.blockOf)\n    refuse(', 'if (false)\n    refuse('],
   ['guard', 'a spent block is run', 'if (bd.spent) refuse(', 'if (false) refuse('],
