@@ -269,12 +269,16 @@
     ROUTE_CLEAR_M = 50, // m beyond a culminated objective's radius: a straight way this near it passes it
     HOLD_R = 25, // m: the area of a squad holding its ground
     RESUME_THREAT = 0.5, // the enemy met at a culminated axis down this much since (to none, if less), to reopen it
-    RESUME_POWER = 1.25; // or the reported power of his force up this much (x)
+    RESUME_POWER = 1.25, // or the reported power of his force up this much (x)
+    HIST_S = 70, // s of each squad's reports the ledger keeps, whatever it was doing
+    WINDOW_LAG = 3, // s after a 30 s window ends before its reports are in
+    WINDOW_EDGE = 5; // s before a 30 s window ends: too late to judge it whole
   function ledgerOf(rt, force) {
     if (!rt.ledgers) rt.ledgers = [];
     if (!rt.ledgers[force])
       rt.ledgers[force] = {
         sq: Object.create(null),
+        hist: Object.create(null), // squad -> its reports of the last HIST_S s, whatever it was doing (for windows)
         culm: Object.create(null),
         last: Object.create(null),
         brokeAt: -1e9
@@ -402,6 +406,20 @@
         // The assignment the squad was carrying out when it sent the report; none without a source time.
         a = reportAssignment(r);
       if (!a) continue;
+      var hist = L.hist[key] || (L.hist[key] = []),
+        hp = hist.length ? hist[hist.length - 1] : null;
+      if (!hp || hp.t < r.src) {
+        hist.push({
+          t: r.src,
+          men: (r.strength || 0) * (rt.children[j] ? rt.children[j].length : 0),
+          x: r.x,
+          z: r.z,
+          contact: !!r.contact,
+          obj: a.objective,
+          posture: r.posture
+        });
+        while (hist.length && rt.t - hist[0].t > HIST_S) hist.shift();
+      }
       var list = L.sq[key] || (L.sq[key] = []),
         prev = list.length ? list[list.length - 1] : null;
       if (prev && prev.t >= r.src) continue;
@@ -1378,6 +1396,10 @@
        its squads in contact on fresh reports, and not 15 m gained over the ledger's window): concentrate
        first. One under way is ended only by the rules above. */
     if (starting && effortInContact(rt, force, P) && !(st && st.ground >= 15)) return false;
+    /* Nor in the last WINDOW_EDGE s of a window aligned to 0, 30, 60 s or the first WINDOW_LAG s after one:
+       the window that judges a mission opened then has not ended, or its last reports are not in. */
+    var into = rt.t - Math.floor(rt.t / 30) * 30;
+    if (starting && (into < WINDOW_LAG || into > 30 - WINDOW_EDGE)) return false;
     return effortPower(rt, force, P).share >= EFFORT_SHARE - 1e-9;
   }
   function effortInContact(rt, force, P) {
@@ -1408,18 +1430,21 @@
       gain = 0,
       n = 0,
       contact = false;
-    for (var k = 0; k < P.effort.length; k++) {
-      var list = L.sq[rt.ext[P.effort[k]]];
-      if (!list || !list.length) continue;
-      var first = null,
+    // The squads assaulting the focus when the window began, judged at both ends wherever they went (the census's).
+    for (var key in L.hist) {
+      var h = L.hist[key],
+        first = null,
         last = null;
-      for (var q = 0; q < list.length; q++) {
-        var e = list[q];
-        if (e.obj !== P.focus || e.t < t0 - 2.5 || e.t > t1 + 2.5) continue;
-        if (!first) first = e;
+      for (var q = 0; q < h.length; q++) {
+        var e = h[q];
+        if (e.t < t0 - 2.5 || e.t > t1 + 2.5) continue;
+        if (!first) {
+          if (e.obj !== P.focus || e.posture !== 'assault' || e.t > t0 + 5) break;
+          first = e;
+        }
         last = e;
       }
-      if (!first || last.t - first.t < 20 || first.epoch !== last.epoch) continue;
+      if (!first || last.t - first.t < 20) continue;
       n++;
       lost += Math.max(0, first.men - last.men);
       gain += dist(first.x, first.z, o.x, o.z) - dist(last.x, last.z, o.x, o.z);
