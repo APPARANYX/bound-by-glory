@@ -239,22 +239,22 @@
      starts a new one. An axis is judged on its squads with nearly a full window there, on reports no
      older than EVIDENCE_HOT s. Cost without progress marks it culminated for AXIS_HOLD s: under 15 m
      gained and 1.5 men lost or more, or under 5 m while in contact three reports in four; within
-     AXIS_NEAR m of the objective and still gaining it never is.
+     AXIS_NEAR m of the objective and still gaining it never is. After AXIS_HOLD s it stays culminated
+     until the balance there changes in his favour (axisCulminated): time alone does not reopen it.
      A culminated axis is no option, and it justifies no destination. When the main effort's axis
      culminates the general consolidates: the main effort holds the ground it last reported. He attacks
-     again only when an attack is legal and beats consolidating by PLAN_MARGIN: its first objective
-     fresh (a squad of his reported from within EYES_M of it, or a contact at it, in the last
-     EVIDENCE_AGE s), reachable (within REACH_M of the squads he would move, with no other culminated
-     axis across the straight way; G3 brings routes), decisive (a first step of one of his plans, which
-     all lead to the main objective) and not culminated, so the axis consolidated on is one again only
-     once its culmination is over and the evidence favours it; the clock alone never resumes an attack.
-     One main effort: attacking, it has EFFORT_SHARE of the squads and of the reported power he can move,
-     and no squad is fed into an axis the ledger has stuck. A squad beside it may seize another objective
-     as a named support mission (traced, with the main effort's share of the power); when its axis
-     culminates it consolidates too, holding its ground AXIS_DWELL s at least, and goes on only to what
-     is held or to a legal destination other than the axis it came off. The reserve goes in only to
-     exploit a gain or plug a collapse, on reports no older than EVIDENCE_HOT s. Orders stay objective,
-     area and posture: the squads choose route, cover and fire. */
+     again only when an attack is legal and beats consolidating by PLAN_MARGIN: its first objective not
+     culminated, fresh (a squad of his reported from within EYES_M of it, or a contact at it, in the
+     last EVIDENCE_AGE s), reachable (within REACH_M of the squads he would move, with no other
+     culminated axis across the straight way; G3 brings routes), with those squads out of contact when
+     it is a new objective, and decisive (a first step of one of his plans, which all lead to the main
+     objective).
+     One main effort: attacking, every fit squad he can move but the reserve and the garrisons, and none
+     fed into an axis the ledger has stuck. No squad outside it assaults anything (no unnamed secondary
+     assault, Sol 8061506899): it defends what is held, or holds its ground; while nothing held is
+     threatened the main effort presses on rather than hold. The reserve goes in only to exploit a gain
+     or plug a collapse, on reports no older than EVIDENCE_HOT s. Orders stay objective, area and
+     posture: the squads choose route, cover and fire. */
   var AXIS_WINDOW = 60, // s of sitreps an axis is judged on (Ivan 8051265551)
     AXIS_FULL = 50, // s of them a squad needs on an axis to be judged there
     AXIS_HOLD = 150, // s a culminated axis is no option
@@ -1225,24 +1225,6 @@
       return null;
     }
     return o;
-  }
-  /* The main effort's share of the reported combat power of the squads the general can move (not the
-     reserve held, not a garrison): each squad its last sitrep's strength x its size, or its size before one. */
-  function effortPower(rt, force, P) {
-    var reps = rt.reports[force] || {},
-      kids = livingChildren(rt, force),
-      all = 0,
-      mine = 0;
-    for (var k = 0; k < kids.length; k++) {
-      var j = kids[k];
-      if ((j === P.reserve && !P.reserveOut) || P.garrison[j] != null) continue;
-      var r = reps[rt.ext[j]],
-        size = rt.children[j] ? rt.children[j].length : 0,
-        p = (r && r.strength != null ? r.strength : 1) * size;
-      all += p;
-      if (P.effort.indexOf(j) >= 0) mine += p;
-    }
-    return { all: all, effort: mine, share: all > 0 ? mine / all : 0 };
   }
   /* The pre-mission brief: the plan as the general holds it, from his
      beliefs only. Null with intention off. */
