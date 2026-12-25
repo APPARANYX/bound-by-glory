@@ -27,8 +27,16 @@ const jobs = [];
 for (const on of [false, true])
   for (const respawn of [false, true])
     for (const [name, opts] of HELD) jobs.push({ on, respawn, name, opts });
-const nproc = +arg('jobs', 6),
-  results = new Array(jobs.length);
+const nproc = +arg('jobs', 6);
+if (!(nproc > 0)) {
+  console.error('--jobs must be a positive number');
+  process.exit(2);
+}
+if (!jobs.length) {
+  console.error('no battles selected');
+  process.exit(2);
+}
+const results = new Array(jobs.length);
 let next = 0,
   running = 0,
   done = 0;
