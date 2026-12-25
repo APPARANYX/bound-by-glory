@@ -8,6 +8,9 @@ local s = require "state"
 local perf = require "perf"
 local M = {}
 
+-- A hidden sprite can keep an evicted atlas and texture registered after resource.release.
+-- Give each load a new path for both resources, as ground.lua does for tiles.
+local generation = 0
 local sheets, cache, bytes, budget, frame_no = nil, {}, 0, 0, 0
 local pool, flashes, used_flash = {}, {}, 0
 local root, factory_url, flash_url
@@ -58,7 +61,8 @@ function M.sheet(id)
     local t0, p0 = socket.gettime(), perf.now()
     local e = sheets[id]
     local img = image.load_buffer(sys.load_resource(e.png), {premultiply_alpha = true, flip_vertically = true})
-    local path = "/braid/sheet" .. id
+    generation = generation + 1
+    local path = "/braid/sheet" .. id .. "_" .. generation
     local tex = resource.create_texture(path .. ".texturec", {
         type = graphics.TEXTURE_TYPE_2D, width = img.width, height = img.height,
         format = graphics.TEXTURE_FORMAT_RGBA}, img.buffer)
