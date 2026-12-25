@@ -17,13 +17,14 @@ function score(flags, p, weights = mobile) {
   const {now, squads, axes, plans, focus, since, epochs} = p;
   const fresh = (r, limit = 30) => r && id(r.source) && r.side === p.side &&
     amount(r.observedAt) && amount(r.receivedAt) && r.observedAt <= r.receivedAt && r.receivedAt <= now &&
-    now - r.observedAt <= limit && Number.isInteger(r.epoch) && r.epoch === epochs[r.key];
+    now - r.observedAt <= limit && Number.isInteger(r.epoch) && r.epoch >= 0 && r.epoch === epochs[r.key];
   const unique = xs => new Set(xs.map(x => x.key)).size === xs.length;
   if (!amount(now) || !amount(since) || since > now || !id(p.side) ||
-      !unique(squads) || !unique(axes) || !unique(plans) || !squads.length ||
+      !id(focus) || !epochs || !unique([...squads,...axes,...plans]) || !squads.length ||
       !weights.every(amount) || weights.length !== 8 || !weights.some(Boolean) ||
       !squads.every(s => id(s.key) && fresh(s) && amount(s.size) && unit(s.strength) &&
         ['line','reserve','garrison'].includes(s.role) && typeof s.movable === 'boolean' &&
+        id(s.axis) && effects.includes(s.effect) && typeof s.healthyMain === 'boolean' &&
         typeof s.protected === 'boolean' && typeof s.distress === 'boolean'))
     return {choice:null, reason:'incomplete picture'};
   const eligible = sum(squads.filter(free), power);
@@ -50,6 +51,7 @@ function score(flags, p, weights = mobile) {
     const exploit = hot && x.key === focus && amount(x.ground) && x.ground >= 20 && amount(x.cost) &&
       x.cost < 1 && unit(x.contactShare) && x.contactShare >= .5;
     const plug = hot && (x.lost === true || (x.held === true && amount(x.threat) && x.threat >= 1));
+    if ((move || attack || back || reinforce || help) && !fresh(c,15)) return veto('stale forecast');
     if (distress.length && !protect) return veto('protect first');
     if (protect && !(distress.length || (k === 'observe' && x.eyesDuty === true)))
       return veto('no protected duty');
@@ -77,6 +79,8 @@ function score(flags, p, weights = mobile) {
       if (!a || !effects.includes(a.effect) || !id(a.axis)) return veto('assignment');
       const changed = a.axis !== s.axis || a.effect !== s.effect;
       const released = s.role === 'reserve' && a.effect !== 'reserve';
+      if ((released || a.effect === 'relieve') &&
+          (!s.movable || s.contact !== false || !fresh(s,15) || power(s) <= 0)) return veto('unavailable helper');
       if (k === 'hold' && changed) return veto('changed incumbent');
       if (a.effect === 'reserve' && (s.role !== 'reserve' || changed)) return veto('reserve task');
       if (changed && a.axis !== s.axis && !(move || reinforce || help || back)) return veto('unplanned movement');
@@ -85,7 +89,7 @@ function score(flags, p, weights = mobile) {
       if (a.effect === 'support' && (!attack || !id(a.name) || a.focus !== x.key ||
           a.axis !== x.key || x.stalled !== false)) return veto('support');
       if ((changed && (s.protected || s.role === 'garrison' ||
-          (s.healthyMain && !s.distress && !attacking(a)))) ||
+          (s.healthyMain && !s.distress && (help || reinforce) && !attacking(a)))) ||
           (a.axis !== s.axis && !s.distress &&
             (!s.movable || s.contact !== false || !fresh(s,15) || a.axis !== x.key)))
         return veto('unreleased');
@@ -129,7 +133,8 @@ function score(flags, p, weights = mobile) {
     }
     const gain = Math.max(0,c.value*c.chance-c.ceded);
     const perMan = gain/Math.max(1,committed);
-    const age = now-Math.min(x.observedAt,c.observedAt,...squads.map(s=>s.observedAt));
+    const age = now-Math.min(x.observedAt,c.observedAt,travel ? x.terrain.observedAt : now,
+      ...squads.map(s=>s.observedAt));
     const uncertainty = Math.max(c.uncertainty,age/30,attack ? (now-x.contactAt)/15 : 0);
     const terms = [gain,Math.min(1,perMan*eligible),1-c.loss/4,1-c.seconds/150,
       access,attack ? x.weakness : 0,cover,reserve ? 1-used/reserve : .5];
@@ -145,10 +150,12 @@ function score(flags, p, weights = mobile) {
   const best = k => ranked.find(r=>r.course===k);
   const stay = best('hold'), stop = best('consolidate'), watch = best('observe');
   const baseline = distress.length ? watch : stay || stop;
+  if (!distress.length && !plans.some(c=>c.course==='hold'))
+    return {choice:null,reason:'missing incumbent',rows};
   if (!baseline || (!distress.length && !stop)) return {choice:null,reason:'missing comparator',rows};
   const floor = Math.max(baseline.raw,stop?.raw ?? -Infinity);
   const winner = ranked[0].raw >= floor+.15 ? ranked[0] :
     stop && stop.raw >= baseline.raw+.15 ? stop : baseline;
-  return {choice:winner.key, floor, runner:ranked.find(r=>r!==winner)?.key, rows};
+  return {choice:winner.key, floor, margin:winner.raw-floor, runner:ranked.find(r=>r!==winner)?.key, rows};
 }
 module.exports = {score};
