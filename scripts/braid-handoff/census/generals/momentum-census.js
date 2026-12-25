@@ -102,6 +102,7 @@ function record(opts, seconds, hook, ext) {
             side: br.side === 'us' ? 0 : 1,
             focus: br.focus,
             main: br.main,
+            consolidate: br.consolidate || null,
             rev: br.rev,
             orders: br.orders.map(function (o) {
               return [o.squad, o.role, o.objective, o.posture];

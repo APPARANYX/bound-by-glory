@@ -573,6 +573,7 @@ function trace(spec) {
         side: side,
         focus: spec.focus ? spec.focus(t, side) : 'B',
         main: 'B',
+        consolidate: spec.consolidate ? spec.consolidate(t, side) : null,
         rev: 0,
         orders: side === 0 ? spec.orders(t) : []
       })),
@@ -735,6 +736,7 @@ function mission(o) {
       wins: [],
       s0role: 'main effort',
       focus: null,
+      consolidate: null,
       owners: null,
       marks: []
     },
@@ -748,6 +750,7 @@ function mission(o) {
       ),
     reps: () => ({ 'us-s0': rep(2, 1), 'us-s1': rep(2, o.s1) }),
     focus: o.focus || undefined,
+    consolidate: o.consolidate || undefined,
     owners: o.owners || undefined,
     events: (o.why ? [{ t: o.at, side: 0, action: 'plan', why: o.why, ages: {} }] : []).concat(
       o.marks.map(t => ({
@@ -772,6 +775,32 @@ test('a legal named support mission is not an unnamed assault, and is counted in
   assert.equal(bare.c.unnamedSecondary, 10, "the same assault with no trace is unnamed (today's supporting)");
   assert.equal(bare.c.supportMissions, 0);
 });
+test('a support mission starts when its order is in the event sample itself', function () {
+  var r = mission({ at: 15, s1From: 15 });
+  assert.equal(r.c.supportLegal, 1);
+  assert.equal(r.c.supportSamples, 10, '15, 20, ... 60 s');
+});
+
+test('a changed main-effort focus ends the old mission; the new one is judged on its own', function () {
+  var tr = trace({
+    T: 60,
+    orders: t =>
+      [['us-s0', 'main effort', t < 40 ? 'B' : 'C', 'assault']].concat(
+        t >= 15 ? [['us-s1', 'supporting', 'A', 'assault']] : []
+      ),
+    reps: t => ({ 'us-s0': rep(2, t < 40 ? 1 : 0.2), 'us-s1': rep(2, 0.25) }),
+    focus: t => (t < 40 ? 'B' : 'C'),
+    events: [
+      { t: 12, side: 0, action: 'support', why: SUP('us-s1', 'A', 'B', 80), ages: {} },
+      { t: 40, side: 0, action: 'support', why: SUP('us-s1', 'A', 'C', 17), ages: {} }
+    ]
+  });
+  var c = P.concentration(tr, []);
+  assert.equal(c.supportIllegal.share, 1, 'the new mission starts below 60%');
+  assert.equal(c.supportSamples, 5, 'only 15-35 s belonged to the legal old mission');
+  assert.equal(c.unnamedSecondary, 5, 'the samples from 40 s are not the old mission either');
+});
+
 test('a support mission is illegal, and its assault unnamed, for each reason', function () {
   var bad = (o, reason) => {
     var r = mission(o);
@@ -834,6 +863,14 @@ test('the force holding what it has taken allows a mission when the main effort 
   var culm = mission({ s0role: 'supporting', owners: owners, marks: [0] });
   assert.equal(culm.c.supportIllegal.culminated, 1);
 });
+test('a consolidation with a focus still ends a support mission', function () {
+  var r = mission({ focus: () => 'B', consolidate: t => (t >= 40 ? 'B' : null) });
+  assert.equal(r.c.supportIllegal.consolidating, 1);
+  assert.equal(r.c.supportLegal, 0);
+  assert.equal(r.c.supportSamples, 5, '15-35 s were legal');
+  assert.ok(r.c.unnamedSecondary > 0);
+});
+
 test('a mission ends when the squad leaves its objective; a consolidation or culminated axis later ends its legality', function () {
   var ended = mission({ s1To: 35 });
   assert.equal(ended.c.supportSamples, 4, '15, 20, 25, 30 s');
