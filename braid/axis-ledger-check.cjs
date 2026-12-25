@@ -21,6 +21,9 @@
  *                on a squad report alone does not end on the reopen rule; G1 alone on village 7 (5v5, 800 s) does
  *                not churn (Ergo's #1151 regression)
  *   evidence     a sitrep that does not say when it was sent never enters the ledger
+ *   manpower     the ledger counts the men reported (strength x the size the sitrep gave, or a squad's establishment
+ *                of 8 when it gives none): a man moved to another squad, a casualty or a strength field changed
+ *                unreported changes nothing (#905 8075051630)
  *   beliefs      the force tactics reads only beliefs and its own unit list (the principles census's static scan)
  *   repeat       a second run with the flag on sends the same decisions
  *   node braid/axis-ledger-check.cjs
@@ -145,7 +148,7 @@ test('flag off: no G1 field in a stored sitrep, and no ledger', function () {
   for (const f of forces(b.rt))
     for (const r of Object.values(b.rt.reports[f] || {})) {
       reports++;
-      assert.ok(!('posture' in r) && !('transit' in r), 'a G1 field with the flag off');
+      assert.ok(!('posture' in r) && !('transit' in r) && !('size' in r), 'a G1 field with the flag off');
     }
   assert.ok(reports >= 8, reports + ' reports');
   assert.equal(b.rt.ledgers, undefined, 'no ledger with the flag off');
@@ -411,6 +414,51 @@ test('a reopened axis does not churn a consolidation: G1 alone, village 7 (5v5),
     spans.every(d => d >= 59),
     'a consolidation reopened inside AXIS_DWELL: ' + spans.map(d => d.toFixed(1))
   );
+});
+
+/* The men the ledger counts are the men reported (#905 8075051630, Astra's paired test): the same sitreps give the
+   same ledger, power and main-effort share whatever the runtime does unreported meanwhile (a man moved to another
+   squad, a casualty, a squad's own strength field); a sitrep's size is its denominator, and none is a squad's
+   establishment. */
+test('the ledger counts the men reported, not the men the runtime holds: a silent transfer changes nothing', function () {
+  const book = (change, size) => {
+    const b = createBattle({ scenario: 'meeting', seed: 7, axisLedger: true, duration: 30 });
+    const rt = b.rt,
+      hq = rt.ext.indexOf('us-hq'),
+      [a, c] = rt.children[hq];
+    rt.t = 12;
+    for (const j of rt.children[hq])
+      rt.deliver({
+        from: j,
+        to: hq,
+        kind: 'sitrep',
+        data: Object.assign(
+          {
+            sentAt: 10,
+            assignedAt: 1,
+            order: 'B',
+            posture: 'assault',
+            strength: 0.75,
+            stress: 0.1,
+            x: 100 + j,
+            z: 80
+          },
+          size ? { size: size } : {}
+        )
+      });
+    const man = rt.children[a][0];
+    if (change === 'transfer') rt.reparent(man, c);
+    if (change === 'casualty') rt.i.alive[man] = 0;
+    if (change === 'strength') rt.f.strength[a] = 0.05;
+    rt.think(hq);
+    const L = rt.ledgers[hq];
+    return JSON.stringify({ hist: L.hist, sq: L.sq, men: L.hist[rt.ext[a]].map(h => h.men) });
+  };
+  const base = book('');
+  for (const change of ['transfer', 'casualty', 'strength']) assert.equal(book(change), base, change);
+  assert.deepEqual(JSON.parse(base).men, [0.75 * 8], 'no size given: a squad establishment of 8');
+  assert.deepEqual(JSON.parse(book('', 6)).men, [0.75 * 6], 'the size the sitrep gave');
+  assert.equal(book('transfer', 6), book('', 6), 'with its size, a transfer since changes nothing');
 });
 
 test('the force tactics reads only beliefs and its own unit list', function () {

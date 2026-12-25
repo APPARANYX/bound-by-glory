@@ -756,12 +756,15 @@
         order: rt.orders[c.i] ? rt.orders[c.i].objectiveId || null : null,
         assignedAt: rt.orders[c.i] ? f.assignedAt[c.i] : null
       };
-      /* axisLedger (G1): the posture of the assignment it reports (an axis is an assault, not a defence), and
-         the share of its men on a truck (boarding or riding), so the general keeps transport out of his axis
-         windows. Only with the ledger on: off, the report is as it was. */
+      /* axisLedger (G1): the posture of the assignment it reports (an axis is an assault, not a defence), the
+         share of its men on a truck (boarding or riding), so the general keeps transport out of his axis
+         windows, and the size its strength is a share of (its men on the roll), so the men he counts are the
+         men it reported, not the men it has when he reads it (a man moved to another squad since, #905
+         8075051630). Only with the ledger on: off, the report is as it was. */
       if (rt.flags.axisLedger) {
         report.posture = rt.orders[c.i] ? rt.orders[c.i].posture || null : null;
         report.transit = transitShare(rt, c.i);
+        report.size = rt.children[c.i] ? rt.children[c.i].length : 0;
       }
       rt.send(c.i, p, 'sitrep', report, 'radio');
       f.sitrepAt[c.i] = c.t;

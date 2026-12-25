@@ -396,16 +396,20 @@
           : '')
     );
   }
-  // The reported combat power of the force's squads: each its last sitrep's strength x its size (its size before one).
+  /* The men the general believes a squad has: its last sitrep's strength x the size it gave with it (the sitrep's
+     own denominator, axisLedger), a squad's establishment (SQUAD_MEN) for a sitrep that gives none, and full
+     strength before its first. Never the men the runtime has it hold when he reads it: a man moved to another
+     squad since is known only when a report says so (#905 8075051630). */
+  var SQUAD_MEN = 8; // a squad's establishment (the world's perSquad by default), for a report that gives no size
+  function believedMen(r) {
+    return (r && r.strength != null ? r.strength : 1) * (r && r.size > 0 ? r.size : SQUAD_MEN);
+  }
+  // The reported combat power of the force's squads: the men each is believed to have (believedMen).
   function forcePower(rt, force) {
     var reps = rt.reports[force] || {},
       kids = livingChildren(rt, force),
       p = 0;
-    for (var k = 0; k < kids.length; k++) {
-      var r = reps[rt.ext[kids[k]]],
-        size = rt.children[kids[k]] ? rt.children[kids[k]].length : 0;
-      p += (r && r.strength != null ? r.strength : 1) * size;
-    }
+    for (var k = 0; k < kids.length; k++) p += believedMen(reps[rt.ext[kids[k]]]);
     return p;
   }
   // Culminated by the ledger, or by a squad's own estimate in the last 150 s.
@@ -478,7 +482,7 @@
       if (!hp || hp.t < r.src) {
         hist.push({
           t: r.src,
-          men: (r.strength || 0) * (rt.children[j] ? rt.children[j].length : 0),
+          men: believedMen(r),
           x: r.x,
           z: r.z,
           contact: !!r.contact,
@@ -502,7 +506,7 @@
       }
       list.push({
         t: r.src,
-        men: (r.strength || 0) * (rt.children[j] ? rt.children[j].length : 0),
+        men: believedMen(r),
         x: r.x,
         z: r.z,
         contact: !!r.contact,
@@ -2289,9 +2293,8 @@
     for (var k = 0; k < kids.length; k++) {
       var j = kids[k];
       if ((j === P.reserve && !P.reserveOut) || P.garrison[j] != null) continue;
-      // Its last report's strength, or full strength before its first: his own roster, not the enemy's.
-      var r = reps[rt.ext[j]],
-        p = (r && r.strength != null ? r.strength : 1) * (rt.children[j] ? rt.children[j].length : 0);
+      // The men he believes it has (its last report, or full strength before its first): his own roster, not the enemy's.
+      var p = believedMen(reps[rt.ext[j]]);
       all += p;
       if (P.effort.indexOf(j) >= 0) mine += p;
     }

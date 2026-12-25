@@ -1174,10 +1174,12 @@
         order: d.order !== undefined ? d.order : null,
         assignedAt: d.assignedAt != null ? d.assignedAt : null
       };
-      // axisLedger (G1): the posture of that assignment and the share of its men on a truck, when it says them.
+      /* axisLedger (G1): the posture of that assignment, the share of its men on a truck, and the size its
+         strength is a share of (#905 8075051630), when it says them. */
       var kept = this.reports[to][this.ext[m.from]];
       if (d.posture !== undefined) kept.posture = d.posture;
       if (d.transit !== undefined) kept.transit = d.transit;
+      if (d.size !== undefined) kept.size = d.size;
       this.schedule(to, this.t + 0.1);
     } else if (m.kind === 'objective') {
       if (I.kind[to] === KIND.SQUAD) {
