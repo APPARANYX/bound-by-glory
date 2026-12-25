@@ -1738,6 +1738,16 @@
                 kill(m, { side: tank.side, x: tank.x, z: tank.z, weapon: { model: 'tank-' + how } }, how);
               },
               mgRound: tankRound,
+              /* The troop trucks it may see (trucks.js; Ivan 2026-12-25: tanks go after trucks, after tanks; ?tankTrucks=0
+                 off), and a machine-gun round at one: struck at that chance. */
+              trucks: function () {
+                return trucks && opts.tankTrucks !== false ? trucks.trucks : null;
+              },
+              mgTruck: function (k, t, chance) {
+                if (!trucks || rng.next() >= chance) return false;
+                trucks.struck(t.id, true);
+                return true;
+              },
               mgSweep: tankSweep
             })
           : null;

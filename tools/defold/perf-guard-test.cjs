@@ -87,6 +87,7 @@ const DEFAULT_ON = [
   'tankGhosts',
   'tankScreen',
   'tankShake',
+  'tankTrucks',
   'tickEarly',
   'tileFallback', // #1114: cached tiles of another level stand in while the view's level is painted
   'tileRelease',

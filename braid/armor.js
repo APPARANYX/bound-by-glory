@@ -163,6 +163,7 @@
     SIGHT_SHUT = 95,
     SIGHT_TANK = 135, // the battle's own scale: a man sees a man at 112
     KNOWN_S = 8, // s a crew goes on from where it last saw someone
+    TRUCK_H = 1.9, // m: the height a crew must see of a troop truck (its tilt)
     MG = { range: 110, rate: 9, burst: 0.9, rest: 1.1, chance: 0.1 },
     CLOSE_FRIEND = 13, // m: no shell is put this near a friend (as a grenade)
     STAND_OFF = 32, // m from an objective's middle, where a tank stops and covers it
@@ -342,6 +343,8 @@
         shells: { he: 0, ap: 0, smoke: 0 },
         mgRounds: 0,
         mgHits: 0,
+        truckRounds: 0, // machine-gun rounds at troop trucks, and those that struck one
+        truckHits: 0,
         burstHits: 0,
         kills: { shell: 0, direct: 0, track: 0, mg: 0 },
         armorHits: 0,
@@ -646,6 +649,13 @@
         )
           knows(o.id, o.x, o.z, { tank: o });
       }
+      // A troop truck: as big as a tank to the eye, and as plain (world hook trucks; none when they are off).
+      for (const t of (w.trucks && w.trucks()) || []) {
+        if (t.side === k.side || t.wreck) continue;
+        const d = hypot(t.x - k.x, t.z - k.z);
+        if (d <= SIGHT_TANK * (up ? 1 : 0.8) && facing(k, t.x, t.z, d, up) && clear(k, t.x, t.z, TRUCK_H))
+          knows(t.id, t.x, t.z, { truck: t });
+      }
       for (const m of men) {
         if (m.side === k.side || m.downed) continue;
         const d = hypot(m.x - k.x, m.z - k.z);
@@ -655,7 +665,10 @@
           knows(m.id, m.x, m.z, { man: m });
       }
       for (const [key, e] of k.known)
-        if (time - e.t > KNOWN_S || (e.tank ? e.tank.wreck : !e.man.alive || (e.man.downed && e.t === time)))
+        if (
+          time - e.t > KNOWN_S ||
+          (e.tank ? e.tank.wreck : e.truck ? e.truck.wreck : !e.man.alive || (e.man.downed && e.t === time))
+        )
           k.known.delete(key);
     }
     // In the hatch he looks all round. Shut in, the crew sees where the turret and the hull point.
@@ -665,11 +678,13 @@
       return Math.abs(wrap(a - k.turret)) < 0.7 || Math.abs(wrap(a - k.heading)) < 0.35;
     }
 
-    /* What to shoot at and with. A tank first, with solid shot; men together, or behind something, with high
-       explosive unless a friend is too near; anyone else with the machine gun. */
+    /* What to shoot at and with. A tank first, with solid shot; then a troop truck it sees now (Ivan 2026-12-25: as
+       crews did), with the machine gun within its reach, else high explosive; men together, or behind something,
+       with high explosive unless a friend is too near; anyone else with the machine gun. */
     function choose(k, men) {
       let foe = null,
-        bestT = Infinity;
+        bestT = Infinity,
+        lorry = null;
       const seen = [];
       for (const e of k.known.values()) {
         const d = hypot(e.x - k.x, e.z - k.z),
@@ -679,8 +694,17 @@
             bestT = d;
             foe = { e, d, now, ammo: 'ap', h: 1.3 };
           }
+        } else if (e.truck) {
+          if (now && (!lorry || d < lorry.d)) lorry = { e, d, now };
         } else seen.push({ e, d, now });
       }
+      if (lorry)
+        lorry.ammo =
+          lorry.d > MG.range && k.rounds.he > 0 && k.spec.he && safe(k, lorry.e.x, lorry.e.z, men)
+            ? 'he'
+            : null;
+      k.mgTruck = !foe && lorry && lorry.d <= MG.range ? lorry.e.truck : null;
+      if (lorry) lorry.h = 0;
       seen.sort((p, q) => p.d - q.d || (p.e.key < q.e.key ? -1 : 1));
       let crowd = null,
         many = 1;
@@ -696,7 +720,7 @@
       const man = seen.find(p => p.now && p.d <= MG.range) || null;
       k.mgAt = man && man.e.man;
       const was = k.aimAt && k.aimAt.e.key;
-      k.aimAt = foe || crowd || seen.find(p => p.now) || seen[0] || null;
+      k.aimAt = foe || lorry || crowd || seen.find(p => p.now) || seen[0] || null;
       if (k.aimAt && !k.aimAt.ammo) k.aimAt.ammo = null; // turned toward, not worth a shell
       // Its smoke for the corners goes before anything but a tank.
       const lay = !foe && k.drill && k.drill.lay && k.drill.lay[0];
@@ -1784,10 +1808,12 @@
       const roof = k.crew.role === 'gun' && k.crew.exposed && !k.crew.down,
         free = roof && w.roofGun;
       // Nobody to see: along the far bank, while his own cross.
-      const sweep = k.mgAt ? null : raking(k),
-        m = k.mgAt || sweep;
+      // A truck before a man on foot (choose): its rounds go to the world's mgTruck.
+      const lorry = k.mgTruck && !k.mgTruck.wreck ? k.mgTruck : null,
+        sweep = k.mgAt || lorry ? null : raking(k),
+        m = lorry || k.mgAt || sweep;
       k.crew.firing = false;
-      if (!m || (!sweep && (!m.alive || m.downed))) {
+      if (!m || (!sweep && !lorry && (!m.alive || m.downed))) {
         k.burst = 0;
         return;
       }
@@ -1807,7 +1833,7 @@
         k.mgNext = time + MG.rest * rng.range(0.7, 1.4);
         return;
       }
-      if (!sweep && !clear(k, m.x, m.z, T.eye(m.x, m.z, m.stance))) return;
+      if (!sweep && !clear(k, m.x, m.z, lorry ? TRUCK_H : T.eye(m.x, m.z, m.stance))) return;
       for (const f of men) {
         if (f.side !== k.side || f.downed) continue;
         const q = (f.x - k.x) * Math.sin(a) + (f.z - k.z) * Math.cos(a),
@@ -1817,7 +1843,7 @@
       }
       k.crew.firing = true;
       k.due += MG.rate * dt;
-      while (k.due >= 1 && (sweep || (m.alive && !m.downed))) {
+      while (k.due >= 1 && (sweep || (lorry ? !lorry.wreck : m.alive && !m.downed))) {
         k.due--;
         stats.mgRounds++;
         k.mg++;
@@ -1830,7 +1856,10 @@
           p[0] += k.spec.reach * Math.sin(k.crew.aim);
           p[1] += k.spec.reach * Math.cos(k.crew.aim);
         }
-        if (sweep) {
+        if (lorry) {
+          stats.truckRounds++;
+          if (w.mgTruck(k, lorry, MG.chance * 4 * clamp(1.15 - d / 160, 0.35, 1))) stats.truckHits++;
+        } else if (sweep) {
           stats.hedges.raked++;
           w.mgSweep(k, m.x, m.z, p[0], p[1], k.mgNoise !== time);
         } else if (
@@ -2081,7 +2110,7 @@
       k.destroyedAt = time;
       k.throwSide = rng.next() < 0.5 ? -1 : 1;
       k.crew.exposed = k.crew.firing = false;
-      k.aimAt = k.mgAt = null;
+      k.aimAt = k.mgAt = k.mgTruck = null;
       stats.lost[w.sideName(k.side)]++;
       T.resettle(k.x, k.z, 5);
       grid.fill(0);
@@ -2272,7 +2301,15 @@
         if (w.hedges) hedges(k, men);
         if (w.angles) angle(k);
         // Between looks, what it aims at is where it was seen; a man or tank gone since is dropped.
-        if (k.aimAt && !k.aimAt.lay && (k.aimAt.e.tank ? k.aimAt.e.tank.wreck : !k.aimAt.e.man.alive))
+        if (
+          k.aimAt &&
+          !k.aimAt.lay &&
+          (k.aimAt.e.tank
+            ? k.aimAt.e.tank.wreck
+            : k.aimAt.e.truck
+              ? k.aimAt.e.truck.wreck
+              : !k.aimAt.e.man.alive)
+        )
           k.aimAt = null;
         drive(k, men, w.dt);
         crush(k, men);
@@ -2527,6 +2564,7 @@
             shut: {},
             aimAt: null,
             mgAt: null,
+            mgTruck: null,
             mgNext: 0,
             burst: 0,
             due: 0,

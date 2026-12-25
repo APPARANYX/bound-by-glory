@@ -10,6 +10,7 @@ writes a truck or a man aboard. Its rules are checked by `braid/trucks-check.cjs
 - `?trucks=0..4` a side, or the battle menu's TRUCKS. The Defold game has 2 a side unless asked otherwise; the Lab
   and every battle built without the option have none, and those battles are unchanged (hash-checked).
 - `?trucks=0` is the off flag: no truck is made, no action or hook does anything.
+- `?tankTrucks=0`: tanks no longer pick trucks as targets (a shell at men can still catch one).
 - `?truckTargets=0`: men no longer fire at a truck when they have nobody to aim at (riders are still shot at).
 
 ## Rules
@@ -26,6 +27,8 @@ writes a truck or a man aboard. Its rules are checked by `braid/trucks-check.cjs
 - Empty or not, an enemy truck a man sees (in front of him, or within 30 m) is his mark when he has nobody to aim
   at or beat: he fires at it, and each round into its box strikes it at 60% close in, down to 20% at 115 m. An
   empty truck shot at on its way to fetch a squad turns back.
+- Tanks go after trucks they see, after enemy tanks and before men: the machine gun within its 110 m reach, a
+  high-explosive shell farther off (one wrecks a truck). `?tankTrucks=0` leaves trucks to splash only.
 - A lost truck is replaced at its side's park 60 s later.
 - A truck stuck for 6 s finds another way; 30 s and it puts its men down where it is.
 - The played man: F / X at the tailboard of a waiting truck of his side gets him on; F / X or the stick and he

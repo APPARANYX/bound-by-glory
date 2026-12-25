@@ -203,4 +203,44 @@ function ticks(b, n) {
   assert.equal(off.rt.adapter.truckMark, undefined, '?truckTargets=0: no mark');
 }
 
+{
+  /* Tanks go after trucks (Ivan 2026-12-25, after enemy tanks; ?tankTrucks=0 off): one that sees a truck in reach of
+     its machine gun rakes it; one farther off gets a high-explosive shell, which wrecks it. */
+  const strike = (more, d) => {
+    const b = World.createBattle({
+      seed: 3,
+      trucks: 2,
+      destruction: true,
+      scenario: 'crossing',
+      armor: 1,
+      ...more
+    });
+    run(b, 0.5);
+    for (const o of b.armor.tanks) if (o.side === 0) o.wreck = true; // no tank of theirs to fight first
+    const [a, c] = b.trucks.trucks.filter(t => t.side === 0),
+      k = b.armor.tanks.find(o => o.side === 1),
+      mx = (a.x + c.x) / 2,
+      mz = (a.z + c.z) / 2;
+    for (let i = 0; i < 80; i++) {
+      k.x = mx;
+      k.z = mz + d;
+      if (i === 0) k.heading = k.turret = Math.atan2(mx - k.x, mz - k.z);
+      k.v = 0;
+      k.goal = null;
+      b.step();
+    }
+    return {
+      b,
+      hurt: [a, c].filter(t => t.hp < Trucks.TRUCK.HP).length,
+      lost: [a, c].filter(t => t.wreck).length
+    };
+  };
+  const far = strike({}, 130);
+  assert.ok(far.lost >= 1 && far.b.armor.stats.shells.he >= 1, 'a shell at a truck out of machine-gun reach');
+  const near = strike({}, 60);
+  assert.ok(near.hurt >= 1 && near.b.armor.stats.truckHits > 0, 'raked in reach of its machine gun');
+  const off = strike({ tankTrucks: false }, 60);
+  assert.equal(off.hurt + off.b.armor.stats.truckRounds, 0, '?tankTrucks=0: left alone');
+}
+
 console.log('trucks-check: ok');

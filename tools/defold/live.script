@@ -301,6 +301,8 @@ local function reset(self, options)
     opts.trucks = s.trucks > 0 and s.trucks or nil
     -- ?truckTargets=0: men fire at a truck only through its riders (no mark when they have nobody to aim at).
     if not s.flag("truckTargets", true) then opts.truckTargets = false end
+    -- ?tankTrucks=0: tanks do not pick trucks as targets.
+    if not s.flag("tankTrucks", true) then opts.tankTrucks = false end
     -- ?satchel=0: the infantry carry no satchel charges against them.
     if not s.flag("satchel", true) then opts.satchel = false end
     -- ?charges=0: satchel charges are only thrown, never set down, and nobody blows a hedgerow for a tank.
