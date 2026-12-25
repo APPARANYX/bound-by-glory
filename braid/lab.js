@@ -757,8 +757,8 @@
         reacquire: !/[?&]reacquire=(0|false|off)(&|$)/i.test(location.search),
         // ?popSettle=0 (or the token no-pop-settle): a man fires the tick he makes out a man who pops up.
         popSettle: !/[?&]popSettle=(0|false|off)(&|$)/i.test(location.search),
-        // ?axisLedger=1 (or the token axis-ledger, battle B): the generals' axis ledger (#905). Off by default.
-        axisLedger: /[?&]axisLedger=(1|true|on)(&|$)/i.test(location.search)
+        // ?axisLedger=0: the generals' axis ledger off (#905). On by default (Ivan 2026-12-25).
+        axisLedger: !/[?&]axisLedger=(0|false|off)(&|$)/i.test(location.search)
       };
     if (which === 'B') {
       var v = el('variant').value;
