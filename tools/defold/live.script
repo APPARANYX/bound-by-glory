@@ -396,6 +396,7 @@ end
 started = function(self, frame)
     self.starting = false
     s.frame = frame
+    actors.prime(frame.views)
     local setup = s.frame.setup
     s.scenario, s.seed, s.ppm = setup.scenario, setup.seed, SIZE / setup.size
     s.size, s.climate, s.warp = setup.size, setup.climate, setup.warp
@@ -1281,6 +1282,7 @@ function update(self, dt)
         if not arrived(self) then return end
         started(self, collect(self))
     end
+    if actors.warming() then return end
     if self.menu_at_start then self.menu_at_start = false; open_menu(self) end
     if not s.paused and not s.menu and not s.frame.ended then
         self.acc = clock.credit(self.acc, dt, CLOCK_FIX)
