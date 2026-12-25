@@ -686,7 +686,7 @@ function trace(spec) {
     end: { time: spec.T, ended: false, winner: null, summary: { culminations: 0, captures: 0 } }
   };
 }
-var rep = (age, strength) => [age, strength, 0, 100, 0, null, 'B', null];
+var rep = (age, strength, contact) => [age, strength, 0, 100, 0, contact ? [100, 0, 1] : null, 'B', null];
 test('power share: the main effort holds at least 60% of the reported power of the movable squads (strength x men), reserve and garrison left out', function () {
   var run = (strengths, o) =>
     P.concentration(
@@ -1174,7 +1174,12 @@ function disp(o) {
     T: o.T,
     orders: t =>
       [['us-s0', 'main effort', t < o.at ? 'A' : 'B', 'assault']].concat(o.second ? o.second(t) : []),
-    reps: () => (o.age == null ? {} : { 'us-s0': rep(o.age, 1) }),
+    reps: () => {
+      if (o.age == null) return {};
+      var r = { 'us-s0': rep(o.age, 1) };
+      if (o.second) r['us-s1'] = rep(o.secondAge == null ? o.age : o.secondAge, 1, o.secondContact);
+      return r;
+    },
     men: t => {
       var m = {};
       for (var k = 0; k < 4; k++)
@@ -1287,6 +1292,12 @@ test('a displacement must rest on a fresh report: at most 30 s old', function ()
   assert.equal(disp({ age: 30 }).stale, 0);
   assert.equal(disp({ age: 31 }).stale, 1);
   assert.equal(disp({ age: null }).stale, 1, 'no report at all');
+});
+
+test('a displacement needs every mover fresh and out of contact, not just the freshest', function () {
+  var orders = t => [['us-s1', 'main effort', t < 100 ? 'A' : 'B', 'assault']];
+  assert.equal(disp({ second: orders, secondAge: 40 }).stale, 1, 'one mover is 40 s old');
+  assert.equal(disp({ second: orders, secondContact: true }).stale, 1, 'one mover is in contact');
 });
 test('a displacement can be unproductive in more than one way, and is counted once', function () {
   assert.deepEqual(core(disp({ age: 40, traced: null, gain: 0 })), {

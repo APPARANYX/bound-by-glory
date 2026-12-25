@@ -196,9 +196,20 @@ var MUTANTS = [
   ],
   ['gate', 'the counterfactual goes negative', 'Math.max(0, bd.all - dd.all)', '(bd.all - dd.all)'],
   ['pc', 'a displacement need not be traced', "if (!traced) reasons.push('untraced');", ''],
-  ['pc', 'a stale displacement is judged fresh', "if (!(freshest <= 30)) reasons.push('stale');", ''],
+  [
+    'pc',
+    'a stale displacement is judged fresh',
+    'if (!r || !(r[0] <= 30) || r[5]) fresh = false;',
+    'if (false) fresh = false;'
+  ],
+  [
+    'pc',
+    'one stale mover is hidden by a fresh one',
+    'taking.forEach(function (sq) {',
+    'taking.slice(0, 1).forEach(function (sq) {'
+  ],
   ['pc', 'a displacement need not pay', "if (!paid) reasons.push('noResult');", ''],
-  ['pc', 'the freshness bar 30 s -> 60 s', 'if (!(freshest <= 30))', 'if (!(freshest <= 60))'],
+  ['pc', 'the freshness bar 30 s -> 60 s', 'r[0] <= 30', 'r[0] <= 60'],
   ['pc', 'the gain bar 15 m -> 5 m', '(n && gain / n >= 15)', '(n && gain / n >= 5)'],
   [
     'pc',
