@@ -144,6 +144,12 @@ const MUTANTS = [
     IDENT,
     "if (!battles.length) fail('no battles selected: check --only');",
     ''
+  ],
+  [
+    'identity: first-plan traces are not hashed',
+    IDENT,
+    "rt.traces.forEach(r => H.traces.update(JSON.stringify(r) + '\\n'));",
+    ''
   ]
 ];
 
