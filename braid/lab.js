@@ -756,7 +756,9 @@
         // ?reacquire=0 (or the token no-reacquire): a break in sight under 1 s keeps the sighting (no wait).
         reacquire: !/[?&]reacquire=(0|false|off)(&|$)/i.test(location.search),
         // ?popSettle=0 (or the token no-pop-settle): a man fires the tick he makes out a man who pops up.
-        popSettle: !/[?&]popSettle=(0|false|off)(&|$)/i.test(location.search)
+        popSettle: !/[?&]popSettle=(0|false|off)(&|$)/i.test(location.search),
+        // ?axisLedger=1 (or the token axis-ledger, battle B): the generals' axis ledger (#905). Off by default.
+        axisLedger: /[?&]axisLedger=(1|true|on)(&|$)/i.test(location.search)
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -785,6 +787,7 @@
       else if (v === 'no-window-throw') flags.windowThrow = false;
       else if (v === 'no-wall-grenade') flags.wallGrenade = false;
       else if (v === 'no-intention') flags.intention = false;
+      else if (v === 'axis-ledger') flags.axisLedger = true;
       else if (v === 'no-downed-clear') flags.downedClear = false;
       else if (v === 'no-arrived-hold') flags.arrivedHold = false;
       else if (v === 'no-drop-not-back') flags.dropNotBack = false;
@@ -874,6 +877,7 @@
       windowThrow: flags.windowThrow,
       wallGrenade: flags.wallGrenade,
       intention: flags.intention,
+      axisLedger: flags.axisLedger,
       downedClear: flags.downedClear,
       arrivedHold: flags.arrivedHold,
       dropNotBack: flags.dropNotBack,
