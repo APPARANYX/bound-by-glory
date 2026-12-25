@@ -1033,7 +1033,7 @@
      held at the last 5 s sample can still block the line to HQ. These
      coordinates never count as current contact or evidence to withdraw. */
   function routeContacts(rt, force) {
-    var reps = rt.routeWarnings || rt.reports[force] || {},
+    var reps = (rt.reports.routeWarnings && rt.reports.routeWarnings[force]) || rt.reports[force] || {},
       hist = ledgerOf(rt, force).hist,
       out = [];
     for (var key in reps) {

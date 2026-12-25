@@ -127,15 +127,27 @@ const x = rt.f.safeX[h],
 const d = { x: x - 150, z, cx: x - 160, cz: z };
 rt.ledgers = undefined;
 Object.assign(r, { src: 277, t: 278.2, contact: { x: x - 120, z, observedAt: 275.7 } });
+// The reporter died after delivery and before the next ledger update.
+const otherHQ = rt.idOf('ge-hq');
+rt.i.alive[j] = 0;
+rt.reports[otherHQ] = { other: { ...r, contact: { x: x - 99, z } } };
 for (const t of [309.6, 313.2, 313.201]) {
   rt.t = t;
   const v = view();
   assert.equal(v.reports[h][key], undefined);
+  assert.equal(v.routeWarnings, undefined);
+  assert.equal(v.reports.routeWarnings[otherHQ], undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(v.reports.routeWarnings[h])), [
+    { t: 278.2, src: 277, contact: { x: x - 120, z } }
+  ]);
+  assert.equal(F.routeContacts(v, otherHQ).length, 0);
   assert.equal(F.knownContacts(v, h).length, 0);
   const result = F.saferArea(v, h, d, [], j);
   assert.equal(result.ok, t > 313.2, 'receipt veto at ' + t);
   if (!result.ok) assert.match(result.why, /line to the HQ/);
 }
+rt.i.alive[j] = 1;
+rt.reports[otherHQ] = null;
 // Superseded contact with an old sighting survives only in the veto history.
 rt.t = 320;
 Object.assign(r, { src: 319, t: 320 });

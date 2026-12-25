@@ -32,6 +32,23 @@
       picture = [],
       assignments = [];
     picture[hq] = reports;
+    // The HQ report picture has two uses. Fresh squad fixes support planning.
+    // The last delivered warning may still veto a route after the squad is gone.
+    // Build it from this HQ's inbox, independent of the current roster.
+    if (rt.flags.evidenceAge) {
+      var warnings = [];
+      picture.routeWarnings = [];
+      picture.routeWarnings[hq] = warnings;
+      for (var id in inbox) {
+        var report = inbox[id];
+        if (report && report.contact)
+          warnings.push({
+            t: report.t,
+            src: report.src,
+            contact: { x: report.contact.x, z: report.contact.z }
+          });
+      }
+    }
     alive[hq] = rt.i.alive[hq];
     for (var k = 0; k < squads.length; k++) {
       var j = squads[k],
@@ -56,21 +73,6 @@
       get: function (target, key) {
         if (key === 'orders' && rt.flags.evidenceAge) return assignments;
         if (key === 'reports') return picture;
-        // A radio warning can still block a route after its squad fix expires.
-        // Expose only this HQ's received warnings, never stale positions or strength.
-        if (key === 'routeWarnings' && rt.flags.evidenceAge) {
-          var warnings = Object.create(null);
-          for (var id in inbox) {
-            var report = inbox[id];
-            if (report && report.contact)
-              warnings[id] = {
-                t: report.t,
-                src: report.src,
-                contact: { x: report.contact.x, z: report.contact.z }
-              };
-          }
-          return warnings;
-        }
         if (key === 'f') return positions;
         if (key === 'i') return roster;
         if (key === 'send' || key === 'trace') return target[key].bind(target);
