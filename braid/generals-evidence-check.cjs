@@ -19,7 +19,8 @@
  *   reset        Runtime.reset leaves no ledger, plan, order, epoch, order memory, directive guard or report
  *   repeat       a second run sends and stores the same reports and ends the same
  *   observer     the battle with this check's observers is the battle without them, and a nudging observer is seen
- *   workers      the held-out runner exits nonzero, saying why, on --jobs 0, -1, abc or no value (#1130)
+ *   workers      the held-out runner exits nonzero, saying why, on --jobs 0, -1, abc or no value (#1130); so does
+ *                exact-identity.cjs on --jobs 0, no battles selected or no --base tree
  *
  * scripts/braid-handoff/census/generals/generals-evidence-mutants.cjs breaks each rule in a copy of the runtime and
  * confirms this check fails on every one.
@@ -193,7 +194,8 @@ function test(name, fn) {
 }
 
 let slow = null,
-  inputs = 0;
+  inputs = 0,
+  truckRun = null;
 function slowRun() {
   if (!slow)
     slow = play(SLOW, {
@@ -234,6 +236,7 @@ test('trucks=2, respawn on: the same, in a battle that carries men by truck', fu
   attributed(t.w, 1, 'trucks');
   const lift = t.b.summary().trucks;
   assert.ok(lift && lift.lifts >= 1 && lift.riders.carried >= 1, 'men rode a truck: ' + JSON.stringify(lift));
+  truckRun = { stored: t.w.stored, crossing: t.w.crossing, lifts: lift.lifts, carried: lift.riders.carried };
   resetFixture(t.b);
 });
 
@@ -346,21 +349,22 @@ test('the observers change nothing, and a nudge is seen', function () {
   assert.notEqual(play(SLOW, { nudge: true }).end, bare.end, 'one man moved 0.5 m once: another battle');
 });
 
-test('the held-out runner fails instead of running no battles (#1130)', function () {
-  const runner = path.join(
-    __dirname,
-    '..',
-    'scripts',
-    'braid-handoff',
-    'census',
-    'generals',
-    'momentum-heldout.cjs'
-  );
-  for (const args of [['--jobs', '0'], ['--jobs', '-1'], ['--jobs', 'abc'], ['--jobs']]) {
-    const r = cp.spawnSync(process.execPath, [runner].concat(args), { encoding: 'utf8', timeout: 20000 });
-    assert.notEqual(r.status, 0, args.join(' ') + ': exits nonzero');
-    assert.ok(/positive/.test(r.stderr), args.join(' ') + ': and says why');
+test('the held-out runner and the identity tool fail instead of running no battles (#1130)', function () {
+  const dir = path.join(__dirname, '..', 'scripts', 'braid-handoff', 'census', 'generals'),
+    repo = path.join(__dirname, '..');
+  function fails(tool, args, why) {
+    const r = cp.spawnSync(process.execPath, [path.join(dir, tool)].concat(args), {
+      encoding: 'utf8',
+      timeout: 20000
+    });
+    assert.notEqual(r.status, 0, tool + ' ' + args.join(' ') + ': exits nonzero');
+    assert.ok(why.test(r.stderr), tool + ' ' + args.join(' ') + ': and says why');
   }
+  for (const args of [['--jobs', '0'], ['--jobs', '-1'], ['--jobs', 'abc'], ['--jobs']])
+    fails('momentum-heldout.cjs', args, /positive/);
+  fails('exact-identity.cjs', ['--base', repo, '--jobs', '0'], /positive/);
+  fails('exact-identity.cjs', ['--base', repo, '--only', 'no-such-battle'], /no battles/);
+  fails('exact-identity.cjs', [], /--base/);
 });
 
 let failed = 0;
@@ -385,7 +389,15 @@ console.log(
     s.w.stored +
     ' reports stored, ' +
     s.w.crossing +
-    ' after an assignment change, all credited to the assignment they were sent under; ' +
+    ' after an assignment change, all credited to the assignment they were sent under; trucks ' +
+    truckRun.stored +
+    ' stored, ' +
+    truckRun.crossing +
+    ' after a change, ' +
+    truckRun.lifts +
+    ' lifts carrying ' +
+    truckRun.carried +
+    ' men; ' +
     inputs +
     ' helper inputs rebuilt from evidence'
 );

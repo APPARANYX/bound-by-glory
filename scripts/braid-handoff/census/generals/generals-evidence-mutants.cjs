@@ -14,7 +14,8 @@ const ROOT = path.join(__dirname, '..', '..', '..', '..');
 const BRAID = 'braid/braid.js',
   POST = 'braid/tactics/post/tactics.js',
   FORCE = 'braid/tactics/force/tactics.js',
-  HELD = 'scripts/braid-handoff/census/generals/momentum-heldout.cjs';
+  HELD = 'scripts/braid-handoff/census/generals/momentum-heldout.cjs',
+  IDENT = 'scripts/braid-handoff/census/generals/exact-identity.cjs';
 
 const MUTANTS = [
   // the assignment epoch
@@ -129,13 +130,20 @@ const MUTANTS = [
     'return r && r.src != null ? rt.t - r.src : Infinity;',
     'return r && r.src != null ? rt.t - r.src + rt.f.x.length * 0 : Infinity;'
   ],
-  // the held-out runner's workers (#1130)
+  // the held-out runner's workers (#1130), and the identity tool's
   ['--jobs 0 or not a number is accepted', HELD, 'if (!(nproc > 0)) {', 'if (nproc < 0) {'],
   [
     'a bad --jobs exits 0',
     HELD,
     "console.error('--jobs must be a positive number');\n  process.exit(2);",
     "console.error('--jobs must be a positive number');\n  process.exit(0);"
+  ],
+  ['identity: --jobs 0 is accepted', IDENT, "if (!(jobs > 0)) fail('--jobs", "if (jobs < 0) fail('--jobs"],
+  [
+    'identity: no battles is exact',
+    IDENT,
+    "if (!battles.length) fail('no battles selected: check --only');",
+    ''
   ]
 ];
 
