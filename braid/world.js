@@ -193,6 +193,14 @@
        battle (a main effort, a reserve held for a named trigger) and plans
        again only when his beliefs break it (tactics: force intention). */
       rt.flags.intention = opts.intention !== false;
+      /* axisLedger (G1, #905 8056982906 section 2): each general keeps a 60 s ledger of his axes from his
+         squads' reports (men, losses, ground, contact; truck transit left out), calls an axis culminated on
+         cost without progress and feeds it no more, consolidates rather than shift to a destination that is
+         not fresh, reachable and worth PLAN_MARGIN more, keeps one main effort with no other assault, and
+         lets his reserve go only to exploit a gain or plug a collapse (tactics: force axis ledger). Off by
+         default here and in the Lab (?axisLedger=1 or the token axis-ledger on): off, the generals plan as
+         before, exactly. */
+      rt.flags.axisLedger = !!opts.axisLedger;
       /* downedClear:false: the throw check passes over a friend lying wounded
        (he is not counted among the living). On: none within 13 m of the
        burst. */
