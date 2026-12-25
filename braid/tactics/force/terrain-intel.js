@@ -49,8 +49,12 @@
         evidence.push({ reading: 'wrong-class' });
         continue;
       }
-      if (!valid(r.source) || !valid(r.observation) || seconds(r.observedAt) === null ||
-          r.observedAt > r.receivedAt) {
+      if (
+        !valid(r.source) ||
+        !valid(r.observation) ||
+        seconds(r.observedAt) === null ||
+        r.observedAt > r.receivedAt
+      ) {
         evidence.push({ reading: 'invalid-source' });
         continue;
       }
@@ -67,14 +71,24 @@
       const reading = blocked ? 'closure' : complete ? 'complete' : 'incomplete';
       const age = now - r.observedAt;
       const row = {
-        source: r.source, observation: r.observation, observedAt: r.observedAt,
-        receivedAt: r.receivedAt, age, expiresAt: r.observedAt + AGE,
-        expired: age > AGE, reading, facts
+        source: r.source,
+        observation: r.observation,
+        observedAt: r.observedAt,
+        receivedAt: r.receivedAt,
+        age,
+        expiresAt: r.observedAt + AGE,
+        expired: age > AGE,
+        reading,
+        facts
       };
       const prior = seen.get(key);
       if (prior) {
-        if (prior.observedAt !== row.observedAt || prior.reading !== reading ||
-            JSON.stringify(prior.facts) !== JSON.stringify(facts)) conflict = true;
+        if (
+          prior.observedAt !== row.observedAt ||
+          prior.reading !== reading ||
+          JSON.stringify(prior.facts) !== JSON.stringify(facts)
+        )
+          conflict = true;
         prior.receivedAt = Math.min(row.receivedAt, prior.receivedAt);
       } else {
         seen.set(key, row);
@@ -89,8 +103,10 @@
       if (!latest || row.observedAt > latest.observedAt) {
         latest = row;
         disputed = false;
-      } else if (row.observedAt === latest.observedAt &&
-          (row.reading !== latest.reading || JSON.stringify(row.facts) !== JSON.stringify(latest.facts))) {
+      } else if (
+        row.observedAt === latest.observedAt &&
+        (row.reading !== latest.reading || JSON.stringify(row.facts) !== JSON.stringify(latest.facts))
+      ) {
         disputed = true;
       }
     }
