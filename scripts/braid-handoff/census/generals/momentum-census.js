@@ -23,7 +23,11 @@
  *
  *   node momentum-census.js [--arm name:opt=val,opt=val]... [--seconds 600] [--jobs 4] [--out dir] [--only countryside-42]
  *                           [--respawn off,on]
- *   node momentum-census.js --compare a.json b.json [--gate gate.json]
+ *   node momentum-census.js --compare a.json b.json [--gate gate.json] [--allow-gate-change] [--strict]
+ *   node momentum-census.js --identical a.json b.json [--subset]
+ *     Both refuse (exit 2, census-guard.js) to judge nothing: no shared battle, a battle with no trace hash, a blind or empty baseline
+ *     or arm, results made for another gate (--strict never allows it). --identical also refuses a baseline battle the arm did not run
+ *     unless --subset says comparing part of the set is the intent.
  *
  * An arm is a set of createBattle options (the flag Opus adds, e.g. generalsMomentum:true). 'baseline' is no options.
  * Each (battle, respawn) is run in its own process, so --jobs runs them in parallel; the results do not depend on --jobs. */
