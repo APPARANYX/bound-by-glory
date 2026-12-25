@@ -10,8 +10,9 @@
  *                to assault an axis the ledger has culminated; at least one axis culminates and the general
  *                consolidates (an empty denominator fails)
  *   reserve      every release is named exploit or plug (the census's legal names)
- *   shifts       every shift off a culminated axis states its evidence: seen within 30 s, within 300 m, and
- *                PLAN_MARGIN (0.15) over consolidating
+ *   shifts       every shift states its evidence: off a culminated axis, seen within 30 s, within 300 m and
+ *                PLAN_MARGIN over consolidating; off an axis it was attacking, seen within 30 s and within 300 m,
+ *                with staying on that axis named as the alternative
  *   transit      with trucks (meeting 3, trucks=2): after each force think, a squad whose last report has men on a
  *                truck has an empty window, and such reports exist
  *   evidence     a sitrep that does not say when it was sent never enters the ledger
@@ -30,6 +31,16 @@ const P = require(
 );
 
 const LEGAL_RELEASE = /^(exploit: main effort gaining at \w+|plug: enemy at \w+)/;
+const SHIFT_CONSOLIDATE = /: \w+ seen (\d+) s ago, (\d+) m, (-?[\d.]+) against consolidating (-?[\d.]+)$/;
+const SHIFT_ATTACK = /: \w+ seen (\d+) s ago, (\d+) m, staying on \w+ the alternative \(/;
+
+function checkShift(why) {
+  const c = SHIFT_CONSOLIDATE.exec(why),
+    a = SHIFT_ATTACK.exec(why);
+  assert.ok(c || a, 'the destination evidence is stated: ' + why);
+  if (c) assert.ok(+c[1] <= 30 && +c[2] <= 300 && +c[3] >= +c[4] + 0.15 - 0.005, why);
+  else assert.ok(+a[1] <= 30 && +a[2] <= 300, why);
+}
 
 function forces(rt) {
   const out = [];
@@ -169,13 +180,16 @@ test('the reserve goes in only to exploit or plug', function () {
   assert.ok(n >= 1, n + ' releases');
 });
 
-test('a shift off a culminated axis states fresh, reachable and PLAN_MARGIN over consolidating', function () {
+test('a shift states fresh, reachable evidence: margin over consolidating, or the attacked-axis alternative', function () {
   for (const w of battles())
-    for (const r of w.traces.filter(r => r.action === 'axis' && /^shift from /.test(r.why))) {
-      const m = /: \w+ seen (\d+) s ago, (\d+) m, (-?[\d.]+) against consolidating (-?[\d.]+)$/.exec(r.why);
-      assert.ok(m, 'the evidence is stated: ' + r.why);
-      assert.ok(+m[1] <= 30 && +m[2] <= 300 && +m[3] >= +m[4] + 0.15 - 0.005, r.why);
-    }
+    for (const r of w.traces.filter(r => r.action === 'axis' && /^shift from /.test(r.why)))
+      checkShift(r.why);
+});
+
+test('a shift off an attacked axis states its destination evidence', function () {
+  checkShift(
+    'shift from B to A: A seen 2 s ago, 42 m, staying on B the alternative (stronger than believed at B)'
+  );
 });
 
 test('trucks: a squad with men on a truck has no axis window', function () {
