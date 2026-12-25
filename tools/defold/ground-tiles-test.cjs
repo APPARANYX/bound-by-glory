@@ -35,8 +35,9 @@ local n = 0
 factory = {create = function(url, p) n = n + 1 local id = "go" .. n OBJECTS[id] = {z = p.z, shown = true} return id end}
 go = {set_parent = function() end, set_rotation = function() end, set_scale = function() end,
     delete = function(id) OBJECTS[id] = nil end,
-    set_position = function(p, id) OBJECTS[id].z = p.z end,
+    set_position = function(p, id) OBJECTS[id].z, OBJECTS[id].p = p.z, p end,
     set = function(id, prop, v)
+        if prop == "image" then OBJECTS[id].image = v end
         if prop == "position.z" then OBJECTS[id].z = v end
     end, get_position = function() return {x = 0, y = 0} end, get_scale = function() return {x = 1} end}
 msg = {url = function(_, id) return id end, post = function(id, m) if OBJECTS[id] then OBJECTS[id].shown = m == "enable" end end}
@@ -48,7 +49,7 @@ braid_sim = {paint = function(raw) PAINT[#PAINT + 1] = raw end}
 local done = {}
 function braid_sim.painted()
     local h = table.remove(done, 1)
-    if h then return h, {} end
+    if h then return h, REQ[h].q end
 end
 -- SLOW: a painter that finishes only that many requests an update (in turn, as page-paint.js's worker does);
 -- OVERVIEWS counts the overview layers asked for.
@@ -197,4 +198,148 @@ for (const flags of [{}, { tileQueue: '0', overviewLazy: '0' }]) {
     overviews
   );
 }
+// A mobile view spanning four by six 32 m squares previously needed 72 slots.
+{
+  const g = game({ tileFit: '1', tileLog: 'all' });
+  g.run(
+    `
+    print=function() end
+    G.init("root","tile","top",true) G.reset(500,1024/500)
+    for i=1,65 do
+        DELIVER()
+        G.update({{220,178},{292,178},{292,334},{220,334}},11.5)
+    end
+    assert(#PAINT==0 and G.painted==24)
+  `,
+    'cache pressure'
+  );
+}
 console.log('ground-tiles-test passed');
+
+// Freeze the initial simulation at t=0. Exercise the actual opening sheet queue with
+// dummy texture loads, then replay the same mobile camera in renderer updates.
+if (process.env.TILE_AUDIT === '1') {
+  const exported = require('./export.cjs');
+  const { bundle, roleBooks } = require('./live.cjs');
+  const atlases = {},
+    sheets = [];
+  for (const book of roleBooks) {
+    atlases[book] = require('../../braid/sprites/' + book + '/atlas.json');
+    for (const side of ['us', 'ge'])
+      for (const { file } of Object.values(atlases[book].factions[side].clips)) sheets.push({ book, file });
+  }
+  for (const scenario of ['bocage', 'meeting']) {
+    const opts = {
+      ...exported.labOptions(),
+      ...exported.scenarios().get(scenario),
+      scenario,
+      seed: 7,
+      destruction: true
+    };
+    const battle = require('node:vm').runInNewContext(bundle(opts, { sheets, atlases }), { URLSearchParams })(
+      '{}'
+    );
+    const { setup, views, time } = JSON.parse(battle('{"peek":true,"views":2}'));
+    assert.equal(setup.size, 500);
+    assert.equal(setup.seed, 7);
+    const men = views[0].m.map(e => '{[5]=' + e[4] + '}').join(',');
+    for (const sheetStart of ['', '1']) {
+      const tileFit = process.env.TILE_FIT || '';
+      const g = game({ sheetStart, tileFit });
+      g.run(
+        `
+        G.init("root","tile","top",true) G.reset(500,1024/500)
+        sys = {load_resource=function() return "[]" end}
+        local decode=json.decode
+        json.decode=function(s) if s=="[]" then return {} end return decode(s) end
+        A=(function() ${fs.readFileSync(path.join(__dirname, 'actors.lua'), 'utf8')} end)()
+        A.init(1,2,3,true)
+        A.sheet=function() return {} end
+        A.prime({{m={${men}}}})
+        warm=0
+        while A.warming() do A.ahead() warm=warm+1 assert(warm<100) end
+        local seen,active={},{}
+        local function register(path,q)
+            assert(not seen[path],path)
+            seen[path],active[path]=true,q
+            return path
+        end
+        resource.create_texture=function(path,_,pixels) return register(path,pixels) end
+        resource.create_atlas=function(path,a) return register(path,assert(active[a.texture])) end
+        resource.release=function(path) assert(active[path]) active[path]=nil end
+        SLOW=1
+        first,holes,detail=0,0,0
+        function step(dev)
+            local w,h=416/dev,900.5/dev
+            local z=dev==3.602 and 250 or 256
+            DELIVER()
+            G.update({{256-w,z-h},{256+w,z-h},{256+w,z+h},{256-w,z+h}},dev)
+            local flying=0
+            for _,raw in ipairs(PAINT) do if json.decode(raw).L then flying=flying+1 end end
+            assert(flying<=2)
+            local ground,shown=0,{}
+            for _,o in pairs(OBJECTS) do
+                local q=assert(active[o.image])
+                if q.L and o.shown then
+                    local key=q.layer..":"..q.tx..":"..q.tz
+                    if q.L>=12 then shown[key]=true end
+                    local units=512/q.L*1024/500
+                    assert(math.abs(o.p.x+512-(q.tx+.5)*units)<.001)
+                    assert(math.abs(o.p.y+512-(q.tz+.5)*units)<.001)
+                    if q.layer=="ground" then ground=ground+1 end
+                end
+            end
+            if dev==3.602 and ground==8 and first==0 then first=G.painted end
+            if dev==11.5 then
+                detail=detail+1
+                local fit=FLAGS.tileFit=="1"
+                if detail>110 then
+                    for x=fit and 5 or 6,fit and 6 or 9 do
+                        for z=fit and 4 or 5,fit and 7 or 10 do
+                            for _,layer in ipairs({"ground","over","tops"}) do
+                                local k=layer..":"..x..":"..z
+                                if not shown[k] then
+                                    holes=holes+1
+                                    if layer=="ground" and not missing then missing=k.."@"..detail end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+      `,
+        'mobile'
+      );
+      const advance = (n, dev) => g.run(`for i=1,${n} do step(${dev}) end`, 'camera');
+      advance(60, 3.602);
+      const start = +g.value('G.painted');
+      advance(110, 11.5);
+      const mid = +g.value('G.painted');
+      advance(60, 11.5);
+      const churn = +g.value('G.painted') - mid;
+      const next = g.value('PAINT[1] or "idle"');
+      const holes = +g.value('holes');
+      const missing = g.value('missing or "none"');
+      console.log({
+        scenario,
+        time,
+        sheetStart,
+        tileFit,
+        holes,
+        missing,
+        warm: +g.value('warm'),
+        first: +g.value('first'),
+        start,
+        churn,
+        next
+      });
+      assert.equal(+g.value('warm') > 0, !!sheetStart);
+      if (tileFit === '1') {
+        assert.equal(holes, 0);
+        assert.equal(+g.value('first'), 8);
+        assert.equal(churn, 0);
+      } else assert.ok(churn > 0);
+    }
+  }
+}

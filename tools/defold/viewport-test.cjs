@@ -162,3 +162,30 @@ console.log('Page: the canvas fills the window at a phone’s and a desktop’s 
   assert.equal(phone({ startAhead: 25, viewReach: -1 }), 25);
   console.log('View reach: a phone 25 or 40 m at first, a desktop 75 m');
 }
+
+// Two fingers spread symmetrically about a landmark 188 GUI units right of centre.
+// Exercise touch() itself, including the two sequential finger updates.
+const live = fs.readFileSync(path.join(__dirname, 'live.script'), 'utf8');
+for (const tileFit of [0, 1]) {
+  const { drift } = layout(
+    832,
+    1801,
+    2,
+    '',
+    { tileFit },
+    `
+    local SIZE, clamp = 1024, function(x,lo,hi) return math.max(lo,math.min(hi,x)) end
+    s.frame, s.zoom = {player=0}, 4
+    s.touch_shown = function() return false end
+    local self = {pointers={},fingers={}}
+    ${live.slice(live.indexOf('local PINCH_STEP'), live.indexOf('local function pad_change'))}
+    touch(self, {{id=1,x=650,y=512,pressed=true},{id=2,x=750,y=512,pressed=true}})
+    touch(self, {{id=1,x=600,y=512},{id=2,x=800,y=512}})
+    assert(s.zoom==8)
+    out[#out+1]='"drift":'..((512+188/4-s.cx)*s.zoom-188)
+  `
+  );
+  console.log('pinch drift in GUI units', tileFit, drift);
+  if (tileFit) assert.ok(Math.abs(drift) < 0.001);
+  else assert.ok(Math.abs(drift) > 100);
+}

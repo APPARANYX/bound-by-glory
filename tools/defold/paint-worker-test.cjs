@@ -13,6 +13,7 @@ const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require('fengari');
 const { bundle } = require('./live.cjs');
 const exported = require('./export.cjs');
 const scenario = process.env.SCENARIO || 'port';
+const audit = process.env.TILE_AUDIT === '1';
 const read = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
 const opts = {
   ...exported.labOptions(),
@@ -165,11 +166,11 @@ vmath = {vector3 = function(x, y, z) return {x = x, y = y, z = z} end, quat = fu
 graphics = {}
 SPRITES, TEXTURES = {}, {}
 local ids = 0
-resource = {create_texture = function(p, _, pixels) TEXTURES[p] = pixels return p end,
+resource = {create_texture = function(p, _, pixels) assert(not TEXTURES[p],p) TEXTURES[p] = pixels return p end,
     create_atlas = function(p, a) return {tex = a.texture} end, release = function() end}
-factory = {create = function() ids = ids + 1 SPRITES[ids] = {} return ids end}
+factory = {create = function() ids = ids + 1 SPRITES[ids] = {shown=true} return ids end}
 sprite = {play_flipbook = function() end}
-msg = {url = function(_, id) return id end, post = function() end}
+msg = {url = function(_, id) return id end, post = function(id,m) if SPRITES[id] then SPRITES[id].shown=m=="enable" end end}
 go = {PLAYBACK_NONE = 0, set_parent = function() end, delete = function(id) SPRITES[id] = nil end,
     set = function(id, k, v) if k == "image" then SPRITES[id].tex = v.tex end end,
     set_rotation = function(q, id) SPRITES[id].turn = q end,
@@ -183,7 +184,7 @@ CALLS = {}
 http = {request = function(url, _, done) CALLS[#CALLS + 1] = {url, done} end}
 json = {decode = DECODE, encode = ENCODE}
 package.preload.state = function()
-    return {flag = function(_, default) return default end, option = function() return "" end}
+    return {flag = function(k, default) if k=="tileFit" then return ${audit} end return default end, option = function() return "" end}
 end
 package.preload.perf = function() return {now = function() return 0 end, add = function() end} end
 print = function() end
@@ -268,9 +269,9 @@ async function play(mode, how = {}) {
   run(`html5.run = RUN
     G = assert(load(SOURCE, "ground.lua"))()
     package.loaded.ground = G
-    G.init(1, "tiles", "tops", false)
-    G.reset(${setup.size}, 1)
-    G.frame({setup = {houses = HOUSES}})
+    G.init(1, "tiles", "tops", ${audit})
+    G.reset(${setup.size}, ${audit ? 1024 / setup.size : 1})
+    G.frame({setup = {houses = ${audit ? '{}' : 'HOUSES'}}})
     GOT = {}
     G.art = function(a, pixels) if pixels then GOT[a.name] = pixels else AGAIN = true end end
     G.water = function(w, pixels) if pixels then GOT["water" .. w.k] = pixels else WET = true end end`);
@@ -294,8 +295,8 @@ async function play(mode, how = {}) {
     for (let n = 0; quiet < 30 && n < most; n++) {
       assert.ok(++frames < 20000, mode + ': the ground settles');
       asks();
-      run(`local x, z, h = ${x}, ${z}, ${half}
-        G.update({{x - h, z - h}, {x + h, z - h}, {x + h, z + h}, {x - h, z + h}}, ${dev})
+      run(`local x, z, h, w = ${x}, ${z}, ${half}, ${audit ? 416 / dev : half}
+        G.update({{x - w, z - h}, {x + w, z - h}, {x + w, z + h}, {x - w, z + h}}, ${dev})
         PENDING, CALLS, CALLS_URLS = CALLS, {}, {}
         for i, c in ipairs(PENDING) do CALLS_URLS[i] = {c[1]} end
         COUNT = 0 for _ in pairs(SPRITES) do COUNT = COUNT + 1 end`);
@@ -310,9 +311,24 @@ async function play(mode, how = {}) {
   const shown = () => {
     const tex = get('TEXTURES');
     return Object.values(get('SPRITES'))
+      .filter(s => !audit || s.shown)
       .map(s => [s.at, s.scale, s.turn, tex[s.tex]].map(v => JSON.stringify(v)).join(' '))
       .sort();
   };
+  if (audit) {
+    // Compare the PNG bytes at each visible placement after overview, detail and return.
+    const pictures = [];
+    for (const dev of [2, 3.602, 11.5, 3.602]) {
+      await view(256, dev === 11.5 ? 256 : 250, 900.5 / dev, dev);
+      const snapshot = shown();
+      console.log(scenario, mode, dev, frames, snapshot.length, web.stats.asked);
+      assert.equal(snapshot.length, dev === 2 ? 3 : 25);
+      pictures.push(snapshot);
+    }
+    assert.deepEqual(pictures[1], pictures[3]);
+    assert.equal(web.urls.size, 0);
+    return pictures;
+  }
   const house = setup.houses[0],
     at = [house[0], house[1]];
   await view(...at, 40, 16);
@@ -349,6 +365,11 @@ async function play(mode, how = {}) {
 }
 
 (async () => {
+  if (audit) {
+    assert.deepEqual(await play('worker'), await play('page'));
+    console.log(scenario, 'seed 7: same visible PNG hashes and placements through zoom and return');
+    return;
+  }
   const page = await play('page'),
     worker = await play('worker');
   assert.equal(page.where, 'page');

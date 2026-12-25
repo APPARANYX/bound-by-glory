@@ -58,6 +58,7 @@ end
 -- show; ?tileTint=1 tints each tile by its level (L 1 red .. 64 violet) and the overview grey; ?tileLog=1
 -- logs each tile made and dropped (and why), and every 120 updates the level, view, wanted tiles still missing
 -- and any wanted tile hidden or out of place (?tileLog=all: every wanted tile).
+local FIT
 local DIAG = {}
 local TINTS = {[1] = {1, .5, .5}, [2] = {1, .75, .4}, [4] = {1, 1, .4}, [8] = {.5, 1, .5}, [16] = {.5, 1, 1},
     [32] = {.55, .65, 1}, [64] = {.9, .5, 1}}
@@ -83,7 +84,14 @@ local QUEUE, LAZY, PACE = true, true, true
 local sent, redo, ready -- requests with the painter (n -> {k, at}); keys to ask again; browser pictures to decode
 local SENT_S = 10 -- s after which a request never answered stops counting
 
+-- tileLog=all only. Join the worker blob, request and draw by battle and request number.
+local function trace(stage, q, extra)
+    print(("BRAID tile %d/%d f%d %s %s:%s:%s:%s %s"):format(battle_gen, q.n, stamp, stage,
+        q.layer, q.L, q.tx, q.tz, extra or ""))
+end
+
 local function drop(t, why)
+    if t.q then trace("drop", t.q, why) end
     if DIAG.log and t.layer then print(("BRAID tile - %s:%s:%s:%s %s"):format(t.layer, t.L, t.tx, t.tz, why or "")) end
     if t.id then go.delete(t.id) end
     if DIAG.keep_textures then return end
@@ -107,6 +115,7 @@ end
 function M.init(view_root, tile_factory, top_factory, is_mobile)
     root, factory_url, top_url, mobile = view_root, tile_factory, top_factory, is_mobile
     local st = require("state")
+    FIT = st.flag("tileFit", false)
     POT = st.flag("potTextures", true)
     M.blob = html5 ~= nil and st.flag("webBlob", true)
     DIAG.keep_textures = not st.flag("tileRelease", true)
@@ -114,6 +123,7 @@ function M.init(view_root, tile_factory, top_factory, is_mobile)
     DIAG.hide_overview = not st.flag("overviewUnder", true)
     DIAG.tint = st.option("tileTint") == "1"
     DIAG.log = (st.option("tileLog") == "1" and true) or (st.option("tileLog") == "all" and "all") or false
+    M.tracing = DIAG.log == "all"
     STALE = st.flag("tileStale", true)
     FALLBACK = st.flag("tileFallback", true)
     QUEUE = st.flag("tileQueue", true)
@@ -147,6 +157,10 @@ function M.reset(map_size, units_per_metre)
 end
 
 local function ask(q)
+    if M.tracing and q.n and q.layer then
+        q.trace = battle_gen
+        trace("ask", q)
+    end
     local raw = json.encode(q)
     if braid_sim then braid_sim.paint(raw)
     else
@@ -210,6 +224,7 @@ local function arrived(header, pixels)
     local h = json.decode(header)
     local q = h.q
     if not q then return end
+    if q.trace then trace(pixels and "pixels" or "empty", q, tostring(h.size and h.size.rev)) end
     local roof = q.roof and q.roof + 1 -- a house's roof (1-based here)
     if q.n and sent then sent[q.n] = nil end -- back from the painter, whatever it holds
     -- Forget the request (asked again on a later update), if it is still the one wanted.
@@ -309,6 +324,11 @@ local function arrived(header, pixels)
     end
     if tiles[k] then drop(tiles[k], "replaced") end
     tiles[k] = t
+    if q.trace then
+        t.q = q
+        trace("cache", q, ("rev=%s texture=%s atlas=%s sprite=%s"):format(rev, tostring(t.tex),
+            tostring(t.atlas), tostring(t.id)))
+    end
     -- Painted before an impact near it (QUEUE): shown, as it is newer than what was there, and asked for again.
     if redo[k] then t.stale, redo[k] = true, nil end
     M.painted = M.painted + 1
@@ -542,6 +562,7 @@ fetch_blobs = function()
         local id, url = m[1], m[2]
         local w = blob_wait[id]
         blob_wait[id] = nil
+        if w and w.q.trace then trace("fetch", w.q, tostring(id)) end
         if w and m[3] then w.rev = m[3] end
         if w and m[4] then arrived(json.encode({wait = m[4], q = w.q}))
         elseif w and url == "" then browser_png(w.q, w.rev, nil)
@@ -593,6 +614,21 @@ local function stands_in(t, holes, wanted)
     return true
 end
 
+-- Budget all three layers before asking. Allow for the extra row and column
+-- crossed while panning so a stationary zoom does not change level at a tile edge.
+-- Intermediate densities still use 512-square textures, with the same world transform.
+local function fit_level(L, dev, width, height, limit)
+    if dev > L * 1.25 and L < 64 then L = L * 1.5 end
+    while L > 1 do
+        local cols = math.ceil(width * L / TILE - 1e-6) + 1
+        local rows = math.ceil(height * L / TILE - 1e-6) + 1
+        if cols * rows * #LAYERS <= limit then break end
+        local base = 2 ^ math.floor(math.log(L) / math.log(2) + .01)
+        L = L > base and base or L * .75
+    end
+    return L
+end
+
 function M.update(quad, dev)
     release_doomed()
     if not tiles then return end
@@ -610,7 +646,9 @@ function M.update(quad, dev)
         for _, d in ipairs(list) do
             local r = json.decode(d.out ~= "" and d.out or "{}")
             if r.need then arrived(json.encode({wait = r, q = d.q}))
-            elseif r.blob then blob_wait[r.blob] = {q = d.q, rev = r.rev}
+            elseif r.blob then
+                if d.q.trace then trace("blob", d.q, tostring(r.blob)) end
+                blob_wait[r.blob] = {q = d.q, rev = r.rev}
             elseif not r.url then arrived(json.encode({q = d.q}))
             elseif not wanted_still(d.q) then arrived(json.encode({q = d.q}))
             else browser_png(d.q, r.rev, nil, r.url) end
@@ -636,13 +674,12 @@ function M.update(quad, dev)
     end
     -- lab.js tiles(): the level nearest the screen's px a metre; none while the overview is sharp enough.
     local L = 2 ^ math.floor(math.log(math.max(.25, math.min(64, dev))) / math.log(2) + .5)
+    local max = DIAG.keep or (mobile and 64 or 112)
     local wanted = {}
     local holes = {} -- wanted tiles not there yet: {layer, x0, z0, span}
     local tops_missing = not (dev > overview.scale * 1.2 and quad)
-    local ground_missing = tops_missing
+    local ground_missing, over_missing = tops_missing, tops_missing
     if dev > overview.scale * 1.2 and quad then
-        local span = TILE / L
-        local n = math.ceil(size / span)
         local minx, maxx, minz, maxz = math.huge, -math.huge, math.huge, -math.huge
         local cx, cz = 0, 0
         for _, p in ipairs(quad) do
@@ -650,6 +687,9 @@ function M.update(quad, dev)
             minz, maxz = math.min(minz, p[2]), math.max(maxz, p[2])
             cx, cz = cx + p[1] / 4, cz + p[2] / 4
         end
+        if FIT then L = fit_level(L, dev, maxx - minx, maxz - minz, max) end
+        local span = TILE / L
+        local n = math.ceil(size / span)
         local need = {}
         for tz = math.max(0, math.floor(minz / span)), math.min(n - 1, math.floor(maxz / span)) do
             for tx = math.max(0, math.floor(minx / span)), math.min(n - 1, math.floor(maxx / span)) do
@@ -659,6 +699,7 @@ function M.update(quad, dev)
                         wanted[k] = true
                         local t = tiles[k]
                         if t then t.used = stamp
+                        elseif layer == "over" then over_missing = true
                         elseif layer == "tops" then tops_missing = true
                         elseif layer == "ground" then ground_missing = true end
                         if (not t or t.stale) and not asked[k] then
@@ -701,6 +742,7 @@ function M.update(quad, dev)
         -- Missing tiles before old ones still showing.
         table.sort(need, function(a, b)
             if a.old ~= b.old then return not a.old end
+            if FIT and (a.layer == "ground") ~= (b.layer == "ground") then return a.layer == "ground" end
             return a.d < b.d
         end)
         local flying = 0
@@ -722,6 +764,12 @@ function M.update(quad, dev)
             flying = flying + 1
             ask({layer = q.layer, L = L, tx = q.tx, tz = q.tz, cut = M.cut, n = asks})
         end
+    end
+    -- The transparent over layer otherwise leaves the coarse hedges and
+    -- shadows visible behind the detailed ones even after the last hole fills.
+    if FIT and not DIAG.hide_overview and overview.over and overview.over.shown ~= over_missing then
+        msg.post(msg.url(nil, overview.over.id, "sprite"), over_missing and "enable" or "disable")
+        overview.over.shown = over_missing
     end
     -- The overview's tops only while the view's own are not all there (tops tiles are mostly clear: both
     -- would show).
@@ -745,6 +793,14 @@ function M.update(quad, dev)
             end
         end
     end
+    if M.tracing then
+        for _, layer in ipairs(LAYERS) do
+            local o = overview[layer]
+            if o and o.shown then
+                print(("BRAID overview f%d %s sprite=%s atlas=%s"):format(stamp, layer, tostring(o.id), tostring(o.atlas)))
+            end
+        end
+    end
     roofs_update(quad, dev)
     -- Only this level's tiles in view show (the Lab draws those only); the rest wait in the cache, except
     -- those standing in for one not there yet (FALLBACK).
@@ -764,14 +820,22 @@ function M.update(quad, dev)
             go.set(t.id, "position.z", z)
             t.z = z
         end
+        if t.q and (show or t.shown) then
+            local p = go.get_position(t.id)
+            trace(not show and "hide" or wanted[k] and "draw" or "fallback", t.q,
+                ("sprite=%s at=%.4f,%.4f depth=%.5f"):format(tostring(t.id), p.x, p.y, z))
+        end
         if t.shown ~= show then
             msg.post(msg.url(nil, t.id, "sprite"), show and "enable" or "disable")
             t.shown = show
         end
     end
-    local max = DIAG.keep or (mobile and 64 or 112)
     if count > max then
-        table.sort(list, function(a, b) return a.used < b.used end)
+        table.sort(list, function(a, b)
+            if a.used ~= b.used or not FIT then return a.used < b.used end
+            -- A stand-in or late arrival has this frame's stamp too.
+            return not wanted[key(a.layer, a.L, a.tx, a.tz)] and wanted[key(b.layer, b.L, b.tx, b.tz)] or false
+        end)
         for i = 1, count - max do
             local t = list[i]
             tiles[key(t.layer, t.L, t.tx, t.tz)] = nil
