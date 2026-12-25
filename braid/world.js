@@ -168,6 +168,8 @@
       /* cornerWait:false: a man waiting his turn at a corner walks back to his
        place in the queue, whatever ground he has already made. */
       rt.flags.cornerWait = opts.cornerWait !== false;
+      // Opt in to ageing reported contacts from observation, independent of squad status.
+      if (opts.evidenceAge === true) rt.flags.evidenceAge = true;
       /* pressOn:false: a man on the attack who meets the enemy runs back to
        the nearest cover even when nobody is shooting at him. On: not under
        fire, he goes on from cover to cover, or gets down where he is. */
