@@ -1273,6 +1273,10 @@
       if (!ok) o = null;
       else delete P.offAxis[j];
     }
+    /* The focus is the main effort's objective: a squad outside it may defend there but never assault it
+       as a supporting squad. Otherwise this would be an unnamed secondary assault on the main effort. */
+    if (o && o.id === P.focus && ownerOf(rt, force, o.id) !== sideOf(rt, force))
+      o = chooseObjective(rt, force, j, current, assigned, true);
     if (!o) {
       holdGround(rt, force, P, j);
       return null;
