@@ -173,6 +173,39 @@ function startBattle(options) {
       return [g.id, r2(g.x), r2(g.z), r2(g.a), g.side, ...(nestsKnown.at.get(g) || [r2(g.a), 0])];
     });
   }
+  /* The troop trucks (braid/trucks.js; none unless options.trucks; trucks.lua's order): each as it stands, who sits
+     on its benches (a bit a seat), and whether he sees it: his own side's within earshot, another over the same
+     ground as a man standing. A wreck he has seen stays. */
+  let truckWrecks = null;
+  function knowsTruck(m, k) {
+    if (!truckWrecks || truckWrecks.who !== m.id) truckWrecks = { who: m.id, at: new Set() };
+    if (truckWrecks.at.has(k) || m.aboard === k.id) return true;
+    if (k.side === m.side && Math.hypot(k.x - m.x, k.z - m.z) < FRIEND_HEARD * 2) return true;
+    if (!sees(m, k.x, k.z, 'stand')) return false;
+    if (k.wreck) truckWrecks.at.add(k);
+    return true;
+  }
+  function trucksFrame(m) {
+    const r3 = v => Math.round(v * 1000) / 1000;
+    return {
+      t: b.trucks.trucks.map(k => [
+        k.id,
+        k.side,
+        r3(k.x),
+        r3(k.z),
+        r3(k.heading),
+        r3(k.steer),
+        r3(k.roll),
+        r3(k.v),
+        k.wreck ? 1 : 0,
+        k.destroyedAt || 0,
+        k.seats.reduce((n, id, i) => (id ? n | (1 << i) : n), 0),
+        !m || knowsTruck(m, k) ? 1 : 0,
+        // Who sits on each bench seat, by role (atlas.js: 0 rifleman, 1 gunner, 2 scout, 3 sergeant, 4 medic), '-' none.
+        k.seats.map(id => (id && b.bodies[id] ? String(b.bodies[id].role || 0) : '-')).join('')
+      ])
+    };
+  }
   let armorTold = 0;
   function armorFrame(m) {
     const r3 = v => Math.round(v * 1000) / 1000,
@@ -471,6 +504,7 @@ function startBattle(options) {
     for (const i of b.order) {
       const u = b.bodies[i];
       if (known && !known.has(u)) continue;
+      if (u.aboard && u.alive) continue; // on a truck's bench: trucks.lua draws him there
       const n = indexOf.get(u);
       if (!u.alive) draw([n, 0, u.x, u.z], BraidAtlas.corpse(u, b.time), true, out);
       else {
@@ -825,6 +859,7 @@ function startBattle(options) {
     }
     if (fresh.length) data.joined = fresh;
     if (b.armor) data.armor = armorFrame(m);
+    if (b.trucks) data.trucks = trucksFrame(m);
     // The effects for the game's view (input.view: its centre, scale, turn and screen), as the Lab draws them.
     if (input && input.view) {
       const at = measured ? Date.now() : 0;

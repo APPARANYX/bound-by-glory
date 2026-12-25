@@ -40,9 +40,9 @@ function createPlayer(b) {
     FPS_AHEAD = [40, 60, 75, 90, 130, 180],
     PHONE_AHEAD = [25].concat(FPS_AHEAD), // a phone's: one nearer
     DESK_HINT =
-      'WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn · left fire · right steady · wheel bullet elevation · G grenade, then satchel · C crouch · Z prone · F dress / drag / man a gun · Q / E roll (prone) · P next · V exit',
+      'WASD walk · hold Shift run · tap then hold Shift sprint · mouse turn · left fire · right steady · wheel bullet elevation · G grenade, then satchel · C crouch · Z prone · F dress / drag / man a gun / ride a truck · Q / E roll (prone) · P next · V exit',
     PAD_HINT =
-      'Xbox: LS forward / strafe · hold L3 run · tap then hold L3 sprint · RS turn · LT steady out · LB steady in · RT fire · RB grenade, then satchel (RS up / down: range) · A prone · B crouch · X dress / drag / man a gun · D-pad up / down bullet elevation · Menu next · View exit · D-pad left / right roll (prone)';
+      'Xbox: LS forward / strafe · hold L3 run · tap then hold L3 sprint · RS turn · LT steady out · LB steady in · RT fire · RB grenade, then satchel (RS up / down: range) · A prone · B crouch · X dress / drag / man a gun / ride a truck · D-pad up / down bullet elevation · Menu next · View exit · D-pad left / right roll (prone)';
   const rt = b.rt;
   let pl = null,
     ahead = 75, // metres
@@ -350,6 +350,25 @@ function createPlayer(b) {
         );
       } else if (!was) say('No grenades left', 900);
     }
+    /* The troop trucks (braid/trucks.js): at the tailboard of one of his side's that waits for men, F / X gets him on
+       it; on it, F / X or the stick and he jumps down as soon as it is slow enough. A man to help comes first. */
+    const truck = b.trucks && !m.aboard ? b.trucks.rideNear(m) : null;
+    if (m.aboard) {
+      if (m.wantsRide && (inp.care || Math.hypot(inp.mx, inp.mz) > 0.4)) {
+        m.wantsRide = null;
+        say('Jumping down', 900);
+      }
+      inp.care = false;
+    } else if (truck && !casualtyNear()) {
+      if (inp.care) {
+        m.wantsRide = truck.id;
+        if (b.trucks.climbIn(m, truck)) say('On the truck · F / X or walk to jump down', 2600);
+        inp.care = false;
+      } else if (pl.truckTold !== truck.id) {
+        pl.truckTold = truck.id;
+        say('F / X: get on the truck', 2200);
+      }
+    } else if (!truck) pl.truckTold = null;
     /* The machine guns in their nests (braid/nests.js): F / X takes one, or the place beside its gunner; again, or a
        step away, and he leaves it. Beside a gunner who goes, he takes the gun over. A man to help comes first. */
     const nest = b.nests ? b.nests.near(m) : null;

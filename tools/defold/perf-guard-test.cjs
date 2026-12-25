@@ -87,12 +87,14 @@ const DEFAULT_ON = [
   'tankGhosts',
   'tankScreen',
   'tankShake',
+  'tankTrucks',
   'tickEarly',
   'tileFallback', // #1114: cached tiles of another level stand in while the view's level is painted
   'tileRelease',
   'tileStale', // #1114: an old tile stays up until its new picture replaces it
   'tossLive',
   'touchGuard',
+  'truckTargets',
   'viewMenu',
   'waterMove',
   'webBlob',
@@ -117,6 +119,7 @@ const OPTIONS = [
   'seed',
   'tankAudio',
   'tanks',
+  'trucks',
   'tileKeep',
   'tileLog',
   'tileTint',

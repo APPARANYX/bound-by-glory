@@ -8,6 +8,7 @@ local range = require "tank_range"
 local tank_sound = require "tank_sound"
 local armor = require "tank_battle"
 local nests = require "nests"
+local trucks = require "trucks"
 local ground = require "ground"
 local fxl = require "fx"
 local water = require "water"
@@ -295,6 +296,13 @@ local function reset(self, options)
     if not s.flag("medicSteps", true) then opts.scenery.medicSteps = "0" end
     -- Tanks in the battle (?armor=1 to 3 a side, or the battle menu's TANKS): none unless asked for.
     opts.armor = s.armor > 0 and s.armor or nil
+    -- Troop trucks (?trucks=0 to 4 a side, or the battle menu's TRUCKS; 2 a side unless asked otherwise): they fetch
+    -- squads with far to go, put them down 50 m short of their ground, stop when shot at; braid/trucks.js.
+    opts.trucks = s.trucks > 0 and s.trucks or nil
+    -- ?truckTargets=0: men fire at a truck only through its riders (no mark when they have nobody to aim at).
+    if not s.flag("truckTargets", true) then opts.truckTargets = false end
+    -- ?tankTrucks=0: tanks do not pick trucks as targets.
+    if not s.flag("tankTrucks", true) then opts.tankTrucks = false end
     -- ?satchel=0: the infantry carry no satchel charges against them.
     if not s.flag("satchel", true) then opts.satchel = false end
     -- ?charges=0: satchel charges are only thrown, never set down, and nobody blows a hedgerow for a tank.
@@ -421,6 +429,8 @@ started = function(self, frame)
     range.stop()
     armor.reset()
     armor.take(frame.armor, frame.time)
+    trucks.reset()
+    trucks.take(frame.trucks)
     set_tanks(self, s.tanks_view)
     print("BRAID LIVE", s.scenario, s.seed, #s.roster)
 end
@@ -492,6 +502,8 @@ function init(self)
     tanks.prongs = s.flag("prongs", true) and s.flag("hedgerows", true) -- ?prongs=0: not drawn
     armor.ghosts = s.flag("tankGhosts", true)
     s.armor = clamp(math.floor(tonumber(s.option("armor")) or 0), 0, 3)
+    s.trucks = clamp(math.floor(tonumber(s.option("trucks")) or 2), 0, 4)
+    trucks.init()
     s.tanks_views, s.tanks_view = range.views(tanks.names()), range.view(tanks.names(), s.option("tanks"))
     -- (Called from the menu's own script, where go.* is not to be had: done in the next update.)
     s.set_tanks = function(view) s.tanks_view, self.range_due = view, true end
@@ -881,6 +893,7 @@ local function advance(self)
     take_frame(self, f)
     s.frame = f
     armor.take(f.armor, f.time)
+    trucks.take(f.trucks)
     if f.fogGeo then fogpu.build(f.fogGeo, s.ppm) end
     local t0 = perf.now()
     fxl.tick(f.fx)
@@ -1162,6 +1175,11 @@ local function draw(self, alpha)
     actors.draw(s.frame.views, alpha)
     perf.add("men", t0)
     nests.draw(armor.on and not range.on and armor.nests(alpha) or nil)
+    if trucks.on or next(trucks.shown_ids()) then
+        t0 = perf.now()
+        trucks.draw(trucks.on and not range.on and trucks.states(alpha) or {}, now)
+        perf.add("tanks", t0)
+    end
     if states then
         t0 = perf.now()
         tanks.draw(states, now, bursts)

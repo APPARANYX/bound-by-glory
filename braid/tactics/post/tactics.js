@@ -175,6 +175,29 @@
       f.fireX[c.i] = known ? c.threat.x : c._screen.fx;
       f.fireZ[c.i] = known ? c.threat.z : c._screen.fz;
     }
+    /* Nobody to shoot at or beat, and an enemy truck in his sight (the world's adapter.truckMark, only in a battle with
+       trucks, trucks.js): he fires at it, empty or not; its driver and whatever it carries are the mark. */
+    var truck =
+      !I.fire[c.i] &&
+      !gun &&
+      c.ammo > 0 &&
+      c.role !== ROLE.medic &&
+      rt.adapter.truckMark &&
+      name !== 'break' &&
+      name !== 'panic' &&
+      name !== 'fallback' &&
+      name !== 'grenade' &&
+      name !== 'treat' &&
+      name !== 'drag' &&
+      name !== 'ride' &&
+      name !== 'board'
+        ? rt.adapter.truckMark(rt.ext[c.i])
+        : null;
+    if (truck) {
+      I.fire[c.i] = 2;
+      f.fireX[c.i] = truck.x;
+      f.fireZ[c.i] = truck.z;
+    }
     /* Nobody on his feet to shoot at, and an enemy lying wounded within
        25 m in front of him (finishOff): he finishes him. The fighters come
        first. */
@@ -341,6 +364,7 @@
     else if (breakSighting && !sprinting) rt.face(c.i, breakSighting.x, breakSighting.z);
     else if (c.aimAt && I.fire[c.i] === 1 && !sprinting) rt.face(c.i, c.aimAt.x, c.aimAt.z);
     else if (marching && I.fire[c.i] === 2) rt.face(c.i, f.fireX[c.i], f.fireZ[c.i]);
+    else if (truck && !sprinting) rt.face(c.i, truck.x, truck.z);
     // At a window or door post with no threat to watch: he looks out of it,
     // not through the wall at his sector.
     else if (atPost && !c.threat) rt.face(c.i, c.x + atPost.nx * 20, c.z + atPost.nz * 20);

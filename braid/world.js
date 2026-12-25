@@ -41,6 +41,9 @@
     var Armor = typeof module === 'object' && module.exports ? require('./armor.js') : globalThis.BraidArmor;
     // The guns on tripods in their nests, in a battle with tanks (opts.nests false: none); likewise.
     var Nests = typeof module === 'object' && module.exports ? require('./nests.js') : globalThis.BraidNests;
+    // Troop trucks (opts.trucks); a page that does not load trucks.js has none.
+    var Trucks =
+      typeof module === 'object' && module.exports ? require('./trucks.js') : globalThis.BraidTrucks;
     var R = Braid.ROLE || {};
     var ROLE = Tactics.ROLE;
     var clamp = Braid.clamp;
@@ -1659,6 +1662,9 @@
          (1 to 3), or their names; none by default, and then the battle is as it was. armor.js owns them; what they
          do to men goes through the rules here. */
       var CHARGES = opts.satchel !== false && opts.charges !== false; // a satchel charge may be set down (below)
+      var TRUCK_SHOWS = 0.5; // of a man on a truck's bench, over its sides (trucks.js)
+      // A man with nobody to aim at fires at an enemy truck he sees, empty or not (trucks.js markFor; ?truckTargets=0).
+      var TRUCK_TARGETS = opts.truckTargets !== false;
       /* tossLive:false: a man downed in the middle of a satchel throw or set finishes it the moment he gets up, with
          no wind-up. Otherwise the charge was already primed: it falls at his feet and goes off when it would have. */
       var TOSS_LIVE = opts.tossLive !== false;
@@ -1716,6 +1722,7 @@
                 rt.noise(x, z, side, 220, true);
                 if (reinforce) blastPosts(x, z);
                 if (nests) nests.blast(x, z, 1.6);
+                if (trucks) trucks.blast(x, z, true, Math.max(2, what.core * 2));
                 return burstMen(x, z, side, what, bodyList(null, true));
               },
               smoke: smokeAt,
@@ -1731,6 +1738,16 @@
                 kill(m, { side: tank.side, x: tank.x, z: tank.z, weapon: { model: 'tank-' + how } }, how);
               },
               mgRound: tankRound,
+              /* The troop trucks it may see (trucks.js; Ivan 2026-12-25: tanks go after trucks, after tanks; ?tankTrucks=0
+                 off), and a machine-gun round at one: struck at that chance. */
+              trucks: function () {
+                return trucks && opts.tankTrucks !== false ? trucks.trucks : null;
+              },
+              mgTruck: function (k, t, chance) {
+                if (!trucks || rng.next() >= chance) return false;
+                trucks.struck(t.id, true);
+                return true;
+              },
               mgSweep: tankSweep
             })
           : null;
@@ -1771,6 +1788,145 @@
               ? null
               : nests.gunFor(b, { x: x, z: z }, foe));
         };
+      /* Troop trucks (Ivan 2026-12-25: faster troop movement; trucks.js owns them). opts.trucks: true or 1 to 4 a side;
+         none by default, and then the battle is as it was. A truck fetches a squad with far to go and puts it down 50 m
+         short of its ground; shot at, the men get down and fight, then get back on; a relief is driven fast; a truck
+         can be destroyed, and another comes up later. Who rides is a man of the world (b.aboard: the truck's id, b.seat):
+         his own actions walk him to the tailboard and keep him seated, the truck's seat places him (carry). */
+      var trucks =
+        opts.trucks && Trucks
+          ? Trucks.create({
+              option: opts.trucks,
+              seed: seed,
+              size: size,
+              dt: dt,
+              terrain: terrain,
+              sideName: sideName,
+              start: function (side) {
+                return startLine[side];
+              },
+              men: function () {
+                return bodyList(null, true);
+              },
+              tanks: function () {
+                return armor ? armor.tanks : [];
+              },
+              body: function (id) {
+                return bodies[id] || null;
+              },
+              played: function (m) {
+                return m.idx === rt.player;
+              },
+              squadIdx: function (m) {
+                return rt.idOf(m.squad);
+              },
+              squads: function (side) {
+                var out = [];
+                for (var s = 0; s < rt.n; s++)
+                  if (rt.i.kind[s] === K.SQUAD && rt.i.alive[s] && rt.i.side[s] === side) {
+                    var q = truckSquad(s);
+                    if (q) out.push(q);
+                  }
+                return out;
+              },
+              squad: function (s) {
+                return truckSquad(s);
+              },
+              /* Under fire, or making out an enemy within r m (one only heard, within a third of that; one he was told
+                 of is not in front of him). */
+              contact: function (m, r) {
+                if (m.downed || !m.alive) return false;
+                if (rt.i.underFire[m.idx]) return true;
+                var th = rt.bestTrack(m.idx);
+                if (!th || th.conf <= 0.25 || rt.t - th.seen >= 4) return false;
+                return th.d < (th.src === 0 ? r : th.src === 2 ? r / 3 : 0);
+              },
+              board: function (m, id, seat) {
+                m.aboard = id;
+                m.seat = seat;
+                m.wantsRide = m.idx === rt.player ? m.wantsRide : null;
+                m.nav = m.rs = null;
+              },
+              carry: function (m, x, z, heading, moving) {
+                moveBodyTo(m.id, x, z, heading);
+                m.aimHeading = heading;
+                m.moving = moving;
+                m.stance = 'crouch';
+              },
+              alight: function (m, x, z) {
+                m.aboard = null;
+                m.seat = null;
+                m.wantsRide = null;
+                m.moving = false;
+                moveBodyTo(m.id, x, z);
+                m.nav = m.rs = null;
+              },
+              burst: function (x, z, side, what) {
+                stats.explosions++;
+                rt.noise(x, z, side, 220, true);
+                effects.push({ kind: 'explosion', x: x, z: z, life: 0.7, max: 0.7, r: 9 });
+                sound({ kind: 'explosion', x: x, z: z, side: side });
+                mark({ kind: 'scorch', x: x, z: z, r: 3 });
+                return burstMen(x, z, side, what, bodyList(null, true));
+              },
+              ground: function (x, z) {
+                groundChanged(x, z, bodyList(null, true));
+              },
+              canStep: function (m, x, z) {
+                return shoveOk(m, x, z);
+              },
+              noise: function (x, z, side, range) {
+                rt.noise(x, z, side, range, true);
+              }
+            })
+          : null;
+      /* A squad as the trucks see it: its men on their feet (its senior man first), where it is sent (the objective
+         of its order, else its leader's task), and whether it is a relief (the reserve, or fresh men come up). */
+      function truckSquad(s) {
+        var ext = rt.ext[s],
+          men = [];
+        for (var m = 0; m < order.length; m++) {
+          var b = bodies[order[m]];
+          if (b.squad === ext && b.alive && !b.downed) men.push(b);
+        }
+        if (!men.length) return null;
+        var ord = rt.orders[s],
+          ob = ord && ord.objectiveId ? rt.objectives.get(ord.objectiveId) : null,
+          dest = ob ? { x: ob.x, z: ob.z, id: ob.id } : null;
+        return {
+          idx: s,
+          id: ext,
+          men: men,
+          dest: dest,
+          relief: rt.i.role[s] === 1 || /-r\d+$/.test(ext)
+        };
+      }
+      if (trucks) {
+        rt.adapter.boardFor = function (id) {
+          var b = bodies[id];
+          return b && !b.toss && !b.lob ? trucks.boardFor(b) : null;
+        };
+        rt.adapter.riding = function (id) {
+          var b = bodies[id];
+          return !!(b && b.aboard);
+        };
+        /* An enemy truck he sees to fire at when he has nobody to aim at: in his line of sight, and in front of him
+           or near; looked for again twice a second. */
+        if (TRUCK_TARGETS)
+          rt.adapter.truckMark = function (id) {
+            var b = bodies[id];
+            if (!b || b.aboard) return null;
+            if (b.truckMark && time - b.truckMark.at < 0.5)
+              return b.truckMark.k && !b.truckMark.k.wreck ? b.truckMark.k : null;
+            var k = trucks.markFor(b, function (t, d) {
+              if (d > 30 && Math.abs(angleDiff(b.heading, Math.atan2(t.x - b.x, t.z - b.z))) > 1.3)
+                return false;
+              return los(b.x, b.z, t.x, t.z, b.stance, 'stand');
+            });
+            b.truckMark = { at: time, k: k };
+            return k;
+          };
+      }
       // Where a man on his way to (x, z) walks behind a tank, or must get out of its way (armor.js screenFor).
       if (armor && (opts.tankScreen !== false || opts.hedgerows !== false))
         rt.adapter.tankScreenFor = function (id, x, z, foe) {
@@ -1814,6 +1970,10 @@
           dug = !!(hole && (hole.type === 'trench' || (hole.type === 'foxhole' && m.stance === 'prone')));
         if (dug) chance *= m.stance === 'stand' && d > 5 ? 0.35 : 0;
         chance *= (m.stance === 'prone' ? 0.45 : m.stance === 'crouch' ? 0.7 : 1) * (m.moving ? 0.76 : 1);
+        if (m.aboard) {
+          shows = Math.min(shows, TRUCK_SHOWS);
+          if (trucks) trucks.struck(m.aboard, true);
+        }
         if (rng.next() < chance * Math.min(1, shows * 1.25)) {
           noteHit(arm, d);
           strike(arm, m, dug ? { part: 'head', damage: 100 } : armed(arm, woundFor(m, shows)));
@@ -2011,6 +2171,7 @@
         rt.noise(g.tx, g.tz, g.side, 240, true);
         if (reinforce) blastPosts(g.tx, g.tz);
         if (nests) nests.blast(g.tx, g.tz, 4);
+        if (trucks) trucks.blast(g.tx, g.tz, true, 3.5);
         var all = bodyList(null, true),
           hurt = burstMen(g.tx, g.tz, g.side, BAG, all);
         armor.stats.burstHits += hurt.hits;
@@ -3193,6 +3354,8 @@
               weaponStat(b).suppressed++;
             }
           sound({ kind: 'impact', x: tx, z: tz, sx: b.x, sz: b.z, surface: surfaceAt(tx, tz), from: b.idx });
+          // Into a truck there (trucks.js shotAt): it may be struck.
+          if (trucks && TRUCK_TARGETS) trucks.shotAt(tx, tz, d, b.role === ROLE.gunner);
           return;
         }
         // Aimed fire from a calm man at a seen target. Everything below this cuts it.
@@ -3230,6 +3393,8 @@
               )
             : 0,
           shows = maskH > 0 ? clamp((top - maskH) / top, 0.15, 1) : 1;
+        // On a truck: its sides cover the lower half of him, and a round they take hurts the truck (trucks.js).
+        if (target.aboard) shows = Math.min(shows, TRUCK_SHOWS);
         if (b.armHits) settled *= b.armHits > 1 ? 0.45 : 0.7; // a wounded arm shakes the aim
         /* Below the parapet: a man crouched or lying in a 1.5 m trench or a
          foxhole is out of the line of fire; rounds go over him. Only a
@@ -3276,6 +3441,8 @@
           noteHit(b, d);
           strike(b, target, headOnly ? { part: 'head', damage: 100 } : armed(b, woundFor(target, shows)));
         } else {
+          if (target.aboard && trucks && rng.next() < 0.5)
+            trucks.struck(target.aboard, b.role === ROLE.gunner);
           rt.signal(target.idx, 'suppressed', { x: b.x, z: b.z });
           weaponStat(b).suppressed++;
           effects.push({ kind: 'miss', x: tx, z: tz, life: 0.12 });
@@ -4316,6 +4483,7 @@
             ge = 0;
           for (var a = 0; a < alive.length; a++) {
             var b = alive[a];
+            if (b.aboard) continue; // driving through takes nothing
             if (dist(b.x, b.z, o.x, o.z) <= o.r) {
               if (b.side === 0) us++;
               else ge++;
@@ -4656,6 +4824,7 @@
         sound({ kind: 'explosion', x: g.tx, z: g.tz, side: g.side });
         rt.noise(g.tx, g.tz, g.side, 190, true);
         if (reinforce) blastPosts(g.tx, g.tz);
+        if (trucks) trucks.blast(g.tx, g.tz, false);
         var all = bodyList(null, true),
           hurt = burstMen(g.tx, g.tz, g.side, GRENADE, all);
         stats.grenadeHits += hurt.hits;
@@ -4750,9 +4919,11 @@
         for (var pass = 0; pass < 2; pass++) {
           for (var i = 0; i < all.length; i++) {
             var a = all[i];
+            if (a.aboard) continue; // on a truck: his seat places him
             for (var j = i + 1; j < all.length; j++) {
               var c = all[j];
               if (a.gun && c.gun) continue; // two men at one gun
+              if (c.aboard) continue;
               var dx = a.x - c.x;
               if (dx > SPREAD || dx < -SPREAD) continue;
               var dz = a.z - c.z,
@@ -4866,6 +5037,14 @@
             continue;
           }
           var it = rt.intent(b.idx);
+          /* On a truck (trucks.js): he sits where his seat puts him (the truck's step, carry), and does nothing else;
+             he gets down to fire. */
+          if (b.aboard) {
+            if (b.lob) b.lob = null;
+            b.moved = { x: b.x, z: b.z };
+            b.gait = null;
+            continue;
+          }
           if (SATCHEL) {
             // Whoever is played has a charge to try, the medic aside.
             if (b.idx === rt.player && b.satchels === undefined && b.role !== ROLE.medic) b.satchels = 1;
@@ -4953,7 +5132,8 @@
           }
         }
         separate();
-        if (armor) armor.part(bodyList(null, true), 4.2 * dt); // out of the way of a tank
+        if (armor) armor.part(afoot(), 4.2 * dt); // out of the way of a tank
+        if (trucks) trucks.part(afoot(), 4.2 * dt); // and of a truck
         /* Nobody covers more than a sprint's worth of ground in a tick, even
          when separation shoves a running man: the excess waits a tick. */
         var maxStep = 4.7 * dt;
@@ -4996,6 +5176,13 @@
         }
         updateGrenades(dt);
         if (armor) armor.step(time);
+        if (trucks) trucks.step(time);
+      }
+      // The living who are not on a truck.
+      function afoot() {
+        return bodyList(null, true).filter(function (b) {
+          return !b.aboard;
+        });
       }
 
       function sampleHistory() {
@@ -5146,6 +5333,7 @@
           smokes: stats.smokes,
           explosions: stats.explosions,
           armor: armor ? armor.stats : undefined,
+          trucks: trucks ? trucks.stats : undefined,
           accuracy: stats.shots ? +((stats.hits / stats.shots) * 100).toFixed(1) : 0,
           captures: stats.captures,
           objectives: objectives.map(function (o) {
@@ -5205,6 +5393,7 @@
         charges: CHARGES,
         nests: nests, // the guns in their nests (nests.js), or null
         armor: armor,
+        trucks: trucks, // the troop trucks (trucks.js), or null
         dt: dt,
         size: size,
         duration: duration,

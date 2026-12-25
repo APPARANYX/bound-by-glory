@@ -2360,6 +2360,50 @@
         else if (dist(c.x, c.z, g.x, g.z) > 0.8) moveTo(c, g.x, g.z, c.contact ? 'dash' : 'walk');
         else rt.hold(i);
       }
+    },
+    {
+      /* On a truck (the world's adapter.riding, only in a battle with trucks, trucks.js): he sits. The truck's seat
+         places him and nothing he would do is carried out until he is down from it, which the truck decides (at
+         the ground he is sent to, or when it is shot at). Last in the table, as those before it. */
+      id: 'ride',
+      min: 0.3,
+      when: function (c) {
+        var A = c.rt.adapter;
+        return !!(A.riding && A.riding(c.rt.ext[c.i]));
+      },
+      score: function () {
+        return 5;
+      },
+      why: function () {
+        return 'seated';
+      },
+      run: function (c) {
+        c.rt.i.desiredStance[c.i] = 1;
+        c.rt.hold(c.i);
+      }
+    },
+    {
+      /* A truck come for his squad (adapter.boardFor, trucks.js): he goes to its tailboard and the truck takes him up
+         when he is there. A fight takes him off it (the truck does not go into one). */
+      id: 'board',
+      min: 0.5,
+      when: function (c) {
+        var A = c.rt.adapter;
+        c._truck = A.boardFor && !c.contact && c.stress < 0.6 ? A.boardFor(c.rt.ext[c.i]) : null;
+        return !!c._truck;
+      },
+      score: function () {
+        return 1.3;
+      },
+      why: function (c) {
+        return c._truck.near ? 'climb-up' : 'to-truck';
+      },
+      run: function (c) {
+        var t = c._truck;
+        c.rt.i.desiredStance[c.i] = 0;
+        if (t.near) c.rt.hold(c.i);
+        else moveTo(c, t.x, t.z, dist(c.x, c.z, t.x, t.z) > 15 ? 'dash' : 'walk');
+      }
     }
   ];
 
@@ -2371,6 +2415,7 @@
      eligible (MOVE_KEEP_TIER). A new task role from his squad ends any
      lease at once (7667759279). */
   var MOVE_TIER = {
+    ride: 0,
     grenade: 0,
     break: 1,
     panic: 1,
@@ -2379,6 +2424,7 @@
     drag: 2,
     satchel: 2,
     'rifle-grenade': 2,
+    board: 2,
     cover: 3,
     clear: 3
   };
