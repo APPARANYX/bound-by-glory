@@ -1,0 +1,18 @@
+{
+  "status": "PREDECLARED before any candidate run on the frozen set g1 (census-sets.json). The numbers are Sol's (8056982906 section 2, G1) and Kit's list; the two tolerances marked 'reading' are mine, announced on #905 before any run. Strict: a rule with no denominator is PENDING and fails; a blind, empty, wrong-gate or non-frozen result is refused. The CLI records this file's hash in every frozen result and the judgement refuses a result made for another hash.",
+  "params": {
+    "mainLongRatio": 0.7,
+    "mainLongMax": 7,
+    "lostLongRatio": 0.8,
+    "timeRatio": 1.1,
+    "captures": 0.9,
+    "shiftProductive": 0.5,
+    "minShifts": 4,
+    "mainShare": 0.6,
+    "shareSamples": 0.9
+  },
+  "readings": {
+    "shareSamples": "Sol: 'exactly one main effort with >=60% of movable non-reserve reported combat power when attacking'. Read as: one main effort in every attacking sample (no tolerance), and the 60% share in at least 90% of them, so the sample where a plan changes is not a failure.",
+    "unnamed": "Sol: 'zero unnamed secondary assaults'. Read as: a squad assaulting past the main effort's objective in a role other than main effort, garrison, reserve, relief, contain, fix or pull back; today's 'supporting' counts."
+  }
+}

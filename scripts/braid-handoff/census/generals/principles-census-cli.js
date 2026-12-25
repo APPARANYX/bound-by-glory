@@ -9,6 +9,8 @@
  * An arm is a set of createBattle options; --root points an arm at another checkout (its own braid/ is run and its own force
  * tactics scanned), so a branch needs no merge to be measured. --seed-offset N runs the census's battles with seed + N: 1 is the
  * held-out set (the same nine setups, other seeds). Exit 1 when a hard rule FAILs; --strict also on PENDING.
+ * Frozen sets (census-sets.json, g1-gate.js): --frozen g1 --head <sha> runs the whole set (respawn off and on, 600 s, the reset check) for a
+ * head and records the set and gate hashes; --g1 base.json cand.json judges the G1 gate strictly. There is no dry run of a frozen set.
  * Strict mode (census-guard.js): a baseline or arm with no window, no battle or any blind sample, results made for another gate, an
  * invalid --respawn, --seconds or --seed-offset, two arms of one name, or a --root for no arm exit 2 and judge nothing; --strict also
  * refuses --allow-gate-change and a respawn setting the baseline has and the arm lacks. */
@@ -38,7 +40,10 @@ function args(argv) {
       v = argv[i + 1] && argv[i + 1].slice(0, 2) !== '--' ? argv[++i] : true;
     if (k === 'arm') out.arm.push(v);
     else if (k === 'root') out.root[v.split('=')[0]] = v.split('=').slice(1).join('=');
-    else if (k === 'report') {
+    else if (k === 'g1') {
+      out.g1 = [v];
+      while (argv[i + 1] && argv[i + 1].slice(0, 2) !== '--') out.g1.push(argv[++i]);
+    } else if (k === 'report') {
       out.report.push(v);
       while (argv[i + 1] && argv[i + 1].slice(0, 2) !== '--') out.report.push(argv[++i]);
     } else out[k] = v;
@@ -230,13 +235,23 @@ function main(P) {
   var A = args(process.argv.slice(2));
   if (A.worker) return worker(P, M, JSON.parse(A.worker));
   if (A.report.length) return report(P, A);
+  if (A.g1) return require('./g1-gate.js').report(P, A, M);
   var nproc = +(A.jobs || 4);
   var arms = A.arm.length ? A.arm : ['baseline:'];
   var V = G.validateRun(A, arms, 'off,on');
   var seconds = V.seconds,
     off = V.off,
     respawns = V.respawns;
-  var cases = M.CASES.filter(c => !A.only || A.only.split(',').indexOf(c[0]) >= 0);
+  // a frozen held-out set: the whole set, for a named head, at the census length, with the reset check
+  var F = G.validateFrozen(A, M);
+  if (F) {
+    if (A.seconds !== undefined && +A.seconds !== 600) G.refuse('a frozen set is judged at 600 s');
+    if (A['no-reset-check']) G.refuse('--no-reset-check on a frozen set: the G1 gate judges reset leaks');
+    off = F.offset;
+  }
+  var cases = M.CASES.filter(
+    c => (!A.only || A.only.split(',').indexOf(c[0]) >= 0) && (!F || !F.cases || F.cases.indexOf(c[0]) >= 0)
+  );
   if (!cases.length) throw new Error('no battle matches --only ' + A.only);
   if (!(nproc > 0) || !isFinite(nproc) || Math.floor(nproc) !== nproc) {
     console.error('--jobs must be a positive integer, not ' + A.jobs);
@@ -267,7 +282,9 @@ function main(P) {
       var doc = {
         tool: 'principles-census',
         gate: gateHash(GATE),
-        set: A.set || (off ? 'heldout' : 'census'),
+        frozen: F || undefined,
+        g1Gate: F ? G.gateHash(path.join(__dirname, 'g1-gate.json')) : undefined,
+        set: F ? F.name : A.set || (off ? 'heldout' : 'census'),
         seedOffset: off,
         seconds: seconds,
         arms: {}
