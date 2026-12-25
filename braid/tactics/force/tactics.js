@@ -580,14 +580,15 @@
           ruled = true;
           continue;
         }
+        e.dest = ds.why;
       }
       e.legal = true;
     }
     var attack = false;
     for (var a = 0; a < scored.length; a++) if (scored[a].steps.length && scored[a].legal) attack = true;
-    if (!source && !ruled) return { source: null, consolidate: null };
+    if (!source && !ruled) return { source: null, consolidate: null, attacking: attacking };
     // Not off a culminated axis: holding is an option only when no attack is left (no plan without a main effort).
-    if (!source && attack) return { source: null, consolidate: null };
+    if (!source && attack) return { source: null, consolidate: null, attacking: attacking };
     if (!hold) {
       var r = scorePlan(rt, force, { steps: [] }, avail),
         kept = !!(old && !old.steps.length);
@@ -614,7 +615,7 @@
         }
       }
     }
-    return { source: source, consolidate: hold };
+    return { source: source, consolidate: hold, attacking: attacking };
   }
   // Consolidating: the first step of a shift that is legal now, or null (commitPlan makes the choice).
   function legalShift(rt, force, P) {
@@ -879,6 +880,24 @@
     logPlan(P, { t: +rt.t.toFixed(1), why: why, id: P.id, score: P.score, kept: same });
     rt.plans[force] = P;
     rt.trace(force, 'plan', why + ' -> ' + P.id + (same ? ' (kept)' : ''), P.score);
+    // A displacement off an axis he was attacking: the destination's evidence, staying on that axis the alternative.
+    if (axis && !axis.source && axis.attacking && best.steps.length && best.steps[0] !== axis.attacking)
+      rt.trace(
+        force,
+        'axis',
+        'shift from ' +
+          axis.attacking +
+          ' to ' +
+          best.steps[0] +
+          ': ' +
+          best.dest +
+          ', staying on ' +
+          axis.attacking +
+          ' the alternative (' +
+          why +
+          ')',
+        best.score
+      );
     if (axis && axis.source) {
       var notes = [];
       for (var n = 0; n < scored.length; n++) if (scored[n].whyNot) notes.push(scored[n].whyNot);
