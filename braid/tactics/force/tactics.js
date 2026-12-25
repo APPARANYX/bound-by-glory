@@ -33,8 +33,7 @@
 
   /* ---- force table: allocation, not a global plan ---- */
 
-  // onlyOwned (axisLedger): only the objectives the force believes it holds, so the squad defends, never assaults.
-  function chooseObjective(rt, force, squad, current, assigned, onlyOwned) {
+  function chooseObjective(rt, force, squad, current, assigned) {
     var best = null,
       bestScore = -Infinity;
     var belief = rt.objBelief[force] || {};
@@ -44,9 +43,6 @@
       var o = step.value;
       var b = belief[o.id];
       var owner = b ? b.owner : 'neutral';
-      if (onlyOwned && owner !== sideName) continue;
-      // axisLedger: no squad goes into an axis culminated (the ledger's, or a squad's own estimate).
-      if (rt.flags.axisLedger && owner !== sideName && culminatedAny(rt, force, o.id)) continue;
       var d = dist(rt.f.x[squad], rt.f.z[squad], o.x, o.z);
       var s = o.priority * 0.35 + 1 / (1 + d / 140) + (owner === sideName ? -0.25 : 0.55);
       if (current && current.objectiveId === o.id) s += 0.35;
@@ -229,487 +225,6 @@
       }
     return false;
   }
-  /* ---- the axis ledger (axisLedger, G1: #905 8056982906 section 2; off, none of this runs) ----
-     The general's account of each axis (an objective his squads assault), from his beliefs only: each
-     squad's sitreps, credited to the assignment it was carrying out when it sent them and aged from then
-     (G0), over the last AXIS_WINDOW s it has been on that axis: the men it has (strength x the squad's
-     size), the men it lost, the ground it gained toward the objective and the share of its reports in
-     contact. A report without a source time is no evidence. A report from a squad with men boarding or
-     riding a truck empties its window: transport is not combat, and the first report after it dismounts
-     starts a new one. An axis is judged on its squads with nearly a full window there, on reports no
-     older than EVIDENCE_HOT s. Cost without progress marks it culminated for AXIS_HOLD s: under 15 m
-     gained and 1.5 men lost or more, or under 5 m while in contact three reports in four; within
-     AXIS_NEAR m of the objective and still gaining it never is. After AXIS_HOLD s it stays culminated
-     until the balance there changes in his favour (axisCulminated): time alone does not reopen it.
-     A culminated axis is no option, and it justifies no destination. When the main effort's axis
-     culminates the general consolidates: the main effort holds the ground it last reported. He attacks
-     again only when an attack is legal and beats consolidating by PLAN_MARGIN: its first objective not
-     culminated, fresh (a squad of his reported from within EYES_M of it, or a contact at it, in the
-     last EVIDENCE_AGE s), reachable (within REACH_M of the squads he would move, with no other
-     culminated axis across the straight way; G3 brings routes), with those squads out of contact when
-     it is a new objective, and decisive (a first step of one of his plans, which all lead to the main
-     objective).
-     One main effort: attacking, it has EFFORT_SHARE of the squads and of the reported power he can move,
-     and no squad is fed into an axis the ledger has stuck. A squad outside it assaults another objective
-     only as a named support mission (Kit 8063139231, Sol 8063157550): traced with its objective, the
-     focus and the main effort's share of the power, and legal only while supportLegal holds, weighed
-     every cycle; a mission that ends leaves the squad consolidating, with no new one for AXIS_DWELL s,
-     and a squad whose support axis culminates holds its ground AXIS_DWELL s at least, then goes on only
-     to what is held or to a legal destination other than that axis. Otherwise it defends what is held
-     or holds its ground. The reserve goes in only to exploit a gain or plug a collapse, on reports no
-     older than EVIDENCE_HOT s. Orders stay objective, area and posture: the squads choose route, cover
-     and fire. */
-  var AXIS_WINDOW = 60, // s of sitreps an axis is judged on (Ivan 8051265551)
-    AXIS_FULL = 50, // s of them a squad needs on an axis to be judged there
-    AXIS_HOLD = 160, // s a culminated axis is no option: the census holds it 150 s from its trace, on samples 5 s apart
-    AXIS_DWELL = 60, // s after the ledger broke a plan, or the general consolidated, before he can again
-    AXIS_NEAR = 40, // m: an axis this near its objective and gaining is never culminated
-    EYES_M = 150, // m beyond an objective's radius from which a squad's report is the general's eyes on it
-    REACH_M = 300, // m: the farthest a shift sends the squads it moves (a straight line, until G3)
-    ROUTE_CLEAR_M = 50, // m beyond a culminated objective's radius: a straight way this near it passes it
-    HOLD_R = 25, // m: the area of a squad holding its ground
-    RESUME_THREAT = 0.5, // the enemy met at a culminated axis down this much since (to none, if less), to reopen it
-    RESUME_POWER = 1.25, // or the reported power of his force up this much (x)
-    HIST_S = 70, // s of each squad's reports the ledger keeps, whatever it was doing
-    WINDOW_LAG = 5, // s after a 30 s window ends before its reports are in (sent every 2 s, by radio)
-    WINDOW_EDGE = 11, // s before a 30 s window ends: a mission opened later is judged on that window, not whole yet
-    EDGE_S = 3, // s: the farthest a report may be from a window's edge to stand for the squad there
-    CLEAR_GAIN = 18, // m a window must gain to be clearly going (the census's 15, and a margin)
-    CLEAR_SLOW = 8, // m it must gain with no man lost (the census's 5, and a margin)
-    SHARE_MARGIN = 0.05; // over EFFORT_SHARE, for the main effort's share of the power when a mission opens
-  function ledgerOf(rt, force) {
-    if (!rt.ledgers) rt.ledgers = [];
-    if (!rt.ledgers[force])
-      rt.ledgers[force] = {
-        sq: Object.create(null),
-        hist: Object.create(null), // squad -> its reports of the last HIST_S s, whatever it was doing (for windows)
-        verdict: Object.create(null), // objective -> { t1, bad }: its last whole 30 s window judged, however old
-        culm: Object.create(null),
-        last: Object.create(null),
-        brokeAt: -1e9
-      };
-    return rt.ledgers[force];
-  }
-  /* Culminated by the ledger: for AXIS_HOLD s, and after that until the balance there has changed in the
-     general's favour since: the enemy his squads meet there down by RESUME_THREAT (to none, when it was
-     less), seen with fresh eyes, or the power of his force up by RESUME_POWER. Time alone does not reopen
-     an axis. */
-  function axisCulminated(rt, force, id) {
-    var L = rt.ledgers && rt.ledgers[force],
-      c = L && id != null ? L.culm[id] : null;
-    if (!c) return false;
-    if (rt.t - c.t < AXIS_HOLD) return true;
-    return !reopened(rt, force, id, c);
-  }
-  function reopened(rt, force, id, c) {
-    if (c.threat == null) return true;
-    var o = rt.objectives.get(id),
-      now = o ? opposition(rt, force, o) : null;
-    return (
-      (now != null && now <= Math.max(0, c.threat - RESUME_THREAT) + 1e-9) ||
-      forcePower(rt, force) >= c.power * RESUME_POWER - 1e-9
-    );
-  }
-  /* The enemy the general believes his squads meet at an axis: the contacts in his squads' reports no
-     older than EVIDENCE_AGE s, from within EYES_M of the objective or seen there, counted once each (two
-     within 15 m are one) by confidence. Null when no squad of his has eyes on it: unknown is never weak. */
-  function opposition(rt, force, o) {
-    var reps = rt.reports[force] || {},
-      seen = [],
-      eyes = false,
-      s = 0;
-    for (var key in reps) {
-      var r = reps[key];
-      if (!r || !fresh(rt, r)) continue;
-      var near = dist(r.x, r.z, o.x, o.z) <= o.r + EYES_M;
-      if (near) eyes = true;
-      if (!r.contact || (!near && dist(r.contact.x, r.contact.z, o.x, o.z) >= o.r + EYES_M)) continue;
-      var conf = r.contact.conf > 0 ? r.contact.conf : 0.5,
-        same = -1;
-      for (var q = 0; q < seen.length && same < 0; q++)
-        if (dist(seen[q].x, seen[q].z, r.contact.x, r.contact.z) < 15) same = q;
-      if (same < 0) seen.push({ x: r.contact.x, z: r.contact.z, conf: conf });
-      else if (conf > seen[same].conf) seen[same].conf = conf;
-    }
-    for (var k = 0; k < seen.length; k++) s += seen[k].conf;
-    return eyes ? Math.min(2.5, s) : null;
-  }
-  // The reported combat power of the force's squads: each its last sitrep's strength x its size (its size before one).
-  function forcePower(rt, force) {
-    var reps = rt.reports[force] || {},
-      kids = livingChildren(rt, force),
-      p = 0;
-    for (var k = 0; k < kids.length; k++) {
-      var r = reps[rt.ext[kids[k]]],
-        size = rt.children[kids[k]] ? rt.children[kids[k]].length : 0;
-      p += (r && r.strength != null ? r.strength : 1) * size;
-    }
-    return p;
-  }
-  // Culminated by the ledger, or by a squad's own estimate in the last 150 s.
-  function culminatedAny(rt, force, id) {
-    return culminatedAt(rt, force, id) || axisCulminated(rt, force, id);
-  }
-  // The axis as the ledger has it now, or null: nobody judged on it.
-  function axisStats(rt, force, o) {
-    var L = ledgerOf(rt, force),
-      men = 0,
-      cost = 0,
-      gain = 0,
-      inC = 0,
-      judged = 0,
-      age = 0,
-      near = Infinity;
-    for (var key in L.sq) {
-      var list = L.sq[key],
-        last = list.length ? list[list.length - 1] : null;
-      if (!last || last.obj !== o.id || rt.t - last.t > EVIDENCE_HOT) continue;
-      var first = last,
-        n = 0,
-        c = 0;
-      for (
-        var k = list.length - 1;
-        k >= 0 && list[k].obj === o.id && list[k].epoch === last.epoch && rt.t - list[k].t <= AXIS_WINDOW;
-        k--
-      ) {
-        first = list[k];
-        n++;
-        if (list[k].contact) c++;
-      }
-      near = Math.min(near, dist(last.x, last.z, o.x, o.z));
-      if (last.t - first.t < AXIS_FULL) continue;
-      judged++;
-      men += last.men;
-      cost += Math.max(0, first.men - last.men);
-      gain += (dist(first.x, first.z, o.x, o.z) - dist(last.x, last.z, o.x, o.z)) * Math.max(0.5, last.men);
-      inC += c / n;
-      age = Math.max(age, rt.t - last.t);
-    }
-    if (!judged) return null;
-    var ground = gain / Math.max(0.5 * judged, men);
-    return {
-      squads: judged,
-      men: +men.toFixed(1),
-      cost: +cost.toFixed(1),
-      ground: +ground.toFixed(1),
-      contact: +(inC / judged).toFixed(2),
-      age: +age.toFixed(1),
-      near: +near.toFixed(0),
-      momentum: +(cost / Math.max(1, ground)).toFixed(2)
-    };
-  }
-  // Each cycle: the sitreps into the ledger, then each axis assaulted judged.
-  function ledgerUpdate(rt, force) {
-    var L = ledgerOf(rt, force),
-      reps = rt.reports[force] || {},
-      kids = livingChildren(rt, force),
-      mine = sideOf(rt, force);
-    for (var k = 0; k < kids.length; k++) {
-      var j = kids[k],
-        key = rt.ext[j],
-        r = reps[key],
-        // The assignment the squad was carrying out when it sent the report; none without a source time.
-        a = reportAssignment(r);
-      if (!a) continue;
-      var hist = L.hist[key] || (L.hist[key] = []),
-        hp = hist.length ? hist[hist.length - 1] : null;
-      if (!hp || hp.t < r.src) {
-        hist.push({
-          t: r.src,
-          men: (r.strength || 0) * (rt.children[j] ? rt.children[j].length : 0),
-          x: r.x,
-          z: r.z,
-          contact: !!r.contact,
-          obj: a.objective,
-          posture: r.posture
-        });
-        while (hist.length && rt.t - hist[0].t > HIST_S) hist.shift();
-      }
-      var list = L.sq[key] || (L.sq[key] = []),
-        prev = list.length ? list[list.length - 1] : null;
-      if (prev && prev.t >= r.src) continue;
-      // On a truck, or not assaulting (defending, holding its ground): no axis window runs.
-      if (r.transit > 0 || r.posture !== 'assault') {
-        L.sq[key] = [];
-        continue;
-      }
-      list.push({
-        t: r.src,
-        men: (r.strength || 0) * (rt.children[j] ? rt.children[j].length : 0),
-        x: r.x,
-        z: r.z,
-        contact: !!r.contact,
-        obj: a.objective,
-        epoch: a.epoch
-      });
-      while (list.length && rt.t - list[0].t > AXIS_WINDOW) list.shift();
-    }
-    // Each axis's last whole 30 s window aligned to 0, 30, 60 s, its reports in: stuck (stalled or bleeding) or not.
-    var a1 = Math.floor((rt.t - WINDOW_LAG) / 30) * 30;
-    if (a1 >= 30)
-      for (var v = 0, vo = objectiveList(rt); v < vo.length; v++) {
-        var was = L.verdict[vo[v].id];
-        if (was && was.t1 >= a1) continue;
-        var jw = axisWindow(rt, force, vo[v].id, a1 - 30, a1);
-        if (jw.n) L.verdict[vo[v].id] = { t1: a1, bad: jw.bad };
-      }
-    L.last = Object.create(null);
-    var objs = objectiveList(rt);
-    for (var q = 0; q < objs.length; q++) {
-      var o = objs[q];
-      if (ownerOf(rt, force, o.id) === mine) continue;
-      var st = axisStats(rt, force, o);
-      if (!st) continue;
-      L.last[o.id] = st;
-      var stuck = st.ground < 15 && (st.cost >= 1.5 || (st.ground < 5 && st.contact >= 0.75));
-      if (
-        !axisCulminated(rt, force, o.id) &&
-        st.age <= EVIDENCE_HOT &&
-        st.contact >= 0.5 &&
-        stuck &&
-        !(st.near <= AXIS_NEAR && st.ground >= 5)
-      ) {
-        L.culm[o.id] = {
-          t: rt.t,
-          cost: st.cost,
-          ground: st.ground,
-          contact: st.contact,
-          men: st.men,
-          // The balance there now, against which the axis reopens: the enemy his squads met, and his power.
-          threat: opposition(rt, force, o) != null ? opposition(rt, force, o) : believedThreat(rt, force, o),
-          power: forcePower(rt, force)
-        };
-        rt.trace(
-          force,
-          'axis',
-          'culminated at ' + o.id + ': ' + st.cost + ' men for ' + st.ground + ' m in ' + AXIS_WINDOW + ' s',
-          st.momentum
-        );
-      }
-    }
-  }
-  /* How old the general's freshest look at an objective is (by when the report was sent): a report of a
-     squad of his within EYES_M of it, or one with a contact at it. Infinity: he has not seen it. */
-  function eyesOn(rt, force, o) {
-    var reps = rt.reports[force] || {},
-      best = Infinity;
-    for (var key in reps) {
-      var r = reps[key];
-      if (!r || r.src == null) continue;
-      if (
-        dist(r.x, r.z, o.x, o.z) <= o.r + EYES_M ||
-        (r.contact && dist(r.contact.x, r.contact.z, o.x, o.z) < o.r + 50)
-      )
-        best = Math.min(best, reportAge(rt, r));
-    }
-    return best;
-  }
-  // Where the force believes a group of its squads is: the mean of their reported places (the HQ for none).
-  function meanPos(rt, force, list) {
-    var x = 0,
-      z = 0,
-      n = 0;
-    for (var k = 0; k < list.length; k++) {
-      if (!rt.i.alive[list[k]]) continue;
-      var gp = groupPos(rt, list[k]);
-      x += gp.x;
-      z += gp.z;
-      n++;
-    }
-    return n ? { x: x / n, z: z / n } : { x: rt.f.safeX[force], z: rt.f.safeZ[force] };
-  }
-  function segDist(px, pz, ax, az, bx, bz) {
-    var dx = bx - ax,
-      dz = bz - az,
-      l2 = dx * dx + dz * dz,
-      u = l2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2)) : 0;
-    return dist(px, pz, ax + u * dx, az + u * dz);
-  }
-  /* Whether the general may shift his weight to objective D, the squads he would move (`movers`) being at
-     `from` and coming off `source`: not culminated (the source itself only once it has reopened), fresh,
-     reachable, and for another objective with the movers free to go. Decisive holds for every first step
-     of his plans; the margin over consolidating is weighed by the caller. */
-  function destination(rt, force, D, from, source, movers) {
-    if (culminatedAny(rt, force, D.id)) return { ok: false, why: D.id + ' culminated' };
-    var seen = eyesOn(rt, force, D);
-    if (!(seen <= EVIDENCE_AGE))
-      return {
-        ok: false,
-        why: D.id + (seen === Infinity ? ' not seen' : ' seen ' + Math.round(seen) + ' s ago')
-      };
-    if (D.id !== source)
-      /* Another objective: the squads he would move must be free to go, every one of them with a report
-         under EVIDENCE_HOT s and no contact in it. A squad in a fight does not leave it on an order (a
-         pull-back is G2b's), and unknown is never free. */
-      for (var q = 0; q < movers.length; q++) {
-        var r = (rt.reports[force] || {})[rt.ext[movers[q]]];
-        if (!rt.i.alive[movers[q]]) continue;
-        if (!fresh(rt, r, true) || r.contact)
-          return { ok: false, why: D.id + ': ' + rt.ext[movers[q]] + ' in contact' };
-      }
-    var d = dist(from.x, from.z, D.x, D.z);
-    if (d > REACH_M) return { ok: false, why: D.id + ' ' + Math.round(d) + ' m away' };
-    var objs = objectiveList(rt);
-    for (var k = 0; k < objs.length; k++) {
-      var c = objs[k];
-      if (c === D || c.id === source || !culminatedAny(rt, force, c.id)) continue;
-      if (dist(from.x, from.z, c.x, c.z) < c.r + ROUTE_CLEAR_M) continue; // already there: not across the way
-      if (segDist(c.x, c.z, from.x, from.z, D.x, D.z) < c.r + ROUTE_CLEAR_M)
-        return { ok: false, why: D.id + ' past ' + c.id + ' (culminated)' };
-    }
-    return { ok: true, why: D.id + ' seen ' + Math.round(seen) + ' s ago, ' + Math.round(d) + ' m' };
-  }
-  /* The plans the general may commit with the ledger on (G1). A plan whose first step is culminated is no
-     option. Moving weight off a culminated axis (the source), consolidating is one, and a shift is one
-     only to a destination that passes destination() and scores PLAN_MARGIN over consolidating. Marks
-     each entry legal or why not; returns the source and the consolidating entry. */
-  function axisChoice(rt, force, old, scored, avail) {
-    // The source: the axis consolidated on (until an attack beats consolidating), or the focus just culminated.
-    var source =
-        old && old.consolidate && axisCulminated(rt, force, old.consolidate)
-          ? old.consolidate
-          : old && old.steps.length && old.focus && culminatedAny(rt, force, old.focus)
-            ? old.focus
-            : null,
-      holding = [];
-    if (old && old.consolidate && old.holdAt) for (var h in old.holdAt) holding.push(+h);
-    // The axis the main effort is attacking and has not taken, when not consolidating.
-    var attacking =
-        !source && old && old.steps.length && old.focus && ownerOf(rt, force, old.focus) !== sideOf(rt, force)
-          ? old.focus
-          : null,
-      movers = holding.length ? holding : old && old.effort.length ? old.effort : avail,
-      from = meanPos(rt, force, movers),
-      hold = null,
-      ruled = false;
-    for (var k = 0; k < scored.length; k++) {
-      var e = scored[k];
-      e.raw = +(e.kept ? e.score - PLAN_MARGIN : e.score).toFixed(3);
-      if (!e.steps.length) {
-        hold = e;
-        continue;
-      }
-      if (culminatedAny(rt, force, e.steps[0])) {
-        e.legal = false;
-        e.whyNot = e.steps[0] + ' culminated';
-        ruled = true;
-        continue;
-      }
-      if (source) {
-        var dd = destination(rt, force, rt.objectives.get(e.steps[0]), from, source, movers);
-        e.legal = dd.ok;
-        e[dd.ok ? 'dest' : 'whyNot'] = dd.why;
-        continue;
-      }
-      /* Not off a culminated axis, but off one he is attacking and has not taken: moving the main effort
-         elsewhere is a shift too, legal only to a destination that passes the same test (no margin: staying
-         on the axis is the alternative, not consolidating). */
-      if (attacking && e.steps[0] !== attacking) {
-        var ds = destination(rt, force, rt.objectives.get(e.steps[0]), from, attacking, movers);
-        if (!ds.ok) {
-          e.legal = false;
-          e.whyNot = ds.why;
-          ruled = true;
-          continue;
-        }
-        e.dest = ds.why;
-      }
-      e.legal = true;
-    }
-    var attack = false;
-    for (var a = 0; a < scored.length; a++) if (scored[a].steps.length && scored[a].legal) attack = true;
-    if (!source && !ruled) return { source: null, consolidate: null, attacking: attacking };
-    // Not off a culminated axis: holding is an option only when no attack is left (no plan without a main effort).
-    if (!source && attack) return { source: null, consolidate: null, attacking: attacking };
-    if (!hold) {
-      var r = scorePlan(rt, force, { steps: [] }, avail),
-        kept = !!(old && !old.steps.length);
-      hold = {
-        id: 'hold',
-        steps: [],
-        score: +(r.score + (kept ? PLAN_MARGIN : 0)).toFixed(3),
-        raw: +r.score.toFixed(3),
-        terms: r.terms,
-        kept: kept
-      };
-      scored.push(hold);
-    }
-    hold.legal = true;
-    if (source) {
-      hold.id = 'consolidate';
-      hold.consolidate = source;
-      for (var q = 0; q < scored.length; q++) {
-        var s = scored[q];
-        if (s === hold || !s.legal) continue;
-        if (s.raw < hold.raw + PLAN_MARGIN - 1e-9) {
-          s.legal = false;
-          s.whyNot = s.steps[0] + ' ' + s.raw.toFixed(2) + ' short of consolidating ' + hold.raw.toFixed(2);
-        }
-      }
-    }
-    return { source: source, consolidate: hold, attacking: attacking };
-  }
-  // Consolidating: the first step of a shift that is legal now, or null (commitPlan makes the choice).
-  function legalShift(rt, force, P) {
-    var kids = livingChildren(rt, force),
-      avail = [];
-    for (var k = 0; k < kids.length; k++) if (P.reserveOut || kids[k] !== P.reserve) avail.push(kids[k]);
-    var options = planOptions(rt, force),
-      scored = [];
-    for (var q = 0; q < options.length; q++) {
-      var r = scorePlan(rt, force, options[q], avail),
-        kept = !options[q].steps.length;
-      scored.push({
-        id: options[q].id,
-        steps: options[q].steps,
-        score: +(r.score + (kept ? PLAN_MARGIN : 0)).toFixed(3),
-        terms: r.terms,
-        kept: kept
-      });
-    }
-    var axis = axisChoice(rt, force, P, scored, avail);
-    if (!axis.source) return null;
-    for (var s = 0; s < scored.length; s++)
-      if (scored[s] !== axis.consolidate && scored[s].legal) return scored[s].steps[0];
-    return null;
-  }
-  /* The enemy the force believes at an objective on fresh reports only (by when they were sent, under
-     EVIDENCE_HOT s): what a plug rests on. */
-  function hotThreat(rt, force, o) {
-    var reps = rt.reports[force],
-      seen = [],
-      s = 0;
-    if (reps)
-      for (var key in reps) {
-        var r = reps[key];
-        if (!r || !r.contact || !fresh(rt, r, true)) continue;
-        if (dist(r.contact.x, r.contact.z, o.x, o.z) >= o.r + 50) continue;
-        var conf = r.contact.conf > 0 ? r.contact.conf : 0.5,
-          same = -1;
-        for (var q = 0; q < seen.length && same < 0; q++)
-          if (dist(seen[q].x, seen[q].z, r.contact.x, r.contact.z) < 15) same = q;
-        if (same < 0) seen.push({ x: r.contact.x, z: r.contact.z, conf: conf });
-        else if (conf > seen[same].conf) seen[same].conf = conf;
-      }
-    for (var k = 0; k < seen.length; k++) s += seen[k].conf;
-    return Math.min(2.5, s);
-  }
-  // A squad holds the ground it reported when told to (kept while it holds, so the order does not wander).
-  function holdGround(rt, force, P, j) {
-    var at = P.holdAt[j] || (P.holdAt[j] = groupPos(rt, j));
-    sendOrder(rt, force, j, {
-      objectiveId: null,
-      x: at.x,
-      z: at.z,
-      r: HOLD_R,
-      posture: 'defend',
-      fromX: at.x,
-      fromZ: at.z,
-      rallyX: rt.f.safeX[force],
-      rallyZ: rt.f.safeZ[force]
-    });
-    P.sent[j] = null;
-  }
   function planOptions(rt, force) {
     var mine = sideOf(rt, force),
       objs = objectiveList(rt),
@@ -774,24 +289,15 @@
         value = o.priority * 0.6,
         travel = dist(cx, cz, o.x, o.z) / 250,
         threat = threatW * believedThreat(rt, force, o),
-        culm =
-          culminatedAt(rt, force, o.id) || (rt.flags.axisLedger && axisCulminated(rt, force, o.id)) ? 0.9 : 0,
-        // axisLedger: where the force is fighting now, the ground it gains less 10 m a man it loses.
-        st =
-          rt.flags.axisLedger && q === 0 && rt.ledgers && rt.ledgers[force]
-            ? rt.ledgers[force].last[o.id]
-            : null,
-        mom = st ? 0.3 * Math.max(-1.5, Math.min(1, (st.ground - 10 * st.cost) / 30)) : 0;
-      s += w * (value - travel - threat - culm + mom);
-      var term = {
+        culm = culminatedAt(rt, force, o.id) ? 0.9 : 0;
+      s += w * (value - travel - threat - culm);
+      terms.push({
         obj: o.id,
         value: +(w * value).toFixed(2),
         travel: -(w * travel).toFixed(2),
         threat: -(w * threat).toFixed(2),
         culminated: -(w * culm).toFixed(2)
-      };
-      if (st) term.momentum = +(w * mom).toFixed(2);
-      terms.push(term);
+      });
       cx = o.x;
       cz = o.z;
       w *= 0.6;
@@ -858,26 +364,11 @@
         kept: kept
       });
     }
-    var axis = rt.flags.axisLedger ? axisChoice(rt, force, old, scored, avail) : null;
     scored.sort(function (a, b) {
       return b.score - a.score;
     });
-    var best = scored[0];
-    if (axis && axis.source) {
-      // Off a culminated axis: the best legal shift (each beat consolidating by PLAN_MARGIN), else consolidate.
-      best = axis.consolidate;
-      for (var b = 0; b < scored.length; b++) {
-        var cand = scored[b];
-        if (cand !== axis.consolidate && cand.legal && (best === axis.consolidate || cand.raw > best.raw))
-          best = cand;
-      }
-    } else if (axis)
-      for (var b2 = 0; b2 < scored.length; b2++)
-        if (scored[b2].legal !== false) {
-          best = scored[b2];
-          break;
-        }
-    var same = best.kept;
+    var best = scored[0],
+      same = best.kept;
     var P = {
       id: best.id,
       steps: best.steps,
@@ -905,79 +396,13 @@
        reinforced). Holding: the enemy at an objective held. Retaking
        after a loss: now. */
     P.trigger = /^lost /.test(why) ? 'now' : P.steps.length ? 'onFirst' : 'attacked';
-    if (axis) axisCommit(rt, force, old, P, best);
     P.focus = planFocus(rt, force, P);
     var fo = P.focus ? rt.objectives.get(P.focus) : null;
     P.threatAt = fo ? believedThreat(rt, force, fo) : 0;
     logPlan(P, { t: +rt.t.toFixed(1), why: why, id: P.id, score: P.score, kept: same });
     rt.plans[force] = P;
     rt.trace(force, 'plan', why + ' -> ' + P.id + (same ? ' (kept)' : ''), P.score);
-    // A displacement off an axis he was attacking: the destination's evidence, staying on that axis the alternative.
-    if (axis && !axis.source && axis.attacking && best.steps.length && best.steps[0] !== axis.attacking)
-      rt.trace(
-        force,
-        'axis',
-        'shift from ' +
-          axis.attacking +
-          ' to ' +
-          best.steps[0] +
-          ': ' +
-          best.dest +
-          ', staying on ' +
-          axis.attacking +
-          ' the alternative (' +
-          why +
-          ')',
-        best.score
-      );
-    if (axis && axis.source) {
-      var notes = [];
-      for (var n = 0; n < scored.length; n++) if (scored[n].whyNot) notes.push(scored[n].whyNot);
-      if (P.consolidate)
-        rt.trace(
-          force,
-          'axis',
-          'consolidate at ' + P.consolidate + ': no legal destination (' + (notes.join('; ') || 'none') + ')',
-          P.score
-        );
-      else
-        rt.trace(
-          force,
-          'axis',
-          'shift from ' +
-            axis.source +
-            ' to ' +
-            best.steps[0] +
-            ': ' +
-            best.dest +
-            ', ' +
-            best.raw.toFixed(2) +
-            ' against consolidating ' +
-            axis.consolidate.raw.toFixed(2),
-          best.raw
-        );
-    }
     return P;
-  }
-  /* axisLedger: what the plan keeps of the ledger's choice. Consolidating, the main effort that was
-     attacking holds the ground it last reported (each squad's place kept while it holds). */
-  function axisCommit(rt, force, old, P, best) {
-    P.consolidate = best.consolidate || null;
-    P.refocusAt = old && old.refocusAt != null ? old.refocusAt : -1e9; // when the focus last moved
-    P.heldAtStart = old ? old.heldAtStart : heldBy(rt, force); // what he held when he made his first plan
-    P.support = old && old.support ? old.support : Object.create(null);
-    P.offAxis = old && old.offAxis ? old.offAxis : Object.create(null);
-    P.supportEnd = old && old.supportEnd ? old.supportEnd : Object.create(null); // squad -> when its last mission ended
-    P.supportOf = old && old.supportOf ? old.supportOf : Object.create(null); // squad -> the focus its mission supports
-    var going = old && old.consolidate && old.consolidate === P.consolidate;
-    P.holdAt = going && old.holdAt ? old.holdAt : Object.create(null);
-    if (P.consolidate && !going && old)
-      for (var k = 0; k < old.effort.length; k++)
-        if (rt.i.alive[old.effort[k]]) P.holdAt[old.effort[k]] = groupPos(rt, old.effort[k]);
-    if (P.consolidate) {
-      P.effort = [];
-      P.consolidatedAt = going ? old.consolidatedAt : rt.t;
-    }
   }
   function logPlan(P, entry) {
     P.history.push(entry);
@@ -1014,25 +439,12 @@
         if (r && r.culminated && r.culminated.obj === S && r.culminated.t > P.committedAt)
           return 'main effort culminated at ' + S;
       }
-      if (rt.flags.axisLedger) {
-        var L = ledgerOf(rt, force),
-          cm = L.culm[S];
-        if (cm && cm.t > P.committedAt && axisCulminated(rt, force, S) && rt.t - L.brokeAt >= AXIS_DWELL)
-          return 'axis culminated at ' + S;
-      }
       if (held && P.effort.length && effortStrength(rt, force, P) < 0.4) return 'main effort spent at ' + S;
       if (held && believedThreat(rt, force, o) - P.threatAt >= 1.0) return 'stronger than believed at ' + S;
       return null;
     }
-    /* axisLedger, consolidating: until an attack is legal and beats consolidating by PLAN_MARGIN on fresh
-       evidence (the axis consolidated on is one again once its culmination is over), weighed AXIS_DWELL s
-       after consolidating at the earliest. The clock alone does not resume the attack. */
-    if (rt.flags.axisLedger && P.consolidate && rt.t - P.consolidatedAt >= AXIS_DWELL) {
-      var dest = legalShift(rt, force, P);
-      if (dest) return 'a destination at ' + dest;
-    }
     // Holding: the enemy now believed more at another objective held (the focus would move).
-    if (held && P.focus && !(rt.flags.axisLedger && rt.t - P.refocusAt < AXIS_DWELL)) {
+    if (held && P.focus) {
       var nf = planFocus(rt, force, P);
       if (nf && nf !== P.focus) return 'the enemy at ' + nf;
     }
@@ -1056,9 +468,6 @@
       if (effortFit(rt, force, P, P.effort[k])) keep.push(P.effort[k]);
     P.effort = keep;
     if (!P.focus) return;
-    var axis = !!rt.flags.axisLedger;
-    // axisLedger: no more men into a culminated axis.
-    if (axis && P.steps.length && culminatedAny(rt, force, P.focus)) return;
     var fo = rt.objectives.get(P.focus),
       kids = livingChildren(rt, force),
       free = [];
@@ -1066,7 +475,6 @@
       var s = kids[q];
       if (P.effort.indexOf(s) >= 0 || (!P.reserveOut && s === P.reserve) || !effortFit(rt, force, P, s))
         continue;
-      if (axis && P.consolidate && P.holdAt[s]) continue; // consolidating: it holds its ground
       free.push(s);
     }
     var share = P.steps.length ? EFFORT_SHARE : HOLD_SHARE,
@@ -1076,57 +484,17 @@
         pb = groupPos(rt, b);
       return dist(pa.x, pa.z, fo.x, fo.z) - dist(pb.x, pb.z, fo.x, fo.z) || a - b;
     });
-    if (axis && P.steps.length) {
-      var st = rt.ledgers && rt.ledgers[force] ? rt.ledgers[force].last[P.focus] : null;
-      if (st && st.contact >= 0.5 && st.ground < 15) return;
-    }
-    var w = 0;
-    for (; P.effort.length < want && w < free.length; w++) P.effort.push(free[w]);
-    if (axis && P.steps.length)
-      for (; w < free.length && effortPower(rt, force, P).share < EFFORT_SHARE - 1e-9; w++)
-        P.effort.push(free[w]);
+    for (var w = 0; P.effort.length < want && w < free.length; w++) P.effort.push(free[w]);
   }
   function releaseReserve(rt, force, P, why) {
     P.reserveOut = true;
     P.reserveWhy = { t: +rt.t.toFixed(1), why: why };
-    var plug = rt.flags.axisLedger ? /^plug: enemy at (\w+)/.exec(why) : null;
-    // axisLedger: a plug holds (or retakes) the objective it plugs; an exploit joins the main effort.
-    if (plug && P.reserve >= 0 && rt.i.alive[P.reserve]) P.garrison[P.reserve] = plug[1];
-    else if (P.reserve >= 0 && rt.i.alive[P.reserve] && P.effort.indexOf(P.reserve) < 0)
-      P.effort.push(P.reserve);
+    if (P.reserve >= 0 && rt.i.alive[P.reserve] && P.effort.indexOf(P.reserve) < 0) P.effort.push(P.reserve);
     logPlan(P, { t: +rt.t.toFixed(1), why: 'reserve in: ' + why, id: P.id, score: P.score, kept: true });
     rt.trace(force, 'reserve', why);
   }
-  /* axisLedger: the reserve goes in only on a named trigger, each on reports no older than EVIDENCE_HOT
-     s. Plug: the enemy believed at an objective held (1.0 or more), or an objective just lost. Exploit:
-     attacking, the main effort gaining 20 m or more over the ledger's window for under a man lost, in
-     contact half of it (pushing through, not the approach march). No backstop: "at 4 min", "below 60%"
-     and "held up" would reinforce a failure. */
-  function axisReserve(rt, force, P) {
-    var lost = P.trigger === 'now' ? /^lost (\w+)/.exec(P.why) : null;
-    if (lost) {
-      var b = (rt.objBelief[force] || {})[lost[1]];
-      if (b && rt.t - b.t <= EVIDENCE_HOT)
-        return 'plug: enemy at ' + lost[1] + ' (lost, told ' + Math.round(rt.t - b.t) + ' s ago)';
-    }
-    var held = heldBy(rt, force);
-    for (var h = 0; h < held.length; h++) {
-      var th = hotThreat(rt, force, rt.objectives.get(held[h]));
-      if (th >= 1.0)
-        return 'plug: enemy at ' + held[h] + ' (' + th.toFixed(1) + ' believed on fresh reports)';
-    }
-    if (P.steps.length && P.focus && !P.consolidate) {
-      var st = ledgerOf(rt, force).last[P.focus];
-      if (st && st.age <= EVIDENCE_HOT && st.ground >= 20 && st.cost < 1 && st.contact >= 0.5)
-        return (
-          'exploit: main effort gaining at ' + P.focus + ' (' + st.ground + ' m for ' + st.cost + ' men)'
-        );
-    }
-    return null;
-  }
   function reserveTrigger(rt, force, P) {
     if (P.reserveOut || P.reserve < 0 || !rt.i.alive[P.reserve]) return null;
-    if (rt.flags.axisLedger) return axisReserve(rt, force, P);
     if (rt.t >= RESERVE_BACKSTOP) return 'at 4 min';
     if (P.trigger === 'now') return 'counterattack: ' + P.why;
     var reps = rt.reports[force] || {};
@@ -1178,33 +546,9 @@
       force = c.i;
     if (!rt.plans) rt.plans = [];
     var P = rt.plans[force] || commitPlan(rt, force, 'first plan'),
-      mine = sideOf(rt, force);
-    if (rt.flags.axisLedger) ledgerUpdate(rt, force);
-    var broken = planBroken(rt, force, P);
-    if (broken) {
-      var was = P.focus;
-      P = commitPlan(rt, force, broken);
-      if (rt.flags.axisLedger) {
-        if (/^axis culminated/.test(broken)) ledgerOf(rt, force).brokeAt = rt.t;
-        if (P.focus !== was) P.refocusAt = rt.t;
-        /* The weight of the attack moved (to another axis, or to defence when consolidating); or, holding,
-           the defence moved to another objective held, traced as that and not as a shift of an attack. */
-        if (P.focus !== was && !P.steps.length && !P.consolidate && P.focus)
-          rt.trace(force, 'axis', 'defend ' + P.focus + ' (was ' + (was || 'none') + '): ' + broken, P.score);
-        else if (P.focus !== was)
-          rt.trace(
-            force,
-            'axis',
-            'weight from ' +
-              (was || 'defence') +
-              ' to ' +
-              (P.consolidate ? 'defence' : P.focus || 'defence') +
-              ': ' +
-              broken,
-            P.score
-          );
-      }
-    }
+      mine = sideOf(rt, force),
+      broken = planBroken(rt, force, P);
+    if (broken) P = commitPlan(rt, force, broken);
     /* respawn (#905 7862220739): fresh squads under the force (spawned after the
        plan last counted its squads) re-commit the plan around them. Without
        respawns the force's squads never grow, and this only counts them once. */
@@ -1260,20 +604,7 @@
     if (P.steps.length && P.step >= P.steps.length) P = commitPlan(rt, force, 'plan done');
     if (!P.steps.length) {
       var nf = planFocus(rt, force, P);
-      /* axisLedger: the defence moving to another objective held is a decision too, traced as one, and not
-         made again within AXIS_DWELL s of the last (no dithering between two objectives held). */
-      if (nf !== P.focus && rt.flags.axisLedger && nf && P.focus && rt.t - P.refocusAt < AXIS_DWELL)
-        nf = P.focus;
       if (nf !== P.focus) {
-        if (rt.flags.axisLedger && nf && P.focus) {
-          rt.trace(
-            force,
-            'axis',
-            'defend ' + nf + ' (was ' + P.focus + '): the enemy believed more at ' + nf,
-            P.score
-          );
-          P.refocusAt = rt.t;
-        }
         P.focus = nf;
         P.effort = [];
       }
@@ -1306,234 +637,12 @@
           ? rt.objectives.get(P.garrison[j])
           : focusObj && P.effort.indexOf(j) >= 0
             ? focusObj
-            : rt.flags.axisLedger
-              ? axisElse(rt, force, P, j, current, assigned)
-              : chooseObjective(rt, force, j, current, assigned);
+            : chooseObjective(rt, force, j, current, assigned);
       if (!o) continue;
-      if (rt.flags.axisLedger) delete P.holdAt[j];
       assigned[o.id] = (assigned[o.id] || 0) + 1;
       P.sent[j] = o.id;
       orderToObjective(rt, force, j, o);
     }
-  }
-  /* axisLedger: a squad outside the main effort, the garrisons and the reserve. No secondary assault:
-     attacking, it is unfit for the effort (spent, or its own attack culminated here) and holds its
-     ground; consolidating, the squads that were attacking hold theirs; otherwise it defends what is held,
-     or holds its ground when nothing is. Returns the objective to defend, or null once told to hold. */
-  function axisElse(rt, force, P, j, current, assigned) {
-    if (P.consolidate && P.holdAt[j]) {
-      holdGround(rt, force, P, j);
-      return null;
-    }
-    /* A support squad whose axis culminated consolidates as the main effort does: it holds its ground
-       AXIS_DWELL s at least, then goes on only to what is held or to a legal destination. */
-    var was = P.support[j];
-    if (was && !P.offAxis[j] && culminatedAny(rt, force, was)) P.offAxis[j] = { from: was, at: rt.t };
-    var off = P.offAxis[j],
-      o = chooseObjective(rt, force, j, current, assigned);
-    if (off && o) {
-      var ok =
-        ownerOf(rt, force, o.id) === sideOf(rt, force) ||
-        (o.id !== off.from &&
-          rt.t - off.at >= AXIS_DWELL &&
-          destination(rt, force, o, groupPos(rt, j), off.from, [j]).ok);
-      if (!ok) o = null;
-      else delete P.offAxis[j];
-    }
-    /* The focus is the main effort's objective: a squad outside it may defend there but never assault it
-       as a supporting squad. Otherwise this would be an unnamed secondary assault on the main effort. */
-    if (o && o.id === P.focus && ownerOf(rt, force, o.id) !== sideOf(rt, force))
-      o = chooseObjective(rt, force, j, current, assigned, true);
-    if (!o) {
-      holdGround(rt, force, P, j);
-      return null;
-    }
-    /* A support mission is legal only while supportLegal holds, weighed every cycle (Sol 8063157550): when
-       it ends the squad consolidates, and starts no new one for AXIS_DWELL s. A change of focus is a new
-       mission too (the trace names the focus it supports). */
-    var assault = ownerOf(rt, force, o.id) !== sideOf(rt, force) && o.id !== P.focus;
-    var starting = P.support[j] !== o.id || P.supportOf[j] !== P.focus;
-    if (
-      assault &&
-      (!supportLegal(rt, force, P, starting) ||
-        (starting && P.supportEnd[j] != null && rt.t - P.supportEnd[j] < AXIS_DWELL))
-    ) {
-      if (P.support[j]) P.supportEnd[j] = rt.t;
-      P.support[j] = null;
-      o = chooseObjective(rt, force, j, current, assigned, true);
-      if (!o) {
-        holdGround(rt, force, P, j);
-        return null;
-      }
-      assault = false;
-    }
-    if (assault) {
-      // Named again when the focus it supports changes: the trace states the mission as it stands.
-      if (P.support[j] !== o.id || P.supportOf[j] !== P.focus)
-        rt.trace(
-          force,
-          'axis',
-          'support: ' +
-            rt.ext[j] +
-            ' to seize ' +
-            o.id +
-            ' beside the main effort at ' +
-            P.focus +
-            ' (main effort ' +
-            Math.round(effortPower(rt, force, P).share * 100) +
-            '% of the reported power)'
-        );
-      P.support[j] = o.id;
-      P.supportOf[j] = P.focus;
-    } else {
-      if (P.support[j]) P.supportEnd[j] = rt.t;
-      P.support[j] = null;
-    }
-    return o;
-  }
-  /* A support assault beside the main effort (Kit 8063139231): while the main effort attacks, is not stuck
-     (by the ledger's 60 s, or a last 30 s that the census would call stalled or bleeding) and keeps
-     EFFORT_SHARE of the reported power the general can move; or while he holds what he has taken. Never
-     while he consolidates. */
-  function supportLegal(rt, force, P, starting) {
-    if (P.consolidate) return false;
-    if (!P.steps.length) {
-      // Holding what he has taken: an objective held now that he did not hold when the battle began.
-      var start = P.heldAtStart || [],
-        now = heldBy(rt, force);
-      if (!P.focus) return false;
-      for (var h = 0; h < now.length; h++) if (start.indexOf(now[h]) < 0) return true;
-      return false;
-    }
-    var st = rt.ledgers && rt.ledgers[force] ? rt.ledgers[force].last[P.focus] : null;
-    if (st && st.contact >= 0.5 && st.ground < 15) return false;
-    if (effortBad(rt, force, P)) return false;
-    /* A new mission does not open while the main effort is in a fight it is not clearly winning (most of
-       its squads in contact on fresh reports, and not 15 m gained over the ledger's window): concentrate
-       first. One under way is ended only by the rules above. */
-    if (starting && effortInContact(rt, force, P) && !(st && st.ground >= 15)) return false;
-    /* Nor while the axis was last judged stuck, however long ago (a renewed attack after a consolidation):
-       it is presumed stuck until a newer whole window shows otherwise. Unknown is never taken as going well. */
-    var vd = rt.ledgers && rt.ledgers[force] ? rt.ledgers[force].verdict[P.focus] : null;
-    if (starting && vd && vd.bad) return false;
-    /* And the last whole window, the one a mission opened now is judged on, must be clearly going, not just
-       short of stuck: CLEAR_GAIN m gained, or CLEAR_SLOW m with no man lost. Near the line his reports can
-       be wrong either way, and a doubtful axis is not one to open a second attack beside. */
-    if (starting) {
-      var aw = Math.floor((rt.t - WINDOW_LAG) / 30) * 30,
-        lw = aw >= 30 ? axisWindow(rt, force, P.focus, aw - 30, aw) : null;
-      if (lw && lw.n && !(lw.gain >= CLEAR_GAIN || (lw.gain >= CLEAR_SLOW && lw.lost < 1))) return false;
-    }
-    /* Nor in the last WINDOW_EDGE s of a window aligned to 0, 30, 60 s or the first WINDOW_LAG s after one:
-       the window that judges a mission opened then has not ended, or its last reports are not in. */
-    var into = rt.t - Math.floor(rt.t / 30) * 30;
-    if (starting && (into < WINDOW_LAG || into > 30 - WINDOW_EDGE)) return false;
-    // A mission opens with SHARE_MARGIN to spare over EFFORT_SHARE: his reports of his own power lag too.
-    return effortPower(rt, force, P).share >= EFFORT_SHARE + (starting ? SHARE_MARGIN : 0) - 1e-9;
-  }
-  function effortInContact(rt, force, P) {
-    var reps = rt.reports[force] || {},
-      n = 0,
-      c = 0;
-    for (var k = 0; k < P.effort.length; k++) {
-      var r = reps[rt.ext[P.effort[k]]];
-      if (!fresh(rt, r, true)) continue;
-      n++;
-      if (r.contact) c++;
-    }
-    return n > 0 && c > n / 2;
-  }
-  /* The main effort's last 30 s as the census judges an axis window, from its squads' reports in the
-     ledger: stalled (under 5 m gained and under 2 men lost, in contact) or bleeding (2 men lost or more,
-     under 15 m gained). Judged on the last 30 s and on the last whole window aligned to 0, 30, 60 s
-     that ended in the last 30 s (the census's windows); either bad is bad. */
-  function effortBad(rt, force, P) {
-    var a1 = Math.floor(rt.t / 30) * 30;
-    return effortWindow(rt, force, P, rt.t - 30, rt.t) || effortWindow(rt, force, P, a1 - 30, a1);
-  }
-  function effortWindow(rt, force, P, t0, t1) {
-    return !!P.focus && axisWindow(rt, force, P.focus, t0, t1).bad;
-  }
-  /* An axis's window as the census judges it, from the ledger's reports: { n, gain, lost, bad } over the
-     squads assaulting it when the window began, each squad's place and men estimated at the window's two
-     edges from the reports either side (no further than EDGE_S off), wherever it went in between. */
-  function axisWindow(rt, force, id, t0, t1) {
-    var L = rt.ledgers && rt.ledgers[force],
-      o = id != null ? rt.objectives.get(id) : null,
-      none = { n: 0, gain: 0, lost: 0, bad: false };
-    if (!L || !o) return none;
-    var lost = 0,
-      gain = 0,
-      wsum = 0,
-      worst = Infinity,
-      n = 0,
-      contact = false;
-    for (var key in L.hist) {
-      var h = L.hist[key],
-        a = atEdge(h, t0),
-        b = atEdge(h, t1);
-      if (!a || !b || a.obj !== id || a.posture !== 'assault') continue;
-      n++;
-      lost += Math.max(0, a.men - b.after.men);
-      var g = dist(a.x, a.z, o.x, o.z) - dist(b.x, b.z, o.x, o.z),
-        // weighted by its men, as the census averages its men's gains
-        w = Math.max(0.5, b.after.men);
-      gain += w * g;
-      wsum += w;
-      worst = Math.min(worst, g);
-      for (var q = 0; q < h.length; q++)
-        if (h[q].t >= t0 - EDGE_S && h[q].t <= t1 + EDGE_S && h[q].contact) contact = true;
-    }
-    if (!n) return none;
-    gain /= wsum;
-    /* Bad as the census would call it, on the worst squad's ground (Ergo, #1148): the census's per-man mean
-       can only be read from the men, so one squad going backwards is never averaged away by another's gain.
-       The men-weighted mean is kept for the margin a new mission needs (supportLegal). */
-    return {
-      n: n,
-      gain: gain,
-      worst: worst,
-      lost: lost,
-      bad: (worst < 5 && lost < 2 && contact) || (lost >= 2 && worst < 15)
-    };
-  }
-  /* A squad's estimated report at time t: its place interpolated between the reports either side, its
-     report before t, and (after) the first report after t, which counts a man lost by t. Null when the
-     nearest report on a side is more than EDGE_S off. */
-  function atEdge(h, t) {
-    var before = null,
-      after = null;
-    for (var k = 0; k < h.length; k++) {
-      if (h[k].t <= t) before = h[k];
-      else if (!after) after = h[k];
-    }
-    if (!before || t - before.t > EDGE_S) return null;
-    if (!after || after.t - t > EDGE_S) after = before;
-    var u = after.t > before.t ? (t - before.t) / (after.t - before.t) : 0;
-    return {
-      x: before.x + u * (after.x - before.x),
-      z: before.z + u * (after.z - before.z),
-      men: before.men,
-      obj: before.obj,
-      posture: before.posture,
-      after: after
-    };
-  }
-  function effortPower(rt, force, P) {
-    var reps = rt.reports[force] || {},
-      kids = livingChildren(rt, force),
-      all = 0,
-      mine = 0;
-    for (var k = 0; k < kids.length; k++) {
-      var j = kids[k];
-      if ((j === P.reserve && !P.reserveOut) || P.garrison[j] != null) continue;
-      // Its last report's strength, or full strength before its first: his own roster, not the enemy's.
-      var r = reps[rt.ext[j]],
-        p = (r && r.strength != null ? r.strength : 1) * (rt.children[j] ? rt.children[j].length : 0);
-      all += p;
-      if (P.effort.indexOf(j) >= 0) mine += p;
-    }
-    return { all: all, effort: mine, share: all > 0 ? mine / all : 0 };
   }
   /* The pre-mission brief: the plan as the general holds it, from his
      beliefs only. Null with intention off. */
@@ -1545,9 +654,7 @@
     for (var k = 0; k < kids.length; k++) {
       var j = kids[k],
         o = rt.orders[j],
-        sentTo = P.sent[j] !== undefined ? P.sent[j] : o ? o.objectiveId : null,
-        // axisLedger: told to hold the ground it reported (consolidating, or unfit for the main effort).
-        holding = !!(rt.flags.axisLedger && P.holdAt && P.holdAt[j] && !sentTo);
+        sentTo = P.sent[j] !== undefined ? P.sent[j] : o ? o.objectiveId : null;
       orders.push({
         squad: rt.ext[j],
         role:
@@ -1557,21 +664,13 @@
               ? 'garrison'
               : P.effort.indexOf(j) >= 0
                 ? 'main effort'
-                : holding
-                  ? 'holding'
-                  : 'supporting',
+                : 'supporting',
         objective: sentTo,
         // As he believes it: defend what he holds, assault the rest.
-        posture: sentTo
-          ? ownerOf(rt, force, sentTo) === sideOf(rt, force)
-            ? 'defend'
-            : 'assault'
-          : holding
-            ? 'defend'
-            : null
+        posture: sentTo ? (ownerOf(rt, force, sentTo) === sideOf(rt, force) ? 'defend' : 'assault') : null
       });
     }
-    var out = {
+    return {
       side: sideOf(rt, force),
       t: rt.t,
       plan: P.id,
@@ -1593,24 +692,6 @@
       history: P.history.slice(),
       rev: P.rev
     };
-    // axisLedger: each axis as the ledger has it (the objectives assaulted), and the one consolidated.
-    if (rt.flags.axisLedger) {
-      out.axes = rt.ledgers && rt.ledgers[force] ? axesBrief(rt, force) : {};
-      out.consolidate = P.consolidate || null;
-    }
-    return out;
-  }
-  function axesBrief(rt, force) {
-    var L = rt.ledgers[force],
-      out = {};
-    for (var id in L.last) {
-      out[id] = Object.assign({ culminated: axisCulminated(rt, force, id) }, L.last[id]);
-      if (out[id].culminated) out[id].at = +L.culm[id].t.toFixed(1);
-    }
-    for (var cid in L.culm)
-      if (!out[cid] && axisCulminated(rt, force, cid))
-        out[cid] = { culminated: true, at: +L.culm[cid].t.toFixed(1) };
-    return out;
   }
 
   var force = [
