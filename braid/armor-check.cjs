@@ -501,6 +501,7 @@ const OPEN = [40, 60]; // open ground on this field, 60 m either way along x
     b.step();
     const [g] = b.grenades;
     assert.ok(g && g.placed && g.dropped && him.satchels === 0 && !him.toss, 'set where he lies');
+    assert.equal(g.a, him.heading, 'and faces the way he did');
     while (b.grenades.includes(g)) b.step();
     near(b.time, due, 0.15, 'on its time');
   }
