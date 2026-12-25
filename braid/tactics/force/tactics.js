@@ -334,6 +334,63 @@
     for (var k = 0; k < seen.length; k++) s += seen[k].conf;
     return eyes ? Math.min(2.5, s) : null;
   }
+  /* What reopened a culminated axis, for the trace: the same two tests as reopened(), with the report behind
+     the one that holds (the freshest report with eyes on the objective; or his squads' power, and its newest
+     report or a squad not yet reported). */
+  function reopenEvidence(rt, force, id) {
+    var c = ledgerOf(rt, force).culm[id],
+      o = rt.objectives.get(id);
+    if (!c || c.threat == null)
+      return 'no balance on record (culminated ' + (c ? Math.round(rt.t - c.t) + ' s ago' : '') + ')';
+    var op = o ? opposition(rt, force, o) : null,
+      pw = forcePower(rt, force),
+      reps = rt.reports[force] || {};
+    if (op != null && op <= Math.max(0, c.threat - RESUME_THREAT) + 1e-9) {
+      var eyes = null;
+      for (var key in reps) {
+        var r = reps[key];
+        if (!r || r.src == null || !fresh(rt, r) || dist(r.x, r.z, o.x, o.z) > o.r + EYES_M) continue;
+        if (!eyes || r.src > eyes.r.src) eyes = { key: key, r: r };
+      }
+      return (
+        'the enemy met there ' +
+        op.toFixed(2) +
+        ' (was ' +
+        c.threat.toFixed(2) +
+        ')' +
+        (eyes
+          ? ': ' +
+            eyes.key +
+            ' report ' +
+            Math.round(rt.t - eyes.r.src) +
+            ' s old, ' +
+            Math.round(dist(eyes.r.x, eyes.r.z, o.x, o.z)) +
+            ' m from it, ' +
+            (eyes.r.contact ? 'a contact' : 'no contact')
+          : '')
+      );
+    }
+    var kids = livingChildren(rt, force),
+      newest = null,
+      unreported = null;
+    for (var k = 0; k < kids.length; k++) {
+      var rr = reps[rt.ext[kids[k]]];
+      if (!rr) unreported = rt.ext[kids[k]];
+      else if (rr.src != null && (!newest || rr.src > newest.r.src)) newest = { key: rt.ext[kids[k]], r: rr };
+    }
+    return (
+      'his power ' +
+      pw.toFixed(1) +
+      ' (was ' +
+      c.power.toFixed(1) +
+      ')' +
+      (unreported
+        ? ': ' + unreported + ' joined, not reported yet'
+        : newest
+          ? ': newest report ' + newest.key + ' ' + Math.round(rt.t - newest.r.src) + ' s old'
+          : '')
+    );
+  }
   // The reported combat power of the force's squads: each its last sitrep's strength x its size (its size before one).
   function forcePower(rt, force) {
     var reps = rt.reports[force] || {},
@@ -752,7 +809,11 @@
     WAY_CLEAR = 40, // m: a way out passes no known contact this near it, past its first 30 m
     AREA_CLEAR = 50, // m: a safer area has no known contact this near it
     LOSING = 0.15, // strength lost over 30 s: losing men (and, near its contact, overrun)
-    SURROUND_ARC = 210; // degrees of contacts around a squad: surrounded
+    SURROUND_ARC = 210, // degrees of contacts around a squad: surrounded
+    EYES_AREA = 100, // m beyond an eyes target's radius: the ring its observation area is on (his eyes reach 150)
+    EYES_R = 30, // m: the radius of an eyes mission's area
+    EYES_REACH = 250, // m: the farthest off an eyes area may be from the squad
+    EYES_S = 120; // s an eyes mission is protected (it has farther to go)
   var MISSION_ROLE = {
     defendObserve: 'observe',
     pullBackObserve: 'pull back',
@@ -841,32 +902,36 @@
         (near.length >= 3 ? ', ' + near.length + ' contacts within 60 m' : '')
     };
   }
-  /* A squad holding ground for a consolidation, its last report no older than EVIDENCE_HOT s and in contact:
-     in distress by the culmination itself (cost without progress, in contact, on the ledger's evidence).
-     Once a consolidation: a squad already given a mission in it is not given another for this. */
-  function culminatedHolder(rt, force, P, j) {
+  /* consolidationHold (Sol 8069779380, (b)): a squad holding ground for a consolidation that, on a report no
+     older than EVIDENCE_HOT s sent after the consolidation began, holds (posture defend) and is still in
+     contact. A trigger of its own, once a squad a consolidation, counted apart from pinned, overrun and
+     surrounded. It opens the course scoring only: observing is the default, and a pull-back still needs a
+     safer area and evidence that preservation is at stake (the squad losing men). */
+  function consolidationHold(rt, force, P, j) {
     if (!P.consolidate || !P.holdAt || !P.holdAt[j]) return null;
     if (P.g2log && P.g2log[j] >= P.consolidatedAt) return null;
+    var r = (rt.reports[force] || {})[rt.ext[j]];
+    if (!r || !fresh(rt, r, true) || r.src <= P.consolidatedAt || r.posture !== 'defend' || !r.contact)
+      return null;
     var h = ledgerOf(rt, force).hist[rt.ext[j]],
-      s = h && h.length ? h[h.length - 1] : null;
-    if (!s || rt.t - s.t > EVIDENCE_HOT || !s.contact || s.cx == null) return null;
-    var s0 = null;
-    for (var k = h.length - 1; k >= 0 && s.t - h[k].t <= 32; k--) s0 = h[k];
+      s = h && h.length ? h[h.length - 1] : null,
+      s0 = null;
+    if (s) for (var k = h.length - 1; k >= 0 && s.t - h[k].t <= 32; k--) s0 = h[k];
     return {
-      kind: 'culminated',
-      x: s.x,
-      z: s.z,
-      cx: s.cx,
-      cz: s.cz,
-      losing: !!(s0 && s0.str - s.str >= LOSING),
+      kind: 'consolidationHold',
+      x: r.x,
+      z: r.z,
+      cx: r.contact.x,
+      cz: r.contact.z,
+      losing: !!(s && s0 && s.t - s0.t >= 25 && s0.str - s.str >= LOSING),
       axis: null,
       why:
         'holding for the consolidation at ' +
         P.consolidate +
         ' in contact, report ' +
-        Math.round(rt.t - s.t) +
+        Math.round(rt.t - r.src) +
         ' s old, contact ' +
-        Math.round(dist(s.x, s.z, s.cx, s.cz)) +
+        Math.round(dist(r.x, r.z, r.contact.x, r.contact.z)) +
         ' m'
     };
   }
@@ -904,15 +969,112 @@
         return { ok: false, why: 'a known contact by the area' };
     return { ok: true, x: ax, z: az, why: Math.round(back) + ' m back, the way clear of known contacts' };
   }
+  /* The eyes duty (Sol 8069779380, option 2). Consolidating, the general may give a defensive-observe mission
+     a target: one objective on a plan path, not culminated and not his, whose evidence is what keeps the shift
+     to it illegal (none of his squads has had eyes on it in the last EVIDENCE_AGE s), the best by its plan's
+     score, and only one mission for it a consolidation. The area: on the ring EYES_AREA m beyond its radius
+     (within his eyes on it), no nearer his HQ's far side than the target, no nearer any contact his squads
+     report than the squad is now, and OBS_STANDOFF m from it at least, the way there clear of them by WAY_CLEAR
+     m, and no more than EYES_REACH m off; the nearest such. None: no eyes mission. The squad chooses its route
+     and post (squad tactics: observe); only a fresh report of its own from there makes the target fresh. */
+  function eyesTarget(rt, force, P) {
+    var opts = planOptions(rt, force),
+      mine = sideOf(rt, force),
+      kids = livingChildren(rt, force),
+      avail = [],
+      best = null;
+    for (var k = 0; k < kids.length; k++) if (P.reserveOut || kids[k] !== P.reserve) avail.push(kids[k]);
+    for (var q = 0; q < opts.length; q++) {
+      if (!opts[q].steps.length) continue;
+      var o = rt.objectives.get(opts[q].steps[0]);
+      if (!o || o.id === P.consolidate || ownerOf(rt, force, o.id) === mine || culminatedAny(rt, force, o.id))
+        continue;
+      if (P.eyesGiven && P.eyesGiven[o.id] === P.consolidatedAt) continue;
+      var age = eyesOn(rt, force, o);
+      if (age <= EVIDENCE_AGE) continue;
+      var sc = scorePlan(rt, force, opts[q], avail).score;
+      if (!best || sc > best.sc) best = { o: o, age: age, sc: sc };
+    }
+    return best;
+  }
+  function eyesArea(rt, force, d, o, cs) {
+    var R = o.r + EYES_AREA,
+      hx = rt.f.safeX[force],
+      hz = rt.f.safeZ[force],
+      far = dist(hx, hz, o.x, o.z),
+      best = null;
+    for (var b = 0; b < 16; b++) {
+      var an = (b * Math.PI) / 8,
+        px = o.x + Math.cos(an) * R,
+        pz = o.z + Math.sin(an) * R,
+        dd = dist(d.x, d.z, px, pz);
+      if (dd > EYES_REACH || dist(hx, hz, px, pz) > far) continue;
+      var ok = true;
+      for (var c = 0; c < cs.length && ok; c++) {
+        var then = dist(px, pz, cs[c].x, cs[c].z);
+        if (then < OBS_STANDOFF || then < dist(d.x, d.z, cs[c].x, cs[c].z) - 10) ok = false;
+      }
+      if (!ok || wayBlocked(d.x, d.z, px, pz, cs, 0, WAY_CLEAR)) continue;
+      if (!best || dd < best.d) best = { x: px, z: pz, d: dd };
+    }
+    return best;
+  }
+  function eyesMission(rt, force, P, d, cs) {
+    var tg = eyesTarget(rt, force, P);
+    if (!tg) return null;
+    var ar = eyesArea(rt, force, d, tg.o, cs);
+    if (!ar) return null;
+    return {
+      course: 'defendObserve',
+      eyes: tg.o.id,
+      x: ar.x,
+      z: ar.z,
+      r: EYES_R,
+      lookX: tg.o.x,
+      lookZ: tg.o.z,
+      until: EYES_S,
+      why:
+        'eyes on ' +
+        tg.o.id +
+        ' (' +
+        (tg.age === Infinity ? 'not seen' : 'seen ' + Math.round(tg.age) + ' s ago') +
+        ', which keeps a shift to it illegal): area ' +
+        Math.round(ar.x) +
+        ',' +
+        Math.round(ar.z) +
+        ' r ' +
+        EYES_R +
+        ', ' +
+        Math.round(dist(ar.x, ar.z, tg.o.x, tg.o.z)) +
+        ' m from it, ' +
+        Math.round(ar.d) +
+        ' m off, clear of known contacts'
+    };
+  }
+  // The freshest report of his squads with eyes on an objective, or null.
+  function eyesReport(rt, force, o) {
+    var reps = rt.reports[force] || {},
+      best = null;
+    for (var key in reps) {
+      var r = reps[key];
+      if (!r || r.src == null || !fresh(rt, r)) continue;
+      if (
+        dist(r.x, r.z, o.x, o.z) > o.r + EYES_M &&
+        !(r.contact && dist(r.contact.x, r.contact.z, o.x, o.z) < o.r + 50)
+      )
+        continue;
+      if (!best || r.src > best.r.src) best = { key: key, r: r };
+    }
+    return best;
+  }
   // The course for a squad in distress (see the head of this section), or null.
-  function distressCourse(rt, force, d, cs) {
+  function distressCourse(rt, force, P, j, d, cs) {
     var pull = !!rt.flags.pullBackObserve,
       hard = d.kind === 'overrun' || d.kind === 'surrounded';
     if (pull) {
       var sa = saferArea(rt, force, d, cs);
-      /* A pull-back beats observing when preservation does: the squad overrun, surrounded or losing men, or
-         holding the ground of an assault that has culminated (no ground left to keep there by staying). */
-      if (sa.ok && (hard || d.losing || d.kind === 'culminated'))
+      // A pull-back beats observing when preservation does: the squad overrun, surrounded or losing men.
+      if (sa.ok && (hard || d.losing))
         return {
           course: 'pullBackObserve',
           x: sa.x,
@@ -928,6 +1090,9 @@
         };
     }
     if (!rt.flags.defendObserve) return null;
+    // Consolidating: a defensive-observe mission may also put eyes on the next objective (eyesMission).
+    var ey = P.consolidate ? eyesMission(rt, force, P, d, cs) : null;
+    if (ey) return ey;
     var dx = d.x - d.cx,
       dz = d.z - d.cz,
       l = Math.sqrt(dx * dx + dz * dz) || 1;
@@ -963,9 +1128,33 @@
     if (!P.g2) P.g2 = Object.create(null);
     if (!P.g2log) P.g2log = Object.create(null);
     for (var k0 in P.g2) {
-      var j0 = +k0;
-      if (!rt.i.alive[j0]) delete P.g2[k0];
-      else if (rt.t >= P.g2[k0].until) releaseMission(rt, force, P, j0, 'expired');
+      var j0 = +k0,
+        m0 = P.g2[k0];
+      if (!rt.i.alive[j0]) {
+        delete P.g2[k0];
+        continue;
+      }
+      if (m0.eyes && !m0.eyesAt) {
+        var r0 = (rt.reports[force] || {})[rt.ext[j0]],
+          t0 = rt.objectives.get(m0.eyes);
+        if (r0 && r0.src > m0.at && fresh(rt, r0) && t0 && dist(r0.x, r0.z, t0.x, t0.z) <= t0.r + EYES_M) {
+          m0.eyesAt = r0.src;
+          rt.trace(
+            force,
+            'distress',
+            'eyes on ' +
+              m0.eyes +
+              ': ' +
+              rt.ext[j0] +
+              ' report ' +
+              Math.round(rt.t - r0.src) +
+              ' s old, ' +
+              Math.round(dist(r0.x, r0.z, t0.x, t0.z)) +
+              ' m from it'
+          );
+        }
+      }
+      if (rt.t >= m0.until) releaseMission(rt, force, P, j0, 'expired');
     }
     var cs = knownContacts(rt, force),
       kids = livingChildren(rt, force),
@@ -974,9 +1163,9 @@
     for (var q = 0; q < kids.length; q++) {
       var j = kids[q];
       if (onMission(rt, P, j) || (j === P.reserve && !P.reserveOut)) continue;
-      var d = distressOf(rt, force, j, cs) || culminatedHolder(rt, force, P, j);
+      var d = distressOf(rt, force, j, cs) || consolidationHold(rt, force, P, j);
       if (!d) continue;
-      var c = distressCourse(rt, force, d, cs);
+      var c = distressCourse(rt, force, P, j, d, cs);
       rt.trace(force, 'distress', rt.ext[j] + ' ' + d.kind + ': ' + d.why);
       if (!c) continue;
       P.g2[j] = {
@@ -984,14 +1173,16 @@
         kind: d.kind,
         axis: d.axis,
         at: rt.t,
-        until: rt.t + PROTECT_S,
+        until: rt.t + (c.until || PROTECT_S),
         x: c.x,
         z: c.z,
-        r: OBS_R,
-        lookX: d.cx,
-        lookZ: d.cz
+        r: c.r || OBS_R,
+        lookX: c.lookX != null ? c.lookX : d.cx,
+        lookZ: c.lookZ != null ? c.lookZ : d.cz,
+        eyes: c.eyes || null
       };
       P.g2log[j] = rt.t;
+      if (c.eyes) (P.eyesGiven || (P.eyesGiven = Object.create(null)))[c.eyes] = P.consolidatedAt;
       if (d.axis) onAxis[d.axis] = (onAxis[d.axis] || 0) + 1;
       rt.trace(
         force,
@@ -1004,7 +1195,7 @@
           ', ' +
           c.why +
           ', protected until ' +
-          Math.round(rt.t + PROTECT_S) +
+          Math.round(rt.t + (c.until || PROTECT_S)) +
           ' s'
       );
       // Not in the main effort or on a support mission while it is on this one.
@@ -1093,6 +1284,29 @@
      after the consolidation began, that shows a change since it began in posture, position (10 m), contact
      or strength (0.15), post-distress when its squad had a mission meanwhile. Traced, for the census. */
   function consolidationExit(rt, force, old, P) {
+    // A shift to the target of an eyes mission of this consolidation: the report that put eyes on it.
+    var D = P.steps.length ? rt.objectives.get(P.steps[0]) : null;
+    if (D && old.eyesGiven && old.eyesGiven[D.id] === old.consolidatedAt) {
+      var ey = eyesReport(rt, force, D);
+      if (ey && ey.r.src > old.consolidatedAt) {
+        rt.trace(
+          force,
+          'axis',
+          'consolidation at ' +
+            old.consolidate +
+            ' ends: ' +
+            ey.key +
+            ' report ' +
+            Math.round(rt.t - ey.r.src) +
+            ' s old shows eyes on ' +
+            D.id +
+            ' (' +
+            Math.round(dist(ey.r.x, ey.r.z, D.x, D.z)) +
+            ' m from it), post-distress'
+        );
+        return;
+      }
+    }
     var snap = old.consolSnap || {},
       reps = rt.reports[force] || {},
       best = null;
@@ -1391,6 +1605,7 @@
     P.supportOf = old && old.supportOf ? old.supportOf : Object.create(null); // squad -> the focus its mission supports
     P.g2 = old && old.g2 ? old.g2 : undefined; // G2: squad -> its distress mission
     P.g2log = old && old.g2log ? old.g2log : undefined; // G2: squad -> when its last mission began
+    P.eyesGiven = old && old.eyesGiven ? old.eyesGiven : undefined; // G2: objective -> the consolidation its eyes mission was in
     var going = old && old.consolidate && old.consolidate === P.consolidate;
     P.holdAt = going && old.holdAt ? old.holdAt : Object.create(null);
     if (P.consolidate && !going && old)
@@ -1470,11 +1685,18 @@
     /* axisLedger, consolidating: until an attack is legal and beats consolidating by PLAN_MARGIN on fresh
        evidence (the axis consolidated on is one again once its culmination is over), weighed AXIS_DWELL s
        after consolidating at the earliest. The clock alone does not resume the attack. */
-    /* G2: the axis consolidated on has reopened (the balance there changed on fresh reports, axisCulminated):
-       the general weighs his plans again. Without this a reopened axis never ended a consolidation, since
-       legalShift weighs only shifts off an axis still culminated. */
-    if (g2On(rt) && P.consolidate && !axisCulminated(rt, force, P.consolidate))
+    /* The axis consolidated on has reopened, on G1's own changed-balance rule (axisCulminated, reopened): the
+       consolidation ends and the plans are weighed as usual (Sol 8069779380, (a)). No trigger and no threshold
+       of its own; traced with the report that reopened it. (Before, a reopened axis never ended a consolidation:
+       legalShift weighs only shifts off an axis still culminated.) */
+    if (rt.flags.axisLedger && P.consolidate && !axisCulminated(rt, force, P.consolidate)) {
+      rt.trace(
+        force,
+        'axis',
+        'consolidation at ' + P.consolidate + ' reopens: ' + reopenEvidence(rt, force, P.consolidate)
+      );
       return 'the balance at ' + P.consolidate + ' changed';
+    }
     if (rt.flags.axisLedger && P.consolidate && rt.t - P.consolidatedAt >= AXIS_DWELL) {
       var dest = legalShift(rt, force, P);
       if (dest) return 'a destination at ' + dest;
