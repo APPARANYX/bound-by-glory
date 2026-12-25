@@ -421,8 +421,8 @@ function movablePower(ord, f, size) {
 /* G1 named support missions (Kit 8063139231, option 2). A mission is traced by name, 'support: <squad> to seize <A> beside the main
    effort at <B> (main effort <N>% of the reported power)', and is legal only if the census, which measures all of it itself, finds:
    the trace complete and B the main effort's objective; the main effort attacking, not stalled or bleeding in the last window and
-   holding at least 60% of the movable reported power at the start, or the force holding an objective it took; never at a
-   consolidation (no focus) and never into an axis the ledger marked culminated (150 s), at the start or any sample after. A mission
+   holding at least 60% of the movable reported power at the start, or the force holding an objective it took; never while the
+   general consolidates and never into an axis the ledger marked culminated (150 s), at the start or any sample after. A mission
    that fails any is counted as unnamed. Returns the legal squad-samples and the counts. */
 var SUPPORT =
   /^support: ([\w-]+) to seize (\w+) beside the main effort at (\w+) \(main effort (\d+)% of the reported power\)$/;
@@ -461,8 +461,10 @@ function supportMissions(trace, wins, size) {
       head = /^support: ([\w-]+)/.exec(ev.why),
       squad = m ? m[1] : head ? head[1] : null,
       A = m ? m[2] : (/ seize (\w+)/.exec(ev.why) || [])[1];
-    var k0 = sampleIndex(trace, ev.t) + 1;
-    // the order appears in the first sample after the event (or the one after it)
+    var k0 = sampleIndex(trace, ev.t);
+    if (k0 < 0) k0 = 0;
+    else if (Math.abs(trace.samples[k0].t - ev.t) > 1e-6) k0++;
+    // The order is in that sample, or one late (an event can share a sample's timestamp).
     var k = -1;
     for (var q = k0; q <= k0 + 1 && k < 0 && q < trace.samples.length; q++) {
       var o0 = squad && ordersAt(trace.samples[q], ev.side)[squad];
@@ -502,11 +504,13 @@ function supportMissions(trace, wins, size) {
         oj = ordersAt(sj, ev.side)[squad],
         gj = (sj.gens || []).filter(x => x && x.side === ev.side)[0];
       if (!oj || oj.posture !== 'assault' || oj.obj !== A) break;
-      if (!gj || !gj.focus) {
+      if (!gj || gj.consolidate || !gj.focus) {
         out.illegal.consolidating++;
         out.legalMissions--;
         break;
       }
+      // A changed main-effort focus is a new mission (the runtime traces it); this one stops here.
+      if (m && gj.focus !== m[3]) break;
       if (culminated(ev.side, A, sj.t)) {
         out.illegal.culminated++;
         out.legalMissions--;

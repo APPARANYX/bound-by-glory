@@ -149,7 +149,20 @@ var MUTANTS = [
     "if (w && (w.status === 'stalled' || w.status === 'bleeding')) reasons.push('stuck');",
     "if (w && (w.status === 'stalled')) reasons.push('stuck');"
   ],
-  ['pc', 'a consolidation mid-mission is legal', 'if (!gj || !gj.focus) {', 'if (false) {'],
+  ['pc', 'a consolidation mid-mission is legal', 'if (!gj || gj.consolidate || !gj.focus) {', 'if (false) {'],
+  [
+    'pc',
+    'a consolidation with a focus is legal',
+    'if (!gj || gj.consolidate || !gj.focus) {',
+    'if (!gj || !gj.focus) {'
+  ],
+  ['pc', 'a focus change does not end a mission', 'if (m && gj.focus !== m[3]) break;', 'if (false) break;'],
+  [
+    'pc',
+    'an order at the event sample is missed',
+    'if (Math.abs(trace.samples[k0].t - ev.t) > 1e-6) k0++;',
+    'k0++;'
+  ],
   ['pc', 'a culminated axis mid-mission is legal', 'if (culminated(ev.side, A, sj.t)) {', 'if (false) {'],
   [
     'pc',
