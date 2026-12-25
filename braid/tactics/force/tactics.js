@@ -261,7 +261,7 @@
      and fire. */
   var AXIS_WINDOW = 60, // s of sitreps an axis is judged on (Ivan 8051265551)
     AXIS_FULL = 50, // s of them a squad needs on an axis to be judged there
-    AXIS_HOLD = 150, // s a culminated axis is no option
+    AXIS_HOLD = 160, // s a culminated axis is no option: the census holds it 150 s from its trace, on samples 5 s apart
     AXIS_DWELL = 60, // s after the ledger broke a plan, or the general consolidated, before he can again
     AXIS_NEAR = 40, // m: an axis this near its objective and gaining is never culminated
     EYES_M = 150, // m beyond an objective's radius from which a squad's report is the general's eyes on it
@@ -931,6 +931,8 @@
      attacking holds the ground it last reported (each squad's place kept while it holds). */
   function axisCommit(rt, force, old, P, best) {
     P.consolidate = best.consolidate || null;
+    P.refocusAt = old && old.refocusAt != null ? old.refocusAt : -1e9; // when the focus last moved
+    P.heldAtStart = old ? old.heldAtStart : heldBy(rt, force); // what he held when he made his first plan
     P.support = old && old.support ? old.support : Object.create(null);
     P.offAxis = old && old.offAxis ? old.offAxis : Object.create(null);
     P.supportEnd = old && old.supportEnd ? old.supportEnd : Object.create(null); // squad -> when its last mission ended
@@ -998,7 +1000,7 @@
       if (dest) return 'a destination at ' + dest;
     }
     // Holding: the enemy now believed more at another objective held (the focus would move).
-    if (held && P.focus) {
+    if (held && P.focus && !(rt.flags.axisLedger && rt.t - P.refocusAt < AXIS_DWELL)) {
       var nf = planFocus(rt, force, P);
       if (nf && nf !== P.focus) return 'the enemy at ' + nf;
     }
@@ -1152,6 +1154,7 @@
       P = commitPlan(rt, force, broken);
       if (rt.flags.axisLedger) {
         if (/^axis culminated/.test(broken)) ledgerOf(rt, force).brokeAt = rt.t;
+        if (P.focus !== was) P.refocusAt = rt.t;
         /* The weight of the attack moved (to another axis, or to defence when consolidating); or, holding,
            the defence moved to another objective held, traced as that and not as a shift of an attack. */
         if (P.focus !== was && !P.steps.length && !P.consolidate && P.focus)
@@ -1225,7 +1228,20 @@
     if (P.steps.length && P.step >= P.steps.length) P = commitPlan(rt, force, 'plan done');
     if (!P.steps.length) {
       var nf = planFocus(rt, force, P);
+      /* axisLedger: the defence moving to another objective held is a decision too, traced as one, and not
+         made again within AXIS_DWELL s of the last (no dithering between two objectives held). */
+      if (nf !== P.focus && rt.flags.axisLedger && nf && P.focus && rt.t - P.refocusAt < AXIS_DWELL)
+        nf = P.focus;
       if (nf !== P.focus) {
+        if (rt.flags.axisLedger && nf && P.focus) {
+          rt.trace(
+            force,
+            'axis',
+            'defend ' + nf + ' (was ' + P.focus + '): the enemy believed more at ' + nf,
+            P.score
+          );
+          P.refocusAt = rt.t;
+        }
         P.focus = nf;
         P.effort = [];
       }
@@ -1305,7 +1321,7 @@
     var assault = ownerOf(rt, force, o.id) !== sideOf(rt, force) && o.id !== P.focus;
     if (
       assault &&
-      (!supportLegal(rt, force, P) ||
+      (!supportLegal(rt, force, P, P.support[j] !== o.id) ||
         (P.support[j] !== o.id && P.supportEnd[j] != null && rt.t - P.supportEnd[j] < AXIS_DWELL))
     ) {
       if (P.support[j]) P.supportEnd[j] = rt.t;
@@ -1322,8 +1338,9 @@
       if (P.support[j] !== o.id || P.supportOf[j] !== P.focus)
         rt.trace(
           force,
-          'support',
-          rt.ext[j] +
+          'axis',
+          'support: ' +
+            rt.ext[j] +
             ' to seize ' +
             o.id +
             ' beside the main effort at ' +
@@ -1344,18 +1361,46 @@
      (by the ledger's 60 s, or a last 30 s that the census would call stalled or bleeding) and keeps
      EFFORT_SHARE of the reported power the general can move; or while he holds what he has taken. Never
      while he consolidates. */
-  function supportLegal(rt, force, P) {
+  function supportLegal(rt, force, P, starting) {
     if (P.consolidate) return false;
-    if (!P.steps.length) return !!P.focus && heldBy(rt, force).length > 0;
+    if (!P.steps.length) {
+      // Holding what he has taken: an objective held now that he did not hold when the battle began.
+      var start = P.heldAtStart || [],
+        now = heldBy(rt, force);
+      if (!P.focus) return false;
+      for (var h = 0; h < now.length; h++) if (start.indexOf(now[h]) < 0) return true;
+      return false;
+    }
     var st = rt.ledgers && rt.ledgers[force] ? rt.ledgers[force].last[P.focus] : null;
     if (st && st.contact >= 0.5 && st.ground < 15) return false;
     if (effortBad(rt, force, P)) return false;
+    /* A new mission does not open while the main effort is in a fight it is not clearly winning (most of
+       its squads in contact on fresh reports, and not 15 m gained over the ledger's window): concentrate
+       first. One under way is ended only by the rules above. */
+    if (starting && effortInContact(rt, force, P) && !(st && st.ground >= 15)) return false;
     return effortPower(rt, force, P).share >= EFFORT_SHARE - 1e-9;
+  }
+  function effortInContact(rt, force, P) {
+    var reps = rt.reports[force] || {},
+      n = 0,
+      c = 0;
+    for (var k = 0; k < P.effort.length; k++) {
+      var r = reps[rt.ext[P.effort[k]]];
+      if (!fresh(rt, r, true)) continue;
+      n++;
+      if (r.contact) c++;
+    }
+    return n > 0 && c > n / 2;
   }
   /* The main effort's last 30 s as the census judges an axis window, from its squads' reports in the
      ledger: stalled (under 5 m gained and under 2 men lost, in contact) or bleeding (2 men lost or more,
-     under 15 m gained). */
+     under 15 m gained). Judged on the last 30 s and on the last whole window aligned to 0, 30, 60 s
+     that ended in the last 30 s (the census's windows); either bad is bad. */
   function effortBad(rt, force, P) {
+    var a1 = Math.floor(rt.t / 30) * 30;
+    return effortWindow(rt, force, P, rt.t - 30, rt.t) || effortWindow(rt, force, P, a1 - 30, a1);
+  }
+  function effortWindow(rt, force, P, t0, t1) {
     var L = rt.ledgers && rt.ledgers[force],
       o = P.focus ? rt.objectives.get(P.focus) : null;
     if (!L || !o) return false;
@@ -1366,16 +1411,15 @@
     for (var k = 0; k < P.effort.length; k++) {
       var list = L.sq[rt.ext[P.effort[k]]];
       if (!list || !list.length) continue;
-      var last = list[list.length - 1],
-        first = null;
-      if (last.obj !== P.focus || rt.t - last.t > EVIDENCE_HOT) continue;
-      for (
-        var q = list.length - 1;
-        q >= 0 && list[q].obj === P.focus && list[q].epoch === last.epoch && last.t - list[q].t <= 30;
-        q--
-      )
-        first = list[q];
-      if (!first || last.t - first.t < 25) continue;
+      var first = null,
+        last = null;
+      for (var q = 0; q < list.length; q++) {
+        var e = list[q];
+        if (e.obj !== P.focus || e.t < t0 - 2.5 || e.t > t1 + 2.5) continue;
+        if (!first) first = e;
+        last = e;
+      }
+      if (!first || last.t - first.t < 20 || first.epoch !== last.epoch) continue;
       n++;
       lost += Math.max(0, first.men - last.men);
       gain += dist(first.x, first.z, o.x, o.z) - dist(last.x, last.z, o.x, o.z);

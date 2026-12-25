@@ -77,9 +77,15 @@ function watched(opts, seconds) {
           !br.consolidate &&
           traces.some(
             r =>
-              r.action === 'support' &&
+              r.action === 'axis' &&
               r.why.indexOf(
-                o.squad + ' to seize ' + o.objective + ' beside the main effort at ' + br.focus + ' ('
+                'support: ' +
+                  o.squad +
+                  ' to seize ' +
+                  o.objective +
+                  ' beside the main effort at ' +
+                  br.focus +
+                  ' ('
               ) === 0 &&
               /\(main effort \d+% of the reported power\)$/.test(r.why)
           );
