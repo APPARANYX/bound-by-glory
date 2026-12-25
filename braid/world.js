@@ -197,6 +197,11 @@
          force axis ledger). Off by default here and in the Lab (?axisLedger=1 or the token axis-ledger on):
          off, the generals plan as before, exactly. */
       rt.flags.axisLedger = !!opts.axisLedger;
+      /* distressRelief (#905 8053018361, Ivan 2026-12-24; with axisLedger): a general pulls back a squad pinned or
+         being overrun that has a route out, and reinforces one that has none (never with his main effort), and
+         calls an axis with two squads in distress culminated. Off by default here and in the Lab
+         (?distressRelief=1 or the token distress-relief, which turns the ledger on too). */
+      rt.flags.distressRelief = !!opts.distressRelief;
       /* downedClear:false: the throw check passes over a friend lying wounded
        (he is not counted among the living). On: none within 13 m of the
        burst. */

@@ -472,6 +472,7 @@
       wallGrenade: true,
       intention: true,
       axisLedger: false, // off by default (world opts.axisLedger)
+      distressRelief: false, // off by default (world opts.distressRelief; needs axisLedger)
       downedClear: true,
       arrivedHold: true,
       dropNotBack: true,

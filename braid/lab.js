@@ -758,7 +758,9 @@
         // ?popSettle=0 (or the token no-pop-settle): a man fires the tick he makes out a man who pops up.
         popSettle: !/[?&]popSettle=(0|false|off)(&|$)/i.test(location.search),
         // ?axisLedger=1 (or the token axis-ledger, battle B): the generals' axis ledger (#905). Off by default.
-        axisLedger: /[?&]axisLedger=(1|true|on)(&|$)/i.test(location.search)
+        axisLedger: /[?&](axisLedger|distressRelief)=(1|true|on)(&|$)/i.test(location.search),
+        // ?distressRelief=1 (or the token distress-relief, battle B): relieve or reinforce squads in distress (#905). Off by default.
+        distressRelief: /[?&]distressRelief=(1|true|on)(&|$)/i.test(location.search)
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -788,6 +790,7 @@
       else if (v === 'no-wall-grenade') flags.wallGrenade = false;
       else if (v === 'no-intention') flags.intention = false;
       else if (v === 'axis-ledger') flags.axisLedger = true;
+      else if (v === 'distress-relief') flags.axisLedger = flags.distressRelief = true;
       else if (v === 'no-downed-clear') flags.downedClear = false;
       else if (v === 'no-arrived-hold') flags.arrivedHold = false;
       else if (v === 'no-drop-not-back') flags.dropNotBack = false;
@@ -878,6 +881,7 @@
       wallGrenade: flags.wallGrenade,
       intention: flags.intention,
       axisLedger: flags.axisLedger,
+      distressRelief: flags.distressRelief,
       downedClear: flags.downedClear,
       arrivedHold: flags.arrivedHold,
       dropNotBack: flags.dropNotBack,
