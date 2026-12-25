@@ -12,10 +12,12 @@
  *   bounds       (Sol 8073000832) on its way back in contact a squad bounds: every task it sends gives the moving
  *                team withdraw and the other hold (hold to all while no covered bound exists); each bound goes to a
  *                cover spot 5 m back or more, both teams move, and 90% of the bounds that end by their rule end
- *                with the movers at their places
- *   abort        (controlled) a squad on a pull-back, in contact, with no cover the world reports on its way back
- *                holds and observes (no task to cross open ground); given a spot 20 m back, team 0 bounds to it
- *                and team 1 holds
+ *                with the movers stopped at their own spots (meeting 3, countryside 42 and 11)
+ *   controlled   a squad on a pull-back, in contact (planted cover, shelter and movement): with no cover the world
+ *                reports on its way back it holds and observes (no task to cross open ground); with cover but its
+ *                covering team out of cover, nobody moves; with both, team 0 bounds, each man to a cover spot of his
+ *                own, and a contact lost for one think does not send it walking back; when the bound's time is up
+ *                with team 0 out of cover, team 1 does not go on the timer; once team 0 is in cover, team 1 bounds
  *   intent       while its squad bounds the force orders one area a mission and never orders a soldier
  *   squad        a squad told to observe never bounds, advances, clears or sends men out to look while it is (from 3 s
  *                after the order reaches it: its next think; a squad waiting for a new leader decides after succession)
@@ -297,7 +299,8 @@ test('a reopened axis does not churn a consolidation on the same old culmination
 /* The bounded way back (Sol 8073000832): squad tactics owns it. Every task a squad on a mission sends while it
    bounds gives the moving team withdraw and the other team hold, and while it holds for want of a covered bound,
    hold to all; every bound goes to a cover spot at least 5 m back, both teams move, and of the bounds that end by
-   their own rule at least 90% end with the movers at their places. */
+   their own rule (at their spots, or time up) at least 90% end with the movers stopped at their own spots. */
+let bounding = null;
 const BOUND_BACK = /^bound-back: team-(0|1|all) to cover at -?\d+,-?\d+ \((\d+) m back\)$/;
 test('on its way back in contact a squad bounds: one team moves to a covered bound while the other holds', function () {
   let tasks = 0,
@@ -305,7 +308,13 @@ test('on its way back in contact a squad bounds: one team moves to a covered bou
     there = 0,
     timeUp = 0;
   const teams = {};
-  for (const w of battles()) {
+  // and countryside 11 (5v5) to 600 s, where squads on missions bound often
+  if (!bounding)
+    bounding = watched(
+      Object.assign({ scenario: 'countryside', seed: 11, squads: 5, enemySquads: 5 }, G2),
+      600
+    );
+  for (const w of battles().concat([bounding])) {
     tasks += w.boundTasks;
     assert.deepEqual(w.badRoles.slice(0, 3), [], w.badRoles.length + ' tasks against the roles');
     for (const r of w.bounds) {
@@ -316,26 +325,26 @@ test('on its way back in contact a squad bounds: one team moves to a covered bou
         assert.ok(+m[2] >= 5, r.why);
         starts++;
         teams[m[1]] = 1;
-      } else if (/ at its places after /.test(r.why)) there++;
+      } else if (/ at its spots after /.test(r.why)) there++;
       else if (/ time up after /.test(r.why)) timeUp++;
       else
         assert.match(
           r.why,
-          /^(abort-to-observe: no covered next bound|bound-done: team-\d (in the area|out of contact))$/
+          /^(abort-to-observe: no covered next bound|bound-done: team-(\d|all) (in the area|no enemy believed|a team lost after \d+ s))$/
         );
     }
   }
   assert.ok(tasks >= 20 && starts >= 2, tasks + ' bound tasks, ' + starts + ' bounds');
   assert.ok(teams['0'] && teams['1'], 'both teams moved: ' + Object.keys(teams));
   assert.ok(
-    there + timeUp >= 2 && there >= 0.9 * (there + timeUp),
-    there + ' at their places, ' + timeUp + ' time up'
+    there + timeUp >= 5 && there >= 0.9 * (there + timeUp),
+    there + ' at their spots, ' + timeUp + ' time up'
   );
 });
 
 /* Controlled: one squad of meeting 3 on a pull-back, out of its area and in contact, with the cover the world
    reports for it set by the check: none on the way back, then one spot 20 m back. Its own observe action decides. */
-test('with no covered next bound a squad does not cross open ground: it holds and observes; with one it bounds', function () {
+test('with no covered next bound a squad does not cross open ground; it bounds only with its covering team in cover', function () {
   const Core = require(path.join(__dirname, 'tactics', 'core', 'tactics.js'));
   const Squad = require(path.join(__dirname, 'tactics', 'squad', 'tactics.js'));
   const observe = Squad.table.find(a => a.id === 'observe');
@@ -389,57 +398,84 @@ test('with no covered next bound a squad does not cross open ground: it holds an
     if (i === sq && action === 'observe') traced.push(why);
     return trace.apply(this, arguments);
   };
-  const decide = spots => {
+  // The check sets what the squad knows: the cover the world reports, each man's own cover state, who is moving.
+  const t0 = kids.filter(j => rt.i.team[j] === 0),
+    t1 = kids.filter(j => rt.i.team[j] === 1);
+  const decide = (spots, opt) => {
+    opt = opt || {};
     rt.adapter.cover = () => ({ sheltered: false, spots: spots });
     if (!rt.coverState) rt.coverState = [];
-    for (const j of kids) rt.coverState[j] = { t: rt.t, sheltered: false, spots: [] };
-    for (const j of kids) if (rt._taskKeys) rt._taskKeys[j] = undefined;
+    for (const j of kids) {
+      const sheltered = opt.sheltered ? opt.sheltered.includes(j) : true;
+      rt.coverState[j] = { t: rt.t, sheltered: sheltered, spots: [] };
+      rt.i.move[j] = opt.moving && opt.moving.includes(j) ? 1 : 0;
+      if (rt._taskKeys) rt._taskKeys[j] = undefined;
+    }
     sent.length = 0;
     traced.length = 0;
     const c = Core.context(rt, sq);
-    c.contact = true;
+    c.contact = opt.contact !== false;
     c.threat = { x: cx - ux * 60, z: cz - uz * 60, conf: 1, d: 60 };
     observe.run(c);
   };
+  const roles = () => sent.map(s => rt.i.team[s.to] + ':' + s.role);
+  const back = m => ({ x: cx + ux * m, z: cz + uz * m });
   try {
+    // 1. No cover the world reports on the way back: no order to cross open ground; all hold and observe.
     decide([]);
     assert.deepEqual(traced, ['abort-to-observe: no covered next bound']);
     assert.equal(rt.i.boundTeam[sq], -4);
     assert.equal(sent.length, kids.length, sent.length + ' tasks');
     assert.ok(
       sent.every(s => s.role === 0),
-      'a task to cross open ground: ' + JSON.stringify(sent)
+      'a task to cross open ground: ' + roles()
     );
-    // a cover spot 20 m back: team 0 bounds to it, team 1 holds and covers
-    decide([{ x: cx + ux * 20, z: cz + uz * 20 }]);
+    // 2. Cover 20 m back, but the team that would cover the bound (team 1) is not in cover: nobody moves.
+    decide([back(20)], { sheltered: t0 });
+    assert.deepEqual(traced, []);
+    assert.ok(
+      sent.every(s => s.role === 0),
+      'a bound with its covering team out of cover: ' + roles()
+    );
+    // 3. Team 1 in cover: team 0 bounds, each man to a spot of his own; team 1 holds and covers.
+    const four = [0, 1, 2, 3].map(k => ({
+      x: back(20).x + (k - 1.5) * 4 * uz,
+      z: back(20).z - (k - 1.5) * 4 * ux
+    }));
+    decide(four, { contact: false }); // a contact lost for one think: it still bounds, it does not walk back
     assert.equal(traced.length, 1, traced.join('; '));
-    // the ground it gains: from team 0's middle to the area, less from the spot to the area
-    const t0 = kids.filter(j => rt.i.team[j] === 0),
-      ax = rt.orders[sq].x,
-      az = rt.orders[sq].z,
-      mx = t0.reduce((a, j) => a + rt.f.x[j], 0) / t0.length,
-      mz = t0.reduce((a, j) => a + rt.f.z[j], 0) / t0.length,
-      gain = Math.round(Math.hypot(mx - ax, mz - az) - Math.hypot(cx + ux * 20 - ax, cz + uz * 20 - az));
-    assert.equal(
-      traced[0],
-      'bound-back: team-0 to cover at ' +
-        Math.round(cx + ux * 20) +
-        ',' +
-        Math.round(cz + uz * 20) +
-        ' (' +
-        gain +
-        ' m back)'
-    );
+    assert.match(traced[0], /^bound-back: team-0 to cover at -?\d+,-?\d+ \(\d+ m back\)$/);
     assert.equal(rt.i.boundTeam[sq], 0);
+    const given = {};
     for (const s of sent) {
-      if (rt.i.team[s.to] === 0) {
-        assert.equal(s.role, 4, 'team 0 withdraws');
-        assert.ok(
-          Math.hypot(s.rx - (cx + ux * 20), s.rz - (cz + uz * 20)) <= 16,
-          'to its place on the bound'
-        );
-      } else assert.equal(s.role, 0, 'team 1 holds');
+      if (rt.i.team[s.to] === 1) {
+        assert.equal(s.role, 0, 'team 1 holds');
+        continue;
+      }
+      assert.equal(s.role, 4, 'team 0 withdraws');
+      const at = four.find(p => Math.hypot(p.x - s.rx, p.z - s.rz) <= 2.5); // the task's rally, to 5 m
+      assert.ok(at, 'team 0 goes to a cover spot: ' + s.rx + ',' + s.rz);
+      given[four.indexOf(at)] = (given[four.indexOf(at)] || 0) + 1;
     }
+    assert.ok(
+      Object.keys(given).length >= Math.min(t0.length, 4) - 1,
+      'spots of their own: ' + JSON.stringify(given)
+    );
+    // 4. The bound's time is up with team 0 still out of cover: team 1 does not go on a timer; all hold.
+    rt.t += 40;
+    decide(four, { sheltered: t1, moving: t0 });
+    assert.match(traced[0] || '', /^bound-done: team-0 time up after \d+ s$/);
+    assert.ok(
+      sent.every(s => s.role === 0),
+      'roles changed on a timer: ' + roles()
+    );
+    // 5. Team 0 now stopped and in cover: team 1 bounds.
+    decide(four.map(p => ({ x: p.x + ux * 15, z: p.z + uz * 15 })));
+    assert.match(traced[0] || '', /^bound-back: team-1 to cover at /);
+    assert.ok(
+      sent.every(s => s.role === (rt.i.team[s.to] === 1 ? 4 : 0)),
+      'roles: ' + roles()
+    );
   } finally {
     rt.send = send;
     rt.trace = trace;
