@@ -5,7 +5,8 @@
  *
  *   off          with the flag off a stored sitrep has no G1 field (posture, transit) and the generals keep no ledger
  *   one effort   with it on (meeting 3, 420 s, and countryside 42), in every brief every assault order is the main
- *                effort's on the focus or a garrison's (a plug), so there is no secondary assault; no squad is ordered
+ *                effort's on the focus, a garrison's (a plug) or a named support mission's (traced with its squad,
+ *                objective, the focus and the main effort's share; not while consolidating); no squad is ordered
  *                to assault an axis the ledger has culminated; at least one axis culminates and the general
  *                consolidates (an empty denominator fails)
  *   reserve      every release is named exploit or plug (the census's legal names)
@@ -47,7 +48,16 @@ function watched(opts, seconds) {
     if (r.kind === 'force') traces.push(r);
     return r;
   };
-  const w = { b, traces, briefs: 0, assaults: 0, offFocus: [], intoCulminated: [], consolidating: 0 };
+  const w = {
+    b,
+    traces,
+    briefs: 0,
+    assaults: 0,
+    support: 0,
+    offFocus: [],
+    intoCulminated: [],
+    consolidating: 0
+  };
   let next = 0;
   while (!b.ended && b.time < seconds) {
     b.step();
@@ -61,7 +71,20 @@ function watched(opts, seconds) {
       for (const o of br.orders) {
         if (o.posture !== 'assault') continue;
         w.assaults++;
-        if (!((o.role === 'main effort' && o.objective === br.focus) || o.role === 'garrison'))
+        // Named support: its mission traced (squad, objective, the focus, the main effort's share), not consolidating.
+        const named =
+          o.role === 'supporting' &&
+          !br.consolidate &&
+          traces.some(
+            r =>
+              r.action === 'support' &&
+              r.why.indexOf(
+                o.squad + ' to seize ' + o.objective + ' beside the main effort at ' + br.focus + ' ('
+              ) === 0 &&
+              /\(main effort \d+% of the reported power\)$/.test(r.why)
+          );
+        if (named) w.support++;
+        if (!((o.role === 'main effort' && o.objective === br.focus) || o.role === 'garrison' || named))
           w.offFocus.push(b.time.toFixed(1) + ' ' + o.squad + ' ' + o.role + ' -> ' + o.objective);
         if (br.axes && br.axes[o.objective] && br.axes[o.objective].culminated)
           w.intoCulminated.push(b.time.toFixed(1) + ' ' + o.squad + ' -> ' + o.objective);
@@ -106,7 +129,7 @@ test('flag off: no G1 field in a stored sitrep, and no ledger', function () {
   assert.equal(b.rt.ledgers, undefined, 'no ledger with the flag off');
 });
 
-test('one main effort: every assault is the main effort on the focus, or a garrison', function () {
+test('one main effort: every assault is the main effort on the focus, a garrison, or a named support mission', function () {
   for (const w of battles()) {
     assert.ok(w.assaults >= 50, w.assaults + ' assault orders seen');
     assert.deepEqual(w.offFocus.slice(0, 5), [], w.offFocus.length + ' off-focus assaults');
