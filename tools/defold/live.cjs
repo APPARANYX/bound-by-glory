@@ -24,6 +24,7 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
     'landscapes',
     'armor',
     'nests',
+    'trucks',
     'world',
     'presentation',
     'fog',

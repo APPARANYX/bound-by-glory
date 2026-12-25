@@ -117,6 +117,7 @@ const OPTIONS = [
   'seed',
   'tankAudio',
   'tanks',
+  'trucks',
   'tileKeep',
   'tileLog',
   'tileTint',

@@ -72,7 +72,9 @@ for i,k in ipairs(SCENERY) do PICKS[i]=k end
 PICKS[#PICKS+1]="smoothing"
 PICKS[#PICKS+1]="tanks" -- in the next battle, a side (live.script reset; braid/armor.js)
 PICKS[#PICKS+1]="range" -- the tank range (tank_range.lua)
+PICKS[#PICKS+1]="trucks" -- troop trucks in the next battle, a side (live.script reset; braid/trucks.js)
 local ARMOR={[0]="off","1 a side","2 a side","3 a side"}
+local TRUCKS={[0]="off","1 a side","2 a side","3 a side","4 a side"}
 if html5 then PICKS[#PICKS+1]="sharpness" end
 
 function init(self)
@@ -311,6 +313,7 @@ local function scenery_value(m,k)
     if k=="smoothing" then return s.aa end
     if k=="tanks" then return ARMOR[s.armor] end
     if k=="range" then return s.tanks_view end
+    if k=="trucks" then return TRUCKS[s.trucks] end
     if k=="sharpness" then
         m.sharp=m.sharp or html5.run("window.braidSharp ? braidSharp() : 'auto'")
         return m.sharp
@@ -331,6 +334,7 @@ local function cycle(m,k,step)
     if k=="smoothing" then s.set_aa(after(s.AA,s.aa)) return end
     if k=="tanks" then s.armor=(s.armor+(step or 1))%4 return end
     if k=="range" then s.set_tanks(after(s.tanks_views,s.tanks_view)) return end
+    if k=="trucks" then s.trucks=(s.trucks+(step or 1))%5 return end
     if k=="sharpness" then
         m.sharp=after(SHARP,scenery_value(m,k))
         html5.run("window.braidSharp && braidSharp('"..m.sharp.."')")

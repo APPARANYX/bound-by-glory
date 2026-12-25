@@ -366,6 +366,19 @@
   MEDIC_KEYS['stand-to-crouch'] = 'pistolKneelDown';
   MEDIC_KEYS['crouch-to-stand'] = 'pistolKneelUp';
   MEDIC_KEYS.sprint = 'pistolRun0'; // no pistol sprint in the library: his run, faster
+  /* Riders on a truck's benches (Ivan 2026-12-25, troop trucks in the Defold game): main's seated takes
+     (Assets/animations/Truck - Sitting *.fbx, the 5 km map's riders). Baker only (extraClips); the truck baker
+     (tools/sprite-baker/truck.mjs) sits them on the benches, so no battle clip or atlas book changes. */
+  EXTRA.truckSit1 = ['Truck - Sitting 1', 1];
+  EXTRA.truckSit2 = ['Truck - Sitting 2', 1];
+  EXTRA.truckSit3 = ['Truck - Sitting 3', 1];
+  [
+    ['truck-sit-1', 'truckSit1'],
+    ['truck-sit-2', 'truckSit2'],
+    ['truck-sit-3', 'truckSit3']
+  ].forEach(function (c) {
+    L[c[0]] = { key: c[1], stance: 'crouch', path: 'direct', mode: 'loop', noBipod: true };
+  });
   /* His care poses (Ivan 2026-12-16): Mixamo motions the owner supplied, staged for the bake only and never
      committed (bake.mjs --anim-dir). only: baked for these roles alone, so no other role's library changes. */
   EXTRA.careDevice = ['Working_On_Device', 1];
