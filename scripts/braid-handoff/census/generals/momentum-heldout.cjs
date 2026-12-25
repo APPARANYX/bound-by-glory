@@ -1,13 +1,13 @@
 // The generals' axis ledger on held-out seeds (#1124; prediction 8051297511): the momentum census's 9 setups with
 // seed + 1, baseline (flag off) against axisLedger=true, respawn off and on, 600 s, measured and gated with the census's
-// own code (scripts/braid-handoff/census/generals/momentum-census.js: record, analyse, aggregate, gate) and its
+// own code (momentum-census.js beside it: record, analyse, aggregate, gate) and its
 // momentum-gate.json. One process a battle, JOBS at a time.
-//   node scripts/probes/braid-generals-heldout.cjs [--jobs 6] [--json out.json]
+//   node scripts/braid-handoff/census/generals/momentum-heldout.cjs [--jobs 6] [--json out.json]
 'use strict';
 const path = require('node:path'),
   fs = require('node:fs'),
   cp = require('node:child_process');
-const C = path.join(__dirname, '../braid-handoff/census/generals');
+const C = __dirname;
 const M = require(path.join(C, 'momentum-census.js'));
 const argv = process.argv.slice(2),
   arg = (k, d) => (argv.includes('--' + k) ? argv[argv.indexOf('--' + k) + 1] : d);
