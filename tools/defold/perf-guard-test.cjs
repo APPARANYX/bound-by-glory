@@ -93,6 +93,7 @@ const DEFAULT_ON = [
   'tileStale', // #1114: an old tile stays up until its new picture replaces it
   'tossLive',
   'touchGuard',
+  'truckTargets',
   'viewMenu',
   'waterMove',
   'webBlob',

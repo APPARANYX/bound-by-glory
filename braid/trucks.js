@@ -87,6 +87,10 @@
     /* What hurts it: hit points a rifle round and a machine gun's take off (soft skin: the round goes on), what a
        grenade does within NEAR (and within FAR), a tank's high explosive within SHELL m, and (as the world's burst
        does to the men in it) its loss. */
+    /* Shot at with nobody to aim at (Ivan 2026-12-25: empty trucks are shot at too; ?truckTargets=0 off): AIM m within
+       which a man who sees an enemy truck fires at it; ODDS: a round's chance of striking it, close in, falling off to
+       a third of that at AIM (the box is far bigger than a man). */
+    SHOOT = { AIM: 115, ODDS: 0.6 },
     HARM = {
       round: 3,
       mg: 4,
@@ -712,6 +716,11 @@
             k.shun[q.idx] = time + MISSION.SHUN_S;
             return home(k, 'squad fighting');
           }
+          // Shot at on the way, empty: it turns back, and leaves them for a while.
+          if (time - k.hitAt < MISSION.HIT_S) {
+            k.shun[q.idx] = time + MISSION.SHUN_S;
+            return home(k, 'shot at');
+          }
           const lead = q.men[0];
           if (q.men.some(m => hypot(m.x - k.x, m.z - k.z) < 14)) return setMission(k, 'load', 'fetched');
           if (!k.way || (time - k.planned > 3 && hypot(lead.x - k.goal.x, lead.z - k.goal.z) > 20))
@@ -839,6 +848,32 @@
       k.hits++;
       k.hitAt = time;
       harm(k, heavy ? HARM.mg : HARM.round, 'rounds');
+    }
+    /* What a man with nobody to aim at fires at (world adapter truckMark): the nearest enemy truck he sees (sees(k)
+       true), within SHOOT.AIM; a wreck is nothing. */
+    function markFor(m, sees) {
+      let best = null,
+        bd = SHOOT.AIM;
+      for (const k of trucks) {
+        if (k.wreck || k.side === m.side) continue;
+        const d = hypot(k.x - m.x, k.z - m.z);
+        if (d < bd && sees(k, d)) {
+          best = k;
+          bd = d;
+        }
+      }
+      return best;
+    }
+    // A round of his into the ground at (x, z), d m from him: the truck there, if any, is struck at SHOOT.ODDS.
+    function shotAt(x, z, d, heavy) {
+      for (const k of trucks) {
+        if (k.wreck || gapTo(k, x, z) > 0.8) continue;
+        const odds = SHOOT.ODDS * Math.max(1 / 3, 1 - (d / SHOOT.AIM) * (2 / 3));
+        if (rng.next() < odds) struck(k.id, heavy);
+        else k.hitAt = time; // a near miss is fire on it too
+        return k;
+      }
+      return null;
     }
     /* A burst at (x, z): a grenade (shell false) or a tank's high explosive, a satchel or a rifle grenade
        (shell true: its loss within SHELL m). */
@@ -982,6 +1017,8 @@
       step,
       part,
       struck,
+      markFor,
+      shotAt,
       blast,
       boardFor,
       rideNear,
@@ -993,5 +1030,5 @@
     };
   }
 
-  return { create, TRUCK, SEATS, DRIVER, MISSION, HARM, count };
+  return { create, TRUCK, SEATS, DRIVER, MISSION, SHOOT, HARM, count };
 });

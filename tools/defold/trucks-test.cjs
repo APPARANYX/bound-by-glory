@@ -61,6 +61,7 @@ const literal = v =>
     T = (function() ${fs.readFileSync(path.join(__dirname, 'trucks.lua'), 'utf8')} end)()
     T.init()
     FRAMES = DATA.frames
+    CLASSES = {}
     -- Every picture of a layout: in its pack, its frame there; the riders' count.
     function check(st, now)
       local riders = 0
@@ -91,7 +92,10 @@ const literal = v =>
     assert.ok(f.trucks && Array.isArray(f.trucks.t), 'trucks in every frame');
     if (i === 0) assert.equal(f.trucks.t.length, 4);
     for (const r of f.trucks.t) {
-      assert.equal(r.length, 12);
+      assert.equal(r.length, 13);
+      assert.equal(r[12].length, 8);
+      for (const [i, c] of [...r[12]].entries())
+        assert.equal(c !== '-', !!(r[10] & (1 << i)), 'a role a man seated');
       if (!(r[0] in first)) first[r[0]] = [r[2], r[3]];
       else if (Math.hypot(r[2] - first[r[0]][0], r[3] - first[r[0]][1]) > 20) moved++;
     }
@@ -99,7 +103,18 @@ const literal = v =>
     rows += f.trucks.t.length;
     const lines = run(`T.take(${literal(f.trucks)})
       local n, out = 0, {}
-      for _, st in ipairs(T.states(.5)) do n = n + check(st, ${i / 10}) end
+      for _, st in ipairs(T.states(.5)) do
+        n = n + check(st, ${i / 10})
+        -- each rider as his own class
+        for _, q in ipairs(T.layout(st, ${i / 10})) do
+          local seat = tonumber(q.part:match("^rider(%d)$") or "")
+          if seat then
+            local want = ({["0"] = "rifleman", ["1"] = "gunner", ["2"] = "scout", ["3"] = "sergeant", ["4"] = "medic"})[st.roles:sub(seat, seat)]
+            assert(q.anim:find(" " .. want .. " ", 1, true), q.anim .. " for " .. st.roles)
+            CLASSES[want] = true
+          end
+        end
+      end
       for _, st in ipairs(T.states(0)) do check(st, ${i / 10}) end
       return n`);
     const seated = f.trucks.t
@@ -110,6 +125,10 @@ const literal = v =>
   }
   assert.ok(rows > 0 && moved > 0, 'they drive');
   assert.ok(riders > 0, 'men rode them');
+  const classes = run(
+    `local t = {} for k in pairs(CLASSES) do t[#t + 1] = k end table.sort(t) return table.concat(t, " ")`
+  );
+  assert.ok(classes.split(' ').length >= 2, 'more than one class rode: ' + classes);
 
   // 3. A wreck: scorch, the blast, its fire, then only the burnt body; no wheels, nobody on it.
   const wreck = t =>
@@ -132,7 +151,9 @@ const literal = v =>
   assert.equal(+moving[0], -0.4);
   assert.equal(+moving[1], 0);
   assert.notEqual(moving[2], moving[3], 'the wheels roll');
-  console.log(`trucks-test: ok (${rows} records read back, ${riders} riders drawn, ${moved} moves)`);
+  console.log(
+    `trucks-test: ok (${rows} records read back, ${riders} riders drawn as ${classes}, ${moved} moves)`
+  );
 })().catch(e => {
   console.error(e);
   process.exit(1);

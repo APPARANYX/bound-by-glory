@@ -10,6 +10,7 @@ writes a truck or a man aboard. Its rules are checked by `braid/trucks-check.cjs
 - `?trucks=0..4` a side, or the battle menu's TRUCKS. The Defold game has 2 a side unless asked otherwise; the Lab
   and every battle built without the option have none, and those battles are unchanged (hash-checked).
 - `?trucks=0` is the off flag: no truck is made, no action or hook does anything.
+- `?truckTargets=0`: men no longer fire at a truck when they have nobody to aim at (riders are still shot at).
 
 ## Rules
 
@@ -22,6 +23,9 @@ writes a truck or a man aboard. Its rules are checked by `braid/trucks-check.cjs
   Quiet for 12 s, they climb back on and it goes on. A fight that lasts 90 s ends the lift: the truck goes home.
 - Rounds that miss a rider hit the truck now and then; grenades, satchels and shells near it hurt it more. At 0 it
   is destroyed: it burns, hurts the men still on it, and its wreck is solid (blocks men and shots like a hull).
+- Empty or not, an enemy truck a man sees (in front of him, or within 30 m) is his mark when he has nobody to aim
+  at or beat: he fires at it, and each round into its box strikes it at 60% close in, down to 20% at 115 m. An
+  empty truck shot at on its way to fetch a squad turns back.
 - A lost truck is replaced at its side's park 60 s later.
 - A truck stuck for 6 s finds another way; 30 s and it puts its men down where it is.
 - The played man: F / X at the tailboard of a waiting truck of his side gets him on; F / X or the stick and he
@@ -30,14 +34,13 @@ writes a truck or a man aboard. Its rules are checked by `braid/trucks-check.cjs
 ## Drawing
 
 `tools/sprite-baker/truck.mjs` bakes `braid/sprites/trucks/` from main's truck model (body per side, front and rear
-wheels in 4 roll frames, three seated rider takes per side). `truck-pack.cjs` halves it into `data/trucks.png` and
+wheels in 4 roll frames, three seated takes of every class per side: rifleman, scout, sergeant, gunner, medic). `truck-pack.cjs` halves it into `data/trucks.png` and
 `data/trucks.json`. `battle.js` sends `frame.trucks` (`trucksFrame`), `trucks.lua` draws the wheels (rolling, the
-front ones steering), body, riders and the wreck (destruction pictures from the tank pack). A man aboard is drawn
+front ones steering), body, riders (each as his own class, battle.js sends each seat's role) and the wreck (destruction pictures from the tank pack). A man aboard is drawn
 only as a rider.
 
 ## Limits
 
-- The driver is not a man: an empty truck is not a rifleman's target, only grenades, satchels and shells hurt it.
-- Riders are the rifleman's seated pictures whatever their role.
+- The driver is not a man: he is never hit, the truck is.
 - In tight bocage lanes a truck may put its men down early.
 - The Lab draws no trucks.

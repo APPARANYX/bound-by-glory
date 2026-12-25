@@ -12,7 +12,9 @@ local shown = {} -- id -> its sprites
 local before, now_ = {}, nil
 local TICK = .1
 -- battle.js trucksFrame's order.
-local KEYS = {"id", "side", "x", "z", "heading", "steer", "roll", "v", "wreck", "destroyedAt", "seats", "seen"}
+local KEYS = {"id", "side", "x", "z", "heading", "steer", "roll", "v", "wreck", "destroyedAt", "seats", "seen", "roles"}
+-- Each seat's man by his role code (battle.js trucksFrame roles; atlas.js), drawn as his own class (Ivan 2026-12-25).
+local ROLES = {["0"] = "rifleman", ["1"] = "gunner", ["2"] = "scout", ["3"] = "sergeant", ["4"] = "medic"}
 local SIDES = {[0] = "us", [1] = "ge"}
 -- Each bench seat's take (main's seats, 59-strategic-truck-visual.js), so the men do not all sit alike.
 local TAKES = {"sit-1", "sit-2", "sit-3", "sit-1", "sit-3", "sit-2", "sit-1", "sit-3"}
@@ -90,7 +92,7 @@ function M.states(alpha)
             out[#out + 1] = {id = k.id, side = SIDES[k.side], x = mix(p.x, k.x, alpha), z = mix(p.z, k.z, alpha),
                 heading = turn(p.heading, k.heading, alpha), steer = mix(p.steer, k.steer, alpha),
                 roll = mix(p.roll, k.roll, alpha), v = k.v, wreck = k.wreck == 1, destroyedAt = k.destroyedAt,
-                seats = k.seats}
+                seats = k.seats, roles = k.roles}
         end
     end
     return out
@@ -146,7 +148,8 @@ function M.layout(st, now)
     if not st.wreck then
         for i, seat in ipairs(data.seats) do
             if math.floor((st.seats or 0) / 2 ^ (i - 1)) % 2 == 1 then
-                local anim = "rider " .. st.side .. " " .. TAKES[i]
+                local role = ROLES[(st.roles or ""):sub(i, i)] or "rifleman"
+                local anim = "rider " .. st.side .. " " .. role .. " " .. TAKES[i]
                 local n = #data.frames[anim].rects
                 local f = math.floor(now * RIDER_FPS + i * 1.7) % n
                 local x, y = rotate(seat[1], seat[2], hull)

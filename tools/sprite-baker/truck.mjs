@@ -2,8 +2,13 @@
 // an Opel Blitz, 6.2 m long as on main) seen straight down, in parts the game moves: the body, each axle's wheels
 // rolling (they steer and turn in the game), and the riders on its benches, from the sprite baker's seated clips.
 //
-//   1. node tools/sprite-baker/bake.mjs --factions us,ge --clips truck-sit-1,truck-sit-2,truck-sit-3 --out <sit>
-//   2. PLAYWRIGHT_CORE=<playwright-core/index.mjs> CHROME=<chromium> node tools/sprite-baker/truck.mjs --sit <sit>
+//   1. for each role (rifleman, scout, sergeant, gunner, medic):
+//      node tools/sprite-baker/bake.mjs --role <role> --factions us,ge --clips truck-sit-1,truck-sit-2,truck-sit-3 \
+//        --out <sit-role>
+//   2. PLAYWRIGHT_CORE=<playwright-core/index.mjs> CHROME=<chromium> node tools/sprite-baker/truck.mjs \
+//        --sit rifleman=<sit-rifleman>,scout=<sit-scout>,sergeant=<sit-sergeant>,gunner=<sit-gunner>,medic=<sit-medic>
+//
+// Each man rides as his own class (Ivan 2026-12-25): a seated take of every role, both sides.
 //
 // Writes braid/sprites/trucks/trucks.webp (one picture) and trucks.json (where each frame is, and what it measures,
 // in metres from the truck's middle, x right and y forward: tools/defold/truck-pack.cjs and trucks.lua read it).
@@ -12,6 +17,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
+import { createRequire } from 'module';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../..');
@@ -19,8 +25,15 @@ const arg = (n, d) => {
   const i = process.argv.indexOf('--' + n);
   return i >= 0 ? process.argv[i + 1] : d;
 };
+// The riders are cut in Node (@napi-rs/canvas, tools/defold's).
+const { createCanvas, loadImage } = createRequire(path.join(repo, 'tools/defold/package.json'))(
+  '@napi-rs/canvas'
+);
 const SIT = arg('sit', null);
-if (!SIT) throw new Error('--sit <the sprite baker out dir with truck-sit-1..3 for us and ge>');
+if (!SIT) throw new Error('--sit role=<the sprite baker out dir with truck-sit-1..3 for us and ge>,...');
+const ROLES = ['rifleman', 'scout', 'sergeant', 'gunner', 'medic'];
+const SITS = Object.fromEntries(SIT.split(',').map(p => p.split('=')));
+for (const role of ROLES) if (!SITS[role]) throw new Error('--sit has no ' + role);
 const OUT = path.resolve(arg('out', path.join(repo, 'braid/sprites/trucks')));
 const PIN = '9.27.1',
   LENGTH = 6.2, // m, as main's (59-strategic-truck-visual.js TRUCK_LENGTH)
@@ -160,24 +173,37 @@ for (const axle of ['front', 'rear'])
 
 /* The riders: each seated clip's master sheet (the baker's: 320 px a metre, 3.2 m frames, the man's root at a frame's
    middle), RIDER_FRAMES of its frames, cut to RIDER_SPAN round the middle. */
-const manifest = JSON.parse(fs.readFileSync(path.join(SIT, 'manifest.json'), 'utf8'));
 const riders = {};
-for (const side of ['us', 'ge'])
-  for (const clip of ['truck-sit-1', 'truck-sit-2', 'truck-sit-3']) {
-    const c = manifest.factions[side].clips[clip];
-    if (!c) throw new Error(`no ${side} ${clip} in ${SIT}`);
-    const sheet = c.sheets.master,
-      png = fs.readFileSync(path.join(SIT, sheet.file)),
-      pick = Array.from(
-        { length: RIDER_FRAMES },
-        (_, i) => sheet.rects[Math.floor((i * c.frames) / RIDER_FRAMES)]
-      );
-    riders[side + ' ' + clip.slice(6)] = {
-      png: 'data:image/png;base64,' + png.toString('base64'),
-      rects: pick,
-      pxm: manifest.render.pxPerMetreMaster
-    };
-  }
+for (const role of ROLES) {
+  const dir = SITS[role],
+    manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+  if ((manifest.role || 'rifleman') !== role)
+    throw new Error(`${dir} is the ${manifest.role}'s, not the ${role}'s`);
+  for (const side of ['us', 'ge'])
+    for (const clip of ['truck-sit-1', 'truck-sit-2', 'truck-sit-3']) {
+      const c = manifest.factions[side].clips[clip];
+      if (!c) throw new Error(`no ${side} ${clip} in ${dir}`);
+      /* Cut here to what is drawn (RIDER_SPAN round each picked frame's middle), in one strip: the whole master sheets
+       of every role are too much for the page to hold at once. */
+      const sheet = c.sheets.master,
+        pxm = manifest.render.pxPerMetreMaster,
+        cut = Math.round(RIDER_SPAN * pxm),
+        whole = await loadImage(fs.readFileSync(path.join(dir, sheet.file))),
+        strip = createCanvas(cut * RIDER_FRAMES, cut),
+        g = strip.getContext('2d'),
+        rects = [];
+      for (let i = 0; i < RIDER_FRAMES; i++) {
+        const q = sheet.rects[Math.floor((i * c.frames) / RIDER_FRAMES)];
+        g.drawImage(whole, q[0] + (q[2] - cut) / 2, q[1] + (q[3] - cut) / 2, cut, cut, i * cut, 0, cut, cut);
+        rects.push([i * cut, 0, cut, cut]);
+      }
+      riders[side + ' ' + role + ' ' + clip.slice(6)] = {
+        png: 'data:image/png;base64,' + strip.toBuffer('image/png').toString('base64'),
+        rects,
+        pxm
+      };
+    }
+}
 
 /* Composed in the page's 2D canvas: everything drawn down to PXM, cut to what shows, shelved into one picture;
    the American body repainted olive drab (its grey paint by its own light), with a star on the bonnet. */
@@ -316,7 +342,7 @@ const out = await tab.evaluate(
     }
     // Shelves, tallest first, 2 px apart.
     const GAP = 2,
-      WIDTH = 1024;
+      WIDTH = 2048;
     const cells = parts.slice().sort((a, b) => b.cv.height - a.cv.height);
     let x = GAP,
       y = GAP,

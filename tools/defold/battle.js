@@ -200,7 +200,9 @@ function startBattle(options) {
         k.wreck ? 1 : 0,
         k.destroyedAt || 0,
         k.seats.reduce((n, id, i) => (id ? n | (1 << i) : n), 0),
-        !m || knowsTruck(m, k) ? 1 : 0
+        !m || knowsTruck(m, k) ? 1 : 0,
+        // Who sits on each bench seat, by role (atlas.js: 0 rifleman, 1 gunner, 2 scout, 3 sergeant, 4 medic), '-' none.
+        k.seats.map(id => (id && b.bodies[id] ? String(b.bodies[id].role || 0) : '-')).join('')
       ])
     };
   }

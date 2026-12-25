@@ -1661,8 +1661,10 @@
       /* Tanks (Ivan 2026-12-23: "do the rounds exist, can the tanks damage anything?"). opts.armor: how many a side
          (1 to 3), or their names; none by default, and then the battle is as it was. armor.js owns them; what they
          do to men goes through the rules here. */
-      var CHARGES = opts.satchel !== false && opts.charges !== false;
-      var TRUCK_SHOWS = 0.5; // of a man on a truck's bench, over its sides (trucks.js) // a satchel charge may be set down (below)
+      var CHARGES = opts.satchel !== false && opts.charges !== false; // a satchel charge may be set down (below)
+      var TRUCK_SHOWS = 0.5; // of a man on a truck's bench, over its sides (trucks.js)
+      // A man with nobody to aim at fires at an enemy truck he sees, empty or not (trucks.js markFor; ?truckTargets=0).
+      var TRUCK_TARGETS = opts.truckTargets !== false;
       /* tossLive:false: a man downed in the middle of a satchel throw or set finishes it the moment he gets up, with
          no wind-up. Otherwise the charge was already primed: it falls at his feet and goes off when it would have. */
       var TOSS_LIVE = opts.tossLive !== false;
@@ -1898,6 +1900,22 @@
           var b = bodies[id];
           return !!(b && b.aboard);
         };
+        /* An enemy truck he sees to fire at when he has nobody to aim at: in his line of sight, and in front of him
+           or near; looked for again twice a second. */
+        if (TRUCK_TARGETS)
+          rt.adapter.truckMark = function (id) {
+            var b = bodies[id];
+            if (!b || b.aboard) return null;
+            if (b.truckMark && time - b.truckMark.at < 0.5)
+              return b.truckMark.k && !b.truckMark.k.wreck ? b.truckMark.k : null;
+            var k = trucks.markFor(b, function (t, d) {
+              if (d > 30 && Math.abs(angleDiff(b.heading, Math.atan2(t.x - b.x, t.z - b.z))) > 1.3)
+                return false;
+              return los(b.x, b.z, t.x, t.z, b.stance, 'stand');
+            });
+            b.truckMark = { at: time, k: k };
+            return k;
+          };
       }
       // Where a man on his way to (x, z) walks behind a tank, or must get out of its way (armor.js screenFor).
       if (armor && (opts.tankScreen !== false || opts.hedgerows !== false))
@@ -3326,6 +3344,8 @@
               weaponStat(b).suppressed++;
             }
           sound({ kind: 'impact', x: tx, z: tz, sx: b.x, sz: b.z, surface: surfaceAt(tx, tz), from: b.idx });
+          // Into a truck there (trucks.js shotAt): it may be struck.
+          if (trucks && TRUCK_TARGETS) trucks.shotAt(tx, tz, d, b.role === ROLE.gunner);
           return;
         }
         // Aimed fire from a calm man at a seen target. Everything below this cuts it.

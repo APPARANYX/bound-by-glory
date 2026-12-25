@@ -168,4 +168,39 @@ function ticks(b, n) {
   assert.equal(m.aboard, null);
 }
 
+{
+  /* Empty trucks are shot at (Ivan 2026-12-25; ?truckTargets=0 off): an enemy who sees one in front of him, with nobody
+     to aim at, makes it his mark; rounds into it strike it. */
+  const b = battle();
+  run(b, 1);
+  const k = b.trucks.trucks.find(t => t.side === 0 && t.mission === 'park'),
+    m = b.bodyList(1, true)[0];
+  // Him 40 m in front of it, facing it, nothing between.
+  m.x = k.x + 40;
+  m.z = k.z;
+  b.rt.f.x[m.idx] = m.x;
+  b.rt.f.z[m.idx] = m.z;
+  m.heading = Math.atan2(k.x - m.x, k.z - m.z);
+  m.truckMark = null;
+  const mark = b.rt.adapter.truckMark(m.id);
+  if (mark) assert.equal(mark.side, 0);
+  // Behind him it is no mark (beyond 30 m), and a wreck never is.
+  m.heading += Math.PI;
+  m.truckMark = null;
+  assert.equal(b.rt.adapter.truckMark(m.id) === k, false);
+  const near = b.trucks.markFor(m, () => true);
+  assert.ok(
+    near && near.side === 0 && hypot(near.x - m.x, near.z - m.z) <= 40.01,
+    'the nearest enemy truck seen'
+  );
+  const hp = k.hp;
+  let hits = 0;
+  for (let i = 0; i < 60; i++) if (b.trucks.shotAt(k.x, k.z, 40, false) === k) hits++;
+  assert.equal(hits, 60, 'every round at it lands in its box');
+  assert.ok(k.hp < hp && k.hp > 0, 'struck, not lost to a few rounds: ' + k.hp);
+  assert.equal(b.trucks.shotAt(k.x + 30, k.z, 40, false), null, 'beside it: nothing');
+  const off = World.createBattle({ seed: 3, destruction: true, trucks: 2, truckTargets: false });
+  assert.equal(off.rt.adapter.truckMark, undefined, '?truckTargets=0: no mark');
+}
+
 console.log('trucks-check: ok');
