@@ -27,8 +27,6 @@ var MUTANTS = [
   ['json', 'men lost ratio 0.80 -> 0.90', '"lostLongRatio": 0.8', '"lostLongRatio": 0.9'],
   ['json', 'time ratio 1.10 -> 1.20', '"timeRatio": 1.1', '"timeRatio": 1.2'],
   ['json', 'captures 0.90 -> 0.80', '"captures": 0.9', '"captures": 0.8'],
-  ['json', 'shift productivity 50% -> 40%', '"shiftProductive": 0.5', '"shiftProductive": 0.4'],
-  ['json', 'observable shifts 4 -> 3', '"minShifts": 4', '"minShifts": 3'],
   ['json', 'main-effort share 60% -> 50%', '"mainShare": 0.6', '"mainShare": 0.5'],
   ['json', 'samples with the share 90% -> 80%', '"shareSamples": 0.9', '"shareSamples": 0.8'],
   // the rules (g1-gate.js)
@@ -48,13 +46,6 @@ var MUTANTS = [
   ['gate', 'the count of 7 is not held', 'okM = max == null || c <= max;', 'okM = true;'],
   ['gate', 'time against no time passes', 'if (!(Tb > 0))', 'if (false)'],
   ['gate', 'no candidate battle-minutes passes the time rule', 'else if (T == null)', 'else if (false)'],
-  [
-    'gate',
-    'a sparse arm is judged on its own',
-    'own.observable >= P.minShifts ? own : pool.observable >= P.minShifts ? pool : null',
-    'own'
-  ],
-  ['gate', 'a sparse pool is judged', 'pool.observable >= P.minShifts ? pool : null', 'pool'],
   [
     'gate',
     'a candidate capture count that is missing passes',
@@ -188,6 +179,96 @@ var MUTANTS = [
     'an unattacked run has a support verdict',
     "add('g1.support', SUPPORT_ROW, PENDING, 'no attacking sample: no denominator');",
     ''
+  ],
+  // displacements (Sol 8064168462, option 3)
+  ['gate', 'an unproductive displacement passes', 'dd.unproductive === 0 ? PASS : FAIL', 'PASS'],
+  [
+    'gate',
+    'a missing displacement measure passes',
+    "if (!dd || !['all', 'unproductive', 'untraced', 'stale', 'noResult'].every(k => okNum(dd[k])))",
+    'if (false)'
+  ],
+  [
+    'gate',
+    'a missing reason count passes',
+    "['all', 'unproductive', 'untraced', 'stale', 'noResult'].every(k => okNum(dd[k]))",
+    "['all', 'unproductive'].every(k => okNum(dd[k]))"
+  ],
+  ['gate', 'the counterfactual goes negative', 'Math.max(0, bd.all - dd.all)', '(bd.all - dd.all)'],
+  ['pc', 'a displacement need not be traced', "if (!traced) reasons.push('untraced');", ''],
+  ['pc', 'a stale displacement is judged fresh', "if (!(freshest <= 30)) reasons.push('stale');", ''],
+  ['pc', 'a displacement need not pay', "if (!paid) reasons.push('noResult');", ''],
+  ['pc', 'the freshness bar 30 s -> 60 s', 'if (!(freshest <= 30))', 'if (!(freshest <= 60))'],
+  ['pc', 'the gain bar 15 m -> 5 m', '(n && gain / n >= 15)', '(n && gain / n >= 5)'],
+  [
+    'pc',
+    'the result window 150 s -> 400 s',
+    'trace.samples[q].t <= smp.t + 150 + 1e-6 && !paid',
+    'trace.samples[q].t <= smp.t + 400 + 1e-6 && !paid'
+  ],
+  [
+    'pc',
+    'a capture before the order counts',
+    'sq.owners[cur] === mine && smp.owners[cur] !== mine',
+    'sq.owners[cur] === mine'
+  ],
+  [
+    'pc',
+    'the capture of the destination does not count',
+    '(sq.owners[cur] === mine && smp.owners[cur] !== mine)',
+    'false'
+  ],
+  [
+    'pc',
+    'a move on after the axis was taken is a displacement',
+    'from === cur || smp.owners[from] === mine',
+    'from === cur'
+  ],
+  [
+    'pc',
+    'a consolidation does not break the chain',
+    'if (!cur) return void (prev = null);',
+    'if (!cur) return;'
+  ],
+  ['pc', 'no change is a displacement', '!from || from === cur ||', '!from ||'],
+  [
+    'pc',
+    'a trace of another displacement traces this one',
+    "new RegExp('^weight from ' + from + ' to ' + cur + '\\\\b')",
+    "new RegExp('^weight from ')"
+  ],
+  [
+    'pc',
+    'a trace made 10 s before the change is too early',
+    'e.t >= t0 - 10 - 1e-6',
+    'e.t >= t0 - 100 - 1e-6'
+  ],
+  ['pc', 'a trace 5 s after the change is too late', 'e.t <= smp.t + 5 + 1e-6', 'e.t <= smp.t + 50 + 1e-6'],
+  ['pc', 'a displacement counts the other side too', 'e.side === side &&\n          e.action', 'e.action'],
+  [
+    'pc',
+    'an unproductive displacement is counted for each reason',
+    'out.unproductive++;',
+    'out.unproductive += reasons.length;'
+  ],
+  ['pc', 'reasons are not counted', 'reasons.forEach(r => out[r]++);', ''],
+  [
+    'pc',
+    'only the first side is watched',
+    '[0, 1].forEach(function (side) {\n    var mine = side === 0 ?',
+    '[0].forEach(function (side) {\n    var mine = side === 0 ?'
+  ],
+  [
+    'pc',
+    'the weight-from traces are not counted',
+    "e => e.action === 'axis' && /^weight from \\w+ to \\w+/.test(e.why || '')",
+    'e => false'
+  ],
+  [
+    'gate',
+    'the weight-from count is not shown',
+    "(okNum(dd.weightEvents) ? dd.weightEvents : 'n/a')",
+    "'n/a'"
   ],
   // the frozen sets (census-guard.js)
   ['guard', 'an edited frozen hash is accepted', 'setHash(battles) !== def.hash ||', 'false ||'],
