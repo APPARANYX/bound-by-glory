@@ -168,6 +168,9 @@
       /* cornerWait:false: a man waiting his turn at a corner walks back to his
        place in the queue, whatever ground he has already made. */
       rt.flags.cornerWait = opts.cornerWait !== false;
+      // Opt in to ageing reported contacts from observation, independent of squad status.
+      if (opts.evidenceAge === true) rt.flags.evidenceAge = true;
+      if (opts.ownForceReports === true) rt.cfg.ownForceReports = true;
       /* pressOn:false: a man on the attack who meets the enemy runs back to
        the nearest cover even when nobody is shooting at him. On: not under
        fire, he goes on from cover to cover, or gets down where he is. */
@@ -193,6 +196,23 @@
        battle (a main effort, a reserve held for a named trigger) and plans
        again only when his beliefs break it (tactics: force intention). */
       rt.flags.intention = opts.intention !== false;
+      /* axisLedger (G1, #905 8056982906 section 2): each general keeps a 60 s ledger of his axes from his
+         squads' reports (men, losses, ground, contact; truck transit left out), calls an axis culminated on
+         cost without progress and feeds it no more, consolidates rather than shift to a destination that is
+         not fresh, reachable and worth PLAN_MARGIN more, keeps one main effort with no other assault, and
+         lets his reserve go only to exploit a gain or plug a collapse (tactics: force axis ledger). Off by
+         default here and in the Lab (?axisLedger=1 or the token axis-ledger on): off, the generals plan as
+         before, exactly. */
+      rt.flags.axisLedger = !!opts.axisLedger;
+      /* defendObserve (G2a) and pullBackObserve (G2b), with axisLedger (#905 8068574905): a squad of his in
+         distress (pinned, overrun or surrounded, on his fresh reports) is given a defensive mission, intent
+         and area and expiry only: observe from an area set back from its contact (G2a), or pull back to a
+         safer area he knows the way to, or defend in place with a changed order when there is none (G2b).
+         The squad chooses its route, cover and observation point (squad tactics: observe). Off by default
+         here and in the Lab (?defendObserve=1, ?pullBackObserve=1, or the tokens defend-observe and
+         pull-back-observe on): off, nothing of it runs. */
+      rt.flags.defendObserve = !!opts.defendObserve;
+      rt.flags.pullBackObserve = !!opts.pullBackObserve;
       /* downedClear:false: the throw check passes over a friend lying wounded
        (he is not counted among the living). On: none within 13 m of the
        burst. */
@@ -1655,6 +1675,10 @@
         }
       }
       setupScenario();
+      // Snapshot scenario knowledge before any reports can arrive.
+      rt.initialObjectives = rt.objBelief.map(function (prior) {
+        return Object.assign(Object.create(null), prior);
+      });
       order.forEach(function (id) {
         settleBody(bodies[id]);
       });

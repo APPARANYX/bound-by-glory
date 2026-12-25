@@ -24,6 +24,103 @@
   var teamOffsetOf = Soldier.teamOffsetOf;
   var teamFiring = Fire.teamFiring;
   var smokeCovers = Fire.smokeCovers;
+  /* A distress mission's way back in contact (G2, the observe action; Sol 8073000832) goes by bounds, each man
+     to a known cover spot of his own: OBSERVE_BOUND_GAIN m back at the least, and no farther off than a man looks
+     for cover (the doctrine's coverRadius). A bound is over when most of its men have stopped at their spots
+     (within OBSERVE_AT m), after OBSERVE_BOUND_MIN s at the least, or when its time is up: OBSERVE_BOUND_MAX s,
+     or longer for a long bound, its length at a crouched pace of 1.6 m/s with cover stops, plus 6 s (as for a
+     bound forward). The next bound waits until the men who covered it can: stopped and sheltered (OBSERVE_COVER). */
+  var OBSERVE_BOUND_GAIN = 5,
+    OBSERVE_BOUND_MIN = 3,
+    OBSERVE_BOUND_MAX = 15,
+    OBSERVE_AT = 5,
+    OBSERVE_COVER = 0.6;
+  /* The next bound back for a team (`men`): the cover spots that its men's last cover queries found (soldier
+     tactics, coverFor: cover from their enemy, no older than 3 s), and the squad's own query from the man of the
+     team nearest its middle, that are at least OBSERVE_BOUND_GAIN m nearer (ax, az) than the team and no more
+     than `len` m off. Null: no covered next bound. Else the one that gains most (the bound's anchor) and the rest. */
+  function boundBack(rt, sq, men, ax, az, threat, len) {
+    var cx = 0,
+      cz = 0,
+      best = null,
+      lead = -1,
+      ld = Infinity,
+      spots = [];
+    for (var k = 0; k < men.length; k++) {
+      cx += rt.f.x[men[k]] / men.length;
+      cz += rt.f.z[men[k]] / men.length;
+    }
+    var here = dist(cx, cz, ax, az),
+      lists = [];
+    for (var m = 0; m < men.length; m++) {
+      var cs = rt.coverState && rt.coverState[men[m]];
+      if (cs && cs.spots && rt.t - cs.t <= 3) lists.push(cs.spots);
+      var dm = dist(rt.f.x[men[m]], rt.f.z[men[m]], cx, cz);
+      if (dm < ld) {
+        ld = dm;
+        lead = men[m];
+      }
+    }
+    // The squad leader's own look for cover on the way back (the world's cover query), the way back weighed first.
+    if (lead >= 0 && threat && rt.adapter && rt.adapter.cover && here > 1) {
+      var res = rt.adapter.cover(rt.ext[lead], threat.x, threat.z, len, (ax - cx) / here, (az - cz) / here);
+      if (res && res.spots) lists.push(res.spots);
+    }
+    for (var l = 0; l < lists.length; l++)
+      for (var q = 0; q < lists[l].length; q++) {
+        var s = lists[l][q],
+          gain = here - dist(s.x, s.z, ax, az);
+        if (gain < OBSERVE_BOUND_GAIN || dist(cx, cz, s.x, s.z) > len) continue;
+        spots.push({ x: s.x, z: s.z, gain: gain });
+        if (!best || gain > best.gain) best = { x: s.x, z: s.z, gain: gain, fromX: cx, fromZ: cz };
+      }
+    if (best) best.spots = spots;
+    return best;
+  }
+  /* Each mover's own spot on the bound, kept for him in rt.f.boundX/boundZ (a squad's fields; unused for a soldier):
+     the spot nearest his place beside the anchor (the anchor plus his offset in the team), at least 2.5 m from a
+     spot already given; with none left, the anchor. */
+  function placeMovers(rt, men, bp, d) {
+    var given = [];
+    for (var k = 0; k < men.length; k++) {
+      var j = men[k],
+        off = teamOffsetOf(rt, j, d),
+        px = bp.x + off.x,
+        pz = bp.z + off.z,
+        pick = null;
+      for (var q = 0; q < bp.spots.length; q++) {
+        var s = bp.spots[q],
+          free = true;
+        for (var g = 0; g < given.length && free; g++)
+          if (dist(s.x, s.z, given[g].x, given[g].z) < 2.5) free = false;
+        if (free && (!pick || dist(s.x, s.z, px, pz) < dist(pick.x, pick.z, px, pz))) pick = s;
+      }
+      pick = pick || bp;
+      given.push(pick);
+      rt.f.boundX[j] = pick.x;
+      rt.f.boundZ[j] = pick.z;
+    }
+  }
+  // The movers stopped at their own spots.
+  function atSpots(rt, men) {
+    var n = 0;
+    for (var k = 0; k < men.length; k++)
+      if (
+        !rt.i.move[men[k]] &&
+        dist(rt.f.x[men[k]], rt.f.z[men[k]], rt.f.boundX[men[k]], rt.f.boundZ[men[k]]) <= OBSERVE_AT
+      )
+        n++;
+    return n;
+  }
+  // The men stopped and sheltered: not moving, and in cover by their own last cover query (no older than 2 s).
+  function protectedMen(rt, men) {
+    var n = 0;
+    for (var k = 0; k < men.length; k++) {
+      var cs = rt.coverState && rt.coverState[men[k]];
+      if (!rt.i.move[men[k]] && cs && cs.sheltered && rt.t - cs.t < 2) n++;
+    }
+    return n;
+  }
 
   /* Clearing or holding tasks for a building. only: the men to task (all
      living by default). lookX/lookZ: where the room should watch. */
@@ -612,6 +709,182 @@
       }
     },
     {
+      /* observe (G2: the force's defendObserve and pullBackObserve, #905 8068574905): the company has given the
+         squad a distress mission, an area and an expiry: observe from an area set back from the enemy, or pull
+         back to a safer one. The squad does it its own way. In the area its men take cover facing the enemy
+         and watch. Out of it with no enemy it believes in, they go back to it. Out of it with an enemy believed
+         (a contact lost for a moment is not a safe field), they go back by bounds (Sol 8073000832, Ivan's "move
+         mostly between cover"): with both teams living, one falls back cover to cover, each man to a cover spot
+         of his own on the bound, while the other holds where it is, in cover facing the enemy, and covers it. A
+         bound is over when most movers have stopped at their spots, or its time is up; the next starts only when
+         the men who will cover it are stopped and sheltered, so the roles never change on a timer alone. With
+         one team left it goes alone, bound by bound, from cover to cover. Each bound goes to cover the movers'
+         own cover queries, or the squad's query from its middle man, found on the way back (boundBack); with
+         none, the squad does not cross open ground by order: all its men hold where they are and observe
+         (traced 'abort-to-observe'), and it looks again at its next think. It does not bound forward, advance,
+         clear or send men out to look. Its men still fire, take cover or break by their own judgment, a broken
+         squad still withdraws, and its sitreps go on. The bound is the squad's: the force's order stays the
+         mission (intent, area, expiry). */
+      id: 'observe',
+      min: 1.0,
+      when: function (c) {
+        return !!(c.order && c.order.observe);
+      },
+      score: function () {
+        return 1.2;
+      },
+      why: function (c) {
+        return c.order.mission === 'pullBackObserve'
+          ? 'pull-back-observe'
+          : c.order.mission === 'defendInPlace'
+            ? 'defend-in-place'
+            : 'defend-observe';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          f = rt.f,
+          o = c.order,
+          r = o.r || 20,
+          inArea = dist(c.x, c.z, o.x, o.z) <= r,
+          d = orderDir(o),
+          kids = livingChildren(rt, c.i),
+          I = rt.i,
+          k;
+        I.boundState[c.i] = 0;
+        var task = function (j, role, x, z, rr, rx, rz) {
+          sendTask(rt, c.i, j, {
+            x: x,
+            z: z,
+            dx: d.x,
+            dz: d.z,
+            r: rr,
+            posture: 'defend',
+            roleCode: role,
+            rallyX: rx,
+            rallyZ: rz,
+            lookX: o.lookX != null ? o.lookX : null,
+            lookZ: o.lookZ != null ? o.lookZ : null
+          });
+        };
+        // Hold where he is (to 5 m, so the task holds still), in cover, facing the enemy.
+        var holdHere = function (j) {
+          task(
+            j,
+            TASK.hold,
+            Math.round(f.x[j] / 5) * 5,
+            Math.round(f.z[j] / 5) * 5,
+            10,
+            f.safeX[c.i],
+            f.safeZ[c.i]
+          );
+        };
+        // A bound (or a spell of holding) from before this spell of the action, or a bound forward, is not this one's.
+        if (f.actionStart[c.i] > f.boundStart[c.i] && I.boundTeam[c.i] !== -1) I.boundTeam[c.i] = -1;
+        /* In its area, or with no enemy it believes in (no track at all, not a contact lost for a moment): as
+           before, all hold in the area, or all go back to it. */
+        if (inArea || !c.threat) {
+          if (I.boundTeam[c.i] === 0 || I.boundTeam[c.i] === 1)
+            rt.trace(
+              c.i,
+              'observe',
+              'bound-done: team-' + I.boundTeam[c.i] + (inArea ? ' in the area' : ' no enemy believed')
+            );
+          I.boundTeam[c.i] = -1;
+          for (k = 0; k < kids.length; k++)
+            task(
+              kids[k],
+              inArea ? TASK.hold : TASK.withdraw,
+              o.x,
+              o.z,
+              r,
+              inArea ? f.safeX[c.i] : o.x,
+              inArea ? f.safeZ[c.i] : o.z
+            );
+          return;
+        }
+        /* By bounds. I.boundTeam: the team on its bound (0, 1); after one, -2 - the team that went; -1 none
+           yet; -4 holding for want of a covered next bound. */
+        var teams = [livingChildren(rt, c.i, 0), livingChildren(rt, c.i, 1)],
+          two = teams[0].length > 0 && teams[1].length > 0,
+          mv = I.boundTeam[c.i];
+        if (mv === 0 || mv === 1) {
+          var went = two ? teams[mv] : kids,
+            el = c.t - f.boundStart[c.i],
+            cap = Math.max(
+              OBSERVE_BOUND_MAX,
+              dist(f.boundFromX[c.i], f.boundFromZ[c.i], f.boundX[c.i], f.boundZ[c.i]) / 1.6 + 6
+            ),
+            there =
+              went.length > 0 &&
+              el >= OBSERVE_BOUND_MIN &&
+              atSpots(rt, went) >= Math.ceil(went.length * OBSERVE_COVER);
+          // The moving team lost (the men left are the team that covered it: no spots of theirs on this bound).
+          var lost = !two && kids.length > 0 && I.team[kids[0]] !== mv;
+          // Over: most movers at their spots, its time up, or the moving team lost (the other goes on alone).
+          if (there || el >= cap || !went.length || lost) {
+            rt.trace(
+              c.i,
+              'observe',
+              'bound-done: team-' +
+                (two ? mv : 'all') +
+                (there ? ' at its spots' : el >= cap ? ' time up' : ' a team lost') +
+                ' after ' +
+                Math.round(el) +
+                ' s'
+            );
+            I.boundTeam[c.i] = mv = -2 - mv;
+          }
+        }
+        if (mv !== 0 && mv !== 1) {
+          var next = !two ? (teams[0].length ? 0 : 1) : mv === -2 ? 1 : 0,
+            nm = two ? teams[next] : kids,
+            cover = two ? teams[1 - next] : kids;
+          /* The men who cover the next bound (with one team left, the team itself before it moves again) must be
+             stopped and sheltered first: no change of roles on a timer alone (Sol 8073000832). Till then all hold. */
+          if (protectedMen(rt, cover) < Math.ceil(cover.length * OBSERVE_COVER)) {
+            for (k = 0; k < kids.length; k++) holdHere(kids[k]);
+            return;
+          }
+          var bp = boundBack(rt, c.i, nm, o.x, o.z, c.threat, c.doctrine.coverRadius);
+          if (!bp) {
+            if (mv !== -4) {
+              rt.trace(c.i, 'observe', 'abort-to-observe: no covered next bound');
+              f.boundStart[c.i] = c.t; // when this spell of holding began
+            }
+            I.boundTeam[c.i] = -4;
+            for (k = 0; k < kids.length; k++) holdHere(kids[k]);
+            return;
+          }
+          I.boundTeam[c.i] = mv = next;
+          f.boundStart[c.i] = c.t;
+          f.boundX[c.i] = bp.x;
+          f.boundZ[c.i] = bp.z;
+          f.boundFromX[c.i] = bp.fromX;
+          f.boundFromZ[c.i] = bp.fromZ;
+          placeMovers(rt, nm, bp, d);
+          rt.trace(
+            c.i,
+            'observe',
+            'bound-back: team-' +
+              (two ? next : 'all') +
+              ' to cover at ' +
+              Math.round(bp.x) +
+              ',' +
+              Math.round(bp.z) +
+              ' (' +
+              Math.round(bp.gain) +
+              ' m back)'
+          );
+        }
+        // The movers go back cover to cover, each to his own spot; the others hold, in cover, and cover them.
+        for (k = 0; k < kids.length; k++) {
+          var j = kids[k];
+          if (two && I.team[j] !== mv) holdHere(j);
+          else task(j, TASK.withdraw, o.x, o.z, r, f.boundX[j], f.boundZ[j]);
+        }
+      }
+    },
+    {
       id: 'bound',
       min: 1.0,
       when: function (c) {
@@ -639,6 +912,7 @@
       min: 2.0,
       when: function (c) {
         if (!c.order || c.strength < 0.25 || !c.rt.adapter.buildingNear) return false;
+        if (c.order.observe) return false; // observing (G2): it does not clear
         var B = c.rt.adapter.buildingNear(c.order.x, c.order.z, 20);
         if (!B) return false;
         c._bld = B;
@@ -697,6 +971,7 @@
           f = rt.f,
           going = rt.actionName[c.i] === 'investigate' && c.t - f.investAt[c.i] < 45;
         if (!c.order || c.strength < 0.5) return false;
+        if (c.order.observe) return false; // observing (G2): nobody goes out to look
         if (!going) {
           if (!c.threat || c.threat.src === 0 || c.t - f.investAt[c.i] < 65) return false;
           if (c.order.posture !== 'defend' && !c.inOrder) return false;
