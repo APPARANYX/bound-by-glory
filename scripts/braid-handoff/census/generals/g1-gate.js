@@ -15,7 +15,10 @@ var GATE = path.join(__dirname, 'g1-gate.json');
 var PASS = 'PASS',
   FAIL = 'FAIL',
   PENDING = 'PENDING';
-var share = (n, d) => (d ? n / d : null);
+var share = (n, d) =>
+  typeof n === 'number' && isFinite(n) && n >= 0 && typeof d === 'number' && isFinite(d) && d > 0
+    ? n / d
+    : null;
 var f3 = x => (x == null ? 'n/a' : (+x).toFixed(3));
 
 /* base and arm: the principles aggregates of one respawn arm. ctx: {params, scan, reset, pool: {observable, productive} of both
@@ -26,12 +29,19 @@ function g1Rules(base, arm, ctx) {
   var add = (id, name, status, detail) => R.push({ id: id, name: name, status: status, detail: detail });
   // a ratio rule: C/B <= limit (and an absolute count, if given); B must be nonzero, or there is nothing to improve on
   var ratio = (id, name, c, b, limit, max, unit) => {
-    if (!(b > 0))
+    if (typeof b !== 'number' || !isFinite(b) || b <= 0)
       return add(
         id,
         name,
         PENDING,
         'the prior stack has no ' + unit + ' (' + b + '): no denominator, not a pass'
+      );
+    if (typeof c !== 'number' || !isFinite(c) || c < 0)
+      return add(
+        id,
+        name,
+        PENDING,
+        'the candidate has no ' + unit + ' (' + c + '): no denominator, not a pass'
       );
     var okR = c / b <= limit + 1e-9,
       okM = max == null || c <= max;
@@ -71,6 +81,13 @@ function g1Rules(base, arm, ctx) {
       PENDING,
       'the prior stack has no long-stall time: no denominator'
     );
+  else if (T == null)
+    add(
+      'g1.time',
+      'total all-axis long-stall time: C/B <= ' + P.timeRatio,
+      PENDING,
+      'the candidate has no battle-minutes: no denominator'
+    );
   else
     add(
       'g1.time',
@@ -78,12 +95,19 @@ function g1Rules(base, arm, ctx) {
       T / Tb <= P.timeRatio + 1e-9 ? PASS : FAIL,
       f3(T) + ' / ' + f3(Tb) + ' per battle-minute = ' + f3(T / Tb)
     );
-  if (!(bm.captures > 0))
+  if (typeof bm.captures !== 'number' || !isFinite(bm.captures) || bm.captures <= 0)
     add(
       'g1.captures',
       'captures: C/B >= ' + P.captures,
       PENDING,
       'the prior stack captured nothing: no denominator'
+    );
+  else if (typeof am.captures !== 'number' || !isFinite(am.captures) || am.captures < 0)
+    add(
+      'g1.captures',
+      'captures: C/B >= ' + P.captures,
+      PENDING,
+      'the candidate has no capture count: no denominator'
     );
   else
     add(
@@ -215,14 +239,22 @@ function g1Rules(base, arm, ctx) {
       ' dwell breaks'
   );
   // G0 integrity still holds
+  var vio = ctx.scan && Array.isArray(ctx.scan.violations) ? ctx.scan.violations : null;
   add(
     'g1.beliefs',
     'the force tactics reads only beliefs and its own unit list (static)',
-    ctx.scan.violations.length ? FAIL : PASS,
-    ctx.scan.violations.length ? 'reads ' + ctx.scan.violations.join(', ') : 'clean'
+    vio ? (vio.length ? FAIL : PASS) : PENDING,
+    vio ? (vio.length ? 'reads ' + vio.join(', ') : 'clean') : 'no static scan'
   );
   if (!ctx.reset)
     add('g1.reset', 'after reset(seed), nothing the force tactics keeps survives', PENDING, 'not measured');
+  else if (!Array.isArray(ctx.reset.leaks))
+    add(
+      'g1.reset',
+      'after reset(seed), nothing the force tactics keeps survives',
+      PENDING,
+      'no reset leak list'
+    );
   else
     add(
       'g1.reset',
