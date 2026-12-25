@@ -24,8 +24,8 @@ var MUTANTS = [
   // the bars (g2-gate.json)
   ['json', 'row 7: losses 1.10 -> 1.30', '"lossRatio": 1.1', '"lossRatio": 1.3'],
   ['json', 'row 7: flips +2 -> +5', '"flipsAdd": 2', '"flipsAdd": 5'],
-  ['json', 'row 8: 0.70 -> 0.90', '"consolidationRatio": 0.7', '"consolidationRatio": 0.9'],
-  ['json', 'row 9: half -> a third', '"stillDivisor": 2', '"stillDivisor": 1.5'],
+  ['json', 'row 8: 1.25 -> 1.60', '"consolidationRatio": 1.25', '"consolidationRatio": 1.6'],
+  ['json', 'row 8: +60 s -> +200 s', '"consolidationAddSeconds": 60', '"consolidationAddSeconds": 200'],
   ['json', 'row 11: 8 episodes -> 4', '"minEpisodes": 8', '"minEpisodes": 4'],
   ['json', 'row 11: 30% -> 50%', '"noChangeMax": 0.3', '"noChangeMax": 0.5'],
   ['json', 'row 12: shelter 50% -> 20%', '"shelterMin": 0.5', '"shelterMin": 0.2'],
@@ -56,26 +56,42 @@ var MUTANTS = [
     'PASS'
   ],
   ['gate', 'row 7: no flag-off arm passes', '!fo || !fo.flagoff || !fo.flagoff.length', 'false'],
-  ['gate', 'row 8: consolidation not held', 'cs / gs <= P.consolidationRatio + 1e-9 ? PASS : FAIL', 'PASS'],
-  ['gate', 'row 8: no G1-only consolidation is a pass', '!(gs > 0) || cs == null', 'false'],
   [
     'gate',
-    'row 9: still not held',
-    'cc2.still <= Math.ceil(gc.still / P.stillDivisor) ? PASS : FAIL',
+    'row 8: consolidation not held',
+    'cs / gs <= P.consolidationRatio + 1e-9 && cs - gs <= P.consolidationAddSeconds + 1e-9 ? PASS : FAIL',
     'PASS'
   ],
+  ['gate', 'row 8: the ratio is not held', 'cs / gs <= P.consolidationRatio + 1e-9 &&', 'true &&'],
   [
     'gate',
-    'row 9: not ceiled',
-    'Math.ceil(gc.still / P.stillDivisor) ? PASS',
-    'Math.floor(gc.still / P.stillDivisor) ? PASS'
+    'row 8: the 60 s allowance is not held',
+    '&& cs - gs <= P.consolidationAddSeconds + 1e-9',
+    '&& true'
+  ],
+  ['gate', 'row 8: G = 0 with C > 0 passes', 'cs === 0 ? PASS : FAIL', 'PASS'],
+  ['gate', 'row 8: no battle-side measured is a pass', 'if (gs == null || cs == null)', 'if (false)'],
+  ['gate', 'row 9: still not held', 'cc2.still <= gc.still ? PASS : FAIL', 'PASS'],
+  ['gate', 'row 9: equal to G1-only fails', 'cc2.still <= gc.still ? PASS', 'cc2.still < gc.still ? PASS'],
+  [
+    'gate',
+    'row 9: more than G1-only passes by one',
+    'cc2.still <= gc.still ? PASS',
+    'cc2.still <= gc.still + 1 ? PASS'
   ],
   [
     'gate',
-    'row 9: no still G1-only battle-side is a pass',
-    '!(okNum(gc.still) && gc.still > 0) || !okNum(cc2.still)',
-    'false'
+    'row 9: no battle-side measured is a pass',
+    '!(okNum(gc.sides) && gc.sides > 0 && okNum(cc2.sides) && cc2.sides > 0) ||',
+    ''
   ],
+  [
+    'gate',
+    'row 9: a candidate not measured is a pass',
+    '!okNum(gc.still) ||\n    !okNum(cc2.still)',
+    '!okNum(gc.still)'
+  ],
+  ['gate', 'row 9: a G1-only not measured is a pass', '    !okNum(gc.still) ||\n', '    false ||\n'],
   ['gate', 'row 10: clock-only exits pass', 'cc2.clockOnly === 0 ? PASS : FAIL', 'PASS'],
   ['gate', 'row 10: no exit is a pass', '!(okNum(cc2.exits) && cc2.exits > 0)', 'false'],
   [
@@ -135,16 +151,15 @@ var MUTANTS = [
   [
     'gate',
     'row 16: route-out destruction not held',
-    'route(d).destroyed <= route(gd).destroyed && route(d).destroyed <= P.routeOutMax ? PASS : FAIL',
+    'route(d).destroyed <= route(gd).destroyed ? PASS : FAIL',
     'PASS'
   ],
   [
     'gate',
-    'row 16: route-out worse than G1-only passes',
-    'route(d).destroyed <= route(gd).destroyed &&',
-    'true &&'
+    'row 16: route-out destruction over 4 in a cell passes',
+    'routeCell.destroyed <= P.routeOutMax ? PASS : FAIL',
+    'PASS'
   ],
-  ['gate', 'row 16: route-out over 4 passes', '&& route(d).destroyed <= P.routeOutMax ? PASS', '? PASS'],
   ['gate', 'row 16: no route-out episode is a pass', '!(route(d).n > 0)', 'false'],
   [
     'gate',
@@ -165,6 +180,84 @@ var MUTANTS = [
     '[].forEach('
   ],
   ['gate', 'a judged cell has its inputs changed', 'var o = Object.assign({}, a);', 'var o = a;'],
+  // pooling (Sol 8071390256)
+  [
+    'gate',
+    'a pool takes the last cell only',
+    "if (typeof b[k] === 'number') a[k] = (a[k] || 0) + b[k];",
+    "if (typeof b[k] === 'number') a[k] = b[k];"
+  ],
+  [
+    'gate',
+    'a pool leaves out the distress of the second cell',
+    'distress: list.reduce((a, x) => addObj(a, x && x.distress), {}),',
+    'distress: addObj({}, list[0] && list[0].distress),'
+  ],
+  [
+    'gate',
+    'a pool leaves out the posture of the second cell',
+    'posture: list.reduce((a, x) => addObj(a, x && x.posture), {}),',
+    'posture: addObj({}, list[0] && list[0].posture),'
+  ],
+  [
+    'gate',
+    'a pool leaves out the mobility of the second cell',
+    'mobility: list.reduce((a, x) => addObj(a, x && x.mobility), {})',
+    'mobility: addObj({}, list[0] && list[0].mobility)'
+  ],
+  [
+    'gate',
+    'a sparse pool is judged on rows 14, 16 and 17',
+    'var poolThin = !(okNum(C.distress.episodes) && C.distress.episodes >= P.minEpisodes);',
+    'var poolThin = false;'
+  ],
+  [
+    'gate',
+    'a sparse pool is judged on rows 14, 16 and 17 with one episode less',
+    'C.distress.episodes >= P.minEpisodes);',
+    'C.distress.episodes >= P.minEpisodes - 1);'
+  ],
+  [
+    'gate',
+    'the pool is judged on trucks 0 only',
+    'cellsOfPool.push([b.aggregate, g.aggregate, c.aggregate]);',
+    'if (!cellsOfPool.length) cellsOfPool.push([b.aggregate, g.aggregate, c.aggregate]);',
+    'full'
+  ],
+  [
+    'gate',
+    'the pool of respawn on includes respawn off',
+    "['off', 'on'].forEach(function (r) {\n    var cellsOfPool = [];",
+    "var cellsOfPool = [];\n  ['off', 'on'].forEach(function (r) {",
+    'full'
+  ],
+  [
+    'gate',
+    'a pooled row that fails is not counted',
+    'table(g2Pool(col(0), col(1), col(2), { params: gate.params }), true);',
+    'table(g2Pool(col(0), col(1), col(2), { params: gate.params }), false);',
+    'full'
+  ],
+  [
+    'gate',
+    'a cell row that fails is not counted',
+    'table(g2Cell(b.aggregate, g.aggregate, c.aggregate, ctx), true);',
+    'table(g2Cell(b.aggregate, g.aggregate, c.aggregate, ctx), false);',
+    'full'
+  ],
+  [
+    'gate',
+    'the pooled rows seen in one cell alone are counted',
+    'table(g2Pool([b.aggregate], [g.aggregate], [c.aggregate], ctx), false);',
+    'table(g2Pool([b.aggregate], [g.aggregate], [c.aggregate], ctx), true);',
+    'full'
+  ],
+  [
+    'gate',
+    'a cell is judged on the pooled row 11 instead of its own invariants only',
+    'return g2Cell(B, G_, C, ctx).concat(g2Pool([B], [G_], [C], ctx));',
+    'return g2Cell(B, G_, C, ctx);'
+  ],
   // the measures (principles-census.js)
   ['pc', 'a pull-back on a stale report is legal', '!(m.age != null && m.age <= 15)', 'false'],
   ['pc', 'a pull-back with no route is legal', ": !ep.route ? 'noRoute' : null", ': null'],

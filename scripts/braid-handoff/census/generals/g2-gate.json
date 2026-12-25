@@ -1,8 +1,8 @@
 {
-  "status": "PREDECLARED before any run on the frozen set g1-reserve: Sol's ruling 8068574905 (option 1), rows 1-18 exactly as ruled. The numbers below are Sol's; the readings are mine and on record in #905 (start note 8069074128). The cumulative G1 + G2a/G2b candidate is judged once, per cell (trucks 0/2 x respawn off/on), against the prior-stack baseline (B) and G1-only (G) on the same battles. Strict: PENDING and FAIL both fail; blind, empty, wrong-gate and non-frozen results are refused. Rows 1-7 take their G1 bars from g1-gate.json.",
+  "status": "PREDECLARED before any run on the frozen set g1-reserve: Sol's ruling 8068574905 (option 1), rows 1-18, as restated by Sol's rulings 8071389398 (option B: rows 8 and 9 against post-reopen-fix G1-only) and 8071390256 (pooling of rows 11-14, 16 and 17 across trucks 0/2 within one respawn setting, raw counts, thresholds unchanged). The numbers below are Sol's; the readings are mine and on record in #905. The cumulative G1 + G2a/G2b candidate is judged once against the prior-stack baseline (B) and G1-only (G) on the same battles: rows 1-10, 12 (assault), 13 (writes), 15, 16 (cap) and 18 in each cell (trucks 0/2 x respawn off/on), rows 11-14, 16 and 17 in each of the two respawn pools. Strict: PENDING and FAIL both fail; blind, empty, wrong-gate and non-frozen results are refused. Rows 1-7 take their G1 bars from g1-gate.json.",
   "params": {
-    "consolidationRatio": 0.7,
-    "stillDivisor": 2,
+    "consolidationRatio": 1.25,
+    "consolidationAddSeconds": 60,
     "evidenceAge": 15,
     "minEpisodes": 8,
     "noChangeMax": 0.3,
@@ -23,6 +23,10 @@
     "row14": "destruction (one man or none on his feet at 90 s) and men lost in the 90 s after distress, over all episodes, at most 0.90x G1-only's; G1-only at zero is no denominator.",
     "row15": "a pull-back is legal only if the squad's report is at most 15 s old at the decision and the census's route-out test passes for its episode (the line to the safe point leads away from its contact and passes none within 40 m past 30 m); a pull-back with no measurable episode is not legal.",
     "row17": "mean men lost in the 90 s after each qualifying pull-back or defend-in-place episode, against the mean G1-only lost in episodes of the same distress kinds.",
-    "row7": "whole-battle losses = both sides' kills; flag-off exactness = a flagoff arm (every new flag off) has the baseline's trace hash in every battle; no such arm in the run is PENDING."
+    "row7": "whole-battle losses = both sides' kills; flag-off exactness = a flagoff arm (every new flag off) has the baseline's trace hash in every battle; no such arm in the run is PENDING.",
+    "row8": "consolidation seconds per battle-side, candidate C against post-reopen-fix G1-only G in the same cell: C/G <= 1.25 and C - G <= 60 s; G = 0 means C must be 0 (Sol 8071389398).",
+    "row9": "battle-sides still consolidating at 600 s, raw counts in the cell: C <= G (Sol 8071389398). Row 10 is unchanged.",
+    "pooling": "rows 11, 12 (attacking, closing, shelter), 13 (reporting, churn), 14, 16 (route-out vs G1-only, no-route ratio) and 17 are judged once per respawn setting on the raw counts of trucks 0 and trucks 2 added together (Sol 8071390256): never an average of cell ratios, never respawn off with respawn on. Each pool needs at least minEpisodes observable distress episodes in the candidate for rows 11, 14, 16 and 17 and at least minEpisodes protected-posture episodes in the candidate and the baseline for rows 12 and 13 (reading: the arm-level minimum applied to the pool), and every G1-only comparator or kind, else PENDING. Judged in each original cell, never rescued by pooling: rows 1-10, 12 force-issued assault, 13 direct writes, 15, 16's cap of routeOutMax destroyed, 18. Every cell also prints the pooled rows on its own as information only.",
+    "row16": "route-out overrun: pooled destruction no worse than pooled G1-only (id g2.routeOut), and at most routeOutMax destroyed in each original cell (id g2.routeOutCap); no-route destruction at most noRouteRatio x pooled G1-only's."
   }
 }

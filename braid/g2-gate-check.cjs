@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* The G1 + G2a/G2b cumulative gate's own check (scripts/braid-handoff/census/generals/g2-gate.js, g2-gate.json), for CI. Sol 8068574905, rows 1-18.
+/* The G1 + G2a/G2b cumulative gate's own check (scripts/braid-handoff/census/generals/g2-gate.js, g2-gate.json), for CI. Sol 8068574905, rows 1-18, rows 8-9 and pooling as ruled by 8071389398 and 8071390256.
  *
  *   rows      each of the 18 rows on a passing cell, one step past its bar, at the bar, and with its denominator missing (PENDING, which
  *             fails strict); rows 1-7 are the G1 bars restored for the cumulative stack
@@ -8,6 +8,8 @@
  *   sets      g1 is spent and never run; g1-reserve only for the head Kit gated, with every arm
  *   end to end  a frozen run of a one-battle test set with all six arms, then the judgement (a pending cell fails; a passing one passes;
  *             tampered, one-armed or ungated results are refused). The real seeds are never played here.
+ * pooling   Sol 8071390256: rows 11-14, 16 and 17 are judged on the raw counts of trucks 0 + trucks 2 per respawn setting; rows 8-9 are the
+ *           restated mechanism bars (8071389398); every invariant stays per cell
  * g2-gate-mutants.cjs changes the rows, the measures and the guards and confirms this file fails on every change.
  */
 'use strict';
@@ -299,11 +301,18 @@ test('a cumulative candidate that meets every bar passes every row, 18 of them',
     'rows ' + Object.keys(numbers)
   );
 });
-test('the control: G1-only as the candidate fails the mechanism rows (it consolidates as long as itself), and the prior stack fails the G1 bars', function () {
+test('the control: G1-only as the candidate meets the mechanism rows 8 and 9 (equal is allowed) but fails row 10 and the harm row, and the prior stack fails the G1 bars', function () {
   var rs = rows(B(), G1(), G1());
-  assert.equal(status(rs, 'g2.consolidation'), 'FAIL', 'row 8');
-  assert.equal(status(rs, 'g2.still'), 'FAIL', 'row 9');
+  assert.equal(status(rs, 'g2.consolidation'), 'PASS', 'row 8: C = G');
+  assert.equal(status(rs, 'g2.still'), 'PASS', 'row 9: C = G');
   assert.equal(status(rs, 'g2.exits'), 'FAIL', 'row 10: its one exit is clock-only');
+  var wide = rows(
+    B(),
+    G1(),
+    G1(c => (c.distress.episodes = 12))
+  );
+  assert.equal(status(wide, 'g2.harm'), 'FAIL', 'row 14: no better than itself');
+  assert.equal(status(rs, 'g2.harm'), 'PENDING', 'six distress episodes are too few to judge');
   var same = rows(B(), G1(), B());
   assert.equal(status(same, 'g1.mainLong'), 'FAIL');
   assert.equal(status(same, 'g1.lostLong'), 'FAIL');
@@ -524,39 +533,56 @@ test('row 7: whole-battle losses <= 1.10x, A to B to A <= baseline + 2, flag-off
     'PENDING'
   );
 });
-test('row 8: consolidation seconds per battle-side C/G <= 0.70', function () {
-  var at = s =>
+test('row 8: consolidation seconds per battle-side C/G <= 1.25 and C - G <= 60 s; G = 0 means C = 0', function () {
+  var at = (s, gs) =>
     status(
       rows(
         B(),
-        G1(),
+        G1(g => gs && (g.consol.seconds = gs)),
         C(c => (c.consol.seconds = s))
       ),
       'g2.consolidation'
     );
-  assert.equal(at(2520), 'PASS', '3600 x 0.70 = 2520');
-  assert.equal(at(2521), 'FAIL');
-  var bySide = rows(
-    B(),
-    G1(),
-    C(c => ((c.consol.seconds = 2000), (c.consol.sides = 9)))
-  );
-  assert.equal(
-    status(bySide, 'g2.consolidation'),
-    'FAIL',
-    'the same seconds over fewer battle-sides is more per side'
-  );
+  // G1-only 3600 s over 18 battle-sides = 200 s each: the ratio binds, 250 s each
+  assert.equal(at(4500), 'PASS', '1.25 x 200 = 250 s a side, 50 s more');
+  assert.equal(at(4501), 'FAIL', 'just over the ratio');
+  assert.equal(at(0), 'PASS', 'less is never a failure');
+  // G1-only 5400 s = 300 s each: the 60 s allowance binds (1.25 x 300 = 375 would allow 75 s more)
+  assert.equal(at(6480, 5400), 'PASS', '360 s a side, exactly 60 s more');
+  assert.equal(at(6481, 5400), 'FAIL', 'just over 60 s more');
+  // G1-only 360 s = 20 s each: the ratio binds again (25 s each), not the 60 s
+  assert.equal(at(450, 360), 'PASS', '25 s a side');
+  assert.equal(at(451, 360), 'FAIL', 'over 1.25x although under 60 s more');
   assert.equal(
     status(
       rows(
         B(),
-        G1(g => (g.consol.seconds = 0)),
-        C()
+        G1(),
+        C(c => ((c.consol.seconds = 2000), (c.consol.sides = 7)))
       ),
       'g2.consolidation'
     ),
-    'PENDING',
-    'G1-only never consolidated: nothing to reduce'
+    'FAIL',
+    'the same seconds over fewer battle-sides is more per side: 286 s against 200 s'
+  );
+  var z = c =>
+    status(
+      rows(
+        B(),
+        G1(g => (g.consol.seconds = 0)),
+        C(c)
+      ),
+      'g2.consolidation'
+    );
+  assert.equal(
+    z(x => (x.consol.seconds = 0)),
+    'PASS',
+    'G = 0 and C = 0'
+  );
+  assert.equal(
+    z(x => (x.consol.seconds = 5)),
+    'FAIL',
+    'G = 0 and C > 0: any time is more'
   );
   assert.equal(
     status(
@@ -570,53 +596,95 @@ test('row 8: consolidation seconds per battle-side C/G <= 0.70', function () {
     'PENDING',
     'not measured'
   );
-});
-test('row 9: battle-sides still consolidating at 600 s <= ceil(G/2)', function () {
-  var at = n =>
+  assert.equal(
     status(
       rows(
         B(),
         G1(),
+        C(c => (c.consol.sides = 0))
+      ),
+      'g2.consolidation'
+    ),
+    'PENDING',
+    'the candidate has no battle-side'
+  );
+  assert.equal(
+    status(
+      rows(
+        B(),
+        G1(g => (g.consol.sides = 0)),
+        C()
+      ),
+      'g2.consolidation'
+    ),
+    'PENDING',
+    'G1-only has no battle-side: G = 0 here is not a measurement'
+  );
+});
+test('row 9: battle-sides still consolidating at 600 s, C <= G', function () {
+  var at = (n, gn) =>
+    status(
+      rows(
+        B(),
+        G1(g => gn != null && (g.consol.still = gn)),
         C(c => (c.consol.still = n))
       ),
       'g2.still'
     );
-  assert.equal(at(5), 'PASS', 'ceil(10/2)');
-  assert.equal(at(6), 'FAIL');
+  assert.equal(at(10), 'PASS', 'equal to G1-only (10)');
+  assert.equal(at(11), 'FAIL', 'one more than G1-only');
+  assert.equal(at(0), 'PASS');
+  assert.equal(at(0, 0), 'PASS', 'G = 0, C = 0');
+  assert.equal(at(1, 0), 'FAIL', 'G = 0: no unresolved consolidation may be created');
+  assert.equal(at(7, 7), 'PASS');
+  assert.equal(at(8, 7), 'FAIL');
   assert.equal(
     status(
       rows(
         B(),
-        G1(g => (g.consol.still = 7)),
-        C(c => (c.consol.still = 4))
-      ),
-      'g2.still'
-    ),
-    'PASS',
-    'ceil(7/2) = 4'
-  );
-  assert.equal(
-    status(
-      rows(
-        B(),
-        G1(g => (g.consol.still = 7)),
-        C(c => (c.consol.still = 5))
-      ),
-      'g2.still'
-    ),
-    'FAIL'
-  );
-  assert.equal(
-    status(
-      rows(
-        B(),
-        G1(g => (g.consol.still = 0)),
+        G1(g => (g.consol.still = undefined)),
         C()
       ),
       'g2.still'
     ),
     'PENDING',
-    'none was still consolidating: no denominator'
+    'not measured'
+  );
+  assert.equal(
+    status(
+      rows(
+        B(),
+        G1(g => (g.consol.sides = 0)),
+        C()
+      ),
+      'g2.still'
+    ),
+    'PENDING',
+    'no battle-side in G1-only'
+  );
+  assert.equal(
+    status(
+      rows(
+        B(),
+        G1(),
+        C(c => (c.consol = undefined))
+      ),
+      'g2.still'
+    ),
+    'PENDING',
+    'candidate not measured'
+  );
+  assert.equal(
+    status(
+      rows(
+        B(),
+        G1(),
+        C(c => (c.consol.still = undefined))
+      ),
+      'g2.still'
+    ),
+    'PENDING',
+    'the candidate counted its battle-sides but not those still consolidating'
   );
 });
 test('row 10: every consolidation exit names a fresh post-distress report showing a change; zero exits is PENDING', function () {
@@ -862,6 +930,213 @@ test('row 14: destruction and men lost in the 90 s after distress <= 0.90 x G1-o
     'PENDING'
   );
 });
+var pool = (bs, gs, cs, o) => GATE2.g2Pool(bs, gs, cs, ctx(o));
+var cell = (b, g, c, o) => GATE2.g2Cell(b, g, c, ctx(o));
+var ids = rs => rs.map(r => r.id).sort();
+test('pooling (Sol 8071390256): which rows are judged in each cell and which in the pool', function () {
+  var cr = cell(B(), G1(), C());
+  var pr = pool([B()], [G1()], [C()]);
+  assert.deepEqual(
+    ids(pr),
+    [
+      'g2.attacking',
+      'g2.churn',
+      'g2.closing',
+      'g2.episodes',
+      'g2.harm',
+      'g2.lost90',
+      'g2.noRoute',
+      'g2.reporting',
+      'g2.routeOut',
+      'g2.shelter'
+    ],
+    'rows 11-14, 16, 17 are pooled'
+  );
+  var cellIds = ids(cr);
+  [
+    'g2.assault',
+    'g2.writes',
+    'g2.routeOutCap',
+    'g2.pullBack',
+    'g2.inPlace',
+    'g2.consolidation',
+    'g2.still',
+    'g2.exits'
+  ].forEach(i => assert.ok(cellIds.indexOf(i) >= 0, i + ' is judged in each cell'));
+  ids(pr).forEach(i => assert.ok(cellIds.indexOf(i) < 0, i + ' is not judged twice'));
+  assert.ok(
+    cr.every(
+      r =>
+        r.row <= 10 ||
+        ['g2.assault', 'g2.writes', 'g2.routeOutCap', 'g2.pullBack', 'g2.inPlace'].indexOf(r.id) >= 0
+    ),
+    'rows 1-10, 15 and 18 stay per cell'
+  );
+  assert.equal(
+    JSON.stringify(
+      rows(B(), G1(), C())
+        .map(r => [r.id, r.status])
+        .sort()
+    ),
+    JSON.stringify(
+      cr
+        .concat(pr)
+        .map(r => [r.id, r.status])
+        .sort()
+    ),
+    'a cell judged alone is its cell rows and a pool of one'
+  );
+});
+test('pooling: raw counts are added, never the cells ratios (row 11)', function () {
+  var small = (n, u) => C(c => ((c.distress.episodes = n), (c.distress.unchanged = u)));
+  assert.equal(status(rows(B(), G1(), small(2, 2)), 'g2.episodes'), 'PENDING', 'two episodes alone');
+  // 2 of 2 unchanged (100%) and 1 of 8 (12.5%): the mean of the ratios is 56%, the pooled count 3 of 10 = 30%
+  var ok = pool([B(), B()], [G1(), G1()], [small(2, 2), small(8, 1)]);
+  assert.equal(status(ok, 'g2.episodes'), 'PASS');
+  assert.match(detail(ok, 'g2.episodes'), /3 of 10 unchanged/);
+  assert.equal(
+    status(pool([B(), B()], [G1(), G1()], [small(2, 2), small(8, 2)]), 'g2.episodes'),
+    'FAIL',
+    '4 of 10'
+  );
+  assert.equal(
+    status(pool([B(), B()], [G1(), G1()], [small(3, 0), small(4, 0)]), 'g2.episodes'),
+    'PENDING',
+    '7 episodes'
+  );
+  assert.equal(
+    status(pool([B(), B()], [G1(), G1()], [small(4, 0), small(4, 0)]), 'g2.episodes'),
+    'PASS',
+    '8 episodes'
+  );
+});
+test('pooling: an arm needs the minimum episodes in the pool for rows 14, 16 and 17 too', function () {
+  var n = (a, b) =>
+    pool([B(), B()], [G1(), G1()], [C(c => (c.distress.episodes = a)), C(c => (c.distress.episodes = b))]);
+  ['g2.harm', 'g2.routeOut', 'g2.noRoute', 'g2.lost90'].forEach(function (id) {
+    assert.equal(status(n(3, 4), id), 'PENDING', id + ': 7 episodes in the pool');
+    assert.notEqual(status(n(4, 4), id), 'PENDING', id + ': 8 episodes in the pool');
+  });
+  assert.match(detail(n(3, 4), 'g2.harm'), /7 distress episodes in the candidate pool \(needs 8\)/);
+});
+test('pooling: rows 12 and 13 add the raw posture counts, and the baseline pool is thin only if the pool is', function () {
+  var post = (n, f) => c => ((c.posture.episodes = n), f && f(c.posture));
+  // each cell has 5 episodes: alone PENDING, pooled 10
+  assert.equal(status(rows(B(), G1(), C(post(5))), 'g2.attacking'), 'PENDING');
+  var two = (fa, fb, bb) => pool([B(bb), B(bb)], [G1(), G1()], [C(fa), C(fb)]);
+  assert.equal(status(two(post(5), post(5)), 'g2.attacking'), 'PASS');
+  assert.equal(status(two(post(3), post(4)), 'g2.attacking'), 'PENDING', '7 protected-posture episodes');
+  // fresh sitreps: 80 of 100 (80%) and 290 of 300 (97%): pooled 370 of 400 = 92.5%, while the mean of the ratios is 88%
+  var rep = (n, f) => post(10, p => ((p.reportSamples = n), (p.reportFresh = f)));
+  assert.equal(status(rows(B(), G1(), C(rep(100, 80))), 'g2.reporting'), 'FAIL');
+  assert.equal(status(two(rep(100, 80), rep(300, 290)), 'g2.reporting'), 'PASS');
+  assert.equal(status(two(rep(100, 80), rep(300, 270)), 'g2.reporting'), 'FAIL', '350 of 400 = 87.5%');
+  // order churn per squad-minute over the pooled order changes and squad-minutes
+  var churn = (n, m) => c => ((c.mobility.orderChanges = n), (c.mobility.squadMinutes = m));
+  assert.equal(status(rows(B(), G1(), C(churn(100, 60))), 'g2.churn'), 'FAIL', '1.67 against 0.03 + 1');
+  assert.equal(
+    status(two(churn(100, 60), churn(0, 1200)), 'g2.churn'),
+    'PASS',
+    '100 over 1260 squad-minutes'
+  );
+});
+test('pooling: rows 14, 16 and 17 pass or fail once on the summed counts', function () {
+  // row 14: G1-only lost 10 and destroyed 5 in each cell; the pool allows 18 lost and 9 destroyed
+  var lost = n => C(c => (c.distress.lost90 = n));
+  assert.equal(status(rows(B(), G1(), lost(10)), 'g2.harm'), 'FAIL', '10 lost against 9 allowed alone');
+  assert.equal(
+    status(pool([B(), B()], [G1(), G1()], [lost(8), lost(10)]), 'g2.harm'),
+    'PASS',
+    '18 of 18 allowed'
+  );
+  assert.equal(status(pool([B(), B()], [G1(), G1()], [lost(8), lost(11)]), 'g2.harm'), 'FAIL', '19');
+  // row 16, route out: 3 and 0 destroyed against 1 and 5 for G1-only: 3 of 6 in the pool, although the first cell alone is worse
+  var ro = n => C(c => (c.distress.by['overrun, route out'].destroyed = n));
+  var gro = n => G1(g => (g.distress.by['overrun, route out'].destroyed = n));
+  assert.equal(status(rows(B(), gro(1), ro(3)), 'g2.routeOut'), 'FAIL');
+  assert.equal(status(pool([B(), B()], [gro(1), gro(5)], [ro(3), ro(0)]), 'g2.routeOut'), 'PASS');
+  assert.equal(
+    status(pool([B(), B()], [gro(1), gro(5)], [ro(7), ro(0)]), 'g2.routeOut'),
+    'FAIL',
+    '7 against 6'
+  );
+  assert.equal(
+    status(cell(B(), gro(5), ro(5)), 'g2.routeOutCap'),
+    'FAIL',
+    'the cap is not rescued by the pool'
+  );
+  // row 16, no route: 4 destroyed in each cell for G1-only, so 8 pooled and 4 allowed
+  var nr = n => C(c => (c.distress.by['overrun, no route'].destroyed = n));
+  assert.equal(status(rows(B(), G1(), nr(3)), 'g2.noRoute'), 'FAIL', '3 against 2 allowed alone');
+  assert.equal(
+    status(pool([B(), B()], [G1(), G1()], [nr(3), nr(1)]), 'g2.noRoute'),
+    'PASS',
+    '4 of 4 allowed'
+  );
+  assert.equal(status(pool([B(), B()], [G1(), G1()], [nr(3), nr(2)]), 'g2.noRoute'), 'FAIL', '5');
+  // row 17: G1-only means 2 (route out) and 1.5 (no route) in each cell; 4 + 4 episodes expect 14, 0.8 x 14 = 11.2
+  var q = n =>
+    C(
+      c =>
+        (c.distress.qual = {
+          n: 4,
+          seen: 4,
+          lost: n,
+          kinds: { 'overrun, route out': 2, 'overrun, no route': 2 }
+        })
+    );
+  assert.equal(status(rows(B(), G1(), q(6)), 'g2.lost90'), 'FAIL', '6 against 5.6 alone');
+  assert.equal(status(pool([B(), B()], [G1(), G1()], [q(6), q(5)]), 'g2.lost90'), 'PASS', '11 of 11.2');
+  assert.equal(status(pool([B(), B()], [G1(), G1()], [q(6), q(6)]), 'g2.lost90'), 'FAIL', '12');
+  // a kind that G1-only has in neither cell is no comparator
+  var onlyHere = pool(
+    [B(), B()],
+    [G1(), G1()],
+    [q(1), C(c => (c.distress.qual = { n: 2, seen: 2, lost: 0, kinds: { 'pinned, open': 2 } }))]
+  );
+  assert.equal(status(onlyHere, 'g2.lost90'), 'PENDING');
+  assert.match(detail(onlyHere, 'g2.lost90'), /no episode of kind "pinned, open"/);
+  // a kind that G1-only has in one cell is a comparator for the pool
+  var oneCell = pool([B(), B()], [G1(g => delete g.distress.by['overrun, no route']), G1()], [q(5), q(5)]);
+  assert.notEqual(status(oneCell, 'g2.lost90'), 'PENDING');
+});
+test('pooling: the invariants are judged in each cell and nothing in a pool can rescue them', function () {
+  var bad = C(c => (c.g2.assaultIssued = 1));
+  assert.equal(status(cell(B(), G1(), bad), 'g2.assault'), 'FAIL');
+  assert.equal(status(cell(B(), G1(), C()), 'g2.assault'), 'PASS', 'the other cell is judged on its own');
+  var w = cell(B(), G1(), C(), { scan: { violations: [], reads: {}, writes: ['x.lua:1'] } });
+  assert.equal(status(w, 'g2.writes'), 'FAIL');
+  assert.equal(
+    status(
+      cell(
+        B(),
+        G1(),
+        C(c => (c.g2.pullBackLegal = 1))
+      ),
+      'g2.pullBack'
+    ),
+    'FAIL'
+  );
+  assert.equal(
+    status(
+      cell(
+        B(),
+        G1(),
+        C(c => (c.g2.inPlaceIllegal.reassignedEarly = 1))
+      ),
+      'g2.inPlace'
+    ),
+    'FAIL'
+  );
+  // the pool of the two does not look at the assault, the writes, the pull-backs or the in-place rows at all
+  var pr = pool([B(), B()], [G1(), G1()], [bad, C()]);
+  ['g2.assault', 'g2.writes', 'g2.pullBack', 'g2.inPlace'].forEach(i =>
+    assert.equal(pr.filter(r => r.id === i).length, 0, i)
+  );
+  // the respawn settings are separate arms: a pool takes the lists it is given, and nothing else
+  var off = pool([B()], [G1()], [C(c => (c.distress.episodes = 3))]);
+  assert.equal(status(off, 'g2.episodes'), 'PENDING', 'a sparse pool is not helped by another setting');
+});
 test('row 15: pull-backs with fresh, known-reachable safer-area evidence: 100%; none traced is PENDING', function () {
   assert.equal(
     status(
@@ -892,7 +1167,7 @@ test('row 15: pull-backs with fresh, known-reachable safer-area evidence: 100%; 
     'PENDING'
   );
 });
-test('row 16: route-out overrun destruction no worse than G1-only and <= 4; no-route <= 0.5 x G1-only', function () {
+test('row 16: route-out overrun destruction no worse than G1-only (pool) and <= 4 (each cell); no-route <= 0.5 x G1-only (pool)', function () {
   var ro = n =>
     status(
       cand(c => (c.distress.by['overrun, route out'].destroyed = n)),
@@ -900,30 +1175,20 @@ test('row 16: route-out overrun destruction no worse than G1-only and <= 4; no-r
     );
   assert.equal(ro(1), 'PASS', 'G1-only 1');
   assert.equal(ro(2), 'FAIL', 'worse than G1-only');
-  assert.equal(
-    status(
-      rows(
-        B(),
-        G1(g => (g.distress.by['overrun, route out'].destroyed = 9)),
-        C(c => (c.distress.by['overrun, route out'].destroyed = 5))
-      ),
-      'g2.routeOut'
-    ),
-    'FAIL',
-    'better than G1-only but over 4'
+  var five = rows(
+    B(),
+    G1(g => (g.distress.by['overrun, route out'].destroyed = 9)),
+    C(c => (c.distress.by['overrun, route out'].destroyed = 5))
   );
-  assert.equal(
-    status(
-      rows(
-        B(),
-        G1(g => (g.distress.by['overrun, route out'].destroyed = 9)),
-        C(c => (c.distress.by['overrun, route out'].destroyed = 4))
-      ),
-      'g2.routeOut'
-    ),
-    'PASS',
-    'exactly 4'
+  assert.equal(status(five, 'g2.routeOut'), 'PASS', 'better than G1-only: the comparison');
+  assert.equal(status(five, 'g2.routeOutCap'), 'FAIL', 'but over 4 destroyed in the cell');
+  var four = rows(
+    B(),
+    G1(g => (g.distress.by['overrun, route out'].destroyed = 9)),
+    C(c => (c.distress.by['overrun, route out'].destroyed = 4))
   );
+  assert.equal(status(four, 'g2.routeOut'), 'PASS');
+  assert.equal(status(four, 'g2.routeOutCap'), 'PASS', 'exactly 4');
   assert.equal(
     status(
       cand(c => (c.distress.by['overrun, route out'].n = 0)),
@@ -1575,9 +1840,14 @@ test('end to end on a one-battle test set with the six arms: a run of the real c
   assert.ok(Array.isArray(doc.arms.cand.scan.writes), 'the static scan looks for direct writes');
   var real = runCli(['--g2', out], env);
   assert.equal(real.code, 1, real.text);
-  assert.match(real.text, /G2 GATE \(G1 \+ G2a\/G2b, one verdict\): NOT PASSED over 4 cells/);
+  assert.match(
+    real.text,
+    /G2 GATE \(G1 \+ G2a\/G2b, one verdict\): NOT PASSED over 4 cells and 2 respawn pools/
+  );
   assert.match(real.text, /\| 8 \| /);
-  assert.match(real.text, /not a gate: distress episodes pooled/);
+  assert.match(real.text, /## POOL respawn off: trucks 0 \+ trucks 2, raw counts added/);
+  assert.match(real.text, /## POOL respawn on: trucks 0 \+ trucks 2, raw counts added/);
+  assert.match(real.text, /not a gate: the pooled rows \(11-14, 16, 17\) in this cell alone/);
   var tamper = (name, edit, re) => {
     var d = JSON.parse(fs.readFileSync(out));
     edit(d);
@@ -1621,12 +1891,34 @@ test('end to end on a one-battle test set with the six arms: a run of the real c
   fs.writeFileSync(okf, JSON.stringify(okDoc));
   var ok = runCli(['--g2', okf], env);
   assert.equal(ok.code, 0, ok.text);
-  assert.match(ok.text, /G2 GATE \(G1 \+ G2a\/G2b, one verdict\): PASSED over 4 cells \(0 FAIL, 0 PENDING/);
+  assert.match(
+    ok.text,
+    /G2 GATE \(G1 \+ G2a\/G2b, one verdict\): PASSED over 4 cells and 2 respawn pools \(0 FAIL, 0 PENDING/
+  );
+  // one sparse cell is carried by its pool: 7 + 12 = 19 distress episodes
   okDoc.arms['cand@t2'].respawn.off.aggregate.distress.episodes = 7;
+  okDoc.arms['cand@t2'].respawn.off.aggregate.distress.unchanged = 2;
+  fs.writeFileSync(okf, JSON.stringify(okDoc));
+  var carried = runCli(['--g2', okf], env);
+  assert.equal(carried.code, 0, carried.text);
+  // a cell row that fails in one cell fails the stack although every pool passes: row 9, one more unresolved consolidation than G1-only
+  okDoc.arms.cand.respawn.on.aggregate.consol.still = 11;
+  fs.writeFileSync(okf, JSON.stringify(okDoc));
+  var cellFail = runCli(['--g2', okf], env);
+  assert.equal(cellFail.code, 1, cellFail.text);
+  assert.match(cellFail.text, /NOT PASSED over 4 cells and 2 respawn pools \(1 FAIL, 0 PENDING/);
+  okDoc.arms.cand.respawn.on.aggregate.consol.still = 5;
+  // a sparse pool is PENDING and fails the stack, and the respawn-on pool cannot make up for it
+  okDoc.arms['cand@t2'].respawn.off.aggregate.distress.episodes = 3;
+  okDoc.arms.cand.respawn.off.aggregate.distress.episodes = 3;
+  okDoc.arms.cand.respawn.on.aggregate.distress.episodes = 40;
+  okDoc.arms['cand@t2'].respawn.on.aggregate.distress.episodes = 40;
   fs.writeFileSync(okf, JSON.stringify(okDoc));
   var thin = runCli(['--g2', okf], env);
-  assert.equal(thin.code, 1, 'one sparse arm in one cell is PENDING and fails the stack\n' + thin.text);
-  assert.match(thin.text, /NOT PASSED over 4 cells \(0 FAIL, 1 PENDING/);
+  assert.equal(thin.code, 1, 'a sparse respawn-off pool is PENDING and fails the stack\n' + thin.text);
+  assert.match(thin.text, /NOT PASSED over 4 cells and 2 respawn pools \(0 FAIL, [1-9]\d* PENDING/);
+  assert.match(thin.text, /POOL respawn off[^\n]*candidate 6\)/);
+  assert.match(thin.text, /POOL respawn on[^\n]*candidate 80\)/, 'the respawn-on pool is its own two cells');
 });
 
 var failed = 0;
@@ -1641,7 +1933,7 @@ tests.forEach(function (t) {
         '\n  ' +
         String(e.stack || e.message)
           .split('\n')
-          .slice(0, 12)
+          .slice(0, +process.env.G2_LINES || 12)
           .join('\n  ')
     );
   }
