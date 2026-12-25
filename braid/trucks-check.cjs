@@ -243,4 +243,31 @@ function ticks(b, n) {
   assert.equal(off.hurt + off.b.armor.stats.truckRounds, 0, '?tankTrucks=0: left alone');
 }
 
+{
+  // Replan the same trip on flat ground. A truck in the way can leave without terrain damage.
+  // Grid sampling must not write to hulls owned by other vehicles.
+  const b = battle({ trucks: 1 });
+  const [k, other] = b.trucks.trucks;
+  const hull = Object.freeze({ type: 'hull', off: false, x: 19, z: 19, reach: 3 });
+  b.terrain.solids.push(hull);
+  b.terrain.free = () => true;
+  b.terrain.onRoad = () => false;
+  other.v = 0;
+  let turn = 0;
+  function plan(x) {
+    Object.assign(k, { x: 101, z: 101, park: [141, 101], mission: 'return', way: null, v: 0 });
+    other.x = x;
+    other.z = 101;
+    // Arrange a return replan on this tick.
+    k.n = 30 - ++turn;
+    ticks(b, 1);
+    assert.ok(k.way && k.way.length);
+    return k.way;
+  }
+  const clear = plan(181);
+  assert.equal(clear.length, 1);
+  assert.ok(plan(121).length > 1, 'drive around a stopped vehicle');
+  assert.deepEqual(plan(181), clear, 'remove the old exclusion when replanning');
+}
+
 console.log('trucks-check: ok');
