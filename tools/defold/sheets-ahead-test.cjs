@@ -43,7 +43,7 @@ const opts = {
   trueFlight: true
 };
 const tick = vm.runInNewContext(bundle(opts, { sheets, atlases }), { URLSearchParams })('{}');
-tick(JSON.stringify({ peek: true }));
+const opening = JSON.parse(tick(JSON.stringify({ peek: true, views: FRAMES }))).views;
 const battle = Array.from({ length: TICKS }, () => JSON.parse(tick(JSON.stringify({ views: 6 }))).views);
 
 const HOST = `
@@ -66,7 +66,7 @@ go = {PLAYBACK_NONE = 0, set_parent = function() end, set_position = function() 
     set_scale = function() end, set = function(id, k, v)
         SHOWN[id] = SHOWN[id] or {} if k == "image" then SHOWN[id].atlas = v end end}
 package.preload.state = function()
-    return {ppm = 1, camrot = 0, flag = function(_, d) if ON == nil then return d end return ON end}
+    return {ppm = 1, camrot = 0, flag = function(k, d) if k == "sheetStart" then return STAGED end if ON == nil then return d end return ON end}
 end
 package.preload.perf = function() return {now = function() return 0 end, add = function() end} end
 `;
@@ -84,7 +84,7 @@ function push(L, v) {
     }
   }
 }
-function play(on, mobile = false) {
+function play(on, mobile = false, staged = null) {
   const L = lauxlib.luaL_newstate();
   lualib.luaL_openlibs(L);
   const set = (name, v) => {
@@ -106,6 +106,8 @@ function play(on, mobile = false) {
     names.map(n => number.get(n))
   );
   set('ON', on);
+  set('STAGED', staged);
+  set('OPENING', opening);
   run(HOST);
   set('SOURCE', fs.readFileSync(path.join(__dirname, 'actors.lua'), 'utf8'));
   run(`A = assert(load(SOURCE, "actors.lua"))()
@@ -148,6 +150,37 @@ function play(on, mobile = false) {
             end
         end
     end`);
+  if (staged !== null) {
+    run(`local needed = {}
+      for _, e in ipairs(OPENING[1].m) do if e[5] ~= 0 then needed[e[5]] = true end end
+      local n = 0
+      for _ in pairs(needed) do n = n + 1 end
+      assert(n > 1)
+      OPENPEAK = 0
+      A.prime(OPENING)
+      local steps = 0
+      while A.warming() do
+          local before = LOADS
+          A.ahead()
+          OPENPEAK = math.max(OPENPEAK, LOADS - before)
+          steps = steps + 1
+          assert(steps <= n)
+      end
+      local before = LOADS
+      A.draw(OPENING, 0)
+      CHECK(OPENING, 0)
+      OPENPEAK = math.max(OPENPEAK, LOADS - before)
+      assert(LOADS == n and LATE == 0 and WRONG == 0)
+      if STAGED and ON then
+          assert(OPENPEAK <= 1 and steps == n, "opening load peak " .. OPENPEAK)
+      else
+          assert(OPENPEAK == n and steps == 0, "opening rollback")
+      end
+      A.prime(OPENING)
+      assert(not A.warming(), "warm restart should not wait")
+    `);
+    return number_of('OPENPEAK');
+  }
   battle.forEach(views => {
     set('VIEWS', views);
     run(`for f = 0, ${FRAMES - 1} do FRAME(VIEWS, f / ${FRAMES}) CHECK(VIEWS, f / ${FRAMES}) end`);
@@ -156,6 +189,9 @@ function play(on, mobile = false) {
     ['PEAK', 'LOADS', 'BYTES', 'WRONG', 'LATE', 'LONGEST'].map(k => [k, number_of(k)])
   );
 }
+const cold = play(true, true, false);
+assert.equal(play(false, true, true), cold);
+console.log(scenario, seed, 'opening peak', cold, 'to', play(true, true, true));
 const off = play(false),
   on = play(true),
   phone = play(true, true);

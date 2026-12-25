@@ -84,10 +84,35 @@ function M.sheet(id)
     return c
 end
 
+-- There is no previous pose to reuse on the first draw. Stage only the
+-- opening view's missing sheets before play. A restart replaces the queue.
+local opening = {}
+function M.prime(views)
+    opening = {}
+    if not ahead or not s.flag("sheetStart", false) then return end
+    local seen = {}
+    for _, e in ipairs(views[1].m) do
+        local id = e[5]
+        if id ~= 0 and not seen[id] then
+            seen[id] = true
+            if cache[id] then cache[id].used = frame_no
+            else opening[#opening + 1] = id end
+        end
+    end
+end
+
+function M.warming()
+    return #opening > 0
+end
+
 -- Each frame, before anything is drawn: the next likely sheet, unless the last frame had some to load itself.
 function M.ahead()
     local busy = asked
     spent, asked = 0, false
+    if #opening > 0 then
+        M.sheet(table.remove(opening))
+        return
+    end
     if not ahead or busy then return end
     while ahead_at <= #ahead and cache[ahead[ahead_at]] do ahead_at = ahead_at + 1 end
     if ahead_at > #ahead or bytes >= budget * AHEAD_SHARE then

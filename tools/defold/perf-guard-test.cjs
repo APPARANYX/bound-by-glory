@@ -16,7 +16,7 @@ const { parse, FIELDS } = require('./perf-summary.cjs');
 const read = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
 
 // 1. ---------------------------------------------------------------------------------------------------------
-const DEFAULT_OFF = ['menu', 'perf', 'play'];
+const DEFAULT_OFF = ['menu', 'perf', 'play', 'sheetStart'];
 const DEFAULT_ON = [
   'actorCache',
   'adapterClean',
