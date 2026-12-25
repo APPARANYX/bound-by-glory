@@ -11,7 +11,7 @@ const src = fs.readFileSync(require.resolve('./tactics/force/tactics.js'), 'utf8
 vm.runInNewContext(
   src.replace(
     'table: force,',
-    'table:force, axisReserve, hotThreat, opposition, knownContacts, routeContacts, ledgerUpdate, eyesOn, eyesReport, consolidationHold, destination, axisStats, distressOf,'
+    'table:force, axisReserve, hotThreat, opposition, knownContacts, routeContacts, saferArea, awayFromContacts, ledgerUpdate, eyesOn, eyesReport, consolidationHold, destination, axisStats, distressOf,'
   ),
   context
 );
@@ -65,7 +65,7 @@ for (const seen of [undefined, 81, 79, 65, 64.999, 50, 49.999]) {
     hot = ok && seen >= 65;
   F.ledgerUpdate(rt, h);
   assert.equal(F.knownContacts(rt, h).length, +ok);
-  assert.equal(F.routeContacts(rt, h).length > 0, ok);
+  assert.ok(F.routeContacts(rt, h).length, 'a recently received contact can still veto');
   assert.equal(F.hotThreat(rt, h, o), +hot);
   assert.equal(F.eyesOn(rt, h, o), ok ? 80 - seen : Infinity);
   assert.equal(F.eyesReport(rt, h, o)?.at, ok ? seen : undefined);
@@ -109,7 +109,48 @@ assert.equal(F.evidence.fresh({ t: 0 }, { src: 51 }, true), false);
 rt.ledgers = undefined;
 F.ledgerUpdate(rt, h);
 rt.t = 109.001;
+assert.equal(F.knownContacts(rt, h).length, 0);
+assert.ok(F.routeContacts(rt, h).length);
+rt.t = 119;
+assert.ok(F.routeContacts(rt, h).length);
+rt.t = 119.001;
 assert.equal(F.routeContacts(rt, h).length, 0);
+
+// Opus #1183. The current sitrep may have aged out of the force view.
+// Only a veto may still use the contact at the 30 m point on the HQ line.
+Object.assign(context, { BraidTacticsSoldier: {}, BraidTacticsSquad: {}, BraidTacticsPost: {} });
+const facade = fs.readFileSync(require.resolve('./tactics.js'), 'utf8');
+vm.runInNewContext(facade.replace('ROLE: Core.ROLE,', 'forceView, ROLE: Core.ROLE,'), context);
+const view = () => context.BraidTactics.forceView(rt, h);
+const x = rt.f.safeX[h],
+  z = rt.f.safeZ[h];
+const d = { x: x - 150, z, cx: x - 160, cz: z };
+rt.ledgers = undefined;
+Object.assign(r, { src: 277, t: 278.2, contact: { x: x - 120, z, observedAt: 275.7 } });
+for (const t of [309.6, 313.2, 313.201]) {
+  rt.t = t;
+  const v = view();
+  assert.equal(v.reports[h][key], undefined);
+  assert.equal(F.knownContacts(v, h).length, 0);
+  const result = F.saferArea(v, h, d, [], j);
+  assert.equal(result.ok, t > 313.2, 'receipt veto at ' + t);
+  if (!result.ok) assert.match(result.why, /line to the HQ/);
+}
+// Superseded contact with an old sighting survives only in the veto history.
+rt.t = 320;
+Object.assign(r, { src: 319, t: 320 });
+F.ledgerUpdate(view(), h);
+r.contact = null;
+assert.equal(F.knownContacts(view(), h).length, 0);
+assert.equal(F.distressOf(view(), h, j, []), null);
+rt.t = 326;
+assert.equal(F.awayFromContacts(view(), h, j, d.x, z, x, z), false);
+rt.t = 326.001;
+assert.equal(F.awayFromContacts(view(), h, j, d.x, z, x, z), true);
+rt.t = 359;
+assert.equal(F.saferArea(view(), h, d, [], j).ok, false);
+rt.t = 359.001;
+assert.equal(F.saferArea(view(), h, d, [], j).ok, true);
 rt.culminated[j] = { obj: 'A', t: 100 };
 o.garrison = j;
 rt.i.boundTeam[j] = 1;

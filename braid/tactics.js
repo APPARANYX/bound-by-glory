@@ -56,6 +56,21 @@
       get: function (target, key) {
         if (key === 'orders' && rt.flags.evidenceAge) return assignments;
         if (key === 'reports') return picture;
+        // A radio warning can still block a route after its squad fix expires.
+        // Expose only this HQ's received warnings, never stale positions or strength.
+        if (key === 'routeWarnings' && rt.flags.evidenceAge) {
+          var warnings = Object.create(null);
+          for (var id in inbox) {
+            var report = inbox[id];
+            if (report && report.contact)
+              warnings[id] = {
+                t: report.t,
+                src: report.src,
+                contact: { x: report.contact.x, z: report.contact.z }
+              };
+          }
+          return warnings;
+        }
         if (key === 'f') return positions;
         if (key === 'i') return roster;
         if (key === 'send' || key === 'trace') return target[key].bind(target);
