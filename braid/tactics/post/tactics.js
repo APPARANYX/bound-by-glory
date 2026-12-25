@@ -728,6 +728,8 @@
           nearest = o.id;
         }
       }
+      var contact = c.threat ? { x: c.threat.x, z: c.threat.z, conf: c.threat.conf } : null;
+      if (contact && rt.flags.evidenceAge) contact.observedAt = c.threat.seen;
       rt.send(
         c.i,
         p,
@@ -737,7 +739,7 @@
           z: c.z,
           strength: c.strength,
           stress: c.morale,
-          contact: c.threat ? { x: c.threat.x, z: c.threat.z, conf: c.threat.conf } : null,
+          contact: contact,
           objective: nearest,
           status: rt.actionName[c.i],
           culminated: rt.culminated[c.i] || null,

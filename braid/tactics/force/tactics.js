@@ -24,6 +24,22 @@
   function reportAge(rt, r) {
     return r && r.src != null ? rt.t - r.src : Infinity;
   }
+  // A fresh squad status may relay a much older observation. Never promote an
+  // undated contact or one whose clocks could not describe this delivery.
+  function contactFresh(rt, r, hot) {
+    if (!r || !r.contact) return false;
+    var seen = r.contact.observedAt;
+    return (
+      typeof seen === 'number' &&
+      typeof r.src === 'number' &&
+      typeof r.t === 'number' &&
+      0 <= seen &&
+      seen <= r.src &&
+      r.src <= r.t &&
+      r.t <= rt.t &&
+      rt.t - seen <= (hot ? EVIDENCE_HOT : EVIDENCE_AGE)
+    );
+  }
   function reportAssignment(r) {
     return r && r.src != null ? { objective: r.order, epoch: r.assignedAt } : null;
   }
@@ -70,7 +86,7 @@
     var anyContact = false;
     for (var a = 0; a < kids.length; a++) {
       var r = rt.reports[c.i] && rt.reports[c.i][rt.ext[kids[a]]];
-      if (r && r.contact) anyContact = true;
+      if (rt.flags.evidenceAge ? contactFresh(rt, r) : r && r.contact) anyContact = true;
     }
     var assigned = Object.create(null);
     for (var q = 0; q < kids.length; q++) {
@@ -191,7 +207,7 @@
     return { x: x / kids.length, z: z / kids.length };
   }
   /* The enemy the force believes at an objective: the contacts its squads
-     reported within 50 m of it in the last minute, by confidence, and 0.5
+     reported within 50 m of it (legacy minute or fresh observation), by confidence, and 0.5
      if it believes the enemy holds it. Two squads reporting one enemy (the
      contacts within 15 m) count him once, at the surer report. */
   function believedThreat(rt, force, o) {
@@ -203,7 +219,7 @@
     if (reps)
       for (var key in reps) {
         var r = reps[key];
-        if (!r || !r.contact || rt.t - r.t > 60) continue;
+        if (rt.flags.evidenceAge ? !contactFresh(rt, r) : !r || !r.contact || rt.t - r.t > 60) continue;
         if (dist(r.contact.x, r.contact.z, o.x, o.z) >= o.r + 50) continue;
         var conf = r.contact.conf > 0 ? r.contact.conf : 0.5,
           same = -1;
@@ -510,7 +526,7 @@
         if (dist(r.x, r.z, S.x, S.z) < S.r) return 'main effort on ' + S.id;
         sum += dist(r.x, r.z, S.x, S.z);
         n++;
-        if (r.contact) fighting = true;
+        if (rt.flags.evidenceAge ? contactFresh(rt, r) : r.contact) fighting = true;
       }
       if (P.effort.length && effortStrength(rt, force, P) < 0.6) return 'main effort below 60%';
       /* Held up: in contact, and 60 s of that contact without 15 m of
@@ -714,6 +730,7 @@
     brief: brief,
     evidence: {
       age: reportAge,
+      contactFresh: contactFresh,
       assignment: reportAssignment,
       fresh: fresh,
       AGE: EVIDENCE_AGE,
