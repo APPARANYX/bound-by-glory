@@ -32,6 +32,7 @@
         return;
       }
       const out = JSON.parse(tick.paint(d.q));
+      if (d.trace) console.log('BRAID tile paint', d.trace, d.id, out.blob, out.rev);
       if (out.blob) waiting.set(out.blob, { id: d.id, out });
       else self.postMessage({ id: d.id, out });
     };
@@ -85,8 +86,9 @@
       if (page) return page.paint(q);
       const id = --last;
       flying.add(id);
-      if (JSON.parse(q).impacts) impacts.push(q);
-      worker.postMessage({ id, q });
+      const request = JSON.parse(q);
+      if (request.impacts) impacts.push(q);
+      worker.postMessage({ id, q, trace: request.trace && q });
       return '{"blob":' + id + '}';
     },
     blobs() {

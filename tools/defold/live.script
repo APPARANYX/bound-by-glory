@@ -595,7 +595,7 @@ local function pinch(self)
         if not a then a = f elseif not b then b = f else return nil end
     end
     if not b then return nil end
-    return math.max(1, math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2))
+    return math.max(1, math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)), (a.x + b.x) / 2, (a.y + b.y) / 2
 end
 local function touch(self, touches)
     s.mobile = true
@@ -639,11 +639,19 @@ local function touch(self, touches)
             local f = self.fingers[t.id]
             local dx, dy = x - f.x, y - f.y
             f.x, f.y = x, y
-            local now = pinch(self)
+            local now, mx, my = pinch(self)
             if now and self.pinched then
                 local k = now / self.pinched
                 if not played then
-                    self.fitted, s.zoom = false, clamp(s.zoom * k, 1, 48)
+                    local zoom = clamp(s.zoom * k, 1, 48)
+                    if s.flag("tileFit", false) then
+                        -- Keep the old midpoint's world point under the fingers. The
+                        -- shared pan below accounts for its motion at the new zoom.
+                        local delta = 1 / s.zoom - 1 / zoom
+                        s.cx = s.cx + (mx - dx / 2 - SIZE / 2) * delta
+                        s.cy = s.cy + (my - dy / 2 - SIZE / 2) * delta
+                    end
+                    self.fitted, s.zoom = false, zoom
                     self.pinched = now
                 elseif k > PINCH_STEP or k < 1 / PINCH_STEP then
                     self.reach_steps = self.reach_steps + (k > 1 and -1 or 1)
@@ -1235,6 +1243,10 @@ local function draw(self, alpha)
         return {(s.cx + (co * lx + si * ly) / s.zoom) / s.ppm, (s.cy + (-si * lx + co * ly) / s.zoom) / s.ppm}
     end
     water.frame(s.frame.time + alpha * TICK, s.ppm * s.zoom * fz)
+    if ground.tracing then
+        print(("BRAID camera t=%.4f centre=%.5f,%.5f zoom=%.6f rotation=%.6f px=%dx%d dev=%.6f"):format(
+            s.frame.time, s.cx / s.ppm, s.cy / s.ppm, s.zoom, s.camrot, ww, wh, s.ppm * s.zoom * fz))
+    end
     ground.update({world_at(0, 0), world_at(ww, 0), world_at(ww, wh), world_at(0, wh)}, s.ppm * s.zoom * fz)
     perf.add("ground", t0)
     -- lab.js listener(): the screen's centre, raised by 12% of the view's width (listen.lua).
