@@ -19,6 +19,11 @@ var share = (n, d) =>
   typeof n === 'number' && isFinite(n) && n >= 0 && typeof d === 'number' && isFinite(d) && d > 0
     ? n / d
     : null;
+var P_REASONS = require('./principles-census.js').SUPPORT_REASONS;
+var UNNAMED =
+  'zero unnamed secondary assaults (an off-focus assault that is not a named support mission meeting the stated rules; the full zero-secondary bar is G4)';
+var SUPPORT_ROW =
+  'zero illegal named support missions (traced by name, legal only under the stated rules); their counts and the captures they carry are the row';
 var f3 = x => (x == null ? 'n/a' : (+x).toFixed(3));
 
 /* base and arm: the principles aggregates of one respawn arm. ctx: {params, scan, reset, pool: {observable, productive} of both
@@ -167,7 +172,8 @@ function g1Rules(base, arm, ctx) {
       PENDING,
       'no attacking sample: no denominator'
     );
-    add('g1.unnamed', 'zero unnamed secondary assaults', PENDING, 'no attacking sample: no denominator');
+    add('g1.unnamed', UNNAMED, PENDING, 'no attacking sample: no denominator');
+    add('g1.support', SUPPORT_ROW, PENDING, 'no attacking sample: no denominator');
   } else {
     add(
       'g1.oneMain',
@@ -187,10 +193,56 @@ function g1Rules(base, arm, ctx) {
     );
     add(
       'g1.unnamed',
-      'zero unnamed secondary assaults (a squad assaulting past the main effort in a role nobody has named)',
+      UNNAMED,
       c.unnamedSecondary === 0 ? PASS : FAIL,
       c.unnamedSecondary + ' squad-samples (the prior stack: ' + base.conc.unnamedSecondary + ')'
     );
+    // named support missions (Kit 8063139231): legal under stated rules, and counted as their own row so the result they carry is seen
+    // missing or non-number support counts are no evidence: PENDING, which fails strict mode (#1140's rule for every metric)
+    var okNum = x => typeof x === 'number' && isFinite(x) && x >= 0;
+    var haveSupport =
+      [
+        'supportMissions',
+        'supportLegal',
+        'supportUnseen',
+        'supportSamples',
+        'capturesSeen',
+        'capturesBySupport'
+      ].every(k => okNum(c[k])) &&
+      c.supportIllegal &&
+      P_REASONS.every(r => okNum(c.supportIllegal[r]));
+    var bad = haveSupport
+      ? P_REASONS.filter(r => c.supportIllegal[r]).map(r => r + ' ' + c.supportIllegal[r])
+      : [];
+    var illegal = haveSupport ? P_REASONS.reduce((n, r) => n + c.supportIllegal[r], 0) : 0;
+    if (!haveSupport)
+      add(
+        'g1.support',
+        SUPPORT_ROW,
+        PENDING,
+        'the candidate has no support-mission measure (missing or not a number): no evidence, not a pass'
+      );
+    else
+      add(
+        'g1.support',
+        SUPPORT_ROW,
+        illegal === 0 ? PASS : FAIL,
+        c.supportMissions +
+          ' missions traced (' +
+          c.supportLegal +
+          ' legal, ' +
+          illegal +
+          ' illegal' +
+          (bad.length ? ': ' + bad.join(', ') : '') +
+          '; ' +
+          c.supportUnseen +
+          ' not seen as an order), ' +
+          c.supportSamples +
+          ' squad-samples under legal missions; captures carried ' +
+          c.capturesBySupport +
+          ' of ' +
+          c.capturesSeen
+      );
   }
   var marks = (arm.timing.culmMarks || 0) + (c.culmAdds || 0);
   if (!marks)

@@ -19,6 +19,7 @@ var path = require('path');
 var DIR = path.join(__dirname, '..', 'scripts', 'braid-handoff', 'census', 'generals');
 var G = require(path.join(DIR, 'census-guard.js'));
 var P = require(path.join(DIR, 'principles-census.js'));
+var SUPPORT_REASONS = P.SUPPORT_REASONS;
 var M = require(path.join(DIR, 'momentum-census.js'));
 var GATE = require(path.join(DIR, 'g1-gate.js'));
 var PARAMS = JSON.parse(fs.readFileSync(path.join(DIR, 'g1-gate.json'))).params;
@@ -148,7 +149,7 @@ var status = (rs, id) => {
 test('a candidate that meets every bar passes every rule', function () {
   var rs = rules(BASE(), CAND());
   rs.forEach(r => assert.equal(r.status, 'PASS', r.id + ': ' + r.detail));
-  assert.equal(rs.length, 15, 'the whole gate: ' + rs.map(r => r.id).join(','));
+  assert.equal(rs.length, 16, 'the whole gate: ' + rs.map(r => r.id).join(','));
 });
 test('the control: the prior stack as its own candidate does not pass (the improvement bars fail, none passes by default)', function () {
   var b = BASE();
@@ -566,11 +567,11 @@ function trace(spec) {
   for (var t = 0; t <= spec.T; t += 5) {
     samples.push({
       t: t,
-      owners: { A: 'neutral', B: 'neutral', C: 'neutral' },
+      owners: spec.owners ? spec.owners(t) : { A: 'neutral', B: 'neutral', C: 'neutral' },
       men: {},
       gens: [0, 1].map(side => ({
         side: side,
-        focus: 'B',
+        focus: spec.focus ? spec.focus(t, side) : 'B',
         main: 'B',
         rev: 0,
         orders: side === 0 ? spec.orders(t) : []
@@ -709,6 +710,360 @@ test('culminated additions: a squad ordered onto an axis the ledger marked culmi
     ).culmMarks,
     1
   );
+});
+
+/* ---- named support missions (Kit 8063139231) ---- */
+var SUP = (squad, a, b, n) =>
+  'support: ' +
+  squad +
+  ' to seize ' +
+  a +
+  ' beside the main effort at ' +
+  b +
+  ' (main effort ' +
+  n +
+  '% of the reported power)';
+// us-s0 (4 men, strength 1) is the main effort at B; us-s1 (4 men) is ordered onto A from 15 s as a 'supporting' assault
+function mission(o) {
+  o = Object.assign(
+    {
+      T: 60,
+      why: SUP('us-s1', 'A', 'B', 80),
+      at: 12,
+      s1: 0.25,
+      s1From: 15,
+      wins: [],
+      s0role: 'main effort',
+      focus: null,
+      owners: null,
+      marks: []
+    },
+    o
+  );
+  var tr = trace({
+    T: o.T,
+    orders: t =>
+      [['us-s0', o.s0role, 'B', 'assault']].concat(
+        t >= o.s1From && !(o.s1To && t >= o.s1To) ? [['us-s1', 'supporting', 'A', 'assault']] : []
+      ),
+    reps: () => ({ 'us-s0': rep(2, 1), 'us-s1': rep(2, o.s1) }),
+    focus: o.focus || undefined,
+    owners: o.owners || undefined,
+    events: (o.why ? [{ t: o.at, side: 0, action: 'plan', why: o.why, ages: {} }] : []).concat(
+      o.marks.map(t => ({
+        t: t,
+        side: 0,
+        action: 'axis',
+        why: 'culminated at A: 3 men for 4 m in 60 s',
+        ages: {}
+      }))
+    )
+  });
+  return { tr: tr, c: P.concentration(tr, o.wins) };
+}
+test('a legal named support mission is not an unnamed assault, and is counted in its own row', function () {
+  var r = mission();
+  assert.equal(r.c.unnamedSecondary, 0);
+  assert.equal(r.c.supportMissions, 1);
+  assert.equal(r.c.supportLegal, 1);
+  assert.equal(r.c.supportSamples, 10, 'from 15 s to 60 s');
+  SUPPORT_REASONS.forEach(x => assert.equal(r.c.supportIllegal[x], 0, x));
+  var bare = mission({ why: null });
+  assert.equal(bare.c.unnamedSecondary, 10, "the same assault with no trace is unnamed (today's supporting)");
+  assert.equal(bare.c.supportMissions, 0);
+});
+test('a support mission is illegal, and its assault unnamed, for each reason', function () {
+  var bad = (o, reason) => {
+    var r = mission(o);
+    assert.equal(r.c.supportIllegal[reason], 1, reason + ' ' + JSON.stringify(r.c.supportIllegal));
+    assert.equal(r.c.supportLegal, 0, reason);
+    // with no main effort attacking there is no off-focus to count; otherwise the mission's assault is unnamed
+    if (reason !== 'notAttacking') assert.ok(r.c.unnamedSecondary > 0, reason + ': its samples are unnamed');
+    return r;
+  };
+  bad({ why: 'support: us-s1 to seize A' }, 'incomplete');
+  bad(
+    { why: SUP('us-s1', 'A', 'B', 80).replace(' (main effort 80% of the reported power)', '') },
+    'incomplete'
+  );
+  bad({ why: SUP('us-s1', 'A', 'C', 80) }, 'focus');
+  bad({ s0role: 'supporting' }, 'notAttacking');
+  bad({ at: 42, s1From: 45, wins: [{ side: 0, obj: 'B', t0: 0, status: 'stalled' }] }, 'stuck');
+  bad({ at: 42, s1From: 45, wins: [{ side: 0, obj: 'B', t0: 0, status: 'bleeding' }] }, 'stuck');
+  bad({ s1: 1.5 }, 'share');
+  bad({ focus: t => (t >= 15 ? null : 'B') }, 'consolidating');
+  bad({ marks: [0] }, 'culminated');
+  // a slow window or a gaining one does not make the main effort stuck
+  assert.equal(
+    mission({ at: 42, s1From: 45, wins: [{ side: 0, obj: 'B', t0: 0, status: 'gaining' }] }).c.supportLegal,
+    1
+  );
+  assert.equal(
+    mission({ at: 42, s1From: 45, wins: [{ side: 0, obj: 'B', t0: 0, status: 'slow' }] }).c.supportLegal,
+    1
+  );
+  // a window that has not ended yet is not read
+  assert.equal(
+    mission({ at: 12, wins: [{ side: 0, obj: 'B', t0: 0, status: 'stalled' }] }).c.supportLegal,
+    1
+  );
+});
+test('the share is measured, not read from the trace: a trace saying 99% does not make 33% legal', function () {
+  assert.equal(mission({ why: SUP('us-s1', 'A', 'B', 99), s1: 1.5 }).c.supportIllegal.share, 1);
+  assert.equal(
+    mission({ why: SUP('us-s1', 'A', 'B', 10), s1: 0.25 }).c.supportLegal,
+    1,
+    'and one saying 10% does not make 80% illegal'
+  );
+  assert.equal(mission({ s1: 0.66 }).c.supportLegal, 1, '1 / 1.66 = 0.60');
+  assert.equal(mission({ s1: 0.67 }).c.supportLegal, 0, '1 / 1.67 is under 0.6');
+});
+test('the force holding what it has taken allows a mission when the main effort is not attacking', function () {
+  var owners = t => ({ A: 'neutral', B: 'neutral', C: t >= 5 ? 'us' : 'neutral' });
+  var r = mission({ s0role: 'supporting', owners: owners });
+  assert.equal(r.c.supportLegal, 1, 'C was neutral at the start and is ours');
+  assert.equal(r.c.supportIllegal.notAttacking, 0);
+  var initial = mission({ s0role: 'supporting', owners: () => ({ A: 'neutral', B: 'neutral', C: 'us' }) });
+  assert.equal(initial.c.supportIllegal.notAttacking, 1, 'an objective we held from the start was not taken');
+  var consolidating = mission({ s0role: 'supporting', owners: owners, focus: t => (t >= 15 ? null : 'B') });
+  assert.equal(
+    consolidating.c.supportIllegal.consolidating,
+    1,
+    'never at a consolidation, even holding what we took'
+  );
+  var culm = mission({ s0role: 'supporting', owners: owners, marks: [0] });
+  assert.equal(culm.c.supportIllegal.culminated, 1);
+});
+test('a mission ends when the squad leaves its objective; a consolidation or culminated axis later ends its legality', function () {
+  var ended = mission({ s1To: 35 });
+  assert.equal(ended.c.supportSamples, 4, '15, 20, 25, 30 s');
+  assert.equal(ended.c.unnamedSecondary, 0, 'it is no assault after it leaves');
+  var late = mission({ focus: t => (t >= 40 ? null : 'B') });
+  assert.equal(late.c.supportIllegal.consolidating, 1);
+  assert.equal(late.c.supportLegal, 0);
+  assert.equal(late.c.supportSamples, 5, '15 to 35 s were legal');
+  assert.equal(late.c.unnamedSecondary, 5, 'the samples from 40 to 60 s are no longer legal, so unnamed');
+  var cul = mission({ marks: [40] });
+  assert.equal(cul.c.supportIllegal.culminated, 1, 'the ledger marked A culminated at 40 s');
+  assert.ok(cul.c.supportSamples < 10);
+  assert.ok(cul.c.unnamedSecondary > 0, 'its later samples are unnamed');
+});
+test('a mission whose order never appears is not seen, and not counted', function () {
+  var r = mission({ s1From: 9999 });
+  assert.equal(r.c.supportUnseen, 1);
+  assert.equal(r.c.supportMissions, 0);
+  var other = mission({ why: SUP('us-s2', 'A', 'B', 80) });
+  assert.equal(other.c.supportUnseen, 1, 'a squad that is not ordered there');
+});
+test('captures carried: a capture of the objective a legal mission was on just before is carried; others are not', function () {
+  var run = (o, at) =>
+    mission(
+      Object.assign({ owners: t => ({ A: t >= at ? 'us' : 'neutral', B: 'neutral', C: 'neutral' }) }, o)
+    ).c;
+  var c = run({}, 30);
+  assert.deepEqual([c.capturesSeen, c.capturesBySupport], [1, 1]);
+  c = run({ why: null }, 30);
+  assert.deepEqual(
+    [c.capturesSeen, c.capturesBySupport],
+    [1, 0],
+    'no mission: a capture that nobody carried'
+  );
+  c = run({ marks: [0] }, 30);
+  assert.deepEqual([c.capturesSeen, c.capturesBySupport], [1, 0], 'an illegal mission carries nothing');
+  c = run({ s1To: 20 }, 40);
+  assert.deepEqual([c.capturesSeen, c.capturesBySupport], [1, 0], 'the mission had ended before the capture');
+  c = run({}, 10);
+  assert.equal(c.capturesBySupport, 0, 'taken before the mission began');
+  var enemy = mission({ owners: t => ({ A: t >= 30 ? 'ge' : 'neutral', B: 'neutral', C: 'neutral' }) }).c;
+  assert.deepEqual([enemy.capturesSeen, enemy.capturesBySupport], [1, 0], 'the enemy took it');
+});
+test('a mission whose order appears one sample after the first is still seen; a capture is carried by a mission up to two samples before it', function () {
+  assert.equal(mission({ s1From: 20 }).c.supportLegal, 1, 'ordered at 20 s for an event at 12 s');
+  var at = (o, when) =>
+    mission(
+      Object.assign({ owners: t => ({ A: t >= when ? 'us' : 'neutral', B: 'neutral', C: 'neutral' }) }, o)
+    ).c;
+  // mission on A from 25 s; A taken at 30 s: the mission was on it in the sample just before, not the one before that
+  assert.equal(at({ s1From: 25, at: 22 }, 30).capturesBySupport, 1, 'one sample back');
+  // mission on A from 15 s to 35 s (last active sample 30 s); A taken at 40 s: two samples back, not one
+  assert.equal(at({ s1To: 35 }, 40).capturesBySupport, 1, 'two samples back');
+  assert.equal(at({ s1To: 30 }, 40).capturesBySupport, 0, 'three samples back is not carried');
+  // an objective that goes from ours to nobody's is no capture
+  var lost = mission({ owners: t => ({ A: t < 30 ? 'us' : 'neutral', B: 'neutral', C: 'neutral' }) }).c;
+  assert.equal(lost.capturesSeen, 0);
+});
+test('g1.support: zero illegal missions passes, and zero missions passes; any illegal mission fails; the counts are in the row', function () {
+  var sup = (patch, noAttack) =>
+    rules(
+      BASE(),
+      CAND(a => (patch && patch(a.conc), noAttack && ((a.conc.attackSamples = 0), (a.conc.mainSamples = 0))))
+    );
+  assert.equal(status(sup(), 'g1.support'), 'PASS', 'no mission at all');
+  assert.equal(
+    status(
+      sup(
+        c => (
+          (c.supportMissions = 4),
+          (c.supportLegal = 4),
+          (c.supportSamples = 30),
+          (c.capturesSeen = 6),
+          (c.capturesBySupport = 3)
+        )
+      ),
+      'g1.support'
+    ),
+    'PASS'
+  );
+  var rs = sup(
+    c => (
+      (c.supportMissions = 5),
+      (c.supportLegal = 4),
+      (c.supportIllegal = Object.assign({}, c.supportIllegal, { culminated: 1 }))
+    )
+  );
+  assert.equal(status(rs, 'g1.support'), 'FAIL');
+  assert.match(
+    rs.filter(r => r.id === 'g1.support')[0].detail,
+    /5 missions traced \(4 legal, 1 illegal: culminated 1/
+  );
+  assert.match(
+    sup(c => ((c.capturesSeen = 6), (c.capturesBySupport = 3))).filter(r => r.id === 'g1.support')[0].detail,
+    /captures carried 3 of 6/
+  );
+  assert.equal(status(sup(null, true), 'g1.support'), 'PENDING', 'no attacking sample: no denominator');
+  SUPPORT_REASONS.forEach(r =>
+    assert.equal(
+      status(
+        sup(c => (c.supportIllegal = Object.assign({}, c.supportIllegal, { [r]: 1 }))),
+        'g1.support'
+      ),
+      'FAIL',
+      r
+    )
+  );
+});
+test('g1.support: missing or non-number support metrics are PENDING, not a pass (#1140 fail-closed rule)', function () {
+  var at = patch =>
+    status(
+      rules(
+        BASE(),
+        CAND(a => patch(a.conc))
+      ),
+      'g1.support'
+    );
+  assert.equal(
+    at(c => delete c.supportIllegal),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.supportIllegal = null)),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.supportIllegal.culminated = null)),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => delete c.supportIllegal.focus),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.supportMissions = undefined)),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.supportSamples = NaN)),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.capturesSeen = '3')),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.capturesBySupport = -1)),
+    'PENDING'
+  );
+  assert.equal(
+    at(() => {}),
+    'PASS',
+    'and the complete measure still passes'
+  );
+});
+test('g1.support: missing or non-number support metrics are PENDING, not a pass (#1140 fail-closed rule)', function () {
+  var at = patch =>
+    status(
+      rules(
+        BASE(),
+        CAND(a => patch(a.conc))
+      ),
+      'g1.support'
+    );
+  assert.equal(
+    at(c => delete c.supportIllegal),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.supportIllegal = null)),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.supportIllegal.culminated = null)),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => delete c.supportIllegal.focus),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.supportMissions = undefined)),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.supportSamples = NaN)),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.capturesSeen = '3')),
+    'PENDING'
+  );
+  assert.equal(
+    at(c => (c.capturesBySupport = -1)),
+    'PENDING'
+  );
+  assert.equal(
+    at(() => {}),
+    'PASS',
+    'and the complete measure still passes'
+  );
+});
+test('g1.unnamed still fails on any off-focus assault that is not a legal mission', function () {
+  assert.equal(
+    status(
+      rules(
+        BASE(),
+        CAND(a => (a.conc.unnamedSecondary = 1))
+      ),
+      'g1.unnamed'
+    ),
+    'FAIL'
+  );
+  assert.equal(
+    status(
+      rules(
+        BASE(),
+        CAND(a => ((a.conc.supportSamples = 99), (a.conc.supportLegal = 9)))
+      ),
+      'g1.unnamed'
+    ),
+    'PASS',
+    'legal missions are not unnamed'
+  );
+});
+test('the deferral to G4 is on record in the gate file', function () {
+  var j = JSON.parse(fs.readFileSync(path.join(DIR, 'g1-gate.json'), 'utf8'));
+  assert.match(j.deferred.fullZeroSecondary, /G4/);
+  assert.match(j.readings.support, /traced 'support: <squad> to seize <A> beside the main effort at <B>/);
+  assert.match(j.status, /8063139231/);
 });
 
 /* ================== the frozen sets ================== */

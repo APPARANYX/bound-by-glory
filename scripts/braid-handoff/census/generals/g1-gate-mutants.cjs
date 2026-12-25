@@ -123,6 +123,72 @@ var MUTANTS = [
     "void ('the baseline"
   ],
   ['gate', 'a pending rule passes', '(fail || pending ? 1 : 0)', '(fail ? 1 : 0)'],
+  // named support missions (Kit 8063139231)
+  ['pc', 'an incomplete trace is a legal mission', "if (!m) reasons.push('incomplete');", ''],
+
+  ['pc', 'a mission with the wrong focus is legal', "reasons.push('focus')", 'void 0'],
+  [
+    'pc',
+    'a mission with no main effort attacking is legal',
+    "if (!mainObj) reasons.push('notAttacking')",
+    'if (false) void 0'
+  ],
+  ['pc', 'a mission beside a stuck main effort is legal', "reasons.push('stuck')", 'void 0'],
+  ['pc', 'a mission with under 60% is legal', "reasons.push('share')", 'void 0'],
+
+  ['pc', 'holding any objective allows a mission', 'trace.samples[0].owners[o] !== mine', 'true'],
+  [
+    'pc',
+    'a stalled window is not stuck',
+    "if (w && (w.status === 'stalled' || w.status === 'bleeding')) reasons.push('stuck');",
+    "if (w && (w.status === 'bleeding')) reasons.push('stuck');"
+  ],
+  [
+    'pc',
+    'a bleeding window is not stuck',
+    "if (w && (w.status === 'stalled' || w.status === 'bleeding')) reasons.push('stuck');",
+    "if (w && (w.status === 'stalled')) reasons.push('stuck');"
+  ],
+  ['pc', 'a consolidation mid-mission is legal', 'if (!gj || !gj.focus) {', 'if (false) {'],
+  ['pc', 'a culminated axis mid-mission is legal', 'if (culminated(ev.side, A, sj.t)) {', 'if (false) {'],
+  [
+    'pc',
+    'a mission goes on after the squad left',
+    "if (!oj || oj.posture !== 'assault' || oj.obj !== A) break;",
+    ''
+  ],
+  ['pc', 'a mission order is looked for only in one sample', 'q <= k0 + 1 &&', 'q <= k0 &&'],
+  [
+    'pc',
+    'legal samples are counted as unnamed',
+    "if (sup.legal[side + '|' + sq + '|' + smp.t]) supportSamples++;",
+    'if (false) supportSamples++;'
+  ],
+  ['pc', 'a capture is carried by a mission two samples back', 'a[trace.samples[i - 1].t] ||', 'false ||'],
+  [
+    'pc',
+    'a capture is carried by a mission only one sample back',
+    '(i > 1 && a[trace.samples[i - 2].t])',
+    'false'
+  ],
+  ['pc', 'a capture by the enemy is carried', "after !== 'us' && after !== 'ge'", 'false'],
+  [
+    'pc',
+    'the trace need not name the squad and focus',
+    'beside the main effort at (\\w+) \\(main effort (\\d+)% of the reported power\\)$/',
+    'beside the main effort at (\\w+).*$/'
+  ],
+  ['gate', 'an illegal support mission passes', 'illegal === 0 ? PASS : FAIL,', 'PASS,'],
+  ['gate', 'missing support counts pass', '].every(k => okNum(c[k])) &&', '].every(k => true) &&'],
+  ['gate', 'a missing support breakdown passes', '      c.supportIllegal &&\n', '      true &&\n'],
+  ['gate', 'a missing reason count passes', 'P_REASONS.every(r => okNum(c.supportIllegal[r]))', 'true'],
+  ['gate', 'a candidate with no support measure is judged', 'if (!haveSupport)\n', 'if (false)\n'],
+  [
+    'gate',
+    'an unattacked run has a support verdict',
+    "add('g1.support', SUPPORT_ROW, PENDING, 'no attacking sample: no denominator');",
+    ''
+  ],
   // the frozen sets (census-guard.js)
   ['guard', 'an edited frozen hash is accepted', 'setHash(battles) !== def.hash ||', 'false ||'],
   [
@@ -184,9 +250,15 @@ var MUTANTS = [
   ],
   [
     'pc',
-    'the power share is not the constant',
-    'mainPower >= MAIN_SHARE * movable - 1e-9',
-    'mainPower >= 0.5 * movable - 1e-9'
+    'the power share of the attacking samples is not the constant',
+    'if (pw.movable > 0 && pw.main >= MAIN_SHARE * pw.movable - 1e-9) shareOk++;',
+    'if (pw.movable > 0 && pw.main >= 0.5 * pw.movable - 1e-9) shareOk++;'
+  ],
+  [
+    'pc',
+    'the power share of a support mission is not the constant',
+    'if (!(pw.movable > 0 && pw.main >= MAIN_SHARE * pw.movable - 1e-9)) reasons.push',
+    'if (!(pw.movable > 0 && pw.main >= 0.5 * pw.movable - 1e-9)) reasons.push'
   ],
   [
     'pc',
