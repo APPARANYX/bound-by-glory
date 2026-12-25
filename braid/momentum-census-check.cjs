@@ -561,8 +561,24 @@ test('the observer changes nothing, and a second run records the same trace (mee
 });
 
 test('the command line fails instead of passing with nothing to do', function () {
-  var cli = path.join(__dirname, '..', 'scripts', 'braid-handoff', 'census', 'generals', 'momentum-census.js'),
-    baseline = path.join(__dirname, '..', 'scripts', 'braid-handoff', 'census', 'generals', 'momentum-baseline.json');
+  var cli = path.join(
+      __dirname,
+      '..',
+      'scripts',
+      'braid-handoff',
+      'census',
+      'generals',
+      'momentum-census.js'
+    ),
+    baseline = path.join(
+      __dirname,
+      '..',
+      'scripts',
+      'braid-handoff',
+      'census',
+      'generals',
+      'momentum-baseline.json'
+    );
   function run(args) {
     return cp.spawnSync(process.execPath, [cli].concat(args), { encoding: 'utf8', timeout: 20000 });
   }

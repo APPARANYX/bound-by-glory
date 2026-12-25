@@ -257,8 +257,7 @@ function sampleIndex(trace, t, strict) {
   var k = -1;
   for (
     var i = 0;
-    i < trace.samples.length &&
-    (strict ? trace.samples[i].t < t - 1e-6 : trace.samples[i].t <= t + 1e-6);
+    i < trace.samples.length && (strict ? trace.samples[i].t < t - 1e-6 : trace.samples[i].t <= t + 1e-6);
     i++
   )
     k = i;
