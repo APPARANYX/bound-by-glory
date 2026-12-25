@@ -70,6 +70,19 @@ local TINTS = {[1] = {1, .5, .5}, [2] = {1, .75, .4}, [4] = {1, 1, .4}, [8] = {.
 -- where it will be.
 local STALE, FALLBACK = true, true
 
+-- The map and the men froze (Ivan 2026-12-25, Bocage seed 7 at 2:47, an iPhone): each impact forgot the tiles
+-- already asked for and asked for them again, so the painter, which paints every request in turn, fell
+-- further behind with every hit while each of its old pictures still came back to be decoded and thrown
+-- away; and every impact repainted the whole-map overview (three 2048 px layers, each a long PNG decode on
+-- the page's thread) though tiles covered the screen. Now (?tileQueue=0: as before) at most INFLIGHT tiles
+-- are with the painter, counted until each comes back; a tile asked for before an impact is shown when it
+-- comes and asked for again then; a picture no longer wanted is not fetched or decoded. ?overviewLazy=0: the
+-- overview is repainted after impacts only while it is what the screen shows (zoomed out to it).
+-- ?tilePace=0: the browser's pictures are decoded as they come, not one an update.
+local QUEUE, LAZY, PACE = true, true, true
+local sent, redo, ready -- requests with the painter (n -> {k, at}); keys to ask again; browser pictures to decode
+local SENT_S = 10 -- s after which a request never answered stops counting
+
 local function drop(t, why)
     if DIAG.log and t.layer then print(("BRAID tile - %s:%s:%s:%s %s"):format(t.layer, t.L, t.tx, t.tz, why or "")) end
     if t.id then go.delete(t.id) end
@@ -103,6 +116,9 @@ function M.init(view_root, tile_factory, top_factory, is_mobile)
     DIAG.log = (st.option("tileLog") == "1" and true) or (st.option("tileLog") == "all" and "all") or false
     STALE = st.flag("tileStale", true)
     FALLBACK = st.flag("tileFallback", true)
+    QUEUE = st.flag("tileQueue", true)
+    LAZY = st.flag("overviewLazy", true)
+    PACE = st.flag("tilePace", true)
 end
 
 
@@ -121,6 +137,7 @@ function M.reset(map_size, units_per_metre)
     size, ppm = map_size, units_per_metre
     tiles, order, asked, queue_n, stamp = {}, {}, {}, 0, 0
     pending_impacts, painted_frames = {}, 0
+    sent, redo, ready = {}, {}, {}
     M.browser_done, M.rev = nil, 0
     blob_wait, battle_gen = {}, battle_gen + 1
     overview = {scale = px_per_metre_overview(), px = overview_px(), dirty = true}
@@ -194,13 +211,14 @@ local function arrived(header, pixels)
     local q = h.q
     if not q then return end
     local roof = q.roof and q.roof + 1 -- a house's roof (1-based here)
+    if q.n and sent then sent[q.n] = nil end -- back from the painter, whatever it holds
     -- Forget the request (asked again on a later update), if it is still the one wanted.
     local function forget()
         if roof then
             if roof_asked[roof] == q.L then roof_asked[roof] = nil end
         elseif q.L then
             local k = key(q.layer, q.L, q.tx, q.tz)
-            if asked[k] == q.n then asked[k] = nil end
+            if asked[k] == q.n then asked[k], redo[k] = nil, nil end
         elseif q.overview then overview.dirty = true end
     end
     -- A sprite sheet for the effects' scenery (fx.lua): to its owner, or asked again later.
@@ -250,7 +268,7 @@ local function arrived(header, pixels)
             end
         end
         for _, r in pairs(roofs) do r.ver = -1 end -- painted again as it shows
-        overview.dirty = true
+        overview.dirty, overview.after_impact = true, false -- new art: at once, covered or not (LAZY)
     end
     local w, hh = h.size.w, h.size.h
     if roof then
@@ -291,6 +309,8 @@ local function arrived(header, pixels)
     end
     if tiles[k] then drop(tiles[k], "replaced") end
     tiles[k] = t
+    -- Painted before an impact near it (QUEUE): shown, as it is newer than what was there, and asked for again.
+    if redo[k] then t.stale, redo[k] = true, nil end
     M.painted = M.painted + 1
 end
 
@@ -312,7 +332,7 @@ function M.keep_water()
         msg.post(msg.url(nil, overview.ground.id, "sprite"), "enable")
         overview.ground.shown = true
     end
-    overview.dirty = true
+    overview.dirty, overview.after_impact = true, false
     overview.gen = (overview.gen or 0) + 1
 end
 
@@ -333,8 +353,21 @@ function M.impacts(list)
             end
         end
     end
-    -- Asked-for tiles from before it would show the old ground: ask again.
-    for k in pairs(asked) do asked[k] = nil end
+    -- Asked-for tiles from before it would show the old ground: ask again (QUEUE: once each has come back, so
+    -- the painter never holds more than INFLIGHT of them).
+    if QUEUE then
+        for _, r in pairs(sent) do
+            local span = TILE / r.L
+            local cx, cz = (r.tx + .5) * span, (r.tz + .5) * span
+            for _, i in ipairs(list) do
+                if math.abs(cx - i[1]) < span / 2 + BLEED and math.abs(cz - i[2]) < span / 2 + BLEED then
+                    redo[r.k] = true
+                end
+            end
+        end
+    else
+        for k in pairs(asked) do asked[k] = nil end
+    end
     overview.dirty, overview.after_impact = true, true
     overview.gen = (overview.gen or 0) + 1
 end
@@ -479,12 +512,26 @@ local function base64(s)
 end
 
 -- The browser's painted PNG (its bytes) into the tile, roof or sheet asked for.
-local function browser_png(q, rev, raw)
+local function decode_png(q, rev, raw)
     local t0 = perf.now()
     local img = raw and image.load_buffer(raw, {premultiply_alpha = true, flip_vertically = true})
     if img then arrived(json.encode({q = q, size = {w = img.width, h = img.height, rev = rev}}), img.buffer)
     else arrived(json.encode({q = q})) end -- asked again
     if raw then perf.add("picture", t0) end
+end
+-- PACE: decoded on a later update, one an update (decode_next); else now.
+local function browser_png(q, rev, raw, url)
+    if PACE and (raw or url) then ready[#ready + 1] = {q, rev, raw, url}
+    else decode_png(q, rev, raw or (url and base64(url:match(",(.*)$") or ""))) end
+end
+local function decode_next()
+    local r = table.remove(ready, 1)
+    if r then decode_png(r[1], r[2], r[3] or (r[4] and base64(r[4]:match(",(.*)$") or ""))) end
+end
+-- A tile's picture still wanted? (QUEUE: one asked for again since, or dropped, is not fetched or decoded.)
+local function wanted_still(q)
+    if not QUEUE or q.roof or not (q.L and q.layer and q.n) then return true end
+    return asked[key(q.layer, q.L, q.tx, q.tz)] == q.n
 end
 -- The blob: URLs made since (battle.js blobs), fetched as the page's own; each freed once fetched. From the
 -- painter's worker (page-paint.js) also its art's revision, and why there is no picture yet (its sheets are
@@ -498,6 +545,9 @@ fetch_blobs = function()
         if w and m[3] then w.rev = m[3] end
         if w and m[4] then arrived(json.encode({wait = m[4], q = w.q}))
         elseif w and url == "" then browser_png(w.q, w.rev, nil)
+        elseif w and not wanted_still(w.q) then
+            html5.run("URL.revokeObjectURL(" .. json.encode(url) .. ")")
+            arrived(json.encode({q = w.q}))
         elseif w then
             w.gen = battle_gen
             http.request(url, "GET", function(_, _, res)
@@ -562,13 +612,18 @@ function M.update(quad, dev)
             if r.need then arrived(json.encode({wait = r, q = d.q}))
             elseif r.blob then blob_wait[r.blob] = {q = d.q, rev = r.rev}
             elseif not r.url then arrived(json.encode({q = d.q}))
-            else browser_png(d.q, r.rev, base64(r.url:match(",(.*)$") or "")) end
+            elseif not wanted_still(d.q) then arrived(json.encode({q = d.q}))
+            else browser_png(d.q, r.rev, nil, r.url) end
         end
         if next(blob_wait) then fetch_blobs() end
+        decode_next()
     end
     -- The overview: at the start (again while its art loads), and after impacts at most every few seconds.
     local now = socket.gettime()
-    if overview.dirty and not overview.asked and (not overview.after_impact or now >= (overview.last or 0) + 4) then
+    -- LAZY: after impacts, only while the overview is what shows (no tiles over it at this zoom).
+    local covered = LAZY and overview.after_impact and quad and dev > overview.scale * 1.2
+    if overview.dirty and not overview.asked and not covered
+        and (not overview.after_impact or now >= (overview.last or 0) + 4) then
         overview.dirty, overview.asked, overview.last, overview.after_impact = false, true, now, false
         overview.gen = overview.gen or 0
         overview.queue = {}
@@ -649,11 +704,21 @@ function M.update(quad, dev)
             return a.d < b.d
         end)
         local flying = 0
-        for _ in pairs(asked) do flying = flying + 1 end
+        if QUEUE then
+            for n, r in pairs(sent) do
+                if now > r.at + SENT_S then -- lost (it never came back): no longer counted, asked for again
+                    sent[n] = nil
+                    if asked[r.k] == n then asked[r.k], redo[r.k] = nil, nil end
+                else flying = flying + 1 end
+            end
+        else
+            for _ in pairs(asked) do flying = flying + 1 end
+        end
         for _, q in ipairs(need) do
             if flying >= INFLIGHT then break end
             asks = asks + 1
             asked[q.k] = asks
+            if QUEUE then sent[asks] = {k = q.k, L = L, tx = q.tx, tz = q.tz, at = now} end
             flying = flying + 1
             ask({layer = q.layer, L = L, tx = q.tx, tz = q.tz, cut = M.cut, n = asks})
         end

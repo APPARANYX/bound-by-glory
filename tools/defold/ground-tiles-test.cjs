@@ -50,14 +50,20 @@ function braid_sim.painted()
     local h = table.remove(done, 1)
     if h then return h, {} end
 end
+-- SLOW: a painter that finishes only that many requests an update (in turn, as page-paint.js's worker does);
+-- OVERVIEWS counts the overview layers asked for.
+SLOW, OVERVIEWS = nil, 0
 function DELIVER()
-    for _, raw in ipairs(PAINT) do
+    local n = 0
+    while PAINT[1] and (not SLOW or n < SLOW) do
+        local raw = table.remove(PAINT, 1)
         local q = REQ[raw]
+        if q.overview then OVERVIEWS = OVERVIEWS + 1 end
         local header = "h" .. raw
         REQ[header] = {q = q, size = {w = 512, h = 512, rev = REV}}
         done[#done + 1] = header
+        if q.L then n = n + 1 end
     end
-    PAINT = {}
 end
 -- Requests: remember the table behind each string.
 local encode = json.encode
@@ -113,7 +119,13 @@ function game(flags) {
     lua.lua_settop(L, 0);
     return s.split(' ').filter(Boolean).map(Number);
   };
-  return { run: call, update, shown };
+  const value = text => {
+    run('return ' + text, 'value');
+    const v = to_jsstring(lua.lua_tostring(L, -1));
+    lua.lua_settop(L, 0);
+    return v;
+  };
+  return { run: call, update, shown, value };
 }
 
 // Ground tiles (z .03) and stand-ins (just under) in view, and nothing but the overview (.01) anywhere.
@@ -144,5 +156,45 @@ for (const flags of [{}, { tileStale: '0', tileFallback: '0' }]) {
   for (let i = 0; i < 60; i++) g.update(150, 150, 60, 16);
   assert.equal(standIns(g.shown()), 0, 'no stand-ins once the view level is all there');
   console.log(old ? 'tileStale=0 tileFallback=0' : 'default', 'ok: settled', settled, 'after impact', after);
+}
+// The freeze (Ivan 2026-12-25): a painter slower than the battle's hits. Every impact used to forget the tiles
+// asked for and ask again, so the painter's queue grew with every hit (?tileQueue=0); now it holds at most two.
+// And impacts under a zoomed-in view leave the overview alone until it shows again (?overviewLazy=0: repainted).
+const TILES_WAITING =
+  '(function() local n = 0 for _, raw in ipairs(PAINT) do if json.decode(raw).L then n = n + 1 end end return n end)()';
+for (const flags of [{}, { tileQueue: '0', overviewLazy: '0' }]) {
+  const old = flags.tileQueue === '0';
+  const g = game(flags);
+  for (let i = 0; i < 40; i++) g.update(130, 130, 100, 8);
+  g.run('SLOW, OVERVIEWS = 1, 0', 'slow');
+  let most = 0;
+  for (let i = 0; i < 60; i++) {
+    g.run(`G.impacts({{${170 + (i % 3) * 10}, 180}})`, 'impact');
+    g.update(130, 130, 100, 8);
+    most = Math.max(most, +g.value(TILES_WAITING));
+  }
+  const overviews = +g.value('OVERVIEWS');
+  if (old) assert.ok(most > 20, 'old: the painter falls behind with every hit (' + most + ' waiting)');
+  else {
+    assert.ok(most <= 2, 'at most two tiles with the painter: ' + most);
+    assert.equal(overviews, 0, 'no overview repaint while tiles cover the view');
+  }
+  if (old) assert.ok(overviews > 0, 'old: the overview repainted under the tiles');
+  // The hits stop: every tile painted again, nothing stale left.
+  g.run('SLOW = nil', 'fast');
+  for (let i = 0; i < 40; i++) g.update(130, 130, 100, 8);
+  assert.equal(+g.value(TILES_WAITING), 0, 'the painter caught up');
+  if (!old) {
+    // Zoomed out to the overview: now it is painted again.
+    for (let i = 0; i < 10; i++) g.update(0, 0, 1000, 1);
+    assert.ok(+g.value('OVERVIEWS') > 0, 'the overview repainted once it shows');
+  }
+  console.log(
+    old ? 'tileQueue=0 overviewLazy=0' : 'default',
+    'ok: most waiting',
+    most,
+    'overview layers',
+    overviews
+  );
 }
 console.log('ground-tiles-test passed');
