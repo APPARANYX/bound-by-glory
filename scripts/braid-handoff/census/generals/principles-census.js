@@ -298,14 +298,22 @@ function know(trace) {
       Object.keys(f.axes).forEach(function (obj) {
         var a = f.axes[obj];
         if (!a || !a.squads) return;
-        var steady = Object.keys(ord).filter(function (sq) {
-          if (smp.t < 45) return false;
-          for (var q = k; q >= 0 && smp.t - trace.samples[q].t <= 45; q--) {
-            var o = ordersAt(trace.samples[q], side)[sq];
-            if (!o || o.obj !== obj) return false;
-          }
-          return true;
-        }).length;
+        // judged squads: each was ordered to this axis, without a break, from 45 s to 15 s before now (the ledger counts a squad
+        // until 15 s after its last report, so one that left or died a moment ago is still judged; one sent 20 s ago is not
+        // yet a squad of this axis). The orders are those of every sample in that span, the squad's own (living or not).
+        var seen = {};
+        for (var q = k; q >= 0 && smp.t - trace.samples[q].t <= 45 + 1e-6; q--) {
+          var back = smp.t - trace.samples[q].t,
+            oq = ordersAt(trace.samples[q], side);
+          if (back < 15 - 1e-6) continue;
+          Object.keys(oq).forEach(sq => {
+            if (oq[sq].obj === obj) seen[sq] = (seen[sq] || 0) + 1;
+          });
+          if (back > 15 - 1e-6) seen.__n = (seen.__n || 0) + 1;
+        }
+        var spans = seen.__n || 0;
+        var steady =
+          smp.t < 45 ? 0 : Object.keys(seen).filter(sq => sq !== '__n' && seen[sq] === spans).length;
         epochChecks++;
         if (a.squads > steady) earlyJudged++;
       });
