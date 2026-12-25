@@ -1258,8 +1258,8 @@ function logistics(trace) {
    side the main-effort squads' assault objective changes from A to B, with no consolidation (no focus) between. Not counted: a
    consolidation, a support mission, a defence moving among held objectives, a later G2 mission, and (a reading of mine, on record)
    a move on after A was taken, which completes an axis and leaves nothing. Each displacement must be traced (a ledger 'weight from A to B'
-   within 10 s before to 5 s after the change), fresh (the freshest report of the squads taking the new assault at most 30 s old, which the
-   census measures; reachable and decisive are the force's own legality test, which it cannot re-measure from outside) and must pay: the
+   within 10 s before to 5 s after the change), fresh (every squad taking the new assault has a report at most 30 s old and no contact,
+   measured by the census; reachable and decisive are the force's own legality test, which it cannot re-measure from outside) and must pay: the
    men ordered to B, those on their feet at both ends, get 15 m or more nearer within 150 s, or the side takes B. One that does not
    by the end of the battle is unproductive. Unproductive = untraced, stale or noResult (a displacement can be more than one). */
 function displacements(trace) {
@@ -1295,11 +1295,13 @@ function displacements(trace) {
       var taking = Object.keys(ord).filter(
         sq => ord[sq].role === 'main effort' && ord[sq].posture === 'assault' && ord[sq].obj === cur
       );
-      var freshest = Math.min.apply(
-        null,
-        taking.map(sq => (f && f.reps[sq] ? f.reps[sq][0] : Infinity)).concat([Infinity])
-      );
-      if (!(freshest <= 30)) reasons.push('stale');
+      var fresh = true;
+      taking.forEach(function (sq) {
+        var r = f && f.reps[sq];
+        // every squad taking the new assault needs a usable report: at most 30 s old and not in contact
+        if (!r || !(r[0] <= 30) || r[5]) fresh = false;
+      });
+      if (!fresh) reasons.push('stale');
       var dest = objOf(trace, cur),
         ids = Object.keys(smp.men).filter(
           id => ord[trace.roster[id][0]] && ord[trace.roster[id][0]].obj === cur && smp.men[id][2] === 2
