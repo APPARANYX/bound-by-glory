@@ -1,0 +1,28 @@
+{
+  "status": "PREDECLARED before any run on the frozen set g1-reserve: Sol's ruling 8068574905 (option 1), rows 1-18 exactly as ruled. The numbers below are Sol's; the readings are mine and on record in #905 (start note 8069074128). The cumulative G1 + G2a/G2b candidate is judged once, per cell (trucks 0/2 x respawn off/on), against the prior-stack baseline (B) and G1-only (G) on the same battles. Strict: PENDING and FAIL both fail; blind, empty, wrong-gate and non-frozen results are refused. Rows 1-7 take their G1 bars from g1-gate.json.",
+  "params": {
+    "consolidationRatio": 0.7,
+    "stillDivisor": 2,
+    "evidenceAge": 15,
+    "minEpisodes": 8,
+    "noChangeMax": 0.3,
+    "shelterMin": 0.5,
+    "reportFresh": 0.9,
+    "churnAdd": 1,
+    "harmRatio": 0.9,
+    "routeOutMax": 4,
+    "noRouteRatio": 0.5,
+    "g2bLostRatio": 0.8,
+    "lossRatio": 1.1,
+    "flipsAdd": 2
+  },
+  "readings": {
+    "row12closing": "'mean distance to the fresh reported contact does not close': the mean change in the squad's distance to its contact over the 60 s protected window is not negative (a literal reading, stricter than the baseline's).",
+    "row12attacking": "attacking-action man-time (advance, bound, clear) no greater than the prior-stack baseline's share, for the same kind of episodes.",
+    "row13churn": "order changes per squad-minute, at most the baseline's plus 1.",
+    "row14": "destruction (one man or none on his feet at 90 s) and men lost in the 90 s after distress, over all episodes, at most 0.90x G1-only's; G1-only at zero is no denominator.",
+    "row15": "a pull-back is legal only if the squad's report is at most 15 s old at the decision and the census's route-out test passes for its episode (the line to the safe point leads away from its contact and passes none within 40 m past 30 m); a pull-back with no measurable episode is not legal.",
+    "row17": "mean men lost in the 90 s after each qualifying pull-back or defend-in-place episode, against the mean G1-only lost in episodes of the same distress kinds.",
+    "row7": "whole-battle losses = both sides' kills; flag-off exactness = a flagoff arm (every new flag off) has the baseline's trace hash in every battle; no such arm in the run is PENDING."
+  }
+}

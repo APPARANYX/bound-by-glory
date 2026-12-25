@@ -1468,31 +1468,50 @@ test('the real frozen sets match the census cases and are not the sets already u
   });
   assert.equal(file.sets.g1.battles.length, 9);
 });
+var ARMS6 = ['baseline', 'g1only', 'cand', 'baseline@t2', 'g1only@t2', 'cand@t2'];
 test("a frozen run needs the whole set, both respawn settings and a head; the offset is the set's", function () {
-  var run = (A, armOpts) => refusal(() => G.validateFrozen(A, M, armOpts));
+  var FA = { frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' };
+  var run = (A, armOpts, names) =>
+    refusal(() => G.validateFrozen(A, M, armOpts, names === undefined ? ARMS6 : names));
   assert.equal(run({}), null);
-  assert.equal(run({ frozen: 'g1', head: 'abcdef1' }), null);
+  assert.equal(run(FA), null);
   assert.match(run({ frozen: 'nope', head: 'abcdef1' }), /no frozen set called "nope"/);
-  assert.match(run({ frozen: 'g1' }), /pass --head/);
-  assert.match(run({ frozen: 'g1', head: 'not-a-sha' }), /pass --head/);
-  assert.match(run({ frozen: 'g1', head: 'abc' }), /pass --head/, 'under 7 hex digits is no head');
-  assert.match(run({ frozen: 'g1', head: 'abcdef1', only: 'meeting-3' }), /whole set is judged/);
-  assert.match(run({ frozen: 'g1', head: 'abcdef1', respawn: 'on' }), /both settings/);
-  assert.match(run({ frozen: 'g1', head: 'abcdef1', 'seed-offset': '1' }), /not the frozen set's 2/);
+  assert.match(run({ frozen: 'g1-reserve', gated: 'abcdef1' }), /pass --head/);
+  assert.match(run({ frozen: 'g1-reserve', head: 'not-a-sha', gated: 'not-a-sha' }), /pass --head/);
+  assert.match(
+    run({ frozen: 'g1-reserve', head: 'abc', gated: 'abc' }),
+    /pass --head/,
+    'under 7 hex digits is no head'
+  );
+  assert.match(run(Object.assign({}, FA, { only: 'meeting-3' })), /whole set is judged/);
+  assert.match(run(Object.assign({}, FA, { respawn: 'on' })), /both settings/);
+  assert.match(run(Object.assign({}, FA, { 'seed-offset': '1' })), /not the frozen set's 3/);
   ['scenario', 'seed', 'squads', 'enemySquads', 'respawn', 'duration'].forEach(k => {
     var o = {};
     o[k] = 1;
-    assert.match(
-      run({ frozen: 'g1', head: 'abcdef1' }, [o]),
-      new RegExp(k),
-      'an --arm may not replace the frozen battle ' + k
-    );
+    assert.match(run(FA, [o]), new RegExp(k), 'an --arm may not replace the frozen battle ' + k);
   });
-  assert.equal(run({ frozen: 'g1', head: 'abcdef1' }, [{ axisLedger: true }]), null);
-  var ok = G.validateFrozen({ frozen: 'g1', head: 'abcdef1', 'seed-offset': '2', respawn: 'off,on' }, M, [
-    {}
-  ]);
-  assert.deepEqual([ok.name, ok.offset, ok.head], ['g1', 2, 'abcdef1']);
+  assert.equal(run(FA, [{ axisLedger: true }]), null);
+  var ok = G.validateFrozen(Object.assign({}, FA, { 'seed-offset': '3', respawn: 'off,on' }), M, [{}], ARMS6);
+  assert.deepEqual([ok.name, ok.offset, ok.head], ['g1-reserve', 3, 'abcdef1']);
+});
+test('the spent set g1 is never run again; g1-reserve is run only for the head Kit gated, with the whole arm set', function () {
+  var run = (A, names) => refusal(() => G.validateFrozen(A, M, [], names === undefined ? ARMS6 : names));
+  assert.match(run({ frozen: 'g1', head: 'abcdef1', gated: 'abcdef1' }), /"g1" is spent/);
+  assert.match(run({ frozen: 'g1', head: 'abcdef1' }), /is spent/, 'with or without a gate');
+  assert.match(run({ frozen: 'g1-reserve', head: 'abcdef1' }), /pass --gated/, 'no gate');
+  assert.match(
+    run({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef2' }),
+    /pass --gated/,
+    'a gate for another head'
+  );
+  assert.match(
+    run({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' }, ['baseline', 'cand']),
+    /needs the arms .*missing g1only, baseline@t2, g1only@t2, cand@t2/
+  );
+  assert.match(run({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' }, []), /needs the arms/);
+  var file = JSON.parse(fs.readFileSync(path.join(DIR, 'census-sets.json'), 'utf8'));
+  assert.ok(file.sets.g1.spent && !file.sets['g1-reserve'].spent, 'g1 is spent, g1-reserve is not');
 });
 function withSets(mutate, fn) {
   var file = JSON.parse(fs.readFileSync(path.join(DIR, 'census-sets.json'), 'utf8'));
@@ -1562,15 +1581,15 @@ test('an edited frozen set, or a case that changed, makes every judgement refuse
 });
 test('a result file is a gate run only if it is the frozen set, for a head, from this sets file, and the same as its baseline', function () {
   var good = {
-    frozen: G.validateFrozen({ frozen: 'g1', head: 'abcdef1' }, M),
-    seedOffset: 2,
+    frozen: G.validateFrozen({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' }, M, [], ARMS6),
+    seedOffset: 3,
     seconds: 600,
     arms: {}
   };
   var check = (doc, want) => refusal(() => G.checkFrozenResult(doc, M, 'the file', want));
   assert.equal(check(good), null);
   var cases = {};
-  G.battlesOf(M, 2).forEach(b => (cases[b.name] = {}));
+  G.battlesOf(M, 3).forEach(b => (cases[b.name] = {}));
   var fullArm = {
     opts: { axisLedger: true },
     respawn: { off: { cases: clone(cases) }, on: { cases: clone(cases) } }
@@ -1616,8 +1635,8 @@ test('a result file is a gate run only if it is the frozen set, for a head, from
     check({ frozen: Object.assign({}, good.frozen, { file: 'aaaaaaaaaaaa' }) }),
     /another sets file/
   );
-  assert.match(check(good, { name: 'g1-reserve', hash: 'x' }), /not g1-reserve/);
-  assert.match(check(good, { name: 'g1', hash: '000000000000' }), /not g1/);
+  assert.match(check(good, { name: 'g1', hash: 'x' }), /not g1 /);
+  assert.match(check(good, { name: 'g1-reserve', hash: '000000000000' }), /not g1-reserve/);
   assert.equal(check(good, { name: good.frozen.name, hash: good.frozen.hash }), null);
 });
 

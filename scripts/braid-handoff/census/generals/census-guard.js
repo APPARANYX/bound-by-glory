@@ -148,9 +148,11 @@ function checkFrozenArm(opts, label) {
 
 /* The options of a run on a frozen set (null when the run is not on one). armOpts: the parsed --arm options, so none of them can
    replace the frozen battle's setup. */
-function validateFrozen(A, M, armOpts) {
+function validateFrozen(A, M, armOpts, armNames) {
   if (A.frozen === undefined) return null;
   var f = frozenSet(A.frozen, M);
+  var def = JSON.parse(fs.readFileSync(setsFile(), 'utf8')).sets[A.frozen];
+  if (def.spent) refuse('the frozen set "' + A.frozen + '" is spent: ' + def.spent);
   if (A.only) refuse('--only on a frozen set: the whole set is judged or none of it');
   if (A.respawn !== undefined && A.respawn !== 'off,on')
     refuse('--respawn on a frozen set: both settings are judged');
@@ -160,6 +162,22 @@ function validateFrozen(A, M, armOpts) {
   (armOpts || []).forEach(function (opts, i) {
     checkFrozenArm(opts, 'a frozen run arm ' + (i + 1));
   });
+  if (def.requireGated && String(A.gated || '') !== String(A.head))
+    refuse(
+      'the frozen set "' +
+        A.frozen +
+        '" is run only for a head Kit has gated: pass --gated <that head>, equal to --head'
+    );
+  var need = (def.requireArms || []).filter(n => (armNames || []).indexOf(n) < 0);
+  if (need.length)
+    refuse(
+      'the frozen set "' +
+        A.frozen +
+        '" needs the arms ' +
+        def.requireArms.join(', ') +
+        '; missing ' +
+        need.join(', ')
+    );
   f.head = String(A.head);
   return f;
 }

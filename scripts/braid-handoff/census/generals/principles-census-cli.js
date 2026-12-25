@@ -40,9 +40,9 @@ function args(argv) {
       v = argv[i + 1] && argv[i + 1].slice(0, 2) !== '--' ? argv[++i] : true;
     if (k === 'arm') out.arm.push(v);
     else if (k === 'root') out.root[v.split('=')[0]] = v.split('=').slice(1).join('=');
-    else if (k === 'g1') {
-      out.g1 = [v];
-      while (argv[i + 1] && argv[i + 1].slice(0, 2) !== '--') out.g1.push(argv[++i]);
+    else if (k === 'g1' || k === 'g2') {
+      out[k] = [v];
+      while (argv[i + 1] && argv[i + 1].slice(0, 2) !== '--') out[k].push(argv[++i]);
     } else if (k === 'report') {
       out.report.push(v);
       while (argv[i + 1] && argv[i + 1].slice(0, 2) !== '--') out.report.push(argv[++i]);
@@ -57,6 +57,12 @@ function worker(P, M, job) {
   var t0 = Date.now();
   var trace = P.record(opts, job.seconds, job.root || undefined);
   var res = P.analyse(trace);
+  // the battle's sampled trace, for a flag-off arm to be shown identical to the baseline (Sol row 7)
+  res.hash = require('crypto')
+    .createHash('sha1')
+    .update(JSON.stringify(trace.samples))
+    .digest('hex')
+    .slice(0, 12);
   res.ms = Date.now() - t0;
   if (job.traces) {
     fs.mkdirSync(job.traces, { recursive: true });
@@ -236,6 +242,7 @@ function main(P) {
   if (A.worker) return worker(P, M, JSON.parse(A.worker));
   if (A.report.length) return report(P, A);
   if (A.g1) return require('./g1-gate.js').report(P, A, M);
+  if (A.g2) return require('./g2-gate.js').report(P, A, M);
   var nproc = +(A.jobs || 4);
   var arms = A.arm.length ? A.arm : ['baseline:'];
   var V = G.validateRun(A, arms, 'off,on');
@@ -246,7 +253,12 @@ function main(P) {
   var armOpts = arms.map(function (arm) {
     return parseOpts(arm.split(':').slice(1).join(':'));
   });
-  var F = G.validateFrozen(A, M, armOpts);
+  var F = G.validateFrozen(
+    A,
+    M,
+    armOpts,
+    arms.map(a => a.split(':')[0])
+  );
   if (F) {
     if (A.seconds !== undefined && +A.seconds !== 600) G.refuse('a frozen set is judged at 600 s');
     if (A['no-reset-check']) G.refuse('--no-reset-check on a frozen set: the G1 gate judges reset leaks');
@@ -287,6 +299,7 @@ function main(P) {
         gate: gateHash(GATE),
         frozen: F || undefined,
         g1Gate: F ? G.gateHash(path.join(__dirname, 'g1-gate.json')) : undefined,
+        g2Gate: F ? G.gateHash(path.join(__dirname, 'g2-gate.json')) : undefined,
         set: F ? F.name : A.set || (off ? 'heldout' : 'census'),
         seedOffset: off,
         seconds: seconds,
