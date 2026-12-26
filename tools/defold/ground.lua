@@ -21,6 +21,7 @@ local Z = {oground = 0.01, ground = 0.03, oover = 0.045, over = 0.05, otops = 0.
 -- both): the 'tops' layer and the roofs.
 local TOP = {tops = true, otops = true}
 local LAYERS = {"ground", "over", "tops"}
+local detail_layers, surface
 local ROOF_Z, ROOF_INFLIGHT, ROOF_PX = 0.3, 2, 1024
 
 local root, factory_url, top_url, mobile
@@ -127,10 +128,12 @@ local function tint(t, rgb)
 end
 
 -- A new battle: the map's size (m), the view's units a metre; everything painted before goes.
-function M.reset(map_size, units_per_metre)
+function M.reset(map_size, units_per_metre, mesh)
+    surface = mesh
+    detail_layers = surface and {"over", "tops"} or LAYERS
     if tiles then for _, t in pairs(tiles) do drop(t) end end
     if overview then
-        for _, layer in ipairs(LAYERS) do if overview[layer] then drop(overview[layer]) end end
+        for _, layer in ipairs(LAYERS) do if overview[layer] and not overview[layer].mesh then drop(overview[layer]) end end
     end
     if roofs then for _, r in pairs(roofs) do drop(r) end end
     houses, roofs, roof_state, inside, roof_asked = {}, {}, {}, {}, {}
@@ -210,6 +213,10 @@ local function arrived(header, pixels)
     local h = json.decode(header)
     local q = h.q
     if not q then return end
+    if q.battle then
+        if q.battle ~= battle_gen then return end
+        overview.loading_base = false
+    end
     local roof = q.roof and q.roof + 1 -- a house's roof (1-based here)
     if q.n and sent then sent[q.n] = nil end -- back from the painter, whatever it holds
     -- Forget the request (asked again on a later update), if it is still the one wanted.
@@ -284,6 +291,14 @@ local function arrived(header, pixels)
         return
     end
     if q.overview then
+        -- The mesh holds no breakable objects. Damage can advance while its texture is loading.
+        if surface and q.layer == "ground" then
+            if q.cut ~= M.cut then return forget() end
+            surface.upload(pixels, w, hh)
+            overview.ground = {mesh = true, rev = rev, cut = q.cut}
+            M.ready = overview.over ~= nil
+            return
+        end
         if q.gen ~= overview.gen then return end -- painted before a newer impact: another is on its way
         local old = overview[q.layer]
         overview[q.layer] = make_sprite(pixels, w, hh, 0, size - hh / q.overview, w / q.overview, hh / q.overview,
@@ -328,7 +343,7 @@ function M.keep_water()
         if t.layer == "ground" then drop(t, "water"); tiles[k] = nil end
     end
     for k in pairs(asked) do asked[k] = nil end
-    if overview.ground and not overview.ground.shown then
+    if not surface and overview.ground and not overview.ground.shown then
         msg.post(msg.url(nil, overview.ground.id, "sprite"), "enable")
         overview.ground.shown = true
     end
@@ -627,11 +642,19 @@ function M.update(quad, dev)
         overview.dirty, overview.asked, overview.last, overview.after_impact = false, true, now, false
         overview.gen = overview.gen or 0
         overview.queue = {}
-        for i, layer in ipairs(LAYERS) do overview.queue[i] = layer end
+        local base = overview.ground
+        local current = surface and (overview.loading_base or (base and base.rev == M.rev and base.cut == M.cut))
+        for i, layer in ipairs(current and detail_layers or LAYERS) do overview.queue[i] = layer end
     end
     -- Its layers one an update in the browser (each may be painted on the page's thread), all at once natively.
     while overview.queue and #overview.queue > 0 do
-        ask({overview = overview.scale, px = overview.px, cut = M.cut, layer = table.remove(overview.queue, 1), gen = overview.gen})
+        local layer = table.remove(overview.queue, 1)
+        if surface and layer == "ground" then
+            overview.loading_base = true
+            ask({overview = 2048 / size, px = 2048, cut = M.cut, layer = layer, battle = battle_gen})
+        else
+            ask({overview = overview.scale, px = overview.px, cut = M.cut, layer = layer, gen = overview.gen})
+        end
         if html5 then break end
     end
     -- lab.js tiles(): the level nearest the screen's px a metre; none while the overview is sharp enough.
@@ -654,7 +677,7 @@ function M.update(quad, dev)
         for tz = math.max(0, math.floor(minz / span)), math.min(n - 1, math.floor(maxz / span)) do
             for tx = math.max(0, math.floor(minx / span)), math.min(n - 1, math.floor(maxx / span)) do
                 if meets(quad, tx * span, tz * span, span) then
-                    for _, layer in ipairs(LAYERS) do
+                    for _, layer in ipairs(detail_layers) do
                         local k = key(layer, L, tx, tz)
                         wanted[k] = true
                         local t = tiles[k]
@@ -731,7 +754,7 @@ function M.update(quad, dev)
     end
     -- So the ground's over moving water: its coarse boats and piers would show round the tiles' own, through the
     -- hole left for the water.
-    if M.cut and overview.ground and overview.ground.shown ~= ground_missing then
+    if not surface and M.cut and overview.ground and overview.ground.shown ~= ground_missing then
         msg.post(msg.url(nil, overview.ground.id, "sprite"), ground_missing and "enable" or "disable")
         overview.ground.shown = ground_missing
     end
@@ -739,7 +762,7 @@ function M.update(quad, dev)
         local show = tops_missing
         for _, layer in ipairs({"ground", "over"}) do
             local o = overview[layer]
-            if o and o.shown ~= show then
+            if o and not o.mesh and o.shown ~= show then
                 msg.post(msg.url(nil, o.id, "sprite"), show and "enable" or "disable")
                 o.shown = show
             end
