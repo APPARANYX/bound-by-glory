@@ -100,6 +100,7 @@ for (const [scenario, seed, fieldworks] of [
   console.log('World mesh parity', scenario, seed, list.length);
 }
 save('data/battle.js', js);
+save('soil-placeholder.png', fs.readFileSync(path.join(root, 'blank.png')));
 save('view.script', view);
 for (const f of ['world.lua', 'soil.fp']) save(f, fs.readFileSync(path.join(__dirname, f)));
 let collection = read('main.collection');
@@ -137,7 +138,7 @@ for (const [name, z] of [
       .replace(
         'textures: "/works.png"',
         name === 'soil'
-          ? 'textures: "/blank.png"\ntextures: "/data/terrain/normandy-grass.png"'
+          ? 'textures: "/soil-placeholder.png"\ntextures: "/data/terrain/normandy-grass.png"'
           : 'textures: "/data/terrain/terrain-normandy.png"'
       )
   );
