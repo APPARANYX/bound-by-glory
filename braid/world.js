@@ -226,7 +226,12 @@
       if (opts.shiftTies === true && rt.flags.footEta) rt.flags.shiftTies = true;
       if (opts.etaSources === true && rt.flags.shiftTies) rt.flags.etaSources = true;
       if (opts.reportedPower === true && rt.flags.etaSources) rt.flags.reportedPower = true;
-      if (opts.singleAssault === true && rt.flags.reportedPower) rt.flags.singleAssault = true;
+      // G4b alone failed its outcome gate (#1210). Keep its restriction, but
+      // expose it only as part of the explicit G4b2 decision package.
+      if (opts.singleAssault === true && opts.courseChoice === true && rt.flags.reportedPower) {
+        rt.flags.courseChoice = true;
+        rt.flags.singleAssault = true;
+      }
       /* downedClear:false: the throw check passes over a friend lying wounded
        (he is not counted among the living). On: none within 13 m of the
        burst. */

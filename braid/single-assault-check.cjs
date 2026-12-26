@@ -20,7 +20,7 @@ const flags = {
 };
 const options = { scenario: 'meeting', seed: 4, squads: 5, enemySquads: 5, ...flags };
 function stage({ flag = true, held = false, hidden = false, mission = false, gains = false } = {}) {
-  const b = createBattle(flag === null ? options : { ...options, singleAssault: flag });
+  const b = createBattle(flag === null ? options : { ...options, singleAssault: flag, courseChoice: flag });
   const rt = b.rt,
     h = rt.idOf('us-hq'),
     p = rt.plans[h];
@@ -98,10 +98,12 @@ assert.equal(protectedOrder.mission, 'defendObserve');
 assert.equal(protectedOrder.expiresAt, 70);
 for (const key of Object.keys(flags))
   assert.equal(
-    createBattle({ ...options, singleAssault: true, [key]: false }).rt.flags.singleAssault,
+    createBattle({ ...options, singleAssault: true, courseChoice: true, [key]: false }).rt.flags
+      .singleAssault,
     undefined,
     key
   );
 console.log(
   'G4b support sunset, captured ground, actual directives, protection, hidden swaps, reset and rollback passed'
 );
+require('./course-choice-check.cjs');
