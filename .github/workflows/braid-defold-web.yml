@@ -18,6 +18,7 @@ on:
       - preview/braid-world-mesh
       - preview/braid-breakable-mesh
       - preview/braid-contact-shadows
+      - preview/braid-memory
     paths:
       - braid/**
       - tools/defold/**
@@ -88,15 +89,19 @@ jobs:
           npm ci --no-audit --no-fund
           # One export plays every scenario: the game's battle menu (N) picks the rest.
           node export.cjs --live --scenario meeting --seed 7 --out "$RUNNER_TEMP/braid"
-          if [[ "$GITHUB_REF_NAME" == preview/braid-live-works-1187 || "$GITHUB_REF_NAME" == preview/braid-world-mesh || "$GITHUB_REF_NAME" == preview/braid-breakable-mesh || "$GITHUB_REF_NAME" == preview/braid-contact-shadows ]]; then
+          if [[ "$GITHUB_REF_NAME" == preview/braid-live-works-1187 || "$GITHUB_REF_NAME" == preview/braid-world-mesh || "$GITHUB_REF_NAME" == preview/braid-breakable-mesh || "$GITHUB_REF_NAME" == preview/braid-contact-shadows || "$GITHUB_REF_NAME" == preview/braid-memory ]]; then
             node fieldworks/build.cjs "$RUNNER_TEMP/works" --overlay
             node fieldworks/install.cjs "$RUNNER_TEMP/braid" "$RUNNER_TEMP/works"
           fi
-          if [[ "$GITHUB_REF_NAME" == preview/braid-world-mesh || "$GITHUB_REF_NAME" == preview/braid-breakable-mesh || "$GITHUB_REF_NAME" == preview/braid-contact-shadows ]]; then
+          if [[ "$GITHUB_REF_NAME" == preview/braid-world-mesh || "$GITHUB_REF_NAME" == preview/braid-breakable-mesh || "$GITHUB_REF_NAME" == preview/braid-contact-shadows || "$GITHUB_REF_NAME" == preview/braid-memory ]]; then
             node fieldworks/world.cjs "$RUNNER_TEMP/braid"
           fi
-          if [[ "$GITHUB_REF_NAME" == preview/braid-breakable-mesh || "$GITHUB_REF_NAME" == preview/braid-contact-shadows ]]; then
+          if [[ "$GITHUB_REF_NAME" == preview/braid-breakable-mesh || "$GITHUB_REF_NAME" == preview/braid-contact-shadows || "$GITHUB_REF_NAME" == preview/braid-memory ]]; then
             node fieldworks/breakable.cjs "$RUNNER_TEMP/braid"
+          fi
+          if [[ "$GITHUB_REF_NAME" == preview/braid-memory ]]; then
+            node fieldworks/memory-test.cjs
+            node fieldworks/memory.cjs "$RUNNER_TEMP/braid"
           fi
 
       - name: Build the HTML5 bundles
@@ -119,6 +124,9 @@ jobs:
               --variant "$variant" build bundle -bo "$RUNNER_TEMP/bundle"
             out="$(find "$RUNNER_TEMP/bundle" -mindepth 1 -maxdepth 1 -type d | head -1)"
             test -s "$out/index.html"
+            if [[ "$GITHUB_REF_NAME" == preview/braid-memory ]]; then
+              grep -q 'braidMemory' "$out/index.html"
+            fi
             ls "$out"/*.wasm >/dev/null
             # Apache serves .wasm as a download without this; the engine wants application/wasm.
             printf 'AddType application/wasm .wasm\n' > "$out/.htaccess"
