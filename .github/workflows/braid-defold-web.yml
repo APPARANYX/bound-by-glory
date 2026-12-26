@@ -16,6 +16,7 @@ on:
       - work/braid-defold-wisps
       - preview/braid-render-defaults
       - preview/braid-defold-ktx2
+      - preview/braid-cache
     paths:
       - braid/**
       - tools/defold/**
@@ -96,7 +97,7 @@ jobs:
           node fieldworks/memory-test.cjs
 
       - name: Encode ASTC KTX2
-        if: (github.ref_name == 'preview/braid-defold-ktx2' && steps.id.outputs.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && steps.id.outputs.slug == 'experiment-braid-solid-world')
+        if: (github.ref_name == 'preview/braid-cache' && steps.id.outputs.slug == 'preview-braid-cache') || (github.ref_name == 'preview/braid-defold-ktx2' && steps.id.outputs.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && steps.id.outputs.slug == 'experiment-braid-solid-world')
         working-directory: tools/defold
         run: |
           sudo apt-get update -qq
@@ -104,6 +105,19 @@ jobs:
           /usr/bin/python3 ktx2/check.py lua5.1
           /usr/bin/python3 ktx2/pack.py "$RUNNER_TEMP/braid"
           for file in ktx.lua actors.lua view.script; do luac5.1 -p "$RUNNER_TEMP/braid/$file"; done
+
+      - name: Trim overlay storage and mobile actor preload in the cache preview
+        if: github.ref_name == 'preview/braid-cache' && steps.id.outputs.slug == 'preview-braid-cache'
+        working-directory: tools/defold
+        run: |
+          node cache/check.cjs
+          node cache/install.cjs "$RUNNER_TEMP/braid"
+          lua5.1 cache/check.lua "$RUNNER_TEMP/braid"
+          for file in ktx.lua actors.lua ground.lua view.script; do luac5.1 -p "$RUNNER_TEMP/braid/$file"; done
+          node --check "$RUNNER_TEMP/braid/data/battle.js"
+          node --check "$RUNNER_TEMP/braid/data/page-paint.js"
+          cp ground-tiles-test.cjs "$RUNNER_TEMP/braid/"
+          NODE_PATH="$PWD/node_modules" node "$RUNNER_TEMP/braid/ground-tiles-test.cjs"
 
       - name: Build the HTML5 bundles
         shell: bash
