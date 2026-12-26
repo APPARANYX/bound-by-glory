@@ -15,13 +15,14 @@
   }
 
   // Delivered geography does not require a combat window on this axis.
-  function terrainRows(flags, now, input) {
+  function terrainRows(flags, now, input, witnesses) {
     const { side, axis, direction, mobility, position, approaches } = input;
     if (!Array.isArray(approaches) || approaches.length > 3)
       throw RangeError('expected up to three approaches');
     return approaches.map(({ approach, origin, reports }) => {
       const scope = { side, axis, direction, mobility, approach };
-      const { assessment, reason } = intel.explain(flags, now, scope, reports);
+      const { assessment, reason, evidence } = intel.explain(flags, now, scope, reports);
+      if (witnesses) witnesses.push(evidence);
       // Access from a reported origin is distinct from passage on the approach.
       // Being outside the origin does not establish a blocked route.
       const fresh =
@@ -69,6 +70,38 @@
     };
   }
 
+  // The assessment already resolved scope, closure, conflicts and relay
+  // duplicates. One matching trip suffices to witness the duration. Pick
+  // the earliest receipt, then stable IDs, independent of inbox order.
+  function sourced(estimate, evidence, fixes) {
+    if (!estimate) return null;
+    let trip = null;
+    for (const row of evidence) {
+      if (
+        row.reading !== 'complete' ||
+        row.observedAt !== estimate.observedAt ||
+        row.facts.travelSeconds !== estimate.secondsFromDeparture
+      )
+        continue;
+      if (
+        !trip ||
+        row.receivedAt < trip.receivedAt ||
+        (row.receivedAt === trip.receivedAt &&
+          (row.source < trip.source || (row.source === trip.source && row.observation < trip.observation)))
+      )
+        trip = row;
+    }
+    if (!trip) return null;
+    const { source, observation, observedAt, receivedAt } = trip;
+    const sources = {
+      crossing: { source, observation, observedAt, receivedAt },
+      fixes,
+      oldestAt: Math.min(observedAt, ...fixes.map(f => f.observedAt)),
+      receivedAt: Math.max(receivedAt, ...fixes.map(f => f.receivedAt))
+    };
+    return { ...estimate, sources };
+  }
+
   // A derived view only. Scope by issued origin, never by a route guessed
   // from a centroid. Use the newest delivered squad fix in each origin.
   // inbox is the force view's already age-checked position picture.
@@ -102,14 +135,20 @@
         fix = { side: side, observedAt: r.src, receivedAt: r.t, x: r.x, z: r.z };
         source = key;
       }
-      var rows = terrainRows(flags, now, {
-        side: side,
-        axis: axis,
-        direction: 'inbound',
-        mobility: 'foot',
-        position: fix,
-        approaches: [{ approach: o.id, origin: o, reports: reports }]
-      });
+      const witnesses = flags.etaSources ? [] : null;
+      var rows = terrainRows(
+        flags,
+        now,
+        {
+          side: side,
+          axis: axis,
+          direction: 'inbound',
+          mobility: 'foot',
+          position: fix,
+          approaches: [{ approach: o.id, origin: o, reports: reports }]
+        },
+        witnesses
+      );
       var entry = rows[0];
       entry.positionSource = source;
       if (
@@ -120,7 +159,11 @@
       ) {
         const areas = issued.filter(a => a.radius > 0 && Math.hypot(fix.x - a.x, fix.z - a.z) <= a.radius);
         if (areas.length === 1 && areas[0] === o) {
-          const estimate = forecast(now, side, o.id, axis, entry.assessment, fix.observedAt);
+          let estimate = forecast(now, side, o.id, axis, entry.assessment, fix.observedAt);
+          if (witnesses)
+            estimate = sourced(estimate, witnesses[0], [
+              { source, observedAt: fix.observedAt, receivedAt: fix.receivedAt }
+            ]);
           if (estimate) entry.footEta = estimate;
         }
       }
@@ -133,6 +176,7 @@
     if (flags?.shiftAccess !== true || flags.terrainIntel !== true) return undefined;
     const unknown = reason => ({ access: 'unknown', reason });
     if (!movers.length) return unknown('no movers');
+    const fixes = flags.etaSources ? [] : null;
     let origin = null,
       oldestFix = now;
     for (const key of movers) {
@@ -154,13 +198,15 @@
       if (areas.length !== 1 || areas[0].id === axis) return unknown('no distinct origin');
       if (origin !== null && origin !== areas[0].id) return unknown('mixed origins');
       origin = areas[0].id;
+      if (fixes) fixes.push({ source: key, observedAt: r.src, receivedAt: r.t });
       oldestFix = Math.min(oldestFix, r.src);
     }
     const scope = { side, axis, direction: 'inbound', mobility: 'foot', approach: origin };
-    const { assessment, reason } = intel.explain(flags, now, scope, reports);
+    const { assessment, reason, evidence } = intel.explain(flags, now, scope, reports);
     const result = { ...assessment, reason, origin };
     if (flags.footEta === true) {
-      const estimate = forecast(now, side, origin, axis, assessment, oldestFix);
+      let estimate = forecast(now, side, origin, axis, assessment, oldestFix);
+      if (fixes) estimate = sourced(estimate, evidence, fixes);
       if (estimate) result.footEta = estimate;
     }
     return result;

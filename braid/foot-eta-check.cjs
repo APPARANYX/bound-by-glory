@@ -123,3 +123,81 @@ assert.equal(rt.reports.ground, undefined);
 assert.equal(rt.ledgers, undefined);
 assert.equal(rt.plans.length, 0);
 console.log('G3e foot ETA, source ages, closure, relay, HQ, hidden swaps, reset and prerequisites passed');
+
+// G3g. The forecast needs a witness for the duration and for every
+// contributing location. The clocks can come from different witnesses.
+const stack = { ...flags, shiftTies: true };
+const enabled = { ...stack, etaSources: true };
+const estimate = (reports, patch = {}, f = enabled) => shift(reports, 40, patch, f).footEta;
+const expected = {
+  ...eta,
+  validUntil: 54,
+  sources: {
+    crossing: { source: 'walker', observation: '1', observedAt: 32, receivedAt: 35 },
+    fixes: [
+      { source: 'a', observedAt: 36, receivedAt: 38 },
+      { source: 'b', observedAt: 24, receivedAt: 39 }
+    ],
+    oldestAt: 24,
+    receivedAt: 39
+  }
+};
+const patch = { src: 24, t: 39 };
+const copies = [
+  { ...trip, receivedAt: 40 },
+  { ...trip, observation: '2' },
+  { ...trip, source: 'z' },
+  { ...trip, source: 'a', receivedAt: 37 },
+  { ...trip, source: 'earlier', observedAt: 31, receivedAt: 33 },
+  { ...trip, source: 'enemy', side: 'ge', receivedAt: 33 },
+  { ...trip, source: 'unknown', receivedAt: 41 },
+  trip
+];
+assert.deepEqual(estimate(copies, patch), expected);
+assert.deepEqual(estimate(copies.reverse(), patch), expected);
+assert.deepEqual(estimate([trip], {}, stack), eta);
+assert.deepEqual(estimate([trip], {}, { ...stack, etaSources: false }), eta);
+assert.equal(estimate([trip, closed]), undefined);
+assert.equal(estimate([trip, { ...trip, observation: 'other', travelSeconds: 15 }]), undefined);
+assert.equal(estimate([trip], { src: 9 }), undefined);
+assert.equal(estimate([trip], { x: 40 }), undefined);
+assert.equal(estimate([trip], { transit: 1 }), undefined);
+assert.equal(estimate([trip, closed, renewed]).sources.crossing.observation, '3');
+for (const key of Object.keys(enabled))
+  assert.equal(createBattle({ ...options, ...enabled, [key]: false }).rt.flags.etaSources, undefined, key);
+const live = createBattle({ ...options, ...enabled });
+const battle = live.rt;
+while (live.time < 7) live.step();
+battle.t = 40;
+const hq = battle.idOf('us-hq');
+const sender = battle.children[hq][0];
+for (const o of area) Object.assign(battle.objectives.get(o.id), { x: o.x, z: o.z, r: o.radius });
+battle.deliver({
+  kind: 'sitrep',
+  from: sender,
+  to: hq,
+  data: { x: 0, z: 0, sentAt: 36, transit: 0, ground: [trip] }
+});
+const issued = () => live.tactics.brief(battle, hq).footEtas;
+const projected = {
+  ...eta,
+  sources: {
+    crossing: { ...expected.sources.crossing, receivedAt: 40 },
+    fixes: [{ source: battle.ext[sender], observedAt: 36, receivedAt: 40 }],
+    oldestAt: 32,
+    receivedAt: 40
+  }
+};
+assert.deepEqual(issued(), [projected]);
+battle.f.x[sender] = 999;
+battle.objectives.get('A').owner = 'ge';
+assert.deepEqual(issued(), [projected]);
+issued()[0].sources.crossing.source = 'copy';
+assert.deepEqual(issued(), [projected]);
+battle.objectives.get('B').r = 41;
+assert.deepEqual(issued(), []);
+battle.reset(7);
+assert.equal(battle.reports.ground, undefined);
+assert.equal(battle.ledgers, undefined);
+assert.equal(battle.plans.length, 0);
+console.log('G3g trip and fix provenance, relays, expiry, vetoes, HQ delivery, rollback and reset passed');
