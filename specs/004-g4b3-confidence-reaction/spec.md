@@ -1,11 +1,11 @@
 # G4b3 — reported confidence, defensive rendezvous and local refusal
 
-**Status:** Active under Ivan #905 8104416061 and signed pre-edit Astra plan 8104884962. Retain failed #1211 d906295e and #1210 5e928fbe; accepted #1209 33960fbc. No acceptance here.
+**Status**: Active under Ivan #905 8104416061 and signed pre-edit Astra plan 8104884962. Retain failed #1211 d906295e and #1210 5e928fbe; accepted #1209 33960fbc. No acceptance here.
 
 ### User Story 1 — react to uncertainty without leaving a distressed squad hanging (P1)
 
-**Requirements:** FR-001, FR-002, FR-003, FR-004.  
-**Owners:** existing force intention/allocator/distress course path chooses the general's course; existing squad observe, local route/cover and post own execution/refusal/status. Astra integrator/tester; Ergo review.
+**Requirements**: FR-001, FR-002, FR-003, FR-004.  
+**Owner (layer and capability)**: existing force intention/allocator/distress course path chooses the general's course; existing squad observe, local route/cover and post own execution/refusal/status. Astra integrator/tester; Ergo review.
 
 - **FR-001** One bounded confidence comparison using delivered source-aged own fixes and reported opposition/geometry. Preserve inherited offensive legality, ≥60% concentration, dwell, margin, one assault and unknown/blocked vetoes. No fit, weight or judge changes.
 - **FR-002** Evaluate line helpers for defensive reinforcement/relief at the actual reported distressed area; if direct help is not legal/timely, choose safer rearward rendezvous and an independently eligible helper if one exists. No active main, garrison, reserve or protected duty stripped. No new assault or motor dispatch. A known obstruction, fresh contact danger, or timing failure vetoes the helper; otherwise a conditional defense intent can be attempted without a completed objective crossing. Unknown access is not claimed passable.
