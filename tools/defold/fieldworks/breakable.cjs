@@ -133,19 +133,21 @@ function makeChanges(b) {
       } else if (kind === 6) uv = [1410, 1830, 240, 100];
       else uv = [2, kind === 4 && h <= 1.1 ? 1940 : 1830, Math.min(1400, Math.max(2, (100 * w) / d)), 100];
       const fall =
-        kind === 1
-          ? h < 1
-            ? 0
-            : Math.min(h, 2)
-          : kind === 2
-            ? 1
-            : kind === 3
-              ? 1.35
-              : kind === 4
-                ? f.kind === 'stone'
-                  ? 1.1
-                  : 1.6
-                : 0;
+        useContact && kind === 4
+          ? 0
+          : kind === 1
+            ? h < 1
+              ? 0
+              : Math.min(h, 2)
+            : kind === 2
+              ? 1
+              : kind === 3
+                ? 1.35
+                : kind === 4
+                  ? f.kind === 'stone'
+                    ? 1.1
+                    : 1.6
+                  : 0;
       const cast = BraidClimate.cast;
       delta.push([i + 1, kind, f.x, f.z, w, d, a, ...uv, fall * cast[0], -fall * cast[1]]);
     });
@@ -164,14 +166,19 @@ async function install() {
     const useBreakables=fixedWorld && options.breakableMesh===true;
     const summer=(options.scenery?.season || (options.scenario==='ardennes'?'winter':'summer'))==='summer';
     ${breakableKind}
-    ${makeChanges}`
+    ${makeChanges}
+    ${require('./contact.cjs')(original)}`
   );
   js = swap(
     js,
     'const b = BraidWorld.createBattle(options);',
-    'const b = BraidWorld.createBattle(options); const updateBreakables=makeChanges(b);'
+    'const b = BraidWorld.createBattle(options); const updateBreakables=makeChanges(b), updateContact=makeContact(b);'
   );
-  js = swap(js, 'const data = frame(input);', 'const data = frame(input); updateBreakables(data);');
+  js = swap(
+    js,
+    'const data = frame(input);',
+    'const data = frame(input); updateBreakables(data); updateContact(data);'
+  );
   for (const [anchor, key] of [
     ['if (fixedWorld && staticStamp(f)) continue;', 'f'],
     ['var fs = features[m0];', 'fs'],
@@ -179,10 +186,15 @@ async function install() {
     ['for (const f of b.terrain.features) {', 'f']
   ])
     js = swap(js, anchor, anchor + ' if(breakableKind(' + key + ')) continue;');
+  js = swap(
+    js,
+    'var fs = features[m0];',
+    'var fs = features[m0]; if(useContact && fs.type==="building") continue;'
+  );
   const view = swap(
     read('view.script'),
     '    opts.worldMesh =',
-    '    opts.breakableMesh = s.option("breakableMesh") == "1"\n    opts.worldMesh ='
+    '    opts.contactShadows = s.option("contactShadows") == "1"\n    opts.breakableMesh = s.option("breakableMesh") == "1"\n    opts.worldMesh ='
   );
   write(
     'view.script',
@@ -193,13 +205,15 @@ async function install() {
         '    require("breakables").reset(s.frame, s.ppm)\n    ground.frame(s.frame)'
       ),
       '    ground.frame(f)',
-      '    require("breakables").apply(f.breakables)\n    ground.frame(f)'
+      '    require("breakables").apply(f.breakables,f.contact)\n    ground.frame(f)'
     )
   );
+  write('contact.fp', fs.readFileSync(path.join(__dirname, 'contact.fp')));
   write('breakables.fp', fs.readFileSync(path.join(__dirname, 'breakables.fp')));
   write('breakables.lua', fs.readFileSync(path.join(__dirname, 'breakables.lua')));
   let collection = read('main.collection');
   for (const [id, z] of [
+    ['contact', 0.044],
     ['remnants', 0.048],
     ['caps', 0.252]
   ]) {
@@ -218,13 +232,17 @@ async function install() {
       id + '.mesh',
       read('pits.mesh')
         .replace('pits.buffer', id + '.buffer')
-        .replace('data/terrain/terrain-normandy.png', 'breakables.png')
+        .replace(
+          'textures: "/data/terrain/terrain-normandy.png"',
+          id === 'contact' ? '' : 'textures: "/breakables.png"'
+        )
         .replace('works.material', id + '.material')
     );
     write(
       id + '.material',
       read('works.material')
-        .replace('works.fp', 'breakables.fp')
+        .replace(/^samplers .*$/m, s => (id === 'contact' ? '' : s))
+        .replace('works.fp', id === 'contact' ? 'contact.fp' : 'breakables.fp')
         .replace('"works"', '"' + id + '"')
         .replace('"tile"', id === 'caps' ? '"roof"' : '"tile"')
     );

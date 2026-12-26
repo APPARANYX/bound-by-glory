@@ -17,6 +17,7 @@ on:
       - preview/braid-live-works-1187
       - preview/braid-world-mesh
       - preview/braid-breakable-mesh
+      - preview/braid-contact-shadows
     paths:
       - braid/**
       - tools/defold/**
@@ -87,14 +88,14 @@ jobs:
           npm ci --no-audit --no-fund
           # One export plays every scenario: the game's battle menu (N) picks the rest.
           node export.cjs --live --scenario meeting --seed 7 --out "$RUNNER_TEMP/braid"
-          if [[ "$GITHUB_REF_NAME" == preview/braid-live-works-1187 || "$GITHUB_REF_NAME" == preview/braid-world-mesh || "$GITHUB_REF_NAME" == preview/braid-breakable-mesh ]]; then
+          if [[ "$GITHUB_REF_NAME" == preview/braid-live-works-1187 || "$GITHUB_REF_NAME" == preview/braid-world-mesh || "$GITHUB_REF_NAME" == preview/braid-breakable-mesh || "$GITHUB_REF_NAME" == preview/braid-contact-shadows ]]; then
             node fieldworks/build.cjs "$RUNNER_TEMP/works" --overlay
             node fieldworks/install.cjs "$RUNNER_TEMP/braid" "$RUNNER_TEMP/works"
           fi
-          if [[ "$GITHUB_REF_NAME" == preview/braid-world-mesh || "$GITHUB_REF_NAME" == preview/braid-breakable-mesh ]]; then
+          if [[ "$GITHUB_REF_NAME" == preview/braid-world-mesh || "$GITHUB_REF_NAME" == preview/braid-breakable-mesh || "$GITHUB_REF_NAME" == preview/braid-contact-shadows ]]; then
             node fieldworks/world.cjs "$RUNNER_TEMP/braid"
           fi
-          if [[ "$GITHUB_REF_NAME" == preview/braid-breakable-mesh ]]; then
+          if [[ "$GITHUB_REF_NAME" == preview/braid-breakable-mesh || "$GITHUB_REF_NAME" == preview/braid-contact-shadows ]]; then
             node fieldworks/breakable.cjs "$RUNNER_TEMP/braid"
           fi
 

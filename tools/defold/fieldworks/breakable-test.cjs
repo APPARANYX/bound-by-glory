@@ -35,6 +35,7 @@ module.exports = (original, js) => {
     end
  end`);
   const table = a => JSON.stringify(a).replaceAll('[', '{').replaceAll(']', '}');
+  require('./contact-test.cjs')(js, run, table);
   for (const scenario of ['meeting', 'bocage']) {
     const opts = { scenario, seed: 7, fieldworks: true, worldMesh: true };
     const start = (fn, extra) => fn(JSON.stringify({ ...opts, ...extra }));
