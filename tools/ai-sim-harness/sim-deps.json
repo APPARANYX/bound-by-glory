@@ -3816,6 +3816,7 @@
   "scripts/probes/probe_audio_lab_matrix.cjs",
   "scripts/probes/probe_audio_mix_menu.cjs",
   "scripts/probes/probe_audio_pressure.cjs",
+  "scripts/probes/probe_braid_generals_lab.cjs",
   "scripts/probes/probe_covered_meeting.cjs",
   "scripts/probes/probe_effective_fire.cjs",
   "scripts/probes/probe_first_contact.cjs",
