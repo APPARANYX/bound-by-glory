@@ -41,6 +41,7 @@ function decide(
   ground,
   {
     shiftAccess = true,
+    footEta = false,
     change = {},
     hidden = false,
     overlap = false,
@@ -50,7 +51,7 @@ function decide(
     replan = false
   } = {}
 ) {
-  const { rt } = createBattle({ ...options, shiftAccess });
+  const { rt } = createBattle({ ...options, shiftAccess, footEta });
   const h = rt.idOf('us-hq'),
     P = rt.plans[h];
   assert.equal(P.focus, 'B');
@@ -133,6 +134,24 @@ const a = trip('A', 8),
   c = trip('C', 2);
 decide([], { replan: true });
 const picked = decide([a, c]);
+const estimated = decide([a, c], { footEta: true });
+assert.deepEqual(estimated, decide([c, a], { footEta: true, hidden: true }));
+assert.deepEqual(estimated, decide([a, c], { footEta: true, restart: true }));
+const forecast = estimated.considered.find(e => e.steps[0] === 'C').passage.footEta;
+assert.deepEqual(forecast, {
+  side: 'us',
+  origin: 'B',
+  axis: 'C',
+  direction: 'inbound',
+  mobility: 'foot',
+  issuedAt: 40,
+  observedAt: 35,
+  validUntil: 65,
+  secondsFromDeparture: 20
+});
+for (const e of estimated.considered) if (e.passage) delete e.passage.footEta;
+assert.deepEqual(estimated, picked);
+assert.equal(decide([trip('A', 2), trip('C', 8)], { footEta: true }).focus, 'A');
 assert.equal(picked.focus, 'C');
 assert.ok(picked.orders.some(o => o.data.objectiveId === 'C'));
 assert.deepEqual(picked, decide([c, a], { hidden: true }));
