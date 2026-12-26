@@ -42,6 +42,9 @@ function decide(
   {
     shiftAccess = true,
     footEta = false,
+    shiftTies,
+    healthy = false,
+    flank = 2,
     change = {},
     hidden = false,
     overlap = false,
@@ -51,7 +54,7 @@ function decide(
     replan = false
   } = {}
 ) {
-  const { rt } = createBattle({ ...options, shiftAccess, footEta });
+  const { rt } = createBattle({ ...options, shiftAccess, footEta, shiftTies });
   const h = rt.idOf('us-hq'),
     P = rt.plans[h];
   assert.equal(P.focus, 'B');
@@ -59,8 +62,10 @@ function decide(
   const mover = P.effort[1];
   const outside = rt.children[h].find(j => !P.effort.includes(j) && j !== P.reserve);
   rt.t = 40;
+  // A reinforcement also forces a rebrief while B is still a viable attack.
+  if (healthy) P.lastKid = rt.children[h][0];
   for (const id of ['A', 'C'])
-    Object.assign(rt.objectives.get(id), { priority: low ? 1 : 2, x: id === 'A' ? 175 : 325 });
+    Object.assign(rt.objectives.get(id), { priority: low ? 1 : flank, x: id === 'A' ? 175 : 325 });
   rt.objectives.get('B').priority = low ? 1.35 : 2.5;
   if (overlap) rt.objectives.get('C').r = 82;
   for (const j of rt.children[h])
@@ -79,7 +84,7 @@ function decide(
         size: 8,
         stress: 0,
         transit: 0,
-        culminated: { obj: 'B', t: 35 },
+        culminated: healthy ? null : { obj: 'B', t: 35 },
         ground: j === P.effort[0] ? ground : undefined,
         ...(j === mover ? change : {}),
         ...(extra && j === outside ? { x: 290 } : {})
@@ -132,6 +137,40 @@ function decide(
 }
 const a = trip('A', 8),
   c = trip('C', 2);
+const active = { healthy: true, flank: 2.4, footEta: true, shiftTies: true };
+const healthyChoice = decide([a, c], active);
+assert.equal(healthyChoice.focus, 'C');
+assert.ok(healthyChoice.orders.some(o => o.data.objectiveId === 'C'));
+assert.deepEqual(healthyChoice, decide([c, a], { ...active, hidden: true }));
+assert.deepEqual(healthyChoice, decide([a, c], { ...active, restart: true }));
+assert.equal(decide([trip('A', 2), trip('C', 8)], active).focus, 'A');
+assert.equal(decide([a, c], { ...active, shiftTies: false }).focus, 'A');
+assert.equal(decide([a, c], { ...active, shiftTies: undefined }).focus, 'A');
+assert.equal(decide([a, c], { ...active, flank: 2 }).focus, 'B');
+const boundary = decide([a, c], { ...active, flank: 2 + 4 / 15 });
+assert.deepEqual(boundary.considered.map(p => p.score), [1.65, 1.65, 1.65]);
+assert.equal(boundary.focus, 'B');
+assert.equal(decide([a, c], { ...active, flank: 8 }).focus, 'C');
+assert.equal(decide([trip('A', 2), trip('C', 8)], { ...active, flank: 8 }).focus, 'C');
+for (const other of [
+  { ...c, travelSeconds: 21 },
+  { ...c, reference: null },
+  { ...c, reference: { ...c.reference, x: 210 } },
+  { ...c, kind: 'blocked' },
+  { ...c, mobility: 'truck' }
+])
+  assert.equal(decide([a, other], active).focus, 'A');
+assert.equal(
+  decide([a, c], { ...active, change: { contact: { x: 160, z: 250, conf: 1, observedAt: 38 } } }).focus,
+  'B'
+);
+const enabled = { ...options, shiftAccess: true, footEta: true, shiftTies: true };
+assert.equal(createBattle(enabled).rt.flags.shiftTies, true);
+for (const key of [...Object.keys(flags), 'shiftAccess', 'footEta'])
+  assert.ok(!createBattle({ ...enabled, [key]: false }).rt.flags.shiftTies, key);
+console.log(
+  'G3f active attack safer ties 2/2, directives, vetoes, hidden swaps, prerequisites and reset passed'
+);
 decide([], { replan: true });
 const picked = decide([a, c]);
 const estimated = decide([a, c], { footEta: true });
