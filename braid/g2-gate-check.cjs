@@ -168,6 +168,18 @@ function agg(patch) {
     reportFresh: 195
   };
   a.mobility = Object.assign({}, a.mobility, { orderChanges: 40, squadBattles: 60, squadMinutes: 600 });
+  a.pull = {
+    withdrawals: 4,
+    legs: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(() => ({ team: '0', how: 'spots', cover: 1, end: 1 })),
+    actSamples: 40,
+    offenseSamples: 0,
+    manSamples: 100,
+    shelteredSamples: 60,
+    closeN: 8,
+    closeMetres: 40,
+    aborts: 2,
+    abortMoves: [0, 3]
+  };
   a.g2 = {
     missions: 8,
     defendObserve: 4,
@@ -960,13 +972,15 @@ test('pooling (Sol 8071390256): which rows are judged in each cell and which in 
       'g2.closing',
       'g2.episodes',
       'g2.harm',
+      'g2.legs',
       'g2.lost90',
+      'g2.noClose',
       'g2.noRoute',
       'g2.reporting',
       'g2.routeOut',
       'g2.shelter'
     ],
-    'rows 11-14, 16, 17 are pooled'
+    'rows 11-14, 16, 17 and the withdrawal bounds are pooled'
   );
   var cellIds = ids(cr);
   [
@@ -975,6 +989,8 @@ test('pooling (Sol 8071390256): which rows are judged in each cell and which in 
     'g2.routeOutCap',
     'g2.pullBack',
     'g2.inPlace',
+    'g2.noOffense',
+    'g2.abortHold',
     'g2.consolidation',
     'g2.still',
     'g2.exits'
@@ -984,9 +1000,17 @@ test('pooling (Sol 8071390256): which rows are judged in each cell and which in 
     cr.every(
       r =>
         r.row <= 10 ||
-        ['g2.assault', 'g2.writes', 'g2.routeOutCap', 'g2.pullBack', 'g2.inPlace'].indexOf(r.id) >= 0
+        [
+          'g2.assault',
+          'g2.writes',
+          'g2.routeOutCap',
+          'g2.pullBack',
+          'g2.inPlace',
+          'g2.noOffense',
+          'g2.abortHold'
+        ].indexOf(r.id) >= 0
     ),
-    'rows 1-10, 15 and 18 stay per cell'
+    'rows 1-10, 15 and 18 and the withdrawal invariants stay per cell'
   );
   assert.equal(
     JSON.stringify(
@@ -1213,6 +1237,18 @@ test('row 16: route-out overrun destruction no worse than G1-only (pool) and <= 
     'PENDING',
     'no route-out overrun episode'
   );
+  // the comparison needs a G1-only comparator (Ergo, #1156): with none, 0 destroyed against 0 is no pass
+  var noCmp = GATE2.g2Pool(
+    [{ distress: { episodes: 8, by: {}, qual: { kinds: {} } } }],
+    [
+      { distress: { episodes: 8, by: { 'overrun, route out': { n: 0, destroyed: 0 } }, qual: { kinds: {} } } }
+    ],
+    [
+      { distress: { episodes: 8, by: { 'overrun, route out': { n: 1, destroyed: 0 } }, qual: { kinds: {} } } }
+    ],
+    { params: PARAMS2 }
+  );
+  assert.equal(status(noCmp, 'g2.routeOut'), 'PENDING', 'G1-only has no route-out episode to compare');
   var nr = n =>
     status(
       cand(c => (c.distress.by['overrun, no route'].destroyed = n)),
@@ -1413,13 +1449,14 @@ function trace(spec) {
         f: [0, 1].map(side => ({
           side: side,
           reps: side === 0 && spec.reps ? spec.reps(t) : {},
-          act: {},
+          act: side === 0 && spec.act ? spec.act(t) : {},
           safe: spec.safe || [-200, 0],
           axes: null,
           consol: side === 0 && spec.consol ? spec.consol(t) : null
         })),
         truth: {},
-        posture: spec.posture ? spec.posture(t) : {}
+        posture: spec.posture ? spec.posture(t) : {},
+        teams: spec.teams ? spec.teams(t) : {}
       }
     });
   return {
@@ -1433,6 +1470,7 @@ function trace(spec) {
     roster: roster,
     samples: samples,
     events: spec.events || [],
+    squadEvents: spec.squadEvents || [],
     termKeys: [],
     rates: {},
     end: {
@@ -1443,7 +1481,16 @@ function trace(spec) {
     }
   };
 }
-var ev = (t, why, ages) => ({ t: t, side: 0, action: 'distress', why: why, ages: ages || { 'us-s0': 3 } });
+// ages: each squad's report age at the trace by delivery; srcAges: by source time (when it was sent), the age row 15 reads.
+// By default a fixture's report was sent when it was delivered.
+var ev = (t, why, ages, srcAges) => ({
+  t: t,
+  side: 0,
+  action: 'distress',
+  why: why,
+  ages: ages || { 'us-s0': 3 },
+  srcAges: srcAges || ages || { 'us-s0': 3 }
+});
 test('the traced missions are read by name, kind and expiry, and nothing else counts', function () {
   var tr = trace({
     T: 100,
@@ -1494,7 +1541,8 @@ test('row 12 measure: an assault order issued to a protected squad inside its wi
       })
     ).assaultIssued;
   assert.equal(run(80, 'us-s0'), 1, 'ordered to assault at 80 s, inside 50 to 110 s');
-  assert.equal(run(110, 'us-s0'), 1, 'at the last sample of the window');
+  assert.equal(run(105, 'us-s0'), 1, 'at the last sample before the expiry');
+  assert.equal(run(110, 'us-s0'), 0, 'at 110 s, the expiry instant, the protection has ended');
   assert.equal(run(115, 'us-s0'), 0, 'after it');
   assert.equal(
     run(45, 'us-s0'),
@@ -1523,6 +1571,409 @@ function pinned(o) {
     events: o.events
   });
 }
+test('row 12 procedure (Sol 8073001308): the bounds of an active withdrawal, in the pool; no attack action and a held abort, in each cell', function () {
+  var leg = (team, how, cover, end) => ({ team: team, how: how, cover: cover, end: end });
+  var ok = () => leg('0', 'spots', 1, 1);
+  var legs = (n, more) =>
+    status(
+      rows(
+        B(),
+        G1(),
+        C(
+          c =>
+            (c.pull.legs = Array(n)
+              .fill(ok())
+              .concat(more || []))
+        )
+      ),
+      'g2.legs'
+    );
+  assert.equal(legs(10), 'PASS');
+  assert.equal(legs(9, [leg('0', 'timeup', 1, 1)]), 'PASS', '9 of 10 is 90%');
+  assert.equal(legs(8, [leg('0', 'timeup', 1, 1), leg('1', 'timeup', 1, 1)]), 'FAIL', '8 of 10');
+  assert.equal(
+    legs(9, [leg('0', 'spots', 0.6, 0.6)]),
+    'PASS',
+    'exactly 60% of the covering team and at the end'
+  );
+  assert.equal(
+    legs(9, [leg('0', 'spots', 0.59, 1)]),
+    'PASS',
+    'one bound under 60% on the covering team is the one in ten'
+  );
+  assert.equal(
+    legs(8, [leg('0', 'spots', 0.59, 1), leg('0', 'spots', 1, 0.59)]),
+    'FAIL',
+    'two: the covering team under 60%, and the moving team not at cover when it ended'
+  );
+  assert.equal(legs(9, [leg('all', 'spots', null, 0.6)]), 'PASS', 'one team left: no covering team to judge');
+  assert.equal(
+    legs(8, [leg('all', 'spots', null, 0.5), leg('all', 'timeup', null, 1)]),
+    'FAIL',
+    'one team left: still at cover or not'
+  );
+  // not judged: a team lost, a bound cut off by the next one or the arrival, no sample of the covering team, none after the end
+  var unjudged = [
+    leg('0', 'lost', 0, 0),
+    leg('1', 'open', 0, 0),
+    leg('0', 'spots', null, 1),
+    leg('0', 'spots', 1, null)
+  ];
+  assert.equal(legs(8, unjudged), 'PASS', 'eight judged bounds, all comply: the four others do not count');
+  assert.equal(legs(7, unjudged), 'PENDING', 'seven judged bounds are too few');
+  assert.equal(
+    legs(7, [leg('0', 'timeup', 0, 0)]),
+    'FAIL',
+    'a time-up bound is judged with no samples at all'
+  );
+  assert.match(
+    detail(
+      rows(
+        B(),
+        G1(),
+        C(c => (c.pull.legs = Array(10).fill(ok())))
+      ),
+      'g2.legs'
+    ),
+    /10 of 10 = 1\.000 \(0 ended time up\)/
+  );
+  assert.equal(
+    status(
+      rows(
+        B(),
+        G1(),
+        C(c => delete c.pull)
+      ),
+      'g2.legs'
+    ),
+    'PENDING',
+    'not measured'
+  );
+  // pooled on the raw bounds of both cells
+  var cellLegs = (n, bad) =>
+    C(
+      c =>
+        (c.pull.legs = Array(n)
+          .fill(ok())
+          .concat(Array(bad).fill(leg('0', 'timeup', 1, 1))))
+    );
+  assert.equal(status(rows(B(), G1(), cellLegs(5, 0)), 'g2.legs'), 'PENDING', 'five bounds alone');
+  assert.equal(status(pool([B(), B()], [G1(), G1()], [cellLegs(5, 0), cellLegs(5, 0)]), 'g2.legs'), 'PASS');
+  assert.equal(
+    status(pool([B(), B()], [G1(), G1()], [cellLegs(9, 1), cellLegs(8, 2)]), 'g2.legs'),
+    'FAIL',
+    '17 of 20'
+  );
+  assert.equal(
+    status(pool([B(), B()], [G1(), G1()], [cellLegs(10, 0), cellLegs(8, 2)]), 'g2.legs'),
+    'PASS',
+    '18 of 20'
+  );
+  // the distance to the contact does not close
+  var close = (n, m) =>
+    status(
+      rows(
+        B(),
+        G1(),
+        C(c => ((c.pull.closeN = n), (c.pull.closeMetres = m)))
+      ),
+      'g2.noClose'
+    );
+  assert.equal(close(8, 0), 'PASS', 'no change');
+  assert.equal(close(8, -0.1), 'FAIL', 'it closed');
+  assert.equal(close(7, 50), 'PENDING', 'seven withdrawals with a contact');
+  assert.equal(
+    status(
+      pool(
+        [B(), B()],
+        [G1(), G1()],
+        [
+          C(c => ((c.pull.closeN = 4), (c.pull.closeMetres = -10))),
+          C(c => ((c.pull.closeN = 4), (c.pull.closeMetres = 30)))
+        ]
+      ),
+      'g2.noClose'
+    ),
+    'PASS',
+    'summed: 20 m over 8'
+  );
+  // each cell: no attack action
+  var off = (n, a) =>
+    status(
+      cell(
+        B(),
+        G1(),
+        C(c => ((c.pull.offenseSamples = n), a != null && (c.pull.actSamples = a)))
+      ),
+      'g2.noOffense'
+    );
+  assert.equal(off(0), 'PASS');
+  assert.equal(off(1), 'FAIL', 'one squad sample of an attack action');
+  assert.equal(off(0, 0), 'PENDING', 'no withdrawal sampled');
+  assert.equal(
+    status(
+      cell(
+        B(),
+        G1(),
+        C(c => delete c.pull)
+      ),
+      'g2.noOffense'
+    ),
+    'PENDING'
+  );
+  // each cell: an abort to observe holds where it is
+  var hold = (moves, n) =>
+    status(
+      cell(
+        B(),
+        G1(),
+        C(c => ((c.pull.abortMoves = moves), (c.pull.aborts = n == null ? moves.length : n)))
+      ),
+      'g2.abortHold'
+    );
+  assert.equal(hold([0, 15]), 'PASS', 'exactly 15 m');
+  assert.equal(hold([0, 15.1]), 'FAIL', 'it crossed');
+  assert.equal(hold([], 0), 'PENDING', 'no abort to observe');
+  assert.equal(hold([], 2), 'PENDING', 'aborts with no measured move');
+  assert.match(
+    detail(
+      cell(
+        B(),
+        G1(),
+        C(c => ((c.pull.abortMoves = [3, 40]), (c.pull.aborts = 2)))
+      ),
+      'g2.abortHold'
+    ),
+    /1 of 2 aborts moved more \(the most: 40 m\)/
+  );
+  // the pool never rescues a cell
+  var bad = C(c => (c.pull.offenseSamples = 3));
+  assert.equal(pool([B(), B()], [G1(), G1()], [bad, C()]).filter(r => r.id === 'g2.noOffense').length, 0);
+});
+var sev = (t, why, o) => Object.assign({ t: t, side: 0, sq: 'us-s0', why: why }, o);
+var GO0 = 'bound-back: team-0 to cover at 10,20 (25 m back)',
+  GO1 = 'bound-back: team-1 to cover at 10,20 (25 m back)';
+var DONE0 = 'bound-done: team-0 at its spots after 10 s',
+  DONE1 = 'bound-done: team-1 at its spots after 10 s';
+var ARRIVE = 'bound-done: team-1 in the area';
+test("row 12 measure: an active withdrawal runs from the pull-back to the squad's arrival, and only if the squad bounded", function () {
+  var run = (squadEvents, events) =>
+    P.withdrawals(
+      trace({
+        T: 120,
+        orders: () => [],
+        events: events || [ev(40, 'pullBackObserve us-s0: pinned, to A, until 60 s')],
+        squadEvents: squadEvents
+      })
+    );
+  var w = run([sev(42, GO0), sev(52, DONE0), sev(55, GO1), sev(65, DONE1), sev(70, ARRIVE)]);
+  assert.equal(w.length, 1);
+  assert.deepEqual(
+    [w[0].t0, w[0].t1, w[0].end],
+    [40, 70, 100],
+    'from the mission to the arrival; the mission ends at 100 s'
+  );
+  assert.deepEqual(
+    w[0].legs.map(l => [l.team, l.t0, l.t1, l.how]),
+    [
+      ['0', 42, 52, 'spots'],
+      ['1', 55, 65, 'spots']
+    ]
+  );
+  assert.equal(run([sev(42, GO0), sev(52, DONE0)])[0].t1, 100, 'no arrival: to the expiry');
+  assert.equal(run([sev(70, ARRIVE)]).length, 0, 'no bound traced: all static');
+  assert.equal(
+    run([sev(42, GO0, { sq: 'us-s1' }), sev(43, GO0, { side: 1 }), sev(30, GO0), sev(101, GO0)]).length,
+    0,
+    'another squad, another side, before the mission and after its expiry'
+  );
+  assert.equal(
+    run([sev(42, 'continue'), sev(43, 'defend-observe')]).length,
+    0,
+    'other observe traces are not bounds'
+  );
+  assert.equal(
+    run([sev(42, GO0), sev(70, ARRIVE), sev(75, GO1), sev(85, DONE1)])[0].legs.length,
+    1,
+    'nothing after the arrival'
+  );
+  var how = done => run([sev(42, GO0), sev(52, done)])[0].legs[0].how;
+  assert.equal(how('bound-done: team-0 time up after 22 s'), 'timeup');
+  assert.equal(how('bound-done: team-0 a team lost after 5 s'), 'lost');
+  assert.equal(how(DONE0), 'spots');
+  assert.deepEqual(
+    run([sev(42, GO0), sev(50, GO1), sev(60, DONE1)])[0].legs.map(l => [l.team, l.t0, l.t1, l.how]),
+    [
+      ['0', 42, 50, 'open'],
+      ['1', 50, 60, 'spots']
+    ],
+    'a bound the next one cut off'
+  );
+  assert.deepEqual(run([sev(42, GO0), sev(48, 'abort-to-observe: no covered next bound')])[0].aborts, [48]);
+  assert.equal(
+    run([sev(42, GO0)], [ev(40, 'defendObserve us-s0: pinned, until 60 s')]).length,
+    0,
+    'only a pull-back has a withdrawal'
+  );
+});
+test('row 12 measure: each bound on its covering team and its moving team at its end; the squad actions, the contact and the abort', function () {
+  var build = o => {
+    o = Object.assign({ act: 'observe', toX: 50, squadEvents: null, restless: false }, o);
+    return trace({
+      T: 120,
+      orders: () => [],
+      events: [ev(40, 'pullBackObserve us-s0: pinned, to A, until 60 s')],
+      squadEvents: o.squadEvents || [
+        sev(42, GO0),
+        sev(52, DONE0),
+        sev(55, GO1),
+        sev(65, DONE1),
+        sev(70, ARRIVE)
+      ],
+      act: t => ({ 'us-s0': t === 60 ? o.act : 'observe' }),
+      reps: () => ({ 'us-s0': [3, 0.9, 0.5, 100, 0, [180, 0, 0.7], 'B', null, 'advance'] }),
+      men: t => Object.fromEntries([0, 1, 2, 3].map(k => ['us-s0-' + k, [t < 70 ? 100 : o.toX, 0, 2, 1]])),
+      // 4 men: 2 sheltered from 45 s to 65 s, 4 before and after
+      posture: t => ({ 'us-s0': [4, 0, t >= 45 && t <= 65 ? 2 : 4, 100] }),
+      // [men up, moving, stopped and sheltered] of team 0 and team 1:
+      // team 0 moves 42-52 s: at 55 s both men are still moving, at 60 s they are stopped and sheltered
+      // team 1 covers it: stopped and sheltered at 45 s (2), one man moving at 50 s (1)
+      // team 1 moves 55-65 s; team 0 covers it: 2 stopped and sheltered at 60 s, 1 at 65 s
+      teams: t => ({
+        'us-s0': o.restless
+          ? [
+              [2, 2, 0],
+              [2, 2, 0]
+            ]
+          : [t === 55 ? [2, 2, 0] : t === 65 ? [2, 0, 1] : [2, 0, 2], t === 50 ? [2, 1, 1] : [2, 0, 2]]
+      })
+    });
+  };
+  var p = P.pullback(build());
+  assert.equal(p.withdrawals, 1);
+  assert.equal(p.legs.length, 2);
+  // bound 1: team 1 covers over the samples after 42 s up to 52 s (45, 50): 2 + 1 of 4 men
+  assert.deepEqual([p.legs[0].team, p.legs[0].how, p.legs[0].cover], ['0', 'spots', 0.75]);
+  // its end: team 0 in the 10 s after 52 s (55: 0 of 2, 60: 2 of 2): the best is all of them
+  assert.equal(p.legs[0].end, 1);
+  // bound 2: team 0 covers over the samples after 55 s up to 65 s (60, 65): 2 + 1 of 4 men; team 1 at its end (65, 70, 75): all
+  assert.equal(p.legs[1].cover, 0.75);
+  assert.equal(p.legs[1].end, 1);
+  // men who keep moving: the covering team is not stopped and sheltered, and the moving team is not at cover when its bound ends
+  var restless = P.pullback(build({ restless: true }));
+  assert.deepEqual([restless.legs[0].cover, restless.legs[0].end], [0, 0]);
+  assert.equal(p.actSamples, 7, 'the squad samples from the mission (40 s) to the arrival (70 s)');
+  assert.equal(p.offenseSamples, 0);
+  ['advance', 'bound', 'clear', 'investigate'].forEach(a =>
+    assert.equal(P.pullback(build({ act: a })).offenseSamples, 1, a)
+  );
+  ['withdraw', 'observe', 'defend', 'hold'].forEach(a =>
+    assert.equal(P.pullback(build({ act: a })).offenseSamples, 0, a + ' is not an attack')
+  );
+  assert.equal(p.manSamples, 28, '7 samples of 4 men');
+  assert.equal(p.shelteredSamples, 18, '4 at 40 s and 70 s, 2 at the five samples between');
+  // the squad's centre is at x 100 until 70 s, the contact at 180: 80 m; at the arrival it is at 50 (130 m) or at 150 (30 m)
+  assert.deepEqual([p.closeN, p.closeMetres], [1, 50]);
+  assert.equal(P.pullback(build({ toX: 150 })).closeMetres, -50, 'it went toward its contact');
+  // an abort to observe: how far the squad's centre moves to the arrival (70 s), or the next bound
+  var ab = at =>
+    P.pullback(
+      build({
+        squadEvents: [
+          sev(42, GO0),
+          sev(52, DONE0),
+          sev(at, 'abort-to-observe: no covered next bound'),
+          sev(70, ARRIVE)
+        ]
+      })
+    );
+  assert.deepEqual(
+    [ab(60).aborts, ab(60).abortMoves],
+    [1, [50]],
+    'from 100 to 50 between its abort at 60 s and the arrival'
+  );
+  assert.deepEqual(ab(70).abortMoves, [0], 'an abort at the arrival moves nowhere');
+  assert.deepEqual(
+    P.pullback(
+      build({
+        squadEvents: [
+          sev(42, GO0),
+          sev(52, DONE0),
+          sev(55, 'abort-to-observe: no covered next bound'),
+          sev(60, GO1),
+          sev(65, DONE1),
+          sev(70, ARRIVE)
+        ]
+      })
+    ).abortMoves,
+    [0],
+    'it holds until the next bound at 60 s'
+  );
+  var none = P.pullback(trace({ T: 120, orders: () => [], events: [] }));
+  assert.deepEqual([none.withdrawals, none.legs.length, none.aborts], [0, 0, 0]);
+});
+test("the observer keeps a squad's observe traces apart from the force's, with its time, side and name", function () {
+  var rt = {
+    trace: function () {},
+    i: { kind: [1, 2, 1], side: [0, 0, 1] },
+    ext: ['us-s0', 'us-hq', 'ge-s1'],
+    t: 12.34,
+    reports: {}
+  };
+  var tr = {};
+  P.observer('x').prepare({ rt: rt }, tr);
+  rt.trace(0, 'observe', GO0);
+  rt.trace(0, 'bound', 'token-passes');
+  rt.trace(1, 'observe', 'a force trace');
+  rt.trace(2, 'observe', 'abort-to-observe: no covered next bound');
+  assert.deepEqual(tr.squadEvents, [
+    { t: 12.3, side: 0, sq: 'us-s0', why: GO0 },
+    { t: 12.3, side: 1, sq: 'ge-s1', why: 'abort-to-observe: no covered next bound' }
+  ]);
+  assert.deepEqual(
+    tr.events.map(e => e.why),
+    ['a force trace'],
+    "the force's own trace stays in events, the squads' do not"
+  );
+});
+test('row 12 split: the static posture comparison leaves out the active withdrawal and keeps the squad observing before and after it', function () {
+  var run = squadEvents =>
+    P.posture(
+      trace({
+        T: 200,
+        orders: () => [['us-s0', 'supporting', 'B', 'assault']],
+        reps: () => ({ 'us-s0': [3, 0.9, 0.5, 100, 0, [180, 0, 0.7], 'B', null, 'advance'] }),
+        men: () => Object.fromEntries([0, 1, 2, 3].map(k => ['us-s0-' + k, [100, 0, 2, 1]])),
+        posture: () => ({ 'us-s0': [4, 1, 2, 100] }),
+        events: [ev(40, 'pullBackObserve us-s0: pinned, to A, until 100 s')],
+        squadEvents: squadEvents || []
+      })
+    );
+  var all = run();
+  assert.ok(all.episodes >= 1, 'the control: the census sees a distress episode');
+  var cut = run([sev(42, GO0), sev(52, DONE0), sev(70, ARRIVE)]);
+  assert.equal(cut.episodes, all.episodes, 'the episode still counts');
+  assert.ok(cut.manSamples < all.manSamples, 'the samples of the withdrawal (40 s to 70 s) are not counted');
+  // 7 samples of 4 men are out; the attack and shelter counts fall with them in the same proportion
+  assert.equal(all.manSamples - cut.manSamples, 28);
+  assert.equal(all.attackSamples - cut.attackSamples, 7);
+  assert.equal(all.shelteredSamples - cut.shelteredSamples, 14);
+  assert.equal(
+    cut.reportSamples,
+    all.reportSamples,
+    'the sitreps of the squad are judged for the whole episode'
+  );
+  assert.equal(
+    run([sev(70, ARRIVE)]).manSamples,
+    all.manSamples,
+    'a mission with no bound traced is all static'
+  );
+  assert.equal(
+    run([sev(42, GO0, { sq: 'us-s1' }), sev(52, DONE0, { sq: 'us-s1' })]).manSamples,
+    all.manSamples,
+    "another squad's withdrawal leaves this one in"
+  );
+});
 test('row 15 measure (Sol 8072919089): each pull-back is judged at its own decision time, on the report age and the route-out test, whatever the census labelled around it', function () {
   // a squad in no distress (its orders are a hold, not an assault): no census episode ever surrounds it
   var calm = (reps, o) =>
@@ -1580,6 +2031,35 @@ test('row 15 measure (Sol 8072919089): each pull-back is judged at its own decis
       .pullBackIllegal.stale,
     1,
     'a decision that names no report age is not assumed fresh'
+  );
+  // the age runs from the report's source time, when the squad sent it, not from its delivery (#1156; Sonnet 8081550875)
+  var split = (age, srcAge) =>
+    P.g2(
+      calm(steady, {
+        events: [
+          ev(42, 'pullBackObserve us-s0: pinned, to A, until 60 s', { 'us-s0': age }, { 'us-s0': srcAge })
+        ]
+      })
+    );
+  assert.equal(split(3, 15).pullBackLegal, 1, 'delivered 3 s before the decision, sent 15 s before it: fresh');
+  assert.equal(split(3, 16).pullBackIllegal.stale, 1, 'delivered 3 s before, sent 16 s before: stale');
+  assert.equal(split(3, 20).pullBackIllegal.stale, 1, 'delivered 3 s before, sent 20 s before: stale');
+  assert.equal(
+    P.g2(
+      calm(steady, {
+        events: [
+          {
+            t: 42,
+            side: 0,
+            action: 'distress',
+            why: 'pullBackObserve us-s0: pinned, to A, until 60 s',
+            ages: { 'us-s0': 3 }
+          }
+        ]
+      })
+    ).pullBackIllegal.stale,
+    1,
+    'a decision with a delivery age but no source age is not assumed fresh'
   );
   // nothing to measure on: no report of the squad, no contact in it
   assert.equal(P.g2(calm(() => ({}))).pullBackIllegal.unmeasured, 1, 'no report of the squad at that sample');
@@ -1675,9 +2155,14 @@ test('row 18 measure (Sol 8072919089): the defend order is the protected mission
   assert.equal(run(one('holding', null, 'advance')).inPlaceIllegal.reassignedEarly, 1, 'another posture');
   assert.equal(run(one('holding', null, 'assault'), { at: 115 }).inPlaceLegal, 1, 'after the expiry');
   assert.equal(
+    run(one('holding', null, 'assault'), { at: 105 }).inPlaceIllegal.reassignedEarly,
+    1,
+    'at 105 s, the last sample before the expiry, it is still protected'
+  );
+  assert.equal(
     run(one('holding', null, 'assault'), { at: 110 }).inPlaceLegal,
-    0,
-    'at 110 s it is still inside the window'
+    1,
+    'at 110 s, the expiry instant, the protection has ended (the runtime protects while t < expiry)'
   );
   assert.equal(
     run(one('holding', null, 'assault'), { at: 111 }).inPlaceLegal,
@@ -1756,6 +2241,57 @@ test('row 18 measure (Sol 8072919089): the defend order is the protected mission
     })
   );
   assert.equal(already.inPlaceIllegal.noAssault, 1, 'already defending before the decision');
+  // the protected order is read from the decision's own tick on (Sonnet 8081550875): replaced on the 50 s tick, an order given at the
+  // 55 s sample is judged against the replacement, never adopted as the protected order
+  var tick = change =>
+    P.g2(
+      trace({
+        T: 200,
+        orders: t =>
+          t < 50
+            ? [['us-s0', 'supporting', 'B', 'assault']]
+            : t < 55 || !change
+              ? [['us-s0', 'holding', null, 'defend']]
+              : [change],
+        events: [ev(50, 'defendInPlace us-s0: pinned, until 60 s')]
+      })
+    );
+  assert.equal(tick(null).inPlaceLegal, 1, 'replaced on the decision tick and held: legal');
+  assert.equal(tick(one('holding', null, 'defend')).inPlaceLegal, 1, 'an identical refresh at the next sample');
+  assert.equal(
+    tick(one('holding', 'B', 'defend')).inPlaceIllegal.reassignedEarly,
+    1,
+    'an objective named at the next sample'
+  );
+  var tickAssault = tick(one('holding', null, 'assault'));
+  assert.equal(tickAssault.inPlaceIllegal.reassignedEarly, 1, 'an assault at the next sample');
+  assert.equal(tickAssault.inPlaceIllegal.notReplaced, 0, 'replaced on the tick, so not "not replaced"');
+  assert.equal(
+    tick(one('supporting', null, 'defend')).inPlaceIllegal.reassignedEarly,
+    1,
+    'another role at the next sample'
+  );
+  assert.equal(
+    tick(one('holding', null, 'advance')).inPlaceIllegal.reassignedEarly,
+    1,
+    'another posture at the next sample'
+  );
+  // decided on a sample tick, so the expiry falls on one too (calibration, countryside-1 ge-s1 at 250 s): the sample on the expiry
+  // tick is recorded after the protection ends and shows the order that follows the mission, which is not a reassignment
+  var expiryTick = P.g2(
+    trace({
+      T: 200,
+      orders: t => [
+        t < 50
+          ? ['us-s0', 'supporting', 'B', 'assault']
+          : t < 110
+            ? ['us-s0', 'defend in place', null, 'defend']
+            : ['us-s0', 'supporting', null, null]
+      ],
+      events: [ev(50, 'defendInPlace us-s0: pinned, until 60 s')]
+    })
+  );
+  assert.equal(expiryTick.inPlaceLegal, 1, 'the order after the mission, on the expiry tick');
 });
 test('rows 8-10 measure: consolidation seconds, still consolidating at the end, and what each exit rests on', function () {
   var run = o => {
@@ -1781,7 +2317,7 @@ test('rows 8-10 measure: consolidation seconds, still consolidating at the end, 
           'us-s0':
             t < o.from + 5
               ? rep(3, 0.9, { x: 100, status: 'defend', src: t - 3 })
-              : rep(o.age, o.strength, { x: 100 + o.move, status: o.status, src: t - o.age })
+              : rep(o.age, o.strength, { x: 100 + o.move, status: o.status, src: t - o.age - (o.lag || 0) })
         }),
         events: o.why
           ? [{ t: o.evT != null ? o.evT : o.to - 3, side: 0, action: 'plan', why: o.why, ages: {} }]
@@ -1807,6 +2343,21 @@ test('rows 8-10 measure: consolidation seconds, still consolidating at the end, 
     'names a squad that has no report'
   );
   assert.equal(run({ why: null }).clockOnly, 1, 'no trace at all');
+  // the exit's own trace names the squads (Ergo, #1156): another force trace in the window, naming a squad, is not the exit's
+  // evidence, and nor is the exit trace of another objective
+  assert.equal(
+    run({ why: 'defendObserve us-s0: pinned, until 60 s' }).clockOnly,
+    1,
+    'a mission trace naming the squad is not the consolidation exit trace'
+  );
+  assert.equal(
+    run({ why: 'consolidation at B ends: us-s0 report 2 s old shows moved 20 m' }).clockOnly,
+    1,
+    'another objective'
+  );
+  // the report's age runs from its source time, not its delivery: delivered 3 s ago, sent 15 s and 16 s before the exit
+  assert.equal(run({ lag: 12 }).evidenced, 1, 'sent 15 s before');
+  assert.equal(run({ lag: 13 }).clockOnly, 1, 'delivered fresh but sent 16 s before');
   // the trace window: from 10 s before the last consolidating sample (195 s) to 5 s after the exit (200 s)
   assert.equal(run({ evT: 185 }).evidenced, 1, 'a trace 10 s before the last consolidating sample names it');
   assert.equal(run({ evT: 184 }).clockOnly, 1, 'a trace 11 s before is too early');
@@ -2241,6 +2792,8 @@ test('end to end on a two-block, one-battle-a-block test set with the six arms: 
       'abcdef1',
       '--jobs',
       '8',
+      '--traces',
+      path.join(tmp, 'traces'),
       '--json',
       out
     ].concat(arms),
@@ -2251,6 +2804,32 @@ test('end to end on a two-block, one-battle-a-block test set with the six arms: 
   assert.equal(doc.g2Gate, G.gateHash(path.join(DIR, 'g2-gate.json')));
   assert.equal(doc.frozen.head, 'abcdef1');
   assert.deepEqual(Object.keys(doc.arms).sort(), ARMS6.slice().sort());
+  // the observer keeps the squads' own observe traces and each squad's teams, for the withdrawal rows
+  var tr = JSON.parse(fs.readFileSync(path.join(tmp, 'traces', 'cand-village-7-3v3-off-s97.json')));
+  assert.ok(Array.isArray(tr.squadEvents), 'the squads observe traces are kept apart from the force traces');
+  assert.ok(
+    tr.squadEvents.every(
+      e =>
+        typeof e.t === 'number' &&
+        (e.side === 0 || e.side === 1) &&
+        /^(us|ge)-/.test(e.sq) &&
+        typeof e.why === 'string'
+    ),
+    'each with its time, side, squad and text'
+  );
+  assert.ok(
+    tr.samples.some(
+      smp =>
+        smp.px.teams &&
+        Object.keys(smp.px.teams).some(q => smp.px.teams[q].length === 2 && smp.px.teams[q][0].length === 3)
+    ),
+    'each sample has the squads teams: men up, moving, stopped and sheltered'
+  );
+  assert.equal(
+    typeof doc.arms.cand.respawn.off.aggregate.pull.withdrawals,
+    'number',
+    'the aggregate has the withdrawal measure'
+  );
   assert.deepEqual(doc.seedOffsets, [97, 96]);
   assert.deepEqual(
     Object.keys(doc.arms.cand.respawn.off.cases).sort(),
