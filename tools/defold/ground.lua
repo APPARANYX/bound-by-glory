@@ -21,7 +21,7 @@ local Z = {oground = 0.01, ground = 0.03, oover = 0.045, over = 0.05, otops = 0.
 -- both): the 'tops' layer and the roofs.
 local TOP = {tops = true, otops = true}
 local LAYERS = {"ground", "over", "tops"}
-local detail_layers, surface
+local detail_layers, surface, mesh_over
 local ROOF_Z, ROOF_INFLIGHT, ROOF_PX = 0.3, 2, 1024
 
 local root, factory_url, top_url, mobile
@@ -108,6 +108,7 @@ end
 function M.init(view_root, tile_factory, top_factory, is_mobile)
     root, factory_url, top_url, mobile = view_root, tile_factory, top_factory, is_mobile
     local st = require("state")
+    mesh_over = st.option("worldMesh") == "1" and st.option("breakableMesh") == "1"
     POT = st.flag("potTextures", true)
     M.blob = html5 ~= nil and st.flag("webBlob", true)
     DIAG.keep_textures = not st.flag("tileRelease", true)
@@ -662,7 +663,7 @@ function M.update(quad, dev)
     local wanted = {}
     local holes = {} -- wanted tiles not there yet: {layer, x0, z0, span}
     local tops_missing = not (dev > overview.scale * 1.2 and quad)
-    local ground_missing = tops_missing
+    local ground_missing, over_missing = tops_missing, tops_missing
     if dev > overview.scale * 1.2 and quad then
         local span = TILE / L
         local n = math.ceil(size / span)
@@ -682,6 +683,7 @@ function M.update(quad, dev)
                         wanted[k] = true
                         local t = tiles[k]
                         if t then t.used = stamp
+                        elseif layer == "over" then over_missing = true
                         elseif layer == "tops" then tops_missing = true
                         elseif layer == "ground" then ground_missing = true end
                         if (not t or t.stale) and not asked[k] then
@@ -748,6 +750,11 @@ function M.update(quad, dev)
     end
     -- The overview's tops only while the view's own are not all there (tops tiles are mostly clear: both
     -- would show).
+    -- A second, coarser silhouette shows through transparent detail (especially breaches).
+    if mesh_over and overview.over and overview.over.shown ~= over_missing then
+        msg.post(msg.url(nil, overview.over.id, "sprite"), over_missing and "enable" or "disable")
+        overview.over.shown = over_missing
+    end
     if overview.tops and overview.tops.shown ~= tops_missing then
         msg.post(msg.url(nil, overview.tops.id, "sprite"), tops_missing and "enable" or "disable")
         overview.tops.shown = tops_missing
