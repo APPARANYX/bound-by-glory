@@ -2457,11 +2457,11 @@
       newest = kidsAll.length ? kidsAll[kidsAll.length - 1] : -1;
     if (P.lastKid < 0) P.lastKid = newest;
     else if (newest > P.lastKid) {
-      var fresh = [];
+      var newcomers = [];
       for (var nk = 0; nk < kidsAll.length; nk++)
-        if (kidsAll[nk] > P.lastKid) fresh.push(rt.ext[kidsAll[nk]]);
+        if (kidsAll[nk] > P.lastKid) newcomers.push(rt.ext[kidsAll[nk]]);
       P.lastKid = newest;
-      P = commitPlan(rt, force, 'reinforced by ' + fresh.join(', '));
+      P = commitPlan(rt, force, 'reinforced by ' + newcomers.join(', '));
     }
     /* Its objective taken (believed ours): the next step. The main-effort
        squad nearest it stays to hold it, if the main effort has another. */

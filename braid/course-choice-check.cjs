@@ -157,3 +157,54 @@ assert.equal(stage({ on: false }).choice, undefined);
 console.log(
   'G4b2 course evidence, paired flag, shift, closure, incomplete power, protection, hidden swaps, reset passed'
 );
+
+// A fresh gaining main effort is the real exploit-reserve path. The
+// delivered reserve fix is not enough to prove a crossing to B.
+function exploitStage(enabled) {
+  const { rt } = createBattle({ ...options, singleAssault: true, courseChoice: enabled });
+  const h = rt.idOf('us-hq'),
+    P = rt.plans[h];
+  Tactics.tables[KIND.FORCE][0].run({ rt, i: h, t: rt.t });
+  rt.t = 60;
+  const B = rt.objectives.get('B');
+  for (const j of rt.children[h]) {
+    if (P.effort.includes(j)) {
+      rt.ledgers[h].sq[rt.ext[j]] = [
+        {
+          t: 5,
+          x: B.x - 100,
+          z: B.z,
+          men: 8,
+          obj: 'B',
+          epoch: 1,
+          contact: true,
+          seen: 5
+        }
+      ];
+    }
+    rt.deliver({
+      kind: 'sitrep',
+      from: j,
+      to: h,
+      data: {
+        sentAt: 59,
+        order: 'B',
+        assignedAt: 1,
+        posture: 'assault',
+        x: B.x - 65,
+        z: B.z,
+        size: 8,
+        strength: 1,
+        stress: 0,
+        transit: 0,
+        ...(P.effort.includes(j) ? { contact: { x: B.x, z: B.z, conf: 0.3, observedAt: 59 } } : {})
+      }
+    });
+  }
+  Tactics.tables[KIND.FORCE][0].run({ rt, i: h, t: rt.t });
+  assert.ok(rt.ledgers[h].last.B.ground >= 20 && rt.ledgers[h].last.B.contact >= 0.5);
+  return rt.plans[h].reserveOut;
+}
+assert.equal(exploitStage(false), true);
+assert.equal(exploitStage(true), false);
+console.log('G4b2 real exploit path declines an unproven reserve crossing');
