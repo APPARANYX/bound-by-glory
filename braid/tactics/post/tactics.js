@@ -774,12 +774,21 @@
         // A squad may choose another action for self-preservation. Report
         // the refusal through the same scoped sitrep, not a new command.
         if (c.order.reactionKind === 'helper' && rt.actionName[c.i] !== 'observe') {
-          reaction = {at:c.order.reactionAt, kind:c.order.reactionKind, partner:c.order.reactionPartner,
-            status:'refused', observedAt:c.t};
-          (rt.reactionStatus || (rt.reactionStatus=[]))[c.i]=reaction;
+          reaction = {
+            at: c.order.reactionAt,
+            kind: c.order.reactionKind,
+            partner: c.order.reactionPartner,
+            status: 'refused',
+            observedAt: c.t
+          };
+          (rt.reactionStatus || (rt.reactionStatus = []))[c.i] = reaction;
         }
-        if (reaction && reaction.at === c.order.reactionAt && reaction.kind === c.order.reactionKind &&
-            reaction.partner === c.order.reactionPartner)
+        if (
+          reaction &&
+          reaction.at === c.order.reactionAt &&
+          reaction.kind === c.order.reactionKind &&
+          reaction.partner === c.order.reactionPartner
+        )
           report.reaction = reaction;
       }
       if (report.contact && rt.flags.evidenceAge) report.contact.observedAt = c.threat.seen;

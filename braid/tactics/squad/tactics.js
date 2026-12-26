@@ -828,32 +828,56 @@
         var reactive = rt.flags.reactionConfidence && o.reactionAt != null;
         function reactionStatus(status) {
           if (!reactive) return;
-          (rt.reactionStatus || (rt.reactionStatus=[]))[c.i] = {
-            at:o.reactionAt, kind:o.reactionKind, partner:o.reactionPartner,
-            status:status, observedAt:c.t
+          (rt.reactionStatus || (rt.reactionStatus = []))[c.i] = {
+            at: o.reactionAt,
+            kind: o.reactionKind,
+            partner: o.reactionPartner,
+            status: status,
+            observedAt: c.t
           };
         }
         if (reactive) {
           // A deadline is a local mission constraint, not a movement order.
           // A helper in danger or unable to make the quiet approach holds.
-          var previous=rt.reactionStatus?.[c.i];
-          var refused=previous && previous.at===o.reactionAt && previous.kind===o.reactionKind &&
-            previous.partner===o.reactionPartner && ['refused','late','expired'].includes(previous.status);
-          var helper=o.reactionKind==='helper', stopped=o.reactionKind==='helperStopped';
-          var status=null;
-          if (!Number.isFinite(o.expiresAt) || c.t >= o.expiresAt) status='expired';
-          else if (helper && refused) status=previous.status;
-          else if (stopped) status='refused';
-          else if (helper && (c.threat || c.contact || c.danger || c.underFire ||
-              !kids.length || !rt.adapter?.boundMember ||
-              kids.some(j=>!rt.adapter.boundMember(rt.ext[j],f.x[j],f.z[j])))) status='refused';
-          else if (helper && !inArea && Math.max(0,dist(c.x,c.z,o.x,o.z)-r)/1.6+6 >
-              o.expiresAt-c.t) status='late';
-          else if (helper && !inArea && (!rt.adapter?.wayBlocked ||
-              kids.some(j=>rt.adapter.wayBlocked(rt.ext[j],o.x,o.z)))) status='refused';
+          var previous = rt.reactionStatus?.[c.i];
+          var refused =
+            previous &&
+            previous.at === o.reactionAt &&
+            previous.kind === o.reactionKind &&
+            previous.partner === o.reactionPartner &&
+            ['refused', 'late', 'expired'].includes(previous.status);
+          var helper = o.reactionKind === 'helper',
+            stopped = o.reactionKind === 'helperStopped';
+          var status = null;
+          if (!Number.isFinite(o.expiresAt) || c.t >= o.expiresAt) status = 'expired';
+          else if (helper && refused) status = previous.status;
+          else if (stopped) status = 'refused';
+          else if (
+            helper &&
+            (c.threat ||
+              c.contact ||
+              c.danger ||
+              c.underFire ||
+              !kids.length ||
+              !rt.adapter?.boundMember ||
+              kids.some(j => !rt.adapter.boundMember(rt.ext[j], f.x[j], f.z[j])))
+          )
+            status = 'refused';
+          else if (
+            helper &&
+            !inArea &&
+            Math.max(0, dist(c.x, c.z, o.x, o.z) - r) / 1.6 + 6 > o.expiresAt - c.t
+          )
+            status = 'late';
+          else if (
+            helper &&
+            !inArea &&
+            (!rt.adapter?.wayBlocked || kids.some(j => rt.adapter.wayBlocked(rt.ext[j], o.x, o.z)))
+          )
+            status = 'refused';
           if (status) {
             reactionStatus(status);
-            for (var n=0;n<kids.length;n++) holdHere(kids[n]);
+            for (var n = 0; n < kids.length; n++) holdHere(kids[n]);
             return;
           }
           reactionStatus(inArea ? 'arrived' : 'accepted');
