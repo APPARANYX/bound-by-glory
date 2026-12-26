@@ -761,6 +761,7 @@
         evidenceAge: /[?&]evidenceAge=(1|true|on)(&|$)/i.test(location.search),
         ownForceReports: /[?&]ownForceReports=(1|true|on)(&|$)/i.test(location.search),
         terrainIntel: /[?&]terrainIntel=(1|true|on)(&|$)/i.test(location.search),
+        routeCover: /[?&]routeCover=(1|true|on)(&|$)/i.test(location.search),
         axisLedger: /[?&]axisLedger=(1|true|on)(&|$)/i.test(location.search),
         // ?defendObserve=1, ?pullBackObserve=1 (or the tokens, battle B): the generals' distress missions (G2a, G2b; #905). Off.
         defendObserve: /[?&]defendObserve=(1|true|on)(&|$)/i.test(location.search),
@@ -893,6 +894,7 @@
       evidenceAge: flags.evidenceAge,
       ownForceReports: flags.ownForceReports,
       terrainIntel: flags.terrainIntel,
+      routeCover: flags.routeCover,
       axisLedger: flags.axisLedger,
       defendObserve: flags.defendObserve,
       pullBackObserve: flags.pullBackObserve,

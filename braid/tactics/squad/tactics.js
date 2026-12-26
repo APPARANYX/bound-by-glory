@@ -4,11 +4,17 @@
     module.exports = factory(
       require('../core/tactics.js'),
       require('../soldier/tactics.js'),
-      require('../fire/tactics.js')
+      require('../fire/tactics.js'),
+      require('./route-cover.js')
     );
   else
-    root.BraidTacticsSquad = factory(root.BraidTacticsCore, root.BraidTacticsSoldier, root.BraidTacticsFire);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Core, Soldier, Fire) {
+    root.BraidTacticsSquad = factory(
+      root.BraidTacticsCore,
+      root.BraidTacticsSoldier,
+      root.BraidTacticsFire,
+      root.BraidRouteCover
+    );
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Core, Soldier, Fire, RouteCover) {
   'use strict';
 
   var K = Core.K;
@@ -101,6 +107,44 @@
       rt.f.boundZ[j] = pick.z;
     }
   }
+  // Review the individual rally points, not just the anchor. Rebuild the proof
+  // on every think from this squad's track picture and its men's local queries.
+  function reviewBound(c, teams, mv, phase, timeout) {
+    var rt = c.rt,
+      f = rt.f,
+      a = rt.adapter,
+      threats = [c.threat].concat(enemyPoints(rt, c.i));
+    function member(j) {
+      var id = rt.ext[j],
+        x = f.x[j],
+        z = f.z[j];
+      return {
+        id: id,
+        x: x,
+        z: z,
+        available: !!(a.boundMember && a.boundMember(id, x, z)),
+        moving: !!rt.i.move[j],
+        destination: { x: f.boundX[j], z: f.boundZ[j] }
+      };
+    }
+    var result = RouteCover.review(rt.flags, {
+      now: c.t,
+      threat: threats,
+      track: true,
+      phase: phase,
+      timeout: timeout,
+      movers: teams[mv].map(member),
+      support: teams[1 - mv].map(member),
+      proofAt: a.boundProof,
+      coveredLeg: function (id, x, z, dx, dz, points) {
+        if (!a.boundLeg || dist(x, z, dx, dz) > c.doctrine.coverRadius) return null;
+        if (dist(dx, dz, c.threat.x, c.threat.z) < dist(x, z, c.threat.x, c.threat.z)) return null;
+        return a.boundLeg(id, x, z, dx, dz, points);
+      }
+    });
+    return result.procedure === 'defendObserve' ? result.reason : null;
+  }
+
   // The movers stopped at their own spots.
   function atSpots(rt, men) {
     var n = 0;
@@ -780,6 +824,32 @@
         };
         // A bound (or a spell of holding) from before this spell of the action, or a bound forward, is not this one's.
         if (f.actionStart[c.i] > f.boundStart[c.i] && I.boundTeam[c.i] !== -1) I.boundTeam[c.i] = -1;
+        var guarded = rt.flags.routeCover && o.mission === 'pullBackObserve';
+        // -5 and -6 remember the team to retry. A refusal must not swap roles,
+        // even when team 1 was moving. Reuse the bound clock and reset path.
+        function refuse(team, reason) {
+          var retry = -5 - team;
+          if (I.boundTeam[c.i] !== retry) rt.trace(c.i, 'observe', 'abort-to-observe: ' + reason);
+          I.boundTeam[c.i] = retry;
+          f.boundStart[c.i] = c.t;
+          for (var h = 0; h < kids.length; h++) holdHere(kids[h]);
+        }
+        if (guarded && !inArea) {
+          var state = I.boundTeam[c.i],
+            retry = state === 1 || state === -2 || state === -6 ? 1 : 0,
+            th = c.threat;
+          if (!Number.isFinite(o.expiresAt) || c.t >= o.expiresAt) return refuse(retry, 'expired');
+          if (
+            !c.contact ||
+            !th ||
+            !Number.isFinite(th.x) ||
+            !Number.isFinite(th.z) ||
+            !Number.isFinite(th.seen) ||
+            th.seen > c.t ||
+            c.t - th.seen > 15
+          )
+            return refuse(retry, 'lost-track');
+        }
         /* In its area, or with no enemy it believes in (no track at all, not a contact lost for a moment): as
            before, all hold in the area, or all go back to it. */
         if (inArea || !c.threat) {
@@ -817,7 +887,11 @@
             there =
               went.length > 0 &&
               el >= OBSERVE_BOUND_MIN &&
-              atSpots(rt, went) >= Math.ceil(went.length * OBSERVE_COVER);
+              atSpots(rt, went) >= (guarded ? went.length : Math.ceil(went.length * OBSERVE_COVER));
+          if (guarded) {
+            var veto = reviewBound(c, teams, mv, there ? 'end' : 'moving', el >= cap);
+            if (veto) return refuse(mv, veto);
+          }
           // The moving team lost (the men left are the team that covered it: no spots of theirs on this bound).
           var lost = !two && kids.length > 0 && I.team[kids[0]] !== mv;
           // Over: most movers at their spots, its time up, or the moving team lost (the other goes on alone).
@@ -836,17 +910,19 @@
           }
         }
         if (mv !== 0 && mv !== 1) {
-          var next = !two ? (teams[0].length ? 0 : 1) : mv === -2 ? 1 : 0,
+          if (guarded && !two) return refuse(retry, 'lost-element');
+          var next = !two ? (teams[0].length ? 0 : 1) : mv === -2 || mv === -6 ? 1 : 0,
             nm = two ? teams[next] : kids,
             cover = two ? teams[1 - next] : kids;
           /* The men who cover the next bound (with one team left, the team itself before it moves again) must be
              stopped and sheltered first: no change of roles on a timer alone (Sol 8073000832). Till then all hold. */
-          if (protectedMen(rt, cover) < Math.ceil(cover.length * OBSERVE_COVER)) {
+          if (!guarded && protectedMen(rt, cover) < Math.ceil(cover.length * OBSERVE_COVER)) {
             for (k = 0; k < kids.length; k++) holdHere(kids[k]);
             return;
           }
           var bp = boundBack(rt, c.i, nm, o.x, o.z, c.threat, c.doctrine.coverRadius);
           if (!bp) {
+            if (guarded) return refuse(next, 'no covered next bound');
             if (mv !== -4) {
               rt.trace(c.i, 'observe', 'abort-to-observe: no covered next bound');
               f.boundStart[c.i] = c.t; // when this spell of holding began
@@ -855,13 +931,17 @@
             for (k = 0; k < kids.length; k++) holdHere(kids[k]);
             return;
           }
+          placeMovers(rt, nm, bp, d);
+          if (guarded) {
+            var reason = reviewBound(c, teams, next, 'start', false);
+            if (reason) return refuse(next, reason);
+          }
           I.boundTeam[c.i] = mv = next;
           f.boundStart[c.i] = c.t;
           f.boundX[c.i] = bp.x;
           f.boundZ[c.i] = bp.z;
           f.boundFromX[c.i] = bp.fromX;
           f.boundFromZ[c.i] = bp.fromZ;
-          placeMovers(rt, nm, bp, d);
           rt.trace(
             c.i,
             'observe',

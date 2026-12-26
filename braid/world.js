@@ -216,6 +216,8 @@
          pull-back-observe on): off, nothing of it runs. */
       rt.flags.defendObserve = !!opts.defendObserve;
       rt.flags.pullBackObserve = !!opts.pullBackObserve;
+      if (opts.routeCover === true && rt.flags.axisLedger && rt.flags.pullBackObserve)
+        rt.flags.routeCover = true;
       /* downedClear:false: the throw check passes over a friend lying wounded
        (he is not counted among the living). On: none within 13 m of the
        burst. */
@@ -959,6 +961,37 @@
       }
 
       rt.adapter.cover = coverInfo;
+      // Local queries only. The squad supplies believed threats, never enemy IDs.
+      // Reject an obstructed straight proposal rather than assume a safe detour.
+      if (rt.flags.routeCover) {
+        rt.adapter.boundMember = function (id, x, z) {
+          var b = bodies[id];
+          return !!(b && b.alive && !b.downed && !b.aboard && !b.dragging && b.x === x && b.z === z);
+        };
+        rt.adapter.boundProof = function (id, x, z, threat) {
+          var b = bodies[id];
+          if (!rt.adapter.boundMember(id, x, z) || b.moving) return null;
+          return {
+            x: b.x,
+            z: b.z,
+            threat: threat,
+            t: rt.t,
+            sheltered: threat.every(p => terrain.protectedAt(x, z, b.stance, p.x, p.z))
+          };
+        };
+        rt.adapter.boundLeg = function (id, x, z, dx, dz, threat) {
+          if (!rt.adapter.boundMember(id, x, z) || terrain.segmentBlocked(x, z, dx, dz, 0.55)) return null;
+          // Sample crouched shelter at both ends and at most one metre apart.
+          // This is a local estimate. Soldiers still choose how and whether to move.
+          var n = Math.max(1, Math.ceil(dist(x, z, dx, dz)));
+          for (var i = 0; i <= n; i++) {
+            var px = x + ((dx - x) * i) / n,
+              pz = z + ((dz - z) * i) / n;
+            if (!threat.every(p => terrain.protectedAt(px, pz, 'crouch', p.x, p.z))) return null;
+          }
+          return { complete: true, supported: true, coveredEnd: true };
+        };
+      }
       /* The nearest danger point near his way forward that he cannot already
        see past. Returns where to stop and what to look at. */
       rt.adapter.corner = function (id, gx, gz) {
