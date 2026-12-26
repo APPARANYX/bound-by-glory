@@ -100,6 +100,29 @@ const guarded = new Proxy(trip, {
 assert.deepEqual(read([guarded]), yes);
 assert.deepEqual(read([{ ...trip, elevation: 999, enemy: true, terrain: [1] }]), yes);
 assert.deepEqual(read([]), unknown);
+const foot = { terrainIntel: true, footExposure: true },
+  footScope = { ...scope, mobility: 'foot' },
+  observed = {
+    ...trip,
+    travelSeconds: 2,
+    exposedSeconds: 1,
+    cover: 'partial',
+    reference: { x: 1, z: 2, observedAt: 8 }
+  },
+  other = {
+    ...observed,
+    source: 's2',
+    observation: 'two',
+    reference: { x: 3, z: 4, observedAt: 7 }
+  },
+  both = assess(foot, 12, footScope, [observed, other]);
+assert.equal(both.access, 'reported-passable');
+assert.equal(both.cover, 'partial');
+assert.equal(both.exposedSeconds, 1);
+assert.equal(
+  assess(foot, 12, footScope, [observed, { ...other, cover: 'none', exposedSeconds: 2 }]).access,
+  'unknown'
+);
 console.log('G3 terrain report boundary passed');
 
 // The Lab script loader and Node must see the same read-only capability.

@@ -13,6 +13,10 @@
   const fields = ['side', 'axis', 'approach', 'direction', 'mobility'];
   const valid = x => typeof x === 'string' && x.trim().length > 0;
   const seconds = n => (Number.isFinite(n) && n >= 0 ? n : null);
+  // A reference point is provenance, not a second opinion: two soldiers can prove the same crossing against
+  // different observed threats. Compare only the facts the assessment actually reports.
+  const sameFacts = (a, b) =>
+    a.cover === b.cover && a.exposedSeconds === b.exposedSeconds && a.travelSeconds === b.travelSeconds;
 
   function assess(options, now, scope, reports) {
     return explain(options, now, scope, reports)?.assessment;
@@ -111,7 +115,7 @@
         if (
           prior.observedAt !== row.observedAt ||
           prior.reading !== reading ||
-          JSON.stringify(prior.facts) !== JSON.stringify(facts)
+          !sameFacts(prior.facts, facts)
         )
           conflict = true;
         prior.receivedAt = Math.min(row.receivedAt, prior.receivedAt);
@@ -130,7 +134,7 @@
         disputed = false;
       } else if (
         row.observedAt === latest.observedAt &&
-        (row.reading !== latest.reading || JSON.stringify(row.facts) !== JSON.stringify(latest.facts))
+        (row.reading !== latest.reading || !sameFacts(row.facts, latest.facts))
       ) {
         disputed = true;
       }
