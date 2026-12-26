@@ -44,6 +44,8 @@ function decide(
     footEta = false,
     shiftTies,
     healthy = false,
+    activeFocus = null,
+    customPos = false,
     flank = 2,
     change = {},
     hidden = false,
@@ -57,7 +59,11 @@ function decide(
   const { rt } = createBattle({ ...options, shiftAccess, footEta, shiftTies });
   const h = rt.idOf('us-hq'),
     P = rt.plans[h];
-  assert.equal(P.focus, 'B');
+  if (activeFocus) {
+    P.focus = activeFocus;
+    P.steps = [activeFocus];
+    P.step = 0;
+  } else assert.equal(P.focus, 'B');
   assert.ok(P.effort.length > 1);
   const mover = P.effort[1];
   const outside = rt.children[h].find(j => !P.effort.includes(j) && j !== P.reserve);
@@ -78,7 +84,7 @@ function decide(
         order: 'B',
         assignedAt: 1,
         posture: 'assault',
-        x: 250,
+        x: customPos ? 325 : 250,
         z: 250,
         strength: 1,
         size: 8,
@@ -152,6 +158,27 @@ assert.deepEqual(boundary.considered.map(p => p.score), [1.65, 1.65, 1.65]);
 assert.equal(boundary.focus, 'B');
 assert.equal(decide([a, c], { ...active, flank: 8 }).focus, 'C');
 assert.equal(decide([trip('A', 2), trip('C', 8)], { ...active, flank: 8 }).focus, 'C');
+const stayTie = decide([{ ...trip('B', 8), approach: 'C' }], {
+  ...active,
+  activeFocus: 'A',
+  customPos: true,
+  flank: 2.016
+});
+assert.equal(
+  stayTie.considered.find(p => p.id === 'direct').score,
+  stayTie.considered.find(p => p.id === 'A-first').score
+);
+assert.equal(stayTie.focus, 'A');
+assert.equal(
+  decide([{ ...trip('B', 8), approach: 'C' }], {
+    ...active,
+    activeFocus: 'A',
+    customPos: true,
+    flank: 2.016,
+    shiftTies: false
+  }).focus,
+  'B'
+);
 for (const other of [
   { ...c, travelSeconds: 21 },
   { ...c, reference: null },

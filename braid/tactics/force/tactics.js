@@ -1722,20 +1722,23 @@
           break;
         }
     // On an active attack the sorted scores already include the margin for
-    // staying. Preserve the original choice if staying ties the best shift.
+    // staying. A legal stay tied with the best shift keeps the attack on its
+    // axis; only shifts that strictly beat every stay are compared.
     if (rt.flags.shiftTies && axis && axis.attacking && best.passage) {
-      var safer = best;
+      var safer = best,
+        stay = null;
       for (var iTie = 0; iTie < scored.length; iTie++) {
         var other = scored[iTie];
         if (other.score < best.score) break;
         if (other.legal === false) continue;
         if (other.steps[0] === axis.attacking) {
-          safer = best;
-          break;
+          if (!stay || other.kept) stay = other;
+          if (other.kept) break;
+          continue;
         }
         if (saferShift(other, safer)) safer = other;
       }
-      best = safer;
+      best = stay || safer;
     }
     var same = best.kept;
     var P = {
