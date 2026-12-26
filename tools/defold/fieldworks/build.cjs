@@ -84,6 +84,7 @@ async function build() {
       add(f.type, f.x, f.z, d, d, (((f.x + f.z) % 4) * Math.PI) / 2);
     }
   }
+  const fieldStart = quads.length;
   for (const c of plan.cells) add('shadow', c.x, c.z, 11, 11);
   for (const p of plan.props) add('shadow', p.x + 0.4, p.z - 0.5, p.size * 1.8, p.size * 1.8);
   for (const c of plan.cells) {
@@ -186,7 +187,7 @@ samplers { name: "atlas" wrap_u: WRAP_MODE_CLAMP_TO_EDGE wrap_v: WRAP_MODE_CLAMP
   write('ground.png', png(base));
   write('works.png', png(atlas));
   mesh('ground', quads.slice(0, 1));
-  mesh('works', quads.slice(1));
+  mesh('works', quads.slice(process.argv[3] === '--overlay' ? fieldStart : 1));
   write('layout.json', JSON.stringify(plan));
   write('Original.png', original);
   write('Meeting.png', reference(250, 250, 3, 1500, 1500));
