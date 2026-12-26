@@ -1671,6 +1671,58 @@
     for (var k = 0; k < a.length; k++) if (a[k] !== b[k]) return false;
     return true;
   }
+  // G4a: take the denominator before considering any candidate. A tactical
+  // restriction on using a line squad must not improve a proposal's share.
+  // Only command roles and delivered sitreps enter this accounting.
+  function powerPicture(rt, force, kids, old, reserve, reserveOut) {
+    const inbox = rt.reports[force] || {};
+    let known = 0,
+      complete = true;
+    const rows = kids.map(j => {
+      const source = rt.ext[j];
+      const report = inbox[source];
+      const r = fresh(rt, report) ? report : null;
+      const role =
+        j === reserve && !reserveOut ? 'reserve' : old && old.garrison[j] != null ? 'garrison' : 'line';
+      const valid =
+        r &&
+        Number.isSafeInteger(r.size) &&
+        r.size > 0 &&
+        Number.isFinite(r.strength) &&
+        r.strength >= 0 &&
+        r.strength <= 1;
+      const power = valid ? r.size * r.strength : null;
+      let excluded = null;
+      if (role !== 'line') excluded = role;
+      else if (r && Number.isFinite(r.transit) && r.transit > 0 && r.transit <= 1) excluded = 'riding';
+      else if (!valid || r.transit !== 0) {
+        excluded = r ? 'invalid report' : 'no fresh report';
+        complete = false;
+      } else known += power;
+      return Object.freeze({
+        source,
+        role,
+        excluded,
+        power,
+        observedAt: r ? r.src : null,
+        receivedAt: r ? r.t : null,
+        size: valid ? r.size : null,
+        strength: valid ? r.strength : null,
+        objective: r && typeof r.order === 'string' ? r.order : null,
+        epoch: r && Number.isFinite(r.assignedAt) ? r.assignedAt : null,
+        protected: !!old && onMission(rt, old, j),
+        contact: r ? contactState(rt, r) : null
+      });
+    });
+    return Object.freeze({
+      side: sideOf(rt, force),
+      at: rt.t,
+      rows: Object.freeze(rows),
+      known,
+      denominator: complete ? known : null
+    });
+  }
+
   /* Weigh the plans and commit one. The plan in hand keeps PLAN_MARGIN.
      The plan keeps its main effort and the reserve's state when it is the
      same plan. */
@@ -1681,6 +1733,7 @@
       kids = livingChildren(rt, force),
       avail = [];
     for (var k = 0; k < kids.length; k++) if (reserveOut || kids[k] !== reserve) avail.push(kids[k]);
+    const picture = rt.flags.reportedPower ? powerPicture(rt, force, kids, old, reserve, reserveOut) : null;
     var options = planOptions(rt, force),
       scored = [];
     for (var q = 0; q < options.length; q++) {
@@ -1763,6 +1816,7 @@
       rev: old ? old.rev : 0, // re-briefs so far (the history keeps the last 24)
       lastKid: old ? old.lastKid : -1 // respawn: the newest squad of the force the plan has counted
     };
+    if (picture) P.reportedPower = picture;
     /* The reserve's named trigger. Attacking: the main effort on its first
        objective (the reserve goes on with it), or down to 60% (it is
        reinforced). Holding: the enemy at an objective held. Retaking
@@ -2522,6 +2576,7 @@
       history: P.history.slice(),
       rev: P.rev
     };
+    if (P.reportedPower) out.reportedPower = P.reportedPower;
     // axisLedger: each axis as the ledger has it (the objectives assaulted), and the one consolidated.
     if (rt.flags.axisLedger) {
       out.axes = rt.ledgers && rt.ledgers[force] ? axesBrief(rt, force) : {};
