@@ -4608,12 +4608,31 @@
       return;
     }
     var cls = br.side,
-      groups = { 'main effort': [], supporting: [], garrison: [], reserve: [] };
+      groups = {
+        'main effort': [],
+        supporting: [],
+        garrison: [],
+        holding: [],
+        observe: [],
+        'pull back': [],
+        'defend in place': [],
+        reserve: []
+      },
+      other = Object.create(null);
     br.orders.forEach(function (o) {
-      groups[o.role].push(
-        o.squad + (o.objective && o.role !== 'main effort' ? ' (' + o.objective + ')' : '')
-      );
+      // Unrecognized missions still belong in the brief, including their squads.
+      var role = o.role || 'Unassigned',
+        list = Object.prototype.hasOwnProperty.call(groups, role)
+          ? groups[role]
+          : other[role] || (other[role] = []);
+      list.push(o.squad + (o.objective && role !== 'main effort' ? ' (' + o.objective + ')' : ''));
     });
+    var extra = Object.keys(other)
+      .map(function (role) {
+        var label = role.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        return '<p><b>' + label + ':</b> ' + other[role].join(', ') + '.</p>';
+      })
+      .join('');
     var html =
       '<div class="brief"><p><b class="' +
       cls +
@@ -4636,6 +4655,17 @@
       (groups.garrison.length
         ? '<p><b>Holding taken ground:</b> ' + groups.garrison.join(', ') + '.</p>'
         : '') +
+      (groups.holding.length ? '<p><b>Holding ground:</b> ' + groups.holding.join(', ') + '.</p>' : '') +
+      (groups.observe.length
+        ? '<p><b>Observing:</b> ' + groups.observe.join(', ') + ', watching and reporting.</p>'
+        : '') +
+      (groups['pull back'].length
+        ? '<p><b>Pulling back:</b> ' + groups['pull back'].join(', ') + ', bound by bound under cover.</p>'
+        : '') +
+      (groups['defend in place'].length
+        ? '<p><b>Defending in place:</b> ' + groups['defend in place'].join(', ') + '.</p>'
+        : '') +
+      extra +
       '<p><b>Reserve:</b> ' +
       (!br.reserve
         ? 'none (fewer than four squads).'
