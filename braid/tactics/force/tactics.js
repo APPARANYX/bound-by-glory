@@ -1353,6 +1353,8 @@
         j !== target &&
         j !== P.reserve &&
         P.garrison[j] == null &&
+        // A consolidation hold is active duty too: do not pull its squad away as a helper.
+        (!P.holdAt || P.holdAt[j] == null) &&
         !P.effort.includes(j) &&
         !onMission(rt, P, j),
       fix = fit && reactionFix(rt, r) && reactionFix(rt, d) && contactState(rt, r, true) === false,

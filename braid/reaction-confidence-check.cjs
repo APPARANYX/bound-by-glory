@@ -13,13 +13,14 @@ assert.equal(createBattle(opts).rt.flags.reactionConfidence,true);
 for(const k of Object.keys(flags)) assert.equal(createBattle({...opts,[k]:false}).rt.flags.reactionConfidence,undefined,k);
 assert.equal(createBattle({...opts,reactionConfidence:undefined}).rt.flags.reactionConfidence,undefined);
 
-function fixture({contactNear=false,noHelper=false,stale=false,hidden=false,on=true,unsafe=false}={}){
+function fixture({contactNear=false,noHelper=false,stale=false,hidden=false,on=true,unsafe=false,holdHelper=false}={}){
   const b=createBattle({...opts,reactionConfidence:on}),{rt}=b,h=rt.idOf('us-hq'),P=rt.plans[h];
   const kids=rt.children[h],target=kids[0],helper=kids[1],other=kids[2],last=kids[4];
   assert.notEqual(helper,P.reserve);
   rt.t=40; P.steps=[]; P.step=0; P.focus=null; P.effort=[]; P.consolidate='B';
   P.consolidatedAt=20; P.lastKid=last;
   P.holdAt={[target]:{x:250,z:150}};
+  if (holdHelper) P.holdAt[helper] = { x: 210, z: 150 };
   const fix=(j,{x=250,z=150,contact=null,sentAt=39,posture='defend',reaction}={})=>
     rt.deliver({kind:'sitrep',from:j,to:h,data:{
       x,z,contact,sentAt,assignedAt:1,posture,order:null,strength:0.9,size:8,stress:0,
@@ -69,6 +70,10 @@ assert.equal(order.reactionPartner,direct.rt.ext[direct.target]);
 assert.equal(order.expiresAt,m.until);
 const comparable=f=>({target:f.P.g2[f.target],helper:f.P.g2[f.helper],sent:f.sent});
 assert.deepEqual(comparable(fixture({hidden:true})),comparable(direct));
+// Consolidation hold is active duty: the holder is not a helper candidate.
+const holding = fixture({ holdHelper: true });
+assert.equal(holding.P.g2[holding.helper], undefined);
+assert.equal(holding.P.g2[holding.target].reaction.partner, holding.rt.ext[holding.other]);
 const no=fixture({noHelper:true});
 assert.equal(no.P.g2[no.target].reaction.kind,'rendezvous');
 assert.equal(no.P.g2[no.target].course,'pullBackObserve');
