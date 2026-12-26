@@ -835,6 +835,10 @@
             status: status,
             observedAt: c.t
           };
+          if (rt.flags.jointRendezvous) {
+            var record = rt.reactionStatus[c.i];
+            record.area = { x: o.x, z: o.z, r: r, until: o.expiresAt };
+          }
         }
         if (reactive) {
           // A deadline is a local mission constraint, not a movement order.
@@ -846,7 +850,7 @@
             previous.kind === o.reactionKind &&
             previous.partner === o.reactionPartner &&
             ['refused', 'late', 'expired'].includes(previous.status);
-          var helper = o.reactionKind === 'helper',
+          var helper = o.reactionKind === 'helper' || (rt.flags.jointRendezvous && o.reactionKind === 'eyes'),
             stopped = o.reactionKind === 'helperStopped';
           var status = null;
           if (!Number.isFinite(o.expiresAt) || c.t >= o.expiresAt) status = 'expired';

@@ -1193,7 +1193,12 @@
         d.reaction.at <= d.reaction.observedAt &&
         d.reaction.observedAt <= d.sentAt &&
         d.sentAt <= this.t &&
-        ['accepted', 'arrived', 'refused', 'late', 'expired'].includes(d.reaction.status)
+        ['accepted', 'arrived', 'refused', 'late', 'expired'].includes(d.reaction.status) &&
+        (!this.flags.jointRendezvous ||
+          (d.reaction.area &&
+            ['x', 'z', 'r', 'until'].every(k => Number.isFinite(d.reaction.area[k])) &&
+            d.reaction.area.r > 0 &&
+            d.reaction.at < d.reaction.area.until))
       )
         kept.reaction = copy(d.reaction);
       // Keep received geography across routine replacements of the squad fix.

@@ -773,7 +773,10 @@
         var reaction = rt.reactionStatus?.[c.i];
         // A squad may choose another action for self-preservation. Report
         // the refusal through the same scoped sitrep, not a new command.
-        if (c.order.reactionKind === 'helper' && rt.actionName[c.i] !== 'observe') {
+        if (
+          (c.order.reactionKind === 'helper' || rt.flags.jointRendezvous) &&
+          rt.actionName[c.i] !== 'observe'
+        ) {
           reaction = {
             at: c.order.reactionAt,
             kind: c.order.reactionKind,
@@ -781,6 +784,13 @@
             status: 'refused',
             observedAt: c.t
           };
+          if (rt.flags.jointRendezvous)
+            reaction.area = {
+              x: c.order.x,
+              z: c.order.z,
+              r: c.order.r || 20,
+              until: c.order.expiresAt
+            };
           (rt.reactionStatus || (rt.reactionStatus = []))[c.i] = reaction;
         }
         if (

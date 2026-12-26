@@ -1543,10 +1543,109 @@
       ack.observedAt < m.at ||
       ack.observedAt > r.src ||
       rt.t - ack.observedAt > EVIDENCE_HOT ||
-      (m.reaction.statusAt != null && ack.observedAt < m.reaction.statusAt)
+      (m.reaction.statusAt != null && ack.observedAt < m.reaction.statusAt) ||
+      (rt.flags.jointRendezvous &&
+        (!ack.area ||
+          ack.area.x !== m.x ||
+          ack.area.z !== m.z ||
+          ack.area.r !== m.r ||
+          ack.area.until !== m.until ||
+          ack.observedAt >= m.until ||
+          rt.t >= m.until))
     )
       return null;
     return ack;
+  }
+  // A delivered scoped arrival is a report of local presence, not a
+  // completed relief or a terrain-access proof. A joint receipt needs
+  // two reciprocal current missions and two current in-area fixes.
+  function reportedArrival(rt, force, j, m) {
+    var a = reactionReport(rt, force, j, m),
+      r = (rt.reports[force] || {})[rt.ext[j]];
+    return a &&
+      a.status === 'arrived' &&
+      reactionFix(rt, r) &&
+      r.posture === 'defend' &&
+      r.status === 'observe' &&
+      dist(r.x, r.z, m.x, m.z) <= m.r
+      ? { source: r.src, observedAt: a.observedAt, x: r.x, z: r.z }
+      : null;
+  }
+  function jointReceipt(rt, force, P, j, m) {
+    if (!['awaitHelp', 'rendezvous'].includes(m.reaction.kind) || !m.reaction.partner || m.jointReceipt)
+      return;
+    var h = livingChildren(rt, force).find(k => rt.ext[k] === m.reaction.partner),
+      hm = h != null ? P.g2[h] : null;
+    if (
+      !hm ||
+      hm.reaction?.kind !== 'helper' ||
+      hm.reaction.partner !== rt.ext[j] ||
+      hm.reaction.at !== m.reaction.at ||
+      hm.until !== m.until ||
+      hm.x !== m.x ||
+      hm.z !== m.z ||
+      hm.r !== m.r
+    )
+      return;
+    var a = reportedArrival(rt, force, j, m),
+      b = reportedArrival(rt, force, h, hm);
+    if (!a || !b) return;
+    m.jointReceipt = {
+      at: rt.t,
+      issue: m.reaction.at,
+      until: m.until,
+      area: { x: m.x, z: m.z, r: m.r },
+      target: { squad: rt.ext[j], ...a },
+      helper: { squad: rt.ext[h], ...b }
+    };
+    rt.trace(force, 'reaction', 'joint rendezvous reported ' + rt.ext[j] + ' with ' + rt.ext[h]);
+  }
+  function rearRendezvous(rt, force, P, j, m) {
+    if (m.reaction.kind !== 'rendezvous' || rt.t >= m.until) return;
+    if (m.reaction.partner) {
+      var h = livingChildren(rt, force).find(k => rt.ext[k] === m.reaction.partner),
+        hm = h != null ? P.g2[h] : null,
+        ack = hm && reactionReport(rt, force, h, hm),
+        own = reactionReport(rt, force, j, m);
+      if (
+        hm &&
+        hm.reaction?.kind === 'helper' &&
+        hm.reaction.partner === rt.ext[j] &&
+        hm.reaction.at === m.reaction.at &&
+        hm.until > rt.t &&
+        !(ack && ['refused', 'late', 'expired'].includes(ack.status)) &&
+        !(own && ['refused', 'late', 'expired'].includes(own.status)) &&
+        (ack || rt.t - m.reaction.at <= EVIDENCE_HOT)
+      )
+        return;
+      if (hm && hm.reaction?.kind === 'helper' && hm.reaction.partner === rt.ext[j]) {
+        hm.course = 'defendObserve';
+        hm.reaction = { ...hm.reaction, kind: 'helperStopped', at: rt.t, reason: 'rear partner unavailable' };
+      }
+      m.reaction = { ...m.reaction, partner: null, at: rt.t, reason: 'rear partner unavailable' };
+      m.rearTried = true;
+      return;
+    }
+    // A new pairing may be offered only after the target reports actual
+    // presence in the quiet rear area. No extra time or repeated offer.
+    if (m.rearTried || !reportedArrival(rt, force, j, m)) return;
+    var r = (rt.reports[force] || {})[rt.ext[j]];
+    if (contactState(rt, r, true) !== false) return;
+    var best = reactionHelpers(
+      rt,
+      force,
+      P,
+      j,
+      { x: m.x, z: m.z },
+      m.until,
+      routeContacts(rt, force).concat(knownContacts(rt, force)),
+      'reinforceObserve'
+    ).best;
+    if (!best) return;
+    m.rearTried = true;
+    m.reaction = { kind: 'rendezvous', at: rt.t, partner: best.squad, eta: best.eta };
+    assignReactionHelper(rt, force, P, j, best, m.until, { cx: m.lookX, cz: m.lookZ });
+    rt.trace(force, 'reaction', 'rear rendezvous paired ' + rt.ext[j] + ' with ' + best.squad);
   }
   function reactionRebrief(rt, force, P, j, m) {
     var ack = reactionReport(rt, force, j, m);
@@ -1565,6 +1664,10 @@
       m.z = hr.z;
       m.reaction = { ...m.reaction, kind: 'helperStopped', at: rt.t, reason: ack.status };
       return;
+    }
+    if (rt.flags.jointRendezvous) {
+      jointReceipt(rt, force, P, j, m);
+      rearRendezvous(rt, force, P, j, m);
     }
     if (m.reaction.kind !== 'awaitHelp' || !m.reaction.partner) return;
     var h = livingChildren(rt, force).find(k => rt.ext[k] === m.reaction.partner);
@@ -1640,6 +1743,64 @@
     // The helper remains protected until the original expiry. It is not
     // repeatedly sent back into the rejected intent.
   }
+  // The planned G2 eyes duty uses the same mission map and allocator;
+  // after distress assignments, only a genuinely free squad may take it.
+  function assignEyes(rt, force, P, cs) {
+    if (!P.consolidate || Object.values(P.g2).some(m => m.eyes && rt.t < m.until)) return;
+    var tg = eyesTarget(rt, force, P);
+    if (!tg) return;
+    var warnings = cs.concat(routeContacts(rt, force)),
+      reps = rt.reports[force] || {};
+    var best = null;
+    for (var j of livingChildren(rt, force)) {
+      var r = reps[rt.ext[j]];
+      if (
+        j === P.reserve ||
+        P.garrison[j] != null ||
+        P.holdAt?.[j] != null ||
+        P.effort.includes(j) ||
+        onMission(rt, P, j) ||
+        !reactionFix(rt, r) ||
+        contactState(rt, r, true) !== false
+      )
+        continue;
+      var area = eyesArea(rt, force, r, tg.o, warnings);
+      if (!area || reactionEta(r, area, EYES_R) > EYES_S) continue;
+      var eta = reactionEta(r, area, EYES_R);
+      if (!best || eta < best.eta || (eta === best.eta && j < best.j)) best = { j, area, eta };
+    }
+    if (!best) return;
+    var k = best.j;
+    P.g2[k] = {
+      course: 'defendObserve',
+      kind: 'observationDuty',
+      axis: null,
+      at: rt.t,
+      until: rt.t + EYES_S,
+      x: best.area.x,
+      z: best.area.z,
+      r: EYES_R,
+      lookX: tg.o.x,
+      lookZ: tg.o.z,
+      eyes: tg.o.id,
+      reaction: { kind: 'eyes', at: rt.t, partner: null, eta: best.eta }
+    };
+    P.g2log[k] = rt.t;
+    (P.eyesGiven || (P.eyesGiven = Object.create(null)))[tg.o.id] = P.consolidatedAt;
+    rt.trace(
+      force,
+      'distress',
+      'defendObserve ' +
+        rt.ext[k] +
+        ': bounded eyes duty on ' +
+        tg.o.id +
+        ', until ' +
+        EYES_S +
+        ' s (ends at ' +
+        Math.round(rt.t + EYES_S) +
+        ' s)'
+    );
+  }
   /* Each cycle: missions that expire are released; every squad newly in distress gets its course; two in
      distress on one axis culminate it. */
   function distressUpdate(rt, force, P) {
@@ -1656,7 +1817,14 @@
       if (m0.eyes && !m0.eyesAt) {
         var r0 = (rt.reports[force] || {})[rt.ext[j0]],
           t0 = rt.objectives.get(m0.eyes);
-        if (r0 && r0.src > m0.at && fresh(rt, r0) && t0 && dist(r0.x, r0.z, t0.x, t0.z) <= t0.r + EYES_M) {
+        if (
+          r0 &&
+          r0.src > m0.at &&
+          fresh(rt, r0) &&
+          t0 &&
+          dist(r0.x, r0.z, t0.x, t0.z) <= t0.r + EYES_M &&
+          (!rt.flags.jointRendezvous || m0.reaction?.kind !== 'eyes' || reportedArrival(rt, force, j0, m0))
+        ) {
           m0.eyesAt = r0.src;
           rt.trace(
             force,
@@ -1736,6 +1904,7 @@
         P.support[j] = null;
       }
     }
+    if (rt.flags.jointRendezvous) assignEyes(rt, force, P, cs);
     // Two squads in distress on one axis: the ledger calls it culminated (the arbiter decides what follows).
     var L = ledgerOf(rt, force);
     for (var id in onAxis)

@@ -231,7 +231,10 @@
       if (opts.singleAssault === true && opts.courseChoice === true && rt.flags.reportedPower) {
         rt.flags.courseChoice = true;
         rt.flags.singleAssault = true;
-        if (opts.reactionConfidence === true) rt.flags.reactionConfidence = true;
+        if (opts.reactionConfidence === true) {
+          rt.flags.reactionConfidence = true;
+          if (opts.jointRendezvous === true) rt.flags.jointRendezvous = true;
+        }
       }
       /* downedClear:false: the throw check passes over a friend lying wounded
        (he is not counted among the living). On: none within 13 m of the
