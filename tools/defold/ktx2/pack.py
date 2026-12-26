@@ -72,7 +72,7 @@ def install(root):
             shutil.copyfile(source, data / source.name)
         for obj, _ in targets:
             mesh = root / ('works.mesh' if obj == 'fieldworks' else obj + '.mesh')
-            replace(mesh, f'textures: "/{name}"', 'textures: "/blank.png"')
+            replace(mesh, f'textures: "/{name}"', 'textures: "/soil-placeholder.png"')
         paths.append('/data/' + source.name if source.parent == root else '/' + name)
     paths += ['/data/fx.png', '/data/sun.png']
     with tempfile.TemporaryDirectory() as tmp:
