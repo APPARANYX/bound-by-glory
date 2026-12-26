@@ -551,14 +551,34 @@ test('the observer changes nothing, and a second run records the same trace (mee
   assert.deepEqual(seen.samples, again.samples, 'two runs, one trace');
   assert.ok(seen.samples.length >= 12, 'sampled every 5 s');
   assert.ok(seen.samples[0].gens.every(Boolean), 'the generals brief is read');
+  assert.ok(
+    seen.samples[0].gens.every(g => Array.isArray(g.held)),
+    'each brief carries the objectives the general believes he holds, not just the true owners'
+  );
   assert.ok(Object.keys(seen.roster).length >= 80);
   var R = M.analyse(seen);
   assert.ok(R.windows >= 2, 'the real trace has axis windows');
 });
 
 test('the command line fails instead of passing with nothing to do', function () {
-  var cli = path.join(__dirname, '..', 'scripts', 'braid-handoff', 'census', 'generals', 'momentum-census.js'),
-    baseline = path.join(__dirname, '..', 'scripts', 'braid-handoff', 'census', 'generals', 'momentum-baseline.json');
+  var cli = path.join(
+      __dirname,
+      '..',
+      'scripts',
+      'braid-handoff',
+      'census',
+      'generals',
+      'momentum-census.js'
+    ),
+    baseline = path.join(
+      __dirname,
+      '..',
+      'scripts',
+      'braid-handoff',
+      'census',
+      'generals',
+      'momentum-baseline.json'
+    );
   function run(args) {
     return cp.spawnSync(process.execPath, [cli].concat(args), { encoding: 'utf8', timeout: 20000 });
   }

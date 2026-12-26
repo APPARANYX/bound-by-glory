@@ -5,7 +5,7 @@
  *             fails strict); rows 1-7 are the G1 bars restored for the cumulative stack
  *   measures  the G2 missions the force traces, consolidation seconds and its exits, unchanged responses, qualifying G2b episodes, the
  *             static scan for direct force-to-soldier writes, whole-battle casualties
- *   sets      g1 is spent and never run; g1-reserve only for the head Kit gated, with every arm
+ *   sets      g1 is spent and never run; g2-validation (g1-reserve + two new blocks) only for the head Kit gated, with every arm, its blocks never alone
  *   end to end  a frozen run of a one-battle test set with all six arms, then the judgement (a pending cell fails; a passing one passes;
  *             tampered, one-armed or ungated results are refused). The real seeds are never played here.
  * pooling   Sol 8071390256: rows 11-14, 16 and 17 are judged on the raw counts of trucks 0 + trucks 2 per respawn setting; rows 8-9 are the
@@ -1443,14 +1443,7 @@ function trace(spec) {
     }
   };
 }
-var ev = (t, why, ages) => ({
-  t: t,
-  side: 0,
-  action: 'distress',
-  why: why,
-  ages: ages || { 'us-s0': 3 },
-  srcAges: ages || { 'us-s0': 3 }
-});
+var ev = (t, why, ages) => ({ t: t, side: 0, action: 'distress', why: why, ages: ages || { 'us-s0': 3 } });
 test('the traced missions are read by name, kind and expiry, and nothing else counts', function () {
   var tr = trace({
     T: 100,
@@ -1497,7 +1490,7 @@ test('row 12 measure: an assault order issued to a protected squad inside its wi
             t >= t0 && who === 'us-s1' ? 'assault' : 'defend'
           ]
         ],
-        events: [ev(50, 'defendObserve us-s0: pinned, until 110 s')]
+        events: [ev(50, 'defendObserve us-s0: pinned, until 60 s')]
       })
     ).assaultIssued;
   assert.equal(run(80, 'us-s0'), 1, 'ordered to assault at 80 s, inside 50 to 110 s');
@@ -1530,7 +1523,97 @@ function pinned(o) {
     events: o.events
   });
 }
-test('row 15 measure: a pull-back is legal on a fresh report and a route out for its episode; stale, no route and no episode are not', function () {
+test('row 15 measure (Sol 8072919089): each pull-back is judged at its own decision time, on the report age and the route-out test, whatever the census labelled around it', function () {
+  // a squad in no distress (its orders are a hold, not an assault): no census episode ever surrounds it
+  var calm = (reps, o) =>
+    trace(
+      Object.assign(
+        {
+          T: 120,
+          safe: [-200, 0],
+          orders: t => [['us-s0', 'supporting', null, 'defend']],
+          reps: reps,
+          events: [ev(42, 'pullBackObserve us-s0: consolidationHold, to A, until 60 s', { 'us-s0': 3 })]
+        },
+        o
+      )
+    );
+  var at = [180, 0, 0.7];
+  var steady = () => ({ 'us-s0': [3, 0.9, 0.5, 100, 0, at, 'B', null, 'advance'] });
+  assert.equal(P.distress(calm(steady)).episodes, 0, 'the control: the census sees no distress episode');
+  var ok = P.g2(calm(steady));
+  assert.deepEqual(
+    [ok.pullBacks, ok.pullBackLegal],
+    [1, 1],
+    'legal with no episode: report fresh, route out'
+  );
+  // the route-out test is on the latest sample at or before the decision: at 42 s that is the 40 s sample
+  var moving = t => ({
+    'us-s0': [3, 0.9, 0.5, 100, 0, t >= 45 ? [-50, 0, 0.7] : at, 'B', null, 'advance']
+  });
+  assert.equal(
+    P.g2(calm(moving)).pullBackLegal,
+    1,
+    'at 42 s the contact is still in front at the 40 s sample'
+  );
+  var late = P.g2(
+    calm(moving, { events: [ev(47, 'pullBackObserve us-s0: overrun, to A, until 60 s', { 'us-s0': 3 })] })
+  );
+  assert.equal(late.pullBackIllegal.noRoute, 1, 'at 47 s the 45 s sample has a contact on the way out');
+  var exact = P.g2(
+    calm(moving, { events: [ev(45, 'pullBackObserve us-s0: overrun, to A, until 60 s', { 'us-s0': 3 })] })
+  );
+  assert.equal(
+    exact.pullBackIllegal.noRoute,
+    1,
+    'a sample at the decision time is the latest at or before it'
+  );
+  // the report age
+  var aged = age =>
+    P.g2(
+      calm(steady, { events: [ev(42, 'pullBackObserve us-s0: pinned, to A, until 60 s', { 'us-s0': age })] })
+    );
+  assert.equal(aged(15).pullBackLegal, 1, '15 s');
+  assert.equal(aged(16).pullBackIllegal.stale, 1, '16 s');
+  assert.equal(
+    P.g2(calm(steady, { events: [ev(42, 'pullBackObserve us-s0: pinned, to A, until 60 s', {})] }))
+      .pullBackIllegal.stale,
+    1,
+    'a decision that names no report age is not assumed fresh'
+  );
+  // nothing to measure on: no report of the squad, no contact in it
+  assert.equal(P.g2(calm(() => ({}))).pullBackIllegal.unmeasured, 1, 'no report of the squad at that sample');
+  assert.equal(
+    P.g2(calm(() => ({ 'us-s0': [3, 0.9, 0.5, 100, 0, null, 'B', null, 'advance'] }))).pullBackIllegal
+      .unmeasured,
+    1,
+    'a report with no contact: no route-out test to pass'
+  );
+  assert.equal(
+    P.g2(calm(() => ({ 'us-s9': [3, 0.9, 0.5, 100, 0, at, 'B', null, 'advance'] }))).pullBackIllegal
+      .unmeasured,
+    1,
+    'a report of another squad is not this squad'
+  );
+  // the route is judged on the squad's report: the safe point toward the contact is no route out
+  assert.equal(P.g2(calm(steady, { safe: [400, 0] })).pullBackIllegal.noRoute, 1);
+  // a safe point that is not away from the contact (80 degrees off the line to it), with nothing on the way, is no route out
+  assert.equal(
+    P.g2(calm(steady, { safe: [150, 300] })).pullBackIllegal.noRoute,
+    1,
+    'the way out is not away from the contact even though no contact is on it'
+  );
+  // a contact of another squad on the line out blocks it
+  var blocked = () => ({
+    'us-s0': [3, 0.9, 0.5, 100, 0, at, 'B', null, 'advance'],
+    'us-s1': [3, 0.9, 0.5, 0, 50, [0, 20, 0.7], 'B', null, 'advance']
+  });
+  assert.equal(
+    P.g2(calm(blocked)).pullBackIllegal.noRoute,
+    1,
+    'a reported contact within 40 m of the way out'
+  );
+  // a census episode is not needed and does not make a bad pull-back legal
   var run = o =>
     P.g2(
       pinned(
@@ -1547,57 +1630,132 @@ test('row 15 measure: a pull-back is legal on a fresh report and a route out for
       )
     );
   assert.deepEqual([run().pullBacks, run().pullBackLegal], [1, 1]);
-  assert.equal(run({ age: 15 }).pullBackLegal, 1, '15 s old');
   assert.equal(run({ age: 16 }).pullBackIllegal.stale, 1);
   assert.equal(run({ safe: [400, 0] }).pullBackIllegal.noRoute, 1, 'the safe point is toward the contact');
-  var none = P.g2(
-    pinned({ events: [ev(40, 'pullBackObserve us-s9: pinned, to A, until 60 s', { 'us-s9': 3 })] })
-  );
+  // the distress kind in the census row is its own: a pull-back changes none of its counts
+  assert.equal(P.distress(calm(steady)).by['pinned, route out'], undefined);
   assert.equal(
-    none.pullBackIllegal.unmeasured,
-    1,
-    'a pull-back for a squad with no distress episode is unmeasured'
+    P.distress(calm(steady)).qual.n,
+    0,
+    'no qualifying episode is made by a pull-back in a squad without distress'
   );
-  assert.equal(run({ T: 20 }).pullBackIllegal.unmeasured >= 0, true);
 });
-test('row 18 measure: a defend-in-place replaces the assault within 10 s and holds to its expiry', function () {
-  var run = (o, why) => {
-    o = Object.assign({ replaceAt: 55, backAt: 9999, lostAt: null }, o);
+test('row 18 measure (Sol 8072919089): the defend order is the protected mission; a later assault, objective, role or posture before expiry is an early reassignment', function () {
+  // a mission at 50 s, until 60 s (expires at 110 s); the assault is replaced at 55 s by posture defend, no objective
+  var run = (change, o) => {
+    o = Object.assign({ at: 90, lostAt: null, why: 'defendInPlace us-s0: pinned, until 60 s' }, o);
     return P.g2(
       trace({
         T: 200,
-        orders: t => [['us-s0', 'supporting', 'B', t >= o.replaceAt && t < o.backAt ? 'defend' : 'assault']],
-        events: [ev(50, why || 'defendInPlace us-s0: pinned, until 110 s')].concat(
+        orders: t =>
+          t < 55
+            ? [['us-s0', 'supporting', 'B', 'assault']]
+            : t >= o.at && change
+              ? change === 'gone'
+                ? []
+                : [change]
+              : [['us-s0', 'holding', null, 'defend']],
+        events: [ev(50, o.why)].concat(
           o.lostAt ? [{ t: o.lostAt, side: 0, action: 'plan', why: 'lost B -> hold', ages: {} }] : []
         )
       })
     );
   };
-  assert.equal(run().inPlaceLegal, 1);
-  assert.equal(run({ replaceAt: 60 }).inPlaceLegal, 1, 'at 10 s');
-  assert.equal(run({ replaceAt: 65 }).inPlaceIllegal.notReplaced, 1, 'later than 10 s');
-  assert.equal(run({ replaceAt: 9999 }).inPlaceIllegal.notReplaced, 1, 'never');
-  assert.equal(run({}, 'defendInPlace us-s0: pinned').inPlaceIllegal.incomplete, 1, 'no expiry');
+  var one = (r, obj, post) => ['us-s0', r, obj, post];
+  assert.equal(run(null).inPlaceLegal, 1, 'defend with no objective from the epoch is not a reassignment');
+  assert.equal(run(one('holding', null, 'defend')).inPlaceLegal, 1, 'an identical refresh is not');
+  assert.equal(run('gone').inPlaceLegal, 1, 'the squad is gone (dead): nothing to protect');
+  assert.equal(run(one('holding', null, 'assault')).inPlaceIllegal.reassignedEarly, 1, 'an assault');
+  assert.equal(run(one('holding', 'B', 'defend')).inPlaceIllegal.reassignedEarly, 1, 'it names an objective');
   assert.equal(
-    run({ backAt: 90 }).inPlaceIllegal.reassignedEarly,
+    run(one('supporting', null, 'defend')).inPlaceIllegal.reassignedEarly,
     1,
-    'back on the assault at 90 s, before 110 s'
+    'it leaves the mission role'
   );
-  assert.equal(run({ backAt: 115 }).inPlaceLegal, 1, 'after the expiry');
+  assert.equal(run(one('holding', null, 'advance')).inPlaceIllegal.reassignedEarly, 1, 'another posture');
+  assert.equal(run(one('holding', null, 'assault'), { at: 115 }).inPlaceLegal, 1, 'after the expiry');
   assert.equal(
-    run({ backAt: 90, lostAt: 88 }).inPlaceLegal,
+    run(one('holding', null, 'assault'), { at: 110 }).inPlaceLegal,
+    0,
+    'at 110 s it is still inside the window'
+  );
+  assert.equal(
+    run(one('holding', null, 'assault'), { at: 111 }).inPlaceLegal,
+    1,
+    'the first sample after the change is at 115 s, after the expiry'
+  );
+  assert.equal(
+    run(one('holding', null, 'assault'), { at: 90, lostAt: 88 }).inPlaceLegal,
     1,
     'a fresh objective loss traced just before explains it'
   );
-  assert.equal(run({ backAt: 90, lostAt: 70 }).inPlaceIllegal.reassignedEarly, 1, 'an old loss does not');
+  assert.equal(
+    run(one('holding', null, 'assault'), { at: 90, lostAt: 70 }).inPlaceIllegal.reassignedEarly,
+    1
+  );
+  // the protection window starts after the assignment epoch: the first non-assault sample, here at 60 s
+  var late = P.g2(
+    trace({
+      T: 200,
+      orders: t => [['us-s0', 'supporting', 'B', t < 60 ? 'assault' : 'defend']],
+      events: [ev(50, 'defendInPlace us-s0: pinned, until 60 s')]
+    })
+  );
+  assert.equal(
+    late.inPlaceLegal,
+    1,
+    'replaced at 60 s (10 s): its own role and objective are the protected order'
+  );
+  assert.equal(
+    P.g2(
+      trace({
+        T: 200,
+        orders: t => [['us-s0', 'supporting', 'B', t < 60 ? 'assault' : t < 80 ? 'defend' : 'advance']],
+        events: [ev(50, 'defendInPlace us-s0: pinned, until 60 s')]
+      })
+    ).inPlaceIllegal.reassignedEarly,
+    1,
+    'a later posture change from the protected order'
+  );
+  // the earlier readings stay
+  assert.equal(
+    run(null, { at: 90, why: 'defendInPlace us-s0: pinned' }).inPlaceIllegal.incomplete,
+    1,
+    'no expiry'
+  );
+  var notReplaced = P.g2(
+    trace({
+      T: 200,
+      orders: t => [['us-s0', 'supporting', 'B', t < 65 ? 'assault' : 'defend']],
+      events: [ev(50, 'defendInPlace us-s0: pinned, until 60 s')]
+    })
+  );
+  assert.equal(notReplaced.inPlaceIllegal.notReplaced, 1, 'later than 10 s');
   var noAssault = P.g2(
     trace({
       T: 200,
       orders: () => [['us-s0', 'supporting', 'B', 'defend']],
-      events: [ev(50, 'defendInPlace us-s0: pinned, until 110 s')]
+      events: [ev(50, 'defendInPlace us-s0: pinned, until 60 s')]
     })
   );
   assert.equal(noAssault.inPlaceIllegal.noAssault, 1, 'it was not assaulting: nothing to replace');
+  // the sample on the decision's own tick is recorded after it: read the order strictly before (Ergo 8077708565)
+  var sameTick = P.g2(
+    trace({
+      T: 200,
+      orders: t => [t < 50 ? ['us-s0', 'supporting', 'B', 'assault'] : ['us-s0', 'holding', null, 'defend']],
+      events: [ev(50, 'defendInPlace us-s0: pinned, until 60 s')]
+    })
+  );
+  assert.equal(sameTick.inPlaceLegal, 1, 'the decision-tick sample shows the replacement, not the order before it');
+  var already = P.g2(
+    trace({
+      T: 200,
+      orders: t => [t < 45 ? ['us-s0', 'supporting', 'B', 'assault'] : ['us-s0', 'holding', null, 'defend']],
+      events: [ev(50, 'defendInPlace us-s0: pinned, until 60 s')]
+    })
+  );
+  assert.equal(already.inPlaceIllegal.noAssault, 1, 'already defending before the decision');
 });
 test('rows 8-10 measure: consolidation seconds, still consolidating at the end, and what each exit rests on', function () {
   var run = o => {
@@ -1803,82 +1961,220 @@ test('order churn is counted per squad-minute', function () {
 
 /* ================== the sets and an end to end run ================== */
 var ARMS6 = ['baseline', 'g1only', 'cand', 'baseline@t2', 'g1only@t2', 'cand@t2'];
+var ARMS8 = ['baseline', 'g1only', 'cand', 'flagoff', 'baseline@t2', 'g1only@t2', 'cand@t2', 'flagoff@t2'];
 var ARM_OPTS = {
   baseline: {},
   g1only: { axisLedger: true },
   cand: { axisLedger: true, defendObserve: true, pullBackObserve: true },
+  flagoff: {},
   'baseline@t2': { trucks: 2 },
   'g1only@t2': { trucks: 2, axisLedger: true },
-  'cand@t2': { trucks: 2, axisLedger: true, defendObserve: true, pullBackObserve: true }
+  'cand@t2': { trucks: 2, axisLedger: true, defendObserve: true, pullBackObserve: true },
+  'flagoff@t2': { trucks: 2 }
 };
-test('g1 is spent, g1-reserve is run only for the head Kit gated and with all six arms', function () {
-  var refusal = fn => {
-    var exit = process.exit,
-      err = console.error,
-      msg = null;
-    process.exit = c => {
-      throw new Error('EXIT ' + c);
-    };
-    console.error = m => (msg = String(m));
-    try {
-      fn();
-    } catch (e) {
-      if (!/^EXIT 2/.test(e.message)) throw e;
-    } finally {
-      process.exit = exit;
-      console.error = err;
-    }
-    return msg;
+var OPTIONS8 = ARMS8.map(n => ARM_OPTS[n]);
+var refusal = fn => {
+  var exit = process.exit,
+    err = console.error,
+    msg = null;
+  process.exit = c => {
+    throw new Error('EXIT ' + c);
   };
-  var run = (A, names, armOpts) => {
-    if (names === undefined) {
-      names = ARMS6;
-      armOpts = ARMS6.map(n => ARM_OPTS[n]);
-    }
-    return refusal(() => G.validateFrozen(A, M, armOpts || [], names));
+  console.error = m => (msg = String(m));
+  try {
+    fn();
+  } catch (e) {
+    if (!/^EXIT 2/.test(e.message)) throw e;
+  } finally {
+    process.exit = exit;
+    console.error = err;
+  }
+  return msg;
+};
+var withSets = (mutate, fn) => {
+  var file = JSON.parse(fs.readFileSync(path.join(DIR, 'census-sets.json'), 'utf8'));
+  mutate(file);
+  var f = path.join(tmp, 'sets-' + Math.random().toString(36).slice(2) + '.json');
+  fs.writeFileSync(f, JSON.stringify(file));
+  var saved = process.env.CENSUS_SETS;
+  process.env.CENSUS_SETS = f;
+  try {
+    return fn();
+  } finally {
+    if (saved === undefined) delete process.env.CENSUS_SETS;
+    else process.env.CENSUS_SETS = saved;
+  }
+};
+test('g1 is spent, g2-validation is run only for the head Kit gated and with all eight arms, and its blocks never alone', function () {
+  var run = (A, names) => {
+    names = names || ARMS8;
+    return refusal(() => G.validateFrozen(A, M, names.map(n => ARM_OPTS[n] || {}), names));
   };
   assert.match(run({ frozen: 'g1', head: 'abcdef1', gated: 'abcdef1' }), /"g1" is spent/);
-  assert.match(run({ frozen: 'g1-reserve', head: 'abcdef1' }), /pass --gated/);
-  assert.match(run({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef2' }), /pass --gated/);
+  assert.match(run({ frozen: 'g2-validation', head: 'abcdef1' }), /pass --gated/);
+  assert.match(run({ frozen: 'g2-validation', head: 'abcdef1', gated: 'abcdef2' }), /pass --gated/);
   assert.match(
-    run({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' }, ['baseline', 'g1only', 'cand']),
-    /needs the arms .*missing baseline@t2, g1only@t2, cand@t2/
+    run({ frozen: 'g2-validation', head: 'abcdef1', gated: 'abcdef1' }, ['baseline', 'g1only', 'cand']),
+    /needs the arms .*missing flagoff, baseline@t2, g1only@t2, cand@t2, flagoff@t2/
   );
-  assert.equal(run({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' }), null);
-  var gateDoc = { g2Gate: G.gateHash(GATE2.GATE), g1Gate: G.gateHash(path.join(DIR, 'g1-gate.json')) };
+  assert.match(
+    run({ frozen: 'g2-validation', head: 'abcdef1', gated: 'abcdef1' }, ARMS6),
+    /missing flagoff, flagoff@t2/,
+    'row 7 (flag-off exactness) is PENDING without the flag-off arms, so the run needs them'
+  );
+  assert.equal(run({ frozen: 'g2-validation', head: 'abcdef1', gated: 'abcdef1' }), null);
+  ['g1-reserve', 'g2-block-b', 'g2-block-c'].forEach(n =>
+    assert.match(
+      run({ frozen: n, head: 'abcdef1', gated: 'abcdef1' }),
+      /is one block of "g2-validation"/,
+      n + ' alone would spend a block'
+    )
+  );
+  assert.match(
+    run({ frozen: 'g2-validation', head: 'abcdef1', gated: 'abcdef1', 'seed-offset': '3' }),
+    /seed-offset/,
+    'the blocks fix their own seeds'
+  );
+  var file = JSON.parse(fs.readFileSync(path.join(DIR, 'census-sets.json'), 'utf8'));
+  assert.deepEqual(file.sets['g2-validation'].requireArms, ARMS8);
+  assert.equal(file.sets['g2-validation'].requireGated, true);
+  assert.ok(file.sets.g1.spent);
+});
+test('the G2 validation manifest (Sol 8073001308): three blocks of nine, hashed now, none of them a seed already inspected', function () {
+  var file = JSON.parse(fs.readFileSync(path.join(DIR, 'census-sets.json'), 'utf8'));
+  var v = file.sets['g2-validation'];
+  assert.deepEqual(v.blocks, ['g1-reserve', 'g2-block-b', 'g2-block-c']);
+  assert.deepEqual(
+    v.blocks.map(n => file.sets[n].seedOffset),
+    [3, 14, 15]
+  );
+  v.blocks.forEach(function (n) {
+    var d = file.sets[n];
+    assert.equal(d.battles.length, 9, n + ': nine setups, 27 battles in all three blocks of a cell');
+    assert.deepEqual(d.battles, G.battlesOf(M, d.seedOffset), n + ' battles are the census cases');
+    assert.equal(d.hash, G.setHash(d.battles));
+    assert.equal(d.blockOf, 'g2-validation');
+    assert.ok(!d.spent);
+  });
   assert.equal(
-    refusal(() => GATE2.checkGates(gateDoc)),
-    null
+    v.hash,
+    G.setHash(v.blocks.map(n => file.sets[n].hash)),
+    'the combined hash is of the block hashes'
   );
+  assert.equal(G.frozenSet('g2-validation', M).hash, v.hash);
+  // not a seed already inspected: offsets 0 (calibration and census), 1 (held-out), 2 (spent g1), 3 (g1-reserve, a block itself)
+  var tuples = o => G.battlesOf(M, o).map(G.battleKey);
+  var inspected = {};
+  [0, 1, 2].forEach(o => tuples(o).forEach(k => (inspected[k] = o)));
+  ['g2-block-b', 'g2-block-c'].forEach(function (n) {
+    tuples(file.sets[n].seedOffset).forEach(k => assert.ok(inspected[k] === undefined, n + ' replays ' + k));
+  });
+  var mine = {};
+  v.blocks.forEach(n =>
+    file.sets[n].battles.forEach(function (b) {
+      assert.ok(!mine[G.battleKey(b)], 'two blocks play ' + G.battleKey(b));
+      mine[G.battleKey(b)] = 1;
+    })
+  );
+  // the rule that picked them: the smallest two offsets above 3 whose nine battles repeat none of offsets 0-3 or each other
+  var used = {};
+  [0, 1, 2, 3].forEach(o => tuples(o).forEach(k => (used[k] = 1)));
+  var picked = [];
+  for (var o = 4; picked.length < 2 && o < 200; o++) {
+    var t = tuples(o);
+    if (t.some(k => used[k])) continue;
+    picked.push(o);
+    t.forEach(k => (used[k] = 1));
+  }
+  assert.deepEqual(picked, [14, 15], 'the blocks are the smallest offsets by the rule');
+  // an edited block, a repeated battle, a block of another set, or a changed block list refuses
+  assert.match(
+    withSets(
+      f => (f.sets['g2-block-b'].battles[0].seed += 1),
+      () => refusal(() => G.frozenSet('g2-validation', M))
+    ),
+    /no longer matches the census cases/
+  );
+  assert.match(
+    withSets(
+      f => (f.sets['g2-validation'].blocks = ['g1-reserve', 'g2-block-b']),
+      () => refusal(() => G.frozenSet('g2-validation', M))
+    ),
+    /no longer matches its blocks/
+  );
+  assert.match(
+    withSets(
+      f => (f.sets['g2-block-c'].blockOf = 'g1'),
+      () => refusal(() => G.frozenSet('g2-validation', M))
+    ),
+    /not a block of it/
+  );
+  assert.match(
+    withSets(
+      function (f) {
+        // block c plays block b's battles
+        f.sets['g2-block-c'].seedOffset = 14;
+        f.sets['g2-block-c'].battles = f.sets['g2-block-b'].battles;
+        f.sets['g2-block-c'].hash = f.sets['g2-block-b'].hash;
+        f.sets['g2-validation'].hash = G.setHash([
+          '1446a37cea81',
+          f.sets['g2-block-b'].hash,
+          f.sets['g2-block-b'].hash
+        ]);
+      },
+      () => refusal(() => G.frozenSet('g2-validation', M))
+    ),
+    /play the same battle twice/
+  );
+  assert.match(
+    withSets(
+      f => (f.sets['g2-block-b'].spent = 'Spent on the head x'),
+      () =>
+        refusal(() =>
+          G.validateFrozen({ frozen: 'g2-validation', head: 'abcdef1', gated: 'abcdef1' }, M, OPTIONS8, ARMS8)
+        )
+    ),
+    /block "g2-block-b" of "g2-validation" is spent/
+  );
+});
+test('the reconciled gate-hash and arm-role guards remain in the combined judge', function () {
+  var gateDoc = { g2Gate: G.gateHash(GATE2.GATE), g1Gate: G.gateHash(path.join(DIR, 'g1-gate.json')) };
+  assert.equal(refusal(() => GATE2.checkGates(gateDoc)), null);
   assert.match(
     refusal(() => GATE2.checkGates(Object.assign({}, gateDoc, { g1Gate: 'deadbeef0000' }))),
     /G1 GATE CHANGED AFTER THE RUN/
   );
+  var A = { frozen: 'g2-validation', head: 'abcdef1', gated: 'abcdef1' };
+  assert.equal(refusal(() => G.validateFrozen(A, M, OPTIONS8, ARMS8)), null);
+  assert.match(refusal(() => G.validateFrozen(A, M, [], ARMS8)), /incomplete or duplicate arm options/);
   assert.match(
-    run({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' }, ARMS6, [{}]),
-    /incomplete or duplicate/
+    refusal(() => G.validateFrozen(A, M, OPTIONS8.concat({}), ARMS8.concat('baseline'))),
+    /incomplete or duplicate arm options/
   );
-  var wrongTrucks = ARMS6.map(n => Object.assign({}, ARM_OPTS[n]));
-  wrongTrucks[5].trucks = 0;
+  var wrongTrucks = OPTIONS8.map(o => Object.assign({}, o));
+  wrongTrucks[6].trucks = 0;
   assert.match(
-    run({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' }, ARMS6, wrongTrucks),
+    refusal(() => G.validateFrozen(A, M, wrongTrucks, ARMS8)),
     /cand@t2 must run trucks=2/
   );
-  var wrongFlags = ARMS6.map(n => Object.assign({}, ARM_OPTS[n]));
+  var wrongFlags = OPTIONS8.map(o => Object.assign({}, o));
   wrongFlags[2].axisLedger = false;
   assert.match(
-    run({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' }, ARMS6, wrongFlags),
+    refusal(() => G.validateFrozen(A, M, wrongFlags, ARMS8)),
     /cand must run with axisLedger=true/
   );
-  var wrongBase = ARMS6.map(n => Object.assign({}, ARM_OPTS[n]));
+  var wrongBase = OPTIONS8.map(o => Object.assign({}, o));
   wrongBase[0].axisLedger = true;
   assert.match(
-    run({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' }, ARMS6, wrongBase),
+    refusal(() => G.validateFrozen(A, M, wrongBase, ARMS8)),
     /baseline must run with axisLedger=false/
   );
-  var file = JSON.parse(fs.readFileSync(path.join(DIR, 'census-sets.json'), 'utf8'));
-  assert.deepEqual(file.sets['g1-reserve'].requireArms, ARMS6);
-  assert.ok(file.sets.g1.spent);
+  var wrongOff = OPTIONS8.map(o => Object.assign({}, o));
+  wrongOff[3].axisLedger = true;
+  assert.match(
+    refusal(() => G.validateFrozen(A, M, wrongOff, ARMS8)),
+    /flagoff must run with axisLedger=false/
+  );
 });
 function runCli(args, env) {
   var r = cp.spawnSync(process.execPath, [path.join(DIR, 'principles-census.js')].concat(args), {
@@ -1888,22 +2184,30 @@ function runCli(args, env) {
   });
   return { code: r.status, text: (r.stdout || '') + (r.stderr || '') };
 }
-test('end to end on a one-battle test set with the six arms: a run of the real code is judged (and cannot pass); the doc is refused when tampered', function () {
+test('end to end on a two-block, one-battle-a-block test set with the six arms: a run of the real code is judged (and cannot pass); the doc is refused when tampered', function () {
   if (process.env.G2_CHECK_NO_BATTLE) return;
   var sets = path.join(tmp, 'test-sets.json');
+  var block = (off, extra) =>
+    Object.assign({ seedOffset: off, cases: ['village-7-3v3'], blockOf: 'g2-validation' }, extra, {
+      battles: G.battlesOf(M, off, ['village-7-3v3']),
+      hash: G.setHash(G.battlesOf(M, off, ['village-7-3v3']))
+    });
+  var b1 = block(97),
+    b2 = block(96);
   var def = {
-    seedOffset: 97,
-    cases: ['village-7-3v3'],
+    blocks: ['g1-reserve', 'g2-block-b'],
+    hash: G.setHash([b1.hash, b2.hash]),
     requireGated: true,
     requireArmRoles: true,
     requireArms: ARMS6
   };
-  def.battles = G.battlesOf(M, def.seedOffset, def.cases);
-  def.hash = G.setHash(def.battles);
-  var other = { seedOffset: 96, cases: ['village-7-3v3'] };
+  var other = { seedOffset: 95, cases: ['village-7-3v3'] };
   other.battles = G.battlesOf(M, other.seedOffset, other.cases);
   other.hash = G.setHash(other.battles);
-  fs.writeFileSync(sets, JSON.stringify({ sets: { 'g1-reserve': def, 'g1-other': other } }));
+  fs.writeFileSync(
+    sets,
+    JSON.stringify({ sets: { 'g1-reserve': b1, 'g2-block-b': b2, 'g2-validation': def, 'g1-other': other } })
+  );
   var env = { CENSUS_SETS: sets };
   var out = path.join(tmp, 'frozen.json');
   var arms = [];
@@ -1917,18 +2221,20 @@ test('end to end on a one-battle test set with the six arms: a run of the real c
     arms.push('--arm', n + ':' + parts.join(','));
   });
   assert.match(
-    runCli(['--frozen', 'g1-reserve', '--head', 'abcdef1', '--arm', 'baseline:'], env).text,
+    runCli(['--frozen', 'g2-validation', '--head', 'abcdef1', '--arm', 'baseline:'], env).text,
     /pass --gated/
   );
   assert.match(
-    runCli(['--frozen', 'g1-reserve', '--head', 'abcdef1', '--gated', 'abcdef1', '--arm', 'baseline:'], env)
-      .text,
+    runCli(
+      ['--frozen', 'g2-validation', '--head', 'abcdef1', '--gated', 'abcdef1', '--arm', 'baseline:'],
+      env
+    ).text,
     /needs the arms/
   );
   var made = runCli(
     [
       '--frozen',
-      'g1-reserve',
+      'g2-validation',
       '--head',
       'abcdef1',
       '--gated',
@@ -1945,7 +2251,17 @@ test('end to end on a one-battle test set with the six arms: a run of the real c
   assert.equal(doc.g2Gate, G.gateHash(path.join(DIR, 'g2-gate.json')));
   assert.equal(doc.frozen.head, 'abcdef1');
   assert.deepEqual(Object.keys(doc.arms).sort(), ARMS6.slice().sort());
-  assert.ok(doc.arms.cand.respawn.off.cases['village-7-3v3'].hash, 'every battle records its trace hash');
+  assert.deepEqual(doc.seedOffsets, [97, 96]);
+  assert.deepEqual(
+    Object.keys(doc.arms.cand.respawn.off.cases).sort(),
+    ['g1-reserve:village-7-3v3', 'g2-block-b:village-7-3v3'],
+    'the cases of every block, each named by its block'
+  );
+  assert.equal(doc.arms.cand.respawn.off.aggregate.battles, 2, 'the aggregate is of both blocks');
+  assert.ok(
+    doc.arms.cand.respawn.off.cases['g1-reserve:village-7-3v3'].hash,
+    'every battle records its trace hash'
+  );
   assert.ok(Array.isArray(doc.arms.cand.scan.writes), 'the static scan looks for direct writes');
   var real = runCli(['--g2', out], env);
   assert.equal(real.code, 1, real.text);
@@ -1954,6 +2270,13 @@ test('end to end on a one-battle test set with the six arms: a run of the real c
     /G2 GATE \(G1 \+ G2a\/G2b, one verdict\): NOT PASSED over 4 cells and 2 respawn pools/
   );
   assert.match(real.text, /\| 8 \| /);
+  assert.match(
+    real.text,
+    /blocks: g1-reserve \(seed offset 97, [0-9a-f]{12}\), g2-block-b \(seed offset 96, /
+  );
+  assert.match(real.text, /each block of this cell on its own/);
+  assert.match(real.text, /- g1-reserve \(seed offset 97, 1 battles an arm; distress episodes:/);
+  assert.match(real.text, /- g2-block-b \(seed offset 96, 1 battles an arm; distress episodes:/);
   assert.match(real.text, /## POOL respawn off: trucks 0 \+ trucks 2, raw counts added/);
   assert.match(real.text, /## POOL respawn on: trucks 0 \+ trucks 2, raw counts added/);
   assert.match(real.text, /not a gate: the pooled rows \(11-14, 16, 17\) in this cell alone/);
@@ -1973,25 +2296,48 @@ test('end to end on a one-battle test set with the six arms: a run of the real c
   tamper('unfrozen', d => delete d.frozen, /not a run on a frozen set/);
   tamper('nohead', d => (d.frozen.head = null), /records no head/);
   tamper('arm', d => delete d.arms['cand@t2'], /lacks the arms cand@t2/);
+  tamper('armDigest', d => delete d.armDigest, /arm digest/);
+  tamper(
+    'block',
+    d => delete d.arms.cand.respawn.off.cases['g2-block-b:village-7-3v3'],
+    /not the whole frozen set/
+  );
+  tamper('offsets', d => (d.seedOffsets = [97]), /seed offsets/);
+  tamper('blocks', d => (d.frozen.blocks = d.frozen.blocks.slice(0, 1)), /other blocks than the set/);
   tamper('cell', d => delete d.arms.cand.respawn.on, /has no respawn on battles/); // the whole-set coverage (#1140) refuses a missing respawn arm before any cell is read
   tamper(
     'otherset',
     d => {
-      d.frozen = Object.assign({}, d.frozen, { name: 'g1-other', hash: other.hash, offset: 96 });
-      d.seedOffset = 96;
+      d.frozen = Object.assign({}, d.frozen, { name: 'g1-other', hash: other.hash, offset: 95 });
+      d.seedOffsets = undefined;
+      d.seedOffset = 95;
     },
-    /is on set g1-other .*, not g1-reserve/
+    /is on set g1-other .*, not g2-validation/
   );
-  tamper('armDigest', d => delete d.armDigest, /arm digest/);
-  tamper('edited', d => d.arms.cand.respawn.on.aggregate.distress.episodes++, /arm digest/);
   tamper(
-    'missingCase',
-    d => delete d.arms.cand.respawn.on.cases['village-7-3v3'],
-    /not the whole frozen set/
+    'wrongTruck',
+    d => {
+      d.arms['cand@t2'].opts.trucks = 0;
+      d.armDigest = G.armDigest(d);
+    },
+    /must run trucks=2/
   );
-  tamper('wrongTruck', d => (d.arms['cand@t2'].opts.trucks = 0), /must run trucks=2/);
-  tamper('wrongRole', d => (d.arms.cand.opts.axisLedger = false), /must run with axisLedger=true/);
-  tamper('wrongOff', d => (d.arms.flagoff = clone(d.arms.cand)), /flagoff must run with axisLedger=false/);
+  tamper(
+    'wrongRole',
+    d => {
+      d.arms.cand.opts.axisLedger = false;
+      d.armDigest = G.armDigest(d);
+    },
+    /must run with axisLedger=true/
+  );
+  tamper(
+    'wrongOff',
+    d => {
+      d.arms.flagoff = clone(d.arms.cand);
+      d.armDigest = G.armDigest(d);
+    },
+    /flagoff must run with axisLedger=false/
+  );
   tamper('blind', d => (d.arms.baseline.respawn.off.aggregate.momentum.blind = 4), /baseline.*blind/);
   tamper('empty', d => (d.arms.g1only.respawn.on.aggregate.momentum.windows = 0), /no axis window/);
   var spent = runCli(['--g2', out]);
@@ -2017,7 +2363,6 @@ test('end to end on a one-battle test set with the six arms: a run of the real c
     ok.text,
     /G2 GATE \(G1 \+ G2a\/G2b, one verdict\): PASSED over 4 cells and 2 respawn pools \(0 FAIL, 0 PENDING/
   );
-  // one sparse cell is carried by its pool: 7 + 12 = 19 distress episodes
   var noHash = clone(okDoc);
   ['baseline', 'flagoff'].forEach(n =>
     ['off', 'on'].forEach(r =>
@@ -2026,12 +2371,13 @@ test('end to end on a one-battle test set with the six arms: a run of the real c
       )
     )
   );
-  var noHashFile = path.join(tmp, 'no-hash.json');
   noHash.armDigest = G.armDigest(noHash);
+  var noHashFile = path.join(tmp, 'no-hash.json');
   fs.writeFileSync(noHashFile, JSON.stringify(noHash));
   var noHashRun = runCli(['--g2', noHashFile], env);
   assert.equal(noHashRun.code, 1, noHashRun.text);
   assert.match(noHashRun.text, /a flag-off or baseline battle has no trace hash/);
+  // one sparse cell is carried by its pool: 7 + 12 = 19 distress episodes
   okDoc.arms['cand@t2'].respawn.off.aggregate.distress.episodes = 7;
   okDoc.arms['cand@t2'].respawn.off.aggregate.distress.unchanged = 2;
   okDoc.armDigest = G.armDigest(okDoc);
@@ -2085,5 +2431,5 @@ if (failed) {
 console.log(
   'G2 gate: ' +
     tests.length +
-    ' checks: rows 1-18 at their bars, past them and without a denominator; the G2 measures on hand-made traces; g1 spent, g1-reserve gated; a six-arm frozen run judged end to end'
+    ' checks: rows 1-18 at their bars, past them and without a denominator; the G2 measures on hand-made traces; g1 spent, g2-validation gated and made of three hashed blocks; a two-block six-arm frozen run judged end to end'
 );

@@ -650,14 +650,18 @@ function trace(spec) {
       t: t,
       owners: spec.owners ? spec.owners(t) : { A: 'neutral', B: 'neutral', C: 'neutral' },
       men: spec.men ? spec.men(t) : {},
-      gens: [0, 1].map(side => ({
-        side: side,
-        focus: spec.focus ? spec.focus(t, side) : 'B',
-        main: 'B',
-        consolidate: spec.consolidate ? spec.consolidate(t, side) : null,
-        rev: 0,
-        orders: side === 0 ? spec.orders(t) : []
-      })),
+      gens: [0, 1].map(side => {
+        var g = {
+          side: side,
+          focus: spec.focus ? spec.focus(t, side) : 'B',
+          main: 'B',
+          consolidate: spec.consolidate ? spec.consolidate(t, side) : null,
+          rev: 0,
+          orders: side === 0 ? spec.orders(t) : []
+        };
+        if (spec.held) g.held = spec.held(t, side);
+        return g;
+      }),
       px: {
         f: [0, 1].map(side => ({
           side: side,
@@ -819,6 +823,7 @@ function mission(o) {
       focus: null,
       consolidate: null,
       owners: null,
+      held: null,
       marks: []
     },
     o
@@ -833,6 +838,7 @@ function mission(o) {
     focus: o.focus || undefined,
     consolidate: o.consolidate || undefined,
     owners: o.owners || undefined,
+    held: o.held || undefined,
     events: (o.why ? [{ t: o.at, side: 0, action: 'plan', why: o.why, ages: {} }] : []).concat(
       o.marks.map(t => ({
         t: t,
@@ -943,6 +949,33 @@ test('the force holding what it has taken allows a mission when the main effort 
   );
   var culm = mission({ s0role: 'supporting', owners: owners, marks: [0] });
   assert.equal(culm.c.supportIllegal.culminated, 1);
+});
+test('holding is judged on the HQ objective beliefs, not the true owners', function () {
+  // B changes hands after the HQ last heard: the world says the enemy holds it at 15 s, but the HQ still
+  // believes it is ours. The runtime opens the mission on that belief, so the judge must accept it.
+  var heardLate = mission({
+    s0role: 'supporting',
+    owners: t => ({ A: 'neutral', B: t >= 15 ? 'ge' : t >= 5 ? 'us' : 'neutral', C: 'neutral' }),
+    held: (t, side) => (side === 0 && t >= 5 && t < 20 ? ['B'] : [])
+  });
+  assert.equal(heardLate.c.supportLegal, 1, 'a loss not yet reported does not undo what the HQ holds');
+  assert.equal(heardLate.c.supportIllegal.notAttacking, 0);
+  // The opposite divergence: the truth says C was taken, but the HQ's objective beliefs do not. The
+  // runtime would not take its holding branch, so the judge must not take it either.
+  var trueOnly = mission({
+    s0role: 'supporting',
+    owners: t => ({ A: 'neutral', B: 'neutral', C: t >= 5 ? 'us' : 'neutral' }),
+    held: () => []
+  });
+  assert.equal(trueOnly.c.supportIllegal.notAttacking, 1, 'true ownership without the belief is not holding');
+  assert.equal(trueOnly.c.supportLegal, 0);
+  // A belief held from the first sample is not something taken during the battle.
+  var fromStart = mission({
+    s0role: 'supporting',
+    owners: () => ({ A: 'neutral', B: 'neutral', C: 'us' }),
+    held: (t, side) => (side === 0 ? ['C'] : [])
+  });
+  assert.equal(fromStart.c.supportIllegal.notAttacking, 1, 'held from the start is not taken');
 });
 test('a consolidation with a focus still ends a support mission', function () {
   var r = mission({ focus: () => 'B', consolidate: t => (t >= 40 ? 'B' : null) });
@@ -1453,10 +1486,11 @@ test('the gate and the measure agree on the share of the movable power the main 
 });
 test('the real frozen sets match the census cases and are not the sets already used (offset 0, 1)', function () {
   var file = JSON.parse(fs.readFileSync(path.join(DIR, 'census-sets.json'), 'utf8'));
-  assert.deepEqual(Object.keys(file.sets), ['g1', 'g1-reserve']);
+  assert.deepEqual(Object.keys(file.sets), ['g1', 'g1-reserve', 'g2-block-b', 'g2-block-c', 'g2-validation']);
   var seen = {};
   Object.keys(file.sets).forEach(function (n) {
     var d = file.sets[n];
+    if (d.blocks) return void assert.equal(G.frozenSet(n, M).hash, d.hash, n + ' is made of its blocks');
     assert.ok(d.seedOffset >= 2, n + ' reuses a seed offset already judged on (0 census, 1 held-out)');
     assert.deepEqual(d.battles, G.battlesOf(M, d.seedOffset), n + ' battles');
     assert.equal(d.hash, G.setHash(d.battles));
@@ -1468,34 +1502,40 @@ test('the real frozen sets match the census cases and are not the sets already u
   });
   assert.equal(file.sets.g1.battles.length, 9);
 });
-var ARMS6 = ['baseline', 'g1only', 'cand', 'baseline@t2', 'g1only@t2', 'cand@t2'];
-// A six-arm positive control must specify the six actual roles, even in a metadata-only check.
+var ARMS6 = ['baseline', 'g1only', 'cand', 'flagoff', 'baseline@t2', 'g1only@t2', 'cand@t2', 'flagoff@t2'];
+// The eight required arms' actual roles, including flagoff (every new flag off) and its trucks-2 pair.
 var OPTIONS6 = [
   {},
   { axisLedger: true },
   { axisLedger: true, defendObserve: true, pullBackObserve: true },
+  {},
   { trucks: 2 },
   { trucks: 2, axisLedger: true },
-  { trucks: 2, axisLedger: true, defendObserve: true, pullBackObserve: true }
+  { trucks: 2, axisLedger: true, defendObserve: true, pullBackObserve: true },
+  { trucks: 2 }
 ];
 test("a frozen run needs the whole set, both respawn settings and a head; the offset is the set's", function () {
-  var FA = { frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' };
+  var FA = { frozen: 'g2-validation', head: 'abcdef1', gated: 'abcdef1' };
   var run = (A, armOpts, names) =>
     refusal(() => G.validateFrozen(A, M, armOpts, names === undefined ? ARMS6 : names));
   assert.equal(run({}), null);
   assert.match(run(FA), /incomplete or duplicate arm options/);
   assert.equal(run(FA, OPTIONS6), null);
   assert.match(run({ frozen: 'nope', head: 'abcdef1' }), /no frozen set called "nope"/);
-  assert.match(run({ frozen: 'g1-reserve', gated: 'abcdef1' }), /pass --head/);
-  assert.match(run({ frozen: 'g1-reserve', head: 'not-a-sha', gated: 'not-a-sha' }), /pass --head/);
+  assert.match(run({ frozen: 'g2-validation', gated: 'abcdef1' }), /pass --head/);
+  assert.match(run({ frozen: 'g2-validation', head: 'not-a-sha', gated: 'not-a-sha' }), /pass --head/);
   assert.match(
-    run({ frozen: 'g1-reserve', head: 'abc', gated: 'abc' }),
+    run({ frozen: 'g2-validation', head: 'abc', gated: 'abc' }),
     /pass --head/,
     'under 7 hex digits is no head'
   );
   assert.match(run(Object.assign({}, FA, { only: 'meeting-3' })), /whole set is judged/);
   assert.match(run(Object.assign({}, FA, { respawn: 'on' })), /both settings/);
-  assert.match(run(Object.assign({}, FA, { 'seed-offset': '1' })), /not the frozen set's 3/);
+  assert.match(
+    run(Object.assign({}, FA, { 'seed-offset': '3' })),
+    /not the frozen set's null/,
+    'the blocks fix their own seeds'
+  );
   ['scenario', 'seed', 'squads', 'enemySquads', 'respawn', 'duration'].forEach(k => {
     var o = {};
     o[k] = 1;
@@ -1504,30 +1544,41 @@ test("a frozen run needs the whole set, both respawn settings and a head; the of
   assert.match(run(FA, [{ axisLedger: true }]), /incomplete or duplicate arm options/);
   assert.match(run(FA, OPTIONS6.concat({}), ARMS6.concat('baseline')), /incomplete or duplicate arm options/);
   var ok = G.validateFrozen(
-    Object.assign({}, FA, { 'seed-offset': '3', respawn: 'off,on' }),
+    Object.assign({}, FA, { respawn: 'off,on' }),
     M,
     OPTIONS6,
     ARMS6
   );
-  assert.deepEqual([ok.name, ok.offset, ok.head], ['g1-reserve', 3, 'abcdef1']);
+  assert.deepEqual([ok.name, ok.offsets, ok.head], ['g2-validation', [3, 14, 15], 'abcdef1']);
+  assert.deepEqual(
+    ok.blocks.map(x => x.name),
+    ['g1-reserve', 'g2-block-b', 'g2-block-c']
+  );
 });
-test('the spent set g1 is never run again; g1-reserve is run only for the head Kit gated, with the whole arm set', function () {
+test('the spent set g1 is never run again; g2-validation is run only for the head Kit gated, with the whole arm set, and its blocks never alone', function () {
   var run = (A, names) => refusal(() => G.validateFrozen(A, M, [], names === undefined ? ARMS6 : names));
   assert.match(run({ frozen: 'g1', head: 'abcdef1', gated: 'abcdef1' }), /"g1" is spent/);
   assert.match(run({ frozen: 'g1', head: 'abcdef1' }), /is spent/, 'with or without a gate');
-  assert.match(run({ frozen: 'g1-reserve', head: 'abcdef1' }), /pass --gated/, 'no gate');
+  assert.match(run({ frozen: 'g2-validation', head: 'abcdef1' }), /pass --gated/, 'no gate');
   assert.match(
-    run({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef2' }),
+    run({ frozen: 'g2-validation', head: 'abcdef1', gated: 'abcdef2' }),
     /pass --gated/,
     'a gate for another head'
   );
   assert.match(
-    run({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' }, ['baseline', 'cand']),
-    /needs the arms .*missing g1only, baseline@t2, g1only@t2, cand@t2/
+    run({ frozen: 'g2-validation', head: 'abcdef1', gated: 'abcdef1' }, ['baseline', 'cand']),
+    /needs the arms .*missing g1only, flagoff, baseline@t2, g1only@t2, cand@t2, flagoff@t2/
   );
-  assert.match(run({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' }, []), /needs the arms/);
+  assert.match(run({ frozen: 'g2-validation', head: 'abcdef1', gated: 'abcdef1' }, []), /needs the arms/);
   var file = JSON.parse(fs.readFileSync(path.join(DIR, 'census-sets.json'), 'utf8'));
   assert.ok(file.sets.g1.spent && !file.sets['g1-reserve'].spent, 'g1 is spent, g1-reserve is not');
+  ['g1-reserve', 'g2-block-b', 'g2-block-c'].forEach(n =>
+    assert.match(
+      run({ frozen: n, head: 'abcdef1', gated: 'abcdef1' }),
+      /is one block of "g2-validation": it is run only as part of it/,
+      n + ' alone would spend a block'
+    )
+  );
 });
 function withSets(mutate, fn) {
   var file = JSON.parse(fs.readFileSync(path.join(DIR, 'census-sets.json'), 'utf8'));
@@ -1595,17 +1646,37 @@ test('an edited frozen set, or a case that changed, makes every judgement refuse
     else M.CASES[0][1].config = savedConfig;
   }
 });
+test('a result of a single-block set (the spent g1, still readable) records the offset the set defines', function () {
+  var check = doc => refusal(() => G.checkFrozenResult(doc, M, 'the file'));
+  var one = Object.assign({}, G.frozenSet('g1', M), { head: 'abcdef1' });
+  var good = { frozen: one, seedOffset: 2, seconds: 600, arms: {} };
+  assert.equal(check(good), null);
+  assert.match(check(Object.assign({}, good, { seedOffset: 1 })), /was run at seed offset 1, not 2/);
+  assert.match(
+    check(Object.assign({}, good, { frozen: Object.assign({}, one, { offset: 1 }) })),
+    /records seed offset 1, the set is 2/
+  );
+});
 test('a result file is a gate run only if it is the frozen set, for a head, from this sets file, and the same as its baseline', function () {
   var good = {
-    frozen: G.validateFrozen({ frozen: 'g1-reserve', head: 'abcdef1', gated: 'abcdef1' }, M, OPTIONS6, ARMS6),
-    seedOffset: 3,
+    frozen: G.validateFrozen(
+      { frozen: 'g2-validation', head: 'abcdef1', gated: 'abcdef1' },
+      M,
+      OPTIONS6,
+      ARMS6
+    ),
+    seedOffsets: [3, 14, 15],
     seconds: 600,
     arms: {}
   };
   var check = (doc, want) => refusal(() => G.checkFrozenResult(doc, M, 'the file', want));
   assert.equal(check(good), null);
   var cases = {};
-  G.battlesOf(M, 3).forEach(b => (cases[b.name] = {}));
+  [
+    ['g1-reserve', 3],
+    ['g2-block-b', 14],
+    ['g2-block-c', 15]
+  ].forEach(x => G.battlesOf(M, x[1]).forEach(b => (cases[x[0] + ':' + b.name] = {})));
   var fullArm = {
     opts: { axisLedger: true },
     respawn: { off: { cases: clone(cases) }, on: { cases: clone(cases) } }
@@ -1632,14 +1703,34 @@ test('a result file is a gate run only if it is the frozen set, for a head, from
   assert.match(check({ frozen: Object.assign({}, good.frozen, { head: null }) }), /records no head/);
   assert.match(check({ frozen: Object.assign({}, good.frozen, { head: 'x' }) }), /invalid head/);
   assert.match(
-    check(Object.assign({}, good, { seedOffset: 1 })),
-    /seed offset/,
-    'the result says the frozen offset, not the one the set defines'
+    check(Object.assign({}, good, { seedOffsets: [3] })),
+    /seed offsets/,
+    'the result says other offsets than the blocks define'
+  );
+  assert.match(
+    check(Object.assign({}, good, { seedOffsets: undefined })),
+    /seed offsets/,
+    'the result records no offsets'
   );
   assert.match(check(Object.assign({}, good, { seconds: 20 })), /600/);
   assert.match(
-    check(Object.assign({}, good, { frozen: Object.assign({}, good.frozen, { offset: 1 }) })),
-    /seed offset/
+    check(
+      Object.assign({}, good, {
+        frozen: Object.assign({}, good.frozen, { blocks: good.frozen.blocks.slice(0, 2) })
+      })
+    ),
+    /other blocks than the set/
+  );
+  assert.match(
+    check(
+      Object.assign({}, good, {
+        frozen: Object.assign({}, good.frozen, {
+          blocks: good.frozen.blocks.map((b, i) => (i ? b : Object.assign({}, b, { hash: 'ffffffffffff' })))
+        })
+      })
+    ),
+    /other blocks than the set/,
+    'a block recorded with another hash'
   );
   assert.match(
     check(Object.assign({}, good, { arms: { cand: { opts: { seed: 1 } } } })),
@@ -1652,7 +1743,7 @@ test('a result file is a gate run only if it is the frozen set, for a head, from
     /another sets file/
   );
   assert.match(check(good, { name: 'g1', hash: 'x' }), /not g1 /);
-  assert.match(check(good, { name: 'g1-reserve', hash: '000000000000' }), /not g1-reserve/);
+  assert.match(check(good, { name: 'g2-validation', hash: '000000000000' }), /not g2-validation/);
   assert.equal(check(good, { name: good.frozen.name, hash: good.frozen.hash }), null);
 });
 

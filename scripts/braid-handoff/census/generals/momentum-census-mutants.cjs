@@ -51,7 +51,12 @@ var MUTANTS = [
   ['gate minRatio not ceiled', 'Math.ceil(b * r.minRatio - 1e-9)', '(b * r.minRatio)'],
   ['reinforce-failure counts any axis', 'if (w.main && bad(w)) {', 'if (bad(w)) {'],
   ['blind samples not counted', 'if (isBlind(s)) R.blind++;', 'if (false) R.blind++;'],
-  ['window starts misaligned', 'for (var t0 = 0; t0 + WINDOW', 'for (var t0 = 5; t0 + WINDOW']
+  ['window starts misaligned', 'for (var t0 = 0; t0 + WINDOW', 'for (var t0 = 5; t0 + WINDOW'],
+  [
+    'held beliefs are not recorded',
+    'if (Array.isArray(br.held)) g.held = br.held.slice();',
+    'if (false) g.held = br.held.slice();'
+  ]
 ];
 
 function run() {

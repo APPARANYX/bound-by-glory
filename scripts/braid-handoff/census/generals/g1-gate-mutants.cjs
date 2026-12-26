@@ -127,7 +127,13 @@ var MUTANTS = [
   ['pc', 'a mission beside a stuck main effort is legal', "reasons.push('stuck')", 'void 0'],
   ['pc', 'a mission with under 60% is legal', "reasons.push('share')", 'void 0'],
 
-  ['pc', 'holding any objective allows a mission', 'trace.samples[0].owners[o] !== mine', 'true'],
+  ['pc', 'holding any objective allows a mission', 'initialHeld.indexOf(o) < 0', 'true'],
+  [
+    'pc',
+    'holding uses true owners instead of the HQ beliefs',
+    'var heldNow = believedHeld(s0, ev.side),',
+    'var heldNow = Object.keys(s0.owners).filter(o => s0.owners[o] === mine),'
+  ],
   [
     'pc',
     'a stalled window is not stuck',
