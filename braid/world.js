@@ -223,6 +223,7 @@
       if (opts.shiftAccess === true && rt.flags.footExposure && rt.flags.routeCover && rt.flags.defendObserve)
         rt.flags.shiftAccess = true;
       if (opts.footEta === true && rt.flags.shiftAccess) rt.flags.footEta = true;
+      if (opts.shiftTies === true && rt.flags.footEta) rt.flags.shiftTies = true;
       /* downedClear:false: the throw check passes over a friend lying wounded
        (he is not counted among the living). On: none within 13 m of the
        burst. */

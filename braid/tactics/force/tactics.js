@@ -1721,6 +1721,22 @@
           best = scored[b2];
           break;
         }
+    // On an active attack the sorted scores already include the margin for
+    // staying. Preserve the original choice if staying ties the best shift.
+    if (rt.flags.shiftTies && axis && axis.attacking && best.passage) {
+      var safer = best;
+      for (var iTie = 0; iTie < scored.length; iTie++) {
+        var other = scored[iTie];
+        if (other.score < best.score) break;
+        if (other.legal === false) continue;
+        if (other.steps[0] === axis.attacking) {
+          safer = best;
+          break;
+        }
+        if (saferShift(other, safer)) safer = other;
+      }
+      best = safer;
+    }
     var same = best.kept;
     var P = {
       id: best.id,

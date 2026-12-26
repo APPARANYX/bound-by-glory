@@ -760,6 +760,7 @@
         // ?axisLedger=1 (or the token axis-ledger, battle B): the generals' axis ledger (#905). Off by default.
         evidenceAge: /[?&]evidenceAge=(1|true|on)(&|$)/i.test(location.search),
         ownForceReports: /[?&]ownForceReports=(1|true|on)(&|$)/i.test(location.search),
+        shiftTies: /[?&]shiftTies=(1|true|on)(&|$)/i.test(location.search),
         footEta: /[?&]footEta=(1|true|on)(&|$)/i.test(location.search),
         shiftAccess: /[?&]shiftAccess=(1|true|on)(&|$)/i.test(location.search),
         footExposure: /[?&]footExposure=(1|true|on)(&|$)/i.test(location.search),
@@ -896,6 +897,7 @@
       intention: flags.intention,
       evidenceAge: flags.evidenceAge,
       ownForceReports: flags.ownForceReports,
+      shiftTies: flags.shiftTies,
       footEta: flags.footEta,
       shiftAccess: flags.shiftAccess,
       footExposure: flags.footExposure,
