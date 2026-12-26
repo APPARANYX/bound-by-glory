@@ -9,7 +9,7 @@ Ivan assigned G3e under #905 comments 8085962533 and 8094462611. Prediction 8095
 **Requirements**: FR-001, FR-002, FR-003
 **Owner (layer and capability)**: Astra, force terrain ledger, derived evidence only.
 
-- **FR-001** Give the HQ brief and the existing shift comparison a conditional estimate for one subsequent inbound foot crossing from a distinct reported origin to an issued destination. Preserve the decision time, observation time, scope, estimated seconds from departure and evidence expiry. Use the latest accepted travel duration. No model of mobilization delay or last man arrival.
+- **FR-001** Give the HQ brief and the existing shift comparison a conditional estimate for one subsequent inbound foot crossing from a distinct reported origin to an issued destination. Preserve the decision time, observation time, scope, estimated seconds from departure and evidence expiry. Use the latest accepted travel duration. Include estimates in the HQ brief even before the destination has an assault window. Never fabricate combat history. No model of mobilization delay or last man arrival.
 - **FR-002** Reject missing, ambiguous, conflicting, impossible, expired, undelivered or blocked evidence. Never use private state, future arrivals, elevation or other classes. Never upgrade access, change a score, order, task, reserve or movement.
 - **FR-003** Require explicit footEta and all nine prior switches. Omission or false restores #1204 exactly. Reset leaves no estimates.
 

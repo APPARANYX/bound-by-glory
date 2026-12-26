@@ -8,11 +8,18 @@
   // No retained reports: rebuilding from L.last after reset clears the view.
   function view(flags, ledger, now, input) {
     if (flags?.terrainIntel !== true || flags.axisLedger !== true) return ledger;
-    const { side, axis, direction, mobility, position, approaches } = input;
+    const { axis } = input;
     if (!Object.hasOwn(ledger.last, axis)) return ledger;
+    const terrain = terrainRows(flags, now, input);
+    return { ...ledger, last: { ...ledger.last, [axis]: { ...ledger.last[axis], terrain } } };
+  }
+
+  // Delivered geography does not require a combat window on this axis.
+  function terrainRows(flags, now, input) {
+    const { side, axis, direction, mobility, position, approaches } = input;
     if (!Array.isArray(approaches) || approaches.length > 3)
       throw RangeError('expected up to three approaches');
-    const terrain = approaches.map(({ approach, origin, reports }) => {
+    return approaches.map(({ approach, origin, reports }) => {
       const scope = { side, axis, direction, mobility, approach };
       const { assessment, reason } = intel.explain(flags, now, scope, reports);
       // Access from a reported origin is distinct from passage on the approach.
@@ -43,8 +50,6 @@
         fromReportedPosition: located ? assessment.access : 'unknown'
       };
     });
-    // Overlay exactly one existing axis. Never pass the overlay back as source.
-    return { ...ledger, last: { ...ledger.last, [axis]: { ...ledger.last[axis], terrain } } };
   }
   // Duration from departure on a subsequent matching crossing. Never an
   // arrival promise for a unit still waiting for orders. No scoring input.
@@ -97,7 +102,7 @@
         fix = { side: side, observedAt: r.src, receivedAt: r.t, x: r.x, z: r.z };
         source = key;
       }
-      var overlay = view(flags, ledger, now, {
+      var rows = terrainRows(flags, now, {
         side: side,
         axis: axis,
         direction: 'inbound',
@@ -105,7 +110,7 @@
         position: fix,
         approaches: [{ approach: o.id, origin: o, reports: reports }]
       });
-      var entry = overlay.last[axis].terrain[0];
+      var entry = rows[0];
       entry.positionSource = source;
       if (
         flags.footEta === true &&
