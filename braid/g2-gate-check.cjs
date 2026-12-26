@@ -2295,7 +2295,7 @@ test('rows 8-10 measure: consolidation seconds, still consolidating at the end, 
           'us-s0':
             t < o.from + 5
               ? rep(3, 0.9, { x: 100, status: 'defend', src: t - 3 })
-              : rep(o.age, o.strength, { x: 100 + o.move, status: o.status, src: t - o.age })
+              : rep(o.age, o.strength, { x: 100 + o.move, status: o.status, src: t - o.age - (o.lag || 0) })
         }),
         events: o.why
           ? [{ t: o.evT != null ? o.evT : o.to - 3, side: 0, action: 'plan', why: o.why, ages: {} }]
@@ -2321,6 +2321,21 @@ test('rows 8-10 measure: consolidation seconds, still consolidating at the end, 
     'names a squad that has no report'
   );
   assert.equal(run({ why: null }).clockOnly, 1, 'no trace at all');
+  // the exit's own trace names the squads (Ergo, #1156): another force trace in the window, naming a squad, is not the exit's
+  // evidence, and nor is the exit trace of another objective
+  assert.equal(
+    run({ why: 'defendObserve us-s0: pinned, until 60 s' }).clockOnly,
+    1,
+    'a mission trace naming the squad is not the consolidation exit trace'
+  );
+  assert.equal(
+    run({ why: 'consolidation at B ends: us-s0 report 2 s old shows moved 20 m' }).clockOnly,
+    1,
+    'another objective'
+  );
+  // the report's age runs from its source time, not its delivery: delivered 3 s ago, sent 15 s and 16 s before the exit
+  assert.equal(run({ lag: 12 }).evidenced, 1, 'sent 15 s before');
+  assert.equal(run({ lag: 13 }).clockOnly, 1, 'delivered fresh but sent 16 s before');
   // the trace window: from 10 s before the last consolidating sample (195 s) to 5 s after the exit (200 s)
   assert.equal(run({ evT: 185 }).evidenced, 1, 'a trace 10 s before the last consolidating sample names it');
   assert.equal(run({ evT: 184 }).clockOnly, 1, 'a trace 11 s before is too early');
