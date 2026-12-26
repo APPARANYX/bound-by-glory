@@ -219,6 +219,9 @@
       rt.flags.pullBackObserve = !!opts.pullBackObserve;
       if (opts.routeCover === true && rt.flags.axisLedger && rt.flags.pullBackObserve)
         rt.flags.routeCover = true;
+      // G3d never enables an upstream capability.
+      if (opts.shiftAccess === true && rt.flags.footExposure && rt.flags.routeCover && rt.flags.defendObserve)
+        rt.flags.shiftAccess = true;
       /* downedClear:false: the throw check passes over a friend lying wounded
        (he is not counted among the living). On: none within 13 m of the
        burst. */

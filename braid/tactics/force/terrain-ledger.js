@@ -92,5 +92,36 @@
       return entry;
     });
   }
-  return Object.freeze({ view, approaches });
+  // A G1 shift can target an axis with no prior combat window. Use the same
+  // delivered geography, but locate every proposed mover, never a bystander.
+  function shift(flags, now, side, axis, issued, inbox, reports, movers) {
+    if (flags?.shiftAccess !== true || flags.terrainIntel !== true) return undefined;
+    const unknown = reason => ({ access: 'unknown', reason });
+    if (!movers.length) return unknown('no movers');
+    let origin = null;
+    for (const key of movers) {
+      const r = inbox[key];
+      if (
+        !r ||
+        r.transit !== 0 ||
+        !Number.isFinite(r.x) ||
+        !Number.isFinite(r.z) ||
+        !Number.isFinite(r.src) ||
+        !Number.isFinite(r.t) ||
+        r.src < 0 ||
+        r.src > r.t ||
+        r.t > now ||
+        now - r.src > 30
+      )
+        return unknown('no foot fix');
+      const areas = issued.filter(o => o.radius > 0 && Math.hypot(r.x - o.x, r.z - o.z) <= o.radius);
+      if (areas.length !== 1 || areas[0].id === axis) return unknown('no distinct origin');
+      if (origin !== null && origin !== areas[0].id) return unknown('mixed origins');
+      origin = areas[0].id;
+    }
+    const scope = { side, axis, direction: 'inbound', mobility: 'foot', approach: origin };
+    const { assessment, reason } = intel.explain(flags, now, scope, reports);
+    return { ...assessment, reason, origin };
+  }
+  return Object.freeze({ view, approaches, shift });
 });
