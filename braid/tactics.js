@@ -126,17 +126,20 @@
           return { id: o.id, x: o.x, z: o.z, radius: o.r };
         });
         var delivered = (view.reports.ground && view.reports.ground[hq]) || [];
-        for (var axis in view.ledgers[hq].last)
-          brief.axes[axis].terrain = Land.approaches(
-            view.flags,
-            view.ledgers[hq],
-            view.t,
-            brief.side,
-            axis,
-            origins,
-            fixes,
-            delivered
-          );
+        const ledger = view.ledgers[hq];
+        const terrainFor = axis =>
+          Land.approaches(view.flags, ledger, view.t, brief.side, axis, origins, fixes, delivered);
+        for (var axis in ledger.last) brief.axes[axis].terrain = terrainFor(axis);
+        // Forecasts are geography. A report can precede the first assault
+        // on its destination. Never invent a row in the combat ledger.
+        if (view.flags.footEta) {
+          brief.footEtas = [];
+          for (const { id } of origins) {
+            if (!delivered.some(r => r.axis === id)) continue;
+            const rows = brief.axes[id]?.terrain || terrainFor(id);
+            for (const row of rows) if (row.footEta) brief.footEtas.push(row.footEta);
+          }
+        }
       }
       return brief;
     },

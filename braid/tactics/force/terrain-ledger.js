@@ -8,11 +8,18 @@
   // No retained reports: rebuilding from L.last after reset clears the view.
   function view(flags, ledger, now, input) {
     if (flags?.terrainIntel !== true || flags.axisLedger !== true) return ledger;
-    const { side, axis, direction, mobility, position, approaches } = input;
+    const { axis } = input;
     if (!Object.hasOwn(ledger.last, axis)) return ledger;
+    const terrain = terrainRows(flags, now, input);
+    return { ...ledger, last: { ...ledger.last, [axis]: { ...ledger.last[axis], terrain } } };
+  }
+
+  // Delivered geography does not require a combat window on this axis.
+  function terrainRows(flags, now, input) {
+    const { side, axis, direction, mobility, position, approaches } = input;
     if (!Array.isArray(approaches) || approaches.length > 3)
       throw RangeError('expected up to three approaches');
-    const terrain = approaches.map(({ approach, origin, reports }) => {
+    return approaches.map(({ approach, origin, reports }) => {
       const scope = { side, axis, direction, mobility, approach };
       const { assessment, reason } = intel.explain(flags, now, scope, reports);
       // Access from a reported origin is distinct from passage on the approach.
@@ -43,9 +50,25 @@
         fromReportedPosition: located ? assessment.access : 'unknown'
       };
     });
-    // Overlay exactly one existing axis. Never pass the overlay back as source.
-    return { ...ledger, last: { ...ledger.last, [axis]: { ...ledger.last[axis], terrain } } };
   }
+  // Duration from departure on a subsequent matching crossing. Never an
+  // arrival promise for a unit still waiting for orders. No scoring input.
+  function forecast(now, side, origin, axis, assessment, oldestFix) {
+    const { access, observedAt, travelSeconds } = assessment;
+    if (access !== 'reported-passable' || !(travelSeconds > 0 && travelSeconds <= observedAt)) return null;
+    return {
+      side,
+      origin,
+      axis,
+      direction: 'inbound',
+      mobility: 'foot',
+      issuedAt: now,
+      observedAt,
+      validUntil: Math.min(observedAt, oldestFix) + 30,
+      secondsFromDeparture: travelSeconds
+    };
+  }
+
   // A derived view only. Scope by issued origin, never by a route guessed
   // from a centroid. Use the newest delivered squad fix in each origin.
   // inbox is the force view's already age-checked position picture.
@@ -79,7 +102,7 @@
         fix = { side: side, observedAt: r.src, receivedAt: r.t, x: r.x, z: r.z };
         source = key;
       }
-      var overlay = view(flags, ledger, now, {
+      var rows = terrainRows(flags, now, {
         side: side,
         axis: axis,
         direction: 'inbound',
@@ -87,8 +110,20 @@
         position: fix,
         approaches: [{ approach: o.id, origin: o, reports: reports }]
       });
-      var entry = overlay.last[axis].terrain[0];
+      var entry = rows[0];
       entry.positionSource = source;
+      if (
+        flags.footEta === true &&
+        flags.shiftAccess === true &&
+        fix &&
+        entry.fromReportedPosition === 'reported-passable'
+      ) {
+        const areas = issued.filter(a => a.radius > 0 && Math.hypot(fix.x - a.x, fix.z - a.z) <= a.radius);
+        if (areas.length === 1 && areas[0] === o) {
+          const estimate = forecast(now, side, o.id, axis, entry.assessment, fix.observedAt);
+          if (estimate) entry.footEta = estimate;
+        }
+      }
       return entry;
     });
   }
@@ -98,7 +133,8 @@
     if (flags?.shiftAccess !== true || flags.terrainIntel !== true) return undefined;
     const unknown = reason => ({ access: 'unknown', reason });
     if (!movers.length) return unknown('no movers');
-    let origin = null;
+    let origin = null,
+      oldestFix = now;
     for (const key of movers) {
       const r = inbox[key];
       if (
@@ -118,10 +154,16 @@
       if (areas.length !== 1 || areas[0].id === axis) return unknown('no distinct origin');
       if (origin !== null && origin !== areas[0].id) return unknown('mixed origins');
       origin = areas[0].id;
+      oldestFix = Math.min(oldestFix, r.src);
     }
     const scope = { side, axis, direction: 'inbound', mobility: 'foot', approach: origin };
     const { assessment, reason } = intel.explain(flags, now, scope, reports);
-    return { ...assessment, reason, origin };
+    const result = { ...assessment, reason, origin };
+    if (flags.footEta === true) {
+      const estimate = forecast(now, side, origin, axis, assessment, oldestFix);
+      if (estimate) result.footEta = estimate;
+    }
+    return result;
   }
   return Object.freeze({ view, approaches, shift });
 });
