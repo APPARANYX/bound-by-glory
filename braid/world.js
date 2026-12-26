@@ -207,6 +207,7 @@
       // G3a is a report overlay only. Never enable a prerequisite implicitly.
       if (opts.terrainIntel === true && rt.flags.axisLedger && rt.flags.evidenceAge && rt.cfg.ownForceReports)
         rt.flags.terrainIntel = true;
+      if (opts.footExposure === true && rt.flags.terrainIntel) rt.flags.footExposure = true;
       /* defendObserve (G2a) and pullBackObserve (G2b), with axisLedger (#905 8068574905): a squad of his in
          distress (pinned, overrun or surrounded, on his fresh reports) is given a defensive mission, intent
          and area and expiry only: observe from an area set back from its contact (G2a), or pull back to a
@@ -2687,6 +2688,53 @@
         }
       }
       // A man's own uninterrupted walk from one issued area to another.
+      // Historical shelter against one directly observed point. Never look
+      // up the tracked body. No sample is evidence of all-round protection.
+      function footSample(b) {
+        var th = rt.bestTrack(b.idx);
+        if (
+          !th ||
+          th.src !== Braid.SRC.seen ||
+          !(th.sub >= 0) ||
+          th.vx !== 0 ||
+          th.vz !== 0 ||
+          !Number.isFinite(th.x) ||
+          !Number.isFinite(th.z) ||
+          !Number.isFinite(th.seen) ||
+          th.seen < 0 ||
+          th.seen > time ||
+          time - th.seen > 30
+        )
+          return null;
+        return {
+          sub: th.sub,
+          x: th.x,
+          z: th.z,
+          since: th.seen,
+          sheltered: terrain.protectedAt(b.x, b.z, b.stance, th.x, th.z),
+          exposed: 0,
+          covered: false
+        };
+      }
+
+      function extendSample(previous, sample, elapsed) {
+        if (
+          !previous ||
+          !sample ||
+          previous.sub !== sample.sub ||
+          previous.x !== sample.x ||
+          previous.z !== sample.z
+        )
+          return null;
+        previous.since = Math.min(previous.since, sample.since);
+        if (time - previous.since > 30) return null;
+        // Count the interval as exposed if either endpoint was exposed.
+        if (previous.sheltered && sample.sheltered) previous.covered = true;
+        else previous.exposed += elapsed;
+        previous.sheltered = sample.sheltered;
+        return previous;
+      }
+
       // Sample only ordinary foot execution. A missed tick (ride, casualty),
       // relocation, reassignment or restart breaks the chain. No path or
       // ground truth crosses the radio, only the traversed pair and time.
@@ -2704,6 +2752,7 @@
         ) {
           prior = fixes[b.idx] = { epoch: rt.epoch, sq: sq, origin: null };
         }
+        var elapsed = time - prior.t;
         prior.x = b.x;
         prior.z = b.z;
         prior.t = time;
@@ -2718,11 +2767,17 @@
           }
           area = o.id;
         }
+        var sample = null;
+        if (rt.flags.footExposure) {
+          if (area !== null || (prior.origin !== null && prior.shelter)) sample = footSample(b);
+          if (prior.origin !== null && prior.origin !== area)
+            prior.shelter = extendSample(prior.shelter, sample, elapsed);
+        }
         if (area === null) return;
         if (prior.origin !== null && prior.origin !== area && sq >= 0) {
           var pending = rt.pendingGround || (rt.pendingGround = []);
           var batch = pending[sq] || (pending[sq] = []);
-          batch.push({
+          var trip = {
             side: rt.i.side[b.idx] === 0 ? 'us' : 'ge',
             axis: area,
             approach: prior.origin,
@@ -2734,8 +2789,18 @@
             kind: 'traversed',
             complete: true,
             travelSeconds: time - prior.departed
-          });
+          };
+          var proof = prior.shelter;
+          if (rt.flags.footExposure && proof) {
+            trip.cover = !proof.exposed ? 'continuous' : proof.covered ? 'partial' : 'none';
+            trip.exposedSeconds = proof.covered
+              ? Math.min(proof.exposed, trip.travelSeconds)
+              : trip.travelSeconds;
+            trip.reference = { x: proof.x, z: proof.z, observedAt: proof.since };
+          }
+          batch.push(trip);
         }
+        if (rt.flags.footExposure) prior.shelter = sample;
         prior.origin = area;
         prior.departed = time;
       }

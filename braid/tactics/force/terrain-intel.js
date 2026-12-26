@@ -67,6 +67,31 @@
         exposedSeconds: travel !== null && exposure > travel ? null : exposure,
         travelSeconds: travel
       };
+      // A recent arrival cannot refresh old shelter evidence. Keep the
+      // passage and travel clock even when the reference is unknown.
+      if (options.footExposure === true && scope.mobility === 'foot' && complete) {
+        const ref = r.reference;
+        if (
+          !Number.isFinite(ref?.x) ||
+          !Number.isFinite(ref.z) ||
+          seconds(ref.observedAt) === null ||
+          ref.observedAt > r.observedAt ||
+          now - ref.observedAt > AGE ||
+          travel === null ||
+          travel <= 0 ||
+          Math.round((r.observedAt - ref.observedAt) * 1e6) < Math.round(travel * 1e6) ||
+          !facts.cover ||
+          facts.exposedSeconds === null ||
+          (facts.cover === 'continuous' && exposure !== 0) ||
+          (facts.cover === 'none' && exposure !== travel) ||
+          (facts.cover === 'partial' && !(exposure > 0 && exposure < travel))
+        ) {
+          facts.cover = null;
+          facts.exposedSeconds = null;
+        } else {
+          facts.reference = { x: ref.x, z: ref.z, observedAt: ref.observedAt };
+        }
+      }
       const key = JSON.stringify([r.source, r.observation]);
       const reading = blocked ? 'closure' : complete ? 'complete' : 'incomplete';
       const age = now - r.observedAt;
