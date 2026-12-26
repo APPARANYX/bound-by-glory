@@ -2308,7 +2308,10 @@
     var was = P.support[j];
     if (was && !P.offAxis[j] && culminatedAny(rt, force, was)) P.offAxis[j] = { from: was, at: rt.t };
     var off = P.offAxis[j],
-      o = chooseObjective(rt, force, j, current, assigned);
+      // G4 retires the named G1 support assault, including after a gain.
+      // Only a defence may compete outside the main effort. With no held
+      // objective, the existing hold order below keeps the squad local.
+      o = chooseObjective(rt, force, j, current, assigned, rt.flags.singleAssault);
     if (off && o) {
       var ok =
         ownerOf(rt, force, o.id) === sideOf(rt, force) ||
