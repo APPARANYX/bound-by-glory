@@ -204,6 +204,9 @@
          default here and in the Lab (?axisLedger=1 or the token axis-ledger on): off, the generals plan as
          before, exactly. */
       rt.flags.axisLedger = !!opts.axisLedger;
+      // G3a is a report overlay only. Never enable a prerequisite implicitly.
+      if (opts.terrainIntel === true && rt.flags.axisLedger && rt.flags.evidenceAge && rt.cfg.ownForceReports)
+        rt.flags.terrainIntel = true;
       /* defendObserve (G2a) and pullBackObserve (G2b), with axisLedger (#905 8068574905): a squad of his in
          distress (pinned, overrun or surrounded, on his fresh reports) is given a defensive mission, intent
          and area and expiry only: observe from an area set back from its contact (G2a), or pull back to a
@@ -1531,6 +1534,7 @@
             }
           }
           if (best) {
+            if (rt.footFix) rt.footFix[b.idx] = null;
             b.x = best[0];
             b.z = best[1];
             rt.f.x[b.idx] = b.x;
@@ -2648,6 +2652,59 @@
             return;
           }
         }
+      }
+      // A man's own uninterrupted walk from one issued area to another.
+      // Sample only ordinary foot execution. A missed tick (ride, casualty),
+      // relocation, reassignment or restart breaks the chain. No path or
+      // ground truth crosses the radio, only the traversed pair and time.
+      function notePassage(b, dt) {
+        var fixes = rt.footFix || (rt.footFix = []),
+          sq = rt.i.parent[b.idx],
+          prior = fixes[b.idx];
+        if (
+          !prior ||
+          prior.epoch !== rt.epoch ||
+          prior.sq !== sq ||
+          Math.abs(time - prior.t - dt) > 0.0000011 ||
+          prior.x !== b.previous.x ||
+          prior.z !== b.previous.z
+        ) {
+          prior = fixes[b.idx] = { epoch: rt.epoch, sq: sq, origin: null };
+        }
+        prior.x = b.x;
+        prior.z = b.z;
+        prior.t = time;
+        var it = rt.objectives.values(),
+          area = null;
+        for (var step = it.next(); !step.done; step = it.next()) {
+          var o = step.value;
+          if (!(o.r > 0 && (o.x - b.x) ** 2 + (o.z - b.z) ** 2 <= o.r * o.r)) continue;
+          if (area !== null) {
+            prior.origin = null;
+            return;
+          }
+          area = o.id;
+        }
+        if (area === null) return;
+        if (prior.origin !== null && prior.origin !== area && sq >= 0) {
+          var pending = rt.pendingGround || (rt.pendingGround = []);
+          var batch = pending[sq] || (pending[sq] = []);
+          batch.push({
+            side: rt.i.side[b.idx] === 0 ? 'us' : 'ge',
+            axis: area,
+            approach: prior.origin,
+            direction: 'inbound',
+            mobility: 'foot',
+            source: rt.ext[b.idx],
+            observation: String(time),
+            observedAt: time,
+            kind: 'traversed',
+            complete: true,
+            travelSeconds: time - prior.departed
+          });
+        }
+        prior.origin = area;
+        prior.departed = time;
       }
       function moveBody(b, it, dt) {
         b.moving = false;
@@ -5126,6 +5183,7 @@
           settleProne(b);
           if (b.gun) nests.settle(b, dt);
           var stepLen = Math.hypot(b.x - b.previous.x, b.z - b.previous.z);
+          if (rt.flags.terrainIntel) notePassage(b, dt);
           b.travel = (b.travel || 0) + stepLen;
           breathe(b, it, stepLen / dt, dt);
           /* playerGait: the gait the played man asked for, for the renderer (presentation reads it; the AI never

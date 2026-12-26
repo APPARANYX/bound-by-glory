@@ -767,6 +767,10 @@
         report.size = rt.children[c.i] ? rt.children[c.i].length : 0;
       }
       if (report.contact && rt.flags.evidenceAge) report.contact.observedAt = c.threat.seen;
+      if (rt.flags.terrainIntel && rt.pendingGround && rt.pendingGround[c.i]) {
+        report.ground = rt.pendingGround[c.i];
+        rt.pendingGround[c.i] = null;
+      }
       rt.send(c.i, p, 'sitrep', report, 'radio');
       f.sitrepAt[c.i] = c.t;
     }

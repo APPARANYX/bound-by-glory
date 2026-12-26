@@ -1182,6 +1182,34 @@
       if (d.posture !== undefined) kept.posture = d.posture;
       if (d.transit !== undefined) kept.transit = d.transit;
       if (d.size !== undefined) kept.size = d.size;
+      // Keep received geography across routine replacements of the squad fix.
+      // Stamp delivery here, never at the sender. A new sitrep cannot renew a trip.
+      if (
+        this.flags.terrainIntel &&
+        Array.isArray(d.ground) &&
+        Number.isFinite(d.sentAt) &&
+        d.sentAt <= this.t
+      ) {
+        var ground = this.reports.ground || (this.reports.ground = []);
+        var rows = (ground[to] || []).filter(function (row) {
+          return this.t - row.observedAt <= 30;
+        }, this);
+        for (var g = 0; g < d.ground.length; g++) {
+          var fact = d.ground[g];
+          if (
+            !fact ||
+            !Number.isFinite(fact.observedAt) ||
+            fact.observedAt < 0 ||
+            fact.observedAt > d.sentAt ||
+            this.t - fact.observedAt > 30
+          )
+            continue;
+          var trip = copy(fact);
+          trip.receivedAt = this.t;
+          rows.push(trip);
+        }
+        ground[to] = rows;
+      }
       this.schedule(to, this.t + 0.1);
     } else if (m.kind === 'objective') {
       if (I.kind[to] === KIND.SQUAD) {
@@ -1934,6 +1962,9 @@
     this.objectives.forEach(function (o) {
       o.garrison = -1;
     });
+    delete this.footFix;
+    delete this.pendingGround;
+    delete this.reports.ground;
     this.ledgers = undefined; // the generals' ledgers, when there are any: of the old clock too
     // The order channel's memory (Core.sendOrder, sendTask): what each squad and man was last sent and when. Of the old
     // clock, it would hold back the first order or task of the new one. The four are made together, so all four go.
