@@ -6,7 +6,8 @@
       require('./tactics/soldier/tactics.js'),
       require('./tactics/squad/tactics.js'),
       require('./tactics/force/tactics.js'),
-      require('./tactics/post/tactics.js')
+      require('./tactics/post/tactics.js'),
+      require('./tactics/force/terrain-ledger.js')
     );
   else
     root.BraidTactics = factory(
@@ -14,9 +15,10 @@
       root.BraidTacticsSoldier,
       root.BraidTacticsSquad,
       root.BraidTacticsForce,
-      root.BraidTacticsPost
+      root.BraidTacticsPost,
+      root.BraidTerrainLedger
     );
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Core, Soldier, Squad, Force, Post) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Core, Soldier, Squad, Force, Post, Land) {
   'use strict';
 
   // The force gets squad fixes from its own reports. Before a fix, the known
@@ -32,6 +34,10 @@
       picture = [],
       assignments = [];
     picture[hq] = reports;
+    if (rt.flags.terrainIntel && rt.reports.ground) {
+      picture.ground = [];
+      picture.ground[hq] = rt.reports.ground[hq];
+    }
     // The HQ report picture has two uses. Fresh squad fixes support planning.
     // The last delivered warning may still veto a route after the squad is gone.
     // Build it from this HQ's inbox, independent of the current roster.
@@ -103,7 +109,27 @@
     context: Core.context,
     prepare: prepare,
     brief: function (rt, hq) {
-      return Force.brief(rt.cfg && rt.cfg.ownForceReports === true ? forceView(rt, hq) : rt, hq);
+      var view = rt.cfg && rt.cfg.ownForceReports === true ? forceView(rt, hq) : rt;
+      var brief = Force.brief(view, hq);
+      if (brief && view.flags.terrainIntel && brief.axes && view.ledgers && view.ledgers[hq]) {
+        var fixes = view.reports[hq] || {};
+        var origins = Array.from(view.objectives.values(), function (o) {
+          return { id: o.id, x: o.x, z: o.z, radius: o.r };
+        });
+        var delivered = (view.reports.ground && view.reports.ground[hq]) || [];
+        for (var axis in view.ledgers[hq].last)
+          brief.axes[axis].terrain = Land.approaches(
+            view.flags,
+            view.ledgers[hq],
+            view.t,
+            brief.side,
+            axis,
+            origins,
+            fixes,
+            delivered
+          );
+      }
+      return brief;
     },
     record: Post.record,
     VERDICT: Core.VERDICT,

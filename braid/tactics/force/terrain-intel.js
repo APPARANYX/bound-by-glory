@@ -1,0 +1,121 @@
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.BraidTerrainIntel = factory();
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  /* Read-only G3 assessment. One scoped approach from the issued brief and the
+   * received terrain reports for it. A traversal covers the whole approach,
+   * including both endpoints. A closure may be anywhere along it. Reports
+   * carry original source and observation IDs through every relay. Supply
+   * the last unresolved closure even after it ages out. No world or orders. */
+  const AGE = 30;
+  const fields = ['side', 'axis', 'approach', 'direction', 'mobility'];
+  const valid = x => typeof x === 'string' && x.trim().length > 0;
+  const seconds = n => (Number.isFinite(n) && n >= 0 ? n : null);
+
+  function assess(options, now, scope, reports) {
+    return explain(options, now, scope, reports)?.assessment;
+  }
+
+  // Diagnostics are caller-local. Never inspect the payload before delivery.
+  function explain(options, now, scope, reports) {
+    if (options?.terrainIntel !== true) return undefined;
+    const unknown = {
+      access: 'unknown',
+      cover: null,
+      exposedSeconds: null,
+      travelSeconds: null,
+      observedAt: null
+    };
+    const evidence = [];
+    const result = (reason, assessment = unknown) => ({ assessment, reason, evidence });
+    if (
+      seconds(now) === null ||
+      !fields.every(k => valid(scope?.[k])) ||
+      !['foot', 'truck', 'armor'].includes(scope.mobility)
+    )
+      return result('invalid-scope');
+
+    const seen = new Map();
+    let conflict = false;
+    for (const r of Array.isArray(reports) ? reports : []) {
+      if (seconds(r?.receivedAt) === null || r.receivedAt > now) {
+        evidence.push({ reading: 'undelivered' });
+        continue;
+      }
+      if (!fields.slice(0, 4).every(k => r[k] === scope[k])) continue;
+      if (r.mobility !== scope.mobility) {
+        evidence.push({ reading: 'wrong-class' });
+        continue;
+      }
+      if (
+        !valid(r.source) ||
+        !valid(r.observation) ||
+        seconds(r.observedAt) === null ||
+        r.observedAt > r.receivedAt
+      ) {
+        evidence.push({ reading: 'invalid-source' });
+        continue;
+      }
+      const blocked = r.kind === 'blocked';
+      const complete = r.kind === 'traversed' && r.complete === true;
+      const travel = complete ? seconds(r.travelSeconds) : null;
+      const exposure = complete ? seconds(r.exposedSeconds) : null;
+      const facts = {
+        cover: complete && ['none', 'partial', 'continuous'].includes(r.cover) ? r.cover : null,
+        exposedSeconds: travel !== null && exposure > travel ? null : exposure,
+        travelSeconds: travel
+      };
+      const key = JSON.stringify([r.source, r.observation]);
+      const reading = blocked ? 'closure' : complete ? 'complete' : 'incomplete';
+      const age = now - r.observedAt;
+      const row = {
+        source: r.source,
+        observation: r.observation,
+        observedAt: r.observedAt,
+        receivedAt: r.receivedAt,
+        age,
+        expiresAt: r.observedAt + AGE,
+        expired: age > AGE,
+        reading,
+        facts
+      };
+      const prior = seen.get(key);
+      if (prior) {
+        if (
+          prior.observedAt !== row.observedAt ||
+          prior.reading !== reading ||
+          JSON.stringify(prior.facts) !== JSON.stringify(facts)
+        )
+          conflict = true;
+        prior.receivedAt = Math.min(row.receivedAt, prior.receivedAt);
+      } else {
+        seen.set(key, row);
+        evidence.push(row);
+      }
+    }
+    if (conflict) return result('contradiction');
+    let latest = null;
+    let disputed = false;
+    for (const row of seen.values()) {
+      if (row.reading === 'incomplete') continue;
+      if (!latest || row.observedAt > latest.observedAt) {
+        latest = row;
+        disputed = false;
+      } else if (
+        row.observedAt === latest.observedAt &&
+        (row.reading !== latest.reading || JSON.stringify(row.facts) !== JSON.stringify(latest.facts))
+      ) {
+        disputed = true;
+      }
+    }
+    if (!latest) return result('no-proof');
+    if (disputed) return result('contradiction');
+    if (latest.expired) return result('expired');
+    const observedAt = latest.observedAt;
+    if (latest.reading === 'closure') return result('closure', { ...unknown, access: 'blocked', observedAt });
+    return result('complete', { ...latest.facts, access: 'reported-passable', observedAt });
+  }
+  return Object.freeze({ assess, explain });
+});
