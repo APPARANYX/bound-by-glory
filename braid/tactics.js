@@ -32,6 +32,23 @@
       picture = [],
       assignments = [];
     picture[hq] = reports;
+    // The HQ report picture has two uses. Fresh squad fixes support planning.
+    // The last delivered warning may still veto a route after the squad is gone.
+    // Build it from this HQ's inbox, independent of the current roster.
+    if (rt.flags.evidenceAge) {
+      var warnings = [];
+      picture.routeWarnings = [];
+      picture.routeWarnings[hq] = warnings;
+      for (var id in inbox) {
+        var report = inbox[id];
+        if (report && report.contact)
+          warnings.push({
+            t: report.t,
+            src: report.src,
+            contact: { x: report.contact.x, z: report.contact.z }
+          });
+      }
+    }
     alive[hq] = rt.i.alive[hq];
     for (var k = 0; k < squads.length; k++) {
       var j = squads[k],

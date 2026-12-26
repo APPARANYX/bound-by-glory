@@ -546,8 +546,9 @@
           // what a distress is read from (G2): its strength, stress and contact, as reported
           str: r.strength || 0,
           stress: r.stress || 0,
-          cx: contact ? r.contact.x : null,
-          cz: contact ? r.contact.z : null
+          // Keep raw coordinates for route vetoes. Distress still requires historyContact.
+          cx: r.contact ? r.contact.x : null,
+          cz: r.contact ? r.contact.z : null
         });
         if (rt.flags.evidenceAge && contact) hist[hist.length - 1].seen = r.contact.observedAt;
         while (hist.length && rt.t - hist[0].t > HIST_S) hist.shift();
@@ -1028,28 +1029,21 @@
     }
     return false;
   }
-  /* With evidenceAge, recheck each sighting at decision time, even in history.
-     Legacy route test, none merged: every contact in a report his squads sent in the last
-     EVIDENCE_AGE + 10 s (the ledger's history keeps each one, not only a squad's last), and in every report
-     received in the last EVIDENCE_AGE + 5 s. A blocking test takes the wider set, so that whatever the census
-     reads as fresh on its samples 5 s apart, by receipt, is in it. */
+  /* Veto only. Keep the wider receipt and history windows so a warning
+     held at the last 5 s sample can still block the line to HQ. These
+     coordinates never count as current contact or evidence to withdraw. */
   function routeContacts(rt, force) {
-    var reps = rt.reports[force] || {},
+    var reps = (rt.reports.routeWarnings && rt.reports.routeWarnings[force]) || rt.reports[force] || {},
       hist = ledgerOf(rt, force).hist,
       out = [];
     for (var key in reps) {
       var r = reps[key];
-      if (
-        rt.flags.evidenceAge
-          ? contactFresh(rt, r)
-          : r && r.contact && (fresh(rt, r) || rt.t - r.t <= EVIDENCE_AGE + 5)
-      )
+      if (r && r.contact && (fresh(rt, r) || (r.t <= rt.t && rt.t - r.t <= EVIDENCE_AGE + 5)))
         out.push({ x: r.contact.x, z: r.contact.z });
     }
     for (var sq in hist)
       for (var k = hist[sq].length - 1; k >= 0 && rt.t - hist[sq][k].t <= EVIDENCE_AGE + 10; k--)
-        if (hist[sq][k].cx != null && historyContact(rt, hist[sq][k]))
-          out.push({ x: hist[sq][k].cx, z: hist[sq][k].cz });
+        if (hist[sq][k].cx != null) out.push({ x: hist[sq][k].cx, z: hist[sq][k].cz });
     return out;
   }
   /* Whether every contact the squad reported in the last 7 s (the one the census may hold for it at its sample
@@ -1058,7 +1052,7 @@
     var h = ledgerOf(rt, force).hist[rt.ext[j]] || [],
       toS = Math.atan2(hz - z, hx - x);
     for (var k = h.length - 1; k >= 0 && rt.t - h[k].t <= 7; k--) {
-      if (h[k].cx == null || !historyContact(rt, h[k])) continue;
+      if (h[k].cx == null) continue;
       var a = Math.abs(toS - Math.atan2(h[k].cz - z, h[k].cx - x));
       if (a > Math.PI) a = 2 * Math.PI - a;
       if (a <= Math.PI / 2) return false;
