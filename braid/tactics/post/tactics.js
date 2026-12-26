@@ -727,7 +727,10 @@
        stood, so it could never be completed (881 started, 62 finished). */
     if (!c.contact && !c.danger) {
       I.boundState[c.i] = 0;
-      I.boundTeam[c.i] = -1;
+      // G3b routeCover keeps the team that must retry in -5/-6. Clearing it here, after observe's refusal,
+      // would silently give the next bound to the other team when contact returns.
+      var bt = I.boundTeam[c.i];
+      if (bt !== -5 && bt !== -6) I.boundTeam[c.i] = -1;
     }
     var p = I.parent[c.i];
     if (p >= 0 && c.t - f.sitrepAt[c.i] > rt.cfg.sitrepEvery) {

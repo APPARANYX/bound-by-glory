@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const { createBattle } = require('./world.js');
 const Core = require('./tactics/core/tactics.js');
+const Tactics = require('./tactics.js');
 const observe = require('./tactics/squad/tactics.js').table.find(a => a.id === 'observe');
 const options = {
   scenario: 'meeting',
@@ -153,6 +154,18 @@ for (const key of ['axisLedger', 'pullBackObserve'])
 const off = fixture(false);
 assert.equal(off.rt.adapter.boundProof, undefined);
 assert.equal(off.decide({ threat: null }), '01010101');
+// A lost-track refusal records the team to retry. Squad post runs in the same think and used to clear it.
+for (const [team, marker] of [[0, -5], [1, -6]]) {
+  const f = fixture();
+  f.rt.i.boundTeam[f.s] = team;
+  const c = Core.context(f.rt, f.s);
+  c.contact = false;
+  c.threat = null;
+  observe.run(c);
+  assert.equal(f.rt.i.boundTeam[f.s], marker, 'refusal records the retry team');
+  Tactics.post(c);
+  assert.equal(f.rt.i.boundTeam[f.s], marker, 'post keeps the retry team');
+}
 console.log('G3b trench start, recheck, exchange, retry, vetoes, reset and legacy control passed');
 
 // Optional predecessor checkout. A short, single-seed deterministic regression,
