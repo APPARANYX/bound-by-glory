@@ -38,6 +38,15 @@
       picture.ground = [];
       picture.ground[hq] = rt.reports.ground[hq];
     }
+    if (rt.flags.shiftAccess) {
+      const issued = Array.from(rt.objectives.values(), o => ({ id: o.id, x: o.x, z: o.z, radius: o.r }));
+      const delivered = picture.ground?.[hq] || [];
+      const side = rt.i.side[hq] === 0 ? 'us' : 'ge';
+      const flags = rt.flags,
+        now = rt.t;
+      picture.shiftAccess = (axis, movers) =>
+        Land.shift(flags, now, side, axis, issued, reports, delivered, movers);
+    }
     // The HQ report picture has two uses. Fresh squad fixes support planning.
     // The last delivered warning may still veto a route after the squad is gone.
     // Build it from this HQ's inbox, independent of the current roster.

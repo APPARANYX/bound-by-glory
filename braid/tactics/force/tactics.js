@@ -691,6 +691,59 @@
     }
     return { ok: true, why: D.id + ' seen ' + Math.round(seen) + ' s ago, ' + Math.round(d) + ' m' };
   }
+  // Only a change of main effort. The prior destination checks still
+  // own contact, report freshness, reach and the other culmination vetoes.
+  function shiftDestination(rt, force, old, entry, from, source, movers) {
+    var axis = entry.steps[0];
+    var check = destination(rt, force, rt.objectives.get(axis), from, source, movers);
+    if (!check.ok || !rt.flags.shiftAccess || axis === source) return check;
+    if (old.consolidate && rt.t - old.consolidatedAt < AXIS_DWELL)
+      return { ok: false, why: axis + ': still consolidating' };
+    // Changing focus can draw in a nearer squad outside the old effort.
+    // Preview the same fill on a disposable list. No assignments or orders.
+    var proposal = Object.assign({}, old, {
+      focus: axis,
+      steps: entry.steps,
+      consolidate: null,
+      effort: []
+    });
+    fillEffort(rt, force, proposal);
+    if (!proposal.effort.length) return { ok: false, why: axis + ': no available effort' };
+    var group = movers.filter(j => rt.i.alive[j]);
+    for (var j of proposal.effort) {
+      if (group.includes(j)) continue;
+      var report = rt.reports[force][rt.ext[j]];
+      if (!fresh(rt, report, true) || contactState(rt, report, true) !== false)
+        return { ok: false, why: axis + ': no clear report for ' + rt.ext[j] };
+      group.push(j);
+    }
+    var keys = group.map(j => rt.ext[j]);
+    var proof = rt.reports.shiftAccess && rt.reports.shiftAccess(axis, keys);
+    entry.passage = proof || { access: 'unknown', reason: 'no foot reports' };
+    entry.passage.movers = keys;
+    if (entry.passage.access !== 'reported-passable')
+      return { ok: false, why: axis + ': foot access ' + entry.passage.reason };
+    return check;
+  }
+
+  // A tie-break only, after legality and the margin over consolidation.
+  // Exposure to different reported points is not comparable.
+  function saferShift(a, b) {
+    var x = a.passage,
+      y = b.passage;
+    return !!(
+      x &&
+      y &&
+      x.origin === y.origin &&
+      x.reference &&
+      y.reference &&
+      x.reference.x === y.reference.x &&
+      x.reference.z === y.reference.z &&
+      x.travelSeconds <= y.travelSeconds &&
+      x.exposedSeconds < y.exposedSeconds
+    );
+  }
+
   /* The plans the general may commit with the ledger on (G1). A plan whose first step is culminated is no
      option. Moving weight off a culminated axis (the source), consolidating is one, and a shift is one
      only to a destination that passes destination() and scores PLAN_MARGIN over consolidating. Marks
@@ -698,7 +751,10 @@
   function axisChoice(rt, force, old, scored, avail) {
     // The source: the axis consolidated on (until an attack beats consolidating), or the focus just culminated.
     var source =
-        old && old.consolidate && axisCulminated(rt, force, old.consolidate)
+        old &&
+        old.consolidate &&
+        (axisCulminated(rt, force, old.consolidate) ||
+          (rt.flags.shiftAccess && culminatedAt(rt, force, old.consolidate)))
           ? old.consolidate
           : old && old.steps.length && old.focus && culminatedAny(rt, force, old.focus)
             ? old.focus
@@ -740,7 +796,7 @@
         continue;
       }
       if (source) {
-        var dd = destination(rt, force, rt.objectives.get(e.steps[0]), from, source, movers);
+        var dd = shiftDestination(rt, force, old, e, from, source, movers);
         e.legal = dd.ok;
         e[dd.ok ? 'dest' : 'whyNot'] = dd.why;
         continue;
@@ -748,8 +804,11 @@
       /* Not off a culminated axis, but off one he is attacking and has not taken: moving the main effort
          elsewhere is a shift too, legal only to a destination that passes the same test (no margin: staying
          on the axis is the alternative, not consolidating). */
-      if (attacking && e.steps[0] !== attacking) {
-        var ds = destination(rt, force, rt.objectives.get(e.steps[0]), from, attacking, movers);
+      // Re-briefs can also arrive on reinforcement or reopening. Going back
+      // to the same axis is unchanged, switching away still requires proof.
+      var priorAxis = attacking || (rt.flags.shiftAccess && old && old.consolidate);
+      if (priorAxis && e.steps[0] !== priorAxis) {
+        var ds = shiftDestination(rt, force, old, e, from, priorAxis, movers);
         if (!ds.ok) {
           e.legal = false;
           e.whyNot = ds.why;
@@ -1647,7 +1706,13 @@
       best = axis.consolidate;
       for (var b = 0; b < scored.length; b++) {
         var cand = scored[b];
-        if (cand !== axis.consolidate && cand.legal && (best === axis.consolidate || cand.raw > best.raw))
+        if (
+          cand !== axis.consolidate &&
+          cand.legal &&
+          (best === axis.consolidate ||
+            cand.raw > best.raw ||
+            (rt.flags.shiftAccess && cand.raw === best.raw && saferShift(cand, best)))
+        )
           best = cand;
       }
     } else if (axis)
