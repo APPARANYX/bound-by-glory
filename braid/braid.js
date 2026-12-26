@@ -473,6 +473,9 @@
       boundOnFire: true,
       wallGrenade: true,
       intention: true,
+      axisLedger: false, // off by default (world opts.axisLedger; G1, #905 8056982906)
+      defendObserve: false, // off by default (world opts.defendObserve; G2a, #905 8068574905)
+      pullBackObserve: false, // off by default (world opts.pullBackObserve; G2b, #905 8068574905)
       downedClear: true,
       arrivedHold: true,
       dropNotBack: true,
@@ -961,7 +964,9 @@
     if (type === 'objective') {
       /* Seeing a flag is an observation; command learns by report. */
       var p = I.parent[i];
-      if (p >= 0) this.send(i, p, 'objective', { id: data.id, owner: data.owner }, 'voice');
+      var news = { id: data.id, owner: data.owner };
+      if (this.flags.evidenceAge) news.observedAt = this.t;
+      if (p >= 0) this.send(i, p, 'objective', news, 'voice');
       return;
     }
     if (type === 'arrive') {
@@ -1171,6 +1176,12 @@
         order: d.order !== undefined ? d.order : null,
         assignedAt: d.assignedAt != null ? d.assignedAt : null
       };
+      /* axisLedger (G1): the posture of that assignment, the share of its men on a truck, and the size its
+         strength is a share of (#905 8075051630), when it says them. */
+      var kept = this.reports[to][this.ext[m.from]];
+      if (d.posture !== undefined) kept.posture = d.posture;
+      if (d.transit !== undefined) kept.transit = d.transit;
+      if (d.size !== undefined) kept.size = d.size;
       this.schedule(to, this.t + 0.1);
     } else if (m.kind === 'objective') {
       if (I.kind[to] === KIND.SQUAD) {
@@ -1178,7 +1189,18 @@
         if (p >= 0) this.send(to, p, 'objective', d, 'radio');
       } else {
         if (!this.objBelief[to]) this.objBelief[to] = Object.create(null);
-        this.objBelief[to][d.id] = { owner: d.owner, t: this.t };
+        var observed = this.flags.evidenceAge ? d.observedAt : this.t;
+        var previous = this.objBelief[to][d.id];
+        if (
+          this.flags.evidenceAge &&
+          (!Number.isFinite(observed) ||
+            observed < 0 ||
+            observed > this.t ||
+            this.t - observed > 30 ||
+            (previous && previous.t > observed))
+        )
+          return;
+        this.objBelief[to][d.id] = { owner: d.owner, t: observed };
         var o = this.objectives.get(d.id);
         if (o && d.owner === (I.side[to] === 0 ? 'us' : 'ge')) {
           /* The reporter's squad is the provisional garrison, not a free pass
@@ -1869,6 +1891,14 @@
       this.f.smokeWant[i] = 0;
       this.i.smoke[i] = 0;
       this.reports[i] = null;
+      var prior = this.initialObjectives && this.initialObjectives[i];
+      this.objBelief[i] = prior ? Object.assign(Object.create(null), prior) : null;
+      this.f.sitrepAt[i] = 0;
+      this.i.boundTeam[i] = -1;
+      this.i.boundState[i] = 0;
+      this.f.boundStart[i] = 0;
+      this.f.boundX[i] = this.f.boundZ[i] = 0;
+      this.f.boundFromX[i] = this.f.boundFromZ[i] = 0;
       this.i.alive[i] = 1;
       this.i.action[i] = 0;
       // moveOwner: no lease survives a restart (its start time is of the old clock).
@@ -1899,6 +1929,11 @@
     this.playerRoll = null;
     this.playerEvenCrawl = false;
     this.plans = [];
+    this.culminated = [];
+    this.tr.sub.fill(VACANT);
+    this.objectives.forEach(function (o) {
+      o.garrison = -1;
+    });
     this.ledgers = undefined; // the generals' ledgers, when there are any: of the old clock too
     // The order channel's memory (Core.sendOrder, sendTask): what each squad and man was last sent and when. Of the old
     // clock, it would hold back the first order or task of the new one. The four are made together, so all four go.

@@ -756,7 +756,14 @@
         // ?reacquire=0 (or the token no-reacquire): a break in sight under 1 s keeps the sighting (no wait).
         reacquire: !/[?&]reacquire=(0|false|off)(&|$)/i.test(location.search),
         // ?popSettle=0 (or the token no-pop-settle): a man fires the tick he makes out a man who pops up.
-        popSettle: !/[?&]popSettle=(0|false|off)(&|$)/i.test(location.search)
+        popSettle: !/[?&]popSettle=(0|false|off)(&|$)/i.test(location.search),
+        // ?axisLedger=1 (or the token axis-ledger, battle B): the generals' axis ledger (#905). Off by default.
+        evidenceAge: /[?&]evidenceAge=(1|true|on)(&|$)/i.test(location.search),
+        ownForceReports: /[?&]ownForceReports=(1|true|on)(&|$)/i.test(location.search),
+        axisLedger: /[?&]axisLedger=(1|true|on)(&|$)/i.test(location.search),
+        // ?defendObserve=1, ?pullBackObserve=1 (or the tokens, battle B): the generals' distress missions (G2a, G2b; #905). Off.
+        defendObserve: /[?&]defendObserve=(1|true|on)(&|$)/i.test(location.search),
+        pullBackObserve: /[?&]pullBackObserve=(1|true|on)(&|$)/i.test(location.search)
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -785,7 +792,15 @@
       else if (v === 'no-window-throw') flags.windowThrow = false;
       else if (v === 'no-wall-grenade') flags.wallGrenade = false;
       else if (v === 'no-intention') flags.intention = false;
-      else if (v === 'no-downed-clear') flags.downedClear = false;
+      else if (v === 'axis-ledger') flags.axisLedger = true;
+      else if (v === 'defend-observe') {
+        flags.axisLedger = true;
+        flags.defendObserve = true;
+      } else if (v === 'pull-back-observe') {
+        flags.axisLedger = true;
+        flags.defendObserve = true;
+        flags.pullBackObserve = true;
+      } else if (v === 'no-downed-clear') flags.downedClear = false;
       else if (v === 'no-arrived-hold') flags.arrivedHold = false;
       else if (v === 'no-drop-not-back') flags.dropNotBack = false;
       else if (v === 'no-room-edge') flags.roomEdge = false;
@@ -874,6 +889,11 @@
       windowThrow: flags.windowThrow,
       wallGrenade: flags.wallGrenade,
       intention: flags.intention,
+      evidenceAge: flags.evidenceAge,
+      ownForceReports: flags.ownForceReports,
+      axisLedger: flags.axisLedger,
+      defendObserve: flags.defendObserve,
+      pullBackObserve: flags.pullBackObserve,
       downedClear: flags.downedClear,
       arrivedHold: flags.arrivedHold,
       dropNotBack: flags.dropNotBack,
@@ -4588,12 +4608,31 @@
       return;
     }
     var cls = br.side,
-      groups = { 'main effort': [], supporting: [], garrison: [], reserve: [] };
+      groups = {
+        'main effort': [],
+        supporting: [],
+        garrison: [],
+        holding: [],
+        observe: [],
+        'pull back': [],
+        'defend in place': [],
+        reserve: []
+      },
+      other = Object.create(null);
     br.orders.forEach(function (o) {
-      groups[o.role].push(
-        o.squad + (o.objective && o.role !== 'main effort' ? ' (' + o.objective + ')' : '')
-      );
+      // Unrecognized missions still belong in the brief, including their squads.
+      var role = o.role || 'Unassigned',
+        list = Object.prototype.hasOwnProperty.call(groups, role)
+          ? groups[role]
+          : other[role] || (other[role] = []);
+      list.push(o.squad + (o.objective && role !== 'main effort' ? ' (' + o.objective + ')' : ''));
     });
+    var extra = Object.keys(other)
+      .map(function (role) {
+        var label = role.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        return '<p><b>' + label + ':</b> ' + other[role].join(', ') + '.</p>';
+      })
+      .join('');
     var html =
       '<div class="brief"><p><b class="' +
       cls +
@@ -4616,6 +4655,17 @@
       (groups.garrison.length
         ? '<p><b>Holding taken ground:</b> ' + groups.garrison.join(', ') + '.</p>'
         : '') +
+      (groups.holding.length ? '<p><b>Holding ground:</b> ' + groups.holding.join(', ') + '.</p>' : '') +
+      (groups.observe.length
+        ? '<p><b>Observing:</b> ' + groups.observe.join(', ') + ', watching and reporting.</p>'
+        : '') +
+      (groups['pull back'].length
+        ? '<p><b>Pulling back:</b> ' + groups['pull back'].join(', ') + ', bound by bound under cover.</p>'
+        : '') +
+      (groups['defend in place'].length
+        ? '<p><b>Defending in place:</b> ' + groups['defend in place'].join(', ') + '.</p>'
+        : '') +
+      extra +
       '<p><b>Reserve:</b> ' +
       (!br.reserve
         ? 'none (fewer than four squads).'

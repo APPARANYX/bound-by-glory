@@ -19,20 +19,98 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (Core, Soldier, Squad, Force, Post) {
   'use strict';
 
+  // The force gets squad fixes from its own reports. Before a fix, the known
+  // HQ rally point is the planning origin. No soldier positions or survivor
+  // lists participate in the unreported squad centroid fallback.
+  function forceView(rt, hq) {
+    var x = [],
+      z = [],
+      alive = [],
+      squads = rt.children[hq],
+      inbox = rt.reports[hq] || {},
+      reports = Object.create(null),
+      picture = [],
+      assignments = [];
+    picture[hq] = reports;
+    // The HQ report picture has two uses. Fresh squad fixes support planning.
+    // The last delivered warning may still veto a route after the squad is gone.
+    // Build it from this HQ's inbox, independent of the current roster.
+    if (rt.flags.evidenceAge) {
+      var warnings = [];
+      picture.routeWarnings = [];
+      picture.routeWarnings[hq] = warnings;
+      for (var id in inbox) {
+        var report = inbox[id];
+        if (report && report.contact)
+          warnings.push({
+            t: report.t,
+            src: report.src,
+            contact: { x: report.contact.x, z: report.contact.z }
+          });
+      }
+    }
+    alive[hq] = rt.i.alive[hq];
+    for (var k = 0; k < squads.length; k++) {
+      var j = squads[k],
+        r = inbox[rt.ext[j]];
+      if (rt.flags.evidenceAge && !Force.evidence.fresh(rt, r)) r = null;
+      if (r) {
+        reports[rt.ext[j]] = r;
+        // The squad reports what it obeyed. HQ cannot inspect its live inbox.
+        if (r.order != null || r.posture != null)
+          assignments[j] = { objectiveId: r.order, posture: r.posture };
+      }
+      alive[j] = rt.i.alive[j];
+      x[j] = r ? r.x : rt.f.safeX[hq];
+      z[j] = r ? r.z : rt.f.safeZ[hq];
+    }
+    var positions = { x: x, z: z, safeX: rt.f.safeX, safeZ: rt.f.safeZ },
+      roster = Object.create(rt.i);
+    roster.alive = alive;
+    // Only decision inputs change. Writes (including first-use order keys)
+    // go to the same runtime. Transport and tracing retain their real receiver.
+    return new Proxy(rt, {
+      get: function (target, key) {
+        if (key === 'orders' && rt.flags.evidenceAge) return assignments;
+        if (key === 'reports') return picture;
+        if (key === 'f') return positions;
+        if (key === 'i') return roster;
+        if (key === 'send' || key === 'trace') return target[key].bind(target);
+        return target[key];
+      }
+    });
+  }
+
+  function prepare(rt) {
+    if (!rt.cfg || rt.cfg.ownForceReports !== true) return Force.prepare(rt);
+    for (var h = 0; h < rt.n; h++)
+      if (rt.i.kind[h] === Core.K.FORCE && rt.i.alive[h]) Force.prepare(forceView(rt, h));
+  }
+  var forceTable = Force.table.map(function (action) {
+    var entry = Object.assign({}, action);
+    entry.run = function (c) {
+      if (!c.rt.cfg || c.rt.cfg.ownForceReports !== true) return action.run(c);
+      return action.run({ rt: forceView(c.rt, c.i), i: c.i, t: c.t });
+    };
+    return entry;
+  });
+
   return {
     ROLE: Core.ROLE,
     TASK: Core.TASK,
     defaults: Core.defaults,
     doctrine: Core.doctrine,
     context: Core.context,
-    prepare: Force.prepare,
-    brief: Force.brief,
+    prepare: prepare,
+    brief: function (rt, hq) {
+      return Force.brief(rt.cfg && rt.cfg.ownForceReports === true ? forceView(rt, hq) : rt, hq);
+    },
     record: Post.record,
     VERDICT: Core.VERDICT,
     post: Post.post,
     coverFor: Soldier.coverFor,
     formationPoint: Soldier.formationPoint,
     moveKeepTier: Soldier.moveKeepTier,
-    tables: [Soldier.table, Squad.table, Force.table]
+    tables: [Soldier.table, Squad.table, forceTable]
   };
 });
