@@ -42,7 +42,9 @@ function stage({
   missing = false,
   protectedMain = false,
   hidden = false,
-  blocked = false
+  blocked = false,
+  allocationFailure = false,
+  missingCrossing = false
 } = {}) {
   const b = createBattle({ ...options, singleAssault: true, courseChoice: on });
   const { rt } = b,
@@ -52,7 +54,8 @@ function stage({
     main = P.effort.slice();
   assert.equal(P.focus, 'B');
   rt.t = 40;
-  P.lastKid = kids[0];
+  P.lastKid = allocationFailure ? kids[kids.length - 1] : kids[0];
+  if (allocationFailure) P.effort = main.slice(0, 1);
   for (const id of ['A', 'C'])
     Object.assign(rt.objectives.get(id), { priority: 2.4, x: id === 'A' ? 175 : 325 });
   rt.objectives.get('B').priority = 2.5;
@@ -82,11 +85,11 @@ function stage({
       to: h,
       data: {
         sentAt: 39,
-        order: 'B',
+        order: allocationFailure ? null : 'B',
         assignedAt: 1,
         posture: 'assault',
         x: j === main[0] && mixed ? 50 : 250,
-        z: 250,
+        z: missingCrossing ? 200 : 250,
         strength: 1,
         size: missing && j === main[0] ? undefined : 8,
         stress: 0,
@@ -154,6 +157,16 @@ assert.ok(mixed.choice.candidates.filter(c => c.course === 'shift').every(c => !
 const protectedMain = stage({ protectedMain: true });
 assert.ok(protectedMain.sent.filter(x => x.data.mission === 'defendObserve').length > 0);
 assert.equal(stage({ on: false }).choice, undefined);
+// When B cannot keep 60% reported concentration, the same arbiter must
+// still choose a proved legal alternative which beats consolidation.
+const alternate = stage({ allocationFailure: true });
+assert.equal(alternate.focus, 'C');
+assert.equal(alternate.choice.selected, 'shift');
+assert.ok(alternate.choice.candidates.find(c => c.axis === 'C').power.share >= 0.6);
+assert.equal(alternate.choice.candidates.find(c => c.course === 'stay').legal, false);
+const noCrossing = stage({ allocationFailure: true, missingCrossing: true });
+assert.equal(noCrossing.choice.selected, 'consolidate');
+assert.ok(noCrossing.choice.candidates.filter(c => c.course === 'shift').every(c => !c.legal));
 console.log(
   'G4b2 course evidence, paired flag, shift, closure, incomplete power, protection, hidden swaps, reset passed'
 );

@@ -1777,6 +1777,7 @@
   function chooseCourse(rt, force, old, best, scored, axis, avail, picture, why) {
     var prior = old && (old.consolidate || old.focus),
       oppositionBefore = prior ? opposition(rt, force, rt.objectives.get(prior)) : null,
+      concentrationLost = /^reported concentration unavailable/.test(why),
       rows = [],
       admitted = [],
       proposals = new Map();
@@ -1799,6 +1800,7 @@
         opp = opposition(rt, force, rt.objectives.get(dest)),
         route = entry.passage || (members.length ? coursePassage(rt, dest, members) : null),
         veto = entry.legal === false ? entry.whyNot || 'prior legality' : null;
+      if (!veto && stay && concentrationLost) veto = 'incumbent concentration unavailable';
       if (!veto && !initial && !stay) {
         if (!(men.share >= EFFORT_SHARE)) veto = 'unproven reported concentration';
         else if (
@@ -1847,17 +1849,23 @@
     // chosen course survives the stricter evidence check. Otherwise select
     // the best remaining raw legal option (ties keep the incumbent).
     var selected = admitted.includes(best) ? best : null;
-    if (!selected && best.steps.length) {
+    if (!selected && (best.steps.length || concentrationLost)) {
       for (var candidate of admitted)
         if (
           !selected ||
           candidate.score > selected.score ||
-          (candidate.score === selected.score && candidate.kept && !selected.kept)
+          (candidate.score === selected.score && candidate.kept && !selected.kept) ||
+          (concentrationLost &&
+            candidate.score === selected.score &&
+            !selected.kept &&
+            !candidate.kept &&
+            candidate.passage &&
+            selected.passage &&
+            saferShift(candidate, selected))
         )
           selected = candidate;
     }
-    if (!best.steps.length) selected = best;
-    if (/^reported concentration unavailable/.test(why)) selected = null;
+    if (!best.steps.length && !concentrationLost) selected = best;
     if (!selected) {
       var hold = scorePlan(rt, force, { steps: [] }, avail);
       selected = {
