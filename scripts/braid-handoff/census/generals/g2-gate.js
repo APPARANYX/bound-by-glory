@@ -500,13 +500,14 @@ function g2Pool(Bs, Gs, Cs, ctx) {
 
   var route = x => (x.by['overrun, route out'] ? x.by['overrun, route out'] : { n: 0, destroyed: 0 }),
     nor = x => (x.by['overrun, no route'] ? x.by['overrun, no route'] : { n: 0, destroyed: 0 });
-  if (!(route(d).n > 0))
+  // The comparison needs a comparator: with no route-out episode in G1-only, 0 destroyed against 0 is no pass (Ergo, #1156).
+  if (!(route(d).n > 0) || !(route(gd).n > 0))
     addD(
       16,
       'g2.routeOut',
       'route-out overrun destruction in the pool no worse than G1-only',
       PENDING,
-      'no route-out overrun episode in the candidate: no denominator'
+      'no route-out overrun episode in the candidate or G1-only: no comparator'
     );
   else
     addD(

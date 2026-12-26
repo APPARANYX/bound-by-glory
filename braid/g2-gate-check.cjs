@@ -1237,6 +1237,18 @@ test('row 16: route-out overrun destruction no worse than G1-only (pool) and <= 
     'PENDING',
     'no route-out overrun episode'
   );
+  // the comparison needs a G1-only comparator (Ergo, #1156): with none, 0 destroyed against 0 is no pass
+  var noCmp = GATE2.g2Pool(
+    [{ distress: { episodes: 8, by: {}, qual: { kinds: {} } } }],
+    [
+      { distress: { episodes: 8, by: { 'overrun, route out': { n: 0, destroyed: 0 } }, qual: { kinds: {} } } }
+    ],
+    [
+      { distress: { episodes: 8, by: { 'overrun, route out': { n: 1, destroyed: 0 } }, qual: { kinds: {} } } }
+    ],
+    { params: PARAMS2 }
+  );
+  assert.equal(status(noCmp, 'g2.routeOut'), 'PENDING', 'G1-only has no route-out episode to compare');
   var nr = n =>
     status(
       cand(c => (c.distress.by['overrun, no route'].destroyed = n)),

@@ -317,7 +317,13 @@ var MUTANTS = [
     's.t > m.t + m.until + 1e-6) return;',
     's.t > m.t + m.until + 100) return;'
   ],
-  // the fail-open guards of #1156 this line did not test yet (the arm roles of a result, the exit trace)
+  // the fail-open guards of #1156 this line did not test yet (the G1-only comparator, the arm roles of a result, the exit trace)
+  [
+    'gate',
+    'a missing G1-only route-out comparator passes',
+    'if (!(route(d).n > 0) || !(route(gd).n > 0))',
+    'if (!(route(d).n > 0))'
+  ],
   [
     'guard',
     'the arm roles are not checked in a result',
