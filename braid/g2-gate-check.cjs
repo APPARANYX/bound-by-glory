@@ -1541,7 +1541,8 @@ test('row 12 measure: an assault order issued to a protected squad inside its wi
       })
     ).assaultIssued;
   assert.equal(run(80, 'us-s0'), 1, 'ordered to assault at 80 s, inside 50 to 110 s');
-  assert.equal(run(110, 'us-s0'), 1, 'at the last sample of the window');
+  assert.equal(run(105, 'us-s0'), 1, 'at the last sample before the expiry');
+  assert.equal(run(110, 'us-s0'), 0, 'at 110 s, the expiry instant, the protection has ended');
   assert.equal(run(115, 'us-s0'), 0, 'after it');
   assert.equal(
     run(45, 'us-s0'),
@@ -2154,9 +2155,14 @@ test('row 18 measure (Sol 8072919089): the defend order is the protected mission
   assert.equal(run(one('holding', null, 'advance')).inPlaceIllegal.reassignedEarly, 1, 'another posture');
   assert.equal(run(one('holding', null, 'assault'), { at: 115 }).inPlaceLegal, 1, 'after the expiry');
   assert.equal(
+    run(one('holding', null, 'assault'), { at: 105 }).inPlaceIllegal.reassignedEarly,
+    1,
+    'at 105 s, the last sample before the expiry, it is still protected'
+  );
+  assert.equal(
     run(one('holding', null, 'assault'), { at: 110 }).inPlaceLegal,
-    0,
-    'at 110 s it is still inside the window'
+    1,
+    'at 110 s, the expiry instant, the protection has ended (the runtime protects while t < expiry)'
   );
   assert.equal(
     run(one('holding', null, 'assault'), { at: 111 }).inPlaceLegal,
@@ -2270,6 +2276,22 @@ test('row 18 measure (Sol 8072919089): the defend order is the protected mission
     1,
     'another posture at the next sample'
   );
+  // decided on a sample tick, so the expiry falls on one too (calibration, countryside-1 ge-s1 at 250 s): the sample on the expiry
+  // tick is recorded after the protection ends and shows the order that follows the mission, which is not a reassignment
+  var expiryTick = P.g2(
+    trace({
+      T: 200,
+      orders: t => [
+        t < 50
+          ? ['us-s0', 'supporting', 'B', 'assault']
+          : t < 110
+            ? ['us-s0', 'defend in place', null, 'defend']
+            : ['us-s0', 'supporting', null, null]
+      ],
+      events: [ev(50, 'defendInPlace us-s0: pinned, until 60 s')]
+    })
+  );
+  assert.equal(expiryTick.inPlaceLegal, 1, 'the order after the mission, on the expiry tick');
 });
 test('rows 8-10 measure: consolidation seconds, still consolidating at the end, and what each exit rests on', function () {
   var run = o => {

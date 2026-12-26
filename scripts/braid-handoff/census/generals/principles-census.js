@@ -1367,9 +1367,10 @@ function g2(trace) {
     out.missions++;
     // a mission protects its squad for 'until' s (the runtime traces seconds, not an absolute expiry).
     var win = m.until == null ? 0 : m.until;
-    // row 12: an assault order issued to the squad inside its protected window
+    // row 12: an assault order issued to the squad inside its protected window. The runtime protects a mission while t < its
+    // expiry, so the sample on the expiry tick (recorded after the protection ends) is outside the window.
     changes[m.side].forEach(function (n) {
-      if (n.sq === m.sq && n.posture === 'assault' && n.t > m.t && n.t <= m.t + win + 1e-6)
+      if (n.sq === m.sq && n.posture === 'assault' && n.t > m.t && n.t < m.t + win - 1e-6)
         out.assaultIssued++;
     });
     if (m.kind === 'defendObserve') return void out.defendObserve++;
@@ -1409,7 +1410,9 @@ function g2(trace) {
         var held = ordersAt(epoch, m.side)[m.sq];
         var reassigned = false; // the first reassignment is judged; what follows it is the same one
         trace.samples.forEach(function (s) {
-          if (!held || reason || reassigned || s.t <= epoch.t + 1e-6 || s.t > m.t + m.until + 1e-6) return;
+          // before the expiry only: the runtime protects while t < expiry, and the sample on the expiry tick is recorded after the
+          // protection ends, so it shows the order that follows the mission, not a reassignment of it
+          if (!held || reason || reassigned || s.t <= epoch.t + 1e-6 || s.t >= m.t + m.until - 1e-6) return;
           var o = ordersAt(s, m.side)[m.sq];
           // death, expiry and an identical refresh are not reassignments; an assault, an objective, another role or posture is
           if (!o || (o.posture === held.posture && o.obj === held.obj && o.role === held.role)) return;

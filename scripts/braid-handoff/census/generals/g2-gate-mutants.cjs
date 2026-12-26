@@ -314,8 +314,14 @@ var MUTANTS = [
   [
     'pc',
     'the protection window runs past the expiry',
-    's.t > m.t + m.until + 1e-6) return;',
+    's.t >= m.t + m.until - 1e-6) return;',
     's.t > m.t + m.until + 100) return;'
+  ],
+  [
+    'pc',
+    'row 18: the expiry instant is inside the protection window',
+    's.t >= m.t + m.until - 1e-6) return;',
+    's.t > m.t + m.until + 1e-6) return;'
   ],
   // the fail-open guards of #1156 this line did not test yet (the G1-only comparator, the arm roles of a result, the exit trace)
   [
@@ -509,14 +515,26 @@ var MUTANTS = [
   [
     'pc',
     'assault orders to protected squads are not counted',
-    "if (n.sq === m.sq && n.posture === 'assault' && n.t > m.t && n.t <= m.t + win + 1e-6)\n        out.assaultIssued++;",
+    "if (n.sq === m.sq && n.posture === 'assault' && n.t > m.t && n.t < m.t + win - 1e-6)\n        out.assaultIssued++;",
     'if (false) out.assaultIssued++;'
   ],
   [
     'pc',
     'assault orders before the mission count',
-    'n.t > m.t && n.t <= m.t + win + 1e-6',
-    'n.t <= m.t + win + 1e-6'
+    'n.t > m.t && n.t < m.t + win - 1e-6',
+    'n.t < m.t + win - 1e-6'
+  ],
+  [
+    'pc',
+    'row 12: the expiry instant is inside the protection window',
+    'n.t < m.t + win - 1e-6)',
+    'n.t <= m.t + win + 1e-6)'
+  ],
+  [
+    'pc',
+    'row 12: the protection window runs past the expiry',
+    'n.t < m.t + win - 1e-6)',
+    'n.t < m.t + win + 100)'
   ],
   [
     'pc',
