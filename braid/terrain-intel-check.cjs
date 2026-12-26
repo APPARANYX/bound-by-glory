@@ -123,6 +123,33 @@ assert.equal(
   assess(foot, 12, footScope, [observed, { ...other, cover: 'none', exposedSeconds: 2 }]).access,
   'unknown'
 );
+// A shelter sample can expire before the trip. It cannot erase another
+// soldier's fresh reading, or flip the crossing back and forth as it ages.
+const footRead = (rows, t) => assess(foot, t, footScope, rows);
+const noShelter = { ...both, cover: null, exposedSeconds: null };
+delete noShelter.reference;
+const equalTime = { ...other, reference: { ...other.reference, observedAt: 8 } };
+for (const reverse of [false, true]) {
+  const pair = (a, b) => (reverse ? [b, a] : [a, b]);
+  const rows = pair(observed, other);
+  for (const t of [12, 37, 37.01, 38])
+    assert.deepEqual(footRead(rows, t), footRead([observed], t), 'fresh reference at ' + t);
+  for (const t of [38.01, 40]) assert.deepEqual(footRead(rows, t), noShelter);
+  assert.deepEqual(footRead(rows, 40.01), unknown);
+  assert.deepEqual(footRead(pair(observed, equalTime), 12), footRead([observed], 12));
+  const relayCopy = { ...observed, receivedAt: 14, reference: { ...observed.reference, observedAt: 7 } };
+  assert.deepEqual(footRead(pair(observed, relayCopy), 37.01), noShelter);
+  assert.deepEqual(footRead(pair(observed, { ...other, kind: 'blocked' }), 37.01), unknown);
+  assert.deepEqual(footRead(pair(observed, { ...other, travelSeconds: 3 }), 37.01), unknown);
+  const dispute = { ...other, cover: 'none', exposedSeconds: 2 };
+  const missing = { ...other, source: 's3', reference: null };
+  assert.deepEqual(footRead(pair(observed, missing), 12), footRead([observed], 12));
+  for (const index of [0, 1, 2]) {
+    const three = pair(observed, dispute);
+    three.splice(index, 0, missing);
+    assert.deepEqual(footRead(three, 12), unknown);
+  }
+}
 console.log('G3 terrain report boundary passed');
 
 // The Lab script loader and Node must see the same read-only capability.

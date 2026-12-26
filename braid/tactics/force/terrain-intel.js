@@ -18,6 +18,15 @@
   const sameFacts = (a, b) =>
     a.cover === b.cover && a.exposedSeconds === b.exposedSeconds && a.travelSeconds === b.travelSeconds;
 
+  // Independent trips can supply their own fresh reference. Relays of one
+  // observation must never extend its clock. Break time ties by the point,
+  // independent of delivery order.
+  function preferPoint(a, b, relay) {
+    if (a.observedAt !== b.observedAt)
+      return relay ? a.observedAt < b.observedAt : a.observedAt > b.observedAt;
+    return a.x < b.x || (a.x === b.x && a.z < b.z);
+  }
+
   function assess(options, now, scope, reports) {
     return explain(options, now, scope, reports)?.assessment;
   }
@@ -41,6 +50,7 @@
     )
       return result('invalid-scope');
 
+    const foot = options.footExposure === true && scope.mobility === 'foot';
     const seen = new Map();
     let conflict = false;
     for (const r of Array.isArray(reports) ? reports : []) {
@@ -73,14 +83,13 @@
       };
       // A recent arrival cannot refresh old shelter evidence. Keep the
       // passage and travel clock even when the reference is unknown.
-      if (options.footExposure === true && scope.mobility === 'foot' && complete) {
+      if (foot && complete) {
         const ref = r.reference;
         if (
           !Number.isFinite(ref?.x) ||
           !Number.isFinite(ref.z) ||
           seconds(ref.observedAt) === null ||
           ref.observedAt > r.observedAt ||
-          now - ref.observedAt > AGE ||
           travel === null ||
           travel <= 0 ||
           Math.round((r.observedAt - ref.observedAt) * 1e6) < Math.round(travel * 1e6) ||
@@ -118,27 +127,41 @@
           !sameFacts(prior.facts, facts)
         )
           conflict = true;
+        // Deduplicate before ageing, so a later copy cannot refresh shelter.
+        if (
+          facts.reference &&
+          prior.facts.reference &&
+          preferPoint(facts.reference, prior.facts.reference, true)
+        )
+          prior.facts = facts;
         prior.receivedAt = Math.min(row.receivedAt, prior.receivedAt);
       } else {
         seen.set(key, row);
         evidence.push(row);
       }
     }
-    if (conflict) return result('contradiction');
     let latest = null;
     let disputed = false;
     for (const row of seen.values()) {
+      const ref = row.facts.reference;
+      if (ref && now - ref.observedAt > AGE)
+        row.facts = { cover: null, exposedSeconds: null, travelSeconds: row.facts.travelSeconds };
       if (row.reading === 'incomplete') continue;
       if (!latest || row.observedAt > latest.observedAt) {
         latest = row;
         disputed = false;
-      } else if (
-        row.observedAt === latest.observedAt &&
-        (row.reading !== latest.reading || !sameFacts(row.facts, latest.facts))
-      ) {
-        disputed = true;
+      } else if (row.observedAt === latest.observedAt) {
+        const a = row.facts,
+          b = latest.facts;
+        if (row.reading !== latest.reading || a.travelSeconds !== b.travelSeconds) disputed = true;
+        else if (foot && (!a.reference || !b.reference)) {
+          // Missing shelter is no vote on another observer's measurement.
+          if (a.reference) latest = row;
+        } else if (!sameFacts(a, b)) disputed = true;
+        else if (a.reference && preferPoint(a.reference, b.reference, false)) latest = row;
       }
     }
+    if (conflict) return result('contradiction');
     if (!latest) return result('no-proof');
     if (disputed) return result('contradiction');
     if (latest.expired) return result('expired');
