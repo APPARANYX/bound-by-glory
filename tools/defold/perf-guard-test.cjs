@@ -107,6 +107,7 @@ const DEFAULT_ON = [
 const OPTIONS = [
   'aa',
   'armor',
+  'breakableMesh', // #1190: preview over-layer coverage, only with worldMesh=1
   'coneSkip',
   // #1116: ?dustLag=1, diagnostics only (off by default): the GPU dust a tick behind, for paused parity with ?dustGpu=0.
   'dustLag',
@@ -126,7 +127,8 @@ const OPTIONS = [
   'tileKeep',
   'tileLog',
   'tileTint',
-  'views'
+  'views',
+  'worldMesh' // #1189: opt-in retained base, no change to cache limits
 ];
 const sources = fs.readdirSync(__dirname).filter(f => /\.(lua|script|gui_script)$/.test(f));
 const found = new Map();

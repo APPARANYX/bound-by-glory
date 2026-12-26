@@ -14,6 +14,7 @@ on:
       - claude/project-thread-mhfjwe
       - experiment/braid-solid-world
       - work/braid-defold-wisps
+      - preview/braid-render-defaults
     paths:
       - braid/**
       - tools/defold/**
@@ -84,6 +85,14 @@ jobs:
           npm ci --no-audit --no-fund
           # One export plays every scenario: the game's battle menu (N) picks the rest.
           node export.cjs --live --scenario meeting --seed 7 --out "$RUNNER_TEMP/braid"
+          # One web project serves all scenarios. Only Meeting 7 selects the fieldworks layout.
+          node fieldworks/build.cjs "$RUNNER_TEMP/works" --overlay
+          node fieldworks/install.cjs "$RUNNER_TEMP/braid" "$RUNNER_TEMP/works"
+          node fieldworks/world.cjs "$RUNNER_TEMP/braid"
+          node fieldworks/breakable.cjs "$RUNNER_TEMP/braid"
+          node fieldworks/memory.cjs "$RUNNER_TEMP/braid"
+          node fieldworks/defaults-test.cjs "$RUNNER_TEMP/braid"
+          node fieldworks/memory-test.cjs
 
       - name: Build the HTML5 bundles
         shell: bash

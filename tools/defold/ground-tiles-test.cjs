@@ -197,4 +197,56 @@ for (const flags of [{}, { tileQueue: '0', overviewLazy: '0' }]) {
     overviews
   );
 }
+// Retained terrain: no ground tile requests even under impacts, slow delivery or zoom.
+// Separate counts for the overlay prevent a disabled painter from passing the check.
+for (const retained of [false, true]) {
+  const g = game({});
+  g.run(
+    `
+    uploads, base, detail, other = 0,0,0,0
+    local paint = braid_sim.paint
+    braid_sim.paint = function(raw)
+        local q = json.decode(raw)
+        if q.layer == "ground" then
+            if q.overview then base = base+1 else detail = detail+1 end
+        elseif q.L then other = other+1 end
+        paint(raw)
+    end
+    mesh = {upload = function() uploads = uploads+1 end}
+    G.reset(500,2.048,${retained ? 'mesh' : 'nil'})
+    SLOW = 1
+  `,
+    'mesh'
+  );
+  for (const zoom of [1, 8, 16, 32, 8, 1]) {
+    for (let i = 0; i < 30; i++) {
+      if (i === 12) g.run('G.impacts({{170,180}})', 'impact');
+      g.update(150, 150, Math.min(320, 640 / zoom), zoom);
+      assert.ok(+g.value(TILES_WAITING) <= 2);
+    }
+  }
+  const count = +g.value('detail');
+  assert.ok(+g.value('other') > 0);
+  if (retained) {
+    assert.equal(count, 0);
+    assert.equal(+g.value('uploads'), 1);
+    assert.equal(+g.value('base'), 1);
+    g.run('G.reset(1000,1.024,mesh)', 'restart');
+    for (let i = 0; i < 8; i++) g.update(0, 0, 500, 1);
+    assert.equal(+g.value('uploads'), 2);
+    g.run('REV=1 G.impacts({{170,180}})', 'new material');
+    for (let i = 0; i < 16; i++) g.update(0, 0, 500, 1);
+    assert.equal(+g.value('uploads'), 3);
+  } else assert.ok(count > 0);
+  console.log(retained ? 'mesh' : 'control', 'ground detail asks', count);
+}
+for (const enabled of ['0', '1']) {
+  const g = game({ worldMesh: '1', breakableMesh: enabled });
+  g.run('G.reset(500,2.048,{upload=function() end})', 'mesh');
+  for (let i = 0; i < 32; i++) g.update(100, 100, 70, 16);
+  assert.equal(g.shown().includes(0.045), enabled === '0');
+  assert.ok(g.shown().includes(0.05));
+  g.update(0, 0, 500, 1);
+  assert.ok(g.shown().includes(0.045));
+}
 console.log('ground-tiles-test passed');
