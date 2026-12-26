@@ -1,0 +1,250 @@
+name: Braid Defold web build
+
+# Builds the Defold HTML5 game from tools/defold and publishes it to its own folder on the site:
+#   https://test.ivandpopov.com/<BATTLE_WEB_ROOT>/defold/<branch-slug>/        release build (to play)
+#   https://test.ivandpopov.com/<BATTLE_WEB_ROOT>/defold/<branch-slug>/debug/  debug build (its console logs)
+# Nothing outside defold/<branch-slug>/ is written: no production page, preview or asset changes.
+# Served from the site itself, the game can stream the Lab's battle sounds (Assets/audio/), which a
+# build on another origin cannot (the site sends no CORS headers). The Opus decoder in
+# braid.appmanifest means the engine is built by Defold's build server, which GitHub runners reach.
+
+on:
+  push:
+    branches:
+      - claude/project-thread-mhfjwe
+      - experiment/braid-solid-world
+      - work/braid-defold-wisps
+      - preview/braid-render-defaults
+      - preview/braid-defold-ktx2
+    paths:
+      - braid/**
+      - tools/defold/**
+      - .github/workflows/braid-defold-web.yml
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to build (defaults to the selected branch)
+        required: false
+        default: ''
+      slug:
+        description: Folder name under defold/ (defaults to the branch name; required for a commit)
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: braid-defold-web-${{ inputs.slug || inputs.ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Build and upload
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      WEB_ROOT: ${{ vars.BATTLE_WEB_ROOT || 'bound-by-glory' }}
+      DEFOLD_VERSION: 1.14.2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Resolve folder
+        id: id
+        shell: bash
+        env:
+          REF: ${{ inputs.ref || github.ref_name }}
+          SLUG: ${{ inputs.slug || '' }}
+        run: |
+          set -euo pipefail
+          case "$WEB_ROOT" in grasstex|bound-by-glory) ;; *) echo "::error::Unsupported BATTLE_WEB_ROOT: $WEB_ROOT"; exit 1 ;; esac
+          if [[ -z "$SLUG" && "$REF" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+            echo "::error::A commit build needs a slug (the folder name)."
+            exit 1
+          fi
+          slug="$(printf '%s' "${SLUG:-$REF}" | tr '[:upper:]' '[:lower:]' | sed -E 's#[^a-z0-9]+#-#g; s#^-+|-+$##g' | cut -c1-48)"
+          [[ "$slug" =~ ^[a-z0-9][a-z0-9-]{0,47}$ ]] || { echo "::error::Invalid folder slug"; exit 1; }
+          echo "slug=$slug" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Export the Defold project
+        shell: bash
+        working-directory: tools/defold
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          # One export plays every scenario: the game's battle menu (N) picks the rest.
+          node export.cjs --live --scenario meeting --seed 7 --out "$RUNNER_TEMP/braid"
+          # One web project serves all scenarios. Only Meeting 7 selects the fieldworks layout.
+          node fieldworks/build.cjs "$RUNNER_TEMP/works" --overlay
+          node fieldworks/install.cjs "$RUNNER_TEMP/braid" "$RUNNER_TEMP/works"
+          node fieldworks/world.cjs "$RUNNER_TEMP/braid"
+          node fieldworks/breakable.cjs "$RUNNER_TEMP/braid"
+          node fieldworks/memory.cjs "$RUNNER_TEMP/braid"
+          node fieldworks/defaults-test.cjs "$RUNNER_TEMP/braid"
+          node fieldworks/memory-test.cjs
+
+      - name: Encode ASTC KTX2
+        if: (github.ref_name == 'preview/braid-defold-ktx2' && steps.id.outputs.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && steps.id.outputs.slug == 'experiment-braid-solid-world')
+        working-directory: tools/defold
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y astcenc python3-pil lua5.1
+          /usr/bin/python3 ktx2/check.py lua5.1
+          /usr/bin/python3 ktx2/pack.py "$RUNNER_TEMP/braid"
+          for file in ktx.lua actors.lua view.script; do luac5.1 -p "$RUNNER_TEMP/braid/$file"; done
+
+      - name: Build the HTML5 bundles
+        shell: bash
+        env:
+          REF: ${{ inputs.ref || github.ref_name }}
+          SHA: ${{ steps.id.outputs.sha }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bob.jar" \
+            "https://github.com/defold/defold/releases/download/$DEFOLD_VERSION/bob.jar"
+          cd "$RUNNER_TEMP/braid"
+          # The page's version line (Defold shows title and version under the game): this commit.
+          sed -i "/^\[project\]/a version = ${SHA:0:7}" game.project
+          grep -q "^version = ${SHA:0:7}" game.project
+          # Release to play (engine logging off), then debug (its console logs, for checks) under debug/.
+          for variant in release debug; do
+            rm -rf "$RUNNER_TEMP/bundle"
+            java -jar "$RUNNER_TEMP/bob.jar" --platform wasm-web --architectures wasm-web \
+              --variant "$variant" build bundle -bo "$RUNNER_TEMP/bundle"
+            out="$(find "$RUNNER_TEMP/bundle" -mindepth 1 -maxdepth 1 -type d | head -1)"
+            test -s "$out/index.html"
+            ls "$out"/*.wasm >/dev/null
+            # Apache serves .wasm as a download without this; the engine wants application/wasm.
+            printf 'AddType application/wasm .wasm\n' > "$out/.htaccess"
+            printf '{"ref":"%s","sha":"%s","variant":"%s","builtAt":"%s"}\n' \
+              "$REF" "$SHA" "$variant" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$out/build.json"
+            if [[ $variant == release ]]; then mv "$out" "$RUNNER_TEMP/site"; else mv "$out" "$RUNNER_TEMP/site/debug"; fi
+          done
+          du -sh "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/debug"
+
+      # The soldier foley (braid/audio.js footsteps and foley; ElevenLabs, never in this public repo) until the site's
+      # Assets/audio/ has it: the clips manifest.json's categories footsteps and foley name, from the private audio
+      # commit pinned here, beside the page (foley-audio/, read by listen.lua). A clip not generated yet is silent.
+      - name: Pinned private audio commit
+        id: audio
+        shell: bash
+        run: echo "commit=$(python3 -c 'import json;print(json.load(open("Assets/audio/private-audio.lock.json"))["commit"])')" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the private audio
+        uses: actions/checkout@v4
+        with:
+          repository: APPARANYX/grasstex-audio
+          ref: ${{ steps.audio.outputs.commit }}
+          ssh-key: ${{ secrets.PRIVATE_AUDIO_READ_KEY }}
+          path: .runtime/private-audio
+          sparse-checkout: |
+            footsteps
+            foley
+            vehicles
+          persist-credentials: false
+
+      - name: Add the soldier foley
+        shell: bash
+        run: |
+          set -euo pipefail
+          for to in "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/debug"; do
+            python3 -c 'import json; m=json.load(open("Assets/audio/manifest.json"))["categories"]; [print(f) for c in ("footsteps","foley") for l in m.get(c,{}).values() for f in l]' |
+              while read -r f; do
+                for clip in "$f" "${f%.mp3}.ogg"; do
+                  if [[ -f ".runtime/private-audio/$clip" ]]; then
+                    mkdir -p "$to/foley-audio/$(dirname "$clip")"
+                    cp ".runtime/private-audio/$clip" "$to/foley-audio/$clip"
+                  else echo "::warning::$clip is not in the private audio yet: silent"; fi
+                done
+              done
+          done
+          find "$RUNNER_TEMP/site/foley-audio" -type f 2>/dev/null | wc -l
+
+      # The tanks' sounds (tools/defold/tank_sound.lua; ElevenLabs, never in this public repo): the clips the
+      # combat-sfx manifest's group vehicles names, from the same private audio commit (tank-audio/).
+      - name: Add the tanks' sounds
+        shell: bash
+        run: |
+          set -euo pipefail
+          for to in "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/debug"; do
+            mkdir -p "$to/tank-audio"
+            python3 -c 'import json; [print(f) for c in json.load(open("Assets/audio/combat-sfx-manifest.json"))["groups"]["vehicles"].values() for f in c["files"]]' |
+              while read -r f; do
+                for clip in "$f" "${f%.mp3}.ogg"; do
+                  if [[ -f ".runtime/private-audio/$clip" ]]; then cp ".runtime/private-audio/$clip" "$to/tank-audio/"
+                  else echo "::warning::$clip is not in the private audio yet: silent"; fi
+                done
+              done
+          done
+          ls "$RUNNER_TEMP/site/tank-audio" | wc -l
+
+      - name: Upload to defold/<slug>/
+        shell: bash
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASS }}
+          SLUG: ${{ steps.id.outputs.slug }}
+        run: |
+          set -euo pipefail
+          : "${FTP_HOST:?Missing repository secret FTP_HOST}"
+          : "${FTP_USER:?Missing repository secret FTP_USER}"
+          : "${FTP_PASSWORD:?Missing repository secret FTP_PASS}"
+          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+          # --delete stays inside defold/<slug>/. build.json goes last, so it names a complete upload.
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "$FTP_HOST" <<LFTP
+          set cmd:fail-exit yes
+          set net:max-retries 2
+          set net:timeout 15
+          set ftp:ssl-allow no
+          set ftp:passive-mode true
+          cd "$WEB_ROOT"
+          mkdir -f -p defold/$SLUG
+          cd defold/$SLUG
+          lcd $RUNNER_TEMP/site
+          mirror -R --delete --parallel=6 --verbose=1 --exclude '^build\.json\$' --exclude '^\.htaccess\$' --exclude '^debug/' . .
+          mkdir -f -p debug
+          mirror -R --delete --parallel=6 --verbose=1 --exclude '^build\.json\$' --exclude '^\.htaccess\$' debug debug
+          put debug/.htaccess -o debug/.htaccess
+          put debug/build.json -o debug/build.json
+          put .htaccess
+          put build.json
+          bye
+          LFTP
+
+      - name: Verify the site serves this build
+        shell: bash
+        env:
+          SLUG: ${{ steps.id.outputs.slug }}
+          SHA: ${{ steps.id.outputs.sha }}
+        run: |
+          set -euo pipefail
+          base="https://test.ivandpopov.com/${WEB_ROOT}/defold/$SLUG/"
+          for url in "$base" "${base}debug/"; do
+            for i in 1 2 3 4 5; do
+              if curl -fsSL "${url}build.json?t=$(date +%s)" | grep -q "$SHA"; then break; fi
+              [[ $i == 5 ]] && { echo "::error::$url is not serving $SHA"; exit 1; }
+              sleep 10
+            done
+            curl -fsSL "$url" | grep -qi '<canvas'
+            wasm="$(cd "$RUNNER_TEMP/site" && ls *.wasm | head -1)"
+            type="$(curl -fsSI "$url$wasm" | tr -d '\r' | awk -F': ' 'tolower($1)=="content-type"{print $2}')"
+            echo "$url$wasm is served as: $type"
+            [[ "$type" == application/wasm* ]] || echo "::warning::$url$wasm is not served as application/wasm"
+          done
+          {
+            echo "Braid Defold game (${SHA:0:7}): $base"
+            echo "Debug build (console logs): ${base}debug/"
+          } | tee -a "$GITHUB_STEP_SUMMARY"

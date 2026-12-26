@@ -1,0 +1,904 @@
+/* BRAID squad tactics — task publication, bounds and squad action table. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports)
+    module.exports = factory(
+      require('../core/tactics.js'),
+      require('../soldier/tactics.js'),
+      require('../fire/tactics.js')
+    );
+  else
+    root.BraidTacticsSquad = factory(root.BraidTacticsCore, root.BraidTacticsSoldier, root.BraidTacticsFire);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Core, Soldier, Fire) {
+  'use strict';
+
+  var K = Core.K;
+  var ROLE = Core.ROLE;
+  var TASK = Core.TASK;
+  var clamp = Core.clamp;
+  var dist = Core.dist;
+  var livingChildren = Core.livingChildren;
+  var orderDir = Core.orderDir;
+  var sendTask = Core.sendTask;
+  var estimateOn = Core.estimateOn;
+  var beyondPlace = Soldier.beyondPlace;
+  var teamOffsetOf = Soldier.teamOffsetOf;
+  var teamFiring = Fire.teamFiring;
+  var smokeCovers = Fire.smokeCovers;
+
+  /* Clearing or holding tasks for a building. only: the men to task (all
+     living by default). lookX/lookZ: where the room should watch. */
+  function clearTasks(c, B, keep, only, lookX, lookZ) {
+    var rt = c.rt,
+      kids = only || livingChildren(rt, c.i),
+      o = squadOrder(c),
+      d = orderDir(o);
+    for (var j = 0; j < kids.length; j++)
+      sendTask(rt, c.i, kids[j], {
+        x: B.x,
+        z: B.z,
+        dx: d.x,
+        dz: d.z,
+        r: o.r || 30,
+        posture: o.posture || 'assault',
+        roleCode: TASK.clear,
+        bld: B.id,
+        door: keep.door,
+        side: keep.side,
+        // His place in the original roster, not among the living: a death
+        // must not renumber the room and send everyone to new corners.
+        slot: rt.children[c.i].indexOf(kids[j]),
+        frag: o.posture !== 'defend',
+        lookX: lookX,
+        lookZ: lookZ,
+        rallyX: rt.f.safeX[c.i],
+        rallyZ: rt.f.safeZ[c.i]
+      });
+  }
+
+  /* ---- squad token protocol ---- */
+
+  function squadOrder(c) {
+    var o = c.order || { x: c.x, z: c.z + 1, dx: 0, dz: 1, r: 30, posture: 'assault' };
+    return o;
+  }
+
+  // All advancing task publication passes the same request lifecycle gate,
+  // including when the squad switches from the bound action to advance.
+  function smokeWait(c) {
+    var rt = c.rt,
+      f = rt.f,
+      t = c.t,
+      i = c.i;
+    var request = rt.smokePending[i];
+    if (request == null) return false;
+    var result = rt.smokeResults[i];
+    var landed = result && result.request === request && result.status === 'landed';
+    if (landed ? t < result.readyAt : t - request < 20) return true;
+    rt.smokePending[i] = null;
+    rt.smokeResolvedAt[i] = t;
+    if (!landed) {
+      rt.smokeResults[i] = {
+        request: request,
+        status: 'timeout',
+        reason: (result && result.reason) || 'no-result'
+      };
+      rt.trace(i, 'replan', 'smoke-unconfirmed');
+      f.tokenRest[i] = t + 1;
+      return true; // explicit fallback, never pretend the request worked
+    }
+    rt.trace(i, 'replan', 'smoke-confirmed');
+    return false;
+  }
+  function issueSquadTask(c, roleCode, extra) {
+    if ((roleCode === TASK.advance || roleCode === TASK.bound) && smokeWait(c)) {
+      roleCode = TASK.support;
+      extra = null;
+      c.boundTeamNow = -1;
+    }
+    var rt = c.rt,
+      o = squadOrder(c),
+      d = orderDir(o);
+    var kids = livingChildren(rt, c.i);
+    for (var k = 0; k < kids.length; k++) {
+      var j = kids[k];
+      var data = {
+        x: o.x,
+        z: o.z,
+        dx: d.x,
+        dz: d.z,
+        r: o.r || 30,
+        posture: o.posture || 'assault',
+        roleCode: roleCode,
+        boundX: extra && extra.boundX,
+        boundZ: extra && extra.boundZ,
+        rush: extra && extra.rush ? 1 : 0,
+        rallyX: rt.f.safeX[c.i],
+        rallyZ: rt.f.safeZ[c.i],
+        threatX: c.threat ? c.threat.x : null,
+        threatZ: c.threat ? c.threat.z : null
+      };
+      if (roleCode === TASK.bound || roleCode === TASK.support) {
+        if (rt.i.team[j] !== c.boundTeamNow) data.roleCode = TASK.support;
+      }
+      /* A smoke request travels in the task, to the base of fire only, and
+         lives 20 s: a man knows of it once it reaches him, not before. */
+      var sw = rt.f.smokeWant[c.i];
+      if (
+        sw > 0 &&
+        rt.smokePending[c.i] === sw &&
+        rt.t - sw < 20 &&
+        data.roleCode === TASK.support &&
+        !(rt.smokeResults[c.i] && rt.smokeResults[c.i].status === 'landed')
+      ) {
+        data.smokeReq = sw;
+        data.smokeX = rt.f.smokeX[c.i];
+        data.smokeZ = rt.f.smokeZ[c.i];
+      }
+      sendTask(rt, c.i, j, data);
+    }
+  }
+
+  /* The enemy positions a squad leader knows of: his own picture (reports)
+     and what his men can see or hear, merged within 10 m. */
+  function enemyPoints(rt, sq) {
+    var out = [],
+      who = [sq];
+    for (var w = 0; w < who.length; w++) {
+      var base = who[w] * 8;
+      for (var k = 0; k < 8; k++) {
+        var j = base + k;
+        if (rt.tr.sub[j] === -1 || rt.tr.conf[j] < 0.12) continue; // -1: vacant slot
+        var x = rt.tr.x[j],
+          z = rt.tr.z[j],
+          dup = false;
+        for (var q = 0; q < out.length && !dup; q++) if (dist(out[q].x, out[q].z, x, z) < 10) dup = true;
+        if (!dup) out.push({ x: x, z: z });
+        if (out.length >= 10) return out;
+      }
+    }
+    return out;
+  }
+
+  /* Choose where the next bound goes. Straight at the objective is only one
+     option: the leader reads the ground for where the known enemy can see
+     (fire lanes) and picks the line with the least exposure that still gains
+     ground, with a bias against the line that just failed. After repeated
+     failures he changes the method:
+       1+ failed   flank: lines up to 80 degrees off the direct one
+       2+ failed   smoke the fire lane, then go
+       4+ failed   hold, fight from cover, try again in 25 s
+     Returns the bound point, or null when this think is spent on smoke or
+     holding. */
+  var PLAN_ANGLES = [0, 0.45, -0.45, 0.9, -0.9, 1.4, -1.4];
+  // Health of a team, the dead counting as 0: what a bound cost.
+  function teamHp(rt, sq, team) {
+    var kids = rt.children[sq],
+      s = 0;
+    for (var k = 0; k < kids.length; k++)
+      if (rt.i.team[kids[k]] === team) s += rt.i.alive[kids[k]] ? rt.f.hp[kids[k]] : 0;
+    return s;
+  }
+  function planBound(c, d, len, team) {
+    var rt = c.rt,
+      f = rt.f,
+      I = rt.i,
+      t = rt.t,
+      i = c.i,
+      size = rt.mapSize || 500,
+      fails = f.failN[i] || 0,
+      o = c.order || squadOrder(c),
+      pts = c.contact && rt.adapter.exposure ? enemyPoints(rt, i) : [];
+    function point(ang) {
+      var ca = Math.cos(ang),
+        sa = Math.sin(ang),
+        dx = d.x * ca - d.z * sa,
+        dz = d.x * sa + d.z * ca;
+      return {
+        x: clamp(c.x + dx * len + (team ? 6 : -6) * dz, 4, size - 4),
+        z: clamp(c.z + dz * len - (team ? 6 : -6) * dx, 4, size - 4)
+      };
+    }
+    if (fails >= 4 && t >= f.holdUntil[i]) {
+      f.holdUntil[i] = t + 25;
+      f.failN[i] = 2; // after the pause: smoke and a flank, not the same rush
+      rt.trace(i, 'replan', 'hold-and-fight');
+    }
+    if (t < f.holdUntil[i]) {
+      c.boundTeamNow = -1;
+      issueSquadTask(c, TASK.support);
+      f.tokenRest[i] = Math.max(f.tokenRest[i], t + 1);
+      return null;
+    }
+    if (!pts.length) {
+      f.planAng[i] = 0;
+      return point(0);
+    }
+    var front = point(0),
+      frontExposure =
+        rt.adapter.exposure(front.x, front.z, pts) +
+        0.6 * rt.adapter.exposure((c.x + front.x) / 2, (c.z + front.z) / 2, pts),
+      frontCovered = frontExposure > 0,
+      best = null,
+      bestExposure = Infinity,
+      bs = -Infinity,
+      bestAng = 0,
+      here = dist(c.x, c.z, o.x, o.z),
+      maxAng = fails >= 1 || frontCovered ? 1.4 : 0.45;
+    for (var k = 0; k < PLAN_ANGLES.length; k++) {
+      var ang = PLAN_ANGLES[k];
+      if (Math.abs(ang) > maxAng + 1e-6) continue;
+      var p = point(ang),
+        mx = (c.x + p.x) / 2,
+        mz = (c.z + p.z) / 2,
+        expo = rt.adapter.exposure(p.x, p.z, pts) + 0.6 * rt.adapter.exposure(mx, mz, pts),
+        gain = (here - dist(p.x, p.z, o.x, o.z)) / len,
+        s = gain * 0.9 - expo * (fails >= 1 ? 0.7 : 0.35) - Math.abs(ang) * 0.12;
+      if (f.avoidUntil[i] > t && Math.abs(ang - f.avoidAng[i]) < 0.3) s -= 0.6 * Math.min(3, fails);
+      if (gain < -0.2) continue; // a flank still has to get somewhere
+      /* When the frontal lane is covered, exposure is a gate rather than a
+         score discount: take the least-covered flank, then break ties by
+         progress. This prevents objective gain from selecting the same fire
+         lane under a different shallow angle. */
+      if (
+        (!frontCovered && s > bs) ||
+        (frontCovered && (expo < bestExposure || (expo === bestExposure && s > bs)))
+      ) {
+        bs = s;
+        bestExposure = expo;
+        best = p;
+        bestAng = ang;
+      }
+    }
+    if (!best) {
+      best = point(0);
+      bestAng = 0;
+    }
+    /* End the bound where the known enemy cannot see: a point in the open
+       in view of their guns is where men get shot and run back to the cover
+       they came from. Look within 9 m for ground out of sight (behind a
+       hedge, in a hole, past a wall), nearest first. */
+    if (rt.adapter.exposure(best.x, best.z, pts) > 0) {
+      var found = null;
+      for (var rr = 4; rr <= 9 && !found; rr += 5)
+        for (var a8 = 0; a8 < 8 && !found; a8++) {
+          var qx = clamp(best.x + Math.cos((a8 * Math.PI) / 4) * rr, 4, size - 4),
+            qz = clamp(best.z + Math.sin((a8 * Math.PI) / 4) * rr, 4, size - 4);
+          if (rt.adapter.exposure(qx, qz, pts) === 0 && here - dist(qx, qz, o.x, o.z) > -0.2 * len)
+            found = { x: qx, z: qz };
+        }
+      if (found) best = found;
+    }
+    var selectedExposure =
+      rt.adapter.exposure(best.x, best.z, pts) +
+      0.6 * rt.adapter.exposure((c.x + best.x) / 2, (c.z + best.z) / 2, pts);
+    if (bestAng !== 0 && bestAng !== f.planAng[i])
+      rt.trace(i, 'replan', bestAng > 0 ? 'flank-left' : 'flank-right');
+    f.planAng[i] = bestAng;
+    /* If every usable flank is still covered, smoke the first crossing rather
+       than spending men to discover the lane. Failed bounds retain the same
+       request path. */
+    if ((fails >= 2 || selectedExposure > 0) && t - Math.max(f.smokeWant[i], rt.smokeResolvedAt[i]) > 20) {
+      var near = pts[0],
+        nd = Infinity;
+      for (var q = 0; q < pts.length; q++) {
+        var dq = dist(best.x, best.z, pts[q].x, pts[q].z);
+        if (dq < nd) {
+          nd = dq;
+          near = pts[q];
+        }
+      }
+      f.smokeWant[i] = t;
+      rt.smokePending[i] = t;
+      rt.smokeResults[i] = null;
+      f.smokeX[i] = best.x + (near.x - best.x) * 0.35;
+      f.smokeZ[i] = best.z + (near.z - best.z) * 0.35;
+      rt.trace(i, 'replan', 'smoke-the-lane');
+      c.boundTeamNow = -1;
+      issueSquadTask(c, TASK.support);
+      // The next token decision waits for the delivered outcome, not a guessed delay.
+      return null;
+    }
+    return best;
+  }
+
+  function chooseRally(c, pts) {
+    var rt = c.rt,
+      f = rt.f,
+      size = rt.mapSize || 500,
+      // "Back" is toward the force's own edge of the map (US south, GE
+      // north): the HQ's position is the middle of the force, not its rear.
+      hx = 0,
+      hz = rt.i.side[c.i] === 0 ? -1 : 1,
+      hl = 1,
+      ax = 0,
+      az = 0;
+    hx /= hl;
+    hz /= hl;
+    if (pts.length) {
+      var cx = 0,
+        cz = 0;
+      pts.forEach(function (p) {
+        cx += p.x;
+        cz += p.z;
+      });
+      ax = c.x - cx / pts.length;
+      az = c.z - cz / pts.length;
+      var al = Math.sqrt(ax * ax + az * az) || 1;
+      ax /= al;
+      az /= al;
+    }
+    var dx = hx * 0.5 + ax * 0.5,
+      dz = hz * 0.5 + az * 0.5,
+      dl = Math.sqrt(dx * dx + dz * dz);
+    if (dl < 0.2) {
+      dx = hx;
+      dz = hz;
+    } else {
+      dx /= dl;
+      dz /= dl;
+    }
+    var best = null,
+      bs = -Infinity;
+    [0, 0.4, -0.4, 0.8, -0.8].forEach(function (ang) {
+      var ca = Math.cos(ang),
+        sa = Math.sin(ang),
+        ux = dx * ca - dz * sa,
+        uz = dx * sa + dz * ca;
+      [100, 70].forEach(function (r) {
+        var x = clamp(c.x + ux * r, 15, size - 15),
+          z = clamp(c.z + uz * r, 15, size - 15),
+          s = -Math.abs(ang) * 0.3;
+        if (pts.length && rt.adapter.exposure) s -= rt.adapter.exposure(x, z, pts) * 1.2;
+        for (var k = 0; k < pts.length; k++) if (dist(x, z, pts[k].x, pts[k].z) < 90) s -= 2;
+        if (s > bs) {
+          bs = s;
+          best = { x: x, z: z };
+        }
+      });
+    });
+    return best;
+  }
+
+  function tokenRun(c) {
+    var rt = c.rt,
+      f = rt.f,
+      I = rt.i,
+      t = rt.t,
+      o = squadOrder(c),
+      d = orderDir(o);
+    var overwatch = !c.contact;
+    if (overwatch && !c.danger) {
+      I.boundState[c.i] = 0;
+      I.boundTeam[c.i] = -1;
+      issueSquadTask(c, TASK.advance);
+      return;
+    }
+    if (I.boundState[c.i] === 0) {
+      if (smokeWait(c)) {
+        c.boundTeamNow = -1;
+        issueSquadTask(c, TASK.support);
+        return;
+      }
+      if (t < f.tokenRest[c.i]) {
+        c.boundTeamNow = -1;
+        issueSquadTask(c, TASK.support);
+        return;
+      }
+      var team = I.token[c.i] & 1;
+      var supportTeam = livingChildren(rt, c.i, 1 - team);
+      var ready = 0;
+      for (var s = 0; s < supportTeam.length; s++) {
+        var sj = supportTeam[s];
+        if (f.ammo[sj] > 0 && f.stress[sj] < 0.8 && !I.underFire[sj]) ready++;
+      }
+      if (overwatch && supportTeam.length) ready = Math.max(ready, 1);
+      if (!ready) {
+        /* No base of fire, no bound. The squad keeps shooting and waits. */
+        c.boundTeamNow = -1;
+        issueSquadTask(c, TASK.support);
+        f.tokenRest[c.i] = t + 0.8;
+        rt.trace(c.i, 'bound', 'no-base-of-fire');
+        return;
+      }
+      // In contact: short rushes. Bounding overwatch before contact: longer
+      // walked bounds, the other team kneeling and watching.
+      var len = overwatch ? 35 : Math.max(10, c.doctrine.boundLength * (1 - 0.35 * clamp(c.pressure, 0, 1)));
+      var plan = planBound(c, d, len, team);
+      if (!plan) return; // the plan is to smoke first or to hold: see planBound
+      if (
+        !overwatch &&
+        !teamFiring(rt, c.i, 1 - team, t) &&
+        !smokeCovers(rt, c.i, t, c.x, c.z, plan.x, plan.z)
+      ) {
+        /* Readiness is not fire. Keep both teams supporting until a shot from
+           the designated base physically leaves a weapon, unless delivered
+           smoke physically covers this crossing. */
+        c.boundTeamNow = -1;
+        issueSquadTask(c, TASK.support);
+        return;
+      }
+      I.boundTeam[c.i] = team;
+      I.boundState[c.i] = 1;
+      f.boundStart[c.i] = t;
+      f.boundFromX[c.i] = c.x;
+      f.boundFromZ[c.i] = c.z;
+      f.boundHp[c.i] = teamHp(rt, c.i, team);
+      f.boundX[c.i] = plan.x;
+      f.boundZ[c.i] = plan.z;
+      if (rt.metrics) rt.metrics.boundsStarted++;
+      rt.trace(c.i, 'bound', 'team-' + team + '-moves');
+    }
+    var teamNow = I.boundTeam[c.i],
+      baseActive =
+        overwatch ||
+        teamFiring(rt, c.i, 1 - teamNow, t) ||
+        smokeCovers(rt, c.i, t, f.boundFromX[c.i], f.boundFromZ[c.i], f.boundX[c.i], f.boundZ[c.i]);
+    if (baseActive) {
+      c.boundTeamNow = teamNow;
+      issueSquadTask(c, TASK.bound, { boundX: f.boundX[c.i], boundZ: f.boundZ[c.i], rush: !overwatch });
+    } else {
+      /* The token remains with the moving team, but its delivered locomotion
+         task becomes support until the base resumes actual fire. */
+      c.boundTeamNow = -1;
+      issueSquadTask(c, TASK.support);
+    }
+
+    var movers = livingChildren(rt, c.i, teamNow),
+      arrived = 0,
+      stressed = 0;
+    for (var k = 0; k < movers.length; k++) {
+      var j = movers[k];
+      /* He has arrived when he is within 13 m of his own place in the line
+         (the bound point plus his offset). The bound action lets him take
+         cover up to 12 m from that place, so arrival must allow the same. */
+      var off = teamOffsetOf(rt, j, d),
+        px = f.boundX[c.i] + off.x,
+        pz = f.boundZ[c.i] + off.z;
+      if (
+        dist(f.x[j], f.z[j], px, pz) < 13 ||
+        // boundPast: a man beyond his place counts as there.
+        (rt.flags.boundPast !== false && beyondPlace(rt, f.x[j], f.z[j], px, pz, d))
+      )
+        arrived++;
+      if (f.stress[j] > 0.75) stressed++;
+    }
+    var aborted = movers.length > 0 && stressed > movers.length * 0.5;
+    var done =
+      !movers.length ||
+      arrived >= Math.ceil(movers.length * 0.6) ||
+      aborted ||
+      /* Time allowed: the doctrine limit, or the bound length (35 m walked,
+         16 m rushed) at a crouched tactical pace of ~1.6 m/s with corner and
+         cover stops, plus 6 s; whichever is longer (28 s / 16 s). */
+      t - f.boundStart[c.i] >
+        Math.max(c.doctrine.boundMaxSeconds * (overwatch ? 2 : 1), (overwatch ? 35 : 16) / 1.6 + 6);
+    if (done && rt.metrics) {
+      var why = aborted
+        ? 'boundsAborted'
+        : arrived >= Math.ceil(movers.length * 0.6)
+          ? 'boundsArrived'
+          : 'boundsTimedOut';
+      rt.metrics[why] = (rt.metrics[why] || 0) + 1;
+    }
+    if (done && !overwatch) {
+      /* Did it work? Failed: the movers did not get there (pinned, or out
+         of time), or got there only by losing men on the way: the route is
+         a fire lane. A planned flank that gains little ground but arrives
+         intact is a success. Failures count up and change the next plan;
+         a success resets the count. */
+      var lossHp = f.boundHp[c.i] - teamHp(rt, c.i, teamNow);
+      if (arrived < Math.ceil(movers.length * 0.6) || lossHp > 40) {
+        f.failN[c.i] = (f.failN[c.i] || 0) + 1;
+        f.avoidAng[c.i] = f.planAng[c.i];
+        f.avoidUntil[c.i] = t + 45;
+      } else f.failN[c.i] = 0;
+    }
+    if (done) {
+      if (!aborted) I.token[c.i] = 1 - I.token[c.i];
+      I.boundState[c.i] = 0;
+      I.boundTeam[c.i] = -1;
+      f.tokenRest[c.i] = t + (aborted ? 2.0 : c.doctrine.boundRest);
+      if (rt.metrics) rt.metrics.boundsCompleted++;
+      rt.trace(c.i, 'bound', aborted ? 'bound-aborted-pinned' : 'token-passes');
+    }
+  }
+
+  var squad = [
+    {
+      id: 'idle',
+      min: 0.8,
+      score: function () {
+        return 0.08;
+      },
+      run: function (c) {
+        issueSquadTask(c, TASK.hold);
+      }
+    },
+    {
+      id: 'withdraw',
+      min: 3.0,
+      hard: true,
+      when: function (c) {
+        return c.strength < c.doctrine.withdrawStrength || c.morale > c.doctrine.withdrawStress;
+      },
+      score: function (c) {
+        return 1.25 + (1 - c.strength) * 0.3;
+      },
+      why: function (c) {
+        return c.strength < 0.34 ? 'combat-ineffective' : 'broken';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          f = rt.f,
+          I = rt.i;
+        I.boundState[c.i] = 0;
+        /* A rally point behind the squad, chosen now: about 100 m back
+           toward the company HQ and away from the enemy it knows of, on
+           ground the enemy cannot see. The last calm position could be an
+           objective since lost, which is how men withdrew into the enemy. */
+        var pts = enemyPoints(rt, c.i),
+          stale = !(f.rallyAt[c.i] > 0) || c.t - f.rallyAt[c.i] > 30;
+        // Enemy close to the rally point: choose again, but at most every 15 s.
+        for (var e0 = 0; e0 < pts.length && !stale && c.t - f.rallyAt[c.i] > 15; e0++)
+          if (dist(pts[e0].x, pts[e0].z, f.safeX[c.i], f.safeZ[c.i]) < 70) stale = true;
+        if (stale) {
+          var rally = chooseRally(c, pts);
+          f.safeX[c.i] = rally.x;
+          f.safeZ[c.i] = rally.z;
+          f.rallyAt[c.i] = c.t;
+          rt.trace(c.i, 'rally', Math.round(rally.x) + ',' + Math.round(rally.z));
+        }
+        issueSquadTask(c, TASK.withdraw);
+        /* A spent squad (a third or less left) that has got clear joins the
+           nearest friendly squad with men to spare, instead of withdrawing
+           for the rest of the battle. Clear: out of contact for 10 s. */
+        if (c.contact) f.quietSince[c.i] = 0;
+        else if (!f.quietSince[c.i]) f.quietSince[c.i] = c.t;
+        var mine = livingChildren(rt, c.i),
+          home = 0;
+        for (var h = 0; h < mine.length; h++)
+          if (dist(f.x[mine[h]], f.z[mine[h]], f.safeX[c.i], f.safeZ[c.i]) < 25) home++;
+        // Clear means most of them back at the rally point, or 10 s quiet.
+        var clearOf = home * 2 >= mine.length || (f.quietSince[c.i] > 0 && c.t - f.quietSince[c.i] >= 10);
+        if (c.strength >= c.doctrine.withdrawStrength || !clearOf) return;
+        var best = -1,
+          bd = 400;
+        for (var s = 0; s < rt.n; s++) {
+          if (s === c.i || I.kind[s] !== K.SQUAD || !I.alive[s] || I.side[s] !== I.side[c.i]) continue;
+          if (livingChildren(rt, s).length < 3 || rt.actionName[s] === 'withdraw') continue;
+          var d = dist(c.x, c.z, f.x[s], f.z[s]);
+          if (d < bd) {
+            bd = d;
+            best = s;
+          }
+        }
+        if (best < 0) return;
+        var kids = livingChildren(rt, c.i);
+        for (var k = 0; k < kids.length; k++) rt.reparent(kids[k], best);
+        I.alive[c.i] = 0;
+        rt.actionName[c.i] = 'merged';
+        rt.trace(c.i, 'merged', rt.ext[best]);
+      }
+    },
+    {
+      /* The attack has culminated (squad running estimate): break contact,
+         fall back by cover to a rally point out of the enemy's sight, and
+         let the company re-task the squad. 30 s, then normal business. */
+      id: 'disengage',
+      min: 15,
+      hard: true,
+      when: function (c) {
+        var f = c.rt.f;
+        return estimateOn(c.rt) && f.culminatedAt[c.i] > 0 && c.t - f.culminatedAt[c.i] < 30;
+      },
+      score: function () {
+        return 1.35;
+      },
+      why: function () {
+        return 'attack-culminated';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          f = rt.f;
+        rt.i.boundState[c.i] = 0;
+        if (!(f.rallyAt[c.i] >= f.culminatedAt[c.i])) {
+          var rally = chooseRally(c, enemyPoints(rt, c.i));
+          f.safeX[c.i] = rally.x;
+          f.safeZ[c.i] = rally.z;
+          f.rallyAt[c.i] = c.t;
+          rt.trace(c.i, 'rally', Math.round(rally.x) + ',' + Math.round(rally.z));
+        }
+        issueSquadTask(c, TASK.withdraw);
+      }
+    },
+    {
+      id: 'bound',
+      min: 1.0,
+      when: function (c) {
+        return (c.contact || c.danger) && !!c.order && c.order.posture !== 'defend' && !c.inOrder;
+      },
+      score: function (c) {
+        return (
+          c.doctrine.boundBase +
+          (c.doctrine.aggression - 0.5) * 0.3 +
+          (c.strength > 0.5 ? 0.12 : 0) +
+          (c.morale < 0.45 ? 0.06 : 0)
+        );
+      },
+      why: function () {
+        return 'contact-assault';
+      },
+      run: tokenRun
+    },
+    {
+      /* A building on the objective is taken by going into it, not by
+         standing outside its walls. Attacking: stack, frag, enter. Holding:
+         occupy the rooms (no frag). Within 70 m of it, this replaces the
+         bound and the area defence. */
+      id: 'clear',
+      min: 2.0,
+      when: function (c) {
+        if (!c.order || c.strength < 0.25 || !c.rt.adapter.buildingNear) return false;
+        var B = c.rt.adapter.buildingNear(c.order.x, c.order.z, 20);
+        if (!B) return false;
+        c._bld = B;
+        // Hysteresis: start within 70 m, keep at it until 100 m, so the squad
+        // centre drifting across one line does not flip the men between their
+        // stack points and their bound points.
+        return dist(c.x, c.z, B.x, B.z) < (c.rt.actionName[c.i] === 'clear' ? 100 : 70);
+      },
+      score: function (c) {
+        /* Above any bound (up to ~1.26 with an aggressive doctrine): a squad
+           in contact at its building keeps clearing or holding it instead of
+           flipping to bounds outside. Only a withdrawal (1.25+) overrides. */
+        return c.order.posture === 'defend' ? 1.2 : 1.3;
+      },
+      why: function (c) {
+        return c.order.posture === 'defend' ? 'occupy-building' : 'clear-building';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          B = c._bld || rt.adapter.buildingNear(c.order.x, c.order.z, 20);
+        if (!B) return;
+        rt.i.boundState[c.i] = 0;
+        var keep = (rt._clearDoor || (rt._clearDoor = []))[c.i];
+        if (!keep || keep.bld !== B.id) {
+          // The door nearest the squad, and the side of it they come from.
+          var best = 0,
+            bd = Infinity;
+          for (var k = 0; k < B.doors.length; k++) {
+            var dd = dist(c.x, c.z, B.doors[k].ox, B.doors[k].oz);
+            if (dd < bd) {
+              bd = dd;
+              best = k;
+            }
+          }
+          var dr = B.doors[best],
+            nx = dr.ox - dr.x,
+            nz = dr.oz - dr.z,
+            side = (c.x - dr.x) * -nz + (c.z - dr.z) * nx >= 0 ? 1 : -1;
+          keep = rt._clearDoor[c.i] = { bld: B.id, door: best, side: side };
+        }
+        clearTasks(c, B, keep, null);
+      }
+    },
+    {
+      /* "Where was that?" Fire heard nearby that nobody in the squad can see.
+         A squad holding ground does not sit and wait: the men turn to the
+         direction it came from, and the leader sends the scout and one other
+         to have a look, by bounds and checking corners, while the rest stay
+         in position (in a building, at their windows). It ends when the
+         pair sees the enemy (and the squad is in a real fight), gets there
+         and finds nothing, or after 45 s. */
+      id: 'investigate',
+      min: 4.0,
+      when: function (c) {
+        var rt = c.rt,
+          f = rt.f,
+          going = rt.actionName[c.i] === 'investigate' && c.t - f.investAt[c.i] < 45;
+        if (!c.order || c.strength < 0.5) return false;
+        if (!going) {
+          if (!c.threat || c.threat.src === 0 || c.t - f.investAt[c.i] < 65) return false;
+          if (c.order.posture !== 'defend' && !c.inOrder) return false;
+          var d = dist(c.x, c.z, c.threat.x, c.threat.z);
+          if (d < 25 || d > 220) return false;
+        }
+        // Somebody in the squad can see the enemy: that is a fight, not a search.
+        var kids = livingChildren(rt, c.i);
+        for (var k = 0; k < kids.length; k++) {
+          var th = rt.bestTrack(kids[k]);
+          if (th && th.src === 0 && th.conf > 0.5) {
+            /* scoutHold: the search met the enemy. A searcher out who sees him himself stays out as a forward
+               observer (core observerTask), not walked back to his post. */
+            var out = going && rt.flags.scoutHold && rt._patrol && rt._patrol[c.i];
+            if (out)
+              for (var q = 0; q < out.length; q++) {
+                var tq = rt.i.alive[out[q]] ? rt.bestTrack(out[q]) : null;
+                if (tq && tq.src === 0 && tq.conf > 0.5)
+                  (rt._fo || (rt._fo = []))[out[q]] = { from: c.i, at: c.t };
+              }
+            return false;
+          }
+        }
+        return true;
+      },
+      score: function () {
+        return 1.32;
+      },
+      why: function () {
+        return 'shots-heard-investigate';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          f = rt.f,
+          I = rt.i;
+        if (rt.actionName[c.i] !== 'investigate' || c.t - f.investAt[c.i] >= 45) {
+          f.investAt[c.i] = c.t;
+          f.investX[c.i] = c.threat ? c.threat.x : c.x;
+          f.investZ[c.i] = c.threat ? c.threat.z : c.z;
+          rt.trace(c.i, 'investigate', 'patrol-out');
+        } else if (c.threat && c.threat.src !== 0) {
+          // A fresher report moves the search a little, not wholesale.
+          f.investX[c.i] += (c.threat.x - f.investX[c.i]) * 0.3;
+          f.investZ[c.i] += (c.threat.z - f.investZ[c.i]) * 0.3;
+        }
+        I.boundState[c.i] = 0;
+        var kids = livingChildren(rt, c.i),
+          tx = f.investX[c.i],
+          tz = f.investZ[c.i],
+          ddx = tx - c.x,
+          ddz = tz - c.z,
+          dl = Math.sqrt(ddx * ddx + ddz * ddz) || 1,
+          // The pair goes to a point short of where it was heard, then looks.
+          px = tx - (ddx / dl) * Math.min(20, dl * 0.3),
+          pz = tz - (ddz / dl) * Math.min(20, dl * 0.3),
+          patrol = [],
+          /* scoutSearch: a squad holding a building sends only its scout out; the men at the windows stay
+             at them. The second man left his post and was called straight back when the enemy came in sight. */
+          B0 =
+            rt.flags.scoutSearch && rt.adapter.buildingNear
+              ? rt.adapter.buildingNear(c.order.x, c.order.z, 20)
+              : null,
+          held0 = B0 && rt._clearDoor && rt._clearDoor[c.i] && rt._clearDoor[c.i].bld === B0.id;
+        for (var k = 0; k < kids.length && patrol.length < 1; k++)
+          if (I.role[kids[k]] === 2) patrol.push(kids[k]);
+        for (var k2 = 0; k2 < kids.length && patrol.length < (held0 ? 0 : 2); k2++) {
+          var j0 = kids[k2];
+          if (patrol.indexOf(j0) < 0 && I.role[j0] !== 3 && I.role[j0] !== 1) patrol.push(j0);
+        }
+        if (rt.flags.scoutHold) (rt._patrol || (rt._patrol = []))[c.i] = patrol;
+        var arrived =
+          patrol.length &&
+          patrol.every(function (j) {
+            return dist(f.x[j], f.z[j], px, pz) < 12;
+          });
+        if (arrived && c.t - f.investAt[c.i] > 8) f.investAt[c.i] = c.t - 40; // nothing here: 5 s more, then back
+        var B = rt.adapter.buildingNear ? rt.adapter.buildingNear(c.order.x, c.order.z, 20) : null,
+          keep = B && rt._clearDoor && rt._clearDoor[c.i];
+        var stay = kids.filter(function (j) {
+          return patrol.indexOf(j) < 0;
+        });
+        if (B && keep && keep.bld === B.id) clearTasks(c, B, keep, stay, tx, tz);
+        var o = squadOrder(c),
+          d = orderDir({ dx: ddx, dz: ddz });
+        for (var j = 0; j < kids.length; j++) {
+          var m = kids[j],
+            isP = patrol.indexOf(m) >= 0;
+          if (!isP && B && keep && keep.bld === B.id) continue;
+          sendTask(rt, c.i, m, {
+            x: isP ? px : f.x[m],
+            z: isP ? pz : f.z[m],
+            dx: d.x,
+            dz: d.z,
+            r: isP ? 8 : 6,
+            posture: 'assault',
+            roleCode: isP ? TASK.scout : TASK.support,
+            // stayHere: "stay where you are" means where he is when it reaches him, not where he was when sent.
+            here: !isP && rt.flags.stayHere ? 1 : 0,
+            lookX: tx,
+            lookZ: tz,
+            rallyX: f.safeX[c.i],
+            rallyZ: f.safeZ[c.i]
+          });
+        }
+      }
+    },
+    {
+      id: 'advance',
+      min: 1.0,
+      when: function (c) {
+        return !!c.order && !c.inOrder;
+      },
+      score: function (c) {
+        return 0.5 + c.doctrine.aggression * 0.14 + (c.contact ? 0 : 0.14);
+      },
+      why: function () {
+        return 'approach';
+      },
+      run: function (c) {
+        c.rt.i.boundState[c.i] = 0;
+        issueSquadTask(c, TASK.advance);
+      }
+    },
+    {
+      id: 'defend',
+      min: 1.0,
+      when: function (c) {
+        return !!c.order && c.inOrder;
+      },
+      score: function (c) {
+        return (
+          c.doctrine.defendBase +
+          (c.doctrine.caution - 0.5) * 0.24 +
+          (c.order && c.order.posture === 'defend' ? 0.22 : 0)
+        );
+      },
+      why: function () {
+        return 'hold-area';
+      },
+      run: function (c) {
+        c.rt.i.boundState[c.i] = 0;
+        issueSquadTask(c, c.contact ? TASK.support : TASK.hold);
+      }
+    },
+    {
+      id: 'regroup',
+      min: 1.8,
+      when: function (c) {
+        return !c.contact && c.strength < 0.85 && c.morale > 0.22;
+      },
+      score: function () {
+        return 0.5;
+      },
+      why: function () {
+        return 'cohesion';
+      },
+      run: function (c) {
+        c.rt.i.boundState[c.i] = 0;
+        issueSquadTask(c, TASK.regroup);
+      }
+    },
+    {
+      id: 'scout',
+      min: 1.2,
+      when: function (c) {
+        if (!c.order || c.contact || c.inOrder) return false;
+        var kids = livingChildren(c.rt, c.i);
+        for (var k = 0; k < kids.length; k++) if (c.rt.i.role[kids[k]] === ROLE.scout) return true;
+        return false;
+      },
+      score: function (c) {
+        return c.order && dist(c.x, c.z, c.order.x, c.order.z) > 70 ? 0.3 : 0;
+      },
+      why: function () {
+        return 'unknown-approach';
+      },
+      run: function (c) {
+        var rt = c.rt,
+          o = squadOrder(c),
+          d = orderDir(o),
+          kids = livingChildren(rt, c.i);
+        for (var k = 0; k < kids.length; k++) {
+          var j = kids[k];
+          var scout = rt.i.role[j] === ROLE.scout;
+          sendTask(rt, c.i, j, {
+            x: scout ? o.x + d.x * 35 : o.x,
+            z: scout ? o.z + d.z * 35 : o.z,
+            dx: d.x,
+            dz: d.z,
+            r: o.r || 30,
+            posture: o.posture,
+            roleCode: scout ? TASK.scout : TASK.advance,
+            rallyX: rt.f.safeX[c.i],
+            rallyZ: rt.f.safeZ[c.i]
+          });
+        }
+      }
+    }
+  ];
+
+  return {
+    table: squad,
+    teamHp: teamHp
+  };
+});

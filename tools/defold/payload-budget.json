@@ -1,0 +1,112 @@
+{
+  "_": "KB a tick of the Defold tick text, by part (payload-budget-test.cjs). Ceilings: the measured mean plus 2%.",
+  "ticks": 200,
+  "maps": {
+    "metropolitan": {
+      "totalKB": 29.9,
+      "maxKB": 30.5,
+      "parts": {
+        "views.men": 5.84,
+        "views.camera": 0.41,
+        "fx.j": 22.28,
+        "fx.ob": 0.1,
+        "men": 0.55,
+        "line": 0.23,
+        "pv": 0.13
+      }
+    },
+    "meeting": {
+      "totalKB": 11.8,
+      "maxKB": 14.7,
+      "parts": {
+        "views.men": 9.84,
+        "views.camera": 0.41,
+        "fx.ob": 0.09,
+        "men": 0.72,
+        "line": 0.23,
+        "pv": 0.13
+      }
+    },
+    "trench@250": {
+      "totalKB": 8.44,
+      "maxKB": 12.7,
+      "parts": {
+        "views.men": 3.45,
+        "views.warps": 0.26,
+        "views.camera": 0.54,
+        "fx.e": 0.27,
+        "fx.ob": 0.09,
+        "men": 0.45,
+        "line": 0.23,
+        "pv": 0.14,
+        "fx.s": 2.69
+      }
+    },
+    "metropolitan~sunset": {
+      "totalKB": 50.41,
+      "maxKB": 51,
+      "parts": {
+        "views.men": 5.84,
+        "views.camera": 0.41,
+        "fx.j": 42.79,
+        "fx.ob": 0.1,
+        "men": 0.55,
+        "line": 0.23,
+        "pv": 0.13
+      }
+    },
+    "metropolitan~autumn": {
+      "totalKB": 29.31,
+      "maxKB": 29.9,
+      "parts": {
+        "views.men": 5.84,
+        "views.camera": 0.41,
+        "fx.j": 21.68,
+        "fx.ob": 0.1,
+        "men": 0.55,
+        "line": 0.23,
+        "pv": 0.13
+      }
+    },
+    "desert^phone": {
+      "totalKB": 9.66,
+      "maxKB": 11.8,
+      "parts": {
+        "views.men": 5.69,
+        "views.camera": 0.41,
+        "fx.j": 2.04,
+        "fx.ob": 0.09,
+        "men": 0.54,
+        "line": 0.23,
+        "pv": 0.13,
+        "fx.ft": 0.08,
+        "fx.w": 0.1
+      }
+    },
+    "desert~rain": {
+      "totalKB": 7.45,
+      "maxKB": 8.2,
+      "parts": {
+        "views.men": 5.69,
+        "views.camera": 0.41,
+        "fx.ob": 0.09,
+        "men": 0.54,
+        "line": 0.23,
+        "pv": 0.13
+      }
+    },
+    "desert": {
+      "totalKB": 66.84,
+      "maxKB": 67.7,
+      "parts": {
+        "views.men": 5.69,
+        "views.camera": 0.41,
+        "fx.j": 59.39,
+        "fx.ob": 0.09,
+        "men": 0.54,
+        "line": 0.23,
+        "pv": 0.13
+      }
+    }
+  }
+}

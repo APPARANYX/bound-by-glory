@@ -170,6 +170,15 @@ constant; `RETREAT_CASUALTY_FRAC` below is `squad-ai.js`'s fallback for a squad 
 - `SAMPLE = 0.45` — voice sample interval (s)
 - `CONTACT_GRACE = 12, TACTICAL_GAP = 8` — voice timing (s)
 
+## BRAID lab
+
+### braid/world.js
+- `MEDIC_RANGE_M = 50` (option `medicRangeM`; on by default, Lab `?medicRange=0` disables) — a protected medic more than this far from every man of his side (on his feet, down or dead) is a combatant, not spared, while out
+- `MEDIC_REGAIN_M = MEDIC_RANGE_M - 5` (45 m) — back within this he is protected again (hysteresis)
+
+### braid/lab.js
+- `RANGE_WARN = 40` — the played medic's orange range vignette starts pulsing at this distance (m) and turns solid when he is out of range
+
 ## Notes
 - This is a living document. New tunables go in the owning layer's `tuning` object per AGENTS.md.
 - The genome (`battle/ai-policy.js`) remains stashed; these are the code defaults.

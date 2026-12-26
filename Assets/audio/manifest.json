@@ -80,6 +80,55 @@
       ],
       "tankPassBy": [
         "vehicles/tank-pass-by-01.mp3"
+      ],
+      "tankEngineIdleUS": [
+        "vehicles/tank-engine-idle-us-01.mp3"
+      ],
+      "tankEngineMoveUS": [
+        "vehicles/tank-engine-move-us-01.mp3"
+      ],
+      "tankEngineIdleGE": [
+        "vehicles/tank-engine-idle-ge-01.mp3"
+      ],
+      "tankEngineMoveGE": [
+        "vehicles/tank-engine-move-ge-01.mp3"
+      ],
+      "tankTreadRoll": [
+        "vehicles/tank-tread-roll-01.mp3"
+      ],
+      "tankTreadSqueal": [
+        "vehicles/tank-tread-squeal-01.mp3",
+        "vehicles/tank-tread-squeal-02.mp3",
+        "vehicles/tank-tread-squeal-03.mp3"
+      ],
+      "tankHatchOpen": [
+        "vehicles/tank-hatch-open-01.mp3",
+        "vehicles/tank-hatch-open-02.mp3"
+      ],
+      "tankHatchClose": [
+        "vehicles/tank-hatch-close-01.mp3",
+        "vehicles/tank-hatch-close-02.mp3"
+      ],
+      "tankHit": [
+        "vehicles/tank-hit-01.mp3",
+        "vehicles/tank-hit-02.mp3",
+        "vehicles/tank-hit-03.mp3"
+      ],
+      "tankCannonLight": [
+        "vehicles/tank-cannon-light-01.mp3"
+      ],
+      "tankCannonMedium": [
+        "vehicles/tank-cannon-medium-01.mp3",
+        "vehicles/tank-cannon-medium-02.mp3"
+      ],
+      "tankCannonHeavy": [
+        "vehicles/tank-cannon-heavy-01.mp3",
+        "vehicles/tank-cannon-heavy-02.mp3"
+      ],
+      "tankShellBurst": [
+        "vehicles/tank-shell-burst-01.mp3",
+        "vehicles/tank-shell-burst-02.mp3",
+        "vehicles/tank-shell-burst-03.mp3"
       ]
     },
     "aircraft": {
@@ -166,6 +215,54 @@
         "footsteps/009-rubble/run-04.mp3",
         "footsteps/009-rubble/run-05.mp3",
         "footsteps/009-rubble/run-06.mp3"
+      ],
+      "dirtWalk": [
+        "footsteps/dirt/walk-01.mp3",
+        "footsteps/dirt/walk-02.mp3",
+        "footsteps/dirt/walk-03.mp3"
+      ],
+      "dirtRun": [
+        "footsteps/dirt/run-01.mp3",
+        "footsteps/dirt/run-02.mp3"
+      ],
+      "mudWalk": [
+        "footsteps/mud/walk-01.mp3",
+        "footsteps/mud/walk-02.mp3"
+      ],
+      "mudRun": [
+        "footsteps/mud/run-01.mp3"
+      ],
+      "waterWalk": [
+        "footsteps/water/walk-01.mp3",
+        "footsteps/water/walk-02.mp3"
+      ],
+      "waterRun": [
+        "footsteps/water/run-01.mp3",
+        "footsteps/water/run-02.mp3"
+      ],
+      "woodWalk": [
+        "footsteps/wood/walk-01.mp3",
+        "footsteps/wood/walk-02.mp3",
+        "footsteps/wood/walk-03.mp3"
+      ],
+      "woodRun": [
+        "footsteps/wood/run-01.mp3",
+        "footsteps/wood/run-02.mp3"
+      ],
+      "metalWalk": [
+        "footsteps/metal/walk-01.mp3",
+        "footsteps/metal/walk-02.mp3"
+      ],
+      "metalRun": [
+        "footsteps/metal/run-01.mp3"
+      ],
+      "sandWalk": [
+        "footsteps/sand/walk-01.mp3",
+        "footsteps/sand/walk-02.mp3"
+      ],
+      "snowWalk": [
+        "footsteps/snow/walk-01.mp3",
+        "footsteps/snow/walk-02.mp3"
       ]
     },
     "flyby": {
@@ -1719,6 +1816,32 @@
       "stoppageClick": [
         "weapons/foley/tt33-stoppageClick-01.mp3",
         "weapons/foley/tt33-stoppageClick-02.mp3"
+      ]
+    },
+    "foley": {
+      "stanceDown": [
+        "foley/stance-down-01.mp3",
+        "foley/stance-down-02.mp3"
+      ],
+      "stanceUp": [
+        "foley/stance-up-01.mp3"
+      ],
+      "proneDrop": [
+        "foley/prone-drop-01.mp3",
+        "foley/prone-drop-02.mp3"
+      ],
+      "crawl": [
+        "foley/crawl-01.mp3",
+        "foley/crawl-02.mp3"
+      ],
+      "gearRattle": [
+        "foley/gear-rattle-01.mp3",
+        "foley/gear-rattle-02.mp3",
+        "foley/gear-rattle-03.mp3"
+      ],
+      "buckle": [
+        "foley/buckle-01.mp3",
+        "foley/buckle-02.mp3"
       ]
     }
   },

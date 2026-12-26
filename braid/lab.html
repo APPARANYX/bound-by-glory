@@ -3,8 +3,43 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- Added to the home screen, the lab opens full screen with no browser bars. -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="BRAID Lab" />
     <title>BRAID Lab — tactical AI workbench</title>
     <link rel="icon" href="data:," />
+    <script>
+      /* paintedDefault (Ivan 2026-12-18, #905 7850717628): painted art is on unless the URL says otherwise
+         (?terrainArt=off, or the Apply button with painted art off). Set in the URL before the scenery
+         scripts read it, so every reader agrees. */
+      (function () {
+        try {
+          var q = new URLSearchParams(location.search);
+          if (!q.has('terrainArt')) {
+            q.set('terrainArt', 'normandy');
+            history.replaceState(null, '', location.pathname + '?' + q.toString() + location.hash);
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <script src="gpu-bench.js?v=9"></script>
+    <script src="lag-bench.js?v=3"></script>
+    <script>
+      /* Phone layout, decided before the first paint. A phone is a coarse
+         primary pointer with no fine pointer anywhere (the main game's own
+         test is pointer: coarse); ?layout=mobile or ?layout=desktop forces
+         either. The map then fills the screen and every tool is a drawer. */
+      (function () {
+        var q = /[?&]layout=(mobile|desktop)/.exec(location.search),
+          mm = window.matchMedia,
+          phone = q
+            ? q[1] === 'mobile'
+            : !!(mm && mm('(pointer: coarse)').matches && !mm('(any-pointer: fine)').matches);
+        if (phone) document.documentElement.classList.add('mobile');
+      })();
+    </script>
     <style>
       :root {
         color-scheme: dark;
@@ -229,6 +264,17 @@
       .trace .row {
         font-size: 11px;
       }
+      .brief-sides {
+        display: flex;
+        gap: 6px;
+        margin: 6px 0 8px;
+      }
+      .brief-sides button.active {
+        outline: 1px solid currentColor;
+      }
+      .brief p {
+        margin: 4px 0;
+      }
       .note {
         color: var(--dim);
         font-size: 11px;
@@ -286,16 +332,30 @@
         color: var(--dim);
         font-size: 11px;
       }
+      /* The map is a camera view: it fills the stage, any shape, with no
+         scrollbars. WASD, drag or scroll to pan; Q/E, ctrl+wheel or pinch to zoom (lab.js).
+         --map-top is the map's distance from the top of the page
+         (responsive-ui.js), so it runs to the bottom of the window. */
       .map-viewport {
         width: 100%;
-        aspect-ratio: 1;
-        overflow: auto;
-        overscroll-behavior-x: contain;
+        height: calc(100vh - var(--map-top, 110px) - 8px);
+        min-height: 320px;
+        overflow: hidden;
+        touch-action: none;
+        cursor: grab;
+      }
+      .map-viewport.dragging {
+        cursor: grabbing;
       }
       .map-viewport canvas {
-        width: calc(100% * var(--map-zoom, 1));
+        width: 100%;
+        height: 100%;
         max-width: none;
-        height: auto;
+      }
+      @media (max-width: 850px) {
+        .map-viewport {
+          height: 72vh;
+        }
       }
       .stage {
         flex: 1;
@@ -325,14 +385,46 @@
       select {
         max-width: 100%;
       }
+      /* Badge and legend float over the map's bottom edge rather than
+         sitting below it, so the page never needs to scroll. */
+      .stage {
+        position: relative;
+      }
       .legend {
-        position: static;
+        position: absolute;
+        left: 10px;
+        bottom: 16px;
         margin: 0;
-        border-radius: 0;
+        font-size: 10px;
+        opacity: 0.85;
       }
       .badge {
-        position: static;
-        padding: 8px 10px;
+        position: absolute;
+        top: auto;
+        left: auto;
+        right: 10px;
+        bottom: 16px;
+        padding: 5px 8px;
+        pointer-events: none;
+      }
+      @media (min-width: 851px) {
+        aside {
+          height: calc(100vh - var(--main-top, 44px));
+        }
+      }
+      /* Everything still scrolls (page, side panel); the bars are hidden. */
+      html,
+      body,
+      aside,
+      .map-viewport {
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+      }
+      html::-webkit-scrollbar,
+      body::-webkit-scrollbar,
+      aside::-webkit-scrollbar,
+      .map-viewport::-webkit-scrollbar {
+        display: none;
       }
       @media (max-width: 850px) {
         main {
@@ -405,10 +497,475 @@
           max-height: none;
         }
       }
+      /* ---- phone layout (html.mobile, set in the head) ----
+         The map is the whole screen. The controls (top), the panels
+         (right), the map tools (bottom) and help (left) are drawers, all
+         closed at the start, opened by the tabs on the screen edges. One
+         is open at a time; tapping the map closes it. */
+      .edge,
+      .drawer-scrim,
+      .mobile-only {
+        display: none;
+      }
+      html.mobile,
+      html.mobile body {
+        --safe-left: env(safe-area-inset-left, 0px);
+        --safe-right: env(safe-area-inset-right, 0px);
+        --safe-top: env(safe-area-inset-top, 0px);
+        --safe-bottom: env(safe-area-inset-bottom, 0px);
+        /* Drawer and tab sizes. A side drawer's width adds the inset on
+           its screen edge, so its content keeps the same room beside the
+           notch; a tab is --tab thick on screen. */
+        --right-w: calc(min(80vw, 340px) + var(--safe-right));
+        --left-w: calc(min(76vw, 290px) + var(--safe-left));
+        --tab: 30px;
+        /* The Map tools tab may reach into the home bar's inset: its label
+           sits lower, clear of the bar but near the edge. */
+        --tab-bottom: max(0px, calc(var(--safe-bottom) - 14px));
+        height: 100%;
+        overflow: hidden;
+        overscroll-behavior: none;
+      }
+      /* Chrome on the iPhone lays the page out clear of the notch in
+         landscape (the ground-coloured strip there is not the page) but
+         still reports the notch as a safe-area inset, so padding for it
+         again set the side tabs and drawers 47 px in from the page edge.
+         mobile.js sets sides-clear when the page is narrower than the
+         screen across, that is, when the browser already keeps it clear. */
+      html.mobile.sides-clear,
+      html.mobile.sides-clear body {
+        --safe-left: 0px;
+        --safe-right: 0px;
+      }
+      /* Nothing may hang off the right or bottom edge of the page. The
+         closed drawers wait just off screen (Panels 390 px to the right,
+         Map tools below it). On the iPhone that made the page wider than
+         the screen, so the browser treated it as scrolling sideways and
+         moved it right by the notch inset: a dark strip down the left in
+         landscape, and the Help tab inset twice. overflow: hidden does
+         not stop this in WebKit. The main game never has anything past
+         its right or bottom edge. Here the body is the screen (fixed,
+         inset 0) and clips its fixed children (contain: paint), so a
+         closed drawer adds nothing to the page's size.
+         The body still held the closed Map tools below the screen, and
+         overflow: hidden only stops the finger: a focused control
+         (iOS scrolls a picked dropdown above its picker) scrolled the
+         body, and every tab and drawer went up with it and stayed there.
+         overflow: clip makes the body not scroll at all. */
+      html.mobile body {
+        position: fixed;
+        inset: 0;
+        contain: paint;
+        overflow: clip;
+      }
+      html.mobile main {
+        display: block;
+      }
+      html.mobile .stage {
+        position: fixed;
+        inset: 0;
+      }
+      html.mobile .map-viewport {
+        position: absolute;
+        inset: 0;
+        width: auto;
+        height: auto;
+        min-height: 0;
+      }
+      /* Under the map the page is ground colour, not black, wherever the
+         browser shows past it (an elastic overscroll). Help shows the
+         measured screen, window, page and safe-area sizes (mobile.js). */
+      html.mobile,
+      html.mobile body {
+        background: #555d3c;
+      }
+      .screen-info td:first-child {
+        color: var(--dim);
+        white-space: nowrap;
+        padding-right: 8px;
+      }
+      html.mobile header,
+      html.mobile aside,
+      html.mobile .map-tools,
+      html.mobile .legend {
+        position: fixed;
+        z-index: 30;
+        margin: 0;
+        background: rgba(14, 21, 18, 0.97);
+        transition:
+          transform 0.22s ease,
+          visibility 0s linear 0.22s;
+        visibility: hidden;
+        box-shadow: 0 0 18px rgba(0, 0, 0, 0.55);
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+      }
+      html.mobile header {
+        top: 0;
+        left: 0;
+        right: 0;
+        max-height: 70dvh;
+        overflow: auto;
+        transform: translateY(-100%);
+        padding: max(8px, env(safe-area-inset-top)) max(10px, var(--safe-right)) 8px
+          max(10px, var(--safe-left));
+        border-bottom: 1px solid var(--line);
+      }
+      html.mobile aside {
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: var(--right-w);
+        min-width: 0;
+        height: 100dvh;
+        overflow: auto;
+        transform: translateX(100%);
+        border-left: 1px solid var(--line);
+        border-top: 0;
+        padding-right: var(--safe-right);
+      }
+      html.mobile .map-tools {
+        left: 0;
+        right: 0;
+        bottom: 0;
+        flex-wrap: wrap;
+        gap: 8px 12px;
+        transform: translateY(100%);
+        padding: 8px max(10px, var(--safe-right)) max(8px, env(safe-area-inset-bottom))
+          max(10px, var(--safe-left));
+        border-top: 1px solid var(--line);
+      }
+      /* Controls in the drawers are a little lower than the page's 44 px
+         touch rule; the selects keep 16 px text (smaller makes iOS zoom
+         the page when one is picked). */
+      html.mobile header button,
+      html.mobile header select,
+      html.mobile header summary,
+      html.mobile .map-tools button,
+      html.mobile .map-tools select {
+        min-height: 38px;
+      }
+      html.mobile .legend {
+        top: 0;
+        bottom: 0;
+        left: 0;
+        width: var(--left-w);
+        overflow: auto;
+        transform: translateX(-100%);
+        pointer-events: auto;
+        opacity: 1;
+        font-size: 12px;
+        line-height: 1.5;
+        border: 0;
+        border-right: 1px solid var(--line);
+        border-radius: 0;
+        padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom))
+          max(12px, var(--safe-left));
+      }
+      html.mobile.open-top header,
+      html.mobile.open-right aside,
+      html.mobile.open-bottom .map-tools,
+      html.mobile.open-left .legend {
+        transform: none;
+        visibility: visible;
+        transition: transform 0.22s ease;
+      }
+      html.mobile .desk-only {
+        display: none;
+      }
+      html.mobile .mobile-only {
+        display: block;
+      }
+      html.mobile .badge {
+        top: calc(var(--safe-top) + var(--tab) + 8px);
+        bottom: auto;
+        right: auto;
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 11px;
+      }
+      /* The edge tabs touch the page edge. Past a notch a tab grows by
+         the inset, so it still reaches the edge while its label stays
+         where it can be read and tapped; the Map tools tab grows by less
+         (--tab-bottom). A finger gets 8-10 px more than the tab shows, on
+         the sides away from the edge. */
+      html.mobile .edge {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: fixed;
+        z-index: 31;
+        min-width: 0;
+        min-height: 0;
+        padding: 0;
+        font-size: 11px;
+        letter-spacing: 0.04em;
+        background: rgba(18, 27, 22, 0.88);
+        border: 1px solid #385044;
+        color: var(--accent);
+        transition:
+          transform 0.22s ease,
+          width 0.22s ease,
+          padding 0.22s ease;
+        -webkit-tap-highlight-color: transparent;
+      }
+      html.mobile .edge::after {
+        content: '';
+        position: absolute;
+      }
+      html.mobile .edge-top {
+        top: 0;
+        left: 50%;
+        margin-left: -56px;
+        width: 112px;
+        height: calc(var(--tab) + var(--safe-top));
+        padding-top: var(--safe-top);
+        border-top: 0;
+        border-radius: 0 0 10px 10px;
+      }
+      html.mobile .edge-top::after {
+        inset: 0 -8px -10px;
+      }
+      html.mobile .edge-bottom {
+        bottom: 0;
+        left: 50%;
+        margin-left: -56px;
+        width: 112px;
+        height: calc(var(--tab) + var(--tab-bottom));
+        padding-bottom: var(--tab-bottom);
+        border-bottom: 0;
+        border-radius: 10px 10px 0 0;
+      }
+      html.mobile .edge-bottom::after {
+        inset: -10px -8px 0;
+      }
+      html.mobile .edge-right {
+        right: 0;
+        top: 50%;
+        margin-top: -42px;
+        height: 84px;
+        width: calc(var(--tab) + var(--safe-right));
+        padding-right: var(--safe-right);
+        border-right: 0;
+        border-radius: 10px 0 0 10px;
+        writing-mode: vertical-rl;
+      }
+      html.mobile .edge-right::after {
+        inset: -8px 0 -8px -10px;
+      }
+      html.mobile .edge-left {
+        left: 0;
+        top: 50%;
+        margin-top: -42px;
+        height: 84px;
+        width: calc(var(--tab) + var(--safe-left));
+        padding-left: var(--safe-left);
+        border-left: 0;
+        border-radius: 0 10px 10px 0;
+        writing-mode: vertical-rl;
+        transform-origin: center;
+      }
+      html.mobile .edge-left::after {
+        inset: -8px -10px -8px 0;
+      }
+      /* With a drawer open the other tabs step aside; the side drawers
+         carry their own tab on their edge, to close them. That tab sits
+         against the drawer, so it drops the inset it had at the screen
+         edge. */
+      html.mobile.drawer-open .edge {
+        visibility: hidden;
+      }
+      html.mobile.open-right .edge-right,
+      html.mobile.open-left .edge-left {
+        visibility: visible;
+      }
+      html.mobile.open-right .edge-right {
+        transform: translateX(calc(-1 * var(--right-w)));
+        width: var(--tab);
+        padding-right: 0;
+      }
+      html.mobile.open-left .edge-left {
+        transform: translateX(var(--left-w));
+        width: var(--tab);
+        padding-left: 0;
+      }
+      html.mobile .drawer-scrim {
+        position: fixed;
+        inset: 0;
+        z-index: 29;
+        background: rgba(0, 0, 0, 0.25);
+      }
+      html.mobile.drawer-open .drawer-scrim {
+        display: block;
+      }
+      html.mobile #cleanScreen {
+        position: fixed;
+        top: calc(var(--safe-top) + 4px);
+        left: calc(var(--safe-left) + 6px);
+        z-index: 41;
+        width: 44px;
+        height: 44px;
+        padding: 10px;
+        border: 0;
+        background: transparent;
+        color: #f5e6ad;
+        touch-action: manipulation;
+      }
+      #cleanScreen svg {
+        display: block;
+        border-radius: 50%;
+        background: rgba(12, 18, 15, 0.7);
+      }
+      html.mobile:not(.clean-screen) #cleanScreen .slash {
+        display: none;
+      }
+      html.mobile #touchExit {
+        left: calc(var(--safe-left) + 8px) !important;
+        top: calc(var(--safe-top) + 52px) !important;
+      }
+      /* Touch buttons have inline display styles updated by showTouch. */
+      html.mobile.clean-screen
+        :is(
+          header,
+          aside,
+          .map-tools,
+          .legend,
+          .edge,
+          .drawer-scrim,
+          .badge,
+          .toast,
+          #touchPlay,
+          #touchExit
+        ) {
+        display: none !important;
+      }
+      /* playerHud: one line along the bottom of the map (Ivan 12-17: keep the camera clear), never hidden by
+         the eye button, never catches a touch. On the phone it sits under the stick and Run, in the strip
+         between them and the screen edge. */
+      .player-hud {
+        position: absolute;
+        bottom: 6px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 32;
+        display: flex;
+        flex-wrap: nowrap;
+        align-items: center;
+        max-width: calc(100% - 12px);
+        overflow: hidden;
+        padding: 1px 6px;
+        border-radius: 4px;
+        background: rgba(10, 15, 12, 0.6);
+        font:
+          600 clamp(9px, 2.4vw, 12px) / 1.3 ui-monospace,
+          monospace;
+        color: #f0c86e;
+        white-space: nowrap;
+        pointer-events: none;
+      }
+      .player-hud[hidden] {
+        display: none;
+      }
+      .player-hud span[hidden] {
+        display: none;
+      }
+      .player-hud span:not([hidden]) ~ span:not([hidden])::before {
+        content: '·';
+        margin: 0 0.45em;
+        color: rgba(240, 200, 110, 0.45);
+        text-decoration: none;
+        display: inline-block;
+      }
+      /* The slot in hand: underlined. */
+      .player-hud span.on {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .player-hud span.dim {
+        color: rgba(240, 200, 110, 0.55);
+      }
+      .player-hud span.warn {
+        color: #ff9a7a;
+      }
+      /* Panels shown on the phone: the bottom edge holds the Map tools tab and the stick and Run sit on it,
+         so the line waits near the top until the eye button clears the screen: below touch Exit
+         (html.mobile #touchExit, safe top + 52 px, about 34 px tall), never under it. */
+      html.mobile .player-hud {
+        position: fixed;
+        top: calc(var(--safe-top) + 92px);
+        bottom: auto;
+      }
+      html.mobile.clean-screen .player-hud {
+        top: auto;
+        bottom: calc(var(--safe-bottom) + 1px);
+      }
+      /* Without playerHud the eye button also hides the touch stick and Run, as before. */
+      html.mobile.clean-screen:not(.hud-on) :is(#touchStick, #touchRun) {
+        display: none !important;
+      }
+      .toast {
+        position: fixed;
+        left: 50%;
+        bottom: max(64px, calc(env(safe-area-inset-bottom) + 56px));
+        transform: translateX(-50%);
+        z-index: 40;
+        max-width: min(92vw, 640px);
+        padding: 8px 14px;
+        border-radius: 18px;
+        background: rgba(12, 18, 15, 0.92);
+        border: 1px solid #4b7c58;
+        color: var(--accent);
+        text-align: center;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.25s ease;
+      }
+      .toast.show {
+        opacity: 1;
+      }
+      /* drawerClose (mobile.js): a close (x) in each drawer where a mouse is
+         present, and in each open setup panel of the desktop layout. */
+      .drawer-x {
+        display: none;
+      }
+      html.drawer-close:not(.mobile) details.setup {
+        position: relative;
+      }
+      html.drawer-close:not(.mobile) details.setup[open] > .drawer-x {
+        display: block;
+        position: absolute;
+        top: 2px;
+        right: 0;
+      }
+      .drawer-x {
+        min-width: 40px;
+        min-height: 40px;
+        padding: 0 10px;
+        font-size: 22px;
+        line-height: 1;
+      }
+      @media (any-pointer: fine) {
+        html.mobile.drawer-close .drawer-x {
+          display: block;
+        }
+        html.mobile .drawer-x-top,
+        html.mobile .drawer-x-right {
+          margin-left: auto;
+        }
+        html.mobile .drawer-x-left {
+          float: right;
+          margin: 0 0 6px 8px;
+          pointer-events: auto;
+        }
+      }
+      .pad-help td:first-child {
+        color: var(--accent);
+        white-space: nowrap;
+      }
     </style>
   </head>
   <body>
-    <header>
+    <header id="labHeader">
       <b>BRAID LAB</b>
       <span class="tag">clean-room tactical AI workbench</span>
       <details class="setup">
@@ -417,10 +974,28 @@
           <label
             >scenario
             <select id="scenario">
+              <option value="bocage">Bocage · hedgerow fields</option>
+              <option value="countryside">Countryside (1.2 km, roads and villages)</option>
+              <optgroup label="Procedural urban density">
+                <option value="urban-village">Village · Detached rows and gardens</option>
+                <option value="urban-town">Town · Mixed blocks, workshops and a tram avenue</option>
+                <option value="metropolitan">
+                  Metropolitan · Diagonal boulevards, tram tracks and narrow passages
+                </option>
+              </optgroup>
+              <option value="ardennes">Ardennes · seeded</option>
+              <option value="polders">Dutch polders · seeded</option>
+              <option value="tuscany">Tuscan village · seeded</option>
+              <option value="desert">North Africa · seeded</option>
+              <option value="port">Fishing port · lighthouse and orchards</option>
+              <option value="crossing">River crossing · three bridges</option>
+              <option value="landing">Beach landing · tidal flats</option>
+              <option value="station">Railway town · station square</option>
               <option value="meeting">Meeting engagement</option>
               <option value="defense">Deliberate attack vs prepared defense</option>
               <option value="trench">Trench line</option>
               <option value="strongpoint">Strongpoint assault</option>
+              <option value="village">Village assault (buildings)</option>
               <option value="cutoff">Cut-off man</option>
               <option value="open-cover">Mixed cover / trench drill</option>
               <option value="command-delay">Command delay</option>
@@ -437,6 +1012,15 @@
             </select>
           </label>
         </div>
+      </details>
+      <details class="setup" id="climatePanel" hidden>
+        <summary>Weather, season &amp; time of day</summary>
+        <div class="setup-fields" id="climateOptions"></div>
+        <div class="note">
+          Painted art turns on with any change here. Water decorates the north edge; crossing and landing have
+          their own shoreline. Applying restarts the Lab with the same scenario and seed.
+        </div>
+        <button type="button" id="climateApply">Apply and restart</button>
       </details>
       <button id="run" class="primary">Run</button>
       <button id="pause">Pause</button>
@@ -459,16 +1043,33 @@
     </header>
     <main>
       <section class="stage">
-        <div class="map-tools">
+        <div class="map-tools" id="mapTools">
           <label
             >Zoom
             <select id="mapZoom" aria-label="Battlefield zoom">
               <option value="1">Fit</option>
               <option value="2">2×</option>
-              <option value="3">3×</option>
               <option value="4">4×</option>
+              <option value="8">8×</option>
+              <option value="16">16×</option>
+              <option value="32">32×</option>
             </select></label
-          ><span>Zoom, then swipe to pan · tap a soldier</span>
+          ><button
+            id="soundToggle"
+            aria-pressed="false"
+            title="Sounds from the main game, heard from the camera centre"
+          >
+            Sound off</button
+          ><label
+            >Vol
+            <input
+              id="soundVolume"
+              type="range"
+              min="0"
+              max="150"
+              value="80"
+              aria-label="Sound volume" /></label
+          ><span id="soundNote">WASD/drag/scroll pan · Q/E/pinch zoom · tap a soldier</span>
         </div>
         <div
           class="map-viewport"
@@ -479,19 +1080,153 @@
           <canvas id="view" width="800" height="800"></canvas>
         </div>
         <div class="badge" id="badge">A · balanced</div>
-        <div class="legend">
-          blue marker US · warm marker GE · green hedges · grey walls · brown trenches/foxholes/craters<br />
-          tap a soldier to inspect beliefs, terrain and candidate decisions
+        <div class="player-hud" id="playerHud" hidden>
+          <span data-hud="weapon" hidden></span><span data-hud="grenade" hidden></span
+          ><span data-hud="stance" hidden></span><span data-hud="breath" hidden></span
+          ><span data-hud="health" hidden></span><span data-hud="fog"></span><span data-hud="time"></span>
         </div>
+        <div class="legend" id="helpDrawer">
+          <h2 class="mobile-only">Map key</h2>
+          blue marker US · warm marker GE · hedgerows · concrete walls · buildings ·
+          trenches/foxholes/craters<br />
+          tap a soldier to inspect beliefs, terrain and candidate decisions
+          <div class="desk-only">
+            P plays a soldier (as the main game): WASD walk · hold Shift run · tap then hold Shift sprint ·
+            mouse turns (click the map to take it, Esc gives it back) · left fire · right steady · wheel view
+            reach · G grenade · C crouch · Z prone · F dress or drag · P next · V back to the camera
+          </div>
+          <div class="mobile-only">
+            <h2>Touch</h2>
+            drag to pan · pinch to zoom · tap a soldier to inspect him (Panels, Inspector tab) · tap the map
+            to close a drawer<br />
+            Play (bottom right) takes a soldier: drag the stick (left) to move · hold Run to run · tap then
+            hold Run to sprint · Exit (top right) gives him back
+          </div>
+          <div class="mobile-only">
+            <h2>Xbox controller</h2>
+            <table class="pad-help">
+              <tr>
+                <td>LS</td>
+                <td>pan (RB fast · LB precision)</td>
+              </tr>
+              <tr>
+                <td>LT / RT · RS</td>
+                <td>zoom out / in</td>
+              </tr>
+              <tr>
+                <td>A</td>
+                <td>select the soldier under the cross, follow him</td>
+              </tr>
+              <tr>
+                <td>D-pad left / right</td>
+                <td>previous / next soldier</td>
+              </tr>
+              <tr>
+                <td>D-pad up / down</td>
+                <td>battle speed</td>
+              </tr>
+              <tr>
+                <td>X · RS click</td>
+                <td>run / pause · step</td>
+              </tr>
+              <tr>
+                <td>Y</td>
+                <td>fit the whole map</td>
+              </tr>
+              <tr>
+                <td>B</td>
+                <td>close a drawer, else deselect</td>
+              </tr>
+              <tr>
+                <td>Menu</td>
+                <td>tap play a soldier (the selected one, else one at random) · hold controls</td>
+              </tr>
+              <tr>
+                <td>View</td>
+                <td>panels (LB / RB tabs · D-pad scrolls)</td>
+              </tr>
+            </table>
+            <h2>Playing a soldier (as the main game)</h2>
+            <div class="muted">
+              The view is his eyes: he stands near the bottom and faces up the screen; turning turns the
+              world. Only what he sees or believes is drawn (red rings: enemies he remembers, heard or was
+              told of); outside his focus cone is dark.
+            </div>
+            <table class="pad-help">
+              <tr>
+                <td>LS · L3</td>
+                <td>forward / back, strafe · run</td>
+              </tr>
+              <tr>
+                <td>RS · LT</td>
+                <td>turn · steady (slow fine turn, half the spread, closer view, no running)</td>
+              </tr>
+              <tr>
+                <td>RT</td>
+                <td>fire down the gold line (held: as fast as the rifle cycles)</td>
+              </tr>
+              <tr>
+                <td>RB</td>
+                <td>grenade ready (RS up / down sets 5-40 m) · RT throws</td>
+              </tr>
+              <tr>
+                <td>A · B</td>
+                <td>prone · crouch (again: stand)</td>
+              </tr>
+              <tr>
+                <td>X · D-pad up / down</td>
+                <td>dress (a medic) or drag the man beside you · how far ahead you look</td>
+              </tr>
+              <tr>
+                <td>Menu · View</td>
+                <td>tap another soldier, hold controls · back to the camera</td>
+              </tr>
+            </table>
+            <div class="muted">?playerCam=map: the north-up view (RS aims where it points)</div>
+            <div class="muted">?player=0: the camera-only controller (Menu runs, X steps)</div>
+          </div>
+          <div class="mobile-only">
+            <h2>Screen</h2>
+            <table class="screen-info" id="screenInfo"></table>
+          </div>
+        </div>
+        <!-- The scrim lives in the stage stacking context with Map tools and
+             Help. Outside it, the root-level scrim covered both drawers on
+             iOS even though their local z-index was higher. -->
+        <div class="drawer-scrim" id="drawerScrim"></div>
       </section>
-      <aside>
+      <aside id="labPanels">
         <div class="tabs">
+          <button data-tab="brief" id="briefTabBtn">Brief</button>
           <button data-tab="metrics" class="active">Metrics</button>
           <button data-tab="inspector">Inspector</button>
           <button data-tab="timeline">Timeline</button>
           <button data-tab="compareTab">A/B</button>
         </div>
+        <section class="tab" id="tab-brief">
+          <h2>Pre-mission brief</h2>
+          <div class="note">
+            The general's committed plan, from his beliefs only: what he has been told about the objectives
+            and what his squads report. He re-briefs when his beliefs break the plan.
+          </div>
+          <div class="brief-sides">
+            <button id="briefUs" class="active">US general</button>
+            <button id="briefGe">GE general</button>
+          </div>
+          <div id="brief"></div>
+          <h2>Plans weighed</h2>
+          <div id="briefPlans"></div>
+          <h2>Re-briefs</h2>
+          <div id="briefLog"></div>
+        </section>
         <section class="tab active" id="tab-metrics">
+          <label for="lensMode">Body camera</label>
+          <select id="lensMode">
+            <option value="off">Off</option>
+            <option value="player">Player only</option>
+            <option value="all">All views</option>
+          </select>
+          <label><input type="checkbox" id="lensBob" checked /> step bob and sway (player view)</label>
           <h2>Scenario</h2>
           <div class="note" id="scenarioNote"></div>
           <div class="overlay-toggles">
@@ -537,6 +1272,146 @@
               <option value="aggressive">B: aggressive doctrine</option>
               <option value="slow-comms">B: slow radio + voice</option>
               <option value="instant-comms">B: instant comms (control)</option>
+              <option value="no-care">B: no casualty care (20 hp is dead, no medics)</option>
+              <option value="no-estimate">B: no running estimate</option>
+              <option value="no-recover">B: dressed men stay down</option>
+              <option value="all-windows">B: windows on every wall (old houses)</option>
+              <option value="outdoors">B: house cover on any side, windows from outside (old)</option>
+              <option value="no-window-posts">B: anyone in a room shoots out of its windows (old)</option>
+              <option value="no-finish-off">B: a man down is nobody's target</option>
+              <option value="no-medic-nerve">B: medics break under fire near the wounded (old)</option>
+              <option value="no-posts-only">B: men take cover inside against blank walls (old)</option>
+              <option value="no-variety">B: every man the same build, pace, aim and nerve (old)</option>
+              <option value="no-medic-kit">B: medics as fast and as tough as riflemen (old)</option>
+              <option value="no-self-aid">B: medics never dress their own wounds (old)</option>
+              <option value="no-patch-up">B: medics dress only men still bleeding, no hp back (old)</option>
+              <option value="no-medic-smoke">B: medics carry no smoke (old)</option>
+              <option value="no-medic-route">B: medics take the direct way to a man down (old)</option>
+              <option value="no-corner-wait">
+                B: men at a corner walk back to their place in the queue (old)
+              </option>
+              <option value="no-press-on">
+                B: attackers not under fire run back to cover at any contact (old)
+              </option>
+              <option value="no-break-drop">B: a man who breaks runs off at once, no drop (old)</option>
+              <option value="no-bound-on-fire">
+                B: bounds move whether or not the base team fires (old)
+              </option>
+              <option value="no-window-throw">B: a grenade from inside a house hits its roof (old)</option>
+              <option value="no-wall-grenade">B: no grenades at men believed behind walls (old)</option>
+              <option value="no-intention">B: no general's plan: objective allocation only (old)</option>
+              <option value="no-downed-clear">B: grenades thrown near a friend lying wounded (old)</option>
+              <option value="no-arrived-hold">B: a man at his spot keeps a move intent to it (old)</option>
+              <option value="no-drop-not-back">
+                B: seen, not under fire, men run back to cover behind them (old)
+              </option>
+              <option value="no-room-edge">B: a man by a room's wall counts as outside it (old)</option>
+              <option value="no-rush-kneel">
+                B: rushes run on through a 2 s pause in base fire, then flat (old)
+              </option>
+              <option value="no-medic-on-way">
+                B: medics under fire take any cover, on their way or not (old)
+              </option>
+              <option value="no-contact-clock">B: the reserve's held-up clock counts quiet time (old)</option>
+              <option value="no-isolated-drop">
+                B: a cut-off man who breaks moves at once, no drop (old)
+              </option>
+              <option value="no-clear-of-casualty">
+                B: men clearing a house stand on a friend lying wounded (old)
+              </option>
+              <option value="no-track-back">
+                B: cover back along his own track is fine if ahead on his task (old)
+              </option>
+              <option value="no-settle-safe">
+                B: a man lying down shuffles into a friendly grenade (old)
+              </option>
+              <option value="no-drag-follow">
+                B: a hauled man stops at a wall and the dragger turns back (old)
+              </option>
+              <option value="no-casualty-keep">
+                B: helpers choose their casualty afresh every tick (old)
+              </option>
+              <option value="no-haul-done">B: a dragger hauls on toward a point he cannot reach (old)</option>
+              <option value="no-room-one">
+                B: the stack queue counts a man by the wall as outside (old)
+              </option>
+              <option value="no-care-commit">B: a man going for a casualty breaks off for cover (old)</option>
+              <option value="no-patch-quiet">B: medics patch men on their feet in contact (old)</option>
+              <option value="no-nade-wait">B: men set off across a live friendly grenade (old)</option>
+              <option value="no-toward-held">
+                B: the spot he holds is his next hop wherever it lies (old)
+              </option>
+              <option value="no-haul-straight">B: casualties hauled to shelter across a wall (old)</option>
+              <option value="no-bound-past">B: a man past his bound place walks back to it (old)</option>
+              <option value="no-hop-test">B: a new cover hop needs only to be 2 m nearer (old)</option>
+              <option value="no-haul-clear">B: straight hauls checked with 0.3 m of clearance (old)</option>
+              <option value="no-bound-lateral">
+                B: past his bound place by the forward distance alone (old)
+              </option>
+              <option value="no-move-owner">
+                B: any better-scored action takes a man off a move under way (old)
+              </option>
+              <option value="no-route-shout">
+                B: a friendly grenade is heard of only within 16 m of it (old)
+              </option>
+              <option value="no-go-to-ground">
+                B: a broken man with no cover near crawls 6 m back into the open (old)
+              </option>
+              <option value="no-panic">B: a man pinned under fire does not panic (old)</option>
+              <option value="no-corner-squeeze">
+                B: a man standing in a door or at a hedge's end pushes comrades back as they pass (old)
+              </option>
+              <option value="no-step-past">
+                B: a clearer on a fallen friend steps off on his own side, even with his post beyond (old)
+              </option>
+              <option value="no-clear-nerve">
+                B: a man who broke while clearing a house goes straight back in once his break is over (old)
+              </option>
+              <option value="no-weapons">
+                B: every man fires the old rifle, 8 rounds a round each 0.7 s; the gunner each 0.2 s (old)
+              </option>
+              <option value="no-burst-stop">
+                B: a burst keeps firing at the man its earlier rounds put down (old)
+              </option>
+              <option value="no-break-reach">
+                B: a man on break crawls round a wall to cover behind it (old)
+              </option>
+              <option value="no-sight-react">
+                B: a man fires at an enemy the moment he first sees him (old)
+              </option>
+              <option value="no-sight-floor">
+                B: a man seen before is made out in about 0.1 s when he comes back in sight (old)
+              </option>
+              <option value="no-aim-settle">
+                B: a man fires the moment he swings onto his aim, however far he turned (old)
+              </option>
+              <option value="no-claim-index">
+                B: every "is this cover taken" question reads the whole roster (old, same battle)
+              </option>
+              <option value="no-trench-spots">
+                B: trench cover only at four fixed places along each trench (old)
+              </option>
+              <option value="no-way-back">
+                B: cover counts as behind him only along his task's straight line (old)
+              </option>
+              <option value="no-stay-here">
+                B: "stay where you are" sends a man back to where he was when it was sent (old)
+              </option>
+              <option value="no-scout-search">
+                B: a squad in a building sends its scout and one more man to search (old)
+              </option>
+              <option value="no-scout-hold">
+                B: a search that meets the enemy walks its searchers straight back (old)
+              </option>
+              <option value="no-trench-ahead">
+                B: a man out of a trench may run back into it for cover (old)
+              </option>
+              <option value="no-reacquire">
+                B: a man back in sight within 1 s is not made out again (old)
+              </option>
+              <option value="no-pop-settle">
+                B: a man fires the moment he makes out a man who pops up (old)
+              </option>
             </select>
           </label>
           <div style="margin-top: 10px">
@@ -547,14 +1422,67 @@
         </section>
       </aside>
     </main>
-    <script src="braid.js"></script>
-    <script src="tactics.js"></script>
-    <script src="terrain-art.js"></script>
-    <script src="terrain.js"></script>
-    <script src="world.js"></script>
-    <script src="sprites.js"></script>
+    <button type="button" class="mobile-only" id="cleanScreen" aria-label="Hide UI">
+      <svg
+        viewBox="0 0 24 24"
+        width="24"
+        height="24"
+        aria-hidden="true"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.6"
+      >
+        <path d="M3 12Q12 0 21 12Q12 24 3 12Z" />
+        <circle cx="12" cy="12" r="3" />
+        <path class="slash" d="M5 4L19 20" />
+      </svg>
+    </button>
+    <button class="edge edge-top" id="edgeTop" aria-controls="labHeader" aria-expanded="false">
+      Controls
+    </button>
+    <button class="edge edge-right" id="edgeRight" aria-controls="labPanels" aria-expanded="false">
+      Panels
+    </button>
+    <button class="edge edge-bottom" id="edgeBottom" aria-controls="mapTools" aria-expanded="false">
+      Map tools
+    </button>
+    <button class="edge edge-left" id="edgeLeft" aria-controls="helpDrawer" aria-expanded="false">
+      Help
+    </button>
+    <div class="toast" id="labToast" role="status" aria-live="polite"></div>
+    <script src="braid.js?v=34"></script>
+    <script src="tactics/core/tactics.js?v=3"></script>
+    <script src="tactics/fire/tactics.js?v=1"></script>
+    <script src="tactics/soldier/tactics.js?v=18"></script>
+    <script src="tactics/squad/tactics.js?v=4"></script>
+    <script src="tactics/force/tactics.js?v=2"></script>
+    <script src="tactics/post/tactics.js?v=7"></script>
+    <script src="tactics.js?v=18"></script>
+    <script src="climate.js?v=28"></script>
+    <script src="street-life.js?v=3"></script>
+    <script src="terrain-art.js?v=38"></script>
+    <script src="terrain.js?v=16"></script>
+    <script src="countryside.js?v=2"></script>
+    <script src="weapons.js?v=6"></script>
+    <script src="watercourse.js?v=3"></script>
+    <script src="landscapes.js?v=10"></script>
+    <script src="world.js?v=74"></script>
+    <script src="pixi-painters.js?v=1"></script>
+    <script src="gl-layer.js?v=28"></script>
+    <script src="atlas.js?v=34"></script>
+    <script src="sprites.js?v=12"></script>
     <script src="presentation.js"></script>
-    <script src="lab.js"></script>
+    <script src="fog.js?v=12"></script>
+    <script src="audio.js?v=5"></script>
+    <script src="field-traces.js?v=3"></script>
+    <script src="combat-art.js?v=3"></script>
+    <script src="woodland.js?v=2n"></script>
+    <script src="camera.js?v=2"></script>
+    <script src="camera-bob.js?v=1"></script>
+    <script src="squad-symbols.js?v=1"></script>
+    <script src="lab.js?v=159"></script>
     <script src="responsive-ui.js"></script>
+    <script src="run-gesture.js?v=1"></script>
+    <script src="mobile.js?v=33"></script>
   </body>
 </html>

@@ -1,0 +1,21 @@
+#version 140
+
+// The battle's effects (fx.lua): world-space triangles with the fx atlas's coordinates and a colour each.
+in highp vec4 position;
+in highp vec2 texcoord0;
+in mediump vec4 rgba;
+
+out highp vec2 var_uv;
+out mediump vec4 var_color;
+
+uniform vs_uniforms
+{
+    highp mat4 view_proj;
+};
+
+void main()
+{
+    gl_Position = view_proj * vec4(position.xyz, 1.0);
+    var_uv = texcoord0;
+    var_color = rgba;
+}

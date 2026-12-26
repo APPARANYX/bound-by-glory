@@ -1,0 +1,813 @@
+-- The ground, painted in the game by the Lab's own painter (terrain-art.js through battle.js paint), as
+-- the Lab's terrain-art.js tiles() draws it: a whole-map overview (at most 2 px a metre, 2048 px), and
+-- over it, when the view is sharper than that, 512 px tiles at the power of two px a metre nearest the
+-- screen's, kept in an LRU cache (112 tiles, 64 on a phone; both layers count). Two layers each: 'ground'
+-- then 'over' (walls, hedges, trees), both under the men, as the Lab draws them. Natively the painter is
+-- braid_ext's second worker (tiles arrive while the battle runs); in the browser, a Web Worker's canvas
+-- (page-paint.js), or the page's own (?paintWorker=0).
+-- Impacts are passed on to the painter's copy of the battle, and the tiles round them painted again.
+-- M.give(names): set by the game; gives the painter the Normandy sheets it asks for (natively).
+local perf = require "perf"
+local M = {rev = 0}
+
+local TILE = 512
+local INFLIGHT = 2 -- tiles asked for and not back yet
+local BLEED = 48 -- m round an impact whose tiles go (lab.js DAMAGE_BLEED 18 m past the hit thing's own size)
+-- Depths in the tile pass, bottom up: each layer's overview under its tiles, as lab.js tiles() draws them;
+-- between them the effects (fx.lua, project.cjs FX_MESHES) and the men (actors.lua: shadows .07, the dead
+-- .08, the living .1 to .13, flashes .15); then the tops, the roofs (ROOF_Z) and what flies over them.
+local Z = {oground = 0.01, ground = 0.03, oover = 0.045, over = 0.05, otops = 0.2, tops = 0.25}
+-- Drawn over the men and the fog shade (the render's "roof" pass, as lab.js drawBuildingTops comes after
+-- both): the 'tops' layer and the roofs.
+local TOP = {tops = true, otops = true}
+local LAYERS = {"ground", "over", "tops"}
+local detail_layers, surface, mesh_over
+local ROOF_Z, ROOF_INFLIGHT, ROOF_PX = 0.3, 2, 1024
+
+local root, factory_url, top_url, mobile
+local houses, roofs, roof_state, inside, roof_asked -- the roofs (setup.houses; frame.roofs and .inside)
+local last_time
+local size, ppm -- the map's metres and the view's units a metre (live.script s.ppm)
+local tiles, order, asked, queue_n, stamp
+local overview -- {scale, ground = tile, over = tile, dirty}
+local pending_impacts, painted_frames
+-- The browser's PNGs on their way as blob: URLs (battle.js q.blob): id -> {q, rev, gen}; gen: the battle's.
+local blob_wait, battle_gen, fetch_blobs = {}, 0
+local counter = 0
+local asks = 0 -- tiles asked for so far: each request's number (q.n), kept in asked
+-- Textures and atlases of deleted sprites, released some frames later: released at once, while the
+-- sprite's deletion still waits for the frame's end, its texture could go to the GPU's next new one.
+local doomed = {}
+local make_roof, roofs_update, meets
+
+-- The overview's side in px: a power of two (?potTextures=0: the old size * 2 px, at most 2048), as a
+-- WebGL texture of another size may not draw where the sprite says (the browser's ground came apart where
+-- the overview showed under the tiles).
+local POT = true
+local function overview_px()
+    if not POT then return nil end
+    return math.min(2048, 2 ^ math.floor(math.log(math.min(2, 2048 / size) * size) / math.log(2) + .5))
+end
+local function px_per_metre_overview()
+    local px = overview_px()
+    return px and px / size or math.min(2, 2048 / size)
+end
+
+-- Diagnostics for the browser's broken ground (Ivan 2026-12-22), each off by default in effect:
+-- ?tileRelease=0 never frees a dropped sprite's texture (a GPU texture reused too early would show as
+-- another tile's picture); ?tileKeep=N keeps N tiles; ?overviewUnder=0 hides the overview while tiles
+-- show; ?tileTint=1 tints each tile by its level (L 1 red .. 64 violet) and the overview grey; ?tileLog=1
+-- logs each tile made and dropped (and why), and every 120 updates the level, view, wanted tiles still missing
+-- and any wanted tile hidden or out of place (?tileLog=all: every wanted tile).
+local DIAG = {}
+local TINTS = {[1] = {1, .5, .5}, [2] = {1, .75, .4}, [4] = {1, 1, .4}, [8] = {.5, 1, .5}, [16] = {.5, 1, 1},
+    [32] = {.55, .65, 1}, [64] = {.9, .5, 1}}
+
+-- Tiles never blur (Ivan 2026-12-24, "tiles randomly blur"): a tile was dropped the moment an impact
+-- near it (48 m round every hit), a sheet loading or a zoom step made it old, and the whole-map overview
+-- (2 px a metre) showed in its place until the painter's new one came. Now (?tileStale=0: dropped as
+-- before) an old tile stays up until its new picture replaces it, and (?tileFallback=0: none) while a
+-- tile of the view's level is not there yet, the cached tiles of other levels over that ground show under
+-- where it will be.
+local STALE, FALLBACK = true, true
+
+-- The map and the men froze (Ivan 2026-12-25, Bocage seed 7 at 2:47, an iPhone): each impact forgot the tiles
+-- already asked for and asked for them again, so the painter, which paints every request in turn, fell
+-- further behind with every hit while each of its old pictures still came back to be decoded and thrown
+-- away; and every impact repainted the whole-map overview (three 2048 px layers, each a long PNG decode on
+-- the page's thread) though tiles covered the screen. Now (?tileQueue=0: as before) at most INFLIGHT tiles
+-- are with the painter, counted until each comes back; a tile asked for before an impact is shown when it
+-- comes and asked for again then; a picture no longer wanted is not fetched or decoded. ?overviewLazy=0: the
+-- overview is repainted after impacts only while it is what the screen shows (zoomed out to it).
+-- ?tilePace=0: the browser's pictures are decoded as they come, not one an update.
+local QUEUE, LAZY, PACE = true, true, true
+local sent, redo, ready -- requests with the painter (n -> {k, at}); keys to ask again; browser pictures to decode
+local SENT_S = 10 -- s after which a request never answered stops counting
+
+local function drop(t, why)
+    if DIAG.log and t.layer then print(("BRAID tile - %s:%s:%s:%s %s"):format(t.layer, t.L, t.tx, t.tz, why or "")) end
+    if t.id then go.delete(t.id) end
+    if DIAG.keep_textures then return end
+    if t.atlas or t.tex then doomed[#doomed + 1] = {t.atlas, t.tex, 3} end
+end
+
+local function release_doomed()
+    local i = 1
+    while doomed[i] do
+        local d = doomed[i]
+        d[3] = d[3] - 1
+        if d[3] > 0 then i = i + 1
+        else
+            if d[1] then resource.release(d[1]) end
+            if d[2] then resource.release(d[2]) end
+            table.remove(doomed, i)
+        end
+    end
+end
+
+function M.init(view_root, tile_factory, top_factory, is_mobile)
+    root, factory_url, top_url, mobile = view_root, tile_factory, top_factory, is_mobile
+    local st = require("state")
+    mesh_over = st.option("worldMesh") ~= "0" and st.option("breakableMesh") ~= "0"
+    POT = st.flag("potTextures", true)
+    M.blob = html5 ~= nil and st.flag("webBlob", true)
+    DIAG.keep_textures = not st.flag("tileRelease", true)
+    DIAG.keep = tonumber(st.option("tileKeep") or "")
+    DIAG.hide_overview = not st.flag("overviewUnder", true)
+    DIAG.tint = st.option("tileTint") == "1"
+    DIAG.log = (st.option("tileLog") == "1" and true) or (st.option("tileLog") == "all" and "all") or false
+    STALE = st.flag("tileStale", true)
+    FALLBACK = st.flag("tileFallback", true)
+    QUEUE = st.flag("tileQueue", true)
+    LAZY = st.flag("overviewLazy", true)
+    PACE = st.flag("tilePace", true)
+end
+
+
+local function tint(t, rgb)
+    if DIAG.tint and rgb then go.set(msg.url(nil, t.id, "sprite"), "tint", vmath.vector4(rgb[1], rgb[2], rgb[3], 1)) end
+end
+
+-- A new battle: the map's size (m), the view's units a metre; everything painted before goes.
+function M.reset(map_size, units_per_metre, mesh)
+    surface = mesh
+    detail_layers = surface and {"over", "tops"} or LAYERS
+    if tiles then for _, t in pairs(tiles) do drop(t) end end
+    if overview then
+        for _, layer in ipairs(LAYERS) do if overview[layer] and not overview[layer].mesh then drop(overview[layer]) end end
+    end
+    if roofs then for _, r in pairs(roofs) do drop(r) end end
+    houses, roofs, roof_state, inside, roof_asked = {}, {}, {}, {}, {}
+    size, ppm = map_size, units_per_metre
+    tiles, order, asked, queue_n, stamp = {}, {}, {}, 0, 0
+    pending_impacts, painted_frames = {}, 0
+    sent, redo, ready = {}, {}, {}
+    M.browser_done, M.rev = nil, 0
+    blob_wait, battle_gen = {}, battle_gen + 1
+    overview = {scale = px_per_metre_overview(), px = overview_px(), dirty = true}
+    M.ready = false
+    M.cut = nil -- the ground painted with a hole for the moving water (water.lua reset, keep_water)
+    M.painted = 0 -- tiles painted this battle (checks)
+end
+
+local function ask(q)
+    local raw = json.encode(q)
+    if braid_sim then braid_sim.paint(raw)
+    else
+        -- The browser's painter, on its own battle (live.script): in its worker, {blob = id} at once and the
+        -- picture later (fetch_blobs); on the page it paints here and now (battle.js paint).
+        -- The PNG as a blob: URL when it can (fetch_blobs below); ?webBlob=0 or a failed fetch: a data URL.
+        if M.blob then q.blob = true; raw = json.encode(q) end
+        local t0 = perf.now()
+        local out = html5.run("window.__paint.paint(" .. json.encode(raw) .. ")")
+        perf.add("paint", t0)
+        M.browser_done = M.browser_done or {}
+        table.insert(M.browser_done, {q = q, out = out})
+    end
+end
+
+-- One sprite with its own texture: pixels (a buffer, rows from the bottom, premultiplied) w x h, placed
+-- over the square of the world from (x0, z0) span metres a side, at depth z.
+local function make_sprite(pixels, w, h, x0, z0, span_x, span_z, z, top)
+    counter = counter + 1
+    local path = "/braid_ground/" .. counter
+    local tex = resource.create_texture(path .. ".texturec", {
+        type = graphics.TEXTURE_TYPE_2D, width = w, height = h, format = graphics.TEXTURE_FORMAT_RGBA
+    }, pixels)
+    -- As actors.lua's sheets (rows from the bottom): uvs counted from the top.
+    local atlas = resource.create_atlas(path .. ".texturesetc", {
+        texture = tex,
+        geometries = {{vertices = {0, h, 0, 0, w, 0, w, h}, uvs = {0, 0, 0, h, w, h, w, 0},
+            indices = {0, 1, 2, 0, 2, 3}, width = w, height = h, pivot_x = .5, pivot_y = .5}},
+        animations = {{id = "f", width = w, height = h, frame_start = 1, frame_end = 2, fps = 0,
+            playback = go.PLAYBACK_NONE}}
+    })
+    -- factory.create takes the factory's own object's world rotation (and scale) when none is given: that is
+    -- the view's root, turned with his heading, so a tile made mid-turn kept that turn on top of the root's.
+    -- Tiles made at different headings then sat at different angles (the browser's split roads and ground,
+    -- seen as soon as new tiles came, as after a zoom change). Given and set unturned here.
+    local id = factory.create(top and top_url or factory_url, vmath.vector3(0, 0, z), vmath.quat(), nil,
+        vmath.vector3(1, 1, 1))
+    go.set_parent(id, root, false)
+    go.set_rotation(vmath.quat(), id)
+    local url = msg.url(nil, id, "sprite")
+    go.set(url, "image", atlas)
+    sprite.play_flipbook(url, "f")
+    go.set_position(vmath.vector3((x0 + span_x / 2) * ppm - 512, (z0 + span_z / 2) * ppm - 512, z), id)
+    go.set_scale(vmath.vector3(span_x * ppm / w, span_z * ppm / h, 1), id)
+    return {id = id, tex = tex, atlas = atlas, shown = true}
+end
+
+-- A house's roof (setup.houses: x, z, turn, half sizes), turned and placed over it.
+make_roof = function(pixels, w, h, hs)
+    local r = make_sprite(pixels, w, h, 0, 0, 1, 1, ROOF_Z, true)
+    go.set_position(vmath.vector3(hs[1] * ppm - 512, hs[2] * ppm - 512, ROOF_Z), r.id)
+    go.set_rotation(vmath.quat_rotation_z(hs[3]), r.id)
+    go.set_scale(vmath.vector3(2 * hs[4] * ppm / w, 2 * hs[5] * ppm / h, 1), r.id)
+    return r
+end
+
+local function key(layer, L, tx, tz) return layer .. ":" .. L .. ":" .. tx .. ":" .. tz end
+
+-- A finished tile or overview from the painter (header: braid_ext's JSON; pixels: buffer or nil).
+local function arrived(header, pixels)
+    local h = json.decode(header)
+    local q = h.q
+    if not q then return end
+    if q.battle then
+        if q.battle ~= battle_gen then return end
+        overview.loading_base = false
+    end
+    local roof = q.roof and q.roof + 1 -- a house's roof (1-based here)
+    if q.n and sent then sent[q.n] = nil end -- back from the painter, whatever it holds
+    -- Forget the request (asked again on a later update), if it is still the one wanted.
+    local function forget()
+        if roof then
+            if roof_asked[roof] == q.L then roof_asked[roof] = nil end
+        elseif q.L then
+            local k = key(q.layer, q.L, q.tx, q.tz)
+            if asked[k] == q.n then asked[k], redo[k] = nil, nil end
+        elseif q.overview then overview.dirty = true end
+    end
+    -- A sprite sheet for the effects' scenery (fx.lua): to its owner, or asked again later.
+    if q.art then
+        if h.error then print("BRAID art failed: " .. tostring(h.error)) end
+        if type(h.wait) == "table" and h.wait.need and M.give then M.give(h.wait.need) end
+        if M.art then M.art(q.art, not h.error and not h.wait and pixels or nil, h.size) end
+        return
+    end
+    -- Where the wheat and tall grass grow (crops.lua): the same.
+    if q.crops then
+        if h.error then print("BRAID crops failed: " .. tostring(h.error)) end
+        if type(h.wait) == "table" and h.wait.need and M.give then M.give(h.wait.need) end
+        if M.crops then M.crops(q.crops, not h.error and not h.wait and pixels or nil, h.error) end
+        return
+    end
+    -- A water material (water.lua): the same.
+    if q.water then
+        if h.error then print("BRAID water failed: " .. tostring(h.error)) end
+        if type(h.wait) == "table" and h.wait.need and M.give then M.give(h.wait.need) end
+        if M.water then M.water(q.water, not h.error and not h.wait and pixels or nil, h.error) end
+        return
+    end
+    if h.error then
+        print("BRAID paint failed: " .. tostring(h.error))
+        if q.overview then overview.asked = false end
+        forget()
+        return
+    end
+    if not (q.L or q.overview) then return end -- impacts only
+    if q.layer == "ground" and q.L and q.cut ~= M.cut then return forget() end -- asked before keep_water
+    if q.overview then overview.asked = false end
+    local rev = h.size and h.size.rev or 0
+    if h.wait or not pixels or rev < M.rev then
+        -- Its pictures were still loading (the game gives the painter those it asks for), or the art has
+        -- moved on since: ask again on the next update.
+        if type(h.wait) == "table" and h.wait.need and M.give then M.give(h.wait.need) end
+        forget()
+        return
+    end
+    if rev > M.rev then
+        -- climate.js's materials moved on (a sheet loaded): as the Lab, everything painted before goes.
+        M.rev = rev
+        for k, t in pairs(tiles) do
+            if t.rev < rev then
+                if STALE then t.stale = true else drop(t, "rev"); tiles[k] = nil end
+            end
+        end
+        for _, r in pairs(roofs) do r.ver = -1 end -- painted again as it shows
+        overview.dirty, overview.after_impact = true, false -- new art: at once, covered or not (LAZY)
+    end
+    local w, hh = h.size.w, h.size.h
+    if roof then
+        if roof_asked[roof] ~= q.L then return end -- not wanted any more (a newer level, a new battle)
+        roof_asked[roof] = nil
+        local old, st = roofs[roof], roof_state[roof]
+        if old then drop(old) end
+        roofs[roof] = nil
+        if st and st[1] == 0 then return end
+        local r = make_roof(pixels, w, hh, houses[roof])
+        r.L, r.ver, r.alpha = q.L, q.ver, old and old.alpha
+        roofs[roof] = r
+        return
+    end
+    if q.overview then
+        -- The mesh holds no breakable objects. Damage can advance while its texture is loading.
+        if surface and q.layer == "ground" then
+            if q.cut ~= M.cut then return forget() end
+            surface.upload(pixels, w, hh)
+            overview.ground = {mesh = true, rev = rev, cut = q.cut}
+            M.ready = overview.over ~= nil
+            return
+        end
+        if q.gen ~= overview.gen then return end -- painted before a newer impact: another is on its way
+        local old = overview[q.layer]
+        overview[q.layer] = make_sprite(pixels, w, hh, 0, size - hh / q.overview, w / q.overview, hh / q.overview,
+            Z["o" .. q.layer], TOP["o" .. q.layer])
+        tint(overview[q.layer], {.6, .6, .6})
+        print(("BRAID overview %s %dx%d at %s px/m, map %s m"):format(q.layer, w, hh, tostring(q.overview), tostring(size)))
+        if old then drop(old) end
+        if overview.ground and overview.over and not M.ready then
+            M.ready = true -- the export's baked map can go
+        end
+        return
+    end
+    local k = key(q.layer, q.L, q.tx, q.tz)
+    if asked[k] ~= q.n then return end -- dropped meanwhile (an impact, a new battle), or asked again since
+    asked[k] = nil
+    local span = TILE / q.L
+    local t = make_sprite(pixels, w, hh, q.tx * span, q.tz * span, span, span, Z[q.layer], TOP[q.layer])
+    t.layer, t.L, t.tx, t.tz, t.used, t.rev = q.layer, q.L, q.tx, q.tz, stamp, rev
+    tint(t, TINTS[q.L])
+    if DIAG.log then
+        print(("BRAID tile + %s %dx%d rev %d at x %g..%g z %g..%g"):format(k, w, hh, rev, q.tx * span,
+            (q.tx + 1) * span, q.tz * span, (q.tz + 1) * span))
+    end
+    if tiles[k] then drop(tiles[k], "replaced") end
+    tiles[k] = t
+    -- Painted before an impact near it (QUEUE): shown, as it is newer than what was there, and asked for again.
+    if redo[k] then t.stale, redo[k] = true, nil end
+    M.painted = M.painted + 1
+end
+
+-- A sprite sheet (fx.lua's art: name, grade, args) from the painter; M.art(art, pixels, size) when done.
+function M.ask_art(a) ask({art = a}) end
+-- The map of the crops (crops.lua); M.crops(crops, pixels, error) when done.
+function M.ask_crops(c) ask({crops = c}) end
+-- A water material (water.lua); M.water(water, pixels, error) when done.
+function M.ask_water(w) ask({water = w}) end
+
+-- The moving water isn't coming after all (water.lua): the ground is painted again with its own.
+function M.keep_water()
+    M.cut = nil
+    for k, t in pairs(tiles) do
+        if t.layer == "ground" then drop(t, "water"); tiles[k] = nil end
+    end
+    for k in pairs(asked) do asked[k] = nil end
+    if not surface and overview.ground and not overview.ground.shown then
+        msg.post(msg.url(nil, overview.ground.id, "sprite"), "enable")
+        overview.ground.shown = true
+    end
+    overview.dirty, overview.after_impact = true, false
+    overview.gen = (overview.gen or 0) + 1
+end
+
+-- The battle's impacts (frame.impacts): to the painter, and the tiles round them painted again.
+function M.impacts(list)
+    if not list or #list == 0 then return end
+    ask({impacts = list})
+    for _, i in ipairs(list) do
+        for k, t in pairs(tiles) do
+            local span = TILE / t.L
+            local cx, cz = (t.tx + .5) * span, (t.tz + .5) * span
+            if math.abs(cx - i[1]) < span / 2 + BLEED and math.abs(cz - i[2]) < span / 2 + BLEED then
+                if STALE then t.stale = true -- shown until its new picture comes
+                else
+                    drop(t, "impact")
+                    tiles[k] = nil
+                end
+            end
+        end
+    end
+    -- Asked-for tiles from before it would show the old ground: ask again (QUEUE: once each has come back, so
+    -- the painter never holds more than INFLIGHT of them).
+    if QUEUE then
+        for _, r in pairs(sent) do
+            local span = TILE / r.L
+            local cx, cz = (r.tx + .5) * span, (r.tz + .5) * span
+            for _, i in ipairs(list) do
+                if math.abs(cx - i[1]) < span / 2 + BLEED and math.abs(cz - i[2]) < span / 2 + BLEED then
+                    redo[r.k] = true
+                end
+            end
+        end
+    else
+        for k in pairs(asked) do asked[k] = nil end
+    end
+    overview.dirty, overview.after_impact = true, true
+    overview.gen = (overview.gen or 0) + 1
+end
+
+-- Does the tile square [x0, x0 + s] x [z0, z0 + s] meet the view's quad (four corners, metres)?
+meets = function(quad, x0, z0, s)
+    local x1, z1 = x0 + s, z0 + s
+    local minx, maxx, minz, maxz = math.huge, -math.huge, math.huge, -math.huge
+    for _, p in ipairs(quad) do
+        minx, maxx = math.min(minx, p[1]), math.max(maxx, p[1])
+        minz, maxz = math.min(minz, p[2]), math.max(maxz, p[2])
+    end
+    if maxx < x0 or minx > x1 or maxz < z0 or minz > z1 then return false end
+    -- The quad's own edges as separating axes.
+    for i = 1, 4 do
+        local a, b = quad[i], quad[i % 4 + 1]
+        local nx, nz = b[2] - a[2], a[1] - b[1]
+        local lo, hi = math.huge, -math.huge
+        for _, p in ipairs(quad) do
+            local d = p[1] * nx + p[2] * nz
+            lo, hi = math.min(lo, d), math.max(hi, d)
+        end
+        local tlo, thi = math.huge, -math.huge
+        for _, c in ipairs({{x0, z0}, {x1, z0}, {x1, z1}, {x0, z1}}) do
+            local d = c[1] * nx + c[2] * nz
+            tlo, thi = math.min(tlo, d), math.max(thi, d)
+        end
+        if thi < lo or tlo > hi then return false end
+    end
+    return true
+end
+
+-- The battle's word on its houses (frame.inside: the houses anyone drawn is in; frame.roofs: each roof's
+-- state and damage), from the first frame on.
+function M.frame(f)
+    if not houses then return end
+    if f.setup then houses = f.setup.houses or {} end
+    if f.inside then
+        inside = {}
+        for _, k in ipairs(f.inside) do inside[k + 1] = true end
+    end
+    if f.roofs then
+        roof_state = f.roofs
+        for k, st in ipairs(roof_state) do
+            if st[1] == 0 and roofs[k] then drop(roofs[k]); roofs[k] = nil end
+        end
+    end
+end
+
+-- How much of a point (metres) the roofs over it hide, 0 to 1: the HUD's map labels (hud.gui_script) go
+-- under the roofs, as in the Lab, which draws its roofs after them.
+function M.roof_cover(x, z)
+    local most = 0
+    for k, r in pairs(roofs or {}) do
+        local hs = houses[k]
+        if hs and r.shown then
+            local dx, dz = x - hs[1], z - hs[2]
+            local c, n = math.cos(hs[3]), math.sin(hs[3])
+            if math.abs(dx * c + dz * n) <= hs[4] and math.abs(dz * c - dx * n) <= hs[5] then
+                most = math.max(most, r.tint or 1)
+            end
+        end
+    end
+    return most
+end
+
+-- lab.js drawBuildingTops' roofs: each house's in view, painted at the view's level (at most ROOF_PX
+-- across), fading to 14% while anyone is inside (the Lab's 0.85 a 60th of a second), 52% if open.
+roofs_update = function(quad, dev)
+    local now = socket.gettime()
+    local dt = last_time and math.min(.25, now - last_time) or 0
+    last_time = now
+    local minx, maxx, minz, maxz = math.huge, -math.huge, math.huge, -math.huge
+    for _, p in ipairs(quad or {}) do
+        minx, maxx = math.min(minx, p[1]), math.max(maxx, p[1])
+        minz, maxz = math.min(minz, p[2]), math.max(maxz, p[2])
+    end
+    local L = 2 ^ math.floor(math.log(math.max(1, math.min(32, dev))) / math.log(2) + .5)
+    local flying = 0
+    for _ in pairs(roof_asked) do flying = flying + 1 end
+    local keep = math.pow(.85, 60 * dt)
+    for k, hs in ipairs(houses) do
+        local st = roof_state[k] or {1, 0}
+        local r = roofs[k]
+        if st[1] ~= 0 then
+            local reach = hs[4] + hs[5]
+            local seen = quad and hs[1] + reach >= minx and hs[1] - reach <= maxx and hs[2] + reach >= minz
+                and hs[2] - reach <= maxz and meets(quad, hs[1] - reach, hs[2] - reach, 2 * reach)
+            if seen then
+                local level = L
+                while level > 1 and 2 * math.max(hs[4], hs[5]) * level > ROOF_PX do level = level / 2 end
+                if (not r or r.L ~= level or r.ver ~= st[2]) and not roof_asked[k] and flying < ROOF_INFLIGHT then
+                    roof_asked[k] = level
+                    flying = flying + 1
+                    ask({roof = k - 1, L = level, ver = st[2], pot = POT or nil})
+                end
+            end
+            if r then
+                local want = inside[k] and .14 or 1
+                r.alpha = r.alpha and want + (r.alpha - want) * keep or want
+                local a = r.alpha * (st[1] == 2 and .52 or 1)
+                if r.tint ~= a then
+                    go.set(msg.url(nil, r.id, "sprite"), "tint.w", a)
+                    r.tint = a
+                end
+                local show = seen or false
+                if r.shown ~= show then
+                    msg.post(msg.url(nil, r.id, "sprite"), show and "enable" or "disable")
+                    r.shown = show
+                end
+            end
+        end
+    end
+end
+
+-- Each frame: what the screen shows (quad: its four corners in world metres; dev: window px a metre).
+-- The painter's PNG data URL to bytes (the HTML5 build has no crypt module).
+local B64 = {}
+for i = 1, 64 do B64[("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"):byte(i)] = i - 1 end
+local function base64(s)
+    local out, chunk, n = {}, {}, 0
+    local char = string.char
+    local i, len = 1, #s
+    while i + 3 <= len do
+        local a, b, c, d = s:byte(i, i + 3)
+        local v = B64[a] * 262144 + B64[b] * 4096 + (B64[c] or 0) * 64 + (B64[d] or 0)
+        local x, y, z = math.floor(v / 65536), math.floor(v / 256) % 256, v % 256
+        n = n + 1
+        if d == 61 then -- '=' padding
+            chunk[n] = c == 61 and char(x) or char(x, y)
+        else
+            chunk[n] = char(x, y, z)
+        end
+        if n == 4096 then
+            out[#out + 1] = table.concat(chunk)
+            chunk, n = {}, 0
+        end
+        i = i + 4
+    end
+    out[#out + 1] = table.concat(chunk, "", 1, n)
+    return table.concat(out)
+end
+
+-- The browser's painted PNG (its bytes) into the tile, roof or sheet asked for.
+local function decode_png(q, rev, raw)
+    local t0 = perf.now()
+    local img = raw and image.load_buffer(raw, {premultiply_alpha = true, flip_vertically = true})
+    if img then arrived(json.encode({q = q, size = {w = img.width, h = img.height, rev = rev}}), img.buffer)
+    else arrived(json.encode({q = q})) end -- asked again
+    if raw then perf.add("picture", t0) end
+end
+-- PACE: decoded on a later update, one an update (decode_next); else now.
+local function browser_png(q, rev, raw, url)
+    if PACE and (raw or url) then ready[#ready + 1] = {q, rev, raw, url}
+    else decode_png(q, rev, raw or (url and base64(url:match(",(.*)$") or ""))) end
+end
+local function decode_next()
+    local r = table.remove(ready, 1)
+    if r then decode_png(r[1], r[2], r[3] or (r[4] and base64(r[4]:match(",(.*)$") or ""))) end
+end
+-- A tile's picture still wanted? (QUEUE: one asked for again since, or dropped, is not fetched or decoded.)
+local function wanted_still(q)
+    if not QUEUE or q.roof or not (q.L and q.layer and q.n) then return true end
+    return asked[key(q.layer, q.L, q.tx, q.tz)] == q.n
+end
+-- The blob: URLs made since (battle.js blobs), fetched as the page's own; each freed once fetched. From the
+-- painter's worker (page-paint.js) also its art's revision, and why there is no picture yet (its sheets are
+-- still loading).
+fetch_blobs = function()
+    local made = json.decode(html5.run("window.__paint.blobs()"))
+    for _, m in ipairs(made) do
+        local id, url = m[1], m[2]
+        local w = blob_wait[id]
+        blob_wait[id] = nil
+        if w and m[3] then w.rev = m[3] end
+        if w and m[4] then arrived(json.encode({wait = m[4], q = w.q}))
+        elseif w and url == "" then browser_png(w.q, w.rev, nil)
+        elseif w and not wanted_still(w.q) then
+            html5.run("URL.revokeObjectURL(" .. json.encode(url) .. ")")
+            arrived(json.encode({q = w.q}))
+        elseif w then
+            w.gen = battle_gen
+            http.request(url, "GET", function(_, _, res)
+                html5.run("URL.revokeObjectURL(" .. json.encode(url) .. ")")
+                if w.gen ~= battle_gen then return end -- a new battle since
+                if (res.status == 200 or res.status == 0) and res.response and #res.response > 0 then
+                    browser_png(w.q, w.rev, res.response)
+                else
+                    -- This browser does not fetch blob: URLs: data URLs from now on, and this one asked again.
+                    print("BRAID blob fetch failed (" .. tostring(res.status) .. "): data URLs instead")
+                    M.blob = false
+                    html5.run("window.__paint.back && window.__paint.back('blob fetch');void 0")
+                    browser_png(w.q, w.rev, nil)
+                end
+            end)
+        end
+    end
+end
+
+-- Does cached tile t (of another level) cover ground of a missing wanted tile of its layer (holes)? A
+-- coarser tile over clear layers ('over', 'tops') only where none of the view's own tiles of that layer
+-- shows yet, or what they hold (shadows, walls) would show twice.
+local function stands_in(t, holes, wanted)
+    if not t.layer or not t.L then return false end
+    local s = TILE / t.L
+    local x0, z0 = t.tx * s, t.tz * s
+    local hit = false
+    for _, h in ipairs(holes) do
+        if h[1] == t.layer and x0 < h[2] + h[4] and h[2] < x0 + s and z0 < h[3] + h[4] and h[3] < z0 + s then
+            hit = true
+            break
+        end
+    end
+    if not hit or t.layer == "ground" then return hit end
+    for k in pairs(wanted) do
+        local o = tiles[k]
+        if o and o.layer == t.layer then
+            local os = TILE / o.L
+            local ox, oz = o.tx * os, o.tz * os
+            if x0 < ox + os and ox < x0 + s and z0 < oz + os and oz < z0 + s then return false end
+        end
+    end
+    return true
+end
+
+function M.update(quad, dev)
+    release_doomed()
+    if not tiles then return end
+    stamp = stamp + 1
+    -- Finished work first.
+    if braid_sim then
+        for _ = 1, 4 do
+            local header, pixels = braid_sim.painted()
+            if not header then break end
+            arrived(header, pixels)
+        end
+    elseif html5 then
+        local list = M.browser_done or {}
+        M.browser_done = nil
+        for _, d in ipairs(list) do
+            local r = json.decode(d.out ~= "" and d.out or "{}")
+            if r.need then arrived(json.encode({wait = r, q = d.q}))
+            elseif r.blob then blob_wait[r.blob] = {q = d.q, rev = r.rev}
+            elseif not r.url then arrived(json.encode({q = d.q}))
+            elseif not wanted_still(d.q) then arrived(json.encode({q = d.q}))
+            else browser_png(d.q, r.rev, nil, r.url) end
+        end
+        if next(blob_wait) then fetch_blobs() end
+        decode_next()
+    end
+    -- The overview: at the start (again while its art loads), and after impacts at most every few seconds.
+    local now = socket.gettime()
+    -- LAZY: after impacts, only while the overview is what shows (no tiles over it at this zoom).
+    local covered = LAZY and overview.after_impact and quad and dev > overview.scale * 1.2
+    if overview.dirty and not overview.asked and not covered
+        and (not overview.after_impact or now >= (overview.last or 0) + 4) then
+        overview.dirty, overview.asked, overview.last, overview.after_impact = false, true, now, false
+        overview.gen = overview.gen or 0
+        overview.queue = {}
+        local base = overview.ground
+        local current = surface and (overview.loading_base or (base and base.rev == M.rev and base.cut == M.cut))
+        for i, layer in ipairs(current and detail_layers or LAYERS) do overview.queue[i] = layer end
+    end
+    -- Its layers one an update in the browser (each may be painted on the page's thread), all at once natively.
+    while overview.queue and #overview.queue > 0 do
+        local layer = table.remove(overview.queue, 1)
+        if surface and layer == "ground" then
+            overview.loading_base = true
+            ask({overview = 2048 / size, px = 2048, cut = M.cut, layer = layer, battle = battle_gen})
+        else
+            ask({overview = overview.scale, px = overview.px, cut = M.cut, layer = layer, gen = overview.gen})
+        end
+        if html5 then break end
+    end
+    -- lab.js tiles(): the level nearest the screen's px a metre; none while the overview is sharp enough.
+    local L = 2 ^ math.floor(math.log(math.max(.25, math.min(64, dev))) / math.log(2) + .5)
+    local wanted = {}
+    local holes = {} -- wanted tiles not there yet: {layer, x0, z0, span}
+    local tops_missing = not (dev > overview.scale * 1.2 and quad)
+    local ground_missing, over_missing = tops_missing, tops_missing
+    if dev > overview.scale * 1.2 and quad then
+        local span = TILE / L
+        local n = math.ceil(size / span)
+        local minx, maxx, minz, maxz = math.huge, -math.huge, math.huge, -math.huge
+        local cx, cz = 0, 0
+        for _, p in ipairs(quad) do
+            minx, maxx = math.min(minx, p[1]), math.max(maxx, p[1])
+            minz, maxz = math.min(minz, p[2]), math.max(maxz, p[2])
+            cx, cz = cx + p[1] / 4, cz + p[2] / 4
+        end
+        local need = {}
+        for tz = math.max(0, math.floor(minz / span)), math.min(n - 1, math.floor(maxz / span)) do
+            for tx = math.max(0, math.floor(minx / span)), math.min(n - 1, math.floor(maxx / span)) do
+                if meets(quad, tx * span, tz * span, span) then
+                    for _, layer in ipairs(detail_layers) do
+                        local k = key(layer, L, tx, tz)
+                        wanted[k] = true
+                        local t = tiles[k]
+                        if t then t.used = stamp
+                        elseif layer == "over" then over_missing = true
+                        elseif layer == "tops" then tops_missing = true
+                        elseif layer == "ground" then ground_missing = true end
+                        if (not t or t.stale) and not asked[k] then
+                            local dx, dz = (tx + .5) * span - cx, (tz + .5) * span - cz
+                            table.insert(need, {k = k, layer = layer, tx = tx, tz = tz, d = dx * dx + dz * dz,
+                                old = t and true or false})
+                        end
+                        if not t then holes[#holes + 1] = {layer, tx * span, tz * span, span} end
+                    end
+                end
+            end
+        end
+        if DIAG.log and stamp % 120 == 0 then
+            local missing, stuck = {}, 0
+            for k in pairs(wanted) do
+                if not tiles[k] then
+                    missing[#missing + 1] = k .. (asked[k] and "(asked)" or "")
+                    if asked[k] then stuck = stuck + 1 end
+                end
+            end
+            print(("BRAID tiles L %g dev %.2f view x %.0f..%.0f z %.0f..%.0f cached %d, missing %d (%d asked): %s"):format(
+                L, dev, minx, maxx, minz, maxz, (function() local c = 0 for _ in pairs(tiles) do c = c + 1 end return c end)(),
+                #missing, stuck, table.concat(missing, " ", 1, math.min(#missing, 12))))
+            -- Each wanted tile there: shown?, where its game object is against where it should be.
+            for k in pairs(wanted) do
+                local t = tiles[k]
+                if t then
+                    local s = TILE / t.L
+                    local p, sc = go.get_position(t.id), go.get_scale(t.id)
+                    local ex, ez = (t.tx * s + s / 2) * ppm - 512, (t.tz * s + s / 2) * ppm - 512
+                    local off = math.abs(p.x - ex) + math.abs(p.y - ez) > .5
+                    if DIAG.log == "all" or off or not t.shown then
+                        print(("BRAID tile ? %s shown %s at %.1f,%.1f (want %.1f,%.1f) scale %.3f"):format(k,
+                            tostring(t.shown), p.x, p.y, ex, ez, sc.x))
+                    end
+                end
+            end
+        end
+        -- The nearest first (the eye is near the middle of what he sees ahead).
+        -- Missing tiles before old ones still showing.
+        table.sort(need, function(a, b)
+            if a.old ~= b.old then return not a.old end
+            return a.d < b.d
+        end)
+        local flying = 0
+        if QUEUE then
+            for n, r in pairs(sent) do
+                if now > r.at + SENT_S then -- lost (it never came back): no longer counted, asked for again
+                    sent[n] = nil
+                    if asked[r.k] == n then asked[r.k], redo[r.k] = nil, nil end
+                else flying = flying + 1 end
+            end
+        else
+            for _ in pairs(asked) do flying = flying + 1 end
+        end
+        for _, q in ipairs(need) do
+            if flying >= INFLIGHT then break end
+            asks = asks + 1
+            asked[q.k] = asks
+            if QUEUE then sent[asks] = {k = q.k, L = L, tx = q.tx, tz = q.tz, at = now} end
+            flying = flying + 1
+            ask({layer = q.layer, L = L, tx = q.tx, tz = q.tz, cut = M.cut, n = asks})
+        end
+    end
+    -- The overview's tops only while the view's own are not all there (tops tiles are mostly clear: both
+    -- would show).
+    -- A second, coarser silhouette shows through transparent detail (especially breaches).
+    if surface and mesh_over and overview.over and overview.over.shown ~= over_missing then
+        msg.post(msg.url(nil, overview.over.id, "sprite"), over_missing and "enable" or "disable")
+        overview.over.shown = over_missing
+    end
+    if overview.tops and overview.tops.shown ~= tops_missing then
+        msg.post(msg.url(nil, overview.tops.id, "sprite"), tops_missing and "enable" or "disable")
+        overview.tops.shown = tops_missing
+    end
+    -- So the ground's over moving water: its coarse boats and piers would show round the tiles' own, through the
+    -- hole left for the water.
+    if not surface and M.cut and overview.ground and overview.ground.shown ~= ground_missing then
+        msg.post(msg.url(nil, overview.ground.id, "sprite"), ground_missing and "enable" or "disable")
+        overview.ground.shown = ground_missing
+    end
+    if DIAG.hide_overview then
+        local show = tops_missing
+        for _, layer in ipairs({"ground", "over"}) do
+            local o = overview[layer]
+            if o and not o.mesh and o.shown ~= show then
+                msg.post(msg.url(nil, o.id, "sprite"), show and "enable" or "disable")
+                o.shown = show
+            end
+        end
+    end
+    roofs_update(quad, dev)
+    -- Only this level's tiles in view show (the Lab draws those only); the rest wait in the cache, except
+    -- those standing in for one not there yet (FALLBACK).
+    local count, list = 0, {}
+    for k, t in pairs(tiles) do
+        count = count + 1
+        table.insert(list, t)
+        local show = wanted[k] or false
+        local z = Z[t.layer]
+        if not show and FALLBACK and #holes > 0 and stands_in(t, holes, wanted) then
+            show = true
+            t.used = stamp
+            -- Under the view's own level, the finer of two stand-ins on top.
+            z = Z[t.layer] - .0035 + .0005 * (math.log(t.L) / math.log(2))
+        end
+        if t.z ~= z then
+            go.set(t.id, "position.z", z)
+            t.z = z
+        end
+        if t.shown ~= show then
+            msg.post(msg.url(nil, t.id, "sprite"), show and "enable" or "disable")
+            t.shown = show
+        end
+    end
+    local max = DIAG.keep or (mobile and 64 or 112)
+    if count > max then
+        table.sort(list, function(a, b) return a.used < b.used end)
+        for i = 1, count - max do
+            local t = list[i]
+            tiles[key(t.layer, t.L, t.tx, t.tz)] = nil
+            drop(t, "lru")
+        end
+    end
+end
+
+return M
