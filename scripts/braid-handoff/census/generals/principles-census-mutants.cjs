@@ -61,8 +61,8 @@ var MUTANTS = [
   ['distress surrounded: 210 -> 150 degrees', '>= 210', '>= 150'],
   [
     'distress route: 90 degrees -> 45',
-    '(ang * 180) / Math.PI > 90;\n        var clear',
-    '(ang * 180) / Math.PI > 45;\n        var clear'
+    '(ang * 180) / Math.PI > 90',
+    '(ang * 180) / Math.PI > 45'
   ],
   ['distress route: first 30 m -> 0 m', 'for (var d = 30; d < len', 'for (var d = 0; d < len'],
   ['distress route: contact within 40 m -> 5 m', '< 40)) clear = false', '< 5)) clear = false'],

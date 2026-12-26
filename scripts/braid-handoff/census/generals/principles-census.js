@@ -1008,27 +1008,14 @@ function distressEpisodes(trace) {
           ep.last = smp.t;
           return;
         }
-        // route out
-        var sx = f.safe[0],
-          sz = f.safe[1];
-        var toS = Math.atan2(sz - r[4], sx - r[3]),
-          toC = Math.atan2(c[1] - r[4], c[0] - r[3]);
-        var ang = Math.abs(((toS - toC + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
-        var away = (ang * 180) / Math.PI > 90;
-        var clear = true,
-          len = dist(r[3], r[4], sx, sz);
-        for (var d = 30; d < len && clear; d += 5) {
-          var px = r[3] + ((sx - r[3]) * d) / len,
-            pz = r[4] + ((sz - r[4]) * d) / len;
-          if (contacts.some(q => dist(q[0], q[1], px, pz) < 40)) clear = false;
-        }
+        var routeOk = routeOut(f, r, contacts);
         ep = {
           side: side,
           sq: sq,
           t0: smp.t,
           last: smp.t,
           type: type,
-          route: away && clear,
+          route: routeOk,
           k: k,
           c: c,
           pos: [r[3], r[4]]
@@ -1039,6 +1026,41 @@ function distressEpisodes(trace) {
     });
   });
   return eps;
+}
+
+/* The route-out test, on one report: the line from the squad to its force's safe point leads away from its contact (more than 90 degrees from
+   the line to the contact) and, past its first 30 m, passes no reported contact within 40 m. r: the squad's report (position r[3], r[4],
+   contact r[5]); contacts: the contacts of the side's fresh reports. */
+function routeOut(f, r, contacts) {
+  var c = r[5];
+  var sx = f.safe[0],
+    sz = f.safe[1];
+  var toS = Math.atan2(sz - r[4], sx - r[3]),
+    toC = Math.atan2(c[1] - r[4], c[0] - r[3]);
+  var ang = Math.abs(((toS - toC + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+  var away = (ang * 180) / Math.PI > 90;
+  var clear = true,
+    len = dist(r[3], r[4], sx, sz);
+  for (var d = 30; d < len && clear; d += 5) {
+    var px = r[3] + ((sx - r[3]) * d) / len,
+      pz = r[4] + ((sz - r[4]) * d) / len;
+    if (contacts.some(q => dist(q[0], q[1], px, pz) < 40)) clear = false;
+  }
+  return away && clear;
+}
+
+/* Row 15 (Sol 8072919089): the route-out test for one squad on the latest sample at or before t, whatever the census labelled the squad.
+   null when it cannot be measured: no sample, no report of the squad, or a report without a contact to lead away from. */
+function routeOutAt(trace, side, sq, t) {
+  var k = sampleIndex(trace, t);
+  var f = k >= 0 ? fAt(trace.samples[k], side) : null;
+  var r = f && f.reps[sq];
+  if (!r || !r[5]) return null;
+  var contacts = Object.keys(f.reps)
+    .filter(q => f.reps[q][0] <= 30)
+    .map(q => f.reps[q][5])
+    .filter(Boolean);
+  return routeOut(f, r, contacts);
 }
 
 function distress(trace) {
@@ -1308,14 +1330,13 @@ function g2(trace) {
     assaultIssued: 0,
     protectedSamples: 0
   };
-  var eps = distressEpisodes(trace);
   var changes = {};
   [0, 1].forEach(side => (changes[side] = newOrders(trace, side)));
   var end = trace.samples[trace.samples.length - 1].t;
   g2Events(trace).forEach(function (m) {
     out.missions++;
-    // The force traces an absolute expiry ('protected until <N> s'), not a duration.
-    var win = m.until == null ? 0 : Math.max(0, m.until - m.t);
+    // a mission protects its squad for 'until' s (the runtime traces seconds, not an absolute expiry).
+    var win = m.until == null ? 0 : m.until;
     // row 12: an assault order issued to the squad inside its protected window
     changes[m.side].forEach(function (n) {
       if (n.sq === m.sq && n.posture === 'assault' && n.t > m.t && n.t <= m.t + win + 1e-6)
@@ -1324,23 +1345,19 @@ function g2(trace) {
     if (m.kind === 'defendObserve') return void out.defendObserve++;
     if (m.kind === 'pullBackObserve') {
       out.pullBacks++;
-      var ep = eps.filter(
-        e => e.side === m.side && e.sq === m.sq && e.t0 - 5 <= m.t && e.last + 60 >= m.t
-      )[0];
-      var why = !ep
-        ? 'unmeasured'
-        : !(m.srcAge != null && m.srcAge <= 15)
-          ? 'stale'
-          : !ep.route
-            ? 'noRoute'
-            : null;
+      // judged at its own decision time (Sol 8072919089): the supporting report at most 15 s old, and the route-out test on the latest
+      // sample at or before the decision, whatever kind of distress the census labelled around it (or none: consolidationHold)
+      var route = routeOutAt(trace, m.side, m.sq, m.t);
+      var why =
+        route == null ? 'unmeasured' : !(m.age != null && m.age <= 15) ? 'stale' : !route ? 'noRoute' : null;
       if (why) out.pullBackIllegal[why]++;
       else out.pullBackLegal++;
       return;
     }
-    // defendInPlace: the posture must replace the failing assault and hold to its expiry. The order before
-    // the decision is the latest sample strictly before its timestamp: a sample on the decision's own tick
-    // is recorded after it and already shows the replacement posture.
+    // defendInPlace: the order before the decision is the latest sample strictly before its timestamp, since the sample on the
+    // decision's own tick is recorded after it and already shows the replacement posture. The order that replaces the assault (posture
+    // defend, no objective) is the protected mission, not a reassignment: the protection window starts after that assignment epoch
+    // (Sol 8072919089).
     out.inPlace++;
     var k = sampleIndex(trace, m.t, true);
     var before = k >= 0 ? ordersAt(trace.samples[k], m.side)[m.sq] : null;
@@ -1348,25 +1365,30 @@ function g2(trace) {
     if (m.until == null) reason = 'incomplete';
     else if (!before || before.posture !== 'assault') reason = 'noAssault';
     else {
-      var replaced = trace.samples.some(
+      var epoch = trace.samples.filter(
         s => s.t > m.t && s.t <= m.t + 10 + 1e-6 && (ordersAt(s, m.side)[m.sq] || {}).posture !== 'assault'
-      );
-      if (!replaced) reason = 'notReplaced';
-      else var reassigned = false; // the first reassignment is judged; what follows it is the same one
-      trace.samples.forEach(function (s) {
-        if (reason || reassigned || s.t <= m.t + 10 + 1e-6 || s.t > m.t + win + 1e-6) return;
-        var o = ordersAt(s, m.side)[m.sq];
-        if (!o || (o.posture !== 'assault' && o.obj === before.obj)) return;
-        reassigned = true;
-        var traced = (trace.events || []).some(
-          e =>
-            e.side === m.side &&
-            /^(lost |collapse)/.test((e.why || '').replace(/^.*?: /, '')) &&
-            e.t >= s.t - SAMPLE - 10 - 1e-6 &&
-            e.t <= s.t + 5 + 1e-6
-        );
-        if (!traced) reason = 'reassignedEarly';
-      });
+      )[0];
+      if (!epoch) reason = 'notReplaced';
+      else {
+        // the protected order: what the squad was given at the epoch; none if it had died (nothing then to protect)
+        var held = ordersAt(epoch, m.side)[m.sq];
+        var reassigned = false; // the first reassignment is judged; what follows it is the same one
+        trace.samples.forEach(function (s) {
+          if (!held || reason || reassigned || s.t <= epoch.t + 1e-6 || s.t > m.t + m.until + 1e-6) return;
+          var o = ordersAt(s, m.side)[m.sq];
+          // death, expiry and an identical refresh are not reassignments; an assault, an objective, another role or posture is
+          if (!o || (o.posture === held.posture && o.obj === held.obj && o.role === held.role)) return;
+          reassigned = true;
+          var traced = (trace.events || []).some(
+            e =>
+              e.side === m.side &&
+              /^(lost |collapse)/.test((e.why || '').replace(/^.*?: /, '')) &&
+              e.t >= s.t - SAMPLE - 10 - 1e-6 &&
+              e.t <= s.t + 5 + 1e-6
+          );
+          if (!traced) reason = 'reassignedEarly';
+        });
+      }
     }
     if (reason) out.inPlaceIllegal[reason]++;
     else out.inPlaceLegal++;
