@@ -15,6 +15,7 @@ on:
       - experiment/braid-solid-world
       - work/braid-defold-wisps
       - preview/braid-render-defaults
+      - preview/braid-defold-ktx2
     paths:
       - braid/**
       - tools/defold/**
@@ -93,6 +94,16 @@ jobs:
           node fieldworks/memory.cjs "$RUNNER_TEMP/braid"
           node fieldworks/defaults-test.cjs "$RUNNER_TEMP/braid"
           node fieldworks/memory-test.cjs
+
+      - name: Encode ASTC KTX2
+        if: (github.ref_name == 'preview/braid-defold-ktx2' && steps.id.outputs.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && steps.id.outputs.slug == 'experiment-braid-solid-world')
+        working-directory: tools/defold
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y astcenc python3-pil lua5.1
+          /usr/bin/python3 ktx2/check.py lua5.1
+          /usr/bin/python3 ktx2/pack.py "$RUNNER_TEMP/braid"
+          for file in ktx.lua actors.lua view.script; do luac5.1 -p "$RUNNER_TEMP/braid/$file"; done
 
       - name: Build the HTML5 bundles
         shell: bash
