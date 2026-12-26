@@ -1290,7 +1290,9 @@
     }
     if (!rt.flags.defendObserve) return null;
     // Consolidating: a defensive-observe mission may also put eyes on the next objective (eyesMission).
-    var ey = P.consolidate ? eyesMission(rt, force, P, d, cs) : null;
+    // The scoped free-squad arbiter owns eyes when jointRendezvous is enabled,
+    // even if an incomplete distress report cannot take the reaction path.
+    var ey = P.consolidate && !rt.flags.jointRendezvous ? eyesMission(rt, force, P, d, cs) : null;
     if (ey) return ey;
     var dx = d.x - d.cx,
       dz = d.z - d.cz,

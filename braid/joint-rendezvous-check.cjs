@@ -39,7 +39,8 @@ function fixture({
   unsafe = false,
   holdHelper = false,
   eyesOnly = false,
-  allHeld = false
+  allHeld = false,
+  missingFix = false
 } = {}) {
   const b = createBattle({ ...opts, jointRendezvous: on }),
     { rt } = b,
@@ -102,6 +103,27 @@ function fixture({
       fix(j, { x: 250, z: 20 });
       if (j !== helper || allHeld) P.holdAt[j] = { x: 250, z: 20 };
     }
+  }
+  if (missingFix) {
+    // Fresh contact and position, but incomplete strength/size evidence.
+    rt.deliver({
+      kind: 'sitrep',
+      from: target,
+      to: h,
+      data: {
+        x: 250,
+        z: 20,
+        contact: { x: 250, z: 100, conf: 0.8, observedAt: 39 },
+        sentAt: 39,
+        assignedAt: 1,
+        posture: 'defend',
+        order: null,
+        strength: 0.9,
+        stress: 0,
+        transit: 0,
+        status: 'observe'
+      }
+    });
   }
   if (hidden) {
     for (const j of kids) rt.f.x[j] += 400;
@@ -308,6 +330,15 @@ assert.deepEqual(
 );
 const all = fixture({ eyesOnly: true, allHeld: true });
 assert.ok(!Object.values(plan(all).g2).some(m => m.eyes));
+const incomplete = fixture({ eyesOnly: true, allHeld: true, missingFix: true });
+const fallback = mission(incomplete, incomplete.target);
+assert.equal(fallback.course, 'defendObserve');
+assert.equal(fallback.reaction, undefined);
+assert.ok(
+  !Object.values(plan(incomplete).g2).some(m => m.eyes),
+  'missing reaction fix must not bypass the free-only eyes policy'
+);
+assert.ok(!incomplete.sent.some(o => o.data.reactionKind === 'eyes'));
 
 const eyeOrder = eyes.sent.find(o => o.to === eyes.helper && o.data.reactionKind === 'eyes').data,
   rt = eyes.rt;
