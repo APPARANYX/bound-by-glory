@@ -104,7 +104,7 @@ function scenarios() {
   return found;
 }
 
-async function paint(battle, pixels) {
+async function paint(battle, pixels, view) {
   // Run the same painter with local Canvas and Image adapters. Await all six
   // sheets before painting to avoid baking browser loading placeholders.
   const pending = [];
@@ -137,18 +137,18 @@ async function paint(battle, pixels) {
   vm.runInNewContext(read('terrain-art.js'), context, { filename: 'terrain-art.js' });
   await Promise.all(pending);
   if (!context.BraidTerrainArt.furnished || pending.length < 6) throw Error('Missing terrain art');
-  const image = createCanvas(pixels, pixels);
-  const size = battle.size,
-    ppm = pixels / size;
+  const size = battle.size;
+  const { x0, z1, ppm, height } = view || { x0: 0, z1: size, ppm: pixels / size, height: pixels };
+  const image = createCanvas(pixels, height);
   context.BraidTerrainArt.paintRegion(
     image.getContext('2d'),
-    (x, z) => [x * ppm, (size - z) * ppm],
+    (x, z) => [(x - x0) * ppm, (z1 - z) * ppm],
     ppm,
-    { x0: 0, x1: size, z0: 0, z1: size },
+    { x0, x1: view ? x0 + pixels / ppm : size, z0: view ? z1 - height / ppm : 0, z1 },
     battle.covers,
     battle.terrain.roads,
     pixels,
-    pixels,
+    height,
     undefined,
     battle.terrain.scenery
   );
@@ -428,6 +428,7 @@ To check the converted code, run npm test. Set LUA to a LuaJIT executable for na
       });
 }
 module.exports = {
+  paint,
   daylightTile,
   labOptions,
   convert,
