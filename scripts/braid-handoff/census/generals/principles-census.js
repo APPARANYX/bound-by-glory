@@ -1345,11 +1345,12 @@ function g2(trace) {
     if (m.kind === 'defendObserve') return void out.defendObserve++;
     if (m.kind === 'pullBackObserve') {
       out.pullBacks++;
-      // judged at its own decision time (Sol 8072919089): the supporting report at most 15 s old, and the route-out test on the latest
-      // sample at or before the decision, whatever kind of distress the census labelled around it (or none: consolidationHold)
+      // judged at its own decision time (Sol 8072919089): the supporting report at most 15 s old by its source time (when the squad
+      // sent it, not when it was delivered: the G0 age of #1156), and the route-out test on the latest sample at or before the decision,
+      // whatever kind of distress the census labelled around it (or none: consolidationHold)
       var route = routeOutAt(trace, m.side, m.sq, m.t);
-      var why =
-        route == null ? 'unmeasured' : !(m.age != null && m.age <= 15) ? 'stale' : !route ? 'noRoute' : null;
+      var srcFresh = m.srcAge != null && m.srcAge <= 15;
+      var why = route == null ? 'unmeasured' : !srcFresh ? 'stale' : !route ? 'noRoute' : null;
       if (why) out.pullBackIllegal[why]++;
       else out.pullBackLegal++;
       return;
@@ -1357,7 +1358,8 @@ function g2(trace) {
     // defendInPlace: the order before the decision is the latest sample strictly before its timestamp, since the sample on the
     // decision's own tick is recorded after it and already shows the replacement posture. The order that replaces the assault (posture
     // defend, no objective) is the protected mission, not a reassignment: the protection window starts after that assignment epoch
-    // (Sol 8072919089).
+    // (Sol 8072919089). The epoch is the first sample from the decision's own tick on whose order is no longer an assault, so an order
+    // given at the next sample is judged against the replacement, never adopted as the protected order.
     out.inPlace++;
     var k = sampleIndex(trace, m.t, true);
     var before = k >= 0 ? ordersAt(trace.samples[k], m.side)[m.sq] : null;
@@ -1366,7 +1368,10 @@ function g2(trace) {
     else if (!before || before.posture !== 'assault') reason = 'noAssault';
     else {
       var epoch = trace.samples.filter(
-        s => s.t > m.t && s.t <= m.t + 10 + 1e-6 && (ordersAt(s, m.side)[m.sq] || {}).posture !== 'assault'
+        s =>
+          s.t >= m.t - 1e-6 &&
+          s.t <= m.t + 10 + 1e-6 &&
+          (ordersAt(s, m.side)[m.sq] || {}).posture !== 'assault'
       )[0];
       if (!epoch) reason = 'notReplaced';
       else {

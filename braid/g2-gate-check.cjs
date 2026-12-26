@@ -1443,7 +1443,16 @@ function trace(spec) {
     }
   };
 }
-var ev = (t, why, ages) => ({ t: t, side: 0, action: 'distress', why: why, ages: ages || { 'us-s0': 3 } });
+// ages: each squad's report age at the trace by delivery; srcAges: by source time (when it was sent), the age row 15 reads.
+// By default a fixture's report was sent when it was delivered.
+var ev = (t, why, ages, srcAges) => ({
+  t: t,
+  side: 0,
+  action: 'distress',
+  why: why,
+  ages: ages || { 'us-s0': 3 },
+  srcAges: srcAges || ages || { 'us-s0': 3 }
+});
 test('the traced missions are read by name, kind and expiry, and nothing else counts', function () {
   var tr = trace({
     T: 100,
@@ -1580,6 +1589,35 @@ test('row 15 measure (Sol 8072919089): each pull-back is judged at its own decis
       .pullBackIllegal.stale,
     1,
     'a decision that names no report age is not assumed fresh'
+  );
+  // the age runs from the report's source time, when the squad sent it, not from its delivery (#1156; Sonnet 8081550875)
+  var split = (age, srcAge) =>
+    P.g2(
+      calm(steady, {
+        events: [
+          ev(42, 'pullBackObserve us-s0: pinned, to A, until 60 s', { 'us-s0': age }, { 'us-s0': srcAge })
+        ]
+      })
+    );
+  assert.equal(split(3, 15).pullBackLegal, 1, 'delivered 3 s before the decision, sent 15 s before it: fresh');
+  assert.equal(split(3, 16).pullBackIllegal.stale, 1, 'delivered 3 s before, sent 16 s before: stale');
+  assert.equal(split(3, 20).pullBackIllegal.stale, 1, 'delivered 3 s before, sent 20 s before: stale');
+  assert.equal(
+    P.g2(
+      calm(steady, {
+        events: [
+          {
+            t: 42,
+            side: 0,
+            action: 'distress',
+            why: 'pullBackObserve us-s0: pinned, to A, until 60 s',
+            ages: { 'us-s0': 3 }
+          }
+        ]
+      })
+    ).pullBackIllegal.stale,
+    1,
+    'a decision with a delivery age but no source age is not assumed fresh'
   );
   // nothing to measure on: no report of the squad, no contact in it
   assert.equal(P.g2(calm(() => ({}))).pullBackIllegal.unmeasured, 1, 'no report of the squad at that sample');
@@ -1756,6 +1794,41 @@ test('row 18 measure (Sol 8072919089): the defend order is the protected mission
     })
   );
   assert.equal(already.inPlaceIllegal.noAssault, 1, 'already defending before the decision');
+  // the protected order is read from the decision's own tick on (Sonnet 8081550875): replaced on the 50 s tick, an order given at the
+  // 55 s sample is judged against the replacement, never adopted as the protected order
+  var tick = change =>
+    P.g2(
+      trace({
+        T: 200,
+        orders: t =>
+          t < 50
+            ? [['us-s0', 'supporting', 'B', 'assault']]
+            : t < 55 || !change
+              ? [['us-s0', 'holding', null, 'defend']]
+              : [change],
+        events: [ev(50, 'defendInPlace us-s0: pinned, until 60 s')]
+      })
+    );
+  assert.equal(tick(null).inPlaceLegal, 1, 'replaced on the decision tick and held: legal');
+  assert.equal(tick(one('holding', null, 'defend')).inPlaceLegal, 1, 'an identical refresh at the next sample');
+  assert.equal(
+    tick(one('holding', 'B', 'defend')).inPlaceIllegal.reassignedEarly,
+    1,
+    'an objective named at the next sample'
+  );
+  var tickAssault = tick(one('holding', null, 'assault'));
+  assert.equal(tickAssault.inPlaceIllegal.reassignedEarly, 1, 'an assault at the next sample');
+  assert.equal(tickAssault.inPlaceIllegal.notReplaced, 0, 'replaced on the tick, so not "not replaced"');
+  assert.equal(
+    tick(one('supporting', null, 'defend')).inPlaceIllegal.reassignedEarly,
+    1,
+    'another role at the next sample'
+  );
+  assert.equal(
+    tick(one('holding', null, 'advance')).inPlaceIllegal.reassignedEarly,
+    1,
+    'another posture at the next sample'
+  );
 });
 test('rows 8-10 measure: consolidation seconds, still consolidating at the end, and what each exit rests on', function () {
   var run = o => {
