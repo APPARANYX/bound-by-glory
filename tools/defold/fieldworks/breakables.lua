@@ -46,7 +46,15 @@ local function upload(t)
     resource.set_buffer(t.target,t.buf)
     msg.post(t.url,"enable")
 end
-function M.apply(delta)
+local contact = "contact#mesh"
+function M.apply(delta, triangles)
+    if triangles then
+        if #triangles == 0 then msg.post(contact, "disable")
+        else
+            require("fogmesh").fill("contact", go.get(contact,"vertices"), triangles, 2, scale, false)
+            msg.post(contact, "enable")
+        end
+    end
     if not delta then return end
     for _,r in ipairs(delta) do
         local id=r[1]
@@ -85,6 +93,7 @@ end
 function M.reset(frame,ppm)
     scale,owner=ppm,{}
     body,top=layer("remnants"),layer("caps")
-    M.apply(frame.breakables)
+    msg.post(contact,"disable")
+    M.apply(frame.breakables,frame.contact)
 end
 return M
