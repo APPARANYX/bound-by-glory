@@ -1,0 +1,3 @@
+# Plan
+
+Full spec path and owner direction #905 8104416061; predeclared plan/claim 8104884962. Reuse the current force plan/mission map, radio order and sitrep, existing squad observe and local terrain/cover checks. Add only the opt-in `reactionConfidence` dependent on G4b+G4b2. Source-scoped negative route evidence vetoes, conditional ETA must fit the existing protective window, no permission from hidden truth. Preserve earlier gates verbatim; a local refusal is evidence for the same general, not a second movement writer. Compare against #1209, retain failed #1211 as parent and prove new flag off to it.

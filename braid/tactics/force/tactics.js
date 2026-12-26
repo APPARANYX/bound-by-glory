@@ -959,7 +959,9 @@
   var MISSION_ROLE = {
     defendObserve: 'observe',
     pullBackObserve: 'pull back',
-    defendInPlace: 'defend in place'
+    defendInPlace: 'defend in place',
+    reliefObserve: 'relief',
+    reinforceObserve: 'reinforce'
   };
   function g2On(rt) {
     return !!(rt.flags.axisLedger && (rt.flags.defendObserve || rt.flags.pullBackObserve));
@@ -1319,6 +1321,173 @@
         ' m back from its contact'
     };
   }
+  // G4b3: the reported evidence supports a conditional protective intent, not a
+  // claim that a route is open. No target/route query leaves this force view.
+  // Two of three positive witnesses is the preregistered confidence floor.
+  var REACTION_FLOOR = 2 / 3;
+  function reactionFix(rt, r) {
+    return !!(fresh(rt, r, true) && Number.isFinite(r.x) && Number.isFinite(r.z) &&
+      r.transit === 0 && Number.isSafeInteger(r.size) && r.size > 0 &&
+      Number.isFinite(r.strength) && r.strength > 0 && r.strength <= 1 &&
+      contactState(rt, r, true) !== null);
+  }
+  function reactionEta(from, to, radius) {
+    return Math.max(0, dist(from.x, from.z, to.x, to.z) - radius) / 1.6 + 6;
+  }
+  function confidence(fix, geometry, timing) {
+    return (Number(!!fix) + Number(!!geometry) + Number(!!timing)) / 3;
+  }
+  function reactionRow(rt, force, P, j, target, area, deadline, cs, kind) {
+    var inbox = rt.reports[force] || {}, r = inbox[rt.ext[j]], d = inbox[rt.ext[target]],
+      fit = j !== target && j !== P.reserve && P.garrison[j] == null &&
+        !P.effort.includes(j) && !onMission(rt, P, j),
+      fix = fit && reactionFix(rt, r) && reactionFix(rt, d) && contactState(rt, r, true) === false,
+      // Positive geometry is actual reported fixes + a standoff from reported
+      // contacts. It is not a completed foot crossing or absence of enemies.
+      areas = objectiveList(rt).filter(o => dist(area.x,area.z,o.x,o.z) <= o.r),
+      scoped = fix && areas.length === 1 ? coursePassage(rt,areas[0].id,[j]) : null,
+      geometry = fix && scoped?.access !== 'blocked' && scoped?.reason !== 'contradiction' &&
+        cs.every(c => dist(area.x, area.z, c.x, c.z) >= AREA_CLEAR) &&
+        !wayBlocked(r.x, r.z, area.x, area.z, cs, 0, WAY_CLEAR),
+      eta = fix ? reactionEta(r, area, OBS_R) : null,
+      timely = eta != null && rt.t + eta <= deadline,
+      // A deadline estimate is a guard, not a measured arrival. A fix
+      // already inside this rendezvous corroborates timing; distant
+      // helpers remain imperfect 2/3 proposals subject to local refusal.
+      timing = timely && (dist(r.x,r.z,area.x,area.z) <= OBS_R || usablePassage(scoped || {})),
+      c = confidence(fix, geometry, timing);
+    return {
+      j, squad: rt.ext[j], course: kind, target: rt.ext[target], area: {x: area.x, z: area.z},
+      source: fix ? {helper: r.src, distressed: d.src} : null,
+      witnesses: {fix, geometry, timing}, confidence: c, eta, timely, deadline,
+      passage: scoped,
+      legal: !!(fit && fix && geometry && timely && c >= REACTION_FLOOR),
+      reason: !fit ? 'committed/protected' : !fix ? 'missing fresh available fix' :
+        !geometry ? 'reported danger or blocked approach' : !timely ? 'estimated late' : 'conditional local assent'
+    };
+  }
+  function reactionHelpers(rt, force, P, target, area, deadline, cs, kind) {
+    var rows = livingChildren(rt, force).filter(j => j !== target).map(j =>
+      reactionRow(rt, force, P, j, target, area, deadline, cs, kind));
+    var best = rows.filter(r => r.legal).sort((a,b) =>
+      b.confidence - a.confidence || a.eta - b.eta || a.j - b.j)[0];
+    return {rows, best};
+  }
+  // Only the existing distress mission map and ordinary missionOrder are
+  // used. The partner never receives a seize order or a truck request.
+  function assignReactionHelper(rt, force, P, target, row, until, d) {
+    if (!row) return;
+    P.g2[row.j] = {
+      course: row.course, kind: 'confidenceHelper', axis: null, at: rt.t, until,
+      x: row.area.x, z: row.area.z, r: OBS_R, lookX: d.cx, lookZ: d.cz, eyes: null,
+      reaction: {kind: 'helper', partner: rt.ext[target], at: rt.t, confidence: row.confidence, eta: row.eta}
+    };
+    P.g2log[row.j] = rt.t;
+    rt.trace(force, 'reaction', row.course + ' ' + row.squad + ' to ' + rt.ext[target] +
+      ' area; confidence ' + row.confidence + ', conditional ETA ' + row.eta.toFixed(1));
+  }
+  function confidenceCourse(rt, force, P, j, d, cs) {
+    var r = (rt.reports[force] || {})[rt.ext[j]];
+    if (!reactionFix(rt, r)) return null; // existing G2 fallback, never fabricate a fix
+    var alerts = routeContacts(rt, force).concat(cs);
+    var until = rt.t + PROTECT_S, direct = {x: r.x, z: r.z},
+      kind = d.losing || d.kind === 'overrun' || d.kind === 'surrounded' ? 'reliefObserve' : 'reinforceObserve';
+    var help = reactionHelpers(rt, force, P, j, direct, until, alerts, kind);
+    var entries = help.rows.slice(), c, chosen;
+    if (help.best) {
+      chosen = help.best;
+      c = {course:'defendObserve', x:direct.x, z:direct.z, why:'conditional defensive help at reported area'};
+    } else {
+      var safer = saferArea(rt, force, {...d,x:r.x,z:r.z}, alerts, j);
+      var eta = safer.ok ? reactionEta(r, safer, OBS_R) : null;
+      var conf = confidence(true, safer.ok, eta != null && rt.t + eta <= until);
+      entries.push({course:'pullBackObserve', area:safer.ok ? {x:safer.x,z:safer.z}:null,
+        confidence:conf, eta, deadline:until, legal:safer.ok && conf >= REACTION_FLOOR,
+        reason:safer.why, source:r.src});
+      if (safer.ok && conf >= REACTION_FLOOR) {
+        c = {course:'pullBackObserve', x:safer.x, z:safer.z,
+          why:'to '+Math.round(safer.x)+','+Math.round(safer.z)+' (safer area '+safer.why+
+            '); no timely direct help; rearward rendezvous'};
+        var meet = reactionHelpers(rt, force, P, j, safer, until, alerts, kind);
+        entries.push(...meet.rows);
+        chosen = meet.best;
+      } else {
+        c = {course:'defendObserve', x:r.x, z:r.z, why:'no timely help or lawful withdrawal; protective observe'};
+      }
+    }
+    // The protected squad cannot be a helper for a second simultaneous duty.
+    if (chosen) assignReactionHelper(rt, force, P, j, chosen, until, d);
+    c.reaction = {kind:chosen && c.course !== 'pullBackObserve' ? 'awaitHelp' :
+      c.course === 'pullBackObserve' ? 'rendezvous' : 'observe',
+      at:rt.t, partner:chosen ? chosen.squad : null, eta:chosen ? chosen.eta : null, candidates:entries};
+    rt.trace(force, 'reaction', rt.ext[j] + ': ' + c.why +
+      (chosen ? ' with ' + chosen.squad : ' without assigned helper'));
+    return c;
+  }
+  function reactionReport(rt, force, j, m) {
+    var r = (rt.reports[force] || {})[rt.ext[j]], ack = r && r.reaction;
+    if (!m.reaction || !fresh(rt, r, true) || !ack || ack.at !== m.reaction.at ||
+        ack.kind !== m.reaction.kind || ack.partner !== m.reaction.partner ||
+        !Number.isFinite(ack.observedAt) || ack.observedAt < m.at || ack.observedAt > r.src ||
+        rt.t - ack.observedAt > EVIDENCE_HOT ||
+        (m.reaction.statusAt != null && ack.observedAt < m.reaction.statusAt)) return null;
+    return ack;
+  }
+  function reactionRebrief(rt, force, P, j, m) {
+    var ack = reactionReport(rt, force, j, m);
+    if (ack && m.reaction.status !== ack.status) {
+      m.reaction.status = ack.status;
+      m.reaction.statusAt = ack.observedAt;
+      rt.trace(force, 'reaction', rt.ext[j] + ' ' + ack.status + ' for ' + m.reaction.kind);
+    }
+    if (m.reaction.kind === 'helper' && ack && ['refused','late','expired'].includes(ack.status)) {
+      // Keep the protective period, change to local observation rather than
+      // reissuing the failed journey. The original failure remains evidence.
+      var hr=(rt.reports[force]||{})[rt.ext[j]];
+      if (!reactionFix(rt,hr)) return;
+      m.course='defendObserve'; m.x=hr.x; m.z=hr.z;
+      m.reaction = {...m.reaction, kind:'helperStopped', at:rt.t, reason:ack.status};
+      return;
+    }
+    if (m.reaction.kind !== 'awaitHelp' || !m.reaction.partner) return;
+    var h = livingChildren(rt,force).find(k => rt.ext[k] === m.reaction.partner);
+    var hm = h != null ? P.g2[h] : null;
+    var denied = hm && reactionReport(rt,force,h,hm);
+    if (hm && hm.until > rt.t && hm.reaction?.kind === 'helper' && hm.reaction.partner === rt.ext[j] &&
+        (!denied || !['refused','late','expired'].includes(denied.status)) &&
+        (denied || rt.t - m.reaction.at <= EVIDENCE_HOT) &&
+        (denied?.status === 'arrived' || rt.t < m.until)) return;
+    var r = (rt.reports[force] || {})[rt.ext[j]];
+    if (!reactionFix(rt,r)) return;
+    if (hm && hm.reaction?.kind === 'helper' && hm.reaction.partner === rt.ext[j]) {
+      // Cancel this specific conditional journey; the stopped action holds
+      // locally even when HQ has no current fix for the helper.
+      hm.course='defendObserve';
+      hm.reaction={...hm.reaction, kind:'helperStopped', at:rt.t, reason:'partner rebrief'};
+    }
+    if (contactState(rt,r,true) === false) {
+      m.reaction={kind:'observe',at:rt.t,partner:null,reason:'helper unavailable; fresh clear report'};
+      return;
+    }
+    var d = {x:r.x,z:r.z,cx:r.contact.x,cz:r.contact.z};
+    var safer = saferArea(rt,force,d,routeContacts(rt,force),j);
+    if (safer.ok) {
+      m.course = 'pullBackObserve'; m.x=safer.x; m.z=safer.z;
+      m.lookX=d.cx; m.lookZ=d.cz;
+      m.reaction = {kind:'rendezvous', at:rt.t, partner:null, reason:'helper unavailable/refused'};
+      rt.trace(force,'reaction',rt.ext[j]+' helper unavailable/refused; withdraw toward rear rendezvous');
+      // Existing census can observe the changed protective course without
+      // inventing a new distress episode or extending the original expiry.
+      rt.trace(force,'distress','pullBackObserve '+rt.ext[j]+': '+m.kind+', to '+
+        Math.round(m.x)+','+Math.round(m.z)+' (safer area '+safer.why+
+        '), until '+Math.max(0,Math.floor(m.until-rt.t))+' s (ends at '+Math.round(m.until)+' s)');
+    } else {
+      m.reaction = {kind:'observe',at:rt.t,partner:null,reason:'helper unavailable; no safe withdrawal'};
+      rt.trace(force,'reaction',rt.ext[j]+' helper refused, protective observe: '+safer.why);
+    }
+    // The helper remains protected until the original expiry. It is not
+    // repeatedly sent back into the rejected intent.
+  }
   /* Each cycle: missions that expire are released; every squad newly in distress gets its course; two in
      distress on one axis culminate it. */
   function distressUpdate(rt, force, P) {
@@ -1331,6 +1500,7 @@
         delete P.g2[k0];
         continue;
       }
+      if (rt.flags.reactionConfidence && m0.reaction) reactionRebrief(rt, force, P, j0, m0);
       if (m0.eyes && !m0.eyesAt) {
         var r0 = (rt.reports[force] || {})[rt.ext[j0]],
           t0 = rt.objectives.get(m0.eyes);
@@ -1362,7 +1532,8 @@
       if (onMission(rt, P, j) || (j === P.reserve && !P.reserveOut)) continue;
       var d = distressOf(rt, force, j, cs) || consolidationHold(rt, force, P, j);
       if (!d) continue;
-      var c = distressCourse(rt, force, P, j, d, cs);
+      var c = (rt.flags.reactionConfidence && confidenceCourse(rt, force, P, j, d, cs)) ||
+        distressCourse(rt, force, P, j, d, cs);
       rt.trace(force, 'distress', rt.ext[j] + ' ' + d.kind + ': ' + d.why);
       if (!c) continue;
       P.g2[j] = {
@@ -1378,6 +1549,7 @@
         lookZ: c.lookZ != null ? c.lookZ : d.cz,
         eyes: c.eyes || null
       };
+      if (c.reaction) P.g2[j].reaction = c.reaction;
       P.g2log[j] = rt.t;
       if (c.eyes) (P.eyesGiven || (P.eyesGiven = Object.create(null)))[c.eyes] = P.consolidatedAt;
       if (d.axis) onAxis[d.axis] = (onAxis[d.axis] || 0) + 1;
@@ -1465,7 +1637,7 @@
   function missionOrder(rt, force, P, j) {
     var m = P.g2[j],
       d = orderDir({ dx: m.lookX - m.x, dz: m.lookZ - m.z });
-    sendOrder(rt, force, j, {
+    var order = {
       objectiveId: null,
       x: m.x,
       z: m.z,
@@ -1484,7 +1656,13 @@
       fromZ: m.z,
       rallyX: rt.f.safeX[force],
       rallyZ: rt.f.safeZ[force]
-    });
+    };
+    if (rt.flags.reactionConfidence && m.reaction) {
+      order.reactionAt = m.reaction.at;
+      order.reactionKind = m.reaction.kind;
+      order.reactionPartner = m.reaction.partner;
+    }
+    sendOrder(rt, force, j, order);
     P.sent[j] = null;
   }
   /* A consolidation ends (a new plan has none): the fresh report, no older than EVIDENCE_HOT s and sent
@@ -1828,7 +2006,20 @@
         )
           veto = 'foot time/exposure/access unproven';
       }
+      var reactionEvidence = rt.flags.reactionConfidence ? {
+        fix: men.denominator != null && (initial || men.share >= EFFORT_SHARE),
+        geometry: stay || (!!route && usablePassage(route) && opp != null),
+        timely: stay || (!!route && usablePassage(route))
+      } : null;
+      // Prior initial/stay orders are not new inferred attacks. For a new
+      // one the pre-existing vetoes still apply; no uncertain route becomes
+      // passable because of a confidence score.
+      if (reactionEvidence && !veto && !initial && !stay &&
+          confidence(reactionEvidence.fix,reactionEvidence.geometry,reactionEvidence.timely) < REACTION_FLOOR)
+        veto = 'below confidence floor';
       rows.push({
+        ...(reactionEvidence ? {confidence:confidence(reactionEvidence.fix,reactionEvidence.geometry,reactionEvidence.timely),
+          witnesses:reactionEvidence} : {}),
         course: initial ? 'initial' : stay ? 'stay' : old.consolidate === dest ? 'reopen' : 'shift',
         plan: entry.id,
         axis: dest,
@@ -1903,7 +2094,8 @@
         }
       }
     }
-    rows.push({ course: 'consolidate', axis: prior || null, legal: true });
+    rows.push({ course: 'consolidate', axis: prior || null, legal: true,
+      ...(rt.flags.reactionConfidence ? {protective:true} : {}) });
     return {
       best: selected,
       members: proposals.get(selected),
@@ -2310,7 +2502,11 @@
           power: row?.power ?? null,
           passage: route,
           allowed,
-          selected
+          selected,
+          ...(rt.flags.reactionConfidence ? {
+            confidence:confidence(!!row && !row.excluded && fresh(rt,report,true),
+              alreadyThere || usablePassage(route), alreadyThere || usablePassage(route))
+          } : {})
         });
         if (selected) P.effort.push(j);
       }
@@ -2326,7 +2522,8 @@
           // An objective-centre crossing cannot prove arrival at a squad's
           // actual reported observation area. Preserve G2's protection until
           // such endpoint evidence and G2c's helper contract are available.
-          relief: { legal: false, reason: 'no delivered rendezvous access/ETA contract' }
+          relief: m.reaction ? {legal:!!m.reaction.partner && m.reaction.kind !== 'helperStopped', conditional:true, ...m.reaction} :
+            { legal: false, reason: 'no delivered rendezvous access/ETA contract' }
         }))
       };
       return;
@@ -2571,7 +2768,8 @@
         axis: m.axis,
         selected: m.course,
         until: m.until,
-        relief: { legal: false, reason: 'no delivered rendezvous access/ETA contract' }
+        relief: m.reaction ? {legal:!!m.reaction.partner && m.reaction.kind !== 'helperStopped', conditional:true, ...m.reaction} :
+          { legal: false, reason: 'no delivered rendezvous access/ETA contract' }
       }));
     }
     // Garrisons on objectives no longer believed ours are free again.

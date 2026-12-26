@@ -825,12 +825,46 @@
         // A bound (or a spell of holding) from before this spell of the action, or a bound forward, is not this one's.
         if (f.actionStart[c.i] > f.boundStart[c.i] && I.boundTeam[c.i] !== -1) I.boundTeam[c.i] = -1;
         var guarded = rt.flags.routeCover && o.mission === 'pullBackObserve';
+        var reactive = rt.flags.reactionConfidence && o.reactionAt != null;
+        function reactionStatus(status) {
+          if (!reactive) return;
+          (rt.reactionStatus || (rt.reactionStatus=[]))[c.i] = {
+            at:o.reactionAt, kind:o.reactionKind, partner:o.reactionPartner,
+            status:status, observedAt:c.t
+          };
+        }
+        if (reactive) {
+          // A deadline is a local mission constraint, not a movement order.
+          // A helper in danger or unable to make the quiet approach holds.
+          var previous=rt.reactionStatus?.[c.i];
+          var refused=previous && previous.at===o.reactionAt && previous.kind===o.reactionKind &&
+            previous.partner===o.reactionPartner && ['refused','late','expired'].includes(previous.status);
+          var helper=o.reactionKind==='helper', stopped=o.reactionKind==='helperStopped';
+          var status=null;
+          if (!Number.isFinite(o.expiresAt) || c.t >= o.expiresAt) status='expired';
+          else if (helper && refused) status=previous.status;
+          else if (stopped) status='refused';
+          else if (helper && (c.threat || c.contact || c.danger || c.underFire ||
+              !kids.length || !rt.adapter?.boundMember ||
+              kids.some(j=>!rt.adapter.boundMember(rt.ext[j],f.x[j],f.z[j])))) status='refused';
+          else if (helper && !inArea && Math.max(0,dist(c.x,c.z,o.x,o.z)-r)/1.6+6 >
+              o.expiresAt-c.t) status='late';
+          else if (helper && !inArea && (!rt.adapter?.wayBlocked ||
+              kids.some(j=>rt.adapter.wayBlocked(rt.ext[j],o.x,o.z)))) status='refused';
+          if (status) {
+            reactionStatus(status);
+            for (var n=0;n<kids.length;n++) holdHere(kids[n]);
+            return;
+          }
+          reactionStatus(inArea ? 'arrived' : 'accepted');
+        }
         // -5 and -6 remember the team to retry. A refusal must not swap roles,
         // even when team 1 was moving. Reuse the bound clock and reset path.
         function refuse(team, reason) {
           var retry = -5 - team;
           if (I.boundTeam[c.i] !== retry) rt.trace(c.i, 'observe', 'abort-to-observe: ' + reason);
           I.boundTeam[c.i] = retry;
+          if (reactive) reactionStatus('refused');
           f.boundStart[c.i] = c.t;
           for (var h = 0; h < kids.length; h++) holdHere(kids[h]);
         }

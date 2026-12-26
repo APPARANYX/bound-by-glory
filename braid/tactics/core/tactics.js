@@ -161,6 +161,8 @@
       rt._taskAt = [];
     }
     var key = [data.objectiveId, data.posture, round(data.x), round(data.z)].join('|');
+    if (rt.flags.reactionConfidence && data.reactionAt != null)
+      key += '|reaction|' + data.reactionAt + '|' + data.reactionKind + '|' + data.reactionPartner;
     if (rt._orderKeys[to] !== key || rt.t - (rt._orderAt[to] || -1e9) > 5) {
       data.issuedAt = rt.t;
       rt.send(from, to, 'directive', data, 'radio');

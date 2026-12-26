@@ -769,6 +769,19 @@
         report.transit = transitShare(rt, c.i);
         report.size = rt.children[c.i] ? rt.children[c.i].length : 0;
       }
+      if (rt.flags.reactionConfidence && c.order?.reactionAt != null) {
+        var reaction = rt.reactionStatus?.[c.i];
+        // A squad may choose another action for self-preservation. Report
+        // the refusal through the same scoped sitrep, not a new command.
+        if (c.order.reactionKind === 'helper' && rt.actionName[c.i] !== 'observe') {
+          reaction = {at:c.order.reactionAt, kind:c.order.reactionKind, partner:c.order.reactionPartner,
+            status:'refused', observedAt:c.t};
+          (rt.reactionStatus || (rt.reactionStatus=[]))[c.i]=reaction;
+        }
+        if (reaction && reaction.at === c.order.reactionAt && reaction.kind === c.order.reactionKind &&
+            reaction.partner === c.order.reactionPartner)
+          report.reaction = reaction;
+      }
       if (report.contact && rt.flags.evidenceAge) report.contact.observedAt = c.threat.seen;
       if (rt.flags.terrainIntel && rt.pendingGround && rt.pendingGround[c.i]) {
         report.ground = rt.pendingGround[c.i];

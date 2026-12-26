@@ -1182,6 +1182,12 @@
       if (d.posture !== undefined) kept.posture = d.posture;
       if (d.transit !== undefined) kept.transit = d.transit;
       if (d.size !== undefined) kept.size = d.size;
+      if (this.flags.reactionConfidence && I.kind[m.from] === KIND.SQUAD && I.parent[m.from] === to &&
+          d.reaction && Number.isFinite(d.reaction.at) && Number.isFinite(d.reaction.observedAt) &&
+          Number.isFinite(d.sentAt) && d.reaction.at <= d.reaction.observedAt &&
+          d.reaction.observedAt <= d.sentAt && d.sentAt <= this.t &&
+          ['accepted','arrived','refused','late','expired'].includes(d.reaction.status))
+        kept.reaction = copy(d.reaction);
       // Keep received geography across routine replacements of the squad fix.
       // Stamp delivery here, never at the sender. A new sitrep cannot renew a trip.
       if (
@@ -1962,6 +1968,7 @@
     this.objectives.forEach(function (o) {
       o.garrison = -1;
     });
+    delete this.reactionStatus;
     delete this.footFix;
     delete this.pendingGround;
     delete this.reports.ground;
