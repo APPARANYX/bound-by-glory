@@ -240,4 +240,13 @@ for (const retained of [false, true]) {
   } else assert.ok(count > 0);
   console.log(retained ? 'mesh' : 'control', 'ground detail asks', count);
 }
+for (const enabled of ['0', '1']) {
+  const g = game({ worldMesh: '1', breakableMesh: enabled });
+  g.run('G.reset(500,2.048,{upload=function() end})', 'mesh');
+  for (let i = 0; i < 32; i++) g.update(100, 100, 70, 16);
+  assert.equal(g.shown().includes(0.045), enabled === '0');
+  assert.ok(g.shown().includes(0.05));
+  g.update(0, 0, 500, 1);
+  assert.ok(g.shown().includes(0.045));
+}
 console.log('ground-tiles-test passed');
