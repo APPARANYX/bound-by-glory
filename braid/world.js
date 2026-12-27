@@ -1980,6 +1980,7 @@
           ? Trucks.create({
               option: opts.trucks,
               gain: opts.truckGain !== false,
+              route: opts.truckRoute !== false,
               seed: seed,
               size: size,
               dt: dt,

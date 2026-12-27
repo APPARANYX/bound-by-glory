@@ -294,10 +294,16 @@ function ticks(b, n) {
       }
     return { worst, stuck: b.trucks.stats.stuck };
   };
-  const on = stuckFor({});
+  // (The old routing, which leaves it rocking there: the rule is tried on its own.)
+  const on = stuckFor({ truckRoute: false });
   assert.ok(on.worst <= Trucks.MISSION.GIVE_S + 1, 'full and making no ground for ' + on.worst + ' s');
-  assert.ok(on.stuck >= 1);
-  assert.ok(stuckFor({ truckGain: false }).worst > 60, '?truckGain=0: as it was');
+  assert.ok(on.stuck >= 1, 'gave up there: ' + on.stuck);
+  assert.ok(stuckFor({ truckRoute: false, truckGain: false }).worst > 60, '?truckGain=0: as it was');
+  /* Routing (?truckRoute=0 off): its way keeps its width clear, a caught corner is worked round (backing on the lock
+     that sets it up best for its way) and kept off next time; the same truck gets on its way. */
+  const routed = stuckFor({});
+  assert.equal(routed.stuck, 0, 'routed, it gave up ' + routed.stuck + ' times');
+  assert.ok(routed.worst < 25, 'routed, no ground for ' + routed.worst + ' s');
 }
 
 console.log('trucks-check: ok');

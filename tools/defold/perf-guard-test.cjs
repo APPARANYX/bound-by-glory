@@ -100,6 +100,7 @@ const DEFAULT_ON = [
   'tossLive',
   'touchGuard',
   'truckGain',
+  'truckRoute',
   'truckTargets',
   'viewMenu',
   'waterMove',

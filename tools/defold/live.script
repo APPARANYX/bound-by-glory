@@ -308,6 +308,8 @@ local function reset(self, options)
     if not s.flag("tankTrucks", true) then opts.tankTrucks = false end
     -- ?truckGain=0: a truck rocking against a corner keeps its men aboard (only standing still counts as stuck).
     if not s.flag("truckGain", true) then opts.truckGain = false end
+    -- ?truckRoute=0: trucks route and work tight corners as before (ways checked cell by cell, one way of backing).
+    if not s.flag("truckRoute", true) then opts.truckRoute = false end
     -- ?satchel=0: the infantry carry no satchel charges against them.
     if not s.flag("satchel", true) then opts.satchel = false end
     -- ?charges=0: satchel charges are only thrown, never set down, and nobody blows a hedgerow for a tank.
