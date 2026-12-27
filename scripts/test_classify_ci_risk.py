@@ -76,9 +76,12 @@ class RiskClassificationTests(unittest.TestCase):
 WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
 # Pull-request workflows that deliberately keep their own gating: the CI gate itself
 # (routes through its own changes job), the merged-branch cleanup, the #683-only audio
-# runs (job-level PR-number guard) and the cheap PHP contract check for the wargame site.
+# runs (job-level PR-number guard), the cheap PHP contract check for the wargame site,
+# and the on-demand preview upload (explicit preview-needed label, not automatic QA;
+# risk routing must not veto a preview someone deliberately requested).
 UNROUTED = {"ci.yml", "branch-housekeeping.yml", "audio-limits-experiment-683.yml",
-            "full-mix-audio-683.yml", "mobile-mini-audio-683.yml", "ideation-site-check.yml"}
+            "full-mix-audio-683.yml", "mobile-mini-audio-683.yml", "ideation-site-check.yml",
+            "preview-on-demand.yml"}
 COND = "needs.route.outputs.battle_checks == 'true'"
 
 

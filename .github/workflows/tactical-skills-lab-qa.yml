@@ -4,7 +4,7 @@ name: ⭐ Native Tactical Skills Lab QA
 on:
   pull_request:
   workflow_dispatch:
-# Keep only the newest draft-commit preflight and preview build.
+# Keep only the newest draft-commit preflight.
 concurrency:
   group: native-lab-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
@@ -72,12 +72,7 @@ jobs:
             reports/covered-meeting/
           if-no-files-found: warn
           retention-days: 7
-  preview:
-    # On ready-for-review observation QA owns the single hosted upload.
-    needs: route
-    if: needs.route.outputs.battle_checks == 'true' && github.event.action != 'ready_for_review'
-    uses: ./.github/workflows/deploy-50webs-preview.yml
-    with:
-      ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      preview_slug: ${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}
-    secrets: inherit
+  # No preview upload here: this job used to publish preview/pr-<number> on every
+  # PR head, and those folders were never cleaned up (the server reached ~50 GB).
+  # Hosted previews are on demand now: add the preview-needed label to the PR, or
+  # dispatch preview-on-demand.yml / deploy-50webs-preview.yml (see that workflow).
