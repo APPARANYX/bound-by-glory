@@ -1,0 +1,20 @@
+# Tasks: BRAID Air Support
+All tasks planned; no implementation or validation claimed. Owner Astra unless indicated.
+
+## A1
+- [ ] T001 [US1] [US2] Produce six aircraft sprites and detailed blast sequence plus three-layer actual-model parachute animations/manifest. Owner: Astra. FR-001 FR-003 FR-005
+- [ ] T002 [EV] [US1] [US2] Validate pivots, frame bounds, alpha channels, stage order and Defold payload/art preview. Owner: Astra/Kit. Depends: T001.
+## A2
+- [ ] T003 [US1] Implement opt-in world request lifecycle/budget, world damage owner and snapshots; no general seam yet. FR-002 FR-004 FR-012 FR-013. Depends: T002.
+- [ ] T004 [EV] [US1] Deterministic both-side, invalid/reset, exactly-once, off equivalence checks; Kit Defold/Lab preview. Depends: T003.
+## A3
+- [ ] T005 [US2] Single reinforcement reservation/landing path; sprite animation/layers, ground activation and normal squad autonomy. FR-005 FR-006 FR-007. Depends: T004.
+- [ ] T006 [EV] [US2] Check blocked/aborted drops, budget/receipt/epoch and no air-ground capture/fire; Kit physical check. Depends: T005.
+## A4
+- [ ] T007 [US3] Independent strafing option and existing combat event resolver; no duplicate writer. FR-008 FR-009. Depends: T004.
+- [ ] T008 [EV] [US3] Validate finite requests, both factions, disabling, impacts and presentation; Kit physical check. Depends: T007.
+## A5
+- [ ] T009 [US4] Coordinate force seam with #1238; implement optional report-only support request, one ledger, accepted/rejected acknowledgement. FR-010 FR-011 FR-012 FR-013. Depends: T006 T008.
+- [ ] T010 [EV] [US4] Negative controls for hidden truth, stale reports, replan, double spend, flag-off equivalence; Kit natural battle. Depends: T009.
+## A6
+- [ ] T011 [EV] [US1] [US2] [US3] [US4] Exact-head CI and Kit paired performance, payload/visual review, all acceptance evidence and convergence. Owner: Kit/Astra. Depends: T010. No frozen seeds or default activation.
