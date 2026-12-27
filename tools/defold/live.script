@@ -5,7 +5,7 @@ local s = require "state"
 local actors = require "actors"
 local tanks = require "tanks"
 local range = require "tank_range"
-local tank_sound = require "tank_sound"
+local vehicle_sound = require "vehicle_sound"
 local armor = require "tank_battle"
 local nests = require "nests"
 local trucks = require "trucks"
@@ -54,8 +54,8 @@ local FX_WOODS
 local FX_LITTER
 -- ?fxFade=0 (braid.fxFade=0): footprints rebuilt every tick to fade them, not faded by fx/breeze.vp.
 local FX_FADE
--- ?grenadeArt=0 (braid.grenadeArt=0): grenades burst in lab.js's flat rings, as before. On, in the destruction
--- kit's frames (fx.js explosion). Only the picture: the shock, scorch, sound and wounds are the same.
+-- ?grenadeArt=0 (braid.grenadeArt=0): use simple markers and flat bursts. On, draw the faction's
+-- hand grenade and the destruction kit's frag burst. The shock, scorch, sound and wounds are the same.
 local GRENADE_ART
 -- The battle's tanks (?armor): ?shellTracers=0: their shells fly unseen; ?shellWarp=0: no shock ring where one bursts;
 -- ?tankShake=0: the played man's view does not tremble as one drives near.
@@ -256,6 +256,7 @@ end
 -- The tank range (tank_range.lua): "off" unless ?tanks= or the battle menu's RANGE turns it on; the map view goes to
 -- it, and stays on one tank if one is picked. Off, no tank picture is loaded and nothing of it runs.
 local function set_tanks(self, view)
+    vehicle_sound.reset()
     s.tanks_view = view
     local spot = self.range_spot
     if view == "off" or not spot then
@@ -267,8 +268,6 @@ local function set_tanks(self, view)
                 self.fitted, s.zoom, s.cx, s.cy = true, map_zoom(), 512, 512
             end
         end
-        if s.tanks_heard then snd.tanks({}, {}) end
-        s.tanks_heard = false
         return
     end
     if not range.on then range.start(tanks.names(), spot, s.frame.time) end
@@ -283,6 +282,7 @@ local started
 -- A new battle (the Lab's Restart, or its scenario and seed): options over the exported ones (scenario,
 -- seed and the scenario's forces, as lab.js SCENARIOS gives them).
 local function reset(self, options)
+    vehicle_sound.reset() -- a worker can take several frames to start the new battle
     options = options or s.options or {}
     s.options = options
     local js = assert(sys.load_resource("/data/battle.js"))
@@ -301,6 +301,7 @@ local function reset(self, options)
     -- Troop trucks (?trucks=0 to 4 a side, or the battle menu's TRUCKS; 2 a side unless asked otherwise): they fetch
     -- squads with far to go, put them down 50 m short of their ground, stop when shot at; braid/trucks.js.
     opts.trucks = s.trucks > 0 and s.trucks or nil
+    opts.aiSpread = s.flag("aiSpread", true)
     -- ?truckTargets=0: men fire at a truck only through its riders (no mark when they have nobody to aim at).
     if not s.flag("truckTargets", true) then opts.truckTargets = false end
     -- ?tankTrucks=0: tanks do not pick trucks as targets.
@@ -1178,34 +1179,21 @@ local function draw(self, alpha)
     actors.draw(s.frame.views, alpha)
     perf.add("men", t0)
     nests.draw(armor.on and not range.on and armor.nests(alpha) or nil)
-    if trucks.on or next(trucks.shown_ids()) then
+    if states or trucks.on or next(trucks.shown_ids()) then
         t0 = perf.now()
-        trucks.draw(trucks.on and not range.on and trucks.states(alpha) or {}, now)
-        perf.add("tanks", t0)
-    end
-    if states then
-        t0 = perf.now()
-        tanks.draw(states, now, bursts)
-        -- Heard from where the battle is (tick): him in the player view, else the screen's centre.
-        local L = s.listener
-        if s.sound_on and L then
-            if not s.tanks_heard then
-                snd.want(tank_sound.clips())
-                tank_sound.reset()
-                s.tanks_heard = true
-            end
+        local truck_states = trucks.on and not range.on and trucks.states(alpha) or nil
+        if truck_states or next(trucks.shown_ids()) then trucks.draw(truck_states or {}, now) end
+        if states then tanks.draw(states, now, bursts) end
+        -- The player when in first person, otherwise the centre of the view.
+        local L, ear = s.listener
+        if s.sound_on and L and not (s.paused or s.menu or s.frame.ended) then
             local him = px and EARS_ON_HIM
-            local plays, loops = tank_sound.step(heard, now, function(id) return (tanks.crew(id) or {}).phase or "closed" end, tanks.spec,
-                {x = him and px or L.x, z = him and pz or L.z, alt = him and 1.7 or L.alt, rot = s.camrot}, booms)
-            -- (Paused, or in the menu, the battle's clock stands: silence.)
-            local still = s.paused or s.menu or s.frame.ended
-            if plays then snd.tanks(plays, still and {} or loops) elseif still and not s.tanks_still then snd.tanks({}, {}) end
-            s.tanks_still = still
-        elseif s.tanks_heard then
-            snd.tanks({}, {})
-            s.tanks_heard = false
+            ear = {x = him and px or L.x, z = him and pz or L.z, alt = him and 1.7 or L.alt, rot = s.camrot}
         end
+        vehicle_sound.update(heard, truck_states, now, ear, booms)
         perf.add("tanks", t0)
+    else
+        vehicle_sound.reset()
     end
     go.set_scale(vmath.vector3(s.zoom, s.zoom, 1))
     go.set_rotation(vmath.quat_rotation_z(s.camrot))

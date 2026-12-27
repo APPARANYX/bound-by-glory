@@ -53,6 +53,9 @@ function frame(lens, t, view = viewer, aim = false, scene = battle, w = 400, h =
   return capture(g);
 }
 // Exercise the actual selector and draw gate without the rest of the Lab DOM.
+const lensStart = lab.indexOf('var lensMode =');
+const lensEnd = lab.indexOf('function unbobbed(', lensStart);
+assert.ok(lensStart >= 0 && lensEnd > lensStart, 'Lab camera controls');
 function modes(search) {
   const control = {};
   let calls = 0;
@@ -67,7 +70,7 @@ function modes(search) {
     state,
     ctx: null
   });
-  vm.runInContext(lab.slice(lab.indexOf('var lensMode ='), lab.indexOf('var combatArt =')), scope);
+  vm.runInContext(lab.slice(lensStart, lensEnd), scope);
   const gate = lab.slice(lab.indexOf('if (lens && lensMode'), lab.indexOf('if (HIT_FEEL) drawFeel()'));
   return {
     control,

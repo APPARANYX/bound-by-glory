@@ -42,6 +42,22 @@ wheels in 4 roll frames, three seated takes of every class per side: rifleman, s
 front ones steering), body, riders (each as his own class, battle.js sends each seat's role) and the wreck (destruction pictures from the tank pack). A man aboard is drawn
 only as a rider.
 
+Before scaling, `truck-weather.cjs` applies paint wear, mud and wood grain to the truck bodies and wheels.
+The treatment uses the overhead paint template. Check the mask coordinates when replacing the truck model.
+Two dust sprites share an unused patch of the truck sheet. They follow forward wheel travel on dry roads and
+disappear in rain, storms, snow or winter. At destruction, the bonnet catches first, followed by the cargo bed.
+The flames and smoke die down over the final six seconds of the 25-second burn.
+
+## Sound
+
+`vehicle_sound.lua` submits one mix for all visible trucks and armor. A truck can be the only vehicle.
+`truck_sound.lua` blends the US or German idle and load loops using wheel travel between samples.
+Acceleration raises the engine note. Stopping silences the tire noise and brings the engine back to idle.
+Wrecking a truck cuts the engine, plays a single impact and starts the fire loop. Returning to an already
+burning wreck only brings back the fire. The range, pause and restart clear the mix.
+
+Run `node trucks-test.cjs` and `node vehicle-sound-test.cjs` here for the drawing and mixer checks.
+
 ## Limits
 
 - The driver is not a man: he is never hit, the truck is.

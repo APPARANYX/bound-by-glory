@@ -15,7 +15,7 @@
 
 /* The fx atlas (live.cjs fxAtlas): the combat decals (1024 square) at the top, the damage fragments (720
    square) under them, the same fragments regraded for winter beside those, climate.js's two hazes (320 x 160:
-   its mist's, its other weathers') and a white block for flat colour. The game loads it bottom-up
+   its mist's, its other weathers'), grenades, debris and a white sample for flat colour. The game loads it bottom-up
    (flip_vertically), so v counts up from the image's last row. */
 const FX_ATLAS = {
   w: 1024 + 720,
@@ -23,9 +23,10 @@ const FX_ATLAS = {
   decals: [0, 0],
   damage: [0, 1024],
   winter: [720, 1024],
+  grenades: [1064, 352],
   haze: { mist: [1024, 0], other: [1024, 160] }
 };
-FX_ATLAS.white = [1024 + 360, 512]; // the white block: x 1024-1743, y 320-1023 and x 1344 on above
+FX_ATLAS.white = [1024 + 360, 512]; // between the grenade columns (live.cjs)
 
 function fxColor(css) {
   if (typeof css !== 'string') return [0, 0, 0, 1];
@@ -585,6 +586,15 @@ function createRecorder(fine, pack) {
         b = [T(dx + dw, dy), [U(sx + sw), V(sy)]],
         d = [T(dx + dw, dy + dh), [U(sx + sw), V(sy + sh)]],
         e = [T(dx, dy + dh), [U(sx), V(sy + sh)]];
+      if (pack && o === FX_ATLAS.grenades) {
+        // One rectangle and opacity per stamp. Keep all four positions in centimetres:
+        // reconstructing a rotated corner from the other three would compound rounding.
+        const quad = [8, r3(a[1][0]), r3(a[1][1]), r3(d[1][0]), r3(d[1][1]), r3(st.alpha)];
+        for (const [p] of [a, b, d, e])
+          quad.push(Math.round((p[0] / S) * 100), Math.round((-p[1] / S) * 100));
+        list.push(quad);
+        return;
+      }
       for (const [p, uv] of [a, b, d, a, d, e]) vert(list, p, [r3(uv[0]), r3(uv[1])], c);
     }
   };
@@ -756,6 +766,7 @@ function createFx(b, look, climate) {
     'cloth_us',
     'cloth_ge'
   ];
+  const handArt = new (fxImage(FX_ATLAS.grenades, 640))();
   const fragArt = new (fxImage([1024, 720], 576))();
   const fragments = new (fxImage(winter ? FX_ATLAS.winter : FX_ATLAS.damage, 720))();
   const NEAR_MISS = 3,
@@ -1253,42 +1264,8 @@ function createFx(b, look, climate) {
     for (const gr of b.grenades) {
       if (gr.kind === 'satchel') continue; // drawSatchels
       if (fps && gr.from !== fps.id && !fpsSees(gr.x, gr.z, 'prone') && !fpsNoticed(gr)) continue;
-      const gp = xy(gr.x, gr.z),
-        gh = gr.h || 0,
-        isSmoke = gr.kind === 'smoke';
-      if (gr.landed && !isSmoke) {
-        const left = Math.max(0, gr.fuse - gr.t),
-          pulse = 0.5 + 0.5 * Math.sin(gr.t * (8 + (4.5 - left) * 4));
-        g.strokeStyle = 'rgba(235,70,40,' + (0.35 + pulse * 0.5).toFixed(2) + ')';
-        g.lineWidth = 1.5;
-        g.beginPath();
-        g.arc(gp[0], gp[1], Math.max(5, (3 + left * 1.6) * scale * 0.5), 0, Math.PI * 2);
-        g.stroke();
-      }
-      const lift = gh * scale * 0.55,
-        grr = Math.max(2.2, 0.35 * scale) * (1 + gh * 0.04);
-      g.fillStyle = 'rgba(0,0,0,' + Math.max(0.12, 0.38 - gh * 0.03).toFixed(2) + ')';
-      g.beginPath();
-      g.ellipse(gp[0] + gh * 0.4 * scale * 0.3, gp[1], grr * 1.1, grr * 0.7, 0, 0, Math.PI * 2);
-      g.fill();
-      if (isSmoke) {
-        g.fillStyle = '#9aa096';
-        g.fillRect(gp[0] - grr * 0.7, gp[1] - lift - grr, grr * 1.4, grr * 2);
-        g.fillStyle = '#e4e6de';
-        g.fillRect(gp[0] - grr * 0.7, gp[1] - lift - grr * 0.2, grr * 1.4, grr * 0.4);
-        if (gr.landed) {
-          const hiss = (gr.t * 7) % 1;
-          g.fillStyle = 'rgba(230,232,224,' + (0.5 * (1 - hiss)).toFixed(2) + ')';
-          g.beginPath();
-          g.arc(gp[0] + hiss * grr * 3, gp[1] - hiss * grr * 4, grr * (1 + hiss * 2), 0, Math.PI * 2);
-          g.fill();
-        }
-      } else {
-        g.fillStyle = '#332f26';
-        g.beginPath();
-        g.arc(gp[0], gp[1] - lift, grr, 0, Math.PI * 2);
-        g.fill();
-      }
+      const gp = xy(gr.x, gr.z);
+      globalThis.BraidGrenadeArt.draw(g, cam.grenadeArt ? handArt : null, gr, gp[0], gp[1], scale);
     }
   }
   /* The satchel charges (world.js), over men and tanks, as one may lie on a tank's deck: the bag tumbling through

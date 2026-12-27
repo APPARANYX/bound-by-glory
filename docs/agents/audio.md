@@ -114,8 +114,17 @@ grenade audio: `pin` (US Mk 2 pin pulled), `igniter` (German M24 cap unscrewed a
 flying off on release), all foley at -26 dBFS, and `explosion` (-14 dBFS, one for both kinds). `battle/modules/24a-grenade-audio.js`
 plays them (`?grenadeAudio=0` off; see its harness row): arming when the throw is committed, the spoon at release, the
 burst where it lands; foley carries 30 m, the burst 800 m.
-The group `vehicles` (25 clips, `Assets/audio/vehicles/`, 2026-12-23, first takes) is the BRAID Defold game's tanks' (the range, and `?armor=1`): played by `tools/defold/tank_sound.lua`, never by
-the web battle. `braid-defold-web.yml` copies them from the pinned private audio beside the game's page (`tank-audio/`).
+The group `vehicles` (`Assets/audio/vehicles/`) supplies BRAID's Defold trucks in battle and tanks in the range and in battle (`?armor=1`).
+`tools/defold/tank_sound.lua` requests 23 of the 26 tank clips. The three legacy tread squeals stay in the catalog.
+The six 8-second loops (US and German idle and drive, shared track roll and fire) use OpenAI Sound masters at −22 LUFS.
+The mean absolute speed of both tracks sets the roll rate. Steering adds load and link noise without a separate
+turn sample. The tracks stop with the belts and the engine settles back to idle. A wreck silences both. A burning wreck has a soft
+crackle out to 70 m that fades with the flames. Cold wrecks stay silent after impact.
+`braid-defold-web.yml` copies the pinned private audio beside the game's page (`tank-audio/`).
+`vehicle_sound.lua` combines the tank and truck events before submitting a single set of audible loops.
+`truck_sound.lua` uses six eight-second loops at −22 LUFS (US and German idle and drive, rolling tires, wreck fire)
+and a four-second explosion at −14 dBFS over its loudest 100 ms. All seven were made with OpenAI Sound.
+The truck clips also work with `?trucks=2&armor=0`. See `tools/defold/TRUCKS.md` for playback and tests.
 The groups `steps` (24 footsteps: dirt, mud, water, wood, metal, sand and snow, walk and run; `Assets/audio/footsteps/<ground>/`) and
 `foley` (12: stance changes, going prone, crawling, gear rattle, buckles; `Assets/audio/foley/`), 2026-12-23, first takes, are soldier
 foley played by `braid/audio.js` (the BRAID Lab and its Defold game; `?foley=0` off): the ground under each man (`groundAt`), a step per

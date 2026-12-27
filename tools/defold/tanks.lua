@@ -344,7 +344,9 @@ function M.draw(list, now, hits)
     for _, q in ipairs(parts) do
         local a = pooled[q.part] or sprite_go(factory_url)
         pooled[q.part], used[q.part] = a, true
-        place(a, atlas_of("destruction"), q, q.x * s.ppm - 512, q.y * s.ppm - 512, q.layer < 1 and Z_HOLE or Z_BURST)
+        -- Preserve the order of a shell burst and its incoming exposure in the shared pool.
+        local z = q.layer < 1 and Z_HOLE or Z_BURST + (q.layer - 9.6) * .001
+        place(a, atlas_of("destruction"), q, q.x * s.ppm - 512, q.y * s.ppm - 512, z)
         go.set(a.url, "tint", vmath.vector4(1, 1, 1, q.alpha))
         show(a, true)
     end

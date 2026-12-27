@@ -12,6 +12,19 @@ end
 local function burst(out, key, anim, age, x, y, a, size, life)
     if age < 0 or age >= life then return end
     local t=age/life
+    if anim=="cookoff" or anim=="he" then
+        -- Brief flash, expansion, fire breaking through smoke, then a drifting tail.
+        -- Blend neighbouring exposures instead of snapping between four stills.
+        local u=t<.11 and t/.11 or t<.39 and 1+(t-.11)/.28 or math.min(3,2+(t-.39)/.34)
+        local f=math.floor(u)
+        local mix=u-f
+        local width=size*(.59+.82*math.sqrt(t))
+        local opacity=math.min(1,(1-t)*2.4)
+        x,y=x+size*.10*t*t,y+size*.14*t*t
+        put(out,key,anim,f,x,y,a,width,opacity*math.sqrt(1-mix),9.6)
+        if mix>0 then put(out,key.."fade",anim,f+1,x,y,a,width,opacity*math.sqrt(mix),9.7) end
+        return
+    end
     local f=t<.075 and 0 or t<.24 and 1 or t<.52 and 2 or 3
     local width=size*(.68+.55*math.sqrt(t))
     if anim=="ap" then
@@ -65,6 +78,56 @@ function M.step(e, st, now)
     end
     e.alive=not st.wreck
 end
+-- The last six seconds of fire fade out in both the picture and the mix.
+function M.burnFade(age)
+    if age<0 then return 0 end
+    return math.max(0,math.min(1,(25-age)/6))
+end
+
+-- Heat on the steel, a fast dust front and sparks, then a wind-driven plume. Each part
+-- has a fixed key and a closed-form pose: jumping ahead never replays the explosion.
+local function fire(out,age,x,y,hull,length,toss)
+    local fade=M.burnFade(age)
+    if fade<=0 then return end
+    local flicker=math.sin(17*age)+.55*math.sin(31*age)
+    local flash=math.exp(-age*6)*(toss and 1 or .65)
+    put(out,"light","heat",0,x,y,0,length*(1.4+flash*1.9),fade*(.44+.06*flicker+.7*flash),6.9)
+    if toss and age<.29 then
+        put(out,"glare","heat",0,x,y,0,length*2.7,.48*(1-age/.29)^2,9.95)
+    end
+    if age<.72 then
+        local u=math.sqrt(age/.72)
+        put(out,"dust","pressure",0,x,y,hull,length*(.5+u*(toss and 3.2 or 2.1)),(1-u*u)*.86,1.5)
+    end
+    if toss and age<.51 then
+        local u=age/.51
+        put(out,"sparks","sparks",0,x,y,hull,length*(.58+2.85*u*(2-u)),1-u*u,9.9)
+    end
+    local ignite=fade*math.min(1,age*4)
+    for i=1,2 do
+        local r=length*(i==1 and -.32 or .05)
+        local dx,dy=x-r*math.sin(hull),y+r*math.cos(hull)
+        local t=age*(i==1 and 7.2 or 8.65)+i+math.sin(age*4+i)*.22
+        local f=math.floor(t)
+        local mix=t-f
+        local size=length*(.61+.046*math.sin(13*age+i*2)+.024*flicker)
+        local a=i*2.4+math.sin(2.3*age+i)*.23
+        put(out,"fire"..i,"flame",f%4,dx,dy,a,size,ignite*math.sqrt(1-mix),7+i*.2)
+        put(out,"lick"..i,"flame",(f+1)%4,dx,dy,a,size,ignite*math.sqrt(mix),7.1+i*.2)
+        -- Stagger emissions from the two fires. Never start with a fully formed smoke cloud.
+        local cycle=(age-.22)*.32-(i-1)*.5
+        if cycle>0 then
+            local n=math.floor(cycle)
+            local p=cycle-n
+            local opacity=math.min(1,p*5)*math.min(1,(1-p)*2.3)
+            put(out,"oil"..i,"soot",(n+i)%4,dx+p*(3.8+.42*math.sin(5*p+i)),dy+p*4.8,
+                i*1.9+p*.78,length*(.42+1.25*p),fade*opacity*.87,8+i*.1)
+        end
+    end
+    local p=(age*.84)%1
+    put(out,"cinders","embers",0,x+2.3*p,y+3*p,hull+p*.6,length*(.75+.8*p),
+        ignite*math.sin(p*math.pi)*.92,8.5)
+end
 function M.draw(out,e,st,t,m,now)
     if e.hits then
         for i=1,4 do
@@ -115,16 +178,6 @@ function M.draw(out,e,st,t,m,now)
         put(out,"bits","shards",0,x,y,a*.12,length*(.5+math.min(age*3,1)),.9,.65)
     elseif burn then burst(out,"boom","he",age,x,y,0,length*1.1,.65) end
     steel(out,"turret",m.turret,tx,ty+2.1*h,a,span*(1+.24*h),h>0 and 9.85 or 3,1)
-    if burn and age<25 then
-        local fade=math.min(1,(25-age)/6)
-        for i=1,2 do
-            local r=length*(i==1 and -.32 or .05)
-            local dx,dy=x-r*math.sin(d.hull),y+r*math.cos(d.hull)
-            put(out,"fire"..i,"flame",(math.floor(age*11)+i)%4,dx,dy,i*2.4,length*.59,fade,7.1+i*.1)
-            local p=(age*.29+i*.5)%1
-            put(out,"oil"..i,"soot",(math.floor(age*.29+i*.5)+i)%4,dx+p*3,dy+p*3.7,
-                i*1.9+p*.5,length*(.43+p),fade*math.sin(p*math.pi)*.83,8+i*.1)
-        end
-    end
+    if burn then fire(out,age,x,y,d.hull,length,toss) end
 end
 return M

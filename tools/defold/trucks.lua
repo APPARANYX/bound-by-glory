@@ -21,7 +21,7 @@ local TAKES = {"sit-1", "sit-2", "sit-3", "sit-1", "sit-3", "sit-2", "sit-1", "s
 local RIDER_FPS = 5
 -- With the tanks (tanks.lua Z0 .131), over the living men (.13).
 local Z0, Z_ROOM = .1302, .0006
-local ORDER = {scorch = .5, rear = 1, front = 1.2, body = 2, rider = 3, fire = 7, soot = 8, boom = 9}
+local ORDER = {scorch = .5, dust = .7, rear = 1, front = 1.2, body = 2, rider = 3, fire = 7, soot = 8, boom = 9}
 local SHADOW_Z = .071 -- with the men's shadows
 local BURN_S = 25
 
@@ -91,6 +91,8 @@ function M.states(alpha)
         if k.seen == 1 then
             out[#out + 1] = {id = k.id, side = SIDES[k.side], x = mix(p.x, k.x, alpha), z = mix(p.z, k.z, alpha),
                 heading = turn(p.heading, k.heading, alpha), steer = mix(p.steer, k.steer, alpha),
+                -- Signed travel, including when blocked or backing up with a positive target speed.
+                wheelSpeed = (k.roll - p.roll) / TICK,
                 roll = mix(p.roll, k.roll, alpha), v = k.v, wreck = k.wreck == 1, destroyedAt = k.destroyedAt,
                 seats = k.seats, roles = k.roles}
         end
@@ -113,9 +115,25 @@ function M.layout(st, now)
         local ax, ay = rotate(px, py, hull)
         put(part, anim, frame, ax + x, ay + y, angle, f.size[1], f.size[2], extra)
     end
-    local roll = math.floor(((st.roll or 0) / (2 * math.pi * data.axles.rear.radius / 8) % 1) * #data.frames["rear wheels"].rects)
     if not st.wreck then
         local rear, front = data.frames["rear wheels"], data.frames["front wheels"]
+        local distance, speed = st.roll or 0, st.wheelSpeed or 0
+        local roll = math.floor((distance / (2 * math.pi * data.axles.rear.radius / 8) % 1) * #rear.rects)
+        local c = s.climate
+        local wet = c and (c.season == "winter" or c.weather == "rain" or c.weather == "storm" or c.weather == "snow")
+        if speed > .6 and not wet then
+            -- Stagger the puffs. Each metre of travel puts them a metre
+            -- behind the axle so they spread out along the tyre tracks.
+            local spacing = 2.8
+            local strength = .44 * math.min(1, (speed - .6) / 5.8)
+            for i = 1, 2 do
+                local side = i == 1 and -1 or 1
+                local p = (distance / spacing + (i - 1) * .5) % 1
+                local x, y = rotate(side * (1 + .18 * p), data.axles.rear.at[2] - .45 - spacing * p, hull)
+                put("dust" .. i, "road dust", 0, x, y, hull + side * .13,
+                    .86 + 1.4 * p, 1.1 + 1.65 * p, {alpha = strength * math.sin(p * math.pi)})
+            end
+        end
         about("rear", "rear wheels", roll, 0, 0, rear, hull, {shadow = true})
         -- The front wheels turn about their axle: BRAID's lock is clockwise, Defold's angles anticlockwise.
         local ax = data.axles.front.at
@@ -134,12 +152,23 @@ function M.layout(st, now)
             for i = 1, 2 do
                 local r = data.length * (i == 1 and .25 or -.2)
                 local fx, fy = rotate(0, r, hull)
-                put("fire" .. i, "flame", (math.floor(age * 11) + i) % 4, fx, fy, i * 2.4, data.length * .45,
-                    data.length * .45, {destruction = true, alpha = fade})
-                local p = (age * .29 + i * .5) % 1
-                put("soot" .. i, "soot", (math.floor(age * .29 + i * .5) + i) % 4, fx + p * 3, fy + p * 3.7,
-                    i * 1.9 + p * .5, data.length * (.35 + p), data.length * (.35 + p),
-                    {destruction = true, alpha = fade * math.sin(p * math.pi) * .83})
+                -- Fire catches under the bonnet first, then in the bed. Each
+                -- plume starts at its source, after the flame has taken hold.
+                local lit = age - (i == 1 and .08 or .26)
+                if lit > 0 then
+                    local rise = math.min(1, lit / .35)
+                    local flicker = .065 * math.sin(lit * 13) + .045 * math.sin(lit * 20.7)
+                    local w = data.length * .45 * (.55 + .45 * rise + flicker)
+                    put("fire" .. i, "flame", (math.floor(lit * 11) + i) % 4, fx, fy, i * 2.4 + flicker,
+                        w, w, {destruction = true, alpha = fade * rise})
+                end
+                local smoke = (age - (i == 1 and .33 or 1.85)) * .29
+                if smoke > 0 then
+                    local p = smoke % 1
+                    put("soot" .. i, "soot", (math.floor(smoke) + i) % 4, fx + p * 3, fy + p * 3.7,
+                        i * 1.9 + p * .5, data.length * (.35 + p), data.length * (.35 + p),
+                        {destruction = true, alpha = fade * math.sin(p * math.pi) * .83})
+                end
             end
         end
     end

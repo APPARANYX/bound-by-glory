@@ -21,6 +21,7 @@ const DEFAULT_ON = [
   'actorCache',
   'adapterClean',
   'airGpu',
+  'aiSpread',
   'artSlotFix',
   'beamTurn',
   'charges',

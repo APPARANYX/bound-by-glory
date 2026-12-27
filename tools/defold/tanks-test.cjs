@@ -71,7 +71,33 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
   const sheet = data.destruction;
   const pixels = await loadImage(files['data/destruction.png']);
   assert.equal(pixels.width, 1024);
-  assert.equal(Object.values(sheet.frames).flat().length, 60);
+  assert.equal(pixels.height, 1024);
+  const g = createCanvas(1024, 1024).getContext('2d');
+  g.drawImage(pixels, 0, 0);
+  for (const name of ['flame', 'soot', 'cookoff', 'he', 'frag', 'ap']) {
+    let pale = 0,
+      hot = 0,
+      solid = 0;
+    for (const rect of sheet.frames[name]) {
+      const a = g.getImageData(...rect).data;
+      for (let i = 0; i < a.length; i += 4) {
+        const r = a[i],
+          b = a[i + 2],
+          alpha = a[i + 3];
+        if (alpha > 18 && alpha < 243 && b > 130 && r - b < 48) pale++;
+        if (alpha > 96 && r - b > 86) hot++;
+        if (alpha > 72) solid++;
+      }
+    }
+    assert.ok(pale < 64, name + ': ' + pale + ' pale translucent pixels');
+    assert.ok(solid > 4000, name + ': lost body');
+    if (name === 'flame' || name === 'cookoff') assert.ok(hot > 5000, name + ': lost core');
+  }
+  const rects = Object.values(sheet.frames).flat();
+  assert.equal(rects.length, 64);
+  assert.equal(new Set(rects.map(r => r.join(','))).size, 64);
+  for (const [x, y, w, h] of rects)
+    assert(w === 128 && h === 128 && x % w === 0 && y % h === 0 && x >= 0 && x < 1024 && y >= 0 && y < 1024);
   run(
     env +
       `
@@ -96,6 +122,18 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
         assert(middle.d_body and middle.d_turret and last.d_body and not last.d_fire1)
         assert((middle.d_fire1~=nil)==(mode~="cold"))
         assert((math.abs(last.d_turret.x)>2)==(mode=="cookoff"))
+        local early, burning, late = view(1.08), view(3), view(26)
+        assert((early.d_light ~= nil) == (mode ~= "cold"))
+        assert((early.d_sparks ~= nil) == (mode == "cookoff"))
+        assert(not burning.d_sparks and not burning.d_boom and not late.d_light and not late.d_oil1)
+        if mode ~= "cold" then
+          assert(burning.d_fire1 and burning.d_fire1.w ~= view(3.05).d_fire1.w)
+          assert(burning.d_oil1 or burning.d_oil2)
+        end
+        for j=0,90 do
+          local parts = view(1+j/60)
+          if mode=="cold" then assert(not parts.d_fire1 and not parts.d_boom) end
+        end
         st.wreck=false
         fx.step(e,st,32)
         assert(not next(view(32)))
@@ -109,7 +147,9 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
     end
   `
   );
-  console.log('Destruction: 60 cells, six vehicles, three loss states, three impact types and cleanup');
+  console.log(
+    'Destruction: 64 cells without pale rims, six vehicles, three loss states, three impact types and cleanup'
+  );
 
   // 1. The pictures: every frame of both packs is there once, whole, in a cell no other touches.
   for (const [side, sheet] of Object.entries(data.sheets)) {
@@ -459,7 +499,80 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
   }
   console.log('Tanks: the main gun recoils and comes home on all six');
 
-  // 7. The sounds: over two of the range's runs each tank's hatch, guns, shells and end are heard once each time,
+  // 7. Sound follows the tracks through a crawl, cruise, reverse and a pivot. At rest the tracks stop and
+  // the engine settles. A turret turning on its own should never bring in the track loop.
+  run(
+    env +
+      `local sound = require "tank_sound"
+       for _, t in ipairs(DATA.tanks) do
+         sound.reset()
+         local now = 0
+         local st = {id = "A", kind = t.name, x = 0, z = 0, left = 0, right = 0, turret = 0, crew = {shots = 0}}
+         local function step(left, right)
+           now = now + .125
+           st.left, st.right, st.turret = st.left + left * .125, st.right + right * .125, st.turret + .02
+           local plays, loops = sound.step({st}, now, function() return "closed" end, tanks.spec, {x = 0, z = 0, alt = 8})
+           if st.wreck then
+             assert(#plays == 1 and plays[1][1]:find("destroyed") and #loops == 0, "wreck kept running")
+           else assert(#plays == 0, "a turn fired a one-shot") end
+           local mix = {}
+           for _, l in ipairs(loops) do mix[l[1]:sub(2)] = {gain = l[3], rate = l[5]} end
+           return mix
+         end
+         local function steady(left, right)
+           for _ = 1, 16 do step(left, right) end
+           return step(left, right)
+         end
+         local idle = step(0, 0)
+         assert(idle.idle and not idle.move and not idle.roll)
+         local crawl, march, full = steady(.7, .7), steady(2, 2), steady(4, 4)
+         assert(crawl.roll.rate < march.roll.rate and march.roll.rate < full.roll.rate, "track speed saturates at a crawl")
+         assert(crawl.move.rate < march.move.rate and march.move.rate < full.move.rate, "fixed revs")
+         assert(crawl.move.gain < march.move.gain and march.move.gain < full.move.gain and full.idle, "engine load")
+         assert(crawl.roll.gain < full.roll.gain and full.roll.gain < full.move.gain * .6, "tracks drown engine")
+         local reverse = steady(-.7, -.7)
+         assert(math.abs(reverse.roll.rate - crawl.roll.rate) < .001, "forward and reverse")
+         local pivot = steady(.7, -.7)
+         assert(pivot.roll.gain > crawl.roll.gain and pivot.move.gain > crawl.move.gain, "pivot under load")
+         local coast = step(0, 0)
+         assert(not coast.roll and coast.move and coast.move.gain < pivot.move.gain, "lift off")
+         local rest = steady(0, 0)
+         assert(rest.idle and not rest.move and not rest.roll, "settled")
+         step(4, 4)
+         st.wreck = true
+         step(0, 0)
+         st.wreck, st.left, st.right = false, 0, 0
+         local fresh = step(0, 0)
+         assert(fresh.idle and not fresh.move and not fresh.roll, "replacement inherited revs")
+         step(4, 4)
+         sound.reset()
+         assert(not step(0, 0).move, "drive state survived reset")
+       end`
+  );
+  console.log('Tanks: all six vary with speed and load, no turn one-shot, tracks stop, engine settles');
+
+  // A burning wreck stays audible only while it burns, including when first seen late.
+  run(
+    env +
+      `
+    local sound = require "tank_sound"
+    local st = {id="wreck",kind=DATA.tanks[1].name,x=0,z=0,left=0,right=0,crew={},wreck=true,destroyedAt=10}
+    local function gain(loss,now,alt)
+      st.loss=loss
+      local _,loops=sound.step({st},now,function() return "closed" end,tanks.spec,{x=0,z=0,alt=alt or 5})
+      if #loops==0 then return 0 end
+      assert(#loops==1 and loops[1][1]=="wreckfire" and loops[1][2]=="tank/tank-wreck-fire-01.mp3")
+      return loops[1][3]
+    end
+    assert(gain("cold",11)==0)
+    local full=gain("burn",12)
+    assert(full>0 and gain("cookoff",13)==full and gain("burn",14,100)==0)
+    assert(math.abs(gain("burn",32)-full*.5)<.001 and gain("burn",35)==0)
+    sound.reset()
+    assert(gain("cookoff",45)==0)
+  `
+  );
+  // Over two of the range's runs each tank's hatch, guns, shells and end are heard once each time,
   // engines and tracks run on while it stands and stop when it is destroyed, and every clip has been declared.
   const heard = JSON.parse(
     run(
@@ -467,7 +580,7 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
         `local sound = require "tank_sound"
       range.start(tanks.names(), {100, 100}, 0)
       local crews, count, on = {}, {}, {}
-      local quiet, stood, clanks, previous = 0, {}, 0, -1
+      local quiet, stood = 0, {}
       for i = 1, 2 * 48 * 30 do
         local now = i / 30
         local list = range.states(now, tanks.spec)
@@ -482,11 +595,7 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
           {x = 100, z = 100, alt = 5, rot = 0})
         for _, p in ipairs(plays or {}) do
           assert(p[2] > 0 and p[2] < 4 and math.abs(p[3]) <= .85 and p[4] > .5 and p[4] < 2 and p[5] >= 0 and p[6] >= 900)
-          assert(not p[1]:find("squeal"))
-          if p[1]:find("tread%-roll") then
-            assert(p[7] == 7.61 and now - previous >= .65 and p[2] <= .21)
-            clanks, previous = clanks + 1, now
-          end
+          assert(not p[1]:find("tread"), "track sound should only come from loop")
           count[p[1]] = (count[p[1]] or 0) + 1
         end
         if loops then
@@ -498,12 +607,14 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
               local w = stood[st.id] or st
               assert(w.x == st.x and w.z == st.z and w.heading == st.heading and w.turret == st.turret, "a wreck moves")
               stood[st.id] = st
+              if st.loss == "cold" then assert(not keys[st.id .. "fire"])
+              elseif now - st.destroyedAt > .1 then assert(keys[st.id .. "fire"], "wreck fire") end
               assert(not (keys[st.id .. "idle"] or keys[st.id .. "move"] or keys[st.id .. "roll"]), "a wreck runs")
             else stood[st.id] = nil; assert(keys[st.id .. "idle"] or keys[st.id .. "move"], "no engine") end
           end
         end
       end
-      assert(quiet > 0 and clanks > 0)
+      assert(quiet > 0)
       local out = {}
       for k, n in pairs(count) do out[#out + 1] = '"' .. k .. '":' .. n end
       for k in pairs(on) do out[#out + 1] = '"' .. k .. '":-1' end
@@ -524,17 +635,19 @@ const near = (a, b, what, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${what}
   about('tank-hatch-open', 6 * 2 * 3);
   assert.equal(total('tank-tread-squeal'), 0);
   assert.ok(
-    Object.values(heard.heard).filter(v => v === -1).length === 5,
-    'both engines, idle and moving; tracks'
+    Object.values(heard.heard).filter(v => v === -1).length === 6,
+    'both engines, idle and moving, tracks and fire'
   );
   const manifest = JSON.parse(
     fs.readFileSync(path.join(__dirname, '../../Assets/audio/combat-sfx-manifest.json'), 'utf8')
   );
-  const declared = Object.values(manifest.groups.vehicles).flatMap(c => c.files);
+  const declared = Object.entries(manifest.groups.vehicles)
+    .filter(([name]) => name !== 'tankTreadSqueal' && !name.startsWith('truck'))
+    .flatMap(([, c]) => c.files);
   assert.deepEqual(
     heard.all.filter(k => k.startsWith('tank/')).sort(),
     declared.map(f => f.replace('vehicles/', 'tank/')).sort(),
-    'the clips played are the clips declared'
+    'only active clips are preloaded'
   );
   console.log(`Tanks: ${declared.length} clips, each event heard once, engines stop with the tank`);
 
