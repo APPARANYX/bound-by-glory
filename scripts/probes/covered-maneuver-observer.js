@@ -133,10 +133,25 @@
       }
       return old.apply(self, args);
     });
+    /* 13e reads the leader's reports before any route search, then checks the squad window
+       before personal orders. Capture those actual reads, without another contact or lease query. */
+    let decision = null;
+    wrap(C, 'boundThreats', (old, self, args) => {
+      const reports = old.apply(self, args);
+      if (decision && decision.leaderReports == null && args[0] === decision.leader)
+        decision.leaderReports = reports.length;
+      return reports;
+    });
     wrap(root.BattleTacticalCoveredManeuver, 'update', (old, self, args) => {
-      const ctx = args[0];
+      const ctx = args[0],
+        frame = { leader: handles.get(ctx.squad)?.leader, leaderReports: null, stage: null };
       const originalFinish = ctx.finish;
       const traced = Object.assign({}, ctx, {
+        stage(id) {
+          const result = ctx.stage(id);
+          if (frame.stage == null) frame.stage = result?.stage || 'missing';
+          return result;
+        },
         request(cap, id, params) {
           const result = ctx.request(cap, id, params);
           if (cap === 'combat.bound' || cap === 'maneuver.cover')
@@ -163,6 +178,8 @@
             window: h
               ? {
                   contact: ctx.squad.inContact,
+                  leaderReports: frame.leaderReports,
+                  stage: frame.stage,
                   phase: ctx.squad.commandPhase,
                   missionSame: h.mission === ctx.squad._macroMission,
                   missionStatus: ctx.squad._macroMission?.status,
@@ -177,8 +194,15 @@
           return originalFinish(id, reason);
         }
       });
-      const r = old.call(self, traced),
-        st = root.BattleTacticalCoveredManeuver.summary(ctx.squad);
+      const previous = decision;
+      let r;
+      decision = frame;
+      try {
+        r = old.call(self, traced);
+      } finally {
+        decision = previous;
+      }
+      const st = root.BattleTacticalCoveredManeuver.summary(ctx.squad);
       for (const h of st?.history || []) {
         const k = ctx.squad.id + JSON.stringify(h);
         if (!histories.has(k)) {

@@ -647,6 +647,41 @@ test('a movement publication cannot execute before the mover personally adopts i
   until(w, () => live(w, 'combat.bound').some(a => a.stage === 'executing'));
   clean(w);
 });
+test('the probe distinguishes loss of the leader report from a cancelled cover window', () => {
+  function exercise(observe, cancel) {
+    const w = world(),
+      C = w.r.BattleCoverPositions,
+      read = C.boundThreats;
+    let lapse = false,
+      calls = 0;
+    C.boundThreats = function (s, sim) {
+      calls++;
+      return lapse && s === w.r.SquadAI.leaderOf(w.q) ? [] : read(s, sim);
+    };
+    let trace;
+    if (observe) {
+      loadModule(w.r, 'scripts/probes/covered-maneuver-observer.js');
+      trace = w.r.installCoveredManeuverObserver(w.b);
+    }
+    until(w, () => w.M.summary(w.q)?.phase === 'moving');
+    if (cancel) {
+      for (const s of w.q.members)
+        if (w.r.BattleSquadStability.controllerBound.role(s, w.b) === 'cover') s.outOfAmmo = true;
+    } else lapse = true;
+    tick(w);
+    clean(w);
+    const end = trace?.events.find(e => e.kind === 'finish' && e.reason === 'window-ended');
+    return { end, state: { calls, history: w.M.summary(w.q).history, live: live(w) } };
+  }
+  for (const cancel of [false, true]) {
+    const { end, state } = exercise(true, cancel);
+    assert.deepEqual(state, exercise(false, cancel).state, 'no extra threat reads or changed actions');
+    assert.equal(end.window.contact, true);
+    assert.equal(end.window.leaderReports, cancel ? 1 : 0);
+    assert.equal(end.window.stage, cancel ? 'cancelled' : 'executing');
+  }
+});
+
 test('an unreachable personal bound is cancelled, its mover released and the squad re-decides', () => {
   const w = world();
   const published = () => live(w, 'combat.bound').some(a => a.stage === 'published');
