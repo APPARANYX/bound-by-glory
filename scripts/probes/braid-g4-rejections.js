@@ -19,11 +19,48 @@ const version = versions[hash(source)];
 assert(version, 'Unknown force code. Review anchors before use.');
 const skipped = 'unevaluated';
 
+// The ledger has already tried the permitted assembly fallback. At this
+// return a single match necessarily equals the destination. Associate the
+// case with the exact proof, without adding any fields to it.
+function observeOrigins() {
+  const file = require.resolve('../../braid/tactics/force/terrain-ledger.js');
+  assert(!require.cache[file], 'Install before loading the ledger');
+  const code = fs.readFileSync(file, 'utf8');
+  assert.equal(hash(code), 'daa00aeb1c57af657eb46f5933a04ae112124c88dcb8e15a4a893df6702f5403');
+  const anchor = "return unknown('no distinct origin');";
+  assert.equal(code.split(anchor).length, 2);
+  const mod = new Module(file, module);
+  mod.filename = file;
+  mod.paths = Module._nodeModulePaths(require('node:path').dirname(file));
+  mod.origins = new WeakMap();
+  require.cache[file] = mod;
+  try {
+    mod._compile(
+      code.replace(
+        anchor,
+        `{
+      const result = unknown('no distinct origin');
+      module.origins.set(result, areas.length === 0 ? 'no matching area' :
+        areas.length === 1 ? 'origin equals destination' : 'ambiguous area');
+      return result;
+    }`
+      ),
+      file
+    );
+    mod.loaded = true;
+  } catch (error) {
+    delete require.cache[file];
+    throw error;
+  }
+  return mod;
+}
+
 // Feed only snapshots to the consumer. Null is an unknown result of a lookup.
 // A computed value need not have reached its admission check. In particular,
 // chooseCourse looks up opposition and (with movers) passage even on an axis veto.
 function observe(consume) {
   assert(!require.cache[forceFile], 'Install before loading the runtime');
+  const { origins } = observeOrigins();
   const mod = new Module(forceFile, module);
   mod.filename = forceFile;
   mod.paths = Module._nodeModulePaths(require('node:path').dirname(forceFile));
@@ -70,6 +107,8 @@ function observe(consume) {
         ])
       );
       const direct = compared === entry;
+      const originCase = origins.get(row.passage);
+      assert.equal(originCase !== undefined, row.passage?.reason === 'no distinct origin');
       const holdRaw = direct ? consolidation : hold?.raw;
       const comparison = row.legal
         ? {
@@ -87,6 +126,7 @@ function observe(consume) {
       return {
         ...row,
         passage: row.passage ?? skipped,
+        ...(originCase ? { originCase } : {}),
         axisVeto: entry.whyNot ?? null,
         stages,
         moverChecks: ran.has('movers') ? ran.visits : skipped,
@@ -167,13 +207,29 @@ function observe(consume) {
     mod.loaded = true;
   } catch (error) {
     delete require.cache[forceFile];
+    delete require.cache[require.resolve('../../braid/tactics/force/terrain-ledger.js')];
     throw error;
   }
 }
 module.exports = { observe };
 if (require.main === module) {
   const [trucks, respawn, mode] = process.argv.slice(2);
-  if (trucks === 'compare') {
+  if (trucks === 'check-origin') {
+    const ledger = observeOrigins();
+    const flags = { shiftAccess: true, terrainIntel: true };
+    const fix = { s: { x: 0, z: 0, transit: 0, src: 1, t: 2 } };
+    for (const [ids, expected] of [
+      [[], 'no matching area'],
+      [['A', 'C'], 'ambiguous area'],
+      [['B'], 'origin equals destination'],
+      [[], undefined]
+    ]) {
+      const issued = ids.map(id => ({ id, x: 0, z: 0, radius: 1 }));
+      const proof = ledger.exports.shift(flags, 2, 'us', 'B', issued, expected ? fix : {}, [], ['s'], []);
+      assert.deepEqual(proof, { access: 'unknown', reason: expected ? 'no distinct origin' : 'no foot fix' });
+      assert.equal(ledger.origins.get(proof), expected);
+    }
+  } else if (trucks === 'compare') {
     const [control, probe] = [respawn, mode].map(file => JSON.parse(fs.readFileSync(file, 'utf8')));
     assert.equal(control.reviews.length, 0);
     assert(probe.reviews.length);
