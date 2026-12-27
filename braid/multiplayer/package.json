@@ -1,0 +1,19 @@
+{
+  "name": "braid-multiplayer",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Dedicated BRAID infantry room with squad and proximity voice",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node runtime-check.cjs && node voice-check.cjs && node room-check.mjs && node server-check.mjs",
+    "load": "node load.mjs",
+    "setup": "node setup.mjs"
+  },
+  "dependencies": {
+    "ws": "8.23.4"
+  }
+}

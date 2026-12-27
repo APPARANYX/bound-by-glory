@@ -177,6 +177,9 @@
     this.sight = new Array(cap);
     // The soldier the player controls (possess), -1 none, and his grenade throw in flight to the world.
     this.player = -1;
+    // A multiplayer room gives each claimed soldier his own trigger and aim
+    // state. Offline and worker battles continue to use the single local slot.
+    this.remoteControls = opts.multiplayer === true ? new Array(cap).fill(null) : null;
     this.playerThrow = null;
     this.playerSteady = false;
     this.playerFast = false; // the played man crawling fast (Run held prone, mobile.js)
@@ -825,6 +828,7 @@
          longer thinks, fights or holds a place; the world keeps his body. */
       if (!I.alive[i]) return;
       I.alive[i] = 0;
+      if (this.isRemote(i)) this.releaseRemote(i);
       if (i === this.player) {
         // Down or dead, he is nobody's to control: the player picks another man.
         this.player = -1;
@@ -1917,7 +1921,7 @@
     if (I.sawWithdraw[i] && this.t - f.withdrawSeenAt[i] > 25) I.sawWithdraw[i] = 0;
     /* The soldier the player controls decides nothing himself: his intent
        is the player's (playerInput). His beliefs and nerve still run. */
-    if (i === this.player) {
+    if (this.isPlayed(i)) {
       this.actionName[i] = 'player';
       this.schedule(i, this.t + 0.5);
       return;
@@ -2038,19 +2042,47 @@
   Runtime.prototype.hold = function (i) {
     this.i.move[i] = 0;
   };
-  /* ---- a soldier the player controls (the lab's Xbox player mode) ----
-     One soldier at a time. While he is the player's, think() runs none of
-     his actions and playerInput is the one writer of his intent; the world
-     executes it as it does anyone's (it.direct: his walk is not routed
-     round walls for him, he steers). release() hands him back. */
+  /* ---- direct control ----
+     The Lab possesses one soldier. A multiplayer server may also claim one
+     per connection. The server owns the connection-to-index mapping. Both
+     paths write the same intent and the world still owns all execution. */
+  Runtime.prototype.isRemote = function (i) {
+    return !!(this.remoteControls && Number.isInteger(i) && this.remoteControls[i]);
+  };
+  Runtime.prototype.isPlayed = function (i) {
+    return (i >= 0 && i === this.player) || this.isRemote(i);
+  };
+  Runtime.prototype.claimRemote = function (i) {
+    if (
+      !this.remoteControls ||
+      !Number.isInteger(i) ||
+      !this.i.alive[i] ||
+      this.i.kind[i] !== KIND.SOLDIER ||
+      this.isPlayed(i)
+    )
+      return false;
+    this.remoteControls[i] = {};
+    this.i.hasAim[i] = 0;
+    return beginControl(this, i);
+  };
+  Runtime.prototype.releaseRemote = function (i) {
+    if (!this.isRemote(i)) return false;
+    this.remoteControls[i] = null;
+    return endControl(this, i);
+  };
   Runtime.prototype.possess = function (i) {
     var I = this.i;
     if (i < 0 || i >= this.n || !I.alive[i] || I.kind[i] !== KIND.SOLDIER) return false;
+    if (this.remoteControls && (!Number.isInteger(i) || this.isRemote(i))) return false;
     if (this.player >= 0 && this.player !== i) this.release();
     this.player = i;
     this.playerThrow = null;
-    this.actionName[i] = 'player';
-    this.f.commitUntil[i] = 0;
+    return beginControl(this, i);
+  };
+  function beginControl(rt, i) {
+    var I = rt.i;
+    rt.actionName[i] = 'player';
+    rt.f.commitUntil[i] = 0;
     I.move[i] = 0;
     I.fire[i] = 0;
     I.target[i] = -1;
@@ -2059,20 +2091,23 @@
     I.treat[i] = -1;
     I.drag[i] = -1;
     I.desiredStance[i] = -1;
-    this.avoidPts[i] = null;
-    this.smokeIntents[i] = null;
-    this.satchelIntents[i] = null;
-    this.rifleGrenadeIntents[i] = null;
+    rt.avoidPts[i] = null;
+    rt.smokeIntents[i] = null;
+    rt.satchelIntents[i] = null;
+    rt.rifleGrenadeIntents[i] = null;
     return true;
-  };
+  }
   Runtime.prototype.release = function () {
-    var i = this.player,
-      I = this.i;
+    var i = this.player;
     this.player = -1;
     this.playerThrow = null;
-    if (i < 0 || !I.alive[i]) return false;
-    this.satchelIntents[i] = null;
-    this.rifleGrenadeIntents[i] = null;
+    if (i < 0 || !this.i.alive[i]) return false;
+    return endControl(this, i);
+  };
+  function endControl(rt, i) {
+    var I = rt.i;
+    rt.satchelIntents[i] = null;
+    rt.rifleGrenadeIntents[i] = null;
     // He is himself again: everything he was doing for the player stops, and he decides at once.
     I.move[i] = 0;
     I.fire[i] = 0;
@@ -2081,22 +2116,30 @@
     I.treat[i] = -1;
     I.drag[i] = -1;
     I.hasAim[i] = 0;
-    this.actionName[i] = 'idle';
-    this.schedule(i, this.t + 0.05);
+    if (I.alive[i]) {
+      rt.actionName[i] = 'idle';
+      rt.schedule(i, rt.t + 0.05);
+    }
     return true;
-  };
+  }
   /* The player's intent for his man, every frame: move {x, z, mode} or
      null, aim (a heading) or null, stance 0 stand / 1 crouch / 2 prone,
      fire 0, or 3 the trigger (a round down the bore, the world's
      playerRound), steady (LT: aiming, a tighter group), throwAt {x, z} on
      the press that throws, treat / drag a casualty's index. */
   Runtime.prototype.playerInput = function (p) {
-    var i = this.player,
-      I = this.i,
-      f = this.f;
+    return writePlayerInput(this, this.player, this, p);
+  };
+  Runtime.prototype.inputRemote = function (i, p) {
+    if (!this.isRemote(i) || !p || typeof p !== 'object') return false;
+    return writePlayerInput(this, i, this.remoteControls[i], p);
+  };
+  function writePlayerInput(rt, i, control, p) {
+    var I = rt.i,
+      f = rt.f;
     if (i < 0 || !I.alive[i]) return false;
-    if (p.move) this.move(i, p.move.x, p.move.z, p.move.mode);
-    else this.hold(i);
+    if (p.move) rt.move(i, p.move.x, p.move.z, p.move.mode);
+    else rt.hold(i);
     if (p.aim != null) {
       f.aimHeading[i] = p.aim;
       I.hasAim[i] = 1;
@@ -2104,37 +2147,37 @@
     if (p.stance === 0 || p.stance === 1 || p.stance === 2) I.stance[i] = p.stance;
     I.fire[i] = p.fire === 3 ? 3 : 0;
     I.target[i] = -1;
-    this.playerSteady = !!p.steady;
+    control.playerSteady = !!p.steady;
     // ballistics: the bullet's elevation he set with the wheel, radians (+ up), +-45 deg.
-    this.playerElev = isFinite(p.elev) ? Math.max(-Math.PI / 4, Math.min(Math.PI / 4, +p.elev)) : 0;
-    this.playerFast = !!p.fast;
-    this.playerEvenCrawl = !!p.evenCrawl;
-    this.playerRoll =
+    control.playerElev = isFinite(p.elev) ? Math.max(-Math.PI / 4, Math.min(Math.PI / 4, +p.elev)) : 0;
+    control.playerFast = !!p.fast;
+    control.playerEvenCrawl = !!p.evenCrawl;
+    control.playerRoll =
       p.roll && isFinite(p.roll.x) && isFinite(p.roll.z) && isFinite(p.roll.ux) && isFinite(p.roll.uz)
         ? { x: +p.roll.x, z: +p.roll.z, ux: +p.roll.ux, uz: +p.roll.uz }
         : null;
     /* A throw stands until the world has thrown it (one grenade fewer) or
        1.5 s pass: a press seen between two ticks is not lost. */
     if (p.throwAt)
-      this.playerThrow = { x: p.throwAt.x, z: p.throwAt.z, n: f.grenades[i], until: this.t + 1.5 };
-    var pt = this.playerThrow;
-    if (pt && (f.grenades[i] < pt.n || this.t > pt.until)) pt = this.playerThrow = null;
+      control.playerThrow = { x: p.throwAt.x, z: p.throwAt.z, n: f.grenades[i], until: rt.t + 1.5 };
+    var pt = control.playerThrow;
+    if (pt && (f.grenades[i] < pt.n || rt.t > pt.until)) pt = control.playerThrow = null;
     I.throw[i] = pt ? 1 : 0;
     if (pt) {
       f.throwX[i] = pt.x;
       f.throwZ[i] = pt.z;
     }
     if (p.satchelAt)
-      this.satchelIntents[i] = { x: p.satchelAt.x, z: p.satchelAt.z, place: !!p.satchelAt.place };
-    this.rifleGrenadeIntents[i] = p.rifleGrenadeAt
+      rt.satchelIntents[i] = { x: p.satchelAt.x, z: p.satchelAt.z, place: !!p.satchelAt.place };
+    rt.rifleGrenadeIntents[i] = p.rifleGrenadeAt
       ? { x: p.rifleGrenadeAt.x, z: p.rifleGrenadeAt.z, fire: !!p.rifleGrenadeAt.fire }
       : null;
     I.smoke[i] = 0;
     I.treat[i] = p.treat >= 0 ? p.treat : -1;
     I.drag[i] = p.drag >= 0 ? p.drag : -1;
-    this.avoidPts[i] = null;
+    rt.avoidPts[i] = null;
     return true;
-  };
+  }
   /* The enemy positions his move should keep out of sight of ([{x, z}],
      up to a few): the world plans the way accordingly. One decision long. */
   Runtime.prototype.avoid = function (i, pts) {
@@ -2199,11 +2242,13 @@
     out.treat = I.treat[i];
     out.drag = I.drag[i];
     out.avoid = I.move[i] ? this.avoidPts[i] || null : null;
-    out.direct = i === this.player; // the player steers: no route planned round walls for him
-    out.steady = out.direct && this.playerSteady; // and steadies his aim (LT)
-    out.fast = out.direct && this.playerFast; // and crawls fast (Run held, prone)
-    out.evenCrawl = out.direct && this.playerEvenCrawl; // and crawls backward as fast as forward
-    out.roll = out.direct ? this.playerRoll : null; // and rolls, toward this point
+    var control = i === this.player ? this : this.remoteControls && this.remoteControls[i];
+    out.direct = !!control; // the player steers: no route planned round walls for him
+    out.steady = !!(control && control.playerSteady);
+    out.fast = !!(control && control.playerFast);
+    out.evenCrawl = !!(control && control.playerEvenCrawl);
+    out.roll = (control && control.playerRoll) || null;
+    out.elev = (control && control.playerElev) || 0;
     return out;
   };
 
@@ -2239,6 +2284,9 @@
   };
 
   Runtime.prototype.reset = function (seed) {
+    if (this.remoteControls) {
+      for (var j = 0; j < this.n; j++) if (this.remoteControls[j]) this.releaseRemote(j);
+    }
     this.epoch++;
     this.t = 0;
     this.seq = 0;

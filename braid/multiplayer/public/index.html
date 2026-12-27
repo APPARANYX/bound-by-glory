@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#111712" />
+    <title>BRAID · Multiplayer</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/client.js"></script>
+  </head>
+  <body>
+    <main id="lobby">
+      <header>
+        <span class="brand">
+          <svg width="32" height="34" viewBox="0 0 32 34" fill="none" aria-hidden="true">
+            <path d="M2 2H30V19L16 32L2 19Z" stroke="currentColor" stroke-width="2" />
+            <path
+              d="M6 18L16 10L26 18M6 12L16 4L26 12M10 21L16 16L22 21"
+              stroke="currentColor"
+              stroke-width="2.5"
+            />
+          </svg>
+          Bound by Glory
+        </span>
+        <span id="connection" role="status">Contacting server…</span>
+      </header>
+      <div class="briefing">
+        <article>
+          <div class="eyebrow">BRAID &nbsp; / &nbsp; Multiplayer</div>
+          <h1>Deployment</h1>
+          <p id="strength">Join a soldier on the field. AI controls unclaimed positions.</p>
+          <form id="join">
+            <fieldset>
+              <legend>Choose a side</legend>
+              <div class="teams">
+                <label><input type="radio" name="team" value="auto" checked /><span>Auto</span></label>
+                <label><input type="radio" name="team" value="us" /><span>US Army</span></label>
+                <label><input type="radio" name="team" value="ge" /><span>German Army</span></label>
+              </div>
+            </fieldset>
+            <label id="squadRow" hidden
+              >Squad number · optional
+              <input
+                type="number"
+                id="squad"
+                min="1"
+                step="1"
+                inputmode="numeric"
+                placeholder="Any available squad"
+              />
+            </label>
+            <label id="codeRow" hidden
+              >Access code
+              <input id="code" type="password" name="code" maxlength="256" autocomplete="off" />
+            </label>
+            <button type="submit" id="joinButton" class="cta" disabled>Join battle <span>→</span></button>
+            <p id="notice" role="alert"></p>
+          </form>
+          <p class="note">
+            Microphone off by default. Enable it in battle to speak. <strong>Both sides</strong> can hear you
+            within 35 m. Radio reaches your squad anywhere.
+          </p>
+        </article>
+        <figure>
+          <figcaption><strong id="scenario">Battlefield</strong><span id="sector"></span></figcaption>
+          <canvas
+            id="plan"
+            width="720"
+            height="500"
+            aria-label="Battle plan looking north with objective locations"
+          ></canvas>
+          <p>
+            Hold objectives for 20 points each at time’s up. Each enemy dead or down adds one point. Eliminate
+            the opposing force to win early.
+          </p>
+        </figure>
+      </div>
+      <footer class="desktop">
+        <span><kbd>WASD</kbd> Move</span><span><kbd>Shift</kbd> Sprint</span>
+        <span><kbd>LMB / RMB</kbd> Fire / Steady</span><span><kbd>Wheel</kbd> Zoom</span>
+        <span><kbd>C / Z</kbd> Crouch / Prone</span><span><kbd>E</kbd> Medic aid</span>
+        <span><kbd>M</kbd> Map</span><span><kbd>V / B</kbd> Local / Radio</span>
+      </footer>
+      <footer class="touch">
+        Drag the left stick to move or pull further to sprint. Use the right to aim and push past the ring to
+        fire. Hold a voice channel to talk.
+      </footer>
+      <noscript>Enable JavaScript to join a battle.</noscript>
+    </main>
+    <section id="field" hidden aria-label="Battlefield">
+      <canvas id="view" aria-label="Your soldier and nearby battlefield"></canvas>
+      <div class="bar top">
+        <span class="plate" id="unit"></span>
+        <button
+          id="mapButton"
+          class="plate score"
+          aria-expanded="false"
+          aria-controls="map"
+          title="Toggle tactical map (M)"
+        >
+          <span class="us" id="us"></span>
+          <time id="clock"></time>
+          <span class="ge" id="ge"></span><span>Map</span>
+        </button>
+        <button id="leave">Leave</button>
+      </div>
+      <canvas
+        id="map"
+        width="500"
+        height="500"
+        hidden
+        aria-label="Objective ownership and squad positions"
+      ></canvas>
+      <div id="signals">
+        <div id="speaking"></div>
+        <div id="voiceError" role="status"></div>
+        <div id="network" role="status"></div>
+      </div>
+      <div class="bar bottom">
+        <div class="plate stats">
+          <strong id="weapon"></strong> <span id="ammo"></span>
+          <div>
+            <label>HP <progress max="1" id="hp"></progress></label>
+            <label>STA <progress max="1" id="sta"></progress></label>
+          </div>
+          <div id="posture"></div>
+        </div>
+        <div class="comms">
+          <button id="mic" aria-pressed="false">Enable mic</button>
+          <button id="mute" aria-pressed="false">Mute incoming</button>
+          <button id="local" disabled><span class="desktop">V · </span>Local</button>
+          <button id="radio" disabled><span class="desktop">B · </span>Radio</button>
+        </div>
+      </div>
+      <div class="touch sticks">
+        <div id="walk" class="stick">Move</div>
+        <div class="actions">
+          <button id="stance">Stance</button>
+          <button id="zoom">Zoom</button>
+          <button id="aid" hidden>Aid</button>
+        </div>
+        <div id="aim" class="stick">Fire</div>
+      </div>
+      <div id="casualty" hidden>
+        <h2 id="condition"></h2>
+        <p id="message" role="status"></p>
+        <button class="cta" id="deploy">Take another soldier</button>
+        <button id="return">Return to lobby</button>
+      </div>
+    </section>
+  </body>
+</html>
