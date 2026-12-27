@@ -33,6 +33,7 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
     'presentation',
     'fog',
     'squad-symbols',
+    'grenade-art',
     'atlas'
   ];
   /* A factory: the game starts each battle with its options (JSON) over the exported ones. The modules run
@@ -319,8 +320,8 @@ async function pack(write, world, all, scale = 0.5) {
 /* The fx atlas (fx.js FX_ATLAS, 1744 square): combat-art.js's decals (1024 square) top left, terrain-art.js's
    damage fragments (720 square) under them and beside those the same regraded for winter by climate.js's own
    seasonalProps (as terrain-art.js does in the Ardennes), climate.js's hazes (its atmosphere's own, for mist
-   and for its other weathers: 320 x 160 each, top right) and a white block (the rest of x 1024 on, y 0-1023)
-   for flat colour. */
+   and for its other weathers: 320 x 160 each, top right), hand grenades and their shadows, frag bursts,
+   debris and the white sample for flat colour. */
 async function fxAtlas() {
   const vm = require('node:vm');
   const root = path.join(__dirname, '../../braid');
@@ -355,6 +356,13 @@ async function fxAtlas() {
   g.clearRect(1024, 0, 320, 320);
   g.drawImage(haze('mist'), 1024, 0);
   g.drawImage(haze('storm'), 1024, 160);
+  // Pack the four hand grenades between the haze and frag bursts. Preserve the white sample
+  // at (1384, 512) inside the 24 px transparent gutters between the two middle columns.
+  const grenades = await loadImage(fs.readFileSync(path.join(root, 'sprites/grenades/hand.webp')));
+  if (grenades.width !== 640 || grenades.height !== 320) throw Error('Unexpected grenade sheet size');
+  g.clearRect(1056, 344, 656, 336); // 8 px bleed for rounded UVs and linear filtering
+  g.drawImage(grenades, 1064, 352);
+  g.fillRect(1368, 496, 32, 32);
   const bursts = await loadImage(fs.readFileSync(path.join(root, 'sprites/destruction/destruction.webp')));
   // Four 144 px frag cells in the unused gap below the haze, away from the white sample.
   g.clearRect(1024, 720, 576, 144);
@@ -397,6 +405,8 @@ function install(write, tmp, world, q, packed) {
     'nests.lua',
     'trucks.lua',
     'tank_sound.lua',
+    'truck_sound.lua',
+    'vehicle_sound.lua',
     'ground.lua',
     'fx.lua',
     'water.lua',

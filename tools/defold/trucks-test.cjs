@@ -37,7 +37,49 @@ const literal = v =>
           '}'
         : JSON.stringify(v);
 
+// Weathering must preserve the alpha cutout of every truck and leave all 240 rider images alone.
+async function checkSurface() {
+  const { createCanvas, loadImage } = require('@napi-rs/canvas');
+  const dir = path.join(__dirname, '../../braid/sprites/trucks');
+  const src = await loadImage(fs.readFileSync(path.join(dir, 'trucks.webp')));
+  const ctx = createCanvas(src.width, src.height).getContext('2d');
+  const read = image => {
+    ctx.clearRect(0, 0, src.width, src.height);
+    ctx.drawImage(image, 0, 0);
+    return ctx.getImageData(0, 0, src.width, src.height).data;
+  };
+  const original = read(src);
+  let png;
+  const { frames } = await pack((f, d) => {
+    if (f === 'data/trucks.png') png = d;
+  }, 1);
+  const revised = read(await loadImage(png));
+  for (const [name, { rects }] of Object.entries(frames)) {
+    for (const [x, y, w, h] of rects) {
+      let changes = 0;
+      for (let j = y; j < y + h; j++)
+        for (let i = x; i < x + w; i++) {
+          const k = (j * src.width + i) * 4;
+          if (name === 'road dust') {
+            if (revised[k + 3]) changes++;
+            continue;
+          }
+          assert.equal(revised[k + 3], original[k + 3], name);
+          if (
+            revised[k] !== original[k] ||
+            revised[k + 1] !== original[k + 1] ||
+            revised[k + 2] !== original[k + 2]
+          )
+            changes++;
+        }
+      if (name.startsWith('rider ')) assert.equal(changes, 0, name);
+      else assert.ok(changes > 100, name);
+    }
+  }
+}
+
 (async () => {
+  await checkSurface();
   const files = {};
   const data = await pack((f, d) => (files[f] = d));
   const tanks = await tankPack.pack(() => {});
@@ -70,6 +112,7 @@ const literal = v =>
         assert(frames, "no pictures " .. tostring(q.anim))
         assert(frames[q.frame + 1], q.anim .. " has no frame " .. q.frame)
         assert(q.w > 0 and q.h > 0 and q.x == q.x and q.y == q.y and q.angle == q.angle, q.part)
+        assert(not q.alpha or q.alpha >= 0 and q.alpha <= 1, q.part .. " alpha")
         if q.part:match("^rider") then riders = riders + 1 end
       end
       return riders
@@ -130,7 +173,7 @@ const literal = v =>
   );
   assert.ok(classes.split(' ').length >= 2, 'more than one class rode: ' + classes);
 
-  // 3. A wreck: scorch, the blast, its fire, then only the burnt body; no wheels, nobody on it.
+  // 3. A wreck: the blast leads the two fires. The smoke grows from the wreck a little later.
   const wreck = t =>
     run(`local list = T.layout({id = "x", side = "ge", x = 0, z = 0, heading = 1, steer = 0, roll = 0, v = 0,
       wreck = true, destroyedAt = 10, seats = 255}, ${t})
@@ -139,8 +182,24 @@ const literal = v =>
       for _, q in ipairs(list) do parts[#parts + 1] = q.part end
       table.sort(parts)
       return table.concat(parts, " ")`);
-  assert.equal(wreck(10.1), 'body boom fire1 fire2 scorch soot1 soot2');
-  assert.equal(wreck(60), 'body scorch');
+  assert.equal(wreck(10), 'body boom scorch');
+  assert.equal(wreck(10.15), 'body boom fire1 scorch');
+  assert.equal(wreck(10.3), 'body boom fire1 fire2 scorch');
+  assert.equal(wreck(10.6), 'body boom fire1 fire2 scorch soot1');
+  assert.equal(wreck(12), 'body fire1 fire2 scorch soot1 soot2');
+  assert.equal(wreck(35), 'body scorch');
+  run(`function parts(st, now)
+      local out = {}
+      for _, q in ipairs(T.layout(st, now)) do out[q.part] = q end
+      return out
+    end
+    local st = {side = "ge", heading = 0, wreck = true, destroyedAt = 0, wheelSpeed = 7, roll = 4}
+    local a, b = parts(st, .6), parts(st, 1.1)
+    assert(not a.dust1 and not a.dust2 and a.body.char)
+    assert(a.soot1.w < b.soot1.w and a.soot1.alpha < b.soot1.alpha)
+    assert(b.fire1.w ~= parts(st, 1.2).fire1.w, "flames flicker")
+    assert(parts(st, 19).fire2.alpha == 1 and parts(st, 22).fire2.alpha == .5)
+    assert(parts(st, 24.9).soot1.alpha < .02)`);
   // A moving truck: both axles, the front one turned by the lock, its wheels rolling.
   const moving = run(`local a, b = {}, {}
     for _, q in ipairs(T.layout({side = "us", heading = 0, steer = .4, roll = 0, seats = 0}, 0)) do a[q.part] = q end
@@ -151,6 +210,37 @@ const literal = v =>
   assert.equal(+moving[0], -0.4);
   assert.equal(+moving[1], 0);
   assert.notEqual(moving[2], moving[3], 'the wheels roll');
+  // 4. Only actual wheel travel on dry ground lifts dust. The truck can be blocked or backing up at positive v.
+  run(`local s = require "state"
+    local function take(roll, seen)
+      T.take({t = {{"truck", 0, 0, roll, 0, 0, roll, 7, 0, 0, 0, seen, "--------"}}})
+    end
+    T.reset()
+    take(0, 1)
+    assert(not parts(T.states(1)[1], 0).dust1, "no motion history")
+    take(.5, 1)
+    local a, b = T.states(.25)[1], T.states(.75)[1]
+    check(b, 1)
+    local left, right = parts(b, 1).dust1, parts(b, 1).dust2
+    assert(left and right and left.x < 0 and right.x > 0 and left.y < -1.8 and right.y < -1.8)
+    assert(left.alpha > 0 and right.alpha > 0 and left.alpha ~= right.alpha)
+    assert(math.abs(a.z + parts(a, 1).dust1.y - b.z - left.y) < .001, "dust stays on the road")
+    b.heading = math.pi / 2
+    local turned = parts(b, 1).dust1
+    assert(math.abs(turned.x - left.y) < .001 and math.abs(turned.y + left.x) < .001)
+    for _, weather in ipairs({"rain", "storm", "snow"}) do
+      s.climate = {weather = weather}
+      assert(not parts(b, 1).dust1, weather)
+    end
+    s.climate = {weather = "clear", season = "winter"}
+    assert(not parts(b, 1).dust2)
+    s.climate = nil
+    take(.5, 1)
+    assert(not parts(T.states(1)[1], 1).dust1, "stalled")
+    take(.38, 1)
+    assert(not parts(T.states(1)[1], 1).dust1, "slow reverse")
+    take(.88, 0)
+    assert(#T.states(.5) == 0, "hidden truck")`);
   console.log(
     `trucks-test: ok (${rows} records read back, ${riders} riders drawn as ${classes}, ${moved} moves)`
   );

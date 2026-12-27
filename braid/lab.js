@@ -1680,6 +1680,9 @@
   function unbobbed(sp) {
     return bob.x || bob.y ? [sp[0] - bob.x, sp[1] - bob.y] : sp;
   }
+  var grenadeSheet = /[?&]grenadeArt=(0|false|off)(&|$)/i.test(location.search)
+    ? null
+    : BraidGrenadeArt.load();
   var combatArt =
     typeof BraidCombatArt === 'function'
       ? BraidCombatArt(
@@ -2281,47 +2284,15 @@
       /* His own; any he sees; a friend's he hears called within 16 m once
          it is thrown (perception: "Fire in the hole!" after 0.3 s). */
       if (fps && g.from !== fps.m.id && !fpsSees(g.x, g.z, 'prone') && !fpsNoticed(g)) continue;
-      var gp = xy(g.x, g.z),
-        gh = g.h || 0,
-        isSmoke = g.kind === 'smoke';
-      if (g.landed && !isSmoke) {
-        // Lying live on the ground: a pulsing ring that tightens as the fuse burns.
-        var left = Math.max(0, g.fuse - g.t),
-          pulse = 0.5 + 0.5 * Math.sin(g.t * (8 + (4.5 - left) * 4));
-        ctx.strokeStyle = 'rgba(235,70,40,' + (0.35 + pulse * 0.5).toFixed(2) + ')';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(gp[0], gp[1], Math.max(5, (3 + left * 1.6) * scale * 0.5), 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      // The shadow stays on the ground; the grenade is drawn up the lob by
-      // its height (seen from above and a little south), and a touch larger
-      // as it nears the eye.
-      var lift = gh * scale * 0.55,
-        gr = Math.max(2.2, 0.35 * scale) * (1 + gh * 0.04);
-      ctx.fillStyle = 'rgba(0,0,0,' + Math.max(0.12, 0.38 - gh * 0.03).toFixed(2) + ')';
-      ctx.beginPath();
-      ctx.ellipse(gp[0] + gh * 0.4 * scale * 0.3, gp[1], gr * 1.1, gr * 0.7, 0, 0, Math.PI * 2);
-      ctx.fill();
-      if (isSmoke) {
-        // A smoke canister: pale grey, trailing a wisp while it burns.
-        ctx.fillStyle = '#9aa096';
-        ctx.fillRect(gp[0] - gr * 0.7, gp[1] - lift - gr, gr * 1.4, gr * 2);
-        ctx.fillStyle = '#e4e6de';
-        ctx.fillRect(gp[0] - gr * 0.7, gp[1] - lift - gr * 0.2, gr * 1.4, gr * 0.4);
-        if (g.landed) {
-          var hiss = (g.t * 7) % 1;
-          ctx.fillStyle = 'rgba(230,232,224,' + (0.5 * (1 - hiss)).toFixed(2) + ')';
-          ctx.beginPath();
-          ctx.arc(gp[0] + hiss * gr * 3, gp[1] - hiss * gr * 4, gr * (1 + hiss * 2), 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else {
-        ctx.fillStyle = '#332f26';
-        ctx.beginPath();
-        ctx.arc(gp[0], gp[1] - lift, gr, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      var gp = xy(g.x, g.z);
+      BraidGrenadeArt.draw(
+        ctx,
+        grenadeSheet && grenadeSheet.naturalWidth ? grenadeSheet : null,
+        g,
+        gp[0],
+        gp[1],
+        scale
+      );
     }
 
     if (!SMOKE_OVER) drawSmokes(b);

@@ -153,6 +153,7 @@ function M.states(now, spec)
         M.shots[i] = (M.shots[i] or 0) + (fires and dt * RATE or 0)
         local shell = M.shells[i] or {n = 0, fired = cannon}
         M.shells[i] = shell
+        shell.destroyedAt = wreck and (shell.destroyedAt or now) or nil
         if cannon > shell.fired and not wreck then
             shell.due = now + FLIGHT
             shell.pending = {x=M.spot[1] + col * ACROSS + x + math.sin(turret) * RANGE,
@@ -169,7 +170,7 @@ function M.states(now, spec)
         out[i] = {id = "range" .. i, kind = name, x = M.spot[1] + col * ACROSS + x, z = M.spot[2] + row * DOWN + z,
             heading = heading, turret = turret, left = left, right = right, roof = roof,
             cannon = cannon, strikes = strikes, wreck = wreck, loss = i%3==1 and "cookoff" or i%3==2 and "burn" or "cold",
-            throwSide = i%2==0 and 1 or -1,
+            destroyedAt = shell.destroyedAt, throwSide = i%2==0 and 1 or -1,
             burst = {n=shell.n, x=hit.x, z=hit.z, ammo=hit.ammo, heading=hit.heading},
             crew = {crew = id, exposed = exposed or false, role = role, down = down or false, bleeding = down or false,
                 look = .9 * math.sin(now * .35 + i * 2), aim = .7 * math.sin(now * .5 + i), shots = math.floor(M.shots[i])}}

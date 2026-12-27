@@ -159,6 +159,103 @@ function cannonArt() {
   );
 }
 
+// The source flame and smoke contain a pale matte inside the silhouette. Treat neutral
+// fire pixels as thin heat, and give the non-emissive part of blasts a soot/dust ramp.
+// The white-hot centre, steel, ground marks and white smoke screens are separate.
+function gradeDestruction(g, frames) {
+  const clamp = x => Math.max(0, Math.min(1, x));
+  for (const name of ['flame', 'soot', 'cookoff', 'he', 'frag', 'ap']) {
+    for (const rect of frames[name]) {
+      const image = g.getImageData(...rect);
+      const p = image.data;
+      for (let i = 0; i < p.length; i += 4) {
+        if (!p[i + 3]) continue;
+        const r = p[i],
+          green = p[i + 1],
+          b = p[i + 2],
+          a = p[i + 3] / 255;
+        const heat = clamp((r - b - 12) / 98);
+        if (name === 'flame') {
+          p[i] = r * 1.12;
+          p[i + 1] = green * (0.23 + 0.76 * heat);
+          p[i + 2] = b * (0.03 + 0.38 * heat);
+          p[i + 3] *= 0.05 + 0.95 * Math.sqrt(heat);
+        } else if (name === 'soot') {
+          const ash = 10 + green * 0.38;
+          p[i] = ash * 1.07;
+          p[i + 1] = ash;
+          p[i + 2] = ash * 0.94;
+          p[i + 3] *= 0.54 + 0.46 * a;
+        } else {
+          const ash = name === 'cookoff' ? 0.56 : 0.74;
+          const core = clamp((r - 208) / 36) * clamp((a - 0.65) / 0.31);
+          const hot = Math.max(heat, core);
+          p[i] *= ash + (1.12 - ash) * hot;
+          p[i + 1] *= ash * 0.87 + (1 - ash * 0.87) * hot;
+          p[i + 2] *= 0.53 + 0.21 * core;
+          p[i + 3] *= 0.57 + 0.43 * Math.max(a, heat);
+        }
+      }
+      g.putImageData(image, rect[0], rect[1]);
+    }
+  }
+}
+
+// Four vacant cells after the wrecks. Bake the particles into sheets at export:
+// each layer moves as one sprite, independent of the game's random streams.
+function cookoffArt(g, frames) {
+  let seed = 1729;
+  const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const cell = 128;
+  for (const [index, name] of ['heat', 'pressure', 'sparks', 'embers'].entries()) {
+    const x = (4 + index) * cell,
+      y = 7 * cell;
+    for (const list of Object.values(frames))
+      if (list.some(([u, v]) => u === x && v === y)) throw Error('Occupied destruction cell: ' + name);
+    frames[name] = [[x, y, cell, cell]];
+    g.save();
+    g.clearRect(x, y, cell, cell);
+    g.translate(x + 64, y + 64);
+    if (name === 'heat') {
+      const light = g.createRadialGradient(0, 0, 0, 0, 0, 62);
+      light.addColorStop(0, '#ffba44ed');
+      light.addColorStop(0.32, '#ff700c92');
+      light.addColorStop(0.68, '#ff4c041f');
+      light.addColorStop(1, '#ff4c0400');
+      g.fillStyle = light;
+      g.fillRect(-63, -63, 126, 126);
+    } else if (name === 'pressure') {
+      for (let i = 0; i < 500; i++) {
+        const a = rand() * Math.PI * 2,
+          r = 39 + 10 * rand() + 2 * Math.sin(a * 7);
+        const u = r * Math.cos(a),
+          v = r * Math.sin(a);
+        const dust = g.createRadialGradient(u, v, 0, u, v, 3 + 7 * rand());
+        dust.addColorStop(0, i % 3 ? '#e2ad6c34' : '#81573737');
+        dust.addColorStop(1, '#d4975100');
+        g.fillStyle = dust;
+        g.fillRect(u - 10, v - 10, 20, 20);
+      }
+    } else {
+      const fast = name === 'sparks';
+      for (let i = 0; i < (fast ? 95 : 38); i++) {
+        const a = rand() * Math.PI * 2,
+          r = fast ? 18 + rand() * 42 : Math.sqrt(rand()) * 53;
+        const u = Math.cos(a),
+          v = Math.sin(a),
+          tail = fast ? 1 + 9 * rand() : 1;
+        g.strokeStyle = i % 3 ? '#ff6a0cf0' : '#ffe998';
+        g.lineWidth = 0.35 + rand() * (fast ? 0.65 : 1.25);
+        g.beginPath();
+        g.moveTo(u * (r - tail), v * (r - tail));
+        g.lineTo(u * r, v * r);
+        g.stroke();
+      }
+    }
+    g.restore();
+  }
+}
+
 async function pack(write, scale = 0.5) {
   const json = f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')),
     picture = f => loadImage(fs.readFileSync(path.join(dir, f + '.webp')));
@@ -263,11 +360,14 @@ async function pack(write, scale = 0.5) {
   const destruction = JSON.parse(fs.readFileSync(path.join(folder, 'destruction.json'), 'utf8'));
   const master = await loadImage(fs.readFileSync(path.join(folder, 'destruction.webp')));
   const half = createCanvas(1024, 1024);
-  half.getContext('2d').drawImage(master, 0, 0, 1024, 1024);
-  write('data/destruction.png', half.toBuffer('image/png'));
+  const context = half.getContext('2d');
+  context.drawImage(master, 0, 0, 1024, 1024);
   destruction.width = destruction.height = 1024;
   for (const frames of Object.values(destruction.frames))
     for (const rect of frames) for (let i = 0; i < 4; i++) rect[i] /= 2;
+  gradeDestruction(context, destruction.frames);
+  cookoffArt(context, destruction.frames);
+  write('data/destruction.png', half.toBuffer('image/png'));
   const data = {
     destruction,
     sheets,

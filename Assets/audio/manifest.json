@@ -49,6 +49,27 @@
       ]
     },
     "vehicles": {
+      "truckEngineIdleUS": [
+        "vehicles/truck-engine-idle-us-01.mp3"
+      ],
+      "truckEngineMoveUS": [
+        "vehicles/truck-engine-move-us-01.mp3"
+      ],
+      "truckEngineIdleGE": [
+        "vehicles/truck-engine-idle-ge-01.mp3"
+      ],
+      "truckEngineMoveGE": [
+        "vehicles/truck-engine-move-ge-01.mp3"
+      ],
+      "truckRoad": [
+        "vehicles/truck-road-01.mp3"
+      ],
+      "truckWreckFire": [
+        "vehicles/truck-wreck-fire-01.mp3"
+      ],
+      "truckDeath": [
+        "vehicles/truck-destroyed-01.mp3"
+      ],
       "tankEngineIdle": [
         "vehicles/tank-engine-idle-01.mp3"
       ],
@@ -92,6 +113,9 @@
       ],
       "tankEngineMoveGE": [
         "vehicles/tank-engine-move-ge-01.mp3"
+      ],
+      "tankWreckFire": [
+        "vehicles/tank-wreck-fire-01.mp3"
       ],
       "tankTreadRoll": [
         "vehicles/tank-tread-roll-01.mp3"

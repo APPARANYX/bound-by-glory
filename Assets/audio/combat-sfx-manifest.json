@@ -2,7 +2,7 @@
   "version": 1,
   "base": "Assets/audio/",
   "format": "mono MP3 48 kHz 128 kbps, mastered by scripts/normalize_audio.sh (combat/* targets)",
-  "purpose": "Combat presentation sounds that are not a weapon's own report: rounds passing the camera, ricochets, surface impacts, rounds striking a man, the man's pain, grenades being armed and bursting, soldiers' footsteps by surface (group steps) and body foley (group foley: stance changes, crawling, gear rattle, buckles), and tanks (group vehicles: engines, tracks, hatches, guns, hits, shell bursts, a tank blowing up). Generated with ElevenLabs Sound Effects by scripts/generate_combat_sfx.py (.github/workflows/combat-sfx-generate.yml on a branch); played by battle/modules/15-combat-audio.js through Assets/audio/manifest.json categories flyby, ricochet, impacts, flesh and pain, and by battle/modules/24a-grenade-audio.js through category grenades; the tanks by the Defold game (tools/defold/tank_sound.lua); steps and foley by braid/audio.js (the BRAID Lab and its Defold game) through categories footsteps and foley. Presentation only: no clip changes the battle.",
+  "purpose": "Combat presentation sounds that are not a weapon's own report: rounds passing the camera, ricochets, surface impacts, rounds striking a man, the man's pain, grenades being armed and bursting, soldiers' footsteps by surface (group steps) and body foley (group foley: stance changes, crawling, gear rattle, buckles), and tanks and trucks (group vehicles: engines, tracks, tires, fire, hatches, guns, hits, shell bursts, a tank blowing up). The seven truck clips and six sustained tank loops are mastered from OpenAI Sound. Other clips were generated with ElevenLabs Sound Effects by scripts/generate_combat_sfx.py (.github/workflows/combat-sfx-generate.yml on a branch); played by battle/modules/15-combat-audio.js through Assets/audio/manifest.json categories flyby, ricochet, impacts, flesh and pain, and by battle/modules/24a-grenade-audio.js through category grenades; vehicles by the Defold game (tools/defold/vehicle_sound.lua); steps and foley by braid/audio.js (the BRAID Lab and its Defold game) through categories footsteps and foley. Presentation only: no clip changes the battle.",
   "rules": {
     "oneSoundPerInstance": "A round plays at most one flyby clip, and its end point at most one impact or ricochet; a body it strikes one flesh hit; a man hit at most one pain clip. The runtime caps concurrent voices per group so a burst is a run of distinct sounds, never a wall of noise.",
     "singleShot": "A clip marked singleShot holds exactly one event (one onset): one crack, one hit, one ricochet.",
@@ -242,6 +242,89 @@
       }
     },
     "vehicles": {
+      "truckEngineIdleUS": {
+        "variations": 1,
+        "maxDurationS": 8,
+        "role": "engine",
+        "singleShot": false,
+        "trigger": "visible US transport, crossfaded with speed",
+        "files": [
+          "vehicles/truck-engine-idle-us-01.mp3"
+        ],
+        "prompt": "Isolated 1940s petrol truck engine. Warm, uneven chug of a heavy American six-wheel cargo truck. Rounded exhaust, quiet tappets and fan. Stationary at low idle. Seamless exterior loop. No gear changes, passing, music, horns or speech.",
+        "loop": true
+      },
+      "truckEngineMoveUS": {
+        "variations": 1,
+        "maxDurationS": 8,
+        "role": "engine",
+        "singleShot": false,
+        "trigger": "visible US transport, crossfaded with speed",
+        "files": [
+          "vehicles/truck-engine-move-us-01.mp3"
+        ],
+        "prompt": "Isolated 1940s petrol truck engine. Warm, uneven chug of a heavy American six-wheel cargo truck. Rounded exhaust, quiet tappets and fan. Constant midrange RPM pulling a steady load on a test stand. Seamless exterior loop. No gear changes, passing, music, horns or speech.",
+        "loop": true
+      },
+      "truckEngineIdleGE": {
+        "variations": 1,
+        "maxDurationS": 8,
+        "role": "engine",
+        "singleShot": false,
+        "trigger": "visible GE transport, crossfaded with speed",
+        "files": [
+          "vehicles/truck-engine-idle-ge-01.mp3"
+        ],
+        "prompt": "Isolated 1940s petrol truck engine. Brisk, grainy burble of a German three-ton lorry. A little dry mechanical chatter and a tight petrol exhaust note. Stationary at low idle. Seamless exterior loop. No gear changes, passing, music, horns or speech.",
+        "loop": true
+      },
+      "truckEngineMoveGE": {
+        "variations": 1,
+        "maxDurationS": 8,
+        "role": "engine",
+        "singleShot": false,
+        "trigger": "visible GE transport, crossfaded with speed",
+        "files": [
+          "vehicles/truck-engine-move-ge-01.mp3"
+        ],
+        "prompt": "Isolated 1940s petrol truck engine. Brisk, grainy burble of a German three-ton lorry. A little dry mechanical chatter and a tight petrol exhaust note. Constant midrange RPM pulling a steady load on a test stand. Seamless exterior loop. No gear changes, passing, music, horns or speech.",
+        "loop": true
+      },
+      "truckRoad": {
+        "variations": 1,
+        "maxDurationS": 8,
+        "role": "wheels",
+        "singleShot": false,
+        "trigger": "while rolling, level and rate follow speed",
+        "files": [
+          "vehicles/truck-road-01.mp3"
+        ],
+        "prompt": "Truck tyres rolling on hard-packed gravel, close soft crunch, wood body chatter and scattered dull suspension bumps. Constant speed and loudness. No engine, voices or music.",
+        "loop": true
+      },
+      "truckWreckFire": {
+        "variations": 1,
+        "maxDurationS": 8,
+        "role": "fire",
+        "singleShot": false,
+        "trigger": "burning truck, fades with the flames",
+        "files": [
+          "vehicles/truck-wreck-fire-01.mp3"
+        ],
+        "prompt": "Cargo truck fire, steady soft fuel roar and crisp wood crackles. Loop outdoors near the wreck with no speech, engine, gunfire or music.",
+        "loop": true
+      },
+      "truckDeath": {
+        "variations": 1,
+        "maxDurationS": 4,
+        "role": "explosion",
+        "singleShot": true,
+        "trigger": "one live truck becomes a wreck",
+        "files": [
+          "vehicles/truck-destroyed-01.mp3"
+        ],
+        "prompt": "One sharp thump and rolling boom as a transport is destroyed, scattered metal and wooden debris falling over the tail. Outdoor field recording with a clean decay. No other explosions or voices."
+      },
       "tankEngineIdleUS": {
         "variations": 1,
         "maxDurationS": 8,
@@ -275,7 +358,7 @@
         "files": [
           "vehicles/tank-engine-idle-ge-01.mp3"
         ],
-        "prompt": "Photorealistic field-recorded sound effect, outdoors, no music, no voices, no electronic or gamey tones. A WW2 German panzer's Maybach V12 petrol engine idling, heard from ten metres: a smooth, deep, growling rumble with a faint mechanical whine. Constant level, stationary, no revving, no tracks.",
+        "prompt": "Photorealistic field-recorded sound effect, outdoors, no music, no voices, no electronic or gamey tones. A WW2 German panzer's Maybach V12 petrol engine idling, heard from ten metres: a smooth, deep, growling rumble with a low exhaust burble, no whine. Constant level, stationary, no revving, no tracks.",
         "loop": true
       },
       "tankEngineMoveGE": {
@@ -287,7 +370,19 @@
         "files": [
           "vehicles/tank-engine-move-ge-01.mp3"
         ],
-        "prompt": "Photorealistic field-recorded sound effect, outdoors, no music, no voices, no electronic or gamey tones. A WW2 German panzer's Maybach V12 petrol engine under load at steady high revs, heard from ten metres: a powerful growling roar with a transmission whine over it. Constant level and pitch, no gear change, no tracks.",
+        "prompt": "Photorealistic field-recorded sound effect, outdoors, no music, no voices, no electronic or gamey tones. A WW2 German panzer's Maybach V12 petrol engine under load at steady high revs, heard from ten metres: a powerful growling roar with an even low exhaust pulse, no transmission whine. Constant level and pitch, no gear change, no tracks.",
+        "loop": true
+      },
+      "tankWreckFire": {
+        "variations": 1,
+        "maxDurationS": 8,
+        "role": "fire",
+        "singleShot": false,
+        "trigger": "burning wreck within 70 m, fades with visible fire",
+        "files": [
+          "vehicles/tank-wreck-fire-01.mp3"
+        ],
+        "prompt": "A burning tank wreck outdoors at six metres. Deep wind-fed roar of burning fuel, softly buffeting flames, close crackles, small pops and occasional muted pings of cooling metal. Dry isolated continuous field recording. No engine, no explosions, no voices or music.",
         "loop": true
       },
       "tankTreadRoll": {
@@ -307,7 +402,7 @@
         "maxDurationS": 2.5,
         "role": "tracks",
         "singleShot": true,
-        "trigger": "now and then while moving, more in a turn",
+        "trigger": "legacy catalog only, unused by BRAID",
         "files": [
           "vehicles/tank-tread-squeal-01.mp3",
           "vehicles/tank-tread-squeal-02.mp3",

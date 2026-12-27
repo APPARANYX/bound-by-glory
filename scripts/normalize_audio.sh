@@ -50,7 +50,7 @@ method_for() {
     */foley/*.mp3) echo "transient" ;;
     # Combat effects (combat-sfx-manifest.json): cracks, hits and short cries, all one event.
     */combat/*.mp3) echo "transient" ;;
-    */vehicles/tank-cannon-*.mp3|*/vehicles/tank-impact-*.mp3|*/vehicles/tank-destroyed-*.mp3) echo "transient" ;;
+    */vehicles/tank-cannon-*.mp3|*/vehicles/tank-impact-*.mp3|*/vehicles/tank-destroyed-*.mp3|*/vehicles/truck-destroyed-*.mp3) echo "transient" ;;
     */vehicles/tank-hatch-*.mp3|*/vehicles/tank-hit-*.mp3|*/vehicles/tank-shell-burst-*.mp3) echo "transient" ;;
     */aircraft/bomb-explosion-*.mp3) echo "transient" ;;
     *) echo "integrated" ;;
@@ -72,7 +72,7 @@ transient_target_for() {
     # handling foley.
     */weapons/shared/*.mp3) echo "-22.0" ;;
     */weapons/cannon-*.mp3|*/vehicles/tank-cannon-*.mp3) echo "-13.0" ;;
-    */grenades/explosion-*.mp3|*/aircraft/bomb-explosion-*.mp3|*/vehicles/tank-destroyed-*.mp3|*/vehicles/tank-shell-burst-*.mp3) echo "-14.0" ;;
+    */grenades/explosion-*.mp3|*/aircraft/bomb-explosion-*.mp3|*/vehicles/tank-destroyed-*.mp3|*/vehicles/truck-destroyed-*.mp3|*/vehicles/tank-shell-burst-*.mp3) echo "-14.0" ;;
     */vehicles/tank-hatch-*.mp3) echo "-26.0" ;;
     *) echo "-16.0" ;;
   esac
@@ -91,7 +91,7 @@ target_for() {
     */voices/*) echo "-18.0" ;;
     */weapons/foley/*.mp3) echo "-20.0" ;;
     "$ROOT/rifle.mp3"|"$ROOT/carbine.mp3"|"$ROOT/lmg.mp3"|"$ROOT/pistol.mp3"|*/weapons/rifle-*.mp3|*/weapons/smg-*.mp3|*/weapons/lmg-*.mp3|*/weapons/hmg-*.mp3|*/weapons/pistol-*.mp3) echo "-19.0" ;;
-    */grenades/*.mp3|*/weapons/cannon-*.mp3|*/vehicles/tank-cannon-*.mp3|*/vehicles/tank-impact-*.mp3|*/vehicles/tank-destroyed-*.mp3|*/aircraft/bomb-explosion-*.mp3) echo "-21.0" ;;
+    */grenades/*.mp3|*/weapons/cannon-*.mp3|*/vehicles/tank-cannon-*.mp3|*/vehicles/tank-impact-*.mp3|*/vehicles/tank-destroyed-*.mp3|*/vehicles/truck-destroyed-*.mp3|*/aircraft/bomb-explosion-*.mp3) echo "-21.0" ;;
     */vehicles/*.mp3|*/aircraft/*.mp3) echo "-22.0" ;;
     */ambience/*.mp3) echo "-26.0" ;;
     *) echo "" ;;
