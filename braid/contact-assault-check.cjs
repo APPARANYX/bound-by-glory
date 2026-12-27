@@ -60,6 +60,7 @@ function begin(changes = {}) {
   return { rt, h, line, sent, cycle };
 }
 const seen = t => ({ x: 250, z: 250, conf: 1, observedAt: t - 1 });
+const now = d => d.sentAt + 1;
 
 for (const missing of [...stack.slice(-4), 'measuredProximity'])
   for (const value of [false, undefined])
@@ -91,6 +92,26 @@ for (const [on, change, stopped] of [
   const { cycle } = begin({ contactAssault: on });
   assert.ok(cycle(5).step > 5);
   assert.equal(cycle(10, change).stopped, stopped);
+}
+// He stepped off for an objective where he believed no enemy. After 15 s of reports with the enemy on it and none of his squads
+// there, he breaks off. An enemy beside it, a squad of his on it, or an enemy he knew of at the step-off is no lost race.
+for (const [known, change, stopped] of [
+  [null, () => {}, 25],
+  [null, d => void (d.contact.x += 40), undefined],
+  [null, (d, k) => void (k === 1 && ((d.x = 250), (d.z = 250))), undefined],
+  [null, d => void (now(d) === 20 && (d.contact = null)), 36],
+  [250, () => {}, undefined],
+  [290, () => {}, undefined]
+]) {
+  const { cycle } = begin();
+  const sees = (d, k) => {
+    d.contact = seen(now(d));
+    change(d, k);
+  };
+  assert.ok(cycle(5, d => void (known && (d.contact = { ...seen(5), x: known }))).step > 5);
+  let first;
+  for (let t = 10; t <= 40; t += 1) if (cycle(t, sees)?.stopped != null) first ??= t;
+  assert.equal(first, stopped);
 }
 // Hearing from nobody is not a sighting: he has lost hold of that attack, and stops it.
 {
@@ -234,6 +255,22 @@ for (const on of [true, false]) {
   assert.deepEqual([c.order.x, c.order.z], on ? past : [w.x, w.z]);
   assert.equal(c.lineReady, on);
 }
+// Most of its men at the line and one or two far behind: the squad is there, and the army does not wait for them.
+for (const [on, there, ready] of [
+  [true, 5, true],
+  [true, 4, false],
+  [false, 7, false]
+]) {
+  const { rt, j, w, brief, at, look } = squad(on);
+  assert.equal(rt.children[j].length, 8);
+  rt.children[j].forEach((k, n) => ([rt.f.x[k], rt.f.z[k]] = [w.x + (n < there ? 24 : 90), w.z]));
+  brief();
+  at(w.x + 26, w.z);
+  assert.equal(look().lineReady, ready);
+  rt.t = 10;
+  brief({ step: 9 });
+  assert.equal(look().order.posture, ready ? 'assault' : 'defend');
+}
 // Spent, the squad stops itself, and no later look starts it again.
 for (const broken of [
   (rt, j) => (rt.f.strength[j] = 0.2),
@@ -268,5 +305,5 @@ for (const broken of [
   assert.deepEqual([c.order.posture, c.order.mission, c.lineStop], ['defend', 'departureLine', false]);
 }
 console.log(
-  'Contact assault: flag chain, step-off in contact, sightings on the way, small efforts, own halts and the watch passed'
+  'Contact assault: flag chain, step-off in contact, sightings on the way, small efforts, stragglers, own halts, the watch and a lost race passed'
 );

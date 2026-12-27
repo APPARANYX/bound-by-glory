@@ -3643,6 +3643,13 @@
     });
   }
 
+  // The enemy is on the objective and none of his squads is, on reports under EVIDENCE_HOT s.
+  function enemyOn(rt, force, o) {
+    const on = at => dist(at.x, at.z, o.x, o.z) <= o.r;
+    const reps = Object.values(rt.reports[force] || {}).filter(r => fresh(rt, r, true));
+    return !reps.some(on) && reps.some(r => contactState(rt, r, true) && on(r.contact));
+  }
+
   // Keep the attack assignment (including its cost clock) throughout assembly.
   // The rally point is issued geography. The line is perpendicular to that
   // approach, a hold area around its centre, never a list of soldier positions.
@@ -3729,8 +3736,13 @@
       // Do not recall advancing squads to the line on a late pre-release
       // receipt. A withdrawal, lost observer or loss of power stops the move.
       const movers = P.effort.filter(j => rt.ext[j] !== w.observer);
+      /* contactAssault: he stepped off for an objective where he believed no enemy. With the enemy on it, and none of his
+         own, for EVIDENCE_HOT s, that race is lost. */
+      if (w.race) w.lostAt = enemyOn(rt, force, o) ? (w.lostAt ?? rt.t) : null;
+      const beaten = w.lostAt != null && rt.t - w.lostAt >= EVIDENCE_HOT;
       if (
         !valid ||
+        beaten ||
         // contactAssault: a watch that sees the enemy is doing its job.
         !(press ? w.observer == null || watching(w.observer) : ready(w.observer)) ||
         !(coursePower(picture, rt, movers).share >= EFFORT_SHARE) ||
@@ -3738,7 +3750,7 @@
       ) {
         if (w.stopped == null) {
           w.stopped = rt.t;
-          rt.trace(force, 'assembly', 'halt ' + w.axis);
+          rt.trace(force, 'assembly', 'halt ' + w.axis + (beaten ? ': the enemy got there first' : ''));
         }
       }
       return;
@@ -3767,6 +3779,7 @@
     w.observer = observer;
     w.step = releaseAt;
     if (press) {
+      w.race = !believedThreat(rt, force, o);
       // A line formed again for the same assignment gives its attack no second clock.
       const stepped = ledgerOf(rt, force).stepped;
       if (!(stepped[w.axis] >= Math.min(...members.map(id => inbox[id].assignedAt))))

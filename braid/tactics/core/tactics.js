@@ -184,6 +184,14 @@
     }
   }
 
+  // As many of the squad's living men are there as end a bound (60%).
+  function mostAt(rt, s, at) {
+    const men = livingChildren(rt, s);
+    return (
+      men.filter(j => dist(rt.f.x[j], rt.f.z[j], at.x, at.z) <= at.r).length >= Math.ceil(men.length * 0.6)
+    );
+  }
+
   /* ---- context: one bounded snapshot, built from beliefs only ---- */
 
   function context(rt, i) {
@@ -245,7 +253,8 @@
         local = status[i] = { at: w.at, axis: w.axis, halted: false };
       /* contactAssault: the attack goes in to meet the enemy, so seeing him stops nobody. Until the step-off a
          squad that has met him, or is nearer the objective than the line, is ready where it stands and leaves
-         from there. Losing its men, its nerve or its friends still stops it. */
+         from there. With most of its men at the line it is there: one man who cannot get there does not keep the
+         army waiting. Losing its men, its nerve or its friends still stops it. */
       const met = c.contact || !!c.threat,
         press = !!rt.flags.contactAssault;
       if (press && w.step == null) local.met = met || dist(c.x, c.z, o.x, o.z) <= dist(w.x, w.z, o.x, o.z);
@@ -255,7 +264,7 @@
         c.sawWithdraw ||
         c.strength < c.doctrine.withdrawStrength ||
         c.morale > c.doctrine.withdrawStress;
-      const inArea = !!local.met || dist(c.x, c.z, w.x, w.z) <= w.r;
+      const inArea = !!local.met || dist(c.x, c.z, w.x, w.z) <= w.r || (press && mostAt(rt, i, w));
       if (w.stopped || (w.step != null && (risk || (local.started == null && !inArea)))) local.halted = true;
       if (!local.halted && !w.watch && w.step != null && t >= w.step) {
         if (local.started == null) {

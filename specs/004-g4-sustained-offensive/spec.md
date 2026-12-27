@@ -4,11 +4,12 @@
 
 ### User Story 1 — Attack into contact (P1)
 
-**Requirements**: FR-001, FR-002
+**Requirements**: FR-001, FR-002, FR-008
 **Owner (layer and capability)**: Claude, force intent and squad execution
 
-- **FR-001** With contactAssault, meeting or seeing the enemy stops no attack. Before the step-off a squad that has met him, or is nearer the objective than the line, is ready where it stands and leaves from there. A squad still stops for its losses, its nerve, isolation or friends withdrawing, and that still stops the assault. This replaces, with the option on, the rule of [G4 coordinated main assault](../004-g4-coordinated-assault/spec.md) FR-002 that contact cannot license a departure.
+- **FR-001** With contactAssault, meeting or seeing the enemy stops no attack. Before the step-off a squad that has met him, or is nearer the objective than the line, is ready where it stands and leaves from there. A squad is at the line when 60% of its living men are, the share that ends a bound, so one man who cannot get there does not keep the army waiting. A squad still stops for its losses, its nerve, isolation or friends withdrawing, and that still stops the assault. This replaces, with the option on, the rule of [G4 coordinated main assault](../004-g4-coordinated-assault/spec.md) FR-002 that contact cannot license a departure.
 - **FR-002** An effort too small to leave a watch and still move 60% of the available reported power goes in whole. The ledger judges an attack from its step-off, so waiting at the line in sight of the enemy is no failed attack.
+- **FR-008** With contactAssault, a lost race ends the attack. He stepped off for an objective where he believed no enemy (none reported within 50 m of it in the last 30 s, the existing estimate), and for 15 s (the existing limit of a fresh report) his reports put the enemy on it and none of his squads. An attack on an enemy he knew of at the step-off is judged by the ledger alone.
 
 ### User Story 2 — Go back when the balance has changed (P1)
 
@@ -35,5 +36,5 @@
 
 ## Acceptance Evidence
 
-SC-001. Each rule has a check that fails on the parent: step-off in contact, sightings on the way, small efforts, own halts; changed and unchanged balance, shut ways, a win while recovering; garrisons and concentration, culminated axes, a second win, a failed follow-up. Options off reproduce the parent and the shipping general exactly.
+SC-001. Each rule has a check that fails on the parent: step-off in contact, sightings on the way, small efforts, stragglers, own halts, a lost race; changed and unchanged balance, shut ways, a win while recovering; garrisons and concentration, culminated axes, a second win, a failed follow-up. Options off reproduce the parent and the shipping general exactly.
 SC-002. Pair the four fixed 600 s Meeting 4 cells against accepted #1209 with unchanged ground, response, cost, long-episode and adverse-window rules, and the frozen judge's zero rows (a split main effort, unnamed secondary assaults, reinforcement of a culminated axis, exits from a recovery on time alone). Require independent review and required CI. No activation, held-out tests, judge changes, G5 or merge.
