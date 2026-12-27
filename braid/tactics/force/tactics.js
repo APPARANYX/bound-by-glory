@@ -3269,6 +3269,12 @@
   // HQ sees only the return carried by the ordinary radio channel.
   function probeEnd(rt, force, P, probe) {
     if (!P.consolidate || P.steps.length || P.consolidatedAt !== probe.consolidatedAt) return 'superseded';
+    // A return delivered before the deadline is already known when the
+    // force's next think lands on the deadline. Do not let the clock erase it.
+    const timely = m => m.reply && m.reply.deliveredAt < probe.until;
+    if (probe.members.some(m => timely(m) && ['halted', 'refused', 'expired', 'withdrawn'].includes(m.reply.status)))
+      return 'stopped';
+    if (probe.members.every(m => timely(m) && m.reply.status === 'arrived')) return 'observed';
     if (rt.t >= probe.until) return 'expired';
     if (probe.members.some(m => ['halted', 'refused', 'expired', 'withdrawn'].includes(m.reply?.status)))
       return 'stopped';

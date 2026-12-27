@@ -312,6 +312,52 @@ const snapshot = Tactics.brief(reject.rt, reject.h);
 assert.equal(snapshot.probes[0].reason, 'stopped');
 snapshot.probes[0].members[0].x = 0;
 assert.notEqual(record.members[0].x, 0);
+// A return delivered before the deadline is known before the force's next
+// think lands on the deadline. Expiry must not erase that outcome.
+function boundaryProbe(deliveredAt, sentAt) {
+  const r = stage(),
+    rec = r.probe;
+  r.rt.t = deliveredAt;
+  for (const leg of rec.members) {
+    r.rt.deliver({
+      kind: 'sitrep',
+      from: r.rt.idOf(leg.squad),
+      to: r.h,
+      data: {
+        x: 70,
+        z: 35,
+        size: 8,
+        strength: 1,
+        transit: 0,
+        stress: 0,
+        posture: 'defend',
+        assignedAt: 1,
+        sentAt,
+        probeEpoch: rec.epoch,
+        probe: {
+          epoch: rec.epoch,
+          at: rec.at,
+          until: rec.until,
+          id: rec.id,
+          axis: rec.axis,
+          x: leg.x,
+          z: leg.z,
+          r: leg.r,
+          receivedAt: 81,
+          acceptedAt: 82,
+          departedAt: 83,
+          observedAt: 138.5,
+          status: 'arrived'
+        }
+      }
+    });
+  }
+  assert.ok(rec.members.every(m => m.reply?.status === 'arrived'));
+  runForce(r, 140);
+  return rec;
+}
+assert.equal(boundaryProbe(139, 138.9).reason, 'observed');
+assert.equal(boundaryProbe(141, 140.5).reason, 'expired');
 function walk(mode = 'clear') {
   const b = createBattle(enabled),
     rt = b.rt,
