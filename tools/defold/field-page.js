@@ -20,6 +20,10 @@ const paths = {
   gear: 'M2 6h5m4 0h11M2 12h12m4 0h4M2 18h6m4 0h10M7 4h4v4H7zM14 10h4v4h-4zM8 16h4v4H8z',
   lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3',
   back: 'M20 12H4m7-7-7 7 7 7',
+  zoom: 'M17 17l5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0M6 10h8M10 6v8',
+  unzoom: 'M17 17l5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0M6 10h8',
+  map: 'M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17M15 5v17',
+  check: 'M4 12l5 5 11-11',
   next: 'M4 12h16m-7-7 7 7-7 7',
   machine: 'M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3m-6 14v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
   desktop: 'M2 4h20v13H2zM12 17v3m-5 0h10',
@@ -86,6 +90,7 @@ function loadProfile() {
     name: name(p?.name, 'Private'),
     squad: name(p?.squad, 'Able'),
     crest: int(p?.crest, 4),
+    portrait: int(p?.portrait, 4),
     side: int(p?.side, 2),
     slot: int(p?.slot, 5),
     role: int(p?.role, 5)
@@ -106,7 +111,14 @@ let pending = false,
   gamepad = false,
   status = '',
   made = false,
-  chartHits = [];
+  chartHits = [],
+  portrait,
+  closeMap = false,
+  pane = 'map';
+const number = n => String(n + 1).padStart(2, '0');
+const photo = n => '<span class="photo face' + n + '" aria-hidden="true"></span>';
+const smallScreen = () => window.matchMedia?.('(max-width:660px)').matches;
+
 const queue = [];
 const ready = m => m.state === 'ai' || m.state === 'you';
 const current = () => battle?.groups.flatMap(g => g.men).find(m => m.state === 'you');
@@ -121,20 +133,26 @@ function paint(name, body, focus) {
   const el = (focus && root.querySelector(focus)) || root.querySelector('button:not(:disabled)');
   if (el) {
     el.focus({ preventScroll: true });
-    const roll = el.closest('.roll');
-    // Bring the selected row into view without scrolling the map off a phone.
-    if (roll)
-      roll.scrollTop = Math.max(0, el.getBoundingClientRect().bottom - roll.getBoundingClientRect().bottom);
+    revealSeat(el);
   }
+}
+function revealSeat(el) {
+  const roll = el?.closest('.roll');
+  if (!roll) return;
+  // Scroll only the roster, leaving the outer page and map in place.
+  const row = el.getBoundingClientRect(),
+    list = roll.getBoundingClientRect();
+  roll.scrollTop += Math.max(0, row.bottom - list.bottom) + Math.min(0, row.top - list.top);
 }
 function home(note = '') {
   const soon = (id, title) =>
     btn('', icon(id) + title + '<small>' + icon('lock') + ' Coming soon</small>', '', 'disabled');
   paint(
     'home',
-    '<section class="front"><div class="wordmark" aria-label="Bound by Glory" role="img"></div>' +
+    '<div class="motes" aria-hidden="true"></div>' +
+      '<section class="front"><div class="wordmark" aria-label="Bound by Glory" role="img"></div>' +
       '<nav aria-label="Main menu">' +
-      btn('quick', icon('play') + 'Quick Play' + icon('next'), 'gold') +
+      btn('quick', icon('play') + '<span>Quick Play</span>' + icon('next'), 'gold') +
       soon('campaign', 'Campaign') +
       soon('multi', 'Multiplayer') +
       btn('profile', icon('person') + 'Character Customization') +
@@ -142,17 +160,30 @@ function home(note = '') {
       '</nav><div class="feedback" role="status">' +
       esc(note) +
       '</div></section>' +
-      '<div class="identity">' +
-      badge(profile.crest) +
-      '<div><b>' +
-      esc(profile.name) +
-      '</b><small>' +
-      esc(profile.squad) +
-      ' · ' +
-      roles[profile.role] +
-      '</small></div></div>' +
-      '<div class="foot"><span>★ &nbsp; LOCAL PLAY</span><span>' +
-      (cfg ? 'BRAID &nbsp; / &nbsp; QUICK PLAY' : 'Preparing battlefield…') +
+      btn(
+        'profile',
+        photo(profile.portrait) +
+          '<span class="idtext"><b>' +
+          esc(profile.name) +
+          '</b><small>' +
+          esc(profile.squad) +
+          ' ' +
+          number(profile.slot) +
+          ' · ' +
+          roles[profile.role] +
+          '</small></span>' +
+          badge(profile.crest),
+        'identity',
+        'title="Edit service record"'
+      ) +
+      '<div class="foot"><span class="mode">' +
+      icon('Star') +
+      ' Local play</span>' +
+      '<span class="keys" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> Navigate &nbsp; <kbd>Enter</kbd> Select</span>' +
+      '<span class="scenario">' +
+      (cfg
+        ? esc(cfg.scenarios.find(c => c.id === scenario)?.label || 'Quick Play')
+        : 'Preparing battlefield…') +
       '</span></div>'
   );
 }
@@ -170,25 +201,61 @@ function panel(name, title, contents, action, button) {
     name === 'confirm' ? '[data-action="back"]' : '[data-action="' + action + '"]'
   );
 }
+
+function record(name, squad, crest, side, slot, role) {
+  return (
+    photo(portrait) +
+    '<div><span class="kicker">Service record</span><b>' +
+    esc(name.trim() || 'Private') +
+    '</b><small>' +
+    forces[side] +
+    ' · ' +
+    roles[role] +
+    '</small><small>Squad ' +
+    number(slot) +
+    ' / ' +
+    esc(squad.trim() || 'Able') +
+    '</small></div>' +
+    badge(crest)
+  );
+}
+function updateRecord() {
+  root.querySelector('.seal').innerHTML = record(
+    get('call').value,
+    get('unit').value,
+    +get('crest').value,
+    +get('side').value,
+    +get('slot').value,
+    +get('role').value
+  );
+}
 function customize() {
   const p = profile;
+  portrait = p.portrait;
   panel(
     'profile',
     'Character Customization',
-    '<div class="seal">' +
-      badge(p.crest) +
-      '<div><b>' +
-      esc(p.name) +
-      '</b><small>Personal insignia</small></div></div>' +
-      '<div class="pairs">' +
+    '<div class="file"><div class="dossier"><div class="seal">' +
+      record(p.name, p.squad, p.crest, p.side, p.slot, p.role) +
+      '</div><div class="faces" role="group" aria-label="Choose portrait">' +
+      [0, 1, 2, 3]
+        .map(n =>
+          btn(
+            'face',
+            photo(n) + icon('check'),
+            '',
+            'data-i="' + n + '" aria-label="Portrait ' + (n + 1) + '" aria-pressed="' + (portrait === n) + '"'
+          )
+        )
+        .join('') +
+      '</div></div><div class="form"><div class="pairs">' +
       field('call', 'Callsign', p.name, 18) +
       select('Insignia', 'crest', crests, p.crest) +
       field('unit', 'Squad name', p.squad, 18) +
-      select('Formation slot', 'slot', ['01', '02', '03', '04', '05'], p.slot) +
+      select('Squad number', 'slot', ['01', '02', '03', '04', '05'], p.slot) +
       select('Faction', 'side', forces, p.side) +
       select('Preferred role', 'role', roles, p.role) +
-      '</div>' +
-      '<p>Quick Play looks for your squad and role first. Each soldier keeps their issued equipment.</p>',
+      '</div><p>Quick Play selects this squad number and role when available. Your soldier keeps their issued equipment.</p></div></div>',
     'save',
     'Save character'
   );
@@ -259,6 +326,8 @@ function receive(data) {
   pending = false;
   battle = data;
   side = data.side;
+  closeMap = false;
+  pane = 'map';
   const idx = data.groups.findIndex(g => g.men.some(m => m.state === 'you'));
   const wanted = side === profile.side ? profile.slot : 0;
   const chosen =
@@ -297,15 +366,16 @@ function roleRow(m, i) {
   return btn(
     'role',
     '<span class="no">' +
-      String(i + 1).padStart(2, '0') +
+      number(i) +
       '</span>' +
-      icon(m.role) +
+      (m.state === 'you' ? photo(profile.portrait) : icon(m.role)) +
       '<span class="desc"><b>' +
       label +
       roles[m.role] +
       '</b><small>' +
       esc(kit) +
       '</small></span>' +
+      (m.mounted || m.riding ? '' : fieldKit(m.weapon)) +
       (ready(m) ? system(m) : '<small>' + (m.state === 'down' ? 'Down' : 'Killed') + '</small>'),
     'seat',
     'data-i="' +
@@ -316,19 +386,26 @@ function roleRow(m, i) {
       (!ready(m) || battle.ended ? ' disabled' : '')
   );
 }
+
+function grid(x, z, size) {
+  const cell = n => Math.max(0, Math.min(4, Math.floor((n * 5) / size)));
+  return 'ABCDE'[cell(x)] + (1 + cell(size - z));
+}
 function intel() {
   const b = battle,
     g = b.groups[slot];
   const order = g?.order ? ' · Objective ' + esc(g.order) : '';
   const fix = g?.at
-    ? g.at[2]
-      ? 'Position reported ' + Math.floor(g.at[2]) + 's ago'
-      : 'Position confirmed'
+    ? grid(g.at[0], g.at[1], b.size) +
+      ' · ' +
+      (g.at[2] ? 'Reported ' + Math.floor(g.at[2]) + 's ago' : 'Position confirmed')
     : 'Awaiting report';
   const sightings = b.contacts
     .map(
       c =>
-        (c.source === 'seen' ? 'Seen' : c.source === 'heard' ? 'Heard' : 'Reported') +
+        grid(c.x, c.z, b.size) +
+        ' ' +
+        (c.source === 'seen' ? 'seen' : c.source === 'heard' ? 'heard' : 'reported') +
         ' ' +
         Math.floor(c.age) +
         's ago'
@@ -339,7 +416,9 @@ function intel() {
     Math.round(b.size) +
     ' m &nbsp; / &nbsp; ' +
     clock(b.time) +
-    '</span></div><div class="chart"><canvas id="fm-map" width="1024" height="1024" aria-label="North-up tactical map"></canvas></div>' +
+    '</span>' +
+    btn('zoom', zoomLabel(), 'zoom', 'aria-pressed="' + closeMap + '"') +
+    '</div><div class="chart"><div class="mapview"><canvas id="fm-map" width="1024" height="1024" aria-label="North-up tactical map"></canvas></div></div>' +
     '<div class="legend"><span>● Friendly</span><span>◆ Objective</span><span>⊙ Seen / ? Report</span></div>' +
     '<div class="reports"><b>' +
     esc(nameOf(slot)) +
@@ -352,6 +431,42 @@ function intel() {
     (Number.isFinite(b.pool) ? ' · ' + b.pool + ' in reserve' : '') +
     '</div>'
   );
+}
+function zoomLabel() {
+  return icon(closeMap ? 'unzoom' : 'zoom') + (closeMap ? 'Full map' : 'Zoom in');
+}
+function setZoom() {
+  const map = get('map');
+  const fix = chartHits.find(h => h.id === battle.groups[slot]?.id);
+  // Center on the squad counter, clamping near edges to keep the paper in view.
+  const origin = n => Math.max(0, Math.min(100, (n / 512 - 0.5) * 100)) + '%';
+  map.style.transformOrigin = fix ? origin(fix.x) + ' ' + origin(fix.y) : 'center';
+  map.style.transform = closeMap ? 'scale(2)' : '';
+}
+function takeLabel(m, me) {
+  const mine = m?.state === 'you';
+  const action = mine ? 'Resume' : me ? 'Switch soldier' : 'Deploy';
+  return (
+    '<span>' +
+    action +
+    (m && !mine
+      ? '<small>Squad ' +
+        number(slot) +
+        ' · ' +
+        roles[m.role] +
+        ' ' +
+        number(battle.groups[slot].men.indexOf(m)) +
+        '</small>'
+      : '') +
+    '</span>' +
+    icon('next')
+  );
+}
+function selectSquad(i, focus) {
+  choose(i, true);
+  status = '';
+  pane = 'roster';
+  deploy(focus);
 }
 function deploy(focus) {
   const b = battle,
@@ -381,9 +496,7 @@ function deploy(focus) {
       '"></label>';
   const choices = b.groups.map(
     (v, i) =>
-      String(i + 1).padStart(2, '0') +
-      '   ' +
-      nameOf(i) +
+      (side === profile.side && i === profile.slot ? number(i) + ' ' + profile.squad : 'Squad ' + number(i)) +
       '   ·   ' +
       v.men.filter(ready).length +
       ' / ' +
@@ -391,37 +504,52 @@ function deploy(focus) {
   );
   const notice = over
     ? b.winner
-      ? 'Result · ' + esc(b.winner).toUpperCase()
+      ? 'Result · ' + String(b.winner).toUpperCase()
       : 'Battle complete'
     : status || (!m ? 'No available soldiers here. Choose another squad.' : '');
   const command = over
     ? btn('leave', 'Main menu', 'gold')
-    : btn(
-        'take',
-        (m?.state === 'you' ? 'Resume' : me ? 'Switch soldier' : 'Deploy') + icon('next'),
-        'gold',
-        !m ? 'disabled' : ''
-      );
+    : btn('take', takeLabel(m, me), 'gold', !m ? 'disabled' : '');
   paint(
     'deployment',
-    '<section class="desk"><header><div class="heading"><div class="kicker">Quick Play</div><h1>' +
+    '<section class="desk" data-pane="' +
+      pane +
+      '"><header><div class="heading"><div class="kicker">Quick Play</div><h1>' +
       title +
-      '</h1></div><div class="setup">' +
+      '</h1>' +
+      (b.locked ? '' : '<span class="battle-name">' + esc(scenarioName) + '</span>') +
+      '</div><div class="setup">' +
       setup +
       '</div></header>' +
-      '<div class="spread"><section class="map">' +
+      '<div class="tabs" role="group" aria-label="Deployment view">' +
+      btn('map', icon('map') + 'Map', '', 'aria-pressed="' + (pane === 'map') + '"') +
+      btn(
+        'roster',
+        icon('multi') + 'Squad ' + number(slot),
+        '',
+        'aria-pressed="' + (pane === 'roster') + '"'
+      ) +
+      '</div><div class="spread"><section class="map">' +
       intel() +
       '</section>' +
       '<section class="roster"><div class="unit">' +
-      badge(profile.crest) +
-      select('Squad  /  On duty', 'squad', choices, slot) +
+      (side === profile.side && slot === profile.slot ? badge(profile.crest) : icon('multi')) +
+      select(
+        side === profile.side && slot === profile.slot ? 'My squad  /  On duty' : 'Squad  /  On duty',
+        'squad',
+        choices,
+        slot
+      ) +
+      (side === profile.side && slot !== profile.slot && b.groups[profile.slot]?.men.some(ready)
+        ? btn('saved', badge(profile.crest) + 'My squad', 'saved')
+        : '') +
       '</div>' +
       '<div class="roll">' +
       (g?.men.map(roleRow).join('') || '<p>No squad available.</p>') +
-      '</div>' +
-      '<div class="notice" role="status">' +
-      notice +
       '</div></section></div>' +
+      '<div class="notice" role="status">' +
+      esc(notice) +
+      '</div>' +
       '<footer>' +
       (over ? '' : btn('leave', icon('back') + 'Main menu')) +
       btn('settings', icon('gear') + 'Settings') +
@@ -429,9 +557,15 @@ function deploy(focus) {
       (me && m?.state !== 'you' && !over ? btn('resume', 'Resume') : '') +
       command +
       '</footer></section>',
-    focus || '[aria-pressed="true"]:not(:disabled)'
+    focus ||
+      (smallScreen() && pane === 'map'
+        ? '[data-action="roster"]'
+        : m && !over
+          ? '.seat[aria-pressed="true"]'
+          : '#fm-squad')
   );
   chartHits = fieldChart(get('map'), b, g?.id);
+  setZoom();
 }
 function back() {
   if ((screen === 'settings' && from === 'deployment') || screen === 'confirm' || screen === 'conditions')
@@ -448,8 +582,15 @@ function back() {
 function act(action, i) {
   if (pending) return;
   if (action === 'profile') customize();
+  if (action === 'face') {
+    portrait = i;
+    for (const el of root.querySelectorAll('[data-action="face"]'))
+      el.setAttribute('aria-pressed', +el.dataset.i === i);
+    updateRecord();
+  }
   if (action === 'save') {
     profile = {
+      portrait,
       name: get('call').value.trim() || 'Private',
       squad: get('unit').value.trim() || 'Able',
       crest: +get('crest').value,
@@ -510,8 +651,24 @@ function act(action, i) {
     else deploy();
   }
   if (action === 'back') back();
+  if (action === 'saved') selectSquad(profile.slot);
+  if (action === 'zoom') {
+    closeMap = !closeMap;
+    setZoom();
+    const zoom = root.querySelector('.zoom');
+    zoom.setAttribute('aria-pressed', closeMap);
+    zoom.innerHTML = zoomLabel();
+  }
+  if (action === 'map' || action === 'roster') {
+    pane = action;
+    root.querySelector('.desk').dataset.pane = pane;
+    if (pane === 'roster') revealSeat(root.querySelector('.seat[aria-pressed="true"]'));
+    for (const el of root.querySelectorAll('.tabs button'))
+      el.setAttribute('aria-pressed', el.dataset.action === pane);
+  }
   if (action === 'role') {
-    target = battle.groups[slot].men[i].id;
+    const chosen = battle.groups[slot].men[i];
+    target = chosen.id;
     status = '';
     const roll = root.querySelector('.roll'),
       top = roll.scrollTop;
@@ -519,7 +676,7 @@ function act(action, i) {
     const command = root.querySelector('[data-action="take"]');
     const me = current(),
       mine = me && me.id === target;
-    command.innerHTML = (mine ? 'Resume' : me ? 'Switch soldier' : 'Deploy') + icon('next');
+    command.innerHTML = takeLabel(chosen, me);
     root.querySelector('.notice').textContent = '';
     let resume = root.querySelector('[data-action="resume"]');
     if (mine && resume) resume.remove();
@@ -558,31 +715,30 @@ root.addEventListener('click', e => {
     const r = e.target.getBoundingClientRect(),
       x = ((e.clientX - r.left) * 1024) / r.width,
       y = ((e.clientY - r.top) * 1024) / r.height;
-    const hit = chartHits.find(v => Math.hypot(v.x - x, v.y - y) <= v.r);
-    if (hit) {
-      choose(
-        battle.groups.findIndex(g => g.id === hit.id),
-        true
-      );
-      status = '';
-      deploy();
+
+    // A minimum tap radius helps small maps. Always use the nearest counter.
+    let hit,
+      distance = Infinity;
+    for (const v of chartHits) {
+      const d = Math.hypot(v.x - x, v.y - y);
+      if (d < distance && d <= Math.max(v.r, (18 * 1024) / r.width)) {
+        hit = v;
+        distance = d;
+      }
     }
+    if (hit) selectSquad(battle.groups.findIndex(g => g.id === hit.id));
   }
 });
-root.addEventListener('input', e => {
-  if (e.target.id === 'fm-call') root.querySelector('.seal b').textContent = e.target.value;
+root.addEventListener('input', () => {
+  if (screen === 'profile') updateRecord();
 });
 root.addEventListener('change', e => {
   const el = e.target;
   if (pending) return;
+  if (screen === 'profile') return updateRecord();
   switch (el.id) {
-    case 'fm-crest':
-      root.querySelector('.seal .shield').innerHTML = icon(crests[+el.value]);
-      break;
     case 'fm-squad':
-      choose(+el.value, true);
-      status = '';
-      deploy('#fm-squad');
+      selectSquad(+el.value, '#fm-squad');
       break;
     case 'fm-force':
       side = +el.value;
@@ -607,7 +763,9 @@ function navigate(step, adjust = false) {
     active.dispatchEvent(new Event('change', { bubbles: true }));
     return;
   }
-  const all = [...root.querySelectorAll('button:not(:disabled),input,select')];
+  const all = [...root.querySelectorAll('button:not(:disabled),input,select')].filter(
+    el => el.getClientRects().length
+  );
   if (!all.length) return;
   all[(all.indexOf(active) + step + all.length) % all.length].focus();
 }

@@ -13,14 +13,26 @@ assert.ok(!fragment.includes('{{'), 'Defold template syntax leaked into menu');
 assert.ok(fragment.includes('data:image/webp;base64,UklGR'));
 const logo = fs.readFileSync(__dirname + '/field-logo.png', 'base64');
 assert.equal(fragment.split('data:image/png;base64,' + logo).length - 1, 1, 'embed the supplied logo once');
+const portraits = fs.readFileSync(__dirname + '/field-portraits.webp', 'base64');
+assert.ok(fragment.includes('data:image/webp;base64,' + portraits));
 const script = fragment.split('<script>')[1].split('</script>')[0];
 const saved = new Map();
 function client(search = '', denied = false) {
   const listeners = {},
     values = {},
     map = createCanvas(1024, 1024);
+  map.style = {};
+  const seal = {},
+    zoom = { setAttribute() {} },
+    desk = { dataset: {} };
   const root = {
+    querySelectorAll() {
+      return [];
+    },
     querySelector(k) {
+      if (k === '.seal') return seal;
+      if (k === '.zoom') return zoom;
+      if (k === '.desk') return desk;
       return k === '#fm-map' ? map : k.startsWith('#fm-') ? { value: values[k.slice(4)] } : null;
     },
     addEventListener(k, fn) {
@@ -43,9 +55,23 @@ function client(search = '', denied = false) {
   return {
     ui: window.braidMenu,
     root,
-    click(action, input = {}) {
+    map,
+    seal,
+    desk,
+    hit(x, y) {
+      listeners.click({
+        clientX: x,
+        clientY: y,
+        target: {
+          id: 'fm-map',
+          closest: () => null,
+          getBoundingClientRect: () => ({ left: 0, top: 0, width: 1024, height: 1024 })
+        }
+      });
+    },
+    click(action, input = {}, i = 0) {
       Object.assign(values, input);
-      listeners.click({ target: { closest: () => ({ dataset: { action } }) } });
+      listeners.click({ target: { closest: () => ({ dataset: { action, i } }) } });
     }
   };
 }
@@ -66,6 +92,9 @@ assert.doesNotMatch(first.root.innerHTML, />BOUND<|>GLORY</);
 assert.equal((first.root.innerHTML.match(/Coming soon/g) || []).length, 2);
 const prefs = { call: '<West>', unit: 'Fox', crest: 1, side: 1, slot: 0, role: 4 };
 first.click('profile');
+assert.equal((first.root.innerHTML.match(/data-action="face"/g) || []).length, 4);
+first.click('face', prefs, 2);
+assert.match(first.seal.innerHTML, /photo face2/);
 first.click('save', prefs);
 const blocked = client('', true);
 blocked.click('profile');
@@ -73,6 +102,7 @@ blocked.click('save', prefs);
 assert.match(blocked.root.innerHTML, /session only/);
 const { ui, root, click } = client();
 assert.match(root.innerHTML, /&lt;West&gt;/);
+assert.match(root.innerHTML, /photo face2/);
 click('quick');
 ui.boot(cfg);
 assert.deepEqual(JSON.parse(ui.take()), { action: 'field', side: 1 });
@@ -98,6 +128,8 @@ const roster = {
 ui.receive(roster);
 assert.match(root.innerHTML, /Fox/);
 assert.match(root.innerHTML, /Medical kit/);
+assert.equal((root.innerHTML.match(/class="issued"/g) || []).length, 2);
+assert.match(root.innerHTML, /A5 · Position confirmed/);
 click('settings');
 click('apply', { sound: 0, guides: 1, aa: 3, pixels: 1 });
 assert.deepEqual(JSON.parse(ui.take()), { action: 'settings', sound: false, guides: true, aa: 'off' });
@@ -126,6 +158,55 @@ assert.match(root.innerHTML, /Leave battle/);
 click('quit');
 click('quick');
 assert.equal(JSON.parse(ui.take()).action, 'new');
+// A saved name does not choose a formation. A saved number must still select
+// the exact Medic after a reload or when returning from another counter.
+const editor = client();
+editor.click('profile');
+editor.click('save', { ...prefs, slot: 1, unit: 'Baker' });
+const second = client();
+assert.match(second.root.innerHTML, /Baker 02/);
+second.ui.boot(cfg);
+assert.equal(JSON.parse(second.ui.take()).action, 'settings');
+second.click('quick');
+assert.equal(JSON.parse(second.ui.take()).side, 1);
+const view = {
+  ...roster,
+  locked: false,
+  groups: [
+    { id: 'ge-s0', at: [100, 100, 0], men: [{ id: 'ge-s0-m1', role: 1, weapon: 'MG 42', state: 'ai' }] },
+    {
+      id: 'ge-s1',
+      at: [350, 250, 4],
+      men: [
+        { id: 'ge-s1-m0', role: 0, weapon: 'Unknown', state: 'ai' },
+        { id: 'ge-s1-m7', role: 4, weapon: 'Medical kit', state: 'ai' }
+      ]
+    }
+  ],
+  contacts: [{ source: 'heard', age: 3.4, x: 123, z: 200 }]
+};
+second.ui.receive(view);
+assert.match(second.root.innerHTML, /D3 · Reported 4s ago/);
+assert.match(second.root.innerHTML, /B4 heard 3s ago/);
+assert.equal((second.root.innerHTML.match(/class="issued"/g) || []).length, 1);
+second.click('zoom');
+assert.equal(second.map.style.transform, 'scale(2)');
+second.click('zoom');
+assert.equal(second.map.style.transform, '');
+second.hit(229, 795);
+assert.match(second.root.innerHTML, /data-pane="roster"/);
+assert.match(second.root.innerHTML, /Squad 01 · Machine gunner 01/);
+second.click('map');
+assert.equal(second.desk.dataset.pane, 'map');
+second.click('saved');
+assert.match(second.root.innerHTML, /Squad 02 · Medic 02/);
+second.click('take');
+assert.deepEqual(JSON.parse(second.ui.take()), { action: 'field', side: 1, id: 'ge-s1-m7', group: 'ge-s1' });
+second.ui.receive({ ...view, groups: [view.groups[0]] });
+assert.match(second.root.innerHTML, /Saved squad unavailable/);
+assert.doesNotMatch(second.root.innerHTML, /data-action="saved"/);
+assert.equal(second.ui.take(), '');
+console.log('Service record, saved squad, portrait, kit, map zoom, grid, counter and fallback passed');
 console.log(
   'Field page passed: export, bypass, profile, settings, deploy, duplicate input, pause and casualty'
 );

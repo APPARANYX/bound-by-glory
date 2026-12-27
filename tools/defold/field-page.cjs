@@ -5,12 +5,14 @@ module.exports = function fieldPage() {
   const read = (name, encoding = 'utf8') => fs.readFileSync(path.join(__dirname, 'field-' + name), encoding);
   const css = read('menu.css')
     .replace('TITLE_WEBP', () => read('title.webp', 'base64'))
+    .replace('PORTRAITS_WEBP', () => read('portraits.webp', 'base64'))
     .replace('LOGO_PNG', () => read('logo.png', 'base64'));
   return `<style>${css}</style>
 <main id="field-menu" hidden aria-label="Bound by Glory"></main>
 <script>
 (function () {
 ${read('chart.js')}
+${read('kit.js')}
 ${read('page.js')}
 })();
 </script>`;
