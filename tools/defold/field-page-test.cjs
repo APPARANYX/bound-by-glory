@@ -213,9 +213,32 @@ console.log(
 
 // A classic picture remains a valid choice, including after editing a new portrait.
 const key = 'braid.field.v1';
+saved.delete(key + '.settings');
 for (let portrait = 0; portrait < 4; portrait++) {
   saved.set(key, JSON.stringify({ portrait }));
   assert.match(client().root.innerHTML, new RegExp('photo face' + portrait));
+  assert.doesNotMatch(client().root.innerHTML, /army-print/);
+}
+// The collection controls four printed photos and the custom uniform. It
+// never becomes a battle side, including on a newly loaded service record.
+for (const collection of [1, 2, 3, 4]) {
+  for (const side of [0, 1]) {
+    const editor = client();
+    editor.click('profile');
+    assert.match(editor.root.innerHTML, /British Army/);
+    assert.match(editor.root.innerHTML, /Soviet Red Army/);
+    const input = { ...prefs, collection, side };
+    for (let n = 0; n < 4; n++) {
+      editor.click('face', input, n);
+      assert.match(editor.seal.innerHTML, new RegExp('photo face' + n + ' army-print army-' + collection));
+    }
+    editor.click('save', input);
+    const again = client();
+    assert.match(again.root.innerHTML, new RegExp('photo face3 army-print army-' + collection));
+    again.ui.boot(cfg);
+    again.click('quick');
+    assert.deepEqual(JSON.parse(again.ui.take()), { action: 'field', side });
+  }
 }
 saved.set(
   key,
@@ -227,7 +250,7 @@ saved.set(
 const custom = client();
 assert.match(custom.root.innerHTML, /photo custom-photo/);
 custom.click('profile');
-assert.match(custom.root.innerHTML, /Edit portrait/);
+assert.match(custom.root.innerHTML, /Custom portrait/);
 custom.click('face', prefs, 1);
 custom.click('save', prefs);
 const record = JSON.parse(saved.get(key));
@@ -259,15 +282,15 @@ for (const [head, skinDelta] of [
 
 async function checkFaces() {
   const sheets = [];
-  for (const name of ['faces', 'women']) {
+  for (const name of ['faces', 'women', 'armies']) {
     const sheet = fs.readFileSync(__dirname + '/field-' + name + '.webp');
     assert.equal(fragment.split('data:image/webp;base64,' + sheet.toString('base64')).length - 1, 1);
     const image = await require('@napi-rs/canvas').loadImage(sheet);
-    assert.equal(image.width, 1536);
-    assert.equal(image.height, 1024);
+    assert.equal(image.width, name === 'armies' ? 1254 : 1536);
+    assert.equal(image.height, name === 'armies' ? 1254 : 1024);
     sheets.push(image);
   }
-  const source = ['whiskers', 'face']
+  const source = ['whiskers', 'uniform', 'face']
     .map(id => fs.readFileSync(__dirname + '/field-' + id + '.js', 'utf8'))
     .join('\n');
   const { cleanFace, faceRenderer } = vm.runInThisContext(
@@ -275,6 +298,7 @@ async function checkFaces() {
   );
   for (const skinDelta of [-21, 21, 0.5, '7', null]) assert.equal(cleanFace({ skinDelta }).skinDelta, 0);
   for (const skinDelta of [-20, -1, 0, 1, 20]) assert.equal(cleanFace({ skinDelta }).skinDelta, skinDelta);
+  for (const uniform of [-1, 5, '1', null, 0.5]) assert.equal(cleanFace({ uniform }).uniform, 0);
   const render = faceRenderer(sheets, () => createCanvas(512, 512));
   const canvas = createCanvas(320, 320);
   function sample(overrides) {
@@ -284,6 +308,7 @@ async function checkFaces() {
   const first = sample({});
   const changes = {
     head: 1,
+    uniform: 3,
     skinDelta: -12,
     shape: 3,
     hair: 5,
@@ -360,6 +385,20 @@ async function checkFaces() {
     assert.ok(region(185, 170, 150, 171).equals(originalFace), 'base face differs from photo ' + head);
     assert.ok(region(218, 56, 80, 17).equals(originalHair), 'hair does not match photo ' + head);
     assert.ok(collar().equals(shirt), 'uniform clipped on head ' + head);
+    const identity = region(0, 0, 512, 350);
+    const prints = [shirt];
+    for (const uniform of [1, 2, 3, 4]) {
+      render(proof, cleanFace({ head, uniform }));
+      assert.ok(identity.equals(region(0, 0, 512, 350)), 'uniform changed face ' + head);
+      const next = collar();
+      assert.ok(
+        prints.every(p => !p.equals(next)),
+        'duplicate uniform ' + uniform + ' on ' + head
+      );
+      prints.push(next);
+    }
+    render(proof, preset);
+    assert.ok(collar().equals(shirt), 'classic uniform did not return');
     assert.ok(neckShadow.equals(region(316, 367, 21, 9)), 'neck shadow clipped on head ' + head);
     if (!common) common = background();
     assert.ok(common.equals(background()), 'backdrop changed on selecting head ' + head);
@@ -467,7 +506,7 @@ async function checkFaces() {
   assert.ok(first.equals(sample({})), 'restoring the default face must restore the same pixels');
   assert.ok(beard.equals(sample({ ...changes, beard: 4 })), 'hair detail must survive redrawing');
   console.log(
-    '2D portrait export, four classic IDs, bounded saves, 12 male and female presets, relative skin tones, 17 edits, fixed backgrounds, collar, shaved temples, light hair edges, tint contrast and repeatable prints passed'
+    '2D portraits passed for classic IDs, 16 army photos, 48 uniform fittings, bounded saves, skin tones, fixed backgrounds, collar, shaved temples, light hair edges and repeatable prints'
   );
 }
 checkFaces().catch(err => {

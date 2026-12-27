@@ -161,7 +161,9 @@ function editPortrait() {
       '">' +
       baseFaces(faceSet(studio.face.head)) +
       '</div></div>' +
-      '<div class="features"><div class="sections" role="group" aria-label="Portrait features">' +
+      '<div class="features">' +
+      select('Portrait uniform', 'look-uniform', portraitForces, studio.face.uniform) +
+      '<div class="sections" role="group" aria-label="Portrait features">' +
       portraitGroups
         .map((label, i) => btn('section', label, '', 'data-i="' + i + '" aria-pressed="' + (i === 0) + '"'))
         .join('') +
@@ -189,6 +191,8 @@ function finishPortrait(apply) {
   if (apply) {
     appearance = { ...studio.face };
     portrait = 4;
+    get('collection').options[appearance.uniform].selected = true;
+    refreshCollection();
   }
   studio = null;
   root.querySelector('.atelier').remove();
@@ -203,6 +207,8 @@ function keepUndo() {
 }
 function refreshProof() {
   root.querySelector('[data-action="undo"]').disabled = !studio.undo.length;
+  const uniform = get('look-uniform');
+  if (+uniform.value !== studio.face.uniform) uniform.options[studio.face.uniform].selected = true;
   const set = faceSet(studio.face.head);
   const bases = root.querySelector('.bases');
   if (+bases.dataset.set !== set) {
@@ -260,7 +266,7 @@ function studioAction(action, i) {
       if (i === faceSet(head)) return;
       head = i * facesPerSheet + (head % facesPerSheet);
     } else if (action === 'base') head = i;
-    const preset = cleanFace({ head });
+    const preset = cleanFace({ head, uniform: s.face.uniform });
     if (Object.keys(preset).every(key => s.face[key] === preset[key])) return;
     keepUndo();
     s.face = preset;

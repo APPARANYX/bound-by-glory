@@ -9,6 +9,7 @@ if (
   return;
 
 const root = document.getElementById('field-menu');
+root.style?.setProperty('--army-prints', 'url(' + armyArt + ')');
 const roles = ['Rifleman', 'Machine gunner', 'Scout', 'Sergeant', 'Medic'];
 const forces = ['US Army', 'German Army'];
 const crests = ['Star', 'Wings', 'Lightning', 'Mountain'];
@@ -91,7 +92,7 @@ function loadProfile() {
     squad: name(p?.squad, 'Able'),
     crest: int(p?.crest, 4),
     portrait: int(p?.portrait, 5),
-    appearance: cleanFace(p?.appearance),
+    appearance: cleanFace(p ? p.appearance : { uniform: 1 }),
     side: int(p?.side, 2),
     slot: int(p?.slot, 5),
     role: int(p?.role, 5)
@@ -118,10 +119,12 @@ let pending = false,
   closeMap = false,
   pane = 'map';
 const number = n => String(n + 1).padStart(2, '0');
-const photo = n =>
-  n === 4
-    ? '<canvas class="photo custom-photo" width="320" height="320" aria-hidden="true"></canvas>'
-    : '<span class="photo face' + n + '" aria-hidden="true"></span>';
+function photo(n, uniform = profile.appearance.uniform) {
+  if (n === 4)
+    return '<canvas class="photo custom-photo" width="320" height="320" aria-hidden="true"></canvas>';
+  const collection = uniform ? ' army-print army-' + uniform : '';
+  return '<span class="photo face' + n + collection + '" aria-hidden="true"></span>';
+}
 const smallScreen = () => window.matchMedia?.('(max-width:660px)').matches;
 
 const queue = [];
@@ -210,11 +213,11 @@ function panel(name, title, contents, action, button) {
 
 function record(name, squad, crest, side, slot, role) {
   return (
-    photo(portrait) +
+    photo(portrait, appearance.uniform) +
     '<div><span class="kicker">Service record</span><b>' +
     esc(name.trim() || 'Private') +
     '</b><small>' +
-    forces[side] +
+    (appearance.uniform ? portraitForces[appearance.uniform] : forces[side]) +
     ' · ' +
     roles[role] +
     '</small><small>Squad ' +
@@ -226,6 +229,11 @@ function record(name, squad, crest, side, slot, role) {
   );
 }
 function updateRecord() {
+  const selected = +get('collection').value;
+  if (Number.isInteger(selected) && portraitForces[selected] && selected !== appearance.uniform) {
+    appearance.uniform = selected;
+    refreshCollection();
+  }
   root.querySelector('.seal').innerHTML = record(
     get('call').value,
     get('unit').value,
@@ -236,6 +244,31 @@ function updateRecord() {
   );
   showPortrait(root.querySelector('.custom-photo'), appearance);
 }
+function portraitChoices() {
+  const uniform = appearance.uniform;
+  return [0, 1, 2, 3]
+    .map(n =>
+      btn(
+        'face',
+        photo(n, uniform) + icon('check'),
+        '',
+        'data-i="' +
+          n +
+          '" aria-label="' +
+          portraitForces[uniform] +
+          (uniform ? (n < 2 ? ' male ' : ' female ') : ' portrait ') +
+          (uniform ? (n % 2) + 1 : n + 1) +
+          '" aria-pressed="' +
+          (portrait === n) +
+          '"'
+      )
+    )
+    .join('');
+}
+function refreshCollection() {
+  const choices = root.querySelector('.faces');
+  if (choices) choices.innerHTML = portraitChoices();
+}
 function customize() {
   const p = profile;
   portrait = p.portrait;
@@ -245,27 +278,20 @@ function customize() {
     'Character Customization',
     '<div class="file"><div class="dossier"><div class="seal">' +
       record(p.name, p.squad, p.crest, p.side, p.slot, p.role) +
-      '</div><div class="faces" role="group" aria-label="Choose portrait">' +
-      [0, 1, 2, 3]
-        .map(n =>
-          btn(
-            'face',
-            photo(n) + icon('check'),
-            '',
-            'data-i="' + n + '" aria-label="Portrait ' + (n + 1) + '" aria-pressed="' + (portrait === n) + '"'
-          )
-        )
-        .join('') +
       '</div>' +
-      btn('portrait', icon('person') + 'Edit portrait' + icon('next'), 'edit-photo') +
+      select('Portrait collection', 'collection', portraitForces, p.appearance.uniform) +
+      '<div class="faces" role="group" aria-label="Choose portrait">' +
+      portraitChoices() +
+      '</div>' +
+      btn('portrait', icon('person') + 'Custom portrait' + icon('next'), 'edit-photo') +
       '</div><div class="form"><div class="pairs">' +
       field('call', 'Callsign', p.name, 18) +
       select('Insignia', 'crest', crests, p.crest) +
       field('unit', 'Squad name', p.squad, 18) +
       select('Squad number', 'slot', ['01', '02', '03', '04', '05'], p.slot) +
-      select('Faction', 'side', forces, p.side) +
+      select('Quick Play side', 'side', forces, p.side) +
       select('Preferred role', 'role', roles, p.role) +
-      '</div><p>Quick Play selects this squad number and role when available. Your soldier keeps their issued equipment.</p></div></div>',
+      '</div><p>Choose a service photo or edit a custom portrait. The uniform is cosmetic. Quick Play uses your selected side, squad and role when available.</p></div></div>',
     'save',
     'Save character'
   );

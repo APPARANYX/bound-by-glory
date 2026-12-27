@@ -3,6 +3,9 @@
 // old IDs stable and prevents sex and head selections from drifting apart.
 const facesPerSheet = 6;
 const faceSet = head => Math.floor(head / facesPerSheet);
+// Portrait collections are independent from the two combat team IDs.
+const portraitForces = ['Classic', 'US Army', 'German Army', 'British Army', 'Soviet Red Army'];
+const armyArt = 'data:image/webp;base64,ARMIES_WEBP';
 // Eye centres, tip of nose, mouth centre, temple centre and skin reference RGB.
 const facePoints = [
   [213, 207, 316, 206, 266, 273, 264, 321, 263, [205, 155, 127]],
@@ -91,6 +94,8 @@ function cleanFace(raw) {
   // An old skin index is an absolute palette choice, never a signed percentage.
   const d = raw?.skinDelta;
   out.skinDelta = Number.isInteger(d) && Math.abs(d) <= skinLimit ? d : 0;
+  const uniform = raw?.uniform;
+  out.uniform = Number.isInteger(uniform) && portraitForces[uniform] ? uniform : 0;
   if (faceSet(head)) out.beard = 0;
   return out;
 }
@@ -614,7 +619,7 @@ function facePrint(g, sheets, s, masks) {
 }
 // Continuous inverse maps on the painted sheet. Geometry is local to the
 // feature and fades to the original portrait at the edge of its support.
-function shapeFace(g, src, s, paper) {
+function shapeFace(g, src, s, paper, coat) {
   const size = 512;
   const [lx, ly, rx, ry, nx, ny, mx, my, cx] = facePoints[s.head];
   const dst = g.createImageData(size, size),
@@ -728,6 +733,7 @@ function shapeFace(g, src, s, paper) {
       pixels[j + 3] = 255;
     }
   }
+  if (coat) wearCoat(pixels, coat);
   g.putImageData(dst, 0, 0);
 }
 
@@ -743,7 +749,7 @@ function faceRenderer(sheets, makeCanvas) {
     final = pad();
   const paper = portraitBackdrop(ink, sheets[0]),
     masks = [];
-  let lastInk, lastPrint, pixels;
+  let lastInk, lastPrint, pixels, coat, lastCoat;
   return (canvas, s) => {
     const key = [s.head, s.skinDelta, s.hair, s.tint, s.beard, s.iris].join('/');
     const signature = JSON.stringify(s);
@@ -752,18 +758,23 @@ function faceRenderer(sheets, makeCanvas) {
       lastInk = key;
     }
     if (signature !== lastPrint) {
-      shapeFace(final.getContext('2d'), pixels, s, paper);
+      const fitting = s.head + '/' + s.uniform;
+      if (lastCoat !== fitting) {
+        coat = s.uniform ? serviceCoat(ink, sheets[2], s.head, s.uniform, paper) : null;
+        lastCoat = fitting;
+      }
+      shapeFace(final.getContext('2d'), pixels, s, paper, coat);
       lastPrint = signature;
     }
     canvas.getContext('2d').drawImage(final, 0, 0, canvas.width, canvas.height);
   };
 }
 let studioArt;
-function decodeSheet(src) {
+function decodeSheet(src, width = 1536, height = 1024) {
   return new Promise((resolve, reject) => {
     const sheet = new Image();
     sheet.onload = () => {
-      if (sheet.naturalWidth !== 1536 || sheet.naturalHeight !== 1024)
+      if (sheet.naturalWidth !== width || sheet.naturalHeight !== height)
         return reject(Error('Wrong face sheet size'));
       resolve(sheet);
     };
@@ -775,7 +786,8 @@ function loadFaceArt() {
   if (!studioArt)
     studioArt = Promise.all([
       decodeSheet('data:image/webp;base64,FACES_WEBP'),
-      decodeSheet('data:image/webp;base64,WOMEN_WEBP')
+      decodeSheet('data:image/webp;base64,WOMEN_WEBP'),
+      decodeSheet(armyArt, 1254, 1254)
     ]).then(sheets => ({ sheets, draw: faceRenderer(sheets, () => document.createElement('canvas')) }));
   return studioArt;
 }

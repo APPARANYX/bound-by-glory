@@ -14,8 +14,10 @@ module.exports = function fieldPage() {
 ${read('chart.js')}
 ${read('kit.js')}
 ${read('whiskers.js')}
+${read('uniform.js')}
 ${read('face.js')
   .replace('FACES_WEBP', () => read('faces.webp', 'base64'))
+  .replace('ARMIES_WEBP', () => read('armies.webp', 'base64'))
   .replace('WOMEN_WEBP', () => read('women.webp', 'base64'))}
 ${read('studio.js')}
 ${read('page.js')}
