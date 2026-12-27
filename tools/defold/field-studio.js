@@ -220,20 +220,21 @@ function studioAction(action, i) {
       s.face[key] = Math.floor(Math.random() * faceOptions[key].length);
     for (const key of proportions) s.face[key] = 15 + Math.floor(Math.random() * 71);
     s.face.skinDelta = Math.floor(Math.random() * (skinLimit + 1)) - skinLimit / 2;
-  } else if (action === 'reset') {
+  } else if (action === 'base' || action === 'reset') {
+    const preset = cleanFace({ head: action === 'base' ? i : s.face.head });
+    if (Object.keys(preset).every(key => s.face[key] === preset[key])) return;
     keepUndo();
-    s.face = cleanFace();
+    s.face = preset;
   } else if (action === 'base-tone') {
     const slider = get('look-skinDelta');
     slider.value = '0';
     changePortrait(slider, true);
     slider.focus({ preventScroll: true });
     return;
-  } else if (['base', 'iris', 'tint'].includes(action)) {
-    const k = action === 'base' ? 'head' : action;
-    if (s.face[k] === i) return;
+  } else if (action === 'iris' || action === 'tint') {
+    if (s.face[action] === i) return;
     keepUndo();
-    s.face[k] = i;
+    s.face[action] = i;
   } else return;
   const options = root.querySelector('.options');
   options.innerHTML = faceControls();

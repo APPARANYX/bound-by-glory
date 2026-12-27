@@ -237,7 +237,7 @@ assert.equal(record.appearance.chin, 100);
 assert.equal(record.appearance.head, 0);
 assert.equal(record.appearance.skinDelta, 0, 'old palette indices must restore the natural complexion');
 assert.ok(!('skin' in record.appearance));
-assert.equal(record.appearance.iris, 0);
+assert.equal(record.appearance.iris, 2, 'invalid eye color uses the original hazel eyes of head 0');
 assert.equal(record.appearance.lips, 50);
 assert.ok(!('extra' in record.appearance));
 for (const skinDelta of [-13, 17]) {
@@ -299,15 +299,37 @@ async function checkFaces() {
   const proof = createCanvas(512, 512);
   const ctx = proof.getContext('2d');
   const pixel = (x, y) => ctx.getImageData(x, y, 1, 1).data;
+  const region = (...bounds) => Buffer.from(ctx.getImageData(...bounds).data);
+  // Fixed areas of the print outside even the widest silhouette. Include the
+  // gaps alongside the jaw, where a displaced background is especially visible.
+  const background = () =>
+    Buffer.concat([
+      region(0, 0, 80, 396),
+      region(432, 0, 80, 396),
+      region(80, 324, 32, 64),
+      region(416, 324, 16, 64)
+    ]);
+  let common;
   for (let head = 0; head < 6; head++) {
     ctx.drawImage(image, (head % 3) * 512, head >= 3 ? 512 : 0, 512, 512, 0, 0, 512, 512);
     const cheek = pixel(198, 257),
       forehead = pixel(256, 134);
-    const backdrop = pixel(45, 42),
-      uniform = pixel(84, 500);
+    const uniform = pixel(84, 500);
+    const originalFace = region(185, 170, 150, 171);
+    const originalHair = region(218, 56, 80, 17);
+    const preset = cleanFace({ head });
+    assert.equal(preset.hair, head);
+    assert.equal(preset.tint, [1, 0, 0, 1, 4, 0][head]);
+    assert.equal(preset.iris, [2, 0, 0, 1, 3, 1][head]);
+    assert.equal(preset.skinDelta, 0);
+    render(proof, preset);
+    assert.ok(region(185, 170, 150, 171).equals(originalFace), 'base face differs from photo ' + head);
+    assert.ok(region(218, 56, 80, 17).equals(originalHair), 'hair does not match photo ' + head);
+    if (!common) common = background();
+    assert.ok(common.equals(background()), 'backdrop changed on selecting head ' + head);
     for (const skinDelta of [-20, 0, 20]) {
       render(proof, cleanFace({ head, hair: head, skinDelta }));
-      assert.deepEqual(pixel(45, 42), backdrop, 'backdrop');
+      assert.ok(common.equals(background()), 'backdrop');
       assert.deepEqual(pixel(84, 500), uniform, 'uniform');
       if (!skinDelta) {
         assert.deepEqual(pixel(198, 257), cheek, 'natural cheek on head ' + head);
@@ -317,12 +339,28 @@ async function checkFaces() {
         assert.equal(Math.sign(change), Math.sign(skinDelta), 'relative cheek tone on head ' + head);
       }
     }
+    const base = { head, hair: head };
+    render(proof, cleanFace(base));
+    const fixed = background();
+    const jaw = region(170, 320, 180, 78);
+    for (const edit of [
+      { shape: 3, jaw: 100, chin: 0 },
+      { shape: 5, jaw: 0, chin: 100 },
+      { hair: 5 - head, tint: 7 },
+      { skinDelta: -20 },
+      { skinDelta: 20 }
+    ]) {
+      render(proof, cleanFace({ ...base, ...edit }));
+      const description = 'head ' + head + ' ' + JSON.stringify(edit);
+      assert.ok(fixed.equals(background()), 'backdrop moved on ' + description);
+      if (edit.shape) assert.ok(!jaw.equals(region(170, 320, 180, 78)), 'jaw did not move on ' + description);
+    }
     sample({ head, hair: 5 - head, skinDelta: head - 3, tint: head, shape: head, beard: head % 5 });
   }
   assert.ok(first.equals(sample({})), 'restoring the default face must restore the same pixels');
   assert.ok(beard.equals(sample({ ...changes, beard: 4 })), 'hair detail must survive redrawing');
   console.log(
-    '2D portrait export, four classic IDs, bounded saves, six relative skin tones, 17 edits and repeatable prints passed'
+    '2D portrait export, four classic IDs, bounded saves, six relative skin tones, 17 edits, fixed backgrounds and repeatable prints passed'
   );
 }
 checkFaces().catch(err => {
