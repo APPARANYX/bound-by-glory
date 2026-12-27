@@ -1,0 +1,5 @@
+# Plan
+
+Astra maintains the existing BRAID boundaries. The runtime transports short range reports. Squad observe owns one local decision and publishes ordinary tasks. The world evaluates physical terrain and smoke only against supplied beliefs. Soldier fallback owns any dash and may stop. No hidden enemy access or duplicate movement, assignment or receipts. Confirm local fire state from the squad's own observed members. Treat threat/contact/danger as one cue. A request on its own grants no screen or fire support. Stop at a real terrain break, check every active leg and keep the original deadline.
+
+The illustrated risk weights are a starting policy, fixed before calibration. Treat active suppression, incapacitation, obstructed routes and expired authorization as constraints. Peer messages are bounded to local voice range with the existing delivery delay. Unknown cannot certify quiet. The broader controller and all evidence gates stay unchanged. Roll back the coupled behavior by disabling mutualSupport. Omitting it restores #1215. Compare the cumulative result to #1209. No conflicting owners or unresolved decisions.

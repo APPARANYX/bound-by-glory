@@ -1624,6 +1624,7 @@
       maskAt: maskAt,
       free: free,
       moveCost: moveCost,
+      protectedAt: protectedAt,
       coverInfo: coverInfo,
       grenadeValue: grenadeValue,
       blastProtection: blastProtection,

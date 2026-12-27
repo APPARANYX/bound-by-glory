@@ -473,6 +473,9 @@
       boundOnFire: true,
       wallGrenade: true,
       intention: true,
+      axisLedger: false, // off by default (world opts.axisLedger; G1, #905 8056982906)
+      defendObserve: false, // off by default (world opts.defendObserve; G2a, #905 8068574905)
+      pullBackObserve: false, // off by default (world opts.pullBackObserve; G2b, #905 8068574905)
       downedClear: true,
       arrivedHold: true,
       dropNotBack: true,
@@ -751,6 +754,7 @@
     f.heading[i] = o.heading || 0;
     f.hp[i] = o.hp;
     f.ammo[i] = o.ammo;
+    if (this.flags.mutualSupport) (this.memberCheck || (this.memberCheck = []))[i] = this.t;
     if (o.stamina != null) f.stamina[i] = o.stamina;
     var fresh = false;
     /* A live grenade he has noticed near him: where it lies and when it will
@@ -961,7 +965,9 @@
     if (type === 'objective') {
       /* Seeing a flag is an observation; command learns by report. */
       var p = I.parent[i];
-      if (p >= 0) this.send(i, p, 'objective', { id: data.id, owner: data.owner }, 'voice');
+      var news = { id: data.id, owner: data.owner };
+      if (this.flags.evidenceAge) news.observedAt = this.t;
+      if (p >= 0) this.send(i, p, 'objective', news, 'voice');
       return;
     }
     if (type === 'arrive') {
@@ -1052,6 +1058,99 @@
     }
   };
 
+  // Check the original reported leg against issued geography. A repeat
+  // carries the same decision time. It cannot refresh the observation.
+  function addressedProbe(rt, from, to, d) {
+    const p = d.probe,
+      axis = rt.objectives.get(p.axis);
+    if (
+      !axis ||
+      p.squad !== rt.ext[to] ||
+      !Number.isFinite(p.at) ||
+      p.id !== rt.ext[from] + '/' + rt.epoch + '/' + p.at ||
+      !Number.isFinite(p.observedAt) ||
+      p.observedAt < 0 ||
+      p.observedAt > p.at ||
+      p.at - p.observedAt > 15 ||
+      !Number.isFinite(p.fromX) ||
+      !Number.isFinite(p.fromZ)
+    )
+      return false;
+    const dx = axis.x - p.fromX,
+      dz = axis.z - p.fromZ,
+      range = Math.hypot(dx, dz);
+    return (
+      range > 35 + axis.r + d.r &&
+      dist(d.x, d.z, p.fromX + (35 * dx) / range, p.fromZ + (35 * dz) / range) <= 1e-6
+    );
+  }
+
+  Runtime.prototype.liveProbeTask = function (squad, task) {
+    const local = this.probeStatus?.[squad];
+    return (
+      !!local &&
+      this.orders[squad]?.probe?.id === task.probeId &&
+      local.id === task.probeId &&
+      local.epoch === this.epoch &&
+      task.probeUntil === local.until &&
+      task.x === local.x &&
+      task.z === local.z &&
+      this.t < local.until &&
+      (local.status === 'accepted' || local.status === 'departed')
+    );
+  };
+
+  // Only the actual radio delivery updates what HQ knows. An acknowledgment
+  // can arrive after the probe ended, but can never restart it or issue orders.
+  Runtime.prototype.acceptProbeReturn = function (force, squad, d) {
+    const ack = d.probe,
+      record = this.plans?.[force]?.probes?.find(p => p.id === ack.id);
+    const leg = record?.members.find(m => m.squad === squad);
+    if (
+      !leg ||
+      ack.epoch !== this.epoch ||
+      ack.at !== record.at ||
+      ack.axis !== record.axis ||
+      ack.until !== record.until ||
+      ack.x !== leg.x ||
+      ack.z !== leg.z ||
+      ack.r !== leg.r ||
+      !['received', 'accepted', 'departed', 'refused', 'halted', 'arrived', 'expired', 'withdrawn'].includes(
+        ack.status
+      )
+    )
+      return;
+    const times = [ack.at, ack.receivedAt];
+    if (ack.acceptedAt != null) times.push(ack.acceptedAt);
+    if (ack.departedAt != null) times.push(ack.departedAt);
+    times.push(ack.observedAt, d.sentAt);
+    if (
+      times.some((v, i) => !Number.isFinite(v) || (i > 0 && v < times[i - 1])) ||
+      (this.flags.openingCommitment && ack.departedAt != null && ack.departedAt <= ack.acceptedAt) ||
+      ack.receivedAt >= record.until ||
+      ack.acceptedAt >= record.until ||
+      ack.departedAt >= record.until ||
+      (ack.status === 'expired' ? ack.observedAt < record.until : ack.observedAt >= record.until) ||
+      (['departed', 'arrived', 'halted'].includes(ack.status) && ack.departedAt == null) ||
+      ((ack.departedAt != null || ack.status === 'accepted') && ack.acceptedAt == null) ||
+      (ack.departedAt != null && ['accepted', 'received', 'refused'].includes(ack.status))
+    )
+      return;
+    const old = leg.reply;
+    if (
+      old &&
+      (old.observedAt > ack.observedAt ||
+        old.receivedAt !== ack.receivedAt ||
+        (old.acceptedAt != null && old.acceptedAt !== ack.acceptedAt) ||
+        (old.departedAt != null && old.departedAt !== ack.departedAt) ||
+        !['received', 'accepted', 'departed'].includes(old.status) ||
+        old.status === ack.status)
+    )
+      return;
+    leg.reply = { ...copy(ack), sentAt: d.sentAt, deliveredAt: this.t };
+    (leg.returns || (leg.returns = [])).push(leg.reply);
+  };
+
   Runtime.prototype.deliver = function (m) {
     var to = m.to;
     if (!this.i.alive[to]) {
@@ -1069,6 +1168,83 @@
       if (I.parent[to] !== m.from) {
         this.stats.staleDirectives = (this.stats.staleDirectives || 0) + 1;
         return;
+      }
+      // Reject obsolete screen tasks before counting delivery or advancing
+      // the sequence watermark of this soldier's current task.
+      if (this.flags.mutualSupport && (d.rearDash || d.rearUntil != null)) {
+        const active = this.rearScreen?.[m.from];
+        if (
+          !active ||
+          (d.rearDash
+            ? this.t >= d.rearDash.until || active.request !== d.rearDash.request || active.phase !== 'dash'
+            : this.t >= d.rearUntil || active.request !== d.smokeReq || active.phase !== 'wait')
+        ) {
+          this.stats.staleDirectives = (this.stats.staleDirectives || 0) + 1;
+          return;
+        }
+      }
+      if (
+        this.flags.boundedProbe &&
+        ((this.flags.openingCommitment &&
+          (d.probeId || d.probeWatch) &&
+          this.tasks[to]?.roleCode === (this.tactics?.TASK?.withdraw ?? 4)) ||
+          (this.flags.openingCommitment && d.mission === 'boundedProbe' && !d.probe) ||
+          (d.probeWatch && (this.orders[m.from]?.probe?.id !== d.probeWatch || !(d.probeUntil > this.t))) ||
+          (d.probeId && (I.kind[to] !== KIND.SOLDIER || !this.liveProbeTask(m.from, d))) ||
+          (d.probe &&
+            (I.kind[to] !== KIND.SQUAD ||
+              I.kind[m.from] !== KIND.FORCE ||
+              d.mission !== 'boundedProbe' ||
+              d.probe.epoch !== this.epoch ||
+              !Number.isFinite(d.issuedAt) ||
+              d.issuedAt > this.t ||
+              !(d.probe.at <= d.issuedAt) ||
+              !(this.t < d.expiresAt) ||
+              d.expiresAt !== d.probe.at + 60 ||
+              d.objectiveId !== null ||
+              d.posture !== 'defend' ||
+              !d.observe ||
+              !this.objectives.has(d.probe.axis) ||
+              !Number.isFinite(d.x) ||
+              !Number.isFinite(d.z) ||
+              d.r !== 5 ||
+              (this.flags.openingCommitment && !addressedProbe(this, m.from, to, d)))))
+      ) {
+        this.stats.staleDirectives = (this.stats.staleDirectives || 0) + 1;
+        return;
+      }
+      if (this.flags.coordinatedAssault && d.wave) {
+        const w = d.wave;
+        if (
+          I.kind[to] !== KIND.SQUAD ||
+          I.kind[m.from] !== KIND.FORCE ||
+          w.squad !== this.ext[to] ||
+          w.axis !== d.objectiveId ||
+          !this.objectives.has(w.axis) ||
+          d.posture !== 'assault' ||
+          ![w.at, w.x, w.z, w.r, d.issuedAt].every(Number.isFinite) ||
+          !(w.r > 0 && w.at >= 0 && w.at <= d.issuedAt && d.issuedAt <= this.t) ||
+          (w.step !== null && !(Number.isFinite(w.step) && w.step > w.at)) ||
+          typeof w.watch !== 'boolean' ||
+          typeof w.stopped !== 'boolean'
+        ) {
+          this.stats.staleDirectives = (this.stats.staleDirectives || 0) + 1;
+          return;
+        }
+      }
+      if (this.flags.coordinatedAssault && d.waveAt != null) {
+        const w = this.orders[m.from]?.wave;
+        if (
+          !w ||
+          w.at !== d.waveAt ||
+          w.step !== d.waveStep ||
+          !!this.waveStatus?.[m.from]?.halted !== d.waveHalt ||
+          I.isolated[to] ||
+          I.sawWithdraw[to]
+        ) {
+          this.stats.staleDirectives = (this.stats.staleDirectives || 0) + 1;
+          return;
+        }
       }
       var lastD = this.lastDirective[to];
       if (
@@ -1094,6 +1270,52 @@
         var prevOrder = this.orders[to];
         if (!prevOrder || prevOrder.objectiveId !== d.objectiveId || prevOrder.posture !== d.posture)
           f.assignedAt[to] = d.issuedAt != null ? d.issuedAt : this.t;
+        if (this.flags.mutualSupport && this.rearScreen?.[to]) {
+          const s = this.rearScreen[to];
+          // A helper can drop out while a squad's own grenade is in flight.
+          // Preserve only the physical request, never the old acknowledgment.
+          const sameWithdrawal =
+            prevOrder?.mission === 'pullBackObserve' &&
+            d.mission === prevOrder.mission &&
+            prevOrder.reactionKind === 'rendezvous' &&
+            d.reactionKind === prevOrder.reactionKind &&
+            d.posture === prevOrder.posture &&
+            d.objectiveId === prevOrder.objectiveId &&
+            d.x === prevOrder.x &&
+            d.z === prevOrder.z &&
+            d.r === prevOrder.r &&
+            d.expiresAt === s.until &&
+            s.until > this.t &&
+            prevOrder.reactionAt === s.at;
+          const partnerChange =
+            sameWithdrawal &&
+            prevOrder.reactionPartner !== d.reactionPartner &&
+            d.reactionAt > s.at &&
+            d.reactionAt <= this.t;
+          if (partnerChange) s.at = d.reactionAt;
+          else if (
+            !sameWithdrawal ||
+            s.at !== d.reactionAt ||
+            prevOrder.reactionPartner !== d.reactionPartner
+          ) {
+            if (this.smokePending[to] === s.request) this.smokePending[to] = null;
+            this.rearScreen[to] = null;
+          }
+        }
+        if (this.flags.boundedProbe && d.probe) {
+          const records = this.probeStatus || (this.probeStatus = []);
+          if (records[to]?.id !== d.probe.id)
+            records[to] = {
+              ...d.probe,
+              x: d.x,
+              z: d.z,
+              r: d.r,
+              until: d.expiresAt,
+              receivedAt: this.t,
+              observedAt: this.t,
+              status: 'received'
+            };
+        }
         this.orders[to] = d;
         I.orderPosture[to] = d.posture === 'defend' ? 1 : 0;
         f.lastOrderAt[to] = this.t;
@@ -1107,17 +1329,62 @@
         this.tasks[to] = d;
         I.taskRole[to] = d.roleCode == null ? 0 : d.roleCode;
         I.taskPosture[to] = d.posture === 'defend' ? 1 : 0;
-        f.lastOrderAt[to] = this.t;
+        // Observation is voluntary. Keep the isolation and withdrawal cues
+        // and do not suppress the next half-second of withdrawal sightings.
+        const observing =
+          (this.flags.coordinatedAssault && d.waveAt != null) ||
+          (this.flags.openingCommitment && (d.probeId || d.probeWatch));
+        if (!observing) f.lastOrderAt[to] = this.t;
         if (d.rallyX != null) {
           f.safeX[to] = d.rallyX;
           f.safeZ[to] = d.rallyZ;
         }
-        if (d.posture !== 'withdraw') {
+        if (!observing && d.posture !== 'withdraw') {
           I.isolated[to] = 0;
           I.sawWithdraw[to] = 0;
         }
       }
       this.schedule(to, this.t + this.reaction(to));
+    } else if (m.kind === 'peer-support') {
+      // Local information only. Never install an order, copy an HQ belief or
+      // create an arrival receipt. The radio net remains reserved for HQ.
+      var from = m.from;
+      if (
+        !this.flags.mutualSupport ||
+        from === to ||
+        !I.alive[from] ||
+        I.kind[from] !== KIND.SQUAD ||
+        I.kind[to] !== KIND.SQUAD ||
+        I.parent[from] < 0 ||
+        I.parent[to] !== I.parent[from] ||
+        I.side[to] !== I.side[from] ||
+        d.epoch !== this.epoch ||
+        d.hq !== I.parent[to] ||
+        ![d.at, d.sentAt, d.until, d.x, d.z, d.r].every(Number.isFinite) ||
+        !Number.isFinite(d.observedAt) ||
+        d.observedAt < d.at ||
+        d.observedAt > d.sentAt ||
+        this.t - d.observedAt > 6 ||
+        d.at < 0 ||
+        d.at > d.sentAt ||
+        d.sentAt > this.t ||
+        this.t - d.sentAt > 6 ||
+        this.t >= d.until ||
+        d.sentAt < f.assignedAt[to] ||
+        d.sentAt < f.assignedAt[from] ||
+        !['accepted', 'arrived', 'refused', 'late', 'expired'].includes(d.status) ||
+        (d.contact &&
+          (![d.contact.x, d.contact.z, d.contact.seen, d.contact.conf].every(Number.isFinite) ||
+            d.contact.seen > d.sentAt ||
+            d.contact.seen < 0 ||
+            this.t - d.contact.seen > 6))
+      )
+        return;
+      var inboxes = this.peerReports || (this.peerReports = []),
+        inbox = inboxes[to] || (inboxes[to] = []);
+      if (inbox[from] && inbox[from].sentAt >= d.sentAt) return;
+      inbox[from] = d;
+      this.trace(to, 'mutual', 'heard ' + this.ext[from] + ' ' + d.kind + ' ' + d.status);
     } else if (m.kind === 'smoke-result') {
       // Results obey the same authority and latency as other reports. A
       // late result from a former squad member or earlier request is inert.
@@ -1155,7 +1422,8 @@
       if (fresh) this.schedule(to, this.t + this.reaction(to));
     } else if (m.kind === 'sitrep') {
       if (!this.reports[to]) this.reports[to] = Object.create(null);
-      this.reports[to][this.ext[m.from]] = {
+      const prior = this.flags.openingCommitment && this.reports[to][this.ext[m.from]];
+      const kept = {
         t: this.t,
         x: d.x,
         z: d.z,
@@ -1171,6 +1439,120 @@
         order: d.order !== undefined ? d.order : null,
         assignedAt: d.assignedAt != null ? d.assignedAt : null
       };
+      /* axisLedger (G1): the posture of that assignment, the share of its men on a truck, and the size its
+         strength is a share of (#905 8075051630), when it says them. */
+      // Jitter can reorder status reports. Keep the entire freshest fix,
+      // while still delivering delayed terrain facts and probe replies.
+      if (
+        !prior ||
+        !Number.isFinite(prior.src) ||
+        !(0 <= prior.src && prior.src <= prior.t && prior.t <= this.t) ||
+        (Number.isFinite(d.sentAt) && prior.src <= d.sentAt && d.sentAt <= this.t)
+      )
+        this.reports[to][this.ext[m.from]] = kept;
+      if (d.posture !== undefined) kept.posture = d.posture;
+      if (d.transit !== undefined) kept.transit = d.transit;
+      if (d.size !== undefined) kept.size = d.size;
+      if (
+        this.flags.coordinatedAssault &&
+        d.wave &&
+        I.kind[m.from] === KIND.SQUAD &&
+        I.parent[m.from] === to &&
+        d.wave.squad === this.ext[m.from] &&
+        d.wave.axis === d.order &&
+        Number.isFinite(d.wave.at) &&
+        d.wave.at >= 0 &&
+        d.wave.at <= d.sentAt &&
+        d.sentAt <= this.t
+      )
+        kept.wave = { ...d.wave };
+      if (
+        this.flags.reactionConfidence &&
+        I.kind[m.from] === KIND.SQUAD &&
+        I.parent[m.from] === to &&
+        d.reaction &&
+        Number.isFinite(d.reaction.at) &&
+        Number.isFinite(d.reaction.observedAt) &&
+        Number.isFinite(d.sentAt) &&
+        d.reaction.at <= d.reaction.observedAt &&
+        d.reaction.observedAt <= d.sentAt &&
+        d.sentAt <= this.t &&
+        ['accepted', 'arrived', 'refused', 'late', 'expired'].includes(d.reaction.status) &&
+        (!this.flags.jointRendezvous ||
+          (d.reaction.area &&
+            ['x', 'z', 'r', 'until'].every(k => Number.isFinite(d.reaction.area[k])) &&
+            d.reaction.area.r > 0 &&
+            d.reaction.at < d.reaction.area.until))
+      )
+        kept.reaction = copy(d.reaction);
+      if (
+        this.flags.boundedProbe &&
+        I.kind[to] === KIND.FORCE &&
+        I.kind[m.from] === KIND.SQUAD &&
+        I.parent[m.from] === to &&
+        I.side[m.from] === I.side[to] &&
+        d.probeEpoch === this.epoch &&
+        Number.isFinite(d.sentAt) &&
+        d.sentAt >= 0 &&
+        d.sentAt <= this.t &&
+        this.t - d.sentAt <= 30
+      ) {
+        if (Array.isArray(d.probeLegs)) kept.probeLegs = d.probeLegs.map(copy);
+        if (d.probe) this.acceptProbeReturn(to, this.ext[m.from], d);
+      }
+      // Keep received geography across routine replacements of the squad fix.
+      // Stamp delivery here, never at the sender. A new sitrep cannot renew a trip.
+      if (
+        this.flags.terrainIntel &&
+        Array.isArray(d.ground) &&
+        Number.isFinite(d.sentAt) &&
+        d.sentAt <= this.t
+      ) {
+        var ground = this.reports.ground || (this.reports.ground = []);
+        var rows = (ground[to] || []).filter(function (row) {
+          return this.t - row.observedAt <= 30;
+        }, this);
+        for (var g = 0; g < d.ground.length; g++) {
+          var fact = d.ground[g];
+          if (
+            !fact ||
+            !Number.isFinite(fact.observedAt) ||
+            fact.observedAt < 0 ||
+            fact.observedAt > d.sentAt ||
+            this.t - fact.observedAt > 30
+          )
+            continue;
+          if (
+            this.flags.assemblyIntel &&
+            typeof fact.approach === 'string' &&
+            fact.approach.startsWith('@')
+          ) {
+            // Bind the new geography to an actual reporting squad and
+            // its own soldier. No world positions or current enemy reads.
+            const id = typeof fact.source === 'string' ? this.idOf(fact.source) : -1;
+            if (
+              fact.assemblyEpoch !== this.epoch ||
+              I.kind[to] !== KIND.FORCE ||
+              I.kind[m.from] !== KIND.SQUAD ||
+              I.parent[m.from] !== to ||
+              id < 0 ||
+              I.kind[id] !== KIND.SOLDIER ||
+              I.parent[id] !== m.from ||
+              I.side[id] !== I.side[to] ||
+              I.side[m.from] !== I.side[to] ||
+              fact.mobility !== 'foot' ||
+              fact.direction !== 'inbound' ||
+              !this.objectives.has(fact.axis) ||
+              !this.assemblyAreas?.[to]?.some(a => a.id === fact.approach && a.side === fact.side)
+            )
+              continue;
+          }
+          var trip = copy(fact);
+          trip.receivedAt = this.t;
+          rows.push(trip);
+        }
+        ground[to] = rows;
+      }
       this.schedule(to, this.t + 0.1);
     } else if (m.kind === 'objective') {
       if (I.kind[to] === KIND.SQUAD) {
@@ -1178,7 +1560,18 @@
         if (p >= 0) this.send(to, p, 'objective', d, 'radio');
       } else {
         if (!this.objBelief[to]) this.objBelief[to] = Object.create(null);
-        this.objBelief[to][d.id] = { owner: d.owner, t: this.t };
+        var observed = this.flags.evidenceAge ? d.observedAt : this.t;
+        var previous = this.objBelief[to][d.id];
+        if (
+          this.flags.evidenceAge &&
+          (!Number.isFinite(observed) ||
+            observed < 0 ||
+            observed > this.t ||
+            this.t - observed > 30 ||
+            (previous && previous.t > observed))
+        )
+          return;
+        this.objBelief[to][d.id] = { owner: d.owner, t: observed };
         var o = this.objectives.get(d.id);
         if (o && d.owner === (I.side[to] === 0 ? 'us' : 'ge')) {
           /* The reporter's squad is the provisional garrison, not a free pass
@@ -1855,6 +2248,10 @@
     this.traces = [];
     for (var i = 0; i < this.n; i++) {
       this.f.thinkAt[i] = Infinity;
+      if (this.flags.mutualSupport) {
+        this.f.lastShotAt[i] = 0;
+        this.i.underFire[i] = 0;
+      }
       this.orders[i] = null;
       // His assignment's epoch and the issue time of the last directive he obeyed are of the old clock too. Kept, a
       // directive of the new clock issued before that one would be dropped as stale.
@@ -1869,6 +2266,14 @@
       this.f.smokeWant[i] = 0;
       this.i.smoke[i] = 0;
       this.reports[i] = null;
+      var prior = this.initialObjectives && this.initialObjectives[i];
+      this.objBelief[i] = prior ? Object.assign(Object.create(null), prior) : null;
+      this.f.sitrepAt[i] = 0;
+      this.i.boundTeam[i] = -1;
+      this.i.boundState[i] = 0;
+      this.f.boundStart[i] = 0;
+      this.f.boundX[i] = this.f.boundZ[i] = 0;
+      this.f.boundFromX[i] = this.f.boundFromZ[i] = 0;
       this.i.alive[i] = 1;
       this.i.action[i] = 0;
       // moveOwner: no lease survives a restart (its start time is of the old clock).
@@ -1899,6 +2304,21 @@
     this.playerRoll = null;
     this.playerEvenCrawl = false;
     this.plans = [];
+    this.culminated = [];
+    this.tr.sub.fill(VACANT);
+    this.objectives.forEach(function (o) {
+      o.garrison = -1;
+    });
+    delete this.waveStatus;
+    delete this.probeStatus;
+    delete this.reactionStatus;
+    delete this.memberCheck;
+    delete this.peerReports;
+    delete this.rearScreen;
+    delete this.helperRisk;
+    delete this.footFix;
+    delete this.pendingGround;
+    delete this.reports.ground;
     this.ledgers = undefined; // the generals' ledgers, when there are any: of the old clock too
     // The order channel's memory (Core.sendOrder, sendTask): what each squad and man was last sent and when. Of the old
     // clock, it would hold back the first order or task of the new one. The four are made together, so all four go.
