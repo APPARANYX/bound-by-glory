@@ -368,7 +368,7 @@
     <script src="terrain-art.js?v=8"></script>
     <script src="terrain.js?v=17"></script>
     <script src="weapons.js?v=6"></script>
-    <script src="world.js?v=97"></script>
+    <script src="world.js?v=98"></script>
     <script src="atlas.js?v=35"></script>
     <script src="sprites.js?v=12"></script>
     <script src="presentation.js?v=2"></script>
@@ -395,7 +395,11 @@
 
         function restart() {
           var seed = +document.getElementById('seed').value || 1;
-          battle = BraidWorld.createBattle({ seed: seed, duration: 1200 });
+          battle = BraidWorld.createBattle({
+            seed: seed,
+            duration: 1200,
+            aiSpread: !/[?&]aiSpread=(0|false|off)(&|$)/i.test(location.search)
+          });
           selected = null;
           accumulator = 0;
           ui.selected.textContent = 'Click a soldier.';

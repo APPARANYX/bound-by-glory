@@ -586,6 +586,15 @@ function createRecorder(fine, pack) {
         b = [T(dx + dw, dy), [U(sx + sw), V(sy)]],
         d = [T(dx + dw, dy + dh), [U(sx + sw), V(sy + sh)]],
         e = [T(dx, dy + dh), [U(sx), V(sy + sh)]];
+      if (pack && o === FX_ATLAS.grenades) {
+        // One rectangle and opacity per stamp. Keep all four positions in centimetres:
+        // reconstructing a rotated corner from the other three would compound rounding.
+        const quad = [8, r3(a[1][0]), r3(a[1][1]), r3(d[1][0]), r3(d[1][1]), r3(st.alpha)];
+        for (const [p] of [a, b, d, e])
+          quad.push(Math.round((p[0] / S) * 100), Math.round((-p[1] / S) * 100));
+        list.push(quad);
+        return;
+      }
       for (const [p, uv] of [a, b, d, a, d, e]) vert(list, p, [r3(uv[0]), r3(uv[1])], c);
     }
   };

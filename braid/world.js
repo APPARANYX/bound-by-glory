@@ -394,6 +394,8 @@
        Kar98k, the Thompson or MP 40 in bursts, the M1 carbine or FG 42, the
        M1919A6 or MG 42 on a 250-round belt in bursts. */
       var WEAPONS = opts.weapons !== false && !!Weapons;
+      // A separate stream for the path of each AI round. Never advance the combat or player RNG.
+      var spreadRng = WEAPONS && opts.aiSpread !== false ? new Braid.Rng(seed ^ 0x6b3f912d) : null;
       rt.flags.weapons = WEAPONS;
       /* burstStop:false: a burst fires all of its tick's rounds at the man it
        began on, even after an earlier round of it puts him down or kills
@@ -3607,26 +3609,7 @@
           tz = b.z + Math.cos(b.heading) * sd;
         }
         var d = dist(b.x, b.z, tx, tz);
-        if (d > 120 || !los(b.x, b.z, tx, tz, b.stance, target ? target.stance : 'stand')) return;
-        /* Nobody fires through a comrade: a friend on the line of fire
-         (within 0.6 m of it, from 1.5 m out to just short of the target)
-         and he holds his fire until the lane is clear. A man lying flat
-         well out in front of a standing or kneeling rifle is under it. */
-        var mates = bodyList(b.side, true),
-          lx = tx - b.x,
-          lz = tz - b.z,
-          L2 = lx * lx + lz * lz || 1e-9;
-        for (var mi = 0; mi < mates.length; mi++) {
-          var mt = mates[mi];
-          if (mt === b) continue;
-          var mu = ((mt.x - b.x) * lx + (mt.z - b.z) * lz) / L2,
-            along = mu * d;
-          if (along < 1.5 || along > d - 1) continue;
-          var qx = b.x + lx * mu - mt.x,
-            qz = b.z + lz * mu - mt.z;
-          if (qx * qx + qz * qz > 0.36) continue;
-          return;
-        }
+        if (d > 120 || !clearLane(b, target, tx, tz, d)) return;
         /* How many rounds this tick. The old rifle and a weapon fired single:
          one, then 1 / rof s (weapons) before the next. An automatic inside
          its burst range (weapons): a burst of burst[0]..burst[1] rounds at
@@ -3664,10 +3647,78 @@
           }
         }
       }
+      function clearLane(b, target, tx, tz, d) {
+        if (!los(b.x, b.z, tx, tz, b.stance, target ? target.stance : 'stand')) return false;
+        /* Nobody fires through a comrade: a friend on the line of fire
+         (within 0.6 m of it, from 1.5 m out to just short of the target)
+         and he holds his fire until the lane is clear. A man lying flat
+         well out in front of a standing or kneeling rifle is under it. */
+        // Check the live list directly. A burst can test several lines per tick.
+        var lx = tx - b.x,
+          lz = tz - b.z,
+          L2 = lx * lx + lz * lz || 1e-9;
+        for (var mi = 0; mi < order.length; mi++) {
+          var mt = bodies[order[mi]];
+          if (mt === b || mt.side !== b.side || !mt.alive) continue;
+          var mu = ((mt.x - b.x) * lx + (mt.z - b.z) * lz) / L2,
+            along = mu * d;
+          if (along < 1.5 || along > d - 1) continue;
+          var qx = b.x + lx * mu - mt.x,
+            qz = b.z + lz * mu - mt.z;
+          if (qx * qx + qz * qz > 0.36) continue;
+          return false;
+        }
+        return true;
+      }
+      /* Draw from the weapon's group conditional on the existing hit roll. Hits stay on the
+         silhouette, aimed misses pass to either side, area fire is centred on its mark.
+         Use the same path for the tracer, fly-by, miss and impact in both clients. */
+      function showRound(b, target, fire, d, sigma, hit, headOnly) {
+        var tx = fire.tx,
+          tz = fire.tz;
+        if (sigma > 0 && d > 0) {
+          var offset = gauss(spreadRng) * sigma;
+          if (hit) {
+            var half = headOnly ? 0.09 : 0.25;
+            offset = half * Math.tanh(offset / half);
+          } else if (target) {
+            // Clear the 0.25 m half-width used by Weapons.hitScale.
+            offset += offset < 0 ? -0.3 : 0.3;
+          }
+          offset = clamp(offset, -d * 0.12, d * 0.12);
+          // Try the other side if cover or a comrade blocks this one. In a slit keep the original safe line.
+          for (var i = 0; i < 2; i++, offset = -offset) {
+            var x = tx + ((tz - b.z) * offset) / d,
+              z = tz - ((tx - b.x) * offset) / d;
+            if (!clearLane(b, target, x, z, Math.hypot(d, offset))) continue;
+            tx = lastShot.tx = fire.tx = x;
+            tz = lastShot.tz = fire.tz = z;
+            break;
+          }
+        }
+        if (hit) return;
+        if (target) effects.push({ kind: 'miss', x: tx, z: tz, life: 0.12 });
+        sound({ kind: 'impact', x: tx, z: tz, sx: b.x, sz: b.z, surface: surfaceAt(tx, tz), from: b.idx });
+      }
       /* A round on its way at (tx, tz), d m off: at the target he aims at, or
        into the beaten zone (no target). quiet: not the tick's first round. */
       function fireRound(b, target, tx, tz, d, quiet) {
-        spendRound(b, target, tx, tz, quiet);
+        var round = b.burstRound; // spending the last round resets the burst counter
+        var fire = spendRound(b, target, tx, tz, quiet);
+        var shooterStance = b.stance === 'prone' ? 1.12 : b.stance === 'crouch' ? 1 : 0.82;
+        var moveFactor = (b.moving ? 0.62 : 1) * (target && target.moving ? 0.76 : 1);
+        var shooterCalm = 1 - 0.45 * clamp(rt.f.stress[b.idx], 0, 1);
+        var shooterPinned = rt.i.underFire[b.idx] ? 0.74 : 1;
+        var settled = Math.max(0.55, 1 - (b.turned || 0) * 3);
+        if (b.armHits) settled *= b.armHits > 1 ? 0.45 : 0.7; // a wounded arm shakes the aim
+        var braced = (b.stance === 'prone' || !!b.gun) && !b.moving;
+        // The same factors as the hit roll. Scale linear spread by the square root of area penalties.
+        var sigma =
+          spreadRng && b.weapon
+            ? Weapons.sigmaAt(b.weapon, d, round, braced) /
+              ((b.aimMul || 1) *
+                Math.sqrt(shooterStance * moveFactor * shooterCalm * shooterPinned * settled))
+            : 0;
 
         if (!target) {
           /* Suppressive fire still frightens anyone near the beaten zone. */
@@ -3677,7 +3728,7 @@
               rt.signal(foes[k].idx, 'suppressed', { x: b.x, z: b.z });
               weaponStat(b).suppressed++;
             }
-          sound({ kind: 'impact', x: tx, z: tz, sx: b.x, sz: b.z, surface: surfaceAt(tx, tz), from: b.idx });
+          showRound(b, target, fire, d, sigma, false);
           // Into a truck there (trucks.js shotAt): it may be struck.
           if (trucks && TRUCK_TARGETS) trucks.shotAt(tx, tz, d, b.role === ROLE.gunner);
           return;
@@ -3687,17 +3738,12 @@
          from his weapon is worth at this range (its combat group, the
          round of the burst, a gunner flat and still on his bipod). */
         var base = b.weapon
-          ? 0.29 * Weapons.hitScale(b.weapon, d, b.burstRound, (b.stance === 'prone' || !!b.gun) && !b.moving)
+          ? 0.29 * Weapons.hitScale(b.weapon, d, b.burstRound, braced)
           : b.role === ROLE.gunner
             ? 0.32
             : 0.29;
         var rangeFactor = clamp(1 - d / 170, 0.28, 1);
-        var shooterStance = b.stance === 'prone' ? 1.12 : b.stance === 'crouch' ? 1 : 0.82;
         var targetStance = target.stance === 'prone' ? 0.45 : target.stance === 'crouch' ? 0.7 : 1;
-        var moveFactor = (b.moving ? 0.62 : 1) * (target.moving ? 0.76 : 1);
-        var shooterCalm = 1 - 0.45 * clamp(rt.f.stress[b.idx], 0, 1);
-        var shooterPinned = rt.i.underFire[b.idx] ? 0.74 : 1;
-        var settled = Math.max(0.55, 1 - (b.turned || 0) * 3);
         /* Cover in front of him: seen over a wall, a sill or a low hedge, he
          shows only what is above it. The chance of a hit scales with how
          much of him shows, and a hit lands on what shows: head, shoulders
@@ -3719,7 +3765,6 @@
           shows = maskH > 0 ? clamp((top - maskH) / top, 0.15, 1) : 1;
         // On a truck: its sides cover the lower half of him, and a round they take hurts the truck (trucks.js).
         if (target.aboard) shows = Math.min(shows, TRUCK_SHOWS);
-        if (b.armHits) settled *= b.armHits > 1 ? 0.45 : 0.7; // a wounded arm shakes the aim
         /* Below the parapet: a man crouched or lying in a 1.5 m trench or a
          foxhole is out of the line of fire; rounds go over him. Only a
          shooter on the lip (within 5 m, looking down in) or in the same
@@ -3734,16 +3779,7 @@
         if (dug && !sameHole && d > 5) {
           if (target.stance !== 'stand') {
             rt.signal(target.idx, 'suppressed', { x: b.x, z: b.z });
-            effects.push({ kind: 'miss', x: tx, z: tz, life: 0.12 });
-            sound({
-              kind: 'impact',
-              x: tx,
-              z: tz,
-              sx: b.x,
-              sz: b.z,
-              surface: surfaceAt(tx, tz),
-              from: b.idx
-            });
+            showRound(b, target, fire, d, sigma, false);
             return;
           }
           headOnly = true;
@@ -3762,6 +3798,7 @@
             (b.aimMul || 1) *
             (headOnly ? 1 : Math.min(1, shows * 1.25));
         if (hit) {
+          showRound(b, target, fire, d, sigma, true, headOnly);
           noteHit(b, d);
           strike(b, target, headOnly ? { part: 'head', damage: 100 } : armed(b, woundFor(target, shows)));
         } else {
@@ -3769,8 +3806,7 @@
             trucks.struck(target.aboard, b.role === ROLE.gunner);
           rt.signal(target.idx, 'suppressed', { x: b.x, z: b.z });
           weaponStat(b).suppressed++;
-          effects.push({ kind: 'miss', x: tx, z: tz, life: 0.12 });
-          sound({ kind: 'impact', x: tx, z: tz, sx: b.x, sz: b.z, surface: surfaceAt(tx, tz), from: b.idx });
+          showRound(b, target, fire, d, sigma, false);
         }
       }
       /* Rounds, hits, kills and suppression by weapon model (stats.weapons):
@@ -3797,7 +3833,7 @@
       /* A round leaves his rifle: what every shot costs and shows (the AI's
        and the player's alike). */
       function spendRound(b, target, tx, tz, quiet, audioDelay) {
-        // Test hook (audits only): the shot exactly as fired. Never set by the lab.
+        // Test hook (audits only): the intended mark before dispersion. Never set by the lab.
         if (opts.onShot) opts.onShot(b, target, tx, tz);
         // Actual execution feedback, not an intention: the squad token uses it
         // to keep movers halted whenever their base of fire is not firing.
@@ -3842,6 +3878,7 @@
             dur: b.reload
           });
         }
+        return fireSound;
       }
       // A round strikes a man: the wound, and what follows from it.
       var lastShot = null; // the last round's shot effect (strike marks it: presentation only)
@@ -3911,9 +3948,9 @@
       var PLAYER_SPREAD = 0.01,
         PLAYER_RANGE = 200,
         FIGURE_TOP = { stand: 1.75, crouch: 1.2, prone: 0.5 };
-      function gauss() {
-        var u = Math.max(1e-12, rng.next()),
-          v = rng.next();
+      function gauss(source) {
+        var u = Math.max(1e-12, source.next()),
+          v = source.next();
         return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
       }
       function playerRound(b, it, audioDelay) {
@@ -3927,8 +3964,8 @@
             (b.armHits ? (b.armHits > 1 ? 2.2 : 1.5) : 1) *
             (b.role === ROLE.gunner ? 1.3 : 1)) /
           (b.aimMul || 1);
-        var ang = (b.heading || 0) + gauss() * spread,
-          rise = gauss() * spread,
+        var ang = (b.heading || 0) + gauss(rng) * spread,
+          rise = gauss(rng) * spread,
           ux = Math.sin(ang),
           uz = Math.cos(ang),
           eye = terrain.eye(b.x, b.z, b.stance),

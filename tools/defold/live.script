@@ -301,6 +301,7 @@ local function reset(self, options)
     -- Troop trucks (?trucks=0 to 4 a side, or the battle menu's TRUCKS; 2 a side unless asked otherwise): they fetch
     -- squads with far to go, put them down 50 m short of their ground, stop when shot at; braid/trucks.js.
     opts.trucks = s.trucks > 0 and s.trucks or nil
+    opts.aiSpread = s.flag("aiSpread", true)
     -- ?truckTargets=0: men fire at a truck only through its riders (no mark when they have nobody to aim at).
     if not s.flag("truckTargets", true) then opts.truckTargets = false end
     -- ?tankTrucks=0: tanks do not pick trucks as targets.

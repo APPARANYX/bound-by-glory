@@ -35,7 +35,7 @@ function record(change = {}, view = {}, viewer = null) {
     smokes: []
   };
   const look = { viewer: () => viewer, sees: () => false, memory: {}, memo: () => null };
-  return context.createFx(battle, look).frame({ s: 30, pack: true, grenadeArt: true, ...view });
+  return context.createFx(battle, look).frame({ s: 30, pack: false, grenadeArt: true, ...view });
 }
 assert.notDeepEqual(record().e, record({ side: 1 }).e, 'frag silhouettes are faction-specific');
 assert.notDeepEqual(
@@ -45,13 +45,25 @@ assert.notDeepEqual(
 );
 const { createCanvas, loadImage } = require('@napi-rs/canvas');
 const { bundle, fxAtlas } = require('./live.cjs');
+const { game } = require('./fx-host.cjs');
+const render = game({}, ['e', 'f']);
+// Exercise the actual Lua decoder, both before and after the tree-crown layer split.
+function checkMesh(args, s, split) {
+  const plain = record(args, { s }).e;
+  const packed = record(args, { s, pack: true }).e;
+  assert.ok(JSON.stringify(packed).length < JSON.stringify(plain).length / 2, 'compact grenade geometry');
+  const draw = list => render({ e: split ? [[6], ...list] : list }, 5, 1, 2.048).tris;
+  const expected = draw(plain);
+  assert.ok(expected.length >= 4, 'body and shadow reached the mesh');
+  assert.deepEqual(draw(packed), expected, 'same triangles, texture and opacity after packing');
+}
 const vertex = (r, n) => r.slice(1 + 8 * n, 9 + 8 * n);
 for (let column = 0; column < 4; column++) {
   const args = { side: column % 2, kind: column >= 2 ? 'smoke' : undefined };
   const air = record(args).e;
   const sprite = air[0];
   assert.equal(sprite.length, 97, 'shadow and body each take one quad');
-  assert.deepEqual(air, record(args, { pack: false }).e);
+  checkMesh(args, 30, false);
   assert.notDeepEqual(air, record({ ...args, t: 0.7 }).e, 'rotates during flight');
   const shade = vertex(sprite, 0),
     body = vertex(sprite, 6);
@@ -63,6 +75,8 @@ for (let column = 0; column < 4; column++) {
   );
 
   const land = { ...args, h: 0, landed: true, t: launch.flight };
+  checkMesh({ ...land, t: 1.6 }, 10.9, true);
+  checkMesh({ ...land, t: 2.3 }, 250, false);
   // Recover the silhouette length from the mesh, excluding its six-pixel top and bottom padding.
   const pixels = s => {
     const quad = record(land, { s }).e.find(r => r[0] === 0);
@@ -73,8 +87,13 @@ for (let column = 0; column < 4; column++) {
   assert.ok(Math.abs(pixels(1) - [8, 13, 9, 13][column]) < 0.03, 'readable at map zoom');
   assert.ok(Math.abs(pixels(250) - [38, 106, 48, 106][column]) < 3, 'distinct close-up scale');
   const on = record(land).e,
-    off = record(land, { grenadeArt: false }).e;
-  assert.ok(!off.some(r => r[0] === 0), 'rollback uses plain geometry');
+    off = record(land, { pack: true, grenadeArt: false }).e;
+  assert.ok(!off.some(r => r[0] === 0 || r[0] === 8), 'rollback uses plain geometry');
+  assert.deepEqual(
+    render({ e: off }, 5, 1, 2.048).tris,
+    render({ e: record(land, { grenadeArt: false }).e }, 5, 1, 2.048).tris,
+    'packed fallback'
+  );
   if (column < 2) {
     assert.deepEqual(
       on.find(r => r[0] === 2),
@@ -141,13 +160,11 @@ for (const [column, side] of ['us', 'ge'].entries()) {
     const grenade = f.effects.find(r => r[0] === 3);
     if (!grenade) continue;
     for (const rec of f.fx.e) {
-      if (rec[0] !== 0) continue;
-      for (let at = 1; at < rec.length; at += 8) {
-        const u = 1744 * rec[at + 2],
-          v = 1744 * (1 - rec[at + 3]);
-        if (Math.abs(u - (1088 + column * 160)) < 1 && Math.abs(v - 352) < 1)
-          poses.add(grenade[3] > 0 ? 'air' : 'land');
-      }
+      if (rec[0] !== 8) continue;
+      const u = 1744 * rec[1],
+        v = 1744 * (1 - rec[2]);
+      if (Math.abs(u - (1088 + column * 160)) < 1 && Math.abs(v - 352) < 1)
+        poses.add(grenade[3] > 0 ? 'air' : 'land');
     }
   }
   assert.equal(poses.size, 2, side + ' exported flight and landing');

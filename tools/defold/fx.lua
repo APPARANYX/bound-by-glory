@@ -622,6 +622,14 @@ local function layer(list, U, px, now, into)
             for i = 2, #rec, 8 do
                 push(v, rec[i] * U - 512, rec[i + 1] * U - 512, rec[i + 2], rec[i + 3], rec[i + 4], rec[i + 5], rec[i + 6], rec[i + 7])
             end
+        elseif kind == 8 then
+            -- Atlas stamp: u0, v0, u1, v1, opacity, then four (x, z) corners in centimetres.
+            for _, k in ipairs(QUAD) do
+                local i = 7 + (k - 1) * 2
+                local u = CORNER[k][1] < 0 and rec[2] or rec[4]
+                local t = CORNER[k][2] < 0 and rec[3] or rec[5]
+                push(v, rec[i] / 100 * U - 512, rec[i + 1] / 100 * U - 512, u, t, 1, 1, 1, rec[6])
+            end
         elseif kind == 4 then
             -- fx.js pack: flat colour on the white block (x, z, r, g, b, a a vertex).
             for i = 2, #rec, 6 do
