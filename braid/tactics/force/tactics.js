@@ -3827,8 +3827,11 @@
       if (!best || score > best.score) best = { steps: option.steps, members: go, garrison, score };
     }
     if (!best) return P;
-    const stay = Object.entries(garrison).map(([j, id]) => rt.ext[j] + ' stays at ' + id);
-    return commitPlan(rt, force, 'on to ' + best.steps[0] + ', ' + stay.join(', '), best);
+    /* An objective nobody has eyes on does not hold him back. He went to the first one that way, with the whole main
+       effort, and on a large map the next is out of sight from the last. His trace says so. */
+    const unseen = opposition(rt, force, objective(best.steps[0])) == null ? ' (not seen yet)' : '',
+      stay = Object.entries(garrison).map(([j, id]) => rt.ext[j] + ' stays at ' + id);
+    return commitPlan(rt, force, 'on to ' + best.steps[0] + unseen + ', ' + stay.join(', '), best);
   }
 
   function intendRun(c) {

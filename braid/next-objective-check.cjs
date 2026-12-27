@@ -105,6 +105,13 @@ for (const missing of ['nextObjective', 'resumedAssault', 'contactAssault'])
   assert.equal(act(101), p);
   assert.equal(rt.plans[h].effort.length, 2);
 }
+// On a large map the next objective is out of sight from the last. He goes all the same, and says that it is unseen.
+for (const far of [false, true]) {
+  const { p, assaults } = won({}, far ? () => ({ x: 250, z: 600 }) : undefined);
+  assert.match(p.why, far ? /^on to [AC] \(not seen yet\), us-s/ : /^on to [AC], us-s/);
+  assert.equal(p.effort.length, 2);
+  assert.equal(assaults().length, 2);
+}
 // Without it he holds with everybody.
 for (const value of [false, undefined]) {
   const { p, act, assaults } = won({ nextObjective: value });
