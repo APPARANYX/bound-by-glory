@@ -12,6 +12,7 @@ const forceFile = require.resolve('../../braid/tactics/force/tactics.js');
 const source = fs.readFileSync(forceFile, 'utf8');
 const hash = data => crypto.createHash('sha256').update(data).digest('hex');
 const versions = {
+  'b384fecb2ea25180e12ba4ca36a8349bfd94dff2058da624e67ee33150b4ca0f': 1238,
   '36f11a9382db1290fa2b2c8712cd0d2577b3b4178623d1d7d3ab54027d8689eb': 1230,
   '74649ee21260992c6fa6f10654e8c813876be7c184a1ba5428389776809b6063': 1227
 };
@@ -255,7 +256,7 @@ if (require.main === module) {
     const flags =
       'axisLedger evidenceAge ownForceReports defendObserve pullBackObserve terrainIntel routeCover footExposure shiftAccess footEta shiftTies etaSources reportedPower singleAssault courseChoice reactionConfidence jointRendezvous holderRelease mutualSupport selectiveCommitment assemblyIntel boundedProbe openingCommitment measuredProximity recoveryBarrage';
     const names = flags.split(' ');
-    if (version === 1230) names.push('coordinatedAssault', 'haltedCourse');
+    if (version >= 1230) names.push('coordinatedAssault', 'haltedCourse');
     const opts = {
       scenario: 'meeting',
       seed: 4,

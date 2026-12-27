@@ -253,7 +253,16 @@
                             rt.flags.recoveryBarrage = true;
                             if (opts.coordinatedAssault === true) {
                               rt.flags.coordinatedAssault = true;
-                              if (opts.haltedCourse === true) rt.flags.haltedCourse = true;
+                              if (opts.haltedCourse === true) {
+                                rt.flags.haltedCourse = true;
+                                if (opts.contactAssault === true) {
+                                  rt.flags.contactAssault = true;
+                                  if (opts.resumedAssault === true) {
+                                    rt.flags.resumedAssault = true;
+                                    if (opts.nextObjective === true) rt.flags.nextObjective = true;
+                                  }
+                                }
+                              }
                             }
                           }
                         }

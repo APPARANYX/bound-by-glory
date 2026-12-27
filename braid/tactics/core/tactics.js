@@ -243,14 +243,19 @@
       let local = status[i];
       if (!local || local.at !== w.at || local.axis !== w.axis)
         local = status[i] = { at: w.at, axis: w.axis, halted: false };
+      /* contactAssault: the attack goes in to meet the enemy, so seeing him stops nobody. Until the step-off a
+         squad that has met him, or is nearer the objective than the line, is ready where it stands and leaves
+         from there. Losing its men, its nerve or its friends still stops it. */
+      const met = c.contact || !!c.threat,
+        press = !!rt.flags.contactAssault;
+      if (press && w.step == null) local.met = met || dist(c.x, c.z, o.x, o.z) <= dist(w.x, w.z, o.x, o.z);
       const risk =
-        c.contact ||
-        !!c.threat ||
+        (met && !press) ||
         c.isolated ||
         c.sawWithdraw ||
         c.strength < c.doctrine.withdrawStrength ||
         c.morale > c.doctrine.withdrawStress;
-      const inArea = dist(c.x, c.z, w.x, w.z) <= w.r;
+      const inArea = !!local.met || dist(c.x, c.z, w.x, w.z) <= w.r;
       if (w.stopped || (w.step != null && (risk || (local.started == null && !inArea)))) local.halted = true;
       if (!local.halted && !w.watch && w.step != null && t >= w.step) {
         if (local.started == null) {
@@ -258,11 +263,12 @@
           rt.trace(i, 'assembly', 'step ' + w.axis);
         }
       } else {
-        const stop = local.halted || risk;
+        const stop = local.halted || risk,
+          here = stop || local.met;
         c.order = {
           ...o,
-          x: stop ? c.x : w.x,
-          z: stop ? c.z : w.z,
+          x: here ? c.x : w.x,
+          z: here ? c.z : w.z,
           r: w.r,
           posture: 'defend',
           observe: 1,

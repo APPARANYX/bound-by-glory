@@ -33,7 +33,8 @@ const script = bundle(opts, { sheets, atlases });
     'axisLedger evidenceAge ownForceReports defendObserve pullBackObserve terrainIntel routeCover ' +
     'footExposure shiftAccess footEta shiftTies etaSources reportedPower singleAssault courseChoice ' +
     'reactionConfidence jointRendezvous holderRelease mutualSupport selectiveCommitment assemblyIntel ' +
-    'boundedProbe openingCommitment measuredProximity recoveryBarrage coordinatedAssault haltedCourse'
+    'boundedProbe openingCommitment measuredProximity recoveryBarrage coordinatedAssault haltedCourse ' +
+    'contactAssault resumedAssault nextObjective'
   ).split(' ');
   for (const key of generals) assert.equal(opts[key], false, key + ' must default off');
   const enabled = Object.fromEntries(generals.map(key => [key, true]));

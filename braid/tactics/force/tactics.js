@@ -350,6 +350,7 @@
         // culminate again: its balance flickering back is no new culmination, and a consolidation would churn on it.
         reopenedRec: Object.create(null),
         last: Object.create(null),
+        stepped: Object.create(null), // contactAssault: axis -> when the assignment under way there stepped off
         brokeAt: -1e9
       };
     return rt.ledgers[force];
@@ -502,10 +503,16 @@
       if (!last || last.obj !== o.id || rt.t - last.t > EVIDENCE_HOT) continue;
       var first = last,
         n = 0,
-        c = 0;
+        c = 0,
+        // contactAssault: waiting at the line in sight of the enemy is not an attack that gains no ground.
+        off = L.stepped[o.id] >= last.epoch && last.t >= L.stepped[o.id] ? L.stepped[o.id] : -Infinity;
       for (
         var k = list.length - 1;
-        k >= 0 && list[k].obj === o.id && list[k].epoch === last.epoch && rt.t - list[k].t <= AXIS_WINDOW;
+        k >= 0 &&
+        list[k].obj === o.id &&
+        list[k].epoch === last.epoch &&
+        list[k].t >= off &&
+        rt.t - list[k].t <= AXIS_WINDOW;
         k--
       ) {
         first = list[k];
@@ -2393,24 +2400,30 @@
   function departureProposals(rt, force, old, options, picture) {
     if (!rt.flags.selectiveCommitment || !old?.consolidate) return null;
     const choices = new Map();
-    const clear = new Set();
+    const clear = new Set(),
+      fit = new Set();
     for (const row of picture.rows) {
       const report = rt.reports[force]?.[row.source];
       if (
         !row.excluded &&
         !row.protected &&
         row.power > 0 &&
-        row.contact === false &&
         fresh(rt, report, true) &&
         Number.isFinite(report.x) &&
         Number.isFinite(report.z)
-      )
-        clear.add(row.source);
+      ) {
+        fit.add(row.source);
+        if (row.contact === false) clear.add(row.source);
+      }
     }
     for (const entry of options) {
       if (!entry.steps.length || choices.has(entry.steps[0])) continue;
       const proposal = { ...old, focus: entry.steps[0], steps: entry.steps, consolidate: null, effort: [] };
-      fillEffort(rt, force, proposal, true, { clear, picture });
+      // resumedAssault: the squads still facing the enemy there are the ones to go back in. Nobody crosses his front.
+      fillEffort(rt, force, proposal, true, {
+        clear: goingBack(rt, old, entry.steps[0]) ? fit : clear,
+        picture
+      });
       choices.set(entry.steps[0], proposal);
     }
     return choices;
@@ -2436,6 +2449,26 @@
     );
   }
 
+  // resumedAssault: an attack on the axis he is recovering on goes back to a fight he knows.
+  function goingBack(rt, old, dest) {
+    return !!(rt.flags.resumedAssault && old?.consolidate && old.consolidate === dest);
+  }
+
+  /* resumedAssault: what stops him going back in, or null. The accepted generals' own test decides it: the balance there
+     has changed since he stopped (reopened: the enemy met down by RESUME_THREAT, or his power up by RESUME_POWER). For an
+     axis the ledger culminated that test has already passed by now, AXIS_HOLD included. An assault that only stopped left
+     no record there, so it is held to the balance noted when the recovery began. */
+  function returnVeto(rt, force, old, route) {
+    if (
+      !old.consolidatedCulminated &&
+      !reopened(rt, force, old.consolidate, { threat: old.consolidatedThreat, power: old.consolidatedPower })
+    )
+      return 'the balance has not changed since the stop';
+    if (route && (route.access === 'blocked' || route.reason === 'contradiction'))
+      return 'the way is reported shut';
+    return null;
+  }
+
   // A stay is not a new attack merely because the reports ran out. A
   // re-open or discretionary new axis, in contrast, must be supported by
   // current reports. The original arbiter still owns dwell, margin, score,
@@ -2453,6 +2486,7 @@
       var dest = entry.steps[0],
         stay = !!(old && old.steps.length && old.focus === dest && !old.consolidate),
         initial = !old,
+        back = goingBack(rt, old, dest),
         proposal =
           departures?.get(dest) ||
           (old
@@ -2488,11 +2522,19 @@
           members.some(j => {
             const row = picture.rows.find(r => r.source === rt.ext[j]);
             const report = (rt.reports[force] || {})[rt.ext[j]];
-            return !row || row.excluded || row.protected || !fresh(rt, report, true) || row.contact !== false;
+            return (
+              !row ||
+              row.excluded ||
+              row.protected ||
+              !fresh(rt, report, true) ||
+              (row.contact !== false && !back)
+            );
           })
         )
           veto = 'movers not fresh, clear and available';
         else if (opp == null) veto = 'opposition unknown';
+        // Comparing the axis to itself could only ever pass an empty objective, and no crossing is involved.
+        else if (back) veto = returnVeto(rt, force, old, route);
         else if (!(opp === 0 || (previous != null && opp < previous)))
           veto = 'no positive weaker destination evidence';
         // Reopening a foothold is staying there rather than a new crossing.
@@ -2512,8 +2554,8 @@
       var reactionEvidence = rt.flags.reactionConfidence
         ? {
             fix: men.denominator != null && (initial || men.share >= EFFORT_SHARE),
-            geometry: stay || (!!route && usablePassage(route) && opp != null),
-            timely: stay || (!!route && usablePassage(route))
+            geometry: stay || back || (!!route && usablePassage(route) && opp != null),
+            timely: stay || back || (!!route && usablePassage(route))
           }
         : null;
       // Prior initial/stay orders are not new inferred attacks. For a new
@@ -2640,7 +2682,7 @@
   /* Weigh the plans and commit one. The plan in hand keeps PLAN_MARGIN.
      The plan keeps its main effort and the reserve's state when it is the
      same plan. */
-  function commitPlan(rt, force, why) {
+  function commitPlan(rt, force, why, next) {
     var old = rt.plans[force] || null,
       reserve = reserveOf(rt, force),
       reserveOut = !!(old && old.reserveOut),
@@ -2650,7 +2692,11 @@
     const picture = rt.flags.reportedPower ? powerPicture(rt, force, kids, old, reserve, reserveOut) : null;
     var options = planOptions(rt, force),
       scored = [];
-    const proposals = departureProposals(rt, force, old, options, picture);
+    // A recovery that is over argues for no axis and against none.
+    const weighed = regained(rt, force, old)
+      ? { ...old, consolidate: null, holdAt: Object.create(null) }
+      : old;
+    const proposals = departureProposals(rt, force, weighed, options, picture);
     for (var q = 0; q < options.length; q++) {
       var opt = options[q],
         r = scorePlan(rt, force, opt, proposals?.get(opt.steps[0])?.effort || avail),
@@ -2664,7 +2710,7 @@
         kept: kept
       });
     }
-    var axis = rt.flags.axisLedger ? axisChoice(rt, force, old, scored, avail, proposals) : null;
+    var axis = rt.flags.axisLedger ? axisChoice(rt, force, weighed, scored, avail, proposals) : null;
     scored.sort(function (a, b) {
       return b.score - a.score;
     });
@@ -2711,12 +2757,17 @@
     var course = null,
       courseMembers = null;
     if (rt.flags.courseChoice) {
-      var decision = chooseCourse(rt, force, old, best, scored, axis, avail, picture, why, proposals);
+      var decision = chooseCourse(rt, force, weighed, best, scored, axis, avail, picture, why, proposals);
       best = decision.best;
       course = decision.course;
       courseMembers = decision.members;
     }
-    var same = best.kept;
+    if (next) {
+      best = scored.find(e => sameSteps(e.steps, next.steps));
+      course = { ...course, selected: 'next' };
+      courseMembers = next.members;
+    }
+    var same = best.kept && !next;
     var P = {
       id: best.id,
       steps: best.steps,
@@ -2726,8 +2777,13 @@
       why: why,
       score: best.score,
       considered: scored,
-      effort: courseMembers ? courseMembers : same ? old.effort.slice() : [],
-      garrison: old ? old.garrison : Object.create(null),
+      // nextObjective: an attack's squads are not the size of a defence, so a win counts them again.
+      effort: courseMembers
+        ? courseMembers
+        : same && !(rt.flags.nextObjective && old.steps.length && !best.steps.length)
+          ? old.effort.slice()
+          : [],
+      garrison: next ? next.garrison : old ? old.garrison : Object.create(null),
       sent: old ? old.sent : Object.create(null), // squad -> the objective he last ordered it to
       reserve: reserve,
       reserveOut: reserveOut,
@@ -2748,6 +2804,7 @@
         if (course) course.departure = P.departure;
       }
     }
+    if (next || (same && old.next)) P.next = true;
     // Keep the original roster in the brief, without reusing its authority.
     if (rt.flags.coordinatedAssault && same && old?.wave) P.wave = old.wave;
     if (rt.flags.openingCommitment && old?.opening) P.opening = old.opening;
@@ -2867,6 +2924,12 @@
       P.consolidatedCulminated = going
         ? old.consolidatedCulminated
         : axisCulminated(rt, force, P.consolidate);
+      if (rt.flags.resumedAssault) {
+        P.consolidatedThreat = going
+          ? old.consolidatedThreat
+          : opposition(rt, force, rt.objectives.get(P.consolidate));
+        P.consolidatedPower = going ? old.consolidatedPower : forcePower(rt, force);
+      }
       // G2: what each squad of his reported when it began, against which its end is named (consolidationExit)
       P.consolSnap = going ? old.consolSnap : g2On(rt) ? reportSnap(rt, force) : undefined;
     }
@@ -2906,6 +2969,14 @@
     }
     return n ? s / n : 1;
   }
+  // resumedAssault: he has the objective he was recovering from failing to take, so the recovery is over.
+  function regained(rt, force, P) {
+    return !!(
+      rt.flags.resumedAssault &&
+      P?.consolidate &&
+      ownerOf(rt, force, P.consolidate) === sideOf(rt, force)
+    );
+  }
   // What in the force's beliefs breaks the plan, or null.
   function planBroken(rt, force, P, pending) {
     var mine = sideOf(rt, force);
@@ -2913,6 +2984,7 @@
       var ow = ownerOf(rt, force, P.held[h]);
       if (ow !== mine && ow !== 'neutral') return 'lost ' + P.held[h];
     }
+    if (regained(rt, force, P)) return P.consolidate + ' taken while recovering';
     var held = rt.t - P.committedAt >= PLAN_HOLD;
     if (P.steps.length) {
       var S = P.steps[P.step],
@@ -3584,7 +3656,8 @@
       P.steps[P.step] === P.wave.axis
     )
       return;
-    if (!P.steps.length || P.consolidate || !P.focus || !P.effort.length) {
+    // nextObjective: a win is followed up at once, from where the squads stand. Nobody walks back to a line first.
+    if (!P.steps.length || P.consolidate || !P.focus || !P.effort.length || P.next) {
       delete P.wave;
       return;
     }
@@ -3636,14 +3709,15 @@
         r.transit === 0
       );
     });
+    const press = !!rt.flags.contactAssault;
+    const watching = id => inbox[id].wave.halted === false && inbox[id].status === 'observe';
+    // contactAssault: a squad's own word is enough. It may have met the enemy on the way and leave from there.
     const ready = id => {
       const r = inbox[id];
       return (
         r.wave.ready === true &&
-        r.wave.halted === false &&
-        r.status === 'observe' &&
-        contactState(rt, r, true) === false &&
-        dist(r.x, r.z, w.x, w.z) <= w.r
+        watching(id) &&
+        (press || (contactState(rt, r, true) === false && dist(r.x, r.z, w.x, w.z) <= w.r))
       );
     };
     if (w.step != null) {
@@ -3652,7 +3726,8 @@
       const movers = P.effort.filter(j => rt.ext[j] !== w.observer);
       if (
         !valid ||
-        !ready(w.observer) ||
+        // contactAssault: a watch that sees the enemy is doing its job.
+        !(press ? w.observer == null || watching(w.observer) : ready(w.observer)) ||
         !(coursePower(picture, rt, movers).share >= EFFORT_SHARE) ||
         members.some(id => inbox[id].wave.halted || ['withdraw', 'disengage'].includes(inbox[id].status))
       ) {
@@ -3665,22 +3740,90 @@
     }
     w.ready = valid ? members.filter(ready) : [];
     if (
-      members.length < 2 ||
+      (members.length < 2 && !press) ||
       w.ready.length !== members.length ||
       !Number.isFinite(releaseAt) ||
       members.some(id => releaseAt - inbox[id].src > EVIDENCE_HOT) ||
       culminatedAny(rt, force, P.focus)
     )
       return;
-    const observer = rows.reduce((a, b) => (b.power < a.power ? b : a)).source;
-    const movers = P.effort.filter(j => rt.ext[j] !== observer);
-    const power = coursePower(picture, rt, movers);
+    let observer = rows.reduce((a, b) => (b.power < a.power ? b : a)).source;
+    let power = coursePower(
+      picture,
+      rt,
+      P.effort.filter(j => rt.ext[j] !== observer)
+    );
+    // contactAssault: an effort too small to spare a watch goes in whole.
+    if (press && !(power.share >= EFFORT_SHARE)) {
+      observer = null;
+      power = coursePower(picture, rt, P.effort);
+    }
     if (!(power.share >= EFFORT_SHARE)) return;
     w.observer = observer;
     w.step = releaseAt;
+    if (press) {
+      // A line formed again for the same assignment gives its attack no second clock.
+      const stepped = ledgerOf(rt, force).stepped;
+      if (!(stepped[w.axis] >= Math.min(...members.map(id => inbox[id].assignedAt))))
+        stepped[w.axis] = releaseAt;
+    }
     w.power = power;
     w.sources = members.map(id => inbox[id].src);
-    rt.trace(force, 'assembly', 'release ' + w.axis + ' watch ' + observer + ' step ' + releaseAt);
+    rt.trace(
+      force,
+      'assembly',
+      'release ' + w.axis + ' watch ' + (observer || 'none') + ' step ' + releaseAt
+    );
+  }
+
+  /* nextObjective: he holds what he took and attacks nowhere. A plan to hold outscores every plan to attack from there: the
+     scores were set when the squads outside a defence still went on by themselves, and singleAssault ended that. So a win
+     ended the offensive. Now HOLD_SHARE of his line stays as garrisons, one to each objective held before any gets a
+     second, the most threatened first, a released reserve before anybody else. The rest are the main effort on the
+     objective worth the most to them on his beliefs, if they are EFFORT_SHARE of the power he can move. One main effort,
+     and nobody attacks off its axis. */
+  function goOn(rt, force, P) {
+    const failed = P.consolidate;
+    if (P.steps.length || (failed && rt.t - P.consolidatedAt < AXIS_DWELL)) return P;
+    const held = heldBy(rt, force),
+      reps = rt.reports[force] || {},
+      kids = livingChildren(rt, force);
+    if (!held.some(id => !(P.heldAtStart || []).includes(id))) return P;
+    const objective = id => rt.objectives.get(id),
+      threat = id => believedThreat(rt, force, objective(id)),
+      range = (j, id) => {
+        const at = groupPos(rt, j);
+        return dist(at.x, at.z, objective(id).x, objective(id).z);
+      };
+    held.sort((a, b) => threat(b) - threat(a) || objective(b).priority - objective(a).priority);
+    let go = kids.filter(
+      j =>
+        (P.reserveOut || j !== P.reserve) &&
+        !(g2On(rt) && onMission(rt, P, j)) &&
+        !(reps[rt.ext[j]]?.strength < 0.3)
+    );
+    const keep = Math.max(1, Math.ceil(go.length * HOLD_SHARE)),
+      garrison = Object.create(null);
+    for (let k = 0; k < keep && go.length; k++) {
+      const id = held[k] || held[0];
+      go.sort((a, b) => (b === P.reserve) - (a === P.reserve) || range(a, id) - range(b, id) || a - b);
+      garrison[go.shift()] = id;
+    }
+    // After a failed attack only the squads out of contact, and only to a destination the ledger's rules allow.
+    if (failed) go = go.filter(j => contactState(rt, reps[rt.ext[j]], true) === false);
+    const picture = powerPicture(rt, force, kids, { ...P, garrison }, P.reserve, P.reserveOut);
+    if (!(coursePower(picture, rt, go).share >= EFFORT_SHARE)) return P;
+    let best = null;
+    for (const option of planOptions(rt, force)) {
+      const id = option.steps[0];
+      if (id == null || id === failed || culminatedAny(rt, force, id)) continue;
+      if (failed && !destination(rt, force, objective(id), meanPos(rt, force, go), failed, go).ok) continue;
+      const score = scorePlan(rt, force, option, go).score;
+      if (!best || score > best.score) best = { steps: option.steps, members: go, garrison, score };
+    }
+    if (!best) return P;
+    const stay = Object.entries(garrison).map(([j, id]) => rt.ext[j] + ' stays at ' + id);
+    return commitPlan(rt, force, 'on to ' + best.steps[0] + ', ' + stay.join(', '), best);
   }
 
   function intendRun(c) {
@@ -3774,6 +3917,7 @@
       }
     }
     if (P.steps.length && P.step >= P.steps.length) P = commitPlan(rt, force, 'plan done');
+    if (rt.flags.nextObjective) P = goOn(rt, force, P);
     if (!P.steps.length) {
       var nf = planFocus(rt, force, P);
       /* axisLedger: the defence moving to another objective held is a decision too, traced as one, and not
@@ -3915,7 +4059,7 @@
         rt.flags.coordinatedAssault && P.wave?.axis === o.id && P.wave.members.includes(rt.ext[j])
           ? P.wave
           : null;
-      if (rt.flags.coordinatedAssault && !wave && ownerOf(rt, force, o.id) !== mine) {
+      if (rt.flags.coordinatedAssault && !wave && !P.next && ownerOf(rt, force, o.id) !== mine) {
         holdGround(rt, force, P, j);
         continue;
       }
