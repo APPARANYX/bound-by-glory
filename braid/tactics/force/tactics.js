@@ -2416,6 +2416,26 @@
     return choices;
   }
 
+  // Only HQ's own recorded stop can invalidate this released course. The
+  // stop belongs to the assignment even if a re-brief kept the same group.
+  function stoppedCourse(rt, force, plan) {
+    const w = plan?.wave;
+    return !!(
+      rt.flags.haltedCourse &&
+      w &&
+      Number.isFinite(w.step) &&
+      Number.isFinite(w.stopped) &&
+      w.at <= w.stopped &&
+      w.stopped <= rt.t &&
+      !plan.consolidate &&
+      plan.steps[plan.step] === w.axis &&
+      plan.focus === w.axis &&
+      ownerOf(rt, force, w.axis) !== sideOf(rt, force) &&
+      w.members.length === plan.effort.length &&
+      w.members.every((id, k) => id === rt.ext[plan.effort[k]])
+    );
+  }
+
   // A stay is not a new attack merely because the reports ran out. A
   // re-open or discretionary new axis, in contrast, must be supported by
   // current reports. The original arbiter still owns dwell, margin, score,
@@ -2449,6 +2469,8 @@
         opp = opposition(rt, force, rt.objectives.get(dest)),
         route = entry.passage || (members.length ? coursePassage(rt, dest, members) : null),
         veto = entry.legal === false ? entry.whyNot || 'prior legality' : null;
+      // Apply on every decision path, including a stronger threat or reinforcement.
+      if (!veto && stay && stoppedCourse(rt, force, old)) veto = 'coordinated assault stopped';
       if (!veto && stay && concentrationLost) veto = 'incumbent concentration unavailable';
       if (!veto && !initial && !stay) {
         const support = rt.flags.recoveryBarrage && rt.ledgers?.[force]?.barrage;
@@ -2911,6 +2933,9 @@
       }
       if (held && P.effort.length && effortStrength(rt, force, P) < 0.4) return 'main effort spent at ' + S;
       if (held && believedThreat(rt, force, o) - P.threatAt >= 1.0) return 'stronger than believed at ' + S;
+      // No new timer or failure classification. The selected alternative
+      // consumes the stopped course and retains the ordinary dwell rules.
+      if (held && stoppedCourse(rt, force, P)) return 'coordinated assault stopped at ' + S;
       return null;
     }
     /* axisLedger, consolidating: until an attack is legal and beats consolidating by PLAN_MARGIN on fresh

@@ -251,7 +251,10 @@
                           rt.flags.measuredProximity = true;
                           if (opts.recoveryBarrage === true) {
                             rt.flags.recoveryBarrage = true;
-                            if (opts.coordinatedAssault === true) rt.flags.coordinatedAssault = true;
+                            if (opts.coordinatedAssault === true) {
+                              rt.flags.coordinatedAssault = true;
+                              if (opts.haltedCourse === true) rt.flags.haltedCourse = true;
+                            }
                           }
                         }
                         // Issued capacity per side. The actual fleet and its riders remain local.
