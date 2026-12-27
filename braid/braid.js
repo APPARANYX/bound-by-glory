@@ -2243,6 +2243,7 @@
     this.t = 0;
     this.seq = 0;
     this.rng = new Rng(seed == null ? 1 : seed);
+    if (this.resetSpread) this.resetSpread(seed);
     this.thinkHeap = new Heap();
     this.mailHeap = new Heap();
     this.traces = [];

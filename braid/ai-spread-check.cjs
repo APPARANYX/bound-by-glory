@@ -87,6 +87,76 @@ const standing = width('stand', 1),
   lessSkilled = width('stand', 0.7);
 assert.ok(braced < standing, 'bipod narrows the group');
 assert.ok(lessSkilled > standing, 'lower marksmanship widens it');
+
+// A close miss must stay outside the silhouette too: the angular cap
+// cannot be allowed to pull it back inside the 0.25 m half-width.
+{
+  const b = createBattle({ scenario: 'open-cover', seed: 7, squads: 1, perSquad: 2 });
+  const gun = b.bodies['ge-s0-m1'],
+    target = b.bodies['us-s0-m1'];
+  for (const m of [gun, target]) {
+    b.rt.f.x[m.idx] = m.x = 50;
+    b.rt.f.z[m.idx] = m.z = m === gun ? 250 : 251;
+  }
+  b.rt.intent = i =>
+    i === gun.idx
+      ? { fire: 1, aim: 0, target: target.id, fireX: 50, fireZ: 251, stance: 'stand', drag: -1, treat: -1 }
+      : { stance: 'prone', drag: -1, treat: -1 };
+  let misses = 0;
+  for (let tick = 0; tick < 60; tick++) {
+    const before = b.effects.length;
+    b.step();
+    for (const shot of b.effects.slice(before)) {
+      if (shot.kind !== 'shot' || shot.hit) continue;
+      misses++;
+      assert.ok(Math.abs(shot.tx - target.x) > 0.25, 'close miss stays off the silhouette');
+    }
+  }
+  assert.ok(misses > 0, 'the close-range control produced misses');
+}
+
+// The separate stream is battle state: a reset must rewind it with the
+// combat RNG, not carry the old battle's dispersion into the new clock.
+{
+  const b = createBattle({ scenario: 'open-cover', seed: 7, squads: 1, perSquad: 2 });
+  const gun = b.bodies['ge-s0-m1'];
+  function arm() {
+    b.rt.f.x[gun.idx] = gun.x = 50;
+    b.rt.f.z[gun.idx] = gun.z = 250;
+    gun.heading = Math.PI;
+    gun.stance = 'stand';
+    gun.moving = false;
+    gun.turned = 0;
+    gun.armHits = 0;
+    gun.aimMul = 1;
+    gun.weapon = issue(1, 0);
+    gun.ammo = gun.weapon.magazine;
+    gun.burstRound = 0;
+    gun.burstLeft = 0;
+    gun.cooldown = 0;
+    gun.reload = 0;
+    b.rt.f.stress[gun.idx] = 0;
+    b.rt.i.underFire[gun.idx] = 0;
+    b.rt.intent = i =>
+      i === gun.idx
+        ? { fire: 1, aim: Math.PI, fireX: 50, fireZ: 200, stance: 'stand', drag: -1, treat: -1 }
+        : { stance: 'stand', drag: -1, treat: -1 };
+  }
+  function firstOffset() {
+    arm();
+    for (let tick = 0; tick < 10; tick++) {
+      b.step();
+      const shot = b.effects.find(e => e.kind === 'shot');
+      if (shot) return shot.tx - 50;
+    }
+    throw new Error('no shot');
+  }
+  const before = firstOffset();
+  b.rt.reset(7);
+  b.effects.length = 0;
+  b.sounds.length = 0;
+  assert.equal(firstOffset(), before, 'reset repeats the spread stream');
+}
 console.log(
   `AI spread passed with ${spread.summary.shots} shots, ${spread.summary.hits} hits, unchanged outcomes and matching audio.`,
   `Area-fire offsets averaged ${standing.toFixed(3)} m standing, ${braced.toFixed(3)} m braced and ${lessSkilled.toFixed(3)} m with lower aim.`
