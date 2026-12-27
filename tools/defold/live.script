@@ -279,6 +279,12 @@ local function set_tanks(self, view)
     s.toast, s.toast_until = s.mobile and "Tanks: " .. view or range.HELP, socket.gettime() + 8
 end
 
+local function drop_enabled()
+    local respawn = s.option("respawn"):lower()
+    return s.option("airSupport") == "1" and s.option("airDrop") == "1"
+        and respawn ~= "0" and respawn ~= "false" and respawn ~= "off"
+end
+
 local started
 -- A new battle (the Lab's Restart, or its scenario and seed): options over the exported ones (scenario,
 -- seed and the scenario's forces, as lab.js SCENARIOS gives them).
@@ -306,6 +312,7 @@ local function reset(self, options)
     -- Explicit literal reads keep the perf-guard option registry auditable.
     if s.option("airSupport") == "1" then opts.airSupport = true end
     if s.option("airBombing") == "1" then opts.airBombing = true end
+    if drop_enabled() then opts.airDrop = true end
     if s.option("airDemo") == "1" then opts.airDemo = true end
     -- ?truckTargets=0: men fire at a truck only through its riders (no mark when they have nobody to aim at).
     if not s.flag("truckTargets", true) then opts.truckTargets = false end
@@ -533,7 +540,7 @@ function init(self)
         meshes[k] = msg.url("fx" .. k .. "#mesh")
     end
     fxl.init(meshes, tex, sun_tex)
-    air.init(s.option("airSupport") == "1" and s.option("airBombing") == "1")
+    air.init(s.option("airSupport") == "1" and s.option("airBombing") == "1", drop_enabled())
     ground.art = fxl.art_arrived
     water.init(msg.url("fxo#mesh"), msg.url("fxr#mesh"), msg.url("fxh#mesh"))
     local stalks = {}

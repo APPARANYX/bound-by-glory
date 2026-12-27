@@ -992,7 +992,7 @@
       popSettle: flags.popSettle
     };
     made.destruction = /[?&]destruction=1(&|$)/.test(location.search);
-    for (const flag of ['airSupport', 'airBombing', 'airDemo'])
+    for (const flag of ['airSupport', 'airBombing', 'airDrop', 'airDemo'])
       if (new RegExp('[?&]' + flag + '=1(&|$)').test(location.search)) made[flag] = true;
     var built = BraidWorld.createBattle(made);
     built.__opts = made; // simWorker: the worker builds the same battle from these
@@ -1948,8 +1948,9 @@
   var airImages = null,
     airLoading = false;
   function airDraw(packet, layer) {
-    if (!packet || !airImages) return;
-    const image = layer === 'shadow' ? airImages.shadow : airImages[layer === 'flight' ? 'aircraft' : 'bomb'];
+    if (!packet || !packet[layer] || !airImages) return;
+    const image = airImages[layer];
+    if (!image) return;
     for (const [x, z, heading, w, h, alpha, sx, sy, sw, sh] of packet[layer]) {
       const p = xy(x, z);
       ctx.save();
@@ -1979,25 +1980,40 @@
           return r.json();
         })
         .then(async manifest => {
-          const [aircraft, bomb] = await Promise.all([
+          const drops = b.__opts.airDrop && b.__opts.respawn;
+          const [aircraft, bomb, jumpers, parachutes] = await Promise.all([
             load(manifest.atlases.aircraft.file),
-            load(manifest.atlases.bomb.file)
+            b.__opts.airBombing && load(manifest.atlases.bomb.file),
+            drops && load(manifest.atlases.jumpers.file),
+            drops && load(manifest.atlases.parachutes.file)
           ]);
-          const shadow = document.createElement('canvas');
-          shadow.width = aircraft.width;
-          shadow.height = aircraft.height;
-          const g = shadow.getContext('2d');
-          g.drawImage(aircraft, 0, 0);
-          g.globalCompositeOperation = 'source-in';
-          g.fillStyle = '#000';
-          g.fillRect(0, 0, shadow.width, shadow.height);
-          airImages = { manifest, aircraft, bomb, shadow };
+          function shadowOf(art) {
+            const shadow = document.createElement('canvas');
+            shadow.width = art.width;
+            shadow.height = art.height;
+            const g = shadow.getContext('2d');
+            g.drawImage(art, 0, 0);
+            g.globalCompositeOperation = 'source-in';
+            g.fillStyle = '#000';
+            g.fillRect(0, 0, shadow.width, shadow.height);
+            return shadow;
+          }
+          airImages = {
+            manifest,
+            flight: aircraft,
+            blast: bomb,
+            shadow: shadowOf(aircraft),
+            soldier: jumpers,
+            straps: parachutes,
+            canopy: parachutes,
+            chuteShadow: drops && shadowOf(parachutes)
+          };
         })
         .catch(err => {
           console.warn('BRAID air art unavailable', err);
         });
     }
-    return airImages ? BraidAirArt.sampleBattle(airImages.manifest, state) : null;
+    return airImages ? BraidAirArt.sampleBattle(airImages.manifest, state, fps ? fpsSees : null) : null;
   }
   function drawFrame(b) {
     var clean = document.documentElement.classList.contains('clean-screen');
@@ -2142,6 +2158,7 @@
     drawPools(b);
     const air = airPacket(b);
     airDraw(air, 'shadow');
+    airDraw(air, 'chuteShadow');
     hitchMark('marks');
     if (ctx.braidPhase) ctx.braidPhase('over');
     tiles('over');
@@ -2214,7 +2231,9 @@
         if (hqI < 0) continue;
         text(
           'pool ' +
-            rs.pool +
+            (b.__opts?.airDrop && b.__summary?.reinforce
+              ? b.__summary.reinforce.pool[ps === 0 ? 'us' : 'ge']
+              : rs.pool) +
             (rs.due != null ? ', squad in ' + Math.max(0, Math.ceil(rs.due - b.time)) + ' s' : ''),
           b.rt.f.x[hqI],
           b.rt.f.z[hqI],
@@ -2473,6 +2492,9 @@
     if (ctx.braidPhase) ctx.braidPhase('');
     if (combatArt) combatArt.strikes(ctx, b, xy, tileView, fps ? fpsSees : null, true);
     airDraw(air, 'blast');
+    airDraw(air, 'soldier');
+    airDraw(air, 'straps');
+    airDraw(air, 'canopy');
     airDraw(air, 'flight');
     if (!scenery || (scenery.options.light !== 'night' && scenery.options.weather === 'clear'))
       drawDaylight(sceneryTime);

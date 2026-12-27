@@ -110,6 +110,7 @@ const OPTIONS = [
   'aa',
   'airBombing', // A2: bombing only when explicitly enabled with airSupport
   'airDemo', // A2: explicit isolated visual-test requests; never normal gameplay
+  'airDrop', // A3: opt-in with master and a reinforcement pool
   'airSupport', // A2: master opt-in, default remains absent
   'armor',
   'breakableMesh', // #1190: preview over-layer coverage, only with worldMesh=1
@@ -122,6 +123,7 @@ const OPTIONS = [
   'man',
   'mobile',
   'pixels',
+  'respawn', // A3: respect the Lab's no-reinforcement setting for the drop preview
   'safe',
   'scenario',
   'scenery',

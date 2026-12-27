@@ -1022,7 +1022,11 @@ function startBattle(options) {
     } else lastSections = null;
     profileSections = null;
     const air = b.stats.airSupport;
-    if (air) data.air = globalThis.BraidAirArt.sampleBattle(AIR_MANIFEST, air);
+    if (air) {
+      const sight =
+        air.jumpers?.length && (m || data.lost) ? (x, z, stance) => m && sees(m, x, z, stance) : null;
+      data.air = globalThis.BraidAirArt.sampleBattle(AIR_MANIFEST, air, sight);
+    }
     return data;
   }
   /* The ground, painted by the Lab's own painter (terrain-art.js tiles(): its overview and paintTile),

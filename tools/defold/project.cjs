@@ -431,6 +431,7 @@ const FX_MESHES = [
   ['fxn', 'fxbreeze', 0.041], // the footprints, among them (fx.lua traces, faded by fx/breeze.vp)
   ['fxg', 'fxtile', 0.042], // what the 'u' layer draws after the footprints
   ['fxairshadow', 'fxtile', 0.059],
+  ['fxairchuteShadow', 'fxtile', 0.0595],
   ['fxe', 'fxtile', 0.06], // over it, under the men's shadows: scars, objectives, effects, grenades
   ['fxb', 'fxbreeze', 0.061], // the crowns swaying in the wind (fx.lua, swayed by fx/breeze.vp)
   ['fxf', 'fxtile', 0.062], // what the 'e' layer draws after the crowns (objectives, effects, grenades)
@@ -453,6 +454,9 @@ const FX_MESHES = [
   ['fxl', 'fxsky2', -0.01], // the lighthouse's beam, turned every frame (fx.lua)
   ['fxy', 'fxsky2', 0], // lit window panes, harbour lights
   ['fxairblast', 'fxsky2', -0.006],
+  ['fxairsoldier', 'fxsky2', -0.0055],
+  ['fxairstraps', 'fxsky2', -0.005],
+  ['fxaircanopy', 'fxsky2', -0.0045],
   ['fxairflight', 'fxsky2', -0.004],
   ['fxq', 'fxsky2', 0.01] // where his grenade would land, the aim guides, the squads' symbols (per frame)
 ];

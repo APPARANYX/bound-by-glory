@@ -45,15 +45,27 @@ const clean = vm.runInNewContext(script)('{}');
 // Optional air data must reach the native adapter in both packet modes,
 // while the unmodified default frame has no extra field.
 {
-  const game = vm.runInNewContext(script)(JSON.stringify({
-    scenario: 'meeting', seed: 4, squads: 1, enemySquads: 1, perSquad: 4,
-    armor: 0, trucks: 0, airSupport: true, airBombing: true, airDemo: true
-  }));
+  const game = vm.runInNewContext(script)(
+    JSON.stringify({
+      scenario: 'meeting',
+      seed: 4,
+      squads: 1,
+      enemySquads: 1,
+      perSquad: 4,
+      armor: 0,
+      trucks: 0,
+      airSupport: true,
+      airBombing: true,
+      airDemo: true
+    })
+  );
   const off = vm.runInNewContext(script)('{}');
   assert.ok(!Object.hasOwn(JSON.parse(off(JSON.stringify({ peek: true, packet: 2 }))), 'air'));
   let f = JSON.parse(game(JSON.stringify({ peek: true, packet: 2 })));
   assert.deepEqual(f.air, { shadow: [], flight: [], blast: [] });
-  let both = false, bombs = false, blast = false;
+  let both = false,
+    bombs = false,
+    blast = false;
   while (f.time < 13 && !f.ended) {
     f = JSON.parse(game(JSON.stringify({ packet: 2 })));
     both ||= f.air.shadow.length === 2;
@@ -62,6 +74,55 @@ const clean = vm.runInNewContext(script)('{}');
   }
   assert.ok(both && bombs && blast);
   assert.deepEqual(f.air, { shadow: [], flight: [], blast: [] });
+}
+
+// One squad from each side stays visual until a single ordinary join at touchdown.
+// Switch packet modes mid-flight. Only the canopy fades over the passenger.
+{
+  const game = vm.runInNewContext(script)(
+    JSON.stringify({
+      scenario: 'meeting',
+      seed: 4,
+      squads: 1,
+      enemySquads: 1,
+      perSquad: 4,
+      armor: 0,
+      trucks: 0,
+      airSupport: true,
+      airDrop: true,
+      airDemo: true
+    })
+  );
+  let f = JSON.parse(game(JSON.stringify({ peek: true, packet: 2 })));
+  let high = false,
+    low = false,
+    joins = 0,
+    peak = 0;
+  for (let tick = 0; tick < 140 && !f.ended; ++tick) {
+    f = JSON.parse(game(JSON.stringify({ packet: 1 + (tick % 2) })));
+    peak = Math.max(peak, Buffer.byteLength(JSON.stringify(f.air)));
+    assert.equal(f.air.blast.length, 0);
+    if (f.time < 12) assert.equal(f.men.length, 8);
+    if (f.air.canopy?.length === 8) {
+      assert.equal(f.air.chuteShadow.length, 8);
+      assert.equal(f.air.straps.length, 8);
+      assert.equal(f.air.soldier.length, 8);
+      assert.ok([...f.air.straps, ...f.air.soldier].every(row => row[5] === 1));
+      high ||= f.air.canopy.every(row => row[5] === 0.5);
+      low ||= f.air.canopy.every(row => row[5] === 1);
+    }
+    if (f.joined) {
+      assert.equal(f.time, 12);
+      assert.equal(f.joined.length, 8);
+      assert.ok(!f.air.soldier);
+      joins++;
+    }
+  }
+  assert.ok(high && low);
+  assert.equal(joins, 1);
+  assert.equal(f.men.length, 16);
+  assert.deepEqual(f.air, { shadow: [], flight: [], blast: [] });
+  console.log('A3: 8 passengers, peak air packet ' + peak + ' bytes, single roster transition');
 }
 
 // The profiled one-pass serializer must remain byte-for-byte JSON.stringify before its appended metrics.

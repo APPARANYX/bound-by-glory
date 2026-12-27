@@ -2244,6 +2244,7 @@
     this.seq = 0;
     this.rng = new Rng(seed == null ? 1 : seed);
     if (this.resetSpread) this.resetSpread(seed);
+    if (this.resetAirSupport) this.resetAirSupport();
     this.thinkHeap = new Heap();
     this.mailHeap = new Heap();
     this.traces = [];

@@ -10,12 +10,13 @@
   const copy = v => JSON.parse(JSON.stringify(v));
   const cap = (v, a, b) => Math.max(a, Math.min(b, v));
   const round = t => +t.toFixed(6);
-  function create({ size, epoch, clock, ended, forceSide, impact }) {
+  function create({ size, epoch, clock, ended, forceSide, impact, bombing = true, reserveDrop }) {
     let current = epoch(),
       missions = [],
       mirror = null;
     function sync() {
       if (current === epoch()) return;
+      for (const m of missions) if (m.drop && !m.terminal) m.drop.release();
       current = epoch();
       missions = [];
       mirror = null;
@@ -28,7 +29,7 @@
         (side !== 0 && side !== 1) ||
         !req ||
         req.epoch !== current ||
-        req.kind !== 'bomb' ||
+        (req.kind === 'bomb' ? !bombing : req.kind === 'drop' ? !reserveDrop : true) ||
         typeof req.id !== 'string' ||
         !/^[A-Za-z0-9_-]{1,64}$/.test(req.id) ||
         !Number.isFinite(req.x) ||
@@ -40,7 +41,10 @@
       )
         return null;
       const previous = missions.find(m => m.side === side && m.id === req.id);
-      if (previous) return previous.x === req.x && previous.z === req.z ? copy(previous.receipt) : null;
+      if (previous)
+        return previous.receipt.kind === req.kind && previous.x === req.x && previous.z === req.z
+          ? copy(previous.receipt)
+          : null;
       if (missions.filter(m => m.side === side).length >= LIMIT) return null;
       const now = clock();
       if (!Number.isFinite(now) || now < 0) return null;
@@ -49,14 +53,19 @@
       const dir = side === 0 ? 1 : -1;
       // Authored game effect pattern; not a target search. Clamp near the map edges.
       const center = cap(req.x, 12, size - 12);
-      const bombs = [-12, 0, 12].map((offset, i) => ({
-        x: center + dir * offset,
-        z: req.z,
-        release: round(now + 5 + i * 0.6),
-        due: round(now + 7 + i * 0.6),
-        resolved: false
-      }));
-      const receipt = { id: req.id, kind: 'bomb', epoch: current, accepted: true, launch, end: exit };
+      const drop = req.kind === 'drop' ? reserveDrop(side) : null;
+      if (req.kind === 'drop' && !drop) return null;
+      const bombs =
+        req.kind === 'bomb'
+          ? [-12, 0, 12].map((offset, i) => ({
+              x: center + dir * offset,
+              z: req.z,
+              release: round(now + 5 + i * 0.6),
+              due: round(now + 7 + i * 0.6),
+              resolved: false
+            }))
+          : [];
+      const receipt = { id: req.id, kind: req.kind, epoch: current, accepted: true, launch, end: exit };
       missions.push({
         id: req.id,
         side,
@@ -67,6 +76,7 @@
         exit,
         dir,
         bombs,
+        drop,
         receipt,
         terminal: null,
         aborted: false
@@ -80,13 +90,14 @@
       const m = missions.find(m => m.side === side && m.id === id);
       return m && m.terminal ? copy(m.terminal) : null;
     }
+    function cancel(m) {
+      if (m.drop) m.drop.release();
+      m.aborted = true;
+      m.terminal = { id: m.id, epoch: current, status: 'aborted', time: clock() };
+    }
     function abort() {
       sync();
-      for (const m of missions) {
-        if (m.terminal) continue;
-        m.aborted = true;
-        m.terminal = { id: m.id, epoch: current, status: 'aborted', time: clock() };
-      }
+      for (const m of missions) if (!m.terminal) cancel(m);
     }
     function step() {
       sync();
@@ -104,29 +115,80 @@
         b.resolved = true;
         impact(b.x, b.z, m.side);
       }
-      for (const m of missions)
-        if (!m.terminal && now >= m.exit)
-          m.terminal = { id: m.id, epoch: current, status: 'completed', time: m.exit };
+      for (const m of missions) {
+        if (m.terminal || now < m.launch) continue;
+        // Choose one complete formation before release. Recheck the same points at
+        // touchdown or cancel atomically. No body, capture, or order while in flight.
+        if (m.drop && !m.points) {
+          m.points = m.drop.sites(m.center, m.z, m.dir);
+          if (!m.points) {
+            cancel(m);
+            continue;
+          }
+        }
+        if (now < m.exit) continue;
+        if (m.drop && !m.drop.land(m.points)) cancel(m);
+        else m.terminal = { id: m.id, epoch: current, status: 'completed', time: m.exit };
+      }
+    }
+    function flightX(m, t) {
+      return m.center + m.dir * (t - m.launch - 3.6) * 20;
+    }
+    // Timed art only. All passengers finish the touchdown clip together at activation.
+    function passengers(m, t, heading, out) {
+      const touch = round(m.exit - 0.6);
+      m.points.forEach(([x, z], i) => {
+        const release = round(m.launch + 2.8 + 0.4 * (i % 4) + 0.1 * Math.floor(i / 4));
+        if (t < release) return;
+        const age = round(t - release),
+          settled = t >= touch;
+        const phase = settled ? 'touchdown' : age < 0.4 ? 'exit' : age < 1.2 ? 'deploy' : 'descent';
+        const progress = settled
+          ? (t - touch) / 0.6
+          : age < 0.4
+            ? age / 0.4
+            : age < 1.2
+              ? (age - 0.4) / 0.8
+              : (age - 1.2) % 1;
+        const h = cap((touch - t) / (touch - release - 1.2), 0, 1);
+        const drift = Math.max(0, 1 - age / 3);
+        out.push({
+          side: m.side,
+          x: x + (flightX(m, release) - m.dir * 5 - x) * drift,
+          // Both transports have a visible side exit three art units off centre.
+          // Fade the door offset into the assigned landing as the canopy deploys.
+          z: z + (m.z - 3 * m.dir - z) * drift,
+          heading,
+          phase,
+          progress,
+          h
+        });
+      });
     }
     function snapshot() {
-      sync();
-      if (mirror) return copy(mirror);
+      // A stale view sees an empty queue. Only the world may release a reservation.
+      const fresh = current === epoch();
+      const visible = fresh ? missions : [];
+      if (fresh && mirror) return copy(mirror);
       const t = clock(),
+        jumpers = reserveDrop ? [] : null,
         planes = [],
         falling = [],
         blasts = [];
-      for (const m of missions) {
+      for (const m of visible) {
         const heading = (m.dir * Math.PI) / 2;
         // Fictional visual movement only. No aircraft collision/ground unit.
         if (!m.aborted && t >= m.launch && t < m.exit) {
           planes.push({
             side: m.side,
-            x: m.center + m.dir * (t - m.launch - 3.6) * 20,
+            ...(m.receipt.kind !== 'bomb' ? { kind: m.receipt.kind } : {}),
+            x: flightX(m, t),
             z: m.z,
             heading,
             altitude: 1,
             alpha: Math.min(1, (t - m.launch) * 2, (m.exit - t) * 2)
           });
+          if (m.points) passengers(m, t, heading, jumpers);
         }
         for (const b of m.bombs) {
           if (!m.aborted && !b.resolved && t >= b.release && t < b.due)
@@ -141,13 +203,15 @@
         planes,
         falling,
         blasts,
-        budget: [0, 1].map(side => LIMIT - missions.filter(m => m.side === side).length),
-        impacts: missions.reduce((n, m) => n + m.bombs.filter(b => b.resolved).length, 0),
-        aborted: missions.filter(m => m.aborted).length
+        ...(jumpers ? { jumpers } : {}),
+        budget: [0, 1].map(side => LIMIT - visible.filter(m => m.side === side).length),
+        impacts: visible.reduce((n, m) => n + m.bombs.filter(b => b.resolved).length, 0),
+        aborted: visible.filter(m => m.aborted).length
       };
     }
     return {
       request,
+      sync,
       result,
       step,
       abort,

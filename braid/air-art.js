@@ -35,13 +35,46 @@
   }
   // Shared Lab/Defold draw packets: x, z, heading, width, height, alpha,
   // source rectangle. All spatial sizes are game art spans, not collision sizes.
-  function sampleBattle(manifest, state) {
+  function sampleBattle(manifest, state, seesGround) {
     const out = { shadow: [], flight: [], blast: [] };
     if (!state) return out;
     for (const p of state.planes) {
-      const a = manifest.aircraft[p.side === 0 ? 'us-b26' : 'ge-ju88'];
+      const key =
+        p.kind === 'drop' ? (p.side === 0 ? 'us-c47' : 'ge-ju52') : p.side === 0 ? 'us-b26' : 'ge-ju88';
+      const a = manifest.aircraft[key];
       out.shadow.push([p.x, p.z, p.heading, 34, 34, p.alpha * 0.29, ...a.rect]);
       out.flight.push([p.x, p.z + 12 * p.altitude, p.heading, 34, 34, p.alpha, ...a.rect]);
+    }
+    if (state.jumpers && state.jumpers.length) {
+      const { bodyModelSpan, canopyModelSpan } = manifest.coordinateSystem;
+      out.chuteShadow = [];
+      out.soldier = [];
+      out.straps = [];
+      out.canopy = [];
+      for (const j of state.jumpers) {
+        // Overhead aircraft remain visible. At low altitude a passenger follows
+        // the viewer's sight, and a ground shadow never reveals an occluded landing.
+        const visible = !seesGround || seesGround(j.x, j.z, 'stand');
+        if (!visible && j.h <= 0.25) continue;
+        const f = sampleDrop(manifest, j.side === 0 ? 'us' : 'ge', j.phase, j.progress, j.h);
+        if (!f) continue;
+        const z = j.z + 12 * j.h;
+        const row = (layer, span, height = z, alpha = layer.alpha) => [
+          j.x,
+          height,
+          j.heading,
+          span,
+          span,
+          alpha,
+          ...layer.rect
+        ];
+        out.soldier.push(row(f.soldier, bodyModelSpan));
+        if (f.straps) out.straps.push(row(f.straps, canopyModelSpan));
+        if (f.canopy) {
+          if (visible) out.chuteShadow.push(row(f.canopy, canopyModelSpan, j.z, 0.24));
+          out.canopy.push(row(f.canopy, canopyModelSpan));
+        }
+      }
     }
     for (const b of state.falling)
       out.flight.push([b.x, b.z + 12 * b.h, b.heading, 0.9, 2.8, 1, 264, 792, 1, 1]);
