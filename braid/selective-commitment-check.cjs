@@ -54,7 +54,8 @@ function stage({
   held = false,
   pinnedSize = 8,
   withoutCrossing = false,
-  garrison = false
+  garrison = false,
+  keep = false
 } = {}) {
   const { rt } = createBattle({ ...opts, selectiveCommitment: on }),
     h = rt.idOf('us-hq'),
@@ -159,11 +160,14 @@ function stage({
       reserve: rt.ext[p.reserve],
       sent
     };
-  rt.reset(4);
-  assert.equal(rt.plans.length, 0);
-  Tactics.prepare(rt);
-  assert.equal(rt.plans[h].courseChoice.selected, 'initial');
-  return out;
+  if (!keep) {
+    rt.reset(4);
+    assert.equal(rt.plans.length, 0);
+    Tactics.prepare(rt);
+    assert.equal(rt.plans[h].courseChoice.selected, 'initial');
+    return out;
+  }
+  return { ...out, rt, h };
 }
 const result = stage();
 assert.equal(result.focus, 'C', 'a clear 75% can leave B without the engaged holder');
@@ -221,6 +225,15 @@ for (const key of Object.keys(flags))
   );
 for (const value of [undefined, false, 1, 'true'])
   assert.equal(createBattle({ ...opts, selectiveCommitment: value }).rt.flags.selectiveCommitment, undefined);
+// A same-plan recommit must keep the selected movers in the brief, not only
+// in the internal plan state.
+const replay = stage({ keep: true });
+const before = replay.rt.plans[replay.h];
+replay.rt.t = 81;
+before.lastKid = replay.rt.children[replay.h][0];
+Tactics.tables[KIND.FORCE][0].run({ rt: replay.rt, i: replay.h, t: replay.rt.t });
+const after = replay.rt.plans[replay.h];
+assert.deepEqual(after.courseChoice.departure, after.departure);
 console.log(
   'G4b7 selective commitment passed through force orders, membership, 60% boundary, protections, evidence, reset and rollback'
 );

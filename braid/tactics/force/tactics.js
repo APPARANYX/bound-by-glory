@@ -2675,7 +2675,10 @@
       if (proposals && courseMembers) {
         P.departure = { at: rt.t, axis: best.steps[0], members: courseMembers.map(j => rt.ext[j]) };
         course.departure = P.departure;
-      } else if (same && old.departure) P.departure = old.departure;
+      } else if (same && old.departure) {
+        P.departure = old.departure;
+        if (course) course.departure = P.departure;
+      }
     }
     if (picture) P.reportedPower = picture;
     if (course) P.courseChoice = course;
