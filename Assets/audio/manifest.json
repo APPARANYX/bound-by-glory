@@ -177,6 +177,25 @@
       "bombExplosion": [
         "aircraft/bomb-explosion-01.mp3",
         "aircraft/bomb-explosion-02.mp3"
+      ],
+      "transportPass": [
+        "aircraft/transport-pass-01.mp3",
+        "aircraft/transport-pass-02.mp3"
+      ],
+      "canopyOpen": [
+        "aircraft/canopy-open-01.mp3"
+      ],
+      "canopyCloth": [
+        "aircraft/canopy-cloth-01.mp3"
+      ],
+      "touchdown": [
+        "aircraft/touchdown-01.mp3"
+      ],
+      "radioRequest": [
+        "aircraft/radio-request-01.mp3"
+      ],
+      "radioAck": [
+        "aircraft/radio-ack-01.mp3"
       ]
     },
     "ambience": {

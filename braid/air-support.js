@@ -10,7 +10,7 @@
   const copy = v => JSON.parse(JSON.stringify(v));
   const cap = (v, a, b) => Math.max(a, Math.min(b, v));
   const round = t => +t.toFixed(6);
-  function create({ size, epoch, clock, ended, forceSide, impact }) {
+  function create({ size, epoch, clock, ended, forceSide, impact, cue }) {
     let current = epoch(),
       missions = [],
       mirror = null;
@@ -88,6 +88,7 @@
         m.terminal = { id: m.id, epoch: current, status: 'aborted', time: clock() };
       }
     }
+    const flightX = (m, t) => m.center + m.dir * (t - m.launch - 3.6) * 20;
     function step() {
       sync();
       if (ended()) {
@@ -96,8 +97,22 @@
       }
       const now = clock(),
         due = [];
-      for (const m of missions)
-        if (!m.aborted) for (const b of m.bombs) if (!b.resolved && b.due <= now) due.push({ m, b });
+      for (const m of missions) {
+        if (m.aborted || m.terminal) continue;
+        // Emit only on the first active tick. A skipped flight never plays on catch-up.
+        if (cue && !m.passSent && now >= m.launch && now < m.exit) {
+          m.passSent = true;
+          cue('bomberPass', flightX(m, now), m.z, m.side);
+        }
+        for (const b of m.bombs) {
+          if (b.resolved) continue;
+          if (b.due <= now) due.push({ m, b });
+          else if (cue && !b.released && now >= b.release) {
+            b.released = true;
+            cue('bombDrop', b.x, b.z, m.side);
+          }
+        }
+      }
       due.sort((a, b) => a.b.due - b.b.due || a.m.side - b.m.side);
       for (const { m, b } of due) {
         // Mark first; a renderer, retry, or snapshot cannot replay the damage.
@@ -121,7 +136,7 @@
         if (!m.aborted && t >= m.launch && t < m.exit) {
           planes.push({
             side: m.side,
-            x: m.center + m.dir * (t - m.launch - 3.6) * 20,
+            x: flightX(m, t),
             z: m.z,
             heading,
             altitude: 1,

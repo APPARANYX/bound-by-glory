@@ -12,7 +12,7 @@
 **Requirements**: FR-001, FR-002, FR-003, FR-004
 **Owner (layer and capability)**: World owns air mission execution and blast outcomes; presentation owns all aircraft/effects art.
 A player watches an incoming faction-specific flight, a bomb release and an unmistakably larger, detailed impact, without a renderer changing the battle.
-**Acceptance**: For each faction, aircraft pass, release, impact and exit in order. Impact has animated flash, fireball, earth, debris, smoke, dust and a persistent crater/scorch. Exactly one world impact per released bomb. Ground effects use the ordinary damage/cover/vehicle lifecycle; presentation cannot cause damage.
+**Acceptance**: For each faction, aircraft pass, release, impact and exit in order. Impact has animated flash, fireball, earth, debris, smoke, dust and a persistent crater/scorch. Each finned bomb travels forward from its carrier and pitches nose-down. With audio on and clips ready, hear one pass per plane, one release per bomb and one blast per impact. Exactly one world impact per released bomb. Ground effects use the ordinary damage/cover/vehicle lifecycle; presentation cannot cause damage.
 
 ### User Story 2 — Airborne arrivals (P1)
 **Requirements**: FR-005, FR-006, FR-007
@@ -65,4 +65,4 @@ Paired benchmark: Kit-run sanctioned enabled/disabled scenario comparison; repor
 Rollback: flags above plus revert; no merge or default-on without Ivan's explicit PR approval.
 
 ## Assumptions and boundaries
-Aircraft selection is proposed period-inspired artwork; validate individual silhouette details before final art acceptance. Availability is scenario-configurable, including the German airborne option, rather than assuming equal historical deployment. Ground damage and timing are game-balance values, not real-world tactical guidance. No flyable aircraft, air-to-air combat, AA, new audio, economy redesign, or change to experimental generals default status in this feature. The active G4b investigation (#1238) is not ours to edit; coordinate the final seam once that work settles.
+Aircraft selection is proposed period-inspired artwork; validate individual silhouette details before final art acceptance. Availability is scenario-configurable, including the German airborne option, rather than assuming equal historical deployment. Ground damage and timing are game-balance values, not real-world tactical guidance. Ivan approved the finned bombing presentation and air sound set in chat on 2026-12-27. A2 connects bomber, release and impact audio only. Later mission sounds are assets pending the existing gates. No flyable aircraft, air-to-air combat, AA, economy redesign, or change to experimental generals default status in this feature. The active G4b investigation (#1238) is not ours to edit; coordinate the final seam once that work settles.
