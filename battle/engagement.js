@@ -40,6 +40,11 @@
   var COVER_RESUME = !(
     typeof location !== 'undefined' && /[?&]coverResume=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
   );
+  /* #879: keep the reservation for a follow-direction hop. ?directionClaim=0 releases it with the old slot. */
+  var DIRECTION_CLAIM = !(
+    typeof location !== 'undefined' &&
+    /[?&]directionClaim=(?:0|off|false)(?:&|#|$)/i.test(location.search || '')
+  );
   /* #879 item 2 (Kit's #926 co-occurrence, 9 battles): a suppressed man already searches without the order-line test
      and takes shelter that is not a fighting position (evade); a man taking fire but not pinned searched like a calm
      one, so his candidates died on the order line and standing LOS. Under fire (the existing underFireNow: pinned, or
@@ -2160,11 +2165,11 @@
     var O = root.BattleCoverResumeObserver;
     if (typeof O === 'function') O(s, battle, event, detail);
   }
-  function releaseOwnCover(s, battle, why) {
+  function releaseOwnCover(s, battle, why, replacementReserved) {
     var e = state(s);
     if (e.ownCover) coverResumeObserved(s, battle, 'released', why || 'other');
     if (e.cover === e.ownCover) {
-      releaseCover(s, battle, 'engagement');
+      if (!replacementReserved) releaseCover(s, battle, 'engagement');
       e.cover = null;
     }
     e.ownCover = null;
@@ -2321,8 +2326,12 @@
               preferFire: threat === s.target && SA().isMachineGun(s)
             })
           : null;
-    releaseOwnCover(s, battle, 'follow-direction');
+    /* findCover already swapped the soldier's single reservation. Retire the old record without
+       releasing its replacement. Only a declined hop gives the new reservation back. */
+    var replacementReserved = DIRECTION_CLAIM && !!next;
+    releaseOwnCover(s, battle, 'follow-direction', replacementReserved);
     if (!next || Math.hypot(next.x - area.point.x, next.z - area.point.z) > gap - COVER_SPACING) {
+      if (replacementReserved) releaseCover(s, battle, 'engagement');
       /* No cover gains ground: the order drives him straight. advance ("follow the squad order") is
          reached through alert, the same legal path the controller's march drill takes. */
       if (e.state !== 'advance') {

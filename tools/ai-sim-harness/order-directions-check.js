@@ -60,6 +60,74 @@ function run(query, target, opts) {
 }
 const gap = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
 
+/* #879: start just past his slot centre, still occupying it. The direction now puts the
+   adjacent slot ahead of him. Capture the actual reservation findCover made before S2
+   accepts or declines the hop, so dropping and re-reserving cannot pass. */
+function directionHop(flag, point) {
+  const w = range('labMode=soldier&labRole=sergeant' + flag),
+    man = w.sim.rosterOf('us')[0],
+    C = w.root.BattleCoverPositions,
+    Q = w.root.BattleSquadStability;
+  w.lab.advance(COVER_SETTLE);
+  const old = C.current(man, w.sim).slot;
+  assert.equal(old.id, 'cover:0:3');
+  man.root.position.x = old.x + 0.2;
+  man.root.position.z = old.z;
+  let selected;
+  w.root.BattleCausalInaction = {
+    coverDecision(s, b, kind, code) {
+      if (s === man && code === 'selected' && !selected) selected = C.current(s, b);
+    }
+  };
+  const frames = [];
+  for (let i = 0; i < 30; i++) {
+    Q.controllerMovement.publish(man.squad, w.sim, man, point, 'order-directions-check');
+    w.lab.advance(1);
+    if (!selected) continue;
+    const claim = C.current(man, w.sim);
+    frames.push({
+      state: man.eng.state,
+      reason: man.eng.transition.reason,
+      own: man.eng.ownCover?.slotId,
+      active: claim?.slot.id,
+      same: claim === selected,
+      distance: +gap(man.root.position, selected.slot).toFixed(6)
+    });
+  }
+  assert.equal(selected?.slot.id, 'cover:0:4', 'fixture: the search reserved the next slot');
+  const slots = C.snapshot(w.sim);
+  assert.equal(slots.find(s => s.id === old.id).status, 'free', 'the previous slot is released');
+  return { frames, status: slots.find(s => s.id === selected.slot.id).status };
+}
+{
+  const along = { x: 8, z: -13.825 };
+  const prior = directionHop('&directionClaim=0', along);
+  assert.equal(prior.frames[0].own, 'cover:0:4');
+  assert.equal(prior.frames[0].active, undefined, 'rollback: loses the new claim in the selection tick');
+  assert.equal(prior.frames[1].own, undefined, 'rollback: loses the bound on the next tick');
+  assert.equal(prior.status, 'free');
+  assert.equal(
+    crypto.createHash('sha256').update(JSON.stringify(prior.frames)).digest('hex'),
+    'ecaba29943c4ce027f40620901a986afd7768dfa9cfd059a403c6d2a65507ddc',
+    '?directionClaim=0 diverged from main ab73af57'
+  );
+  const declined = directionHop('', { x: 6, z: -8 });
+  assert.equal(declined.frames[0].state, 'advance', 'too little gain: follow the order across open ground');
+  assert.equal(declined.frames[0].active, undefined, 'declined slot is released immediately');
+  assert.equal(declined.status, 'free');
+  const hop = directionHop('', along);
+  assert.equal(hop.frames[0].reason, 'soldier-skill:follow-direction');
+  assert.ok(
+    hop.frames.every(f => f.same && f.own === 'cover:0:4'),
+    'retain the new claim through arrival'
+  );
+  assert.ok(
+    hop.frames.some(f => f.reason === 'reached cover' && f.distance <= 0.35),
+    'physical arrival'
+  );
+  assert.equal(hop.status, 'occupied');
+}
+
 /* The order point lies across the open ground from his cover. */
 const FAR = { x: 0, z: 5 };
 /* The radius is half the smallest gap between fireteam anchors (15g TEAM_OFFSETS), pinned per formation. */
