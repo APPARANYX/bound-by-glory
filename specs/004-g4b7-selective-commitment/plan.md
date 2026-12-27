@@ -1,0 +1,3 @@
+# Plan
+
+Astra owns force planning, flag forwarding and tests. Reuse the existing effort builder on a disposable proposal and match it to the candidate before testing passage. Both reconsideration and commitment use the same selection rules. Hold nonmovers locally when they lack a current clear report. Preserve the published power snapshot and all movement, protection and evidence checks. Record selected squad names in the existing brief. Test both the successful case and rejection through the real force table. No changes to soldiers, reports, judging or other subsystems. Revert by omitting selectiveCommitment.

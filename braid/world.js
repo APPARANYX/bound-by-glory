@@ -168,6 +168,9 @@
       /* cornerWait:false: a man waiting his turn at a corner walks back to his
        place in the queue, whatever ground he has already made. */
       rt.flags.cornerWait = opts.cornerWait !== false;
+      // Opt in to ageing reported contacts from observation, independent of squad status.
+      if (opts.evidenceAge === true) rt.flags.evidenceAge = true;
+      if (opts.ownForceReports === true) rt.cfg.ownForceReports = true;
       /* pressOn:false: a man on the attack who meets the enemy runs back to
        the nearest cover even when nobody is shooting at him. On: not under
        fire, he goes on from cover to cover, or gets down where he is. */
@@ -193,6 +196,78 @@
        battle (a main effort, a reserve held for a named trigger) and plans
        again only when his beliefs break it (tactics: force intention). */
       rt.flags.intention = opts.intention !== false;
+      /* axisLedger (G1, #905 8056982906 section 2): each general keeps a 60 s ledger of his axes from his
+         squads' reports (men, losses, ground, contact; truck transit left out), calls an axis culminated on
+         cost without progress and feeds it no more, consolidates rather than shift to a destination that is
+         not fresh, reachable and worth PLAN_MARGIN more, keeps one main effort with no other assault, and
+         lets his reserve go only to exploit a gain or plug a collapse (tactics: force axis ledger). Off by
+         default here and in the Lab (?axisLedger=1 or the token axis-ledger on): off, the generals plan as
+         before, exactly. */
+      rt.flags.axisLedger = !!opts.axisLedger;
+      // G3a is a report overlay only. Never enable a prerequisite implicitly.
+      if (opts.terrainIntel === true && rt.flags.axisLedger && rt.flags.evidenceAge && rt.cfg.ownForceReports)
+        rt.flags.terrainIntel = true;
+      if (opts.footExposure === true && rt.flags.terrainIntel) rt.flags.footExposure = true;
+      /* defendObserve (G2a) and pullBackObserve (G2b), with axisLedger (#905 8068574905): a squad of his in
+         distress (pinned, overrun or surrounded, on his fresh reports) is given a defensive mission, intent
+         and area and expiry only: observe from an area set back from its contact (G2a), or pull back to a
+         safer area he knows the way to, or defend in place with a changed order when there is none (G2b).
+         The squad chooses its route, cover and observation point (squad tactics: observe). Off by default
+         here and in the Lab (?defendObserve=1, ?pullBackObserve=1, or the tokens defend-observe and
+         pull-back-observe on): off, nothing of it runs. */
+      rt.flags.defendObserve = !!opts.defendObserve;
+      rt.flags.pullBackObserve = !!opts.pullBackObserve;
+      if (opts.routeCover === true && rt.flags.axisLedger && rt.flags.pullBackObserve)
+        rt.flags.routeCover = true;
+      // G3d never enables an upstream capability.
+      if (opts.shiftAccess === true && rt.flags.footExposure && rt.flags.routeCover && rt.flags.defendObserve)
+        rt.flags.shiftAccess = true;
+      if (opts.footEta === true && rt.flags.shiftAccess) rt.flags.footEta = true;
+      if (opts.shiftTies === true && rt.flags.footEta) rt.flags.shiftTies = true;
+      if (opts.etaSources === true && rt.flags.shiftTies) rt.flags.etaSources = true;
+      if (opts.reportedPower === true && rt.flags.etaSources) rt.flags.reportedPower = true;
+      // G4b alone failed its outcome gate (#1210). Keep its restriction, but
+      // expose it only as part of the explicit G4b2 decision package.
+      if (opts.singleAssault === true && opts.courseChoice === true && rt.flags.reportedPower) {
+        rt.flags.courseChoice = true;
+        rt.flags.singleAssault = true;
+        if (opts.reactionConfidence === true) {
+          rt.flags.reactionConfidence = true;
+          if (opts.jointRendezvous === true) {
+            rt.flags.jointRendezvous = true;
+            if (opts.holderRelease === true) {
+              rt.flags.holderRelease = true;
+              if (opts.mutualSupport === true) {
+                rt.flags.mutualSupport = true;
+                if (opts.selectiveCommitment === true) {
+                  rt.flags.selectiveCommitment = true;
+                  if (opts.assemblyIntel === true) {
+                    rt.flags.assemblyIntel = true;
+                    if (opts.boundedProbe === true) {
+                      rt.flags.boundedProbe = true;
+                      if (opts.openingCommitment === true) {
+                        rt.flags.openingCommitment = true;
+                        if (opts.measuredProximity === true) {
+                          rt.flags.measuredProximity = true;
+                          if (opts.recoveryBarrage === true) {
+                            rt.flags.recoveryBarrage = true;
+                            if (opts.coordinatedAssault === true) {
+                              rt.flags.coordinatedAssault = true;
+                              if (opts.haltedCourse === true) rt.flags.haltedCourse = true;
+                            }
+                          }
+                        }
+                        // Issued capacity per side. The actual fleet and its riders remain local.
+                        rt.cfg.issuedLifts = Trucks ? Trucks.count(opts.trucks) : 0;
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
       /* downedClear:false: the throw check passes over a friend lying wounded
        (he is not counted among the living). On: none within 13 m of the
        burst. */
@@ -936,6 +1011,97 @@
       }
 
       rt.adapter.cover = coverInfo;
+      // Local queries only. The squad supplies believed threats, never enemy IDs.
+      // Reject an obstructed straight proposal rather than assume a safe detour.
+      if (rt.flags.routeCover) {
+        rt.adapter.boundMember = function (id, x, z) {
+          var b = bodies[id];
+          return !!(b && b.alive && !b.downed && !b.aboard && !b.dragging && b.x === x && b.z === z);
+        };
+        if (rt.flags.boundedProbe) {
+          // Local observation of a short leg. Check each member's own
+          // terrain, sight and limits. This estimates time to the circle,
+          // never elapsed passage or protection from an unseen enemy.
+          rt.adapter.probeMember = function (id, x, z, point) {
+            if (!rt.adapter.boundMember(id, x, z) || !free(point.x, point.z, 0.55)) return null;
+            const b = bodies[id],
+              dx = point.x - x,
+              dz = point.z - z;
+            const d = Math.hypot(dx, dz);
+            if (
+              d > 112 * 0.75 ||
+              terrain.segmentBlocked(x, z, point.x, point.z, 0.55) ||
+              !los(x, z, point.x, point.z, b.stance, 'crouch')
+            )
+              return null;
+            const visible =
+              d <= 12 || (dx * Math.sin(b.heading) + dz * Math.cos(b.heading)) / d >= focusCos(b);
+            if (d <= point.r) return { seconds: 0, visible };
+            // The existing bound allowance is 1.6 m/s plus 6 s. Never
+            // assume a faster pace. Include the slowest sampled surface.
+            const n = Math.ceil(d);
+            let surface = 1;
+            for (let k = 0; k <= n; k++)
+              surface = Math.min(surface, terrain.moveCost(x + (dx * k) / n, z + (dz * k) / n));
+            let pace = 1.6 * Math.min(1, b.speedMul ?? 1) * surface;
+            if (rt.f.stress[b.idx] > 0.75) pace *= 0.82;
+            if (b.climb && time < b.climb.until) pace = Math.min(pace, b.climb.dir === 'out' ? 0.9 : 1.4);
+            if (b.legHits) pace *= b.legHits > 1 ? 0.35 : 0.6;
+            if (!(pace > 0)) return null;
+            return { seconds: (d - point.r) / pace + 6, visible };
+          };
+        }
+        if (rt.flags.mutualSupport) {
+          // Terrain and smoke against squad-supplied tracks only. Never query
+          // a live opponent. A cloud cannot certify the destination as cover.
+          const hidden = (x, z, p) =>
+            terrain.protectedAt(x, z, 'crouch', p.x, p.z) ||
+            throughHouse(p.x, p.z, x, z) ||
+            !terrain.los(p.x, p.z, x, z, terrain.eye(p.x, p.z, 'stand'), terrain.eye(x, z, 'stand'));
+          rt.adapter.rearShelter = (x, z, points) =>
+            free(x, z, 0.55) && points.length > 0 && points.every(p => hidden(x, z, p));
+          rt.adapter.screenLeg = (id, x, z, end, points) => {
+            if (
+              !rt.adapter.boundMember(id, x, z) ||
+              !rt.adapter.rearShelter(end.x, end.z, points) ||
+              terrain.segmentBlocked(x, z, end.x, end.z, 0.55)
+            )
+              return false;
+            const steps = Math.max(1, Math.ceil(dist(x, z, end.x, end.z)));
+            for (let n = 0; n < steps; n++) {
+              const px = x + ((end.x - x) * n) / steps,
+                pz = z + ((end.z - z) * n) / steps;
+              if (!points.every(p => smokeBlocks(p.x, p.z, px, pz) || hidden(px, pz, p))) return false;
+            }
+            return true;
+          };
+          rt.adapter.rearFree = (x, z) => free(x, z, 0.55);
+          rt.adapter.rearLimit = size * Math.SQRT2;
+        }
+        rt.adapter.boundProof = function (id, x, z, threat) {
+          var b = bodies[id];
+          if (!rt.adapter.boundMember(id, x, z) || b.moving) return null;
+          return {
+            x: b.x,
+            z: b.z,
+            threat: threat,
+            t: rt.t,
+            sheltered: threat.every(p => terrain.protectedAt(x, z, b.stance, p.x, p.z))
+          };
+        };
+        rt.adapter.boundLeg = function (id, x, z, dx, dz, threat) {
+          if (!rt.adapter.boundMember(id, x, z) || terrain.segmentBlocked(x, z, dx, dz, 0.55)) return null;
+          // Sample crouched shelter at both ends and at most one metre apart.
+          // This is a local estimate. Soldiers still choose how and whether to move.
+          var n = Math.max(1, Math.ceil(dist(x, z, dx, dz)));
+          for (var i = 0; i <= n; i++) {
+            var px = x + ((dx - x) * i) / n,
+              pz = z + ((dz - z) * i) / n;
+            if (!threat.every(p => terrain.protectedAt(px, pz, 'crouch', p.x, p.z))) return null;
+          }
+          return { complete: true, supported: true, coveredEnd: true };
+        };
+      }
       /* The nearest danger point near his way forward that he cannot already
        see past. Returns where to stop and what to look at. */
       rt.adapter.corner = function (id, gx, gz) {
@@ -1291,6 +1457,7 @@
         var sp = country ? country.spawn : null;
         var baseZ = sp ? (north ? sp.geZ : sp.usZ) : north ? 465 : 35;
         var hq = tag + '-hq';
+        const slots = rt.flags.assemblyIntel ? [] : null;
         startLine[side] = { x: size / 2, z: baseZ, north: north };
         rt.spawn({
           id: hq,
@@ -1307,6 +1474,7 @@
         for (var s = 0; s < count; s++) {
           var sx = sp ? size / 2 + (s - (count - 1) / 2) * spacing : 70 + s * spacing;
           var sz = baseZ + (s % 2) * 10 * (north ? -1 : 1);
+          if (slots) slots.push({ x: sx, z: sz });
           var sqId = tag + '-s' + s;
           rt.spawn({
             id: sqId,
@@ -1318,6 +1486,14 @@
             z: sz
           });
           spawnMen(side, sqId, sx, sz, north, s);
+        }
+        if (slots) {
+          const force = rt.idOf(hq);
+          const areas = rt.assemblyAreas || (rt.assemblyAreas = []);
+          areas[force] = Tactics.assemblyMap(side, startLine[side], slots, {
+            x: rt.f.safeX[force],
+            z: rt.f.safeZ[force]
+          });
         }
       }
       /* The men of one squad, sergeant first, in two files behind (sx, sz): the start
@@ -1511,6 +1687,7 @@
             }
           }
           if (best) {
+            if (rt.footFix) rt.footFix[b.idx] = null;
             b.x = best[0];
             b.z = best[1];
             rt.f.x[b.idx] = b.x;
@@ -1655,6 +1832,10 @@
         }
       }
       setupScenario();
+      // Snapshot scenario knowledge before any reports can arrive.
+      rt.initialObjectives = rt.objBelief.map(function (prior) {
+        return Object.assign(Object.create(null), prior);
+      });
       order.forEach(function (id) {
         settleBody(bodies[id]);
       });
@@ -1717,14 +1898,7 @@
               threat: function (m, x, z) {
                 rt.signal(m.idx, 'suppressed', { x: x, z: z });
               },
-              burst: function (x, z, side, what) {
-                stats.explosions++;
-                rt.noise(x, z, side, 220, true);
-                if (reinforce) blastPosts(x, z);
-                if (nests) nests.blast(x, z, 1.6);
-                if (trucks) trucks.blast(x, z, true, Math.max(2, what.core * 2));
-                return burstMen(x, z, side, what, bodyList(null, true));
-              },
+              burst: shellBurst,
               smoke: smokeAt,
               scorch: function (x, z, r) {
                 mark({ kind: 'scorch', x: x, z: z, r: r });
@@ -1893,6 +2067,13 @@
         var ord = rt.orders[s],
           ob = ord && ord.objectiveId ? rt.objectives.get(ord.objectiveId) : null,
           dest = ob ? { x: ob.x, z: ob.z, id: ob.id } : null;
+        // A lift serves the current leg, not the objective beyond the line.
+        const wave = rt.flags.coordinatedAssault && ord?.wave;
+        if (
+          wave &&
+          (wave.step == null || wave.watch || wave.stopped || rt.t < wave.step || rt.waveStatus?.[s]?.halted)
+        )
+          dest = { x: wave.x, z: wave.z, id: wave.axis };
         return {
           idx: s,
           id: ext,
@@ -2624,6 +2805,149 @@
             return;
           }
         }
+      }
+      // A man's own uninterrupted walk from one issued area to another.
+      // Historical shelter against one directly observed point. Never look
+      // up the tracked body. No sample is evidence of all-round protection.
+      function footSample(b) {
+        var th = rt.bestTrack(b.idx);
+        if (
+          !th ||
+          th.src !== Braid.SRC.seen ||
+          !(th.sub >= 0) ||
+          th.vx !== 0 ||
+          th.vz !== 0 ||
+          !Number.isFinite(th.x) ||
+          !Number.isFinite(th.z) ||
+          !Number.isFinite(th.seen) ||
+          th.seen < 0 ||
+          th.seen > time ||
+          time - th.seen > 30
+        )
+          return null;
+        return {
+          sub: th.sub,
+          x: th.x,
+          z: th.z,
+          since: th.seen,
+          sheltered: terrain.protectedAt(b.x, b.z, b.stance, th.x, th.z),
+          exposed: 0,
+          covered: false
+        };
+      }
+
+      function extendSample(previous, sample, elapsed) {
+        if (
+          !previous ||
+          !sample ||
+          previous.sub !== sample.sub ||
+          previous.x !== sample.x ||
+          previous.z !== sample.z
+        )
+          return null;
+        previous.since = Math.min(previous.since, sample.since);
+        if (time - previous.since > 30) return null;
+        // Count the interval as exposed if either endpoint was exposed.
+        if (previous.sheltered && sample.sheltered) previous.covered = true;
+        else previous.exposed += elapsed;
+        previous.sheltered = sample.sheltered;
+        return previous;
+      }
+
+      // Sample only ordinary foot execution. A missed tick (ride, casualty),
+      // relocation, reassignment or restart breaks the chain. No path or
+      // ground truth crosses the radio, only the traversed pair and time.
+      function notePassage(b, dt) {
+        var fixes = rt.footFix || (rt.footFix = []),
+          sq = rt.i.parent[b.idx],
+          prior = fixes[b.idx];
+        if (
+          !prior ||
+          prior.epoch !== rt.epoch ||
+          prior.sq !== sq ||
+          Math.abs(time - prior.t - dt) > 0.0000011 ||
+          prior.x !== b.previous.x ||
+          prior.z !== b.previous.z
+        ) {
+          prior = fixes[b.idx] = { epoch: rt.epoch, sq: sq, origin: null };
+        }
+        var elapsed = time - prior.t;
+        prior.x = b.x;
+        prior.z = b.z;
+        prior.t = time;
+        var it = rt.objectives.values(),
+          area = null;
+        for (var step = it.next(); !step.done; step = it.next()) {
+          var o = step.value;
+          if (!(o.r > 0 && (o.x - b.x) ** 2 + (o.z - b.z) ** 2 <= o.r * o.r)) continue;
+          if (area !== null) {
+            prior.origin = null;
+            if (rt.flags.assemblyIntel) prior.rear = null;
+            return;
+          }
+          area = o.id;
+        }
+        var sample = null;
+        // Independently track the last departure from friendly rear ground.
+        // A rear area is never a destination or an objective. Re-entering
+        // one starts a new clock. A gap replaced the entire fix above.
+        const rear =
+          rt.flags.assemblyIntel && area === null && sq >= 0
+            ? Tactics.assemblyAt(rt.assemblyAreas?.[rt.i.parent[sq]], b.x, b.z)
+            : null;
+        if (rt.flags.footExposure) {
+          if (area !== null || (prior.origin !== null && prior.shelter) || rear || prior.rear?.shelter)
+            sample = footSample(b);
+          if (prior.origin !== null && prior.origin !== area)
+            prior.shelter = extendSample(prior.shelter, sample, elapsed);
+        }
+        if (rt.flags.assemblyIntel) {
+          if (rear) {
+            prior.rear = { origin: rear.id, departed: time, shelter: sample ? { ...sample } : null };
+          } else if (prior.rear) {
+            prior.rear.shelter = extendSample(prior.rear.shelter, sample, elapsed);
+            if (area !== null) {
+              recordPassage(b, sq, area, prior.rear, true);
+              prior.rear = null;
+            }
+          }
+        }
+        if (area === null) return;
+        if (prior.origin !== null && prior.origin !== area && sq >= 0)
+          recordPassage(b, sq, area, prior, false);
+        if (rt.flags.footExposure) prior.shelter = sample;
+        prior.origin = area;
+        prior.departed = time;
+      }
+      function recordPassage(b, sq, area, prior, assembly) {
+        var pending = rt.pendingGround || (rt.pendingGround = []);
+        var batch = pending[sq] || (pending[sq] = []);
+        var trip = {
+          side: rt.i.side[b.idx] === 0 ? 'us' : 'ge',
+          axis: area,
+          approach: prior.origin,
+          direction: 'inbound',
+          mobility: 'foot',
+          source: rt.ext[b.idx],
+          observation: String(time),
+          observedAt: time,
+          kind: 'traversed',
+          complete: true,
+          travelSeconds: time - prior.departed
+        };
+        var proof = prior.shelter;
+        if (rt.flags.footExposure && proof) {
+          trip.cover = !proof.exposed ? 'continuous' : proof.covered ? 'partial' : 'none';
+          trip.exposedSeconds = proof.covered
+            ? Math.min(proof.exposed, trip.travelSeconds)
+            : trip.travelSeconds;
+          trip.reference = { x: proof.x, z: proof.z, observedAt: proof.since };
+        }
+        if (assembly) {
+          trip.assemblyEpoch = rt.epoch;
+          trip.observation = prior.origin + '/' + time;
+        }
+        batch.push(trip);
       }
       function moveBody(b, it, dt) {
         b.moving = false;
@@ -4698,6 +5022,9 @@
         if (request) {
           var task = rt.tasks[b.idx];
           if (
+            (rt.flags.mutualSupport &&
+              task?.rearUntil != null &&
+              (time >= task.rearUntil || rt.smokePending[parent] !== request.request)) ||
             request.parent !== parent ||
             !task ||
             task.smokeReq !== request.request ||
@@ -4771,7 +5098,7 @@
       /* A burst at (x, z) on every man in reach, behind the cover that stands now: wounds, deaths, fear. side: who
          set it off, for the kill. Returns whom it hurt and the enemies it killed: a grenade and a shell keep
          their own counts. */
-      function burstMen(x, z, side, what, all) {
+      function burstMen(x, z, side, what, all, barrage) {
         var out = { hits: 0, kills: 0 };
         for (var k = 0; k < all.length; k++) {
           var b = all[k];
@@ -4785,6 +5112,7 @@
             b.hitFlash = 0.2;
             b.hitAt = time;
             out.hits++;
+            if (barrage && b.side === side) barrage.friendlyHits++;
             rt.signal(b.idx, damage > 18 ? 'hit' : 'suppressed', { x: x, z: z });
             bloodAt(b.x, b.z, Math.atan2(b.x - x, b.z - z), damage > 40 ? 1.4 : 0.8);
             var gDown = CARE && b.hp > 0 && b.hp <= INCAPACITATED && !b.downed;
@@ -4801,6 +5129,7 @@
             if (b.hp <= 0) {
               kill(b, { side: side, x: x, z: z });
               if (b.side !== side) out.kills++;
+              else if (barrage) barrage.friendlyKills++;
             } else if (gDown) downBody(b, { side: side }, 'blast');
           } else {
             rt.signal(b.idx, 'suppressed', { x: x, z: z });
@@ -4816,6 +5145,119 @@
             man.rs = null;
             man.nav = null;
           }
+      }
+      // Shared shell effects. Resolve against the cover that stood at impact.
+      function shellBurst(x, z, side, what, barrage) {
+        stats.explosions++;
+        rt.noise(x, z, side, 220, true);
+        if (reinforce) blastPosts(x, z);
+        if (nests) nests.blast(x, z, 1.6);
+        if (trucks) trucks.blast(x, z, true, Math.max(2, what.core * 2));
+        return burstMen(x, z, side, what, bodyList(null, true), barrage);
+      }
+
+      // One delayed salvo per side. The world owns the fixed points and the
+      // result. Only the scheduled end is acknowledged to the force.
+      const updateBarrage = rt.flags.recoveryBarrage ? installBarrage() : null;
+      function installBarrage() {
+        const shell = { damage: 145, core: 1.8, reach: 16 };
+        const delay = 5,
+          interval = 1.5,
+          count = 4,
+          spread = 9;
+        let epoch = rt.epoch,
+          mirror = null;
+        const missions = [],
+          pending = [];
+        function checkEpoch() {
+          if (epoch === rt.epoch) return;
+          epoch = rt.epoch;
+          mirror = null;
+          pending.length = missions.length = 0;
+        }
+        Object.defineProperty(stats, 'barrages', {
+          enumerable: true,
+          get() {
+            checkEpoch();
+            return mirror || missions.map(m => ({ ...m }));
+          },
+          // The Lab's read-only copy accepts worker snapshots via
+          // Object.assign. Mirroring never populates the simulation queue.
+          set(value) {
+            checkEpoch();
+            mirror = value;
+          }
+        });
+        rt.adapter.requestBarrage = function (force, x, z) {
+          checkEpoch();
+          if (
+            ended ||
+            !Number.isInteger(force) ||
+            rt.i.kind[force] !== K.FORCE ||
+            !Number.isFinite(x) ||
+            !Number.isFinite(z) ||
+            x < 0 ||
+            z < 0 ||
+            x > size ||
+            z > size ||
+            !Number.isFinite(rt.t) ||
+            rt.t < 0
+          )
+            return null;
+          const side = rt.i.side[force];
+          if (missions.some(m => m.side === side)) return null;
+          const at = rt.t,
+            due = i => +(at + delay + interval * i).toFixed(6);
+          const m = {
+            side,
+            x,
+            z,
+            at,
+            end: due(count - 1),
+            impacts: 0,
+            offMap: 0,
+            hits: 0,
+            kills: 0,
+            friendlyHits: 0,
+            friendlyKills: 0
+          };
+          missions.push(m);
+          // A separate stream keeps dispersion independent of combat draws
+          // and of whether the other commander requested support first.
+          const scatter = new Braid.Rng(seed ^ (side ? 0x54a561e5 : 0x92ed10af));
+          for (let i = 0; i < count; i++) {
+            const angle = scatter.range(0, 2 * Math.PI),
+              r = spread * Math.sqrt(scatter.next());
+            pending.push({ m, t: due(i), x: x + r * Math.cos(angle), z: z + r * Math.sin(angle) });
+          }
+          pending.sort((a, b) => a.t - b.t || a.m.side - b.m.side);
+          return m.end;
+        };
+        function impact({ m, x, z }) {
+          const side = m.side;
+          // The point was fixed when the request was made. No retargeting
+          // or cancellation if either side moves into the blast.
+          if (x < 0 || z < 0 || x > size || z > size) {
+            m.offMap++;
+            return;
+          }
+          const hurt = shellBurst(x, z, side, shell, m);
+          m.impacts++;
+          m.hits += hurt.hits;
+          m.kills += hurt.kills;
+          effects.push({ kind: 'explosion', x, z, life: 0.7, max: 0.7, r: shell.reach });
+          sound({ kind: 'explosion', x, z, side });
+          mark({ kind: 'scorch', x, z, r: 2.4 });
+          if (terrain.damage) {
+            const before = terrain.damage.revision;
+            terrain.impact(x, z, time, 'shell');
+            if (terrain.damage.revision !== before) groundChanged(x, z, bodyList(null, true));
+          }
+        }
+        return function () {
+          checkEpoch();
+          while (pending.length && pending[0].t <= rt.t) impact(pending.shift());
+        };
       }
       function explodeGrenade(g) {
         stats.explosions++;
@@ -5102,6 +5544,7 @@
           settleProne(b);
           if (b.gun) nests.settle(b, dt);
           var stepLen = Math.hypot(b.x - b.previous.x, b.z - b.previous.z);
+          if (rt.flags.terrainIntel) notePassage(b, dt);
           b.travel = (b.travel || 0) + stepLen;
           breathe(b, it, stepLen / dt, dt);
           /* playerGait: the gait the played man asked for, for the renderer (presentation reads it; the AI never
@@ -5175,6 +5618,7 @@
           }
         }
         updateGrenades(dt);
+        if (updateBarrage) updateBarrage();
         if (armor) armor.step(time);
         if (trucks) trucks.step(time);
       }
@@ -5332,6 +5776,7 @@
           grenadeKills: stats.grenadeKills,
           smokes: stats.smokes,
           explosions: stats.explosions,
+          ...(updateBarrage ? { barrages: stats.barrages } : {}),
           armor: armor ? armor.stats : undefined,
           trucks: trucks ? trucks.stats : undefined,
           accuracy: stats.shots ? +((stats.hits / stats.shots) * 100).toFixed(1) : 0,

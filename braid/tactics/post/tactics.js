@@ -484,6 +484,7 @@
       sp0 >= 0 &&
       stk &&
       stk.smokeReq > 0 &&
+      (stk.rearUntil == null || c.t < stk.rearUntil) &&
       stk.roleCode === TASK.support &&
       c.t - stk.smokeReq < 20 &&
       f.smokes[c.i] > 0 &&
@@ -696,13 +697,34 @@
     }
   }
 
+  // Of a squad's men on their feet, the share boarding or riding a truck (trucks.js: the soldier's 'board' and 'ride').
+  function transitShare(rt, sq) {
+    var kids = rt.children[sq],
+      n = 0,
+      on = 0;
+    for (var k = 0; k < kids.length; k++) {
+      if (!rt.i.alive[kids[k]]) continue;
+      n++;
+      var a = rt.actionName[kids[k]];
+      if (a === 'board' || a === 'ride') on++;
+    }
+    return n ? +(on / n).toFixed(2) : 0;
+  }
+
   function postSquad(c) {
     var rt = c.rt,
       f = rt.f,
       I = rt.i;
+    if (rt.flags.boundedProbe) Squad.probeOutcome(c);
     // A calm squad's position is its rally point, except while it is
     // falling back to a rally point chosen for the withdrawal.
-    if (!c.contact && c.strength > 0.5 && c.t - f.safeAt[c.i] > 2 && rt.actionName[c.i] !== 'withdraw') {
+    if (
+      !(rt.flags.boundedProbe && c.order?.probe) &&
+      !c.contact &&
+      c.strength > 0.5 &&
+      c.t - f.safeAt[c.i] > 2 &&
+      rt.actionName[c.i] !== 'withdraw'
+    ) {
       f.safeX[c.i] = c.x;
       f.safeZ[c.i] = c.z;
       f.safeAt[c.i] = c.t;
@@ -713,7 +735,10 @@
        stood, so it could never be completed (881 started, 62 finished). */
     if (!c.contact && !c.danger) {
       I.boundState[c.i] = 0;
-      I.boundTeam[c.i] = -1;
+      // G3b routeCover keeps the team that must retry in -5/-6. Clearing it here, after observe's refusal,
+      // would silently give the next bound to the other team when contact returns.
+      var bt = I.boundTeam[c.i];
+      if (bt !== -5 && bt !== -6) I.boundTeam[c.i] = -1;
     }
     var p = I.parent[c.i];
     if (p >= 0 && c.t - f.sitrepAt[c.i] > rt.cfg.sitrepEvery) {
@@ -728,26 +753,88 @@
           nearest = o.id;
         }
       }
-      rt.send(
-        c.i,
-        p,
-        'sitrep',
-        {
-          x: c.x,
-          z: c.z,
-          strength: c.strength,
-          stress: c.morale,
-          contact: c.threat ? { x: c.threat.x, z: c.threat.z, conf: c.threat.conf } : null,
-          objective: nearest,
-          status: rt.actionName[c.i],
-          culminated: rt.culminated[c.i] || null,
-          // Its own time and assignment, so the general credits the report to what it was doing then.
-          sentAt: c.t,
-          order: rt.orders[c.i] ? rt.orders[c.i].objectiveId || null : null,
-          assignedAt: rt.orders[c.i] ? f.assignedAt[c.i] : null
-        },
-        'radio'
-      );
+      var report = {
+        x: c.x,
+        z: c.z,
+        strength: c.strength,
+        stress: c.morale,
+        contact: c.threat ? { x: c.threat.x, z: c.threat.z, conf: c.threat.conf } : null,
+        objective: nearest,
+        status: rt.actionName[c.i],
+        culminated: rt.culminated[c.i] || null,
+        // Its own time and assignment, so the general credits the report to what it was doing then.
+        sentAt: c.t,
+        order: rt.orders[c.i] ? rt.orders[c.i].objectiveId || null : null,
+        assignedAt: rt.orders[c.i] ? f.assignedAt[c.i] : null
+      };
+      /* axisLedger (G1): the posture of the assignment it reports (an axis is an assault, not a defence), the
+         share of its men on a truck (boarding or riding), so the general keeps transport out of his axis
+         windows, and the size its strength is a share of (its men on the roll), so the men he counts are the
+         men it reported, not the men it has when he reads it (a man moved to another squad since, #905
+         8075051630). Only with the ledger on: off, the report is as it was. */
+      if (rt.flags.axisLedger) {
+        report.posture = rt.orders[c.i] ? rt.orders[c.i].posture || null : null;
+        report.transit = transitShare(rt, c.i);
+        report.size = rt.children[c.i] ? rt.children[c.i].length : 0;
+      }
+      if (rt.flags.coordinatedAssault && c.order?.wave) {
+        const w = c.order.wave;
+        report.wave = {
+          at: w.at,
+          axis: w.axis,
+          squad: rt.ext[c.i],
+          ready: !!c.lineReady && report.status === 'observe' && report.transit === 0,
+          halted: !!rt.waveStatus?.[c.i]?.halted
+        };
+      }
+      if (rt.flags.reactionConfidence && c.order?.reactionAt != null) {
+        var reaction = rt.reactionStatus?.[c.i];
+        // A squad may choose another action for self-preservation. Report
+        // the refusal through the same scoped sitrep, not a new command.
+        if (
+          (c.order.reactionKind === 'helper' || rt.flags.jointRendezvous) &&
+          rt.actionName[c.i] !== 'observe'
+        ) {
+          reaction = {
+            at: c.order.reactionAt,
+            kind: c.order.reactionKind,
+            partner: c.order.reactionPartner,
+            status: 'refused',
+            observedAt: c.t
+          };
+          if (rt.flags.jointRendezvous)
+            reaction.area = {
+              x: c.order.x,
+              z: c.order.z,
+              r: c.order.r || 20,
+              until: c.order.expiresAt
+            };
+          (rt.reactionStatus || (rt.reactionStatus = []))[c.i] = reaction;
+        }
+        if (
+          reaction &&
+          reaction.at === c.order.reactionAt &&
+          reaction.kind === c.order.reactionKind &&
+          reaction.partner === c.order.reactionPartner
+        )
+          report.reaction = reaction;
+      }
+      if (report.contact && rt.flags.evidenceAge) report.contact.observedAt = c.threat.seen;
+      if (rt.flags.terrainIntel && rt.pendingGround && rt.pendingGround[c.i]) {
+        report.ground = rt.pendingGround[c.i];
+        rt.pendingGround[c.i] = null;
+      }
+      if (rt.flags.boundedProbe) {
+        report.probeEpoch = rt.epoch;
+        if (!report.contact && report.transit === 0 && !c.order?.probe) report.probeLegs = Squad.probeLegs(c);
+        const status = rt.probeStatus?.[c.i];
+        if (status && status.epoch === rt.epoch && c.t - status.until <= 30) {
+          const { start, ...notice } = status;
+          report.probe = notice;
+        }
+      }
+      if (rt.flags.mutualSupport && report.reaction) Squad.shareSupport(c, report);
+      rt.send(c.i, p, 'sitrep', report, 'radio');
       f.sitrepAt[c.i] = c.t;
     }
   }

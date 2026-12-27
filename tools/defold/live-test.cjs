@@ -27,6 +27,21 @@ for (const book of roleBooks) {
       sheets.push({ book, file: c.file, clip: c });
 }
 const script = bundle(opts, { sheets, atlases });
+// The factory accepts battle overrides. A default battle never calls the generals' terrain ledger.
+{
+  const generals = (
+    'axisLedger evidenceAge ownForceReports defendObserve pullBackObserve terrainIntel routeCover ' +
+    'footExposure shiftAccess footEta shiftTies etaSources reportedPower singleAssault courseChoice ' +
+    'reactionConfidence jointRendezvous holderRelease mutualSupport selectiveCommitment assemblyIntel ' +
+    'boundedProbe openingCommitment measuredProximity recoveryBarrage coordinatedAssault haltedCourse'
+  ).split(' ');
+  for (const key of generals) assert.equal(opts[key], false, key + ' must default off');
+  const enabled = Object.fromEntries(generals.map(key => [key, true]));
+  const step = vm.runInNewContext(script)(JSON.stringify(enabled));
+  const frame = JSON.parse(step(JSON.stringify({ pl: { now: 0 }, views: 0 })));
+  assert.equal(frame.time, source.dt);
+  assert.equal(frame.men.length, source.bodyList().length);
+}
 const tick = vm.runInNewContext(script)('{}');
 const men = source.bodyList();
 // The source side runs the same player controls (player.js, BraidRunGesture) on the source battle.
