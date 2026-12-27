@@ -115,6 +115,10 @@
          by a few cm, and its corner caught there), and a blocked corner backed off the same way whichever side it was. */
       ROUTE = w.route !== false,
       PAD = TRUCK.half[1] + 0.45, // m kept clear each side of a straightened stretch (ROUTE)
+      /* Grace in the hedges (Ivan 2026-12-27, bocage lanes; ?laneGrace=0 off): its corners may brush GRACE m into a
+         hedge or a hedgerow bank (never a wall, a house or a tree). Its ways keep their clearance: lanes it could not plan
+         before stay unplanned (letting it plan nearer sent it into lanes too tight and doubled the give-ups). */
+      GRACE = w.grace !== false ? 0.4 : 0,
       /* (ROUTE) Where a corner caught: kept off for S s within R m on its next ways (at most N such places). JAM_S: s
          behind a stopped vehicle before it looks for a way round; BACK_S: before it backs off to let it by. */
       AVOID = { R: 3, S: 90, N: 8, JAM_S: 4, BACK_S: 10 },
@@ -177,8 +181,15 @@
         for (const r of [-1, 1]) {
           const px = x + f * TRUCK.half[0] * s + r * TRUCK.half[1] * c,
             pz = z + f * TRUCK.half[0] * c - r * TRUCK.half[1] * s;
-          if (px < 2 || pz < 2 || px > w.size - 2 || pz > w.size - 2 || !T.free(px, pz, 0.05) || wet(px, pz))
-            return { f, r };
+          if (px < 2 || pz < 2 || px > w.size - 2 || pz > w.size - 2 || wet(px, pz)) return { f, r };
+          if (T.free(px, pz, 0.05)) continue;
+          // In a hedge, not far: the corner drawn GRACE in (along and across) is clear, and only greenery is here.
+          if (GRACE && (T.free(px, pz, 0.05, 'hedgerow') || T.free(px, pz, 0.05, 'hedge'))) {
+            const ix = px - f * GRACE * s - r * GRACE * c,
+              iz = pz - f * GRACE * c + r * GRACE * s;
+            if (T.free(ix, iz, 0.05)) continue;
+          }
+          return { f, r };
         }
       return null;
     }
@@ -1157,6 +1168,7 @@
       step,
       part,
       struck,
+      fits, // (checks) is its body clear at (x, z, heading)
       markFor,
       shotAt,
       blast,

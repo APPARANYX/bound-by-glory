@@ -11,6 +11,7 @@ writes a truck or a man aboard. Its rules are checked by `braid/trucks-check.cjs
   and every battle built without the option have none, and those battles are unchanged (hash-checked).
 - `?trucks=0` is the off flag: no truck is made, no action or hook does anything.
 - `?tankTrucks=0`: tanks no longer pick trucks as targets (a shell at men can still catch one).
+- `?laneGrace=0`: a truck's corners may not brush into hedges.
 - `?truckRoute=0`: trucks route and work tight corners as before (see Routing).
 - `?truckGain=0`: a truck rocking against a corner is not counted as stuck (its men stay aboard).
 - `?truckTargets=0`: men no longer fire at a truck when they have nobody to aim at (riders are still shot at).
@@ -45,6 +46,9 @@ writes a truck or a man aboard. Its rules are checked by `braid/trucks-check.cjs
 - A corner caught: it tries each lock ahead of time, backing as far as it can (2.5 s at most) and then turning for
   its way, and backs on the one that gets it nearest its way; if it cannot back at all, forward on whichever lock
   goes on. The place is kept off its next ways for 90 s, and the same corner twice within 12 s makes a new way.
+- Grace in the hedges (bocage lanes): its corners may brush 0.4 m into a hedge or hedgerow bank, never a wall, house
+  or tree. Its ways keep their full clearance (planning nearer the hedges sent it into lanes too tight and doubled the
+  give-ups). Bocage 1-12: 13 -> 5 give-ups; countryside, meeting, Ardennes unchanged.
 - Nose to nose with another vehicle or behind a stopped one: after 4 s a way round it, after 10 s it backs off.
 - Measured (300 s, 2 trucks a side, gave up a way it could not make): countryside + meeting seeds 21-40: 25 -> 4;
   bocage 1-8: 30 -> 9; Ardennes 1-8: 14 -> 8.

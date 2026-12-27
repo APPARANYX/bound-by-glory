@@ -306,4 +306,33 @@ function ticks(b, n) {
   assert.ok(routed.worst < 25, 'routed, no ground for ' + routed.worst + ' s');
 }
 
+{
+  /* Grace in the hedges (bocage lanes; ?laneGrace=0 off): poses near a hedgerow bank that only fit by brushing into
+     it, and none such by a wall. */
+  const on = battle({ scenario: 'bocage', seed: 2 }),
+    off = battle({ scenario: 'bocage', seed: 2, laneGrace: false }),
+    T = on.terrain,
+    differ = type => {
+      let n = 0,
+        tried = 0;
+      for (const f of T.features.filter(g => g.type === type).slice(0, 40))
+        for (let i = 0; i < 40; i++) {
+          const a = (i * 2.399) % (2 * Math.PI),
+            r = 2 + (i % 5),
+            x = f.x + r * Math.sin(a),
+            z = f.z + r * Math.cos(a),
+            h = (i * 0.7) % (2 * Math.PI);
+          tried++;
+          const g = on.trucks.fits(x, z, h),
+            o = off.trucks.fits(x, z, h);
+          assert.ok(g || !o, 'grace never takes room away');
+          if (g && !o) n++;
+        }
+      return { n, tried };
+    };
+  const bank = differ('hedgerow');
+  assert.ok(bank.n > 0, 'a corner may brush a bank: ' + JSON.stringify(bank));
+  for (const type of ['cwall', 'bwall', 'building']) assert.equal(differ(type).n, 0, 'never into a ' + type);
+}
+
 console.log('trucks-check: ok');

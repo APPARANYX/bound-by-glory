@@ -61,6 +61,7 @@ const DEFAULT_ON = [
   'hedgerows',
   'hitFeel',
   'labelsUnder',
+  'laneGrace',
   'medicEdge',
   'medicSteps',
   'nests',

@@ -1981,6 +1981,7 @@
               option: opts.trucks,
               gain: opts.truckGain !== false,
               route: opts.truckRoute !== false,
+              grace: opts.laneGrace !== false,
               seed: seed,
               size: size,
               dt: dt,
