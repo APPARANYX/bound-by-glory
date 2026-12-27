@@ -62,6 +62,33 @@ function refuseHeldOut(opts) {
         throw Error(`${b.scenario} seed ${b.seed} is in the held-out set ${id}`);
 }
 
+/* The longest quiet run, measured between the samples that bound it: the last assault sample before it (or the
+ * battle's start) and the next assault sample after it (or the battle's end). Counting whole SAMPLE intervals per
+ * quiet sample reports 5 s for a 0.1 s battle and 605 s for a quiet 600 s battle. */
+function idleTracker() {
+  let previous = 0,
+    quietFrom = null,
+    longest = 0;
+  const elapsed = (from, to) => +(to - from).toFixed(1);
+  return {
+    sample(t, assaults) {
+      if (assaults) {
+        if (quietFrom !== null) {
+          longest = Math.max(longest, elapsed(quietFrom, t));
+          quietFrom = null;
+        }
+      } else if (quietFrom === null) {
+        quietFrom = previous;
+      }
+      previous = t;
+    },
+    finish() {
+      if (quietFrom !== null) longest = Math.max(longest, elapsed(quietFrom, previous));
+      return longest;
+    }
+  };
+}
+
 function one(root, arm, name, seconds) {
   const census = require(
     path.join(root, 'scripts', 'braid-handoff', 'census', 'generals', 'momentum-census.js')
@@ -69,10 +96,9 @@ function one(root, arm, name, seconds) {
   const opts = options(arm, name, seconds);
   refuseHeldOut(opts);
   const state = { consolidating: [0, 0], attacking: [0, 0], last: [null, null] };
+  const idle = idleTracker();
   let battle,
-    samples = 0,
-    quiet = 0,
-    idle = 0;
+    samples = 0;
   const trace = census.record(opts, seconds, null, {
     root,
     prepare: b => (battle = b),
@@ -87,8 +113,7 @@ function one(root, arm, name, seconds) {
         if (g.consolidate) state.consolidating[g.side]++;
         else if (n) state.attacking[g.side]++;
       }
-      quiet = assaults ? 0 : quiet + census.SAMPLE;
-      idle = Math.max(idle, quiet);
+      idle.sample(s.t, assaults);
     }
   });
   const judged = census.analyse(trace);
@@ -109,7 +134,7 @@ function one(root, arm, name, seconds) {
     consolidating: share(state.consolidating),
     attacking: share(state.attacking),
     lastAssault: state.last,
-    idle,
+    idle: idle.finish(),
     barrages: summary.barrages || 0
   };
 }
@@ -170,7 +195,7 @@ async function main(argv) {
   table(rows);
 }
 
-module.exports = { options, one, G4A, G4B, MEETING_4 };
+module.exports = { options, one, idleTracker, G4A, G4B, MEETING_4 };
 if (require.main === module)
   main(process.argv.slice(2)).catch(error => {
     console.error(error);
