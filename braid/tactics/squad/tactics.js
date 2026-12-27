@@ -912,7 +912,7 @@
           const rear = rt.rearScreen[c.i];
           // A squad centroid can be inside the HQ circle while its men
           // are still in the open. Finish live screened legs to real shelter.
-          if ((!inArea || rear.phase === 'dash') && screen(null)) return;
+          if ((!inArea || rear.phase === 'dash' || rear.phase === 'screen') && screen(null)) return;
           if (inArea && rear.at === o.reactionAt) {
             if (rt.smokePending[c.i] === rear.request) rt.smokePending[c.i] = null;
             rear.phase = 'done';

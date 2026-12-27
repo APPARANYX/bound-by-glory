@@ -286,6 +286,20 @@ function retreat() {
 {
   const { rt, s, decide } = retreat();
   decide();
+  const request = rt.smokePending[s];
+  rt.t += 10;
+  rt.smokeResults[s] = { request, status: 'landed', readyAt: rt.t, expiresAt: rt.t + 15 };
+  decide();
+  assert.equal(rt.rearScreen[s].phase, 'screen');
+  // A centroid in the order circle must not retire a live screen while
+  // individual men are still exposed and a leg may open as the cloud moves.
+  rt.f.z[s] = rt.orders[s].z;
+  decide();
+  assert.equal(rt.rearScreen[s].phase, 'screen', 'in-area centroid keeps live screen rechecks');
+}
+{
+  const { rt, s, decide } = retreat();
+  decide();
   rt.t += 21;
   decide();
   assert.equal(rt.rearScreen[s].phase, 'done');
