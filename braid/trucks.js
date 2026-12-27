@@ -119,6 +119,7 @@
          hedge or a hedgerow bank (never a wall, a house or a tree). Its ways keep their clearance: lanes it could not plan
          before stay unplanned (letting it plan nearer sent it into lanes too tight and doubled the give-ups). */
       GRACE = w.grace !== false ? 0.4 : 0,
+      TREE_H = 4, // hedge circles at or above this are orchard or forest trees, not hedge to brush
       /* (ROUTE) Where a corner caught: kept off for S s within R m on its next ways (at most N such places). JAM_S: s
          behind a stopped vehicle before it looks for a way round; BACK_S: before it backs off to let it by. */
       AVOID = { R: 3, S: 90, N: 8, JAM_S: 4, BACK_S: 10 },
@@ -173,6 +174,14 @@
     function fits(x, z, h) {
       return !clash(x, z, h);
     }
+    // Orchard and forest trees are hedge circles too. Grace is for low hedge and banks only: a tree keeps
+    // its full collision margin, unlike the hedge it stands in.
+    function treeAt(x, z) {
+      const near = T.region ? T.region(x, z, 0.05) : [];
+      for (const f of near)
+        if (f.type === 'hedge' && f.h >= TREE_H && Math.hypot(x - f.x, z - f.z) <= f.r + 0.05) return true;
+      return false;
+    }
     // The first of its corners (f: 1 front, 0 middle, -1 rear; r: 1 right, -1 left) that would be in something, or null.
     function clash(x, z, h) {
       const s = Math.sin(h),
@@ -184,7 +193,11 @@
           if (px < 2 || pz < 2 || px > w.size - 2 || pz > w.size - 2 || wet(px, pz)) return { f, r };
           if (T.free(px, pz, 0.05)) continue;
           // In a hedge, not far: the corner drawn GRACE in (along and across) is clear, and only greenery is here.
-          if (GRACE && (T.free(px, pz, 0.05, 'hedgerow') || T.free(px, pz, 0.05, 'hedge'))) {
+          if (
+            GRACE &&
+            !treeAt(px, pz) &&
+            (T.free(px, pz, 0.05, 'hedgerow') || T.free(px, pz, 0.05, 'hedge'))
+          ) {
             const ix = px - f * GRACE * s - r * GRACE * c,
               iz = pz - f * GRACE * c + r * GRACE * s;
             if (T.free(ix, iz, 0.05)) continue;

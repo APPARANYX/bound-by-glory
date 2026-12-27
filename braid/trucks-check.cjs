@@ -308,14 +308,13 @@ function ticks(b, n) {
 
 {
   /* Grace in the hedges (bocage lanes; ?laneGrace=0 off): poses near a hedgerow bank that only fit by brushing into
-     it, and none such by a wall. */
+     it, none such by a wall, and never into an orchard or forest tree. */
   const on = battle({ scenario: 'bocage', seed: 2 }),
     off = battle({ scenario: 'bocage', seed: 2, laneGrace: false }),
-    T = on.terrain,
-    differ = type => {
+    differ = (type, onB = on, offB = off) => {
       let n = 0,
         tried = 0;
-      for (const f of T.features.filter(g => g.type === type).slice(0, 40))
+      for (const f of onB.terrain.features.filter(g => g.type === type).slice(0, 40))
         for (let i = 0; i < 40; i++) {
           const a = (i * 2.399) % (2 * Math.PI),
             r = 2 + (i % 5),
@@ -323,8 +322,8 @@ function ticks(b, n) {
             z = f.z + r * Math.cos(a),
             h = (i * 0.7) % (2 * Math.PI);
           tried++;
-          const g = on.trucks.fits(x, z, h),
-            o = off.trucks.fits(x, z, h);
+          const g = onB.trucks.fits(x, z, h),
+            o = offB.trucks.fits(x, z, h);
           assert.ok(g || !o, 'grace never takes room away');
           if (g && !o) n++;
         }
@@ -332,7 +331,13 @@ function ticks(b, n) {
     };
   const bank = differ('hedgerow');
   assert.ok(bank.n > 0, 'a corner may brush a bank: ' + JSON.stringify(bank));
+  const trees = differ('hedge');
+  assert.equal(trees.n, 0, 'never into a tree: ' + JSON.stringify(trees));
   for (const type of ['cwall', 'bwall', 'building']) assert.equal(differ(type).n, 0, 'never into a ' + type);
+  const lowOn = battle({ scenario: 'meeting', seed: 2 }),
+    lowOff = battle({ scenario: 'meeting', seed: 2, laneGrace: false }),
+    low = differ('hedge', lowOn, lowOff);
+  assert.ok(low.n > 0, 'a low hedge still brushes: ' + JSON.stringify(low));
 }
 
 console.log('trucks-check: ok');
