@@ -3768,6 +3768,7 @@
   "scripts/probes/braid-prone-rise-browser.mjs",
   "scripts/probes/braid-prone-roll-browser.mjs",
   "scripts/probes/braid-g4-rejections.js",
+  "scripts/probes/braid-generals-outcomes.js",
   "scripts/probes/braid-report-age-check.js",
   "scripts/probes/braid-run-gesture-check.js",
   "scripts/probes/braid-squeeze-check.js",
