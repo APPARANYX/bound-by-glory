@@ -1,0 +1,226 @@
+'use strict';
+// Passive G4 evidence, one fixed Meeting 4 cell per fresh Node process.
+// node scripts/probes/braid-g4-rejections.js 0 0 [observe] > cell.json
+// Run both ways, then use: node scripts/probes/braid-g4-rejections.js compare control.json observed.json
+// Args: trucks (0/2), respawn (0/1). For the historical completion case,
+// run this same file in a separate checkout of #1227. Never import from the sim.
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const Module = require('node:module');
+const forceFile = require.resolve('../../braid/tactics/force/tactics.js');
+const source = fs.readFileSync(forceFile, 'utf8');
+const hash = data => crypto.createHash('sha256').update(data).digest('hex');
+const versions = {
+  '36f11a9382db1290fa2b2c8712cd0d2577b3b4178623d1d7d3ab54027d8689eb': 1230,
+  '74649ee21260992c6fa6f10654e8c813876be7c184a1ba5428389776809b6063': 1227
+};
+const version = versions[hash(source)];
+assert(version, 'Unknown force code. Review anchors before use.');
+const skipped = 'unevaluated';
+
+// Feed only snapshots to the consumer. Null is an unknown result of a lookup.
+// A computed value need not have reached its admission check. In particular,
+// chooseCourse looks up opposition and (with movers) passage even on an axis veto.
+function observe(consume) {
+  assert(!require.cache[forceFile], 'Install before loading the runtime');
+  const mod = new Module(forceFile, module);
+  mod.filename = forceFile;
+  mod.paths = Module._nodeModulePaths(require('node:path').dirname(forceFile));
+  const clearByProposal = new WeakMap();
+  mod.departure = (choices, clear) => clearByProposal.set(choices, clear);
+  mod.capture = (
+    rt,
+    force,
+    old,
+    why,
+    departures,
+    picture,
+    prior,
+    oppositionBefore,
+    rows,
+    scored,
+    best,
+    selected,
+    margin,
+    checks,
+    compared,
+    consolidation
+  ) => {
+    const clear = clearByProposal.get(departures);
+    const reports = picture.rows.map(row => {
+      const report = rt.reports[force]?.[row.source];
+      return {
+        ...row,
+        sent: report?.src ?? null,
+        received: report?.t ?? null,
+        sighted: report?.contact?.observedAt ?? null,
+        hasTrack: !!report?.contact,
+        departureClear: clear ? clear.has(row.source) : skipped
+      };
+    });
+    const hold = scored.find(e => !e.steps.length);
+    const candidates = rows.map(row => {
+      const entry = scored.find(e => e.id === row.plan);
+      const ran = checks.get(entry);
+      const stages = Object.fromEntries(
+        ['power', 'movers', 'opposition', 'passage', 'confidence'].map(name => [
+          name,
+          ran.has(name) ? 'reached' : skipped
+        ])
+      );
+      const direct = compared === entry;
+      const holdRaw = direct ? consolidation : hold?.raw;
+      const comparison = row.legal
+        ? {
+            raw: entry.raw,
+            score: entry.score,
+            kept: entry.kept,
+            holdRaw: holdRaw ?? skipped,
+            holdScore: hold?.score ?? skipped,
+            rawMinusHold: holdRaw == null ? skipped : entry.raw - holdRaw,
+            // This unrounded comparison was made only for the selected shift.
+            shiftMargin: direct ? margin : skipped,
+            aboveRequired: direct ? entry.raw - holdRaw - margin : skipped
+          }
+        : skipped;
+      return {
+        ...row,
+        passage: row.passage ?? skipped,
+        axisVeto: entry.whyNot ?? null,
+        stages,
+        moverChecks: ran.has('movers') ? ran.visits : skipped,
+        comparison,
+        chosen: selected === entry
+      };
+    });
+    consume(
+      JSON.parse(
+        JSON.stringify({
+          t: rt.t,
+          hq: rt.ext[force],
+          why,
+          prior,
+          oppositionBefore,
+          review: old.consolidate ? 'consolidation' : 'completion',
+          heldSince: old.consolidatedAt,
+          incumbent: old.effort.map(j => rt.ext[j]),
+          reports,
+          initialBest: best.id,
+          selected: selected.id,
+          planMargin: margin,
+          candidates
+        })
+      )
+    );
+  };
+
+  // In-memory copy only. Mark actual short-circuit operands; never call a
+  // predicate again or evaluate a skipped expression for the sake of logging.
+  let code = source;
+  function replaceOnce(anchor, replacement) {
+    assert.equal(code.split(anchor).length, 2, anchor);
+    code = code.replace(anchor, () => replacement);
+  }
+  replaceOnce('    return choices;', '    module.departure(choices, clear);\n    return choices;');
+  const start = '    for (var entry of scored) {';
+  replaceOnce(
+    start,
+    "    const checks = old && (old.consolidate || why === 'plan done' || why.endsWith(' taken: assess next course')) ? new Map() : null;\n" +
+      '    let compared = null;\n' +
+      start
+  );
+  const attack = '      if (!entry.steps.length) continue;';
+  replaceOnce(
+    attack,
+    attack + '\n      const reached = checks && new Set(); if (checks) checks.set(entry,reached);'
+  );
+  function mark(expr, name) {
+    replaceOnce(expr, "(reached?.add('" + name + "'), " + expr + ')');
+  }
+  mark('!(men.share >= EFFORT_SHARE)', 'power');
+  const visit = 'members.some(j => {';
+  replaceOnce(
+    visit,
+    visit + "\n            if (reached) { reached.add('movers'); (reached.visits ??= []).push(rt.ext[j]); }"
+  );
+  replaceOnce(
+    "else if (opp == null) veto = 'opposition unknown';",
+    "else if ((reached?.add('opposition'), opp == null)) veto = 'opposition unknown';"
+  );
+  mark('!route || !usablePassage(route)', 'passage');
+  mark(
+    'confidence(reactionEvidence.fix, reactionEvidence.geometry, reactionEvidence.timely) < REACTION_FLOOR',
+    'confidence'
+  );
+  const compare = '      var consolidation = scorePlan(rt, force, { steps: [] }, avail).score;';
+  replaceOnce(compare, compare + '\n      compared = selected;');
+  const end = "    rows.push({\n      course: 'consolidate',";
+  replaceOnce(
+    end,
+    '    if (checks) module.capture(rt,force,old,why,departures,picture,prior,oppositionBefore,rows,scored,best,selected,PLAN_MARGIN,checks,compared,consolidation);\n' +
+      end
+  );
+  require.cache[forceFile] = mod;
+  try {
+    mod._compile(code, forceFile);
+    mod.loaded = true;
+  } catch (error) {
+    delete require.cache[forceFile];
+    throw error;
+  }
+}
+module.exports = { observe };
+if (require.main === module) {
+  const [trucks, respawn, mode] = process.argv.slice(2);
+  if (trucks === 'compare') {
+    const [control, probe] = [respawn, mode].map(file => JSON.parse(fs.readFileSync(file, 'utf8')));
+    assert.equal(control.reviews.length, 0);
+    assert(probe.reviews.length);
+    assert.deepEqual(control.run, probe.run);
+    assert.equal(probe.run.seconds, 600);
+    assert.equal(probe.run.version, version);
+    const counts = {};
+    for (const r of probe.reviews) {
+      assert(r.t >= 0 && r.t <= 600);
+      for (const c of r.candidates) {
+        assert(c.legal ? !c.veto : !!c.veto);
+        assert(c.members.every(id => r.reports.some(row => row.source === id)));
+        const key = r.review + ' / ' + (c.veto || (c.chosen ? 'chosen' : 'legal alternative'));
+        counts[key] = (counts[key] || 0) + 1;
+      }
+    }
+    console.log(JSON.stringify({ run: probe.run, counts }));
+  } else {
+    assert(['0', '2'].includes(trucks) && ['0', '1'].includes(respawn));
+    assert(mode === undefined || mode === 'observe');
+    const reviews = [];
+    if (mode) observe(row => reviews.push(row));
+    const flags =
+      'axisLedger evidenceAge ownForceReports defendObserve pullBackObserve terrainIntel routeCover footExposure shiftAccess footEta shiftTies etaSources reportedPower singleAssault courseChoice reactionConfidence jointRendezvous holderRelease mutualSupport selectiveCommitment assemblyIntel boundedProbe openingCommitment measuredProximity recoveryBarrage';
+    const names = flags.split(' ');
+    if (version === 1230) names.push('coordinatedAssault', 'haltedCourse');
+    const opts = {
+      scenario: 'meeting',
+      seed: 4,
+      squads: 5,
+      enemySquads: 5,
+      trucks: +trucks,
+      respawn: !!+respawn,
+      dt: 0.1,
+      duration: 600,
+      ...Object.fromEntries(names.map(k => [k, true]))
+    };
+    const orders = crypto.createHash('sha256');
+    const M = require('../braid-handoff/census/generals/momentum-census.js');
+    const trace = M.record(opts, 600, b => orders.update(JSON.stringify(b.rt.orders) + '\n'));
+    const run = {
+      version,
+      opts,
+      seconds: trace.end.time,
+      orders: orders.digest('hex'),
+      trace: hash(JSON.stringify(trace))
+    };
+    console.log(JSON.stringify({ run, reviews }));
+  }
+}
