@@ -105,6 +105,15 @@ for (const missing of ['nextObjective', 'resumedAssault', 'contactAssault'])
   assert.equal(act(101), p);
   assert.equal(rt.plans[h].effort.length, 2);
 }
+// A follow-up needs eyes on its objective: unknown opposition is not an empty one.
+{
+  const c = begin();
+  c.act(90);
+  c.owned(100, 'B');
+  const p = c.act(100, () => ({ x: 250, z: 600 }));
+  assert.deepEqual(p.steps, []);
+  assert.deepEqual(c.assaults(), []);
+}
 // Without it he holds with everybody.
 for (const value of [false, undefined]) {
   const { p, act, assaults } = won({ nextObjective: value });

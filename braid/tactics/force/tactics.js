@@ -3817,6 +3817,8 @@
     for (const option of planOptions(rt, force)) {
       const id = option.steps[0];
       if (id == null || id === failed || culminatedAny(rt, force, id)) continue;
+      // scorePlan prices an objective with no contacts at zero threat. Unknown opposition is not an empty objective.
+      if (opposition(rt, force, objective(id)) == null) continue;
       if (failed && !destination(rt, force, objective(id), meanPos(rt, force, go), failed, go).ok) continue;
       const score = scorePlan(rt, force, option, go).score;
       if (!best || score > best.score) best = { steps: option.steps, members: go, garrison, score };
