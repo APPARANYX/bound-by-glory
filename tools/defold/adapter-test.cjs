@@ -225,3 +225,41 @@ const uncached = actorCalls(false),
 assert.deepEqual(uncached, { position: 6, rotation: 6, scale: 6, tint: 6 });
 assert.deepEqual(cached, { position: 4, rotation: 2, scale: 2, tint: 2 });
 console.log('actor transform cache, same frame then moved:', uncached, '->', cached);
+
+// A paused/late frame must use the endpoint picture as well as the endpoint
+// position. Reusing a texture under load must not carry a previous flash forward.
+{
+  const L = lauxlib.luaL_newstate();
+  lualib.luaL_openlibs(L);
+  const check = `
+    CACHE=true
+    SHEETS={}
+    for i=1,3 do SHEETS[i]={png='sheet',frames=24,cell=2,cols=5,texel=1,px=1} end
+    local time, pose, heading, flash=0, nil, nil, true
+    local state = require('state')
+    state.flag=function(_,default) return default end
+    json.decode=function(path) if path == '/data/ahead.json' then return {} end return SHEETS end
+    socket.gettime=function() return time end
+    image.load_buffer=function() time=time+.009; return {width=10,height=10,buffer=1} end
+    sprite.play_flipbook=function(id,_,_,p) if id==1 then pose=math.floor(p.offset*24) end end
+    go.set_rotation=function(a,id) if id==1 then heading=-a end end
+    msg.post=function(id,what) if id==3 then flash=what=='enable' end end
+    local actors=(function() ${fs.readFileSync(path.join(__dirname, 'actors.lua'), 'utf8')} end)()
+    actors.init(0,'man','flash',false)
+    local v={}
+    for k=0,6 do v[k+1]={m={{1,2,k,10,1,k,k*.1,1,0,0,0,-1,3,2}}} end
+    actors.ahead()
+    actors.draw(v,1)
+    assert(ids==3 and actors.where[1].x==6 and pose==6 and math.abs(heading-.6)<1e-6 and flash, "endpoint pose "..tostring(pose).." heading "..tostring(heading).." flash "..tostring(flash))
+    local nextView={m={{2,2,9,2,3,12,0,1,0,0,0,-1},{1,2,6,10,2,17,0,1,0,0,0,-1}}}
+    actors.ahead()
+    actors.draw({nextView,nextView},.5)
+    assert(pose==6 and flash==false,'deferred sheet carries an old muzzle flash')
+    actors.ahead()
+    actors.draw({nextView,nextView},.5)
+    assert(pose==17 and flash==false,'new pose did not take over')
+  `;
+  if (lauxlib.luaL_dostring(L, to_luastring(ACTOR_HOST + check)))
+    throw new Error(to_jsstring(lua.lua_tostring(L, -1)));
+  console.log('Actor endpoints and muzzle flash under deferred sheet loads passed.');
+}

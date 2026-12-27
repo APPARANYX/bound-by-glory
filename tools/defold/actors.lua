@@ -18,6 +18,7 @@ local cache_transforms = true
 local ahead, ahead_at = nil, 1 -- the likely sheets (sheets-ahead.cjs), the next to load
 local LATE_MS = 8
 local AHEAD_SHARE = .75 -- of the budget: the rest stays for what the battle asks for itself
+local smooth_poses
 local spent, asked = 0, false -- ms loading sheets this frame; whether the last draw had to load one itself
 -- The Lab's shadow (atlas.js SH): offset toward the low sun in metres, and alpha, by stance.
 local SH = {[0] = {off = .34, a = .34}, [1] = {off = .21, a = .36}, [2] = {off = .07, a = .42}}
@@ -27,6 +28,7 @@ function M.init(view_root, man_factory, flash_factory, mobile)
     sheets = json.decode(sys.load_resource("/data/sheets.json"))
     root, factory_url, flash_url = view_root, man_factory, flash_factory
     cache_transforms = s.flag("actorCache", true)
+    smooth_poses = s.flag("smoothPoses", true)
     budget = (mobile and 160 or 400) * 1024 * 1024
     local list = s.flag("sheetAhead", true) and sys.load_resource("/data/ahead.json")
     ahead, ahead_at = list and json.decode(list) or nil, 1
@@ -193,9 +195,11 @@ M.where = {}
 function M.draw(views, alpha)
     frame_no = frame_no + 1
     local n = #views - 1
-    local i = math.min(n - 1, math.floor(alpha * n))
+    -- At pause, a late tick or the end of battle the last view owns both pose
+    -- and position. Between views keep the sampled cell and interpolate travel.
+    local i = math.min(smooth_poses and n or n - 1, math.floor(alpha * n))
     local t = alpha * n - i
-    local list, next_list = views[i + 1].m, views[i + 2].m
+    local list, next_list = views[i + 1].m, views[math.min(n, i + 1) + 1].m
     local at = {}
     for _, e in ipairs(next_list) do at[e[1]] = e end
     local U = s.ppm
@@ -250,7 +254,7 @@ function M.draw(views, alpha)
             INK.w = alpha_sh * fade * (e[16] or 1)
             place(a.shadow, c, look[6], x + sx, y + sy, .07, -facing, scale, vmath.vector4(INK))
             show(a.shadow, INK.w > 0)
-            if look[13] then -- the muzzle flash at the baked muzzle (atlas.js flash)
+            if look[13] and (e[13] or not smooth_poses) then -- a cached pose must not replay its old flash
                 used_flash = used_flash + 1
                 local fl = flashes[used_flash]
                 if not fl then

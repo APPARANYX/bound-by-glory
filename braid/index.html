@@ -369,9 +369,9 @@
     <script src="terrain.js?v=17"></script>
     <script src="weapons.js?v=6"></script>
     <script src="world.js?v=97"></script>
-    <script src="atlas.js?v=34"></script>
+    <script src="atlas.js?v=35"></script>
     <script src="sprites.js?v=12"></script>
-    <script src="presentation.js"></script>
+    <script src="presentation.js?v=2"></script>
     <script>
       (function () {
         'use strict';
@@ -490,13 +490,15 @@
             ctx.arc(sp[0], sp[1], sm.r * scale, 0, Math.PI * 2);
             ctx.fill();
           }
+          var actorAlpha = running && !battle.ended ? accumulator / battle.dt : 1,
+            poseTime = BraidPresentation.actionTime(battle, actorAlpha);
           for (var b = 0; b < battle.order.length; b++) {
             var body = battle.bodies[battle.order[b]];
             if (!body.alive) continue;
-            var pose = BraidPresentation.pose(body, running && !battle.ended ? accumulator / battle.dt : 1);
+            var pose = BraidPresentation.soldier(battle, body, actorAlpha);
             var p = xy(pose.x, pose.z),
               it = battle.rt.intent(body.idx);
-            BraidSprites.draw(ctx, pose, p[0], p[1], scale, body.id === selected, battle.time);
+            BraidSprites.draw(ctx, pose, p[0], p[1], scale, body.id === selected, poseTime);
           }
           if (selected && document.getElementById('beliefs').checked) {
             var idx = battle.rt.idOf(selected);

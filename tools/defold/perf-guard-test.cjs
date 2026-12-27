@@ -78,6 +78,7 @@ const DEFAULT_ON = [
   'shellTracers',
   'shellWarp',
   'shoreStrip',
+  'smoothPoses',
   'sound',
   'soundFilter',
   'soundLimit',

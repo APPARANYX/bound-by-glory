@@ -739,7 +739,12 @@
        to a sprint, the trigger and grenades wait; a held key never rolls again (presses only). The body carries
        rollAt / rollDur / rollSide / rollHeading for the renderer only; the world reads only it.roll. */
     var bt = P.battle.time;
-    if (pl.roll && (m.stance !== 'prone' || bt < pl.roll.at || bt >= pl.roll.at + pl.roll.dur)) endRoll(m);
+    if (pl.roll && (m.stance !== 'prone' || bt < pl.roll.at)) endRoll(m);
+    // Input ends on the original tick. The Lab polls between steps, while the last
+    // stretch of travel is still being drawn. Let just the visual marker finish.
+    if (pl.roll && bt >= pl.roll.at + pl.roll.dur) pl.roll = null;
+    if (!pl.roll && m.rollAt != null && (m.stance !== 'prone' || bt >= m.rollAt + m.rollDur - 1e-9))
+      endRoll(m);
     if (
       !pl.roll &&
       PRONE_ROLL &&
@@ -762,7 +767,8 @@
         z0: m.z,
         h: h
       };
-      m.rollAt = bt;
+      // As in Defold, the first displayed hip movement belongs to the next step.
+      m.rollAt = BraidPresentation.actionTime(P.battle, 1);
       m.rollDur = pl.roll.dur;
       m.rollSide = side;
       m.rollHeading = h;
