@@ -3,6 +3,21 @@ let studio;
 const portraitGroups = ['Face', 'Eyes', 'Nose & mouth', 'Hair'];
 const tintLabels = ['Black', 'Dark brown', 'Chestnut', 'Auburn', 'Sandy', 'Blond', 'Ash', 'Silver'];
 const eyeLabels = ['Dark brown', 'Brown', 'Hazel', 'Green', 'Blue', 'Grey'];
+const sexLabels = ['Male', 'Female'];
+function sexPicker() {
+  return (
+    '<div class="sex-picker" role="group" aria-label="Sex"><span>Sex</span>' +
+    sexLabels
+      .map((label, i) =>
+        btn('sex', label, '', 'data-i="' + i + '" aria-pressed="' + (i === faceSet(studio.face.head)) + '"')
+      )
+      .join('') +
+    '</div>'
+  );
+}
+function baseFaces(set) {
+  return Array.from({ length: facesPerSheet }, (_, i) => thumb(set * facesPerSheet + i)).join('');
+}
 function thumb(n) {
   return btn(
     'base',
@@ -10,15 +25,18 @@ function thumb(n) {
     '',
     'data-i="' +
       n +
-      '" aria-label="Base face ' +
-      (n + 1) +
+      '" aria-label="' +
+      sexLabels[faceSet(n)] +
+      ' base face ' +
+      ((n % facesPerSheet) + 1) +
       '" aria-pressed="' +
       (n === studio.face.head) +
       '"'
   );
 }
 function faceChoice(key, label) {
-  return select(label, 'look-' + key, faceOptions[key], studio.face[key]);
+  const options = key === 'hair' && faceSet(studio.face.head) ? womenHairStyles : faceOptions[key];
+  return select(label, 'look-' + key, options, studio.face[key]);
 }
 function palette(key, label, colors, names) {
   const pick = studio.face[key];
@@ -123,7 +141,7 @@ function faceControls() {
       return (
         faceChoice('hair', 'Hairstyle') +
         palette('tint', 'Hair color', hairTones, tintLabels) +
-        faceChoice('beard', 'Facial hair')
+        (faceSet(studio.face.head) ? '' : faceChoice('beard', 'Facial hair'))
       );
   }
 }
@@ -134,10 +152,14 @@ function editPortrait() {
   root.scrollTop = 0;
   root.insertAdjacentHTML(
     'beforeend',
-    '<section class="atelier"><div class="kicker">Character customization</div><h1>Edit portrait</h1>' +
+    '<section class="atelier"><div class="studio-head"><div><div class="kicker">Character customization</div><h1>Edit portrait</h1></div>' +
+      sexPicker() +
+      '</div>' +
       '<div class="bench"><div class="proof"><div class="print"><canvas id="fm-proof" width="512" height="512" aria-label="Live portrait"></canvas></div>' +
-      '<div class="bases" role="group" aria-label="Base face">' +
-      facePoints.map((_, i) => thumb(i)).join('') +
+      '<div class="bases" role="group" aria-label="Base face" data-set="' +
+      faceSet(studio.face.head) +
+      '">' +
+      baseFaces(faceSet(studio.face.head)) +
       '</div></div>' +
       '<div class="features"><div class="sections" role="group" aria-label="Portrait features">' +
       portraitGroups
@@ -181,6 +203,14 @@ function keepUndo() {
 }
 function refreshProof() {
   root.querySelector('[data-action="undo"]').disabled = !studio.undo.length;
+  const set = faceSet(studio.face.head);
+  const bases = root.querySelector('.bases');
+  if (+bases.dataset.set !== set) {
+    bases.dataset.set = String(set);
+    bases.innerHTML = baseFaces(set);
+    for (const el of root.querySelectorAll('.sex-picker button'))
+      el.setAttribute('aria-pressed', +el.dataset.i === set);
+  }
   for (const el of root.querySelectorAll('.bases button'))
     el.setAttribute('aria-pressed', +el.dataset.i === studio.face.head);
   showPortrait(get('proof'), studio.face);
@@ -216,12 +246,21 @@ function studioAction(action, i) {
     s.face = s.undo.pop();
   } else if (action === 'shuffle') {
     keepUndo();
-    for (const key of Object.keys(faceOptions))
+    const set = faceSet(s.face.head);
+    s.face.head = set * facesPerSheet + Math.floor(Math.random() * facesPerSheet);
+    for (const key of Object.keys(faceOptions)) {
+      if (key === 'head' || (set && key === 'beard')) continue;
       s.face[key] = Math.floor(Math.random() * faceOptions[key].length);
+    }
     for (const key of proportions) s.face[key] = 15 + Math.floor(Math.random() * 71);
     s.face.skinDelta = Math.floor(Math.random() * (skinLimit + 1)) - skinLimit / 2;
-  } else if (action === 'base' || action === 'reset') {
-    const preset = cleanFace({ head: action === 'base' ? i : s.face.head });
+  } else if (action === 'base' || action === 'reset' || action === 'sex') {
+    let head = s.face.head;
+    if (action === 'sex') {
+      if (i === faceSet(head)) return;
+      head = i * facesPerSheet + (head % facesPerSheet);
+    } else if (action === 'base') head = i;
+    const preset = cleanFace({ head });
     if (Object.keys(preset).every(key => s.face[key] === preset[key])) return;
     keepUndo();
     s.face = preset;
