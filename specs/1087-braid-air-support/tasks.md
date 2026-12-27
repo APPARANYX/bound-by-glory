@@ -5,7 +5,7 @@ Ivan approved implementation on 2026-12-27. A1 was implemented and the isolated 
 - [X] T001 [US1] [US2] Produce six aircraft sprites and detailed blast sequence plus three-layer actual-model parachute animations/manifest. Owner: Astra. FR-001 FR-003 FR-005. Implemented: #1242 (3d41e9f7e2ffc667d5a740ede7633e1e78e47c06).
 - [X] T002 [EV] [US1] [US2] Validate pivots, frame bounds, alpha channels, stage order and Defold payload/art preview. Owner: Astra/Kit. Depends: T001. Art-only TEST-PASSED on #1242: https://github.com/APPARANYX/bound-by-glory/pull/1242#issuecomment-8127648572 (no in-battle native/device claim).
 ## A2
-- [X] T003 [US1] Implement opt-in world request lifecycle/budget, world damage owner and snapshots; no general seam yet. Implemented in A2; locally exercised by braid/air-support-check.cjs. FR-002 FR-004 FR-012 FR-013. Depends: T002.
+- [X] T003 [US1] Implement opt-in world request lifecycle/budget, world damage owner and snapshots; no general seam yet. Implemented in commit 702b88735e6ba22093bf4944d6be434ed5b92194; locally exercised by braid/air-support-check.cjs. FR-002 FR-004 FR-012 FR-013. Depends: T002.
 - [ ] T004 [EV] [US1] Deterministic both-side, invalid/reset, exactly-once, off equivalence checks; Kit Defold/Lab preview. Depends: T003.
 ## A3
 - [ ] T005 [US2] Single reinforcement reservation/landing path; sprite animation/layers, ground activation and normal squad autonomy. FR-005 FR-006 FR-007. Depends: T004.
