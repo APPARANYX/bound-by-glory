@@ -5,16 +5,18 @@
       require('../core/tactics.js'),
       require('../soldier/tactics.js'),
       require('../fire/tactics.js'),
-      require('./route-cover.js')
+      require('./route-cover.js'),
+      require('./mutual-support.js')
     );
   else
     root.BraidTacticsSquad = factory(
       root.BraidTacticsCore,
       root.BraidTacticsSoldier,
       root.BraidTacticsFire,
-      root.BraidRouteCover
+      root.BraidRouteCover,
+      root.BraidMutualSupport
     );
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Core, Soldier, Fire, RouteCover) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Core, Soldier, Fire, RouteCover, Mutual) {
   'use strict';
 
   var K = Core.K;
@@ -858,10 +860,9 @@
           else if (stopped) status = 'refused';
           else if (
             helper &&
-            (c.threat ||
-              c.contact ||
-              c.danger ||
-              c.underFire ||
+            ((rt.flags.mutualSupport && o.reactionKind === 'helper'
+              ? !Mutual.assess(c, kids, inArea).accept
+              : c.threat || c.contact || c.danger || c.underFire) ||
               !kids.length ||
               !rt.adapter?.boundMember ||
               kids.some(j => !rt.adapter.boundMember(rt.ext[j], f.x[j], f.z[j])))
@@ -888,13 +889,34 @@
         }
         // -5 and -6 remember the team to retry. A refusal must not swap roles,
         // even when team 1 was moving. Reuse the bound clock and reset path.
+        function screen(reason) {
+          const points = c.threat ? [{ x: c.threat.x, z: c.threat.z }, ...enemyPoints(rt, c.i)] : [];
+          const peer = Mutual.partnerReport(c);
+          if (peer?.contact && c.t - peer.contact.seen <= 6)
+            points.push({ x: peer.contact.x, z: peer.contact.z });
+          return Mutual.rear(c, kids, points, reason);
+        }
         function refuse(team, reason) {
+          if (rt.flags.mutualSupport && guarded && screen(reason)) {
+            I.boundTeam[c.i] = -5 - team;
+            return;
+          }
           var retry = -5 - team;
           if (I.boundTeam[c.i] !== retry) rt.trace(c.i, 'observe', 'abort-to-observe: ' + reason);
           I.boundTeam[c.i] = retry;
           if (reactive) reactionStatus('refused');
           f.boundStart[c.i] = c.t;
           for (var h = 0; h < kids.length; h++) holdHere(kids[h]);
+        }
+        if (rt.flags.mutualSupport && guarded && rt.rearScreen?.[c.i]) {
+          const rear = rt.rearScreen[c.i];
+          // A squad centroid can be inside the HQ circle while its men
+          // are still in the open. Finish live screened legs to real shelter.
+          if ((!inArea || rear.phase === 'dash') && screen(null)) return;
+          if (inArea && rear.at === o.reactionAt) {
+            if (rt.smokePending[c.i] === rear.request) rt.smokePending[c.i] = null;
+            rear.phase = 'done';
+          }
         }
         if (guarded && !inArea) {
           var state = I.boundTeam[c.i],
@@ -1316,6 +1338,7 @@
 
   return {
     table: squad,
+    shareSupport: Mutual?.share,
     teamHp: teamHp
   };
 });

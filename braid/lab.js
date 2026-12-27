@@ -767,6 +767,7 @@
         courseChoice: /[?&]courseChoice=(1|true|on)(&|$)/i.test(location.search),
         reactionConfidence: /[?&]reactionConfidence=(1|true|on)(&|$)/i.test(location.search),
         jointRendezvous: /[?&]jointRendezvous=(1|true|on)(&|$)/i.test(location.search),
+        mutualSupport: /[?&]mutualSupport=(1|true|on)(&|$)/i.test(location.search),
         holderRelease: /[?&]holderRelease=(1|true|on)(&|$)/i.test(location.search),
         footEta: /[?&]footEta=(1|true|on)(&|$)/i.test(location.search),
         shiftAccess: /[?&]shiftAccess=(1|true|on)(&|$)/i.test(location.search),
@@ -912,6 +913,7 @@
       reactionConfidence: flags.reactionConfidence,
       jointRendezvous: flags.jointRendezvous,
       holderRelease: flags.holderRelease,
+      mutualSupport: flags.mutualSupport,
       footEta: flags.footEta,
       shiftAccess: flags.shiftAccess,
       footExposure: flags.footExposure,
@@ -5665,7 +5667,7 @@
       /[?&]simWorker=(1|true|on)(&|$)/i.test(location.search) &&
       typeof Worker === 'function',
     SIM_SCRIPTS =
-      /\/(braid|tactics|terrain-art|terrain|countryside|weapons|watercourse|landscapes|world)\.js(\?|$)|\/tactics\/[a-z]+\/tactics\.js(\?|$)/,
+      /\/(braid|tactics|terrain-art|terrain|countryside|weapons|watercourse|landscapes|world)\.js(\?|$)|\/tactics\/[a-z]+\/(tactics|route-cover|mutual-support|terrain-intel|terrain-ledger)\.js(\?|$)/,
     // One worker per battle: A, and B while A/B compare runs. { w, b, queue, ready, running, speed, lastAt }
     sims = { A: null, B: null };
   function simStop(slot) {

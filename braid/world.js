@@ -235,7 +235,10 @@
           rt.flags.reactionConfidence = true;
           if (opts.jointRendezvous === true) {
             rt.flags.jointRendezvous = true;
-            if (opts.holderRelease === true) rt.flags.holderRelease = true;
+            if (opts.holderRelease === true) {
+              rt.flags.holderRelease = true;
+              if (opts.mutualSupport === true) rt.flags.mutualSupport = true;
+            }
           }
         }
       }
@@ -989,6 +992,33 @@
           var b = bodies[id];
           return !!(b && b.alive && !b.downed && !b.aboard && !b.dragging && b.x === x && b.z === z);
         };
+        if (rt.flags.mutualSupport) {
+          // Terrain and smoke against squad-supplied tracks only. Never query
+          // a live opponent. A cloud cannot certify the destination as cover.
+          const hidden = (x, z, p) =>
+            terrain.protectedAt(x, z, 'crouch', p.x, p.z) ||
+            throughHouse(p.x, p.z, x, z) ||
+            !terrain.los(p.x, p.z, x, z, terrain.eye(p.x, p.z, 'stand'), terrain.eye(x, z, 'stand'));
+          rt.adapter.rearShelter = (x, z, points) =>
+            free(x, z, 0.55) && points.length > 0 && points.every(p => hidden(x, z, p));
+          rt.adapter.screenLeg = (id, x, z, end, points) => {
+            if (
+              !rt.adapter.boundMember(id, x, z) ||
+              !rt.adapter.rearShelter(end.x, end.z, points) ||
+              terrain.segmentBlocked(x, z, end.x, end.z, 0.55)
+            )
+              return false;
+            const steps = Math.max(1, Math.ceil(dist(x, z, end.x, end.z)));
+            for (let n = 0; n < steps; n++) {
+              const px = x + ((end.x - x) * n) / steps,
+                pz = z + ((end.z - z) * n) / steps;
+              if (!points.every(p => smokeBlocks(p.x, p.z, px, pz) || hidden(px, pz, p))) return false;
+            }
+            return true;
+          };
+          rt.adapter.rearFree = (x, z) => free(x, z, 0.55);
+          rt.adapter.rearLimit = size * Math.SQRT2;
+        }
         rt.adapter.boundProof = function (id, x, z, threat) {
           var b = bodies[id];
           if (!rt.adapter.boundMember(id, x, z) || b.moving) return null;
@@ -4897,6 +4927,9 @@
         if (request) {
           var task = rt.tasks[b.idx];
           if (
+            (rt.flags.mutualSupport &&
+              task?.rearUntil != null &&
+              (time >= task.rearUntil || rt.smokePending[parent] !== request.request)) ||
             request.parent !== parent ||
             !task ||
             task.smokeReq !== request.request ||

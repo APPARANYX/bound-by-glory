@@ -144,7 +144,8 @@
       data.slot,
       round5(data.lookX),
       round5(data.lookZ),
-      data.smokeReq || 0
+      data.smokeReq || 0,
+      ...(data.rearDash ? [data.rearDash.request, data.rearDash.until, data.rallyX, data.rallyZ] : [])
     ].join('|');
     if (rt._taskKeys[to] !== key || rt.t - (rt._taskAt[to] || -1e9) > 8) {
       data.issuedAt = rt.t;

@@ -484,6 +484,7 @@
       sp0 >= 0 &&
       stk &&
       stk.smokeReq > 0 &&
+      (stk.rearUntil == null || c.t < stk.rearUntil) &&
       stk.roleCode === TASK.support &&
       c.t - stk.smokeReq < 20 &&
       f.smokes[c.i] > 0 &&
@@ -806,6 +807,7 @@
         report.ground = rt.pendingGround[c.i];
         rt.pendingGround[c.i] = null;
       }
+      if (rt.flags.mutualSupport && report.reaction) Squad.shareSupport(c, report);
       rt.send(c.i, p, 'sitrep', report, 'radio');
       f.sitrepAt[c.i] = c.t;
     }

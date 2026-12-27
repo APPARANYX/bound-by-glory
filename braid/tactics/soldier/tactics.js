@@ -1375,6 +1375,23 @@
           f = rt.f;
         var x = f.safeX[c.i],
           z = f.safeZ[c.i];
+        if (rt.flags.mutualSupport && c.task?.rearDash && c.task.roleCode === TASK.withdraw) {
+          const dash = c.task.rearDash,
+            points = dash.points.slice();
+          if (c.threat) points.push({ x: c.threat.x, z: c.threat.z });
+          const end = { x: c.task.rallyX, z: c.task.rallyZ };
+          // The runner rechecks his own sight lines on delivery and in motion.
+          if (
+            c.underFire ||
+            c.t >= dash.until ||
+            rt.adapter.rearShelter(c.x, c.z, points) ||
+            !rt.adapter.screened(c.x, c.z, points[0].x, points[0].z) ||
+            !rt.adapter.screenLeg(rt.ext[c.i], c.x, c.z, end, points)
+          )
+            rt.hold(c.i);
+          else moveTo(c, end.x, end.z, 'dash');
+          return;
+        }
         if (dist(c.x, c.z, x, z) < 4) {
           rt.i.isolated[c.i] = 0;
           rt.i.sawWithdraw[c.i] = 0;

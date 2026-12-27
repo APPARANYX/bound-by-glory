@@ -754,6 +754,7 @@
     f.heading[i] = o.heading || 0;
     f.hp[i] = o.hp;
     f.ammo[i] = o.ammo;
+    if (this.flags.mutualSupport) (this.memberCheck || (this.memberCheck = []))[i] = this.t;
     if (o.stamina != null) f.stamina[i] = o.stamina;
     var fresh = false;
     /* A live grenade he has noticed near him: where it lies and when it will
@@ -1075,6 +1076,20 @@
         this.stats.staleDirectives = (this.stats.staleDirectives || 0) + 1;
         return;
       }
+      // Reject obsolete screen tasks before counting delivery or advancing
+      // the sequence watermark of this soldier's current task.
+      if (this.flags.mutualSupport && (d.rearDash || d.rearUntil != null)) {
+        const active = this.rearScreen?.[m.from];
+        if (
+          !active ||
+          (d.rearDash
+            ? this.t >= d.rearDash.until || active.request !== d.rearDash.request || active.phase !== 'dash'
+            : this.t >= d.rearUntil || active.request !== d.smokeReq || active.phase !== 'wait')
+        ) {
+          this.stats.staleDirectives = (this.stats.staleDirectives || 0) + 1;
+          return;
+        }
+      }
       var lastD = this.lastDirective[to];
       if (
         lastD &&
@@ -1099,6 +1114,13 @@
         var prevOrder = this.orders[to];
         if (!prevOrder || prevOrder.objectiveId !== d.objectiveId || prevOrder.posture !== d.posture)
           f.assignedAt[to] = d.issuedAt != null ? d.issuedAt : this.t;
+        if (this.flags.mutualSupport && this.rearScreen?.[to]) {
+          const s = this.rearScreen[to];
+          if (d.reactionAt !== s.at || d.expiresAt !== s.until || d.mission !== 'pullBackObserve') {
+            if (this.smokePending[to] === s.request) this.smokePending[to] = null;
+            this.rearScreen[to] = null;
+          }
+        }
         this.orders[to] = d;
         I.orderPosture[to] = d.posture === 'defend' ? 1 : 0;
         f.lastOrderAt[to] = this.t;
@@ -1123,6 +1145,46 @@
         }
       }
       this.schedule(to, this.t + this.reaction(to));
+    } else if (m.kind === 'peer-support') {
+      // Local information only. Never install an order, copy an HQ belief or
+      // create an arrival receipt. The radio net remains reserved for HQ.
+      var from = m.from;
+      if (
+        !this.flags.mutualSupport ||
+        from === to ||
+        !I.alive[from] ||
+        I.kind[from] !== KIND.SQUAD ||
+        I.kind[to] !== KIND.SQUAD ||
+        I.parent[from] < 0 ||
+        I.parent[to] !== I.parent[from] ||
+        I.side[to] !== I.side[from] ||
+        d.epoch !== this.epoch ||
+        d.hq !== I.parent[to] ||
+        ![d.at, d.sentAt, d.until, d.x, d.z, d.r].every(Number.isFinite) ||
+        !Number.isFinite(d.observedAt) ||
+        d.observedAt < d.at ||
+        d.observedAt > d.sentAt ||
+        this.t - d.observedAt > 6 ||
+        d.at < 0 ||
+        d.at > d.sentAt ||
+        d.sentAt > this.t ||
+        this.t - d.sentAt > 6 ||
+        this.t >= d.until ||
+        d.sentAt < f.assignedAt[to] ||
+        d.sentAt < f.assignedAt[from] ||
+        !['accepted', 'arrived', 'refused', 'late', 'expired'].includes(d.status) ||
+        (d.contact &&
+          (![d.contact.x, d.contact.z, d.contact.seen, d.contact.conf].every(Number.isFinite) ||
+            d.contact.seen > d.sentAt ||
+            d.contact.seen < 0 ||
+            this.t - d.contact.seen > 6))
+      )
+        return;
+      var inboxes = this.peerReports || (this.peerReports = []),
+        inbox = inboxes[to] || (inboxes[to] = []);
+      if (inbox[from] && inbox[from].sentAt >= d.sentAt) return;
+      inbox[from] = d;
+      this.trace(to, 'mutual', 'heard ' + this.ext[from] + ' ' + d.kind + ' ' + d.status);
     } else if (m.kind === 'smoke-result') {
       // Results obey the same authority and latency as other reports. A
       // late result from a former squad member or earlier request is inert.
@@ -1924,6 +1986,10 @@
     this.traces = [];
     for (var i = 0; i < this.n; i++) {
       this.f.thinkAt[i] = Infinity;
+      if (this.flags.mutualSupport) {
+        this.f.lastShotAt[i] = 0;
+        this.i.underFire[i] = 0;
+      }
       this.orders[i] = null;
       // His assignment's epoch and the issue time of the last directive he obeyed are of the old clock too. Kept, a
       // directive of the new clock issued before that one would be dropped as stale.
@@ -1982,6 +2048,10 @@
       o.garrison = -1;
     });
     delete this.reactionStatus;
+    delete this.memberCheck;
+    delete this.peerReports;
+    delete this.rearScreen;
+    delete this.helperRisk;
     delete this.footFix;
     delete this.pendingGround;
     delete this.reports.ground;
