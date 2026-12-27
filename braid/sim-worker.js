@@ -133,6 +133,14 @@ function snapshot() {
     if (key === 'traces' || (!detail && (key === 'tr' || key === 'decisions'))) return;
     if (Object.prototype.hasOwnProperty.call(rt, key) && typeof rt[key] !== 'function') rtx[key] = rt[key];
   });
+  // Only the artillery line of each brief is needed by the Lab.
+  // Keep report histories and the rest of the ledgers in the worker.
+  if (rt.flags.recoveryBarrage && rt.ledgers) {
+    rtx.barrageBriefs = {};
+    rt.ledgers.forEach((ledger, hq) => {
+      if (ledger?.barrage) rtx.barrageBriefs[hq] = ledger.barrage;
+    });
+  }
   var td = listDelta(rt.traces || [], sentTraces);
   sentTraces = td.sent;
   var orderLen = sentOrder;

@@ -247,7 +247,10 @@
                       rt.flags.boundedProbe = true;
                       if (opts.openingCommitment === true) {
                         rt.flags.openingCommitment = true;
-                        if (opts.measuredProximity === true) rt.flags.measuredProximity = true;
+                        if (opts.measuredProximity === true) {
+                          rt.flags.measuredProximity = true;
+                          if (opts.recoveryBarrage === true) rt.flags.recoveryBarrage = true;
+                        }
                         // Issued capacity per side. The actual fleet and its riders remain local.
                         rt.cfg.issuedLifts = Trucks ? Trucks.count(opts.trucks) : 0;
                       }
@@ -1889,14 +1892,7 @@
               threat: function (m, x, z) {
                 rt.signal(m.idx, 'suppressed', { x: x, z: z });
               },
-              burst: function (x, z, side, what) {
-                stats.explosions++;
-                rt.noise(x, z, side, 220, true);
-                if (reinforce) blastPosts(x, z);
-                if (nests) nests.blast(x, z, 1.6);
-                if (trucks) trucks.blast(x, z, true, Math.max(2, what.core * 2));
-                return burstMen(x, z, side, what, bodyList(null, true));
-              },
+              burst: shellBurst,
               smoke: smokeAt,
               scorch: function (x, z, r) {
                 mark({ kind: 'scorch', x: x, z: z, r: r });
@@ -5089,7 +5085,7 @@
       /* A burst at (x, z) on every man in reach, behind the cover that stands now: wounds, deaths, fear. side: who
          set it off, for the kill. Returns whom it hurt and the enemies it killed: a grenade and a shell keep
          their own counts. */
-      function burstMen(x, z, side, what, all) {
+      function burstMen(x, z, side, what, all, barrage) {
         var out = { hits: 0, kills: 0 };
         for (var k = 0; k < all.length; k++) {
           var b = all[k];
@@ -5103,6 +5099,7 @@
             b.hitFlash = 0.2;
             b.hitAt = time;
             out.hits++;
+            if (barrage && b.side === side) barrage.friendlyHits++;
             rt.signal(b.idx, damage > 18 ? 'hit' : 'suppressed', { x: x, z: z });
             bloodAt(b.x, b.z, Math.atan2(b.x - x, b.z - z), damage > 40 ? 1.4 : 0.8);
             var gDown = CARE && b.hp > 0 && b.hp <= INCAPACITATED && !b.downed;
@@ -5119,6 +5116,7 @@
             if (b.hp <= 0) {
               kill(b, { side: side, x: x, z: z });
               if (b.side !== side) out.kills++;
+              else if (barrage) barrage.friendlyKills++;
             } else if (gDown) downBody(b, { side: side }, 'blast');
           } else {
             rt.signal(b.idx, 'suppressed', { x: x, z: z });
@@ -5134,6 +5132,119 @@
             man.rs = null;
             man.nav = null;
           }
+      }
+      // Shared shell effects. Resolve against the cover that stood at impact.
+      function shellBurst(x, z, side, what, barrage) {
+        stats.explosions++;
+        rt.noise(x, z, side, 220, true);
+        if (reinforce) blastPosts(x, z);
+        if (nests) nests.blast(x, z, 1.6);
+        if (trucks) trucks.blast(x, z, true, Math.max(2, what.core * 2));
+        return burstMen(x, z, side, what, bodyList(null, true), barrage);
+      }
+
+      // One delayed salvo per side. The world owns the fixed points and the
+      // result. Only the scheduled end is acknowledged to the force.
+      const updateBarrage = rt.flags.recoveryBarrage ? installBarrage() : null;
+      function installBarrage() {
+        const shell = { damage: 145, core: 1.8, reach: 16 };
+        const delay = 5,
+          interval = 1.5,
+          count = 4,
+          spread = 9;
+        let epoch = rt.epoch,
+          mirror = null;
+        const missions = [],
+          pending = [];
+        function checkEpoch() {
+          if (epoch === rt.epoch) return;
+          epoch = rt.epoch;
+          mirror = null;
+          pending.length = missions.length = 0;
+        }
+        Object.defineProperty(stats, 'barrages', {
+          enumerable: true,
+          get() {
+            checkEpoch();
+            return mirror || missions.map(m => ({ ...m }));
+          },
+          // The Lab's read-only copy accepts worker snapshots via
+          // Object.assign. Mirroring never populates the simulation queue.
+          set(value) {
+            checkEpoch();
+            mirror = value;
+          }
+        });
+        rt.adapter.requestBarrage = function (force, x, z) {
+          checkEpoch();
+          if (
+            ended ||
+            !Number.isInteger(force) ||
+            rt.i.kind[force] !== K.FORCE ||
+            !Number.isFinite(x) ||
+            !Number.isFinite(z) ||
+            x < 0 ||
+            z < 0 ||
+            x > size ||
+            z > size ||
+            !Number.isFinite(rt.t) ||
+            rt.t < 0
+          )
+            return null;
+          const side = rt.i.side[force];
+          if (missions.some(m => m.side === side)) return null;
+          const at = rt.t,
+            due = i => +(at + delay + interval * i).toFixed(6);
+          const m = {
+            side,
+            x,
+            z,
+            at,
+            end: due(count - 1),
+            impacts: 0,
+            offMap: 0,
+            hits: 0,
+            kills: 0,
+            friendlyHits: 0,
+            friendlyKills: 0
+          };
+          missions.push(m);
+          // A separate stream keeps dispersion independent of combat draws
+          // and of whether the other commander requested support first.
+          const scatter = new Braid.Rng(seed ^ (side ? 0x54a561e5 : 0x92ed10af));
+          for (let i = 0; i < count; i++) {
+            const angle = scatter.range(0, 2 * Math.PI),
+              r = spread * Math.sqrt(scatter.next());
+            pending.push({ m, t: due(i), x: x + r * Math.cos(angle), z: z + r * Math.sin(angle) });
+          }
+          pending.sort((a, b) => a.t - b.t || a.m.side - b.m.side);
+          return m.end;
+        };
+        function impact({ m, x, z }) {
+          const side = m.side;
+          // The point was fixed when the request was made. No retargeting
+          // or cancellation if either side moves into the blast.
+          if (x < 0 || z < 0 || x > size || z > size) {
+            m.offMap++;
+            return;
+          }
+          const hurt = shellBurst(x, z, side, shell, m);
+          m.impacts++;
+          m.hits += hurt.hits;
+          m.kills += hurt.kills;
+          effects.push({ kind: 'explosion', x, z, life: 0.7, max: 0.7, r: shell.reach });
+          sound({ kind: 'explosion', x, z, side });
+          mark({ kind: 'scorch', x, z, r: 2.4 });
+          if (terrain.damage) {
+            const before = terrain.damage.revision;
+            terrain.impact(x, z, time, 'shell');
+            if (terrain.damage.revision !== before) groundChanged(x, z, bodyList(null, true));
+          }
+        }
+        return function () {
+          checkEpoch();
+          while (pending.length && pending[0].t <= rt.t) impact(pending.shift());
+        };
       }
       function explodeGrenade(g) {
         stats.explosions++;
@@ -5494,6 +5605,7 @@
           }
         }
         updateGrenades(dt);
+        if (updateBarrage) updateBarrage();
         if (armor) armor.step(time);
         if (trucks) trucks.step(time);
       }
@@ -5651,6 +5763,7 @@
           grenadeKills: stats.grenadeKills,
           smokes: stats.smokes,
           explosions: stats.explosions,
+          ...(updateBarrage ? { barrages: stats.barrages } : {}),
           armor: armor ? armor.stats : undefined,
           trucks: trucks ? trucks.stats : undefined,
           accuracy: stats.shots ? +((stats.hits / stats.shots) * 100).toFixed(1) : 0,

@@ -124,7 +124,12 @@
     var entry = Object.assign({}, action);
     entry.run = function (c) {
       if (!c.rt.cfg || c.rt.cfg.ownForceReports !== true) return action.run(c);
-      return action.run({ rt: forceView(c.rt, c.i), i: c.i, t: c.t });
+      const plan = { rt: forceView(c.rt, c.i), i: c.i, t: c.t };
+      // A write-only support request for this force. The world acknowledges
+      // the schedule, never an impact, casualty, cancellation or occupancy.
+      if (c.rt.flags.recoveryBarrage && c.rt.adapter?.requestBarrage)
+        plan.requestBarrage = (x, z) => c.rt.adapter.requestBarrage(c.i, x, z);
+      return action.run(plan);
     };
     return entry;
   });

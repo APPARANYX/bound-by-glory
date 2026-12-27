@@ -911,6 +911,14 @@
         'consider reopening',
         proposals
       );
+      // Record the gate the ordinary arbiter reached, including reviews
+      // that did not change the plan. The brief never reads physical hits.
+      const mission = rt.flags.recoveryBarrage && rt.ledgers?.[force]?.barrage;
+      if (mission && mission.regroup === P.consolidatedAt && rt.t > mission.end) {
+        const row = decision.course.candidates.find(r => r.axis === mission.axis && r.members);
+        const reason = row ? row.veto || 'eligible' : 'no longer an attack option';
+        if (mission.review?.reason !== reason) mission.review = { at: rt.t, reason };
+      }
       if (pending && !P.probe && !decision.best.steps.length)
         pending.offer = selectProbe(rt, force, P, scored, decision, picture, proposals);
       return decision.best.steps[0] || null;
@@ -2428,7 +2436,17 @@
         veto = entry.legal === false ? entry.whyNot || 'prior legality' : null;
       if (!veto && stay && concentrationLost) veto = 'incumbent concentration unavailable';
       if (!veto && !initial && !stay) {
-        if (!(men.share >= EFFORT_SHARE)) veto = 'unproven reported concentration';
+        const support = rt.flags.recoveryBarrage && rt.ledgers?.[force]?.barrage;
+        const recovering = support && old.consolidate && support.regroup === old.consolidatedAt;
+        // Compare this objective to its own earlier report only when
+        // reopening it. Comparing its current opposition to itself would
+        // only recognize an empty objective. Shifts still compare both axes.
+        const returning = recovering && support.axis === dest && prior === dest;
+        const previous = returning ? support.before : oppositionBefore;
+        if (recovering && rt.t <= support.end) veto = 'artillery pending';
+        else if (recovering && support.axis === dest && !afterBarrage(rt, force, support))
+          veto = 'awaiting post-barrage report';
+        else if (!(men.share >= EFFORT_SHARE)) veto = 'unproven reported concentration';
         else if (
           members.some(j => {
             const row = picture.rows.find(r => r.source === rt.ext[j]);
@@ -2438,7 +2456,7 @@
         )
           veto = 'movers not fresh, clear and available';
         else if (opp == null) veto = 'opposition unknown';
-        else if (!(opp === 0 || (oppositionBefore != null && opp < oppositionBefore)))
+        else if (!(opp === 0 || (previous != null && opp < previous)))
           veto = 'no positive weaker destination evidence';
         // Reopening a foothold is staying there rather than a new crossing.
         else if (
@@ -2795,6 +2813,16 @@
     if (P.consolidate) {
       P.effort = [];
       P.consolidatedAt = going ? old.consolidatedAt : rt.t;
+      if (rt.flags.recoveryBarrage)
+        P.failedPush = going
+          ? old.failedPush
+          : !!(
+              old?.steps.length &&
+              old.step < old.steps.length &&
+              old.focus === P.consolidate &&
+              ownerOf(rt, force, old.focus) !== sideOf(rt, force) &&
+              (culminatedAny(rt, force, old.focus) || old.distressBreak || /^main effort spent/.test(P.why))
+            );
       // The consolidation was entered on the ledger's own culmination, not only on a squad's report
       // (culminatedAt). Only such a consolidation ends when the axis reopens: axisCulminated was false at
       // the start of one entered on a squad's report, and the reopen check would end it at once (Ergo #1151).
@@ -3397,6 +3425,105 @@
       P.probe.members.find(m => m.squad === rt.ext[j])
     );
   }
+  // Recovery artillery is a finite resource. The force only knows reports,
+  // the requested point, and the end of the scheduled salvo. Keep it on the
+  // ledger so a new plan or a reinforcement cannot replenish it.
+  function recoverySupport(c, P) {
+    const rt = c.rt,
+      force = c.i,
+      ledger = ledgerOf(rt, force);
+    const mission = ledger.barrage;
+    if (mission) {
+      if (mission.observedAt == null && afterBarrage(rt, force, mission)) {
+        mission.observedAt = rt.t;
+        rt.trace(force, 'barrage', 'fresh report after support at ' + mission.axis);
+      }
+      return;
+    }
+    if (
+      !c.requestBarrage ||
+      !P.failedPush ||
+      !P.consolidate ||
+      P.steps.length ||
+      rt.t - P.consolidatedAt < AXIS_DWELL ||
+      (P.probe && P.probe.endedAt == null)
+    )
+      return;
+    const reports = rt.reports[force] || {},
+      kids = livingChildren(rt, force);
+    const fixes = kids.map(j => reports[rt.ext[j]]);
+    // HQ can avoid reported friendly positions at request time. It cannot
+    // see individual positions or call a round back as people move.
+    if (fixes.some(r => !fresh(rt, r, true) || !Number.isFinite(r.x) || !Number.isFinite(r.z))) return;
+    const line = kids.filter(
+      j =>
+        j !== P.reserve &&
+        P.garrison[j] == null &&
+        !onMission(rt, P, j) &&
+        reactionFix(rt, reports[rt.ext[j]])
+    );
+    if (!line.length) return;
+    const origin = meanPos(rt, force, line);
+    let best = null;
+    for (const option of planOptions(rt, force)) {
+      const axis = option.steps[0],
+        o = rt.objectives.get(axis);
+      if (!o || dist(origin.x, origin.z, o.x, o.z) > REACH_M) continue;
+      // The failed objective already had our effort there. Require evidence
+      // of an approach for a different one. This is never a movement order.
+      if (
+        axis !== P.consolidate &&
+        (culminatedAny(rt, force, axis) || !line.some(j => usablePassage(coursePassage(rt, axis, [j]))))
+      )
+        continue;
+      const threat = hotThreat(rt, force, o);
+      if (!(threat > 0)) continue;
+      for (const j of kids) {
+        const r = reports[rt.ext[j]],
+          t = r.contact;
+        if (
+          !t ||
+          !reactionFix(rt, r) ||
+          !contactFresh(rt, r, true) ||
+          t.observedAt <= P.consolidatedAt ||
+          !Number.isFinite(t.x) ||
+          !Number.isFinite(t.z) ||
+          !Number.isFinite(t.conf) ||
+          t.conf <= 0 ||
+          t.conf > 1 ||
+          dist(t.x, t.z, o.x, o.z) >= o.r + 50 ||
+          fixes.some(f => dist(f.x, f.z, t.x, t.z) <= 26)
+        )
+          continue;
+        if (best && (best.threat < threat || (best.threat === threat && best.seen >= t.observedAt))) continue;
+        best = { axis, threat, x: t.x, z: t.z, seen: t.observedAt, source: rt.ext[j] };
+      }
+    }
+    if (!best) return;
+    const end = c.requestBarrage(best.x, best.z);
+    if (!Number.isFinite(end) || end <= rt.t) return;
+    const before = opposition(rt, force, rt.objectives.get(best.axis));
+    ledger.barrage = { ...best, before, at: rt.t, end, regroup: P.consolidatedAt };
+    rt.trace(
+      force,
+      'barrage',
+      'support at ' + best.axis + ' on ' + best.source + ' report until ' + end.toFixed(1)
+    );
+  }
+
+  // A new packet carrying an old sighting does not describe what happened
+  // after the barrage. The ordinary contact-free report must be local too.
+  function afterBarrage(rt, force, mission) {
+    if (rt.t <= mission.end) return false;
+    const o = rt.objectives.get(mission.axis);
+    return livingChildren(rt, force).some(j => {
+      const r = rt.reports[force]?.[rt.ext[j]];
+      if (!reactionFix(rt, r) || r.src <= mission.end) return false;
+      if (!r.contact) return dist(r.x, r.z, o.x, o.z) < o.r + 50;
+      return r.contact.observedAt > mission.end && dist(r.contact.x, r.contact.z, o.x, o.z) < o.r + 50;
+    });
+  }
+
   function intendRun(c) {
     var rt = c.rt,
       force = c.i;
@@ -3556,6 +3683,7 @@
       }));
     }
     if (pending) updateProbe(rt, force, P, pending);
+    if (rt.flags.recoveryBarrage) recoverySupport(c, P);
     // Garrisons on objectives no longer believed ours are free again.
     for (var gk in P.garrison) if (ownerOf(rt, force, P.garrison[gk]) !== mine) delete P.garrison[gk];
     var kids = livingChildren(rt, force),
@@ -3920,6 +4048,8 @@
       history: P.history.slice(),
       rev: P.rev
     };
+    if (rt.flags.recoveryBarrage && rt.ledgers?.[force]?.barrage)
+      out.barrage = JSON.parse(JSON.stringify(rt.ledgers[force].barrage));
     if (rt.flags.boundedProbe && P.probes) out.probes = JSON.parse(JSON.stringify(P.probes));
     if (rt.flags.openingCommitment && P.opening) out.opening = JSON.parse(JSON.stringify(P.opening));
     if (P.reportedPower) out.reportedPower = P.reportedPower;

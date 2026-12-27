@@ -770,6 +770,7 @@
         boundedProbe: /[?&]boundedProbe=(1|true|on)(&|$)/i.test(location.search),
         openingCommitment: /[?&]openingCommitment=(1|true|on)(&|$)/i.test(location.search),
         measuredProximity: /[?&]measuredProximity=(1|true|on)(&|$)/i.test(location.search),
+        recoveryBarrage: /[?&]recoveryBarrage=(1|true|on)(&|$)/i.test(location.search),
         assemblyIntel: /[?&]assemblyIntel=(1|true|on)(&|$)/i.test(location.search),
         selectiveCommitment: /[?&]selectiveCommitment=(1|true|on)(&|$)/i.test(location.search),
         mutualSupport: /[?&]mutualSupport=(1|true|on)(&|$)/i.test(location.search),
@@ -924,6 +925,7 @@
       boundedProbe: flags.boundedProbe,
       openingCommitment: flags.openingCommitment,
       measuredProximity: flags.measuredProximity,
+      recoveryBarrage: flags.recoveryBarrage,
       footEta: flags.footEta,
       shiftAccess: flags.shiftAccess,
       footExposure: flags.footExposure,
@@ -4645,7 +4647,8 @@
       el('briefLog').innerHTML = '';
       return;
     }
-    var cls = br.side,
+    var barrage = b.rt.barrageBriefs?.[fi] || br.barrage,
+      cls = br.side,
       groups = {
         'main effort': [],
         supporting: [],
@@ -4687,6 +4690,18 @@
       (groups['main effort'].join(', ') || 'none yet') +
       (br.focus ? ' on ' + br.focus : '') +
       '.</p>' +
+      (barrage
+        ? '<p><b>Artillery</b> · ' +
+          barrage.axis +
+          ' · requested ' +
+          clock(barrage.at) +
+          (b.rt.t <= barrage.end
+            ? ' · scheduled through ' + clock(barrage.end)
+            : barrage.observedAt != null
+              ? ' · report reviewed ' + clock(barrage.observedAt)
+              : ' · awaiting a fresh report') +
+          '.</p>'
+        : '') +
       (groups.supporting.length
         ? '<p><b>Supporting:</b> ' + groups.supporting.join(', ') + ', where the allocation needs them.</p>'
         : '') +
@@ -5721,7 +5736,7 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=8');
+      w = new Worker('sim-worker.js?v=9');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();
