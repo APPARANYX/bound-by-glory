@@ -150,6 +150,45 @@ function revealSeat(el) {
     list = roll.getBoundingClientRect();
   roll.scrollTop += Math.max(0, row.bottom - list.bottom) + Math.min(0, row.top - list.top);
 }
+// Only fetch the illustrated campaign when it is selected. The live game stays at the title screen.
+const campaignEnabled = query.get('campaign') !== '0';
+let road, loadingRoad;
+function openCampaign() {
+  if (road) return road.open();
+  paint('roadLoading', '<div class="kicker" role="status">Opening campaign…</div>' + btn('back', 'Back'));
+  if (loadingRoad) return;
+  const script = document.createElement('script');
+  loadingRoad = true;
+  script.src = 'ROAD_BUNDLE';
+  function failed() {
+    loadingRoad = false;
+    if (screen === 'roadLoading') home('Campaign unavailable. Choose Campaign to retry.');
+  }
+  script.onerror = failed;
+  script.onload = () => {
+    loadingRoad = false;
+    if (!window.braidRoad) return failed();
+    try {
+      road = window.braidRoad({
+        root,
+        paths,
+        btn,
+        icon,
+        number,
+        clock,
+        paint,
+        home,
+        visible: () => screen === 'road',
+        soundEnabled: () => query.get('sound') !== '0' && settings?.sound !== false
+      });
+    } catch (err) {
+      console.error('Could not initialize campaign', err);
+      return failed();
+    }
+    if (screen === 'roadLoading') road.open();
+  };
+  document.head.appendChild(script);
+}
 function home(note = '') {
   const soon = (id, title) =>
     btn('', icon(id) + title + '<small>' + icon('lock') + ' Coming soon</small>', '', 'disabled');
@@ -159,7 +198,9 @@ function home(note = '') {
       '<section class="front"><div class="wordmark" aria-label="Bound by Glory" role="img"></div>' +
       '<nav aria-label="Main menu">' +
       btn('quick', icon('play') + '<span>Quick Play</span>' + icon('next'), 'gold') +
-      soon('campaign', 'Campaign') +
+      (campaignEnabled
+        ? btn('campaign', icon('campaign') + '<span>Campaign</span><small>Open the Road</small>')
+        : soon('campaign', 'Campaign')) +
       soon('multi', 'Multiplayer') +
       btn('profile', icon('person') + 'Character Customization') +
       btn('settings', icon('gear') + 'Settings') +
@@ -578,6 +619,7 @@ function deploy(focus) {
   setZoom();
 }
 function back() {
+  if (screen === 'road') return road.back();
   if (screen === 'studio') return finishPortrait(false);
   if ((screen === 'settings' && from === 'deployment') || screen === 'confirm' || screen === 'conditions')
     return deploy();
@@ -592,6 +634,8 @@ function back() {
 }
 function act(action, i) {
   if (pending) return;
+  if (screen === 'home' && action === 'campaign' && campaignEnabled) return openCampaign();
+  if (screen === 'road' && action?.startsWith('rd-')) return road.act(action.slice(3), i);
   if (screen === 'studio') return studioAction(action, i);
   if (action === 'portrait') return editPortrait();
   if (action === 'profile') customize();
@@ -799,6 +843,7 @@ window.addEventListener(
     if (root.hidden) return;
     gamepad = false;
     e.stopImmediatePropagation();
+    if (screen === 'road' && road.key(e)) return e.preventDefault();
     const editing = /INPUT|SELECT/.test(e.target.tagName);
     if (e.key === 'Enter' && !editing && e.target.tagName !== 'BUTTON') {
       e.preventDefault();
@@ -844,6 +889,7 @@ window.braidMenu = {
   },
   take: () => (queue.length ? JSON.stringify(queue.shift()) : ''),
   open(s) {
+    if (screen === 'road') road.close();
     settings = s;
     pending = true;
     paint('waiting', '<div class="kicker">Updating field reports…</div>');
@@ -851,6 +897,7 @@ window.braidMenu = {
   receive,
   hide() {
     pending = false;
+    if (screen === 'road') road.close();
     root.hidden = true;
     root.innerHTML = '';
     screen = 'play';

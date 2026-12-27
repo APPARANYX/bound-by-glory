@@ -154,7 +154,19 @@ jobs:
             footsteps
             foley
             vehicles
+            open-the-road
           persist-credentials: false
+
+      - name: Stage the six campaign briefings and opening scenes
+        if: hashFiles('tools/defold/road/export.cjs') != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          for to in "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/debug"; do
+            for clip in open-the-road/{voices,ambience}/m0{1..6}.mp3; do
+              install -Dm644 ".runtime/private-audio/$clip" "$to/Assets/audio/$clip"
+            done
+          done
 
       - name: Add the soldier foley
         shell: bash

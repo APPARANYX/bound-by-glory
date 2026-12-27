@@ -1,7 +1,7 @@
 // Keep the generated HTML5 bundle self-contained on a branch preview or a local server.
 const fs = require('node:fs');
 const path = require('node:path');
-module.exports = function fieldPage() {
+module.exports = function fieldPage(roadBundle = 'road.js') {
   const read = (name, encoding = 'utf8') => fs.readFileSync(path.join(__dirname, 'field-' + name), encoding);
   const css = (read('menu.css') + '\n' + read('studio.css'))
     .replace('TITLE_WEBP', () => read('title.webp', 'base64'))
@@ -16,7 +16,7 @@ ${read('kit.js')}
 ${read('whiskers.js')}
 ${read('face.js').replace('FACES_WEBP', () => read('faces.webp', 'base64'))}
 ${read('studio.js')}
-${read('page.js')}
+${read('page.js').replace('ROAD_BUNDLE', () => roadBundle)}
 })();
 </script>`;
 };

@@ -111,7 +111,8 @@ game_binding = /controls.input_bindingc
   );
   if (live) {
     const page = fs.readFileSync(path.join(__dirname, 'web-page.html'), 'utf8');
-    write('page.html', page.replace('<!-- BRAID_MENU -->', () => require('./field-page.cjs')()));
+    const roadBundle = require('./road/export.cjs')(write);
+    write('page.html', page.replace('<!-- BRAID_MENU -->', () => require('./field-page.cjs')(roadBundle)));
   }
   write('view.script', fs.readFileSync(path.join(__dirname, live ? 'live.script' : 'view.script')));
   if (!live) write('view.go', 'components { id: "view" component: "/view.script" }\n');

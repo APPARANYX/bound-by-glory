@@ -4,7 +4,14 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const { createCanvas } = require('@napi-rs/canvas');
-const fragment = require('./field-page.cjs')();
+const build = {};
+const bundle = require('./road/export.cjs')((path, data) => (build[path] = data));
+const fragment = require('./field-page.cjs')(bundle);
+assert.ok(fragment.includes(bundle));
+assert.ok(!fragment.includes('The Shingle'), 'campaign must load separately');
+const campaignScript = build['bundle/web/' + bundle];
+assert.equal((campaignScript.match(/data:image\/webp;base64,/g) || []).length, 12);
+assert.doesNotMatch(campaignScript, /data:audio/);
 const html = fs
   .readFileSync(__dirname + '/web-page.html', 'utf8')
   .replace('<!-- BRAID_MENU -->', () => fragment);
@@ -51,8 +58,10 @@ function client(search = '', denied = false) {
       saved.set(k, v);
     }
   };
-  vm.runInNewContext(script, { window, document, location: { search }, URLSearchParams, localStorage });
+  const host = vm.createContext({ window, document, location: { search }, URLSearchParams, localStorage });
+  vm.runInContext(script, host);
   return {
+    host,
     ui: window.braidMenu,
     root,
     map,
@@ -86,10 +95,129 @@ const cfg = {
   trucks: 2,
   climate: { light: ['noon', 'night'] }
 };
+// Drive the same script-loading and click paths as the real title menu. Media clocks are stubbed.
+function campaignTest() {
+  const { host, click, ui, root } = client('?menus=1&sound=0');
+  const { document } = host;
+  const assets = [],
+    fields = new Map();
+  let track;
+  Object.assign(host, {
+    innerWidth: 1024,
+    clearTimeout,
+    performance,
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
+    matchMedia: () => ({ matches: true }),
+    Audio: class {
+      constructor() {
+        track = this;
+        this.readyState = 1;
+      }
+      play() {
+        this.paused = false;
+        return Promise.resolve();
+      }
+      pause() {
+        this.paused = true;
+      }
+    }
+  });
+  document.head = {
+    appendChild(node) {
+      assets.push(node);
+    }
+  };
+  document.addEventListener = () => {};
+  document.createElement = k =>
+    k === 'canvas' ? Object.assign(createCanvas(1, 1), { setAttribute() {} }) : {};
+  const find = root.querySelector;
+  root.querySelector = k => {
+    if (root.className !== 'road' || k === '.custom-photo') return find(k);
+    if (!fields.has(k))
+      fields.set(k, {
+        clientWidth: 800,
+        style: {},
+        querySelectorAll: () => [],
+        focus() {},
+        closest() {},
+        setAttribute() {},
+        getAttribute() {},
+        prepend() {},
+        insertAdjacentHTML() {},
+        getContext: () => createCanvas(1200, 580).getContext('2d')
+      });
+    return fields.get(k);
+  };
+  click('campaign');
+  assert.equal(assets[0].src, bundle);
+  assets[0].onerror();
+  assert.match(root.innerHTML, /unavailable/);
+  click('campaign');
+  ui.pad('pad_b');
+  vm.runInContext(campaignScript, host);
+  assets[1].onload();
+  assert.equal(root.className, 'home', 'late load must not reopen Campaign');
+  click('campaign');
+  ui.boot({ ...cfg });
+  assert.equal(root.className, 'road');
+  assert.match(root.innerHTML, /0 \/ 6 complete/);
+  const briefs = require('./road/briefings.json');
+  assert.equal(briefs.length, 6);
+  for (const [i, brief] of briefs.entries()) {
+    click('rd-choose', {}, i);
+    click('rd-brief');
+    const id = 'm0' + (i + 1) + '.mp3?v=';
+    assert.ok(track.src.startsWith('Assets/audio/open-the-road/voices/' + id));
+    assert.equal(track.muted, true);
+    assert.equal(brief.at.length, 3);
+    for (const [j, t] of brief.at.entries()) {
+      assert.ok((j === 0 ? t === 0 : t > brief.at[j - 1]) && t < brief.duration);
+      click('rd-cue', {}, j);
+      assert.equal(track.currentTime, t);
+      assert.equal(fields.get('.subtitle').textContent, brief.captions[j]);
+      assert.match(fields.get('.draw').innerHTML, /marker-end/);
+    }
+    click('rd-movie');
+    assert.ok(track.src.startsWith('Assets/audio/open-the-road/ambience/' + id));
+    if (i === 0) track.onended();
+    else click('rd-skip');
+    assert.ok(track.paused);
+    assert.match(fields.get('#turn').innerHTML, /Turn 1 of/);
+    ui.pad('pad_b');
+    click('rd-retry');
+    if (i === 0) {
+      for (const turn of ['020', '200', '004']) {
+        if (turn === '004') click('rd-reserve');
+        Array.from(turn, Number).forEach((n, j) => {
+          for (let a = 0; a < n; a++) click('rd-add', {}, j);
+        });
+        click('rd-commit');
+      }
+      assert.match(root.innerHTML, /Mission complete/);
+      click('rd-back');
+      assert.match(root.innerHTML, /1 \/ 6 complete/);
+    } else {
+      ui.pad('pad_b');
+      click('rd-menu');
+    }
+  }
+  click('rd-back');
+  assert.equal(root.className, 'home');
+  assert.equal(ui.take(), '', 'campaign must never send live battle orders');
+  click('quick');
+  assert.deepEqual(JSON.parse(ui.take()), { action: 'field', side: 0 });
+  console.log('Campaign export, late load, retry, 18 map cues, six scenes, first win and Quick Play passed');
+}
+campaignTest();
 const first = client();
 assert.match(first.root.innerHTML, /class="wordmark" aria-label="Bound by Glory" role="img"/);
 assert.doesNotMatch(first.root.innerHTML, />BOUND<|>GLORY</);
-assert.equal((first.root.innerHTML.match(/Coming soon/g) || []).length, 2);
+assert.equal((first.root.innerHTML.match(/Coming soon/g) || []).length, 1);
+assert.match(first.root.innerHTML, /data-action="campaign"/);
+const off = client('?campaign=0');
+assert.equal((off.root.innerHTML.match(/Coming soon/g) || []).length, 2);
+assert.doesNotMatch(off.root.innerHTML, /data-action="campaign"/);
 const prefs = { call: '<West>', unit: 'Fox', crest: 1, side: 1, slot: 0, role: 4 };
 first.click('profile');
 assert.equal((first.root.innerHTML.match(/data-action="face"/g) || []).length, 4);
