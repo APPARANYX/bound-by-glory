@@ -1347,16 +1347,52 @@
   function confidence(fix, geometry, timing) {
     return (Number(!!fix) + Number(!!geometry) + Number(!!timing)) / 3;
   }
-  function reactionRow(rt, force, P, j, target, area, deadline, cs, kind) {
+  // An explicit owner-approved exception: a currently quiet consolidation
+  // holder may be borrowed only after ordinary free-helper selection fails.
+  // The source-aged report must cover the assigned ground, not merely a
+  // squad elsewhere. Existing contact clearance is applied to its hold area.
+  function releaseCandidate(rt, force, P, j, cs) {
+    var h = P.holdAt && P.holdAt[j],
+      r = (rt.reports[force] || {})[rt.ext[j]];
+    if (
+      !rt.flags.holderRelease ||
+      !P.consolidate ||
+      !h ||
+      P.holderReleased?.[j] != null ||
+      Object.values(P.g2 || {}).some(m => m.holderRelease && rt.t < m.until) ||
+      !Number.isFinite(h.x) ||
+      !Number.isFinite(h.z) ||
+      !reactionFix(rt, r) ||
+      r.src <= P.consolidatedAt ||
+      r.posture !== 'defend' ||
+      r.order != null ||
+      contactState(rt, r, true) !== false ||
+      dist(r.x, r.z, h.x, h.z) > HOLD_R ||
+      !cs.every(c => dist(h.x, h.z, c.x, c.z) >= HOLD_R + AREA_CLEAR)
+    )
+      return null;
+    return {
+      at: rt.t,
+      consolidation: P.consolidate,
+      consolidatedAt: P.consolidatedAt,
+      source: r.src,
+      ground: { x: h.x, z: h.z, r: HOLD_R },
+      objectives: objectiveList(rt)
+        .filter(o => dist(o.x, o.z, h.x, h.z) <= o.r)
+        .map(o => ({ id: o.id, believedOwner: ownerOf(rt, force, o.id) }))
+    };
+  }
+  function reactionRow(rt, force, P, j, target, area, deadline, cs, kind, borrow) {
     var inbox = rt.reports[force] || {},
       r = inbox[rt.ext[j]],
       d = inbox[rt.ext[target]],
+      released = borrow ? releaseCandidate(rt, force, P, j, cs) : null,
       fit =
         j !== target &&
         j !== P.reserve &&
         P.garrison[j] == null &&
         // A consolidation hold is active duty too: do not pull its squad away as a helper.
-        (!P.holdAt || P.holdAt[j] == null) &&
+        (borrow ? !!released : !P.holdAt || P.holdAt[j] == null) &&
         !P.effort.includes(j) &&
         !onMission(rt, P, j),
       fix = fit && reactionFix(rt, r) && reactionFix(rt, d) && contactState(rt, r, true) === false,
@@ -1379,6 +1415,7 @@
       c = confidence(fix, geometry, timing);
     return {
       j,
+      ...(released ? { holderRelease: released } : {}),
       squad: rt.ext[j],
       course: kind,
       target: rt.ext[target],
@@ -1402,10 +1439,10 @@
               : 'conditional local assent'
     };
   }
-  function reactionHelpers(rt, force, P, target, area, deadline, cs, kind) {
+  function reactionHelpers(rt, force, P, target, area, deadline, cs, kind, borrow) {
     var rows = livingChildren(rt, force)
       .filter(j => j !== target)
-      .map(j => reactionRow(rt, force, P, j, target, area, deadline, cs, kind));
+      .map(j => reactionRow(rt, force, P, j, target, area, deadline, cs, kind, borrow));
     var best = rows
       .filter(r => r.legal)
       .sort((a, b) => b.confidence - a.confidence || a.eta - b.eta || a.j - b.j)[0];
@@ -1436,6 +1473,14 @@
       }
     };
     P.g2log[row.j] = rt.t;
+    if (row.holderRelease) {
+      // Preserve the old anchor as evidence. The existing protected mission
+      // takes precedence over holdGround, including across plan cycles;
+      // ordinary expiry holds the ground now reported rather than bouncing back.
+      P.g2[row.j].holderRelease = row.holderRelease;
+      (P.holderReleased || (P.holderReleased = Object.create(null)))[row.j] = rt.t;
+      rt.trace(force, 'reaction', 'holder release ' + row.squad + ' for ' + rt.ext[target]);
+    }
     rt.trace(
       force,
       'reaction',
@@ -1508,6 +1553,23 @@
           z: r.z,
           why: 'no timely help or lawful withdrawal; protective observe'
         };
+      }
+    }
+    if (rt.flags.holderRelease && !chosen) {
+      var borrowed = reactionHelpers(rt, force, P, j, direct, until, alerts, kind, true);
+      entries.push(...borrowed.rows);
+      if (borrowed.best) {
+        chosen = borrowed.best;
+        c = {
+          course: 'defendObserve',
+          x: direct.x,
+          z: direct.z,
+          why: 'conditional defensive help from clear consolidation holder'
+        };
+      } else if (c.course === 'pullBackObserve') {
+        var rearBorrowed = reactionHelpers(rt, force, P, j, c, until, alerts, kind, true);
+        entries.push(...rearBorrowed.rows);
+        chosen = rearBorrowed.best;
       }
     }
     // The protected squad cannot be a helper for a second simultaneous duty.
@@ -1633,16 +1695,11 @@
     if (m.rearTried || !reportedArrival(rt, force, j, m)) return;
     var r = (rt.reports[force] || {})[rt.ext[j]];
     if (contactState(rt, r, true) !== false) return;
-    var best = reactionHelpers(
-      rt,
-      force,
-      P,
-      j,
-      { x: m.x, z: m.z },
-      m.until,
-      routeContacts(rt, force).concat(knownContacts(rt, force)),
-      'reinforceObserve'
-    ).best;
+    var area = { x: m.x, z: m.z },
+      warnings = routeContacts(rt, force).concat(knownContacts(rt, force));
+    var best = reactionHelpers(rt, force, P, j, area, m.until, warnings, 'reinforceObserve').best;
+    if (!best && rt.flags.holderRelease)
+      best = reactionHelpers(rt, force, P, j, area, m.until, warnings, 'reinforceObserve', true).best;
     if (!best) return;
     m.rearTried = true;
     m.reaction = { kind: 'rendezvous', at: rt.t, partner: best.squad, eta: best.eta };
@@ -2642,6 +2699,7 @@
     P.eyesGiven = old && old.eyesGiven ? old.eyesGiven : undefined; // G2: objective -> the consolidation its eyes mission was in
     var going = old && old.consolidate && old.consolidate === P.consolidate;
     P.holdAt = going && old.holdAt ? old.holdAt : Object.create(null);
+    if (rt.flags.holderRelease && going && old.holderReleased) P.holderReleased = old.holderReleased;
     if (P.consolidate && !going && old)
       for (var k = 0; k < old.effort.length; k++)
         if (rt.i.alive[old.effort[k]]) P.holdAt[old.effort[k]] = groupPos(rt, old.effort[k]);

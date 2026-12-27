@@ -233,7 +233,10 @@
         rt.flags.singleAssault = true;
         if (opts.reactionConfidence === true) {
           rt.flags.reactionConfidence = true;
-          if (opts.jointRendezvous === true) rt.flags.jointRendezvous = true;
+          if (opts.jointRendezvous === true) {
+            rt.flags.jointRendezvous = true;
+            if (opts.holderRelease === true) rt.flags.holderRelease = true;
+          }
         }
       }
       /* downedClear:false: the throw check passes over a friend lying wounded
