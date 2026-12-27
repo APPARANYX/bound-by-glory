@@ -10,3 +10,14 @@ Only a successful arrival creates a ground squad through the existing arrival pa
 ## A4 fighter
 
 `kind: 'strafe'` requires `airSupport` and `airStrafe`. It spends the same single scenario slot as bombing or a drop. The world schedules three game bursts of five rounds from each fighter, with no target search. Each resolved event uses the common direct-fire resolver for line of sight, body intersection and consequences. The height-aware terrain test accounts for tank hulls without invoking the horizontal player-only tank check. A passing aircraft supplies no ground contact. Only the viewer's normal shot/impact pipeline emits tracers and impacts. No passenger, ground shooter, bomb or strike-specific damage writer is created.
+
+## A5 offline caller and proposed adapter
+
+Only the Node check imports `braid/tactics/force/air-general.cjs`. Its inputs are an issued objective, a scoped list of own squad IDs and delivered reports, the side's belief, a dated availability publication and the HQ ledger. `consider` records one air request or follows its receipt. `matchesReport` checks the request against an independently supplied view before dispatch. World charging still happens through the existing adapter. A terminal acknowledgement contains no hit truth. Observation requires a later report.
+
+The provisional game policy uses a fighter for one local track, bombing for multiple distinct tracks when available, or a paid transport for a depleted defending squad with no reported local contact. The offensive options require current friendly reports with a 65-unit exclusion. No reserve assignment changes. These are design choices for review, not calibrated parameters.
+
+### Live dependencies
+- Agree ownership with #1238 before changing the existing force table, scoped adapter or artillery decision. T006 and T008 remain open until Kit signs off.
+- Publish a current, side-only world availability view, bind request and result to the active HQ, recheck provenance and run both artillery and air through one decision. Require the reciprocal `holdsSupport` check for pending support. Test normal respawn competition.
+- Keep `airGeneral` absent by default. The prototype does not install a command, query switch, callback or alternate battle path. Natural decision and performance evidence must come from the eventual integrated head.
