@@ -2686,6 +2686,8 @@
         if (course) course.departure = P.departure;
       }
     }
+    // Keep the original roster in the brief, without reusing its authority.
+    if (rt.flags.openingCommitment && old?.opening) P.opening = old.opening;
     if (picture) P.reportedPower = picture;
     if (course) P.courseChoice = course;
     /* The reserve's named trigger. Attacking: the main effort on its first
@@ -2911,6 +2913,38 @@
     if (r && r.strength < 0.3) return false;
     return !(r && r.culminated && r.culminated.obj === P.focus && rt.t - r.culminated.t < 150);
   }
+  // Size only the original assignment. Before any sitreps exist we can
+  // budget squad slots, never men. In the worst case all lifts take members
+  // of the main effort. A protected withdrawal still counts against it.
+  // Actual concentration continues to come from powerPicture on every review.
+  function openingRoster(rt, P, free, usual) {
+    const line = free.length;
+    const lifts = Math.min(line, rt.reports.issuedLifts || 0);
+    let wanted = usual;
+    const cases = [];
+    for (let riding = 0; riding <= lifts; riding++) {
+      const foot = line - riding;
+      for (let protectedCount = 0; protectedCount <= Math.min(1, foot); protectedCount++) {
+        const needed = riding + protectedCount + Math.ceil(EFFORT_SHARE * foot);
+        cases.push({ riding, protectedCount, needed, feasible: foot > 0 && needed <= line });
+        wanted = Math.max(wanted, needed);
+      }
+    }
+    const count = Math.min(wanted, line);
+    P.opening = {
+      at: rt.t,
+      axis: P.focus,
+      reserve: rt.ext[P.reserve],
+      line,
+      usual,
+      lifts,
+      cases,
+      members: free.slice(0, count).map(j => rt.ext[j])
+    };
+    const initial = P.courseChoice.candidates.find(c => c.course === 'initial' && c.plan === P.id);
+    if (initial) initial.members = P.opening.members.slice();
+    return count;
+  }
   function fillEffort(rt, force, P, preview, selection) {
     var keep = [];
     for (var k = 0; k < P.effort.length; k++)
@@ -3029,6 +3063,20 @@
       }
       return;
     }
+    if (
+      rt.flags.openingCommitment &&
+      !preview &&
+      !P.opening &&
+      P.reserve >= 0 &&
+      !P.reserveOut &&
+      P.courseChoice?.selected === 'initial' &&
+      P.steps.length &&
+      P.step === 0 &&
+      P.committedAt === rt.t &&
+      !P.effort.length &&
+      free.length
+    )
+      want = openingRoster(rt, P, free, want);
     var w = 0;
     for (; P.effort.length < want && w < free.length; w++) P.effort.push(free[w]);
     if (axis && P.steps.length)
@@ -3531,7 +3579,20 @@
           until,
           lookX: objective.x,
           lookZ: objective.z,
-          probe: { id, axis, epoch, at }
+          probe: {
+            id,
+            axis,
+            epoch,
+            at,
+            ...(rt.flags.openingCommitment
+              ? {
+                  squad: leg.squad,
+                  fromX: leg.fromX,
+                  fromZ: leg.fromZ,
+                  observedAt: leg.observedAt
+                }
+              : {})
+          }
         });
         continue;
       }
@@ -3849,6 +3910,7 @@
       rev: P.rev
     };
     if (rt.flags.boundedProbe && P.probes) out.probes = JSON.parse(JSON.stringify(P.probes));
+    if (rt.flags.openingCommitment && P.opening) out.opening = JSON.parse(JSON.stringify(P.opening));
     if (P.reportedPower) out.reportedPower = P.reportedPower;
     if (P.courseChoice) out.courseChoice = P.courseChoice;
     // axisLedger: each axis as the ledger has it (the objectives assaulted), and the one consolidated.

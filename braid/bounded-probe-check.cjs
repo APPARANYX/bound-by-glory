@@ -29,6 +29,7 @@ const Core = require('./tactics/core/tactics.js');
 const Squad = require('./tactics/squad/tactics.js');
 const enabled = { ...opts, selectiveCommitment: true, assemblyIntel: true, boundedProbe: true };
 function stage({
+  openingCommitment = false,
   on = true,
   hidden = false,
   young = false,
@@ -44,7 +45,7 @@ function stage({
   omit = false,
   mixed = false
 } = {}) {
-  const { rt } = createBattle({ ...enabled, boundedProbe: on }),
+  const { rt } = createBattle({ ...enabled, boundedProbe: on, openingCommitment }),
     h = rt.idOf('us-hq'),
     p = rt.plans[h],
     kids = rt.children[h];
@@ -231,6 +232,21 @@ const runForce = (r, t) => {
   r.rt.t = t;
   Tactics.tables[KIND.FORCE][0].run({ rt: r.rt, i: r.h, t });
 };
+// Exercise the force sender and receiver together. Each order must refer
+// to this recipient's original coordinates even for different starting areas.
+const addressed = stage({ openingCommitment: true, mixed: true });
+assert.equal(addressed.orders.length, 3);
+addressed.rt.t = 81;
+for (const { to, data } of addressed.orders) {
+  const squad = addressed.rt.idOf(to),
+    source = addressed.rt.reports[addressed.h][to];
+  assert.deepEqual(
+    [data.probe.squad, data.probe.fromX, data.probe.fromZ, data.probe.observedAt],
+    [to, source.x, source.z, source.src]
+  );
+  addressed.rt.deliver({ kind: 'directive', from: addressed.h, to: squad, data });
+  assert.equal(addressed.rt.probeStatus[squad].status, 'received');
+}
 const withdrawal = stage();
 const msg = withdrawal.orders[0].data,
   recipient = withdrawal.rt.idOf(withdrawal.orders[0].to);
@@ -353,25 +369,47 @@ function boundaryProbe(deliveredAt, sentAt) {
     });
   }
   assert.ok(rec.members.every(m => m.reply?.status === 'arrived'));
-  runForce(r, 140);
+  runForce(r, Math.max(140, deliveredAt));
   return rec;
 }
 assert.equal(boundaryProbe(139, 138.9).reason, 'observed');
+assert.equal(boundaryProbe(140, 139.9).reason, 'expired');
 assert.equal(boundaryProbe(141, 140.5).reason, 'expired');
-function walk(mode = 'clear') {
-  const b = createBattle(enabled),
+function walk(mode, openingCommitment) {
+  const b = createBattle({ ...enabled, openingCommitment }),
     rt = b.rt,
     h = rt.idOf('us-hq'),
     j = rt.idOf('us-s2'),
     movers = rt.children[j];
   const send = rt.send;
-  let chosen, order, task;
+  let order, task;
+  assert.equal(!!rt.flags.openingCommitment, openingCommitment);
+  // Place a fallback cue at the next squad decision. Leave timing, radio,
+  // individual decisions and movement to the ordinary world simulation.
+  if (mode === 'isolation' || mode === 'retreat') {
+    const think = rt.think;
+    rt.think = function (i) {
+      const status = rt.probeStatus?.[j]?.status;
+      if (i === j && mode === 'isolation' && status === 'received') rt.i.isolated[movers[0]] = 1;
+      if (i === j && mode === 'retreat' && status === 'departed') {
+        rt.i.sawWithdraw[movers[0]] = 1;
+        rt.f.withdrawSeenAt[movers[0]] = rt.t;
+      }
+      return think.apply(this, arguments);
+    };
+  }
   // Hold the original attack directive out of this controlled squad exercise.
   // The world handles movement, local checks, radio delay and all soldier decisions.
   rt.send = function (from, to, kind, data, channel) {
     if (from === h && to === j && kind === 'directive' && !data.probe) return;
-    if (from === j && kind === 'sitrep') {
-      if (!chosen && data.probeLegs?.length) chosen = data.probeLegs.find(p => p.axis === 'B');
+    if (
+      from === j &&
+      kind === 'directive' &&
+      to === movers[0] &&
+      (rt.i.sawWithdraw[to] || rt.i.isolated[to]) &&
+      openingCommitment
+    ) {
+      assert.ok(!data.probeId && !data.probeWatch, 'a fallback member must retain control');
     }
     if (from === j && kind === 'directive' && data.probeId) task = { from, to, kind, data };
     return send.apply(this, arguments);
@@ -382,7 +420,11 @@ function walk(mode = 'clear') {
     first;
   while (b.time < 55) {
     b.step();
-    if (!order && chosen && rt.reports[h]?.['us-s2']?.probeLegs?.some(p => p.axis === 'B')) {
+    const report = rt.reports[h]?.[rt.ext[j]];
+    const chosen = report?.probeLegs?.find(p => p.axis === 'B');
+    if (!order && chosen) {
+      assert.equal(chosen.observedAt, report.src);
+      assert.ok(report.src < report.t && report.t <= rt.t);
       const local = Core.context(rt, j),
         first = movers[0],
         seen = rt.memberCheck[first];
@@ -394,11 +436,24 @@ function walk(mode = 'clear') {
       rt.i.underFire[first] = 1;
       assert.ok(!checked());
       rt.i.underFire[first] = 0;
+      if (openingCommitment) {
+        for (const key of ['sawWithdraw', 'isolated']) {
+          rt.i[key][first] = 1;
+          assert.ok(!checked(), key);
+          rt.i[key][first] = 0;
+        }
+        const previous = rt.tasks[first];
+        rt.tasks[first] = { roleCode: Core.TASK.withdraw };
+        assert.ok(!checked());
+        rt.tasks[first] = previous;
+        assert.ok(checked());
+      }
       const at = rt.t,
         until = at + 60,
         id = 'us-hq/' + rt.epoch + '/' + at;
-      const probe = { id, epoch: rt.epoch, axis: 'B', at };
-      log = { ...probe, until, members: [{ squad: 'us-s2', ...chosen }] };
+      const source = { squad: rt.ext[j], fromX: report.x, fromZ: report.z, observedAt: report.src };
+      const probe = { id, epoch: rt.epoch, axis: 'B', at, ...(openingCommitment ? source : {}) };
+      log = { ...probe, until, members: [{ ...source, ...chosen }] };
       rt.plans[h].probes = [log];
       order = {
         objectiveId: null,
@@ -437,44 +492,55 @@ function walk(mode = 'clear') {
   }
   return { order, first, task, log, max, rt, h, j };
 }
-const clear = walk(),
-  out = clear.log.members[0].reply;
-assert.equal(out.status, 'arrived');
-assert.ok(
-  out.at < out.receivedAt &&
-    out.receivedAt <= out.acceptedAt &&
-    out.acceptedAt < out.departedAt &&
-    out.departedAt < out.observedAt &&
-    out.observedAt <= out.sentAt &&
-    out.sentAt < out.deliveredAt
-);
-assert.ok(clear.max > 1);
-assert.ok(!clear.rt.reports.ground?.[clear.h]?.some(r => r.source.startsWith('us-s2')));
-assert.ok(
-  clear.rt.children[clear.j].every(j => Math.hypot(clear.rt.f.x[j] - out.x, clear.rt.f.z[j] - out.z) < 6)
-);
-const halted = walk('obstruction'),
-  stopped = halted.log.members[0].reply;
-assert.equal(stopped.status, 'halted');
-assert.ok(stopped.departedAt < stopped.observedAt);
-const refused = walk('refuse').log.members[0].reply;
-assert.equal(refused.status, 'refused');
-assert.equal(refused.departedAt, undefined);
-const t = clear.rt,
-  watermark = t.lastDirective[clear.task.to];
-t.t = clear.log.until + 1;
-t.deliver(clear.task);
-assert.equal(t.lastDirective[clear.task.to], watermark);
-t.reset(4);
-assert.ok(!t.probeStatus && !t.plans.length && !t.reports.ground);
-console.log(
-  'Bounded probe controls passed',
-  JSON.stringify({
-    receipt: out.receivedAt,
-    departed: out.departedAt,
-    arrived: out.observedAt,
-    reported: out.deliveredAt,
-    interrupted: stopped.status,
-    unsafe: refused.status
-  })
-);
+for (const openingCommitment of [false, true]) {
+  const clear = walk('clear', openingCommitment),
+    out = clear.log.members[0].reply;
+  assert.equal(out.status, 'arrived');
+  assert.ok(
+    out.at < out.receivedAt &&
+      out.receivedAt <= out.acceptedAt &&
+      out.acceptedAt < out.departedAt &&
+      out.departedAt < out.observedAt &&
+      out.observedAt <= out.sentAt &&
+      out.sentAt < out.deliveredAt
+  );
+  assert.ok(clear.max > 1);
+  assert.ok(!clear.rt.reports.ground?.[clear.h]?.some(r => r.source.startsWith('us-s2')));
+  assert.ok(
+    clear.rt.children[clear.j].every(j => Math.hypot(clear.rt.f.x[j] - out.x, clear.rt.f.z[j] - out.z) < 6)
+  );
+  const halted = walk('obstruction', openingCommitment),
+    stopped = halted.log.members[0].reply;
+  assert.equal(stopped.status, 'halted');
+  assert.ok(stopped.departedAt < stopped.observedAt);
+  const refused = walk('refuse', openingCommitment).log.members[0].reply;
+  assert.equal(refused.status, 'refused');
+  assert.equal(refused.departedAt, undefined);
+  if (openingCommitment) {
+    const isolated = walk('isolation', true).log.members[0].reply;
+    assert.equal(isolated.status, 'refused');
+    assert.equal(isolated.departedAt, undefined);
+    const retreat = walk('retreat', true).log.members[0].reply;
+    assert.equal(retreat.status, 'halted');
+    assert.ok(retreat.departedAt < retreat.observedAt);
+  }
+  const t = clear.rt,
+    watermark = t.lastDirective[clear.task.to];
+  t.t = clear.log.until + 1;
+  t.deliver(clear.task);
+  assert.equal(t.lastDirective[clear.task.to], watermark);
+  t.reset(4);
+  assert.ok(!t.probeStatus && !t.plans.length && !t.reports.ground);
+  console.log(
+    'Bounded probe controls passed',
+    JSON.stringify({
+      openingCommitment,
+      receipt: out.receivedAt,
+      departed: out.departedAt,
+      arrived: out.observedAt,
+      reported: out.deliveredAt,
+      interrupted: stopped.status,
+      unsafe: refused.status
+    })
+  );
+}

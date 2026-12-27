@@ -1058,6 +1058,33 @@
     }
   };
 
+  // Check the original reported leg against issued geography. A repeat
+  // carries the same decision time. It cannot refresh the observation.
+  function addressedProbe(rt, from, to, d) {
+    const p = d.probe,
+      axis = rt.objectives.get(p.axis);
+    if (
+      !axis ||
+      p.squad !== rt.ext[to] ||
+      !Number.isFinite(p.at) ||
+      p.id !== rt.ext[from] + '/' + rt.epoch + '/' + p.at ||
+      !Number.isFinite(p.observedAt) ||
+      p.observedAt < 0 ||
+      p.observedAt > p.at ||
+      p.at - p.observedAt > 15 ||
+      !Number.isFinite(p.fromX) ||
+      !Number.isFinite(p.fromZ)
+    )
+      return false;
+    const dx = axis.x - p.fromX,
+      dz = axis.z - p.fromZ,
+      range = Math.hypot(dx, dz);
+    return (
+      range > 35 + axis.r + d.r &&
+      dist(d.x, d.z, p.fromX + (35 * dx) / range, p.fromZ + (35 * dz) / range) <= 1e-6
+    );
+  }
+
   Runtime.prototype.liveProbeTask = function (squad, task) {
     const local = this.probeStatus?.[squad];
     return (
@@ -1099,6 +1126,7 @@
     times.push(ack.observedAt, d.sentAt);
     if (
       times.some((v, i) => !Number.isFinite(v) || (i > 0 && v < times[i - 1])) ||
+      (this.flags.openingCommitment && ack.departedAt != null && ack.departedAt <= ack.acceptedAt) ||
       ack.receivedAt >= record.until ||
       ack.acceptedAt >= record.until ||
       ack.departedAt >= record.until ||
@@ -1157,7 +1185,11 @@
       }
       if (
         this.flags.boundedProbe &&
-        ((d.probeWatch && (this.orders[m.from]?.probe?.id !== d.probeWatch || !(d.probeUntil > this.t))) ||
+        ((this.flags.openingCommitment &&
+          (d.probeId || d.probeWatch) &&
+          this.tasks[to]?.roleCode === (this.tactics?.TASK?.withdraw ?? 4)) ||
+          (this.flags.openingCommitment && d.mission === 'boundedProbe' && !d.probe) ||
+          (d.probeWatch && (this.orders[m.from]?.probe?.id !== d.probeWatch || !(d.probeUntil > this.t))) ||
           (d.probeId && (I.kind[to] !== KIND.SOLDIER || !this.liveProbeTask(m.from, d))) ||
           (d.probe &&
             (I.kind[to] !== KIND.SQUAD ||
@@ -1175,7 +1207,8 @@
               !this.objectives.has(d.probe.axis) ||
               !Number.isFinite(d.x) ||
               !Number.isFinite(d.z) ||
-              d.r !== 5)))
+              d.r !== 5 ||
+              (this.flags.openingCommitment && !addressedProbe(this, m.from, to, d)))))
       ) {
         this.stats.staleDirectives = (this.stats.staleDirectives || 0) + 1;
         return;
@@ -1263,12 +1296,15 @@
         this.tasks[to] = d;
         I.taskRole[to] = d.roleCode == null ? 0 : d.roleCode;
         I.taskPosture[to] = d.posture === 'defend' ? 1 : 0;
-        f.lastOrderAt[to] = this.t;
+        // Observation is voluntary. Keep the isolation and withdrawal cues
+        // and do not suppress the next half-second of withdrawal sightings.
+        const observing = this.flags.openingCommitment && (d.probeId || d.probeWatch);
+        if (!observing) f.lastOrderAt[to] = this.t;
         if (d.rallyX != null) {
           f.safeX[to] = d.rallyX;
           f.safeZ[to] = d.rallyZ;
         }
-        if (d.posture !== 'withdraw') {
+        if (!observing && d.posture !== 'withdraw') {
           I.isolated[to] = 0;
           I.sawWithdraw[to] = 0;
         }
@@ -1351,7 +1387,8 @@
       if (fresh) this.schedule(to, this.t + this.reaction(to));
     } else if (m.kind === 'sitrep') {
       if (!this.reports[to]) this.reports[to] = Object.create(null);
-      this.reports[to][this.ext[m.from]] = {
+      const prior = this.flags.openingCommitment && this.reports[to][this.ext[m.from]];
+      const kept = {
         t: this.t,
         x: d.x,
         z: d.z,
@@ -1369,7 +1406,15 @@
       };
       /* axisLedger (G1): the posture of that assignment, the share of its men on a truck, and the size its
          strength is a share of (#905 8075051630), when it says them. */
-      var kept = this.reports[to][this.ext[m.from]];
+      // Jitter can reorder status reports. Keep the entire freshest fix,
+      // while still delivering delayed terrain facts and probe replies.
+      if (
+        !prior ||
+        !Number.isFinite(prior.src) ||
+        !(0 <= prior.src && prior.src <= prior.t && prior.t <= this.t) ||
+        (Number.isFinite(d.sentAt) && prior.src <= d.sentAt && d.sentAt <= this.t)
+      )
+        this.reports[to][this.ext[m.from]] = kept;
       if (d.posture !== undefined) kept.posture = d.posture;
       if (d.transit !== undefined) kept.transit = d.transit;
       if (d.size !== undefined) kept.size = d.size;

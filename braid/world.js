@@ -243,7 +243,14 @@
                   rt.flags.selectiveCommitment = true;
                   if (opts.assemblyIntel === true) {
                     rt.flags.assemblyIntel = true;
-                    if (opts.boundedProbe === true) rt.flags.boundedProbe = true;
+                    if (opts.boundedProbe === true) {
+                      rt.flags.boundedProbe = true;
+                      if (opts.openingCommitment === true) {
+                        rt.flags.openingCommitment = true;
+                        // Issued capacity per side. The actual fleet and its riders remain local.
+                        rt.cfg.issuedLifts = Trucks ? Trucks.count(opts.trucks) : 0;
+                      }
+                    }
                   }
                 }
               }

@@ -46,6 +46,15 @@
     return true;
   }
 
+  // Match the soldier's hard fallback eligibility. Never publish a new
+  // watch or move for a man whose own retreat already has priority.
+  function probeFallback(rt, j) {
+    return (
+      rt.flags.openingCommitment &&
+      (rt.i.isolated[j] || rt.i.sawWithdraw[j] || rt.tasks[j]?.roleCode === TASK.withdraw)
+    );
+  }
+
   function probeSeconds(c, kids, point) {
     const { rt, t } = c,
       f = rt.f;
@@ -77,6 +86,7 @@
         seen > t ||
         t - seen > 1 ||
         rt.i.parent[j] !== c.i ||
+        probeFallback(rt, j) ||
         rt.i.underFire[j] ||
         f.grenBlowAt[j] > t ||
         (f.lastShotAt[j] > 0 && t - f.lastShotAt[j] <= 3) ||
@@ -171,7 +181,10 @@
         probeWatch: o.probe?.id,
         probeUntil: o.expiresAt
       });
-    const hold = () => kids.forEach(c.contact || c.danger || c.underFire ? holdHere : watch);
+    const hold = () => {
+      const stay = c.contact || c.danger || c.underFire ? holdHere : watch;
+      for (const j of kids) if (!probeFallback(rt, j)) stay(j);
+    };
     if (!probeLive(s) || !sameProbe(s, o) || s.epoch !== rt.epoch) return hold();
     if (s.status === 'received' && dist(c.x, c.z, o.x, o.z) > 35 + o.r) {
       probeStop(s, c.t);
