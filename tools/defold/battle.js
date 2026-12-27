@@ -314,10 +314,16 @@ function startBattle(options) {
   const poseScratch = new Map(),
     lyingScratch = new Map();
   function renderPose(body, alpha) {
-    if (!cleanPacket) return BraidPresentation.pose(body, alpha);
-    let out = poseScratch.get(body);
-    if (!out) poseScratch.set(body, (out = {}));
-    return BraidPresentation.pose(body, alpha, out, alpha === 0);
+    let out;
+    if (cleanPacket) {
+      out = poseScratch.get(body);
+      if (!out) poseScratch.set(body, (out = {}));
+    }
+    const ps = BraidPresentation.soldier(b, body, alpha, out, alpha === 0);
+    // ctl.step stamps the roll before b.step, while the world stamps stance changes
+    // inside it. Align only the rendered roll with the first interval of hip travel.
+    if (ps.poseTick != null && ps.rollAt != null) ps.rollAt += b.dt;
+    return ps;
   }
   function copyScratch(source, key, clean) {
     let out = lyingScratch.get(key);
@@ -360,6 +366,8 @@ function startBattle(options) {
         moving: false,
         reload: 0,
         flash: 0,
+        poseFiredAt: 0,
+        poseTick: null,
         treatingAt: null,
         rollAt: null,
         climb: null
@@ -486,7 +494,8 @@ function startBattle(options) {
   /* One render moment: the draw list (m) and, while he is played, the camera on him (c: x, z, his drawn
      facing, which points up the screen, and his heading, where his focus cone points). */
   function view(alpha, known, withFog, keepFog, mid) {
-    const out = [],
+    const poseTime = BraidPresentation.actionTime(b, alpha),
+      out = [],
       warps = [];
     if (mem) {
       // Battle time as drawn, between ticks: the spotting flutter runs on it (lab.js drawFrame).
@@ -506,12 +515,12 @@ function startBattle(options) {
       if (known && !known.has(u)) continue;
       if (u.aboard && u.alive) continue; // on a truck's bench: trucks.lua draws him there
       const n = indexOf.get(u);
-      if (!u.alive) draw([n, 0, u.x, u.z], BraidAtlas.corpse(u, b.time), true, out);
+      if (!u.alive) draw([n, 0, u.x, u.z], BraidAtlas.corpse(u, poseTime), true, out);
       else {
         const ps = renderPose(u, alpha);
         fxArt.holeLook(u, ps); // lab.js holeLook: low in a foxhole or crater, climbing in or out
         const lying = u.downed || u.dragging,
-          fr = lying ? lyingFrame(ps, u, alpha) : BraidAtlas.frame(ps, b.time);
+          fr = lying ? lyingFrame(ps, u, alpha) : BraidAtlas.frame(ps, poseTime);
         if (fr && !(ps.flash > 0)) fr.muzzle = null;
         // fogMemory: an enemy he is still making out: the warp, and the man firming up in it (his shadow
         // casts as much as shows).
