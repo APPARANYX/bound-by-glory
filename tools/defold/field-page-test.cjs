@@ -221,7 +221,7 @@ saved.set(
   key,
   JSON.stringify({
     portrait: 4,
-    appearance: { jaw: 0, chin: 100, head: 8, skin: -1, iris: '4', lips: 12.5, extra: 'unknown' }
+    appearance: { jaw: 0, chin: 100, head: 8, skin: 7, iris: '4', lips: 12.5, extra: 'unknown' }
   })
 );
 const custom = client();
@@ -235,10 +235,20 @@ assert.equal(record.portrait, 1);
 assert.equal(record.appearance.jaw, 0);
 assert.equal(record.appearance.chin, 100);
 assert.equal(record.appearance.head, 0);
-assert.equal(record.appearance.skin, 2);
+assert.equal(record.appearance.skinDelta, 0, 'old palette indices must restore the natural complexion');
+assert.ok(!('skin' in record.appearance));
 assert.equal(record.appearance.iris, 0);
 assert.equal(record.appearance.lips, 50);
 assert.ok(!('extra' in record.appearance));
+for (const skinDelta of [-13, 17]) {
+  saved.set(key, JSON.stringify({ portrait: 4, appearance: { head: 3, skinDelta } }));
+  const restored = client();
+  restored.click('profile');
+  restored.click('save', prefs);
+  const { appearance } = JSON.parse(saved.get(key));
+  assert.equal(appearance.head, 3);
+  assert.equal(appearance.skinDelta, skinDelta);
+}
 
 async function checkFaces() {
   const sheet = fs.readFileSync(__dirname + '/field-faces.webp');
@@ -252,6 +262,8 @@ async function checkFaces() {
   const { cleanFace, faceRenderer } = vm.runInThisContext(
     '(function(){\n' + source + '\nreturn {cleanFace,faceRenderer};})()'
   );
+  for (const skinDelta of [-21, 21, 0.5, '7', null]) assert.equal(cleanFace({ skinDelta }).skinDelta, 0);
+  for (const skinDelta of [-20, -1, 0, 1, 20]) assert.equal(cleanFace({ skinDelta }).skinDelta, skinDelta);
   const render = faceRenderer(image, () => createCanvas(512, 512));
   const canvas = createCanvas(320, 320);
   function sample(overrides) {
@@ -261,7 +273,7 @@ async function checkFaces() {
   const first = sample({});
   const changes = {
     head: 1,
-    skin: 7,
+    skinDelta: -12,
     shape: 3,
     hair: 5,
     tint: 3,
@@ -283,11 +295,34 @@ async function checkFaces() {
     assert.ok(!first.equals(sample({ [field]: value })), field + ' should alter the print');
   }
   const beard = sample({ ...changes, beard: 4 });
-  for (let i = 0; i < 6; i++) sample({ head: i, hair: 5 - i, skin: i, tint: i, shape: i, beard: i % 5 });
+  // Compare unscaled source pixels with the same haircut and no geometric edits.
+  const proof = createCanvas(512, 512);
+  const ctx = proof.getContext('2d');
+  const pixel = (x, y) => ctx.getImageData(x, y, 1, 1).data;
+  for (let head = 0; head < 6; head++) {
+    ctx.drawImage(image, (head % 3) * 512, head >= 3 ? 512 : 0, 512, 512, 0, 0, 512, 512);
+    const cheek = pixel(198, 257),
+      forehead = pixel(256, 134);
+    const backdrop = pixel(45, 42),
+      uniform = pixel(84, 500);
+    for (const skinDelta of [-20, 0, 20]) {
+      render(proof, cleanFace({ head, hair: head, skinDelta }));
+      assert.deepEqual(pixel(45, 42), backdrop, 'backdrop');
+      assert.deepEqual(pixel(84, 500), uniform, 'uniform');
+      if (!skinDelta) {
+        assert.deepEqual(pixel(198, 257), cheek, 'natural cheek on head ' + head);
+        assert.deepEqual(pixel(256, 134), forehead, 'natural forehead on head ' + head);
+      } else {
+        const change = pixel(198, 257).reduce((sum, v, i) => sum + v - cheek[i], 0);
+        assert.equal(Math.sign(change), Math.sign(skinDelta), 'relative cheek tone on head ' + head);
+      }
+    }
+    sample({ head, hair: 5 - head, skinDelta: head - 3, tint: head, shape: head, beard: head % 5 });
+  }
   assert.ok(first.equals(sample({})), 'restoring the default face must restore the same pixels');
   assert.ok(beard.equals(sample({ ...changes, beard: 4 })), 'hair detail must survive redrawing');
   console.log(
-    '2D portrait export, four classic IDs, bounded saves, 17 visible edits and repeatable prints passed'
+    '2D portrait export, four classic IDs, bounded saves, six relative skin tones, 17 edits and repeatable prints passed'
   );
 }
 checkFaces().catch(err => {

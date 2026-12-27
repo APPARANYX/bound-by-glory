@@ -774,7 +774,8 @@ root.addEventListener('change', e => {
 function navigate(step, adjust = false) {
   const active = document.activeElement;
   if (adjust && active?.type === 'range') {
-    active.value = String(Math.max(0, Math.min(100, +active.value + step * 5)));
+    const jump = active.id === 'fm-look-skinDelta' ? 1 : 5;
+    active.value = String(Math.max(+active.min, Math.min(+active.max, +active.value + step * jump)));
     changePortrait(active, true);
     return;
   }

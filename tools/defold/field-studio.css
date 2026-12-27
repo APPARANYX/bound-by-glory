@@ -141,3 +141,26 @@
   #field-menu .palette button {max-width:31px}
   #field-menu .atelier .actions {padding-top:5px}
 }
+#field-menu .skin-control {grid-column:1/-1}
+#field-menu .skin-control input[type=range] {
+  -webkit-appearance:none; appearance:none; border-radius:0; background:
+    linear-gradient(#241a11a6,#241a11a6) center/2px 16px no-repeat,
+    var(--skin-scale) center/100% 10px no-repeat;
+}
+#field-menu .skin-control input::-webkit-slider-thumb {
+  -webkit-appearance:none; appearance:none; width:18px; height:22px; border-radius:4px;
+  background:#f2cb7b; border:2px solid #211910; box-shadow:0 0 0 1px #f2d89e;
+}
+#field-menu .skin-control input::-moz-range-thumb {
+  width:14px; height:18px; border-radius:4px;
+  background:#f2cb7b; border:2px solid #211910; box-shadow:0 0 0 1px #f2d89e;
+}
+#field-menu .skin-scale {
+  display:grid; grid-template-columns:1fr auto 1fr; align-items:center; margin-top:-2px;
+  font:12px/1.2 'Courier New',monospace; color:#cecbb7;
+}
+#field-menu .skin-scale button {
+  padding:4px 14px; min-height:26px; font:600 12px/1.2 'Courier New',monospace;
+  background:#ebbd6d0a; border:1px solid #e7c7844d; color:#efcf91;
+}
+#field-menu .skin-scale span:last-child {text-align:right}

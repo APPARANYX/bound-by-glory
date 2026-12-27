@@ -8,15 +8,15 @@ const facePoints = [
   [210, 204, 315, 204, 263, 275, 263, 323, 260, [194, 143, 115]],
   [211, 203, 315, 202, 264, 274, 264, 320, 261, [180, 130, 102]]
 ];
-const skinTones = [
-  [234, 193, 163],
-  [221, 171, 144],
-  [203, 151, 122],
-  [190, 137, 103],
-  [169, 114, 84],
-  [143, 96, 74],
-  [116, 75, 55],
-  [91, 59, 46]
+const skinLimit = 20;
+// Match the exposed forehead on a borrowed haircut to the face underneath.
+const foreheadRGB = [
+  [213, 167, 140],
+  [149, 106, 82],
+  [197, 151, 124],
+  [203, 155, 128],
+  [203, 154, 126],
+  [180, 131, 105]
 ];
 const hairTones = [
   [31, 27, 26],
@@ -43,7 +43,6 @@ const hairStyles = ['Side part', 'Tight curls', 'Swept back', 'Waves', 'Crew cut
 const beardStyles = ['Clean shaven', 'Pencil moustache', 'Chevron moustache', 'Stubble', 'Short beard'];
 const faceOptions = {
   head: facePoints,
-  skin: skinTones,
   shape: faceShapes,
   hair: hairStyles,
   tint: hairTones,
@@ -58,17 +57,11 @@ function cleanFace(raw) {
   for (const k of [...Object.keys(faceOptions), ...proportions]) {
     const n = raw?.[k],
       max = faceOptions[k]?.length || 101;
-    out[k] =
-      Number.isInteger(n) && n >= 0 && n < max
-        ? n
-        : max === 101
-          ? 50
-          : k === 'skin'
-            ? 2
-            : k === 'tint'
-              ? 1
-              : 0;
+    out[k] = Number.isInteger(n) && n >= 0 && n < max ? n : max === 101 ? 50 : k === 'tint' ? 1 : 0;
   }
+  // An old skin index is an absolute palette choice, never a signed percentage.
+  const d = raw?.skinDelta;
+  out.skinDelta = Number.isInteger(d) && Math.abs(d) <= skinLimit ? d : 0;
   return out;
 }
 function faceRamp(x) {
@@ -91,22 +84,26 @@ function hairBoundary(dx, style) {
   const edge = hairEdge[style];
   return edge[i] + (edge[i + 1] - edge[i]) * (column - i) + Math.max(0, Math.abs(dx) - 100) * 5;
 }
-// Match each print to a common complexion without flattening the shadowed
-// side, highlights, fabric, sclerae, or the original grain.
+// Apply a percentage of each original channel to the midtones. Roll the
+// adjustment off near white so a lightened face keeps its highlights.
+function skinChannel(value, delta) {
+  return value + value * (delta / 100) * (1 - (value / 255) ** 4);
+}
 function portraitInk(g, atlas, face, style, s, top) {
   g.drawImage(atlas, (face % 3) * 512, face >= 3 ? 512 : 0, 512, 512, 0, 0, 512, 512);
   const h = top ? 225 : 512,
     img = g.getImageData(0, 0, 512, h),
     p = img.data;
   const [lx, ly, rx, ry, , , , , cx, ref] = facePoints[face],
-    shade = skinTones[s.skin],
     tone = hairTones[s.tint],
     iris = eyeTones[s.iris];
-  const skinLut = ref.map((mid, k) =>
+  const skinLut = foreheadRGB[face].map((mid, k) =>
     Float32Array.from({ length: 256 }, (_, v) => {
-      const gain = shade[k] / mid;
-      if (gain > 1 && v > mid) return shade[k] + ((255 - shade[k]) * (v - mid)) / (255 - mid);
-      return v * gain + (255 - 255 * gain) * Math.pow(Math.max(0, (v - mid) / (255 - mid)), 2.6);
+      if (top) {
+        const target = foreheadRGB[s.head][k];
+        v = v <= mid ? (v * target) / mid : target + ((255 - target) * (v - mid)) / (255 - mid);
+      }
+      return skinChannel(v, s.skinDelta);
     })
   );
   const hairLight = [44, 34, 35, 41, 68][style];
@@ -296,7 +293,7 @@ function faceRenderer(sheet, makeCanvas) {
     final = pad();
   let lastInk, lastPrint, pixels;
   return (canvas, s) => {
-    const key = [s.head, s.skin, s.hair, s.tint, s.beard, s.iris].join('/');
+    const key = [s.head, s.skinDelta, s.hair, s.tint, s.beard, s.iris].join('/');
     const signature = JSON.stringify(s);
     if (lastInk !== key) {
       pixels = facePrint(ink, sheet, s);

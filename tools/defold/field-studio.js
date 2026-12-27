@@ -1,7 +1,6 @@
 // The profile form stays mounted while a reversible draft is being edited.
 let studio;
 const portraitGroups = ['Face', 'Eyes', 'Nose & mouth', 'Hair'];
-const skinLabels = ['Porcelain', 'Fair', 'Warm beige', 'Golden', 'Tan', 'Chestnut', 'Umber', 'Deep'];
 const tintLabels = ['Black', 'Dark brown', 'Chestnut', 'Auburn', 'Sandy', 'Blond', 'Ash', 'Silver'];
 const eyeLabels = ['Dark brown', 'Brown', 'Hazel', 'Green', 'Blue', 'Grey'];
 function thumb(n) {
@@ -52,6 +51,35 @@ function palette(key, label, colors, names) {
     '</div></div>'
   );
 }
+function toneLabel(value) {
+  if (value === 0) return '0% · Base';
+  return Math.abs(value) + (value < 0 ? '% darker' : '% lighter');
+}
+function skinControl() {
+  const { head, skinDelta } = studio.face;
+  const colors = [-skinLimit, 0, skinLimit].map(
+    delta => 'rgb(' + facePoints[head][9].map(v => Math.round(skinChannel(v, delta))).join(',') + ')'
+  );
+  return (
+    '<div class="skin-control"><label class="slider"><span class="line"><b>Skin tone</b><output>' +
+    toneLabel(skinDelta) +
+    '</output></span>' +
+    '<input id="fm-look-skinDelta" aria-label="Skin tone" aria-valuetext="' +
+    toneLabel(skinDelta) +
+    '" type="range" min="-' +
+    skinLimit +
+    '" max="' +
+    skinLimit +
+    '" step="1" value="' +
+    skinDelta +
+    '" style="--skin-scale:linear-gradient(90deg,' +
+    colors.join(',') +
+    ')"></label>' +
+    '<div class="skin-scale"><span>Darker</span>' +
+    btn('base-tone', 'Base', '', 'aria-label="Restore base skin tone"') +
+    '<span>Lighter</span></div></div>'
+  );
+}
 function adjust(key, label) {
   const value = studio.face[key];
   return (
@@ -71,7 +99,7 @@ function faceControls() {
   switch (studio.tab) {
     case 0:
       return (
-        palette('skin', 'Skin tone', skinTones, skinLabels) +
+        skinControl() +
         faceChoice('shape', 'Face shape') +
         adjust('jaw', 'Jaw width') +
         adjust('chin', 'Chin length')
@@ -166,7 +194,11 @@ function changePortrait(el, commit) {
     if (s.drag !== k) keepUndo();
     s.drag = k;
     s.face[k] = value;
-    if (el.type === 'range') el.closest('label').querySelector('output').textContent = value;
+    if (el.type === 'range') {
+      const display = k === 'skinDelta' ? toneLabel(value) : value;
+      el.closest('label').querySelector('output').textContent = display;
+      if (k === 'skinDelta') el.setAttribute('aria-valuetext', display);
+    }
     refreshProof();
   }
   if (commit) s.drag = null;
@@ -187,10 +219,17 @@ function studioAction(action, i) {
     for (const key of Object.keys(faceOptions))
       s.face[key] = Math.floor(Math.random() * faceOptions[key].length);
     for (const key of proportions) s.face[key] = 15 + Math.floor(Math.random() * 71);
+    s.face.skinDelta = Math.floor(Math.random() * (skinLimit + 1)) - skinLimit / 2;
   } else if (action === 'reset') {
     keepUndo();
     s.face = cleanFace();
-  } else if (['base', 'iris', 'skin', 'tint'].includes(action)) {
+  } else if (action === 'base-tone') {
+    const slider = get('look-skinDelta');
+    slider.value = '0';
+    changePortrait(slider, true);
+    slider.focus({ preventScroll: true });
+    return;
+  } else if (['base', 'iris', 'tint'].includes(action)) {
     const k = action === 'base' ? 'head' : action;
     if (s.face[k] === i) return;
     keepUndo();
@@ -198,7 +237,7 @@ function studioAction(action, i) {
   } else return;
   const options = root.querySelector('.options');
   options.innerHTML = faceControls();
-  if (['skin', 'iris', 'tint'].includes(action))
+  if (['iris', 'tint'].includes(action))
     options.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
   if (action === 'undo' && !s.undo.length)
     root.querySelector('.sections [aria-pressed="true"]').focus({ preventScroll: true });
