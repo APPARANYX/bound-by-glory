@@ -400,9 +400,7 @@
       // combat RNG is reset separately by Runtime.prototype.reset.
       rt.resetSpread = function (s) {
         spreadRng =
-          WEAPONS && opts.aiSpread !== false
-            ? new Braid.Rng((s == null ? 1 : s) ^ 0x6b3f912d)
-            : null;
+          WEAPONS && opts.aiSpread !== false ? new Braid.Rng((s == null ? 1 : s) ^ 0x6b3f912d) : null;
       };
       rt.flags.weapons = WEAPONS;
       /* burstStop:false: a burst fires all of its tick's rounds at the man it
