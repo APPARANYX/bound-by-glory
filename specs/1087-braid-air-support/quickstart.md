@@ -19,6 +19,10 @@
 - For a fighter-only demo select Open Cover, seed 4 and `airSupport=1&airStrafe=1&airDemo=1`. Leave the other kinds absent. The demo picks bombing, then a funded drop option when enabled, then a fighter. Normal play never auto-requests a demo flight.
 - Check both fighters, three bursts each, moving shadows, terrain strikes and line-of-sight clipping. Record both map and player views through second 16. Test mid-pass restart and either required flag absent. Kit verifies actual engine visuals and performance.
 
+## A5 offline preview
+
+Run `node braid/air-general-check.cjs`. Both HQs submit each kind to the real world service in controlled Meeting seed 4 fixtures. Reports, current availability and the adapter boundary are staged. The check rejects forged source, objective, position, time, kind and epoch, requires new evidence after a refusal, and verifies that a terminal receipt alone never establishes observation. No browser query activates this prototype.
+
 ## Remaining validation
 1. Run new offline manifest and lifecycle checks when introduced by each slice. Assert flags off, rejected request, both sides, single execution, epoch reset, map boundary, budget, and disabled comparison. Drop tests include blocked placement, abort and one squad.
 2. Export Defold assets using existing pack path; run the export/adapter/payload guards. Compare manifest sizes and screenshot artifacts at pinned head.

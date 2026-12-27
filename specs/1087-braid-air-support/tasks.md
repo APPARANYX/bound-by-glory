@@ -14,6 +14,7 @@ Ivan approved implementation on 2026-12-27. A1 was implemented and the isolated 
 - [X] T007 [US3] Independent strafing option and existing combat event resolver; no duplicate writer. FR-008 FR-009. Implemented on work/astra-braid-air-strafe in 5d6211f1f5701f35f61b686981669f83a25fb80f. Depends: T004 for acceptance.
 - [ ] T008 [EV] [US3] Validate finite requests, both factions, disabling, impacts and presentation; Kit physical check. Depends: T007.
 ## A5
+- [X] T012 [US4] Offline request prototype and controlled evidence only, implemented in 084048b652ea179dd676a5fbed46176ecdb6796b on work/astra-braid-air-general-offline. FR-010 FR-011 FR-012 FR-013. Depends: T005 T007. Does not satisfy T009 or T010.
 - [ ] T009 [US4] Coordinate force seam with #1238; implement optional report-only support request, one ledger, accepted/rejected acknowledgement. FR-010 FR-011 FR-012 FR-013. Depends: T006 T008.
 - [ ] T010 [EV] [US4] Negative controls for hidden truth, stale reports, replan, double spend, flag-off equivalence; Kit natural battle. Depends: T009.
 ## A6
