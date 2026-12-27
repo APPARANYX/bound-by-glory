@@ -90,7 +90,8 @@ function loadProfile() {
     name: name(p?.name, 'Private'),
     squad: name(p?.squad, 'Able'),
     crest: int(p?.crest, 4),
-    portrait: int(p?.portrait, 4),
+    portrait: int(p?.portrait, 5),
+    appearance: cleanFace(p?.appearance),
     side: int(p?.side, 2),
     slot: int(p?.slot, 5),
     role: int(p?.role, 5)
@@ -113,10 +114,14 @@ let pending = false,
   made = false,
   chartHits = [],
   portrait,
+  appearance,
   closeMap = false,
   pane = 'map';
 const number = n => String(n + 1).padStart(2, '0');
-const photo = n => '<span class="photo face' + n + '" aria-hidden="true"></span>';
+const photo = n =>
+  n === 4
+    ? '<canvas class="photo custom-photo" width="320" height="320" aria-hidden="true"></canvas>'
+    : '<span class="photo face' + n + '" aria-hidden="true"></span>';
 const smallScreen = () => window.matchMedia?.('(max-width:660px)').matches;
 
 const queue = [];
@@ -129,6 +134,7 @@ function paint(name, body, focus) {
   root.hidden = false;
   root.className = name;
   root.innerHTML = body;
+  showPortrait(root.querySelector('.custom-photo'), name === 'profile' ? appearance : profile.appearance);
   root.scrollTop = 0;
   const el = (focus && root.querySelector(focus)) || root.querySelector('button:not(:disabled)');
   if (el) {
@@ -228,10 +234,12 @@ function updateRecord() {
     +get('slot').value,
     +get('role').value
   );
+  showPortrait(root.querySelector('.custom-photo'), appearance);
 }
 function customize() {
   const p = profile;
   portrait = p.portrait;
+  appearance = { ...p.appearance };
   panel(
     'profile',
     'Character Customization',
@@ -248,7 +256,9 @@ function customize() {
           )
         )
         .join('') +
-      '</div></div><div class="form"><div class="pairs">' +
+      '</div>' +
+      btn('portrait', icon('person') + 'Edit portrait' + icon('next'), 'edit-photo') +
+      '</div><div class="form"><div class="pairs">' +
       field('call', 'Callsign', p.name, 18) +
       select('Insignia', 'crest', crests, p.crest) +
       field('unit', 'Squad name', p.squad, 18) +
@@ -568,6 +578,7 @@ function deploy(focus) {
   setZoom();
 }
 function back() {
+  if (screen === 'studio') return finishPortrait(false);
   if ((screen === 'settings' && from === 'deployment') || screen === 'confirm' || screen === 'conditions')
     return deploy();
   if (screen === 'deployment') {
@@ -581,16 +592,18 @@ function back() {
 }
 function act(action, i) {
   if (pending) return;
+  if (screen === 'studio') return studioAction(action, i);
+  if (action === 'portrait') return editPortrait();
   if (action === 'profile') customize();
   if (action === 'face') {
     portrait = i;
-    for (const el of root.querySelectorAll('[data-action="face"]'))
-      el.setAttribute('aria-pressed', +el.dataset.i === i);
+    checkPortraitButtons();
     updateRecord();
   }
   if (action === 'save') {
     profile = {
       portrait,
+      appearance,
       name: get('call').value.trim() || 'Private',
       squad: get('unit').value.trim() || 'Able',
       crest: +get('crest').value,
@@ -729,12 +742,14 @@ root.addEventListener('click', e => {
     if (hit) selectSquad(battle.groups.findIndex(g => g.id === hit.id));
   }
 });
-root.addEventListener('input', () => {
+root.addEventListener('input', e => {
+  if (screen === 'studio') return changePortrait(e.target, false);
   if (screen === 'profile') updateRecord();
 });
 root.addEventListener('change', e => {
   const el = e.target;
   if (pending) return;
+  if (screen === 'studio') return changePortrait(el, true);
   if (screen === 'profile') return updateRecord();
   switch (el.id) {
     case 'fm-squad':
@@ -758,6 +773,11 @@ root.addEventListener('change', e => {
 });
 function navigate(step, adjust = false) {
   const active = document.activeElement;
+  if (adjust && active?.type === 'range') {
+    active.value = String(Math.max(0, Math.min(100, +active.value + step * 5)));
+    changePortrait(active, true);
+    return;
+  }
   if (adjust && active?.tagName === 'SELECT') {
     active.selectedIndex = (active.selectedIndex + step + active.length) % active.length;
     active.dispatchEvent(new Event('change', { bubbles: true }));
@@ -841,7 +861,7 @@ window.braidMenu = {
     else if (k === 'pad_a' || k === 'pad_start') {
       const el = document.activeElement;
       if (root.contains(el) && el.tagName === 'BUTTON') el.click();
-      else navigate(1, true);
+      else navigate(1, el?.type !== 'range');
     } else navigate(k === 'pad_dup' || k === 'pad_dleft' ? -1 : 1, k === 'pad_dleft' || k === 'pad_dright');
   }
 };

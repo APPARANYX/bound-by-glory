@@ -210,3 +210,87 @@ console.log('Service record, saved squad, portrait, kit, map zoom, grid, counter
 console.log(
   'Field page passed: export, bypass, profile, settings, deploy, duplicate input, pause and casualty'
 );
+
+// A classic picture remains a valid choice, including after editing a new portrait.
+const key = 'braid.field.v1';
+for (let portrait = 0; portrait < 4; portrait++) {
+  saved.set(key, JSON.stringify({ portrait }));
+  assert.match(client().root.innerHTML, new RegExp('photo face' + portrait));
+}
+saved.set(
+  key,
+  JSON.stringify({
+    portrait: 4,
+    appearance: { jaw: 0, chin: 100, head: 8, skin: -1, iris: '4', lips: 12.5, extra: 'unknown' }
+  })
+);
+const custom = client();
+assert.match(custom.root.innerHTML, /photo custom-photo/);
+custom.click('profile');
+assert.match(custom.root.innerHTML, /Edit portrait/);
+custom.click('face', prefs, 1);
+custom.click('save', prefs);
+const record = JSON.parse(saved.get(key));
+assert.equal(record.portrait, 1);
+assert.equal(record.appearance.jaw, 0);
+assert.equal(record.appearance.chin, 100);
+assert.equal(record.appearance.head, 0);
+assert.equal(record.appearance.skin, 2);
+assert.equal(record.appearance.iris, 0);
+assert.equal(record.appearance.lips, 50);
+assert.ok(!('extra' in record.appearance));
+
+async function checkFaces() {
+  const sheet = fs.readFileSync(__dirname + '/field-faces.webp');
+  assert.equal(fragment.split('data:image/webp;base64,' + sheet.toString('base64')).length - 1, 1);
+  const image = await require('@napi-rs/canvas').loadImage(sheet);
+  assert.equal(image.width, 1536);
+  assert.equal(image.height, 1024);
+  const source = ['whiskers', 'face']
+    .map(id => fs.readFileSync(__dirname + '/field-' + id + '.js', 'utf8'))
+    .join('\n');
+  const { cleanFace, faceRenderer } = vm.runInThisContext(
+    '(function(){\n' + source + '\nreturn {cleanFace,faceRenderer};})()'
+  );
+  const render = faceRenderer(image, () => createCanvas(512, 512));
+  const canvas = createCanvas(320, 320);
+  function sample(overrides) {
+    render(canvas, cleanFace(overrides));
+    return Buffer.from(canvas.getContext('2d').getImageData(0, 0, 320, 320).data);
+  }
+  const first = sample({});
+  const changes = {
+    head: 1,
+    skin: 7,
+    shape: 3,
+    hair: 5,
+    tint: 3,
+    eyes: 2,
+    iris: 4,
+    brows: 2,
+    beard: 2,
+    jaw: 0,
+    chin: 100,
+    spacing: 10,
+    nose: 20,
+    bridge: 30,
+    mouth: 90,
+    lips: 70,
+    expression: 80
+  };
+  assert.deepEqual(Object.keys(changes).sort(), Object.keys(cleanFace()).sort());
+  for (const [field, value] of Object.entries(changes)) {
+    assert.ok(!first.equals(sample({ [field]: value })), field + ' should alter the print');
+  }
+  const beard = sample({ ...changes, beard: 4 });
+  for (let i = 0; i < 6; i++) sample({ head: i, hair: 5 - i, skin: i, tint: i, shape: i, beard: i % 5 });
+  assert.ok(first.equals(sample({})), 'restoring the default face must restore the same pixels');
+  assert.ok(beard.equals(sample({ ...changes, beard: 4 })), 'hair detail must survive redrawing');
+  console.log(
+    '2D portrait export, four classic IDs, bounded saves, 17 visible edits and repeatable prints passed'
+  );
+}
+checkFaces().catch(err => {
+  console.error(err);
+  process.exitCode = 1;
+});
