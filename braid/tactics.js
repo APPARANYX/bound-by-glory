@@ -129,7 +129,7 @@
 
   return {
     assemblyMap,
-    assemblyAt: Land.assemblyAt,
+    assemblyAt: (areas, x, z) => Land.assemblyAt(areas, x, z),
     ROLE: Core.ROLE,
     TASK: Core.TASK,
     defaults: Core.defaults,

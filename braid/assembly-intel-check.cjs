@@ -3,6 +3,20 @@ const assert = require('node:assert/strict');
 const { createBattle } = require('./world.js');
 const Tactics = require('./tactics.js');
 const { KIND } = require('./braid.js');
+// Defold also bundles the tactics facade without the optional terrain ledger.
+// The dormant feature must not make that bundle depend on the ledger at load.
+const shell = {
+  BraidTacticsCore: {},
+  BraidTacticsSoldier: {},
+  BraidTacticsSquad: {},
+  BraidTacticsForce: { table: [] },
+  BraidTacticsPost: {}
+};
+require('node:vm').runInNewContext(
+  require('node:fs').readFileSync(require.resolve('./tactics.js'), 'utf8'),
+  shell
+);
+assert.equal(typeof shell.BraidTactics.brief, 'function');
 const flags = {
   axisLedger: true,
   evidenceAge: true,
