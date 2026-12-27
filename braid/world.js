@@ -241,7 +241,10 @@
                 rt.flags.mutualSupport = true;
                 if (opts.selectiveCommitment === true) {
                   rt.flags.selectiveCommitment = true;
-                  if (opts.assemblyIntel === true) rt.flags.assemblyIntel = true;
+                  if (opts.assemblyIntel === true) {
+                    rt.flags.assemblyIntel = true;
+                    if (opts.boundedProbe === true) rt.flags.boundedProbe = true;
+                  }
                 }
               }
             }
@@ -998,6 +1001,39 @@
           var b = bodies[id];
           return !!(b && b.alive && !b.downed && !b.aboard && !b.dragging && b.x === x && b.z === z);
         };
+        if (rt.flags.boundedProbe) {
+          // Local observation of a short leg. Check each member's own
+          // terrain, sight and limits. This estimates time to the circle,
+          // never elapsed passage or protection from an unseen enemy.
+          rt.adapter.probeMember = function (id, x, z, point) {
+            if (!rt.adapter.boundMember(id, x, z) || !free(point.x, point.z, 0.55)) return null;
+            const b = bodies[id],
+              dx = point.x - x,
+              dz = point.z - z;
+            const d = Math.hypot(dx, dz);
+            if (
+              d > 112 * 0.75 ||
+              terrain.segmentBlocked(x, z, point.x, point.z, 0.55) ||
+              !los(x, z, point.x, point.z, b.stance, 'crouch')
+            )
+              return null;
+            const visible =
+              d <= 12 || (dx * Math.sin(b.heading) + dz * Math.cos(b.heading)) / d >= focusCos(b);
+            if (d <= point.r) return { seconds: 0, visible };
+            // The existing bound allowance is 1.6 m/s plus 6 s. Never
+            // assume a faster pace. Include the slowest sampled surface.
+            const n = Math.ceil(d);
+            let surface = 1;
+            for (let k = 0; k <= n; k++)
+              surface = Math.min(surface, terrain.moveCost(x + (dx * k) / n, z + (dz * k) / n));
+            let pace = 1.6 * Math.min(1, b.speedMul ?? 1) * surface;
+            if (rt.f.stress[b.idx] > 0.75) pace *= 0.82;
+            if (b.climb && time < b.climb.until) pace = Math.min(pace, b.climb.dir === 'out' ? 0.9 : 1.4);
+            if (b.legHits) pace *= b.legHits > 1 ? 0.35 : 0.6;
+            if (!(pace > 0)) return null;
+            return { seconds: (d - point.r) / pace + 6, visible };
+          };
+        }
         if (rt.flags.mutualSupport) {
           // Terrain and smoke against squad-supplied tracks only. Never query
           // a live opponent. A cloud cannot certify the destination as cover.

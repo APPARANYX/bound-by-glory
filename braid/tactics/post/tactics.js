@@ -715,9 +715,16 @@
     var rt = c.rt,
       f = rt.f,
       I = rt.i;
+    if (rt.flags.boundedProbe) Squad.probeOutcome(c);
     // A calm squad's position is its rally point, except while it is
     // falling back to a rally point chosen for the withdrawal.
-    if (!c.contact && c.strength > 0.5 && c.t - f.safeAt[c.i] > 2 && rt.actionName[c.i] !== 'withdraw') {
+    if (
+      !(rt.flags.boundedProbe && c.order?.probe) &&
+      !c.contact &&
+      c.strength > 0.5 &&
+      c.t - f.safeAt[c.i] > 2 &&
+      rt.actionName[c.i] !== 'withdraw'
+    ) {
       f.safeX[c.i] = c.x;
       f.safeZ[c.i] = c.z;
       f.safeAt[c.i] = c.t;
@@ -806,6 +813,15 @@
       if (rt.flags.terrainIntel && rt.pendingGround && rt.pendingGround[c.i]) {
         report.ground = rt.pendingGround[c.i];
         rt.pendingGround[c.i] = null;
+      }
+      if (rt.flags.boundedProbe) {
+        report.probeEpoch = rt.epoch;
+        if (!report.contact && report.transit === 0 && !c.order?.probe) report.probeLegs = Squad.probeLegs(c);
+        const status = rt.probeStatus?.[c.i];
+        if (status && status.epoch === rt.epoch && c.t - status.until <= 30) {
+          const { start, ...notice } = status;
+          report.probe = notice;
+        }
       }
       if (rt.flags.mutualSupport && report.reaction) Squad.shareSupport(c, report);
       rt.send(c.i, p, 'sitrep', report, 'radio');

@@ -867,7 +867,7 @@
     return { source: source, consolidate: hold, attacking: attacking };
   }
   // Consolidating: the first step of a shift that is legal now, or null (commitPlan makes the choice).
-  function legalShift(rt, force, P) {
+  function legalShift(rt, force, P, pending) {
     var kids = livingChildren(rt, force),
       avail = [];
     for (var k = 0; k < kids.length; k++) if (P.reserveOut || kids[k] !== P.reserve) avail.push(kids[k]);
@@ -904,6 +904,8 @@
         'consider reopening',
         proposals
       );
+      if (pending && !P.probe && !decision.best.steps.length)
+        pending.offer = selectProbe(rt, force, P, scored, decision, picture, proposals);
       return decision.best.steps[0] || null;
     }
     if (!axis.source) return null;
@@ -987,7 +989,8 @@
     pullBackObserve: 'pull back',
     defendInPlace: 'defend in place',
     reliefObserve: 'relief',
-    reinforceObserve: 'reinforce'
+    reinforceObserve: 'reinforce',
+    boundedProbe: 'observe waypoint'
   };
   function g2On(rt) {
     return !!(rt.flags.axisLedger && (rt.flags.defendObserve || rt.flags.pullBackObserve));
@@ -2041,8 +2044,8 @@
     );
   }
   // A squad on a mission is told it: intent, area and expiry; the squad chooses how (squad tactics: observe).
-  function missionOrder(rt, force, P, j) {
-    var m = P.g2[j],
+  function missionOrder(rt, force, P, j, observation) {
+    var m = observation || P.g2[j],
       d = orderDir({ dx: m.lookX - m.x, dz: m.lookZ - m.z });
     var order = {
       objectiveId: null,
@@ -2064,6 +2067,7 @@
       rallyX: rt.f.safeX[force],
       rallyZ: rt.f.safeZ[force]
     };
+    if (observation) order.probe = observation.probe;
     if (rt.flags.reactionConfidence && m.reaction) {
       order.reactionAt = m.reaction.at;
       order.reactionKind = m.reaction.kind;
@@ -2767,6 +2771,14 @@
     P.holdAt = going && old.holdAt ? old.holdAt : Object.create(null);
     if (P.departure && old?.holdAt)
       for (const j of Object.keys(old.holdAt)) if (!P.effort.includes(+j)) P.holdAt[j] = old.holdAt[j];
+    if (rt.flags.boundedProbe && old?.probes) P.probes = old.probes;
+    if (rt.flags.boundedProbe && old?.probe) {
+      if (going) P.probe = old.probe;
+      else if (old.probe.endedAt == null) {
+        old.probe.endedAt = rt.t;
+        old.probe.reason = 'superseded';
+      }
+    }
     if (rt.flags.holderRelease && going && old.holderReleased) P.holderReleased = old.holderReleased;
     if (P.consolidate && !going && old)
       for (var k = 0; k < old.effort.length; k++)
@@ -2820,7 +2832,7 @@
     return n ? s / n : 1;
   }
   // What in the force's beliefs breaks the plan, or null.
-  function planBroken(rt, force, P) {
+  function planBroken(rt, force, P, pending) {
     var mine = sideOf(rt, force);
     for (var h = 0; h < P.held.length; h++) {
       var ow = ownerOf(rt, force, P.held[h]);
@@ -2876,7 +2888,7 @@
       return 'the balance at ' + P.consolidate + ' changed';
     }
     if (rt.flags.axisLedger && P.consolidate && rt.t - P.consolidatedAt >= AXIS_DWELL) {
-      var dest = legalShift(rt, force, P);
+      var dest = legalShift(rt, force, P, pending);
       if (dest) return 'a destination at ' + dest;
     }
     // Holding: the enemy now believed more at another objective held (the focus would move).
@@ -3110,6 +3122,216 @@
       if (rt.i.kind[i] === K.FORCE && rt.i.alive[i] && !rt.plans[i])
         fillEffort(rt, i, commitPlan(rt, i, 'first plan'));
   }
+  // A group with mixed origins has no shared passage. Check every member's
+  // warnings separately, including any later closure at its departure origin.
+  function probeWarning(rt, force, r, point, axis) {
+    if (!reactionFix(rt, r) || contactState(rt, r, true) !== false) return true;
+    const path = rt.reports.shiftAccess(axis, [point.squad]);
+    if (!path || path.access === 'blocked' || path.reason === 'contradiction') return true;
+    if (point.origin && path.origin !== point.origin) {
+      const ground = rt.reports.ground?.[force] || [];
+      if (
+        ground.some(
+          g =>
+            g.approach === point.origin &&
+            g.axis === axis &&
+            g.side === sideOf(rt, force) &&
+            g.direction === 'inbound' &&
+            g.mobility === 'foot' &&
+            g.kind === 'blocked' &&
+            g.observedAt <= g.receivedAt &&
+            g.receivedAt <= rt.t &&
+            rt.t - g.observedAt <= EVIDENCE_AGE
+        )
+      )
+        return true;
+    }
+    const warnings = knownContacts(rt, force).concat(routeContacts(rt, force));
+    return (
+      wayBlocked(r.x, r.z, point.x, point.z, warnings, 0, WAY_CLEAR) ||
+      warnings.some(c => dist(point.x, point.z, c.x, c.z) < AREA_CLEAR) ||
+      objectiveList(rt).some(
+        o =>
+          segDist(o.x, o.z, r.x, r.z, point.x, point.z) <= o.r ||
+          dist(o.x, o.z, point.x, point.z) <= o.r + point.r
+      )
+    );
+  }
+
+  // The single bound is assessed by this squad at the source time of its
+  // own fix. HQ checks the issued direction, scope and cost of the short leg.
+  // No claim about the rest of the way to the objective follows from this.
+  function probeMember(rt, force, P, j, target) {
+    const squad = rt.ext[j],
+      r = rt.reports[force]?.[squad];
+    if (
+      j === P.reserve ||
+      P.garrison[j] != null ||
+      onMission(rt, P, j) ||
+      P.effort.includes(j) ||
+      !reactionFix(rt, r) ||
+      contactState(rt, r, true) !== false ||
+      !Array.isArray(r.probeLegs)
+    )
+      return null;
+    const legs = r.probeLegs.filter(p => p?.axis === target.id);
+    if (legs.length !== 1) return null;
+    const leg = legs[0],
+      d = dist(r.x, r.z, target.x, target.z);
+    const geometry =
+      leg.clear === true &&
+      leg.visible === true &&
+      leg.observedAt === r.src &&
+      leg.r === 5 &&
+      Number.isFinite(leg.x) &&
+      Number.isFinite(leg.z) &&
+      d > 35 &&
+      dist(leg.x, leg.z, r.x + (35 * (target.x - r.x)) / d, r.z + (35 * (target.z - r.z)) / d) <= 1e-6;
+    const timely =
+      Number.isFinite(leg.seconds) &&
+      leg.seconds >= reactionEta(r, leg, leg.r) - 1e-6 &&
+      leg.seconds <= PROTECT_S;
+    if (!geometry || !timely) return null;
+    const point = {
+      squad,
+      x: leg.x,
+      z: leg.z,
+      r: leg.r,
+      seconds: leg.seconds,
+      observedAt: leg.observedAt,
+      assessmentReceivedAt: r.t,
+      fromX: r.x,
+      fromZ: r.z,
+      origin: rt.reports.shiftAccess(target.id, [squad])?.origin || null,
+      confidence: confidence(true, geometry, timely)
+    };
+    return point.confidence < REACTION_FLOOR || probeWarning(rt, force, r, point, target.id) ? null : point;
+  }
+
+  // Only a missing complete crossing can prompt observation. shiftDestination
+  // attaches passage after its destination, contact, reach and dwell checks.
+  // Preserve the rejected attack, its score and the entire proposed group.
+  function selectProbe(rt, force, P, scored, decision, picture, proposals) {
+    if (
+      !rt.flags.boundedProbe ||
+      !P.consolidate ||
+      P.steps.length ||
+      decision.best.steps.length ||
+      rt.t - P.consolidatedAt < AXIS_DWELL ||
+      !proposals ||
+      !rt.reports.shiftAccess
+    )
+      return null;
+    let selected = null;
+    const before = decision.course.oppositionBefore;
+    for (const entry of scored) {
+      const axis = entry.steps[0],
+        group = proposals.get(axis)?.effort;
+      if (
+        !group?.length ||
+        axis === P.consolidate ||
+        !entry.passage ||
+        !(entry.raw >= decision.best.raw + PLAN_MARGIN - 1e-9) ||
+        (selected && entry.raw <= selected.score) ||
+        usablePassage(entry.passage) ||
+        entry.passage.access === 'blocked' ||
+        entry.passage.reason === 'contradiction' ||
+        (entry.legal === false && entry.passage.access !== 'unknown')
+      )
+        continue;
+      const row = decision.course.candidates.find(c => c.plan === entry.id && c.axis === axis);
+      if (
+        !row ||
+        row.legal ||
+        !(row.opposition === 0 || (row.opposition != null && before != null && row.opposition < before))
+      )
+        continue;
+      const power = coursePower(picture, rt, group);
+      if (!(power.share >= EFFORT_SHARE)) continue;
+      const target = rt.objectives.get(axis);
+      const members = group.map(j => probeMember(rt, force, P, j, target));
+      if (members.some(m => !m)) continue;
+      selected = {
+        id: rt.ext[force] + '/' + rt.reports.probeEpoch + '/' + rt.t,
+        axis,
+        at: rt.t,
+        epoch: rt.reports.probeEpoch,
+        until: rt.t + PROTECT_S,
+        consolidatedAt: P.consolidatedAt,
+        score: entry.raw,
+        power,
+        members
+      };
+    }
+    return selected;
+  }
+  // Keep a spent marker on the consolidation even when a squad declines.
+  // HQ sees only the return carried by the ordinary radio channel.
+  function probeEnd(rt, force, P, probe) {
+    if (!P.consolidate || P.steps.length || P.consolidatedAt !== probe.consolidatedAt) return 'superseded';
+    if (rt.t >= probe.until) return 'expired';
+    if (probe.members.some(m => ['halted', 'refused', 'expired', 'withdrawn'].includes(m.reply?.status)))
+      return 'stopped';
+    if (probe.members.every(m => m.reply?.status === 'arrived')) return 'observed';
+    const kids = livingChildren(rt, force),
+      group = [];
+    for (const leg of probe.members) {
+      const j = kids.find(i => rt.ext[i] === leg.squad);
+      if (
+        j == null ||
+        j === P.reserve ||
+        P.garrison[j] != null ||
+        onMission(rt, P, j) ||
+        P.effort.includes(j)
+      )
+        return 'unavailable';
+      if (probeWarning(rt, force, rt.reports[force]?.[leg.squad], leg, probe.axis)) return 'warning';
+      group.push(j);
+    }
+    const picture = powerPicture(rt, force, kids, P, P.reserve, P.reserveOut);
+    if (!(coursePower(picture, rt, group).share >= EFFORT_SHARE)) return 'power';
+    const goal = rt.objectives.get(probe.axis);
+    if (!goal || ownerOf(rt, force, probe.axis) === sideOf(rt, force) || culminatedAny(rt, force, probe.axis))
+      return 'destination';
+    const seen = opposition(rt, force, goal);
+    const prior = opposition(rt, force, rt.objectives.get(P.consolidate));
+    if (!(seen === 0 || (seen != null && prior != null && seen < prior))) return 'opposition';
+    return null;
+  }
+
+  function updateProbe(rt, force, P, pending) {
+    if (pending.plan === P && pending.offer && !P.probe) {
+      const probe = pending.offer;
+      if (probeEnd(rt, force, P, probe)) return;
+      P.probe = probe;
+      (P.probes || (P.probes = [])).push(probe);
+      rt.trace(
+        force,
+        'probe',
+        'observe toward ' + probe.axis + ' ' + probe.members.map(m => m.squad).join(',')
+      );
+    }
+    const probe = P.probe;
+    if (!probe || probe.endedAt != null) return;
+    const reason = probeEnd(rt, force, P, probe);
+    if (!reason) return;
+    probe.endedAt = rt.t;
+    probe.reason = reason;
+    for (const m of probe.members) {
+      const j = rt.children[force].find(i => rt.ext[i] === m.squad),
+        r = rt.reports[force]?.[m.squad];
+      if (j >= 0 && P.holdAt[j] && reactionFix(rt, r)) P.holdAt[j] = { x: r.x, z: r.z };
+    }
+    rt.trace(force, 'probe', 'end ' + probe.axis + ' ' + reason);
+  }
+  function activeLeg(rt, P, j) {
+    return (
+      rt.flags.boundedProbe &&
+      P.probe &&
+      P.probe.endedAt == null &&
+      P.probe.members.find(m => m.squad === rt.ext[j])
+    );
+  }
   function intendRun(c) {
     var rt = c.rt,
       force = c.i;
@@ -3118,7 +3340,8 @@
       mine = sideOf(rt, force);
     if (rt.flags.axisLedger) ledgerUpdate(rt, force);
     if (g2On(rt)) distressUpdate(rt, force, P);
-    var broken = planBroken(rt, force, P);
+    const pending = rt.flags.boundedProbe ? { plan: P } : null;
+    var broken = planBroken(rt, force, P, pending);
     if (broken) {
       var was = P.focus;
       P = commitPlan(rt, force, broken);
@@ -3267,6 +3490,7 @@
           : { legal: false, reason: 'no delivered rendezvous access/ETA contract' }
       }));
     }
+    if (pending) updateProbe(rt, force, P, pending);
     // Garrisons on objectives no longer believed ours are free again.
     for (var gk in P.garrison) if (ownerOf(rt, force, P.garrison[gk]) !== mine) delete P.garrison[gk];
     var kids = livingChildren(rt, force),
@@ -3287,6 +3511,22 @@
       // G2: a squad on a distress mission is told its mission, and nothing else, until it ends.
       if (g2On(rt) && onMission(rt, P, j)) {
         missionOrder(rt, force, P, j);
+        continue;
+      }
+      const leg = activeLeg(rt, P, j);
+      if (leg) {
+        const { id, axis, epoch, at, until } = P.probe,
+          objective = rt.objectives.get(axis);
+        missionOrder(rt, force, P, j, {
+          x: leg.x,
+          z: leg.z,
+          r: leg.r,
+          course: 'boundedProbe',
+          until,
+          lookX: objective.x,
+          lookZ: objective.z,
+          probe: { id, axis, epoch, at }
+        });
         continue;
       }
       if (current && current.objectiveId && assigned[current.objectiveId] > 0)
@@ -3313,7 +3553,7 @@
   function axisElse(rt, force, P, j, current, assigned) {
     // A squad left in contact must not be sent away on a defensive order.
     // Reserve, garrison and live distress orders already took precedence.
-    if (P.departure) {
+    if (P.departure || (rt.flags.boundedProbe && P.probe && P.probe.endedAt == null)) {
       const report = rt.reports[force]?.[rt.ext[j]];
       if (!fresh(rt, report, true) || contactState(rt, report, true) !== false) {
         if (!P.holdAt[j] && !report) return null;
@@ -3552,7 +3792,8 @@
         // axisLedger: told to hold the ground it reported (consolidating, or unfit for the main effort).
         holding = !!(rt.flags.axisLedger && P.holdAt && P.holdAt[j] && !sentTo),
         // G2: on a distress mission
-        mission = g2On(rt) && onMission(rt, P, j) ? P.g2[j].course : null;
+        mission =
+          g2On(rt) && onMission(rt, P, j) ? P.g2[j].course : activeLeg(rt, P, j) ? 'boundedProbe' : null;
       orders.push({
         squad: rt.ext[j],
         role: mission
@@ -3601,6 +3842,7 @@
       history: P.history.slice(),
       rev: P.rev
     };
+    if (rt.flags.boundedProbe && P.probes) out.probes = JSON.parse(JSON.stringify(P.probes));
     if (P.reportedPower) out.reportedPower = P.reportedPower;
     if (P.courseChoice) out.courseChoice = P.courseChoice;
     // axisLedger: each axis as the ledger has it (the objectives assaulted), and the one consolidated.

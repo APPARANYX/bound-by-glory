@@ -50,6 +50,7 @@
       picture = [],
       assignments = [];
     picture[hq] = reports;
+    if (rt.flags.boundedProbe) picture.probeEpoch = rt.epoch;
     if (rt.flags.terrainIntel && rt.reports.ground) {
       picture.ground = [];
       picture.ground[hq] = rt.reports.ground[hq];

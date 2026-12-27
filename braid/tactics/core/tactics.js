@@ -147,6 +147,8 @@
       data.smokeReq || 0,
       ...(data.rearDash ? [data.rearDash.request, data.rearDash.until, data.rallyX, data.rallyZ] : [])
     ].join('|');
+    if (rt.flags?.boundedProbe && data.probeWatch) key += '|watch|' + data.probeWatch;
+    if (rt.flags?.boundedProbe && data.probeId) key += '|probe|' + data.probeId;
     if (rt._taskKeys[to] !== key || rt.t - (rt._taskAt[to] || -1e9) > 8) {
       data.issuedAt = rt.t;
       rt.send(from, to, 'directive', data, 'voice');
@@ -164,6 +166,7 @@
     var key = [data.objectiveId, data.posture, round(data.x), round(data.z)].join('|');
     if (rt.flags.reactionConfidence && data.reactionAt != null)
       key += '|reaction|' + data.reactionAt + '|' + data.reactionKind + '|' + data.reactionPartner;
+    if (rt.flags.boundedProbe && data.probe) key += '|probe|' + data.probe.id;
     if (rt._orderKeys[to] !== key || rt.t - (rt._orderAt[to] || -1e9) > 5) {
       data.issuedAt = rt.t;
       rt.send(from, to, 'directive', data, 'radio');
@@ -243,6 +246,19 @@
     if (c.order) {
       c.inOrder = dist(c.x, c.z, c.order.x, c.order.z) <= (c.order.r || 32);
     }
+    // A delayed or superseded regroup task cannot keep a soldier moving.
+    if (
+      rt.flags?.boundedProbe &&
+      c.task?.probeWatch &&
+      (t >= c.task.probeUntil || rt.orders[p]?.probe?.id !== c.task.probeWatch)
+    )
+      c.task = null;
+    if (
+      rt.flags?.boundedProbe &&
+      c.task?.probeId &&
+      (!rt.liveProbeTask(p, c.task) || c.contact || c.threat || c.underFire)
+    )
+      c.task = null;
     if (c.task) {
       c.inTask = dist(c.x, c.z, c.task.x, c.task.z) <= (c.task.r || 22);
       /* A man holding the task area from a piece of cover on it (hold picks

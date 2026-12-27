@@ -1058,6 +1058,71 @@
     }
   };
 
+  Runtime.prototype.liveProbeTask = function (squad, task) {
+    const local = this.probeStatus?.[squad];
+    return (
+      !!local &&
+      this.orders[squad]?.probe?.id === task.probeId &&
+      local.id === task.probeId &&
+      local.epoch === this.epoch &&
+      task.probeUntil === local.until &&
+      task.x === local.x &&
+      task.z === local.z &&
+      this.t < local.until &&
+      (local.status === 'accepted' || local.status === 'departed')
+    );
+  };
+
+  // Only the actual radio delivery updates what HQ knows. An acknowledgment
+  // can arrive after the probe ended, but can never restart it or issue orders.
+  Runtime.prototype.acceptProbeReturn = function (force, squad, d) {
+    const ack = d.probe,
+      record = this.plans?.[force]?.probes?.find(p => p.id === ack.id);
+    const leg = record?.members.find(m => m.squad === squad);
+    if (
+      !leg ||
+      ack.epoch !== this.epoch ||
+      ack.at !== record.at ||
+      ack.axis !== record.axis ||
+      ack.until !== record.until ||
+      ack.x !== leg.x ||
+      ack.z !== leg.z ||
+      ack.r !== leg.r ||
+      !['received', 'accepted', 'departed', 'refused', 'halted', 'arrived', 'expired', 'withdrawn'].includes(
+        ack.status
+      )
+    )
+      return;
+    const times = [ack.at, ack.receivedAt];
+    if (ack.acceptedAt != null) times.push(ack.acceptedAt);
+    if (ack.departedAt != null) times.push(ack.departedAt);
+    times.push(ack.observedAt, d.sentAt);
+    if (
+      times.some((v, i) => !Number.isFinite(v) || (i > 0 && v < times[i - 1])) ||
+      ack.receivedAt >= record.until ||
+      ack.acceptedAt >= record.until ||
+      ack.departedAt >= record.until ||
+      (ack.status === 'expired' ? ack.observedAt < record.until : ack.observedAt >= record.until) ||
+      (['departed', 'arrived', 'halted'].includes(ack.status) && ack.departedAt == null) ||
+      ((ack.departedAt != null || ack.status === 'accepted') && ack.acceptedAt == null) ||
+      (ack.departedAt != null && ['accepted', 'received', 'refused'].includes(ack.status))
+    )
+      return;
+    const old = leg.reply;
+    if (
+      old &&
+      (old.observedAt > ack.observedAt ||
+        old.receivedAt !== ack.receivedAt ||
+        (old.acceptedAt != null && old.acceptedAt !== ack.acceptedAt) ||
+        (old.departedAt != null && old.departedAt !== ack.departedAt) ||
+        !['received', 'accepted', 'departed'].includes(old.status) ||
+        old.status === ack.status)
+    )
+      return;
+    leg.reply = { ...copy(ack), sentAt: d.sentAt, deliveredAt: this.t };
+    (leg.returns || (leg.returns = [])).push(leg.reply);
+  };
+
   Runtime.prototype.deliver = function (m) {
     var to = m.to;
     if (!this.i.alive[to]) {
@@ -1089,6 +1154,31 @@
           this.stats.staleDirectives = (this.stats.staleDirectives || 0) + 1;
           return;
         }
+      }
+      if (
+        this.flags.boundedProbe &&
+        ((d.probeWatch && (this.orders[m.from]?.probe?.id !== d.probeWatch || !(d.probeUntil > this.t))) ||
+          (d.probeId && (I.kind[to] !== KIND.SOLDIER || !this.liveProbeTask(m.from, d))) ||
+          (d.probe &&
+            (I.kind[to] !== KIND.SQUAD ||
+              I.kind[m.from] !== KIND.FORCE ||
+              d.mission !== 'boundedProbe' ||
+              d.probe.epoch !== this.epoch ||
+              !Number.isFinite(d.issuedAt) ||
+              d.issuedAt > this.t ||
+              !(d.probe.at <= d.issuedAt) ||
+              !(this.t < d.expiresAt) ||
+              d.expiresAt !== d.probe.at + 60 ||
+              d.objectiveId !== null ||
+              d.posture !== 'defend' ||
+              !d.observe ||
+              !this.objectives.has(d.probe.axis) ||
+              !Number.isFinite(d.x) ||
+              !Number.isFinite(d.z) ||
+              d.r !== 5)))
+      ) {
+        this.stats.staleDirectives = (this.stats.staleDirectives || 0) + 1;
+        return;
       }
       var lastD = this.lastDirective[to];
       if (
@@ -1145,6 +1235,20 @@
             if (this.smokePending[to] === s.request) this.smokePending[to] = null;
             this.rearScreen[to] = null;
           }
+        }
+        if (this.flags.boundedProbe && d.probe) {
+          const records = this.probeStatus || (this.probeStatus = []);
+          if (records[to]?.id !== d.probe.id)
+            records[to] = {
+              ...d.probe,
+              x: d.x,
+              z: d.z,
+              r: d.r,
+              until: d.expiresAt,
+              receivedAt: this.t,
+              observedAt: this.t,
+              status: 'received'
+            };
         }
         this.orders[to] = d;
         I.orderPosture[to] = d.posture === 'defend' ? 1 : 0;
@@ -1288,6 +1392,21 @@
             d.reaction.at < d.reaction.area.until))
       )
         kept.reaction = copy(d.reaction);
+      if (
+        this.flags.boundedProbe &&
+        I.kind[to] === KIND.FORCE &&
+        I.kind[m.from] === KIND.SQUAD &&
+        I.parent[m.from] === to &&
+        I.side[m.from] === I.side[to] &&
+        d.probeEpoch === this.epoch &&
+        Number.isFinite(d.sentAt) &&
+        d.sentAt >= 0 &&
+        d.sentAt <= this.t &&
+        this.t - d.sentAt <= 30
+      ) {
+        if (Array.isArray(d.probeLegs)) kept.probeLegs = d.probeLegs.map(copy);
+        if (d.probe) this.acceptProbeReturn(to, this.ext[m.from], d);
+      }
       // Keep received geography across routine replacements of the squad fix.
       // Stamp delivery here, never at the sender. A new sitrep cannot renew a trip.
       if (
@@ -2097,6 +2216,7 @@
     this.objectives.forEach(function (o) {
       o.garrison = -1;
     });
+    delete this.probeStatus;
     delete this.reactionStatus;
     delete this.memberCheck;
     delete this.peerReports;

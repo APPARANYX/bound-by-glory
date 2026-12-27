@@ -2170,6 +2170,15 @@
         return 0.34 + (c.task && c.task.posture === 'defend' ? 0.2 : 0);
       },
       run: function (c) {
+        if (c.rt.flags.boundedProbe && !c.danger && !c.contact && (c.task?.probeWatch || c.task?.probeId)) {
+          if (c.task.probeId && dist(c.x, c.z, c.task.x, c.task.z) > c.task.r) {
+            moveTo(c, c.task.x, c.task.z, 'walk');
+            return;
+          }
+          c.rt.hold(c.i);
+          watchSector(c);
+          return;
+        }
         if (c.task && !c.inTask) {
           var p = formationPoint(c);
           if (cornerCheck(c, p.x, p.z)) return;

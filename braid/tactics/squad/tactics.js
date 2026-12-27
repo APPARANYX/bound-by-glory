@@ -32,6 +32,209 @@
   var teamOffsetOf = Soldier.teamOffsetOf;
   var teamFiring = Fire.teamFiring;
   var smokeCovers = Fire.smokeCovers;
+  // One pre-contact bound only. Both the squad's line and each member's
+  // approach must stay outside every issued objective, including the far
+  // edge of the observation circle. Never inspect ownership or occupants.
+  function outsideObjectives(rt, x, z, point) {
+    for (const o of rt.objectives.values()) {
+      if (
+        Core.segmentPointDistance(x, z, point.x, point.z, o.x, o.z) <= o.r ||
+        dist(point.x, point.z, o.x, o.z) <= o.r + point.r
+      )
+        return false;
+    }
+    return true;
+  }
+
+  function probeSeconds(c, kids, point) {
+    const { rt, t } = c,
+      f = rt.f;
+    if (
+      !rt.flags.boundedProbe ||
+      !rt.adapter?.probeMember ||
+      !kids.length ||
+      c.contact ||
+      c.threat ||
+      c.danger ||
+      c.underFire ||
+      !Number.isFinite(t) ||
+      !Number.isFinite(c.x) ||
+      !Number.isFinite(c.z) ||
+      !Number.isFinite(point?.x) ||
+      !Number.isFinite(point.z) ||
+      point.r !== 5 ||
+      !outsideObjectives(rt, c.x, c.z, point)
+    )
+      return null;
+    let seconds = 0,
+      visible = false;
+    for (const j of kids) {
+      // Silence without a recent member check is not a clear report.
+      const seen = rt.memberCheck?.[j];
+      if (
+        !Number.isFinite(seen) ||
+        seen < 0 ||
+        seen > t ||
+        t - seen > 1 ||
+        rt.i.parent[j] !== c.i ||
+        rt.i.underFire[j] ||
+        f.grenBlowAt[j] > t ||
+        (f.lastShotAt[j] > 0 && t - f.lastShotAt[j] <= 3) ||
+        rt.bestTrack(j) ||
+        rt.actionName[j] === 'board' ||
+        rt.actionName[j] === 'ride' ||
+        !outsideObjectives(rt, f.x[j], f.z[j], point)
+      )
+        return null;
+      const check = rt.adapter.probeMember(rt.ext[j], f.x[j], f.z[j], point);
+      if (!Number.isFinite(check?.seconds) || check.seconds < 0 || check.seconds > 60) return null;
+      if (check.visible === true) visible = true;
+      seconds = Math.max(seconds, check.seconds);
+    }
+    return visible ? seconds : null;
+  }
+
+  function probeLegs(c) {
+    const { rt, x, z } = c,
+      legs = [];
+    if (!rt.flags.boundedProbe) return legs;
+    const kids = livingChildren(rt, c.i);
+    for (const o of rt.objectives.values()) {
+      const d = dist(x, z, o.x, o.z);
+      if (!(d > 35 + o.r + 5)) continue;
+      const point = { x: x + (35 * (o.x - x)) / d, z: z + (35 * (o.z - z)) / d, r: 5 };
+      const seconds = probeSeconds(c, kids, point);
+      if (seconds != null && seconds > 0)
+        legs.push({ axis: o.id, ...point, seconds, observedAt: c.t, clear: true, visible: true });
+    }
+    return legs;
+  }
+  // The receiving squad owns its response. Repeated radio orders for this
+  // issue must never restart a refused, completed or interrupted leg.
+  function probeLive(s) {
+    return s && (s.status === 'received' || s.status === 'accepted' || s.status === 'departed');
+  }
+
+  function probeStop(s, t, status) {
+    if (!probeLive(s)) return;
+    s.status = status || (s.departedAt != null ? 'halted' : 'refused');
+    s.observedAt = t;
+    delete s.start;
+  }
+
+  function sameProbe(s, o) {
+    return (
+      o?.mission === 'boundedProbe' &&
+      o.probe?.id === s.id &&
+      o.probe.epoch === s.epoch &&
+      o.probe.at === s.at &&
+      o.probe.axis === s.axis &&
+      o.expiresAt === s.until &&
+      o.x === s.x &&
+      o.z === s.z &&
+      o.r === s.r
+    );
+  }
+
+  // Called from postSquad even between radio transmissions. Withdrawal and
+  // disengagement have priority over observation. Never replace those tasks.
+  function probeOutcome(c) {
+    const rt = c.rt,
+      s = rt.probeStatus?.[c.i];
+    if (!probeLive(s)) return;
+    const action = rt.actionName[c.i];
+    if (c.t >= s.until) probeStop(s, c.t, 'expired');
+    else if (action === 'withdraw' || action === 'disengage') probeStop(s, c.t, 'withdrawn');
+    else if (action !== 'observe' || !sameProbe(s, c.order)) probeStop(s, c.t);
+  }
+
+  function runProbe(c, kids, holdHere) {
+    const rt = c.rt,
+      f = rt.f,
+      o = c.order,
+      s = rt.probeStatus?.[c.i];
+    const d = orderDir(o);
+    // Quiet observation is local. A generic hold may seek cover 34 m beyond
+    // the issued point. Use an in-place watch, still below protective actions.
+    const watch = j =>
+      sendTask(rt, c.i, j, {
+        x: f.x[j],
+        z: f.z[j],
+        r: 5,
+        here: 1,
+        dx: d.x,
+        dz: d.z,
+        lookX: o.lookX,
+        lookZ: o.lookZ,
+        posture: 'defend',
+        roleCode: TASK.hold,
+        probeWatch: o.probe?.id,
+        probeUntil: o.expiresAt
+      });
+    const hold = () => kids.forEach(c.contact || c.danger || c.underFire ? holdHere : watch);
+    if (!probeLive(s) || !sameProbe(s, o) || s.epoch !== rt.epoch) return hold();
+    if (s.status === 'received' && dist(c.x, c.z, o.x, o.z) > 35 + o.r) {
+      probeStop(s, c.t);
+      return hold();
+    }
+    if (c.t >= s.until) {
+      probeStop(s, c.t, 'expired');
+      return hold();
+    }
+    // Follow one original member across decisions. A casualty, reinforcement
+    // or changed centroid cannot make a stationary squad appear to depart.
+    const range = j => dist(f.x[j], f.z[j], o.x, o.z);
+    if (s.start) {
+      const j = s.start.soldier;
+      if (!kids.includes(j)) {
+        probeStop(s, c.t);
+        return hold();
+      }
+      if (rt.tasks[j]?.probeId !== s.id) s.start.distance = range(j);
+      else if (s.start.distance - range(j) >= 1) {
+        s.departedAt = s.observedAt = c.t;
+        s.status = 'departed';
+        delete s.start;
+      }
+    }
+    const seconds = probeSeconds(c, kids, o);
+    if (!kids.length || !Number.isFinite(seconds) || seconds < 0 || c.t + seconds > s.until) {
+      probeStop(s, c.t);
+      return hold();
+    }
+    if (seconds === 0) {
+      // Already present on receipt is never a new observed journey.
+      probeStop(s, c.t, s.departedAt != null ? 'arrived' : 'refused');
+      return hold();
+    }
+    if (s.status === 'received') {
+      const soldier = kids.reduce((a, b) => (range(b) > range(a) ? b : a));
+      s.start = { soldier, distance: range(soldier) };
+      s.acceptedAt = s.observedAt = c.t;
+      s.status = 'accepted';
+    }
+    for (const j of kids) {
+      if (range(j) <= o.r) {
+        watch(j);
+        continue;
+      }
+      // A normal low-priority walk. Do not change the soldier's safe rally
+      // point or overrule his own cover, care, panic or fallback decisions.
+      sendTask(rt, c.i, j, {
+        x: o.x,
+        z: o.z,
+        r: o.r,
+        dx: d.x,
+        dz: d.z,
+        lookX: o.lookX,
+        lookZ: o.lookZ,
+        posture: 'defend',
+        roleCode: TASK.regroup,
+        probeId: s.id,
+        probeUntil: o.expiresAt
+      });
+    }
+  }
   /* A distress mission's way back in contact (G2, the observe action; Sol 8073000832) goes by bounds, each man
      to a known cover spot of his own: OBSERVE_BOUND_GAIN m back at the least, and no farther off than a man looks
      for cover (the doctrine's coverRadius). A bound is over when most of its men have stopped at their spots
@@ -826,6 +1029,7 @@
         };
         // A bound (or a spell of holding) from before this spell of the action, or a bound forward, is not this one's.
         if (f.actionStart[c.i] > f.boundStart[c.i] && I.boundTeam[c.i] !== -1) I.boundTeam[c.i] = -1;
+        if (rt.flags.boundedProbe && o.mission === 'boundedProbe') return runProbe(c, kids, holdHere);
         var guarded = rt.flags.routeCover && o.mission === 'pullBackObserve';
         var reactive = rt.flags.reactionConfidence && o.reactionAt != null;
         function reactionStatus(status) {
@@ -1337,6 +1541,8 @@
   ];
 
   return {
+    probeLegs,
+    probeOutcome,
     table: squad,
     shareSupport: Mutual?.share,
     teamHp: teamHp
