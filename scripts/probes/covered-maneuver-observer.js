@@ -135,12 +135,38 @@
     });
     /* 13e reads the leader's reports before any route search, then checks the squad window
        before personal orders. Capture those actual reads, without another contact or lease query. */
-    let decision = null;
+    let decision = null,
+      reading = null;
+    /* Empty results include both missing evidence and the fail-closed threat cap.
+       Keep just the reported inputs to that read. Never dereference a reported unit,
+       re-query soldier memory or try to implement the game's filter in the observer. */
+    wrap(root.SquadAI, 'soldierContact', (old, self, args) => {
+      const r = old.apply(self, args);
+      if (reading && args[0] === reading.leader) reading.personal = r || null;
+      return r;
+    });
+    wrap(root.SquadAI, 'squadContactsMap', (old, self, args) => {
+      const r = old.apply(self, args);
+      if (reading && args[0] === reading.leader.squad) reading.shared = r;
+      return r;
+    });
     wrap(C, 'boundThreats', (old, self, args) => {
-      const reports = old.apply(self, args);
-      if (decision && decision.leaderReports == null && args[0] === decision.leader)
+      if (!decision || decision.leaderReports != null || args[0] !== decision.leader)
+        return old.apply(self, args);
+      const previous = reading;
+      reading = { leader: decision.leader };
+      try {
+        const reports = old.apply(self, args);
         decision.leaderReports = reports.length;
-      return reports;
+        const { personal, shared } = reading;
+        if (!reports.length && personal !== undefined)
+          decision.leaderInputs = [personal, personal?.secondary, ...(shared || [])]
+            .filter(Boolean)
+            .map(r => ({ x: r.x, z: r.z, age: sim.time - r.at, confidence: r.confidence }));
+        return reports;
+      } finally {
+        reading = previous;
+      }
     });
     wrap(root.BattleTacticalCoveredManeuver, 'update', (old, self, args) => {
       const ctx = args[0],
@@ -179,6 +205,7 @@
               ? {
                   contact: ctx.squad.inContact,
                   leaderReports: frame.leaderReports,
+                  leaderInputs: frame.leaderInputs,
                   stage: frame.stage,
                   phase: ctx.squad.commandPhase,
                   missionSame: h.mission === ctx.squad._macroMission,
