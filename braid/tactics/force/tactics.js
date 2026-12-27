@@ -2762,10 +2762,15 @@
       course = decision.course;
       courseMembers = decision.members;
     }
-    if (next) {
-      best = scored.find(e => sameSteps(e.steps, next.steps));
+    // nextObjective: holding outscores the attack he went on to as well. Only the ledger or a better attack ends that one.
+    const underWay =
+      !next && old?.next && !best.steps.length && !best.consolidate
+        ? scored.find(e => e.kept && e.steps.length)
+        : null;
+    if (next || underWay) {
+      best = underWay || scored.find(e => sameSteps(e.steps, next.steps));
       course = { ...course, selected: 'next' };
-      courseMembers = next.members;
+      courseMembers = next?.members;
     }
     var same = best.kept && !next;
     var P = {

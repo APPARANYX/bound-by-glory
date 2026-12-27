@@ -170,6 +170,28 @@ for (const [strong, weak] of [
   assert.ok(!p.effort.includes(line[3]) && p.garrison[line[3]] == null);
   assert.equal(Object.keys(p.garrison).length, 2);
 }
+// The enemy there is stronger than he believed. Holding scores more, but the attack under way keeps its target and its squads.
+{
+  const c = won(),
+    first = c.p.focus,
+    x = first === 'A' ? 120 : 380,
+    before = [c.held(c.p), c.p.effort.slice()];
+  const p = c.act(135, k =>
+    k === 2 || k === 3
+      ? {
+          order: first,
+          posture: 'assault',
+          assignedAt: 100,
+          x: (x + 250) / 2,
+          z: 250 + k,
+          contact: { x, z: 210 + 25 * k, conf: 1, observedAt: 134 }
+        }
+      : {}
+  );
+  assert.equal(p.why, 'stronger than believed at ' + first);
+  assert.deepEqual([p.focus, p.consolidate, c.held(p), p.effort], [first, null, ...before]);
+  assert.deepEqual(new Set(c.assaults().map(a => a[1])), new Set([first]));
+}
 // The follow-up fails. For 60 s everybody holds; then squads out of contact may go on, on fresh eyes, and never while in contact.
 for (const contact of [false, true]) {
   const c = won(),
@@ -210,5 +232,5 @@ for (const contact of [false, true]) {
   }
 }
 console.log(
-  'Next objective: flag chain, garrisons and main effort, weaker flank, culminated axes, defenders, second win and failed follow-up passed'
+  'Next objective: flag chain, garrisons and main effort, weaker flank, culminated axes, defenders, second win, stronger enemy and failed follow-up passed'
 );
