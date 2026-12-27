@@ -777,6 +777,16 @@
         report.transit = transitShare(rt, c.i);
         report.size = rt.children[c.i] ? rt.children[c.i].length : 0;
       }
+      if (rt.flags.coordinatedAssault && c.order?.wave) {
+        const w = c.order.wave;
+        report.wave = {
+          at: w.at,
+          axis: w.axis,
+          squad: rt.ext[c.i],
+          ready: !!c.lineReady && report.status === 'observe' && report.transit === 0,
+          halted: !!rt.waveStatus?.[c.i]?.halted
+        };
+      }
       if (rt.flags.reactionConfidence && c.order?.reactionAt != null) {
         var reaction = rt.reactionStatus?.[c.i];
         // A squad may choose another action for self-preservation. Report

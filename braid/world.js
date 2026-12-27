@@ -249,7 +249,10 @@
                         rt.flags.openingCommitment = true;
                         if (opts.measuredProximity === true) {
                           rt.flags.measuredProximity = true;
-                          if (opts.recoveryBarrage === true) rt.flags.recoveryBarrage = true;
+                          if (opts.recoveryBarrage === true) {
+                            rt.flags.recoveryBarrage = true;
+                            if (opts.coordinatedAssault === true) rt.flags.coordinatedAssault = true;
+                          }
                         }
                         // Issued capacity per side. The actual fleet and its riders remain local.
                         rt.cfg.issuedLifts = Trucks ? Trucks.count(opts.trucks) : 0;
@@ -2061,6 +2064,13 @@
         var ord = rt.orders[s],
           ob = ord && ord.objectiveId ? rt.objectives.get(ord.objectiveId) : null,
           dest = ob ? { x: ob.x, z: ob.z, id: ob.id } : null;
+        // A lift serves the current leg, not the objective beyond the line.
+        const wave = rt.flags.coordinatedAssault && ord?.wave;
+        if (
+          wave &&
+          (wave.step == null || wave.watch || wave.stopped || rt.t < wave.step || rt.waveStatus?.[s]?.halted)
+        )
+          dest = { x: wave.x, z: wave.z, id: wave.axis };
         return {
           idx: s,
           id: ext,

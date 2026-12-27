@@ -1213,6 +1213,39 @@
         this.stats.staleDirectives = (this.stats.staleDirectives || 0) + 1;
         return;
       }
+      if (this.flags.coordinatedAssault && d.wave) {
+        const w = d.wave;
+        if (
+          I.kind[to] !== KIND.SQUAD ||
+          I.kind[m.from] !== KIND.FORCE ||
+          w.squad !== this.ext[to] ||
+          w.axis !== d.objectiveId ||
+          !this.objectives.has(w.axis) ||
+          d.posture !== 'assault' ||
+          ![w.at, w.x, w.z, w.r, d.issuedAt].every(Number.isFinite) ||
+          !(w.r > 0 && w.at >= 0 && w.at <= d.issuedAt && d.issuedAt <= this.t) ||
+          (w.step !== null && !(Number.isFinite(w.step) && w.step > w.at)) ||
+          typeof w.watch !== 'boolean' ||
+          typeof w.stopped !== 'boolean'
+        ) {
+          this.stats.staleDirectives = (this.stats.staleDirectives || 0) + 1;
+          return;
+        }
+      }
+      if (this.flags.coordinatedAssault && d.waveAt != null) {
+        const w = this.orders[m.from]?.wave;
+        if (
+          !w ||
+          w.at !== d.waveAt ||
+          w.step !== d.waveStep ||
+          !!this.waveStatus?.[m.from]?.halted !== d.waveHalt ||
+          I.isolated[to] ||
+          I.sawWithdraw[to]
+        ) {
+          this.stats.staleDirectives = (this.stats.staleDirectives || 0) + 1;
+          return;
+        }
+      }
       var lastD = this.lastDirective[to];
       if (
         lastD &&
@@ -1298,7 +1331,9 @@
         I.taskPosture[to] = d.posture === 'defend' ? 1 : 0;
         // Observation is voluntary. Keep the isolation and withdrawal cues
         // and do not suppress the next half-second of withdrawal sightings.
-        const observing = this.flags.openingCommitment && (d.probeId || d.probeWatch);
+        const observing =
+          (this.flags.coordinatedAssault && d.waveAt != null) ||
+          (this.flags.openingCommitment && (d.probeId || d.probeWatch));
         if (!observing) f.lastOrderAt[to] = this.t;
         if (d.rallyX != null) {
           f.safeX[to] = d.rallyX;
@@ -1418,6 +1453,19 @@
       if (d.posture !== undefined) kept.posture = d.posture;
       if (d.transit !== undefined) kept.transit = d.transit;
       if (d.size !== undefined) kept.size = d.size;
+      if (
+        this.flags.coordinatedAssault &&
+        d.wave &&
+        I.kind[m.from] === KIND.SQUAD &&
+        I.parent[m.from] === to &&
+        d.wave.squad === this.ext[m.from] &&
+        d.wave.axis === d.order &&
+        Number.isFinite(d.wave.at) &&
+        d.wave.at >= 0 &&
+        d.wave.at <= d.sentAt &&
+        d.sentAt <= this.t
+      )
+        kept.wave = { ...d.wave };
       if (
         this.flags.reactionConfidence &&
         I.kind[m.from] === KIND.SQUAD &&
@@ -2261,6 +2309,7 @@
     this.objectives.forEach(function (o) {
       o.garrison = -1;
     });
+    delete this.waveStatus;
     delete this.probeStatus;
     delete this.reactionStatus;
     delete this.memberCheck;

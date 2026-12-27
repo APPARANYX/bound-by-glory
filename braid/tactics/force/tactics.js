@@ -158,7 +158,7 @@
     });
   }
   // Go to an objective: defend it if the force believes it ours, else assault it.
-  function orderToObjective(rt, force, j, o) {
+  function orderToObjective(rt, force, j, o, wave) {
     var f = rt.f,
       I = rt.i;
     var belief = rt.objBelief[force] || {};
@@ -177,6 +177,21 @@
       dz: d.z,
       r: o.r,
       posture: owner === sideName ? 'defend' : 'assault',
+      ...(wave && owner !== sideName
+        ? {
+            wave: {
+              at: wave.at,
+              axis: wave.axis,
+              squad: rt.ext[j],
+              x: wave.x,
+              z: wave.z,
+              r: wave.r,
+              step: wave.step,
+              watch: wave.observer === rt.ext[j],
+              stopped: wave.stopped != null
+            }
+          }
+        : {}),
       fromX: f.x[j],
       fromZ: f.z[j],
       rallyX: f.safeX[force],
@@ -2712,6 +2727,7 @@
       }
     }
     // Keep the original roster in the brief, without reusing its authority.
+    if (rt.flags.coordinatedAssault && same && old?.wave) P.wave = old.wave;
     if (rt.flags.openingCommitment && old?.opening) P.opening = old.opening;
     if (picture) P.reportedPower = picture;
     if (course) P.courseChoice = course;
@@ -2997,6 +3013,7 @@
       if (selection && !selection.clear.has(rt.ext[s])) continue;
       if (P.effort.indexOf(s) >= 0 || (!P.reserveOut && s === P.reserve) || !effortFit(rt, force, P, s))
         continue;
+      if (rt.flags.coordinatedAssault && P.steps.length && s === P.reserve) continue;
       if (axis && P.consolidate && P.holdAt[s]) continue; // consolidating: it holds its ground
       free.push(s);
     }
@@ -3524,6 +3541,109 @@
     });
   }
 
+  // Keep the attack assignment (including its cost clock) throughout assembly.
+  // The rally point is issued geography. The line is perpendicular to that
+  // approach, a hold area around its centre, never a list of soldier positions.
+  function coordinate(rt, force, P, kids) {
+    if (!P.steps.length || P.consolidate || !P.focus || !P.effort.length) {
+      delete P.wave;
+      return;
+    }
+    const o = rt.objectives.get(P.focus);
+    const members = P.effort.map(j => rt.ext[j]);
+    let w = P.wave;
+    if (
+      !w ||
+      w.axis !== P.focus ||
+      w.members.length !== members.length ||
+      w.members.some((id, k) => members[k] !== id)
+    ) {
+      const dx = rt.f.safeX[force] - o.x,
+        dz = rt.f.safeZ[force] - o.z;
+      const range = Math.hypot(dx, dz);
+      const depth = Math.min(range, o.r + Math.min(EYES_M, Math.max(HOLD_R, (range - o.r) / 2)));
+      w = P.wave = {
+        axis: P.focus,
+        at: rt.t,
+        members,
+        x: o.x + (dx * depth) / (range || 1),
+        z: o.z + (dz * depth) / (range || 1),
+        r: HOLD_R,
+        step: null,
+        observer: null
+      };
+      rt.trace(force, 'assembly', 'form at ' + w.axis + ' ' + members.join(','));
+    }
+    const picture = powerPicture(rt, force, kids, P, P.reserve, P.reserveOut);
+    const inbox = rt.reports[force] || {};
+    const rows = members.map(id => picture.rows.find(row => row.source === id));
+    const releaseAt = rt.t + rt.reports.stepLead;
+    const valid = rows.every((row, k) => {
+      const id = members[k],
+        r = inbox[id];
+      return (
+        row &&
+        !row.excluded &&
+        !row.protected &&
+        row.power > 0 &&
+        P.effort[k] !== P.reserve &&
+        fresh(rt, r, true) &&
+        r.src >= w.at &&
+        r.order === w.axis &&
+        r.posture === 'assault' &&
+        r.wave?.at === w.at &&
+        r.wave.axis === w.axis &&
+        r.wave.squad === id &&
+        r.transit === 0
+      );
+    });
+    const ready = id => {
+      const r = inbox[id];
+      return (
+        r.wave.ready === true &&
+        r.wave.halted === false &&
+        r.status === 'observe' &&
+        contactState(rt, r, true) === false &&
+        dist(r.x, r.z, w.x, w.z) <= w.r
+      );
+    };
+    if (w.step != null) {
+      // Do not recall advancing squads to the line on a late pre-release
+      // receipt. A withdrawal, lost observer or loss of power stops the move.
+      const movers = P.effort.filter(j => rt.ext[j] !== w.observer);
+      if (
+        !valid ||
+        !ready(w.observer) ||
+        !(coursePower(picture, rt, movers).share >= EFFORT_SHARE) ||
+        members.some(id => inbox[id].wave.halted || ['withdraw', 'disengage'].includes(inbox[id].status))
+      ) {
+        if (w.stopped == null) {
+          w.stopped = rt.t;
+          rt.trace(force, 'assembly', 'halt ' + w.axis);
+        }
+      }
+      return;
+    }
+    w.ready = valid ? members.filter(ready) : [];
+    if (
+      members.length < 2 ||
+      w.ready.length !== members.length ||
+      !Number.isFinite(releaseAt) ||
+      members.some(id => releaseAt - inbox[id].src > EVIDENCE_HOT) ||
+      culminatedAny(rt, force, P.focus)
+    )
+      return;
+    const observer = rows.reduce((a, b) => (b.power < a.power ? b : a)).source;
+    const movers = P.effort.filter(j => rt.ext[j] !== observer);
+    const power = coursePower(picture, rt, movers);
+    if (!(power.share >= EFFORT_SHARE)) return;
+    w.observer = observer;
+    w.step = releaseAt;
+    w.power = power;
+    w.sources = members.map(id => inbox[id].src);
+    rt.trace(force, 'assembly', 'release ' + w.axis + ' watch ' + observer + ' step ' + releaseAt);
+  }
+
   function intendRun(c) {
     var rt = c.rt,
       force = c.i;
@@ -3655,6 +3775,8 @@
       )
         why = null;
     }
+    // The covering element must come from the line, not from the reserve.
+    if (rt.flags.coordinatedAssault && /^exploit:/.test(why)) why = null;
     if (why) releaseReserve(rt, force, P, why);
     fillEffort(rt, force, P);
     if (
@@ -3684,6 +3806,7 @@
     }
     if (pending) updateProbe(rt, force, P, pending);
     if (rt.flags.recoveryBarrage) recoverySupport(c, P);
+    if (rt.flags.coordinatedAssault) coordinate(rt, force, P, livingChildren(rt, force));
     // Garrisons on objectives no longer believed ours are free again.
     for (var gk in P.garrison) if (ownerOf(rt, force, P.garrison[gk]) !== mine) delete P.garrison[gk];
     var kids = livingChildren(rt, force),
@@ -3749,7 +3872,15 @@
       if (rt.flags.axisLedger) delete P.holdAt[j];
       assigned[o.id] = (assigned[o.id] || 0) + 1;
       P.sent[j] = o.id;
-      orderToObjective(rt, force, j, o);
+      const wave =
+        rt.flags.coordinatedAssault && P.wave?.axis === o.id && P.wave.members.includes(rt.ext[j])
+          ? P.wave
+          : null;
+      if (rt.flags.coordinatedAssault && !wave && ownerOf(rt, force, o.id) !== mine) {
+        holdGround(rt, force, P, j);
+        continue;
+      }
+      orderToObjective(rt, force, j, o, wave);
     }
   }
   /* axisLedger: a squad outside the main effort, the garrisons and the reserve. No secondary assault:
@@ -4051,6 +4182,7 @@
     if (rt.flags.recoveryBarrage && rt.ledgers?.[force]?.barrage)
       out.barrage = JSON.parse(JSON.stringify(rt.ledgers[force].barrage));
     if (rt.flags.boundedProbe && P.probes) out.probes = JSON.parse(JSON.stringify(P.probes));
+    if (rt.flags.coordinatedAssault && P.wave) out.wave = JSON.parse(JSON.stringify(P.wave));
     if (rt.flags.openingCommitment && P.opening) out.opening = JSON.parse(JSON.stringify(P.opening));
     if (P.reportedPower) out.reportedPower = P.reportedPower;
     if (P.courseChoice) out.courseChoice = P.courseChoice;

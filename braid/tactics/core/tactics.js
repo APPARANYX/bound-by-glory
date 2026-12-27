@@ -124,6 +124,12 @@
   }
   function sendTask(rt, from, to, data) {
     if (rt.flags && rt.flags.scoutHold) data = observerTask(rt, from, to, data);
+    const wave = rt.flags?.coordinatedAssault && rt.orders[from]?.wave;
+    if (wave && data.roleCode !== TASK.withdraw) {
+      data.waveAt = wave.at;
+      data.waveStep = wave.step;
+      data.waveHalt = !!rt.waveStatus?.[from]?.halted;
+    }
     if (!rt._taskKeys) {
       rt._taskKeys = [];
       rt._taskAt = [];
@@ -147,6 +153,7 @@
       data.smokeReq || 0,
       ...(data.rearDash ? [data.rearDash.request, data.rearDash.until, data.rallyX, data.rallyZ] : [])
     ].join('|');
+    if (data.waveAt != null) key += '|wave|' + [data.waveAt, data.waveStep, data.waveHalt].join('|');
     if (rt.flags?.boundedProbe && data.probeWatch) key += '|watch|' + data.probeWatch;
     if (rt.flags?.boundedProbe && data.probeId) key += '|probe|' + data.probeId;
     if (rt._taskKeys[to] !== key || rt.t - (rt._taskAt[to] || -1e9) > 8) {
@@ -166,6 +173,8 @@
     var key = [data.objectiveId, data.posture, round(data.x), round(data.z)].join('|');
     if (rt.flags.reactionConfidence && data.reactionAt != null)
       key += '|reaction|' + data.reactionAt + '|' + data.reactionKind + '|' + data.reactionPartner;
+    if (rt.flags.coordinatedAssault && data.wave)
+      key += '|wave|' + [data.wave.at, data.wave.step, data.wave.watch, data.wave.stopped].join('|');
     if (rt.flags.boundedProbe && data.probe) key += '|probe|' + data.probe.id;
     if (rt._orderKeys[to] !== key || rt.t - (rt._orderAt[to] || -1e9) > 5) {
       data.issuedAt = rt.t;
@@ -225,6 +234,46 @@
     if (c.contact) f.contactAt[i] = t;
     else if (c.threat && f.contactAt[i] > 0 && t - f.contactAt[i] < 6) c.contact = true;
     c.wounded = c.hp < 60;
+    // The squad decides from its own observations. An interrupted wave
+    // cannot be restarted by a duplicate radio order or the clock.
+    if (rt.flags?.coordinatedAssault && I.kind[i] === K.SQUAD && c.order?.wave) {
+      const o = c.order,
+        w = o.wave;
+      const status = rt.waveStatus || (rt.waveStatus = []);
+      let local = status[i];
+      if (!local || local.at !== w.at || local.axis !== w.axis)
+        local = status[i] = { at: w.at, axis: w.axis, halted: false };
+      const risk =
+        c.contact ||
+        !!c.threat ||
+        c.isolated ||
+        c.sawWithdraw ||
+        c.strength < c.doctrine.withdrawStrength ||
+        c.morale > c.doctrine.withdrawStress;
+      const inArea = dist(c.x, c.z, w.x, w.z) <= w.r;
+      if (w.stopped || (w.step != null && (risk || (local.started == null && !inArea)))) local.halted = true;
+      if (!local.halted && !w.watch && w.step != null && t >= w.step) {
+        if (local.started == null) {
+          local.started = t;
+          rt.trace(i, 'assembly', 'step ' + w.axis);
+        }
+      } else {
+        const stop = local.halted || risk;
+        c.order = {
+          ...o,
+          x: stop ? c.x : w.x,
+          z: stop ? c.z : w.z,
+          r: w.r,
+          posture: 'defend',
+          observe: 1,
+          mission: 'departureLine',
+          lookX: o.x,
+          lookZ: o.z
+        };
+        c.lineReady = !stop && inArea;
+        c.lineStop = stop;
+      }
+    }
     /* Danger: contact is likely even if nobody is in sight yet — any belief
        about the enemy, or closing on an objective that is not ours. A squad in
        danger moves by bounding overwatch, not in a column. */
@@ -245,6 +294,18 @@
     }
     if (c.order) {
       c.inOrder = dist(c.x, c.z, c.order.x, c.order.z) <= (c.order.r || 32);
+    }
+    if (rt.flags?.coordinatedAssault && c.task?.waveAt != null) {
+      const w = rt.orders[p]?.wave;
+      if (
+        !w ||
+        w.at !== c.task.waveAt ||
+        w.step !== c.task.waveStep ||
+        !!rt.waveStatus?.[p]?.halted !== c.task.waveHalt ||
+        c.isolated ||
+        c.sawWithdraw
+      )
+        c.task = null;
     }
     // A delayed or superseded regroup task cannot keep a soldier moving.
     if (

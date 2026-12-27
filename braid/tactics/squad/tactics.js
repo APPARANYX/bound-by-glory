@@ -1042,6 +1042,14 @@
         };
         // A bound (or a spell of holding) from before this spell of the action, or a bound forward, is not this one's.
         if (f.actionStart[c.i] > f.boundStart[c.i] && I.boundTeam[c.i] !== -1) I.boundTeam[c.i] = -1;
+        if (rt.flags.coordinatedAssault && o.mission === 'departureLine') {
+          for (const j of kids) {
+            if (probeFallback(rt, j)) continue;
+            if (c.lineStop) holdHere(j);
+            else task(j, inArea ? TASK.hold : TASK.advance, o.x, o.z, r, f.safeX[c.i], f.safeZ[c.i]);
+          }
+          return;
+        }
         if (rt.flags.boundedProbe && o.mission === 'boundedProbe') return runProbe(c, kids, holdHere);
         var guarded = rt.flags.routeCover && o.mission === 'pullBackObserve';
         var reactive = rt.flags.reactionConfidence && o.reactionAt != null;

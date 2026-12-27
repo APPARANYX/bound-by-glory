@@ -50,6 +50,8 @@
       picture = [],
       assignments = [];
     picture[hq] = reports;
+    // Issued radio propagation allowance plus a squad decision interval.
+    if (rt.flags.coordinatedAssault) picture.stepLead = rt.cfg.radioDelay + 0.4 + rt.cfg.think[Core.K.SQUAD];
     if (rt.flags.boundedProbe) picture.probeEpoch = rt.epoch;
     if (rt.flags.openingCommitment) picture.issuedLifts = rt.cfg.issuedLifts;
     if (rt.flags.terrainIntel && rt.reports.ground) {
