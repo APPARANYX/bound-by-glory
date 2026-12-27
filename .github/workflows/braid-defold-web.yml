@@ -233,13 +233,18 @@ jobs:
         run: |
           set -euo pipefail
           base="https://test.ivandpopov.com/${WEB_ROOT}/defold/$SLUG/"
+          # grep -q may stop at an early match while curl is still writing a large page.
+          # Under pipefail that closes the pipe and fails an otherwise valid build.
+          build_json="$RUNNER_TEMP/braid-build.json"
+          page_html="$RUNNER_TEMP/braid-page.html"
           for url in "$base" "${base}debug/"; do
             for i in 1 2 3 4 5; do
-              if curl -fsSL "${url}build.json?t=$(date +%s)" | grep -q "$SHA"; then break; fi
+              if curl -fsSL "${url}build.json?t=$(date +%s)" -o "$build_json" && grep -q "$SHA" "$build_json"; then break; fi
               [[ $i == 5 ]] && { echo "::error::$url is not serving $SHA"; exit 1; }
               sleep 10
             done
-            curl -fsSL "$url" | grep -qi '<canvas'
+            curl -fsSL "$url" -o "$page_html"
+            grep -qi '<canvas' "$page_html"
             wasm="$(cd "$RUNNER_TEMP/site" && ls *.wasm | head -1)"
             type="$(curl -fsSI "$url$wasm" | tr -d '\r' | awk -F': ' 'tolower($1)=="content-type"{print $2}')"
             echo "$url$wasm is served as: $type"
