@@ -1,7 +1,8 @@
 /* #879 3c: SC-001 episodes, and why a man with usable cover in reach is not in it 10 s later. Observe only.
    Kit's SC-001 proxy (#858): every second, an episode starts for a live man with a target, not in cover, not embarked,
    with BattleCoverPositions.candidates(man, sim, target, R) > 0, at most one per man per 60 s, at R = 26 m and 50 m.
-   It is followed for 10 s and ends as one outcome:
+   Keep the original one-second enrollment cadence. Follow open episodes on every simulation step
+   through +10 s inclusive. On a step past the deadline use only the last in-window state. Outcomes:
      in-cover                prone cover potential at his position <= 0.88 (the soldier mind's own test)
      in-station              (#879 3d) he occupies his building firing station: behind a navigation wall, which the
                              obstacle field cannot see, so the 0.88 test reads 1.0 there; counted apart, so SC-001
@@ -41,6 +42,7 @@
     AT_SLOT_M = 1.5,
     c,
     perR,
+    nextEnrollment,
     events,
     mine,
     skillEvents,
@@ -59,7 +61,7 @@
     return !!(t && t.occupiedAt != null);
   }
   var REACTIONS = { flee: 1, cower: 1, freeze: 1, rage: 1 };
-  /* What kept take-cover from running this second, in runDrill's then select()'s order. windows caches each squad's
+  /* What kept take-cover from running this step, in runDrill's then select()'s order. windows caches each squad's
      covered-maneuver window for the sample. */
   function heldBy(s, sim, windows) {
     var e = s.eng || {},
@@ -232,7 +234,7 @@
       bump(r.candidateTypes, t, d.types[t]);
     });
   }
-  function close(r, ep, s, sim, outcome) {
+  function close(r, ep, s, outcome) {
     var side = (r.bySide[s.faction] = r.bySide[s.faction] || {
       episodes: 0,
       inCover: 0,
@@ -275,24 +277,24 @@
   function ownBound(e) {
     return String(e.moveReason || '').indexOf('soldier-skill:take-cover') === 0;
   }
-  /* The last slot he was bound to inside the window. */
+  /* Snapshot the last live step. At 0.15 s the next step after +9.90 s is already too late. */
   function trackSlot(ep, s) {
     var e = s.eng || {},
       cv = e.cover;
-    if (e.state === 'bound' && cv) ep.slot = { x: cv.x, z: cv.z, own: ownBound(e) };
-  }
-  function cause(ep, s, sim) {
-    var e = s.eng || {},
-      cv = e.cover,
-      p = s.root.position;
-    if (e.state === 'bound' && cv)
-      return (
-        'bounding:' + (ownBound(e) ? 'own' : 'controller') + ' ' + bucket(Math.hypot(p.x - cv.x, p.z - cv.z))
-      );
+    ep.state = e.state || '?';
+    ep.bounding = e.state === 'bound' && !!cv;
+    if (ep.bounding) ep.slot = { x: cv.x, z: cv.z, own: ownBound(e) };
     if (ep.slot) {
-      if (Math.hypot(p.x - ep.slot.x, p.z - ep.slot.z) < AT_SLOT_M)
-        return 'at-slot-not-cover:' + (ep.slot.own ? 'own' : 'controller');
-      return 'left-slot:' + (e.state || '?');
+      var p = s.root.position;
+      ep.remaining = Math.hypot(p.x - ep.slot.x, p.z - ep.slot.z);
+    }
+  }
+  function cause(ep, s) {
+    if (ep.slot) {
+      var owner = ep.slot.own ? 'own' : 'controller';
+      if (ep.bounding) return 'bounding:' + owner + ' ' + bucket(ep.remaining);
+      if (ep.remaining < AT_SLOT_M) return 'at-slot-not-cover:' + owner;
+      return 'left-slot:' + ep.state;
     }
     var list = (events.get(s) || []).filter(function (x) {
         return x.t >= ep.at - 1e-6 && x.t <= ep.at + FOLLOW_S + 1e-6;
@@ -306,7 +308,7 @@
         else bump(searches, x.code);
       } else bump(gates, x.code);
     });
-    if (selected) return 'left-slot:' + (e.state || '?');
+    if (selected) return 'left-slot:' + ep.state;
     if (Object.keys(searches).length) return 'search-failed:' + commonest(searches);
     var real = Object.keys(gates).filter(function (k) {
       return k !== 'cadence';
@@ -331,8 +333,9 @@
     return 'not-attempted:' + held;
   }
   (root.BattleProbes = root.BattleProbes || {})['sc001-episodes'] = {
-    every: 1,
+    every: 0,
     start: function () {
+      nextEnrollment = 0;
       c = { followSeconds: FOLLOW_S, byRadius: {} };
       perR = RADII.map(function (R) {
         var r = (c.byRadius[R + 'm'] = {
@@ -361,42 +364,38 @@
     },
     sample: function (sim) {
       install();
-      var all = root.BattleModules.unitsFor(sim),
-        now = +sim.time || 0,
+      var now = +sim.time || 0,
         windows = new Map();
+      perR.forEach(function (q) {
+        q.open.forEach(function (ep, s) {
+          var age = now - ep.at,
+            outcome;
+          if (age > FOLLOW_S + 1e-6) outcome = cause(ep, s);
+          else if (s.dead) outcome = 'died';
+          else if (inCover(s, sim)) {
+            ep.coverAt = now;
+            outcome = 'in-cover';
+          } else if (inStation(s)) outcome = 'in-station';
+          else {
+            bump(ep.states, stateLabel(s));
+            bump(ep.held, heldBy(s, sim, windows));
+            trackSlot(ep, s);
+            if (age < FOLLOW_S - 1e-6) return;
+            outcome = cause(ep, s);
+          }
+          close(q.r, ep, s, outcome);
+          q.open.delete(s);
+        });
+      });
+      if (now + 1e-9 < nextEnrollment) return;
+      nextEnrollment = now + 1;
+      var all = root.BattleModules.unitsFor(sim);
       for (var i = 0; i < all.length; i++) {
         var s = all[i];
         if (!s || !s.root) continue;
         var held = null;
         for (var k = 0; k < perR.length; k++) {
-          var q = perR[k],
-            ep = q.open.get(s);
-          if (ep) {
-            if (s.dead) {
-              close(q.r, ep, s, sim, 'died');
-              q.open.delete(s);
-              continue;
-            }
-            if (inCover(s, sim)) {
-              ep.coverAt = now;
-              close(q.r, ep, s, sim, 'in-cover');
-              q.open.delete(s);
-              continue;
-            }
-            if (inStation(s)) {
-              close(q.r, ep, s, sim, 'in-station');
-              q.open.delete(s);
-              continue;
-            }
-            bump(ep.states, stateLabel(s));
-            bump(ep.held, held || (held = heldBy(s, sim, windows)));
-            trackSlot(ep, s);
-            if (now - ep.at >= FOLLOW_S - 1e-6) {
-              close(q.r, ep, s, sim, cause(ep, s, sim));
-              q.open.delete(s);
-            }
-            continue;
-          }
+          var q = perR[k];
           if (s.dead || !s.target || s.target.dead || embarked(s)) continue;
           if (q.last.has(s) && now - q.last.get(s) < GAP_S) continue;
           if (inCover(s, sim)) continue;
@@ -418,7 +417,7 @@
           };
           /* The episode keeps Kit's proxy's start; a man already holding his station ends it at once. */
           if (inStation(s)) {
-            close(q.r, fresh, s, sim, 'in-station');
+            close(q.r, fresh, s, 'in-station');
             continue;
           }
           bump(fresh.states, stateLabel(s));

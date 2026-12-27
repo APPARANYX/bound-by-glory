@@ -298,14 +298,9 @@ function play(withEpisodes, withElig) {
     E = w.root.BattleProbes['cover-eligibility'];
     E.start(sim);
   }
-  let acc = 0;
   for (let i = 0; i < 600; i++) {
     w.lab.advance(1);
-    acc += 0.15;
-    if (acc >= 1 - 1e-9) {
-      acc -= 1;
-      if (P) P.sample(sim);
-    }
+    if (P) P.sample(sim);
   }
   const end = sim._roster.us
     .concat(sim._roster.ge)
@@ -360,14 +355,9 @@ consistent(both.episodes.byRadius['26m'], 'lab 26m');
   new Function('window', PROBE)(w.root);
   const P = w.root.BattleProbes['sc001-episodes'];
   P.start(w.sim);
-  let acc = 0;
   for (let i = 0; i < 400; i++) {
     w.lab.advance(1);
-    acc += 0.15;
-    if (acc >= 1 - 1e-9) {
-      acc -= 1;
-      P.sample(w.sim);
-    }
+    P.sample(w.sim);
   }
   const r = P.report(w.sim).byRadius['26m'];
   assert.ok(

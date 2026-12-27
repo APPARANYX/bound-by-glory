@@ -1,6 +1,6 @@
 /* #879 cover-gaps census (after #974): where on the map men stand when they lack cover. Observe only: reads positions,
    targets, squads' missions and anchors, the obstacle field, the scenario's buildings and the cover owner's slot list;
-   writes nothing and draws no random number. Sampled every 1 s.
+   writes nothing and draws no random number. Enroll every 1 s and follow open episodes and exposures on each step.
    Three populations:
      episodes    Kit's SC-001 proxy at 26 m, started exactly as sc001-episodes starts it: a live man with a live
                  target, not embarked, not in cover (prone cover potential above 0.88), with
@@ -37,6 +37,7 @@
     ep,
     ex,
     inFlee,
+    nextEnrollment,
     slotsCache;
   function bump(map, key) {
     map[key] = (map[key] || 0) + 1;
@@ -200,36 +201,37 @@
     var T = root.BattleSquadTransport;
     return !!(T && T.carrierId && T.carrierId(s) != null);
   }
-  /* A tracker's open start: closes it on death, cover or station, or when the window ends; true while it is open. */
-  function follow(q, s, sim, now) {
-    var e = q.open.get(s);
-    if (!e) return false;
-    var outcome = s.dead
-      ? 'died'
-      : inCover(s, sim)
-        ? 'in-cover'
-        : inStation(s)
-          ? 'in-station'
-          : now - e.at >= FOLLOW_S - 1e-6
-            ? 'missed'
-            : null;
-    if (outcome) {
+  /* Match sc001-episodes, including when no tick lands exactly on +10 s. */
+  function follow(q, sim, now) {
+    q.open.forEach(function (e, s) {
+      var age = now - e.at,
+        outcome = 'missed';
+      if (age <= FOLLOW_S + 1e-6) {
+        if (s.dead) outcome = 'died';
+        else if (inCover(s, sim)) outcome = 'in-cover';
+        else if (inStation(s)) outcome = 'in-station';
+        else if (age < FOLLOW_S - 1e-6) return;
+      }
       record(e.faction, e.names, e.ctx, outcome);
       q.open.delete(s);
-    }
-    return true;
+    });
   }
   (root.BattleProbes = root.BattleProbes || {})['cover-gaps'] = {
-    every: 1,
+    every: 0,
     start: function () {
+      nextEnrollment = 0;
       c = { total: block(), bySide: {} };
       ep = { open: new Map(), last: new Map() };
       ex = { open: new Map(), last: new Map() };
       inFlee = new Set();
     },
     sample: function (sim) {
+      var now = +sim.time || 0;
+      follow(ep, sim, now);
+      follow(ex, sim, now);
+      if (now + 1e-9 < nextEnrollment) return;
+      nextEnrollment = now + 1;
       var men = root.BattleModules.unitsFor(sim),
-        now = +sim.time || 0,
         C = root.BattleCoverPositions;
       slotsCache = null;
       for (var i = 0; i < men.length; i++) {
@@ -240,11 +242,9 @@
           inFlee.add(s);
           record(s.faction, ['flee'], context(s, sim), null);
         } else if (!fleeing) inFlee.delete(s);
-        var epOpen = follow(ep, s, sim, now),
-          exOpen = follow(ex, s, sim, now);
         if (s.dead || !s.target || s.target.dead || embarked(s)) continue;
-        var wantEp = !epOpen && !(ep.last.has(s) && now - ep.last.get(s) < GAP_S),
-          wantEx = !exOpen && !(ex.last.has(s) && now - ex.last.get(s) < GAP_S);
+        var wantEp = !(ep.last.has(s) && now - ep.last.get(s) < GAP_S),
+          wantEx = !(ex.last.has(s) && now - ex.last.get(s) < GAP_S);
         if ((!wantEp && !wantEx) || inCover(s, sim)) continue;
         var cands = C && C.candidates ? C.candidates(s, sim, s.target, SEARCH_M) : [],
           usable = !!(cands && cands.length),
