@@ -479,7 +479,8 @@
       inC = 0,
       judged = 0,
       age = 0,
-      near = Infinity;
+      near = Infinity,
+      measuredNear = Infinity;
     for (var key in L.sq) {
       var list = L.sq[key],
         last = list.length ? list[list.length - 1] : null;
@@ -498,8 +499,12 @@
         // Current pressure also requires a hot observation on this axis.
         if (historyContact(rt, list[k], false, list[k].t)) c++;
       }
-      near = Math.min(near, dist(last.x, last.z, o.x, o.z));
+      // A fresh fix belongs in the brief immediately. For the exception,
+      // require the same continuous history used to measure ground and cost.
+      const range = dist(last.x, last.z, o.x, o.z);
+      near = Math.min(near, range);
       if (last.t - first.t < AXIS_FULL) continue;
+      if (rt.flags.measuredProximity) measuredNear = Math.min(measuredNear, range);
       judged++;
       men += last.men;
       cost += Math.max(0, first.men - last.men);
@@ -517,6 +522,7 @@
       contact: +(inC / judged).toFixed(2),
       age: +age.toFixed(1),
       near: +near.toFixed(0),
+      ...(rt.flags.measuredProximity ? { measuredNear: +measuredNear.toFixed(0) } : {}),
       momentum: +(cost / Math.max(1, ground)).toFixed(2)
     };
   }
@@ -592,13 +598,14 @@
       var st = axisStats(rt, force, o);
       if (!st) continue;
       L.last[o.id] = st;
+      const witness = rt.flags.measuredProximity ? st.measuredNear : st.near;
       var stuck = st.ground < 15 && (st.cost >= 1.5 || (st.ground < 5 && st.contact >= 0.75));
       if (
         !axisCulminated(rt, force, o.id) &&
         st.age <= EVIDENCE_HOT &&
         st.contact >= 0.5 &&
         stuck &&
-        !(st.near <= AXIS_NEAR && st.ground >= 5)
+        !(witness <= AXIS_NEAR && st.ground >= 5)
       ) {
         L.culm[o.id] = {
           t: rt.t,

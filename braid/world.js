@@ -247,6 +247,7 @@
                       rt.flags.boundedProbe = true;
                       if (opts.openingCommitment === true) {
                         rt.flags.openingCommitment = true;
+                        if (opts.measuredProximity === true) rt.flags.measuredProximity = true;
                         // Issued capacity per side. The actual fleet and its riders remain local.
                         rt.cfg.issuedLifts = Trucks ? Trucks.count(opts.trucks) : 0;
                       }
