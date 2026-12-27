@@ -130,7 +130,7 @@ function skinChannel(value, delta) {
 // Stitch the unoccupied margins once, in output coordinates. Feather the
 // overlaps so edits revealing the area behind an ear or hairline show fabric.
 function portraitBackdrop(g, sheet) {
-  const paper = g.createImageData(512, 468).data;
+  const paper = g.createImageData(512, 512).data;
   for (let n = 0; n < 6; n++) {
     const left = n * 82;
     g.drawImage(sheet, (n % 3) * 512, n >= 3 ? 512 : 0, 102, 390, 0, 0, 102, 390);
@@ -146,7 +146,7 @@ function portraitBackdrop(g, sheet) {
     }
   }
   // Continue the texture below shoulder height at the outside corners.
-  for (let y = 390; y < 468; y++) {
+  for (let y = 390; y < 512; y++) {
     const source = (779 - y) * 2048;
     paper.copyWithin(y * 2048, source, source + 2048);
   }
@@ -176,11 +176,85 @@ function outlineSideWave(mask) {
     for (let y = 6; y < Math.min(75, cut + 10); y++) mask[512 * y + x] = 255 * faceRamp((y - cut + 3) / 6);
   }
 }
+// Left and right edges of the uniforms, read inward from the two sides of
+// each sheet. Sample every 20 px to the epaulette, then every 10 up the collar.
+// Only blend at the shirt itself. Including any surrounding photographic
+// backdrop creates a second dark outline above the shoulders.
+const shirtEdges = [
+  [
+    [478, 469, 460, 451, 441, 431, 425, 419, 411, 396, 380, 370, 366, 365, 365],
+    [483, 475, 466, 457, 446, 434, 423, 412, 401, 387, 378, 371, 366, 365, 365]
+  ],
+  [
+    [483, 475, 467, 458, 447, 436, 431, 426, 421, 410, 396, 382, 374, 370, 369],
+    [486, 477, 469, 460, 450, 439, 433, 422, 412, 401, 388, 377, 373, 370, 369]
+  ]
+];
+function shirtLine(x, face) {
+  const side = Math.min(x, 511 - x);
+  const edge = shirtEdges[faceSet(face)][x < 256 ? 0 : 1];
+  const sample = Math.min(edge.length - 1, side < 100 ? side / 20 : 5 + (side - 100) / 10);
+  const k = Math.floor(sample);
+  return edge[k] + (sample - k) * ((edge[k + 1] ?? edge[k]) - edge[k]);
+}
+// Edges below the ears, sampled every 15 px from row 305 to 365.
+// The shadows under the jaw are sometimes as neutral as the backdrop.
+// Keep this contour independent of the brightness or hue of the skin.
+const neckEdges = [
+  [
+    [161, 162, 160, 161, 161],
+    [366, 366, 365, 364, 364]
+  ],
+  [
+    [151, 152, 153, 154, 156],
+    [367, 365, 363, 361, 361]
+  ],
+  [
+    [163, 164, 168, 170, 172],
+    [366, 365, 362, 360, 359]
+  ],
+  [
+    [165, 166, 167, 168, 168],
+    [365, 365, 363, 361, 361]
+  ],
+  [
+    [157, 159, 159, 161, 163],
+    [366, 364, 362, 362, 361]
+  ],
+  [
+    [159, 162, 165, 166, 168],
+    [367, 365, 361, 357, 358]
+  ],
+  [
+    [164, 167, 173, 176, 176],
+    [359, 357, 351, 349, 349]
+  ],
+  [
+    [161, 163, 170, 173, 173],
+    [358, 354, 349, 345, 344]
+  ],
+  [
+    [160, 163, 168, 175, 180],
+    [362, 360, 356, 346, 342]
+  ],
+  [
+    [169, 173, 177, 180, 181],
+    [359, 357, 351, 347, 345]
+  ],
+  [
+    [165, 168, 173, 177, 177],
+    [358, 356, 351, 347, 344]
+  ],
+  [
+    [168, 172, 178, 184, 185],
+    [362, 359, 353, 345, 342]
+  ]
+];
 // Derive a soft silhouette from the unedited sheet, before applying tint or
 // skin adjustments. The backdrop has low chroma and a narrow brightness range.
 // Only accept runs along the outer edge, keeping eyes and inner shadows solid.
 function portraitMask(pixels, face) {
-  const mask = new Uint8ClampedArray(512 * 468);
+  const mask = new Uint8ClampedArray(512 * 512);
   for (let y = 6; y <= 365; y++) {
     const row = 512 * y;
     let start = 512,
@@ -208,15 +282,54 @@ function portraitMask(pixels, face) {
       mask.fill(0, row + Math.min(416, end + limit + 1), row + 416);
     } else mask.fill(0, row + 104, row + 416);
   }
+  // Rows span the inside of the face, but can also span open spaces between
+  // two curls. Trim exposed cloth from above before tinting a bright style.
+  for (let x = 104; x < 416; x++) {
+    let run = 0;
+    const crown = Math.abs(x - facePoints[face][8]) < 66 ? 48 : 104;
+    for (let y = 6; y < crown; y++) {
+      const i = 512 * y + x,
+        r = pixels[i * 4],
+        g = pixels[i * 4 + 1],
+        b = pixels[i * 4 + 2];
+      const cloth = faceBand(g - 78, 12, 25) * faceBand(r - g - 10, 5, 10) * faceBand(g - b - 10, 5, 10);
+      run = cloth < 0.25 ? run + 1 : 0;
+      if (run >= 3) break;
+      mask[i] *= 1 - cloth;
+    }
+  }
   if (face === 6) outlineSideWave(mask);
-  // Feather the stationary shoulders into the paper, without letting
-  // a different shirt replace the open space beside the previous head.
-  for (let x = 0; x < 512; x++) {
-    const side = Math.min(x, 511 - x);
-    const shoulder = Math.max(365, 458 - 0.47 * side - 1.28 * Math.max(0, side - 110));
-    const neck = mask[365 * 512 + x];
-    for (let y = 366; y < 468; y++) {
-      mask[512 * y + x] = Math.max(neck, 255 * faceRamp((y - shoulder) / 10));
+  // The hollow above each ear of the bare scalp is open backdrop. Avoid
+  // connecting the tip of the ear to the skull with an opaque horizontal line.
+  if (face === 5) {
+    for (let y = 190; y < 213; y++) {
+      for (let x = 135; x <= 387; x++) {
+        const dx = Math.abs(x - 261);
+        if (dx < 112) continue;
+        const j = 512 * y + x;
+        const warmth = pixels[4 * j] - pixels[4 * j + 1];
+        const gap = faceBand(y - 197, 3, 13) * faceRamp((dx - 112) / 5);
+        mask[j] *= 1 - gap * (1 - faceRamp((warmth - 12) / 10));
+      }
+    }
+  }
+  // Trace each neck to its own collar. The shirt is stationary and the
+  // original photo is fully opaque below the small edge transition.
+  const lines = Array.from({ length: 512 }, (_, x) => shirtLine(x, face));
+  for (let y = 305; y < 512; y++) {
+    const t = Math.min(4, (y - 305) / 15),
+      k = Math.min(3, Math.floor(t));
+    const [left, right] = neckEdges[face].map(edge => edge[k] + (edge[k + 1] - edge[k]) * (t - k));
+    const trace = faceRamp((y - 305) / 8);
+    for (let x = 0; x < 512; x++) {
+      const line = lines[x];
+      const i = 512 * y + x;
+      if (y >= line + 3) mask[i] = 255;
+      else {
+        const neck = faceRamp((Math.min(x - left, right - x) + 2) / 5);
+        const alpha = Math.max(neck, faceRamp((y - line + 7) / 10));
+        mask[i] += trace * (255 * alpha - mask[i]);
+      }
     }
   }
   // Short gaps at the outer curls can miss the scanline threshold.
@@ -230,7 +343,7 @@ function portraitMask(pixels, face) {
       joined[i] = Math.max(mask[i], Math.min(above, below));
     }
   }
-  for (let y = 3; y < 365; y++) {
+  for (let y = 3; y < 382; y++) {
     for (let x = 96; x < 416; x++) {
       const i = y * 512 + x;
       mask[i] = (4 * joined[i] + joined[i - 512] + joined[i + 512] + joined[i - 1] + joined[i + 1]) / 8;
@@ -251,22 +364,74 @@ function drawFaceTile(g, sheets, face, width, height) {
     height
   );
 }
-function pinnedHair(face, dx, y, line, lock, r, green) {
-  // Separate the part and temple skin from light catches on the hair.
-  const warm = faceRamp((r - green - 14) / 19);
-  const temple = faceRamp((y - line + 38) / 34);
-  const pigment = 1 - temple * warm * faceRamp((green - 34) / 62);
-  const part = face === 8 ? faceBand(dx + 1, 3, 14) * faceRamp((green - 30) / 47) : 0;
-  const glint = faceRamp((green - 57) / 60);
-  const weave = faceRamp((r - green - 8) / 12);
-  const sheen = face === 6 ? 1 - 0.8 * glint * (1 - weave * faceRamp((117 - y) / 63)) : 1;
-  return (
-    Math.max(lock, faceRamp((line + 16 - y) / 21) * faceRamp((30 - r + green) / 15)) *
-    faceRamp((213 - y) / 16) *
-    pigment *
-    (1 - part) *
-    sheen
-  );
+// Shadow, median and highlight of the hair in each photograph, sampled
+// inside the hairline. A lookup table moves these levels to a natural range
+// for the new shade, preserving the order and contrast of individual strands.
+const strandLevels = [
+  [12, 30, 77],
+  [12, 29, 58],
+  [11, 22, 50],
+  [13, 33, 72],
+  [18, 45, 85],
+  null,
+  [11, 43, 90],
+  [8, 24, 48],
+  [10, 24, 55],
+  [10, 31, 67],
+  [25, 91, 139],
+  [8, 26, 51]
+];
+const tintLevels = [
+  [9, 24, 53],
+  [11, 32, 71],
+  [14, 44, 89],
+  [16, 48, 97],
+  [18, 61, 110],
+  [23, 86, 138],
+  [21, 68, 120],
+  [29, 96, 155]
+];
+function hairLut(face, tint) {
+  if (!strandLevels[face] || tint === nativeTint[face]) return null;
+  const [lo, mid, hi] = strandLevels[face];
+  const [dark, body, light] = tintLevels[tint];
+  const rgb = hairTones[tint];
+  const strength = [0.65, 0.81, 0.74, 0.49, 0.86, 1.04, 0.72, 0.75][tint];
+  const table = new Float32Array(256 * 3);
+  for (let green = 0; green < 256; green++) {
+    let l;
+    if (green < lo) l = (dark * green) / lo;
+    else if (green < mid) l = dark + ((body - dark) * (green - lo)) / (mid - lo);
+    else if (green < hi) l = body + ((light - body) * (green - mid)) / (hi - mid);
+    else l = light + ((228 - light) * (green - hi)) / (green - hi + 100);
+    // Deep roots and specular reflections carry less chroma than the midtones.
+    const chroma = (0.38 + 0.62 * faceRamp(l / 40)) * (1 - 0.87 * faceRamp((l - 72) / 124));
+
+    for (let k = 0; k < 3; k++) table[3 * green + k] = l * (1 + (rgb[k] / rgb[1] - 1) * chroma * strength);
+  }
+  return table;
+}
+// Weight roots and the part by their source color. Treat highlights inside
+// the style as hair even if they are brighter than nearby skin.
+function strandMask(face, dx, y, line, r, g, b) {
+  if (!hairEdge[face] || y > 238 || y > line + 18) return 0;
+  const ax = Math.abs(dx);
+  // Where curls overlap, the silhouette can contain small gaps of cloth.
+  const nearEdge = Math.max(faceRamp((62 - y) / 24), faceRamp((ax - 70) / 42));
+  const cloth = faceBand(g - 78, 9, 24) * faceBand(r - g - 10, 3, 9) * faceBand(g - b - 10, 4, 10);
+  const part = face === 8 ? faceBand(dx + 1, 4, 16) * faceRamp((g - 26) / 47) : 0;
+  const pale = face === 4 || face === 10;
+  const darkSkin = face === 1 || face === 7;
+  const offset = pale ? 12 : darkSkin ? -4 : 0;
+  const warm = faceRamp((r - g - 9 - offset) / 17);
+  const root = faceRamp((y - line + 43) / 39);
+  const skin = warm * faceRamp((g - 18 - offset) / 37);
+
+  const blend = faceRamp((line + 13 - y) / 25);
+  const density = 1 - root * skin;
+  const overEar = faceRamp((ax - 93) / 10) * (1 - faceRamp((ax - 114) / 12));
+  const end = faceSet(face) ? 207 : 193 + 43 * overEar;
+  return blend * density * (1 - part) * (1 - nearEdge * cloth) * faceRamp((end - y) / 25);
 }
 function portraitInk(g, sheets, face, s, top, masks) {
   drawFaceTile(g, sheets, face, 512, 512);
@@ -286,14 +451,11 @@ function portraitInk(g, sheets, face, s, top, masks) {
       return skinChannel(v, s.skinDelta);
     })
   );
-  const hairLight = [44, 34, 35, 41, 68, 0, 52, 34, 35, 39, 103, 34][face];
-  const pinned = faceSet(face) === 1;
-  const topEdge = face === 1 || face === 4 ? 20 : 12;
-  const radius = [137, 129, 143, 138, 126][face];
+  const dye = hairLut(face, s.tint);
   for (let x = 0; x < 512; x++) {
     const dx = x - cx,
       ax = Math.abs(dx);
-    if (ax >= (pinned ? 170 : 153)) continue;
+    if (ax >= 170) continue;
     const line = hairEdge[face] ? hairBoundary(dx, face) : -100;
     const eyeX = x < (lx + rx) / 2 ? lx : rx,
       eyeY = eyeX === lx ? ly : ry,
@@ -308,8 +470,7 @@ function portraitInk(g, sheets, face, s, top, masks) {
         skin = Math.max(skin, faceBand(dx, 84, 107) * faceBand(y - 254, 86, 136));
       if (y > 355) skin *= faceRamp((105 - ax - Math.max(0, y - 390) * 0.23) / 14);
       // Keep a borrowed hairstyle's highlights independent of the skin slider.
-      const lock = y < 218 ? faceRamp((line + 3 - y) / 14) : 0;
-      const strand = pinned && y < 218 ? pinnedHair(face, dx, y, line, lock, r, green) : 0;
+      const strand = y < 239 ? strandMask(face, dx, y, line, r, green, b) : 0;
       skin *= 1 - strand;
       const ey = y - eyeY;
       const eye = faceBand(ex, 13, 27) * faceBand(ey, 5, 11);
@@ -335,30 +496,15 @@ function portraitInk(g, sheets, face, s, top, masks) {
           for (let k = 0; k < 3; k++) p[i + k] += (iris[k] * lum - p[i + k]) * tint;
         }
       }
-      // Below the part, mix the photographic hair with the selected hue.
-      // Protect ears and background near the tips of the sideburns.
-      if (s.tint !== nativeTint[face] && hairEdge[face] && y < 218 && y < line + 22) {
-        // The matte includes the outer curls, even where light catches them.
-        let alpha = strand;
-        if (!pinned) {
-          const leftOrRight = faceRamp((radius + 3 - ax) / 10);
-          const cap = faceRamp((y - topEdge - 89 * (ax / radius) ** 3 + 6) / 14);
-          const edge = faceRamp((line + 19 - y) / 22);
-          const pigment = Math.max(lock, faceRamp((30 - (r - green)) / 13));
-          const dark = faceRamp((79 - green) / 28);
-          const hairMask = face === 4 ? Math.max(dark, faceRamp((r - green - 12) / 11)) : dark;
-          alpha = cap * edge * pigment * leftOrRight * faceRamp((212 - y) / 25) * hairMask;
+      if (dye && strand) {
+        for (let k = 0; k < 3; k++) {
+          const target = dye[3 * green + k] + 0.12 * (p[i + k] - green);
+          p[i + k] += (target - p[i + k]) * strand;
         }
-        const lum = Math.max(0.01, green / hairLight);
-        const multiplier = pinned
-          ? Math.min(1.23, 0.75 * Math.pow(lum, 0.73))
-          : Math.min(1.22, 0.79 * lum + 0.035);
-        for (let k = 0; k < 3; k++)
-          p[i + k] += (tone[k] * multiplier + 0.33 * (p[i + k] - green) - p[i + k]) * alpha;
       }
       if (!top && s.tint !== nativeTint[face] && Math.abs(ex) < 43 && ey < -6 && ey > -41) {
         const brow = faceBand(ex, 25, 43) * faceBand(ey + 20, 6, 16) * faceRamp((ref[1] * 0.68 - green) / 45);
-        for (let k = 0; k < 3; k++) p[i + k] += (tone[k] * (0.24 + green * 0.009) - p[i + k]) * brow * 0.42;
+        for (let k = 0; k < 3; k++) p[i + k] += (tone[k] * (0.16 + green * 0.007) - p[i + k]) * brow * 0.29;
       }
     }
   }
@@ -381,9 +527,14 @@ function facePrint(g, sheets, s, masks) {
         // Carry the full side curl to the ear without including the donor brow.
         if (x < facePoints[s.head][8] && (hair === 6 || s.head === 6)) seam += 39 * faceRamp((dx - 112) / 22);
       }
+      // Follow the shaved temple down to the ear. Match its height to the
+      // receiving face without borrowing the donor's eyes or eyebrows.
+      const shaved = hair === 5;
+      if (shaved) seam = 143 + faceRamp((dx - 83) / 23) * (77 + 14 * faceBand(dx, 111, 127));
       for (let y = 0; y < seam + 15; y++) {
+        const sy = shaved ? Math.round(y - [4, 5, 11, 7, -4][s.head] * faceRamp((y - 125) / 64)) : y;
         const i = 4 * (512 * y + x),
-          j = 4 * (512 * y + Math.min(511, Math.max(0, x + shift)));
+          j = 4 * (512 * sy + Math.min(511, Math.max(0, x + shift)));
         const mix = faceRamp((seam + 15 - y) / 30);
         const from = masks[s.head][i / 4] * (1 - mix),
           to = masks[hair][j / 4] * mix;
@@ -446,7 +597,7 @@ function shapeFace(g, src, s, paper) {
           out[pos] = backdrop[pos];
           continue;
         }
-        if (y >= 468) {
+        if (y >= 497) {
           out[pos] = original[pos];
           continue;
         }
@@ -512,7 +663,7 @@ function shapeFace(g, src, s, paper) {
         out[pos] = backdrop[pos];
         continue;
       }
-      const bg = y < 468 ? 1 - opacity / 255 : 0;
+      const bg = 1 - opacity / 255;
       for (let k = 0; k < 3; k++)
         pixels[j + k] =
           p00 * src[i + k] +

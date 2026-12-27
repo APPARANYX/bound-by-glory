@@ -323,7 +323,13 @@ async function checkFaces() {
       region(0, 0, 80, 396),
       region(432, 0, 80, 396),
       region(80, 324, 32, 64),
-      region(416, 324, 16, 64)
+      region(416, 324, 16, 64),
+      // Empty cloth just above the actual epaulettes on both sheets.
+      region(423, 427, 3, 3),
+      region(465, 447, 3, 3),
+      region(487, 458, 3, 3),
+      region(38, 451, 3, 3),
+      region(129, 387, 3, 3)
     ]);
   let common;
   for (let head = 0; head < 12; head++) {
@@ -334,6 +340,16 @@ async function checkFaces() {
     const uniform = pixel(84, 500);
     const originalFace = region(185, 170, 150, 171);
     const originalHair = region(218, 56, 80, 17);
+    const neckShadow = region(316, 367, 21, 9);
+    const collar = () =>
+      Buffer.concat([
+        region(48, 476, 24, 16),
+        region(120, 438, 28, 16),
+        region(394, 440, 12, 12),
+        region(446, 476, 18, 14),
+        region(495, 492, 12, 14)
+      ]);
+    const shirt = collar();
     const preset = cleanFace({ head });
     assert.equal(preset.head, head);
     assert.equal(preset.hair, hair);
@@ -343,6 +359,8 @@ async function checkFaces() {
     render(proof, preset);
     assert.ok(region(185, 170, 150, 171).equals(originalFace), 'base face differs from photo ' + head);
     assert.ok(region(218, 56, 80, 17).equals(originalHair), 'hair does not match photo ' + head);
+    assert.ok(collar().equals(shirt), 'uniform clipped on head ' + head);
+    assert.ok(neckShadow.equals(region(316, 367, 21, 9)), 'neck shadow clipped on head ' + head);
     if (!common) common = background();
     assert.ok(common.equals(background()), 'backdrop changed on selecting head ' + head);
     for (const skinDelta of [-20, 0, 20]) {
@@ -361,6 +379,29 @@ async function checkFaces() {
     render(proof, cleanFace(base));
     const fixed = background();
     const jaw = region(170, 320, 180, 78);
+    const browSkin = region(226, 133, 63, 22);
+    // Sample a strip inside the crown. The green channel tracks lightness
+    // across both warm and cool shades. Reject flat or blown-out highlights.
+    let previous = 0;
+    for (const tint of [0, 3, 5, 7]) {
+      render(proof, cleanFace({ ...base, tint }));
+      const label = 'head ' + head + ', tint ' + tint;
+      assert.ok(browSkin.equals(region(226, 133, 63, 22)), 'tint spilled onto forehead on ' + label);
+      if (head === 5) {
+        assert.ok(region(218, 56, 80, 17).equals(originalHair), 'shaved scalp was tinted');
+        continue;
+      }
+      const green = region(186, 54, 142, 18)
+        .filter((_, i) => i % 4 === 1)
+        .sort();
+      const percentile = q => green[Math.floor(q * green.length)];
+      assert.ok(percentile(0.5) > previous, 'shade order on ' + label);
+      assert.ok(
+        percentile(0.9) - percentile(0.1) > 15 && percentile(0.9) < 170,
+        'strand contrast on ' + label
+      );
+      previous = percentile(0.5);
+    }
     for (const edit of [
       { shape: 3, jaw: 100, chin: 0 },
       { shape: 5, jaw: 0, chin: 100 },
@@ -375,10 +416,24 @@ async function checkFaces() {
     }
     sample({ head, hair: 5 - hair, skinDelta: head - 3, tint: hair, shape: hair, beard: head % 5 });
   }
+  // A shaved temple must be bare on both sides without replacing the eyes.
+  for (const [head, cx] of [263, 258, 263, 262, 260].entries()) {
+    render(proof, cleanFace({ head }));
+    const eyes = region(cx - 74, 160, 148, 72);
+    render(proof, cleanFace({ head, hair: 5 }));
+    assert.ok(eyes.equals(region(cx - 74, 160, 148, 72)), 'shave changed eyes on head ' + head);
+    for (const side of [-1, 1]) {
+      for (const y of [199, 217]) {
+        const red = dx =>
+          region(cx + dx * side - 2, y, 4, 5).reduce((n, v, i) => n + (i % 4 === 0 ? v : 0), 0);
+        assert.ok(red(110) > 0.65 * red(100), 'sideburn on shaved head ' + head + ' at ' + side + '/' + y);
+      }
+    }
+  }
   assert.ok(first.equals(sample({})), 'restoring the default face must restore the same pixels');
   assert.ok(beard.equals(sample({ ...changes, beard: 4 })), 'hair detail must survive redrawing');
   console.log(
-    '2D portrait export, four classic IDs, bounded saves, 12 male and female presets, relative skin tones, 17 edits, fixed backgrounds and repeatable prints passed'
+    '2D portrait export, four classic IDs, bounded saves, 12 male and female presets, relative skin tones, 17 edits, fixed backgrounds, collar, shaved temples, tint contrast and repeatable prints passed'
   );
 }
 checkFaces().catch(err => {
