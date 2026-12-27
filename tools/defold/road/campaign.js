@@ -1,5 +1,17 @@
 // The exporter encloses the data, renderer and rules in this script's private scope.
-window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, home, visible, soundEnabled }) {
+window.braidRoad = function ({
+  root,
+  paths,
+  btn,
+  icon,
+  number,
+  clock,
+  paint,
+  home,
+  visible,
+  soundEnabled,
+  profileSide
+}) {
   const sheet = document.createElement('style');
   sheet.textContent = campaignStyle;
   document.head.appendChild(sheet);
@@ -40,10 +52,113 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
     duration = 0,
     frame,
     finished = false;
+  let watching = false,
+    ending = false;
   const track = new Audio(),
     reduced = window.matchMedia?.('(prefers-reduced-motion:reduce)') || { matches: true };
   let lastCanvas = -1,
     canvas;
+  // The faction selects a narrator preference, independently of the roster portrait.
+  const voiceKey = 'bbg.briefing.voices.v1';
+  const voices = { us: 'female', ge: 'female' };
+  let faction = 'us',
+    lastSide = '',
+    sampling = false,
+    voiceStorage = true;
+  function openVoices() {
+    const side = profileSide() === 1 ? 'ge' : 'us';
+    if (!lastSide) {
+      faction = side;
+      try {
+        const v = JSON.parse(localStorage.getItem(voiceKey) || '{}');
+        for (const k of ['us', 'ge']) if (v?.[k] === 'veteran') voices[k] = v[k];
+        if (v?.side === side && (v.active === 'us' || v.active === 'ge')) faction = v.active;
+      } catch {
+        voiceStorage = false;
+      }
+    } else if (side !== lastSide) faction = side;
+    lastSide = side;
+  }
+  function saveVoices() {
+    try {
+      localStorage.setItem(voiceKey, JSON.stringify({ ...voices, active: faction, side: lastSide }));
+    } catch {
+      voiceStorage = false;
+    }
+  }
+  function recording() {
+    return (voices[faction] === 'veteran' && veteranSpeech[idx]) || speech[idx];
+  }
+  function voiceHint() {
+    const info = !veteranSpeech[idx]
+      ? 'Female recording only for this mission. Your choice carries forward.'
+      : faction === 'ge'
+        ? 'German preset · English narration. You still lead Company B.'
+        : 'English narration · Saved per faction';
+    return voiceStorage ? info : info.replace('Saved per faction', 'Session only');
+  }
+  function narrator(sample = false) {
+    const pick = (key, label) =>
+      call(key, label, 'preset', null, `aria-pressed="${key === faction || key === voices[faction]}"`);
+    return `<div class="narrator">
+ <div class="narrator-row"><span class="fine ochre">Narrator</span>
+ <span class="pair" role="group" aria-label="Faction preset">${pick('us', 'U.S. Army')}${pick('ge', 'German')}</span>
+ <span class="pair" role="group" aria-label="Briefing voice">${pick('female', 'Female')}${pick('veteran', 'Male · Veteran')}</span>
+ ${sample ? glyph('sample', 'audio', 'Preview narrator', 'sample') : ''}</div>
+ <div class="voice-hint" aria-live="polite">${voiceHint()}</div></div>`;
+  }
+  function updateSample() {
+    const el = Q('[data-action="rd-sample"]');
+    if (!el) return;
+    el.innerHTML = icon(sampling ? 'pause' : 'audio');
+    el.title = !sound ? 'Enable audio to preview' : sampling ? 'Stop preview' : 'Preview narrator';
+    el.disabled = !sound;
+    el.setAttribute('aria-label', el.title);
+  }
+  function preview() {
+    if (!sound || view !== 'menu') return;
+    if (sampling) {
+      silenceAll();
+      updateSample();
+      return;
+    }
+    runClip(recording(), cues[idx][1], () => {});
+    sampling = true;
+    updateSample();
+    const id = playID;
+    track.onerror = () => {
+      if (id === playID) {
+        silenceAll();
+        updateSample();
+        Q('.voice-hint').textContent = 'Audio unavailable. Captions are ready.';
+      }
+    };
+  }
+  function changeVoice(key) {
+    const before = recording();
+    if (key === 'us' || key === 'ge') faction = key;
+    else voices[faction] = key;
+    saveVoices();
+    for (const k of ['us', 'ge', 'female', 'veteran'])
+      Q('[data-action="rd-' + k + '"]').setAttribute(
+        'aria-pressed',
+        String(k === faction || k === voices[faction])
+      );
+    Q('.voice-hint').textContent = voiceHint();
+    if (before === recording()) return;
+    if (view === 'menu' && sampling) {
+      silenceAll();
+      preview();
+    }
+    if (view === 'brief') {
+      const hold = paused && !finished;
+      const at = cues[idx][Math.max(0, step)];
+      step = -1;
+      runClip(recording(), lengths[idx], frame, at, hold);
+      updateTransport();
+    }
+  }
+
   function restore() {
     try {
       const save = JSON.parse(localStorage.getItem(keyRoad) || '{}');
@@ -70,6 +185,7 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
     turnBusy = false;
     playID++;
     sync = false;
+    sampling = false;
     track.pause();
     track.onloadedmetadata = track.onended = track.onerror = track.onplaying = track.onwaiting = null;
   }
@@ -92,6 +208,8 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
   }
   const count = () => wins.filter(Boolean).length;
   function menu(i = idx, scroll = false) {
+    watching = false;
+    ending = false;
     let y = root.scrollTop;
     chooseMission(i);
     const complete = count() === 6;
@@ -111,14 +229,15 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
  <div class="fine ochre">Company B &nbsp; / &nbsp; 121st Engineer Combat Battalion</div>
  <h1>Open the Road</h1>
  <div class="fine" style="margin-bottom:10px;color:#f8d188">${number(idx)} &nbsp; ${m.title} &nbsp; · &nbsp; ${m.place}</div>
- <p>${m.hook}</p>
+ <p>${m.hook}</p>${narrator(true)}
  <div class="row">${call('brief', icon('play') + (wins[idx] ? 'Replay briefing' : 'Start briefing'), 'hot')}
- ${call('archive', icon('book') + 'Field record')}${complete ? call('epilogue', 'Epilogue') : ''}</div>
+ ${call('watch', icon('skip') + 'Watch story')}${call('archive', icon('book') + 'Field record')}${complete ? call('epilogue', 'Epilogue') : ''}</div>
  </div>
  <div class="chapters"><div class="wide row"><span class="fine ochre">Normandy &nbsp; / &nbsp; 1944</span><span class="fine">${count()} / 6 complete</span></div>
  ${select}
  <div class="archiveNote">${complete ? 'All six missions complete. Choose a mission to replay.' : 'Play in order or select any mission.'} ${memory ? 'Progress lasts for this session.' : 'Best turns save on this device.'}</div></div></div>`;
     show('menu', folio(body, 'Main menu'), 'brief');
+    updateSample();
     if (scroll && innerWidth > 800) root.scrollTop = y;
   }
   const topInfo = label =>
@@ -216,7 +335,7 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
       }
     });
     Q('.draw').innerHTML = s.join('');
-    if (animate && !reduced.matches)
+    if (animate && !reduced.matches && Element.prototype.animate)
       for (const p of Q('.draw').querySelectorAll('.fresh')) {
         p.style.strokeDasharray = 1;
         p.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], {
@@ -227,11 +346,11 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
       }
   }
   // Run captions on elapsed time until audio starts. A failed or blocked clip must leave the map usable.
-  function runClip(file, len, fn, at = 0) {
+  function runClip(file, len, fn, at = 0, hold = false) {
     silenceAll();
     const version = playID;
     time = at;
-    paused = false;
+    paused = hold;
     finished = false;
     duration = len;
     frame = fn;
@@ -241,7 +360,7 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
     track.preload = 'auto';
     track.onplaying = () => {
       if (version === playID && !paused) {
-        if (!sync && time > track.currentTime + 0.25 && time < duration) track.currentTime = time;
+        if (!sync && time > track.currentTime + 0.3 && time < duration) track.currentTime = time;
         sync = true;
         stamp = performance.now();
       }
@@ -262,18 +381,26 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
       if (version === playID && !paused) endClip();
     };
     if (at) track.currentTime = at;
-    resumeMedia();
     fn(at);
-    clockID = requestAnimationFrame(tick);
+    if (!hold) {
+      resumeMedia();
+      clockID = requestAnimationFrame(tick);
+    }
   }
   function resumeMedia() {
     const a = playID;
-    track.play().catch(() => {
-      if (playID !== a) return;
+    function fallback() {
+      if (playID !== a || paused) return;
+      if (sampling) return track.onerror?.();
       sync = false;
       stamp = performance.now();
       if (Q('#speech')) Q('#speech').textContent = 'Captions';
-    });
+    }
+    try {
+      track.play()?.catch(fallback);
+    } catch {
+      fallback();
+    }
   }
   function endClip() {
     if (finished) return;
@@ -282,9 +409,19 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
     paused = true;
     cancelAnimationFrame(clockID);
     track.pause();
+    if (sampling) {
+      silenceAll();
+      updateSample();
+      return;
+    }
     frame(duration);
-    if (view === 'cinema') startGame();
-    else updateTransport();
+    if (view === 'cinema') return leaveScene();
+    else if (view === 'brief' && watching) return movie();
+    else {
+      if (view === 'brief' && !watching)
+        Q('[data-action="rd-movie"]').innerHTML = 'Begin mission ' + icon('next');
+      updateTransport();
+    }
   }
   function tick(now) {
     if (paused || finished) return;
@@ -302,6 +439,8 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
   function updateTransport() {
     const el = Q('[data-action="rd-play"]');
     if (!el) return;
+    if (view === 'brief' && !finished)
+      Q('[data-action="rd-movie"]').innerHTML = 'Skip briefing ' + icon('next');
     el.innerHTML = icon(finished ? 'repeat' : paused ? 'play' : 'pause');
     el.setAttribute('aria-label', finished ? 'Replay' : paused ? 'Play' : 'Pause');
     el.title = el.getAttribute('aria-label');
@@ -339,6 +478,8 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
     updateTransport();
   }
   function briefing() {
+    ending = false;
+    finished = false;
     const len = lengths[idx];
     step = -1;
     const left = `<div><div class="cartoblock">${topInfo('Field briefing &nbsp; / &nbsp; ' + number(idx))}${chart()}
@@ -349,12 +490,12 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
    .map(t => `<s style="left:${(100 * t) / len}%"></s>`)
    .join('')}</div>
  <span class="fine" id="timeleft"></span></div>
- <div class="subtitle" aria-live="polite"></div></div></div></div>`;
+ <div class="subtitle" aria-live="polite"></div></div></div>${narrator()}</div>`;
     const right = `<div>${nameplate()}<div class="phasebox">${m.steps.map((t, i) => call('cue', `<em>${number(i)}</em> ${t} ${icon('play')}`, 'phase', i)).join('')}</div>
- <div class="fine ochre">Mission objective</div><p class="objective">${m.goal}</p>${call('movie', 'Begin mission ' + icon('next'), 'hot stretch')}</div>`;
+ <div class="fine ochre">Mission objective</div><p class="objective">${m.goal}</p>${call('movie', (finished && !watching ? 'Begin mission ' : 'Skip briefing ') + icon('next'), 'hot stretch')}</div>`;
     show('brief', folio(`<div class="deskgrid">${left + right}</div>`), 'movie');
     base();
-    runClip(speech[idx], len, t => {
+    runClip(recording(), len, t => {
       const n = t >= cues[idx][2] ? 2 : t >= cues[idx][1] ? 1 : 0;
       if (step !== n) {
         step = n;
@@ -370,16 +511,28 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
     });
   }
 
-  function movie() {
-    const frames = shots[idx]
-      .map((url, i) => `<img src="${url}" alt="${m.cut[i]}" class="cut${i}">`)
+  function leaveScene() {
+    if (ending) return watching ? menu() : debrief();
+    if (watching) return movie(true);
+    startGame();
+  }
+  function movie(close = false) {
+    ending = close;
+    const cut = close ? endLines[idx] : m.cut,
+      length = close ? 8 : 9,
+      split = close ? 3.5 : 4.35;
+    const sceneLabel = close
+      ? 'AFTER THE ACTION &nbsp; / &nbsp; ' + number(idx) + ' &nbsp; · &nbsp; ' + m.date + ' 1944'
+      : m.date + ' 1944 &nbsp; / &nbsp; ' + (idx === 3 ? 'NORMANDY' : m.time);
+    const frames = (close ? lastShots : shots)[idx]
+      .map((url, i) => `<img src="${url}" alt="${cut[i]}" class="cut${i}">`)
       .join('');
     show(
       'cinema',
       `<div class="cinematic">
  <div class="reel"><div class="still">${frames}<canvas width="1200" height="580" class="fx"></canvas></div></div>
- <div class="intertitle"><div class="fine ochre">${m.date} 1944 &nbsp; / &nbsp; ${idx === 3 ? 'NORMANDY' : m.time}</div><h2>${m.place}</h2><p></p></div>
- <div class="row controls">${glyph('play', 'pause', 'Pause') + glyph('mute', sound ? 'audio' : 'muted', sound ? 'Mute audio' : 'Enable audio', 'flat')}<div class="track"><i></i></div>${call('skip', 'Skip scene ' + icon('skip'))}</div></div>`,
+ <div class="intertitle"><div class="fine ochre">${sceneLabel}</div><h2>${close ? endTitles[idx] : m.place}</h2><p></p></div>
+ <div class="row controls">${glyph('play', 'pause', 'Pause') + glyph('mute', sound ? 'audio' : 'muted', sound ? 'Mute audio' : 'Enable audio', 'flat')}<div class="track"><i></i></div>${call('skip', (close ? (watching ? 'Missions ' : 'Results ') : 'Skip scene ') + icon('skip'))}</div></div>`,
       'skip'
     );
     const a = Q('.cut0'),
@@ -392,20 +545,23 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
       (k * k * 17 + 36) % 580,
       ((k * 47) % 100) / 100
     ]);
-    runClip(scenes[idx], 9, t => {
-      const flip = t > 4.35,
-        portion = flip ? (t - 4.35) / 4.65 : t / 4.35,
+    runClip(close ? lastAudio[idx] : scenes[idx], length, t => {
+      const flip = t >= split,
+        portion = flip ? (t - split) / (length - split) : t / split,
         still = reduced.matches;
-      Q('.track i').style.width = (100 * t) / 9 + '%';
+      Q('.track i').style.width = (100 * t) / length + '%';
       const n = flip ? 1 : 0;
-      if (sub.textContent !== m.cut[n]) sub.textContent = m.cut[n];
-      b.style.opacity = String(still ? +flip : Math.min(1, Math.max(0, (t - 4.09) / 0.52)));
+      if (sub.textContent !== cut[n]) sub.textContent = cut[n];
+      b.style.opacity = String(still ? +flip : Math.min(1, Math.max(0, (t - split + 0.26) / 0.52)));
       if (!still) {
         let motion = idx % 2 ? 1 : -1;
-        a.style.transform = `scale(${1.035 + (0.061 * t) / 4.35}) translateX(${motion * (1.1 - t * 0.54)}%)`;
+        a.style.transform = `scale(${1.035 + (0.061 * t) / split}) translateX(${motion * (1.1 - t * 0.54)}%)`;
         b.style.transform = `scale(${1.11 - 0.07 * portion}) translateX(${motion * (-2 + portion * 3)}%)`;
-        Q('.still').style.opacity = Math.min(1, t * 2.5, (9 - t) * 1.6);
-        title.style.opacity = Math.max(0, Math.min(1, (t - 0.24) * 2, (8.9 - t) * 2, Math.abs(t - 4.35) * 4));
+        Q('.still').style.opacity = Math.min(1, Math.max(0.12, t * 2.5), Math.max(0.1, (length - t) * 1.6));
+        title.style.opacity = Math.max(
+          0,
+          Math.min(1, (t - 0.24) * 2, (length - 0.1 - t) * 2, Math.abs(t - split) * 4)
+        );
         c.clearRect(0, 0, 1200, 580);
         for (let [x, y, r] of particles) {
           c.fillStyle = `rgba(255,231,182,${(0.12 + 0.15 * r) * (1 + Math.sin(r * 20 + t * 2))})`;
@@ -419,7 +575,7 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
           );
           c.fill();
         }
-        if (idx === 0 || idx === 1 || idx === 2) {
+        if (!close && (idx === 0 || idx === 1 || idx === 2)) {
           const moment = [2.52, 4.55, 2.44][idx],
             after = t - moment;
           if (after > 0 && after < 0.8) {
@@ -448,7 +604,7 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
     show(
       'play',
       folio(
-        `<div class="deskgrid live">${chartHtml}<div>${nameplate()}<p class="note">${m.goal}</p><div id="gameplay"></div></div></div>`,
+        `<div class="deskgrid live">${chartHtml}<div>${nameplate()}<p class="mission-note">${m.goal}</p><div id="gameplay"></div></div></div>`,
         'Pause',
         glyph('help', 'help', 'How to play', 'flat')
       ),
@@ -550,10 +706,14 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
       turnBusy = false;
       session = planned;
       resetPicks();
-      if (session.over) debrief();
+      if (session.won) {
+        wins[idx] = Math.min(wins[idx] || 100, session.turn - 1);
+        storeWins();
+        movie(true);
+      } else if (session.over) debrief();
       else boardUI(true, '.adjust[data-action="rd-add"]');
     };
-    if (reduced.matches) {
+    if (reduced.matches || !Element.prototype.animate) {
       next();
       return;
     }
@@ -596,10 +756,7 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
     let g = session,
       t = g.turn - 1,
       win = g.won;
-    if (win) {
-      wins[idx] = Math.min(wins[idx] || 100, t);
-      storeWins();
-    }
+
     const action = win ? (count() === 6 ? 'epilogue' : 'next') : 'retry',
       label = win
         ? count() === 6
@@ -614,13 +771,13 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
           .filter(i => i !== m.guard)
           .map(i => m.tasks[i] + ' (' + g.work[i] + '/' + m.goalPts[i] + ')')
           .join(' · ')} remains unfinished. ${m.special}`;
-    const photo = `<img class="resultshot" alt="" src="${shots[idx][1]}">`;
+    const photo = `<img class="resultshot" alt="" src="${win ? lastShots[idx][1] : shots[idx][1]}">`;
     show(
       'end',
       folio(`<div class="document outcome"><div class="fine ochre">${win ? 'Mission complete' : 'Out of time'} &nbsp; / &nbsp; ${number(idx)} &nbsp; · &nbsp; ${m.date} 1944</div>
  <h2 class="pagehead">${m.title}</h2><div class="two"><div>${photo}
  <div class="fine ochre" style="margin-bottom:8px">${t} turns &nbsp; / &nbsp; ${g.spent} crews sent ${win && t <= m.par ? ' &nbsp; / &nbsp; ★ Ahead of schedule' : ''}</div>
- <div class="report">${report}</div><div class="row">${call(action, label + icon('next'), 'hot')}${win ? call('retry', 'Replay') : call('brief', 'Review plan')}</div></div>
+ <div class="report">${report}</div><div class="row">${call(action, label + icon('next'), 'hot')}${win ? call('retry', 'Replay') + call('ending', 'Watch ending') : call('brief', 'Review plan')}</div></div>
  <div class="leaf"><div class="fine">From the record &nbsp; / &nbsp; Co. B</div>
  <p class="read">${m.history}</p>${links(m.ref)}</div></div></div>`),
       action
@@ -651,14 +808,14 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
  <h2 class="pagehead">The field record</h2><div class="two"><div>${missions.map((v, i) => `<div class="entry"><h3>${number(i)} &nbsp; ${v.title} &nbsp; / &nbsp; ${v.date}</h3><div>${v.history}</div></div>`).join('')}</div>
  <div class="leaf"><div class="fine">About this campaign</div>
  <p class="read">These six episodes follow a U.S. Army engineer company in the 29th Infantry Division. The illustrated scenes and spoken orders dramatize the record. The maps are sketches. The crew numbers, timing, orchard route, road fork and sequence of gaps are game choices.</p>
- <p style="margin-bottom:17px">The briefing voice is an AI narration. No recording or dialogue is attributed to a veteran. External sources open online.</p>${links([0, 1, 2, 3, 4])}</div></div></div>`)
+ <p style="margin-bottom:17px">Both briefing voices are AI narrations. No recording or dialogue is attributed to a veteran. External sources open online.</p>${links([0, 1, 2, 3, 4])}</div></div></div>`)
     );
   }
   function epilogue() {
     show(
       'epilogue',
       folio(`<div class="document"><div class="fine ochre">Six missions complete &nbsp; / &nbsp; Normandy, 1944</div><h2 class="pagehead">The column moves on</h2>
- <div class="two"><div><img class="resultshot" src="${shots[5][0]}" alt=""><p class="read">A truck reaches the end of a lane. The driver sees fresh wheel marks passing through the bank. He puts it in gear and follows them.</p>
+ <div class="two"><div><img class="resultshot" src="${lastShots[5][1]}" alt=""><p class="read">A truck reaches the end of a lane. The driver sees fresh wheel marks passing through the bank. He puts it in gear and follows them.</p>
  <p class="blurb">Our campaign ends on 11 July. The engineers of the 121st continued their work across Europe into 1945.</p></div><div class="leaf">
  <div class="fine" style="margin-bottom:12px">Company B &nbsp; / &nbsp; Best turns</div>
  ${missions.map((v, i) => `<div class="source"><span>${number(i)} &nbsp; ${v.title}</span><b>${wins[i] <= v.par ? '★ ' : ''}${wins[i]} turns</b></div>`).join('')}
@@ -676,12 +833,20 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
     }
     if (view === 'play') return howTo(true);
     if (view === 'pause' || view === 'help') return board();
-    if (view === 'cinema') return briefing();
+    if (watching) return menu();
+    if (view === 'cinema') return ending ? debrief() : briefing();
     menu();
   }
   function actRoad(act, i) {
     if (turnBusy) return;
     switch (act) {
+      case 'sample':
+        return preview();
+      case 'us':
+      case 'ge':
+      case 'female':
+      case 'veteran':
+        return changeVoice(act);
       case 'choose':
         return menu(i, true);
       case 'back':
@@ -691,7 +856,13 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
       case 'archive':
         return archive();
       case 'brief':
+        watching = false;
         return briefing();
+      case 'watch':
+        watching = true;
+        return briefing();
+      case 'ending':
+        return movie(true);
       case 'play':
         return pause();
       case 'cue':
@@ -703,6 +874,7 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
       case 'help':
         return howTo();
       case 'skip':
+        return leaveScene();
       case 'retry':
         return startGame();
       case 'add':
@@ -721,6 +893,8 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
         sound = !sound;
         storeWins();
         track.muted = !sound;
+        if (sampling) silenceAll();
+        updateSample();
         const k = Q('[data-action="rd-mute"]');
         k.innerHTML = icon(sound ? 'audio' : 'muted');
         k.title = sound ? 'Mute audio' : 'Enable audio';
@@ -734,6 +908,10 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
     }
   }
   document.addEventListener('visibilitychange', () => {
+    if (document.hidden && sampling) {
+      silenceAll();
+      updateSample();
+    }
     if (document.hidden && visible() && (view === 'brief' || view === 'cinema') && !paused) pause();
   });
   window.addEventListener('resize', () => {
@@ -746,6 +924,7 @@ window.braidRoad = function ({ root, paths, btn, icon, number, clock, paint, hom
     close: silenceAll,
     open() {
       if (!soundEnabled()) sound = false;
+      openVoices();
       const i = wins.findIndex(n => n === 0);
       menu(i < 0 ? 0 : i);
     },

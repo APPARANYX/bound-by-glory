@@ -29,21 +29,41 @@ function sheet() {
 }
 
 module.exports = function exportRoad(write) {
-  function clip(rel) {
+  function clips(group, folder, suffix = '') {
     // Local exports can use the usual private overlay. CI stages these files after the engine build.
-    if (!/^open-the-road\/(ambience|voices)\/m0[1-6]\.mp3$/.test(rel))
-      throw Error('Invalid campaign audio path');
-    const local = path.join(audioRoot, rel);
-    if (fs.existsSync(local)) write('bundle/web/Assets/audio/' + rel, fs.readFileSync(local));
-    return 'Assets/audio/' + rel + '?v=' + commit.slice(0, 12);
+    const list = openTheRoad[group];
+    const expected = briefings.map((brief, i) => {
+      const path = `open-the-road/${folder}/m0${i + 1}${suffix}.mp3`;
+      if (group !== 'veteran') return path;
+      // A missing take is a gap in the mission index, never a reason to shift the next recording forward.
+      if (brief.veteran_voice === null) return null;
+      if (brief.veteran_voice !== path) throw Error('Invalid veteran briefing: ' + path);
+      return path;
+    });
+    if (!Array.isArray(list) || list.length !== expected.filter(Boolean).length)
+      throw Error('Missing campaign audio: ' + group);
+    return expected.map(rel => {
+      if (rel === null) return null;
+      if (!list.includes(rel)) throw Error('Missing campaign audio: ' + rel);
+      const local = path.join(audioRoot, rel);
+      if (fs.existsSync(local)) write('bundle/web/Assets/audio/' + rel, fs.readFileSync(local));
+      return 'Assets/audio/' + rel + '?v=' + commit.slice(0, 12);
+    });
   }
+  const plates = keys =>
+    briefings.map((_, i) =>
+      keys.map(k => 'data:image/webp;base64,' + read('art/' + (i + 1) + k + '.webp', 'base64'))
+    );
   const data = {
     campaignStyle: sheet(),
-    shots: briefings.map((_, i) =>
-      ['a', 'b'].map(k => 'data:image/webp;base64,' + read('art/' + (i + 1) + k + '.webp', 'base64'))
-    ),
-    speech: openTheRoad.orders.map(clip),
-    scenes: openTheRoad.scenes.map(clip),
+    shots: plates(['a', 'b']),
+    lastShots: plates(['c', 'd']),
+    speech: clips('orders', 'voices'),
+    veteranSpeech: clips('veteran', 'voices', '-veteran'),
+    scenes: clips('scenes', 'ambience'),
+    lastAudio: clips('endings', 'ambience', '-ending'),
+    endTitles: briefings.map(b => b.ending.title),
+    endLines: briefings.map(b => b.ending.captions),
     lengths: briefings.map(b => b.duration),
     cues: briefings.map(b => b.at),
     ordersText: briefings.map(b => b.captions)

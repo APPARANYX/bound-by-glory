@@ -14,7 +14,9 @@ module.exports = function fieldPage(roadBundle = 'road.js') {
 ${read('chart.js')}
 ${read('kit.js')}
 ${read('whiskers.js')}
-${read('face.js').replace('FACES_WEBP', () => read('faces.webp', 'base64'))}
+${read('face.js')
+  .replace('FACES_WEBP', () => read('faces.webp', 'base64'))
+  .replace('WOMEN_WEBP', () => read('women.webp', 'base64'))}
 ${read('studio.js')}
 ${read('page.js').replace('ROAD_BUNDLE', () => roadBundle)}
 })();

@@ -164,3 +164,33 @@
   background:#ebbd6d0a; border:1px solid #e7c7844d; color:#efcf91;
 }
 #field-menu .skin-scale span:last-child {text-align:right}
+#field-menu .studio-head {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;
+}
+#field-menu .studio-head h1 {margin-bottom:0}
+#field-menu .sex-picker {display:flex; align-items:center; gap:4px}
+#field-menu .sex-picker span {
+  font:700 12px/1.2 var(--mono); letter-spacing:.1em; text-transform:uppercase;
+  color:#d4d4c4; margin-right:6px;
+}
+#field-menu .sex-picker button {
+  padding:8px 14px; min-height:42px; font-size:14px; color:#eee8d7;
+  background:#141d16; border-color:#827c5e;
+}
+#field-menu .sex-picker [aria-pressed=true] {
+  background:var(--gold); color:#141a12; border-color:var(--gold);
+}
+@media(max-width:720px), (max-height:555px) {
+  #field-menu .studio-head {gap:6px; margin-bottom:10px}
+  #field-menu .sex-picker button {padding:6px 10px; min-height:38px; font-size:13px}
+}
+@media(max-width:394px) {
+  #field-menu .studio-head h1 {font-size:18px}
+  #field-menu .sex-picker span {display:none}
+}
+@media(max-height:555px) and (min-width:520px) and (orientation:landscape) {
+  #field-menu .studio-head {margin-bottom:5px}
+  #field-menu .studio-head>div:first-child {display:none}
+  #field-menu .sex-picker {margin:auto}
+  #field-menu .sex-picker button {min-height:32px; padding:5px 12px}
+}

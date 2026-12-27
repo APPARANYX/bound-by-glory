@@ -163,7 +163,9 @@ jobs:
         run: |
           set -euo pipefail
           for to in "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/debug"; do
-            for clip in open-the-road/{voices,ambience}/m0{1..6}.mp3; do
+            for clip in open-the-road/{voices,ambience}/m0{1..6}.mp3 \
+                        open-the-road/voices/m0{1,2,3,4,6}-veteran.mp3 \
+                        open-the-road/ambience/m0{1..6}-ending.mp3; do
               install -Dm644 ".runtime/private-audio/$clip" "$to/Assets/audio/$clip"
             done
           done

@@ -178,6 +178,7 @@ function openCampaign() {
         clock,
         paint,
         home,
+        profileSide: () => profile.side,
         visible: () => screen === 'road',
         soundEnabled: () => query.get('sound') !== '0' && settings?.sound !== false
       });
@@ -189,6 +190,8 @@ function openCampaign() {
   };
   document.head.appendChild(script);
 }
+const currentScenarioLabel = () =>
+  cfg ? cfg.scenarios.find(c => c.id === scenario)?.label || 'Quick Play' : 'Preparing battlefield…';
 function home(note = '') {
   const soon = (id, title) =>
     btn('', icon(id) + title + '<small>' + icon('lock') + ' Coming soon</small>', '', 'disabled');
@@ -228,9 +231,7 @@ function home(note = '') {
       ' Local play</span>' +
       '<span class="keys" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> Navigate &nbsp; <kbd>Enter</kbd> Select</span>' +
       '<span class="scenario">' +
-      (cfg
-        ? esc(cfg.scenarios.find(c => c.id === scenario)?.label || 'Quick Play')
-        : 'Preparing battlefield…') +
+      esc(currentScenarioLabel()) +
       '</span></div>'
   );
 }
@@ -883,8 +884,14 @@ window.braidMenu = {
       }
     } catch {}
     if (screen === 'home') {
-      home();
-      if (waitingFor) act(waitingFor);
+      // The engine can finish booting between pointerdown and click. Keep the original title buttons alive.
+      const label = root.querySelector('.foot .scenario');
+      if (label) label.textContent = currentScenarioLabel();
+      if (waitingFor) {
+        const action = waitingFor;
+        waitingFor = null;
+        act(action);
+      }
     }
   },
   take: () => (queue.length ? JSON.stringify(queue.shift()) : ''),
