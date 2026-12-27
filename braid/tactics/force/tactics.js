@@ -693,7 +693,7 @@
   }
   // Only a change of main effort. The prior destination checks still
   // own contact, report freshness, reach and the other culmination vetoes.
-  function shiftDestination(rt, force, old, entry, from, source, movers) {
+  function shiftDestination(rt, force, old, entry, from, source, movers, proposed) {
     var axis = entry.steps[0];
     var check = destination(rt, force, rt.objectives.get(axis), from, source, movers);
     if (!check.ok || !rt.flags.shiftAccess || axis === source) return check;
@@ -701,13 +701,15 @@
       return { ok: false, why: axis + ': still consolidating' };
     // Changing focus can draw in a nearer squad outside the old effort.
     // Preview the same fill on a disposable list. No assignments or orders.
-    var proposal = Object.assign({}, old, {
-      focus: axis,
-      steps: entry.steps,
-      consolidate: null,
-      effort: []
-    });
-    fillEffort(rt, force, proposal, true);
+    var proposal =
+      proposed ||
+      Object.assign({}, old, {
+        focus: axis,
+        steps: entry.steps,
+        consolidate: null,
+        effort: []
+      });
+    if (!proposed) fillEffort(rt, force, proposal, true);
     if (!proposal.effort.length) return { ok: false, why: axis + ': no available effort' };
     var group = movers.filter(j => rt.i.alive[j]);
     for (var j of proposal.effort) {
@@ -748,7 +750,7 @@
      option. Moving weight off a culminated axis (the source), consolidating is one, and a shift is one
      only to a destination that passes destination() and scores PLAN_MARGIN over consolidating. Marks
      each entry legal or why not; returns the source and the consolidating entry. */
-  function axisChoice(rt, force, old, scored, avail) {
+  function axisChoice(rt, force, old, scored, avail, proposals) {
     // The source: the axis consolidated on (until an attack beats consolidating), or the focus just culminated.
     var source =
         old &&
@@ -774,7 +776,7 @@
           ? old.focus
           : null,
       movers = holding.length ? holding : old && old.effort.length ? old.effort : avail,
-      from = meanPos(rt, force, movers),
+      from = proposals ? null : meanPos(rt, force, movers),
       hold = null,
       ruled = false;
     for (var k = 0; k < scored.length; k++) {
@@ -790,13 +792,23 @@
         ruled = true;
         continue;
       }
-      if (source && noMovers) {
+      // The same proposal owns the origin, passage proof and eventual orders.
+      const proposed = proposals?.get(e.steps[0]);
+      const group = proposed ? proposed.effort : movers;
+      if (proposed && (!group.length || rt.t - old.consolidatedAt < AXIS_DWELL)) {
+        e.legal = false;
+        e.whyNot = e.steps[0] + (group.length ? ': still consolidating' : ': no clear effort');
+        ruled = true;
+        continue;
+      }
+      const origin = proposed ? meanPos(rt, force, group) : from;
+      if (source && noMovers && !proposed) {
         e.legal = false;
         e.whyNot = e.steps[0] + ': its squads are on distress missions';
         continue;
       }
       if (source) {
-        var dd = shiftDestination(rt, force, old, e, from, source, movers);
+        var dd = shiftDestination(rt, force, old, e, origin, source, group, proposed);
         e.legal = dd.ok;
         e[dd.ok ? 'dest' : 'whyNot'] = dd.why;
         continue;
@@ -808,7 +820,7 @@
       // to the same axis is unchanged, switching away still requires proof.
       var priorAxis = attacking || (rt.flags.shiftAccess && old && old.consolidate);
       if (priorAxis && e.steps[0] !== priorAxis) {
-        var ds = shiftDestination(rt, force, old, e, from, priorAxis, movers);
+        var ds = shiftDestination(rt, force, old, e, origin, priorAxis, group, proposed);
         if (!ds.ok) {
           e.legal = false;
           e.whyNot = ds.why;
@@ -859,8 +871,10 @@
     for (var k = 0; k < kids.length; k++) if (P.reserveOut || kids[k] !== P.reserve) avail.push(kids[k]);
     var options = planOptions(rt, force),
       scored = [];
+    const picture = rt.flags.courseChoice ? powerPicture(rt, force, kids, P, P.reserve, P.reserveOut) : null;
+    const proposals = departureProposals(rt, force, P, options, picture);
     for (var q = 0; q < options.length; q++) {
-      var r = scorePlan(rt, force, options[q], avail),
+      var r = scorePlan(rt, force, options[q], proposals?.get(options[q].steps[0])?.effort || avail),
         kept = !options[q].steps.length;
       scored.push({
         id: options[q].id,
@@ -870,14 +884,24 @@
         kept: kept
       });
     }
-    var axis = axisChoice(rt, force, P, scored, avail);
+    var axis = axisChoice(rt, force, P, scored, avail, proposals);
     if (rt.flags.courseChoice) {
       // The existing rebrief trigger must test the same evidence as the
       // commitment. Otherwise a vetoed course wakes the arbiter every cycle.
-      const picture = powerPicture(rt, force, kids, P, P.reserve, P.reserveOut);
       const best = scored.filter(e => e.legal !== false).sort((a, b) => b.score - a.score)[0];
       if (!best) return null;
-      const decision = chooseCourse(rt, force, P, best, scored, axis, avail, picture, 'consider reopening');
+      const decision = chooseCourse(
+        rt,
+        force,
+        P,
+        best,
+        scored,
+        axis,
+        avail,
+        picture,
+        'consider reopening',
+        proposals
+      );
       return decision.best.steps[0] || null;
     }
     if (!axis.source) return null;
@@ -2328,12 +2352,40 @@
     );
   }
 
+  // Only on leaving consolidation. Never remove an engaged line squad's
+  // power from the denominator. The existing effort builder owns ordering.
+  function departureProposals(rt, force, old, options, picture) {
+    if (!rt.flags.selectiveCommitment || !old?.consolidate) return null;
+    const choices = new Map();
+    const clear = new Set();
+    for (const row of picture.rows) {
+      const report = rt.reports[force]?.[row.source];
+      if (
+        !row.excluded &&
+        !row.protected &&
+        row.power > 0 &&
+        row.contact === false &&
+        fresh(rt, report, true) &&
+        Number.isFinite(report.x) &&
+        Number.isFinite(report.z)
+      )
+        clear.add(row.source);
+    }
+    for (const entry of options) {
+      if (!entry.steps.length || choices.has(entry.steps[0])) continue;
+      const proposal = { ...old, focus: entry.steps[0], steps: entry.steps, consolidate: null, effort: [] };
+      fillEffort(rt, force, proposal, true, { clear, picture });
+      choices.set(entry.steps[0], proposal);
+    }
+    return choices;
+  }
+
   // A stay is not a new attack merely because the reports ran out. A
   // re-open or discretionary new axis, in contrast, must be supported by
   // current reports. The original arbiter still owns dwell, margin, score,
   // contact, culmination and tie decisions. This layer cannot legalize a
   // candidate the original rules vetoed.
-  function chooseCourse(rt, force, old, best, scored, axis, avail, picture, why) {
+  function chooseCourse(rt, force, old, best, scored, axis, avail, picture, why, departures) {
     var prior = old && (old.consolidate || old.focus),
       oppositionBefore = prior ? opposition(rt, force, rt.objectives.get(prior)) : null,
       concentrationLost = /^reported concentration unavailable/.test(why),
@@ -2345,15 +2397,17 @@
       var dest = entry.steps[0],
         stay = !!(old && old.steps.length && old.focus === dest && !old.consolidate),
         initial = !old,
-        proposal = old
-          ? Object.assign({}, old, {
-              focus: dest,
-              steps: entry.steps,
-              consolidate: null,
-              effort: stay ? old.effort.slice() : []
-            })
-          : null;
-      if (proposal && !stay) fillEffort(rt, force, proposal, true);
+        proposal =
+          departures?.get(dest) ||
+          (old
+            ? Object.assign({}, old, {
+                focus: dest,
+                steps: entry.steps,
+                consolidate: null,
+                effort: stay ? old.effort.slice() : []
+              })
+            : null);
+      if (!departures && proposal && !stay) fillEffort(rt, force, proposal, true);
       var members = proposal ? proposal.effort : [],
         men = coursePower(picture, rt, members),
         opp = opposition(rt, force, rt.objectives.get(dest)),
@@ -2528,9 +2582,10 @@
     const picture = rt.flags.reportedPower ? powerPicture(rt, force, kids, old, reserve, reserveOut) : null;
     var options = planOptions(rt, force),
       scored = [];
+    const proposals = departureProposals(rt, force, old, options, picture);
     for (var q = 0; q < options.length; q++) {
       var opt = options[q],
-        r = scorePlan(rt, force, opt, avail),
+        r = scorePlan(rt, force, opt, proposals?.get(opt.steps[0])?.effort || avail),
         // What is left of the plan in hand (going on to B after A is "direct" now).
         kept = !!(old && sameSteps(old.steps.slice(old.step), opt.steps));
       scored.push({
@@ -2541,7 +2596,7 @@
         kept: kept
       });
     }
-    var axis = rt.flags.axisLedger ? axisChoice(rt, force, old, scored, avail) : null;
+    var axis = rt.flags.axisLedger ? axisChoice(rt, force, old, scored, avail, proposals) : null;
     scored.sort(function (a, b) {
       return b.score - a.score;
     });
@@ -2588,7 +2643,7 @@
     var course = null,
       courseMembers = null;
     if (rt.flags.courseChoice) {
-      var decision = chooseCourse(rt, force, old, best, scored, axis, avail, picture, why);
+      var decision = chooseCourse(rt, force, old, best, scored, axis, avail, picture, why, proposals);
       best = decision.best;
       course = decision.course;
       courseMembers = decision.members;
@@ -2616,6 +2671,12 @@
       rev: old ? old.rev : 0, // re-briefs so far (the history keeps the last 24)
       lastKid: old ? old.lastKid : -1 // respawn: the newest squad of the force the plan has counted
     };
+    if (rt.flags.selectiveCommitment && P.steps.length) {
+      if (proposals && courseMembers) {
+        P.departure = { at: rt.t, axis: best.steps[0], members: courseMembers.map(j => rt.ext[j]) };
+        course.departure = P.departure;
+      } else if (same && old.departure) P.departure = old.departure;
+    }
     if (picture) P.reportedPower = picture;
     if (course) P.courseChoice = course;
     /* The reserve's named trigger. Attacking: the main effort on its first
@@ -2699,6 +2760,8 @@
     P.eyesGiven = old && old.eyesGiven ? old.eyesGiven : undefined; // G2: objective -> the consolidation its eyes mission was in
     var going = old && old.consolidate && old.consolidate === P.consolidate;
     P.holdAt = going && old.holdAt ? old.holdAt : Object.create(null);
+    if (P.departure && old?.holdAt)
+      for (const j of Object.keys(old.holdAt)) if (!P.effort.includes(+j)) P.holdAt[j] = old.holdAt[j];
     if (rt.flags.holderRelease && going && old.holderReleased) P.holderReleased = old.holderReleased;
     if (P.consolidate && !going && old)
       for (var k = 0; k < old.effort.length; k++)
@@ -2831,7 +2894,7 @@
     if (r && r.strength < 0.3) return false;
     return !(r && r.culminated && r.culminated.obj === P.focus && rt.t - r.culminated.t < 150);
   }
-  function fillEffort(rt, force, P, preview) {
+  function fillEffort(rt, force, P, preview, selection) {
     var keep = [];
     for (var k = 0; k < P.effort.length; k++)
       if (effortFit(rt, force, P, P.effort[k])) keep.push(P.effort[k]);
@@ -2845,6 +2908,7 @@
       free = [];
     for (var q = 0; q < kids.length; q++) {
       var s = kids[q];
+      if (selection && !selection.clear.has(rt.ext[s])) continue;
       if (P.effort.indexOf(s) >= 0 || (!P.reserveOut && s === P.reserve) || !effortFit(rt, force, P, s))
         continue;
       if (axis && P.consolidate && P.holdAt[s]) continue; // consolidating: it holds its ground
@@ -2895,6 +2959,7 @@
         );
         const selected = !!(
           allowed &&
+          P.departure?.at !== rt.t &&
           current.denominator > 0 &&
           (coursePower(picture, rt, P.effort).share < EFFORT_SHARE || gain)
         );
@@ -2940,6 +3005,13 @@
       return;
     }
     if (blocked) return;
+    if (selection) {
+      for (const j of free) {
+        P.effort.push(j);
+        if (coursePower(selection.picture, rt, P.effort).share >= EFFORT_SHARE) break;
+      }
+      return;
+    }
     var w = 0;
     for (; P.effort.length < want && w < free.length; w++) P.effort.push(free[w]);
     if (axis && P.steps.length)
@@ -3145,6 +3217,8 @@
     }
     P.held = heldBy(rt, force);
     var why = reserveTrigger(rt, force, P);
+    // A newly selected crossing cannot take a reserve along on an old gain.
+    if (P.departure?.at === rt.t && /^exploit:/.test(why)) why = null;
     if (why && rt.flags.courseChoice && /^exploit:/.test(why)) {
       const report = (rt.reports[force] || {})[rt.ext[P.reserve]];
       const route = coursePassage(rt, P.focus, [P.reserve]);
@@ -3232,6 +3306,16 @@
      ground; consolidating, the squads that were attacking hold theirs; otherwise it defends what is held,
      or holds its ground when nothing is. Returns the objective to defend, or null once told to hold. */
   function axisElse(rt, force, P, j, current, assigned) {
+    // A squad left in contact must not be sent away on a defensive order.
+    // Reserve, garrison and live distress orders already took precedence.
+    if (P.departure) {
+      const report = rt.reports[force]?.[rt.ext[j]];
+      if (!fresh(rt, report, true) || contactState(rt, report, true) !== false) {
+        if (!P.holdAt[j] && !report) return null;
+        holdGround(rt, force, P, j);
+        return null;
+      }
+    }
     if (P.consolidate && P.holdAt[j]) {
       holdGround(rt, force, P, j);
       return null;

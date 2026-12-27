@@ -237,7 +237,10 @@
             rt.flags.jointRendezvous = true;
             if (opts.holderRelease === true) {
               rt.flags.holderRelease = true;
-              if (opts.mutualSupport === true) rt.flags.mutualSupport = true;
+              if (opts.mutualSupport === true) {
+                rt.flags.mutualSupport = true;
+                if (opts.selectiveCommitment === true) rt.flags.selectiveCommitment = true;
+              }
             }
           }
         }
