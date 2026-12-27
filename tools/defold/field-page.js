@@ -132,11 +132,7 @@ function home(note = '') {
     btn('', icon(id) + title + '<small>' + icon('lock') + ' Coming soon</small>', '', 'disabled');
   paint(
     'home',
-    '<section class="front"><div class="wordmark" aria-label="Bound by Glory" role="img">' +
-      '<svg viewBox="0 0 430 244" aria-hidden="true"><text x="4" y="101" textLength="418" lengthAdjust="spacingAndGlyphs">BOUND</text>' +
-      '<path d="M8 124H165 M265 124H422" stroke="currentColor" stroke-width="2"/>' +
-      '<text class="by" x="215" y="134" text-anchor="middle">BY</text>' +
-      '<text x="4" y="237" textLength="418" lengthAdjust="spacingAndGlyphs">GLORY</text></svg></div>' +
+    '<section class="front"><div class="wordmark" aria-label="Bound by Glory" role="img"></div>' +
       '<nav aria-label="Main menu">' +
       btn('quick', icon('play') + 'Quick Play' + icon('next'), 'gold') +
       soon('campaign', 'Campaign') +

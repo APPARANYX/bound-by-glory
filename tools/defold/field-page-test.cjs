@@ -11,6 +11,8 @@ const html = fs
 assert.ok(html.indexOf('window.braidMenu') < html.indexOf('dmloader.js'));
 assert.ok(!fragment.includes('{{'), 'Defold template syntax leaked into menu');
 assert.ok(fragment.includes('data:image/webp;base64,UklGR'));
+const logo = fs.readFileSync(__dirname + '/field-logo.png', 'base64');
+assert.equal(fragment.split('data:image/png;base64,' + logo).length - 1, 1, 'embed the supplied logo once');
 const script = fragment.split('<script>')[1].split('</script>')[0];
 const saved = new Map();
 function client(search = '', denied = false) {
@@ -59,6 +61,8 @@ const cfg = {
   climate: { light: ['noon', 'night'] }
 };
 const first = client();
+assert.match(first.root.innerHTML, /class="wordmark" aria-label="Bound by Glory" role="img"/);
+assert.doesNotMatch(first.root.innerHTML, />BOUND<|>GLORY</);
 assert.equal((first.root.innerHTML.match(/Coming soon/g) || []).length, 2);
 const prefs = { call: '<West>', unit: 'Fox', crest: 1, side: 1, slot: 0, role: 4 };
 first.click('profile');

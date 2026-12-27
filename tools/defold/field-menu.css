@@ -50,13 +50,11 @@
 #field-menu .identity b, #field-menu .identity small, #field-menu .seal b {display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
 #field-menu small {font-size:12px; color:var(--dim); font-weight:500}
 #field-menu .front {width:clamp(320px,31vw,470px); margin:auto 0 auto 2vw; padding:24px 0; flex:none}
-#field-menu .wordmark {color:#f2ebd4; margin:0 0 clamp(25px,5vh,64px); width:min(98%,43vh); filter:drop-shadow(1px 4px 2px #0c120b77)}
-#field-menu .wordmark svg {display:block; width:100%; overflow:visible}
-#field-menu .wordmark text {
-  font:1000 134px/1 Impact,'Arial Black',Arial,sans-serif; fill:currentColor; stroke:currentColor; stroke-width:3.5; letter-spacing:3px;
+#field-menu .wordmark {
+  /* Center a 1500 x 660 window on the original 1920 x 699 art, inside its frame lines. */
+  aspect-ratio:1500 / 660; background:url(data:image/png;base64,LOGO_PNG) center / 128% auto no-repeat;
+  width:116%; margin:0 0 clamp(18px,3.5vh,46px) -8%;
 }
-#field-menu .wordmark .by {font:900 28px Arial,sans-serif; fill:var(--gold); stroke:none; letter-spacing:5px}
-#field-menu .wordmark path {color:var(--gold)}
 #field-menu nav {border-bottom:1px solid var(--rule)}
 #field-menu nav button {
   width:100%; min-height:clamp(47px,6.9vh,72px); justify-content:flex-start; padding:10px clamp(12px,1.45vw,26px);
@@ -149,7 +147,7 @@
   #field-menu .identity b {font-size:14px}
   #field-menu .front {width:min(335px,100%); margin-left:0}
   #field-menu nav button {gap:11px; min-height:46px; font-size:15px}
-  #field-menu .wordmark {width:230px; margin-bottom:20px}
+  #field-menu .wordmark {width:100%; margin:0 0 16px}
   #field-menu .foot {font-size:9px; letter-spacing:.05em}
   #field-menu .desk {gap:10px}
   #field-menu header {gap:12px}
@@ -166,7 +164,6 @@
   #field-menu.home::before {background-position:center,center,74% center}
   #field-menu.home {background-color:#0c1410}
   #field-menu .front {padding-top:84px; padding-bottom:6px; margin:auto auto 0}
-  #field-menu .wordmark {width:64%}
   #field-menu nav button:not(.gold) {background:#0b120ece}
   #field-menu .feedback {font-size:11px; margin-top:5px}
   #field-menu .desk {height:auto; max-height:none; min-height:0; flex:0 0 auto}
@@ -194,13 +191,15 @@
   #field-menu .legend {font-size:10px}
   #field-menu .identity {max-width:75%}
 }
-@media (orientation:landscape) and (max-height:530px) and (min-width:661px) {
-  #field-menu.home {padding-block:12px}
-  #field-menu .front {display:flex; align-items:center; gap:4vw; width:100%; padding:0}
-  #field-menu .wordmark {width:30%; margin:0}
-  #field-menu nav {width:50%}
+@media (orientation:landscape) and (max-height:530px) and (min-width:520px) {
+  #field-menu.home {padding-block:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-bottom))}
+  #field-menu .front {display:flex; align-items:center; justify-content:space-between; width:100%; padding:0; margin:auto}
+  #field-menu .wordmark {width:44%; margin:0}
+  #field-menu nav {width:50%; background:#0b120e99}
   #field-menu .identity {display:none}
   #field-menu .feedback {display:none}
+}
+@media (orientation:landscape) and (max-height:530px) and (min-width:661px) {
   #field-menu .desk {height:100%; min-height:330px; gap:6px}
   #field-menu header {padding-bottom:6px}
   #field-menu .maphead {display:none}
