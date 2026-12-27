@@ -187,6 +187,29 @@ for (const threat of [false, true]) {
   assert.equal(rt.plans[h].failedPush, false);
   assert.ok(!sent.some(([, o]) => o.posture === 'assault'));
 }
+// A routine effort refill after the recorded stop is not a new assignment.
+// Keep the released wave (and its local refusals) until the force decision,
+// even when the remaining roster no longer matches the released group.
+{
+  const { rt, h, cycle, sent } = begin();
+  const w = cycle(5);
+  assert.equal(cycle(10, halt).stopped, 10);
+  cycle(20, (d, k) => {
+    halt(d, k);
+    if (k === 0) d.strength = 0.2;
+  });
+  assert.equal(rt.plans[h].wave, w);
+  assert.equal(rt.plans[h].wave.stopped, 10);
+  assert.ok(!sent.some(([, d]) => d.wave && d.wave.at !== w.at));
+  cycle(30, (d, k) => {
+    halt(d, k);
+    if (k === 0) d.strength = 0.2;
+  });
+  assert.equal(rt.plans[h].why, 'coordinated assault stopped at ' + w.axis);
+  assert.equal(rt.plans[h].consolidate, w.axis);
+  assert.ok(!rt.plans[h].wave && !rt.plans[h].failedPush);
+  assert.ok(sent.every(([, d]) => d.posture !== 'assault'));
+}
 console.log(
   'Halted course: independent stop, priority, dwell, delayed duplicates, protection, no restart, rollback and reset passed'
 );

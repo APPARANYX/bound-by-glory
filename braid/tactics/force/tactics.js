@@ -2418,6 +2418,8 @@
 
   // Only HQ's own recorded stop can invalidate this released course. The
   // stop belongs to the assignment even if a re-brief kept the same group.
+  // A routine effort refill or loss is not a new assignment: the stop stays
+  // with the released axis until the force decision consumes it.
   function stoppedCourse(rt, force, plan) {
     const w = plan?.wave;
     return !!(
@@ -2430,9 +2432,7 @@
       !plan.consolidate &&
       plan.steps[plan.step] === w.axis &&
       plan.focus === w.axis &&
-      ownerOf(rt, force, w.axis) !== sideOf(rt, force) &&
-      w.members.length === plan.effort.length &&
-      w.members.every((id, k) => id === rt.ext[plan.effort[k]])
+      ownerOf(rt, force, w.axis) !== sideOf(rt, force)
     );
   }
 
@@ -3570,6 +3570,20 @@
   // The rally point is issued geography. The line is perpendicular to that
   // approach, a hold area around its centre, never a list of soldier positions.
   function coordinate(rt, force, P, kids) {
+    // A recorded stop belongs to the released assignment until the force
+    // decision consumes it. Do not let a routine effort refill, loss, or an
+    // empty roster issue a fresh wave on the same axis and clear the local
+    // refusals before that decision.
+    if (
+      rt.flags.haltedCourse &&
+      P.wave &&
+      P.wave.stopped != null &&
+      P.steps.length &&
+      !P.consolidate &&
+      P.focus === P.wave.axis &&
+      P.steps[P.step] === P.wave.axis
+    )
+      return;
     if (!P.steps.length || P.consolidate || !P.focus || !P.effort.length) {
       delete P.wave;
       return;
