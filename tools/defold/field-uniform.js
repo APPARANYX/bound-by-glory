@@ -133,11 +133,11 @@ const serviceFits = [
   ]
 ];
 const coatTop = 350;
-function serviceCoat(g, sheet, head, uniform, paper) {
+function serviceCoat(g, sheet, head, uniform, paper, photo) {
   const [l, r, startY, top, scale, points] = serviceFits[uniform - 1];
   const [a, b] = neckEdges[head];
-  const left = a[4] + 2,
-    right = b[4] - 2;
+  const left = photo ? printPoint(photo[14]) + 2 : a[4] + 2,
+    right = photo ? printPoint(photo[15]) - 2 : b[4] - 2;
   const tile = Math.round(((uniform - 1) * 1254) / 4);
   g.drawImage(sheet, 0, tile, 313, 313, 0, 0, 313, 313);
   const src = g.getImageData(0, 0, 313, 313).data;
@@ -160,9 +160,9 @@ function serviceCoat(g, sheet, head, uniform, paper) {
     const feather = Math.min(7, 1.6 + Math.abs(slope));
     for (let y = coatTop; y < 512; y++) {
       const pos = 4 * ((y - coatTop) * 512 + x);
-      const v = startY + (y - top) / scale;
+      const v = startY + (y - (photo ? 369 : top)) / scale;
       const opacity = faceRamp((v - line) / feather);
-      const clear = (1 - opacity) * outside * faceRamp((y - clearAt) / 12);
+      const clear = photo ? 0 : (1 - opacity) * outside * faceRamp((y - clearAt) / 12);
       if (!opacity && !clear) continue;
       const i = 4 * (Math.floor(v) * 313 + Math.floor(u)),
         tx = u % 1,

@@ -1,5 +1,5 @@
 #field-menu .edit-photo {
-  width:100%; margin-top:12px; justify-content:flex-start; color:#f3d594;
+  grid-area:edit; align-self:start; width:100%; justify-content:flex-start; color:#f3d594;
   background:#161e18; border-color:#c8af755e;
 }
 #field-menu .edit-photo .icon:last-child {margin-left:auto}
@@ -66,8 +66,10 @@
   #field-menu .bench {margin:14px 0}
   #field-menu .options {padding:12px 0; gap:8px}
   #field-menu .line {font-size:11px}
-  #field-menu .dossier .edit-photo {margin:0 0 14px; justify-content:center}
-  #field-menu .dossier .edit-photo .icon:last-child {display:none}
+}
+@media (max-width:800px), (max-height:630px) {
+  #field-menu .edit-photo {margin:0 0 14px; justify-content:center}
+  #field-menu .edit-photo .icon:last-child {display:none}
 }
 @media (max-width:720px) and (orientation:portrait), (max-width:519px), (max-width:614px) and (min-height:556px) {
   #field-menu.studio {

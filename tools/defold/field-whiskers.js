@@ -1,17 +1,28 @@
 // Coordinates in the 512 px source cells, before face shaping. Draw in small
 // batches so even the short beard needs only a handful of canvas strokes.
-function fieldWhiskers(ctx, face, style, rgb) {
+function fieldWhiskers(ctx, face, style, rgb, photo) {
   if (!style) return;
   // Center, nose base, upper lip, mouth seam, lower lip, half mouth,
   // half jaw and bottom of chin.
-  const [cx, nose, upper, seam, lower, lip, jaw, chin] = [
-    [265, 285, 310, 320, 335, 43, 105, 401],
-    [261, 277, 299, 322, 344, 48, 109, 404],
-    [264, 297, 319, 333, 351, 40, 106, 407],
-    [264, 291, 312, 324, 342, 43, 104, 400],
-    [263, 287, 310, 322, 340, 45, 107, 399],
-    [263, 283, 307, 320, 338, 44, 106, 400]
-  ][face];
+  const [cx, nose, upper, seam, lower, lip, jaw, chin] = photo
+    ? [
+        printPoint(photo[6]),
+        printPoint(photo[5]) + 9,
+        printPoint(photo[7]) - 12,
+        printPoint(photo[7]),
+        printPoint(photo[7]) + 17,
+        44,
+        101,
+        printPoint(photo[8]) - 5
+      ]
+    : [
+        [265, 285, 310, 320, 335, 43, 105, 401],
+        [261, 277, 299, 322, 344, 48, 109, 404],
+        [264, 297, 319, 333, 351, 40, 106, 407],
+        [264, 291, 312, 324, 342, 43, 104, 400],
+        [263, 287, 310, 322, 340, 45, 107, 399],
+        [263, 283, 307, 320, 338, 44, 106, 400]
+      ][face];
   const pencil = style === 1,
     stubble = style === 3;
   let seed = 6214 + face;

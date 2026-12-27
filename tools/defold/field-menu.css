@@ -41,7 +41,7 @@
 }
 #field-menu .shield::before {content:''; position:absolute; inset:2px; background:#29352b; clip-path:inherit}
 #field-menu .shield .icon {position:relative; width:62%; height:62%; stroke-width:1.5; fill:currentColor}
-/* The four classic prints and four rows of army prints share the same slots. */
+/* Only the four original classic prints are static. */
 #field-menu .photo {
   display:block; flex:none; width:54px; aspect-ratio:1;
   background:url(data:image/webp;base64,PORTRAITS_WEBP) 1% 1% / 204% 204% no-repeat;
@@ -49,16 +49,6 @@
 #field-menu .face1 {background-position:99% 1%}
 #field-menu .face2 {background-position:1% 99%}
 #field-menu .face3 {background-position:99% 99%}
-#field-menu .photo.army-print {
-  background-image:var(--army-prints); background-size:408% 408%;
-  background-position:var(--print-x,.33%) var(--print-y,.33%);
-}
-#field-menu .army-print.face1 {--print-x:33.44%}
-#field-menu .army-print.face2 {--print-x:66.56%}
-#field-menu .army-print.face3 {--print-x:99.67%}
-#field-menu .army-2 {--print-y:33.44%}
-#field-menu .army-3 {--print-y:66.56%}
-#field-menu .army-4 {--print-y:99.67%}
 #field-menu .identity {
   position:absolute; right:max(4vw,env(safe-area-inset-right)); top:max(5vh,env(safe-area-inset-top));
   padding:7px 15px 7px 7px; gap:14px; background:#0b120ee8; border:1px solid #fff2c745; max-width:40%;
@@ -141,11 +131,22 @@
   border:1px solid var(--rule); border-top:3px solid var(--gold); padding:clamp(20px,3.3vw,48px); box-shadow:0 24px 50px #0005;
 }
 #field-menu.profile .paper {width:min(100%,900px)}
-#field-menu .file {display:grid; grid-template-columns:34% 1fr; gap:clamp(20px,3vw,44px); margin:28px 0}
+#field-menu .file {
+  display:grid; grid-template-columns:34% minmax(0,1fr);
+  grid-template-areas:"seal portraits" "seal form" "edit form";
+  grid-template-rows:max-content auto minmax(max-content,1fr);
+  gap:18px clamp(20px,3vw,44px); margin:26px 0;
+}
+#field-menu .form {grid-area:form}
 #field-menu .file .pairs {margin:0}
 #field-menu .file p {margin-bottom:0}
-#field-menu .dossier > label {margin-top:14px}
+#field-menu .portraits {grid-area:portraits}
+#field-menu .pick-line {display:flex; align-items:flex-end; gap:14px}
+#field-menu .pick-line label {flex:1}
+#field-menu .profile-sex:empty, #field-menu .profile-sex .sex-picker span {display:none}
+#field-menu .profile-sex .sex-picker button {min-height:44px}
 #field-menu .seal {
+  grid-area:seal; justify-content:center;
   position:relative; padding:15px; display:flex; align-items:center; gap:17px; flex-direction:column;
   background:repeating-linear-gradient(0deg,transparent 0 3px,#7b5e3310 3px 4px),linear-gradient(140deg,#e7dabb,#cabb94);
   color:#29261b; box-shadow:0 4px 10px #0003,inset 0 0 18px #74562f3b; font-family:var(--mono);
@@ -156,9 +157,10 @@
 #field-menu .seal b {font-size:19px; line-height:1.4}
 #field-menu .seal div {width:100%; border-top:1px solid #6d603879; padding-top:8px}
 #field-menu .seal small {font:600 12px/1.4 var(--mono); color:#47422e}
-#field-menu .faces {display:grid; grid-template-columns:repeat(4,1fr); gap:7px; margin-top:12px}
+#field-menu .faces {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; margin-top:12px}
+#field-menu .faces:has(canvas) {grid-template-columns:repeat(6,minmax(0,1fr))}
 #field-menu .faces button {position:relative; padding:2px; min-height:44px}
-#field-menu .faces .photo {width:100%}
+#field-menu .faces .photo, #field-menu .faces canvas {display:block; width:100%; height:auto; aspect-ratio:1}
 #field-menu .faces .icon {display:none}
 #field-menu .faces [aria-pressed=true] {border-color:var(--gold); background:var(--gold)}
 #field-menu .faces [aria-pressed=true] .icon {
@@ -258,7 +260,9 @@
   #field-menu .seal .shield {position:static; width:34px; height:38px}
   #field-menu .seal b {font-size:17px}
   #field-menu .seal small {font-size:11px}
-  #field-menu .faces {max-width:246px; margin:10px auto 18px}
+  #field-menu .pick-line {margin-top:14px}
+  #field-menu .faces {max-width:320px; margin:10px auto 12px}
+  #field-menu .faces:has(canvas) {max-width:480px; gap:5px}
 }
 @media (max-width:740px), (max-height:530px) {
   #field-menu .identity {top:max(16px,env(safe-area-inset-top)); right:max(18px,env(safe-area-inset-right)); max-width:60%; padding:5px 10px 5px 5px; gap:10px}
@@ -327,6 +331,12 @@
   #field-menu .unit select {font-size:15px}
   #field-menu .legend {font-size:10px}
   #field-menu .identity {max-width:85%}
+}
+@media (max-width:394px) {
+  #field-menu .pick-line {display:block}
+  #field-menu .profile-sex .sex-picker {margin-top:10px}
+  #field-menu .profile-sex button {flex:1}
+  #field-menu .faces:has(canvas) {grid-template-columns:repeat(3,minmax(0,1fr)); max-width:270px}
 }
 @media (orientation:landscape) and (max-height:530px) and (min-width:520px) {
   #field-menu.home {padding-block:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-bottom))}
