@@ -1197,6 +1197,7 @@
         incumbent &&
         claim &&
         !opts.forward &&
+        !opts.skipIncumbent &&
         incumbent.quality <= USEFUL_COVER &&
         (!root.BattleMovementProgress || root.BattleMovementProgress.candidateAllowed(s, battle, incumbent))
       ) {

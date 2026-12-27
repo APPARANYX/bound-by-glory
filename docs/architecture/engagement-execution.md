@@ -117,12 +117,13 @@ all hold the post, and only the manager releases it. `BattleNavigationPhysicalit
 (assignee, anchor, pose, facing, aperture, stance, eye and bore status with the reason, target, state) and the Window Slots overlay draws
 the frame, the facing, the sector and the two rays. `window-port-check.js` holds it.
 
-**Pinned crawl** (`engagement.js` `pinnedCrawl`, #879 after the #1041 belief-case count; `?pinnedCrawl=0` is the previous behaviour). The pin
-keeps a man low, not still. Pinned in the open (prone cover potential above 0.88) with a usable cover slot within 6 m, from take-cover's own
-search (any shelter, no order line, as a pressed man searches), or with his own live claim that close (his own slot further off, or a record whose claim has dropped, does not stop the search; a slot it reserves replaces the old claim), he crawls to it through take-cover's
-bound in the crawl stance (module 11's suppressed crawl gait), and the pin holds him there. 6 m is the slow suppressed crawl (0.5 m/s)
-over SC-001's 10 s window. Being pinned was the commonest hold on men under fire with a usable slot who never started a move (Kit run
-50056330549). `pinned-crawl-check.js` holds it.
+**Pinned crawl** (`engagement.js` `pinnedCrawl`, #879). A pinned soldier in the open (prone cover potential above
+0.88) can crawl to a usable slot within 6 m. He finishes his own live claim within that range using the same 0.35 m
+arrival tolerance as a normal bound. Otherwise he searches for shelter without an order-line restriction. The search
+cannot restore a more distant claim through the usual preference for staying on a bound. A successful reservation
+replaces the old one. The 6 m limit applies at selection. SC-001 measures actual shelter within 10 s separately.
+`?pinnedClaim=0` restores the former arrival and claim preference rules. `?pinnedCrawl=0` disables the entire crawl.
+See `pinned-crawl-check.js` and the [original measurement](https://github.com/APPARANYX/bound-by-glory/actions/runs/50056330549).
 
 **Station cover guard** (module 20 `canAssign`, #879; `?stationCoverGuard=0` is the previous behaviour). A routine window assignment does
 not take a man out of his own occupied, genuinely sheltering cover during active or recent contact: while his cover target is his own
