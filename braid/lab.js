@@ -992,7 +992,7 @@
       popSettle: flags.popSettle
     };
     made.destruction = /[?&]destruction=1(&|$)/.test(location.search);
-    for (const flag of ['airSupport', 'airBombing', 'airDrop', 'airDemo'])
+    for (const flag of ['airSupport', 'airBombing', 'airDrop', 'airStrafe', 'airDemo'])
       if (new RegExp('[?&]' + flag + '=1(&|$)').test(location.search)) made[flag] = true;
     var built = BraidWorld.createBattle(made);
     built.__opts = made; // simWorker: the worker builds the same battle from these
@@ -2691,8 +2691,8 @@
     fx.flown = true;
     var ex = fx.tx,
       ez = fx.tz,
-      land = fx.player ? (fx.hit ? 'hit' : fx.ground ? 'ground' : 'wall') : fx.hit ? 'hit' : null;
-    if (!fx.player && !fx.hit && typeof BraidWeapons !== 'undefined') {
+      land = fx.player || fx.air ? (fx.hit ? 'hit' : fx.ground ? 'ground' : 'wall') : fx.hit ? 'hit' : null;
+    if (!fx.player && !fx.air && !fx.hit && typeof BraidWeapons !== 'undefined') {
       // An AI round that missed: on along its line to where it meets the ground, or the first wall.
       var d = Math.hypot(fx.tx - fx.x, fx.tz - fx.z) || 1,
         ux = (fx.tx - fx.x) / d,
@@ -3005,6 +3005,7 @@
   // An effect he can see: shots from men he knows of, strikes and dust where he looks.
   function fpsEffect(fx) {
     if (fx.kind === 'shot') {
+      if (fx.air) return fpsSees(fx.tx, fx.tz, 'prone');
       var sh = fps.b.bodies[fx.from];
       if (!sh) return false;
       if (sh === fps.m || (sh.side === fps.m.side ? fpsKnowsQuiet(sh) : fps.m.visible.has(sh.idx)))

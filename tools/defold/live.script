@@ -313,6 +313,7 @@ local function reset(self, options)
     if s.option("airSupport") == "1" then opts.airSupport = true end
     if s.option("airBombing") == "1" then opts.airBombing = true end
     if drop_enabled() then opts.airDrop = true end
+    if s.option("airStrafe") == "1" then opts.airStrafe = true end
     if s.option("airDemo") == "1" then opts.airDemo = true end
     -- ?truckTargets=0: men fire at a truck only through its riders (no mark when they have nobody to aim at).
     if not s.flag("truckTargets", true) then opts.truckTargets = false end
@@ -540,7 +541,8 @@ function init(self)
         meshes[k] = msg.url("fx" .. k .. "#mesh")
     end
     fxl.init(meshes, tex, sun_tex)
-    air.init(s.option("airSupport") == "1" and s.option("airBombing") == "1", drop_enabled())
+    local support = s.option("airSupport") == "1"
+    air.init(support and s.option("airBombing") == "1", drop_enabled(), support and s.option("airStrafe") == "1")
     ground.art = fxl.art_arrived
     water.init(msg.url("fxo#mesh"), msg.url("fxr#mesh"), msg.url("fxh#mesh"))
     local stalks = {}

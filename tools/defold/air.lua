@@ -19,12 +19,12 @@ local function texture(name)
         type=graphics.TEXTURE_TYPE_2D, width=art.width, height=art.height,
         format=graphics.TEXTURE_FORMAT_RGBA}, art.buffer), art.width, art.height
 end
-function M.init(bombing, drops)
+function M.init(bombing, drops, strafing)
     local loaded = {}
     for layer, name in pairs(atlases) do
         local url = msg.url("fxair" .. layer .. "#mesh")
         msg.post(url, "disable")
-        if (name == "aircraft" and (bombing or drops)) or (name == "bomb" and bombing)
+        if (name == "aircraft" and (bombing or drops or strafing)) or (name == "bomb" and bombing)
             or (drops and (name == "jumpers" or name == "parachutes")) then
             if not loaded[name] then loaded[name] = {texture(name)} end
             local art = loaded[name]
