@@ -396,6 +396,12 @@
       var WEAPONS = opts.weapons !== false && !!Weapons;
       // A separate stream for the path of each AI round. Never advance the combat or player RNG.
       var spreadRng = WEAPONS && opts.aiSpread !== false ? new Braid.Rng(seed ^ 0x6b3f912d) : null;
+      // rt.reset starts a new battle clock: rewind this stream with it. The
+      // combat RNG is reset separately by Runtime.prototype.reset.
+      rt.resetSpread = function (s) {
+        spreadRng =
+          WEAPONS && opts.aiSpread !== false ? new Braid.Rng((s == null ? 1 : s) ^ 0x6b3f912d) : null;
+      };
       rt.flags.weapons = WEAPONS;
       /* burstStop:false: a burst fires all of its tick's rounds at the man it
        began on, even after an earlier round of it puts him down or kills
@@ -3685,7 +3691,11 @@
             // Clear the 0.25 m half-width used by Weapons.hitScale.
             offset += offset < 0 ? -0.3 : 0.3;
           }
-          offset = clamp(offset, -d * 0.12, d * 0.12);
+          // At close range a 0.12*d cap would be inside the 0.25 m
+          // half-width an aimed miss has just cleared. Keep the cap at least
+          // wide enough for that miss to read as one.
+          const limit = Math.max(0.3, d * 0.12);
+          offset = clamp(offset, -limit, limit);
           // Try the other side if cover or a comrade blocks this one. In a slit keep the original safe line.
           for (var i = 0; i < 2; i++, offset = -offset) {
             var x = tx + ((tz - b.z) * offset) / d,
