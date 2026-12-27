@@ -1116,7 +1116,32 @@
           f.assignedAt[to] = d.issuedAt != null ? d.issuedAt : this.t;
         if (this.flags.mutualSupport && this.rearScreen?.[to]) {
           const s = this.rearScreen[to];
-          if (d.reactionAt !== s.at || d.expiresAt !== s.until || d.mission !== 'pullBackObserve') {
+          // A helper can drop out while a squad's own grenade is in flight.
+          // Preserve only the physical request, never the old acknowledgment.
+          const sameWithdrawal =
+            prevOrder?.mission === 'pullBackObserve' &&
+            d.mission === prevOrder.mission &&
+            prevOrder.reactionKind === 'rendezvous' &&
+            d.reactionKind === prevOrder.reactionKind &&
+            d.posture === prevOrder.posture &&
+            d.objectiveId === prevOrder.objectiveId &&
+            d.x === prevOrder.x &&
+            d.z === prevOrder.z &&
+            d.r === prevOrder.r &&
+            d.expiresAt === s.until &&
+            s.until > this.t &&
+            prevOrder.reactionAt === s.at;
+          const partnerChange =
+            sameWithdrawal &&
+            prevOrder.reactionPartner !== d.reactionPartner &&
+            d.reactionAt > s.at &&
+            d.reactionAt <= this.t;
+          if (partnerChange) s.at = d.reactionAt;
+          else if (
+            !sameWithdrawal ||
+            s.at !== d.reactionAt ||
+            prevOrder.reactionPartner !== d.reactionPartner
+          ) {
             if (this.smokePending[to] === s.request) this.smokePending[to] = null;
             this.rearScreen[to] = null;
           }

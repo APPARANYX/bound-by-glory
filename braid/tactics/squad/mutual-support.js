@@ -207,7 +207,7 @@
       s.phase = 'wait';
       rt.trace(i, 'mutual', 'rear smoke requested ' + reason);
     }
-    if (!['wait', 'dash'].includes(s.phase)) return false;
+    if (!['wait', 'screen', 'dash'].includes(s.phase)) return false;
     const result = rt.smokeResults[i];
     const landed = result?.request === s.request && result.status === 'landed';
     const ready = landed && t >= result.readyAt && t < result.expiresAt;
@@ -220,7 +220,7 @@
       rt.trace(i, 'mutual', why);
       return false;
     }
-    if (!ready && (s.phase === 'dash' || t - s.request >= 20 || (landed && t >= result.expiresAt)))
+    if (!ready && (s.phase !== 'wait' || t - s.request >= 20 || (landed && t >= result.expiresAt)))
       return finish('screen unavailable');
     const threats = s.points.slice();
     for (const p of points) if (!threats.some(q => dist(p.x, p.z, q.x, q.z) < 2)) threats.push(p);
@@ -275,12 +275,13 @@
       sendTask(rt, i, j, task);
     }
     if (ready) {
-      if (!moving) {
-        finish('screen ended or no screened leg');
-        return true; // Hold tasks already published. Reassess next think.
-      }
-      if (s.phase === 'wait') rt.trace(i, 'mutual', 'screened withdrawal ' + moving);
-      s.phase = 'dash';
+      // Drift and a changing threat picture can open or close a leg.
+      // An ineligible runner gets a hold task now. Recheck at the ordinary
+      // squad think without a second request or a new deadline.
+      const next = moving ? 'dash' : 'screen';
+      if (s.phase !== next)
+        rt.trace(i, 'mutual', moving ? 'screened withdrawal ' + moving : 'no screened leg');
+      s.phase = next;
       if (rt.smokePending[i] === s.request) {
         rt.smokePending[i] = null;
         rt.smokeResolvedAt[i] = t;

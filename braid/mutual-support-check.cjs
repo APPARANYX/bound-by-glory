@@ -191,8 +191,26 @@ function retreat() {
   assert.equal(b.stats.smokes, 1);
   decide();
   assert.ok(!kids.some(k => rt.tasks[k]?.rearDash));
+  stepTo(7);
+  assert.equal(rt.smokeResults[s].status, 'landed');
+  const original = rt.smokePending[s];
+  assert.ok(rt.t < rt.smokeResults[s].readyAt);
+  const previous = rt.orders[s];
+  // Losing the partner preserves the same local withdrawal but never
+  // carries a partner's status over to the new HQ request.
+  previous.reactionPartner = 'us-s1';
+  const update = { ...previous, reactionPartner: null, reactionAt: 6, issuedAt: 6 };
+  rt.deliver({ kind: 'directive', from: rt.i.parent[s], to: s, data: update });
+  decide();
+  assert.equal(rt.smokePending[s], original, 'partner change cannot orphan the cloud');
+  assert.equal(rt.reactionStatus[s].at, 6);
+  assert.equal(rt.reactionStatus[s].partner, null);
   stepTo(14);
   assert.equal(rt.smokeResults[s].status, 'landed');
+  const clouds = b.smokes.splice(0);
+  decide();
+  assert.ok(!rt.mailHeap.a.some(m => m.data?.rearDash));
+  b.smokes.push(...clouds);
   decide();
   stepTo(15);
   const runner = kids.find(k => rt.tasks[k]?.rearDash);
@@ -262,7 +280,7 @@ function retreat() {
   rt.t += 10;
   rt.smokeResults[s] = { request, status: 'landed', readyAt: rt.t, expiresAt: rt.t + 15 };
   decide();
-  assert.equal(rt.rearScreen[s].phase, 'done', 'a report alone cannot screen a leg');
+  assert.equal(rt.rearScreen[s].phase, 'screen', 'no screened leg yet, recheck the live cloud');
   assert.ok(!rt.mailHeap.a.some(m => m.data?.rearDash));
 }
 {
@@ -273,5 +291,13 @@ function retreat() {
   assert.equal(rt.rearScreen[s].phase, 'done');
   assert.equal(rt.reactionStatus[s].status, 'refused');
   assert.ok(!rt.mailHeap.a.some(m => m.data?.rearDash));
+}
+for (const change of [{ x: 176 }, { z: 210 }, { r: 30 }, { expiresAt: 90 }, { mission: 'defendObserve' }]) {
+  const { rt, s, decide } = retreat();
+  decide();
+  const update = { ...rt.orders[s], ...change, reactionAt: rt.t, issuedAt: rt.t };
+  rt.deliver({ kind: 'directive', from: rt.i.parent[s], to: s, data: update });
+  assert.equal(rt.smokePending[s], null);
+  assert.equal(rt.rearScreen[s], null);
 }
 console.log('Mutual support checks passed');
