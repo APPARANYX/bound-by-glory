@@ -353,28 +353,29 @@
       w = String((e.transition && e.transition.reason) || e.moveReason || '');
     return (e.state || '?') + ' ' + w.slice(0, 32);
   }
-  /* One step of an open episode: the move he is making, pin, what holds him. */
+  /* Living arrivals can still show a bound or dive on the step they enter shelter.
+     Record it before closing, without treating terminal steps as extra pin/hold samples. */
+  function recordMove(ep, s, now) {
+    if (ep.startKind) return;
+    var kind = moveKind(s);
+    if (
+      !kind &&
+      now === ep.at &&
+      (events.get(s) || []).some(function (x) {
+        return x.t === now && x.stage === 'search' && x.code === 'selected';
+      })
+    )
+      kind = 'own-take-cover';
+    if (!kind) return;
+    ep.startKind = (now === ep.at ? 'already-' : '') + kind;
+    ep.startAt = now;
+  }
   function follow(ep, s, sim, now, windows) {
     ep.samples++;
     if ((+s.suppressedUntil || 0) > now) ep.pinned++;
     if (!ep.startKind) {
-      var k = moveKind(s);
-      /* On the first sample a selection may already have completed before enrollment. */
-      if (
-        !k &&
-        now === ep.at &&
-        (events.get(s) || []).some(function (x) {
-          return x.t === now && x.stage === 'search' && x.code === 'selected';
-        })
-      )
-        k = 'own-take-cover';
-      if (k) {
-        ep.startKind = (now === ep.at ? 'already-' : '') + k;
-        ep.startAt = now;
-      } else {
-        bump(ep.states, stateLabel(s));
-        bump(ep.held, heldBy(s, sim, windows));
-      }
+      bump(ep.states, stateLabel(s));
+      bump(ep.held, heldBy(s, sim, windows));
     }
   }
   (root.BattleProbes = root.BattleProbes || {})['under-fire-cover'] = {
@@ -398,6 +399,7 @@
         var age = now - ep.at,
           end = 'open';
         if (age <= FOLLOW_S + 1e-6) {
+          if (!s.dead) recordMove(ep, s, now);
           if (s.dead) end = 'died';
           else if (inCover(s, sim)) end = 'inCover';
           else if (inStation(s)) end = 'inStation';
@@ -447,6 +449,7 @@
           startKind: null,
           startAt: null
         };
+        recordMove(ep, s, now);
         if (inStation(s)) {
           close(ep, s, 'inStation');
           continue;

@@ -117,6 +117,34 @@ for (const [step, tick, expected, brief] of [
   assert.equal(r.started, 0, 'no start after the deadline');
   for (const q of radii) assert.deepEqual(q.causes, { 'not-attempted:pinned': 1 });
 }
+/* A controller move, crawl or dive may already be sheltering on the first observed movement
+   tick. None requires a personal search event. Dead actors can keep stale movement state. */
+for (const [kind, eng] of [
+  ['controller-bound', { state: 'bound', cover: { x: 1, z: 0 } }],
+  [
+    'own-take-cover',
+    { state: 'bound', cover: { x: 1, z: 0 }, moveReason: 'soldier-skill:take-cover pinned-crawl' }
+  ],
+  ['flee-to-cover', { state: 'flee', fleeCover: { x: 1, z: 0 } }]
+]) {
+  const [r] = episode(0.15, (i, s) => {
+    if (i === 2) {
+      s.eng = eng;
+      s.root.position.x = 1;
+    }
+  });
+  assert.equal(r.startedBy[kind], 1, 'arrival step records ' + kind);
+  assert.equal(r.byCase.target.outcomeByStart.fresh.inCover, 1);
+}
+{
+  const [r] = episode(0.15, (i, s) => {
+    if (i === 2) {
+      s.dead = true;
+      s.eng = { state: 'bound', cover: { x: 1, z: 0 } };
+    }
+  });
+  assert.equal(r.byCase.target.outcomeByStart.unobserved.died, 1);
+}
 for (const end of ['inCover', 'died', 'inStation']) {
   const [r, ...radii] = episode(0.15, (i, s, root, sim) => {
     if (i !== 2) return;
