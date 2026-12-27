@@ -2,6 +2,15 @@
 // A3 deterministic world checks. Controlled seed 4 fixtures, no renderer needed.
 const assert = require('node:assert/strict');
 const { createBattle } = require('./world');
+const live = require('node:fs').readFileSync(
+  require('node:path').join(__dirname, '..', 'tools', 'defold', 'live.script'),
+  'utf8'
+);
+const drop = live.match(/if drop_enabled\(\) then([\s\S]*?)\bend/);
+assert.ok(
+  drop && /opts\.airDrop = true/.test(drop[1]) && /opts\.respawn = true/.test(drop[1]),
+  'the Defold drop preview must enable the reinforcement pool it spends'
+);
 const field = (opts = {}) =>
   createBattle({ seed: 4, squads: 1, perSquad: 4, respawn: true, airSupport: true, airDrop: true, ...opts });
 const runTo = (b, t) => {

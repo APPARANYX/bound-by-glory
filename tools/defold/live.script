@@ -313,7 +313,11 @@ local function reset(self, options)
     if s.option("airSupport") == "1" then opts.airSupport = true end
     if s.option("airBombing") == "1" then opts.airBombing = true end
     if s.option("airDropPlayer") == "1" and drop_enabled() then opts.airDropPlayer = true end
-    if drop_enabled() then opts.airDrop = true end
+    if drop_enabled() then
+        opts.airDrop = true
+        -- A drop spends the ordinary reinforcement pool; make the world's respawn ledger exist.
+        opts.respawn = true
+    end
     if s.option("airStrafe") == "1" then opts.airStrafe = true end
     if s.option("airDemo") == "1" then opts.airDemo = true end
     if opts.airDemo and opts.airDrop then
