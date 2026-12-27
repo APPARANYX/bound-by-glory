@@ -1155,7 +1155,13 @@
     if (bk.done.has(who)) return true;
     if (bk.gl || bk.deadOff) return false;
     if (now - (who.diedAt || 0) < BAKE_DEAD_AGE || bk.budget <= 0) return false;
-    if (typeof BraidAtlas !== 'undefined' && BraidAtlas.on && !BraidAtlas.ready()) return false; // not a stand-in figure
+    if (typeof BraidAtlas !== 'undefined' && BraidAtlas.on) {
+      if (!BraidAtlas.ready()) return false;
+      // A fall can be longer than the map cache's minimum age. Only stamp its
+      // settled pose and shadow into the ground, never a mid-fall frame.
+      var fall = BraidPresentation.smooth && BraidAtlas.corpse(who, now);
+      if (fall && fall.p < 1) return false;
+    }
     if (!bakeSlot(bk, bk.dead, who.x, who.z)) return false;
     bk.budget--;
     bk.done.add(who);
@@ -1483,7 +1489,7 @@
      on the ground once at 37%. Overlapping shadows merge instead of stacking
      darker, and no shadow is ever painted over a neighbour's body. */
   var shadowCanvas = null;
-  function drawShadows(b, deadList, liveList) {
+  function drawShadows(poseTime, deadList, liveList) {
     if (!ctx.braidGL) {
       if (!shadowCanvas) shadowCanvas = document.createElement('canvas');
       if (shadowCanvas.width !== canvas.width || shadowCanvas.height !== canvas.height) {
@@ -1511,7 +1517,7 @@
         deadList[k].p[0],
         deadList[k].p[1],
         scale,
-        b.time,
+        poseTime,
         'shadow'
       );
     for (var j = 0; j < liveList.length; j++) {
@@ -1525,7 +1531,7 @@
         liveList[j].p[1],
         scale,
         false,
-        b.time,
+        poseTime,
         'shadow'
       );
       sc.globalAlpha = 1;
@@ -2260,6 +2266,7 @@
     var selected = clean ? null : state.selected;
     var selectedIdx = selected ? b.rt.idOf(selected) : -1;
     var alpha = state.running && !b.ended ? state.accumulator / b.dt : 1,
+      poseTime = BraidPresentation.actionTime(b, alpha),
       deadList = [],
       liveList = [],
       memList = [],
@@ -2278,11 +2285,11 @@
       }
       if (mem) remember(b, mem, who);
       if (!who.alive) {
-        if (deadBake && bakeDead(deadBake, who, b.time)) continue; // groundBake: drawn from its tile
+        if (deadBake && bakeDead(deadBake, who, poseTime)) continue; // groundBake: drawn from its tile
         // markCull: a dead man off the screen is not drawn (nor his shadow).
         if (!(MARK_CULL && offView(who.x, who.z, 2))) deadList.push({ body: who, p: xy(who.x, who.z) });
       } else {
-        var ps = BraidPresentation.pose(who, alpha);
+        var ps = BraidPresentation.soldier(b, who, alpha);
         if (HOLE_LOOK) holeLook(b, who, ps);
         liveList.push({ body: who, pose: ps, p: xy(ps.x, ps.z), made: madeOut(mem, who) });
       }
@@ -2299,7 +2306,7 @@
       b.time + (b.ended ? 0 : Math.min(b.dt, state.accumulator))
     );
     if (ctx.braidPhase) ctx.braidPhase('shadows');
-    drawShadows(b, deadList, liveList);
+    drawShadows(poseTime, deadList, liveList);
     hitchMark('crops+shadows');
     if (ctx.braidPhase) ctx.braidPhase('fallen');
     // fogMemory: the dead and the men down he remembers, where he saw them, dimmed.
@@ -2319,7 +2326,7 @@
         deadList[dd].p[0],
         deadList[dd].p[1],
         scale,
-        b.time,
+        poseTime,
         'body'
       );
     hitchMark('dead');
@@ -2336,7 +2343,7 @@
         ctx.globalAlpha = made;
       }
       if (ctx.braidPhase) ctx.braidPhase('actor:' + body.id);
-      if (made > 0) BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, b.time, 'body');
+      if (made > 0) BraidSprites.draw(ctx, pose, bp[0], bp[1], scale, body.id === selected, poseTime, 'body');
       if (ctx.braidPhase) ctx.braidPhase('');
       ctx.globalAlpha = 1;
       if (!SMOKE_OVER) drawManMarks(b, liveList[n], clean);
@@ -2350,7 +2357,7 @@
         if (own.body !== fps.m || !inSmoke(b, own.pose.x, own.pose.z)) continue;
         ctx.globalAlpha = OWN_IN_SMOKE;
         if (ctx.braidPhase) ctx.braidPhase('ownInSmoke');
-        BraidSprites.draw(ctx, own.pose, own.p[0], own.p[1], scale, false, b.time, 'body');
+        BraidSprites.draw(ctx, own.pose, own.p[0], own.p[1], scale, false, poseTime, 'body');
         if (ctx.braidPhase) ctx.braidPhase('');
         ctx.globalAlpha = 1;
       }

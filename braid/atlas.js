@@ -182,15 +182,19 @@
      going from a backward to a forward crawl, he comes round on the ground instead of in one frame. */
   var proneFacing = Object.create(null),
     PRONE_TURN = 4.5;
+  function turnToward(from, want, elapsed) {
+    var gap = wrap(want - from),
+      max = PRONE_TURN * elapsed;
+    return Math.abs(gap) <= max ? want : from + (gap > 0 ? max : -max);
+  }
   function proneTurn(id, want, now) {
     var f = proneFacing[id];
     if (!f || now == null || f.at == null || now < f.at || now - f.at > 0.5) {
       proneFacing[id] = { a: want, at: now };
       return want;
     }
-    var gap = wrap(want - f.a),
-      max = PRONE_TURN * (now - f.at),
-      a = Math.abs(gap) <= max ? want : f.a + (gap > 0 ? max : -max);
+    if (now === f.at) return f.a;
+    var a = turnToward(f.a, want, now - f.at);
     proneFacing[id] = { a: a, at: now };
     return a;
   }
@@ -217,6 +221,12 @@
      reloading, firing, a stance change, a roll, care) drops it, so a turn made then never steps him once that
      ends (Kit, #1051). */
   var turnSampled = false;
+  // Cover the remaining 90% of the standing fire take in its original 0.24 s.
+  // The longer crouched and prone takes share that recovery window. Only flash
+  // itself lights the muzzle. A new shot restarts the pose, never the weapon.
+  var RECOIL = 0.24;
+  // Decimal battle timestamps can straddle an exact cell or action boundary.
+  var EPS = 1e-9;
   function choose(body, now) {
     turnSampled = false;
     var ch = chooseNow(body, now);
@@ -240,7 +250,9 @@
         t: !body.treatingDowned || since < PRESS_S ? since : since - PRESS_S
       };
     }
-    var stance = body.stance || 'stand',
+    var eps = body.poseTick == null ? 0 : EPS,
+      pivotAt = body.poseTick == null ? now : body.poseTick,
+      stance = body.stance || 'stand',
       pre = stance === 'stand' ? '' : stance + '-';
     // Setting one down before him, on his knees: the world lays it there as the clip ends.
     if (body.toss && body.toss.place && now != null && bookOf(body) === BOOKS.rifleman)
@@ -271,12 +283,12 @@
       body.rollAt != null &&
       body.rollDur > 0 &&
       now != null &&
-      now >= body.rollAt &&
-      now < body.rollAt + body.rollDur
+      now >= body.rollAt - eps &&
+      now < body.rollAt + body.rollDur - eps
     )
       return {
         name: 'prone-roll-' + (body.rollSide === 'left' ? 'left' : 'right'),
-        p: (now - body.rollAt) / body.rollDur,
+        p: Math.max(0, (now - body.rollAt) / body.rollDur),
         face: body.rollHeading,
         hips: true
       };
@@ -285,13 +297,22 @@
         rise = riseOf(body),
         dur = rise ? rise.dur : stance === 'prone' || body.stanceFrom === 'prone' ? 0.65 : 0.3,
         p = (now - body.stanceAt) / dur;
+      if (p >= 1 - eps && p < 1) p = 1;
       if (p >= 0 && p < 1) return { name: tname, p: p, rise: !!rise };
       // Up, and the world has not set him off yet (a tick behind): the stand-up's last frame, not a flash of idle.
       if (rise && !body.moving && p >= 1 && (p - 1) * dur < RISE_HOLD)
         return { name: tname, p: 0.9999, rise: true };
+      // Don't start a turn baseline halfway through a tick occupied by another
+      // action. Its remaining yaw could otherwise trigger a spurious crawl.
+      if (pivotAt < body.stanceAt + dur + (rise ? RISE_HOLD : 0) - eps) pivotAt = null;
     }
-    if (TURN_STEP && !body.moving && now != null && !(body.reload > 0) && !(body.flash > 0)) {
-      var tn = turnOf(body, now);
+    if (!body.moving && !(body.reload > 0) && body.poseFiredAt > 0 && now != null) {
+      var age = now - body.poseFiredAt;
+      if (age >= 0 && age < RECOIL - EPS) return { name: pre + 'fire', p: 0.1 + (0.9 * age) / RECOIL };
+      if (pivotAt < body.poseFiredAt + RECOIL - EPS) pivotAt = null;
+    }
+    if (TURN_STEP && !body.moving && pivotAt != null && !(body.reload > 0) && !(body.flash > 0)) {
+      var tn = turnOf(body, pivotAt);
       if (tn)
         return stance === 'prone'
           ? { name: 'prone-crawl', travel: tn.travel }
@@ -365,7 +386,13 @@
         name = 'satchel-sprint';
       return { name: name, travel: body.travel || 0, face: face };
     }
-    if (body.reload > 0) return { name: pre + 'reload', reload: body.reload };
+    if (body.reload > 0) {
+      if (body.poseTick == null) return { name: pre + 'reload', reload: body.reload };
+      // world.fireBody restores a medic's weapon to null after using his sidearm.
+      var weapon = body.weapon || (body.sidearm && body.sidearm.w),
+        duration = weapon ? weapon.reloadTime : body.role === GUNNER ? 3.4 : 2.5;
+      return { name: pre + 'reload', p: 1 - (body.reload - (now - body.poseTick)) / duration };
+    }
     if (body.flash > 0) return { name: pre + 'fire', p: 0.1 };
     if (stance === 'prone') return { name: 'prone-idle', t: now || 0 };
     // The played man: his aim pose only while he steadies it (body.steady), his idle otherwise.
@@ -374,8 +401,8 @@
     var aiming = body.aimHeading != null && Math.abs(wrap(body.aimHeading - (body.heading || 0))) < 0.6;
     return { name: aiming ? pre + 'aim' : pre + 'idle', t: now || 0 };
   }
-  /* turnStep: how fast his drawn facing turns, from one battle tick to the next (a redraw within a tick changes
-     nothing), and the stepping it has covered. Returns { dir: +1 right / -1 left, travel } while he turns. */
+  /* Commit turning speed and distance once per tick. Extra views show the arc
+     since that anchor, without adding it again on a redraw or a shadow pass. */
   var turns = Object.create(null);
   function turnOf(body, now) {
     turnSampled = true;
@@ -394,11 +421,14 @@
       st.f = f;
       st.t = now;
     }
-    return now < st.until ? { dir: st.dir, travel: st.trav } : null;
+    if (now >= st.until) return null;
+    var arc = body.poseTick == null ? 0 : Math.abs(wrap(f - st.f)) * TURN_STEP_M;
+    return { dir: st.dir, travel: st.trav + arc };
   }
-  function pick(c, ch) {
+  function pick(c, ch, sampled) {
     if (ch.travel != null) return Math.floor((ch.travel / (c.strideM || 1)) * c.frames) % c.frames;
-    if (ch.p != null) return Math.max(0, Math.min(c.frames - 1, Math.floor(ch.p * c.frames)));
+    if (ch.p != null)
+      return Math.max(0, Math.min(c.frames - 1, Math.floor(ch.p * c.frames + (sampled ? EPS : 0))));
     if (ch.reload != null) {
       // Reload counts down; show the clip over the reload's own length (2.5 s rifle cycle by default).
       var total = Math.max(ch.reload, 2.5);
@@ -569,8 +599,13 @@
       facing = !body.moving && body.aimHeading != null ? body.aimHeading : body.heading || 0,
       F = bk.a.factions[fac];
     if (ch && ch.face != null) facing = ch.face;
-    if (/^prone-/.test(r.name)) facing = proneTurn(body.id, facing, now);
-    else if (proneFacing[body.id]) delete proneFacing[body.id];
+    if (/^prone-/.test(r.name)) {
+      // Only commit the turn at tick time. Extra views and shadow passes may
+      // sample the arc, but must never advance its state for the next sample.
+      var tick = body.poseTick == null ? now : body.poseTick,
+        anchor = proneTurn(body.id, facing, tick);
+      facing = now > tick ? turnToward(anchor, facing, now - tick) : anchor;
+    } else if (proneFacing[body.id]) delete proneFacing[body.id];
     if (!F.clips[r.name]) {
       stats.absent++;
       stats.absentNames[r.name] = (stats.absentNames[r.name] || 0) + 1;
@@ -586,7 +621,7 @@
       var out = {
         s: s,
         book: bk,
-        k: pick(s.clip, r.ch),
+        k: pick(s.clip, r.ch, body.poseTick != null),
         facing: facing,
         mul: base * size,
         size: size,

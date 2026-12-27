@@ -294,6 +294,8 @@ local function reset(self, options)
     for k, v in pairs(options.scenery or {}) do opts.scenery[k] = v end
     -- ?medicSteps=0: atlas.js, which reads the same address, draws the medic's old steps (old-* sheets).
     if not s.flag("medicSteps", true) then opts.scenery.medicSteps = "0" end
+    -- Use the same playback switch as the Lab inside the battle's JS context.
+    if not s.flag("smoothPoses", true) then opts.scenery.smoothPoses = "0" end
     -- Tanks in the battle (?armor=1 to 3 a side, or the battle menu's TANKS): none unless asked for.
     opts.armor = s.armor > 0 and s.armor or nil
     -- Troop trucks (?trucks=0 to 4 a side, or the battle menu's TRUCKS; 2 a side unless asked otherwise): they fetch
