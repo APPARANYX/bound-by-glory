@@ -76,54 +76,6 @@ function rosterTile(g, sheets, origin, head) {
     512
   );
 }
-function rosterDye(p, photo, head) {
-  if (!photo[11]) return null;
-  const line = photo[11].map(printPoint);
-  const cx = printPoint((photo[0] + photo[2]) / 2);
-  const eye = printPoint(photo[1]);
-  const tint = photo[9];
-  const height = faceSet(head) ? 350 : hairRows;
-  const out = new Uint8ClampedArray(height * 512);
-  const pale = tint >= 4;
-  const red = tint === 3;
-  const female = faceSet(head);
-  // The backdrop color is local to this actual photo. Reject its neutral
-  // highlights at the silhouette and feather the coverage into the roots.
-  for (let y = 0; y < height; y++) {
-    const row = 512 * y;
-    const paper = (p[(row + 20) * 4 + 1] + p[(row + 492) * 4 + 1]) * 0.5;
-    for (let x = female ? 49 : 88; x < (female ? 467 : 424); x++) {
-      const d = x - cx,
-        ax = Math.abs(d);
-      const f = Math.min(5.999, Math.max(0, 3 + d / 34));
-      const j = Math.floor(f);
-      const edge = line[j] + (line[j + 1] - line[j]) * (f - j);
-      const i = (row + x) * 4;
-      const r = p[i],
-        g = p[i + 1],
-        b = p[i + 2];
-      const outer = Math.max(faceRamp((ax - 74) / 33), faceRamp((56 - y) / 23));
-      const cloth = faceBand(g - paper, 10, 30) * faceBand(r - g - 17, 3, 11) * faceBand(g - b - 12, 3, 10);
-      const temple = faceRamp((ax - 89) / 22);
-      const tip = eye + (female ? 27 + 113 * faceRamp((ax - 111) / 31) : 15) - Math.max(0, ax - 162) * 0.45;
-      const taper = Math.max(faceRamp((edge + 17 - y) / 34), temple) * faceRamp((tip - y) / 43);
-      const hair = faceRamp((photo[12][1] * 0.87 - g) / 46);
-      const warm = faceRamp((r - g - 15) / 19);
-      const skin = warm * faceRamp((g - 39) / 54) * faceRamp((y - edge + (pale || red ? 20 : 38)) / 31);
-      const neutral = faceBand(r - g - 16, 7, 14) * faceBand(g - b - 12, 6, 15);
-      const nearPaper = faceBand(g - paper, 18, 43) * neutral;
-      const dark = photo[13][2] < 82;
-      const occlusion = dark ? faceRamp((g - photo[13][2] * 0.78) / 38) : 0;
-      const roots = dark ? faceRamp((g - photo[13][2] * 0.8) / 51) * faceRamp((y - edge + 36) / 39) : 0;
-      const interior = (1 - outer * Math.max(cloth, nearPaper, occlusion)) * (1 - roots);
-      const crown = faceRamp((edge + 6 - y) / 26);
-      const part = head === 8 || head === 11 ? faceBand(d, 2, 13) * faceRamp((g - 25) / 61) : 0;
-      out[row + x] = 255 * taper * interior * (1 - part) * (1 - skin) * Math.max(crown, hair);
-    }
-  }
-  return softenDye(out, p, height);
-}
-
 // Align a borrowed cut at the temples, blending on clear forehead above
 // the eyebrows. Only the upper head changes, never the eyes or the jacket.
 function fitRosterHair(p, q, s, hair) {

@@ -341,11 +341,11 @@ async function checkFaces() {
     assert.equal(image.height, height, name);
     sheets.push(image);
   }
-  const source = ['whiskers', 'uniform', 'roster', 'face']
+  const source = ['whiskers', 'uniform', 'roster', 'ears', 'hair', 'face']
     .map(id => fs.readFileSync(__dirname + '/field-' + id + '.js', 'utf8'))
     .join('\n');
-  const { cleanFace, faceRenderer } = vm.runInThisContext(
-    '(function(){\n' + source + '\nreturn {cleanFace,faceRenderer};})()'
+  const { cleanFace, faceRenderer, earContours, skinChannel } = vm.runInThisContext(
+    '(function(){\n' + source + '\nreturn {cleanFace,faceRenderer,earContours,skinChannel};})()'
   );
   for (const skinDelta of [-21, 21, 0.5, '7', null]) assert.equal(cleanFace({ skinDelta }).skinDelta, 0);
   for (const skinDelta of [-20, -1, 0, 1, 20]) assert.equal(cleanFace({ skinDelta }).skinDelta, skinDelta);
@@ -397,6 +397,16 @@ async function checkFaces() {
   const ctx = proof.getContext('2d');
   const pixel = (x, y) => ctx.getImageData(x, y, 1, 1).data;
   const region = (...bounds) => Buffer.from(ctx.getImageData(...bounds).data);
+  // After a thumbnail has been painted, a borrowed haircut must match a
+  // cold reload, including the ends of the curls near the jacket.
+  const newPrint = () => faceRenderer(sheets, () => createCanvas(512, 512));
+  const saved = cleanFace({ origin: 4, uniform: 4, head: 7, skinDelta: -13, jaw: 68, hair: 4, tint: 7 });
+  const gallery = newPrint();
+  gallery(proof, cleanFace({ origin: 4, uniform: 4, head: 10 }));
+  gallery(proof, saved);
+  const edited = region(0, 0, 512, 512);
+  newPrint()(proof, saved);
+  assert.ok(edited.equals(region(0, 0, 512, 512)), 'saved hairstyle changed after reload');
   // Exclude the collar, background, hair and eyes. A different uniform or
   // iris on a recycled face must not pass as a new identity. Change only the
   // collection between renders of each slot to catch stale print caches.
@@ -410,6 +420,36 @@ async function checkFaces() {
         'duplicate face ' + origin + '/' + head
       );
       identities.push(face);
+      // Compare both ears with the face's tone curve. Sample the inner rim
+      // and ignore background pixels along the outside of the ear.
+      const rims = earContours[origin - 1][head].map(([top, bottom, , , x], side) => [
+        x + (side ? -10 : 10) - 5,
+        Math.round((top + bottom) / 2) - 9,
+        11,
+        19
+      ]);
+      const ears = () => rims.map(bounds => region(...bounds));
+      const baseEars = ears();
+      const withTone = skinDelta => render(proof, cleanFace({ head, origin, uniform: origin, skinDelta }));
+      withTone(-20);
+      const darkEars = ears();
+      withTone(20);
+      ears().forEach((light, side) => {
+        const base = baseEars[side];
+        let actual = 0,
+          expected = 0;
+        for (let i = 0; i < base.length; i += 4) {
+          const red = base[i];
+          if (red - base[i + 1] < 17 || red - base[i + 2] < 22) continue;
+          actual += light[i] - darkEars[side][i];
+          expected += skinChannel(red, 20) - skinChannel(red, -20);
+        }
+        assert.ok(
+          expected > 0 && actual > expected * 0.9 && actual < expected * 1.1,
+          'ear tone ' + origin + '/' + head + '/' + side
+        );
+      });
+      withTone(0);
       if (origin === 1) continue;
       const trim = region(0, 0, 44, 395);
       const proofPixels = region(0, 0, 512, 512);
@@ -543,6 +583,31 @@ async function checkFaces() {
   // A light tint should follow it, with no horizontal stop or bright outline.
   const light = (x, y, w, h) =>
     region(x, y, w, h).reduce((sum, v, i) => sum + (i % 4 === 1 ? v : 0), 0) / (w * h);
+  // The wavy Soviet portrait previously left dark temples and a short
+  // beard floating inside the jaw. Exercise tint changes and cached layers.
+  const waves = (tint, beard) =>
+    render(proof, cleanFace({ origin: 4, uniform: 4, head: 3, hair: 3, tint, beard }));
+  waves(7, 0);
+  const bare = region(0, 0, 512, 512);
+  const lips = region(241, 319, 42, 11);
+  const hairAndBeard = () =>
+    [
+      [122, 123],
+      [381, 123],
+      [158, 322],
+      [350, 322],
+      [230, 380],
+      [243, 292]
+    ].map(([x, y]) => light(x, y, 14, 12));
+  waves(0, 4);
+  const black = hairAndBeard();
+  waves(7, 4);
+  hairAndBeard().forEach((v, index) =>
+    assert.ok(v > black[index] + 6, 'missed hair or beard patch ' + index)
+  );
+  assert.ok(lips.equals(region(241, 319, 42, 11)), 'beard over lips');
+  waves(7, 0);
+  assert.ok(bare.equals(region(0, 0, 512, 512)), 'facial hair remained on clean portrait');
   const temples = () => [136, 370].map(x => [175, 200, 208].map(y => light(x, y, 10, 6)));
   const skinAtTemples = () => Buffer.concat([region(161, 202, 6, 10), region(347, 202, 6, 10)]);
   render(proof, cleanFace({ head: 8 }));

@@ -16,6 +16,8 @@ ${read('kit.js')}
 ${read('whiskers.js')}
 ${read('uniform.js')}
 ${read('roster.js')}
+${read('ears.js')}
+${read('hair.js')}
 ${read('face.js')
   .replace('FACES_WEBP', () => read('faces.webp', 'base64'))
   .replace('ARMIES_WEBP', () => read('armies.webp', 'base64'))

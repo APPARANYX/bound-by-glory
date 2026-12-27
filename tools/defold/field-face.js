@@ -111,27 +111,6 @@ function faceRamp(x) {
 function faceBand(x, solid, outer) {
   return faceRamp((outer - Math.abs(x)) / (outer - solid));
 }
-// Estimated hairline, every 20 px from -100 to +100 relative to the temples.
-const hairEdge = [
-  [147, 109, 94, 98, 105, 111, 102, 97, 94, 106, 150],
-  [132, 99, 88, 83, 78, 77, 76, 80, 87, 108, 146],
-  [155, 119, 105, 99, 96, 96, 94, 96, 104, 120, 151],
-  [145, 135, 111, 105, 112, 119, 108, 101, 103, 119, 150],
-  [130, 103, 96, 94, 96, 99, 99, 97, 100, 111, 134],
-  null, // Shaved
-  [190, 153, 117, 105, 107, 111, 106, 104, 111, 137, 185],
-  [185, 135, 109, 99, 93, 94, 94, 98, 123, 155, 197],
-  [175, 126, 107, 99, 95, 94, 97, 105, 115, 136, 182],
-  [190, 140, 118, 107, 105, 107, 104, 104, 117, 141, 191],
-  [190, 133, 115, 105, 100, 100, 100, 102, 110, 143, 193],
-  [193, 155, 124, 109, 104, 100, 98, 108, 134, 159, 194]
-];
-function hairBoundary(dx, style) {
-  const column = Math.max(0, Math.min(9.999, (dx + 100) / 20)),
-    i = Math.floor(column);
-  const edge = hairEdge[style];
-  return edge[i] + (edge[i + 1] - edge[i]) * (column - i) + Math.max(0, Math.abs(dx) - 100) * 5;
-}
 // Apply a percentage of each original channel to the midtones. Roll the
 // adjustment off near white so a lightened face keeps its highlights.
 function skinChannel(value, delta) {
@@ -423,89 +402,13 @@ function hairLut(face, tint, photo) {
   }
   return table;
 }
-// Weight roots and the part by their source color. Treat highlights inside
-// the style as hair even if they are brighter than nearby skin.
-function strandMask(face, dx, y, line, r, g, b) {
-  const ax = Math.abs(dx);
-  // As the hairline turns down towards an ear, measure the taper across
-  // the temple. A single bottom row leaves a black band on light shades.
-  const temple = faceRamp((ax - 90) / 22);
-  const side = temple * faceRamp((y - 116) / 44);
-  const tip = faceSet(face) ? 244 : 237;
-  const blend =
-    Math.max(faceRamp((line + 14 - y) / 31), side) * faceRamp((tip - y - Math.max(0, ax - 114) * 0.84) / 53);
-  if (!blend) return 0;
-  // Where curls overlap, the silhouette can contain small gaps of cloth.
-  const nearEdge = Math.max(faceRamp((62 - y) / 24), faceRamp((ax - 70) / 42));
-  const cloth = faceBand(g - 78, 9, 24) * faceBand(r - g - 10, 3, 9) * faceBand(g - b - 10, 4, 10);
-  const part = face === 8 ? faceBand(dx + 1, 4, 17) * faceRamp((g - 17) / 54) : 0;
-  const pale = face === 4 || face === 10;
-  const darkSkin = face === 1 || face === 7;
-  const offset = pale ? 12 : darkSkin ? -4 : 0;
-  const warm = faceRamp((r - g - 9 - offset) / 17);
-  // Blond highlights also have warm tones. Keep their skin test closer
-  // to the traced hairline, especially along the swept front of the quiff.
-  const roots = pale ? faceRamp((y - line + 17) / 18) : faceRamp((y - line + 43) / 39);
-  const templeSkin = faceRamp((ax - 71) / 24) * faceRamp((y - (pale ? 142 : 86)) / 51);
-  const root = Math.max(roots, templeSkin);
-  const skin = Math.max(warm * faceRamp((g - 18 - offset) / 37), faceRamp((r - b - 10 - offset * 1.7) / 21));
-  return blend * (1 - root * skin) * (1 - part) * (1 - nearEdge * cloth);
-}
-// Smooth only the color coverage. The 9 x 9 moving average distinguishes
-// interior highlights from bright pixels mixed with cloth or skin. Keep
-// the original texture, outline and skin outside the mask untouched.
-const hairRows = 244;
-function dyeMask(pixels, face, alpha) {
-  if (!hairEdge[face]) return null;
-  const out = new Uint8ClampedArray(512 * hairRows);
-
-  for (let x = 88; x < 432; x++) {
-    const dx = x - facePoints[face][8],
-      line = hairBoundary(dx, face);
-    for (let y = 0; y < hairRows; y++) {
-      const j = 512 * y + x;
-      if (!alpha[j]) continue;
-      const i = j * 4;
-      out[j] = alpha[j] * strandMask(face, dx, y, line, pixels[i], pixels[i + 1], pixels[i + 2]);
-    }
-  }
-  return softenDye(out, pixels);
-}
-function softenDye(out, pixels, height = hairRows) {
-  const radius = 4,
-    area = (2 * radius + 1) ** 2;
-  // Sum across rows and then columns once per source style, before any tint.
-  const rows = new Uint16Array(out.length);
-  const margin = height > hairRows ? 38 : 80;
-  for (let y = 0; y < height; y++) {
-    let sum = 0;
-    for (let i = y * 512 + margin; i < y * 512 + 520 - margin; i++) {
-      sum += out[i + radius] - out[i - radius - 1];
-      rows[i] = sum;
-    }
-  }
-  for (let x = margin + 8; x < 512 - margin; x++) {
-    let sum = 0;
-    for (let y = -radius; y < height; y++) {
-      const j = 512 * y + x;
-      if (y + radius < height) sum += rows[j + radius * 512];
-      if (y > radius) sum -= rows[j - (radius + 1) * 512];
-      if (y < 0 || !out[j]) continue;
-      const mean = sum / area;
-      const inside = faceRamp((mean / 255 - 0.28) / 0.72);
-      const mixed = faceRamp((pixels[j * 4 + 1] - 14) / 37);
-      // Keep skin pixels out, even next to a dense patch of hair.
-      const amount = Math.min(out[j] * 1.14, 0.73 * out[j] + 0.27 * mean);
-      out[j] = Math.min(amount, 255 * (1 - (1 - inside) * (0.26 + 0.56 * mixed)));
-    }
-  }
-  return out;
-}
 function portraitInk(g, sheets, face, s, top, masks) {
   const photo = rosterPhoto(s, face);
   if (photo) rosterTile(g, sheets, s.origin, face);
   else drawFaceTile(g, sheets, face, 512, 512);
-  const h = top && masks[face] ? (photo ? 375 : 256) : 512,
+  // A thumbnail can exist before its hair mask. Build the mask from the
+  // complete print on the first edit, including the rows below long curls.
+  const h = top && masks[face]?.dye !== undefined ? (photo ? 375 : 256) : 512,
     img = g.getImageData(0, 0, 512, h),
     p = img.data;
   if (
@@ -521,12 +424,13 @@ function portraitInk(g, sheets, face, s, top, masks) {
     if (!masks[face]) masks[face] = {};
     return img;
   }
-  if (photo && masks[face]?.dye === undefined) masks[face] = { dye: rosterDye(p, photo, face) };
+  if (photo && masks[face]?.dye === undefined) masks[face] = { dye: hairCoverage(p, s, face) };
   if (!masks[face]) {
     const alpha = portraitMask(p, face);
-    masks[face] = { alpha, dye: dyeMask(p, face, alpha) };
+    masks[face] = { alpha, dye: hairCoverage(p, s, face, alpha) };
   }
-  const coverage = masks[face].dye;
+  const strands = masks[face].dye;
+  const coverage = strands?.mask;
   const [lx, ly, rx, ry, , , , , cx, ref] = faceLandmarks(s, face),
     tone = hairTones[s.tint],
     iris = eyeTones[s.iris];
@@ -540,7 +444,7 @@ function portraitInk(g, sheets, face, s, top, masks) {
       return skinChannel(v, s.skinDelta);
     })
   );
-  const dye = hairLut(face, s.tint, photo);
+  const dye = !top && s.hair !== face % facesPerSheet ? null : hairLut(face, s.tint, photo);
   for (let x = 0; x < 512; x++) {
     const dx = x - cx,
       ax = Math.abs(dx);
@@ -558,7 +462,8 @@ function portraitInk(g, sheets, face, s, top, masks) {
         skin = Math.max(skin, faceBand(dx, 84, 107) * faceBand(y - 254, 86, 136));
       if (y > 355) skin *= faceRamp((105 - ax - Math.max(0, y - 390) * 0.23) / 14);
       // Keep a borrowed hairstyle's highlights independent of the skin slider.
-      const strand = coverage && i / 4 < coverage.length ? coverage[i / 4] / 255 : 0;
+      const ear = earCoverage(s, face, x, y, r, green, b);
+      const strand = coverage && i / 4 < coverage.length ? ((1 - ear) * coverage[i / 4]) / 255 : 0;
       if (photo) {
         const temple = faceBand(dx, 97, 139);
         const neck = faceRamp((y - 350) / 72);
@@ -572,6 +477,7 @@ function portraitInk(g, sheets, face, s, top, masks) {
       const eye = faceBand(ex, 13, 27) * faceBand(ey, 5, 11);
       skin *= 1 - eye;
       skin *= faceRamp((153 - ax) / 14);
+      skin = Math.max(skin, ear);
       const a = skinLut[0][r],
         m = skinLut[1][green],
         c = skinLut[2][b];
@@ -594,7 +500,8 @@ function portraitInk(g, sheets, face, s, top, masks) {
       }
       if (dye && strand) {
         for (let k = 0; k < 3; k++) {
-          const target = dye[3 * green + k] + 0.12 * (p[i + k] - green);
+          const target =
+            dye[3 * strands.light[i / 4] + k] + (s.tint === 7 ? 0.025 : 0.08) * (p[i + k] - green);
           p[i + k] += (target - p[i + k]) * strand;
         }
       }
@@ -643,9 +550,13 @@ function facePrint(g, sheets, s, masks) {
       }
     }
   }
+  return { p, alpha };
+}
+// Reset the beard layer to the same colored face before each change.
+function finishPrint(g, { p, alpha }, s) {
   g.putImageData(p, 0, 0);
-  if (s.beard) fieldWhiskers(g, s.head, s.beard, hairTones[s.tint], rosterPhoto(s));
-  const pixels = s.beard ? g.getImageData(0, 0, 512, 512).data : p.data;
+  if (s.beard) fieldWhiskers(g, s.head, s.beard, hairTones[s.tint], rosterPhoto(s), s.hair);
+  const pixels = s.beard ? g.getImageData(0, 0, 512, 512).data : alpha ? p.data.slice() : p.data;
   if (!alpha) return pixels;
   // Premultiply only after drawing facial hair. Sampling all four channels
   // together prevents a borrowed backdrop from bleeding into hair tips.
@@ -799,13 +710,18 @@ function faceRenderer(sheets, makeCanvas) {
     final = pad();
   const paper = portraitBackdrop(ink, sheets[0]),
     maskSets = portraitForces.map(() => []);
-  let lastInk, lastPrint, pixels, coat, lastCoat;
+  let lastInk, lastPrint, pixels, coat, lastCoat, layer, lastBeard;
   return (canvas, s) => {
-    const key = [s.origin, s.head, s.skinDelta, s.hair, s.tint, s.beard, s.iris].join('/');
+    const key = [s.origin, s.head, s.skinDelta, s.hair, s.tint, s.iris].join('/');
     const signature = JSON.stringify(s);
     if (lastInk !== key) {
-      pixels = facePrint(ink, sheets, s, maskSets[s.origin || 0]);
+      layer = facePrint(ink, sheets, s, maskSets[s.origin || 0]);
       lastInk = key;
+      lastBeard = -1;
+    }
+    if (lastBeard !== s.beard) {
+      pixels = finishPrint(ink, layer, s);
+      lastBeard = s.beard;
     }
     if (signature !== lastPrint) {
       const fitting = [s.origin, s.head, s.uniform].join('/');
