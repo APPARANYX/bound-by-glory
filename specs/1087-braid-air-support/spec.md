@@ -1,10 +1,10 @@
 # Feature Specification: BRAID Air Support and Airborne Reinforcements
 
-**Status**: Draft
+**Status**: Active
 **Created**: 2026-12-27
 **Owner**: Astra (implementation); Ivan (approval); Kit (QA)
 **Base**: `e78fe5dd258c94f2cc72c73ea9d374abb9a5cf4c` on experiment/braid-solid-world
-**Authorization**: Ivan requested aircraft, bombing runs, airborne drops, optional strafing, and coding slices for the generals. Implementation awaits approval of this spec/plan.
+**Authorization**: Ivan requested aircraft, bombing runs, airborne drops, optional strafing, and coding slices for the generals. Ivan approved the implementation plan in chat on 2026-12-27 (Go on #1240); merges and default activation remain separate approvals.
 
 ## User Scenarios & Testing
 
@@ -33,19 +33,19 @@ General may choose an available mission among its ordinary actions when enabled 
 **Acceptance**: Both sides can request a supported mission from their own allowed reports, receive acceptance/rejection, and later a non-omniscient acknowledgement; no hidden enemy truth or direct soldier orders. No duplicate request after replan, no double-spend with artillery/respawn, no additional combat RNG draws with flag off.
 
 ## Requirements
-- FR-001: Distinct realistic overhead C-47, B-26, P-47 and Ju 52, Ju 88, Fw 190 aircraft assets; orientation and scale manifest.
-- FR-002: Aircraft flight, altitude, separate shadow and high-altitude visibility are presentation-only; no permanent flight actors or flight player controls.
-- FR-003: Detailed multi-stage bomb effects: release/fall, flash, fire, expansion, smoke, dust, residual ground mark; bounded effects and reduced distant detail.
-- FR-004: All gameplay impact consequences use existing world authority (blast, terrain damage, vehicles, suppression, deaths). Single-shot deterministic receipts; seed separate from combat RNG.
-- FR-005: Both faction-specific airborne appearance sets: separate round canopy, strap/line and actual repo soldier layers, animation for aircraft exit, unspool/inflate, looping descent, touchdown/collapse; canopy alpha 0.5 at high altitude only.
-- FR-006: Airborne arrival consumes existing reinforcement resource once; airborne passengers are not active ground agents until legal touchdown via one spawn path; no resource minted by new mission.
-- FR-007: Safe reset, cancellation, out-of-bounds and blocked landing; bounded queue and no duplicated participants; existing squads receive ordinary autonomy on arrival.
-- FR-008: Separate fighter strafing option and animation/ground impact effects.
-- FR-009: Strafing shares existing combat/terrain resolution; limited game-only support tokens rather than unlimited attacks, no separate damage writer.
-- FR-010: General may optionally request bombing, airborne or strafing through the existing scoped force adapter/order architecture.
-- FR-011: General chooses based solely on own-belief reports, own published resources and static scenario availability, never hidden live truth. Support outcomes observed via existing reports; request acknowledgement not hit counts.
-- FR-012: One force ledger and one authoritative world mission queue, per-side budget, no double-charge, no replenishment from plan rebuild, no duplicate order path, reserve remains reserve.
-- FR-013: Separate opt-in flags (airSupport master, airBombing, airDrop, airStrafe, airGeneral); all default off. Disabled world/AI equivalent to pinned control. No existing general default changes. Defold primary; Lab parity and export/payload budgets required.
+- **FR-001**: Distinct realistic overhead C-47, B-26, P-47 and Ju 52, Ju 88, Fw 190 aircraft assets; orientation and scale manifest.
+- **FR-002**: Aircraft flight, altitude, separate shadow and high-altitude visibility are presentation-only; no permanent flight actors or flight player controls.
+- **FR-003**: Detailed multi-stage bomb effects: release/fall, flash, fire, expansion, smoke, dust, residual ground mark; bounded effects and reduced distant detail.
+- **FR-004**: All gameplay impact consequences use existing world authority (blast, terrain damage, vehicles, suppression, deaths). Single-shot deterministic receipts; seed separate from combat RNG.
+- **FR-005**: Both faction-specific airborne appearance sets: separate round canopy, strap/line and actual repo soldier layers, animation for aircraft exit, unspool/inflate, looping descent, touchdown/collapse; canopy alpha 0.5 at high altitude only.
+- **FR-006**: Airborne arrival consumes existing reinforcement resource once; airborne passengers are not active ground agents until legal touchdown via one spawn path; no resource minted by new mission.
+- **FR-007**: Safe reset, cancellation, out-of-bounds and blocked landing; bounded queue and no duplicated participants; existing squads receive ordinary autonomy on arrival.
+- **FR-008**: Separate fighter strafing option and animation/ground impact effects.
+- **FR-009**: Strafing shares existing combat/terrain resolution; limited game-only support tokens rather than unlimited attacks, no separate damage writer.
+- **FR-010**: General may optionally request bombing, airborne or strafing through the existing scoped force adapter/order architecture.
+- **FR-011**: General chooses based solely on own-belief reports, own published resources and static scenario availability, never hidden live truth. Support outcomes observed via existing reports; request acknowledgement not hit counts.
+- **FR-012**: One force ledger and one authoritative world mission queue, per-side budget, no double-charge, no replenishment from plan rebuild, no duplicate order path, reserve remains reserve.
+- **FR-013**: Separate opt-in flags (airSupport master, airBombing, airDrop, airStrafe, airGeneral); all default off. Disabled world/AI equivalent to pinned control. No existing general default changes. Defold primary; Lab parity and export/payload budgets required.
 
 ## Key Entities
 Air support request (side, type, id, epoch, reported objective/request point, provenance); mission receipt (accepted/rejected, lifecycle, reserved budget); presentation snapshot (aircraft, altitude, heading, jump phase, effect events); reinforcement ledger and support budget (world-owned).
