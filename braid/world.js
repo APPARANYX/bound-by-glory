@@ -239,7 +239,10 @@
               rt.flags.holderRelease = true;
               if (opts.mutualSupport === true) {
                 rt.flags.mutualSupport = true;
-                if (opts.selectiveCommitment === true) rt.flags.selectiveCommitment = true;
+                if (opts.selectiveCommitment === true) {
+                  rt.flags.selectiveCommitment = true;
+                  if (opts.assemblyIntel === true) rt.flags.assemblyIntel = true;
+                }
               }
             }
           }
@@ -1401,6 +1404,7 @@
         var sp = country ? country.spawn : null;
         var baseZ = sp ? (north ? sp.geZ : sp.usZ) : north ? 465 : 35;
         var hq = tag + '-hq';
+        const slots = rt.flags.assemblyIntel ? [] : null;
         startLine[side] = { x: size / 2, z: baseZ, north: north };
         rt.spawn({
           id: hq,
@@ -1417,6 +1421,7 @@
         for (var s = 0; s < count; s++) {
           var sx = sp ? size / 2 + (s - (count - 1) / 2) * spacing : 70 + s * spacing;
           var sz = baseZ + (s % 2) * 10 * (north ? -1 : 1);
+          if (slots) slots.push({ x: sx, z: sz });
           var sqId = tag + '-s' + s;
           rt.spawn({
             id: sqId,
@@ -1428,6 +1433,14 @@
             z: sz
           });
           spawnMen(side, sqId, sx, sz, north, s);
+        }
+        if (slots) {
+          const force = rt.idOf(hq);
+          const areas = rt.assemblyAreas || (rt.assemblyAreas = []);
+          areas[force] = Tactics.assemblyMap(side, startLine[side], slots, {
+            x: rt.f.safeX[force],
+            z: rt.f.safeZ[force]
+          });
         }
       }
       /* The men of one squad, sergeant first, in two files behind (sx, sz): the start
@@ -2816,46 +2829,72 @@
           if (!(o.r > 0 && (o.x - b.x) ** 2 + (o.z - b.z) ** 2 <= o.r * o.r)) continue;
           if (area !== null) {
             prior.origin = null;
+            if (rt.flags.assemblyIntel) prior.rear = null;
             return;
           }
           area = o.id;
         }
         var sample = null;
+        // Independently track the last departure from friendly rear ground.
+        // A rear area is never a destination or an objective. Re-entering
+        // one starts a new clock. A gap replaced the entire fix above.
+        const rear =
+          rt.flags.assemblyIntel && area === null && sq >= 0
+            ? Tactics.assemblyAt(rt.assemblyAreas?.[rt.i.parent[sq]], b.x, b.z)
+            : null;
         if (rt.flags.footExposure) {
-          if (area !== null || (prior.origin !== null && prior.shelter)) sample = footSample(b);
+          if (area !== null || (prior.origin !== null && prior.shelter) || rear || prior.rear?.shelter)
+            sample = footSample(b);
           if (prior.origin !== null && prior.origin !== area)
             prior.shelter = extendSample(prior.shelter, sample, elapsed);
         }
-        if (area === null) return;
-        if (prior.origin !== null && prior.origin !== area && sq >= 0) {
-          var pending = rt.pendingGround || (rt.pendingGround = []);
-          var batch = pending[sq] || (pending[sq] = []);
-          var trip = {
-            side: rt.i.side[b.idx] === 0 ? 'us' : 'ge',
-            axis: area,
-            approach: prior.origin,
-            direction: 'inbound',
-            mobility: 'foot',
-            source: rt.ext[b.idx],
-            observation: String(time),
-            observedAt: time,
-            kind: 'traversed',
-            complete: true,
-            travelSeconds: time - prior.departed
-          };
-          var proof = prior.shelter;
-          if (rt.flags.footExposure && proof) {
-            trip.cover = !proof.exposed ? 'continuous' : proof.covered ? 'partial' : 'none';
-            trip.exposedSeconds = proof.covered
-              ? Math.min(proof.exposed, trip.travelSeconds)
-              : trip.travelSeconds;
-            trip.reference = { x: proof.x, z: proof.z, observedAt: proof.since };
+        if (rt.flags.assemblyIntel) {
+          if (rear) {
+            prior.rear = { origin: rear.id, departed: time, shelter: sample ? { ...sample } : null };
+          } else if (prior.rear) {
+            prior.rear.shelter = extendSample(prior.rear.shelter, sample, elapsed);
+            if (area !== null) {
+              recordPassage(b, sq, area, prior.rear, true);
+              prior.rear = null;
+            }
           }
-          batch.push(trip);
         }
+        if (area === null) return;
+        if (prior.origin !== null && prior.origin !== area && sq >= 0)
+          recordPassage(b, sq, area, prior, false);
         if (rt.flags.footExposure) prior.shelter = sample;
         prior.origin = area;
         prior.departed = time;
+      }
+      function recordPassage(b, sq, area, prior, assembly) {
+        var pending = rt.pendingGround || (rt.pendingGround = []);
+        var batch = pending[sq] || (pending[sq] = []);
+        var trip = {
+          side: rt.i.side[b.idx] === 0 ? 'us' : 'ge',
+          axis: area,
+          approach: prior.origin,
+          direction: 'inbound',
+          mobility: 'foot',
+          source: rt.ext[b.idx],
+          observation: String(time),
+          observedAt: time,
+          kind: 'traversed',
+          complete: true,
+          travelSeconds: time - prior.departed
+        };
+        var proof = prior.shelter;
+        if (rt.flags.footExposure && proof) {
+          trip.cover = !proof.exposed ? 'continuous' : proof.covered ? 'partial' : 'none';
+          trip.exposedSeconds = proof.covered
+            ? Math.min(proof.exposed, trip.travelSeconds)
+            : trip.travelSeconds;
+          trip.reference = { x: proof.x, z: proof.z, observedAt: proof.since };
+        }
+        if (assembly) {
+          trip.assemblyEpoch = rt.epoch;
+          trip.observation = prior.origin + '/' + time;
+        }
+        batch.push(trip);
       }
       function moveBody(b, it, dt) {
         b.moving = false;

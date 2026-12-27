@@ -170,9 +170,25 @@
       return entry;
     });
   }
+  // A fixed partition of friendly, issued rear areas. Objectives take
+  // precedence at both sampling and query time. Never join overlapping
+  // circles into a larger area or extrapolate to the nearest distant origin.
+  function assemblyAt(areas, x, z) {
+    let picked = null,
+      nearest = Infinity;
+    for (const a of areas || []) {
+      const d = (a.x - x) ** 2 + (a.z - z) ** 2;
+      if (!(d <= a.radius ** 2)) continue;
+      if (d < nearest) {
+        nearest = d;
+        picked = a;
+      } else if (d === nearest) picked = null;
+    }
+    return picked;
+  }
   // A G1 shift can target an axis with no prior combat window. Use the same
   // delivered geography, but locate every proposed mover, never a bystander.
-  function shift(flags, now, side, axis, issued, inbox, reports, movers) {
+  function shift(flags, now, side, axis, issued, inbox, reports, movers, assembly) {
     if (flags?.shiftAccess !== true || flags.terrainIntel !== true) return undefined;
     const unknown = reason => ({ access: 'unknown', reason });
     if (!movers.length) return unknown('no movers');
@@ -195,6 +211,10 @@
       )
         return unknown('no foot fix');
       const areas = issued.filter(o => o.radius > 0 && Math.hypot(r.x - o.x, r.z - o.z) <= o.radius);
+      if (!areas.length && flags.assemblyIntel) {
+        const a = assemblyAt(assembly, r.x, r.z);
+        if (a && a.side === side) areas.push(a);
+      }
       if (areas.length !== 1 || areas[0].id === axis) return unknown('no distinct origin');
       if (origin !== null && origin !== areas[0].id) return unknown('mixed origins');
       origin = areas[0].id;
@@ -211,5 +231,10 @@
     }
     return result;
   }
-  return Object.freeze({ view, approaches, shift });
+  function assemblyReport(flags, now, side, axis, area, reports) {
+    const scope = { side, axis, approach: area.id, direction: 'inbound', mobility: 'foot' };
+    const { assessment, reason } = intel.explain(flags, now, scope, reports);
+    return { ...scope, assessment, reason };
+  }
+  return Object.freeze({ view, approaches, shift, assemblyAt, assemblyReport });
 });

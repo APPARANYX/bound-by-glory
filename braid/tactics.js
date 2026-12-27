@@ -21,6 +21,22 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (Core, Soldier, Squad, Force, Post, Land) {
   'use strict';
 
+  // Only map coordinates from deployment. Never consult the live spawn
+  // queue, objective ownership, post availability or actual squad positions.
+  function assemblyMap(side, line, slots, hq) {
+    const name = side ? 'ge' : 'us';
+    const areas = [];
+    function add(key, point, radius) {
+      if (areas.some(a => a.x === point.x && a.z === point.z)) return;
+      areas.push(Object.freeze({ id: '@' + name + '/' + key, side: name, x: point.x, z: point.z, radius }));
+    }
+    add('line', line, Force.holdRadius);
+    slots.forEach((p, i) => add('slot-' + i, p, Force.holdRadius));
+    const reserve = Force.reserveArea(hq.x, hq.z, side);
+    add('reserve', reserve, reserve.r);
+    return Object.freeze(areas);
+  }
+
   // The force gets squad fixes from its own reports. Before a fix, the known
   // HQ rally point is the planning origin. No soldier positions or survivor
   // lists participate in the unreported squad centroid fallback.
@@ -44,8 +60,9 @@
       const side = rt.i.side[hq] === 0 ? 'us' : 'ge';
       const flags = rt.flags,
         now = rt.t;
+      const rear = flags.assemblyIntel ? rt.assemblyAreas?.[hq] : undefined;
       picture.shiftAccess = (axis, movers) =>
-        Land.shift(flags, now, side, axis, issued, reports, delivered, movers);
+        Land.shift(flags, now, side, axis, issued, reports, delivered, movers, rear);
     }
     // The HQ report picture has two uses. Fresh squad fixes support planning.
     // The last delivered warning may still veto a route after the squad is gone.
@@ -111,6 +128,8 @@
   });
 
   return {
+    assemblyMap,
+    assemblyAt: Land.assemblyAt,
     ROLE: Core.ROLE,
     TASK: Core.TASK,
     defaults: Core.defaults,
@@ -134,6 +153,29 @@
         // on its destination. Never invent a row in the combat ledger.
         if (view.flags.footEta) {
           brief.footEtas = [];
+          // Separate from the three objective approaches. A completed walk
+          // remains evidence of travel even without a subsequent mover at
+          // the origin. A forecast still needs a fresh, matched foot fix.
+          if (view.flags.assemblyIntel) {
+            brief.assembly = [];
+            const areas = view.assemblyAreas?.[hq] || [];
+            for (const area of areas) {
+              for (const { id } of origins) {
+                if (!delivered.some(r => r.approach === area.id && r.axis === id)) continue;
+                const row = Land.assemblyReport(view.flags, view.t, brief.side, id, area, delivered);
+                brief.assembly.push(row);
+                for (const key of Object.keys(fixes).sort()) {
+                  const fix = fixes[key];
+                  if (Land.assemblyAt(areas, fix.x, fix.z) !== area) continue;
+                  const proof = view.reports.shiftAccess(id, [key]);
+                  if (proof.origin === area.id && proof.footEta) {
+                    brief.footEtas.push(proof.footEta);
+                    break;
+                  }
+                }
+              }
+            }
+          }
           for (const { id } of origins) {
             if (!delivered.some(r => r.axis === id)) continue;
             const rows = brief.axes[id]?.terrain || terrainFor(id);

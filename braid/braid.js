@@ -1310,6 +1310,31 @@
             this.t - fact.observedAt > 30
           )
             continue;
+          if (
+            this.flags.assemblyIntel &&
+            typeof fact.approach === 'string' &&
+            fact.approach.startsWith('@')
+          ) {
+            // Bind the new geography to an actual reporting squad and
+            // its own soldier. No world positions or current enemy reads.
+            const id = typeof fact.source === 'string' ? this.idOf(fact.source) : -1;
+            if (
+              fact.assemblyEpoch !== this.epoch ||
+              I.kind[to] !== KIND.FORCE ||
+              I.kind[m.from] !== KIND.SQUAD ||
+              I.parent[m.from] !== to ||
+              id < 0 ||
+              I.kind[id] !== KIND.SOLDIER ||
+              I.parent[id] !== m.from ||
+              I.side[id] !== I.side[to] ||
+              I.side[m.from] !== I.side[to] ||
+              fact.mobility !== 'foot' ||
+              fact.direction !== 'inbound' ||
+              !this.objectives.has(fact.axis) ||
+              !this.assemblyAreas?.[to]?.some(a => a.id === fact.approach && a.side === fact.side)
+            )
+              continue;
+          }
           var trip = copy(fact);
           trip.receivedAt = this.t;
           rows.push(trip);

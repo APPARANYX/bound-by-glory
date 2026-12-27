@@ -142,14 +142,16 @@
       orderToObjective(rt, c.i, j, o);
     }
   }
+  // Issued geography, shared by the reserve order and the rear map.
+  function reserveArea(x, z, side) {
+    return { x: x + 18, z: z + (side ? -12 : 12), r: 22 };
+  }
   // The reserve waits by the HQ.
   function holdReserve(rt, force, j) {
     var f = rt.f;
     sendOrder(rt, force, j, {
       objectiveId: null,
-      x: f.safeX[force] + 18,
-      z: f.safeZ[force] + (rt.i.side[j] ? -12 : 12),
-      r: 22,
+      ...reserveArea(f.safeX[force], f.safeZ[force], rt.i.side[j]),
       posture: 'defend',
       fromX: f.safeX[force],
       fromZ: f.safeZ[force]
@@ -3637,6 +3639,8 @@
 
   return {
     table: force,
+    reserveArea,
+    holdRadius: HOLD_R,
     prepare: prepare,
     brief: brief,
     evidence: {
