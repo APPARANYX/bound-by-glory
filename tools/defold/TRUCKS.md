@@ -11,6 +11,7 @@ writes a truck or a man aboard. Its rules are checked by `braid/trucks-check.cjs
   and every battle built without the option have none, and those battles are unchanged (hash-checked).
 - `?trucks=0` is the off flag: no truck is made, no action or hook does anything.
 - `?tankTrucks=0`: tanks no longer pick trucks as targets (a shell at men can still catch one).
+- `?truckGain=0`: a truck rocking against a corner is not counted as stuck (its men stay aboard).
 - `?truckTargets=0`: men no longer fire at a truck when they have nobody to aim at (riders are still shot at).
 
 ## Rules
@@ -30,7 +31,8 @@ writes a truck or a man aboard. Its rules are checked by `braid/trucks-check.cjs
 - Tanks go after trucks they see, after enemy tanks and before men: the machine gun within its 110 m reach, a
   high-explosive shell farther off (one wrecks a truck). `?tankTrucks=0` leaves trucks to splash only.
 - A lost truck is replaced at its side's park 60 s later.
-- A truck stuck for 6 s finds another way; 30 s and it puts its men down where it is.
+- A truck stuck for 6 s finds another way; 30 s and it puts its men down where it is. Stuck means standing still, or
+  not a truck length from where it was 30 s ago (rocking against a corner); `?truckGain=0` counts only standing still.
 - The played man: F / X at the tailboard of a waiting truck of his side gets him on; F / X or the stick and he
   jumps down once it is slow enough.
 

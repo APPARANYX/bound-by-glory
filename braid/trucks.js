@@ -110,7 +110,8 @@
   }
 
   function create(w) {
-    const T = w.terrain,
+    const GAIN = w.gain !== false, // ?truckGain=0: only standing still counts as stuck (unstick)
+      T = w.terrain,
       rng = new Braid.Rng((w.seed ^ 0x51c3a7e9) >>> 0),
       trucks = [],
       events = [],
@@ -118,6 +119,7 @@
         lifts: 0,
         drops: 0,
         halts: 0,
+        stuck: 0, // times one gave up a way it could not make (unstick)
         reboards: 0,
         lost: { us: 0, ge: 0 },
         riders: { carried: 0, killed: 0 },
@@ -678,21 +680,32 @@
        round what stands there; after GIVE_S its men get down and walk, and an empty one goes home. */
     function unstick(k, dt) {
       const going = k.mission === 'drive' || k.mission === 'fetch' || k.mission === 'return';
+      /* Ground gained (?truckGain=0 off): rocking against a corner (back off, forward, the same corner) never stands
+         still long enough for GIVE_S, so a truck that has not got a truck length from where it was GIVE_S ago gives
+         up the same way. */
+      if (!going || !GAIN) k.gain = null;
+      else if (!k.gain || hypot(k.x - k.gain.x, k.z - k.gain.z) >= 2 * TRUCK.half[0])
+        k.gain = { x: k.x, z: k.z, at: time };
+      else if (time - k.gain.at > MISSION.GIVE_S) return giveUp(k);
       if (!going || Math.abs(k.v) > 0.2 || k.backUntil > time) {
         if (!going) k.still = 0;
         else if (Math.abs(k.v) > 0.5) k.still = Math.max(0, k.still - dt * 2);
         return;
       }
       k.still += dt;
-      if (k.still > MISSION.GIVE_S) {
-        k.still = 0;
-        if (k.mission === 'drive') return setMission(k, 'halt', 'drop');
-        if (k.mission === 'fetch') return home(k, 'could not get there');
-        k.park = [k.x, k.z]; // home is where it got to
-        return setMission(k, 'park');
-      }
+      if (k.still > MISSION.GIVE_S) return giveUp(k);
       if (k.goal && k.still > MISSION.STUCK_S && (tick + k.n) % 40 === 0)
         goTo(k, k.goal.x, k.goal.z, k.goal.near);
+    }
+
+    function giveUp(k) {
+      k.still = 0;
+      k.gain = null;
+      stats.stuck++;
+      if (k.mission === 'drive') return setMission(k, 'halt', 'drop');
+      if (k.mission === 'fetch') return home(k, 'could not get there');
+      k.park = [k.x, k.z]; // home is where it got to
+      return setMission(k, 'park');
     }
 
     // ---- under fire

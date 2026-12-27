@@ -270,4 +270,34 @@ function ticks(b, n) {
   assert.deepEqual(plan(181), clear, 'remove the old exclusion when replanning');
 }
 
+{
+  /* A truck rocking against a corner (back off, forward, the same corner) is stuck too (?truckGain=0 off): its men
+     get down once it has not made a truck length in GIVE_S. Countryside 29: us-truck1 sat 195 s full before. */
+  const stuckFor = more => {
+    const b = World.createBattle({
+        scenario: 'countryside',
+        seed: 29,
+        trucks: 2,
+        destruction: true,
+        ...more
+      }),
+      mark = {};
+    let worst = 0;
+    for (let i = 0; i < 3000 && b.step(); i++)
+      for (const k of b.trucks.trucks) {
+        const going = k.mission === 'drive' && k.seats.some(Boolean) && !k.wreck,
+          m = mark[k.id];
+        if (!going) mark[k.id] = null;
+        else if (!m || hypot(k.x - m.x, k.z - m.z) >= 2 * Trucks.TRUCK.half[0])
+          mark[k.id] = { x: k.x, z: k.z, t: i / 10 };
+        else worst = Math.max(worst, i / 10 - m.t);
+      }
+    return { worst, stuck: b.trucks.stats.stuck };
+  };
+  const on = stuckFor({});
+  assert.ok(on.worst <= Trucks.MISSION.GIVE_S + 1, 'full and making no ground for ' + on.worst + ' s');
+  assert.ok(on.stuck >= 1);
+  assert.ok(stuckFor({ truckGain: false }).worst > 60, '?truckGain=0: as it was');
+}
+
 console.log('trucks-check: ok');
