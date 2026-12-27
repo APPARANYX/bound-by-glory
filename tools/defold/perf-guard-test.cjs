@@ -108,6 +108,9 @@ const DEFAULT_ON = [
 // The names read as text or numbers (state.lua option()), not on/off.
 const OPTIONS = [
   'aa',
+  'airBombing', // A2: bombing only when explicitly enabled with airSupport
+  'airDemo', // A2: explicit isolated visual-test requests; never normal gameplay
+  'airSupport', // A2: master opt-in, default remains absent
   'armor',
   'breakableMesh', // #1190: preview over-layer coverage, only with worldMesh=1
   'coneSkip',

@@ -303,9 +303,10 @@ local function reset(self, options)
     -- squads with far to go, put them down 50 m short of their ground, stop when shot at; braid/trucks.js.
     opts.trucks = s.trucks > 0 and s.trucks or nil
     opts.aiSpread = s.flag("aiSpread", true)
-    for _, name in ipairs({"airSupport", "airBombing", "airDemo"}) do
-        if s.option(name) == "1" then opts[name] = true end
-    end
+    -- Explicit literal reads keep the perf-guard option registry auditable.
+    if s.option("airSupport") == "1" then opts.airSupport = true end
+    if s.option("airBombing") == "1" then opts.airBombing = true end
+    if s.option("airDemo") == "1" then opts.airDemo = true end
     -- ?truckTargets=0: men fire at a truck only through its riders (no mark when they have nobody to aim at).
     if not s.flag("truckTargets", true) then opts.truckTargets = false end
     -- ?tankTrucks=0: tanks do not pick trucks as targets.
