@@ -1021,6 +1021,8 @@ function startBattle(options) {
       lastSections = measured;
     } else lastSections = null;
     profileSections = null;
+    const air = b.stats.airSupport;
+    if (air) data.air = globalThis.BraidAirArt.sampleBattle(AIR_MANIFEST, air);
     return data;
   }
   /* The ground, painted by the Lab's own painter (terrain-art.js tiles(): its overview and paintTile),

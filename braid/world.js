@@ -44,6 +44,8 @@
     // Troop trucks (opts.trucks); a page that does not load trucks.js has none.
     var Trucks =
       typeof module === 'object' && module.exports ? require('./trucks.js') : globalThis.BraidTrucks;
+    var Air =
+      typeof module === 'object' && module.exports ? require('./air-support.js') : globalThis.BraidAirSupport;
     var R = Braid.ROLE || {};
     var ROLE = Tactics.ROLE;
     var clamp = Braid.clamp;
@@ -5206,6 +5208,51 @@
       // One delayed salvo per side. The world owns the fixed points and the
       // result. Only the scheduled end is acknowledged to the force.
       const updateBarrage = rt.flags.recoveryBarrage ? installBarrage() : null;
+      // A2: the world is the only mission and damage owner. Both flags must
+      // explicitly be true; no extra stats, requests or combat draws when off.
+      const airSupport =
+        opts.airSupport === true && opts.airBombing === true
+          ? Air.create({
+              size,
+              epoch: () => rt.epoch,
+              clock: () => rt.t,
+              ended: () => ended,
+              forceSide: force =>
+                Number.isInteger(force) && force >= 0 && rt.i.kind[force] === K.FORCE ? rt.i.side[force] : -1,
+              impact(x, z, side) {
+                const bomb = { damage: 185, core: 4, reach: 24 };
+                shellBurst(x, z, side, bomb);
+                if (armor) armor.airBlast(x, z);
+                sound({ kind: 'explosion', x, z, side });
+                mark({ kind: 'scorch', x, z, r: 6 });
+                if (terrain.damage) {
+                  const before = terrain.damage.revision;
+                  terrain.impact(x, z, time, 'shell');
+                  if (terrain.damage.revision !== before) groundChanged(x, z, bodyList(null, true));
+                }
+              }
+            })
+          : null;
+      if (airSupport) {
+        rt.adapter.requestAirSupport = airSupport.request;
+        rt.adapter.airSupportResult = airSupport.result;
+        Object.defineProperty(stats, 'airSupport', {
+          enumerable: true,
+          get: airSupport.snapshot,
+          set: airSupport.mirror
+        });
+        // Explicit isolated preview, not a general policy. Public map points only.
+        if (opts.airDemo === true)
+          for (const side of [0, 1]) {
+            airSupport.request(rt.idOf(sideName(side) + '-hq'), {
+              id: 'preview-' + side,
+              epoch: rt.epoch,
+              kind: 'bomb',
+              x: size * (side ? 0.68 : 0.32),
+              z: size * 0.5
+            });
+          }
+      }
       function installBarrage() {
         const shell = { damage: 145, core: 1.8, reach: 16 };
         const delay = 5,
@@ -5666,6 +5713,7 @@
         }
         updateGrenades(dt);
         if (updateBarrage) updateBarrage();
+        if (airSupport) airSupport.step();
         if (armor) armor.step(time);
         if (trucks) trucks.step(time);
       }
@@ -5703,6 +5751,7 @@
         }
         if (us === 0 || ge === 0 || time >= duration) {
           ended = true;
+          if (airSupport) airSupport.abort();
           if (us === 0 && ge !== 0) winner = 'ge';
           else if (ge === 0 && us !== 0) winner = 'us';
           else {
@@ -5824,6 +5873,7 @@
           smokes: stats.smokes,
           explosions: stats.explosions,
           ...(updateBarrage ? { barrages: stats.barrages } : {}),
+          ...(airSupport ? { airSupport: stats.airSupport } : {}),
           armor: armor ? armor.stats : undefined,
           trucks: trucks ? trucks.stats : undefined,
           accuracy: stats.shots ? +((stats.hits / stats.shots) * 100).toFixed(1) : 0,

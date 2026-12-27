@@ -42,6 +42,28 @@ for (const book of roleBooks) {
 const script = bundle(opts, { sheets, atlases });
 const full = vm.runInNewContext(script)('{}');
 const clean = vm.runInNewContext(script)('{}');
+// Optional air data must reach the native adapter in both packet modes,
+// while the unmodified default frame has no extra field.
+{
+  const game = vm.runInNewContext(script)(JSON.stringify({
+    scenario: 'meeting', seed: 4, squads: 1, enemySquads: 1, perSquad: 4,
+    armor: 0, trucks: 0, airSupport: true, airBombing: true, airDemo: true
+  }));
+  const off = vm.runInNewContext(script)('{}');
+  assert.ok(!Object.hasOwn(JSON.parse(off(JSON.stringify({ peek: true, packet: 2 }))), 'air'));
+  let f = JSON.parse(game(JSON.stringify({ peek: true, packet: 2 })));
+  assert.deepEqual(f.air, { shadow: [], flight: [], blast: [] });
+  let both = false, bombs = false, blast = false;
+  while (f.time < 13 && !f.ended) {
+    f = JSON.parse(game(JSON.stringify({ packet: 2 })));
+    both ||= f.air.shadow.length === 2;
+    bombs ||= f.air.flight.length > 2;
+    blast ||= f.air.blast.length > 0;
+  }
+  assert.ok(both && bombs && blast);
+  assert.deepEqual(f.air, { shadow: [], flight: [], blast: [] });
+}
+
 // The profiled one-pass serializer must remain byte-for-byte JSON.stringify before its appended metrics.
 {
   const standard = vm.runInNewContext(script)('{}'),
