@@ -67,6 +67,9 @@ function modes(search) {
     state,
     ctx: null
   });
+  // lab.html loads the grenade renderer before lab.js. Its load() is inert here
+  // because the harness has no Image; the lens slice only needs the global.
+  vm.runInContext(read('grenade-art'), scope);
   vm.runInContext(lab.slice(lab.indexOf('var lensMode ='), lab.indexOf('var combatArt =')), scope);
   const gate = lab.slice(lab.indexOf('if (lens && lensMode'), lab.indexOf('if (HIT_FEEL) drawFeel()'));
   return {
