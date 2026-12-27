@@ -416,6 +416,40 @@ async function checkFaces() {
     }
     sample({ head, hair: 5 - hair, skinDelta: head - 3, tint: hair, shape: hair, beard: head % 5 });
   }
+  // On the dark center part the hair continues below the tops of the ears.
+  // A light tint should follow it, with no horizontal stop or bright outline.
+  const light = (x, y, w, h) =>
+    region(x, y, w, h).reduce((sum, v, i) => sum + (i % 4 === 1 ? v : 0), 0) / (w * h);
+  const temples = () => [136, 370].map(x => [175, 200, 208].map(y => light(x, y, 10, 6)));
+  const skinAtTemples = () => Buffer.concat([region(161, 202, 6, 10), region(347, 202, 6, 10)]);
+  render(proof, cleanFace({ head: 8 }));
+  const native = temples(),
+    bareSkin = skinAtTemples();
+  for (const tint of [4, 5, 6, 7]) {
+    render(proof, cleanFace({ head: 8, tint }));
+    for (const [side, strip] of temples().entries()) {
+      const [above, middle, tip] = strip.map((v, i) => v - native[side][i]);
+      assert.ok(
+        above > 12 && middle > 0.45 * above && tip > 0.2 * above,
+        'light color cut off at temple ' + side + ' tint ' + tint
+      );
+    }
+    assert.ok(bareSkin.equals(skinAtTemples()), 'color reached temple skin');
+    // A narrow transition pixel includes both hair and skin or backdrop.
+    // It should not be brighter than both neighbors by more than local texture.
+    for (const [left, edge, right] of [
+      [115, 119, 123],
+      [153, 159, 165],
+      [348, 356, 360],
+      [392, 396, 400]
+    ]) {
+      const band = x => light(x, 156, 2, 7);
+      assert.ok(
+        band(edge) < Math.max(band(left), band(right)) + 15,
+        'bright outline at x=' + edge + ' tint ' + tint
+      );
+    }
+  }
   // A shaved temple must be bare on both sides without replacing the eyes.
   for (const [head, cx] of [263, 258, 263, 262, 260].entries()) {
     render(proof, cleanFace({ head }));
@@ -433,7 +467,7 @@ async function checkFaces() {
   assert.ok(first.equals(sample({})), 'restoring the default face must restore the same pixels');
   assert.ok(beard.equals(sample({ ...changes, beard: 4 })), 'hair detail must survive redrawing');
   console.log(
-    '2D portrait export, four classic IDs, bounded saves, 12 male and female presets, relative skin tones, 17 edits, fixed backgrounds, collar, shaved temples, tint contrast and repeatable prints passed'
+    '2D portrait export, four classic IDs, bounded saves, 12 male and female presets, relative skin tones, 17 edits, fixed backgrounds, collar, shaved temples, light hair edges, tint contrast and repeatable prints passed'
   );
 }
 checkFaces().catch(err => {
