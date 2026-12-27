@@ -9,13 +9,14 @@ name: Braid Defold web build
 # braid.appmanifest means the engine is built by Defold's build server, which GitHub runners reach.
 
 on:
+  # Only the stable BRAID branch uploads itself on push (same folder, overwritten
+  # in place, so the stable link stays current). Every other branch builds on
+  # demand: dispatch this workflow with ref=<branch> (slug optional). One-off
+  # preview branches used to add themselves here and their defold/<slug> folders
+  # accumulated on the server (~50 GB with the PR previews).
   push:
     branches:
-      - claude/project-thread-mhfjwe
       - experiment/braid-solid-world
-      - work/braid-defold-wisps
-      - preview/braid-render-defaults
-      - preview/braid-defold-ktx2
     paths:
       - braid/**
       - tools/defold/**

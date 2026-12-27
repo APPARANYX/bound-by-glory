@@ -11,9 +11,10 @@
 | [`merge-eligibility-report.yml`](#merge-eligibility-reportyml) | Target-main PR label/head events; CI, Skills Lab and production deploy completion; manual dispatch on main | Report-only exact-head owner approval and docs-only eligibility; never merges or publishes a required check. |
 | [`ci.yml`](#ciyml) | PR, manual dispatch | Change detection skips the private-audio job unless actual audio inputs change and skips the full deploy-plan job unless audio/deployment inputs change… |
 | [`deploy-50webs-php.yml`](#deploy-50webs-phpyml) | push to main (verify merged PR head passed CI; manual override for non-merge pushes) | Stamps `build-v<N>`, validates the merged commit independently (without duplicating the full PR CI workflow), reruns deployment checks and deploy safety, upload… |
-| [`deploy-50webs-preview.yml`](#deploy-50webs-previewyml) | push `work/**`, `preview/**` | `https://test.ivandpopov.com/grasstex/preview/<slug>/battle_sim.php`… |
+| [`deploy-50webs-preview.yml`](#deploy-50webs-previewyml) | reusable call or dispatch (`ref`, `preview_slug`, `lab_qa`) — on demand only, via `preview-on-demand.yml` or by hand | `https://test.ivandpopov.com/grasstex/preview/<slug>/battle_sim.php`… |
 | `braid-defold-tests.yml` | PR touching `braid/`, `tools/defold/` or this file; dispatch | Node-only offline tests of the BRAID Lab (`braid/*-check.cjs`, four at a time) and the Defold game (`npm run test:perf-guards`: render moments, determinism, flag-default manifest, `?perf=1` line; and `npm test`). No engine, browser, secrets or deploy. |
-| `braid-defold-web.yml` | push to the Braid Defold branches touching `braid/` or `tools/defold/`; dispatch (`ref`, `slug`) | Builds the Defold HTML5 game (`tools/defold/export.cjs --live`, bob `wasm-web` on Defold's build server) and uploads it to `https://test.ivandpopov.com/bound-by-glory/defold/<branch-slug>/` (release; the debug build under `debug/`). Writes nothing outside that folder. Served from the site, the game can stream the Lab's sounds. The tanks' clips come from the pinned private audio into `tank-audio/`. |
+| `braid-defold-web.yml` | push to `experiment/braid-solid-world` touching `braid/` or `tools/defold/` (stable link only); dispatch (`ref`, `slug`) for any other branch | Builds the Defold HTML5 game (`tools/defold/export.cjs --live`, bob `wasm-web` on Defold's build server) and uploads it to `https://test.ivandpopov.com/bound-by-glory/defold/<branch-slug>/` (release; the debug build under `debug/`). Writes nothing outside that folder. Served from the site, the game can stream the Lab's sounds. The tanks' clips come from the pinned private audio into `tank-audio/`. |
+| `preview-on-demand.yml` | PR labelled `preview-needed` (and later heads while the label stays on); dispatch (`ref`, `preview_slug`) | The only automatic PR preview upload: calls `deploy-50webs-preview.yml` for `preview/pr-<number>`. Ordinary PR pushes upload nothing; remove the label to stop following new heads. |
 | [`preview.php` (on the host, not a workflow)](#previewphp-on-the-host-not-a-workflow) | `?ref=<branch>`, `#47`, or a GitHub branch/PR URL | Stages that commit's `battle/` runtime from GitHub into `preview/ref-<sha12>/` with the host's own loader and opens it (same preview contract, no writes). |
 | [`battle-benchmark-standard.yml`](#battle-benchmark-standardyml) | dispatch | One scripted scenario, two arms. |
 | [`battle-benchmark.yml`](#battle-benchmarkyml) | tag `benchmark-*` or dispatch (source must be on main) | 30 workers × 10 = 300 battles, 100 per type. |
@@ -99,7 +100,7 @@ Stamps `build-v<N>`, validates the merged commit independently (without duplicat
 
 ### `deploy-50webs-preview.yml`
 
-**Trigger:** push `work/**`, `preview/**`
+**Trigger:** reusable call or dispatch (`ref`, `preview_slug`, `lab_qa`); on demand only — see `preview-on-demand.yml`
 
 `https://test.ivandpopov.com/grasstex/preview/<slug>/battle_sim.php`; never touches prod, makes no telemetry/learning writes; its `mirror --delete` skips JSON and lab files
 

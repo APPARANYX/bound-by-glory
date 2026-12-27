@@ -32,6 +32,10 @@ on:
         description: Branch, tag or commit to preview (defaults to the selected branch)
         required: false
         default: ''
+      preview_slug:
+        description: Folder under preview/ (defaults to the branch name; required for a commit, e.g. pr-1234)
+        required: false
+        default: ''
       lab_qa:
         description: Verify the native Combat Lab in hosted Chromium after preview upload
         required: false
@@ -316,7 +320,7 @@ jobs:
       - name: Resolve preview Combat Lab URL
         shell: bash
         env:
-          PREVIEW_REF: ${{ inputs.ref || github.ref_name }}
+          PREVIEW_REF: ${{ inputs.preview_slug || inputs.ref || github.ref_name }}
         run: |
           set -euo pipefail
           slug="$(printf '%s' "$PREVIEW_REF" | tr '[:upper:]' '[:lower:]' | sed -E 's#^(work|preview)/##; s#[^a-z0-9]+#-#g; s#^-+|-+$##g' | cut -c1-48)"
