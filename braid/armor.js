@@ -2412,6 +2412,22 @@
     }
     /* A charge goes off at (x, z), lying on `bearer` (a tank) or on the ground. On the deck it finishes any tank but, one
        time in four, a heavy one, which is holed and halted; against the side it takes a track off and may do more. */
+    // Air blasts enter the armor owner, never a second damage writer.
+    function airBlast(x, z) {
+      for (const k of tanks) {
+        if (k.wreck) continue;
+        const gap = gapTo(k, x, z);
+        if (gap > 8) continue;
+        k.firedOnAt = time;
+        k.strikes++;
+        stats.armorHits++;
+        if (gap <= 3) hurt(k, Math.atan2(k.x - x, k.z - z), 0.75);
+        else {
+          k.tracks = false;
+          k.shaken = time + 12;
+        }
+      }
+    }
     function charge(x, z, side, bearer) {
       emit({
         kind: 'shell',
@@ -2675,6 +2691,7 @@
       place,
       send,
       satchel,
+      airBlast,
       screenFor,
       rifle: { foeFor: rifleFoe, lead, fire: rifle }
     };

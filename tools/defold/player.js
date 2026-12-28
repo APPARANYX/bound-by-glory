@@ -45,6 +45,7 @@ function createPlayer(b) {
       'Xbox: LS forward / strafe · hold L3 run · tap then hold L3 sprint · RS turn · LT steady out · LB steady in · RT fire · RB grenade, then satchel (RS up / down: range) · A prone · B crouch · X dress / drag / man a gun / ride a truck · D-pad up / down bullet elevation · Menu next · View exit · D-pad left / right roll (prone)';
   const rt = b.rt;
   let pl = null,
+    jumping = false,
     ahead = 75, // metres
     aheadSet = false, // he has chosen his view's reach; until then inp.startAhead (a phone's) may
     toast = null,
@@ -186,6 +187,25 @@ function createPlayer(b) {
     say(why || 'Camera · P or Menu to play a soldier again', 1600);
   }
 
+  // The world holds the passenger until the whole squad can land. Only it
+  // can possess the new body. Adopt that exact soldier without another pick.
+  function syncDrop(air) {
+    jumping = !!air?.playerDrop && rt.player < 0;
+    if (jumping && pl) {
+      letGo();
+      pl = view = null;
+    }
+    if (!pl && air?.landedPlayer && rt.player >= 0 && rt.ext[rt.player] === air.landedPlayer) {
+      const man = player();
+      pl = freshPlayer(man.body.side);
+      // Require a fresh trigger press after the airborne handoff.
+      pl.spent = pl.fireHeld = true;
+      view = { aim: man.body.heading || 0, long: false, close: false, grenade: null, ahead };
+      say(man.id + ' · on foot', 1400);
+    }
+    return jumping ? { ...air.playerDrop, ahead } : null;
+  }
+
   function blank() {
     return {
       exit: false,
@@ -221,6 +241,13 @@ function createPlayer(b) {
     const inp = Object.assign(blank(), input);
     toast = null;
     const now = inp.now;
+    if (jumping) {
+      // North stays up. The left stick, WASD and touch stick share mx/mz.
+      // No switching bodies, firing or interacting during the descent.
+      if (!aheadSet) ahead = inp.startAhead || 75;
+      rt.steerDrop(inp.mx, inp.mz, !!inp.exit);
+      return;
+    }
     if (!pl) {
       if (inp.next) start(inp.pad, inp.id);
       return;
@@ -559,6 +586,7 @@ function createPlayer(b) {
   }
   return {
     step,
+    syncDrop,
     deploy,
     playing: () => !!pl,
     view: () => (pl && rt.player >= 0 ? view : null),

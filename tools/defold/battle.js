@@ -286,6 +286,7 @@ function startBattle(options) {
   }
   function seesEffect(m, fx) {
     if (fx.kind === 'shot') {
+      if (fx.air) return sees(m, fx.tx, fx.tz, 'prone');
       const sh = b.bodies[fx.from];
       if (!sh) {
         const k = b.armor && b.armor.tanks.find(t => t.id === fx.from);
@@ -633,10 +634,18 @@ function startBattle(options) {
     t = Math.max(0, Math.floor(t));
     return Math.floor(t / 60) + ':' + ('0' + (t % 60)).slice(-2);
   }
-  function hudLine(played, fps) {
+  function hudLine(played, fps, drop) {
     const part = (text, cls, short) => [text, cls || '', text ? short || text : ''],
       out = {};
     out.time = part(hudClock(b.time) + (b.ended ? ' ended' : ''));
+    if (drop) {
+      out.fog = part(
+        drop.phase === 'touchdown' ? 'Touchdown' : 'Airborne · steer with WASD or stick · V / View to exit',
+        '',
+        'Airborne · WASD / stick'
+      );
+      return out;
+    }
     if (!played) {
       out.fog = part('map view', 'dim');
       return out;
@@ -782,7 +791,7 @@ function startBattle(options) {
     const on = !!s.on && soundHost.hasManifest();
     if (on !== audioOn) {
       audioOn = on;
-      audio.setEnabled(on);
+      audio.setEnabled(on, b);
     }
     if (s.foley != null) audio.setFoley(s.foley, s.foleyFalloff); // listen.lua: ?foley=0 off, ?foleyFalloff=linear
     if (on) audio.update(b, { x: m ? m.x : s.x, z: m ? m.z : s.z, alt: s.alt }, 1);
@@ -797,6 +806,9 @@ function startBattle(options) {
       frameAt = measured ? Date.now() : 0;
     profileSections = measured;
     const fresh = joined();
+    // No empty render packets or atlas uploads while both sides still have their sortie.
+    const air = b.airRequested?.() ? b.stats.airSupport : null;
+    const drop = rt.steerDrop ? ctl.syncDrop(air) : null;
     const m = viewer(),
       played = rt.player >= 0 ? b.bodies[rt.ext[rt.player]] : null;
     let known = null;
@@ -931,7 +943,7 @@ function startBattle(options) {
       data.roofs = houses.map(f => [f.collapsed ? 0 : f.exposed ? 2 : 1, f.damageVersion || 0]);
     }
     {
-      const parts = hudLine(played, !!m);
+      const parts = hudLine(played, !!m, drop);
       data.line = HUD_KEYS.map(k => parts[k] || ['', '', '']).map((p, i) => [HUD_KEYS[i], ...p]);
     }
     if (played) {
@@ -1021,6 +1033,18 @@ function startBattle(options) {
       lastSections = measured;
     } else lastSections = null;
     profileSections = null;
+    if (air) {
+      const sight =
+        (air.jumpers?.length || air.silks?.length) && (m || data.lost)
+          ? (x, z, stance) => m && sees(m, x, z, stance)
+          : null;
+      data.air = globalThis.BraidAirArt.sampleBattle(AIR_MANIFEST, air, sight);
+      if (drop) {
+        // Keep the camera and the marker on the drawn man, above his shadow.
+        const drawn = data.air.soldier?.find(row => row[0] === drop.x && row[2] > 0);
+        data.drop = { x: drop.x, z: drop.z, y: drawn ? drawn[1] : drop.z, h: drop.h, ahead: drop.ahead };
+      }
+    }
     return data;
   }
   /* The ground, painted by the Lab's own painter (terrain-art.js tiles(): its overview and paintTile),

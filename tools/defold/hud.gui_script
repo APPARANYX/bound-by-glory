@@ -145,6 +145,15 @@ local function world(self,f)
     local function inside(x,y)
         return math.abs(x-512)<mx and math.abs(y-512)<my
     end
+    if f.drop and not s.menu then
+        -- A chevron above the controlled jumper, not his ground shadow.
+        local x,y=pos(f.drop.x,f.drop.y)
+        y=y+4.5*scale
+        for _,sign in ipairs({-1,1}) do
+            box(self,x+sign*7*k,y,19*k,7*k,ink,sign*.6)
+            box(self,x+sign*7*k,y,17*k,4*k,amber,sign*.6)
+        end
+    end
     -- Reinforcements (lab.js, map view only): a post is a filled square in its side's colour once built,
     -- hollow with its progress while building; each side's pool and the next squad's wait at its HQ.
     local mark=0
@@ -594,7 +603,7 @@ function update(self,dt)
     dial_and_compass(self,f)
     -- In his view only the Lab's one line (Ivan, #1040: nothing else over the camera); on the map the
     -- battle's title band too (lab.html's header: scenario, seed, each side's men) and the keys.
-    local played=f.player>0 or s.lost
+    local played=f.player>0 or s.lost or f.drop~=nil
     local a=s.screen()
     local k=a.ui
     if not s.menu and not played then
@@ -633,7 +642,7 @@ function update(self,dt)
             if n then middle(self,n,text,q[1],q[2],amber,1.25*a.u*(a.full and .85 or 1)) end
         end
         local dark=color(.08,.1,.08,.55)
-        if f.player==0 then
+        if f.player==0 and not f.drop then
             button(at.play,self.touch[1],"PLAY",ink)
             button(at.battle,self.touch[3],"BATTLE",color(.99,.735,.31,.3))
         else
@@ -641,7 +650,9 @@ function update(self,dt)
             local q=at.stick
             button(q,nil,nil,dark,true)
             disc(self,q[1]+s.touch.mx*q[3]*.62,q[2]+s.touch.mz*q[3]*.62,q[3]*.38,color(.96,.9,.68,.55))
-            button(at.run,self.touch[2],"RUN",s.touch.run and color(.96,.9,.68,.35) or dark,true)
+            if not f.drop then
+                button(at.run,self.touch[2],"RUN",s.touch.run and color(.96,.9,.68,.35) or dark,true)
+            end
         end
     end
     local notice=f.ended and ("RESULT  "..f.winner:upper().."     R  RESTART") or s.paused and "PAUSED     ESC  RESUME" or s.lost and "YOUR MAN IS DOWN" or ""
