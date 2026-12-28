@@ -759,43 +759,44 @@
         reacquire: !/[?&]reacquire=(0|false|off)(&|$)/i.test(location.search),
         // ?popSettle=0 (or the token no-pop-settle): a man fires the tick he makes out a man who pops up.
         popSettle: !/[?&]popSettle=(0|false|off)(&|$)/i.test(location.search),
-        // ?axisLedger=1 (or the token axis-ledger, battle B): the generals' axis ledger (#905). Off by default.
-        evidenceAge: /[?&]evidenceAge=(1|true|on)(&|$)/i.test(location.search),
-        ownForceReports: /[?&]ownForceReports=(1|true|on)(&|$)/i.test(location.search),
-        shiftTies: /[?&]shiftTies=(1|true|on)(&|$)/i.test(location.search),
-        etaSources: /[?&]etaSources=(1|true|on)(&|$)/i.test(location.search),
-        reportedPower: /[?&]reportedPower=(1|true|on)(&|$)/i.test(location.search),
-        singleAssault: /[?&]singleAssault=(1|true|on)(&|$)/i.test(location.search),
-        courseChoice: /[?&]courseChoice=(1|true|on)(&|$)/i.test(location.search),
-        reactionConfidence: /[?&]reactionConfidence=(1|true|on)(&|$)/i.test(location.search),
-        jointRendezvous: /[?&]jointRendezvous=(1|true|on)(&|$)/i.test(location.search),
-        boundedProbe: /[?&]boundedProbe=(1|true|on)(&|$)/i.test(location.search),
-        openingCommitment: /[?&]openingCommitment=(1|true|on)(&|$)/i.test(location.search),
-        measuredProximity: /[?&]measuredProximity=(1|true|on)(&|$)/i.test(location.search),
-        coordinatedAssault: /[?&]coordinatedAssault=(1|true|on)(&|$)/i.test(location.search),
-        haltedCourse: /[?&]haltedCourse=(1|true|on)(&|$)/i.test(location.search),
-        contactAssault: /[?&]contactAssault=(1|true|on)(&|$)/i.test(location.search),
-        resumedAssault: /[?&]resumedAssault=(1|true|on)(&|$)/i.test(location.search),
-        nextObjective: /[?&]nextObjective=(1|true|on)(&|$)/i.test(location.search),
-        clearObjective: /[?&]clearObjective=(1|true|on)(&|$)/i.test(location.search),
-        approachBarrage: /[?&]approachBarrage=(1|true|on)(&|$)/i.test(location.search),
-        freeMarch: /[?&]freeMarch=(1|true|on)(&|$)/i.test(location.search),
-        tankEffort: /[?&]tankEffort=(1|true|on)(&|$)/i.test(location.search),
-        freeObjective: /[?&]freeObjective=(1|true|on)(&|$)/i.test(location.search),
-        recoveryBarrage: /[?&]recoveryBarrage=(1|true|on)(&|$)/i.test(location.search),
-        assemblyIntel: /[?&]assemblyIntel=(1|true|on)(&|$)/i.test(location.search),
-        selectiveCommitment: /[?&]selectiveCommitment=(1|true|on)(&|$)/i.test(location.search),
-        mutualSupport: /[?&]mutualSupport=(1|true|on)(&|$)/i.test(location.search),
-        holderRelease: /[?&]holderRelease=(1|true|on)(&|$)/i.test(location.search),
-        footEta: /[?&]footEta=(1|true|on)(&|$)/i.test(location.search),
-        shiftAccess: /[?&]shiftAccess=(1|true|on)(&|$)/i.test(location.search),
-        footExposure: /[?&]footExposure=(1|true|on)(&|$)/i.test(location.search),
-        terrainIntel: /[?&]terrainIntel=(1|true|on)(&|$)/i.test(location.search),
-        routeCover: /[?&]routeCover=(1|true|on)(&|$)/i.test(location.search),
-        axisLedger: /[?&]axisLedger=(1|true|on)(&|$)/i.test(location.search),
-        // ?defendObserve=1, ?pullBackObserve=1 (or the tokens, battle B): the generals' distress missions (G2a, G2b; #905). Off.
-        defendObserve: /[?&]defendObserve=(1|true|on)(&|$)/i.test(location.search),
-        pullBackObserve: /[?&]pullBackObserve=(1|true|on)(&|$)/i.test(location.search)
+        // The new general (#1238, ?general=g4b) is on by default (Ivan 2026-12-28): his whole stack below,
+        // axis ledger through freeObjective. ?general=off rolls back to the shipping general; ?<option>=0 drops one.
+        evidenceAge: !/[?&](general|evidenceAge)=(0|false|off)(&|$)/i.test(location.search),
+        ownForceReports: !/[?&](general|ownForceReports)=(0|false|off)(&|$)/i.test(location.search),
+        shiftTies: !/[?&](general|shiftTies)=(0|false|off)(&|$)/i.test(location.search),
+        etaSources: !/[?&](general|etaSources)=(0|false|off)(&|$)/i.test(location.search),
+        reportedPower: !/[?&](general|reportedPower)=(0|false|off)(&|$)/i.test(location.search),
+        singleAssault: !/[?&](general|singleAssault)=(0|false|off)(&|$)/i.test(location.search),
+        courseChoice: !/[?&](general|courseChoice)=(0|false|off)(&|$)/i.test(location.search),
+        reactionConfidence: !/[?&](general|reactionConfidence)=(0|false|off)(&|$)/i.test(location.search),
+        jointRendezvous: !/[?&](general|jointRendezvous)=(0|false|off)(&|$)/i.test(location.search),
+        boundedProbe: !/[?&](general|boundedProbe)=(0|false|off)(&|$)/i.test(location.search),
+        openingCommitment: !/[?&](general|openingCommitment)=(0|false|off)(&|$)/i.test(location.search),
+        measuredProximity: !/[?&](general|measuredProximity)=(0|false|off)(&|$)/i.test(location.search),
+        coordinatedAssault: !/[?&](general|coordinatedAssault)=(0|false|off)(&|$)/i.test(location.search),
+        haltedCourse: !/[?&](general|haltedCourse)=(0|false|off)(&|$)/i.test(location.search),
+        contactAssault: !/[?&](general|contactAssault)=(0|false|off)(&|$)/i.test(location.search),
+        resumedAssault: !/[?&](general|resumedAssault)=(0|false|off)(&|$)/i.test(location.search),
+        nextObjective: !/[?&](general|nextObjective)=(0|false|off)(&|$)/i.test(location.search),
+        clearObjective: !/[?&](general|clearObjective)=(0|false|off)(&|$)/i.test(location.search),
+        approachBarrage: !/[?&](general|approachBarrage)=(0|false|off)(&|$)/i.test(location.search),
+        freeMarch: !/[?&](general|freeMarch)=(0|false|off)(&|$)/i.test(location.search),
+        tankEffort: !/[?&](general|tankEffort)=(0|false|off)(&|$)/i.test(location.search),
+        freeObjective: !/[?&](general|freeObjective)=(0|false|off)(&|$)/i.test(location.search),
+        recoveryBarrage: !/[?&](general|recoveryBarrage)=(0|false|off)(&|$)/i.test(location.search),
+        assemblyIntel: !/[?&](general|assemblyIntel)=(0|false|off)(&|$)/i.test(location.search),
+        selectiveCommitment: !/[?&](general|selectiveCommitment)=(0|false|off)(&|$)/i.test(location.search),
+        mutualSupport: !/[?&](general|mutualSupport)=(0|false|off)(&|$)/i.test(location.search),
+        holderRelease: !/[?&](general|holderRelease)=(0|false|off)(&|$)/i.test(location.search),
+        footEta: !/[?&](general|footEta)=(0|false|off)(&|$)/i.test(location.search),
+        shiftAccess: !/[?&](general|shiftAccess)=(0|false|off)(&|$)/i.test(location.search),
+        footExposure: !/[?&](general|footExposure)=(0|false|off)(&|$)/i.test(location.search),
+        terrainIntel: !/[?&](general|terrainIntel)=(0|false|off)(&|$)/i.test(location.search),
+        routeCover: !/[?&](general|routeCover)=(0|false|off)(&|$)/i.test(location.search),
+        axisLedger: !/[?&](general|axisLedger)=(0|false|off)(&|$)/i.test(location.search),
+        // defendObserve/pullBackObserve: the generals' distress missions (G2a, G2b; #905), part of the stack above.
+        defendObserve: !/[?&](general|defendObserve)=(0|false|off)(&|$)/i.test(location.search),
+        pullBackObserve: !/[?&](general|pullBackObserve)=(0|false|off)(&|$)/i.test(location.search)
       };
     if (which === 'B') {
       var v = el('variant').value;
@@ -1016,6 +1017,7 @@
     made.airSupport = !airOff('airSupport');
     for (const key of kinds) made[key] = made.airSupport && !airOff(key) && (!selected || airOn(key));
     if (!made.respawn) made.airDrop = false;
+    if (made.airStrafe && airOn('airBattery')) made.airBattery = true;
     if (selected && kinds.some(key => made[key]) && airOn('airDemo')) made.airDemo = true;
     if (made.airSupport && made.airDrop && made.airDemo) {
       const altitude = /[?&]airDropAltitudeFt=([0-9]+)(&|$)/.exec(location.search);
@@ -2775,6 +2777,8 @@
       T: Math.max(0.1, Math.min(0.45, 0.06 + px / 2400)),
       side: fx.side,
       land: u[1] > 0.999 ? land : null,
+      tracer: fx.tracer,
+      cannon: fx.cannon,
       arc: fx.arc || null, // trueFlight: the round's height along its way, for its width
       lenM: Math.hypot(ex - fx.x, ez - fx.z)
     });
@@ -2805,10 +2809,19 @@
       var p = (now - t.t0) / t.T;
       if (p < 0) p = 0;
       if (p >= 1) {
-        if (t.land === 'ground' || t.land === 'wall') puffs.push({ x: t.x1, z: t.z1, t0: now, kind: t.land });
+        if (t.land === 'ground' || t.land === 'wall')
+          puffs.push({ x: t.x1, z: t.z1, t0: now, kind: t.land, cannon: t.cannon });
         continue;
       }
       keep.push(t);
+      if (t.tracer !== undefined && t.u0 === 0 && now - t.t0 < 0.055) {
+        const origin = toScreen(t.x0, t.z0);
+        ctx.fillStyle = 'rgba(255,197,96,.85)';
+        ctx.beginPath();
+        ctx.arc(origin[0], origin[1], Math.max(1.5, scale * (t.cannon ? 0.34 : 0.19)), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (t.tracer === false) continue;
       var a = toScreen(t.x0, t.z0),
         c = toScreen(t.x1, t.z1),
         f = t.u0 + (t.u1 - t.u0) * p,
@@ -2820,6 +2833,7 @@
         ty = hy - ((c[1] - a[1]) / len) * tail,
         w = (TRACER_FINE ? 1.4 : Math.max(1.2, Math.min(2.2, scale * 0.06))) * Math.max(0.6, zf),
         warm = t.side === 0 ? '255,214,140' : '255,180,120';
+      if (t.cannon) w *= 1.75;
       if (t.arc && typeof BraidWeapons !== 'undefined') {
         var hM = BraidWeapons.roundHeight(t.arc.model, t.arc.st, t.arc.elev, t.arc.bore, f * t.lenM);
         w *= Math.min(TRUE_TRACER_MAX, 1 + 0.8 * Math.log1p(Math.max(0, hM) / 10));
@@ -2852,8 +2866,13 @@
       var sp = toScreen(pf.x, pf.z),
         rr = Math.max(2.5 * Math.max(0.4, zf), 0.35 * scale) * (0.5 + q);
       if (sp[0] < -20 || sp[0] > VW + 20 || sp[1] < -20 || sp[1] > VH + 20) continue;
+      if (pf.cannon) rr *= 2;
       ctx.fillStyle =
-        (pf.kind === 'wall' ? 'rgba(170,160,145,' : 'rgba(132,110,78,') + (0.6 * (1 - q)).toFixed(3) + ')';
+        pf.cannon && q < 0.2
+          ? 'rgba(255,185,76,.92)'
+          : (pf.kind === 'wall' ? 'rgba(170,160,145,' : 'rgba(132,110,78,') +
+            (0.6 * (1 - q)).toFixed(3) +
+            ')';
       ctx.beginPath();
       ctx.arc(sp[0], sp[1], rr, 0, Math.PI * 2);
       ctx.fill();
@@ -5855,7 +5874,7 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=13');
+      w = new Worker('sim-worker.js?v=14');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();

@@ -4065,16 +4065,29 @@
 
       // A4 uses the same terrain, hull, first body (either side), wounds and
       // suppression as a player's round. Only the source and game trajectory differ.
-      function strafeRound(x, z, side, dir) {
+      function strafeRound(x, z, side, dir, shot) {
         const arm = {
           id: 'air-' + side,
           idx: -1,
-          x: x - dir * 20,
-          z,
+          x: shot ? shot.x : x - dir * 20,
+          z: shot ? shot.z : z,
           side,
-          weapon: { model: 'air-mg', damage: Weapons ? Weapons.RIFLE_DAMAGE : 1 }
+          shot: shot?.model ? shot : undefined,
+          weapon: {
+            model: shot?.model ? 'air-' + shot.model : 'air-mg',
+            damage: (Weapons ? Weapons.RIFLE_DAMAGE : 1) * (shot?.cannon ? 2 : 1)
+          }
         };
-        directRound(arm, { ux: dir, uz: 0, eye: 6, reachM: 20, grounded: true, air: true });
+        const d = shot ? Math.hypot(x - arm.x, z - arm.z) : 20;
+        if (d < 1e-6) return;
+        directRound(arm, {
+          ux: shot ? (x - arm.x) / d : dir,
+          uz: shot ? (z - arm.z) / d : 0,
+          eye: 6,
+          reachM: d,
+          grounded: true,
+          air: true
+        });
       }
       function directRound(
         b,
@@ -4084,7 +4097,8 @@
         // Where the line of fire meets a wall, a hedge or a building.
         /* ... or where it would cross a room and leave it (throughHouse: the
          world's rule for every sight line and shot; smoke does not stop it). */
-        for (var r = 1; r <= reachM; r += 1) {
+        for (var sample = 1; sample <= (air ? Math.ceil(reachM) : reachM); sample++) {
+          var r = air ? Math.min(sample, reachM) : sample;
           if (!air && TRUE_FLIGHT && Weapons.roundHeight(model, st0, elev, bore, r) > TRUE_SKY) continue;
           if (
             !terrain.los(
@@ -4177,6 +4191,7 @@
           lastShot = {
             kind: 'shot',
             air: true,
+            ...(b.shot ? { gun: b.shot.gun, cannon: b.shot.cannon, tracer: b.shot.tracer } : {}),
             from: b.id,
             side: b.side,
             x: b.x,
@@ -4215,8 +4230,22 @@
         }
         if (hitMan) strike(b, hitMan, wound);
         else {
-          effects.push({ kind: 'miss', x: tx, z: tz, life: 0.12 });
-          sound({ kind: 'impact', x: tx, z: tz, sx: b.x, sz: b.z, surface: surfaceAt(tx, tz), from: b.idx });
+          // Local fragments only where a shell reached open ground. Never
+          // add a second wound on a direct hit or burst through a wall.
+          if (air && b.shot?.cannon && sfx.ground)
+            burstMen(tx, tz, b.side, { air: true, damage: 40, core: 0.35, reach: 1.6 }, all);
+          if (!air || !b.shot || b.shot.tracer) {
+            effects.push({ kind: 'miss', x: tx, z: tz, life: 0.12 });
+            sound({
+              kind: 'impact',
+              x: tx,
+              z: tz,
+              sx: b.x,
+              sz: b.z,
+              surface: surfaceAt(tx, tz),
+              from: b.idx
+            });
+          }
         }
       }
 
@@ -5384,7 +5413,7 @@
             b.hitAt = time;
             out.hits++;
             if (barrage && b.side === side) barrage.friendlyHits++;
-            rt.signal(b.idx, damage > 18 ? 'hit' : 'suppressed', { x: x, z: z });
+            rt.signal(b.idx, damage > 18 ? 'hit' : 'suppressed', what?.air ? {} : { x: x, z: z });
             bloodAt(b.x, b.z, Math.atan2(b.x - x, b.z - z), damage > 40 ? 1.4 : 0.8);
             var gDown = CARE && b.hp > 0 && b.hp <= INCAPACITATED && !b.downed;
             if (b.hp > 0) woundBleed(b, 'blast', damage, side);
@@ -5403,7 +5432,7 @@
               else if (barrage) barrage.friendlyKills++;
             } else if (gDown) downBody(b, { side: side }, 'blast');
           } else {
-            rt.signal(b.idx, 'suppressed', { x: x, z: z });
+            rt.signal(b.idx, 'suppressed', what?.air ? {} : { x: x, z: z });
           }
         }
         return out;
@@ -5439,6 +5468,8 @@
               size,
               bombing: opts.airBombing === true,
               reserveDrop: dropEnabled ? reserveDrop : null,
+              bearings: opts.airBearing === true,
+              battery: opts.airBattery === true,
               strafe: opts.airStrafe === true ? strafeRound : null,
               epoch: () => rt.epoch,
               // rt.reset clears the AI clock, but the next world tick resumes at time + dt.
@@ -6180,6 +6211,7 @@
         ...(airSupport && opts.airBombing === true ? { airBombing: true } : {}),
         ...(airSupport && dropEnabled ? { airDrop: true } : {}),
         ...(airSupport && opts.airStrafe === true ? { airStrafe: true } : {}),
+        ...(airSupport && opts.airStrafe === true && opts.airBattery === true ? { airBattery: true } : {}),
         stats: stats,
         charges: CHARGES,
         nests: nests, // the guns in their nests (nests.js), or null

@@ -23,6 +23,70 @@
   const copy = v => JSON.parse(JSON.stringify(v));
   const cap = (v, a, b) => Math.max(a, Math.min(b, v));
   const round = t => +t.toFixed(6);
+  // A4.1 fighter kit. Stations in the 528 px atlas, rotated with each
+  // 18 m sprite. Preserve sub-tick order and attach flashes to the plane
+  // shown on the first 10 Hz world tick that can deliver each round.
+  const SPEED = 32;
+  // Pure map geometry shared with the offline request validator.
+  function fighterLine(x, z, bearing, size, dense) {
+    const margin = Math.min(size / 2, dense ? 1.5 * SPEED : 20);
+    const ux = Math.sin(bearing),
+      uz = Math.cos(bearing);
+    // Shift along the chosen line only, never sideways off the report.
+    // If a corner clips both ends, the remaining marks stop at the boundary.
+    const room = (x, u) => (Math.abs(u) < 1e-10 ? Infinity : (u > 0 ? size - x : x) / Math.abs(u));
+    const before = Math.min(room(x, -ux), room(z, -uz));
+    const after = Math.min(room(x, ux), room(z, uz));
+    const shift =
+      before + after < 2 * margin ? (after - before) / 2 : cap(0, margin - before, after - margin);
+    return { ux, uz, x: x + shift * ux, z: z + shift * uz };
+  }
+  function batteryRounds(side, dir, launch, center, z, size) {
+    const stations = side
+      ? [
+          [14, 91],
+          [44, 131],
+          [118, 149]
+        ]
+      : [
+          [96, 146],
+          [109, 150],
+          [122, 154],
+          [135, 158]
+        ];
+    const rounds = [];
+    for (let g = 0; g < stations.length * 2; g++) {
+      const [x, y] = stations[Math.floor(g / 2)];
+      const lateral = ((g % 2 ? 1 : -1) * x * 18) / 528;
+      const cannon = side === 1 && g >= 2;
+      const model = side ? (cannon ? 'mg151' : 'mg131') : 'anM2';
+      for (let i = 0; i < (cannon ? 36 : 40); i++) {
+        const elapsed = side
+          ? cannon
+            ? (i + 0.04 + (g - 2) * 0.25) / 12
+            : (i + 0.12 + g * 0.5) * 0.075
+          : (i + (g + 0.1) / 8) * 0.075;
+        const tick = Math.ceil(elapsed * 10) / 10;
+        // Fixed lanes with repeatable dispersion, independent of units and battle RNG.
+        const lane = lateral * 0.53 + (((i * 37 + g * 17) % 53) / 26 - 1) * 1.35;
+        rounds.push({
+          due: round(launch + 2.1 + elapsed),
+          x: center + dir * (elapsed - 1.5) * SPEED,
+          z: cap(z - dir * lane, 0, size),
+          shot: {
+            gun: g,
+            model,
+            cannon,
+            tracer: cannon ? (i + g) % 3 === 0 : (i + g * 3) % 5 === 0,
+            x: center + dir * ((tick - 1.5) * SPEED - 20 + ((264 - y) * 18) / 528),
+            z: z - dir * lateral
+          },
+          resolved: false
+        });
+      }
+    }
+    return rounds;
+  }
   function create({
     size,
     epoch,
@@ -32,6 +96,8 @@
     impact,
     cue,
     bombing = true,
+    bearings = false,
+    battery = false,
     reserveDrop,
     strafe
   }) {
@@ -68,6 +134,15 @@
         req.z > size
       )
         return null;
+      const bearing = req.bearing;
+      if (
+        bearing !== undefined &&
+        (bearings !== true ||
+          req.kind !== 'strafe' ||
+          !Number.isFinite(bearing) ||
+          Math.abs(bearing) > Math.PI)
+      )
+        return null;
       const altitudeFt =
         req.kind === 'drop' ? (req.altitudeFt === undefined ? STANDARD_FT : req.altitudeFt) : undefined;
       if (req.kind === 'drop' && (!Number.isFinite(altitudeFt) || altitudeFt < 300 || altitudeFt > 1000))
@@ -77,6 +152,7 @@
         return previous.receipt.kind === req.kind &&
           previous.x === req.x &&
           previous.z === req.z &&
+          previous.bearing === bearing &&
           previous.altitudeFt === altitudeFt
           ? copy(previous.receipt)
           : null;
@@ -88,7 +164,14 @@
       const dir = side === 0 ? 1 : -1;
       // Authored game effect pattern; not a target search. Clamp near the map edges.
       const fighter = req.kind === 'strafe';
-      const center = fighter ? cap(req.x, 20, size - 20) : cap(req.x, 12, size - 12);
+      const dense = fighter && battery;
+      const margin = dense ? Math.min(size / 2, 1.5 * SPEED) : fighter ? 20 : 12;
+      const center = cap(req.x, margin, size - margin);
+      // A bearing rotates the authored pass about the requested map point.
+      // Generate it in local coordinates first, before any map-edge clipping.
+      const line = bearing === undefined ? null : fighterLine(req.x, req.z, bearing, size, dense);
+      const origin = line ? size / 2 : center,
+        lateral = line ? size / 2 : req.z;
       const drop = req.kind === 'drop' ? reserveDrop(side) : null;
       if (req.kind === 'drop' && !drop) return null;
       const bombs =
@@ -103,19 +186,36 @@
           : [];
       // Three authored game bursts. The ground marks advance with the fighter
       // and never track units. Any intervening cover is resolved by the world.
-      const rounds = [];
-      if (fighter)
+      const rounds = dense ? batteryRounds(side, dir, launch, origin, lateral, size) : [];
+      if (fighter && !dense)
         for (const offset of [-16, 0, 16])
           for (const [i, lane] of [-0.8, 0.4, 0, -0.4, 0.8].entries()) {
             const dx = offset + (i - 2) * 2;
             rounds.push({
               due: round(now + 5.6 + dx / 20),
               first: i === 0,
-              x: center + dir * dx,
-              z: cap(req.z + lane, 0, size),
+              x: origin + dir * dx,
+              z: cap(lateral + lane, 0, size),
               resolved: false
             });
           }
+      if (line) {
+        const { ux, uz } = line;
+        for (const r of rounds) {
+          const d = dir * (r.x - origin),
+            sideways = dir * (lateral - r.z);
+          const muzzle = r.shot || { x: r.x - dir * 20, z: r.z };
+          const forward = dir * (muzzle.x - origin),
+            across = dir * (lateral - muzzle.z);
+          r.x = cap(line.x + d * ux + sideways * uz, 0, size);
+          r.z = cap(line.z + d * uz - sideways * ux, 0, size);
+          r.shot = {
+            ...muzzle,
+            x: line.x + forward * ux + across * uz,
+            z: line.z + forward * uz - across * ux
+          };
+        }
+      }
       const receipt = { id: req.id, kind: req.kind, epoch: current, accepted: true, launch, end: exit };
       // A transport clears the map with the other aircraft, while the
       // passengers and their reservation remain active until they land.
@@ -129,12 +229,15 @@
         x: req.x,
         z: req.z,
         center,
+        bearing,
+        line,
         altitudeFt,
         launch,
         exit,
         dir,
         bombs,
         drop,
+        dense,
         rounds,
         receipt,
         terminal: null,
@@ -206,7 +309,7 @@
     function once(m, key, at, x, now) {
       if (!cue || m[key] || now < at || now - at > 0.4) return;
       m[key] = true;
-      cue(key, x, m.z, m.side);
+      cue(key, x, m.line ? fighterAt(m, now).z : m.z, m.side);
     }
     function step() {
       sync();
@@ -224,9 +327,12 @@
           cue('bomberPass', flightX(m, now), m.z, m.side);
         }
         if (m.rounds.length && cue && now >= m.launch && now < m.exit) {
-          const x = flightX(m, now) - m.dir * 20;
+          const x = fighterAt(m, now).x;
           once(m, 'fighterPass', m.launch, x, now);
           once(m, 'dive', round(m.launch + 1.6), x, now);
+          if (m.dense)
+            for (const key of m.side ? ['mg131', 'mg151'] : ['anM2'])
+              once(m, key, round(m.launch + 2.1), x, now);
         }
         for (const r of m.rounds) if (!r.resolved && r.due <= now) due.push({ m, b: r });
         for (const b of m.bombs) {
@@ -243,8 +349,9 @@
         // Mark first; a renderer, retry, or snapshot cannot replay the damage.
         b.resolved = true;
         if (m.rounds.length) {
-          if (cue && b.first && now - b.due <= 0.4) cue('strafing', b.x - m.dir * 20, m.z, m.side);
-          strafe(b.x, b.z, m.side, m.dir);
+          if (cue && b.first && now - b.due <= 0.4)
+            cue('strafing', m.line ? b.shot.x : b.x - m.dir * 20, m.line ? b.shot.z : m.z, m.side);
+          strafe(b.x, b.z, m.side, m.dir, b.shot);
         } else impact(b.x, b.z, m.side);
       }
       for (const m of missions) {
@@ -305,8 +412,13 @@
         if (m.drop) once(m, 'touchdown', m.receipt.end, m.center, now);
       }
     }
+    function fighterAt(m, t) {
+      if (!m.line) return { x: flightX(m, t) - m.dir * 20, z: m.z };
+      const d = (t - m.launch - 3.6) * (m.dense ? SPEED : 20) - 20;
+      return { x: m.line.x + d * m.line.ux, z: m.line.z + d * m.line.uz };
+    }
     function flightX(m, t) {
-      return m.center + m.dir * (t - m.launch - 3.6) * 20;
+      return m.center + m.dir * (t - m.launch - 3.6) * (m.dense ? SPEED : 20);
     }
     // Carry forward out of the door, then ease out to zero lateral speed
     // at the start of the collapse clip. The last frame is the exact spawn.
@@ -392,15 +504,14 @@
         silks = [];
       let playerDrop, landedPlayer;
       for (const m of visible) {
-        const heading = (m.dir * Math.PI) / 2;
+        const heading = m.bearing ?? (m.dir * Math.PI) / 2;
         // Fictional visual movement only. No aircraft collision/ground unit.
         if (!m.aborted && t >= m.launch && t < m.exit) {
           const fighter = m.receipt.kind === 'strafe';
           planes.push({
             side: m.side,
             ...(m.receipt.kind !== 'bomb' ? { kind: m.receipt.kind } : {}),
-            x: flightX(m, t) - (fighter ? m.dir * 20 : 0),
-            z: m.z,
+            ...(fighter ? fighterAt(m, t) : { x: flightX(m, t), z: m.z }),
             heading,
             altitude: fighter ? 0.5 : 1,
             alpha: Math.min(1, (t - m.launch) * 2, (m.exit - t) * 2)
@@ -464,5 +575,5 @@
       }
     };
   }
-  return { create };
+  return { create, fighterLine };
 });

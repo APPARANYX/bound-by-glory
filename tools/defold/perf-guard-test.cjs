@@ -42,6 +42,7 @@ const DEFAULT_ON = [
   'fogReuse',
   'fogWisps',
   'foley', // #1108 soldier foley (footsteps, cloth, gear): ?foley=0 off
+  'freeObjective', // #1261: the general sends a squad to an objective that nobody holds
   'fullWindow',
   'fx',
   'fxAppend',
@@ -112,6 +113,7 @@ const DEFAULT_ON = [
 // The names read as text or numbers (state.lua option()), not on/off.
 const OPTIONS = [
   'aa',
+  'airBattery', // A4.1 fighter battery preview
   'airBombing', // A2: bombing availability
   'airDemo', // A2: explicit isolated visual-test requests; never normal gameplay
   'airDropAltitudeFt', // optional transport height for the A3 preview
@@ -126,7 +128,7 @@ const OPTIONS = [
   'dustLag',
   'foleyAudio', // #1108: where a native build fetches the foley clips (checks only)
   'foleyFalloff', // #1108: =linear restores the first foley falloff
-  'general', // =g4b: both sides led by the experimental general (#1238); the usual one unless asked for
+  'general', // =g4b (default) or =off: both sides led by the new general (#1238) unless rolled back
   'keptMs',
   'man',
   'mobile',

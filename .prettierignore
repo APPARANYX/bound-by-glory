@@ -1,0 +1,4 @@
+# Preserve the minified Pixi build and the KTX2 loader distributed with its WASM.
+# See braid/vendor/README.md for their sources and build instructions.
+/braid/vendor/pixi-braid.min.js
+/braid/vendor/ktx/libktx.js

@@ -13,6 +13,11 @@ const Weapons = require('../../braid/weapons.js');
 
 const options = scenario => ({
   ...exported.labOptions(),
+  // The shipping general, pinned: this guards the player's feedback in a known battle where he is hit
+  // and goes down. The new general's default is asserted in live-test.cjs; his timing moves those ticks.
+  ...Object.fromEntries(
+    'axisLedger evidenceAge ownForceReports defendObserve pullBackObserve terrainIntel routeCover footExposure shiftAccess footEta shiftTies etaSources reportedPower singleAssault courseChoice reactionConfidence jointRendezvous holderRelease mutualSupport selectiveCommitment assemblyIntel boundedProbe openingCommitment measuredProximity recoveryBarrage coordinatedAssault haltedCourse contactAssault resumedAssault nextObjective clearObjective approachBarrage freeMarch tankEffort'.split(' ').map(k => [k, false])
+  ),
   ...exported.scenarios().get(scenario),
   scenario,
   seed: 7,

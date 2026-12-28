@@ -13,8 +13,13 @@ Ivan approved implementation and parallel drafts on 2026-12-27. Astra owns the w
 ## A4
 - [X] T007 [US3] Independent strafing option and existing combat event resolver; no duplicate writer. FR-008 FR-009. Implemented on work/astra-braid-air-strafe in 5d6211f1f5701f35f61b686981669f83a25fb80f. Depends: T004 for acceptance.
 - [ ] T008 [EV] [US3] Validate finite requests, both factions, disabling, impacts and presentation; Kit physical check. Depends: T007.
+## A4.1
+- [ ] T008a [EV] [US3] Compare the optional fighter batteries with A4 in both clients. Verify station counts, cover, cannon fragments, audio, restart and mobile frame cost. Keep automatic requests separate.
 ## A5
 - [ ] T009 [US4] Coordinate force seam with #1238; implement optional report-only support request, one ledger, accepted/rejected acknowledgement. FR-010 FR-011 FR-012 FR-013. Depends: T006 T008.
 - [ ] T010 [EV] [US4] Negative controls for hidden truth, stale reports, replan, double spend, flag-off equivalence; Kit natural battle. Depends: T009.
 ## A6
 - [ ] T011 [EV] [US1] [US2] [US3] [US4] Exact-head CI and Kit paired performance, payload/visual review, all acceptance evidence and convergence. Owner: Kit/Astra. Depends: T010. No frozen seeds or automatic general activation.
+
+## A5 offline bearing selection
+- [ ] T012a [EV] [US4] Verify the report line, single-contact cover fallback, map clipping, receipts and both fighter profiles with Kit. FR-010 FR-011 FR-012. Continues the offline #1251 prototype on the #1267 flight model. Does not activate T009 or T010.
