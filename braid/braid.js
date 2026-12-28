@@ -1061,8 +1061,14 @@
       ) {
         const issued = this.workOrders || (this.workOrders = []);
         const last = issued[to];
-        if (!last || last.from !== from || last.axis !== data.objectiveId || last.posture !== data.posture)
-          issued[to] = { from, axis: data.objectiveId, posture: data.posture, at: data.issuedAt };
+        if (!last || last.from !== from || last.axis !== data.objectiveId || last.posture !== data.posture) {
+          issued[to] = { from, axis: data.objectiveId, posture: data.posture, times: new Set() };
+          const old = this.reports[from]?.[this.ext[to]];
+          if (old?.works) delete old.works;
+        }
+        // A retry may be the first order received. Once the squad reports
+        // which issue it adopted, further copies cannot begin a new epoch.
+        if (!issued[to].confirmed) issued[to].times.add(data.issuedAt);
       }
       if (this.i.kind[from] === KIND.FORCE) this.metrics.forceOrders++;
       else if (this.i.kind[from] === KIND.SQUAD) this.metrics.tasksIssued++;
@@ -1216,15 +1222,28 @@
       });
   }
   function receiveWorks(rt, from, to, d, kept) {
-    const I = rt.i;
+    const I = rt.i,
+      issued = rt.workOrders?.[from];
     if (
       I.kind[from] !== KIND.SQUAD ||
       I.kind[to] !== KIND.FORCE ||
       I.parent[from] !== to ||
       I.side[from] !== I.side[to] ||
-      !Array.isArray(d.works)
+      d.probeEpoch !== rt.epoch ||
+      !issued ||
+      issued.from !== to ||
+      issued.axis !== d.order ||
+      issued.posture !== d.posture ||
+      !issued.times.has(d.assignedAt) ||
+      !orderedClocks(d.assignedAt, d.sentAt, rt.t)
     )
       return;
+    if (!issued.confirmed) {
+      issued.times.clear();
+      issued.times.add(d.assignedAt);
+      issued.confirmed = true;
+    }
+    if (!Array.isArray(d.works)) return;
     const rows = [];
     for (const w of d.works) {
       if (
@@ -1554,7 +1573,7 @@
         (Number.isFinite(d.sentAt) && prior.src <= d.sentAt && d.sentAt <= this.t)
       )
         this.reports[to][this.ext[m.from]] = kept;
-      if (this.flags.strongpointEvidence && d.works && this.reports[to][this.ext[m.from]] === kept)
+      if (this.flags.strongpointEvidence && this.reports[to][this.ext[m.from]] === kept)
         receiveWorks(this, m.from, to, d, kept);
       if (d.posture !== undefined) kept.posture = d.posture;
       if (d.transit !== undefined) kept.transit = d.transit;

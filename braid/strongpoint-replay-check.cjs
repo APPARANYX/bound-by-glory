@@ -160,6 +160,22 @@ for (const change of [
   change(report.data.works[0]);
   assert.deepEqual(x.deliver(report), [], String(change));
 }
+// Jointly changing both fields is still not an assignment HQ issued.
+{
+  const x = stage();
+  x.hear();
+  const report = x.relay();
+  report.data.assignedAt = report.data.works[0].assignedAt = 2;
+  assert.deepEqual(x.deliver(report), [], 'unissued assignment');
+}
+{
+  const x = stage();
+  x.order(2, 'B');
+  x.hear();
+  const report = x.relay();
+  report.data.assignedAt = report.data.works[0].assignedAt = 2;
+  assert.equal(x.deliver(report).length, 1, 'a real retry can be the first order received');
+}
 for (const [axis, posture] of [
   ['C', 'assault'],
   ['B', 'defend']
@@ -183,9 +199,15 @@ for (const [axis, posture] of [
   copy.data.works[0].source = x.rt.ext[other];
   copy.data.works.push({ ...copy.data.works[0] });
   x.order(1, 'B', 'assault', other);
-  x.deliver(copy);
+  assert.deepEqual(
+    x.deliver(copy).map(row => row.source),
+    ['us-s1']
+  );
   assert.equal(x.deliver(report).length, 1, 'one site across relays and multiple squads');
   assert.equal(x.sites()[0].source, 'us-s0');
+  copy.data.works[0].observedAt = 4.5;
+  copy.data.sentAt = 8;
+  assert.equal(x.deliver(copy, 9)[0].source, 'us-s1', 'newer sighting wins');
   // Superseded fixes must not become current on out-of-order delivery.
   for (const msg of [report, copy])
     x.deliver({ ...msg, data: { ...msg.data, sentAt: 9, works: undefined } }, 10);

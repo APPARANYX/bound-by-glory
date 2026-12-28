@@ -4469,16 +4469,7 @@
     for (const j of rt.children[force]) {
       const r = rt.reports[force]?.[rt.ext[j]];
       if (!r?.works || !fresh(rt, r, true)) continue;
-      const issued = rt.workOrders?.[j];
-      if (
-        !issued ||
-        issued.from !== force ||
-        issued.axis !== r.order ||
-        issued.posture !== r.posture ||
-        !(issued.at <= r.assignedAt) ||
-        (plan.sent[j] !== undefined && plan.sent[j] !== r.order)
-      )
-        continue;
+      if (plan.sent[j] !== undefined && plan.sent[j] !== r.order) continue;
       for (const w of r.works) {
         if (w.axis !== r.order || w.assignedAt !== r.assignedAt || rt.t - w.observedAt > EVIDENCE_HOT)
           continue;
