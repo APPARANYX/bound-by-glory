@@ -263,8 +263,11 @@ function M.draw(views, alpha)
                 end
                 local fx, fy = rotate((look[13] - look[9]) * f, -(look[14] - look[10]) * f, -facing)
                 local u = U
-                local hx, hy = rotate(0, .21 * u, -facing)
-                transform(fl, mx * U - 512 + fx + hx, mz * U - 512 + fy + hy, .15, -facing, .14 * u / 8,
+                -- Campaign tripod crews plant their feet while the gun swivels.
+                -- Their optional muzzle angle accompanies the frame's muzzle offsets.
+                local muzzle_heading = look[17] or facing
+                local hx, hy = rotate(0, .21 * u, -muzzle_heading)
+                transform(fl, mx * U - 512 + fx + hx, mz * U - 512 + fy + hy, .15, -muzzle_heading, .14 * u / 8,
                     .42 * u / 32)
                 show(fl, true)
             end

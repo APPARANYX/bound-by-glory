@@ -310,7 +310,14 @@ async function pack(write, world, all, scale = 0.5) {
         canvas.width = canvas.height = out.width = out.height = 1;
       }
   }
-  write('data/sheets.json', JSON.stringify(sheets.map(({ name, side, ...rest }) => rest)));
+  // Campaign poses follow the complete stock list so the preload table and
+  // every shared animation keep their existing indices, including KTX2.
+  const crew = require('./road/field/crew.cjs');
+  await crew.pack(write);
+  write(
+    'data/sheets.json',
+    JSON.stringify(sheets.concat(crew.sheets).map(({ name, side, ...rest }) => rest))
+  );
   // The likely ones, soonest needed first (sheets-ahead.cjs), by their number in sheets.json.
   const at = new Map(sheets.map((e, i) => [e.book + '/' + e.file, i + 1]));
   const ahead = JSON.parse(local('sheets-ahead.json')).map(k => at.get(k));
@@ -387,14 +394,20 @@ async function fxAtlas() {
 }
 
 function install(write, tmp, world, q, packed) {
-  write(
-    'data/battle.js',
-    bundle(
-      { ...world.labOptions, ...world.force, scenario: world.scenario, seed: world.seed },
-      packed,
-      world.terrainSheets
-    )
+  const source = bundle(
+    { ...world.labOptions, ...world.force, scenario: world.scenario, seed: world.seed },
+    packed,
+    world.terrainSheets
   );
+  write('data/battle.js', source);
+  write('data/road-battle.js', require('./road/field/build.cjs')(source));
+  for (const chapter of [1, 2]) {
+    const name = 'shore-' + chapter + '.webp';
+    write(
+      'bundle/web/sprites/terrain/' + name,
+      fs.readFileSync(path.join(__dirname, 'road/field/units', name))
+    );
+  }
   for (const f of [
     'state.lua',
     'field.lua',

@@ -95,6 +95,9 @@ jobs:
           node fieldworks/memory.cjs "$RUNNER_TEMP/braid"
           node fieldworks/defaults-test.cjs "$RUNNER_TEMP/braid"
           node fieldworks/memory-test.cjs
+          # Build from the final retained terrain, breakables and memory passes.
+          node road/field/build.cjs "$RUNNER_TEMP/braid"
+          node road/field/worker-test.cjs "$RUNNER_TEMP/braid/data/battle.js"
 
       - name: Encode ASTC KTX2
         if: (github.ref_name == 'preview/braid-defold-ktx2' && steps.id.outputs.slug == 'preview-braid-defold-ktx2') || (github.ref_name == 'experiment/braid-solid-world' && steps.id.outputs.slug == 'experiment-braid-solid-world')

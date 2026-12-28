@@ -54,3 +54,4 @@ function source(name) {
   return text;
 }
 module.exports = () => libs.map(source);
+module.exports.source = source;

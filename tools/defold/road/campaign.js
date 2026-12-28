@@ -10,7 +10,8 @@ window.braidRoad = function ({
   home,
   visible,
   soundEnabled,
-  profileSide
+  profileSide,
+  startField
 }) {
   const sheet = document.createElement('style');
   sheet.textContent = campaignStyle;
@@ -207,72 +208,81 @@ window.braidRoad = function ({
     step = 0;
   }
   const count = () => wins.filter(Boolean).length;
-  // This frame owns its simulation and inputs. Leave the live title paused.
+  // Live deployments go through field.lua. Only its result can award field progress.
   const fieldEnabled = new URLSearchParams(location.search).get('battlefields') !== '0';
-  let unmount = null,
-    fieldWins = [];
-  const validChapters = value =>
-    Array.isArray(value) ? [...new Set(value.filter(i => Number.isInteger(i) && i >= 0 && i < 6))] : [];
+  const fieldKey = 'bbg.road.field.v1';
+  const fieldWins = new Set();
+  let fieldMode = false,
+    fieldResult = null,
+    fieldStorage = true;
   try {
-    fieldWins = validChapters(JSON.parse(localStorage.getItem('bbg.road.field.v1')));
-  } catch {}
+    const record = JSON.parse(localStorage.getItem(fieldKey) || '[]');
+    if (Array.isArray(record))
+      for (const n of record) if (Number.isInteger(n) && missions[n]) fieldWins.add(n);
+  } catch {
+    fieldStorage = false;
+  }
+  function fieldGoal() {
+    const order = fieldOrders[idx];
+    return order.goal + (order.jobs.length ? ' ' + order.jobs.join(' · ') : '');
+  }
   function openField() {
     if (!fieldEnabled || view !== 'menu') return;
-    show('field', folio('<p id="road-status" role="status">Loading the battlefields…</p>'));
-    const frame = document.createElement('iframe');
-    const parameters = new URLSearchParams({
-      field: '1',
-      chapter: String(idx + 1),
-      mute: sound ? '0' : '1',
-      side: faction,
-      us: voices.us,
-      ge: voices.ge,
-      done: fieldWins.join(',')
-    });
-    frame.title = 'Open the Road • Company B';
-    frame.className = 'road-field';
-    frame.allow = 'autoplay';
-    frame.src = battlefieldPage + '?' + parameters;
-    function fail() {
-      if (!unmount) return;
-      unmount();
-      Q('#road-status').textContent = 'The battlefield could not load. Return to Campaign to retry.';
-    }
-    function receive(e) {
-      if (!unmount || e.source !== frame.contentWindow || e.origin !== location.origin) return;
-      const data = e.data;
-      if (data?.type === 'road-ready') {
-        frame.className = 'road-field loaded';
-        frame.focus();
-      }
-      if (data?.type === 'road-error') return fail();
-      if (data?.type !== 'road-exit') return;
-      if (Number.isInteger(data.chapter) && data.chapter > 0 && data.chapter <= 6) idx = data.chapter - 1;
-      if (['us', 'ge'].includes(data.voice?.active)) {
-        faction = data.voice.active;
-        for (const k of ['us', 'ge'])
-          if (['female', 'veteran'].includes(data.voice[k])) voices[k] = data.voice[k];
-        saveVoices();
-      }
-      if (typeof data.quiet === 'boolean') {
-        sound = !data.quiet;
-        storeWins();
-      }
-      fieldWins = validChapters(data.finished);
-      back();
-    }
-    unmount = () => {
-      window.removeEventListener('message', receive);
-      unmount = null;
-      frame.onerror = null;
-      frame.remove();
-    };
-    window.addEventListener('message', receive);
-    frame.onerror = fail;
-    root.appendChild(frame);
+    watching = false;
+    fieldMode = true;
+    fieldResult = null;
+    briefing();
   }
+  function deployField() {
+    if (!fieldEnabled || !fieldMode || watching || view === 'deployed') return;
+    silenceAll();
+    view = 'deployed';
+    startField(idx + 1, m.title, fieldOrders[idx].goal);
+  }
+  function returnField(result) {
+    if (view !== 'deployed' || !fieldMode || result.chapter !== idx + 1) return;
+    if (result.cancelled) return menu();
+    fieldResult = result;
+    if (result.winner !== 'us') return fieldReport();
+    fieldWins.add(idx);
+    try {
+      localStorage.setItem(fieldKey, JSON.stringify([...fieldWins]));
+    } catch {
+      fieldStorage = false;
+    }
+    movie(true);
+  }
+  function fieldReport() {
+    if (!fieldResult) return menu();
+    const win = fieldResult.winner === 'us';
+    const complete = win && fieldWins.size === missions.length;
+    const label = complete ? 'Campaign complete' : win ? 'Mission complete' : 'Mission failed';
+    const next = win && !complete ? call('fieldNext', 'Next mission ' + icon('next'), 'hot') : '';
+    const outcome = win ? m.after : 'Company B fell short of its objectives. Regroup and try again.';
+    const pic = win ? lastShots[idx][1] : shots[idx][1];
+    const jobs = fieldResult.jobs || [];
+    const tally = jobs.length
+      ? ' · ' + jobs.filter(j => j.done).length + ' / ' + jobs.length + ' tasks completed'
+      : '';
+    show(
+      'fieldReport',
+      folio(`<div class="document outcome">
+    <div class="fine ochre">${label} &nbsp; / &nbsp; ${number(idx)} · ${m.date} 1944</div>
+    <h2 class="pagehead">${m.title}</h2>
+    <div class="two"><div><img class="resultshot" src="${pic}" alt="">
+    <div class="fine ochre">${clock(fieldResult.time)}${tally}</div><p class="report">${outcome}</p>
+    <div class="row">${next}${call('fieldRetry', win ? 'Replay' : 'Retry mission', win ? '' : 'hot')}${win ? call('ending', 'Watch ending') : call('reviewField', 'Review plan')}</div>
+    </div><div class="leaf"><div class="fine">Company B · 121st Engineers</div>
+    <p class="read">${fieldGoal()}</p><p class="fine">${fieldWins.size} / 6 battlefields complete${fieldStorage ? '' : ' · This session only'}</p>
+    ${call('menu', 'Campaign', complete ? 'hot' : '')}</div></div></div>`),
+      next ? 'fieldNext' : complete ? 'menu' : 'fieldRetry'
+    );
+  }
+
   function menu(i = idx, scroll = false) {
     watching = false;
+    fieldMode = false;
+    fieldResult = null;
     ending = false;
     let y = root.scrollTop;
     chooseMission(i);
@@ -281,7 +291,7 @@ window.braidRoad = function ({
       .map((v, n) =>
         call(
           'choose',
-          `<img src="${shots[n][0]}" alt=""><span class="grow"><span class="fine">${number(n)} &nbsp; ${v.date}</span><b>${v.title}</b></span>${wins[n] ? '<small>' + wins[n] + ' T</small>' + icon(wins[n] <= v.par ? 'Star' : 'check') : icon('next')}`,
+          `<img src="${shots[n][0]}" alt=""><span class="grow"><span class="fine">${number(n)} &nbsp; ${v.date}</span><b>${v.title}</b></span>${fieldEnabled && fieldWins.has(n) ? '<small aria-label="Battlefield complete">✓ FIELD</small>' : ''}${wins[n] ? '<small>' + wins[n] + ' T</small>' + icon(wins[n] <= v.par ? 'Star' : 'check') : icon('next')}`,
           'chapter',
           n,
           `aria-pressed="${idx === n}"`
@@ -299,7 +309,7 @@ window.braidRoad = function ({
  </div>
  <div class="chapters"><div class="wide row"><span class="fine ochre">Normandy &nbsp; / &nbsp; 1944</span><span class="fine">Orders · ${count()} / 6 complete</span></div>
  ${select}
- <div class="archiveNote">${fieldEnabled ? 'Battlefields ' + fieldWins.length + ' / 6 · ' : ''}${complete ? 'All six missions complete. Choose a mission to replay.' : 'Play in order or select any mission.'} ${memory ? 'Progress lasts for this session.' : 'Best turns save on this device.'}</div></div></div>`;
+ <div class="archiveNote">${fieldEnabled ? 'Battlefields ' + fieldWins.size + ' / 6 · ' : ''}${complete ? 'All six missions complete. Choose a mission to replay.' : 'Play in order or select any mission.'} ${memory ? 'Progress lasts for this session.' : 'Best turns save on this device.'}</div></div></div>`;
     show('menu', folio(body, 'Main menu'), fieldEnabled ? 'field' : 'brief');
     updateSample();
     if (scroll && innerWidth > 800) root.scrollTop = y;
@@ -585,7 +595,7 @@ window.braidRoad = function ({
  <span class="fine" id="timeleft"></span></div>
  <div class="subtitle" aria-live="polite"></div></div></div>${narrator()}</div>`;
     const right = `<div>${nameplate()}<div class="phasebox">${m.steps.map((t, i) => call('cue', `<em>${number(i)}</em> ${t} ${icon('play')}`, 'phase', i)).join('')}</div>
- <div class="fine ochre">Mission objective</div><p class="objective">${m.goal}</p>${call('movie', (finished && !watching ? 'Begin mission ' : 'Skip briefing ') + icon('next'), 'hot stretch')}</div>`;
+ <div class="fine ochre">Mission objective</div><p class="objective">${fieldMode ? fieldGoal() : m.goal}</p>${call('movie', (finished && !watching ? 'Begin mission ' : 'Skip briefing ') + icon('next'), 'hot stretch')}${fieldMode ? call('fieldDeploy', 'Deploy now', 'flat stretch') : ''}</div>`;
     show('brief', folio(`<div class="deskgrid">${left + right}</div>`), 'movie');
     base();
     runClip(recording(), len, t => {
@@ -610,8 +620,9 @@ window.braidRoad = function ({
   }
 
   function leaveScene() {
-    if (ending) return watching ? menu() : debrief();
+    if (ending) return watching ? menu() : fieldMode ? fieldReport() : debrief();
     if (watching) return movie(true);
+    if (fieldMode) return deployField();
     startGame();
   }
   function movie(close = false) {
@@ -923,10 +934,6 @@ window.braidRoad = function ({
   }
   function back() {
     if (turnBusy) return;
-    if (view === 'field') {
-      unmount?.();
-      return menu();
-    }
     if (view === 'menu') {
       silenceAll();
       view = '';
@@ -936,7 +943,7 @@ window.braidRoad = function ({
     if (view === 'play') return howTo(true);
     if (view === 'pause' || view === 'help') return board();
     if (watching) return menu();
-    if (view === 'cinema') return ending ? debrief() : briefing();
+    if (view === 'cinema') return ending ? (fieldMode ? fieldReport() : debrief()) : briefing();
     menu();
   }
   function actRoad(act, i) {
@@ -944,6 +951,24 @@ window.braidRoad = function ({
     switch (act) {
       case 'field':
         return openField();
+      case 'fieldDeploy':
+        if (view === 'brief') return deployField();
+        return;
+      case 'fieldRetry':
+        if (view === 'fieldReport') return deployField();
+        return;
+      case 'reviewField':
+        if (view === 'fieldReport') return briefing();
+        return;
+      case 'fieldNext': {
+        if (view !== 'fieldReport' || fieldResult?.winner !== 'us') return;
+        const next = missions.findIndex((_, n) => n > idx && !fieldWins.has(n));
+        const remaining = next === -1 ? missions.findIndex((_, n) => !fieldWins.has(n)) : next;
+        if (remaining < 0) return menu();
+        chooseMission(remaining);
+        fieldResult = null;
+        return briefing();
+      }
       case 'sample':
         return preview();
       case 'us':
@@ -1026,14 +1051,15 @@ window.braidRoad = function ({
   return {
     act: actRoad,
     back,
-    close() {
-      unmount?.();
-      silenceAll();
-    },
+    close: silenceAll,
+    returnField,
     open() {
       if (!soundEnabled()) sound = false;
       openVoices();
-      const i = wins.findIndex(n => n === 0);
+      const i =
+        fieldEnabled && fieldWins.size
+          ? missions.findIndex((_, j) => !fieldWins.has(j))
+          : wins.findIndex(n => n === 0);
       menu(i < 0 ? 0 : i);
     },
     key(e) {

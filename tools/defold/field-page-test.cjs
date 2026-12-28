@@ -1061,69 +1061,135 @@ checkFaces().catch(err => {
   process.exitCode = 1;
 });
 
-// Exercise the lazy real-time campaign through the actual title API. This
-// checks the emitted code, assets, selection, and origin-bound return path.
+// The web title uses the same deployment queue and worker as the real Lua menu.
+// Exercise the full title and the real exported campaign factory. Only the result
+// reports at the end are fixtures so we needn't run six battles to test this UI.
 {
-  const paths = Object.keys(build).filter(p => /^bundle\/web\/road-field-[0-9a-f]{12}\.html$/.test(p));
-  assert.equal(paths.length, 1);
-  const page = build[paths[0]];
-  assert.doesNotMatch(page, /data:audio/);
-  assert.match(page, /media-src 'self'/);
-  assert.match(page, /m05-veteran\.mp3\?v=[0-9a-f]{12}/);
-  assert.match(page, /road-us-treat-/);
-  assert.match(page, /road-us-satchel-place-/);
-  const sheets = new Set(page.match(/road-[\w-]+-[a-f0-9]{12}\.webp/g));
-  assert.equal(sheets.size, 51);
-  for (const sheet of sheets) assert.equal(build['bundle/web/' + sheet].toString('ascii', 8, 12), 'WEBP');
-  new vm.Script(page.split('<script>')[1].split('</script>')[0]);
-  const { load, click, ui, root, host } = campaignClient('?menus=1');
-  let handler,
-    frame,
-    removed = false;
-  const origin = (host.location.origin = 'https://example.invalid');
-  host.window.addEventListener = (k, f) => {
-    if (k === 'message') handler = f;
+  assert(!Object.keys(build).some(k => k.endsWith('.html')), 'no second battlefield client');
+  assert.doesNotMatch(campaignScript, /createElement\(['"]iframe/);
+  const fieldKey = 'bbg.road.field.v1';
+  saved.delete(fieldKey);
+  const scores = () => JSON.parse(saved.get('bbg.121.b.v1') || '{}').best || Array(6).fill(0);
+  const orders = scores();
+  const { click, load, ui, root } = campaignClient('?menus=1');
+  const start = () => {
+    click('campaign');
+    return load();
   };
-  host.window.removeEventListener = (k, f) => {
-    if (k === 'message' && handler === f) handler = null;
-  };
-  root.appendChild = child => {
-    frame = child;
-    child.contentWindow = {};
-    child.remove = () => {
-      removed = true;
+  const track = start();
+  const exported = require('./export.cjs');
+  const source = require('./live.cjs').bundle({
+    ...exported.labOptions(),
+    ...exported.scenarios().get('meeting'),
+    seed: 7,
+    scenario: 'meeting'
+  });
+  const make = vm.runInNewContext(require('./road/field/build.cjs')(source));
+  const take = () => JSON.parse(ui.take());
+  for (let chapter = 1; chapter <= 6; chapter++) {
+    click('rd-choose', {}, chapter - 1);
+    if (chapter === 5) click('rd-veteran');
+    click('rd-field');
+    assert.match(root.innerHTML, /rd-fieldDeploy/);
+    if (chapter === 5) assert.match(track.src, /m05-veteran\.mp3/);
+    click('rd-movie');
+    assert.match(root.innerHTML, /rd-skip/);
+    assert.equal(ui.take(), '', 'film sends no live input');
+    click('rd-skip');
+    if (chapter === 1) ui.boot({ ...cfg });
+    const q = take();
+    assert.deepEqual(q, { action: 'road', road: chapter });
+    assert.equal(ui.take(), '');
+    const makeField = () => {
+      const tick = make(JSON.stringify({ road: chapter, scenario: 'mission' }));
+      const field = data => JSON.parse(tick(JSON.stringify({ field: data, packet: 2, views: 6 })));
+      const snapshot = field({ side: 0 });
+      assert.equal(snapshot.side, 0);
+      assert.equal(snapshot.objectives.length, chapter === 6 ? 6 : 3);
+      assert.equal(snapshot.jobs.length, [1, 2, 0, 2, 1, 3][chapter - 1]);
+      assert.equal(ui.receive(snapshot), 'show');
+      assert.equal(root.className, 'deployment');
+      assert.match(root.innerHTML, /Company B/);
+      assert.doesNotMatch(root.innerHTML, /id="fm-(force|battle|seed)"/);
+      click('orders');
+      if (snapshot.jobs.length) assert(root.innerHTML.includes(snapshot.jobs[0].label));
+      click('rosterBack');
+      return { field, snapshot };
     };
-    child.focus = () => {};
-  };
-  click('campaign');
-  load();
-  click('rd-choose', {}, 4);
-  click('rd-veteran');
-  click('rd-field');
-  assert.equal('bundle/web/' + frame.src.split('?')[0], paths[0]);
-  const params = new URLSearchParams(frame.src.split('?')[1]);
-  assert.equal(params.get('chapter'), '5');
-  assert.equal(params.get(params.get('side')), 'veteran');
-  const source = frame.contentWindow;
-  const data = { type: 'road-exit', chapter: 5, finished: [4, 4, 80] };
-  handler({ origin: 'https://other.invalid', source, data });
-  handler({ origin, source: {}, data });
-  assert.equal(removed, false);
-  handler({ origin, source, data: { type: 'road-ready' } });
-  assert.equal(frame.className, 'road-field loaded');
-  handler({ origin, source, data });
-  assert(removed && !handler);
-  assert.match(root.innerHTML, /Battlefields 1 \/ 6/);
-  assert.equal(ui.take(), '');
-  click('rd-field');
-  handler({ origin, source: frame.contentWindow, data: { type: 'road-error' } });
-  assert(!handler);
+    let { field, snapshot } = makeField();
+    if (chapter === 1) {
+      click('leave');
+      assert.equal(root.className, 'road');
+      assert.equal(saved.has(fieldKey), false);
+      click('rd-field');
+      click('rd-fieldDeploy');
+      assert.deepEqual(take(), q);
+      ({ field, snapshot } = makeField());
+    }
+    const play = () => {
+      click('take');
+      const cmd = take();
+      assert.equal(cmd.action, 'field');
+      assert.equal(cmd.side, 0);
+      assert.equal(ui.receive(field(cmd)), 'deploy');
+      ui.hide();
+      assert(root.hidden);
+      ui.open(cfg.settings);
+    };
+    play();
+    if (chapter === 2) {
+      ui.receive({ ...snapshot, time: 1, locked: true });
+      click('leave');
+      click('quit');
+      assert.equal(root.className, 'road');
+      assert.deepEqual(JSON.parse(saved.get(fieldKey)), [0]);
+      click('rd-field');
+      click('rd-fieldDeploy');
+      assert.deepEqual(take(), q);
+      ({ field, snapshot } = makeField());
+      play();
+    }
+    if (chapter === 5) {
+      ui.receive({ ...snapshot, ended: true, time: 540, winner: 'ge' });
+      assert.match(root.innerHTML, /Mission failed/);
+      assert.deepEqual(JSON.parse(saved.get(fieldKey)), [0, 1, 2, 3]);
+      click('rd-fieldRetry');
+      assert.deepEqual(take(), q);
+      ({ field, snapshot } = makeField());
+      play();
+    }
+    ui.receive({
+      ...snapshot,
+      ended: true,
+      time: 60,
+      winner: 'us',
+      jobs: snapshot.jobs.map(j => ({ ...j, done: true }))
+    });
+    assert.equal(JSON.parse(saved.get(fieldKey)).length, chapter);
+    assert.match(track.src, new RegExp('m0' + chapter + '-ending[.]mp3'));
+    click('rd-skip');
+    assert.match(root.innerHTML, chapter === 6 ? /Campaign complete/ : /Mission complete/);
+    if (chapter < 6) {
+      click('rd-fieldNext');
+      assert.match(track.src, new RegExp('m0' + (chapter + 1)));
+      click('rd-back');
+    } else click('rd-menu');
+    assert(root.innerHTML.includes('Battlefields ' + chapter + ' / 6'));
+    assert.equal(ui.take(), '');
+  }
+  assert.deepEqual(scores(), orders, 'turn scores isolated');
   click('rd-back');
-  click('rd-back');
+  click('quick');
+  const fresh = take();
+  assert.equal(fresh.action, 'new');
+  assert.equal(fresh.scenario, cfg.scenario);
+  assert(!('road' in fresh));
   const off = campaignClient('?menus=1&battlefields=0');
   off.click('campaign');
   off.load();
   assert.doesNotMatch(off.root.innerHTML, /rd-field"/);
   assert.match(off.root.innerHTML, /rd-brief"/);
-  console.log('Campaign field export, 51 images, M05 choice, frame return, recovery and rollback passed');
+  console.log(
+    'Six native field deployments, 9 work orders, M05 veteran track, retry, abandon, victories, stock reset and rollback passed'
+  );
 }

@@ -68,10 +68,13 @@ js = swap(
   'if (!overlaps(f) || (isGroundFeature(f) ? !GROUND : !OVER)) continue;',
   'if (fixedWorld && staticStamp(f)) continue;\n      if (!overlaps(f) || ((fixedWorld && f.type==="wall" ? false : isGroundFeature(f)) ? !GROUND : !OVER)) continue;'
 );
+// A campaign has authored roads and fields. Keep those on the standard
+// detail tiles at player zoom. Quick Play retains its world mesh default.
+// Both still honour an explicit worldMesh choice.
 let view = swap(
   read('view.script'),
   '    opts.fieldworks =',
-  '    opts.worldMesh = s.flag("worldMesh", true)\n    opts.fieldworks ='
+  '    opts.worldMesh = s.flag("worldMesh", opts.road == nil)\n    opts.fieldworks ='
 );
 view = swap(
   view,

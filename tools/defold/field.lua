@@ -1,10 +1,30 @@
--- Web menu. This state belongs to one live.script instance. The normal game and
--- native build do not poll JS. Only a covered, paused screen takes commands.
+-- Web menu. This state belongs to one live.script instance. Only a covered,
+-- paused screen takes menu commands. The engineer prompt belongs to campaign play.
 local s = require "state"
 local M = {}
 
 local function page(method, arg)
     return html5.run("window.braidMenu." .. method .. "(" .. (arg or "") .. ")")
+end
+
+-- One input route for all controls. A held action is renewed on each tick.
+-- Outside the worker's reach check, E and D-pad right still roll as usual.
+function M.roadInput(self, input)
+    local job = self.road
+    if not (job.ready or job.working) then return end
+    input.rollRight = nil
+    input.engineer = self.keys.E or self.keys.pad_dright or html5.run("window.braidMenu.roadHeld() ? 1 : 0") == "1"
+end
+
+-- Project the nearest worksite with the same view as the tile painter. The
+-- page uses normalized screen coordinates so its CSS pixel ratio is irrelevant.
+function M.roadMarker(job, anchor, ww, wh, fit, ox, oy, co, si)
+    if not job.x or job.ready or job.working or (job.fuse or 0) > 0 then return end
+    local dx, dy = job.x * s.ppm - s.cx, job.z * s.ppm - s.cy
+    local u, v = co * dx - si * dy, si * dx + co * dy
+    local x = ((anchor.x + s.zoom * u) * fit + ox) / ww
+    local y = 1 - ((anchor.y + s.zoom * v) * fit + oy) / wh
+    page("roadMark", ("%.5f,%.5f,%.5f"):format(x, y, math.atan2(u, v)))
 end
 
 local function preferences()
@@ -109,6 +129,16 @@ function M.update(self, submit, arrived, advance, reset, resetInput, unlock, tic
         clear(self, resetInput, unlock)
         m.phase = "draw"
         return true
+    elseif q.action == "road" then
+        -- The two workers resolve this same chapter in the exported campaign.
+        -- The page cannot replace the authored forces, geometry or victory rule.
+        local n = q.road
+        if type(n) == "number" and n >= 1 and n <= 6 and n == math.floor(n) then
+            self.fieldSide = 0
+            reset(self, {scenario = "mission", road = n})
+            s.paused = true
+            m.phase = "read"
+        end
     elseif q.action == "new" then
         for _, sc in ipairs(s.scenarios) do
             if sc.id == q.scenario then
@@ -124,8 +154,8 @@ function M.update(self, submit, arrived, advance, reset, resetInput, unlock, tic
             end
         end
     elseif q.action == "field" then
-        self.fieldSide = q.side
-        submit(self, {field = {side = q.side, id = q.id, group = q.group}})
+        self.fieldSide = s.options.road and 0 or q.side
+        submit(self, {field = {side = self.fieldSide, id = q.id, group = q.group}})
         m.phase = "reply"
     end
 end

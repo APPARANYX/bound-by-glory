@@ -187,6 +187,7 @@ function openCampaign() {
         clock,
         paint,
         home,
+        startField,
         profileSide: () => profile.side,
         visible: () => screen === 'road',
         soundEnabled: () => query.get('sound') !== '0' && settings?.sound !== false
@@ -416,6 +417,10 @@ function receive(data) {
   if (data.ok) return 'deploy';
   pending = false;
   battle = data;
+  if (roadChapter && data.ended) {
+    returnToRoad(false);
+    return 'show';
+  }
   side = data.side;
   closeMap = false;
   pane = 'map';
@@ -572,19 +577,20 @@ function deploy(focus) {
       : me
         ? 'Match paused'
         : 'Choose a new soldier';
-  const scenarioName = cfg.scenarios.find(c => c.id === scenario)?.label;
-  const setup = b.locked
-    ? '<strong>' + forces[side] + ' &nbsp; / &nbsp; ' + esc(scenarioName) + '</strong>'
-    : select('Faction', 'force', forces, side) +
-      select(
-        'Battle',
-        'battle',
-        cfg.scenarios.map(c => c.label),
-        cfg.scenarios.findIndex(c => c.id === scenario)
-      ) +
-      '<label>Seed<input type="number" inputmode="numeric" min="1" max="999999" id="fm-seed" value="' +
-      seed +
-      '"></label>';
+  const scenarioName = roadChapter ? roadTitle : cfg.scenarios.find(c => c.id === scenario)?.label;
+  const setup =
+    roadChapter || b.locked
+      ? '<strong>' + forces[side] + ' &nbsp; / &nbsp; ' + esc(scenarioName) + '</strong>'
+      : select('Faction', 'force', forces, side) +
+        select(
+          'Battle',
+          'battle',
+          cfg.scenarios.map(c => c.label),
+          cfg.scenarios.findIndex(c => c.id === scenario)
+        ) +
+        '<label>Seed<input type="number" inputmode="numeric" min="1" max="999999" id="fm-seed" value="' +
+        seed +
+        '"></label>';
   const choices = b.groups.map(
     (v, i) =>
       (side === profile.side && i === profile.slot ? number(i) + ' ' + profile.squad : 'Squad ' + number(i)) +
@@ -605,10 +611,12 @@ function deploy(focus) {
     'deployment',
     '<section class="desk" data-pane="' +
       pane +
-      '"><header><div class="heading"><div class="kicker">Quick Play</div><h1>' +
+      '"><header><div class="heading"><div class="kicker">' +
+      (roadChapter ? 'Company B · ' + esc(roadTitle) : 'Quick Play') +
+      '</div><h1>' +
       title +
       '</h1>' +
-      (b.locked ? '' : '<span class="battle-name">' + esc(scenarioName) + '</span>') +
+      (roadChapter || b.locked ? '' : '<span class="battle-name">' + esc(scenarioName) + '</span>') +
       '</div><div class="setup">' +
       setup +
       '</div></header>' +
@@ -639,12 +647,16 @@ function deploy(focus) {
       (g?.men.map(roleRow).join('') || '<p>No squad available.</p>') +
       '</div></section></div>' +
       '<div class="notice" role="status">' +
-      esc(notice) +
+      esc(notice || (roadChapter ? roadGoal : '')) +
       '</div>' +
       '<footer>' +
-      (over ? '' : btn('leave', icon('back') + 'Main menu')) +
+      (over ? '' : btn('leave', icon('back') + (roadChapter ? 'Campaign' : 'Main menu'))) +
       btn('settings', icon('gear') + 'Settings') +
-      (!b.locked ? btn('conditions', 'Battle setup') : '') +
+      (roadChapter
+        ? btn('orders', icon('map') + 'Orders')
+        : !b.locked
+          ? btn('conditions', 'Battle setup')
+          : '') +
       (me && m?.state !== 'you' && !over ? btn('resume', 'Resume') : '') +
       command +
       '</footer></section>',
@@ -663,6 +675,7 @@ function back() {
   if (screen === 'studio') return finishPortrait(false);
   if ((screen === 'settings' && from === 'deployment') || screen === 'confirm' || screen === 'conditions')
     return deploy();
+  if (screen === 'orders') return deploy();
   if (screen === 'deployment') {
     if (current() && !battle.ended) return request({ action: 'resume' });
     return act('leave');
@@ -710,6 +723,7 @@ function act(action, i) {
       home('Saved for this session only');
     }
   }
+  if (roadChapter && (action === 'conditions' || action === 'prepare' || action === 'quick')) return;
   if (action === 'quick') {
     if (!cfg) {
       home('Still loading. Quick Play will open when ready.');
@@ -719,6 +733,8 @@ function act(action, i) {
     side = profile.side;
     start();
   }
+  if (roadChapter && action === 'orders') return showFieldOrders();
+  if (roadChapter && action === 'rosterBack') return deploy();
   if (action === 'conditions') conditions();
   if (action === 'prepare') {
     cfg.armor = +get('armor').value;
@@ -793,6 +809,7 @@ function act(action, i) {
     else if (target) request({ action: 'field', side, id: target, group: battle.groups[slot].id });
   }
   if (action === 'leave') {
+    if (roadChapter && !battle.time) return returnToRoad(true);
     if (!battle.locked || battle.ended) {
       made = false;
       home();
@@ -800,12 +817,15 @@ function act(action, i) {
       panel(
         'confirm',
         'Leave battle?',
-        '<p>Returning to the main menu will end this local match.</p>',
+        roadChapter
+          ? '<p>Return to the campaign and abandon this attempt?</p>'
+          : '<p>Returning to the main menu will end this local match.</p>',
         'quit',
         'Leave battle'
       );
   }
   if (action === 'quit') {
+    if (roadChapter) return returnToRoad(true);
     made = false;
     home();
   }
@@ -843,6 +863,7 @@ root.addEventListener('change', e => {
   if (pending) return;
   if (screen === 'studio') return changePortrait(el, true);
   if (screen === 'profile') return updateRecord();
+  if (roadChapter && ['fm-force', 'fm-battle', 'fm-seed'].includes(el.id)) return;
   switch (el.id) {
     case 'fm-squad':
       selectSquad(+el.value, '#fm-squad');
@@ -916,12 +937,15 @@ window.addEventListener(
   true
 );
 window.braidMenu = {
+  roadFrame,
+  roadMark,
+  roadHeld,
   boot(info) {
     cfg = info;
     scenario = cfg.scenario;
     seed = cfg.seed;
     settings = cfg.settings;
-    made = true; // The export already has this scenario paused at its initial position.
+    made = !roadChapter; // The export already has this scenario paused at its initial position.
     try {
       const p = JSON.parse(localStorage.getItem(key + '.settings'));
       if (p) {
@@ -944,6 +968,8 @@ window.braidMenu = {
   take: () => (queue.length ? JSON.stringify(queue.shift()) : ''),
   open(s) {
     if (screen === 'road') road.close();
+    hideRoadHud();
+    roadJob = null;
     settings = s;
     pending = true;
     paint('waiting', '<div class="kicker">Updating field reports…</div>');
@@ -955,6 +981,7 @@ window.braidMenu = {
     root.hidden = true;
     root.innerHTML = '';
     screen = 'play';
+    if (roadChapter && roadJob) roadFrame(roadJob);
     document.getElementById('canvas').focus();
   },
   pad(k) {

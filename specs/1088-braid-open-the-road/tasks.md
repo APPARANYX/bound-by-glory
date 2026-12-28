@@ -9,3 +9,5 @@
 
 - [x] T007 [US4] Test FR-007, FR-008 and FR-009 across all 18 approaches, nine actions, cancellation, timeout and flag requirements with the exported world. Check the frame entry, origin, cleanup and rollback in the title suite. Evidence in #1253 at `673ada14`.
 - [ ] T008 [US4] [EV] On the published head verify field interaction, mounted crews, film and caption changes, progress isolation and return to Quick Play on desktop and phone.
+- [ ] T009 [US4] Verify FR-010 on the native menu, worker, zoom selection, worksite refresh and subsequent stock reset. Check both the plain and installed exports.
+- [ ] T010 [US4] [EV] Record the web build and Mission 5 close zoom on desktop and phone, with the same section of road and trench before and after tile loading. Confirm Quick Play retains its defaults.

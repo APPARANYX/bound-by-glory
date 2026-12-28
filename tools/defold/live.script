@@ -286,7 +286,11 @@ local function reset(self, options)
     vehicle_sound.reset() -- a worker can take several frames to start the new battle
     options = options or s.options or {}
     s.options = options
-    local js = assert(sys.load_resource("/data/battle.js"))
+    -- One factory per reset, shared by the battle, the tile painter and their
+    -- page fallbacks. Quick Play always reloads its original factory.
+    self.road = nil
+    local factory = html5 and options.road and "/data/road-battle.js" or "/data/battle.js"
+    local js = assert(sys.load_resource(factory))
     -- climate.js's detail: the Lab's phone detail on a phone, as its 'auto' gives it there.
     local opts = {}
     for k, v in pairs(options) do opts[k] = v end
@@ -302,6 +306,7 @@ local function reset(self, options)
     -- Troop trucks (?trucks=0 to 4 a side, or the battle menu's TRUCKS; 2 a side unless asked otherwise): they fetch
     -- squads with far to go, put them down 50 m short of their ground, stop when shot at; braid/trucks.js.
     opts.trucks = s.trucks > 0 and s.trucks or nil
+    if options.road then opts.armor, opts.trucks = nil, nil end
     opts.aiSpread = s.flag("aiSpread", true)
     -- ?truckTargets=0: men fire at a truck only through its riders (no mark when they have nobody to aim at).
     if not s.flag("truckTargets", true) then opts.truckTargets = false end
@@ -821,6 +826,7 @@ local function player_frame(self)
         id = e.next and self.play_id or nil
     }
     f.aiming = k.steady or (p.pad_lt or 0) > .35 or f.aimIn
+    if self.road then field.roadInput(self, f) end
     return f
 end
 
@@ -898,6 +904,12 @@ local function advance(self)
     local t_tick = perf.now()
     if s.fieldMode and (f.ended or f.lost == 1 or f.player == 0) then
         field.open(self, clear_input, mouse_lock)
+    end
+    -- An early tick must use the worker's latest reach decision, even though
+    -- s.frame still holds the previous view for interpolation below.
+    if s.options.road then
+        self.road = f.road
+        if self.road then html5.run("window.braidMenu.roadFrame(" .. json.encode(self.road) .. ");void 0") end
     end
     if TICK_EARLY and not f.ended then
         -- tickEarly: the worker starts the next tick now, while this one's meshes, sound and tiles are made.
@@ -1235,6 +1247,9 @@ local function draw(self, alpha)
     -- The ground's tiles for what the screen shows (its corners in world metres), at its px a metre.
     local ww, wh, fz, ox, oy = window_fit()
     local co, si = math.cos(s.camrot), math.sin(s.camrot)
+    if self.road and s.fps and not self.field and not s.paused then
+        field.roadMarker(self.road, anchor, ww, wh, fz, ox, oy, co, si)
+    end
     local function world_at(px, py)
         local lx, ly = (px - ox) / fz - anchor.x, (py - oy) / fz - anchor.y
         return {(s.cx + (co * lx + si * ly) / s.zoom) / s.ppm, (s.cy + (-si * lx + co * ly) / s.zoom) / s.ppm}

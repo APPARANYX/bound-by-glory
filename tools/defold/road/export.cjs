@@ -79,7 +79,12 @@ module.exports = function exportRoad(write) {
       return { sentences, female: timeline(brief), veteran: timeline(brief.veteran) };
     })
   };
-  data.battlefieldPage = require('./field/export.cjs')(write, data);
+  const host = {};
+  require('node:vm').compileFunction(read('field/studio/engineers.js'), ['globalThis'])(host);
+  data.fieldOrders = require('./field/surveys/orders.json').map((c, i) => ({
+    goal: c.goal,
+    jobs: host.BraidEngineers.sites(i + 1).map(j => j.flag + ' · ' + j.label)
+  }));
   const body = [
     "(function(){'use strict';",
     read('history.js'),

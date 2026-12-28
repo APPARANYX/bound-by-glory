@@ -1,0 +1,188 @@
+// Run the shipped Lua menu, view and tile cache together. Stub only Defold's
+// host APIs, unrelated renderers and the two JavaScript workers at their ports.
+const fs = require('node:fs');
+const path = require('node:path');
+const { lua, lauxlib, lualib, to_luastring, to_jsstring } = require('fengari');
+
+const source = name => fs.readFileSync(path.resolve(__dirname, '../..', name), 'utf8');
+const host = `
+local function noop() end
+local function id(v) return v end
+local function empty() return {} end
+math.atan2 = math.atan
+math.pow = function(a,b) return a ^ b end
+unpack, hash = table.unpack, id
+socket = {gettime=function() return 2 end}
+window = {get_size=function() return 390,844 end}
+msg = {url=id, post=noop}
+go = {set=noop, set_position=noop, set_scale=noop, set_rotation=noop, set_parent=noop, delete=noop}
+vmath = {vector3=function(x,y,z) return setmetatable({x=x,y=y,z=z},{__sub=id,__mul=id}) end,
+    quat=empty, quat_rotation_z=id, rotate=function(_,v) return v end}
+graphics, factory, sprite = {}, {create=empty}, {play_flipbook=noop}
+resource = {create_texture=id, create_atlas=id, release=noop}
+image = {load_buffer=function() return {width=512,height=512,buffer={}} end}
+
+package.loaded.state = {
+    scenarios={{id="meeting",force={squads=5}}}, exported={scenario="meeting",seed=7}, options={},
+    fieldMode=true, paused=true, mobile=true, armor=2, trucks=3, touch={mx=0,mz=0},
+    screen=function() return {w=1024,h=844*1024/390,full=true} end, css_px=function() return 1 end,
+    flag=function(_,v) return v end, option=function() return "" end
+}
+for _, name in ipairs({"actors","tanks","tank_range","vehicle_sound","tank_battle","nests","trucks","fx",
+    "water","crops","listen","perf","clock","fogmesh","fogpu"}) do
+    package.loaded[name] = {KEYS={}, TICK=.1, reset=noop, prime=noop, now=noop, add=noop, stop=noop, take=noop,
+        build=noop, tick=noop, frame=noop, output=noop, draw=noop, sky=noop, over=noop, shown_ids=empty, input=empty}
+end
+package.loaded.field = (function()
+${source('field.lua')}
+end)()
+package.loaded.ground = (function()
+${source('ground.lua')}
+end)()
+
+-- Pass a token for each JSON payload. Decoding must give a separate table as
+-- live.script derives its paint options from the worker options.
+local wire = {}
+json = {encode=function(v) wire[#wire+1]=v return "t"..#wire end, decode=function(token)
+    local val=assert(wire[tonumber(token:sub(2))])
+    if type(val) ~= "table" then return val end
+    local out={} for k,v in pairs(val) do out[k]=v end return out
+end}
+local script, command, request, opts, painter, report, hud, button, mark, levels, corners
+sys = {load_resource=function(name)
+    if name=="/data/page-paint.js" then return "paintWorker" end
+    script=name
+    return "battleFactory"
+end}
+html5 = {run=function(code)
+    if code=="window.braidMenu.take()" then local q=command command=nil return q and json.encode(q) or "" end
+    if code=="window.braidMenu.roadHeld() ? 1 : 0" then return button and "1" or "0" end
+    local x,y,b = code:match("roadMark%(([^,]+),([^,]+),([^%)]+)%)")
+    if x then mark={tonumber(x),tonumber(y),tonumber(b)} return end
+    if code:find("roadFrame",1,true) then hud=json.decode(code:match("roadFrame%((t%d+)%)")) return end
+    if code=="window.__braid_factory = battleFactory;void 0" then return end
+    local battle = code:match("}%)%((t%d+)%)%s*;void 0$")
+    if battle then opts=json.decode(json.decode(battle)) return end
+    local packet = code:match("window.__braidW.postMessage%({r:(t%d+)}%)")
+    if packet then request=json.decode(json.decode(packet)) return end
+    local paint=code:match("^%(paintWorker%)%((t%d+)%)$")
+    if paint then painter=json.decode(json.decode(paint)) return "worker" end
+    local tile=code:match("window.__paint.paint%((t%d+)%)")
+    if tile then
+        local q=json.decode(json.decode(tile))
+        if q.L and q.layer=="ground" then levels[q.L]=true end
+        return json.encode({url="data:,AAAA",rev=0})
+    end
+    if code:find("braidMenu.receive",1,true) then
+        report=code:match("receive%((.*)%)")
+        return report=="spawn" and "deploy" or "show"
+    end
+    if code:find("braidMenu.open",1,true) or code:find("braidMenu.hide",1,true) then return end
+    error(code)
+end}
+`;
+
+const checks = `
+WEB_WORKER = true
+send_fx = noop
+local updateTiles = ground.update
+ground.update = function(quad,dev) corners=quad updateTiles(quad,dev) end
+ground.init("root","tile","top",true)
+local g={field={phase="idle"},pad={},keys={},pointers={},fingers={},look={},steps=0}
+local function menu(q)
+    command=q
+    field.update(g,submit,arrived,advance,reset,clear_input,mouse_lock,tick)
+end
+local function frame(job)
+    local cam={250,250,.7,.7}
+    return {player=1,time=1,road=job,views={{c=cam},{c=cam}},pv={ahead=40}}
+end
+local function battle(job)
+    g.ready=json.encode(frame(job))
+    advance(g)
+    assert(g.road==job and hud.label==job.label)
+end
+for _, n in ipairs({0,7,1.5,"1",false}) do
+    menu({action="road",road=n})
+    assert(not script and g.field.phase=="idle")
+end
+for n=1,6 do
+    menu({action="road",road=n,side=1,armor=1})
+    assert(script=="/data/road-battle.js" and opts.road==n and painter.road==n)
+    assert(painter.__paint and not opts.__paint and not opts.armor and not opts.trucks)
+    assert(s.paused and request.peek and not g.road)
+    started(g,{setup={scenario="mission",seed=7,size=500,sides={0,1}},time=0,player=0,men={{250}}})
+    menu()
+    assert(request.field.side==0)
+    g.ready="roster" menu()
+    menu({action="field",side=1,id="us-s0-m1"})
+    assert(request.field.side==0 and request.field.id=="us-s0-m1")
+    g.ready="spawn" menu()
+    assert(g.field.phase=="first" and not request.pl.engineer)
+    local job={label="Clear wire",x=253,z=255}
+    g.ready=json.encode(frame(job)) menu()
+    assert(g.field.phase=="draw" and s.paused)
+    levels, mark={}, nil
+    draw(g,.5)
+    assert(not mark)
+    menu()
+    assert(not g.field and not s.paused)
+
+    -- The camera rotates with the player. Invert the tile quad at the HUD's
+    -- point to check that it still marks the worksite in world metres.
+    for _,ahead in ipairs({40,20}) do
+        s.frame.pv.ahead=ahead
+        mark=nil
+        local before=ground.painted
+        for i=1,16 do draw(g,.5) end
+        assert(ground.painted>before and levels[ahead==40 and 16 or 32])
+        assert(mark and mark[3])
+        for j,pos in ipairs({job.x,job.z}) do
+            local bl,br,tl=corners[1][j],corners[2][j],corners[4][j]
+            assert(math.abs(bl+mark[1]*(br-bl)+(1-mark[2])*(tl-bl)-pos)<.002)
+        end
+    end
+
+    s.menu_shut=nil
+    on_input(g,hash("E"),{pressed=true})
+    assert(player_frame(g).rollRight and not player_frame(g).engineer)
+    TICK_EARLY=true
+    battle({label="Cut",ready=true})
+    assert(request.pl.engineer and not request.pl.rollRight)
+    on_input(g,hash("E"),{released=true})
+    battle({label="Cut",working=true})
+    assert(not request.pl.engineer)
+    on_input(g,hash("pad_dright"),{pressed=true})
+    battle({label="Cut",ready=true})
+    assert(request.pl.engineer)
+    on_input(g,hash("pad_dright"),{released=true})
+    button=true
+    battle({label="Cut",ready=true})
+    assert(request.pl.engineer)
+    battle({label="Clear",fuse=2})
+    assert(not request.pl.engineer)
+    button,TICK_EARLY=false,false
+    battle({done=1,total=1})
+    assert(not g.field)
+    g.ready=json.encode({player=1,ended=true,time=12}) advance(g)
+    assert(g.field and s.paused)
+    menu()
+    g.ready='{"ended":true,"winner":0,"time":12}'
+    menu()
+    assert(report=='{"ended":true,"winner":0,"time":12}')
+end
+menu({action="new",scenario="meeting",seed=7,side=1})
+assert(script=="/data/battle.js" and not opts.road and not painter.road and not g.road)
+assert(opts.armor==2 and opts.trucks==3 and opts.squads==5 and g.fieldSide==1)
+g.keys.E,g.edges.rollRight=true,true
+assert(player_frame(g).rollRight and not player_frame(g).engineer)
+`;
+
+const state = lauxlib.luaL_newstate();
+lualib.luaL_openlibs(state);
+if (lauxlib.luaL_dostring(state, to_luastring(host + source('live.script') + checks))) {
+  throw new Error(to_jsstring(lua.lua_tostring(state, -1)));
+}
+console.log(
+  'Six chapters, ground detail at two zooms, objective markers, controls, results and Quick Play passed.'
+);
