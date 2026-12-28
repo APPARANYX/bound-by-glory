@@ -103,7 +103,7 @@
         playing.set(id, s);
         s.onended = () => {
           for (const n of chain) if (n !== out) n.disconnect();
-          if (playing.delete(id)) ended.push(id);
+          if (playing.get(id) === s && playing.delete(id)) ended.push(id);
         };
         s.start(ac.currentTime + delay, skip);
       }
@@ -148,6 +148,13 @@
       loaded = [];
       ended = [];
       return e;
+    },
+    // The bundle has already released these ids. Do not acknowledge them a second time.
+    cancel(ids) {
+      for (const id of ids) {
+        const s = playing.get(id);
+        if (playing.delete(id)) s.stop();
+      }
     },
     // A new battle: silence.
     stop() {

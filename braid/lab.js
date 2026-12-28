@@ -1972,9 +1972,9 @@
           const image = new Image();
           image.onload = () => resolve(image);
           image.onerror = reject;
-          image.src = base + name;
+          image.src = base + name + '?v=3';
         });
-      fetch(base + 'air.json')
+      fetch(base + 'air.json?v=3')
         .then(r => {
           if (!r.ok) throw new Error('Air art manifest ' + r.status);
           return r.json();
@@ -5806,7 +5806,7 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=9');
+      w = new Worker('sim-worker.js?v=10');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();
@@ -5909,6 +5909,11 @@
     fill(b.effects, m.effects);
     fill(b.grenades, m.grenades);
     fill(b.smokes, m.smokes);
+    if (m.airSounds) {
+      for (const e of m.airSounds)
+        if (!b.sounds.length || e.seq > b.sounds[b.sounds.length - 1].seq) b.sounds.push(e);
+      if (b.sounds.length > 800) b.sounds.splice(0, b.sounds.length - 800);
+    }
     Object.assign(b.stats, m.stats);
     for (k = 0; k < m.objectives.length && k < b.objectives.length; k++)
       Object.assign(b.objectives[k], m.objectives[k]);
@@ -6094,7 +6099,7 @@
       var on = soundBtn.getAttribute('aria-pressed') !== 'true';
       soundBtn.textContent = on ? 'Sound on' : 'Sound off';
       soundBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
-      sound.setEnabled(on).then(function (ok) {
+      sound.setEnabled(on, battle()).then(function (ok) {
         if (on && !ok) {
           soundBtn.textContent = 'Sound off';
           soundBtn.setAttribute('aria-pressed', 'false');

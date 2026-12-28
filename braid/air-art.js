@@ -43,12 +43,26 @@
   function sampleBattle(manifest, state, seesGround) {
     const out = { shadow: [], flight: [], blast: [] };
     if (!state) return out;
+    // The simulation supplies a fixed impact point and a normalized time left.
+    // The carrier releases upstream. Both renderers use one visual arc, with
+    // the same endpoint and timing. Draw the payload below its carrier.
+    const bomb = manifest.fallingBomb;
+    for (const b of state.falling) {
+      const u = unit(1 - b.h);
+      const direction = b.heading > 0 ? 1 : -1;
+      const frames = bomb.rects[direction > 0 ? 0 : 1];
+      const rect = frames[Math.round(u * (frames.length - 1))];
+      const x = b.x - direction * bomb.lead * (1 - u) * (1 - 0.68 * u);
+      const z = b.z + 12 * (1 - u * u);
+      out.flight.push([x, z, 0, bomb.span, bomb.span, 1, ...rect]);
+    }
     for (const p of state.planes) {
       const kind = p.kind || 'bomb';
       const a = manifest.aircraft[aircraftKeys[kind][p.side]];
       const span = kind === 'strafe' ? 18 : 34;
-      out.shadow.push([p.x, p.z, p.heading, span, span, p.alpha * 0.29, ...a.rect]);
-      out.flight.push([p.x, p.z + 12 * p.altitude, p.heading, span, span, p.alpha, ...a.rect]);
+      const x = kind === 'bomb' ? p.x - (p.heading > 0 ? 1 : -1) * bomb.lead : p.x;
+      out.shadow.push([x, p.z, p.heading, span, span, p.alpha * 0.29, ...a.rect]);
+      out.flight.push([x, p.z + 12 * p.altitude, p.heading, span, span, p.alpha, ...a.rect]);
     }
     if (state.jumpers && state.jumpers.length) {
       const { bodyModelSpan, canopyModelSpan } = manifest.coordinateSystem;
@@ -81,8 +95,6 @@
         }
       }
     }
-    for (const b of state.falling)
-      out.flight.push([b.x, b.z + 12 * b.h, b.heading, 0.9, 2.8, 1, 264, 792, 1, 1]);
     for (const b of state.blasts) {
       const f = sampleBomb(manifest, b.progress);
       if (f) out.blast.push([b.x, b.z, 0, 60, 60, f.alpha, ...f.rect]);

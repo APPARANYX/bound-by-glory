@@ -14,6 +14,10 @@ const planes = [0, 1].map(side => ({
   alpha: 1
 }));
 const packet = sampleBattle(manifest, { ...empty, planes });
+for (const [i, plane] of planes.entries()) {
+  assert.equal(packet.flight[i][0], plane.x);
+  assert.equal(packet.shadow[i][0], plane.x);
+}
 assert.deepEqual(
   packet.flight.map(p => p.slice(6)),
   ['us-c47', 'ge-ju52'].map(key => manifest.aircraft[key].rect)

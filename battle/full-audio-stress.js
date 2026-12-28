@@ -8,16 +8,6 @@
   'use strict';
   // Snapshot of the declared unrecorded inventory; regression checks keep it current.
   var UNRECORDED = [
-    'aircraft/bomb-drop-01.mp3',
-    'aircraft/bomb-explosion-01.mp3',
-    'aircraft/bomb-explosion-02.mp3',
-    'aircraft/bomber-pass-01.mp3',
-    'aircraft/bomber-pass-02.mp3',
-    'aircraft/dive-01.mp3',
-    'aircraft/fighter-pass-01.mp3',
-    'aircraft/fighter-pass-02.mp3',
-    'aircraft/strafing-01.mp3',
-    'aircraft/strafing-02.mp3',
     'ambience/distant-battle-01.mp3',
     'ambience/distant-battle-02.mp3',
     'ambience/wind-01.mp3',

@@ -783,7 +783,7 @@ function startBattle(options) {
     const on = !!s.on && soundHost.hasManifest();
     if (on !== audioOn) {
       audioOn = on;
-      audio.setEnabled(on);
+      audio.setEnabled(on, b);
     }
     if (s.foley != null) audio.setFoley(s.foley, s.foleyFalloff); // listen.lua: ?foley=0 off, ?foleyFalloff=linear
     if (on) audio.update(b, { x: m ? m.x : s.x, z: m ? m.z : s.z, alt: s.alt }, 1);

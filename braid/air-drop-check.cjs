@@ -118,6 +118,7 @@ for (const when of [0, 11.9]) {
   };
   runTo(blocked, 14);
   assert.equal(terminal(blocked).status, 'aborted');
+  assert.ok(!blocked.sounds.some(e => e.air === 'touchdown'));
   assert.equal(blocked.rt.n, n);
   assert.deepEqual(pools(blocked), [8, 8]);
   assert.deepEqual(air(blocked).budget, [0, 1]);

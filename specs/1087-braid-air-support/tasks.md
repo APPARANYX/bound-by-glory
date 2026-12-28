@@ -1,12 +1,12 @@
 # Tasks: BRAID Air Support
-Ivan approved implementation on 2026-12-27. A1 was implemented and the isolated art reel passed Kit; downstream runtime gates remain pending. Owner Astra unless indicated. Ivan authorized parallel drafts on 2026-12-27. T004 remains necessary for A3 and A4 acceptance. T006 and T008 remain necessary for live A5 integration.
+Ivan approved implementation and parallel drafts on 2026-12-27. Astra owns the work unless indicated otherwise. Live A5 requires T006 and T008.
 
 ## A1
 - [X] T001 [US1] [US2] Produce six aircraft sprites and detailed blast sequence plus three-layer actual-model parachute animations/manifest. Owner: Astra. FR-001 FR-003 FR-005. Implemented: #1242 (3d41e9f7e2ffc667d5a740ede7633e1e78e47c06).
 - [X] T002 [EV] [US1] [US2] Validate pivots, frame bounds, alpha channels, stage order and Defold payload/art preview. Owner: Astra/Kit. Depends: T001. Art-only TEST-PASSED on #1242: https://github.com/APPARANYX/bound-by-glory/pull/1242#issuecomment-8127648572 (no in-battle native/device claim).
 ## A2
 - [X] T003 [US1] Implement opt-in world request lifecycle/budget, world damage owner and snapshots; no general seam yet. Implemented in commit 702b88735e6ba22093bf4944d6be434ed5b92194; locally exercised by braid/air-support-check.cjs. FR-002 FR-004 FR-012 FR-013. Depends: T002.
-- [ ] T004 [EV] [US1] Deterministic both-side, invalid/reset, exactly-once, off equivalence checks; Kit Defold/Lab preview. Depends: T003.
+- [X] T004 [EV] [US1] Deterministic both-side, invalid/reset, exactly-once, off equivalence checks; Kit Defold/Lab preview. Depends: T003. On 2026-12-27 Ivan accepted #1246 at 7315d4ecf5c05e50fc32d435e15a3272e7757625 for progression with [Kit’s MIXED result](https://github.com/APPARANYX/bound-by-glory/pull/1246#issuecomment-8133439404). Live mute, mid-pass reset, separate release and impact counts and help overlay interaction remain unverified.
 ## A3
 - [X] T005 [US2] Single reinforcement reservation/landing path; sprite animation/layers, ground activation and normal squad autonomy. FR-005 FR-006 FR-007. Implemented on work/astra-braid-air-drop in d5d8b444ae9875942a90cc92dde7adb3681078d3. Depends: T004 for acceptance.
 - [ ] T006 [EV] [US2] Check blocked/aborted drops, budget/receipt/epoch and no air-ground capture/fire; Kit physical check. Depends: T005.

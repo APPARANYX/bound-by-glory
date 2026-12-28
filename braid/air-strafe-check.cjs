@@ -57,6 +57,13 @@ advance(mixed, 13);
 assert.equal(mixed.stats.airSupport.impacts, 3);
 assert.equal(mixed.stats.airSupport.strafeRounds, 15);
 assert.equal(mixed.stats.explosions, 3);
+// The shared mission clock must preserve the bomber's cues without giving them to the fighter.
+const bombCues = mixed.sounds.filter(e => ['bomberPass', 'bombDrop', 'bombExplosion'].includes(e.air));
+assert.ok(bombCues.every(e => e.side === 1));
+assert.deepEqual(
+  bombCues.map(e => e.air),
+  ['bomberPass', 'bombDrop', 'bombDrop', 'bombDrop', 'bombExplosion', 'bombExplosion', 'bombExplosion']
+);
 assert.deepEqual(mixed.stats.airSupport.budget, [0, 0]);
 assert.deepEqual(Object.keys(result(mixed, 'us')).sort(), ['epoch', 'id', 'status', 'time']);
 assert.equal(result(mixed, 'us').status, 'completed');
