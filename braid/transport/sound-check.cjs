@@ -33,7 +33,7 @@ for (const air of [false, true]) {
   } else {
     assert(has('link', 5.3) && has('plate', 6.2) && has('spray', 6.2));
     assert(events.filter(([t, k]) => k === 'spray' && t > 6.2).length > 2);
-    assert.equal(events.filter(([, k]) => k === 'ping').length, s.blocked);
+    assert.equal(events.filter(([, k]) => k === 'impact').length, s.blocked);
   }
   console.log(air ? 'air' : 'sea', events.length, 'cues, peak', peak);
 }
@@ -47,7 +47,7 @@ assert(!log.includes('plate'));
 s.flashes = [{ block: true, x: 1, a: 20 }];
 mix.render(s, 64);
 mix.render(s, 64);
-assert.equal(log.filter(k => k === 'ping').length, 1);
+assert.equal(log.filter(k => k === 'impact').length, 1);
 const muted = transportMixer(),
   loud = transportMixer();
 function battle(stance, mixer) {
@@ -98,3 +98,16 @@ assert.equal(queued, 1);
 output.set(false);
 assert.equal(queued, 0);
 console.log('No stale cues or duplicate impacts. Stance, RNG isolation, replay and mute passed.');
+// Same contact point, different approach. Only the shallow path can produce a departing ricochet.
+const strikeLog = [];
+const steelMix = transportMixer(k => strikeLog.push(k));
+const deckState = combat(false);
+deckState.t = 2;
+for (const a of [0, 95, 95]) {
+  deckState.flashes = [{ block: true, x: 0, y: 5.12, a, b: 40 }];
+  steelMix.render(deckState, 1200);
+  if (!a) assert(!strikeLog.includes('skid'));
+}
+assert.equal(strikeLog.filter(k => k === 'impact').length, 3);
+assert.equal(strikeLog.filter(k => k === 'skid').length, 1);
+console.log('Direct hits, shallow deflections and ricochet cooldown passed.');

@@ -12,6 +12,7 @@ function transportMixer(report = () => {}) {
     voices = [],
     nextBoom = 0.65,
     nextGust = 0.2,
+    nextSkid = 0,
     step = 0;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const bank = {};
@@ -31,24 +32,74 @@ function transportMixer(report = () => {}) {
     }
     bank[key] = pcm;
   }
-  sample('ping', 0.7, 0.0003, 0.024, 0.93, 0.57, [
-    [275, 0.35, 0.052],
-    [792, 0.19, 0.12],
-    [1651, 0.16, 0.17],
-    [3220, 0.1, 0.082]
-  ]);
-  sample('link', 0.22, 0.0003, 0.014, 0.78, 0.35, [
-    [1070, 0.16, 0.043],
-    [1940, 0.21, 0.032],
-    [3760, 0.1, 0.063]
-  ]);
-  sample('plate', 1, 0.001, 0.1, 0.35, 0.64, [
-    [58, 0.52, 0.23, 2],
-    [134, 0.32, 0.16],
-    [282, 0.15, 0.29],
-    [641, 0.1, 0.14]
-  ]);
-  sample('surf', 1.4, 0.07, 0.35, 0.19, 0.74, [[49, 0.2, 0.16, 1]]);
+  // Transient shapes measured from two steel impacts and a glancing flyby.
+  // Noise through short, lossy reflections gives the plate a rough attack
+  // without ringing at a fixed musical pitch. No recorded assets to fetch.
+  function steel(key, variant) {
+    const chain = key === 'link',
+      ramp = key === 'plate';
+    const pcm = new Float32Array(Math.ceil(hz * (chain ? 0.096 : ramp ? 0.52 : 0.19)));
+    let body = 0,
+      low = 0,
+      edge = 0;
+    const bands = [417, 1143, 2734, 4751].map((f, k) => {
+      const r = 0.978 - k * 0.003;
+      const b = 2 * r * Math.cos((tau * (f + variant * (k + 1) * 9)) / hz);
+      let u = 0,
+        v = 0;
+      return x => {
+        const y = x + b * u - r * r * v;
+        const band = (y - v) * 0.18;
+        v = u;
+        u = y;
+        return band;
+      };
+    });
+    for (let i = 0; i < pcm.length; i++) {
+      const t = i / hz,
+        w = 2 * rnd() - 1;
+      body += 0.064 * (w - body);
+      low += 0.022 * (body - low);
+      edge += 0.55 * (w - edge);
+      const tail = chain ? 0.008 : ramp ? 0.063 : 0.019 + 0.006 * variant;
+      const clack =
+        Math.exp(-t / tail) +
+        0.46 * Math.exp(-Math.abs(t - 0.015 - 0.003 * variant) / 0.004) +
+        0.27 * Math.exp(-Math.abs(t - 0.05 - 0.009 * variant) / 0.005);
+      const grit = 0.36 * bands[0](w) + 0.32 * bands[1](w) + 0.48 * bands[2](w) + 0.26 * bands[3](w);
+      const transient = ((w - 0.65 * edge) * 0.42 + grit) * clack * (chain ? 0.66 : ramp ? 0.37 : 1.14);
+      const slam = chain ? 0 : ((ramp ? 4 : 3.4) * body + 4 * low) * Math.exp(-t / (ramp ? 0.116 : 0.029));
+      const reflections =
+        0.31 * (pcm[i - 27 - variant] || 0) -
+        0.21 * (pcm[i - 53 + variant] || 0) +
+        0.13 * (pcm[i - 103] || 0);
+      pcm[i] = Math.tanh(transient + slam + reflections) * sat((pcm.length - i) / 240);
+    }
+    bank[key] = pcm;
+  }
+  for (let k = 0; k < 4; k++) steel('steel' + k, k);
+  steel('plate', 2);
+  steel('link', 0);
+  // Sweep the centre of a band of air noise, never a pure oscillator.
+  function whip(key, glance) {
+    const pcm = new Float32Array(hz * (glance ? 0.29 : 0.18));
+    let a = 0,
+      b = 0;
+    for (let i = 0; i < pcm.length; i++) {
+      const t = i / hz,
+        f = (glance ? 1060 : 610) + (glance ? 4520 : 2350) * Math.exp(-17 * t);
+      const radius = glance ? 0.933 : 0.82;
+      const v = (rnd() - 0.5) * 0.235 + 2 * radius * Math.cos((tau * f) / hz) * a - radius * radius * b;
+      const env = sat(t / 0.019) * Math.exp(-Math.max(0, t - 0.035) / 0.038);
+      pcm[i] = Math.tanh((v - b) * 1.33) * env * sat((pcm.length - i) / 200);
+      b = a;
+      a = v;
+    }
+    bank[key] = pcm;
+  }
+  whip('skid', true);
+  whip('pass', false);
+  sample('surf', 1.4, 0.07, 0.35, 0.09, 0.65, [[49, 0.2, 0.16, 1]]);
   sample('spray', 0.55, 0.016, 0.116, 0.68, 0.51, [[126, 0.09, 0.05, 1.2]]);
   sample('boot', 0.21, 0.001, 0.041, 0.36, 0.42, [
     [81, 0.34, 0.04, 1],
@@ -60,13 +111,12 @@ function transportMixer(report = () => {}) {
     [149, 0.19, 0.088, 1.3]
   ]);
   sample('crack', 0.46, 0.0002, 0.055, 0.88, 0.8, [[105, 0.26, 0.076, 2.4]]);
-  sample('pass', 0.23, 0.005, 0.054, 0.64, 0.18, [[491, 0.16, 0.062, 18]]);
   sample('boom', 2.15, 0.006, 0.46, 0.043, 1.45, [
     [41, 0.25, 0.29, 3],
     [72, 0.15, 0.18, 2]
   ]);
   function play(name, level, pan = 0, delay = 0, pitch = 1) {
-    report(name);
+    report(name.startsWith('steel') ? 'impact' : name);
     const x = Math.max(-1, Math.min(1, pan));
     voices.push({
       data: bank[name],
@@ -101,8 +151,10 @@ function transportMixer(report = () => {}) {
       nearL = new Float32Array(n);
     if (!air) {
       if (crossed(5.3)) {
-        for (let i = 0; i < 14; i++)
-          play('link', 0.32 + rnd() * 0.22, i % 2 ? 0.65 : -0.65, i * 0.051, 0.69 + rnd() * 0.59);
+        for (let i = 0, delay = 0; i < 17; i++) {
+          play('link', 0.25 + 0.28 * rnd(), i % 2 ? 0.52 : -0.52, delay);
+          delay += 0.009 + rnd() * 0.069;
+        }
       }
       if (crossed(6.2)) {
         play('plate', 0.78);
@@ -116,7 +168,7 @@ function transportMixer(report = () => {}) {
         const pan = u.id % 2 ? 0.46 : -0.46,
           vol = u.id === focus ? 0.76 : 0.24;
         if (crossed(start)) play('boot', vol, pan);
-        if (crossed(off)) play('plate', vol * 0.28, pan, 0, 1.48);
+        if (crossed(off)) play('plate', vol * 0.22, pan);
         for (let j = 0; j < 3; j++)
           if (crossed(off + 0.56 + j * 0.28)) play('spray', vol, pan, rnd() * 0.045, 0.76 + rnd() * 0.45);
       }
@@ -150,8 +202,18 @@ function transportMixer(report = () => {}) {
       if (seen.has(f)) continue;
       seen.add(f);
       const pan = Math.sign(f.a) * 0.59;
-      if (f.block || (air && t <= 4.8)) play('ping', 0.65, Math.sign(f.x) * 0.67, 0, 0.74 + rnd() * 0.55);
-      else play(f.hit ? 'snap' : 'pass', f.hit ? 0.52 : 0.68, pan, 0, 0.8 + 0.43 * rnd());
+      if (f.block || (air && t <= 4.8)) {
+        const side = Math.sign(f.x) * 0.64;
+        play('steel' + Math.floor(rnd() * 4), 0.61 + 0.17 * rnd(), side);
+        // Only shallow contacts on the boat can throw a departing zip.
+        const dx = f.a - f.x,
+          dy = f.b - f.y;
+        const normal = Math.abs(f.x) >= 1.499 ? Math.abs(dx) : Math.abs(dy);
+        if (f.block && normal < 0.68 * Math.hypot(dx, dy) && now >= nextSkid) {
+          play('skid', 0.31, -side, 0.024);
+          nextSkid = now + 2.2;
+        }
+      } else play(f.hit ? 'snap' : 'pass', f.hit ? 0.52 : 0.68, pan, 0, 0.8 + 0.43 * rnd());
       play('crack', 0.6, pan, 0.085, 0.81 + rnd() * 0.26);
     }
     if (now >= nextBoom) {
@@ -165,7 +227,7 @@ function transportMixer(report = () => {}) {
           play('flap', 0.58, -0.56 + rnd(), 0, 0.72 + rnd() * 0.52);
           play('flap', 0.36, 0.4, 0.105);
         }
-      } else play('surf', t < 5.3 ? 0.82 : 0.37, rnd() * 1.5 - 0.75);
+      } else play('surf', t < 5.3 ? 0.49 : 0.29, rnd() * 1.5 - 0.75);
       nextGust = now + 0.42 + rnd() * 1.14;
     }
     if (s.move && now >= step && (air ? d >= 33.3 : t > 9.6)) {
@@ -184,7 +246,7 @@ function transportMixer(report = () => {}) {
         : 1;
     const speed = air ? 1 - 0.39 * sat(d / 3) : 1 + 0.14 * sin(now * 3.3) - 0.42 * sat((t - 3.5) / 1.8);
     const engine = air ? 1 - sat(d / 2.5) : 1 - 0.87 * sat((t - 4) / 4);
-    const wind = air ? (inside ? 0.09 : d < 2.1 ? 1 : d < 33.3 ? 0.36 : 0.065) : 0.27 + 0.085 * sin(now * 3);
+    const wind = air ? (inside ? 0.09 : d < 2.1 ? 1 : d < 33.3 ? 0.36 : 0.065) : 0.18 + 0.065 * sin(now * 3);
     for (const v of voices) {
       const outside = v.data === bank.crack || v.data === bank.boom;
       const a = outside ? left : right;
@@ -216,7 +278,7 @@ function transportMixer(report = () => {}) {
       const radial = x => 0.084 * sin(x) + 0.053 * sin(x * 2) + 0.036 * sin(3 * x) + 0.021 * sin(6 * x);
       const drive = air
         ? radial(rotor)
-        : (0.12 * sin(rotor) + 0.074 * sin(rotor * 2) + 0.04 * sin(rotor * 4) + 0.24 * mid) *
+        : (0.12 * sin(rotor) + 0.074 * sin(rotor * 2) + 0.04 * sin(rotor * 4) + 0.12 * mid) *
           (0.63 + 0.37 * sin(rotor2));
       const gust = airflow * (0.81 + 0.16 * sin(clock * 8) + 0.12 * sin(clock * 16.4));
       const filter = 0.03 + 0.71 * open * open;
