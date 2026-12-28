@@ -13,6 +13,11 @@ const { createBattle } = require('../../braid/world.js');
 // (Seed 4 has both a tank lost and a man hit outright by its 48th second.)
 const options = more => ({
   ...exported.labOptions(),
+  // This guards the tanks' readback, not the general's tactics: pin the shipping general so these seeds
+  // still fight inside the window. The new general's default is asserted in live-test.cjs.
+  ...Object.fromEntries(
+    'axisLedger evidenceAge ownForceReports defendObserve pullBackObserve terrainIntel routeCover footExposure shiftAccess footEta shiftTies etaSources reportedPower singleAssault courseChoice reactionConfidence jointRendezvous holderRelease mutualSupport selectiveCommitment assemblyIntel boundedProbe openingCommitment measuredProximity recoveryBarrage coordinatedAssault haltedCourse contactAssault resumedAssault nextObjective clearObjective approachBarrage freeMarch tankEffort'.split(' ').map(k => [k, false])
+  ),
   ...exported.scenarios().get('crossing'),
   scenario: 'crossing',
   seed: 16,
