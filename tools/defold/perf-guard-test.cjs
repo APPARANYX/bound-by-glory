@@ -87,6 +87,7 @@ const DEFAULT_ON = [
   'squadIcons',
   'sunkenLanes',
   'tankAngles',
+  'tankApart', // #1261: a tank drives out of what it touches
   'tankFallback',
   'tankGhosts',
   'tankScreen',

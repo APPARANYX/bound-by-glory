@@ -1913,6 +1913,8 @@
               screen: opts.tankScreen !== false,
               fallback: opts.tankFallback !== false,
               angles: opts.tankAngles !== false,
+              // What it touches does not hold it (armor.js nearer; ?tankApart=0: it stands there for good).
+              apart: opts.tankApart !== false,
               // The roof gun on its own ring, and the drill at a hedgerow (armor.js ROOF, HEDGE).
               roofGun: opts.roofGun !== false,
               hedges: opts.hedgerows !== false,
