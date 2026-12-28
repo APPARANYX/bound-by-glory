@@ -45,7 +45,7 @@ const clean = vm.runInNewContext(script)('{}');
 // Default availability spends nothing. Only a requested flight has a render packet.
 for (const key of ['airSupport', 'airBombing', 'airDrop', 'airStrafe', 'respawn'])
   assert.equal(opts[key], true);
-for (const key of ['airDemo', 'airDropPlayer']) assert.ok(!opts[key]);
+for (const key of ['airDemo', 'airDropPlayer', 'airBattery']) assert.ok(!opts[key]);
 {
   const game = vm.runInNewContext(script)(
     JSON.stringify({
@@ -194,7 +194,7 @@ for (const key of ['airDemo', 'airDropPlayer']) assert.ok(!opts[key]);
 
 // Fighter shots must arrive in the same v2 FX stream used for ordinary traces.
 // With both planes in view and the field quiet, test every endpoint, not just a shot count.
-{
+for (const airBattery of [false, true]) {
   const game = vm.runInNewContext(script)(
     JSON.stringify({
       scenario: 'open-cover',
@@ -208,6 +208,7 @@ for (const key of ['airDemo', 'airDropPlayer']) assert.ok(!opts[key]);
       airBombing: false,
       airDrop: false,
       airStrafe: true,
+      airBattery,
       airDemo: true
     })
   );
@@ -227,20 +228,26 @@ for (const key of ['airDemo', 'airDropPlayer']) assert.ok(!opts[key]);
   };
   const counts = [0, 0];
   let f = JSON.parse(game(JSON.stringify({ peek: true, packet: 2 })));
-  while (f.time < 7 && !f.ended) {
-    f = JSON.parse(game(JSON.stringify({ packet: 2, view: f.time >= 4.5 ? camera : undefined })));
+  while (f.time < 7.3 && !f.ended) {
+    f = JSON.parse(game(JSON.stringify({ packet: 2, view: f.time >= 4 ? camera : undefined })));
     if (!f.fx) continue;
     assert.equal(f.air.blast.length, 0);
     assert.equal(f.air.flight.length, 2);
-    for (const [x, z, tx, tz, , , , side, landing] of f.fx.tr) {
+    for (const [x, z, tx, tz, , , , side, landing, , bits] of f.fx.tr) {
       assert.equal(f.air.flight[side][7], 1056);
-      assert.ok(Math.abs(x - f.air.flight[side][0]) < 1e-6 && Math.abs(z - f.air.flight[side][1]) <= 0.81);
-      assert.ok(Math.abs(tx - x) <= 20 && Math.abs(tz - z + 6) < 1e-6);
+      if (airBattery) {
+        assert.ok([0, 1, 2, 3].includes(bits));
+        assert.ok(Math.abs(x - f.air.flight[side][0]) < 6 && Math.abs(z - f.air.flight[side][1]) < 5);
+        assert.ok(Math.abs(tx - x) <= 20 && Math.abs(tz - z + 6) < 6);
+      } else {
+        assert.ok(Math.abs(x - f.air.flight[side][0]) < 1e-6 && Math.abs(z - f.air.flight[side][1]) <= 0.81);
+        assert.ok(Math.abs(tx - x) <= 20 && Math.abs(tz - z + 6) < 1e-6);
+      }
       assert.ok(landing === 1 || landing === 2);
       counts[side]++;
     }
   }
-  assert.deepEqual(counts, [15, 15]);
+  assert.deepEqual(counts, airBattery ? [320, 224] : [15, 15]);
 }
 
 // The profiled one-pass serializer must remain byte-for-byte JSON.stringify before its appended metrics.

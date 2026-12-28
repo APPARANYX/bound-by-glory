@@ -168,7 +168,7 @@ jobs:
             names+=(transport-pass-01 transport-pass-02 canopy-open-01 canopy-cloth-01 touchdown-01)
           fi
           if [[ -f braid/air-strafe-check.cjs ]]; then
-            names+=(fighter-pass-01 fighter-pass-02 dive-01 strafing-01 strafing-02)
+            names+=(fighter-pass-01 fighter-pass-02 dive-01 strafing-01 strafing-02 p47-an-m2 fw190-a8-mg131 fw190-a8-mg151-20)
           fi
           for to in "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/debug"; do
             for name in "${names[@]}"; do

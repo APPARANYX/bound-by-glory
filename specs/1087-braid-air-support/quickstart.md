@@ -34,6 +34,10 @@ For direct Defold web previews, add `menus=0` to the demo query so the deploymen
 - Use the matching build slug as above. Listen for a fighter pass, a dive and three bursts per side. Check mute and reset during a burst. No bomber or transport sounds should load in the fighter-only demo.
 - Check both fighters, three bursts each, moving shadows, terrain strikes and line-of-sight clipping. Record both map and player views through second 16. Test mid-pass restart, airSupport=0 and airStrafe=0. Kit verifies actual engine visuals and performance.
 
+### A4.1 fighter comparison
+
+Use `?scenario=open-cover&seed=4&airStrafe=1&airDemo=1&airBattery=1` in both clients. Compare the same run with `airBattery=0`. From 4.1 to 7.1 seconds expect eight P-47 stations (320 rounds) and two Fw 190 MG 131s plus four MG 151/20s (80 rounds and 144 shells). Check overlapping tracers, distinct firing audio, interrupted tracks at cover and larger cannon puffs. The 96 m sweep and small ground fragment radius are game settings. No automatic calls or extra missions. Disable sound and restart during a pass. Record mobile frame times in both modes.
+
 ## Remaining validation
 1. Run new offline manifest and lifecycle checks when introduced by each slice. Assert flags off, rejected request, both sides, single execution, epoch reset, map boundary, budget, and disabled comparison. Drop tests include blocked placement, abort and one squad.
 2. Export Defold assets using existing pack path; run the export/adapter/payload guards. Compare manifest sizes and screenshot artifacts at pinned head.

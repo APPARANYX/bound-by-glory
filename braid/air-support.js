@@ -23,6 +23,56 @@
   const copy = v => JSON.parse(JSON.stringify(v));
   const cap = (v, a, b) => Math.max(a, Math.min(b, v));
   const round = t => +t.toFixed(6);
+  // A4.1 fighter kit. Stations in the 528 px atlas, rotated with each
+  // 18 m sprite. Preserve sub-tick order and attach flashes to the plane
+  // shown on the first 10 Hz world tick that can deliver each round.
+  const SPEED = 32;
+  function batteryRounds(side, dir, launch, center, z, size) {
+    const stations = side
+      ? [
+          [14, 91],
+          [44, 131],
+          [118, 149]
+        ]
+      : [
+          [96, 146],
+          [109, 150],
+          [122, 154],
+          [135, 158]
+        ];
+    const rounds = [];
+    for (let g = 0; g < stations.length * 2; g++) {
+      const [x, y] = stations[Math.floor(g / 2)];
+      const lateral = ((g % 2 ? 1 : -1) * x * 18) / 528;
+      const cannon = side === 1 && g >= 2;
+      const model = side ? (cannon ? 'mg151' : 'mg131') : 'anM2';
+      for (let i = 0; i < (cannon ? 36 : 40); i++) {
+        const elapsed = side
+          ? cannon
+            ? (i + 0.04 + (g - 2) * 0.25) / 12
+            : (i + 0.12 + g * 0.5) * 0.075
+          : (i + (g + 0.1) / 8) * 0.075;
+        const tick = Math.ceil(elapsed * 10) / 10;
+        // Fixed lanes with repeatable dispersion, independent of units and battle RNG.
+        const lane = lateral * 0.53 + (((i * 37 + g * 17) % 53) / 26 - 1) * 1.35;
+        rounds.push({
+          due: round(launch + 2.1 + elapsed),
+          x: center + dir * (elapsed - 1.5) * SPEED,
+          z: cap(z - dir * lane, 0, size),
+          shot: {
+            gun: g,
+            model,
+            cannon,
+            tracer: cannon ? (i + g) % 3 === 0 : (i + g * 3) % 5 === 0,
+            x: center + dir * ((tick - 1.5) * SPEED - 20 + ((264 - y) * 18) / 528),
+            z: z - dir * lateral
+          },
+          resolved: false
+        });
+      }
+    }
+    return rounds;
+  }
   function create({
     size,
     epoch,
@@ -32,6 +82,7 @@
     impact,
     cue,
     bombing = true,
+    battery = false,
     reserveDrop,
     strafe
   }) {
@@ -88,7 +139,9 @@
       const dir = side === 0 ? 1 : -1;
       // Authored game effect pattern; not a target search. Clamp near the map edges.
       const fighter = req.kind === 'strafe';
-      const center = fighter ? cap(req.x, 20, size - 20) : cap(req.x, 12, size - 12);
+      const dense = fighter && battery;
+      const margin = dense ? Math.min(size / 2, 1.5 * SPEED) : fighter ? 20 : 12;
+      const center = cap(req.x, margin, size - margin);
       const drop = req.kind === 'drop' ? reserveDrop(side) : null;
       if (req.kind === 'drop' && !drop) return null;
       const bombs =
@@ -103,8 +156,8 @@
           : [];
       // Three authored game bursts. The ground marks advance with the fighter
       // and never track units. Any intervening cover is resolved by the world.
-      const rounds = [];
-      if (fighter)
+      const rounds = dense ? batteryRounds(side, dir, launch, center, req.z, size) : [];
+      if (fighter && !dense)
         for (const offset of [-16, 0, 16])
           for (const [i, lane] of [-0.8, 0.4, 0, -0.4, 0.8].entries()) {
             const dx = offset + (i - 2) * 2;
@@ -135,6 +188,7 @@
         dir,
         bombs,
         drop,
+        dense,
         rounds,
         receipt,
         terminal: null,
@@ -227,6 +281,9 @@
           const x = flightX(m, now) - m.dir * 20;
           once(m, 'fighterPass', m.launch, x, now);
           once(m, 'dive', round(m.launch + 1.6), x, now);
+          if (m.dense)
+            for (const key of m.side ? ['mg131', 'mg151'] : ['anM2'])
+              once(m, key, round(m.launch + 2.1), x, now);
         }
         for (const r of m.rounds) if (!r.resolved && r.due <= now) due.push({ m, b: r });
         for (const b of m.bombs) {
@@ -244,7 +301,7 @@
         b.resolved = true;
         if (m.rounds.length) {
           if (cue && b.first && now - b.due <= 0.4) cue('strafing', b.x - m.dir * 20, m.z, m.side);
-          strafe(b.x, b.z, m.side, m.dir);
+          strafe(b.x, b.z, m.side, m.dir, b.shot);
         } else impact(b.x, b.z, m.side);
       }
       for (const m of missions) {
@@ -306,7 +363,7 @@
       }
     }
     function flightX(m, t) {
-      return m.center + m.dir * (t - m.launch - 3.6) * 20;
+      return m.center + m.dir * (t - m.launch - 3.6) * (m.dense ? SPEED : 20);
     }
     // Carry forward out of the door, then ease out to zero lateral speed
     // at the start of the collapse clip. The last frame is the exact spawn.
