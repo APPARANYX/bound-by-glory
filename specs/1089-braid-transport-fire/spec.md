@@ -1,5 +1,7 @@
 # Transport fire and observed ranging
 
+**Status**: Draft
+
 Ivan approved the opening transport concept and requested hull cover, stance visibility, retained casualties and observed correction on ordinary shots. Scope is BRAID. Prototype coordinates use metres and seconds.
 
 The closed ramp and sides stop incoming small arms, including against standing passengers. Opening the ramp permits a ray crossing the bow aperture only. Crouch and prone hide the outside view except through that opening. Dead passengers retain their seat transform until the end of the ride. Casualties on the beach remain in world space. Focus passes to the next living passenger.

@@ -28,7 +28,7 @@ function setStance(v){if(!s.air&&s.focus>=0)s.crew[s.focus].stance=v}
 for(const v of ['stand','crouch','prone'])el(v).onclick=()=>setStance(v)
 el('next').onclick=()=>{for(let n=1;n<=8;n++){let k=(s.focus+n)%8;if(!s.crew[k].dead){s.focus=k;s.face=null;return}}}
 start(false)
-el('sea').onclick=()=>function setStance(v){if(!s.air&&s.focus>=0)s.crew[s.focus].stance=v}
+el('sea').onclick=()=>start(false)
 for(const v of ['stand','crouch','prone'])el(v).onclick=()=>setStance(v)
 el('next').onclick=()=>{for(let n=1;n<=8;n++){let k=(s.focus+n)%8;if(!s.crew[k].dead){s.focus=k;s.face=null;return}}}
 start(false);el('sky').onclick=()=>start(true);el('again').onclick=()=>start(s.air)
