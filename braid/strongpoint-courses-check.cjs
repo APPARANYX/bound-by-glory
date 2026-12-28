@@ -22,6 +22,7 @@ const options = {
 const enabled = { ...options, strongpointCourses: true };
 const linksOn = { ...enabled, strongpointLinks: true };
 const comparisonOn = { ...linksOn, strongpointComparison: true };
+const shelterOn = { ...comparisonOn, strongpointShelter: true };
 const fs = require('node:fs');
 const vm = require('node:vm');
 // Test the production closure without exporting private decision methods.
@@ -76,6 +77,24 @@ assert.equal(
   undefined
 );
 assert.equal(world.createBattle(comparisonOn).rt.flags.strongpointComparison, true);
+for (const missing of [
+  ...stack,
+  'intention',
+  'strongpointEvidence',
+  'strongpointCourses',
+  'strongpointLinks',
+  'strongpointComparison'
+]) {
+  assert.equal(
+    world.createBattle({ ...shelterOn, [missing]: false }).rt.flags.strongpointShelter,
+    undefined,
+    missing
+  );
+}
+assert.equal(
+  world.createBattle({ ...shelterOn, strongpointShelter: 'true' }).rt.flags.strongpointShelter,
+  undefined
+);
 const control = process.env.BRAID_CONTROL
   ? require(path.resolve(process.env.BRAID_CONTROL, 'world.js'))
   : world;
@@ -89,7 +108,16 @@ function compare(b, c, linksOnly = false, compareRoutes = false) {
     const id = side + '-hq';
     const br = b.tactics.brief(b.rt, b.rt.idOf(id)),
       prior = c.tactics.brief(c.rt, c.rt.idOf(id));
-    if (b.rt.flags.strongpointCourses && br.courseChoice) {
+    if (b.rt.flags.strongpointShelter) {
+      const copy = structuredClone(br);
+      for (const site of copy.strongpoints.sites) delete site.point;
+      for (const row of copy.courseChoice?.defended?.observations ?? []) delete row.links.shelter;
+      assert.deepEqual(copy, structuredClone(prior));
+    } else if (
+      b.rt.flags.strongpointCourses &&
+      br.courseChoice &&
+      (linksOnly || compareRoutes || !c.rt.flags.strongpointCourses)
+    ) {
       const copy = structuredClone(br);
       if (compareRoutes) {
         for (const row of copy.courseChoice.defended?.observations ?? []) delete row.links.comparison;
@@ -114,18 +142,40 @@ const priorLinks = process.env.BRAID_G5C_CONTROL
   : links;
 const measured = world.createBattle(comparisonOn);
 const disabled = world.createBattle({ ...comparisonOn, strongpointComparison: false });
-const battles = new Set([baseline, off, omit, on, reviewed, links, linksOff, priorLinks, measured, disabled]);
+const priorD = process.env.BRAID_G5D_CONTROL
+  ? require(path.resolve(process.env.BRAID_G5D_CONTROL, 'world.js')).createBattle(comparisonOn)
+  : measured;
+const sheltered = world.createBattle(shelterOn);
+const shelterOff = world.createBattle({ ...comparisonOn, strongpointShelter: false });
+assert.equal(sheltered.rt.flags.strongpointShelter, true);
+assert.equal(shelterOff.rt.flags.strongpointShelter, undefined);
+assert.equal(measured.rt.flags.strongpointShelter, undefined);
+const battles = new Set([
+  sheltered,
+  shelterOff,
+  priorD,
+  baseline,
+  off,
+  omit,
+  on,
+  reviewed,
+  links,
+  linksOff,
+  priorLinks,
+  measured,
+  disabled
+]);
 const h = on.rt.idOf('us-hq');
 // Run the worker serializer and Lab receiver in separate contexts, including
 // their delta handling. Compare to the enabled battle on the same tick.
 const worker = vm.createContext({
-  BraidWorld: { createBattle: () => measured },
+  BraidWorld: { createBattle: () => sheltered },
   importScripts() {},
   postMessage() {}
 });
 worker.self = worker;
 vm.runInContext(fs.readFileSync(require.resolve('./sim-worker.js'), 'utf8'), worker);
-worker.onmessage({ data: { cmd: 'init', opts: comparisonOn } });
+worker.onmessage({ data: { cmd: 'init', opts: shelterOn } });
 const lab = fs.readFileSync(require.resolve('./lab.js'), 'utf8');
 function cut(a, b) {
   const start = lab.indexOf(a),
@@ -139,7 +189,7 @@ vm.runInContext(
     cut('function setArr(', "// The worker's battle A, this"),
   page
 );
-const mirror = world.createBattle(comparisonOn);
+const mirror = world.createBattle(shelterOn);
 for (let step = 1; step <= 400; step++) {
   for (const b of battles) {
     b.step();
@@ -150,7 +200,7 @@ for (let step = 1; step <= 400; step++) {
   if (step % 10 === 0) {
     for (const id of [h, on.rt.idOf('ge-hq')]) {
       const shown = structuredClone(page.briefOf(mirror, id)),
-        actual = structuredClone(measured.tactics.brief(measured.rt, id));
+        actual = structuredClone(sheltered.tactics.brief(sheltered.rt, id));
       shown.t = actual.t = 0;
       assert.deepEqual(shown, actual);
     }
@@ -164,7 +214,22 @@ for (let step = 1; step <= 400; step++) {
         assert.deepEqual(b.tactics.brief(b.rt, id), priorLinks.tactics.brief(priorLinks.rt, id));
       compare(b, priorLinks, false, true);
     }
+    for (const b of [sheltered, shelterOff, measured]) compare(b, priorD);
+    if (step === 160) {
+      const site = sheltered.tactics.brief(sheltered.rt, h).strongpoints.sites[0];
+      assert.equal(site.site, 4);
+      assert.equal(site.observedAt, 10.7);
+      assert.equal(sheltered.rt.workAt(site.point.x, site.point.z).site, site.site);
+      const original = sheltered.rt.reports[h][site.source].works.find(w => w.site === site.site);
+      assert.deepEqual(site.point, original.point);
+      assert.notEqual(site.point, original.point);
+      console.log('Delivered site', site.site, 'at', site.receivedAt, 'sighted', site.observedAt, site.point);
+    }
     if (step === 200) {
+      const terminal = sheltered.rt.plans[h].courseChoice.defended.observations.find(
+        r => r.plan === 'direct'
+      );
+      assert.deepEqual(terminal.links.shelter, { result: 'unknown', reason: 'terminal objective' });
       const decision = measured.rt.plans[h].courseChoice.defended.observations.find(r => r.plan === 'direct');
       assert.equal(decision.links.comparison.reason, 'terminal objective');
       const observed = links.rt.plans[h].courseChoice.defended.observations.find(r => r.plan === 'direct');
@@ -190,7 +255,18 @@ for (let step = 1; step <= 400; step++) {
     }
   }
 }
-for (const b of new Set([on, reviewed, links, linksOff, priorLinks, measured, disabled])) {
+for (const b of new Set([
+  sheltered,
+  shelterOff,
+  priorD,
+  on,
+  reviewed,
+  links,
+  linksOff,
+  priorLinks,
+  measured,
+  disabled
+])) {
   b.rt.reset(4);
   b.tactics.prepare(b.rt);
   for (const id of [h, b.rt.idOf('ge-hq')]) {
@@ -201,6 +277,7 @@ for (const b of new Set([on, reviewed, links, linksOff, priorLinks, measured, di
 }
 for (const b of [on, links, linksOff]) compare(b, reviewed, true);
 for (const b of [measured, disabled, links]) compare(b, priorLinks, false, true);
+for (const b of [sheltered, shelterOff, measured]) compare(b, priorD);
 console.log('40 s parity on both HQs, orders, pending mail, traces, metrics and outcome');
 // Feed G3 controlled crossings and use its real scope, conflict and source checks.
 const now = 40,
@@ -487,6 +564,123 @@ assert.equal(
   'incomparable defended route'
 );
 console.log('Full route, tradeoff, witness, reference and veto checks passed');
+// A G5d advantage is independent of G5e historical shelter. Use real G3
+// accounting, with a fresh delivered sight at the inclusive 15 s boundary.
+function shelterCase(change) {
+  return structuredClone(
+    comparison(
+      input => {
+        const { rt, reports } = input;
+        rt.flags = shelterOn;
+        const receipt = rt.reports[0][movers[0]];
+        const sight = receipt.works[0];
+        Object.assign(sight, {
+          point: { x: 25, z: 33 },
+          sentAt: 30,
+          heardAt: 32,
+          reportedAt: 37,
+          receivedAt: 39
+        });
+        for (const r of reports) {
+          r.travelSeconds = 5;
+          r.exposedSeconds = 1;
+          r.reference.observedAt = 27;
+        }
+        reports[2].source = movers[1];
+        Object.assign(reports[1], { cover: 'continuous', exposedSeconds: 0 });
+        change?.({ ...input, sight, receipt, tripReport: reports[1] });
+      },
+      true,
+      true
+    )
+  );
+}
+const finding = change => {
+  const assessment = shelterCase(change)?.shelter;
+  return assessment?.alternatives?.[0] ?? assessment;
+};
+const shelteredRoute = shelterCase();
+assert.equal(shelteredRoute.shelter.site, 1);
+assert.equal(shelteredRoute.shelter.source, movers[0]);
+assert.equal(shelteredRoute.shelter.observedAt, 25);
+assert.deepEqual(shelteredRoute.shelter.point, { x: 25, z: 33 });
+assert.deepEqual(finding(), { plan: 'direct', result: 'shelter reported' });
+assert.equal(finding(({ reports }) => reports.reverse()).result, 'shelter reported');
+assert.equal(finding(({ sight }) => (sight.observedAt = 27)).result, 'shelter reported');
+for (const exposure of [1, 0.0000001]) {
+  const test = shelterCase(({ tripReport }) =>
+    Object.assign(tripReport, { cover: 'partial', exposedSeconds: exposure })
+  );
+  assert.equal(test.comparison.alternatives[0].lessExposedAndNoSlower, true);
+  assert.equal(test.shelter.alternatives[0].result, 'exposure reported');
+  assert.equal(test.shelter.alternatives[0].crossing.observation, 'B-walk');
+}
+assert.equal(
+  finding(({ sight }) => (sight.observedAt = 24.99)),
+  undefined
+);
+for (const change of [
+  ({ sight }) => delete sight.point,
+  ({ sight }) => sight.point.x++,
+  ({ sight }) => (sight.observedAt = 27.1),
+  ({ sight }) => (sight.observedAt = 41),
+  ({ sight }) => (sight.heardAt = 38),
+  ({ sight }) => (sight.source = movers[1]),
+  ({ sight }) => (sight.receivedAt = 40),
+  ({ tripReport }) => (tripReport.reference.observedAt = 31.1),
+  ({ tripReport }) => tripReport.reference.z++,
+  ({ tripReport }) => (tripReport.kind = 'blocked'),
+  ({ tripReport }) => (tripReport.side = 'ge'),
+  ({ tripReport }) => (tripReport.cover = 'partial'),
+  ({ tripReport }) => (tripReport.receivedAt = 41),
+  ({ reports }) => reports.pop(),
+  ({ old }) => (old.reserve = 1),
+  ({ direct }) => (direct.legal = false),
+  ({ via }) => (via.legal = false),
+  ({ direct }) => direct.members.pop()
+])
+  assert.equal(finding(change).result, 'unknown', String(change));
+// The brief collapses a site to one row. Another squad's point still matters.
+for (const conflict of [{ site: 2 }, { point: { x: 25, z: 34 } }]) {
+  const result = finding(({ rt, sight, receipt }) => {
+    rt.reports[0][movers[1]] = { ...receipt, works: [{ ...sight, source: movers[1], ...conflict }] };
+  });
+  assert.equal(result.reason, 'multiple sites or points');
+}
+function twoLegs({ reports, scored, direct, tripReport }) {
+  scored[1].steps = ['D', 'B'];
+  direct.axis = tripReport.axis = 'D';
+  reports.push({
+    ...tripReport,
+    axis: 'B',
+    approach: 'D',
+    observation: 'D-B-walk',
+    observedAt: 39,
+    travelSeconds: 3
+  });
+}
+assert.equal(finding(twoLegs).result, 'shelter reported');
+const second = finding(input => {
+  twoLegs(input);
+  Object.assign(input.reports[3], { cover: 'partial', exposedSeconds: 0.5 });
+});
+assert.equal(second.result, 'exposure reported');
+assert.equal(second.crossing.observation, 'D-B-walk');
+assert.equal(
+  finding(input => {
+    twoLegs(input);
+    input.reports[3].reference = { x: 25, z: 33, observedAt: 24 };
+  }).reason,
+  'sight after reference'
+);
+assert.equal(
+  finding(input => {
+    twoLegs(input);
+    input.reports.pop();
+  }).result,
+  'unknown'
+);
+console.log('Reported shelter, positive raw exposure, full alternatives, ambiguity and uncertainty passed');
 // A real delivered sighting, then controlled plan states at the last G4 decision.
 function override(active, retained, stopped = true, hidden = false) {
   const b = world.createBattle({ ...enabled, strongpointCourses: active });

@@ -2853,9 +2853,42 @@
     return { via: through, alternatives };
   }
 
+  // G5e. A G3 crossing measures shelter against one observed point only.
+  // Keep this historical result separate from relative cost and plan selection.
+  function reportedShelter(links, sights) {
+    const comparison = links.comparison;
+    const unknown = reason => ({ result: 'unknown', reason });
+    if (comparison.reason) return unknown(comparison.reason);
+    const first = sights[0];
+    if (!first || sights.some(w => !Number.isFinite(w.point?.x) || !Number.isFinite(w.point.z)))
+      return unknown('missing sight point');
+    const { site, point } = first;
+    if (sights.some(w => w.site !== site || w.point.x !== point.x || w.point.z !== point.z))
+      return unknown('multiple sites or points');
+    const sight = sights.reduce((a, b) => (a.observedAt <= b.observedAt ? a : b));
+    const alternatives = comparison.alternatives.map(route => {
+      const plan = route.plan;
+      if (route.reason) return { plan, ...unknown(route.reason) };
+      const legs = links.plans.find(p => p.plan === plan).legs;
+      // G3 has checked the reference by departure and the joint witness for
+      // travel, cover and exposure. Require the sight by that reference.
+      for (const { reference } of route.legs) {
+        if (reference.x !== point.x || reference.z !== point.z)
+          return { plan, ...unknown('different sight point') };
+        if (!(sight.observedAt <= reference.observedAt)) return { plan, ...unknown('sight after reference') };
+      }
+      // Only continuous cover can carry zero in G3. Never use rounded totals.
+      const exposed = legs.find(leg => leg.exposedSeconds > 0);
+      return exposed
+        ? { plan, result: 'exposure reported', crossing: exposed.crossing }
+        : { plan, result: 'shelter reported' };
+    });
+    return { site, point: { ...point }, source: sight.source, observedAt: sight.observedAt, alternatives };
+  }
+
   // Compare existing plans for one effect. Removing a stop from this view
   // does not prove that the underlying footpath avoids the defended area.
-  function objectiveLinks(rt, force, old, scored, rows, via, effect, holdScore) {
+  function objectiveLinks(rt, force, old, scored, rows, via, effect, holdScore, sights) {
     const group = new Set(via.members);
     const plans = [];
     for (const option of scored) {
@@ -2917,13 +2950,19 @@
         .map(p => p.plan)
     };
     if (rt.flags.strongpointComparison) links.comparison = routeComparison(rt, links, via, effect);
+    if (rt.flags.strongpointShelter)
+      links.shelter = reportedShelter(
+        links,
+        sights.filter(w => w.axis === via.axis)
+      );
     return links;
   }
 
   // Use the actual G4 candidates from this commitment, never an earlier brief.
   // Record why same-effect comparisons stop. This cannot admit a rejected plan.
   function defendedCourses(rt, force, old, scored, course, avail, override) {
-    const sites = strongpoints(rt, force, old).sites;
+    const sights = rt.flags.strongpointShelter ? [] : null;
+    const sites = strongpoints(rt, force, old, sights).sites;
     if (!sites.length) return false;
     const rows = course.candidates;
     const observations = [];
@@ -2960,7 +2999,7 @@
         veto: via.veto,
         directVeto: direct?.veto || null,
         ...(rt.flags.strongpointLinks
-          ? { links: objectiveLinks(rt, force, old, scored, rows, via, effect, holdScore) }
+          ? { links: objectiveLinks(rt, force, old, scored, rows, via, effect, holdScore, sights) }
           : {})
       });
     }
@@ -4710,7 +4749,7 @@
   }
   // A reported defender in a work is evidence of a defended site, never a
   // head count or clearance of any other route. Read the latest HQ inbox only.
-  function strongpoints(rt, force, plan) {
+  function strongpoints(rt, force, plan, sights) {
     const sites = new Map();
     for (const j of rt.children[force]) {
       const r = rt.reports[force]?.[rt.ext[j]];
@@ -4719,13 +4758,31 @@
       for (const w of r.works) {
         if (w.axis !== r.order || w.assignedAt !== r.assignedAt || rt.t - w.observedAt > EVIDENCE_HOT)
           continue;
+        // Keep disagreements between reporting squads visible to G5e before
+        // the public site summary selects the newest report.
+        if (sights) {
+          const delivered =
+            w.source === rt.ext[j] &&
+            w.reportedAt === r.src &&
+            w.receivedAt === r.t &&
+            Number.isFinite(w.observedAt) &&
+            w.assignedAt <= w.observedAt &&
+            w.observedAt <= w.sentAt &&
+            w.sentAt <= w.heardAt &&
+            w.heardAt <= w.reportedAt;
+          sights.push(delivered ? w : { axis: w.axis });
+        }
         const prior = sites.get(w.site);
         if (
           !prior ||
           prior.observedAt < w.observedAt ||
           (prior.observedAt === w.observedAt && w.source < prior.source)
         )
-          sites.set(w.site, { ...w, onFocus: w.axis === plan.focus });
+          sites.set(w.site, {
+            ...w,
+            ...(w.point ? { point: { ...w.point } } : {}),
+            onFocus: w.axis === plan.focus
+          });
       }
     }
     return { sites: Array.from(sites.values()).sort((a, b) => a.site - b.site) };

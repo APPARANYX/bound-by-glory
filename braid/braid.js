@@ -1257,6 +1257,7 @@
         continue;
       rows.push({
         site: w.site,
+        ...(rt.flags.strongpointShelter ? { point: { x: w.x, z: w.z } } : {}),
         kind: w.kind,
         axis: w.axis,
         source: w.source,

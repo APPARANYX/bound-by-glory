@@ -1876,7 +1876,10 @@
           rt.flags.strongpointCourses = true;
           if (opts.strongpointLinks === true) {
             rt.flags.strongpointLinks = true;
-            if (opts.strongpointComparison === true) rt.flags.strongpointComparison = true;
+            if (opts.strongpointComparison === true) {
+              rt.flags.strongpointComparison = true;
+              if (opts.strongpointShelter === true) rt.flags.strongpointShelter = true;
+            }
           }
         }
         const works = terrain.features
