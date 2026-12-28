@@ -2777,8 +2777,8 @@
         eta.secondsFromDeparture !== proof.travelSeconds ||
         !Array.isArray(fixes) ||
         fixes.length !== group.size ||
-        new Set(fixes.map(f => f.source)).size !== group.size ||
-        fixes.some(f => !group.has(f.source))
+        new Set(fixes.map(fix => fix.source)).size !== group.size ||
+        fixes.some(fix => !group.has(fix.source))
       )
         return 'unmatched passage';
     }
