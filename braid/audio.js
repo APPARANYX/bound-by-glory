@@ -194,6 +194,26 @@
     function hasAir(battle) {
       return !!battle?.airRequested?.();
     }
+    // Lab builds the two cue families locally. The Defold sound host asks its own
+    // page to build them and acknowledges them through the normal clip queue.
+    var lastFall = 0,
+      mortarEpoch = -1;
+    function prepareMortar() {
+      for (const kind of ['fall', 'burst'])
+        for (let i = 0; i < 3; i++) {
+          const key = 'mortar/' + kind + '-' + i;
+          if (buffers[base + key]) continue;
+          if (!ac.createBuffer) {
+            load(key);
+            continue;
+          }
+          try {
+            buffers[base + key] = globalThis.BraidMortar.synth(ac, key) || 'bad';
+          } catch (_) {
+            buffers[base + key] = 'bad';
+          }
+        }
+    }
     function loadManifest(battle) {
       if (manifest || manifestErr) return Promise.resolve(manifest);
       return fetch(base + 'manifest.json', { cache: 'no-cache' })
@@ -204,6 +224,7 @@
         .then(function (m) {
           manifest = m;
           // Put the enabled mission clips ahead of general foley in the native fetch queue.
+          if (battle?.mortar) prepareMortar();
           if (hasAir(battle)) preloadAir(battle);
           preload();
           return m;
@@ -757,7 +778,15 @@
     /* ---- per frame ---- */
     function update(battle, L, speed) {
       if (!enabled || !ac || !manifest || !battle) return;
-      var reset = seen.battle !== battle || (airEnabled && airEpoch !== battle.rt.epoch);
+      var reset =
+        seen.battle !== battle ||
+        (airEnabled && airEpoch !== battle.rt.epoch) ||
+        (battle.mortar && mortarEpoch !== battle.mortar.epoch);
+      if (reset && battle.mortar) {
+        prepareMortar();
+        mortarEpoch = battle.mortar.epoch;
+        lastFall = battle.mortar.seq;
+      }
       if (reset) {
         stopAir();
         airEnabled = false;
@@ -781,7 +810,23 @@
         start = 0,
         silentAir = skipAir || battle.ended;
       skipAir = false;
-      if (airEnabled && (speed > 2 || battle.ended)) stopAir();
+      if ((airEnabled || battle.mortar) && (speed > 2 || battle.ended)) stopAir();
+      if (battle.mortar) {
+        for (const e of battle.mortar.falls) {
+          if (e.id <= lastFall) continue;
+          lastFall = e.id;
+          const late = battle.time - e.t;
+          if (silentAir || speed <= 0 || speed > 2 || late < 0 || late > 0.25) continue;
+          // Listener-centred. There is no position or side on the incoming cue.
+          play('mortar/fall-' + (e.id % 3), 0.86 * MIX.combat, L, L, {
+            d: 0,
+            air: true,
+            rate: speed,
+            noDelay: true,
+            skip: late
+          });
+        }
+      }
       while (start < list0.length && list0[start].seq <= seen.seq) start++;
       // Above 2x the battle is too fast to hear: skip, do not pile up.
       if (speed > 2) {
@@ -791,7 +836,14 @@
       for (var k = start; k < list0.length; k++) {
         var e = list0[k],
           n = e.seq;
-        if (e.air) {
+        if (e.mortar) {
+          if (!silentAir && battle.time - e.t <= 0.25) {
+            const d = distTo(L, e.x, e.z);
+            const key = 'mortar/burst-' + (n % 3);
+            if (!play(key, 0.92 * MIX.combat * linear(d, 800, 1), e, L, { d, air: true, noDelay: true }))
+              explosion(e, L, n);
+          }
+        } else if (e.air) {
           // A resume or a long skip consumes old events silently. No delayed retry on decode.
           if (airEnabled && !silentAir && battle.time - e.t <= 0.4) airCue(e, L, n);
         } else if (e.kind === 'fire') gunshot(e, L, n, speed);

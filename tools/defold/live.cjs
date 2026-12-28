@@ -32,6 +32,7 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
     'air-support',
     'air-general',
     'air-art',
+    'mortar-fx',
     'world',
     'presentation',
     'fog',

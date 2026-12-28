@@ -173,7 +173,10 @@ function M.output(out)
     if not out then return end
     for _, name in ipairs(out.need or {}) do
         local c = clips[name]
-        if c == nil then
+        if not page and name:match("^audio/mortar/") then
+            -- Synthesized by the page only. Native keeps the normal blast.
+            loaded[#loaded + 1] = {name, false}
+        elseif c == nil then
             clips[name] = "asking"
             queue[#queue + 1] = name
         elseif c ~= "asking" then

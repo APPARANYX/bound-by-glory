@@ -1194,7 +1194,10 @@ function createFx(b, look, climate) {
   }
   function effects(tracers) {
     outcomes();
+    if ((b.mortar || b.supportScene) && globalThis.BraidMortar)
+      globalThis.BraidMortar.paint(g, xy, scale, b, !fps);
     for (const fx of b.effects) {
+      if (fx.mortar && globalThis.BraidMortar) continue;
       if (fps && !look.seesEffect(fps, fx)) continue;
       if (fx.kind === 'shot') launchTracer(fx, tracers);
       else if (fx.kind === 'smokePuff') {

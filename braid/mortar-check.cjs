@@ -1,0 +1,124 @@
+// G presentation fixtures only. No browser, network, benchmark or frozen seeds.
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { labOptions } = require('../tools/defold/export.cjs');
+const { bundle } = require('../tools/defold/live.cjs');
+const { createBattle } = require('./world');
+const fx = require('./mortar-fx');
+const read = file => fs.readFileSync(path.join(__dirname, file), 'utf8');
+const make = q => ({
+  ...labOptions('?' + q),
+  scenario: 'meeting',
+  seed: 4,
+  squads: 1,
+  enemySquads: 1,
+  perSquad: 4
+});
+const settle = () => new Promise(resolve => setImmediate(resolve));
+const clean = b =>
+  JSON.stringify([b.stats, b.metrics(), b.bodyList().map(m => [m.x, m.z, m.hp]), b.order, b.rt.ledgers]);
+async function check() {
+  const ordinary = createBattle(make(''));
+  assert.equal(ordinary.mortar, undefined);
+  assert.equal(ordinary.supportScene, undefined);
+  assert.equal(ordinary.stats.barrages.length, 0);
+  assert.deepEqual(ordinary.stats.airSupport.budget, [1, 1]);
+  for (const scene of ['T1', 'T2']) {
+    const b = createBattle(make('supportScene=' + scene));
+    assert.deepEqual(b.stats.airSupport.budget, [0, 1]);
+    assert.equal(b.stats.barrages.length, 0);
+    const h = b.rt.idOf('us-hq');
+    let plane;
+    for (let i = 0; i < 190; i++) {
+      b.step();
+      plane ??= b.stats.airSupport.planes[0];
+    }
+    assert.equal(plane.kind || 'bomb', scene === 'T1' ? 'bomb' : 'strafe');
+    assert.equal(b.rt.adapter.airSupportResult(h, 'preview-0', b.rt.epoch)?.status, 'completed');
+  }
+  const normal = createBattle(make('supportScene=T3&mortarFX=0'));
+  const opts = make('supportScene=T3&mortarFX=1');
+  const b = createBattle(opts);
+  assert.equal(b.stats.airSupport, undefined);
+  assert.equal(normal.mortar, undefined);
+  const host = vm.runInNewContext(read('../tools/defold/sound.js') + ';createSoundHost()');
+  const env = { window: host.window, fetch: host.fetch };
+  vm.runInNewContext(read('audio.js'), env);
+  const sound = env.BraidAudio.create({ base: host.base, foley: false });
+  host.input(0, { categories: { grenades: { explosion: ['fallback.mp3'] } } });
+  await sound.setEnabled(true, b);
+  const ears = { x: 250, z: 250, alt: 20 };
+  const update = () => sound.update(b, ears, 1);
+  update();
+  const { need } = host.drain();
+  assert.equal(need.filter(p => p.startsWith('audio/mortar/')).length, 6);
+  host.input(
+    0,
+    null,
+    need.map(p => [p, true])
+  );
+  await settle();
+  const falls = [],
+    bursts = [];
+  for (let i = 0; i < 120; i++) {
+    b.step();
+    normal.step();
+    assert.equal(clean(b), clean(normal));
+    for (const event of b.mortar.falls) assert.deepEqual(Object.keys(event), ['id', 't']);
+    update();
+    update();
+    for (const [, key] of host.drain().play) {
+      if (key.startsWith('audio/mortar/fall')) falls.push(b.time);
+      if (key.startsWith('audio/mortar/burst')) bursts.push(b.time);
+      assert.ok(!key.includes('fallback'));
+    }
+  }
+  assert.deepEqual(falls, [4, 5.5, 7, 8.5]);
+  assert.deepEqual(bursts, [5, 6.5, 8, 9.5]);
+  assert.equal(b.stats.barrages[0].impacts, 4);
+  assert.equal(b.mortar.bursts.length, 0);
+  await sound.setEnabled(false, b);
+  assert.ok(host.drain().stop?.length);
+  const ac = {
+    createBuffer(_, length) {
+      const samples = new Float32Array(length);
+      return { getChannelData: () => samples };
+    }
+  };
+  for (const kind of ['fall', 'burst'])
+    for (let i = 0; i < 3; i++) {
+      const data = fx.synth(ac, 'mortar/' + kind + '-' + i).getChannelData(0);
+      assert.ok(data.every(v => Number.isFinite(v) && Math.abs(v) < 1));
+      assert.ok(data.some(v => Math.abs(v) > 0.1));
+    }
+  const view = {
+    cx: 250,
+    cz: 250,
+    s: 3,
+    rot: 0,
+    ax: 512,
+    ay: 512,
+    x0: 0,
+    y0: 0,
+    x1: 1024,
+    y1: 1024,
+    reach: 400,
+    pack: true
+  };
+  const game = vm.runInNewContext(bundle({ ...opts, destruction: true }))('{}');
+  let f;
+  for (let i = 0; i < 51; i++)
+    f = JSON.parse(game(JSON.stringify({ packet: 2, view: i >= 49 ? view : undefined })));
+  assert.ok(f.fx.e.length);
+  assert.doesNotMatch(JSON.stringify(f.fx.e), /null/);
+  console.log(
+    'Meeting 4: single T1 and T2 receipts complete. T3 four whistle/impact pairs, 120 equivalent ticks, muted cleanup, six bounded synth clips and Defold FX packet passed.'
+  );
+}
+check().catch(error => {
+  console.error(error.stack);
+  process.exitCode = 1;
+});

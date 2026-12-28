@@ -1016,6 +1016,8 @@
     // Normal play offers all missions. An explicit selection isolates a preview or a subset of tools.
     const airOff = key => new RegExp('[?&]' + key + '=(0|false|off)(&|$)', 'i').test(location.search);
     const airOn = key => new RegExp('[?&]' + key + '=1(&|$)').test(location.search);
+    const scene = /[?&]supportScene=(T[123])(&|$)/.exec(location.search);
+    if (airOn('mortarFX') && !airOff('mortarFX')) made.mortarFX = true;
     const kinds = ['airBombing', 'airDrop', 'airStrafe'];
     const selected = kinds.some(airOn);
     made.airSupport = !airOff('airSupport');
@@ -1023,6 +1025,14 @@
     if (!made.respawn) made.airDrop = false;
     made.airBattery = made.airStrafe && !airOff('airBattery');
     if (selected && kinds.some(key => made[key]) && airOn('airDemo')) made.airDemo = true;
+    if (scene) {
+      made.supportScene = scene[1];
+      made.airBombing = scene[1] === 'T1' && made.airSupport && !airOff('airBombing');
+      made.airStrafe = scene[1] === 'T2' && made.airSupport && !airOff('airStrafe');
+      made.airDrop = false;
+      made.airBattery = made.airStrafe && !airOff('airBattery');
+      made.airDemo = true;
+    }
     made.airGeneral =
       made.airSupport &&
       !made.airDemo &&
@@ -2333,6 +2343,8 @@
     }
 
     hitchMark('over');
+    if ((b.mortar || b.supportScene) && globalThis.BraidMortar)
+      globalThis.BraidMortar.paint(ctx, xy, scale, b, !fps);
     var blasts = null;
     for (var e = 0; e < b.effects.length; e++) {
       var fx = b.effects[e];
@@ -2352,6 +2364,8 @@
         ctx.beginPath();
         ctx.arc(ep[0], ep[1], 10 * scale, 0, Math.PI * 2);
         ctx.fill();
+      } else if (fx.mortar && globalThis.BraidMortar) {
+        if (BLAST_WARP) (blasts || (blasts = [])).push(fx);
       } else if (fx.kind === 'explosion') {
         var ep = xy(fx.x, fx.z);
         var progress = 1 - fx.life / (fx.max || 0.7);
@@ -4841,7 +4855,7 @@
       (br.focus ? ' on ' + br.focus : '') +
       '.</p>' +
       (barrage
-        ? '<p><b>Artillery</b> · ' +
+        ? (b.mortar ? '<p><b>Mortar support</b> · ' : '<p><b>Artillery</b> · ') +
           barrage.axis +
           ' · requested ' +
           clock(barrage.at) +
@@ -5887,7 +5901,7 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=14');
+      w = new Worker('sim-worker.js?v=15');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();
@@ -5995,6 +6009,7 @@
     fill(b.effects, m.effects);
     fill(b.grenades, m.grenades);
     fill(b.smokes, m.smokes);
+    if (m.mortar) b.mortar = m.mortar;
     if (m.airSounds) {
       for (const e of m.airSounds)
         if (!b.sounds.length || e.seq > b.sounds[b.sounds.length - 1].seq) b.sounds.push(e);

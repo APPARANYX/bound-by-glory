@@ -5511,6 +5511,12 @@
       // on the map and never two at a time. The world owns the fixed points and
       // the result. Only the scheduled end is acknowledged to the force.
       let pendingBarrage;
+      // Opt-in scenery and presentation only. No pending point leaves World.
+      const scene = ['T1', 'T2', 'T3'].includes(opts.supportScene) ? opts.supportScene : null;
+      const mortar =
+        opts.mortarFX === true && rt.flags.recoveryBarrage
+          ? { falls: [], bursts: [], seq: 0, epoch: rt.epoch }
+          : null;
       const updateBarrage = rt.flags.recoveryBarrage ? installBarrage() : null;
       // The playable clients select the available missions. Drops spend an existing reinforcement pool.
       const dropEnabled = opts.airDrop === true && RESPAWN;
@@ -5573,18 +5579,20 @@
           set: airSupport.mirror
         });
         // Explicit isolated preview, not a general policy. Public map points only.
-        if (opts.airDemo === true)
-          for (const side of [0, 1]) {
+        if (opts.airDemo === true && scene !== 'T3')
+          for (const side of scene ? [0] : [0, 1]) {
             airSupport.request(rt.idOf(sideName(side) + '-hq'), {
               id: 'preview-' + side,
               epoch: rt.epoch,
               kind: opts.airBombing === true ? 'bomb' : dropEnabled ? 'drop' : 'strafe',
               altitudeFt: opts.airDropAltitudeFt,
-              x: size * (side ? 0.68 : 0.32),
+              x: size * (scene ? 0.5 : side ? 0.68 : 0.32),
               z: size * 0.5
             });
           }
       }
+      // One scripted receipt in the explicit comparison. Ordinary play never enters this path.
+      if (scene === 'T3' && updateBarrage) rt.adapter.requestBarrage(rt.idOf('us-hq'), size / 2, size / 2);
       function installGeneralAir() {
         const policy = Object.freeze({
           airGeneral: true,
@@ -5705,6 +5713,10 @@
           epoch = rt.epoch;
           mirror = null;
           pending.length = missions.length = 0;
+          if (mortar) {
+            mortar.falls.length = mortar.bursts.length = 0;
+            mortar.epoch = epoch;
+          }
         }
         Object.defineProperty(stats, 'barrages', {
           enumerable: true,
@@ -5781,8 +5793,10 @@
           m.impacts++;
           m.hits += hurt.hits;
           m.kills += hurt.kills;
-          effects.push({ kind: 'explosion', x, z, life: 0.7, max: 0.7, r: shell.reach });
-          sound({ kind: 'explosion', x, z, side });
+          const tag = mortar ? { mortar: true } : null;
+          if (mortar) mortar.bursts.push({ x, z, t: time, r: shell.reach, variant: (m.impacts + side) % 3 });
+          effects.push({ kind: 'explosion', x, z, life: 0.7, max: 0.7, r: shell.reach, ...tag });
+          sound({ kind: 'explosion', x, z, side, ...tag });
           mark({ kind: 'scorch', x, z, r: 2.4 });
           if (terrain.damage) {
             const before = terrain.damage.revision;
@@ -5792,6 +5806,16 @@
         }
         return function () {
           checkEpoch();
+          if (mortar) {
+            for (const list of [mortar.falls, mortar.bursts])
+              while (list.length && time - list[0].t >= 2) list.shift();
+            for (const p of pending) {
+              if (p.t - rt.t > 1.000001) break;
+              if (p.cued || p.t <= rt.t || p.x < 0 || p.x > size || p.z < 0 || p.z > size) continue;
+              p.cued = true;
+              mortar.falls.push({ id: ++mortar.seq, t: time });
+            }
+          }
           while (pending.length && pending[0].t <= rt.t) impact(pending.shift());
         };
       }
@@ -6374,6 +6398,8 @@
         smokes: smokes,
         marks: marks,
         sounds: sounds,
+        ...(mortar ? { mortar } : {}),
+        ...(scene ? { supportScene: scene } : {}),
         ...(airSupport ? { airRequested: airSupport.requested } : {}),
         ...(airSupport && opts.airBombing === true ? { airBombing: true } : {}),
         ...(airSupport && dropEnabled ? { airDrop: true } : {}),

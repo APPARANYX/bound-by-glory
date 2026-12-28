@@ -304,6 +304,15 @@ local function air_options(opts)
     opts.airGeneral = opts.airSupport and not opts.airDemo and enabled(s.option("airGeneral"))
         and enabled(s.option("general")) and (opts.airBombing or opts.airDrop or opts.airStrafe)
     opts.airBearing = opts.airGeneral
+    if s.option("mortarFX") == "1" then opts.mortarFX = true end
+    local scene = s.option("supportScene")
+    if scene == "T1" or scene == "T2" or scene == "T3" then
+        opts.supportScene = scene
+        opts.airBombing = scene == "T1" and opts.airSupport and enabled(bomb)
+        opts.airStrafe = scene == "T2" and opts.airSupport and enabled(strafe)
+        opts.airBattery = opts.airStrafe and enabled(s.option("airBattery"))
+        opts.airDrop, opts.airDemo, opts.airGeneral, opts.airBearing = false, true, false, false
+    end
     return opts
 end
 

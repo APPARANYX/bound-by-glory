@@ -153,9 +153,9 @@ function snapshot() {
   sentTraces = td.sent;
   // The worker does not normally ship sound. Forward just this tick's A2 cues (not the 800-entry ring).
   var airSounds;
-  if (Object.prototype.hasOwnProperty.call(b.stats, 'airSupport')) {
+  if (b.mortar || Object.prototype.hasOwnProperty.call(b.stats, 'airSupport')) {
     for (var j = b.sounds.length - 1; j >= 0 && b.sounds[j].t === b.time; j--)
-      if (b.sounds[j].air) (airSounds || (airSounds = [])).unshift(b.sounds[j]);
+      if (b.sounds[j].air || b.sounds[j].mortar) (airSounds || (airSounds = [])).unshift(b.sounds[j]);
   }
   var orderLen = sentOrder;
   sentOrder = b.order.length;
@@ -175,6 +175,7 @@ function snapshot() {
     grenades: b.grenades,
     smokes: b.smokes,
     stats: b.stats,
+    ...(b.mortar ? { mortar: b.mortar } : {}),
     ...(airSounds ? { airSounds } : {}),
     objectives: objs,
     order: b.order.length !== orderLen ? b.order : null, // new men (respawns) only

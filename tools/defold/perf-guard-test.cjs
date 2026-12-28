@@ -137,6 +137,8 @@ const OPTIONS = [
   'keptMs',
   'man',
   'mobile',
+  'mortarFX', // Opt in to mortar presentation only.
+  'supportScene', // Explicit staged comparison T1, T2 or T3.
   'pixels',
   'respawn', // A3: respect the Lab's no-reinforcement setting for the drop preview
   'safe',
