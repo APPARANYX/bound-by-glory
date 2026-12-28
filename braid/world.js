@@ -263,7 +263,10 @@
                                       rt.flags.nextObjective = true;
                                       if (opts.clearObjective === true) {
                                         rt.flags.clearObjective = true;
-                                        if (opts.approachBarrage === true) rt.flags.approachBarrage = true;
+                                        if (opts.approachBarrage === true) {
+                                          rt.flags.approachBarrage = true;
+                                          if (opts.freeMarch === true) rt.flags.freeMarch = true;
+                                        }
                                       }
                                     }
                                   }
@@ -1855,6 +1858,14 @@
         }
       }
       setupScenario();
+      // freeMarch: both generals start out knowing who holds what. The scenario tells only the defender, and whoever
+      // attacks him would take a defended position for an empty one and march straight in.
+      if (rt.flags.freeMarch)
+        for (const hq of [rt.idOf('us-hq'), rt.idOf('ge-hq')]) {
+          if (hq < 0) continue;
+          const known = (rt.objBelief[hq] = rt.objBelief[hq] || Object.create(null));
+          for (const o of objectives) if (o.owner !== 'neutral') known[o.id] = { owner: o.owner, t: 0 };
+        }
       // Snapshot scenario knowledge before any reports can arrive.
       rt.initialObjectives = rt.objBelief.map(function (prior) {
         return Object.assign(Object.create(null), prior);

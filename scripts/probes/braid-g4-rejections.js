@@ -12,7 +12,7 @@ const forceFile = require.resolve('../../braid/tactics/force/tactics.js');
 const source = fs.readFileSync(forceFile, 'utf8');
 const hash = data => crypto.createHash('sha256').update(data).digest('hex');
 const versions = {
-  'a80958055d317f3cb1f87dc7e6786282daae302ff7949cf65054d3da476f5471': 1238,
+  'a3f329ea3e2431f9c7073f631d1aec3fc20ffa1c02b5ed3216167afc41eea58d': 1238,
   '36f11a9382db1290fa2b2c8712cd0d2577b3b4178623d1d7d3ab54027d8689eb': 1230,
   '74649ee21260992c6fa6f10654e8c813876be7c184a1ba5428389776809b6063': 1227
 };

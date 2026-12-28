@@ -195,7 +195,7 @@ async function main(argv) {
   table(rows);
 }
 
-module.exports = { options, one, idleTracker, G4A, G4B, MEETING_4 };
+module.exports = { options, refuseHeldOut, one, idleTracker, G4A, G4B, MEETING_4 };
 if (require.main === module)
   main(process.argv.slice(2)).catch(error => {
     console.error(error);

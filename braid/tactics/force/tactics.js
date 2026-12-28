@@ -2878,8 +2878,9 @@
     if (axis) axisCommit(rt, force, old, P, best);
     if (axis && g2On(rt) && old && old.consolidate && !P.consolidate) consolidationExit(rt, force, old, P);
     P.focus = planFocus(rt, force, P);
-    // approachBarrage: one salvo an attack, however often its plan is weighed again.
+    // approachBarrage: one salvo an attack, however often its plan is weighed again. freeMarch: and one way to go about it.
     if (old?.salvo && P.steps.length && P.focus === old.salvo.axis) P.salvo = old.salvo;
+    if (old?.march && P.steps.length && P.focus === old.march) P.march = old.march;
     var fo = P.focus ? rt.objectives.get(P.focus) : null;
     P.threatAt = fo ? believedThreat(rt, force, fo) : 0;
     logPlan(P, { t: +rt.t.toFixed(1), why: why, id: P.id, score: P.score, kept: same });
@@ -3780,6 +3781,21 @@
       return;
     }
     const o = rt.objectives.get(P.focus);
+    /* freeMarch: forming up is for an enemy he expects. Where he believes nobody, the first one there has it, so the whole main
+       effort goes straight to it. If the enemy turns up, the march is the attack: nobody is called back to a line. */
+    if (
+      rt.flags.freeMarch &&
+      P.march !== P.focus &&
+      P.wave?.axis !== P.focus &&
+      !believedThreat(rt, force, o)
+    ) {
+      P.march = P.focus;
+      rt.trace(force, 'assembly', 'straight to ' + P.focus + ': nobody believed there');
+    }
+    if (P.march === P.focus) {
+      delete P.wave;
+      return;
+    }
     const members = P.effort.map(j => rt.ext[j]);
     let w = P.wave;
     if (
@@ -4194,7 +4210,8 @@
         rt.flags.coordinatedAssault && P.wave?.axis === o.id && P.wave.members.includes(rt.ext[j])
           ? P.wave
           : null;
-      if (rt.flags.coordinatedAssault && !wave && !P.next && ownerOf(rt, force, o.id) !== mine) {
+      const line = !P.next && P.march !== o.id;
+      if (rt.flags.coordinatedAssault && !wave && line && ownerOf(rt, force, o.id) !== mine) {
         holdGround(rt, force, P, j);
         continue;
       }
