@@ -2312,6 +2312,7 @@
       o.garrison = -1;
     });
     delete this.waveStatus;
+    delete this.clearing;
     delete this.probeStatus;
     delete this.reactionStatus;
     delete this.memberCheck;

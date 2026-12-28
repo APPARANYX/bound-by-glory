@@ -61,6 +61,7 @@ const DEFAULT_ON = [
   'hedgerows',
   'hitFeel',
   'labelsUnder',
+  'laneGrace',
   'medicEdge',
   'medicSteps',
   'nests',
@@ -99,6 +100,8 @@ const DEFAULT_ON = [
   'tileStale', // #1114: an old tile stays up until its new picture replaces it
   'tossLive',
   'touchGuard',
+  'truckGain',
+  'truckRoute',
   'truckTargets',
   'viewMenu',
   'waterMove',
@@ -122,6 +125,7 @@ const OPTIONS = [
   'dustLag',
   'foleyAudio', // #1108: where a native build fetches the foley clips (checks only)
   'foleyFalloff', // #1108: =linear restores the first foley falloff
+  'general', // =g4b: both sides led by the experimental general (#1238); the usual one unless asked for
   'keptMs',
   'man',
   'mobile',

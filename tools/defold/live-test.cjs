@@ -33,9 +33,14 @@ const script = bundle(opts, { sheets, atlases });
     'axisLedger evidenceAge ownForceReports defendObserve pullBackObserve terrainIntel routeCover ' +
     'footExposure shiftAccess footEta shiftTies etaSources reportedPower singleAssault courseChoice ' +
     'reactionConfidence jointRendezvous holderRelease mutualSupport selectiveCommitment assemblyIntel ' +
-    'boundedProbe openingCommitment measuredProximity recoveryBarrage coordinatedAssault haltedCourse'
+    'boundedProbe openingCommitment measuredProximity recoveryBarrage coordinatedAssault haltedCourse ' +
+    'contactAssault resumedAssault nextObjective clearObjective approachBarrage freeMarch tankEffort'
   ).split(' ');
   for (const key of generals) assert.equal(opts[key], false, key + ' must default off');
+  // The game's ?general=g4b names every one of them.
+  const game = require('node:fs').readFileSync(require.resolve('./live.script'), 'utf8');
+  const named = game.match(/local GENERAL_G4B = ([\s\S]*?)\nlocal /)[1].match(/[a-z]\w+/gi);
+  assert.deepEqual(named, generals);
   const enabled = Object.fromEntries(generals.map(key => [key, true]));
   const step = vm.runInNewContext(script)(JSON.stringify(enabled));
   const frame = JSON.parse(step(JSON.stringify({ pl: { now: 0 }, views: 0 })));

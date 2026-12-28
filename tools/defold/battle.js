@@ -1487,9 +1487,16 @@ function startBattle(options) {
       other = Math.max(0, total - actors - fog - fx - men);
     return [actors, fog, fx, men, other];
   }
+  let menu;
   function tick(json) {
     const input = JSON.parse(json),
       t0 = input.perf ? Date.now() : 0;
+    // An out-of-band request while the local clock is stopped. Even peek
+    // would drain joined soldiers and impacts from the next rendered frame.
+    if (input.field) {
+      if (!menu) menu = fieldMenu(b, ctl, MEM.BELIEF_LIFE);
+      return JSON.stringify(menu(input.field));
+    }
     if (!input.peek && !b.ended) {
       if (input.pl) ctl.step(input.pl, b.dt);
       b.step();

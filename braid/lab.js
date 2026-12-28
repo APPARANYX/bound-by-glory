@@ -774,6 +774,13 @@
         measuredProximity: /[?&]measuredProximity=(1|true|on)(&|$)/i.test(location.search),
         coordinatedAssault: /[?&]coordinatedAssault=(1|true|on)(&|$)/i.test(location.search),
         haltedCourse: /[?&]haltedCourse=(1|true|on)(&|$)/i.test(location.search),
+        contactAssault: /[?&]contactAssault=(1|true|on)(&|$)/i.test(location.search),
+        resumedAssault: /[?&]resumedAssault=(1|true|on)(&|$)/i.test(location.search),
+        nextObjective: /[?&]nextObjective=(1|true|on)(&|$)/i.test(location.search),
+        clearObjective: /[?&]clearObjective=(1|true|on)(&|$)/i.test(location.search),
+        approachBarrage: /[?&]approachBarrage=(1|true|on)(&|$)/i.test(location.search),
+        freeMarch: /[?&]freeMarch=(1|true|on)(&|$)/i.test(location.search),
+        tankEffort: /[?&]tankEffort=(1|true|on)(&|$)/i.test(location.search),
         recoveryBarrage: /[?&]recoveryBarrage=(1|true|on)(&|$)/i.test(location.search),
         assemblyIntel: /[?&]assemblyIntel=(1|true|on)(&|$)/i.test(location.search),
         selectiveCommitment: /[?&]selectiveCommitment=(1|true|on)(&|$)/i.test(location.search),
@@ -931,6 +938,13 @@
       measuredProximity: flags.measuredProximity,
       coordinatedAssault: flags.coordinatedAssault,
       haltedCourse: flags.haltedCourse,
+      contactAssault: flags.contactAssault,
+      resumedAssault: flags.resumedAssault,
+      nextObjective: flags.nextObjective,
+      clearObjective: flags.clearObjective,
+      approachBarrage: flags.approachBarrage,
+      freeMarch: flags.freeMarch,
+      tankEffort: flags.tankEffort,
       recoveryBarrage: flags.recoveryBarrage,
       footEta: flags.footEta,
       shiftAccess: flags.shiftAccess,
@@ -4720,12 +4734,16 @@
       })
       .join(' · ');
   }
+  // With simWorker the plans are in the worker, and so is the brief it sends (sim-worker.js briefsToSend).
+  function briefOf(b, fi) {
+    var T = b.tactics;
+    return b.__briefs?.[fi] || (T && T.brief && fi >= 0 ? T.brief(b.rt, fi) : null);
+  }
   function renderBrief(b) {
-    var T = b.tactics,
-      out = el('brief');
+    var out = el('brief');
     if (!out) return;
     var fi = forceOf(b, briefSide),
-      br = T && T.brief && fi >= 0 ? T.brief(b.rt, fi) : null;
+      br = briefOf(b, fi);
     el('briefUs').classList.toggle('active', briefSide === 0);
     el('briefGe').classList.toggle('active', briefSide === 1);
     // A re-brief not yet read on the tab: the tab says so.
@@ -4738,7 +4756,7 @@
       el('briefLog').innerHTML = '';
       return;
     }
-    var barrage = b.rt.barrageBriefs?.[fi] || br.barrage,
+    var barrage = br.barrage,
       cls = br.side,
       groups = {
         'main effort': [],
@@ -5799,7 +5817,7 @@
         b.metrics = me.metrics0;
       }
       for (var key in me.desc) Object.defineProperty(b, key, me.desc[key]);
-      b.__clock = null;
+      b.__clock = b.__briefs = null;
     }
     sims[slot] = null;
   }
@@ -5828,7 +5846,7 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=11');
+      w = new Worker('sim-worker.js?v=12');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();
@@ -5932,6 +5950,7 @@
     if (m.order) fill(b.order, m.order);
     b.__summary = m.summary;
     b.__metrics = m.metrics;
+    b.__briefs = Object.assign(b.__briefs || {}, m.briefs);
     fill(b.effects, m.effects);
     fill(b.grenades, m.grenades);
     fill(b.smokes, m.smokes);

@@ -2,6 +2,7 @@
 -- player controls ported from mobile.js) owns everything that happens and what is drawn; this script feeds
 -- it input, keeps the clock and puts its draw lists on the screen with the Lab's cameras.
 local s = require "state"
+local field = require "field"
 local actors = require "actors"
 local tanks = require "tanks"
 local range = require "tank_range"
@@ -285,6 +286,13 @@ local function drop_enabled()
         and respawn ~= "0" and respawn ~= "false" and respawn ~= "off"
 end
 
+-- ?general=g4b: both sides led by the experimental general (specs/004-g4-sustained-offensive), every option of his by its
+-- name, as in the Lab's address. The battle turns none of them on by itself.
+local GENERAL_G4B = "axisLedger evidenceAge ownForceReports defendObserve pullBackObserve terrainIntel routeCover " ..
+    "footExposure shiftAccess footEta shiftTies etaSources reportedPower singleAssault courseChoice " ..
+    "reactionConfidence jointRendezvous holderRelease mutualSupport selectiveCommitment assemblyIntel " ..
+    "boundedProbe openingCommitment measuredProximity recoveryBarrage coordinatedAssault haltedCourse " ..
+    "contactAssault resumedAssault nextObjective clearObjective approachBarrage freeMarch tankEffort"
 local started
 -- A new battle (the Lab's Restart, or its scenario and seed): options over the exported ones (scenario,
 -- seed and the scenario's forces, as lab.js SCENARIOS gives them).
@@ -321,10 +329,19 @@ local function reset(self, options)
         local ft = height and height:match("^%d+$") and tonumber(height)
         if ft and ft >= 300 and ft <= 1000 then opts.airDropAltitudeFt = ft end
     end
+    if s.option("general") == "g4b" then
+        for name in GENERAL_G4B:gmatch("%a%w+") do opts[name] = true end
+    end
     -- ?truckTargets=0: men fire at a truck only through its riders (no mark when they have nobody to aim at).
     if not s.flag("truckTargets", true) then opts.truckTargets = false end
     -- ?tankTrucks=0: tanks do not pick trucks as targets.
     if not s.flag("tankTrucks", true) then opts.tankTrucks = false end
+    -- ?truckGain=0: a truck rocking against a corner keeps its men aboard (only standing still counts as stuck).
+    if not s.flag("truckGain", true) then opts.truckGain = false end
+    -- ?truckRoute=0: trucks route and work tight corners as before (ways checked cell by cell, one way of backing).
+    if not s.flag("truckRoute", true) then opts.truckRoute = false end
+    -- ?laneGrace=0: a truck's corners may not brush into hedges (bocage lanes).
+    if not s.flag("laneGrace", true) then opts.laneGrace = false end
     -- ?satchel=0: the infantry carry no satchel charges against them.
     if not s.flag("satchel", true) then opts.satchel = false end
     -- ?charges=0: satchel charges are only thrown, never set down, and nobody blows a hedgerow for a tank.
@@ -583,6 +600,7 @@ function init(self)
     -- braid.menu=1: the battle menu open at the start (screenshots).
     self.menu_at_start = s.flag("menu", false)
     self.steps = 0
+    field.boot(self)
 end
 
 local function mouse_lock(on)
@@ -640,7 +658,9 @@ local function touch(self, touches)
                 self.pointers, self.fingers, self.pinched = {}, {}, nil
                 open_menu(self)
                 return
-            elseif shown and played and on_spot(spots.exit, x, y) then self.edges.exit, role = true, "button"
+            elseif shown and played and on_spot(spots.exit, x, y) then
+                if s.fieldMode then field.open(self, clear_input, mouse_lock); return end
+                self.edges.exit, role = true, "button"
             elseif shown and played and on_spot(spots.stick, x, y) then role = "stick"
             elseif shown and played and not s.frame.drop and on_spot(spots.run, x, y) then
                 role = "run"
@@ -708,7 +728,7 @@ local function pad_change(self, a, connected)
         self.pad = {}
         for k in pairs(self.keys) do if k:sub(1, 4) == "pad_" then self.keys[k] = nil end end
         self.edges.cancelRun = true
-        if s.mobile and s.frame and s.frame.player > 0 then
+        if s.mobile and s.frame and s.frame.player > 0 and not s.fieldMode then
             self.edges.exit = true
             text = "Controller disconnected, he is himself again"
         end
@@ -735,6 +755,7 @@ local ANALOG = {ls_left = 1, ls_right = 1, ls_up = 1, ls_down = 1, rs_left = 1, 
 local PAD_ON, PAD_OFF = hash("gamepad_connected"), hash("gamepad_disconnected")
 function on_input(self, id, a)
     if id == PAD_ON or id == PAD_OFF then pad_change(self, a, id == PAD_ON) return end
+    if self.field then field.input(self, NAMES[id], a); return true end
     if s.menu or s.menu_shut or not s.frame then return end
     if not id then
         -- Mouse movement: the locked mouse turns him and sets the grenade's range.
@@ -746,6 +767,11 @@ function on_input(self, id, a)
     end
     local name = NAMES[id]
     if not name then return end
+    if s.fieldMode and a.pressed and (name == "ESC" or name == "N" or name == "H"
+        or PRESS[name] == "exit" or PRESS[name] == "next") then
+        field.open(self, clear_input, mouse_lock)
+        return true
+    end
     if name == "touch" then touch(self, a.touch); return true end
     if range.KEYS[name] then
         local said
@@ -910,10 +936,16 @@ local function advance(self)
     self.look.shown, self.look.inflight = self.look.inflight, 0
     local f = collect(self, true)
     local t_tick = perf.now()
+    -- A jumper controls the glide before he has a place on the ground roster.
+    if s.fieldMode and (f.ended or f.lost == 1 or (f.player == 0 and not f.drop)) then
+        field.open(self, clear_input, mouse_lock)
+    end
     if TICK_EARLY and not f.ended then
         -- tickEarly: the worker starts the next tick now, while this one's meshes, sound and tiles are made.
-        tick(self)
-        self.asked_early = true
+        if not self.field then
+            tick(self)
+            self.asked_early = true
+        end
     end
     perf.add("ask", t_tick)
     s.fog_before = s.frame.views and s.frame.views[#s.frame.views].f or nil
@@ -1312,6 +1344,11 @@ function update(self, dt)
         started(self, collect(self))
     end
     if actors.warming() then return end
+    if self.field then
+        vehicle_sound.reset()
+        if field.update(self, submit, arrived, advance, reset, clear_input, mouse_lock, tick) then draw(self, 1) end
+        return
+    end
     if self.menu_at_start then self.menu_at_start = false; open_menu(self) end
     if not s.paused and not s.menu and not s.frame.ended then
         self.acc = clock.credit(self.acc, dt, CLOCK_FIX)
@@ -1328,6 +1365,7 @@ function update(self, dt)
         while clock.may_step(self.acc, steps, CLOCK_FIX) and not s.frame.ended and arrived(self) do
             self.asked_early = false
             advance(self)
+            if self.field then return end
             self.acc = self.acc - TICK
             steps = steps + 1
             if not s.frame.ended and not self.asked_early then tick(self) end

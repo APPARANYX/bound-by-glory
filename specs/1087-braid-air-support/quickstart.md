@@ -1,5 +1,7 @@
 # Validation guide
 
+For direct Defold web previews, add `menus=0` to the demo query so the deployment screen does not pause the simulation or require a ground soldier before the jump. Leave it out when checking normal menu deployment.
+
 ## A2 bombing (isolated preview)
 
 - Offline: `node braid/air-support-check.cjs`, `node braid/air-art-check.cjs`, `node braid/air-flight-check.cjs` and `node braid/air-audio-check.cjs`.

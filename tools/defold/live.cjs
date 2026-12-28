@@ -99,6 +99,7 @@ function bundle(opts, { sheets, atlases } = {}, sizes) {
     local('../../braid/audio.js') +
     '\n})(__sound.window,__sound.fetch,undefined);\n' +
     local('player.js') +
+    local('field-menu.js') +
     labMemory() +
     labFeel() +
     local('battle.js') +
@@ -401,6 +402,7 @@ function install(write, tmp, world, q, packed) {
   );
   for (const f of [
     'state.lua',
+    'field.lua',
     'actors.lua',
     'tanks.lua',
     'destruction.lua',

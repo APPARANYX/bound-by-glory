@@ -255,7 +255,28 @@
                             rt.flags.recoveryBarrage = true;
                             if (opts.coordinatedAssault === true) {
                               rt.flags.coordinatedAssault = true;
-                              if (opts.haltedCourse === true) rt.flags.haltedCourse = true;
+                              if (opts.haltedCourse === true) {
+                                rt.flags.haltedCourse = true;
+                                if (opts.contactAssault === true) {
+                                  rt.flags.contactAssault = true;
+                                  if (opts.resumedAssault === true) {
+                                    rt.flags.resumedAssault = true;
+                                    if (opts.nextObjective === true) {
+                                      rt.flags.nextObjective = true;
+                                      if (opts.clearObjective === true) {
+                                        rt.flags.clearObjective = true;
+                                        if (opts.approachBarrage === true) {
+                                          rt.flags.approachBarrage = true;
+                                          if (opts.freeMarch === true) {
+                                            rt.flags.freeMarch = true;
+                                            if (opts.tankEffort === true) rt.flags.tankEffort = true;
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
                             }
                           }
                         }
@@ -1842,6 +1863,14 @@
         }
       }
       setupScenario();
+      // freeMarch: both generals start out knowing who holds what. The scenario tells only the defender, and whoever
+      // attacks him would take a defended position for an empty one and march straight in.
+      if (rt.flags.freeMarch)
+        for (const hq of [rt.idOf('us-hq'), rt.idOf('ge-hq')]) {
+          if (hq < 0) continue;
+          const known = (rt.objBelief[hq] = rt.objBelief[hq] || Object.create(null));
+          for (const o of objectives) if (o.owner !== 'neutral') known[o.id] = { owner: o.owner, t: 0 };
+        }
       // Snapshot scenario knowledge before any reports can arrive.
       rt.initialObjectives = rt.objBelief.map(function (prior) {
         return Object.assign(Object.create(null), prior);
@@ -1886,6 +1915,11 @@
               hedges: opts.hedgerows !== false,
               charges: CHARGES,
               gunner: ROLE.gunner,
+              // tankEffort: where the general of that side sends his tanks (tanksTo() in force/tactics.js), if anywhere.
+              led: function (side) {
+                const hq = rt.idOf(sideName(side) + '-hq');
+                return (hq >= 0 && rt.i.alive[hq] && rt.plans[hq]?.tanks) || null;
+              },
               // Is a man of that side within r m of (x, z) sent to that objective?
               sent: function (side, x, z, r, o) {
                 return bodyList(side, true).some(function (m) {
@@ -1981,6 +2015,9 @@
         opts.trucks && Trucks
           ? Trucks.create({
               option: opts.trucks,
+              gain: opts.truckGain !== false,
+              route: opts.truckRoute !== false,
+              grace: opts.laneGrace !== false,
               seed: seed,
               size: size,
               dt: dt,
@@ -5385,8 +5422,9 @@
         return burstMen(x, z, side, what, bodyList(null, true), barrage);
       }
 
-      // One delayed salvo per side. The world owns the fixed points and the
-      // result. Only the scheduled end is acknowledged to the force.
+      // One delayed salvo per side, with approachBarrage one for each objective
+      // on the map and never two at a time. The world owns the fixed points and
+      // the result. Only the scheduled end is acknowledged to the force.
       const updateBarrage = rt.flags.recoveryBarrage ? installBarrage() : null;
       // Each mission opts in independently. Drops can only spend an existing reinforcement pool.
       const dropEnabled = opts.airDrop === true && RESPAWN;
@@ -5456,7 +5494,8 @@
         const delay = 5,
           interval = 1.5,
           count = 4,
-          spread = 9;
+          spread = 9,
+          salvos = rt.flags.approachBarrage ? objectives.length : 1;
         let epoch = rt.epoch,
           mirror = null;
         const missions = [],
@@ -5496,8 +5535,9 @@
             rt.t < 0
           )
             return null;
-          const side = rt.i.side[force];
-          if (missions.some(m => m.side === side)) return null;
+          const side = rt.i.side[force],
+            fired = missions.filter(m => m.side === side);
+          if (fired.length >= salvos || fired.some(m => rt.t <= m.end)) return null;
           const at = rt.t,
             due = i => +(at + delay + interval * i).toFixed(6);
           const m = {
@@ -5516,7 +5556,9 @@
           missions.push(m);
           // A separate stream keeps dispersion independent of combat draws
           // and of whether the other commander requested support first.
-          const scatter = new Braid.Rng(seed ^ (side ? 0x54a561e5 : 0x92ed10af));
+          const scatter = new Braid.Rng(
+            seed ^ (side ? 0x54a561e5 : 0x92ed10af) ^ (fired.length * 0x9e3779b1)
+          );
           for (let i = 0; i < count; i++) {
             const angle = scatter.range(0, 2 * Math.PI),
               r = spread * Math.sqrt(scatter.next());

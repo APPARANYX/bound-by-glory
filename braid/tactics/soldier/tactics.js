@@ -1442,6 +1442,8 @@
            back, was the back-and-forth around contested farmhouses. Only a
            grenade or panic takes him out of it. */
         if (c.task && c.task.roleCode === TASK.clear) return 0;
+        // clearObjective: he is among them. He takes cover when he is shot at, not because one is near.
+        if (c.task && c.task.close && !c.underFire) return 0;
         /* careCommit: going for a man down, or hauling him to shelter, he
            does not break off to take cover himself: the haul is his way
            into cover, and breaking off, then going back for him, was the to
@@ -1808,6 +1810,7 @@
           rushing = c.rt.i.move[c.i] && c.rt.i.moveMode[c.i] === 2;
         if (
           tk.rush &&
+          !tk.close &&
           c.rt.flags.boundOnFire !== false &&
           sq >= 0 &&
           !teamFiring(c.rt, sq, 1 - c.rt.i.team[c.i], c.t, !kneel && rushing ? RUSH_PAUSE : 1) &&

@@ -646,7 +646,7 @@ function update(self,dt)
             button(at.play,self.touch[1],"PLAY",ink)
             button(at.battle,self.touch[3],"BATTLE",color(.99,.735,.31,.3))
         else
-            button(at.exit,self.touch[1],"EXIT",ink)
+            button(at.exit,self.touch[1],s.fieldMode and "MENU" or "EXIT",ink)
             local q=at.stick
             button(q,nil,nil,dark,true)
             disc(self,q[1]+s.touch.mx*q[3]*.62,q[2]+s.touch.mz*q[3]*.62,q[3]*.38,color(.96,.9,.68,.55))

@@ -110,7 +110,20 @@
   }
 
   function create(w) {
-    const T = w.terrain,
+    const GAIN = w.gain !== false, // ?truckGain=0: only standing still counts as stuck (unstick)
+      /* ?truckRoute=0: a straightened stretch of its way only checked cell by cell (it could graze a hedge or a wall
+         by a few cm, and its corner caught there), and a blocked corner backed off the same way whichever side it was. */
+      ROUTE = w.route !== false,
+      PAD = TRUCK.half[1] + 0.45, // m kept clear each side of a straightened stretch (ROUTE)
+      /* Grace in the hedges (Ivan 2026-12-27, bocage lanes; ?laneGrace=0 off): its corners may brush GRACE m into a
+         hedge or a hedgerow bank (never a wall, a house or a tree). Its ways keep their clearance: lanes it could not plan
+         before stay unplanned (letting it plan nearer sent it into lanes too tight and doubled the give-ups). */
+      GRACE = w.grace !== false ? 0.4 : 0,
+      TREE_H = 4, // hedge circles at or above this are orchard or forest trees, not hedge to brush
+      /* (ROUTE) Where a corner caught: kept off for S s within R m on its next ways (at most N such places). JAM_S: s
+         behind a stopped vehicle before it looks for a way round; BACK_S: before it backs off to let it by. */
+      AVOID = { R: 3, S: 90, N: 8, JAM_S: 4, BACK_S: 10 },
+      T = w.terrain,
       rng = new Braid.Rng((w.seed ^ 0x51c3a7e9) >>> 0),
       trucks = [],
       events = [],
@@ -118,6 +131,7 @@
         lifts: 0,
         drops: 0,
         halts: 0,
+        stuck: 0, // times one gave up a way it could not make (unstick)
         reboards: 0,
         lost: { us: 0, ge: 0 },
         riders: { carried: 0, killed: 0 },
@@ -158,16 +172,39 @@
     }
     // Its body at a pose clear of what stands (other vehicles' hulls are not counted: it waits for those).
     function fits(x, z, h) {
+      return !clash(x, z, h);
+    }
+    // Orchard and forest trees are hedge circles too. Grace is for low hedge and banks only: a tree keeps
+    // its full collision margin, unlike the hedge it stands in.
+    function treeAt(x, z) {
+      const near = T.region ? T.region(x, z, 0.05) : [];
+      for (const f of near)
+        if (f.type === 'hedge' && f.h >= TREE_H && Math.hypot(x - f.x, z - f.z) <= f.r + 0.05) return true;
+      return false;
+    }
+    // The first of its corners (f: 1 front, 0 middle, -1 rear; r: 1 right, -1 left) that would be in something, or null.
+    function clash(x, z, h) {
       const s = Math.sin(h),
         c = Math.cos(h);
       for (const f of [-1, 0, 1])
         for (const r of [-1, 1]) {
           const px = x + f * TRUCK.half[0] * s + r * TRUCK.half[1] * c,
             pz = z + f * TRUCK.half[0] * c - r * TRUCK.half[1] * s;
-          if (px < 2 || pz < 2 || px > w.size - 2 || pz > w.size - 2) return false;
-          if (!T.free(px, pz, 0.05) || wet(px, pz)) return false;
+          if (px < 2 || pz < 2 || px > w.size - 2 || pz > w.size - 2 || wet(px, pz)) return { f, r };
+          if (T.free(px, pz, 0.05)) continue;
+          // In a hedge, not far: the corner drawn GRACE in (along and across) is clear, and only greenery is here.
+          if (
+            GRACE &&
+            !treeAt(px, pz) &&
+            (T.free(px, pz, 0.05, 'hedgerow') || T.free(px, pz, 0.05, 'hedge'))
+          ) {
+            const ix = px - f * GRACE * s - r * GRACE * c,
+              iz = pz - f * GRACE * c + r * GRACE * s;
+            if (T.free(ix, iz, 0.05)) continue;
+          }
+          return { f, r };
         }
-      return true;
+      return null;
     }
 
     // ---- its way: a grid of its own (it needs 3.4 m where a man needs 1), roads preferred
@@ -221,6 +258,8 @@
       occupied.fill(0);
       for (const o of trucks) if (o !== k && (o.wreck || !o.v)) exclude(o, 4.5);
       for (const t of w.tanks()) exclude(t, 6);
+      // (ROUTE) Where its corner caught lately: round it, this truck only (a gap too tight to turn into, say).
+      if (k.avoid) for (const a of k.avoid) if (a.until > time) exclude(a, AVOID.R);
       const shut = (cx, cz) => !open(cx, cz) || occupied[cz * N + cx];
       let s = null;
       const sx = Math.floor(k.x / CELL),
@@ -297,6 +336,8 @@
       return out;
     }
     function straight(a, b, shut) {
+      // Its own width clear all along, not only the cells' middles (ROUTE).
+      if (ROUTE && T.segmentBlocked && T.segmentBlocked(a[0], a[1], b[0], b[1], PAD)) return false;
       const n = Math.ceil(hypot(b[0] - a[0], b[1] - a[1]) / 1.5);
       for (let q = 1; q <= n; q++)
         if (
@@ -607,6 +648,7 @@
           base = TRUCK.front - TRUCK.rear;
         steer = clamp(Math.atan2(2 * base * Math.sin(a), L), -0.6, 0.6);
         if (k.fullLock > time && Math.abs(a) > 0.15) steer = a > 0 ? 0.6 : -0.6;
+        if (k.nudge && k.nudge.until > time) steer = k.nudge.steer; // (ROUTE) the way out it found
         // Its way starts behind it: it backs round first, the wheels the other way, as in a three-point turn.
         if (Math.abs(a) > 1.9 && k.v < 0.5 && k.backUntil <= time) {
           k.backUntil = time + 2.5;
@@ -622,12 +664,23 @@
         }
       }
       const front = ahead(k, k.v);
+      // (ROUTE) Nose to nose with another vehicle, or behind one that does not move: a way round it, then room for it.
+      if (ROUTE && front && !front.men && want > 0 && front.gap < 3) {
+        k.jam = (k.jam || 0) + dt;
+        if (k.jam > AVOID.JAM_S && (tick + k.n) % 20 === 0 && k.goal)
+          goTo(k, k.goal.x, k.goal.z, k.goal.near);
+        if (k.jam > AVOID.BACK_S && k.backUntil <= time) {
+          k.backUntil = time + 2.5;
+          k.backSteer = (k.n % 2 ? 1 : -1) * 0.6;
+          k.jam = AVOID.JAM_S;
+        }
+      } else k.jam = 0;
       if (front) want = Math.min(want, Math.max(front.men && want > 0 ? 0.6 : 0, (front.gap - 1.5) * 1.2));
       const dv = want - k.v;
       k.v += clamp(dv, -TRUCK.BRAKE * dt, TRUCK.ACCEL * dt);
       if (k.v < 0.05 && want === 0) k.v = 0;
       k.steer += clamp(steer - k.steer, -1.2 * dt, 1.2 * dt);
-      if (k.fullLock > time) k.steer = steer;
+      if (k.fullLock > time || (k.nudge && k.nudge.until > time)) k.steer = steer;
       if (k.backUntil > time) {
         // Backing out of a corner it could not take: turned the other way, slowly.
         if (!move(k, -1.2, -k.backSteer, dt)) k.backUntil = 0;
@@ -639,10 +692,48 @@
         return;
       }
       // Its corner against something: it backs off a little with the wheels the other way, and tries again on full lock.
+      const hit = ROUTE ? clash(...pose(k, k.v, k.steer, dt)) : null;
       k.v = 0;
       k.blocked += dt;
       k.backUntil = time + 2.5;
       k.backSteer = (steer >= 0 ? 1 : -1) * 0.6;
+      // (ROUTE) A front corner caught: backed so the nose swings away from that side. The same corner again soon after:
+      // a new way from where it stands, since the old one keeps bringing it back there.
+      /* (ROUTE) Which way to back: each lock tried ahead of time, backing as far as it can (2.5 s at most) and then
+         turning for its way on full lock: the one that gets on farthest toward the way, as a driver works a tight
+         turn. Backing blocked at once every way: forward on whichever lock goes on. */
+      if (ROUTE && k.way && k.way.length) {
+        const plan = backPlan(k);
+        if (plan) k.backSteer = plan.backSteer;
+        else {
+          const out = wayOut(k);
+          if (out) {
+            k.backUntil = 0;
+            k.nudge = { steer: out.steer, until: time + 1.5 };
+          }
+        }
+      }
+      if (hit) {
+        const [x, z, h] = pose(k, 0, 0, 0),
+          sn = Math.sin(h),
+          cs = Math.cos(h);
+        k.avoid = (k.avoid || []).filter(a => a.until > time).slice(-(AVOID.N - 1));
+        k.avoid.push({
+          x: x + hit.f * TRUCK.half[0] * sn + hit.r * TRUCK.half[1] * cs,
+          z: z + hit.f * TRUCK.half[0] * cs - hit.r * TRUCK.half[1] * sn,
+          until: time + AVOID.S
+        });
+      }
+      if (ROUTE) {
+        if (
+          k.lastBlock &&
+          time - k.lastBlock.at < 12 &&
+          hypot(k.x - k.lastBlock.x, k.z - k.lastBlock.z) < 3 &&
+          k.goal
+        )
+          goTo(k, k.goal.x, k.goal.z, k.goal.near);
+        k.lastBlock = { at: time, x: k.x, z: k.z };
+      }
       k.fullLock = time + 4;
     }
     /* The point L m on along its way from where it stands (the way from its place through the points left): it turns
@@ -662,11 +753,7 @@
     }
     // One step at speed v (backward if negative) with the wheels at lock `steer`, if its body fits there.
     function move(k, v, steer, dt) {
-      const base = TRUCK.front - TRUCK.rear,
-        h = k.heading + ((v * Math.tan(steer)) / base) * dt,
-        mid = k.heading + (h - k.heading) / 2,
-        x = k.x + Math.sin(mid) * v * dt,
-        z = k.z + Math.cos(mid) * v * dt;
+      const [x, z, h] = pose(k, v, steer, dt);
       if (!fits(x, z, h)) return false;
       k.x = x;
       k.z = z;
@@ -674,25 +761,92 @@
       k.roll += v * dt;
       return true;
     }
+    // Can it go on at v with the wheels at `steer` for s seconds from where it stands?
+    function runs(k, v, steer, s) {
+      const p = { x: k.x, z: k.z, heading: k.heading };
+      for (let t = 0; t < s; t += 0.1) {
+        const [x, z, h] = pose(p, v, steer, 0.1);
+        if (!fits(x, z, h)) return false;
+        p.x = x;
+        p.z = z;
+        p.heading = h;
+      }
+      return true;
+    }
+    // The first way forward that goes on for 1.5 s: straight, then either lock.
+    function wayOut(k) {
+      for (const steer of [0, 0.6, -0.6]) if (runs(k, 1.2, steer, 1.5)) return { steer };
+      return null;
+    }
+    /* backSteer for the backing that best sets it up for its way (drive's blocked corner), or null when it cannot back
+       at all. Each: back on that lock while it fits (up to 2.5 s), then forward on the lock its way wants for 4 s;
+       scored by how near that brings it to the point 8 m along its way, less a little for backing. */
+    function backPlan(k) {
+      const goal = lookAhead(k, k.way, 8);
+      let best = null;
+      for (const lock of [0.6, 0, -0.6]) {
+        const p = { x: k.x, z: k.z, heading: k.heading };
+        let backed = 0;
+        for (; backed < 2.5; backed += 0.1) {
+          const [x, z, h] = pose(p, -1.2, -lock, 0.1);
+          if (!fits(x, z, h)) break;
+          p.x = x;
+          p.z = z;
+          p.heading = h;
+        }
+        if (backed < 0.3) continue;
+        let near = hypot(goal[0] - p.x, goal[1] - p.z);
+        for (let t = 0; t < 4; t += 0.1) {
+          const a = wrap(Math.atan2(goal[0] - p.x, goal[1] - p.z) - p.heading),
+            [x, z, h] = pose(p, 1.5, clamp(a * 2, -0.6, 0.6), 0.1);
+          if (!fits(x, z, h)) break;
+          p.x = x;
+          p.z = z;
+          p.heading = h;
+          near = Math.min(near, hypot(goal[0] - p.x, goal[1] - p.z));
+        }
+        const score = near + backed * 0.3;
+        if (!best || score < best.score - 1e-9) best = { score, backSteer: lock };
+      }
+      return best;
+    }
+    // Where one step at speed v with the wheels at `steer` takes it: [x, z, heading].
+    function pose(k, v, steer, dt) {
+      const base = TRUCK.front - TRUCK.rear,
+        h = k.heading + ((v * Math.tan(steer)) / base) * dt,
+        mid = k.heading + (h - k.heading) / 2;
+      return [k.x + Math.sin(mid) * v * dt, k.z + Math.cos(mid) * v * dt, h];
+    }
     /* Standing when it should drive, for whatever reason (a corner, men or a tank in its way): after STUCK_S a new way
        round what stands there; after GIVE_S its men get down and walk, and an empty one goes home. */
     function unstick(k, dt) {
       const going = k.mission === 'drive' || k.mission === 'fetch' || k.mission === 'return';
+      /* Ground gained (?truckGain=0 off): rocking against a corner (back off, forward, the same corner) never stands
+         still long enough for GIVE_S, so a truck that has not got a truck length from where it was GIVE_S ago gives
+         up the same way. */
+      if (!going || !GAIN) k.gain = null;
+      else if (!k.gain || hypot(k.x - k.gain.x, k.z - k.gain.z) >= 2 * TRUCK.half[0])
+        k.gain = { x: k.x, z: k.z, at: time };
+      else if (time - k.gain.at > MISSION.GIVE_S) return giveUp(k);
       if (!going || Math.abs(k.v) > 0.2 || k.backUntil > time) {
         if (!going) k.still = 0;
         else if (Math.abs(k.v) > 0.5) k.still = Math.max(0, k.still - dt * 2);
         return;
       }
       k.still += dt;
-      if (k.still > MISSION.GIVE_S) {
-        k.still = 0;
-        if (k.mission === 'drive') return setMission(k, 'halt', 'drop');
-        if (k.mission === 'fetch') return home(k, 'could not get there');
-        k.park = [k.x, k.z]; // home is where it got to
-        return setMission(k, 'park');
-      }
+      if (k.still > MISSION.GIVE_S) return giveUp(k);
       if (k.goal && k.still > MISSION.STUCK_S && (tick + k.n) % 40 === 0)
         goTo(k, k.goal.x, k.goal.z, k.goal.near);
+    }
+
+    function giveUp(k) {
+      k.still = 0;
+      k.gain = null;
+      stats.stuck++;
+      if (k.mission === 'drive') return setMission(k, 'halt', 'drop');
+      if (k.mission === 'fetch') return home(k, 'could not get there');
+      k.park = [k.x, k.z]; // home is where it got to
+      return setMission(k, 'park');
     }
 
     // ---- under fire
@@ -1027,6 +1181,7 @@
       step,
       part,
       struck,
+      fits, // (checks) is its body clear at (x, z, heading)
       markFor,
       shotAt,
       blast,
