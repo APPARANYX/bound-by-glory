@@ -50,7 +50,7 @@ function reports(rt, side, mode = 'pair') {
         contact: drop
           ? null
           : {
-              x: goal.x + (mode === 'bomb' ? (n ? 30 : -30) : 20 * n),
+              x: goal.x + (mode === 'bomb' ? (n ? 50 : -50) : 20 * n),
               z: goal.z + 10 * n,
               conf: 0.8,
               observedAt: mode === 'old' ? 1 : rt.t - 2
@@ -137,19 +137,22 @@ console.log(
 
 // All three types available at once. Each case starts with an unused slot.
 // A holder requesting a replacement needs a defensive plan with no outstanding advance.
-for (const kind of ['strafe', 'bomb', 'drop'])
-  for (const side of ['us', 'ge']) {
-    const game = battle({ airDrop: true, respawn: true, airBattery: false });
-    const { rt } = game;
-    const h = reports(rt, side, kind);
-    if (kind === 'drop')
-      for (const id of rt.objectives.keys()) rt.objBelief[h][id] = { owner: side, t: rt.t };
-    decision.run({ rt, i: h, t: rt.t });
-    const m = rt.ledgers[h].air;
-    assert.equal(m?.kind, kind, side);
-    assert.equal(m.status, 'scheduled');
-    assert.equal(game.stats.airSupport.budget[side === 'us' ? 0 : 1], 0);
-    while (!game.ended && game.time < m.end + 1) game.step();
-    assert.equal(rt.adapter.airSupportResult(h, m.id, m.epoch)?.status, 'completed');
-  }
-console.log('Meeting 4: both HQs completed each of the three available mission types.');
+for (const airBattery of [true, false])
+  for (const kind of ['strafe', 'bomb', 'drop'])
+    for (const side of ['us', 'ge']) {
+      const game = battle({ airDrop: true, respawn: true, airBattery });
+      const { rt } = game;
+      const h = reports(rt, side, kind);
+      if (kind === 'drop')
+        for (const id of rt.objectives.keys()) rt.objBelief[h][id] = { owner: side, t: rt.t };
+      decision.run({ rt, i: h, t: rt.t });
+      const m = rt.ledgers[h].air;
+      assert.equal(m?.kind, kind, side);
+      assert.equal(m.status, 'scheduled');
+      assert.equal(game.stats.airSupport.budget[side === 'us' ? 0 : 1], 0);
+      while (!game.ended && game.time < m.end + 1) game.step();
+      assert.equal(rt.adapter.airSupportResult(h, m.id, m.epoch)?.status, 'completed');
+    }
+console.log(
+  'Meeting 4: both HQs completed each of the three available mission types with both fighter profiles.'
+);
