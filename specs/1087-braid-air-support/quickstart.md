@@ -2,8 +2,9 @@
 
 ## A2 bombing (isolated preview)
 
-- Offline: `node braid/air-support-check.cjs`, `node braid/air-art-check.cjs`.
+- Offline: `node braid/air-support-check.cjs`, `node braid/air-art-check.cjs`, `node braid/air-flight-check.cjs` and `node braid/air-audio-check.cjs`.
 - Defold (primary) and Lab: append `airSupport=1&airBombing=1&airDemo=1&destruction=1` to the query. The explicit demo requests both sides' one sortie on public map points. There is no general activation or player command yet. Watch aircraft, shadows, falling bombs, all twelve impact stages, ground scars and exit; repeat with either enable switch absent.
+- Sound check with Kit. Use the workflow from the source branch, pin its build ref to the tested commit and use a fresh slug. Verify build.json first. On the matching Lab PR preview add airAudioBuild=SLUG for just the five A2 clips. Enable sound before the demo and reset after the clips load. Verify two passes, six releases and six impacts, no doubled grenade blast and no replay on mute or reset. Repeat with bombing off and confirm no aircraft fetch. Hosted Lab defaults to the site library without the build selector.
 - Native asset export adds separate aircraft/bomb PNG resources; they are uploaded only when both enable switches are on. Full native build, visual quality, and paired performance remain Kit/CI gates.
 
 ## A3 airborne preview
@@ -11,6 +12,7 @@
 - Run `node braid/air-drop-check.cjs` and `node braid/air-drop-art-check.cjs` alongside the A2 checks. The Defold adapter test covers both packet formats and the roster transition.
 - On Meeting seed 4, use `airSupport=1&airDrop=1&airDemo=1` with normal reinforcements and bombing absent. In the explicit demo bombing takes precedence if both kinds are enabled.
 - Follow the C-47 and Ju 52 from second 2. Inspect the side exits, opening canopies, straps, shadows and canopy alpha. At second 12, each successful drop adds one paid squad. Check blocked ground, restart, fog, zoom, Lab worker and normal movement after landing. Repeat without either air flag and with `respawn=0` to verify no drop.
+- Use the matching build slug as above. With audio enabled and ready, expect a transport pass, opening canopy, rustling fabric and a successful landing per side. Listen for one set per squad. A blocked landing must stay silent at touchdown. Repeat with mute, reset, and respawn disabled.
 - The live export includes the two separate jumper and parachute textures. Only enabled drops upload them. Kit records in-game payload, visuals and performance.
 
 ## Remaining validation

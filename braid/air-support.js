@@ -10,7 +10,7 @@
   const copy = v => JSON.parse(JSON.stringify(v));
   const cap = (v, a, b) => Math.max(a, Math.min(b, v));
   const round = t => +t.toFixed(6);
-  function create({ size, epoch, clock, ended, forceSide, impact, bombing = true, reserveDrop }) {
+  function create({ size, epoch, clock, ended, forceSide, impact, cue, bombing = true, reserveDrop }) {
     let current = epoch(),
       missions = [],
       mirror = null;
@@ -99,6 +99,13 @@
       sync();
       for (const m of missions) if (!m.terminal) cancel(m);
     }
+    // A shared cue per formation keeps simultaneous canopies from stacking.
+    // Never replay events that a time jump, cancellation or reset skipped.
+    function once(m, key, at, x, now) {
+      if (!cue || m[key] || now < at || now - at > 0.4) return;
+      m[key] = true;
+      cue(key, x, m.z, m.side);
+    }
     function step() {
       sync();
       if (ended()) {
@@ -107,8 +114,22 @@
       }
       const now = clock(),
         due = [];
-      for (const m of missions)
-        if (!m.aborted) for (const b of m.bombs) if (!b.resolved && b.due <= now) due.push({ m, b });
+      for (const m of missions) {
+        if (m.aborted || m.terminal) continue;
+        // Emit only on the first active tick. A skipped flight never plays on catch-up.
+        if (cue && m.receipt.kind === 'bomb' && !m.passSent && now >= m.launch && now < m.exit) {
+          m.passSent = true;
+          cue('bomberPass', flightX(m, now), m.z, m.side);
+        }
+        for (const b of m.bombs) {
+          if (b.resolved) continue;
+          if (b.due <= now) due.push({ m, b });
+          else if (cue && !b.released && now >= b.release) {
+            b.released = true;
+            cue('bombDrop', b.x, b.z, m.side);
+          }
+        }
+      }
       due.sort((a, b) => a.b.due - b.b.due || a.m.side - b.m.side);
       for (const { m, b } of due) {
         // Mark first; a renderer, retry, or snapshot cannot replay the damage.
@@ -126,9 +147,20 @@
             continue;
           }
         }
-        if (now < m.exit) continue;
-        if (m.drop && !m.drop.land(m.points)) cancel(m);
-        else m.terminal = { id: m.id, epoch: current, status: 'completed', time: m.exit };
+        if (now < m.exit) {
+          if (m.drop && cue) {
+            once(m, 'transportPass', m.launch, flightX(m, now), now);
+            once(m, 'canopyOpen', round(m.launch + 3.2), m.center, now);
+            once(m, 'canopyCloth', round(m.launch + 4), m.center, now);
+          }
+          continue;
+        }
+        if (m.drop && !m.drop.land(m.points)) {
+          cancel(m);
+          continue;
+        }
+        m.terminal = { id: m.id, epoch: current, status: 'completed', time: m.exit };
+        if (m.drop) once(m, 'touchdown', m.exit, m.center, now);
       }
     }
     function flightX(m, t) {

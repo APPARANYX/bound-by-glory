@@ -28,6 +28,7 @@ local factory_url, loop_url
 local looping, tank_id = {}, 0 -- the tanks' loops by key (natively); their one-shots count down from 0
 local made = 0
 
+local air_base
 local page = false -- the page's Web Audio plays (page-sound.js)
 local foley = true -- ?foley=0 (braid.foley=0): no footsteps, cloth or gear (audio.js)
 local falloff = "" -- ?foleyFalloff=linear: the first foley falloff (audio.js foleyLevel)
@@ -36,6 +37,7 @@ local function address(name)
     local tank = name:match("^tank/(.+)")
     if tank then return M.TANKS .. tank end
     local rel = name:gsub("^audio/", "")
+    if air_base and rel:match("^aircraft/") then return air_base .. rel end
     local here = rel:match("^local/(.+)")
     return here and M.LOCAL .. here or M.BASE .. rel
 end
@@ -46,6 +48,7 @@ function M.init(url, loops)
     falloff = s.option("foleyFalloff")
     local tanks, there = s.option("tankAudio"), s.option("foleyAudio")
     if html5 then
+        air_base = html5.run("new URL('air-audio/', location.href).href")
         M.TANKS = html5.run("new URL('tank-audio/', location.href).href")
         M.LOCAL = html5.run("new URL('foley-audio/', location.href).href")
     else
@@ -136,11 +139,15 @@ local function play(list)
         if v then
             go.set(v.url, "sound", c.res)
             local done = p[1]
-            sound.play(v.url, {delay = p[6], gain = math.min(1, p[3]), pan = p[4], speed = p[5],
-                start_time = p[8] or 0}, function()
+            local function finish(cancelled)
+                if v.finish ~= finish then return end -- stale callback after a stop or reuse
+                v.finish, v.play_id = nil, nil
                 free[#free + 1] = v
-                ended[#ended + 1] = done
-            end)
+                if not cancelled then ended[#ended + 1] = done end
+            end
+            v.finish, v.play_id = finish, done
+            sound.play(v.url, {delay = p[6], gain = math.min(1, p[3]), pan = p[4], speed = p[5],
+                start_time = p[8] or 0}, function() finish(false) end)
         else
             ended[#ended + 1] = p[1] -- not played: audio.js frees its place at once
         end
@@ -175,6 +182,21 @@ function M.output(out)
     end
     pump()
     play(out.play)
+    if out.stop then
+        if page then
+            html5.run("window.__braidSound.cancel(" .. json.encode(out.stop) .. ");void 0")
+        else
+            for _, id in ipairs(out.stop) do
+                for _, v in ipairs(voices) do
+                    if v.play_id == id then
+                        v.finish(true)
+                        sound.stop(v.url)
+                        break
+                    end
+                end
+            end
+        end
+    end
     M.status = out.status
 end
 
@@ -233,7 +255,10 @@ function M.reset()
     manifest_given = false
     loaded, ended = {}, {}
     if page then html5.run("window.__braidSound.stop();void 0") end
-    for _, v in ipairs(voices) do sound.stop(v.url) end
+    for _, v in ipairs(voices) do
+        if v.finish then v.finish(true) end
+        sound.stop(v.url)
+    end
 end
 
 return M

@@ -143,6 +143,12 @@ function snapshot() {
   }
   var td = listDelta(rt.traces || [], sentTraces);
   sentTraces = td.sent;
+  // The worker does not normally ship sound. Forward just this tick's A2 cues (not the 800-entry ring).
+  var airSounds;
+  if (Object.prototype.hasOwnProperty.call(b.stats, 'airSupport')) {
+    for (var j = b.sounds.length - 1; j >= 0 && b.sounds[j].t === b.time; j--)
+      if (b.sounds[j].air) (airSounds || (airSounds = [])).unshift(b.sounds[j]);
+  }
   var orderLen = sentOrder;
   sentOrder = b.order.length;
   return {
@@ -160,6 +166,7 @@ function snapshot() {
     grenades: b.grenades,
     smokes: b.smokes,
     stats: b.stats,
+    ...(airSounds ? { airSounds } : {}),
     objectives: objs,
     order: b.order.length !== orderLen ? b.order : null, // new men (respawns) only
     // The panel reads these, and on lab.js's copy they would read its own (never stepped) world state.

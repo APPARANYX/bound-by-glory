@@ -5281,11 +5281,14 @@
               ended: () => ended,
               forceSide: force =>
                 Number.isInteger(force) && force >= 0 && rt.i.kind[force] === K.FORCE ? rt.i.side[force] : -1,
+              cue(air, x, z, side) {
+                sound({ kind: 'air', air, x, z, side });
+              },
               impact(x, z, side) {
                 const bomb = { damage: 185, core: 4, reach: 24 };
                 shellBurst(x, z, side, bomb);
                 if (armor) armor.airBlast(x, z);
-                sound({ kind: 'explosion', x, z, side });
+                sound({ kind: 'explosion', air: 'bombExplosion', x, z, side });
                 mark({ kind: 'scorch', x, z, r: 6 });
                 if (terrain.damage) {
                   const before = terrain.damage.revision;
@@ -5995,6 +5998,8 @@
         smokes: smokes,
         marks: marks,
         sounds: sounds,
+        ...(airSupport && opts.airBombing === true ? { airBombing: true } : {}),
+        ...(airSupport && dropEnabled ? { airDrop: true } : {}),
         stats: stats,
         charges: CHARGES,
         nests: nests, // the guns in their nests (nests.js), or null

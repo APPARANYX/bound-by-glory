@@ -157,6 +157,10 @@
       active = 0,
       MAX_ACTIVE = 48,
       seen = { battle: null, seq: 0 },
+      airSources = new Set(),
+      airEnabled = false,
+      airEpoch = 0,
+      skipAir = false,
       watch = [], // per soldier: last action, stance, last fire
       voiceAt = [],
       squadVoiceAt = [],
@@ -175,7 +179,22 @@
           (typeof location !== 'undefined' && new URLSearchParams(location.search).get('foleyFalloff'))) ===
         'linear';
 
-    function loadManifest() {
+    // A PR preview normally shares the site's audio. Only its air clips may
+    // come from the separately verified Defold build on the same site.
+    function airPreviewBase() {
+      if (opts.base || typeof location === 'undefined' || !location.pathname) return null;
+      var i = location.pathname.indexOf('/preview/');
+      if (i < 0) return null;
+      var q = new URLSearchParams(location.search),
+        build = q.get('airAudioBuild');
+      if (q.get('audioBase') || !build || !/^[a-z0-9][a-z0-9-]{0,47}$/.test(build)) return null;
+      return location.pathname.slice(0, i + 1) + 'defold/' + build + '/air-audio/';
+    }
+    var airBase = airPreviewBase();
+    function hasAir(battle) {
+      return !!battle && (battle.airBombing === true || battle.airDrop === true);
+    }
+    function loadManifest(battle) {
       if (manifest || manifestErr) return Promise.resolve(manifest);
       return fetch(base + 'manifest.json', { cache: 'no-cache' })
         .then(function (r) {
@@ -184,6 +203,8 @@
         })
         .then(function (m) {
           manifest = m;
+          // Put the enabled mission clips ahead of general foley in the native fetch queue.
+          if (hasAir(battle)) preloadAir(battle);
           preload();
           return m;
         })
@@ -203,7 +224,12 @@
       var url = base + path,
         b = buffers[url];
       if (b) return b;
-      var p = fetch(url)
+      var airClip =
+        airBase &&
+        /^aircraft\/(?:bomber-pass-0[12]|bomb-drop-01|bomb-explosion-0[12]|transport-pass-0[12]|canopy-open-01|canopy-cloth-01|touchdown-01)\.mp3$/.test(
+          path
+        );
+      var p = fetch(airClip ? airBase + path : url)
         .then(function (r) {
           if (!r.ok) throw new Error(r.status);
           return r.arrayBuffer();
@@ -285,9 +311,11 @@
       } else gn.connect(master);
       active++;
       if (o.voice) voicesNow++;
+      if (o.air) airSources.add(s);
       s.onended = function () {
         active--;
         if (o.voice) voicesNow--;
+        if (o.air) airSources.delete(s);
       };
       s.start(ac.currentTime + (o.delay || 0) + Math.min(0.3, d / 343) * (o.noDelay ? 0 : 1), o.skip || 0);
       counters.played++;
@@ -393,6 +421,59 @@
         play(pick(list('grenades', 'pin'), n), g, e, L, { d: d });
         play(pick(list('grenades', 'spoon'), n + 1), g, e, L, { d: d, delay: 0.35 });
       } else play(pick(list('grenades', 'igniter'), n), g, e, L, { d: d });
+    }
+    function stopAir() {
+      airSources.forEach(function (s) {
+        if (s.stop) s.stop();
+      });
+      airSources.clear();
+    }
+    // The hosted catalog can predate drops. The pinned build supplies these
+    // five names even when the site still has only bombers and fighters.
+    var dropClips = {
+      transportPass: ['aircraft/transport-pass-01.mp3', 'aircraft/transport-pass-02.mp3'],
+      canopyOpen: ['aircraft/canopy-open-01.mp3'],
+      canopyCloth: ['aircraft/canopy-cloth-01.mp3'],
+      touchdown: ['aircraft/touchdown-01.mp3']
+    };
+    function aircraftClips(key) {
+      var files = list('aircraft', key);
+      return files.length ? files : dropClips[key] || [];
+    }
+    function preloadAir(battle) {
+      function loadKey(key) {
+        aircraftClips(key).forEach(load);
+      }
+      if (battle.airBombing) ['bomberPass', 'bombDrop', 'bombExplosion'].forEach(loadKey);
+      if (battle.airDrop) Object.keys(dropClips).forEach(loadKey);
+    }
+    var airGain = {
+      bombExplosion: 0.9,
+      bombDrop: 0.24,
+      bomberPass: 0.5,
+      transportPass: 0.46,
+      canopyOpen: 0.26,
+      canopyCloth: 0.15,
+      touchdown: 0.26
+    };
+    function airCue(e, L, n) {
+      // Only the bomber art has an upstream offset. Other cues already carry their source position.
+      var blast = e.air === 'bombExplosion',
+        offset = e.air === 'bomberPass' || e.air === 'bombDrop',
+        src = offset ? { x: e.x + (e.side === 0 ? -16 : 16), z: e.z } : e,
+        d = distTo(L, src.x, src.z),
+        reach = blast ? 800 : (manifest.runtime && manifest.runtime.aircraftMaxDistance) || 420,
+        gain = airGain[e.air],
+        clips = aircraftClips(e.air),
+        path = clips[e.side] || clips[0];
+      // Unavailable or cold clip: use a ready sibling, then the original explosion, never both.
+      function ready(p) {
+        var b = p && buffers[base + p];
+        return b && b !== 'bad' && !b.then;
+      }
+      if (!ready(path)) path = clips.find(ready);
+      if (!path && blast) path = pick(list('grenades', 'explosion'), n);
+      if (path) play(path, gain * MIX.combat * linear(d, reach, 1), src, L, { d: d, air: true });
     }
     function explosion(e, L, n) {
       var d = distTo(L, e.x, e.z);
@@ -661,7 +742,14 @@
     /* ---- per frame ---- */
     function update(battle, L, speed) {
       if (!enabled || !ac || !manifest || !battle) return;
-      if (seen.battle !== battle) {
+      if (seen.battle !== battle || (airEnabled && airEpoch !== battle.rt.epoch)) {
+        stopAir();
+        airEnabled = hasAir(battle);
+        if (airEnabled) {
+          airEpoch = battle.rt.epoch;
+          preloadAir(battle);
+        }
+        skipAir = false;
         seen.battle = battle;
         seen.seq = battle.sounds && battle.sounds.length ? battle.sounds[battle.sounds.length - 1].seq : 0;
         watch = [];
@@ -670,7 +758,10 @@
         return;
       }
       var list0 = battle.sounds || [],
-        start = 0;
+        start = 0,
+        silentAir = skipAir || battle.ended;
+      skipAir = false;
+      if (airEnabled && (speed > 2 || battle.ended)) stopAir();
       while (start < list0.length && list0[start].seq <= seen.seq) start++;
       // Above 2x the battle is too fast to hear: skip, do not pile up.
       if (speed > 2) {
@@ -680,7 +771,10 @@
       for (var k = start; k < list0.length; k++) {
         var e = list0[k],
           n = e.seq;
-        if (e.kind === 'fire') gunshot(e, L, n, speed);
+        if (e.air) {
+          // A resume or a long skip consumes old events silently. No delayed retry on decode.
+          if (airEnabled && !silentAir && battle.time - e.t <= 0.4) airCue(e, L, n);
+        } else if (e.kind === 'fire') gunshot(e, L, n, speed);
         else if (e.kind === 'impact') impact(e, L, n);
         else if (e.kind === 'flesh') flesh(e, L, n);
         else if (e.kind === 'throw') {
@@ -698,9 +792,11 @@
       watchSoldiers(battle, L, speed);
     }
 
-    function setEnabled(on) {
+    function setEnabled(on, battle) {
       enabled = !!on;
       if (!enabled) {
+        skipAir = true;
+        stopAir();
         if (master) master.gain.value = 0;
         return Promise.resolve(true);
       }
@@ -730,7 +826,7 @@
           if (ac.state !== 'running') throw new Error('AudioContext is ' + ac.state);
           unlockErr = null;
           master.gain.value = volume;
-          return loadManifest();
+          return loadManifest(battle);
         })
         .then(function (m) {
           if (!m) enabled = false;

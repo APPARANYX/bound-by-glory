@@ -151,10 +151,30 @@ jobs:
           ssh-key: ${{ secrets.PRIVATE_AUDIO_READ_KEY }}
           path: .runtime/private-audio
           sparse-checkout: |
+            aircraft
             footsteps
             foley
             vehicles
           persist-credentials: false
+
+      # Explicit list keeps the rest of the private library outside this preview.
+      - name: Stage the enabled air preview clips for release and debug
+        if: hashFiles('braid/air-flight-check.cjs') != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          names=(bomber-pass-01 bomber-pass-02 bomb-drop-01 bomb-explosion-01 bomb-explosion-02)
+          if [[ -f braid/air-drop-check.cjs ]]; then
+            names+=(transport-pass-01 transport-pass-02 canopy-open-01 canopy-cloth-01 touchdown-01)
+          fi
+          for to in "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/debug"; do
+            for name in "${names[@]}"; do
+              for ext in mp3 ogg; do
+                clip="aircraft/$name.$ext"
+                install -Dm644 ".runtime/private-audio/$clip" "$to/air-audio/$clip"
+              done
+            done
+          done
 
       - name: Add the soldier foley
         shell: bash
