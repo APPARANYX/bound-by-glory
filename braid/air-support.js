@@ -6,7 +6,20 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
   const BLAST_LIFE = 3.6,
-    LIMIT = 1;
+    LIMIT = 1,
+    // Port-side visual offsets from the transported aircraft atlases.
+    // The Ju 52 hull and tail are wider than the C-47's at these stations.
+    DOOR_SIDE = [0.62, 1.15],
+    TAIL_CLEARANCE = [4.8, 5.4],
+    // Mission altitude sets door-to-ground time. The effective average
+    // includes the opening, so the static line still snaps taut on time.
+    STANDARD_FT = 600,
+    DESCENT_FT_PER_SECOND = 18,
+    FIRST_EXIT = 2.8,
+    EXIT_TIME = 0.4,
+    OPEN_TIME = 2,
+    FLARE_TIME = 0.6,
+    SILK_TIME = 3.2;
   const copy = v => JSON.parse(JSON.stringify(v));
   const cap = (v, a, b) => Math.max(a, Math.min(b, v));
   const round = t => +t.toFixed(6);
@@ -55,9 +68,16 @@
         req.z > size
       )
         return null;
+      const altitudeFt =
+        req.kind === 'drop' ? (req.altitudeFt === undefined ? STANDARD_FT : req.altitudeFt) : undefined;
+      if (req.kind === 'drop' && (!Number.isFinite(altitudeFt) || altitudeFt < 300 || altitudeFt > 1000))
+        return null;
       const previous = missions.find(m => m.side === side && m.id === req.id);
       if (previous)
-        return previous.receipt.kind === req.kind && previous.x === req.x && previous.z === req.z
+        return previous.receipt.kind === req.kind &&
+          previous.x === req.x &&
+          previous.z === req.z &&
+          previous.altitudeFt === altitudeFt
           ? copy(previous.receipt)
           : null;
       if (missions.filter(m => m.side === side).length >= LIMIT) return null;
@@ -97,12 +117,19 @@
             });
           }
       const receipt = { id: req.id, kind: req.kind, epoch: current, accepted: true, launch, end: exit };
+      // A transport clears the map with the other aircraft, while the
+      // passengers and their reservation remain active until they land.
+      if (drop) {
+        const airborne = Math.round((altitudeFt * 10) / DESCENT_FT_PER_SECOND) / 10;
+        receipt.end = round(launch + FIRST_EXIT + airborne + FLARE_TIME);
+      }
       missions.push({
         id: req.id,
         side,
         x: req.x,
         z: req.z,
         center,
+        altitudeFt,
         launch,
         exit,
         dir,
@@ -130,6 +157,49 @@
     function abort() {
       sync();
       for (const m of missions) if (!m.terminal) cancel(m);
+    }
+    // Held movement is sampled once per world tick, independent of the render rate.
+    function steerDrop(x, z, leave) {
+      sync();
+      const m = missions.find(v => v.pilot && !v.terminal);
+      if (!m || ended()) return false;
+      if (leave === true) {
+        m.pilot = null;
+        return true;
+      }
+      if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+      const length = Math.max(1, Math.hypot(x, z));
+      m.pilot.x = x / length;
+      m.pilot.z = z / length;
+      return true;
+    }
+    function playerGlide(m, now, touch) {
+      const path = m.glide[0];
+      if (now < path.at) return;
+      // Offer this seat only at exit. Giving it up never triggers a second takeover.
+      if (m.pilot === undefined && now < touch) {
+        m.pilot = m.drop.available() ? { at: now, x: 0, z: 0 } : null;
+      }
+      if (!m.pilot) return;
+      if (!m.drop.available()) {
+        m.pilot = null;
+        return;
+      }
+      const p = m.pilot;
+      const dt = cap(now - p.at, 0, 0.2);
+      p.at = now;
+      // The harness takes load as the canopy opens. Ease off for the flare.
+      const speed = 2 * cap((now - path.at) / OPEN_TIME, 0, 1) * cap((touch - now) / 0.8, 0, 1);
+      if (!dt || !speed || (!p.x && !p.z)) return;
+      const old = m.points[0];
+      const target = m.drop.guide(m.points, p.x * speed * dt, p.z * speed * dt);
+      if (!target) return;
+      // Translate the remaining arc with the canopy. The same displacement
+      // reaches both the visible jumper this tick and the final arrival site.
+      const from = path.turn || path;
+      from.x += target[0] - old[0];
+      from.z += target[1] - old[1];
+      m.points[0] = target;
     }
     // A shared cue per formation keeps simultaneous canopies from stacking.
     // Never replay events that a time jump, cancellation or reset skipped.
@@ -179,59 +249,130 @@
       }
       for (const m of missions) {
         if (m.terminal || now < m.launch) continue;
-        // Choose one complete formation before release. Recheck the same points at
-        // touchdown or cancel atomically. No body, capture, or order while in flight.
+        // Choose a complete formation before release. Flight paths stay private
+        // to the world; rendering a snapshot never changes the landing plan.
         if (m.drop && !m.points) {
           m.points = m.drop.sites(m.center, m.z, m.dir);
           if (!m.points) {
             cancel(m);
             continue;
           }
+          m.glide = m.points.map((_, i) => {
+            const at = round(m.launch + FIRST_EXIT + 0.4 * (i % 4) + 0.1 * Math.floor(i / 4));
+            return {
+              at,
+              side: m.side,
+              dir: m.dir,
+              x: flightX(m, at) - m.dir * 5,
+              z: m.z + DOOR_SIDE[m.side] * m.dir
+            };
+          });
+          m.nextCheck = round(m.launch + 6.5); // all canopies fully open
         }
-        if (now < m.exit) {
+        if (m.drop && now < m.receipt.end) {
+          const touch = round(m.receipt.end - FLARE_TIME);
+          playerGlide(m, now, touch);
+          if (now >= touch && !m.drop.clear(m.points)) {
+            cancel(m);
+            continue;
+          }
+          if (now >= m.nextCheck && touch - now >= 0.8) {
+            const next = m.drop.steer(m.points, Math.min(12, Math.floor(2 * (touch - now))));
+            next.forEach((point, i) => {
+              if (point === m.points[i]) return;
+              // Start the new glide at the current position, never at a new door.
+              const path = m.glide[i];
+              const [x, z] = position(path, m.points[i], now, touch);
+              path.turn = { at: now, x, z };
+            });
+            m.points = next;
+            m.nextCheck = round(now + 0.5);
+          }
+        }
+        if (now < m.receipt.end) {
           if (m.drop && cue) {
             once(m, 'transportPass', m.launch, flightX(m, now), now);
-            once(m, 'canopyOpen', round(m.launch + 3.2), m.center, now);
-            once(m, 'canopyCloth', round(m.launch + 4), m.center, now);
+            once(m, 'canopyOpen', round(m.launch + FIRST_EXIT + EXIT_TIME), m.center, now);
+            once(m, 'canopyCloth', round(m.launch + FIRST_EXIT + OPEN_TIME), m.center, now);
           }
           continue;
         }
-        if (m.drop && !m.drop.land(m.points)) {
+        if (m.drop && !m.drop.land(m.points, !!m.pilot)) {
           cancel(m);
           continue;
         }
-        m.terminal = { id: m.id, epoch: current, status: 'completed', time: m.exit };
-        if (m.drop) once(m, 'touchdown', m.exit, m.center, now);
+        m.terminal = { id: m.id, epoch: current, status: 'completed', time: m.receipt.end };
+        if (m.drop) once(m, 'touchdown', m.receipt.end, m.center, now);
       }
     }
     function flightX(m, t) {
       return m.center + m.dir * (t - m.launch - 3.6) * 20;
     }
+    // Carry forward out of the door, then ease out to zero lateral speed
+    // at the start of the collapse clip. The last frame is the exact spawn.
+    function position(path, point, t, touch) {
+      const from = path.turn || path;
+      if (t <= from.at) return [from.x, from.z];
+      if (t >= touch) return point;
+      const drift = ((touch - t) / (touch - from.at)) ** 2;
+      // Initial forward momentum dies away as the static line extends.
+      // A correction under canopy starts at the current point without a second launch.
+      const carry = path.turn ? 0 : path.dir * 6 * (1 - Math.exp(-2.75 * (t - path.at)));
+      // Push away from the port door before gliding toward the assigned
+      // slot. Reference the actual door, never the center of the fuselage.
+      // Hold the port offset through the tail crossing before steering
+      // toward the designated row, including for a full 16-person flight.
+      const clear = path.turn ? 0 : 0.58;
+      const step = path.turn
+        ? 0
+        : path.dir * TAIL_CLEARANCE[path.side] * (1 - (1 - cap((t - path.at) / 0.3, 0, 1)) ** 2);
+      const lateral = Math.min(1, (touch - t) / (touch - from.at - clear)) ** 2;
+      // A visual coordinate repeats in four draw layers. Keep in-flight packets
+      // compact without rounding either the exit or the exact landing point.
+      return [
+        round(point[0] + (from.x + carry - point[0]) * drift),
+        round(point[1] + (from.z + step - point[1]) * lateral)
+      ];
+    }
     // Timed art only. All passengers finish the touchdown clip together at activation.
     function passengers(m, t, heading, out) {
-      const touch = round(m.exit - 0.6);
-      m.points.forEach(([x, z], i) => {
-        const release = round(m.launch + 2.8 + 0.4 * (i % 4) + 0.1 * Math.floor(i / 4));
+      const touch = round(m.receipt.end - FLARE_TIME);
+      m.points.forEach((point, i) => {
+        const release = m.glide[i].at;
         if (t < release) return;
         const age = round(t - release),
           settled = t >= touch;
-        const phase = settled ? 'touchdown' : age < 0.4 ? 'exit' : age < 1.2 ? 'deploy' : 'descent';
+        const phase = settled
+          ? 'touchdown'
+          : age < EXIT_TIME
+            ? 'exit'
+            : age < OPEN_TIME
+              ? 'deploy'
+              : 'descent';
         const progress = settled
-          ? (t - touch) / 0.6
-          : age < 0.4
-            ? age / 0.4
-            : age < 1.2
-              ? (age - 0.4) / 0.8
-              : (age - 1.2) % 1;
-        const h = cap((touch - t) / (touch - release - 1.2), 0, 1);
-        const drift = Math.max(0, 1 - age / 3);
+          ? (t - touch) / FLARE_TIME
+          : age < EXIT_TIME
+            ? age / EXIT_TIME
+            : age < OPEN_TIME
+              ? (age - EXIT_TIME) / (OPEN_TIME - EXIT_TIME)
+              : (age - OPEN_TIME) % 1;
+        // Ease into the opening drop, then coast at the suspended rate.
+        const h =
+          age < EXIT_TIME
+            ? 1
+            : age < OPEN_TIME
+              ? 1 - 0.11 * progress ** 2 * (2 - progress)
+              : 0.89 * cap((touch - t) / (touch - release - OPEN_TIME), 0, 1);
+        const [x, z] = position(m.glide[i], point, t, touch);
         out.push({
           side: m.side,
-          x: x + (flightX(m, release) - m.dir * 5 - x) * drift,
-          // Both transports have a visible side exit three art units off centre.
-          // Fade the door offset into the assigned landing as the canopy deploys.
-          z: z + (m.z - 3 * m.dir - z) * drift,
+          x,
+          z,
           heading,
+          age,
+          ...(age < OPEN_TIME
+            ? { doorX: flightX(m, t) - m.dir * 5, doorZ: m.z + DOOR_SIDE[m.side] * m.dir }
+            : {}),
           phase,
           progress,
           h
@@ -247,7 +388,9 @@
         jumpers = reserveDrop ? [] : null,
         planes = [],
         falling = [],
-        blasts = [];
+        blasts = [],
+        silks = [];
+      let playerDrop, landedPlayer;
       for (const m of visible) {
         const heading = (m.dir * Math.PI) / 2;
         // Fictional visual movement only. No aircraft collision/ground unit.
@@ -262,7 +405,22 @@
             altitude: fighter ? 0.5 : 1,
             alpha: Math.min(1, (t - m.launch) * 2, (m.exit - t) * 2)
           });
-          if (m.points) passengers(m, t, heading, jumpers);
+        }
+        if (!m.aborted && m.points && t < m.receipt.end) {
+          const start = jumpers.length;
+          passengers(m, t, heading, jumpers);
+          if (m.pilot && jumpers[start]) {
+            const { x, z, side, phase, h } = jumpers[start];
+            playerDrop = { x, z, side, phase, h };
+          }
+        }
+        if (m.drop && m.terminal && !m.aborted) {
+          landedPlayer = landedPlayer || m.drop.playing();
+          // Only detached fabric outlives the roster handoff.
+          if (t >= m.receipt.end && t < round(m.receipt.end + SILK_TIME)) {
+            const progress = round((t - m.receipt.end) / SILK_TIME);
+            for (const [x, z] of m.points) silks.push({ side: m.side, x, z, heading, progress });
+          }
         }
         for (const b of m.bombs) {
           if (!m.aborted && !b.resolved && t >= b.release && t < b.due)
@@ -277,6 +435,9 @@
         planes,
         falling,
         blasts,
+        ...(silks.length ? { silks } : {}),
+        ...(playerDrop ? { playerDrop } : {}),
+        ...(landedPlayer ? { landedPlayer } : {}),
         ...(jumpers ? { jumpers } : {}),
         budget: [0, 1].map(side => LIMIT - visible.filter(m => m.side === side).length),
         ...(strafe
@@ -288,6 +449,7 @@
     }
     return {
       request,
+      steerDrop,
       sync,
       result,
       step,

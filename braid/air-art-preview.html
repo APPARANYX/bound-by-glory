@@ -14,7 +14,7 @@
  try{
   const m=await fetch('sprites/air/air.json').then(r=>{if(!r.ok)throw Error('Manifest HTTP '+r.status);return r.json()});
   const sheets={};await Promise.all(Object.entries(m.atlases).map(([key,a])=>new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>{sheets[key]=im;resolve()};im.onerror=()=>reject(Error('Could not load '+a.file));im.src='sprites/air/'+a.file})));
-  function stamp(ctx,f,x,y,size){if(!f)return;ctx.save();ctx.globalAlpha=f.alpha??1;ctx.drawImage(sheets[f.atlas],...f.rect,x-size/2,y-size/2,size,size);ctx.restore()}
+  function stamp(ctx,f,x,y,size){if(!f)return;ctx.save();ctx.globalAlpha=f.alpha??1;ctx.drawImage(sheets[f.atlas],...f.rect,x-size/2,y-size*(f.quad?f.quad[1]/f.quad[0]:1)/2,size,size*(f.quad?f.quad[1]/f.quad[0]:1));ctx.restore()}
   function label(ctx,s,x,y){ctx.fillStyle='#eef2e8';ctx.font='16px system-ui';ctx.textAlign='center';ctx.fillText(s,x,y)}
   function field(c){c.fillStyle='#526348';c.fillRect(0,0,c.canvas.width,c.canvas.height);}
   const p=document.getElementById('planes').getContext('2d');field(p);
@@ -25,21 +25,34 @@
   function tick(now){
    const age=(pause?hold:now-start)/1000;
    field(g);field(b);
-   const t=age%7;
-   const phase=t<.75?'exit':t<2.2?'deploy':t<5.4?'descent':'touchdown';
-   const progress=phase==='exit'?t/.75:phase==='deploy'?(t-.75)/1.45:phase==='descent'?((t-2.2)%1.4)/1.4:(t-5.4)/1.6;
+   // Use the live draw packets and the first jumper's timing. His pack
+   // stays centred here so the door travels away from him on this reel.
+   const touch=33.3,join=touch+.6,t=age%(join+3.8),landed=t>=join;
+   const phase=t<.4?'exit':t<2?'deploy':t<touch?'descent':t<join?'touchdown':'drift';
+   const progress=t<.4?t/.4:t<2?(t-.4)/1.6:t<touch?(t-2)%1:t<join?(t-touch)/.6:(t-join)/3.2;
+   const alt=document.getElementById('high').checked&&t<touch?1:0;
    for(let i=0;i<2;i++){
-    const side=i?'ge':'us',x=240+i*480,alt=document.getElementById('high').checked?1:0;
-    const f=BraidAirArt.sampleDrop(m,side,phase,progress,alt);
-    label(g,side==='us'?'US paratrooper':'German paratrooper',x,24);
-    if(document.getElementById('layers').checked){
-     stamp(g,f.soldier,x-145,203,170);label(g,'Soldier',x-145,350);
-     stamp(g,f.straps,x,203,170);label(g,'Straps',x,350);
-     stamp(g,f.canopy,x+145,203,170);label(g,'Canopy',x+145,350);
-    }else{
-     const size=310; stamp(g,f.soldier,x,195,size*f.soldierRelativeSpan);stamp(g,f.straps,x,195,size);stamp(g,f.canopy,x,195,size);
-     stamp(g,f.soldier,x+170,305,148);label(g,'Pose detail',x+170,370);
+    const dir=i?-1:1,x=240+i*480;
+    const j={side:i,x:0,z:0,h:alt,phase,progress,heading:dir*Math.PI/2,age:t};
+    if(t<2){j.doorX=dir*13*t;j.doorZ=12*(alt-1)-dir*4*Math.min(1,t/.3);}
+    const state={planes:[],blasts:[],falling:[],jumpers:landed?[]:[j],silks:landed?[j]:[]};
+    const packet=BraidAirArt.sampleBattle(m,state);
+    label(g,i?'German paratrooper':'US paratrooper',x,24);
+    const split=document.getElementById('layers').checked;
+    g.save();g.beginPath();g.rect(x-239,44,478,302);g.clip();
+    const scale=split?13:t<2?28:29;
+    for(const [k,layer] of ['soldier','straps','canopy'].entries()){
+      const image=sheets[k?'parachutes':'jumpers'];
+      for(const [px,pz,angle,w,h,alpha,...rect] of packet[layer]||[]){
+        g.save();
+        const off=t<2?dir*1.5:landed?progress*4:0;
+        g.translate(x+(split?(k-1)*151:0)+(px-off)*scale,198-(pz-12*alt)*scale);
+        g.rotate(angle);g.globalAlpha=alpha;
+        g.drawImage(image,...rect,-w*scale/2,-h*scale/2,w*scale,h*scale);g.restore();
+      }
     }
+    g.restore();
+    if(split)for(const [k,name] of ['Soldier','Lines','Canopy'].entries())label(g,name,x+(k-1)*151,355);
    }
    label(g,phase.toUpperCase(),480,397);
    const blast=BraidAirArt.sampleBomb(m,(age%5.4)/5.0);stamp(b,blast,480,171,320);

@@ -4824,9 +4824,9 @@
         }
         return best;
       }
-      function freeNear(x, z, legal) {
+      function freeNear(x, z, legal, radius = 12) {
         if (legal ? legal(x, z) : free(x, z, WALL_MARGIN)) return [x, z];
-        for (var r = 1; r <= 12; r += 1)
+        for (var r = 1; r <= radius; r += 1)
           for (var a = 0; a < 16; a++) {
             var qx = clamp(x + Math.sin((a / 16) * Math.PI * 2) * r, 2, size - 2),
               qz = clamp(z + Math.cos((a / 16) * Math.PI * 2) * r, 2, size - 2);
@@ -4837,12 +4837,34 @@
       // Air passengers hold real manpower and room in the same runtime as a ground arrival.
       // Only a complete set of vacant sites can cross the boundary into ordinary infantry.
       let airSlots = 0;
+      // Walkable cover includes house floors, trenches, foxholes and craters.
+      // For a landing we want open ground under the man and around his feet.
+      function evenGround(x, z) {
+        if (terrain.featureAt(x, z) || terrain.buildingAt(x, z)) return false;
+        const water = terrain.watercourse;
+        if (!water) return true;
+        const surface = water.surface(x, z);
+        return surface === 'land' || surface === 'sand';
+      }
       function openLanding(x, z) {
-        if (!free(x, z, WALL_MARGIN) || terrain.buildingAt(x, z) || isClaimed(x, z)) return false;
-        const surface = terrain.watercourse && terrain.watercourse.surface(x, z);
-        if (surface === 'deep' || surface === 'ford' || surface === 'surf') return false;
+        const clearance = 1.6;
+        if (!free(x, z, clearance) || !evenGround(x, z) || isClaimed(x, z)) return false;
         const near = v => dist(v.x, v.z, x, z) < SPACE;
-        return !(armor && armor.tanks.some(near)) && !(trucks && trucks.trucks.some(near));
+        if ((armor && armor.tanks.some(near)) || (trucks && trucks.trucks.some(near))) return false;
+        let canWalkOut = false;
+        for (let i = 0; i < 8; i++) {
+          const dx = Math.cos((i * Math.PI) / 4),
+            dz = Math.sin((i * Math.PI) / 4);
+          if (!evenGround(x + dx * clearance, z + dz * clearance)) return false;
+          if (canWalkOut) continue;
+          const px = x + dx * 3,
+            pz = z + dz * 3;
+          canWalkOut =
+            free(px, pz, WALL_MARGIN) &&
+            evenGround(px, pz) &&
+            !terrain.segmentBlocked(x, z, px, pz, WALL_MARGIN);
+        }
+        return canWalkOut;
       }
       function reserveDrop(side) {
         if (perSquad < 1 || perSquad > 16) return null;
@@ -4875,14 +4897,60 @@
           }
           return points;
         }
-        function land(points) {
-          if (!held || rt.n + airSlots > rt.cap || !points.every(([x, z]) => openLanding(x, z))) return false;
+        // Preserve every other man's place. Limit corrections to what can be
+        // reached before the flare. A temporary obstruction can clear on its own.
+        function steer(points, radius) {
+          const next = points.slice();
+          points.forEach(([x, z], i) => {
+            if (openLanding(x, z)) return;
+            const legal = (px, pz) =>
+              next.every(([a, b], j) => i === j || (px - a) ** 2 + (pz - b) ** 2 >= CLAIM_R2) &&
+              openLanding(px, pz);
+            const site = freeNear(x, z, legal, radius);
+            if (site) next[i] = site;
+          });
+          return next;
+        }
+        // Move the first slot only. Slide an angled input along a blocked
+        // edge rather than skipping over it, or pushing another man aside.
+        function guide(points, dx, dz) {
+          const [x, z] = points[0];
+          const safe = (px, pz) =>
+            points.every(([a, b], i) => !i || (px - a) ** 2 + (pz - b) ** 2 >= CLAIM_R2) &&
+            openLanding(px, pz);
+          if (safe(x + dx, z + dz)) return [x + dx, z + dz];
+          if (dx && dz) {
+            if (safe(x + dx, z)) return [x + dx, z];
+            if (safe(x, z + dz)) return [x, z + dz];
+          }
+          return null;
+        }
+        function clear(points) {
+          return points.every(([x, z]) => openLanding(x, z));
+        }
+        const player = side === 0 && opts.airDropPlayer === true;
+        let landed = null;
+        function playing() {
+          return landed && rt.player === landed.idx ? landed.id : null;
+        }
+        function land(points, controlled) {
+          if (!held || rt.n + airSlots > rt.cap || !clear(points)) return false;
           // Consume the escrow in the normal arrival transaction. No second roster or order path.
           release();
-          arrive(side, points);
+          const first = arrive(side, points);
+          if (player && controlled && rt.player < 0 && rt.possess(first.idx)) landed = first;
           return true;
         }
-        return { sites, land, release };
+        return {
+          sites,
+          steer,
+          clear,
+          land,
+          release,
+          guide,
+          available: () => player && rt.player < 0,
+          playing
+        };
       }
       function arrive(side, landing) {
         var S = reinforce.sides[side],
@@ -4920,6 +4988,7 @@
           squad: sqId,
           at: landing ? 'airborne' : post ? post.id : 'start line'
         });
+        return fresh[0];
       }
       function initReinforcements() {
         var R = reinforce;
@@ -5355,6 +5424,13 @@
       if (airSupport) {
         // Release an in-flight squad on reset, even if no further tick or snapshot is requested.
         if (dropEnabled) rt.resetAirSupport = airSupport.sync;
+        if (dropEnabled && opts.airDropPlayer === true) {
+          rt.steerDrop = (x, z, leave) => {
+            // A worker's exit input can cross the exact tick of the handoff.
+            if (leave === true && airSupport.snapshot().landedPlayer) return rt.release();
+            return airSupport.steerDrop(x, z, leave);
+          };
+        }
         rt.adapter.requestAirSupport = airSupport.request;
         rt.adapter.airSupportResult = airSupport.result;
         Object.defineProperty(stats, 'airSupport', {
@@ -5369,6 +5445,7 @@
               id: 'preview-' + side,
               epoch: rt.epoch,
               kind: opts.airBombing === true ? 'bomb' : dropEnabled ? 'drop' : 'strafe',
+              altitudeFt: opts.airDropAltitudeFt,
               x: size * (side ? 0.68 : 0.32),
               z: size * 0.5
             });

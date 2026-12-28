@@ -110,6 +110,8 @@ const OPTIONS = [
   'aa',
   'airBombing', // A2: bombing only when explicitly enabled with airSupport
   'airDemo', // A2: explicit isolated visual-test requests; never normal gameplay
+  'airDropAltitudeFt', // optional transport height for the A3 preview
+  'airDropPlayer', // A3: explicit seat on the first US jump
   'airDrop', // A3: opt-in with master and a reinforcement pool
   'airStrafe', // A4: fighter pass only with master opt-in
   'airSupport', // A2: master opt-in, default remains absent

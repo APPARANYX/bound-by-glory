@@ -79,40 +79,58 @@ const clean = vm.runInNewContext(script)('{}');
 // One squad from each side stays visual until a single ordinary join at touchdown.
 // Switch packet modes mid-flight. Only the canopy fades over the passenger.
 {
-  const game = vm.runInNewContext(script)(
-    JSON.stringify({
-      scenario: 'meeting',
-      seed: 4,
-      squads: 1,
-      enemySquads: 1,
-      perSquad: 4,
-      armor: 0,
-      trucks: 0,
-      airSupport: true,
-      airDrop: true,
-      airDemo: true
-    })
-  );
+  const transport = airDropPlayer =>
+    vm.runInNewContext(script)(
+      JSON.stringify({
+        scenario: 'meeting',
+        seed: 4,
+        squads: 1,
+        enemySquads: 1,
+        perSquad: 4,
+        armor: 0,
+        trucks: 0,
+        airSupport: true,
+        airDrop: true,
+        airDropPlayer,
+        airDemo: true
+      })
+    );
+  // First man out at 4.8 s. A 600 ft drop takes 33.3 s, then 0.6 s to stand.
+  const ground = 38.1,
+    join = 38.7,
+    joinTick = Math.round(join * 10),
+    clear = 41.9;
+  const game = transport();
   let f = JSON.parse(game(JSON.stringify({ peek: true, packet: 2 })));
   let high = false,
     low = false,
     joins = 0,
     peak = 0;
-  for (let tick = 0; tick < 140 && !f.ended; ++tick) {
+  for (let tick = 0; tick < Math.round(clear * 10) + 2 && !f.ended; ++tick) {
     f = JSON.parse(game(JSON.stringify({ packet: 1 + (tick % 2) })));
+    assert.ok(!f.drop && !f.player);
     peak = Math.max(peak, Buffer.byteLength(JSON.stringify(f.air)));
     assert.equal(f.air.blast.length, 0);
-    if (f.time < 12) assert.equal(f.men.length, 8);
-    if (f.air.canopy?.length === 8) {
+    if (f.time < join) assert.equal(f.men.length, 8);
+    // During extraction the static line shares the straps layer. Count
+    // individual harnesses only once the entire formation is under silk.
+    if (f.time >= 8.4 && f.time < ground) {
+      assert.equal(f.air.canopy.length, 8);
       assert.equal(f.air.chuteShadow.length, 8);
       assert.equal(f.air.straps.length, 8);
       assert.equal(f.air.soldier.length, 8);
       assert.ok([...f.air.straps, ...f.air.soldier].every(row => row[5] === 1));
       high ||= f.air.canopy.every(row => row[5] === 0.5);
-      low ||= f.air.canopy.every(row => row[5] === 1);
+      low ||= f.air.canopy.every(row => row[5] > 0.98 && row[5] <= 1);
+    }
+    if (f.time >= 12) assert.equal(f.air.flight.length, 0);
+    if (f.time >= join && f.time < clear) {
+      assert.equal(f.air.canopy.length, 8);
+      assert.equal(f.air.chuteShadow.length, 8);
+      assert.ok(!f.air.soldier && !f.air.straps);
     }
     if (f.joined) {
-      assert.equal(f.time, 12);
+      assert.equal(f.time, join);
       assert.equal(f.joined.length, 8);
       assert.ok(!f.air.soldier);
       joins++;
@@ -122,6 +140,47 @@ const clean = vm.runInNewContext(script)('{}');
   assert.equal(joins, 1);
   assert.equal(f.men.length, 16);
   assert.deepEqual(f.air, { shadow: [], flight: [], blast: [] });
+
+  // The same screen-relative stick steers the first jumper, then walks him.
+  // Exit under canopy gives up the seat without losing the reinforcement.
+  for (const leave of [false, true]) {
+    const play = transport(true);
+    let last;
+    for (let i = 1; i <= joinTick + 2; ++i) {
+      const pl = {
+        now: 100 * i,
+        mz: 1,
+        exit: leave ? i === 80 : i === joinTick + 2,
+        next: i === 66,
+        firing: i <= joinTick + 1,
+        grenade: i === 70
+      };
+      // Alternate packets around the join. Only packet 1 carries hud.id.
+      const packet = 1 + ((joinTick + i) % 2);
+      const frame = JSON.parse(play(JSON.stringify({ packet, views: i >= joinTick ? 6 : 0, pl })));
+      assert.equal(!!frame.drop, i >= 48 && i < (leave ? 80 : joinTick));
+      if (frame.drop) {
+        last = frame.drop;
+        assert.deepEqual([last.x, last.y], frame.air.soldier[0].slice(0, 2));
+      }
+      assert.equal(frame.shots + frame.thrown, 0);
+      if (i === joinTick) assert.equal(frame.joined.length, 8);
+      if (leave || i < joinTick || i === joinTick + 2) assert.equal(frame.player, 0);
+      else {
+        assert.equal(frame.player, 9);
+        const man = frame.men[frame.player - 1];
+        if (i === joinTick) {
+          assert.equal(frame.hud.id, 'us-r1-m0');
+          assert.ok(last.z > 260);
+          assert.deepEqual(man.slice(0, 2), [last.x, last.z]);
+          assert.ok(frame.air.canopy.length < 8); // ground sight applies to the detached cloth
+        } else {
+          assert.ok(frame.pv && man[1] > last.z);
+          assert.ok(frame.views.every(v => v.c));
+        }
+      }
+    }
+  }
   console.log('A3: 8 passengers, peak air packet ' + peak + ' bytes, single roster transition');
 }
 

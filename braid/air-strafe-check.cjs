@@ -88,6 +88,13 @@ assert.equal(result(mixed, 'us').status, 'completed');
   advance(b, 14);
   assert.equal(b.stats.airSupport.strafeRounds, 15);
   assert.equal(b.stats.airSupport.impacts, 0);
+  assert.equal(b.reinforce.log.filter(r => r.at === 'airborne').length, 0);
+  assert.equal(result(b, 'us'), null);
+  assert.equal(b.stats.airSupport.jumpers.length, 4);
+  advance(b, 38.6);
+  assert.equal(result(b, 'us'), null);
+  assert.equal(b.stats.airSupport.jumpers.length, 4);
+  advance(b, 38.7);
   assert.equal(b.reinforce.log.filter(r => r.at === 'airborne').length, 1);
   assert.deepEqual(
     b.reinforce.sides.map(s => s.pool),

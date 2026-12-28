@@ -646,7 +646,7 @@
     return state.view === 'B' ? state.a : state.b;
   }
 
-  function makeBattle(which) {
+  function makeBattle(which, comparing) {
     var sc = scenario();
     var doctrine = DOCTRINES[el('doctrine').value].doctrine;
     var config = null,
@@ -994,6 +994,20 @@
     made.destruction = /[?&]destruction=1(&|$)/.test(location.search);
     for (const flag of ['airSupport', 'airBombing', 'airDrop', 'airStrafe', 'airDemo'])
       if (new RegExp('[?&]' + flag + '=1(&|$)').test(location.search)) made[flag] = true;
+    if (made.airSupport && made.airDrop && made.airDemo) {
+      const altitude = /[?&]airDropAltitudeFt=([0-9]+)(&|$)/.exec(location.search);
+      if (altitude && +altitude[1] >= 300 && +altitude[1] <= 1000) made.airDropAltitudeFt = +altitude[1];
+    }
+    // A/B comparisons stay autonomous, as does a camera-only Lab.
+    if (
+      !comparing &&
+      made.airSupport &&
+      made.airDrop &&
+      made.respawn &&
+      /[?&]airDropPlayer=1(&|$)/.test(location.search) &&
+      !NO_PLAYER
+    )
+      made.airDropPlayer = true;
     var built = BraidWorld.createBattle(made);
     built.__opts = made; // simWorker: the worker builds the same battle from these
     return built;
@@ -1001,6 +1015,7 @@
 
   function reset() {
     // A new battle ends the player's session: nobody of the old one is played.
+    endDropView();
     fps = null;
     state.playerSession = false;
     if (mapCam) {
@@ -1972,9 +1987,9 @@
           const image = new Image();
           image.onload = () => resolve(image);
           image.onerror = reject;
-          image.src = base + name + '?v=3';
+          image.src = base + name + '?v=4';
         });
-      fetch(base + 'air.json?v=3')
+      fetch(base + 'air.json?v=4')
         .then(r => {
           if (!r.ok) throw new Error('Air art manifest ' + r.status);
           return r.json();
@@ -2523,6 +2538,12 @@
     bob = { x: 0, y: 0 };
     if (HIT_FEEL) drawFeel();
     if (fps) drawMedicRange();
+    if (!fps && dropView && b === dropView.battle) {
+      const j = dropView.pilot;
+      // Match the airborne sprite's height. A second, smaller ring tracks its shadow on the ground.
+      ring(j.x, j.z + 12 * j.h, 2.2, '#ffe094', 2);
+      if (j.h > 0.24) ring(j.x, j.z, 0.85, '#ffe094', 1.5, [3, 3]);
+    }
 
     if (clean) {
       // Keep the battlefield and fog, skip selection. playerHud: his aim line and HUD stay.
@@ -5314,8 +5335,9 @@
       updatePanel(true);
       return;
     }
-    state.a = makeBattle('A');
-    state.b = makeBattle('B');
+    endDropView();
+    state.a = makeBattle('A', true);
+    state.b = makeBattle('B', true);
     state.view = 'A';
     state.selected = null;
     state.accumulator = 0;
@@ -5806,7 +5828,7 @@
       });
     var w;
     try {
-      w = new Worker('sim-worker.js?v=10');
+      w = new Worker('sim-worker.js?v=11');
       w.postMessage({ cmd: 'init', scripts: scripts, opts: b.__opts });
     } catch (err) {
       if (w) w.terminate();
@@ -5886,10 +5908,14 @@
   }
   function simApply(b, m) {
     var rt = b.rt,
+      firstNew = rt.n,
       k;
     for (k in m.f) setArr(rt.f[k], m.f[k]);
     for (k in m.i) setArr(rt.i[k], m.i[k]);
     for (k in m.rt) rt[k] = m.rt[k];
+    // Airborne arrivals were created in the worker only. Make the new ids
+    // resolvable on the page before the player camera and inspector attach.
+    if (rt.steerDrop) for (k = firstNew; k < rt.n; k++) rt.ids.set(rt.ext[k], k);
     for (var id in m.bodies) {
       var part = m.bodies[id],
         gone = part.__gone;
@@ -6044,7 +6070,7 @@
   window.addEventListener('keydown', function (ev) {
     if (typing(ev) || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     var k = ev.key.toLowerCase();
-    if (state.playerSession) return; // the keys are the player's (mobile.js)
+    if (state.playerSession || dropView) return; // the keys are the player's (mobile.js)
     if (k === 'w' || k === 'a' || k === 's' || k === 'd') {
       keys[k] = true;
       ev.preventDefault();
@@ -6059,7 +6085,42 @@
   window.addEventListener('blur', function () {
     keys = Object.create(null);
   });
+  // The drop is still on the map. Keep the canopy and shadow in the same view.
+  var dropView = null;
+  function endDropView() {
+    if (!dropView) return;
+    cam.mul = dropView.mul;
+    dropView = null;
+    clampCam();
+    syncZoomSelect();
+  }
   function camera(dt) {
+    const b = state.a;
+    const air = b?.__opts?.airDropPlayer && !b.__dropDone && !b.ended && b.stats.airSupport;
+    if (air && air.playerDrop && b.rt.player < 0) {
+      const pilot = air.playerDrop;
+      if (!dropView) {
+        dropView = { battle: b, mul: cam.mul };
+        keys = Object.create(null);
+        state.follow = null;
+        zoomTo(MAP / 36);
+      }
+      dropView.pilot = pilot;
+      cam.x = pilot.x;
+      cam.z = pilot.z + 6 * pilot.h;
+      clampCam();
+      return;
+    }
+    endDropView();
+    if (air && air.landedPlayer && b.rt.ext[b.rt.player] === air.landedPlayer) {
+      // The world already took possession. Only attach the interface to that exact man.
+      b.__dropDone = true;
+      b.__dropLanded = true;
+      state.playerSession = true;
+      state.selected = state.follow = air.landedPlayer;
+      if (!PLAYER_CAM && cam.mul < 4) zoomTo(4);
+      updatePanel(true);
+    }
     var dx = (keys.d ? 1 : 0) - (keys.a ? 1 : 0),
       dy = (keys.s ? 1 : 0) - (keys.w ? 1 : 0);
     /* Following a man (picked with the controller): the camera eases onto
@@ -6120,6 +6181,23 @@
     el('run').textContent = state.running ? 'Pause' : 'Run';
   }
   var controls = {
+    takeDrop: function () {
+      const b = state.a;
+      if (dropView && dropView.battle === b) return dropView;
+      if (!b || !b.__dropLanded) return null;
+      delete b.__dropLanded;
+      const p = this.player();
+      return p ? { battle: b, landed: p.body } : null;
+    },
+    steerDrop: function (b, x, z, leave) {
+      if (b !== state.a || !b.rt.steerDrop) return;
+      if (leave) {
+        b.__dropDone = true;
+        endDropView();
+      }
+      simCall(b, 'steerDrop', [x, z, !!leave]);
+      b.rt.steerDrop(x, z, !!leave);
+    },
     // Pan by screen pixels.
     pan: function (dx, dy) {
       state.follow = null;
