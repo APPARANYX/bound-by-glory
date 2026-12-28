@@ -8,10 +8,16 @@ const B = require('../../braid/braid.js');
 function run(spec) {
   const cfg = { mailBudget: 32, thinkBudget: 48 };
   const b = W.createBattle({ ...spec, config: cfg });
-  const r = b.rt, a = b.bodies[b.order[0]];
+  const r = b.rt,
+    a = b.bodies[b.order[0]];
   for (let n = 0; n < 1500; n++) r.send(a.idx, a.idx, 'stress-probe', { n }, 'direct');
-  let peakMail = 0, peakThink = 0, peakCover = 0, peakChecks = 0;
-  let maxMove = 0, inside = 0, crossings = 0;
+  let peakMail = 0,
+    peakThink = 0,
+    peakCover = 0,
+    peakChecks = 0;
+  let maxMove = 0,
+    inside = 0,
+    crossings = 0;
   const synthetic = [];
   const deliver = r.deliver;
   r.deliver = function (m) {
@@ -25,7 +31,8 @@ function run(spec) {
       const m = b.bodies[id];
       return { x: m.x, z: m.z, alive: m.alive };
     });
-    b.step(); ticks++;
+    b.step();
+    ticks++;
     const mail = r.stats.mailPops - before.mailPops;
     const think = r.stats.thinkPops - before.thinkPops;
     const queries = r.stats.coverQueries - before.coverQueries;
@@ -51,22 +58,43 @@ function run(spec) {
       if (!b.terrain.free(m.x, m.z, 0.65)) inside++;
       // Match canStep: 0.65 endpoint margin, 0.25 segment pad. The rectangle
       // intersection uses a different geometry than endpoint distance.
-      if (d > 1e-9 && b.terrain.free(pos[j].x, pos[j].z, 0.65) &&
-          b.terrain.segmentBlocked(pos[j].x, pos[j].z, m.x, m.z, 0.25)) crossings++;
+      if (
+        d > 1e-9 &&
+        b.terrain.free(pos[j].x, pos[j].z, 0.65) &&
+        b.terrain.segmentBlocked(pos[j].x, pos[j].z, m.x, m.z, 0.25)
+      )
+        crossings++;
     }
   }
-  assert.deepEqual(synthetic, Array.from({ length: 1500 }, (_, i) => i));
+  assert.deepEqual(
+    synthetic,
+    Array.from({ length: 1500 }, (_, i) => i)
+  );
   assert.ok(Number.isFinite(r.stats.coverCandidates));
   return {
-    scenario: spec.scenario, seed: spec.seed, agents: r.n, ticks,
-    peakMail, peakThink, peakCover, peakChecks, mailPeak: r.stats.mailPeak,
-    mailDeferredSteps: r.stats.mailDeferredSteps, thinkDeferredSteps: r.stats.thinkDeferredSteps,
-    mailPending: r.mailHeap.a.length, coverTruncated: r.stats.coverTruncated,
-    maxMove: +maxMove.toFixed(6), inside, crossings,
-    state: JSON.stringify({ summary: b.summary(), bodies: b.order.map(id => {
-      const m = b.bodies[id];
-      return [m.x, m.z, m.hp, m.alive, m.heading];
-    }) })
+    scenario: spec.scenario,
+    seed: spec.seed,
+    agents: r.n,
+    ticks,
+    peakMail,
+    peakThink,
+    peakCover,
+    peakChecks,
+    mailPeak: r.stats.mailPeak,
+    mailDeferredSteps: r.stats.mailDeferredSteps,
+    thinkDeferredSteps: r.stats.thinkDeferredSteps,
+    mailPending: r.mailHeap.a.length,
+    coverTruncated: r.stats.coverTruncated,
+    maxMove: +maxMove.toFixed(6),
+    inside,
+    crossings,
+    state: JSON.stringify({
+      summary: b.summary(),
+      bodies: b.order.map(id => {
+        const m = b.bodies[id];
+        return [m.x, m.z, m.hp, m.alive, m.heading];
+      })
+    })
   };
 }
 const cases = [
