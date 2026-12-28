@@ -2734,6 +2734,112 @@
     };
   }
 
+  // A completed crossing to the effect can beat even the FIRST leg via a defended
+  // stop. This is a lower bound only. Neither passage proves immunity to fire,
+  // casualty cost or permission to open a new assault.
+  function compareApproaches(rt, force, old, via, direct, belowMargin) {
+    if (!direct) return 'no direct plan';
+    if (!via.legal || !direct.legal) return 'prior veto';
+    if (direct.course === 'shift' && belowMargin) return 'below consolidation margin';
+    const group = new Set(via.members);
+    if (
+      !group.size ||
+      group.size !== via.members.length ||
+      direct.members.length !== group.size ||
+      new Set(direct.members).size !== group.size ||
+      direct.members.some(m => !group.has(m))
+    )
+      return 'different movers';
+    if (
+      !(via.power.share >= EFFORT_SHARE && direct.power.share >= EFFORT_SHARE) ||
+      group.has(rt.ext[old.reserve])
+    )
+      return 'unproven concentration or reserve';
+    const a = via.passage,
+      b = direct.passage;
+    // shiftDestination may have checked a superset. Never apply that evidence
+    // to a different group, even if the reported origin name happens to match.
+    for (const [proof, axis] of [
+      [a, via.axis],
+      [b, direct.axis]
+    ]) {
+      if (!proof || !usablePassage(proof)) return 'unknown passage';
+      const eta = proof.footEta,
+        fixes = eta.sources.fixes;
+      if (
+        eta.side !== sideOf(rt, force) ||
+        eta.axis !== axis ||
+        eta.origin !== proof.origin ||
+        eta.direction !== 'inbound' ||
+        eta.mobility !== 'foot' ||
+        eta.issuedAt !== rt.t ||
+        !(eta.validUntil >= rt.t) ||
+        eta.secondsFromDeparture !== proof.travelSeconds ||
+        !Array.isArray(fixes) ||
+        fixes.length !== group.size ||
+        new Set(fixes.map(f => f.source)).size !== group.size ||
+        fixes.some(f => !group.has(f.source))
+      )
+        return 'unmatched passage';
+    }
+    if (
+      a.origin !== b.origin ||
+      !a.reference ||
+      !b.reference ||
+      a.reference.x !== b.reference.x ||
+      a.reference.z !== b.reference.z
+    )
+      return 'different origin or reference';
+    return saferShift({ passage: b }, { passage: a })
+      ? 'direct less exposed and no slower than first leg'
+      : 'no advantage proven';
+  }
+
+  // Use the actual G4 candidates from this commitment, never an earlier brief.
+  // Record why same-effect comparisons stop. This cannot admit a rejected plan.
+  function defendedCourses(rt, force, old, scored, course, avail, override) {
+    const sites = strongpoints(rt, force, old).sites;
+    if (!sites.length) return false;
+    const rows = course.candidates;
+    const observations = [];
+    for (const entry of scored) {
+      const [axis] = entry.steps;
+      const works = sites.filter(w => w.axis === axis);
+      if (!works.length) continue;
+      const effect = entry.steps[entry.steps.length - 1];
+      const via = rows.find(r => r.plan === entry.id);
+      const straight = scored.find(e => e.steps.length === 1 && e.steps[0] === effect);
+      const direct = straight && rows.find(r => r.plan === straight.id);
+      const comparison =
+        axis === effect
+          ? 'terminal objective'
+          : compareApproaches(
+              rt,
+              force,
+              old,
+              via,
+              direct,
+              straight && straight.raw < scorePlan(rt, force, { steps: [] }, avail).score + PLAN_MARGIN - 1e-9
+            );
+      observations.push({
+        plan: entry.id,
+        axis,
+        effect,
+        comparison,
+        sites: works.map(w => ({ site: w.site, source: w.source, age: rt.t - w.observedAt })),
+        direct: direct?.plan || null,
+        veto: via.veto,
+        directVeto: direct?.veto || null
+      });
+    }
+    // Keep the arbiter's complete result, including its roster and garrison.
+    // A follow-on can name the same objective with a different set of squads.
+    const blocked = !!override && sites.some(w => w.axis === override[0]);
+    if (observations.length || blocked)
+      course.defended = { observations, rejectedFollowOn: blocked ? override.slice() : null };
+    return blocked;
+  }
+
   /* Weigh the plans and commit one. The plan in hand keeps PLAN_MARGIN.
      The plan keeps its main effort and the reserve's state when it is the
      same plan. */
@@ -2818,10 +2924,18 @@
       courseMembers = decision.members;
     }
     // nextObjective: holding outscores the attack he went on to as well. Only the ledger or a better attack ends that one.
-    const underWay =
+    let underWay =
       !next && old?.next && !best.steps.length && !best.consolidate
         ? scored.find(e => e.kept && e.steps.length)
         : null;
+    if (
+      rt.flags.strongpointCourses &&
+      old &&
+      defendedCourses(rt, force, old, scored, course, avail, next?.steps || underWay?.steps)
+    ) {
+      next = null;
+      underWay = null;
+    }
     if (next || underWay) {
       best = underWay || scored.find(e => sameSteps(e.steps, next.steps));
       course = { ...course, selected: 'next' };

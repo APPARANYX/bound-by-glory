@@ -1872,6 +1872,7 @@
         opts.pullBackObserve === true
       ) {
         rt.flags.strongpointEvidence = true;
+        if (opts.strongpointCourses === true) rt.flags.strongpointCourses = true;
         const works = terrain.features
           .filter(f => f.type === 'trench' || f.type === 'foxhole')
           .map(({ type, x, z, x2, z2, w, r }) => ({ type, x, z, x2, z2, w, r }));

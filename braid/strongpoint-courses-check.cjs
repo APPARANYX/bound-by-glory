@@ -1,0 +1,325 @@
+'use strict';
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const world = require('./world.js');
+const stack =
+  'axisLedger evidenceAge ownForceReports defendObserve pullBackObserve terrainIntel routeCover footExposure shiftAccess footEta shiftTies etaSources reportedPower singleAssault courseChoice reactionConfidence jointRendezvous holderRelease mutualSupport selectiveCommitment assemblyIntel boundedProbe openingCommitment measuredProximity recoveryBarrage coordinatedAssault haltedCourse contactAssault resumedAssault nextObjective clearObjective approachBarrage freeMarch tankEffort'.split(
+    ' '
+  );
+const options = {
+  scenario: 'strongpoint',
+  seed: 4,
+  squads: 5,
+  enemySquads: 5,
+  respawn: true,
+  armor: 0,
+  trucks: 0,
+  duration: 40,
+  dt: 0.1,
+  ...Object.fromEntries(stack.map(name => [name, true])),
+  strongpointEvidence: true
+};
+const enabled = { ...options, strongpointCourses: true };
+const fs = require('node:fs');
+const vm = require('node:vm');
+// Test the production closure without exporting private decision methods.
+const land = require('./tactics/force/terrain-ledger.js');
+const ctx = {
+  BraidTacticsCore: require('./tactics/core/tactics.js'),
+  BraidTerrainLedger: land,
+  BraidTacticsSoldier: {},
+  BraidTacticsSquad: {},
+  BraidTacticsPost: {}
+};
+const expose = (name, token, extra) =>
+  vm.runInNewContext(fs.readFileSync(require.resolve(name), 'utf8').replace(token, extra + token), ctx);
+expose('./tactics/force/tactics.js', 'table: force,', 'commitPlan,defendedCourses,');
+expose('./tactics.js', 'ROLE: Core.ROLE,', 'forceView,');
+const F = ctx.BraidTacticsForce;
+for (const missing of [...stack, 'strongpointEvidence', 'strongpointCourses', 'intention']) {
+  assert.equal(
+    world.createBattle({ ...enabled, [missing]: false }).rt.flags.strongpointCourses,
+    undefined,
+    missing
+  );
+}
+assert.equal(
+  world.createBattle({ ...enabled, strongpointCourses: 'false' }).rt.flags.strongpointCourses,
+  undefined
+);
+const control = process.env.BRAID_CONTROL
+  ? require(path.resolve(process.env.BRAID_CONTROL, 'world.js'))
+  : world;
+function compare(b, c) {
+  assert.deepEqual(b.rt.orders, c.rt.orders);
+  assert.deepEqual(b.rt.traces, c.rt.traces);
+  assert.deepEqual(b.rt.mailHeap.a, c.rt.mailHeap.a);
+  assert.deepEqual(b.summary(), c.summary());
+  assert.deepEqual(b.metrics(), c.metrics());
+  for (const side of ['us', 'ge']) {
+    const id = side + '-hq';
+    const br = b.tactics.brief(b.rt, b.rt.idOf(id)),
+      prior = c.tactics.brief(c.rt, c.rt.idOf(id));
+    if (b.rt.flags.strongpointCourses && br.courseChoice) {
+      const copy = structuredClone(br);
+      delete copy.courseChoice.defended;
+      assert.deepEqual(copy, structuredClone(prior));
+    } else assert.deepEqual(br, prior);
+  }
+}
+const baseline = control.createBattle(options);
+const off = world.createBattle({ ...options, strongpointCourses: false });
+const omit = world.createBattle(options);
+const on = world.createBattle(enabled);
+const h = on.rt.idOf('us-hq');
+// Run the worker serializer and Lab receiver in separate contexts, including
+// their delta handling. Compare to the enabled battle on the same tick.
+const worker = vm.createContext({
+  BraidWorld: { createBattle: () => on },
+  importScripts() {},
+  postMessage() {}
+});
+worker.self = worker;
+vm.runInContext(fs.readFileSync(require.resolve('./sim-worker.js'), 'utf8'), worker);
+worker.onmessage({ data: { cmd: 'init', opts: enabled } });
+const lab = fs.readFileSync(require.resolve('./lab.js'), 'utf8');
+function cut(a, b) {
+  const start = lab.indexOf(a),
+    end = lab.indexOf(b, start);
+  assert.ok(start >= 0 && end > start);
+  return lab.slice(start, end);
+}
+const page = vm.createContext({});
+vm.runInContext(
+  cut('function briefOf(', 'function renderBrief(') +
+    cut('function setArr(', "// The worker's battle A, this"),
+  page
+);
+const mirror = world.createBattle(enabled);
+for (let step = 1; step <= 400; step++) {
+  for (const b of [baseline, off, omit, on]) {
+    b.step();
+    // Staged arrival only. Sight, relay, radio delivery and commitment run normally.
+    if (step === 160) b.reinforce.sides[0].due = 17;
+  }
+  page.simApply(mirror, structuredClone(worker.snapshot()));
+  if (step % 10 === 0) {
+    for (const id of [h, on.rt.idOf('ge-hq')]) {
+      const shown = structuredClone(page.briefOf(mirror, id)),
+        actual = structuredClone(on.tactics.brief(on.rt, id));
+      shown.t = actual.t = 0;
+      assert.deepEqual(shown, actual);
+    }
+    for (const b of [off, omit, on]) compare(b, baseline);
+    if (step === 200) {
+      const p = on.rt.plans[h],
+        record = p.courseChoice.defended;
+      assert.match(p.why, /reinforced/);
+      const report = record.observations.find(r => r.plan === 'direct');
+      assert.equal(report.comparison, 'terminal objective');
+      assert.equal(report.axis, 'B');
+      assert.equal(report.sites[0].site, 4);
+      assert.equal(report.sites[0].age, p.committedAt - 10.7);
+      assert.ok(report.sites[0].age <= 15);
+      assert.ok(!on.rt.plans[on.rt.idOf('ge-hq')].courseChoice.defended);
+      console.log(
+        'Staged reinforcement, genuine decision at',
+        p.committedAt,
+        'with sight age',
+        report.sites[0].age
+      );
+    }
+  }
+}
+on.rt.reset(4);
+on.tactics.prepare(on.rt);
+for (const id of [h, on.rt.idOf('ge-hq')]) {
+  const after = on.tactics.brief(on.rt, id);
+  assert.ok(!after.courseChoice?.defended);
+  assert.deepEqual(after.strongpoints.sites, []);
+}
+console.log('40 s parity on both HQs, orders, pending mail, traces, metrics and outcome');
+// Feed G3 controlled crossings and use its real scope, conflict and source checks.
+const now = 40,
+  side = 'us',
+  movers = ['us-s0', 'us-s1'],
+  origin = 'C';
+const issued = [{ id: origin, x: 3, z: 3, radius: 4 }];
+const inbox = Object.fromEntries(movers.map(m => [m, { t: 39, src: 38, transit: 0, x: 3, z: 3 }]));
+function trip(axis, travelSeconds, exposedSeconds) {
+  return {
+    side,
+    axis,
+    approach: origin,
+    direction: 'inbound',
+    mobility: 'foot',
+    source: movers[0],
+    observation: axis + '-walk',
+    observedAt: 36,
+    receivedAt: 39,
+    kind: 'traversed',
+    complete: true,
+    cover: 'partial',
+    travelSeconds,
+    exposedSeconds,
+    reference: { x: 25, z: 33, observedAt: 18 }
+  };
+}
+function comparison(change = () => {}) {
+  const reports = [trip('A', 15, 8), trip('B', 12, 4)];
+  const old = { reserve: 3, sent: { 1: 'A' } };
+  const rt = {
+    t: now,
+    flags: enabled,
+    ext: ['us-hq', ...movers, 'us-s2'],
+    i: { side: [0] },
+    children: [[1, 2, 3]],
+    reports: [
+      {
+        'us-s0': {
+          src: 37,
+          t: 39,
+          order: 'A',
+          assignedAt: 1,
+          works: [{ source: 'us-s0', site: 1, axis: 'A', assignedAt: 1, observedAt: 25 }]
+        }
+      }
+    ],
+    objectives: new Map(),
+    objBelief: []
+  };
+  const scored = [
+    { id: 'A-first', steps: ['A', 'B'], raw: 1 },
+    { id: 'direct', steps: ['B'], raw: 1 }
+  ];
+  const candidates = scored.map(e => ({
+    plan: e.id,
+    axis: e.steps[0],
+    legal: true,
+    course: 'shift',
+    members: [...movers],
+    power: { share: 0.7 },
+    veto: null
+  }));
+  const course = { candidates };
+  change({ rt, old, reports, scored, via: candidates[0], direct: candidates[1] });
+  for (const row of candidates)
+    row.passage = land.shift(enabled, now, side, row.axis, issued, inbox, reports, movers);
+  const before = JSON.stringify(candidates);
+  assert.equal(F.defendedCourses(rt, 0, old, scored, course, [], ['C']), false);
+  assert.equal(JSON.stringify(candidates), before);
+  return course.defended?.observations[0].comparison;
+}
+assert.equal(comparison(), 'direct less exposed and no slower than first leg');
+assert.equal(
+  comparison(({ scored }) => (scored[1].steps = ['C'])),
+  'no direct plan'
+);
+assert.equal(
+  comparison(({ direct }) => (direct.legal = false)),
+  'prior veto'
+);
+assert.equal(
+  comparison(({ via }) => (via.legal = false)),
+  'prior veto'
+);
+assert.equal(
+  comparison(({ scored }) => (scored[1].raw = 0)),
+  'below consolidation margin'
+);
+assert.equal(
+  comparison(({ old }) => (old.reserve = 2)),
+  'unproven concentration or reserve'
+);
+assert.equal(
+  comparison(({ via }) => (via.power.share = 0.59)),
+  'unproven concentration or reserve'
+);
+assert.equal(
+  comparison(({ direct }) => direct.members.pop()),
+  'different movers'
+);
+assert.equal(
+  comparison(({ reports }) => reports[1].reference.x++),
+  'different origin or reference'
+);
+assert.equal(
+  comparison(({ reports }) => (reports[1].exposedSeconds = 8)),
+  'no advantage proven'
+);
+assert.equal(
+  comparison(({ reports }) => (reports[1].travelSeconds = 16)),
+  'no advantage proven'
+);
+for (const change of [
+  { side: 'ge' },
+  { kind: 'blocked' },
+  { receivedAt: 41 },
+  { approach: 'other' },
+  { mobility: 'truck' },
+  { complete: false },
+  { reference: null }
+]) {
+  assert.equal(
+    comparison(({ reports }) => Object.assign(reports[1], change)),
+    'unknown passage'
+  );
+}
+assert.equal(
+  comparison(({ rt }) => (rt.reports[0]['us-s0'].works[0].observedAt = 24.999)),
+  undefined
+);
+assert.equal(
+  comparison(({ old }) => (old.sent[1] = 'B')),
+  undefined
+);
+console.log('Same effect, eligibility, delivery, expiry, reserve, route and exposure controls passed');
+// A real delivered sighting, then controlled plan states at the last G4 decision.
+function override(active, retained, stopped = true, hidden = false) {
+  const b = world.createBattle({ ...enabled, strongpointCourses: active });
+  for (let i = 0; i < 160; i++) b.step();
+  const rt = b.rt,
+    hq = rt.idOf('us-hq'),
+    p = rt.plans[hq];
+  assert.equal(b.tactics.brief(rt, hq).strongpoints.sites.length, 1);
+  if (hidden) {
+    rt.f.x[rt.idOf('ge-s0-m0')] = 312;
+    rt.objectives.get('B').owner = 'us';
+  }
+  if (stopped) p.wave = { axis: 'B', at: 11, step: 12, stopped: 15 };
+  if (retained) {
+    // A held main objective and a cheaper defence leave B as a kept minor step.
+    rt.objectives.get('A').priority = 4;
+    rt.objBelief[hq].A = { owner: 'us', t: 16 };
+    rt.objBelief[hq].C = { owner: 'us', t: 16 };
+    p.next = true;
+  }
+  const view = ctx.BraidTactics.forceView(rt, hq);
+  const replacement = { steps: ['B'], members: [p.reserve], garrison: { [p.effort[0]]: 'A' } };
+  const result = F.commitPlan(view, hq, 'controlled reconsideration', retained ? undefined : replacement);
+  return {
+    steps: Array.from(result.steps),
+    selected: result.courseChoice.selected,
+    veto: result.courseChoice.candidates.find(r => r.axis === 'B')?.veto,
+    refused: Array.from(result.courseChoice.defended?.rejectedFollowOn || []),
+    reserve: result.effort.includes(p.reserve),
+    changedGarrison: result.garrison === replacement.garrison
+  };
+}
+for (const retained of [false, true]) {
+  const prev = override(false, retained),
+    guarded = override(true, retained);
+
+  assert.equal(prev.selected, 'next');
+  if (!retained) assert.ok(prev.reserve && prev.changedGarrison);
+  assert.equal(prev.veto, 'coordinated assault stopped');
+  assert.equal(guarded.veto, prev.veto);
+  assert.deepEqual(guarded.refused, ['B']);
+  assert.notEqual(guarded.steps[0], 'B');
+  assert.ok(!guarded.reserve && !guarded.changedGarrison);
+  assert.deepEqual(guarded, override(true, retained, true, true));
+}
+const kept = override(true, false, false);
+assert.equal(kept.steps[0], 'B');
+assert.ok(!kept.reserve && !kept.changedGarrison);
+console.log('Override regressions passed');
