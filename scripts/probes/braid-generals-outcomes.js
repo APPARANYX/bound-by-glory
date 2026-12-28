@@ -6,7 +6,7 @@
  *                                                  [--seconds 600] [--jobs 4] [--root checkout] [--json file]
  *
  * arm     off (the shipping general), g4a (the accepted reference, through reportedPower), g4b (all 27 options), and
- *         more options after a plus: g4b+someOption, g4b+someOption=0.
+ *         more options after a plus: g4b+someOption, g4b+someOption=0, g4a+armor=2 (two tanks a side).
  * case    scenario:seed:squads a side:trucks:respawn. The default is the four fixed Meeting 4 controls.
  *
  * Observer only: momentum-census.js records and judges the battle, nothing here writes to it. Each battle runs in its
@@ -49,7 +49,7 @@ function options(arm, name, seconds) {
   for (const flag of STACKS[stack]) opts[flag] = true;
   for (const part of extra) {
     const [flag, value] = part.split('=');
-    opts[flag] = value !== '0';
+    opts[flag] = value === '0' ? false : value === undefined || value === '1' ? true : Number(value);
   }
   return opts;
 }

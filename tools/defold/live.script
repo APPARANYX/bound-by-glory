@@ -278,6 +278,13 @@ local function set_tanks(self, view)
     s.toast, s.toast_until = s.mobile and "Tanks: " .. view or range.HELP, socket.gettime() + 8
 end
 
+-- ?general=g4b: both sides led by the experimental general (specs/004-g4-sustained-offensive), every option of his by its
+-- name, as in the Lab's address. The battle turns none of them on by itself.
+local GENERAL_G4B = "axisLedger evidenceAge ownForceReports defendObserve pullBackObserve terrainIntel routeCover " ..
+    "footExposure shiftAccess footEta shiftTies etaSources reportedPower singleAssault courseChoice " ..
+    "reactionConfidence jointRendezvous holderRelease mutualSupport selectiveCommitment assemblyIntel " ..
+    "boundedProbe openingCommitment measuredProximity recoveryBarrage coordinatedAssault haltedCourse " ..
+    "contactAssault resumedAssault nextObjective clearObjective approachBarrage"
 local started
 -- A new battle (the Lab's Restart, or its scenario and seed): options over the exported ones (scenario,
 -- seed and the scenario's forces, as lab.js SCENARIOS gives them).
@@ -302,6 +309,9 @@ local function reset(self, options)
     -- squads with far to go, put them down 50 m short of their ground, stop when shot at; braid/trucks.js.
     opts.trucks = s.trucks > 0 and s.trucks or nil
     opts.aiSpread = s.flag("aiSpread", true)
+    if s.option("general") == "g4b" then
+        for name in GENERAL_G4B:gmatch("%a%w+") do opts[name] = true end
+    end
     -- ?truckTargets=0: men fire at a truck only through its riders (no mark when they have nobody to aim at).
     if not s.flag("truckTargets", true) then opts.truckTargets = false end
     -- ?tankTrucks=0: tanks do not pick trucks as targets.
