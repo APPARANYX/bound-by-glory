@@ -66,6 +66,7 @@ const DEFAULT_ON = [
   'medicEdge',
   'medicSteps',
   'nests',
+  'objectiveSight', // whose an objective is, told by whoever sees it later
   'overviewLazy', // after impacts the overview is repainted only while it is what shows
   'overviewUnder',
   'padHidesTouch',
@@ -74,6 +75,7 @@ const DEFAULT_ON = [
   'potTextures',
   'prongs',
   'quickLook',
+  'renewedAttack', // the general goes on attacking for the whole battle
   'rifleGrenades',
   'roofGun',
   'satchel',
@@ -91,6 +93,7 @@ const DEFAULT_ON = [
   'tankApart', // #1261: a tank drives out of what it touches
   'tankFallback',
   'tankGhosts',
+  'tankNear', // no long way round, and no search over the whole map, for an angle close by
   'tankScreen',
   'tankShake',
   'tankTrucks',

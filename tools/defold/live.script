@@ -310,7 +310,7 @@ local GENERAL_G4B = "axisLedger evidenceAge ownForceReports defendObserve pullBa
     "reactionConfidence jointRendezvous holderRelease mutualSupport selectiveCommitment assemblyIntel " ..
     "boundedProbe openingCommitment measuredProximity recoveryBarrage coordinatedAssault haltedCourse " ..
     "contactAssault resumedAssault nextObjective clearObjective approachBarrage freeMarch tankEffort " ..
-    "freeObjective"
+    "freeObjective renewedAttack objectiveSight"
 local started
 -- A new battle (the Lab's Restart, or its scenario and seed): options over the exported ones (scenario,
 -- seed and the scenario's forces, as lab.js SCENARIOS gives them).
@@ -348,6 +348,9 @@ local function reset(self, options)
     end
     -- ?freeObjective=0: he sends no squad to an objective that nobody holds.
     if not s.flag("freeObjective", true) then opts.freeObjective = false end
+    -- ?renewedAttack=0, ?objectiveSight=0: without one of the two that keep him going for the whole battle.
+    if not s.flag("renewedAttack", true) then opts.renewedAttack = false end
+    if not s.flag("objectiveSight", true) then opts.objectiveSight = false end
     -- ?truckTargets=0: men fire at a truck only through its riders (no mark when they have nobody to aim at).
     if not s.flag("truckTargets", true) then opts.truckTargets = false end
     -- ?tankTrucks=0: tanks do not pick trucks as targets.
@@ -371,6 +374,8 @@ local function reset(self, options)
     if not s.flag("tankScreen", true) then opts.tankScreen = false end
     if not s.flag("tankFallback", true) then opts.tankFallback = false end
     if not s.flag("tankAngles", true) then opts.tankAngles = false end
+    -- ?tankNear=0: for an angle close by it takes any way there is, and looks for it over the whole map.
+    if not s.flag("tankNear", true) then opts.tankNear = false end
     -- ?tankApart=0: a tank that touches another, a truck's wreck or the end of a wall stands there for good.
     if not s.flag("tankApart", true) then opts.tankApart = false end
     -- ?roofGun=0: the roof gun as it was; ?hedgerows=0: no drill at a hedgerow, and no prongs.

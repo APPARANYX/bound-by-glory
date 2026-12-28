@@ -50,10 +50,15 @@ function duel(name, arms, { seconds = 600, armor = 0, split = true, also = arms[
         cfg.ownForceReports = reports;
       }
     };
-    const { think, deliver } = rt,
+    const { think, deliver, signal } = rt,
       { side, alive, kind } = rt.i;
     rt.think = i => as(side[i], () => think.call(rt, i));
     rt.deliver = m => as(side[m.to], () => deliver.call(rt, m));
+    // objectiveSight: whose an objective is, seen later than the moment it fell, is news only to a general with that option.
+    rt.signal = (i, type, data) => {
+      const man = typeof i === 'number' ? i : rt.idOf(i);
+      if (!data?.seen || own[side[man]].flags.objectiveSight) signal.call(rt, i, type, data);
+    };
     const generals = Array.from({ length: rt.n }, (_, i) => i).filter(i => kind[i] === KIND.FORCE);
     for (const h of generals) {
       const his = own[side[h]];

@@ -460,8 +460,9 @@
       return (shut(1, 0) && shut(-1, 0)) || (shut(0, 1) && shut(0, -1));
     }
     /* A way from (ax, az) to within `near` m of (bx, bz), as points, or null. Round the other tanks and wrecks as
-       they stand, and round `avoid` (points). */
-    function route(k, bx, bz, near, avoid) {
+       they stand, and round `avoid` (points). None that costs more than `most`. To find that there is none
+       takes a look at the whole map: half a second in which the battle stands still. */
+    function route(k, bx, bz, near, avoid, most = Infinity) {
       const rev = T.damage ? T.damage.revision : 0;
       if (rev !== gridAt) {
         grid.fill(0);
@@ -521,7 +522,7 @@
                     ? HEDGE.TIGHT
                     : 0,
               g = cost[i] + hypot(dx, dz) * CELL * road + risk;
-            if (g < cost[j] - 1e-9) {
+            if (g <= most && g < cost[j] - 1e-9) {
               cost[j] = g;
               from[j] = i;
               heap.push(g + 0.8 * rest(cx + dx, cz + dz), j);
@@ -1446,7 +1447,9 @@
         return;
       }
       k.search = null;
-      const go = q.best && q.best.q > q.here.q + 12 && plan(k, q.best.x, q.best.z, 2.5) ? q.best : null,
+      const far = w.near ? 2 * ANGLE.REACH : Infinity,
+        go =
+          q.best && q.best.q > q.here.q + 12 && plan(k, q.best.x, q.best.z, 2.5, null, far) ? q.best : null,
         to = go || q.here;
       k.post = { x: to.x, z: to.z, a: to.a, until: time + ANGLE.HOLD_S + (go ? 20 : 0) };
       stats.tactics.angles++;
@@ -1455,8 +1458,8 @@
         k.arrived = false;
       }
     }
-    function plan(k, x, z, near, avoid) {
-      k.way = route(k, x, z, near, avoid);
+    function plan(k, x, z, near, avoid, most) {
+      k.way = route(k, x, z, near, avoid, most);
       k.plannedAt = time;
       return !!k.way;
     }

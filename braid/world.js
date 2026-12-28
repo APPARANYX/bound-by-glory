@@ -271,7 +271,11 @@
                                             rt.flags.freeMarch = true;
                                             if (opts.tankEffort === true) {
                                               rt.flags.tankEffort = true;
-                                              if (opts.freeObjective === true) rt.flags.freeObjective = true;
+                                              if (opts.freeObjective === true) {
+                                                rt.flags.freeObjective = true;
+                                                if (opts.renewedAttack === true)
+                                                  rt.flags.renewedAttack = true;
+                                              }
                                             }
                                           }
                                         }
@@ -429,6 +433,7 @@
           WEAPONS && opts.aiSpread !== false ? new Braid.Rng((s == null ? 1 : s) ^ 0x6b3f912d) : null;
       };
       rt.flags.weapons = WEAPONS;
+      if (opts.objectiveSight === true) rt.flags.objectiveSight = true; // seeObjectives(), off by default
       /* burstStop:false: a burst fires all of its tick's rounds at the man it
        began on, even after an earlier round of it puts him down or kills
        him. On: it stops there (fireBody). Only with weapons: the old rifle
@@ -1913,6 +1918,8 @@
               screen: opts.tankScreen !== false,
               fallback: opts.tankFallback !== false,
               angles: opts.tankAngles !== false,
+              // An angle close by is worth no long way round (armor.js angle; ?tankNear=0: any way there is).
+              near: opts.tankNear !== false,
               // What it touches does not hold it (armor.js nearer; ?tankApart=0: it stands there for good).
               apart: opts.tankApart !== false,
               // The roof gun on its own ring, and the drill at a hedgerow (armor.js ROOF, HEDGE).
@@ -5121,8 +5128,50 @@
           stats.captures.push({ t: +time.toFixed(1), id: o.id, owner: side });
           for (var q = 0; q < alive.length; q++) {
             var s = alive[q];
-            if (dist(s.x, s.z, o.x, o.z) < o.r + 12) rt.signal(s.idx, 'objective', { id: o.id, owner: side });
+            if (!beside(s, o)) continue;
+            said[o.id + side + s.side] = time;
+            rt.signal(s.idx, 'objective', { id: o.id, owner: side });
           }
+        }
+      }
+      function beside(b, o) {
+        return dist(b.x, b.z, o.x, o.z) < o.r + 12;
+      }
+
+      /* objectiveSight: whose an objective is can be seen at any time, not only by the men beside it at the moment it falls. With
+         none of his left there the general never heard, and held it to be his for the rest of the battle. So until he knows,
+         a man of his who comes that near, or who sees an enemy in it, says whose it is. His word may take WORD_S s to get to
+         his squad leader (braid.js send), and nobody says it again before that. They look once a second. */
+      const WORD_S = 16,
+        said = Object.create(null); // objective, owner and side -> when a man of that side last said so
+      var nextLook = 0;
+      function seeObjectives() {
+        if (time < nextLook) return;
+        nextLook = time + 1;
+        const men = fightingList(null);
+        for (const o of objectives) {
+          if (o.owner === 'neutral') continue;
+          const on = men.filter(b => dist(b.x, b.z, o.x, o.z) <= o.r);
+          ['us-hq', 'ge-hq'].forEach(function (id, side) {
+            const hq = rt.idOf(id),
+              word = o.id + o.owner + side;
+            if (hq < 0 || rt.objBelief[hq]?.[o.id]?.owner === o.owner) return;
+            if (time - (said[word] ?? -Infinity) < WORD_S) return;
+            // The one nearest to his squad: his word gets through to its leader, if anybody's does.
+            let witness = null,
+              near = Infinity;
+            for (const b of men) {
+              const j = b.side === side ? rt.i.parent[b.idx] : -1,
+                d = j < 0 ? Infinity : dist(b.x, b.z, rt.f.x[j], rt.f.z[j]);
+              if (d >= near) continue;
+              if (!beside(b, o) && !on.some(e => b.visible.has(e.idx))) continue;
+              witness = b;
+              near = d;
+            }
+            if (!witness) return;
+            said[word] = time;
+            rt.signal(witness.idx, 'objective', { id: o.id, owner: o.owner, seen: true });
+          });
         }
       }
 
@@ -6086,6 +6135,7 @@
         execute(dt);
         sampleTactical();
         updateObjectives(dt);
+        if (rt.flags.objectiveSight) seeObjectives();
         if (reinforce) reinforceStep(dt);
         if (time >= nextHistory) {
           sampleHistory();
